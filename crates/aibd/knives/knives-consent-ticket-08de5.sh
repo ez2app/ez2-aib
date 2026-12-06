@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run / consent_ticket are macOS only (the approval agent is a LaunchAgent)
-# CT1–CT15, CT33–CT40 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2, PLAN-ticket-cap-line; slice 3 commits 3–5′): every rule of the
+# CT1–CT15, CT33–CT41 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2, PLAN-ticket-cap-line; slice 3 commits 3–5′): every rule of the
 # root login run ticket consent issues is bitten by its own test. Each knife must turn its test red. Run from the repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -89,3 +89,7 @@ kc '        if !stdin.is_empty() && !self.heredocs.contains(&sha256_hex(&stdin))
 kc '        let mut args: Vec<String> = vec!["-F".into(), "/dev/null".into()];' '        let mut args: Vec<String> = vec![];' the_ticket_reaches_only_the_spawned_ssh
 # CT40 the Mac checks another kind of host key than the gate hashes (N1 r1)
 kc '            ("HostKeyAlgorithms", "ssh-ed25519"),' '            ("HostKeyAlgorithms", "ssh-ed25519,rsa-sha2-512"),' the_ticket_reaches_only_the_spawned_ssh
+# CT41 a refusal leaves the line open (PLAN-ticket-cap-line §1.5.5)
+python3 -I scripts/knife.py crates/aib-consent/src/cap.rs '        if matches!(answer, Answer::Refused(_)) {' '        if false && matches!(answer, Answer::Refused(_)) {' \
+  --expect-fail "a_request_is_answered_and_its_sender_known" \
+  -- cargo test -p aib-consent --locked --test cap a_request_is_answered_and_its_sender_known

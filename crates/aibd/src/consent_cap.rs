@@ -375,6 +375,34 @@ impl TicketCap {
     }
 }
 
+/// `<aibd> consent ssh <host> -- <remote command>` (c7): the sheet's way to EU02. Sends the
+/// request with this process's stdin / stdout / stderr over the line in
+/// [`aib_consent::cap::CAP_ENV`]; exits with ssh's code. 125: no line here; 126: refused.
+pub fn client_main(host: &str, cmd: &str) -> u8 {
+    let Some(fd) = std::env::var(aib_consent::cap::CAP_ENV)
+        .ok()
+        .and_then(|v| v.parse::<i32>().ok())
+        .filter(|n| *n > 2)
+    else {
+        eprintln!(
+            "aibd consent ssh: no capability line here (only a sheet consent runs for EU02 has one)"
+        );
+        return 125;
+    };
+    let body = format!("{BODY_V}\nhost={host}\ncmd={cmd}");
+    match aib_consent::cap::ask(fd, body.as_bytes()) {
+        Ok(Answer::Exit(n)) => u8::try_from(n).unwrap_or(255),
+        Ok(Answer::Refused(w)) => {
+            eprintln!("aibd consent ssh: refused: {w}");
+            126
+        }
+        Err(e) => {
+            eprintln!("aibd consent ssh: {e}");
+            125
+        }
+    }
+}
+
 impl CapServer for TicketCap {
     fn serve(&self, mut req: Request) -> Answer {
         let peer = req.peer_pid;
@@ -658,5 +686,138 @@ mod tests {
         assert!(got.contains(&sha256_hex(b"one\n")));
         assert!(got.contains(&sha256_hex(b"two\n")));
         assert!(got.contains(&sha256_hex(b"three\n")));
+    }
+}
+
+/// c7: the real line across processes. The test binary runs itself as the client (the ignored
+/// test `client_role`), so the sender is another process whose executable is this very file, as
+/// `<aibd> consent ssh` is to consent; a copy of the file at another path is not.
+#[cfg(test)]
+mod cross {
+    #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+    use super::*;
+    use std::os::fd::AsRawFd;
+
+    /// Run only as the child of `across_processes`: be `<aibd> consent ssh eu02 -- …`.
+    #[test]
+    #[ignore = "run by across_processes as the client"]
+    fn client_role() {
+        if std::env::var_os(aib_consent::cap::CAP_ENV).is_none() {
+            return;
+        }
+        std::process::exit(i32::from(client_main("eu02", "timeout 9 bash -s")));
+    }
+
+    fn run_client(exe: &Path, fd: i32) -> std::process::Output {
+        let mut c = Command::new(exe)
+            .args([
+                "--exact",
+                "consent_cap::cross::client_role",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(aib_consent::cap::CAP_ENV, fd.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdin.take().unwrap().write_all(b"echo hi\n").unwrap();
+        c.wait_with_output().unwrap()
+    }
+
+    #[test]
+    fn across_processes_an_aib_sender_passes_and_another_file_is_refused() {
+        let t = super::tests_support::setup_real();
+        let (a, b) = aib_consent::cap::pair().unwrap();
+        let server = std::sync::Arc::new(t.cap);
+        let s2 = std::sync::Arc::clone(&server);
+        let me = std::process::id();
+        let th = std::thread::spawn(move || aib_consent::cap::serve(a, &*s2, me));
+        // the same file: passes, the stand-in ssh ran and its exit code came back
+        let out = run_client(&std::env::current_exe().unwrap(), b.as_raw_fd());
+        assert_eq!(
+            out.status.code(),
+            Some(3),
+            "reason: aib_sender_passes {:?}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let env = std::fs::read_to_string(t.dir.path().join("env.txt")).unwrap();
+        assert!(
+            env.contains("EZ2_RUN_TICKET="),
+            "reason: ticket_reached_ssh"
+        );
+        let log = server.log.lock().unwrap().clone();
+        let peer = log[0]["peer_pid"].as_i64().unwrap();
+        assert_ne!(peer, i64::from(me), "reason: peer_is_the_child_not_us");
+        // a copy of the same bytes at another path: not this aibd ⇒ refused, the line closes
+        let copy = t.dir.path().join("not-aibd");
+        std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+        let out = run_client(&copy, b.as_raw_fd());
+        assert_eq!(out.status.code(), Some(126), "reason: other_file_refused");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("cap_sender_not_aibd"));
+        drop(b);
+        th.join().unwrap();
+        // and nothing outside the tree has the line at all
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "consent_cap::cross::client_role",
+                "--ignored",
+                "--test-threads=1",
+            ])
+            .env(aib_consent::cap::CAP_ENV, "999")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(125), "reason: no_line_outside");
+    }
+}
+
+#[cfg(test)]
+mod tests_support {
+    #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+    use super::*;
+
+    pub struct Real {
+        pub dir: tempfile::TempDir,
+        pub cap: TicketCap,
+    }
+
+    /// A TicketCap with the system's processes and a stand-in ssh.
+    pub fn setup_real() -> Real {
+        use base64::Engine;
+        let mut blob = b"\0\0\0\x0bssh-ed25519\0\0\0\x20".to_vec();
+        blob.extend([7u8; 32]);
+        let key = base64::engine::general_purpose::STANDARD.encode(blob);
+        let sheet = format!(
+            "#!/bin/bash\n# eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={key}\n\
+             \"$AIBD\" consent ssh eu02 -- 'timeout 9 bash -s' <<'REMOTE'\necho hi\nREMOTE\n"
+        );
+        let o = aib_login_ticket::testkit::owner(5);
+        let t = aib_login_ticket::render_text(
+            "r1",
+            &"a".repeat(64),
+            &"b".repeat(32),
+            &["eu02"],
+            1_796_450_000,
+            1_796_451_800,
+            2,
+        )
+        .unwrap();
+        let (d, m) = aib_login_ticket::testkit::sign(&o, t.as_bytes());
+        let wire = aib_login_ticket::wire(t.as_bytes(), &d, &m);
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("ssh");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\nd=$(dirname \"$0\")\nenv > \"$d/env.txt\"\ncat > \"$d/stdin.txt\"\nexit 3\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut cap = TicketCap::new(&wire, sheet.into_bytes(), Box::new(SysProcs)).unwrap();
+        cap.ssh_program = fake;
+        Real { dir, cap }
     }
 }
