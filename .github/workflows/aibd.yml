@@ -4750,6 +4750,7 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-shield-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-shieldlock-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-logingate-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-lgreport-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-loopback-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-health-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-backuplast-6770f.sh

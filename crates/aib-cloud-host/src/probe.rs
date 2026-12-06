@@ -1559,6 +1559,10 @@ pub fn main(args: &[String]) -> Result<u8, String> {
         Some("leak-words") => crate::leakwordscmd::cmd(&args[1..]),
         Some("ct") => crate::maskcmd::cmd(&args[1..]),
         Some("edge") => crate::edgecmd::cmd(&args[1..]),
+        Some("login-gate") => match args.get(1).map(String::as_str) {
+            Some("report") => crate::logingatereport::cmd(&args[2..]),
+            _ => Err("login-gate needs report [--since <N>m|h|d] [--log <file>] [--keys <file>]".to_owned()),
+        },
         Some("backup") => match args.get(1).map(String::as_str) {
             Some("check") => crate::backupcmd::cmd(&args[2..]),
             Some("fresh") => crate::backupcmd::fresh_cmd(&args[2..]),
