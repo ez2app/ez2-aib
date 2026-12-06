@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# LR1-LR10 (6770f 12-06, PLAN-host-login-gate-6770f-1205 r1 part e; GAP-host-manage-GA-08de5-1205 判準 1-5): every rule of
-# `aib-cloud-host login-gate report` that keeps the gate from enforce is bitten by its own test.
-# Each knife must turn its test red. Run from the repo root.
+# LR1-LR19 (6770f 12-06, PLAN-host-login-gate-6770f-1205 r1 part e; GAP-host-manage-GA-08de5-1205 判準 1-5; r2 c2f0b
+# REVIEW-lgreport-83efcdcbfa M1 / M2 / N1): every rule of `aib-cloud-host login-gate report` that keeps the gate from
+# enforce is bitten by its own test. Each knife must turn its test red. Run from the repo root.
 set -eo pipefail
 set -eu
 lr() { python3 -I scripts/knife.py crates/aib-cloud-host/src/logingatereport.rs "$1" "$2" \
@@ -12,10 +12,10 @@ lr() { python3 -I scripts/knife.py crates/aib-cloud-host/src/logingatereport.rs 
 lr 'if accepted != lines {' 'if false && accepted != lines {' a_login_around_the_gate_is_red
 # LR2 a red gate line is not red
 lr 'if !red_reasons.is_empty() {' 'if false && !red_reasons.is_empty() {' a_red_line_is_red
-# LR3 a root key that does not run through the gate is not red
-lr 'if keys_around > 0 {' 'if false && keys_around > 0 {' a_key_around_the_gate_is_red
-# LR4 a gate line spilled to the journal keeps its own color
-lr 'let color = if spill { "red" }' 'let color = if false && spill { "red" }' a_spilled_line_is_red_whatever_its_color
+# LR3 the journal is not asked for sshd-session (OpenSSH 9.8+: every Accepted line is missed; c2f0b M1)
+lr '["sshd", "sshd-session", "sshd-auth"]' '["sshd", "sshd", "sshd-auth"]' the_journal_is_asked_for_sshd_session_too
+# LR4 a non-root login counts as a root login
+lr 'w.next() == Some("root")' 'w.next().is_some()' the_journal_counts_root_logins_only
 # LR5 a yellow line does not keep it from enforce
 lr 'let ready = !red && !yellow &&' 'let ready = !red && (true || !yellow) &&' a_yellow_line_keeps_it_from_enforce
 # LR6 fewer than ten greens is ready
@@ -23,10 +23,32 @@ lr '&& green >= GREEN_MIN &&' '&& (true || green >= GREEN_MIN) &&' too_few_green
 # LR7 greens of one kind only is ready
 lr 'green >= GREEN_MIN && kinds_ok;' 'green >= GREEN_MIN && (true || kinds_ok);' too_few_greens_or_a_missing_kind_is_not_ready
 # LR8 lines before the window are counted
-lr '.filter(|(g, _)| g.at >= since)' '.filter(|(g, _)| g.at >= since || true)' lines_before_the_window_are_not_counted
-# LR9 any command= option counts as the gate
-lr '.any(|o| o == &format!("command=\"{GATE_BIN}\""));' '.any(|o| o.starts_with("command="));' \
+lr '.filter(|g| g.at >= since)' '.filter(|g| g.at >= since || true)' lines_before_the_window_are_not_counted
+# LR9 the gate without restrict counts as the gate (ssh -N forwards; c2f0b N1)
+lr '&& options.iter().any(|o| o == "restrict");' '&& (true || options.iter().any(|o| o == "restrict"));' \
    authorized_keys_lines_show_the_gate_and_never_the_key
-# LR10 a non-root login counts as a root login
-lr 'nth(3) == Some("root")' 'nth(3).is_some()' the_journal_counts_root_logins_and_spilled_gate_lines
-echo "knives-cloud-host-lgreport-6770f: all 10 bit"
+# LR10 only the first key file is read (authorized_keys2; c2f0b M2)
+lr 'for f in get("authorizedkeysfile").split_whitespace() {' 'for f in get("authorizedkeysfile").split_whitespace().take(1) {' \
+   a_key_in_authorized_keys2_around_the_gate_is_red
+# LR11 a key not forced to the gate is not red
+lr 'for k in ks.iter().filter(|k| !k.gate) {' 'for k in ks.iter().filter(|k| !k.gate && false) {' \
+   a_key_in_authorized_keys2_around_the_gate_is_red
+# LR12 a key file that cannot be read is taken as empty
+lr '.push(format!("{path}: a key file that cannot be read ({e})")),' '.retain(|_| { let _ = &e; true }),' \
+   a_key_file_that_cannot_be_read_is_red
+# LR13 an AuthorizedKeysCommand / AuthorizedPrincipalsCommand is not red
+lr 'if get(k) != "none" {' 'if false && get(k) != "none" {' a_key_command_is_red
+# LR14 certificate authorities without a principals file are not red
+lr 'if pf == "none" {' 'if false && pf == "none" {' certificates_for_root_must_be_forced_to_the_gate
+# LR15 a principal line not forced to the gate is not red
+lr 'if bad > 0 {' 'if false && bad > 0 {' certificates_for_root_must_be_forced_to_the_gate
+# LR16 an sshd with any root setting but yes is taken as closed
+lr 'if get("permitrootlogin") == "no" {' 'if get("permitrootlogin") != "yes" {' \
+   a_key_in_authorized_keys2_around_the_gate_is_red
+# LR17 no sshd judged is not red
+lr 'if routes.is_empty() {' 'if false && routes.is_empty() {' no_sshd_judged_is_red
+# LR18 a way in around the gate is not red
+lr 'for w in &r.red {' 'for w in r.red.iter().filter(|_| false) {' a_way_in_around_the_gate_is_red
+# LR19 a listener's -f file is not read (the second sshd is judged with the first one's settings)
+lr '.position(|w| *w == "-f")' '.position(|w| *w == "-F")' listeners_are_found_in_new_and_old_titles
+echo "knives-cloud-host-lgreport-6770f: all 19 bit"

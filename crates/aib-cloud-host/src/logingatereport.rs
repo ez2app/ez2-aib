@@ -1,27 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `aib-cloud-host login-gate report [--since 72h] [--log <file>] [--keys <file>]` — is the
-//! login gate ready to go from log mode to enforce (PLAN-host-login-gate-6770f-1205 r1 §1 part
-//! e; the bar is GAP-host-manage-GA-08de5-1205 「可切的判準」 1–5, Andy 21:07: 2–3 days of log
-//! mode, used every day, no wrong refusal).
+//! `aib-cloud-host login-gate report [--since 72h] [--log <file>]` — is the login gate ready to
+//! go from log mode to enforce (PLAN-host-login-gate-6770f-1205 r1 §1 part e; the bar is
+//! GAP-host-manage-GA-08de5-1205 「可切的判準」 1–5, Andy 21:07: 2–3 days of log mode, used every
+//! day, no wrong refusal). r2: c2f0b REVIEW-lgreport-83efcdcbfa M1 / M2 / L1 / N1.
 //!
 //! Read only. Three sources, each read once and bounded:
-//! - **sshd's own count**: the journal of sshd since the start of the window, every
-//!   `Accepted <method> for root from` line (one per root login, whatever the key).
+//! - **sshd's own count**: the journal since the start of the window, every
+//!   `Accepted <method> for root from` line. From OpenSSH 9.8 that line is written by
+//!   `sshd-session` (10.0 adds `sshd-auth`), so the journal is asked for all three (c2f0b M1).
 //! - **the gate's lines**: logins.log (and its kept copies `.1` … `.3`) from the start of the
-//!   window; lines the gate could not write there went to sshd's journal (D4), and are counted
-//!   from there as red `gate-log-write-failed`.
-//! - **root's authorized_keys**: each line's key type, whether it runs through the gate
-//!   (`command="/usr/local/sbin/ez2-login-gate"`), its other options and its comment. The key
-//!   itself is never printed.
+//!   window. A line the gate could not write there goes to the client's stderr, not to any
+//!   journal (c2f0b L1), so such a login shows only as one more sshd login than gate lines.
+//! - **every way in as root** (c2f0b M2): for each running sshd listener (its own binary and
+//!   `-f` file, from the process list), `sshd -T -C user=root,…` says which key files,
+//!   certificate authorities, principals and key commands apply to root. Every key file is read
+//!   (each line: key type, whether it runs through the gate with `restrict`, other options,
+//!   comment; never the key); a certificate path is read through its principals file.
 //!
 //! The verdict:
 //! - **red**: sshd counted a different number of root logins than the gate wrote lines (a
-//!   login went around the gate); any red line (the gate's own error); a root key that does
-//!   not run through the gate; logins.log not readable.
+//!   login went around the gate); any red line (the gate's own error); any way in as root that
+//!   does not run through the gate: a key line without `command="<gate>"` and `restrict`, an
+//!   `AuthorizedKeysCommand` / `AuthorizedPrincipalsCommand`, certificate authorities without a
+//!   principals file or with a principals line not forced to the gate, a key or principals file
+//!   that cannot be read.
 //! - **yellow**: any yellow line (no ticket, let in by log mode). Each has to be put to a
 //!   sheet or explained by a person; this command cannot do that.
 //! - **ready for enforce** only when red and yellow are 0 and there are at least
 //!   [`GREEN_MIN`] green lines covering a command, scp and sftp.
+//! - An sshd whose `permitrootlogin` is `no` has no way in as root and is listed only.
 //! - Logins from the host provider's rescue system never reach this journal (another system
 //!   booted), so they are not counted here; the install sheet lists them by hand.
 //!
@@ -36,14 +43,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::probe::run_capture_bounded;
 
 pub const LOG: &str = "/var/log/ez2-cloud/logins.log";
-pub const KEYS: &str = "/root/.ssh/authorized_keys";
 pub const GATE_BIN: &str = "/usr/local/sbin/ez2-login-gate";
+/// root's home, for `%h` and relative paths in sshd's settings.
+pub const ROOT_HOME: &str = "/root";
 /// The kept copies of logins.log the gate rotates to (`login_gate::LOG_KEEP`).
 pub const LOG_KEEP: u32 = 3;
 /// Green lines needed before enforce (GAP 判準 4: N ≥ 10).
 pub const GREEN_MIN: u32 = 10;
+/// The processes whose journal lines are sshd's (c2f0b M1: OpenSSH 9.8+ / 10.0).
+pub const SSHD_COMMS: [&str; 3] = ["sshd", "sshd-session", "sshd-auth"];
 const JOURNAL_MAX: usize = 32 * 1024 * 1024;
 const JOURNAL_SECS: u64 = 60;
+const SMALL_MAX: usize = 1024 * 1024;
+const SMALL_SECS: u64 = 20;
 const SINCE_DEFAULT: u64 = 72 * 3600;
 
 /// One line of logins.log, the fields this report needs.
@@ -141,23 +153,27 @@ pub fn parse_gate_line(line: &str) -> Option<GateLine> {
     })
 }
 
-/// sshd's journal text: how many root logins it accepted, and the gate lines that went there
-/// because logins.log could not be written.
-pub fn read_journal(text: &str) -> (u32, Vec<GateLine>) {
+/// journalctl's arguments: every sshd process name, from `from` on.
+pub fn journal_args(from: u64) -> Vec<String> {
+    let mut a: Vec<String> = ["--no-pager", "-o", "cat"].map(str::to_owned).to_vec();
+    a.extend(SSHD_COMMS.iter().map(|c| format!("_COMM={c}")));
+    a.push("--since".to_owned());
+    a.push(format!("@{from}"));
+    a
+}
+
+/// sshd's journal text: how many root logins it accepted.
+pub fn count_accepted(text: &str) -> u32 {
     let mut accepted = 0;
-    let mut gate = Vec::new();
     for l in text.lines() {
         if let Some(p) = l.find("Accepted ") {
-            if l[p..].split(' ').nth(2) == Some("for") && l[p..].split(' ').nth(3) == Some("root") {
+            let mut w = l[p..].split(' ');
+            if w.nth(2) == Some("for") && w.next() == Some("root") {
                 accepted += 1;
-                continue;
             }
         }
-        if let Some(g) = parse_gate_line(l) {
-            gate.push(g);
-        }
     }
-    (accepted, gate)
+    accepted
 }
 
 /// One line of authorized_keys as the report shows it (never the key).
@@ -229,20 +245,191 @@ pub fn read_keys(text: &str) -> Vec<KeyLine> {
         let kind = parts.next().unwrap_or("?").to_owned();
         let _key = parts.next();
         let comment = parts.collect::<Vec<_>>().join(" ");
-        let options = split_options(opts);
-        let gate = options
-            .iter()
-            .any(|o| o == &format!("command=\"{GATE_BIN}\""));
-        let options = options
-            .into_iter()
-            .filter(|o| o != &format!("command=\"{GATE_BIN}\""))
-            .collect();
+        let (gate, options) = gate_options(opts);
         out.push(KeyLine {
             kind,
             gate,
             options,
             comment,
         });
+    }
+    out
+}
+
+/// Whether an options field forces the gate with `restrict` (c2f0b N1: `ssh -N` runs no
+/// command, so a gate line must also forbid forwarding), and the other options.
+fn gate_options(opts: &str) -> (bool, Vec<String>) {
+    let forced = format!("command=\"{GATE_BIN}\"");
+    let options = split_options(opts);
+    let gate = options.iter().any(|o| o == &forced) && options.iter().any(|o| o == "restrict");
+    let rest = options.into_iter().filter(|o| o != &forced).collect();
+    (gate, rest)
+}
+
+/// One principals line (`[options] principal…`): forced to the gate with `restrict`?
+pub fn principal_line_gated(line: &str) -> bool {
+    let (opts, _) = take_options(line.trim());
+    gate_options(opts).0
+}
+
+/// `sshd -T` output: lower-case keyword → the rest of its line(s) (repeated keywords joined by a
+/// space, as sshd prints several `authorizedkeysfile` paths on one line).
+pub fn parse_sshd_t(text: &str) -> BTreeMap<String, String> {
+    let mut m: BTreeMap<String, String> = BTreeMap::new();
+    for l in text.lines() {
+        let mut it = l.trim().splitn(2, ' ');
+        let (Some(k), Some(v)) = (it.next(), it.next()) else {
+            continue;
+        };
+        let e = m.entry(k.to_ascii_lowercase()).or_default();
+        if !e.is_empty() {
+            e.push(' ');
+        }
+        e.push_str(v.trim());
+    }
+    m
+}
+
+/// A path from sshd's settings for root: `%h`, `%u`, `%%`; relative = under root's home.
+pub fn root_path(p: &str) -> String {
+    let mut out = String::new();
+    let mut it = p.chars();
+    while let Some(c) = it.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match it.next() {
+            Some('h') => out.push_str(ROOT_HOME),
+            Some('u') => out.push_str("root"),
+            Some('%') => out.push('%'),
+            Some(o) => {
+                out.push('%');
+                out.push(o);
+            }
+            None => out.push('%'),
+        }
+    }
+    if out.starts_with('/') {
+        out
+    } else {
+        format!("{ROOT_HOME}/{out}")
+    }
+}
+
+/// What one sshd lets in as root.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Route {
+    pub label: String,
+    pub root_closed: bool,
+    pub keys: Vec<(String, Vec<KeyLine>)>,
+    pub red: Vec<String>,
+}
+
+/// One sshd's settings judged for root. `read` gives a file's text, `Ok(None)` when it is not
+/// there (no keys from it), `Err` when it is there but cannot be read.
+pub fn judge_route(
+    label: &str,
+    t: &BTreeMap<String, String>,
+    read: &dyn Fn(&str) -> Result<Option<String>, String>,
+) -> Route {
+    let mut r = Route {
+        label: label.to_owned(),
+        ..Route::default()
+    };
+    let get = |k: &str| t.get(k).map(String::as_str).unwrap_or("none");
+    if get("permitrootlogin") == "no" {
+        r.root_closed = true;
+        return r;
+    }
+    for f in get("authorizedkeysfile").split_whitespace() {
+        if f == "none" {
+            continue;
+        }
+        let path = root_path(f);
+        match read(&path) {
+            Ok(Some(text)) => {
+                let ks = read_keys(&text);
+                for k in ks.iter().filter(|k| !k.gate) {
+                    r.red.push(format!(
+                        "{path}: a {} key not forced to the gate with restrict",
+                        k.kind
+                    ));
+                }
+                r.keys.push((path, ks));
+            }
+            Ok(None) => {}
+            Err(e) => r
+                .red
+                .push(format!("{path}: a key file that cannot be read ({e})")),
+        }
+    }
+    for k in ["authorizedkeyscommand", "authorizedprincipalscommand"] {
+        // a command decides who gets in: nothing here can judge it
+        if get(k) != "none" {
+            r.red
+                .push(format!("{k} is set; what it lets in cannot be judged"));
+        }
+    }
+    if get("trustedusercakeys") != "none" {
+        let pf = get("authorizedprincipalsfile");
+        if pf == "none" {
+            r.red.push("certificate authorities trusted and no principals file: a certificate for root gets in without the gate".to_owned());
+        } else {
+            let path = root_path(pf);
+            match read(&path) {
+                Ok(Some(text)) => {
+                    let bad = text
+                        .lines()
+                        .map(str::trim)
+                        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                        .filter(|l| !principal_line_gated(l))
+                        .count();
+                    if bad > 0 {
+                        r.red.push(format!(
+                            "{path}: {bad} principal line(s) not forced to the gate with restrict"
+                        ));
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => r.red.push(format!("{path}: cannot be read ({e})")),
+            }
+        }
+    }
+    r
+}
+
+/// The sshd listeners in `ps -eo args=` text: (binary, `-f` file). OpenSSH 9.8+ titles its
+/// listener `sshd: <binary> [flags] [listener] …`; older ones show the plain command line.
+pub fn parse_listeners(ps: &str) -> Vec<(String, Option<String>)> {
+    let mut out = Vec::new();
+    for l in ps.lines().map(str::trim) {
+        let cmd = if let Some(rest) = l.strip_prefix("sshd: ") {
+            match rest.find(" [listener]") {
+                Some(p) => &rest[..p],
+                None => continue,
+            }
+        } else if l
+            .split_whitespace()
+            .next()
+            .is_some_and(|b| b.ends_with("/sshd"))
+            && l.split_whitespace().any(|w| w == "-D")
+        {
+            l
+        } else {
+            continue;
+        };
+        let words: Vec<&str> = cmd.split_whitespace().collect();
+        let Some(bin) = words.first() else { continue };
+        let file = words
+            .iter()
+            .position(|w| *w == "-f")
+            .and_then(|i| words.get(i + 1))
+            .map(|s| (*s).to_owned());
+        let e = ((*bin).to_owned(), file);
+        if !out.contains(&e) {
+            out.push(e);
+        }
     }
     out
 }
@@ -255,47 +442,30 @@ pub struct Report {
     pub red_reasons: BTreeMap<String, u32>,
     pub yellow_reasons: BTreeMap<String, u32>,
     pub green_kinds: BTreeMap<Kind, u32>,
-    pub keys_around: u32,
+    pub routes_red: u32,
     pub verdict: &'static str,
     pub why: Vec<String>,
     pub ready: bool,
 }
 
 /// The judgment, from what was read; `since` cuts the gate lines to the window.
-pub fn judge(
-    accepted: u32,
-    logged: &[GateLine],
-    spilled: &[GateLine],
-    keys: &[KeyLine],
-    since: u64,
-) -> Report {
+pub fn judge(accepted: u32, logged: &[GateLine], routes: &[Route], since: u64) -> Report {
     let mut colors = BTreeMap::new();
     let mut red_reasons = BTreeMap::new();
     let mut yellow_reasons = BTreeMap::new();
     let mut green_kinds = BTreeMap::new();
     let mut lines = 0;
-    let all = logged
-        .iter()
-        .map(|g| (g, false))
-        .chain(spilled.iter().map(|g| (g, true)));
-    for (g, spill) in all.filter(|(g, _)| g.at >= since) {
+    for g in logged.iter().filter(|g| g.at >= since) {
         lines += 1;
-        let color = if spill { "red" } else { g.result.as_str() };
-        *colors.entry(color.to_owned()).or_insert(0) += 1;
-        match color {
-            "red" => {
-                let r = if spill {
-                    "gate-log-write-failed"
-                } else {
-                    g.reason.as_str()
-                };
-                *red_reasons.entry(r.to_owned()).or_insert(0) += 1;
-            }
+        *colors.entry(g.result.clone()).or_insert(0) += 1;
+        match g.result.as_str() {
+            "red" => *red_reasons.entry(g.reason.clone()).or_insert(0) += 1,
             "yellow" => *yellow_reasons.entry(g.reason.clone()).or_insert(0) += 1,
             _ => *green_kinds.entry(g.kind).or_insert(0) += 1,
         }
     }
-    let keys_around = u32::try_from(keys.iter().filter(|k| !k.gate).count()).unwrap_or(u32::MAX);
+    let routes_red =
+        u32::try_from(routes.iter().map(|r| r.red.len()).sum::<usize>()).unwrap_or(u32::MAX);
     let mut why = Vec::new();
     if accepted != lines {
         why.push(format!(
@@ -305,10 +475,13 @@ pub fn judge(
     if !red_reasons.is_empty() {
         why.push("red gate lines".to_owned());
     }
-    if keys_around > 0 {
-        why.push(format!(
-            "{keys_around} root key(s) do not run through the gate"
-        ));
+    if routes.is_empty() {
+        why.push("no sshd listener was judged".to_owned());
+    }
+    for r in routes {
+        for w in &r.red {
+            why.push(format!("{}: {w}", r.label));
+        }
     }
     let red = !why.is_empty();
     let yellow = !yellow_reasons.is_empty();
@@ -340,14 +513,14 @@ pub fn judge(
         red_reasons,
         yellow_reasons,
         green_kinds,
-        keys_around,
+        routes_red,
         verdict,
         why,
         ready,
     }
 }
 
-pub fn render(r: &Report, keys: &[KeyLine], since: u64) -> String {
+pub fn render(r: &Report, routes: &[Route], since: u64) -> String {
     let join = |m: &BTreeMap<String, u32>| {
         if m.is_empty() {
             "-".to_owned()
@@ -382,23 +555,33 @@ pub fn render(r: &Report, keys: &[KeyLine], since: u64) -> String {
             .collect::<Vec<_>>()
             .join(",")
     ));
-    for (i, k) in keys.iter().enumerate() {
+    for rt in routes {
         s.push_str(&format!(
-            "key {} type={} gate={} options={} comment={}\n",
-            i + 1,
-            k.kind,
-            if k.gate { "yes" } else { "no" },
-            if k.options.is_empty() {
-                "-".to_owned()
-            } else {
-                k.options.join(",")
-            },
-            if k.comment.is_empty() {
-                "-"
-            } else {
-                &k.comment
-            },
+            "sshd {} root={} red={}\n",
+            rt.label,
+            if rt.root_closed { "closed" } else { "open" },
+            rt.red.len()
         ));
+        for (file, keys) in &rt.keys {
+            for (i, k) in keys.iter().enumerate() {
+                s.push_str(&format!(
+                    "key {file}#{} type={} gate={} options={} comment={}\n",
+                    i + 1,
+                    k.kind,
+                    if k.gate { "yes" } else { "no" },
+                    if k.options.is_empty() {
+                        "-".to_owned()
+                    } else {
+                        k.options.join(",")
+                    },
+                    if k.comment.is_empty() {
+                        "-"
+                    } else {
+                        &k.comment
+                    },
+                ));
+            }
+        }
     }
     s.push_str(&format!("verdict {}\n", r.verdict));
     for w in &r.why {
@@ -454,10 +637,25 @@ fn read_logs(log: &str) -> Result<Vec<GateLine>, String> {
     Ok(out)
 }
 
+fn read_opt(p: &str) -> Result<Option<String>, String> {
+    match fs::read_to_string(p) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.kind().to_string()),
+    }
+}
+
+fn capture(c: &mut Command, secs: u64, max: usize) -> Result<String, String> {
+    match run_capture_bounded(c, Duration::from_secs(secs), max) {
+        Ok((t, false)) => Ok(t),
+        Ok((_, true)) => Err(format!("more than {max} bytes")),
+        Err(e) => Err(e),
+    }
+}
+
 pub fn cmd(args: &[String]) -> Result<u8, String> {
     let mut since = SINCE_DEFAULT;
     let mut log = LOG.to_owned();
-    let mut keys = KEYS.to_owned();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -468,7 +666,6 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
                     .ok_or("--since needs <N>m|h|d, up to 31d")?;
             }
             "--log" => log = it.next().ok_or("--log needs a file")?.clone(),
-            "--keys" => keys = it.next().ok_or("--keys needs a file")?.clone(),
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -484,28 +681,63 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             return Ok(3);
         }
     };
-    let Ok(keys_text) = fs::read_to_string(&keys) else {
-        eprintln!("could not read {keys}");
-        return Ok(3);
-    };
-    let mut j = Command::new("journalctl");
-    j.args(["--no-pager", "-o", "cat", "_COMM=sshd", "--since"])
-        .arg(format!("@{from}"));
-    let text = match run_capture_bounded(&mut j, Duration::from_secs(JOURNAL_SECS), JOURNAL_MAX) {
-        Ok((t, false)) => t,
-        Ok((_, true)) => {
-            eprintln!("sshd's journal is larger than {JOURNAL_MAX} bytes; use a shorter --since");
-            return Ok(3);
-        }
+    let ps = match capture(
+        Command::new("ps").args(["-eo", "args="]),
+        SMALL_SECS,
+        SMALL_MAX,
+    ) {
+        Ok(t) => t,
         Err(e) => {
-            eprintln!("could not read sshd's journal: {e}");
+            eprintln!("could not list processes: {e}");
             return Ok(3);
         }
     };
-    let (accepted, spilled) = read_journal(&text);
-    let key_lines = read_keys(&keys_text);
-    let r = judge(accepted, &logged, &spilled, &key_lines, from);
-    print!("{}", render(&r, &key_lines, from));
+    let listeners = parse_listeners(&ps);
+    if listeners.is_empty() {
+        eprintln!("no sshd listener found in the process list");
+        return Ok(3);
+    }
+    let mut routes = Vec::new();
+    for (bin, file) in &listeners {
+        if !bin.starts_with('/') {
+            eprintln!("an sshd listener's binary is not an absolute path: {bin}");
+            return Ok(3);
+        }
+        let mut c = Command::new(bin);
+        c.args(["-T", "-C", "user=root,host=x,addr=127.0.0.1"]);
+        if let Some(f) = file {
+            c.args(["-f", f]);
+        }
+        let label = format!(
+            "{bin}{}",
+            file.as_ref()
+                .map(|f| format!(" -f {f}"))
+                .unwrap_or_default()
+        );
+        let text = match capture(&mut c, SMALL_SECS, SMALL_MAX) {
+            Ok(t) if !t.trim().is_empty() => t,
+            Ok(_) => {
+                eprintln!("{label} -T printed nothing");
+                return Ok(3);
+            }
+            Err(e) => {
+                eprintln!("{label} -T: {e}");
+                return Ok(3);
+            }
+        };
+        routes.push(judge_route(&label, &parse_sshd_t(&text), &read_opt));
+    }
+    let mut j = Command::new("journalctl");
+    j.args(journal_args(from));
+    let text = match capture(&mut j, JOURNAL_SECS, JOURNAL_MAX) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("could not read sshd's journal: {e}; a shorter --since may help");
+            return Ok(3);
+        }
+    };
+    let r = judge(count_accepted(&text), &logged, &routes, from);
+    print!("{}", render(&r, &routes, from));
     Ok(if r.ready { 0 } else { 1 })
 }
 
@@ -533,11 +765,31 @@ mod tests {
             .collect()
     }
 
-    fn gate_key() -> KeyLine {
-        read_keys(&format!(
-            "restrict,command=\"{GATE_BIN}\" ssh-ed25519 AAAAC3Nz owner@mac\n"
-        ))
-        .remove(0)
+    const GATED: &str = "restrict,command=\"/usr/local/sbin/ez2-login-gate\"";
+
+    fn files(m: &[(&str, &str)]) -> impl Fn(&str) -> Result<Option<String>, String> {
+        let m: Vec<(String, String)> = m
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        move |p: &str| match m.iter().find(|(k, _)| k == p) {
+            Some((_, v)) if v == "EACCES" => Err("denied".to_owned()),
+            Some((_, v)) => Ok(Some(v.clone())),
+            None => Ok(None),
+        }
+    }
+
+    fn t(text: &str) -> BTreeMap<String, String> {
+        parse_sshd_t(text)
+    }
+
+    fn good_route() -> Route {
+        let keys = format!("{GATED} ssh-ed25519 AAAAC3Nz owner@mac\n");
+        judge_route(
+            "sshd",
+            &t("permitrootlogin prohibit-password\nauthorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\ntrustedusercakeys none\n"),
+            &files(&[("/root/.ssh/authorized_keys", &keys)]),
+        )
     }
 
     #[test]
@@ -556,14 +808,14 @@ mod tests {
     }
 
     #[test]
-    fn a_gate_line_reads_with_or_without_a_journal_prefix() {
+    fn a_gate_line_reads_with_or_without_a_prefix() {
         let l = line("2026-12-06T07:00:00Z", "yellow", "no-ticket", "uptime");
         let g = parse_gate_line(&l).unwrap();
         assert_eq!(
             (g.result.as_str(), g.reason.as_str(), g.kind),
             ("yellow", "no-ticket", Kind::Command)
         );
-        assert_eq!(parse_gate_line(&format!("sshd[42]: {l}")), Some(g));
+        assert_eq!(parse_gate_line(&format!("x[42]: {l}")), Some(g));
         assert_eq!(
             parse_gate_line("2026-12-06T07:00:00Z run=a result=blue reason=- cmd=\"x\""),
             None
@@ -584,29 +836,33 @@ mod tests {
     }
 
     #[test]
-    fn the_journal_counts_root_logins_and_spilled_gate_lines() {
-        let text = format!(
-            "Accepted publickey for root from 192.0.2.1 port 1 ssh2: ED25519 SHA256:x\n\
+    fn the_journal_is_asked_for_sshd_session_too() {
+        let a = journal_args(5);
+        for c in ["_COMM=sshd", "_COMM=sshd-session", "_COMM=sshd-auth"] {
+            assert!(a.iter().any(|x| x == c), "{c} in {a:?}");
+        }
+        assert_eq!(a.last().map(String::as_str), Some("@5"));
+    }
+
+    #[test]
+    fn the_journal_counts_root_logins_only() {
+        let text = "Accepted publickey for root from 192.0.2.1 port 1 ssh2: ED25519 SHA256:x\n\
              Accepted publickey for backup from 192.0.2.1 port 1 ssh2\n\
              Accepted password for root from 192.0.2.2 port 2 ssh2\n\
-             Failed publickey for root from 192.0.2.3 port 3 ssh2\n\
-             {}\n",
-            line("2026-12-06T07:00:00Z", "green", "-", "uptime")
-        );
-        let (n, spilled) = read_journal(&text);
-        assert_eq!(n, 2);
-        assert_eq!(spilled.len(), 1);
+             Failed publickey for root from 192.0.2.3 port 3 ssh2\n";
+        assert_eq!(count_accepted(text), 2);
     }
 
     #[test]
     fn authorized_keys_lines_show_the_gate_and_never_the_key() {
         let k = read_keys(&format!(
             "# comment\n\
-             restrict,command=\"{GATE_BIN}\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA owner@mac\n\
+             {GATED} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA owner@mac\n\
              from=\"192.0.2.0/24\",command=\"/bin/echo a,b\" ssh-rsa AAAAB3Nza backup job\n\
+             command=\"/usr/local/sbin/ez2-login-gate\" ssh-ed25519 AAAAC3Nzbbbb no-restrict\n\
              ssh-ed25519 AAAAC3NzaC1lZDI1NTE5BBBB\n"
         ));
-        assert_eq!(k.len(), 3);
+        assert_eq!(k.len(), 4);
         assert!(k[0].gate);
         assert_eq!(k[0].options, ["restrict"]);
         assert_eq!(k[0].comment, "owner@mac");
@@ -616,9 +872,123 @@ mod tests {
             ["from=\"192.0.2.0/24\"", "command=\"/bin/echo a,b\""]
         );
         assert_eq!(k[1].comment, "backup job");
-        assert!(!k[2].gate && k[2].options.is_empty() && k[2].kind == "ssh-ed25519");
-        let out = render(&judge(0, &[], &[], &k, 0), &k, 0);
+        assert!(!k[2].gate, "the gate without restrict lets ssh -N forward");
+        assert!(!k[3].gate && k[3].options.is_empty() && k[3].kind == "ssh-ed25519");
+        let rt = Route {
+            label: "sshd".into(),
+            keys: vec![("/root/.ssh/authorized_keys".into(), k)],
+            ..Route::default()
+        };
+        let out = render(&judge(0, &[], std::slice::from_ref(&rt), 0), &[rt], 0);
         assert!(!out.contains("AAAA"), "{out}");
+    }
+
+    #[test]
+    fn sshd_t_and_root_paths_read_as_sshd_prints_them() {
+        let m = t("PermitRootLogin prohibit-password\nauthorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\n");
+        assert_eq!(m["permitrootlogin"], "prohibit-password");
+        assert_eq!(
+            m["authorizedkeysfile"],
+            ".ssh/authorized_keys .ssh/authorized_keys2"
+        );
+        assert_eq!(
+            root_path(".ssh/authorized_keys"),
+            "/root/.ssh/authorized_keys"
+        );
+        assert_eq!(root_path("/etc/ssh/keys/%u"), "/etc/ssh/keys/root");
+        assert_eq!(root_path("%h/.ssh/k"), "/root/.ssh/k");
+        assert_eq!(root_path("/a/%%x"), "/a/%x");
+    }
+
+    #[test]
+    fn a_gated_root_with_a_missing_keys2_is_clean() {
+        let r = good_route();
+        assert!(r.red.is_empty(), "{:?}", r.red);
+        assert_eq!(r.keys.len(), 1);
+    }
+
+    #[test]
+    fn a_key_in_authorized_keys2_around_the_gate_is_red() {
+        let r = judge_route(
+            "sshd",
+            &t("authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\n"),
+            &files(&[("/root/.ssh/authorized_keys2", "ssh-ed25519 AAAA other\n")]),
+        );
+        assert_eq!(r.red.len(), 1, "{:?}", r.red);
+        assert!(r.red[0].starts_with("/root/.ssh/authorized_keys2"));
+    }
+
+    #[test]
+    fn a_key_file_that_cannot_be_read_is_red() {
+        let r = judge_route(
+            "sshd",
+            &t("authorizedkeysfile .ssh/authorized_keys\n"),
+            &files(&[("/root/.ssh/authorized_keys", "EACCES")]),
+        );
+        assert_eq!(r.red.len(), 1, "{:?}", r.red);
+    }
+
+    #[test]
+    fn a_key_command_is_red() {
+        for k in ["authorizedkeyscommand", "authorizedprincipalscommand"] {
+            let r = judge_route("sshd", &t(&format!("{k} /usr/bin/x %u\n")), &files(&[]));
+            assert_eq!(r.red.len(), 1, "{k}: {:?}", r.red);
+        }
+    }
+
+    #[test]
+    fn certificates_for_root_must_be_forced_to_the_gate() {
+        let cas = "trustedusercakeys /etc/ssh/ca.pub\n";
+        let r = judge_route("sshd", &t(cas), &files(&[]));
+        assert_eq!(r.red.len(), 1, "no principals file: {:?}", r.red);
+        let with = format!("{cas}authorizedprincipalsfile /etc/ssh/principals/%u\n");
+        let r = judge_route(
+            "sshd",
+            &t(&with),
+            &files(&[("/etc/ssh/principals/root", "ez2:jn:owner\n")]),
+        );
+        assert_eq!(r.red.len(), 1, "a principal not forced: {:?}", r.red);
+        let ok = format!("{GATED} ez2:jn:owner\n");
+        let r = judge_route(
+            "sshd",
+            &t(&with),
+            &files(&[("/etc/ssh/principals/root", &ok)]),
+        );
+        assert!(r.red.is_empty(), "{:?}", r.red);
+    }
+
+    #[test]
+    fn root_login_no_closes_the_way() {
+        let r = judge_route(
+            "sshd",
+            &t("permitrootlogin no\nauthorizedkeysfile .ssh/authorized_keys\nauthorizedkeyscommand /x\n"),
+            &files(&[("/root/.ssh/authorized_keys", "ssh-ed25519 AAAA other\n")]),
+        );
+        assert!(r.root_closed && r.red.is_empty());
+    }
+
+    #[test]
+    fn listeners_are_found_in_new_and_old_titles() {
+        let ps = "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups\n\
+                  sshd: /usr/sbin/sshd -D -f /etc/ssh/sshd_config_cert [listener] 0 of 10-100 startups\n\
+                  sshd-session: root [priv]\n\
+                  /usr/sbin/sshd -D -f /etc/ssh/other\n\
+                  sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups\n\
+                  bash -c sshd\n";
+        assert_eq!(
+            parse_listeners(ps),
+            vec![
+                ("/usr/sbin/sshd".to_owned(), None),
+                (
+                    "/usr/sbin/sshd".to_owned(),
+                    Some("/etc/ssh/sshd_config_cert".to_owned())
+                ),
+                (
+                    "/usr/sbin/sshd".to_owned(),
+                    Some("/etc/ssh/other".to_owned())
+                ),
+            ]
+        );
     }
 
     fn ready_lines() -> Vec<GateLine> {
@@ -630,15 +1000,14 @@ mod tests {
 
     #[test]
     fn ten_green_of_three_kinds_with_equal_counts_is_ready() {
-        let g = ready_lines();
-        let r = judge(10, &g, &[], &[gate_key()], 0);
+        let r = judge(10, &ready_lines(), &[good_route()], 0);
         assert!(r.ready, "{:?}", r.why);
         assert_eq!(r.verdict, "green");
     }
 
     #[test]
     fn a_login_around_the_gate_is_red() {
-        let r = judge(11, &ready_lines(), &[], &[gate_key()], 0);
+        let r = judge(11, &ready_lines(), &[good_route()], 0);
         assert_eq!(r.verdict, "red");
         assert!(!r.ready);
     }
@@ -649,32 +1018,31 @@ mod tests {
         g.push(
             parse_gate_line(&line("2026-12-06T08:00:00Z", "red", "gate-error-keys", "x")).unwrap(),
         );
-        let r = judge(11, &g, &[], &[gate_key()], 0);
+        let r = judge(11, &g, &[good_route()], 0);
         assert_eq!(r.verdict, "red");
         assert_eq!(r.red_reasons.get("gate-error-keys"), Some(&1));
     }
 
     #[test]
-    fn a_spilled_line_is_red_whatever_its_color() {
-        let s = green(1, "uptime");
-        let r = judge(11, &ready_lines(), &s, &[gate_key()], 0);
+    fn a_way_in_around_the_gate_is_red() {
+        let around = judge_route("sshd", &t("authorizedkeyscommand /x\n"), &files(&[]));
+        let r = judge(10, &ready_lines(), &[good_route(), around], 0);
         assert_eq!(r.verdict, "red");
-        assert_eq!(r.red_reasons.get("gate-log-write-failed"), Some(&1));
+        assert_eq!(r.routes_red, 1);
+        assert!(!r.ready);
     }
 
     #[test]
-    fn a_key_around_the_gate_is_red() {
-        let around = read_keys("ssh-ed25519 AAAA other\n").remove(0);
-        let r = judge(10, &ready_lines(), &[], &[gate_key(), around], 0);
+    fn no_sshd_judged_is_red() {
+        let r = judge(10, &ready_lines(), &[], 0);
         assert_eq!(r.verdict, "red");
-        assert_eq!(r.keys_around, 1);
     }
 
     #[test]
     fn a_yellow_line_keeps_it_from_enforce() {
         let mut g = ready_lines();
         g.push(parse_gate_line(&line("2026-12-06T08:00:00Z", "yellow", "no-ticket", "x")).unwrap());
-        let r = judge(11, &g, &[], &[gate_key()], 0);
+        let r = judge(11, &g, &[good_route()], 0);
         assert_eq!(r.verdict, "yellow");
         assert!(!r.ready);
     }
@@ -684,10 +1052,10 @@ mod tests {
         let mut nine = green(7, "pct list");
         nine.extend(green(1, "scp -t /x"));
         nine.extend(green(1, "internal-sftp"));
-        let r = judge(9, &nine, &[], &[gate_key()], 0);
+        let r = judge(9, &nine, &[good_route()], 0);
         assert_eq!(r.verdict, "green");
         assert!(!r.ready, "nine greens of three kinds");
-        let r = judge(10, &green(10, "pct list"), &[], &[gate_key()], 0);
+        let r = judge(10, &green(10, "pct list"), &[good_route()], 0);
         assert_eq!(r.verdict, "green");
         assert!(!r.ready);
     }
@@ -699,7 +1067,7 @@ mod tests {
             parse_gate_line(&line("2026-12-01T00:00:00Z", "red", "gate-error-keys", "x")).unwrap(),
         );
         let since = parse_iso_utc("2026-12-05T00:00:00Z").unwrap();
-        let r = judge(10, &g, &[], &[gate_key()], since);
+        let r = judge(10, &g, &[good_route()], since);
         assert!(r.ready, "{:?}", r.why);
     }
 
