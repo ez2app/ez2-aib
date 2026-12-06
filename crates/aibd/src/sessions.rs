@@ -4687,8 +4687,8 @@ mod tests {
         fn never(
             _: &Spec,
             _: Option<Arc<crate::lineage::Lineage>>,
-        ) -> Result<Box<dyn Running>, SpawnFail> {
-            Err(SpawnFail {
+        ) -> Result<Box<dyn Running>, crate::platform::session::SpawnFail> {
+            Err(crate::platform::session::SpawnFail {
                 tag: "not_started_in_this_test".into(),
                 left_running: None,
             })
@@ -4715,7 +4715,7 @@ mod tests {
         let h = held.clone();
         s.set_seat_code(Arc::new(move |seat| {
             assert_eq!(seat, "seat_0123");
-            lock(&h).clone()
+            h.lock().unwrap_or_else(|e| e.into_inner()).clone()
         }));
         // moved away while it waited
         assert_eq!(
@@ -4724,7 +4724,7 @@ mod tests {
             "reason: queued_seat_kept_a_code_moved_away"
         );
         // moved in while it waited, and a move to another code replaces the one queued
-        *lock(&held) = Some("a9136".to_owned());
+        *held.lock().unwrap_or_else(|e| e.into_inner()) = Some("a9136".to_owned());
         assert_eq!(
             s.env_at_start(Some("seat_0123"), own(None)),
             own(Some("a9136")),
