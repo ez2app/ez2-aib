@@ -82,8 +82,38 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             print!("{}", mask::HOOK_WRAPPER);
             Ok(0)
         }
+        // the host's root: measured from outside and written down (crate::maskcheck)
+        Some("mask-check") => {
+            let ct = args
+                .get(1)
+                .and_then(|a| mask::valid_ct_name(a))
+                .ok_or("mask-check needs <ct>")?;
+            crate::maskcheck::check_one(ct)
+        }
+        Some("mask-check-all") => crate::maskcheck::check_all(),
+        Some("mask-status") => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            print!(
+                "{}",
+                crate::maskcheck::status(Path::new(mask::RESULT_DIR), now)
+            );
+            Ok(0)
+        }
+        Some("mask-prepare-all") => crate::maskcheck::prepare_all(),
+        // what installing the check writes: the boot service and the timer (prints only)
+        Some("mask-units") => {
+            print!(
+                "# ez2-mask-prepare.service\n{}\n# ez2-mask-check.service\n{}\n# ez2-mask-check.timer\n{}",
+                mask::PREPARE_SERVICE,
+                mask::CHECK_SERVICE,
+                mask::CHECK_TIMER
+            );
+            Ok(0)
+        }
         _ => Err(
-            "ct needs: mask (run by the container runtime, see aib_cloud::mask::HOOK_LINE) | mask-prepare <ct> | mask-measure <ct> | mask-line | mask-wrapper (print what installing the mask writes)"
+            "ct needs: mask (run by the container runtime, see aib_cloud::mask::HOOK_LINE) | mask-prepare <ct> | mask-measure <ct> | mask-prepare-all | mask-check <ct> | mask-check-all | mask-status | mask-line | mask-wrapper | mask-units (print what installing the mask writes)"
                 .to_owned(),
         ),
     }
