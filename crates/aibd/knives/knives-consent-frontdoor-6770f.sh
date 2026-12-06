@@ -79,8 +79,8 @@ fp '    let name = path.file_name().map(PathBuf::from).ok_or_else(changed)?;' \
    '    let name = Path::new(&argv[1]).file_name().map(PathBuf::from).ok_or_else(changed)?;' \
    a_link_shows_the_name_of_the_sheet_it_points_to
 # FD16 the owner's signature is not kept (N2)
-fr $'                d.push((\n                    "owner_sig".into(),' \
-   $'                let _ = &sig;\n                d.push((\n                    "owner_sig_dropped".into(),' \
+fr $'                        d.push((\n                            "owner_sig".into(),' \
+   $'                        let _ = &sig;\n                        d.push((\n                            "owner_sig_dropped".into(),' \
    what_runs_is_the_bytes_shown_even_when_the_file_changes_after
 # FD17 a refused kind says nothing a seat can read (f163c 15:10)
 fr '            d.push(("say".into(), Value::from(SIGN_ONLY_SAY)));' \

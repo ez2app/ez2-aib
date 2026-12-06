@@ -1,0 +1,32 @@
+[package]
+name = "aib-login-ticket"
+description = "The run ticket a root login on an Ez2 host must carry: its text format, the two signatures (P-256 and ML-DSA-65, both required) and the verdict. No I/O; the host gate (aib-cloud-host's ez2-login-gate) verifies with it and aibd issues with it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The test owners, key files and signed tickets (testkit, mldsa::TestSigner), for the gate's own tests.
+testkit = []
+
+[dependencies]
+sha2 = "0.10.9"
+p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
+base64 = "0.23.1"
+# PLAN-host-login-gate-6770f-1205 r1: the run ticket's post-quantum half (FIPS 204 ML-DSA-65)
+ml-dsa = { version = "=0.1.2", default-features = false }
+
+[dev-dependencies]
+# A second, independent ML-DSA (FIPS 204) implementation, for the differential test in mldsa.rs only
+# (Andy 12-05 16:17 甲: one library in the repo, RustCrypto ml-dsa, checked against another in tests).
+fips204 = { version = "=0.5.0", default-features = false, features = ["ml-dsa-65"] }
+
+# A third ML-DSA implementation (AWS-LC, C), for the differential test with an empty context only (it has no
+# context interface). Unix only: it builds C; never part of a shipped build.
+[target.'cfg(unix)'.dev-dependencies]
+aws-lc-rs = "=1.19.0"

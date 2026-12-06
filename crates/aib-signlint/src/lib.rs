@@ -15,9 +15,10 @@
 //! | S4 | "could not ask" taken as "is not there": a call through ssh used as a condition with no separate 255, `<(ssh …)` (its exit code is never seen), or, on a restore path, a missing backup that is skipped |
 //! | S5 | a restore path that writes files and never reads them back (`cmp`, `sha256sum`, `diff`) |
 //! | U1 | this reader cannot follow the script: `eval`, `source`, `bash -c "$x"`, a variable set here to a command line (a value with a blank, `$(`, a backquote, or an array) used as the command, `bash <<<`, a pipe into a shell, `xargs … sh`, a quote or heredoc left open |
+//! | T1 | a sheet that uses consent's capability line names the ticket or its fd, uses a plain ssh at all, or uses `<<-` ([`ticket`]) |
 //! | R1 | no `# 可丟環境: <where> 收據: <receipt>` line in the first 30 lines (values with control, bidi or zero-width characters, or longer than 80 / 160 characters, do not count: they are shown in the consent dialog) |
 //!
-//! S1–S5 can be acknowledged by name (`--ack`); U1 and R1 cannot. This helps the author catch
+//! S1–S5 can be acknowledged by name (`--ack`); U1, T1 and R1 cannot. This helps the author catch
 //! mistakes; it is not a security boundary (the consent dialog, Touch ID and the script hash are).
 //!
 //! The reader is a shape reader, not a shell: it masks quoted text, follows heredocs (a
@@ -26,6 +27,9 @@
 //! reports as unknown or leaves to the person reading the script.
 
 use std::collections::BTreeSet;
+
+pub mod gates;
+pub mod ticket;
 
 /// What a finding says about its rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +59,7 @@ pub struct Finding {
 }
 
 /// Rule code, whether `--ack` may name it, one line on what it is.
-pub const RULES: [(&str, bool, &str); 7] = [
+pub const RULES: [(&str, bool, &str); 8] = [
     (
         "S1",
         true,
@@ -81,6 +85,11 @@ pub const RULES: [(&str, bool, &str); 7] = [
         "U1",
         false,
         "讀不懂(eval、source、bash -c \"$x\"、引號或 heredoc 沒收)",
+    ),
+    (
+        "T1",
+        false,
+        "用能力線的單:出現票名 / fd 名、直接 ssh、用 <<-",
     ),
     ("R1", false, "開頭 30 行沒有「# 可丟環境: … 收據: …」"),
 ];
@@ -164,6 +173,7 @@ pub fn lint(text: &str, name: &str) -> Vec<Finding> {
     }
     let whole_restore = is_restore_name(name);
     lint_script(text, 0, whole_restore, &mut out);
+    ticket::lint(text, &mut out);
     out.sort_by(|a, b| (a.line, a.rule).cmp(&(b.line, b.rule)));
     out.dedup();
     out

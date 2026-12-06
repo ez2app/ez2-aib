@@ -19,6 +19,7 @@ members = [
     "crates/aib-flaky",
     "xtask",
     "crates/aib-cloud-host",
+    "crates/aib-login-ticket",
     "crates/aib-cloud-cli",
     "crates/aib-signlint",
     "crates/aib-consent",

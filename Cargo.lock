@@ -65,12 +65,10 @@ name = "aib-cloud-host"
 version = "0.2.0-preview.17"
 dependencies = [
  "aib-cloud",
- "aws-lc-rs",
+ "aib-login-ticket",
  "base64",
  "ed25519-dalek",
- "fips204",
  "getrandom",
- "ml-dsa",
  "nix",
  "p256",
  "serde",
@@ -220,6 +218,18 @@ version = "0.2.0-preview.17"
 dependencies = [
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "aib-login-ticket"
+version = "0.2.0-preview.17"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "fips204",
+ "ml-dsa",
+ "p256",
+ "sha2",
 ]
 
 [[package]]
@@ -511,11 +521,13 @@ dependencies = [
  "aib-idea",
  "aib-lease",
  "aib-ledger",
+ "aib-login-ticket",
  "aib-notify",
  "aib-plan",
  "aib-plugin",
  "aib-receipt-gate",
  "aib-seatopen",
+ "aib-signlint",
  "aib-store",
  "aib-sys",
  "aib-thermal",
@@ -1428,6 +1440,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "memoffset"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
 name = "mime"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1486,6 +1507,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
