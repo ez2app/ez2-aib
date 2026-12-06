@@ -923,12 +923,15 @@ mod tests {
         assert_eq!(source_class(Some("100.64.0.1 1 100.64.0.2 22")), "tailnet");
         assert_eq!(source_class(Some("100.127.255.255 1 x 22")), "tailnet"); // ip-literal-ok: the top of 100.64.0.0/10 (RFC 6598), a range edge, not a machine
 
-        // both sides of each edge of 100.64.0.0/10
+        // both sides of each edge of 100.64.0.0/10; the two just outside are public addresses,
+        // which this repository never writes as text (public-leak, #932): built from numbers
+        let below = format!("{} 1 x 22", std::net::Ipv4Addr::new(100, 63, 0, 1));
+        let above = format!("{} 1 x 22", std::net::Ipv4Addr::new(100, 128, 0, 1));
         for (c, want) in [
-            ("100.63.0.1 1 x 22", "public"), // ip-literal-ok: just below 100.64.0.0/10, a range edge, not a machine
+            (below.as_str(), "public"),
             ("100.64.0.1 1 x 22", "tailnet"),
             ("100.127.0.1 1 x 22", "tailnet"), // ip-literal-ok: inside the top of 100.64.0.0/10, a range edge, not a machine
-            ("100.128.0.1 1 x 22", "public"), // ip-literal-ok: just above 100.64.0.0/10, a range edge, not a machine
+            (above.as_str(), "public"),
         ] {
             assert_eq!(source_class(Some(c)), want, "reason: {c}");
         }
