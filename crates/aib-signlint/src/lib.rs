@@ -260,6 +260,11 @@ fn lex(text: &str) -> Lexed {
                     if c == '\'' {
                         stack.pop();
                         code.push('\'');
+                    } else if c.is_alphanumeric() || "/._+-".contains(c) {
+                        // name characters stay, so a quoted command name is still read as
+                        // that name (c2f0b 21:4x: `'cp'` slipped past S2); anything that could
+                        // look like shell syntax stays masked
+                        code.push(c);
                     } else {
                         code.push('_');
                     }
@@ -302,8 +307,16 @@ fn lex(text: &str) -> Lexed {
                     let prev = code.chars().last();
                     if c == '\\' {
                         if j + 1 < chars.len() {
-                            code.push_str("__");
-                            raw.push(chars[j + 1]);
+                            // `\cp` is cp: a name character after the backslash stays (with the
+                            // backslash, which plain_word drops); anything else stays masked
+                            let n = chars[j + 1];
+                            if n.is_alphanumeric() {
+                                code.push('\\');
+                                code.push(n);
+                            } else {
+                                code.push_str("__");
+                            }
+                            raw.push(n);
                             j += 1;
                         } else {
                             // line continuation
@@ -623,6 +636,23 @@ fn split_andor(code: &str) -> (Vec<Vec<String>>, Vec<Op>) {
     (elems, ops)
 }
 
+/// One word with bash's quote removal done: single and double quotes dropped, a backslash
+/// keeps the next character (`$` and the rest stay as written; nothing is expanded). Every
+/// rule that matches a command name looks at this, so quoting a name hides it from none
+/// (c2f0b / f163c 21:4x; T1 uses it for its words too).
+pub(crate) fn plain_word(w: &str) -> String {
+    let mut out = String::with_capacity(w.len());
+    let mut cs = w.chars();
+    while let Some(c) = cs.next() {
+        match c {
+            '\'' | '"' => {}
+            '\\' => out.extend(cs.next()),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn is_assignment(w: &str) -> bool {
     let Some((name, _)) = w.split_once('=') else {
         return false;
@@ -701,10 +731,10 @@ fn stage_of(text: &str) -> Stage {
         s.assign_only = assigns > 0;
         return s;
     }
-    // wrappers that run the next word
+    // wrappers that run the next word (quotes removed: `'sudo'` is sudo)
     loop {
-        let w = words.get(k).map(String::as_str).unwrap_or("");
-        let base = w.rsplit('/').next().unwrap_or(w);
+        let w = plain_word(words.get(k).map(String::as_str).unwrap_or(""));
+        let base = w.rsplit('/').next().unwrap_or(&w);
         match base {
             "sudo" | "doas" => {
                 k += 1;
@@ -734,7 +764,10 @@ fn stage_of(text: &str) -> Stage {
         }
     }
     if let Some(w) = words.get(k) {
-        s.cmd = w.rsplit('/').next().unwrap_or(w).to_owned();
+        // the name bash runs, not the spelling: `'false'`, `"false"`, `\false` and
+        // `'/bin/'false` are all false (c2f0b 21:4x: a quoted name slipped past S2)
+        let w = plain_word(w);
+        s.cmd = w.rsplit('/').next().unwrap_or(&w).to_owned();
         s.args = words[k + 1..].to_vec();
     }
     s

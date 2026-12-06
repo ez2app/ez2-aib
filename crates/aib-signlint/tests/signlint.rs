@@ -412,3 +412,54 @@ fn t1_a_line_sheet_makes_no_plain_ssh() {
     assert!(of(&s1, "T1").is_empty(), "reason: not_a_line_sheet");
     assert!(!aib_signlint::ackable("T1"));
 }
+
+/// c2f0b / f163c 21:4x: a command name in quotes or with a backslash is the same command to
+/// bash, and to every rule here: S2 finds `'cp'`, `"cp"`, `\cp` and `'/bin/'cp` unchecked
+/// with `set -e` off, as it finds `cp`; `'echo'` stays as unremarkable as `echo`.
+#[test]
+fn s2_a_quoted_command_name_is_still_the_command() {
+    let t = script(
+        "set -uo pipefail\n\
+         cp a b\n\
+         'cp' a b\n\
+         \"cp\" a b\n\
+         \\cp a b\n\
+         '/bin/'cp a b\n\
+         'cp' a b || exit 3\n\
+         'echo' ok\n",
+    );
+    assert_eq!(
+        of(&t, "S2"),
+        vec![4, 5, 6, 7, 8],
+        "reason: quoted_names_found {:?}",
+        lint(&t, "SIGN-test.sh")
+    );
+    // and each is named as bash would run it, not as a mask of it
+    for f in lint(&t, "SIGN-test.sh").iter().filter(|f| f.rule == "S2") {
+        assert!(
+            f.msg.contains("`cp`"),
+            "reason: named_cp line {} {}",
+            f.line,
+            f.msg
+        );
+    }
+}
+
+/// The same for T1's words: a quoted or backslashed ssh to a gate host is a plain ssh.
+#[test]
+fn t1_a_quoted_ssh_to_a_gate_host_is_a_plain_ssh() {
+    let head = "# gate-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey=AAAA\nset -euo pipefail\n";
+    for (body, why) in [
+        ("'ssh' gate-a-ts true\n", "single_quoted"),
+        ("\"/usr/bin/ssh\" gatea true\n", "double_quoted"),
+        ("s\\sh gatea true\n", "backslash"),
+        ("ssh 'gate'-a-ts true\n", "quoted_host"),
+    ] {
+        let t = script(&format!("{head}{body}"));
+        assert!(
+            of(&t, "T1").contains(&5),
+            "reason: {why} {:?}",
+            lint(&t, "SIGN-test.sh")
+        );
+    }
+}
