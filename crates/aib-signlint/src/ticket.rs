@@ -4,9 +4,9 @@
 //! sheet, so what is left to check is the sheet's shape:
 //! - the ticket's name and the line's fd name do not appear at all (`EZ2_RUN_TICKET`,
 //!   `EZ2_CONSENT_CAP_FD`): nothing in the sheet has any business with them;
-//! - a gate host is reached only through `"$AIBD" consent ssh`: a plain `ssh` to a name of a gate
-//!   host is T1. Which hosts run the gate is this Mac's `hosts.json` ([`crate::gates`]); when
-//!   none could be read, every plain `ssh` in such a sheet is T1 (fail-closed);
+//! - such a sheet makes no plain `ssh` at all: its way out is `"$AIBD" consent ssh` (c2f0b (a) on
+//!   c11, f163c M1: a list of which names are gate hosts misses aliases — another name for the
+//!   same host, an address — so T1 does not use one);
 //! - no `<<-` heredoc (ebab8 17:32: consent reads a declaration's heredoc as bash would without
 //!   tab rules; the sheets do not use them).
 //!
@@ -14,7 +14,6 @@
 //! its declarations); T1 tells the author early. Not ackable. A sheet that does not use the line
 //! (S1, any other host) is not under T1.
 
-use crate::gates::GateBook;
 use crate::{Finding, State};
 
 const NAMES: [&str; 2] = ["EZ2_RUN_TICKET", "EZ2_CONSENT_CAP_FD"];
@@ -38,7 +37,7 @@ pub fn uses_line(text: &str) -> bool {
     })
 }
 
-pub fn lint(text: &str, book: &GateBook, out: &mut Vec<Finding>) {
+pub fn lint(text: &str, out: &mut Vec<Finding>) {
     if !uses_line(text) {
         return;
     }
@@ -66,19 +65,10 @@ pub fn lint(text: &str, book: &GateBook, out: &mut Vec<Finding>) {
             .position(|w| *w == "ssh" || *w == "/usr/bin/ssh");
         if let Some(k) = ssh_at {
             let consent = k > 0 && words[k - 1] == "consent";
-            // `user@host` names the host after the @
-            let to_gate = words[k + 1..]
-                .iter()
-                .any(|w| book.word_of(w.rsplit('@').next().unwrap_or(w)).is_some());
-            if !consent && book.is_empty() {
+            if !consent {
                 out.push(t1(
                     n,
-                    "讀不到有登入閘的主機清單(hosts.json):用能力線的單不准直接 ssh",
-                ));
-            } else if !consent && to_gate {
-                out.push(t1(
-                    n,
-                    "連有登入閘的主機只准 \"$AIBD\" consent ssh,不准直接 ssh",
+                    "用能力線的單不准直接 ssh(任何主機):只准 \"$AIBD\" consent ssh",
                 ));
             }
         }

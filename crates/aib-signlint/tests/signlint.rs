@@ -372,38 +372,27 @@ fn r1_a_rehearsal_line_that_would_mislead_the_dialog_does_not_count() {
     assert!(rehearsal(t).is_none());
 }
 
-/// A gate host book as `hosts.json` gives it (ebab8 22:36 A: no host word in the code).
-fn book() -> aib_signlint::gates::GateBook {
-    aib_signlint::gates::GateBook::parse(
-        r#"{"servers": [{"ssh": "gate-a-ts", "login_gate": "gatea"}, {"ssh": "plain-b-ts"}]}"#,
-    )
-}
-
-fn t1_of(text: &str, b: &aib_signlint::gates::GateBook) -> Vec<usize> {
-    aib_signlint::lint_with(text, "SIGN-test.sh", b)
-        .iter()
-        .filter(|f| f.rule == "T1")
-        .map(|f| f.line)
-        .collect()
-}
-
-/// c9 (PLAN-ticket-cap-line 乙′): T1 on a sheet that uses consent's capability line.
+/// c9 (PLAN-ticket-cap-line 乙′): T1 on a sheet that uses consent's capability line. Since c11
+/// (c2f0b (a), f163c M1) such a sheet makes no plain ssh at all, to any name: no list of gate host
+/// names can know every alias of the same host.
 #[test]
-fn t1_a_line_sheet_reaches_a_gate_host_only_through_consent() {
-    let b = book();
+fn t1_a_line_sheet_makes_no_plain_ssh() {
     let head = "# gate-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey=AAAA\nset -euo pipefail\n";
     let good = script(&format!(
-        "{head}\"$AIBD\" consent ssh gatea -- 'timeout 9 bash -s' <<'REMOTE'\nuptime\nREMOTE\nssh plain-b-ts true\n"
+        "{head}\"$AIBD\" consent ssh gatea -- 'timeout 9 bash -s' <<'REMOTE'\nuptime\nREMOTE\n"
     ));
     assert!(
-        t1_of(&good, &b).is_empty(),
+        of(&good, "T1").is_empty(),
         "reason: good {:?}",
-        aib_signlint::lint_with(&good, "SIGN-test.sh", &b)
+        lint(&good, "SIGN-test.sh")
     );
     for (body, why) in [
         ("ssh -o BatchMode=yes gate-a-ts true\n", "plain_ssh"),
         ("/usr/bin/ssh \"gatea\" uptime\n", "abs_ssh"),
         ("ssh root@GATE-A-TS uptime\n", "user_at_and_case"),
+        ("ssh gate-a-rescue true\n", "another_name_of_the_gate_host"),
+        ("ssh root@192.0.2.5 true\n", "an_address"),
+        ("ssh plain-b-ts true\n", "any_other_host_too"),
         ("echo \"$EZ2_RUN_TICKET\"\n", "ticket_name"),
         ("ls -l /dev/fd/$EZ2_CONSENT_CAP_FD\n", "fd_name"),
         (
@@ -413,25 +402,13 @@ fn t1_a_line_sheet_reaches_a_gate_host_only_through_consent() {
     ] {
         let t = script(&format!("{head}{body}"));
         assert!(
-            t1_of(&t, &b).contains(&5),
+            of(&t, "T1").contains(&5),
             "reason: {why} {:?}",
-            aib_signlint::lint_with(&t, "SIGN-test.sh", &b)
+            lint(&t, "SIGN-test.sh")
         );
     }
-    // no gate host list could be read: every plain ssh in a line sheet is T1 (fail-closed)
-    let none = aib_signlint::gates::GateBook::default();
-    let other = script(&format!("{head}ssh plain-b-ts true\n"));
-    assert!(
-        t1_of(&other, &b).is_empty(),
-        "reason: other_host_ok_with_book"
-    );
-    assert_eq!(
-        t1_of(&other, &none),
-        vec![5],
-        "reason: fail_closed_without_book"
-    );
     // a sheet that does not use the line is not under T1 (S1 probes AcceptEnv with SetEnv)
     let s1 = script("ssh -o SetEnv=EZ2_RUN_TICKET=s1probe gate-a-ts printenv EZ2_RUN_TICKET\n");
-    assert!(t1_of(&s1, &b).is_empty(), "reason: not_a_line_sheet");
+    assert!(of(&s1, "T1").is_empty(), "reason: not_a_line_sheet");
     assert!(!aib_signlint::ackable("T1"));
 }

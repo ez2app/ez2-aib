@@ -99,16 +99,14 @@ python3 -I scripts/knife.py crates/aibd/src/consent_cap.rs '                body
   -- cargo test -p aibd --locked --lib "consent_cap::decl_tests::requests_are_the_sheets_consent_ssh_lines"
 # CT43–CT45 signlint T1 on a sheet that uses the capability line (c9)
 t9() { python3 -I scripts/knife.py crates/aib-signlint/src/ticket.rs "$1" "$2" \
-  --expect-fail "t1_a_line_sheet_reaches_a_gate_host_only_through_consent" \
-  -- cargo test -p aib-signlint --locked --test signlint t1_a_line_sheet_reaches_a_gate_host_only_through_consent; }
+  --expect-fail "t1_a_line_sheet_makes_no_plain_ssh" \
+  -- cargo test -p aib-signlint --locked --test signlint t1_a_line_sheet_makes_no_plain_ssh; }
 # CT43 the ticket / fd names pass
 t9 '        if NAMES.iter().any(|w| l.contains(w)) {' '        if false && NAMES.iter().any(|w| l.contains(w)) {'
 # CT44 <<- passes
 t9 '        if l.contains("<<-") {' '        if false && l.contains("<<-") {'
-# CT45 a plain ssh to a gate host passes
-t9 '            } else if !consent && to_gate {' '            } else if false && !consent && to_gate {'
-# CT45b with no gate host list read, a plain ssh passes (it must be refused: fail-closed)
-t9 '            if !consent && book.is_empty() {' '            if false && !consent && book.is_empty() {'
+# CT45 a plain ssh from a line sheet passes (any name: a gate host, another name of it, an address; c2f0b (a) on c11)
+t9 '            if !consent {' '            if false && !consent {'
 # CT46–CT51 ticket v2: the host key the sheet pins (08de5 12-06, PLAN-ticket-cap-line r1 / f163c M1; slice 3 c8)
 # CT46 the ticket's host key is not the sheet's
 kt '        let hostkey = aib_login_ticket::hostkey_of_b64(&ssh.host_key).ok_or("gate_ssh_hostkey")?;' \

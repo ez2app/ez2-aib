@@ -8,8 +8,15 @@
 //! - the names that reach it in a sheet (`HOST=` values, `consent ssh <host>`, the words after a
 //!   plain `ssh`) are that entry's `ssh` value and the word itself, compared case-insensitively;
 //! - anything unreadable or malformed reads as no gate host at all: aibd then issues no ticket
-//!   (the sheet runs as before in the log period) and signlint T1 refuses every plain `ssh` in a
-//!   sheet that uses the capability line (fail-closed).
+//!   (the sheet runs as before in the log period).
+//!
+//! Only aibd reads it (which sheets get a ticket, the word on it). signlint T1 does not: a sheet
+//! that uses the capability line may not make any plain `ssh` (c2f0b (a) on c11).
+//!
+//! **Not a guard** (c2f0b N1, f163c N): `hosts.json` is this account's own file, any program of the
+//! account can change it. It only tells consent which sheets to ask a ticket for. What holds is the
+//! host's gate (the ticket's host word and host key) and consent (the finger window shows the
+//! target; the sheet never holds the ticket).
 //!
 //! Parsing only here; [`GateBook::from_home`] is the one read of the file.
 

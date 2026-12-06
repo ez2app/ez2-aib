@@ -15,7 +15,7 @@
 //! | S4 | "could not ask" taken as "is not there": a call through ssh used as a condition with no separate 255, `<(ssh …)` (its exit code is never seen), or, on a restore path, a missing backup that is skipped |
 //! | S5 | a restore path that writes files and never reads them back (`cmp`, `sha256sum`, `diff`) |
 //! | U1 | this reader cannot follow the script: `eval`, `source`, `bash -c "$x"`, a variable set here to a command line (a value with a blank, `$(`, a backquote, or an array) used as the command, `bash <<<`, a pipe into a shell, `xargs … sh`, a quote or heredoc left open |
-//! | T1 | a sheet that uses consent's capability line names the ticket or its fd, reaches a gate host by plain ssh, or uses `<<-` ([`ticket`]) |
+//! | T1 | a sheet that uses consent's capability line names the ticket or its fd, uses a plain ssh at all, or uses `<<-` ([`ticket`]) |
 //! | R1 | no `# 可丟環境: <where> 收據: <receipt>` line in the first 30 lines (values with control, bidi or zero-width characters, or longer than 80 / 160 characters, do not count: they are shown in the consent dialog) |
 //!
 //! S1–S5 can be acknowledged by name (`--ack`); U1, T1 and R1 cannot. This helps the author catch
@@ -89,7 +89,7 @@ pub const RULES: [(&str, bool, &str); 8] = [
     (
         "T1",
         false,
-        "用能力線的單:出現票名 / fd 名、直接 ssh 到有登入閘的主機、用 <<-",
+        "用能力線的單:出現票名 / fd 名、直接 ssh、用 <<-",
     ),
     ("R1", false, "開頭 30 行沒有「# 可丟環境: … 收據: …」"),
 ];
@@ -160,19 +160,8 @@ pub fn rehearsal(text: &str) -> Option<Rehearsal> {
 }
 
 /// Lint one script. `name` is its file name (a name with revert / rollback / restore / undo
-/// makes the whole script a restore path). T1's gate hosts come from `$HOME/.ez2-aib/hosts.json`
-/// ([`gates`]); [`lint_with`] takes them from the caller.
+/// makes the whole script a restore path).
 pub fn lint(text: &str, name: &str) -> Vec<Finding> {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    let book = home
-        .as_deref()
-        .map(gates::GateBook::from_home)
-        .unwrap_or_default();
-    lint_with(text, name, &book)
-}
-
-/// [`lint`] with the gate hosts given (consent passes its own home's; tests their own book).
-pub fn lint_with(text: &str, name: &str, book: &gates::GateBook) -> Vec<Finding> {
     let mut out = Vec::new();
     if rehearsal(text).is_none() {
         out.push(Finding {
@@ -184,7 +173,7 @@ pub fn lint_with(text: &str, name: &str, book: &gates::GateBook) -> Vec<Finding>
     }
     let whole_restore = is_restore_name(name);
     lint_script(text, 0, whole_restore, &mut out);
-    ticket::lint(text, book, &mut out);
+    ticket::lint(text, &mut out);
     out.sort_by(|a, b| (a.line, a.rule).cmp(&(b.line, b.rule)));
     out.dedup();
     out
