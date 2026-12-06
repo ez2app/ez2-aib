@@ -71,7 +71,7 @@ k ': P.term === '"'"'none'"'"' ? ezW('"'"'pUnset'"'"') : ezW('"'"'unread'"'"');'
 # EZ30 負數 / 非數字也當用量(CPU -3% 上畫面)
 k 'typeof v === '"'"'number'"'"' && isFinite(v) && v >= 0 ? v : null' 'typeof v === '"'"'number'"'"' ? v : null'
 # EZ31 用量 80% 不提醒
-k 'if (pct >= 80) out.push(' 'if (pct >= 81) out.push('
+k 'if (pct >= 80) { if (GR.grouped)' 'if (pct >= 81) { if (GR.grouped)'
 # EZ32 按了知道了還一直在
 k 'const seen = ezSeen(); return out.filter((a) => !seen.has(a.id));' 'return out;'
 # EZ33 每次重畫都再浮一次
@@ -203,6 +203,14 @@ k 'okBusy: '"'"'會跳兩次 Windows Hello：' 'okBusy: '"'"'請在系統視窗�
 k '<div class="apn ezret">${esc(ezW('"'"'siteArchRet'"'"', S0.retention_days))}</div>' '<div class="apn ezret">${esc(ezW('"'"'siteArchRet'"'"', S0.retention_days))}<b>${S0.retention_days}</b></div>'
 # EZ96 worker_silent 當成一般停半路(6770f 2d9e874b29:不知道刪到哪;原 a6ee2aeb8a 的 EZ91,疊 pv14 改號)
 k 'op.code === '"'"'worker_silent'"'"' ? ezW('"'"'siteRmSilent'"'"', op.operation_id) :' ''
+# EZ98 主機卡三層:組內改用最早到期那張(動作 / 提醒跟錯碼)
+k '(b.expires_at > a.expires_at ? b : a)' '(b.expires_at < a.expires_at ? b : a)'
+# EZ99 主機卡三層:不分組(同方案兩張碼又畫兩張卡)
+k ''"'"'g:'"'"' + h.group.key : '"'"'c:'"'"' + String(h && h.id)' ''"'"'c:'"'"' + String(h && h.id) : '"'"'c:'"'"' + String(h && h.id)'
+# EZ100 主機卡三層:同一台主機磁碟提醒每組各一則
+k 'if (GR.grouped) useDone = true;' ''
+# EZ101 主機卡三層:方案名(主機給的字)不跳脫就上畫面(f163c N1)
+k '<b class="hscn">${esc(G ? ezGroupTitle(G) : ezName(h))}</b>' '<b class="hscn">${G ? ezGroupTitle(G) : esc(ezName(h))}</b>'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ez2card-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ez2card-fc7f9: 全咬"

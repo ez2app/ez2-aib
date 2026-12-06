@@ -5688,6 +5688,28 @@ lateChecks.push((async () => {
     }
     ok(['en', 'ja', 'ko'].every((l) => ['tabPlan', 'pUnset', 'pTerm', 'pCard', 'unread', 'cpuCore', 'atLeast', 'nUnread', 'stRun'].every((k) => mk({ lang: l }).F.EZ_W[l][k] && mk({ lang: l }).F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])), 'reason: ez_r2_words_translated');
   }
+  { // 主機卡三層(PLAN-host-card-by-plan-f163c-1205-r1 §B;Andy 12-06 23:0x「兩張碼同方案顯示兩張」):同 group.key 一張卡、卡名 = 方案名、動作用最晚到期那張
+    const p = mk(), store = {}; p.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }; p.ntPush = () => {};
+    const now = Math.floor(Date.now() / 1000), soon = now + 2 * 86400, far = now + 30 * 86400, later = now + 40 * 86400;
+    const g1 = { key: 'cust1', name: 'Pro<&"x', name_state: 'ok' }, g2 = { key: 'cust2', name: null, name_state: 'none' };
+    p.F.ezS().list = [Object.assign({}, row, { id: 'h1', code: 'abcd0001', expires_at: soon, group: g1 }), Object.assign({}, row, { id: 'h2', code: 'abcd0002', expires_at: far, group: g1 }),
+      Object.assign({}, row, { id: 'h3', code: 'abcd0003', expires_at: later, group: g2 })];
+    const DU = { h2: [85e8], h3: [8e9] };
+    p.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: (DU[x.id] || [1e8]).map((v, i) => ({ domain: 's' + i + '.example.tw', state: 'running' })) } : x.action === 'usage' ? { done: true, usage: (DU[x.id] || [1e8]).map((v, i) => ({ domain: 's' + i + '.example.tw', disk_used: v })) } : x.action === 'plan' ? { done: true, plan: { disk_cap: 1e10, sites: 'none', term: 'none' } } : { done: true });
+    let h = ''; for (let i = 0; i < 4; i++) { h = p.F.ezHtml(); await tick(); await tick(); } h = p.F.ezHtml();
+    ok((h.match(/class="hsc ezc /g) || []).length === 2, 'reason: ez_group_one_card_per_plan ' + (h.match(/class="hsc ezc /g) || []).length);
+    ok(h.includes('Pro&lt;&amp;&quot;x') && !h.includes('Pro<&"x') && h.includes('未命名方案'), 'reason: ez_group_title_is_plan_name_escaped');
+    ok(h.includes('授權碼 #abcd0002') && h.includes('另有較早到期的授權碼 #abcd0001') && /data-ez="del" data-ezid="h1"/.test(h), 'reason: ez_group_codes_small_lines');
+    const ran = p.calls.filter(([t]) => t === 'ez2_host_run').map(([, x]) => x.id);
+    ok(ran.includes('h2') && ran.includes('h3') && !ran.includes('h1'), 'reason: ez_group_acts_with_latest_code ' + JSON.stringify(ran));
+    const L = p.F.ezAlerts();
+    ok(!L.some((a) => a.id.includes(':exp:')), 'reason: ez_group_earlier_code_does_not_alert ' + JSON.stringify(L));
+    ok(L.filter((a) => a.id.startsWith('ez:host:use:')).length === 1 && !L.some((a) => /^ez:h[0-9]:use:/.test(a.id)), 'reason: ez_group_disk_alert_once_per_host ' + JSON.stringify(L));
+    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'del', ezid: 'h1' } }) }); h = p.F.ezHtml();
+    ok(/data-ez="delok" data-ezid="h1"/.test(h) && h.includes('從這台移除 Ez2 主機 #abcd0001'), 'reason: ez_group_remove_earlier_code_asks_in_card');
+    const q = mk(); q.F.ezS().list = [Object.assign({}, row, { id: 'h7', code: 'abcd0007', expires_at: soon, group: { key: 'cust7', name: 'Go', name_state: 'ok' } })];
+    ok(q.F.ezAlerts().some((a) => a.id.startsWith('ez:cust7:exp:') && a.text.includes('Go')), 'reason: ez_group_expiry_alert_follows_plan ' + JSON.stringify(q.F.ezAlerts()));
+  }
   { // 批 1 通知(定稿第 13 / 16 節):授權 ≤ 3 天、磁碟 >= 80%;右下浮一次、右上留到按知道了;已讀記 localStorage
     const p = mk(), store = {}, pushed = []; p.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }; p.ntPush = (o) => pushed.push(o);
     const now = Math.floor(Date.now() / 1000), soon = now + 2 * 86400, three = now + 3 * 86400 - 600, far = now + 30 * 86400;
