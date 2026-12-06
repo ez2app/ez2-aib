@@ -23,6 +23,8 @@ pub mod consent_agent;
 pub mod consent_cards;
 #[cfg(target_os = "macos")]
 pub mod consent_run;
+// only consent_run issues tickets, and only on macOS (Windows issues none, f163c N r1)
+#[cfg(target_os = "macos")]
 pub mod consent_ticket;
 pub mod contacts;
 pub mod contacts_api;

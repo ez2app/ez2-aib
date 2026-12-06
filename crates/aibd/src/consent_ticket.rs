@@ -89,6 +89,26 @@ pub fn login_ttl(bytes: &[u8]) -> u64 {
     })
 }
 
+/// The window's extra line for a sheet that gets a ticket (f163c N2 r0): what the host will
+/// get, so what the owner presses for is what the gate sees. The life is said from the moment of
+/// pressing (`nbf` is when the window opens); the done record keeps the exact `nbf` / `exp`.
+pub fn window_line(p: &Plan) -> String {
+    format!(
+        "這次會發登入票給 {}:最多 {} 次登入、按下後 {} 分鐘內有效",
+        p.host,
+        p.max,
+        (p.exp - p.nbf) / 60
+    )
+}
+
+/// `shown` with [`window_line`] put before its last line (the line that says when to cancel).
+pub fn with_window_line(shown: &str, p: &Plan) -> String {
+    match shown.rsplit_once('\n') {
+        Some((head, last)) => format!("{head}\n{}\n{last}", window_line(p)),
+        None => format!("{shown}\n{}", window_line(p)),
+    }
+}
+
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }

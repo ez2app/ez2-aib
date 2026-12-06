@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# aib-knives: os=macos   # consent_run / consent_ticket are macOS only (the approval agent is a LaunchAgent)
+# CT1–CT13 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2; slice 3 commits 3–4): every rule of the
+# root login run ticket consent issues is bitten by its own test. Each knife must turn its test red. Run from the repo root.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+kt() { python3 -I scripts/knife.py crates/aibd/src/consent_ticket.rs "$1" "$2" \
+  --expect-fail "consent_ticket::tests::$3" \
+  -- cargo test -p aibd --locked --lib "consent_ticket::tests::$3"; }
+kr() { python3 -I scripts/knife.py crates/aibd/src/consent_run.rs "$1" "$2" \
+  --expect-fail "consent_run::tests::$3" \
+  -- cargo test -p aibd --locked --lib "consent_run::tests::$3"; }
+# CT1 a sheet that names no EU02 gets a ticket
+kt '        if let Some((_, w)) = ALIASES.iter().find(|(a, _)| *a == h) {' \
+   '        if let Some((_, w)) = ALIASES.iter().find(|(a, _)| *a == h || !h.is_empty()) {' \
+   a_sheet_without_an_eu02_host_gets_no_ticket
+# CT2 the rescue system (no gate there) gets one
+kt 'pub const ALIASES: [(&str, &str); 2] = [("eu02", "eu02"), ("eu02-ts", "eu02")];' \
+   'pub const ALIASES: [(&str, &str); 3] = [("eu02", "eu02"), ("eu02-ts", "eu02"), ("eu02-rescue", "eu02")];' \
+   eu02_rescue_gets_no_ticket
+# CT3 the sheet's life is not held between the floor and the gate's ceiling
+kt '        n.clamp(TTL_FLOOR, aib_login_ticket::TTL_MAX)' '        n' ttl_from_header_clamped
+# CT4 the ticket loses the sheet sha256 and the request id (D3: what the finger binds)
+kt '        let text = aib_login_ticket::render_text(rid, sheet_sha, &hex(&run), words, nbf, exp, max)' \
+   '        let text = aib_login_ticket::render_text({ let _ = (rid, sheet_sha); "x" }, &"0".repeat(64), &hex(&run), words, nbf, exp, max)' \
+   the_ticket_carries_sheet_sha_and_rid
+# CT5 the ML-DSA half is signed the deterministic way (c2f0b 07:40: always hedged)
+kt '        if !(self.rnd)(&mut rnd[..]) {' '        if !{ rnd.fill(0); true } {' consent_ticket_mldsa_is_hedged
+# CT6 a ticket is handed out without the gate's own check
+kt '        aib_login_ticket::check(Some(&wire), Ok(&self.keys), plan.host, plan.nbf).map_err(|r| {' \
+   '        { let _ = &self.keys; Ok::<(), Reason>(()) }.map_err(|r: Reason| {' \
+   the_ticket_verifies_with_the_gate_parser
+# CT7 the done record keeps the signature itself (c2f0b L2 r1)
+kt '            ("p256_sig_sha256".to_owned(), Value::from(sha256_hex(der))),' \
+   '            ("p256_sig_sha256".to_owned(), Value::from(hex(der))),' \
+   done_record_has_no_signature_bytes
+# CT8 the window does not say a ticket goes out (f163c N2)
+kt '        Some((head, last)) => format!("{head}\n{}\n{last}", window_line(p)),' \
+   '        Some((head, last)) => format!("{head}\n{last}"),' \
+   the_window_says_a_ticket_goes_out
+# CT9 the finger signs the binding, not the ticket text
+kr '            .map_or_else(|| binding(&sha, &rid), |p| p.text.clone().into_bytes());' \
+   '            .map_or_else(|| binding(&sha, &rid), |_p| binding(&sha, &rid));' \
+   one_touch_signs_the_ticket_text
+# CT10 the wire never reaches the run's environment
+kr '            env.push((crate::consent_ticket::TICKET_ENV.to_owned(), t.clone()));' \
+   '            let _ = t;' \
+   the_ticket_is_in_job_env_not_in_params
+# CT11 a sheet parameter may carry the ticket's name (E2)
+python3 -I scripts/knife.py crates/aib-consent/src/params.rs '    "EZ2_RUN_TICKET",' '    "EZ2_RUN_TICKET_X",' \
+  --expect-fail "params::tests::a_sheet_param_named_ez2_run_ticket_is_refused" \
+  -- cargo test -p aib-consent --locked --lib "params::tests::a_sheet_param_named_ez2_run_ticket_is_refused"
+# CT12 (r2, f163c L2) the host takes a ticket whose ML-DSA part alone was changed
+python3 -I scripts/knife.py crates/aib-login-ticket/src/lib.rs '    if !keys.mldsa.verify(&text, CTX, &ml) {' \
+  '    if false && !keys.mldsa.verify(&text, CTX, &ml) {' \
+  --expect-fail "login_gate::tests::login_gate_refuses_a_ticket_with_only_the_mldsa_part_changed" \
+  -- cargo test -p aib-cloud-host --locked --bin ez2-login-gate "login_gate::tests::login_gate_refuses_a_ticket_with_only_the_mldsa_part_changed"
+# CT13 the ticket is kept in the record with the owner's signature as well
+kr $'                    Some(p) => self.issue(p, &sig, &mut d),' \
+   $'                    Some(p) => {\n                        d.push(("owner_sig".into(), Value::from(crate::owner_method::hex(&sig))));\n                        self.issue(p, &sig, &mut d)\n                    }' \
+   done_record_has_ticket_and_sig_kind

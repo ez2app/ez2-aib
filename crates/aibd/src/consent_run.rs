@@ -490,10 +490,14 @@ impl<A: Ask> Handler for Runner<A> {
         let mut d = detail(ready.lint_rec.clone());
         d.push(("sha256".into(), Value::from(sha.clone())));
         d.push(("runner".into(), Value::from("aibd")));
-        let shown = window(&name, &bytes);
         // an EU02 sheet: the finger signs the login ticket's text, which carries the sha and the
         // id (slice 3, D3); any other sheet, or no ticket to be had: the binding as before
         let plan = self.ticket_plan(&bytes, &sha, &rid, &mut d);
+        let shown = window(&name, &bytes);
+        // the window says a ticket goes out, to whom, how many logins and how long (f163c N2)
+        let shown = plan.as_ref().map_or(shown.clone(), |p| {
+            crate::consent_ticket::with_window_line(&shown, p)
+        });
         let msg = plan
             .as_ref()
             .map_or_else(|| binding(&sha, &rid), |p| p.text.clone().into_bytes());
@@ -1202,10 +1206,12 @@ mod tests {
     struct OwnerFinger {
         o: aib_login_ticket::testkit::Owner,
         seen: RefCell<Vec<Vec<u8>>>,
+        shown: RefCell<Vec<String>>,
     }
 
     impl Ask for OwnerFinger {
-        fn ask(&self, _: &str, msg: &[u8]) -> Result<Vec<u8>, &'static str> {
+        fn ask(&self, reason: &str, msg: &[u8]) -> Result<Vec<u8>, &'static str> {
+            self.shown.borrow_mut().push(reason.to_owned());
             self.seen.borrow_mut().push(msg.to_vec());
             Ok(aib_login_ticket::testkit::sign(&self.o, msg).0)
         }
@@ -1227,6 +1233,7 @@ mod tests {
             ask: OwnerFinger {
                 o,
                 seen: RefCell::default(),
+                shown: RefCell::default(),
             },
             home: home.to_path_buf(),
             state_root: home.join(".ez2-aib"),
@@ -1247,6 +1254,46 @@ mod tests {
         assert!(
             window("SIGN-x.sh", b"H1=eu02-ts\n").contains("eu02-ts"),
             "reason: h1_in_window"
+        );
+    }
+
+    #[test]
+    fn the_window_says_a_ticket_goes_out() {
+        let (_d, home, mut req) = setup(EU02_SHEET);
+        let mut r = ticket_runner(&home, true);
+        let Decision::Execute(..) = r.decide(&mut req).unwrap() else {
+            panic!("not approved");
+        };
+        let shown = r.ask.shown.borrow()[0].clone();
+        let lines: Vec<&str> = shown.lines().collect();
+        assert_eq!(lines.len(), 6, "reason: one_more_line {shown}");
+        assert_eq!(
+            lines[4], "這次會發登入票給 eu02:最多 4 次登入、按下後 30 分鐘內有效",
+            "reason: ticket_line"
+        );
+        assert!(
+            lines[5].starts_with("跟審查席公布的 sha 對不上"),
+            "reason: cancel_line_last"
+        );
+        assert_eq!(
+            lines[..4].join("\n"),
+            window("SIGN-t-6770f-1204.sh", EU02_SHEET.as_bytes())
+                .lines()
+                .take(4)
+                .collect::<Vec<_>>()
+                .join("\n"),
+            "reason: rest_unchanged"
+        );
+        // no login key: no ticket, no line
+        let (_d2, home2, mut req2) = setup(EU02_SHEET);
+        let mut r2 = ticket_runner(&home2, false);
+        let Decision::Execute(..) = r2.decide(&mut req2).unwrap() else {
+            panic!("not approved");
+        };
+        assert_eq!(
+            r2.ask.shown.borrow()[0].lines().count(),
+            5,
+            "reason: no_ticket_no_line"
         );
     }
 
