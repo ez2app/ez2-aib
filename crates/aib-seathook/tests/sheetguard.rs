@@ -182,6 +182,11 @@ fn everyday_commands_that_name_a_sheet_still_pass() {
         "node --check /tmp/sheetcut/x.js",
         "[ -f SIGN-a.sh ] && echo ok",
         "git status; date",
+        // ebab8 sends a sheet for Andy's Touch ID (Andy 12-06 item 7: every seat that handles sheets)
+        "aib consent ask --strong --summary \"x\" -- bash /Users/a/.ez2-aib/pending/SIGN-eu02-x-r1.sh",
+        // the walk shell as its usage writes it, and through bash
+        "~/.ez2-aib/pending/walk-run-6770f-1205.sh --shim WALKCOPY-x/shim --copy WALKCOPY-x/copy/SIGN-x.sh --out /tmp/o.txt",
+        "bash ~/.ez2-aib/pending/walk-run-6770f-1205-r4.sh --check-only --copy WALKCOPY-x/copy/SIGN-x.sh",
     ];
     for r in rows {
         assert_eq!(rule(r), "pass", "should pass: {r}");
@@ -207,6 +212,8 @@ fn more_ways_round_that_are_still_caught() {
         ("rm -f SIGN-x.sh", "G-WL"),
         ("cp SIGN-x.sh /tmp/", "G-WL"),
         ("printf x > SIGN-x.sh", "G-WL"),
+        ("walk-run-6770f-1205.sh --shim s SIGN-x.sh", "G-WL"), // the walk shell without --copy / --check-only
+        ("aib run SIGN-x.sh", "G-WL"),
     ];
     for (r, want) in rows {
         assert_eq!(rule(r), want, "{r}");

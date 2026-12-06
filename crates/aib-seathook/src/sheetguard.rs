@@ -750,17 +750,29 @@ fn sed_script_ok(s: &str) -> bool {
     false
 }
 
+fn is_walk_run(name: &str) -> bool {
+    name.starts_with("walk-run") && name.ends_with(".sh")
+}
+
+/// The walk shell (walk-run-*.sh): its usage puts --shim first, so --copy / --check-only may be anywhere.
+fn walk_run_ok(args: &[String], redirs: &[(String, String)]) -> Result<(), String> {
+    if args.iter().any(|a| a == "--copy" || a == "--check-only") {
+        targets_ok(redirs, |_| true)
+    } else {
+        Err("walk-run only with --check-only or --copy".into())
+    }
+}
+
 /// Whether one program, used this way, is on the allow list.
 fn allowed(name: &str, args: &[String], redirs: &[(String, String)]) -> Result<(), String> {
     let none = |_: &str| false;
     match name {
-        _ if name.starts_with("walk-run") && name.ends_with(".sh") => {
-            match args.first().map(String::as_str) {
-                Some("--check-only" | "--copy") => targets_ok(redirs, |_| true),
-                _ => Err("walk-run only with --check-only or --copy".into()),
-            }
-        }
+        _ if is_walk_run(name) => walk_run_ok(args, redirs),
         "bash" | "sh" | "zsh" | "dash" => {
+            // the walk shell run through bash (bash walk-run-….sh --shim … --copy …) is the walk shell
+            if args.first().is_some_and(|a| is_walk_run(base(a))) {
+                return walk_run_ok(&args[1..], redirs);
+            }
             if args.len() == 2
                 && args[0] == "-n"
                 && !args[1].starts_with('-')
@@ -787,8 +799,9 @@ fn allowed(name: &str, args: &[String], redirs: &[(String, String)]) -> Result<(
             }
         }
         "aib" => match args.first().map(String::as_str) {
-            Some("dm" | "dm-queue" | "now" | "memory") => targets_ok(redirs, |_| true),
-            _ => Err("aib only with dm, dm-queue, now or memory".into()),
+            // consent: sending a sheet for Andy's Touch ID is the sanctioned way to run one (ebab8 sends them)
+            Some("dm" | "dm-queue" | "now" | "memory" | "consent") => targets_ok(redirs, |_| true),
+            _ => Err("aib only with dm, dm-queue, now, memory or consent".into()),
         },
         "shasum" | "sha256sum" | "wc" | "ls" | "stat" | "cmp" | "tr" | "cut" | "sort" | "uniq"
         | "basename" | "dirname" | "date" | "true" | "false" | "test" | "[" | "[[" | "cd"
