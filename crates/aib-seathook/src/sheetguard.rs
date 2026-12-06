@@ -895,11 +895,12 @@ fn allowed(name: &str, args: &[String], redirs: &[(String, String)]) -> Result<(
     }
 }
 
-/// The seat code from a Claude session id (c2f0b N1: this rests on AIB's naming): an AIB seat's code is
-/// the last five hex digits of the uuid of the Claude session it runs (68e1/fc7f9 ran session
-/// …-4977388fc7f9). If AIB ever names seats another way, every seat reads as "cannot be told" and is
-/// judged (L1), so the guard fails toward judging, never toward letting through. Not five hex digits at
-/// the end of a uuid-shaped id ⇒ None.
+/// The last five hex digits of a Claude session id. AIB names a seat by the tail of the session uuid it
+/// was **opened** with (seat_address.uuid_tail5), but Claude gives a new session id after /clear and
+/// after compaction: measured 12-06 08:1x, seat 68e1/fc7f9 was running session …-56ba27dd854d. So this
+/// tail is the seat code only until the seat's first /clear or compaction, and `--seats` cannot be
+/// trusted to find a seat: the hook line should leave `--seats` out (every session judged; a command
+/// that names no sheet passes anyway). The tail is kept as a label for the log. Not a uuid ⇒ None.
 pub fn seat_of_session(session: &str) -> Option<String> {
     let s = session.trim();
     let uuid_shaped = s.len() == 36
@@ -923,7 +924,9 @@ pub fn seat_of_session(session: &str) -> Option<String> {
 
 /// How the hook runs, taken **only** from the arguments of the hook command in Claude Code's
 /// settings (c2f0b dbf9afedd4 M2): `--warn` (print and log, exit 0) and `--seats fc7f9,c2f0b` (judge
-/// only these seats; a seat that cannot be told is judged anyway, L1). There is no off switch: to stop
+/// only sessions whose id ends in one of these; a session that cannot be told is judged anyway, L1).
+/// `--seats` matches session-id tails, which stop being seat codes after a /clear or a compaction
+/// (see `seat_of_session`): leave it out unless the seats were just opened. There is no off switch: to stop
 /// it, take the hook line out of the settings. A file an AI can write in one line is not a switch here.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GuardArgs {
