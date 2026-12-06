@@ -81,10 +81,10 @@ kc '            if p == job_pid {' '            if p == job_pid || p != 0 {' eac
 kc '        if !self.hosts.contains(&host) {' '        if false && !self.hosts.contains(&host) {' each_refusal_has_its_reason
 # CT36 one more than max passes
 kc '            if *used >= self.max {' '            if *used > self.max {' the_max_plus_first_request_is_refused
-# CT37 a command the sheet does not say passes (f163c L1)
-kc '        if !String::from_utf8_lossy(&self.sheet).contains(&cmd) {' '        if false && !String::from_utf8_lossy(&self.sheet).contains(&cmd) {' each_refusal_has_its_reason
-# CT38 stdin that is no quoted heredoc of the sheet passes (f163c L1)
-kc '        if !stdin.is_empty() && !self.heredocs.contains(&sha256_hex(&stdin)) {' '        if false && !stdin.is_empty() && !self.heredocs.contains(&sha256_hex(&stdin)) {' each_refusal_has_its_reason
+# CT37 a command that is no consent ssh line of the sheet passes (f163c L1, c2f0b / f163c L1 on b9e6132315)
+kc '        if mine.is_empty() {' '        if false && mine.is_empty() {' each_refusal_has_its_reason
+# CT38 stdin other than the declared line's heredoc (or not empty when it has none) passes
+kc '        if !fed {' '        if false && !fed {' each_refusal_has_its_reason
 # CT39 ssh reads the user's config files (ruling 8)
 kc '        let mut args: Vec<String> = vec!["-F".into(), "/dev/null".into()];' '        let mut args: Vec<String> = vec![];' the_ticket_reaches_only_the_spawned_ssh
 # CT40 the Mac checks another kind of host key than the gate hashes (N1 r1)

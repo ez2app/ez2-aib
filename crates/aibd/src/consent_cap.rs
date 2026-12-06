@@ -33,6 +33,8 @@ use sha2::{Digest, Sha256};
 pub const SSH_LINE: &str = "# eu02-ssh:";
 /// The most stdin taken from one request.
 pub const STDIN_MAX: usize = 1024 * 1024;
+/// The longest a request's stdin may take to arrive.
+pub const STDIN_SECS: u64 = 30;
 /// The ssh consent starts.
 pub const SSH: &str = "/usr/bin/ssh";
 /// What the request body says: `v=1\nhost=<word>\ncmd=<remote command>`.
@@ -147,6 +149,88 @@ pub fn heredoc_shas(sheet: &[u8]) -> Vec<String> {
     out
 }
 
+/// One `"$AIBD" consent ssh <host> -- '<cmd>'` line of the sheet and the quoted heredoc it feeds
+/// (c2f0b / f163c L1 on b9e6132315): a request must be one of these, word for word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decl {
+    pub host: String,
+    pub cmd: String,
+    /// sha256 of the heredoc on that line; `None`: the line feeds none, stdin must be empty.
+    pub stdin_sha: Option<String>,
+}
+
+/// The sheet's `consent ssh` lines: the host word, the single-quoted command, and the body of a
+/// quoted heredoc (`<<'X'`) begun on the same line. A line of another shape is not a declaration.
+pub fn decls(sheet: &[u8]) -> Vec<Decl> {
+    let text = String::from_utf8_lossy(sheet);
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        if l.trim_start().starts_with('#') {
+            continue;
+        }
+        let Some(at) = l.find(" consent ssh ") else {
+            continue;
+        };
+        let rest = &l[at + " consent ssh ".len()..];
+        let Some((host, rest)) = rest.split_once(" -- '") else {
+            continue;
+        };
+        let Some((cmd, tail)) = rest.split_once('\'') else {
+            continue;
+        };
+        if host.is_empty() || host.contains(char::is_whitespace) || cmd.is_empty() {
+            continue;
+        }
+        let mut stdin_sha = None;
+        if let Some(h) = tail.find("<<") {
+            let r = tail[h + 2..].trim_start_matches('-').trim_start();
+            if let Some(r) = r.strip_prefix('\'') {
+                let d: String = r.chars().take_while(|c| *c != '\'').collect();
+                let mut body = String::new();
+                for b in &lines[i + 1..] {
+                    if *b == d {
+                        break;
+                    }
+                    body.push_str(b);
+                    body.push('\n');
+                }
+                stdin_sha = Some(sha256_hex(body.as_bytes()));
+            } else {
+                // an unquoted heredoc (variables expand): not a declaration
+                continue;
+            }
+        }
+        out.push(Decl {
+            host: host.to_owned(),
+            cmd: cmd.to_owned(),
+            stdin_sha,
+        });
+    }
+    out
+}
+
+/// Read a request's stdin whole, within [`STDIN_MAX`] and [`STDIN_SECS`] (c2f0b N1).
+fn read_stdin(f: &mut std::fs::File) -> Result<Vec<u8>, &'static str> {
+    let mut f = f.try_clone().map_err(|_| "cap_stdin_unread")?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let r = (&mut f).take(STDIN_MAX as u64 + 1).read_to_end(&mut b);
+        let _ = tx.send(r.map(|_| b));
+    });
+    // a bounded wait for one request's stdin, in consent's run-once process, not aibd's server
+    // (ADR 0005 named exception, as `sessions::wait_timeout`).
+    #[allow(clippy::disallowed_methods)]
+    let got = rx.recv_timeout(std::time::Duration::from_secs(STDIN_SECS));
+    match got {
+        Ok(Ok(b)) if b.len() <= STDIN_MAX => Ok(b),
+        Ok(Ok(_)) => Err("cap_stdin_too_long"),
+        Ok(Err(_)) => Err("cap_stdin_unread"),
+        Err(_) => Err("cap_stdin_timeout"),
+    }
+}
+
 /// A request body: `v=1`, `host=`, `cmd=` (the rest).
 fn parse_body(body: &[u8]) -> Option<(String, String)> {
     let t = std::str::from_utf8(body).ok()?;
@@ -232,8 +316,7 @@ pub struct TicketCap {
     wire: String,
     hosts: Vec<String>,
     max: u32,
-    sheet: Vec<u8>,
-    heredocs: Vec<String>,
+    decls: Vec<Decl>,
     ssh: Result<SshLine, &'static str>,
     /// (dev, inode) of this aibd's executable, read when the run began.
     me: Option<(u64, u64)>,
@@ -255,9 +338,8 @@ impl TicketCap {
             wire: wire.to_owned(),
             hosts: t.hosts,
             max: t.max,
-            heredocs: heredoc_shas(&sheet),
+            decls: decls(&sheet),
             ssh: ssh_line(&sheet),
-            sheet,
             me,
             procs,
             ssh_program: PathBuf::from(SSH),
@@ -300,18 +382,22 @@ impl TicketCap {
                 return Err("cap_max_reached");
             }
         }
-        if !String::from_utf8_lossy(&self.sheet).contains(&cmd) {
+        // one of the sheet's own `consent ssh` lines, word for word (L1 on b9e6132315)
+        let mine: Vec<&Decl> = self
+            .decls
+            .iter()
+            .filter(|d| d.host == host && d.cmd == cmd)
+            .collect();
+        if mine.is_empty() {
             return Err("cap_command_not_in_the_sheet");
         }
-        let mut stdin = Vec::new();
-        (&mut req.stdio[0])
-            .take(STDIN_MAX as u64 + 1)
-            .read_to_end(&mut stdin)
-            .map_err(|_| "cap_stdin_unread")?;
-        if stdin.len() > STDIN_MAX {
-            return Err("cap_stdin_too_long");
-        }
-        if !stdin.is_empty() && !self.heredocs.contains(&sha256_hex(&stdin)) {
+        let stdin = read_stdin(&mut req.stdio[0])?;
+        let sha = sha256_hex(&stdin);
+        let fed = mine.iter().any(|d| match &d.stdin_sha {
+            Some(s) => *s == sha,
+            None => stdin.is_empty(),
+        });
+        if !fed {
             return Err("cap_stdin_not_a_sheet_heredoc");
         }
         Ok((host, cmd, stdin, pid))
@@ -571,6 +657,16 @@ mod tests {
     fn each_refusal_has_its_reason() {
         let other_body = "v=1\nhost=eu02\ncmd=rm -rf /";
         let cases: Vec<(Fake, &str, &[u8], i32, &str)> = vec![
+            // a piece of the sheet that is no consent ssh line (L1 on b9e6132315)
+            (
+                family(),
+                "v=1\nhost=eu02\ncmd=echo hi",
+                b"",
+                30,
+                "cap_command_not_in_the_sheet",
+            ),
+            // the declared line feeds a heredoc: an empty stdin is not it
+            (family(), BODY, b"", 30, "cap_stdin_not_a_sheet_heredoc"),
             (
                 Fake(BTreeMap::from([(30, (PathBuf::from("/bin/sh"), 20))])),
                 BODY,
@@ -819,5 +915,30 @@ mod tests_support {
         let mut cap = TicketCap::new(&wire, sheet.into_bytes(), Box::new(SysProcs)).unwrap();
         cap.ssh_program = fake;
         Real { dir, cap }
+    }
+}
+
+#[cfg(test)]
+mod decl_tests {
+    #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+    use super::*;
+
+    #[test]
+    fn requests_are_the_sheets_consent_ssh_lines() {
+        let t = b"#!/bin/bash\n# \"$AIBD\" consent ssh eu02 -- 'commented out'\n\
+\"$AIBD\" consent ssh eu02 -- 'uptime'\n\
+\"$AIBD\" consent ssh eu02 -- 'timeout 9 bash -s' <<'R'\necho hi\nR\n\
+\"$AIBD\" consent ssh eu02 -- 'cat' <<R2\n$x\nR2\n";
+        let d = decls(t);
+        assert_eq!(d.len(), 2, "reason: comment_and_unquoted_heredoc_out {d:?}");
+        assert_eq!(
+            (d[0].cmd.as_str(), d[0].stdin_sha.as_deref()),
+            ("uptime", None)
+        );
+        assert_eq!(d[1].cmd, "timeout 9 bash -s");
+        assert_eq!(
+            d[1].stdin_sha.as_deref(),
+            Some(sha256_hex(b"echo hi\n").as_str())
+        );
     }
 }
