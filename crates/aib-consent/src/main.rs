@@ -217,6 +217,7 @@ fn supervise_cmd(f: &[(String, String)], argv: Vec<String>) -> (Value, u8) {
         return (json!({"result": "failed", "why": "usage"}), 2);
     };
     let job = Job {
+        cap: None,
         id: id.to_owned(),
         argv,
         env,

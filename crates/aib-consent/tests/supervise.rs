@@ -26,6 +26,7 @@ fn scratch(name: &str) -> PathBuf {
 
 fn job(dir: &Path, script: &str, ask: &[&str]) -> Job {
     Job {
+        cap: None,
         id: "t1".into(),
         argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
         env: vec![("ONLY".into(), "this".into())],

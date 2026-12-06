@@ -451,6 +451,8 @@ impl<A: Ask> Runner<A> {
             ask_limit: supervise::ASK_LIMIT_DEFAULT,
             tick: self.tick,
             script: Some(script),
+            // c6 (PLAN-ticket-cap-line 乙′) gives a ticket sheet its line here
+            cap: None,
         }
     }
 }
@@ -569,10 +571,8 @@ impl<A: Ask> Handler for Runner<A> {
             ),
         ];
         env.extend(self.locale.iter().cloned());
-        // the run's environment only, never a sheet parameter (E2); no sheet sends it before S2
-        if let Some(t) = &run.ticket {
-            env.push((crate::consent_ticket::TICKET_ENV.to_owned(), t.clone()));
-        }
+        // the ticket never enters the sheet's environment (PLAN-ticket-cap-line 乙′): it stays
+        // here, for the ssh consent itself starts on the sheet's behalf
         let job = self.job(q, rid, &log, env, run.bytes);
         let rec = supervise::supervise(&job);
         q.cleanup_running(rid);
@@ -1217,7 +1217,7 @@ mod tests {
         }
     }
 
-    const EU02_SHEET: &str = "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:把示範站封存\nHOST=eu02-ts\nset -euo pipefail\nprintf '%s' \"${EZ2_RUN_TICKET:+there}\" > \"$HOME/out.txt\"\n";
+    const EU02_SHEET: &str = "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:把示範站封存\n# login-max: 4\nHOST=eu02-ts\nset -euo pipefail\nenv > \"$HOME/env.txt\"\n";
 
     fn ticket_runner(home: &Path, with_key: bool) -> Runner<OwnerFinger> {
         let o = aib_login_ticket::testkit::owner(21);
@@ -1244,6 +1244,17 @@ mod tests {
             helper_sha16: None,
             login,
         }
+    }
+
+    /// RULING-ticket-env 6: the sheet runs with the system bash by its full path (a bash found on
+    /// PATH may be one whose environment a same-account program can read).
+    #[test]
+    fn the_sheet_runs_with_the_system_bash() {
+        let (_d, home, _) = setup(SHEET);
+        let r = runner(Finger::default(), &home);
+        let q = Queue::new(&home.join(".ez2-aib"));
+        let j = r.job(&q, "r1", &home.join("l"), Vec::new(), Vec::new());
+        assert_eq!(j.argv[0], "/bin/bash", "reason: system_bash");
     }
 
     #[test]
@@ -1327,7 +1338,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ticket_is_in_job_env_not_in_params() {
+    fn the_sheet_env_has_no_ticket() {
         let (_d, home, mut req) = setup(EU02_SHEET);
         let mut r = ticket_runner(&home, true);
         let Decision::Execute(extra, run) = r.decide(&mut req).unwrap() else {
@@ -1335,8 +1346,11 @@ mod tests {
         };
         let q = Queue::new(&home.join(".ez2-aib"));
         r.execute(&q, "r1", &req, run, extra).unwrap();
-        let out = std::fs::read_to_string(home.join("out.txt")).unwrap();
-        assert_eq!(out, "there", "reason: ticket_in_env");
+        let env = std::fs::read_to_string(home.join("env.txt")).unwrap();
+        assert!(
+            !env.contains("EZ2_RUN_TICKET"),
+            "reason: not_in_sheet_env {env}"
+        );
         let rec: Value =
             serde_json::from_slice(&std::fs::read(q.done().join("r1.json")).unwrap()).unwrap();
         assert_eq!(rec["result"], "ok");

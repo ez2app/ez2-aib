@@ -27,7 +27,8 @@ use aib_login_ticket::mldsa::SigningKey;
 use aib_login_ticket::{Keys, Reason};
 use serde_json::Value;
 
-/// The environment name the run gets the wire in (the gate reads the same name).
+/// The environment name the wire goes in, in the environment of the `/usr/bin/ssh` consent itself
+/// starts only (PLAN-ticket-cap-line 乙′; the gate reads the same name). Never the sheet's.
 pub const TICKET_ENV: &str = "EZ2_RUN_TICKET";
 /// The done record's `sig_kind` when the finger signed a ticket (none: the binding).
 pub const SIG_KIND: &str = "ticket-v1";
@@ -35,10 +36,8 @@ pub const SIG_KIND: &str = "ticket-v1";
 pub const TICKET_STATE: &str = "login_ticket";
 /// Host words of the sheet's lines that are EU02's gate (case-insensitive, whole value).
 pub const ALIASES: [(&str, &str); 2] = [("eu02", "eu02"), ("eu02-ts", "eu02")];
-/// Logins one ticket allows unless the sheet says fewer or more (c2f0b L1 r1: probe 1 + host
-/// part 1 + read-back 1 + one spare).
-pub const MAX_DEFAULT: u32 = 4;
-/// `# login-max: N`, 1..=[`aib_login_ticket::MAX_DEFAULT`].
+/// `# login-max: N`, 1..=[`aib_login_ticket::MAX_DEFAULT`]: the logins this sheet really makes
+/// (RULING-ticket-env 4: no spare, no default). An EU02 sheet without it gets no ticket.
 pub const MAX_LINE: &str = "# login-max:";
 /// `# login-ttl: N` seconds, held in [`TTL_FLOOR`]..=[`aib_login_ticket::TTL_MAX`].
 pub const TTL_LINE: &str = "# login-ttl:";
@@ -74,12 +73,11 @@ fn header_number(bytes: &[u8], prefix: &str) -> Option<u64> {
         .and_then(|n| n.parse().ok())
 }
 
-/// The sheet's `# login-max: N` when it is 1..=32, else [`MAX_DEFAULT`].
-pub fn login_max(bytes: &[u8]) -> u32 {
+/// The sheet's `# login-max: N` when it is 1..=32; `None` otherwise (then no ticket).
+pub fn login_max(bytes: &[u8]) -> Option<u32> {
     header_number(bytes, MAX_LINE)
         .and_then(|n| u32::try_from(n).ok())
         .filter(|n| (1..=aib_login_ticket::MAX_DEFAULT).contains(n))
-        .unwrap_or(MAX_DEFAULT)
 }
 
 /// The sheet's `# login-ttl: N` held in [`TTL_FLOOR`]..=TTL_MAX, else [`TTL_DEFAULT`].
@@ -218,7 +216,7 @@ impl Issuer {
         }
         let nbf = (self.now)();
         let exp = nbf + login_ttl(bytes);
-        let max = login_max(bytes);
+        let max = login_max(bytes).ok_or("no_login_max")?;
         let text = aib_login_ticket::render_text(rid, sheet_sha, &hex(&run), words, nbf, exp, max)
             .map_err(|_| "ticket_text")?;
         Ok((text, nbf, exp, max))
@@ -468,27 +466,29 @@ mod tests {
         );
     }
 
+    /// RULING-ticket-env 4: the sheet says the logins it makes; no default, no spare.
     #[test]
-    fn login_max_only_goes_down() {
-        assert_eq!(login_max(b"#!/bin/bash\n"), MAX_DEFAULT);
-        assert_eq!(MAX_DEFAULT, 4);
-        assert_eq!(login_max(b"# login-max: 2\n"), 2);
+    fn login_max_is_what_the_sheet_says() {
+        assert_eq!(login_max(b"#!/bin/bash\n"), None, "reason: no_default");
+        assert_eq!(login_max(b"# login-max: 2\n"), Some(2));
         assert_eq!(
             login_max(b"# login-max: 32\n"),
-            32,
-            "reason: written up to the gate's cap"
+            Some(32),
+            "reason: up to the gate's cap"
         );
         assert_eq!(
             login_max(b"# login-max: 33\n"),
-            MAX_DEFAULT,
+            None,
             "reason: past the cap"
         );
-        assert_eq!(login_max(b"# login-max: 0\n"), MAX_DEFAULT);
+        assert_eq!(login_max(b"# login-max: 0\n"), None);
         let far = format!("{}# login-max: 9\n", "#\n".repeat(HEAD_LINES));
+        assert_eq!(login_max(far.as_bytes()), None, "reason: head lines only");
+        let (_, i) = issuer(zeros);
         assert_eq!(
-            login_max(far.as_bytes()),
-            MAX_DEFAULT,
-            "reason: head lines only"
+            i.plan(&eu02(), SHA, "r1", b"#!/bin/bash\nHOST=eu02-ts\n"),
+            Some(Err("no_login_max")),
+            "reason: eu02_sheet_without_max_gets_none"
         );
     }
 }

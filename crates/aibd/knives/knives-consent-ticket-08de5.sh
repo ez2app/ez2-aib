@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run / consent_ticket are macOS only (the approval agent is a LaunchAgent)
-# CT1–CT13 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2; slice 3 commits 3–4): every rule of the
+# CT1–CT15 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2, PLAN-ticket-cap-line; slice 3 commits 3–5′): every rule of the
 # root login run ticket consent issues is bitten by its own test. Each knife must turn its test red. Run from the repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -42,10 +42,10 @@ kt '        Some((head, last)) => format!("{head}\n{}\n{last}", window_line(p)),
 kr '            .map_or_else(|| binding(&sha, &rid), |p| p.text.clone().into_bytes());' \
    '            .map_or_else(|| binding(&sha, &rid), |_p| binding(&sha, &rid));' \
    one_touch_signs_the_ticket_text
-# CT10 the wire never reaches the run's environment
-kr '            env.push((crate::consent_ticket::TICKET_ENV.to_owned(), t.clone()));' \
-   '            let _ = t;' \
-   the_ticket_is_in_job_env_not_in_params
+# CT10 the wire goes into the sheet's environment (PLAN-ticket-cap-line 乙′: it never does)
+kr '        env.extend(self.locale.iter().cloned());' \
+   $'        env.extend(self.locale.iter().cloned());\n        env.extend(run.ticket.clone().map(|t| (crate::consent_ticket::TICKET_ENV.to_owned(), t)));' \
+   the_sheet_env_has_no_ticket
 # CT11 a sheet parameter may carry the ticket's name (E2)
 python3 -I scripts/knife.py crates/aib-consent/src/params.rs '    "EZ2_RUN_TICKET",' '    "EZ2_RUN_TICKET_X",' \
   --expect-fail "params::tests::a_sheet_param_named_ez2_run_ticket_is_refused" \
@@ -59,3 +59,11 @@ python3 -I scripts/knife.py crates/aib-login-ticket/src/lib.rs '    if !keys.mld
 kr $'                    Some(p) => self.issue(p, &sig, &mut d),' \
    $'                    Some(p) => {\n                        d.push(("owner_sig".into(), Value::from(crate::owner_method::hex(&sig))));\n                        self.issue(p, &sig, &mut d)\n                    }' \
    done_record_has_ticket_and_sig_kind
+# CT14 the sheet's bash found on PATH (RULING-ticket-env 6)
+kr '            argv: vec!["/bin/bash".into(), supervise::SCRIPT_ARG.into()],' \
+   '            argv: vec!["bash".into(), supervise::SCRIPT_ARG.into()],' \
+   the_sheet_runs_with_the_system_bash
+# CT15 an EU02 sheet without `# login-max:` gets a default (RULING-ticket-env 4)
+kt '        let max = login_max(bytes).ok_or("no_login_max")?;' \
+   '        let max = login_max(bytes).unwrap_or(4);' \
+   login_max_is_what_the_sheet_says
