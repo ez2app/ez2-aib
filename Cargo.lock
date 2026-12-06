@@ -527,6 +527,7 @@ dependencies = [
  "aib-plugin",
  "aib-receipt-gate",
  "aib-seatopen",
+ "aib-signlint",
  "aib-store",
  "aib-sys",
  "aib-thermal",

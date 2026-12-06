@@ -29,6 +29,7 @@ aib-cloud = { path = "../aib-cloud" }
 # The root login run ticket's format and keys (PLAN-login-ticket-issue-aibd-08de5-1205 r1 §2; slice 3):
 # `ctl login-key init` makes the ML-DSA-65 key with it. A [dependencies] entry, not a dev one.
 aib-login-ticket = { path = "../aib-login-ticket" }
+aib-signlint = { path = "../aib-signlint" }
 aib-notify = { path = "../aib-notify" }
 aib-plugin = { path = "../aib-plugin" }
 aib-seatopen = { path = "../aib-seatopen" }

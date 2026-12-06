@@ -114,7 +114,7 @@ fn main() -> ExitCode {
             let exe = std::path::Path::new(me);
             return ExitCode::from(aibd::consent_run::run_once_here(exe));
         }
-        // PLAN-ticket-cap-line 乙′ c7: a sheet's only way to EU02 (hidden; refused off the line)
+        // PLAN-ticket-cap-line 乙′ c7: a sheet's only way to a gate host (hidden; refused off the line)
         #[cfg(target_os = "macos")]
         ["consent", "ssh", host, "--", cmd] => {
             return ExitCode::from(aibd::consent_cap::client_main(host, cmd));

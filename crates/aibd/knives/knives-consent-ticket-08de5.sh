@@ -10,14 +10,15 @@ kt() { python3 -I scripts/knife.py crates/aibd/src/consent_ticket.rs "$1" "$2" \
 kr() { python3 -I scripts/knife.py crates/aibd/src/consent_run.rs "$1" "$2" \
   --expect-fail "consent_run::tests::$3" \
   -- cargo test -p aibd --locked --lib "consent_run::tests::$3"; }
-# CT1 a sheet that names no EU02 gets a ticket
-kt '        if let Some((_, w)) = ALIASES.iter().find(|(a, _)| *a == h) {' \
-   '        if let Some((_, w)) = ALIASES.iter().find(|(a, _)| *a == h || !h.is_empty()) {' \
-   a_sheet_without_an_eu02_host_gets_no_ticket
-# CT2 the rescue system (no gate there) gets one
-kt 'pub const ALIASES: [(&str, &str); 2] = [("eu02", "eu02"), ("eu02-ts", "eu02")];' \
-   'pub const ALIASES: [(&str, &str); 3] = [("eu02", "eu02"), ("eu02-ts", "eu02"), ("eu02-rescue", "eu02")];' \
-   eu02_rescue_gets_no_ticket
+# CT1 a sheet that names no gate host gets a ticket (gate hosts: this Mac's hosts.json, ebab8 22:36 A)
+kt '        if let Some(w) = book.word_of(h) {' \
+   '        if let Some(w) = book.word_of(h).or(Some("gatea")) {' \
+   a_sheet_without_a_gate_host_gets_no_ticket
+# CT2 a name that only starts like a gate host's (the rescue entry, a longer name) gets one
+python3 -I scripts/knife.py crates/aib-signlint/src/gates.rs '            .find(|g| g.names.contains(&n))' \
+  '            .find(|g| g.names.iter().any(|x| n.starts_with(x.as_str())))' \
+  --expect-fail "consent_ticket::tests::the_rescue_entry_gets_no_ticket" \
+  -- cargo test -p aibd --locked --lib "consent_ticket::tests::the_rescue_entry_gets_no_ticket"
 # CT3 the sheet's life is not held between the floor and the gate's ceiling
 kt '        n.clamp(TTL_FLOOR, aib_login_ticket::TTL_MAX)' '        n' ttl_from_header_clamped
 # CT4 the ticket loses the sheet sha256 and the request id (D3: what the finger binds)
@@ -64,7 +65,7 @@ kr $'                    Some(p) => self.issue(p, &sig, &mut d),' \
 kr '            argv: vec!["/bin/bash".into(), supervise::SCRIPT_ARG.into()],' \
    '            argv: vec!["bash".into(), supervise::SCRIPT_ARG.into()],' \
    the_sheet_runs_with_the_system_bash
-# CT15 an EU02 sheet without `# login-max:` gets a default (RULING-ticket-env 4)
+# CT15 a gate host sheet without `# login-max:` gets a default (RULING-ticket-env 4)
 kt '        let max = login_max(bytes).ok_or("no_login_max")?;' \
    '        let max = login_max(bytes).unwrap_or(4);' \
    login_max_is_what_the_sheet_says
@@ -98,20 +99,22 @@ python3 -I scripts/knife.py crates/aibd/src/consent_cap.rs '                body
   -- cargo test -p aibd --locked --lib "consent_cap::decl_tests::requests_are_the_sheets_consent_ssh_lines"
 # CT43–CT45 signlint T1 on a sheet that uses the capability line (c9)
 t9() { python3 -I scripts/knife.py crates/aib-signlint/src/ticket.rs "$1" "$2" \
-  --expect-fail "t1_a_line_sheet_reaches_eu02_only_through_consent" \
-  -- cargo test -p aib-signlint --locked --test signlint t1_a_line_sheet_reaches_eu02_only_through_consent; }
+  --expect-fail "t1_a_line_sheet_reaches_a_gate_host_only_through_consent" \
+  -- cargo test -p aib-signlint --locked --test signlint t1_a_line_sheet_reaches_a_gate_host_only_through_consent; }
 # CT43 the ticket / fd names pass
 t9 '        if NAMES.iter().any(|w| l.contains(w)) {' '        if false && NAMES.iter().any(|w| l.contains(w)) {'
 # CT44 <<- passes
 t9 '        if l.contains("<<-") {' '        if false && l.contains("<<-") {'
-# CT45 a plain ssh to EU02 passes
-t9 '            if !consent && words[k + 1..].iter().any(|w| w.starts_with("eu02")) {' '            if false && !consent && words[k + 1..].iter().any(|w| w.starts_with("eu02")) {'
+# CT45 a plain ssh to a gate host passes
+t9 '            } else if !consent && to_gate {' '            } else if false && !consent && to_gate {'
+# CT45b with no gate host list read, a plain ssh passes (it must be refused: fail-closed)
+t9 '            if !consent && book.is_empty() {' '            if false && !consent && book.is_empty() {'
 # CT46–CT51 ticket v2: the host key the sheet pins (08de5 12-06, PLAN-ticket-cap-line r1 / f163c M1; slice 3 c8)
 # CT46 the ticket's host key is not the sheet's
-kt '        let hostkey = aib_login_ticket::hostkey_of_b64(&ssh.host_key).ok_or("eu02_ssh_hostkey")?;' \
+kt '        let hostkey = aib_login_ticket::hostkey_of_b64(&ssh.host_key).ok_or("gate_ssh_hostkey")?;' \
    '        let hostkey = { let _ = &ssh.host_key; "0".repeat(64) };' \
    the_ticket_carries_sheet_sha_and_rid
-# CT47 an EU02 sheet without the `# eu02-ssh:` line still gets a ticket
+# CT47 a gate host sheet without the `# gate-ssh:` line still gets a ticket
 kt '        let ssh = crate::consent_cap::ssh_line(bytes)?;' \
    '        let ssh = crate::consent_cap::ssh_line(bytes).unwrap_or(crate::consent_cap::SshLine { host_name: String::new(), user: String::new(), port: 22, identity_file: String::new(), host_key: "AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER".to_owned() });' \
    the_ticket_carries_sheet_sha_and_rid
@@ -143,3 +146,11 @@ python3 -I scripts/knife.py crates/aib-consent/src/supervise.rs '        let _ =
   -- cargo test -p aib-consent --locked --test cap the_line_closes_when_the_sheet_ends
 # CT55 no Homebrew bash on the machine and the ps -E control is skipped instead of red (f163c 21:42)
 kr "'/opt/homebrew/bin/bash' -c" "'/opt/homebrew/bin/no-such-bash' -c" ps_eww_reads_no_ticket_from_the_sheet_or_the_client
+# CT56–CT57 the gate host book (aib-signlint gates.rs; ebab8 22:36 A): anything malformed trusts nothing
+gb() { python3 -I scripts/knife.py crates/aib-signlint/src/gates.rs "$1" "$2" \
+  --expect-fail "gates::tests::anything_malformed_is_no_gate_host_at_all" \
+  -- cargo test -p aib-signlint --locked --lib "gates::tests::anything_malformed_is_no_gate_host_at_all"; }
+# CT56 a bad or repeated gate word is taken
+gb '            if !word_ok(word) || gates.iter().any(|g| g.word == word) {' '            if false && (!word_ok(word) || gates.iter().any(|g| g.word == word)) {'
+# CT57 one name standing for two gate hosts is taken
+gb '            .all(|n| seen.insert(n.clone()))' '            .all(|n| { let _ = seen.insert(n.clone()); true })'

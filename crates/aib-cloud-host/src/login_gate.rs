@@ -1006,7 +1006,7 @@ mod tests {
     }
 
     /// The host key value of the fixture's `.pub` line, as the gate reads its own file. aibd
-    /// wrote that line from the sheet's `# eu02-ssh:` HostKey (PLAN-ticket-cap-line r1 N1: one
+    /// wrote that line from the sheet's `# gate-ssh:` HostKey (PLAN-ticket-cap-line r1 N1: one
     /// ed25519 key, the same value on both ends).
     fn aibd_fixture_hostkey() -> String {
         login_ticket::hostkey_of_pub(Some(aibd_fixture("hostkey_pub"))).unwrap()
@@ -1043,7 +1043,7 @@ mod tests {
         );
         // the host named, but answering with another key (a ticket a fake host collected)
         assert_eq!(
-            login_ticket::check(Some(w), Ok(&keys), "eu02", &"0".repeat(64), now).err(),
+            login_ticket::check(Some(w), Ok(&keys), "gatea", &"0".repeat(64), now).err(),
             Some(Reason::WrongHostkey),
             "reason: other_hostkey_refused"
         );
@@ -1056,7 +1056,7 @@ mod tests {
             login_ticket::check(
                 Some(&login_ticket::wire(&t2, &der, &ml)),
                 Ok(&keys),
-                "eu02",
+                "gatea",
                 &hk,
                 now
             )
@@ -1078,7 +1078,7 @@ mod tests {
             login_ticket::check(
                 Some(&login_ticket::wire(&text, &der, &ml)),
                 Ok(&keys),
-                "eu02",
+                "gatea",
                 &hk,
                 now
             )

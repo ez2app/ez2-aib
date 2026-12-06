@@ -11,7 +11,7 @@
 //!   `malformed`: unknown, missing, repeated or reordered fields, a missing last newline. A v1
 //!   ticket (no `hostkey=`) is malformed here.
 //! - **Host key (v2, PLAN-ticket-cap-line r1 / f163c M1):** aibd puts in the sha256 of the host
-//!   key the sheet's `# eu02-ssh:` line names; the gate compares it with its own
+//!   key the sheet's `# gate-ssh:` line names; the gate compares it with its own
 //!   `/etc/ssh/ssh_host_ed25519_key.pub` ([`hostkey_of_pub`]). A ticket a fake host collected names
 //!   the fake host's key, so the real host refuses it (`wrong-hostkey`).
 //! - **Signatures:** both over the text bytes, both required (Andy 12-04 16:17). P-256 is the
@@ -383,7 +383,7 @@ pub fn verify(keys: &Keys, wire: &str) -> Result<Ticket, Reason> {
 
 /// The host key half of a ticket: sha256 of an ssh-ed25519 key blob (`string "ssh-ed25519",
 /// string <32 bytes>`), 64 lower hex; `None` for anything but such a blob. aibd hashes the blob
-/// the sheet's `# eu02-ssh:` line gives, the gate the one in its own `.pub` file: the same bytes
+/// the sheet's `# gate-ssh:` line gives, the gate the one in its own `.pub` file: the same bytes
 /// give the same value on both ends.
 pub fn hostkey_of_blob(blob: &[u8]) -> Option<String> {
     (blob.len() == 51 && blob.starts_with(b"\0\0\0\x0bssh-ed25519\0\0\0\x20"))
@@ -573,47 +573,56 @@ mod tests {
             "r1",
             &sheet,
             &run,
-            &["eu02"],
+            &["gatea"],
             &hostkey(),
             NBF,
             NBF + 1800,
             4,
         )
         .unwrap();
-        assert_eq!(t, text("eu02", NBF, NBF + 1800, 4), "reason: same_as_kit");
+        assert_eq!(t, text("gatea", NBF, NBF + 1800, 4), "reason: same_as_kit");
         let back = parse_text(t.as_bytes()).unwrap();
         assert_eq!(
             (back.hosts, back.max, back.exp - back.nbf),
-            (vec!["eu02".to_owned()], 4, 1800)
+            (vec!["gatea".to_owned()], 4, 1800)
         );
         for bad in [
             render_text(
                 "r 1",
                 &sheet,
                 &run,
-                &["eu02"],
+                &["gatea"],
                 &hostkey(),
                 NBF,
                 NBF + 1800,
                 4,
             ),
-            render_text("r1", "A", &run, &["eu02"], &hostkey(), NBF, NBF + 1800, 4),
+            render_text("r1", "A", &run, &["gatea"], &hostkey(), NBF, NBF + 1800, 4),
             render_text(
                 "r1",
                 &sheet,
                 &run,
-                &["EU02"],
+                &["GATEA"],
                 &hostkey(),
                 NBF,
                 NBF + 1800,
                 4,
             ),
-            render_text("r1", &sheet, &run, &["eu02"], &hostkey(), NBF, NBF + 600, 4),
             render_text(
                 "r1",
                 &sheet,
                 &run,
-                &["eu02"],
+                &["gatea"],
+                &hostkey(),
+                NBF,
+                NBF + 600,
+                4,
+            ),
+            render_text(
+                "r1",
+                &sheet,
+                &run,
+                &["gatea"],
                 &hostkey(),
                 NBF,
                 NBF + 1800,
@@ -623,7 +632,7 @@ mod tests {
                 "r1",
                 &sheet,
                 &run,
-                &["eu02"],
+                &["gatea"],
                 &hostkey(),
                 NBF,
                 NBF + 1800,

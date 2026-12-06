@@ -2,9 +2,12 @@
 //! r1 §1, r2; slice 3 commit 3). The pure half: which sheets get one, its text, the ML-DSA half,
 //! the self-check and what the done record keeps. [`crate::consent_run`] wires it in.
 //!
-//! - **Who gets one:** a sheet whose `HOST=` / `H1=` / `H2=` lines name EU02 by one of
-//!   [`ALIASES`] (Andy 12-05 16:28: EU02 only). `eu02-rescue` is not one (the rescue system runs
-//!   no gate, c2f0b N1). Any other sheet goes on as before: the finger signs [`super::consent_run::binding`].
+//! - **Who gets one:** a sheet whose `HOST=` / `H1=` / `H2=` lines name a gate host: one whose
+//!   entry in this Mac's `~/.ez2-aib/hosts.json` has `login_gate` ([`aib_signlint::gates`];
+//!   ebab8 22:36 A: no host word in the public code; Andy 12-05 16:28: only the host that runs the
+//!   gate). The rescue system is its own entry without one (it runs no gate, c2f0b N1). An
+//!   unreadable book names no gate host: no ticket, the sheet runs as before (log period). Any
+//!   other sheet goes on as before: the finger signs [`super::consent_run::binding`].
 //! - **One finger:** the owner key (Secure Enclave, P-256, ECDSA over SHA-256, DER) signs the
 //!   ticket text itself instead of the binding; the text carries the sheet's sha256 and the
 //!   request id, so what is bound only grows (D3). `nbf` is the moment the owner is asked, so the
@@ -25,6 +28,7 @@ use std::path::Path;
 
 use aib_login_ticket::mldsa::SigningKey;
 use aib_login_ticket::{Keys, Reason};
+use aib_signlint::gates::GateBook;
 use serde_json::Value;
 
 /// The environment name the wire goes in, in the environment of the `/usr/bin/ssh` consent itself
@@ -34,10 +38,8 @@ pub const TICKET_ENV: &str = "EZ2_RUN_TICKET";
 pub const SIG_KIND: &str = "ticket-v2";
 /// The done record's key that says what became of the ticket for this sheet.
 pub const TICKET_STATE: &str = "login_ticket";
-/// Host words of the sheet's lines that are EU02's gate (case-insensitive, whole value).
-pub const ALIASES: [(&str, &str); 2] = [("eu02", "eu02"), ("eu02-ts", "eu02")];
 /// `# login-max: N`, 1..=[`aib_login_ticket::MAX_DEFAULT`]: the logins this sheet really makes
-/// (RULING-ticket-env 4: no spare, no default). An EU02 sheet without it gets no ticket.
+/// (RULING-ticket-env 4: no spare, no default). A gate host sheet without it gets no ticket.
 pub const MAX_LINE: &str = "# login-max:";
 /// `# login-ttl: N` seconds, held in [`TTL_FLOOR`]..=[`aib_login_ticket::TTL_MAX`].
 pub const TTL_LINE: &str = "# login-ttl:";
@@ -49,14 +51,14 @@ pub const TTL_FLOOR: u64 = aib_login_ticket::TTL_MIN + crate::consent_run::ASK_L
 /// Lines of the sheet read for the two header lines.
 const HEAD_LINES: usize = 60;
 
-/// The gate words of the sheet's hosts, each once, in the order first named.
-pub fn ticket_hosts(hosts: &[String]) -> Vec<&'static str> {
-    let mut v: Vec<&'static str> = Vec::new();
+/// The gate words of the sheet's hosts, each once, in the order first named (case-insensitive,
+/// whole value; the names come from `book`).
+pub fn ticket_hosts(hosts: &[String], book: &GateBook) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
     for h in hosts {
-        let h = h.to_ascii_lowercase();
-        if let Some((_, w)) = ALIASES.iter().find(|(a, _)| *a == h) {
-            if !v.contains(w) {
-                v.push(w);
+        if let Some(w) = book.word_of(h) {
+            if !v.iter().any(|x| x == w) {
+                v.push(w.to_owned());
             }
         }
     }
@@ -145,8 +147,8 @@ fn system_now() -> u64 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub text: String,
-    pub host: &'static str,
-    /// Where the ssh goes, from the sheet's `# eu02-ssh:` line (shown in the window).
+    pub host: String,
+    /// Where the ssh goes, from the sheet's `# gate-ssh:` line (shown in the window).
     pub host_name: String,
     /// The ticket's `hostkey=`: sha256 of that line's HostKey blob (v2).
     pub hostkey: String,
@@ -190,32 +192,34 @@ impl Issuer {
         })
     }
 
-    /// The ticket to ask the finger for, or `None` when the sheet names no EU02 host.
+    /// The ticket to ask the finger for, or `None` when the sheet names no gate host of `book`.
     pub fn plan(
         &self,
         hosts: &[String],
+        book: &GateBook,
         sheet_sha: &str,
         rid: &str,
         bytes: &[u8],
     ) -> Option<Result<Plan, &'static str>> {
-        let words = ticket_hosts(hosts);
-        let host = *words.first()?;
+        let words = ticket_hosts(hosts, book);
+        let host = words.first()?.clone();
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
         Some(self.plan_for(host, &words, sheet_sha, rid, bytes))
     }
 
     fn plan_for(
         &self,
-        host: &'static str,
+        host: String,
         words: &[&str],
         sheet_sha: &str,
         rid: &str,
         bytes: &[u8],
     ) -> Result<Plan, &'static str> {
         let max = login_max(bytes).ok_or("no_login_max")?;
-        // v2: the ticket names the host key the sheet's `# eu02-ssh:` line pins; a sheet without
-        // that line reaches EU02 by no capability line, so it gets no ticket either
+        // v2: the ticket names the host key the sheet's `# gate-ssh:` line pins; a sheet without
+        // that line reaches the gate host by no capability line, so it gets no ticket either
         let ssh = crate::consent_cap::ssh_line(bytes)?;
-        let hostkey = aib_login_ticket::hostkey_of_b64(&ssh.host_key).ok_or("eu02_ssh_hostkey")?;
+        let hostkey = aib_login_ticket::hostkey_of_b64(&ssh.host_key).ok_or("gate_ssh_hostkey")?;
         let mut run = [0u8; 16];
         if !(self.rnd)(&mut run) {
             return Err("ticket_random");
@@ -258,7 +262,7 @@ impl Issuer {
         aib_login_ticket::check(
             Some(&wire),
             Ok(&self.keys),
-            plan.host,
+            &plan.host,
             &plan.hostkey,
             plan.nbf,
         )
@@ -295,7 +299,7 @@ mod tests {
     const SEED: u8 = 21;
     const NOW: u64 = 1_796_450_000;
     const SHA: &str = "c0ffee0000000000000000000000000000000000000000000000000000c0ffee";
-    const SHEET: &[u8] = b"#!/bin/bash\nHOST=eu02-ts\n# login-max: 3\n# login-ttl: 2400\n# eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey=AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER\n";
+    const SHEET: &[u8] = b"#!/bin/bash\nHOST=gate-a-ts\n# login-max: 3\n# login-ttl: 2400\n# gate-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey=AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER\n";
 
     fn zeros(b: &mut [u8]) -> bool {
         b.fill(0);
@@ -326,50 +330,65 @@ mod tests {
             .unwrap()
     }
 
-    fn eu02() -> Vec<String> {
-        vec!["eu02-ts".to_owned()]
+    /// The gate host book a test Mac's hosts.json gives (ebab8 22:36 A).
+    pub(crate) fn book() -> GateBook {
+        GateBook::parse(BOOK_JSON)
+    }
+
+    pub(crate) const BOOK_JSON: &str = r#"{"servers": [
+        {"name": "A", "ssh": "gate-a-ts", "login_gate": "gatea"},
+        {"name": "R", "ssh": "gate-a-rescue"},
+        {"name": "B", "ssh": "plain-b-ts"}
+    ]}"#;
+
+    fn gate_a() -> Vec<String> {
+        vec!["gate-a-ts".to_owned()]
     }
 
     #[test]
     fn the_ticket_carries_sheet_sha_and_rid() {
         let (_, i) = issuer(zeros);
-        let p = i.plan(&eu02(), SHA, "r-42", SHEET).unwrap().unwrap();
+        let p = i
+            .plan(&gate_a(), &book(), SHA, "r-42", SHEET)
+            .unwrap()
+            .unwrap();
         let t = aib_login_ticket::parse_text(p.text.as_bytes()).unwrap();
         assert_eq!(
             (t.sheet.as_str(), t.rid.as_str()),
             (SHA, "r-42"),
             "reason: d3_binding_in_ticket"
         );
-        assert_eq!(t.hosts, vec!["eu02".to_owned()]);
+        assert_eq!(t.hosts, vec!["gatea".to_owned()]);
         assert_eq!(
             (t.nbf, t.exp - t.nbf, t.max),
             (NOW, 2400, 3),
             "reason: header_lines"
         );
         assert!(
-            i.plan(&["host-a".to_owned()], SHA, "r-42", SHEET).is_none(),
-            "reason: not_eu02"
+            i.plan(&["host-a".to_owned()], &book(), SHA, "r-42", SHEET)
+                .is_none(),
+            "reason: not_a_gate_host"
         );
         // v2: the host key the sheet pins, the same value the gate computes from its .pub file
         let pinned = crate::consent_cap::ssh_line(SHEET).unwrap().host_key;
         let gate_side =
-            aib_login_ticket::hostkey_of_pub(Some(&format!("ssh-ed25519 {pinned} root@eu02\n")));
+            aib_login_ticket::hostkey_of_pub(Some(&format!("ssh-ed25519 {pinned} root@gatea\n")));
         assert_eq!(
             (Some(t.hostkey.clone()), p.host_name.as_str()),
             (gate_side, "192.0.2.5"),
             "reason: same_ed25519_same_hostkey_both_ends"
         );
         assert_eq!(t.hostkey, testkit::hostkey());
-        // an EU02 sheet without the `# eu02-ssh:` line, or with a bad key there: no ticket
-        let no_line = b"#!/bin/bash\nHOST=eu02-ts\n# login-max: 3\n";
+        // a gate host sheet without the `# gate-ssh:` line, or with a bad key there: no ticket
+        let no_line = b"#!/bin/bash\nHOST=gate-a-ts\n# login-max: 3\n";
         assert_eq!(
-            i.plan(&eu02(), SHA, "r1", no_line),
-            Some(Err("no_eu02_ssh_line")),
+            i.plan(&gate_a(), &book(), SHA, "r1", no_line),
+            Some(Err("no_gate_ssh_line")),
             "reason: v2_needs_the_ssh_line"
         );
         // an id the gate would refuse makes no ticket, it does not stop the sheet
         assert_eq!(
-            i.plan(&eu02(), SHA, "r 42", SHEET),
+            i.plan(&gate_a(), &book(), SHA, "r 42", SHEET),
             Some(Err("ticket_text"))
         );
     }
@@ -377,7 +396,10 @@ mod tests {
     #[test]
     fn the_ticket_verifies_with_the_gate_parser() {
         let (o, i) = issuer(system_rnd);
-        let p = i.plan(&eu02(), SHA, "r1", SHEET).unwrap().unwrap();
+        let p = i
+            .plan(&gate_a(), &book(), SHA, "r1", SHEET)
+            .unwrap()
+            .unwrap();
         let (der, _) = testkit::sign(&o, p.text.as_bytes());
         let done = i.finish(&p, &der).unwrap();
         let keys = aib_login_ticket::parse_keys(
@@ -392,7 +414,7 @@ mod tests {
             aib_login_ticket::check(
                 Some(&done.wire),
                 Ok(&keys),
-                "eu02",
+                "gatea",
                 &testkit::hostkey(),
                 NOW + 60
             )
@@ -407,7 +429,10 @@ mod tests {
     #[test]
     fn consent_ticket_mldsa_is_hedged() {
         let (o, i) = issuer(system_rnd);
-        let p = i.plan(&eu02(), SHA, "r1", SHEET).unwrap().unwrap();
+        let p = i
+            .plan(&gate_a(), &book(), SHA, "r1", SHEET)
+            .unwrap()
+            .unwrap();
         let (der, _) = testkit::sign(&o, p.text.as_bytes());
         let ml = |w: &str| w.rsplit('.').next().unwrap().to_owned();
         let a = i.finish(&p, &der).unwrap().wire;
@@ -422,7 +447,10 @@ mod tests {
     #[test]
     fn consent_ticket_wire_matches_the_fixture() {
         let (o, i) = issuer(zeros);
-        let p = i.plan(&eu02(), SHA, "r1", SHEET).unwrap().unwrap();
+        let p = i
+            .plan(&gate_a(), &book(), SHA, "r1", SHEET)
+            .unwrap()
+            .unwrap();
         let (der, _) = testkit::sign(&o, p.text.as_bytes());
         let wire = i.finish(&p, &der).unwrap().wire;
         if std::env::var_os("AIB_WRITE_FIXTURE").is_some() {
@@ -430,8 +458,8 @@ mod tests {
                 "# Cross-end login ticket (PLAN-login-ticket-issue-aibd r2): aibd's consent_ticket test signs it\n\
                  # (owner = testkit::owner(seed), ML-DSA seed = [seed; 32], zero rnd), the host gate's test reads it.\n\
                  # Regenerate: AIB_WRITE_FIXTURE=1 cargo test -p aibd --lib consent_ticket_wire_matches_the_fixture\n\
-                 # hostkey_pub = the sheet's `# eu02-ssh:` HostKey as the host's .pub file has it (v2).\n\
-                 seed={SEED}\nhost=eu02\nhostkey_pub=ssh-ed25519 {}\nnow={NOW}\nwire={wire}\n",
+                 # hostkey_pub = the sheet's `# gate-ssh:` HostKey as the host's .pub file has it (v2).\n\
+                 seed={SEED}\nhost=gatea\nhostkey_pub=ssh-ed25519 {}\nnow={NOW}\nwire={wire}\n",
                 crate::consent_cap::ssh_line(SHEET).unwrap().host_key
             );
             std::fs::write(
@@ -461,7 +489,7 @@ mod tests {
             aib_login_ticket::check(
                 Some(fixture("wire")),
                 Ok(&keys),
-                "eu02",
+                "gatea",
                 &testkit::hostkey(),
                 NOW
             )
@@ -475,7 +503,10 @@ mod tests {
     fn done_record_has_no_signature_bytes() {
         use base64::Engine;
         let (o, i) = issuer(system_rnd);
-        let p = i.plan(&eu02(), SHA, "r1", SHEET).unwrap().unwrap();
+        let p = i
+            .plan(&gate_a(), &book(), SHA, "r1", SHEET)
+            .unwrap()
+            .unwrap();
         let (der, _) = testkit::sign(&o, p.text.as_bytes());
         let done = i.finish(&p, &der).unwrap();
         let rec = serde_json::to_string(&done.record).unwrap();
@@ -501,21 +532,25 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_without_an_eu02_host_gets_no_ticket() {
-        assert!(ticket_hosts(&s(&["host-a", "sin02-ts"])).is_empty());
-        assert!(ticket_hosts(&[]).is_empty());
+    fn a_sheet_without_a_gate_host_gets_no_ticket() {
+        let b = book();
+        assert!(ticket_hosts(&s(&["host-a", "plain-b-ts"]), &b).is_empty());
+        assert!(ticket_hosts(&[], &b).is_empty());
         assert_eq!(
-            ticket_hosts(&s(&["EU02-TS", "eu02"])),
-            vec!["eu02"],
+            ticket_hosts(&s(&["GATE-A-TS", "gatea"]), &b),
+            vec!["gatea"],
             "reason: once"
         );
+        // no book (hosts.json missing or malformed): no gate host, no ticket
+        assert!(ticket_hosts(&s(&["gate-a-ts"]), &GateBook::default()).is_empty());
     }
 
     #[test]
-    fn eu02_rescue_gets_no_ticket() {
-        assert!(ticket_hosts(&s(&["eu02-rescue"])).is_empty());
+    fn the_rescue_entry_gets_no_ticket() {
+        let b = book();
+        assert!(ticket_hosts(&s(&["gate-a-rescue"]), &b).is_empty());
         assert!(
-            ticket_hosts(&s(&["eu02-tss", "xeu02"])).is_empty(),
+            ticket_hosts(&s(&["gate-a-tss", "xgatea"]), &b).is_empty(),
             "reason: whole value only"
         );
     }
@@ -554,9 +589,15 @@ mod tests {
         assert_eq!(login_max(far.as_bytes()), None, "reason: head lines only");
         let (_, i) = issuer(zeros);
         assert_eq!(
-            i.plan(&eu02(), SHA, "r1", b"#!/bin/bash\nHOST=eu02-ts\n"),
+            i.plan(
+                &gate_a(),
+                &book(),
+                SHA,
+                "r1",
+                b"#!/bin/bash\nHOST=gate-a-ts\n"
+            ),
             Some(Err("no_login_max")),
-            "reason: eu02_sheet_without_max_gets_none"
+            "reason: gate_sheet_without_max_gets_none"
         );
     }
 }

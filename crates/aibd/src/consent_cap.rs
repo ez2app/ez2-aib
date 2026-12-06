@@ -1,4 +1,4 @@
-//! The supervisor's side of the capability line for an EU02 sheet (PLAN-ticket-cap-line-08de5-1206
+//! The supervisor's side of the capability line for a sheet that reaches a gate host (PLAN-ticket-cap-line-08de5-1206
 //! 乙′ r1, slice 3 c6). The ticket stays here: a request from the sheet's tree is checked and, if
 //! it passes, consent itself starts `/usr/bin/ssh` with the ticket in that process's environment
 //! only, and answers with its exit code.
@@ -12,7 +12,7 @@
 //!   bytes, and what comes on stdin (read whole first, at most [`STDIN_MAX`]) is, byte for byte,
 //!   the body of one of the sheet's quoted heredocs (`<<'X'`). A descendant asking for something
 //!   the reviewed sheet does not say is refused.
-//! - **Where to:** connection values only from the sheet's `# eu02-ssh:` line ([`SshLine`]):
+//! - **Where to:** connection values only from the sheet's `# gate-ssh:` line ([`SshLine`]):
 //!   `HostName= User= Port= IdentityFile= HostKey=<base64 ed25519 blob>`. ssh runs with `-F
 //!   /dev/null`, a known_hosts of that one key, `HostKeyAlgorithms=ssh-ed25519` (f163c / c2f0b N1:
 //!   the key the Mac checks is the key the gate hashes), no agent, no forwarding, no proxy.
@@ -29,8 +29,11 @@ use aib_consent::cap::{Answer, CapServer, Request};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-/// The sheet header line that names where EU02 is.
-pub const SSH_LINE: &str = "# eu02-ssh:";
+/// The sheet header line that pins where the gate host is.
+pub const SSH_LINE: &str = "# gate-ssh:";
+/// The name ssh is given for the host (its HostKeyAlias and target word): only a label on this
+/// Mac, the address comes from the header's HostName.
+const ALIAS: &str = "gate";
 /// The most stdin taken from one request.
 pub const STDIN_MAX: usize = 1024 * 1024;
 /// The longest a request's stdin may take to arrive.
@@ -47,7 +50,7 @@ fn sha256_hex(b: &[u8]) -> String {
         .collect()
 }
 
-/// The sheet's `# eu02-ssh:` line.
+/// The sheet's `# gate-ssh:` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SshLine {
     pub host_name: String,
@@ -65,19 +68,19 @@ fn value_ok(v: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._-/:@+=".contains(c))
 }
 
-/// The `# eu02-ssh:` line in the sheet's first 60 lines; every key once, nothing else.
+/// The `# gate-ssh:` line in the sheet's first 60 lines; every key once, nothing else.
 pub fn ssh_line(sheet: &[u8]) -> Result<SshLine, &'static str> {
     let text = String::from_utf8_lossy(sheet);
     let line = text
         .lines()
         .take(60)
         .find_map(|l| l.trim_start().strip_prefix(SSH_LINE))
-        .ok_or("no_eu02_ssh_line")?;
+        .ok_or("no_gate_ssh_line")?;
     let mut got: Vec<(&str, &str)> = Vec::new();
     for w in line.split_whitespace() {
-        let (k, v) = w.split_once('=').ok_or("eu02_ssh_line_word")?;
+        let (k, v) = w.split_once('=').ok_or("gate_ssh_line_word")?;
         if got.iter().any(|(g, _)| *g == k) || !value_ok(v) {
-            return Err("eu02_ssh_line_word");
+            return Err("gate_ssh_line_word");
         }
         got.push((k, v));
     }
@@ -87,26 +90,26 @@ pub fn ssh_line(sheet: &[u8]) -> Result<SshLine, &'static str> {
             .map(|(_, v)| (*v).to_owned())
     };
     if got.len() != 5 {
-        return Err("eu02_ssh_line_keys");
+        return Err("gate_ssh_line_keys");
     }
-    let host_key = get("HostKey").ok_or("eu02_ssh_line_keys")?;
+    let host_key = get("HostKey").ok_or("gate_ssh_line_keys")?;
     {
         use base64::Engine;
         let blob = base64::engine::general_purpose::STANDARD
             .decode(&host_key)
-            .map_err(|_| "eu02_ssh_hostkey")?;
+            .map_err(|_| "gate_ssh_hostkey")?;
         // an ssh-ed25519 blob: string "ssh-ed25519", string <32 bytes>
         if blob.len() != 51 || &blob[..15] != b"\0\0\0\x0bssh-ed25519" {
-            return Err("eu02_ssh_hostkey");
+            return Err("gate_ssh_hostkey");
         }
     }
     Ok(SshLine {
-        host_name: get("HostName").ok_or("eu02_ssh_line_keys")?,
-        user: get("User").ok_or("eu02_ssh_line_keys")?,
+        host_name: get("HostName").ok_or("gate_ssh_line_keys")?,
+        user: get("User").ok_or("gate_ssh_line_keys")?,
         port: get("Port")
             .and_then(|p| p.parse().ok())
-            .ok_or("eu02_ssh_line_keys")?,
-        identity_file: get("IdentityFile").ok_or("eu02_ssh_line_keys")?,
+            .ok_or("gate_ssh_line_keys")?,
+        identity_file: get("IdentityFile").ok_or("gate_ssh_line_keys")?,
         host_key,
     })
 }
@@ -321,7 +324,7 @@ impl KnownHosts {
             .mode(0o600)
             .open(&p)
             .map_err(|_| "cap_tmp")?;
-        f.write_all(format!("eu02 ssh-ed25519 {key}\n").as_bytes())
+        f.write_all(format!("{ALIAS} ssh-ed25519 {key}\n").as_bytes())
             .map_err(|_| "cap_tmp")?;
         Ok(Self(p))
     }
@@ -337,7 +340,7 @@ impl Drop for KnownHosts {
 pub struct TicketCap {
     wire: String,
     hosts: Vec<String>,
-    /// The ticket's `hostkey=` (v2): the `# eu02-ssh:` HostKey must hash to it.
+    /// The ticket's `hostkey=` (v2): the `# gate-ssh:` HostKey must hash to it.
     hostkey: String,
     max: u32,
     decls: Vec<Decl>,
@@ -447,7 +450,7 @@ impl TicketCap {
             ("IdentityFile", s.identity_file.as_str()),
             ("IdentitiesOnly", "yes"),
             ("IdentityAgent", "none"),
-            ("HostKeyAlias", "eu02"),
+            ("HostKeyAlias", ALIAS),
             ("UserKnownHostsFile", &kh_path.display().to_string()),
             ("GlobalKnownHostsFile", "/dev/null"),
             ("StrictHostKeyChecking", "yes"),
@@ -470,7 +473,7 @@ impl TicketCap {
         ] {
             args.extend(o(k, v));
         }
-        args.push("eu02".into());
+        args.push(ALIAS.into());
         args.push(cmd.to_owned());
         let [_, out, err] = req.stdio;
         let mut child = Command::new(&self.ssh_program)
@@ -491,7 +494,7 @@ impl TicketCap {
     }
 }
 
-/// `<aibd> consent ssh <host> -- <remote command>` (c7): the sheet's way to EU02. Sends the
+/// `<aibd> consent ssh <host> -- <remote command>` (c7): the sheet's way to a gate host. Sends the
 /// request with this process's stdin / stdout / stderr over the line in
 /// [`aib_consent::cap::CAP_ENV`]; exits with ssh's code. 125: no line here; 126: refused.
 pub fn client_main(host: &str, cmd: &str) -> u8 {
@@ -501,7 +504,7 @@ pub fn client_main(host: &str, cmd: &str) -> u8 {
         .filter(|n| *n > 2)
     else {
         eprintln!(
-            "aibd consent ssh: no capability line here (only a sheet consent runs for EU02 has one)"
+            "aibd consent ssh: no capability line here (only a sheet consent runs for a gate host has one)"
         );
         return 125;
     };
@@ -574,8 +577,8 @@ mod tests {
 
     fn sheet() -> Vec<u8> {
         format!(
-            "#!/bin/bash\n# eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={}\n\
-             \"$AIBD\" consent ssh eu02 -- 'timeout 9 bash -s' <<'REMOTE'\necho hi\nREMOTE\n",
+            "#!/bin/bash\n# gate-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={}\n\
+             \"$AIBD\" consent ssh gatea -- 'timeout 9 bash -s' <<'REMOTE'\necho hi\nREMOTE\n",
             host_key()
         )
         .into_bytes()
@@ -587,7 +590,7 @@ mod tests {
             "r1",
             &"a".repeat(64),
             &"b".repeat(32),
-            &["eu02"],
+            &["gatea"],
             &aib_login_ticket::hostkey_of_b64(&host_key()).unwrap(),
             1_796_450_000,
             1_796_451_800,
@@ -651,7 +654,7 @@ mod tests {
         }
     }
 
-    const BODY: &str = "v=1\nhost=eu02\ncmd=timeout 9 bash -s";
+    const BODY: &str = "v=1\nhost=gatea\ncmd=timeout 9 bash -s";
 
     #[test]
     fn the_ticket_reaches_only_the_spawned_ssh() {
@@ -671,7 +674,7 @@ mod tests {
             "StrictHostKeyChecking=yes\n",
             "ProxyCommand=none\n",
             "SendEnv=EZ2_RUN_TICKET\n",
-            "eu02\ntimeout 9 bash -s\n",
+            "gate\ntimeout 9 bash -s\n",
         ] {
             assert!(args.contains(want), "reason: arg {want:?} in {args}");
         }
@@ -681,7 +684,7 @@ mod tests {
             "reason: stdin_fed"
         );
         let log = s.cap.log.lock().unwrap().clone();
-        assert_eq!(log[0]["host"], "eu02");
+        assert_eq!(log[0]["host"], "gatea");
         assert_eq!(log[0]["answer"]["exit"], 3);
         // v2: each entry says where it went and which host key it was held to
         let hk = aib_login_ticket::hostkey_of_b64(&host_key()).unwrap();
@@ -696,7 +699,7 @@ mod tests {
         );
     }
 
-    /// v2: the ticket names one host key; a sheet whose `# eu02-ssh:` line pins another gets no
+    /// v2: the ticket names one host key; a sheet whose `# gate-ssh:` line pins another gets no
     /// ssh started (aibd makes both from one line, so this only bites if they came apart).
     #[test]
     fn a_sheet_pinning_another_host_key_than_the_ticket_starts_no_ssh() {
@@ -720,12 +723,12 @@ mod tests {
 
     #[test]
     fn each_refusal_has_its_reason() {
-        let other_body = "v=1\nhost=eu02\ncmd=rm -rf /";
+        let other_body = "v=1\nhost=gatea\ncmd=rm -rf /";
         let cases: Vec<(Fake, &str, &[u8], i32, &str)> = vec![
             // a piece of the sheet that is no consent ssh line (L1 on b9e6132315)
             (
                 family(),
-                "v=1\nhost=eu02\ncmd=echo hi",
+                "v=1\nhost=gatea\ncmd=echo hi",
                 b"",
                 30,
                 "cap_command_not_in_the_sheet",
@@ -751,7 +754,7 @@ mod tests {
             ),
             (
                 family(),
-                "v=1\nhost=sin02\ncmd=timeout 9 bash -s",
+                "v=1\nhost=gateb\ncmd=timeout 9 bash -s",
                 b"",
                 30,
                 "cap_host_not_on_ticket",
@@ -824,22 +827,22 @@ mod tests {
     fn connection_params_come_from_the_sheet_header_only() {
         let l = ssh_line(&sheet()).unwrap();
         assert_eq!((l.host_name.as_str(), l.port), ("192.0.2.5", 22));
-        let no_line = b"#!/bin/bash\n\"$AIBD\" consent ssh eu02 -- 'timeout 9 bash -s' <<'REMOTE'\necho hi\nREMOTE\n";
+        let no_line = b"#!/bin/bash\n\"$AIBD\" consent ssh gatea -- 'timeout 9 bash -s' <<'REMOTE'\necho hi\nREMOTE\n";
         let s = setup(2, no_line.to_vec(), family());
         assert_eq!(
             s.cap.serve(request(&s, BODY, b"echo hi\n", 30)),
-            Answer::Refused("no_eu02_ssh_line".into()),
+            Answer::Refused("no_gate_ssh_line".into()),
             "reason: no_line_no_ssh"
         );
         for bad in [
-            "# eu02-ssh: HostName=a User=b Port=22 IdentityFile=/k\n".to_owned(),
+            "# gate-ssh: HostName=a User=b Port=22 IdentityFile=/k\n".to_owned(),
             format!(
-                "# eu02-ssh: HostName=a;x User=b Port=22 IdentityFile=/k HostKey={}\n",
+                "# gate-ssh: HostName=a;x User=b Port=22 IdentityFile=/k HostKey={}\n",
                 host_key()
             ),
-            "# eu02-ssh: HostName=a User=b Port=22 IdentityFile=/k HostKey=QUFB\n".to_owned(),
+            "# gate-ssh: HostName=a User=b Port=22 IdentityFile=/k HostKey=QUFB\n".to_owned(),
             format!(
-                "# eu02-ssh: HostName=a User=b Port=22 IdentityFile=/k HostKey={} ProxyCommand=x\n",
+                "# gate-ssh: HostName=a User=b Port=22 IdentityFile=/k HostKey={} ProxyCommand=x\n",
                 host_key()
             ),
         ] {
@@ -867,14 +870,14 @@ mod cross {
     use super::*;
     use std::os::fd::AsRawFd;
 
-    /// Run only as the child of `across_processes`: be `<aibd> consent ssh eu02 -- …`.
+    /// Run only as the child of `across_processes`: be `<aibd> consent ssh gatea -- …`.
     #[test]
     #[ignore = "run by across_processes as the client"]
     fn client_role() {
         if std::env::var_os(aib_consent::cap::CAP_ENV).is_none() {
             return;
         }
-        std::process::exit(i32::from(client_main("eu02", "timeout 9 bash -s")));
+        std::process::exit(i32::from(client_main("gatea", "timeout 9 bash -s")));
     }
 
     fn run_client(exe: &Path, fd: i32) -> std::process::Output {
@@ -960,15 +963,15 @@ mod tests_support {
         blob.extend([7u8; 32]);
         let key = base64::engine::general_purpose::STANDARD.encode(blob);
         let sheet = format!(
-            "#!/bin/bash\n# eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={key}\n\
-             \"$AIBD\" consent ssh eu02 -- 'timeout 9 bash -s' <<'REMOTE'\necho hi\nREMOTE\n"
+            "#!/bin/bash\n# gate-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={key}\n\
+             \"$AIBD\" consent ssh gatea -- 'timeout 9 bash -s' <<'REMOTE'\necho hi\nREMOTE\n"
         );
         let o = aib_login_ticket::testkit::owner(5);
         let t = aib_login_ticket::render_text(
             "r1",
             &"a".repeat(64),
             &"b".repeat(32),
-            &["eu02"],
+            &["gatea"],
             &aib_login_ticket::hostkey_of_b64(&key).unwrap(),
             1_796_450_000,
             1_796_451_800,
@@ -999,16 +1002,16 @@ mod decl_tests {
 
     #[test]
     fn requests_are_the_sheets_consent_ssh_lines() {
-        let t = b"#!/bin/bash\n# \"$AIBD\" consent ssh eu02 -- 'commented out'\n\
-\"$AIBD\" consent ssh eu02 -- 'uptime'\n\
-\"$AIBD\" consent ssh eu02 -- 'timeout 9 bash -s' <<'R'\necho hi\nR\n\
-\"$AIBD\" consent ssh eu02 -- 'cat' <<R2\n$x\nR2\n";
+        let t = b"#!/bin/bash\n# \"$AIBD\" consent ssh gatea -- 'commented out'\n\
+\"$AIBD\" consent ssh gatea -- 'uptime'\n\
+\"$AIBD\" consent ssh gatea -- 'timeout 9 bash -s' <<'R'\necho hi\nR\n\
+\"$AIBD\" consent ssh gatea -- 'cat' <<R2\n$x\nR2\n";
         let d = decls(t);
         assert_eq!(d.len(), 2, "reason: comment_and_unquoted_heredoc_out {d:?}");
         // inside a heredoc body or an echo string it is text, not a declaration (f163c N1)
-        let t2 = b"\"$AIBD\" consent ssh eu02 -- 'bash -s' <<'R'\n\"$AIBD\" consent ssh eu02 -- 'rm -rf /'\nR\n\
-echo \"$AIBD\" consent ssh eu02 -- 'reboot'\n\
-\"$AIBD\" consent ssh eu02 -- 'cat' <<-'T'\n\tx\n\tT\n";
+        let t2 = b"\"$AIBD\" consent ssh gatea -- 'bash -s' <<'R'\n\"$AIBD\" consent ssh gatea -- 'rm -rf /'\nR\n\
+echo \"$AIBD\" consent ssh gatea -- 'reboot'\n\
+\"$AIBD\" consent ssh gatea -- 'cat' <<-'T'\n\tx\n\tT\n";
         let d2 = decls(t2);
         let cmds: Vec<&str> = d2.iter().map(|d| d.cmd.as_str()).collect();
         assert_eq!(cmds, ["bash -s", "cat"], "reason: body_and_echo_not_decls");

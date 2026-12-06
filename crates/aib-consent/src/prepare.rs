@@ -363,11 +363,17 @@ struct Lint {
 }
 
 /// The lint of `raw` (the bytes already hashed) as a file called `name`. `Err` only where
-/// the 1.x command refused the file (`signlint_rc:2`: not UTF-8).
-fn lint_bytes(raw: &[u8], name: &str, acks: &[String]) -> Result<Lint, &'static str> {
+/// the 1.x command refused the file (`signlint_rc:2`: not UTF-8). T1's gate hosts are `book`
+/// (the requesting home's hosts.json).
+fn lint_bytes(
+    raw: &[u8],
+    name: &str,
+    acks: &[String],
+    book: &aib_signlint::gates::GateBook,
+) -> Result<Lint, &'static str> {
     let text = std::str::from_utf8(raw).map_err(|_| "signlint_rc:2")?;
     let set: BTreeSet<String> = acks.iter().cloned().collect();
-    let (left, acked) = aib_signlint::split_acked(aib_signlint::lint(text, name), &set);
+    let (left, acked) = aib_signlint::split_acked(aib_signlint::lint_with(text, name, book), &set);
     let rehearsal = aib_signlint::rehearsal(text).map(|r| {
         json!({"env": plain(&r.env, aib_signlint::REHEARSAL_ENV_MAX),
                "receipt": plain(&r.receipt, aib_signlint::REHEARSAL_RECEIPT_MAX)})
@@ -495,7 +501,8 @@ fn sign_script(
     }
     // 1.x gives the same detail whether the lint refused or could not run
     let lint_name = copy.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let lint = match lint_bytes(&sign.raw, lint_name, &acks) {
+    let book = aib_signlint::gates::GateBook::from_home(home);
+    let lint = match lint_bytes(&sign.raw, lint_name, &acks, &book) {
         Ok(l) if l.ok => l,
         Ok(l) => {
             return Err(stop(
@@ -650,10 +657,18 @@ mod tests {
     #[test]
     fn the_lint_reads_the_bytes_it_is_given() {
         let clean = "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\nset -euo pipefail\necho hi\n";
-        assert!(lint_bytes(clean.as_bytes(), "SIGN-a.sh", &[]).is_ok_and(|l| l.ok));
-        assert!(lint_bytes(b"#!/bin/bash\necho hi\n", "SIGN-a.sh", &[]).is_ok_and(|l| !l.ok));
+        assert!(
+            lint_bytes(clean.as_bytes(), "SIGN-a.sh", &[], &Default::default()).is_ok_and(|l| l.ok)
+        );
+        assert!(lint_bytes(
+            b"#!/bin/bash\necho hi\n",
+            "SIGN-a.sh",
+            &[],
+            &Default::default()
+        )
+        .is_ok_and(|l| !l.ok));
         assert_eq!(
-            lint_bytes(b"\xff", "SIGN-a.sh", &[]).err(),
+            lint_bytes(b"\xff", "SIGN-a.sh", &[], &Default::default()).err(),
             Some("signlint_rc:2")
         );
     }

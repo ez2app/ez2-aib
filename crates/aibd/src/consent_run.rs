@@ -325,7 +325,7 @@ pub struct Runner<A: Ask> {
     pub how: Option<How>,
     /// [`auth::sha16`] of this aibd, read once at start (`None`: could not be read).
     pub helper_sha16: Option<String>,
-    /// What issues root login tickets for EU02 sheets, or why nothing does on this Mac
+    /// What issues root login tickets for gate host sheets, or why nothing does on this Mac
     /// ([`crate::consent_ticket`], slice 3).
     pub login: Result<crate::consent_ticket::Issuer, &'static str>,
 }
@@ -370,8 +370,9 @@ fn why(w: &str) -> Detail {
 }
 
 impl<A: Ask> Runner<A> {
-    /// The ticket to sign for this sheet, if it names EU02 and this Mac can issue one; why not
-    /// goes into the done record (`login_ticket`). Never stops the sheet (log period).
+    /// The ticket to sign for this sheet, if it names a gate host and this Mac can issue one; why
+    /// not goes into the done record (`login_ticket`). Never stops the sheet (log period). Which
+    /// hosts run the gate: this home's `.ez2-aib/hosts.json`, read for each sheet.
     fn ticket_plan(
         &self,
         bytes: &[u8],
@@ -381,16 +382,17 @@ impl<A: Ask> Runner<A> {
     ) -> Option<crate::consent_ticket::Plan> {
         use crate::consent_ticket::TICKET_STATE;
         let (hs, _) = hosts(bytes);
+        let book = aib_signlint::gates::GateBook::from_home(&self.home);
         let issuer = match &self.login {
             Ok(i) => i,
             Err(w) => {
-                if !crate::consent_ticket::ticket_hosts(&hs).is_empty() {
+                if !crate::consent_ticket::ticket_hosts(&hs, &book).is_empty() {
                     d.push((TICKET_STATE.into(), Value::from(*w)));
                 }
                 return None;
             }
         };
-        match issuer.plan(&hs, sha, rid, bytes)? {
+        match issuer.plan(&hs, &book, sha, rid, bytes)? {
             Ok(p) => Some(p),
             Err(w) => {
                 d.push((TICKET_STATE.into(), Value::from(w)));
@@ -492,7 +494,7 @@ impl<A: Ask> Handler for Runner<A> {
         let mut d = detail(ready.lint_rec.clone());
         d.push(("sha256".into(), Value::from(sha.clone())));
         d.push(("runner".into(), Value::from("aibd")));
-        // an EU02 sheet: the finger signs the login ticket's text, which carries the sha and the
+        // a gate host sheet: the finger signs the login ticket's text, which carries the sha and the
         // id (slice 3, D3); any other sheet, or no ticket to be had: the binding as before
         let plan = self.ticket_plan(&bytes, &sha, &rid, &mut d);
         let shown = window(&name, &bytes);
@@ -574,7 +576,7 @@ impl<A: Ask> Handler for Runner<A> {
         // the ticket never enters the sheet's environment (PLAN-ticket-cap-line 乙′): it stays
         // here, for the ssh consent itself starts on the sheet's behalf
         let job = self.job(q, rid, &log, env, run.bytes);
-        // an EU02 sheet with a ticket gets the capability line (PLAN-ticket-cap-line 乙′, c6)
+        // a gate host sheet with a ticket gets the capability line (PLAN-ticket-cap-line 乙′, c6)
         let (job, cap_log) = with_cap(job, run.ticket.as_deref());
         let rec = supervise::supervise(&job);
         q.cleanup_running(rid);
@@ -721,7 +723,7 @@ pub fn run_once_here(aibd: &Path) -> u8 {
                 crate::owner_method::read_record(&data).as_ref(),
                 p.public().as_ref().map(|k| &k[..]),
             );
-            // root login tickets for EU02 sheets (slice 3): this Mac's ML-DSA key + the owner key
+            // root login tickets for gate host sheets (slice 3): this Mac's ML-DSA key + the owner key
             let login =
                 crate::consent_ticket::Issuer::load(&data, p.public().as_ref().map(|k| &k[..]));
             queue::run_once(
@@ -1243,9 +1245,15 @@ mod tests {
         }
     }
 
-    const EU02_SHEET: &str = "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:把示範站封存\n# login-max: 4\n# eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey=AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER\nHOST=eu02-ts\nset -euo pipefail\nenv > \"$HOME/env.txt\"\n";
+    const GATE_SHEET: &str = "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:把示範站封存\n# login-max: 4\n# gate-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey=AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER\nHOST=gate-a-ts\nset -euo pipefail\nenv > \"$HOME/env.txt\"\n";
+
+    /// The test home's hosts.json: gate-a-ts runs the gate as `gatea` (ebab8 22:36 A).
+    const GATE_BOOK: &str =
+        r#"{"servers": [{"ssh": "gate-a-ts", "login_gate": "gatea"}, {"ssh": "plain-b-ts"}]}"#;
 
     fn ticket_runner(home: &Path, with_key: bool) -> Runner<OwnerFinger> {
+        std::fs::create_dir_all(home.join(".ez2-aib")).unwrap();
+        std::fs::write(home.join(".ez2-aib/hosts.json"), GATE_BOOK).unwrap();
         let o = aib_login_ticket::testkit::owner(21);
         let login = if with_key {
             crate::consent_ticket::Issuer::new(
@@ -1285,18 +1293,18 @@ mod tests {
 
     #[test]
     fn h1_h2_lines_are_read_like_host() {
-        let (h, all) = hosts(b"H1=eu02-ts\nexport H2=sin02-ts\nHOST=x\n");
-        assert_eq!(h, ["eu02-ts", "sin02-ts", "x"], "reason: h1_h2_read");
+        let (h, all) = hosts(b"H1=gate-a-ts\nexport H2=plain-b-ts\nHOST=x\n");
+        assert_eq!(h, ["gate-a-ts", "plain-b-ts", "x"], "reason: h1_h2_read");
         assert_eq!(all, 3);
         assert!(
-            window("SIGN-x.sh", b"H1=eu02-ts\n").contains("eu02-ts"),
+            window("SIGN-x.sh", b"H1=gate-a-ts\n").contains("gate-a-ts"),
             "reason: h1_in_window"
         );
     }
 
     #[test]
     fn the_window_says_a_ticket_goes_out() {
-        let (_d, home, mut req) = setup(EU02_SHEET);
+        let (_d, home, mut req) = setup(GATE_SHEET);
         let mut r = ticket_runner(&home, true);
         let Decision::Execute(..) = r.decide(&mut req).unwrap() else {
             panic!("not approved");
@@ -1305,7 +1313,7 @@ mod tests {
         let lines: Vec<&str> = shown.lines().collect();
         assert_eq!(lines.len(), 7, "reason: two_more_lines {shown}");
         assert_eq!(
-            lines[4], "這次會發登入票給 eu02:最多 4 次登入、按下後 30 分鐘內有效",
+            lines[4], "這次會發登入票給 gatea:最多 4 次登入、按下後 30 分鐘內有效",
             "reason: ticket_line"
         );
         assert_eq!(
@@ -1318,7 +1326,7 @@ mod tests {
         );
         assert_eq!(
             lines[..4].join("\n"),
-            window("SIGN-t-6770f-1204.sh", EU02_SHEET.as_bytes())
+            window("SIGN-t-6770f-1204.sh", GATE_SHEET.as_bytes())
                 .lines()
                 .take(4)
                 .collect::<Vec<_>>()
@@ -1326,7 +1334,7 @@ mod tests {
             "reason: rest_unchanged"
         );
         // no login key: no ticket, no line
-        let (_d2, home2, mut req2) = setup(EU02_SHEET);
+        let (_d2, home2, mut req2) = setup(GATE_SHEET);
         let mut r2 = ticket_runner(&home2, false);
         let Decision::Execute(..) = r2.decide(&mut req2).unwrap() else {
             panic!("not approved");
@@ -1340,7 +1348,7 @@ mod tests {
 
     #[test]
     fn one_touch_signs_the_ticket_text() {
-        let (_d, home, mut req) = setup(EU02_SHEET);
+        let (_d, home, mut req) = setup(GATE_SHEET);
         let mut r = ticket_runner(&home, true);
         let Decision::Execute(d, run) = r.decide(&mut req).unwrap() else {
             panic!("not approved");
@@ -1350,7 +1358,7 @@ mod tests {
         let t = aib_login_ticket::parse_text(&seen[0]).unwrap();
         assert_eq!(
             t.sheet,
-            sha_hex(EU02_SHEET.as_bytes()),
+            sha_hex(GATE_SHEET.as_bytes()),
             "reason: signed_the_ticket"
         );
         assert_eq!(t.rid, "r1");
@@ -1395,7 +1403,7 @@ mod tests {
         let me = std::env::current_exe().unwrap();
         let probe = format!(
             "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:看單子拿不拿得到票\n# login-max: 4\n\
-             # eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={}\nHOST=eu02-ts\n\
+             # gate-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={}\nHOST=gate-a-ts\n\
              EZ2_PS_MARK=seen-c10 '{}' --exact consent_run::tests::ps_eww_client_stand_in --ignored --test-threads=1 >/dev/null 2>&1 &\n\
              c=$!\n\
              EZ2_PS_HB=hb-c10 '/opt/homebrew/bin/bash' -c '/bin/sleep 3; :' &\n\
@@ -1445,7 +1453,7 @@ mod tests {
 
     #[test]
     fn the_sheet_env_has_no_ticket() {
-        let (_d, home, mut req) = setup(EU02_SHEET);
+        let (_d, home, mut req) = setup(GATE_SHEET);
         let mut r = ticket_runner(&home, true);
         let Decision::Execute(extra, run) = r.decide(&mut req).unwrap() else {
             panic!("not approved");
@@ -1467,7 +1475,7 @@ mod tests {
 
     #[test]
     fn done_record_has_ticket_and_sig_kind() {
-        let (_d, home, mut req) = setup(EU02_SHEET);
+        let (_d, home, mut req) = setup(GATE_SHEET);
         let mut r = ticket_runner(&home, true);
         let Decision::Execute(extra, run) = r.decide(&mut req).unwrap() else {
             panic!("not approved");
@@ -1488,8 +1496,8 @@ mod tests {
     }
 
     #[test]
-    fn an_eu02_sheet_without_a_login_key_runs_as_before() {
-        let (_d, home, mut req) = setup(EU02_SHEET);
+    fn a_gate_sheet_without_a_login_key_runs_as_before() {
+        let (_d, home, mut req) = setup(GATE_SHEET);
         let mut r = ticket_runner(&home, false);
         let Decision::Execute(d, run) = r.decide(&mut req).unwrap() else {
             panic!("not approved");
@@ -1497,12 +1505,12 @@ mod tests {
         assert!(run.ticket.is_none());
         assert_eq!(
             r.ask.seen.borrow()[0],
-            binding(&sha_hex(EU02_SHEET.as_bytes()), "r1"),
+            binding(&sha_hex(GATE_SHEET.as_bytes()), "r1"),
             "reason: binding_as_before"
         );
         assert!(d.contains(&("login_ticket".to_owned(), json!("no_login_key"))));
         assert!(d.iter().any(|(k, _)| k == "owner_sig"));
-        // a sheet that names no EU02 says nothing about tickets
+        // a sheet that names no gate host says nothing about tickets
         let (_d2, home2, mut req2) = setup(SHEET);
         let mut r2 = ticket_runner(&home2, true);
         let Decision::Execute(d2, run2) = r2.decide(&mut req2).unwrap() else {
