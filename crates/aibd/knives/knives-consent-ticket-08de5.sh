@@ -21,8 +21,8 @@ kt 'pub const ALIASES: [(&str, &str); 2] = [("eu02", "eu02"), ("eu02-ts", "eu02"
 # CT3 the sheet's life is not held between the floor and the gate's ceiling
 kt '        n.clamp(TTL_FLOOR, aib_login_ticket::TTL_MAX)' '        n' ttl_from_header_clamped
 # CT4 the ticket loses the sheet sha256 and the request id (D3: what the finger binds)
-kt '            sheet_sha,' '            &"0".repeat(64),' the_ticket_carries_sheet_sha_and_rid
-kt '            rid,' '            "x",' the_ticket_carries_sheet_sha_and_rid
+kt '            sheet_sha,' '            &{ let _ = sheet_sha; "0".repeat(64) },' the_ticket_carries_sheet_sha_and_rid
+kt '            rid,' '            { let _ = rid; "x" },' the_ticket_carries_sheet_sha_and_rid
 # CT5 the ML-DSA half is signed the deterministic way (c2f0b 07:40: always hedged)
 kt '        if !(self.rnd)(&mut rnd[..]) {' '        if !{ rnd.fill(0); true } {' consent_ticket_mldsa_is_hedged
 # CT6 a ticket is handed out without the gate's own check
