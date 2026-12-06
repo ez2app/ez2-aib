@@ -371,3 +371,38 @@ fn r1_a_rehearsal_line_that_would_mislead_the_dialog_does_not_count() {
     let t = "#!/bin/bash\n# 可丟環境: ct\u{200B}900 收據: r.json\n";
     assert!(rehearsal(t).is_none());
 }
+
+/// c9 (PLAN-ticket-cap-line 乙′): T1 on a sheet that uses consent's capability line.
+#[test]
+fn t1_a_line_sheet_reaches_eu02_only_through_consent() {
+    let head = "# eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey=AAAA\nset -euo pipefail\n";
+    let good = script(&format!(
+        "{head}\"$AIBD\" consent ssh eu02 -- 'timeout 9 bash -s' <<'REMOTE'\nuptime\nREMOTE\nssh sin02-ts true\n"
+    ));
+    assert!(
+        of(&good, "T1").is_empty(),
+        "reason: good {:?}",
+        lint(&good, "SIGN-test.sh")
+    );
+    for (body, why) in [
+        ("ssh -o BatchMode=yes eu02-ts true\n", "plain_ssh"),
+        ("/usr/bin/ssh \"eu02\" uptime\n", "abs_ssh"),
+        ("echo \"$EZ2_RUN_TICKET\"\n", "ticket_name"),
+        ("ls -l /dev/fd/$EZ2_CONSENT_CAP_FD\n", "fd_name"),
+        (
+            "\"$AIBD\" consent ssh eu02 -- 'cat' <<-'X'\n",
+            "dash_heredoc",
+        ),
+    ] {
+        let t = script(&format!("{head}{body}"));
+        assert!(
+            of(&t, "T1").contains(&5),
+            "reason: {why} {:?}",
+            lint(&t, "SIGN-test.sh")
+        );
+    }
+    // a sheet that does not use the line is not under T1 (S1 probes AcceptEnv with SetEnv)
+    let s1 = script("ssh -o SetEnv=EZ2_RUN_TICKET=s1probe eu02-ts printenv EZ2_RUN_TICKET\n");
+    assert!(of(&s1, "T1").is_empty(), "reason: not_a_line_sheet");
+    assert!(!aib_signlint::ackable("T1"));
+}

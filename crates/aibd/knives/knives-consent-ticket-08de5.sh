@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run / consent_ticket are macOS only (the approval agent is a LaunchAgent)
-# CT1–CT15, CT33–CT42 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2, PLAN-ticket-cap-line; slice 3 commits 3–5′): every rule of the
+# CT1–CT15, CT33–CT45 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2, PLAN-ticket-cap-line; slice 3 commits 3–5′): every rule of the
 # root login run ticket consent issues is bitten by its own test. Each knife must turn its test red. Run from the repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -97,3 +97,13 @@ python3 -I scripts/knife.py crates/aib-consent/src/cap.rs '        if matches!(a
 python3 -I scripts/knife.py crates/aibd/src/consent_cap.rs '                body_until = Some((d, dash));' '                let _ = (d, dash);' \
   --expect-fail "consent_cap::decl_tests::requests_are_the_sheets_consent_ssh_lines" \
   -- cargo test -p aibd --locked --lib "consent_cap::decl_tests::requests_are_the_sheets_consent_ssh_lines"
+# CT43–CT45 signlint T1 on a sheet that uses the capability line (c9)
+t9() { python3 -I scripts/knife.py crates/aib-signlint/src/ticket.rs "$1" "$2" \
+  --expect-fail "t1_a_line_sheet_reaches_eu02_only_through_consent" \
+  -- cargo test -p aib-signlint --locked --test signlint t1_a_line_sheet_reaches_eu02_only_through_consent; }
+# CT43 the ticket / fd names pass
+t9 '        if NAMES.iter().any(|w| l.contains(w)) {' '        if false && NAMES.iter().any(|w| l.contains(w)) {'
+# CT44 <<- passes
+t9 '        if l.contains("<<-") {' '        if false && l.contains("<<-") {'
+# CT45 a plain ssh to EU02 passes
+t9 '            if !consent && words[k + 1..].iter().any(|w| w.starts_with("eu02")) {' '            if false && !consent && words[k + 1..].iter().any(|w| w.starts_with("eu02")) {'
