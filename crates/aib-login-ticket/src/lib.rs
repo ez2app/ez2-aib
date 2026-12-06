@@ -4,10 +4,16 @@
 //!
 //! - **Wire:** `base64url(text) . base64url(p256 DER) . base64url(ML-DSA-65)` (no padding).
 //! - **Text:** exactly these lines in this order, each `key=value\n`:
-//!   `v=1`, `rid=`, `sheet=` (sha256, 64 lower hex), `run=` (16 random bytes, 32 lower hex),
-//!   `hosts=` (comma list, D2), `nbf=`, `exp=` (UTC seconds; `exp − nbf` in
+//!   `v=2`, `rid=`, `sheet=` (sha256, 64 lower hex), `run=` (16 random bytes, 32 lower hex),
+//!   `hosts=` (comma list, D2), `hostkey=` (sha256 of the target's ssh-ed25519 host key blob, 64
+//!   lower hex: [`hostkey_of_blob`]), `nbf=`, `exp=` (UTC seconds; `exp − nbf` in
 //!   [`TTL_MIN`]..=[`TTL_MAX`], D5), `max=` (1..=[`MAX_DEFAULT`]). Anything else is
-//!   `malformed`: unknown, missing, repeated or reordered fields, a missing last newline.
+//!   `malformed`: unknown, missing, repeated or reordered fields, a missing last newline. A v1
+//!   ticket (no `hostkey=`) is malformed here.
+//! - **Host key (v2, PLAN-ticket-cap-line r1 / f163c M1):** aibd puts in the sha256 of the host
+//!   key the sheet's `# eu02-ssh:` line names; the gate compares it with its own
+//!   `/etc/ssh/ssh_host_ed25519_key.pub` ([`hostkey_of_pub`]). A ticket a fake host collected names
+//!   the fake host's key, so the real host refuses it (`wrong-hostkey`).
 //! - **Signatures:** both over the text bytes, both required (Andy 12-04 16:17). P-256 is the
 //!   owner's Secure Enclave key (DER, SHA-256); ML-DSA-65 is a software key, checked with the
 //!   context [`CTX`] — it is there for post-quantum, not against a same-account program (spec §2).
@@ -44,7 +50,11 @@ pub const RUN_KEEP: u64 = 24 * 3600;
 /// Longest wire accepted (spec: about 4.5 KB); anything longer is malformed, not parsed.
 pub const WIRE_MAX: usize = 8192;
 
-const FIELDS: [&str; 8] = ["v", "rid", "sheet", "run", "hosts", "nbf", "exp", "max"];
+const FIELDS: [&str; 9] = [
+    "v", "rid", "sheet", "run", "hosts", "hostkey", "nbf", "exp", "max",
+];
+/// The one version this code reads and writes.
+pub const VERSION: &str = "2";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ticket {
@@ -52,6 +62,8 @@ pub struct Ticket {
     pub sheet: String,
     pub run: String,
     pub hosts: Vec<String>,
+    /// sha256 of the target's ssh-ed25519 host key blob, 64 lower hex.
+    pub hostkey: String,
     pub nbf: u64,
     pub exp: u64,
     pub max: u32,
@@ -74,6 +86,10 @@ pub enum Reason {
     CountUnusable,
     /// The gate's own fault: this host's name file is missing or not a name.
     HostUnset,
+    /// The ticket names another host key than this host's (v2).
+    WrongHostkey,
+    /// The gate's own fault: this host's ed25519 host key file is missing or not one key.
+    HostkeyUnset,
 }
 
 impl Reason {
@@ -90,6 +106,8 @@ impl Reason {
             Reason::TooMany => "too-many",
             Reason::CountUnusable => "gate-error-count",
             Reason::HostUnset => "gate-error-host",
+            Reason::WrongHostkey => "wrong-hostkey",
+            Reason::HostkeyUnset => "gate-error-hostkey",
         }
     }
 }
@@ -267,7 +285,12 @@ pub fn parse_text(text: &[u8]) -> Result<Ticket, Reason> {
             .ok_or(Reason::Malformed)?;
         v.push(value);
     }
-    if v[0] != "1" || !rid_ok(v[1]) || !lower_hex(v[2], 64) || !lower_hex(v[3], 32) {
+    if v[0] != VERSION
+        || !rid_ok(v[1])
+        || !lower_hex(v[2], 64)
+        || !lower_hex(v[3], 32)
+        || !lower_hex(v[5], 64)
+    {
         return Err(Reason::Malformed);
     }
     let hosts: Vec<String> = v[4].split(',').map(str::to_owned).collect();
@@ -278,7 +301,7 @@ pub fn parse_text(text: &[u8]) -> Result<Ticket, Reason> {
     {
         return Err(Reason::Malformed);
     }
-    let (Some(nbf), Some(exp), Some(max)) = (decimal(v[5]), decimal(v[6]), decimal(v[7])) else {
+    let (Some(nbf), Some(exp), Some(max)) = (decimal(v[6]), decimal(v[7]), decimal(v[8])) else {
         return Err(Reason::Malformed);
     };
     let ttl = exp.checked_sub(nbf).ok_or(Reason::Malformed)?;
@@ -290,6 +313,7 @@ pub fn parse_text(text: &[u8]) -> Result<Ticket, Reason> {
         sheet: v[2].to_owned(),
         run: v[3].to_owned(),
         hosts,
+        hostkey: v[5].to_owned(),
         nbf,
         exp,
         max: u32::try_from(max).map_err(|_| Reason::Malformed)?,
@@ -299,17 +323,19 @@ pub fn parse_text(text: &[u8]) -> Result<Ticket, Reason> {
 /// The text of a ticket in the one fixed order (slice 3 commit 3: aibd issues with it), checked
 /// by reading it back with [`parse_text`]: anything the gate would call `malformed` is refused
 /// here, before anyone is asked for a finger.
+#[allow(clippy::too_many_arguments)] // one argument per field, in the ticket's order
 pub fn render_text(
     rid: &str,
     sheet: &str,
     run: &str,
     hosts: &[&str],
+    hostkey: &str,
     nbf: u64,
     exp: u64,
     max: u32,
 ) -> Result<String, Reason> {
     let t = format!(
-        "v=1\nrid={rid}\nsheet={sheet}\nrun={run}\nhosts={}\nnbf={nbf}\nexp={exp}\nmax={max}\n",
+        "v={VERSION}\nrid={rid}\nsheet={sheet}\nrun={run}\nhosts={}\nhostkey={hostkey}\nnbf={nbf}\nexp={exp}\nmax={max}\n",
         hosts.join(",")
     );
     parse_text(t.as_bytes())?;
@@ -355,10 +381,42 @@ pub fn verify(keys: &Keys, wire: &str) -> Result<Ticket, Reason> {
     Ok(ticket)
 }
 
-/// This host named, and `now` inside `[nbf − SKEW, exp + SKEW]`.
-pub fn judge_time_host(t: &Ticket, me: &str, now: u64) -> Result<(), Reason> {
+/// The host key half of a ticket: sha256 of an ssh-ed25519 key blob (`string "ssh-ed25519",
+/// string <32 bytes>`), 64 lower hex; `None` for anything but such a blob. aibd hashes the blob
+/// the sheet's `# eu02-ssh:` line gives, the gate the one in its own `.pub` file: the same bytes
+/// give the same value on both ends.
+pub fn hostkey_of_blob(blob: &[u8]) -> Option<String> {
+    (blob.len() == 51 && blob.starts_with(b"\0\0\0\x0bssh-ed25519\0\0\0\x20"))
+        .then(|| hex(&Sha256::digest(blob)))
+}
+
+/// [`hostkey_of_blob`] of the base64 (standard, padded) blob as known_hosts and `.pub` files
+/// spell it.
+pub fn hostkey_of_b64(b64: &str) -> Option<String> {
+    hostkey_of_blob(&STANDARD.decode(b64).ok()?)
+}
+
+/// This host's `ssh_host_ed25519_key.pub`: one non-empty line `ssh-ed25519 <base64> [comment]`.
+/// Anything else (no file, two keys, another kind) is `None`: the gate's own fault.
+pub fn hostkey_of_pub(file: Option<&str>) -> Option<String> {
+    let mut lines = file?.lines().filter(|l| !l.trim().is_empty());
+    let (Some(line), None) = (lines.next(), lines.next()) else {
+        return None;
+    };
+    let mut w = line.split_ascii_whitespace();
+    if w.next()? != "ssh-ed25519" {
+        return None;
+    }
+    hostkey_of_b64(w.next()?)
+}
+
+/// This host named, this host's key named, and `now` inside `[nbf − SKEW, exp + SKEW]`.
+pub fn judge_time_host(t: &Ticket, me: &str, hostkey: &str, now: u64) -> Result<(), Reason> {
     if !t.hosts.iter().any(|h| h == me) {
         return Err(Reason::WrongHost);
+    }
+    if t.hostkey != hostkey {
+        return Err(Reason::WrongHostkey);
     }
     if now.saturating_add(SKEW) < t.nbf {
         return Err(Reason::NotYetValid);
@@ -402,17 +460,18 @@ pub fn run_file_stale(content: &str, now: u64) -> bool {
     parse_run_file(content).is_some_and(|(exp, _)| now > exp.saturating_add(RUN_KEEP))
 }
 
-/// Everything in order for one login: no ticket, keys, signatures, host and time. The count
-/// is the I/O half's (it holds the lock) and goes through [`next_count`].
+/// Everything in order for one login: no ticket, keys, signatures, host, host key and time.
+/// The count is the I/O half's (it holds the lock) and goes through [`next_count`].
 pub fn check(
     wire: Option<&str>,
     keys: Result<&Keys, Reason>,
     me: &str,
+    hostkey: &str,
     now: u64,
 ) -> Result<Ticket, Reason> {
     let wire = wire.filter(|w| !w.is_empty()).ok_or(Reason::NoTicket)?;
     let t = verify(keys?, wire)?;
-    judge_time_host(&t, me, now)?;
+    judge_time_host(&t, me, hostkey, now)?;
     Ok(t)
 }
 
@@ -454,11 +513,26 @@ pub mod testkit {
         )
     }
 
+    /// A test host's ed25519 public key blob (key bytes all 0x11), base64 as a `.pub` file has it.
+    pub const HOSTKEY_B64: &str =
+        "AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER";
+
+    /// [`HOSTKEY_B64`]'s ticket value.
+    pub fn hostkey() -> String {
+        hostkey_of_b64(HOSTKEY_B64).unwrap()
+    }
+
+    /// The `.pub` file of the test host.
+    pub fn hostkey_pub() -> String {
+        format!("ssh-ed25519 {HOSTKEY_B64} root@test\n")
+    }
+
     pub fn text(hosts: &str, nbf: u64, exp: u64, max: u32) -> String {
         format!(
-            "v=1\nrid=r1\nsheet={}\nrun={}\nhosts={hosts}\nnbf={nbf}\nexp={exp}\nmax={max}\n",
+            "v=2\nrid=r1\nsheet={}\nrun={}\nhosts={hosts}\nhostkey={}\nnbf={nbf}\nexp={exp}\nmax={max}\n",
             "a".repeat(64),
-            "b".repeat(32)
+            "b".repeat(32),
+            hostkey()
         )
     }
 
@@ -495,7 +569,17 @@ mod tests {
     fn render_text_reads_back_and_refuses_what_the_gate_refuses() {
         let sheet = "a".repeat(64);
         let run = "b".repeat(32);
-        let t = render_text("r1", &sheet, &run, &["eu02"], NBF, NBF + 1800, 4).unwrap();
+        let t = render_text(
+            "r1",
+            &sheet,
+            &run,
+            &["eu02"],
+            &hostkey(),
+            NBF,
+            NBF + 1800,
+            4,
+        )
+        .unwrap();
         assert_eq!(t, text("eu02", NBF, NBF + 1800, 4), "reason: same_as_kit");
         let back = parse_text(t.as_bytes()).unwrap();
         assert_eq!(
@@ -503,12 +587,48 @@ mod tests {
             (vec!["eu02".to_owned()], 4, 1800)
         );
         for bad in [
-            render_text("r 1", &sheet, &run, &["eu02"], NBF, NBF + 1800, 4),
-            render_text("r1", "A", &run, &["eu02"], NBF, NBF + 1800, 4),
-            render_text("r1", &sheet, &run, &["EU02"], NBF, NBF + 1800, 4),
-            render_text("r1", &sheet, &run, &["eu02"], NBF, NBF + 600, 4),
-            render_text("r1", &sheet, &run, &["eu02"], NBF, NBF + 1800, 0),
-            render_text("r1", &sheet, &run, &["eu02"], NBF, NBF + 1800, 33),
+            render_text(
+                "r 1",
+                &sheet,
+                &run,
+                &["eu02"],
+                &hostkey(),
+                NBF,
+                NBF + 1800,
+                4,
+            ),
+            render_text("r1", "A", &run, &["eu02"], &hostkey(), NBF, NBF + 1800, 4),
+            render_text(
+                "r1",
+                &sheet,
+                &run,
+                &["EU02"],
+                &hostkey(),
+                NBF,
+                NBF + 1800,
+                4,
+            ),
+            render_text("r1", &sheet, &run, &["eu02"], &hostkey(), NBF, NBF + 600, 4),
+            render_text(
+                "r1",
+                &sheet,
+                &run,
+                &["eu02"],
+                &hostkey(),
+                NBF,
+                NBF + 1800,
+                0,
+            ),
+            render_text(
+                "r1",
+                &sheet,
+                &run,
+                &["eu02"],
+                &hostkey(),
+                NBF,
+                NBF + 1800,
+                33,
+            ),
         ] {
             assert_eq!(bad, Err(Reason::Malformed), "reason: render_refuses");
         }
@@ -546,6 +666,7 @@ mod tests {
             Some(&signed(&o, &good_text())),
             Ok(&keys(&o)),
             "hosta",
+            &hostkey(),
             NBF + 5,
         )
         .unwrap();
@@ -562,16 +683,16 @@ mod tests {
     fn no_ticket_is_its_own_reason() {
         let o = owner(7);
         assert_eq!(
-            check(None, Ok(&keys(&o)), "hosta", NBF),
+            check(None, Ok(&keys(&o)), "hosta", &hostkey(), NBF),
             Err(Reason::NoTicket)
         );
         assert_eq!(
-            check(Some(""), Ok(&keys(&o)), "hosta", NBF),
+            check(Some(""), Ok(&keys(&o)), "hosta", &hostkey(), NBF),
             Err(Reason::NoTicket)
         );
         // no ticket is told apart even when the keys are broken (a yellow, not a gate error)
         assert_eq!(
-            check(None, Err(Reason::KeysUnusable), "hosta", NBF),
+            check(None, Err(Reason::KeysUnusable), "hosta", &hostkey(), NBF),
             Err(Reason::NoTicket)
         );
     }
@@ -588,6 +709,7 @@ mod tests {
                 Some(&wire(t.as_bytes(), &d, &m)),
                 Ok(&keys(&o)),
                 "hosta",
+                &hostkey(),
                 NBF
             ),
             Err(Reason::BadP256)
@@ -605,6 +727,7 @@ mod tests {
                 Some(&wire(t.as_bytes(), &d, &m)),
                 Ok(&keys(&o)),
                 "hosta",
+                &hostkey(),
                 NBF
             ),
             Err(Reason::BadMlDsa)
@@ -674,11 +797,11 @@ mod tests {
         let o = owner(7);
         let w = signed(&o, &text("hostb", NBF, NBF + 1200, 32));
         assert_eq!(
-            check(Some(&w), Ok(&keys(&o)), "hosta", NBF),
+            check(Some(&w), Ok(&keys(&o)), "hosta", &hostkey(), NBF),
             Err(Reason::WrongHost)
         );
         assert!(
-            check(Some(&w), Ok(&keys(&o)), "hostb", NBF).is_ok(),
+            check(Some(&w), Ok(&keys(&o)), "hostb", &hostkey(), NBF).is_ok(),
             "reason: listed host"
         );
     }
@@ -687,7 +810,7 @@ mod tests {
     fn time_edges_with_the_120_second_skew() {
         let o = owner(7);
         let (k, w) = (keys(&o), signed(&o, &good_text()));
-        let at = |now| check(Some(&w), Ok(&k), "hosta", now).map(|_| ());
+        let at = |now| check(Some(&w), Ok(&k), "hosta", &hostkey(), now).map(|_| ());
         assert_eq!(
             at(NBF - 121),
             Err(Reason::NotYetValid),
@@ -728,15 +851,68 @@ mod tests {
         }
     }
 
+    /// v2 (PLAN-ticket-cap-line r1, f163c M1): a ticket made for another host key is refused
+    /// even on the host it names; the gate's own key file missing is the gate's fault.
+    #[test]
+    fn another_host_key_refuses_on_the_named_host() {
+        let o = owner(7);
+        let w = signed(&o, &good_text());
+        let other =
+            hostkey_of_blob(&[b"\0\0\0\x0bssh-ed25519\0\0\0\x20".as_slice(), &[0x22; 32]].concat())
+                .unwrap();
+        assert_eq!(
+            check(Some(&w), Ok(&keys(&o)), "hosta", &other, NBF),
+            Err(Reason::WrongHostkey),
+            "reason: wrong_hostkey"
+        );
+        assert!(check(Some(&w), Ok(&keys(&o)), "hosta", &hostkey(), NBF).is_ok());
+    }
+
+    #[test]
+    fn hostkey_values_come_only_from_one_ed25519_key() {
+        assert_eq!(
+            hostkey(),
+            "4907c2faf4db2d4467f5c4e4571212f1f190dc528d00959e074a35dfdfa05783",
+            "reason: sha256_of_blob (shasum -a 256 of the 51 bytes)"
+        );
+        assert_eq!(
+            hostkey_of_pub(Some(&hostkey_pub())),
+            Some(hostkey()),
+            "reason: pub_file"
+        );
+        assert_eq!(
+            hostkey_of_pub(Some(&format!("\n{}", hostkey_pub()))),
+            Some(hostkey()),
+            "reason: blank_lines_ok"
+        );
+        let no_comment = format!("ssh-ed25519 {HOSTKEY_B64}");
+        assert_eq!(hostkey_of_pub(Some(&no_comment)), Some(hostkey()));
+        for bad in [
+            None,
+            Some(String::new()),
+            Some(format!("{}{}", hostkey_pub(), hostkey_pub())), // two keys
+            Some(format!("ssh-rsa {HOSTKEY_B64}")),              // another kind word
+            Some("ssh-ed25519 QUFB".to_owned()),                 // not a key blob
+            Some("ssh-ed25519".to_owned()),
+        ] {
+            assert_eq!(hostkey_of_pub(bad.as_deref()), None, "reason: {bad:?}");
+        }
+        // a blob of the right length but another kind name
+        let mut b = STANDARD.decode(HOSTKEY_B64).unwrap();
+        b[14] = b'X';
+        assert_eq!(hostkey_of_blob(&b), None, "reason: kind_in_blob");
+        assert_eq!(hostkey_of_blob(&b[..50]), None, "reason: short_blob");
+    }
+
     #[test]
     fn malformed_texts_are_refused_before_any_signature() {
         let good = good_text();
         let mut bad = vec![
             good.trim_end().to_owned(),                         // no last newline
-            good.replacen("v=1", "v=2", 1),                     // version
+            good.replacen("v=2", "v=1", 1),                     // version 1 (no host key)
             good.replacen("rid=r1\n", "", 1),                   // rid missing
             good.replacen("rid=r1", "rid=r 1", 1),              // rid charset
-            good.replacen("v=1\nrid=r1\n", "rid=r1\nv=1\n", 1), // order
+            good.replacen("v=2\nrid=r1\n", "rid=r1\nv=2\n", 1), // order
             format!("{good}max=32\n"),                          // repeated
             good.replacen("max=32\n", "max=32\nx=1\n", 1),      // unknown
             good.replacen(&"a".repeat(64), &"A".repeat(64), 1), // sheet upper hex
@@ -749,6 +925,11 @@ mod tests {
             good.replacen("\n", "\r\n", 1),                     // CR
         ];
         bad.push(good.replacen("max=32", "max=", 1));
+        let hk = format!("hostkey={}\n", hostkey());
+        bad.push(good.replacen(&hk, "", 1)); // host key missing (a v1 text with v=2)
+        bad.push(good.replacen(&hk, "", 1).replacen("v=2", "v=1", 1)); // a whole v1 ticket
+        bad.push(good.replacen(&hostkey(), &hostkey().to_uppercase(), 1)); // host key upper hex
+        bad.push(good.replacen(&hostkey(), &hostkey()[..63], 1)); // host key short
         for b in bad {
             assert_eq!(
                 parse_text(b.as_bytes()),
@@ -845,6 +1026,8 @@ mod tests {
             Reason::TooMany,
             Reason::CountUnusable,
             Reason::HostUnset,
+            Reason::WrongHostkey,
+            Reason::HostkeyUnset,
         ];
         let words: Vec<_> = all.iter().map(|r| r.word()).collect();
         assert_eq!(
@@ -860,7 +1043,9 @@ mod tests {
                 "expired",
                 "too-many",
                 "gate-error-count",
-                "gate-error-host"
+                "gate-error-host",
+                "wrong-hostkey",
+                "gate-error-hostkey"
             ]
         );
         let colors: Vec<_> = [Color::Green, Color::Yellow, Color::Red]
@@ -909,6 +1094,8 @@ mod tests {
             Reason::TooMany,
             Reason::CountUnusable,
             Reason::HostUnset,
+            Reason::WrongHostkey,
+            Reason::HostkeyUnset,
         ] {
             let l = decide(Mode::Log, Err(r));
             assert_eq!((l.run, l.color), (true, Color::Red), "reason: log {r:?}");

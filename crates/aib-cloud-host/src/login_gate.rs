@@ -37,6 +37,8 @@ pub const MASK_SCAN: usize = 4096;
 pub struct Place {
     pub mode: PathBuf,
     pub host: PathBuf,
+    /// This host's ed25519 host key (`.pub`): the ticket must name it (v2).
+    pub hostkey: PathBuf,
     pub p256: PathBuf,
     pub mldsa: PathBuf,
     pub sftp: PathBuf,
@@ -54,6 +56,7 @@ impl Place {
         Place {
             mode: etc.join("login-gate.mode"),
             host: etc.join("login-gate.host"),
+            hostkey: PathBuf::from("/etc/ssh/ssh_host_ed25519_key.pub"),
             p256: etc.join("consent-keys/p256.pub"),
             mldsa: etc.join("consent-keys/mldsa65.pub"),
             sftp: etc.join("login-gate.sftp"),
@@ -334,16 +337,25 @@ pub fn gate(place: &Place, login: &Login, now: u64) -> Outcome {
     let keys =
         login_ticket::parse_keys(read(&place.p256).as_deref(), read(&place.mldsa).as_deref());
     let host = parse_host(read(&place.host).as_deref());
+    let hostkey = login_ticket::hostkey_of_pub(read(&place.hostkey).as_deref());
     let mut j = Judged {
         ticket: None,
         reason: None,
         count: None,
     };
     // a missing ticket is told apart first; then the gate's own files; then the ticket
-    let checked = match (&host, login.ticket.as_deref().filter(|w| !w.is_empty())) {
-        (_, None) => Err(Reason::NoTicket),
-        (None, Some(_)) => Err(Reason::HostUnset),
-        (Some(me), Some(w)) => login_ticket::check(Some(w), keys.as_ref().map_err(|e| *e), me, now),
+    // ... then this host's key (v2: the ticket must name the key this host answers with)
+    let checked = match (
+        &host,
+        &hostkey,
+        login.ticket.as_deref().filter(|w| !w.is_empty()),
+    ) {
+        (_, _, None) => Err(Reason::NoTicket),
+        (None, _, Some(_)) => Err(Reason::HostUnset),
+        (_, None, Some(_)) => Err(Reason::HostkeyUnset),
+        (Some(me), Some(hk), Some(w)) => {
+            login_ticket::check(Some(w), keys.as_ref().map_err(|e| *e), me, hk, now)
+        }
     };
     let plan = dispatch(
         login.command.as_deref(),
@@ -413,6 +425,13 @@ pub fn self_test(place: &Place) -> (Vec<String>, bool) {
     let host = parse_host(read(&place.host).as_deref());
     out.push(format!("host {}", host.as_deref().unwrap_or("UNSET")));
     ok &= host.is_some();
+    // v2 tickets name this key; without it every ticket is the gate's fault
+    let hostkey = login_ticket::hostkey_of_pub(read(&place.hostkey).as_deref());
+    out.push(format!(
+        "hostkey {}",
+        hostkey.as_deref().map_or("UNSET", |h| &h[..16])
+    ));
+    ok &= hostkey.is_some();
     let raw = read(&place.mode);
     let mode = match (
         raw.as_deref().map(str::trim),
@@ -466,10 +485,12 @@ mod tests {
         fs::create_dir_all(d.join("keys")).unwrap();
         fs::write(d.join("keys/p256.pub"), p).unwrap();
         fs::write(d.join("keys/mldsa65.pub"), m).unwrap();
+        fs::write(d.join("hostkey.pub"), testkit::hostkey_pub()).unwrap();
         fs::write(d.join("host"), "hosta\n").unwrap();
         Place {
             mode: d.join("mode"),
             host: d.join("host"),
+            hostkey: d.join("hostkey.pub"),
             p256: d.join("keys/p256.pub"),
             mldsa: d.join("keys/mldsa65.pub"),
             sftp: d.join("sftp"),
@@ -736,6 +757,61 @@ mod tests {
         );
     }
 
+    /// v2 (PLAN-ticket-cap-line r1, f163c M1): the ticket names this host's ed25519 key. A
+    /// ticket made for another key (what a fake host would have collected) is red in log mode and
+    /// refused in enforce; a key file that is missing or not one ed25519 key is the gate's fault.
+    #[test]
+    fn a_ticket_for_another_host_key_and_a_missing_key_file() {
+        let o = testkit::owner(7);
+        let p = place("hostkey", &o);
+        // another ed25519 key (bytes all 0x22)
+        let other =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi x\n";
+        assert!(
+            login_ticket::hostkey_of_pub(Some(other)).is_some()
+                && login_ticket::hostkey_of_pub(Some(other))
+                    != login_ticket::hostkey_of_pub(Some(&testkit::hostkey_pub())),
+            "reason: another_real_key {other:?}"
+        );
+        fs::write(&p.hostkey, other).unwrap();
+        let out = gate(&p, &login(Some(good(&o, 32)), "true"), NBF);
+        assert!(
+            out.exec.is_some() && out.line.contains("result=red reason=wrong-hostkey"),
+            "reason: log mode runs red {}",
+            out.line
+        );
+        fs::remove_file(&p.hostkey).unwrap();
+        let out = gate(&p, &login(Some(good(&o, 32)), "true"), NBF);
+        assert!(
+            out.exec.is_some() && out.line.contains("result=red reason=gate-error-hostkey"),
+            "reason: missing key file {}",
+            out.line
+        );
+        // without a ticket it stays a yellow: the key file is not the reason
+        assert!(gate(&p, &login(None, "true"), NBF)
+            .line
+            .contains("result=yellow reason=no-ticket"));
+        enforce(&p);
+        let out = gate(&p, &login(Some(good(&o, 32)), "true"), NBF);
+        assert!(
+            out.exec.is_none() && out.say.contains("gate-error-hostkey"),
+            "reason: enforce refuses"
+        );
+        fs::write(&p.hostkey, other).unwrap();
+        let out = gate(&p, &login(Some(good(&o, 32)), "true"), NBF);
+        assert!(
+            out.exec.is_none() && out.say.contains("wrong-hostkey"),
+            "reason: enforce refuses other key"
+        );
+        fs::write(&p.hostkey, testkit::hostkey_pub()).unwrap();
+        assert!(
+            gate(&p, &login(Some(good(&o, 32)), "true"), NBF)
+                .exec
+                .is_some(),
+            "reason: own key runs"
+        );
+    }
+
     #[test]
     fn a_log_that_cannot_be_written_changes_no_verdict_and_says_so() {
         let o = testkit::owner(7);
@@ -920,13 +996,20 @@ mod tests {
 
     /// The cross-end fixture aibd's consent_ticket test signs (PLAN-login-ticket-issue-aibd r2).
     const AIBD_FIXTURE: &str =
-        include_str!("../../aib-login-ticket/fixtures/cross-end/ticket-v1.txt");
+        include_str!("../../aib-login-ticket/fixtures/cross-end/ticket-v2.txt");
 
     fn aibd_fixture(key: &str) -> &'static str {
         AIBD_FIXTURE
             .lines()
             .find_map(|l| l.strip_prefix(key).and_then(|r| r.strip_prefix('=')))
             .unwrap()
+    }
+
+    /// The host key value of the fixture's `.pub` line, as the gate reads its own file. aibd
+    /// wrote that line from the sheet's `# eu02-ssh:` HostKey (PLAN-ticket-cap-line r1 N1: one
+    /// ed25519 key, the same value on both ends).
+    fn aibd_fixture_hostkey() -> String {
+        login_ticket::hostkey_of_pub(Some(aibd_fixture("hostkey_pub"))).unwrap()
     }
 
     /// The fixture owner's two public key files, as the host has them.
@@ -945,17 +1028,24 @@ mod tests {
     fn login_gate_accepts_the_aibd_fixture_ticket() {
         let now: u64 = aibd_fixture("now").parse().unwrap();
         let keys = aibd_fixture_keys();
+        let hk = aibd_fixture_hostkey();
         let w = aibd_fixture("wire");
-        let got = login_ticket::check(Some(w), Ok(&keys), aibd_fixture("host"), now);
+        let got = login_ticket::check(Some(w), Ok(&keys), aibd_fixture("host"), &hk, now);
         let v = login_ticket::decide(Mode::Enforce, got.as_ref().map(|_| ()).map_err(|r| *r));
         assert!(v.run && v.color == Color::Green, "reason: green {v:?}");
         let t = got.unwrap();
         assert_eq!((t.rid.as_str(), t.max), ("r1", 3), "reason: fixture_fields");
         // the wrong host
         assert_eq!(
-            login_ticket::check(Some(w), Ok(&keys), "eu03", now).err(),
+            login_ticket::check(Some(w), Ok(&keys), "eu03", &hk, now).err(),
             Some(Reason::WrongHost),
             "reason: other_host_refused"
+        );
+        // the host named, but answering with another key (a ticket a fake host collected)
+        assert_eq!(
+            login_ticket::check(Some(w), Ok(&keys), "eu02", &"0".repeat(64), now).err(),
+            Some(Reason::WrongHostkey),
+            "reason: other_hostkey_refused"
         );
         // one byte of the text changed
         let (text, der, ml) = login_ticket::split_wire(w).unwrap();
@@ -967,6 +1057,7 @@ mod tests {
                 Some(&login_ticket::wire(&t2, &der, &ml)),
                 Ok(&keys),
                 "eu02",
+                &hk,
                 now
             )
             .is_err(),
@@ -980,6 +1071,7 @@ mod tests {
     fn login_gate_refuses_a_ticket_with_only_the_mldsa_part_changed() {
         let now: u64 = aibd_fixture("now").parse().unwrap();
         let keys = aibd_fixture_keys();
+        let hk = aibd_fixture_hostkey();
         let (text, der, mut ml) = login_ticket::split_wire(aibd_fixture("wire")).unwrap();
         ml[100] ^= 1;
         assert_eq!(
@@ -987,6 +1079,7 @@ mod tests {
                 Some(&login_ticket::wire(&text, &der, &ml)),
                 Ok(&keys),
                 "eu02",
+                &hk,
                 now
             )
             .err(),
@@ -1100,6 +1193,7 @@ mod tests {
             [
                 "keys ok",
                 "host hosta",
+                "hostkey 4907c2faf4db2d44",
                 "mode log (no mode file)",
                 "bash ok",
                 "sftp-server ok"
@@ -1109,18 +1203,18 @@ mod tests {
         q.sftp_server = p.host.clone(); // a file that is there but not executable
         let (lines, ok) = self_test(&q);
         assert!(
-            !ok && lines[4] == "sftp-server NOT EXECUTABLE",
+            !ok && lines[5] == "sftp-server NOT EXECUTABLE",
             "reason: sftp-server {lines:?}"
         );
         q.sftp_server = p.sftp_server.clone();
         q.bash = p.runs.join("no-such-program");
         let (lines, ok) = self_test(&q);
         assert!(
-            !ok && lines[3] == "bash NOT EXECUTABLE",
+            !ok && lines[4] == "bash NOT EXECUTABLE",
             "reason: bash {lines:?}"
         );
         enforce(&p);
-        assert_eq!(self_test(&p).0[2], "mode enforce");
+        assert_eq!(self_test(&p).0[3], "mode enforce");
         fs::write(&p.mode, "enforced\n").unwrap();
         assert!(!self_test(&p).1, "reason: odd mode word");
         fs::write(&p.mode, "log\n").unwrap();
@@ -1128,6 +1222,13 @@ mod tests {
         fs::remove_file(&p.host).unwrap();
         assert!(!self_test(&p).1, "reason: host unset");
         fs::write(&p.host, "hosta\n").unwrap();
+        fs::write(&p.hostkey, format!("ssh-rsa {}\n", testkit::HOSTKEY_B64)).unwrap();
+        let (lines, ok) = self_test(&p);
+        assert!(
+            !ok && lines[2] == "hostkey UNSET",
+            "reason: hostkey {lines:?}"
+        );
+        fs::write(&p.hostkey, testkit::hostkey_pub()).unwrap();
         fs::remove_file(&p.p256).unwrap();
         let (lines, ok) = self_test(&p);
         assert!(!ok && lines[0] == "keys UNUSABLE", "reason: keys");

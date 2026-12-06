@@ -337,6 +337,8 @@ impl Drop for KnownHosts {
 pub struct TicketCap {
     wire: String,
     hosts: Vec<String>,
+    /// The ticket's `hostkey=` (v2): the `# eu02-ssh:` HostKey must hash to it.
+    hostkey: String,
     max: u32,
     decls: Vec<Decl>,
     ssh: Result<SshLine, &'static str>,
@@ -359,6 +361,7 @@ impl TicketCap {
         Ok(Self {
             wire: wire.to_owned(),
             hosts: t.hosts,
+            hostkey: t.hostkey,
             max: t.max,
             decls: decls(&sheet),
             ssh: ssh_line(&sheet),
@@ -428,6 +431,11 @@ impl TicketCap {
     /// Start ssh for a checked request; its exit code.
     fn connect(&self, cmd: &str, stdin: &[u8], req: Request) -> Result<i32, &'static str> {
         let s = self.ssh.as_ref().map_err(|e| *e)?;
+        // the key ssh will accept is the key the owner's ticket names (v2); aibd made both from
+        // the same line, so a mismatch means something changed in between
+        if aib_login_ticket::hostkey_of_b64(&s.host_key).as_deref() != Some(self.hostkey.as_str()) {
+            return Err("cap_hostkey_not_on_ticket");
+        }
         let kh = KnownHosts::write(&s.host_key)?;
         let kh_path = kh.0.clone();
         let o = |k: &str, v: &str| ["-o".to_owned(), format!("{k}={v}")];
@@ -520,6 +528,11 @@ impl CapServer for TicketCap {
             Err(why) => Answer::Refused(why.to_owned()),
             Ok((host, cmd, stdin, _)) => {
                 entry["host"] = json!(host);
+                // where it went and which key it was held to (v2: shown in the window too)
+                if let Ok(s) = &self.ssh {
+                    entry["host_name"] = json!(s.host_name);
+                }
+                entry["hostkey16"] = json!(self.hostkey.get(..16).unwrap_or_default());
                 entry["cmd"] = json!(aib_consent::prepare::plain(&cmd, 80));
                 entry["cmd_sha256"] = json!(sha256_hex(cmd.as_bytes()));
                 entry["stdin_sha256"] = json!(sha256_hex(&stdin));
@@ -575,6 +588,7 @@ mod tests {
             &"a".repeat(64),
             &"b".repeat(32),
             &["eu02"],
+            &aib_login_ticket::hostkey_of_b64(&host_key()).unwrap(),
             1_796_450_000,
             1_796_451_800,
             max,
@@ -669,9 +683,38 @@ mod tests {
         let log = s.cap.log.lock().unwrap().clone();
         assert_eq!(log[0]["host"], "eu02");
         assert_eq!(log[0]["answer"]["exit"], 3);
+        // v2: each entry says where it went and which host key it was held to
+        let hk = aib_login_ticket::hostkey_of_b64(&host_key()).unwrap();
+        assert_eq!(
+            (log[0]["host_name"].clone(), log[0]["hostkey16"].clone()),
+            (json!("192.0.2.5"), json!(hk[..16])),
+            "reason: done_entry_target"
+        );
         assert!(
             !serde_json::to_string(&log).unwrap().contains(&wire(2)),
             "reason: no_ticket_in_record"
+        );
+    }
+
+    /// v2: the ticket names one host key; a sheet whose `# eu02-ssh:` line pins another gets no
+    /// ssh started (aibd makes both from one line, so this only bites if they came apart).
+    #[test]
+    fn a_sheet_pinning_another_host_key_than_the_ticket_starts_no_ssh() {
+        let other = sheet()
+            .iter()
+            .map(|b| *b as char)
+            .collect::<String>()
+            .replace(&host_key(), testkit::HOSTKEY_B64);
+        let s = setup(2, other.into_bytes(), family());
+        let a = s.cap.serve(request(&s, BODY, b"echo hi\n", 30));
+        assert_eq!(
+            a,
+            Answer::Refused("cap_hostkey_not_on_ticket".into()),
+            "reason: hostkey_mismatch"
+        );
+        assert!(
+            !s.dir.path().join("env.txt").exists(),
+            "reason: no_ssh_started"
         );
     }
 
@@ -918,6 +961,7 @@ mod tests_support {
             &"a".repeat(64),
             &"b".repeat(32),
             &["eu02"],
+            &aib_login_ticket::hostkey_of_b64(&key).unwrap(),
             1_796_450_000,
             1_796_451_800,
             2,

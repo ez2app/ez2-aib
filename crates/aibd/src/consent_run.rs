@@ -1243,7 +1243,7 @@ mod tests {
         }
     }
 
-    const EU02_SHEET: &str = "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:把示範站封存\n# login-max: 4\nHOST=eu02-ts\nset -euo pipefail\nenv > \"$HOME/env.txt\"\n";
+    const EU02_SHEET: &str = "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:把示範站封存\n# login-max: 4\n# eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey=AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER\nHOST=eu02-ts\nset -euo pipefail\nenv > \"$HOME/env.txt\"\n";
 
     fn ticket_runner(home: &Path, with_key: bool) -> Runner<OwnerFinger> {
         let o = aib_login_ticket::testkit::owner(21);
@@ -1303,13 +1303,17 @@ mod tests {
         };
         let shown = r.ask.shown.borrow()[0].clone();
         let lines: Vec<&str> = shown.lines().collect();
-        assert_eq!(lines.len(), 6, "reason: one_more_line {shown}");
+        assert_eq!(lines.len(), 7, "reason: two_more_lines {shown}");
         assert_eq!(
             lines[4], "這次會發登入票給 eu02:最多 4 次登入、按下後 30 分鐘內有效",
             "reason: ticket_line"
         );
+        assert_eq!(
+            lines[5], "連到 192.0.2.5 · 主機鑰匙 SHA256 前 16:4907c2faf4db2d44",
+            "reason: target_line (v2)"
+        );
         assert!(
-            lines[5].starts_with("跟審查席公布的 sha 對不上"),
+            lines[6].starts_with("跟審查席公布的 sha 對不上"),
             "reason: cancel_line_last"
         );
         assert_eq!(
@@ -1397,9 +1401,10 @@ mod tests {
         r.execute(&q, "r1", &req, run, extra).unwrap();
         let raw = std::fs::read_to_string(q.done().join("r1.json")).unwrap();
         let rec: Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(rec["sig_kind"], "ticket-v1");
+        assert_eq!(rec["sig_kind"], "ticket-v2");
         assert_eq!(rec["login_ticket"], "issued");
-        assert!(rec["ticket"].as_str().unwrap().starts_with("v=1\nrid=r1\n"));
+        assert!(rec["ticket"].as_str().unwrap().starts_with("v=2\nrid=r1\n"));
+        assert_eq!(rec["host_name"], "192.0.2.5", "reason: target_in_done (v2)");
         assert_eq!(rec["owner_sig"], Value::Null, "reason: no_owner_sig");
         for part in wire.split('.').skip(1) {
             assert!(!raw.contains(part), "reason: no_signature_in_record");

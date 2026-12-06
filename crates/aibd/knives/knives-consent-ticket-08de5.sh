@@ -21,14 +21,13 @@ kt 'pub const ALIASES: [(&str, &str); 2] = [("eu02", "eu02"), ("eu02-ts", "eu02"
 # CT3 the sheet's life is not held between the floor and the gate's ceiling
 kt '        n.clamp(TTL_FLOOR, aib_login_ticket::TTL_MAX)' '        n' ttl_from_header_clamped
 # CT4 the ticket loses the sheet sha256 and the request id (D3: what the finger binds)
-kt '        let text = aib_login_ticket::render_text(rid, sheet_sha, &hex(&run), words, nbf, exp, max)' \
-   '        let text = aib_login_ticket::render_text({ let _ = (rid, sheet_sha); "x" }, &"0".repeat(64), &hex(&run), words, nbf, exp, max)' \
-   the_ticket_carries_sheet_sha_and_rid
+kt '            sheet_sha,' '            &"0".repeat(64),' the_ticket_carries_sheet_sha_and_rid
+kt '            rid,' '            "x",' the_ticket_carries_sheet_sha_and_rid
 # CT5 the ML-DSA half is signed the deterministic way (c2f0b 07:40: always hedged)
 kt '        if !(self.rnd)(&mut rnd[..]) {' '        if !{ rnd.fill(0); true } {' consent_ticket_mldsa_is_hedged
 # CT6 a ticket is handed out without the gate's own check
-kt '        aib_login_ticket::check(Some(&wire), Ok(&self.keys), plan.host, plan.nbf).map_err(|r| {' \
-   '        { let _ = &self.keys; Ok::<(), Reason>(()) }.map_err(|r: Reason| {' \
+kt '        .map_err(|r| match r {' \
+   '        .or_else(|_| aib_login_ticket::parse_text(plan.text.as_bytes())).map_err(|r| match r {' \
    the_ticket_verifies_with_the_gate_parser
 # CT7 the done record keeps the signature itself (c2f0b L2 r1)
 kt '            ("p256_sig_sha256".to_owned(), Value::from(sha256_hex(der))),' \
@@ -107,3 +106,26 @@ t9 '        if NAMES.iter().any(|w| l.contains(w)) {' '        if false && NAMES
 t9 '        if l.contains("<<-") {' '        if false && l.contains("<<-") {'
 # CT45 a plain ssh to EU02 passes
 t9 '            if !consent && words[k + 1..].iter().any(|w| w.starts_with("eu02")) {' '            if false && !consent && words[k + 1..].iter().any(|w| w.starts_with("eu02")) {'
+# CT46–CT51 ticket v2: the host key the sheet pins (08de5 12-06, PLAN-ticket-cap-line r1 / f163c M1; slice 3 c8)
+# CT46 the ticket's host key is not the sheet's
+kt '        let hostkey = aib_login_ticket::hostkey_of_b64(&ssh.host_key).ok_or("eu02_ssh_hostkey")?;' \
+   '        let hostkey = { let _ = &ssh.host_key; "0".repeat(64) };' \
+   the_ticket_carries_sheet_sha_and_rid
+# CT47 an EU02 sheet without the `# eu02-ssh:` line still gets a ticket
+kt '        let ssh = crate::consent_cap::ssh_line(bytes)?;' \
+   '        let ssh = crate::consent_cap::ssh_line(bytes).unwrap_or(crate::consent_cap::SshLine { host_name: String::new(), user: String::new(), port: 22, identity_file: String::new(), host_key: "AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER".to_owned() });' \
+   the_ticket_carries_sheet_sha_and_rid
+# CT48 the window names another key than the ticket (the change is in consent_ticket.rs, the test in consent_run)
+python3 -I scripts/knife.py crates/aibd/src/consent_ticket.rs '        &p.hostkey[..16]' '        &p.hostkey[16..32]' \
+  --expect-fail "consent_run::tests::the_window_says_a_ticket_goes_out" \
+  -- cargo test -p aibd --locked --lib "consent_run::tests::the_window_says_a_ticket_goes_out"
+# CT49 the done record does not say where the ssh went
+kt '            ("host_name".to_owned(), Value::from(plan.host_name.clone())),' '' done_record_has_no_signature_bytes
+# CT50 the supervisor starts ssh for a key the ticket does not name
+kc '        if aib_login_ticket::hostkey_of_b64(&s.host_key).as_deref() != Some(self.hostkey.as_str()) {' \
+   '        if false && aib_login_ticket::hostkey_of_b64(&s.host_key).as_deref() != Some(self.hostkey.as_str()) {' \
+   a_sheet_pinning_another_host_key_than_the_ticket_starts_no_ssh
+# CT51 a done entry does not say which host key it was held to
+kc '                entry["hostkey16"] = json!(self.hostkey.get(..16).unwrap_or_default());' \
+   '                entry["hostkey16"] = json!("");' \
+   the_ticket_reaches_only_the_spawned_ssh

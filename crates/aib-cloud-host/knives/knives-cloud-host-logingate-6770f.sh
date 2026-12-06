@@ -9,10 +9,10 @@ set -eu
 lt() { python3 -I scripts/knife.py crates/aib-login-ticket/src/lib.rs "$1" "$2" \
          --expect-fail "tests::$3" \
          -- cargo test -p aib-login-ticket --locked --lib "tests::$3"; }
-# LT1 any version is taken
-lt 'if v[0] != "1" || !rid_ok(v[1])' 'if !rid_ok(v[1])' malformed_texts_are_refused_before_any_signature
+# LT1 any version is taken (v2 since slice 3 c8: a v1 ticket is malformed)
+lt '    if v[0] != VERSION' '    if false' malformed_texts_are_refused_before_any_signature
 # LT2 any rid is taken
-lt 'if v[0] != "1" || !rid_ok(v[1]) ||' 'if v[0] != "1" || (false && !rid_ok(v[1])) ||' malformed_texts_are_refused_before_any_signature
+lt '        || !rid_ok(v[1])' '        || (false && !rid_ok(v[1]))' malformed_texts_are_refused_before_any_signature
 # LT3 a text without its last newline is taken
 lt "let body = text.strip_suffix('\\n').ok_or(Reason::Malformed)?;" "let body = text.strip_suffix('\\n').unwrap_or(text); // knife" \
    malformed_texts_are_refused_before_any_signature
@@ -86,9 +86,9 @@ lg 'read(&p).is_some_and(|c| login_ticket::run_file_stale(&c, now))' 'read(&p).i
 # LG7 the log never rotates
 lg 'map_or(0, |m| m.len()) < LOG_MAX {' 'map_or(0, |m| m.len()) < u64::MAX {' the_log_rotates_at_one_mebibyte_and_keeps_three
 # LG8 a missing ticket is not told apart
-lg '        (_, None) => Err(Reason::NoTicket),' '        (_, None) => Err(Reason::Malformed),' no_ticket_runs_yellow_in_log_mode_and_is_refused_in_enforce
+lg '        (_, _, None) => Err(Reason::NoTicket),' '        (_, _, None) => Err(Reason::Malformed),' no_ticket_runs_yellow_in_log_mode_and_is_refused_in_enforce
 # LG9 a host with no name file takes any ticket for hosta
-lg '        (None, Some(_)) => Err(Reason::HostUnset),' '        (None, Some(w)) => login_ticket::check(Some(w), keys.as_ref().map_err(|e| *e), "hosta", now),' \
+lg '        (None, _, Some(_)) => Err(Reason::HostUnset),' '        (None, _, Some(w)) => login_ticket::check(Some(w), keys.as_ref().map_err(|e| *e), "hosta", hostkey.as_deref().unwrap_or(""), now),' \
    a_host_file_that_is_missing_is_the_gates_fault
 # LG10 a login without a command gets a shell
 lg '        (_, None) => (None, Some("no-command")),' '        (_, None) => (Some(Exec::Bash(String::new())), None),' no_command_is_refused_in_both_modes_even_with_a_good_ticket
@@ -114,3 +114,16 @@ lg '        .take(MASK_SCAN)' '        .take(MASK_SCAN.min(60))' the_command_in_
 lg '        Ok(t) if plan.is_none() => {' '        Ok(t) if plan.is_none() && false => {' no_command_is_refused_in_both_modes_even_with_a_good_ticket
 # LG20 the self-test passes without bash or the sftp server (f163c L2)
 lg '        ok &= runs;' '        ok &= runs || true;' self_test_fails_on_a_missing_key_or_host_and_an_odd_mode_word
+# LT22–LT26, LG21–LG22: ticket v2, the host key (08de5 12-06, PLAN-ticket-cap-line r1 / f163c M1; slice 3 c8)
+# LT22 a host key value that is not 64 lower hex is taken
+lt '        || !lower_hex(v[5], 64)' '        || (false && !lower_hex(v[5], 64))' malformed_texts_are_refused_before_any_signature
+# LT23 a ticket for another host key passes on the host it names
+lt '    if t.hostkey != hostkey {' '    if false && t.hostkey != hostkey {' another_host_key_refuses_on_the_named_host
+# LT24 a blob of another key kind is hashed as if it were ed25519
+lt '    (blob.len() == 51 && blob.starts_with(' '    (blob.len() == 51 || blob.starts_with(' hostkey_values_come_only_from_one_ed25519_key
+# LT25 a .pub line of another kind word is read
+lt '    if w.next()? != "ssh-ed25519" {' '    if w.next()?.is_empty() {' hostkey_values_come_only_from_one_ed25519_key
+# LG21 a missing host key file is not the gate's fault (it would read as no ticket)
+lg '        (_, None, Some(_)) => Err(Reason::HostkeyUnset),' '        (_, None, Some(_)) => Err(Reason::NoTicket),' a_ticket_for_another_host_key_and_a_missing_key_file
+# LG22 the self-test passes without the host key file
+lg '    ok &= hostkey.is_some();' '    ok &= hostkey.is_some() || true;' self_test_fails_on_a_missing_key_or_host_and_an_odd_mode_word

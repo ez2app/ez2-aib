@@ -31,7 +31,7 @@ use serde_json::Value;
 /// starts only (PLAN-ticket-cap-line 乙′; the gate reads the same name). Never the sheet's.
 pub const TICKET_ENV: &str = "EZ2_RUN_TICKET";
 /// The done record's `sig_kind` when the finger signed a ticket (none: the binding).
-pub const SIG_KIND: &str = "ticket-v1";
+pub const SIG_KIND: &str = "ticket-v2";
 /// The done record's key that says what became of the ticket for this sheet.
 pub const TICKET_STATE: &str = "login_ticket";
 /// Host words of the sheet's lines that are EU02's gate (case-insensitive, whole value).
@@ -90,12 +90,17 @@ pub fn login_ttl(bytes: &[u8]) -> u64 {
 /// The window's extra line for a sheet that gets a ticket (f163c N2 r0): what the host will
 /// get, so what the owner presses for is what the gate sees. The life is said from the moment of
 /// pressing (`nbf` is when the window opens); the done record keeps the exact `nbf` / `exp`.
+///
+/// v2 (PLAN-ticket-cap-line r1): a second line says where the ssh goes and which host key the
+/// ticket names, so the owner sees the target before pressing (the sheet's header gives both).
 pub fn window_line(p: &Plan) -> String {
     format!(
-        "這次會發登入票給 {}:最多 {} 次登入、按下後 {} 分鐘內有效",
+        "這次會發登入票給 {}:最多 {} 次登入、按下後 {} 分鐘內有效\n連到 {} · 主機鑰匙 SHA256 前 16:{}",
         p.host,
         p.max,
-        (p.exp - p.nbf) / 60
+        (p.exp - p.nbf) / 60,
+        p.host_name,
+        &p.hostkey[..16]
     )
 }
 
@@ -141,6 +146,10 @@ fn system_now() -> u64 {
 pub struct Plan {
     pub text: String,
     pub host: &'static str,
+    /// Where the ssh goes, from the sheet's `# eu02-ssh:` line (shown in the window).
+    pub host_name: String,
+    /// The ticket's `hostkey=`: sha256 of that line's HostKey blob (v2).
+    pub hostkey: String,
     pub nbf: u64,
     pub exp: u64,
     pub max: u32,
@@ -191,35 +200,48 @@ impl Issuer {
     ) -> Option<Result<Plan, &'static str>> {
         let words = ticket_hosts(hosts);
         let host = *words.first()?;
-        Some(
-            self.plan_for(&words, sheet_sha, rid, bytes)
-                .map(|(text, nbf, exp, max)| Plan {
-                    text,
-                    host,
-                    nbf,
-                    exp,
-                    max,
-                }),
-        )
+        Some(self.plan_for(host, &words, sheet_sha, rid, bytes))
     }
 
     fn plan_for(
         &self,
+        host: &'static str,
         words: &[&str],
         sheet_sha: &str,
         rid: &str,
         bytes: &[u8],
-    ) -> Result<(String, u64, u64, u32), &'static str> {
+    ) -> Result<Plan, &'static str> {
+        let max = login_max(bytes).ok_or("no_login_max")?;
+        // v2: the ticket names the host key the sheet's `# eu02-ssh:` line pins; a sheet without
+        // that line reaches EU02 by no capability line, so it gets no ticket either
+        let ssh = crate::consent_cap::ssh_line(bytes)?;
+        let hostkey = aib_login_ticket::hostkey_of_b64(&ssh.host_key).ok_or("eu02_ssh_hostkey")?;
         let mut run = [0u8; 16];
         if !(self.rnd)(&mut run) {
             return Err("ticket_random");
         }
         let nbf = (self.now)();
         let exp = nbf + login_ttl(bytes);
-        let max = login_max(bytes).ok_or("no_login_max")?;
-        let text = aib_login_ticket::render_text(rid, sheet_sha, &hex(&run), words, nbf, exp, max)
-            .map_err(|_| "ticket_text")?;
-        Ok((text, nbf, exp, max))
+        let text = aib_login_ticket::render_text(
+            rid,
+            sheet_sha,
+            &hex(&run),
+            words,
+            &hostkey,
+            nbf,
+            exp,
+            max,
+        )
+        .map_err(|_| "ticket_text")?;
+        Ok(Plan {
+            text,
+            host,
+            host_name: ssh.host_name,
+            hostkey,
+            nbf,
+            exp,
+            max,
+        })
     }
 
     /// After the finger: the ML-DSA half (hedged), the wire, and the gate's own check of it.
@@ -233,16 +255,22 @@ impl Issuer {
             .sign(plan.text.as_bytes(), aib_login_ticket::CTX, &rnd)
             .ok_or("ticket_mldsa")?;
         let wire = aib_login_ticket::wire(plan.text.as_bytes(), der, &ml);
-        aib_login_ticket::check(Some(&wire), Ok(&self.keys), plan.host, plan.nbf).map_err(|r| {
-            match r {
-                Reason::BadP256 => "ticket_selfcheck_p256",
-                Reason::BadMlDsa => "ticket_selfcheck_mldsa",
-                _ => "ticket_selfcheck",
-            }
+        aib_login_ticket::check(
+            Some(&wire),
+            Ok(&self.keys),
+            plan.host,
+            &plan.hostkey,
+            plan.nbf,
+        )
+        .map_err(|r| match r {
+            Reason::BadP256 => "ticket_selfcheck_p256",
+            Reason::BadMlDsa => "ticket_selfcheck_mldsa",
+            _ => "ticket_selfcheck",
         })?;
         let record = vec![
             ("sig_kind".to_owned(), Value::from(SIG_KIND)),
             ("ticket".to_owned(), Value::from(plan.text.clone())),
+            ("host_name".to_owned(), Value::from(plan.host_name.clone())),
             ("p256_sig_sha256".to_owned(), Value::from(sha256_hex(der))),
             ("mldsa_sig_sha256".to_owned(), Value::from(sha256_hex(&ml))),
         ];
@@ -263,11 +291,11 @@ mod tests {
 
     /// The cross-end fixture (PLAN r2): one ticket aibd signs, the host gate reads.
     pub(crate) const FIXTURE: &str =
-        include_str!("../../aib-login-ticket/fixtures/cross-end/ticket-v1.txt");
+        include_str!("../../aib-login-ticket/fixtures/cross-end/ticket-v2.txt");
     const SEED: u8 = 21;
     const NOW: u64 = 1_796_450_000;
     const SHA: &str = "c0ffee0000000000000000000000000000000000000000000000000000c0ffee";
-    const SHEET: &[u8] = b"#!/bin/bash\nHOST=eu02-ts\n# login-max: 3\n# login-ttl: 2400\n";
+    const SHEET: &[u8] = b"#!/bin/bash\nHOST=eu02-ts\n# login-max: 3\n# login-ttl: 2400\n# eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey=AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER\n";
 
     fn zeros(b: &mut [u8]) -> bool {
         b.fill(0);
@@ -322,6 +350,23 @@ mod tests {
             i.plan(&["host-a".to_owned()], SHA, "r-42", SHEET).is_none(),
             "reason: not_eu02"
         );
+        // v2: the host key the sheet pins, the same value the gate computes from its .pub file
+        let pinned = crate::consent_cap::ssh_line(SHEET).unwrap().host_key;
+        let gate_side =
+            aib_login_ticket::hostkey_of_pub(Some(&format!("ssh-ed25519 {pinned} root@eu02\n")));
+        assert_eq!(
+            (Some(t.hostkey.clone()), p.host_name.as_str()),
+            (gate_side, "192.0.2.5"),
+            "reason: same_ed25519_same_hostkey_both_ends"
+        );
+        assert_eq!(t.hostkey, testkit::hostkey());
+        // an EU02 sheet without the `# eu02-ssh:` line, or with a bad key there: no ticket
+        let no_line = b"#!/bin/bash\nHOST=eu02-ts\n# login-max: 3\n";
+        assert_eq!(
+            i.plan(&eu02(), SHA, "r1", no_line),
+            Some(Err("no_eu02_ssh_line")),
+            "reason: v2_needs_the_ssh_line"
+        );
         // an id the gate would refuse makes no ticket, it does not stop the sheet
         assert_eq!(
             i.plan(&eu02(), SHA, "r 42", SHEET),
@@ -344,7 +389,14 @@ mod tests {
         )
         .unwrap();
         assert!(
-            aib_login_ticket::check(Some(&done.wire), Ok(&keys), "eu02", NOW + 60).is_ok(),
+            aib_login_ticket::check(
+                Some(&done.wire),
+                Ok(&keys),
+                "eu02",
+                &testkit::hostkey(),
+                NOW + 60
+            )
+            .is_ok(),
             "reason: gate_takes_it"
         );
         // a finger that signed something else: the self-check refuses to hand it out
@@ -378,12 +430,14 @@ mod tests {
                 "# Cross-end login ticket (PLAN-login-ticket-issue-aibd r2): aibd's consent_ticket test signs it\n\
                  # (owner = testkit::owner(seed), ML-DSA seed = [seed; 32], zero rnd), the host gate's test reads it.\n\
                  # Regenerate: AIB_WRITE_FIXTURE=1 cargo test -p aibd --lib consent_ticket_wire_matches_the_fixture\n\
-                 seed={SEED}\nhost=eu02\nnow={NOW}\nwire={wire}\n"
+                 # hostkey_pub = the sheet's `# eu02-ssh:` HostKey as the host's .pub file has it (v2).\n\
+                 seed={SEED}\nhost=eu02\nhostkey_pub=ssh-ed25519 {}\nnow={NOW}\nwire={wire}\n",
+                crate::consent_cap::ssh_line(SHEET).unwrap().host_key
             );
             std::fs::write(
                 concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../aib-login-ticket/fixtures/cross-end/ticket-v1.txt"
+                    "/../aib-login-ticket/fixtures/cross-end/ticket-v2.txt"
                 ),
                 f,
             )
@@ -404,7 +458,14 @@ mod tests {
         )
         .unwrap();
         assert!(
-            aib_login_ticket::check(Some(fixture("wire")), Ok(&keys), "eu02", NOW).is_ok(),
+            aib_login_ticket::check(
+                Some(fixture("wire")),
+                Ok(&keys),
+                "eu02",
+                &testkit::hostkey(),
+                NOW
+            )
+            .is_ok(),
             "reason: fixture_p256_verifies"
         );
         assert_eq!(fixture_text, p.text.as_bytes(), "reason: same_text");
@@ -426,10 +487,17 @@ mod tests {
         let keys: Vec<&str> = done.record.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(
             keys,
-            ["sig_kind", "ticket", "p256_sig_sha256", "mldsa_sig_sha256"]
+            [
+                "sig_kind",
+                "ticket",
+                "host_name",
+                "p256_sig_sha256",
+                "mldsa_sig_sha256"
+            ]
         );
         assert_eq!(done.record[0].1, SIG_KIND);
-        assert_eq!(done.record[2].1, sha256_hex(&der));
+        assert_eq!(done.record[2].1, "192.0.2.5");
+        assert_eq!(done.record[3].1, sha256_hex(&der));
     }
 
     #[test]
