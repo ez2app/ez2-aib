@@ -72,6 +72,8 @@ mod factscmd;
 #[cfg(unix)]
 mod hostneutral;
 #[cfg(unix)]
+mod hostseat;
+#[cfg(unix)]
 mod leakcheckcmd;
 #[cfg(unix)]
 mod leakwordscmd;
