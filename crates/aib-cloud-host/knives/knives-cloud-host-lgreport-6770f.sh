@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# LR1-LR19 (6770f 12-06, PLAN-host-login-gate-6770f-1205 r1 part e; GAP-host-manage-GA-08de5-1205 判準 1-5; r2 c2f0b
-# REVIEW-lgreport-83efcdcbfa M1 / M2 / N1): every rule of `aib-cloud-host login-gate report` that keeps the gate from
+# LR1-LR29 (6770f 12-06, PLAN-host-login-gate-6770f-1205 r1 part e; GAP-host-manage-GA-08de5-1205 判準 1-5; r2 c2f0b
+# REVIEW-lgreport-83efcdcbfa M1 / M2 / N1; r3 c2f0b REVIEW-lgreport-r2-10f9065e91 M1 / M2, f163c r2 M): every rule of `aib-cloud-host login-gate report` that keeps the gate from
 # enforce is bitten by its own test. Each knife must turn its test red. Run from the repo root.
 set -eo pipefail
 set -eu
@@ -50,5 +50,26 @@ lr 'if routes.is_empty() {' 'if false && routes.is_empty() {' no_sshd_judged_is_
 # LR18 a way in around the gate is not red
 lr 'for w in &r.red {' 'for w in r.red.iter().filter(|_| false) {' a_way_in_around_the_gate_is_red
 # LR19 a listener's -f file is not read (the second sshd is judged with the first one's settings)
-lr '.position(|w| *w == "-f")' '.position(|w| *w == "-F")' listeners_are_found_in_new_and_old_titles
-echo "knives-cloud-host-lgreport-6770f: all 19 bit"
+lr '.position(|w| *w == "-f")' '.position(|w| *w == "-F")' only_the_hosts_own_root_sshd_is_a_listener
+# LR20 any program named sshd is a listener (c2f0b r2 M1)
+lr 'if exe != SSHD_BIN || mnt.is_empty()' 'if (false && exe != SSHD_BIN) || mnt.is_empty()' only_the_hosts_own_root_sshd_is_a_listener
+# LR21 a CT's sshd (another mount namespace) is a listener of the host (c2f0b r2 M1)
+lr '|| mnt != init_mnt {' '|| (false && mnt != init_mnt) {' only_the_hosts_own_root_sshd_is_a_listener
+# LR22 an sshd not run by root is a listener
+lr 'if uid != Some("0") {' 'if false && uid != Some("0") {' only_the_hosts_own_root_sshd_is_a_listener
+# LR23 a keyless way in for root is not red (c2f0b r2 M2)
+lr 'if get(k) == "yes" {' 'if false && get(k) == "yes" {' root_with_a_keyless_way_in_is_red
+# LR24 permitrootlogin yes is not looked at
+lr 'if get("permitrootlogin") == "yes" {' 'if get("permitrootlogin") == "never" {' root_with_a_keyless_way_in_is_red
+# LR25 a Match block is not red (f163c r2 M)
+lr '"match" => out.push(format!(' '"match-never" => out.push(format!(' a_match_block_anywhere_in_the_settings_is_red
+# LR26 an Include is not followed (a Match in sshd_config.d is missed)
+lr '"include" => {' '"include-never" => {' a_match_block_anywhere_in_the_settings_is_red
+# LR27 a missing main settings file is taken as empty
+lr 'Ok(None) if depth > 0 => return,' 'Ok(None) if depth > 0 || true => return,' settings_that_cannot_be_followed_are_red
+# LR28 an Include folder that cannot be listed is taken as empty
+lr 'Err(e) => out.push(format!("{path}: Include {pat}: the folder cannot be listed ({e})")),' 'Err(e) => { let _ = e; }' \
+   settings_that_cannot_be_followed_are_red
+# LR29 an Include pattern in a folder name is taken as a plain path
+lr "if dir.contains(['*', '?', '['])" "if false && dir.contains(['*', '?', '['])" settings_that_cannot_be_followed_are_red
+echo "knives-cloud-host-lgreport-6770f: all 29 bit"

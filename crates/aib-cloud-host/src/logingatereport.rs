@@ -11,11 +11,14 @@
 //! - **the gate's lines**: logins.log (and its kept copies `.1` … `.3`) from the start of the
 //!   window. A line the gate could not write there goes to the client's stderr, not to any
 //!   journal (c2f0b L1), so such a login shows only as one more sshd login than gate lines.
-//! - **every way in as root** (c2f0b M2): for each running sshd listener (its own binary and
-//!   `-f` file, from the process list), `sshd -T -C user=root,…` says which key files,
-//!   certificate authorities, principals and key commands apply to root. Every key file is read
-//!   (each line: key type, whether it runs through the gate with `restrict`, other options,
-//!   comment; never the key); a certificate path is read through its principals file.
+//! - **every way in as root** (c2f0b M2, r2 M1 / M2, f163c r2 M): each sshd listener of the
+//!   host itself, found in /proc only (program `/usr/sbin/sshd`, real uid 0, pid 1's mount
+//!   namespace; a title or a CT's process is never trusted), is asked `/usr/sbin/sshd -T -C
+//!   user=root,…` with its own `-f` file: which key files, certificate authorities, principals,
+//!   key commands and keyless logins apply to root. Every key file is read (each line: key type,
+//!   whether it runs through the gate with `restrict`, other options, comment; never the key); a
+//!   certificate path is read through its principals file. Its settings file and every file it
+//!   `Include`s is read for `Match` blocks, which `-T` from one address does not show.
 //!
 //! The verdict:
 //! - **red**: sshd counted a different number of root logins than the gate wrote lines (a
@@ -52,6 +55,12 @@ pub const LOG_KEEP: u32 = 3;
 pub const GREEN_MIN: u32 = 10;
 /// The processes whose journal lines are sshd's (c2f0b M1: OpenSSH 9.8+ / 10.0).
 pub const SSHD_COMMS: [&str; 3] = ["sshd", "sshd-session", "sshd-auth"];
+/// The only sshd program this report runs `-T` with (c2f0b r2 M1: never a path from a title).
+pub const SSHD_BIN: &str = "/usr/sbin/sshd";
+/// sshd's settings when a listener names no `-f` file; relative `Include`s are under its folder.
+pub const SSHD_CONFIG: &str = "/etc/ssh/sshd_config";
+/// How deep `Include` is followed before it is red.
+pub const INCLUDE_DEPTH: u32 = 4;
 const JOURNAL_MAX: usize = 32 * 1024 * 1024;
 const JOURNAL_SECS: u64 = 60;
 const SMALL_MAX: usize = 1024 * 1024;
@@ -317,6 +326,15 @@ pub fn root_path(p: &str) -> String {
     }
 }
 
+/// Ways in that use no key line, so no forced command (c2f0b r2 M2).
+pub const KEYLESS_AUTH: [&str; 5] = [
+    "passwordauthentication",
+    "kbdinteractiveauthentication",
+    "challengeresponseauthentication",
+    "hostbasedauthentication",
+    "gssapiauthentication",
+];
+
 /// What one sshd lets in as root.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Route {
@@ -341,6 +359,17 @@ pub fn judge_route(
     if get("permitrootlogin") == "no" {
         r.root_closed = true;
         return r;
+    }
+    if get("permitrootlogin") == "yes" {
+        // c2f0b r2 M2: with root allowed every way, a login without a key never meets a
+        // forced command
+        for k in KEYLESS_AUTH {
+            if get(k) == "yes" {
+                r.red.push(format!(
+                    "permitrootlogin yes and {k} yes: root gets in without a key, around the gate"
+                ));
+            }
+        }
     }
     for f in get("authorizedkeysfile").split_whitespace() {
         if f == "none" {
@@ -399,39 +428,124 @@ pub fn judge_route(
     r
 }
 
-/// The sshd listeners in `ps -eo args=` text: (binary, `-f` file). OpenSSH 9.8+ titles its
-/// listener `sshd: <binary> [flags] [listener] …`; older ones show the plain command line.
-pub fn parse_listeners(ps: &str) -> Vec<(String, Option<String>)> {
-    let mut out = Vec::new();
-    for l in ps.lines().map(str::trim) {
-        let cmd = if let Some(rest) = l.strip_prefix("sshd: ") {
-            match rest.find(" [listener]") {
-                Some(p) => &rest[..p],
-                None => continue,
-            }
-        } else if l
-            .split_whitespace()
-            .next()
-            .is_some_and(|b| b.ends_with("/sshd"))
-            && l.split_whitespace().any(|w| w == "-D")
-        {
-            l
-        } else {
-            continue;
-        };
-        let words: Vec<&str> = cmd.split_whitespace().collect();
-        let Some(bin) = words.first() else { continue };
-        let file = words
+/// Whether a process is the host's own sshd listener, from what /proc says of it (c2f0b r2
+/// M1: a title is anyone's to write, and the sites' CTs' processes are seen from the host too).
+/// Its program must be [`SSHD_BIN`], its real uid 0 and its mount namespace pid 1's; only then
+/// is its `-f` file taken from its own command line. `None` = not such a listener;
+/// `Some(None)` = one with the default settings file.
+pub fn host_listener(
+    exe: &str,
+    status: &str,
+    mnt: &str,
+    init_mnt: &str,
+    cmdline: &[u8],
+) -> Option<Option<String>> {
+    if exe != SSHD_BIN || mnt.is_empty() || mnt != init_mnt {
+        return None;
+    }
+    let uid = status
+        .lines()
+        .find_map(|l| l.strip_prefix("Uid:"))
+        .and_then(|v| v.split_whitespace().next());
+    if uid != Some("0") {
+        return None;
+    }
+    let text = String::from_utf8_lossy(cmdline).replace('\0', " ");
+    let text = text.trim();
+    let cmd = if let Some(rest) = text.strip_prefix("sshd: ") {
+        &rest[..rest.find(" [listener]")?]
+    } else if text.split_whitespace().any(|w| w == "-D") {
+        text
+    } else {
+        return None;
+    };
+    let words: Vec<&str> = cmd.split_whitespace().collect();
+    Some(
+        words
             .iter()
             .position(|w| *w == "-f")
             .and_then(|i| words.get(i + 1))
-            .map(|s| (*s).to_owned());
-        let e = ((*bin).to_owned(), file);
-        if !out.contains(&e) {
-            out.push(e);
+            .map(|s| (*s).to_owned()),
+    )
+}
+
+/// One `*` in a file name: `prefix*suffix`.
+fn name_matches(pattern: &str, name: &str) -> bool {
+    match pattern.split_once('*') {
+        Some((a, b)) => {
+            !b.contains('*')
+                && name.len() >= a.len() + b.len()
+                && name.starts_with(a)
+                && name.ends_with(b)
+        }
+        None => pattern == name,
+    }
+}
+
+/// Every `Match` block in an sshd settings file and the files it `Include`s (f163c / c2f0b r2:
+/// `sshd -T` for root from 127.0.0.1 does not show what a `Match Address` block sets for
+/// another address, so any `Match` is red for a person to judge). A file or include that cannot
+/// be read or followed is red too. `read` as in [`judge_route`]; `list` gives a folder's names.
+pub fn match_reds(
+    path: &str,
+    read: &dyn Fn(&str) -> Result<Option<String>, String>,
+    list: &dyn Fn(&str) -> Result<Vec<String>, String>,
+    depth: u32,
+    out: &mut Vec<String>,
+) {
+    let text = match read(path) {
+        Ok(Some(t)) => t,
+        Ok(None) if depth > 0 => return,
+        Ok(None) => {
+            out.push(format!("{path}: the settings file is not there"));
+            return;
+        }
+        Err(e) => {
+            out.push(format!("{path}: cannot be read ({e})"));
+            return;
+        }
+    };
+    for l in text.lines().map(str::trim) {
+        let mut w = l.split_whitespace();
+        let Some(first) = w.next().filter(|f| !f.starts_with('#')) else {
+            continue;
+        };
+        match first.to_ascii_lowercase().as_str() {
+            "match" => out.push(format!(
+                "{path}: a Match block ({}) that sshd -T for root from 127.0.0.1 does not show; a person judges it",
+                w.collect::<Vec<_>>().join(" ")
+            )),
+            "include" if depth + 1 >= INCLUDE_DEPTH => {
+                out.push(format!("{path}: Include deeper than {INCLUDE_DEPTH}"));
+            }
+            "include" => {
+                for pat in w {
+                    let full = if pat.starts_with('/') {
+                        pat.to_owned()
+                    } else {
+                        format!("/etc/ssh/{pat}")
+                    };
+                    let (dir, name) = full.rsplit_once('/').unwrap_or(("", full.as_str()));
+                    if dir.contains(['*', '?', '[']) || name.contains(['?', '[']) {
+                        out.push(format!("{path}: Include {pat} is a pattern this report cannot follow"));
+                    } else if name.contains('*') {
+                        match list(if dir.is_empty() { "/" } else { dir }) {
+                            Ok(mut names) => {
+                                names.sort();
+                                for n in names.iter().filter(|n| name_matches(name, n)) {
+                                    match_reds(&format!("{dir}/{n}"), read, list, depth + 1, out);
+                                }
+                            }
+                            Err(e) => out.push(format!("{path}: Include {pat}: the folder cannot be listed ({e})")),
+                        }
+                    } else {
+                        match_reds(&full, read, list, depth + 1, out);
+                    }
+                }
+            }
+            _ => {}
         }
     }
-    out
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -681,35 +795,68 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             return Ok(3);
         }
     };
-    let ps = match capture(
-        Command::new("ps").args(["-eo", "args="]),
-        SMALL_SECS,
-        SMALL_MAX,
-    ) {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln!("could not list processes: {e}");
-            return Ok(3);
-        }
+    let link = |p: String| {
+        fs::read_link(p)
+            .map(|x| x.display().to_string())
+            .unwrap_or_default()
     };
-    let listeners = parse_listeners(&ps);
-    if listeners.is_empty() {
-        eprintln!("no sshd listener found in the process list");
+    let init_mnt = link("/proc/1/ns/mnt".to_owned());
+    let Ok(procs) = fs::read_dir("/proc") else {
+        eprintln!("could not read /proc");
+        return Ok(3);
+    };
+    if init_mnt.is_empty() {
+        eprintln!("could not read pid 1's mount namespace");
         return Ok(3);
     }
+    let mut listeners: Vec<Option<String>> = Vec::new();
+    for e in procs.flatten() {
+        let name = e.file_name();
+        let Some(pid) = name
+            .to_str()
+            .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+        else {
+            continue;
+        };
+        let exe = link(format!("/proc/{pid}/exe"));
+        if exe != SSHD_BIN {
+            continue;
+        }
+        let status = fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
+        let mnt = link(format!("/proc/{pid}/ns/mnt"));
+        let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        if let Some(f) = host_listener(&exe, &status, &mnt, &init_mnt, &cmdline) {
+            if !listeners.contains(&f) {
+                listeners.push(f);
+            }
+        }
+    }
+    if listeners.is_empty() {
+        eprintln!("no sshd listener of the host found in /proc");
+        return Ok(3);
+    }
+    let list = |d: &str| -> Result<Vec<String>, String> {
+        fs::read_dir(d)
+            .map_err(|e| e.kind().to_string())?
+            .map(|e| {
+                e.map(|e| e.file_name().to_string_lossy().into_owned())
+                    .map_err(|e| e.kind().to_string())
+            })
+            .collect()
+    };
     let mut routes = Vec::new();
-    for (bin, file) in &listeners {
-        if !bin.starts_with('/') {
-            eprintln!("an sshd listener's binary is not an absolute path: {bin}");
+    for file in &listeners {
+        if file.as_ref().is_some_and(|f| !f.starts_with('/')) {
+            eprintln!("an sshd listener's -f file is not an absolute path");
             return Ok(3);
         }
-        let mut c = Command::new(bin);
+        let mut c = Command::new(SSHD_BIN);
         c.args(["-T", "-C", "user=root,host=x,addr=127.0.0.1"]);
         if let Some(f) = file {
             c.args(["-f", f]);
         }
         let label = format!(
-            "{bin}{}",
+            "{SSHD_BIN}{}",
             file.as_ref()
                 .map(|f| format!(" -f {f}"))
                 .unwrap_or_default()
@@ -725,7 +872,10 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
                 return Ok(3);
             }
         };
-        routes.push(judge_route(&label, &parse_sshd_t(&text), &read_opt));
+        let mut r = judge_route(&label, &parse_sshd_t(&text), &read_opt);
+        let config = file.as_deref().unwrap_or(SSHD_CONFIG);
+        match_reds(config, &read_opt, &list, 0, &mut r.red);
+        routes.push(r);
     }
     let mut j = Command::new("journalctl");
     j.args(journal_args(from));
@@ -967,28 +1117,142 @@ mod tests {
         assert!(r.root_closed && r.red.is_empty());
     }
 
+    const ST0: &str = "Name:\tsshd\nUid:\t0\t0\t0\t0\n";
+    const NS: &str = "mnt:[4026531841]";
+
     #[test]
-    fn listeners_are_found_in_new_and_old_titles() {
-        let ps = "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups\n\
-                  sshd: /usr/sbin/sshd -D -f /etc/ssh/sshd_config_cert [listener] 0 of 10-100 startups\n\
-                  sshd-session: root [priv]\n\
-                  /usr/sbin/sshd -D -f /etc/ssh/other\n\
-                  sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups\n\
-                  bash -c sshd\n";
+    fn only_the_hosts_own_root_sshd_is_a_listener() {
+        let title =
+            b"sshd: /usr/sbin/sshd -D -f /etc/ssh/sshd_config_cert [listener] 0 of 10-100 startups";
         assert_eq!(
-            parse_listeners(ps),
-            vec![
-                ("/usr/sbin/sshd".to_owned(), None),
-                (
-                    "/usr/sbin/sshd".to_owned(),
-                    Some("/etc/ssh/sshd_config_cert".to_owned())
-                ),
-                (
-                    "/usr/sbin/sshd".to_owned(),
-                    Some("/etc/ssh/other".to_owned())
-                ),
-            ]
+            host_listener(SSHD_BIN, ST0, NS, NS, title),
+            Some(Some("/etc/ssh/sshd_config_cert".to_owned()))
         );
+        assert_eq!(
+            host_listener(
+                SSHD_BIN,
+                ST0,
+                NS,
+                NS,
+                b"sshd: /usr/sbin/sshd -D [listener] 0 of 10"
+            ),
+            Some(None)
+        );
+        assert_eq!(
+            host_listener(
+                SSHD_BIN,
+                ST0,
+                NS,
+                NS,
+                b"/usr/sbin/sshd\0-D\0-f\0/etc/ssh/other\0"
+            ),
+            Some(Some("/etc/ssh/other".to_owned()))
+        );
+        // a CT's sshd (another mount namespace), another program, another user, a child
+        assert_eq!(
+            host_listener(SSHD_BIN, ST0, "mnt:[4026532999]", NS, title),
+            None
+        );
+        assert_eq!(host_listener("/tmp/sshd", ST0, NS, NS, title), None);
+        assert_eq!(
+            host_listener(SSHD_BIN, "Uid:\t1000\t0\t0\t0\n", NS, NS, title),
+            None
+        );
+        assert_eq!(
+            host_listener(SSHD_BIN, ST0, NS, NS, b"sshd: root@notty"),
+            None
+        );
+        assert_eq!(host_listener(SSHD_BIN, ST0, "", "", title), None);
+    }
+
+    #[test]
+    fn root_with_a_keyless_way_in_is_red() {
+        for k in KEYLESS_AUTH {
+            let r = judge_route(
+                "sshd",
+                &t(&format!("permitrootlogin yes\n{k} yes\n")),
+                &files(&[]),
+            );
+            assert_eq!(r.red.len(), 1, "{k}: {:?}", r.red);
+        }
+        let r = judge_route(
+            "sshd",
+            &t("permitrootlogin prohibit-password\npasswordauthentication yes\n"),
+            &files(&[]),
+        );
+        assert!(r.red.is_empty(), "keys only for root: {:?}", r.red);
+    }
+
+    fn dirs(m: &[(&str, &[&str])]) -> impl Fn(&str) -> Result<Vec<String>, String> {
+        let m: Vec<(String, Vec<String>)> = m
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.iter().map(|s| (*s).to_owned()).collect()))
+            .collect();
+        move |d: &str| {
+            m.iter()
+                .find(|(k, _)| k == d)
+                .map(|(_, v)| v.clone())
+                .ok_or_else(|| "not found".to_owned())
+        }
+    }
+
+    #[test]
+    fn a_match_block_anywhere_in_the_settings_is_red() {
+        let mut out = Vec::new();
+        let f = files(&[
+            (
+                "/etc/ssh/sshd_config",
+                "Include /etc/ssh/sshd_config.d/*.conf\nPermitRootLogin prohibit-password\n",
+            ),
+            (
+                "/etc/ssh/sshd_config.d/10-a.conf",
+                "PasswordAuthentication no\n",
+            ),
+            (
+                "/etc/ssh/sshd_config.d/20-b.conf",
+                "  match Address 192.0.2.0/24\n  PermitRootLogin yes\n",
+            ),
+            ("/etc/ssh/sshd_config.d/note.txt", "Match All\n"),
+        ]);
+        let d = dirs(&[(
+            "/etc/ssh/sshd_config.d",
+            &["20-b.conf", "10-a.conf", "note.txt"],
+        )]);
+        match_reds("/etc/ssh/sshd_config", &f, &d, 0, &mut out);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(
+            out[0].starts_with("/etc/ssh/sshd_config.d/20-b.conf: a Match block"),
+            "{out:?}"
+        );
+        let mut clean = Vec::new();
+        let f = files(&[(
+            "/etc/ssh/sshd_config",
+            "# Match User x\nPermitRootLogin no\n",
+        )]);
+        match_reds("/etc/ssh/sshd_config", &f, &dirs(&[]), 0, &mut clean);
+        assert!(clean.is_empty(), "{clean:?}");
+    }
+
+    #[test]
+    fn settings_that_cannot_be_followed_are_red() {
+        let mut out = Vec::new();
+        match_reds("/etc/ssh/sshd_config", &files(&[]), &dirs(&[]), 0, &mut out);
+        assert_eq!(out.len(), 1, "missing main file: {out:?}");
+        let mut out = Vec::new();
+        let f = files(&[(
+            "/etc/ssh/sshd_config",
+            "Include /etc/ssh/d?/x.conf\nInclude rel.d/*.conf\n",
+        )]);
+        match_reds("/etc/ssh/sshd_config", &f, &dirs(&[]), 0, &mut out);
+        assert_eq!(
+            out.len(),
+            2,
+            "a ? pattern and a folder that cannot be listed: {out:?}"
+        );
+        let mut out = Vec::new();
+        let f = files(&[("/etc/ssh/sshd_config", "Include /etc/ssh/sshd_config\n")]);
+        match_reds("/etc/ssh/sshd_config", &f, &dirs(&[]), 0, &mut out);
+        assert_eq!(out.len(), 1, "a loop stops at the depth: {out:?}");
     }
 
     fn ready_lines() -> Vec<GateLine> {
