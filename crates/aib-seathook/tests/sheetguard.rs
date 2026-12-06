@@ -140,6 +140,25 @@ fn heredoc_bodies_given_to_a_shell_ssh_or_interpreter_count() {
         ("sh -s <<-EOF\n\tsource SIGN-x.sh\n\tEOF", "G-WL"),
         ("perl <<'EOF'\nsystem('bash SIGN-x.sh')\nEOF", "G-WL"),
         ("tee x.md <<'EOF' >/dev/null\nSIGN-x.sh\nEOF", "pass"),
+        // a program that is neither a data program nor a runner: its body still counts (M1)
+        ("jq . <<'EOF'\n\"SIGN-x.sh\"\nEOF", "G-WL"),
+    ];
+    for (r, want) in rows {
+        assert_eq!(rule(r), want, "{r}");
+    }
+}
+
+#[test]
+fn a_body_given_to_cat_still_counts_when_a_runner_is_down_the_pipe() {
+    // c2f0b 9b2fe26fea M1′
+    let rows = [
+        ("cat <<'EOF' | bash\nbash SIGN-x.sh\nEOF", "G-WL"),
+        ("tee >(bash) <<'EOF'\nbash SIGN-x.sh\nEOF", "G-WL"),
+        (
+            "cat <<'EOF' | ssh h bash -s\nsed -n 1p SIGN-x.sh\nEOF",
+            "G-SSH",
+        ),
+        ("cat <<'EOF' | grep -c x\nSIGN-x.sh\nEOF", "pass"),
     ];
     for (r, want) in rows {
         assert_eq!(rule(r), want, "{r}");

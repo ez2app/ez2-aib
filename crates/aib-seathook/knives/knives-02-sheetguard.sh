@@ -31,3 +31,7 @@ sk sheetguard.rs '            "timeout" => &["-s", "-k", "--signal", "--kill-aft
 sk sheetguard.rs '            if names_sheet(body) {' \
    '            if false && names_sheet(body) { // knife' \
    heredoc_bodies_given_to_a_shell_ssh_or_interpreter_count '--test sheetguard'
+# SGD7 a body handed to cat that a shell reads down the pipe names nothing (c2f0b 9b2fe26fea M1′)
+sk sheetguard.rs '    if runner && all_bodies.iter().any(|b| names_sheet(b)) {' \
+   '    if runner && all_bodies.iter().any(|b| names_sheet(b)) && false { // knife' \
+   a_body_given_to_cat_still_counts_when_a_runner_is_down_the_pipe '--test sheetguard'

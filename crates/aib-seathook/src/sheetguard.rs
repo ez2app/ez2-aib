@@ -40,6 +40,32 @@ struct Piece {
 const SSH_LIKE: &[&str] = &["ssh", "scp", "sftp", "rsync", "kexprobe"];
 /// programs that run their standard input as commands: a heredoc body given to them is split and judged
 const SHELL_LIKE: &[&str] = &["bash", "sh", "zsh", "dash", "ksh"];
+/// programs that run text they are given (M1′): when any piece of a command is one of these (also inside
+/// `<( )` / `>( )`), every heredoc body of the command counts, even one handed to cat (`cat <<EOF | bash`)
+const RUNNERS: &[&str] = &[
+    "bash",
+    "sh",
+    "zsh",
+    "dash",
+    "ksh",
+    "ssh",
+    "scp",
+    "sftp",
+    "rsync",
+    "kexprobe",
+    "python",
+    "python3",
+    "perl",
+    "node",
+    "ruby",
+    "awk",
+    "gawk",
+    "php",
+    "osascript",
+    "eval",
+    "source",
+    ".",
+];
 /// programs that only read or copy a heredoc body: the body is data and names nothing
 const SINKS: &[&str] = &[
     "cat",
@@ -78,6 +104,7 @@ pub fn judge(cmd: &str) -> Guard {
     let mut queue = parsed.pieces;
     let mut programs = Vec::new();
     let mut first: Option<Guard> = None;
+    let mut all_bodies: Vec<String> = Vec::new();
     let mut i = 0;
     while i < queue.len() {
         let p = queue[i].clone();
@@ -91,6 +118,7 @@ pub fn judge(cmd: &str) -> Guard {
         let runs = name
             .as_deref()
             .is_some_and(|n| SHELL_LIKE.contains(&n) || SSH_LIKE.contains(&n));
+        all_bodies.extend(p.bodies.iter().cloned());
         for body in &p.bodies {
             if sink {
                 continue;
@@ -124,6 +152,13 @@ pub fn judge(cmd: &str) -> Guard {
                 }
             }
         }
+    }
+    // M1′ (c2f0b 9b2fe26fea): a body handed to cat can still reach a shell down the pipe
+    let runner = programs
+        .iter()
+        .any(|(_, n, _)| RUNNERS.contains(&n.as_str()));
+    if runner && all_bodies.iter().any(|b| names_sheet(b)) {
+        named = true;
     }
     if !named {
         return Guard::Pass;
