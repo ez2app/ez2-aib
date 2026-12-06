@@ -783,6 +783,14 @@ mod tests {
                 !s.dir.path().join("env.txt").exists(),
                 "reason: no_ssh_for_{why}"
             );
+            // a refused request is in the done record too, with its reason (PLAN §4
+            // each_request_is_in_the_done_record; f163c 21:21)
+            let log = s.cap.log.lock().unwrap().clone();
+            assert_eq!(log.len(), 1, "reason: refusal_logged_once_{why}");
+            assert_eq!(
+                log[0]["answer"]["refused"], why,
+                "reason: refusal_reason_in_done_{why}"
+            );
         }
     }
 

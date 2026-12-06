@@ -129,3 +129,15 @@ kc '        if aib_login_ticket::hostkey_of_b64(&s.host_key).as_deref() != Some(
 kc '                entry["hostkey16"] = json!(self.hostkey.get(..16).unwrap_or_default());' \
    '                entry["hostkey16"] = json!("");' \
    the_ticket_reaches_only_the_spawned_ssh
+# CT52–CT54 PLAN-ticket-cap-line §4 tests that were missing (f163c 21:21 on 30c0048082; slice 3 c10)
+# CT52 the wire goes into the sheet's environment: the client the sheet starts (non-platform, like "$AIBD") shows it to ps -E
+kr '        env.extend(self.locale.iter().cloned());' \
+   $'        env.extend(self.locale.iter().cloned());\n        env.extend(run.ticket.clone().map(|t| (crate::consent_ticket::TICKET_ENV.to_owned(), t)));' \
+   ps_eww_reads_no_ticket_from_the_sheet_or_the_client
+# CT53 a refused request is not in the done record
+kc '        if let Ok(mut l) = self.log.lock() {' '        if let (Answer::Exit(_), Ok(mut l)) = (&answer, self.log.lock()) {' \
+   each_refusal_has_its_reason
+# CT54 the line stays open after the sheet's main process ended (a descendant left behind can still ask)
+python3 -I scripts/knife.py crates/aib-consent/src/supervise.rs '        let _ = ctl.shutdown(std::net::Shutdown::Both);' '        let _ = &ctl;' \
+  --expect-fail "the_line_closes_when_the_sheet_ends" \
+  -- cargo test -p aib-consent --locked --test cap the_line_closes_when_the_sheet_ends

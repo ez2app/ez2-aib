@@ -1367,6 +1367,70 @@ mod tests {
         );
     }
 
+    /// Started by the sheet in [`ps_eww_reads_no_ticket_from_the_sheet_or_the_client`]: a stand-in
+    /// for the `"$AIBD" consent ssh` client — a non-platform file, started by the sheet, with the
+    /// sheet's environment — that lives long enough for `ps` to read it.
+    #[test]
+    #[ignore = "started by ps_eww_reads_no_ticket_from_the_sheet_or_the_client as the client"]
+    #[allow(clippy::disallowed_methods)] // a child process that only has to stay alive (ADR 0005 named exception)
+    fn ps_eww_client_stand_in() {
+        std::thread::sleep(Duration::from_secs(3));
+    }
+
+    /// PLAN-ticket-cap-line §4 (f163c 21:21): what a same-account program reads with `ps -E`
+    /// (macOS's `ps eww`) and from every fd the sheet holds.
+    ///
+    /// - The sheet's own bash is the system's (a platform file: `ps -E` reads no environment of
+    ///   it at all), so the reading that counts is of the client the sheet starts — a
+    ///   non-platform file with the sheet's environment, as `"$AIBD" consent ssh` is.
+    /// - Positive control in the same `ps` call: the sheet puts a marker in the client's
+    ///   environment and `ps -E` must show it, so "no ticket" means "not there".
+    /// - Every fd: regular files and pipes are read (2 s each); the line is a socket the
+    ///   supervisor never writes the ticket to.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ps_eww_reads_no_ticket_from_the_sheet_or_the_client() {
+        let me = std::env::current_exe().unwrap();
+        let probe = format!(
+            "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:看單子拿不拿得到票\n# login-max: 4\n\
+             # eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={}\nHOST=eu02-ts\n\
+             EZ2_PS_MARK=seen-c10 '{}' --exact consent_run::tests::ps_eww_client_stand_in --ignored --test-threads=1 >/dev/null 2>&1 &\n\
+             c=$!\n/bin/sleep 1\n\
+             /bin/ps -E -ww -o command= -p \"$c\" > \"$HOME/ps.txt\" || echo \"rc=$?\"\n\
+             /bin/ps -E -ww -o command= -p $$ >> \"$HOME/ps.txt\" || echo \"rc=$?\"\n\
+             for f in /dev/fd/*; do n=${{f##*/}}; printf 'FD %s %s\\n' \"$n\" \"$(/usr/bin/stat -L -f %HT \"$f\" 2>/dev/null)\"; \
+             if [ -f \"$f\" ] || [ -p \"$f\" ]; then /usr/bin/perl -e 'alarm 2; exec @ARGV' /bin/cat \"$f\" 2>/dev/null || echo \"rc=$?\"; fi; done > \"$HOME/fds.txt\"\n\
+             wait \"$c\" || echo \"rc=$?\"\n",
+            aib_login_ticket::testkit::HOSTKEY_B64,
+            me.display()
+        );
+        let (_d, home, mut req) = setup(&probe);
+        let mut r = ticket_runner(&home, true);
+        let Decision::Execute(extra, run) = r.decide(&mut req).unwrap() else {
+            panic!("not approved");
+        };
+        let wire = run.ticket.clone().expect("reason: a ticket was made");
+        let text_part = wire.split('.').next().unwrap().to_owned();
+        let q = Queue::new(&home.join(".ez2-aib"));
+        r.execute(&q, "r1", &req, run, extra).unwrap();
+        let ps = std::fs::read_to_string(home.join("ps.txt")).unwrap();
+        let fds = std::fs::read_to_string(home.join("fds.txt")).unwrap();
+        assert!(
+            ps.contains("EZ2_PS_MARK=seen-c10"),
+            "reason: positive_control_ps_reads_the_client_env {ps}"
+        );
+        assert!(
+            fds.lines().any(|l| l.ends_with(" Socket")),
+            "reason: the_line_is_there {fds}"
+        );
+        for (what, got) in [("ps", &ps), ("fds", &fds)] {
+            assert!(
+                !got.contains("EZ2_RUN_TICKET") && !got.contains(&text_part),
+                "reason: no_ticket_in_{what} {got}"
+            );
+        }
+    }
+
     #[test]
     fn the_sheet_env_has_no_ticket() {
         let (_d, home, mut req) = setup(EU02_SHEET);

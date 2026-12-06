@@ -4,6 +4,7 @@
 //! line, and a supervised job gets its end and nothing else.
 #![cfg(unix)] // the crate is unix-only (src/lib.rs)
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+#![allow(clippy::disallowed_methods)] // the late child waits for the main process to end, the test polls for its file (ADR 0005 named exception, as tests/supervise.rs)
 
 use aib_consent::cap::{self, Answer, CapServer, Request};
 use aib_consent::supervise::{supervise, Job};
@@ -91,6 +92,73 @@ fn scratch(name: &str) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
+}
+
+/// Run as a child by [`the_line_closes_when_the_sheet_ends`]: leave the job's session (so the
+/// end of the job's group does not take it along), wait until the main process is gone, then
+/// ask on the inherited line; write what came back to `late.txt` in the current folder.
+#[test]
+#[ignore = "run by the_line_closes_when_the_sheet_ends as the late child"]
+fn late_child() {
+    let _ = nix::unistd::setsid();
+    std::thread::sleep(Duration::from_millis(1500));
+    let fd: i32 = std::env::var(cap::CAP_ENV).unwrap().parse().unwrap();
+    let got = match cap::ask(fd, b"late") {
+        Ok(a) => format!("answered {a:?}"),
+        Err(_) => "refused-by-closed-line".to_owned(),
+    };
+    std::fs::write("late.txt", got).unwrap();
+}
+
+/// PLAN-ticket-cap-line §4: a descendant the sheet left running asks after the main process
+/// ended ⇒ nothing is served (the supervisor shuts the line when the main process is gone).
+#[test]
+fn the_line_closes_when_the_sheet_ends() {
+    let d = scratch("late");
+    let me = std::env::current_exe().unwrap();
+    let seen = Arc::new(Seen::default());
+    let j = Job {
+        id: "c10".into(),
+        argv: vec![
+            "/bin/sh".into(),
+            "-c".into(),
+            // the main process starts the late child in the background and ends at once
+            "\"$ME\" --exact late_child --ignored --test-threads=1 >/dev/null 2>&1 & exit 0".into(),
+        ],
+        env: vec![("ME".into(), me.display().to_string())],
+        cwd: d.clone(),
+        log: d.join("job.log"),
+        state: d.join("job.state.json"),
+        stop_request: d.join("job.stop"),
+        ask: Vec::new(),
+        quiet: Duration::from_secs(60),
+        ask_after: Duration::from_secs(60),
+        ask_every: Duration::from_secs(60),
+        hard: Duration::from_secs(20),
+        grace: Duration::from_millis(500),
+        ask_limit: Duration::from_secs(60),
+        tick: Duration::from_millis(50),
+        script: None,
+        cap: Some(cap::Cap(Arc::clone(&seen) as Arc<dyn CapServer>)),
+    };
+    let r = supervise(&j);
+    assert_eq!(r["result"], "exited", "{r}");
+    let late = d.join("late.txt");
+    for _ in 0..100 {
+        if late.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&late).unwrap(),
+        "refused-by-closed-line",
+        "reason: late_child_gets_no_answer"
+    );
+    assert!(
+        seen.bodies.lock().unwrap().is_empty(),
+        "reason: nothing_served_after_the_main_process"
+    );
 }
 
 #[test]
