@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run / consent_ticket are macOS only (the approval agent is a LaunchAgent)
-# CT1–CT15, CT33–CT41 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2, PLAN-ticket-cap-line; slice 3 commits 3–5′): every rule of the
+# CT1–CT15, CT33–CT42 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2, PLAN-ticket-cap-line; slice 3 commits 3–5′): every rule of the
 # root login run ticket consent issues is bitten by its own test. Each knife must turn its test red. Run from the repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -93,3 +93,7 @@ kc '            ("HostKeyAlgorithms", "ssh-ed25519"),' '            ("HostKeyAlg
 python3 -I scripts/knife.py crates/aib-consent/src/cap.rs '        if matches!(answer, Answer::Refused(_)) {' '        if false && matches!(answer, Answer::Refused(_)) {' \
   --expect-fail "a_request_is_answered_and_its_sender_known" \
   -- cargo test -p aib-consent --locked --test cap a_request_is_answered_and_its_sender_known
+# CT42 a consent ssh line inside a heredoc body counts as a declaration (f163c N1 on c95943d0ee)
+python3 -I scripts/knife.py crates/aibd/src/consent_cap.rs '                body_until = Some((d, dash));' '                let _ = (d, dash);' \
+  --expect-fail "consent_cap::decl_tests::requests_are_the_sheets_consent_ssh_lines" \
+  -- cargo test -p aibd --locked --lib "consent_cap::decl_tests::requests_are_the_sheets_consent_ssh_lines"

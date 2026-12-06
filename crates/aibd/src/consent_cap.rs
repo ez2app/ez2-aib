@@ -165,14 +165,34 @@ pub fn decls(sheet: &[u8]) -> Vec<Decl> {
     let text = String::from_utf8_lossy(sheet);
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
+    // the sheet's own heredoc bodies are text, never declarations (f163c N1 on c95943d0ee)
+    let mut body_until: Option<(String, bool)> = None;
     for (i, l) in lines.iter().enumerate() {
-        if l.trim_start().starts_with('#') {
+        if let Some((d, dash)) = &body_until {
+            let end = if *dash { l.trim_start_matches('\t') } else { l };
+            if end == d.as_str() {
+                body_until = None;
+            }
             continue;
         }
-        let Some(at) = l.find(" consent ssh ") else {
+        if let Some(h) = l.find("<<") {
+            let r = &l[h + 2..];
+            let dash = r.starts_with('-');
+            let d: String = r
+                .trim_start_matches('-')
+                .trim_start()
+                .trim_start_matches(['\'', '"'])
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if !d.is_empty() {
+                body_until = Some((d, dash));
+            }
+        }
+        // a declaration begins the line with "$AIBD" consent ssh (not inside an echo string)
+        let Some(rest) = l.trim_start().strip_prefix("\"$AIBD\" consent ssh ") else {
             continue;
         };
-        let rest = &l[at + " consent ssh ".len()..];
         let Some((host, rest)) = rest.split_once(" -- '") else {
             continue;
         };
@@ -185,11 +205,13 @@ pub fn decls(sheet: &[u8]) -> Vec<Decl> {
         let mut stdin_sha = None;
         if let Some(h) = tail.find("<<") {
             let r = tail[h + 2..].trim_start_matches('-').trim_start();
+            let dash = tail[h + 2..].starts_with('-');
             if let Some(r) = r.strip_prefix('\'') {
                 let d: String = r.chars().take_while(|c| *c != '\'').collect();
                 let mut body = String::new();
                 for b in &lines[i + 1..] {
-                    if *b == d {
+                    let b = if dash { b.trim_start_matches('\t') } else { b };
+                    if b == d {
                         break;
                     }
                     body.push_str(b);
@@ -931,6 +953,18 @@ mod decl_tests {
 \"$AIBD\" consent ssh eu02 -- 'cat' <<R2\n$x\nR2\n";
         let d = decls(t);
         assert_eq!(d.len(), 2, "reason: comment_and_unquoted_heredoc_out {d:?}");
+        // inside a heredoc body or an echo string it is text, not a declaration (f163c N1)
+        let t2 = b"\"$AIBD\" consent ssh eu02 -- 'bash -s' <<'R'\n\"$AIBD\" consent ssh eu02 -- 'rm -rf /'\nR\n\
+echo \"$AIBD\" consent ssh eu02 -- 'reboot'\n\
+\"$AIBD\" consent ssh eu02 -- 'cat' <<-'T'\n\tx\n\tT\n";
+        let d2 = decls(t2);
+        let cmds: Vec<&str> = d2.iter().map(|d| d.cmd.as_str()).collect();
+        assert_eq!(cmds, ["bash -s", "cat"], "reason: body_and_echo_not_decls");
+        assert_eq!(
+            d2[1].stdin_sha.as_deref(),
+            Some(sha256_hex(b"x\n").as_str()),
+            "reason: dash_heredoc"
+        );
         assert_eq!(
             (d[0].cmd.as_str(), d[0].stdin_sha.as_deref()),
             ("uptime", None)
