@@ -1383,8 +1383,10 @@ mod tests {
     /// - The sheet's own bash is the system's (a platform file: `ps -E` reads no environment of
     ///   it at all), so the reading that counts is of the client the sheet starts — a
     ///   non-platform file with the sheet's environment, as `"$AIBD" consent ssh` is.
-    /// - Positive control in the same `ps` call: the sheet puts a marker in the client's
-    ///   environment and `ps -E` must show it, so "no ticket" means "not there".
+    /// - Positive controls, both required: the sheet puts a marker in the client's environment
+    ///   and in a Homebrew bash it starts (c2f0b / ebab8 21:2x), and `ps -E` must show both, so
+    ///   "no ticket" means "not there". Both also carry the sheet's environment: no ticket in
+    ///   either.
     /// - Every fd: regular files and pipes are read (2 s each); the line is a socket the
     ///   supervisor never writes the ticket to.
     #[cfg(target_os = "macos")]
@@ -1395,12 +1397,15 @@ mod tests {
             "#!/bin/bash\n# 可丟環境: ct-900 收據: r.json\n# 目的:看單子拿不拿得到票\n# login-max: 4\n\
              # eu02-ssh: HostName=192.0.2.5 User=root Port=22 IdentityFile=/k HostKey={}\nHOST=eu02-ts\n\
              EZ2_PS_MARK=seen-c10 '{}' --exact consent_run::tests::ps_eww_client_stand_in --ignored --test-threads=1 >/dev/null 2>&1 &\n\
-             c=$!\n/bin/sleep 1\n\
+             c=$!\n\
+             EZ2_PS_HB=hb-c10 '/opt/homebrew/bin/bash' -c '/bin/sleep 3; :' &\n\
+             h=$!\n/bin/sleep 1\n\
              /bin/ps -E -ww -o command= -p \"$c\" > \"$HOME/ps.txt\" || echo \"rc=$?\"\n\
              /bin/ps -E -ww -o command= -p $$ >> \"$HOME/ps.txt\" || echo \"rc=$?\"\n\
+             /bin/ps -E -ww -o command= -p \"$h\" > \"$HOME/ps-hb.txt\" || echo \"rc=$?\"\n\
              for f in /dev/fd/*; do n=${{f##*/}}; printf 'FD %s %s\\n' \"$n\" \"$(/usr/bin/stat -L -f %HT \"$f\" 2>/dev/null)\"; \
              if [ -f \"$f\" ] || [ -p \"$f\" ]; then /usr/bin/perl -e 'alarm 2; exec @ARGV' /bin/cat \"$f\" 2>/dev/null || echo \"rc=$?\"; fi; done > \"$HOME/fds.txt\"\n\
-             wait \"$c\" || echo \"rc=$?\"\n",
+             wait \"$c\" \"$h\" || echo \"rc=$?\"\n",
             aib_login_ticket::testkit::HOSTKEY_B64,
             me.display()
         );
@@ -1415,10 +1420,17 @@ mod tests {
         r.execute(&q, "r1", &req, run, extra).unwrap();
         let ps = std::fs::read_to_string(home.join("ps.txt")).unwrap();
         let fds = std::fs::read_to_string(home.join("fds.txt")).unwrap();
+        let hb = std::fs::read_to_string(home.join("ps-hb.txt")).unwrap();
         assert!(
             ps.contains("EZ2_PS_MARK=seen-c10"),
             "reason: positive_control_ps_reads_the_client_env {ps}"
         );
+        // c2f0b / ebab8 21:2x: Homebrew bash as the positive control, its marker must be read
+        assert!(
+            hb.contains("EZ2_PS_HB=hb-c10"),
+            "reason: positive_control_homebrew_bash {hb}"
+        );
+        let ps = format!("{ps}{hb}");
         assert!(
             fds.lines().any(|l| l.ends_with(" Socket")),
             "reason: the_line_is_there {fds}"
