@@ -580,6 +580,68 @@ pub fn talk_config_path(private_dir: &std::path::Path, start: &str) -> std::path
 /// did not write its line; prints the seat's own line when it opens or is cleared). The hook
 /// inherits the seat's env, so the seat token reaches it; nothing else is in the file.
 pub fn gate_settings(aibd_exe: &str, data_dir: &str) -> String {
+    seat_settings(aibd_exe, data_dir, &SeatHooks::from_env())
+}
+
+/// What a seat's settings file carries beside aibd's own status-line gate (cabin move r6,
+/// c2f0b M1 12-06: a seat is started with `--setting-sources project,local`, so none of the
+/// owner's own `~/.claude/settings.json` hooks run in it). Each is off until the owner names
+/// its program in aibd's environment; nothing here is a defence against a program of the
+/// same account, which can change the file or aibd's environment: it is the same help the
+/// owner's own hooks are in a terminal seat.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SeatHooks {
+    /// [`SHEETGUARD_ENV`]: the `aib-seathook` program; its `sheetguard` judges every Bash call
+    /// before it runs (PreToolUse, matcher `Bash`, 10 s). The program must be one that knows
+    /// `sheetguard`: an older one answers 2 to it, which refuses every Bash call. Named but not
+    /// there (or not executable): every Bash call is refused, and says so (c2f0b / f163c L1: a
+    /// guard that is switched on never passes everything in silence).
+    pub sheetguard: Option<String>,
+    /// [`DM_GATE_ENV`]: the 1.x mail gate script, run at Stop as the seat's old code and only
+    /// in a seat that has one (`AIB_SEAT_CODE`, a moved seat: its 1.x letters are still in the
+    /// 1.x queue). The script takes the code from `AIB_NOW_GATE_CODE`; its other half, the 1.x
+    /// status-line gate, is turned off for this run (`AIB_NOW_GATE=0`: it reads the line
+    /// `aib now` writes, which a 2.x seat does not write, and would refuse every turn), and
+    /// its mail half does not look at that switch. Named but not there: the turn ends (a Stop
+    /// hook that refused would hold the seat) and one line says the gate is missing.
+    pub dm_gate: Option<String>,
+}
+
+/// The `aib-seathook` program whose `sheetguard` a seat's Bash calls go through (an absolute
+/// path; unset, empty or relative: none).
+pub const SHEETGUARD_ENV: &str = "AIBD_SEAT_SHEETGUARD";
+/// The 1.x mail gate script a moved seat runs at Stop (an absolute path; unset, empty or
+/// relative: none).
+pub const DM_GATE_ENV: &str = "AIBD_SEAT_DM_GATE";
+
+impl SeatHooks {
+    /// From aibd's own environment. POSIX only: the two commands are `sh` lines.
+    pub fn from_env() -> SeatHooks {
+        SeatHooks {
+            sheetguard: Self::named(std::env::var(SHEETGUARD_ENV).ok()),
+            dm_gate: Self::named(std::env::var(DM_GATE_ENV).ok()),
+        }
+    }
+
+    /// What aibd writes down when it makes a seat's settings: which of the two it carries.
+    pub fn line(&self) -> String {
+        let at = |p: &Option<String>| p.clone().unwrap_or_else(|| "absent".to_owned());
+        format!(
+            "seat_hooks sheetguard={} dm_gate={}",
+            at(&self.sheetguard),
+            at(&self.dm_gate)
+        )
+    }
+
+    /// A program named by an absolute path, on a POSIX host; anything else is none.
+    fn named(v: Option<String>) -> Option<String> {
+        v.filter(|v| cfg!(unix) && std::path::Path::new(v).is_absolute())
+    }
+}
+
+/// [`gate_settings`] with what else the seat runs given (tests; `more` =
+/// [`SeatHooks::from_env`]). aibd's own gate is always first at Stop.
+pub fn seat_settings(aibd_exe: &str, data_dir: &str, more: &SeatHooks) -> String {
     let q = |v: &str| {
         if cfg!(windows) {
             format!("\"{v}\"")
@@ -588,8 +650,39 @@ pub fn gate_settings(aibd_exe: &str, data_dir: &str) -> String {
         }
     };
     let cmd = format!("{} ctl now-gate --data-dir {}", q(aibd_exe), q(data_dir));
-    let hook = serde_json::json!([{ "hooks": [{ "type": "command", "command": cmd }] }]);
-    serde_json::json!({ "hooks": { "Stop": hook, "SessionStart": hook } }).to_string()
+    let own = serde_json::json!({ "hooks": [{ "type": "command", "command": cmd }] });
+    let mut stop = vec![own.clone()];
+    if let Some(p) = &more.dm_gate {
+        let p = q(p);
+        let cmd = format!(
+            "[ -n \"$AIB_SEAT_CODE\" ] || exit 0; \
+             test -f {p} || {{ echo \"dm gate missing\" >&2; exit 0; }}; \
+             AIB_NOW_GATE=0 AIB_NOW_GATE_CODE=\"$AIB_SEAT_CODE\" exec python3 {p} stop"
+        );
+        stop.push(serde_json::json!({ "hooks": [{ "type": "command", "command": cmd }] }));
+    }
+    let mut hooks = serde_json::json!({ "Stop": stop, "SessionStart": [own] });
+    if let Some(p) = &more.sheetguard {
+        let p = q(p);
+        let cmd = format!(
+            "test -x {p} || {{ echo \"sheetguard missing: \"{p} >&2; exit 2; }}; exec {p} sheetguard"
+        );
+        hooks["PreToolUse"] = serde_json::json!([{
+            "matcher": "Bash",
+            "hooks": [{ "type": "command", "command": cmd, "timeout": 10 }],
+        }]);
+    }
+    serde_json::json!({ "hooks": hooks }).to_string()
+}
+
+/// Only aibd's own gate out of a seat's settings (the first Stop and SessionStart entries):
+/// what the owner adds ([`SeatHooks`]) is not for a seat that works inside a sandbox.
+fn own_gate_only(gate: &serde_json::Value) -> serde_json::Value {
+    let first = |ev: &str| -> Vec<serde_json::Value> {
+        let all = gate["hooks"][ev].as_array().cloned().unwrap_or_default();
+        all.into_iter().take(1).collect()
+    };
+    serde_json::json!({ "hooks": { "Stop": first("Stop"), "SessionStart": first("SessionStart") } })
 }
 
 /// 5d33a PREREAD 114ee0ac1 L1: a work seat's gate rides in its own sandbox `--settings` (the
@@ -614,6 +707,7 @@ pub fn fold_gate_into_work_settings(argv: &mut [String], gate_json: &str) -> boo
     let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&argv[i + 1]) else {
         return false;
     };
+    let gate = own_gate_only(&gate);
     v["hooks"] = gate["hooks"].clone();
     argv[i + 1] = v.to_string();
     true
@@ -893,10 +987,13 @@ pub fn keep_talk_config(
 ) -> std::io::Result<std::path::PathBuf> {
     let p = talk_config_path(private_dir, start);
     crate::platform::write_private_file(&p, talk_config(aibd_exe, data_dir).as_bytes())?;
+    let more = SeatHooks::from_env();
     crate::platform::write_private_file(
         &gate_settings_path(&p),
-        gate_settings(aibd_exe, data_dir).as_bytes(),
+        seat_settings(aibd_exe, data_dir, &more).as_bytes(),
     )?;
+    // read back against gate-<start>.json when a seat is checked (c2f0b L1)
+    tracing::info!(file = %gate_settings_path(&p).display(), "{}", more.line());
     Ok(p)
 }
 
@@ -5629,5 +5726,100 @@ mod tests {
         // a second seat in the same folder, or a revive: nothing is redone
         assert_eq!(init_work_repo(&dir, &env), Ok(false), "reason: made_twice");
         assert_eq!(log("%H").lines().count(), 1, "reason: second_commit");
+    }
+    /// Cabin move r6, c2f0b M1 (12-06): the seat's settings file carries the owner's two
+    /// hooks only when aibd's environment names their programs; aibd's own gate is always
+    /// there and first; a seat in a sandbox gets aibd's own gate and nothing else.
+    #[cfg(unix)]
+    #[test]
+    fn a_seat_s_settings_carry_sheetguard_and_the_mail_gate_only_when_named() {
+        let own = "'/opt/aibd' ctl now-gate --data-dir '/var/aibd'";
+        let plain: serde_json::Value = serde_json::from_str(&seat_settings(
+            "/opt/aibd",
+            "/var/aibd",
+            &SeatHooks::default(),
+        ))
+        .unwrap();
+        assert_eq!(
+            plain,
+            serde_json::json!({ "hooks": {
+                "Stop": [{ "hooks": [{ "type": "command", "command": own }] }],
+                "SessionStart": [{ "hooks": [{ "type": "command", "command": own }] }],
+            }}),
+            "reason: plain_settings_changed"
+        );
+        let more = SeatHooks {
+            sheetguard: Some("/o/bin/aib-seathook".to_owned()),
+            dm_gate: Some("/o/it's/aib-now-gate.py".to_owned()),
+        };
+        let text = seat_settings("/opt/aibd", "/var/aibd", &more);
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            v["hooks"]["PreToolUse"],
+            serde_json::json!([{ "matcher": "Bash", "hooks": [{
+                "type": "command",
+                "command": "test -x '/o/bin/aib-seathook' || { echo \"sheetguard missing: \"'/o/bin/aib-seathook' >&2; exit 2; }; exec '/o/bin/aib-seathook' sheetguard",
+                "timeout": 10,
+            }]}]),
+            "reason: sheetguard_hook"
+        );
+        let stop = v["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 2, "reason: stop_hooks {stop:?}");
+        assert_eq!(
+            stop[0], plain["hooks"]["Stop"][0],
+            "reason: own_gate_not_first"
+        );
+        let gate = "'/o/it'\\''s/aib-now-gate.py'";
+        assert_eq!(
+            stop[1]["hooks"][0]["command"],
+            // the words as the seat's shell gets them, written out whole (one line)
+            format!(
+                r#"[ -n "$AIB_SEAT_CODE" ] || exit 0; test -f {gate} || {{ echo "dm gate missing" >&2; exit 0; }}; AIB_NOW_GATE=0 AIB_NOW_GATE_CODE="$AIB_SEAT_CODE" exec python3 {gate} stop"#
+            ),
+            "reason: mail_gate_hook"
+        );
+        assert_eq!(v["hooks"]["SessionStart"], plain["hooks"]["SessionStart"]);
+        assert_eq!(v["hooks"].as_object().unwrap().len(), 3);
+        // only one of the two named
+        let one = SeatHooks {
+            sheetguard: more.sheetguard.clone(),
+            dm_gate: None,
+        };
+        let v1: serde_json::Value =
+            serde_json::from_str(&seat_settings("/opt/aibd", "/var/aibd", &one)).unwrap();
+        assert_eq!(
+            v1["hooks"]["Stop"], plain["hooks"]["Stop"],
+            "reason: mail_gate_unnamed"
+        );
+        assert_eq!(v1["hooks"]["PreToolUse"], v["hooks"]["PreToolUse"]);
+        // what aibd writes down at the open
+        assert_eq!(
+            more.line(),
+            "seat_hooks sheetguard=/o/bin/aib-seathook dm_gate=/o/it's/aib-now-gate.py"
+        );
+        assert_eq!(
+            SeatHooks::default().line(),
+            "seat_hooks sheetguard=absent dm_gate=absent"
+        );
+        // a name that is not an absolute path is no program
+        assert_eq!(SeatHooks::named(Some("bin/aib-seathook".into())), None);
+        assert_eq!(SeatHooks::named(Some(String::new())), None);
+        assert_eq!(SeatHooks::named(None), None);
+        assert_eq!(
+            SeatHooks::named(Some("/o/bin/aib-seathook".into())).as_deref(),
+            Some("/o/bin/aib-seathook")
+        );
+        // a seat in a sandbox: aibd's own gate, and neither of the owner's two
+        let mut argv = vec![
+            "--settings".to_owned(),
+            r#"{"sandbox":{"enabled":true}}"#.to_owned(),
+        ];
+        assert!(fold_gate_into_work_settings(&mut argv, &text));
+        let w: serde_json::Value = serde_json::from_str(&argv[1]).unwrap();
+        assert_eq!(
+            w["hooks"], plain["hooks"],
+            "reason: sandbox_seat_got_the_owner_s_hooks"
+        );
+        assert_eq!(w["sandbox"], serde_json::json!({ "enabled": true }));
     }
 }
