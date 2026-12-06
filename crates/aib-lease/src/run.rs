@@ -311,9 +311,14 @@ pub fn runner_script(spec: &RunSpec) -> String {
             q(step)
         );
         // chrome: any Chrome process on the machine while the step ran, in its tree or not
-        // (2240e #609 L1: a browser test reparents its helpers; tonight's queues were Chrome)
+        // (2240e #609 L1: a browser test reparents its helpers; tonight's queues were Chrome).
+        // One program, no pipeline (f163c FINDING-aib-lease-hang-rootcause-1206 §5): a TERM
+        // landing after `ps` was started but before `grep` left `ps` blocked writing ~67 KB
+        // into a pipe the runner itself held, and the runner waiting for it (3 in 300 runs).
+        // pgrep matches the process name (no -f); `-i` is in macOS and procps pgrep alike,
+        // `-q` is not in procps, so the output goes to /dev/null instead.
         s += "cpid=$!; peak=0; ch=0\n";
-        s += "while kill -0 \"$cpid\" 2>/dev/null; do c=$(tree_cpu \"$cpid\"); [ \"${c:-0}\" -gt \"$peak\" ] 2>/dev/null && peak=$c; [ \"$ch\" = 1 ] || { ps -A -o comm= 2>/dev/null | grep -qiE 'chrome|chromium' && ch=1; }; sleep 1; done\n";
+        s += "while kill -0 \"$cpid\" 2>/dev/null; do c=$(tree_cpu \"$cpid\"); [ \"${c:-0}\" -gt \"$peak\" ] 2>/dev/null && peak=$c; [ \"$ch\" = 1 ] || { pgrep -i 'chrome|chromium' >/dev/null 2>&1 && ch=1; }; sleep 1; done\n";
         s += "wait \"$cpid\"; r=$?; cpid=; s1=$(date +%s)\n";
         s += "set -- -1 -1 -1; if [ -s \"$d.time\" ]; then set -- $(awk '{for(i=1;i<NF;i++){if($(i+1)==\"user\")u=$i; if($(i+1)==\"sys\")y=$i}} /maximum resident set size/{m=$1} END{printf \"%s %s %s\", (u==\"\"?-1:u), (y==\"\"?-1:y), (m==\"\"?-1:m)}' \"$d.time\"); fi\n";
         s += &format!("echo \"{mark} {k} $s0 $s1 $r $1 $2 $3 $peak $ch\"\n");
@@ -962,6 +967,59 @@ mod tests {
         assert_eq!(
             join_command(&["cargo".into(), "a b".into(), "".into()]),
             "'cargo' 'a b' ''"
+        );
+    }
+
+    #[test]
+    fn the_step_loop_runs_no_pipeline_in_the_runner_shell() {
+        // f163c FINDING-aib-lease-hang-rootcause-1206 §5: a pipeline started by the runner's own
+        // shell in the per-second loop can leave it waiting on `ps` forever when TERM comes
+        // between the two forks. Pipelines inside $( ) run in a child shell, which TERM does
+        // not reach, so they finish; a bare `a | b` in the loop line does not.
+        // f163c N1: the whole runner, not only the loop line. Left out: the trap bodies (they run
+        // when the shell is already leaving) and the REMOTE_FUNCS definitions, whose pipelines
+        // only ever run where they are called, inside $( ) (checked by the calls below)
+        let s = runner_script(&spec());
+        let loops = s
+            .lines()
+            .filter(|l| l.starts_with("while kill -0 \"$cpid\""))
+            .count();
+        assert_eq!(loops, 2, "one loop per step: {s}");
+        for f in ["tree_pids", "tree_cpu"] {
+            let calls = s.matches(&format!("{f} ")).count();
+            let in_subst = s.matches(&format!("$({f} ")).count();
+            assert!(
+                in_subst > 0 && calls == in_subst,
+                "{f} is called only inside $( ): {s}"
+            );
+        }
+        let defs: Vec<&str> = REMOTE_FUNCS.lines().collect();
+        for l in s
+            .lines()
+            .filter(|l| !l.starts_with("trap ") && !defs.contains(l))
+        {
+            let mut depth = 0i32;
+            let mut quoted = false;
+            let mut prev = ' ';
+            let mut bare = Vec::new();
+            for (i, c) in l.char_indices() {
+                match c {
+                    '\'' => quoted = !quoted,
+                    _ if quoted => {}
+                    '(' if prev == '$' => depth += 1,
+                    ')' if depth > 0 => depth -= 1,
+                    '|' if depth == 0 && prev != '|' && !l[i + 1..].starts_with('|') => {
+                        bare.push(i)
+                    }
+                    _ => {}
+                }
+                prev = c;
+            }
+            assert!(bare.is_empty(), "a pipe at {bare:?} outside $( ): {l}");
+        }
+        assert!(
+            s.contains("pgrep -i 'chrome|chromium' >/dev/null 2>&1 && ch=1"),
+            "{s}"
         );
     }
 

@@ -1252,6 +1252,12 @@ jobs:
             "s += \"( trap '' INT" \
             --expect-fail the_runner_outlives_a_hangup_without_nohup \
             -- cargo test -p aib-lease --locked --lib the_runner_outlives_a_hangup_without_nohup
+          # L2 (f163c FINDING-aib-lease-hang-rootcause-1206 §5): the Chrome check back to a pipeline in the runner's own shell
+          python3 -I scripts/knife.py crates/aib-lease/src/run.rs \
+            "{ pgrep -i 'chrome|chromium' >/dev/null 2>&1 && ch=1; }" \
+            "{ ps -A -o comm= 2>/dev/null | grep -qiE 'chrome|chromium' && ch=1; }" \
+            --expect-fail the_step_loop_runs_no_pipeline_in_the_runner_shell \
+            -- cargo test -p aib-lease --locked --lib the_step_loop_runs_no_pipeline_in_the_runner_shell
       - name: seats / sessions / output knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'seats / sessions / output knives (macOS)')
         timeout-minutes: 105
