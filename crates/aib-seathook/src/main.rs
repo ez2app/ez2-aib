@@ -292,6 +292,12 @@ fn sheetguard(rest: &[String]) -> i32 {
     use aib_seathook::sheetguard::{
         config_tries_guard, guard_args, judge, seat_in_scope, seat_of_session, Guard,
     };
+    if rest.iter().any(|a| a == "--help") {
+        // rc 0 without reading standard input: the install check (PATCH P0) tells a new binary from an
+        // old one, which prints its usage and exits 2 for an unknown subcommand
+        println!("usage: aib-seathook sheetguard [--warn] [--seats a,b]   (Claude Code PreToolUse hook; the hook JSON on standard input)");
+        return 0;
+    }
     let g = guard_args(rest);
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
@@ -335,12 +341,14 @@ fn sheetguard(rest: &[String]) -> i32 {
     let log = home
         .join("pending")
         .join(format!("HOOKLOG-sheetguard-{who}.log"));
-    if let Ok(mut f) = std::fs::OpenOptions::new()
+    // c2f0b N3 → L: a log that cannot be written is said, and the command is still blocked
+    let wrote = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&log)
-    {
-        let _ = f.write_all(line.as_bytes());
+        .and_then(|mut f| f.write_all(line.as_bytes()));
+    if let Err(e) = wrote {
+        eprintln!("sheetguard: could not write {}: {e}", log.display());
     }
     let why = format!(
         "sheetguard {rule}: this command names a sign sheet (SIGN- / sheetcut/) and runs something not on the read-only list: {piece}\nA piece of a sheet is never run outside the walk shell. To check behaviour, write it as a walk cell (input => expected) for c2f0b. Allowed: bash -n, node --check, aib-signlint check, shasum, diff, grep, sed -n '<address>p', cat / head into sheetcut/, cp into WALKCOPY-*, mv to -VOID."

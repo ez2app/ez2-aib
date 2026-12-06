@@ -185,8 +185,16 @@ pub fn judge(cmd: &str) -> Guard {
     Guard::Pass
 }
 
+/// `SIGN-` only at the start of a word: DESIGN-notes.md names no sheet, while ./SIGN-, /SIGN-, a quote,
+/// =SIGN- or $(…SIGN- in front still count (f163c r3 L1, c2f0b: any character that is not a letter or digit)
 fn names_sheet(text: &str) -> bool {
-    text.contains("SIGN-") || text.contains("sheetcut/")
+    let word_start = |i: usize| {
+        text[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric())
+    };
+    text.contains("sheetcut/") || text.match_indices("SIGN-").any(|(i, _)| word_start(i))
 }
 
 fn show(p: &Piece) -> String {
@@ -799,13 +807,18 @@ fn allowed(name: &str, args: &[String], redirs: &[(String, String)]) -> Result<(
             }
         }
         "aib" => match args.first().map(String::as_str) {
-            // consent: sending a sheet for Andy's Touch ID is the sanctioned way to run one (ebab8 sends them)
-            Some("dm" | "dm-queue" | "now" | "memory" | "consent") => targets_ok(redirs, |_| true),
+            Some("dm" | "dm-queue" | "now" | "memory") => targets_ok(redirs, |_| true),
+            // consent: sending a sheet for Andy's Touch ID (ask) and the read-only status / tail; install,
+            // uninstall, stop, ask-stop and run-once stay out (c2f0b r4 L1, kept as N after f163c's check)
+            Some("consent") => match args.get(1).map(String::as_str) {
+                Some("ask" | "status" | "tail") => targets_ok(redirs, |_| true),
+                _ => Err("aib consent only with ask, status or tail".into()),
+            },
             _ => Err("aib only with dm, dm-queue, now, memory or consent".into()),
         },
         "shasum" | "sha256sum" | "wc" | "ls" | "stat" | "cmp" | "tr" | "cut" | "sort" | "uniq"
-        | "basename" | "dirname" | "date" | "true" | "false" | "test" | "[" | "[[" | "cd"
-        | "pwd" => targets_ok(redirs, none),
+        | "od" | "basename" | "dirname" | "date" | "true" | "false" | "test" | "[" | "[["
+        | "cd" | "pwd" => targets_ok(redirs, none),
         "echo" | "printf" => targets_ok(redirs, |t| !in_cut(t)),
         "diff" => targets_ok(redirs, |t| {
             base(t).starts_with("DIFF-") && t.ends_with(".diff")

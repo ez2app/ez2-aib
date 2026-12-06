@@ -35,3 +35,7 @@ sk sheetguard.rs '            if names_sheet(body) {' \
 sk sheetguard.rs '    if runner && all_bodies.iter().any(|b| names_sheet(b)) {' \
    '    if runner && all_bodies.iter().any(|b| names_sheet(b)) && false { // knife' \
    a_body_given_to_cat_still_counts_when_a_runner_is_down_the_pipe '--test sheetguard'
+# SGD8 SIGN- anywhere counts (DESIGN-notes.md is blocked again; f163c r3 L1)
+sk sheetguard.rs '    text.contains("sheetcut/") || text.match_indices("SIGN-").any(|(i, _)| word_start(i))' \
+   '    text.contains("sheetcut/") || text.match_indices("SIGN-").any(|(i, _)| word_start(i) || i < usize::MAX) // knife' \
+   sign_counts_only_at_the_start_of_a_word '--test sheetguard'

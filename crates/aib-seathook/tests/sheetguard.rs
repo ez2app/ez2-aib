@@ -166,6 +166,40 @@ fn a_body_given_to_cat_still_counts_when_a_runner_is_down_the_pipe() {
 }
 
 #[test]
+fn sign_counts_only_at_the_start_of_a_word() {
+    // f163c r3 L1 / c2f0b: DESIGN- names no sheet; ./ / " ' = $( in front still count
+    assert_eq!(rule("bash DESIGN-notes.md"), "pass");
+    assert_eq!(rule("python3 tools/RESIGN-x.py"), "pass");
+    let rows = [
+        "bash ./SIGN-x.sh",
+        "bash /tmp/SIGN-x.sh",
+        "bash \"SIGN-x.sh\"",
+        "bash 'SIGN-x.sh'",
+        "F=SIGN-x.sh; bash $F",
+        "bash $(echo SIGN-x.sh)",
+    ];
+    for r in rows {
+        assert_eq!(rule(r), "G-WL", "{r}");
+    }
+}
+
+#[test]
+fn aib_consent_only_ask_status_and_tail() {
+    // c2f0b r4 L1 (N after f163c's check): install / uninstall / stop / ask-stop / run-once stay out
+    assert_eq!(rule("aib consent ask --strong -- bash SIGN-x.sh"), "pass");
+    assert_eq!(rule("aib consent status SIGN-x.sh"), "pass");
+    assert_eq!(rule("aib consent tail SIGN-x.sh"), "pass");
+    for sub in ["install", "uninstall", "stop", "ask-stop", "run-once"] {
+        assert_eq!(
+            rule(&format!("aib consent {sub} SIGN-x.sh")),
+            "G-WL",
+            "{sub}"
+        );
+    }
+    assert_eq!(rule("od -c SIGN-x.sh | head"), "pass");
+}
+
+#[test]
 fn everyday_commands_that_name_a_sheet_still_pass() {
     let rows = [
         // a dm that names sheets, with hashes worked out inside it
@@ -285,4 +319,18 @@ fn the_binary_blocks_with_exit_2_and_logs_one_line() {
         .expect("log");
     assert_eq!(log.lines().count(), 3);
     assert!(log.lines().nth(2).is_some_and(|l| l.contains(" warn | ")));
+}
+
+#[test]
+fn help_is_rc_0_without_reading_input_and_an_unwritable_log_is_said() {
+    let home = tempfile::tempdir().expect("tempdir");
+    // --help: rc 0 even with nothing on standard input (the install check, PATCH P0)
+    let (rc, _) = run_hook_with("", home.path(), &["--help"]);
+    assert_eq!(rc, 0);
+    // no pending folder ⇒ the log cannot be written: said on standard error, and still blocked (c2f0b N3 → L)
+    let block = r#"{"tool_name":"Bash","session_id":"2b8e7bf7-aefc-46b7-9a53-4977388fc7f9","tool_input":{"command":"bash SIGN-x.sh"}}"#;
+    let (rc, err) = run_hook(block, home.path());
+    assert_eq!(rc, 2);
+    assert!(err.contains("could not write"), "{err}");
+    assert!(err.contains("sheetguard G-WL"), "{err}");
 }
