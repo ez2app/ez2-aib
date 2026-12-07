@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# 001c4 頁面系統通知 + 收件匣不給示意列(9ad07 12-07 急;OPINION-msg-001c4 第 4 題)
+# k broken turn the_page_is_checked_without_a_browser (ws-static) red. 每把後面 [ ] 是 ws-static 該紅的 reason(本機用 node 逐把核)。
+set -u
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
+# PN1 開頁時已在的也跳(沒有基準) [pn_first_read_notifies]
+k 'if (st.cnt[k] === undefined) { st.cnt[k] = c; for (const x of items) st.seen.add(k + '\'':'\'' + x.key); continue; }' 'if (st.cnt[k] === undefined) { st.cnt[k] = 0; for (const x of items) st.seen.add(k + '\'':'\'' + x.key + '\''!'\''); }'
+# PN2 還沒讀到也拿來當基準 [pn_not_ready_used_as_base]
+k 'const v = src[k]; if (!v || !v.ready) continue;' 'const v = src[k]; if (!v) continue;'
+# PN3 分頁在前面也跳 [pn_visible_notifies]
+k 'if (hidden && granted && st.sent.length < PN_MAX)' 'if (granted && st.sent.length < PN_MAX)'
+# PN4 沒權限也算一則(或照跳) [pn_without_permission]
+k 'if (hidden && granted && st.sent.length < PN_MAX)' 'if (hidden && st.sent.length < PN_MAX)'
+# PN5 每小時上限放寬 [pn_hour_cap]
+k 'if (hidden && granted && st.sent.length < PN_MAX)' 'if (hidden && granted && st.sent.length < PN_MAX + 2)'
+# PN6 一小時窗不滾(滿了就永遠不跳) [pn_cap_never_resets]
+k 'st.sent = st.sent.filter((t) => now - t < PN_WIN);' 'st.sent = st.sent.filter((t) => now - t < PN_WIN || true);'
+# PN7 同一件再跳 [pn_same_item_twice]
+k 'let fresh = items.filter((x) => !st.seen.has(k + '\'':'\'' + x.key));' 'let fresh = items.filter((x) => !st.seen.has(k + '\'':'\'' + x.key) || true);'
+# PN8 前面看過的切到背景又補跳 [pn_seen_in_front_replayed]
+k $'          const key = k + \':\' + x.key;\n          st.seen.add(key);' $'          const key = k + \':\' + x.key;\n          if (hidden) st.seen.add(key);'
+# PN9 件數沒變(換一件)也跳 [pn_same_count_notifies]
+k '      if (c > st.cnt[k]) {' '      if (c >= st.cnt[k]) {'
+# PN10 件數多了看不到是哪件就不跳 [pn_count_only_missed]
+k 'if (!fresh.length && items.length < c) fresh =' 'if (false && items.length < c) fresh ='
+# PN11 列得全也用不帶席名的那則 [pn_same_item_twice]
+k 'if (!fresh.length && items.length < c) fresh =' 'if (!fresh.length && items.length <= c) fresh ='
+# PN12 件數掉下去不清不帶席名的那則 [pn_count_only_never_again]
+k 'if (c < st.cnt[k]) for (const key of [...st.seen])' 'if (false && c < st.cnt[k]) for (const key of [...st.seen])'
+# PN13 席名不去控制 / 換行字元 [pn_text_shape]
+k 'replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '\'''\'').slice(0, 24)' 'replace(/[\u0000]/g, '\'''\'').slice(0, 24)'
+# PN14 席名不截 [pn_name_not_clipped]
+k '\u2029]/g, '\'''\'').slice(0, 24); };' '\u2029]/g, '\'''\'').slice(0, 64); };'
+# PN15 不知道哪一席也寫席名(空的) [pn_text_without_seat]
+k '(x.seat ? '\''要你決定,打開 AIB 看'\'' : '\''有一件要你決定,打開 AIB 看'\'')' '(x.seat ? '\''要你決定,打開 AIB 看'\'' : '\'' 要你決定,打開 AIB 看'\'')'
+# PN16 通知帶席寫的字 [pn_text_reads_seat_words]
+k 'new Notification('\''AIB'\'', { body: pnText(x), tag:' 'new Notification('\''AIB'\'', { body: pnText(x) + (x.text || '\'''\''), tag:'
+# PN17 等你決定不等卡槽讀到 [pn_src_ready_before_load]
+k 'd: { ready: !!S.slotsDone, count:' 'd: { ready: true || !!S.slotsDone, count:'
+# PN18 急件不等 inbox 讀到 [pn_src_ready_before_load]
+k 'u: { ready: !!ib, count:' 'u: { ready: true || !!ib, count:'
+# PN19 以前的題目也算 [pn_src_decide_items]
+k $'.filter((x) => !isPast(x));\n    const ib = S.inbox' $'.filter((x) => true || !isPast(x));\n    const ib = S.inbox'
+# PN20 第 1 格第 1 頁以外的卡不算 [pn_src_decide_items]
+k '(G[1] || []).concat((EVP[1] && EVP[1].cards) || [])' '(G[1] || []).concat([] || EVP[1])'
+# PN21 結了 / 被取代的急件也算 [pn_src_urgent_items]
+k 'm.level === '\''urgent'\'' && !m.done_at && !m.superseded_by && m.id' 'm.level === '\''urgent'\'' && m.id'
+# PN22 一般信也算急件 [pn_src_urgent_items]
+k 'm.level === '\''urgent'\'' && !m.done_at && !m.superseded_by && m.id' '!m.done_at && !m.superseded_by && m.id'
+# PN23 render 沒叫 pnTick [pn_not_wired]
+k '    try { pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }' '    try { 0 && pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }'
+# PN24 已拒絕也出「開啟通知」鈕 [pn_not_wired]
+k 'pnPerm() === '\''default'\'' ?' 'pnPerm() !== '\''granted'\'' ?'
+# PN25 不等按鈕自己問權限 [pn_asks_without_click]
+k 'const hidden = typeof document !== '\''undefined'\'' && !!document.hidden;' 'const hidden = typeof document !== '\''undefined'\'' && !!document.hidden; if (pnPerm() === '\''default'\'') pnAsk();'
+# PN26 沒有 inbox 又出示意列 [cinb_rows_without_inbox]
+k 'const demo = false, R = S.inbox ? S.inbox.rows || [] : [];' 'const demo = false, R = S.inbox ? S.inbox.rows || [] : [{ id: '\''demo-1'\'', from_seat: '\''seat:'\'' + s.seat_id, first_line: '\''示意'\'' }];'
+# PN27 有 inbox 卻不列 [cinb_rows_with_inbox]
+k 'const demo = false, R = S.inbox ? S.inbox.rows || [] : [];' 'const demo = false, R = S.inbox ? [] || S.inbox.rows : [];'
+# PN28 背景重拉不看通知權限 [pn_bg_without_permission]
+k $'    if (pnPerm() !== \'granted\') return false;\n    const w = PN_BG' $'    if (pnPerm() === \'denied\') return false;\n    const w = PN_BG'
+# PN29 背景重拉不限 15 秒 [pn_bg_not_throttled]
+k '    if (w <= 0) { pnBg.at = now; return true; }' '    if (w <= PN_BG) { pnBg.at = now; return true; }'
+# PN30 擋下的那次不補拉 [pn_bg_not_throttled]
+k '    if (!pnBg.t) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);' '    if (!pnBg.t && false) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);'
+# PN31 補拉一直疊 [pn_bg_retry_piles_up]
+k '    if (!pnBg.t) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);' '    if (!pnBg.t || true) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);'
+# PN32 tick 不放背景重拉 [pn_bg_not_wired]
+k '    if (!force && document.hidden && !pnBgOk()) return;' '    if (!force && document.hidden && !(false && pnBgOk())) return;'
+# PN33 沒事時「開啟通知」鈕看不到 [pn_button_hidden_when_nothing_waits]
+k '&& !rd && !(typeof pnBtn === '\''function'\'' && pnBtn())) return '\'''\'';' '&& !rd && !(typeof pnBtn === '\''function'\'' && false)) return '\'''\'';'
+# 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
+if [ -n "$KNIFE_MISS" ]; then echo "knives-pagenotify-001c4: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-pagenotify-001c4: 全咬"
