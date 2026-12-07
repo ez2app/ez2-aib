@@ -5255,8 +5255,9 @@
   // 平常只掛不攔的監聽(觸控板的捲動不必等主執行緒);判到滑鼠那一格照原生,這時才掛會攔的那支;之後看到觸控板型就拆掉(aeb5c REVIEW-scroll-c-190d77ca55 L1;5b560 (c2))
   function tlWheelWatch(e) {
     const t = e.currentTarget, k = tlWheelKind(e); if (!t || !t.addEventListener) return;
-    if (k === 'mouse' && !t._tla) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }
-    else if (k === 'pad' && t._tla) { t._tla = 0; t.removeEventListener('wheel', tlWheelSmooth, { passive: false }); tlGlideStop(); }
+    // 減少動態開著就不掛(掛了 smooth 也只會 return;aeb5c REVIEW-scroll-c2-9410a1b391 N3);判到的結果記在 tlWheelWatch.armed,換窗換了新的 #tl 照樣掛(N2)
+    if (k === 'mouse' && !t._tla) { if (tlStill()) return; tlWheelWatch.armed = 1; t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }
+    else if (k === 'pad' && (t._tla || tlWheelWatch.armed)) { tlWheelWatch.armed = 0; t._tla = 0; t.removeEventListener('wheel', tlWheelSmooth, { passive: false }); tlGlideStop(); }
   }
   function tlWheelSmooth(e) {
     if (e.defaultPrevented || tlWheelKind(e) !== 'mouse' || tlStill()) return;
@@ -12087,6 +12088,7 @@
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
     if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelWatch, { passive: true }); } // 只掛在對話框上、不攔;判到滑鼠才掛會攔的那支(tlWheelWatch)
+    if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 換窗換了新的 #tl:剛才判到是滑鼠就直接掛上,第一格不再照原生跳(aeb5c N2)
     if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; } // 先放「回到最新」(它佔位),再捲:反過來會停在離底 29 px // 捲動節點留著又沒貼底:不寫回(寫了會打斷正在捲的平滑動畫) // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
     apRestore(el, apK); // S1b 2
     queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07:等 data-sty 套上(MutationObserver 那一輪)再寫回;當下寫會逼瀏覽器先排一次還沒套樣式的矮頁面，整頁被夾掉約 40px(Chrome 158 實量):加夥伴視窗停在原地

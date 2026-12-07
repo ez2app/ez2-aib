@@ -7042,10 +7042,19 @@ const shortcutChecks = (async () => {
     box.tlWheelSmooth.on = true; box.tlWheelWatch(ev({ deltaY: -40.19, wheelDeltaY: 120 }));
     ok(L.length === 2 && L[1][0] === '-' && L[1][1] === 'tlWheelSmooth' && L[1][2] === false && !t._tla && box.tlWheelSmooth.on === false, 'reason: sm_watch_disarms_on_pad ' + JSON.stringify(L));
     box.tlWheelWatch(ev({ deltaMode: 1, deltaY: -3, wheelDeltaY: undefined })); ok(L.length === 3 && L[2][0] === '+', 'reason: sm_watch_line_mode_arms ' + JSON.stringify(L)); }
+  // aeb5c REVIEW-scroll-c2-9410a1b391 N3:減少動態開著就不掛;N2:判到的結果跟著換窗(新的 #tl)走,看到觸控板型就忘掉
+  { const L = []; const mk = () => ({ addEventListener: (ty, fn, o) => L.push(['+', fn.name, o && o.passive]), removeEventListener: (ty, fn) => L.push(['-', fn.name]) });
+    box.tlWheelWatch.armed = 0; const t = mk(), t2 = mk(); const ev = (o) => Object.assign({ currentTarget: t, deltaX: 0, deltaY: -100, wheelDeltaY: 120, deltaMode: 0 }, o);
+    box.mm = () => ({ matches: true }); box.tlWheelWatch(ev({})); ok(L.length === 0 && !t._tla && !box.tlWheelWatch.armed, 'reason: sm_watch_still_no_arm ' + JSON.stringify(L)); box.mm = null;
+    box.tlWheelWatch(ev({})); ok(L.length === 1 && t._tla === 1 && box.tlWheelWatch.armed === 1, 'reason: sm_watch_remembers_mouse ' + JSON.stringify(L));
+    box.tlWheelWatch(ev({ currentTarget: t2, deltaY: -2.68, wheelDeltaY: 8 })); ok(!box.tlWheelWatch.armed && !t2._tla, 'reason: sm_watch_pad_forgets_on_new_tl');
+    box.tlWheelWatch.armed = 0; }
+  ok(ws.includes("    if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }") && ws.indexOf("if (t && !t._tla && tlWheelWatch.armed") > ws.indexOf("t.addEventListener('wheel', tlWheelWatch, { passive: true }); }"), 'reason: sm_new_tl_rearms');
   { const K = (o) => box.tlWheelKind(Object.assign({ deltaX: 0, deltaY: -100, wheelDeltaY: 120, deltaMode: 0 }, o));
     ok(K({}) === 'mouse' && K({ deltaY: -2.68, wheelDeltaY: 8 }) === 'pad' && K({ deltaY: -40.19, wheelDeltaY: 120 }) === 'pad', 'reason: sm_kind_basic');
     ok(K({ deltaY: -50, wheelDeltaY: 100 }) === '', 'reason: sm_kind_wd_not_120_native ' + K({ deltaY: -50, wheelDeltaY: 100 }));
     ok(K({ deltaMode: 1, deltaY: -3, wheelDeltaY: undefined }) === 'mouse', 'reason: sm_kind_line_without_wd');
+    ok(K({ deltaMode: 2, deltaY: -1, wheelDeltaY: 120 }) === '', 'reason: sm_kind_page_mode_native ' + K({ deltaMode: 2, deltaY: -1, wheelDeltaY: 120 })); // aeb5c N1:頁模式一格是一頁,不能當 deltaY 個像素補間
     ok(K({ deltaMode: 2, deltaY: -1, wheelDeltaY: 0 }) === '' && K({ ctrlKey: true }) === '' && K({ deltaX: -300 }) === '', 'reason: sm_kind_native_cases'); }
   // aeb5c L2:連滾兩格只有一條 rAF 鏈(兩條會跑兩倍快)
   { box.raf = []; box.now = 1000; box.tlWheelSmooth.on = false; let top = 500; const t = { clientHeight: 100, scrollHeight: 2000, contains: () => true, get scrollTop() { return top; }, set scrollTop(v) { top = Math.max(0, Math.min(1900, Math.round(v))); } };

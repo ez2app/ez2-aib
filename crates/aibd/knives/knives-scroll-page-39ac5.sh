@@ -78,3 +78,14 @@ kf ws.js "    if (e.deltaMode === 1) return 'mouse';" ""
 kf ws.js "    if (!A.on) { A.on = true; requestAnimationFrame(tlGlide); }" "    A.on = true; requestAnimationFrame(tlGlide);"
 # S34 內層區塊已捲到邊仍讓它(對話框那一格照原生整格跳)
 kf ws.js "(e.deltaY < 0 ? x.scrollTop > 0 : x.scrollTop + x.clientHeight < x.scrollHeight - 1) && " ""
+# aeb5c REVIEW-scroll-c2-9410a1b391 N1–N3
+# S35 頁模式(deltaMode 2)也當滑鼠(一頁被當 deltaY 個像素補間)
+kf ws.js "    if (!wd || e.deltaMode !== 0) return '';" "    if (!wd) return '';"
+# S36 減少動態開著仍掛會攔的監聽
+kf ws.js "{ if (tlStill()) return; tlWheelWatch.armed = 1;" "{ tlWheelWatch.armed = 1;"
+# S37 判到滑鼠不記下來(換窗後第一格又照原生跳)
+kf ws.js "tlWheelWatch.armed = 1; t._tla = 1;" "t._tla = 1;"
+# S38 換了新的 #tl 不照樣掛上
+kf ws.js "    if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) {" "    if (false) {"
+# S39 看到觸控板型不忘掉(換窗後觸控板又要等主執行緒)
+kf ws.js "else if (k === 'pad' && (t._tla || tlWheelWatch.armed)) { tlWheelWatch.armed = 0; t._tla = 0;" "else if (k === 'pad' && t._tla) { t._tla = 0;"
