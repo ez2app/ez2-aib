@@ -2463,3 +2463,8 @@ label.rvr{cursor:pointer}
 .adlg .apsc{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .adlg .apsc .go{min-height:40px}
 .adlg .apfl{margin:0}
+/* fc7f9 12-07:跟席對話窗的輸出與「你說的」也有複製與 ☆,樣子照訊息卡那顆 */
+.oact{display:inline-flex;gap:4px;margin-left:8px;vertical-align:middle}
+.oact .cpy{border:1px solid var(--line2);background:none;color:var(--dim);border-radius:6px;padding:0 6px;font-size:11px;line-height:18px;cursor:pointer;opacity:.7}
+.oact .cpy:hover,.oact .cpy.on{opacity:1;color:var(--gold);border-color:var(--gold)}
+.oact .cpy.fav.on{color:var(--gold);border-color:#7a5c1c;opacity:1}

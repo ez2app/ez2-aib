@@ -5087,6 +5087,7 @@
   function outItems(seatId) {
     const se = lastSession(seatId);
     const o = se && S.out[se.id || se.session_id];
+    const sid = se ? String(se.id || se.session_id || '') : ''; // fc7f9 12-07(Andy「複製、加入最愛不見了」):席的輸出每段文字也有複製與 ☆,key = o:<session>:<事件序號>[:第幾段]
     const rows = [];
     if (!o) return rows;
     let errAt = []; // 這一回合到目前為止的 stderr 列(rows 的索引)
@@ -5106,8 +5107,9 @@
       if (!j || typeof j !== 'object') { if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
       if (j.type === 'system' && j.subtype === 'init') { errAt = []; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
+        let tn = 0;
         for (const c of j.message.content) {
-          if (c.type === 'text' && c.text && c.text.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(c.text)}</div><div class="tm">${tfs(it.occurred_at, fullT(it.occurred_at), false)}</div></div>` });
+          if (c.type === 'text' && c.text && c.text.trim()) { const ok = 'o:' + sid + ':' + (it.sequence != null ? it.sequence : it.occurred_at) + (tn++ ? ':' + tn : ''); rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(c.text)}</div><div class="tm">${tfs(it.occurred_at, fullT(it.occurred_at), false)}<span class="oact">${copyBtn(ok, c.text)}${favBtn(ok, c.text, 'seat:' + seatId, it.occurred_at, { seat_id: seatId })}</span></div></div>` }); }
           else if (c.type === 'tool_use') rows.push({ t: it.occurred_at, h: wkHtml(c, RES.get(c.id)) });
         }
         continue;
@@ -5464,7 +5466,9 @@
   }
   // 單席窗:自己直接送的話(aibd 的輸出裡沒有),送出當下就放進時間軸
   function saidRows(id) {
-    return (S.said[id] || []).map((m) => ({ t: m.t, h: `<div class="wk in mine"><span><span class="lg sm you">你</span> ${esc(m.text.split('\n')[0].slice(0, 200))}</span></div>` }));
+    // fc7f9 12-07:你說的也有複製與 ☆;畫面只畫第一行，複製與收藏的是整段原文
+    const se = lastSession(id), sid = se ? String(se.id || se.session_id || '') : '';
+    return (S.said[id] || []).map((m) => { const ok = 'o:' + sid + ':said:' + m.t; return { t: m.t, h: `<div class="wk in mine"><span><span class="lg sm you">你</span> ${esc(m.text.split('\n')[0].slice(0, 200))}</span><span class="oact">${copyBtn(ok, m.text)}${favBtn(ok, m.text, '', m.t, { seat_id: id })}</span></div>` }; });
   }
   function runRows() {
     const ids = new Set(workSeats().concat(Object.keys(S.wait)));
