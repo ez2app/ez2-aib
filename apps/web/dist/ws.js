@@ -13284,6 +13284,7 @@
           const blk = buf.slice(0, i); buf = buf.slice(i + 2);
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk)) {
+            if (/"type":"(message|dm|thread|talk)[._]/.test(blk) && typeof T404 !== 'undefined') T404.clear(); // aeb5c REVIEW-idle-cpu L1:信件 / 私訊有動靜 ⇒ 404 記錄清掉,新串不用等 5 分鐘
             if (/"type":"guide[._]changed"/.test(blk)) guideLoad(true).then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }
             poke();

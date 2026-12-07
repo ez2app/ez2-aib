@@ -6907,4 +6907,13 @@ const shortcutChecks = (async () => {
   tx.refreshTo('shared'); ok(sets === 0, 'reason: tol_replaced_when_same');
   tx.refreshSoon('shared'); tx.S.mode = 'seat_x'; run(200); ok(calls.length === 2, 'reason: tol_after_mode_change ' + calls.length);
 }
+// aeb5c REVIEW-idle-cpu L1(39ac5):串流收到信件 / 私訊 / 串的事件 ⇒ 清 404 記錄;別的事件不清
+{
+  const L = ws.split('\n').find((l) => l.includes('T404.clear(); // aeb5c REVIEW-idle-cpu L1')) || '';
+  const m = /if \(\/(.+?)\/\.test\(blk\) && typeof T404 !== 'undefined'\) T404\.clear\(\);/.exec(L);
+  ok(!!m && ws.indexOf(L) > ws.indexOf('  async function pushLoop'), 'reason: t404_event_not_wired');
+  const re = m ? new RegExp(m[1]) : /$^/;
+  for (const t of ['message.sent', 'message.read', 'dm.task', 'thread.post', 'talk.sent']) ok(re.test('data: {"type":"' + t + '"}'), 'reason: t404_event_misses ' + t);
+  for (const t of ['session.output', 'seat.created', 'guide.changed', 'tree.imported']) ok(!re.test('data: {"type":"' + t + '"}'), 'reason: t404_event_too_wide ' + t);
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
