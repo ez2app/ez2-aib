@@ -50,7 +50,7 @@ new vm.Script(ws, { filename: 'ws.js' }); n++;
 
 // 2. 畫出來的 data-* 按鈕都有人接(點了沒反應 = 死按鈕);只拿來標記 / 給 CSS / 給 tree.js 的另列
 // dqbox / dqcard / dqprog:頂端「等你決定」給 0eed7 驗收腳本的掛點(1a93b 11-20)
-const MARK_ONLY = new Set(['gstep', 'gproj', 'pvid', 'pvtr', 'cls', 'dqbox', 'dqcard', 'dqprog', 'stall', 'rcprun', 'rcpform', 'rcpmsg', 'sendbackwait', 'sendbackmsg', 'trustwait', 'trustmsg', 'movewait', 'movemsg', 'actev', 'seatnow', 'seatnowbox', 'pushbox', 'pushwait', 'pushmsg', 'prform', 'prwait', 'prbody', 'top3', 'ghbox', 'ghpr', 'ghchecks', 'ghrun-out', 'hostate', 'cardaddform', 'caf', 'ghnum']);
+const MARK_ONLY = new Set(['crown', 'gstep', 'gproj', 'pvid', 'pvtr', 'cls', 'dqbox', 'dqcard', 'dqprog', 'stall', 'rcprun', 'rcpform', 'rcpmsg', 'sendbackwait', 'sendbackmsg', 'trustwait', 'trustmsg', 'movewait', 'movemsg', 'actev', 'seatnow', 'seatnowbox', 'pushbox', 'pushwait', 'pushmsg', 'prform', 'prwait', 'prbody', 'top3', 'ghbox', 'ghpr', 'ghchecks', 'ghrun-out', 'hostate', 'cardaddform', 'caf', 'ghnum']);
 const camel = (a) => a.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 const attrs = new Set([...ws.matchAll(/data-([a-z0-9-]+)="/g)].map((m) => m[1]));
 for (const a of attrs) {
@@ -6485,6 +6485,30 @@ const shortcutChecks = (async () => {
   ok(ws.includes("LG = typeof logo === 'function' ? lgLite(logo("), 'reason: lg_lite_wired_seatwin');
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
   ok(css.includes('.lg .lgi.lgbg{background-position:center;background-size:contain;background-repeat:no-repeat;background-origin:content-box;background-clip:content-box}'), 'reason: lg_bg_css_like_img');
+}
+// 5b560 q_9a211f2c:「你」的圓框改冠(樣稿 r16 國王 / 女王);滑過看名字(聯絡人自己那列的 name,沒有就「你」四語);冠款存本機,沒選 = 輪播
+{
+  const a = ws.indexOf("  const YOU_CROWN_KEY = 'aib.you.crown';"), b = ws.indexOf('  function logo(s, size, extra, tipOverride) {', a);
+  ok(a > 0 && b > a, 'reason: crown_missing');
+  const mk = (stored, meName) => { const box = { store: stored == null ? {} : { 'aib.you.crown': stored }, S: { meName } };
+    box.localStorage = { getItem: (k) => (Object.prototype.hasOwnProperty.call(box.store, k) ? box.store[k] : null), setItem: (k, v) => { box.store[k] = String(v); } };
+    vm.createContext(box); vm.runInContext('const S = this.S; const localStorage = this.localStorage; const uiW = (k) => ({ you: "你" })[k] || k;\n' + ws.slice(ws.indexOf('  const esc = '), ws.indexOf('\n', ws.indexOf('  const esc = ')) + 1) + ws.slice(a, b) + '\nthis.youCrown = youCrown; this.youBadge = youBadge;', box); return box; };
+  ok(mk(null, '').youCrown() === 'auto' && mk('king', '').youCrown() === 'king' && mk('queen', '').youCrown() === 'queen' && mk('auto', '').youCrown() === 'auto', 'reason: crown_pick_from_storage');
+  ok(mk('"><script>', '').youCrown() === 'auto' && mk('KING', '').youCrown() === 'auto', 'reason: crown_bad_value_is_auto');
+  const B = mk('queen', ''), h = B.youBadge();
+  ok(h.startsWith('<span class="lg sm you" data-crown="queen" tabindex="0" aria-label="你"><svg class="crn crk"') && h.includes('<svg class="crn crq"') && h.endsWith('<span class="tip">你</span></span>') && !/>你<\/span><\/span>$/.test(h.replace('<span class="tip">你</span>', '')), 'reason: crown_badge_shape ' + h.slice(0, 120));
+  const N = mk(null, '<b>Andy</b>').youBadge();
+  ok(N.includes('aria-label="&lt;b&gt;Andy&lt;/b&gt;"') && N.includes('<span class="tip">&lt;b&gt;Andy&lt;/b&gt;</span>') && !N.includes('<b>'), 'reason: crown_name_escaped');
+  ok(!ws.includes('<span class="lg sm you">你</span>') && (ws.match(/youBadge\(\)/g) || []).length === 6 && ws.includes("const who = mine ? youBadge() : `${logo(sOf(p.from_seat), 'sm')}") && ws.includes("const who = mine ? youBadge() : `${logo(fs, 'sm')}") && ws.includes('<div class="wk in"><span>${youBadge()} ') && ws.includes('<div class="wk in mine"><span>${youBadge()} '), 'reason: crown_four_sites_wired');
+  ok(ws.includes("S.meName = me && typeof me.name === 'string' && me.name.trim() ? me.name.trim().slice(0, 40) : '';"), 'reason: crown_name_from_contacts_self');
+  for (const L of ['zh-TW', 'en', 'ja', 'ko']) { const i = ws.indexOf(L === 'zh-TW' ? "    'zh-TW': { brand:" : `    ${L}: { brand:`); const line = ws.slice(i, ws.indexOf('\n', i)); ok(i > 0 && ['you', 'crown', 'crown_auto', 'crown_king', 'crown_queen'].every((k) => line.includes(` ${k}: '`)), 'reason: crown_words_four_languages ' + L); }
+  ok(ws.includes("crownRow = sub === 'on' && yc ? `<div class=\"hrow ycrown\">") && ws.includes("['auto', 'king', 'queen'].map((k) => `<button type=\"button\" class=\"k sm2\" data-youcrown=\"${k}\" aria-pressed=\"${yc === k}\">") && ws.includes('return tabs + bar + built + extra + crownRow + '), 'reason: crown_theme_row');
+  ok(ws.includes("const ycb = x.closest('button[data-youcrown]'); if (ycb && /^(king|queen|auto)$/.test(ycb.dataset.youcrown)) { S.youCrown = ycb.dataset.youcrown; try { localStorage.setItem(YOU_CROWN_KEY, S.youCrown); } catch (e) {} return render(); }"), 'reason: crown_click_saves');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+  ok(css.includes('.lg.you .crn{position:absolute;') && css.includes('fill:var(--gold);display:none;pointer-events:none}') && css.includes('.lg.you[data-crown="king"] .crn.crk,.lg.you[data-crown="queen"] .crn.crq,.lg.you[data-crown="auto"] .crn{display:block}'), 'reason: crown_css_show_one');
+  ok(css.includes('.lg.you[data-crown="auto"] .crn.crk{animation:youCrK 8s ease-in-out infinite}') && css.includes('.lg.you[data-crown="auto"] .crn.crq{animation:youCrQ 8s ease-in-out infinite}') && css.includes('@keyframes youCrK{0%,42%{opacity:1}50%,92%{opacity:0}100%{opacity:1}}') && css.includes('@keyframes youCrQ{0%,42%{opacity:0}50%,92%{opacity:1}100%{opacity:0}}'), 'reason: crown_css_rotate');
+  ok(css.includes('@media (prefers-reduced-motion:reduce){.lg.you[data-crown="auto"] .crn{animation-duration:16s;animation-timing-function:steps(1,end)}}'), 'reason: crown_css_reduced_motion');
+  ok(!/\.crn\.k\b|\.crn\.q\b|class="crn [kq]"/.test(css + ws), 'reason: crown_class_not_k');
 }
 // 5b560 q_7d4c4f073b44b769(Andy 12-07 同意):席的對話窗收合——它說的每一段是一張卡,最新一段展開、舊的收;席在跑時全收,只留「在跑」那一列;
 // 「最新」在全部列上判(只畫 200 列之前);點開的舊段留著開,新一段進來前一段收回

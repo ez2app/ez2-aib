@@ -204,6 +204,14 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .lg.lit{box-shadow:0 0 0 1.5px var(--green),0 0 6px rgba(34,197,94,.45)}
 .lg.wq{box-shadow:0 0 0 1.5px var(--gold),0 0 6px rgba(245,158,11,.45)}
 .lg.you{background:var(--me);border-color:#2f5688;color:var(--text);font-size:12px;font-weight:700}
+.lg.you .crn{position:absolute;left:50%;top:50%;width:11px;height:8px;margin:-4.5px 0 0 -5.5px;fill:var(--gold);display:none;pointer-events:none}
+.lg.you[data-crown="king"] .crn.crk,.lg.you[data-crown="queen"] .crn.crq,.lg.you[data-crown="auto"] .crn{display:block}
+.lg.you[data-crown="auto"] .crn.crk{animation:youCrK 8s ease-in-out infinite}
+.lg.you[data-crown="auto"] .crn.crq{animation:youCrQ 8s ease-in-out infinite}
+@keyframes youCrK{0%,42%{opacity:1}50%,92%{opacity:0}100%{opacity:1}}
+@keyframes youCrQ{0%,42%{opacity:0}50%,92%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.lg.you[data-crown="auto"] .crn{animation-duration:16s;animation-timing-function:steps(1,end)}}
+.hrow.ycrown .hv{display:flex;gap:4px}
 .tip{position:absolute;top:38px;left:0;background:#000;border:1px solid var(--gold);color:var(--gold2);border-radius:6px;padding:2px 8px;font-size:12px;white-space:nowrap;z-index:5}
 .tip::before{content:"";position:absolute;top:-5px;left:11px;width:8px;height:8px;background:#000;border-left:1px solid var(--gold);border-top:1px solid var(--gold);transform:rotate(45deg)}
 .pp{gap:10px;align-items:center;margin-bottom:36px}
