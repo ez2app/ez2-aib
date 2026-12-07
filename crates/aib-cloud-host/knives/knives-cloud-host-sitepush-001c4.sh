@@ -137,8 +137,8 @@ k site_push_host.rs $'            "-x",\n            "--no-same-owner",' \
   $'            "-x",\n            "--same-owner",' \
   site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
 # SP29 curl reads a .curlrc (H5 / N3)
-k site_push_host.rs $'            "curl",\n            "-q",' \
-  $'            "curl",\n            "-s",' \
+k site_push_host.rs $'        "curl",\n        "-q",' \
+  $'        "curl",\n        "-s",' \
   site_push_host::tests::n3_curl_reads_no_curlrc_and_is_bounded
 # SP30 wp reads a config file (W9)
 k site_push_host.rs $'        "HOME=/nonexistent",\n        "WP_CLI_CONFIG_PATH=/dev/null",' \
@@ -167,8 +167,8 @@ k site_push_host.rs 'const TAR_SECS: u64 = 300;' \
   'const TAR_SECS: u64 = 3000;' \
   site_push_host::tests::host_steps_are_bounded_in_time_and_output
 # SP36 a reload guessed before the A8 readback
-k site_push_host.rs $'        eprintln!("site push: reload not measured yet (A8)");\n        Err(())' \
-  $'        eprintln!("site push: reload not measured yet (A8)");\n        Ok(())' \
+k site_push_host.rs $'            eprintln!("site push: reload not measured yet (A8)");\n            Err(())' \
+  $'            eprintln!("site push: reload not measured yet (A8)");\n            Ok(None)' \
   site_push_host::tests::reload_refuses_until_the_a8_readback
 
 # ---- a site a person must look at takes no more push or undo (afb95 M4; gate and root)
@@ -192,3 +192,29 @@ k site_push_run.rs '        Some(rows) if plan::needs_recovery(&rows) => return 
 k site_push_run.rs '    if plan::needs_recovery(&rows) {' \
   '    if plan::needs_recovery(&rows) && false {' \
   site_push_run::tests::u10_an_older_push_needing_a_person_stops_the_undo_of_the_last
+
+# ---- the reload and the health check, their values filled from the A8 readback (5b560 12-08 (c))
+# SP42 any service name taken
+k site_push_host.rs '    if matches!(s, "apache2" | "lsws") {' \
+  '    if matches!(s, "apache2" | "lsws") || !s.is_empty() {' \
+  site_push_host::tests::a_reload_runs_only_a_listed_service_in_the_site_s_container
+# SP43 the reload runs a name the list refused
+k site_push_host.rs '        Reload::Service(s) if service_ok(s) => {' \
+  '        Reload::Service(s) if service_ok(s) || !s.is_empty() => {' \
+  site_push_host::tests::a_reload_runs_only_a_listed_service_in_the_site_s_container
+# SP44 a PHP version part of three digits taken
+k site_push_host.rs '        p.is_some_and(|p| (1..=2).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))' \
+  '        p.is_some_and(|p| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))' \
+  site_push_host::tests::a_reload_runs_only_a_listed_service_in_the_site_s_container
+# SP45 the service name not ended from systemctl's options
+k site_push_host.rs $'                "reload",\n                "--",\n                s,' \
+  $'                "reload",\n                s,' \
+  site_push_host::tests::a_reload_runs_only_a_listed_service_in_the_site_s_container
+# SP46 https asked of the name, not of the container itself
+k site_push_host.rs '            format!("{}:443:127.0.0.1", job.domain),' \
+  '            format!("{}:443:127.0.0.2", job.domain),' \
+  site_push_host::tests::the_home_page_is_asked_of_the_container_itself_either_way
+# SP47 a value filled without the readback
+k site_push_host.rs 'pub const FRONT: Front = Front::Http;' \
+  'pub const FRONT: Front = Front::Https;' \
+  site_push_host::tests::the_home_page_is_asked_of_the_container_itself_either_way

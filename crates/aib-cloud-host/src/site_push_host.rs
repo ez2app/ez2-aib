@@ -3,11 +3,12 @@
 //!
 //! Every step runs as the site's own user (afb95 R30, N4): `pct exec <ct> -- env -i … runuser -u
 //! <code> -- env -i …`, the host's own environment emptied too. Root inside the container runs
-//! nothing here.
+//! one thing only: `systemctl reload <service>` ([`reload_step`]), which reads and writes no
+//! file of the site.
 //!
-//! UNVERIFIED until the A8 readback of dev.ez2.pm (MEASURE-site-push-ct-readonly r1): the PHP
-//! service to reload (so [`HostPush::reload`] refuses, and no push passes, until it is known),
-//! how the home page answers inside the container, the wp-cli forms, the tools' versions. What a
+//! UNVERIFIED until the A8 readback of dev.ez2.pm (MEASURE-site-push-ct-readonly r2): [`RELOAD`]
+//! (until it is filled every reload refuses and no push passes), [`FRONT`] (how the home page
+//! answers inside the container), the wp-cli forms, the tools' versions. What a
 //! step sees that does not match is a failure, never a guess (5b560 01:4x).
 
 use crate::site_push_run::{Health, PushHost, PushJob, OLD_MAX};
@@ -74,31 +75,122 @@ pub fn as_site(job: &PushJob, cmd: &[&str]) -> Vec<String> {
     v
 }
 
+/// After a push lands, how the site's PHP sees the new files (MEASURE-site-push-ct-readonly r2
+/// §2: services / opcache). UNVERIFIED until the A8 readback of dev.ez2.pm fills [`RELOAD`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reload {
+    /// not read yet: every reload refuses, so no push passes (the package is put back)
+    NotMeasured,
+    /// opcache reads changed files by itself (validate_timestamps on, a short revalidate_freq)
+    NotNeeded,
+    /// `systemctl reload <service>` in the site's container
+    Service(&'static str),
+}
+
+/// Filled from the A8 readback, nothing else: never a guessed service name (5b560 01:4x).
+pub const RELOAD: Reload = Reload::NotMeasured;
+
+/// Which way the home page is asked inside the container (MEASURE r2 §2: home_http /
+/// home_https). UNVERIFIED until the A8 readback fills [`FRONT`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Front {
+    /// `http://127.0.0.1/` with the site's Host
+    Http,
+    /// `https://<domain>/` resolved to 127.0.0.1 (the container's own server; no certificate
+    /// check there: the name is pinned to the container itself)
+    Https,
+}
+
+pub const FRONT: Front = Front::Http;
+
+/// The only service names a reload takes: the PHP-FPM of one PHP version, Apache, OpenLiteSpeed.
+/// Anything else (a name from a wrong edit, `ssh`, a path, an argument) is refused, not run.
+pub fn service_ok(s: &str) -> bool {
+    if matches!(s, "apache2" | "lsws") {
+        return true;
+    }
+    let Some(v) = s.strip_prefix("php").and_then(|r| r.strip_suffix("-fpm")) else {
+        return false;
+    };
+    let mut parts = v.split('.');
+    let num = |p: Option<&str>| {
+        p.is_some_and(|p| (1..=2).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    num(parts.next()) && num(parts.next()) && parts.next().is_none()
+}
+
+/// The reload step for `how`: refused while not measured or for a name outside
+/// [`service_ok`]; nothing to run when not needed; else root's `systemctl reload` in the site's
+/// container, the host's environment emptied. Root runs the service manager only: no file of the
+/// site is read or written by it (afb95 R30).
+pub fn reload_step(how: Reload, job: &PushJob) -> Result<Option<Vec<String>>, ()> {
+    match how {
+        Reload::NotMeasured => {
+            eprintln!("site push: reload not measured yet (A8)");
+            Err(())
+        }
+        Reload::NotNeeded => Ok(None),
+        Reload::Service(s) if service_ok(s) => {
+            let ct = job.vmid.to_string();
+            Ok(Some(owned(&[
+                "pct",
+                "exec",
+                &ct,
+                "--",
+                "env",
+                "-i",
+                HOST_PATH,
+                "LC_ALL=C",
+                "systemctl",
+                "reload",
+                "--",
+                s,
+            ])))
+        }
+        Reload::Service(s) => {
+            eprintln!("site push: reload service {s:?} is not one a reload takes");
+            Err(())
+        }
+    }
+}
+
 /// The home page through the site's own server, as the site's user: the body, then a last line
 /// with the status code. `-q`: no curlrc (afb95 N3).
 pub fn health_argv(job: &PushJob) -> Vec<String> {
-    let host = format!("Host: {}", job.domain);
+    health_argv_for(FRONT, job)
+}
+
+pub fn health_argv_for(front: Front, job: &PushJob) -> Vec<String> {
     let max = PAGE_MAX.to_string();
     let secs = (HEALTH_SECS - 5).to_string();
-    as_site(
-        job,
-        &[
-            "curl",
-            "-q",
-            "-s",
-            "--max-time",
-            &secs,
-            "--max-filesize",
-            &max,
-            "-o",
-            "-",
-            "-w",
-            "\n%{http_code}",
-            "-H",
-            &host,
-            "http://127.0.0.1/",
-        ],
-    )
+    let mut c = owned(&[
+        "curl",
+        "-q",
+        "-s",
+        "--max-time",
+        &secs,
+        "--max-filesize",
+        &max,
+        "-o",
+        "-",
+        "-w",
+        "\n%{http_code}",
+    ]);
+    match front {
+        Front::Http => c.extend([
+            "-H".to_owned(),
+            format!("Host: {}", job.domain),
+            "http://127.0.0.1/".to_owned(),
+        ]),
+        Front::Https => c.extend([
+            "-k".to_owned(),
+            "--resolve".to_owned(),
+            format!("{}:443:127.0.0.1", job.domain),
+            format!("https://{}/", job.domain),
+        ]),
+    }
+    let c: Vec<&str> = c.iter().map(String::as_str).collect();
+    as_site(job, &c)
 }
 
 pub fn free_argv(job: &PushJob) -> Vec<String> {
@@ -282,12 +374,11 @@ impl PushHost for HostPush {
         all(&unpack_argv(job), TAR_SECS, SMALL_MAX, pkg).map(|_| ())
     }
 
-    fn reload(&mut self, _job: &PushJob) -> Result<(), ()> {
-        // UNVERIFIED: which PHP service the site's container runs, and whether its opcache
-        // reads changed files without one, comes from the A8 readback. Until then: no push
-        // passes (the package is put back), never a guessed service name.
-        eprintln!("site push: reload not measured yet (A8)");
-        Err(())
+    fn reload(&mut self, job: &PushJob) -> Result<(), ()> {
+        match reload_step(RELOAD, job)? {
+            None => Ok(()),
+            Some(argv) => all(&argv, STEP_SECS, SMALL_MAX, b"").map(|_| ()),
+        }
     }
 
     fn remove(&mut self, job: &PushJob, files: &[String], whole: bool) -> Result<(), ()> {
@@ -533,7 +624,92 @@ mod tests {
     /// put back.
     #[test]
     fn reload_refuses_until_the_a8_readback() {
+        assert_eq!(RELOAD, Reload::NotMeasured, "reason: reload_not_filled");
         assert!(HostPush.reload(&job()).is_err(), "reason: reload_refused");
+        assert!(
+            reload_step(Reload::NotMeasured, &job()).is_err(),
+            "reason: reload_not_measured"
+        );
+        assert_eq!(
+            reload_step(Reload::NotNeeded, &job()),
+            Ok(None),
+            "reason: reload_not_needed"
+        );
+    }
+
+    /// The reload runs one fixed form, and only for a service name of the short list.
+    #[test]
+    fn a_reload_runs_only_a_listed_service_in_the_site_s_container() {
+        assert_eq!(
+            reload_step(Reload::Service("php8.2-fpm"), &job()),
+            Ok(Some(owned(&[
+                "pct",
+                "exec",
+                "115",
+                "--",
+                "env",
+                "-i",
+                HOST_PATH,
+                "LC_ALL=C",
+                "systemctl",
+                "reload",
+                "--",
+                "php8.2-fpm"
+            ]))),
+            "reason: reload_form"
+        );
+        for s in ["php8.2-fpm", "php7.4-fpm", "php8.10-fpm", "apache2", "lsws"] {
+            assert!(service_ok(s), "reason: reload_listed {s}");
+            assert!(reload_step(Reload::Service(s), &job()).is_ok());
+        }
+        for s in [
+            "",
+            "ssh",
+            "php-fpm",
+            "php8-fpm",
+            "php8.2.1-fpm",
+            "php123.2-fpm",
+            "phpa.b-fpm",
+            "php8.2-fpm ",
+            "--now",
+            "../php8.2-fpm",
+            "php8.2-fpm;reboot",
+            "apache2.service",
+            "nginx",
+        ] {
+            assert!(!service_ok(s), "reason: reload_unlisted {s:?}");
+            assert!(
+                reload_step(Reload::Service(s), &job()).is_err(),
+                "reason: reload_unlisted_refused {s:?}"
+            );
+        }
+    }
+
+    /// Both ways of asking the home page keep the site's name pinned to the container itself.
+    #[test]
+    fn the_home_page_is_asked_of_the_container_itself_either_way() {
+        assert_eq!(FRONT, Front::Http, "reason: front_not_filled");
+        let h = health_argv_for(Front::Http, &job());
+        let c = &h[HEAD.len()..];
+        assert_eq!(
+            c[c.len() - 3..],
+            owned(&["-H", "Host: dev.example.test", "http://127.0.0.1/"]),
+            "reason: front_http"
+        );
+        let s = health_argv_for(Front::Https, &job());
+        let c = &s[HEAD.len()..];
+        assert_eq!(c[..2], owned(&["curl", "-q"]), "reason: front_https_q");
+        assert_eq!(
+            c[c.len() - 4..],
+            owned(&[
+                "-k",
+                "--resolve",
+                "dev.example.test:443:127.0.0.1",
+                "https://dev.example.test/"
+            ]),
+            "reason: front_https_pinned"
+        );
+        assert_eq!(h, health_argv(&job()), "reason: front_default");
     }
 
     #[test]
