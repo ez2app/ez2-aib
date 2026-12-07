@@ -15,3 +15,7 @@ k clearTimeout\(TOL.t\)\;\ TOL.t\ =\ setTimeout\( refreshTo\(kind\)\;\ TOL.t\ =\
 k if\ \(o.outerHTML\ !==\ h\)\ o.outerHTML\ =\ h\; o.outerHTML\ =\ h\;
 # K4 換了對話還照算
 k if\ \(S.mode\ ===\ kind\)\ refreshTo\(kind\)\; refreshTo\(kind\)\;
+# K5 按鍵送出看舊的送出鈕(aeb5c REVIEW-idle-cpu-4a2178deae L1)
+k const\ go\ =\ \(\)\ =\>\ \{\ if\ \(TOL.t\ \&\&\ \(S.mode\ ===\ \'shared\'\ \|\|\ S.mode\ ===\ \'node\'\)\)\ \{\ clearTimeout\(TOL.t\)\;\ TOL.t\ =\ 0\;\ refreshTo\(S.mode\)\;\ \}\ const\ b const\ go\ =\ \(\)\ =\>\ \{\ const\ b
+# K6 計時器跑完不歸零(之後每次按鍵送出都多算一次)
+k TOL.t\ =\ setTimeout\(\(\)\ =\>\ \{\ TOL.t\ =\ 0\;\ if TOL.t\ =\ setTimeout\(\(\)\ =\>\ \{\ if
