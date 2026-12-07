@@ -38,6 +38,9 @@ pub struct Package {
     pub bytes: Vec<u8>,
     /// the files in it (`<slug>/…`), sorted
     pub files: Vec<String>,
+    /// each file with the SHA-256 of its bytes in the package (the last entry of a name wins, as
+    /// tar -x leaves it), sorted: what must be on the site after the unpack
+    pub sums: Vec<(String, String)>,
 }
 
 fn sha_hex(b: &[u8]) -> String {
@@ -167,6 +170,14 @@ pub fn check(at: &WorkPlace, st: Stage, op: &str) -> Result<(PushJob, Package), 
         .collect();
     files.sort();
     files.dedup();
+    let sums: Vec<(String, String)> = r
+        .entries
+        .iter()
+        .filter(|e| !e.dir)
+        .map(|e| (e.path.clone(), sha_hex(&bytes[e.start..e.start + e.len])))
+        .collect::<std::collections::BTreeMap<_, _>>()
+        .into_iter()
+        .collect();
     let job = PushJob {
         gate_tenant: gate_tenant.to_owned(),
         tenant,
@@ -180,7 +191,7 @@ pub fn check(at: &WorkPlace, st: Stage, op: &str) -> Result<(PushJob, Package), 
         pkg_sha256: sha.to_owned(),
         pkg_bytes: size,
     };
-    Ok((job, Package { bytes, files }))
+    Ok((job, Package { bytes, files, sums }))
 }
 
 /// The site's home page as the host reads it inside the container.
@@ -427,9 +438,11 @@ pub fn push(
         // afb95 N5: the old files the package does not have stay, and are said
         kept: old_names.len() - (pkg.files.len() - added.len()),
     };
-    // 7–9. unpack, reload, look again
+    // 7–9. unpack, read every package file back as it landed (5b560 01:4x: what is seen is
+    // checked, not assumed), reload, look again
     let wrote = host.unpack(job, &pkg.bytes).is_ok();
-    let passed = wrote && host.reload(job).is_ok() && matches!(host.health(job), Ok(Health::Ok));
+    let landed = wrote && landed(host, job, pkg);
+    let passed = landed && host.reload(job).is_ok() && matches!(host.health(job), Ok(Health::Ok));
     let at = ledger_time(now);
     let ledger = |st: &str| format!("push {push_id} {at} {} {} {st}\n", job.kind, job.slug);
     if passed {
@@ -456,7 +469,21 @@ pub fn push(
     if !wrote {
         return Done::Failed("unavailable");
     }
+    if !landed {
+        return Done::Failed("push_unpack_mismatch");
+    }
     Done::Succeeded(result(job, push_id, &counts, "restored"))
+}
+
+/// Every file of the package is on the site with the package's bytes.
+fn landed(host: &mut dyn PushHost, job: &PushJob, pkg: &Package) -> bool {
+    let Ok(Some(out)) = host.files(job) else {
+        return false;
+    };
+    let Ok(now) = sums(&out, &job.slug) else {
+        return false;
+    };
+    pkg.sums.iter().all(|f| now.binary_search(f).is_ok())
 }
 
 /// What a push found and did, for its result lines.
@@ -690,6 +717,7 @@ mod tests {
             p.files,
             ["shop-tools/inc/new.php", "shop-tools/shop-tools.php"]
         );
+        assert_eq!(p.sums, package().sums, "reason: pkg_sums");
     }
 
     #[test]
@@ -802,6 +830,8 @@ mod tests {
         writes: usize,
         /// bytes the old folder's tar comes to (0: the three bytes `old`)
         old_bytes: u64,
+        /// the unpack lands one file with other bytes than the package's
+        bad_unpack: bool,
     }
 
     /// What `sha256sum -z` prints for the folder.
@@ -858,6 +888,12 @@ mod tests {
             for e in r.entries.iter().filter(|e| !e.dir) {
                 m.insert(e.path.clone(), pkg[e.start..e.start + e.len].to_vec());
             }
+            if self.bad_unpack {
+                m.insert(
+                    "shop-tools/shop-tools.php".into(),
+                    b"<?php // other".to_vec(),
+                );
+            }
             Ok(())
         }
         fn reload(&mut self, _: &PushJob) -> Result<(), ()> {
@@ -910,6 +946,13 @@ mod tests {
             files: vec![
                 "shop-tools/inc/new.php".into(),
                 "shop-tools/shop-tools.php".into(),
+            ],
+            sums: vec![
+                ("shop-tools/inc/new.php".into(), sha_hex(b"<?php // new\n")),
+                (
+                    "shop-tools/shop-tools.php".into(),
+                    sha_hex(b"<?php // v2\n"),
+                ),
             ],
         }
     }
@@ -1015,6 +1058,34 @@ mod tests {
         // (W5b: a new folder only half removed is caught by the read-back above)
         assert_eq!(h.site, None);
         assert!(!h.steps.iter().any(|s| s == "save_old" || s == "put_back"));
+    }
+
+    #[test]
+    fn w11_a_package_that_does_not_land_as_sent_is_put_back() {
+        let dd = dirs();
+        let mut h = Fake {
+            site: old_site(),
+            free: 1 << 20,
+            bad_unpack: true,
+            ..Fake::default()
+        };
+        let done = push(
+            &mut h,
+            &dd.0.join("state"),
+            &job(false),
+            &package(),
+            PID,
+            t0(),
+        );
+        assert_eq!(
+            done,
+            Done::Failed("push_unpack_mismatch"),
+            "reason: w11_landed"
+        );
+        assert_eq!(h.site, old_site(), "reason: w11_put_back");
+        assert!(ledger(&dd.0).ends_with(" restored\n"));
+        // the health check is not even asked: what landed is wrong already
+        assert_eq!(h.steps.iter().filter(|s| *s == "health").count(), 1);
     }
 
     #[test]

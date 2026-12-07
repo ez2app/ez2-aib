@@ -467,13 +467,31 @@ pub(crate) fn run_capture_tail(
 /// closes it): for what must never be in an argument list, such as a password. More than
 /// `max_bytes` of output is a failure, not a cut answer: a program that says more than it
 /// should is not believed.
-#[allow(clippy::disallowed_methods)] // the same short poll as wait_with_timeout
 pub(crate) fn run_bounded_input(
     cmd: &mut Command,
     timeout: Duration,
     max_bytes: usize,
     input: &[u8],
 ) -> Result<String, String> {
+    match run_bytes_input(cmd, timeout, max_bytes, input)? {
+        (_, true) => Err(format!(
+            "{:?}: more than {max_bytes} bytes of output",
+            cmd.get_program()
+        )),
+        (buf, false) => Ok(String::from_utf8_lossy(&buf).into_owned()),
+    }
+}
+
+/// [`run_bounded_input`] for bytes (a tar on standard input and output, 001c4 site push): the
+/// first `max_bytes` of the output and whether the child had more (its whole group is then
+/// killed and its exit not read). The time running out, or an exit other than 0, is an error.
+#[allow(clippy::disallowed_methods)] // the same short poll as wait_with_timeout
+pub(crate) fn run_bytes_input(
+    cmd: &mut Command,
+    timeout: Duration,
+    max_bytes: usize,
+    input: &[u8],
+) -> Result<(Vec<u8>, bool), String> {
     let mut child = own_group(cmd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -504,7 +522,7 @@ pub(crate) fn run_bounded_input(
     let t0 = Instant::now();
     while !reader.is_finished() && t0.elapsed() <= timeout {
         // E11: a long step (an install, an import) still says it is alive
-        crate::opstop::tick(); // E11: run_bounded_input
+        crate::opstop::tick(); // E11: run_bounded_input / run_bytes_input
         std::thread::sleep(Duration::from_millis(20));
     }
     let finished = reader.is_finished();
@@ -518,11 +536,10 @@ pub(crate) fn run_bounded_input(
         let _ = child.kill();
         let _ = child.wait();
         drop(writer);
-        return Err(if finished {
-            format!("{program}: more than {max_bytes} bytes of output")
-        } else {
-            format!("{program}: timeout")
-        });
+        if !finished {
+            return Err(format!("{program}: timeout"));
+        }
+        return Ok((buf, true));
     }
     let left = timeout.saturating_sub(t0.elapsed());
     let status = wait_with_timeout(&mut child, left).map_err(|e| format!("{program}: {e}"))?;
@@ -531,7 +548,7 @@ pub(crate) fn run_bounded_input(
     if !status.success() {
         return Err(format!("{program} exited {status}"));
     }
-    Ok(String::from_utf8_lossy(&buf).into_owned())
+    Ok((buf, false))
 }
 
 // ---------------------------------------------------------------- container namespaces
