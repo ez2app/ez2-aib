@@ -527,7 +527,10 @@ fn ledger_add(dir: &Path, line: &str) -> std::io::Result<()> {
 fn ledger_set_last(dir: &Path, push_id: &str, state: &str) -> std::io::Result<()> {
     let bad = || std::io::Error::other("ledger is not root's");
     let mut rows = plan::ledger_rows(&ledger_text(dir)?).ok_or_else(bad)?;
-    let last = rows.last_mut().filter(|r| r.push_id == push_id).ok_or_else(bad)?;
+    let last = rows
+        .last_mut()
+        .filter(|r| r.push_id == push_id)
+        .ok_or_else(bad)?;
     state.clone_into(&mut last.state);
     let t: String = rows.iter().map(plan::Row::line).collect();
     crate::site_operation_worker::replace(dir, LEDGER, &t, 0o644)
@@ -634,7 +637,10 @@ pub fn undo(host: &mut dyn PushHost, state: &Path, u: &UndoJob) -> Done {
         ("site_code", job.code.clone()),
         ("push_id", u.push_id.clone()),
         ("files_removed", added.len().to_string()),
-        ("files_put_back", old.as_ref().map_or(0, Vec::len).to_string()),
+        (
+            "files_put_back",
+            old.as_ref().map_or(0, Vec::len).to_string(),
+        ),
         ("check", "undone".into()),
     ])
 }
@@ -1718,7 +1724,14 @@ mod tests {
         // a later push stands on top: the earlier one is not the last
         let dd = dirs();
         let mut h = pushed(&dd.0, old_site());
-        let done = push(&mut h, &dd.0.join("state"), &job(false), &package(), PID2, t0() + 60);
+        let done = push(
+            &mut h,
+            &dd.0.join("state"),
+            &job(false),
+            &package(),
+            PID2,
+            t0() + 60,
+        );
         assert_eq!(line(&done, "check"), "ok");
         h.steps.clear();
         let before = h.site.clone();
@@ -1748,7 +1761,14 @@ mod tests {
             after: vec![Health::Broken],
             ..Fake::default()
         };
-        let done = push(&mut h, &dd.0.join("state"), &job(false), &package(), PID, t0());
+        let done = push(
+            &mut h,
+            &dd.0.join("state"),
+            &job(false),
+            &package(),
+            PID,
+            t0(),
+        );
         assert_eq!(line(&done, "check"), "restored");
         h.steps.clear();
         let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
