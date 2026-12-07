@@ -1010,6 +1010,18 @@ pub struct Place<'a> {
     pub state: &'a Path,
     pub rule: TableRule,
     pub serials: Serials<'a>,
+    /// the push stage and the run's input (`site-push-put`, IFACE-site-push r1); `None` ⇒ refused
+    pub push: Option<Push<'a>>,
+}
+
+/// What `site-push-put` needs besides the site-op place: the gate account's stage, root's v2
+/// switch (IFACE r1 §5: `/etc/ez2/site-ops-v2-enabled`, never an aibd constant) and the bytes
+/// that follow the command (the SSH channel's stdin on the host).
+#[derive(Clone, Copy)]
+pub struct Push<'a> {
+    pub stage: crate::site_push_stage::Stage<'a>,
+    pub enabled: &'a Path,
+    pub input: &'a std::cell::RefCell<dyn std::io::Read + 'a>,
 }
 
 /// One run with its audit (3e53b M1) and the serial rule (design 3pass §2, D): no certificate or no
@@ -1079,6 +1091,7 @@ fn is_site_op(command: &str) -> bool {
         "site-apply ",
         "site-op-status ",
         "site-dns-check ",
+        "site-push-put ",
     ]
     .iter()
     .any(|p| command.starts_with(p))
@@ -1101,6 +1114,7 @@ fn site_op(
         Some(&"site-plan") => "site-plan",
         Some(&"site-apply") => "site-apply",
         Some(&"site-dns-check") => "site-dns-check",
+        Some(&"site-push-put") => "site-push-put",
         _ => "site-op-status",
     };
     let refuse = || {
@@ -1169,6 +1183,31 @@ fn site_op(
             }
         }
         (None, ["site-op-status", op]) => d::status(place, &tenant, op, now),
+        // IFACE-site-push r1 §1: the package follows on stdin; every refusal names its word
+        (None, ["site-push-put", code, sha256, size]) => {
+            let Some(push) = at.push else {
+                return refuse();
+            };
+            let open = (place.read_policy)(push.enabled, place.root_uid, 64).is_some();
+            let Ok(mut input) = push.input.try_borrow_mut() else {
+                return refuse();
+            };
+            match crate::site_push_stage::gate_put(
+                push.stage,
+                open,
+                &tenant.sites.iter().map(|(c, _)| *c).collect::<Vec<_>>(),
+                customer,
+                [code, sha256, size],
+                &mut *input,
+                now,
+            ) {
+                Err(code) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                Ok(out) => Ok(out),
+            }
+        }
         (None, ["site-dns-check", domain]) => {
             match d::dns_check(place, &tenant, domain, now, &d::DoH) {
                 Err(Some(code)) => {
@@ -2860,6 +2899,11 @@ mod tests {
         );
         assert!(is_site_op("site-apply {}"), "reason: apply_routes");
         assert!(is_site_op("site-op-status x"), "reason: status_routes");
+        assert!(is_site_op("site-push-put a b 1"), "reason: push_put_routes");
+        assert!(
+            !is_site_op("site-push-putx a b 1"),
+            "reason: push_put_needs_space"
+        );
         assert!(
             !is_site_op("site-planx create a"),
             "reason: prefix_needs_space"
@@ -2870,6 +2914,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -2889,6 +2934,7 @@ mod tests {
                 "site-plan create a.sonar-inc.dev",
                 "site-apply {}",
                 "site-op-status x",
+                "site-push-put cdefghij 00 1",
             ] {
                 let (out, rc, audit) = site_op("jiangneng", role, c, serial, at, c.len());
                 assert_eq!(
@@ -2912,6 +2958,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -3022,6 +3069,7 @@ mod tests {
         let p = d2.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -3197,6 +3245,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -3281,6 +3330,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,

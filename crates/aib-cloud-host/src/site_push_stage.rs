@@ -22,6 +22,9 @@ use sha2::{Digest, Sha256};
 
 /// The gate account's stage (0700), one folder a tenant.
 pub const STAGE: &str = "/var/lib/ez2-host-gate/push-stage";
+/// Root's switch for the v2 actions (IFACE r1 §5, r26 §4 1b L4): there ⇒ open; a signed sheet puts
+/// it after the push receipts; never a constant in aibd.
+pub const ENABLED_FILE: &str = "/etc/ez2/site-ops-v2-enabled";
 /// One package at most (aibd site_seat.rs: 64 MiB).
 pub const MAX_PKG: u64 = 64 * 1024 * 1024;
 /// What one tenant may have staged at once.
@@ -257,6 +260,51 @@ pub fn put(
         "put_id {id}\nsha256 {sha256}\nsize {size}\nexpires_at {}\n",
         staged.expires_at
     ))
+}
+
+/// Every refusal word a push answers (IFACE r1 §1 plus push_put_bad / push_stage_bad): the gate
+/// prints `gate_refused` and `code <word>`; aibd's GATE_CODES reads
+/// fixtures/site-ops/push-refusals.txt, which a test keeps equal to this list.
+pub const REFUSALS: [&str; 18] = [
+    "push_ops_closed",
+    "site_not_yours",
+    "push_put_bad",
+    "push_stage_bad",
+    "push_too_big",
+    "push_size_mismatch",
+    "push_sha_mismatch",
+    "push_put_busy",
+    "push_stage_full",
+    "push_put_unknown",
+    "push_slug_bad",
+    "push_kind_bad",
+    "push_live_refused",
+    "push_site_broken",
+    "push_disk_low",
+    "push_pkg_bad",
+    "push_id_unknown",
+    "push_not_latest",
+];
+
+/// `site-push-put <code> <sha256> <size>` as the gate runs it: closed unless root's switch is
+/// there (`open`), only one of the tenant's own sites, then [`put`].
+pub fn gate_put(
+    at: Stage,
+    open: bool,
+    sites: &[&str],
+    tenant: &str,
+    words: [&str; 3],
+    input: &mut dyn Read,
+    now: u64,
+) -> Result<String, &'static str> {
+    let [code, sha256, size] = words;
+    if !open {
+        return Err("push_ops_closed");
+    }
+    if !sites.contains(&code) {
+        return Err("site_not_yours");
+    }
+    put(at, tenant, code, sha256, size, input, now)
 }
 
 /// Exactly `size` bytes, then the end of input; their hash must be `sha256`.
@@ -600,5 +648,85 @@ mod tests {
         );
         std::fs::set_permissions(&stage, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(put_bytes(&stage, "t", b"a", b"a", 1).is_ok());
+    }
+
+    /// IFACE r1: the gate's put answer as aibd reads it (put id pinned to `55`×16) and the closed
+    /// list of refusal words; the gate moves first, aibd follows these files.
+    #[test]
+    fn put_answer_and_refusal_words_are_the_shared_fixtures() {
+        let (_s, stage) = scratch();
+        let at = Stage {
+            dir: &stage,
+            uid: me(),
+        };
+        let pkg = b"PK\x03\x04 fixture";
+        let words = ["cdefghij", &sha(pkg), &pkg.len().to_string()];
+        let a = gate_put(
+            at,
+            true,
+            &["cdefghij"],
+            "jiangneng",
+            [words[0], words[1], words[2]],
+            &mut &pkg[..],
+            NOW,
+        )
+        .unwrap();
+        let pinned = a.replacen(&id_of(&a), &"55".repeat(16), 1);
+        assert_eq!(
+            pinned,
+            include_str!("../fixtures/site-ops/put-ok.txt"),
+            "reason: fixture_put_ok"
+        );
+        let listed: Vec<&str> = include_str!("../fixtures/site-ops/push-refusals.txt")
+            .lines()
+            .collect();
+        assert_eq!(listed, REFUSALS, "reason: fixture_push_refusals");
+    }
+
+    /// Closed until root's switch is there; only the tenant's own sites; each with its good
+    /// neighbour.
+    #[test]
+    fn put_is_closed_without_the_switch_and_only_for_own_sites() {
+        let (_s, stage) = scratch();
+        let at = Stage {
+            dir: &stage,
+            uid: me(),
+        };
+        let h = sha(b"x");
+        let go = |open: bool, code: &str| {
+            gate_put(
+                at,
+                open,
+                &["cdefghij", "klmnopqr"],
+                "t",
+                [code, &h, "1"],
+                &mut &b"x"[..],
+                NOW,
+            )
+        };
+        assert_eq!(
+            go(false, "cdefghij"),
+            Err("push_ops_closed"),
+            "reason: put_closed"
+        );
+        assert_eq!(
+            go(true, "stuvwxyz"),
+            Err("site_not_yours"),
+            "reason: put_other_site"
+        );
+        assert!(go(true, "klmnopqr").is_ok(), "reason: put_own_site");
+        for w in [
+            "push_ops_closed",
+            "site_not_yours",
+            "push_put_bad",
+            "push_stage_bad",
+            "push_too_big",
+            "push_size_mismatch",
+            "push_sha_mismatch",
+            "push_put_busy",
+            "push_stage_full",
+        ] {
+            assert!(REFUSALS.contains(&w), "reason: refusal_unlisted {w}");
+        }
     }
 }
