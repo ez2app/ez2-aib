@@ -27,6 +27,9 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
   `site_push_plan::ledger_rows` and the gate route test.
 - `result-push-succeeded.txt` / `result-push-undo-succeeded.txt`: root's result file for a v2 push
   (`check ok`; `check restored` has the same lines) and for its undo (`files_removed` = the files
-  the push added, `files_put_back` = the old folder's files read back, `check undone`), written by
-  the `site_push_run` worker tests (push id pinned to `44`×16). A failure is `failed` + `code`, a
-  read-back that does not match `needs_recovery` + `code push_restore_failed`, as for v1.
+  the push added, `files_put_back` = the old folder's files read back, `reload ok` / `not_ready`
+  (a refused reload is said, not a failed undo; afb95 N1), `check undone`), written by the
+  `site_push_run` worker tests (push id pinned to `44`×16). A failure is `failed` + `code`; a
+  read-back that does not match is `needs_recovery` + `code push_restore_failed`, or
+  `push_undo_extra_files` when every old file is back but the plugin left new files in its folder
+  (afb95 N2: a person looks).

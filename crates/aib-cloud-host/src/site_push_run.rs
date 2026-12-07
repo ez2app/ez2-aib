@@ -391,8 +391,9 @@ fn keep_read(keep: &Path, name: &str) -> Option<Vec<u8>> {
         return None;
     }
     let mut b = Vec::new();
-    f.take(OLD_MAX).read_to_end(&mut b).ok()?;
-    Some(b)
+    // afb95 M1: longer than root ever writes is refused, never read in part
+    f.take(OLD_MAX + 1).read_to_end(&mut b).ok()?;
+    (b.len() as u64 <= OLD_MAX).then_some(b)
 }
 
 /// What a push kept for its undo: the files it added, and the old folder's sums (`None`: the
@@ -619,20 +620,49 @@ pub fn undo(host: &mut dyn PushHost, state: &Path, u: &UndoJob) -> Done {
     let Some((added, old)) = kept(&keep, &job.slug) else {
         return Done::Failed("unavailable");
     };
-    let back = host.remove(job, &added, old.is_none()).is_ok()
-        && (old.is_none() || host.put_back(job, &keep.join("old.tar")).is_ok())
-        && match host.files(job) {
-            Ok(None) => old.is_none(),
-            Ok(Some(out)) => sums(&out, &job.slug).ok() == old,
-            Err(()) => false,
-        };
-    if !back {
+    let back = if !(host.remove(job, &added, old.is_none()).is_ok()
+        && (old.is_none() || host.put_back(job, &keep.join("old.tar")).is_ok()))
+    {
+        Back::Differs
+    } else {
+        match host.files(job) {
+            Ok(None) => Back::from(old.is_none()),
+            Ok(Some(out)) => match sums(&out, &job.slug) {
+                Ok(now) if Some(&now) == old.as_ref() => Back::Same,
+                // afb95 N2: every old file back as it was, and more besides: files the
+                // plugin wrote into its own folder after the push; a person looks
+                Ok(now)
+                    if old
+                        .as_ref()
+                        .is_some_and(|o| o.iter().all(|f| now.contains(f))) =>
+                {
+                    Back::Extra
+                }
+                _ => Back::Differs,
+            },
+            Err(()) => Back::Differs,
+        }
+    };
+    if back != Back::Same {
         let _ = ledger_set_last(&dir, &u.push_id, "needs_recovery");
-        return Done::NeedsRecovery("push_restore_failed");
+        prune(&dir);
+        return Done::NeedsRecovery(if back == Back::Extra {
+            "push_undo_extra_files"
+        } else {
+            "push_restore_failed"
+        });
     }
     if ledger_set_last(&dir, &u.push_id, "undone").is_err() {
         return Done::NeedsRecovery("unavailable");
     }
+    prune(&dir);
+    // afb95 N1: the old files compiled again; a reload refused (until the A8 readback) is said,
+    // not an undo failed
+    let reload = if host.reload(job).is_ok() {
+        "ok"
+    } else {
+        "not_ready"
+    };
     Done::Succeeded(vec![
         ("site_code", job.code.clone()),
         ("push_id", u.push_id.clone()),
@@ -641,8 +671,60 @@ pub fn undo(host: &mut dyn PushHost, state: &Path, u: &UndoJob) -> Done {
             "files_put_back",
             old.as_ref().map_or(0, Vec::len).to_string(),
         ),
+        ("reload", reload.into()),
         ("check", "undone".into()),
     ])
+}
+
+/// What an undo read back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Back {
+    Same,
+    /// every old file as it was, and files the old folder did not have
+    Extra,
+    Differs,
+}
+
+impl From<bool> for Back {
+    fn from(same: bool) -> Self {
+        if same {
+            Back::Same
+        } else {
+            Back::Differs
+        }
+    }
+}
+
+/// afb95 M2: root keeps only what an undo can still use: the keep folder of the ledger's last
+/// push while it stands, and of every push a person must look at (`needs_recovery`). Called
+/// under the site's lock after the ledger is written; a folder it cannot read leaves all.
+fn prune(dir: &Path) {
+    let Some(rows) = ledger_text(dir).ok().and_then(|t| plan::ledger_rows(&t)) else {
+        return;
+    };
+    let last = rows.last().map(|r| r.push_id.as_str());
+    let wanted = |id: &str| {
+        rows.iter().any(|r| {
+            r.push_id == id
+                && (r.state == "needs_recovery" || (r.state == "applied" && Some(id) == last))
+        })
+    };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let name = e.file_name();
+        let Some(id) = name.to_str() else { continue };
+        let is_id = id.len() == 32
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        // root's own folders only: never a link, never the ledger or the lock
+        let is_dir = std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_dir());
+        if is_id && is_dir && !wanted(id) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 /// The steps in the container (design §2 steps 4–11), after [`check`]. `state` is root's host
@@ -752,6 +834,7 @@ pub fn push(
         if ledger_add(&dir, &ledger("applied")).is_err() {
             return Done::NeedsRecovery("unavailable");
         }
+        prune(&dir);
         return Done::Succeeded(result(job, push_id, &counts, "ok"));
     }
     // 10. put the old files back and read them again
@@ -764,11 +847,13 @@ pub fn push(
         };
     if !back {
         let _ = ledger_add(&dir, &ledger("needs_recovery"));
+        prune(&dir);
         return Done::NeedsRecovery("push_restore_failed");
     }
     if ledger_add(&dir, &ledger("restored")).is_err() {
         return Done::NeedsRecovery("unavailable");
     }
+    prune(&dir);
     if !wrote {
         return Done::Failed("unavailable");
     }
@@ -1137,6 +1222,8 @@ mod tests {
         old_bytes: u64,
         /// the unpack lands one file with other bytes than the package's
         bad_unpack: bool,
+        /// reload refused (as on the host until the A8 readback)
+        no_reload: bool,
     }
 
     /// What `sha256sum -z` prints for the folder.
@@ -1202,6 +1289,9 @@ mod tests {
             Ok(())
         }
         fn reload(&mut self, _: &PushJob) -> Result<(), ()> {
+            if self.no_reload {
+                return Err(());
+            }
             Ok(())
         }
         fn remove(&mut self, _: &PushJob, files: &[String], whole: bool) -> Result<(), ()> {
@@ -1222,11 +1312,13 @@ mod tests {
             if self.old_bytes == 0 {
                 assert_eq!(b, b"old");
             }
-            let mut m = self.saved.clone().ok_or(())?;
+            // tar -x writes the old files over what is there and leaves the rest
+            let saved = self.saved.clone().ok_or(())?;
+            let m = self.site.get_or_insert_with(Default::default);
+            m.extend(saved);
             if self.bad_put_back {
                 m.insert("shop-tools/shop-tools.php".into(), b"half".to_vec());
             }
-            self.site = Some(m);
             Ok(())
         }
     }
@@ -1691,10 +1783,16 @@ mod tests {
         assert_eq!(line(&done, "files_put_back"), "2", "reason: u1_put_back_n");
         assert_eq!(h.site, old_site(), "reason: u1_site");
         assert_eq!(h.steps, ["remove 1 false", "put_back"], "reason: u1_steps");
+        assert_eq!(line(&done, "reload"), "ok", "reason: u1_reload");
         assert_eq!(
             ledger(&dd.0),
             format!("push {PID} {AT0} plugin shop-tools undone\n"),
             "reason: u1_ledger"
+        );
+        // afb95 M2: an undone push's keep folder goes
+        assert!(
+            !dd.0.join("state/site-pushes/abcdefgh").join(PID).exists(),
+            "reason: u1_keep_pruned"
         );
         // the gate reads the ledger where root writes it
         assert_eq!(
@@ -1828,6 +1926,136 @@ mod tests {
             package().sums,
             "reason: u5_added_kept"
         );
+    }
+
+    #[test]
+    fn u7_a_keep_file_longer_than_root_writes_is_refused_not_cut() {
+        // afb95 M1, both ways: exactly OLD_MAX is read whole, one byte more is refused
+        for (extra, ok, why) in [(0u64, true, "u7_at_max"), (1, false, "u7_over_max")] {
+            let dd = dirs();
+            let mut h = pushed(&dd.0, old_site());
+            let keep = dd.0.join("state/site-pushes/abcdefgh").join(PID);
+            let mut b = std::fs::read(keep.join(ADDED)).unwrap();
+            // one more record whose name fills the file to OLD_MAX (+ extra)
+            let rec = 64 + 2 + 1 + "shop-tools/".len() as u64;
+            let pad = OLD_MAX + extra - b.len() as u64 - rec;
+            b.extend_from_slice(&format!("{}  shop-tools/", "0".repeat(64)).into_bytes());
+            b.resize(b.len() + pad as usize, b'a');
+            b.push(0);
+            assert_eq!(b.len() as u64, OLD_MAX + extra);
+            std::fs::remove_file(keep.join(ADDED)).unwrap();
+            write(&keep.join(ADDED), &b, 0o600);
+            let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+            if ok {
+                assert_eq!(line(&got, "check"), "undone", "reason: {why}");
+                assert_eq!(line(&got, "files_removed"), "2");
+            } else {
+                assert_eq!(got, Done::Failed("unavailable"), "reason: {why}");
+                assert!(h.steps.is_empty(), "reason: {why}_untouched");
+            }
+        }
+    }
+
+    #[test]
+    fn u8_root_keeps_only_the_folders_an_undo_or_a_person_can_use() {
+        let dd = dirs();
+        let pushes = dd.0.join("state/site-pushes/abcdefgh");
+        let mut h = pushed(&dd.0, old_site());
+        let done = push(
+            &mut h,
+            &dd.0.join("state"),
+            &job(false),
+            &package(),
+            PID2,
+            t0() + 60,
+        );
+        assert_eq!(line(&done, "check"), "ok");
+        assert!(!pushes.join(PID).exists(), "reason: u8_older_pruned");
+        assert!(pushes.join(PID2).is_dir(), "reason: u8_last_kept");
+        // a push that needs a person keeps its folder through later pushes
+        let pid3 = "33333333333333333333333333333333";
+        // (the first look is before the push: the site is fine then)
+        h.after = vec![Health::Ok, Health::Broken];
+        h.bad_put_back = true;
+        let done = push(
+            &mut h,
+            &dd.0.join("state"),
+            &job(false),
+            &package(),
+            pid3,
+            t0() + 120,
+        );
+        assert_eq!(done, Done::NeedsRecovery("push_restore_failed"));
+        h.bad_put_back = false;
+        let pid4 = "44444444444444444444444444444444";
+        let done = push(
+            &mut h,
+            &dd.0.join("state"),
+            &job(false),
+            &package(),
+            pid4,
+            t0() + 180,
+        );
+        assert_eq!(line(&done, "check"), "ok");
+        assert!(pushes.join(pid3).is_dir(), "reason: u8_recovery_kept");
+        assert!(pushes.join(pid4).is_dir());
+        assert!(!pushes.join(PID2).exists(), "reason: u8_not_last_pruned");
+        // a push put back by itself keeps nothing
+        let dd = dirs();
+        let mut h = Fake {
+            site: old_site(),
+            free: 1 << 20,
+            after: vec![Health::Broken],
+            ..Fake::default()
+        };
+        let done = push(
+            &mut h,
+            &dd.0.join("state"),
+            &job(false),
+            &package(),
+            PID,
+            t0(),
+        );
+        assert_eq!(line(&done, "check"), "restored");
+        assert!(
+            !dd.0.join("state/site-pushes/abcdefgh").join(PID).exists(),
+            "reason: u8_restored_pruned"
+        );
+        // the ledger and the lock stay
+        assert!(dd.0.join("state/site-pushes/abcdefgh/ledger").is_file());
+    }
+
+    #[test]
+    fn u9_files_the_plugin_wrote_after_the_push_are_said_and_a_refused_reload_is_not_a_failure() {
+        // afb95 N2: every old file back, and a cache file the plugin made: a person looks
+        let dd = dirs();
+        let mut h = pushed(&dd.0, old_site());
+        h.site
+            .as_mut()
+            .unwrap()
+            .insert("shop-tools/cache/x.tmp".into(), b"c".to_vec());
+        let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+        assert_eq!(
+            got,
+            Done::NeedsRecovery("push_undo_extra_files"),
+            "reason: u9_extra"
+        );
+        assert!(ledger(&dd.0).ends_with(" needs_recovery\n"));
+        assert!(
+            dd.0.join("state/site-pushes/abcdefgh").join(PID).is_dir(),
+            "reason: u9_recovery_kept"
+        );
+        // afb95 N1: the host refuses the reload (before the A8 readback): still undone, said
+        let dd = dirs();
+        let mut h = pushed(&dd.0, old_site());
+        h.no_reload = true;
+        let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+        assert_eq!(
+            line(&got, "check"),
+            "undone",
+            "reason: u9_reload_not_failure"
+        );
+        assert_eq!(line(&got, "reload"), "not_ready", "reason: u9_reload_said");
     }
 
     /// The gate's side of an undo by hand: the plan the gate made from the ledger.
