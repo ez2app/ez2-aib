@@ -106,7 +106,7 @@ also need a security review. A new ADR or a new maintainer decision is added her
   Request bodies with unknown keys are refused; dispatch by action has no catch-all arm (`_ =>`).
 - **R30** Untrusted content (customer site code) runs in a container as the site user, never as root. Root never
   writes into, or follows links in, a folder a lower-privileged user can write. Untrusted data is never
-  unserialized.
+  unserialized into objects (PHP `unserialize` only with `allowed_classes => false`).
 - **R31** Pull requests from forks never run on self-hosted runners. "Allow GitHub Actions to approve pull requests"
   stays off.
 - **R32** Personal data (photos, names, drafts) stays on the user's machine: not in logs, not sent out, unless a
