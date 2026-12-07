@@ -15,3 +15,7 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
 - `plan-create-own.txt`: a custom domain create with `www_mode with_www` (6770f r0 1.2), TXT value
   pinned to `AbCdEf0123456789_-xyzQ`; aibd reads it through `ez2_host::clean` first.
 - `plan-golive.txt` / `payload-golive.txt`: the gate's own go-live plan (dispatch golive test) and the bytes its proof checks (site_operation_proof test); aibd parses the plan through `ez2_host::clean` and signs exactly `payload-golive.txt` (08de5 r2: one shape both ends).
+- `payload-push.txt` / `payload-push-undo.txt` (IFACE-site-push-host-aibd-001c4-1208 §2): the v2 bytes
+  (`ez2-site-op-v2`, the action's parameter lines between the target and the plan id) the push plans
+  sign, written by `site_operation_proof` tests (package hash pinned to `33`×32, push id to `44`×16);
+  aibd's `site_op_sign` v2 signs exactly these (the gate moves first).
