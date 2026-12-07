@@ -1073,7 +1073,7 @@ pub fn actions_shown() -> Value {
 /// The gate's refusal codes a page may read (6770f r0 1.4 / 3 / 4.1: domain kind, the tenant's
 /// own plan, dns-check); `gate_refused` then `code <x>` on the next line. Not in this list, or
 /// no such line: the one refusal (`ez2_refused`). A dns-check too soon is the page's own word.
-const GATE_CODES: [&str; 31] = [
+const GATE_CODES: [&str; 37] = [
     "domain_ip_literal",
     "domain_shape",
     "domain_public_suffix",
@@ -1106,6 +1106,13 @@ const GATE_CODES: [&str; 31] = [
     "push_not_latest",
     "push_stage_bad",
     "push_put_bad",
+    // stage-push-apply (001c4 d308d0db8e)
+    "push_apply_bad",
+    "push_plan_unknown",
+    "push_plan_expired",
+    "push_sign_needed",
+    "push_site_busy",
+    "push_rate_limited",
 ];
 
 /// The push refusals among [`GATE_CODES`] (IFACE-site-push-host-aibd-001c4-1208 r1 §1): exactly

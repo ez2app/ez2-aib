@@ -1221,7 +1221,12 @@ fn push_call(
     };
     let line = sp::apply_line(&plan.plan_id).ok_or("invalid_request")?;
     let lines = push_gate(data, &row, endpoint, &op, &line, None)?;
-    let (op_id, _) = crate::site_op_web::operation_of(&lines).ok_or("push_answer_unreadable")?;
+    let (op_id, state) =
+        crate::site_op_web::operation_of(&lines).ok_or("push_answer_unreadable")?;
+    // the worker never started (`needs_recovery`, `code worker_not_started`): nothing to wait for
+    if state == "needs_recovery" {
+        return Err("needs_recovery");
+    }
     let status = sp::status_line(&op_id).ok_or("push_answer_unreadable")?;
     let done = loop {
         if let Some(d) =
