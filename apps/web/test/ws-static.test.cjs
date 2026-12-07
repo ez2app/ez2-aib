@@ -6923,4 +6923,53 @@ const shortcutChecks = (async () => {
   ok(i1 > 0 && i2 > i1 && L.includes('clearTimeout(TOL.t); TOL.t = 0;'), 'reason: tol_send_key_uses_stale_button');
   ok(ws.includes('TOL.t = setTimeout(() => { TOL.t = 0; if (S.mode === kind) refreshTo(kind); }, TOL_MS);'), 'reason: tol_timer_not_reset');
 }
+// 長對話(9ad07 12-07,39ac5 RCPT-longthread):對話窗只畫最近 TL_CAP 列,捲到頂再補;往上看時新訊息進來開頭不動
+{
+  const a = ws.indexOf('  const TL_CAP = 200;'), b = ws.indexOf('  function seatWin(s) {', a);
+  ok(a > 0 && b > a, 'reason: tlcap_missing');
+  const box = { S: {}, renders: 0, tl: null };
+  vm.createContext(box);
+  vm.runInContext('const S = this.S; const esc = (x) => String(x); const document = { getElementById: (id) => (id === "tl" ? this.tl : null) }; const render = () => { this.renders++; };\n' + ws.slice(a, b) + '\nthis.tlCap = tlCap; this.tlMore = tlMore; this.TL_CAP = TL_CAP;', box);
+  const hs = (n) => Array.from({ length: n }, (_, i) => '<p>' + i + '</p>');
+  const shown = (h) => (h.match(/<p>/g) || []).length;
+  ok(box.TL_CAP === 200, 'reason: tlcap_200');
+  const h1 = box.tlCap('seat:a', hs(1000));
+  ok(shown(h1) === 200 && h1.includes('<p>999</p>') && !h1.includes('<p>799</p>') && h1.includes('data-tlmore="seat:a"') && h1.includes('看更早的 200 列(前面還有 800 列)'), 'reason: tlcap_caps_rows ' + shown(h1));
+  ok(box.tlCap('seat:b', hs(50)) === hs(50).join(''), 'reason: tlcap_short_untouched');
+  // 貼底:新的一則進來,視窗跟著往後
+  box.tl = { scrollTop: 900, clientHeight: 100, scrollHeight: 1000 };
+  const h2 = box.tlCap('seat:a', hs(1001)); ok(h2.includes('<p>1000</p>') && !h2.includes('<p>800</p>') && shown(h2) === 200, 'reason: tlcap_follow_at_end');
+  // 往上看(不貼底):新的進來,開頭那一列不動
+  box.tl = { scrollTop: 100, clientHeight: 100, scrollHeight: 1000 };
+  const h3 = box.tlCap('seat:a', hs(1003)); ok(h3.includes('<p>801</p>') && h3.includes('<p>1002</p>') && shown(h3) === 202, 'reason: tlcap_pin_when_reading_up ' + shown(h3));
+  // 再往前:多補 TL_CAP 列,而且有重畫
+  box.tlMore('seat:a'); const h4 = box.tlCap('seat:a', hs(1003));
+  ok(box.renders === 1 && h4.includes('<p>601</p>') && !h4.includes('<p>600</p>') && h4.includes('前面還有 601 列'), 'reason: tlmore_adds_cap');
+  // 貼底時按「看更早」也要補(按了就照 pin 畫一次)
+  box.tl = { scrollTop: 900, clientHeight: 100, scrollHeight: 1000 };
+  const h5 = box.tlCap('seat:c', hs(1000)); box.tlMore('seat:c'); const h6 = box.tlCap('seat:c', hs(1000));
+  ok(shown(h5) === 200 && shown(h6) === 400 && h6.includes('<p>600</p>') && !h6.includes('<p>599</p>'), 'reason: tlmore_even_at_end ' + shown(h6));
+  // aeb5c REVIEW-longthread-b4da5a0ee8 M1:按過「看更早」只管下一次重畫;之後回到底部要縮回 200 列
+  const h7 = box.tlCap('seat:c', hs(1001)); ok(shown(h7) === 200 && h7.includes('<p>1000</p>'), 'reason: tlmore_then_bottom_back_to_cap ' + shown(h7));
+  // 接線:席窗用它、換窗回到最近 TL_CAP 列、捲到頂自動補、點按鈕會補
+  ok(ws.includes("tlCap('seat:' + s.seat_id, rows.map((r) => r.h))"), 'reason: tlcap_wired_seatwin');
+  ok(/function setMode\(m\) \{ S\.tlWin = \{\};/.test(ws), 'reason: tlcap_reset_on_switch');
+  ok(ws.includes("const tm = x.closest('[data-tlmore]'); if (tm) return tlMore(tm.dataset.tlmore);"), 'reason: tlmore_click_wired');
+  ok(/el\.addEventListener\('scroll', \(e\) => \{ const t = e\.target; if \(!t \|\| t\.id !== 'tl' \|\| t\.scrollTop > 40/.test(ws) && ws.includes("tlMore(b.dataset.tlmore); }); }, { capture: true, passive: true });"), 'reason: tlmore_on_scroll_top');
+  // B:重畫後貼底不先讀 scrollHeight
+  ok(ws.includes('if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top;'), 'reason: tl_no_scrollheight_read');
+}
+// 長對話 C:同一個時間不重算格式
+{
+  const a = ws.indexOf('  const TP_MEMO = new Map();'), b = ws.indexOf('  function tpartsRaw(ms) {', a);
+  const e = ws.indexOf('\n  }\n', b) + 4;
+  ok(a > 0 && b > a, 'reason: tparts_memo_missing');
+  const box = { n: 0 }; vm.createContext(box);
+  vm.runInContext('const TP = { formatToParts: (d) => { this.n++; return [["year", "2026"], ["month", "12"], ["day", "07"], ["hour", "24"], ["minute", "05"], ["second", "09"]].map(([type, value]) => ({ type, value })); } };\n' + ws.slice(a, e) + '\nthis.tparts = tparts; this.memo = TP_MEMO;', box);
+  const x = box.tparts(1765000000000), y = box.tparts(1765000000000);
+  ok(x === y && box.n === 1 && x.h === '00' && x.s === '09' && box.tparts(NaN) === null && box.tparts(1765000000001) !== x && box.n === 2, 'reason: tparts_memo ' + box.n);
+  // aeb5c L1:每列都拿 Date.now() 來比,每毫秒一個新鍵 ⇒ 記的筆數要有上限
+  for (let i = 0; i < 12000; i++) box.tparts(1765000000000 + 1000 * i);
+  ok(box.memo.size <= 5001, 'reason: tparts_memo_bounded ' + box.memo.size);
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
