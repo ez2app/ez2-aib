@@ -19,24 +19,28 @@ k 'if (hidden && granted && st.sent.length < PN_MAX)' 'if (hidden && st.sent.len
 k 'if (hidden && granted && st.sent.length < PN_MAX)' 'if (hidden && granted && st.sent.length < PN_MAX + 2)'
 # PN6 一小時窗不滾(滿了就永遠不跳) [pn_cap_never_resets]
 k 'st.sent = st.sent.filter((t) => now - t < PN_WIN);' 'st.sent = st.sent.filter((t) => now - t < PN_WIN || true);'
-# PN7 同一件再跳 [pn_same_item_twice]
-k 'let fresh = items.filter((x) => !st.seen.has(k + '\'':'\'' + x.key));' 'let fresh = items.filter((x) => !st.seen.has(k + '\'':'\'' + x.key) || true);'
 # PN8 前面看過的切到背景又補跳 [pn_seen_in_front_replayed]
-k $'          const key = k + \':\' + x.key;\n          st.seen.add(key);' $'          const key = k + \':\' + x.key;\n          if (hidden) st.seen.add(key);'
-# PN9 件數沒變(換一件)也跳 [pn_same_count_notifies]
-k '      if (c > st.cnt[k]) {' '      if (c >= st.cnt[k]) {'
+k $'        const key = k + \':\' + x.key;\n        st.seen.add(key);' $'        const key = k + \':\' + x.key;\n        if (hidden) st.seen.add(key);'
+# PN9 同一件重讀又跳 [pn_same_item_twice]
+k '      const fresh = items.filter((x) => !st.seen.has(k + '\'':'\'' + x.key));' '      const fresh = items.filter((x) => !st.seen.has(k + '\'':'\'' + x.key) || c === 1);'
 # PN10 件數多了看不到是哪件就不跳 [pn_count_only_missed]
-k 'if (!fresh.length && items.length < c) fresh =' 'if (false && items.length < c) fresh ='
+k 'if (!fresh.length && c > st.cnt[k] && items.length < c) fresh.push(' 'if (false && c > st.cnt[k] && items.length < c) fresh.push('
 # PN11 列得全也用不帶席名的那則 [pn_same_item_twice]
-k 'if (!fresh.length && items.length < c) fresh =' 'if (!fresh.length && items.length <= c) fresh ='
-# PN12 件數掉下去不清不帶席名的那則 [pn_count_only_never_again]
-k 'if (c < st.cnt[k]) for (const key of [...st.seen])' 'if (false && c < st.cnt[k]) for (const key of [...st.seen])'
+k 'if (!fresh.length && c > st.cnt[k] && items.length < c) fresh.push(' 'if (!fresh.length && c > st.cnt[k] && items.length <= c) fresh.push('
+# PN12 件數沒變也用不帶席名的那則 [pn_count_only_repeats]
+k 'if (!fresh.length && c > st.cnt[k] && items.length < c) fresh.push(' 'if (!fresh.length && c >= st.cnt[k] && items.length < c) fresh.push('
+# PN36 件數沒變就不看新件(aeb5c M1) [pn_swap_silent]
+k '      const fresh = items.filter((x) => !st.seen.has(k + '\'':'\'' + x.key));' '      const fresh = c <= st.cnt[k] ? [] : items.filter((x) => !st.seen.has(k + '\'':'\'' + x.key));'
 # PN13 席名不去控制 / 換行字元 [pn_text_shape]
-k 'replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '\'''\'').slice(0, 24)' 'replace(/[\u0000]/g, '\'''\'').slice(0, 24)'
+k 'const PN_BAD = /[\u0000-\u001f\u007f-\u009f\u200b' 'const PN_BAD = /[\u0000\u200b'
 # PN14 席名不截 [pn_name_not_clipped]
-k '\u2029]/g, '\'''\'').slice(0, 24); };' '\u2029]/g, '\'''\'').slice(0, 64); };'
+k '.replace(PN_BAD, '\'''\'').trim().slice(0, 24) : '\'''\''; };' '.replace(PN_BAD, '\'''\'').trim().slice(0, 64) : '\'''\''; };'
 # PN15 不知道哪一席也寫席名(空的) [pn_text_without_seat]
-k '(x.seat ? '\''要你決定,打開 AIB 看'\'' : '\''有一件要你決定,打開 AIB 看'\'')' '(x.seat ? '\''要你決定,打開 AIB 看'\'' : '\'' 要你決定,打開 AIB 看'\'')'
+k '(u ? '\''有一件急件,打開 AIB 看'\'' : '\''有一件要你決定,打開 AIB 看'\''); };' '(u ? '\'' 有急件,打開 AIB 看'\'' : '\'' 要你決定,打開 AIB 看'\''); };'
+# PN34 席名不去改方向 / 看不見的字 [pn_name_keeps_bidi]
+k '\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;' '\u2028\u2029]/g;'
+# PN35 找不到這一席就拿 seat 字串當席名 [pn_unknown_seat_named]
+k 'return s ? String(seatName(s)).replace(PN_BAD' 'return id ? String(s ? seatName(s) : id).replace(PN_BAD'
 # PN16 通知帶席寫的字 [pn_text_reads_seat_words]
 k 'new Notification('\''AIB'\'', { body: pnText(x), tag:' 'new Notification('\''AIB'\'', { body: pnText(x) + (x.text || '\'''\''), tag:'
 # PN17 等你決定不等卡槽讀到 [pn_src_ready_before_load]
@@ -57,9 +61,9 @@ k '    try { pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }' '  
 k 'pnPerm() === '\''default'\'' ?' 'pnPerm() !== '\''granted'\'' ?'
 # PN25 不等按鈕自己問權限 [pn_asks_without_click]
 k 'const hidden = typeof document !== '\''undefined'\'' && !!document.hidden;' 'const hidden = typeof document !== '\''undefined'\'' && !!document.hidden; if (pnPerm() === '\''default'\'') pnAsk();'
-# PN26 沒有 inbox 又出示意列 [cinb_rows_without_inbox]
+# PN26 沒有 inbox 又出示意列 [cinb_not_same_source]
 k 'const demo = false, R = S.inbox ? S.inbox.rows || [] : [];' 'const demo = false, R = S.inbox ? S.inbox.rows || [] : [{ id: '\''demo-1'\'', from_seat: '\''seat:'\'' + s.seat_id, first_line: '\''示意'\'' }];'
-# PN27 有 inbox 卻不列 [cinb_rows_with_inbox]
+# PN27 有 inbox 卻不列 [cinb_not_same_source]
 k 'const demo = false, R = S.inbox ? S.inbox.rows || [] : [];' 'const demo = false, R = S.inbox ? [] || S.inbox.rows : [];'
 # PN28 背景重拉不看通知權限 [pn_bg_without_permission]
 k $'    if (pnPerm() !== \'granted\') return false;\n    const w = PN_BG' $'    if (pnPerm() === \'denied\') return false;\n    const w = PN_BG'
