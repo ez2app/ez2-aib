@@ -123,6 +123,11 @@ mod site_operation_worker;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod site_push_plan;
+// root's worker for a stage push (DESIGN-site-push-worker r0 + afb95 review): checks and the
+// order of the steps
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_push_run;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod site_push_stage;
