@@ -462,45 +462,59 @@ pub async fn guard(
     let method = loggable_method(req.method());
     let path = loggable_path(req.uri().path());
     let raw_path = req.uri().path().to_string();
+    // dev-walk (afb95 r1-code M1): a dev-test aibd takes writes on a short route list only,
+    // before any credential is read or any handler runs
+    let dev_refused = crate::dev_walk::active().is_some()
+        && crate::dev_walk::refused_request(req.method().as_str(), &raw_path);
     let verdict = check(&cfg, &req);
-    let mut resp = match verdict {
-        Err((code, msg)) => {
-            let touch_failure = if code == ErrorCode::Unauthorized
-                && msg == "wrong token"
-                && raw_path == PAIR_STATUS
-                && *req.method() == Method::GET
-            {
-                single_header(req.headers(), header::AUTHORIZATION)
-                    .ok()
-                    .flatten()
-                    .and_then(|header| header.strip_prefix("Bearer "))
-                    .and_then(|bearer| cfg.pairing.revoked_touch_failure(bearer))
-            } else {
-                None
-            };
-            let mut r = match touch_failure {
-                Some(reason) => {
-                    let retry_at = (reason == "pair_touch_limited")
-                        .then(|| cfg.pairing.touch_wait())
+    let mut resp = if dev_refused {
+        let mut r = crate::seat_input::refuse_code(
+            StatusCode::FORBIDDEN,
+            "dev_test_refused",
+            "a dev-test aibd takes writes on a short route list only",
+        );
+        r.extensions_mut().insert(LoggedCode("dev_test_refused"));
+        r
+    } else {
+        match verdict {
+            Err((code, msg)) => {
+                let touch_failure = if code == ErrorCode::Unauthorized
+                    && msg == "wrong token"
+                    && raw_path == PAIR_STATUS
+                    && *req.method() == Method::GET
+                {
+                    single_header(req.headers(), header::AUTHORIZATION)
+                        .ok()
                         .flatten()
-                        .map(|wait| crate::owner_ok::unix_now() + wait.as_secs().max(1));
-                    let mut body = crate::owner_ok::refusal_at(reason, None);
-                    if let Some(at) = retry_at {
-                        body["retry_at"] = serde_json::json!(at);
+                        .and_then(|header| header.strip_prefix("Bearer "))
+                        .and_then(|bearer| cfg.pairing.revoked_touch_failure(bearer))
+                } else {
+                    None
+                };
+                let mut r = match touch_failure {
+                    Some(reason) => {
+                        let retry_at = (reason == "pair_touch_limited")
+                            .then(|| cfg.pairing.touch_wait())
+                            .flatten()
+                            .map(|wait| crate::owner_ok::unix_now() + wait.as_secs().max(1));
+                        let mut body = crate::owner_ok::refusal_at(reason, None);
+                        if let Some(at) = retry_at {
+                            body["retry_at"] = serde_json::json!(at);
+                        }
+                        body["code"] = serde_json::json!("unauthorized");
+                        body["request_id"] = serde_json::json!(rid);
+                        (StatusCode::UNAUTHORIZED, axum::Json(body)).into_response()
                     }
-                    body["code"] = serde_json::json!("unauthorized");
-                    body["request_id"] = serde_json::json!(rid);
-                    (StatusCode::UNAUTHORIZED, axum::Json(body)).into_response()
-                }
-                None => error_response(code, msg, &rid),
-            };
-            r.extensions_mut().insert(LoggedCode(code.as_str()));
-            r
-        }
-        Ok(caller) => {
-            req.extensions_mut().insert(caller);
-            req.extensions_mut().insert(cfg.pairing.clone());
-            next.run(req).await
+                    None => error_response(code, msg, &rid),
+                };
+                r.extensions_mut().insert(LoggedCode(code.as_str()));
+                r
+            }
+            Ok(caller) => {
+                req.extensions_mut().insert(caller);
+                req.extensions_mut().insert(cfg.pairing.clone());
+                next.run(req).await
+            }
         }
     };
     crate::static_files::api_no_store(&raw_path, &mut resp);

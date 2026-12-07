@@ -77,9 +77,10 @@ pub trait Machine {
     fn exists(&self, p: &Path) -> bool;
     /// The account's own home (getpwuid), not `$HOME`.
     fn account_home(&self) -> Option<PathBuf>;
-    /// The live aibd's LaunchAgent environment: `Ok(None)` when there is no LaunchAgent file,
-    /// `Err` when it is there and cannot be read.
-    fn live_env(&self) -> Result<Option<BTreeMap<String, String>>, String>;
+    /// The environments of every aibd LaunchAgent of this account ([`is_aibd_agent`]: the
+    /// default label, a preview channel, an old install; afb95 r1-code L2); `Err` when one of
+    /// them is there and cannot be read.
+    fn live_envs(&self) -> Result<Vec<BTreeMap<String, String>>, String>;
 }
 
 /// Same folder, or one inside the other?
@@ -141,26 +142,27 @@ pub fn start_check(m: &dyn Machine, built: bool, macos: bool) -> Result<Run, Ref
         ));
     }
     // 4. never the live aibd's folder (its LaunchAgent's AIBD_DATA_DIR); unreadable ⇒ refused
-    match m.live_env() {
+    match m.live_envs() {
         Err(e) => {
             return Err(Refused::new(
                 "dev_test_is_live",
-                format!("the live aibd's LaunchAgent could not be read: {e}"),
+                format!("an aibd LaunchAgent could not be read: {e}"),
             ))
         }
-        Ok(Some(env)) => {
-            if let Some(live) = env.get("AIBD_DATA_DIR").filter(|v| !v.is_empty()) {
-                let live = PathBuf::from(live);
-                let live = m.canonical(&live).unwrap_or(live);
-                if overlaps(&data, &live) {
-                    return Err(Refused::new(
-                        "dev_test_is_live",
-                        "AIBD_DATA_DIR is the live aibd's data folder, inside it or above it",
-                    ));
+        Ok(envs) => {
+            for env in envs {
+                if let Some(live) = env.get("AIBD_DATA_DIR").filter(|v| !v.is_empty()) {
+                    let live = PathBuf::from(live);
+                    let live = m.canonical(&live).unwrap_or(live);
+                    if overlaps(&data, &live) {
+                        return Err(Refused::new(
+                            "dev_test_is_live",
+                            "AIBD_DATA_DIR is a live aibd's data folder, inside it or above it",
+                        ));
+                    }
                 }
             }
         }
-        Ok(None) => {}
     }
     // 5. the marker in the run folder
     let run = data
@@ -284,6 +286,50 @@ pub fn refused_act(kind: &str) -> bool {
     !ALLOWED_ACTS.contains(&kind)
 }
 
+/// afb95 r1-code M1: the only writes (any method but GET / HEAD / OPTIONS) a dev-test aibd
+/// takes, by route; everything else, a route added later included, is refused in the guard
+/// before any handler. The acts behind `ACT` are narrowed again by [`ALLOWED_ACTS`].
+/// Not here: SEATS / SEATS_OPEN / SESSIONS / SEAT_SESSIONS create, DELETE SEAT / SESSION,
+/// NODES_PLAN, PREVIEW_SWAP / PREVIEW_DRYRUN / PREVIEW_HANDOFF, PAIR_RECONFIRM, PAIR_PREVIEW.
+pub const WRITE_ROUTES: &[(&str, &str)] = &[
+    ("POST", crate::guard::ACT),
+    ("POST", crate::guard::PAIR_CODES),
+    ("DELETE", crate::guard::PAIR_CODE),
+    ("POST", crate::guard::PAIR_CONFIRM),
+    ("POST", crate::guard::PAIR_REDEEM),
+    ("POST", crate::guard::PAIR_NEXT),
+    ("POST", crate::guard::PAIR_REISSUE),
+    ("POST", crate::guard::PAIR_REVOKE),
+];
+
+/// `path` is an instance of the route `template` (`{x}` stands for one non-empty segment).
+fn route_is(template: &str, path: &str) -> bool {
+    let (t, p): (Vec<&str>, Vec<&str>) = (template.split('/').collect(), path.split('/').collect());
+    t.len() == p.len()
+        && t.iter().zip(&p).all(|(a, b)| {
+            if a.starts_with('{') && a.ends_with('}') {
+                !b.is_empty()
+            } else {
+                a == b
+            }
+        })
+}
+
+/// The request is refused by a dev-test aibd ([`WRITE_ROUTES`]).
+pub fn refused_request(method: &str, path: &str) -> bool {
+    !matches!(method, "GET" | "HEAD" | "OPTIONS")
+        && !WRITE_ROUTES
+            .iter()
+            .any(|(m, t)| *m == method && route_is(t, path))
+}
+
+/// A LaunchAgent file that may start an aibd (afb95 r1-code L2): its name says aibd (the
+/// default `app.ez2.aibd`, a preview or old label), or it sets `AIBD_DATA_DIR`. Only `.plist`.
+pub fn is_aibd_agent(file_name: &str, text: &str) -> bool {
+    file_name.ends_with(".plist")
+        && (file_name.to_ascii_lowercase().contains("aibd") || text.contains("AIBD_DATA_DIR"))
+}
+
 /// The machine aibd runs on.
 pub struct Here;
 
@@ -321,14 +367,41 @@ impl Machine for Here {
             None
         }
     }
-    fn live_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
+    fn live_envs(&self) -> Result<Vec<BTreeMap<String, String>>, String> {
         let Some(home) = self.account_home() else {
             return Err("the account's home could not be read".into());
         };
-        let p = home
-            .join("Library/LaunchAgents")
-            .join(format!("{}.plist", crate::install::DEFAULT_LABEL));
-        crate::install::read_plist_env(&p)
+        let dir = home.join("Library/LaunchAgents");
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(format!("cannot list {}: {e}", dir.display())),
+        };
+        let mut out = Vec::new();
+        for ent in rd {
+            let p = ent
+                .map_err(|e| format!("cannot list {}: {e}", dir.display()))?
+                .path();
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+                .to_string();
+            if !name.ends_with(".plist") {
+                continue;
+            }
+            // a binary plist is not text: only its name can make it an aibd agent
+            let text = std::fs::read(&p)
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default();
+            if !is_aibd_agent(&name, &text) {
+                continue;
+            }
+            if let Some(env) = crate::install::read_plist_env(&p)? {
+                out.push(env);
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -346,7 +419,7 @@ mod tests {
         env: BTreeMap<String, String>,
         links: BTreeSet<PathBuf>,
         files: BTreeMap<PathBuf, String>,
-        live: Result<Option<BTreeMap<String, String>>, String>,
+        live: Result<Vec<BTreeMap<String, String>>, String>,
     }
 
     impl M {
@@ -372,7 +445,7 @@ mod tests {
                 env,
                 links: BTreeSet::new(),
                 files,
-                live: Ok(None),
+                live: Ok(Vec::new()),
             }
         }
         fn set(mut self, k: &str, v: &str) -> M {
@@ -412,7 +485,7 @@ mod tests {
         fn account_home(&self) -> Option<PathBuf> {
             Some(PathBuf::from(HOME))
         }
-        fn live_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
+        fn live_envs(&self) -> Result<Vec<BTreeMap<String, String>>, String> {
             self.live.clone()
         }
     }
@@ -496,7 +569,7 @@ mod tests {
         env.insert("AIBD_DATA_DIR".to_string(), live.to_string());
         let mut m = M::good().set("AIBD_DATA_DIR", live);
         m.files.insert(PathBuf::from(live), String::new());
-        m.live = Ok(Some(env.clone()));
+        m.live = Ok(vec![env.clone()]);
         assert_eq!(
             m.code(),
             "dev_test_is_live",
@@ -509,10 +582,91 @@ mod tests {
             "dev_test_is_live",
             "reason: dev_test_unreadable_agent_refused"
         );
+        // a second agent (a preview channel, an old install) is looked at too
+        let mut m = M::good().set("AIBD_DATA_DIR", live);
+        m.files.insert(PathBuf::from(live), String::new());
+        m.live = Ok(vec![BTreeMap::new(), env.clone()]);
+        assert_eq!(
+            m.code(),
+            "dev_test_is_live",
+            "reason: dev_test_second_agent_refused"
+        );
         // an agent naming another folder lets a good run start
         let mut m = M::good();
-        m.live = Ok(Some(env));
+        m.live = Ok(vec![env]);
         assert_eq!(m.code(), "ok");
+    }
+
+    #[test]
+    fn only_the_listed_writes_reach_a_dev_test_aibd() {
+        use crate::guard as g;
+        for (m, p) in [
+            ("POST", "/api/v1/act"),
+            ("POST", "/api/v1/pair/codes"),
+            ("DELETE", "/api/v1/pair/codes/0123456789abcdef"),
+            ("POST", "/api/v1/pair/codes/0123456789abcdef/confirm"),
+            ("POST", "/api/v1/pair/redeem"),
+            ("GET", "/api/v1/seats"),
+            ("GET", "/api/v1/preview/swap"),
+        ] {
+            assert!(
+                !refused_request(m, p),
+                "reason: dev_test_route_allowed {m} {p}"
+            );
+        }
+        for (m, p) in [
+            ("POST", g::SEATS),
+            ("POST", g::SEATS_OPEN),
+            ("POST", g::SESSIONS),
+            ("POST", "/api/v1/seats/seat_0123/sessions"),
+            ("DELETE", "/api/v1/seats/seat_0123"),
+            ("DELETE", "/api/v1/sessions/s_1"),
+            ("POST", g::NODES_PLAN),
+            ("POST", g::PREVIEW_SWAP),
+            ("POST", g::PREVIEW_DRYRUN),
+            ("POST", g::PREVIEW_HANDOFF),
+            ("POST", g::PAIR_RECONFIRM),
+            ("POST", g::PAIR_PREVIEW),
+            ("PUT", "/api/v1/act"),
+            ("POST", "/api/v1/act/extra"),
+            ("POST", "/api/v1/pair/codes//confirm"),
+            ("POST", "/api/v1/not-a-route-yet"),
+        ] {
+            assert!(
+                refused_request(m, p),
+                "reason: dev_test_route_refused {m} {p}"
+            );
+        }
+        for (_, t) in WRITE_ROUTES {
+            assert!(
+                g::ROUTES.contains(t),
+                "reason: dev_test_route_is_mounted {t}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_aibd_launch_agent_is_looked_at() {
+        assert!(
+            is_aibd_agent("app.ez2.aibd.plist", ""),
+            "reason: dev_test_agent_default"
+        );
+        assert!(
+            is_aibd_agent("app.ez2.aibd-preview.plist", ""),
+            "reason: dev_test_agent_named"
+        );
+        assert!(
+            is_aibd_agent("com.other.plist", "<key>AIBD_DATA_DIR</key>"),
+            "reason: dev_test_agent_env"
+        );
+        assert!(
+            !is_aibd_agent("com.ez2.vault-backup.plist", "<key>PATH</key>"),
+            "reason: dev_test_agent_other"
+        );
+        assert!(
+            !is_aibd_agent("app.ez2.aibd.plist.bak-1116-b1", ""),
+            "reason: dev_test_agent_backup"
+        );
     }
 
     #[test]

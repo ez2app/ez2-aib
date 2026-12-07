@@ -203,7 +203,8 @@ const SHIMS: [&str; 3] = ["cmd", "bat", "ps1"];
 
 /// [`look_in`] with this platform's file names.
 pub fn look(name: &str, dirs: &[PathBuf]) -> Look {
-    if name == COPILOT {
+    // dev-test: only the folders given (its run folder's bin), never npm's or WinGet's places
+    if name == COPILOT && crate::dev_walk::active().is_none() {
         // and where npm puts its links in the official places (aibd's PATH under launchd may
         // not name Homebrew's bin): `<root>/bin`, on Windows npm's global folder itself
         let places = NpmPlaces::here();
@@ -888,6 +889,15 @@ pub(crate) fn test_dirs() -> Option<Vec<PathBuf>> {
 /// `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), often not on `PATH`, then the
 /// copies aibd itself placed under `data` ([`with_placed`]).
 pub fn search_dirs(data: &Path) -> Vec<PathBuf> {
+    search_dirs_in(crate::dev_walk::active(), data)
+}
+
+/// [`search_dirs`]; a dev-test aibd (afb95 r1-code, receipt §六 #1) looks in its run folder's
+/// `bin` only, never this machine's programs.
+fn search_dirs_in(dev_run: Option<&Path>, data: &Path) -> Vec<PathBuf> {
+    if let Some(run) = dev_run {
+        return vec![run.join("bin")];
+    }
     if let Some(d) = TEST_DIRS.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return d;
     }
@@ -1397,6 +1407,22 @@ pub async fn init(st: &AppState, body: Value, by: String) -> Response {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    #[test]
+    fn a_dev_test_aibd_looks_in_its_run_bin_only() {
+        let run = std::path::Path::new("/Users/andyimkt/wt.noindex/devwalk/walk-1");
+        let data = run.join("data");
+        assert_eq!(
+            super::search_dirs_in(Some(run), &data),
+            vec![run.join("bin")],
+            "reason: dev_test_scan_run_bin_only"
+        );
+        assert_ne!(
+            super::search_dirs_in(None, &data),
+            vec![run.join("bin")],
+            "reason: dev_test_scan_normal_unchanged"
+        );
+    }
+
     use super::*;
 
     /// ebab8 11-28 20:13: inside a preview the user's `~/.local/bin` is the real home's, never

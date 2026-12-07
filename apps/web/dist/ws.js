@@ -11713,7 +11713,7 @@
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
     if (S.pair) {
       if (S.gPre === undefined) { S.gPre = 1; guideLoad().then(() => { if (S.guide) render(); }); }
-      const k = JSON.stringify([S.pair, S.boot, !!S.pvZone, !!S.guide, typeof askLang === 'function' ? askLang() : '']);
+      const k = JSON.stringify([S.pair, S.boot, !!S.pvZone, !!S.guide, typeof askLang === 'function' ? askLang() : '', S.devTest === true]); // dev-walk 色帶晚到也要重畫(aeb5c L1)
       if (k === pairShown) return;
       pairShown = k;
       el.innerHTML = `${pvBar()}<div class="bar0"><div class="brandt">${esc(uiW('brand'))}</div><div class="grow"></div>${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>${guidePreHtml()}${pairHtml()}`;

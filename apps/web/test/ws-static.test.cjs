@@ -1171,7 +1171,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   for (const [l, want] of [['en', 'Pair this page'], ['ja', 'このページをペアリング'], ['ko', '이 페이지 페어링']]) { sb.L = l; const o = X.pairL(page); ok(o.includes(want) && !/配對這一頁|打開 AIB,它|在這一頁確認就好|>配對</.test(o) && o.includes('42') && o.includes('30'), 'reason: pair_page_translated ' + l + ' ' + o.slice(0, 200)); }
   sb.L = 'en'; ok(!/[一-鿿]/.test(X.pairL(page)), 'reason: pair_page_left_chinese ' + X.pairL(page));
   sb.L = 'zh-TW'; ok(X.pairL(page) === page, 'reason: pair_zh_changed');
-  ok(ws.includes("typeof askLang === 'function' ? askLang() : '']);") && ws.includes('return pairL(pairSay(`<form class="pairbox"') && ws.includes('return pairL(`<div class="pairbox">${bootBar()') && !ws.includes('或回母體再按一次「打開」)\''), 'reason: pair_translate_not_wired');
+  ok(ws.includes("typeof askLang === 'function' ? askLang() : '', S.devTest === true]);") && ws.includes('return pairL(pairSay(`<form class="pairbox"') && ws.includes('return pairL(`<div class="pairbox">${bootBar()') && !ws.includes('或回母體再按一次「打開」)\''), 'reason: pair_translate_not_wired');
 }
 
 // §28 D9 頁面不叫人開終端機(519d0 DECISION-council-driveweb r1;1a93b PREREAD-d9-noterminal)
@@ -6433,5 +6433,6 @@ Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks
   ok(h.includes('開發測試 · 不是正式資料') && h.includes('role="status"') && !/<button|data-[a-z]*close|×/.test(h), 'reason: dev_bar_on_no_close ' + h);
   ok(ws.includes("const dv = !!(j && j.dev_test === true); const ch = dv !== (S.devTest === true); S.devTest = dv; if (pvApplyHealth(j) || ch) render();"), 'reason: dev_bar_from_health_only');
   ok((ws.match(/S\.devTest = /g) || []).length === 1, 'reason: dev_bar_one_writer');
+  ok(ws.includes("askLang() : '', S.devTest === true]);"), 'reason: dev_bar_redraws_pair_page'); // aeb5c L1:health 比配對頁晚回來時色帶也要畫
   ok(/\.devbar\{[^}]*\}/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: dev_bar_css');
 }
