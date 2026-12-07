@@ -5631,7 +5631,7 @@
   // 9ad07 12-07 打字卡(Andy「整個打字輸入框一直很卡」):打字時每鍵只記草稿與過濾 @ 清單;「會送給」這行與送出鈕
   // 停打 TOL_MS 才算(targets 逐席比對 + 換掉 #tol 讓整頁重排版面)。內容沒變就不換。送出時 doSend 會再查一次 carryBlocked
   const TOL = { t: 0 }, TOL_MS = 150;
-  function refreshSoon(kind) { clearTimeout(TOL.t); TOL.t = setTimeout(() => { if (S.mode === kind) refreshTo(kind); }, TOL_MS); }
+  function refreshSoon(kind) { clearTimeout(TOL.t); TOL.t = setTimeout(() => { TOL.t = 0; if (S.mode === kind) refreshTo(kind); }, TOL_MS); }
   function refreshTo(kind) {
     const o = document.getElementById('tol'); if (o) { const h = toLine(kind); if (o.outerHTML !== h) o.outerHTML = h; }
     const b = typeof carryBlocked === 'function' && document.querySelector(`[data-send="${kind}"]`); if (b) b.disabled = !!S.sending || carryBlocked(kind).length > 0;
@@ -12993,7 +12993,8 @@
       if (e.key === 'Escape') { G.open = false; return render(); }
     }
     if (e.target.id === 'inp' && e.key === 'Enter' && !imeBusy(e)) {
-      const go = () => { const b = e.target.closest('.send') && e.target.closest('.send').querySelector('[data-send]'); if (b && !b.disabled) b.click(); };
+      // aeb5c REVIEW-idle-cpu-4a2178deae L1:送出鈕的 disabled 是停打 150ms 才更新;按鍵送出前先把還沒算的那次算掉,不然剛刪掉 @ 就送會被舊的 disabled 吞掉
+      const go = () => { if (TOL.t && (S.mode === 'shared' || S.mode === 'node')) { clearTimeout(TOL.t); TOL.t = 0; refreshTo(S.mode); } const b = e.target.closest('.send') && e.target.closest('.send').querySelector('[data-send]'); if (b && !b.disabled) b.click(); };
       if (e.metaKey || e.ctrlKey) { e.preventDefault(); E2.at = 0; go(); } // Cmd / Ctrl+Enter 永遠送出
       else if (!e.shiftKey && enter2On()) { // 勾了:第一下照常換行;0.5 秒內第二下 = 去掉剛才的換行再送
         const t = e.target, now = Date.now();

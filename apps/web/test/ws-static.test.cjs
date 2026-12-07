@@ -6916,4 +6916,11 @@ const shortcutChecks = (async () => {
   for (const t of ['message.sent', 'message.read', 'dm.task', 'thread.post', 'talk.sent']) ok(re.test('data: {"type":"' + t + '"}'), 'reason: t404_event_misses ' + t);
   for (const t of ['session.output', 'seat.created', 'guide.changed', 'tree.imported']) ok(!re.test('data: {"type":"' + t + '"}'), 'reason: t404_event_too_wide ' + t);
 }
+// aeb5c REVIEW-idle-cpu-4a2178deae L1(39ac5):按鍵送出(Cmd/Ctrl+Enter)前,先把還沒算的「會送給 / 送出鈕」算掉,再看 disabled
+{
+  const L = ws.split('\n').find((l) => l.startsWith('      const go = () => {') && l.includes("querySelector('[data-send]')")) || '';
+  const i1 = L.indexOf('refreshTo(S.mode)'), i2 = L.indexOf('b.disabled');
+  ok(i1 > 0 && i2 > i1 && L.includes('clearTimeout(TOL.t); TOL.t = 0;'), 'reason: tol_send_key_uses_stale_button');
+  ok(ws.includes('TOL.t = setTimeout(() => { TOL.t = 0; if (S.mode === kind) refreshTo(kind); }, TOL_MS);'), 'reason: tol_timer_not_reset');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
