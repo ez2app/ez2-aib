@@ -53,10 +53,25 @@
     'thread_send', 'message_send',
   ]);
   const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {
+    if (type === 'thread_send' || type === 'message_send') T404.clear();
     if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function') guideLoad(true).then(() => renderSoft()).catch(() => {});
     return r;
   });
   const soft = (p) => p.catch((e) => (e && (e.status === 404 || e.status === 403) ? null : Promise.reject(e)));
+  // 9ad07 12-07 閒置空轉(PERF-idle-cpu r2):讀到 404 的串記 5 分鐘,這段時間不再讀(以前每輪每席各打一次 404)。
+  // 不永久記:席之後寫信來,串才會出現,頁面沒有「新串」事件可等;頁面自己寄信(thread_send / message_send)就全部清掉
+  const T404 = new Map(), T404_MS = 300000;
+  async function threadGet(k) {
+    const at = T404.get(k); if (at && Date.now() - at < T404_MS) return null;
+    try { const r = await get('/api/v1/threads/' + encodeURIComponent(k)); T404.delete(k); return r; }
+    catch (e) { if (e && e.status === 404) { T404.set(k, Date.now()); return null; } throw e; }
+  }
+  // 收件匣清單:這台 aibd 沒有這條路由(404)⇒ 這一頁到重整前都不再讀;單封信(/api/v1/inbox/<id>)的 404 不算
+  const INBOX = { off: false };
+  function inboxGet(p, opt) {
+    if (INBOX.off) return Promise.resolve(null);
+    return get(p, opt).catch((e) => { if (e && e.status === 404) { INBOX.off = true; return null; } throw e; });
+  }
 
   // ---------- 狀態 ----------
   const S = {
@@ -302,7 +317,7 @@
     if (!S.bgBusy) {
       S.bgBusy = true;
       const bopt = bgOpt(sig);
-      soft(get('/api/v1/inbox?scope=all', bopt)).then((ib) => {
+      soft(inboxGet('/api/v1/inbox?scope=all', bopt)).then((ib) => {
         if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
         inboxTake(ib);
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
@@ -449,8 +464,7 @@
     driveLoad();
     const ids = S.seats.map((s) => s.seat_id);
     await Promise.all(ids.map(async (id) => {
-      try { const r = await get('/api/v1/threads/' + encodeURIComponent(threadId(S.me, 'seat:' + id))); S.threads[id] = r.messages || []; }
-      catch (e) { if (e && e.status === 404) S.threads[id] = []; else throw e; }
+      const r = await threadGet(threadId(S.me, 'seat:' + id)); S.threads[id] = (r && r.messages) || [];
     }));
     await loadPairs();
   }
@@ -464,7 +478,7 @@
     const out = {};
     await Promise.all(jobs.map(async ([a, b]) => {
       const k = threadId('seat:' + a, 'seat:' + b);
-      try { const r = await get('/api/v1/threads/' + encodeURIComponent(k)); out[k] = r.messages || []; }
+      try { const r = await threadGet(k); out[k] = (r && r.messages) || []; }
       catch (e) { if (e && e.status === 403) PAIRS.off = true; out[k] = []; }
     }));
     if (!PAIRS.off) S.pairs = out;
@@ -1452,7 +1466,7 @@
         const t = e.target.closest('[data-inbcol]'); if (t) { I.col = t.dataset.inbcol; return inboxDlg(); }
         if (e.target.closest('[data-inburg]')) { I.urg = !I.urg; return inboxDlg(); }
         const f = e.target.closest('[data-inbseat]'); if (f) { I.seat = I.seat === f.dataset.inbseat ? '' : f.dataset.inbseat; return inboxDlg(); }
-        if (e.target.closest('[data-inbmore]') && S.inbox && S.inbox.next) { const r = await soft(get('/api/v1/inbox?scope=all&cursor=' + encodeURIComponent(S.inbox.next))).catch(() => null); if (r) { S.inbox.rows = S.inbox.rows.concat(r.rows || r.items || []); S.inbox.next = r.next || null; } return inboxDlg(); }
+        if (e.target.closest('[data-inbmore]') && S.inbox && S.inbox.next) { const r = await soft(inboxGet('/api/v1/inbox?scope=all&cursor=' + encodeURIComponent(S.inbox.next))).catch(() => null); if (r) { S.inbox.rows = S.inbox.rows.concat(r.rows || r.items || []); S.inbox.next = r.next || null; } return inboxDlg(); }
         const o = e.target.closest('[data-inbopen]');
         if (o) {
           const id = o.dataset.inbopen; if (I.open === id) { I.open = null; return inboxDlg(); }
@@ -6714,7 +6728,7 @@
   async function pnBgPull() {
     if (!S.paired || !token()) return;
     const withInbox = (pnBg.n++ % 2) === 0;
-    const [sl, ib] = await Promise.all([soft(get('/api/v1/slots')), withInbox ? soft(get('/api/v1/inbox?scope=all')) : Promise.resolve(undefined)]);
+    const [sl, ib] = await Promise.all([soft(get('/api/v1/slots')), withInbox ? soft(inboxGet('/api/v1/inbox?scope=all')) : Promise.resolve(undefined)]);
     if (sl) { slotsTake(sl); S.slotsDone = true; }
     if (ib !== undefined) inboxTake(ib);
   }
@@ -8045,7 +8059,7 @@
     const pick = (L) => L.map((m) => ({ id: String(m.id || m.letter_id || ''), line: String(m.first_line || '').trim(), from: cinbId(m.sender || m.from_seat || ''), ok: m.dispatch === true, ask: m.asks_work })).filter((m) => m.id && (m.ask === true || m.ok || (m.ask === undefined && MOVE_DISP.test(m.line))));
     // 7ebca 5d6e3df0da:letters 多 asks_work(第一行寫著「派工:」,只是點名);信橋轉來的 dispatch 一律 false ⇒ 落「寫著派工、寄件權還沒核」
     if (r && Array.isArray(r.letters)) return { src: 'aibd', L: pick(r.letters) };
-    const ib = await soft(get('/api/v1/inbox?scope=all')).catch(() => null), R = ib && (ib.rows || ib.items);
+    const ib = await soft(inboxGet('/api/v1/inbox?scope=all')).catch(() => null), R = ib && (ib.rows || ib.items);
     if (!Array.isArray(R)) return { src: 'none', L: [] };
     const me = [id, seatName(seatById(id) || { seat_id: id })];
     return { src: 'inbox', L: pick(R.filter((m) => {
