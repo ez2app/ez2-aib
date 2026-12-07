@@ -6437,6 +6437,10 @@ const shortcutChecks = (async () => {
   const after = { '.treebox': [box(0)], '.inbl': [box(0), box(0)], '.srw': [box(0)] };
   F.scRestore(mk(after), k);
   ok(after['.treebox'][0].scrollTop === 340 && after['.inbl'][1].scrollTop === 120 && after['.inbl'][1].scrollLeft === 8 && after['.inbl'][0].scrollTop === 0, 'reason: sc_restore ' + JSON.stringify(after));
+  { const odd = { '.treebox': [box(0)], '.inbl': [box(0), box(0), box(0)] }; F.scRestore(mk(odd), k);
+    ok(odd['.treebox'][0].scrollTop === 340 && odd['.inbl'].every((x) => x.scrollTop === 0), 'reason: sc_count_changed_not_restored ' + JSON.stringify(odd)); }
+  { const moved = { '.treebox': [box(55)], '.inbl': [box(0), box(0)] }; F.scRestore(mk(moved), k);
+    ok(moved['.treebox'][0].scrollTop === 55 && moved['.inbl'][1].scrollTop === 120, 'reason: sc_restore_overwrites_newer_scroll ' + JSON.stringify(moved)); }
   F.scRestore(mk({}), k); F.scRestore(null, k); F.scRestore(mk(after), null); ok(F.scKeep(null).length === 0, 'reason: sc_missing_root');
   // 2. 還焦點不捲整頁:focus 要帶 preventScroll;舊瀏覽器不收參數就退回 focus()
   let got = null; F.focusStay({ focus: (o) => { got = o; } });
@@ -6451,7 +6455,7 @@ const shortcutChecks = (async () => {
   ok(scrollers.length >= 20 && miss.length === 0, 'reason: sc_css_not_listed ' + miss.join(','));
   // 4. 接線:render 在 innerHTML 前記、apRestore 後還原;還焦點那段沒有會捲整頁的 .focus()
   const r0 = ws.indexOf('  function render() {'), r1 = ws.indexOf('\n  // ---------- 動作 ----------', r0), R = ws.slice(r0, r1);
-  const kAt = R.indexOf('    const scK = scKeep(el);'), hAt = R.indexOf('    el.innerHTML = `${pvBar()}${aqGone()}'), rAt = R.indexOf('    scRestore(el, scK);');
+  const kAt = R.indexOf('    const scK = scKeep(el);'), hAt = R.indexOf('    el.innerHTML = `${pvBar()}${aqGone()}'), rAt = R.indexOf('    queueMicrotask(() => scRestore(el, scK));');
   ok(kAt > 0 && hAt > kAt && rAt > hAt && rAt > R.indexOf('    apRestore(el, apK);'), 'reason: sc_render_not_wired ' + [kAt, hAt, rAt].join(','));
   const tail = R.slice(R.indexOf('    if (dwf) {'));
   ok(tail.length > 200 && !/\.focus\(\)/.test(tail) && (tail.match(/focusStay\(/g) || []).length === 7, 'reason: render_focus_scrolls_page');

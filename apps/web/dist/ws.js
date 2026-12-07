@@ -8655,6 +8655,7 @@
   // fc7f9 12-07(Andy 13:1x「我向下拉，畫面會一直向上跳回」):render 每次整頁 innerHTML 重建,區內捲軸會歸 0、
   // 把焦點還給輸入框的 focus() 也會把整頁捲回那個框 ⇒ 重畫前記下每個捲動區的位置、畫完還原;還焦點一律不捲動。
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
+  // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
   const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.updlg', '.db'];
   const SC_SELF = ['.tl', '.adlg'];
@@ -8663,13 +8664,13 @@
     if (!root || !root.querySelectorAll) return out;
     for (const q of SC_KEEP) {
       const xs = root.querySelectorAll(q);
-      for (let i = 0; i < xs.length; i++) { const x = xs[i]; if (x.scrollTop || x.scrollLeft) out.push([q, i, x.scrollTop, x.scrollLeft]); }
+      for (let i = 0; i < xs.length; i++) { const x = xs[i]; if (x.scrollTop || x.scrollLeft) out.push([q, i, x.scrollTop, x.scrollLeft, xs.length]); }
     }
     return out;
   }
   function scRestore(root, k) {
     if (!root || !root.querySelectorAll || !k) return;
-    for (const [q, i, t, l] of k) { const x = root.querySelectorAll(q)[i]; if (x) { x.scrollTop = t; x.scrollLeft = l; } }
+    for (const [q, i, t, l, n] of k) { const xs = root.querySelectorAll(q); if (xs.length !== n) continue; const x = xs[i]; if (x && !x.scrollTop && !x.scrollLeft) { x.scrollTop = t; x.scrollLeft = l; } } // aeb5c L1:同一類區的個數變了就不寫回(寧可歸 0,不套到別的區);重畫後已被別處捲過(送出後捲到最新等)就不蓋
   }
   function focusStay(x) { if (!x) return; try { x.focus({ preventScroll: true }); } catch (e) { x.focus(); } }
   // S1b 5:模式對照表(示意 cmpTable):每種模式能做什麼,選中那一欄整欄亮、表頭可以點來選
@@ -11797,7 +11798,7 @@
     const t = document.getElementById('tl');
     if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? t.scrollHeight : keepScroll.top;
     apRestore(el, apK); // S1b 2
-    scRestore(el, scK); // fc7f9 12-07:加夥伴視窗停在原地
+    queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07:等 data-sty 套上(MutationObserver 那一輪)再寫回;當下寫會逼瀏覽器先排一次還沒套樣式的矮頁面，整頁被夾掉約 40px(Chrome 158 實量):加夥伴視窗停在原地
     if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); } // 開頁播一輪(不能播就算了,下次回到前景再看時間)
     heatMount(); // 即時熱度:常駐節點放回位子
     ctPaint(el);
