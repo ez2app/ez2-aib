@@ -4952,8 +4952,10 @@
     // 這裡列的是 andy: 卡,右欄另有的(席開的卡、要指紋的建議…)寫一行帶過去
     const rdc = typeof rdCardHtml === 'function' ? rdCardHtml() : ''; // ebab8 22:48:補登卡也算一件,徽章數字要算進去
     const ezal = typeof ezAlertHtml === 'function' ? ezAlertHtml() : ''; // 批 1 Ez2 主機提醒(定稿第 16 節)
-    const rd = rdc + ezal; // 兩張卡都畫在頂端同一處
-    const all = Math.max(n, evCount(1, evByCls())) + (rd ? 1 : 0), rest = all - n - (rd ? 1 : 0); // 頂端的卡(補登卡 / Ez2 主機提醒)整張算一件
+    const ppq = typeof ppDqHtml === 'function' ? ppDqHtml() : { n: 0, h: '' }; // 9ad07 12-07:夥伴想改人格卡,一張算一件
+    const top1 = rdc + ezal ? 1 : 0;
+    const rd = rdc + ezal + ppq.h; // 這幾張卡都畫在頂端同一處
+    const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n; // 頂端的卡(補登卡 / Ez2 主機提醒)整張算一件、人格提案一張一件
     if (!all && !S.dqDone.length && !prog && !present().length && !rd) return '';
     const open = S.dqOpen === true;
     const act = L.filter((x) => x.tag === '決定' || x.tag === '出手').length;
@@ -8704,13 +8706,14 @@
     const P = (S.pp = S.pp || {}); if (P.busy || !ppHas('list')) return;
     P.busy = true;
     try { const r = await act(PP_ACTS.list, {}); P.items = (Array.isArray(r && r.proposals) ? r.proposals : []).filter((x) => x && x.request_id && x.diff_sha).slice(0, 20); P.err = null; }
-    catch (e) { P.items = P.items || []; P.err = ppWhy(e); }
+    catch (e) { P.items = P.items || []; P.err = ppWhy(e); if (rgCode(e) === 'persona_built_in_page_only') P.off = true; } // 用戶資料夾的頁讀不到:不再輪詢
     P.at = Date.now(); P.busy = false; render();
   }
   function ppLeft(exp) { const ms = Number(exp) * 1000 - Date.now(); return !Number.isFinite(ms) ? '' : ms <= 0 ? '已逾時' : '約 ' + Math.max(1, Math.round(ms / 60000)) + ' 分後逾時'; }
+  const ppLines = (p) => (Array.isArray(p.diff) ? p.diff : []).map((l) => { const op = l && l.op; return `<div class="rgdl ${op === 'add' ? 'add' : op === 'del' ? 'del' : ''}">${op === 'add' ? '+ ' : op === 'del' ? '− ' : '  '}${esc(rgShow(String((l && l.text) || '')))}</div>`; }).join('');
   function ppCardHtml(p) {
     const P = S.pp || {}, rid = esc(p.request_id), add = Number(p.added) || 0, del = Number(p.removed) || 0, canOk = ppHas('approve');
-    const lines = (Array.isArray(p.diff) ? p.diff : []).map((l) => { const op = l && l.op; return `<div class="rgdl ${op === 'add' ? 'add' : op === 'del' ? 'del' : ''}">${op === 'add' ? '+ ' : op === 'del' ? '− ' : '  '}${esc(rgShow(String((l && l.text) || '')))}</div>`; }).join('');
+    const lines = ppLines(p);
     const why = p.why ? `<div class="netwhy"><i>夥伴寫的理由(沒驗證):</i>${esc(String(p.why))}</div>` : '';
     return `<div class="netc ppc"><div class="neth"><b>${esc(p.seat_id ? fpAt(p.seat_id) : '夥伴')}</b> 想改人格卡「${esc(String(p.persona_name || p.persona_uid || ''))}」</div><div class="netd">+${add} −${del} 行 · 對照碼 <code>${esc(String(p.diff12 || String(p.diff_sha).slice(0, 12)))}</code></div>${why}<div class="rgdiff ppdiff">${lines || '<div class="apn">沒有差異內容</div>'}</div><div class="apn">${esc(ppLeft(p.expires_at))}${canOk ? ';核准會跳驗證窗,窗上的對照碼要跟這裡一樣' : ''}</div><div class="ptact"><button type="button" class="go" data-ppok="${rid}" ${P.ans || !canOk ? 'disabled' : ''}>${canOk ? '核准寫回,去驗證' : '核准寫回:這一版 AIB 還沒有'}</button><button type="button" class="k" data-ppno="${rid}" ${P.ans || !ppHas('deny') ? 'disabled' : ''}>不要</button></div></div>`;
   }
@@ -8728,14 +8731,14 @@
   }
   async function ppApprove(rid) {
     const P = (S.pp = S.pp || {}), p = ppCard(rid); if (!p || P.ans || !ppHas('approve')) return;
-    P.ans = rid; P.msg = { text: FP_SEE }; render();
+    P.ans = rid; P.msg = { text: FP_SEE }; P.msgAt = Date.now(); render();
     try {
       const r = await fingerAct(PP_ACTS.approve, { request_id: rid, diff_sha: String(p.diff_sha) });
       if (!(r && r.state === 'written')) throw Object.assign(new Error('not_done'), { code: 'not_done' });
       P.items = (P.items || []).filter((x) => x.request_id !== rid);
       P.msg = { text: '已寫回「' + String(p.persona_name || p.persona_uid || '') + '」的人格卡' + (r.new_sha ? '(新版 ' + String(r.new_sha).slice(0, 12) + ')' : '') };
     } catch (e) { ppFail(P, rid, e, '沒有寫回:'); }
-    P.ans = null; render();
+    P.ans = null; P.msgAt = Date.now(); render();
   }
   async function ppDeny(rid) {
     const P = (S.pp = S.pp || {}), p = ppCard(rid); if (!p || P.ans || !ppHas('deny')) return;
@@ -8745,7 +8748,29 @@
       if (!o || o.code || !o.state) { const cd = (o && o.code) || 'not_done'; throw Object.assign(new Error(cd), { code: cd }); }
       P.items = (P.items || []).filter((x) => x.request_id !== rid); P.msg = { text: '已拒絕 ' + (p.seat_id ? fpAt(p.seat_id) : '夥伴') + ' 的人格卡提案' };
     } catch (e) { ppFail(P, rid, e, '沒有拒絕:'); }
-    P.ans = null; render();
+    P.ans = null; P.msgAt = Date.now(); render();
+  }
+  // 9ad07 12-07(Andy 在對話裡回了四次「同意」,核准鈕藏在「我的 AI 夥伴」裡找不到,提案一直停在等):
+  // 有人格提案在等 ⇒ 放進最上面「等你決定」,一張一顆「核准(按指紋)」,件數算進去;「我的 AI 夥伴」裡那份照留。
+  // 清單不再只在打開那一塊時讀:自己每 15 秒看一次(有提案在等 15 秒讀一次、沒有 30 秒;推送接著時 tick 不跑,不能只靠 tick);
+  // aibd 發 persona_propose.* 事件就馬上重讀;分頁藏起來不讀
+  const PP_GAP = (P) => (P.items && P.items.length ? 15000 : 30000);
+  function ppPoll() {
+    if (!ppPoll.t) ppPoll.t = setInterval(() => { if (!document.hidden) ppPoll(); }, 15000); // 第一次 tick 叫到時開
+    const P = S.pp || {}; if (P.off || P.busy || !ppHas('list')) return;
+    if (P.at && Date.now() - P.at < PP_GAP(P)) return;
+    ppLoad();
+  }
+  function ppDqHtml() {
+    const P = S.pp || {}, L = (P.items || []).filter((p) => !(Number(p.expires_at) > 0) || Number(p.expires_at) * 1000 > Date.now());
+    const msg = P.msg && P.msgAt && (P.ans || Date.now() - P.msgAt < 60000) ? `<div class="${P.msg.bad ? 'aerr' : 'aok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</div>` : '';
+    return { n: L.length, h: L.map(ppDqCard).join('') + msg };
+  }
+  function ppDqCard(p) {
+    const P = S.pp || {}, rid = String(p.request_id), canOk = ppHas('approve'), open = !!(S.ppDiff && S.ppDiff[rid]);
+    const diff = open ? `<div class="rgdiff ppdiff">${ppLines(p) || '<div class="apn">沒有差異內容</div>'}</div>` : '';
+    const why = p.why ? `<div class="netwhy"><i>夥伴寫的理由(沒驗證):</i>${esc(String(p.why))}</div>` : '';
+    return `<div class="rdcard ppdq" role="region" aria-label="夥伴想改人格卡"><b>${esc(p.seat_id ? fpAt(p.seat_id) : '夥伴')} 想改人格卡「${esc(String(p.persona_name || p.persona_uid || ''))}」</b><div class="apn">+${Number(p.added) || 0} −${Number(p.removed) || 0} 行 · 對照碼 <code>${esc(String(p.diff12 || String(p.diff_sha).slice(0, 12)))}</code>${ppLeft(p.expires_at) ? ' · ' + esc(ppLeft(p.expires_at)) : ''}</div>${why}${diff}<div class="ptact"><button type="button" class="go" data-ppok="${esc(rid)}" ${P.ans || !canOk ? 'disabled' : ''}>${esc(canOk ? (typeof fpSay === 'function' ? fpSay : (t) => t)('核准(按指紋)') : '核准:這一版 AIB 還沒有')}</button><button type="button" class="k" data-ppno="${esc(rid)}" ${P.ans || !ppHas('deny') ? 'disabled' : ''}>不要</button><button type="button" class="k" data-ppdiff="${esc(rid)}" aria-expanded="${open}">${open ? '收起改了什麼' : '看改了什麼'}</button></div>${canOk ? `<div class="apn">${esc('核准會跳驗證窗,窗上的對照碼要跟這裡一樣')}</div>` : ''}</div>`;
   }
   // 3e53b IFACE-netcard r0(A6c):夥伴連內網、又不在它的一直允許清單 ⇒ aibd 把連線掛著出一張卡(120 秒沒選 = 拒絕)。
   // 選項(id + words + needs_owner)照 aibd 給的順序畫,頁面不自己寫字、不送時段;要驗證的走 202 + 等你驗證卡。act 沒有 ⇒ 照舊寫這一版還沒有
@@ -12434,6 +12459,9 @@
     { const os = x.closest('[data-omset]'); if (os && S.om) { omSet(os.dataset.omset); return; } }
     if (S.add && x.closest('[data-dgon]')) { dgSet(true); return; }
     if (S.add && x.closest('[data-dgoff]')) { dgSet(false); return; }
+    // 人格提案的核准 / 不要 / 看改了什麼:「等你決定」頂端和「我的 AI 夥伴」兩處都有,不管加夥伴視窗開不開(9ad07 12-07)
+    { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok); const ppn = x.closest('[data-ppno]'); if (ppn) return ppDeny(ppn.dataset.ppno);
+      const ppd = x.closest('[data-ppdiff]'); if (ppd) { const D = (S.ppDiff = S.ppDiff || {}), k = ppd.dataset.ppdiff; D[k] = !D[k]; return render(); } }
     if (S.add) {
       // S1:接回 / 最近用過 / 大分類 / 小分類 / 設定列
       const bk = x.closest('[data-apback]'); if (bk) { const A = S.add, code = bk.dataset.apback, sx = S.seats.find((y) => apCode(y) === code); A.plan = 'back:' + code; A.from = code; A.cat = 'handoff'; A.noRepoAsk = false; if (sx && sx.persona_uid) { A.persona = sx.persona_uid; A.personaTried = true; A.brainTouched = false; brainPreselect(A); } if (sx && AP_MODE[sx.mode]) A.mode = sx.mode; if (!A.ho || /HANDOFF-[0-9a-f]{5}-$/.test(A.ho)) A.ho = '~/.ez2-aib/pending/HANDOFF-' + code + '-'; A.rowOpen = 'ho'; A.key = idem(); render(); hlLoad(A, code); const i = document.querySelector('[data-addho]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } return; }
@@ -12445,7 +12473,6 @@
       if (x.closest('[data-chsend]')) { const ta = document.querySelector('[data-chin]'); chSend(S.add, ta ? ta.value : S.add.chDraft); render(); return chEnd(); }
       const cd = x.closest('[data-chdo]'); if (cd) { const [i, how] = cd.dataset.chdo.split('|'); chDo(S.add, Number(i), how); render(); if (S.add && S.add.chEnd) { S.add.chEnd = false; chEnd(); } if (S.add && S.add.chReveal) { S.add.chReveal = false; const r = document.querySelector('[data-aprow=mode]'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'start', behavior: 'smooth' }); } return; }
       if (x.closest('[data-apmine]')) { S.add.mine = !S.add.mine; return render(); }
-      const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok); const ppn = x.closest('[data-ppno]'); if (ppn) return ppDeny(ppn.dataset.ppno); // c2f0b 寫回人格
       const swo = x.closest('[data-swopen]'); if (swo) { const i = swo.dataset.swopen.lastIndexOf('|'); return swOpen(swo.dataset.swopen.slice(0, i), swo.dataset.swopen.slice(i + 1)); } // 08de5 管理網站推送窗
       const swe = x.closest('[data-swend]'); if (swe) { const i = swe.dataset.swend.indexOf('|'); return swEnd(swe.dataset.swend.slice(0, i), swe.dataset.swend.slice(i + 1)); }
       const na = x.closest('[data-netans]'); if (na) { const i = na.dataset.netans.lastIndexOf('|'); return netAnswer(na.dataset.netans.slice(0, i), na.dataset.netans.slice(i + 1)); } // 3e53b 網路例外卡
@@ -13021,6 +13048,7 @@
       if (S.hoFirst) hoFirstFlush();
       verCheck();
       loadTicks();
+      if (typeof ppPoll === 'function') ppPoll(); // 9ad07 12-07:人格提案要出現在「等你決定」,不能只在打開「我的 AI 夥伴」時讀
       if (S.boot) render();
       if (S.slotsDone && !S.aslots) await loadRejoin();
       loadWorktree();
@@ -13080,6 +13108,7 @@
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk)) {
             if (/"type":"guide[._]changed"/.test(blk)) guideLoad(true).then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
+            if (blk.includes('"persona_propose.') && S.pp) S.pp.at = 0; // 提案來了 / 撤回 / 寫回 / 拒絕:下一次 tick 就重讀
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }
             poke();
           }

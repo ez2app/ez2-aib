@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# 人格提案進「等你決定」(39ac5 12-07;9ad07 派,Andy 回了四次「同意」找不到核准鈕):有提案在等就在「等你決定」頂端出卡,
+# 一張一件、一顆「核准(按指紋)」;清單自己定時讀(推送接著時 tick 不跑)、收到 persona_propose.* 事件就重讀;點擊不限加夥伴視窗開著。
+# Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, pp_*) red.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+kf() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+# P1 件數沒算人格提案
+kf ws.js '+ top1 + ppq.n, rest' '+ top1, rest'
+# P2 「等你決定」不畫提案卡
+kf ws.js '    return { n: L.length, h: L.map(ppDqCard).join('"''"') + msg };' '    return { n: L.length, h: msg };'
+# P3 過期的提案還列著
+kf ws.js "!(Number(p.expires_at) > 0) || Number(p.expires_at) * 1000 > Date.now()" 'true'
+# P4 不定時讀(只在打開「我的 AI 夥伴」時讀)
+kf ws.js '    if (!ppPoll.t) ppPoll.t = setInterval(' '    if (false) ppPoll.t = setInterval('
+# P5 讀太勤(不看間隔)
+kf ws.js '    if (P.at && Date.now() - P.at < PP_GAP(P)) return;' ''
+# P6 tick 沒叫
+kf ws.js "      if (typeof ppPoll === 'function') ppPoll();" ''
+# P7 收到提案事件不重讀
+kf ws.js "if (blk.includes('\"persona_propose.') && S.pp) S.pp.at = 0;" ''
+# P8 核准鈕只在加夥伴視窗開著時有用
+kf ws.js "    { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok);" "    { const ppo = null; if (ppo) return ppApprove(ppo.dataset.ppok);"
+# P9 用戶資料夾頁一直重讀
+kf ws.js " if (rgCode(e) === 'persona_built_in_page_only') P.off = true;" ''
+# P10 改了什麼直接攤開
+kf ws.js 'open = !!(S.ppDiff && S.ppDiff[rid]);' 'open = true;'
+# P11 核准鈕的字不寫要驗證
+kf ws.js "fpSay : (t) => t)('核准(按指紋)')" "fpSay : (t) => t)('核准')"
