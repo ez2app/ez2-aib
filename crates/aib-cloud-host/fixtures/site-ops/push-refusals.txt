@@ -16,3 +16,9 @@ push_disk_low
 push_pkg_bad
 push_id_unknown
 push_not_latest
+push_apply_bad
+push_plan_unknown
+push_plan_expired
+push_sign_needed
+push_site_busy
+push_rate_limited

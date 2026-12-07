@@ -944,7 +944,7 @@ fn op_text(s: &Stored, plan_id: &str, op: &str) -> String {
 }
 
 /// The operation's state: the root worker's result file when there is one, else what the gate wrote.
-fn state_of(at: OpPlace, op: &str, now: u64) -> String {
+pub(crate) fn state_of(at: OpPlace, op: &str, now: u64) -> String {
     let worker = read_small(&at.results.join(op), at.root_uid, 1024).and_then(|t| {
         let first = t.lines().next()?.to_owned();
         matches!(
@@ -992,7 +992,7 @@ fn existing(at: OpPlace, s: &Stored, plan_id: &str, op: &str, now: u64) -> Answe
 /// page): the root worker's `code <word>` for failed / needs_recovery, `worker_not_started`
 /// when the gate itself marked the operation; empty for every other state, or a code that is
 /// not one word of `[a-z_]` (≤ 40).
-fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
+pub(crate) fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
     if st != "failed" && st != "needs_recovery" {
         return String::new();
     }
@@ -1035,7 +1035,7 @@ fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
 /// Plan actions whose target is a site code (f163c dispatch L1, ebab8 12-03 11:32 a): two of
 /// them on one site are never in flight together, whatever the actions — an archive still
 /// running and a go-live of the same site would otherwise both start.
-const CODE_ACTIONS: [&str; 3] = ["archive", "remove", "golive"];
+const CODE_ACTIONS: [&str; 5] = ["archive", "remove", "golive", "push", "push-undo"];
 
 /// One plan holds another's target: the same target, and the same action or both actions on
 /// a site code. A `create` target is a domain (it has a dot), never a site code.
@@ -1049,7 +1049,7 @@ fn same_target(a: &str, a_target: &str, b: &str, b_target: &str) -> bool {
 /// ([`same_target`]). A record or plan that cannot be read counts as busy (08de5 re-review
 /// L5): a person looks, nothing starts. So does an operations folder or entry that cannot be
 /// read, and a plan whose text is not its id (216d5 76ef669c55, f163c D-head D1).
-fn busy(at: OpPlace, action: &str, target: &str) -> bool {
+pub(crate) fn busy(at: OpPlace, action: &str, target: &str) -> bool {
     busy_except(at, action, target, None)
 }
 
@@ -1138,7 +1138,12 @@ fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
         return None;
     }
     let l: Vec<&str> = text.strip_suffix('\n')?.split('\n').collect();
-    if l.first() != Some(&"ez2-site-plan-v1") || !(8..=9).contains(&l.len()) {
+    // a v2 plan (a push) names its own target too (001c4 12-08): an unreadable one would hold every
+    // target, so one push waiting would stop every archive, remove and create on the host
+    let v1 = l.first() == Some(&"ez2-site-plan-v1") && (8..=9).contains(&l.len());
+    let v2 = l.first() == Some(&"ez2-site-plan-v2")
+        && crate::site_push_plan::PlanV2::parse(&text).is_some();
+    if !v1 && !v2 {
         return None;
     }
     Some(((*l.get(3)?).to_owned(), (*l.get(4)?).to_owned()))

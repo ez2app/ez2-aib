@@ -228,6 +228,172 @@ pub fn plan_push(
     Ok(p.answer())
 }
 
+/// Pushes one stage site may take in an hour (r26 §15.9 D11 / aibd's 20 an hour; afb95 M2: the
+/// host counts too, the 21st is `push_rate_limited`).
+pub const PUSHES_PER_HOUR: usize = 20;
+
+/// Only the plan id (IFACE r1 §1: `stage-push-apply {"plan_id"}`; site-apply's shape is not
+/// widened).
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StageApplyWire {
+    plan_id: String,
+}
+
+/// What the gate reads again at apply time (host files only).
+pub struct ApplyFacts<'a> {
+    pub open: bool,
+    pub sites: &'a [(&'a str, &'a str)],
+    /// root's marker text for a site, read through the host policy reader
+    pub marker: &'a dyn Fn(&str) -> Option<String>,
+}
+
+/// The site's pushes in the last hour, kept in the gate's store (`push-rate/<code>`, one unix
+/// time a line); `false` when the hour is full. Counted under the store lock.
+fn rate_take(at: d::OpPlace, code: &str, now: u64) -> Result<bool, ()> {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = at.store.join("push-rate");
+    if std::fs::symlink_metadata(&dir).is_err() {
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .map_err(|_| ())?;
+    }
+    let file = dir.join(code);
+    let kept: Vec<u64> = if std::fs::symlink_metadata(&file).is_ok() {
+        d::read_small(&file, at.store_uid, 4096)
+            .ok_or(())?
+            .lines()
+            .map(|l| l.parse::<u64>().map_err(|_| ()))
+            .collect::<Result<Vec<_>, ()>>()?
+            .into_iter()
+            .filter(|t| now.saturating_sub(*t) < 3600)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if kept.len() >= PUSHES_PER_HOUR {
+        return Ok(false);
+    }
+    let mut text: String = kept.iter().map(|t| format!("{t}\n")).collect();
+    text.push_str(&format!("{now}\n"));
+    let tmp = format!(".tmp-{code}");
+    let _ = std::fs::remove_file(dir.join(&tmp));
+    d::put_new(&dir, &tmp, &text).map_err(|_| ())?;
+    std::fs::rename(dir.join(&tmp), &file).map_err(|_| ())?;
+    Ok(true)
+}
+
+/// `stage-push-apply {"plan_id"}`: a `sign none` v2 plan onto a stage site, with no signature
+/// (D1, owner only). Under the store lock: the plan is read back from the store, its hash, owner
+/// card, stage marker, package and expiry checked again, the site's hour counted, then the plan is
+/// consumed durably and the operation record written before root's worker is started. The same
+/// plan again ⇒ the same operation.
+pub fn stage_apply(
+    at: d::OpPlace,
+    pushes: Stage,
+    facts: &ApplyFacts,
+    who: Who,
+    json: &str,
+    now: u64,
+    worker: &dyn d::Worker,
+) -> Result<String, &'static str> {
+    use aib_cloud_host::site_operation_replay as replay;
+    if !facts.open || !d::store_ok(at) {
+        return Err("push_ops_closed");
+    }
+    if json.len() > 128 || !json.trim_start().starts_with('{') {
+        return Err("push_apply_bad");
+    }
+    let w: StageApplyWire = serde_json::from_str(json).map_err(|_| "push_apply_bad")?;
+    if w.plan_id.len() != 64
+        || !w
+            .plan_id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("push_apply_bad");
+    }
+    let _lock = d::StoreLock::take(at).ok_or("push_ops_closed")?;
+    let text = d::read_small(&at.store.join("plans").join(&w.plan_id), at.store_uid, 2048)
+        .ok_or("push_plan_unknown")?;
+    let p = PlanV2::parse(&text).ok_or("push_plan_unknown")?;
+    if p.id() != w.plan_id || p.tenant != who.tenant || p.serial != who.serial {
+        return Err("push_plan_unknown");
+    }
+    // afb95 M2 ②: only a plan that asks no signature comes this way
+    if p.get("sign") != Some("none") || p.action != "push" {
+        return Err("push_sign_needed");
+    }
+    let consumed = at.store.join("consumed");
+    if std::fs::symlink_metadata(consumed.join(&w.plan_id)).is_ok() {
+        let op = d::new_op_id(now).ok_or("push_ops_closed")?;
+        return match replay::consume(&consumed, &w.plan_id, &op) {
+            Ok(replay::Consumption::Existing(old)) => Ok(answer_of(at, &p, &w.plan_id, &old, now)),
+            _ => Err("push_ops_closed"),
+        };
+    }
+    if now < p.issued || now >= p.expires {
+        return Err("push_plan_expired");
+    }
+    // the site is still this tenant's and still a stage site (afb95 M2 ①)
+    if !facts.sites.iter().any(|(c, _)| *c == p.target) {
+        return Err("site_not_yours");
+    }
+    let guard = stage_marker((facts.marker)(&p.target).as_deref()).ok_or("push_live_refused")?;
+    if p.get("guard") != Some(if guard { "yes" } else { "no" }) {
+        return Err("push_live_refused");
+    }
+    // the package is still this card's, for this site, the same bytes
+    let put_id = p.get("put_id").unwrap_or_default();
+    let s = stage::staged(pushes, who, put_id, now).ok_or("push_put_unknown")?;
+    if s.code != p.target
+        || Some(s.sha256.as_str()) != p.get("pkg_sha256")
+        || Some(s.size.to_string().as_str()) != p.get("pkg_bytes")
+    {
+        return Err("push_put_unknown");
+    }
+    if d::busy(at, "push", &p.target) {
+        return Err("push_site_busy");
+    }
+    if !rate_take(at, &p.target, now).map_err(|()| "push_ops_closed")? {
+        return Err("push_rate_limited");
+    }
+    let op = d::new_op_id(now).ok_or("push_ops_closed")?;
+    match replay::consume(&consumed, &w.plan_id, &op) {
+        Ok(replay::Consumption::New) => {}
+        Ok(replay::Consumption::Existing(old)) => {
+            return Ok(answer_of(at, &p, &w.plan_id, &old, now))
+        }
+        Err(_) => return Err("push_ops_closed"),
+    }
+    // consumed and fsynced: from here the answer is always this operation id
+    let ops = at.store.join("ops");
+    if d::put_new(&ops, &op, &op_text(&p, &w.plan_id, &op)).is_err() || worker.start(&op).is_err() {
+        let _ = d::put_new(&ops, &format!("{op}.nostart"), "nostart\n");
+        return Ok(format!(
+            "operation {op} needs_recovery\ncode worker_not_started\n"
+        ));
+    }
+    Ok(format!("operation {op} queued\n"))
+}
+
+/// The operation record, the same four lines as a v1 operation's (root's worker reads it).
+fn op_text(p: &PlanV2, plan_id: &str, op: &str) -> String {
+    format!("{op}\n{}\n{}\n{plan_id}\n", p.tenant, p.serial)
+}
+
+/// A used plan's operation: its record (written now if the gate stopped before it), its state.
+fn answer_of(at: d::OpPlace, p: &PlanV2, plan_id: &str, op: &str, now: u64) -> String {
+    let ops = at.store.join("ops");
+    if std::fs::symlink_metadata(ops.join(op)).is_err() {
+        let _ = d::put_new(&ops, op, &op_text(p, plan_id, op));
+        let _ = d::put_new(&ops, &format!("{op}.nostart"), "nostart\n");
+    }
+    let st = d::state_of(at, op, now);
+    format!("operation {op} {st}\n{}", d::stop_code(at, op, &st))
+}
+
 /// Root's marker file for a site.
 pub fn marker_path(etc: &Path, code: &str) -> std::path::PathBuf {
     etc.join(STAGE_SITES).join(code)
@@ -439,6 +605,282 @@ mod tests {
             ),
             Err("push_ops_closed"),
             "reason: push_plan_closed"
+        );
+    }
+
+    struct Starts(std::cell::Cell<u32>, bool);
+    impl d::Worker for Starts {
+        fn start(&self, _: &str) -> Result<(), ()> {
+            self.0.set(self.0.get() + 1);
+            if self.1 {
+                Ok(())
+            } else {
+                Err(())
+            }
+        }
+    }
+
+    fn marker_yes(_: &str) -> Option<String> {
+        Some("guard yes\n".into())
+    }
+
+    fn marker_none(_: &str) -> Option<String> {
+        None
+    }
+
+    fn apply_facts(marker: &dyn Fn(&str) -> Option<String>) -> ApplyFacts<'_> {
+        ApplyFacts {
+            open: true,
+            sites: &SITES,
+            marker,
+        }
+    }
+
+    fn planned(b: &Bed) -> String {
+        let id = b.put("cdefghij", b"abc");
+        let a = plan(b, Some("guard yes\n"), ["cdefghij", "plugin", "a", &id])
+            .unwrap_or_else(|e| panic!("reason: push_plan_refused {e}"));
+        a.lines().next().unwrap()["plan_id ".len()..].to_owned()
+    }
+
+    fn body(plan_id: &str) -> String {
+        format!("{{\"plan_id\":\"{plan_id}\"}}")
+    }
+
+    /// One stage push: queued once, the same plan again answers the same operation, the worker is
+    /// started once; the record is the four lines root's worker reads.
+    #[test]
+    fn a_stage_push_is_applied_once_without_a_signature() {
+        let b = bed();
+        let pid = planned(&b);
+        let w = Starts(std::cell::Cell::new(0), true);
+        let f = apply_facts(&marker_yes);
+        let a = stage_apply(b.at(), b.stage(), &f, who(), &body(&pid), NOW + 2, &w)
+            .unwrap_or_else(|e| panic!("reason: stage_apply_refused {e}"));
+        let op = a.split(' ').nth(1).unwrap().to_owned();
+        assert_eq!(
+            a,
+            format!("operation {op} queued\n"),
+            "reason: stage_apply_answer"
+        );
+        // the replay answers before anything else is looked at (the first operation is still open)
+        let again = stage_apply(b.at(), b.stage(), &f, who(), &body(&pid), NOW + 3, &w)
+            .unwrap_or_else(|e| panic!("reason: stage_apply_replay_refused {e}"));
+        assert!(
+            again.starts_with(&format!("operation {op} ")),
+            "reason: stage_apply_replay {again}"
+        );
+        assert_eq!(w.0.get(), 1, "reason: worker_started_twice");
+        let rec = std::fs::read_to_string(b.base.join("store/ops").join(&op)).unwrap();
+        assert_eq!(
+            rec,
+            format!("{op}\njiangneng\n{CARD}\n{pid}\n"),
+            "reason: op_record"
+        );
+        // the push holds its own site code only (v1's busy reads the v2 plan)
+        assert!(
+            d::busy(b.at(), "archive", "cdefghij"),
+            "reason: push_not_holding_site"
+        );
+        assert!(
+            !d::busy(b.at(), "archive", "klmnopqr"),
+            "reason: push_holds_every_site"
+        );
+        assert!(
+            !d::busy(b.at(), "create", "new.example.com"),
+            "reason: push_holds_creates"
+        );
+    }
+
+    /// afb95 M2: each refusal with the same plan going through once the one thing is right.
+    #[test]
+    fn a_stage_push_is_refused_without_marker_card_time_or_hour() {
+        let w = Starts(std::cell::Cell::new(0), true);
+        // no marker at apply (it went away after planning) ⇒ refused; with it ⇒ queued
+        let b = bed();
+        let pid = planned(&b);
+        assert_eq!(
+            stage_apply(
+                b.at(),
+                b.stage(),
+                &apply_facts(&marker_none),
+                who(),
+                &body(&pid),
+                NOW + 2,
+                &w
+            ),
+            Err("push_live_refused"),
+            "reason: apply_no_marker"
+        );
+        let guard_no = |_: &str| Some("guard no\n".to_owned());
+        assert_eq!(
+            stage_apply(
+                b.at(),
+                b.stage(),
+                &apply_facts(&guard_no),
+                who(),
+                &body(&pid),
+                NOW + 2,
+                &w
+            ),
+            Err("push_live_refused"),
+            "reason: apply_guard_changed"
+        );
+        let other = Who {
+            tenant: "jiangneng",
+            serial: "fedcba9876543210",
+        };
+        assert_eq!(
+            stage_apply(
+                b.at(),
+                b.stage(),
+                &apply_facts(&marker_yes),
+                other,
+                &body(&pid),
+                NOW + 2,
+                &w
+            ),
+            Err("push_plan_unknown"),
+            "reason: apply_other_card"
+        );
+        assert_eq!(
+            stage_apply(
+                b.at(),
+                b.stage(),
+                &apply_facts(&marker_yes),
+                who(),
+                &body(&pid),
+                NOW + 1 + d::PLAN_SECS,
+                &w
+            ),
+            Err("push_plan_expired"),
+            "reason: apply_expired"
+        );
+        for bad in [
+            format!("{{\"plan_id\":\"{pid}\",\"signature\":\"x\"}}"),
+            format!("{{\"plan_id\":\"{}\"}}", pid.to_uppercase()),
+            "[]".to_owned(),
+        ] {
+            assert_eq!(
+                stage_apply(
+                    b.at(),
+                    b.stage(),
+                    &apply_facts(&marker_yes),
+                    who(),
+                    &bad,
+                    NOW + 2,
+                    &w
+                ),
+                Err("push_apply_bad"),
+                "reason: apply_body {bad}"
+            );
+        }
+        assert!(stage_apply(
+            b.at(),
+            b.stage(),
+            &apply_facts(&marker_yes),
+            who(),
+            &body(&pid),
+            NOW + 2,
+            &w
+        )
+        .is_ok());
+        // a plan that asks a signature never comes this way
+        let b = bed();
+        let pid = planned(&b);
+        let t = std::fs::read_to_string(b.base.join("store/plans").join(&pid)).unwrap();
+        let mut p = PlanV2::parse(&t).unwrap();
+        p.rest.iter_mut().for_each(|(k, v)| {
+            if k == "sign" {
+                *v = "owner".into();
+            }
+        });
+        d::put_new(&b.base.join("store/plans"), &p.id(), &p.text()).unwrap();
+        assert_eq!(
+            stage_apply(
+                b.at(),
+                b.stage(),
+                &apply_facts(&marker_yes),
+                who(),
+                &body(&p.id()),
+                NOW + 2,
+                &w
+            ),
+            Err("push_sign_needed"),
+            "reason: apply_sign_owner"
+        );
+        assert!(stage_apply(
+            b.at(),
+            b.stage(),
+            &apply_facts(&marker_yes),
+            who(),
+            &body(&pid),
+            NOW + 2,
+            &w
+        )
+        .is_ok());
+    }
+
+    /// The site's 21st push in an hour is refused; an hour later the site takes pushes again.
+    #[test]
+    fn a_stage_site_takes_twenty_pushes_an_hour() {
+        let b = bed();
+        let rate = b.base.join("store/push-rate");
+        mkdir(&rate);
+        let lines: String = (0..PUSHES_PER_HOUR as u64)
+            .map(|i| format!("{}\n", NOW - 3500 + i))
+            .collect();
+        d::put_new(&rate, "cdefghij", &lines).unwrap();
+        let w = Starts(std::cell::Cell::new(0), true);
+        let pid = planned(&b);
+        assert_eq!(
+            stage_apply(
+                b.at(),
+                b.stage(),
+                &apply_facts(&marker_yes),
+                who(),
+                &body(&pid),
+                NOW + 2,
+                &w
+            ),
+            Err("push_rate_limited"),
+            "reason: apply_21st"
+        );
+        // 100 s later the oldest are past the hour
+        assert!(
+            stage_apply(
+                b.at(),
+                b.stage(),
+                &apply_facts(&marker_yes),
+                who(),
+                &body(&pid),
+                NOW + 102,
+                &w
+            )
+            .is_ok(),
+            "reason: apply_after_hour"
+        );
+    }
+
+    /// The worker not starting: the answer stops at needs_recovery, the plan stays used.
+    #[test]
+    fn a_worker_that_does_not_start_is_needs_recovery() {
+        let b = bed();
+        let pid = planned(&b);
+        let w = Starts(std::cell::Cell::new(0), false);
+        let a = stage_apply(
+            b.at(),
+            b.stage(),
+            &apply_facts(&marker_yes),
+            who(),
+            &body(&pid),
+            NOW + 2,
+            &w,
+        )
+        .unwrap();
+        assert!(
+            a.ends_with(" needs_recovery\ncode worker_not_started\n"),
+            "reason: apply_nostart {a}"
         );
     }
 
