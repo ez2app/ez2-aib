@@ -4094,11 +4094,21 @@ mod tests {
     fn a_dev_test_aibd_opens_safe_and_work_seats_only() {
         use super::dev_walk_refuses;
         for m in ["dgrs", "host", "site"] {
-            assert_eq!(dev_walk_refuses(m, true).map(|r| r.0), Some("dev_test_no_dgrs"), "reason: dev_test_mode_refused {m}");
-            assert!(dev_walk_refuses(m, false).is_none(), "reason: dev_test_off_untouched {m}");
+            assert_eq!(
+                dev_walk_refuses(m, true).map(|r| r.0),
+                Some("dev_test_no_dgrs"),
+                "reason: dev_test_mode_refused {m}"
+            );
+            assert!(
+                dev_walk_refuses(m, false).is_none(),
+                "reason: dev_test_off_untouched {m}"
+            );
         }
         for m in ["safe", "work"] {
-            assert!(dev_walk_refuses(m, true).is_none(), "reason: dev_test_mode_allowed {m}");
+            assert!(
+                dev_walk_refuses(m, true).is_none(),
+                "reason: dev_test_mode_allowed {m}"
+            );
         }
     }
 

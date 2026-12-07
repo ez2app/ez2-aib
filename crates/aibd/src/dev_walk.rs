@@ -105,10 +105,16 @@ pub fn start_check(m: &dyn Machine, built: bool, macos: bool) -> Result<Run, Ref
     }
     // 2. AIBD_DATA_DIR set, absolute, no link on the way
     let data = m.env("AIBD_DATA_DIR").map(PathBuf::from).ok_or_else(|| {
-        Refused::new("dev_test_data_dir", "AIBD_DATA_DIR must name the run's data folder")
+        Refused::new(
+            "dev_test_data_dir",
+            "AIBD_DATA_DIR must name the run's data folder",
+        )
     })?;
     if !data.is_absolute() {
-        return Err(Refused::new("dev_test_data_dir", "AIBD_DATA_DIR is not absolute"));
+        return Err(Refused::new(
+            "dev_test_data_dir",
+            "AIBD_DATA_DIR is not absolute",
+        ));
     }
     if let Some(l) = data.ancestors().find(|a| m.is_link(a)) {
         return Err(Refused::new(
@@ -116,12 +122,15 @@ pub fn start_check(m: &dyn Machine, built: bool, macos: bool) -> Result<Run, Ref
             format!("a link is on the way to AIBD_DATA_DIR: {}", l.display()),
         ));
     }
-    let data = m.canonical(&data).ok_or_else(|| {
-        Refused::new("dev_test_data_dir", "AIBD_DATA_DIR does not exist")
-    })?;
+    let data = m
+        .canonical(&data)
+        .ok_or_else(|| Refused::new("dev_test_data_dir", "AIBD_DATA_DIR does not exist"))?;
     // 3. never the default folder, in it or above it (the account's own home, not $HOME)
     let home = m.account_home().ok_or_else(|| {
-        Refused::new("dev_test_is_default", "the account's home could not be read")
+        Refused::new(
+            "dev_test_is_default",
+            "the account's home could not be read",
+        )
     })?;
     let default = home.join("Library/Application Support/app.Ez2.AIB");
     let def = m.canonical(&default).unwrap_or(default);
@@ -164,7 +173,10 @@ pub fn start_check(m: &dyn Machine, built: bool, macos: bool) -> Result<Run, Ref
     }) {
         return Err(Refused::new(
             "dev_test_no_marker",
-            format!("{} with a first line `{MARKER_HEAD}<run id>` is missing", run.join(MARKER).display()),
+            format!(
+                "{} with a first line `{MARKER_HEAD}<run id>` is missing",
+                run.join(MARKER).display()
+            ),
         ));
     }
     // 6. 127.0.0.1 on an allowed port
@@ -176,12 +188,19 @@ pub fn start_check(m: &dyn Machine, built: bool, macos: bool) -> Result<Run, Ref
     if !port_ok {
         return Err(Refused::new(
             "dev_test_bind",
-            format!("AIBD_BIND must be 127.0.0.1:{}-{}", PORTS.start(), PORTS.end()),
+            format!(
+                "AIBD_BIND must be 127.0.0.1:{}-{}",
+                PORTS.start(),
+                PORTS.end()
+            ),
         ));
     }
     // 7. not a preview
     if m.env("AIBD_PREVIEW").as_deref() == Some("1") {
-        return Err(Refused::new("dev_test_preview", "a preview is never a dev-test aibd"));
+        return Err(Refused::new(
+            "dev_test_preview",
+            "a preview is never a dev-test aibd",
+        ));
     }
     // 8. nothing of the real home (9ad07 15:4x)
     let want_home = run.join("home");
@@ -198,7 +217,10 @@ pub fn start_check(m: &dyn Machine, built: bool, macos: bool) -> Result<Run, Ref
     }
     for k in ["AIBD_SEAT_HOME", "AIBD_OWNER_TOUCH", "AIBD_SESSION_POLICY"] {
         if m.env(k).is_some() {
-            return Err(Refused::new("dev_test_real_home", format!("{k} must not be set")));
+            return Err(Refused::new(
+                "dev_test_real_home",
+                format!("{k} must not be set"),
+            ));
         }
     }
     for d in ["pair-key", "login-key", "trusted"] {
@@ -339,7 +361,10 @@ mod tests {
                 env.insert(k.to_string(), v);
             }
             let mut files = BTreeMap::new();
-            files.insert(PathBuf::from(format!("{RUN}/{MARKER}")), "aib dev walk r1".to_string());
+            files.insert(
+                PathBuf::from(format!("{RUN}/{MARKER}")),
+                "aib dev walk r1".to_string(),
+            );
             files.insert(PathBuf::from(format!("{RUN}/data")), String::new());
             files.insert(PathBuf::from(format!("{RUN}/home")), String::new());
             files.insert(PathBuf::from(REAL), String::new());
@@ -377,7 +402,9 @@ mod tests {
             self.files.contains_key(p).then(|| p.to_path_buf())
         }
         fn first_line(&self, p: &Path) -> Option<String> {
-            self.files.get(p).map(|t| t.lines().next().unwrap_or("").to_string())
+            self.files
+                .get(p)
+                .map(|t| t.lines().next().unwrap_or("").to_string())
         }
         fn exists(&self, p: &Path) -> bool {
             self.files.contains_key(p)
@@ -409,32 +436,57 @@ mod tests {
 
     #[test]
     fn check1_only_macos() {
-        assert_eq!(start_check(&M::good(), true, false).unwrap_err().code, "dev_test_platform");
+        assert_eq!(
+            start_check(&M::good(), true, false).unwrap_err().code,
+            "dev_test_platform"
+        );
     }
 
     #[test]
     fn check2_data_dir_set_absolute_no_link() {
         assert_eq!(M::good().unset("AIBD_DATA_DIR").code(), "dev_test_data_dir");
-        assert_eq!(M::good().set("AIBD_DATA_DIR", "rel/data").code(), "dev_test_data_dir");
+        assert_eq!(
+            M::good().set("AIBD_DATA_DIR", "rel/data").code(),
+            "dev_test_data_dir"
+        );
         let mut m = M::good();
         m.links.insert(PathBuf::from("/Users/andyimkt/wt.noindex"));
-        assert_eq!(m.code(), "dev_test_data_dir", "reason: dev_test_link_on_the_way");
+        assert_eq!(
+            m.code(),
+            "dev_test_data_dir",
+            "reason: dev_test_link_on_the_way"
+        );
     }
 
     #[test]
     fn check3_the_real_default_folder_in_or_above_never_starts() {
         // the real path's form (Application Support with its space)
         let mut m = M::good().set("AIBD_DATA_DIR", REAL);
-        m.files.insert(PathBuf::from(format!("{HOME}/Library/Application Support/{MARKER}")), "aib dev walk x".into());
-        assert_eq!(m.code(), "dev_test_is_default", "reason: dev_test_real_folder_refused");
+        m.files.insert(
+            PathBuf::from(format!("{HOME}/Library/Application Support/{MARKER}")),
+            "aib dev walk x".into(),
+        );
+        assert_eq!(
+            m.code(),
+            "dev_test_is_default",
+            "reason: dev_test_real_folder_refused"
+        );
         let inside = format!("{REAL}/previews/pv_x/data");
         let mut m = M::good().set("AIBD_DATA_DIR", &inside);
         m.files.insert(PathBuf::from(&inside), String::new());
-        assert_eq!(m.code(), "dev_test_is_default", "reason: dev_test_inside_real_refused");
+        assert_eq!(
+            m.code(),
+            "dev_test_is_default",
+            "reason: dev_test_inside_real_refused"
+        );
         let above = format!("{HOME}/Library");
         let mut m = M::good().set("AIBD_DATA_DIR", &above);
         m.files.insert(PathBuf::from(&above), String::new());
-        assert_eq!(m.code(), "dev_test_is_default", "reason: dev_test_above_real_refused");
+        assert_eq!(
+            m.code(),
+            "dev_test_is_default",
+            "reason: dev_test_above_real_refused"
+        );
     }
 
     #[test]
@@ -445,10 +497,18 @@ mod tests {
         let mut m = M::good().set("AIBD_DATA_DIR", live);
         m.files.insert(PathBuf::from(live), String::new());
         m.live = Ok(Some(env.clone()));
-        assert_eq!(m.code(), "dev_test_is_live", "reason: dev_test_live_folder_refused");
+        assert_eq!(
+            m.code(),
+            "dev_test_is_live",
+            "reason: dev_test_live_folder_refused"
+        );
         let mut m = M::good();
         m.live = Err("bad xml".into());
-        assert_eq!(m.code(), "dev_test_is_live", "reason: dev_test_unreadable_agent_refused");
+        assert_eq!(
+            m.code(),
+            "dev_test_is_live",
+            "reason: dev_test_unreadable_agent_refused"
+        );
         // an agent naming another folder lets a good run start
         let mut m = M::good();
         m.live = Ok(Some(env));
@@ -459,34 +519,67 @@ mod tests {
     fn check5_the_marker() {
         let mut m = M::good();
         m.files.remove(&PathBuf::from(format!("{RUN}/{MARKER}")));
-        assert_eq!(m.code(), "dev_test_no_marker", "reason: dev_test_marker_missing");
+        assert_eq!(
+            m.code(),
+            "dev_test_no_marker",
+            "reason: dev_test_marker_missing"
+        );
         let mut m = M::good();
-        m.files.insert(PathBuf::from(format!("{RUN}/{MARKER}")), "aib dev walk ".into());
-        assert_eq!(m.code(), "dev_test_no_marker", "reason: dev_test_marker_no_id");
+        m.files.insert(
+            PathBuf::from(format!("{RUN}/{MARKER}")),
+            "aib dev walk ".into(),
+        );
+        assert_eq!(
+            m.code(),
+            "dev_test_no_marker",
+            "reason: dev_test_marker_no_id"
+        );
     }
 
     #[test]
     fn check6_only_127_0_0_1_on_the_allowed_ports() {
-        for b in ["127.0.0.1:47770", "0.0.0.0:47830", "127.0.0.1:47840", "127.0.0.1:47829", ""] {
-            assert_eq!(M::good().set("AIBD_BIND", b).code(), "dev_test_bind", "reason: dev_test_bind {b}");
+        for b in [
+            "127.0.0.1:47770",
+            "0.0.0.0:47830",
+            "127.0.0.1:47840",
+            "127.0.0.1:47829",
+            "",
+        ] {
+            assert_eq!(
+                M::good().set("AIBD_BIND", b).code(),
+                "dev_test_bind",
+                "reason: dev_test_bind {b}"
+            );
         }
         assert_eq!(M::good().set("AIBD_BIND", "127.0.0.1:47839").code(), "ok");
     }
 
     #[test]
     fn check7_never_a_preview() {
-        assert_eq!(M::good().set("AIBD_PREVIEW", "1").code(), "dev_test_preview");
+        assert_eq!(
+            M::good().set("AIBD_PREVIEW", "1").code(),
+            "dev_test_preview"
+        );
     }
 
     #[test]
     fn check8_nothing_of_the_real_home() {
-        assert_eq!(M::good().set("HOME", HOME).code(), "dev_test_real_home", "reason: dev_test_real_home_refused");
+        assert_eq!(
+            M::good().set("HOME", HOME).code(),
+            "dev_test_real_home",
+            "reason: dev_test_real_home_refused"
+        );
         for k in ["AIBD_SEAT_HOME", "AIBD_OWNER_TOUCH", "AIBD_SESSION_POLICY"] {
-            assert_eq!(M::good().set(k, "x").code(), "dev_test_real_home", "reason: dev_test_env {k}");
+            assert_eq!(
+                M::good().set(k, "x").code(),
+                "dev_test_real_home",
+                "reason: dev_test_env {k}"
+            );
         }
         for d in ["pair-key", "login-key", "trusted"] {
             let mut m = M::good();
-            m.files.insert(PathBuf::from(format!("{RUN}/data/{d}")), String::new());
+            m.files
+                .insert(PathBuf::from(format!("{RUN}/data/{d}")), String::new());
             assert_eq!(m.code(), "dev_test_real_home", "reason: dev_test_key {d}");
         }
     }
@@ -494,17 +587,56 @@ mod tests {
     #[test]
     fn a_program_outside_the_run_is_outside() {
         let run = Path::new(RUN);
-        assert!(outside_of(Path::new("/Users/andyimkt/.local/share/claude/versions/2.1.337"), run));
+        assert!(outside_of(
+            Path::new("/Users/andyimkt/.local/share/claude/versions/2.1.337"),
+            run
+        ));
         assert!(!outside_of(Path::new(&format!("{RUN}/bin/claude")), run));
-        assert!(outside_of(Path::new("/Users/andyimkt/wt.noindex/devwalk/r10/bin/claude"), run), "reason: dev_test_sibling_run_outside");
+        assert!(
+            outside_of(
+                Path::new("/Users/andyimkt/wt.noindex/devwalk/r10/bin/claude"),
+                run
+            ),
+            "reason: dev_test_sibling_run_outside"
+        );
     }
 
     #[test]
     fn the_refused_acts() {
-        for a in ["host_exec", "host_list", "site_push", "ez2_host_run", "pr_open", "repo_push", "gh_token_set", "merge_run", "account_relay_list", "relogin_browser_open", "provider_relogin", "owner_key_init", "managed_host_add", "test_host_add", "host_reach", "preview_start", "", "seat_input "] {
+        for a in [
+            "host_exec",
+            "host_list",
+            "site_push",
+            "ez2_host_run",
+            "pr_open",
+            "repo_push",
+            "gh_token_set",
+            "merge_run",
+            "account_relay_list",
+            "relogin_browser_open",
+            "provider_relogin",
+            "owner_key_init",
+            "managed_host_add",
+            "test_host_add",
+            "host_reach",
+            "preview_start",
+            "",
+            "seat_input ",
+        ] {
             assert!(refused_act(a), "reason: dev_test_act_refused {a}");
         }
-        for a in ["seat_input", "session_stop", "seat_open", "seat_archive", "thread_open", "thread_send", "thread_read", "message_send", "guide_done", "dryrun_state"] {
+        for a in [
+            "seat_input",
+            "session_stop",
+            "seat_open",
+            "seat_archive",
+            "thread_open",
+            "thread_send",
+            "thread_read",
+            "message_send",
+            "guide_done",
+            "dryrun_state",
+        ] {
             assert!(!refused_act(a), "reason: dev_test_act_allowed {a}");
         }
     }
@@ -512,9 +644,16 @@ mod tests {
     #[test]
     fn every_allowed_act_is_a_page_act() {
         for a in ALLOWED_ACTS {
-            assert!(crate::seat_input::PAGE_ACTS.contains(a), "reason: dev_test_allowed_is_page_act {a}");
+            assert!(
+                crate::seat_input::PAGE_ACTS.contains(a),
+                "reason: dev_test_allowed_is_page_act {a}"
+            );
         }
-        let refused: Vec<&str> = crate::seat_input::PAGE_ACTS.iter().copied().filter(|a| refused_act(a)).collect();
+        let refused: Vec<&str> = crate::seat_input::PAGE_ACTS
+            .iter()
+            .copied()
+            .filter(|a| refused_act(a))
+            .collect();
         eprintln!("dev-test allowed: {ALLOWED_ACTS:?}\ndev-test refused: {refused:?}");
     }
 }

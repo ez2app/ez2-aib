@@ -1214,16 +1214,25 @@ mod web_live_row_tests {
     #[test]
     fn dev_walk_row_says_true_or_false() {
         let off = super::render_json(&[super::dev_walk_row(false)]).to_string();
-        assert!(off.contains("\"name\":\"dev_walk\"") && off.contains("\"dev_walk\":\"false\""), "reason: dev_walk_row_false {off}");
+        assert!(
+            off.contains("\"name\":\"dev_walk\"") && off.contains("\"dev_walk\":\"false\""),
+            "reason: dev_walk_row_false {off}"
+        );
         let on = super::render_json(&[super::dev_walk_row(true)]).to_string();
-        assert!(on.contains("\"dev_walk\":\"true\""), "reason: dev_walk_row_true {on}");
+        assert!(
+            on.contains("\"dev_walk\":\"true\""),
+            "reason: dev_walk_row_true {on}"
+        );
     }
 
     /// dev-walk: a normal build is not a dev-walk build (the constant hard-coded true goes red).
     #[cfg(not(feature = "dev-walk"))]
     #[test]
     fn a_normal_build_is_not_dev_walk() {
-        assert!(!std::hint::black_box(crate::dev_walk::BUILT), "reason: dev_walk_built_in_normal");
+        assert!(
+            !std::hint::black_box(crate::dev_walk::BUILT),
+            "reason: dev_walk_built_in_normal"
+        );
     }
 
     /// WL4: a normal build is not a web-live build (the constant hard-coded true goes red).

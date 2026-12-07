@@ -1212,7 +1212,10 @@ impl Pairing {
         // DevTest: only the start-up token confirms (dev-walk design r1; found on the first
         // real walk 12-07: the ticked box confirmed the page by itself)
         let confirm_in_page = confirm_in_page
-            && !matches!(self.channel, ConfirmChannel::TouchId | ConfirmChannel::DevTest);
+            && !matches!(
+                self.channel,
+                ConfirmChannel::TouchId | ConfirmChannel::DevTest
+            );
         let mut inner = self.lock();
         let now = (self.clock)(); // after the lock: waiting for it never uses an old now
         Self::purge(&mut inner, now);
@@ -2346,10 +2349,16 @@ mod tests {
         let p = Pairing::default().with_channel(ConfirmChannel::DevTest);
         let c = p.create_code().unwrap();
         let r = p.redeem_with(&c.code, false, true, None).unwrap();
-        assert!(!p.access(&r.credential).unwrap().confirmed, "reason: dev_test_box_confirmed");
+        assert!(
+            !p.access(&r.credential).unwrap().confirmed,
+            "reason: dev_test_box_confirmed"
+        );
         let short = p.view(&r.pair_id).unwrap().short_code.unwrap();
         p.confirm(&r.pair_id, &short).unwrap();
-        assert!(p.access(&r.credential).unwrap().confirmed, "reason: dev_test_token_confirm");
+        assert!(
+            p.access(&r.credential).unwrap().confirmed,
+            "reason: dev_test_token_confirm"
+        );
     }
 
     /// HO3 / HO4 (3e53b PRE-READ-hud-off-3e53b-1128): with no countdown beside them, a terminal
