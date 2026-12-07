@@ -5261,7 +5261,7 @@
   function tlWheelSmooth(e) {
     if (e.defaultPrevented || tlWheelKind(e) !== 'mouse' || tlStill()) return;
     const t = document.getElementById('tl'); if (!t || !e.target || !e.target.closest || !t.contains(e.target)) return;
-    for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return;
+    for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && (e.deltaY < 0 ? x.scrollTop > 0 : x.scrollTop + x.clientHeight < x.scrollHeight - 1) && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return; // 裡面的區塊這個方向還捲得動:讓它自己捲(捲到底了就由對話框接手,不然那一格會照原生整格跳)
     const A = tlWheelSmooth, dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY, left = A.on && Math.sign(A.total - A.done) === Math.sign(dy) ? A.total - A.done : 0;
     const max = t.scrollHeight - t.clientHeight, want = Math.max(-t.scrollTop, Math.min(max - t.scrollTop, left + dy)); // 不超過頂 / 底
     if (!want) return; // 已經到邊:照原生(什麼都不動)

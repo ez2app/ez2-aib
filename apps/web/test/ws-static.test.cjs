@@ -7025,7 +7025,10 @@ const shortcutChecks = (async () => {
     native('sm_sideways_native', T(500), { deltaX: -200 });
     native('sm_at_top_native', T(0), {});
     { const t = T(500); t.contains = () => false; native('sm_outside_native', t, { target: { closest: () => null } }); }
-    { const t = T(500); const inner = { scrollHeight: 300, clientHeight: 100, scrollTop: 0, parentElement: t, closest: () => t }; box.getComputedStyle = () => ({ overflowY: 'auto' }); native('sm_inner_native', t, { target: inner }); box.getComputedStyle = () => ({ overflowY: 'visible' }); }
+    { const t = T(500); const inner = { scrollHeight: 300, clientHeight: 100, scrollTop: 20, parentElement: t, closest: () => t }; box.getComputedStyle = () => ({ overflowY: 'auto' }); native('sm_inner_native', t, { target: inner });
+      const t2 = mkT(500); box.tl = t2; const e2 = wev(t2, { target: { scrollHeight: 300, clientHeight: 100, scrollTop: 0, parentElement: t2, closest: () => t2 } }); box.tlWheelSmooth(e2); play(t2); ok(e2.prevented === 1 && t2.scrollTop === 400, 'reason: sm_inner_at_edge_glides ' + t2.scrollTop);
+      const t3 = mkT(500); box.tl = t3; const e3 = wev(t3, { deltaY: 100, wheelDeltaY: -120, target: { scrollHeight: 300, clientHeight: 100, scrollTop: 200, parentElement: t3, closest: () => t3 } }); box.tlWheelSmooth(e3); play(t3); ok(e3.prevented === 1 && t3.scrollTop === 600, 'reason: sm_inner_at_bottom_glides_down ' + t3.scrollTop);
+      box.getComputedStyle = () => ({ overflowY: 'visible' }); }
     box.mm = () => ({ matches: true }); native('sm_still_native', T(500), {}); box.mm = null;
     t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); box.tlGlideStop(); play(t); ok(t.scrollTop === 500, 'reason: sm_stop_cancels ' + t.scrollTop);
     t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); t.scrollTo = () => {}; box.tlEnd(); play(t); ok(t.scrollTop === 500 && box.S.tlFree === false, 'reason: sm_end_button_cancels ' + t.scrollTop); }

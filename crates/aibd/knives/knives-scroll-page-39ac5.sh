@@ -57,8 +57,7 @@ kf ws.js "function tlEnd() { tlGlideStop(); S.tlFree = false;" "function tlEnd()
 # S23 一開始就掛會攔的監聽(觸控板每段手勢的第一個事件都要等主執行緒;aeb5c REVIEW-scroll-c-190d77ca55 L1)
 kf ws.js "t.addEventListener('wheel', tlWheelWatch, { passive: true }); }" "t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }"
 # S24 內層自己能捲的區塊也接手
-kf ws.js "    for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return;
-    const A = tlWheelSmooth" "    const A = tlWheelSmooth"
+kf ws.js "/(auto|scroll)/.test(getComputedStyle(x).overflowY)) return; // 裡面的區塊這個方向還捲得動" "false) return; // 裡面的區塊這個方向還捲得動"
 # S25 已經鬆開時往上捲又重記列數(有新列後「回到最新」又藏起來)(aeb5c REVIEW-preview-scroll-0b29656480 L2)
 kf ws.js "else if (!fresh && y < tlScrolled.y && !S.tlFree) tlLetGo(t);" "else if (!fresh && y < tlScrolled.y) tlLetGo(t);"
 # S26 已經鬆開時滾輪往上又重記列數
@@ -78,3 +77,5 @@ kf ws.js "    return wd % 120 === 0 ? 'mouse' : '';" "    return 'mouse';"
 kf ws.js "    if (e.deltaMode === 1) return 'mouse';" ""
 # S33 連滾時開第二條 rAF 鏈(兩倍快)
 kf ws.js "    if (!A.on) { A.on = true; requestAnimationFrame(tlGlide); }" "    A.on = true; requestAnimationFrame(tlGlide);"
+# S34 內層區塊已捲到邊仍讓它(對話框那一格照原生整格跳)
+kf ws.js "(e.deltaY < 0 ? x.scrollTop > 0 : x.scrollTop + x.clientHeight < x.scrollHeight - 1) && " ""
