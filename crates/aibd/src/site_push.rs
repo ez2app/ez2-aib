@@ -346,6 +346,8 @@ pub enum Done {
         existed: bool,
         /// The plugin / theme was active before the push, read by the worker.
         active: bool,
+        /// The files the package held (the worker counts; the gate does not open it).
+        files: u64,
         added: u64,
         replaced: u64,
         removed: u64,
@@ -373,6 +375,7 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
                     "push_id",
                     "overwrite",
                     "active",
+                    "pkg_files",
                     "files_added",
                     "files_replaced",
                     "files_removed",
@@ -392,7 +395,7 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
                 "no" => false,
                 _ => return Err(BAD),
             };
-            let restored = match v[8] {
+            let restored = match v[9] {
                 "ok" => false,
                 "restored" => true,
                 _ => return Err(BAD),
@@ -401,9 +404,10 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
                 push_id: v[2].to_owned(),
                 existed,
                 active,
-                added: number(v[5]).ok_or(BAD)?,
-                replaced: number(v[6]).ok_or(BAD)?,
-                removed: number(v[7]).ok_or(BAD)?,
+                files: number(v[5]).ok_or(BAD)?,
+                added: number(v[6]).ok_or(BAD)?,
+                replaced: number(v[7]).ok_or(BAD)?,
+                removed: number(v[8]).ok_or(BAD)?,
                 restored,
             }))
         }
@@ -647,7 +651,7 @@ mod tests {
         let ok = |check: &str, site: &str| {
             parse_status(
                 &l(&format!(
-                    "operation {op} succeeded\naction push\nsite_code abcd2345\npush_id {PID}\noverwrite existing\nactive yes\nfiles_added 1\nfiles_replaced 0\nfiles_removed 0\ncheck {check}\n"
+                    "operation {op} succeeded\naction push\nsite_code abcd2345\npush_id {PID}\noverwrite existing\nactive yes\npkg_files 1\nfiles_added 1\nfiles_replaced 0\nfiles_removed 0\ncheck {check}\n"
                 )),
                 site,
             )

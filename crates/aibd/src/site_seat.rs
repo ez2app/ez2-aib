@@ -384,7 +384,7 @@ pub fn shown(ask: &Ask, answer: &Value, hide: &[&str]) -> Value {
             }
             if let Some(f) = answer.get("files").and_then(Value::as_object) {
                 let mut m = Map::new();
-                for k in ["added", "replaced", "removed"] {
+                for k in ["package", "added", "replaced", "removed"] {
                     if let Some(n) = f.get(k).and_then(Value::as_u64) {
                         m.insert(k.into(), json!(n));
                     }
@@ -1243,6 +1243,7 @@ fn push_call(
             push_id,
             existed,
             active,
+            files,
             added,
             replaced,
             removed,
@@ -1252,7 +1253,7 @@ fn push_call(
             "site": site, "kind": plan.kind.word(), "slug": plan.slug, "push_id": push_id,
             "check": if *restored { "restored" } else { "ok" },
             "existed": existed, "active": active,
-            "files": {"added": added, "replaced": replaced, "removed": removed}}),
+            "files": {"package": files, "added": added, "replaced": replaced, "removed": removed}}),
         sp::Done::Failed(code) => json!({"done": false, "code": code, "site": site,
             "kind": plan.kind.word(), "slug": plan.slug}),
     };
