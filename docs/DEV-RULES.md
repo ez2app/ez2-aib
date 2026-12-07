@@ -8,7 +8,7 @@ One page with the rules that apply to every change in this repository. Each rule
 - 👀 **review** — a reviewer has to catch it. Reviews cite rule numbers (for example "R12 checked").
 
 Rule numbers are fixed. New rules are appended; a rule that no longer applies is marked *retired*, never
-renumbered. Changes to this file go through a pull request and review; changes to the security section (R24–R32)
+renumbered. Changes to this file go through a pull request and review; changes to the security section (R24–R33)
 also need a security review. A new ADR or a new maintainer decision is added here in the same pull request.
 
 ## 1. Languages and tools
@@ -79,19 +79,39 @@ also need a security review. A new ADR or a new maintainer decision is added her
 
 ## 6. Security (changes need a security review)
 
-- **R24** A guard counts only if it is one of: a check in the host / daemon process, an OS permission, or a
-  cryptographic signature. A local file or an environment variable is not a guard.
-- **R25** Every guard fails closed: unreadable or malformed input means refuse.
-- **R26** Every guard has its own knife; a knife whose `--list` matches 0 tests is a false pass.
-- **R27** Tests never touch real hosts, real accounts or real customer data.
+- **R24** A guard counts only if it is one of:
+  - the person's own confirmation in an OS window (Touch ID, login password, Windows Hello);
+  - a comparison the person sees and makes (the content shown in that window);
+  - a cryptographic signature;
+  - a check on another machine or under another OS user (for example root on the host);
+  - an OS permission.
+
+  Files, counters, hashes, environment variables and flags owned by the same user as the AI agents are not guards,
+  and nothing may use them to let something through (no "allow" flag or environment variable). A check inside the
+  local daemon guards only calls that go through its API; it does not stop the same user editing its files.
+- **R25** Every guard fails closed: unreadable or malformed input means refuse. Cancel, timeout, a confirmation
+  window that cannot be shown and an unsupported platform all count as failure. Never fall back to a weaker method,
+  and never truncate the text shown (the cut part may be the warning).
+- **R26** Every guard has its own knife; a knife whose `--list` matches 0 tests is a false pass. A change that loosens
+  a check needs knives in both directions: one that catches it becoming stricter again, one that catches it letting
+  too much through.
+- **R27** Tests never touch real hosts, real accounts or real customer data: they set `EZ2_AIB_STATE_ROOT`, use
+  stand-ins instead of real confirmation windows, and never read or write the real `~/.ez2-aib`.
 - **R28** Keys, host names, real IP addresses and customer domains never enter the repository, logs or release notes.
   A leak scan runs before every release.
 - **R29** The local API binds only to `127.0.0.1`; tokens never go in URLs or logs; CORS is not widened.
   Request bodies with unknown keys are refused; dispatch by action has no catch-all arm (`_ =>`).
-- **R30** Untrusted content (customer site code) runs in a container as the site user, never as root.
-- **R31** Pull requests from forks never run on self-hosted runners.
+- **R30** Untrusted content (customer site code) runs in a container as the site user, never as root. Root never
+  writes into, or follows links in, a folder a lower-privileged user can write. Untrusted data is never
+  unserialized.
+- **R31** Pull requests from forks never run on self-hosted runners. "Allow GitHub Actions to approve pull requests"
+  stays off.
 - **R32** Personal data (photos, names, drafts) stays on the user's machine: not in logs, not sent out, unless a
   security review approved that path.
+- **R33** Changes to a running daemon or a host go through a reviewed, signed change script that the person runs and
+  confirms; AI agents never run it. Agents never use the person's ssh-agent or private keys. Before connecting to
+  any ssh alias, resolve the real host with `ssh -G`. Reviewers recompute hashes, fingerprints and parameters from
+  the files themselves instead of trusting the numbers in the request.
 
 ## 7. Planned machine checks
 
