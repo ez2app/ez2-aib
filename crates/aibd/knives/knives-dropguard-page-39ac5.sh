@@ -25,9 +25,11 @@ kf dropguard.js "const isFiles = (e) => !!(e && e.dataTransfer && [...(e.dataTra
 kf dropguard.js '    if (!m || m === D.last) return; D.last = m;' '    if (!m) return; D.last = m;'
 # D7 文字檔不講實際原因(N1)
 kf ws.js "'這裡現在收不了文字附件(這一版 AIB 還不支援);可以打開檔案、複製內容貼上'" "'這種檔不能放這裡'"
-# D8 工作區頁沒接上原因(整頁都不能放、提示不走提示列)
-kf ws.js "  if (window.aibDrop) { window.aibDrop.accept = dropWhy;" "  if (false) { window.aibDrop.accept = dropWhy;"
+# D8 工作區頁的提示沒接上提示列(aeb5c L1:保留測試切片的錨點)
+kf ws.js "window.aibDrop.say = (m) => { say(m, 'err'); render(); };" 'window.aibDrop.say = null;'
 # D9 存檔頁沒載(N3:每一頁都要)
 kf saved.html '<script src="dropguard.js" defer></script>' ''
 # D10 輸入框連圖片也不收
 kf ws.js "    if (its.some((x) => /^image\//.test(x.type))) return '';" ''
+# D11 拖曳中型別不明也判不收(Safari 這類不給型別的,圖拖不進輸入框;aeb5c M1)
+kf ws.js "    if (!fs1 && (!its.length || its.some((x) => x.type === ''))) return '';" ''

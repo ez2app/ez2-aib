@@ -12943,7 +12943,9 @@
     const fs1 = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length ? [...e.dataTransfer.files] : null; // 放下時才有檔名
     const its = fs1 ? fs1.map((f) => ({ type: f.type || '', name: f.name || '' })) : [...((e.dataTransfer && e.dataTransfer.items) || [])].filter((it) => it.kind === 'file').map((it) => ({ type: it.type || '', name: '' }));
     if (its.some((x) => /^image\//.test(x.type))) return '';
-    const text = its.some((x) => (x.name ? TXT_FILE.test(x.name) : TXT_MIME.test(x.type) || x.type === ''));
+    // aeb5c REVIEW-dropguard-9c41fc9c28 M1:拖曳中(還沒有檔名)型別不明 ⇒ 先當可以放(設 none 就不會有 drop,圖會拖不進來),放下時再判
+    if (!fs1 && (!its.length || its.some((x) => x.type === ''))) return '';
+    const text = its.some((x) => (x.name ? TXT_FILE.test(x.name) : TXT_MIME.test(x.type)));
     if (text) return txtOk(sendKindOf(inp)) ? '' : ctHas('text_put') ? '這裡現在收不了文字附件;文字附件只能放在單一席的對話裡' : '這裡現在收不了文字附件(這一版 AIB 還不支援);可以打開檔案、複製內容貼上';
     return '這種檔不能放這裡;輸入框只收圖片' + (txtOk(sendKindOf(inp)) ? '和文字檔(.txt .md .html)' : '');
   }

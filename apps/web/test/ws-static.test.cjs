@@ -7030,6 +7030,9 @@ const shortcutChecks = (async () => {
     const at = (id, items, files) => ({ target: { id }, dataTransfer: { items: items.map((type) => ({ kind: 'file', type })), files: files || [] } });
     ok(/^這裡不能放檔案/.test(bx.dropWhy(at('tl', ['image/png']))), 'reason: dropwhy_outside_inp');
     ok(bx.dropWhy(at('inp', ['image/png'])) === '', 'reason: dropwhy_image_ok');
+    // aeb5c M1:拖曳中拿不到型別(items 空、type '')⇒ 先放行;放下時有檔名再判
+    ok(bx.dropWhy(at('inp', [])) === '' && bx.dropWhy(at('inp', [''])) === '' && bx.dropWhy(at('inp', ['application/zip', ''])) === '', 'reason: dropwhy_unknown_type_let_through');
+    ok(/^這種檔不能放這裡/.test(bx.dropWhy(at('inp', [], [{ name: 'a.bin', type: '' }]))) && bx.dropWhy(at('inp', [], [{ name: 'p.png', type: 'image/png' }])) === '', 'reason: dropwhy_drop_judges_by_file');
     ok(bx.dropWhy(at('inp', ['text/markdown'])).startsWith('這裡現在收不了文字附件(這一版 AIB 還不支援)'), 'reason: dropwhy_text_no_act');
     bx.has = true; ok(/這裡現在收不了文字附件;文字附件只能放在單一席的對話裡/.test(bx.dropWhy(at('inp', ['text/plain']))), 'reason: dropwhy_text_not_seat');
     bx.ok = true; ok(bx.dropWhy(at('inp', ['text/html'])) === '' && bx.dropWhy(at('inp', [], [{ name: 'a.md', type: '' }])) === '', 'reason: dropwhy_text_ok');
