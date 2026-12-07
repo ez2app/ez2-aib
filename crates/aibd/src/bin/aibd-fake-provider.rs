@@ -298,7 +298,12 @@ fn main() {
         .append(true)
         .open("fake-provider-args.log")
     {
-        let _ = writeln!(f, "{pid} {}", serde_json::json!(args));
+        // one write for the whole line: writeln! on a File is several writes, and a seat
+        // stopped right after it started (seat_restart's DELETE) could leave half a line
+        // with no line end, the next start's line then glued to it (08de5 receipt
+        // 08de5-s2q-df1d5dcfa7-r2: a_restarted_codex_seat_keeps_the_talk_tools saw one line)
+        let line = format!("{pid} {}\n", serde_json::json!(args));
+        let _ = f.write_all(line.as_bytes());
     }
     // G1 (RETRO-pv17 C7): what aibd itself set for the seat, as the started program sees it
     // (AIB_SEAT_* / AIB_PERSONA_*, names and values), one line a start

@@ -279,6 +279,14 @@ jobs:
       # short-lived child; shared GitHub macOS runners miss some (main
       # bbf12897). Skipped HERE, by name, so the summary says "filtered out"
       # and a warning is shown; they still run on our own Macs (#503).
+      # 08de5 12-07 (#938): the consent ps -E test uses a Homebrew bash as its positive control
+      # (c2f0b / ebab8 on slice 3 c10) and is red, never skipped, without one (knife CT55);
+      # the macOS runner image has no /opt/homebrew/bin/bash, so install it here (ci.yml smoke does the same).
+      - name: Homebrew bash for the consent ps -E positive control (macOS)
+        if: env.RUN == 'true' && runner.os == 'macOS'
+        run: |
+          [ -x /opt/homebrew/bin/bash ] || HOMEBREW_NO_AUTO_UPDATE=1 brew install bash
+          test -x /opt/homebrew/bin/bash
       - name: test (macOS; two forkcount calibration tests skipped by name)
         if: env.RUN == 'true' && runner.os == 'macOS'
         run: |
@@ -4411,6 +4419,14 @@ jobs:
         continue-on-error: true
         shell: bash
         run: echo "AIB_SHADOW_KNIFE_T0=$(date +%s)" >> "$GITHUB_ENV"
+      # 08de5 12-07 (#938): knives-consent-ticket (os=macos) runs ps_eww_reads_no_ticket, whose
+      # Homebrew bash positive control is red without one (CT55); the knife baseline runs it unmutated
+      # first, so without this the baseline is red. The runner image has no /opt/homebrew/bin/bash.
+      - name: Homebrew bash for the consent ps -E positive control (macOS knives)
+        if: env.RUN == 'true'
+        run: |
+          [ -x /opt/homebrew/bin/bash ] || HOMEBREW_NO_AUTO_UPDATE=1 brew install bash
+          test -x /opt/homebrew/bin/bash
       - name: crate knives (macOS-only)
         if: env.RUN == 'true'
         timeout-minutes: 300

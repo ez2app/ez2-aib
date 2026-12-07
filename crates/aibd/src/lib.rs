@@ -20,9 +20,14 @@ pub mod catch_up;
 pub mod codex_wire;
 pub mod config;
 pub mod consent_agent;
+#[cfg(target_os = "macos")]
+pub mod consent_cap;
 pub mod consent_cards;
 #[cfg(target_os = "macos")]
 pub mod consent_run;
+// only consent_run issues tickets, and only on macOS (Windows issues none, f163c N r1)
+#[cfg(target_os = "macos")]
+pub mod consent_ticket;
 pub mod contacts;
 pub mod contacts_api;
 pub mod copilot_wire;
@@ -75,6 +80,7 @@ pub mod legacy_send;
 pub mod lineage;
 pub mod log_tail;
 pub mod logfile;
+pub mod login_key;
 pub mod look_cache;
 pub mod macapp;
 pub mod mail_nudge;

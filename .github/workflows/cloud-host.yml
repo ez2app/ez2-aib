@@ -22,12 +22,14 @@ on:
     paths:
       - "crates/aib-cloud-host/**"
       - "crates/aib-cloud/**"
+      - "crates/aib-login-ticket/**"
       - ".github/workflows/cloud-host.yml"
       - "Cargo.lock"
   pull_request:
     paths:
       - "crates/aib-cloud-host/**"
       - "crates/aib-cloud/**"
+      - "crates/aib-login-ticket/**"
       - ".github/workflows/cloud-host.yml"
       - "Cargo.lock"
 permissions:
@@ -94,8 +96,16 @@ jobs:
           if ! { sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools >/dev/null; }; then
             echo "::warning::musl-tools not installed (apt failed); building with rustc's self-contained musl"
           fi
-      - name: test (host crate, native)
-        run: cargo test -p aib-cloud-host --locked
+      - name: test (host crate and the ticket crate the gate is built with, native)
+        run: cargo test -p aib-cloud-host -p aib-login-ticket --locked
+      # slice 3 (c2f0b N2 on f9d6a7de83): the test kit (test owners, the deterministic ML-DSA signer)
+      # is a dev-dependency feature only; the binaries built below must not carry it
+      - name: the release build has no test kit
+        run: |
+          n=$(cargo tree --locked -p aib-cloud-host -e normal,features --target "$TARGET" | grep -c 'aib-login-ticket feature "testkit"' || true)
+          [ "$n" = 0 ] || { echo "::error::aib-login-ticket's testkit feature is on in a normal build ($n)"; exit 1; }
+          n=$(cargo tree --locked -p aib-cloud-host -e normal,dev,features --target "$TARGET" | grep -c 'aib-login-ticket feature "testkit"' || true)
+          [ "$n" -ge 1 ] || { echo "::error::the check above reads nothing: the dev build should show testkit ($n)"; exit 1; }
       # #612 (33e28, c477a review M1 / M2 / L1): each knife breaks one self-update rule and must turn
       # its own test red (scripts/knife.py restores the file and checks the named test failed).
       - name: self-update knives

@@ -5,6 +5,28 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+## 0.2.0-preview.18 — 2026-12-07
+
+- Root login run ticket v2 (`aib-login-ticket` crate, shared by aibd and
+  `ez2-login-gate`): the ticket names the target's ed25519 host key and the gate compares its own;
+  `aibd ctl login-key init` makes this Mac's ML-DSA-65 key; consent signs a ticket for a sheet that
+  reaches a gate host, keeps it in the supervisor and opens that host's connection itself
+  (`"$AIBD" consent ssh <host> -- <cmd>`); which hosts have a gate comes from
+  `~/.ez2-aib/hosts.json` (`login_gate`). signlint T1: a sheet that uses that line makes no plain ssh.
+- signlint: a command name in quotes or after a backslash is the command
+  bash runs (S2 and T1).
+- Host cards grouped by plan: one card per customer titled with the plan name,
+  the action asks the host once per customer with the owner code still valid that expires last; one
+  disk reminder per plan; a viewer code never carries the owner code's answers.
+- G1: `AIB_SEAT_CODE` is read again when a queued session starts (a move
+  while it waited is seen); tests read the environment of a really started seat. `aib-seathook
+  sheetguard` (r2–r6): stops a seat running a `SIGN-` sheet itself, heredoc bodies given to a shell,
+  ssh or an interpreter included; `aib consent` and the walk shell pass; `--help` returns 0. Seat
+  move M1: a seat's settings carry the owner's sheetguard and, for a moved seat, the 1.x mail gate.
+- CI: `cargo-audit` checks Cargo.lock against the RustSec advisory database (#930).
+- cloud-host: `ez2-login-gate` ships in the cloud-host release, one SHA256SUMS with two lines (#930, #933).
+- No migration: preview.17 data opens as is.
+
 ## 0.2.0-preview.17 — 2026-12-06
 
 - Windows `aibd setup`: a running AIB is ended only when y then Enter is typed; keys already
