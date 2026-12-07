@@ -6986,4 +6986,19 @@ const shortcutChecks = (async () => {
   ok(SS.includes('if (media.length) { CT.att = []; CT.txt = []; CT.txtOpen = -1; }'), 'reason: b42_send_clears_text');
   ok(/\.atxp\{[^}]*overflow:auto/.test(read('apps/web/dist/ws.css')) && ws.includes("'.db', '.atxp']"), 'reason: b42_css');
 }
+// aeb5c REVIEW-b42-page-9ae0a4e0dc N(9ad07 12-07 小修):檔案拖到不收的地方不准離開頁面,跳「這種檔不能放這裡」
+{
+  const a = ws.indexOf('  const dragFiles = (e) =>'), b = ws.indexOf('\n  // 帳號順序(新增夥伴', a);
+  ok(a > 0 && b > a, 'reason: dropguard_missing');
+  const box = { said: [], renders: 0, L: {} }; vm.createContext(box);
+  vm.runInContext('const say = (m, k) => this.said.push(k + ":" + m); const render = () => { this.renders++; }; const document = { addEventListener: (t, f) => { this.L[t] = f; } };\n' + ws.slice(a, b), box);
+  ok(typeof box.L.dragover === 'function' && typeof box.L.drop === 'function', 'reason: dropguard_not_on_document');
+  const ev = (types, pre) => ({ dataTransfer: { types }, defaultPrevented: !!pre, p: 0, preventDefault() { this.p++; this.defaultPrevented = true; } });
+  const o1 = ev(['Files']); box.L.dragover(o1); ok(o1.p === 1, 'reason: dropguard_dragover_files');
+  const o2 = ev(['text/plain']); box.L.dragover(o2); ok(o2.p === 0, 'reason: dropguard_dragover_text_untouched');
+  const d1 = ev(['Files']); box.L.drop(d1); ok(d1.p === 1 && box.said.join() === 'err:這種檔不能放這裡' && box.renders === 1, 'reason: dropguard_drop_blocked_and_said ' + box.said.join());
+  const d2 = ev(['Files'], true); box.L.drop(d2); ok(d2.p === 0 && box.said.length === 1, 'reason: dropguard_taken_drop_untouched');
+  const d3 = ev(['text/plain']); box.L.drop(d3); ok(d3.p === 0 && box.said.length === 1, 'reason: dropguard_text_drop_untouched');
+  const d4 = { defaultPrevented: false, p: 0, preventDefault() { this.p++; } }; box.L.drop(d4); box.L.dragover(d4); ok(d4.p === 0, 'reason: dropguard_no_datatransfer');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

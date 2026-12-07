@@ -12935,6 +12935,11 @@
     if (d.size > PASTE_MAX) { CT.note = '這份超過 2 MB,AIB 收不了;請拆成幾份再附'; return render(); }
     d.text().then((t) => { txtAdd(t, d.name); render(); }, () => { CT.note = '這個檔讀不出來,沒有附上'; render(); });
   });
+  // aeb5c REVIEW-b42-page-9ae0a4e0dc N、9ad07 12-07:檔案拖到不收的地方、或拖了不收的檔 ⇒ 擋住瀏覽器預設(會直接打開那個檔、離開 AIB 頁),
+  // 跳一行提示。只管「檔案」:拖字、拖卡片排序照舊。收檔的地方(#inp 的圖 / 長文)在 el 上先跑、已 preventDefault,這裡只補沒人收的
+  const dragFiles = (e) => !!(e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files'));
+  document.addEventListener('dragover', (e) => { if (dragFiles(e)) e.preventDefault(); });
+  document.addEventListener('drop', (e) => { if (!dragFiles(e) || e.defaultPrevented) return; e.preventDefault(); say('這種檔不能放這裡', 'err'); render(); });
   // 帳號順序(新增夥伴 / 席位面板):把手用 pointer 事件拖,滑鼠與觸控同一條;放開時手指下面那一列就是新位置
   const soRowAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.closest ? t.closest('[data-sorow]') : null; };
   el.addEventListener('pointerdown', (e) => {
