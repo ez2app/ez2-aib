@@ -6422,11 +6422,11 @@ const shortcutChecks = (async () => {
 }
 // 9ad07 12-07(Andy 找不到人格提案的核准鈕):有提案在等 ⇒ 進「等你決定」頂端、一張一件、一顆核准(按指紋);清單自己定時讀、收到事件就重讀
 {
-  const a = ws.indexOf('  const PP_GAP = '), b = ws.indexOf('  // 3e53b IFACE-netcard r0(A6c):', a);
+  const a = ws.indexOf('  function ppRead() {'), b = ws.indexOf('  // 3e53b IFACE-netcard r0(A6c):', a);
   ok(a > 0 && b > a, 'reason: pp_dq_missing');
   const box = { S: {}, loads: 0, ivs: 0, acts: { list: true, approve: true, deny: true }, now: 1765000000000 };
   vm.createContext(box);
-  vm.runInContext('const S = this.S; const esc = (x) => String(x); const fpAt = (id) => "@" + id; const ppLeft = () => "約 30 分後逾時"; const ppLines = (p) => (p.diff || []).map((l) => "<i>" + l.text + "</i>").join(""); const ppHas = (k) => this.acts[k] === true; const ppLoad = () => { this.loads++; }; const fpSay = (t) => t; const document = { hidden: false }; const setInterval = () => { this.ivs++; return 1; }; const Date = { now: () => this.now };\n' + ws.slice(a, b) + '\nthis.ppPoll = ppPoll; this.ppDqHtml = ppDqHtml;', box);
+  vm.runInContext('const S = this.S; const esc = (x) => String(x); const fpAt = (id) => "@" + id; const ppLeft = () => "約 30 分後逾時"; const ppLines = (p) => (p.diff || []).map((l) => "<i>" + l.text + "</i>").join(""); const ppHas = (k) => this.acts[k] === true; const ppLoad = () => { this.loads++; }; const fpSay = (t) => t; const Date = { now: () => this.now };\n' + ws.slice(a, b) + '\nthis.ppRead = ppRead; this.ppFirst = ppFirst; this.ppDqHtml = ppDqHtml;', box);
   const exp = Math.floor(box.now / 1000) + 1800;
   const item = (id, extra) => Object.assign({ request_id: id, diff_sha: 'abcdef0123456789', seat_id: 's1', persona_name: '甲', added: 2, removed: 1, expires_at: exp, diff: [{ op: 'add', text: '新一行' }] }, extra || {});
   box.S.pp = { items: [item('pp_a'), item('pp_b'), item('pp_old', { expires_at: exp - 3600 })], at: box.now };
@@ -6437,17 +6437,22 @@ const shortcutChecks = (async () => {
   box.acts.approve = false; ok(/data-ppok="pp_a" disabled>核准:這一版 AIB 還沒有/.test(box.ppDqHtml().h), 'reason: pp_dq_no_act'); box.acts.approve = true;
   box.S.pp.msg = { text: '已寫回「甲」的人格卡' }; box.S.pp.msgAt = box.now - 5000; ok(box.ppDqHtml().h.includes('已寫回「甲」的人格卡'), 'reason: pp_dq_msg_shown');
   box.S.pp.msgAt = box.now - 61000; ok(!box.ppDqHtml().h.includes('已寫回'), 'reason: pp_dq_msg_fades');
-  // 定時讀:有提案在等 15 秒、沒有 30 秒;讀不到(用戶資料夾頁)就不再讀;計時器只開一次
-  box.S.pp = { items: [item('pp_a')], at: box.now - 14000 }; box.ppPoll(); ok(box.loads === 0 && box.ivs === 1, 'reason: pp_poll_gap_waiting ' + box.loads);
-  box.S.pp.at = box.now - 15001; box.ppPoll(); ok(box.loads === 1 && box.ivs === 1, 'reason: pp_poll_reads_waiting ' + box.loads);
-  box.S.pp = { items: [], at: box.now - 29000 }; box.ppPoll(); ok(box.loads === 1, 'reason: pp_poll_gap_none');
-  box.S.pp.at = box.now - 30001; box.ppPoll(); ok(box.loads === 2, 'reason: pp_poll_reads_none');
-  box.S.pp = { items: [], at: 0, off: true }; box.ppPoll(); ok(box.loads === 2, 'reason: pp_poll_off');
-  delete box.S.pp; box.ppPoll(); ok(box.loads === 3, 'reason: pp_poll_first');
+  // 不輪詢(5b560、aeb5c M1 12-07):開頁讀一次、讀過就不再讀;讀到一半再叫 ⇒ 讀完補一次;讀不到(用戶資料夾頁)就不再讀
+  box.loads = 0; delete box.S.pp; box.ppFirst(); ok(box.loads === 1, 'reason: pp_first_reads');
+  box.S.pp.busy = true; box.ppFirst(); ok(box.loads === 1 && !box.S.pp.again, 'reason: pp_first_not_twice_while_reading');
+  box.S.pp.busy = false; box.S.pp.at = box.now; box.ppFirst(); box.ppFirst(); ok(box.loads === 1, 'reason: pp_first_once');
+  box.ppRead(); ok(box.loads === 2, 'reason: pp_read_reads');
+  box.S.pp.busy = true; box.ppRead(); ok(box.loads === 2 && box.S.pp.again === true, 'reason: pp_read_again_after_busy'); box.S.pp.busy = false; box.S.pp.again = false;
+  box.S.pp.off = true; box.ppRead(); ok(box.loads === 2, 'reason: pp_read_off'); box.S.pp.off = false;
+  box.acts.list = false; box.ppRead(); ok(box.loads === 2, 'reason: pp_read_no_act'); box.acts.list = true;
+  { const pa = ws.indexOf('  const PP_ACTS = '), pb = ws.indexOf('  // 3e53b IFACE-netcard r0(A6c):', pa); ok(pa > 0 && pb > pa && !/setInterval|PP_GAP/.test(ws.slice(pa, pb)) && (ws.slice(pa, pb).match(/setTimeout\(/g) || []).length === 1 && ws.slice(pa, pb).includes('if (!P.busy && !P.items) setTimeout(ppRead, 0);'), 'reason: pp_no_timer'); }
+  ok(ws.includes("    P.at = Date.now(); P.busy = false; if (P.again) { P.again = false; return ppLoad(); } render();"), 'reason: pp_load_again_wired');
   // 接線:等你決定件數、tick、推送事件、點擊不限加夥伴視窗、用戶資料夾頁停讀
   ok(ws.includes("const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n;") && ws.includes("const ppq = typeof ppDqHtml === 'function' ? ppDqHtml() : { n: 0, h: '' };"), 'reason: pp_dq_counted');
-  ok(ws.includes("      if (typeof ppPoll === 'function') ppPoll();"), 'reason: pp_poll_in_tick');
-  ok(ws.includes("if (blk.includes('\"persona_propose.') && S.pp) S.pp.at = 0;"), 'reason: pp_event_reload');
+  ok(ws.includes("      if (typeof ppFirst === 'function') ppFirst();"), 'reason: pp_first_in_tick');
+  ok(ws.includes("if (blk.includes('\"persona_propose.') && typeof ppRead === 'function') ppRead();"), 'reason: pp_event_reload');
+  ok(ws.includes("      if (PUSH.up && typeof ppRead === 'function') ppRead();") && ws.includes("      PUSH.up = true;\n") && ws.indexOf("if (PUSH.up && typeof ppRead") > ws.indexOf('PUSH.fails = 0; S.live = true;'), 'reason: pp_reconnect_reload');
+  ok(ws.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden && typeof ppRead === 'function') ppRead(); });"), 'reason: pp_visible_reload');
   const oc = ws.indexOf("    { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok);"), sa = ws.indexOf('    if (S.add) {\n      // S1:接回', oc);
   ok(oc > 0 && sa > oc && sa - oc < 600 && (ws.match(/x\.closest\('\[data-ppok\]'\)/g) || []).length === 1, 'reason: pp_click_outside_add');
   ok(ws.includes("if (rgCode(e) === 'persona_built_in_page_only') P.off = true;"), 'reason: pp_user_page_stops');

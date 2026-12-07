@@ -13,14 +13,14 @@ kf ws.js '+ top1 + ppq.n, rest' '+ top1, rest'
 kf ws.js '    return { n: L.length, h: L.map(ppDqCard).join('"''"') + msg };' '    return { n: L.length, h: msg };'
 # P3 過期的提案還列著
 kf ws.js "!(Number(p.expires_at) > 0) || Number(p.expires_at) * 1000 > Date.now()" 'true'
-# P4 不定時讀(只在打開「我的 AI 夥伴」時讀)
-kf ws.js '    if (!ppPoll.t) ppPoll.t = setInterval(' '    if (false) ppPoll.t = setInterval('
-# P5 讀太勤(不看間隔)
-kf ws.js '    if (P.at && Date.now() - P.at < PP_GAP(P)) return;' ''
-# P6 tick 沒叫
-kf ws.js "      if (typeof ppPoll === 'function') ppPoll();" ''
+# P4 開頁不讀(只在打開「我的 AI 夥伴」時讀)
+kf ws.js "  function ppFirst() { const P = S.pp; if (!(P && (P.at || P.busy))) ppRead(); }" "  function ppFirst() { }"
+# P5 讀到一半又來事件 ⇒ 漏讀
+kf ws.js "    if (P.busy) { P.again = true; return; }" "    if (P.busy) return;"
+# P6 tick 沒叫開頁那一次
+kf ws.js "      if (typeof ppFirst === 'function') ppFirst();" ''
 # P7 收到提案事件不重讀
-kf ws.js "if (blk.includes('\"persona_propose.') && S.pp) S.pp.at = 0;" ''
+kf ws.js "if (blk.includes('\"persona_propose.') && typeof ppRead === 'function') ppRead();" ''
 # P8 核准鈕只在加夥伴視窗開著時有用
 kf ws.js "    { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok);" "    { const ppo = null; if (ppo) return ppApprove(ppo.dataset.ppok);"
 # P9 用戶資料夾頁一直重讀
@@ -29,3 +29,9 @@ kf ws.js " if (rgCode(e) === 'persona_built_in_page_only') P.off = true;" ''
 kf ws.js 'open = !!(S.ppDiff && S.ppDiff[rid]);' 'open = true;'
 # P11 核准鈕的字不寫要驗證
 kf ws.js "fpSay : (t) => t)('核准(按指紋)')" "fpSay : (t) => t)('核准')"
+# P12 推送斷線又接上不重讀
+kf ws.js "      if (PUSH.up && typeof ppRead === 'function') ppRead();" ''
+# P13 分頁回到前景不重讀
+kf ws.js "  document.addEventListener('visibilitychange', () => { if (!document.hidden && typeof ppRead === 'function') ppRead(); });" ''
+# P14 又加回定時輪詢
+kf ws.js "  function ppFirst() {" "  function ppTick() { setInterval(ppRead, 15000); } function ppFirst() {"

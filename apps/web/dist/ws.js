@@ -8706,8 +8706,8 @@
     const P = (S.pp = S.pp || {}); if (P.busy || !ppHas('list')) return;
     P.busy = true;
     try { const r = await act(PP_ACTS.list, {}); P.items = (Array.isArray(r && r.proposals) ? r.proposals : []).filter((x) => x && x.request_id && x.diff_sha).slice(0, 20); P.err = null; }
-    catch (e) { P.items = P.items || []; P.err = ppWhy(e); if (rgCode(e) === 'persona_built_in_page_only') P.off = true; } // 用戶資料夾的頁讀不到:不再輪詢
-    P.at = Date.now(); P.busy = false; render();
+    catch (e) { P.items = P.items || []; P.err = ppWhy(e); if (rgCode(e) === 'persona_built_in_page_only') P.off = true; } // 用戶資料夾的頁讀不到:之後不再讀
+    P.at = Date.now(); P.busy = false; if (P.again) { P.again = false; return ppLoad(); } render();
   }
   function ppLeft(exp) { const ms = Number(exp) * 1000 - Date.now(); return !Number.isFinite(ms) ? '' : ms <= 0 ? '已逾時' : '約 ' + Math.max(1, Math.round(ms / 60000)) + ' 分後逾時'; }
   const ppLines = (p) => (Array.isArray(p.diff) ? p.diff : []).map((l) => { const op = l && l.op; return `<div class="rgdl ${op === 'add' ? 'add' : op === 'del' ? 'del' : ''}">${op === 'add' ? '+ ' : op === 'del' ? '− ' : '  '}${esc(rgShow(String((l && l.text) || '')))}</div>`; }).join('');
@@ -8720,7 +8720,7 @@
   function ppHtml() {
     if (!ppHas('list')) return '<div class="apn">這一版 AIB 還沒有</div>';
     const P = (S.pp = S.pp || {});
-    if (!P.busy && (!P.items || Date.now() - (P.at || 0) > 60000)) setTimeout(ppLoad, 0); // 打開時讀、之後一分鐘內不重讀(提案 30 分逾時)
+    if (!P.busy && !P.items) setTimeout(ppRead, 0); // 打開時還沒讀過就讀一次;之後靠事件、重連、回前景(不再每分鐘重讀)
     if (!P.items) return '<div class="apn">讀取中…</div>';
     const msg = P.msg ? `<div class="trm${P.msg.bad ? ' bad' : ''}">${esc(P.msg.text)}</div>` : '';
     return (P.items.length ? P.items.map(ppCardHtml).join('') : '<div class="apn">現在沒有夥伴提案改人格卡</div>') + (P.err ? `<div class="trm bad">讀不到:${esc(P.err)}</div>` : '') + msg;
@@ -8752,15 +8752,14 @@
   }
   // 9ad07 12-07(Andy 在對話裡回了四次「同意」,核准鈕藏在「我的 AI 夥伴」裡找不到,提案一直停在等):
   // 有人格提案在等 ⇒ 放進最上面「等你決定」,一張一顆「核准(按指紋)」,件數算進去;「我的 AI 夥伴」裡那份照留。
-  // 清單不再只在打開那一塊時讀:自己每 15 秒看一次(有提案在等 15 秒讀一次、沒有 30 秒;推送接著時 tick 不跑,不能只靠 tick);
-  // aibd 發 persona_propose.* 事件就馬上重讀;分頁藏起來不讀
-  const PP_GAP = (P) => (P.items && P.items.length ? 15000 : 30000);
-  function ppPoll() {
-    if (!ppPoll.t) ppPoll.t = setInterval(() => { if (!document.hidden) ppPoll(); }, 15000); // 第一次 tick 叫到時開
-    const P = S.pp || {}; if (P.off || P.busy || !ppHas('list')) return;
-    if (P.at && Date.now() - P.at < PP_GAP(P)) return;
+  // 清單不再只在打開那一塊時讀,也不輪詢(5b560、aeb5c 12-07:ADR 0005 / 0006 事件優先、不加定時喚醒):
+  // 開頁讀一次;aibd 發 persona_propose.* 事件、推送斷線又接上、分頁從藏起來回來,各重讀一次;讀到一半又來一次 ⇒ 讀完再讀一次
+  function ppRead() {
+    const P = (S.pp = S.pp || {}); if (P.off || !ppHas('list')) return;
+    if (P.busy) { P.again = true; return; }
     ppLoad();
   }
+  function ppFirst() { const P = S.pp; if (!(P && (P.at || P.busy))) ppRead(); } // 開頁那一次(tick 叫;讀過就不再讀)
   function ppDqHtml() {
     const P = S.pp || {}, L = (P.items || []).filter((p) => !(Number(p.expires_at) > 0) || Number(p.expires_at) * 1000 > Date.now());
     const msg = P.msg && P.msgAt && (P.ans || Date.now() - P.msgAt < 60000) ? `<div class="${P.msg.bad ? 'aerr' : 'aok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</div>` : '';
@@ -13048,7 +13047,7 @@
       if (S.hoFirst) hoFirstFlush();
       verCheck();
       loadTicks();
-      if (typeof ppPoll === 'function') ppPoll(); // 9ad07 12-07:人格提案要出現在「等你決定」,不能只在打開「我的 AI 夥伴」時讀
+      if (typeof ppFirst === 'function') ppFirst(); // 9ad07 12-07:人格提案要出現在「等你決定」,開頁就讀一次(之後靠事件)
       if (S.boot) render();
       if (S.slotsDone && !S.aslots) await loadRejoin();
       loadWorktree();
@@ -13096,6 +13095,8 @@
       PUSH.busy = r.status === 429;
       if (!r.ok || !r.body) throw new Error(String(r.status));
       PUSH.fails = 0; S.live = true;
+      if (PUSH.up && typeof ppRead === 'function') ppRead(); // 斷線又接上:斷著時的人格提案事件可能漏了,重讀一次
+      PUSH.up = true;
       const rd = r.body.getReader(), dec = new TextDecoder();
       let buf = '';
       for (;;) {
@@ -13108,7 +13109,7 @@
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk)) {
             if (/"type":"guide[._]changed"/.test(blk)) guideLoad(true).then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
-            if (blk.includes('"persona_propose.') && S.pp) S.pp.at = 0; // 提案來了 / 撤回 / 寫回 / 拒絕:下一次 tick 就重讀
+            if (blk.includes('"persona_propose.') && typeof ppRead === 'function') ppRead(); // 提案來了 / 撤回 / 寫回 / 拒絕:馬上重讀
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }
             poke();
           }
@@ -13165,6 +13166,7 @@
     tick();
   }, 2000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && typeof ppRead === 'function') ppRead(); }); // 人格提案:分頁回到前景重讀一次
   document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
