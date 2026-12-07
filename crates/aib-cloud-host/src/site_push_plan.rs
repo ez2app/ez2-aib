@@ -50,7 +50,106 @@ pub fn rest_keys(action: &str) -> Option<&'static [&'static str]> {
             "put_id",
             "sign",
         ]),
+        "push-undo" => Some(&[
+            "domain",
+            "site_kind",
+            "guard",
+            "push_id",
+            "kind",
+            "slug",
+            "pushed_at",
+            "sign",
+        ]),
         _ => None,
+    }
+}
+
+/// The lines after the head the gate answers for an undo (IFACE r1 §1).
+pub const PUSH_UNDO_ANSWER: [&str; 7] = [
+    "domain",
+    "site_kind",
+    "push_id",
+    "kind",
+    "slug",
+    "pushed_at",
+    "sign",
+];
+
+/// Root's push folder under the host state, one folder a site.
+pub const PUSHES_DIR: &str = "site-pushes";
+
+/// A site's ledger (root 0644 in root 0755 folders: the gate reads it).
+pub fn ledger_path(state: &Path, code: &str) -> std::path::PathBuf {
+    state.join(PUSHES_DIR).join(code).join("ledger")
+}
+
+/// One ledger line: `push <push_id> <YYYYMMDDtHHMMSSz> <kind> <slug> <state>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub push_id: String,
+    pub at: String,
+    pub kind: String,
+    pub slug: String,
+    pub state: String,
+}
+
+impl Row {
+    pub fn line(&self) -> String {
+        format!(
+            "push {} {} {} {} {}\n",
+            self.push_id, self.at, self.kind, self.slug, self.state
+        )
+    }
+}
+
+fn ledger_time_ok(t: &str) -> bool {
+    let b = t.as_bytes();
+    b.len() == 16
+        && b[8] == b't'
+        && b[15] == b'z'
+        && b[..8].iter().chain(&b[9..15]).all(u8::is_ascii_digit)
+}
+
+/// Every line of a ledger, or `None` when any line is not one root writes.
+pub fn ledger_rows(t: &str) -> Option<Vec<Row>> {
+    let mut v = Vec::new();
+    for l in t.lines() {
+        let [w, id, at, kind, slug, state] = l.split(' ').collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        let row = Row {
+            push_id: id.into(),
+            at: at.into(),
+            kind: kind.into(),
+            slug: slug.into(),
+            state: state.into(),
+        };
+        if w != "push"
+            || id.len() != 32
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || !ledger_time_ok(at)
+            || !matches!(kind, "plugin" | "theme")
+            || !aib_cloud_host::site_operation_proof::slug_ok(slug)
+            || !matches!(state, "applied" | "restored" | "undone" | "needs_recovery")
+            || row.line() != format!("{l}\n")
+        {
+            return None;
+        }
+        v.push(row);
+    }
+    (t.is_empty() || t.ends_with('\n')).then_some(v)
+}
+
+/// The push an undo may take back: only the site's last push, and only while it stands.
+pub fn undoable<'a>(rows: &'a [Row], push_id: &str) -> Result<&'a Row, &'static str> {
+    if !rows.iter().any(|r| r.push_id == push_id) {
+        return Err("push_id_unknown");
+    }
+    match rows.last() {
+        Some(r) if r.push_id == push_id && r.state == "applied" => Ok(r),
+        _ => Err("push_not_latest"),
     }
 }
 
@@ -141,7 +240,12 @@ impl PlanV2 {
             d::hex(&self.nonce),
             self.expires
         );
-        for k in PUSH_ANSWER {
+        let keys: &[&str] = if self.action == "push-undo" {
+            &PUSH_UNDO_ANSWER
+        } else {
+            &PUSH_ANSWER
+        };
+        for k in keys {
             out.push_str(&format!("{k} {}\n", self.get(k).unwrap_or_default()));
         }
         out
@@ -228,6 +332,57 @@ pub fn plan_push(
     Ok(p.answer())
 }
 
+/// `site-plan push-undo <code> <push_id>`: a v2 plan to take back the site's last push, from
+/// root's ledger (`ledger`: its text, `None` when the site has none).
+pub fn plan_push_undo(
+    at: d::OpPlace,
+    facts: &Facts,
+    who: Who,
+    words: [&str; 2],
+    ledger: Option<&str>,
+    now: u64,
+) -> Result<String, &'static str> {
+    let [code, push_id] = words;
+    if !facts.open || !d::store_ok(at) {
+        return Err("push_ops_closed");
+    }
+    let Some((_, domain)) = facts.sites.iter().find(|(c, _)| *c == code) else {
+        return Err("site_not_yours");
+    };
+    let Some(guard) = stage_marker(facts.marker) else {
+        return Err("push_live_refused");
+    };
+    let rows = ledger_rows(ledger.ok_or("push_id_unknown")?).ok_or("push_ops_closed")?;
+    let row = undoable(&rows, push_id)?;
+    let mut nonce = [0u8; 32];
+    getrandom::fill(&mut nonce).map_err(|_| "push_ops_closed")?;
+    let v = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+    let p = PlanV2 {
+        tenant: who.tenant.into(),
+        serial: who.serial.into(),
+        action: "push-undo".into(),
+        target: code.into(),
+        nonce,
+        issued: now,
+        expires: now + d::PLAN_SECS,
+        rest: vec![
+            v("domain", domain),
+            v("site_kind", "stage"),
+            v("guard", if guard { "yes" } else { "no" }),
+            v("push_id", &row.push_id),
+            v("kind", &row.kind),
+            v("slug", &row.slug),
+            v("pushed_at", &row.at),
+            v("sign", "none"),
+        ],
+    };
+    if PlanV2::parse(&p.text()).as_ref() != Some(&p) {
+        return Err("push_ops_closed");
+    }
+    d::put_new(&at.store.join("plans"), &p.id(), &p.text()).map_err(|_| "push_ops_closed")?;
+    Ok(p.answer())
+}
+
 /// Pushes one stage site may take in an hour (r26 §15.9 D11 / aibd's 20 an hour; afb95 M2: the
 /// host counts too, the 21st is `push_rate_limited`).
 pub const PUSHES_PER_HOUR: usize = 20;
@@ -246,6 +401,8 @@ pub struct ApplyFacts<'a> {
     pub sites: &'a [(&'a str, &'a str)],
     /// root's marker text for a site, read through the host policy reader
     pub marker: &'a dyn Fn(&str) -> Option<String>,
+    /// root's push ledger of a site ([`ledger_path`]), read the same way
+    pub ledger: &'a dyn Fn(&str) -> Option<String>,
 }
 
 /// The site's pushes in the last hour, kept in the gate's store (`push-rate/<code>`, one unix
@@ -322,7 +479,7 @@ pub fn stage_apply(
         return Err("push_plan_unknown");
     }
     // afb95 M2 ②: only a plan that asks no signature comes this way
-    if p.get("sign") != Some("none") || p.action != "push" {
+    if p.get("sign") != Some("none") || !matches!(p.action.as_str(), "push" | "push-undo") {
         return Err("push_sign_needed");
     }
     let consumed = at.store.join("consumed");
@@ -344,16 +501,33 @@ pub fn stage_apply(
     if p.get("guard") != Some(if guard { "yes" } else { "no" }) {
         return Err("push_live_refused");
     }
-    // the package is still this card's, for this site, the same bytes
-    let put_id = p.get("put_id").unwrap_or_default();
-    let s = stage::staged(pushes, who, put_id, now).ok_or("push_put_unknown")?;
-    if s.code != p.target
-        || Some(s.sha256.as_str()) != p.get("pkg_sha256")
-        || Some(s.size.to_string().as_str()) != p.get("pkg_bytes")
-    {
-        return Err("push_put_unknown");
+    match p.action.as_str() {
+        // the package is still this card's, for this site, the same bytes
+        "push" => {
+            let put_id = p.get("put_id").unwrap_or_default();
+            let s = stage::staged(pushes, who, put_id, now).ok_or("push_put_unknown")?;
+            if s.code != p.target
+                || Some(s.sha256.as_str()) != p.get("pkg_sha256")
+                || Some(s.size.to_string().as_str()) != p.get("pkg_bytes")
+            {
+                return Err("push_put_unknown");
+            }
+        }
+        // the push to take back is still the site's last, still standing, the one planned
+        "push-undo" => {
+            let text = (facts.ledger)(&p.target).ok_or("push_id_unknown")?;
+            let rows = ledger_rows(&text).ok_or("push_ops_closed")?;
+            let row = undoable(&rows, p.get("push_id").unwrap_or_default())?;
+            if Some(row.kind.as_str()) != p.get("kind")
+                || Some(row.slug.as_str()) != p.get("slug")
+                || Some(row.at.as_str()) != p.get("pushed_at")
+            {
+                return Err("push_not_latest");
+            }
+        }
+        _ => return Err("push_sign_needed"),
     }
-    if d::busy(at, "push", &p.target) {
+    if d::busy(at, &p.action, &p.target) {
         return Err("push_site_busy");
     }
     if !rate_take(at, &p.target, now).map_err(|()| "push_ops_closed")? {
@@ -633,6 +807,7 @@ mod tests {
             open: true,
             sites: &SITES,
             marker,
+            ledger: &marker_none,
         }
     }
 
@@ -645,6 +820,200 @@ mod tests {
 
     fn body(plan_id: &str) -> String {
         format!("{{\"plan_id\":\"{plan_id}\"}}")
+    }
+
+    const LIST: &str = include_str!("../fixtures/site-ops/push-list.txt");
+    const LAST: &str = "fedcba9876543210fedcba9876543210";
+    const EARLIER: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn the_ledger_reads_only_what_root_writes() {
+        let rows = ledger_rows(LIST).expect("reason: ledger_fixture");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].push_id, LAST);
+        assert_eq!(rows.iter().map(Row::line).collect::<String>(), LIST);
+        assert_eq!(ledger_rows(""), Some(vec![]));
+        let good =
+            "push fedcba9876543210fedcba9876543210 20261208t013059z plugin my-shop-tools applied";
+        assert!(ledger_rows(&format!("{good}\n")).is_some());
+        for bad in [
+            good.to_owned(), // no newline at the end
+            good.replace("push ", "pull "),
+            good.replace(LAST, &LAST.to_uppercase()),
+            good.replace(LAST, &LAST[..31]),
+            good.replace("20261208t013059z", "20261208T013059Z"),
+            good.replace("20261208t013059z", "2026120xt013059z"),
+            good.replace(" plugin ", " mu-plugin "),
+            good.replace("my-shop-tools", "../x"),
+            good.replace("applied", "done"),
+            good.replace(" applied", "  applied"),
+            format!("{good} extra"),
+        ] {
+            let t = if bad == good {
+                bad.clone()
+            } else {
+                format!("{bad}\n")
+            };
+            assert_eq!(ledger_rows(&t), None, "reason: ledger_strict {bad:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_last_standing_push_can_be_taken_back() {
+        let rows = ledger_rows(LIST).unwrap();
+        assert_eq!(
+            undoable(&rows, LAST).map(|r| r.slug.as_str()),
+            Ok("my-shop-tools")
+        );
+        assert_eq!(
+            undoable(&rows, EARLIER),
+            Err("push_not_latest"),
+            "reason: undo_not_latest"
+        );
+        assert_eq!(
+            undoable(&rows, &"ab".repeat(16)),
+            Err("push_id_unknown"),
+            "reason: undo_unknown"
+        );
+        for st in ["restored", "undone", "needs_recovery"] {
+            let t = LIST.replace("my-shop-tools applied", &format!("my-shop-tools {st}"));
+            let rows = ledger_rows(&t).unwrap();
+            assert_eq!(
+                undoable(&rows, LAST),
+                Err("push_not_latest"),
+                "reason: undo_not_standing {st}"
+            );
+        }
+    }
+
+    fn plan_undo(
+        b: &Bed,
+        marker: Option<&str>,
+        ledger: Option<&str>,
+        words: [&str; 2],
+    ) -> Result<String, &'static str> {
+        let facts = Facts {
+            open: true,
+            sites: &SITES,
+            marker,
+        };
+        plan_push_undo(b.at(), &facts, who(), words, ledger, NOW + 1)
+    }
+
+    #[test]
+    fn an_undo_plan_answers_the_shared_fixture_and_is_refused_off_the_ledger() {
+        let b = bed();
+        let y = Some("guard no\n");
+        let a = plan_undo(&b, y, Some(LIST), ["cdefghij", LAST])
+            .unwrap_or_else(|e| panic!("reason: undo_plan_refused {e}"));
+        let plan_id = &a.lines().next().unwrap()["plan_id ".len()..];
+        let stored = std::fs::read_to_string(b.base.join("store/plans").join(plan_id)).unwrap();
+        let p = PlanV2::parse(&stored).expect("reason: undo_stored_unreadable");
+        assert_eq!(p.id(), plan_id);
+        assert_eq!(p.get("guard"), Some("no"), "reason: undo_guard_stored");
+        let pinned = a
+            .replace(plan_id, &"11".repeat(32))
+            .replace(&d::hex(&p.nonce), &"22".repeat(32));
+        assert_eq!(
+            pinned,
+            include_str!("../fixtures/site-ops/plan-push-undo.txt"),
+            "reason: fixture_plan_push_undo"
+        );
+        assert!(d::Stored::parse(&stored).is_none());
+        assert_eq!(
+            plan_undo(&b, y, None, ["cdefghij", LAST]),
+            Err("push_id_unknown"),
+            "reason: undo_no_ledger"
+        );
+        assert_eq!(
+            plan_undo(&b, y, Some(LIST), ["cdefghij", EARLIER]),
+            Err("push_not_latest"),
+            "reason: undo_plan_latest"
+        );
+        assert_eq!(
+            plan_undo(&b, None, Some(LIST), ["cdefghij", LAST]),
+            Err("push_live_refused"),
+            "reason: undo_plan_marker"
+        );
+        assert_eq!(
+            plan_undo(&b, y, Some(LIST), ["stuvwxyz", LAST]),
+            Err("site_not_yours"),
+            "reason: undo_plan_mine"
+        );
+        assert_eq!(
+            plan_undo(&b, y, Some(&format!("{LIST}junk\n")), ["cdefghij", LAST]),
+            Err("push_ops_closed"),
+            "reason: undo_plan_bad_ledger"
+        );
+    }
+
+    #[test]
+    fn an_undo_is_applied_only_while_its_push_is_still_the_last() {
+        let w = Starts(std::cell::Cell::new(0), true);
+        let marker_no = |_: &str| Some("guard no\n".to_owned());
+        let list = |_: &str| Some(LIST.to_owned());
+        let b = bed();
+        let a = plan_undo(&b, Some("guard no\n"), Some(LIST), ["cdefghij", LAST]).unwrap();
+        let pid = a.lines().next().unwrap()["plan_id ".len()..].to_owned();
+        // another push landed after the plan: refused
+        let later = |_: &str| {
+            Some(format!(
+                "{LIST}push {} 20261208t013059z plugin my-shop-tools applied\n",
+                "ab".repeat(16)
+            ))
+        };
+        let f = ApplyFacts {
+            open: true,
+            sites: &SITES,
+            marker: &marker_no,
+            ledger: &later,
+        };
+        assert_eq!(
+            stage_apply(b.at(), b.stage(), &f, who(), &body(&pid), NOW + 2, &w),
+            Err("push_not_latest"),
+            "reason: undo_apply_latest"
+        );
+        // the same push id, but not the push the plan named (its time differs): refused
+        let other = |_: &str| Some(LIST.replace("20261208t013059z", "20261208t013100z"));
+        let f = ApplyFacts {
+            open: true,
+            sites: &SITES,
+            marker: &marker_no,
+            ledger: &other,
+        };
+        assert_eq!(
+            stage_apply(b.at(), b.stage(), &f, who(), &body(&pid), NOW + 2, &w),
+            Err("push_not_latest"),
+            "reason: undo_apply_same_row"
+        );
+        // the ledger gone: refused
+        let f = ApplyFacts {
+            open: true,
+            sites: &SITES,
+            marker: &marker_no,
+            ledger: &marker_none,
+        };
+        assert_eq!(
+            stage_apply(b.at(), b.stage(), &f, who(), &body(&pid), NOW + 2, &w),
+            Err("push_id_unknown"),
+            "reason: undo_apply_no_ledger"
+        );
+        // as planned: queued, the worker started once
+        let f = ApplyFacts {
+            open: true,
+            sites: &SITES,
+            marker: &marker_no,
+            ledger: &list,
+        };
+        let a = stage_apply(b.at(), b.stage(), &f, who(), &body(&pid), NOW + 2, &w)
+            .unwrap_or_else(|e| panic!("reason: undo_apply_refused {e}"));
+        assert!(a.ends_with(" queued\n"), "reason: undo_apply_queued {a}");
+        assert_eq!(w.0.get(), 1);
+        // and it holds the site like a push does
+        assert!(
+            d::busy(b.at(), "push", "cdefghij"),
+            "reason: undo_holds_site"
+        );
     }
 
     /// One stage push: queued once, the same plan again answers the same operation, the worker is

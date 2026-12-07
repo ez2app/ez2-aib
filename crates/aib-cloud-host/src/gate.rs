@@ -1084,6 +1084,23 @@ pub fn serve(
     (out, rc)
 }
 
+/// Root's push ledger of one of the tenant's own sites (`None`: none, or not the tenant's).
+fn ledger_of(
+    place: crate::site_operation_dispatch::OpPlace,
+    state: &Path,
+    sites: &[(&str, &str)],
+    code: &str,
+) -> Option<String> {
+    if !sites.iter().any(|(c, _)| *c == code) {
+        return None;
+    }
+    (place.read_policy)(
+        &crate::site_push_plan::ledger_path(state, code),
+        place.root_uid,
+        1024 * 1024,
+    )
+}
+
 /// `site-plan …`, `site-apply …`, `site-op-status …`: the write path, kept apart from [`decide`].
 fn is_site_op(command: &str) -> bool {
     [
@@ -1093,6 +1110,7 @@ fn is_site_op(command: &str) -> bool {
         "site-dns-check ",
         "site-push-put ",
         "stage-push-apply ",
+        "site-push-list ",
     ]
     .iter()
     .any(|p| command.starts_with(p))
@@ -1117,6 +1135,7 @@ fn site_op(
         Some(&"site-dns-check") => "site-dns-check",
         Some(&"site-push-put") => "site-push-put",
         Some(&"stage-push-apply") => "stage-push-apply",
+        Some(&"site-push-list") => "site-push-list",
         _ => "site-op-status",
     };
     let refuse = || {
@@ -1181,10 +1200,12 @@ fn site_op(
                 64,
             )
         };
+        let ledger = |code: &str| ledger_of(place, at.state, &tenant.sites, code);
         let facts = crate::site_push_plan::ApplyFacts {
             open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
             sites: &tenant.sites,
             marker: &marker,
+            ledger: &ledger,
         };
         let who = crate::site_push_stage::Who {
             tenant: customer,
@@ -1245,6 +1266,59 @@ fn site_op(
                     return (format!("{out}code {code}\n"), rc, audit);
                 }
                 Ok(out) => Ok(out),
+            }
+        }
+        // IFACE-site-push r1 §1: take back the site's last push, from root's ledger
+        (None, ["site-plan", "push-undo", code, push_id]) => {
+            let Some(push) = at.push else {
+                return refuse();
+            };
+            let marker = (place.read_policy)(
+                &crate::site_push_plan::marker_path(place.etc, code),
+                place.root_uid,
+                64,
+            );
+            let facts = crate::site_push_plan::Facts {
+                open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
+                sites: &tenant.sites,
+                marker: marker.as_deref(),
+            };
+            let who = crate::site_push_stage::Who {
+                tenant: customer,
+                serial,
+            };
+            let ledger = ledger_of(place, at.state, &tenant.sites, code);
+            match crate::site_push_plan::plan_push_undo(
+                place,
+                &facts,
+                who,
+                [code, push_id],
+                ledger.as_deref(),
+                now,
+            ) {
+                Err(code) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                Ok(out) => Ok(out),
+            }
+        }
+        // IFACE-site-push r1 §1: the site's last 20 pushes, newest last
+        (None, ["site-push-list", code]) => {
+            if !tenant.sites.iter().any(|(c, _)| c == code) {
+                let (out, rc, audit) = refuse();
+                return (format!("{out}code site_not_yours\n"), rc, audit);
+            }
+            match ledger_of(place, at.state, &tenant.sites, code) {
+                None => Ok(String::new()),
+                Some(t) => match crate::site_push_plan::ledger_rows(&t) {
+                    Some(rows) => Ok(rows
+                        .iter()
+                        .skip(rows.len().saturating_sub(20))
+                        .map(crate::site_push_plan::Row::line)
+                        .collect()),
+                    None => Err(()),
+                },
             }
         }
         // SPEC-custom-domain-fields §1.4: a domain-only reason after the one refusal line
@@ -3163,6 +3237,34 @@ mod tests {
             run(&second).0,
             format!("{REFUSED}\ncode push_live_refused\n"),
             "reason: gate_plan_marker_per_site"
+        );
+        // root's ledger through the gate: the list, and an undo plan of the last push only
+        let list = include_str!("../fixtures/site-ops/push-list.txt");
+        std::fs::create_dir_all(p.join("site-pushes/abcd2345")).unwrap();
+        std::fs::write(p.join("site-pushes/abcd2345/ledger"), list).unwrap();
+        let (out, rc, _) = run("site-push-list abcd2345");
+        assert_eq!((out.as_str(), rc), (list, 0), "reason: gate_push_list");
+        assert_eq!(
+            run("site-push-list zzzz7777").0,
+            format!("{REFUSED}\ncode site_not_yours\n"),
+            "reason: gate_push_list_other"
+        );
+        assert_eq!(
+            run("site-push-list qrst6723").0,
+            "",
+            "reason: gate_push_list_none"
+        );
+        let (out, rc, _) = run("site-plan push-undo abcd2345 fedcba9876543210fedcba9876543210");
+        assert_eq!(rc, 0, "reason: gate_plan_undo {out}");
+        assert!(
+            out.contains("\naction push-undo\ntarget abcd2345\n")
+                && out.contains("\npushed_at 20261208t013059z\n"),
+            "reason: gate_plan_undo_answer {out}"
+        );
+        assert_eq!(
+            run("site-plan push-undo abcd2345 0123456789abcdef0123456789abcdef").0,
+            format!("{REFUSED}\ncode push_not_latest\n"),
+            "reason: gate_plan_undo_latest"
         );
         // a put for another tenant's site
         let theirs = format!("site-push-put zzzz7777 {sha} 3");

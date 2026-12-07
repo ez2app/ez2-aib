@@ -123,6 +123,10 @@ mod site_operation_worker;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod site_push_plan;
+// the host side of the stage push worker: each container step as the site's own user
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_push_host;
 // root's worker for a stage push (DESIGN-site-push-worker r0 + afb95 review): checks and the
 // order of the steps
 #[cfg(unix)]

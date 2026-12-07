@@ -38,6 +38,9 @@ pub struct Package {
     pub bytes: Vec<u8>,
     /// the files in it (`<slug>/…`), sorted
     pub files: Vec<String>,
+    /// each file with the SHA-256 of its bytes in the package (the last entry of a name wins, as
+    /// tar -x leaves it), sorted: what must be on the site after the unpack
+    pub sums: Vec<(String, String)>,
 }
 
 fn sha_hex(b: &[u8]) -> String {
@@ -167,6 +170,14 @@ pub fn check(at: &WorkPlace, st: Stage, op: &str) -> Result<(PushJob, Package), 
         .collect();
     files.sort();
     files.dedup();
+    let sums: Vec<(String, String)> = r
+        .entries
+        .iter()
+        .filter(|e| !e.dir)
+        .map(|e| (e.path.clone(), sha_hex(&bytes[e.start..e.start + e.len])))
+        .collect::<std::collections::BTreeMap<_, _>>()
+        .into_iter()
+        .collect();
     let job = PushJob {
         gate_tenant: gate_tenant.to_owned(),
         tenant,
@@ -180,7 +191,7 @@ pub fn check(at: &WorkPlace, st: Stage, op: &str) -> Result<(PushJob, Package), 
         pkg_sha256: sha.to_owned(),
         pkg_bytes: size,
     };
-    Ok((job, Package { bytes, files }))
+    Ok((job, Package { bytes, files, sums }))
 }
 
 /// The site's home page as the host reads it inside the container.
@@ -351,6 +362,40 @@ fn ledger_add(dir: &Path, line: &str) -> std::io::Result<()> {
     crate::site_operation_worker::replace(dir, LEDGER, &t, 0o644)
 }
 
+/// Whether `op`'s record names a v2 plan (a stage push). Anything unreadable is not: the v1
+/// path then refuses it with its own codes.
+pub fn is_v2(at: &WorkPlace, op: &str) -> bool {
+    let Some(rec) = d::read_small(&at.store.join("ops").join(op), at.store_uid, 512) else {
+        return false;
+    };
+    let Some(plan_id) = rec.lines().nth(3) else {
+        return false;
+    };
+    d::read_small(&at.store.join("plans").join(plan_id), at.store_uid, 2048)
+        .is_some_and(|t| t.starts_with("ez2-site-plan-v2\n"))
+}
+
+/// `site-op-run` for a v2 push: [`check`], root's own claim on the plan (one plan carried out
+/// once, whatever the operation id), a fresh push id, then the host's steps.
+pub fn run_v2(at: &WorkPlace, op: &str, does: &mut dyn crate::site_operation_worker::Does) -> Done {
+    let st = Stage {
+        dir: at.stage,
+        uid: at.store_uid,
+    };
+    let (job, pkg) = match check(at, st, op) {
+        Ok(j) => j,
+        Err(code) => return Done::Failed(code),
+    };
+    if let Err(code) = crate::site_operation_worker::claim_plan(at.results, &job.plan_id) {
+        return Done::Failed(code);
+    }
+    let mut id = [0u8; 16];
+    if getrandom::fill(&mut id).is_err() {
+        return Done::Failed("unavailable");
+    }
+    does.push(at.state, &job, &pkg, &d::hex(&id), (at.now)())
+}
+
 /// The steps in the container (design §2 steps 4–11), after [`check`]. `state` is root's host
 /// state folder; `push_id` 32 hex, fresh.
 pub fn push(
@@ -427,9 +472,11 @@ pub fn push(
         // afb95 N5: the old files the package does not have stay, and are said
         kept: old_names.len() - (pkg.files.len() - added.len()),
     };
-    // 7–9. unpack, reload, look again
+    // 7–9. unpack, read every package file back as it landed (5b560 01:4x: what is seen is
+    // checked, not assumed), reload, look again
     let wrote = host.unpack(job, &pkg.bytes).is_ok();
-    let passed = wrote && host.reload(job).is_ok() && matches!(host.health(job), Ok(Health::Ok));
+    let landed = wrote && landed(host, job, pkg);
+    let passed = landed && host.reload(job).is_ok() && matches!(host.health(job), Ok(Health::Ok));
     let at = ledger_time(now);
     let ledger = |st: &str| format!("push {push_id} {at} {} {} {st}\n", job.kind, job.slug);
     if passed {
@@ -456,7 +503,21 @@ pub fn push(
     if !wrote {
         return Done::Failed("unavailable");
     }
+    if !landed {
+        return Done::Failed("push_unpack_mismatch");
+    }
     Done::Succeeded(result(job, push_id, &counts, "restored"))
+}
+
+/// Every file of the package is on the site with the package's bytes.
+fn landed(host: &mut dyn PushHost, job: &PushJob, pkg: &Package) -> bool {
+    let Ok(Some(out)) = host.files(job) else {
+        return false;
+    };
+    let Ok(now) = sums(&out, &job.slug) else {
+        return false;
+    };
+    pkg.sums.iter().all(|f| now.binary_search(f).is_ok())
 }
 
 /// What a push found and did, for its result lines.
@@ -570,6 +631,8 @@ mod tests {
             root_uid: me(b),
             read_policy: policy,
             now: || t0() + 5,
+            stage: Box::leak(b.join("stage").into_boxed_path()),
+            state: Box::leak(b.join("state").into_boxed_path()),
         }
     }
 
@@ -690,6 +753,7 @@ mod tests {
             p.files,
             ["shop-tools/inc/new.php", "shop-tools/shop-tools.php"]
         );
+        assert_eq!(p.sums, package().sums, "reason: pkg_sums");
     }
 
     #[test]
@@ -802,6 +866,8 @@ mod tests {
         writes: usize,
         /// bytes the old folder's tar comes to (0: the three bytes `old`)
         old_bytes: u64,
+        /// the unpack lands one file with other bytes than the package's
+        bad_unpack: bool,
     }
 
     /// What `sha256sum -z` prints for the folder.
@@ -858,6 +924,12 @@ mod tests {
             for e in r.entries.iter().filter(|e| !e.dir) {
                 m.insert(e.path.clone(), pkg[e.start..e.start + e.len].to_vec());
             }
+            if self.bad_unpack {
+                m.insert(
+                    "shop-tools/shop-tools.php".into(),
+                    b"<?php // other".to_vec(),
+                );
+            }
             Ok(())
         }
         fn reload(&mut self, _: &PushJob) -> Result<(), ()> {
@@ -910,6 +982,13 @@ mod tests {
             files: vec![
                 "shop-tools/inc/new.php".into(),
                 "shop-tools/shop-tools.php".into(),
+            ],
+            sums: vec![
+                ("shop-tools/inc/new.php".into(), sha_hex(b"<?php // new\n")),
+                (
+                    "shop-tools/shop-tools.php".into(),
+                    sha_hex(b"<?php // v2\n"),
+                ),
             ],
         }
     }
@@ -1015,6 +1094,34 @@ mod tests {
         // (W5b: a new folder only half removed is caught by the read-back above)
         assert_eq!(h.site, None);
         assert!(!h.steps.iter().any(|s| s == "save_old" || s == "put_back"));
+    }
+
+    #[test]
+    fn w11_a_package_that_does_not_land_as_sent_is_put_back() {
+        let dd = dirs();
+        let mut h = Fake {
+            site: old_site(),
+            free: 1 << 20,
+            bad_unpack: true,
+            ..Fake::default()
+        };
+        let done = push(
+            &mut h,
+            &dd.0.join("state"),
+            &job(false),
+            &package(),
+            PID,
+            t0(),
+        );
+        assert_eq!(
+            done,
+            Done::Failed("push_unpack_mismatch"),
+            "reason: w11_landed"
+        );
+        assert_eq!(h.site, old_site(), "reason: w11_put_back");
+        assert!(ledger(&dd.0).ends_with(" restored\n"));
+        // the health check is not even asked: what landed is wrong already
+        assert_eq!(h.steps.iter().filter(|s| *s == "health").count(), 1);
     }
 
     #[test]
@@ -1245,6 +1352,74 @@ mod tests {
         );
         assert_eq!(done, Done::Failed("push_disk_low"), "reason: w8_disk_low");
         assert_eq!(h.writes, 0);
+    }
+
+    /// The worker's own entry with a fake host behind `Does::push`.
+    struct Doer(Fake, Vec<String>);
+    impl crate::site_operation_worker::Does for Doer {
+        fn create(&mut self, _: &str, _: &str, _: &str, _: &str) -> Done {
+            self.1.push("create".into());
+            Done::Failed("unavailable")
+        }
+        fn archive(&mut self, _: &str, _: &str, _: &str, _: &str) -> Done {
+            self.1.push("archive".into());
+            Done::Failed("unavailable")
+        }
+        fn remove(&mut self, _: &str, _: &str, _: &str, _: &str) -> Done {
+            self.1.push("remove".into());
+            Done::Failed("unavailable")
+        }
+        fn push(&mut self, state: &Path, job: &PushJob, pkg: &Package, id: &str, now: u64) -> Done {
+            self.1.push(format!("push {id}"));
+            push(&mut self.0, state, job, pkg, id, now)
+        }
+    }
+
+    #[test]
+    fn site_op_run_carries_a_v2_push_to_the_host_once() {
+        let dd = dirs();
+        mkdir(&dd.0.join("results"), 0o755);
+        let op = applied(&dd.0, &pkg(), |_| {});
+        let mut doer = Doer(
+            Fake {
+                site: old_site(),
+                free: 1 << 20,
+                ..Fake::default()
+            },
+            Vec::new(),
+        );
+        let done = crate::site_operation_worker::run(&work(&dd.0), &op, &mut doer).unwrap();
+        assert_eq!(line(&done, "check"), "ok", "reason: run_v2_routed");
+        assert_eq!(doer.1.len(), 1);
+        let id = doer.1[0].strip_prefix("push ").unwrap();
+        assert!(
+            id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+            "reason: run_v2_push_id"
+        );
+        let r = std::fs::read_to_string(dd.0.join("results").join(&op)).unwrap();
+        assert!(
+            r.starts_with("succeeded\naction push\nsite_code abcdefgh\n"),
+            "reason: run_v2_result {r}"
+        );
+        // the same plan under another operation id: root's own claim stops it
+        let op2 = "20261208T000001Z-0a1b2c3e";
+        let rec = std::fs::read_to_string(dd.0.join("store/ops").join(&op)).unwrap();
+        write(
+            &dd.0.join("store/ops").join(op2),
+            rec.replace(&op, op2).as_bytes(),
+            0o600,
+        );
+        let plan_id = rec.lines().nth(3).unwrap();
+        write(
+            &dd.0.join("store/consumed").join(plan_id),
+            format!("{op2}\n").as_bytes(),
+            0o600,
+        );
+        let again = crate::site_operation_worker::run(&work(&dd.0), op2, &mut doer).unwrap();
+        assert_eq!(again, Done::Failed("already_used"), "reason: run_v2_claim");
+        assert_eq!(doer.1.len(), 1);
+        // a v1 plan never reaches the push
+        assert!(!is_v2(&work(&dd.0), "20261208T000002Z-00000000"));
     }
 
     #[test]
