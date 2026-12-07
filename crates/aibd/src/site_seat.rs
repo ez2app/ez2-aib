@@ -47,31 +47,8 @@ pub fn is_seat_act(body: &Value) -> bool {
         .is_some_and(|t| SITE_SEAT_ACTS.contains(&t))
 }
 
-/// Where a push lands under `wp-content/` (DESIGN §3): these three, nothing else.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Theme,
-    Plugin,
-    MuPlugin,
-}
-
-impl Kind {
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s {
-            "theme" => Kind::Theme,
-            "plugin" => Kind::Plugin,
-            "mu-plugin" => Kind::MuPlugin,
-            _ => return None,
-        })
-    }
-    pub fn word(self) -> &'static str {
-        match self {
-            Kind::Theme => "theme",
-            Kind::Plugin => "plugin",
-            Kind::MuPlugin => "mu-plugin",
-        }
-    }
-}
+/// Where a push lands (IFACE-site-push-host-aibd-001c4-1208 §1: plugin / theme; no mu-plugin).
+pub use crate::site_push::{slug_ok, Kind};
 
 /// One tool call, read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,14 +71,11 @@ pub enum Ask {
     },
     PushList {
         site: String,
-        kind: Kind,
-        slug: String,
     },
+    /// Undo one push (the host takes back only the site's latest applied one).
     PushUndo {
         site: String,
-        kind: Kind,
-        slug: String,
-        backup: Option<String>,
+        push_id: String,
     },
     PhpReload {
         site: String,
@@ -139,24 +113,6 @@ impl Ask {
             | Ask::CacheFlush { site } => Some(site),
         }
     }
-}
-
-/// A slug: `[a-z0-9][a-z0-9-]{0,62}`.
-pub fn slug_ok(s: &str) -> bool {
-    let b = s.as_bytes();
-    (1..=63).contains(&b.len())
-        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
-        && b.iter()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
-}
-
-/// A backup's id as the host gives it: `YYYYMMDDtHHMMSSz` (lowercase, so it stays in the grammar).
-pub fn backup_ok(s: &str) -> bool {
-    let b = s.as_bytes();
-    b.len() == 16
-        && b[8] == b't'
-        && b[15] == b'z'
-        && b[..8].iter().chain(&b[9..15]).all(u8::is_ascii_digit)
 }
 
 fn site_of(o: &Map<String, Value>) -> Result<String, &'static str> {
@@ -206,8 +162,8 @@ pub fn parse(body: &Value) -> Result<Ask, &'static str> {
         STATUS | PHP_RELOAD | CACHE_FLUSH => &["site"],
         LOGS => &["site", "source", "lines", "minutes"],
         PUSH => &["site", "kind", "slug", "dir"],
-        PUSH_LIST => &["site", "kind", "slug"],
-        PUSH_UNDO => &["site", "kind", "slug", "backup"],
+        PUSH_LIST => &["site"],
+        PUSH_UNDO => &["site", "push_id"],
         _ => return Err("invalid_request"),
     };
     if !o
@@ -247,38 +203,23 @@ pub fn parse(body: &Value) -> Result<Ask, &'static str> {
                 dir: dir.to_owned(),
             }
         }
-        PUSH_LIST => {
-            let (kind, slug) = kind_slug(o)?;
-            Ask::PushList {
-                site: site_of(o)?,
-                kind,
-                slug,
-            }
-        }
-        _ => {
-            let (kind, slug) = kind_slug(o)?;
-            let backup = match o.get("backup") {
-                None | Some(Value::Null) => None,
-                Some(v) => Some(
-                    v.as_str()
-                        .filter(|b| backup_ok(b))
-                        .ok_or("backup")?
-                        .to_owned(),
-                ),
-            };
-            Ask::PushUndo {
-                site: site_of(o)?,
-                kind,
-                slug,
-                backup,
-            }
-        }
+        PUSH_LIST => Ask::PushList { site: site_of(o)? },
+        _ => Ask::PushUndo {
+            site: site_of(o)?,
+            push_id: o
+                .get("push_id")
+                .and_then(Value::as_str)
+                .filter(|p| crate::site_push::id_ok(p))
+                .ok_or("push_id")?
+                .to_owned(),
+        },
     })
 }
 
 /// The line `ask` becomes, for a customer key (`site <code> <request>`); `List` is `sites`.
-/// `pushed` = (bytes, sha256 hex) of the package that follows on stdin, for `Push` only.
-pub fn line(ask: &Ask, pushed: Option<(u64, &str)>) -> Option<String> {
+/// `None` for a push, its list and its undo: those go through the owner card's gate
+/// ([`push_call`]; PLAN r26 §1: the customer entry gets no writing act).
+pub fn line(ask: &Ask) -> Option<String> {
     let s = |site: &str, rest: String| format!("site {site} {rest}");
     Some(match ask {
         Ask::List => "sites".into(),
@@ -300,32 +241,7 @@ pub fn line(ask: &Ask, pushed: Option<(u64, &str)>) -> Option<String> {
             }
             s(site, r)
         }
-        Ask::Push {
-            site, kind, slug, ..
-        } => {
-            let (bytes, sha) = pushed?;
-            if sha.len() != 64
-                || !sha
-                    .bytes()
-                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-            {
-                return None;
-            }
-            s(site, format!("push {} {slug} {bytes} {sha}", kind.word()))
-        }
-        Ask::PushList { site, kind, slug } => s(site, format!("push-list {} {slug}", kind.word())),
-        Ask::PushUndo {
-            site,
-            kind,
-            slug,
-            backup,
-        } => s(
-            site,
-            match backup {
-                Some(b) => format!("push-undo {} {slug} {b}", kind.word()),
-                None => format!("push-undo {} {slug}", kind.word()),
-            },
-        ),
+        Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. } => return None,
     })
 }
 
@@ -463,53 +379,40 @@ pub fn shown(ask: &Ask, answer: &Value, hide: &[&str]) -> Value {
             keep(&mut out, "cut");
         }
         Ask::Push { .. } | Ask::PushUndo { .. } => {
-            for k in ["kind", "slug", "files", "bytes", "backup", "rolled_back"] {
+            for k in ["kind", "slug", "push_id", "check", "existed", "active"] {
                 keep(&mut out, k);
             }
-            if let Some(h) = answer.get("health").and_then(Value::as_object) {
+            if let Some(f) = answer.get("files").and_then(Value::as_object) {
                 let mut m = Map::new();
-                for k in ["home", "admin"] {
-                    if let Some(n) = h.get(k).and_then(Value::as_u64) {
+                for k in ["added", "replaced", "removed"] {
+                    if let Some(n) = f.get(k).and_then(Value::as_u64) {
                         m.insert(k.into(), json!(n));
                     }
                 }
-                out.insert("health".into(), Value::Object(m));
-            }
-            if let Some(rows) = answer.get("lint").and_then(Value::as_array) {
-                let rows: Vec<Value> = rows
-                    .iter()
-                    .take(5)
-                    .filter_map(|r| {
-                        let f = str_field(&r["file"], hide)?;
-                        Some(json!({"file": f, "line": r["line"].as_u64()}))
-                    })
-                    .collect();
-                out.insert("lint".into(), Value::Array(rows));
-            }
-            if let Some(rows) = answer.get("log_tail").and_then(Value::as_array) {
-                let rows: Vec<Value> = rows
-                    .iter()
-                    .take(20)
-                    .filter_map(|l| str_field(l, hide))
-                    .collect();
-                out.insert("log_tail".into(), Value::Array(rows));
+                out.insert("files".into(), Value::Object(m));
             }
         }
         Ask::PushList { .. } => {
-            let rows = answer["backups"]
+            let rows = answer["pushes"]
                 .as_array()
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
             let rows: Vec<Value> = rows
                 .iter()
-                .take(50)
+                .take(crate::site_push::LIST_MAX)
                 .filter_map(|r| {
-                    let id = r["id"].as_str().filter(|b| backup_ok(b))?;
-                    Some(json!({"id": id, "bytes": r["bytes"].as_u64(), "files": r["files"].as_u64(),
-                        "sha256": r["sha256"].as_str().filter(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))}))
+                    let id = r["push_id"]
+                        .as_str()
+                        .filter(|p| crate::site_push::id_ok(p))?;
+                    let mut m = Map::new();
+                    m.insert("push_id".into(), json!(id));
+                    for k in ["at", "kind", "slug", "state"] {
+                        m.insert(k.into(), str_field(&r[k], hide)?);
+                    }
+                    Some(Value::Object(m))
                 })
                 .collect();
-            out.insert("backups".into(), Value::Array(rows));
+            out.insert("pushes".into(), Value::Array(rows));
         }
         Ask::PhpReload { .. } | Ask::CacheFlush { .. } => {}
     }
@@ -552,11 +455,10 @@ fn seg_ok(seg: &str) -> bool {
             .any(|c| c == 0 || c == b'/' || c == b'\\' || c < 0x20)
 }
 
-/// `dir` packed as `<slug>/…` (a mu-plugin may also carry `<slug>.php` next to `dir`, given as
-/// `loader`). Symbolic links, devices and the like refuse the whole package; so do the names
+/// `dir` packed as `<slug>/…`. Symbolic links, devices and the like refuse the whole package; so do the names
 /// of [`REFUSED_NAMES`] and `*.phar`; [`SKIPPED`] are left out. Modes are ours (folders 0755,
 /// files 0644), owners 0, times 0, entries sorted: the same folder packs to the same bytes.
-pub fn pack(dir: &Path, slug: &str, loader: Option<&Path>) -> Result<Package, &'static str> {
+pub fn pack(dir: &Path, slug: &str) -> Result<Package, &'static str> {
     if !slug_ok(slug) {
         return Err("slug");
     }
@@ -567,13 +469,6 @@ pub fn pack(dir: &Path, slug: &str, loader: Option<&Path>) -> Result<Package, &'
     let mut dirs: Vec<String> = vec![format!("{slug}/")];
     let mut files: Vec<(String, std::path::PathBuf, u64)> = Vec::new();
     walk(dir, slug, 1, &mut dirs, &mut files)?;
-    if let Some(l) = loader {
-        let m = std::fs::symlink_metadata(l).map_err(|_| "loader")?;
-        if !m.is_file() {
-            return Err("loader");
-        }
-        files.push((format!("{slug}.php"), l.to_path_buf(), m.len()));
-    }
     dirs.sort();
     files.sort_by(|a, b| a.0.cmp(&b.0));
     if files.len() > PACK_MAX_FILES {
@@ -990,17 +885,6 @@ pub fn answer_of(ask: &Ask, ran: &Ran) -> Value {
             json!({"done": true, "lines": lines,
                 "cut": String::from_utf8_lossy(&ran.err).contains("output cut")})
         }
-        Ask::Push { .. } | Ask::PushUndo { .. } => match json_line() {
-            Some(mut v) => {
-                if !ok && v.get("done") != Some(&json!(false)) {
-                    v["done"] = json!(false);
-                }
-                v
-            }
-            None => {
-                json!({"done": false, "code": if ok { "failed" } else { word_of(&ran.err) }})
-            }
-        },
         // status ends non-zero when a check fails; its view is the answer all the same
         Ask::Status { .. } => {
             json_line().unwrap_or_else(|| json!({"done": false, "code": word_of(&ran.err)}))
@@ -1112,14 +996,8 @@ pub fn what(ask: &Ask, pkg: Option<(&Package, &str)>) -> Option<Value> {
             json!({"action": "push", "site": site, "kind": kind.word(), "slug": slug,
                 "files": p.files, "bytes": p.bytes, "sha256": sha.get(..12)?})
         }
-        Ask::PushUndo {
-            site,
-            kind,
-            slug,
-            backup,
-        } => {
-            json!({"action": "undo", "site": site, "kind": kind.word(), "slug": slug,
-                "backup": backup.as_deref().unwrap_or("latest")})
+        Ask::PushUndo { site, push_id } => {
+            json!({"action": "undo", "site": site, "push_id": push_id.get(..12)?})
         }
         _ => return None,
     })
@@ -1186,71 +1064,207 @@ pub fn call(
         }
     }
     let endpoint = crate::ez2_host::endpoint_of(data).ok_or("ez2_no_endpoint")?;
-    let mut pkg: Option<(Package, String)> = None;
-    if let Ask::Push {
-        kind, slug, dir, ..
-    } = ask
-    {
-        let at = root
-            .and_then(|r| inside(r, dir))
-            .ok_or("dir_outside_seat")?;
-        let loader = (*kind == Kind::MuPlugin)
-            .then(|| at.with_file_name(format!("{slug}.php")))
-            .filter(|l| l.is_file());
-        let p = pack(&at, slug, loader.as_deref())?;
-        let sha = sha256_hex(&p.tar);
-        pkg = Some((p, sha));
-    }
-    let shown_what = what(ask, pkg.as_ref().map(|(p, s)| (p, s.as_str())));
-    let line = line(
+    if matches!(
         ask,
-        pkg.as_ref().map(|(p, s)| (p.tar.len() as u64, s.as_str())),
-    )
-    .ok_or("invalid_request")?;
+        Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. }
+    ) {
+        return push_call(data, seat, root, ask, &endpoint);
+    }
+    let line = line(ask).ok_or("invalid_request")?;
     let (ssh, keygen) = crate::test_host_web::programs()?;
     crate::receipt_link::ensure_key_as(data, &keygen, KEY, COMMENT)?;
     let trusted = data.join(crate::trusted_hosts::DIR);
     let known = trusted.join(KNOWN);
     std::fs::write(&known, format!("ez2entry {}\n", endpoint.hostkey)).map_err(|_| "store")?;
-    if ask.asks_owner() {
-        let site = ask.site().ok_or("site")?;
-        let mut card = shown_what.clone().ok_or("store")?;
-        // S2 L4 (3e53b, ebab8 00:59): the owner's card says how fresh the site's own backup
-        // is (one read-only line, asked only when there is no window yet)
-        if windows().until(seat, site, now()).is_none() {
-            let b = ssh_args(&endpoint, &known, &trusted.join(KEY), &backup_line(site))
-                .ok()
-                .and_then(|a| run(&ssh, &a, None, BACKUP_SECS));
-            card["site_backup"] = backup_of(b.as_ref());
-        }
-        wait_window(seat, site, card)?;
-        if !windows().take_turn(site, now()) {
-            return Err("busy");
-        }
-    }
     let args = ssh_args(&endpoint, &known, &trusted.join(KEY), &line)?;
-    let secs = if pkg.is_some() { PUSH_SECS } else { READ_SECS };
-    let ran = run(&ssh, &args, pkg.map(|(p, _)| p.tar), secs).ok_or("ez2_unreachable")?;
+    let ran = run(&ssh, &args, None, READ_SECS).ok_or("ez2_unreachable")?;
     if ran.rc.is_none() {
         return Err("ez2_timeout");
     }
     let hide = [endpoint.addr.to_string()];
     let hide: Vec<&str> = hide.iter().map(String::as_str).collect();
-    let out = shown(ask, &answer_of(ask, &ran), &hide);
-    if let (Some(w), Some(site)) = (shown_what.filter(|_| ask.asks_owner()), ask.site()) {
-        let result = match (out["done"].as_bool(), out["code"].as_str()) {
-            (Some(true), _) => "done".to_owned(),
-            (_, Some(c)) => c.to_owned(),
-            _ => "failed".to_owned(),
-        };
-        windows().note(Notice {
-            seat: seat.into(),
-            site: site.into(),
-            what: w,
-            result,
-            at: now(),
-        });
+    Ok(shown(ask, &answer_of(ask, &ran), &hide))
+}
+
+/// The site's own backup line ([`backup_line`]) read once on the customer entry.
+fn entry_backup(data: &Path, endpoint: &crate::ez2_host::Endpoint, site: &str) -> Option<Ran> {
+    let (ssh, keygen) = crate::test_host_web::programs().ok()?;
+    crate::receipt_link::ensure_key_as(data, &keygen, KEY, COMMENT).ok()?;
+    let trusted = data.join(crate::trusted_hosts::DIR);
+    let known = trusted.join(KNOWN);
+    std::fs::write(&known, format!("ez2entry {}\n", endpoint.hostkey)).ok()?;
+    let a = ssh_args(endpoint, &known, &trusted.join(KEY), &backup_line(site)).ok()?;
+    run(&ssh, &a, None, BACKUP_SECS)
+}
+
+/// The one owner card a push goes through (§15.2: only the owner pushes to a stage site
+/// unsigned): the card book's single unexpired `owner` row; none or more than one is refused.
+fn owner_card(data: &Path) -> Result<crate::ez2_host::Row, &'static str> {
+    let t = now();
+    let mut rows = crate::ez2_host::load(data)
+        .into_iter()
+        .filter(|r| r.role == "owner" && r.expires_at > t);
+    match (rows.next(), rows.next()) {
+        (Some(r), None) => Ok(r),
+        (None, _) => Err("ez2_no_owner_card"),
+        (Some(_), Some(_)) => Err("ez2_owner_card_ambiguous"),
     }
+}
+
+/// One gate call for a push, its turn waited for on [`crate::timers::SITE_PUSH_STEP`]
+/// (`ez2_too_fast`: nothing was sent); a refusal is its listed code.
+fn push_gate(
+    data: &Path,
+    row: &crate::ez2_host::Row,
+    endpoint: &crate::ez2_host::Endpoint,
+    op: &crate::timers::Op,
+    line: &str,
+    body: Option<&[u8]>,
+) -> Result<Vec<String>, &'static str> {
+    let got = loop {
+        let got = match body {
+            Some(b) => crate::ez2_host::gate_put(data, row, endpoint, line, b.to_vec(), PUSH_SECS),
+            None => crate::ez2_host::gate_read(data, row, endpoint, line),
+        };
+        if got != Err("ez2_too_fast") || !op.tick() {
+            break got;
+        }
+    };
+    let (lines, rc) = got?;
+    if lines.iter().any(|l| l == "gate_refused") || rc != Some(0) {
+        return Err(crate::ez2_host::refused_code(&lines));
+    }
+    Ok(lines)
+}
+
+/// 乙 (DESIGN-site-push-aibd-18992-1208 §1): a push, its list or its undo through the owner
+/// card's gate: put the package aibd packed, plan, check the plan is the stage, unsigned one
+/// asked for, `stage-push-apply`, then the operation's status until it ends.
+fn push_call(
+    data: &Path,
+    seat: &str,
+    root: Option<&Path>,
+    ask: &Ask,
+    endpoint: &crate::ez2_host::Endpoint,
+) -> Result<Value, &'static str> {
+    use crate::site_push as sp;
+    let site = ask.site().ok_or("site")?;
+    let row = owner_card(data)?;
+    let op = crate::timers::SITE_PUSH_STEP.begin(None);
+    let hide = [endpoint.addr.to_string()];
+    let hide: Vec<&str> = hide.iter().map(String::as_str).collect();
+    if let Ask::PushList { .. } = ask {
+        let lines = push_gate(
+            data,
+            &row,
+            endpoint,
+            &op,
+            &sp::list_line(site).ok_or("site")?,
+            None,
+        )?;
+        let rows: Vec<Value> = sp::parse_list(&lines)?
+            .into_iter()
+            .map(|r| json!({"push_id": r.push_id, "at": r.at, "kind": r.kind.word(), "slug": r.slug, "state": r.state}))
+            .collect();
+        return Ok(shown(
+            ask,
+            &json!({"done": true, "site": site, "pushes": rows}),
+            &hide,
+        ));
+    }
+    let mut pkg: Option<(Package, String)> = None;
+    if let Ask::Push { slug, dir, .. } = ask {
+        let at = root
+            .and_then(|r| inside(r, dir))
+            .ok_or("dir_outside_seat")?;
+        let p = pack(&at, slug)?;
+        let sha = sha256_hex(&p.tar);
+        pkg = Some((p, sha));
+    }
+    let shown_what = what(ask, pkg.as_ref().map(|(p, s)| (p, s.as_str()))).ok_or("store")?;
+    let mut card = shown_what.clone();
+    // S2 L4 (3e53b, ebab8 00:59): the owner's card says how fresh the site's own backup is
+    // (one read-only line on the entry, asked only when there is no window yet)
+    if windows().until(seat, site, now()).is_none() {
+        card["site_backup"] = backup_of(entry_backup(data, endpoint, site).as_ref());
+    }
+    wait_window(seat, site, card)?;
+    if !windows().take_turn(site, now()) {
+        return Err("busy");
+    }
+    let plan = match (ask, &pkg) {
+        (Ask::Push { kind, slug, .. }, Some((p, sha))) => {
+            let size = p.tar.len() as u64;
+            let line = sp::put_line(site, sha, size).ok_or("invalid_request")?;
+            let put = sp::parse_put(
+                &push_gate(data, &row, endpoint, &op, &line, Some(&p.tar))?,
+                sha,
+                size,
+            )?;
+            let line =
+                sp::plan_push_line(site, *kind, slug, &put.put_id).ok_or("invalid_request")?;
+            let asked = sp::Asked::Push {
+                site,
+                kind: *kind,
+                slug,
+                sha,
+                bytes: size,
+            };
+            sp::parse_plan(&push_gate(data, &row, endpoint, &op, &line, None)?, &asked)?
+        }
+        (Ask::PushUndo { push_id, .. }, None) => {
+            let line = sp::plan_undo_line(site, push_id).ok_or("invalid_request")?;
+            let asked = sp::Asked::Undo { site, push_id };
+            sp::parse_plan(&push_gate(data, &row, endpoint, &op, &line, None)?, &asked)?
+        }
+        _ => return Err("invalid_request"),
+    };
+    let line = sp::apply_line(&plan.plan_id).ok_or("invalid_request")?;
+    let lines = push_gate(data, &row, endpoint, &op, &line, None)?;
+    let (op_id, _) = crate::site_op_web::operation_of(&lines).ok_or("push_answer_unreadable")?;
+    let status = sp::status_line(&op_id).ok_or("push_answer_unreadable")?;
+    let done = loop {
+        if let Some(d) =
+            sp::parse_status(&push_gate(data, &row, endpoint, &op, &status, None)?, site)?
+        {
+            break d;
+        }
+        if !op.tick() {
+            return Err("ez2_timeout");
+        }
+    };
+    let answer = match &done {
+        sp::Done::Applied {
+            push_id,
+            existed,
+            active,
+            added,
+            replaced,
+            removed,
+            restored,
+        } => json!({
+            "done": !restored, "code": if *restored { Some("restored") } else { None },
+            "site": site, "kind": plan.kind.word(), "slug": plan.slug, "push_id": push_id,
+            "check": if *restored { "restored" } else { "ok" },
+            "existed": existed, "active": active,
+            "files": {"added": added, "replaced": replaced, "removed": removed}}),
+        sp::Done::Failed(code) => json!({"done": false, "code": code, "site": site,
+            "kind": plan.kind.word(), "slug": plan.slug}),
+    };
+    let out = shown(ask, &answer, &hide);
+    windows().note(Notice {
+        seat: seat.into(),
+        site: site.into(),
+        what: shown_what,
+        result: match &done {
+            sp::Done::Applied {
+                restored: false, ..
+            } => "done".to_owned(),
+            sp::Done::Applied { restored: true, .. } => "restored".to_owned(),
+            sp::Done::Failed(c) => c.clone(),
+        },
+        at: now(),
+    });
     Ok(out)
 }
 
@@ -1461,7 +1475,7 @@ mod tests {
         ];
         for b in asks {
             let a = parse(&b).unwrap();
-            let l = line(&a, None).unwrap();
+            let l = line(&a).unwrap();
             let r = parse_owner_request(&l).unwrap_or_else(|e| panic!("{l}: {e:?}"));
             match (&a, r) {
                 (Ask::List, OwnerRequest::Sites) => {}
@@ -1546,55 +1560,89 @@ mod tests {
             .unwrap_err(),
             "slug"
         );
-        assert_eq!(parse(&json!({"type": PUSH_UNDO, "site": "s-a1", "kind": "theme", "slug": "x", "backup": "yesterday"})).unwrap_err(), "backup");
+        assert_eq!(
+            parse(&json!({"type": PUSH_UNDO, "site": "s-a1", "push_id": "yesterday"})).unwrap_err(),
+            "push_id"
+        );
+        assert_eq!(
+            parse(&json!({"type": PUSH_UNDO, "site": "s-a1", "kind": "theme", "slug": "x", "backup": "20261202t001500z"})).unwrap_err(),
+            "unknown_field",
+            "reason: old_undo_fields"
+        );
+        assert_eq!(
+            parse(
+                &json!({"type": PUSH, "site": "s-a1", "kind": "mu-plugin", "slug": "x", "dir": "d"})
+            )
+            .unwrap_err(),
+            "kind",
+            "reason: mu_plugin_pushed"
+        );
+        assert_eq!(
+            parse(&json!({"type": PUSH_LIST, "site": "s-a1", "kind": "theme", "slug": "x"}))
+                .unwrap_err(),
+            "unknown_field"
+        );
         assert_eq!(
             parse(&json!({"type": "host_exec", "host": "x", "command": "id"})).unwrap_err(),
             "invalid_request",
             "reason: host_tool_as_site_tool"
         );
-        let u = parse(&json!({"type": PUSH_UNDO, "site": "s-a1", "kind": "mu-plugin", "slug": "jn-fix", "backup": "20261202t001500z"})).unwrap();
-        assert_eq!(
-            line(&u, None).unwrap(),
-            "site s-a1 push-undo mu-plugin jn-fix 20261202t001500z"
-        );
+        let u = parse(&json!({"type": PUSH_UNDO, "site": "s-a1", "push_id": "0123456789abcdef0123456789abcdef"})).unwrap();
+        assert_eq!(line(&u), None, "reason: undo_on_the_customer_entry");
+        let pl = parse(&json!({"type": PUSH_LIST, "site": "s-a1"})).unwrap();
+        assert_eq!(line(&pl), None, "reason: push_list_on_the_customer_entry");
         assert!(u.asks_owner() && u.writes());
         let st = parse(&json!({"type": STATUS, "site": "s-a1"})).unwrap();
         assert!(!st.asks_owner() && !st.writes());
         let cf = parse(&json!({"type": CACHE_FLUSH, "site": "s-a1"})).unwrap();
         assert!(cf.writes() && !cf.asks_owner());
-        assert_eq!(line(&cf, None).unwrap(), "site s-a1 cache flush");
+        assert_eq!(line(&cf).unwrap(), "site s-a1 cache flush");
         assert!(!parse(&json!({"type": PHP_RELOAD, "site": "s-a1"}))
             .unwrap()
             .asks_owner());
     }
 
-    /// A push line carries the package's size and sha256, lowercase hex only, and stays in the
-    /// site grammar's characters.
+    /// PLAN r26 §1: no writing act on the customer entry: a push has no entry line at all (it
+    /// goes put → plan → stage-push-apply through the owner card's gate).
     #[test]
-    fn push_line_carries_size_and_sha() {
+    fn a_push_has_no_customer_entry_line() {
         let a = parse(
             &json!({"type": PUSH, "site": "s-a1", "kind": "plugin", "slug": "jn-shop", "dir": "x"}),
         )
         .unwrap();
-        assert_eq!(line(&a, None), None, "reason: push_without_package");
-        let sha = "a".repeat(64);
-        assert_eq!(
-            line(&a, Some((10240, &sha))).unwrap(),
-            format!("site s-a1 push plugin jn-shop 10240 {sha}")
+        assert_eq!(line(&a), None, "reason: push_on_the_customer_entry");
+        let st = parse(&json!({"type": STATUS, "site": "s-a1"})).unwrap();
+        assert_eq!(line(&st).as_deref(), Some("site s-a1 status"));
+    }
+
+    /// A push's answer keeps only its named fields; a list keeps rows with a well-formed id.
+    #[test]
+    fn push_answers_are_narrowed() {
+        let hide = ["eu-host-name"];
+        let p = parse(
+            &json!({"type": PUSH, "site": "s-a1", "kind": "plugin", "slug": "jn-shop", "dir": "x"}),
+        )
+        .unwrap();
+        let s = shown(
+            &p,
+            &json!({"done": true, "site": "s-a1", "kind": "plugin", "slug": "jn-shop", "push_id": "0123456789abcdef0123456789abcdef",
+                "check": "ok", "files": {"added": 1, "replaced": 2, "removed": 0, "paths": ["/var/www/x"]}, "ct": 119}),
+            &hide,
+        );
+        assert_eq!(s["files"], json!({"added": 1, "replaced": 2, "removed": 0}));
+        assert!(s.get("ct").is_none(), "reason: push_extra_field");
+        assert_eq!(s["check"], "ok");
+        let pl = parse(&json!({"type": PUSH_LIST, "site": "s-a1"})).unwrap();
+        let s = shown(
+            &pl,
+            &json!({"done": true, "pushes": [
+                {"push_id": "0123456789abcdef0123456789abcdef", "at": "20261208t000000z", "kind": "plugin", "slug": "a", "state": "applied", "ct": 1},
+                {"push_id": "../x", "at": "20261208t000000z", "kind": "plugin", "slug": "a", "state": "applied"}]}),
+            &hide,
         );
         assert_eq!(
-            line(&a, Some((1, &"A".repeat(64)))),
-            None,
-            "reason: upper_hex"
-        );
-        assert_eq!(line(&a, Some((1, "abc"))), None);
-        let l = line(&a, Some((u64::MAX, &sha))).unwrap();
-        assert!(
-            l.len() <= aib_cloud::customer::OWNER_REQUEST_MAX
-                && l.bytes().all(|c| c.is_ascii_lowercase()
-                    || c.is_ascii_digit()
-                    || c == b'-'
-                    || c == b' ')
+            s["pushes"],
+            json!([{"push_id": "0123456789abcdef0123456789abcdef", "at": "20261208t000000z", "kind": "plugin", "slug": "a", "state": "applied"}])
         );
     }
 
@@ -1651,8 +1699,8 @@ mod tests {
     #[test]
     fn pack_is_plain_and_the_same_each_time() {
         let d = tree();
-        let p = pack(d.path(), "jn-theme", None).unwrap();
-        let q = pack(d.path(), "jn-theme", None).unwrap();
+        let p = pack(d.path(), "jn-theme").unwrap();
+        let q = pack(d.path(), "jn-theme").unwrap();
         assert_eq!(p.tar, q.tar, "reason: pack_not_deterministic");
         assert_eq!(p.files, 2);
         assert_eq!(
@@ -1698,32 +1746,29 @@ mod tests {
         let d = tree();
         std::fs::write(d.path().join(".htaccess"), "x").unwrap();
         assert_eq!(
-            pack(d.path(), "t", None).unwrap_err(),
+            pack(d.path(), "t").unwrap_err(),
             "refused_file",
             "reason: htaccess_packed"
         );
         let d = tree();
         std::fs::write(d.path().join("x.PHAR"), "x").unwrap();
-        assert_eq!(pack(d.path(), "t", None).unwrap_err(), "refused_file");
+        assert_eq!(pack(d.path(), "t").unwrap_err(), "refused_file");
         let d = tree();
         std::fs::write(d.path().join("inc/wp-config.php"), "x").unwrap();
-        assert_eq!(pack(d.path(), "t", None).unwrap_err(), "refused_file");
+        assert_eq!(pack(d.path(), "t").unwrap_err(), "refused_file");
         #[cfg(unix)]
         {
             let d = tree();
             std::os::unix::fs::symlink("/etc/passwd", d.path().join("inc/p")).unwrap();
             assert_eq!(
-                pack(d.path(), "t", None).unwrap_err(),
+                pack(d.path(), "t").unwrap_err(),
                 "not_a_file",
                 "reason: symlink_followed"
             );
         }
         let d = tree();
-        assert_eq!(pack(d.path(), "Bad", None).unwrap_err(), "slug");
-        assert_eq!(
-            pack(&d.path().join("style.css"), "t", None).unwrap_err(),
-            "dir"
-        );
+        assert_eq!(pack(d.path(), "Bad").unwrap_err(), "slug");
+        assert_eq!(pack(&d.path().join("style.css"), "t").unwrap_err(), "dir");
     }
 
     /// A long path is split into prefix + name; one that cannot be split is refused.
@@ -1733,11 +1778,11 @@ mod tests {
         let deep = d.path().join("a".repeat(60)).join("b".repeat(60));
         std::fs::create_dir_all(&deep).unwrap();
         std::fs::write(deep.join("c.php"), "<?php").unwrap();
-        let p = pack(d.path(), "t", None).unwrap();
+        let p = pack(d.path(), "t").unwrap();
         assert!(p.list[0].0.len() > 100);
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("z".repeat(120)), "x").unwrap();
-        assert_eq!(pack(d.path(), "t", None).unwrap_err(), "path_too_long");
+        assert_eq!(pack(d.path(), "t").unwrap_err(), "path_too_long");
     }
 
     /// DESIGN r2 / 3e53b L3: a window is one seat and one site, at most 24 h; ending it takes it

@@ -1073,7 +1073,7 @@ pub fn actions_shown() -> Value {
 /// The gate's refusal codes a page may read (6770f r0 1.4 / 3 / 4.1: domain kind, the tenant's
 /// own plan, dns-check); `gate_refused` then `code <x>` on the next line. Not in this list, or
 /// no such line: the one refusal (`ez2_refused`). A dns-check too soon is the page's own word.
-const GATE_CODES: [&str; 13] = [
+const GATE_CODES: [&str; 31] = [
     "domain_ip_literal",
     "domain_shape",
     "domain_public_suffix",
@@ -1087,6 +1087,25 @@ const GATE_CODES: [&str; 13] = [
     "not_waiting_dns",
     "not_registered",
     "too_fast",
+    // 乙 (IFACE-site-push-host-aibd-001c4-1208 §1): the push refusals, a closed list
+    "push_ops_closed",
+    "site_not_yours",
+    "push_too_big",
+    "push_size_mismatch",
+    "push_sha_mismatch",
+    "push_put_busy",
+    "push_stage_full",
+    "push_put_unknown",
+    "push_slug_bad",
+    "push_kind_bad",
+    "push_live_refused",
+    "push_site_broken",
+    "push_disk_low",
+    "push_pkg_bad",
+    "push_id_unknown",
+    "push_not_latest",
+    "push_stage_bad",
+    "push_put_bad",
 ];
 
 /// What a refused gate answer says to the page: its listed code, else `ez2_refused`.
@@ -1581,6 +1600,39 @@ pub(crate) fn gate_read(
     }
     let (out, rc) = say(&ssh, &args).ok_or("ez2_timeout")?;
     answer_of(&out, rc)
+}
+
+/// [`gate_read`] for a command that takes bytes on stdin (the gate's `site-push-put <code> <sha256>
+/// <size>`, IFACE-site-push-host-aibd-001c4-1208 §1): the same card key, certificate, known host
+/// and one-a-second turn; `body` (a package aibd packed itself, never from the page or the seat)
+/// written whole then closed; stopped at `secs`.
+pub(crate) fn gate_put(
+    data: &Path,
+    row: &Row,
+    endpoint: &Endpoint,
+    command: &str,
+    body: Vec<u8>,
+    secs: u64,
+) -> Result<(Vec<String>, Option<i32>), &'static str> {
+    let (ssh, _) = crate::test_host_web::programs()?;
+    let trusted = data.join(crate::trusted_hosts::DIR);
+    let known = trusted.join(KNOWN);
+    std::fs::write(&known, format!("ez2host {}\n", endpoint.hostkey)).map_err(|_| "store")?;
+    let args = ssh_args(
+        endpoint,
+        &known,
+        &trusted.join(KEY),
+        &cert_file(data, &row.id),
+        command,
+    )?;
+    if !take_turn(&row.id, std::time::Instant::now()) {
+        return Err("ez2_too_fast");
+    }
+    let ran = crate::site_seat::run(&ssh, &args, Some(body), secs).ok_or("ez2_timeout")?;
+    if ran.rc.is_none() {
+        return Err("ez2_timeout");
+    }
+    answer_of(&ran.out, ran.rc)
 }
 
 const SITE_OPS_ZONES: &str = "site-ops-zones";

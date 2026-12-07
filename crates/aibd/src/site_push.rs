@@ -1,0 +1,640 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 乙 (PLAN-site-pv19 r26 §1 / §9.3 / §15.1–15.2; IFACE-site-push-host-aibd-001c4-1208 r0;
+//! DESIGN-site-push-aibd-18992-1208 r0): a 管理網站 seat's push to a stage site, through the
+//! owner card's gate (`put → plan → stage-push-apply`), never through the customer entry.
+//!
+//! This file is the part with no I/O: the gate lines aibd sends (its own words, built from
+//! values it checked), and the gate's answers read strictly (`key value` lines in a fixed order,
+//! LF only). The host speaks first: every answer shape here follows the host's fixtures
+//! (`crates/aib-cloud-host/fixtures/site-ops/`), never the other way.
+//!
+//! IFACE r1 (961eab009b4b479d): `overwrite` / `active` are in the result, not the plan (the
+//! gate account cannot look into the container; the worker reads them).
+//!
+//! A stage push is `sign none` (D1: no owner signature to a stage site; the seat's window and
+//! fingerAct still guard it, [`crate::site_seat`]). A plan that says anything else is not
+//! applied here: `sign owner` plans go through `site-apply` and Hello ([`crate::site_op_sign`]).
+
+/// A site code, a slug, a hex id: the gate's own alphabets.
+fn lower_hex(s: &str, len: usize) -> bool {
+    s.len() == len
+        && s.bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+/// `put_id` / `push_id`: 128 random bits as 32 lowercase hex (§9.3 L2).
+pub fn id_ok(s: &str) -> bool {
+    lower_hex(s, 32)
+}
+
+/// A sha256 as lowercase hex.
+pub fn sha_ok(s: &str) -> bool {
+    lower_hex(s, 64)
+}
+
+/// A decimal with no leading zero (`0` itself allowed), at most 20 digits.
+fn number(s: &str) -> Option<u64> {
+    if s.is_empty() || s.len() > 20 || (s.len() > 1 && s.starts_with('0')) {
+        return None;
+    }
+    if !s.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+/// Where a push lands (IFACE §1: `plugin` / `theme`; no mu-plugin).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Theme,
+    Plugin,
+}
+
+impl Kind {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "theme" => Some(Kind::Theme),
+            "plugin" => Some(Kind::Plugin),
+            _ => None,
+        }
+    }
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Theme => "theme",
+            Kind::Plugin => "plugin",
+        }
+    }
+}
+
+/// A slug: `[a-z0-9][a-z0-9-]{0,62}` (narrower than the host's `[a-z0-9-]{1,64}`).
+pub fn slug_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    (1..=63).contains(&b.len())
+        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+// ---------------------------------------------------------------- the lines aibd sends
+
+/// `site-push-put <code> <sha256> <size>`; the package follows on stdin.
+pub fn put_line(site: &str, sha: &str, size: u64) -> Option<String> {
+    (aib_cloud::site::valid_code(site) && sha_ok(sha))
+        .then(|| format!("site-push-put {site} {sha} {size}"))
+}
+
+/// `site-plan push <code> <kind> <slug> <put_id>`.
+pub fn plan_push_line(site: &str, kind: Kind, slug: &str, put_id: &str) -> Option<String> {
+    (aib_cloud::site::valid_code(site) && slug_ok(slug) && id_ok(put_id))
+        .then(|| format!("site-plan push {site} {} {slug} {put_id}", kind.word()))
+}
+
+/// `site-plan push-undo <code> <push_id>`.
+pub fn plan_undo_line(site: &str, push_id: &str) -> Option<String> {
+    (aib_cloud::site::valid_code(site) && id_ok(push_id))
+        .then(|| format!("site-plan push-undo {site} {push_id}"))
+}
+
+/// `stage-push-apply {"plan_id":"…"}` (IFACE §6-1: its own command; site-apply stays strict).
+pub fn apply_line(plan_id: &str) -> Option<String> {
+    lower_hex(plan_id, 64).then(|| format!("stage-push-apply {{\"plan_id\":\"{plan_id}\"}}"))
+}
+
+/// `site-push-list <code>`.
+pub fn list_line(site: &str) -> Option<String> {
+    aib_cloud::site::valid_code(site).then(|| format!("site-push-list {site}"))
+}
+
+/// `site-op-status <op>`.
+pub fn status_line(op: &str) -> Option<String> {
+    crate::site_op_web::op_id_ok(op).then(|| format!("site-op-status {op}"))
+}
+
+// ---------------------------------------------------------------- the gate's answers
+
+const BAD: &str = "push_answer_unreadable";
+
+/// The gate's lines as `(key, value)`: exactly `keys`, in that order, one space each.
+fn fields<'a>(lines: &'a [String], keys: &[&str]) -> Result<Vec<&'a str>, &'static str> {
+    if lines.len() != keys.len() {
+        return Err(BAD);
+    }
+    lines
+        .iter()
+        .zip(keys)
+        .map(|(l, k)| match l.split_once(' ') {
+            Some((a, v)) if a == *k && !v.is_empty() && !v.contains(' ') => Ok(v),
+            _ => Err(BAD),
+        })
+        .collect()
+}
+
+/// The gate's answer to [`put_line`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Put {
+    pub put_id: String,
+    pub expires_at: u64,
+}
+
+/// `put_id` / `sha256` / `size` / `expires_at`; the sha and size must be the ones aibd sent.
+pub fn parse_put(lines: &[String], sha: &str, size: u64) -> Result<Put, &'static str> {
+    let v = fields(lines, &["put_id", "sha256", "size", "expires_at"])?;
+    if !id_ok(v[0]) || number(v[2]).is_none() {
+        return Err(BAD);
+    }
+    if v[1] != sha || number(v[2]) != Some(size) {
+        return Err("put_mismatch");
+    }
+    Ok(Put {
+        put_id: v[0].to_owned(),
+        expires_at: number(v[3]).ok_or(BAD)?,
+    })
+}
+
+/// The eight head lines every plan starts with (`site_op_sign::parse_plan`'s).
+const HEAD: [&str; 8] = [
+    "plan_id",
+    "plan_sha256",
+    "tenant",
+    "serial",
+    "action",
+    "target",
+    "nonce",
+    "expires_at",
+];
+const PUSH_TAIL: [&str; 8] = [
+    "domain",
+    "site_kind",
+    "kind",
+    "slug",
+    "pkg_sha256",
+    "pkg_files",
+    "pkg_bytes",
+    "sign",
+];
+const UNDO_TAIL: [&str; 7] = [
+    "domain",
+    "site_kind",
+    "push_id",
+    "kind",
+    "slug",
+    "pushed_at",
+    "sign",
+];
+
+/// A stage push / undo plan as the gate answered it, checked against what aibd asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    pub plan_id: String,
+    pub expires_at: u64,
+    pub domain: String,
+    pub kind: Kind,
+    pub slug: String,
+    /// push: the files the package holds.
+    pub files: Option<u64>,
+}
+
+/// What aibd asked, for [`parse_plan`] to hold the answer to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked<'a> {
+    Push {
+        site: &'a str,
+        kind: Kind,
+        slug: &'a str,
+        sha: &'a str,
+        bytes: u64,
+    },
+    Undo {
+        site: &'a str,
+        push_id: &'a str,
+    },
+}
+
+/// A plan answer, read strictly. A plan for a live site, one to be signed, or one whose fields
+/// are not what aibd asked is refused here: aibd never applies it.
+pub fn parse_plan(lines: &[String], asked: &Asked<'_>) -> Result<Plan, &'static str> {
+    let (action, site, tail): (&str, &str, &[&str]) = match asked {
+        Asked::Push { site, .. } => ("push", site, &PUSH_TAIL),
+        Asked::Undo { site, .. } => ("push-undo", site, &UNDO_TAIL),
+    };
+    let keys: Vec<&str> = HEAD.iter().chain(tail).copied().collect();
+    let v = fields(lines, &keys)?;
+    let t = &v[HEAD.len()..];
+    if !lower_hex(v[0], 64) || v[1] != v[0] || !lower_hex(v[6], 64) {
+        return Err(BAD);
+    }
+    let expires_at = number(v[7]).filter(|n| *n > 0).ok_or(BAD)?;
+    if v[4] != action || v[5] != site {
+        return Err("plan_mismatch");
+    }
+    if !crate::site_op_sign::domain_ok(t[0]) {
+        return Err(BAD);
+    }
+    match t[1] {
+        "stage" => {}
+        "live" => return Err("push_live_refused"),
+        _ => return Err(BAD),
+    }
+    if t[tail.len() - 1] != "none" {
+        return Err("plan_not_unsigned");
+    }
+    match asked {
+        Asked::Push {
+            kind,
+            slug,
+            sha,
+            bytes,
+            ..
+        } => {
+            let k = Kind::parse(t[2]).ok_or(BAD)?;
+            let files = number(t[5]).ok_or(BAD)?;
+            let size = number(t[6]).ok_or(BAD)?;
+            if k != *kind || t[3] != *slug || t[4] != *sha || size != *bytes {
+                return Err("plan_mismatch");
+            }
+            Ok(Plan {
+                plan_id: v[0].to_owned(),
+                expires_at,
+                domain: t[0].to_owned(),
+                kind: k,
+                slug: t[3].to_owned(),
+                files: Some(files),
+            })
+        }
+        Asked::Undo { push_id, .. } => {
+            let k = Kind::parse(t[3]).ok_or(BAD)?;
+            if !slug_ok(t[4]) || !at_ok(t[5]) {
+                return Err(BAD);
+            }
+            if t[2] != *push_id {
+                return Err("plan_mismatch");
+            }
+            Ok(Plan {
+                plan_id: v[0].to_owned(),
+                expires_at,
+                domain: t[0].to_owned(),
+                kind: k,
+                slug: t[4].to_owned(),
+                files: None,
+            })
+        }
+    }
+}
+
+/// A time as the gate writes it in a push row / an undo plan: `YYYYMMDDtHHMMSSz`, lowercase
+/// (DESIGN-jn-siteseat r1: it stays in the gate's alphabet, which `ez2_host::clean` keeps).
+pub fn at_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 16
+        && b[8] == b't'
+        && b[15] == b'z'
+        && b[..8].iter().chain(&b[9..15]).all(u8::is_ascii_digit)
+}
+
+/// One row of [`list_line`]'s answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub push_id: String,
+    pub at: String,
+    pub kind: Kind,
+    pub slug: String,
+    pub state: &'static str,
+}
+
+/// The push states (IFACE §1).
+pub const STATES: [&str; 3] = ["applied", "undone", "restored"];
+/// The most rows the gate gives.
+pub const LIST_MAX: usize = 20;
+
+/// `push <push_id> <at> <kind> <slug> <state>` lines, at most [`LIST_MAX`]; one bad line
+/// refuses the whole answer.
+pub fn parse_list(lines: &[String]) -> Result<Vec<Row>, &'static str> {
+    if lines.len() > LIST_MAX {
+        return Err(BAD);
+    }
+    lines
+        .iter()
+        .map(|l| {
+            let w: Vec<&str> = l.split(' ').collect();
+            match w.as_slice() {
+                ["push", id, at, k, slug, state] if id_ok(id) && at_ok(at) && slug_ok(slug) => {
+                    Ok(Row {
+                        push_id: (*id).to_owned(),
+                        at: (*at).to_owned(),
+                        kind: Kind::parse(k).ok_or(BAD)?,
+                        slug: (*slug).to_owned(),
+                        state: STATES.iter().find(|s| *s == state).copied().ok_or(BAD)?,
+                    })
+                }
+                _ => Err(BAD),
+            }
+        })
+        .collect()
+}
+
+/// A finished push / undo, as `site-op-status` gave it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Done {
+    /// `check ok` / `check restored` (restored: the site looked broken, the old files are back).
+    Applied {
+        push_id: String,
+        /// The folder was there before (`existing`) or not (`new`), read by the worker.
+        existed: bool,
+        /// The plugin / theme was active before the push, read by the worker.
+        active: bool,
+        added: u64,
+        replaced: u64,
+        removed: u64,
+        restored: bool,
+    },
+    /// The gate's own refusal word (its alphabet, at most 64).
+    Failed(String),
+}
+
+/// `site-op-status` lines: `None` while queued / running; the result once it ended.
+pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'static str> {
+    let (first, rest) = lines.split_first().ok_or(BAD)?;
+    let state = match first.split(' ').collect::<Vec<_>>().as_slice() {
+        ["operation", op, state] if crate::site_op_web::op_id_ok(op) => *state,
+        _ => return Err(BAD),
+    };
+    match state {
+        "queued" | "running" if rest.is_empty() => Ok(None),
+        "succeeded" => {
+            let v = fields(
+                rest,
+                &[
+                    "action",
+                    "site_code",
+                    "push_id",
+                    "overwrite",
+                    "active",
+                    "files_added",
+                    "files_replaced",
+                    "files_removed",
+                    "check",
+                ],
+            )?;
+            if !matches!(v[0], "push" | "push-undo") || v[1] != site || !id_ok(v[2]) {
+                return Err(BAD);
+            }
+            let existed = match v[3] {
+                "existing" => true,
+                "new" => false,
+                _ => return Err(BAD),
+            };
+            let active = match v[4] {
+                "yes" => true,
+                "no" => false,
+                _ => return Err(BAD),
+            };
+            let restored = match v[8] {
+                "ok" => false,
+                "restored" => true,
+                _ => return Err(BAD),
+            };
+            Ok(Some(Done::Applied {
+                push_id: v[2].to_owned(),
+                existed,
+                active,
+                added: number(v[5]).ok_or(BAD)?,
+                replaced: number(v[6]).ok_or(BAD)?,
+                removed: number(v[7]).ok_or(BAD)?,
+                restored,
+            }))
+        }
+        "failed" | "needs_recovery" => {
+            let v = fields(rest, &["code"])?;
+            let ok = (1..=64).contains(&v[0].len())
+                && v[0]
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_');
+            if !ok {
+                return Err(BAD);
+            }
+            Ok(Some(Done::Failed(if state == "needs_recovery" {
+                "needs_recovery".to_owned()
+            } else {
+                v[0].to_owned()
+            })))
+        }
+        _ => Err(BAD),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Shapes written from IFACE r0 until the host's fixtures land; then these read the
+    //! fixture files as they are (the host speaks first).
+    use super::*;
+
+    fn l(s: &str) -> Vec<String> {
+        s.lines().map(str::to_owned).collect()
+    }
+    const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const PID: &str = "0123456789abcdef0123456789abcdef";
+    const PLAN: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const NONCE: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+    #[test]
+    fn lines_aibd_sends() {
+        assert_eq!(
+            put_line("abcd2345", SHA, 10).as_deref(),
+            Some(format!("site-push-put abcd2345 {SHA} 10").as_str())
+        );
+        assert_eq!(put_line("abcd2345", &SHA[1..], 10), None);
+        assert_eq!(put_line("ABCD2345", SHA, 10), None);
+        assert_eq!(
+            plan_push_line("abcd2345", Kind::Plugin, "hello-ez2", PID).as_deref(),
+            Some(format!("site-plan push abcd2345 plugin hello-ez2 {PID}").as_str())
+        );
+        assert_eq!(plan_push_line("abcd2345", Kind::Plugin, "a b", PID), None);
+        assert_eq!(
+            plan_push_line("abcd2345", Kind::Plugin, "a", &PID[1..]),
+            None
+        );
+        assert_eq!(
+            plan_undo_line("abcd2345", PID).as_deref(),
+            Some(format!("site-plan push-undo abcd2345 {PID}").as_str())
+        );
+        assert_eq!(plan_undo_line("abcd2345", "../x"), None);
+        assert_eq!(
+            apply_line(PLAN).as_deref(),
+            Some(format!("stage-push-apply {{\"plan_id\":\"{PLAN}\"}}").as_str())
+        );
+        assert_eq!(apply_line("x\"}"), None);
+        assert_eq!(Kind::parse("mu-plugin"), None);
+        assert_eq!(Kind::parse("plugin"), Some(Kind::Plugin));
+    }
+
+    #[test]
+    fn put_answer_holds_what_was_sent() {
+        let a = l(&format!(
+            "put_id {PID}\nsha256 {SHA}\nsize 10\nexpires_at 1765000000\n"
+        ));
+        assert_eq!(parse_put(&a, SHA, 10).map(|p| p.put_id), Ok(PID.to_owned()));
+        assert_eq!(parse_put(&a, SHA, 11), Err("put_mismatch"));
+        let other = SHA.replace('a', "b");
+        assert_eq!(parse_put(&a, &other, 10), Err("put_mismatch"));
+        let swapped = l(&format!(
+            "sha256 {SHA}\nput_id {PID}\nsize 10\nexpires_at 1\n"
+        ));
+        assert_eq!(parse_put(&swapped, SHA, 10), Err(BAD));
+        let extra = l(&format!(
+            "put_id {PID}\nsha256 {SHA}\nsize 10\nexpires_at 1\nx y\n"
+        ));
+        assert_eq!(parse_put(&extra, SHA, 10), Err(BAD));
+        let lead0 = l(&format!(
+            "put_id {PID}\nsha256 {SHA}\nsize 010\nexpires_at 1\n"
+        ));
+        assert_eq!(parse_put(&lead0, SHA, 10), Err(BAD));
+    }
+
+    fn push_plan(site_kind: &str, sign: &str, sha: &str) -> Vec<String> {
+        l(&format!(
+            "plan_id {PLAN}\nplan_sha256 {PLAN}\ntenant t-andy\nserial 0123456789abcdef\naction push\ntarget abcd2345\nnonce {NONCE}\nexpires_at 1765000600\n\
+             domain x.ez2.pm\nsite_kind {site_kind}\nkind plugin\nslug hello-ez2\npkg_sha256 {sha}\npkg_files 1\npkg_bytes 10\nsign {sign}\n"
+        ))
+    }
+    fn asked_push() -> Asked<'static> {
+        Asked::Push {
+            site: "abcd2345",
+            kind: Kind::Plugin,
+            slug: "hello-ez2",
+            sha: SHA,
+            bytes: 10,
+        }
+    }
+
+    #[test]
+    fn a_stage_unsigned_plan_for_what_was_asked_is_read() {
+        let p = parse_plan(&push_plan("stage", "none", SHA), &asked_push()).unwrap();
+        assert_eq!(p.plan_id, PLAN);
+        assert_eq!(p.files, Some(1));
+    }
+
+    #[test]
+    fn a_live_signed_or_other_plan_is_never_applied() {
+        assert_eq!(
+            parse_plan(&push_plan("live", "none", SHA), &asked_push()),
+            Err("push_live_refused")
+        );
+        assert_eq!(
+            parse_plan(&push_plan("stage", "owner", SHA), &asked_push()),
+            Err("plan_not_unsigned")
+        );
+        let other = SHA.replace('a', "d");
+        assert_eq!(
+            parse_plan(&push_plan("stage", "none", &other), &asked_push()),
+            Err("plan_mismatch")
+        );
+        let mut short = push_plan("stage", "none", SHA);
+        short.remove(12);
+        assert_eq!(parse_plan(&short, &asked_push()), Err(BAD));
+        let mut swapped = push_plan("stage", "none", SHA);
+        swapped.swap(10, 11);
+        assert_eq!(parse_plan(&swapped, &asked_push()), Err(BAD));
+        let other_site = Asked::Push {
+            site: "zzzz2345",
+            kind: Kind::Plugin,
+            slug: "hello-ez2",
+            sha: SHA,
+            bytes: 10,
+        };
+        assert_eq!(
+            parse_plan(&push_plan("stage", "none", SHA), &other_site),
+            Err("plan_mismatch")
+        );
+    }
+
+    #[test]
+    fn an_undo_plan_names_the_push_asked() {
+        let a = l(&format!(
+            "plan_id {PLAN}\nplan_sha256 {PLAN}\ntenant t-andy\nserial 0123456789abcdef\naction push-undo\ntarget abcd2345\nnonce {NONCE}\nexpires_at 1765000600\n\
+             domain x.ez2.pm\nsite_kind stage\npush_id {PID}\nkind theme\nslug t1\npushed_at 20261208t000000z\nsign none\n"
+        ));
+        let asked = Asked::Undo {
+            site: "abcd2345",
+            push_id: PID,
+        };
+        assert_eq!(parse_plan(&a, &asked).map(|p| p.kind), Ok(Kind::Theme));
+        let other = PID.replace('0', "f");
+        let asked2 = Asked::Undo {
+            site: "abcd2345",
+            push_id: &other,
+        };
+        assert_eq!(parse_plan(&a, &asked2), Err("plan_mismatch"));
+    }
+
+    #[test]
+    fn list_rows_are_read_whole_or_not_at_all() {
+        let a = l(&format!(
+            "push {PID} 20261208t000000z plugin hello-ez2 applied\npush {PID} 20261207t230000z theme t1 undone\n"
+        ));
+        let rows = parse_list(&a).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].state, "undone");
+        let bad = l(&format!(
+            "push {PID} 20261208t000000z plugin hello-ez2 gone\n"
+        ));
+        assert_eq!(parse_list(&bad), Err(BAD));
+        let mu = l(&format!(
+            "push {PID} 20261208t000000z mu-plugin x applied\n"
+        ));
+        assert_eq!(parse_list(&mu), Err(BAD));
+        assert_eq!(parse_list(&[]), Ok(vec![]));
+        let many: Vec<String> = (0..=LIST_MAX).map(|_| a[0].clone()).collect();
+        assert_eq!(parse_list(&many), Err(BAD));
+    }
+
+    #[test]
+    fn status_reads_running_done_restored_and_failed() {
+        let op = "20261208T000000Z-0123abcd";
+        assert_eq!(
+            parse_status(&l(&format!("operation {op} running\n")), "abcd2345"),
+            Ok(None)
+        );
+        let ok = |check: &str, site: &str| {
+            parse_status(
+                &l(&format!(
+                    "operation {op} succeeded\naction push\nsite_code abcd2345\npush_id {PID}\noverwrite existing\nactive yes\nfiles_added 1\nfiles_replaced 0\nfiles_removed 0\ncheck {check}\n"
+                )),
+                site,
+            )
+        };
+        assert!(matches!(
+            ok("ok", "abcd2345"),
+            Ok(Some(Done::Applied {
+                restored: false,
+                ..
+            }))
+        ));
+        assert!(matches!(
+            ok("restored", "abcd2345"),
+            Ok(Some(Done::Applied { restored: true, .. }))
+        ));
+        assert_eq!(ok("maybe", "abcd2345"), Err(BAD));
+        assert_eq!(ok("ok", "zzzz2345"), Err(BAD));
+        assert_eq!(
+            parse_status(
+                &l(&format!("operation {op} failed\ncode push_pkg_bad\n")),
+                "abcd2345"
+            ),
+            Ok(Some(Done::Failed("push_pkg_bad".into())))
+        );
+        assert_eq!(
+            parse_status(
+                &l(&format!("operation {op} failed\ncode Push Bad\n")),
+                "abcd2345"
+            ),
+            Err(BAD)
+        );
+        assert_eq!(
+            parse_status(
+                &l(&format!("operation {op} needs_recovery\ncode x\n")),
+                "abcd2345"
+            ),
+            Ok(Some(Done::Failed("needs_recovery".into())))
+        );
+    }
+}
