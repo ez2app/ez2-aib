@@ -73,8 +73,20 @@ k '    if (w <= 0) { pnBg.at = now; return true; }' '    if (w <= PN_BG) { pnBg.
 k '    if (!pnBg.t) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);' '    if (!pnBg.t && false) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);'
 # PN31 補拉一直疊 [pn_bg_retry_piles_up]
 k '    if (!pnBg.t) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);' '    if (!pnBg.t || true) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);'
-# PN32 tick 不放背景重拉 [pn_bg_not_wired]
-k '    if (!force && document.hidden && !pnBgOk()) return;' '    if (!force && document.hidden && !(false && pnBgOk())) return;'
+# PN32 tick 不放背景輕拉 [pn_bg_not_wired]
+k '    if (!force && document.hidden) { if (!pnBgOk()) return; busy = true;' '    if (!force && document.hidden && false) { if (!pnBgOk()) return; busy = true;'
+# PN37 背景每次都拉 inbox(30 秒超過 3 個) [pn_bg_pull_over_three]
+k 'const withInbox = (pnBg.n++ % 2) === 0;' 'const withInbox = (pnBg.n++ % 2) === 0 || pnBg.n > 0;'
+# PN38 背景從不拉 inbox [pn_bg_pull_no_inbox]
+k 'const withInbox = (pnBg.n++ % 2) === 0;' 'const withInbox = (pnBg.n++ % 2) === 0 && pnBg.n < 0;'
+# PN39 背景只拉第一次 inbox [pn_bg_pull_inbox_never_again]
+k 'const withInbox = (pnBg.n++ % 2) === 0;' 'const withInbox = (pnBg.n++ % 2) === 0 && pnBg.n < 2;'
+# PN40 沒配對也背景拉 [pn_bg_pull_unpaired]
+k $'    if (!S.paired || !token()) return;\n    const withInbox' $'    if (!token()) return;\n    const withInbox'
+# PN41 背景拉回來不寫卡槽 [pn_bg_pull_no_inbox]
+k '    if (sl) { slotsTake(sl); S.slotsDone = true; }' '    if (sl) { S.slotsDone = true; }'
+# PN42 loadCore 不走 slotsTake [pn_bg_take_split]
+k '        if (slotsR || (res[4] && res[4].status === '\''fulfilled'\'')) slotsTake(slotsR);' '        if (slotsR || (res[4] && res[4].status === '\''fulfilled'\'')) slotsTake(slotsR || null);'
 # PN33 沒事時「開啟通知」鈕看不到 [pn_button_hidden_when_nothing_waits]
 k '&& !rd && !(typeof pnBtn === '\''function'\'' && pnBtn())) return '\'''\'';' '&& !rd && !(typeof pnBtn === '\''function'\'' && false)) return '\'''\'';'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
