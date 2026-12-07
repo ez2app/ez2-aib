@@ -133,8 +133,8 @@ for (const t of acts) {
   if (/^approval_(answer|object|grant_revoke)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('" + t + "') !== true) return;"), 'reason: branch_only_act_ungated ' + t); continue; }
   // 08de5 啟用本人驗證(Andy 21:2x):aibd 的 owner_key_status / owner_key_init 還沒進這條線(c2f0b 對名字中);頁面兩個都在 version.acts 才畫、才送。合進來後拿掉這行
   if (/^owner_key_(status|init)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const ezOkCan = () => hasAct('owner_key_status') === true && hasAct('owner_key_init') === true;") && ws.includes("if (!ezOkCan()) return '';") && ws.includes('if (K.busy || !ezOkCan() || !K.got || K.got.present) return;'), 'reason: branch_only_act_not_gated ' + t); continue; }
-  // 001c4 B42 paste_put(長文附件存檔,NOTE-long-paste-9ad07-1207)合進來前:頁面看 version.acts 才送,沒有就整封擋下、說清楚。合進來後拿掉這行
-  if (t === 'paste_put' && !rust.includes('"' + t + '"')) { ok(ws.includes('B42(9ad07 NOTE-long-paste 12-07') && ws.includes("if (!ctHas('paste_put')) throw new Error("), 'reason: branch_only_act_ungated ' + t); continue; }
+  // 001c4 B42 text_put(長文附件存檔,DESIGN-b42-long-paste-001c4-1207-r0)合進來前:頁面看 version.acts 才送,沒有就整封擋下、說清楚。合進來後拿掉這行
+  if (t === 'text_put' && !rust.includes('"' + t + '"')) { ok(ws.includes('B42(9ad07 NOTE-long-paste 12-07') && ws.includes("if (!ctHas('text_put')) throw new Error("), 'reason: branch_only_act_ungated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -6925,18 +6925,20 @@ const shortcutChecks = (async () => {
   ok(i1 > 0 && i2 > i1 && L.includes('clearTimeout(TOL.t); TOL.t = 0;'), 'reason: tol_send_key_uses_stale_button');
   ok(ws.includes('TOL.t = setTimeout(() => { TOL.t = 0; if (S.mode === kind) refreshTo(kind); }, TOL_MS);'), 'reason: tol_timer_not_reset');
 }
-// B42(9ad07 NOTE-long-paste-9ad07-1207,39ac5):長文貼上改附件;不無聲截斷;沒有 paste_put 就整封擋下
+// B42(9ad07 NOTE-long-paste-9ad07-1207,39ac5):長文貼上改附件;不無聲截斷;沒有 text_put 就整封擋下;NUL 頁面先去
 {
   const a = ws.indexOf('  const PASTE_BIG = 8192'), b = ws.indexOf('  // ---- 送出紀錄 100 則', a);
   ok(a > 0 && b > a, 'reason: b42_block_missing');
   const box = { CT: { att: [], txt: [], txtOpen: -1, note: '' }, has: false, calls: [], esc: (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), errText: (e) => '沒送出:' + (e.code || e.message), TextEncoder };
   vm.createContext(box);
-  vm.runInContext('const CT = this.CT, esc = this.esc, errText = this.errText; const ctHas = (t) => t === "paste_put" && this.has; const act = async (t, b) => { this.calls.push(t); if (this.fail) throw Object.assign(new Error("x"), { code: "attach_too_big" }); return { media_id: "m" + this.calls.length }; };\n' + ws.slice(a, b) + '\nObject.assign(this, { pasteBig, txtAdd, txtChips, txtPeek, txtPut, u8len, TXT_FILE });', box);
+  vm.runInContext('const CT = this.CT, esc = this.esc, errText = this.errText; const ctHas = (t) => t === "text_put" && this.has; const act = async (t, b) => { this.calls.push(t); this.bodies = (this.bodies || []).concat([b]); if (this.fail) throw Object.assign(new Error("x"), { code: "attach_too_big" }); return { media_id: "m" + this.calls.length }; };\n' + ws.slice(a, b) + '\nObject.assign(this, { pasteBig, txtAdd, txtChips, txtPeek, txtPut, u8len, TXT_FILE });', box);
   const X = box;
   ok(X.pasteBig('a'.repeat(8192)) === false && X.pasteBig('a'.repeat(8193)) === true, 'reason: b42_threshold_bytes');
   ok(X.pasteBig('中'.repeat(2730)) === false && X.pasteBig('中'.repeat(2731)) === true, 'reason: b42_threshold_utf8');
   ok(X.pasteBig(Array(200).fill('x').join('\n')) === false && X.pasteBig(Array(201).fill('x').join('\n')) === true, 'reason: b42_threshold_lines');
   ok(X.TXT_FILE.test('a.txt') && X.TXT_FILE.test('B.MD') && X.TXT_FILE.test('p.html') && X.TXT_FILE.test('p.htm') && !X.TXT_FILE.test('a.exe') && !X.TXT_FILE.test('a.txt.exe'), 'reason: b42_drop_types');
+  // NUL 頁面先去掉(001c4 r0:aibd 有 NUL 就 400 text_has_nul、不改字)
+  ok(X.txtAdd('a\u0000b\u0000', 'n.txt') === true && X.CT.txt[0].text === 'ab' && X.CT.txt[0].chars === 2, 'reason: b42_nul_kept'); X.CT.txt.length = 0;
   // 上限:2 MB、圖和長文合計 4 個
   ok(X.txtAdd('x'.repeat(2 * 1048576 + 1), '') === false && /超過 2 MB/.test(X.CT.note) && X.CT.txt.length === 0, 'reason: b42_max_size');
   X.CT.att.push({ id: 'i1' }, { id: 'i2' }, { id: 'i3' });
@@ -6954,7 +6956,8 @@ const shortcutChecks = (async () => {
     X.has = true; X.fail = true; er = null; try { await X.txtPut(); } catch (e) { er = e; }
     ok(er && er.message === '長文沒存進 AIB,整封沒送(附件還在,可以再按送出):attach_too_big' && X.CT.txt.every((t) => !t.id), 'reason: b42_put_fail ' + (er && er.message));
     X.fail = false; X.calls.length = 0; const ids = await X.txtPut(); const again = await X.txtPut();
-    ok(ids.length === 2 && X.calls.length === 2 && again.join() === ids.join(), 'reason: b42_put_once ' + JSON.stringify([ids, X.calls]));
+    ok(ids.length === 2 && X.calls.length === 2 && X.calls.every((c) => c === 'text_put') && again.join() === ids.join(), 'reason: b42_put_once ' + JSON.stringify([ids, X.calls]));
+    ok(X.bodies.slice(-2).every((b) => Object.keys(b).join() === 'text'), 'reason: b42_put_body_only_text');
     X.CT.txt.length = 0; ok((await X.txtPut()).length === 0 && X.calls.length === 2, 'reason: b42_put_none');
   })());
   // 接線
@@ -6966,7 +6969,7 @@ const shortcutChecks = (async () => {
   ok(SS.indexOf('waitMark(') < SS.indexOf('await txtPut()') && SS.indexOf('await txtPut()') < SS.indexOf("act('seat_input'") && SS.includes('catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; }'), 'reason: b42_put_before_send');
   const d0 = ws.indexOf('  async function doSend(kind, code) {'), DS = ws.slice(d0, ws.indexOf('S.sending = true; render();', d0));
   ok(DS.includes('    if (typed && u8len(typed) > SEND_MAX && !S.sending) {') && DS.includes('if (txtAdd(typed, \'\')) { i.value = \'\'; S.drafts[S.mode] = \'\';') && DS.indexOf('SEND_MAX') < DS.indexOf('if (!text || S.sending) return;') && DS.includes('太長(超過 32 KB),已改成附件;再按一次送出'), 'reason: b42_too_long_said');
-  ok(DS.includes("CT.txt.length ? '(附件)' : '(附圖)'") && DS.includes('長文附件現在只能在單席對話送'), 'reason: b42_doSend');
+  ok(DS.includes("CT.txt.length ? '(附件)' : '(附圖)'") && DS.includes('長文附件先只能送給單一席'), 'reason: b42_doSend');
   ok(/\.atxp\{[^}]*overflow:auto/.test(read('apps/web/dist/ws.css')) && ws.includes("'.db', '.atxp']"), 'reason: b42_css');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
