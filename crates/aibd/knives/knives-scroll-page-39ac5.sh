@@ -21,7 +21,7 @@ kf ws.js 'else if (!fresh && y < tlScrolled.y && !S.tlFree)' 'else if (y < (tlSc
 # S6 沒有「回到最新」鈕
 kf ws.js "    if (x.closest('[data-tlend]')) return tlEnd();" ''
 # S7 換窗沒重設
-kf ws.js 'S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; S.mode = m;' 'S.tlWin = {}; S.tlFreeN = 0; S.mode = m;'
+kf ws.js 'S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; tlGlideStop(); S.mode = m;' 'S.tlWin = {}; S.tlFreeN = 0; tlGlideStop(); S.mode = m;'
 # S8 滾輪往上沒鬆開(捲動事件前就來的重畫)
 kf ws.js "  el.addEventListener('wheel', (e) => { if (e.deltaY < 0) tlWheelUp(e); }" "  el.addEventListener('wheel', (e) => { if (false) tlWheelUp(e); }"
 # S9 對話區在頂端、或滾的是裡面能捲的區塊,滾輪往上也鬆開(aeb5c REVIEW-scroll-a66b059e9c L1)
@@ -38,3 +38,24 @@ kf ws.js "if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop" "if (true
 kf ws.js "        if (lk && lk === T) { for (const c of [...o.childNodes]) c.remove(); for (const c of [...n.childNodes]) o.appendChild(c); }" "        if (lk && lk === T) { }"
 # S15 先捲再放「回到最新」(鈕佔位,停在離底 29 px、不再跟)
 kf ws.js "    if (t) { tlEndMark(t); if (!tlKept" "    if (t) { if (!tlKept"
+# (c) 滑鼠滾輪一格平滑走完(5b560 (c);Andy「滾輪向上划動時會太快,要絲滑優雅」)
+# S16 不攔原生(還是一格 1 幀跳完,又多一段補間)
+kf ws.js "    e.preventDefault();
+    A.total = want;" "    A.total = want;"
+# S17 觸控板也接手(把慣性捲動吃掉)
+kf ws.js "Math.abs(Math.abs(wd) - 3 * Math.abs(e.deltaY)) > 2" "true"
+# S18 減少動態設定開著也補間
+kf ws.js "    if (!notch || tlStill()) return;" "    if (!notch) return;"
+# S19 一格瞬間走完(沒有補間)
+kf ws.js "at = A.total * (1 - Math.pow(1 - p, 3))" "at = A.total"
+# S20 連滾不累加(第二格把第一格剩下的丟掉)
+kf ws.js "Math.sign(A.total - A.done) === Math.sign(dy) ? A.total - A.done : 0" "0"
+# S21 不夾在頂 / 底之間(在頂端還攔住滾輪)
+kf ws.js "    if (!want) return; // 已經到邊" "    if (false) return; // 已經到邊"
+# S22 按「回到最新」不停掉補間(兩段捲動打架)
+kf ws.js "function tlEnd() { tlGlideStop(); S.tlFree = false;" "function tlEnd() { S.tlFree = false;"
+# S23 監聽掛到整頁(整頁的捲動都等主執行緒)/ 沒掛
+kf ws.js "t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }" "}"
+# S24 內層自己能捲的區塊也接手
+kf ws.js "    for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return;
+    const A = tlWheelSmooth" "    const A = tlWheelSmooth"

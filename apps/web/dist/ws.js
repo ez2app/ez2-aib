@@ -5238,11 +5238,37 @@
     for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && x.scrollTop > 0 && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return;
     tlLetGo(t); tlEndMark(t);
   }
+  // 滑鼠滾輪一格平滑走完(Andy 12-07「滾輪向上划動時會太快,要絲滑優雅」;5b560 (c)):瀏覽器自己是一格 1 幀跳 100 px(普通捲動框也一樣)。
+  // 只接手一格一格的滑鼠滾輪:觸控板給的是精確量(Chrome 的 wheelDeltaY ≈ -3 × deltaY),不碰、留原生慣性;分不出來的也照原生。
+  // requestAnimationFrame 補間(不用計時器),連滾幾格累加成同一段;每幀相對移動,不跟「看更早」的位置還原打架;減少動態、Ctrl 縮放、橫向、裡面自己能捲的區塊都不接手。
+  const TL_GLIDE = 200; // 一段補間 ms
+  function tlWheelSmooth(e) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const t = document.getElementById('tl'); if (!t || !e.target || !e.target.closest || !t.contains(e.target)) return;
+    const wd = e.wheelDeltaY, line = e.deltaMode === 1, notch = line || (!!wd && wd % 120 === 0 && Math.abs(Math.abs(wd) - 3 * Math.abs(e.deltaY)) > 2);
+    if (!notch || tlStill()) return;
+    for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return;
+    const A = tlWheelSmooth, dy = line ? e.deltaY * 40 : e.deltaY, left = A.on && Math.sign(A.total - A.done) === Math.sign(dy) ? A.total - A.done : 0;
+    const max = t.scrollHeight - t.clientHeight, want = Math.max(-t.scrollTop, Math.min(max - t.scrollTop, left + dy)); // 不超過頂 / 底
+    if (!want) return; // 已經到邊:照原生(什麼都不動)
+    e.preventDefault();
+    A.total = want; A.done = 0; A.t0 = performance.now();
+    if (!A.on) { A.on = true; requestAnimationFrame(tlGlide); }
+  }
+  function tlGlide(now) {
+    const A = tlWheelSmooth, t = document.getElementById('tl'); if (!A.on || !t) { A.on = false; return; }
+    const p = Math.min(1, Math.max(0, (now - A.t0) / TL_GLIDE)), at = A.total * (1 - Math.pow(1 - p, 3)), step = Math.round(at) - Math.round(A.done);
+    A.done = at;
+    if (step) { const y = t.scrollTop; t.scrollTop = y + step; if (t.scrollTop === y) { A.on = false; return; } } // 撞到頂 / 底就停
+    if (p < 1) requestAnimationFrame(tlGlide); else A.on = false;
+  }
+  function tlGlideStop() { tlWheelSmooth.on = false; }
+  function tlStill() { try { return typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return true; } }
   function tlEndMark(t) {
     if (!t.querySelector(':scope > [data-tlend]')) t.insertAdjacentHTML('beforeend', `<button type="button" class="k sm2 tlend" data-tlend="1">${esc(uiW('tl_end'))}</button>`);
     t.classList.toggle('free', !!S.tlFree && t.childElementCount > (S.tlFreeN || 0)); // 鬆開而且下面有新的才出現;鈕一直佔位(只換看不看得到),出現 / 消失不改高度(往下捲到底不跳)
   }
-  function tlEnd() { S.tlFree = false; const t = document.getElementById('tl'); if (!t) return; tlEndMark(t); const rm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; if (t.scrollTo) t.scrollTo({ top: 1e9, behavior: rm ? 'auto' : 'smooth' }); else t.scrollTop = 1e9; } // 平順捲到底(減少動態:直接到)
+  function tlEnd() { tlGlideStop(); S.tlFree = false; const t = document.getElementById('tl'); if (!t) return; tlEndMark(t); const rm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; if (t.scrollTo) t.scrollTo({ top: 1e9, behavior: rm ? 'auto' : 'smooth' }); else t.scrollTop = 1e9; } // 平順捲到底(減少動態:直接到)
   function tlMore(key) {
     const st = S.tlWin && S.tlWin[key]; if (!st) return;
     const t = document.getElementById('tl'), h0 = t ? t.scrollHeight : 0, y0 = t ? t.scrollTop : 0;
@@ -12047,6 +12073,7 @@
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
+    if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 只掛在對話框上(不讓整頁的捲動都等主執行緒)
     if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; } // 先放「回到最新」(它佔位),再捲:反過來會停在離底 29 px // 捲動節點留著又沒貼底:不寫回(寫了會打斷正在捲的平滑動畫) // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
     apRestore(el, apK); // S1b 2
     queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07:等 data-sty 套上(MutationObserver 那一輪)再寫回;當下寫會逼瀏覽器先排一次還沒套樣式的矮頁面，整頁被夾掉約 40px(Chrome 158 實量):加夥伴視窗停在原地
@@ -12278,7 +12305,7 @@
     S.sending = false; S.atOpen = false; render();
     await tick(true);
   }
-  function setMode(m) { S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; S.mode = m; S.hint = ''; S.atOpen = false; render(); tick(true); }
+  function setMode(m) { S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; tlGlideStop(); S.mode = m; S.hint = ''; S.atOpen = false; render(); tick(true); }
 
   function dropToken() { try { sessionStorage.removeItem(KEY); } catch (e) { /* 沒有 sessionStorage */ } }
   el.addEventListener('submit', async (e) => {

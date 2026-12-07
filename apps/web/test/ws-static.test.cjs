@@ -6942,7 +6942,7 @@ const shortcutChecks = (async () => {
   ok(a > 0 && b > a, 'reason: tlcap_missing');
   const box = { S: {}, renders: 0, tl: null };
   vm.createContext(box);
-  vm.runInContext('const S = this.S; const esc = (x) => String(x); const document = { getElementById: (id) => (id === "tl" ? this.tl : null) }; const render = () => { this.renders++; }; const uiW = (k) => k; const getComputedStyle = (x) => this.getComputedStyle(x); const matchMedia = undefined;\n' + ws.slice(a, b) + '\nthis.tlCap = tlCap; this.tlMore = tlMore; this.TL_CAP = TL_CAP; this.tlScrolled = tlScrolled; this.tlEndMark = tlEndMark; this.tlEnd = tlEnd; this.tlWheelUp = tlWheelUp;', box);
+  vm.runInContext('const S = this.S; const esc = (x) => String(x); const document = { getElementById: (id) => (id === "tl" ? this.tl : null) }; const render = () => { this.renders++; }; const uiW = (k) => k; const getComputedStyle = (x) => this.getComputedStyle(x); const matchMedia = (q) => (this.mm ? this.mm(q) : { matches: false }); const requestAnimationFrame = (f) => { this.raf.push(f); return 1; }; const performance = { now: () => this.now };\n' + ws.slice(a, b) + '\nthis.tlWheelSmooth = tlWheelSmooth; this.tlGlide = tlGlide; this.tlGlideStop = tlGlideStop; this.tlCap = tlCap; this.tlMore = tlMore; this.TL_CAP = TL_CAP; this.tlScrolled = tlScrolled; this.tlEndMark = tlEndMark; this.tlEnd = tlEnd; this.tlWheelUp = tlWheelUp;', box);
   const hs = (n) => Array.from({ length: n }, (_, i) => '<p>' + i + '</p>');
   const shown = (h) => (h.match(/<p>/g) || []).length;
   ok(box.TL_CAP === 200, 'reason: tlcap_200');
@@ -6987,6 +6987,34 @@ const shortcutChecks = (async () => {
     box.S.tlFree = false; tlE.scrollTop = 0; box.tlWheelUp({ target: plain }); ok(box.S.tlFree === false, 'reason: tl_wheel_at_top_keeps_follow');
     tlE.scrollTop = 50; box.tlWheelUp({ target: inner }); ok(box.S.tlFree === false, 'reason: tl_wheel_inner_scroller_keeps_follow');
     box.tlWheelUp({ target: plain }); ok(box.S.tlFree === true && box.S.tlFreeN === 5, 'reason: tl_wheel_up_lets_go'); box.S.tlFree = false; }
+  // 5b560 (c)(Andy「滾輪向上划動時會太快,要絲滑優雅」):滑鼠滾輪一格分很多幀走完;觸控板、減少動態、Ctrl、內層區塊、到邊都照原生
+  { box.raf = []; box.now = 1000; box.mm = null;
+    const mkT = (y) => { let top = y; const t = { clientHeight: 100, scrollHeight: 2000, childElementCount: 5, contains: () => true, querySelector: () => ({}), classList: { toggle: () => {} } }; Object.defineProperty(t, 'scrollTop', { get: () => top, set: (v) => { top = Math.max(0, Math.min(t.scrollHeight - t.clientHeight, Math.round(v))); } }); return t; };
+    const kid = (t) => ({ scrollHeight: 20, clientHeight: 20, scrollTop: 0, parentElement: t, closest: () => t });
+    const wev = (t, o) => { const e = Object.assign({ deltaX: 0, deltaY: -100, wheelDeltaY: 120, deltaMode: 0, ctrlKey: false, metaKey: false, defaultPrevented: false, target: kid(t), prevented: 0 }, o); e.preventDefault = () => { e.prevented++; }; return e; };
+    const play = (t) => { const ys = [t.scrollTop]; let n = 0; while (box.raf.length && n++ < 200) { const f = box.raf.shift(); box.now += 16; f(box.now); ys.push(t.scrollTop); } return ys; };
+    box.getComputedStyle = () => ({ overflowY: 'visible' });
+    let t = mkT(500); box.tl = t; let e = wev(t); box.tlWheelSmooth(e); const ys = play(t); const steps = ys.slice(1).map((y, i) => y - ys[i]).filter((d) => d);
+    ok(e.prevented === 1 && t.scrollTop === 400 && steps.length >= 8 && Math.max(...steps.map(Math.abs)) <= 30 && steps.every((d) => d < 0), 'reason: sm_notch_glides ' + steps.join(','));
+    t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); play(t).length; box.raf = []; box.tlWheelSmooth.on = false;
+    t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); box.now += 40; box.tlWheelSmooth(wev(t)); play(t); ok(t.scrollTop === 300 && box.raf.length === 0, 'reason: sm_notches_stack ' + t.scrollTop);
+    t = mkT(50); box.tl = t; box.tlWheelSmooth(wev(t)); play(t); ok(t.scrollTop === 0, 'reason: sm_clamped_at_top ' + t.scrollTop);
+    t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t, { deltaY: 3, deltaMode: 1, wheelDeltaY: -120 })); play(t); ok(t.scrollTop === 620, 'reason: sm_line_mode_down ' + t.scrollTop);
+    const native = (name, t, o) => { box.tl = t; const e = wev(t, o); box.tlWheelSmooth(e); ok(e.prevented === 0 && box.raf.length === 0 && t.scrollTop === t.y0, 'reason: ' + name); box.raf = []; box.tlWheelSmooth.on = false; };
+    const T = (y) => { const t = mkT(y); t.y0 = y; return t; };
+    native('sm_trackpad_native', T(500), { deltaY: -2.6764, wheelDeltaY: 8 });
+    native('sm_trackpad_120_native', T(500), { deltaY: -40.19, wheelDeltaY: 120 });
+    native('sm_ctrl_native', T(500), { ctrlKey: true });
+    native('sm_sideways_native', T(500), { deltaX: -200 });
+    native('sm_at_top_native', T(0), {});
+    { const t = T(500); t.contains = () => false; native('sm_outside_native', t, { target: { closest: () => null } }); }
+    { const t = T(500); const inner = { scrollHeight: 300, clientHeight: 100, scrollTop: 0, parentElement: t, closest: () => t }; box.getComputedStyle = () => ({ overflowY: 'auto' }); native('sm_inner_native', t, { target: inner }); box.getComputedStyle = () => ({ overflowY: 'visible' }); }
+    box.mm = () => ({ matches: true }); native('sm_still_native', T(500), {}); box.mm = null;
+    t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); box.tlGlideStop(); play(t); ok(t.scrollTop === 500, 'reason: sm_stop_cancels ' + t.scrollTop);
+    t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); t.scrollTo = () => {}; box.tlEnd(); play(t); ok(t.scrollTop === 500 && box.S.tlFree === false, 'reason: sm_end_button_cancels ' + t.scrollTop); }
+  ok(ws.includes("if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }"), 'reason: sm_wired_on_tl_only');
+  ok(ws.includes('S.tlFreeN = 0; tlGlideStop(); S.mode = m;'), 'reason: sm_stop_on_switch');
+  ok(!/function tl(WheelSmooth|Glide)[\s\S]{0,1600}?set(Interval|Timeout)\(/.test(ws.slice(ws.indexOf('function tlWheelSmooth'), ws.indexOf('function tlEndMark'))), 'reason: sm_no_timer');
   ok(ws.includes("return t ? { top: t.scrollTop, atEnd: !S.tlFree } : null; })();"), 'reason: tl_redraw_follow_by_intent');
   ok(ws.includes("    const atEnd = !old || !S.tlFree;") && !/scrollHeight - 30/.test(ws), 'reason: tlcap_follow_by_intent');
   ok(ws.includes("if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; }"), 'reason: tl_end_mark_before_scroll');
