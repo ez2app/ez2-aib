@@ -6449,7 +6449,7 @@ const shortcutChecks = (async () => {
   ok(legacy.length === 0, 'reason: ime_legacy_composing_check ' + legacy.join(','));
   // 卡片視窗(核准卡每次推送都會重畫):組字中不重建;有焦點的框沿用原節點
   const rc0 = ws.indexOf('  function renderCard() {'), rc = ws.slice(rc0, ws.indexOf('    if (!dlg.open) dlg.showModal();\n  }', rc0));
-  ok(rc.includes('    if (html !== dlgHtml && imeHold(dlg)) return;') && rc.includes('const cKept = fkSet(dlg, html, fkTake(dlg)); if (cwF && !cKept) {') && !/dlg\.innerHTML = html/.test(rc) && rc.includes("      if (html !== dlgHtml) { if (imeHold(dlg)) return; fkSet(dlg, html, fkTake(dlg));"), 'reason: card_dlg_ime_not_wired');
+  ok(rc.includes('    if (html !== dlgHtml && imeHold(dlg)) return;') && rc.includes('const cKept = fkSet(dlg, html, dlg.dataset.id === n.id ? fkTake(dlg) : null); if (cwF && !cKept) {') && !/dlg\.innerHTML = html/.test(rc) && rc.includes("      if (html !== dlgHtml) { if (imeHold(dlg)) return; fkSet(dlg, html, fkTake(dlg));"), 'reason: card_dlg_ime_not_wired');
   ok(ws.includes("      if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const t = e.target; if (t.value.trim()) { ANN.ops.push("), 'reason: ann_text_enter_ime');
 }
 // fc7f9 12-07(Andy:Firefox + 嘸蝦米打快就出英字):render 時有焦點的輸入框沿用原節點(不換、不重新 focus)
@@ -6546,7 +6546,7 @@ const shortcutChecks = (async () => {
   // 5. 接線：render 在 innerHTML 前拿、用 fkSet 換主畫面;留住時 7 處還焦點都不跑
   {
     const r0 = ws.indexOf('  function render() {'), r1 = ws.indexOf('\n  // ---------- 動作 ----------', r0), R = ws.slice(r0, r1);
-    const tAt = R.indexOf('    const fkF = fkTake(el);'), sAt = R.indexOf('    const fkKept = fkSet(el, `${pvBar()}'), gAt = R.indexOf('    if (!fkKept) {');
+    const tAt = R.indexOf('    const fkF = fkMode === S.mode ? fkTake(el) : null; fkMode = S.mode;'), sAt = R.indexOf('    const fkKept = fkSet(el, `${pvBar()}'), gAt = R.indexOf('    if (!fkKept) {');
     const tail = gAt > 0 ? R.slice(gAt) : '';
     const restores = ['if (dwf)', 'if (arf)', 'if (ezf)', 'if (ghf)', 'if (focus)', 'if (sqF)', 'if (ansF)'];
     const outside = restores.filter((s) => R.indexOf(s) >= 0 && (R.indexOf(s) < gAt || R.indexOf(s) > gAt + tail.indexOf('\n    }\n')));

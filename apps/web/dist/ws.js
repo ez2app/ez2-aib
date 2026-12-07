@@ -6900,7 +6900,7 @@
     if (html !== dlgHtml && imeHold(dlg)) return; // fc7f9 12-07:組字中不重建卡片視窗(核准卡每次推送都會走到這裡);組字結束 imeWire 補畫 render → oaRepaint
     if (html !== dlgHtml) {
       // 有焦點的框(記一筆、回答框)沿用原節點，不換、不重新 focus(打中文出英字，同 render)
-      const sc = dlg.querySelector('.db'); const top = sc && dlg.dataset.id === n.id ? sc.scrollTop : 0; const fa = document.activeElement, cwF = fa && fa.dataset && fa.dataset.cwt ? { a: fa.selectionStart, b: fa.selectionEnd } : null; const cKept = fkSet(dlg, html, fkTake(dlg)); if (cwF && !cKept) { const t = dlg.querySelector('[data-cwt]'); if (t) { t.focus(); t.setSelectionRange(cwF.a, cwF.b); } } dlgHtml = html; dlg.dataset.id = n.id; const nb = dlg.querySelector('.db'); if (nb) nb.scrollTop = top;
+      const sc = dlg.querySelector('.db'); const top = sc && dlg.dataset.id === n.id ? sc.scrollTop : 0; const fa = document.activeElement, cwF = fa && fa.dataset && fa.dataset.cwt ? { a: fa.selectionStart, b: fa.selectionEnd } : null; const cKept = fkSet(dlg, html, dlg.dataset.id === n.id ? fkTake(dlg) : null); if (cwF && !cKept) { const t = dlg.querySelector('[data-cwt]'); if (t) { t.focus(); t.setSelectionRange(cwF.a, cwF.b); } } dlgHtml = html; dlg.dataset.id = n.id; const nb = dlg.querySelector('.db'); if (nb) nb.scrollTop = top;
       requestAnimationFrame(() => tlFit(dlg));
       if (!S.card.still) { const c = S.card; setTimeout(() => { if (S.card === c) c.still = true; }, 50); }
       if (S.card.use && !S.card.drawn) { const c = S.card; setTimeout(() => { if (S.card === c) c.drawn = true; }, 50); }
@@ -11544,6 +11544,7 @@
   // 瀏覽器送 Origin: null,兌換會被擋;同源 fetch 帶真的 Origin。兌換頁回的是一段把憑證
   // 寫進分頁的 HTML,這裡照同一個鍵取出憑證寫進 sessionStorage,留在這一頁。
   let pairShown = '';
+  let fkMode = null; // fc7f9 12-07(aeb5c L2):上一次畫的是哪一席 / 哪個模式;換了就不沿用輸入框(兩席草稿相同時 Cmd+Z 會叫回上一席的字)
   // §19f:到期時間由 aibd 跟碼一起帶到頁面(#code=…&exp=<到期的 unix 秒>),頁面不自己猜;沒帶就不顯示倒數
   const CODE = { exp: 0, tries: 0, polling: false, gone: false };
   const SHORTCUT_PAIR = /(?:^#|&)shortcut=1(?:&|$)/.test(location.hash || '');
@@ -11782,7 +11783,7 @@
     pairShown = '';
     const apK = apKeep(el); // S1b 2
     const scK = scKeep(el); // fc7f9 12-07:區內捲軸重畫後還原
-    const fkF = fkTake(el); // fc7f9 12-07:有焦點的輸入框不換節點(打中文出英字)
+    const fkF = fkMode === S.mode ? fkTake(el) : null; fkMode = S.mode; // fc7f9 12-07:有焦點的輸入框不換節點(打中文出英字);換席不沿用(aeb5c L2)
     const keepScroll = (() => { const t = document.getElementById('tl'); return t ? { top: t.scrollTop, atEnd: t.scrollTop + t.clientHeight >= t.scrollHeight - 30 } : null; })();
     const inp = document.getElementById('inp');
     const focus = inp && document.activeElement === inp ? { a: inp.selectionStart, b: inp.selectionEnd } : null;
