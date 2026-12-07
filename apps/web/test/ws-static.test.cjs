@@ -708,7 +708,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(ph.length === 4 && ph.filter((x) => /\$\{sendKey\('送出'\)\}"$/.test(x)).length === 3 && ph.filter((x) => /\$\{sendKey\('寄出'\)\}"$/.test(x)).length === 1, 'reason: send_key_hint_not_on_every_composer');
   }
   // 複製鈕:三種完成的訊息都有;等候列(產生中)沒有
-  ok((ws.match(/\$\{copyBtn\(/g) || []).length === 3, 'reason: copy_button_not_on_replies');
+  ok((ws.match(/\$\{copyBtn\(/g) || []).length === 5, 'reason: copy_button_not_on_replies'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」
   const run = ws.slice(ws.indexOf('function waitRow('), ws.indexOf('function saidRows('));
   ok(run.length > 100 && !/copyBtn/.test(run), 'reason: copy_button_on_pending_row');
   // 複製原文(不是排好的 HTML)、1.5 秒、被拒改選取
@@ -744,7 +744,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // 5d33a N2:收藏也不收權杖樣原文
   ok(/if \(SECRETISH\.test\(m\.text\)\) \{ say\(/.test(ws), 'reason: favorite_keeps_secret');
   // 收藏 ☆ 跟複製並排(三種訊息)
-  ok((ws.match(/\$\{favBtn\(/g) || []).length === 3, 'reason: star_not_on_messages');
+  ok((ws.match(/\$\{favBtn\(/g) || []).length === 5, 'reason: star_not_on_messages'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」
   // 標註六樣 + ⌘Z / ⇧⌘Z + 從圖取色;CSP:不用 blob: 圖、不用 style 屬性上色
   ok(/\['rect', '▭ 框'\], \['ellipse', '◯ 圈'\], \['arrow', '➚ 箭頭'\], \['zoom', '🔍 放大鏡'\], \['mosaic', '▦ 馬賽克'\], \['text', 'T 文字'\]/.test(ws), 'reason: annotate_six_tools');
   ok(/annUndo\(e\.shiftKey\)/.test(ws) && /data-annpick/.test(ws), 'reason: annotate_undo_or_pick');
@@ -6419,6 +6419,27 @@ const shortcutChecks = (async () => {
   vm.runInContext(line, vm.createContext(sb));
   ok(line !== '' && sb.S.seatCtl.a === true && !sb.S.seatCtl.b && !sb.S.seatCtl.c, 'reason: ctl_dgrs_marked ' + JSON.stringify(sb.S.seatCtl));
   ok(ws.includes("(S.seatCtl && S.seatCtl[s.seat_id] ? ' · ctl 開的(沒經你本人驗證)' : '')"), 'reason: ctl_dgrs_tip');
+}
+// fc7f9 12-07(Andy 14:2x「對話框原有的複製對話、加入最愛都不見了」):跟席對話窗的輸出每段文字、你說的整段，都有複製與 ☆
+{
+  const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
+  const calls = [];
+  const sb = { S: { said: {}, out: {} }, calls };
+  vm.createContext(sb);
+  vm.runInContext(`const esc = (x) => String(x); const lastSession = () => ({ id: 's1' }); const tfs = () => 'T'; const fullT = () => 'F'; const wkHtml = () => '<wk>'; const resText = () => '';
+    const copyBtn = (k, t) => { calls.push(['copy', k, t]); return '<cp>'; }; const favBtn = (k, t, from, at, ref) => { calls.push(['fav', k, t, from, ref && ref.seat_id]); return '<fv>'; };
+    ${fnSrc('outItems')}${fnSrc('saidRows')} this.outItems = outItems; this.saidRows = saidRows;`, sb);
+  sb.S.out.s1 = { items: [
+    { type: 'session.output', sequence: 7, occurred_at: 'a', payload: { line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '第一段\n全文' }, { type: 'tool_use', id: 'x' }, { type: 'text', text: '第二段' }] } }) } },
+    { type: 'session.output', sequence: 8, occurred_at: 'b', payload: { line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '   ' }] } }) } },
+  ] };
+  const rows = sb.outItems('seat_a');
+  const outCalls = calls.splice(0);
+  ok(rows.filter((r) => /<cp><fv>/.test(r.h)).length === 2 && JSON.stringify(outCalls) === JSON.stringify([['copy', 'o:s1:7', '第一段\n全文'], ['fav', 'o:s1:7', '第一段\n全文', 'seat:seat_a', 'seat_a'], ['copy', 'o:s1:7:2', '第二段'], ['fav', 'o:s1:7:2', '第二段', 'seat:seat_a', 'seat_a']]), 'reason: seat_out_copy_fav ' + JSON.stringify(outCalls));
+  sb.S.said.seat_a = [{ t: 'T1', text: '第一行\n第二行' }];
+  const said = sb.saidRows('seat_a');
+  ok(said.length === 1 && /第一行/.test(said[0].h) && !/第二行/.test(said[0].h) && JSON.stringify(calls) === JSON.stringify([['copy', 'o:s1:said:T1', '第一行\n第二行'], ['fav', 'o:s1:said:T1', '第一行\n第二行', '', 'seat_a']]), 'reason: seat_said_copy_fav_full_text ' + JSON.stringify(calls));
+  { const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(/\n\.oact \.cpy\{/.test(css) && /\n\.oact\{/.test(css), 'reason: seat_copy_fav_css'); }
 }
 // fc7f9 12-07(9ad07:「新的 Enter 處理沒過 imeBusy 就紅」):Enter 只看 isComposing / 229 擋不住 Safari、Firefox 選字後補的那下 Enter
 {
