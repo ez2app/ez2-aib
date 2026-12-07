@@ -17,3 +17,5 @@ k 'try { x.focus({ preventScroll: true }); } catch (e) { x.focus(); }' 'x.focus(
 k "'.treebox', '.srw'," "'.treebox',"
 # SK5 render 還焦點又用會捲整頁的 focus()
 k "if (focus) { const i = document.getElementById('inp'); if (i) { focusStay(i);" "if (focus) { const i = document.getElementById('inp'); if (i) { i.focus();"
+# SK6 指引只記最後一個目標(來回換就每次都捲)
+k '!(S.gScr && S.gScr[R.sel])) { (S.gScr = S.gScr || {})[R.sel] = 1;' 'S.gScr !== R.sel) { S.gScr = R.sel;'

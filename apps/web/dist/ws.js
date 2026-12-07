@@ -800,11 +800,12 @@
   }
   let gRaf = 0;
   function guidePaintSoon() { if (gRaf || typeof requestAnimationFrame !== 'function') return; gRaf = requestAnimationFrame(() => { gRaf = 0; guidePaint(); }); }
+  // fc7f9 12-07(頁面跳回):每個指引目標整頁只自動捲一次;原本只記最後一個,目標在兩個之間來回換就每換一次捲一次(讀碼推測，沒實測)
   function guidePaint() {
     const old = document.getElementById('gtour'), R = guideRouteOn();
     if (!R || !R.to) { if (old) old.remove(); return; }
     const tr = (R.ring || R.to).getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
-    if ((tr.bottom < 0 || tr.top > vh || tr.right < 0 || tr.left > vw) && S.gScr !== R.sel) { S.gScr = R.sel; R.to.scrollIntoView({ block: 'center', inline: 'nearest' }); return guidePaintSoon(); }
+    if ((tr.bottom < 0 || tr.top > vh || tr.right < 0 || tr.left > vw) && !(S.gScr && S.gScr[R.sel])) { (S.gScr = S.gScr || {})[R.sel] = 1; R.to.scrollIntoView({ block: 'center', inline: 'nearest' }); return guidePaintSoon(); }
     const b = gRect(tr, 6), holes = [b];
     const fr = R.from && R.from.getBoundingClientRect(), a = fr && fr.width ? gRect(fr, 4) : null;
     if (a) holes.push(a);

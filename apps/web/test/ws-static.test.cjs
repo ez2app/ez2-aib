@@ -6455,5 +6455,8 @@ const shortcutChecks = (async () => {
   ok(kAt > 0 && hAt > kAt && rAt > hAt && rAt > R.indexOf('    apRestore(el, apK);'), 'reason: sc_render_not_wired ' + [kAt, hAt, rAt].join(','));
   const tail = R.slice(R.indexOf('    if (dwf) {'));
   ok(tail.length > 200 && !/\.focus\(\)/.test(tail) && (tail.match(/focusStay\(/g) || []).length === 7, 'reason: render_focus_scrolls_page');
+  // 5. 指引目標在兩個之間來回換，不會每換一次就捲一次:記所有捲過的目標，不是只記最後一個
+  { const g = (ws.match(/\n    if \(\(tr\.bottom < 0[^\n]*\n/) || [''])[0];
+    ok(/&& !\(S\.gScr && S\.gScr\[R\.sel\]\)\) \{ \(S\.gScr = S\.gScr \|\| \{\}\)\[R\.sel\] = 1; R\.to\.scrollIntoView/.test(g) && !/S\.gScr = R\.sel/.test(ws), 'reason: guide_scroll_once_per_target'); }
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
