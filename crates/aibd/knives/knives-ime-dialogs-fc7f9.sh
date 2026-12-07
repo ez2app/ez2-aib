@@ -16,6 +16,10 @@ k "if (imeHold(dlg)) return; fkSet(dlg, html, fkTake(dlg)); dlgHtml = html; dlg.
 # ID4 卡片視窗組字中照樣重建
 k "    if (html !== dlgHtml && imeHold(dlg)) return;" "    if (false) return;"
 # ID5 卡片視窗改回整塊 innerHTML(記一筆的框被換掉再 focus)
-k "const cKept = fkSet(dlg, html, fkTake(dlg)); if (cwF && !cKept) {" "dlg.innerHTML = html; if (cwF) {"
+k "const cKept = fkSet(dlg, html, dlg.dataset.id === n.id ? fkTake(dlg) : null); if (cwF && !cKept) {" "dlg.innerHTML = html; if (cwF) {"
 # ID6 回答框的 Enter 拿掉 imeBusy(新的 Enter 處理沒過 imeBusy)
 k "    if (e.target.dataset && e.target.dataset.ansfor && e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const b = (e.target.closest('.ans') || el)" "    if (e.target.dataset && e.target.dataset.ansfor && e.key === 'Enter') { e.preventDefault(); const b = (e.target.closest('.ans') || el)"
+# ID7 換席仍沿用同一個輸入框(兩席草稿相同時 Cmd+Z 叫回上一席的字;aeb5c L2)
+k "    const fkF = fkMode === S.mode ? fkTake(el) : null; fkMode = S.mode;" "    const fkF = fkTake(el); fkMode = S.mode;"
+# ID8 換卡仍沿用卡片視窗裡的框
+k "dlg.dataset.id === n.id ? fkTake(dlg) : null" "fkTake(dlg)"
