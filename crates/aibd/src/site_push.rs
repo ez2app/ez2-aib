@@ -306,7 +306,7 @@ pub struct Row {
 }
 
 /// The push states (IFACE §1).
-pub const STATES: [&str; 3] = ["applied", "undone", "restored"];
+pub const STATES: [&str; 4] = ["applied", "undone", "restored", "needs_recovery"];
 /// The most rows the gate gives.
 pub const LIST_MAX: usize = 20;
 
@@ -351,6 +351,8 @@ pub enum Done {
         added: u64,
         replaced: u64,
         removed: u64,
+        /// Old files the package does not hold, left in the folder (001c4 8d0188e555).
+        kept: u64,
         restored: bool,
     },
     /// The gate's own refusal word (its alphabet, at most 64).
@@ -379,6 +381,7 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
                     "files_added",
                     "files_replaced",
                     "files_removed",
+                    "files_kept",
                     "check",
                 ],
             )?;
@@ -395,7 +398,7 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
                 "no" => false,
                 _ => return Err(BAD),
             };
-            let restored = match v[9] {
+            let restored = match v[10] {
                 "ok" => false,
                 "restored" => true,
                 _ => return Err(BAD),
@@ -408,6 +411,7 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
                 added: number(v[6]).ok_or(BAD)?,
                 replaced: number(v[7]).ok_or(BAD)?,
                 removed: number(v[8]).ok_or(BAD)?,
+                kept: number(v[9]).ok_or(BAD)?,
                 restored,
             }))
         }
@@ -628,6 +632,10 @@ mod tests {
         let rows = parse_list(&a).unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[1].state, "undone");
+        let nr = l(&format!(
+            "push {PID} 20261208t000000z plugin hello-ez2 needs_recovery\n"
+        ));
+        assert_eq!(parse_list(&nr).map(|r| r[0].state), Ok("needs_recovery"));
         let bad = l(&format!(
             "push {PID} 20261208t000000z plugin hello-ez2 gone\n"
         ));
@@ -651,7 +659,7 @@ mod tests {
         let ok = |check: &str, site: &str| {
             parse_status(
                 &l(&format!(
-                    "operation {op} succeeded\naction push\nsite_code abcd2345\npush_id {PID}\noverwrite existing\nactive yes\npkg_files 1\nfiles_added 1\nfiles_replaced 0\nfiles_removed 0\ncheck {check}\n"
+                    "operation {op} succeeded\naction push\nsite_code abcd2345\npush_id {PID}\noverwrite existing\nactive yes\npkg_files 1\nfiles_added 1\nfiles_replaced 0\nfiles_removed 0\nfiles_kept 3\ncheck {check}\n"
                 )),
                 site,
             )
