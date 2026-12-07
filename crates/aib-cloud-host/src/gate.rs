@@ -1172,6 +1172,40 @@ fn site_op(
         (None, ["site-plan", a @ ("archive" | "remove" | "golive"), target]) => {
             d::plan(place, &tenant, a, target, now)
         }
+        // IFACE-site-push r1 §1: a v2 plan for one of the tenant's stage sites, from this card's put
+        (None, ["site-plan", "push", code, kind, slug, put_id]) => {
+            let Some(push) = at.push else {
+                return refuse();
+            };
+            let marker = (place.read_policy)(
+                &crate::site_push_plan::marker_path(place.etc, code),
+                place.root_uid,
+                64,
+            );
+            let facts = crate::site_push_plan::Facts {
+                open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
+                sites: &tenant.sites,
+                marker: marker.as_deref(),
+            };
+            let who = crate::site_push_stage::Who {
+                tenant: customer,
+                serial,
+            };
+            match crate::site_push_plan::plan_push(
+                place,
+                push.stage,
+                &facts,
+                who,
+                [code, kind, slug, put_id],
+                now,
+            ) {
+                Err(code) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                Ok(out) => Ok(out),
+            }
+        }
         // SPEC-custom-domain-fields §1.4: a domain-only reason after the one refusal line
         (None, ["site-plan", "create", target, www @ ..]) if www.len() <= 1 => {
             match d::plan_with(place, &tenant, "create", target, www.first().copied(), now) {
@@ -2938,6 +2972,7 @@ mod tests {
                 "site-apply {}",
                 "site-op-status x",
                 "site-push-put cdefghij 00 1",
+                "site-plan push cdefghij plugin a 00",
             ] {
                 let (out, rc, audit) = site_op("jiangneng", role, c, serial, at, c.len());
                 assert_eq!(
@@ -2948,6 +2983,138 @@ mod tests {
                 assert_eq!(audit.action, "refused", "reason: audit_refused {role} {c}");
             }
         }
+    }
+
+    /// IFACE-site-push r1: with a full place the gate's own words reach the stage and the plan;
+    /// closed without root's v2 switch, a site without root's stage marker is refused, then the
+    /// same words go through.
+    #[test]
+    fn site_push_words_reach_the_stage_and_the_plan() {
+        use sha2::Digest;
+        let (d, rule) = tables();
+        let (s, uid) = book(&d);
+        let p = d.path();
+        let base = d.0.join("push");
+        for sub in [
+            "store/plans",
+            "store/consumed",
+            "store/ops",
+            "results",
+            "etc/stage-sites",
+            "stage",
+        ] {
+            std::fs::create_dir_all(base.join(sub)).unwrap();
+        }
+        for sub in [
+            "",
+            "store",
+            "store/plans",
+            "store/consumed",
+            "store/ops",
+            "results",
+            "etc",
+            "etc/stage-sites",
+            "stage",
+        ] {
+            std::fs::set_permissions(base.join(sub), std::fs::Permissions::from_mode(0o700))
+                .unwrap();
+        }
+        fn policy(p: &Path, _: u32, max: usize) -> Option<String> {
+            std::fs::read_to_string(p).ok().filter(|t| t.len() <= max)
+        }
+        struct NoWorker;
+        impl crate::site_operation_dispatch::Worker for NoWorker {
+            fn start(&self, _: &str) -> Result<(), ()> {
+                Err(())
+            }
+        }
+        let (store, results, etc, stage) = (
+            base.join("store"),
+            base.join("results"),
+            base.join("etc"),
+            base.join("stage"),
+        );
+        let (v1, v2) = (etc.join("v1-on"), etc.join("v2-on"));
+        let op_place = crate::site_operation_dispatch::OpPlace {
+            store: &store,
+            results: &results,
+            etc: &etc,
+            enabled: &v1,
+            root_uid: uid,
+            store_uid: uid,
+            read_policy: policy,
+        };
+        let pkg = b"abc";
+        let sha = crate::site_operation_dispatch::hex(&sha2::Sha256::digest(pkg));
+        let input = std::cell::RefCell::new(&pkg[..]);
+        let at = Place {
+            ops: Some((op_place, &NoWorker)),
+            push: Some(Push {
+                stage: crate::site_push_stage::Stage { dir: &stage, uid },
+                enabled: &v2,
+                input: &input,
+            }),
+            tables: &p,
+            state: &p,
+            rule,
+            serials: Serials {
+                dir: &s,
+                owner_uid: uid,
+                bind_new: true,
+            },
+        };
+        let run = |c: &str| site_op("jiangneng", "owner", c, Some(CODE), at, c.len());
+        let put = format!("site-push-put abcd2345 {sha} 3");
+        assert_eq!(
+            run(&put).0,
+            format!("{REFUSED}\ncode push_ops_closed\n"),
+            "reason: gate_put_closed"
+        );
+        std::fs::write(&v2, "on\n").unwrap();
+        let (out, rc, _) = run(&put);
+        assert_eq!(rc, 0, "reason: gate_put {out}");
+        let id = out.lines().next().unwrap()["put_id ".len()..].to_owned();
+        let plan = format!("site-plan push abcd2345 plugin a {id}");
+        assert_eq!(
+            run(&plan).0,
+            format!("{REFUSED}\ncode push_live_refused\n"),
+            "reason: gate_plan_no_marker"
+        );
+        std::fs::write(etc.join("stage-sites/abcd2345"), "guard yes\n").unwrap();
+        let (out, rc, _) = run(&plan);
+        assert_eq!(rc, 0, "reason: gate_plan_push {out}");
+        assert!(
+            out.contains("\naction push\ntarget abcd2345\n"),
+            "reason: gate_plan_answer {out}"
+        );
+        // another tenant's site is not this owner's to push to
+        let other = format!("site-plan push zzzz7777 plugin a {id}");
+        assert_eq!(
+            run(&other).0,
+            format!("{REFUSED}\ncode site_not_yours\n"),
+            "reason: gate_plan_other_tenant"
+        );
+        // the marker is the asked site's own: another own site without one is still live
+        let second = format!("site-plan push qrst6723 plugin a {id}");
+        assert_eq!(
+            run(&second).0,
+            format!("{REFUSED}\ncode push_live_refused\n"),
+            "reason: gate_plan_marker_per_site"
+        );
+        // a put for another tenant's site
+        let theirs = format!("site-push-put zzzz7777 {sha} 3");
+        assert_eq!(
+            run(&theirs).0,
+            format!("{REFUSED}\ncode site_not_yours\n"),
+            "reason: gate_put_other_tenant"
+        );
+        // root's v2 switch gone: planning is closed again
+        std::fs::remove_file(&v2).unwrap();
+        assert_eq!(
+            run(&plan).0,
+            format!("{REFUSED}\ncode push_ops_closed\n"),
+            "reason: gate_plan_closed"
+        );
     }
 
     const CODE: &str = "0123456789abcdef";

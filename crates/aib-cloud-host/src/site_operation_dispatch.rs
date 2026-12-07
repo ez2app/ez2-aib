@@ -173,7 +173,7 @@ pub fn enabled(at: OpPlace) -> bool {
     (at.read_policy)(at.enabled, at.root_uid, 64).is_some()
 }
 
-fn store_ok(at: OpPlace) -> bool {
+pub(crate) fn store_ok(at: OpPlace) -> bool {
     kept(at.store, at.store_uid, true, 0o077)
         && ["plans", "consumed", "ops"]
             .iter()
@@ -182,7 +182,7 @@ fn store_ok(at: OpPlace) -> bool {
 
 /// Whole file in a new temporary name in the same folder, fsync, then a hard link to its name
 /// (fails when the name is taken), fsync the folder.
-fn put_new(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
+pub(crate) fn put_new(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let tmp = dir.join(format!(
         ".tmp-{}-{:08x}",

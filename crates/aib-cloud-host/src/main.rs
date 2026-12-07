@@ -122,6 +122,9 @@ mod site_operation_worker;
 // worker's reading come next
 #[cfg(unix)]
 #[allow(dead_code)]
+mod site_push_plan;
+#[cfg(unix)]
+#[allow(dead_code)]
 mod site_push_stage;
 #[cfg(unix)]
 mod site_remove_op;

@@ -13,6 +13,9 @@ mod site_operation_dispatch;
 // the stage's reading side (`staged`) is root's worker's, in aib-cloud-host
 #[cfg(unix)]
 #[allow(dead_code)]
+mod site_push_plan;
+#[cfg(unix)]
+#[allow(dead_code)]
 mod site_push_stage;
 
 #[cfg(unix)]
