@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# 重畫不跳回(fc7f9 12-07,ebab8 9ad07 急件;Andy 13:1x「我向下拉，畫面會一直向上跳回」):render 整頁重建後，區內捲軸還原、
+# 還焦點不捲整頁、ws.css 每個會捲動的區都登記。
+# Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, scroll-keep block) red.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+# SK1 render 不還原區內捲軸
+k '    scRestore(el, scK); // fc7f9 12-07' '    // knife'
+# SK2 還原時沒把位置寫回
+k 'if (x) { x.scrollTop = t; x.scrollLeft = l; }' 'if (x) { void t; void l; }'
+# SK3 還焦點會捲整頁(拿掉 preventScroll)
+k 'try { x.focus({ preventScroll: true }); } catch (e) { x.focus(); }' 'x.focus();'
+# SK4 會捲動的區沒登記(搜尋結果 .srw)
+k "'.treebox', '.srw'," "'.treebox',"
+# SK5 render 還焦點又用會捲整頁的 focus()
+k "if (focus) { const i = document.getElementById('inp'); if (i) { focusStay(i);" "if (focus) { const i = document.getElementById('inp'); if (i) { i.focus();"

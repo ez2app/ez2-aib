@@ -5200,7 +5200,7 @@ lateChecks.push((async () => {
   ok(ws.includes("S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv);") && ws.includes("if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }") && ws.includes("if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序');"), 'reason: ar_clicks_not_wired');
   ok(ws.includes("{ const b = x.closest('[data-armenu]'); if (b && !x.closest('button, select, option, input, label, .armenu, .arsub, .argrip, .arbr')) { arMenuTog(b.dataset.armenu); return; } }") && ws.includes("function arMenuTog(key) { if (!S.ar) return; S.ar.menu = S.ar.menu === key ? '' : key; render(); }") && ws.includes("if (e.target.dataset && e.target.dataset.armenu && (e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const k = e.target.dataset.armenu; arMenuTog(k);") && ws.includes("{ const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }") && ws.includes("if (a && inp) arRename(k.pv, a, inp.value); return; } }"), 'reason: ar_menu_info_rename_clicks');
   ok(ws.includes("<span class=\"acs\">${esc(st)}</span>${relay ? '' : pick + `<span class=\"acbtn\">${btn}</span>`}</div>") && ws.includes("const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k);"), 'reason: ar_header_still_has_browser_and_relogin');
-  ok(ws.includes("if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; }") && ws.includes("if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { ri.focus();") && ws.includes("matches('[data-arrenv]') ? { a: document.activeElement.selectionStart"), 'reason: ar_rename_typing_not_kept');
+  ok(ws.includes("if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; }") && ws.includes("if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { focusStay(ri);") && ws.includes("matches('[data-arrenv]') ? { a: document.activeElement.selectionStart"), 'reason: ar_rename_typing_not_kept');
   ok(ws.includes("const brw = C && C.browser ? C.browser : rlBrowserNow(pv); let opened = false;") && ws.includes("if (t && t.dataset && t.dataset.arbrowser) { const k = arKey(t.dataset.arbrowser), a = arFind(k); if (a) arBrowserSet(k.pv, a, t.value); }"), 'reason: ar_browser_relogin_wiring');
   ok(ws.includes("el.addEventListener('drop', (e) => {") && ws.includes("if (f && t && f.pv === t.pv) e.preventDefault();") && ws.includes('${open ? lines + arHtml(k) :'), 'reason: ar_drag_or_card_not_wired');
   { // 驗證卡(aibd 沒給 shown 時)
@@ -6419,5 +6419,41 @@ const shortcutChecks = (async () => {
   vm.runInContext(line, vm.createContext(sb));
   ok(line !== '' && sb.S.seatCtl.a === true && !sb.S.seatCtl.b && !sb.S.seatCtl.c, 'reason: ctl_dgrs_marked ' + JSON.stringify(sb.S.seatCtl));
   ok(ws.includes("(S.seatCtl && S.seatCtl[s.seat_id] ? ' · ctl 開的(沒經你本人驗證)' : '')"), 'reason: ctl_dgrs_tip');
+}
+// fc7f9 12-07(Andy 13:1x「我向下拉，畫面會一直向上跳回」):render 整頁重建後，區內捲軸還原、還焦點不捲整頁
+{
+  const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
+  const lst = (name) => (ws.match(new RegExp('  const ' + name + ' = (\\[[^\\]]*\\]);')) || [])[1] || '[]';
+  const ctx = vm.createContext({});
+  vm.runInContext('const SC_KEEP = ' + lst('SC_KEEP') + '; const SC_SELF = ' + lst('SC_SELF') + ';' + fnSrc('scKeep') + fnSrc('scRestore') + fnSrc('focusStay') + '\nthis.F = { SC_KEEP, SC_SELF, scKeep, scRestore, focusStay };', ctx);
+  const F = ctx.F;
+  ok(typeof F.scKeep === 'function' && typeof F.scRestore === 'function' && typeof F.focusStay === 'function', 'reason: sc_fns_missing');
+  // 1. 重畫前捲到一半的區，重畫後(新的元素)回到原位;沒捲的不記
+  const box = (t, l) => ({ scrollTop: t, scrollLeft: l || 0 });
+  const mk = (m) => ({ querySelectorAll: (q) => m[q] || [] });
+  const before = mk({ '.treebox': [box(340)], '.inbl': [box(0), box(120, 8)], '.srw': [box(0)] });
+  const k = F.scKeep(before);
+  ok(k.length === 2, 'reason: sc_keep_only_scrolled ' + JSON.stringify(k));
+  const after = { '.treebox': [box(0)], '.inbl': [box(0), box(0)], '.srw': [box(0)] };
+  F.scRestore(mk(after), k);
+  ok(after['.treebox'][0].scrollTop === 340 && after['.inbl'][1].scrollTop === 120 && after['.inbl'][1].scrollLeft === 8 && after['.inbl'][0].scrollTop === 0, 'reason: sc_restore ' + JSON.stringify(after));
+  F.scRestore(mk({}), k); F.scRestore(null, k); F.scRestore(mk(after), null); ok(F.scKeep(null).length === 0, 'reason: sc_missing_root');
+  // 2. 還焦點不捲整頁:focus 要帶 preventScroll;舊瀏覽器不收參數就退回 focus()
+  let got = null; F.focusStay({ focus: (o) => { got = o; } });
+  ok(got && got.preventScroll === true, 'reason: focus_prevent_scroll ' + JSON.stringify(got));
+  let plain = 0; F.focusStay({ focus: (o) => { if (o) throw new Error('old'); plain++; } }); F.focusStay(null);
+  ok(plain === 1, 'reason: focus_fallback');
+  // 3. ws.css 每個會自己捲動的區都要在表裡(SC_KEEP 或自己還原的 SC_SELF),新加一區沒登記就紅
+  const css = read('apps/web/dist/ws.css');
+  const scrollers = [...css.matchAll(/([^{}]+)\{[^}]*overflow(?:-[xy])?:\s*(?:auto|scroll)/g)].map((m) => m[1].trim().split(',').map((x) => (x.trim().match(/\.[\w-]+(?=[^.]*$)/) || [''])[0])).flat().filter(Boolean);
+  const known = new Set([...F.SC_KEEP, ...F.SC_SELF]);
+  const miss = [...new Set(scrollers)].filter((x) => !known.has(x));
+  ok(scrollers.length >= 20 && miss.length === 0, 'reason: sc_css_not_listed ' + miss.join(','));
+  // 4. 接線:render 在 innerHTML 前記、apRestore 後還原;還焦點那段沒有會捲整頁的 .focus()
+  const r0 = ws.indexOf('  function render() {'), r1 = ws.indexOf('\n  // ---------- 動作 ----------', r0), R = ws.slice(r0, r1);
+  const kAt = R.indexOf('    const scK = scKeep(el);'), hAt = R.indexOf('    el.innerHTML = `${pvBar()}${aqGone()}'), rAt = R.indexOf('    scRestore(el, scK);');
+  ok(kAt > 0 && hAt > kAt && rAt > hAt && rAt > R.indexOf('    apRestore(el, apK);'), 'reason: sc_render_not_wired ' + [kAt, hAt, rAt].join(','));
+  const tail = R.slice(R.indexOf('    if (dwf) {'));
+  ok(tail.length > 200 && !/\.focus\(\)/.test(tail) && (tail.match(/focusStay\(/g) || []).length === 7, 'reason: render_focus_scrolls_page');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
