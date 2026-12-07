@@ -104,7 +104,7 @@ fn path_ok(path: &str, slug: &str, dir: bool) -> Result<String, &'static str> {
 /// Reads `tar` as a package of `slug`'s folder, or names why it is refused.
 pub fn read(tar: &[u8], slug: &str) -> Result<Read, &'static str> {
     const BAD: &str = "push_pkg_bad";
-    if tar.len() % 512 != 0 || tar.len() < 1024 {
+    if !tar.len().is_multiple_of(512) || tar.len() < 1024 {
         return Err(BAD);
     }
     let mut at = 0;
