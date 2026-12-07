@@ -6420,6 +6420,38 @@ const shortcutChecks = (async () => {
   ok(line !== '' && sb.S.seatCtl.a === true && !sb.S.seatCtl.b && !sb.S.seatCtl.c, 'reason: ctl_dgrs_marked ' + JSON.stringify(sb.S.seatCtl));
   ok(ws.includes("(S.seatCtl && S.seatCtl[s.seat_id] ? ' · ctl 開的(沒經你本人驗證)' : '')"), 'reason: ctl_dgrs_tip');
 }
+// fc7f9 12-07(9ad07:「新的 Enter 處理沒過 imeBusy 就紅」):Enter 只看 isComposing / 229 擋不住 Safari、Firefox 選字後補的那下 Enter
+{
+  // 規則：每個比對 Enter 的地方，同一行或往上包住它的 if(縮排較淺、10 行內)要有 imeBusy;按的不是打字框的列白名單(每條寫理由)
+  const ENTER_OK = [
+    ['e.target.dataset.armenu && (e.key === \'Enter\'', '模型選單鈕：按鈕不是打字框'],
+    ["e.target.matches('.lg[data-seat]')", '席頭像：不是打字框'],
+    ["e.target.matches('[data-evopen]')", '事件列：不是打字框'],
+  ];
+  const enterNoIme = (src) => {
+    const L = src.split('\n'), bad = [];
+    const ind = (s) => s.length - s.trimStart().length;
+    L.forEach((ln, i) => {
+      if (!/key === 'Enter'/.test(ln) || /imeBusy\(/.test(ln) || ENTER_OK.some(([k]) => ln.includes(k))) return;
+      let ok = false;
+      for (let j = i - 1, lim = ind(ln); j >= Math.max(0, i - 10); j--) { const u = L[j]; if (!u.trim()) continue; if (ind(u) < lim) { if (/imeBusy\(/.test(u) && /\bif \(/.test(u)) { ok = true; break; } lim = ind(u); if (/=> \{$|function /.test(u)) break; } }
+      if (!ok) bad.push(i + 1);
+    });
+    return bad;
+  };
+  const badNow = enterNoIme(ws);
+  ok(badNow.length === 0, 'reason: ime_enter_without_imebusy ' + badNow.join(','));
+  // 規則自己的反例：塞一段只看 isComposing 的 Enter,要抓得到;包在有 imeBusy 的 if 裡的要放過
+  ok(enterNoIme("  x.addEventListener('keydown', (e) => {\n    if (e.key === 'Enter' && !e.isComposing) go();\n  });").length === 1, 'reason: ime_rule_misses_bare_enter');
+  ok(enterNoIme("  x.addEventListener('keydown', (e) => {\n    if (e.target.id === 'q' && !imeBusy(e)) {\n      if (e.key === 'Enter') go();\n    }\n  });").length === 0, 'reason: ime_rule_flags_guarded_enter');
+  // 舊寫法(isComposing / 229 單獨判)只准留在 imeBusy 定義那一行
+  const legacy = ws.split('\n').map((l, i) => [l, i + 1]).filter(([l]) => /isComposing|keyCode [!=]== 229/.test(l) && !/^\s*\/\//.test(l) && !/const imeBusy = /.test(l) && !/!e\.isComposing\) \{ const t = e\.target, v = repoNameNorm/.test(l)).map(([, i]) => i);
+  ok(legacy.length === 0, 'reason: ime_legacy_composing_check ' + legacy.join(','));
+  // 卡片視窗(核准卡每次推送都會重畫):組字中不重建;有焦點的框沿用原節點
+  const rc0 = ws.indexOf('  function renderCard() {'), rc = ws.slice(rc0, ws.indexOf('    if (!dlg.open) dlg.showModal();\n  }', rc0));
+  ok(rc.includes('    if (html !== dlgHtml && imeHold(dlg)) return;') && rc.includes('const cKept = fkSet(dlg, html, fkTake(dlg)); if (cwF && !cKept) {') && !/dlg\.innerHTML = html/.test(rc) && rc.includes("      if (html !== dlgHtml) { if (imeHold(dlg)) return; fkSet(dlg, html, fkTake(dlg));"), 'reason: card_dlg_ime_not_wired');
+  ok(ws.includes("      if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const t = e.target; if (t.value.trim()) { ANN.ops.push("), 'reason: ann_text_enter_ime');
+}
 // fc7f9 12-07(Andy:Firefox + 嘸蝦米打快就出英字):render 時有焦點的輸入框沿用原節點(不換、不重新 focus)
 {
   const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
