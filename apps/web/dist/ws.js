@@ -5089,6 +5089,18 @@
   // ebab8 11-29 06:06(n=61 實測 Antigravity 429):回合出錯是供應商帳號額度用完時,aibd 在 result 行給固定字詞 why;頁面寫白話 + 官方頁鈕,程式印的原始行收進可展開的細節
   const TURN_WHY = { provider_quota: (nm) => nm + ' 帳號額度用完了(供應商回報);等重算或到官方頁處理' };
   function turnWhy(w, nm) { return typeof w === 'string' && Object.prototype.hasOwnProperty.call(TURN_WHY, w) ? TURN_WHY[w](nm) : ''; }
+  // 頭像的品牌圖每張卡都是一段約 3.5 KB 的 <img src="data:…">(1000 則時頁面 465 KB;aeb5c REVIEW-seatfold-8f79bf0e67 L1):
+  // 改成一張程式建的樣式表,每個品牌的圖只放一份當背景,卡片上只放同 class 的 <i>(大小、留白、位移都沿用 .lgi,畫面一樣);瀏覽器不支援就照舊用 <img>
+  function lgBgReady() {
+    if (lgBgReady.ok !== undefined) return lgBgReady.ok;
+    try {
+      const c = new CSSStyleSheet();
+      c.replaceSync(Object.keys(RELOG_LOGO).map((k) => `.lg .lgi.lgbg-${k}{background-image:url("${RELOG_LOGO[k]}")}`).join('\n'));
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, c]; lgBgReady.ok = true;
+    } catch (e) { lgBgReady.ok = false; }
+    return lgBgReady.ok;
+  }
+  const lgLite = (h) => (lgBgReady() ? String(h).replace(/<img class="lgi lgi-([a-z]+)" src="[^"]*" alt="" draggable="false">/, '<i class="lgi lgi-$1 lgbg lgbg-$1" aria-hidden="true"></i>') : h);
   function outItems(seatId) {
     const se = lastSession(seatId);
     const o = se && S.out[se.id || se.session_id];
@@ -5096,7 +5108,7 @@
     if (!o) return rows;
     let errAt = []; // 這一回合到目前為止的 stderr 列(rows 的索引)
     const RES = new Map();
-    let LG = null; const lgOf = () => (LG != null ? LG : (LG = typeof logo === 'function' ? logo((typeof seatById === 'function' && seatById(seatId)) || { seat_id: seatId, provider: 'claude' }, 'sm') : '')); // 頭像整窗算一次
+    let LG = null; const lgOf = () => (LG != null ? LG : (LG = typeof logo === 'function' ? lgLite(logo((typeof seatById === 'function' && seatById(seatId)) || { seat_id: seatId, provider: 'claude' }, 'sm')) : '')); // 頭像整窗算一次;品牌圖只放一份(lgLite)
     for (const it of o.items) {
       const p = it.payload || {}; if (it.type !== 'session.output' || typeof p.line !== 'string' || p.line.indexOf('tool_result') < 0) continue;
       let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }

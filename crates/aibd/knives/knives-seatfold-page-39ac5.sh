@@ -31,3 +31,12 @@ kf ws.js "(LG != null ? LG : (LG = " "(null != null ? LG : (LG = "
 kf ws.js "    return rows.map((r) => (r.mk ? () => r.mk(" "    return rows.map((r) => (r.mk ? r.mk("
 # F12 點開收起的卡不重畫(看不到全文)
 kf ws.js "        if (open && mEl.dataset.lazy) render();" ""
+# 頭像的品牌圖只放一份(39ac5 12-08,aeb5c REVIEW-seatfold-8f79bf0e67 L1:1000 則頁面 465 KB)
+# F13 每張卡照舊帶整段 data: 圖
+kf ws.js "LG = typeof logo === 'function' ? lgLite(logo(" "LG = typeof logo === 'function' ? ((x) => x)(logo("
+# F14 每次都再建一張樣式表
+kf ws.js "    if (lgBgReady.ok !== undefined) return lgBgReady.ok;" ""
+# F15 不支援時也換掉 <img>(頭像變空白)
+kf ws.js "(lgBgReady() ? String(h).replace(" "(true ? String(h).replace("
+# F16 背景沒有照 <img> 的留白與置中(頭像變大、偏)
+kf ws.css "background-origin:content-box;background-clip:content-box}" "}"

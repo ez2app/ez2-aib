@@ -2131,6 +2131,7 @@ label.rvr{cursor:pointer}
 .aptabs .lg.sm,.seg .lg{padding:0;border-right:1px solid rgba(255,255,255,.18);width:18px;height:18px;margin-right:6px;vertical-align:-4px;color:inherit}
 .aptabs .lg.bk{border-right-color:rgba(0,0,0,.25)}
 .lg.sm .lgi{padding:11%}
+.lg .lgi.lgbg{background-position:center;background-size:contain;background-repeat:no-repeat;background-origin:content-box;background-clip:content-box}
 .lg.sm .lgi-codex{padding:0}
 .lg.sm .lgi-grok{padding:4%}
 /* 圖本身的視覺中心對圓心(Andy 11-29 12:02「claude 沒有在圓裡置中」):Claude 星芒中心團在畫布右偏 3.87%、下偏 0.73%,

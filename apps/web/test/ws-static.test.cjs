@@ -6469,6 +6469,23 @@ const shortcutChecks = (async () => {
   for (let i = 0; i < 12000; i++) box.tparts(1765000000000 + 1000 * i);
   ok(box.memo.size <= 5001, 'reason: tparts_memo_bounded ' + box.memo.size);
 }
+// aeb5c REVIEW-seatfold-8f79bf0e67 L1(39ac5 12-08 量 1000 則頁面 465 KB):頭像的品牌圖只放一份(程式建的樣式表當背景),卡片只放 <i>;不支援照舊 <img>
+{
+  const a = ws.indexOf('  function lgBgReady() {'), b = ws.indexOf('  function outItems(seatId) {', a);
+  ok(a > 0 && b > a, 'reason: lg_lite_missing');
+  const IMG = '<span class="lg sm bc"><img class="lgi lgi-claude" src="data:image/png;base64,QUJD" alt="" draggable="false"><span class="tip">@x</span></span>';
+  const mk = (ok2) => { const box = { RELOG_LOGO: { claude: 'data:image/png;base64,QUJD', codex: 'data:image/svg+xml;base64,REVG' }, sheets: [], document: { adoptedStyleSheets: [] } };
+    box.CSSStyleSheet = ok2 ? class { replaceSync(t) { this.text = t; box.sheets.push(this); } } : class { constructor() { throw new Error('no'); } };
+    vm.createContext(box); vm.runInContext('const RELOG_LOGO = this.RELOG_LOGO; const document = this.document;\n' + ws.slice(a, b) + '\nthis.lgLite = lgLite; this.lgBgReady = lgBgReady;', box); return box; };
+  const B = mk(true); const out = B.lgLite(IMG); B.lgLite(IMG);
+  ok(out === '<span class="lg sm bc"><i class="lgi lgi-claude lgbg lgbg-claude" aria-hidden="true"></i><span class="tip">@x</span></span>', 'reason: lg_lite_swaps_img ' + out);
+  const N = mk(false); ok(N.lgLite(IMG) === IMG && N.document.adoptedStyleSheets.length === 0, 'reason: lg_lite_fallback_keeps_img');
+  ok(B.document.adoptedStyleSheets.length === 1 && B.sheets.length === 1 && B.sheets[0].text === '.lg .lgi.lgbg-claude{background-image:url("data:image/png;base64,QUJD")}\n.lg .lgi.lgbg-codex{background-image:url("data:image/svg+xml;base64,REVG")}', 'reason: lg_bg_one_sheet ' + JSON.stringify(B.sheets.map((x) => x.text)));
+  ok(ws.includes('const src = typeof RELOG_LOGO !== \'undefined\' && Object.prototype.hasOwnProperty.call(RELOG_LOGO, k) ? RELOG_LOGO[k] : \'\';') && ws.includes('if (src) return `<img class="lgi lgi-${k}" src="${src}" alt="" draggable="false">`;'), 'reason: lg_img_shape_matches_lite');
+  ok(ws.includes("LG = typeof logo === 'function' ? lgLite(logo("), 'reason: lg_lite_wired_seatwin');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+  ok(css.includes('.lg .lgi.lgbg{background-position:center;background-size:contain;background-repeat:no-repeat;background-origin:content-box;background-clip:content-box}'), 'reason: lg_bg_css_like_img');
+}
 // 5b560 q_7d4c4f073b44b769(Andy 12-07 同意):席的對話窗收合——它說的每一段是一張卡,最新一段展開、舊的收;席在跑時全收,只留「在跑」那一列;
 // 「最新」在全部列上判(只畫 200 列之前);點開的舊段留著開,新一段進來前一段收回
 {
