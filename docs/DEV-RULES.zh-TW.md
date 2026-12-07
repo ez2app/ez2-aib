@@ -7,7 +7,7 @@
 - 🔒 **機器擋**:編譯不過、檢查變紅，或 GitHub 不讓合。會寫出是哪個檢查。
 - 👀 **審查擋**:要靠審查的人抓。審查時寫出核過的條號(例如「R12 核過」)。
 
-條號固定。新規定往後加;不再適用的標「已廢」,不重排。改這份檔走 PR + 審查;改安全一節(R24–R33)另要安全審查。
+條號固定。新規定往後加;不再適用的標「已廢」,不重排。改這份檔走 PR + 審查;改安全一節(R24–R34)另要安全審查。
 新的架構決定(ADR)或維護者新定的規定，在同一張 PR 補進來。
 
 英文版為正本。
@@ -15,8 +15,8 @@
 ## 1. 語言與工具
 
 - **R1** 🔒 **只寫 Rust,不新增 Python。**新增或修改 `*.py`、`*.pyw`、`*.pyi` 會被 `aib-xtask no-new-python` 擋
-  (workflow 的「no new Python」步驟)。既有的 Python 測試與工具凍結在
-  [`docs/policy/python-exceptions.txt`](policy/python-exceptions.txt):只准修、刪，不准擴充;改寫成 Rust 後移除。
+  (workflow 的「no new Python」步驟)。既有的 Python 測試與工具只准刪;要改，得先把核准的 path + blob
+  合進 [`docs/policy/python-exceptions.txt`](policy/python-exceptions.txt),否則一律被擋。改寫成 Rust 後刪掉。
   網頁(HTML / JS / CSS)不受此限。
 - **R2** 🔒(Rust)/ 👀(網頁)**不准自己寫定時等待。**Rust 的 sleep、interval、timeout 一律走 `aibd::timers` 登記
   名字、週期、最長存活;`clippy.toml` 的 `disallowed-methods` 擋直接呼叫，登記表要跟
@@ -44,7 +44,9 @@
 - **R14** 內建頁面在 `apps/web/dist`,編進 aibd。用戶網頁資料夾裡的頁面是另一條路、信任較低，只用公開的 `/api/v1`;
   這個 API 只加不改不刪;頁面看 `capabilities` 決定顯示什麼，遇到不認得的值要撐得住。(ADR 0009)
 - **R15** 瀏覽器端：有變才重畫、一個帳號一條串流、分頁藏起來就少做。(ADR 0006)
-- **R16** macOS 與 Windows 都支援(PTY / ConPTY)。(ADR 0007)
+- **R16** 🔒(macOS、Windows)/ 👀(Linux)**每支程式都要能在 macOS 與 Windows 跑，並保持 Linux 相容。**
+  macOS、Windows 是必要檢查(`rust (macos-latest)`、`rust (windows-latest)`);終端用 PTY / ConPTY(ADR 0007)。
+  平台相關的碼放在 `cfg` 後面、三個平台都有分支，不能不小心只有 Mac。主機端跑在 Linux;Linux 的整體編譯還不是必要檢查。
 
 ## 4. 做事流程(👀)
 
@@ -89,6 +91,7 @@
 - **R32** 個人資料(照片、名字、草稿)只留在用戶電腦：不進日誌、不送出去，除非那條路通過安全審查。
 - **R33** 改正在跑的常駐程式或主機，一律走審過、簽過的變更腳本，由本人執行並確認;AI 席不執行。席不使用本人的 ssh-agent
   或私鑰。連任何 ssh 別名前先用 `ssh -G` 核真實主機。審查的人自己從檔案重算雜湊、指紋、參數，不照送件人的數字放行。
+- **R34** 權限比 AI 席高的 git,不在 AI 席寫得到的資料夾裡跑(那個資料夾的 git 設定和 hook 會執行程式)。
 
 ## 7. 預定改成機器擋的
 
@@ -98,3 +101,4 @@
 2. 頁面 JS 計時器登記表;表外的 `setInterval` / 迴圈 `setTimeout` 就紅(R2)。
 3. 新增行掃主機代號、IP 字面值、金鑰樣式，例外要登記(R28)。
 4. `aib-xtask aibd-spawn` 放進 CI(R3)。
+5. Linux 的整體編譯與測試列為必要檢查(R16)。

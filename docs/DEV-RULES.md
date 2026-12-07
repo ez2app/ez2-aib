@@ -8,15 +8,15 @@ One page with the rules that apply to every change in this repository. Each rule
 - 👀 **review** — a reviewer has to catch it. Reviews cite rule numbers (for example "R12 checked").
 
 Rule numbers are fixed. New rules are appended; a rule that no longer applies is marked *retired*, never
-renumbered. Changes to this file go through a pull request and review; changes to the security section (R24–R33)
+renumbered. Changes to this file go through a pull request and review; changes to the security section (R24–R34)
 also need a security review. A new ADR or a new maintainer decision is added here in the same pull request.
 
 ## 1. Languages and tools
 
 - **R1** 🔒 **Rust only; no new Python.** Adding or changing `*.py`, `*.pyw` or `*.pyi` is refused by
-  `aib-xtask no-new-python` (workflow step "no new Python"). Existing Python tests and tools are frozen in
-  [`docs/policy/python-exceptions.txt`](policy/python-exceptions.txt): they may be fixed or deleted, not extended,
-  and are removed once rewritten in Rust. Web pages (HTML / JS / CSS) are not affected.
+  `aib-xtask no-new-python` (workflow step "no new Python"). Existing Python tests and tools may only be deleted: changing
+  one is refused unless an approved path + blob line is first merged into
+  [`docs/policy/python-exceptions.txt`](policy/python-exceptions.txt). Each is deleted once rewritten in Rust. Web pages (HTML / JS / CSS) are not affected.
 - **R2** 🔒 (Rust) / 👀 (web pages) **No home-made waiting.** In Rust every sleep, interval or timeout goes through
   `aibd::timers` with a name, a period and a lifetime; `clippy.toml` `disallowed-methods` refuses the raw calls and
   the registry must match [`docs/perf/timers.md`](perf/timers.md) (an aibd test). Web pages must not poll on a timer either
@@ -52,7 +52,10 @@ also need a security review. A new ADR or a new maintainer decision is added her
   separate, lower-trust path that uses only the public `/api/v1`; that API only grows (no renames, no removals);
   pages read `capabilities` and survive values they do not know. (ADR 0009)
 - **R15** In the browser: redraw only on change, one stream per account, do less when the tab is hidden. (ADR 0006)
-- **R16** macOS and Windows are both supported (PTY / ConPTY). (ADR 0007)
+- **R16** 🔒 (macOS, Windows) / 👀 (Linux) **Every program runs on macOS and Windows and stays Linux-compatible.**
+  macOS and Windows are required checks (`rust (macos-latest)`, `rust (windows-latest)`); terminals use PTY / ConPTY
+  (ADR 0007). Platform code sits behind `cfg` with all three branches; nothing is Mac-only by accident. The host side
+  runs on Linux; a workspace build on Linux is not a required check yet.
 
 ## 4. How work is done (👀)
 
@@ -112,6 +115,8 @@ also need a security review. A new ADR or a new maintainer decision is added her
   confirms; AI agents never run it. Agents never use the person's ssh-agent or private keys. Before connecting to
   any ssh alias, resolve the real host with `ssh -G`. Reviewers recompute hashes, fingerprints and parameters from
   the files themselves instead of trusting the numbers in the request.
+- **R34** Never run git in a folder an AI agent can write when the git process has more rights than the agent (git
+  config and hooks in that folder can run code).
 
 ## 7. Planned machine checks
 
@@ -121,3 +126,4 @@ These are 👀 today and are being turned into 🔒, in this order:
 2. A registry for page JS timers; a `setInterval` / looping `setTimeout` outside it is red (R2).
 3. Added lines are scanned for host codes, IP literals and key patterns, with a registered exception list (R28).
 4. `aib-xtask aibd-spawn` runs in CI (R3).
+5. A Linux workspace build and test joins the required checks (R16).
