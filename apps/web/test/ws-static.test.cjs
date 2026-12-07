@@ -4537,7 +4537,7 @@ lateChecks.push((async () => {
   ok((css.match(/\.updseen/g) || []).length === 3, 'reason: upd_seen_class_is_its_own');
   ok(ws.includes("document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });") && !/(pointerover|mouseover|focusin)[^\n]*updOnBrand/.test(ws) && !ws.includes("['pointerover'") && !/localStorage[^\n]*upd|upd[^\n]*localStorage/i.test(ws.slice(ws.indexOf('const UPD_URL'), ws.indexOf('const VER_NOW'))), 'reason: upd_seen_wired_without_browser_storage');
   ok(ws.includes("document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });") && css.includes('.brandt.hasnew:hover .ucard,.brandt.hasnew.hold .ucard,'), 'reason: upd_held_card_is_shown_and_released');
-  ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;") && ws.includes("update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true]") && ws.includes("if (typeof updKey === 'function' && updKey(e)) e.preventDefault();") && ws.includes('render(); updFocus();') && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
+  ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF);") && ws.includes("update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true]") && ws.includes("if (typeof updKey === 'function' && updKey(e)) e.preventDefault();") && ws.includes('render(); updFocus();') && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
 }
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
 // 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出
@@ -6420,6 +6420,108 @@ const shortcutChecks = (async () => {
   ok(line !== '' && sb.S.seatCtl.a === true && !sb.S.seatCtl.b && !sb.S.seatCtl.c, 'reason: ctl_dgrs_marked ' + JSON.stringify(sb.S.seatCtl));
   ok(ws.includes("(S.seatCtl && S.seatCtl[s.seat_id] ? ' · ctl 開的(沒經你本人驗證)' : '')"), 'reason: ctl_dgrs_tip');
 }
+// fc7f9 12-07(Andy:Firefox + 嘸蝦米打快就出英字):render 時有焦點的輸入框沿用原節點(不換、不重新 focus)
+{
+  const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
+  const fkTypes = (ws.match(/  const FK_TYPES = (\/[^\n]*\/i);/) || [])[1] || '/x/';
+  // 小型假 DOM:只做 fkTake / fkSet 用到的部分;innerHTML 用最簡單的標籤解析(測試字串自己寫，不含 > 在屬性裡)
+  const VOID = new Set(['INPUT', 'BR', 'IMG']);
+  let connectedRoot = null;
+  class El {
+    constructor(tag) { this.tagName = tag.toUpperCase(); this.attributes = []; this.childNodes = []; this.parentElement = null; this.value = ''; this.type = ''; this.style = { setProperty: (k, v) => { this.style[k] = v; } }; }
+    get id() { return this.getAttribute('id') || ''; }
+    hasAttribute(n) { return this.attributes.some((a) => a.name === n); }
+    getAttribute(n) { const a = this.attributes.find((x) => x.name === n); return a ? a.value : null; }
+    setAttribute(n, v) { const a = this.attributes.find((x) => x.name === n); if (a) a.value = String(v); else this.attributes.push({ name: n, value: String(v) }); if (n === 'type') this.type = String(v); }
+    removeAttribute(n) { this.attributes = this.attributes.filter((a) => a.name !== n); }
+    remove() { if (this.parentElement) { const p = this.parentElement; p.childNodes = p.childNodes.filter((c) => c !== this); this.parentElement = null; this.removedOnce = true; } }
+    insertBefore(c, ref) { c.remove(); const i = this.childNodes.indexOf(ref); this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, c); c.parentElement = this; return c; }
+    appendChild(c) { return this.insertBefore(c, null); }
+    contains(x) { for (let c = x; c; c = c.parentElement) if (c === this) return true; return false; }
+    get isConnected() { return !!connectedRoot && connectedRoot.contains(this); }
+    all() { const out = []; const walk = (n) => { for (const c of n.childNodes) { out.push(c); walk(c); } }; walk(this); return out; }
+    querySelectorAll(tag) { return this.all().filter((n) => n.tagName === String(tag).toUpperCase()); }
+    set innerHTML(h) { for (const c of [...this.childNodes]) c.remove(); this.replaced = (this.replaced || 0) + 1; const st = [this]; const re = /<(\/?)([a-z]+)([^>]*)>|([^<]+)/gi; let m;
+      while ((m = re.exec(h))) {
+        if (m[4]) { if (m[4].trim()) { const t = new El('#text'); t.text = m[4]; st[st.length - 1].appendChild(t); if (st[st.length - 1].tagName === 'TEXTAREA') st[st.length - 1].value = m[4]; } continue; }
+        if (m[1]) { st.pop(); continue; }
+        const e = new El(m[2]); for (const a of m[3].matchAll(/([\w-]+)="([^"]*)"/g)) e.setAttribute(a[1], a[2]);
+        if (e.tagName === 'INPUT') e.value = e.getAttribute('value') || '';
+        st[st.length - 1].appendChild(e); if (!VOID.has(e.tagName)) st.push(e);
+      } }
+    get html() { return this.childNodes.map((c) => c.tagName === '#TEXT' ? c.text : '<' + c.tagName.toLowerCase() + c.attributes.map((a) => ' ' + a.name + '="' + a.value + '"').join('') + '>' + (VOID.has(c.tagName) ? '' : c.html + '</' + c.tagName.toLowerCase() + '>')).join(''); }
+  }
+  const doc = { activeElement: null, createElement: (t) => new El(t) };
+  const ctx = vm.createContext({ document: doc, applySty: (o) => { const v = o.getAttribute('data-sty'); if (v == null) return; o.removeAttribute('data-sty'); o.stySet = v; } });
+  vm.runInContext('const FK_TYPES = ' + fkTypes + ';' + fnSrc('fkKey') + fnSrc('fkTake') + fnSrc('fkSync') + fnSrc('fkSet') + '\nthis.F = { fkKey, fkTake, fkSync, fkSet };', ctx);
+  const F = ctx.F;
+  ok(typeof F.fkTake === 'function' && typeof F.fkSet === 'function' && typeof F.fkSync === 'function', 'reason: fk_fns_missing');
+  const page = (h) => { const root = new El('div'); root.setAttribute('id', 'app'); connectedRoot = root; root.innerHTML = h; root.replaced = 0; return root; };
+  const OLD = '<div class="up"><p>舊</p><div class="ctr" data-sty="height:10px"><textarea id="inp" placeholder="打字"></textarea><span>尾</span></div></div><b>下</b>';
+  const NEW = '<i>新頂</i><div class="up"><p>新</p><div class="ctr2" data-sty="height:20px"><em>前</em><textarea id="inp" placeholder="新提示" maxlength="9">ni</textarea><span>尾2</span></div></div><b>下2</b>';
+  // 1. 同一個節點留著：值、組字(這裡用 value 代表)不動;祖先只換屬性;兄弟整批換新、順序照新畫面
+  {
+    const root = page(OLD), box = root.querySelectorAll('textarea')[0]; box.value = 'ni'; doc.activeElement = box;
+    const Fk = F.fkTake(root), kept = F.fkSet(root, NEW, Fk);
+    const now = root.querySelectorAll('textarea')[0];
+    ok(kept === true && now === box && box.value === 'ni' && !box.removedOnce && root.replaced === 0, 'reason: fk_keep_same_node ' + JSON.stringify({ kept, same: now === box, v: box.value, rm: !!box.removedOnce, rp: root.replaced }));
+    ok(root.html === '<i>新頂</i><div class="up"><p>新</p><div class="ctr2"><em>前</em><textarea id="inp" placeholder="新提示" maxlength="9"></textarea><span>尾2</span></div></div><b>下2</b>', 'reason: fk_tree_matches_new ' + root.html);
+    const ctr = box.parentElement;
+    ok(ctr.stySet === 'height:20px' && !ctr.hasAttribute('data-sty'), 'reason: fk_kept_ancestor_sty ' + ctr.stySet);
+  }
+  // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
+  {
+    const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
+    F.fkSet(root, '<form><input id="q" data-k="1" value="abc" class="b"></form>', F.fkTake(root));
+    ok(root.querySelectorAll('input')[0] === box && box.getAttribute('class') === 'b' && !box.hasAttribute('disabled') && box.getAttribute('value') === '舊' && box.value === 'abc', 'reason: fk_attrs_synced ' + JSON.stringify(box.attributes));
+  }
+  // 2b. 鍵含 data-*:兩個回答框，焦點在第二個;新畫面順序換了仍留對的那個
+  {
+    const root = page('<div><textarea data-ansfor="c1"></textarea></div><div><textarea data-ansfor="c2"></textarea></div>'), box = root.querySelectorAll('textarea')[1]; box.value = '答'; doc.activeElement = box;
+    const kept = F.fkSet(root, '<div><textarea data-ansfor="c2">答</textarea></div><div><textarea data-ansfor="c1"></textarea></div>', F.fkTake(root));
+    ok(kept === true && root.querySelectorAll('textarea')[0] === box && box.value === '答', 'reason: fk_key_uses_data_attrs ' + JSON.stringify({ kept, i: root.querySelectorAll('textarea').indexOf(box) }));
+  }
+  // 2c. 程式改了框裡該放的字(送出後清空、按 @ 插名字)⇒ 照舊換新框，新字才進得來;打字中(草稿 = 框裡的字)照留
+  {
+    const root = page('<div><textarea id="inp">打到一半</textarea></div>'), box = root.querySelectorAll('textarea')[0]; doc.activeElement = box;
+    const kept = F.fkSet(root, '<div><textarea id="inp"></textarea></div>', F.fkTake(root));
+    const now = root.querySelectorAll('textarea')[0];
+    ok(kept === false && now !== box && now.value === '', 'reason: fk_app_changed_value_falls_back ' + JSON.stringify({ kept, v: now.value }));
+    const root2 = page('<div><textarea id="inp">你好</textarea></div>'), box2 = root2.querySelectorAll('textarea')[0]; doc.activeElement = box2;
+    ok(F.fkSet(root2, '<div><textarea id="inp">你好</textarea></div>', F.fkTake(root2)) === true && root2.querySelectorAll('textarea')[0] === box2, 'reason: fk_same_draft_kept');
+  }
+  // 3. 退回整塊換：同鍵兩個、祖先層數 / 標籤對不上、新畫面沒有、框已不在頁面
+  const fallback = (oldH, newH, label, pre) => {
+    const root = page(oldH), box = root.querySelectorAll('textarea')[0]; doc.activeElement = box; const Fk = F.fkTake(root); if (pre) pre(box);
+    const kept = F.fkSet(root, newH, Fk);
+    ok(kept === false && root.replaced === 1 && root.querySelectorAll('textarea')[0] !== box, 'reason: ' + label + ' ' + JSON.stringify({ kept, rp: root.replaced }));
+  };
+  fallback('<div><textarea data-ansfor="c1"></textarea></div>', '<div><textarea data-ansfor="c1"></textarea></div><div><textarea data-ansfor="c1"></textarea></div>', 'fk_ambiguous_falls_back');
+  fallback('<div><textarea id="inp"></textarea></div>', '<section><textarea id="inp"></textarea></section>', 'fk_path_tag_mismatch_falls_back');
+  fallback('<div><textarea id="inp"></textarea></div>', '<div><div><textarea id="inp"></textarea></div></div>', 'fk_path_depth_mismatch_falls_back');
+  fallback('<div><textarea id="inp"></textarea></div>', '<div><textarea id="inp2"></textarea></div>', 'fk_gone_falls_back');
+  fallback('<div><textarea id="inp"></textarea></div>', '<div><textarea id="inp"></textarea></div>', 'fk_detached_falls_back', (b) => b.parentElement.remove());
+  // 4. 不留的情況：沒焦點、焦點不在 root、勾選框、沒有任何鍵的框
+  {
+    const root = page('<div><textarea id="inp"></textarea><input type="checkbox" id="cb"><input class="x"></div>');
+    doc.activeElement = null; const a = F.fkTake(root);
+    doc.activeElement = new El('textarea'); const b = F.fkTake(root);
+    doc.activeElement = root.querySelectorAll('input')[0]; const c = F.fkTake(root);
+    doc.activeElement = root.querySelectorAll('input')[1]; const d = F.fkTake(root);
+    doc.activeElement = root.querySelectorAll('textarea')[0]; const e = F.fkTake(root);
+    ok(a === null && b === null && c === null && d === null && e && e.k === 'TEXTAREA|inp', 'reason: fk_take_only_keyed_text_boxes ' + JSON.stringify([a, b, c, d, e].map((x) => x && x.k)));
+  }
+  // 5. 接線：render 在 innerHTML 前拿、用 fkSet 換主畫面;留住時 7 處還焦點都不跑
+  {
+    const r0 = ws.indexOf('  function render() {'), r1 = ws.indexOf('\n  // ---------- 動作 ----------', r0), R = ws.slice(r0, r1);
+    const tAt = R.indexOf('    const fkF = fkTake(el);'), sAt = R.indexOf('    const fkKept = fkSet(el, `${pvBar()}'), gAt = R.indexOf('    if (!fkKept) {');
+    const tail = gAt > 0 ? R.slice(gAt) : '';
+    const restores = ['if (dwf)', 'if (arf)', 'if (ezf)', 'if (ghf)', 'if (focus)', 'if (sqF)', 'if (ansF)'];
+    const outside = restores.filter((s) => R.indexOf(s) >= 0 && (R.indexOf(s) < gAt || R.indexOf(s) > gAt + tail.indexOf('\n    }\n')));
+    ok(tAt > 0 && sAt > tAt && gAt > sAt && outside.length === 0 && /\.\.\.updDlgHtml\(\) : ''\}`, fkF\);|updDlgHtml\(\) : ''\}`, fkF\);/.test(R), 'reason: fk_render_wired ' + JSON.stringify({ tAt, sAt, gAt, outside }));
+    ok(!/\n    el\.innerHTML = `\$\{pvBar\(\)\}\$\{aqGone\(\)\}/.test(R), 'reason: fk_render_plain_innerhtml_back');
+  }
+}
 // fc7f9 12-07(Andy 13:1x「我向下拉，畫面會一直向上跳回」):render 整頁重建後，區內捲軸還原、還焦點不捲整頁
 {
   const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
@@ -6455,7 +6557,7 @@ const shortcutChecks = (async () => {
   ok(scrollers.length >= 20 && miss.length === 0, 'reason: sc_css_not_listed ' + miss.join(','));
   // 4. 接線:render 在 innerHTML 前記、apRestore 後還原;還焦點那段沒有會捲整頁的 .focus()
   const r0 = ws.indexOf('  function render() {'), r1 = ws.indexOf('\n  // ---------- 動作 ----------', r0), R = ws.slice(r0, r1);
-  const kAt = R.indexOf('    const scK = scKeep(el);'), hAt = R.indexOf('    el.innerHTML = `${pvBar()}${aqGone()}'), rAt = R.indexOf('    queueMicrotask(() => scRestore(el, scK));');
+  const kAt = R.indexOf('    const scK = scKeep(el);'), hAt = R.indexOf('    const fkKept = fkSet(el, `${pvBar()}${aqGone()}'), rAt = R.indexOf('    queueMicrotask(() => scRestore(el, scK));');
   ok(kAt > 0 && hAt > kAt && rAt > hAt && rAt > R.indexOf('    apRestore(el, apK);'), 'reason: sc_render_not_wired ' + [kAt, hAt, rAt].join(','));
   const tail = R.slice(R.indexOf('    if (dwf) {'));
   ok(tail.length > 200 && !/\.focus\(\)/.test(tail) && (tail.match(/focusStay\(/g) || []).length === 7, 'reason: render_focus_scrolls_page');

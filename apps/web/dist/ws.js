@@ -8674,6 +8674,42 @@
     for (const [q, i, t, l, n] of k) { const xs = root.querySelectorAll(q); if (xs.length !== n) continue; const x = xs[i]; if (x && !x.scrollTop && !x.scrollLeft) { x.scrollTop = t; x.scrollLeft = l; } } // aeb5c L1:同一類區的個數變了就不寫回(寧可歸 0,不套到別的區);重畫後已被別處捲過(送出後捲到最新等)就不蓋
   }
   function focusStay(x) { if (!x) return; try { x.focus({ preventScroll: true }); } catch (e) { x.focus(); } }
+  // fc7f9 12-07(Andy:Firefox + 嘸蝦米打快就出英字，放慢才正常;9ad07 13:5x):重畫時有焦點的輸入框不換節點。
+  // 輸入法手上還有沒選完的字時，框被換掉或重新 focus,Firefox 會把那幾個字母直接上字;imeHold 只擋得住 compositionstart 之後，
+  // 擋不住「按鍵已在輸入法、頁面還沒收到組字」那一瞬。改成:新畫面先在頁外排好，從 root 到那個框的每一層祖先都留著原節點
+  // (只換屬性),其他兄弟整批換新;框本身不離開頁面、不重新 focus、不設選取範圍，值與組字原封不動。
+  // 鍵 = 標籤 + id + 全部 data-*;新畫面找不到、找到兩個以上、或祖先那條路的層數 / 標籤對不上、
+  // 或新畫面要放的字跟框裡現有的字不同(送出後清空、按 @ 插名字、放回沒送出的信：程式改了草稿，要新框帶進來) ⇒ 照舊整塊換(後面 focusStay 補焦點)。
+  const FK_TYPES = /^(checkbox|radio|file|button|submit|reset|range|color|image|hidden)$/i;
+  function fkKey(x) { const a = [x.tagName, x.id || '']; for (const at of x.attributes) if (at.name.slice(0, 5) === 'data-') a.push(at.name + '=' + at.value); return a.join('|'); }
+  function fkTake(root) {
+    const x = typeof document !== 'undefined' ? document.activeElement : null;
+    if (!x || !root || !root.contains || x === root || !root.contains(x) || !/^(INPUT|TEXTAREA)$/.test(x.tagName) || FK_TYPES.test(x.type || '')) return null;
+    const k = fkKey(x); return k === x.tagName + '|' ? null : { x, k };
+  }
+  function fkSync(o, n, isBox) {
+    for (const at of [...o.attributes]) if (!n.hasAttribute(at.name) && !(isBox && at.name === 'value')) o.removeAttribute(at.name);
+    for (const at of [...n.attributes]) if (!(isBox && at.name === 'value') && o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
+    if (o.hasAttribute('data-sty')) applySty(o); // 留下的節點不是新加進頁面的，MutationObserver 不會幫它套
+  }
+  function fkSet(root, html, F) {
+    if (!F || !F.x.isConnected || !root.contains(F.x)) { root.innerHTML = html; return false; }
+    const tmp = document.createElement(root.tagName); tmp.innerHTML = html;
+    const hits = [...tmp.querySelectorAll(F.x.tagName)].filter((n) => fkKey(n) === F.k);
+    const up = (n, top) => { const p = []; for (let c = n; c && c !== top; c = c.parentElement) p.unshift(c); return p; };
+    const po = up(F.x, root), pn = hits.length === 1 ? up(hits[0], tmp) : null;
+    if (!pn || pn.length !== po.length || pn.some((n, i) => n.tagName !== po[i].tagName) || hits[0].value !== F.x.value) { root.innerHTML = html; return false; }
+    let op = root, np = tmp;
+    for (let i = 0; i < po.length; i++) {
+      const keep = po[i], nw = pn[i];
+      for (const c of [...op.childNodes]) if (c !== keep) c.remove(); // 留下這一層的祖先，其他拿掉(框沒離開頁面，焦點不動)
+      let before = true;
+      for (const c of [...np.childNodes]) { if (c === nw) { before = false; continue; } if (before) op.insertBefore(c, keep); else op.appendChild(c); }
+      fkSync(keep, nw, i === po.length - 1);
+      op = keep; np = nw;
+    }
+    return true;
+  }
   // S1b 5:模式對照表(示意 cmpTable):每種模式能做什麼,選中那一欄整欄亮、表頭可以點來選
   const AP_PERMS = [['chat', '對話、叫別席'], ['code', '寫程式'], ['own', '讀寫自己資料夾的檔'], ['cmd', '跑名單內的指令'], ['persona', '寫回人格'], ['brain', '更新第二大腦'], ['any', '讀寫資料夾外的檔'], ['anycmd', '跑任何指令'], ['net', '自己連外網⁶'], ['push', '推送 / 開 PR'], ['host', '連主機']];
   const AP_LEVEL = { host: { chat: 1, host: 1, persona: 'p' }, safe: { chat: 1, persona: 'p', net: 'n' }, work: { chat: 1, code: 1, own: 1, cmd: 1, persona: 'p', brain: 't', net: 'n' }, dgrs: { chat: 1, code: 1, own: 1, cmd: 1, persona: 'p', brain: 1, any: 1, anycmd: 1, net: 1, push: 1 } };
@@ -11744,6 +11780,7 @@
     pairShown = '';
     const apK = apKeep(el); // S1b 2
     const scK = scKeep(el); // fc7f9 12-07:區內捲軸重畫後還原
+    const fkF = fkTake(el); // fc7f9 12-07:有焦點的輸入框不換節點(打中文出英字)
     const keepScroll = (() => { const t = document.getElementById('tl'); return t ? { top: t.scrollTop, atEnd: t.scrollTop + t.clientHeight >= t.scrollHeight - 30 } : null; })();
     const inp = document.getElementById('inp');
     const focus = inp && document.activeElement === inp ? { a: inp.selectionStart, b: inp.selectionEnd } : null;
@@ -11793,9 +11830,9 @@
         ${ctrPanel}
         <div class="rcol"><button type="button" class="col-rail rcol-rail" data-rmin="0" title="展開事件欄" aria-label="展開事件欄"><span class="lcol-rico">◀</span><span class="lcol-rtxt">事件</span>${(() => { const tot = EV_CLS.reduce((a, k) => a + evCount(k, evByCls()), 0); return tot ? `<span class="rail-cnt">${tot}</span>` : ''; })()}</button><div class="box rcol-body">${slotsHtml()}</div></div>
       </div>`;
-    el.innerHTML = `${pvBar()}${aqGone()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
+    const fkKept = fkSet(el, `${pvBar()}${aqGone()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
-      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;
+      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF);
     const t = document.getElementById('tl');
     if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? t.scrollHeight : keepScroll.top;
     apRestore(el, apK); // S1b 2
@@ -11803,6 +11840,7 @@
     if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); } // 開頁播一輪(不能播就算了,下次回到前景再看時間)
     heatMount(); // 即時熱度:常駐節點放回位子
     ctPaint(el);
+    if (!fkKept) { // 節點留著就不再 focus、不設選取範圍(Firefox 會把組字中的字母上字)
     if (dwf) { const di = document.querySelector('[data-drvwhy]'); if (di) { focusStay(di); try { di.setSelectionRange(dwf.a, dwf.b); } catch (e) { /* 舊瀏覽器 */ } } }
     if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { focusStay(ri); try { ri.setSelectionRange(arf.a, arf.b); } catch (e) { /* 不給設就算了 */ } } }
     if (ezf) { const zi = document.querySelector('[data-ezf]'); if (zi) { focusStay(zi); try { zi.setSelectionRange(ezf.a, ezf.b); } catch (e) { /* 不給設就算了 */ } } }
@@ -11810,6 +11848,7 @@
     if (focus) { const i = document.getElementById('inp'); if (i) { focusStay(i); i.setSelectionRange(focus.a, focus.b); } }
     if (sqF) { const i = document.getElementById('sq'); if (i) { focusStay(i); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
     if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card); if (i) { focusStay(i); i.setSelectionRange(ansF.a, ansF.a); } }
+    }
   }
 
   // ---------- 動作 ----------
