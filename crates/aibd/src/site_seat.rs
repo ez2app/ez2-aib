@@ -1248,13 +1248,7 @@ fn push_call(
         }
     };
     // a push ends in Applied, an undo in Undone (either may fail): never the other's shape
-    let fits = match (&done, ask) {
-        (sp::Done::Failed(_) | sp::Done::NeedsRecovery(_), _) => true,
-        (sp::Done::Applied { .. }, Ask::Push { .. }) => true,
-        (sp::Done::Undone { .. }, Ask::PushUndo { .. }) => true,
-        (sp::Done::Applied { .. } | sp::Done::Undone { .. }, _) => false,
-    };
-    if !fits {
+    if !fits(&done, ask) {
         return Err("push_answer_unreadable");
     }
     let answer = match &done {
@@ -1305,6 +1299,18 @@ fn push_call(
         at: now(),
     });
     Ok(out)
+}
+
+/// A push ends in Applied, an undo in Undone for the very push asked (aeb5c #944 L2); either may
+/// fail. Never the other's shape.
+fn fits(done: &crate::site_push::Done, ask: &Ask) -> bool {
+    use crate::site_push::Done;
+    match (done, ask) {
+        (Done::Failed(_) | Done::NeedsRecovery(_), _) => true,
+        (Done::Applied { .. }, Ask::Push { .. }) => true,
+        (Done::Undone { push_id, .. }, Ask::PushUndo { push_id: asked, .. }) => push_id == asked,
+        (Done::Applied { .. } | Done::Undone { .. }, _) => false,
+    }
 }
 
 fn refuse(status: axum::http::StatusCode, code: &str) -> axum::response::Response {
@@ -1657,6 +1663,44 @@ mod tests {
     /// A push's answer keeps only its named fields; a list keeps rows with a well-formed id.
     #[test]
     fn push_answers_are_narrowed() {
+        // the answer's shape is the ask's, and an undo names the push asked (aeb5c #944 L2)
+        {
+            use crate::site_push::Done;
+            let id = "0123456789abcdef0123456789abcdef";
+            let undo = |push_id: &str| Done::Undone {
+                push_id: push_id.into(),
+                removed: 1,
+                put_back: 0,
+                reloaded: false,
+            };
+            let push = Done::Applied {
+                push_id: id.into(),
+                existed: false,
+                active: false,
+                added: 1,
+                replaced: 0,
+                removed: 0,
+                kept: 0,
+                restored: false,
+            };
+            let ua = parse(&json!({"type": PUSH_UNDO, "site": "s-a1", "push_id": id})).unwrap();
+            let pa = parse(
+                &json!({"type": PUSH, "site": "s-a1", "kind": "plugin", "slug": "jn-shop", "dir": "x"}),
+            )
+            .unwrap();
+            assert!(fits(&undo(id), &ua), "reason: undo_fits");
+            assert!(
+                !fits(&undo("fedcba9876543210fedcba9876543210"), &ua),
+                "reason: undo_other_push"
+            );
+            assert!(!fits(&undo(id), &pa), "reason: undo_for_push");
+            assert!(fits(&push, &pa), "reason: push_fits");
+            assert!(!fits(&push, &ua), "reason: push_for_undo");
+            assert!(fits(
+                &Done::NeedsRecovery("push_undo_extra_files".into()),
+                &ua
+            ));
+        }
         let hide = ["eu-host-name"];
         let p = parse(
             &json!({"type": PUSH, "site": "s-a1", "kind": "plugin", "slug": "jn-shop", "dir": "x"}),
@@ -1672,6 +1716,18 @@ mod tests {
         assert!(s.get("ct").is_none(), "reason: push_extra_field");
         assert_eq!(s["check"], "ok");
         assert_eq!(s["reload"], "not_ready", "reason: push_reload_kept");
+        let u = parse(&json!({"type": PUSH_UNDO, "site": "s-a1", "push_id": "0123456789abcdef0123456789abcdef"})).unwrap();
+        let s = shown(
+            &u,
+            &json!({"done": true, "site": "s-a1", "push_id": "0123456789abcdef0123456789abcdef",
+                "check": "undone", "files": {"removed": 1, "put_back": 2}}),
+            &hide,
+        );
+        assert_eq!(
+            s["files"],
+            json!({"removed": 1, "put_back": 2}),
+            "reason: undo_files_kept"
+        );
         let pl = parse(&json!({"type": PUSH_LIST, "site": "s-a1"})).unwrap();
         let s = shown(
             &pl,

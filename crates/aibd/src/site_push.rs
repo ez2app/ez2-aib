@@ -696,6 +696,12 @@ mod tests {
         for code in ["push_restore_failed", "push_undo_extra_files"] {
             assert_eq!(nr(code), Ok(Some(Done::NeedsRecovery(code.into()))));
         }
+        // an undo of another site is not this one's
+        assert_eq!(
+            parse_status(&crate::ez2_host::clean(undo.as_bytes()), "zzzzzzzz"),
+            Err(BAD),
+            "reason: undo_other_site"
+        );
         // an undo is `check undone` only; a push never is
         assert_eq!(status(&undo.replace("check undone", "check ok")), Err(BAD));
         assert_eq!(status(&push.replace("check ok", "check undone")), Err(BAD));

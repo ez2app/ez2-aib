@@ -1646,7 +1646,9 @@ pub(crate) fn gate_put(
         &cert_file(data, &row.id),
         command,
     )?;
-    if !take_turn(&row.id, std::time::Instant::now()) {
+    // one call a second per card, as gate_read (its own line: knives-ctlread CR4 anchors there)
+    let at = std::time::Instant::now();
+    if !take_turn(&row.id, at) {
         return Err("ez2_too_fast");
     }
     let ran = crate::site_seat::run(&ssh, &args, Some(body), secs).ok_or("ez2_timeout")?;

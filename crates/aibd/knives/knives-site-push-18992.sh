@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SPK1-SPK17 (乙, DESIGN-site-push-aibd-18992-1208 r0; IFACE-site-push-host-aibd-001c4-1208 r1): a
+# SPK1-SPK20 (乙, DESIGN-site-push-aibd-18992-1208 r0; IFACE-site-push-host-aibd-001c4-1208 r1): a
 # 管理網站 seat's push goes put -> plan -> stage-push-apply through the owner card's gate. aibd
 # applies only a stage, unsigned plan for exactly what it asked (site, kind, slug, sha, bytes,
 # push_id); a put answer must name the sha / size sent; no mu-plugin; no push line on the
@@ -84,4 +84,16 @@ kf status-push-undo-succeeded.txt 'reload ok' '' \
 ks '                "reload",' \
    '                "reloaD",' \
    push_answers_are_narrowed
-echo "KNIVES-OK site-push 17"
+# SPK18 an undo answer for another site is taken (aeb5c #944 L1)
+kp '            if v[1] != site || !id_ok(v[2]) || v[6] != "undone" {' \
+   '            if (v[1] != site && false) || !id_ok(v[2]) || v[6] != "undone" {' \
+   the_host_s_push_and_undo_results_are_read_as_they_are
+# SPK19 the old folder's files put back do not reach the AI (aeb5c #944 L1)
+ks '                for k in ["added", "replaced", "removed", "kept", "put_back"] {' \
+   '                for k in ["added", "replaced", "removed", "kept"] {' \
+   push_answers_are_narrowed
+# SPK20 an undo's answer for another push is taken (aeb5c #944 L1 / L2)
+ks '        (Done::Undone { push_id, .. }, Ask::PushUndo { push_id: asked, .. }) => push_id == asked,' \
+   '        (Done::Undone { push_id, .. }, Ask::PushUndo { push_id: asked, .. }) => push_id == asked || true,' \
+   push_answers_are_narrowed
+echo "KNIVES-OK site-push 20"

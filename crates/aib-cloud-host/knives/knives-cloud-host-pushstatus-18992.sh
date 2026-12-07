@@ -18,8 +18,7 @@ k site_operation_dispatch.rs '                    ["check", v] if push => matche
   site_operation_dispatch::tests::answers_are_the_shared_fixtures_aibd_reads
 # PS3 push lines pass on any result
 k site_operation_dispatch.rs '                    .any(|l| matches!(l, "action push" | "action push-undo"));' \
-  '                    .any(|l| matches!(l, "action push" | "action push-undo"))
-                || true;' \
+  '                    .any(|l| matches!(l, "action push" | "action push-undo")) || true;' \
   site_operation_dispatch::tests::push_lines_pass_for_a_push_result_only
 # PS4 a file count out of its grammar passes
 k site_operation_dispatch.rs '                        (1..=10).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit())' \
