@@ -6446,6 +6446,8 @@ const shortcutChecks = (async () => {
   box.tl = { scrollTop: 900, clientHeight: 100, scrollHeight: 1000 };
   const h5 = box.tlCap('seat:c', hs(1000)); box.tlMore('seat:c'); const h6 = box.tlCap('seat:c', hs(1000));
   ok(shown(h5) === 200 && shown(h6) === 400 && h6.includes('<p>600</p>') && !h6.includes('<p>599</p>'), 'reason: tlmore_even_at_end ' + shown(h6));
+  // aeb5c REVIEW-longthread-b4da5a0ee8 M1:按過「看更早」只管下一次重畫;之後回到底部要縮回 200 列
+  const h7 = box.tlCap('seat:c', hs(1001)); ok(shown(h7) === 200 && h7.includes('<p>1000</p>'), 'reason: tlmore_then_bottom_back_to_cap ' + shown(h7));
   // 接線:席窗用它、換窗回到最近 TL_CAP 列、捲到頂自動補、點按鈕會補
   ok(ws.includes("tlCap('seat:' + s.seat_id, rows.map((r) => r.h))"), 'reason: tlcap_wired_seatwin');
   ok(/function setMode\(m\) \{ S\.tlWin = \{\};/.test(ws), 'reason: tlcap_reset_on_switch');
@@ -6460,8 +6462,11 @@ const shortcutChecks = (async () => {
   const e = ws.indexOf('\n  }\n', b) + 4;
   ok(a > 0 && b > a, 'reason: tparts_memo_missing');
   const box = { n: 0 }; vm.createContext(box);
-  vm.runInContext('const TP = { formatToParts: (d) => { this.n++; return [["year", "2026"], ["month", "12"], ["day", "07"], ["hour", "24"], ["minute", "05"], ["second", "09"]].map(([type, value]) => ({ type, value })); } };\n' + ws.slice(a, e) + '\nthis.tparts = tparts;', box);
+  vm.runInContext('const TP = { formatToParts: (d) => { this.n++; return [["year", "2026"], ["month", "12"], ["day", "07"], ["hour", "24"], ["minute", "05"], ["second", "09"]].map(([type, value]) => ({ type, value })); } };\n' + ws.slice(a, e) + '\nthis.tparts = tparts; this.memo = TP_MEMO;', box);
   const x = box.tparts(1765000000000), y = box.tparts(1765000000000);
   ok(x === y && box.n === 1 && x.h === '00' && x.s === '09' && box.tparts(NaN) === null && box.tparts(1765000000001) !== x && box.n === 2, 'reason: tparts_memo ' + box.n);
+  // aeb5c L1:每列都拿 Date.now() 來比,每毫秒一個新鍵 ⇒ 記的筆數要有上限
+  for (let i = 0; i < 12000; i++) box.tparts(1765000000000 + 1000 * i);
+  ok(box.memo.size <= 5001, 'reason: tparts_memo_bounded ' + box.memo.size);
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

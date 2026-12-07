@@ -27,3 +27,7 @@ kf ws.js '!keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top;' '!keepScroll 
 kf ws.js '    if (k === k) { const c = TP_MEMO.get(k); if (c) return c;' '    if (k === k) { const c = null; if (c) return c;'
 # L10 貼底時按「看更早」沒補(下一次重畫當成貼底又縮回去)
 kf ws.js '(!atEnd || st.hold) && st.pin' '!atEnd && st.pin'
+# L11 「看更早」的 hold 不放掉(回到底部不縮回 200 列;aeb5c REVIEW-longthread-b4da5a0ee8 M1)
+kf ws.js '    st.hold = false;' ''
+# L12 時間記憶沒有上限(頁面開久了一直長;aeb5c L1)
+kf ws.js ' if (TP_MEMO.size > 5000) TP_MEMO.clear();' ''
