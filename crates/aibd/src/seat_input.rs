@@ -417,6 +417,21 @@ pub fn logged_act(kind: Option<&Value>) -> Option<&'static str> {
 }
 
 async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Response {
+    // dev-walk (design r1, afb95 r1 L2): a dev-test aibd answers only the acts of
+    // dev_walk::ALLOWED_ACTS, from any caller (a page, a seat, the start-up token)
+    if crate::dev_walk::active().is_some()
+        && body
+            .as_ref()
+            .and_then(|Json(b)| b.get("type"))
+            .and_then(Value::as_str)
+            .is_none_or(crate::dev_walk::refused_act)
+    {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "dev_test_refused",
+            "a dev-test aibd answers only the few acts a dev walk needs",
+        );
+    }
     let page = match c {
         Caller::Page(a) if a.confirmed => a,
         // S89-talk-1: a seat token only sends to another seat of its cabin (seat_send)

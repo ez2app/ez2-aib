@@ -166,6 +166,11 @@ jobs:
           printf '%s' "$sc" | jq -e 'type == "array" and ([.[] | select(.name == "web_live")] | length == 1 and .[0].web_live == "false")' >/dev/null \
             || { echo "::error::$NAME: web_live is not exactly false (a web-live DEV build, or selfcheck changed shape); not shipped"; exit 1; }
           echo "web_live: false"
+          # dev-walk (afb95 REVIEW-dev-walk-real-page-r0 M1): a build that takes AIBD_PAIRING=dev-test is
+          # never shipped; same fail-closed read as web_live
+          printf '%s' "$sc" | jq -e 'type == "array" and ([.[] | select(.name == "dev_walk")] | length == 1 and .[0].dev_walk == "false")' >/dev/null \
+            || { echo "::error::$NAME: dev_walk is not exactly false (a dev-walk DEV build, or selfcheck changed shape); not shipped"; exit 1; }
+          echo "dev_walk: false"
           # Windows: the starter aibd carries is the one shipped beside it (real, same SHA-256)
           if [ "$RUNNER_OS" = Windows ]; then
             want=$(sha256sum "dist/${STARTER}" | cut -d' ' -f1)

@@ -216,6 +216,9 @@ async fn health() -> Json<serde_json::Value> {
         "api_version": API_VERSION,
         // §20: this is a preview build run by another aibd (the page shows 預覽 · 非正式區)
         "preview": crate::preview::is_preview(),
+        // dev-walk (afb95 L4): a dev-test aibd says so; the page shows 開發測試 · 不是正式資料 from this
+        // word only (it cannot be turned off on the page)
+        "dev_test": crate::dev_walk::active().is_some(),
         "preview_name": crate::preview::preview_name(),
         "preview_id": crate::preview::preview_id(),
         // §23b (043dd a9405ae7): {version, behind, nag_secs, since} when a newer build waits

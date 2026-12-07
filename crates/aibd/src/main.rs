@@ -309,6 +309,28 @@ async fn run() -> ExitCode {
             "aibd is PID 1 with no init: what stopped seats leave behind is never reaped; start the container with --init"
         );
     }
+    // dev-walk (DESIGN-dev-walk-real-page-fc7f9-1207 r1, afb95 M1): before anything reads or writes
+    // a data folder, a dev-test start passes every check or stops here (a build without the
+    // dev-walk feature always stops)
+    if aibd::pairing::ConfirmChannel::from_env_value(std::env::var("AIBD_PAIRING").ok().as_deref())
+        == aibd::pairing::ConfirmChannel::DevTest
+    {
+        match aibd::dev_walk::start_check(
+            &aibd::dev_walk::Here,
+            aibd::dev_walk::BUILT,
+            cfg!(target_os = "macos"),
+        ) {
+            Ok(r) => {
+                aibd::dev_walk::set_active(&r.run);
+                tracing::warn!(run = %r.run.display(), "dev-test aibd: a development test with test data only; pairing is confirmed by the start-up token, not a person");
+            }
+            Err(r) => {
+                tracing::error!(code = r.code, "{}", r.line());
+                eprintln!("{}", r.line());
+                return ExitCode::from(2);
+            }
+        }
+    }
     let cfg = match Config::from_lookup(|k| std::env::var(k).ok(), platform::default_data_dir()) {
         Ok(c) => c,
         Err(e) => {
@@ -386,6 +408,7 @@ fn selfcheck(json: bool) -> ExitCode {
         std::env::consts::OS,
     ));
     rows.push(aibd::selfcheck::web_live_row(aibd::static_files::WEB_LIVE));
+    rows.push(aibd::selfcheck::dev_walk_row(aibd::dev_walk::BUILT));
     // pv16 (3e53b RULING-pv16-orphans 題 2 / 3 甲): after the check tree above, since the
     // probe makes this process the child subreaper
     #[cfg(target_os = "linux")]

@@ -2463,3 +2463,4 @@ label.rvr{cursor:pointer}
 .adlg .apsc{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .adlg .apsc .go{min-height:40px}
 .adlg .apfl{margin:0}
+.devbar{font-size:12px;line-height:22px;text-align:center;font-weight:600;letter-spacing:.06em;background:repeating-linear-gradient(135deg,rgba(220,60,60,.22) 0 8px,rgba(220,60,60,.08) 8px 16px);color:var(--text);border-bottom:1px solid rgba(220,60,60,.5)}

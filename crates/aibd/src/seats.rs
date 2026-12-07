@@ -1805,7 +1805,20 @@ pub fn preview_refuses(mode: &str, in_preview: bool) -> bool {
 /// What an open is refused for that needs no file, no database and no person: where aibd runs,
 /// the brand and the mode. Asked before any window of the owner's is raised ([`page_open`]:
 /// a refused open asks for no fingerprint), and again by [`check_open`].
+/// dev-walk: the seat modes a dev-test aibd refuses (`dev` = this aibd is one).
+fn dev_walk_refuses(mode: &str, dev: bool) -> Option<Refusal> {
+    (dev && !matches!(mode, "safe" | "work")).then_some(Refusal(
+        "dev_test_no_dgrs",
+        "a dev-test aibd opens safe and work seats only (no full permission, host or site seat)",
+    ))
+}
+
 fn open_refused_early(provider: &str, mode: &str, in_preview: bool) -> Option<Refusal> {
+    // dev-walk (afb95 M2, design r1): a dev-test aibd opens safe and work seats only (no full
+    // permission, no host, no site)
+    if let Some(r) = dev_walk_refuses(mode, crate::dev_walk::active().is_some()) {
+        return Some(r);
+    }
     if preview_refuses(mode, in_preview) {
         return Some(Refusal(
             "preview_no_dgrs",
@@ -4076,6 +4089,19 @@ pub(crate) fn new_uuid() -> Result<String, getrandom::Error> {
 
 #[cfg(test)]
 mod tests {
+    /// dev-walk (afb95 M2): a dev-test aibd opens safe and work seats only; any other aibd as before
+    #[test]
+    fn a_dev_test_aibd_opens_safe_and_work_seats_only() {
+        use super::dev_walk_refuses;
+        for m in ["dgrs", "host", "site"] {
+            assert_eq!(dev_walk_refuses(m, true).map(|r| r.0), Some("dev_test_no_dgrs"), "reason: dev_test_mode_refused {m}");
+            assert!(dev_walk_refuses(m, false).is_none(), "reason: dev_test_off_untouched {m}");
+        }
+        for m in ["safe", "work"] {
+            assert!(dev_walk_refuses(m, true).is_none(), "reason: dev_test_mode_allowed {m}");
+        }
+    }
+
     /// 5d33a N7: only a refusal over a repository's settings opens the 壞了 card
     #[test]
     fn a_collect_refused_over_repo_settings_is_told_apart_from_a_git_failure() {

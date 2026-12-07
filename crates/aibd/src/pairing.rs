@@ -146,6 +146,10 @@ pub enum ConfirmChannel {
     /// aibd has the owner sign with a fingerprint key ([`crate::touch`]); neither the y nor
     /// the box on the page confirms (DESIGN-pair-touchid r3, 5d33a CHECK-pair-touchid).
     TouchId,
+    /// dev-walk (DESIGN-dev-walk-real-page-fc7f9-1207 r1): a test aibd's pairing, confirmed with
+    /// the start-up token like the terminal y; only a `dev-walk` build that passed
+    /// [`crate::dev_walk::start_check`] runs with it (any other build stops at start).
+    DevTest,
 }
 
 impl ConfirmChannel {
@@ -156,6 +160,7 @@ impl ConfirmChannel {
         match v {
             Some("terminal-unverified") => ConfirmChannel::TerminalUnverified,
             Some("touchid") => ConfirmChannel::TouchId,
+            Some(crate::dev_walk::PAIRING_VALUE) => ConfirmChannel::DevTest,
             _ => ConfirmChannel::Off,
         }
     }
@@ -178,6 +183,7 @@ impl ConfirmChannel {
             ConfirmChannel::Off => "off",
             ConfirmChannel::TerminalUnverified => "terminal-unverified",
             ConfirmChannel::TouchId => "touchid",
+            ConfirmChannel::DevTest => crate::dev_walk::PAIRING_VALUE,
         }
     }
 
@@ -191,6 +197,8 @@ impl ConfirmChannel {
             // Touch ID proves the person (7b81e c984a2c19): not the weak terminal_y marking;
             // the page reads the channel's own `touch` flag (integration on package 4)
             ConfirmChannel::TouchId => None,
+            // the start-up token's holder confirmed it: a test aibd, never a person proven present
+            ConfirmChannel::DevTest => Some("dev_test"),
         }
     }
 }
@@ -1200,8 +1208,11 @@ impl Pairing {
             // off means off: no matching, no failure counted (043dd A4 L2)
             return Err(PairError::Off);
         }
-        // TouchId: only the fingerprint confirms (ask_touch), never the box on the page
-        let confirm_in_page = confirm_in_page && self.channel != ConfirmChannel::TouchId;
+        // TouchId: only the fingerprint confirms (ask_touch), never the box on the page;
+        // DevTest: only the start-up token confirms (dev-walk design r1; found on the first
+        // real walk 12-07: the ticked box confirmed the page by itself)
+        let confirm_in_page = confirm_in_page
+            && !matches!(self.channel, ConfirmChannel::TouchId | ConfirmChannel::DevTest);
         let mut inner = self.lock();
         let now = (self.clock)(); // after the lock: waiting for it never uses an old now
         Self::purge(&mut inner, now);
@@ -2326,6 +2337,19 @@ mod tests {
         assert!(p.carry_out().is_empty(), "reason: carried_twice");
         // once this run's, there is nothing to re-confirm
         assert_eq!(p.reconfirm(&b.digest, "seat_open"), Err("pair_not_carried"));
+    }
+
+    /// dev-walk: on a dev-test aibd the box under the code never confirms; the start-up
+    /// token's confirm does (design r1)
+    #[test]
+    fn a_dev_test_page_is_confirmed_by_the_start_up_token_not_the_box() {
+        let p = Pairing::default().with_channel(ConfirmChannel::DevTest);
+        let c = p.create_code().unwrap();
+        let r = p.redeem_with(&c.code, false, true, None).unwrap();
+        assert!(!p.access(&r.credential).unwrap().confirmed, "reason: dev_test_box_confirmed");
+        let short = p.view(&r.pair_id).unwrap().short_code.unwrap();
+        p.confirm(&r.pair_id, &short).unwrap();
+        assert!(p.access(&r.credential).unwrap().confirmed, "reason: dev_test_token_confirm");
     }
 
     /// HO3 / HO4 (3e53b PRE-READ-hud-off-3e53b-1128): with no countdown beside them, a terminal

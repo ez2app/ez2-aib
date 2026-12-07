@@ -118,6 +118,8 @@ pub enum Refused {
     ProviderInstall,
     /// macOS: the listed entry names a signer and the real file is not signed by it.
     Signer,
+    /// dev-walk (afb95 M2): a dev-test aibd starts only programs inside its run folder.
+    DevWalkOutside,
 }
 
 impl Refused {
@@ -127,6 +129,7 @@ impl Refused {
             Refused::Env => ErrorCode::EnvNotAllowed,
             Refused::ProviderInstall => ErrorCode::ProviderInstallUnsupported,
             Refused::Signer => ErrorCode::ProgramNotAllowed,
+            Refused::DevWalkOutside => ErrorCode::ProgramNotAllowed,
         }
     }
 
@@ -139,6 +142,9 @@ impl Refused {
             }
             Refused::Signer => {
                 "argv[0] is not signed by the signer AIBD_SESSION_POLICY names for it (reinstall it from its maker)"
+            }
+            Refused::DevWalkOutside => {
+                "dev-test: argv[0] is outside this test aibd's DEV-WALK run folder; only its stand-in programs start"
             }
         }
     }
@@ -731,6 +737,11 @@ pub fn resolve(argv0: &str, p: &SessionPolicy) -> Result<PathBuf, Refused> {
         return Err(Refused::Program);
     }
     let real = std::fs::canonicalize(a).map_err(|_| Refused::Program)?;
+    // dev-walk (afb95 M2): on the real path, at every spawn; a link inside the run that points
+    // out is outside
+    if crate::dev_walk::outside_run(&real) {
+        return Err(Refused::DevWalkOutside);
+    }
     // the entries naming this real file, each canonicalized once: the one list check (knife
     // K1 bites on every platform, 90856 / f163c #901) and, on macOS, the signers checked below
     let matched: Vec<&Program> = p

@@ -4158,7 +4158,7 @@ lateChecks.push((async () => {
   })());
   lateChecks.push((async () => { // 08de5 預覽試跑 3895d9fb18a(fc7f9 NOTE-pvtry-takeover §二):色帶只照 aibd、試跑直送拿 would、不支援的不送、結果卡寫沒有寫入
     // 色帶
-    const a = ws.indexOf('  // 預覽試跑(DESIGN-preview-dryrun'), b = ws.indexOf('  const pvBar = () => wlBar() + dryBar() + pvBar0();', a);
+    const a = ws.indexOf('  // 預覽試跑(DESIGN-preview-dryrun'), b = ws.indexOf('  const pvBar = () => devBar() + wlBar() + dryBar() + pvBar0();', a);
     ok(a > 0 && b > a, 'reason: dry_block_found');
     const tm = [], dsent = []; const dx = { S: {}, acts: ['dryrun_state'], esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;'), fpSay: (t) => t, renderSoft: () => 0, setTimeout: (f, ms) => { tm.push(ms); return 1; }, act: async (ty, bd) => { dsent.push(ty); return { dry_run: false }; } };
     dx.hasAct = (x) => dx.acts.includes(x);
@@ -6421,3 +6421,17 @@ const shortcutChecks = (async () => {
   ok(ws.includes("(S.seatCtl && S.seatCtl[s.seat_id] ? ' · ctl 開的(沒經你本人驗證)' : '')"), 'reason: ctl_dgrs_tip');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
+// B38 dev-walk(DESIGN-dev-walk r1 · afb95 L4):頂上「開發測試 · 不是正式資料」只照 health 的 dev_test,頁面沒有關的鈕
+{
+  const a = ws.indexOf('  const devBar = () =>'), b = ws.indexOf('  const pvBar = () => devBar() + wlBar() + dryBar() + pvBar0();', a);
+  ok(a > 0 && b > a, 'reason: dev_bar_found');
+  const sb = { S: {} };
+  vm.runInContext(ws.slice(a, b) + '\nthis.devBar = devBar;', vm.createContext(sb));
+  ok(sb.devBar() === '', 'reason: dev_bar_off_by_default');
+  sb.S.devTest = 'true'; ok(sb.devBar() === '', 'reason: dev_bar_needs_real_true');
+  sb.S.devTest = true; const h = sb.devBar();
+  ok(h.includes('開發測試 · 不是正式資料') && h.includes('role="status"') && !/<button|data-[a-z]*close|×/.test(h), 'reason: dev_bar_on_no_close ' + h);
+  ok(ws.includes("const dv = !!(j && j.dev_test === true); const ch = dv !== (S.devTest === true); S.devTest = dv; if (pvApplyHealth(j) || ch) render();"), 'reason: dev_bar_from_health_only');
+  ok((ws.match(/S\.devTest = /g) || []).length === 1, 'reason: dev_bar_one_writer');
+  ok(/\.devbar\{[^}]*\}/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: dev_bar_css');
+}

@@ -911,6 +911,12 @@ fn places(h: &Host, o: &Opts) -> Result<Places, String> {
     })
 }
 
+/// dev-walk (DESIGN-dev-walk-real-page-fc7f9-1207 r1 check 4): the environment a LaunchAgent file
+/// gives aibd; `Ok(None)` when the file is not there.
+pub fn read_plist_env(p: &Path) -> Result<Option<BTreeMap<String, String>>, String> {
+    read_plist(p).map(|s| s.map(|s| s.env))
+}
+
 fn read_plist(p: &Path) -> Result<Option<PlistSeen>, String> {
     match std::fs::read_to_string(p) {
         Ok(t) => parse_plist(&t)

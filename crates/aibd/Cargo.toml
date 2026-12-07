@@ -76,6 +76,10 @@ web = []
 # web-live (ebab8 11-27): preview builds read the page files from AIBD_WEB_LIVE at each request
 # (same paths and headers as the embedded table); never in a release build.
 web-live = ["web"]
+# dev-walk (DESIGN-dev-walk-real-page-fc7f9-1207 r1, afb95 M1): AIBD_PAIRING=dev-test, a test aibd a
+# seat drives through a real page with test data only; a development build only, never in a
+# release or preview build (any other build handed dev-test does not start).
+dev-walk = []
 
 [build-dependencies]
 sha2 = "0.10.9"

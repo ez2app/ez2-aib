@@ -1278,7 +1278,9 @@
   }
   async function dryCheck() { if (hasAct('dryrun_state') !== true) return; try { await act('dryrun_state', {}); } catch (e) { /* 讀不到就照舊,不猜 */ } }
   const dryBar = () => { if (S.dryRun !== true) return ''; const f = typeof fpSay === 'function' ? fpSay : (t) => t, hm = Number.isInteger(S.dryUntil) ? new Date(S.dryUntil * 1000).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''; return `<div class="drybar" role="status"><b>🧪 ${esc(f(S.dryBand || (typeof fpSay === 'function' ? fpSay : (t) => t)('試跑中:不會跳指紋、不會寫入')))}</b><span>只有清理、清空垃圾桶、優化能試跑;其他會寫東西的動作這段時間都不會做${hm ? ' · ' + esc(hm) + ' 自動關' : ''}</span></div>`; };
-  const pvBar = () => wlBar() + dryBar() + pvBar0();
+  // B38 dev-walk(DESIGN-dev-walk r1 · afb95 L4):health 回 dev_test:true ⇒ 頂上一直有這條,沒有關的鈕;只聽 aibd 的,頁面自己不能關
+  const devBar = () => (S.devTest !== true ? "" : `<div class="devbar" role="status">開發測試 · 不是正式資料</div>`);
+  const pvBar = () => devBar() + wlBar() + dryBar() + pvBar0();
   const pvBar0 = () => {
     if (!inPreview()) return '';
     const nag = pvNag(), bh = S.pvBehind > 0 ? `落後 ${S.pvBehind} 版 · ` : '';
@@ -1291,7 +1293,7 @@
   // c7(7b81e 11-20):預覽頁不送 preview_active。以前這裡在預覽裡每分鐘(有操作就)送一次,預覽自己的 aibd 一律拒
   // (preview_in_preview,403),Andy 的預覽紀錄每分鐘一筆被拒;這個訊號只有母體的清單用得上,改由 aibd 那邊接(a9136,N-pv-agree-drive 乙)。
   setInterval(() => { if (S.pvNew && pvNag() !== !!document.querySelector('.pvbar.nag')) render(); }, 30000);
-  (async () => { try { const r = await fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); if (r.ok && pvApplyHealth(await r.json())) render(); } catch (e) { /* 舊 AIB 沒這欄 */ } })();
+  (async () => { try { const r = await fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); if (!r.ok) return; const j = await r.json(); const dv = !!(j && j.dev_test === true); const ch = dv !== (S.devTest === true); S.devTest = dv; if (pvApplyHealth(j) || ch) render(); } catch (e) { /* 舊 AIB 沒這欄 */ } })();
   const inPreview = () => !!S.pvZone || !!(S.version && (S.version.preview === true || S.version.channel === 'preview'));
   // 519d0 11-19 12:09(Andy 今天按了三次指紋):預覽換過版後,這一頁的配對變成延續的(只能看);
   // 在預覽裡不必重新配對,回母體按「打開」拿一張新開門票就好,不用指紋

@@ -573,6 +573,11 @@ pub fn pairing_row(env_value: Option<&str>, os: &str) -> Row {
             Status::Ok,
             if windows { "Windows Hello" } else { "Touch ID" },
         ),
+        ConfirmChannel::DevTest => Row::new(
+            "pairing",
+            Status::Unverified,
+            "dev-test: a development test aibd (DEV-WALK folder, test data only); the start-up token confirms pairing, not a person",
+        ),
         ConfirmChannel::TerminalUnverified => Row::new(
             "pairing",
             Status::Unverified,
@@ -600,6 +605,23 @@ pub fn web_live_row(on: bool) -> Row {
         Row::new("web_live", Status::Ok, "off")
     };
     row.notes.push(("web_live", on.to_string()));
+    row
+}
+
+/// dev-walk (afb95 REVIEW-dev-walk-real-page-r0 M1): every selfcheck has this row with
+/// `dev_walk` = `true` / `false`, like web_live; the release smoke wants exactly `false` (a build
+/// that takes AIBD_PAIRING=dev-test is never shipped, however the feature got in).
+pub fn dev_walk_row(on: bool) -> Row {
+    let mut row = if on {
+        Row::new(
+            "dev_walk",
+            Status::Unverified,
+            "DEV build: takes AIBD_PAIRING=dev-test (a test aibd paired by its start-up token, DEV-WALK folders only); never ship this build",
+        )
+    } else {
+        Row::new("dev_walk", Status::Ok, "off")
+    };
+    row.notes.push(("dev_walk", on.to_string()));
     row
 }
 
@@ -1186,6 +1208,22 @@ mod web_live_row_tests {
         assert!(off.contains("\"name\":\"web_live\"") && off.contains("\"web_live\":\"false\""));
         let on = super::render_json(&[super::web_live_row(true)]).to_string();
         assert!(on.contains("\"web_live\":\"true\""));
+    }
+
+    /// dev-walk: every build has the row, like web_live (the release smoke reads it).
+    #[test]
+    fn dev_walk_row_says_true_or_false() {
+        let off = super::render_json(&[super::dev_walk_row(false)]).to_string();
+        assert!(off.contains("\"name\":\"dev_walk\"") && off.contains("\"dev_walk\":\"false\""), "reason: dev_walk_row_false {off}");
+        let on = super::render_json(&[super::dev_walk_row(true)]).to_string();
+        assert!(on.contains("\"dev_walk\":\"true\""), "reason: dev_walk_row_true {on}");
+    }
+
+    /// dev-walk: a normal build is not a dev-walk build (the constant hard-coded true goes red).
+    #[cfg(not(feature = "dev-walk"))]
+    #[test]
+    fn a_normal_build_is_not_dev_walk() {
+        assert!(!std::hint::black_box(crate::dev_walk::BUILT), "reason: dev_walk_built_in_normal");
     }
 
     /// WL4: a normal build is not a web-live build (the constant hard-coded true goes red).

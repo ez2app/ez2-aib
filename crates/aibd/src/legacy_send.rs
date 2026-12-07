@@ -90,6 +90,7 @@ pub fn channel_label(pairing_env: Option<&str>) -> &'static str {
         crate::pairing::ConfirmChannel::TerminalUnverified => "終端機確認",
         crate::pairing::ConfirmChannel::TouchId => "指紋確認",
         crate::pairing::ConfirmChannel::Off => "未配對",
+        crate::pairing::ConfirmChannel::DevTest => "開發測試",
     }
 }
 

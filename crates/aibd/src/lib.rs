@@ -62,6 +62,7 @@ pub mod net_card_web;
 pub mod host_addr;
 // hostmode r3 §3-4: the one pinned ssh command of host_exec (3e53b 11-23)
 pub mod clean_check;
+pub mod dev_walk;
 pub mod guide;
 pub mod handoff_latest;
 pub mod host_exec;
