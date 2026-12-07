@@ -99,6 +99,12 @@ pub trait Does {
         let _ = (state, job, pkg, push_id, now);
         Done::Failed("unavailable")
     }
+    /// Take back a checked push ([`crate::site_push_run::undo`] on the host's container).
+    /// Not wired ⇒ nothing changed.
+    fn push_undo(&mut self, state: &Path, u: &crate::site_push_run::UndoJob) -> Done {
+        let _ = (state, u);
+        Done::Failed("unavailable")
+    }
     /// Open `domain` for the records' tenant `tenant`; publish it in `gate_tenant`'s table.
     fn create(&mut self, tenant: &str, gate_tenant: &str, domain: &str, op: &str) -> Done;
     /// Stop and archive the site behind container code `code` (the container is kept).
@@ -842,10 +848,7 @@ pub fn run(at: &WorkPlace, op: &str, does: &mut dyn Does) -> Result<Done, String
     drop(f);
     // a v2 plan (a stage push) has its own checks and its own host steps
     let (done, action) = if crate::site_push_run::is_v2(at, op) {
-        (
-            crate::site_push_run::run_v2(at, op, does),
-            "push".to_owned(),
-        )
+        crate::site_push_run::run_v2(at, op, does)
     } else {
         match check(at, op) {
             Err(code) => (Done::Failed(code), String::new()),
@@ -1063,6 +1066,9 @@ impl Does for HostDoes {
             push_id,
             now,
         )
+    }
+    fn push_undo(&mut self, state: &Path, u: &crate::site_push_run::UndoJob) -> Done {
+        crate::site_push_run::undo(&mut crate::site_push_host::HostPush, state, u)
     }
 
     /// Plan A's read-back on the entry ([`crate::sitelive::shield_check`]).

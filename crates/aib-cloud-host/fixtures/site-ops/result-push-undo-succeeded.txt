@@ -1,0 +1,7 @@
+succeeded
+action push-undo
+site_code abcdefgh
+push_id 44444444444444444444444444444444
+files_removed 1
+files_put_back 2
+check undone
