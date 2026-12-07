@@ -33,3 +33,9 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
   read-back that does not match is `needs_recovery` + `code push_restore_failed`, or
   `push_undo_extra_files` when every old file is back but the plugin left new files in its folder
   (afb95 N2: a person looks).
+- `status-push-succeeded.txt` / `status-push-undo-succeeded.txt` (aeb5c #944 M, 18992): the gate's
+  `site-op-status` answer for those two result files, written by `site_operation_dispatch`
+  `answers_are_the_shared_fixtures_aibd_reads`. `status()` lets a push / push-undo result's own lines
+  through (push_id, overwrite, active, files_*, reload, check), each in its grammar, for a push result
+  only. aibd's `site_push` tests read these, never the result files: a line the gate drops turns
+  both ends red.

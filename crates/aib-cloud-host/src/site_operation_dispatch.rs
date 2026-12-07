@@ -1252,11 +1252,31 @@ pub fn status(at: OpPlace, t: &Tenant, op: &str, now: u64) -> Answer {
     let mut out = format!("operation {op} {st}\n");
     if st == "succeeded" || st == "waiting_dns" {
         if let Some(r) = read_small(&at.results.join(op), at.root_uid, 1024) {
+            // a v2 push / push-undo result (site_push_run) also carries its own closed lines
+            // (aeb5c #944 M: without them aibd read every push as unreadable)
+            let push = st == "succeeded"
+                && r.lines()
+                    .any(|l| matches!(l, "action push" | "action push-undo"));
             // closed result words only: action, site_code, domain, retain_until; waiting_dns
             // adds the four DNS lines (SPEC-custom-domain-fields §2), each in its own grammar
             for line in r.lines().skip(1) {
                 let w: Vec<&str> = line.split(' ').collect();
                 let ok = match w[..] {
+                    ["push_id", v] if push => {
+                        v.len() == 32
+                            && v.bytes()
+                                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                    }
+                    ["files_added" | "files_replaced" | "files_removed" | "files_kept"
+                    | "files_put_back", v]
+                        if push =>
+                    {
+                        (1..=10).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit())
+                    }
+                    ["overwrite", v] if push => matches!(v, "existing" | "new"),
+                    ["active", v] if push => matches!(v, "yes" | "no"),
+                    ["reload", v] if push => matches!(v, "ok" | "not_ready"),
+                    ["check", v] if push => matches!(v, "ok" | "restored" | "undone"),
                     ["action" | "site_code" | "domain" | "retain_until", v] => {
                         v.len() <= 64
                             && v.bytes()
@@ -1845,10 +1865,72 @@ mod tests {
                 include_str!("../fixtures/site-ops/status-remove-failed.txt"),
                 "reason: fixture_status_remove_failed",
             ),
+            // aeb5c #944 M: the push lines pass the gate as the worker wrote them; aibd's
+            // site_push tests read these status files, not the result files
+            (
+                include_str!("../fixtures/site-ops/result-push-succeeded.txt"),
+                include_str!("../fixtures/site-ops/status-push-succeeded.txt"),
+                "reason: fixture_status_push_succeeded",
+            ),
+            (
+                include_str!("../fixtures/site-ops/result-push-undo-succeeded.txt"),
+                include_str!("../fixtures/site-ops/status-push-undo-succeeded.txt"),
+                "reason: fixture_status_push_undo_succeeded",
+            ),
         ] {
             write(&d.base.join("results").join(op), result);
             assert_eq!(pinned(&status(at, &t, op, NOW + 2).unwrap()), want, "{why}");
         }
+    }
+
+    /// The push lines pass only for a push / push-undo result: a remove result that carried
+    /// them (or anything else) keeps its four closed words (aeb5c #944 M, 18992).
+    #[test]
+    fn push_lines_pass_for_a_push_result_only() {
+        let d = dirs(true);
+        let p = place(&d);
+        let at = at!(p);
+        let t = tenant();
+        let (sk, line) = key();
+        write(&d.base.join("etc/owners/jiangneng"), &line);
+        mkdir(&d.base.join("etc").join(crate::gate::ARCHIVED_DIR), 0o755);
+        write(
+            &d.base
+                .join("etc")
+                .join(crate::gate::ARCHIVED_DIR)
+                .join("abcdefgh"),
+            "archived\n",
+        );
+        let remove = plan(at, &t, "remove", "abcdefgh", NOW).unwrap();
+        let w = Starts(Default::default(), true, None);
+        let a = apply(at, &t, &sign(&sk, &remove, "jiangneng"), NOW + 1, &w).unwrap();
+        let op = a.split(' ').nth(1).unwrap();
+        let tail = "push_id 44444444444444444444444444444444\nfiles_kept 1\nreload ok\ncheck ok\n";
+        write(
+            &d.base.join("results").join(op),
+            &format!("succeeded\naction remove\nsite_code abcdefgh\n{tail}"),
+        );
+        let s = status(at, &t, op, NOW + 2).unwrap();
+        assert!(
+            !s.contains("push_id") && !s.contains("check"),
+            "reason: push_lines_leak {s}"
+        );
+        write(
+            &d.base.join("results").join(op),
+            &format!("succeeded\naction push\nsite_code abcdefgh\n{tail}"),
+        );
+        let s = status(at, &t, op, NOW + 2).unwrap();
+        assert!(s.ends_with(tail), "reason: push_lines_kept {s}");
+        // a line out of its grammar is dropped, the rest still pass
+        write(
+            &d.base.join("results").join(op),
+            "succeeded\naction push\npush_id 4444\nfiles_kept 1x\nreload maybe\ncheck ok\n",
+        );
+        let s = status(at, &t, op, NOW + 2).unwrap();
+        assert!(
+            s.ends_with("action push\ncheck ok\n"),
+            "reason: push_line_grammar {s}"
+        );
     }
 
     #[test]

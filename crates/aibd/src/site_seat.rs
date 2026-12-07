@@ -379,7 +379,16 @@ pub fn shown(ask: &Ask, answer: &Value, hide: &[&str]) -> Value {
             keep(&mut out, "cut");
         }
         Ask::Push { .. } | Ask::PushUndo { .. } => {
-            for k in ["kind", "slug", "push_id", "check", "existed", "active"] {
+            for k in [
+                "kind",
+                "slug",
+                "push_id",
+                "check",
+                "existed",
+                "active",
+                "reload",
+                "needs_recovery",
+            ] {
                 keep(&mut out, k);
             }
             if let Some(f) = answer.get("files").and_then(Value::as_object) {
@@ -1240,7 +1249,7 @@ fn push_call(
     };
     // a push ends in Applied, an undo in Undone (either may fail): never the other's shape
     let fits = match (&done, ask) {
-        (sp::Done::Failed(_), _) => true,
+        (sp::Done::Failed(_) | sp::Done::NeedsRecovery(_), _) => true,
         (sp::Done::Applied { .. }, Ask::Push { .. }) => true,
         (sp::Done::Undone { .. }, Ask::PushUndo { .. }) => true,
         (sp::Done::Applied { .. } | sp::Done::Undone { .. }, _) => false,
@@ -1268,10 +1277,14 @@ fn push_call(
             push_id,
             removed,
             put_back,
+            reloaded,
         } => json!({
             "done": true, "site": site, "kind": plan.kind.word(), "slug": plan.slug,
             "push_id": push_id, "check": "undone",
+            "reload": if *reloaded { "ok" } else { "not_ready" },
             "files": {"removed": removed, "put_back": put_back}}),
+        sp::Done::NeedsRecovery(code) => json!({"done": false, "code": "needs_recovery",
+            "needs_recovery": code, "site": site, "kind": plan.kind.word(), "slug": plan.slug}),
         sp::Done::Failed(code) => json!({"done": false, "code": code, "site": site,
             "kind": plan.kind.word(), "slug": plan.slug}),
     };
@@ -1287,6 +1300,7 @@ fn push_call(
             sp::Done::Applied { restored: true, .. } => "restored".to_owned(),
             sp::Done::Undone { .. } => "undone".to_owned(),
             sp::Done::Failed(c) => c.clone(),
+            sp::Done::NeedsRecovery(c) => format!("needs_recovery {c}"),
         },
         at: now(),
     });
@@ -1651,12 +1665,13 @@ mod tests {
         let s = shown(
             &p,
             &json!({"done": true, "site": "s-a1", "kind": "plugin", "slug": "jn-shop", "push_id": "0123456789abcdef0123456789abcdef",
-                "check": "ok", "files": {"added": 1, "replaced": 2, "removed": 0, "paths": ["/var/www/x"]}, "ct": 119}),
+                "check": "ok", "reload": "not_ready", "files": {"added": 1, "replaced": 2, "removed": 0, "paths": ["/var/www/x"]}, "ct": 119}),
             &hide,
         );
         assert_eq!(s["files"], json!({"added": 1, "replaced": 2, "removed": 0}));
         assert!(s.get("ct").is_none(), "reason: push_extra_field");
         assert_eq!(s["check"], "ok");
+        assert_eq!(s["reload"], "not_ready", "reason: push_reload_kept");
         let pl = parse(&json!({"type": PUSH_LIST, "site": "s-a1"})).unwrap();
         let s = shown(
             &pl,

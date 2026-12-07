@@ -354,14 +354,20 @@ pub enum Done {
         restored: bool,
     },
     /// `action push-undo`, `check undone`: the push's added files are gone and the old folder is
-    /// back (001c4 8eb1dcbfed, fixtures/site-ops/result-push-undo-succeeded.txt).
+    /// back (001c4 8eb1dcbfed; the gate passes it as fixtures/site-ops/status-push-undo-succeeded.txt).
     Undone {
         push_id: String,
         /// The files that push added, now removed.
         removed: u64,
         /// The old folder's files read back (0 when there was no folder before the push).
         put_back: u64,
+        /// `reload ok`; `not_ready` when the host refused the opcache reload (before A8 is read
+        /// back it always does): the undo still stands (001c4 41253b5806, afb95 N1).
+        reloaded: bool,
     },
+    /// `needs_recovery` + the worker's code (push_restore_failed, push_undo_extra_files, ...):
+    /// a person has to look; the code says which (001c4 41253b5806, afb95 N2).
+    NeedsRecovery(String),
     /// The gate's own refusal word (its alphabet, at most 64).
     Failed(String),
 }
@@ -384,16 +390,23 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
                     "push_id",
                     "files_removed",
                     "files_put_back",
+                    "reload",
                     "check",
                 ],
             )?;
-            if v[1] != site || !id_ok(v[2]) || v[5] != "undone" {
+            if v[1] != site || !id_ok(v[2]) || v[6] != "undone" {
                 return Err(BAD);
             }
+            let reloaded = match v[5] {
+                "ok" => true,
+                "not_ready" => false,
+                _ => return Err(BAD),
+            };
             Ok(Some(Done::Undone {
                 push_id: v[2].to_owned(),
                 removed: number(v[3]).ok_or(BAD)?,
                 put_back: number(v[4]).ok_or(BAD)?,
+                reloaded,
             }))
         }
         "succeeded" => {
@@ -450,11 +463,11 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
             if !ok {
                 return Err(BAD);
             }
-            Ok(Some(Done::Failed(if state == "needs_recovery" {
-                "needs_recovery".to_owned()
+            Ok(Some(if state == "needs_recovery" {
+                Done::NeedsRecovery(v[0].to_owned())
             } else {
-                v[0].to_owned()
-            })))
+                Done::Failed(v[0].to_owned())
+            }))
         }
         _ => Err(BAD),
     }
@@ -622,20 +635,16 @@ mod tests {
         assert_eq!(rows[1].at, "20261208t013059z");
     }
 
-    /// The worker's own result files (001c4 8eb1dcbfed), as `site-op-status` carries them after
-    /// its `operation <op> succeeded` line, read unchanged through `ez2_host::clean`.
+    /// The gate's own `site-op-status` answers for the worker's push / push-undo results
+    /// (fixtures/site-ops/status-push-*.txt, written by the host's
+    /// `answers_are_the_shared_fixtures_aibd_reads`: status() lets the push lines through),
+    /// read unchanged through `ez2_host::clean` (aeb5c #944 M: never the result file itself).
     #[test]
     fn the_host_s_push_and_undo_results_are_read_as_they_are() {
-        let status = |text: &str| {
-            let text = text.replacen(
-                "succeeded\n",
-                "operation 20261201T130000Z-0123abcd succeeded\n",
-                1,
-            );
-            parse_status(&crate::ez2_host::clean(text.as_bytes()), "abcdefgh")
-        };
+        let status =
+            |text: &str| parse_status(&crate::ez2_host::clean(text.as_bytes()), "abcdefgh");
         let id = "44444444444444444444444444444444";
-        let push = include_str!("../../aib-cloud-host/fixtures/site-ops/result-push-succeeded.txt");
+        let push = include_str!("../../aib-cloud-host/fixtures/site-ops/status-push-succeeded.txt");
         assert_eq!(
             status(push),
             Ok(Some(Done::Applied {
@@ -655,15 +664,38 @@ mod tests {
             Ok(Some(Done::Applied { restored: true, .. }))
         ));
         let undo =
-            include_str!("../../aib-cloud-host/fixtures/site-ops/result-push-undo-succeeded.txt");
+            include_str!("../../aib-cloud-host/fixtures/site-ops/status-push-undo-succeeded.txt");
         assert_eq!(
             status(undo),
             Ok(Some(Done::Undone {
                 push_id: id.into(),
                 removed: 1,
                 put_back: 2,
+                reloaded: true,
             }))
         );
+        // the host refused the reload (before A8 it always does): the undo still stands
+        assert!(matches!(
+            status(&undo.replace("reload ok", "reload not_ready")),
+            Ok(Some(Done::Undone {
+                reloaded: false,
+                ..
+            }))
+        ));
+        assert_eq!(status(&undo.replace("reload ok", "reload maybe")), Err(BAD));
+        assert_eq!(status(&undo.replace("reload ok\n", "")), Err(BAD));
+        // a person has to look, and the worker's code says why
+        let nr = |code: &str| {
+            parse_status(
+                &l(&format!(
+                    "operation 20261201T130000Z-0123abcd needs_recovery\ncode {code}\n"
+                )),
+                "abcdefgh",
+            )
+        };
+        for code in ["push_restore_failed", "push_undo_extra_files"] {
+            assert_eq!(nr(code), Ok(Some(Done::NeedsRecovery(code.into()))));
+        }
         // an undo is `check undone` only; a push never is
         assert_eq!(status(&undo.replace("check undone", "check ok")), Err(BAD));
         assert_eq!(status(&push.replace("check ok", "check undone")), Err(BAD));
@@ -798,7 +830,7 @@ mod tests {
                 &l(&format!("operation {op} needs_recovery\ncode x\n")),
                 "abcd2345"
             ),
-            Ok(Some(Done::Failed("needs_recovery".into())))
+            Ok(Some(Done::NeedsRecovery("x".into())))
         );
     }
 }

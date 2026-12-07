@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SPK1-SPK14 (乙, DESIGN-site-push-aibd-18992-1208 r0; IFACE-site-push-host-aibd-001c4-1208 r1): a
+# SPK1-SPK17 (乙, DESIGN-site-push-aibd-18992-1208 r0; IFACE-site-push-host-aibd-001c4-1208 r1): a
 # 管理網站 seat's push goes put -> plan -> stage-push-apply through the owner card's gate. aibd
 # applies only a stage, unsigned plan for exactly what it asked (site, kind, slug, sha, bytes,
 # push_id); a put answer must name the sha / size sent; no mu-plugin; no push line on the
@@ -57,19 +57,31 @@ ks '        Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. } => re
    '        Ask::Push { site, .. } | Ask::PushList { site } | Ask::PushUndo { site, .. } => s(site, "push".into()),' \
    a_push_has_no_customer_entry_line
 # SPK11 a host field the push answer does not name reaches the AI
-ks '            for k in ["kind", "slug", "push_id", "check", "existed", "active"] {' \
-   '            for k in ["kind", "slug", "push_id", "check", "existed", "active", "ct"] {' \
+ks '                "reload",' \
+   '                "reload", "ct",' \
    push_answers_are_narrowed
 # SPK12 aibd's push refusals drift from the host's closed list (fixtures/site-ops/push-refusals.txt)
 ke '    "push_not_latest",' \
    '    "push_not_latesT",' \
    push_refusals_are_the_host_s_list
 # SPK13 an undo answer that does not say `check undone` reads as undone
-kp '            if v[1] != site || !id_ok(v[2]) || v[5] != "undone" {' \
-   '            if v[1] != site || !id_ok(v[2]) || (v[5] != "undone" && false) {' \
+kp '            if v[1] != site || !id_ok(v[2]) || v[6] != "undone" {' \
+   '            if v[1] != site || !id_ok(v[2]) || (v[6] != "undone" && false) {' \
    the_host_s_push_and_undo_results_are_read_as_they_are
 # SPK14 the old folder's files read back are taken from the wrong line
 kp '                put_back: number(v[4]).ok_or(BAD)?,' \
    '                put_back: number(v[3]).ok_or(BAD)?,' \
    the_host_s_push_and_undo_results_are_read_as_they_are
-echo "KNIVES-OK site-push 14"
+# SPK15 / SPK16 the gate's status filter drops a push line (aeb5c #944 M): the host's
+# answers_are_the_shared_fixtures_aibd_reads writes these files, so aibd must turn red too
+kf() { python3 -I scripts/knife.py "crates/aib-cloud-host/fixtures/site-ops/$1" "$2" "$3" --expect-fail "$4" \
+  -- cargo test -p aibd --locked --lib "$4"; }
+kf status-push-succeeded.txt 'check ok' '' \
+   the_host_s_push_and_undo_results_are_read_as_they_are
+kf status-push-undo-succeeded.txt 'reload ok' '' \
+   the_host_s_push_and_undo_results_are_read_as_they_are
+# SPK17 an undo's reload word does not reach the AI
+ks '                "reload",' \
+   '                "reloaD",' \
+   push_answers_are_narrowed
+echo "KNIVES-OK site-push 17"
