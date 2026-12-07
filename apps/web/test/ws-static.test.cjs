@@ -6600,6 +6600,23 @@ const shortcutChecks = (async () => {
     ok(F.fkSet(root, NT, null, { x: tl2, k: F.fkKey(tl2) }) === false && F.fkSet.t === true && root.querySelectorAll('div')[1] === tl2 && root.replaced === 0, 'reason: fk_keeps_tl_alone');
     root = page(OT); const tl3 = root.querySelectorAll('div')[1];
     F.fkSet(root, '<div class="w"><section><div id="tl"></div></section></div>', null, { x: tl3, k: F.fkKey(tl3) }); ok(F.fkSet.t === false && root.replaced === 1, 'reason: fk_tl_moved_rebuilds');
+    // aeb5c REVIEW-preview-scroll-0b29656480 M1 FK10′:輸入框已離開頁面(舊樹裡的節點)⇒ 不算它;捲動節點照留(不整塊換)
+    { const old = page(OT); const ob = old.querySelectorAll('textarea')[0]; ob.value = 'ab'; old.querySelectorAll('div')[0].remove();
+      const r4 = page(OT); const tl4 = r4.querySelectorAll('div')[1]; const k4 = F.fkSet(r4, NT, { x: ob, k: F.fkKey(ob) }, { x: tl4, k: F.fkKey(tl4) });
+      ok(k4 === false && F.fkSet.t === true && r4.replaced === 0 && r4.querySelectorAll('div')[1] === tl4 && r4.querySelectorAll('textarea')[0] !== ob, 'reason: fk_stale_box_dropped_tl_kept ' + JSON.stringify({ k4, t: F.fkSet.t, rp: r4.replaced })); }
+    // M2:兩條路對到不同的新節點 / 留下的節點裡面還有另一個要留的 / 順序變了 ⇒ 整塊換;輸入框留住但捲動節點沒對上 ⇒ fkSet.t 是 false(render 要寫回位置)
+    { const r5 = page('<div class="w"><div id="tl"><p>一</p></div><textarea id="inp"></textarea></div>'); const tl5 = r5.querySelectorAll('div')[1], b5 = r5.querySelectorAll('textarea')[0]; doc.activeElement = b5;
+      const k5 = F.fkSet(r5, '<div class="w"><div id="tl"><p>一</p></div></div><div class="w"><textarea id="inp"></textarea></div>', F.fkTake(r5), { x: tl5, k: F.fkKey(tl5) });
+      ok(k5 === false && F.fkSet.t === false && r5.replaced === 1, 'reason: fk_two_paths_split_rebuilds ' + JSON.stringify({ k5, t: F.fkSet.t, rp: r5.replaced })); }
+    { const r6 = page('<div class="w"><div id="tl"><p>一</p><textarea id="inp"></textarea></div></div>'); const tl6 = r6.querySelectorAll('div')[1], b6 = r6.querySelectorAll('textarea')[0]; doc.activeElement = b6;
+      const k6 = F.fkSet(r6, '<div class="w"><div id="tl"><p>一</p><p>二</p><textarea id="inp"></textarea></div></div>', F.fkTake(r6), { x: tl6, k: F.fkKey(tl6) });
+      ok(k6 === false && F.fkSet.t === false && r6.replaced === 1, 'reason: fk_nested_keep_rebuilds ' + JSON.stringify({ k6, t: F.fkSet.t, rp: r6.replaced })); }
+    { const r7 = page('<div class="w"><div id="tl"><p>一</p></div><div class="send"><textarea id="inp"></textarea></div></div>'); const tl7 = r7.querySelectorAll('div')[1], b7 = r7.querySelectorAll('textarea')[0]; doc.activeElement = b7;
+      const k7 = F.fkSet(r7, '<div class="w"><div class="send"><textarea id="inp"></textarea></div><div id="tl"><p>一</p></div></div>', F.fkTake(r7), { x: tl7, k: F.fkKey(tl7) });
+      ok(k7 === false && F.fkSet.t === false && r7.replaced === 1, 'reason: fk_order_changed_rebuilds ' + JSON.stringify({ k7, t: F.fkSet.t, rp: r7.replaced })); }
+    { const r8 = page(OT); const tl8 = r8.querySelectorAll('div')[1], b8 = r8.querySelectorAll('textarea')[0]; b8.value = 'ab'; doc.activeElement = b8;
+      const k8 = F.fkSet(r8, '<i>頂</i><div class="w"><section><div id="tl"><p>一</p></div></section><div class="send"><textarea id="inp">ab</textarea></div></div>', F.fkTake(r8), { x: tl8, k: F.fkKey(tl8) });
+      ok(k8 === true && F.fkSet.t === false && r8.querySelectorAll('textarea')[0] === b8, 'reason: fk_box_kept_tl_moved_not_kept ' + JSON.stringify({ k8, t: F.fkSet.t })); }
   }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
@@ -7017,6 +7034,20 @@ const shortcutChecks = (async () => {
   ok(!/function tl(WheelSmooth|Glide)[\s\S]{0,1600}?set(Interval|Timeout)\(/.test(ws.slice(ws.indexOf('function tlWheelSmooth'), ws.indexOf('function tlEndMark'))), 'reason: sm_no_timer');
   ok(ws.includes("return t ? { top: t.scrollTop, atEnd: !S.tlFree } : null; })();"), 'reason: tl_redraw_follow_by_intent');
   ok(ws.includes("    const atEnd = !old || !S.tlFree;") && !/scrollHeight - 30/.test(ws), 'reason: tlcap_follow_by_intent');
+  { const j = ws.indexOf("t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; }"), i = ws.lastIndexOf('\n', j) + 1, line = ws.slice(i, ws.indexOf('\n', j));
+    const run = (tlKept, keepScroll) => { const log = []; const t = { set scrollTop(v) { log.push('scroll:' + v); }, get scrollTop() { return 0; } }; new Function('t', 'tlKept', 'keepScroll', 'tlEndMark', line)(t, tlKept, keepScroll, () => log.push('mark')); return log.join(','); };
+    ok(j > 0 && run(false, { top: 5, atEnd: false }) === 'mark,scroll:5' && run(true, { top: 5, atEnd: true }) === 'mark,scroll:1000000000' && run(false, null) === 'mark,scroll:1000000000', 'reason: tl_mark_then_scroll ' + run(false, { top: 5, atEnd: false }));
+    ok(run(true, { top: 5, atEnd: false }) === 'mark', 'reason: tl_kept_no_scroll_write ' + run(true, { top: 5, atEnd: false })); }
+  // aeb5c L2:已經鬆開時再往上捲 / 再滾,不重記列數(不然「回到最新」在有新列後又藏起來)
+  { const cls = new Set(); const t = { scrollTop: 500, clientHeight: 100, scrollHeight: 1000, childElementCount: 12, contains: () => true, querySelector: () => ({}), classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) } };
+    box.tl = t; box.S.tlFree = true; box.S.tlFreeN = 10; box.tlScrolled(t); t.scrollTop = 400; box.tlScrolled(t);
+    ok(box.S.tlFreeN === 10 && cls.has('free'), 'reason: tl_free_scroll_up_again_keeps_count ' + box.S.tlFreeN);
+    box.getComputedStyle = () => ({ overflowY: 'visible' }); box.tlWheelUp({ target: { scrollHeight: 20, clientHeight: 20, scrollTop: 0, parentElement: t, closest: () => t } });
+    ok(box.S.tlFreeN === 10, 'reason: tl_free_wheel_again_keeps_count ' + box.S.tlFreeN); box.S.tlFree = false; box.S.tlFreeN = 0; }
+  // aeb5c L3:減少動態 ⇒ 「回到最新」直接跳到底、鈕不做淡入淡出
+  { let o = null; const t = { scrollTo: (x) => { o = x; }, querySelector: () => ({}), classList: { toggle: () => {} }, childElementCount: 3 }; box.tl = t; box.mm = () => ({ matches: true }); box.tlEnd(); box.mm = null;
+    ok(o && o.top === 1e9 && o.behavior === 'auto', 'reason: tl_end_reduced_motion_jumps ' + JSON.stringify(o)); }
+  ok(fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('@media (prefers-reduced-motion:reduce){.tl>.tlend{transition:none}}'), 'reason: tl_end_css_reduced_motion');
   ok(ws.includes("if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; }"), 'reason: tl_end_mark_before_scroll');
   ok(ws.includes("const fkT = (() => { const t = fkMode === S.mode ? document.getElementById('tl') : null; return t && el.contains(t) ? { x: t, k: fkKey(t) } : null; })(); fkMode = S.mode;"), 'reason: tl_node_kept_same_window');
   ok(ws.includes("  el.addEventListener('wheel', (e) => { if (e.deltaY < 0) tlWheelUp(e); }, { capture: true, passive: true });") && ws.includes("if (t && t.id === 'tl') tlScrolled(t);"), 'reason: tl_free_listeners');

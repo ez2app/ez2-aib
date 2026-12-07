@@ -31,7 +31,7 @@ kf ws.js "!!S.tlFree && t.childElementCount > (S.tlFreeN || 0)" "!!S.tlFree"
 # S11 「回到最新」出現 / 消失改高度(往下捲到底會跳)
 kf ws.css '.tl>.tlend{display:inline-flex;visibility:hidden;' '.tl>.tlend{display:none;visibility:hidden;'
 # S12 重畫整個換掉捲動節點(滾輪落在舊節點、平滑捲動被打斷)
-kf ws.js '`, fkF, fkT), tlKept = fkSet.t;' '`, fkF), tlKept = false;'
+kf ws.js "const t = fkMode === S.mode ? document.getElementById('tl') : null;" "const t = false ? document.getElementById('tl') : null;"
 # S13 捲動節點留著時還寫回位置(打斷正在捲的平滑動畫)
 kf ws.js "if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop" "if (true) t.scrollTop"
 # S14 留下的捲動節點沒換內容
@@ -59,3 +59,11 @@ kf ws.js "t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }" "}"
 # S24 內層自己能捲的區塊也接手
 kf ws.js "    for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return;
     const A = tlWheelSmooth" "    const A = tlWheelSmooth"
+# S25 已經鬆開時往上捲又重記列數(有新列後「回到最新」又藏起來)(aeb5c REVIEW-preview-scroll-0b29656480 L2)
+kf ws.js "else if (!fresh && y < tlScrolled.y && !S.tlFree) tlLetGo(t);" "else if (!fresh && y < tlScrolled.y) tlLetGo(t);"
+# S26 已經鬆開時滾輪往上又重記列數
+kf ws.js "if (!t || S.tlFree || !e.target.closest" "if (!t || !e.target.closest"
+# S27 減少動態仍平滑捲到底(aeb5c L3)
+kf ws.js "behavior: rm ? 'auto' : 'smooth'" "behavior: 'smooth'"
+# S28 減少動態仍淡入淡出
+kf ws.css '@media (prefers-reduced-motion:reduce){.tl>.tlend{transition:none}}' ''
