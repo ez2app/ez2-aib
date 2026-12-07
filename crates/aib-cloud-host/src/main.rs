@@ -118,6 +118,11 @@ mod site_archive;
 mod site_operation_dispatch;
 #[cfg(unix)]
 mod site_operation_worker;
+// the gate's push stage (IFACE-site-push r1): site-push-put lands here; the gate's route and the
+// worker's reading come next
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_push_stage;
 #[cfg(unix)]
 mod site_remove_op;
 #[cfg(unix)]
