@@ -5912,6 +5912,9 @@
   const u8len = (t) => new TextEncoder().encode(t).length;
   const pasteBig = (t) => u8len(t) > PASTE_BIG || t.split('\n').length > PASTE_LINES;
   const TXT_FILE = /\.(txt|md|markdown|html?)$/i;
+  // aeb5c REVIEW-b42 M2:aibd 還沒有 text_put、或不在單席對話(共同對話 / 討論串 / 舊席 / 回答信件中)⇒ 不轉附件,照舊放進輸入框
+  const sendKindOf = (inp) => { const w = inp && inp.closest && inp.closest('.send'), b = w && w.querySelector('[data-send]'); return b ? b.dataset.send : ''; };
+  const txtOk = (kind) => ctHas('text_put') && kind === 'seat' && !(S.cinbAns && S.cinbAns.seat === S.mode);
   function txtAdd(text, name) {
     text = String(text).replace(/\u0000/g, '');
     if (CT.att.length + CT.txt.length >= ATT_MAX) { CT.note = '附件一次最多 4 個(圖和長文合計),先送出或拿掉一個'; return false; }
@@ -6260,7 +6263,7 @@
     if (ctHas('media_put')) {
       try {
         const r = await act('media_put', { png_base64: annB64(c) }); if (!r || !r.media_id) throw new Error('AIB 沒回圖');
-        if (ANN.slot == null && CT.att.length >= 4) { btn.disabled = false; btn.textContent = '送進對話'; annSay('一次最多 4 張,先送出或拿掉一張', true); return; }
+        if (ANN.slot == null && CT.att.length + CT.txt.length >= ATT_MAX) { btn.disabled = false; btn.textContent = '送進對話'; annSay(CT.txt.length ? '附件一次最多 4 個(圖和長文合計),先送出或拿掉一個' : '一次最多 4 張,先送出或拿掉一張', true); return; }
         const t = document.createElement('canvas'), k = Math.min(1, 96 / Math.max(c.width, c.height)); t.width = Math.max(1, Math.round(c.width * k)); t.height = Math.max(1, Math.round(c.height * k)); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
         const item = { id: String(r.media_id), thumb: t.toDataURL('image/png'), full: c.toDataURL('image/png') };
         if (ANN.slot != null && CT.att[ANN.slot]) CT.att[ANN.slot] = item; else CT.att.push(item);
@@ -12085,9 +12088,9 @@
   async function sendSeat(seatId, text) {
     waitMark(seatId, text, false); render();
     let r;
-    let tids; try { tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
+    let tids; try { if (CT.att.length + CT.txt.length > ATT_MAX) throw new Error('附件超過 4 個(圖和長文合計),整封沒送;先拿掉幾個'); tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
-    const media = CT.att.map((a) => a.id).concat(tids).slice(0, ATT_MAX);
+    const media = CT.att.map((a) => a.id).concat(tids); // 超過 4 個上面已整封擋下,這裡不截(aeb5c M1)
     try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = (tids.length ? '附件' : '附圖') + '沒交上去,整封沒送(附件還在,可以再按送出)'; throw e; }
     if (media.length) { CT.att = []; CT.txt = []; CT.txtOpen = -1; }
     if (r.__status === 202 && S.wait[seatId]) S.wait[seatId].queued = true;
@@ -12225,8 +12228,8 @@
     const i = document.getElementById('inp');
     const typed = i ? i.value.trim() : '';
     if (typed && u8len(typed) > SEND_MAX && !S.sending) { // aibd 一句最多收 32 KB:不偷切,單席改成附件、其他說清楚
-      if (kind === 'seat' && !(S.cinbAns && S.cinbAns.seat === S.mode)) { if (txtAdd(typed, '')) { i.value = ''; S.drafts[S.mode] = ''; CT.note = '太長(超過 32 KB),已改成附件;再按一次送出'; } }
-      else CT.note = '太長(超過 32 KB),AIB 一次收不了;請到單席對話貼,會自動改成附件';
+      if (txtOk(kind)) { if (txtAdd(typed, '')) { i.value = ''; S.drafts[S.mode] = ''; CT.note = '太長(超過 32 KB),已改成附件;再按一次送出'; } }
+      else CT.note = kind === 'seat' && !ctHas('text_put') ? '太長(超過 32 KB),這一版 AIB 一次收不了;請拆短一點分幾次送' : '太長(超過 32 KB),AIB 一次收不了;請到單席對話送,會自動改成附件';
       return render();
     }
     const text = typed || (kind === 'seat' && (CT.att.length || CT.txt.length) ? (CT.txt.length ? '(附件)' : '(附圖)') : '');
@@ -12921,13 +12924,13 @@
     const f = [...e.clipboardData.items].find((it) => it.kind === 'file' && /^image\//.test(it.type));
     if (f) { e.preventDefault(); annOpen(f.getAsFile(), false); return; }
     const t = e.clipboardData.getData('text/plain'); // B42:長文不進輸入框,改成附件
-    if (t && pasteBig(t)) { e.preventDefault(); S.drafts[S.mode] = e.target.value; txtAdd(t, ''); render(); }
+    if (t && pasteBig(t) && txtOk(sendKindOf(e.target))) { e.preventDefault(); S.drafts[S.mode] = e.target.value; if (!txtAdd(t, '')) CT.note += '(剪貼簿裡的內容還在)'; render(); }
   });
   el.addEventListener('dragover', (e) => { if (e.target.id === 'inp' && e.dataTransfer && [...e.dataTransfer.items].some((it) => it.kind === 'file')) e.preventDefault(); });
   el.addEventListener('drop', (e) => {
     if (e.target.id !== 'inp' || !e.dataTransfer) return;
     const f = [...e.dataTransfer.files].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); annOpen(f, false); return; }
-    const d = [...e.dataTransfer.files].find((x) => TXT_FILE.test(x.name || '')); if (!d) return;
+    const d = [...e.dataTransfer.files].find((x) => TXT_FILE.test(x.name || '')); if (!d || !txtOk(sendKindOf(e.target))) return;
     e.preventDefault(); S.drafts[S.mode] = e.target.value;
     if (d.size > PASTE_MAX) { CT.note = '這份超過 2 MB,AIB 收不了;請拆成幾份再附'; return render(); }
     d.text().then((t) => { txtAdd(t, d.name); render(); }, () => { CT.note = '這個檔讀不出來,沒有附上'; render(); });

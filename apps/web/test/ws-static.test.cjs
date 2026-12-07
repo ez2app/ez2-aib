@@ -134,7 +134,7 @@ for (const t of acts) {
   // 08de5 啟用本人驗證(Andy 21:2x):aibd 的 owner_key_status / owner_key_init 還沒進這條線(c2f0b 對名字中);頁面兩個都在 version.acts 才畫、才送。合進來後拿掉這行
   if (/^owner_key_(status|init)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const ezOkCan = () => hasAct('owner_key_status') === true && hasAct('owner_key_init') === true;") && ws.includes("if (!ezOkCan()) return '';") && ws.includes('if (K.busy || !ezOkCan() || !K.got || K.got.present) return;'), 'reason: branch_only_act_not_gated ' + t); continue; }
   // 001c4 B42 text_put(長文附件存檔,DESIGN-b42-long-paste-001c4-1207-r0)合進來前:頁面看 version.acts 才送,沒有就整封擋下、說清楚。合進來後拿掉這行
-  if (t === 'text_put' && !rust.includes('"' + t + '"')) { ok(ws.includes('B42(9ad07 NOTE-long-paste 12-07') && ws.includes("if (!ctHas('text_put')) throw new Error("), 'reason: branch_only_act_ungated ' + t); continue; }
+  if (t === 'text_put' && !rust.includes('"' + t + '"')) { ok(ws.includes('B42(9ad07 NOTE-long-paste 12-07') && ws.includes("ctHas('text_put')"), 'reason: branch_only_act_ungated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -706,7 +706,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(box.sendKey('送出') === '(⌘+Enter 送出)', 'reason: send_key_hint_mac');
     box.win = true;
     ok(box.sendKey('送出') === '(Ctrl+Enter 送出)' && box.sendKey('寄出') === '(Ctrl+Enter 寄出)', 'reason: send_key_hint_win');
-    const ph = ws.match(/<textarea class="inp" id="inp" rows="2" placeholder="[^"]*"/g) || [];
+    const ph = ws.match(/<textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="[^"]*"/g) || [];
     ok(ph.length === 4 && ph.filter((x) => /\$\{sendKey\('送出'\)\}"$/.test(x)).length === 3 && ph.filter((x) => /\$\{sendKey\('寄出'\)\}"$/.test(x)).length === 1, 'reason: send_key_hint_not_on_every_composer');
   }
   // 複製鈕:三種完成的訊息都有;等候列(產生中)沒有
@@ -761,7 +761,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/new ClipboardItem\(\{ 'image\/png': p \}\)/.test(seg) && /複製沒成功,改按存成 webp/.test(seg), 'reason: clipboard_png');
   ok(/act\('media_webp', \{ media_id: p\.media_id \}\)/.test(seg) && /g\.download_name/.test(seg), 'reason: webp_via_aibd');
   // 附圖給席(a9136 ba9112bd7):只走 seat_input 的 media,1–4 張;成功才清附件
-  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /CT\.att\.map\(\(a\) => a\.id\)\.concat\(tids\)\.slice\(0, ATT_MAX\)/.test(ws) && /ATT_MAX = 4;/.test(ws) && /if \(media\.length\) \{ CT\.att = \[\]; CT\.txt = \[\]; CT\.txtOpen = -1; \}/.test(ws), 'reason: attach_media_rules');
+  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /CT\.att\.map\(\(a\) => a\.id\)\.concat\(tids\);/.test(ws) && /ATT_MAX = 4;/.test(ws) && /if \(media\.length\) \{ CT\.att = \[\];/.test(ws), 'reason: attach_media_rules');
   ok((ws.match(/\bmedia\b(?=[,} ])/g) || []).length > 0 && !/act\('(thread_send|message_send)'[^)]*media/.test(ws), 'reason: media_on_unsupported_act');
   ok(/\.anndlg\{position:fixed/.test(css) && /\.fvq\{[^}]*background:#0c0c10/.test(css), 'reason: chat_tools_css');
 }
@@ -1223,7 +1223,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/const to = String\(m\.to_seat \|\| ''\), id = cinbId\(to\);/.test(ws) && /id !== S\.mode\) \{ S\.cinbAns = \{ seat: S\.mode, id: m\.id, re: true, to,/.test(ws), 'reason: cinb_resend_not_to_recipient');
   ok(/const to = A\.re \? A\.to : A\.from;/.test(seg) && /act\('message_send', \{ to_seat: to,/.test(seg), 'reason: cinb_resend_sent_to_sender');
   // 掛在單席送出框正上方
-  ok(/\$\{cinbStrip\(s\)\}\$\{cinbCtx\(s\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
+  ok(/\$\{cinbStrip\(s\)\}\$\{cinbCtx\(s\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.cpill\.curg\{background:var\(--red\)/.test(css) && /\.cpill\.cask\{background:var\(--orange\)/.test(css) && /\.ck\.csay\{background:var\(--gold2\)\}/.test(css) && /\.ck\.cblk\{background:#77777f\}/.test(css), 'reason: cinb_colors');
@@ -6961,15 +6961,29 @@ const shortcutChecks = (async () => {
     X.CT.txt.length = 0; ok((await X.txtPut()).length === 0 && X.calls.length === 2, 'reason: b42_put_none');
   })());
   // 接線
-  ok(!/id="inp"[^>]*maxlength/.test(ws), 'reason: b42_inp_silent_cut');
+  { const tas = ws.match(/<textarea class="inp" id="inp"[^>]*>/g) || []; ok(tas.length === 5 && tas.every((x) => !/maxlength/.test(x)), 'reason: b42_no_maxlength ' + tas.length); }
   const P = ws.slice(ws.indexOf("  el.addEventListener('paste', (e) => {"), ws.indexOf('  // 帳號順序(新增夥伴'));
-  ok(P.includes("const t = e.clipboardData.getData('text/plain');") && P.includes("if (t && pasteBig(t)) { e.preventDefault(); S.drafts[S.mode] = e.target.value; txtAdd(t, ''); render(); }"), 'reason: b42_paste_wire');
-  ok(P.includes("TXT_FILE.test(x.name || '')") && P.includes('if (d.size > PASTE_MAX)') && P.includes('d.text().then('), 'reason: b42_drop_wire');
+  ok(P.includes("const t = e.clipboardData.getData('text/plain');") && P.includes("if (t && pasteBig(t) && txtOk(sendKindOf(e.target))) { e.preventDefault(); S.drafts[S.mode] = e.target.value;"), 'reason: b42_paste_wire');
+  ok(P.includes("if (!txtAdd(t, '')) CT.note += '(剪貼簿裡的內容還在)'; render(); }"), 'reason: b42_paste_clipboard_kept');
+  ok(P.includes("TXT_FILE.test(x.name || '')); if (!d || !txtOk(sendKindOf(e.target))) return;") && P.includes('if (d.size > PASTE_MAX)') && P.includes('d.text().then('), 'reason: b42_drop_wire');
   const SS = ws.slice(ws.indexOf('  async function sendSeat(seatId, text) {'), ws.indexOf('  // 共同對話:打 @'));
   ok(SS.indexOf('waitMark(') < SS.indexOf('await txtPut()') && SS.indexOf('await txtPut()') < SS.indexOf("act('seat_input'") && SS.includes('catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; }'), 'reason: b42_put_before_send');
   const d0 = ws.indexOf('  async function doSend(kind, code) {'), DS = ws.slice(d0, ws.indexOf('S.sending = true; render();', d0));
-  ok(DS.includes('    if (typed && u8len(typed) > SEND_MAX && !S.sending) {') && DS.includes('if (txtAdd(typed, \'\')) { i.value = \'\'; S.drafts[S.mode] = \'\';') && DS.indexOf('SEND_MAX') < DS.indexOf('if (!text || S.sending) return;') && DS.includes('太長(超過 32 KB),已改成附件;再按一次送出'), 'reason: b42_too_long_said');
+  ok(DS.includes('    if (typed && u8len(typed) > SEND_MAX && !S.sending) {') && DS.includes('      if (txtOk(kind)) { if (txtAdd(typed, \'\')) { i.value = \'\'; S.drafts[S.mode] = \'\';') && DS.indexOf('SEND_MAX') < DS.indexOf('if (!text || S.sending) return;') && DS.includes('太長(超過 32 KB),已改成附件;再按一次送出'), 'reason: b42_too_long_said');
   ok(DS.includes("CT.txt.length ? '(附件)' : '(附圖)'") && DS.includes('長文附件先只能送給單一席'), 'reason: b42_doSend');
+  // aeb5c M2:轉附件只在 aibd 有 text_put 且單席對話(不在回答信件中)
+  { const a2 = ws.indexOf('  const sendKindOf = '), b2 = ws.indexOf('\n  function txtAdd(', a2); ok(a2 > 0 && b2 > a2, 'reason: b42_txtok_missing');
+    const bx = { S: { mode: 's1', cinbAns: null }, has: true }; vm.createContext(bx);
+    vm.runInContext('const S = this.S; const ctHas = (t) => t === "text_put" && this.has;\n' + ws.slice(a2, b2) + '\nthis.txtOk = txtOk; this.sendKindOf = sendKindOf;', bx);
+    const inpIn = (k) => ({ closest: (s) => (s === '.send' ? { querySelector: () => ({ dataset: { send: k } }) } : null) });
+    ok(bx.txtOk('seat') === true && bx.sendKindOf(inpIn('seat')) === 'seat' && bx.sendKindOf({ closest: () => null }) === '', 'reason: b42_txtok_seat');
+    ok(['shared', 'node', 'legacy', ''].every((k) => bx.txtOk(k) === false), 'reason: b42_txtok_only_seat');
+    bx.S.cinbAns = { seat: 's1' }; ok(bx.txtOk('seat') === false, 'reason: b42_txtok_not_answering'); bx.S.cinbAns = null;
+    bx.has = false; ok(bx.txtOk('seat') === false, 'reason: b42_txtok_needs_text_put'); }
+  // aeb5c M1:加圖也算圖 + 長文合計;送出超過 4 個整封擋、不截;成功才清長文
+  ok(ws.includes('if (ANN.slot == null && CT.att.length + CT.txt.length >= ATT_MAX) {'), 'reason: b42_image_counts_text');
+  ok(SS.includes("if (CT.att.length + CT.txt.length > ATT_MAX) throw new Error('附件超過 4 個(圖和長文合計),整封沒送;先拿掉幾個');") && !/concat\(tids\)\.slice/.test(SS), 'reason: b42_over_four_blocked');
+  ok(SS.includes('if (media.length) { CT.att = []; CT.txt = []; CT.txtOpen = -1; }'), 'reason: b42_send_clears_text');
   ok(/\.atxp\{[^}]*overflow:auto/.test(read('apps/web/dist/ws.css')) && ws.includes("'.db', '.atxp']"), 'reason: b42_css');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

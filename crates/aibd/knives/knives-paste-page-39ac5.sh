@@ -11,7 +11,7 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 # P1 門檻放寬成 16 KB
 k 'u8len(t) > PASTE_BIG' 'u8len(t) > PASTE_BIG * 2'
 # P2 長文照樣貼進輸入框
-k 'if (t && pasteBig(t)) { e.preventDefault();' 'if (t && pasteBig(t)) {'
+k 'txtOk(sendKindOf(e.target))) { e.preventDefault(); S.drafts' 'txtOk(sendKindOf(e.target))) { S.drafts'
 # P3 aibd 沒有 text_put 也照送
 k "if (!ctHas('text_put')) throw new Error(" 'if (false) throw new Error('
 # P4 再按送出又存一份
@@ -25,8 +25,20 @@ k 'if (typed && u8len(typed) > SEND_MAX' 'if (false && typed && u8len(typed) > S
 # P8 檔名沒跳脫
 k "esc(t.name || '貼上的長文')" "(t.name || '貼上的長文')"
 # P9 圖和長文分開算上限
-k 'CT.att.length + CT.txt.length >= ATT_MAX' 'CT.txt.length >= ATT_MAX'
+k 'if (CT.att.length + CT.txt.length >= ATT_MAX) { CT.note' 'if (CT.txt.length >= ATT_MAX) { CT.note'
 # P10 拖檔副檔名只比開頭(a.txt.exe 也收)
 k 'const TXT_FILE = /\.(txt|md|markdown|html?)$/i;' 'const TXT_FILE = /\.(txt|md|markdown|html?)/i;'
 # P11 NUL 沒先去掉(aibd 會 400 text_has_nul)
 k "    text = String(text).replace(/\\u0000/g, '');" '    text = String(text);'
+# P12 加圖只算圖(先附長文再加圖,長文被默默丟掉;aeb5c REVIEW-b42 M1)
+k 'if (ANN.slot == null && CT.att.length + CT.txt.length >= ATT_MAX) {' 'if (ANN.slot == null && CT.att.length >= ATT_MAX) {'
+# P13 超過 4 個不擋、照截(aeb5c M1)
+k "if (CT.att.length + CT.txt.length > ATT_MAX) throw new Error('附件超過 4 個(圖和長文合計),整封沒送;先拿掉幾個'); " ''
+# P14 aibd 沒有 text_put 也轉附件(8–32 KB 原本送得出的變送不出;aeb5c M2)
+k "const txtOk = (kind) => ctHas('text_put') && kind === 'seat' &&" 'const txtOk = (kind) => kind === '"'"'seat'"'"' &&'
+# P15 共同對話 / 討論串 / 舊席也轉附件(附件送不出、字也不在框裡;aeb5c M2)
+k "const txtOk = (kind) => ctHas('text_put') && kind === 'seat' &&" "const txtOk = (kind) => ctHas('text_put') &&"
+# P16 貼上不看 txtOk
+k 'if (t && pasteBig(t) && txtOk(sendKindOf(e.target))) {' 'if (t && pasteBig(t)) {'
+# P17 吞掉貼上時沒說剪貼簿還在(aeb5c L2)
+k "if (!txtAdd(t, '')) CT.note += '(剪貼簿裡的內容還在)';" "txtAdd(t, '');"
