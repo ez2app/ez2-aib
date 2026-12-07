@@ -21,3 +21,13 @@ k "const SEL_MAX = 30000;" "const SEL_MAX = Infinity;"
 k "SEL.down = SEL.inTl; SEL.at = Date.now(); free();" "SEL.down = SEL.inTl || SEL.down; SEL.at = Date.now();"
 # SH7 沒接到 document 上
 k "  selWire(document, render);" "  // selWire(document, render);"
+# SH8 拖選中沒有上限(收不到放開時畫面一直停,aeb5c L1)
+k "    if (SEL.down && Date.now() - SEL.at > SEL_MAX) SEL.down = false; // L1" "    if (false) SEL.down = false; // L1"
+# SH9 pointercancel 沒接(拖放開始後畫面停住,aeb5c L1)
+k "    root.addEventListener('pointercancel', up, true);" "    // root.addEventListener('pointercancel', up, true);"
+# SH10 放著不動的選取沒有定時檢查(到 SEL_MAX 也不補畫,aeb5c L3)
+k "    setInterval(free, 5000); // 放著不動的選取到 SEL_MAX 補畫" "    // setInterval(free, 5000); // 放著不動的選取到 SEL_MAX 補畫"
+# SH11 在輸入框按鍵不放開(Tab 進去打字送出,畫面停著,aeb5c L2)
+k "if (t && t.nodeType === 1 && t.closest && t.closest('input,textarea,select,[contenteditable]')) { SEL.inTl = false; SEL.down = false; free(); }" "if (false) { SEL.inTl = false; SEL.down = false; free(); }"
+# SH12 對話區外的選取變動也把時間往後推(aeb5c L2)
+k "if (s && s.rangeCount && selTl(s.anchorNode) && selTl(s.focusNode)) SEL.at = Date.now();" "SEL.at = Date.now();"
