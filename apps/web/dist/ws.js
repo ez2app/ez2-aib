@@ -5242,13 +5242,27 @@
   // 只接手一格一格的滑鼠滾輪:觸控板給的是精確量(Chrome 的 wheelDeltaY ≈ -3 × deltaY),不碰、留原生慣性;分不出來的也照原生。
   // requestAnimationFrame 補間(不用計時器),連滾幾格累加成同一段;每幀相對移動,不跟「看更早」的位置還原打架;減少動態、Ctrl 縮放、橫向、裡面自己能捲的區塊都不接手。
   const TL_GLIDE = 200; // 一段補間 ms
+  // 這一個滾輪事件是哪一種(跟探測頁 PROBE-wheel-39ac5-1208.html 同一段,改規則兩邊一起改):
+  // 'mouse' 一格一格的滑鼠滾輪;'pad' 觸控板 / 精確量(Chrome 的 wheelDeltaY ≈ -3 × deltaY);'' 分不出來,照原生
+  function tlWheelKind(e) {
+    if (e.ctrlKey || e.metaKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return '';
+    if (e.deltaMode === 1) return 'mouse';
+    const wd = e.wheelDeltaY;
+    if (!wd || e.deltaMode !== 0) return '';
+    if (Math.abs(Math.abs(wd) - 3 * Math.abs(e.deltaY)) <= 2) return 'pad';
+    return wd % 120 === 0 ? 'mouse' : '';
+  }
+  // 平常只掛不攔的監聽(觸控板的捲動不必等主執行緒);判到滑鼠那一格照原生,這時才掛會攔的那支;之後看到觸控板型就拆掉(aeb5c REVIEW-scroll-c-190d77ca55 L1;5b560 (c2))
+  function tlWheelWatch(e) {
+    const t = e.currentTarget, k = tlWheelKind(e); if (!t || !t.addEventListener) return;
+    if (k === 'mouse' && !t._tla) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }
+    else if (k === 'pad' && t._tla) { t._tla = 0; t.removeEventListener('wheel', tlWheelSmooth, { passive: false }); tlGlideStop(); }
+  }
   function tlWheelSmooth(e) {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    if (e.defaultPrevented || tlWheelKind(e) !== 'mouse' || tlStill()) return;
     const t = document.getElementById('tl'); if (!t || !e.target || !e.target.closest || !t.contains(e.target)) return;
-    const wd = e.wheelDeltaY, line = e.deltaMode === 1, notch = line || (!!wd && wd % 120 === 0 && Math.abs(Math.abs(wd) - 3 * Math.abs(e.deltaY)) > 2);
-    if (!notch || tlStill()) return;
     for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return;
-    const A = tlWheelSmooth, dy = line ? e.deltaY * 40 : e.deltaY, left = A.on && Math.sign(A.total - A.done) === Math.sign(dy) ? A.total - A.done : 0;
+    const A = tlWheelSmooth, dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY, left = A.on && Math.sign(A.total - A.done) === Math.sign(dy) ? A.total - A.done : 0;
     const max = t.scrollHeight - t.clientHeight, want = Math.max(-t.scrollTop, Math.min(max - t.scrollTop, left + dy)); // 不超過頂 / 底
     if (!want) return; // 已經到邊:照原生(什麼都不動)
     e.preventDefault();
@@ -12073,7 +12087,7 @@
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
-    if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 只掛在對話框上(不讓整頁的捲動都等主執行緒)
+    if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelWatch, { passive: true }); } // 只掛在對話框上、不攔;判到滑鼠才掛會攔的那支(tlWheelWatch)
     if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; } // 先放「回到最新」(它佔位),再捲:反過來會停在離底 29 px // 捲動節點留著又沒貼底:不寫回(寫了會打斷正在捲的平滑動畫) // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
     apRestore(el, apK); // S1b 2
     queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07:等 data-sty 套上(MutationObserver 那一輪)再寫回;當下寫會逼瀏覽器先排一次還沒套樣式的矮頁面，整頁被夾掉約 40px(Chrome 158 實量):加夥伴視窗停在原地

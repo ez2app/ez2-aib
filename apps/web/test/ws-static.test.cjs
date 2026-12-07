@@ -6959,7 +6959,7 @@ const shortcutChecks = (async () => {
   ok(a > 0 && b > a, 'reason: tlcap_missing');
   const box = { S: {}, renders: 0, tl: null };
   vm.createContext(box);
-  vm.runInContext('const S = this.S; const esc = (x) => String(x); const document = { getElementById: (id) => (id === "tl" ? this.tl : null) }; const render = () => { this.renders++; }; const uiW = (k) => k; const getComputedStyle = (x) => this.getComputedStyle(x); const matchMedia = (q) => (this.mm ? this.mm(q) : { matches: false }); const requestAnimationFrame = (f) => { this.raf.push(f); return 1; }; const performance = { now: () => this.now };\n' + ws.slice(a, b) + '\nthis.tlWheelSmooth = tlWheelSmooth; this.tlGlide = tlGlide; this.tlGlideStop = tlGlideStop; this.tlCap = tlCap; this.tlMore = tlMore; this.TL_CAP = TL_CAP; this.tlScrolled = tlScrolled; this.tlEndMark = tlEndMark; this.tlEnd = tlEnd; this.tlWheelUp = tlWheelUp;', box);
+  vm.runInContext('const S = this.S; const esc = (x) => String(x); const document = { getElementById: (id) => (id === "tl" ? this.tl : null) }; const render = () => { this.renders++; }; const uiW = (k) => k; const getComputedStyle = (x) => this.getComputedStyle(x); const matchMedia = (q) => (this.mm ? this.mm(q) : { matches: false }); const requestAnimationFrame = (f) => { this.raf.push(f); return 1; }; const performance = { now: () => this.now };\n' + ws.slice(a, b) + '\nthis.tlWheelSmooth = tlWheelSmooth; this.tlWheelKind = tlWheelKind; this.tlWheelWatch = tlWheelWatch; this.tlGlide = tlGlide; this.tlGlideStop = tlGlideStop; this.tlCap = tlCap; this.tlMore = tlMore; this.TL_CAP = TL_CAP; this.tlScrolled = tlScrolled; this.tlEndMark = tlEndMark; this.tlEnd = tlEnd; this.tlWheelUp = tlWheelUp;', box);
   const hs = (n) => Array.from({ length: n }, (_, i) => '<p>' + i + '</p>');
   const shown = (h) => (h.match(/<p>/g) || []).length;
   ok(box.TL_CAP === 200, 'reason: tlcap_200');
@@ -7029,7 +7029,25 @@ const shortcutChecks = (async () => {
     box.mm = () => ({ matches: true }); native('sm_still_native', T(500), {}); box.mm = null;
     t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); box.tlGlideStop(); play(t); ok(t.scrollTop === 500, 'reason: sm_stop_cancels ' + t.scrollTop);
     t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); t.scrollTo = () => {}; box.tlEnd(); play(t); ok(t.scrollTop === 500 && box.S.tlFree === false, 'reason: sm_end_button_cancels ' + t.scrollTop); }
-  ok(ws.includes("if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }"), 'reason: sm_wired_on_tl_only');
+  ok(ws.includes("if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelWatch, { passive: true }); }"), 'reason: sm_wired_on_tl_only');
+  // 5b560 (c2) / aeb5c REVIEW-scroll-c-190d77ca55 L1:平常只掛不攔的;判到滑鼠才掛會攔的,看到觸控板型就拆
+  { const L = []; const t = { addEventListener: (ty, fn, o) => L.push(['+', fn.name, o && o.passive]), removeEventListener: (ty, fn, o) => L.push(['-', fn.name, o && o.passive]) };
+    const ev = (o) => Object.assign({ currentTarget: t, deltaX: 0, deltaY: -100, wheelDeltaY: 120, deltaMode: 0 }, o);
+    box.tlWheelWatch(ev({ deltaY: -2.68, wheelDeltaY: 8 })); ok(L.length === 0, 'reason: sm_watch_pad_no_arm ' + JSON.stringify(L));
+    box.tlWheelWatch(ev({})); ok(L.length === 1 && L[0][0] === '+' && L[0][1] === 'tlWheelSmooth' && L[0][2] === false && t._tla === 1, 'reason: sm_watch_arms_on_mouse ' + JSON.stringify(L));
+    box.tlWheelWatch(ev({})); ok(L.length === 1, 'reason: sm_watch_arms_once ' + JSON.stringify(L));
+    box.tlWheelSmooth.on = true; box.tlWheelWatch(ev({ deltaY: -40.19, wheelDeltaY: 120 }));
+    ok(L.length === 2 && L[1][0] === '-' && L[1][1] === 'tlWheelSmooth' && L[1][2] === false && !t._tla && box.tlWheelSmooth.on === false, 'reason: sm_watch_disarms_on_pad ' + JSON.stringify(L));
+    box.tlWheelWatch(ev({ deltaMode: 1, deltaY: -3, wheelDeltaY: undefined })); ok(L.length === 3 && L[2][0] === '+', 'reason: sm_watch_line_mode_arms ' + JSON.stringify(L)); }
+  { const K = (o) => box.tlWheelKind(Object.assign({ deltaX: 0, deltaY: -100, wheelDeltaY: 120, deltaMode: 0 }, o));
+    ok(K({}) === 'mouse' && K({ deltaY: -2.68, wheelDeltaY: 8 }) === 'pad' && K({ deltaY: -40.19, wheelDeltaY: 120 }) === 'pad', 'reason: sm_kind_basic');
+    ok(K({ deltaY: -50, wheelDeltaY: 100 }) === '', 'reason: sm_kind_wd_not_120_native ' + K({ deltaY: -50, wheelDeltaY: 100 }));
+    ok(K({ deltaMode: 1, deltaY: -3, wheelDeltaY: undefined }) === 'mouse', 'reason: sm_kind_line_without_wd');
+    ok(K({ deltaMode: 2, deltaY: -1, wheelDeltaY: 0 }) === '' && K({ ctrlKey: true }) === '' && K({ deltaX: -300 }) === '', 'reason: sm_kind_native_cases'); }
+  // aeb5c L2:連滾兩格只有一條 rAF 鏈(兩條會跑兩倍快)
+  { box.raf = []; box.now = 1000; box.tlWheelSmooth.on = false; let top = 500; const t = { clientHeight: 100, scrollHeight: 2000, contains: () => true, get scrollTop() { return top; }, set scrollTop(v) { top = Math.max(0, Math.min(1900, Math.round(v))); } };
+    box.tl = t; box.getComputedStyle = () => ({ overflowY: 'visible' }); const e = () => ({ deltaX: 0, deltaY: -100, wheelDeltaY: 120, deltaMode: 0, target: { parentElement: t, closest: () => t, scrollHeight: 1, clientHeight: 1 }, preventDefault() {} });
+    box.tlWheelSmooth(e()); box.tlWheelSmooth(e()); ok(box.raf.length === 1, 'reason: sm_one_frame_chain ' + box.raf.length); box.raf = []; box.tlWheelSmooth.on = false; }
   ok(ws.includes('S.tlFreeN = 0; tlGlideStop(); S.mode = m;'), 'reason: sm_stop_on_switch');
   ok(!/function tl(WheelSmooth|Glide)[\s\S]{0,1600}?set(Interval|Timeout)\(/.test(ws.slice(ws.indexOf('function tlWheelSmooth'), ws.indexOf('function tlEndMark'))), 'reason: sm_no_timer');
   ok(ws.includes("return t ? { top: t.scrollTop, atEnd: !S.tlFree } : null; })();"), 'reason: tl_redraw_follow_by_intent');

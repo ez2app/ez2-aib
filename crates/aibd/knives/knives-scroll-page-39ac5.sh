@@ -43,9 +43,9 @@ kf ws.js "    if (t) { tlEndMark(t); if (!tlKept" "    if (t) { if (!tlKept"
 kf ws.js "    e.preventDefault();
     A.total = want;" "    A.total = want;"
 # S17 觸控板也接手(把慣性捲動吃掉)
-kf ws.js "Math.abs(Math.abs(wd) - 3 * Math.abs(e.deltaY)) > 2" "true"
+kf ws.js "    if (Math.abs(Math.abs(wd) - 3 * Math.abs(e.deltaY)) <= 2) return 'pad';" ""
 # S18 減少動態設定開著也補間
-kf ws.js "    if (!notch || tlStill()) return;" "    if (!notch) return;"
+kf ws.js "tlWheelKind(e) !== 'mouse' || tlStill()) return;" "tlWheelKind(e) !== 'mouse') return;"
 # S19 一格瞬間走完(沒有補間)
 kf ws.js "at = A.total * (1 - Math.pow(1 - p, 3))" "at = A.total"
 # S20 連滾不累加(第二格把第一格剩下的丟掉)
@@ -54,8 +54,8 @@ kf ws.js "Math.sign(A.total - A.done) === Math.sign(dy) ? A.total - A.done : 0" 
 kf ws.js "    if (!want) return; // 已經到邊" "    if (false) return; // 已經到邊"
 # S22 按「回到最新」不停掉補間(兩段捲動打架)
 kf ws.js "function tlEnd() { tlGlideStop(); S.tlFree = false;" "function tlEnd() { S.tlFree = false;"
-# S23 監聽掛到整頁(整頁的捲動都等主執行緒)/ 沒掛
-kf ws.js "t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }" "}"
+# S23 一開始就掛會攔的監聽(觸控板每段手勢的第一個事件都要等主執行緒;aeb5c REVIEW-scroll-c-190d77ca55 L1)
+kf ws.js "t.addEventListener('wheel', tlWheelWatch, { passive: true }); }" "t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }"
 # S24 內層自己能捲的區塊也接手
 kf ws.js "    for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return;
     const A = tlWheelSmooth" "    const A = tlWheelSmooth"
@@ -67,3 +67,14 @@ kf ws.js "if (!t || S.tlFree || !e.target.closest" "if (!t || !e.target.closest"
 kf ws.js "behavior: rm ? 'auto' : 'smooth'" "behavior: 'smooth'"
 # S28 減少動態仍淡入淡出
 kf ws.css '@media (prefers-reduced-motion:reduce){.tl>.tlend{transition:none}}' ''
+# (c2) 判到滑鼠才掛會攔的,看到觸控板型就拆(5b560;aeb5c REVIEW-scroll-c-190d77ca55 L1 L2)
+# S29 判到滑鼠也不掛(滾輪又變回一格瞬跳)
+kf ws.js "    if (k === 'mouse' && !t._tla) {" "    if (false) {"
+# S30 看到觸控板也不拆(之後觸控板一直要等主執行緒)
+kf ws.js "t.removeEventListener('wheel', tlWheelSmooth, { passive: false }); tlGlideStop(); }" "tlGlideStop(); }"
+# S31 wheelDeltaY 不是 120 的倍數也當滑鼠
+kf ws.js "    return wd % 120 === 0 ? 'mouse' : '';" "    return 'mouse';"
+# S32 deltaMode 是「行」(Firefox 滑鼠)不接手
+kf ws.js "    if (e.deltaMode === 1) return 'mouse';" ""
+# S33 連滾時開第二條 rAF 鏈(兩倍快)
+kf ws.js "    if (!A.on) { A.on = true; requestAnimationFrame(tlGlide); }" "    A.on = true; requestAnimationFrame(tlGlide);"
