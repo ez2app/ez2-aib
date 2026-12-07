@@ -296,7 +296,7 @@
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
         renderSoft();
       }).catch(() => {});
-      if (S.version === undefined) soft(get('/api/v1/version', bopt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck === 'function' && inPreview()) dryCheck(); }).catch(() => {});
+      if (S.version === undefined) soft(get('/api/v1/version', bopt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck === 'function' && inPreview()) dryCheck(); if (typeof ppFirst === 'function') ppFirst(); }).catch(() => {}); // ppFirst:拿到版本(知道有沒有人格提案)才讀得了;推送接上時可能還沒拿到
       Promise.allSettled([
         soft(get('/api/v1/thermal', bopt)), soft(get('/api/v1/metrics', bopt)), soft(get('/api/v1/contacts', bopt)), soft(get('/api/v1/host', bopt)),
         soft(get('/api/v1/slots', bopt)), soft(get('/api/v1/usage', bopt)), soft(get('/api/v1/hosts', bopt)),
@@ -13095,7 +13095,9 @@
       PUSH.busy = r.status === 429;
       if (!r.ok || !r.body) throw new Error(String(r.status));
       PUSH.fails = 0; S.live = true;
-      if (PUSH.up && typeof ppRead === 'function') ppRead(); // 斷線又接上:斷著時的人格提案事件可能漏了,重讀一次
+      // 人格提案(aeb5c REVIEW-ppdecide-ea3390dabd M1):第一輪 tick 走配對分支、接上後不再 tick ⇒ 開頁那一次也要在這裡;
+      // 第一次接上 = 開頁那一次(讀過就不重讀),之後每次接上 = 斷線又接上,斷著時的事件可能漏了,重讀一次
+      if (PUSH.up) { if (typeof ppRead === 'function') ppRead(); } else if (typeof ppFirst === 'function') ppFirst();
       PUSH.up = true;
       const rd = r.body.getReader(), dec = new TextDecoder();
       let buf = '';

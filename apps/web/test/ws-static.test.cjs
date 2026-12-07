@@ -6450,8 +6450,16 @@ const shortcutChecks = (async () => {
   // 接線:等你決定件數、tick、推送事件、點擊不限加夥伴視窗、用戶資料夾頁停讀
   ok(ws.includes("const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n;") && ws.includes("const ppq = typeof ppDqHtml === 'function' ? ppDqHtml() : { n: 0, h: '' };"), 'reason: pp_dq_counted');
   ok(ws.includes("      if (typeof ppFirst === 'function') ppFirst();"), 'reason: pp_first_in_tick');
+  ok(ws.includes("if (typeof dryCheck === 'function' && inPreview()) dryCheck(); if (typeof ppFirst === 'function') ppFirst(); }).catch(() => {});"), 'reason: pp_first_when_version');
   ok(ws.includes("if (blk.includes('\"persona_propose.') && typeof ppRead === 'function') ppRead();"), 'reason: pp_event_reload');
-  ok(ws.includes("      if (PUSH.up && typeof ppRead === 'function') ppRead();") && ws.includes("      PUSH.up = true;\n") && ws.indexOf("if (PUSH.up && typeof ppRead") > ws.indexOf('PUSH.fails = 0; S.live = true;'), 'reason: pp_reconnect_reload');
+  // 推送接上(沒有任何 data 事件):第一次 = 開頁那一次讀,第二次起 = 重連重讀(aeb5c REVIEW-ppdecide-ea3390dabd M1)
+  { const pa = ws.indexOf('  const PUSH = { started: false'), pb = ws.indexOf('\n  }\n', ws.indexOf('  async function pushLoop() {', pa)) + 4;
+    ok(pa > 0 && pb > pa, 'reason: pp_push_missing');
+    const bx = { first: 0, read: 0, timers: 0 }; vm.createContext(bx);
+    vm.runInContext('const S = {}; const token = () => "t"; const tick = () => {}; const setTimeout = () => { this.timers++; }; const clearTimeout = () => {}; const ppFirst = () => { this.first++; }; const ppRead = () => { this.read++; };\n'
+      + 'const fetch = async () => ({ ok: true, status: 200, body: { getReader: () => ({ read: async () => ({ done: true }) }) } });\n' + ws.slice(pa, pb) + '\nthis.pushLoop = pushLoop; this.PUSH = PUSH; this.S = S;', bx);
+    lateChecks.push((async () => { await bx.pushLoop(); ok(bx.first === 1 && bx.read === 0 && bx.PUSH.up === true && bx.timers === 1, 'reason: pp_open_read_on_connect ' + JSON.stringify([bx.first, bx.read]));
+    await bx.pushLoop(); ok(bx.first === 1 && bx.read === 1, 'reason: pp_reconnect_reload ' + JSON.stringify([bx.first, bx.read])); })()); }
   ok(ws.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden && typeof ppRead === 'function') ppRead(); });"), 'reason: pp_visible_reload');
   const oc = ws.indexOf("    { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok);"), sa = ws.indexOf('    if (S.add) {\n      // S1:接回', oc);
   ok(oc > 0 && sa > oc && sa - oc < 600 && (ws.match(/x\.closest\('\[data-ppok\]'\)/g) || []).length === 1, 'reason: pp_click_outside_add');
