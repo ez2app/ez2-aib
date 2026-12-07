@@ -391,6 +391,7 @@ progress.ctxp::-moz-progress-bar{background:var(--orange)}
 .md{cursor:pointer}
 .tl{max-height:calc(100vh - 330px);min-height:280px;overflow-y:auto}
 .tl>.tlmore{align-self:center}
+.tl>.tlend{display:none;position:sticky;bottom:4px;align-self:center;z-index:2;box-shadow:0 2px 10px rgba(0,0,0,.35)}.tl.free>.tlend{display:inline-flex}
 .tl .empty{color:var(--dim);font-size:13px;text-align:center;padding:24px 0}
 .msg .body,.out .body{white-space:pre-wrap;word-break:break-word}
 .out .body{font-size:14px}

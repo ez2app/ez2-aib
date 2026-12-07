@@ -6929,7 +6929,7 @@ const shortcutChecks = (async () => {
   ok(a > 0 && b > a, 'reason: tlcap_missing');
   const box = { S: {}, renders: 0, tl: null };
   vm.createContext(box);
-  vm.runInContext('const S = this.S; const esc = (x) => String(x); const document = { getElementById: (id) => (id === "tl" ? this.tl : null) }; const render = () => { this.renders++; };\n' + ws.slice(a, b) + '\nthis.tlCap = tlCap; this.tlMore = tlMore; this.TL_CAP = TL_CAP;', box);
+  vm.runInContext('const S = this.S; const esc = (x) => String(x); const document = { getElementById: (id) => (id === "tl" ? this.tl : null) }; const render = () => { this.renders++; }; const uiW = (k) => k;\n' + ws.slice(a, b) + '\nthis.tlCap = tlCap; this.tlMore = tlMore; this.TL_CAP = TL_CAP; this.tlScrolled = tlScrolled; this.tlEndMark = tlEndMark; this.tlEnd = tlEnd;', box);
   const hs = (n) => Array.from({ length: n }, (_, i) => '<p>' + i + '</p>');
   const shown = (h) => (h.match(/<p>/g) || []).length;
   ok(box.TL_CAP === 200, 'reason: tlcap_200');
@@ -6937,16 +6937,16 @@ const shortcutChecks = (async () => {
   ok(shown(h1) === 200 && h1.includes('<p>999</p>') && !h1.includes('<p>799</p>') && h1.includes('data-tlmore="seat:a"') && h1.includes('看更早的 200 列(前面還有 800 列)'), 'reason: tlcap_caps_rows ' + shown(h1));
   ok(box.tlCap('seat:b', hs(50)) === hs(50).join(''), 'reason: tlcap_short_untouched');
   // 貼底:新的一則進來,視窗跟著往後
-  box.tl = { scrollTop: 900, clientHeight: 100, scrollHeight: 1000 };
+  box.tl = { scrollTop: 900, clientHeight: 100, scrollHeight: 1000 }; box.S.tlFree = false;
   const h2 = box.tlCap('seat:a', hs(1001)); ok(h2.includes('<p>1000</p>') && !h2.includes('<p>800</p>') && shown(h2) === 200, 'reason: tlcap_follow_at_end');
   // 往上看(不貼底):新的進來,開頭那一列不動
-  box.tl = { scrollTop: 100, clientHeight: 100, scrollHeight: 1000 };
+  box.tl = { scrollTop: 100, clientHeight: 100, scrollHeight: 1000 }; box.S.tlFree = true;
   const h3 = box.tlCap('seat:a', hs(1003)); ok(h3.includes('<p>801</p>') && h3.includes('<p>1002</p>') && shown(h3) === 202, 'reason: tlcap_pin_when_reading_up ' + shown(h3));
   // 再往前:多補 TL_CAP 列,而且有重畫
   box.tlMore('seat:a'); const h4 = box.tlCap('seat:a', hs(1003));
   ok(box.renders === 1 && h4.includes('<p>601</p>') && !h4.includes('<p>600</p>') && h4.includes('前面還有 601 列'), 'reason: tlmore_adds_cap');
   // 貼底時按「看更早」也要補(按了就照 pin 畫一次)
-  box.tl = { scrollTop: 900, clientHeight: 100, scrollHeight: 1000 };
+  box.tl = { scrollTop: 900, clientHeight: 100, scrollHeight: 1000 }; box.S.tlFree = false;
   const h5 = box.tlCap('seat:c', hs(1000)); box.tlMore('seat:c'); const h6 = box.tlCap('seat:c', hs(1000));
   ok(shown(h5) === 200 && shown(h6) === 400 && h6.includes('<p>600</p>') && !h6.includes('<p>599</p>'), 'reason: tlmore_even_at_end ' + shown(h6));
   // aeb5c REVIEW-longthread-b4da5a0ee8 M1:按過「看更早」只管下一次重畫;之後回到底部要縮回 200 列
@@ -6955,9 +6955,24 @@ const shortcutChecks = (async () => {
   ok(ws.includes("tlCap('seat:' + s.seat_id, rows.map((r) => r.h))"), 'reason: tlcap_wired_seatwin');
   ok(/function setMode\(m\) \{ S\.tlWin = \{\};/.test(ws), 'reason: tlcap_reset_on_switch');
   ok(ws.includes("const tm = x.closest('[data-tlmore]'); if (tm) return tlMore(tm.dataset.tlmore);"), 'reason: tlmore_click_wired');
-  ok(/el\.addEventListener\('scroll', \(e\) => \{ const t = e\.target; if \(!t \|\| t\.id !== 'tl' \|\| t\.scrollTop > 40/.test(ws) && ws.includes("tlMore(b.dataset.tlmore); }); }, { capture: true, passive: true });"), 'reason: tlmore_on_scroll_top');
+  // Andy 12-07「往上拉時會一直被拉下來」(5b560):貼底 = 使用者沒往上捲過;往上捲一下就鬆開,捲回最底(2 px 內)或按「回到最新」才再跟
+  { const mk = (y, h) => { const cls = new Set(); const kids = []; return { scrollTop: y, clientHeight: 100, scrollHeight: h || 1000, classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), has: (c) => cls.has(c) }, querySelector: () => kids[0] || null, insertAdjacentHTML: (w, html) => kids.push(html), kids }; };
+    box.S.tlFree = false; const e1 = mk(900); box.tlScrolled(e1); ok(box.S.tlFree === false, 'reason: tl_free_first_event_only_records');
+    e1.scrollTop = 896; box.tlScrolled(e1); ok(box.S.tlFree === true && e1.classList.has('free') && e1.kids.length === 1 && e1.kids[0].includes('data-tlend="1"') && e1.kids[0].includes('tl_end'), 'reason: tl_free_on_small_scroll_up');
+    e1.scrollTop = 897; box.tlScrolled(e1); ok(box.S.tlFree === true, 'reason: tl_free_kept_scrolling_down_not_end');
+    e1.scrollTop = 899; box.tlScrolled(e1); ok(box.S.tlFree === false && !e1.classList.has('free') && e1.kids.length === 1, 'reason: tl_follow_again_at_end');
+    box.S.tlFree = false; const e2 = mk(300); box.tlScrolled(e2); ok(box.S.tlFree === false, 'reason: tl_new_node_not_judged'); box.S.tlFree = true;
+    const e3 = mk(900); box.tlScrolled(e3); ok(box.S.tlFree === false, 'reason: tl_new_node_at_end_follows'); box.S.tlFree = true;
+    box.tl = e2; box.tlEnd(); ok(box.S.tlFree === false && e2.scrollTop === 1e9 && !e2.classList.has('free'), 'reason: tl_end_button_follows'); }
+  ok(ws.includes("return t ? { top: t.scrollTop, atEnd: !S.tlFree } : null; })();") && ws.includes("    const atEnd = !old || !S.tlFree;") && !/scrollHeight - 30/.test(ws), 'reason: tl_follow_by_intent_not_30px');
+  ok(ws.includes("if (t) { t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; tlEndMark(t); }"), 'reason: tl_end_mark_after_render');
+  ok(ws.includes("el.addEventListener('wheel', (e) => { if (e.deltaY < 0 && e.target.closest && e.target.closest('#tl')) { S.tlFree = true;") && ws.includes("if (t && t.id === 'tl') tlScrolled(t);"), 'reason: tl_free_listeners');
+  ok(/function setMode\(m\) \{ S\.tlWin = \{\}; S\.tlFree = false;/.test(ws) && ws.includes("    if (x.closest('[data-tlend]')) return tlEnd();"), 'reason: tl_free_reset_and_button');
+  ok(fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('.tl.free>.tlend{display:inline-flex}'), 'reason: tl_end_css');
+  { const u = ws.indexOf('  const UI_W = {'), v = ws.indexOf('\n  };\n', u) + 5, bw = {}; vm.createContext(bw); vm.runInContext(ws.slice(u, v) + 'this.W = UI_W;', bw); ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => bw.W[l].tl_end && bw.W[l].tl_end.endsWith('↓')), 'reason: tl_end_four_langs'); }
+  ok(/el\.addEventListener\('scroll', \(e\) => \{ const t = e\.target; if \(t && t\.id === 'tl'\) tlScrolled\(t\); if \(!t \|\| t\.id !== 'tl' \|\| t\.scrollTop > 40/.test(ws) && ws.includes("tlMore(b.dataset.tlmore); }); }, { capture: true, passive: true });"), 'reason: tlmore_on_scroll_top');
   // B:重畫後貼底不先讀 scrollHeight
-  ok(ws.includes('if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top;'), 'reason: tl_no_scrollheight_read');
+  ok(ws.includes('if (t) { t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top;'), 'reason: tl_no_scrollheight_read');
 }
 // 長對話 C:同一個時間不重算格式
 {
