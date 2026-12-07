@@ -70,6 +70,10 @@ pub fn init(data: &Path, seed: &[u8; SigningKey::SEED_LEN]) -> Result<String, St
             .mode(mode)
             .open(f)
             .map_err(|e| format!("{}: {e}", f.display()))?;
+        // the mode above is cut by the process umask (a launchd job with Umask 077 made the
+        // public file 0600): set it on the open file, so it is what this says whatever the umask
+        h.set_permissions(std::fs::Permissions::from_mode(mode))
+            .map_err(|e| format!("{}: {e}", f.display()))?;
         h.write_all(bytes)
             .and_then(|()| h.sync_all())
             .map_err(|e| format!("{}: {e}", f.display()))
