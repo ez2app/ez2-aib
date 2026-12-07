@@ -6510,6 +6510,27 @@ const shortcutChecks = (async () => {
   ok(css.includes('@media (prefers-reduced-motion:reduce){.lg.you[data-crown="auto"] .crn{animation-duration:16s;animation-timing-function:steps(1,end)}}'), 'reason: crown_css_reduced_motion');
   ok(!/\.crn\.k\b|\.crn\.q\b|class="crn [kq]"/.test(css + ws), 'reason: crown_class_not_k');
 }
+// aeb5c REVIEW-seatfold-cc6ac6aebb L1:點開收起的懶卡 ⇒ 重畫一次,重畫後有全文(.body);已經有全文的卡收 / 開不重畫
+{
+  const a = ws.indexOf("    const mEl = x.closest('.msg[data-mkey]');"), b = ws.indexOf("    const wa = x.closest('[data-wkall]');", a);
+  const c0 = ws.indexOf('  function outCard(lg, key, text, at, open) {'), c1 = ws.indexOf('\n  }\n', c0) + 4;
+  ok(a > 0 && b > a && c0 > 0 && c1 > c0, 'reason: sf_lazy_open_missing');
+  const FULL = '第一行\n第二行 <b>全文</b> ' + 'x'.repeat(300);
+  const box = { S: {}, n: 0, html: '' }; vm.createContext(box);
+  vm.runInContext('const S = this.S; const CHV_SVG = ""; const tfs = () => "T"; const fullT = () => "";\n' + ws.slice(ws.indexOf('  const esc = '), ws.indexOf('\n', ws.indexOf('  const esc = ')) + 1) + ws.slice(c0, c1) +
+    '\nconst box = this; function render() { box.n++; box.html = outCard("", "k1", ' + JSON.stringify(FULL) + ', "2026-12-08T00:00:00Z", S.msgOpen && S.msgOpen.k1 === true); }\nfunction click(x) {\n' + ws.slice(a, b) + '  return "fell";\n}\nthis.click = click; this.outCard = outCard; this.render = render;', box);
+  const el = (lazy, fold) => { const cls = new Set(['msg', 'out'].concat(fold ? ['fold'] : [])); const m = { dataset: { mkey: 'k1' }, classList: { contains: (k) => cls.has(k), toggle: (k, on) => (on ? cls.add(k) : cls.delete(k)) }, cls }; if (lazy) m.dataset.lazy = '1'; return m; };
+  const tgt = (m, who) => ({ closest: (s) => (s === '.msg[data-mkey]' ? m : s === '.who' ? (who ? {} : null) : null) });
+  box.S.msgOpen = {}; box.render(); box.n = 0;
+  ok(box.html.includes('data-lazy="1"') && !box.html.includes('class="body"'), 'reason: sf_lazy_folded_no_body');
+  { const pv = (box.html.match(/<span class="msg-pv">([^<]*)<\/span>/) || [])[1] || ''; ok(pv === '第一行 第二行 &lt;b&gt;全文&lt;/b&gt; ' + 'x'.repeat(120 - 18), 'reason: sf_lazy_preview_120 ' + pv.length); }
+  const L = el(true, true); box.click(tgt(L, false));
+  ok(box.n === 1 && box.S.msgOpen.k1 === true && !L.cls.has('fold') && box.html.includes('<div class="body">第一行\n第二行 &lt;b&gt;全文&lt;/b&gt; ' + 'x'.repeat(300) + '</div>') && !box.html.includes('data-lazy'), 'reason: sf_lazy_open_renders_full ' + box.n);
+  box.n = 0; const F = el(false, false); box.click(tgt(F, true));
+  ok(box.n === 0 && box.S.msgOpen.k1 === false && F.cls.has('fold'), 'reason: sf_open_card_fold_no_render ' + box.n);
+  box.n = 0; const G = el(false, true); box.click(tgt(G, false));
+  ok(box.n === 0 && box.S.msgOpen.k1 === true && !G.cls.has('fold'), 'reason: sf_full_card_open_no_render ' + box.n);
+}
 // 5b560 q_7d4c4f073b44b769(Andy 12-07 同意):席的對話窗收合——它說的每一段是一張卡,最新一段展開、舊的收;席在跑時全收,只留「在跑」那一列;
 // 「最新」在全部列上判(只畫 200 列之前);點開的舊段留著開,新一段進來前一段收回
 {
