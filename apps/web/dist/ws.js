@@ -4551,7 +4551,14 @@
   }
   // 0eed7 VERIFY-realentry 8b04171d M1:件數變了(待人決策 1)這一頁卻沿用舊的空頁 ⇒ 鍵帶這一類的即時件數;
   // 第 1 頁永遠讀最新(不帶 as_of),as_of 只用來讓第 2 頁以後翻頁穩定
-  const evKey = (k, page) => k + ':' + page + ':' + (page > 1 ? S.slotAsOf || '' : '') + ':' + slotCount(k);
+  // 9ad07 12-07(預覽 4 第 3 顆):鍵改看這一類卡號的集合(GET /api/v1/slots 不帶參數回全部的卡),不看件數:
+  // 一件結掉、同時進來一件時件數不變,舊鍵會一直用舊頁(標題多算結掉的那件)
+  function slotIdsKey(k) {
+    const ids = (S.aslots || []).filter((c) => (Number(c.level || c.slot) || 6) === k).map((c) => String(c.card_id)).sort().join('|');
+    let h = 0; for (let i = 0; i < ids.length; i++) h = (Math.imul(h, 31) + ids.charCodeAt(i)) | 0;
+    return ids.length + '.' + (h >>> 0).toString(36);
+  }
+  const evKey = (k, page) => k + ':' + page + ':' + (page > 1 ? S.slotAsOf || '' : '') + ':' + slotIdsKey(k);
   async function evFetch(k, page) {
     const key = evKey(k, page);
     if (EVP[k] && EVP[k].key === key) return;

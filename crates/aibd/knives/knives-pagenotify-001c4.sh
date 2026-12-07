@@ -87,6 +87,12 @@ k $'    if (!S.paired || !token()) return;\n    const withInbox' $'    if (!toke
 k '    if (sl) { slotsTake(sl); S.slotsDone = true; }' '    if (sl) { S.slotsDone = true; }'
 # PN42 loadCore 不走 slotsTake [pn_bg_take_split]
 k '        if (slotsR || (res[4] && res[4].status === '\''fulfilled'\'')) slotsTake(slotsR);' '        if (slotsR || (res[4] && res[4].status === '\''fulfilled'\'')) slotsTake(slotsR || null);'
+# PN43 快取鍵回到看件數 [pn_evkey_swap]
+k ''\'':'\'' + slotIdsKey(k);' ''\'':'\'' + (slotCount(k) || slotIdsKey(k));'
+# PN44 卡號不排序 [pn_evkey_order]
+k '.map((c) => String(c.card_id)).sort().join('\''|'\'');' '.map((c) => String(c.card_id)).join('\''|'\'');'
+# PN45 別類的卡也算進鍵 [pn_evkey_other_slot]
+k '=== k).map((c) => String(c.card_id)).sort()' '>= 0 || k).map((c) => String(c.card_id)).sort()'
 # PN33 沒事時「開啟通知」鈕看不到 [pn_button_hidden_when_nothing_waits]
 k '&& !rd && !(typeof pnBtn === '\''function'\'' && pnBtn())) return '\'''\'';' '&& !rd && !(typeof pnBtn === '\''function'\'' && false)) return '\'''\'';'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
