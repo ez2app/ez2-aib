@@ -5803,10 +5803,12 @@
   // SEL-BEGIN fc7f9 12-07(Andy:「我選擇對話中的幾個字,但他無法選正確,會選一大片」,Firefox):重畫換掉對話區(#tl)的文字節點,
   // 拖選的起點跟著被拿掉,Firefox 就把選取從頁首拉到滑鼠(量到 1484 字)。拖選中、或剛在對話區選好字時不重畫,選取收掉或點到別處就補畫一次。
   // 只看對話區;點鈕、連結、輸入框不算選字。選好字放著不動超過 SEL_MAX 就照常重畫(選取會不見),不讓畫面一直停著
+  // aeb5c REVIEW-select-hold-7985ba57c8:拖選中也套 SEL_MAX(收不到放開時不會一直停,L1);只有對話區裡的選取變動才算數、在輸入框按鍵就放開(L2)
   const SEL = { down: false, inTl: false, at: 0, held: false };
   const SEL_MAX = 30000;
   const selTl = (n) => { const t = typeof document !== 'undefined' && document.getElementById('tl'); return !!(t && n && t.contains(n)); };
   const selHold = () => {
+    if (SEL.down && Date.now() - SEL.at > SEL_MAX) SEL.down = false; // L1:按下後收不到 pointerup / pointercancel(拖放等)也不永遠擋
     if (!SEL.inTl) return false;
     const s = typeof getSelection === 'function' ? getSelection() : null;
     const has = !!(s && s.rangeCount && !s.isCollapsed && selTl(s.anchorNode) && selTl(s.focusNode));
@@ -5823,7 +5825,8 @@
     const up = () => { if (!SEL.down) return; SEL.down = false; SEL.at = Date.now(); setTimeout(free, 0); };
     root.addEventListener('pointerup', up, true);
     root.addEventListener('pointercancel', up, true);
-    root.addEventListener('selectionchange', () => { SEL.at = Date.now(); if (!SEL.down) free(); });
+    root.addEventListener('selectionchange', () => { const s = typeof getSelection === 'function' ? getSelection() : null; if (s && s.rangeCount && selTl(s.anchorNode) && selTl(s.focusNode)) SEL.at = Date.now(); if (!SEL.down) free(); }); // L2:輸入框打字不把時間往後推
+    root.addEventListener('keydown', (e) => { const t = e.target; if (t && t.nodeType === 1 && t.closest && t.closest('input,textarea,select,[contenteditable]')) { SEL.inTl = false; SEL.down = false; free(); } }, true); // L2:Tab 進輸入框打字 = 點到別處
     setInterval(free, 5000); // 放著不動的選取到 SEL_MAX 補畫
   }
   // SEL-END

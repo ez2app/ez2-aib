@@ -6451,9 +6451,9 @@ const shortcutChecks = (async () => {
     n.closest = (sel) => { const T = sel.split(',').map((s) => s.trim()); for (let e = n; e; e = e.parentElement) { if (T.some((s) => s.toLowerCase() === e.tagName.toLowerCase() || (s === '[data-copy]' && e.dataCopy))) return e; } return null; };
     return n; };
   const app = mk('DIV'), tl = mk('DIV', app); tl.id = 'tl'; const msg = mk('DIV', tl, 'body'), txt = { nodeType: 3, parentElement: msg }, btn = mk('BUTTON', tl), cpy = mk('SPAN', tl); cpy.dataCopy = true; const out = mk('DIV', app);
-  const L = {}; let sel = { rangeCount: 0, isCollapsed: true, anchorNode: null, focusNode: null }; let now = 1000, timers = [];
+  const L = {}; let sel = { rangeCount: 0, isCollapsed: true, anchorNode: null, focusNode: null }; let now = 1000, timers = [], ivs = [];
   const doc = { getElementById: (id) => (id === 'tl' ? tl : null), addEventListener: (k, fn) => { (L[k] = L[k] || []).push(fn); } };
-  const cx = vm.createContext({ document: doc, getSelection: () => sel, Date: { now: () => now }, setTimeout: (fn) => { timers.push(fn); return 0; }, setInterval: () => 0 });
+  const cx = vm.createContext({ document: doc, getSelection: () => sel, Date: { now: () => now }, setTimeout: (fn) => { timers.push(fn); return 0; }, setInterval: (fn) => { ivs.push(fn); return 0; } });
   vm.runInContext(blk + '\nthis.selHold = selHold; this.selWire = selWire; this.SEL = SEL; this.SEL_MAX = SEL_MAX;', cx);
   let draws = 0; cx.selWire(doc, () => draws++);
   const fire = (k, e) => { (L[k] || []).forEach((fn) => fn(e || {})); const T = timers.splice(0); T.forEach((fn) => fn()); const T2 = timers.splice(0); T2.forEach((fn) => fn()); };
@@ -6478,6 +6478,20 @@ const shortcutChecks = (async () => {
   // 選好字放著超過 SEL_MAX ⇒ 照常重畫
   fire('pointerdown', { target: txt, button: 0 }); has(true); fire('pointerup', {}); ok(cx.selHold() === true, 'reason: sel_hold_before_max');
   now += cx.SEL_MAX + 1; ok(cx.selHold() === false, 'reason: sel_max_releases');
+  // aeb5c L3:放著不動、沒有別的事件 ⇒ 每 5 秒的檢查到 SEL_MAX 自己補畫
+  fire('pointerdown', { target: txt, button: 0 }); has(true); fire('pointerup', {}); ok(cx.selHold() === true, 'reason: sel_hold_before_interval');
+  { const d0 = draws; now += cx.SEL_MAX + 1; ivs.forEach((fn) => fn()); timers.splice(0).forEach((fn) => fn()); ok(ivs.length === 1 && draws === d0 + 1, 'reason: sel_interval_redraws ' + (draws - d0)); }
+  // aeb5c L1:按下後收不到放開(拖放等),拖選中也到 SEL_MAX 就不擋
+  has(false); fire('pointerdown', { target: txt, button: 0 }); ok(cx.selHold() === true, 'reason: sel_down_holds');
+  now += cx.SEL_MAX + 1; ok(cx.selHold() === false, 'reason: sel_down_max_releases');
+  // pointercancel 也算放開
+  fire('pointerdown', { target: txt, button: 0 }); fire('pointercancel', {}); has(false); ok(cx.selHold() === false, 'reason: sel_pointercancel_ends_drag');
+  // aeb5c L2:選好字後在輸入框按鍵(Tab 進去打字)= 點到別處,放開並補畫
+  { const box = mk('TEXTAREA', app); fire('pointerdown', { target: txt, button: 0 }); has(true); fire('pointerup', {}); ok(cx.selHold() === true, 'reason: sel_hold_before_key');
+    const d0 = draws; fire('keydown', { target: box }); ok(cx.selHold() === false && draws === d0 + 1, 'reason: sel_input_keydown_releases ' + (draws - d0));
+    // 對話區外的選取變動不把時間往後推
+    fire('pointerdown', { target: txt, button: 0 }); has(true); fire('pointerup', {}); now += cx.SEL_MAX - 5; sel = { rangeCount: 1, isCollapsed: false, anchorNode: out, focusNode: out }; (L.selectionchange || []).forEach((fn) => fn({})); timers.splice(0);
+    has(true); now += 10; ok(cx.selHold() === false, 'reason: sel_change_outside_not_extend'); }
   // 接線:render 組字擋完緊接著擋選取;document 上接 selWire
   const R = ws.slice(ws.indexOf('  function render() {'), ws.indexOf('  function render() {') + 1200);
   ok(/if \(imeHold\(el\)\) return;[^\n]*\n\s*if \(selHold\(\)\) return;/.test(R), 'reason: sel_render_wired');
