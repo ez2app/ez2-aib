@@ -5628,8 +5628,12 @@
     return L.filter(carryLock);
   }
   const carryToLine = (L) => `<div class="tol bad carrynote" id="tol" role="status"><span>${esc(rpW('sendOffMany').replace('{who}', L.map((x) => '@' + seatShort(x)).join(' ')))}</span><button type="button" class="k g" data-repair="1" ${S.carry.busy ? 'disabled' : ''}>${esc(rpW('again'))}</button>${S.carry.msg ? `<span class="carrymsg">${esc(S.carry.msg)}</span>` : ''}</div>`;
+  // 9ad07 12-07 打字卡(Andy「整個打字輸入框一直很卡」):打字時每鍵只記草稿與過濾 @ 清單;「會送給」這行與送出鈕
+  // 停打 TOL_MS 才算(targets 逐席比對 + 換掉 #tol 讓整頁重排版面)。內容沒變就不換。送出時 doSend 會再查一次 carryBlocked
+  const TOL = { t: 0 }, TOL_MS = 150;
+  function refreshSoon(kind) { clearTimeout(TOL.t); TOL.t = setTimeout(() => { if (S.mode === kind) refreshTo(kind); }, TOL_MS); }
   function refreshTo(kind) {
-    const o = document.getElementById('tol'); if (o) o.outerHTML = toLine(kind);
+    const o = document.getElementById('tol'); if (o) { const h = toLine(kind); if (o.outerHTML !== h) o.outerHTML = h; }
     const b = typeof carryBlocked === 'function' && document.querySelector(`[data-send="${kind}"]`); if (b) b.disabled = !!S.sending || carryBlocked(kind).length > 0;
   }
   function sharedWin() {
@@ -12945,7 +12949,7 @@
     }
     if (e.target.id !== 'inp') return;
     S.drafts[S.mode === 'shared' ? 'shared' : S.mode] = e.target.value;
-    if (S.mode === 'shared' || S.mode === 'node') refreshTo(S.mode);
+    if (S.mode === 'shared' || S.mode === 'node') refreshSoon(S.mode);
     if (S.mode === 'shared' || S.mode === 'node') {
       // 519d0 示範後 (3):打 @ 後接著打席名的一部分,清單照打的字過濾;點一下補成完整的
       const m = /(^|\s)@([^\s@]*)$/.exec(e.target.value.slice(0, e.target.selectionStart));

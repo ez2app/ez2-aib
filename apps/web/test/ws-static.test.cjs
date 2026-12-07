@@ -6888,4 +6888,23 @@ const shortcutChecks = (async () => {
   cb.document.hidden = false; fire(L.doc, 'visibilitychange'); ok(!cls.has('calm'), 'reason: calm_stays_when_visible');
   for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'focus']) { fire(L.win, 'blur'); fire(L.win, t); ok(!cls.has('calm'), 'reason: calm_stays_on_' + t); }
 }
+// 9ad07 12-07 打字卡(39ac5):#inp 每鍵只記草稿與過濾 @ 清單;「會送給」與送出鈕停打 150ms 才算,內容沒變不換 #tol
+{
+  const a = ws.indexOf('  const TOL = { t: 0 }, TOL_MS = 150;'), b = ws.indexOf('\n  }\n', ws.indexOf('  function refreshTo(kind) {', a)) + 4;
+  ok(a > 0 && b > a, 'reason: tol_found');
+  ok(ws.includes("    if (S.mode === 'shared' || S.mode === 'node') refreshSoon(S.mode);\n") && !ws.includes("    if (S.mode === 'shared' || S.mode === 'node') refreshTo(S.mode);\n"), 'reason: tol_per_key');
+  const T = [], calls = []; let now = 0; let tol = { outerHTML: '<div class="tol" id="tol"></div>' };
+  const tx = vm.createContext({ S: { mode: 'shared', sending: false },
+    setTimeout: (f, ms) => { T.push({ f, at: now + ms, live: true }); return T.length; }, clearTimeout: (i) => { if (T[i - 1]) T[i - 1].live = false; },
+    toLine: (k) => { calls.push(k); return k === 'shared' ? '<div class="tol" id="tol">會送給 x</div>' : '<div class="tol" id="tol"></div>'; }, carryBlocked: () => [],
+    document: { getElementById: (id) => (id === 'tol' ? tol : null), querySelector: () => null } });
+  vm.runInContext(ws.slice(a, b) + 'this.refreshSoon = refreshSoon; this.refreshTo = refreshTo;', tx);
+  const run = (ms) => { now += ms; for (const t of T) if (t.live && t.at <= now) { t.live = false; t.f(); } };
+  for (let i = 0; i < 10; i++) { tx.refreshSoon('shared'); run(100); }
+  ok(calls.length === 0, 'reason: tol_runs_while_typing ' + calls.length);
+  run(60); ok(calls.length === 1 && tol.outerHTML.includes('會送給'), 'reason: tol_never_after_pause ' + calls.length);
+  let sets = 0; const o2 = { _h: '<div class="tol" id="tol">會送給 x</div>' }; Object.defineProperty(o2, 'outerHTML', { get() { return this._h; }, set(v) { sets++; this._h = v; } }); tol = o2;
+  tx.refreshTo('shared'); ok(sets === 0, 'reason: tol_replaced_when_same');
+  tx.refreshSoon('shared'); tx.S.mode = 'seat_x'; run(200); ok(calls.length === 2, 'reason: tol_after_mode_change ' + calls.length);
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
