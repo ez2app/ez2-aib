@@ -52,7 +52,12 @@ fn unix_now() -> i64 {
 /// Start the look (once a process; a no-op for any other aibd, or while dry). `data` is aibd's
 /// data folder (the boot mark and the reload note are kept under its `state/`).
 pub fn start(data: &Path) {
-    if !is_the_installed_aibd() || crate::dryrun::on() || LOOKING.swap(true, Ordering::SeqCst) {
+    // dev-walk (afb95 r1-code L1): a dev-test aibd never looks at or reloads this account's agents
+    if !is_the_installed_aibd()
+        || crate::dev_walk::active().is_some()
+        || crate::dryrun::on()
+        || LOOKING.swap(true, Ordering::SeqCst)
+    {
         return;
     }
     let Some(home) = home() else {

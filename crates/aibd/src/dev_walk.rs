@@ -9,7 +9,7 @@
 //! - The start checks ([`start_check`]) keep it off the real data: the folder is not the default
 //!   one nor the one the live aibd's LaunchAgent names, it carries the `DEV-WALK` marker, it
 //!   listens on 127.0.0.1:47830–47839 only, it is not a preview, and nothing of the real home
-//!   comes along (HOME is `<run>/home`; no AIBD_SEAT_HOME / AIBD_OWNER_TOUCH; no pair-key,
+//!   comes along (HOME is `<run>/home`; no AIBD_* / EZ2_* but [`ENV_ALLOWED`]; no pair-key,
 //!   login-key or trusted/ in the folder). Any check failing stops aibd with `DEV-TEST refused <code>`.
 //! - Once up: pairing is confirmed with the start-up token (like the terminal y), no owner
 //!   fingerprint is set up (so every owner ask is unavailable), a program whose real path is
@@ -67,6 +67,8 @@ impl Refused {
 pub trait Machine {
     /// An environment variable (empty counts as unset).
     fn env(&self, k: &str) -> Option<String>;
+    /// Every environment variable name that is set.
+    fn env_names(&self) -> Vec<String>;
     /// Is `p` a symbolic link (not followed)?
     fn is_link(&self, p: &Path) -> bool;
     /// `p` with every link resolved, if it exists.
@@ -217,8 +219,13 @@ pub fn start_check(m: &dyn Machine, built: bool, macos: bool) -> Result<Run, Ref
             format!("HOME must be {}", want_home.display()),
         ));
     }
-    for k in ["AIBD_SEAT_HOME", "AIBD_OWNER_TOUCH", "AIBD_SESSION_POLICY"] {
-        if m.env(k).is_some() {
+    // afb95 r1-code L1: an AIBD_* / EZ2_* variable can point aibd at a real path (cards, brains,
+    // plans, the 1.x ledger, hooks) or turn a resident timer on; only ENV_ALLOWED is taken
+    let mut names = m.env_names();
+    names.sort();
+    for k in names {
+        let ours = k.starts_with("AIBD_") || k.starts_with("EZ2_");
+        if ours && !ENV_ALLOWED.contains(&k.as_str()) {
             return Err(Refused::new(
                 "dev_test_real_home",
                 format!("{k} must not be set"),
@@ -286,6 +293,18 @@ pub fn refused_act(kind: &str) -> bool {
     !ALLOWED_ACTS.contains(&kind)
 }
 
+/// The AIBD_* / EZ2_* variables a dev-test aibd starts with (afb95 r1-code L1); any other is
+/// refused by start check 8. AIBD_SEAT_INPUT_DGRS only lets the dgrs refusal be reached.
+pub const ENV_ALLOWED: &[&str] = &[
+    "AIBD_DATA_DIR",
+    "AIBD_BIND",
+    "AIBD_PAIRING",
+    "AIBD_SEAT_INPUT_DGRS",
+    "AIBD_MAX_SESSIONS",
+    "AIBD_LOG",
+    "AIBD_DISPLAY_TZ",
+];
+
 /// afb95 r1-code M1: the only writes (any method but GET / HEAD / OPTIONS) a dev-test aibd
 /// takes, by route; everything else, a route added later included, is refused in the guard
 /// before any handler. The acts behind `ACT` are narrowed again by [`ALLOWED_ACTS`].
@@ -336,6 +355,11 @@ pub struct Here;
 impl Machine for Here {
     fn env(&self, k: &str) -> Option<String> {
         std::env::var(k).ok().filter(|v| !v.is_empty())
+    }
+    fn env_names(&self) -> Vec<String> {
+        std::env::vars_os()
+            .filter_map(|(k, _)| k.into_string().ok())
+            .collect()
     }
     fn is_link(&self, p: &Path) -> bool {
         std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
@@ -467,6 +491,9 @@ mod tests {
     impl Machine for M {
         fn env(&self, k: &str) -> Option<String> {
             self.env.get(k).cloned().filter(|v| !v.is_empty())
+        }
+        fn env_names(&self) -> Vec<String> {
+            self.env.keys().cloned().collect()
         }
         fn is_link(&self, p: &Path) -> bool {
             self.links.contains(p)
@@ -723,7 +750,21 @@ mod tests {
             "dev_test_real_home",
             "reason: dev_test_real_home_refused"
         );
-        for k in ["AIBD_SEAT_HOME", "AIBD_OWNER_TOUCH", "AIBD_SESSION_POLICY"] {
+        for k in [
+            "AIBD_SEAT_HOME",
+            "AIBD_OWNER_TOUCH",
+            "AIBD_SESSION_POLICY",
+            "AIBD_DRIVE_WAKE",
+            "AIBD_DM_MIRROR",
+            "AIBD_PERSONA_CARDS",
+            "AIBD_BRAIN_ROOT",
+            "AIBD_PLAN_PENDING",
+            "AIBD_SEAT_SHEETGUARD",
+            "AIBD_RECEIPT_RUN",
+            "AIBD_WEB_LIVE",
+            "EZ2_AIB_HOME",
+            "EZ2_AIB_STATE_ROOT",
+        ] {
             assert_eq!(
                 M::good().set(k, "x").code(),
                 "dev_test_real_home",
