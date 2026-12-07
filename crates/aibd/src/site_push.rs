@@ -170,13 +170,13 @@ const HEAD: [&str; 8] = [
     "nonce",
     "expires_at",
 ];
-const PUSH_TAIL: [&str; 8] = [
+/// 001c4 68f0e584a2: no `pkg_files` (the gate does not open the package; the worker counts).
+const PUSH_TAIL: [&str; 7] = [
     "domain",
     "site_kind",
     "kind",
     "slug",
     "pkg_sha256",
-    "pkg_files",
     "pkg_bytes",
     "sign",
 ];
@@ -198,8 +198,6 @@ pub struct Plan {
     pub domain: String,
     pub kind: Kind,
     pub slug: String,
-    /// push: the files the package holds.
-    pub files: Option<u64>,
 }
 
 /// What aibd asked, for [`parse_plan`] to hold the answer to.
@@ -256,8 +254,7 @@ pub fn parse_plan(lines: &[String], asked: &Asked<'_>) -> Result<Plan, &'static 
             ..
         } => {
             let k = Kind::parse(t[2]).ok_or(BAD)?;
-            let files = number(t[5]).ok_or(BAD)?;
-            let size = number(t[6]).ok_or(BAD)?;
+            let size = number(t[5]).ok_or(BAD)?;
             if k != *kind || t[3] != *slug || t[4] != *sha || size != *bytes {
                 return Err("plan_mismatch");
             }
@@ -267,7 +264,6 @@ pub fn parse_plan(lines: &[String], asked: &Asked<'_>) -> Result<Plan, &'static 
                 domain: t[0].to_owned(),
                 kind: k,
                 slug: t[3].to_owned(),
-                files: Some(files),
             })
         }
         Asked::Undo { push_id, .. } => {
@@ -284,7 +280,6 @@ pub fn parse_plan(lines: &[String], asked: &Asked<'_>) -> Result<Plan, &'static 
                 domain: t[0].to_owned(),
                 kind: k,
                 slug: t[4].to_owned(),
-                files: None,
             })
         }
     }
@@ -517,7 +512,7 @@ mod tests {
     fn push_plan(site_kind: &str, sign: &str, sha: &str) -> Vec<String> {
         l(&format!(
             "plan_id {PLAN}\nplan_sha256 {PLAN}\ntenant t-andy\nserial 0123456789abcdef\naction push\ntarget abcd2345\nnonce {NONCE}\nexpires_at 1765000600\n\
-             domain x.ez2.pm\nsite_kind {site_kind}\nkind plugin\nslug hello-ez2\npkg_sha256 {sha}\npkg_files 1\npkg_bytes 10\nsign {sign}\n"
+             domain x.ez2.pm\nsite_kind {site_kind}\nkind plugin\nslug hello-ez2\npkg_sha256 {sha}\npkg_bytes 10\nsign {sign}\n"
         ))
     }
     fn asked_push() -> Asked<'static> {
@@ -534,7 +529,38 @@ mod tests {
     fn a_stage_unsigned_plan_for_what_was_asked_is_read() {
         let p = parse_plan(&push_plan("stage", "none", SHA), &asked_push()).unwrap();
         assert_eq!(p.plan_id, PLAN);
-        assert_eq!(p.files, Some(1));
+    }
+
+    /// The host's own push plan (fixtures/site-ops/plan-push.txt, 001c4 68f0e584a2), read
+    /// unchanged through `ez2_host::clean`: for what it names it is read; for another package,
+    /// slug or site it is not applied.
+    #[test]
+    fn the_host_s_push_plan_is_read_as_it_is() {
+        let text = include_str!("../../aib-cloud-host/fixtures/site-ops/plan-push.txt");
+        let lines = crate::ez2_host::clean(text.as_bytes());
+        let sha = "a8d0c34a3ff7ca9e9f7d8de1179d3b10735ad5ec377038b2dd421fec392e8985";
+        let asked = |site, slug, sha, bytes| Asked::Push {
+            site,
+            kind: Kind::Plugin,
+            slug,
+            sha,
+            bytes,
+        };
+        let p = parse_plan(&lines, &asked("cdefghij", "my-shop-tools", sha, 12)).unwrap();
+        assert_eq!(p.plan_id, "1".repeat(64));
+        assert_eq!(p.domain, "dev.shop.example.com");
+        assert_eq!(
+            parse_plan(&lines, &asked("cdefghij", "my-shop-tools", sha, 13)),
+            Err("plan_mismatch")
+        );
+        assert_eq!(
+            parse_plan(&lines, &asked("cdefghij", "other", sha, 12)),
+            Err("plan_mismatch")
+        );
+        assert_eq!(
+            parse_plan(&lines, &asked("zzzzzzzz", "my-shop-tools", sha, 12)),
+            Err("plan_mismatch")
+        );
     }
 
     #[test]
