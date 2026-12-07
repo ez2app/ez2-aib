@@ -1,19 +1,33 @@
 #!/usr/bin/env bash
-# 檔案拖到不收的地方(39ac5 12-07,aeb5c REVIEW-b42-page-9ae0a4e0dc N、9ad07 小修):document 的 dragover / drop 擋住瀏覽器預設
-# (不會直接打開那個檔、離開 AIB 頁),沒人收的檔跳「這種檔不能放這裡」;拖字、拖卡片照舊,#inp 收下的不重複提示。
-# Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, dropguard_*) red.
+# 全頁拖檔防護(39ac5 12-07;aeb5c REVIEW-b42-page-9ae0a4e0dc N、REVIEW-dropguard-41798958e6 N1–N3,9ad07 派):
+# 共用的 dropguard.js 每一頁都載;拖的是檔案就擋住瀏覽器預設(不會打開那個檔、離開 AIB 頁);只有能放的地方顯示可放,
+# 其他地方顯示不可放並跳一行原因;工作區頁的原因由 ws.js dropWhy 給(文字檔講實際原因)。
+# Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, dropguard_* / dropwhy_*) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
+kf() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # D1 拖檔經過時沒擋(放下就被瀏覽器打開)
-k "document.addEventListener('dragover', (e) => { if (dragFiles(e)) e.preventDefault(); });" "document.addEventListener('dragover', (e) => { if (dragFiles(e)) return; });"
+kf dropguard.js '    if (!isFiles(e)) return;
+    e.preventDefault();
+    const w = why(e);' '    if (!isFiles(e)) return;
+    const w = why(e);'
 # D2 放下沒擋
-k "if (!dragFiles(e) || e.defaultPrevented) return; e.preventDefault(); say(" "if (!dragFiles(e) || e.defaultPrevented) return; say("
-# D3 沒提示
-k "say('這種檔不能放這裡', 'err'); render(); });" "render(); });"
-# D4 #inp 已收下的也再提示一次
-k 'if (!dragFiles(e) || e.defaultPrevented) return;' 'if (!dragFiles(e)) return;'
+kf dropguard.js '    e.preventDefault(); tell(why(e) || NO);' '    tell(why(e) || NO);'
+# D3 不能放的地方也顯示可放(N2)
+kf dropguard.js "e.dataTransfer.dropEffect = w ? 'none' : 'copy';" "e.dataTransfer.dropEffect = 'copy';"
+# D4 輸入框已收下的也再提示一次
+kf dropguard.js '    if (taken) return; // 收檔的地方' '    if (false) return; // 收檔的地方'
 # D5 連拖字也擋
-k "const dragFiles = (e) => !!(e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files'));" 'const dragFiles = (e) => !!e.dataTransfer;'
+kf dropguard.js "const isFiles = (e) => !!(e && e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files'));" 'const isFiles = (e) => !!(e && e.dataTransfer);'
+# D6 拖曳中同一句一直跳
+kf dropguard.js '    if (!m || m === D.last) return; D.last = m;' '    if (!m) return; D.last = m;'
+# D7 文字檔不講實際原因(N1)
+kf ws.js "'這裡現在收不了文字附件(這一版 AIB 還不支援);可以打開檔案、複製內容貼上'" "'這種檔不能放這裡'"
+# D8 工作區頁沒接上原因(整頁都不能放、提示不走提示列)
+kf ws.js "  if (window.aibDrop) { window.aibDrop.accept = dropWhy;" "  if (false) { window.aibDrop.accept = dropWhy;"
+# D9 存檔頁沒載(N3:每一頁都要)
+kf saved.html '<script src="dropguard.js" defer></script>' ''
+# D10 輸入框連圖片也不收
+kf ws.js "    if (its.some((x) => /^image\//.test(x.type))) return '';" ''

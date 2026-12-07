@@ -12935,11 +12935,19 @@
     if (d.size > PASTE_MAX) { CT.note = '這份超過 2 MB,AIB 收不了;請拆成幾份再附'; return render(); }
     d.text().then((t) => { txtAdd(t, d.name); render(); }, () => { CT.note = '這個檔讀不出來,沒有附上'; render(); });
   });
-  // aeb5c REVIEW-b42-page-9ae0a4e0dc N、9ad07 12-07:檔案拖到不收的地方、或拖了不收的檔 ⇒ 擋住瀏覽器預設(會直接打開那個檔、離開 AIB 頁),
-  // 跳一行提示。只管「檔案」:拖字、拖卡片排序照舊。收檔的地方(#inp 的圖 / 長文)在 el 上先跑、已 preventDefault,這裡只補沒人收的
-  const dragFiles = (e) => !!(e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files'));
-  document.addEventListener('dragover', (e) => { if (dragFiles(e)) e.preventDefault(); });
-  document.addEventListener('drop', (e) => { if (!dragFiles(e) || e.defaultPrevented) return; e.preventDefault(); say('這種檔不能放這裡', 'err'); render(); });
+  // 拖檔防護在共用的 dropguard.js(每一頁都載,aeb5c REVIEW-dropguard N3);這一頁告訴它哪裡能放、不能放的原因(N1、N2),提示走這一頁的提示列
+  const TXT_MIME = /^text\/(plain|markdown|x-markdown|html)$/;
+  function dropWhy(e) {
+    const inp = e.target && e.target.id === 'inp' ? e.target : null;
+    if (!inp) return '這裡不能放檔案;要附圖請拖到對話的輸入框';
+    const fs1 = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length ? [...e.dataTransfer.files] : null; // 放下時才有檔名
+    const its = fs1 ? fs1.map((f) => ({ type: f.type || '', name: f.name || '' })) : [...((e.dataTransfer && e.dataTransfer.items) || [])].filter((it) => it.kind === 'file').map((it) => ({ type: it.type || '', name: '' }));
+    if (its.some((x) => /^image\//.test(x.type))) return '';
+    const text = its.some((x) => (x.name ? TXT_FILE.test(x.name) : TXT_MIME.test(x.type) || x.type === ''));
+    if (text) return txtOk(sendKindOf(inp)) ? '' : ctHas('text_put') ? '這裡現在收不了文字附件;文字附件只能放在單一席的對話裡' : '這裡現在收不了文字附件(這一版 AIB 還不支援);可以打開檔案、複製內容貼上';
+    return '這種檔不能放這裡;輸入框只收圖片' + (txtOk(sendKindOf(inp)) ? '和文字檔(.txt .md .html)' : '');
+  }
+  if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); render(); }; }
   // 帳號順序(新增夥伴 / 席位面板):把手用 pointer 事件拖,滑鼠與觸控同一條;放開時手指下面那一列就是新位置
   const soRowAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.closest ? t.closest('[data-sorow]') : null; };
   el.addEventListener('pointerdown', (e) => {

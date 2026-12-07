@@ -6986,19 +6986,55 @@ const shortcutChecks = (async () => {
   ok(SS.includes('if (media.length) { CT.att = []; CT.txt = []; CT.txtOpen = -1; }'), 'reason: b42_send_clears_text');
   ok(/\.atxp\{[^}]*overflow:auto/.test(read('apps/web/dist/ws.css')) && ws.includes("'.db', '.atxp']"), 'reason: b42_css');
 }
-// aeb5c REVIEW-b42-page-9ae0a4e0dc N(9ad07 12-07 小修):檔案拖到不收的地方不准離開頁面,跳「這種檔不能放這裡」
+// 全頁拖檔防護(aeb5c REVIEW-b42 N、REVIEW-dropguard-41798958e6 N1–N3;9ad07 12-07):共用 dropguard.js,每一頁都載;只有能放的地方顯示可放;提示寫原因
 {
-  const a = ws.indexOf('  const dragFiles = (e) =>'), b = ws.indexOf('\n  // 帳號順序(新增夥伴', a);
-  ok(a > 0 && b > a, 'reason: dropguard_missing');
-  const box = { said: [], renders: 0, L: {} }; vm.createContext(box);
-  vm.runInContext('const say = (m, k) => this.said.push(k + ":" + m); const render = () => { this.renders++; }; const document = { addEventListener: (t, f) => { this.L[t] = f; } };\n' + ws.slice(a, b), box);
-  ok(typeof box.L.dragover === 'function' && typeof box.L.drop === 'function', 'reason: dropguard_not_on_document');
-  const ev = (types, pre) => ({ dataTransfer: { types }, defaultPrevented: !!pre, p: 0, preventDefault() { this.p++; this.defaultPrevented = true; } });
-  const o1 = ev(['Files']); box.L.dragover(o1); ok(o1.p === 1, 'reason: dropguard_dragover_files');
-  const o2 = ev(['text/plain']); box.L.dragover(o2); ok(o2.p === 0, 'reason: dropguard_dragover_text_untouched');
-  const d1 = ev(['Files']); box.L.drop(d1); ok(d1.p === 1 && box.said.join() === 'err:這種檔不能放這裡' && box.renders === 1, 'reason: dropguard_drop_blocked_and_said ' + box.said.join());
-  const d2 = ev(['Files'], true); box.L.drop(d2); ok(d2.p === 0 && box.said.length === 1, 'reason: dropguard_taken_drop_untouched');
-  const d3 = ev(['text/plain']); box.L.drop(d3); ok(d3.p === 0 && box.said.length === 1, 'reason: dropguard_text_drop_untouched');
-  const d4 = { defaultPrevented: false, p: 0, preventDefault() { this.p++; } }; box.L.drop(d4); box.L.dragover(d4); ok(d4.p === 0, 'reason: dropguard_no_datatransfer');
+  const dg = read('apps/web/dist/dropguard.js');
+  ok(dg.length > 0, 'reason: dropguard_missing');
+  // 每一頁都載同一份、排在頁面自己的程式前面;頁面不再各自抄一份 document 拖放
+  for (const f of ['index.html', 'contacts.html', 'saved.html']) {
+    const h = read('apps/web/dist/' + f), i = h.indexOf('<script src="dropguard.js" defer></script>'), j = h.search(/<script src="(?!dropguard\.js)[^"]+" defer><\/script>/);
+    ok(i > 0 && j > i, 'reason: dropguard_not_on_page ' + f);
+  }
+  for (const f of fs.readdirSync(path.join(__dirname, '..', 'dist')).filter((x) => x.endsWith('.js') && x !== 'dropguard.js')) ok(!/document\.addEventListener\('(dragover|drop)'/.test(read('apps/web/dist/' + f)), 'reason: dropguard_copied_into ' + f);
+  // 行為:假 document / window 跑整份
+  const mk = () => {
+    const L = {}, els = [];
+    const box = { L, els, window: {}, setTimeout: () => 0, clearTimeout: () => {} };
+    box.document = { addEventListener: (t, f) => { L[t] = f; }, getElementById: (id) => els.find((x) => x.id === id) || null, createElement: () => { const x = { style: {}, setAttribute() {}, isConnected: true, remove() { this.isConnected = false; } }; return x; }, body: { appendChild: (x) => els.push(x) } };
+    vm.createContext(box); vm.runInContext(dg, box); return box;
+  };
+  const ev = (types, o = {}) => Object.assign({ dataTransfer: { types, dropEffect: 'move' }, defaultPrevented: false, p: 0, preventDefault() { this.p++; this.defaultPrevented = true; } }, o);
+  { const B = mk(), D = B.window.aibDrop;
+    ok(D && ['dragover', 'drop', 'dragleave', 'dragend'].every((t) => typeof B.L[t] === 'function'), 'reason: dropguard_not_on_document');
+    // 沒設 accept(聯絡中心、存檔頁)⇒ 整頁不能放、用內建的小提示
+    const o1 = ev(['Files']); B.L.dragover(o1);
+    ok(o1.p === 1 && o1.dataTransfer.dropEffect === 'none' && B.els.length === 1 && B.els[0].textContent === '這裡不能放檔案', 'reason: dropguard_default_page');
+    const o2 = ev(['Files']); B.L.dragover(o2); ok(B.els[0].textContent === '這裡不能放檔案' && D.last === '這裡不能放檔案', 'reason: dropguard_said_once');
+    const t1 = ev(['text/plain']); B.L.dragover(t1); B.L.drop(t1); ok(t1.p === 0, 'reason: dropguard_text_untouched');
+    const d1 = ev(['Files']); B.L.drop(d1); ok(d1.p === 1, 'reason: dropguard_drop_blocked');
+    const n1 = { p: 0, preventDefault() { this.p++; } }; B.L.dragover(n1); B.L.drop(n1); ok(n1.p === 0, 'reason: dropguard_no_datatransfer'); }
+  { const B = mk(), D = B.window.aibDrop, said = [];
+    D.say = (m) => said.push(m); D.accept = (e) => (e.at === 'inp' ? '' : e.at === 'txt' ? '這裡現在收不了文字附件' : '這裡不能放檔案;x');
+    const a = ev(['Files'], { at: 'inp' }); B.L.dragover(a); ok(a.p === 1 && a.dataTransfer.dropEffect === 'copy' && said.length === 0, 'reason: dropguard_accept_copy');
+    const b = ev(['Files'], { at: 'body' }); B.L.dragover(b); ok(b.dataTransfer.dropEffect === 'none' && said.join() === '這裡不能放檔案;x', 'reason: dropguard_page_reason');
+    for (let i = 0; i < 5; i++) B.L.dragover(ev(['Files'], { at: 'body' })); ok(said.length === 1, 'reason: dropguard_said_once_per_drag ' + said.length);
+    const c = ev(['Files'], { at: 'txt' }); B.L.dragover(c); ok(said[1] === '這裡現在收不了文字附件' && B.els.length === 0, 'reason: dropguard_page_say');
+    const taken = ev(['Files'], { at: 'inp', defaultPrevented: true }); B.L.drop(taken); ok(taken.p === 0 && said.length === 2 && D.last === '', 'reason: dropguard_taken_drop_untouched');
+    const left = ev(['Files'], { at: 'txt' }); B.L.drop(left); ok(left.p === 1 && said[2] === '這裡現在收不了文字附件', 'reason: dropguard_drop_reason');
+    B.L.dragleave(ev(['Files'], { relatedTarget: null })); ok(D.last === '', 'reason: dropguard_reset_on_leave'); }
+  // 工作區頁的原因(N1):文字檔講實際原因、圖片可放、其他檔講輸入框收什麼
+  { const a = ws.indexOf('  const TXT_MIME = '), b = ws.indexOf("  if (window.aibDrop) { window.aibDrop.accept = dropWhy;", a);
+    ok(a > 0 && b > a, 'reason: dropwhy_missing');
+    const bx = { has: false, ok: false }; vm.createContext(bx);
+    vm.runInContext('const TXT_FILE = /\\.(txt|md|markdown|html?)$/i; const sendKindOf = () => "seat"; const txtOk = () => this.ok; const ctHas = (t) => t === "text_put" && this.has;\n' + ws.slice(a, b) + '\nthis.dropWhy = dropWhy;', bx);
+    const at = (id, items, files) => ({ target: { id }, dataTransfer: { items: items.map((type) => ({ kind: 'file', type })), files: files || [] } });
+    ok(/^這裡不能放檔案/.test(bx.dropWhy(at('tl', ['image/png']))), 'reason: dropwhy_outside_inp');
+    ok(bx.dropWhy(at('inp', ['image/png'])) === '', 'reason: dropwhy_image_ok');
+    ok(bx.dropWhy(at('inp', ['text/markdown'])).startsWith('這裡現在收不了文字附件(這一版 AIB 還不支援)'), 'reason: dropwhy_text_no_act');
+    bx.has = true; ok(/這裡現在收不了文字附件;文字附件只能放在單一席的對話裡/.test(bx.dropWhy(at('inp', ['text/plain']))), 'reason: dropwhy_text_not_seat');
+    bx.ok = true; ok(bx.dropWhy(at('inp', ['text/html'])) === '' && bx.dropWhy(at('inp', [], [{ name: 'a.md', type: '' }])) === '', 'reason: dropwhy_text_ok');
+    ok(/^這種檔不能放這裡;輸入框只收圖片和文字檔/.test(bx.dropWhy(at('inp', ['application/zip']))) && /^這種檔不能放這裡/.test(bx.dropWhy(at('inp', [], [{ name: 'a.zip', type: 'application/zip' }]))), 'reason: dropwhy_other_file');
+    bx.ok = false; ok(bx.dropWhy(at('inp', ['application/zip'])) === '這種檔不能放這裡;輸入框只收圖片', 'reason: dropwhy_other_file_no_text');
+    ok(ws.includes("if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); render(); }; }"), 'reason: dropwhy_not_wired'); }
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
