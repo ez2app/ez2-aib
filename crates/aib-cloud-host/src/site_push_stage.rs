@@ -40,6 +40,9 @@ const META: &str = ".meta";
 #[derive(Debug, PartialEq, Eq)]
 pub struct Staged {
     pub code: String,
+    /// the owner card (serial code) that put it: another card of the same tenant does not
+    /// get it (afb95 REVIEW-site-push-aibd-r0 M2)
+    pub serial: String,
     pub sha256: String,
     pub size: u64,
     pub expires_at: u64,
@@ -92,11 +95,12 @@ fn read_small(p: &Path, uid: u32) -> Option<String> {
 
 fn parse_meta(t: &str) -> Option<Staged> {
     let line = t.strip_suffix('\n')?;
-    let [code, sha, size, exp] = line.split(' ').collect::<Vec<_>>()[..] else {
+    let [code, serial, sha, size, exp] = line.split(' ').collect::<Vec<_>>()[..] else {
         return None;
     };
     let staged = Staged {
         code: code.to_owned(),
+        serial: serial.to_owned(),
         sha256: sha.to_owned(),
         size: size.parse().ok()?,
         expires_at: exp.parse().ok()?,
@@ -105,7 +109,10 @@ fn parse_meta(t: &str) -> Option<Staged> {
 }
 
 fn meta_text(s: &Staged) -> String {
-    format!("{} {} {} {}\n", s.code, s.sha256, s.size, s.expires_at)
+    format!(
+        "{} {} {} {} {}\n",
+        s.code, s.serial, s.sha256, s.size, s.expires_at
+    )
 }
 
 /// The tenant's own folder, made 0700 when missing; `None` when the stage or the folder is not
@@ -200,11 +207,18 @@ pub struct Stage<'a> {
     pub uid: u32,
 }
 
+/// Whose put: the gate's `--customer` and the accepted certificate's serial code.
+#[derive(Clone, Copy)]
+pub struct Who<'a> {
+    pub tenant: &'a str,
+    pub serial: &'a str,
+}
+
 /// One put. `code` is already the tenant's own site (the gate checked it against its table);
 /// the answer is the four lines the interface names.
 pub fn put(
     at: Stage,
-    tenant: &str,
+    who: Who,
     code: &str,
     sha256: &str,
     size: &str,
@@ -222,7 +236,7 @@ pub fn put(
     if size > MAX_PKG {
         return Err("push_too_big");
     }
-    let dir = tenant_dir(stage, uid, tenant).ok_or("push_stage_bad")?;
+    let dir = tenant_dir(stage, uid, who.tenant).ok_or("push_stage_bad")?;
     let _turn = take_turn(&dir, uid, now)?;
     let held = sweep(&dir, uid, now);
     if held.saturating_add(size) > TENANT_QUOTA {
@@ -239,6 +253,7 @@ pub fn put(
     }
     let staged = Staged {
         code: code.to_owned(),
+        serial: who.serial.to_owned(),
         sha256: sha256.to_owned(),
         size,
         expires_at: now + PUT_SECS,
@@ -292,7 +307,7 @@ pub fn gate_put(
     at: Stage,
     open: bool,
     sites: &[&str],
-    tenant: &str,
+    who: Who,
     words: [&str; 3],
     input: &mut dyn Read,
     now: u64,
@@ -304,7 +319,7 @@ pub fn gate_put(
     if !sites.contains(&code) {
         return Err("site_not_yours");
     }
-    put(at, tenant, code, sha256, size, input, now)
+    put(at, who, code, sha256, size, input, now)
 }
 
 /// Exactly `size` bytes, then the end of input; their hash must be `sha256`.
@@ -341,18 +356,20 @@ fn receive(part: &Path, sha256: &str, size: u64, input: &mut dyn Read) -> Result
 }
 
 /// A tenant's staged package by its put id, while it is good: `None` for another tenant's id,
-/// one past its time, or anything not the gate account's own file.
-pub fn staged(stage: &Path, uid: u32, tenant: &str, put_id: &str, now: u64) -> Option<Staged> {
+/// another owner card's (afb95 M2), one past its time, or anything not the gate account's own
+/// file.
+pub fn staged(at: Stage, who: Who, put_id: &str, now: u64) -> Option<Staged> {
+    let (stage, uid) = (at.dir, at.uid);
     if !lower_hex(put_id, 32) || !kept(stage, uid, true) {
         return None;
     }
-    let dir = stage.join(tenant);
+    let dir = stage.join(who.tenant);
     if !kept(&dir, uid, true) || !kept(&dir.join(put_id), uid, false) {
         return None;
     }
     let s = parse_meta(&read_small(&dir.join(format!("{put_id}{META}")), uid)?)?;
     let len = std::fs::symlink_metadata(dir.join(put_id)).ok()?.len();
-    (now < s.expires_at && len == s.size).then_some(s)
+    (now < s.expires_at && len == s.size && s.serial == who.serial).then_some(s)
 }
 
 #[cfg(test)]
@@ -399,6 +416,15 @@ mod tests {
     }
 
     const NOW: u64 = 1_796_130_600;
+    const CARD: &str = "0123456789abcdef";
+    const OTHER_CARD: &str = "fedcba9876543210";
+
+    fn who(tenant: &str) -> Who<'_> {
+        Who {
+            tenant,
+            serial: CARD,
+        }
+    }
 
     fn put_bytes(
         stage: &Path,
@@ -412,7 +438,10 @@ mod tests {
                 dir: stage,
                 uid: me(),
             },
-            tenant,
+            Who {
+                tenant,
+                serial: CARD,
+            },
             "cdefghij",
             &sha(named),
             &size.to_string(),
@@ -447,7 +476,16 @@ mod tests {
                 NOW + PUT_SECS
             )
         );
-        let s = staged(&stage, me(), "jiangneng", &id, NOW + 1).expect("reason: staged_missing");
+        let s = staged(
+            Stage {
+                dir: &stage,
+                uid: me(),
+            },
+            who("jiangneng"),
+            &id,
+            NOW + 1,
+        )
+        .expect("reason: staged_missing");
         assert_eq!((s.code.as_str(), s.size), ("cdefghij", pkg.len() as u64));
         assert_eq!(
             std::fs::read(stage.join("jiangneng").join(&id)).unwrap(),
@@ -500,7 +538,7 @@ mod tests {
                     dir: &stage,
                     uid: me(),
                 },
-                "t",
+                who("t"),
                 "cdefghij",
                 sha,
                 size,
@@ -578,13 +616,57 @@ mod tests {
         let (_s, stage) = scratch();
         let pkg = b"abc";
         let id = id_of(&put_bytes(&stage, "t", pkg, pkg, 3).unwrap());
-        assert!(staged(&stage, me(), "t", &id, NOW + PUT_SECS - 1).is_some());
+        assert!(staged(
+            Stage {
+                dir: &stage,
+                uid: me()
+            },
+            who("t"),
+            &id,
+            NOW + PUT_SECS - 1
+        )
+        .is_some());
         assert!(
-            staged(&stage, me(), "u", &id, NOW).is_none(),
+            staged(
+                Stage {
+                    dir: &stage,
+                    uid: me()
+                },
+                who("u"),
+                &id,
+                NOW
+            )
+            .is_none(),
             "reason: put_other_tenant"
         );
+        // afb95 M2: the same tenant, another owner card
         assert!(
-            staged(&stage, me(), "t", &id, NOW + PUT_SECS).is_none(),
+            staged(
+                Stage {
+                    dir: &stage,
+                    uid: me()
+                },
+                Who {
+                    tenant: "t",
+                    serial: OTHER_CARD
+                },
+                &id,
+                NOW
+            )
+            .is_none(),
+            "reason: put_other_card"
+        );
+        assert!(
+            staged(
+                Stage {
+                    dir: &stage,
+                    uid: me()
+                },
+                who("t"),
+                &id,
+                NOW + PUT_SECS
+            )
+            .is_none(),
             "reason: put_past_time"
         );
         // a later put sweeps it away
@@ -593,7 +675,7 @@ mod tests {
                 dir: &stage,
                 uid: me(),
             },
-            "t",
+            who("t"),
             "cdefghij",
             &sha(pkg),
             "3",
@@ -602,7 +684,16 @@ mod tests {
         )
         .unwrap();
         assert!(!stage.join("t").join(&id).exists(), "reason: put_not_swept");
-        assert!(staged(&stage, me(), "t", &id_of(&later), NOW + PUT_SECS).is_some());
+        assert!(staged(
+            Stage {
+                dir: &stage,
+                uid: me()
+            },
+            who("t"),
+            &id_of(&later),
+            NOW + PUT_SECS
+        )
+        .is_some());
     }
 
     #[test]
@@ -615,6 +706,7 @@ mod tests {
             open_new(&dir.join(&id)).unwrap();
             let s = Staged {
                 code: "cdefghij".into(),
+                serial: CARD.into(),
                 sha256: "0".repeat(64),
                 size: MAX_PKG - 1,
                 expires_at: NOW + 60,
@@ -665,7 +757,7 @@ mod tests {
             at,
             true,
             &["cdefghij"],
-            "jiangneng",
+            who("jiangneng"),
             [words[0], words[1], words[2]],
             &mut &pkg[..],
             NOW,
@@ -698,7 +790,7 @@ mod tests {
                 at,
                 open,
                 &["cdefghij", "klmnopqr"],
-                "t",
+                who("t"),
                 [code, &h, "1"],
                 &mut &b"x"[..],
                 NOW,
