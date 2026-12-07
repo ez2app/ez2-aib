@@ -19,3 +19,7 @@ k '{ INBOX.off = true; return null; }' '{ return null; }'
 k 'if (e && e.status === 404) { INBOX.off = true;' 'if (e) { INBOX.off = true;'
 # T6 每席串改回直接讀
 k "      const r = await threadGet(threadId(S.me, 'seat:' + id));" "      const r = await soft(get('/api/v1/threads/' + encodeURIComponent(threadId(S.me, 'seat:' + id))));"
+# T7 串流收到信件 / 私訊事件不清 404 記錄(aeb5c REVIEW-idle-cpu L1)
+k "/.test(blk) && typeof T404 !== 'undefined') T404.clear();" "/.test(blk) && typeof T404 !== 'undefined') void 0;"
+# T8 什麼事件都清(清太寬,404 記錄等於沒用)
+k 'if (/"type":"(message|dm|thread|talk)[._]/.test(blk) && typeof T404' 'if (/"type":"(message|dm|thread|talk|session|seat)[._]/.test(blk) && typeof T404'
