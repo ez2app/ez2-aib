@@ -93,6 +93,8 @@ k ''\'':'\'' + slotIdsKey(k);' ''\'':'\'' + (slotCount(k) || slotIdsKey(k));'
 k '.map((c) => String(c.card_id)).sort().join('\''|'\'');' '.map((c) => String(c.card_id)).join('\''|'\'');'
 # PN45 別類的卡也算進鍵 [pn_evkey_other_slot]
 k '=== k).map((c) => String(c.card_id)).sort()' '>= 0 || k).map((c) => String(c.card_id)).sort()'
+# PN46 背景輕拉中回到前景的 tick(true) 被吃掉 [pn_bg_not_wired]
+k 'if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } return; }' 'if (!S.add) render(); if (again && false) { again = false; setTimeout(() => tick(true), 0); } } return; }'
 # PN33 沒事時「開啟通知」鈕看不到 [pn_button_hidden_when_nothing_waits]
 k '&& !rd && !(typeof pnBtn === '\''function'\'' && pnBtn())) return '\'''\'';' '&& !rd && !(typeof pnBtn === '\''function'\'' && false)) return '\'''\'';'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
