@@ -280,7 +280,7 @@ pub fn put(
 /// Every refusal word a push answers (IFACE r1 §1 plus push_put_bad / push_stage_bad): the gate
 /// prints `gate_refused` and `code <word>`; aibd's GATE_CODES reads
 /// fixtures/site-ops/push-refusals.txt, which a test keeps equal to this list.
-pub const REFUSALS: [&str; 24] = [
+pub const REFUSALS: [&str; 25] = [
     "push_ops_closed",
     "site_not_yours",
     "push_put_bad",
@@ -305,6 +305,7 @@ pub const REFUSALS: [&str; 24] = [
     "push_sign_needed",
     "push_site_busy",
     "push_rate_limited",
+    "push_needs_recovery",
 ];
 
 /// `site-push-put <code> <sha256> <size>` as the gate runs it: closed unless root's switch is

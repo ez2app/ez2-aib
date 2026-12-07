@@ -315,7 +315,14 @@ pub trait PushHost {
     fn remove(&mut self, job: &PushJob, files: &[String], whole: bool) -> Result<(), ()>;
     /// root's old tar back into `<kind>s/`
     fn put_back(&mut self, job: &PushJob, from: &Path) -> Result<(), ()>;
+    /// free bytes on the host's own file system under root's push folder `dir` (statvfs, root's
+    /// own look: never the container's word)
+    fn root_free(&mut self, dir: &Path) -> Result<u64, ()>;
 }
+
+/// The room root wants on its own push folder's file system before it keeps an old folder
+/// (afb95 M2): the old tar at its most and as much again.
+pub const ROOT_ROOM: u64 = 2 * OLD_MAX;
 
 /// `sha256sum -z` output (`<64 hex>  <name>\0` each) as untrusted words: every name under
 /// `<slug>/`, valid UTF-8, no newline (afb95 N2), sorted. `push_bad_name` otherwise.
@@ -609,6 +616,9 @@ pub fn undo(host: &mut dyn PushHost, state: &Path, u: &UndoJob) -> Done {
     let Some(rows) = plan::ledger_rows(&text) else {
         return Done::Failed("unavailable");
     };
+    if plan::needs_recovery(&rows) {
+        return Done::Failed("push_needs_recovery");
+    }
     let row = match plan::undoable(&rows, &u.push_id) {
         Ok(r) => r,
         Err(code) => return Done::Failed(code),
@@ -749,6 +759,12 @@ pub fn push(
     let Some(_lock) = crate::site_operation_worker::take_lock(&dir.join(".lock")) else {
         return Done::Failed("unavailable");
     };
+    // afb95 M4: root looks again under the lock: a push a person must look at stops this one
+    match ledger_text(&dir).ok().and_then(|t| plan::ledger_rows(&t)) {
+        Some(rows) if plan::needs_recovery(&rows) => return Done::Failed("push_needs_recovery"),
+        Some(_) => {}
+        None => return Done::Failed("unavailable"),
+    }
     // 4. a site already broken is not pushed onto: nothing is changed
     match host.health(job) {
         Ok(Health::Ok) => {}
@@ -758,6 +774,13 @@ pub fn push(
     // 5. room for the package unpacked next to the old files
     match host.free_kib(job) {
         Ok(k) if k.saturating_mul(1024) >= job.pkg_bytes.saturating_mul(2) => {}
+        Ok(_) => return Done::Failed("push_disk_low"),
+        Err(()) => return Done::Failed("unavailable"),
+    }
+    // 5b. afb95 M2: room on the host for root's own copy of the old folder; a site's keep
+    // folders are at most one standing push and the needs_recovery ones, OLD_MAX each
+    match host.root_free(&dir) {
+        Ok(b) if b >= ROOT_ROOM => {}
         Ok(_) => return Done::Failed("push_disk_low"),
         Err(()) => return Done::Failed("unavailable"),
     }
@@ -1224,6 +1247,8 @@ mod tests {
         bad_unpack: bool,
         /// reload refused (as on the host until the A8 readback)
         no_reload: bool,
+        /// free bytes on root's push folder (`None`: plenty)
+        root_free: Option<u64>,
     }
 
     /// What `sha256sum -z` prints for the folder.
@@ -1287,6 +1312,9 @@ mod tests {
                 );
             }
             Ok(())
+        }
+        fn root_free(&mut self, _: &Path) -> Result<u64, ()> {
+            Ok(self.root_free.unwrap_or(u64::MAX))
         }
         fn reload(&mut self, _: &PushJob) -> Result<(), ()> {
             if self.no_reload {
@@ -1986,7 +2014,13 @@ mod tests {
             t0() + 120,
         );
         assert_eq!(done, Done::NeedsRecovery("push_restore_failed"));
+        assert!(pushes.join(pid3).is_dir(), "reason: u8_recovery_kept");
+        assert!(!pushes.join(PID2).exists(), "reason: u8_not_last_pruned");
+        // afb95 M4: nothing more onto the site until a person has looked: no push, no undo,
+        // nothing written, no keep folder made (the pushes above, with no needs_recovery, went on)
         h.bad_put_back = false;
+        h.steps.clear();
+        let writes = h.writes;
         let pid4 = "44444444444444444444444444444444";
         let done = push(
             &mut h,
@@ -1996,10 +2030,17 @@ mod tests {
             pid4,
             t0() + 180,
         );
-        assert_eq!(line(&done, "check"), "ok");
-        assert!(pushes.join(pid3).is_dir(), "reason: u8_recovery_kept");
-        assert!(pushes.join(pid4).is_dir());
-        assert!(!pushes.join(PID2).exists(), "reason: u8_not_last_pruned");
+        assert_eq!(
+            done,
+            Done::Failed("push_needs_recovery"),
+            "reason: m4_worker_push"
+        );
+        assert!(
+            h.steps.is_empty() && h.writes == writes,
+            "reason: m4_untouched"
+        );
+        assert!(!pushes.join(pid4).exists());
+        assert!(pushes.join(pid3).is_dir());
         // a push put back by itself keeps nothing
         let dd = dirs();
         let mut h = Fake {
@@ -2056,6 +2097,67 @@ mod tests {
             "reason: u9_reload_not_failure"
         );
         assert_eq!(line(&got, "reload"), "not_ready", "reason: u9_reload_said");
+    }
+
+    #[test]
+    fn u10_an_older_push_needing_a_person_stops_the_undo_of_the_last() {
+        // afb95 M4, both ways: the last push stands and is undoable on its own (u1); with an
+        // older needs_recovery line above it the undo is refused and nothing is touched
+        let dd = dirs();
+        let mut h = pushed(&dd.0, old_site());
+        let led = dd.0.join("state/site-pushes/abcdefgh/ledger");
+        let now = std::fs::read_to_string(&led).unwrap();
+        let older = format!("push {PID2} 20261207t230000z plugin shop-tools needs_recovery\n");
+        std::fs::write(&led, format!("{older}{now}")).unwrap();
+        let before = h.site.clone();
+        let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+        assert_eq!(
+            got,
+            Done::Failed("push_needs_recovery"),
+            "reason: m4_worker_undo"
+        );
+        assert!(h.steps.is_empty(), "reason: m4_undo_untouched");
+        assert_eq!(h.site, before);
+        assert!(ledger(&dd.0).ends_with(" applied\n"));
+    }
+
+    #[test]
+    fn w12_no_room_on_the_host_for_root_s_copy_stops_before_a_write() {
+        // afb95 M2, both ways: ROOT_ROOM free goes on, one byte less is push_disk_low
+        for (free, ok, why) in [
+            (ROOT_ROOM, true, "w12_room"),
+            (ROOT_ROOM - 1, false, "w12_root_disk_low"),
+        ] {
+            let dd = dirs();
+            let mut h = Fake {
+                site: old_site(),
+                free: 1 << 20,
+                root_free: Some(free),
+                ..Fake::default()
+            };
+            let done = push(
+                &mut h,
+                &dd.0.join("state"),
+                &job(false),
+                &package(),
+                PID,
+                t0(),
+            );
+            if ok {
+                assert_eq!(line(&done, "check"), "ok", "reason: {why}");
+            } else {
+                assert_eq!(done, Done::Failed("push_disk_low"), "reason: {why}");
+                assert_eq!(h.writes, 0, "reason: {why}_no_write");
+                assert!(
+                    !dd.0.join("state/site-pushes/abcdefgh").join(PID).exists(),
+                    "reason: {why}_no_keep"
+                );
+            }
+        }
+        // the host's own look is statvfs on root's folder: a real number here
+        let dd = dirs();
+        let b = crate::site_push_host::HostPush.root_free(&dd.0).unwrap();
+        assert!(b > 0, "reason: w12_statvfs");
     }
 
     /// The gate's side of an undo by hand: the plan the gate made from the ledger.

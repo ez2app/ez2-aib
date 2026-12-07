@@ -142,6 +142,12 @@ pub fn ledger_rows(t: &str) -> Option<Vec<Row>> {
     (t.is_empty() || t.ends_with('\n')).then_some(v)
 }
 
+/// afb95 M4: a push a person must look at stops every later push and undo of the site, so no
+/// one piles up needs_recovery runs (each keeps its folder on the host) before a person has.
+pub fn needs_recovery(rows: &[Row]) -> bool {
+    rows.iter().any(|r| r.state == "needs_recovery")
+}
+
 /// The push an undo may take back: only the site's last push, and only while it stands.
 pub fn undoable<'a>(rows: &'a [Row], push_id: &str) -> Result<&'a Row, &'static str> {
     if !rows.iter().any(|r| r.push_id == push_id) {
@@ -270,6 +276,8 @@ pub struct Facts<'a> {
     pub sites: &'a [(&'a str, &'a str)],
     /// root's marker text for the asked site, read through the host policy reader
     pub marker: Option<&'a str>,
+    /// root's push ledger of the asked site, read the same way (`None`: no push yet)
+    pub ledger: Option<&'a str>,
 }
 
 /// `site-plan push <code> <kind> <slug> <put_id>`.
@@ -291,6 +299,11 @@ pub fn plan_push(
     let Some(guard) = stage_marker(facts.marker) else {
         return Err("push_live_refused");
     };
+    if let Some(t) = facts.ledger {
+        if needs_recovery(&ledger_rows(t).ok_or("push_ops_closed")?) {
+            return Err("push_needs_recovery");
+        }
+    }
     if !matches!(kind, "plugin" | "theme") {
         return Err("push_kind_bad");
     }
@@ -353,6 +366,9 @@ pub fn plan_push_undo(
         return Err("push_live_refused");
     };
     let rows = ledger_rows(ledger.ok_or("push_id_unknown")?).ok_or("push_ops_closed")?;
+    if needs_recovery(&rows) {
+        return Err("push_needs_recovery");
+    }
     let row = undoable(&rows, push_id)?;
     let mut nonce = [0u8; 32];
     getrandom::fill(&mut nonce).map_err(|_| "push_ops_closed")?;
@@ -500,6 +516,12 @@ pub fn stage_apply(
     let guard = stage_marker((facts.marker)(&p.target).as_deref()).ok_or("push_live_refused")?;
     if p.get("guard") != Some(if guard { "yes" } else { "no" }) {
         return Err("push_live_refused");
+    }
+    // afb95 M4: nothing more onto a site a person must look at first
+    if let Some(t) = (facts.ledger)(&p.target) {
+        if needs_recovery(&ledger_rows(&t).ok_or("push_ops_closed")?) {
+            return Err("push_needs_recovery");
+        }
     }
     match p.action.as_str() {
         // the package is still this card's, for this site, the same bytes
@@ -681,6 +703,7 @@ mod tests {
             open: true,
             sites: &SITES,
             marker,
+            ledger: None,
         };
         plan_push(b.at(), b.stage(), &facts, who(), words, NOW + 1)
     }
@@ -767,6 +790,7 @@ mod tests {
             open: false,
             sites: &SITES,
             marker: y,
+            ledger: None,
         };
         assert_eq!(
             plan_push(
@@ -896,6 +920,7 @@ mod tests {
             open: true,
             sites: &SITES,
             marker,
+            ledger,
         };
         plan_push_undo(b.at(), &facts, who(), words, ledger, NOW + 1)
     }
@@ -1013,6 +1038,91 @@ mod tests {
         assert!(
             d::busy(b.at(), "push", "cdefghij"),
             "reason: undo_holds_site"
+        );
+    }
+
+    /// afb95 M4, both ways: an older push a person must look at stops every plan and apply of
+    /// a push or an undo of the site; the same ledger without it goes on.
+    #[test]
+    fn a_site_needing_a_person_takes_no_more_push_or_undo() {
+        let nr = LIST.replace(" restored\n", " needs_recovery\n");
+        assert_ne!(nr, LIST);
+        let y = Some("guard yes\n");
+        // site-plan push
+        let b = bed();
+        let id = b.put("cdefghij", b"abc");
+        let go = |ledger: Option<&str>| {
+            let facts = Facts {
+                open: true,
+                sites: &SITES,
+                marker: y,
+                ledger,
+            };
+            plan_push(
+                b.at(),
+                b.stage(),
+                &facts,
+                who(),
+                ["cdefghij", "plugin", "a", &id],
+                NOW + 1,
+            )
+        };
+        assert_eq!(
+            go(Some(&nr)),
+            Err("push_needs_recovery"),
+            "reason: m4_plan_push"
+        );
+        assert!(go(Some(LIST)).is_ok(), "reason: m4_plan_push_clean");
+        // site-plan push-undo
+        let b = bed();
+        assert_eq!(
+            plan_undo(&b, y, Some(&nr), ["cdefghij", LAST]),
+            Err("push_needs_recovery"),
+            "reason: m4_plan_undo"
+        );
+        // stage-push-apply of a push planned before the line turned needs_recovery
+        let w = Starts(std::cell::Cell::new(0), true);
+        let marker_yes = |_: &str| Some("guard yes\n".to_owned());
+        let with_nr = |_: &str| Some(nr.clone());
+        let clean = |_: &str| Some(LIST.to_owned());
+        let b = bed();
+        let pid = planned(&b);
+        let f = ApplyFacts {
+            open: true,
+            sites: &SITES,
+            marker: &marker_yes,
+            ledger: &with_nr,
+        };
+        assert_eq!(
+            stage_apply(b.at(), b.stage(), &f, who(), &body(&pid), NOW + 2, &w),
+            Err("push_needs_recovery"),
+            "reason: m4_apply_push"
+        );
+        assert_eq!(w.0.get(), 0);
+        let f = ApplyFacts {
+            open: true,
+            sites: &SITES,
+            marker: &marker_yes,
+            ledger: &clean,
+        };
+        let a = stage_apply(b.at(), b.stage(), &f, who(), &body(&pid), NOW + 2, &w)
+            .unwrap_or_else(|e| panic!("reason: m4_apply_clean {e}"));
+        assert!(a.ends_with(" queued\n"));
+        // stage-push-apply of an undo planned on the clean ledger
+        let marker_no = |_: &str| Some("guard no\n".to_owned());
+        let b = bed();
+        let a = plan_undo(&b, Some("guard no\n"), Some(LIST), ["cdefghij", LAST]).unwrap();
+        let pid = a.lines().next().unwrap()["plan_id ".len()..].to_owned();
+        let f = ApplyFacts {
+            open: true,
+            sites: &SITES,
+            marker: &marker_no,
+            ledger: &with_nr,
+        };
+        assert_eq!(
+            stage_apply(b.at(), b.stage(), &f, who(), &body(&pid), NOW + 2, &w),
+            Err("push_needs_recovery"),
+            "reason: m4_apply_undo"
         );
     }
 

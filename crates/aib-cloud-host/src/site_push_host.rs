@@ -299,6 +299,14 @@ impl PushHost for HostPush {
         all(&remove_argv(job, whole), STEP_SECS, SMALL_MAX, &list).map(|_| ())
     }
 
+    // statvfs field types differ by platform (fsblkcnt_t / c_ulong): a no-op on one, needed on
+    // another
+    #[allow(clippy::useless_conversion)]
+    fn root_free(&mut self, dir: &std::path::Path) -> Result<u64, ()> {
+        let s = nix::sys::statvfs::statvfs(dir).map_err(|_| ())?;
+        Ok(u64::from(s.blocks_available()).saturating_mul(u64::from(s.fragment_size())))
+    }
+
     fn put_back(&mut self, job: &PushJob, from: &std::path::Path) -> Result<(), ()> {
         use std::io::Read;
         use std::os::unix::fs::OpenOptionsExt;
@@ -483,6 +491,49 @@ mod tests {
             "reason: df_one_row"
         );
         assert_eq!(free_of("Filesystem\n/dev/loop0 1 2\n"), None);
+    }
+
+    fn sv(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// 5b560 / aeb5c M3: every step has its time and its output bounded, the step's whole group
+    /// killed past either; the limits are the reviewed ones.
+    #[test]
+    fn host_steps_are_bounded_in_time_and_output() {
+        // past its time: an error, promptly (the group killed, not waited for)
+        let t0 = std::time::Instant::now();
+        assert!(
+            run(&sv(&["/bin/sh", "-c", "sleep 30"]), 1, 64, b"").is_err(),
+            "reason: step_timeout"
+        );
+        assert!(
+            t0.elapsed() < Duration::from_secs(10),
+            "reason: step_timeout_prompt"
+        );
+        // more output than the step may give: an error, never the first part taken as all
+        let ten = sv(&["/bin/sh", "-c", "printf 0123456789"]);
+        assert!(all(&ten, 5, 9, b"").is_err(), "reason: step_output_cap");
+        assert_eq!(all(&ten, 5, 10, b"").unwrap(), b"0123456789");
+        // the environment is emptied but for PATH
+        let env = all(&sv(&["/usr/bin/env"]), 5, SMALL_MAX, b"").unwrap();
+        assert_eq!(
+            env, b"PATH=/usr/sbin:/usr/bin:/sbin:/bin\n",
+            "reason: step_env_cleared"
+        );
+        // the reviewed limits (design §2, afb95 N1)
+        assert_eq!(
+            (HEALTH_SECS, STEP_SECS, TAR_SECS, PAGE_MAX, SMALL_MAX),
+            (20, 60, 300, 2 * 1024 * 1024, 64 * 1024),
+            "reason: step_limits"
+        );
+    }
+
+    /// Until the A8 readback says which service to reload, no reload is guessed: every push is
+    /// put back.
+    #[test]
+    fn reload_refuses_until_the_a8_readback() {
+        assert!(HostPush.reload(&job()).is_err(), "reason: reload_refused");
     }
 
     #[test]
