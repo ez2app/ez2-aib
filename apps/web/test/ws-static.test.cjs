@@ -6366,7 +6366,7 @@ const ftChecks = (async () => {
   // 對話本體寫完整(滑過看偏移);收合列 msg-tm 留短 + title
   const cnt = (t) => ws.split(t).length - 1;
   ok(cnt('const tm = fullT(') === 4 && cnt('tmH = tfs(') === 4 && cnt('<span class="msg-tm">${tmH}</span>') === 3 && ws.includes('<span class="msg-tm">${o.tmH || esc(tm)}</span>'), 'reason: ft_message_rows_full_in_body_short_in_row');
-  ok(ws.includes('<div class="tm">${tfs(it.occurred_at, fullT(it.occurred_at), false)}<') && cnt('<span class="tm">${tfs(p.created, fullT(p.created), false)}</span></div>`;') === 2 && !ws.includes('esc(fullT('), 'reason: ft_body_full_with_offset_title');
+  ok(ws.includes('<div class="tm">${tfs(at, fullT(at), false)}<') && ws.includes('<span class="msg-tm">${tfs(at, null, false)}</span>') && cnt('<span class="tm">${tfs(p.created, fullT(p.created), false)}</span></div>`;') === 2 && !ws.includes('esc(fullT('), 'reason: ft_body_full_with_offset_title');
   ok(ws.includes("const tfx = x.closest('[data-tfull]'); if (tfx && !tfx.parentElement.closest(TF_ROW)) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; }"), 'reason: ft_tap_shows_full');
   // c2f0b L:可點的列裡的時間不換字(點了照常開列)—— 五處 tap = false,且 TF_ROW 擋按鈕 / 開串 / 開事件 / 歷史句 / 清理紀錄 / 訊息列
   ok(['<span class="tm">${tfs(t.created, null, false)}</span>', '${tfs(r.at, clWhen(r.at), false)}', '${tfs(x.t, when(x.t), false)}', "tfs(t.last_at, when(t.last_at), false)", "${tfs(x.at, null, false)}${x.to"].every((t) => ws.includes(t)), 'reason: ft_clickable_rows_no_tap_swap');
@@ -6449,7 +6449,7 @@ const shortcutChecks = (async () => {
   // aeb5c REVIEW-longthread-b4da5a0ee8 M1:按過「看更早」只管下一次重畫;之後回到底部要縮回 200 列
   const h7 = box.tlCap('seat:c', hs(1001)); ok(shown(h7) === 200 && h7.includes('<p>1000</p>'), 'reason: tlmore_then_bottom_back_to_cap ' + shown(h7));
   // 接線:席窗用它、換窗回到最近 TL_CAP 列、捲到頂自動補、點按鈕會補
-  ok(ws.includes("tlCap('seat:' + s.seat_id, rows.map((r) => r.h))"), 'reason: tlcap_wired_seatwin');
+  ok(ws.includes("tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id))"), 'reason: tlcap_wired_seatwin');
   ok(/function setMode\(m\) \{ S\.tlWin = \{\};/.test(ws), 'reason: tlcap_reset_on_switch');
   ok(ws.includes("const tm = x.closest('[data-tlmore]'); if (tm) return tlMore(tm.dataset.tlmore);"), 'reason: tlmore_click_wired');
   ok(/el\.addEventListener\('scroll', \(e\) => \{ const t = e\.target; if \(!t \|\| t\.id !== 'tl' \|\| t\.scrollTop > 40/.test(ws) && ws.includes("tlMore(b.dataset.tlmore); }); }, { capture: true, passive: true });"), 'reason: tlmore_on_scroll_top');
@@ -6469,4 +6469,46 @@ const shortcutChecks = (async () => {
   for (let i = 0; i < 12000; i++) box.tparts(1765000000000 + 1000 * i);
   ok(box.memo.size <= 5001, 'reason: tparts_memo_bounded ' + box.memo.size);
 }
+// 5b560 q_7d4c4f073b44b769(Andy 12-07 同意):席的對話窗收合——它說的每一段是一張卡,最新一段展開、舊的收;席在跑時全收,只留「在跑」那一列;
+// 「最新」在全部列上判(只畫 200 列之前);點開的舊段留著開,新一段進來前一段收回
+{
+  const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
+  const c0 = ws.indexOf('  function outCard(seatId, key, text, at, open) {'), c1 = ws.indexOf('  // 共同對話裡寄給這一席的(@ 它)', c0);
+  const t0 = ws.indexOf('  const TL_CAP = 200;'), t1 = ws.indexOf('  function tlMore(key) {', t0);
+  ok(c0 > 0 && c1 > c0 && t0 > 0 && t1 > t0, 'reason: sf_missing');
+  const box = { S: { out: { s1: { items: [] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), fullT: (x) => x, tfs: (x) => x, wkHtml: () => '<div class="wk">tool</div>', resText: () => '', seatById: () => ({ provider: 'claude' }), pvKey: (k) => k, ADD_BRANDS: [], resetRow: () => '', logo: () => '<i class="lg"></i>', CHV_SVG: '<svg></svg>', document: { getElementById: () => null } };
+  vm.createContext(box); vm.runInContext(ws.slice(a, b) + ws.slice(c0, c1) + ws.slice(t0, t1) + '\nthis.outItems = outItems; this.seatFold = seatFold; this.tlCap = tlCap;', box);
+  let n = 0; const say = (txt) => ({ type: 'session.output', event_id: 'ev_' + (++n), occurred_at: '2026-12-07T10:00:' + String(n % 60).padStart(2, '0') + 'Z', payload: { stream: 'stdout', line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: txt }, { type: 'tool_use', id: 't' + n }] } }) } });
+  for (let i = 1; i <= 12; i++) box.S.out.s1.items.push(say('第 ' + i + ' 段 <x>'));
+  const draw = (run) => { const rows = box.outItems('seat_1'); if (run) rows.push({ run: true, h: '<div class="msg runl">在跑</div>' }); return box.seatFold(rows, 'seat:seat_1'); };
+  const cards = (hs) => hs.filter((h) => h.includes('data-mkey='));
+  const opened = (hs) => cards(hs).filter((h) => !/class="msg out fold"/.test(h)).map((h) => (h.match(/<div class="body">([^<]*)/) || [])[1]);
+  let hs = draw(false);
+  ok(cards(hs).length === 12 && hs.filter((h) => h.includes('class="wk"')).length === 12, 'reason: sf_text_rows_are_cards ' + cards(hs).length);
+  ok(JSON.stringify(opened(hs)) === '["第 12 段 &lt;x>"]', 'reason: sf_only_newest_open ' + JSON.stringify(opened(hs)));
+  ok(cards(hs)[0].includes('data-mkey="o:ev_1:0"') && cards(hs)[0].includes('<span class="msg-pv">第 1 段 &lt;x></span>') && cards(hs)[0].includes('<span class="msg-chv" aria-hidden="true"><svg></svg></span>'), 'reason: sf_card_shape ' + cards(hs)[0]);
+  // 在跑:全收,「在跑」那一列照畫
+  hs = draw(true);
+  ok(opened(hs).length === 0 && hs[hs.length - 1].includes('msg runl'), 'reason: sf_running_all_folded ' + JSON.stringify(opened(hs)));
+  // 跑完:最新一段又開
+  hs = draw(false); ok(JSON.stringify(opened(hs)) === '["第 12 段 &lt;x>"]', 'reason: sf_after_run_newest_open');
+  // 點開一段舊的:留著開;新一段進來:新的開、原本最新那段收回,點開的那段還開著
+  box.S.msgOpen['o:ev_3:0'] = true; hs = draw(false);
+  ok(JSON.stringify(opened(hs)) === '["第 3 段 &lt;x>","第 12 段 &lt;x>"]', 'reason: sf_opened_old_kept');
+  box.S.out.s1.items.push(say('第 13 段')); hs = draw(false);
+  ok(JSON.stringify(opened(hs)) === '["第 3 段 &lt;x>","第 13 段"]', 'reason: sf_new_one_folds_previous ' + JSON.stringify(opened(hs)));
+  // 收起最新一段:留著收
+  box.S.msgOpen['o:ev_13:0'] = false; hs = draw(false); ok(!opened(hs).includes('第 13 段'), 'reason: sf_newest_closed_kept');
+  // 收起最新一段後開始跑、跑完沒有新的一段 ⇒ 最新那段回到預設(開);點過收又點開的最新一段,新一段進來就收回
+  hs = draw(true); hs = draw(false); ok(opened(hs).includes('第 13 段'), 'reason: sf_run_resets_newest ' + JSON.stringify(opened(hs)));
+  box.S.msgOpen['o:ev_13:0'] = true; box.S.out.s1.items.push(say('第 14 段')); hs = draw(false);
+  ok(JSON.stringify(opened(hs)) === '["第 3 段 &lt;x>","第 14 段"]', 'reason: sf_prev_newest_reset ' + JSON.stringify(opened(hs)));
+  // 300 段:最新在全部列上判;只畫 200 列裡也只有最新那段開
+  box.S.out.s1.items.length = 0; box.S.msgOpen = {}; box.S.lastMsg = {}; for (let i = 1; i <= 300; i++) box.S.out.s1.items.push(say('段' + i));
+  const capped = box.tlCap('seat:seat_1', draw(false));
+  ok((capped.match(/data-mkey=/g) || []).length === 100 && (capped.match(/class="msg out fold"/g) || []).length === 99 && /class="msg out"[^]*段300/.test(capped), 'reason: sf_judged_before_cap');
+  ok(ws.includes("tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id))"), 'reason: sf_wired_seatwin');
+  ok(ws.includes("const mEl = x.closest('.msg[data-mkey]');"), 'reason: sf_click_shared_handler');
+}
+
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
