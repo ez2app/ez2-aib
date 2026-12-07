@@ -22,3 +22,4 @@ push_plan_expired
 push_sign_needed
 push_site_busy
 push_rate_limited
+push_needs_recovery

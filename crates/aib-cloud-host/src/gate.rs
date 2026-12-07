@@ -1244,10 +1244,12 @@ fn site_op(
                 place.root_uid,
                 64,
             );
+            let ledger = ledger_of(place, at.state, &tenant.sites, code);
             let facts = crate::site_push_plan::Facts {
                 open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
                 sites: &tenant.sites,
                 marker: marker.as_deref(),
+                ledger: ledger.as_deref(),
             };
             let who = crate::site_push_stage::Who {
                 tenant: customer,
@@ -1278,16 +1280,17 @@ fn site_op(
                 place.root_uid,
                 64,
             );
+            let ledger = ledger_of(place, at.state, &tenant.sites, code);
             let facts = crate::site_push_plan::Facts {
                 open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
                 sites: &tenant.sites,
                 marker: marker.as_deref(),
+                ledger: ledger.as_deref(),
             };
             let who = crate::site_push_stage::Who {
                 tenant: customer,
                 serial,
             };
-            let ledger = ledger_of(place, at.state, &tenant.sites, code);
             match crate::site_push_plan::plan_push_undo(
                 place,
                 &facts,
