@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SPK1-SPK11 (乙, DESIGN-site-push-aibd-18992-1208 r0; IFACE-site-push-host-aibd-001c4-1208 r1): a
+# SPK1-SPK12 (乙, DESIGN-site-push-aibd-18992-1208 r0; IFACE-site-push-host-aibd-001c4-1208 r1): a
 # 管理網站 seat's push goes put -> plan -> stage-push-apply through the owner card's gate. aibd
 # applies only a stage, unsigned plan for exactly what it asked (site, kind, slug, sha, bytes,
 # push_id); a put answer must name the sha / size sent; no mu-plugin; no push line on the
@@ -11,6 +11,8 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 # knife-anchors reads only $1..$9 of a function: one wrapper per file and test target
 kp() { python3 -I scripts/knife.py crates/aibd/src/site_push.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --lib "$3"; }
+ke() { python3 -I scripts/knife.py crates/aibd/src/ez2_host.rs "$1" "$2" --expect-fail "$3" \
   -- cargo test -p aibd --locked --lib "$3"; }
 ks() { python3 -I scripts/knife.py crates/aibd/src/site_seat.rs "$1" "$2" --expect-fail "$3" \
   -- cargo test -p aibd --locked --lib "$3"; }
@@ -58,4 +60,8 @@ ks '        Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. } => re
 ks '            for k in ["kind", "slug", "push_id", "check", "existed", "active"] {' \
    '            for k in ["kind", "slug", "push_id", "check", "existed", "active", "ct"] {' \
    push_answers_are_narrowed
-echo "KNIVES-OK site-push 11"
+# SPK12 aibd's push refusals drift from the host's closed list (fixtures/site-ops/push-refusals.txt)
+ke '    "push_not_latest",' \
+   '    "push_not_latesT",' \
+   push_refusals_are_the_host_s_list
+echo "KNIVES-OK site-push 12"

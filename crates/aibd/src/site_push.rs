@@ -436,6 +436,21 @@ mod tests {
     const PLAN: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const NONCE: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 
+    /// The host's own put answer (fixtures/site-ops/put-ok.txt, 8cc4dd89cc), read unchanged:
+    /// for the sha / size it names it is read; for any other it is not.
+    #[test]
+    fn the_host_s_put_answer_is_read_as_it_is() {
+        let text = include_str!("../../aib-cloud-host/fixtures/site-ops/put-ok.txt");
+        let lines = crate::ez2_host::clean(text.as_bytes());
+        let sha = "a8d0c34a3ff7ca9e9f7d8de1179d3b10735ad5ec377038b2dd421fec392e8985";
+        assert_eq!(
+            parse_put(&lines, sha, 12).map(|p| p.put_id),
+            Ok("5".repeat(32))
+        );
+        assert_eq!(parse_put(&lines, sha, 13), Err("put_mismatch"));
+        assert_eq!(parse_put(&lines, SHA, 12), Err("put_mismatch"));
+    }
+
     #[test]
     fn lines_aibd_sends() {
         assert_eq!(

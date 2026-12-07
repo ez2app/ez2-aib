@@ -1108,6 +1108,17 @@ const GATE_CODES: [&str; 31] = [
     "push_put_bad",
 ];
 
+/// The push refusals among [`GATE_CODES`] (IFACE-site-push-host-aibd-001c4-1208 r1 §1): exactly
+/// the host's closed list, fixtures/site-ops/push-refusals.txt (`site_push_stage::REFUSALS`).
+#[cfg(test)]
+fn push_codes() -> Vec<&'static str> {
+    GATE_CODES
+        .iter()
+        .copied()
+        .filter(|c| c.starts_with("push_") || *c == "site_not_yours")
+        .collect()
+}
+
 /// What a refused gate answer says to the page: its listed code, else `ez2_refused`.
 pub(crate) fn refused_code(lines: &[String]) -> &'static str {
     let code = lines
@@ -2455,6 +2466,25 @@ mod tests {
 
     fn ls(text: &str) -> Vec<String> {
         clean(text.as_bytes())
+    }
+
+    /// The push refusals aibd passes on are the host's closed list, both ways: a word the host
+    /// added and aibd does not list (or one aibd lists the host dropped) turns this red; each one
+    /// reaches the page as itself after `gate_refused`.
+    #[test]
+    fn push_refusals_are_the_host_s_list() {
+        let text = include_str!("../../aib-cloud-host/fixtures/site-ops/push-refusals.txt");
+        let mut host: Vec<&str> = text.lines().collect();
+        let mut ours = push_codes();
+        host.sort_unstable();
+        ours.sort_unstable();
+        assert_eq!(ours, host);
+        for w in &host {
+            let lines = vec!["gate_refused".to_owned(), format!("code {w}")];
+            assert_eq!(refused_code(&lines), *w);
+        }
+        let lines = vec!["gate_refused".to_owned(), "code push_made_up".to_owned()];
+        assert_eq!(refused_code(&lines), "ez2_refused");
     }
 
     #[test]
