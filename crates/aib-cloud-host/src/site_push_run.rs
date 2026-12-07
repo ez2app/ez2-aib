@@ -362,6 +362,40 @@ fn ledger_add(dir: &Path, line: &str) -> std::io::Result<()> {
     crate::site_operation_worker::replace(dir, LEDGER, &t, 0o644)
 }
 
+/// Whether `op`'s record names a v2 plan (a stage push). Anything unreadable is not: the v1
+/// path then refuses it with its own codes.
+pub fn is_v2(at: &WorkPlace, op: &str) -> bool {
+    let Some(rec) = d::read_small(&at.store.join("ops").join(op), at.store_uid, 512) else {
+        return false;
+    };
+    let Some(plan_id) = rec.lines().nth(3) else {
+        return false;
+    };
+    d::read_small(&at.store.join("plans").join(plan_id), at.store_uid, 2048)
+        .is_some_and(|t| t.starts_with("ez2-site-plan-v2\n"))
+}
+
+/// `site-op-run` for a v2 push: [`check`], root's own claim on the plan (one plan carried out
+/// once, whatever the operation id), a fresh push id, then the host's steps.
+pub fn run_v2(at: &WorkPlace, op: &str, does: &mut dyn crate::site_operation_worker::Does) -> Done {
+    let st = Stage {
+        dir: at.stage,
+        uid: at.store_uid,
+    };
+    let (job, pkg) = match check(at, st, op) {
+        Ok(j) => j,
+        Err(code) => return Done::Failed(code),
+    };
+    if let Err(code) = crate::site_operation_worker::claim_plan(at.results, &job.plan_id) {
+        return Done::Failed(code);
+    }
+    let mut id = [0u8; 16];
+    if getrandom::fill(&mut id).is_err() {
+        return Done::Failed("unavailable");
+    }
+    does.push(at.state, &job, &pkg, &d::hex(&id), (at.now)())
+}
+
 /// The steps in the container (design §2 steps 4–11), after [`check`]. `state` is root's host
 /// state folder; `push_id` 32 hex, fresh.
 pub fn push(
@@ -597,6 +631,8 @@ mod tests {
             root_uid: me(b),
             read_policy: policy,
             now: || t0() + 5,
+            stage: Box::leak(b.join("stage").into_boxed_path()),
+            state: Box::leak(b.join("state").into_boxed_path()),
         }
     }
 
@@ -1316,6 +1352,74 @@ mod tests {
         );
         assert_eq!(done, Done::Failed("push_disk_low"), "reason: w8_disk_low");
         assert_eq!(h.writes, 0);
+    }
+
+    /// The worker's own entry with a fake host behind `Does::push`.
+    struct Doer(Fake, Vec<String>);
+    impl crate::site_operation_worker::Does for Doer {
+        fn create(&mut self, _: &str, _: &str, _: &str, _: &str) -> Done {
+            self.1.push("create".into());
+            Done::Failed("unavailable")
+        }
+        fn archive(&mut self, _: &str, _: &str, _: &str, _: &str) -> Done {
+            self.1.push("archive".into());
+            Done::Failed("unavailable")
+        }
+        fn remove(&mut self, _: &str, _: &str, _: &str, _: &str) -> Done {
+            self.1.push("remove".into());
+            Done::Failed("unavailable")
+        }
+        fn push(&mut self, state: &Path, job: &PushJob, pkg: &Package, id: &str, now: u64) -> Done {
+            self.1.push(format!("push {id}"));
+            push(&mut self.0, state, job, pkg, id, now)
+        }
+    }
+
+    #[test]
+    fn site_op_run_carries_a_v2_push_to_the_host_once() {
+        let dd = dirs();
+        mkdir(&dd.0.join("results"), 0o755);
+        let op = applied(&dd.0, &pkg(), |_| {});
+        let mut doer = Doer(
+            Fake {
+                site: old_site(),
+                free: 1 << 20,
+                ..Fake::default()
+            },
+            Vec::new(),
+        );
+        let done = crate::site_operation_worker::run(&work(&dd.0), &op, &mut doer).unwrap();
+        assert_eq!(line(&done, "check"), "ok", "reason: run_v2_routed");
+        assert_eq!(doer.1.len(), 1);
+        let id = doer.1[0].strip_prefix("push ").unwrap();
+        assert!(
+            id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+            "reason: run_v2_push_id"
+        );
+        let r = std::fs::read_to_string(dd.0.join("results").join(&op)).unwrap();
+        assert!(
+            r.starts_with("succeeded\naction push\nsite_code abcdefgh\n"),
+            "reason: run_v2_result {r}"
+        );
+        // the same plan under another operation id: root's own claim stops it
+        let op2 = "20261208T000001Z-0a1b2c3e";
+        let rec = std::fs::read_to_string(dd.0.join("store/ops").join(&op)).unwrap();
+        write(
+            &dd.0.join("store/ops").join(op2),
+            rec.replace(&op, op2).as_bytes(),
+            0o600,
+        );
+        let plan_id = rec.lines().nth(3).unwrap();
+        write(
+            &dd.0.join("store/consumed").join(plan_id),
+            format!("{op2}\n").as_bytes(),
+            0o600,
+        );
+        let again = crate::site_operation_worker::run(&work(&dd.0), op2, &mut doer).unwrap();
+        assert_eq!(again, Done::Failed("already_used"), "reason: run_v2_claim");
+        assert_eq!(doer.1.len(), 1);
+        // a v1 plan never reaches the push
+        assert!(!is_v2(&work(&dd.0), "20261208T000002Z-00000000"));
     }
 
     #[test]
