@@ -13178,7 +13178,7 @@
     if (PAIRING.shortcutChecking) return;
     if (busy) { if (force) again = true; return; }
     // 背景分頁不跑 tick;開了通知才每 15 秒輕拉一次(只 slots / inbox,pnBgPull)。其他動作(含 hoFirstFlush)等回到前景
-    if (!force && document.hidden) { if (!pnBgOk()) return; busy = true; try { await pnBgPull(); } catch (e) { /* 背景輕拉失敗就等下一次 */ } finally { busy = false; if (!S.add) render(); } return; }
+    if (!force && document.hidden) { if (!pnBgOk()) return; busy = true; try { await pnBgPull(); } catch (e) { /* 背景輕拉失敗就等下一次 */ } finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } return; } // aeb5c N1:輕拉中回到前景的 tick(true) 不吃掉
     busy = true;
     try {
       if (!token()) { if (!S.pair || S.pair.view !== 'code') S.pair = { view: 'code', msg: S.pair && S.pair.msg }; return; }
