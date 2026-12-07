@@ -126,6 +126,10 @@ mod site_push_plan;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod site_push_stage;
+// the package as root reads it before the worker writes a byte of it
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_push_tar;
 #[cfg(unix)]
 mod site_remove_op;
 #[cfg(unix)]
