@@ -7,10 +7,10 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
-# C1 CSS 規則不見
-k apps/web/dist/ws.css html.calm\ \*,html.calm\ \*::before,html.calm\ \*::after\{animation-play-state:paused!important\;transition:none!important\} html.calm\ .none\{animation-play-state:paused!important\}
-# C2 停動畫改成拿掉動畫(回來會跳格)
-k apps/web/dist/ws.css \{animation-play-state:paused!important\;transition:none!important\} \{animation:none!important\;transition:none!important\}
+# C1 少一條無限動畫的暫停規則
+k apps/web/dist/ws.css html.calm\ .pvupd\{animation-play-state:paused!important\} html.calm\ .pvupdx\{animation-play-state:paused!important\}
+# C2 進場動畫也停(aeb5c M1)
+k apps/web/dist/ws.css html.calm\ .cdlg\ .mcn\{animation-play-state:running,paused!important\} html.calm\ .cdlg\ .mcn\{animation-play-state:paused,paused!important\}
 # C3 失焦不停
 k apps/web/dist/ws.js \ \ window.addEventListener\(\'blur\',\ calmNow\)\; \ \ window.addEventListener\(\'blurx\',\ calmNow\)\;
 # C4 分頁藏起來不停
@@ -23,3 +23,5 @@ k apps/web/dist/ws.js \ \ function\ calmNow\(\)\ \{\ clearTimeout\(calmT\)\;\ ca
 k apps/web/dist/ws.js \ \ const\ CALM_MS\ =\ 60000\; \ \ const\ CALM_MS\ =\ 6000\;
 # C8 有輸入不解除
 k apps/web/dist/ws.js \ \ \ \ calmSet\(false\)\;\ const\ now\ =\ Date.now\(\)\; \ \ \ \ const\ now\ =\ Date.now\(\)\;
+# C9 又用 * 停所有動畫(aeb5c M1)
+k apps/web/dist/ws.css html.calm\ \*,html.calm\ \*::before,html.calm\ \*::after\{transition:none!important\} html.calm\ \*,html.calm\ \*::before,html.calm\ \*::after\{animation-play-state:paused!important\;transition:none!important\}

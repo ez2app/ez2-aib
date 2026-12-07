@@ -2469,4 +2469,27 @@ label.rvr{cursor:pointer}
 .oact .cpy:hover,.oact .cpy.on{opacity:1;color:var(--gold);border-color:var(--gold)}
 .oact .cpy.fav.on{color:var(--gold);border-color:#7a5c1c;opacity:1}
 /* 9ad07 12-07 閒置空轉:ws.js 在閒置 60 秒 / 失焦 / 分頁藏起來時在根元素加 calm;只停 CSS 動畫與 transition,回來就解除 */
-html.calm *,html.calm *::before,html.calm *::after{animation-play-state:paused!important;transition:none!important}
+html.calm *,html.calm *::before,html.calm *::after{transition:none!important}
+/* 只停帶 infinite 的動畫;同一條還有進場動畫(forwards / both)的,逐項寫 running,進場照跑完(aeb5c M1:閒置後才出現的視窗不能停在透明) */
+html.calm .cdlg .mcn{animation-play-state:running,paused!important}
+html.calm .cdlg .mc.still .mcn{animation-play-state:paused!important}
+html.calm .cdlg .rf.spin{animation-play-state:paused!important}
+html.calm .cdlg .step.stgo .sp.cur i{animation-play-state:running,paused!important}
+html.calm .cdlg .tlx .tlw:after{animation-play-state:running,paused!important}
+html.calm .cdlg .tlx .te.new:before{animation-play-state:running,paused!important}
+html.calm .cdlg .db.still .step.stgo .sp.cur i{animation-play-state:paused!important}
+html.calm .cdlg .db.still .tlx .tlw:after{animation-play-state:paused!important}
+html.calm .cdlg .db.still .tlx .te.new:before{animation-play-state:paused!important}
+html.calm .adlg .spn{animation-play-state:paused!important}
+html.calm .pgbar i::after{animation-play-state:paused!important}
+html.calm .pgs li.cur .pgdot{animation-play-state:paused!important}
+html.calm .pvupd{animation-play-state:paused!important}
+html.calm .msg.runl .spn{animation-play-state:paused!important}
+html.calm .fpc .fpi{animation-play-state:paused!important}
+html.calm .adlg.ap .afoot .go:not(:disabled)::after{animation-play-state:paused!important}
+html.calm .gtour .gline{animation-play-state:paused!important}
+html.calm .gtour .gring{animation-play-state:paused!important}
+html.calm .spadd .spprog .spn{animation-play-state:paused!important}
+html.calm .brandt.big.hasnew{animation-play-state:paused!important}
+html.calm .brandt.big.hasnew .btype{animation-play-state:paused!important}
+html.calm .brandt .bnew{animation-play-state:paused!important}

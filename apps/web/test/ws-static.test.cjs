@@ -6843,9 +6843,22 @@ const shortcutChecks = (async () => {
 // 回前景、拿回焦點、有輸入 ⇒ 立刻解除;這一段不碰 fetch、通知、tick
 {
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
-  const rule = 'html.calm *,html.calm *::before,html.calm *::after{animation-play-state:paused!important;transition:none!important}';
-  ok(css.includes(rule), 'reason: calm_css_rule_missing');
-  ok((css.match(/html\.calm[^{]*\{[^}]*\}/g) || []).every((r) => r === rule), 'reason: calm_css_does_more_than_pause');
+  // aeb5c M1:只停帶 infinite 的動畫;同一條還有進場動畫的,進場那一項要 running(閒置後才出現的視窗不能停在透明)
+  // 期望值從 ws.css 本身(calm 規則以外)算:每條 animation 帶 infinite 的選擇器 ⇒ 一條 html.calm 規則,逐項 paused / running
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const split = (v) => { const r = []; let d = 0, c = ''; for (const ch of v) { if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && !d) { r.push(c); c = ''; } else c += ch; } r.push(c); return r.map((x) => x.trim()); };
+  const want = [], have = [], re = /([^{}@]+)\{([^{}]*)\}/g; let m;
+  while ((m = re.exec(plain))) {
+    const sel = m[1].trim(), body = m[2];
+    if (/html\.calm/.test(sel)) { have.push(sel + '{' + body + '}'); continue; }
+    const a = body.match(/(?:^|;)\s*animation\s*:([^;]*)/); if (!a || !/\binfinite\b/.test(a[1])) continue;
+    want.push(split(sel).map((s) => 'html.calm ' + s).join(',') + '{animation-play-state:' + split(a[1]).map((x) => (/\binfinite\b/.test(x) ? 'paused' : 'running')).join(',') + '!important}');
+  }
+  ok(!/animation-iteration-count|animation-name/.test(plain), 'reason: calm_longhand_not_covered');
+  ok(want.length >= 20, 'reason: calm_css_rule_missing ' + want.length);
+  const tr = 'html.calm *,html.calm *::before,html.calm *::after{transition:none!important}';
+  ok(!have.some((x) => /^html\.calm \*/.test(x) && /animation/.test(x)), 'reason: calm_css_does_more_than_pause');
+  ok(have.includes(tr) && JSON.stringify(have.filter((x) => x !== tr)) === JSON.stringify(want), 'reason: calm_css_rule_missing ' + have.length + '/' + want.length);
   const a = ws.indexOf('  const CALM_MS = '), b = ws.indexOf('  calmWake();\n', a);
   ok(a > 0 && b > a, 'reason: calm_found');
   const blk = ws.slice(a, b + '  calmWake();\n'.length);
