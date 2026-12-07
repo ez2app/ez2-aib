@@ -27,7 +27,8 @@ also need a security review. A new ADR or a new maintainer decision is added her
 
 ## 2. Merging and releases
 
-- **R4** 🔒 **Changes reach `main` only through a pull request.** No direct pushes, no force pushes, no deleting
+- **R4** 🔒 (`main`) / 👀 (other branches) **Changes reach `main` only through a pull request.** No direct pushes, no
+  force pushes (on `main`, nor on any branch already pushed: catch up with merge, not rebase), no deleting
   `main`, and no bypassing the ruleset (no admin merge).
 - **R5** 🔒 **Every required check in the `main` ruleset must pass.** The list lives in GitHub, not here; read it with
   `gh api repos/ez2app/ez2-aib/rulesets`. A check that is not required is still read when it is red.
