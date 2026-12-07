@@ -7038,6 +7038,14 @@ const shortcutChecks = (async () => {
     bx.ok = true; ok(bx.dropWhy(at('inp', ['text/html'])) === '' && bx.dropWhy(at('inp', [], [{ name: 'a.md', type: '' }])) === '', 'reason: dropwhy_text_ok');
     ok(/^這種檔不能放這裡;輸入框只收圖片和文字檔/.test(bx.dropWhy(at('inp', ['application/zip']))) && /^這種檔不能放這裡/.test(bx.dropWhy(at('inp', [], [{ name: 'a.zip', type: 'application/zip' }]))), 'reason: dropwhy_other_file');
     bx.ok = false; ok(bx.dropWhy(at('inp', ['application/zip'])) === '這種檔不能放這裡;輸入框只收圖片', 'reason: dropwhy_other_file_no_text');
-    ok(ws.includes("if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); render(); }; }"), 'reason: dropwhy_not_wired'); }
+    ok(ws.includes("if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); S.dropHint = S.hint; render(); }; }"), 'reason: dropwhy_not_wired');
+    // aeb5c REVIEW-dropguard-7014aad3b6 N:檔案收下 ⇒ 拖檔講的紅字拿掉;換過的別句提示照留
+    const hx = { S: { hint: '', hintKind: '' } }; vm.createContext(hx);
+    vm.runInContext('const TXT_FILE = /x/; const S = this.S; const say = (m, k) => { S.hint = m; S.hintKind = k || ""; }; const render = () => { this.drawn = (this.drawn || 0) + 1; };\n' + ws.slice(a, b) + '\nthis.dropHintOff = dropHintOff;', hx);
+    const sayD = (m) => { hx.S.hint = m; hx.S.hintKind = 'err'; hx.S.dropHint = hx.S.hint; };
+    sayD('這裡不能放檔案;要附圖請拖到對話的輸入框'); hx.dropHintOff(); ok(hx.S.hint === '' && hx.S.hintKind === '' && hx.S.dropHint === '' && hx.drawn === 1, 'reason: drophint_cleared_on_take');
+    sayD('這種檔不能放這裡'); hx.S.hint = '送出失敗'; hx.dropHintOff(); ok(hx.S.hint === '送出失敗' && hx.drawn === 1 && hx.S.dropHint === '', 'reason: drophint_other_hint_kept');
+    const dz = ws.slice(ws.indexOf("  el.addEventListener('drop', (e) => {\n    if (e.target.id !== 'inp'"), b);
+    ok(/if \(f\) \{ e\.preventDefault\(\); dropHintOff\(\); annOpen\(f, false\)/.test(dz) && /e\.preventDefault\(\); S\.drafts\[S\.mode\] = e\.target\.value; dropHintOff\(\);/.test(dz), 'reason: drophint_off_on_image_and_text'); }
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

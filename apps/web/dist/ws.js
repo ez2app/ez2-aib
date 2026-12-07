@@ -12929,9 +12929,9 @@
   el.addEventListener('dragover', (e) => { if (e.target.id === 'inp' && e.dataTransfer && [...e.dataTransfer.items].some((it) => it.kind === 'file')) e.preventDefault(); });
   el.addEventListener('drop', (e) => {
     if (e.target.id !== 'inp' || !e.dataTransfer) return;
-    const f = [...e.dataTransfer.files].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); annOpen(f, false); return; }
+    const f = [...e.dataTransfer.files].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); dropHintOff(); annOpen(f, false); return; }
     const d = [...e.dataTransfer.files].find((x) => TXT_FILE.test(x.name || '')); if (!d || !txtOk(sendKindOf(e.target))) return;
-    e.preventDefault(); S.drafts[S.mode] = e.target.value;
+    e.preventDefault(); S.drafts[S.mode] = e.target.value; dropHintOff();
     if (d.size > PASTE_MAX) { CT.note = '這份超過 2 MB,AIB 收不了;請拆成幾份再附'; return render(); }
     d.text().then((t) => { txtAdd(t, d.name); render(); }, () => { CT.note = '這個檔讀不出來,沒有附上'; render(); });
   });
@@ -12949,7 +12949,10 @@
     if (text) return txtOk(sendKindOf(inp)) ? '' : ctHas('text_put') ? '這裡現在收不了文字附件;文字附件只能放在單一席的對話裡' : '這裡現在收不了文字附件(這一版 AIB 還不支援);可以打開檔案、複製內容貼上';
     return '這種檔不能放這裡;輸入框只收圖片' + (txtOk(sendKindOf(inp)) ? '和文字檔(.txt .md .html)' : '');
   }
-  if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); render(); }; }
+  // aeb5c REVIEW-dropguard-7014aad3b6 N:檔案收下了 ⇒ 先前拖檔講的紅字拿掉(只拿這裡說的那一句,別的提示照留)
+  // 要重畫:收圖只開標註窗,不會重畫提示列(輸入框打到一半的字重畫照留,真瀏覽器有焦點、沒焦點都走過)
+  function dropHintOff() { const on = !!S.dropHint && S.hint === S.dropHint; S.dropHint = ''; if (!on) return; S.hint = ''; S.hintKind = ''; render(); }
+  if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); S.dropHint = S.hint; render(); }; }
   // 帳號順序(新增夥伴 / 席位面板):把手用 pointer 事件拖,滑鼠與觸控同一條;放開時手指下面那一列就是新位置
   const soRowAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.closest ? t.closest('[data-sorow]') : null; };
   el.addEventListener('pointerdown', (e) => {
