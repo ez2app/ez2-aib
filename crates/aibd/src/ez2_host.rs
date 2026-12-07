@@ -1141,8 +1141,11 @@ pub(crate) fn refused_code(lines: &[String]) -> &'static str {
     }
 }
 
-/// Site-op answer lines that carry domains (a custom domain is up to 253, `dns_names` four).
-const WIDE_LINES: [&str; 6] = [
+/// Site-op answer lines that carry domains (a custom domain is up to 253, `dns_names` four),
+/// and a stage push list row (id, time, kind, slug and state pass 80; site_push::parse_list
+/// reads each row strictly after).
+const WIDE_LINES: [&str; 7] = [
+    "push ",
     "target ",
     "domain ",
     "dns_names ",

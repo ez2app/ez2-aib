@@ -571,6 +571,31 @@ mod tests {
         );
     }
 
+    /// The host's own undo plan and push list (fixtures/site-ops/plan-push-undo.txt,
+    /// push-list.txt; 001c4 b2042824b1), read unchanged through `ez2_host::clean`.
+    #[test]
+    fn the_host_s_undo_plan_and_list_are_read_as_they_are() {
+        let text = include_str!("../../aib-cloud-host/fixtures/site-ops/plan-push-undo.txt");
+        let lines = crate::ez2_host::clean(text.as_bytes());
+        let id = "fedcba9876543210fedcba9876543210";
+        let asked = |push_id| Asked::Undo {
+            site: "cdefghij",
+            push_id,
+        };
+        let p = parse_plan(&lines, &asked(id)).unwrap();
+        assert_eq!((p.kind, p.slug.as_str()), (Kind::Plugin, "my-shop-tools"));
+        assert_eq!(
+            parse_plan(&lines, &asked("0123456789abcdef0123456789abcdef")),
+            Err("plan_mismatch")
+        );
+        let text = include_str!("../../aib-cloud-host/fixtures/site-ops/push-list.txt");
+        let rows = parse_list(&crate::ez2_host::clean(text.as_bytes())).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].kind, rows[0].state), (Kind::Theme, "restored"));
+        assert_eq!((rows[1].push_id.as_str(), rows[1].state), (id, "applied"));
+        assert_eq!(rows[1].at, "20261208t013059z");
+    }
+
     #[test]
     fn a_live_signed_or_other_plan_is_never_applied() {
         assert_eq!(
