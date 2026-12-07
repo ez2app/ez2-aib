@@ -4776,3 +4776,5 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-cfonly-routea-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-errpage-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-workererr-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-sitepush-001c4.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-pushstatus-18992.sh
