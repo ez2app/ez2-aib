@@ -410,6 +410,13 @@ pub fn write_round(dir: &Path, name: &str, text: &str, uid: u32) -> Result<(), S
         .mode(0o644)
         .open(&tmp)
         .map_err(|e| at(&tmp, e))?;
+    // the mode above is cut by the writer's umask (077 on the self-hosted runner, and a unit's
+    // UMask=0077): readers need 0644 whatever it is, so it is set on the open file itself
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(fs::Permissions::from_mode(0o644))
+            .map_err(|e| at(&tmp, e))?;
+    }
     std::io::Write::write_all(&mut f, text.as_bytes()).map_err(|e| at(&tmp, e))?;
     f.sync_all().map_err(|e| at(&tmp, e))?;
     drop(f);

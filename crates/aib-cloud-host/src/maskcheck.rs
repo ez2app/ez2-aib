@@ -250,6 +250,13 @@ pub fn write_result(dir: &Path, ct: u32, v: &Verdict, uid: u32) -> Result<(), St
         .mode(0o644)
         .open(&tmp)
         .map_err(|e| at(&tmp, e))?;
+    // the mode above is cut by the writer's umask (a unit's UMask=0077, the self-hosted
+    // runner's 077): its readers need 0644 whatever it is, so it is set on the open file
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(fs::Permissions::from_mode(0o644))
+            .map_err(|e| at(&tmp, e))?;
+    }
     std::io::Write::write_all(&mut f, v.line().as_bytes()).map_err(|e| at(&tmp, e))?;
     drop(f);
     fs::rename(&tmp, own_dir.join("result")).map_err(|e| at(&tmp, e))
@@ -408,6 +415,13 @@ pub fn write_book(dir: &Path, text: &str, uid: u32) -> Result<(), String> {
         .mode(0o644)
         .open(&tmp)
         .map_err(|e| at(&tmp, e))?;
+    // the mode above is cut by the writer's umask (a unit's UMask=0077, the self-hosted
+    // runner's 077): its readers need 0644 whatever it is, so it is set on the open file
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(fs::Permissions::from_mode(0o644))
+            .map_err(|e| at(&tmp, e))?;
+    }
     std::io::Write::write_all(&mut f, text.as_bytes()).map_err(|e| at(&tmp, e))?;
     f.sync_all().map_err(|e| at(&tmp, e))?;
     drop(f);
@@ -632,6 +646,15 @@ mod tests {
         };
         assert!(write_result(&dir, 123, &Verdict::Fail("hook_missing"), me).is_ok());
         assert!(write_result(&dir, 124, &Verdict::Masked(40), me).is_ok());
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let m = fs::metadata(dir.join("124").join("result")).unwrap();
+            assert_eq!(
+                m.permissions().mode() & 0o777,
+                0o644,
+                "reason: result_readable_whatever_the_umask"
+            );
+        }
         // 3e53b L2: a folder not the writer's own, or that others can write, is refused
         assert!(
             write_result(&dir, 126, &Verdict::Stopped, me.wrapping_add(1)).is_err(),
@@ -794,5 +817,24 @@ mod tests {
         assert!(!mask::FAIL_CODES
             .iter()
             .any(|c| c.contains("snippet") || c.contains("hook_changed")));
+    }
+
+    /// The book the gate reads (as another account) is 0644 whatever the writer's umask.
+    #[test]
+    fn the_book_is_readable_whatever_the_umask() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = std::env::temp_dir().join(format!("aib-maskbook-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o755)).unwrap();
+        let me = fs::metadata(&d).unwrap().uid();
+        write_book(&d, "115 ok\n", me).unwrap();
+        let m = fs::metadata(d.join(mask::BOOK_NAME)).unwrap();
+        let _ = fs::remove_dir_all(&d);
+        assert_eq!(
+            m.permissions().mode() & 0o777,
+            0o644,
+            "reason: book_readable_whatever_the_umask"
+        );
     }
 }
