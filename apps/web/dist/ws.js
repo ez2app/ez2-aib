@@ -5800,6 +5800,33 @@
     root.addEventListener('focusout', end, true);
   }
   // IME-END
+  // SEL-BEGIN fc7f9 12-07(Andy:「我選擇對話中的幾個字,但他無法選正確,會選一大片」,Firefox):重畫換掉對話區(#tl)的文字節點,
+  // 拖選的起點跟著被拿掉,Firefox 就把選取從頁首拉到滑鼠(量到 1484 字)。拖選中、或剛在對話區選好字時不重畫,選取收掉或點到別處就補畫一次。
+  // 只看對話區;點鈕、連結、輸入框不算選字。選好字放著不動超過 SEL_MAX 就照常重畫(選取會不見),不讓畫面一直停著
+  const SEL = { down: false, inTl: false, at: 0, held: false };
+  const SEL_MAX = 30000;
+  const selTl = (n) => { const t = typeof document !== 'undefined' && document.getElementById('tl'); return !!(t && n && t.contains(n)); };
+  const selHold = () => {
+    if (!SEL.inTl) return false;
+    const s = typeof getSelection === 'function' ? getSelection() : null;
+    const has = !!(s && s.rangeCount && !s.isCollapsed && selTl(s.anchorNode) && selTl(s.focusNode));
+    if (!SEL.down && !(has && Date.now() - SEL.at <= SEL_MAX)) return false;
+    SEL.held = true; return true;
+  };
+  function selWire(root, redraw) {
+    const free = () => { if (SEL.held && !selHold()) { SEL.held = false; setTimeout(redraw, 0); } };
+    root.addEventListener('pointerdown', (e) => {
+      const t = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement;
+      SEL.inTl = !!(t && e.button === 0 && selTl(t) && !(t.closest && t.closest('button,a,input,textarea,select,label,summary,[data-copy],[contenteditable]')));
+      SEL.down = SEL.inTl; SEL.at = Date.now(); free();
+    }, true);
+    const up = () => { if (!SEL.down) return; SEL.down = false; SEL.at = Date.now(); setTimeout(free, 0); };
+    root.addEventListener('pointerup', up, true);
+    root.addEventListener('pointercancel', up, true);
+    root.addEventListener('selectionchange', () => { SEL.at = Date.now(); if (!SEL.down) free(); });
+    setInterval(free, 5000); // 放著不動的選取到 SEL_MAX 補畫
+  }
+  // SEL-END
   // 原文(Markdown 原字)按訊息 id 存,按鈕只帶 id;同一則重畫沿用同一格
   const COPYT = new Map();
   function copyBtn(key, txt) {
@@ -11776,6 +11803,7 @@
     if (typeof oaRepaint === 'function') setTimeout(oaRepaint, 0); // 開著的核准卡跟著最新的卡走
     try { askNotice(); } catch (e) { /* 標題提醒壞了不擋畫面 */ }
     if (imeHold(el)) return; // 組字中不換掉輸入框;組字結束後 imeWire 補畫
+    if (selHold()) return; // fc7f9 12-07:對話區拖選中 / 剛選好字不重畫;放開、收掉選取後 selWire 補畫
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
     if (S.pair) {
       if (S.gPre === undefined) { S.gPre = 1; guideLoad().then(() => { if (S.guide) render(); }); }
@@ -12831,6 +12859,7 @@
     }
   });
   imeWire(document, render);
+  selWire(document, render);
   el.addEventListener('keydown', (e) => {
     if (e.target.dataset && e.target.dataset.sogrip && /^(ArrowUp|ArrowDown)$/.test(e.key) && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const A = soOwner(e.target), id = e.target.dataset.sogrip; if (A && A.so) { const i = soList(A, A.so.k).map((a) => a.id).indexOf(id); if (soPut(A, id, i + (e.key === 'ArrowDown' ? 1 : -1))) { render(); soGripFocus(A, id); } } return; }
     if (S.dd && e.key === 'Escape') { const k = S.dd; S.dd = null; e.preventDefault(); e.stopPropagation(); render(); return ddFocus(k, false); }

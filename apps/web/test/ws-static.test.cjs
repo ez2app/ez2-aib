@@ -6441,6 +6441,48 @@ const shortcutChecks = (async () => {
   ok(said.length === 1 && /第一行/.test(said[0].h) && !/第二行/.test(said[0].h) && JSON.stringify(calls) === JSON.stringify([['copy', 'o:s1:said:T1', '第一行\n第二行'], ['fav', 'o:s1:said:T1', '第一行\n第二行', '', 'seat_a']]), 'reason: seat_said_copy_fav_full_text ' + JSON.stringify(calls));
   { const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(/\n\.oact \.cpy\{/.test(css) && /\n\.oact\{/.test(css), 'reason: seat_copy_fav_css'); }
 }
+// fc7f9 12-07(Andy:「我選擇對話中的幾個字,但他無法選正確,會選一大片」,Firefox):重畫換掉對話區(#tl)的文字節點,拖選起點被拿掉,
+// Firefox 就從頁首選到滑鼠(真 Firefox 量到 1484 字)。拖選中、對話區剛選好字時不重畫;放開且選取收掉、點到別處、或放著超過 SEL_MAX 才補畫
+{
+  const blk = (ws.split('// SEL-BEGIN')[1] || '').split('// SEL-END')[0].replace(/^[^\n]*\n/, '');
+  ok(blk.length > 200, 'reason: sel_block_found');
+  const mk = (tag, parent, cls) => { const n = { nodeType: 1, tagName: tag, parentElement: parent || null, className: cls || '', id: '' };
+    n.contains = (x) => { for (let e = x; e; e = e.parentElement) if (e === n) return true; return false; };
+    n.closest = (sel) => { const T = sel.split(',').map((s) => s.trim()); for (let e = n; e; e = e.parentElement) { if (T.some((s) => s.toLowerCase() === e.tagName.toLowerCase() || (s === '[data-copy]' && e.dataCopy))) return e; } return null; };
+    return n; };
+  const app = mk('DIV'), tl = mk('DIV', app); tl.id = 'tl'; const msg = mk('DIV', tl, 'body'), txt = { nodeType: 3, parentElement: msg }, btn = mk('BUTTON', tl), cpy = mk('SPAN', tl); cpy.dataCopy = true; const out = mk('DIV', app);
+  const L = {}; let sel = { rangeCount: 0, isCollapsed: true, anchorNode: null, focusNode: null }; let now = 1000, timers = [];
+  const doc = { getElementById: (id) => (id === 'tl' ? tl : null), addEventListener: (k, fn) => { (L[k] = L[k] || []).push(fn); } };
+  const cx = vm.createContext({ document: doc, getSelection: () => sel, Date: { now: () => now }, setTimeout: (fn) => { timers.push(fn); return 0; }, setInterval: () => 0 });
+  vm.runInContext(blk + '\nthis.selHold = selHold; this.selWire = selWire; this.SEL = SEL; this.SEL_MAX = SEL_MAX;', cx);
+  let draws = 0; cx.selWire(doc, () => draws++);
+  const fire = (k, e) => { (L[k] || []).forEach((fn) => fn(e || {})); const T = timers.splice(0); T.forEach((fn) => fn()); const T2 = timers.splice(0); T2.forEach((fn) => fn()); };
+  const has = (on) => { sel = on ? { rangeCount: 1, isCollapsed: false, anchorNode: txt, focusNode: txt } : { rangeCount: 0, isCollapsed: true, anchorNode: null, focusNode: null }; };
+  // 拖選中:按在對話區的字上 ⇒ 不重畫
+  has(false); fire('pointerdown', { target: txt, button: 0 });
+  ok(cx.selHold() === true, 'reason: sel_drag_holds');
+  // 放開、選好字還在 ⇒ 仍不重畫、也不補畫
+  has(true); fire('pointerup', {}); ok(cx.selHold() === true && draws === 0, 'reason: sel_kept_after_up ' + draws);
+  // 選取收掉 ⇒ 補畫一次、之後照常
+  has(false); fire('selectionchange', {}); ok(cx.selHold() === false && draws === 1, 'reason: sel_cleared_redraws ' + draws);
+  // 選好字後點到對話區外 ⇒ 不再擋、補畫(Firefox 點輸入框不一定收掉選取)
+  has(false); fire('pointerdown', { target: txt, button: 0 }); has(true); fire('pointerup', {}); ok(cx.selHold() === true, 'reason: sel_hold_again');
+  fire('pointerdown', { target: out, button: 0 }); ok(cx.selHold() === false && draws === 2, 'reason: sel_click_elsewhere_redraws ' + draws);
+  // 按在對話區的鈕 / 複製上不算選字
+  has(true); fire('pointerdown', { target: btn, button: 0 }); ok(cx.selHold() === false, 'reason: sel_button_not_drag');
+  fire('pointerdown', { target: cpy, button: 0 }); ok(cx.selHold() === false, 'reason: sel_copy_not_drag');
+  // 右鍵不算
+  fire('pointerdown', { target: txt, button: 2 }); ok(cx.selHold() === false, 'reason: sel_right_button_not_drag');
+  // 選取在對話區外(例如左欄)不擋
+  fire('pointerdown', { target: txt, button: 0 }); fire('pointerup', {}); sel = { rangeCount: 1, isCollapsed: false, anchorNode: out, focusNode: out }; ok(cx.selHold() === false, 'reason: sel_outside_tl_not_held');
+  // 選好字放著超過 SEL_MAX ⇒ 照常重畫
+  fire('pointerdown', { target: txt, button: 0 }); has(true); fire('pointerup', {}); ok(cx.selHold() === true, 'reason: sel_hold_before_max');
+  now += cx.SEL_MAX + 1; ok(cx.selHold() === false, 'reason: sel_max_releases');
+  // 接線:render 組字擋完緊接著擋選取;document 上接 selWire
+  const R = ws.slice(ws.indexOf('  function render() {'), ws.indexOf('  function render() {') + 1200);
+  ok(/if \(imeHold\(el\)\) return;[^\n]*\n\s*if \(selHold\(\)\) return;/.test(R), 'reason: sel_render_wired');
+  ok(/\n  selWire\(document, render\);/.test(ws), 'reason: sel_wire_document');
+}
 // fc7f9 12-07(9ad07:「新的 Enter 處理沒過 imeBusy 就紅」):Enter 只看 isComposing / 229 擋不住 Safari、Firefox 選字後補的那下 Enter
 {
   // 規則：每個比對 Enter 的地方，同一行或往上包住它的 if(縮排較淺、10 行內)要有 imeBusy;按的不是打字框的列白名單(每條寫理由)
