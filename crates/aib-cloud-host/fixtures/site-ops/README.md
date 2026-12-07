@@ -19,3 +19,9 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
   (`ez2-site-op-v2`, the action's parameter lines between the target and the plan id) the push plans
   sign, written by `site_operation_proof` tests (package hash pinned to `33`×32, push id to `44`×16);
   aibd's `site_op_sign` v2 signs exactly these (the gate moves first).
+- `plan-push-undo.txt` (IFACE-site-push r1 §1): the gate's `site-plan push-undo` answer for the
+  last push in `push-list.txt` (site_push_plan test; plan id `11`×32, nonce `22`×32 pinned as in
+  `plan-push.txt`). `pushed_at` is the ledger's own time (`YYYYMMDDtHHMMSSz`).
+- `push-list.txt`: root's push ledger as `site-push-list <code>` answers it (one line a push, oldest
+  first, at most the last 20; state `applied` / `restored` / `undone` / `needs_recovery`); read by
+  `site_push_plan::ledger_rows` and the gate route test.
