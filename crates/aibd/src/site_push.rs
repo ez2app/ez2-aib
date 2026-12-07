@@ -11,9 +11,17 @@
 //! IFACE r1 (961eab009b4b479d): `overwrite` / `active` are in the result, not the plan (the
 //! gate account cannot look into the container; the worker reads them).
 //!
-//! A stage push is `sign none` (D1: no owner signature to a stage site; the seat's window and
-//! fingerAct still guard it, [`crate::site_seat`]). A plan that says anything else is not
-//! applied here: `sign owner` plans go through `site-apply` and Hello ([`crate::site_op_sign`]).
+//! A stage push is `sign none` (D1: no owner signature to a stage site). A plan that says
+//! anything else is not applied here: `sign owner` plans go through `site-apply` and Hello
+//! ([`crate::site_op_sign`]).
+//!
+//! What guards it is the host, not this file (afb95 REVIEW-site-push-aibd r0 M1). The owner
+//! card's key and certificate are plain files the same user can read, so an AI can reach the gate
+//! without aibd. Everything aibd does here is a hint that keeps aibd's own path right: the
+//! seat's window and fingerAct, the rate, these checks, the narrowed answer. The line is on the
+//! host. `stage-push-apply` takes only a `sign none` plan for a site with root's stage marker, and
+//! the host keeps the rate, the put limits, put ids bound to the card and an hour old at most, and
+//! an undo of the latest push only.
 
 /// A site code, a slug, a hex id: the gate's own alphabets.
 fn lower_hex(s: &str, len: usize) -> bool {
@@ -211,7 +219,8 @@ pub enum Asked<'a> {
 }
 
 /// A plan answer, read strictly. A plan for a live site, one to be signed, or one whose fields
-/// are not what aibd asked is refused here: aibd never applies it.
+/// are not what aibd asked is refused here, and aibd's path does not apply it (the host refuses
+/// the first two on its own).
 pub fn parse_plan(lines: &[String], asked: &Asked<'_>) -> Result<Plan, &'static str> {
     let (action, site, tail): (&str, &str, &[&str]) = match asked {
         Asked::Push { site, .. } => ("push", site, &PUSH_TAIL),
