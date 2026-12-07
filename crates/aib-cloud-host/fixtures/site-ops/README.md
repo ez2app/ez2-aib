@@ -25,3 +25,8 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
 - `push-list.txt`: root's push ledger as `site-push-list <code>` answers it (one line a push, oldest
   first, at most the last 20; state `applied` / `restored` / `undone` / `needs_recovery`); read by
   `site_push_plan::ledger_rows` and the gate route test.
+- `result-push-succeeded.txt` / `result-push-undo-succeeded.txt`: root's result file for a v2 push
+  (`check ok`; `check restored` has the same lines) and for its undo (`files_removed` = the files
+  the push added, `files_put_back` = the old folder's files read back, `check undone`), written by
+  the `site_push_run` worker tests (push id pinned to `44`×16). A failure is `failed` + `code`, a
+  read-back that does not match `needs_recovery` + `code push_restore_failed`, as for v1.

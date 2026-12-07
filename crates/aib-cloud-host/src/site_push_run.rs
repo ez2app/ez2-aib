@@ -13,8 +13,8 @@ use crate::site_push_tar as tar;
 use std::path::{Path, PathBuf};
 
 /// Root's push folder under the host state (`/var/lib/ez2-host-state`).
-pub const PUSHES: &str = "site-pushes";
-/// The ledger the gate's `site-push-list` reads.
+pub const PUSHES: &str = plan::PUSHES_DIR;
+/// The ledger the gate's `site-push-list` reads ([`plan::ledger_path`]).
 pub const LEDGER: &str = "ledger";
 
 /// What [`check`] found good: the site, the package, the plan's words.
@@ -67,8 +67,21 @@ fn read_staged(st: Stage, tenant: &str, put_id: &str, size: u64) -> Option<Vec<u
     (b.len() as u64 == size).then_some(b)
 }
 
-/// Every check before anything is changed (design §2 steps 1–3). `Err` is the result code.
-pub fn check(at: &WorkPlace, st: Stage, op: &str) -> Result<(PushJob, Package), &'static str> {
+/// The checks a push and an undo share (design §2 steps 1–2): record ↔ plan ↔ consumed marker,
+/// the plan's time, root's own tables and stage marker, the plan's kind and slug.
+struct Head {
+    p: PlanV2,
+    gate_tenant: String,
+    serial: String,
+    plan_id: String,
+    tenant: String,
+    vmid: u32,
+    domain: String,
+    guard: bool,
+    now: u64,
+}
+
+fn check_head(at: &WorkPlace, op: &str) -> Result<Head, &'static str> {
     let rec =
         d::read_small(&at.store.join("ops").join(op), at.store_uid, 512).ok_or("no_record")?;
     let l: Vec<&str> = rec.lines().collect();
@@ -89,8 +102,8 @@ pub fn check(at: &WorkPlace, st: Stage, op: &str) -> Result<(PushJob, Package), 
     if marker != format!("{op}\n") {
         return Err("not_consumed");
     }
-    // only the unsigned stage push comes this way (the gate's stage-push-apply)
-    if p.action != "push" || p.get("sign") != Some("none") {
+    // only the unsigned stage push and its undo come this way (the gate's stage-push-apply)
+    if !matches!(p.action.as_str(), "push" | "push-undo") || p.get("sign") != Some("none") {
         return Err("bad_plan");
     }
     let t = op_time(op).ok_or("bad_record")?;
@@ -141,23 +154,111 @@ pub fn check(at: &WorkPlace, st: Stage, op: &str) -> Result<(PushJob, Package), 
     if !matches!(kind, "plugin" | "theme") || !aib_cloud_host::site_operation_proof::slug_ok(slug) {
         return Err("bad_plan");
     }
+    Ok(Head {
+        gate_tenant: gate_tenant.to_owned(),
+        serial: serial.to_owned(),
+        plan_id: plan_id.to_owned(),
+        tenant,
+        vmid: row.vmid,
+        domain: domain.to_owned(),
+        guard,
+        now,
+        p,
+    })
+}
+
+impl Head {
+    fn job(&self, pkg_sha256: &str, pkg_bytes: u64) -> PushJob {
+        PushJob {
+            gate_tenant: self.gate_tenant.clone(),
+            tenant: self.tenant.clone(),
+            plan_id: self.plan_id.clone(),
+            code: self.p.target.clone(),
+            vmid: self.vmid,
+            domain: self.domain.clone(),
+            kind: self.p.get("kind").unwrap_or_default().to_owned(),
+            slug: self.p.get("slug").unwrap_or_default().to_owned(),
+            guard: self.guard,
+            pkg_sha256: pkg_sha256.to_owned(),
+            pkg_bytes,
+        }
+    }
+}
+
+/// A checked undo: the site, and the push it takes back as the plan names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UndoJob {
+    /// the site (no package: `pkg_sha256` empty, `pkg_bytes` 0)
+    pub job: PushJob,
+    pub push_id: String,
+    pub pushed_at: String,
+}
+
+/// What [`check_v2`] found good, by the plan's action.
+pub enum Checked {
+    Push(PushJob, Package),
+    Undo(UndoJob),
+}
+
+/// Every check before anything is changed (design §2 steps 1–3, §3). `Err` is the result code.
+pub fn check_v2(at: &WorkPlace, st: Stage, op: &str) -> Result<Checked, &'static str> {
+    let h = check_head(at, op)?;
+    match h.p.action.as_str() {
+        "push" => check_push(&h, st).map(|(j, p)| Checked::Push(j, p)),
+        "push-undo" => check_undo(&h).map(Checked::Undo),
+        _ => Err("bad_plan"),
+    }
+}
+
+/// [`check_v2`] for a push only (an undo plan is `bad_plan` here).
+pub fn check(at: &WorkPlace, st: Stage, op: &str) -> Result<(PushJob, Package), &'static str> {
+    match check_v2(at, st, op)? {
+        Checked::Push(j, p) => Ok((j, p)),
+        Checked::Undo(_) => Err("bad_plan"),
+    }
+}
+
+/// The undo's own words: a push id and a time as root writes them in the ledger. Whether that
+/// push is still the site's last and standing is [`undo`]'s, under the site's lock.
+fn check_undo(h: &Head) -> Result<UndoJob, &'static str> {
+    let row = plan::Row {
+        push_id: h.p.get("push_id").unwrap_or_default().to_owned(),
+        at: h.p.get("pushed_at").unwrap_or_default().to_owned(),
+        kind: h.p.get("kind").unwrap_or_default().to_owned(),
+        slug: h.p.get("slug").unwrap_or_default().to_owned(),
+        state: "applied".into(),
+    };
+    if plan::ledger_rows(&row.line()).as_deref() != Some(std::slice::from_ref(&row)) {
+        return Err("bad_plan");
+    }
+    Ok(UndoJob {
+        job: h.job("", 0),
+        push_id: row.push_id,
+        pushed_at: row.at,
+    })
+}
+
+/// The package: the stage's word on it, then its bytes read again and hashed again.
+fn check_push(h: &Head, st: Stage) -> Result<(PushJob, Package), &'static str> {
+    let p = &h.p;
+    let slug = p.get("slug").unwrap_or_default();
     let sha = p.get("pkg_sha256").unwrap_or_default();
     let size: u64 = p
         .get("pkg_bytes")
         .and_then(|s| s.parse().ok())
         .ok_or("bad_plan")?;
     let who = Who {
-        tenant: gate_tenant,
-        serial,
+        tenant: &h.gate_tenant,
+        serial: &h.serial,
     };
     let put_id = p.get("put_id").unwrap_or_default();
     // the stage's own words (its meta), then the bytes themselves hashed again: the gate's
     // account could have changed the file after the gate checked it
-    let s = stage::staged(st, who, put_id, now).ok_or("push_put_unknown")?;
+    let s = stage::staged(st, who, put_id, h.now).ok_or("push_put_unknown")?;
     if s.code != p.target || s.sha256 != sha || s.size != size {
         return Err("push_put_unknown");
     }
-    let bytes = read_staged(st, gate_tenant, put_id, size).ok_or("push_put_unknown")?;
+    let bytes = read_staged(st, &h.gate_tenant, put_id, size).ok_or("push_put_unknown")?;
     if sha_hex(&bytes) != sha {
         return Err("push_put_unknown");
     }
@@ -178,20 +279,7 @@ pub fn check(at: &WorkPlace, st: Stage, op: &str) -> Result<(PushJob, Package), 
         .collect::<std::collections::BTreeMap<_, _>>()
         .into_iter()
         .collect();
-    let job = PushJob {
-        gate_tenant: gate_tenant.to_owned(),
-        tenant,
-        plan_id: plan_id.to_owned(),
-        code: p.target.clone(),
-        vmid: row.vmid,
-        domain: domain.to_owned(),
-        kind: kind.to_owned(),
-        slug: slug.to_owned(),
-        guard,
-        pkg_sha256: sha.to_owned(),
-        pkg_bytes: size,
-    };
-    Ok((job, Package { bytes, files, sums }))
+    Ok((h.job(sha, size), Package { bytes, files, sums }))
 }
 
 /// The site's home page as the host reads it inside the container.
@@ -260,6 +348,74 @@ pub fn sums(out: &[u8], slug: &str) -> Result<Vec<(String, String)>, &'static st
         return Err(BAD);
     }
     Ok(v)
+}
+
+/// What [`sums`] reads: `<sum>  <name>\0` each.
+fn printed(v: &[(String, String)]) -> Vec<u8> {
+    v.iter()
+        .flat_map(|(n, s)| format!("{s}  {n}\0").into_bytes())
+        .collect()
+}
+
+/// In a push's keep folder: the files the push added, with their sums ([`printed`]).
+const ADDED: &str = "added";
+/// In a push's keep folder: the old folder's sums ([`printed`]) when there was one…
+const OLD_SUMS: &str = "old.sums";
+/// …or this empty file when there was none.
+const OLD_NONE: &str = "old.none";
+
+/// One of root's own files in a keep folder, made new (0600, no link followed) and synced.
+fn keep_new(keep: &Path, name: &str, body: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(nix::libc::O_NOFOLLOW)
+        .open(keep.join(name))?;
+    f.write_all(body)?;
+    f.sync_all()
+}
+
+/// One of root's own files in a keep folder read back: a plain file, never a link.
+fn keep_read(keep: &Path, name: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(keep.join(name))
+        .ok()?;
+    if !f.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut b = Vec::new();
+    f.take(OLD_MAX).read_to_end(&mut b).ok()?;
+    Some(b)
+}
+
+/// What a push kept for its undo: the files it added, and the old folder's sums (`None`: the
+/// folder was not there). `None` when any of it is missing or not as root wrote it.
+#[allow(clippy::type_complexity)]
+fn kept(keep: &Path, slug: &str) -> Option<(Vec<String>, Option<Vec<(String, String)>>)> {
+    let added: Vec<String> = sums(&keep_read(keep, ADDED)?, slug)
+        .ok()?
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    let old = match (keep_read(keep, OLD_SUMS), keep_read(keep, OLD_NONE)) {
+        (Some(s), None) => {
+            // the old folder's own tar is what goes back
+            std::fs::symlink_metadata(keep.join("old.tar"))
+                .ok()
+                .filter(std::fs::Metadata::is_file)?;
+            Some(sums(&s, slug).ok()?)
+        }
+        (None, Some(n)) if n.is_empty() => None,
+        _ => return None,
+    };
+    Some((added, old))
 }
 
 /// Root's own file, made new, that takes no more than [`OLD_MAX`] bytes.
@@ -350,15 +506,33 @@ fn site_dir(state: &Path, code: &str) -> Option<PathBuf> {
     Some(p)
 }
 
+/// A site's ledger as root wrote it: empty when there is none, an error when it is not a file.
+fn ledger_text(dir: &Path) -> std::io::Result<String> {
+    let p = dir.join(LEDGER);
+    match std::fs::symlink_metadata(&p) {
+        Ok(m) if m.is_file() => std::fs::read_to_string(&p),
+        Ok(_) => Err(std::io::Error::other("ledger is not a file")),
+        Err(_) => Ok(String::new()),
+    }
+}
+
 /// One more ledger line (the whole file written again through a new file).
 fn ledger_add(dir: &Path, line: &str) -> std::io::Result<()> {
-    let p = dir.join(LEDGER);
-    let mut t = match std::fs::symlink_metadata(&p) {
-        Ok(m) if m.is_file() => std::fs::read_to_string(&p)?,
-        Ok(_) => return Err(std::io::Error::other("ledger is not a file")),
-        Err(_) => String::new(),
-    };
+    let mut t = ledger_text(dir)?;
     t.push_str(line);
+    crate::site_operation_worker::replace(dir, LEDGER, &t, 0o644)
+}
+
+/// The last line's state changed (only ever the push an undo took back, under the lock).
+fn ledger_set_last(dir: &Path, push_id: &str, state: &str) -> std::io::Result<()> {
+    let bad = || std::io::Error::other("ledger is not root's");
+    let mut rows = plan::ledger_rows(&ledger_text(dir)?).ok_or_else(bad)?;
+    let last = rows
+        .last_mut()
+        .filter(|r| r.push_id == push_id)
+        .ok_or_else(bad)?;
+    state.clone_into(&mut last.state);
+    let t: String = rows.iter().map(plan::Row::line).collect();
     crate::site_operation_worker::replace(dir, LEDGER, &t, 0o644)
 }
 
@@ -375,25 +549,100 @@ pub fn is_v2(at: &WorkPlace, op: &str) -> bool {
         .is_some_and(|t| t.starts_with("ez2-site-plan-v2\n"))
 }
 
-/// `site-op-run` for a v2 push: [`check`], root's own claim on the plan (one plan carried out
-/// once, whatever the operation id), a fresh push id, then the host's steps.
-pub fn run_v2(at: &WorkPlace, op: &str, does: &mut dyn crate::site_operation_worker::Does) -> Done {
+/// `site-op-run` for a v2 plan: [`check_v2`], root's own claim on the plan (one plan carried out
+/// once, whatever the operation id), then the host's steps: a push under a fresh push id, or the
+/// undo of the push the plan names. Also the action for the result (`push` when the plan could
+/// not be read as one).
+pub fn run_v2(
+    at: &WorkPlace,
+    op: &str,
+    does: &mut dyn crate::site_operation_worker::Does,
+) -> (Done, String) {
     let st = Stage {
         dir: at.stage,
         uid: at.store_uid,
     };
-    let (job, pkg) = match check(at, st, op) {
-        Ok(j) => j,
+    let checked = match check_v2(at, st, op) {
+        Ok(c) => c,
+        Err(code) => return (Done::Failed(code), "push".into()),
+    };
+    let (plan_id, action) = match &checked {
+        Checked::Push(j, _) => (&j.plan_id, "push"),
+        Checked::Undo(u) => (&u.job.plan_id, "push-undo"),
+    };
+    if let Err(code) = crate::site_operation_worker::claim_plan(at.results, plan_id) {
+        return (Done::Failed(code), action.into());
+    }
+    let done = match checked {
+        Checked::Push(job, pkg) => {
+            let mut id = [0u8; 16];
+            if getrandom::fill(&mut id).is_err() {
+                return (Done::Failed("unavailable"), action.into());
+            }
+            does.push(at.state, &job, &pkg, &d::hex(&id), (at.now)())
+        }
+        Checked::Undo(u) => does.push_undo(at.state, &u),
+    };
+    (done, action.into())
+}
+
+/// Take back the site's last push (design §3), after [`check_v2`]: under the site's lock the
+/// ledger must still end with that push, standing; the files it added go, the old folder comes
+/// back from root's old.tar, and every old file is read back as it was. The ledger line becomes
+/// `undone`, or `needs_recovery` when the read-back does not match.
+pub fn undo(host: &mut dyn PushHost, state: &Path, u: &UndoJob) -> Done {
+    let job = &u.job;
+    if job.guard {
+        return Done::Failed("push_guard_not_ready");
+    }
+    let Some(dir) = site_dir(state, &job.code) else {
+        return Done::Failed("unavailable");
+    };
+    let Some(_lock) = crate::site_operation_worker::take_lock(&dir.join(".lock")) else {
+        return Done::Failed("unavailable");
+    };
+    // the gate's look at the ledger was before this lock: look again
+    let Ok(text) = ledger_text(&dir) else {
+        return Done::Failed("unavailable");
+    };
+    let Some(rows) = plan::ledger_rows(&text) else {
+        return Done::Failed("unavailable");
+    };
+    let row = match plan::undoable(&rows, &u.push_id) {
+        Ok(r) => r,
         Err(code) => return Done::Failed(code),
     };
-    if let Err(code) = crate::site_operation_worker::claim_plan(at.results, &job.plan_id) {
-        return Done::Failed(code);
+    if row.kind != job.kind || row.slug != job.slug || row.at != u.pushed_at {
+        return Done::Failed("push_not_latest");
     }
-    let mut id = [0u8; 16];
-    if getrandom::fill(&mut id).is_err() {
+    let keep = dir.join(&u.push_id);
+    let Some((added, old)) = kept(&keep, &job.slug) else {
         return Done::Failed("unavailable");
+    };
+    let back = host.remove(job, &added, old.is_none()).is_ok()
+        && (old.is_none() || host.put_back(job, &keep.join("old.tar")).is_ok())
+        && match host.files(job) {
+            Ok(None) => old.is_none(),
+            Ok(Some(out)) => sums(&out, &job.slug).ok() == old,
+            Err(()) => false,
+        };
+    if !back {
+        let _ = ledger_set_last(&dir, &u.push_id, "needs_recovery");
+        return Done::NeedsRecovery("push_restore_failed");
     }
-    does.push(at.state, &job, &pkg, &d::hex(&id), (at.now)())
+    if ledger_set_last(&dir, &u.push_id, "undone").is_err() {
+        return Done::NeedsRecovery("unavailable");
+    }
+    Done::Succeeded(vec![
+        ("site_code", job.code.clone()),
+        ("push_id", u.push_id.clone()),
+        ("files_removed", added.len().to_string()),
+        (
+            "files_put_back",
+            old.as_ref().map_or(0, Vec::len).to_string(),
+        ),
+        ("check", "undone".into()),
+    ])
 }
 
 /// The steps in the container (design §2 steps 4–11), after [`check`]. `state` is root's host
@@ -472,6 +721,26 @@ pub fn push(
         // afb95 N5: the old files the package does not have stay, and are said
         kept: old_names.len() - (pkg.files.len() - added.len()),
     };
+    // what an undo needs later (design §3): the files this push adds and the old folder's
+    // sums, or that there was none, next to old.tar, before the site is written
+    let added_sums: Vec<(String, String)> = pkg
+        .sums
+        .iter()
+        .filter(|(n, _)| added.contains(n))
+        .cloned()
+        .collect();
+    let kept_ok = keep_new(&keep, ADDED, &printed(&added_sums)).is_ok()
+        && match &old {
+            Some(v) => keep_new(&keep, OLD_SUMS, &printed(v)).is_ok(),
+            None => keep_new(&keep, OLD_NONE, b"").is_ok(),
+        };
+    if !kept_ok {
+        for f in [ADDED, OLD_SUMS, OLD_NONE, "old.tar"] {
+            let _ = std::fs::remove_file(keep.join(f));
+        }
+        let _ = std::fs::remove_dir(&keep);
+        return Done::Failed("unavailable");
+    }
     // 7–9. unpack, read every package file back as it landed (5b560 01:4x: what is seen is
     // checked, not assumed), reload, look again
     let wrote = host.unpack(job, &pkg.bytes).is_ok();
@@ -948,8 +1217,10 @@ mod tests {
         }
         fn put_back(&mut self, _: &PushJob, from: &Path) -> Result<(), ()> {
             self.steps.push("put_back".into());
+            // root's old tar is what goes back: none there, nothing to put back
+            let b = std::fs::read(from).map_err(|_| ())?;
             if self.old_bytes == 0 {
-                assert_eq!(std::fs::read(from).unwrap(), b"old");
+                assert_eq!(b, b"old");
             }
             let mut m = self.saved.clone().ok_or(())?;
             if self.bad_put_back {
@@ -1373,6 +1644,273 @@ mod tests {
             self.1.push(format!("push {id}"));
             push(&mut self.0, state, job, pkg, id, now)
         }
+        fn push_undo(&mut self, state: &Path, u: &UndoJob) -> Done {
+            self.1.push(format!("undo {}", u.push_id));
+            undo(&mut self.0, state, u)
+        }
+    }
+
+    // ------------------------------------------------------------- push-undo (design §3)
+
+    const AT0: &str = "20261208t000000z";
+    const PID2: &str = "00112233445566778899aabbccddeeff";
+
+    fn undo_job(push_id: &str, at: &str) -> UndoJob {
+        let mut j = job(false);
+        j.pkg_sha256 = String::new();
+        j.pkg_bytes = 0;
+        UndoJob {
+            job: j,
+            push_id: push_id.into(),
+            pushed_at: at.into(),
+        }
+    }
+
+    /// A fake site after one good push `PID` at `t0()` (`site`: the folder before it).
+    fn pushed(b: &Path, site: Option<std::collections::BTreeMap<String, Vec<u8>>>) -> Fake {
+        let mut h = Fake {
+            site,
+            free: 1 << 20,
+            ..Fake::default()
+        };
+        let done = push(&mut h, &b.join("state"), &job(false), &package(), PID, t0());
+        assert_eq!(line(&done, "check"), "ok");
+        h.steps.clear();
+        h
+    }
+
+    #[test]
+    fn u1_an_undo_puts_the_old_folder_back_and_marks_the_ledger() {
+        let dd = dirs();
+        let mut h = pushed(&dd.0, old_site());
+        assert_ne!(h.site, old_site());
+        let done = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+        assert_eq!(line(&done, "check"), "undone", "reason: u1_undone");
+        assert_eq!(line(&done, "push_id"), PID);
+        assert_eq!(line(&done, "files_removed"), "1", "reason: u1_removed");
+        assert_eq!(line(&done, "files_put_back"), "2", "reason: u1_put_back_n");
+        assert_eq!(h.site, old_site(), "reason: u1_site");
+        assert_eq!(h.steps, ["remove 1 false", "put_back"], "reason: u1_steps");
+        assert_eq!(
+            ledger(&dd.0),
+            format!("push {PID} {AT0} plugin shop-tools undone\n"),
+            "reason: u1_ledger"
+        );
+        // the gate reads the ledger where root writes it
+        assert_eq!(
+            plan::ledger_path(&dd.0.join("state"), CODE),
+            dd.0.join("state").join(PUSHES).join(CODE).join(LEDGER),
+            "reason: u1_ledger_path"
+        );
+        // undone once: never again
+        let again = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+        assert_eq!(again, Done::Failed("push_not_latest"), "reason: u1_twice");
+    }
+
+    #[test]
+    fn u2_an_undo_of_a_new_folder_removes_the_whole_folder() {
+        let dd = dirs();
+        let mut h = pushed(&dd.0, None);
+        let done = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+        assert_eq!(line(&done, "check"), "undone", "reason: u2_undone");
+        assert_eq!(line(&done, "files_removed"), "2");
+        assert_eq!(line(&done, "files_put_back"), "0");
+        assert_eq!(h.site, None, "reason: u2_whole");
+        assert_eq!(h.steps, ["remove 2 true"], "reason: u2_no_put_back");
+    }
+
+    #[test]
+    fn u3_only_the_last_standing_push_is_taken_back() {
+        // a later push stands on top: the earlier one is not the last
+        let dd = dirs();
+        let mut h = pushed(&dd.0, old_site());
+        let done = push(
+            &mut h,
+            &dd.0.join("state"),
+            &job(false),
+            &package(),
+            PID2,
+            t0() + 60,
+        );
+        assert_eq!(line(&done, "check"), "ok");
+        h.steps.clear();
+        let before = h.site.clone();
+        let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+        assert_eq!(got, Done::Failed("push_not_latest"), "reason: u3_not_last");
+        assert!(h.steps.is_empty(), "reason: u3_untouched");
+        assert_eq!(h.site, before);
+        // an id the site never had
+        let got = undo(
+            &mut h,
+            &dd.0.join("state"),
+            &undo_job("0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f", AT0),
+        );
+        assert_eq!(got, Done::Failed("push_id_unknown"), "reason: u3_unknown");
+        // the last push, but the plan's time is not the ledger's
+        let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID2, AT0));
+        assert_eq!(got, Done::Failed("push_not_latest"), "reason: u3_pushed_at");
+        assert!(h.steps.is_empty());
+    }
+
+    #[test]
+    fn u3b_a_push_put_back_by_itself_is_not_undone_again() {
+        let dd = dirs();
+        let mut h = Fake {
+            site: old_site(),
+            free: 1 << 20,
+            after: vec![Health::Broken],
+            ..Fake::default()
+        };
+        let done = push(
+            &mut h,
+            &dd.0.join("state"),
+            &job(false),
+            &package(),
+            PID,
+            t0(),
+        );
+        assert_eq!(line(&done, "check"), "restored");
+        h.steps.clear();
+        let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+        assert_eq!(got, Done::Failed("push_not_latest"), "reason: u3_restored");
+        assert!(h.steps.is_empty());
+    }
+
+    #[test]
+    fn u4_an_undo_that_does_not_read_back_needs_a_person() {
+        let dd = dirs();
+        let mut h = pushed(&dd.0, old_site());
+        h.bad_put_back = true;
+        let done = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+        assert_eq!(
+            done,
+            Done::NeedsRecovery("push_restore_failed"),
+            "reason: u4_read_back"
+        );
+        assert!(
+            ledger(&dd.0).ends_with(" needs_recovery\n"),
+            "reason: u4_ledger"
+        );
+    }
+
+    #[test]
+    fn u5_what_the_push_kept_is_needed_before_anything_is_touched() {
+        for (gone, why) in [
+            (ADDED, "u5_added"),
+            (OLD_SUMS, "u5_old_sums"),
+            ("old.tar", "u5_old_tar"),
+        ] {
+            let dd = dirs();
+            let mut h = pushed(&dd.0, old_site());
+            let keep = dd.0.join("state/site-pushes/abcdefgh").join(PID);
+            std::fs::remove_file(keep.join(gone)).unwrap();
+            let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+            assert_eq!(got, Done::Failed("unavailable"), "reason: {why}");
+            assert!(h.steps.is_empty(), "reason: {why}_untouched");
+            assert!(ledger(&dd.0).ends_with(" applied\n"));
+        }
+        // both markers (or neither) is not as root wrote it
+        let dd = dirs();
+        let mut h = pushed(&dd.0, old_site());
+        let keep = dd.0.join("state/site-pushes/abcdefgh").join(PID);
+        write(&keep.join(OLD_NONE), b"", 0o600);
+        let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
+        assert_eq!(got, Done::Failed("unavailable"), "reason: u5_both");
+        assert!(h.steps.is_empty());
+        // the new-folder push keeps old.none and no old.tar
+        let dd = dirs();
+        let _ = pushed(&dd.0, None);
+        let keep = dd.0.join("state/site-pushes/abcdefgh").join(PID);
+        assert!(keep.join(OLD_NONE).is_file(), "reason: u5_none_marker");
+        assert!(!keep.join(OLD_SUMS).exists() && !keep.join("old.tar").exists());
+        assert_eq!(
+            sums(&std::fs::read(keep.join(ADDED)).unwrap(), "shop-tools").unwrap(),
+            package().sums,
+            "reason: u5_added_kept"
+        );
+    }
+
+    /// The gate's side of an undo by hand: the plan the gate made from the ledger.
+    fn undo_applied(b: &Path, push_id: &str, at: &str) -> String {
+        let (push_id, at) = (push_id.to_owned(), at.to_owned());
+        applied(b, &pkg(), move |p| {
+            p.action = "push-undo".into();
+            p.rest = [
+                ("domain", "dev.example.test".to_owned()),
+                ("site_kind", "stage".into()),
+                ("guard", "no".into()),
+                ("push_id", push_id.clone()),
+                ("kind", "plugin".into()),
+                ("slug", "shop-tools".into()),
+                ("pushed_at", at.clone()),
+                ("sign", "none".into()),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect();
+        })
+    }
+
+    #[test]
+    fn u6_check_reads_an_undo_plan() {
+        let dd = dirs();
+        let op = undo_applied(&dd.0, PID, AT0);
+        let Ok(Checked::Undo(u)) = check_v2(&work(&dd.0), st(&dd.0), &op) else {
+            panic!("reason: u6_undo_checked");
+        };
+        assert_eq!(u, {
+            let mut j = undo_job(PID, AT0);
+            j.job.plan_id.clone_from(&u.job.plan_id);
+            j
+        });
+        // an undo plan is never a push
+        assert_eq!(
+            check(&work(&dd.0), st(&dd.0), &op).err(),
+            Some("bad_plan"),
+            "reason: u6_not_a_push"
+        );
+        // a push id or a time root never writes
+        for (id, at, why) in [
+            ("FEDCBA9876543210FEDCBA9876543210", AT0, "u6_id_case"),
+            ("fedcba9876543210", AT0, "u6_id_len"),
+            (PID, "20261208T000000Z", "u6_at_form"),
+        ] {
+            let dd = dirs();
+            let op = undo_applied(&dd.0, id, at);
+            assert_eq!(
+                check_v2(&work(&dd.0), st(&dd.0), &op).err(),
+                Some("bad_plan"),
+                "reason: {why}"
+            );
+        }
+        // the same head checks as a push: a live site is refused
+        let dd = dirs();
+        let op = undo_applied(&dd.0, PID, AT0);
+        std::fs::remove_file(dd.0.join("etc/stage-sites/abcdefgh")).unwrap();
+        assert_eq!(
+            check_v2(&work(&dd.0), st(&dd.0), &op).err(),
+            Some("push_live_refused"),
+            "reason: u6_live"
+        );
+    }
+
+    #[test]
+    fn site_op_run_carries_a_v2_undo_to_the_host() {
+        let dd = dirs();
+        mkdir(&dd.0.join("results"), 0o755);
+        let fake = pushed(&dd.0, old_site());
+        let op = undo_applied(&dd.0, PID, AT0);
+        let mut doer = Doer(fake, Vec::new());
+        let done = crate::site_operation_worker::run(&work(&dd.0), &op, &mut doer).unwrap();
+        assert_eq!(line(&done, "check"), "undone", "reason: run_undo_routed");
+        assert_eq!(doer.1, [format!("undo {PID}")]);
+        let r = std::fs::read_to_string(dd.0.join("results").join(&op)).unwrap();
+        assert_eq!(
+            r.replace(PID, &"44".repeat(16)),
+            include_str!("../fixtures/site-ops/result-push-undo-succeeded.txt"),
+            "reason: run_undo_result"
+        );
+        assert_eq!(doer.0.site, old_site());
     }
 
     #[test]
@@ -1397,9 +1935,11 @@ mod tests {
             "reason: run_v2_push_id"
         );
         let r = std::fs::read_to_string(dd.0.join("results").join(&op)).unwrap();
-        assert!(
-            r.starts_with("succeeded\naction push\nsite_code abcdefgh\n"),
-            "reason: run_v2_result {r}"
+        // the result file aibd reads (push id pinned to 44×16 as in fixtures/site-ops/README.md)
+        assert_eq!(
+            r.replace(id, &"44".repeat(16)),
+            include_str!("../fixtures/site-ops/result-push-succeeded.txt"),
+            "reason: run_v2_result"
         );
         // the same plan under another operation id: root's own claim stops it
         let op2 = "20261208T000001Z-0a1b2c3e";
