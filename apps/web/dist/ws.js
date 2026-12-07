@@ -266,6 +266,19 @@
     catch (e) { C.msg = [e && e.reason, e && e.code, e && e.body && e.body.reason].some((c) => ['reconfirm_act_mismatch', 'reconfirm_seat_missing', 'reconfirm_seat_unknown'].includes(c)) ? rpW('seatGone') : rpW('fail') + errText(e); }
     C.busy = false; S.carryAt = 0; render(); return carryCheck();
   }
+  // 收件匣 / 卡槽讀回來寫進 S(loadCore 與背景輕拉 pnBgPull 共用同一段)
+  function inboxTake(ib) {
+    S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null;
+    S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : '';
+  }
+  function slotsTake(slotsR) {
+    S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
+    S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
+    { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
+    const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
+    if (S.slotCounts && slotsR.as_of && (!S.slotAsOf || cKey !== S.slotCKey)) S.slotAsOf = String(slotsR.as_of);
+    S.slotCKey = cKey;
+  }
   async function loadCore() {
     carryCheck();
     if (!coreAc || coreAc.signal.aborted) { try { coreAc = new AbortController(); } catch (_) { coreAc = null; } }
@@ -291,8 +304,7 @@
       const bopt = bgOpt(sig);
       soft(get('/api/v1/inbox?scope=all', bopt)).then((ib) => {
         if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
-        S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null;
-        S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : '';
+        inboxTake(ib);
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
         renderSoft();
       }).catch(() => {});
@@ -307,14 +319,7 @@
         const thermal = val(0), metrics = val(1), contacts = val(2), host = val(3), slotsR = val(4), usage = val(5), hosts = val(6);
         S.slotsDone = true;
         if (hosts) S.hosts = Array.isArray(hosts.hosts) ? hosts.hosts : null;
-        if (slotsR || (res[4] && res[4].status === 'fulfilled')) {
-          S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
-          S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
-          { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
-          const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
-          if (S.slotCounts && slotsR.as_of && (!S.slotAsOf || cKey !== S.slotCKey)) S.slotAsOf = String(slotsR.as_of);
-          S.slotCKey = cKey;
-        }
+        if (slotsR || (res[4] && res[4].status === 'fulfilled')) slotsTake(slotsR);
         if (usage) S.usage = Array.isArray(usage.usage) ? usage : null;
         if (thermal !== null) S.thermal = thermal;
         if (metrics !== null) S.metrics = metrics;
@@ -6682,13 +6687,22 @@
   }
   // 背景分頁平常不重拉(tick 看 document.hidden);開了通知(granted)才放行,最多每 15 秒一次;擋下的那次排一個補拉,
   // 不然串流的事件剛好落在 15 秒內就一直等到下一則事件。沒開通知 ⇒ 跟以前一樣,背景不拉
-  const PN_BG = 15000, pnBg = { at: 0, t: 0 };
+  const PN_BG = 15000, pnBg = { at: 0, t: 0, n: 0 };
   function pnBgOk(now = Date.now()) {
     if (pnPerm() !== 'granted') return false;
     const w = PN_BG - (now - pnBg.at);
     if (w <= 0) { pnBg.at = now; return true; }
     if (!pnBg.t) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);
     return false;
+  }
+  // 9ad07 12-07(預覽 4 第 2 顆):背景只拉 slots(每次)與 inbox(隔一次 = 每 30 秒),30 秒內最多 3 個請求;
+  // 沒變的時候右欄頁不重讀(鍵看卡號集合)。分頁回到前面 visibilitychange ⇒ tick(true) 整條照跑
+  async function pnBgPull() {
+    if (!S.paired || !token()) return;
+    const withInbox = (pnBg.n++ % 2) === 0;
+    const [sl, ib] = await Promise.all([soft(get('/api/v1/slots')), withInbox ? soft(get('/api/v1/inbox?scope=all')) : Promise.resolve(undefined)]);
+    if (sl) { slotsTake(sl); S.slotsDone = true; }
+    if (ib !== undefined) inboxTake(ib);
   }
   const pnBtn = () => (pnPerm() === 'default' ? '<button type="button" class="k pnask" data-pnask="1" title="分頁在背景時,有事要你決定或有急件就跳系統通知(不帶內容)">開啟通知</button>' : '');
   function pnAsk() {
@@ -13156,7 +13170,8 @@
   async function tick(force) {
     if (PAIRING.shortcutChecking) return;
     if (busy) { if (force) again = true; return; }
-    if (!force && document.hidden && !pnBgOk()) return; // 背景分頁不重拉;開了通知才每 15 秒拉一次(pnBgOk)
+    // 背景分頁不跑 tick;開了通知才每 15 秒輕拉一次(只 slots / inbox,pnBgPull)。其他動作(含 hoFirstFlush)等回到前景
+    if (!force && document.hidden) { if (!pnBgOk()) return; busy = true; try { await pnBgPull(); } catch (e) { /* 背景輕拉失敗就等下一次 */ } finally { busy = false; if (!S.add) render(); } return; }
     busy = true;
     try {
       if (!token()) { if (!S.pair || S.pair.view !== 'code') S.pair = { view: 'code', msg: S.pair && S.pair.msg }; return; }

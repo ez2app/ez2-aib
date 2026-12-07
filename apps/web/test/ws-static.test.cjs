@@ -6768,7 +6768,19 @@ const shortcutChecks = (async () => {
     ok(bx.pnBgOk(106000) === false && T.length === 1, 'reason: pn_bg_retry_piles_up');
     T[0][0](); ok(ticks === 1, 'reason: pn_bg_retry_not_ticking');
     ok(bx.pnBgOk(115000) === true, 'reason: pn_bg_never_again'); }
-  ok(ws.includes("    if (!force && document.hidden && !pnBgOk()) return;") && ws.includes("function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(() => tick(), 250); }"), 'reason: pn_bg_not_wired');
+  ok(ws.includes("    if (!force && document.hidden) { if (!pnBgOk()) return; busy = true; try { await pnBgPull(); }") && ws.includes("finally { busy = false; if (!S.add) render(); } return; }\n    busy = true;") && ws.includes("function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(() => tick(), 250); }") && ws.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });"), 'reason: pn_bg_not_wired');
+  // 9ad07 預覽 4 第 2 顆:背景只拉 slots(每次)+ inbox(隔一次);15 秒一次 ⇒ 30 秒內最多 3 個請求 ⇔ inbox 不是永遠不拉;沒配對不拉
+  { const S = { paired: true }, got = [], bx2 = vm.createContext({ S, token: () => 't', soft: (q) => q.catch(() => null), get: async (u) => { got.push(u); return u === '/api/v1/slots' ? { slots: [{ card_id: 'c1', level: 1 }], counts: { 1: 1 }, counts_now: { 1: 1 }, as_of: 'x' } : { rows: [], counts: { urgent: 0 } }; } });
+    const t0 = ws.indexOf('  function inboxTake(ib) {'), t1 = ws.indexOf('  async function loadCore() {');
+    vm.runInContext(ws.slice(t0, t1) + ws.slice(ws.indexOf('  const PN_BG = 15000'), ws.indexOf('  function pnBgOk(')) + ws.slice(ws.indexOf('  async function pnBgPull() {'), ws.indexOf('  const pnBtn = ')) + '\nthis.pnBgPull = pnBgPull;', bx2);
+    lateChecks.push((async () => {
+      await bx2.pnBgPull(); ok(got.join() === '/api/v1/slots,/api/v1/inbox?scope=all' && S.slotsDone === true && (S.aslots || []).length === 1 && (S.slotCountsNow || {})[1] === 1 && S.inbox && S.inbPfx === '', 'reason: pn_bg_pull_no_inbox ' + got.join());
+      await bx2.pnBgPull(); ok(got.length === 3 && got[2] === '/api/v1/slots', 'reason: pn_bg_pull_over_three ' + got.join());
+      await bx2.pnBgPull(); ok(got.length === 5 && got[4] === '/api/v1/inbox?scope=all', 'reason: pn_bg_pull_inbox_never_again ' + got.join());
+      S.paired = false; await bx2.pnBgPull(); ok(got.length === 5, 'reason: pn_bg_pull_unpaired');
+    })());
+    // loadCore 與背景輕拉寫 S 的是同一段
+    ok(ws.includes('        inboxTake(ib);\n') && ws.includes("        if (slotsR || (res[4] && res[4].status === 'fulfilled')) slotsTake(slotsR);"), 'reason: pn_bg_take_split'); }
   // 接線:render 叫 pnTick;沒權限的鈕只在 default 時出、按了才問;tag 不帶字
   ok(ws.includes("    try { pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }") && ws.includes("${evBlkCtrl('dq', true)}${typeof pnBtn === 'function' ? pnBtn() : ''}</div>") && ws.includes("    if (x.closest('[data-pnask]')) { pnAsk(); return; }") && ws.includes("pnPerm() === 'default' ?") && ws.includes("tag: 'aib-pn-' + x.key"), 'reason: pn_not_wired');
   ok((ws.match(/(?<!function )pnAsk\(\)/g) || []).length === 1, 'reason: pn_asks_without_click');
