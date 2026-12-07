@@ -349,6 +349,41 @@ pub fn is_aibd_agent(file_name: &str, text: &str) -> bool {
         && (file_name.to_ascii_lowercase().contains("aibd") || text.contains("AIBD_DATA_DIR"))
 }
 
+/// The environments of the aibd LaunchAgents in `dir` ([`is_aibd_agent`]). A `.plist` that
+/// cannot be read is refused (afb95 baf0843bf3 L2: it may be an aibd under another name); a
+/// binary one is read, and then only its name can make it an aibd agent. No folder ⇒ none.
+pub fn agents_in(dir: &Path) -> Result<Vec<BTreeMap<String, String>>, String> {
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("cannot list {}: {e}", dir.display())),
+    };
+    let mut out = Vec::new();
+    for ent in rd {
+        let p = ent
+            .map_err(|e| format!("cannot list {}: {e}", dir.display()))?
+            .path();
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+        if !name.ends_with(".plist") {
+            continue;
+        }
+        let text = std::fs::read(&p)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .map_err(|e| format!("cannot read {}: {e}", p.display()))?;
+        if !is_aibd_agent(&name, &text) {
+            continue;
+        }
+        if let Some(env) = crate::install::read_plist_env(&p)? {
+            out.push(env);
+        }
+    }
+    Ok(out)
+}
+
 /// The machine aibd runs on.
 pub struct Here;
 
@@ -395,37 +430,7 @@ impl Machine for Here {
         let Some(home) = self.account_home() else {
             return Err("the account's home could not be read".into());
         };
-        let dir = home.join("Library/LaunchAgents");
-        let rd = match std::fs::read_dir(&dir) {
-            Ok(rd) => rd,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(format!("cannot list {}: {e}", dir.display())),
-        };
-        let mut out = Vec::new();
-        for ent in rd {
-            let p = ent
-                .map_err(|e| format!("cannot list {}: {e}", dir.display()))?
-                .path();
-            let name = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or_default()
-                .to_string();
-            if !name.ends_with(".plist") {
-                continue;
-            }
-            // a binary plist is not text: only its name can make it an aibd agent
-            let text = std::fs::read(&p)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-                .unwrap_or_default();
-            if !is_aibd_agent(&name, &text) {
-                continue;
-            }
-            if let Some(env) = crate::install::read_plist_env(&p)? {
-                out.push(env);
-            }
-        }
-        Ok(out)
+        agents_in(&home.join("Library/LaunchAgents"))
     }
 }
 
@@ -435,9 +440,9 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     /// Andy's real folder shape (9ad07 15:4x: the knife uses the real path's form).
-    const HOME: &str = "/Users/andyimkt";
-    const REAL: &str = "/Users/andyimkt/Library/Application Support/app.Ez2.AIB";
-    const RUN: &str = "/Users/andyimkt/wt.noindex/devwalk/r1";
+    const HOME: &str = "/Users/tester";
+    const REAL: &str = "/Users/tester/Library/Application Support/app.Ez2.AIB";
+    const RUN: &str = "/Users/tester/wt.noindex/devwalk/r1";
 
     struct M {
         env: BTreeMap<String, String>,
@@ -550,7 +555,7 @@ mod tests {
             "dev_test_data_dir"
         );
         let mut m = M::good();
-        m.links.insert(PathBuf::from("/Users/andyimkt/wt.noindex"));
+        m.links.insert(PathBuf::from("/Users/tester/wt.noindex"));
         assert_eq!(
             m.code(),
             "dev_test_data_dir",
@@ -591,7 +596,7 @@ mod tests {
 
     #[test]
     fn check4_the_live_aibds_folder_never_starts_and_an_unreadable_agent_stops() {
-        let live = "/Users/andyimkt/aib-live-data";
+        let live = "/Users/tester/aib-live-data";
         let mut env = BTreeMap::new();
         env.insert("AIBD_DATA_DIR".to_string(), live.to_string());
         let mut m = M::good().set("AIBD_DATA_DIR", live);
@@ -670,6 +675,32 @@ mod tests {
                 "reason: dev_test_route_is_mounted {t}"
             );
         }
+    }
+
+    #[test]
+    fn an_unreadable_launch_agent_stops_a_dev_test_start() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("com.other.thing.plist"),
+            "<plist><dict/></plist>",
+        )
+        .unwrap();
+        assert_eq!(
+            agents_in(d.path()),
+            Ok(Vec::new()),
+            "reason: dev_test_agents_other_ok"
+        );
+        // a .plist that cannot be read (here a folder by that name): refused, not skipped
+        std::fs::create_dir(d.path().join("com.renamed.plist")).unwrap();
+        assert!(
+            agents_in(d.path()).is_err(),
+            "reason: dev_test_agent_unreadable_refused"
+        );
+        assert_eq!(
+            agents_in(&d.path().join("none")),
+            Ok(Vec::new()),
+            "reason: dev_test_agents_no_folder"
+        );
     }
 
     #[test]
@@ -783,13 +814,13 @@ mod tests {
     fn a_program_outside_the_run_is_outside() {
         let run = Path::new(RUN);
         assert!(outside_of(
-            Path::new("/Users/andyimkt/.local/share/claude/versions/2.1.337"),
+            Path::new("/Users/tester/.local/share/claude/versions/2.1.337"),
             run
         ));
         assert!(!outside_of(Path::new(&format!("{RUN}/bin/claude")), run));
         assert!(
             outside_of(
-                Path::new("/Users/andyimkt/wt.noindex/devwalk/r10/bin/claude"),
+                Path::new("/Users/tester/wt.noindex/devwalk/r10/bin/claude"),
                 run
             ),
             "reason: dev_test_sibling_run_outside"

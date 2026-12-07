@@ -1409,7 +1409,8 @@ pub async fn init(st: &AppState, body: Value, by: String) -> Response {
 mod tests {
     #[test]
     fn a_dev_test_aibd_looks_in_its_run_bin_only() {
-        let run = std::path::Path::new("/Users/andyimkt/wt.noindex/devwalk/walk-1");
+        let run_buf = std::env::temp_dir().join("walk-1");
+        let run = run_buf.as_path();
         let data = run.join("data");
         assert_eq!(
             super::search_dirs_in(Some(run), &data),
