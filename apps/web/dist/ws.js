@@ -5227,15 +5227,22 @@
   // 往上捲(滾輪、觸控板、鍵盤、拖捲軸)一下就鬆開;自己捲回最底(差 2 px 內)或按「回到最新」才再跟;換窗重設。
   function tlScrolled(t) {
     const y = t.scrollTop, end = t.scrollHeight - t.clientHeight - y <= 2, fresh = t !== tlScrolled.el; // fresh:重畫換了新節點,沒有上一個位置可比
-    if (end) S.tlFree = false; else if (!fresh && y < tlScrolled.y) S.tlFree = true;
+    if (end) S.tlFree = false; else if (!fresh && y < tlScrolled.y && !S.tlFree) tlLetGo(t);
     tlScrolled.el = t;
     tlScrolled.y = y; tlEndMark(t);
   }
+  function tlLetGo(t) { S.tlFree = true; S.tlFreeN = t.childElementCount; } // 鬆開時記下有幾列:之後多了才出「回到最新」
+  // 滾輪往上:對話區本來就在頂端(捲不動)、或滾的是裡面自己能捲的區塊 ⇒ 不鬆開(aeb5c REVIEW-scroll-a66b059e9c L1:不會有捲動事件把它收回)
+  function tlWheelUp(e) {
+    const t = document.getElementById('tl'); if (!t || S.tlFree || !e.target.closest || !t.contains(e.target) || t.scrollTop <= 0) return;
+    for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && x.scrollTop > 0 && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return;
+    tlLetGo(t); tlEndMark(t);
+  }
   function tlEndMark(t) {
     if (!t.querySelector(':scope > [data-tlend]')) t.insertAdjacentHTML('beforeend', `<button type="button" class="k sm2 tlend" data-tlend="1">${esc(uiW('tl_end'))}</button>`);
-    t.classList.toggle('free', !!S.tlFree);
+    t.classList.toggle('free', !!S.tlFree && t.childElementCount > (S.tlFreeN || 0)); // 鬆開而且下面有新的才出現;鈕一直佔位(只換看不看得到),出現 / 消失不改高度(往下捲到底不跳)
   }
-  function tlEnd() { S.tlFree = false; const t = document.getElementById('tl'); if (t) { t.scrollTop = 1e9; tlEndMark(t); } }
+  function tlEnd() { S.tlFree = false; const t = document.getElementById('tl'); if (!t) return; tlEndMark(t); const rm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; if (t.scrollTo) t.scrollTo({ top: 1e9, behavior: rm ? 'auto' : 'smooth' }); else t.scrollTop = 1e9; } // 平順捲到底(減少動態:直接到)
   function tlMore(key) {
     const st = S.tlWin && S.tlWin[key]; if (!st) return;
     const t = document.getElementById('tl'), h0 = t ? t.scrollHeight : 0, y0 = t ? t.scrollTop : 0;
@@ -8869,24 +8876,49 @@
     for (const at of [...n.attributes]) if (!(isBox && at.name === 'value') && o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
     if (o.hasAttribute('data-sty')) applySty(o); // 留下的節點不是新加進頁面的，MutationObserver 不會幫它套
   }
-  function fkSet(root, html, F) {
-    if (!F || !F.x.isConnected || !root.contains(F.x)) { root.innerHTML = html; return false; }
+  // 重畫時留下的節點:F = 有焦點的輸入框(打中文不出英字);T = 對話區的捲動節點(Andy 12-07「滾輪要絲滑」:整個換掉會讓捲到一半的
+  // 滾輪落在舊節點、平滑捲動被打斷)。留下的節點和它的祖先不離開頁面,只換旁邊的兄弟;T 自己只換裡面的內容。對不上就整頁照舊重建。
+  function fkSet(root, html, F, T) {
+    fkSet.t = false;
+    const keeps = [F, T].filter((k) => k && k.x.isConnected && root.contains(k.x));
+    if (!keeps.length) { root.innerHTML = html; return false; }
     const tmp = document.createElement(root.tagName); tmp.innerHTML = html;
-    const hits = [...tmp.querySelectorAll(F.x.tagName)].filter((n) => fkKey(n) === F.k);
     const up = (n, top) => { const p = []; for (let c = n; c && c !== top; c = c.parentElement) p.unshift(c); return p; };
-    const po = up(F.x, root), pn = hits.length === 1 ? up(hits[0], tmp) : null;
-    if (!pn || pn.length !== po.length || pn.some((n, i) => n.tagName !== po[i].tagName) || hits[0].value !== F.x.value) { root.innerHTML = html; return false; }
-    let op = root, np = tmp;
-    for (let i = 0; i < po.length; i++) {
-      const keep = po[i], nw = pn[i];
-      for (const c of [...op.childNodes]) if (c !== keep) c.remove(); // 留下這一層的祖先，其他拿掉(框沒離開頁面，焦點不動)
-      let before = true;
-      for (const c of [...np.childNodes]) { if (c === nw) { before = false; continue; } if (before) op.insertBefore(c, keep); else op.appendChild(c); }
-      fkSync(keep, nw, i === po.length - 1);
-      op = keep; np = nw;
+    const plans = [];
+    for (const k of keeps) {
+      const hits = [...tmp.querySelectorAll(k.x.tagName)].filter((n) => fkKey(n) === k.k);
+      const po = up(k.x, root), pn = hits.length === 1 ? up(hits[0], tmp) : null;
+      if (!pn || pn.length !== po.length || pn.some((n, i) => n.tagName !== po[i].tagName) || (k === F && hits[0].value !== F.x.value)) continue;
+      plans.push({ k, po, pn });
     }
-    return true;
+    const map = new Map(), rev = new Map(), leaf = new Map();
+    for (const P of plans) for (let i = 0; i < P.po.length; i++) {
+      const o = P.po[i], n = P.pn[i];
+      if ((map.has(o) && map.get(o) !== n) || (rev.has(n) && rev.get(n) !== o)) { root.innerHTML = html; return false; } // 兩條路對到不同的新節點
+      map.set(o, n); rev.set(n, o); if (i === P.po.length - 1) leaf.set(o, P.k);
+    }
+    for (const [o] of leaf) if (plans.some((P) => P.po.indexOf(o) >= 0 && P.po.indexOf(o) < P.po.length - 1)) { root.innerHTML = html; return false; } // 留下的節點裡面還有另一個要留的:不處理
+    if (!plans.length) { root.innerHTML = html; return false; }
+    const merge = (op, np) => {
+      for (const c of [...op.childNodes]) if (!map.has(c)) c.remove(); // 這一層只留要留的(框沒離開頁面,焦點、捲動不動)
+      const seq = [...np.childNodes].map((c) => rev.get(c) || c);
+      const kept = seq.filter((c) => map.has(c)), now = [...op.childNodes];
+      if (kept.length !== now.length || kept.some((c, i) => c !== now[i])) return false; // 留下的順序變了:要搬節點,不做
+      let cur = null;
+      for (const c of seq) { if (map.has(c)) { cur = c; continue; } op.insertBefore(c, op.childNodes[cur ? Array.prototype.indexOf.call(op.childNodes, cur) + 1 : 0] || null); cur = c; }
+      for (const o of kept) {
+        const n = map.get(o), lk = leaf.get(o);
+        fkSync(o, n, !!lk && lk === F);
+        if (lk && lk === T) { for (const c of [...o.childNodes]) c.remove(); for (const c of [...n.childNodes]) o.appendChild(c); } // 捲動節點留著,只換內容
+        else if (!lk && merge(o, n) === false) return false;
+      }
+      return true;
+    };
+    if (merge(root, tmp) === false) { root.innerHTML = html; return false; }
+    fkSet.t = plans.some((P) => P.k === T); // 捲動節點有沒有留下(render 用)
+    return plans.some((P) => P.k === F);
   }
+
   // S1b 5:模式對照表(示意 cmpTable):每種模式能做什麼,選中那一欄整欄亮、表頭可以點來選
   const AP_PERMS = [['chat', '對話、叫別席'], ['code', '寫程式'], ['own', '讀寫自己資料夾的檔'], ['cmd', '跑名單內的指令'], ['persona', '寫回人格'], ['brain', '更新第二大腦'], ['any', '讀寫資料夾外的檔'], ['anycmd', '跑任何指令'], ['net', '自己連外網⁶'], ['push', '推送 / 開 PR'], ['host', '連主機']];
   const AP_LEVEL = { host: { chat: 1, host: 1, persona: 'p' }, safe: { chat: 1, persona: 'p', net: 'n' }, work: { chat: 1, code: 1, own: 1, cmd: 1, persona: 'p', brain: 't', net: 'n' }, dgrs: { chat: 1, code: 1, own: 1, cmd: 1, persona: 'p', brain: 1, any: 1, anycmd: 1, net: 1, push: 1 } };
@@ -11960,7 +11992,8 @@
     pairShown = '';
     const apK = apKeep(el); // S1b 2
     const scK = scKeep(el); // fc7f9 12-07:區內捲軸重畫後還原
-    const fkF = fkMode === S.mode ? fkTake(el) : null; fkMode = S.mode; // fc7f9 12-07:有焦點的輸入框不換節點(打中文出英字);換席不沿用(aeb5c L2)
+    const fkF = fkMode === S.mode ? fkTake(el) : null;
+    const fkT = (() => { const t = fkMode === S.mode ? document.getElementById('tl') : null; return t && el.contains(t) ? { x: t, k: fkKey(t) } : null; })(); fkMode = S.mode; // 同一個窗:對話區的捲動節點留著(換窗就整個新) // fc7f9 12-07:有焦點的輸入框不換節點(打中文出英字);換席不沿用(aeb5c L2)
     const keepScroll = (() => { const t = document.getElementById('tl'); return t ? { top: t.scrollTop, atEnd: !S.tlFree } : null; })(); // 貼底 = 使用者沒往上捲過(不看離底部幾 px:觸控板往上捲頭幾下只動幾 px,舊的 30 px 門檻會把它拉回去)
     const inp = document.getElementById('inp');
     const focus = inp && document.activeElement === inp ? { a: inp.selectionStart, b: inp.selectionEnd } : null;
@@ -12012,9 +12045,9 @@
       </div>`;
     const fkKept = fkSet(el, `${pvBar()}${aqGone()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
-      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF);
+      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
-    if (t) { t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; tlEndMark(t); } // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
+    if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; } // 先放「回到最新」(它佔位),再捲:反過來會停在離底 29 px // 捲動節點留著又沒貼底:不寫回(寫了會打斷正在捲的平滑動畫) // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
     apRestore(el, apK); // S1b 2
     queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07:等 data-sty 套上(MutationObserver 那一輪)再寫回;當下寫會逼瀏覽器先排一次還沒套樣式的矮頁面，整頁被夾掉約 40px(Chrome 158 實量):加夥伴視窗停在原地
     if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); } // 開頁播一輪(不能播就算了,下次回到前景再看時間)
@@ -12245,7 +12278,7 @@
     S.sending = false; S.atOpen = false; render();
     await tick(true);
   }
-  function setMode(m) { S.tlWin = {}; S.tlFree = false; S.mode = m; S.hint = ''; S.atOpen = false; render(); tick(true); }
+  function setMode(m) { S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; S.mode = m; S.hint = ''; S.atOpen = false; render(); tick(true); }
 
   function dropToken() { try { sessionStorage.removeItem(KEY); } catch (e) { /* 沒有 sessionStorage */ } }
   el.addEventListener('submit', async (e) => {
@@ -12825,7 +12858,7 @@
   }
   el.addEventListener('click', onMainClick);
   // 長對話:捲到對話窗頂端就補前面 TL_CAP 列(補完原本看的那一列留在原位,不會連續補)
-  el.addEventListener('wheel', (e) => { if (e.deltaY < 0 && e.target.closest && e.target.closest('#tl')) { S.tlFree = true; const t = document.getElementById('tl'); if (t) tlEndMark(t); } }, { capture: true, passive: true }); // 往上滾就鬆開(捲動事件還沒到、下一次重畫先來也算)
+  el.addEventListener('wheel', (e) => { if (e.deltaY < 0) tlWheelUp(e); }, { capture: true, passive: true }); // 往上滾就鬆開(捲動事件還沒到、下一次重畫先來也算)
   el.addEventListener('scroll', (e) => { const t = e.target; if (t && t.id === 'tl') tlScrolled(t); if (!t || t.id !== 'tl' || t.scrollTop > 40 || tlMore.busy) return; const b = t.querySelector(':scope > [data-tlmore]'); if (!b) return; tlMore.busy = true; requestAnimationFrame(() => { tlMore.busy = false; tlMore(b.dataset.tlmore); }); }, { capture: true, passive: true });
   const DRAG_CFGS = [
     ['ev', 'data-evdrag', 'data-evblk', (a, b) => evMoveTo(a, b)],

@@ -4537,7 +4537,7 @@ lateChecks.push((async () => {
   ok((css.match(/\.updseen/g) || []).length === 3, 'reason: upd_seen_class_is_its_own');
   ok(ws.includes("document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });") && !/(pointerover|mouseover|focusin)[^\n]*updOnBrand/.test(ws) && !ws.includes("['pointerover'") && !/localStorage[^\n]*upd|upd[^\n]*localStorage/i.test(ws.slice(ws.indexOf('const UPD_URL'), ws.indexOf('const VER_NOW'))), 'reason: upd_seen_wired_without_browser_storage');
   ok(ws.includes("document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });") && css.includes('.brandt.hasnew:hover .ucard,.brandt.hasnew.hold .ucard,'), 'reason: upd_held_card_is_shown_and_released');
-  ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF);") && ws.includes("update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true]") && ws.includes("if (typeof updKey === 'function' && updKey(e)) e.preventDefault();") && ws.includes('render(); updFocus();') && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
+  ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;") && ws.includes("update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true]") && ws.includes("if (typeof updKey === 'function' && updKey(e)) e.preventDefault();") && ws.includes('render(); updFocus();') && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
 }
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
 // 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出
@@ -6588,6 +6588,19 @@ const shortcutChecks = (async () => {
     const ctr = box.parentElement;
     ok(ctr.stySet === 'height:20px' && !ctr.hasAttribute('data-sty'), 'reason: fk_kept_ancestor_sty ' + ctr.stySet);
   }
+  // Andy 12-07「滾輪要絲滑」:對話區的捲動節點(T)留著、只換裡面的內容;和有焦點的輸入框(F)可以同時留
+  {
+    const OT = '<div class="w"><div id="tl" class="tl"><p>一</p><p>二</p></div><div class="send"><textarea id="inp"></textarea></div></div><b>下</b>';
+    const NT = '<i>頂</i><div class="w"><div id="tl" class="tl free"><p>一</p><p>二</p><p>三</p></div><div class="send"><textarea id="inp" placeholder="新">ab</textarea></div></div><b>下2</b>';
+    let root = page(OT); const tl = root.querySelectorAll('div')[1], box = root.querySelectorAll('textarea')[0]; box.value = 'ab'; doc.activeElement = box;
+    const kept = F.fkSet(root, NT, F.fkTake(root), { x: tl, k: F.fkKey(tl) });
+    ok(kept === true && F.fkSet.t === true && root.querySelectorAll('div')[1] === tl && root.querySelectorAll('textarea')[0] === box && !tl.removedOnce && !box.removedOnce && root.replaced === 0, 'reason: fk_keeps_tl_and_box');
+    ok(root.html === '<i>頂</i><div class="w"><div id="tl" class="tl free"><p>一</p><p>二</p><p>三</p></div><div class="send"><textarea id="inp" placeholder="新"></textarea></div></div><b>下2</b>', 'reason: fk_tl_content_swapped ' + root.html);
+    root = page(OT); const tl2 = root.querySelectorAll('div')[1]; doc.activeElement = null;
+    ok(F.fkSet(root, NT, null, { x: tl2, k: F.fkKey(tl2) }) === false && F.fkSet.t === true && root.querySelectorAll('div')[1] === tl2 && root.replaced === 0, 'reason: fk_keeps_tl_alone');
+    root = page(OT); const tl3 = root.querySelectorAll('div')[1];
+    F.fkSet(root, '<div class="w"><section><div id="tl"></div></section></div>', null, { x: tl3, k: F.fkKey(tl3) }); ok(F.fkSet.t === false && root.replaced === 1, 'reason: fk_tl_moved_rebuilds');
+  }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
@@ -6633,11 +6646,11 @@ const shortcutChecks = (async () => {
   // 5. 接線：render 在 innerHTML 前拿、用 fkSet 換主畫面;留住時 7 處還焦點都不跑
   {
     const r0 = ws.indexOf('  function render() {'), r1 = ws.indexOf('\n  // ---------- 動作 ----------', r0), R = ws.slice(r0, r1);
-    const tAt = R.indexOf('    const fkF = fkMode === S.mode ? fkTake(el) : null; fkMode = S.mode;'), sAt = R.indexOf('    const fkKept = fkSet(el, `${pvBar()}'), gAt = R.indexOf('    if (!fkKept) {');
+    const tAt = R.indexOf('    const fkF = fkMode === S.mode ? fkTake(el) : null;\n'), sAt = R.indexOf('    const fkKept = fkSet(el, `${pvBar()}'), gAt = R.indexOf('    if (!fkKept) {');
     const tail = gAt > 0 ? R.slice(gAt) : '';
     const restores = ['if (dwf)', 'if (arf)', 'if (ezf)', 'if (ghf)', 'if (focus)', 'if (sqF)', 'if (ansF)'];
     const outside = restores.filter((s) => R.indexOf(s) >= 0 && (R.indexOf(s) < gAt || R.indexOf(s) > gAt + tail.indexOf('\n    }\n')));
-    ok(tAt > 0 && sAt > tAt && gAt > sAt && outside.length === 0 && /\.\.\.updDlgHtml\(\) : ''\}`, fkF\);|updDlgHtml\(\) : ''\}`, fkF\);/.test(R), 'reason: fk_render_wired ' + JSON.stringify({ tAt, sAt, gAt, outside }));
+    ok(tAt > 0 && sAt > tAt && gAt > sAt && outside.length === 0 && /updDlgHtml\(\) : ''\}`, fkF, fkT\), tlKept = fkSet\.t;/.test(R), 'reason: fk_render_wired ' + JSON.stringify({ tAt, sAt, gAt, outside }));
     ok(!/\n    el\.innerHTML = `\$\{pvBar\(\)\}\$\{aqGone\(\)\}/.test(R), 'reason: fk_render_plain_innerhtml_back');
   }
 }
@@ -6929,7 +6942,7 @@ const shortcutChecks = (async () => {
   ok(a > 0 && b > a, 'reason: tlcap_missing');
   const box = { S: {}, renders: 0, tl: null };
   vm.createContext(box);
-  vm.runInContext('const S = this.S; const esc = (x) => String(x); const document = { getElementById: (id) => (id === "tl" ? this.tl : null) }; const render = () => { this.renders++; }; const uiW = (k) => k;\n' + ws.slice(a, b) + '\nthis.tlCap = tlCap; this.tlMore = tlMore; this.TL_CAP = TL_CAP; this.tlScrolled = tlScrolled; this.tlEndMark = tlEndMark; this.tlEnd = tlEnd;', box);
+  vm.runInContext('const S = this.S; const esc = (x) => String(x); const document = { getElementById: (id) => (id === "tl" ? this.tl : null) }; const render = () => { this.renders++; }; const uiW = (k) => k; const getComputedStyle = (x) => this.getComputedStyle(x); const matchMedia = undefined;\n' + ws.slice(a, b) + '\nthis.tlCap = tlCap; this.tlMore = tlMore; this.TL_CAP = TL_CAP; this.tlScrolled = tlScrolled; this.tlEndMark = tlEndMark; this.tlEnd = tlEnd; this.tlWheelUp = tlWheelUp;', box);
   const hs = (n) => Array.from({ length: n }, (_, i) => '<p>' + i + '</p>');
   const shown = (h) => (h.match(/<p>/g) || []).length;
   ok(box.TL_CAP === 200, 'reason: tlcap_200');
@@ -6956,23 +6969,36 @@ const shortcutChecks = (async () => {
   ok(/function setMode\(m\) \{ S\.tlWin = \{\};/.test(ws), 'reason: tlcap_reset_on_switch');
   ok(ws.includes("const tm = x.closest('[data-tlmore]'); if (tm) return tlMore(tm.dataset.tlmore);"), 'reason: tlmore_click_wired');
   // Andy 12-07「往上拉時會一直被拉下來」(5b560):貼底 = 使用者沒往上捲過;往上捲一下就鬆開,捲回最底(2 px 內)或按「回到最新」才再跟
-  { const mk = (y, h) => { const cls = new Set(); const kids = []; return { scrollTop: y, clientHeight: 100, scrollHeight: h || 1000, classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), has: (c) => cls.has(c) }, querySelector: () => kids[0] || null, insertAdjacentHTML: (w, html) => kids.push(html), kids }; };
+  { const mk = (y, h, n) => { const cls = new Set(); const kids = []; return { scrollTop: y, clientHeight: 100, scrollHeight: h || 1000, childElementCount: n || 10, classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), has: (c) => cls.has(c) }, querySelector: () => kids[0] || null, insertAdjacentHTML: (w, html) => kids.push(html), kids }; };
     box.S.tlFree = false; const e1 = mk(900); box.tlScrolled(e1); ok(box.S.tlFree === false, 'reason: tl_free_first_event_only_records');
-    e1.scrollTop = 896; box.tlScrolled(e1); ok(box.S.tlFree === true && e1.classList.has('free') && e1.kids.length === 1 && e1.kids[0].includes('data-tlend="1"') && e1.kids[0].includes('tl_end'), 'reason: tl_free_on_small_scroll_up');
-    e1.scrollTop = 897; box.tlScrolled(e1); ok(box.S.tlFree === true, 'reason: tl_free_kept_scrolling_down_not_end');
+    e1.scrollTop = 896; box.tlScrolled(e1); ok(box.S.tlFree === true && box.S.tlFreeN === 10 && e1.kids.length === 1 && e1.kids[0].includes('data-tlend="1"') && e1.kids[0].includes('tl_end'), 'reason: tl_free_on_small_scroll_up');
+    ok(!e1.classList.has('free'), 'reason: tl_end_hidden_without_new_rows');
+    e1.childElementCount = 11; box.tlEndMark(e1); ok(e1.classList.has('free'), 'reason: tl_end_shown_with_new_rows');
+    e1.scrollTop = 897; box.tlScrolled(e1); ok(box.S.tlFree === true && box.S.tlFreeN === 10, 'reason: tl_free_kept_scrolling_down_not_end');
     e1.scrollTop = 899; box.tlScrolled(e1); ok(box.S.tlFree === false && !e1.classList.has('free') && e1.kids.length === 1, 'reason: tl_follow_again_at_end');
     box.S.tlFree = false; const e2 = mk(300); box.tlScrolled(e2); ok(box.S.tlFree === false, 'reason: tl_new_node_not_judged'); box.S.tlFree = true;
     const e3 = mk(900); box.tlScrolled(e3); ok(box.S.tlFree === false, 'reason: tl_new_node_at_end_follows'); box.S.tlFree = true;
-    box.tl = e2; box.tlEnd(); ok(box.S.tlFree === false && e2.scrollTop === 1e9 && !e2.classList.has('free'), 'reason: tl_end_button_follows'); }
-  ok(ws.includes("return t ? { top: t.scrollTop, atEnd: !S.tlFree } : null; })();") && ws.includes("    const atEnd = !old || !S.tlFree;") && !/scrollHeight - 30/.test(ws), 'reason: tl_follow_by_intent_not_30px');
-  ok(ws.includes("if (t) { t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; tlEndMark(t); }"), 'reason: tl_end_mark_after_render');
-  ok(ws.includes("el.addEventListener('wheel', (e) => { if (e.deltaY < 0 && e.target.closest && e.target.closest('#tl')) { S.tlFree = true;") && ws.includes("if (t && t.id === 'tl') tlScrolled(t);"), 'reason: tl_free_listeners');
-  ok(/function setMode\(m\) \{ S\.tlWin = \{\}; S\.tlFree = false;/.test(ws) && ws.includes("    if (x.closest('[data-tlend]')) return tlEnd();"), 'reason: tl_free_reset_and_button');
-  ok(fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('.tl.free>.tlend{display:inline-flex}'), 'reason: tl_end_css');
+    let smooth = null; e2.scrollTo = (o) => { smooth = o; }; box.tl = e2; box.matchMedia = undefined; box.tlEnd(); ok(box.S.tlFree === false && smooth && smooth.top === 1e9 && smooth.behavior === 'smooth' && !e2.classList.has('free'), 'reason: tl_end_button_follows ' + JSON.stringify(smooth)); }
+  // aeb5c REVIEW-scroll-a66b059e9c L1:對話區在頂端、或滾的是裡面自己能捲的區塊 ⇒ 滾輪往上不鬆開
+  { const tlE = { scrollTop: 50, childElementCount: 5, contains: () => true, querySelector: () => ({}), classList: { toggle: () => {} } };
+    const inner = { scrollHeight: 300, clientHeight: 100, scrollTop: 20, parentElement: tlE, closest: () => tlE };
+    const plain = { scrollHeight: 20, clientHeight: 20, scrollTop: 0, parentElement: tlE, closest: () => tlE };
+    box.getComputedStyle = () => ({ overflowY: 'auto' }); box.tl = tlE;
+    box.S.tlFree = false; tlE.scrollTop = 0; box.tlWheelUp({ target: plain }); ok(box.S.tlFree === false, 'reason: tl_wheel_at_top_keeps_follow');
+    tlE.scrollTop = 50; box.tlWheelUp({ target: inner }); ok(box.S.tlFree === false, 'reason: tl_wheel_inner_scroller_keeps_follow');
+    box.tlWheelUp({ target: plain }); ok(box.S.tlFree === true && box.S.tlFreeN === 5, 'reason: tl_wheel_up_lets_go'); box.S.tlFree = false; }
+  ok(ws.includes("return t ? { top: t.scrollTop, atEnd: !S.tlFree } : null; })();"), 'reason: tl_redraw_follow_by_intent');
+  ok(ws.includes("    const atEnd = !old || !S.tlFree;") && !/scrollHeight - 30/.test(ws), 'reason: tlcap_follow_by_intent');
+  ok(ws.includes("if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; }"), 'reason: tl_end_mark_before_scroll');
+  ok(ws.includes("const fkT = (() => { const t = fkMode === S.mode ? document.getElementById('tl') : null; return t && el.contains(t) ? { x: t, k: fkKey(t) } : null; })(); fkMode = S.mode;"), 'reason: tl_node_kept_same_window');
+  ok(ws.includes("  el.addEventListener('wheel', (e) => { if (e.deltaY < 0) tlWheelUp(e); }, { capture: true, passive: true });") && ws.includes("if (t && t.id === 'tl') tlScrolled(t);"), 'reason: tl_free_listeners');
+  ok(/function setMode\(m\) \{ S\.tlWin = \{\}; S\.tlFree = false; S\.tlFreeN = 0;/.test(ws), 'reason: tl_free_reset_on_switch');
+  ok(ws.includes("    if (x.closest('[data-tlend]')) return tlEnd();"), 'reason: tl_end_button_wired');
+  { const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'); ok(css.includes('.tl.free>.tlend{visibility:visible;opacity:1;pointer-events:auto}') && /\.tl>\.tlend\{display:inline-flex;visibility:hidden;/.test(css), 'reason: tl_end_css_no_height_change'); }
   { const u = ws.indexOf('  const UI_W = {'), v = ws.indexOf('\n  };\n', u) + 5, bw = {}; vm.createContext(bw); vm.runInContext(ws.slice(u, v) + 'this.W = UI_W;', bw); ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => bw.W[l].tl_end && bw.W[l].tl_end.endsWith('↓')), 'reason: tl_end_four_langs'); }
   ok(/el\.addEventListener\('scroll', \(e\) => \{ const t = e\.target; if \(t && t\.id === 'tl'\) tlScrolled\(t\); if \(!t \|\| t\.id !== 'tl' \|\| t\.scrollTop > 40/.test(ws) && ws.includes("tlMore(b.dataset.tlmore); }); }, { capture: true, passive: true });"), 'reason: tlmore_on_scroll_top');
   // B:重畫後貼底不先讀 scrollHeight
-  ok(ws.includes('if (t) { t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top;'), 'reason: tl_no_scrollheight_read');
+  ok(ws.includes('t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; }'), 'reason: tl_no_scrollheight_read');
 }
 // 長對話 C:同一個時間不重算格式
 {
