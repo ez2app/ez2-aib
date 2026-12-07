@@ -796,16 +796,17 @@
     const dlg = !!document.querySelector('.dlgbg');
     const sel = guidePick(GUIDE_GO[na].to, gHas, dlg); if (!sel) return null;
     const to = document.querySelector(sel), hz = GUIDE_GO[na].hole && to && to.closest(GUIDE_GO[na].hole);
-    return { sel, to, ring: hz || to, from: dlg ? null : document.querySelector('[data-ggo]') };
+    return { sel, key: na + '|' + sel, to, ring: hz || to, from: dlg ? null : document.querySelector('[data-ggo]') };
   }
   let gRaf = 0;
   function guidePaintSoon() { if (gRaf || typeof requestAnimationFrame !== 'function') return; gRaf = requestAnimationFrame(() => { gRaf = 0; guidePaint(); }); }
-  // fc7f9 12-07(頁面跳回):每個指引目標整頁只自動捲一次;原本只記最後一個,目標在兩個之間來回換就每換一次捲一次(讀碼推測，沒實測)
+  // fc7f9 12-07(頁面跳回):同一步的同一個目標只自動捲一次;原本只記最後一個,目標在兩個之間來回換就每換一次捲一次(讀碼推測，沒實測)。
+  // 鍵是「步驟 + 目標」(aeb5c M1):'[data-add="1"]' 是好幾步共用的鈕，換到下一步時鈕在畫面外仍要再捲一次
   function guidePaint() {
     const old = document.getElementById('gtour'), R = guideRouteOn();
     if (!R || !R.to) { if (old) old.remove(); return; }
     const tr = (R.ring || R.to).getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
-    if ((tr.bottom < 0 || tr.top > vh || tr.right < 0 || tr.left > vw) && !(S.gScr && S.gScr[R.sel])) { (S.gScr = S.gScr || {})[R.sel] = 1; R.to.scrollIntoView({ block: 'center', inline: 'nearest' }); return guidePaintSoon(); }
+    if ((tr.bottom < 0 || tr.top > vh || tr.right < 0 || tr.left > vw) && !(S.gScr && S.gScr[R.key])) { (S.gScr = S.gScr || {})[R.key] = 1; R.to.scrollIntoView({ block: 'center', inline: 'nearest' }); return guidePaintSoon(); }
     const b = gRect(tr, 6), holes = [b];
     const fr = R.from && R.from.getBoundingClientRect(), a = fr && fr.width ? gRect(fr, 4) : null;
     if (a) holes.push(a);
