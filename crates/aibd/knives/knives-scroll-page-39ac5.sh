@@ -40,8 +40,7 @@ kf ws.js "        if (lk && lk === T) { for (const c of [...o.childNodes]) c.rem
 kf ws.js "    if (t) { tlEndMark(t); if (!tlKept" "    if (t) { if (!tlKept"
 # (c) 滑鼠滾輪一格平滑走完(5b560 (c);Andy「滾輪向上划動時會太快,要絲滑優雅」)
 # S16 不攔原生(還是一格 1 幀跳完,又多一段補間)
-kf ws.js "    e.preventDefault();
-    A.total = want;" "    A.total = want;"
+kf ws.js "    e.preventDefault(); A.total = want;" "    A.total = want;"
 # S17 觸控板也接手(把慣性捲動吃掉)
 kf ws.js "    if (Math.abs(Math.abs(wd) - 3 * Math.abs(e.deltaY)) <= 2) return 'pad';" ""
 # S18 減少動態設定開著也補間

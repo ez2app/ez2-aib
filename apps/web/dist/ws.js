@@ -5265,8 +5265,7 @@
     const A = tlWheelSmooth, dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY, left = A.on && Math.sign(A.total - A.done) === Math.sign(dy) ? A.total - A.done : 0;
     const max = t.scrollHeight - t.clientHeight, want = Math.max(-t.scrollTop, Math.min(max - t.scrollTop, left + dy)); // 不超過頂 / 底
     if (!want) return; // 已經到邊:照原生(什麼都不動)
-    e.preventDefault();
-    A.total = want; A.done = 0; A.t0 = performance.now();
+    e.preventDefault(); A.total = want; A.done = 0; A.t0 = performance.now();
     if (!A.on) { A.on = true; requestAnimationFrame(tlGlide); }
   }
   function tlGlide(now) {
