@@ -22,12 +22,14 @@ on:
     paths:
       - "crates/aib-cloud-host/**"
       - "crates/aib-cloud/**"
+      - "crates/aib-login-ticket/**"
       - ".github/workflows/cloud-host.yml"
       - "Cargo.lock"
   pull_request:
     paths:
       - "crates/aib-cloud-host/**"
       - "crates/aib-cloud/**"
+      - "crates/aib-login-ticket/**"
       - ".github/workflows/cloud-host.yml"
       - "Cargo.lock"
 permissions:
@@ -94,8 +96,16 @@ jobs:
           if ! { sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools >/dev/null; }; then
             echo "::warning::musl-tools not installed (apt failed); building with rustc's self-contained musl"
           fi
-      - name: test (host crate, native)
-        run: cargo test -p aib-cloud-host --locked
+      - name: test (host crate and the ticket crate the gate is built with, native)
+        run: cargo test -p aib-cloud-host -p aib-login-ticket --locked
+      # slice 3 (c2f0b N2 on f9d6a7de83): the test kit (test owners, the deterministic ML-DSA signer)
+      # is a dev-dependency feature only; the binaries built below must not carry it
+      - name: the release build has no test kit
+        run: |
+          n=$(cargo tree --locked -p aib-cloud-host -e normal,features --target "$TARGET" | grep -c 'aib-login-ticket feature "testkit"' || true)
+          [ "$n" = 0 ] || { echo "::error::aib-login-ticket's testkit feature is on in a normal build ($n)"; exit 1; }
+          n=$(cargo tree --locked -p aib-cloud-host -e normal,dev,features --target "$TARGET" | grep -c 'aib-login-ticket feature "testkit"' || true)
+          [ "$n" -ge 1 ] || { echo "::error::the check above reads nothing: the dev build should show testkit ($n)"; exit 1; }
       # ebab8 12-05 00:27 (#925 Linux face, choice B): aib-cloud's own tests on Linux too; its shield /
       # health code reaches the host through aib-cloud-host, and macOS alone ran them before
       - name: test (aib-cloud, native)
@@ -219,8 +229,8 @@ jobs:
       # ebab8 12-05 21:11 (login gate install, choice A): the root login gate the same build made
       # (aib-cloud-host's ez2-login-gate bin), checked as the host program is (static, no build
       # machine path), run once with --self-test (no keys or host file on a runner: rc 1, and all
-      # five lines printed), in its own artifact with its own SHA256SUMS: dist/ stays what the
-      # release and self-update read
+      # five lines printed), in its own artifact with its own SHA256SUMS; the draft job (H5) adds it
+      # and its line to the release's one SHA256SUMS
       - name: login gate (static, no build path, --self-test)
         run: |
           lg="target/$TARGET/release/ez2-login-gate"
@@ -298,10 +308,25 @@ jobs:
         with:
           name: aib-cloud-host-${{ env.TARGET }}
           path: dist
+      # H5 (PLAN-ga-scope-b r4, 08de5 12-06): the root login gate goes into the same release, so a
+      # host order takes it from a release that stays, not from a 14-day artifact. One SHA256SUMS
+      # with two lines: self-update looks its own name up (update.rs expected_sum, one line per name)
+      - uses: actions/download-artifact@v4
+        with:
+          name: ez2-login-gate-${{ env.TARGET }}
+          path: lgd
       - name: check what was built
         run: |
           cd dist && ls -l
           [ "$(ls aib-cloud-host-* | wc -l)" -eq 1 ] || { echo "::error::expected exactly one binary in dist"; exit 1; }
+          sha256sum -c SHA256SUMS
+          cd ../lgd && ls -l
+          [ "$(ls ez2-login-gate-* | wc -l)" -eq 1 ] || { echo "::error::expected exactly one login gate in lgd"; exit 1; }
+          [ -f "ez2-login-gate-${VERSION}-${TARGET}" ] || { echo "::error::login gate is not named ez2-login-gate-${VERSION}-${TARGET}"; exit 1; }
+          sha256sum -c SHA256SUMS
+          cd .. && cp -p "lgd/ez2-login-gate-${VERSION}-${TARGET}" dist/ && cat lgd/SHA256SUMS >> dist/SHA256SUMS
+          cd dist && cat SHA256SUMS
+          [ "$(grep -c . SHA256SUMS)" = 2 ] || { echo "::error::dist/SHA256SUMS should have 2 lines"; exit 1; }
           sha256sum -c SHA256SUMS
       - name: create a draft pre-release (not public; refuses to touch an existing release)
         id: mk
@@ -316,7 +341,7 @@ jobs:
           notes="docs/cloud-host/CLOUD-HOST-RELEASE-NOTES-${VERSION}.md"
           [ -f "$notes" ] || { echo "::error::$notes is missing"; exit 1; }
           gh release create "$TAG" --draft --prerelease --latest=false --verify-tag \
-            --title "aib-cloud-host $VERSION" --notes-file "$notes" dist/aib-cloud-host-* dist/SHA256SUMS
+            --title "aib-cloud-host $VERSION" --notes-file "$notes" dist/aib-cloud-host-* dist/ez2-login-gate-* dist/SHA256SUMS
           # the releases list is eventually consistent (aibd-release 11-09 run 42573353508):retry only while empty
           ids=""
           for try in 1 2 3 4 5 6; do
@@ -328,7 +353,7 @@ jobs:
           done
           [ "$(printf '%s\n' "$ids" | grep -c .)" = 1 ] || { echo "::error::expected exactly one draft for $TAG, got: '$ids'"; exit 1; }
           got=$(gh api "repos/$GH_REPO/releases/$ids" --jq '"draft=\(.draft) tag=\(.tag_name) assets=\(.assets | length)"')
-          want="draft=true tag=$TAG assets=2"
+          want="draft=true tag=$TAG assets=3"
           [ "$got" = "$want" ] || { echo "::error::release $ids reads back as '$got', want '$want'"; exit 1; }
           echo "draft release id: $ids ($got)"
           echo "release_id=$ids" >> "$GITHUB_OUTPUT"
@@ -351,17 +376,20 @@ jobs:
         run: |
           [ -n "$RID" ] || { echo "::error::draft job gave no release id"; exit 1; }
           NAME="aib-cloud-host-${VERSION}-${TARGET}"
+          LGNAME="ez2-login-gate-${VERSION}-${TARGET}"
           mkdir v && cd v
           gh api "repos/$GH_REPO/releases/$RID" --jq '"draft=\(.draft) assets=\(.assets | length)"'
-          for want in "$NAME" SHA256SUMS; do
+          for want in "$NAME" "$LGNAME" SHA256SUMS; do
             aid=$(gh api "repos/$GH_REPO/releases/$RID/assets?per_page=100" --jq '.[] | [.id, .name] | @tsv' \
                     | awk -F'\t' -v n="$want" '$2 == n {print $1}')
             [ "$(printf '%s\n' "$aid" | grep -c .)" = 1 ] || { echo "::error::asset $want: expected one, got '$aid'"; exit 1; }
             gh api -H "Accept: application/octet-stream" "repos/$GH_REPO/releases/assets/$aid" > "$want"
             ls -l "$want"
           done
+          [ "$(grep -c . SHA256SUMS)" = 2 ] || { echo "::error::SHA256SUMS should have 2 lines"; exit 1; }
           sha256sum -c SHA256SUMS
           echo "NAME=$NAME" >> "$GITHUB_ENV"
+          echo "LGNAME=$LGNAME" >> "$GITHUB_ENV"
       - name: run what was uploaded (no token in this step)
         run: |
           cd v
@@ -374,6 +402,16 @@ jobs:
           "./$NAME" self-update "$VERSION" --dest "$PWD/inst/aib-cloud-host" --base-url "file://$PWD" | tee su.txt
           cmp -s "$NAME" inst/aib-cloud-host || { echo "::error::self-update installed a different file"; exit 1; }
           inst/aib-cloud-host --version
+      - name: run the login gate that was uploaded (no token in this step)
+        run: |
+          cd v
+          chmod +x "$LGNAME"
+          rc=0; "./$LGNAME" --self-test > st.txt 2>&1 || rc=$?
+          cat st.txt
+          [ "$rc" = 1 ] || { echo "::error::--self-test with no keys exited $rc, want 1"; exit 1; }
+          grep -qx "keys UNUSABLE" st.txt || { echo "::error::--self-test did not say keys UNUSABLE"; exit 1; }
+          rc=0; "./$LGNAME" --bogus > ba.txt 2>&1 || rc=$?
+          [ "$rc" = 2 ] || { echo "::error::an unknown argument exited $rc, want 2"; cat ba.txt; exit 1; }
 
   publish:
     needs: [meta, draft, verify]      # verify green, or this never runs and the draft stays private

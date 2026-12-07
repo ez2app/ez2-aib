@@ -131,6 +131,8 @@ async fn a_test_code_becomes_a_card_only_with_the_owners_fingerprint() {
     let card = json!({"id": "z_00112233445566aa", "kind": "ez2", "code": "00112233", "customer": "jiangneng", "role": "owner", "expires_at": 2_109_081_600u64, "state": "no_endpoint"});
     assert_eq!(r.json["host"], card, "reason: card_fields");
     let r = act(&d, &cred, json!({"type": "ez2_host_list"})).await;
+    // H6 甲 (7db6f39259): the list also carries the card's group; no plan answer read yet here
+    let card = json!({"group": {"key": "jiangneng", "name": null, "name_state": "unread"}, "id": "z_00112233445566aa", "kind": "ez2", "code": "00112233", "customer": "jiangneng", "role": "owner", "expires_at": 2_109_081_600u64, "state": "no_endpoint"});
     assert_eq!(r.json["hosts"], json!([card]), "reason: listed");
     // DECISION-council-ez2scope 0b: the page draws the card's buttons from aibd's table
     assert_eq!(

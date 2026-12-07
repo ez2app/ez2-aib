@@ -32,6 +32,7 @@
 #![cfg(unix)]
 
 pub mod auth;
+pub mod cap;
 pub mod nonces;
 pub mod params;
 pub mod prepare;

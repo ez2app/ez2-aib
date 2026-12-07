@@ -1,6 +1,6 @@
 //! The one place that names the ML-DSA library (ebab8 12-05 15:59: the repo uses one ML-DSA
 //! implementation, the choice is still open; changing it touches this file only).
-//! [`login_ticket`](crate::login_ticket) sees a public key, a `verify` and, in tests, a signer.
+//! The ticket code ([`crate`]) sees a public key, a `verify` and, in tests, a signer.
 //!
 //! ML-DSA-65 (FIPS 204), pure signing mode with a context string. Sizes: public key
 //! [`PUBLIC_LEN`], signature [`SIGNATURE_LEN`].
@@ -34,11 +34,45 @@ impl PublicKey {
     }
 }
 
+/// The issuing side's key (aibd `ctl login-key init`, slice 3 commit 2), made from its 32-byte
+/// seed (FIPS 204 ξ): the seed is all aibd keeps. Signing comes with the ticket (commit 3).
+pub struct SigningKey(ml_dsa::ExpandedSigningKey<MlDsa65>);
+
+impl SigningKey {
+    /// Bytes of the seed a key is made from.
+    pub const SEED_LEN: usize = 32;
+
+    pub fn from_seed(seed: &[u8; Self::SEED_LEN]) -> Self {
+        Self(ml_dsa::ExpandedSigningKey::<MlDsa65>::from_seed(
+            &ml_dsa::Seed::from(*seed),
+        ))
+    }
+
+    /// The public key, [`PUBLIC_LEN`] bytes: what the host's `mldsa65` key file carries.
+    pub fn public_bytes(&self) -> Vec<u8> {
+        self.0.verifying_key().encode().as_slice().to_vec()
+    }
+
+    /// ML-DSA.Sign (FIPS 204 Algorithm 2, pure mode) of `message` with `context`, `rnd` the 32
+    /// bytes the caller drew (this crate does no I/O). Hedged when `rnd` is random (c2f0b 07:40:
+    /// a real ticket is always signed so); all zeros is the standard's deterministic variant, for
+    /// fixtures and tests only. `None`: a context longer than 255 bytes.
+    pub fn sign(&self, message: &[u8], context: &[u8], rnd: &[u8; 32]) -> Option<Vec<u8>> {
+        let len = u8::try_from(context.len()).ok()?;
+        // M' = 0 || |ctx| || ctx || M (Algorithm 2 line 10)
+        let sig = self
+            .0
+            .sign_internal(&[&[0, len], context, message], &(*rnd).into());
+        Some(sig.encode().as_slice().to_vec())
+    }
+}
+
 /// Test signer: a key from a 32-byte seed, deterministic signatures.
-#[cfg(test)]
+#[cfg(any(test, feature = "testkit"))]
 pub struct TestSigner(ml_dsa::ExpandedSigningKey<MlDsa65>);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testkit"))]
+#[allow(clippy::unwrap_used)] // test support only: was cfg(test), where clippy allows unwrap
 impl TestSigner {
     pub fn from_seed(seed: [u8; 32]) -> Self {
         Self(ml_dsa::ExpandedSigningKey::<MlDsa65>::from_seed(
@@ -75,9 +109,73 @@ mod tests {
             .collect()
     }
 
+    /// The issuing key made from a seed is the test signer's key from the same seed.
+    #[test]
+    fn a_signing_key_from_a_seed_has_the_test_signers_public_key() {
+        let seed = [9u8; SigningKey::SEED_LEN];
+        let k = SigningKey::from_seed(&seed);
+        assert_eq!(k.public_bytes().len(), PUBLIC_LEN, "reason: public_len");
+        assert_eq!(
+            k.public_bytes(),
+            TestSigner::from_seed(seed).public_bytes(),
+            "reason: same_seed_same_key"
+        );
+        assert!(
+            PublicKey::from_bytes(&k.public_bytes()).is_some(),
+            "reason: decodes"
+        );
+        assert_ne!(
+            SigningKey::from_seed(&[8u8; SigningKey::SEED_LEN]).public_bytes(),
+            k.public_bytes(),
+            "reason: another_seed_another_key"
+        );
+    }
+
+    /// All-zero rnd is the standard's deterministic variant: the same bytes the library's own
+    /// sign_deterministic gives, so M' is put together as FIPS 204 says.
+    #[test]
+    fn signing_with_zero_rnd_is_the_deterministic_variant() {
+        let seed = [11u8; SigningKey::SEED_LEN];
+        let ours = SigningKey::from_seed(&seed)
+            .sign(b"text", b"ctx", &[0u8; 32])
+            .unwrap();
+        assert_eq!(
+            ours,
+            TestSigner::from_seed(seed).sign(b"text", b"ctx"),
+            "reason: zero_rnd_is_deterministic"
+        );
+        assert_eq!(ours.len(), SIGNATURE_LEN, "reason: signature_len");
+    }
+
+    /// A hedged signature (random rnd) differs each time and still verifies.
+    #[test]
+    fn a_hedged_signature_differs_and_verifies() {
+        let k = SigningKey::from_seed(&[12u8; SigningKey::SEED_LEN]);
+        let public = PublicKey::from_bytes(&k.public_bytes()).unwrap();
+        let a = k.sign(b"text", b"ctx", &[1u8; 32]).unwrap();
+        let b = k.sign(b"text", b"ctx", &[2u8; 32]).unwrap();
+        assert_ne!(a, b, "reason: hedged_differs");
+        assert!(
+            public.verify(b"text", b"ctx", &a),
+            "reason: hedged_a_verifies"
+        );
+        assert!(
+            public.verify(b"text", b"ctx", &b),
+            "reason: hedged_b_verifies"
+        );
+        assert!(
+            !public.verify(b"text", b"other", &a),
+            "reason: context_bound"
+        );
+        assert!(
+            k.sign(b"t", &[0u8; 256], &[0u8; 32]).is_none(),
+            "reason: long_context"
+        );
+    }
+
     #[test]
     fn nist_acvp_sigver_vectors_give_nists_answers() {
-        let file = include_str!("../fixtures/login-gate/acvp-mldsa65-sigver.txt");
+        let file = include_str!("../fixtures/acvp-mldsa65-sigver.txt");
         let mut seen = Vec::new();
         for line in file.lines().filter(|l| !l.starts_with('#')) {
             let f: Vec<&str> = line.split(' ').collect();
@@ -155,6 +253,8 @@ mod tests {
     }
 
     /// A third implementation (AWS-LC), which signs and verifies with an empty context only.
+    /// Unix only, as its dev-dependency is (it builds C); before slice 3 the whole module was unix-only.
+    #[cfg(unix)]
     #[test]
     fn a_third_implementation_agrees_with_an_empty_context() {
         use aws_lc_rs::signature::{
