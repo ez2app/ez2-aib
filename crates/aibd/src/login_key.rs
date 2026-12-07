@@ -122,6 +122,37 @@ mod tests {
         );
     }
 
+    /// Run only as the child of [`login_key_modes_hold_under_umask_077`]: the umask is the whole
+    /// process's, so it is set in a process of its own, never in the threaded test run.
+    #[test]
+    #[ignore = "run only as the child of the umask test"]
+    fn login_key_umask_child() {
+        login_key_file_is_0600();
+    }
+
+    /// #940 rust macOS on mini-ez2aib (launchd `Umask` 63): `mode(0o644)` alone gave 0600.
+    #[test]
+    fn login_key_modes_hold_under_umask_077() {
+        let exe = std::env::current_exe().unwrap();
+        // the test binary's path goes as an argument ($1), never into the shell text
+        let out = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "umask 077 && exec \"$1\" --exact login_key::tests::login_key_umask_child --ignored --nocapture",
+                "sh",
+            ])
+            .arg(&exe)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(said.contains("1 passed"), "reason: child_ran {said}");
+        assert!(
+            out.status.success(),
+            "reason: modes_under_umask_077 {said}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
     #[test]
     fn login_key_init_refuses_when_a_key_is_there() {
         let t = tempfile::tempdir().unwrap();
