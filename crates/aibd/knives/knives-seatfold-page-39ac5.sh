@@ -29,7 +29,7 @@ kf ws.js '    if (!open) return `<div class="msg out fold" data-mkey="${esc(key)
 kf ws.js "(LG != null ? LG : (LG = " "(null != null ? LG : (LG = "
 # F11 全部列都先產生 HTML(不等 tlCap 切)
 kf ws.js "    return rows.map((r) => (r.mk ? () => r.mk(" "    return rows.map((r) => (r.mk ? r.mk("
-# F12 點開收起的卡不重畫(看不到全文)
+# F12 點開收起的卡不重畫(看不到全文):先紅在 dead_button;拿掉那條檢查也紅在 sf_lazy_open_renders_full(aeb5c REVIEW-seatfold-cc6ac6aebb L1)
 kf ws.js "        if (open && mEl.dataset.lazy) render();" ""
 # 頭像的品牌圖只放一份(39ac5 12-08,aeb5c REVIEW-seatfold-8f79bf0e67 L1:1000 則頁面 465 KB)
 # F13 每張卡照舊帶整段 data: 圖
@@ -40,3 +40,5 @@ kf ws.js "    if (lgBgReady.ok !== undefined) return lgBgReady.ok;" ""
 kf ws.js "(lgBgReady() ? String(h).replace(" "(true ? String(h).replace("
 # F16 背景沒有照 <img> 的留白與置中(頭像變大、偏)
 kf ws.css "background-origin:content-box;background-clip:content-box}" "}"
+# F17 收起的卡把全文塞進預覽那一行(不截 120 字;aeb5c REVIEW-seatfold-cc6ac6aebb N1)
+kf ws.js ".trim().slice(0, 120))}</span>\`}<span class=\"msg-tm\">" ".trim())}</span>\`}<span class=\"msg-tm\">"
