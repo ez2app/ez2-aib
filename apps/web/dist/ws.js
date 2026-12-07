@@ -8651,6 +8651,26 @@
     if (k) { d.scrollTop = k.top; const f = k.fk && d.querySelector(k.fk); if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } if (k.sel) try { f.setSelectionRange(k.sel[0], k.sel[1]); } catch (e) { /* 按鈕沒有選取 */ } } }
     const A = S.add; if (A && A.reveal) { const r = d.querySelector('.aprow.open') || d.querySelector('.apsubs'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' }); A.reveal = null; }
   }
+  // fc7f9 12-07(Andy 13:1x「我向下拉，畫面會一直向上跳回」):render 每次整頁 innerHTML 重建,區內捲軸會歸 0、
+  // 把焦點還給輸入框的 focus() 也會把整頁捲回那個框 ⇒ 重畫前記下每個捲動區的位置、畫完還原;還焦點一律不捲動。
+  // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
+  // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.updlg', '.db'];
+  const SC_SELF = ['.tl', '.adlg'];
+  function scKeep(root) {
+    const out = [];
+    if (!root || !root.querySelectorAll) return out;
+    for (const q of SC_KEEP) {
+      const xs = root.querySelectorAll(q);
+      for (let i = 0; i < xs.length; i++) { const x = xs[i]; if (x.scrollTop || x.scrollLeft) out.push([q, i, x.scrollTop, x.scrollLeft]); }
+    }
+    return out;
+  }
+  function scRestore(root, k) {
+    if (!root || !root.querySelectorAll || !k) return;
+    for (const [q, i, t, l] of k) { const x = root.querySelectorAll(q)[i]; if (x) { x.scrollTop = t; x.scrollLeft = l; } }
+  }
+  function focusStay(x) { if (!x) return; try { x.focus({ preventScroll: true }); } catch (e) { x.focus(); } }
   // S1b 5:模式對照表(示意 cmpTable):每種模式能做什麼,選中那一欄整欄亮、表頭可以點來選
   const AP_PERMS = [['chat', '對話、叫別席'], ['code', '寫程式'], ['own', '讀寫自己資料夾的檔'], ['cmd', '跑名單內的指令'], ['persona', '寫回人格'], ['brain', '更新第二大腦'], ['any', '讀寫資料夾外的檔'], ['anycmd', '跑任何指令'], ['net', '自己連外網⁶'], ['push', '推送 / 開 PR'], ['host', '連主機']];
   const AP_LEVEL = { host: { chat: 1, host: 1, persona: 'p' }, safe: { chat: 1, persona: 'p', net: 'n' }, work: { chat: 1, code: 1, own: 1, cmd: 1, persona: 'p', brain: 't', net: 'n' }, dgrs: { chat: 1, code: 1, own: 1, cmd: 1, persona: 'p', brain: 1, any: 1, anycmd: 1, net: 1, push: 1 } };
@@ -11720,6 +11740,7 @@
     }
     pairShown = '';
     const apK = apKeep(el); // S1b 2
+    const scK = scKeep(el); // fc7f9 12-07:區內捲軸重畫後還原
     const keepScroll = (() => { const t = document.getElementById('tl'); return t ? { top: t.scrollTop, atEnd: t.scrollTop + t.clientHeight >= t.scrollHeight - 30 } : null; })();
     const inp = document.getElementById('inp');
     const focus = inp && document.activeElement === inp ? { a: inp.selectionStart, b: inp.selectionEnd } : null;
@@ -11774,17 +11795,18 @@
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;
     const t = document.getElementById('tl');
     if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? t.scrollHeight : keepScroll.top;
-    apRestore(el, apK); // S1b 2:加夥伴視窗停在原地
+    apRestore(el, apK); // S1b 2
+    scRestore(el, scK); // fc7f9 12-07:加夥伴視窗停在原地
     if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); } // 開頁播一輪(不能播就算了,下次回到前景再看時間)
     heatMount(); // 即時熱度:常駐節點放回位子
     ctPaint(el);
-    if (dwf) { const di = document.querySelector('[data-drvwhy]'); if (di) { di.focus(); try { di.setSelectionRange(dwf.a, dwf.b); } catch (e) { /* 舊瀏覽器 */ } } }
-    if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { ri.focus(); try { ri.setSelectionRange(arf.a, arf.b); } catch (e) { /* 不給設就算了 */ } } }
-    if (ezf) { const zi = document.querySelector('[data-ezf]'); if (zi) { zi.focus(); try { zi.setSelectionRange(ezf.a, ezf.b); } catch (e) { /* 不給設就算了 */ } } }
-    if (ghf) { const gi = document.querySelector('[data-ghnum]'); if (gi) { gi.focus(); try { gi.setSelectionRange(ghf.a, ghf.b); } catch (e) { /* 數字框不給設 */ } } }
-    if (focus) { const i = document.getElementById('inp'); if (i) { i.focus(); i.setSelectionRange(focus.a, focus.b); } }
-    if (sqF) { const i = document.getElementById('sq'); if (i) { i.focus(); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
-    if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card); if (i) { i.focus(); i.setSelectionRange(ansF.a, ansF.a); } }
+    if (dwf) { const di = document.querySelector('[data-drvwhy]'); if (di) { focusStay(di); try { di.setSelectionRange(dwf.a, dwf.b); } catch (e) { /* 舊瀏覽器 */ } } }
+    if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { focusStay(ri); try { ri.setSelectionRange(arf.a, arf.b); } catch (e) { /* 不給設就算了 */ } } }
+    if (ezf) { const zi = document.querySelector('[data-ezf]'); if (zi) { focusStay(zi); try { zi.setSelectionRange(ezf.a, ezf.b); } catch (e) { /* 不給設就算了 */ } } }
+    if (ghf) { const gi = document.querySelector('[data-ghnum]'); if (gi) { focusStay(gi); try { gi.setSelectionRange(ghf.a, ghf.b); } catch (e) { /* 數字框不給設 */ } } }
+    if (focus) { const i = document.getElementById('inp'); if (i) { focusStay(i); i.setSelectionRange(focus.a, focus.b); } }
+    if (sqF) { const i = document.getElementById('sq'); if (i) { focusStay(i); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
+    if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card); if (i) { focusStay(i); i.setSelectionRange(ansF.a, ansF.a); } }
   }
 
   // ---------- 動作 ----------
