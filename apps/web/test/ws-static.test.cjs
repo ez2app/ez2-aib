@@ -6428,7 +6428,7 @@ const shortcutChecks = (async () => {
   vm.createContext(sb);
   vm.runInContext(`const esc = (x) => String(x); const lastSession = () => ({ id: 's1' }); const tfs = () => 'T'; const fullT = () => 'F'; const wkHtml = () => '<wk>'; const resText = () => '';
     const copyBtn = (k, t) => { calls.push(['copy', k, t]); return '<cp>'; }; const favBtn = (k, t, from, at, ref) => { calls.push(['fav', k, t, from, ref && ref.seat_id]); return '<fv>'; };
-    ${fnSrc('outItems')}${fnSrc('saidRows')} this.outItems = outItems; this.saidRows = saidRows;`, sb);
+    ${fnSrc('lineJ')}${fnSrc('outItems')}${fnSrc('saidRows')} this.outItems = outItems; this.saidRows = saidRows;`, sb);
   sb.S.out.s1 = { items: [
     { type: 'session.output', sequence: 7, occurred_at: 'a', payload: { line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '第一段\n全文' }, { type: 'tool_use', id: 'x' }, { type: 'text', text: '第二段' }] } }) } },
     { type: 'session.output', sequence: 8, occurred_at: 'b', payload: { line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '   ' }] } }) } },
@@ -6792,5 +6792,25 @@ const shortcutChecks = (async () => {
   ok(ws.includes("    try { pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }") && ws.includes("${evBlkCtrl('dq', true)}${typeof pnBtn === 'function' ? pnBtn() : ''}</div>") && ws.includes("    if (x.closest('[data-pnask]')) { pnAsk(); return; }") && ws.includes("pnPerm() === 'default' ?") && ws.includes("tag: 'aib-pn-' + x.key"), 'reason: pn_not_wired');
   ok((ws.match(/(?<!function )pnAsk\(\)/g) || []).length === 1, 'reason: pn_asks_without_click');
   ok(ws.includes("&& !rd && !(typeof pnBtn === 'function' && pnBtn())) return '';"), 'reason: pn_button_hidden_when_nothing_waits');
+}
+// 9ad07 12-07 閒置空轉(39ac5,PERF-idle-cpu r2):輸出一行只解析一次;turnOf / outItems / workTools / runStream 都走 lineJ
+{
+  ok((ws.match(/JSON\.parse\(p\.line\)/g) || []).length === 1, 'reason: linej_bypassed');
+  ok((ws.match(/(?<!function )lineJ\(it, p\)/g) || []).length === 5, 'reason: linej_call_sites ' + (ws.match(/(?<!function )lineJ\(it, p\)/g) || []).length);
+  const fs1 = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
+  let parsed = 0; const J = { parse: (s) => { parsed++; return JSON.parse(s); }, stringify: JSON.stringify };
+  const lx = vm.createContext({ JSON: J });
+  vm.runInContext(fs1('lineJ') + 'this.lineJ = lineJ;', lx);
+  const it = { payload: { line: '{"type":"assistant"}' } };
+  ok(lx.lineJ(it, it.payload).type === 'assistant' && lx.lineJ(it, it.payload).type === 'assistant' && parsed === 1, 'reason: linej_parses_twice ' + parsed);
+  const bad = { payload: { line: 'not json' } };
+  ok(lx.lineJ(bad, bad.payload) === null && lx.lineJ(bad, bad.payload) === null && parsed === 2, 'reason: linej_bad_line_reparsed ' + parsed);
+  // turnOf 連算兩次:第二次一行都不再解析(以前每次 4000 行全部重來)
+  const items = []; for (let i = 0; i < 4000; i++) items.push({ type: 'session.output', occurred_at: new Date(1e12 + i * 1000).toISOString(), payload: { line: i % 50 === 49 ? '{"type":"result","duration_ms":5,"num_turns":1}' : '{"type":"assistant","message":{"content":[{"type":"text","text":"x' + i + '"}]}}' } });
+  const tx = vm.createContext({ JSON: J, S: { out: { s1: { items } } }, lastSession: () => ({ id: 's1', state: 'running' }), Date });
+  vm.runInContext(fs1('lineJ') + fs1('turnOf') + 'this.turnOf = turnOf;', tx);
+  parsed = 0; const t1 = tx.turnOf('a'); const p1 = parsed; const t2 = tx.turnOf('a');
+  ok(p1 === 4000 && parsed === 4000, 'reason: linej_turn_reparses ' + p1 + '/' + parsed);
+  ok(JSON.stringify(t1) === JSON.stringify(t2) && t1 && t1.last, 'reason: linej_turn_changed');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

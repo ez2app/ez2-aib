@@ -5059,7 +5059,7 @@
     let start = null, last = null;
     for (const it of o.items) {
       const p = it.payload || {}; if (it.type !== 'session.output' || typeof p.line !== 'string' || p.stream === 'stderr') continue;
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      let j = lineJ(it, p);
       if (j && j.type === 'result') { last = { at: it.occurred_at, ms: Number(j.duration_ms) || (start ? Date.parse(it.occurred_at) - Date.parse(start) : 0), turns: Number(j.num_turns) || 0, err: !!j.is_error }; start = null; continue; }
       // 519d0 06:45 第 4 點(pv5、6f1cb chat-reply.png):回完話 Stop hook 的 system 行、rate_limit_event 也是輸出,
       // 以前會把「在想…」重新點亮。只認模型自己說話的行開始一回合(同 aibd turns.rs says)
@@ -5089,6 +5089,13 @@
   // ebab8 11-29 06:06(n=61 實測 Antigravity 429):回合出錯是供應商帳號額度用完時,aibd 在 result 行給固定字詞 why;頁面寫白話 + 官方頁鈕,程式印的原始行收進可展開的細節
   const TURN_WHY = { provider_quota: (nm) => nm + ' 帳號額度用完了(供應商回報);等重算或到官方頁處理' };
   function turnWhy(w, nm) { return typeof w === 'string' && Object.prototype.hasOwnProperty.call(TURN_WHY, w) ? TURN_WHY[w](nm) : ''; }
+  // 9ad07 12-07 閒置空轉(PERF-idle-cpu r2):輸出一行只解析一次,結果記在那一行上(_j;null = 不是 JSON)。
+  // 以前 turnOf / workTools / runStream 每輪把每席最多 4000 行從頭 JSON.parse,真席每席 4–12 MB ⇒ 分頁一直燒。
+  // 呼叫端只讀 j、不改它(改了會帶到下一輪)
+  function lineJ(it, p) {
+    if (it._j === undefined) { let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; } it._j = j; }
+    return it._j;
+  }
   function outItems(seatId) {
     const se = lastSession(seatId);
     const o = se && S.out[se.id || se.session_id];
@@ -5099,7 +5106,7 @@
     const RES = new Map();
     for (const it of o.items) {
       const p = it.payload || {}; if (it.type !== 'session.output' || typeof p.line !== 'string' || p.line.indexOf('tool_result') < 0) continue;
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      let j = lineJ(it, p);
       if (j && j.type === 'user' && j.message && Array.isArray(j.message.content)) for (const c of j.message.content) if (c && c.type === 'tool_result' && c.tool_use_id) RES.set(c.tool_use_id, { text: resText(c), err: !!c.is_error });
     }
     for (const it of o.items) {
@@ -5108,7 +5115,7 @@
       if (it.type !== 'session.output' || typeof p.line !== 'string') continue;
       if (p.stream === 'stderr') { if (p.line.trim()) { errAt.push(rows.length); rows.push({ t: it.occurred_at, h: `<div class="wk err"><span>${esc(p.line.slice(0, 300))}</span><span>stderr</span></div>` }); } continue; }
       let j = null;
-      try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      j = lineJ(it, p);
       if (!j || typeof j !== 'object') { if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
       if (j.type === 'system' && j.subtype === 'init') { errAt = []; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
@@ -5271,7 +5278,7 @@
       const p = it.payload || {}, t = String(it.occurred_at || '');
       if (it.type !== 'session.output' || typeof p.line !== 'string' || p.stream === 'stderr' || t <= from || (to && t > to)) continue;
       if (p.line.indexOf('tool_') < 0) continue;
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { continue; }
+      const j = lineJ(it, p); if (j === null) continue;
       const C = j && j.message && Array.isArray(j.message.content) ? j.message.content : [];
       for (const c of C) {
         if (j.type === 'assistant' && c && c.type === 'tool_use') uses.push(c);
@@ -5379,7 +5386,7 @@
         }
         continue;
       }
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      let j = lineJ(it, p);
       if (!j) {
         const s = p.line.trim();
         if (s) {
