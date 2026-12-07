@@ -6781,6 +6781,13 @@ const shortcutChecks = (async () => {
     })());
     // loadCore 與背景輕拉寫 S 的是同一段
     ok(ws.includes('        inboxTake(ib);\n') && ws.includes("        if (slotsR || (res[4] && res[4].status === 'fulfilled')) slotsTake(slotsR);"), 'reason: pn_bg_take_split'); }
+  // 9ad07 預覽 4 第 3 顆:右欄頁快取鍵看卡號集合 ⇒ 一件換一件(件數不變)鍵要變 ⇔ 同一批卡換順序、別類的卡變了,鍵不變
+  { const S = { aslots: [{ card_id: 'a', level: 1 }, { card_id: 'z', level: 2 }] }, kx = vm.createContext({ S, slotCount: () => 1 });
+    vm.runInContext(ws.slice(ws.indexOf('  function slotIdsKey(k) {'), ws.indexOf('  async function evFetch(k, page) {')) + '\nthis.evKey = evKey;', kx);
+    const k0 = kx.evKey(1, 1);
+    S.aslots = [{ card_id: 'b', level: 1 }, { card_id: 'z', level: 2 }]; ok(kx.evKey(1, 1) !== k0, 'reason: pn_evkey_swap');
+    S.aslots = [{ card_id: 'b', level: 1 }, { card_id: 'c', slot: 1 }]; const k1 = kx.evKey(1, 1); S.aslots = [{ card_id: 'c', slot: 1 }, { card_id: 'b', level: 1 }]; ok(kx.evKey(1, 1) === k1, 'reason: pn_evkey_order');
+    S.aslots = [{ card_id: 'a', level: 1 }, { card_id: 'y', level: 2 }]; ok(kx.evKey(1, 1) === k0, 'reason: pn_evkey_other_slot'); }
   // 接線:render 叫 pnTick;沒權限的鈕只在 default 時出、按了才問;tag 不帶字
   ok(ws.includes("    try { pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }") && ws.includes("${evBlkCtrl('dq', true)}${typeof pnBtn === 'function' ? pnBtn() : ''}</div>") && ws.includes("    if (x.closest('[data-pnask]')) { pnAsk(); return; }") && ws.includes("pnPerm() === 'default' ?") && ws.includes("tag: 'aib-pn-' + x.key"), 'reason: pn_not_wired');
   ok((ws.match(/(?<!function )pnAsk\(\)/g) || []).length === 1, 'reason: pn_asks_without_click');
