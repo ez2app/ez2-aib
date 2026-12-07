@@ -6640,8 +6640,10 @@
   // 同一件只跳一次(開頁時已在的不跳);每小時最多 6 則;沒權限不自己問,「等你決定」框頂給一顆「開啟通知」鈕(真人按了才問)。
   const PN_MAX = 6, PN_WIN = 3600000;
   const pnSt = { cnt: {}, seen: new Set(), sent: [] };
-  const pnName = (id) => { const s = id ? seatById(id) : null; return String(s ? seatName(s) : id || '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').slice(0, 24); };
-  const pnText = (x) => (x.seat ? pnName(x.seat) + ' ' : '') + (x.kind === 'u' ? (x.seat ? '有急件,打開 AIB 看' : '有一件急件,打開 AIB 看') : (x.seat ? '要你決定,打開 AIB 看' : '有一件要你決定,打開 AIB 看'));
+  // 席名去掉控制 / 換行 / 看不見 / 改方向的字(afb95 REVIEW-pagenotify L1);找不到這一席 ⇒ 空(不拿卡上的字串當席名)
+  const PN_BAD = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
+  const pnName = (id) => { const s = id ? seatById(id) : null; return s ? String(seatName(s)).replace(PN_BAD, '').trim().slice(0, 24) : ''; };
+  const pnText = (x) => { const n = pnName(x.seat), u = x.kind === 'u'; return n ? n + (u ? ' 有急件,打開 AIB 看' : ' 要你決定,打開 AIB 看') : (u ? '有一件急件,打開 AIB 看' : '有一件要你決定,打開 AIB 看'); };
   // 純函式(刀與測試直接叫):src = { d|u: { ready, count, items: [{ key, seat }] } };回要跳的 [{ kind, key, seat }],st 就地改
   function pnPlan(st, src, now, hidden, granted) {
     const out = [];
@@ -6650,16 +6652,15 @@
       const v = src[k]; if (!v || !v.ready) continue;
       const c = Math.max(0, Number(v.count) || 0), items = (v.items || []).filter((x) => x && x.key);
       if (st.cnt[k] === undefined) { st.cnt[k] = c; for (const x of items) st.seen.add(k + ':' + x.key); continue; } // 第一次讀到 = 基準,不跳
-      if (c > st.cnt[k]) {
-        let fresh = items.filter((x) => !st.seen.has(k + ':' + x.key));
-        if (!fresh.length && items.length < c) fresh = [{ key: '#' + c, seat: '' }]; // 件數多了、這一頁列不全看不到是哪件 ⇒ 不帶席名
-        for (const x of fresh) {
-          const key = k + ':' + x.key;
-          st.seen.add(key);
-          if (hidden && granted && st.sent.length < PN_MAX) { st.sent.push(now); out.push({ kind: k, key, seat: x.seat || '' }); }
-        }
-      } else for (const x of items) st.seen.add(k + ':' + x.key);
-      if (c < st.cnt[k]) for (const key of [...st.seen]) if (key.startsWith(k + ':#')) st.seen.delete(key);
+      // 有沒看過的 key 就跳,不看件數(aeb5c M1:一件結掉、同時進來一件,件數不變也要跳);
+      // 件數只用在退路:件數變多、這一頁列不全、又看不到哪件是新的 ⇒ 跳一則不帶席名的(每次變多一則;件數不變不會再跳)
+      const fresh = items.filter((x) => !st.seen.has(k + ':' + x.key));
+      if (!fresh.length && c > st.cnt[k] && items.length < c) fresh.push({ key: '#' + c, seat: '' });
+      for (const x of fresh) {
+        const key = k + ':' + x.key;
+        st.seen.add(key);
+        if (hidden && granted && st.sent.length < PN_MAX) { st.sent.push(now); out.push({ kind: k, key, seat: x.seat || '' }); }
+      }
       st.cnt[k] = c;
     }
     return out;

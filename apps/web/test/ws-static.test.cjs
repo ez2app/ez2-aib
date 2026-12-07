@@ -6688,7 +6688,7 @@ const shortcutChecks = (async () => {
 // 9ad07 12-07:背景分頁的系統通知(等你決定件數 / 急件數變多)。每條兩個方向。
 { const a = ws.indexOf('  const PN_MAX = 6'), z = ws.indexOf('  function askBeep() {');
   ok(a > 0 && z > a, 'reason: pn_block_missing');
-  const seats = { s1: { seat_id: 's1', display: '小 明\u0007' }, s2: { seat_id: 's2', name: 'b2' } };
+  const seats = { s1: { seat_id: 's1', display: '小\u2028明\u0007' }, s2: { seat_id: 's2', name: 'b2' }, s3: { seat_id: 's3', display: '\u202e乙\u200b甲\u2066\ufeff' }, s4: { seat_id: 's4', display: 'x'.repeat(40) } };
   const cx = vm.createContext({ seatById: (id) => seats[id] || null, seatName: (s) => String(s.display || s.name || s.seat_id) });
   vm.runInContext(ws.slice(a, z) + '\nthis.F = { pnPlan, pnText, PN_MAX };', cx);
   const { pnPlan, pnText } = cx.F, H = 3600000;
@@ -6713,10 +6713,11 @@ const shortcutChecks = (async () => {
   { const S1 = st(); pnPlan(S1, d(0, []), 0, true, true); pnPlan(S1, d(1, ['a']), 1, true, true); pnPlan(S1, d(0, []), 2, true, true);
     ok(pnPlan(S1, d(1, ['a']), 3, true, true).length === 0, 'reason: pn_same_item_twice');
     pnPlan(S1, d(0, []), 4, true, true); ok(pnPlan(S1, d(1, ['b']), 5, true, true).length === 1, 'reason: pn_other_item_silent'); }
-  // 件數沒變(一件換一件)不跳 ⇔ 件數變多才跳
+  // aeb5c M1:一件結掉、同時進來一件(件數不變)⇒ 新的那件要跳 ⇔ 同一件重讀不跳;件數變多也照跳新的那件
   { const S1 = st(); pnPlan(S1, d(1, ['a']), 0, true, true);
-    ok(pnPlan(S1, d(1, ['b']), 1, true, true).length === 0, 'reason: pn_same_count_notifies');
-    ok(pnPlan(S1, d(2, ['b', 'c']), 2, true, true).length === 1, 'reason: pn_more_count_silent'); }
+    const o = pnPlan(S1, d(1, ['b']), 1, true, true); ok(o.length === 1 && o[0].key === 'd:b', 'reason: pn_swap_silent ' + JSON.stringify(o));
+    ok(pnPlan(S1, d(1, ['b']), 2, true, true).length === 0, 'reason: pn_reread_notifies');
+    ok(pnPlan(S1, d(2, ['b', 'c']), 3, true, true).length === 1, 'reason: pn_more_count_silent'); }
   // 件數多了但這一頁看不到是哪件 ⇒ 跳一則不帶席名;同一個件數不重跳 ⇔ 掉下去再上來會再跳
   { const S1 = st(); pnPlan(S1, d(1, ['a']), 0, true, true);
     const o = pnPlan(S1, d(2, ['a']), 1, true, true); ok(o.length === 1 && o[0].seat === '' && o[0].key === 'd:#2', 'reason: pn_count_only_missed');
@@ -6737,7 +6738,10 @@ const shortcutChecks = (async () => {
   ok(pnText({ kind: 'd', seat: 's1' }) === '小明 要你決定,打開 AIB 看' && pnText({ kind: 'u', seat: 's2' }) === 'b2 有急件,打開 AIB 看', 'reason: pn_text_shape');
   ok(pnText({ kind: 'd', seat: '' }) === '有一件要你決定,打開 AIB 看' && pnText({ kind: 'u', seat: '' }) === '有一件急件,打開 AIB 看', 'reason: pn_text_without_seat');
   ok(!/text|first_line|item|why/.test(ws.slice(ws.indexOf('  const pnText = '), ws.indexOf('  // 純函式(刀與測試直接叫)'))) && !/\.text\b|first_line|\.item\b|\.why\b/.test(ws.slice(ws.indexOf('  function pnTick() {'), z)), 'reason: pn_text_reads_seat_words');
-  ok(pnText({ kind: 'd', seat: 'zz' + 'x'.repeat(40) }).length === 24 + ' 要你決定,打開 AIB 看'.length, 'reason: pn_name_not_clipped');
+  ok(pnText({ kind: 'd', seat: 's4' }).length === 24 + ' 要你決定,打開 AIB 看'.length, 'reason: pn_name_not_clipped');
+  // afb95 L1:看不見 / 改方向的字去掉 ⇔ 一般席名照原樣(上面 pn_text_shape);找不到這一席 ⇒ 不帶席名(不拿 seat 字串)
+  ok(pnText({ kind: 'u', seat: 's3' }) === '乙甲 有急件,打開 AIB 看', 'reason: pn_name_keeps_bidi ' + JSON.stringify(pnText({ kind: 'u', seat: 's3' })));
+  ok(pnText({ kind: 'd', seat: 'seat_unknown' }) === '有一件要你決定,打開 AIB 看' && pnText({ kind: 'u', seat: 'seat_unknown' }) === '有一件急件,打開 AIB 看', 'reason: pn_unknown_seat_named');
   // pnSrc:等你決定 = 右欄第 1 格的件數(evCount(1))+ 那一格的卡(以前的題目不算);急 = inbox 的 counts.urgent + 沒結的 urgent 列
   { const S = { slotsDone: false, inbox: null }, G = { 1: [{ card: 'c1', seat: 's1' }, { key: 'k2', seat: 's2', past: true }] };
     const sx = vm.createContext({ S, EVP: { 1: { cards: [{ card: 'c3', seat: 's1' }] } }, evByCls: () => G, evCount: (k, g) => (k === 1 && g === G ? 7 : -1), isPast: (x) => !!x.past, cinbId: (v) => String(v || '').replace(/^seat:(legacy:)?/, '') });
