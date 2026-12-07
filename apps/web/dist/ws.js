@@ -1335,21 +1335,13 @@
   }
   // 送出框上方的待審條(519d0 總帳 #7,MOCK-composer-inbox-519d0-1121;6f1cb 11-21):只算跟眼前這一席有關的信(寄給它或它寄的),沒結的才算;
   // 急紅(aibd level)/ 等你決定橘(held_human)/ 一般淡金 / 被擋灰(blocked);平常一行件數,點開最多 5 列,其餘到待審區看;沒信整條收起。
-  // 資料跟待審區、右欄同一個來源(S.inbox = GET /api/v1/inbox);這台 aibd 還沒有那條 ⇒ 用下面的示意列,條上標「示意」,示意列的答案不送出。
+  // 資料跟待審區、右欄同一個來源(S.inbox = GET /api/v1/inbox);這台 aibd 還沒有那條 ⇒ 整條不出(9ad07 12-07 拿掉示意列)。
   const CINB_RANK = { urg: 0, ask: 1, say: 2, blk: 3 }, CINB_W = { urg: '急', ask: '等你決定', say: '一般', blk: '被擋' };
   const cinbKind = (m) => (m.blocked ? 'blk' : m.level === 'urgent' ? 'urg' : m.held_human ? 'ask' : 'say');
   const cinbId = (v) => String(v || '').replace(/^seat:(legacy:)?/, '');
-  function cinbDemo(s) {
-    const me = 'seat:' + s.seat_id;
-    return [
-      { id: 'demo-1', demo: true, from_seat: me, to_seat: 'human:andy', held_human: true, age_min: 12, first_line: '示意:要先做哪一件?A 還是 B' },
-      { id: 'demo-2', demo: true, from_seat: 'seat:519d0', to_seat: me, level: 'urgent', level_by: '519d0', delivered_at: '1', age_min: 3, first_line: '示意:編譯紅擋換預覽,最優先' },
-      { id: 'demo-3', demo: true, from_seat: 'seat:f1fae', to_seat: me, delivered_at: '1', read_at: '1', age_min: 6, first_line: '示意:第三顆頭凍結' },
-      { id: 'demo-4', demo: true, from_seat: me, to_seat: 'seat:6f1cb', blocked: { reason: 'legacy_off' }, age_min: 9, first_line: '示意:這封沒送出' },
-    ];
-  }
   function cinbRows(s) {
-    const demo = !S.inbox, R = demo ? cinbDemo(s) : S.inbox.rows || [];
+    // 9ad07 12-07:沒有 /api/v1/inbox 時不給示意列(空白);demo 欄留著給舊的示意判斷,永遠 false
+    const demo = false, R = S.inbox ? S.inbox.rows || [] : [];
     const L = R.filter((m) => !m.done_at && !m.superseded_by && (cinbId(m.to_seat) === s.seat_id || cinbId(m.from_seat) === s.seat_id));
     L.sort((a, b) => CINB_RANK[cinbKind(a)] - CINB_RANK[cinbKind(b)] || (Number(b.age_min) || 0) - (Number(a.age_min) || 0));
     return { demo, L };
@@ -4957,7 +4949,7 @@
     const ezal = typeof ezAlertHtml === 'function' ? ezAlertHtml() : ''; // 批 1 Ez2 主機提醒(定稿第 16 節)
     const rd = rdc + ezal; // 兩張卡都畫在頂端同一處
     const all = Math.max(n, evCount(1, evByCls())) + (rd ? 1 : 0), rest = all - n - (rd ? 1 : 0); // 頂端的卡(補登卡 / Ez2 主機提醒)整張算一件
-    if (!all && !S.dqDone.length && !prog && !present().length && !rd) return '';
+    if (!all && !S.dqDone.length && !prog && !present().length && !rd && !(typeof pnBtn === 'function' && pnBtn())) return ''; // 沒事也要讓「開啟通知」鈕看得到
     const open = S.dqOpen === true;
     const act = L.filter((x) => x.tag === '決定' || x.tag === '出手').length;
     const P = present(); let busyN = 0, idleN = 0;
@@ -4968,7 +4960,7 @@
     const done = S.dqDone.length ? `<button type="button" class="more past" data-dqdone="1">已答 ${S.dqDone.length} 則 ${typeof chvSpan === 'function' ? chvSpan(!!S.dqDoneOpen) : ''}</button>${S.dqDoneOpen ? `<div class="dqdl">${S.dqDone.map((y) => `<div class="dqd"><span class="et" title="${esc(y.text)}">${esc(y.text)}</span><span class="dqda">→ ${esc(y.answer)}</span><span class="ew">${esc(ago(y.at))}</span></div>`).join('')}</div>` : ''}` : '';
     const restRow = rest > 0 ? `<button type="button" class="more" data-evtab="1">另有 ${rest} 則在下方「待人決策」</button>` : '';
     const body = open ? (n ? shown.map(dqRow).join('') + more : rest || rd ? '' : '<div class="empty">現在沒有等你決定的</div>') + restRow + done : '';
-    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${evBlkCtrl('dq', true)}</div>${rd}${open ? prog + body : ''}</div>`;
+    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${evBlkCtrl('dq', true)}${typeof pnBtn === 'function' ? pnBtn() : ''}</div>${rd}${open ? prog + body : ''}</div>`;
   }
 
   // ---------- 中:標題與七站 ----------
@@ -6642,6 +6634,64 @@
     const ids = new Set(L.map((x) => x.card));
     if (askHeard && [...ids].some((k) => !askHeard.has(k))) askBeep();
     if (S.paired) askHeard = ids;
+  }
+  // 9ad07 12-07(OPINION-msg-001c4 第 4 題):分頁在背景時,右欄第 1 格「等你決定」件數變多、或標題「急」計數變多 ⇒ 跳一則系統通知。
+  // 通知字只寫「<席名> 要你決定 / 有急件,打開 AIB 看」,不帶席寫的任何字(afb95 / c2f0b B40 L1:會出現在鎖定畫面)。
+  // 同一件只跳一次(開頁時已在的不跳);每小時最多 6 則;沒權限不自己問,「等你決定」框頂給一顆「開啟通知」鈕(真人按了才問)。
+  const PN_MAX = 6, PN_WIN = 3600000;
+  const pnSt = { cnt: {}, seen: new Set(), sent: [] };
+  const pnName = (id) => { const s = id ? seatById(id) : null; return String(s ? seatName(s) : id || '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').slice(0, 24); };
+  const pnText = (x) => (x.seat ? pnName(x.seat) + ' ' : '') + (x.kind === 'u' ? (x.seat ? '有急件,打開 AIB 看' : '有一件急件,打開 AIB 看') : (x.seat ? '要你決定,打開 AIB 看' : '有一件要你決定,打開 AIB 看'));
+  // 純函式(刀與測試直接叫):src = { d|u: { ready, count, items: [{ key, seat }] } };回要跳的 [{ kind, key, seat }],st 就地改
+  function pnPlan(st, src, now, hidden, granted) {
+    const out = [];
+    st.sent = st.sent.filter((t) => now - t < PN_WIN);
+    for (const k of ['d', 'u']) {
+      const v = src[k]; if (!v || !v.ready) continue;
+      const c = Math.max(0, Number(v.count) || 0), items = (v.items || []).filter((x) => x && x.key);
+      if (st.cnt[k] === undefined) { st.cnt[k] = c; for (const x of items) st.seen.add(k + ':' + x.key); continue; } // 第一次讀到 = 基準,不跳
+      if (c > st.cnt[k]) {
+        let fresh = items.filter((x) => !st.seen.has(k + ':' + x.key));
+        if (!fresh.length && items.length < c) fresh = [{ key: '#' + c, seat: '' }]; // 件數多了、這一頁列不全看不到是哪件 ⇒ 不帶席名
+        for (const x of fresh) {
+          const key = k + ':' + x.key;
+          st.seen.add(key);
+          if (hidden && granted && st.sent.length < PN_MAX) { st.sent.push(now); out.push({ kind: k, key, seat: x.seat || '' }); }
+        }
+      } else for (const x of items) st.seen.add(k + ':' + x.key);
+      if (c < st.cnt[k]) for (const key of [...st.seen]) if (key.startsWith(k + ':#')) st.seen.delete(key);
+      st.cnt[k] = c;
+    }
+    return out;
+  }
+  function pnSrc() {
+    const G = evByCls(), P = (G[1] || []).concat((EVP[1] && EVP[1].cards) || []).filter((x) => !isPast(x));
+    const ib = S.inbox, U = ib ? (ib.rows || []).filter((m) => m && m.level === 'urgent' && !m.done_at && !m.superseded_by && m.id) : [];
+    return {
+      d: { ready: !!S.slotsDone, count: evCount(1, G), items: P.map((x) => ({ key: String(x.card || x.key || ''), seat: x.seat || '' })) },
+      u: { ready: !!ib, count: ib ? Number(ib.counts && ib.counts.urgent) | 0 : 0, items: U.map((m) => ({ key: String(m.id), seat: cinbId(m.from_seat) })) },
+    };
+  }
+  const pnPerm = () => { try { return typeof Notification !== 'undefined' ? Notification.permission : 'none'; } catch (e) { return 'none'; } };
+  function pnTick() {
+    const hidden = typeof document !== 'undefined' && !!document.hidden;
+    for (const x of pnPlan(pnSt, pnSrc(), Date.now(), hidden, pnPerm() === 'granted')) {
+      try { new Notification('AIB', { body: pnText(x), tag: 'aib-pn-' + x.key }); } catch (e) {}
+    }
+  }
+  // 背景分頁平常不重拉(tick 看 document.hidden);開了通知(granted)才放行,最多每 15 秒一次;擋下的那次排一個補拉,
+  // 不然串流的事件剛好落在 15 秒內就一直等到下一則事件。沒開通知 ⇒ 跟以前一樣,背景不拉
+  const PN_BG = 15000, pnBg = { at: 0, t: 0 };
+  function pnBgOk(now = Date.now()) {
+    if (pnPerm() !== 'granted') return false;
+    const w = PN_BG - (now - pnBg.at);
+    if (w <= 0) { pnBg.at = now; return true; }
+    if (!pnBg.t) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);
+    return false;
+  }
+  const pnBtn = () => (pnPerm() === 'default' ? '<button type="button" class="k pnask" data-pnask="1" title="分頁在背景時,有事要你決定或有急件就跳系統通知(不帶內容)">開啟通知</button>' : '');
+  function pnAsk() {
+    try { const r = Notification.requestPermission(); if (r && r.then) r.then(() => render(), () => render()); } catch (e) {}
   }
   function askBeep() {
     try {
@@ -11805,6 +11855,7 @@
     guidePaintSoon(); // 新用戶指引路線層:畫完下一格重算(不產生就拆掉)
     if (typeof oaRepaint === 'function') setTimeout(oaRepaint, 0); // 開著的核准卡跟著最新的卡走
     try { askNotice(); } catch (e) { /* 標題提醒壞了不擋畫面 */ }
+    try { pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }
     if (imeHold(el)) return; // 組字中不換掉輸入框;組字結束後 imeWire 補畫
     if (selHold()) return; // fc7f9 12-07:對話區拖選中 / 剛選好字不重畫;放開、收掉選取後 selWire 補畫
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
@@ -12223,6 +12274,7 @@
     const rsb = x.closest('[data-resend]'); if (rsb) { rsb.disabled = true; return resend(rsb.dataset.resend); }
     // 頂端「等你決定」:收合 / 看更多 / 已答
     if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }
+    if (x.closest('[data-pnask]')) { pnAsk(); return; }
     if (x.closest('[data-sntog]')) { S.snOpen = S.snOpen !== true; return render(); }
     const evf = x.closest('[data-evfold]'); if (evf) { const m = evFoldMap(), id = evf.dataset.evfold; m[id] = !m[id]; evSaveLayout(); return render(); }
     const pt = x.closest('[data-ptab]'); if (pt) { S.projTab = pt.dataset.ptab; try { localStorage.setItem('aib.proj.tab', S.projTab); } catch (e) {} return render(); }
@@ -13103,7 +13155,7 @@
   async function tick(force) {
     if (PAIRING.shortcutChecking) return;
     if (busy) { if (force) again = true; return; }
-    if (!force && document.hidden) return;
+    if (!force && document.hidden && !pnBgOk()) return; // 背景分頁不重拉;開了通知才每 15 秒拉一次(pnBgOk)
     busy = true;
     try {
       if (!token()) { if (!S.pair || S.pair.view !== 'code') S.pair = { view: 'code', msg: S.pair && S.pair.msg }; return; }

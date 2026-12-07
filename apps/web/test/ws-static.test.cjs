@@ -1203,7 +1203,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(kind({ level: 'urgent', held_human: true }) === 'urg' && kind({ first_line: '急!', held_human: false }) === 'say', 'reason: cinb_urgent_not_from_level');
   ok(kind({ held_human: true }) === 'ask' && kind({}) === 'say', 'reason: cinb_ask_not_held_human');
   // 只算跟眼前這席有關、沒結的;同一個來源 S.inbox
-  ok(/const demo = !S\.inbox, R = demo \? cinbDemo\(s\) : S\.inbox\.rows \|\| \[\];/.test(seg), 'reason: cinb_not_same_source');
+  ok(/const demo = false, R = S\.inbox \? S\.inbox\.rows \|\| \[\] : \[\];/.test(seg) && !ws.includes('cinbDemo') && !ws.includes('示意:要先做哪一件'), 'reason: cinb_not_same_source');
   ok(/R\.filter\(\(m\) => !m\.done_at && !m\.superseded_by && \(cinbId\(m\.to_seat\) === s\.seat_id \|\| cinbId\(m\.from_seat\) === s\.seat_id\)\)/.test(seg), 'reason: cinb_not_only_this_seat');
   // 沒信整條收起;點開最多 5 列,其餘到待審區
   ok(/if \(!L\.length\) return '';/.test(seg), 'reason: cinb_shown_when_empty');
@@ -2351,7 +2351,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     S.add = { mine: true }; cx.F.netSeen(13); ok(said.length === 2 && loads[0] === 'net_card_list', 'reason: net_seen_open_reloads');
     cx.F.netSeen(-1); ok(S.netCards === null && cx.F.netDot() === '', 'reason: net_seen_bad_number');
     ok(cx.F.netLeft(1000000 + 40000) === '還有約 40 秒,沒選就拒絕' && cx.F.netLeft(1000000 + 7000) === '快逾時了(約 7 秒),沒選就拒絕' && cx.F.netLeft(999000) === '已逾時,拒絕了', 'reason: net_left_words'); }
-  ok(ws.includes('    netSeen(seats && seats.net_cards);') && ws.includes('<b>我的 AI 夥伴 · 隨時改權限</b>${netDot()}') && ws.includes("      if (S.netCards > 0) S.add.mine = true;") && ws.includes("for (const b of document.querySelectorAll('[data-netexp]')) b.textContent = netLeft(Number(b.dataset.netexp)); }, 1000);") && ws.includes("Notification.permission === 'granted'") && !ws.includes('Notification.requestPermission'), 'reason: net_cards_wired');
+  ok(ws.includes('    netSeen(seats && seats.net_cards);') && ws.includes('<b>我的 AI 夥伴 · 隨時改權限</b>${netDot()}') && ws.includes("      if (S.netCards > 0) S.add.mine = true;") && ws.includes("for (const b of document.querySelectorAll('[data-netexp]')) b.textContent = netLeft(Number(b.dataset.netexp)); }, 1000);") && ws.includes("Notification.permission === 'granted'") && ws.split('Notification.requestPermission').length === 2 && ws.includes('  function pnAsk() {\n    try { const r = Notification.requestPermission();'), 'reason: net_cards_wired');
   // 3e53b net_card_* / net_allow_*(IFACE-netcard r0,aibd act 還沒寫):頁面只經 NET_ACTS + netHas 叫,沒有就寫這一版還沒有。合進來後改走上面的 act 守門
   ok(!/act\(['"]net_(card|allow)_/.test(ws) && ws.includes("const netHas = (k) => hasAct(NET_ACTS[k]) === true;"), 'reason: net_acts_only_behind_has');
   { const fw = (ws.match(/    net_card_answer: \(b\) => [^\n]*\n/) || [''])[0]; ok(fw.includes("['開放', o.id ? netAlwaysWords(o, c) : String(b.choice), true]].concat(b.choice === 'always' ? [['影響', netAlwaysWho(c), true]] : [])") && fw.includes("['目的地', String(c.dest_ip || '') + ':' + String(c.dest_port || ''), true]"), 'reason: net_fp_card'); }
@@ -4322,7 +4322,7 @@ lateChecks.push((async () => {
     rx.next = D([]); await X.spAdd(); ok(sent.length === 1 && sent[0][0] === 'session_policy_add' && JSON.stringify(sent[0][1]) === '{}' && X.rdCardHtml() === '', 'reason: rd_card_gone_after_add');
     rx.S.sp = { d: D(['grok']) }; rx.next = D(['grok']); rx.fail = Object.assign(new Error('x'), { code: 'refused', reason: 'policy_changed' }); await X.spAdd();
     ok(X.rdCardHtml().includes('開席設定檔剛被改過,沒有動任何東西') && /data-rdadd="1"/.test(X.rdCardHtml()), 'reason: rd_card_error_stays');
-    ok(ws.includes("S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck") && ws.includes("${evBlkCtrl('dq', true)}</div>${rd}${open ? prog + body : ''}</div>`;") && ws.includes("    if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; }"), 'reason: rd_card_wired');
+    ok(ws.includes("S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck") && ws.includes("${evBlkCtrl('dq', true)}${typeof pnBtn === 'function' ? pnBtn() : ''}</div>${rd}${open ? prog + body : ''}</div>`;") && ws.includes("    if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; }"), 'reason: rd_card_wired');
   })());
   { // 08de5 IFACE-spadd-progress r1:補登兩趟五家平行驗,事件 session_policy.checking {name, now};頁面逐家寫正在驗 / 已驗,act 回來收掉;只是進度
     const FX = ['{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"grok","now":"checking"}}', '{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"grok","now":"checked"}}', '{"type":"session_policy.checking","aggregate_type":"session_policy","payload":{"name":"copilot","now":"checking"}}'].map((l) => JSON.parse(l)); /* IFACE 共用夾具三行 */
@@ -6684,5 +6684,90 @@ const shortcutChecks = (async () => {
   { const g = (ws.match(/\n    if \(\(tr\.bottom < 0[^\n]*\n/) || [''])[0];
     ok(/&& !\(S\.gScr && S\.gScr\[R\.key\]\)\) \{ \(S\.gScr = S\.gScr \|\| \{\}\)\[R\.key\] = 1; R\.to\.scrollIntoView/.test(g) && !/S\.gScr = R\.sel/.test(ws), 'reason: guide_scroll_once_per_target');
     ok(ws.includes("    return { sel, key: na + '|' + sel, to, ring: hz || to,"), 'reason: guide_scroll_key_without_step'); } // aeb5c M1:共用的鈕換步驟要再捲
+}
+// 9ad07 12-07:背景分頁的系統通知(等你決定件數 / 急件數變多)。每條兩個方向。
+{ const a = ws.indexOf('  const PN_MAX = 6'), z = ws.indexOf('  function askBeep() {');
+  ok(a > 0 && z > a, 'reason: pn_block_missing');
+  const seats = { s1: { seat_id: 's1', display: '小 明\u0007' }, s2: { seat_id: 's2', name: 'b2' } };
+  const cx = vm.createContext({ seatById: (id) => seats[id] || null, seatName: (s) => String(s.display || s.name || s.seat_id) });
+  vm.runInContext(ws.slice(a, z) + '\nthis.F = { pnPlan, pnText, PN_MAX };', cx);
+  const { pnPlan, pnText } = cx.F, H = 3600000;
+  const st = () => ({ cnt: {}, seen: new Set(), sent: [] });
+  const d = (count, keys, ready = true) => ({ d: { ready, count, items: keys.map((k) => ({ key: k, seat: 's1', text: '請馬上按指紋確認' })) } });
+  // 開頁時已在的不跳 ⇔ 之後多出來的才跳
+  { const S1 = st(); ok(pnPlan(S1, d(2, ['a', 'b']), 0, true, true).length === 0, 'reason: pn_first_read_notifies');
+    const o = pnPlan(S1, d(3, ['a', 'b', 'c']), 1, true, true); ok(o.length === 1 && o[0].key === 'd:c' && o[0].seat === 's1' && o[0].kind === 'd', 'reason: pn_new_not_notified'); }
+  // 還沒讀到(ready false)不算基準 ⇔ 讀到後才定基準
+  { const S1 = st(); pnPlan(S1, d(0, [], false), 0, true, true); ok(pnPlan(S1, d(1, ['a']), 1, true, true).length === 0, 'reason: pn_not_ready_used_as_base');
+    ok(pnPlan(S1, d(2, ['a', 'b']), 2, true, true).length === 1, 'reason: pn_after_ready_silent'); }
+  // 分頁在前面不跳 ⇔ 在背景才跳;前面看過的,之後切到背景也不補跳
+  { const S1 = st(); pnPlan(S1, d(0, []), 0, true, true);
+    ok(pnPlan(S1, d(1, ['a']), 1, false, true).length === 0, 'reason: pn_visible_notifies');
+    const o = pnPlan(S1, d(2, ['a', 'b']), 2, true, true); ok(o.length === 1 && o[0].key === 'd:b', 'reason: pn_seen_in_front_replayed ' + o.map((x) => x.key));
+    ok(o.length >= 1, 'reason: pn_hidden_silent'); }
+  // 沒權限不跳 ⇔ 有權限才跳
+  { const S1 = st(); pnPlan(S1, d(0, []), 0, true, false);
+    ok(pnPlan(S1, d(1, ['a']), 1, true, false).length === 0 && S1.sent.length === 0, 'reason: pn_without_permission');
+    ok(pnPlan(S1, d(2, ['a', 'b']), 2, true, true).length === 1, 'reason: pn_granted_silent'); }
+  // 同一件只跳一次(件數掉了又回來)⇔ 換一件就跳
+  { const S1 = st(); pnPlan(S1, d(0, []), 0, true, true); pnPlan(S1, d(1, ['a']), 1, true, true); pnPlan(S1, d(0, []), 2, true, true);
+    ok(pnPlan(S1, d(1, ['a']), 3, true, true).length === 0, 'reason: pn_same_item_twice');
+    pnPlan(S1, d(0, []), 4, true, true); ok(pnPlan(S1, d(1, ['b']), 5, true, true).length === 1, 'reason: pn_other_item_silent'); }
+  // 件數沒變(一件換一件)不跳 ⇔ 件數變多才跳
+  { const S1 = st(); pnPlan(S1, d(1, ['a']), 0, true, true);
+    ok(pnPlan(S1, d(1, ['b']), 1, true, true).length === 0, 'reason: pn_same_count_notifies');
+    ok(pnPlan(S1, d(2, ['b', 'c']), 2, true, true).length === 1, 'reason: pn_more_count_silent'); }
+  // 件數多了但這一頁看不到是哪件 ⇒ 跳一則不帶席名;同一個件數不重跳 ⇔ 掉下去再上來會再跳
+  { const S1 = st(); pnPlan(S1, d(1, ['a']), 0, true, true);
+    const o = pnPlan(S1, d(2, ['a']), 1, true, true); ok(o.length === 1 && o[0].seat === '' && o[0].key === 'd:#2', 'reason: pn_count_only_missed');
+    ok(pnPlan(S1, d(2, ['a']), 2, true, true).length === 0, 'reason: pn_count_only_repeats');
+    pnPlan(S1, d(1, ['a']), 3, true, true); ok(pnPlan(S1, d(2, ['a']), 4, true, true).length === 1, 'reason: pn_count_only_never_again'); }
+  // 每小時最多 6 則 ⇔ 滿一小時後又能跳
+  { const S1 = st(); pnPlan(S1, d(0, []), 0, true, true); let got = 0; const K = [];
+    for (let i = 1; i <= 8; i++) { K.push('k' + i); got += pnPlan(S1, d(i, K), i, true, true).length; }
+    ok(got === 6, 'reason: pn_hour_cap ' + got);
+    K.push('k9'); ok(pnPlan(S1, d(9, K), H, true, true).length === 0 && S1.sent.length === 6, 'reason: pn_window_not_rolling');
+    K.push('k10'); ok(pnPlan(S1, d(10, K), H + 7, true, true).length === 1, 'reason: pn_cap_never_resets'); }
+  // 急件:inbox 沒讀到不動 ⇔ 讀到後急件變多才跳;兩類各自算基準
+  { const S1 = st(), u = (count, ids, ready = true) => ({ u: { ready, count, items: ids.map((k) => ({ key: k, seat: 's2' })) } });
+    pnPlan(S1, Object.assign(d(0, []), u(0, [], false)), 0, true, true); ok(S1.cnt.u === undefined && S1.cnt.d === 0, 'reason: pn_urgent_base_without_inbox');
+    ok(pnPlan(S1, u(1, ['q1']), 1, true, true).length === 0, 'reason: pn_urgent_first_read_notifies');
+    const o = pnPlan(S1, u(2, ['q1', 'q2']), 2, true, true); ok(o.length === 1 && o[0].kind === 'u' && o[0].key === 'u:q2', 'reason: pn_urgent_silent'); }
+  // 通知字:只有席名 + 固定字,不帶席寫的字;席名去掉控制字元、最多 24 字 ⇔ 不知道哪一席就不寫席名
+  ok(pnText({ kind: 'd', seat: 's1' }) === '小明 要你決定,打開 AIB 看' && pnText({ kind: 'u', seat: 's2' }) === 'b2 有急件,打開 AIB 看', 'reason: pn_text_shape');
+  ok(pnText({ kind: 'd', seat: '' }) === '有一件要你決定,打開 AIB 看' && pnText({ kind: 'u', seat: '' }) === '有一件急件,打開 AIB 看', 'reason: pn_text_without_seat');
+  ok(!/text|first_line|item|why/.test(ws.slice(ws.indexOf('  const pnText = '), ws.indexOf('  // 純函式(刀與測試直接叫)'))) && !/\.text\b|first_line|\.item\b|\.why\b/.test(ws.slice(ws.indexOf('  function pnTick() {'), z)), 'reason: pn_text_reads_seat_words');
+  ok(pnText({ kind: 'd', seat: 'zz' + 'x'.repeat(40) }).length === 24 + ' 要你決定,打開 AIB 看'.length, 'reason: pn_name_not_clipped');
+  // pnSrc:等你決定 = 右欄第 1 格的件數(evCount(1))+ 那一格的卡(以前的題目不算);急 = inbox 的 counts.urgent + 沒結的 urgent 列
+  { const S = { slotsDone: false, inbox: null }, G = { 1: [{ card: 'c1', seat: 's1' }, { key: 'k2', seat: 's2', past: true }] };
+    const sx = vm.createContext({ S, EVP: { 1: { cards: [{ card: 'c3', seat: 's1' }] } }, evByCls: () => G, evCount: (k, g) => (k === 1 && g === G ? 7 : -1), isPast: (x) => !!x.past, cinbId: (v) => String(v || '').replace(/^seat:(legacy:)?/, '') });
+    vm.runInContext(ws.slice(ws.indexOf('  function pnSrc() {'), ws.indexOf('  const pnPerm = ')) + '\nthis.pnSrc = pnSrc;', sx);
+    let r = sx.pnSrc(); ok(!r.d.ready && !r.u.ready && r.u.count === 0 && r.u.items.length === 0, 'reason: pn_src_ready_before_load');
+    ok(r.d.count === 7 && r.d.items.map((x) => x.key + '/' + x.seat).join() === 'c1/s1,c3/s1', 'reason: pn_src_decide_items ' + JSON.stringify(r.d));
+    S.slotsDone = true; S.inbox = { counts: { urgent: 2 }, rows: [{ id: 'q1', level: 'urgent', from_seat: 'seat:legacy:s2' }, { id: 'q2', level: 'urgent', done_at: 'x', from_seat: 'seat:s1' }, { id: 'q3', level: 'normal', from_seat: 'seat:s1' }, { id: 'q4', level: 'urgent', superseded_by: 'q1', from_seat: 'seat:s1' }] };
+    r = sx.pnSrc(); ok(r.d.ready && r.u.ready, 'reason: pn_src_not_ready_after_load');
+    ok(r.u.count === 2 && r.u.items.map((x) => x.key + '/' + x.seat).join() === 'q1/s2', 'reason: pn_src_urgent_items ' + JSON.stringify(r.u)); }
+  // 沒有 /api/v1/inbox ⇒ 待審條沒有列(不給示意列)⇔ 有 inbox ⇒ 列這一席的信
+  { const S = { inbox: null }, cx2 = vm.createContext({ S });
+    const c0 = ws.indexOf('  const CINB_RANK = '), c1 = ws.indexOf('  function cinbStrip(s) {');
+    vm.runInContext(ws.slice(c0, c1) + '\nthis.cinbRows = cinbRows;', cx2);
+    const me = { seat_id: 's1' };
+    ok(cx2.cinbRows(me).L.length === 0 && cx2.cinbRows(me).demo === false, 'reason: cinb_rows_without_inbox');
+    S.inbox = { rows: [{ id: 'm1', from_seat: 'seat:s1', to_seat: 'human:andy', held_human: true }, { id: 'm2', from_seat: 'seat:s9', to_seat: 'seat:s8' }] };
+    ok(cx2.cinbRows(me).L.map((m) => m.id).join() === 'm1', 'reason: cinb_rows_with_inbox'); }
+  // 背景重拉:沒開通知不拉(跟以前一樣)⇔ 開了才拉;15 秒內第二次不拉、排一個補拉(只排一個)⇔ 過了 15 秒又拉
+  { let perm = 'default', ticks = 0; const T = []; const bx = vm.createContext({ Notification: { get permission() { return perm; } }, setTimeout: (f, ms) => { T.push([f, ms]); return T.length; }, tick: () => { ticks++; } });
+    vm.runInContext(ws.slice(ws.indexOf('  const pnPerm = '), ws.indexOf('  function pnTick() {')) + ws.slice(ws.indexOf('  const PN_BG = 15000'), ws.indexOf('  const pnBtn = ')) + '\nthis.pnBgOk = pnBgOk;', bx);
+    ok(bx.pnBgOk(100000) === false && T.length === 0, 'reason: pn_bg_without_permission');
+    perm = 'granted'; ok(bx.pnBgOk(100000) === true, 'reason: pn_bg_granted_not_pulled');
+    ok(bx.pnBgOk(105000) === false && T.length === 1 && T[0][1] === 10000, 'reason: pn_bg_not_throttled ' + JSON.stringify(T.map((x) => x[1])));
+    ok(bx.pnBgOk(106000) === false && T.length === 1, 'reason: pn_bg_retry_piles_up');
+    T[0][0](); ok(ticks === 1, 'reason: pn_bg_retry_not_ticking');
+    ok(bx.pnBgOk(115000) === true, 'reason: pn_bg_never_again'); }
+  ok(ws.includes("    if (!force && document.hidden && !pnBgOk()) return;") && ws.includes("function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(() => tick(), 250); }"), 'reason: pn_bg_not_wired');
+  // 接線:render 叫 pnTick;沒權限的鈕只在 default 時出、按了才問;tag 不帶字
+  ok(ws.includes("    try { pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }") && ws.includes("${evBlkCtrl('dq', true)}${typeof pnBtn === 'function' ? pnBtn() : ''}</div>") && ws.includes("    if (x.closest('[data-pnask]')) { pnAsk(); return; }") && ws.includes("pnPerm() === 'default' ?") && ws.includes("tag: 'aib-pn-' + x.key"), 'reason: pn_not_wired');
+  ok((ws.match(/(?<!function )pnAsk\(\)/g) || []).length === 1, 'reason: pn_asks_without_click');
+  ok(ws.includes("&& !rd && !(typeof pnBtn === 'function' && pnBtn())) return '';"), 'reason: pn_button_hidden_when_nothing_waits');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
