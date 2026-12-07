@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SPK1-SPK12 (乙, DESIGN-site-push-aibd-18992-1208 r0; IFACE-site-push-host-aibd-001c4-1208 r1): a
+# SPK1-SPK14 (乙, DESIGN-site-push-aibd-18992-1208 r0; IFACE-site-push-host-aibd-001c4-1208 r1): a
 # 管理網站 seat's push goes put -> plan -> stage-push-apply through the owner card's gate. aibd
 # applies only a stage, unsigned plan for exactly what it asked (site, kind, slug, sha, bytes,
 # push_id); a put answer must name the sha / size sent; no mu-plugin; no push line on the
@@ -45,8 +45,8 @@ kp '                "restored" => true,' \
    '                "restored" => false,' \
    status_reads_running_done_restored_and_failed
 # SPK8 another site's result is taken
-kp '            if !matches!(v[0], "push" | "push-undo") || v[1] != site || !id_ok(v[2]) {' \
-   '            if !matches!(v[0], "push" | "push-undo") || (v[1] != site && false) || !id_ok(v[2]) {' \
+kp '            if v[0] != "push" || v[1] != site || !id_ok(v[2]) {' \
+   '            if v[0] != "push" || (v[1] != site && false) || !id_ok(v[2]) {' \
    status_reads_running_done_restored_and_failed
 # SPK9 a list row in an unknown state is kept
 kp '                        state: STATES.iter().find(|s| *s == state).copied().ok_or(BAD)?,' \
@@ -64,4 +64,12 @@ ks '            for k in ["kind", "slug", "push_id", "check", "existed", "active
 ke '    "push_not_latest",' \
    '    "push_not_latesT",' \
    push_refusals_are_the_host_s_list
-echo "KNIVES-OK site-push 12"
+# SPK13 an undo answer that does not say `check undone` reads as undone
+kp '            if v[1] != site || !id_ok(v[2]) || v[5] != "undone" {' \
+   '            if v[1] != site || !id_ok(v[2]) || (v[5] != "undone" && false) {' \
+   the_host_s_push_and_undo_results_are_read_as_they_are
+# SPK14 the old folder's files read back are taken from the wrong line
+kp '                put_back: number(v[4]).ok_or(BAD)?,' \
+   '                put_back: number(v[3]).ok_or(BAD)?,' \
+   the_host_s_push_and_undo_results_are_read_as_they_are
+echo "KNIVES-OK site-push 14"

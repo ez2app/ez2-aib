@@ -346,14 +346,21 @@ pub enum Done {
         existed: bool,
         /// The plugin / theme was active before the push, read by the worker.
         active: bool,
-        /// The files the package held (the worker counts; the gate does not open it).
-        files: u64,
         added: u64,
         replaced: u64,
         removed: u64,
         /// Old files the package does not hold, left in the folder (001c4 8d0188e555).
         kept: u64,
         restored: bool,
+    },
+    /// `action push-undo`, `check undone`: the push's added files are gone and the old folder is
+    /// back (001c4 8eb1dcbfed, fixtures/site-ops/result-push-undo-succeeded.txt).
+    Undone {
+        push_id: String,
+        /// The files that push added, now removed.
+        removed: u64,
+        /// The old folder's files read back (0 when there was no folder before the push).
+        put_back: u64,
     },
     /// The gate's own refusal word (its alphabet, at most 64).
     Failed(String),
@@ -368,6 +375,27 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
     };
     match state {
         "queued" | "running" if rest.is_empty() => Ok(None),
+        "succeeded" if rest.first().map(String::as_str) == Some("action push-undo") => {
+            let v = fields(
+                rest,
+                &[
+                    "action",
+                    "site_code",
+                    "push_id",
+                    "files_removed",
+                    "files_put_back",
+                    "check",
+                ],
+            )?;
+            if v[1] != site || !id_ok(v[2]) || v[5] != "undone" {
+                return Err(BAD);
+            }
+            Ok(Some(Done::Undone {
+                push_id: v[2].to_owned(),
+                removed: number(v[3]).ok_or(BAD)?,
+                put_back: number(v[4]).ok_or(BAD)?,
+            }))
+        }
         "succeeded" => {
             let v = fields(
                 rest,
@@ -377,7 +405,6 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
                     "push_id",
                     "overwrite",
                     "active",
-                    "pkg_files",
                     "files_added",
                     "files_replaced",
                     "files_removed",
@@ -385,7 +412,7 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
                     "check",
                 ],
             )?;
-            if !matches!(v[0], "push" | "push-undo") || v[1] != site || !id_ok(v[2]) {
+            if v[0] != "push" || v[1] != site || !id_ok(v[2]) {
                 return Err(BAD);
             }
             let existed = match v[3] {
@@ -398,7 +425,7 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
                 "no" => false,
                 _ => return Err(BAD),
             };
-            let restored = match v[10] {
+            let restored = match v[9] {
                 "ok" => false,
                 "restored" => true,
                 _ => return Err(BAD),
@@ -407,11 +434,10 @@ pub fn parse_status(lines: &[String], site: &str) -> Result<Option<Done>, &'stat
                 push_id: v[2].to_owned(),
                 existed,
                 active,
-                files: number(v[5]).ok_or(BAD)?,
-                added: number(v[6]).ok_or(BAD)?,
-                replaced: number(v[7]).ok_or(BAD)?,
-                removed: number(v[8]).ok_or(BAD)?,
-                kept: number(v[9]).ok_or(BAD)?,
+                added: number(v[5]).ok_or(BAD)?,
+                replaced: number(v[6]).ok_or(BAD)?,
+                removed: number(v[7]).ok_or(BAD)?,
+                kept: number(v[8]).ok_or(BAD)?,
                 restored,
             }))
         }
@@ -596,6 +622,57 @@ mod tests {
         assert_eq!(rows[1].at, "20261208t013059z");
     }
 
+    /// The worker's own result files (001c4 8eb1dcbfed), as `site-op-status` carries them after
+    /// its `operation <op> succeeded` line, read unchanged through `ez2_host::clean`.
+    #[test]
+    fn the_host_s_push_and_undo_results_are_read_as_they_are() {
+        let status = |text: &str| {
+            let text = text.replacen(
+                "succeeded\n",
+                "operation 20261201T130000Z-0123abcd succeeded\n",
+                1,
+            );
+            parse_status(&crate::ez2_host::clean(text.as_bytes()), "abcdefgh")
+        };
+        let id = "44444444444444444444444444444444";
+        let push = include_str!("../../aib-cloud-host/fixtures/site-ops/result-push-succeeded.txt");
+        assert_eq!(
+            status(push),
+            Ok(Some(Done::Applied {
+                push_id: id.into(),
+                existed: true,
+                active: true,
+                added: 1,
+                replaced: 1,
+                removed: 0,
+                kept: 1,
+                restored: false,
+            }))
+        );
+        let restored = push.replace("check ok", "check restored");
+        assert!(matches!(
+            status(&restored),
+            Ok(Some(Done::Applied { restored: true, .. }))
+        ));
+        let undo =
+            include_str!("../../aib-cloud-host/fixtures/site-ops/result-push-undo-succeeded.txt");
+        assert_eq!(
+            status(undo),
+            Ok(Some(Done::Undone {
+                push_id: id.into(),
+                removed: 1,
+                put_back: 2,
+            }))
+        );
+        // an undo is `check undone` only; a push never is
+        assert_eq!(status(&undo.replace("check undone", "check ok")), Err(BAD));
+        assert_eq!(status(&push.replace("check ok", "check undone")), Err(BAD));
+        assert_eq!(
+            status(&push.replace("action push", "action push-undo")),
+            Err(BAD)
+        );
+    }
+
     #[test]
     fn a_live_signed_or_other_plan_is_never_applied() {
         assert_eq!(
@@ -684,7 +761,7 @@ mod tests {
         let ok = |check: &str, site: &str| {
             parse_status(
                 &l(&format!(
-                    "operation {op} succeeded\naction push\nsite_code abcd2345\npush_id {PID}\noverwrite existing\nactive yes\npkg_files 1\nfiles_added 1\nfiles_replaced 0\nfiles_removed 0\nfiles_kept 3\ncheck {check}\n"
+                    "operation {op} succeeded\naction push\nsite_code abcd2345\npush_id {PID}\noverwrite existing\nactive yes\nfiles_added 1\nfiles_replaced 0\nfiles_removed 0\nfiles_kept 3\ncheck {check}\n"
                 )),
                 site,
             )

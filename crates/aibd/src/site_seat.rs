@@ -384,7 +384,7 @@ pub fn shown(ask: &Ask, answer: &Value, hide: &[&str]) -> Value {
             }
             if let Some(f) = answer.get("files").and_then(Value::as_object) {
                 let mut m = Map::new();
-                for k in ["package", "added", "replaced", "removed", "kept"] {
+                for k in ["added", "replaced", "removed", "kept", "put_back"] {
                     if let Some(n) = f.get(k).and_then(Value::as_u64) {
                         m.insert(k.into(), json!(n));
                     }
@@ -1238,12 +1238,21 @@ fn push_call(
             return Err("ez2_timeout");
         }
     };
+    // a push ends in Applied, an undo in Undone (either may fail): never the other's shape
+    let fits = match (&done, ask) {
+        (sp::Done::Failed(_), _) => true,
+        (sp::Done::Applied { .. }, Ask::Push { .. }) => true,
+        (sp::Done::Undone { .. }, Ask::PushUndo { .. }) => true,
+        (sp::Done::Applied { .. } | sp::Done::Undone { .. }, _) => false,
+    };
+    if !fits {
+        return Err("push_answer_unreadable");
+    }
     let answer = match &done {
         sp::Done::Applied {
             push_id,
             existed,
             active,
-            files,
             added,
             replaced,
             removed,
@@ -1254,7 +1263,15 @@ fn push_call(
             "site": site, "kind": plan.kind.word(), "slug": plan.slug, "push_id": push_id,
             "check": if *restored { "restored" } else { "ok" },
             "existed": existed, "active": active,
-            "files": {"package": files, "added": added, "replaced": replaced, "removed": removed, "kept": kept}}),
+            "files": {"added": added, "replaced": replaced, "removed": removed, "kept": kept}}),
+        sp::Done::Undone {
+            push_id,
+            removed,
+            put_back,
+        } => json!({
+            "done": true, "site": site, "kind": plan.kind.word(), "slug": plan.slug,
+            "push_id": push_id, "check": "undone",
+            "files": {"removed": removed, "put_back": put_back}}),
         sp::Done::Failed(code) => json!({"done": false, "code": code, "site": site,
             "kind": plan.kind.word(), "slug": plan.slug}),
     };
@@ -1268,6 +1285,7 @@ fn push_call(
                 restored: false, ..
             } => "done".to_owned(),
             sp::Done::Applied { restored: true, .. } => "restored".to_owned(),
+            sp::Done::Undone { .. } => "undone".to_owned(),
             sp::Done::Failed(c) => c.clone(),
         },
         at: now(),

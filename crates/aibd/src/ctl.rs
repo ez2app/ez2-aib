@@ -1550,7 +1550,7 @@ fn site_tools() -> Value {
         },
         {
             "name": "site_push_undo",
-            "description": "Undo the site's latest applied push: its old files back, its new files removed (管理網站 seats only). Only the latest one (push_not_latest). Needs the owner's push window, as site_push.",
+            "description": "Undo the site's latest applied push: its old files back, its new files removed (管理網站 seats only). Only the latest one (push_not_latest). Needs the owner's push window, as site_push. Done: check undone, files.removed (the push's new files) and files.put_back (the old folder's files; 0 if there was none).",
             "inputSchema": {"type": "object", "properties": {
                 "site": {"type": "string"},
                 "push_id": {"type": "string", "description": "32 lowercase hex, from site_push or site_push_list"},
