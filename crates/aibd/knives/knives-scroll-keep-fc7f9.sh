@@ -8,9 +8,9 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # SK1 render 不還原區內捲軸
-k '    scRestore(el, scK); // fc7f9 12-07' '    // knife'
+k '    queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07' '    // knife'
 # SK2 還原時沒把位置寫回
-k 'if (x) { x.scrollTop = t; x.scrollLeft = l; }' 'if (x) { void t; void l; }'
+k 'if (x && !x.scrollTop && !x.scrollLeft) { x.scrollTop = t; x.scrollLeft = l; } }' 'if (x && !x.scrollTop && !x.scrollLeft) { void t; void l; } }'
 # SK3 還焦點會捲整頁(拿掉 preventScroll)
 k 'try { x.focus({ preventScroll: true }); } catch (e) { x.focus(); }' 'x.focus();'
 # SK4 會捲動的區沒登記(搜尋結果 .srw)
@@ -19,3 +19,9 @@ k "'.treebox', '.srw'," "'.treebox',"
 k "if (focus) { const i = document.getElementById('inp'); if (i) { focusStay(i);" "if (focus) { const i = document.getElementById('inp'); if (i) { i.focus();"
 # SK6 指引只記最後一個目標(來回換就每次都捲)
 k '!(S.gScr && S.gScr[R.sel])) { (S.gScr = S.gScr || {})[R.sel] = 1;' 'S.gScr !== R.sel) { S.gScr = R.sel;'
+# SK7 同一類區個數變了仍寫回(套到別的區)
+k 'if (xs.length !== n) continue; ' ''
+# SK8 還原蓋掉重畫後別處剛設的位置(送出後捲到最新)
+k 'if (x && !x.scrollTop && !x.scrollLeft) { x.scrollTop' 'if (x) { x.scrollTop'
+# SK9 還原改回 render 當下(整頁會被夾掉約 40px;測試認的是接線)
+k '    queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07' '    scRestore(el, scK); // fc7f9 12-07'
