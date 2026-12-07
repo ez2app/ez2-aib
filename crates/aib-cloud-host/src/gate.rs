@@ -1092,6 +1092,7 @@ fn is_site_op(command: &str) -> bool {
         "site-op-status ",
         "site-dns-check ",
         "site-push-put ",
+        "stage-push-apply ",
     ]
     .iter()
     .any(|p| command.starts_with(p))
@@ -1115,6 +1116,7 @@ fn site_op(
         Some(&"site-apply") => "site-apply",
         Some(&"site-dns-check") => "site-dns-check",
         Some(&"site-push-put") => "site-push-put",
+        Some(&"stage-push-apply") => "stage-push-apply",
         _ => "site-op-status",
     };
     let refuse = || {
@@ -1167,6 +1169,45 @@ fn site_op(
         .map_or(0, |t| t.as_secs());
     // 08de5 REVIEW L3: the proof is everything after the first space (JSON may hold spaces;
     // parse_apply_proof still takes only plan_id and signature)
+    // IFACE-site-push r1 §1: a sign-none push onto a stage site, no signature (D1, owner only)
+    if let Some(json) = command.strip_prefix("stage-push-apply ") {
+        let Some(push) = at.push else {
+            return refuse();
+        };
+        let marker = |code: &str| {
+            (place.read_policy)(
+                &crate::site_push_plan::marker_path(place.etc, code),
+                place.root_uid,
+                64,
+            )
+        };
+        let facts = crate::site_push_plan::ApplyFacts {
+            open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
+            sites: &tenant.sites,
+            marker: &marker,
+        };
+        let who = crate::site_push_stage::Who {
+            tenant: customer,
+            serial,
+        };
+        return match crate::site_push_plan::stage_apply(
+            place, push.stage, &facts, who, json, now, worker,
+        ) {
+            Err(code) => {
+                let (out, rc, audit) = refuse();
+                (format!("{out}code {code}\n"), rc, audit)
+            }
+            Ok(out) => (
+                out,
+                0,
+                Audit {
+                    action,
+                    ct: None,
+                    cmd_len,
+                },
+            ),
+        };
+    }
     let answer = match (command.strip_prefix("site-apply "), words.as_slice()) {
         (Some(json), _) => d::apply(place, &tenant, json, now, worker),
         (None, ["site-plan", a @ ("archive" | "remove" | "golive"), target]) => {
@@ -2938,6 +2979,10 @@ mod tests {
         assert!(is_site_op("site-op-status x"), "reason: status_routes");
         assert!(is_site_op("site-push-put a b 1"), "reason: push_put_routes");
         assert!(
+            is_site_op("stage-push-apply {}"),
+            "reason: stage_apply_routes"
+        );
+        assert!(
             !is_site_op("site-push-putx a b 1"),
             "reason: push_put_needs_space"
         );
@@ -2973,6 +3018,7 @@ mod tests {
                 "site-op-status x",
                 "site-push-put cdefghij 00 1",
                 "site-plan push cdefghij plugin a 00",
+                "stage-push-apply {}",
             ] {
                 let (out, rc, audit) = site_op("jiangneng", role, c, serial, at, c.len());
                 assert_eq!(
@@ -3086,6 +3132,23 @@ mod tests {
         assert!(
             out.contains("\naction push\ntarget abcd2345\n"),
             "reason: gate_plan_answer {out}"
+        );
+        // the plan applied with no signature: the record is written, this test's worker does not
+        // start, so the answer stops at needs_recovery (the same words as site-apply's)
+        let plan_id = out.lines().next().unwrap()["plan_id ".len()..].to_owned();
+        let apply = format!("stage-push-apply {{\"plan_id\":\"{plan_id}\"}}");
+        let (out, rc, _) = run(&apply);
+        assert_eq!(rc, 0, "reason: gate_stage_apply {out}");
+        assert!(
+            out.ends_with(" needs_recovery\ncode worker_not_started\n"),
+            "reason: gate_stage_apply_answer {out}"
+        );
+        // site-apply does not take a push plan (its format is v1's only)
+        let signed = format!("site-apply {{\"plan_id\":\"{plan_id}\",\"signature\":\"MEUCIQ==\"}}");
+        assert_eq!(
+            run(&signed).0,
+            format!("{REFUSED}\n"),
+            "reason: site_apply_takes_push"
         );
         // another tenant's site is not this owner's to push to
         let other = format!("site-plan push zzzz7777 plugin a {id}");
