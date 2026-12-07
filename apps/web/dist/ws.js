@@ -13338,6 +13338,20 @@
   }, 2000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });
   document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });
+  // 9ad07 12-07 閒置空轉:閒置 60 秒、視窗失焦或分頁藏起來 ⇒ html.calm(ws.css 只停 CSS 動畫與 transition);
+  // 不停 fetch、通知、tick(這裡只動一個 class)。回到前景、拿回焦點或有任何輸入就立刻解除
+  const CALM_MS = 60000;
+  let calmT = 0, calmAt = 0;
+  function calmSet(on) { const r = document.documentElement; if (r && r.classList && r.classList.contains('calm') !== !!on) r.classList.toggle('calm', !!on); }
+  function calmWake() {
+    calmSet(false); const now = Date.now(); if (now - calmAt < 1000) return; // 移動滑鼠時每秒最多重設一次計時
+    calmAt = now; clearTimeout(calmT); calmT = setTimeout(() => calmSet(true), CALM_MS);
+  }
+  function calmNow() { clearTimeout(calmT); calmAt = 0; calmSet(true); }
+  for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'focus']) window.addEventListener(t, calmWake, { passive: true, capture: true });
+  window.addEventListener('blur', calmNow);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) calmNow(); else calmWake(); });
+  calmWake();
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });

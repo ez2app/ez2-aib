@@ -6839,4 +6839,40 @@ const shortcutChecks = (async () => {
   ok(!/get\('\/api\/v1\/inbox\?/.test(ws.replace(/inboxGet\(/g, '')) && (ws.match(/inboxGet\('\/api\/v1\/inbox\?/g) || []).length === 4 && ws.includes("soft(get('/api/v1/inbox/' + encodeURIComponent(id)))"), 'reason: inbox_off_not_wired');
   ok(ws.includes("    if (type === 'thread_send' || type === 'message_send') T404.clear();"), 'reason: t404_not_cleared_on_send');
 }
+// 9ad07 12-07 閒置空轉(39ac5):閒置 60 秒 / 失焦 / 分頁藏起來 ⇒ html.calm,只停 CSS 動畫與 transition;
+// 回前景、拿回焦點、有輸入 ⇒ 立刻解除;這一段不碰 fetch、通知、tick
+{
+  const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  const rule = 'html.calm *,html.calm *::before,html.calm *::after{animation-play-state:paused!important;transition:none!important}';
+  ok(css.includes(rule), 'reason: calm_css_rule_missing');
+  ok((css.match(/html\.calm[^{]*\{[^}]*\}/g) || []).every((r) => r === rule), 'reason: calm_css_does_more_than_pause');
+  const a = ws.indexOf('  const CALM_MS = '), b = ws.indexOf('  calmWake();\n', a);
+  ok(a > 0 && b > a, 'reason: calm_found');
+  const blk = ws.slice(a, b + '  calmWake();\n'.length);
+  ok(!/fetch|tick|Notification|render|pnTick|setInterval/.test(blk), 'reason: calm_touches_more_than_a_class');
+  const L = { win: {}, doc: {} }, cls = new Set(), T = [];
+  const add = (m) => (t, f) => { (m[t] = m[t] || []).push(f); };
+  const cb = vm.createContext({
+    Date: { now: () => cb.__now }, __now: 1000000,
+    setTimeout: (f, ms) => { T.push({ f, ms, at: cb.__now + ms, live: true }); return T.length; },
+    clearTimeout: (i) => { if (T[i - 1]) T[i - 1].live = false; },
+    window: { addEventListener: add(L.win) },
+    document: { hidden: false, addEventListener: add(L.doc), documentElement: { classList: { contains: (c) => cls.has(c), toggle: (c, on) => { if (on) cls.add(c); else cls.delete(c); } } } },
+  });
+  vm.runInContext(blk, cb);
+  const run = (ms) => { cb.__now += ms; for (const t of T) if (t.live && t.at <= cb.__now) { t.live = false; t.f(); } };
+  const fire = (m, t) => (m[t] || []).forEach((f) => f({}));
+  ok(!cls.has('calm'), 'reason: calm_on_at_load');
+  run(59000); ok(!cls.has('calm'), 'reason: calm_too_early');
+  run(1500); ok(cls.has('calm'), 'reason: calm_not_after_idle');
+  fire(L.win, 'pointermove'); ok(!cls.has('calm'), 'reason: calm_stays_on_input');
+  run(30000); fire(L.win, 'keydown'); run(40000); ok(!cls.has('calm'), 'reason: calm_ignores_later_input');
+  run(25000); ok(cls.has('calm'), 'reason: calm_not_after_idle_again');
+  fire(L.win, 'wheel'); ok(!cls.has('calm'), 'reason: calm_stays_on_wheel');
+  fire(L.win, 'blur'); ok(cls.has('calm'), 'reason: calm_not_on_blur');
+  fire(L.win, 'focus'); ok(!cls.has('calm'), 'reason: calm_stays_on_focus');
+  cb.document.hidden = true; fire(L.doc, 'visibilitychange'); ok(cls.has('calm'), 'reason: calm_not_when_hidden');
+  cb.document.hidden = false; fire(L.doc, 'visibilitychange'); ok(!cls.has('calm'), 'reason: calm_stays_when_visible');
+  for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'focus']) { fire(L.win, 'blur'); fire(L.win, t); ok(!cls.has('calm'), 'reason: calm_stays_on_' + t); }
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
