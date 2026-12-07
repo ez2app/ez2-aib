@@ -6473,20 +6473,23 @@ const shortcutChecks = (async () => {
 // 「最新」在全部列上判(只畫 200 列之前);點開的舊段留著開,新一段進來前一段收回
 {
   const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
-  const c0 = ws.indexOf('  function outCard(seatId, key, text, at, open) {'), c1 = ws.indexOf('  // 共同對話裡寄給這一席的(@ 它)', c0);
+  const c0 = ws.indexOf('  function outCard(lg, key, text, at, open) {'), c1 = ws.indexOf('  // 共同對話裡寄給這一席的(@ 它)', c0);
   const t0 = ws.indexOf('  const TL_CAP = 200;'), t1 = ws.indexOf('  function tlMore(key) {', t0);
   ok(c0 > 0 && c1 > c0 && t0 > 0 && t1 > t0, 'reason: sf_missing');
-  const box = { S: { out: { s1: { items: [] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), fullT: (x) => x, tfs: (x) => x, wkHtml: () => '<div class="wk">tool</div>', resText: () => '', seatById: () => ({ provider: 'claude' }), pvKey: (k) => k, ADD_BRANDS: [], resetRow: () => '', logo: () => '<i class="lg"></i>', CHV_SVG: '<svg></svg>', document: { getElementById: () => null } };
+  const box = { S: { out: { s1: { items: [] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), fullT: (x) => x, tfs: (x) => x, wkHtml: () => '<div class="wk">tool</div>', resText: () => '', seatById: () => ({ provider: 'claude' }), pvKey: (k) => k, ADD_BRANDS: [], resetRow: () => '', logos: 0, logo: () => { box.logos++; return '<i class="lg"></i>'; }, CHV_SVG: '<svg></svg>', document: { getElementById: () => null } };
   vm.createContext(box); vm.runInContext(ws.slice(a, b) + ws.slice(c0, c1) + ws.slice(t0, t1) + '\nthis.outItems = outItems; this.seatFold = seatFold; this.tlCap = tlCap;', box);
   let n = 0; const say = (txt) => ({ type: 'session.output', event_id: 'ev_' + (++n), occurred_at: '2026-12-07T10:00:' + String(n % 60).padStart(2, '0') + 'Z', payload: { stream: 'stdout', line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: txt }, { type: 'tool_use', id: 't' + n }] } }) } });
   for (let i = 1; i <= 12; i++) box.S.out.s1.items.push(say('第 ' + i + ' 段 <x>'));
-  const draw = (run) => { const rows = box.outItems('seat_1'); if (run) rows.push({ run: true, h: '<div class="msg runl">在跑</div>' }); return box.seatFold(rows, 'seat:seat_1'); };
+  const draw = (run) => { const rows = box.outItems('seat_1'); if (run) rows.push({ run: true, h: '<div class="msg runl">在跑</div>' }); return box.seatFold(rows, 'seat:seat_1').map((h) => (typeof h === 'function' ? h() : h)); };
   const cards = (hs) => hs.filter((h) => h.includes('data-mkey='));
   const opened = (hs) => cards(hs).filter((h) => !/class="msg out fold"/.test(h)).map((h) => (h.match(/<div class="body">([^<]*)/) || [])[1]);
   let hs = draw(false);
   ok(cards(hs).length === 12 && hs.filter((h) => h.includes('class="wk"')).length === 12, 'reason: sf_text_rows_are_cards ' + cards(hs).length);
   ok(JSON.stringify(opened(hs)) === '["第 12 段 &lt;x>"]', 'reason: sf_only_newest_open ' + JSON.stringify(opened(hs)));
   ok(cards(hs)[0].includes('data-mkey="o:ev_1:0"') && cards(hs)[0].includes('<span class="msg-pv">第 1 段 &lt;x></span>') && cards(hs)[0].includes('<span class="msg-chv" aria-hidden="true"><svg></svg></span>'), 'reason: sf_card_shape ' + cards(hs)[0]);
+  // aeb5c L1:收起的卡只畫那一行(沒有全文、標 data-lazy);開著的卡才有全文;頭像整窗算一次;卡的 HTML 留到畫的時候才產生
+  ok(cards(hs).slice(0, 11).every((h) => h.includes('data-lazy="1"') && !h.includes('class="body"') && !h.includes('msg-det')) && cards(hs)[11].includes('<div class="body">第 12 段 &lt;x></div>') && !cards(hs)[11].includes('data-lazy') && !cards(hs)[11].includes('msg-pv'), 'reason: sf_folded_one_line_only');
+  { box.logos = 0; const rows = box.outItems('seat_1'), f = box.seatFold(rows, 'seat:seat_1'); ok(f.filter((h) => typeof h === 'function').length === 12 && box.logos === 0, 'reason: sf_cards_built_late ' + box.logos); f.forEach((h) => (typeof h === 'function' ? h() : h)); ok(box.logos === 1, 'reason: sf_logo_once ' + box.logos); }
   // 在跑:全收,「在跑」那一列照畫
   hs = draw(true);
   ok(opened(hs).length === 0 && hs[hs.length - 1].includes('msg runl'), 'reason: sf_running_all_folded ' + JSON.stringify(opened(hs)));
@@ -6508,7 +6511,9 @@ const shortcutChecks = (async () => {
   const capped = box.tlCap('seat:seat_1', draw(false));
   ok((capped.match(/data-mkey=/g) || []).length === 100 && (capped.match(/class="msg out fold"/g) || []).length === 99 && /class="msg out"[^]*段300/.test(capped), 'reason: sf_judged_before_cap');
   ok(ws.includes("tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id))"), 'reason: sf_wired_seatwin');
-  ok(ws.includes("const mEl = x.closest('.msg[data-mkey]');"), 'reason: sf_click_shared_handler');
+  ok(ws.includes("const mEl = x.closest('.msg[data-mkey]');") && ws.includes("        mEl.classList.toggle('fold', !open);\n        if (open && mEl.dataset.lazy) render();"), 'reason: sf_click_shared_handler');
+  // tlCap 只產生畫得出來的列
+  { let n = 0; const fs2 = Array.from({ length: 450 }, (_, i) => () => { n++; return '<p>' + i + '</p>'; }); box.S.tlWin = {}; const h = box.tlCap('seat:lazy', fs2); ok(n === 200 && h.includes('<p>449</p>') && !h.includes('<p>249</p>'), 'reason: tlcap_builds_drawn_only ' + n); }
 }
 
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

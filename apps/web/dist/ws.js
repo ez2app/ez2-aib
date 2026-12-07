@@ -5096,6 +5096,7 @@
     if (!o) return rows;
     let errAt = []; // 這一回合到目前為止的 stderr 列(rows 的索引)
     const RES = new Map();
+    let LG = null; const lgOf = () => (LG != null ? LG : (LG = typeof logo === 'function' ? logo((typeof seatById === 'function' && seatById(seatId)) || { seat_id: seatId, provider: 'claude' }, 'sm') : '')); // 頭像整窗算一次
     for (const it of o.items) {
       const p = it.payload || {}; if (it.type !== 'session.output' || typeof p.line !== 'string' || p.line.indexOf('tool_result') < 0) continue;
       let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
@@ -5112,7 +5113,7 @@
       if (j.type === 'system' && j.subtype === 'init') { errAt = []; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
         for (const [ci, c] of j.message.content.entries()) {
-          if (c.type === 'text' && c.text && c.text.trim()) { const key = 'o:' + (it.event_id || it.sequence || it.occurred_at) + ':' + ci, at = it.occurred_at, tx = c.text; rows.push({ t: at, key, mk: (open) => outCard(seatId, key, tx, at, open), get h() { return this.mk(true); } }); }
+          if (c.type === 'text' && c.text && c.text.trim()) { const key = 'o:' + (it.event_id || it.sequence || it.occurred_at) + ':' + ci, at = it.occurred_at, tx = c.text; rows.push({ t: at, key, mk: (open) => outCard(lgOf(), key, tx, at, open), get h() { return this.mk(true); } }); }
           else if (c.type === 'tool_use') rows.push({ t: it.occurred_at, h: wkHtml(c, RES.get(c.id)) });
         }
         continue;
@@ -5129,11 +5130,13 @@
   }
   // 席的對話窗收合(Andy 12-07 同意;5b560 q_7d4c4f073b44b769):它說的每一段是一張卡,跟共同對話同規則——
   // 最新一段展開、舊的收成一行(頭像 · 開頭幾個字 · 時間);席在跑時全收,只留「在跑」那一列。點一下開 / 收,記在 S.msgOpen。
-  function outCard(seatId, key, text, at, open) {
-    const s = (typeof seatById === 'function' && seatById(seatId)) || { seat_id: seatId, provider: 'claude' };
-    const pv = String(text).replace(/\s+/g, ' ').trim().slice(0, 300);
-    return `<div class="msg out${open ? '' : ' fold'}" data-mkey="${esc(key)}"><div class="who">${typeof logo === 'function' ? logo(s, 'sm') : ''}<span class="msg-pv">${esc(pv)}</span><span class="msg-tm">${tfs(at, null, false)}</span><span class="msg-chv" aria-hidden="true">${typeof CHV_SVG === 'string' ? CHV_SVG : ''}</span></div><div class="msg-det"><div class="msg-det-in"><div class="body">${esc(text)}</div><div class="tm">${tfs(at, fullT(at), false)}</div></div></div></div>`;
+  // 收起的卡只畫那一行(頭像 · 開頭 120 字 · 時間 · ⌄),全文點開才畫(data-lazy;aeb5c REVIEW-seatfold L1:1000 則時整套畫,DOM 917 → 2117、打字 P95 18 → 42–53 ms)
+  function outCard(lg, key, text, at, open) {
+    const head = `<div class="who">${lg}${open ? '' : `<span class="msg-pv">${esc(String(text).replace(/\s+/g, ' ').trim().slice(0, 120))}</span>`}<span class="msg-tm">${tfs(at, null, false)}</span><span class="msg-chv" aria-hidden="true">${typeof CHV_SVG === 'string' ? CHV_SVG : ''}</span></div>`;
+    if (!open) return `<div class="msg out fold" data-mkey="${esc(key)}" data-lazy="1">${head}</div>`;
+    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${esc(text)}</div><div class="tm">${tfs(at, fullT(at), false)}</div></div></div></div>`;
   }
+
   // 「最新一段」在全部列上判(只畫最近 200 列之前),所以只畫 200 列不會讓別段變成「最新」
   // 最新一段換了(新一段進來、或開始跑):前一個最新的開 / 收記錄清掉,回到預設
   function seatFold(rows, scope) {
@@ -5141,9 +5144,9 @@
     let newest = '';
     if (!busy) for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { newest = rows[i].key; break; }
     const was = (S.lastMsg = S.lastMsg || {}), O = (S.msgOpen = S.msgOpen || {});
-    if (was[scope] && was[scope] !== newest) { delete O[was[scope]]; if (newest) delete O[newest]; }
+    if (was[scope] && was[scope] !== newest) delete O[was[scope]]; // 新的最新一段一定還沒被點過(舊段不會變回最新),不用清
     was[scope] = newest;
-    return rows.map((r) => (r.mk ? r.mk(r.key === newest ? O[r.key] !== false : O[r.key] === true) : r.h));
+    return rows.map((r) => (r.mk ? () => r.mk(r.key === newest ? O[r.key] !== false : O[r.key] === true) : r.h)); // 卡的 HTML 留到 tlCap 決定畫哪 200 列才產生
   }
   // 共同對話裡寄給這一席的(@ 它)也放進它的窗,標「共同對話」
   function sharedTo(seatId) {
@@ -5208,8 +5211,9 @@
     if ((!atEnd || st.hold) && st.pin != null && st.pin < from) from = st.pin; // 往上看時新的進來、或剛按「看更早」:開頭不動
     st.hold = false;
     st.pin = from;
-    if (!from) return hs.join('');
-    return `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">看更早的 ${Math.min(TL_CAP, from)} 列(前面還有 ${from} 列)</button>` + hs.slice(from).join('');
+    const out = (L) => L.map((h) => (typeof h === 'function' ? h() : h)).join(''); // seatFold 給的卡是函式:只產生畫得出來的那幾列
+    if (!from) return out(hs);
+    return `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">看更早的 ${Math.min(TL_CAP, from)} 列(前面還有 ${from} 列)</button>` + out(hs.slice(from));
   }
   function tlMore(key) {
     const st = S.tlWin && S.tlWin[key]; if (!st) return;
@@ -12288,6 +12292,7 @@
         S.msgOpen = S.msgOpen || {};
         S.msgOpen[k] = open;
         mEl.classList.toggle('fold', !open);
+        if (open && mEl.dataset.lazy) render(); // 席窗收起的卡沒畫全文:點開要重畫一次
         return;
       }
     }

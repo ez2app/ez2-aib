@@ -8,18 +8,26 @@ kf() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # F1 每段都開(不收)
-kf ws.js "    return rows.map((r) => (r.mk ? r.mk(r.key === newest ? O[r.key] !== false : O[r.key] === true) : r.h));" "    return rows.map((r) => (r.mk ? r.mk(true) : r.h));"
+kf ws.js '() => r.mk(r.key === newest ? O[r.key] !== false : O[r.key] === true)' '() => r.mk(true)'
 # F2 在跑時沒全收(最新一段照開)
 kf ws.js "    if (!busy) for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { newest = rows[i].key; break; }" "    for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { newest = rows[i].key; break; }"
 # F3 新一段進來,原本最新那段沒收回
-kf ws.js "    if (was[scope] && was[scope] !== newest) { delete O[was[scope]]; if (newest) delete O[newest]; }" ""
+kf ws.js "    if (was[scope] && was[scope] !== newest) delete O[was[scope]];" ""
 # F4 點開的舊段不記(只看是不是最新)
 kf ws.js "r.key === newest ? O[r.key] !== false : O[r.key] === true" "r.key === newest"
 # F5 席窗沒接收合(還是直接畫)
 kf ws.js "tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id))" "tlCap('seat:' + s.seat_id, rows.map((r) => r.h))"
 # F6 它說的話不是卡(沒有 data-mkey,點不開也收不起)
-kf ws.js "<div class=\"msg out\${open ? '' : ' fold'}\" data-mkey=\"\${esc(key)}\">" "<div class=\"msg out\${open ? '' : ' fold'}\">"
+kf ws.js '<div class="msg out fold" data-mkey="${esc(key)}" data-lazy="1">' '<div class="msg out fold" data-lazy="1">'
 # F7 收起來的那一行沒有開頭幾個字
-kf ws.js "<span class=\"msg-pv\">\${esc(pv)}</span><span class=\"msg-tm\">\${tfs(at, null, false)}</span>" "<span class=\"msg-tm\">\${tfs(at, null, false)}</span>"
+kf ws.js '${open ? '"''"' : `<span class="msg-pv">' '${open ? '"''"' : `<span class="msg-pvx">'
 # F8 同一則裡兩段字用同一個鍵(一段開、另一段跟著開)
 kf ws.js "const key = 'o:' + (it.event_id || it.sequence || it.occurred_at) + ':' + ci," "const key = 'o:' + (it.event_id || it.sequence || it.occurred_at),"
+# F9 收起的卡也畫全文(aeb5c L1:1000 則 DOM 917 → 2117)
+kf ws.js '    if (!open) return `<div class="msg out fold" data-mkey="${esc(key)}" data-lazy="1">${head}</div>`;' ''
+# F10 頭像每一張卡都重算
+kf ws.js "(LG != null ? LG : (LG = " "(null != null ? LG : (LG = "
+# F11 全部列都先產生 HTML(不等 tlCap 切)
+kf ws.js "    return rows.map((r) => (r.mk ? () => r.mk(" "    return rows.map((r) => (r.mk ? r.mk("
+# F12 點開收起的卡不重畫(看不到全文)
+kf ws.js "        if (open && mEl.dataset.lazy) render();" ""
