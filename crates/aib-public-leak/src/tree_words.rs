@@ -13,11 +13,16 @@ use std::path::{Path, PathBuf};
 
 /// FNV-1a 64 of each blocked word (lowercase ASCII). Add a word: put its hash here and a
 /// test that builds it from pieces.
-pub const BLOCKED: [u64; 2] = [fnv1a64(b"andy\x00imkt", 4), fnv1a64(b"a\x000983", 1)];
+pub const BLOCKED: [u64; 3] = [
+    fnv1a64(b"andy\x00imkt", 4),
+    fnv1a64(b"a\x000983", 1),
+    // a test machine's real account name (18992 REVIEW #950 M1, 5b560 12-08 L1)
+    fnv1a64(b"sho\x00whu", 3),
+];
 
 /// The one line allowed to hold a blocked word: (path with `/`, FNV-1a 64 of the whole line).
 /// It is the 1.x leak test's own block regex; the file is Python, and changing Python needs
-/// Andy's word (docs/policy/python-exceptions.txt), so the line stays as it is (5b560 12-08
+/// the owner's word (docs/policy/python-exceptions.txt), so the line stays as it is (5b560 12-08
 /// 「這是擋字清單本身，可留」). The same line anywhere else, or another line of that file, is
 /// still reported.
 pub const ALLOWED_LINES: [(&str, u64); 1] = [(
@@ -111,8 +116,12 @@ pub fn scan_tree(root: &Path) -> Result<Vec<String>, String> {
 mod tests {
     use super::*;
 
-    fn words() -> [String; 2] {
-        [["andy", "imkt"].concat(), ["a0", "983"].concat()]
+    fn words() -> [String; 3] {
+        [
+            ["andy", "imkt"].concat(),
+            ["a0", "983"].concat(),
+            ["sho", "whu"].concat(),
+        ]
     }
 
     #[test]
@@ -137,6 +146,17 @@ mod tests {
             );
         }
         assert_eq!(blocked_lines("<user> example aibtest"), Vec::<usize>::new());
+    }
+
+    /// 18992 REVIEW #950 M1: the test machine's account name is blocked as a path and in a
+    /// list, a longer run that starts with it is not, and it is never written whole here.
+    #[test]
+    fn a_test_machines_account_name_is_blocked_like_the_others() {
+        let m = &words()[2];
+        assert_eq!(blocked_lines(&format!("/Users/{m}/seat-work/x")), vec![1]);
+        assert_eq!(blocked_lines(&format!("ok\nx|{m}|/Users/")), vec![2]);
+        assert_eq!(blocked_lines(&format!("{m}s {m}2")), Vec::<usize>::new());
+        assert_eq!(blocked_lines("show hu"), Vec::<usize>::new());
     }
 
     #[test]
@@ -167,9 +187,9 @@ mod tests {
     fn only_the_listed_line_of_the_listed_file_is_allowed() {
         let root = std::env::temp_dir().join(format!("aib-tree-allow-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let w = &words()[0];
+        let [w, _, m] = &words();
         let regex_line = format!(
-            r#"        bad = re.compile(r"Andy|{w}|showhu|/Users/|ez2-ai-b|worktrees/|AndyMini""#
+            r#"        bad = re.compile(r"Andy|{w}|{m}|/Users/|ez2-ai-b|worktrees/|AndyMini""#
         );
         for (rel, body) in [
             (
