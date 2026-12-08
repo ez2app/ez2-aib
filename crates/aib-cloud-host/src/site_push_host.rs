@@ -7,9 +7,11 @@
 //! reload <service>` ([`reload_step`]), which reads and writes no file of the site.
 //!
 //! UNVERIFIED until the A8 readback of dev.ez2.pm (MEASURE-site-push-ct-readonly r2): [`RELOAD`]
-//! (until it is filled every reload refuses and no push passes), [`FRONT`] (how the home page
-//! answers inside the container), the wp-cli forms, the tools' versions. What a
-//! step sees that does not match is a failure, never a guess (5b560 01:4x).
+//! (until it is filled every reload refuses and no push passes), the wp-cli forms, the tools'
+//! versions. What a step sees that does not match is a failure, never a guess (5b560 01:4x).
+//! The home page is asked over http only: the A8 readback (the dev site's read-only sheet, P3 /
+//! P3F) found the container's nginx on IPv4 port 80 alone, TLS at the host; https and ::1 inside
+//! the container answer 000.
 
 use crate::site_push_run::{Health, PushHost, PushJob, OLD_MAX};
 use std::process::Command;
@@ -90,19 +92,6 @@ pub enum Reload {
 /// Filled from the A8 readback, nothing else: never a guessed service name (5b560 01:4x).
 pub const RELOAD: Reload = Reload::NotMeasured;
 
-/// Which way the home page is asked inside the container (MEASURE r2 §2: home_http /
-/// home_https). UNVERIFIED until the A8 readback fills [`FRONT`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Front {
-    /// `http://127.0.0.1/` with the site's Host
-    Http,
-    /// `https://<domain>/` resolved to 127.0.0.1 (the container's own server; no certificate
-    /// check there: the name is pinned to the container itself)
-    Https,
-}
-
-pub const FRONT: Front = Front::Http;
-
 /// The only service names a reload takes: the PHP-FPM of one PHP version, Apache, OpenLiteSpeed.
 /// Anything else (a name from a wrong edit, `ssh`, a path, an argument) is refused, not run.
 pub fn service_ok(s: &str) -> bool {
@@ -155,15 +144,12 @@ pub fn reload_step(how: Reload, job: &PushJob) -> Result<Option<Vec<String>>, ()
 }
 
 /// The home page through the site's own server, as the site's user: the body, then a last line
-/// with the status code. `-q`: no curlrc (afb95 N3).
+/// with the status code. `-q`: no curlrc (afb95 N3). `http://127.0.0.1/` with the site's Host:
+/// the container's own nginx on its only listener (A8 P3F Http, see the module head).
 pub fn health_argv(job: &PushJob) -> Vec<String> {
-    health_argv_for(FRONT, job)
-}
-
-pub fn health_argv_for(front: Front, job: &PushJob) -> Vec<String> {
     let max = PAGE_MAX.to_string();
     let secs = (HEALTH_SECS - 5).to_string();
-    let mut c = owned(&[
+    let c = owned(&[
         "curl",
         "-q",
         "-s",
@@ -175,20 +161,10 @@ pub fn health_argv_for(front: Front, job: &PushJob) -> Vec<String> {
         "-",
         "-w",
         "\n%{http_code}",
+        "-H",
+        &format!("Host: {}", job.domain),
+        "http://127.0.0.1/",
     ]);
-    match front {
-        Front::Http => c.extend([
-            "-H".to_owned(),
-            format!("Host: {}", job.domain),
-            "http://127.0.0.1/".to_owned(),
-        ]),
-        Front::Https => c.extend([
-            "-k".to_owned(),
-            "--resolve".to_owned(),
-            format!("{}:443:127.0.0.1", job.domain),
-            format!("https://{}/", job.domain),
-        ]),
-    }
     let c: Vec<&str> = c.iter().map(String::as_str).collect();
     as_site(job, &c)
 }
@@ -699,31 +675,23 @@ mod tests {
         }
     }
 
-    /// Both ways of asking the home page keep the site's name pinned to the container itself.
+    /// The home page is asked of the container's own nginx over http with the site's name (A8:
+    /// port 80 only); never https, never by a name that leaves the container.
     #[test]
-    fn the_home_page_is_asked_of_the_container_itself_either_way() {
-        assert_eq!(FRONT, Front::Http, "reason: front_not_filled");
-        let h = health_argv_for(Front::Http, &job());
+    fn the_home_page_is_asked_of_the_container_itself_over_http() {
+        let h = health_argv(&job());
         let c = &h[HEAD.len()..];
+        assert_eq!(c[..2], owned(&["curl", "-q"]), "reason: front_q");
         assert_eq!(
             c[c.len() - 3..],
             owned(&["-H", "Host: dev.example.test", "http://127.0.0.1/"]),
             "reason: front_http"
         );
-        let s = health_argv_for(Front::Https, &job());
-        let c = &s[HEAD.len()..];
-        assert_eq!(c[..2], owned(&["curl", "-q"]), "reason: front_https_q");
-        assert_eq!(
-            c[c.len() - 4..],
-            owned(&[
-                "-k",
-                "--resolve",
-                "dev.example.test:443:127.0.0.1",
-                "https://dev.example.test/"
-            ]),
-            "reason: front_https_pinned"
+        assert!(
+            !c.iter()
+                .any(|w| w.starts_with("https:") || w == "--resolve" || w == "-k"),
+            "reason: front_no_https {c:?}"
         );
-        assert_eq!(h, health_argv(&job()), "reason: front_default");
     }
 
     #[test]

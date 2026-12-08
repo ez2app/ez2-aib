@@ -210,14 +210,14 @@ k site_push_host.rs '        p.is_some_and(|p| (1..=2).contains(&p.len()) && p.b
 k site_push_host.rs $'                "reload",\n                "--",\n                s,' \
   $'                "reload",\n                s,' \
   site_push_host::tests::a_reload_runs_only_a_listed_service_in_the_site_s_container
-# SP46 https asked of the name, not of the container itself
-k site_push_host.rs '            format!("{}:443:127.0.0.1", job.domain),' \
-  '            format!("{}:443:127.0.0.2", job.domain),' \
-  site_push_host::tests::the_home_page_is_asked_of_the_container_itself_either_way
-# SP47 a value filled without the readback
-k site_push_host.rs 'pub const FRONT: Front = Front::Http;' \
-  'pub const FRONT: Front = Front::Https;' \
-  site_push_host::tests::the_home_page_is_asked_of_the_container_itself_either_way
+# SP46 the home page asked of a name, not of the container's own loopback (A8: http on port 80 only)
+k site_push_host.rs '        "http://127.0.0.1/",' \
+  '        "http://localhost/",' \
+  site_push_host::tests::the_home_page_is_asked_of_the_container_itself_over_http
+# SP47 the site's own name not sent with the ask (nginx would answer its default server)
+k site_push_host.rs '        &format!("Host: {}", job.domain),' \
+  '        &format!("Host: {}", job.code),' \
+  site_push_host::tests::the_home_page_is_asked_of_the_container_itself_over_http
 
 # ---- aeb5c X1: the site's own user and folder are its site code (the table's 4th word), as
 # `site create` made them; the container code stays root's ledger folder and stage marker
