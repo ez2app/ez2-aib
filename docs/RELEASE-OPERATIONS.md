@@ -65,18 +65,22 @@ progress returns 0 and remains explicitly pending in the payload.
 
 ## macOS runner slots during an aibd release
 
-The public repository gets at most 5 GitHub-hosted macOS jobs at once. One CI
-round of crate knives takes 8 macOS cells plus the cloud decision cell, and a
-cell can run 1–2.5 hours. While those run, the `verify (macos-latest)` job of
-`aibd-release.yml` waits in the queue with no runner assigned; it is not a
-GitHub outage.
+The ez2app account gets at most 5 GitHub-hosted macOS jobs at once, counted
+across all its repositories. One CI round takes 8 crate knife cells, the cloud
+decision cell and `rust (macos-latest)` from `aibd.yml`, plus
+`smoke (macos-latest, …)` from `ci.yml`. A crate knife cell can run 1–2.5
+hours (the cloud decision cell about 11–18 minutes). While those run, the
+`verify (macos-latest)` job of `aibd-release.yml` waits in the queue with no
+runner assigned; it is not a GitHub outage.
 
 - Before tagging, and while the release run is open, do not rerun knife runs
   of other PRs. If the release verify job sits queued, list which runs hold
   macOS jobs (`gh api repos/ez2app/ez2-aib/actions/runs/<id>/jobs` shows
   `runner_name` and `labels`) before calling it a GitHub-side stall.
-- Cancelling those knife runs frees the slots; on 12-08 the pv18 verify job
-  started within a minute after two knife reruns were cancelled.
+- Cancelling those runs frees the slots, but queued jobs compete for them too:
+  on 12-08 cancelling one knife rerun freed two running macOS cells; the pv18
+  verify job took one within seconds and another queued job took the other.
+  To put the release first, free more slots than there are jobs queued ahead.
 - When you cancel another seat's run to free slots, tell that seat in the same
   message which run goes first and when it may rerun, otherwise the rerun takes
   the slots back.
