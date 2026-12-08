@@ -134,6 +134,15 @@ pub const PROC_HIDE: &[&str] = &[
     "zoneinfo",
 ];
 
+/// Under `/proc`, the pressure files lxcfs hands through from the whole host (3e53b
+/// ANS-tenant-aware-leaks b-2, ebab8 21:18: three CTs read `pressure/io` totals rising
+/// together): covered by [`PSI_ZERO`], not an empty file, so a program that reads them still
+/// parses. `pressure/cpu` is left alone: lxcfs gives each CT its own.
+pub const PROC_PSI: &[&str] = &["pressure/io", "pressure/memory"];
+
+/// What a CT reads in each of [`PROC_PSI`]: the kernel's shape, nothing waiting, ever.
+pub const PSI_ZERO: &str = "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n";
+
 /// The line in a container's configuration that runs the mask when it starts. It names
 /// a wrapper, not the binary: the runtime treats a hook that is missing, that an older
 /// binary does not know, or that hangs, as a failed start (33e28, measured 11-10) — and
@@ -157,6 +166,82 @@ pub const PREPARED: &str = "/var/lib/ez2-host-state/mask";
 /// with nesting on, the runtime keeps an unmasked copy of each for nested containers
 /// (33e28, measured 11-10: only the AppArmor profile stood between a site user and them).
 pub const EXTRA_HIDE: &[&str] = &["dev/.lxc/proc", "dev/.lxc/sys"];
+
+/// Where the host's root writes, for each site CT, what it last measured of the mask
+/// (`<RESULT_DIR>/<ct>/result`, one line: [`result_ok`], `fail <code>` or `stopped`; the
+/// file's time is when). Written by `ct mask-check` (host root) only, never by the hook or
+/// anything inside a CT (Andy 12-04 20:0x: 甲, a failed mask is shown, not hidden).
+pub const RESULT_DIR: &str = "/run/ez2-cloud/mask";
+
+/// The one file, beside the gate's other root-written state files (`site-facts`,
+/// `backup-last`), where `ct mask-check-all` writes every verdict of its round: one
+/// [`book_line`] a CT, the file's time is when (ebab8 20:43 第 3 項: the page's cell reads it
+/// through the gate, which reads nothing under `/run`).
+pub const BOOK_DIR: &str = "/var/lib/ez2-host-state";
+pub const BOOK_NAME: &str = "site-mask";
+
+/// One line of the book: `mask <ct> ok <n>` / `mask <ct> fail <code>` / `mask <ct> stopped`
+/// (`verdict` is a result file's one line).
+pub fn book_line(ct: u32, verdict: &str) -> String {
+    alloc::format!("mask {ct} {}\n", verdict.trim_end())
+}
+
+/// What the book says of each CT: `(ct, "ok" | "fail <code>" | "stopped")`. Any line not of
+/// [`book_line`]'s shape (a code not of [`FAIL_CODES`], `ok` without a count above zero), or a
+/// CT twice, gives `None`: the whole book is unread, never a part of it.
+pub fn book_read(text: &str) -> Option<Vec<(u32, String)>> {
+    let mut out: Vec<(u32, String)> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let w: Vec<&str> = line.split(' ').collect();
+        let (ct, v) = match w[..] {
+            ["mask", ct, "ok", n] if n.parse::<usize>().ok().is_some_and(|n| n > 0) => {
+                (ct, String::from("ok"))
+            }
+            ["mask", ct, "fail", code] if FAIL_CODES.contains(&code) => {
+                (ct, alloc::format!("fail {code}"))
+            }
+            ["mask", ct, "stopped"] => (ct, String::from("stopped")),
+            _ => return None,
+        };
+        let ct = valid_ct_name(ct)?;
+        if out.iter().any(|(c, _)| *c == ct) {
+            return None;
+        }
+        out.push((ct, v));
+    }
+    Some(out)
+}
+
+/// The codes a `fail` result carries.
+pub const FAIL_CODES: [&str; 6] = [
+    "ct_missing",
+    "hook_missing",
+    "mask_not_masked",
+    "mask_userns_open",
+    "mask_unchecked",
+    // b-2: a pressure file ([`PROC_PSI`]) is not covered — every other cover is; a CT that
+    // ran through the update keeps its old covers until it restarts
+    "mask_psi_open",
+];
+
+/// Before the host starts its guests (`Before=pve-guests.service`), the files the hook mounts
+/// are prepared for every site CT (`ct mask-prepare-all`), so a CT started at boot is masked;
+/// never `hookscript` (3e53b / ebab8 20:16: a missing snippet makes PVE refuse to start the
+/// CT, the opposite of 甲). It never holds up the boot: ordered `Before=` the guests but
+/// nothing `Requires=` it, so a failure is shown (`systemctl --failed`, exit 1 when any CT is
+/// not prepared) and the guests start anyway (f163c r5 L1, 3e53b N5). After
+/// pmxcfs (`/etc/pve`, where each CT's cores are read; 3e53b r3 L4); at worst it holds the
+/// guests back the 300 s of its limit (N4).
+pub const PREPARE_SERVICE: &str = "[Unit]\nDescription=ez2 host-information mask: prepare every site CT before guests start\nAfter=pve-cluster.service local-fs.target\nBefore=pve-guests.service\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/timeout 300 /usr/local/sbin/aib-cloud-host ct mask-prepare-all\n\n[Install]\nWantedBy=multi-user.target\n";
+
+/// The systemd service and timer that measure every site CT (`ct mask-check-all`) a minute
+/// after the host starts and every five minutes after.
+pub const CHECK_SERVICE: &str = "[Unit]\nDescription=ez2 host-information mask: measure every site CT\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/timeout 600 /usr/local/sbin/aib-cloud-host ct mask-check-all\n";
+pub const CHECK_TIMER: &str = "[Unit]\nDescription=ez2 host-information mask: measure every site CT, every five minutes\n\n[Timer]\nOnBootSec=1min\nOnUnitActiveSec=5min\nUnit=ez2-mask-check.service\n\n[Install]\nWantedBy=timers.target\n";
 
 /// What the hook writes to its result file when every cover is in place.
 pub fn result_ok(covers: usize) -> String {

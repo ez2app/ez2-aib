@@ -596,6 +596,27 @@ pub(crate) fn token_of(at: OpPlace, tenant: &str, domain: &str) -> Option<String
     token_ok(tok).then(|| tok.to_owned())
 }
 
+/// The platform's own domains, beside `/etc/ez2` (`/etc/ez2-cloud/platform-domains`, the list
+/// site creation reads).
+pub const PLATFORM_DOMAINS_FILE: &str = "ez2-cloud/platform-domains";
+
+/// (ANS-s6-platform-block, ebab8 21:45) Is `domain` one of the platform's own or under one
+/// (ez2.page once it is listed)? No list on the host: nothing more is checked, as before; a
+/// list there that does not read whole refuses (`Err(None)`).
+fn platform_own(at: OpPlace, domain: &str) -> Result<bool, Option<&'static str>> {
+    let Some(f) = at.etc.parent().map(|p| p.join(PLATFORM_DOMAINS_FILE)) else {
+        return Err(None);
+    };
+    if !f.exists() {
+        return Ok(false);
+    }
+    let ours = (at.read_policy)(&f, at.root_uid, 4096)
+        .as_deref()
+        .and_then(aib_cloud::sitecreate::platform_domains)
+        .ok_or(None)?;
+    Ok(aib_cloud::sitecreate::is_platform(domain, &ours))
+}
+
 /// The checks of §1.4 in order; `Err(Some(code))` names a domain-only reason.
 fn own_domain(
     at: OpPlace,
@@ -617,6 +638,9 @@ fn own_domain(
         Err(R::PlatformZone) => return Err(Some("domain_platform_zone")),
         Err(R::PublicSuffix) => return Err(Some("domain_public_suffix")),
         Err(_) => return Err(Some("domain_shape")),
+    }
+    if platform_own(at, domain)? {
+        return Err(Some("domain_platform_zone"));
     }
     let on = (at.read_policy)(&at.etc.join(CUSTOM_POLICY_DIR).join(t.name), at.root_uid, 8);
     if on.as_deref() != Some("on\n") {
@@ -2069,6 +2093,32 @@ mod tests {
                 "reason: own_refused {dom} {code}"
             );
         }
+        // (ANS-s6-platform-block) the platform's own domains, once listed: never an owner's
+        assert!(
+            plan_with(at, &t, "create", "ourpage.example", Some("apex_only"), NOW).is_ok(),
+            "reason: platform_unlisted_ok"
+        );
+        let cloud = d.base.join("ez2-cloud");
+        mkdir(&cloud, 0o755);
+        write(&cloud.join("platform-domains"), "# ours\nourpage.example\n");
+        for (dom, www) in [
+            ("ourpage.example", Some("apex_only")),
+            ("shop.ourpage.example", None),
+        ] {
+            assert_eq!(
+                plan_with(at, &t, "create", dom, www, NOW),
+                Err(Some("domain_platform_zone")),
+                "reason: platform_listed {dom}"
+            );
+        }
+        // a list there that does not read whole refuses everything
+        write(&cloud.join("platform-domains"), "https://x.example\n");
+        assert_eq!(
+            plan_with(at, &t, "create", "fine.example", Some("apex_only"), NOW),
+            Err(None),
+            "reason: platform_list_bad"
+        );
+        std::fs::remove_file(cloud.join("platform-domains")).unwrap();
         // positive control beside the refusals: the tenant's own live domain's child plans
         assert!(
             plan_with(at, &t, "create", "shop.ours.example", None, NOW).is_ok(),

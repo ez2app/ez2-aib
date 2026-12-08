@@ -82,8 +82,44 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             print!("{}", mask::HOOK_WRAPPER);
             Ok(0)
         }
+        // the host's root: measured from outside and written down (crate::maskcheck)
+        Some("mask-check") => {
+            let ct = args
+                .get(1)
+                .and_then(|a| mask::valid_ct_name(a))
+                .ok_or("mask-check needs <ct>")?;
+            crate::maskcheck::check_one(ct)
+        }
+        Some("mask-check-all") => crate::maskcheck::check_all(),
+        // the sites' ports on the bridge isolated from each other (crate::netisolate)
+        Some("net-isolate") => match args.get(1).map(String::as_str) {
+            Some("--check") if args.len() == 2 => crate::netisolate::check_here(),
+            Some("--watch") if args.len() == 2 => crate::netisolate::watch_here(),
+            _ => Err("net-isolate takes --check or --watch".to_owned()),
+        },
+        Some("mask-status") => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            print!(
+                "{}",
+                crate::maskcheck::status(Path::new(mask::RESULT_DIR), now)
+            );
+            Ok(0)
+        }
+        Some("mask-prepare-all") => crate::maskcheck::prepare_all(),
+        // what installing the check writes: the boot service and the timer (prints only)
+        Some("mask-units") => {
+            print!(
+                "# ez2-mask-prepare.service\n{}\n# ez2-mask-check.service\n{}\n# ez2-mask-check.timer\n{}",
+                mask::PREPARE_SERVICE,
+                mask::CHECK_SERVICE,
+                mask::CHECK_TIMER
+            );
+            Ok(0)
+        }
         _ => Err(
-            "ct needs: mask (run by the container runtime, see aib_cloud::mask::HOOK_LINE) | mask-prepare <ct> | mask-measure <ct> | mask-line | mask-wrapper (print what installing the mask writes)"
+            "ct needs: mask (run by the container runtime, see aib_cloud::mask::HOOK_LINE) | mask-prepare <ct> | mask-measure <ct> | mask-prepare-all | mask-check <ct> | mask-check-all | mask-status | mask-line | mask-wrapper | mask-units (print what installing the mask writes) | net-isolate --check | --watch (the sites' bridge ports isolated, the round written down; --watch follows the bridge's events)"
                 .to_owned(),
         ),
     }
@@ -218,6 +254,10 @@ fn apply(name: &str, rootfs: &str) -> Result<usize, String> {
             return Err(format!("{} not prepared", p.display()));
         }
     }
+    // b-2: prepared by an older binary (before the update's prepare-all), the pressure
+    // covers are skipped and said; everything else is still covered
+    let psi0 = state.join("psi0");
+    let psi0 = psi0.exists().then_some(psi0);
 
     let mut made = 0;
     // the CT's own user-namespace limit, while /proc/sys can still be written (see
@@ -250,6 +290,16 @@ fn apply(name: &str, rootfs: &str) -> Result<usize, String> {
     }
     for rel in mask::EXTRA_HIDE {
         cover(rel, None);
+    }
+    match &psi0 {
+        Some(p) => {
+            for name in mask::PROC_PSI {
+                cover(&format!("proc/{name}"), Some(p.as_path()));
+            }
+        }
+        None => {
+            first_failure.get_or_insert(format!("{}/psi0 not prepared", state.display()));
+        }
     }
     match first_failure {
         None => Ok(made),
@@ -295,7 +345,8 @@ fn prepare_from(ct: u32, base: &Path, conf_dir: &Path, host: &str) -> Result<usi
     dir_mode(&empty)?;
     file(&new.join("none"), "")?;
     file(&new.join("cpuinfo"), &text)?;
-    n += 2;
+    file(&new.join("psi0"), mask::PSI_ZERO)?;
+    n += 3;
     let cpu = new.join("cpu");
     fs::create_dir(&cpu).map_err(|e| at(&cpu, e))?;
     dir_mode(&cpu)?;
@@ -391,6 +442,9 @@ fn expected_covers(root: &Path) -> Vec<(String, &'static str)> {
     }
     for rel in mask::EXTRA_HIDE {
         add(rel, None);
+    }
+    for name in mask::PROC_PSI {
+        add(&format!("proc/{name}"), Some("psi0"));
     }
     want
 }
@@ -687,7 +741,36 @@ mod tests {
         fs::write(root.join("proc/cpuinfo"), "x").unwrap();
         fs::write(root.join("proc/mdstat"), "x").unwrap();
         std::os::unix::fs::symlink("/", root.join("proc/kcore")).unwrap();
+        fs::create_dir_all(root.join("proc/pressure")).unwrap();
+        for f in ["io", "memory", "cpu"] {
+            fs::write(root.join("proc/pressure").join(f), "x").unwrap();
+        }
         let got = expected_covers(&root);
+        // b-2: the pressure points come last, so a CT measured "not masked" at one of them
+        // has every other point covered (f163c N1)
+        let n = got.len();
+        assert_eq!(
+            got[n - 2..]
+                .iter()
+                .map(|(p, k)| (p.as_str(), *k))
+                .collect::<Vec<_>>(),
+            [
+                ("/proc/pressure/io", "psi0"),
+                ("/proc/pressure/memory", "psi0")
+            ],
+            "reason: psi_last {got:?}"
+        );
+        // b-2: host-wide io and memory pressure covered by the zero text; cpu is the CT's own
+        assert!(
+            got.contains(&("/proc/pressure/io".to_owned(), "psi0"))
+                && got.contains(&("/proc/pressure/memory".to_owned(), "psi0")),
+            "reason: psi_expected {got:?}"
+        );
+        assert!(
+            !got.iter()
+                .any(|(p, _)| p == "/proc/pressure/cpu" || p == "/proc/pressure"),
+            "reason: psi_cpu_left {got:?}"
+        );
         assert!(got.contains(&("/proc/cpuinfo".to_owned(), "cpuinfo")));
         assert!(got.contains(&("/sys/devices/system/cpu".to_owned(), "cpu")));
         assert!(got.contains(&("/sys/firmware".to_owned(), "empty")));
@@ -723,6 +806,7 @@ mod tests {
             (live.join("cpu"), 0o755),
             (live.join("none"), 0o644),
             (live.join("cpuinfo"), 0o644),
+            (live.join("psi0"), 0o644),
         ] {
             let mode = fs::metadata(&p).unwrap().permissions().mode() & 0o7777;
             assert_eq!(mode, want, "{}", p.display());
@@ -730,6 +814,11 @@ mod tests {
         assert!(!fs::read_to_string(live.join("cpuinfo"))
             .unwrap()
             .contains("Real CPU"));
+        assert_eq!(
+            fs::read_to_string(live.join("psi0")).unwrap(),
+            aib_cloud::mask::PSI_ZERO,
+            "reason: psi0_zero"
+        );
         // a second start rebuilds: nothing of the last one stays, no .new / .old left
         fs::write(live.join("stale"), "x").unwrap();
         prepare_from(131, &base, &conf, host).unwrap();
