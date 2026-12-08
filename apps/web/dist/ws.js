@@ -6068,11 +6068,12 @@
   function attLoad(f) {
     return new Promise((ok, no) => {
       const fr = new FileReader(), img = new Image();
-      img.onload = () => ok(img); img.onerror = () => no(new Error('讀不了這張圖'));
+      img.onload = () => ok({ img, url: img.src }); img.onerror = () => no(new Error('讀不了這張圖'));
       fr.onload = () => { img.src = String(fr.result || ''); }; fr.onerror = img.onerror; fr.readAsDataURL(f);
     });
   }
   const attCanvas = (img, side) => { const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, k = side ? Math.min(1, side / Math.max(w, h)) : 1, c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c; };
+  const attErr = (e, drawn) => { const c = e && (e.code || e.reason); return c === 'too_large' ? (drawn ? '標註後的圖超過 12 MB,沒存進 AIB' : '圖太大(超過 12 MB),沒存進 AIB') : c === 'not_a_picture' || c === 'type_mismatch' ? '這個檔不是 png / jpg / webp / gif 圖,沒存進 AIB' : '存圖失敗:' + errText(e); };
   async function attAdd(files) {
     const all = attImgs(files); if (!all.length) return false;
     const why = [], say1 = (t) => { if (!why.includes(t)) why.push(t); CT.note = why.join(' · '); };
@@ -6083,11 +6084,11 @@
     CT.att.push(...items); render();
     for (const it of items) {
       try {
-        const img = await attLoad(it.f), full = attCanvas(img, 0);
-        it.full = full.toDataURL('image/png'); it.thumb = attCanvas(img, 128).toDataURL('image/png');
-        if (ctHas('media_put')) { const r = await act('media_put', { png_base64: annB64(full) }); if (!r || !r.media_id) throw new Error('AIB 沒回圖'); it.id = String(r.media_id); }
+        const { img, url } = await attLoad(it.f);
+        it.full = url; it.thumb = attCanvas(img, 128).toDataURL('image/png');
+        if (ctHas('media_put')) { const r = await act('media_put', { data_base64: url.slice(url.indexOf(',') + 1), mime: it.f.type }); if (!r || !r.media_id) throw new Error('AIB 沒回圖'); it.id = String(r.media_id); }
         else say1('這一版 AIB 還收不了圖(沒有 media_put):縮圖先留著,圖還送不出去');
-      } catch (e) { say1(it.thumb ? '存圖失敗:' + errText(e) : '讀不了這張圖'); }
+      } catch (e) { say1(it.thumb ? attErr(e, false) : '讀不了這張圖'); }
       it.busy = false; delete it.f;
       if (!it.thumb) { const i = CT.att.indexOf(it); if (i >= 0) CT.att.splice(i, 1); }
       render();
@@ -6281,7 +6282,7 @@
         const item = { id: String(r.media_id), thumb: t.toDataURL('image/png'), full: c.toDataURL('image/png') };
         if (ANN.slot != null && CT.att[ANN.slot]) CT.att[ANN.slot] = item; else CT.att.push(item);
         annClose(); CT.note = ''; render(); applyNote(); const i2 = document.getElementById('inp'); if (i2) i2.focus(); return;
-      } catch (e) { btn.disabled = false; btn.textContent = '送進對話'; annSay('存圖失敗:' + errText(e), true); return; }
+      } catch (e) { btn.disabled = false; btn.textContent = '送進對話'; annSay(attErr(e, true), true); return; }
     }
     c.toBlob((b) => { if (b) saveBlob(b, shotName('png')); }, 'image/png');
     annClose(); CT.note = 'AIB 還收不了圖(沒有 media_put):已下載成 png,先自己拖給那一席'; render(); applyNote();

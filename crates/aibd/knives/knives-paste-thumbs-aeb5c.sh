@@ -34,7 +34,7 @@ k apps/web/dist/ws.js $'    if (CT.att.some((a) => a.busy)) return \'圖還在�
 # P13 縮圖不是 64×64(紅在 att_thumb_not_64)
 k apps/web/dist/ws.css '.atimg{width:64px;height:64px;' '.atimg{width:40px;height:28px;'
 # P14 png 沒存進 AIB(紅在 att_add_two)
-k apps/web/dist/ws.js $'if (ctHas(\'media_put\')) { const r = await act(\'media_put\', { png_base64: annB64(full) });' $'if (ctHas(\'media_put\') && it.f.type === \'image/webp\') { const r = await act(\'media_put\', { png_base64: annB64(full) });'
+k apps/web/dist/ws.js $'if (ctHas(\'media_put\')) { const r = await act(\'media_put\', { data_base64:' $'if (ctHas(\'media_put\') && it.f.type === \'image/webp\') { const r = await act(\'media_put\', { data_base64:'
 # P15 讀不了的圖留著空格(紅在 att_unreadable_dropped)
 k apps/web/dist/ws.js $'      if (!it.thumb) { const i = CT.att.indexOf(it); if (i >= 0) CT.att.splice(i, 1); }\n' ''
 # P16 點縮圖不放大(紅在 att_big_not_wired)
@@ -45,3 +45,9 @@ k apps/web/dist/ws.js $'    if (S.cinbAns && S.cinbAns.seat === S.mode) return \
 k apps/web/dist/ws.js 'CT.att = CT.att.filter((a) => !sent.includes(a));' 'CT.att = [];'
 # P19 jpg 不收(afb95 N2)(紅在 att_jpeg_taken)
 k apps/web/dist/ws.js 'const ATT_OK = /^image\/(png|jpeg|webp|gif)$/,' 'const ATT_OK = /^image\/(png|webp|gif)$/,'
+# P20 又轉成 PNG 送(8 MB jpg 變 20 MB 被 413;18992 M1)(紅在 att_sends_original_bytes)
+k apps/web/dist/ws.js $'{ data_base64: url.slice(url.indexOf(\',\') + 1), mime: it.f.type }' '{ png_base64: annB64(attCanvas(img, 0)) }'
+# P21 413 落到通用句(紅在 att_err_too_large)
+k apps/web/dist/ws.js $'return c === \'too_large\' ?' $'return c === \'too_big\' ?'
+# P22 標註後太大講不清楚(紅在 att_err_annotated_too_large)
+k apps/web/dist/ws.js 'annSay(attErr(e, true), true)' $'annSay(\'存圖失敗:\' + errText(e), true)'

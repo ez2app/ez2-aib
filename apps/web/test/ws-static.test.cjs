@@ -6963,7 +6963,7 @@ const shortcutChecks = (async () => {
   const mk = (acts) => {
     const X = { CT: { att: [], note: '' }, calls: [], renders: 0, n: 0 };
     X.cx = vm.createContext({ S: X.S = { mode: 'seat_a' }, CT: X.CT, render: () => { X.renders++; }, ctHas: (t) => acts.includes(t), errText: (e) => 'ERR:' + ((e && (e.code || e.message)) || ''),
-      act: async (t, body) => { X.calls.push([t, body]); if (X.fail) throw Object.assign(new Error('x'), { code: 'media_full' }); return { media_id: 'md_' + (++X.n) }; },
+      act: async (t, body) => { X.calls.push([t, body]); if (X.fail) throw Object.assign(new Error('x'), { code: X.fail === true ? 'media_full' : X.fail }); return { media_id: 'md_' + (++X.n) }; },
       annB64: () => 'QUJD', Promise, Error,
       FileReader: class { readAsDataURL(f) { this.result = 'data:' + f.type + ';base64,QUJD'; Promise.resolve().then(() => (f.broken ? this.onerror() : this.onload())); } },
       Image: class { set src(v) { this._s = v; this.naturalWidth = 400; this.naturalHeight = 200; Promise.resolve().then(() => this.onload()); } get src() { return this._s; } },
@@ -6976,6 +6976,8 @@ const shortcutChecks = (async () => {
     let X = mk(['media_put', 'seat_input']);
     ok(await X.cx.attAdd([F(), F('image/webp')]) === true && X.CT.att.length === 2 && X.CT.att.every((x) => x.id && x.thumb && x.full && !x.busy && !('f' in x)) && X.calls.filter((c) => c[0] === 'media_put').length === 2 && X.CT.note === '', 'reason: att_add_two ' + JSON.stringify(X.CT));
     ok(X.cx.attBlock('seat') === '', 'reason: att_block_seat_ready');
+    // 18992 #964 M1:沒標註的圖送原檔 bytes + mime(不轉 PNG;aibd 看 bytes 驗類型)
+    ok(JSON.stringify(X.calls.map((c) => c[1])) === JSON.stringify([{ data_base64: 'QUJD', mime: 'image/png' }, { data_base64: 'QUJD', mime: 'image/webp' }]) && X.CT.att[0].full === 'data:image/png;base64,QUJD', 'reason: att_sends_original_bytes ' + JSON.stringify(X.calls));
     X.S.cinbAns = { seat: 'seat_a' }; ok(/回信這條路還不帶圖/.test(X.cx.attBlock('seat')), 'reason: att_block_cinb_answer'); X.S.cinbAns = { seat: 'seat_b' }; ok(X.cx.attBlock('seat') === '', 'reason: att_block_cinb_other_seat'); X.S.cinbAns = null;
     for (const k of ['shared', 'node', 'legacy']) ok(/只能在單席對話送/.test(X.cx.attBlock(k)), 'reason: att_block_not_seat ' + k);
     X = mk(['media_put']); await X.cx.attAdd([F('image/bmp'), F('image/svg+xml')]); ok(X.CT.att.length === 0 && X.CT.note === '只收 png / jpg / webp / gif' && !X.calls.length, 'reason: att_type_whitelist ' + X.CT.note);
@@ -6985,6 +6987,10 @@ const shortcutChecks = (async () => {
     X = mk(['seat_input']); await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && X.CT.att[0].thumb && !X.CT.att[0].id && /沒有 media_put/.test(X.CT.note) && !X.calls.length, 'reason: att_without_media_put ' + X.CT.note);
     ok(/還收不了圖/.test(X.cx.attBlock('seat')), 'reason: att_block_no_media_put');
     X = mk(['media_put']); X.fail = true; await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && !X.CT.att[0].id && /存圖失敗:ERR:media_full/.test(X.CT.note) && /沒存進 AIB/.test(X.cx.attBlock('seat')), 'reason: att_put_fails_kept ' + X.CT.note);
+    for (const [code, want] of [['too_large', '圖太大(超過 12 MB),沒存進 AIB'], ['type_mismatch', '這個檔不是 png / jpg / webp / gif 圖,沒存進 AIB'], ['not_a_picture', '這個檔不是 png / jpg / webp / gif 圖,沒存進 AIB']]) {
+      X = mk(['media_put']); X.fail = code; await X.cx.attAdd([F()]); ok(X.CT.note === want && X.CT.att.length === 1 && !X.CT.att[0].id, 'reason: att_err_' + code + ' ' + X.CT.note);
+    }
+    ok(ws.includes("annSay(attErr(e, true), true)") && /drawn \? '標註後的圖超過 12 MB/.test(ws), 'reason: att_err_annotated_too_large');
     X = mk(['media_put']); const p = X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && X.CT.att[0].busy && /還在存/.test(X.cx.attBlock('seat')), 'reason: att_block_busy'); await p;
     X = mk(['media_put']); await X.cx.attAdd([F('image/jpeg')]); ok(X.CT.att.length === 1 && X.CT.att[0].id && X.CT.note === '', 'reason: att_jpeg_taken ' + X.CT.note);
     { // afb95 #964 L1:送出途中再貼的圖不在這次 media 裡,送成功後要留著
