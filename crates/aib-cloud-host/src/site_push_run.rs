@@ -681,6 +681,8 @@ pub fn undo(host: &mut dyn PushHost, state: &Path, u: &UndoJob) -> Done {
         "not_ready"
     };
     Done::Succeeded(vec![
+        // the record's "site_code" is the container code (the gate's word, as before), not the
+        // table's site code in `job.site` (aeb5c X1 N2)
         ("site_code", job.code.clone()),
         ("push_id", u.push_id.clone()),
         ("files_removed", added.len().to_string()),
@@ -915,6 +917,8 @@ struct Counts {
 
 fn result(job: &PushJob, push_id: &str, c: &Counts, check: &str) -> Vec<(&'static str, String)> {
     vec![
+        // the record's "site_code" is the container code (the gate's word, as before), not the
+        // table's site code in `job.site` (aeb5c X1 N2)
         ("site_code", job.code.clone()),
         ("push_id", push_id.to_owned()),
         (
@@ -991,7 +995,7 @@ mod tests {
         }
         write(
             &base.join("etc/site-tenants/jiangneng"),
-            b"t-4my9g4\n",
+            b"t-zz9zz9\n",
             0o644,
         );
         write(
@@ -1138,7 +1142,7 @@ mod tests {
             ("plugin", "shop-tools")
         );
         assert!(!job.guard);
-        assert_eq!(job.tenant, "t-4my9g4");
+        assert_eq!(job.tenant, "t-zz9zz9");
         assert_eq!(
             p.files,
             ["shop-tools/inc/new.php", "shop-tools/shop-tools.php"]
@@ -1367,7 +1371,7 @@ mod tests {
     fn job(guard: bool) -> PushJob {
         PushJob {
             gate_tenant: "jiangneng".into(),
-            tenant: "t-4my9g4".into(),
+            tenant: "t-zz9zz9".into(),
             plan_id: "00".repeat(32),
             code: CODE.into(),
             site: SITE.into(),

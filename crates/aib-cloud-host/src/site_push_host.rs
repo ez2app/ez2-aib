@@ -92,6 +92,9 @@ pub enum Reload {
 
 /// Filled from the A8 readback, nothing else: never a guessed service name (5b560 01:4x).
 /// A8: `php8.5-fpm`, ExecReload = kill -USR2 (a graceful reload: workers finish their request).
+/// One value for every site this program pushes to, read on one container only (the dev site's):
+/// a container with another PHP needs this changed, or the reload fails and the push is put back
+/// (aeb5c 09bb963815 N2).
 pub const RELOAD: Reload = Reload::Service("php8.5-fpm");
 
 /// The only service names a reload takes: the PHP-FPM of one PHP version, Apache, OpenLiteSpeed.
@@ -403,7 +406,7 @@ mod tests {
     fn job() -> PushJob {
         PushJob {
             gate_tenant: "jiangneng".into(),
-            tenant: "t-4my9g4".into(),
+            tenant: "t-zz9zz9".into(),
             plan_id: "00".repeat(32),
             code: "abcdefgh".into(),
             site: "s-ab12cd".into(),

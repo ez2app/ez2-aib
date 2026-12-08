@@ -245,3 +245,7 @@ k site_push_host.rs '    let path = format!("--path=/var/www/{}", job.site);' \
 k site_push_host.rs 'pub const RELOAD: Reload = Reload::Service("php8.5-fpm");' \
   'pub const RELOAD: Reload = Reload::NotNeeded;' \
   site_push_host::tests::the_reload_is_the_a8_readback_s_service
+# SP54 wp's is-active check runs as a user named by the container code (aeb5c X1 N1)
+k site_push_host.rs $'        "-u",\n        &job.site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n        "WP_CLI_CONFIG_PATH=/dev/null",' \
+  $'        "-u",\n        &job.code,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n        "WP_CLI_CONFIG_PATH=/dev/null",' \
+  site_push_host::tests::w9_wp_runs_in_the_safe_form
