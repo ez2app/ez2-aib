@@ -423,13 +423,17 @@ mod tests {
     #[test]
     fn only_asking_for_the_settings_calls_the_system_request() {
         let me = include_str!("capture.rs");
-        let call = ["unsafe { CGRequest", "ScreenCaptureAccess() }"].concat();
-        assert_eq!(
-            me.matches(&call).count(),
-            1,
-            "reason: request_called_elsewhere"
-        );
-        let at = me.find(&call).unwrap();
+        // every call, in any form (`x || CGRequest…()` too), less the one extern declaration
+        let call = ["CGRequest", "ScreenCaptureAccess()"].concat();
+        let declared = format!("fn {call}");
+        let calls: Vec<usize> = me
+            .match_indices(&call)
+            .map(|(i, _)| i)
+            .filter(|i| !me[..*i].ends_with("fn "))
+            .collect();
+        assert_eq!(me.matches(&declared).count(), 1, "reason: declared_once");
+        assert_eq!(calls.len(), 1, "reason: request_called_elsewhere");
+        let at = calls[0];
         let f = me
             .find("    pub fn ask_and_open_settings() -> Result<bool, CaptureError> {\n        // SAFETY")
             .unwrap();
