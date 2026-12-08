@@ -397,7 +397,8 @@ pub async fn limit_act(
             "the limit could not be written",
         );
     }
-    set_limit(n);
+    // in force for the next send, no restart (by its whole path: knife NQ27 anchors this line)
+    crate::seat_next_send::set_limit(n);
     // 5b560 12-08: a limit counts from when it is set
     auto().restart();
     crate::seats::side_event(

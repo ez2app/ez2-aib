@@ -132,10 +132,8 @@ e3 crates/aibd/src/seat_next_send.rs \
    '        limit != 0 && self.runs(seat) >= limit && false'
 # NQ27 a new value waits for a restart (the page's set is not in force at once)
 e3 crates/aibd/src/seat_next_send.rs \
-   '    set_limit(n);
-    // 5b560 12-08' \
-   '    set_limit(limit());
-    // 5b560 12-08'
+   '    crate::seat_next_send::set_limit(n);' \
+   '    crate::seat_next_send::set_limit(limit());'
 # NQ28 a restarted aibd does not read the limit kept in its data folder
 e3 crates/aibd/src/server.rs \
    '    crate::seat_next_send::load_limit(&cfg.data_dir);' \
