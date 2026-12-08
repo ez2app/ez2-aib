@@ -36,9 +36,24 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
     let cred = d.page(true).await;
     // the version lists the acts: the page stops keeping them in its own memory
     let v = d.call("GET", "/api/v1/version", Some(&cred), None).await;
-    for a in ["send_history_list", "send_history_delete", "fav_add", "fav_list", "fav_tag", "fav_delete", "fav_edit", "fav_move", "fav_cats_get", "fav_cats_set"] {
+    for a in [
+        "send_history_list",
+        "send_history_delete",
+        "fav_add",
+        "fav_list",
+        "fav_tag",
+        "fav_delete",
+        "fav_edit",
+        "fav_move",
+        "fav_cats_get",
+        "fav_cats_set",
+    ] {
         assert!(
-            v.json["capabilities"]["acts"].as_array().unwrap().iter().any(|x| x == a),
+            v.json["capabilities"]["acts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|x| x == a),
             "reason: act_not_listed {a} {}",
             v.body
         );
@@ -48,22 +63,46 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
     // a token typed to a seat still goes to the seat, and is not kept
     let token = "ghp_abcdefghijklmnopqrstuvwxyz0123";
     assert_eq!(d.act(Some(&cred), &seat, token).await.code, 200);
-    assert_eq!(history(&d, &cred).await, ["第二句", "第一句"], "reason: send_not_kept");
+    assert_eq!(
+        history(&d, &cred).await,
+        ["第二句", "第一句"],
+        "reason: send_not_kept"
+    );
     let r = keep(&d, &cred, json!({"type": "fav_add", "message_id": "q_00000000000000a1", "seat_id": seat, "text": "常用指令", "tag": "工作"})).await;
     assert_eq!(r.code, 200, "{}", r.body);
     let fav_id = r.json["fav_id"].as_str().unwrap().to_owned();
     let r = keep(&d, &cred, json!({"type": "fav_add", "message_id": "q_00000000000000a2", "seat_id": seat, "text": token})).await;
-    assert_eq!((r.code, r.json["code"].as_str()), (400, Some("looks_like_secret")), "reason: token_kept {}", r.body);
+    assert_eq!(
+        (r.code, r.json["code"].as_str()),
+        (400, Some("looks_like_secret")),
+        "reason: token_kept {}",
+        r.body
+    );
 
     // the person's own words (no message), edited, moved first, and their categories
-    let r = keep(&d, &cred, json!({"type": "fav_add", "text": "貼上的常用指令"})).await;
+    let r = keep(
+        &d,
+        &cred,
+        json!({"type": "fav_add", "text": "貼上的常用指令"}),
+    )
+    .await;
     assert_eq!(r.code, 200, "reason: no_id_favourite_refused {}", r.body);
     let own = r.json["fav_id"].as_str().unwrap().to_owned();
-    let r = keep(&d, &cred, json!({"type": "fav_edit", "fav_id": own, "text": "改過的常用指令", "tag": "常用"})).await;
+    let r = keep(
+        &d,
+        &cred,
+        json!({"type": "fav_edit", "fav_id": own, "text": "改過的常用指令", "tag": "常用"}),
+    )
+    .await;
     assert_eq!(r.code, 200, "{}", r.body);
     let r = keep(&d, &cred, json!({"type": "fav_move", "fav_id": fav_id})).await;
     assert_eq!(r.code, 200, "{}", r.body);
-    let r = keep(&d, &cred, json!({"type": "fav_cats_set", "cats": ["常用", "工作"]})).await;
+    let r = keep(
+        &d,
+        &cred,
+        json!({"type": "fav_cats_set", "cats": ["常用", "工作"]}),
+    )
+    .await;
     assert_eq!(r.code, 200, "{}", r.body);
     // a user folder page reads and keeps nothing, and its send is not kept
     let user = d.page_form(true, "&to=user").await;
@@ -79,12 +118,22 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
         json!({"type": "fav_cats_set", "cats": []}),
     ] {
         let r = keep(&d, &user, body.clone()).await;
-        assert_eq!((r.code, r.json["code"].as_str()), (403, Some("page_only")), "reason: user_page_reached {body} {}", r.body);
+        assert_eq!(
+            (r.code, r.json["code"].as_str()),
+            (403, Some("page_only")),
+            "reason: user_page_reached {body} {}",
+            r.body
+        );
     }
     assert_eq!(d.act(Some(&user), &seat, "使用者頁送的").await.code, 200);
     // the start-up token is not a page either
     let r = d
-        .call("POST", "/api/v1/act", None, Some(&json!({"type": "fav_list"}).to_string()))
+        .call(
+            "POST",
+            "/api/v1/act",
+            None,
+            Some(&json!({"type": "fav_list"}).to_string()),
+        )
         .await;
     assert_ne!(r.code, 200, "reason: startup_token_reached {}", r.body);
     d.shutdown().await;
@@ -92,18 +141,49 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
     // aibd again on the same data folder (an update or a restart): all still there
     let mut d = Daemon::start(dir.path()).await;
     let cred = d.page(true).await;
-    assert_eq!(history(&d, &cred).await, ["第二句", "第一句"], "reason: history_lost_on_restart");
+    assert_eq!(
+        history(&d, &cred).await,
+        ["第二句", "第一句"],
+        "reason: history_lost_on_restart"
+    );
     let r = keep(&d, &cred, json!({"type": "fav_list"})).await;
     assert_eq!(r.code, 200, "{}", r.body);
     let f = r.json["favorites"].as_array().unwrap();
     assert_eq!(f.len(), 2, "reason: favourites_lost_on_restart {}", r.body);
     // the order as moved: the seat's message was moved last
-    assert_eq!((f[0]["fav_id"].as_str(), f[0]["text"].as_str(), f[0]["tag"].as_str()), (Some(own.as_str()), Some("改過的常用指令"), Some("常用")), "reason: edit_lost_on_restart {}", r.body);
-    assert_eq!((f[1]["fav_id"].as_str(), f[1]["text"].as_str(), f[1]["tag"].as_str()), (Some(fav_id.as_str()), Some("常用指令"), Some("工作")), "reason: order_lost_on_restart {}", r.body);
+    assert_eq!(
+        (
+            f[0]["fav_id"].as_str(),
+            f[0]["text"].as_str(),
+            f[0]["tag"].as_str()
+        ),
+        (Some(own.as_str()), Some("改過的常用指令"), Some("常用")),
+        "reason: edit_lost_on_restart {}",
+        r.body
+    );
+    assert_eq!(
+        (
+            f[1]["fav_id"].as_str(),
+            f[1]["text"].as_str(),
+            f[1]["tag"].as_str()
+        ),
+        (Some(fav_id.as_str()), Some("常用指令"), Some("工作")),
+        "reason: order_lost_on_restart {}",
+        r.body
+    );
     let r = keep(&d, &cred, json!({"type": "fav_cats_get"})).await;
-    assert_eq!(r.json["cats"], json!(["常用", "工作"]), "reason: cats_lost_on_restart {}", r.body);
-    let file = std::fs::read_to_string(harness::data_path(dir.path()).join("chat-keep.json")).unwrap();
+    assert_eq!(
+        r.json["cats"],
+        json!(["常用", "工作"]),
+        "reason: cats_lost_on_restart {}",
+        r.body
+    );
+    let file =
+        std::fs::read_to_string(harness::data_path(dir.path()).join("chat-keep.json")).unwrap();
     assert!(!file.contains(token), "reason: token_in_file");
-    assert!(!file.contains("使用者頁送的"), "reason: user_page_send_kept");
+    assert!(
+        !file.contains("使用者頁送的"),
+        "reason: user_page_send_kept"
+    );
     d.shutdown().await;
 }

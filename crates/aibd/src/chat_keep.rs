@@ -107,7 +107,11 @@ fn path(dir: &Path) -> PathBuf {
 /// The file as it is; none yet = empty. One that is not this version's JSON is left as it is
 /// and every act on it refused (nothing overwrites what the person kept).
 fn load(dir: &Path) -> Result<Doc, Refused> {
-    let unreadable = Refused(500, "chat_keep_unreadable", "the kept history / favourites file cannot be read; it was left as it is");
+    let unreadable = Refused(
+        500,
+        "chat_keep_unreadable",
+        "the kept history / favourites file cannot be read; it was left as it is",
+    );
     let bytes = match std::fs::read(path(dir)) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -126,8 +130,13 @@ fn load(dir: &Path) -> Result<Doc, Refused> {
 
 fn save(dir: &Path, d: &Doc) -> Result<(), Refused> {
     let bytes = serde_json::to_vec(d).map_err(|_| Refused(500, "internal", "not written"))?;
-    crate::platform::write_private_file(&path(dir), &bytes)
-        .map_err(|_| Refused(500, "internal", "the kept history / favourites file was not written"))
+    crate::platform::write_private_file(&path(dir), &bytes).map_err(|_| {
+        Refused(
+            500,
+            "internal",
+            "the kept history / favourites file was not written",
+        )
+    })
 }
 
 fn now() -> String {
@@ -164,7 +173,11 @@ fn tag_of(body: &Value) -> Result<String, Refused> {
         return Err(bad("tag has a control character"));
     }
     if secretish(&t) {
-        return Err(Refused(400, "looks_like_secret", "this looks like a password or a token; it is not kept"));
+        return Err(Refused(
+            400,
+            "looks_like_secret",
+            "this looks like a password or a token; it is not kept",
+        ));
     }
     Ok(t)
 }
@@ -272,7 +285,11 @@ fn fav_add(dir: &Path, body: &Value) -> Result<Value, Refused> {
         return Ok(json!({ "fav_id": f.fav_id }));
     }
     if d.favorites.len() >= FAV_KEEP_MAX {
-        return Err(Refused(409, "favorites_full", "1000 favourites are kept; delete some first"));
+        return Err(Refused(
+            409,
+            "favorites_full",
+            "1000 favourites are kept; delete some first",
+        ));
     }
     let fav_id = crate::sessions::new_id("fv_").map_err(|_| Refused(500, "internal", "no id"))?;
     d.favorites.insert(
@@ -304,7 +321,11 @@ fn text_of(body: &Value) -> Result<Option<String>, Refused> {
         return Err(bad("text is longer than 64 KB"));
     }
     if secretish(text) {
-        return Err(Refused(400, "looks_like_secret", "this looks like a password or a token; it is not kept"));
+        return Err(Refused(
+            400,
+            "looks_like_secret",
+            "this looks like a password or a token; it is not kept",
+        ));
     }
     Ok(Some(text.clone()))
 }
@@ -313,7 +334,11 @@ fn text_of(body: &Value) -> Result<Option<String>, Refused> {
 fn fav_edit(dir: &Path, body: &Value) -> Result<Value, Refused> {
     only(body, &["fav_id", "text", "tag"])?;
     let text = text_of(body)?;
-    let tag = if body.get("tag").is_some() { Some(tag_of(body)?) } else { None };
+    let tag = if body.get("tag").is_some() {
+        Some(tag_of(body)?)
+    } else {
+        None
+    };
     if text.is_none() && tag.is_none() {
         return Err(bad("give text, tag or both"));
     }
@@ -350,13 +375,25 @@ fn fav_move(dir: &Path, body: &Value) -> Result<Value, Refused> {
     }
     if let Some(b) = &before {
         if !d.favorites.iter().any(|f| &f.fav_id == b) {
-            return Err(Refused(404, "not_found", "no favourite has the id in before"));
+            return Err(Refused(
+                404,
+                "not_found",
+                "no favourite has the id in before",
+            ));
         }
     }
-    let from = d.favorites.iter().position(|f| f.fav_id == id).ok_or(Refused(404, "not_found", "no favourite has this id"))?;
+    let from = d
+        .favorites
+        .iter()
+        .position(|f| f.fav_id == id)
+        .ok_or(Refused(404, "not_found", "no favourite has this id"))?;
     let f = d.favorites.remove(from);
     let to = match &before {
-        Some(b) => d.favorites.iter().position(|x| &x.fav_id == b).unwrap_or(d.favorites.len()),
+        Some(b) => d
+            .favorites
+            .iter()
+            .position(|x| &x.fav_id == b)
+            .unwrap_or(d.favorites.len()),
         None => d.favorites.len(),
     };
     d.favorites.insert(to, f);
@@ -367,7 +404,10 @@ fn fav_move(dir: &Path, body: &Value) -> Result<Value, Refused> {
 /// `fav_cats_set` (5b560 12-09 point 4): the person's own categories, whole, in order.
 fn cats_set(dir: &Path, body: &Value) -> Result<Value, Refused> {
     only(body, &["cats"])?;
-    let list = body.get("cats").and_then(Value::as_array).ok_or(bad("cats is a list"))?;
+    let list = body
+        .get("cats")
+        .and_then(Value::as_array)
+        .ok_or(bad("cats is a list"))?;
     if list.len() > CATS_MAX {
         return Err(bad("at most 50 categories"));
     }
@@ -483,10 +523,19 @@ mod tests {
         let raw: Value = serde_json::from_slice(&std::fs::read(d.join(FILE)).unwrap()).unwrap();
         assert_eq!(raw["version"], 1);
         let h = a(d, HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
-        let texts: Vec<&str> = h["history"].as_array().unwrap().iter().map(|x| x["text"].as_str().unwrap()).collect();
+        let texts: Vec<&str> = h["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["text"].as_str().unwrap())
+            .collect();
         assert_eq!(texts, ["第二句", "第一句"], "reason: history_not_kept");
         let f = a(d, FAV_LIST, json!({"type": FAV_LIST})).unwrap();
-        assert_eq!(f["favorites"][0]["fav_id"], id.as_str(), "reason: favourite_not_kept");
+        assert_eq!(
+            f["favorites"][0]["fav_id"],
+            id.as_str(),
+            "reason: favourite_not_kept"
+        );
         assert_eq!(f["favorites"][0]["text"], "常用指令");
         assert_eq!(f["favorites"][0]["tag"], "工作");
         assert_eq!(f["favorites"][0]["seat_id"], "seat_0000000000000001");
@@ -494,7 +543,11 @@ mod tests {
         assert!(f["favorites"][0]["at"].is_string());
         // the same message again: the one kept, not a second
         let again = a(d, FAV_ADD, json!({"type": FAV_ADD, "message_id": "q_00000000000000a1", "seat_id": "seat_0000000000000001", "text": "常用指令"})).unwrap();
-        assert_eq!(again["fav_id"], id.as_str(), "reason: same_message_kept_twice");
+        assert_eq!(
+            again["fav_id"],
+            id.as_str(),
+            "reason: same_message_kept_twice"
+        );
     }
 
     /// 5b560 12-09 (3): text that looks like a password or a token is never written to the file,
@@ -506,17 +559,46 @@ mod tests {
         for (i, t) in TOKENS.iter().enumerate() {
             assert!(secretish(t), "reason: rule_misses {i}");
             assert!(!history_add(d, t), "reason: token_kept_in_history {i}");
-            let r = a(d, FAV_ADD, json!({"type": FAV_ADD, "message_id": format!("q_{i}"), "seat_id": "seat_1", "text": t}));
-            assert_eq!(r.unwrap_err().1, "looks_like_secret", "reason: token_kept_as_favourite {i}");
+            let r = a(
+                d,
+                FAV_ADD,
+                json!({"type": FAV_ADD, "message_id": format!("q_{i}"), "seat_id": "seat_1", "text": t}),
+            );
+            assert_eq!(
+                r.unwrap_err().1,
+                "looks_like_secret",
+                "reason: token_kept_as_favourite {i}"
+            );
         }
         // the other side of the rule: short runs, plain words and paths are kept
-        for t in ["sk-short", "0123456789abcdef0123456789abcdef0123456", "請把 ~/a/b 改成 c", "ghp_short"] {
+        for t in [
+            "sk-short",
+            "0123456789abcdef0123456789abcdef0123456",
+            "請把 ~/a/b 改成 c",
+            "ghp_short",
+        ] {
             assert!(!secretish(t), "reason: rule_too_wide {t}");
             assert!(history_add(d, t), "reason: plain_text_not_kept {t}");
         }
-        let id = a(d, FAV_ADD, json!({"type": FAV_ADD, "message_id": "q_9", "seat_id": "seat_1", "text": "ok"})).unwrap()["fav_id"].as_str().unwrap().to_owned();
-        let r = a(d, FAV_TAG, json!({"type": FAV_TAG, "fav_id": id, "tag": TOKENS[3]}));
-        assert_eq!(r.unwrap_err().1, "looks_like_secret", "reason: token_kept_as_tag");
+        let id = a(
+            d,
+            FAV_ADD,
+            json!({"type": FAV_ADD, "message_id": "q_9", "seat_id": "seat_1", "text": "ok"}),
+        )
+        .unwrap()["fav_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let r = a(
+            d,
+            FAV_TAG,
+            json!({"type": FAV_TAG, "fav_id": id, "tag": TOKENS[3]}),
+        );
+        assert_eq!(
+            r.unwrap_err().1,
+            "looks_like_secret",
+            "reason: token_kept_as_tag"
+        );
         let file = std::fs::read_to_string(d.join(FILE)).unwrap();
         for t in TOKENS {
             assert!(!file.contains(t), "reason: token_in_file");
@@ -535,37 +617,126 @@ mod tests {
         let h = a(d, HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
         let l = h["history"].as_array().unwrap();
         assert_eq!(l.len(), HISTORY_MAX, "reason: history_over_100");
-        assert_eq!(l[0]["text"], format!("第 {} 句", HISTORY_MAX + 4), "reason: history_not_newest_first");
+        assert_eq!(
+            l[0]["text"],
+            format!("第 {} 句", HISTORY_MAX + 4),
+            "reason: history_not_newest_first"
+        );
         let n = l[0]["n"].as_u64().unwrap();
-        assert_eq!(a(d, HISTORY_DELETE, json!({"type": HISTORY_DELETE, "n": n})).unwrap()["deleted"], 1);
-        assert_eq!(a(d, HISTORY_DELETE, json!({"type": HISTORY_DELETE, "n": n})).unwrap()["deleted"], 0);
-        assert_eq!(a(d, HISTORY_DELETE, json!({"type": HISTORY_DELETE, "all": true})).unwrap()["deleted"], HISTORY_MAX - 1);
-        assert_eq!(a(d, HISTORY_DELETE, json!({"type": HISTORY_DELETE})).unwrap_err().1, "invalid_request");
+        assert_eq!(
+            a(d, HISTORY_DELETE, json!({"type": HISTORY_DELETE, "n": n})).unwrap()["deleted"],
+            1
+        );
+        assert_eq!(
+            a(d, HISTORY_DELETE, json!({"type": HISTORY_DELETE, "n": n})).unwrap()["deleted"],
+            0
+        );
+        assert_eq!(
+            a(
+                d,
+                HISTORY_DELETE,
+                json!({"type": HISTORY_DELETE, "all": true})
+            )
+            .unwrap()["deleted"],
+            HISTORY_MAX - 1
+        );
+        assert_eq!(
+            a(d, HISTORY_DELETE, json!({"type": HISTORY_DELETE}))
+                .unwrap_err()
+                .1,
+            "invalid_request"
+        );
         for i in 0..(FAV_LIST_MAX + 3) {
             a(d, FAV_ADD, json!({"type": FAV_ADD, "message_id": format!("q_{i}"), "seat_id": "seat_1", "text": format!("收藏 {i}")})).unwrap();
         }
         let f = a(d, FAV_LIST, json!({"type": FAV_LIST})).unwrap();
         let l = f["favorites"].as_array().unwrap();
         assert_eq!(l.len(), FAV_LIST_MAX, "reason: favourites_over_50");
-        assert_eq!(l[0]["text"], format!("收藏 {}", FAV_LIST_MAX + 2), "reason: favourites_not_newest_first");
+        assert_eq!(
+            l[0]["text"],
+            format!("收藏 {}", FAV_LIST_MAX + 2),
+            "reason: favourites_not_newest_first"
+        );
         let every = a(d, FAV_LIST, json!({"type": FAV_LIST, "all": true})).unwrap();
-        assert_eq!(every["favorites"].as_array().unwrap().len(), FAV_LIST_MAX + 3, "reason: all_not_given");
-        assert_eq!(a(d, FAV_LIST, json!({"type": FAV_LIST, "all": false})).unwrap()["favorites"].as_array().unwrap().len(), FAV_LIST_MAX, "reason: favourites_over_50");
-        assert_eq!(a(d, FAV_LIST, json!({"type": FAV_LIST, "all": 1})).unwrap_err().1, "invalid_request");
+        assert_eq!(
+            every["favorites"].as_array().unwrap().len(),
+            FAV_LIST_MAX + 3,
+            "reason: all_not_given"
+        );
+        assert_eq!(
+            a(d, FAV_LIST, json!({"type": FAV_LIST, "all": false})).unwrap()["favorites"]
+                .as_array()
+                .unwrap()
+                .len(),
+            FAV_LIST_MAX,
+            "reason: favourites_over_50"
+        );
+        assert_eq!(
+            a(d, FAV_LIST, json!({"type": FAV_LIST, "all": 1}))
+                .unwrap_err()
+                .1,
+            "invalid_request"
+        );
         let id = l[0]["fav_id"].as_str().unwrap().to_owned();
-        a(d, FAV_TAG, json!({"type": FAV_TAG, "fav_id": id, "tag": "常用"})).unwrap();
+        a(
+            d,
+            FAV_TAG,
+            json!({"type": FAV_TAG, "fav_id": id, "tag": "常用"}),
+        )
+        .unwrap();
         let q = a(d, FAV_LIST, json!({"type": FAV_LIST, "q": "常用"})).unwrap();
-        assert_eq!(q["favorites"].as_array().unwrap().len(), 1, "reason: search_misses_tag");
+        assert_eq!(
+            q["favorites"].as_array().unwrap().len(),
+            1,
+            "reason: search_misses_tag"
+        );
         let q = a(d, FAV_LIST, json!({"type": FAV_LIST, "q": "收藏 1"})).unwrap();
-        assert!(q["favorites"].as_array().unwrap().len() > 1, "reason: search_misses_text");
-        a(d, FAV_TAG, json!({"type": FAV_TAG, "fav_id": id, "tag": ""})).unwrap();
-        assert_eq!(a(d, FAV_LIST, json!({"type": FAV_LIST, "q": "常用"})).unwrap()["favorites"].as_array().unwrap().len(), 0, "reason: tag_not_taken_off");
-        assert_eq!(a(d, FAV_DELETE, json!({"type": FAV_DELETE, "fav_id": id})).unwrap()["done"], true);
-        assert_eq!(a(d, FAV_DELETE, json!({"type": FAV_DELETE, "fav_id": id})).unwrap_err().1, "not_found");
+        assert!(
+            q["favorites"].as_array().unwrap().len() > 1,
+            "reason: search_misses_text"
+        );
+        a(
+            d,
+            FAV_TAG,
+            json!({"type": FAV_TAG, "fav_id": id, "tag": ""}),
+        )
+        .unwrap();
+        assert_eq!(
+            a(d, FAV_LIST, json!({"type": FAV_LIST, "q": "常用"})).unwrap()["favorites"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0,
+            "reason: tag_not_taken_off"
+        );
+        assert_eq!(
+            a(d, FAV_DELETE, json!({"type": FAV_DELETE, "fav_id": id})).unwrap()["done"],
+            true
+        );
+        assert_eq!(
+            a(d, FAV_DELETE, json!({"type": FAV_DELETE, "fav_id": id}))
+                .unwrap_err()
+                .1,
+            "not_found"
+        );
         // only the keys of the row
-        assert_eq!(a(d, FAV_LIST, json!({"type": FAV_LIST, "seat_id": "x"})).unwrap_err().1, "invalid_request");
+        assert_eq!(
+            a(d, FAV_LIST, json!({"type": FAV_LIST, "seat_id": "x"}))
+                .unwrap_err()
+                .1,
+            "invalid_request"
+        );
         assert_eq!(a(d, FAV_ADD, json!({"type": FAV_ADD, "message_id": "q_1", "seat_id": "seat_1", "text": "x", "from": "y"})).unwrap_err().1, "invalid_request");
-        assert_eq!(a(d, FAV_ADD, json!({"type": FAV_ADD, "message_id": "q 1", "seat_id": "seat_1", "text": "x"})).unwrap_err().1, "invalid_request");
+        assert_eq!(
+            a(
+                d,
+                FAV_ADD,
+                json!({"type": FAV_ADD, "message_id": "q 1", "seat_id": "seat_1", "text": "x"})
+            )
+            .unwrap_err()
+            .1,
+            "invalid_request"
+        );
         assert_eq!(a(d, FAV_ADD, json!({"type": FAV_ADD, "message_id": "q_1", "seat_id": "seat_1", "text": "x", "tag": "字".repeat(TAG_MAX + 1)})).unwrap_err().1, "invalid_request");
         assert_eq!(a(d, FAV_ADD, json!({"type": FAV_ADD, "message_id": "q_1", "seat_id": "seat_1", "text": "x".repeat(TEXT_MAX + 1)})).unwrap_err().1, "invalid_request");
     }
@@ -576,39 +747,162 @@ mod tests {
     fn edits_moves_and_categories_are_kept_in_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
-        let add = |t: &str| a(d, FAV_ADD, json!({"type": FAV_ADD, "text": t})).unwrap()["fav_id"].as_str().unwrap().to_owned();
+        let add = |t: &str| {
+            a(d, FAV_ADD, json!({"type": FAV_ADD, "text": t})).unwrap()["fav_id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
         let (x, y, z) = (add("甲"), add("乙"), add("丙"));
         assert_eq!(add("乙"), y, "reason: same_words_kept_twice");
-        let ids = |q: Value| -> Vec<String> { a(d, FAV_LIST, q).unwrap()["favorites"].as_array().unwrap().iter().map(|f| f["fav_id"].as_str().unwrap().to_owned()).collect() };
-        assert_eq!(ids(json!({"type": FAV_LIST})), [z.clone(), y.clone(), x.clone()], "reason: no_id_favourite_not_kept");
+        let ids = |q: Value| -> Vec<String> {
+            a(d, FAV_LIST, q).unwrap()["favorites"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["fav_id"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(
+            ids(json!({"type": FAV_LIST})),
+            [z.clone(), y.clone(), x.clone()],
+            "reason: no_id_favourite_not_kept"
+        );
         let at0 = a(d, FAV_LIST, json!({"type": FAV_LIST})).unwrap()["favorites"][2]["at"].clone();
-        a(d, FAV_EDIT, json!({"type": FAV_EDIT, "fav_id": x, "text": "甲改", "tag": "常用"})).unwrap();
+        a(
+            d,
+            FAV_EDIT,
+            json!({"type": FAV_EDIT, "fav_id": x, "text": "甲改", "tag": "常用"}),
+        )
+        .unwrap();
         let f = a(d, FAV_LIST, json!({"type": FAV_LIST})).unwrap()["favorites"][2].clone();
-        assert_eq!((f["fav_id"].as_str(), f["text"].as_str(), f["tag"].as_str()), (Some(x.as_str()), Some("甲改"), Some("常用")), "reason: edit_not_kept");
+        assert_eq!(
+            (f["fav_id"].as_str(), f["text"].as_str(), f["tag"].as_str()),
+            (Some(x.as_str()), Some("甲改"), Some("常用")),
+            "reason: edit_not_kept"
+        );
         assert_eq!(f["at"], at0, "reason: edit_changed_time");
-        assert_eq!(a(d, FAV_EDIT, json!({"type": FAV_EDIT, "fav_id": x, "text": TOKENS[1]})).unwrap_err().1, "looks_like_secret", "reason: token_kept_by_edit");
-        assert_eq!(a(d, FAV_EDIT, json!({"type": FAV_EDIT, "fav_id": x})).unwrap_err().1, "invalid_request");
+        assert_eq!(
+            a(
+                d,
+                FAV_EDIT,
+                json!({"type": FAV_EDIT, "fav_id": x, "text": TOKENS[1]})
+            )
+            .unwrap_err()
+            .1,
+            "looks_like_secret",
+            "reason: token_kept_by_edit"
+        );
+        assert_eq!(
+            a(d, FAV_EDIT, json!({"type": FAV_EDIT, "fav_id": x}))
+                .unwrap_err()
+                .1,
+            "invalid_request"
+        );
         // x before z: x z y; then y last stays; z with no before goes last: x y z
-        a(d, FAV_MOVE, json!({"type": FAV_MOVE, "fav_id": x, "before": z})).unwrap();
-        assert_eq!(ids(json!({"type": FAV_LIST})), [x.clone(), z.clone(), y.clone()], "reason: move_not_kept");
+        a(
+            d,
+            FAV_MOVE,
+            json!({"type": FAV_MOVE, "fav_id": x, "before": z}),
+        )
+        .unwrap();
+        assert_eq!(
+            ids(json!({"type": FAV_LIST})),
+            [x.clone(), z.clone(), y.clone()],
+            "reason: move_not_kept"
+        );
         a(d, FAV_MOVE, json!({"type": FAV_MOVE, "fav_id": z})).unwrap();
-        assert_eq!(ids(json!({"type": FAV_LIST})), [x.clone(), y.clone(), z.clone()], "reason: move_last_not_kept");
-        assert_eq!(a(d, FAV_MOVE, json!({"type": FAV_MOVE, "fav_id": z, "before": z})).unwrap_err().1, "invalid_request");
-        assert_eq!(a(d, FAV_MOVE, json!({"type": FAV_MOVE, "fav_id": z, "before": "fv_0"})).unwrap_err().1, "not_found");
+        assert_eq!(
+            ids(json!({"type": FAV_LIST})),
+            [x.clone(), y.clone(), z.clone()],
+            "reason: move_last_not_kept"
+        );
+        assert_eq!(
+            a(
+                d,
+                FAV_MOVE,
+                json!({"type": FAV_MOVE, "fav_id": z, "before": z})
+            )
+            .unwrap_err()
+            .1,
+            "invalid_request"
+        );
+        assert_eq!(
+            a(
+                d,
+                FAV_MOVE,
+                json!({"type": FAV_MOVE, "fav_id": z, "before": "fv_0"})
+            )
+            .unwrap_err()
+            .1,
+            "not_found"
+        );
         // categories: whole list, in order, kept; 50 at most, 40 characters each, no token
-        a(d, FAV_CATS_SET, json!({"type": FAV_CATS_SET, "cats": ["工作", "常用", "工作"]})).unwrap();
-        assert_eq!(a(d, FAV_CATS_GET, json!({"type": FAV_CATS_GET})).unwrap()["cats"], json!(["工作", "常用"]), "reason: cats_not_kept");
+        a(
+            d,
+            FAV_CATS_SET,
+            json!({"type": FAV_CATS_SET, "cats": ["工作", "常用", "工作"]}),
+        )
+        .unwrap();
+        assert_eq!(
+            a(d, FAV_CATS_GET, json!({"type": FAV_CATS_GET})).unwrap()["cats"],
+            json!(["工作", "常用"]),
+            "reason: cats_not_kept"
+        );
         let many: Vec<String> = (0..=CATS_MAX).map(|i| format!("c{i}")).collect();
-        assert_eq!(a(d, FAV_CATS_SET, json!({"type": FAV_CATS_SET, "cats": many})).unwrap_err().1, "invalid_request", "reason: cats_over_50");
+        assert_eq!(
+            a(d, FAV_CATS_SET, json!({"type": FAV_CATS_SET, "cats": many}))
+                .unwrap_err()
+                .1,
+            "invalid_request",
+            "reason: cats_over_50"
+        );
         let fifty: Vec<String> = (0..CATS_MAX).map(|i| format!("c{i}")).collect();
-        a(d, FAV_CATS_SET, json!({"type": FAV_CATS_SET, "cats": fifty})).unwrap();
-        assert_eq!(a(d, FAV_CATS_SET, json!({"type": FAV_CATS_SET, "cats": ["字".repeat(TAG_MAX + 1)]})).unwrap_err().1, "invalid_request", "reason: cat_name_over_40");
-        assert_eq!(a(d, FAV_CATS_SET, json!({"type": FAV_CATS_SET, "cats": [TOKENS[3]]})).unwrap_err().1, "looks_like_secret");
+        a(
+            d,
+            FAV_CATS_SET,
+            json!({"type": FAV_CATS_SET, "cats": fifty}),
+        )
+        .unwrap();
+        assert_eq!(
+            a(
+                d,
+                FAV_CATS_SET,
+                json!({"type": FAV_CATS_SET, "cats": ["字".repeat(TAG_MAX + 1)]})
+            )
+            .unwrap_err()
+            .1,
+            "invalid_request",
+            "reason: cat_name_over_40"
+        );
+        assert_eq!(
+            a(
+                d,
+                FAV_CATS_SET,
+                json!({"type": FAV_CATS_SET, "cats": [TOKENS[3]]})
+            )
+            .unwrap_err()
+            .1,
+            "looks_like_secret"
+        );
         // all of it is in the file (what a restarted aibd reads)
         let raw: Value = serde_json::from_slice(&std::fs::read(d.join(FILE)).unwrap()).unwrap();
-        assert_eq!(raw["cats"].as_array().unwrap().len(), CATS_MAX, "reason: cats_not_in_file");
-        let order: Vec<&str> = raw["favorites"].as_array().unwrap().iter().map(|f| f["fav_id"].as_str().unwrap()).collect();
-        assert_eq!(order, [x.as_str(), y.as_str(), z.as_str()], "reason: order_not_in_file");
+        assert_eq!(
+            raw["cats"].as_array().unwrap().len(),
+            CATS_MAX,
+            "reason: cats_not_in_file"
+        );
+        let order: Vec<&str> = raw["favorites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["fav_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            order,
+            [x.as_str(), y.as_str(), z.as_str()],
+            "reason: order_not_in_file"
+        );
     }
 
     /// A file that is not this version's JSON is left as it is and nothing is written over it.
@@ -617,9 +911,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         std::fs::write(d.join(FILE), b"{not json").unwrap();
-        assert!(!history_add(d, "一句"), "reason: unreadable_file_overwritten");
-        assert_eq!(a(d, FAV_ADD, json!({"type": FAV_ADD, "message_id": "q_1", "seat_id": "seat_1", "text": "x"})).unwrap_err().1, "chat_keep_unreadable");
-        assert_eq!(std::fs::read(d.join(FILE)).unwrap(), b"{not json", "reason: unreadable_file_overwritten");
+        assert!(
+            !history_add(d, "一句"),
+            "reason: unreadable_file_overwritten"
+        );
+        assert_eq!(
+            a(
+                d,
+                FAV_ADD,
+                json!({"type": FAV_ADD, "message_id": "q_1", "seat_id": "seat_1", "text": "x"})
+            )
+            .unwrap_err()
+            .1,
+            "chat_keep_unreadable"
+        );
+        assert_eq!(
+            std::fs::read(d.join(FILE)).unwrap(),
+            b"{not json",
+            "reason: unreadable_file_overwritten"
+        );
     }
 
     /// The file is the owner's only (0600 on unix; on Windows write_private_file's owner ACL).
@@ -629,7 +939,11 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         assert!(history_add(dir.path(), "一句"));
-        let mode = std::fs::metadata(dir.path().join(FILE)).unwrap().permissions().mode() & 0o777;
+        let mode = std::fs::metadata(dir.path().join(FILE))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
         assert_eq!(mode, 0o600, "reason: file_not_owner_only");
     }
 }
