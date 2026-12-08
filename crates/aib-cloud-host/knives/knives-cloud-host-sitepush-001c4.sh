@@ -129,7 +129,7 @@ k site_push_run.rs '            "push_undo_extra_files"' \
 
 # ---- the host's argv (site_push_host.rs)
 # SP27 a step runs as root, not the site's user (H1, W4)
-k site_push_host.rs $'        "-u",\n        &job.code,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
+k site_push_host.rs $'        "-u",\n        &job.site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
   $'        "-u",\n        "root",\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
   site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
 # SP28 tar keeps the package's owners (W4)
