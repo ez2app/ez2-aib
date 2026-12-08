@@ -15,8 +15,24 @@ use std::path::{Path, PathBuf};
 /// test that builds it from pieces.
 pub const BLOCKED: [u64; 2] = [fnv1a64(b"andy\x00imkt", 4), fnv1a64(b"a\x000983", 1)];
 
-/// Names never read (a directory or a file): git's own, build output, installed packages.
-pub const SKIP_DIRS: [&str; 3] = [".git", "target", "node_modules"];
+/// The one line allowed to hold a blocked word: (path with `/`, FNV-1a 64 of the whole line).
+/// It is the 1.x leak test's own block regex; the file is Python, and changing Python needs
+/// Andy's word (docs/policy/python-exceptions.txt), so the line stays as it is (5b560 12-08
+/// 「這是擋字清單本身，可留」). The same line anywhere else, or another line of that file, is
+/// still reported.
+pub const ALLOWED_LINES: [(&str, u64); 1] = [(
+    "aib/tests/test-heat-shot-oss-abb89-1015.py",
+    0x9c49_bd6c_0dc3_0411,
+)];
+
+fn allowed(rel: &str, line: &str) -> bool {
+    let h = fnv1a64(line.as_bytes(), usize::MAX);
+    ALLOWED_LINES.iter().any(|(p, lh)| *p == rel && *lh == h)
+}
+
+/// Names never read (a directory or a file): git's own, build output (target, a local Python
+/// run's __pycache__, which holds the home path), installed packages.
+pub const SKIP_DIRS: [&str; 4] = [".git", "target", "node_modules", "__pycache__"];
 
 /// FNV-1a 64 of `bytes` with the byte at `cut` left out (so the words above are written in two
 /// pieces and never appear whole in this file).
@@ -77,8 +93,12 @@ pub fn scan_tree(root: &Path) -> Result<Vec<String>, String> {
                 let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
                 let text = String::from_utf8_lossy(&bytes);
                 let rel = p.strip_prefix(root).unwrap_or(&p).display().to_string();
+                let rel_slash = rel.replace('\\', "/");
+                let lines: Vec<&str> = text.lines().collect();
                 for n in blocked_lines(&text) {
-                    out.push(format!("{rel}:{n}"));
+                    if !allowed(&rel_slash, lines[n - 1]) {
+                        out.push(format!("{rel}:{n}"));
+                    }
                 }
             }
         }
@@ -131,6 +151,7 @@ mod tests {
             (".git/config", format!("{w}\n")),
             ("target/x.txt", format!("{w}\n")),
             ("web/node_modules/y.js", format!("{w}\n")),
+            ("aib/x/__pycache__/m.pyc", format!("/Users/{w}/m.py\n")),
         ] {
             let p = root.join(rel);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -140,6 +161,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let want = format!("a{s}b{s}c.txt:2", s = std::path::MAIN_SEPARATOR);
         assert_eq!(got, vec![want]);
+    }
+
+    #[test]
+    fn only_the_listed_line_of_the_listed_file_is_allowed() {
+        let root = std::env::temp_dir().join(format!("aib-tree-allow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let w = &words()[0];
+        let regex_line = format!(
+            r#"        bad = re.compile(r"Andy|{w}|showhu|/Users/|ez2-ai-b|worktrees/|AndyMini""#
+        );
+        for (rel, body) in [
+            (
+                "aib/tests/test-heat-shot-oss-abb89-1015.py",
+                format!("x\n{regex_line}\nname = '{w}'\n"),
+            ),
+            ("other/t.py", format!("{regex_line}\n")),
+        ] {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, body).unwrap();
+        }
+        let got = scan_tree(&root).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        let s = std::path::MAIN_SEPARATOR;
+        let want = vec![
+            format!("aib{s}tests{s}test-heat-shot-oss-abb89-1015.py:3"),
+            format!("other{s}t.py:1"),
+        ];
+        assert_eq!(got, want);
     }
 
     #[test]
