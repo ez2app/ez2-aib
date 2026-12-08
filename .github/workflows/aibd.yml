@@ -27,8 +27,9 @@ jobs:
   #   GitHub macOS 名額(帳號同時 5 格;12-08 main 推送 47998092671 的 4/8、5/8 在 main 前進後還在跑)。
   #   同 ci.yml:main 推送且已不是頭碼(stale)⇒ 這三支 macOS 刀格改在 ubuntu、只印 macos_unverified;
   #   PR 一律 stale=false;讀不到頭碼 ⇒ 當最新照跑。最新那輪照跑全套刀格。頂層 concurrency(DECISION-8)不動。
+  #   彙總格 crate knives (macOS) 也讀 tip:stale 時跑同名的 no-op 步,mainline-green.sh 才看得出 crate 這條沒真跑。
   #   rust (macos-latest) 這次不接:aib-xtask docs-only-ci 逐字釘住 rust 的 needs / runs-on / RUN 三行。
-  #   腳本與 ci.yml 的 tip 同一段(test-aibd-tip-9ad07-1208.py 比對兩邊),改一邊要一起改。
+  #   腳本與 ci.yml 的 tip 同一段(xtask/src/docs_only_ci.rs 的 aibd-tip-gate 比對兩邊),改一邊要一起改。
   tip:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -4554,13 +4555,20 @@ jobs:
 
   crate-knives-gate:
     name: crate knives (macOS)
-    needs: [changes, crate-knives, crate-knives-macos]
+    needs: [changes, crate-knives, crate-knives-macos, tip]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
     steps:
+      # 12-08 DECISION-17 延伸(9ad07,aeb5c L1):8 格 crate knives (macOS, N/8) 的名字不以 "knives (macOS)" 結尾,
+      #   mainline-green.sh 只看這個彙總格;stale 時這裡跑同名的 no-op 步 ⇒ 判 not_run,stale 那輪不能發版。步名不改。
+      - name: no Rust path changed, nothing else to run
+        if: needs.tip.outputs.stale == 'true'
+        env:
+          TIP_HEAD: ${{ needs.tip.outputs.head }}
+        run: echo "::warning::macos_unverified — main moved on to $TIP_HEAD; the crate knives (macOS, N/8) cells of this commit ($GITHUB_SHA) did not run"
       - name: all crate knives cells passed
         env:
           CELLS: ${{ needs.crate-knives.result }}

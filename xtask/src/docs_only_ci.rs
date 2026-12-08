@@ -1131,6 +1131,26 @@ pub fn aibd_tip_gate(aibd: &str, ci: &str) -> Res {
             "{name}: a stale cell must print macos_unverified"
         );
     }
+    // aeb5c L1: the eight `crate knives (macOS, N/8)` names do not end in "knives (macOS)", so
+    // mainline-green.sh reads only the aggregate cell; on a stale run it must run the no-op step
+    let g = job(aibd, "crate-knives-gate").ok_or("aibd.yml: no crate-knives-gate job")?;
+    ensure!(
+        g.lines()
+            .any(|l| l == "    needs: [changes, crate-knives, crate-knives-macos, tip]"),
+        "crate-knives-gate: `    needs: [changes, crate-knives, crate-knives-macos, tip]`"
+    );
+    let st = steps(&g).ok_or("crate-knives-gate: no steps")?;
+    let noop = st
+        .iter()
+        .find(|s| s.starts_with(NOOP_STEP))
+        .ok_or_else(|| {
+            format!("crate-knives-gate: no step {NOOP_STEP:?} (mainline-green.sh reads it)")
+        })?;
+    ensure!(
+        noop.contains("        if: needs.tip.outputs.stale == 'true'\n")
+            && noop.contains("::warning::macos_unverified"),
+        "crate-knives-gate: the no-op step must run and print macos_unverified when stale: {noop:?}"
+    );
     Ok(())
 }
 
@@ -2372,6 +2392,26 @@ mod tests {
             "cloud-knives"
         ))
         .contains("no step"));
+        // aeb5c L1: the crate aggregate without tip, or without the no-op step on stale ⇒ a stale
+        // run's crate line would read as really run to mainline-green.sh
+        assert!(gate(&cut(
+            "    needs: [changes, crate-knives, crate-knives-macos, tip]\n",
+            "    needs: [changes, crate-knives, crate-knives-macos]\n",
+            "crate-knives-gate"
+        ))
+        .contains("crate-knives-gate: `"));
+        assert!(gate(&cut(
+            "      - name: no Rust path changed, nothing else to run\n        if: needs.tip.outputs.stale == 'true'\n",
+            "      - name: crate cells skipped\n        if: needs.tip.outputs.stale == 'true'\n",
+            "crate-knives-gate"
+        ))
+        .contains("no step"));
+        assert!(gate(&cut(
+            "        if: needs.tip.outputs.stale == 'true'\n",
+            "        if: false\n",
+            "crate-knives-gate"
+        ))
+        .contains("must run"));
         // DECISION-8: main must not share a group (github.ref) or cancel
         let bad = swap(
             &y,
