@@ -5250,17 +5250,22 @@
     const wd = e.wheelDeltaY;
     if (!wd || e.deltaMode !== 0) return '';
     if (Math.abs(Math.abs(wd) - 3 * Math.abs(e.deltaY)) <= 2) return 'pad';
-    return wd % 120 === 0 ? 'mouse' : '';
+    return wd % 120 === 0 && Math.abs(e.deltaY) >= 16 ? 'mouse' : ''; // 像素量小於 16 不會是滑鼠一格(慢慢滑的觸控板都很小;Andy 12-08「慢慢滑不應該有卡頓點」)
   }
+  // 觸控板一串(連慣性)期間不改判滑鼠:看到觸控板型之後 1 秒內,判成滑鼠的也照原生、不掛會攔的那支(5b560 12-08;一串裡混進一格補間就會停一下 / 跳一下)
+  const TL_PAD_HOLD = 1000;
+  const tlPadNear = () => performance.now() - (tlWheelWatch.padAt || -1e9) < TL_PAD_HOLD;
   // 平常只掛不攔的監聽(觸控板的捲動不必等主執行緒);判到滑鼠那一格照原生,這時才掛會攔的那支;之後看到觸控板型就拆掉(aeb5c REVIEW-scroll-c-190d77ca55 L1;5b560 (c2))
   function tlWheelWatch(e) {
-    const t = e.currentTarget, k = tlWheelKind(e); if (!t || !t.addEventListener) return;
+    const t = e.currentTarget, k0 = tlWheelKind(e), k = k0 === 'mouse' && tlPadNear() ? '' : k0; if (!t || !t.addEventListener) return;
+    if (k0 === 'pad') tlWheelWatch.padAt = performance.now();
     // 減少動態開著就不掛(掛了 smooth 也只會 return;aeb5c REVIEW-scroll-c2-9410a1b391 N3);判到的結果記在 tlWheelWatch.armed,換窗換了新的 #tl 照樣掛(N2)
     if (k === 'mouse' && !t._tla) { if (tlStill()) return; tlWheelWatch.armed = 1; t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }
     else if (k === 'pad' && (t._tla || tlWheelWatch.armed)) { tlWheelWatch.armed = 0; t._tla = 0; t.removeEventListener('wheel', tlWheelSmooth, { passive: false }); tlGlideStop(); }
   }
   function tlWheelSmooth(e) {
-    if (e.defaultPrevented || tlWheelKind(e) !== 'mouse' || tlStill()) return;
+    // 不能攔的(一串捲動的第二個以後,Chrome 只讓第一個攔)⇒ 原生照捲,這裡再補間就多捲一段 = 跳一下:一律照原生
+    if (e.defaultPrevented || e.cancelable === false || tlWheelKind(e) !== 'mouse' || tlStill()) return;
     const t = document.getElementById('tl'); if (!t || !e.target || !e.target.closest || !t.contains(e.target)) return;
     for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && (e.deltaY < 0 ? x.scrollTop > 0 : x.scrollTop + x.clientHeight < x.scrollHeight - 1) && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return; // 裡面的區塊這個方向還捲得動:讓它自己捲(捲到底了就由對話框接手,不然那一格會照原生整格跳)
     const A = tlWheelSmooth, dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY, left = A.on && Math.sign(A.total - A.done) === Math.sign(dy) ? A.total - A.done : 0;
