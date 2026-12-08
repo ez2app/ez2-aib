@@ -7753,9 +7753,9 @@ const shortcutChecks = (async () => {
   { const f0 = ws.indexOf('  const needMoreWord = '), f1 = ws.indexOf('\n  }\n', ws.indexOf('  function needsFit(keep) {')) + 4;
     const fit = (o) => { const st = () => ({ maxHeight: '', minHeight: '' }), R = (h, b) => () => ({ height: h, bottom: b || 0 });
       const cards = o.cards.map((h) => ({ hidden: false, getBoundingClientRect: R(h) })), more = { hidden: o.moreHidden !== false, dataset: { rest: String(o.rest || 0) }, textContent: '', getBoundingClientRect: R(30) };
-      const list = { children: cards, style: st(), getBoundingClientRect: R(o.cards.reduce((a, b) => a + b, 0)) }, send = {}, tl = { style: st(), scrollTop: 500, getBoundingClientRect: R(o.tl) };
+      const list = { children: cards, style: st(), getBoundingClientRect: R(o.cards.reduce((a, b) => a + b, 0)) }, send = {}, tl = { style: Object.assign(st(), o.tlStyle || {}), _y: o.y == null ? 500 : o.y, w: 0, get scrollTop() { return this._y; }, set scrollTop(v) { this.w++; this._y = v; }, clientHeight: 100, scrollHeight: o.sh || 2000, getBoundingClientRect: R(o.tl) };
       const box = { querySelector: (q) => (q === '.send' ? send : null), contains: (x) => x === tl, getBoundingClientRect: R(800, o.sendBottom), parentElement: { marginBottom: '0px', paddingBottom: '5px', borderBottomWidth: '3px', parentElement: null } }, n = { querySelector: (q) => (q === '.nlist' ? list : q === '[data-needsmore]' ? more : null), closest: () => box };
-      const c = vm.createContext({ S: { needsOpen: !!o.open, tlFree: !!o.free }, Array, Math, Number, String, getComputedStyle: (e) => (e.getBoundingClientRect ? { marginBottom: '0px' } : e), window: { scrollY: 0, innerHeight: 900 }, document: { querySelector: (q) => (q === '.needs' ? n : null), getElementById: (id) => (id === 'tl' ? tl : null) } });
+      const c = vm.createContext({ S: { needsOpen: !!o.open, tlFree: !!o.free }, Array, Math, Number, String, getComputedStyle: (e) => (e.getBoundingClientRect ? { marginBottom: '0px' } : e), window: { scrollY: 0, innerHeight: 900 }, document: { querySelector: (q) => (q === '.needs' && !o.noNeeds ? n : null), getElementById: (id) => (id === 'tl' ? tl : null) } });
       vm.runInContext(ws.slice(f0, f1) + 'this.needsFit = needsFit;', c); c.needsFit(o.keep); return { cards, more, list, tl }; };
     let r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190] }); ok(!r.cards.some((x) => x.hidden) && r.tl.style.maxHeight === '' && r.more.hidden, 'reason: needs_fit_untouched');
     r = fit({ sendBottom: 992, tl: 280, cards: [120, 190, 190] }); ok(r.tl.style.maxHeight === '180px' && r.tl.style.minHeight === '0px' && !r.cards.some((x) => x.hidden), 'reason: needs_fit_tl_first ' + r.tl.style.maxHeight);
@@ -7764,6 +7764,12 @@ const shortcutChecks = (async () => {
     r = fit({ sendBottom: 1400, tl: 280, cards: [400] }); ok(!r.cards[0].hidden && r.list.style.maxHeight === '80px', 'reason: needs_fit_one_card_scrolls ' + r.list.style.maxHeight);
     // 5b560 / Andy r4:倒數 / 重畫時對話區不跳 —— 量完捲動放回:貼底到底、往上捲過留原位(每種收法都一樣)
     for (const sb of [850, 992, 1292, 1400]) { for (const free of [false, true]) { r = fit({ sendBottom: sb, tl: 280, cards: sb === 1400 ? [400] : [120, 190, 190], free }); ok(r.tl.scrollTop === (free ? 500 : 1e9), 'reason: needs_fit_tl_jumps ' + sb + ' ' + free + ' ' + r.tl.scrollTop); } }
+    // 9ad07 / 18992 #967 L1:沒被夾到就不寫(不打斷平滑捲動);沒有那一疊又沒縮過 ⇒ 不碰
+    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], free: true }); ok(r.tl.w === 0 && r.tl.style.maxHeight === '', 'reason: needs_fit_writes_without_stack ' + r.tl.w);
+    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], y: 1900, tlStyle: { maxHeight: '100px', minHeight: '0px' } }); ok(r.tl.style.maxHeight === '' && r.tl.w === 0, 'reason: needs_fit_stack_gone_kept_short ' + r.tl.style.maxHeight + ' ' + r.tl.w);
+    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], y: 700, tlStyle: { maxHeight: '100px', minHeight: '0px' } }); ok(r.tl.style.maxHeight === '' && r.tl.w === 1 && r.tl.scrollTop === 1e9, 'reason: needs_fit_stack_gone_kept_short ' + r.tl.w);
+    r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190], free: true }); ok(r.tl.w === 0, 'reason: needs_fit_writes_unclamped ' + r.tl.w);
+    r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190], y: 1900 }); ok(r.tl.w === 0, 'reason: needs_fit_writes_unclamped bottom ' + r.tl.w);
     r = fit({ sendBottom: 1292, tl: 280, cards: [120, 190, 190], free: true, keep: { top: 777, atEnd: false } }); ok(r.tl.scrollTop === 777, 'reason: needs_fit_tl_clamped_top ' + r.tl.scrollTop);
     r = fit({ sendBottom: 1200, tl: 280, cards: [120, 190, 190], open: true }); ok(!r.cards.some((x) => x.hidden) && r.list.style.maxHeight === '372px', 'reason: needs_fit_open_scrolls ' + r.list.style.maxHeight); }
   // 5b560 / Andy r4:倒數每一格只動倒數條(transform),不碰對話區、不改任何高度

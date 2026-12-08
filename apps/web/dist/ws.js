@@ -7085,11 +7085,13 @@
   function needsFit(keep) {
     if (typeof document === 'undefined' || !document.querySelector) return;
     const tl = document.getElementById('tl'), y0 = keep && Number.isFinite(keep.top) ? keep.top : tl ? tl.scrollTop : 0; // 重畫時用重畫前量的(新的 #tl 先被夾過)
-    // 5b560 / Andy r4「對話區一直跳」:放開高度再量會把捲動夾掉;量完一律放回(貼底 ⇒ 到底,往上捲過 ⇒ 原位),每次重畫都不動
-    const back = () => { if (tl) tl.scrollTop = S.tlFree ? y0 : 1e9; };
-    if (tl) { tl.style.maxHeight = ''; tl.style.minHeight = ''; }
+    // 5b560 / Andy r4「對話區一直跳」:放開高度再量會把捲動夾掉 ⇒ 量完放回(貼底 ⇒ 到底,往上捲過 ⇒ 原位)。
+    // 只在真的被夾到時才寫(9ad07 / 18992 #967 L1:每次都寫會打斷 #951 / #953 的平滑捲動、多一次排版);沒有那一疊又沒縮過 ⇒ 什麼都不碰
+    const had = !!(tl && (tl.style.maxHeight || tl.style.minHeight));
+    const back = () => { if (!tl) return; if (S.tlFree) { if (tl.scrollTop !== y0) tl.scrollTop = y0; } else if (tl.scrollTop + tl.clientHeight < tl.scrollHeight - 1) tl.scrollTop = 1e9; };
     const n = document.querySelector('.needs'), list = n && n.querySelector('.nlist'), box = n && n.closest('.box'), send = box && box.querySelector('.send'), more = n && n.querySelector('[data-needsmore]');
-    if (!list || !send) return back();
+    if (!list || !send) { if (had) { tl.style.maxHeight = ''; tl.style.minHeight = ''; back(); } return; }
+    if (had) { tl.style.maxHeight = ''; tl.style.minHeight = ''; }
     const cards = Array.from(list.children); for (const c of cards) c.hidden = false; list.style.maxHeight = ''; needMore(more, 0);
     // 量到整頁底:框下緣 + 外面每層的下 padding / 框線(5b560:單席窗原本就超出 6px 以上,頁面整個在捲)
     let tail = 0; for (let e = box; e && e !== document.documentElement && typeof getComputedStyle === 'function'; e = e.parentElement) { const c = getComputedStyle(e); tail += (parseFloat(c.marginBottom) || 0) + (e === box ? 0 : (parseFloat(c.paddingBottom) || 0) + (parseFloat(c.borderBottomWidth) || 0)); }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# N1–N31。通知位置拆兩種(aeb5c 12-08,SPEC-notice-placement-5b560-1208;Andy 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、
+# N1–N33。通知位置拆兩種(aeb5c 12-08,SPEC-notice-placement-5b560-1208;Andy 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、
 # 20:0x「等你決定」也比照;5b560 定 a–e):要人按的(你被問的題目、每一席的等你決定、人格提案、下一步停住 / 要你做)在輸入框正上方那一疊
 # (.needs,寬 70% 置中、窄視窗全寬、不自動消失、每張標席、最多 3 張 + 還有 N 則);一般通知一律右下。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, needs_* / need_* / nt_*) red.
@@ -43,11 +43,9 @@ k apps/web/dist/ws.js "'.fpcbox', '.nlist', '.updlg'," "'.fpcbox', '.updlg',"
 # N17 上方那一疊裡到上限的卡,上限改了 / 關掉也不回倒數(18992 #959 L1 疊上來)(紅在 need_held_not_back)
 k apps/web/dist/ws.js 'if (!here || ntHeldOff(m)) ntBack(m); else ' 'if (!here) ntBack(m); else '
 # N18 回右下時計時器沒重開(只剩上方的卡時計時器是停的)(紅在 nt_back_no_timer)
-k apps/web/dist/ws.js '    if (!NT.timer) { NT.last = Date.now(); NT.timer = setInterval(() => ntTick(Date.now()), 100); }
-    setTimeout(ntPaint, 0);' '    setTimeout(ntPaint, 0);'
+k apps/web/dist/ws.js $'    if (!NT.timer) { NT.last = Date.now(); NT.timer = setInterval(() => ntTick(Date.now()), 100); }\n    setTimeout(ntPaint, 0);' '    setTimeout(ntPaint, 0);'
 # N19 回右下滿了不收最新那則(超過三張)(紅在 nt_back_over_max)
-k apps/web/dist/ws.js '    if (NT_MAX <= NT.items.length) ntPark(NT.items.pop()); // 跟 ntPush 同一條規則
-    ntSortIn(NT.items, m);' '    ntSortIn(NT.items, m);'
+k apps/web/dist/ws.js $'    if (NT_MAX <= NT.items.length) ntPark(NT.items.pop()); // 跟 ntPush 同一條規則\n    ntSortIn(NT.items, m);' '    ntSortIn(NT.items, m);'
 # N20 上方那張卡的次數讀現在的設定(紅在 need_card_number_live)
 k apps/web/dist/ws.js '<b>${esc(ntWs(m.res, who, m.hn))}</b>' '<b>${esc(ntWs(m.res, who))}</b>'
 # N21 「還有 N 則」又疊在卡上(蓋住第二張的鈕)(5b560 #967 ②)(紅在 needs_more_over_cards)
@@ -72,3 +70,7 @@ k apps/web/dist/ws.js '    needMore(more, hid); back();' '    needMore(more, hid
 k apps/web/dist/ws.js 'y0 = keep && Number.isFinite(keep.top) ? keep.top : tl ? tl.scrollTop : 0;' 'y0 = tl ? tl.scrollTop : 0;'
 # N31 倒數每一格去動對話區(r4 的墊高 / 捲到底)(紅在 nt_tick_moves_layout)
 k apps/web/dist/ws.js '    m.left -= dt; ntBar(m);' "    m.left -= dt; ntBar(m); ntPad(document.getElementById('tl'), 0);"
+# N32 量完不管有沒有被夾到都寫回捲動(打斷平滑捲動)(9ad07 / 18992 #967 L1)(紅在 needs_fit_writes_unclamped)
+k apps/web/dist/ws.js 'if (S.tlFree) { if (tl.scrollTop !== y0) tl.scrollTop = y0; }' 'if (S.tlFree) { tl.scrollTop = y0; }'
+# N33 沒有那一疊的畫面也去放開高度、寫捲動(9ad07 / 18992 #967 L1)(紅在 needs_fit_writes_without_stack)
+k apps/web/dist/ws.js "if (!list || !send) { if (had) { tl.style.maxHeight = ''; tl.style.minHeight = ''; back(); } return; }" "if (!list || !send) { if (tl) tl.scrollTop = S.tlFree ? y0 : 1e9; return; }"
