@@ -92,12 +92,23 @@ pub fn media_dir(data: &Path) -> PathBuf {
 /// On unix (afb95 REVIEW-pr965 L1) the seat's folder is opened without following a link, 附圖 is
 /// made and opened under that handle the same way, and every file is opened under 附圖's handle
 /// (`openat`, create-new, no link followed): a folder swapped for a link after it was opened is
-/// never written through. Elsewhere the path is checked (no link) before each use.
+/// never written through.
+///
+/// On Windows (afb95 REVIEW-pr965-567822b5f2 L1: a junction needs no privilege there) the seat's
+/// folder and 附圖 are held open, not through a reparse point, and without delete sharing (neither
+/// can be renamed or removed while held); 附圖 must be the seat folder's own child by the
+/// system's final path. Each file is opened by its path, not through a reparse point, and is
+/// used only when its final path is 附圖's plus its name: one made anywhere else is taken back
+/// by its handle before a byte is written. That is a second wall: while 附圖 is held no folder
+/// above it can be renamed either (measured on andywin 12-08), so no knife can make it bite.
 struct AttachDir {
     /// `<seat folder>/附圖`: the paths the seat is told.
     dir: PathBuf,
     #[cfg(unix)]
     fd: std::os::fd::OwnedFd,
+    /// The seat's folder and 附圖, held; 附圖's final path.
+    #[cfg(windows)]
+    held: (std::fs::File, std::fs::File, Vec<u16>),
 }
 
 impl AttachDir {
@@ -126,22 +137,24 @@ impl AttachDir {
         })
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     fn open(seat_dir: &Path) -> std::io::Result<Self> {
-        let plain = |d: &Path| {
-            std::fs::symlink_metadata(d).map(|m| m.is_dir() && !m.file_type().is_symlink())
-        };
-        if !plain(seat_dir)? {
-            return Err(std::io::Error::other("not a plain folder"));
-        }
+        let seat = win::hold_dir(seat_dir)?;
         let dir = seat_dir.join(ATTACH_DIR);
-        if std::fs::symlink_metadata(&dir).is_err() {
-            std::fs::create_dir(&dir)?;
+        match std::fs::create_dir(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
         }
-        if !plain(&dir)? {
-            return Err(std::io::Error::other("not a plain folder"));
+        let attach = win::hold_dir(&dir)?;
+        let at = aib_sys::fileid::final_path(&attach)?;
+        if at != win::child(&aib_sys::fileid::final_path(&seat)?, ATTACH_DIR) {
+            return Err(std::io::Error::other("not the seat folder's own"));
         }
-        Ok(Self { dir })
+        Ok(Self {
+            dir,
+            held: (seat, attach, at),
+        })
     }
 
     /// A new file `name` in 附圖 (never over one, never through a link), flushed.
@@ -159,11 +172,22 @@ impl AttachDir {
             let fd = nix::fcntl::openat(&self.fd, name, create, Mode::S_IRUSR | Mode::S_IWUSR)?;
             std::fs::File::from(fd)
         };
-        #[cfg(not(unix))]
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(self.dir.join(name))?;
+        #[cfg(windows)]
+        let mut f = {
+            use std::os::windows::fs::OpenOptionsExt;
+            let f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .access_mode(win::GENERIC_WRITE | win::DELETE)
+                .custom_flags(win::OPEN_REPARSE_POINT)
+                .open(self.dir.join(name))?;
+            if !self.is_mine(&f, name) {
+                // made somewhere else: taken back by its handle, nothing written
+                let _ = aib_sys::fileid::remove_open(&f);
+                return Err(std::io::Error::other("not under 附圖"));
+            }
+            f
+        };
         f.write_all(bytes)?;
         f.sync_all()
     }
@@ -182,10 +206,62 @@ impl AttachDir {
             )?;
             read_file(std::fs::File::from(fd))
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
         {
-            read_plain(&self.dir.join(name))
+            use std::os::windows::fs::OpenOptionsExt;
+            let f = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(win::OPEN_REPARSE_POINT)
+                .open(self.dir.join(name))?;
+            if f.metadata()?.file_type().is_symlink() || !self.is_mine(&f, name) {
+                return Err(std::io::Error::other("not under 附圖"));
+            }
+            read_file(f)
         }
+    }
+
+    /// `f`, opened as `<附圖>/name`, is that file by the system's final path.
+    #[cfg(windows)]
+    fn is_mine(&self, f: &std::fs::File, name: &str) -> bool {
+        aib_sys::fileid::final_path(f).is_ok_and(|p| p == win::child(&self.held.2, name))
+    }
+}
+
+/// The Windows half of [`AttachDir`].
+#[cfg(windows)]
+mod win {
+    use std::path::Path;
+
+    // winnt.h / winbase.h: public values (aibd has no windows-sys of its own)
+    pub const GENERIC_WRITE: u32 = 0x4000_0000;
+    pub const DELETE: u32 = 0x0001_0000;
+    pub const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    /// FILE_SHARE_READ | FILE_SHARE_WRITE, never FILE_SHARE_DELETE: a held folder cannot be
+    /// renamed or removed.
+    const SHARE_NO_DELETE: u32 = 0x1 | 0x2;
+
+    /// The folder `d` itself (not through a junction or link), held open.
+    pub fn hold_dir(d: &Path) -> std::io::Result<std::fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_NO_DELETE)
+            .custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT)
+            .open(d)?;
+        let m = f.metadata()?;
+        if !m.is_dir() || m.file_type().is_symlink() {
+            return Err(std::io::Error::other("not a plain folder"));
+        }
+        Ok(f)
+    }
+
+    /// `parent\name` as a final path.
+    pub fn child(parent: &[u16], name: &str) -> Vec<u16> {
+        let mut p = parent.to_vec();
+        p.push(u16::from(b'\\'));
+        p.extend(name.encode_utf16());
+        p
     }
 }
 
@@ -763,6 +839,63 @@ mod tests {
             png(1)
         );
         assert_eq!(into.read("md_0123456789abcdef.png").unwrap(), png(1));
+    }
+
+    /// afb95 REVIEW-pr965-567822b5f2 L1 (Windows): a junction anywhere on the way never gets a
+    /// picture written through: the seat's folder or 附圖 a junction is refused; once opened,
+    /// neither 附圖 nor a folder above it can be moved, so no junction can be put on the way.
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_junction_on_the_way_never_gets_a_picture_written_through() {
+        let d = tempfile::tempdir().unwrap();
+        let media = d.path().join("media");
+        let (id, _) = put(&media, &png(2), None).unwrap();
+        let one = std::slice::from_ref(&id);
+        let away = d.path().join("away");
+        std::fs::create_dir_all(away.join("seat").join(ATTACH_DIR)).unwrap();
+        let away_abs = std::fs::canonicalize(&away).unwrap();
+        let empty = |p: &Path| std::fs::read_dir(p).unwrap().count() == 0;
+        // the seat's folder a junction
+        let linked = d.path().join("linked");
+        aib_sys::winlink::junction(&linked, &away_abs).unwrap();
+        assert_eq!(attach(&media, &linked, one), Err("seat_folder"));
+        assert!(!away.join(ATTACH_DIR).exists(), "reason: through_junction");
+        // 附圖 a junction
+        let s2 = d.path().join("s2");
+        std::fs::create_dir(&s2).unwrap();
+        aib_sys::winlink::junction(&s2.join(ATTACH_DIR), &away_abs).unwrap();
+        assert_eq!(attach(&media, &s2, one), Err("seat_folder"));
+        assert_eq!(
+            std::fs::read_dir(&away).unwrap().count(),
+            1,
+            "reason: through_junction"
+        );
+        // opened: 附圖 cannot be moved away while held
+        let p = d.path().join("p");
+        let seat = p.join("seat");
+        std::fs::create_dir_all(&seat).unwrap();
+        let into = AttachDir::open(&seat).unwrap();
+        assert!(
+            std::fs::rename(seat.join(ATTACH_DIR), d.path().join("moved")).is_err(),
+            "reason: held_folder_moved"
+        );
+        // nor any folder above it (measured on andywin 12-08: access denied), so no junction can
+        // be put on the way; the picture lands in the folder opened
+        assert!(
+            std::fs::rename(&p, d.path().join("p-moved")).is_err(),
+            "reason: held_ancestor_moved"
+        );
+        let name = "md_0123456789abcdef.png";
+        into.write_new(name, &png(1)).unwrap();
+        assert_eq!(into.read(name).unwrap(), png(1));
+        assert_eq!(
+            std::fs::read(seat.join(ATTACH_DIR).join(name)).unwrap(),
+            png(1)
+        );
+        assert!(
+            empty(&away.join("seat").join(ATTACH_DIR)),
+            "reason: through_junction"
+        );
     }
 
     /// aeb5c REVIEW-pr965 M1: a seat swapping its 附圖 for a link over and over while pictures
