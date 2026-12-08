@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# N1–N14。通知位置拆兩種(aeb5c 12-08,SPEC-notice-placement-5b560-1208;Andy 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、
+# N1–N16。通知位置拆兩種(aeb5c 12-08,SPEC-notice-placement-5b560-1208;Andy 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、
 # 20:0x「等你決定」也比照;5b560 定 a–e):要人按的(你被問的題目、每一席的等你決定、人格提案、下一步停住 / 要你做)在輸入框正上方那一疊
 # (.needs,寬 70% 置中、窄視窗全寬、不自動消失、每張標席、最多 3 張 + 還有 N 則);一般通知一律右下。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, needs_* / need_* / nt_*) red.
@@ -17,7 +17,7 @@ k apps/web/dist/ws.js '${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">'
 # N4 共同對話的輸入框上面沒有那一疊(紅在 needs_not_above_input shared)
 k apps/web/dist/ws.js '${needsHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="寫給大家' '${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="寫給大家'
 # N5 等你決定卡沒標是哪一席(紅在 needs_card_no_seat)
-k apps/web/dist/ws.js 'h: `<div class="nwho">@${esc(seatShort(s))} 在等你決定</div>${h}` });' 'h });'
+k apps/web/dist/ws.js 'h: `<div class="nwho">@${esc(seatShort(s))}</div>${h}` });' 'h });'
 # N6 一次露出 4 張(紅在 needs_cap_3)
 k apps/web/dist/ws.js '  const NEED_SHOW = 3;' '  const NEED_SHOW = 4;'
 # N7 那一疊不是 70% 置中(紅在 needs_not_70_centered)
@@ -36,3 +36,7 @@ k apps/web/dist/ws.js 'const m = needOf(nx.dataset.needx); if (m) needDrop(m); r
 k apps/web/dist/ws.css '.needs{width:70%;margin:6px auto 4px;display:flex;' '.needs{width:70%;margin:6px auto 4px;transition:opacity .3s;display:flex;'
 # N14 右下那一疊蓋得到上方那一疊的鈕(紅在 nt_avoid_needs)
 k apps/web/dist/ws.js "'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]'" "'.rcol .ec.l1, .rcol .dqbox, .askbar button, [data-send]'"
+# N15 那一疊沒有高度上限(三張大卡把輸入框擠出畫面)(紅在 needs_pushes_input_away)
+k apps/web/dist/ws.css 'max-height:min(42vh,420px);overflow-y:auto;' ''
+# N16 那一疊會捲卻沒登記,重畫後捲回頂(紅在 sc_css_not_listed)
+k apps/web/dist/ws.js "'.fpcbox', '.needs', '.updlg'," "'.fpcbox', '.updlg',"

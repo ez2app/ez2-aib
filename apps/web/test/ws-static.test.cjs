@@ -7702,7 +7702,7 @@ const shortcutChecks = (async () => {
   nb.S.pp = { items: [{ request_id: 'r1', seat_id: 'se' }] };
   const all = nb.needCards();
   ok(all.map((c) => c.k).join() === 'ask,decide,decide,pp,held', 'reason: needs_cards ' + all.map((c) => c.k).join());
-  ok(all[1].h.includes('<div class="nwho">@名sa 在等你決定</div>') && all[2].h.includes('@名sb') && all[4].h.includes('held:@名sd') && all[4].h.includes('data-needgo="7"') && all[4].h.includes('data-needx="7"'), 'reason: needs_card_no_seat');
+  ok(all[1].h.includes('<div class="nwho">@名sa</div>') && all[2].h.includes('@名sb') && all[4].h.includes('held:@名sd') && all[4].h.includes('data-needgo="7"') && all[4].h.includes('data-needx="7"'), 'reason: needs_card_no_seat');
   let h = nb.needsHtml();
   ok((h.match(/class="ncard /g) || []).length === 3 && h.includes('data-needsmore="1"') && h.includes('還有 2 則'), 'reason: needs_cap_3 ' + (h.match(/class="ncard /g) || []).length);
   nb.S.needsOpen = true; h = nb.needsHtml(); ok((h.match(/class="ncard /g) || []).length === 5 && h.includes('收回'), 'reason: needs_open_all');
@@ -7713,6 +7713,7 @@ const shortcutChecks = (async () => {
   // 版面:寬 70% 置中、窄視窗全寬、不自動消失(沒有動畫);右下那疊避開它的鈕
   const css = read('apps/web/dist/ws.css');
   ok(/\.needs\{width:70%;margin:6px auto 4px;/.test(css), 'reason: needs_not_70_centered');
+  ok(/\.needs\{[^}]*max-height:min\(42vh,420px\);overflow-y:auto/.test(css), 'reason: needs_pushes_input_away'); // 1440×900 實測:三張決定卡把輸入框擠到畫面外
   ok(/@media \(max-width:700px\)\{\.needs\{width:100%\}\}/.test(css), 'reason: needs_narrow_not_full');
   ok(!/\.needs[^{]*\{[^}]*(animation|transition)/.test(css), 'reason: needs_animates');
   ok(ws.includes("'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]'"), 'reason: nt_avoid_needs');
