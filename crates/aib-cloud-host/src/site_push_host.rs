@@ -2,9 +2,9 @@
 //! tested here), run with its own time limit (afb95 N1) through [`crate::probe`].
 //!
 //! Every step runs as the site's own user (afb95 R30, N4): `pct exec <ct> -- env -i … runuser -u
-//! <code> -- env -i …`, the host's own environment emptied too. Root inside the container runs
-//! one thing only: `systemctl reload <service>` ([`reload_step`]), which reads and writes no
-//! file of the site.
+//! <site> -- env -i …` with the site code `s-…` (not the container code: aeb5c X1), the host's
+//! own environment emptied too. Root inside the container runs one thing only: `systemctl
+//! reload <service>` ([`reload_step`]), which reads and writes no file of the site.
 //!
 //! UNVERIFIED until the A8 readback of dev.ez2.pm (MEASURE-site-push-ct-readonly r2): [`RELOAD`]
 //! (until it is filled every reload refuses and no push passes), [`FRONT`] (how the home page
@@ -42,7 +42,7 @@ pub const FATAL_MARKS: [&str; 2] = [
 ];
 
 fn kind_dir(job: &PushJob) -> String {
-    format!("/var/www/{}/wp-content/{}s", job.code, job.kind)
+    format!("/var/www/{}/wp-content/{}s", job.site, job.kind)
 }
 
 fn owned(v: &[&str]) -> Vec<String> {
@@ -63,7 +63,7 @@ pub fn as_site(job: &PushJob, cmd: &[&str]) -> Vec<String> {
         "LC_ALL=C",
         "runuser",
         "-u",
-        &job.code,
+        &job.site,
         "--",
         "env",
         "-i",
@@ -194,7 +194,7 @@ pub fn health_argv_for(front: Front, job: &PushJob) -> Vec<String> {
 }
 
 pub fn free_argv(job: &PushJob) -> Vec<String> {
-    as_site(job, &["df", "-Pk", &format!("/var/www/{}", job.code)])
+    as_site(job, &["df", "-Pk", &format!("/var/www/{}", job.site)])
 }
 
 pub fn files_argv(job: &PushJob) -> Vec<String> {
@@ -240,7 +240,7 @@ pub fn remove_argv(job: &PushJob, whole: bool) -> Vec<String> {
 /// environment, no config file, no packages, no plugin or theme loaded.
 pub fn active_argv(job: &PushJob) -> Vec<String> {
     let ct = job.vmid.to_string();
-    let path = format!("--path=/var/www/{}", job.code);
+    let path = format!("--path=/var/www/{}", job.site);
     owned(&[
         "pct",
         "exec",
@@ -252,7 +252,7 @@ pub fn active_argv(job: &PushJob) -> Vec<String> {
         "LC_ALL=C",
         "runuser",
         "-u",
-        &job.code,
+        &job.site,
         "--",
         "env",
         "-i",
@@ -428,6 +428,7 @@ mod tests {
             tenant: "t-4my9g4".into(),
             plan_id: "00".repeat(32),
             code: "abcdefgh".into(),
+            site: "s-ab12cd".into(),
             vmid: 115,
             domain: "dev.example.test".into(),
             kind: "plugin".into(),
@@ -449,7 +450,7 @@ mod tests {
         "LC_ALL=C",
         "runuser",
         "-u",
-        "abcdefgh",
+        "s-ab12cd",
         "--",
         "env",
         "-i",
@@ -480,10 +481,10 @@ mod tests {
             );
         }
         // the writes land under the site's own wp-content/<kind>s, nowhere else
-        assert!(unpack_argv(&j).ends_with(&owned(&["-C", "/var/www/abcdefgh/wp-content/plugins"])));
+        assert!(unpack_argv(&j).ends_with(&owned(&["-C", "/var/www/s-ab12cd/wp-content/plugins"])));
         assert_eq!(
             remove_argv(&j, true).last().unwrap(),
-            "/var/www/abcdefgh/wp-content/plugins/shop-tools",
+            "/var/www/s-ab12cd/wp-content/plugins/shop-tools",
             "reason: w4_whole_is_the_slug"
         );
         let u = unpack_argv(&j);
@@ -494,7 +495,20 @@ mod tests {
         );
         let mut t = job();
         t.kind = "theme".into();
-        assert!(unpack_argv(&t).ends_with(&owned(&["-C", "/var/www/abcdefgh/wp-content/themes"])));
+        assert!(unpack_argv(&t).ends_with(&owned(&["-C", "/var/www/s-ab12cd/wp-content/themes"])));
+        // aeb5c X1: the site's user and folder are its site code (as `site create` made them), never
+        // the gate's container code
+        assert_ne!(j.code, j.site, "reason: x1_fixture_tells_them_apart");
+        assert!(
+            free_argv(&j).ends_with(&owned(&["df", "-Pk", "/var/www/s-ab12cd"])),
+            "reason: x1_free_on_the_site_folder"
+        );
+        for a in &all {
+            assert!(
+                !a.iter().any(|w| w.contains(&j.code)),
+                "reason: x1_no_container_code {a:?}"
+            );
+        }
     }
 
     #[test]
@@ -511,7 +525,7 @@ mod tests {
                 "--skip-packages",
                 "--skip-plugins",
                 "--skip-themes",
-                "--path=/var/www/abcdefgh",
+                "--path=/var/www/s-ab12cd",
                 "plugin",
                 "is-active",
                 "shop-tools",
@@ -725,7 +739,7 @@ mod tests {
             owned(&[
                 FILES_SH,
                 "sh",
-                "/var/www/abcdefgh/wp-content/plugins",
+                "/var/www/s-ab12cd/wp-content/plugins",
                 "shop-tools"
             ])
         );

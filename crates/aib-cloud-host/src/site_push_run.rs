@@ -23,7 +23,11 @@ pub struct PushJob {
     pub gate_tenant: String,
     pub tenant: String,
     pub plan_id: String,
+    /// the container code (the table's 2nd word, the plan's target): root's ledger folder and stage marker
     pub code: String,
+    /// the host's site code (the table's 4th word, `s-…` / `site…`, checked by the gate's `site_ok`): the
+    /// site's own user and `/var/www/<site>` in its container, as `site create` made them (aeb5c X1)
+    pub site: String,
     pub vmid: u32,
     pub domain: String,
     pub kind: String,
@@ -76,6 +80,7 @@ struct Head {
     plan_id: String,
     tenant: String,
     vmid: u32,
+    site: String,
     domain: String,
     guard: bool,
     now: u64,
@@ -159,6 +164,7 @@ fn check_head(at: &WorkPlace, op: &str) -> Result<Head, &'static str> {
         serial: serial.to_owned(),
         plan_id: plan_id.to_owned(),
         tenant,
+        site: row.site.clone(),
         vmid: row.vmid,
         domain: domain.to_owned(),
         guard,
@@ -174,6 +180,7 @@ impl Head {
             tenant: self.tenant.clone(),
             plan_id: self.plan_id.clone(),
             code: self.p.target.clone(),
+            site: self.site.clone(),
             vmid: self.vmid,
             domain: self.domain.clone(),
             kind: self.p.get("kind").unwrap_or_default().to_owned(),
@@ -958,6 +965,8 @@ mod tests {
     }
     const SERIAL: &str = "0123456789abcdef";
     const CODE: &str = "abcdefgh";
+    /// the site code on the fixture table's line (not the container code: aeb5c X1)
+    const SITE: &str = "s-aaaaaa";
 
     fn dirs() -> Dirs {
         let base = std::env::current_dir()
@@ -1119,6 +1128,10 @@ mod tests {
         let op = applied(&dd.0, &pkg(), |_| {});
         let (job, p) = check(&work(&dd.0), st(&dd.0), &op).unwrap();
         assert_eq!(job.code, CODE);
+        assert_eq!(
+            job.site, SITE,
+            "the site user and folder come from the table line, not the container code"
+        );
         assert_eq!(job.vmid, 115);
         assert_eq!(
             (job.kind.as_str(), job.slug.as_str()),
@@ -1357,6 +1370,7 @@ mod tests {
             tenant: "t-4my9g4".into(),
             plan_id: "00".repeat(32),
             code: CODE.into(),
+            site: SITE.into(),
             vmid: 115,
             domain: "dev.example.test".into(),
             kind: "plugin".into(),

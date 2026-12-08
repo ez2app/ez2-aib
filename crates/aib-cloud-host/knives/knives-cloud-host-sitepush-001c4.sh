@@ -218,3 +218,26 @@ k site_push_host.rs '            format!("{}:443:127.0.0.1", job.domain),' \
 k site_push_host.rs 'pub const FRONT: Front = Front::Http;' \
   'pub const FRONT: Front = Front::Https;' \
   site_push_host::tests::the_home_page_is_asked_of_the_container_itself_either_way
+
+# ---- aeb5c X1: the site's own user and folder are its site code (the table's 4th word), as
+# `site create` made them; the container code stays root's ledger folder and stage marker
+# SP48 the worker names the site by the container code
+k site_push_run.rs '        site: row.site.clone(),' \
+  '        site: row.code.clone(),' \
+  site_push_run::tests::check_finds_the_job_and_the_package
+# SP49 every container step runs as a user named by the container code
+k site_push_host.rs $'        &job.site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);' \
+  $'        &job.code,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);' \
+  site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
+# SP50 the package lands in a folder named by the container code
+k site_push_host.rs '    format!("/var/www/{}/wp-content/{}s", job.site, job.kind)' \
+  '    format!("/var/www/{}/wp-content/{}s", job.code, job.kind)' \
+  site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
+# SP51 the room check reads a folder named by the container code
+k site_push_host.rs '    as_site(job, &["df", "-Pk", &format!("/var/www/{}", job.site)])' \
+  '    as_site(job, &["df", "-Pk", &format!("/var/www/{}", job.code)])' \
+  site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
+# SP52 wp is pointed at a folder named by the container code
+k site_push_host.rs '    let path = format!("--path=/var/www/{}", job.site);' \
+  '    let path = format!("--path=/var/www/{}", job.code);' \
+  site_push_host::tests::w9_wp_runs_in_the_safe_form
