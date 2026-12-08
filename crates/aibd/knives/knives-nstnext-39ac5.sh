@@ -47,8 +47,7 @@ k 'if (!NT.items.length) ntPad(document.getElementById('\''tl'\''), 0); };' '};'
 k 'Math.round(ch - top + 8)' 'Math.round(ch - top)'
 # NX20 不跟輸入框一樣寬
 k 'b.style.width = Math.round(r.width) + '\''px'\'';' 'b.style.width = '\'''\'';'
-# NX21 沒貼輸入框(一律右下)
-k '    if (ntAnchor(b)) return true;' ''
+# NX21 退休(aeb5c 12-08,SPEC-notice-placement-5b560-1208):一般通知現在就是一律右下;反向那把(又貼輸入框要紅)是 knives-notice-place-aeb5c.sh N2
 # NX22 貼輸入框時不是 0.25 秒緩升
 k '{ duration: 250, easing: '\''ease-out'\'' }' '{ duration: 400, easing: '\''ease-out'\'' }'
 # NX23 滿了把最舊(倒數中)那則收掉,不是收原本最新的

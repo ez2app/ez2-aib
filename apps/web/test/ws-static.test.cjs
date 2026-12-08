@@ -1263,7 +1263,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     sd.getBoundingClientRect = () => R(410, 965, 628, 70); ok(X.ntAnchor(b) === false && !b.classList.contains('ab') && b.style.left === '' && tl.style.paddingBottom === '', 'reason: nt_anchor_offscreen_input');
     sd.getBoundingClientRect = () => R(410, 584, 628, 70); inp.disabled = true; ok(X.ntAnchor(b) === false, 'reason: nt_anchor_disabled_input');
     inp.disabled = false; c.document.getElementById = (id) => (id === 'tl' ? tl : null); ok(X.ntAnchor(b) === false, 'reason: nt_anchor_without_input');
-    ok(ws.includes("if (!NT.items.length) ntPad(document.getElementById('tl'), 0); };") && ws.includes('  function ntPlace(b) {\n    if (ntAnchor(b)) return true;'), 'reason: nt_anchor_not_wired'); }
+    ok(ws.includes("if (!NT.items.length) ntPad(document.getElementById('tl'), 0); };") && ws.includes('  function ntPlace(b) {\n') && !/ntAnchor\(b\)/.test(ws.slice(ws.indexOf('  function ntPlace(b) {'), ws.indexOf('  function ntGuard('))), 'reason: nt_general_sticks_to_input'); } // SPEC-notice-placement:一般通知一律右下,不再貼輸入框(ntAnchor 留著沒接)
   ok(ws.includes("box.classList.contains('ab') ? { duration: 250, easing: 'ease-out' } :"), 'reason: nt_rise_not_quarter_second'); // Andy 12-08 緩升約 0.25 秒
   { const c = mk(), X = c.X; X.ntPush({ title: 'a', text: '' }); const m = X.NT.items[0];
     c.FPC.cur = {}; c.run(20000); ok(c.box.yield === true && m.left === m.total && X.NT.items.length === 1, 'reason: nt_not_yielding_to_confirm_card ' + c.box.yield + ' ' + m.left);
@@ -1443,7 +1443,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/const to = String\(m\.to_seat \|\| ''\), id = cinbId\(to\);/.test(ws) && /id !== S\.mode\) \{ S\.cinbAns = \{ seat: S\.mode, id: m\.id, re: true, to,/.test(ws), 'reason: cinb_resend_not_to_recipient');
   ok(/const to = A\.re \? A\.to : A\.from;/.test(seg) && /act\('message_send', \{ to_seat: to,/.test(seg), 'reason: cinb_resend_sent_to_sender');
   // 掛在單席送出框正上方
-  ok(/\$\{cinbStrip\(s\)\}\$\{cinbCtx\(s\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
+  ok(/\$\{cinbStrip\(s\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.cpill\.curg\{background:var\(--red\)/.test(css) && /\.cpill\.cask\{background:var\(--orange\)/.test(css) && /\.ck\.csay\{background:var\(--gold2\)\}/.test(css) && /\.ck\.cblk\{background:#77777f\}/.test(css), 'reason: cinb_colors');
@@ -5504,6 +5504,30 @@ lateChecks.push((async () => {
   ok((ws.match(/title="\$\{esc\(uiW\('fold_all_t'\)\)\}">\$\{esc\(uiW\('fold_all'\)\)\}<\/button>/g) || []).length === 2 && (ws.match(/title="\$\{esc\(uiW\('open_all_t'\)\)\}">\$\{esc\(uiW\('open_all'\)\)\}<\/button>/g) || []).length === 2 && (ws.match(/title="' \+ esc\(uiW\('reset_lay_t'\)\) \+ '">' \+ esc\(uiW\('reset_lay'\)\) \+ '<\/button>'/g) || []).length === 2 && !ws.includes('>全收</button>') && !ws.includes('>全開</button>') && !ws.includes('>回預設</button>'), 'reason: fold_buttons_not_wired');
 }
 
+// 5b560 12-08(Andy 附圖 md_f6cbbd977050d0e0):工具讀圖的 tool_result 超過一行上限被截斷 ⇒ 收成一行灰字、工具列寫「結果太大」;一般短行照舊
+{
+  const h0 = ws.indexOf('  const BIG_PEEK = '), h1 = ws.indexOf('  function wkHtml(c, res) {'), w1 = ws.indexOf('\n  }\n', h1) + 4;
+  const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
+  const t0 = ws.indexOf('  function workTools(id, from, to) {'), t1 = ws.indexOf('\n  }\n', t0) + 4;
+  const L = (line, extra) => ({ type: 'session.output', occurred_at: '2026-12-08T15:00:0' + (L.n = (L.n || 0) + 1) + 'Z', sequence: L.n, payload: Object.assign({ line, stream: 'stdout' }, extra || {}) });
+  const big = '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_01AbC","type":"tool_result","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"' + 'iVBORw0KGgo'.repeat(24000);
+  const mk = (open) => { L.n = 0; const items = [L(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_01AbC', name: 'Read', input: { file_path: '/x/shot.png' } }] } })), L(big, { cut: true }), L('hello <world>'), L('{"type":"user","message":{"content":[{"type":"tool_result","content":"half'), L('{"type":"result","is_error":false}')];
+    const box = { S: { out: { s1: { items } }, bigOpen: open ? new Set(open) : undefined, wkOpen: new Set(['toolu_01AbC']) }, lastSession: () => ({ id: 's1' }), esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), hhmm: () => 'x', fullT: () => 'x', tfs: () => 'x', resText: () => 'r', seatById: () => ({ provider: 'claude' }), pvKey: (k) => k, ADD_BRANDS: [], resetRow: () => '', toolLine: (c) => c.name, Math, String, RegExp, Number, Set, Map };
+    vm.createContext(box); vm.runInContext(ws.slice(h0, w1) + ws.slice(a, b) + ws.slice(t0, t1) + '\nthis.f = outItems; this.wt = workTools;', box); return [box.f('seat_1').map((r) => r.h).join('\n'), box]; };
+  const [h, box] = mk();
+  ok(h.includes('<div class="out big"><button type="button" class="bigx" data-bigout="big:s1:2" aria-expanded="false">一則工具結果太大(約 258 KB 以上),已截斷,不顯示 · 點開看前 2 KB</button></div>') && !h.includes('iVBORw0KGgoiVBOR'), 'reason: big_tool_result_spilled ' + h.slice(0, 600));
+  ok(h.includes('<span class="wkst soft">結果太大</span>') && h.includes('<div class="wkr na">結果太大(約 258 KB 以上),已截斷,不顯示</div>') && !h.includes('執行中'), 'reason: big_tool_result_still_running');
+  ok(h.includes('<div class="out"><div class="body">hello &lt;world></div></div>'), 'reason: big_short_line_hidden');
+  ok((h.match(/class="out big"/g) || []).length === 2 && h.includes('一則工具結果太大(約 1 KB)'), 'reason: big_json_start_not_folded');
+  const W = box.wt('seat_1', '', ''); ok(W && W.RES.get('toolu_01AbC') && W.RES.get('toolu_01AbC').big, 'reason: big_tool_result_still_running work');
+  const [ho] = mk(['big:s1:2']), pk = (ho.match(/<pre class="bigpeek">([^<]*)<\/pre>/) || ['', ''])[1];
+  ok(ho.includes('aria-expanded="true">一則工具結果太大(約 258 KB 以上),已截斷,不顯示</button><pre class="bigpeek">') && pk === box.esc(big.slice(0, 2048)) + '…', 'reason: big_peek_not_2k ' + pk.length);
+  ok(ws.includes("const bo = x.closest('[data-bigout]'); if (bo && bo.dataset.bigout) {"), 'reason: big_click_not_wired');
+  { const r0 = ws.indexOf('  function runStream(id, baseMs) {'), r1 = ws.indexOf('\n  }\n', r0); const rs = ws.slice(r0, r1);
+    ok(/const s = p\.line\.trim\(\), b = bigOut\(it, p\);\n\s*if \(b\) \{ pushLine\(\{ cls: '', txt: '一則工具結果太大\(' \+ bigWord\(b\) \+ '\),已截斷,不顯示', at: it\.occurred_at \}\); continue; \}/.test(rs), 'reason: big_run_card_spilled'); } // 跑中那張卡(在想…)也不攤原始 JSON
+  ok(read('apps/web/dist/ws.css').includes('.wkb.open .wkst:not(.run):not(.bad):not(.soft){transform:rotate(90deg)}'), 'reason: big_label_turned'); // 1280×720 實拍:點開後「結果太大」被當 ▸ 轉成直的
+}
+
 // ebab8 11-29 06:06(n=61 Antigravity 429):result 行帶 why = provider_quota ⇒ 白話 + 官方頁鈕、這一回合的 stderr 收進細節;沒有 why / 表外字詞照舊
 {
   const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
@@ -5983,7 +6007,7 @@ lateChecks.push((async () => {
     ok(L.length === 4 && JSON.parse(store['aib.ez.alert.seen']).includes(id2), 'reason: ez_alert_ack_remembered');
     ok(dropped.length === 1 && dropped[0] === id2, 'reason: ez_alert_ack_drops_toast ' + JSON.stringify(dropped));
     const p2 = mk(); p2.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } }; p2.F.ezS().list = [Object.assign({}, row, { expires_at: soon })]; ok(p2.F.ezAlerts().length === 1, 'reason: ez_alert_works_without_storage');
-    ok(ws.includes("const top1 = rdc + ezal ? 1 : 0;") && ws.includes("const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n;") && ws.includes('const rd = rdc + ezal + ppq.h;'), 'reason: ez_alert_counted_in_badge');
+    ok(ws.includes("const top1 = rdc + ezal ? 1 : 0;") && ws.includes("const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n;") , 'reason: ez_alert_counted_in_badge'); // rd:人格提案卡搬到輸入框上方(SPEC-notice-placement),由 needs_pp_still_in_rcol 守
   }
   { // ebab8 20:43 第 3 項:主機資訊遮罩 —— owner 卡每站一格 ✅ / ❌ 原因 / ⏳ 還沒量,> 600 秒當紅;❌ 與沒更新進通知,分頁在背景時發桌面通知
     const far = Math.floor(Date.now() / 1000) + 30 * 86400;
@@ -7209,7 +7233,8 @@ const shortcutChecks = (async () => {
 // 9ad07 12-07 閒置空轉(39ac5,PERF-idle-cpu r2):輸出一行只解析一次;turnOf / outItems / workTools / runStream 都走 lineJ
 {
   ok((ws.match(/JSON\.parse\(p\.line\)/g) || []).length === 1, 'reason: linej_bypassed');
-  ok((ws.match(/(?<!function )lineJ\(it, p\)/g) || []).length === 5, 'reason: linej_call_sites ' + (ws.match(/(?<!function )lineJ\(it, p\)/g) || []).length);
+  // aeb5c 12-08:第 6 處是 workTools 的「太大被截斷」(bigSet 前看一次;同一行的 _j 已記住,不會再 JSON.parse)
+  ok((ws.match(/(?<!function )lineJ\(it, p\)/g) || []).length === 6, 'reason: linej_call_sites ' + (ws.match(/(?<!function )lineJ\(it, p\)/g) || []).length);
   const fs1 = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
   let parsed = 0; const J = { parse: (s) => { parsed++; return JSON.parse(s); }, stringify: JSON.stringify };
   const lx = vm.createContext({ JSON: J });
@@ -7820,5 +7845,101 @@ const shortcutChecks = (async () => {
     }
     X = mk(['media_put']); await X.cx.attAdd([Object.assign(F(), { broken: true })]); ok(X.CT.att.length === 0 && /讀不了/.test(X.CT.note), 'reason: att_unreadable_dropped ' + X.CT.note);
   })());
+}
+// aeb5c 12-08 SPEC-notice-placement-5b560-1208(Andy 19:5x / 20:0x,5b560 定 a–e):要人按的在輸入框正上方那一疊(.needs),一般通知右下
+{
+  // 四個輸入框(單席 / 舊席寄信 / 共同對話 / 樹項目)上面都有那一疊,緊貼在附圖列之前
+  for (const k of ['seat', 'legacy', 'shared', 'node']) {
+    const at = ws.indexOf('data-send="' + k + '"'), ta = ws.lastIndexOf('<textarea', at), nd = ws.lastIndexOf('${needsHtml()}', ta);
+    ok(at > 0 && nd > 0 && ta - nd < 120 && ws.slice(nd, ta).includes('${chatTools()}<div class="send">'), 'reason: needs_not_above_input ' + k);
+  }
+  // 等你決定不再浮在席窗最上方;人格提案卡不再畫在右欄「等你決定」頂端;樹項目不再單獨畫 askBar
+  ok(!ws.includes('${judgeRowFor(s)}${decideBox(s)}') && !/\$\{askBar\(\)\}/.test(ws), 'reason: needs_old_place_kept');
+  ok(!/const rd = [^;]*ppq\.h/.test(ws), 'reason: needs_pp_still_in_rcol');
+  ok(ws.includes("  function ntPaint() {\n    if (typeof document === 'undefined' || !document.body) return;\n    ntToNeed();\n"), 'reason: need_move_not_wired');
+  // 哪一類進哪一疊(表):停住 / 要你做的下一步 ⇒ 上方;其他(倒數中、送了、過期、失敗、一般通知)⇒ 右下
+  const t0 = ws.indexOf('  const ntStay = '), t1 = ws.indexOf('\n', t0), u0 = ws.indexOf('  const ntSortIn = '), u1 = ws.indexOf('\n', u0), v0 = ws.indexOf('  function ntToNeed() {'), v1 = ws.indexOf('\n  }\n', v0) + 4;
+  const cx = vm.createContext({ NT_MAX: 3, setTimeout: () => {}, render: () => {}, clearInterval: () => {} });
+  vm.runInContext(ws.slice(t0, t1) + ws.slice(u0, u1) + 'const NT = { items: [], wait: [], need: [], seq: 0, timer: 0, slot: true };' + ws.slice(v0, v1) + 'this.NT = NT; this.ntToNeed = ntToNeed;', cx);
+  const CLASS = [['held', true], ['person', true], [undefined, false], ['busy', false], ['sent', false], ['stale', false], ['failed', false], ['plain', false]];
+  for (const [res, up] of CLASS) {
+    cx.NT.items.length = 0; cx.NT.need.length = 0; cx.NT.wait.length = 0;
+    const m = res === 'plain' ? { title: 'x', q: 1 } : { next: 'n', res, q: 1 };
+    cx.NT.items.push(m); cx.ntToNeed();
+    ok(up ? cx.NT.need[0] === m && !cx.NT.items.length && m.nid > 0 : cx.NT.items[0] === m && !cx.NT.need.length, 'reason: need_class ' + res);
+  }
+  { cx.NT.items.length = 0; cx.NT.need.length = 0; const w = { title: 'w', q: 5 }; cx.NT.wait.push(w); cx.NT.items.push({ next: 'n', res: 'held', q: 1 }, { title: 'a', q: 2 }); cx.ntToNeed(); ok(cx.NT.items.length === 2 && cx.NT.items[1] === w && !cx.NT.wait.length, 'reason: need_refills_from_wait'); }
+  // 18992 #967 L1:這個畫面沒有那一疊(搜尋、分類)⇒ 不搬
+  { cx.NT.items.length = 0; cx.NT.need.length = 0; cx.NT.slot = false; const m = { next: 'n', res: 'held', q: 1 }; cx.NT.items.push(m); cx.ntToNeed(); ok(cx.NT.items[0] === m && !cx.NT.need.length, 'reason: need_moved_without_slot'); cx.NT.slot = true; }
+  ok(ws.includes("    needSweep(!S.q.trim() && S.mode !== 'cat');"), 'reason: need_sweep_not_wired');
+  // 畫:每張標出是誰在等;最多 3 張 + 還有 N 則;點開全列
+  const n0 = ws.indexOf('  const NEED_SHOW = '), n1 = ws.indexOf('\n', ws.indexOf('  const needOf = ')) + 1;
+  const nb = vm.createContext({ S: {}, Date, Number, String, esc: (x) => String(x), ASK_WORD: { 'zh-TW': {} }, askLang: () => 'zh-TW', pendingAsks: () => [{ card: 'c1' }], askRow: (x) => '<div class="askr">@丙 問:要不要</div>',
+    present: () => [{ seat_id: 'sa' }, { seat_id: 'sb' }, { seat_id: 'sc' }], decideBox: (s) => (s.seat_id === 'sc' ? '' : '<div class="dcd">題目 ' + s.seat_id + '</div>'), seatShort: (s) => '名' + s.seat_id, seatById: (id) => ({ seat_id: id }),
+    ppDqCard: (p) => '<div class="rdcard ppdq">@' + p.seat_id + ' 想改人格卡</div>', NT: { need: [{ nid: 7, seat: 'sd', res: 'held', next: '下一句' }] }, ntStayGone: () => false, ntHeldOff: () => false, ntBack: () => {}, ntActKind: () => 'openSeat', hasAct: () => false,
+    ntWs: (k, who, n) => k + ':' + who + (n ? ':' + n : ''), ntW: (k) => k });
+  vm.runInContext(ws.slice(n0, n1) + 'this.needsHtml = needsHtml; this.needCards = needCards;', nb);
+  nb.S.pp = { items: [{ request_id: 'r1', seat_id: 'se' }] };
+  const all = nb.needCards();
+  ok(all.map((c) => c.k).join() === 'ask,decide,decide,pp,held', 'reason: needs_cards ' + all.map((c) => c.k).join());
+  ok(all[1].h.includes('<div class="nwho">@名sa</div>') && all[2].h.includes('@名sb') && all[4].h.includes('held:@名sd') && all[4].h.includes('data-needgo="7"') && all[4].h.includes('data-needx="7"'), 'reason: needs_card_no_seat');
+  let h = nb.needsHtml();
+  ok((h.match(/class="ncard /g) || []).length === 3 && h.includes('data-needsmore="1"') && h.includes('還有 2 則'), 'reason: needs_cap_3 ' + (h.match(/class="ncard /g) || []).length);
+  nb.S.needsOpen = true; h = nb.needsHtml(); ok((h.match(/class="ncard /g) || []).length === 5 && h.includes('收回'), 'reason: needs_open_all');
+  nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; ok(nb.needsHtml() === '', 'reason: needs_empty_draws');
+  nb.NT.need.push({ nid: 8, seat: 'sd', res: 'person', next: 'x' }); nb.ntStayGone = () => true; nb.needSweep(true); ok(nb.needsHtml() === '' && !nb.NT.need.length && nb.NT.slot === true, 'reason: needs_gone_kept');
+  { nb.NT.need.push({ nid: 10, seat: 'sd', res: 'held', next: 'z' }); nb.ntStayGone = () => true; const c0 = nb.needCards(); ok(c0.length === 1 && nb.NT.need.length === 1, 'reason: need_cards_change_state'); nb.NT.need.length = 0; nb.ntStayGone = () => false; }
+  // 18992 #959 L1 疊上來:卡上 N = 停下那一刻的上限;上限改了 / 關掉 ⇒ 卡離開上方那一疊、回右下倒數
+  { nb.ntStayGone = () => false; nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; nb.NT.need.push({ nid: 9, seat: 'sd', res: 'held', next: 'y', hn: 5 });
+    ok(nb.needCards()[0].h.includes('held:@名sd:5'), 'reason: need_card_number_live');
+    const back = []; nb.ntHeldOff = (m) => m.nid === 9; nb.ntBack = (m) => { back.push(m); nb.NT.need.splice(nb.NT.need.indexOf(m), 1); };
+    nb.needSweep(true); ok(nb.needCards().length === 0 && back.length === 1 && back[0].nid === 9, 'reason: need_held_not_back ' + back.length); nb.ntHeldOff = () => false;
+    nb.NT.need.push({ nid: 11, seat: 'sd', res: 'person', next: 'p' }); back.length = 0; nb.needSweep(false); ok(back.length === 1 && !nb.NT.need.length && nb.NT.slot === false, 'reason: need_no_slot_kept ' + back.length); }
+  { const b0 = ws.indexOf('  function ntBack(m) {'), b1 = ws.indexOf('\n  }\n', b0) + 4, parked = [], ivs = [], tos = [];
+    const bx = vm.createContext({ NT_MAX: 3, Date, ntPark: (m) => parked.push(m), ntTick: () => {}, ntPaint: () => {}, setInterval: (f) => { ivs.push(f); return 7; }, setTimeout: (f) => { tos.push(f); return 0; } });
+    vm.runInContext(ws.slice(u0, u1) + 'const NT = { items: [], wait: [], need: [], timer: 0, last: 0 };' + ws.slice(b0, b1) + 'this.NT = NT; this.ntBack = ntBack;', bx);
+    const h = { next: 'h', res: '', q: 1 }; bx.NT.need.push(h); bx.NT.items.push({ q: 5 }, { q: 6 });
+    bx.ntBack(h); ok(!bx.NT.need.length && bx.NT.items[0] === h && bx.NT.items.length === 3 && !parked.length, 'reason: nt_back_not_first ' + bx.NT.items.map((x) => x.q).join());
+    ok(bx.NT.timer === 7 && ivs.length === 1 && tos.length === 1, 'reason: nt_back_no_timer');
+    const h2 = { next: 'h2', res: '', q: 2 }; bx.NT.need.push(h2); bx.ntBack(h2); ok(bx.NT.items.length === 3 && parked.length === 1 && parked[0].q === 6 && bx.NT.items[1] === h2 && ivs.length === 1, 'reason: nt_back_over_max ' + bx.NT.items.map((x) => x.q).join()); }
+  // 點:還有 N 則 / 打開 / ✕ 接在 onMainClick
+  ok(ws.includes("const nm = x.closest('[data-needsmore]'); if (nm) { S.needsOpen = !S.needsOpen; return render(); }") && ws.includes("const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); if (m) { needDrop(m); ntGo(m); render(); } return; }") && ws.includes("const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }"), 'reason: needs_clicks_not_wired');
+  // 版面:寬 70% 置中、窄視窗全寬、不自動消失(沒有動畫);右下那疊避開它的鈕
+  const css = read('apps/web/dist/ws.css');
+  ok(/\.needs\{width:70%;margin:6px auto 4px;/.test(css), 'reason: needs_not_70_centered');
+  ok(/\.needs \.nlist\{[^}]*overflow-y:auto/.test(css) && !/\.needs\{[^}]*overflow/.test(css), 'reason: needs_list_not_scroll_box');
+  ok(/\.needs>\.more\{/.test(css) && !/\.needs>\.more\{[^}]*position:(sticky|absolute|fixed)/.test(css), 'reason: needs_more_over_cards'); // 5b560 #967 ②:疊底一列,不壓在卡上
+  ok(css.includes('.needs .ncard[hidden],.needs>.more[hidden]{display:none}'), 'reason: needs_hidden_still_shown');
+  // 5b560 #967 ①:輸入框永遠在畫面內 —— needsFit 先縮對話區(最少 100),還不夠從後面收卡(留第一張),收掉的算進「還有 N 則」
+  { const f0 = ws.indexOf('  const needMoreWord = '), f1 = ws.indexOf('\n  }\n', ws.indexOf('  function needsFit(keep) {')) + 4;
+    const fit = (o) => { const st = () => ({ maxHeight: '', minHeight: '' }), R = (h, b) => () => ({ height: h, bottom: b || 0 });
+      const cards = o.cards.map((h) => ({ hidden: false, getBoundingClientRect: R(h) })), more = { hidden: o.moreHidden !== false, dataset: { rest: String(o.rest || 0) }, textContent: '', getBoundingClientRect: R(30) };
+      const list = { children: cards, style: st(), getBoundingClientRect: R(o.cards.reduce((a, b) => a + b, 0)) }, send = {}, tl = { style: Object.assign(st(), o.tlStyle || {}), _y: o.y == null ? 500 : o.y, w: 0, get scrollTop() { return this._y; }, set scrollTop(v) { this.w++; this._y = v; }, clientHeight: 100, scrollHeight: o.sh || 2000, getBoundingClientRect: R(o.tl) };
+      const box = { querySelector: (q) => (q === '.send' ? send : null), contains: (x) => x === tl, getBoundingClientRect: R(800, o.sendBottom), parentElement: { marginBottom: '0px', paddingBottom: '5px', borderBottomWidth: '3px', parentElement: null } }, n = { querySelector: (q) => (q === '.nlist' ? list : q === '[data-needsmore]' ? more : null), closest: () => box };
+      const c = vm.createContext({ S: { needsOpen: !!o.open, tlFree: !!o.free }, Array, Math, Number, String, getComputedStyle: (e) => (e.getBoundingClientRect ? { marginBottom: '0px' } : e), window: { scrollY: 0, innerHeight: 900 }, document: { querySelector: (q) => (q === '.needs' && !o.noNeeds ? n : null), getElementById: (id) => (id === 'tl' ? tl : null) } });
+      vm.runInContext(ws.slice(f0, f1) + 'this.needsFit = needsFit;', c); c.needsFit(o.keep); return { cards, more, list, tl }; };
+    let r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190] }); ok(!r.cards.some((x) => x.hidden) && r.tl.style.maxHeight === '' && r.more.hidden, 'reason: needs_fit_untouched');
+    r = fit({ sendBottom: 992, tl: 280, cards: [120, 190, 190] }); ok(r.tl.style.maxHeight === '180px' && r.tl.style.minHeight === '0px' && !r.cards.some((x) => x.hidden), 'reason: needs_fit_tl_first ' + r.tl.style.maxHeight);
+    r = fit({ sendBottom: 1292, tl: 280, cards: [120, 190, 190] }); ok(r.tl.style.maxHeight === '100px' && !r.cards[0].hidden && r.cards[1].hidden && r.cards[2].hidden && !r.more.hidden && r.more.textContent === '還有 2 則', 'reason: needs_fit_hide_from_end ' + r.cards.map((x) => x.hidden).join() + ' ' + r.more.textContent);
+    r = fit({ sendBottom: 1100, tl: 280, cards: [120, 190, 190], rest: 2, moreHidden: false }); ok(!r.cards[1].hidden && r.cards[2].hidden && r.more.textContent === '還有 3 則', 'reason: needs_fit_more_counts ' + r.more.textContent);
+    r = fit({ sendBottom: 1400, tl: 280, cards: [400] }); ok(!r.cards[0].hidden && r.list.style.maxHeight === '80px', 'reason: needs_fit_one_card_scrolls ' + r.list.style.maxHeight);
+    // 5b560 / Andy r4:倒數 / 重畫時對話區不跳 —— 量完捲動放回:貼底到底、往上捲過留原位(每種收法都一樣)
+    for (const sb of [850, 992, 1292, 1400]) { for (const free of [false, true]) { r = fit({ sendBottom: sb, tl: 280, cards: sb === 1400 ? [400] : [120, 190, 190], free }); ok(r.tl.scrollTop === (free ? 500 : 1e9), 'reason: needs_fit_tl_jumps ' + sb + ' ' + free + ' ' + r.tl.scrollTop); } }
+    // 9ad07 / 18992 #967 L1:沒被夾到就不寫(不打斷平滑捲動);沒有那一疊又沒縮過 ⇒ 不碰
+    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], free: true }); ok(r.tl.w === 0 && r.tl.style.maxHeight === '', 'reason: needs_fit_writes_without_stack ' + r.tl.w);
+    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], y: 1900, tlStyle: { maxHeight: '100px', minHeight: '0px' } }); ok(r.tl.style.maxHeight === '' && r.tl.w === 0, 'reason: needs_fit_stack_gone_kept_short ' + r.tl.style.maxHeight + ' ' + r.tl.w);
+    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], y: 700, tlStyle: { maxHeight: '100px', minHeight: '0px' } }); ok(r.tl.style.maxHeight === '' && r.tl.w === 1 && r.tl.scrollTop === 1e9, 'reason: needs_fit_stack_gone_kept_short ' + r.tl.w);
+    r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190], free: true }); ok(r.tl.w === 0, 'reason: needs_fit_writes_unclamped ' + r.tl.w);
+    r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190], y: 1900 }); ok(r.tl.w === 0, 'reason: needs_fit_writes_unclamped bottom ' + r.tl.w);
+    r = fit({ sendBottom: 1292, tl: 280, cards: [120, 190, 190], free: true, keep: { top: 777, atEnd: false } }); ok(r.tl.scrollTop === 777, 'reason: needs_fit_tl_clamped_top ' + r.tl.scrollTop);
+    r = fit({ sendBottom: 1200, tl: 280, cards: [120, 190, 190], open: true }); ok(!r.cards.some((x) => x.hidden) && r.list.style.maxHeight === '372px', 'reason: needs_fit_open_scrolls ' + r.list.style.maxHeight); }
+  // 5b560 / Andy r4:倒數每一格只動倒數條(transform),不碰對話區、不改任何高度
+  { const a = ws.indexOf('  function ntTick(now) {'), b = ws.indexOf('  const ntStill = '), c = ws.indexOf('  function ntBar(m) {'), d = ws.indexOf('\n', c);
+    const tick = ws.slice(a, b) + ws.slice(c, d); ok(a > 0 && b > a && c > 0 && !/getElementById\('tl'\)|scrollTop|paddingBottom|\.height\b|ntAnchor|ntPad|needsFit|render\(/.test(tick) && /transform = 'scaleX\(/.test(ws.slice(c, d)), 'reason: nt_tick_moves_layout'); }
+  ok(ws.includes("tail += (parseFloat(c.marginBottom) || 0) + (e === box ? 0 : (parseFloat(c.paddingBottom) || 0) + (parseFloat(c.borderBottomWidth) || 0));"), 'reason: needs_fit_page_tail');
+  ok(ws.includes("    needsFit(keepScroll); // 量好再還原捲動") && ws.includes("window.addEventListener('resize', () => needsFit(), { passive: true });"), 'reason: needs_fit_not_wired');
+  ok(/@media \(max-width:700px\)\{\.needs\{width:100%\}\}/.test(css), 'reason: needs_narrow_not_full');
+  ok(!/\.needs[^{]*\{[^}]*(animation|transition)/.test(css), 'reason: needs_animates');
+  ok(ws.includes("'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]'"), 'reason: nt_avoid_needs');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
