@@ -41,3 +41,11 @@ kf ws.js " else if (typeof ppFirst === 'function') ppFirst();" ";"
 kf ws.js " dryCheck(); if (typeof ppFirst === 'function') ppFirst(); })" " dryCheck(); })"
 # P17 等你決定的人格提案卡,夥伴寫的理由沒跳脫(別人的字直接進頁面)
 kf ws.js "\${esc(String(p.why || ''))}" "\${String(p.why || '')}"
+# P18 差異收著也能直接按核准(afb95 #959 M1:指紋窗沒有差異,沒看就寫回)
+kf ws.js "\${open ? 'data-ppok' : 'data-ppsee'}" 'data-ppok'
+# P19 攤開了還是按不動核准
+kf ws.js "\${open ? 'data-ppok' : 'data-ppsee'}" 'data-ppsee'
+# P20 收著時按核准沒接線(按了沒反應)
+kf ws.js "      const pps = x.closest('[data-ppsee]'); if (pps) { (S.ppDiff = S.ppDiff || {})[pps.dataset.ppsee] = true; return render(); }" ''
+# P21 攤開後鈕字沒換成「看過了,核准」
+kf ws.js "fpSay : (t) => t)('看過了,核准(按指紋)')" "fpSay : (t) => t)('核准(按指紋)')"

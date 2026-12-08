@@ -1101,7 +1101,7 @@
     ko: { says: '좌석:', label: '알림', updated: '새 버전으로 바뀜', noSum: '이 버전에는 설명이 없습니다', what: '이 버전에서 바뀐 것 보기', opened: '준비됨', openedSub: '일을 맡길 수 있습니다', done: '끝냄', hosts: '모든 호스트에 연결됩니다', more: '{n}개 더', close: '닫기', will: 'AIB가 {s}에게 보냅니다: ', now: '지금 보내기', sent: '{s}에게 보냈습니다: ', stale: '{s}이(가) 움직여서 보내지 않았습니다: ', person: '이 단계는 직접 하셔야 해서 {s}에게 보내지 않았습니다: ', held: '자동으로 {n}번 연속 보냈습니다. 확인을 기다립니다({s}에게 입력하면 다시 이어집니다): ', heldN: '자동 보내기가 한도에 닿았습니다. 확인을 기다립니다({s}에게 입력하면 다시 이어집니다): ', naOff: '한도 끄기', failed: '{s}에게 보내지 못했습니다: ', cancel: '이 단계 취소', give: '{s}에게 일 맡기기', openSeat: '{s} 열기', hostOpen: '호스트 열기' },
   };
   const ntW = (k) => (NT_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NT_W['zh-TW'])[k];
-  const ntWs = (k, who) => { if (k === 'held') { const n = typeof naLimit === 'function' ? naLimit() : null; if (!(n > 0)) k = 'heldN'; else return ntW(k).replace('{n}', String(n)).replace('{s}', who); } return ntW(k).replace('{s}', who); }; // 已連續自動:次數讀設定(next_auto_status),讀不到就不寫數字
+  const ntWs = (k, who, n) => { if (k === 'held') { if (!(n > 0)) k = 'heldN'; else return ntW(k).replace('{n}', String(n)).replace('{s}', who); } return ntW(k).replace('{s}', who); }; // 已連續自動:N = 卡停下那一刻的上限設定(m.hn;/now 沒給次數),之後改設定不跟著改;讀不到就不寫數字(18992 #959 L1)
   const NT = { items: [], wait: [], gone: [], log: [], seq: 0, q: 0, timer: 0, last: 0 };
   const NT_MAX = 3;
   const NT_AUTO = 15000; // 席的下一步:倒數 15 秒後 AIB 自己送(5b560 12-08 定)
@@ -1131,6 +1131,13 @@
   // 打字 = 那一席又動了(/now 變忙或下一步換了)、或席不在了 ⇒ 收。倒數只輪到其他卡(最前面那則不是留著的)
   const ntStay = (m) => !!(m && (m.res === 'held' || m.res === 'person'));
   const ntCur = () => NT.items.find((x) => !ntStay(x));
+  const ntHeld = (m) => { m.res = 'held'; m.hn = typeof naLimit === 'function' ? naLimit() : null; };
+  // 18992 #959 L1:停在「到上限」的卡,人改了上限 / 關掉上限 ⇒ aibd 歸零、/now 明說 next_auto_held === false ⇒ 卡回到倒數(還是同一句、那一席沒在忙);
+  // 沒有這個欄位(舊 aibd、剛被 409 擋還沒讀到新 /now)不算
+  function ntHeldOff(m) {
+    const n = m.res === 'held' && nowOf(m.seat); if (!n || n.next_auto_held !== false || n.state === 'busy' || ntNextOf(n.next) !== m.next) return false;
+    ntLockSet(m, ''); m.res = ''; m.hn = null; m.total = m.left = NT_AUTO; m.sig = ''; return true; // 被 409 擋時鎖寫了 sent,不清就倒數完只說送了(重送 aibd send_key 會擋)
+  }
   function ntStayGone(m) {
     if (Array.isArray(S.seats) && S.seats.length && m.seat && !seatById(m.seat)) return true;
     const n = nowOf(m.seat); return !!(n && (n.state === 'busy' || ntNextOf(n.next) !== m.next));
@@ -1147,7 +1154,7 @@
     const n = nowOf(m.seat), wa = n && typeof n.updated_at === 'string' ? n.updated_at : '', at = wa ? Date.parse(wa) : NaN;
     if (ntLockGet(m.seat, t, wa)) return false;
     if (n && n.next_person === true && ntNextOf(n.next) === t) { m.next = t; m.at = wa; m.res = 'person'; m.sig = ''; return true; }
-    if (n && n.next_auto_held === true && ntNextOf(n.next) === t) { m.next = t; m.at = wa; m.res = 'held'; m.sig = ''; return true; } // 已連續自動送回到上限:不倒數,等人打字給那一席(aibd 才會重算) // 要人做的一步 aibd 不送(next_person):不倒數,直接說
+    if (n && n.next_auto_held === true && ntNextOf(n.next) === t) { m.next = t; m.at = wa; ntHeld(m); m.sig = ''; return true; } // 已連續自動送回到上限:不倒數,等人打字給那一席(aibd 才會重算) // 要人做的一步 aibd 不送(next_person):不倒數,直接說
     if (at > 0 && Date.now() - at > NT_FRESH) return false; // aibd 只收 30 分鐘內寫的下一步(next_expired)
     m.next = t; m.at = wa; m.total = m.left = NT_AUTO; m.sig = ''; return true;
   }
@@ -1156,9 +1163,9 @@
     if (!ntLive(m)) return; m.res = 'busy';
     const n = nowOf(m.seat), raw = n && typeof n.next === 'string' ? n.next : '', stale = !raw || ntNextOf(raw) !== m.next || n.state === 'busy' || n.state === 'decide';
     if (stale) m.res = 'stale';
-    else if (n.next_auto_held === true) m.res = 'held'; // 倒數中到了上限:不送
+    else if (n.next_auto_held === true) ntHeld(m); // 倒數中到了上限:不送
     else if (ntLockGet(m.seat, m.next, m.at)) m.res = 'sent';
-    else { ntLockSet(m, 'sent'); try { await act('seat_next_send', { seat_id: m.seat, next_sha256: await ntSha(raw) }); m.res = 'sent'; } catch (e) { const rc = String((e && ((e.body && e.body.code) || e.code || e.reason)) || ''), keep = Object.prototype.hasOwnProperty.call(NT_KEEP, rc) ? NT_KEEP[rc] : ''; if (keep) m.res = keep; else { ntLockSet(m, ''); m.res = 'failed'; m.err = typeof errText === 'function' ? errText(e) : ''; } } }
+    else { ntLockSet(m, 'sent'); try { await act('seat_next_send', { seat_id: m.seat, next_sha256: await ntSha(raw) }); m.res = 'sent'; } catch (e) { const rc = String((e && ((e.body && e.body.code) || e.code || e.reason)) || ''), keep = Object.prototype.hasOwnProperty.call(NT_KEEP, rc) ? NT_KEEP[rc] : ''; if (keep === 'held') ntHeld(m); else if (keep) m.res = keep; else { ntLockSet(m, ''); m.res = 'failed'; m.err = typeof errText === 'function' ? errText(e) : ''; } } }
     m.total = m.left = 2500; const i = NT.items.indexOf(m); if (i > 0) { NT.items.splice(i, 1); NT.items.unshift(m); } m.sig = ''; ntPaint();
   }
   // 沒有下一步的就地動作:席開好 ⇒ 派工給它;做完 ⇒ 打開那一席;主機 / EZ2 ⇒ 打開主機;換新版只告知(說明已在卡上)
@@ -1171,14 +1178,14 @@
     ntDrop(m); setMode(m.seat); const i = document.getElementById('inp'); if (k === 'give' && i) i.focus();
   }
   function ntFill(m) {
-    const who = '@' + (m.seat ? seatShort(seatById(m.seat) || { seat_id: m.seat }) : ''), k = ntActKind(m), sig = [m.next, m.res, k, who, m.res === 'held' ? String(typeof naLimit === 'function' ? naLimit() : '') + (hasAct('next_auto_set') === true ? '+' : '') : ''].join('|');
+    const who = '@' + (m.seat ? seatShort(seatById(m.seat) || { seat_id: m.seat }) : ''), k = ntActKind(m), sig = [m.next, m.res, k, who, m.res === 'held' ? String(m.hn == null ? '' : m.hn) + (hasAct('next_auto_set') === true ? '+' : '') : ''].join('|');
     if (!m.el || m.sig === sig) return; m.sig = sig;
     m.el.classList.toggle('auto', !!m.next);
     let nx = m.el.querySelector('.nnext'), ac = m.el.querySelector('.nta');
     if (m.next) {
       if (!nx) { nx = document.createElement('div'); nx.className = 'nnext'; nx.setAttribute('role', 'status'); nx.innerHTML = '<b></b><span></span>'; m.el.insertBefore(nx, m.el.querySelector('.ntx')); }
       nx.className = 'nnext' + (m.res && m.res !== 'busy' ? ' ' + m.res : '');
-      nx.querySelector('b').textContent = ntWs(m.res === 'sent' ? 'sent' : m.res === 'stale' ? 'stale' : m.res === 'person' ? 'person' : m.res === 'held' ? 'held' : m.res === 'failed' ? 'failed' : 'will', who);
+      nx.querySelector('b').textContent = ntWs(m.res === 'sent' ? 'sent' : m.res === 'stale' ? 'stale' : m.res === 'person' ? 'person' : m.res === 'held' ? 'held' : m.res === 'failed' ? 'failed' : 'will', who, m.hn);
       if (m.res === 'held' && !S.na && hasAct('next_auto_status') === true && typeof naLoad === 'function') { S.na = {}; naLoad(); } // 卡上的次數要讀設定
       { let lk = nx.querySelector('.nalink'); if (m.res === 'held' && hasAct('next_auto_set') === true) { if (!lk) { lk = document.createElement('button'); lk.type = 'button'; lk.className = 'nalink'; lk.dataset.nalink = '1'; nx.appendChild(lk); } lk.textContent = ntW('naOff'); } else if (lk) lk.remove(); } // 「關掉上限」⇒ 打開設定的那一格
       nx.querySelector('span').textContent = m.next + (m.res === 'failed' && m.err ? '(' + m.err + ')' : '');
@@ -1268,7 +1275,7 @@
     const yields = !!(typeof FPC === 'object' && FPC && FPC.cur) || !!(b && !held && !ntPlace(b));
     if (b) { if (yields !== !!NT.yielded) { ntGuard(b, 250); NT.yielded = yields; } b.classList.toggle('yield', yields); }
     if (yields || (document.hidden && !ntLive(cur)) || (b && (b.matches(':hover') || b.querySelector(':focus-visible')))) return;
-    for (const x of NT.items.filter(ntStay)) if (ntStayGone(x)) ntDrop(x);
+    for (const x of NT.items.filter(ntStay)) if (!ntHeldOff(x) && ntStayGone(x)) ntDrop(x);
     const m = cur; if (!m) return;
     m.left -= dt; ntBar(m);
     if (m.left <= 0) { if (ntLive(m)) ntFire(m); else if (m.res !== 'busy') ntDrop(m); }
@@ -9307,11 +9314,13 @@
     const msg = P.msg && P.msgAt && (P.ans || Date.now() - P.msgAt < 60000) ? `<div class="${P.msg.bad ? 'aerr' : 'aok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</div>` : '';
     return { n: L.length, h: L.map(ppDqCard).join('') + msg };
   }
+  // afb95 #959 M1(5b560 12-08 定):指紋窗只有行數和對照碼,差異只在這張卡上;差異收著時按「核准」先攤開、鈕字變「看過了,核准」,
+  // 再按一次才送(data-ppok 只在攤開時出現);已攤開就一次送。「不要」不擋
   function ppDqCard(p) {
     const P = S.pp || {}, rid = String(p.request_id), canOk = ppHas('approve'), open = !!(S.ppDiff && S.ppDiff[rid]);
     const diff = open ? `<div class="rgdiff ppdiff">${ppLines(p) || '<div class="apn">沒有差異內容</div>'}</div>` : '';
     const why = p.why ? `<div class="netwhy"><i>夥伴寫的理由(沒驗證):</i>${esc(String(p.why || ''))}</div>` : '';
-    return `<div class="rdcard ppdq" role="region" aria-label="夥伴想改人格卡"><b>${esc(p.seat_id ? fpAt(p.seat_id) : '夥伴')} 想改人格卡「${esc(String(p.persona_name || p.persona_uid || ''))}」</b><div class="apn">+${Number(p.added) || 0} −${Number(p.removed) || 0} 行 · 對照碼 <code>${esc(String(p.diff12 || String(p.diff_sha).slice(0, 12)))}</code>${ppLeft(p.expires_at) ? ' · ' + esc(ppLeft(p.expires_at)) : ''}</div>${why}${diff}<div class="ptact"><button type="button" class="go" data-ppok="${esc(rid)}" ${P.ans || !canOk ? 'disabled' : ''}>${esc(canOk ? (typeof fpSay === 'function' ? fpSay : (t) => t)('核准(按指紋)') : '核准:這一版 AIB 還沒有')}</button><button type="button" class="k" data-ppno="${esc(rid)}" ${P.ans || !ppHas('deny') ? 'disabled' : ''}>不要</button><button type="button" class="k" data-ppdiff="${esc(rid)}" aria-expanded="${open}">${open ? '收起改了什麼' : '看改了什麼'}</button></div>${canOk ? `<div class="apn">${esc('核准會跳驗證窗,窗上的對照碼要跟這裡一樣')}</div>` : ''}</div>`;
+    return `<div class="rdcard ppdq" role="region" aria-label="夥伴想改人格卡"><b>${esc(p.seat_id ? fpAt(p.seat_id) : '夥伴')} 想改人格卡「${esc(String(p.persona_name || p.persona_uid || ''))}」</b><div class="apn">+${Number(p.added) || 0} −${Number(p.removed) || 0} 行 · 對照碼 <code>${esc(String(p.diff12 || String(p.diff_sha).slice(0, 12)))}</code>${ppLeft(p.expires_at) ? ' · ' + esc(ppLeft(p.expires_at)) : ''}</div>${why}${diff}<div class="ptact"><button type="button" class="go" ${open ? 'data-ppok' : 'data-ppsee'}="${esc(rid)}" ${P.ans || !canOk ? 'disabled' : ''}>${esc(canOk ? (open ? (typeof fpSay === 'function' ? fpSay : (t) => t)('看過了,核准(按指紋)') : (typeof fpSay === 'function' ? fpSay : (t) => t)('核准(按指紋)')) : '核准:這一版 AIB 還沒有')}</button><button type="button" class="k" data-ppno="${esc(rid)}" ${P.ans || !ppHas('deny') ? 'disabled' : ''}>不要</button><button type="button" class="k" data-ppdiff="${esc(rid)}" aria-expanded="${open}">${open ? '收起改了什麼' : '看改了什麼'}</button></div>${canOk ? `<div class="apn">${esc('核准會跳驗證窗,窗上的對照碼要跟這裡一樣')}</div>` : ''}</div>`;
   }
   // 3e53b IFACE-netcard r0(A6c):夥伴連內網、又不在它的一直允許清單 ⇒ aibd 把連線掛著出一張卡(120 秒沒選 = 拒絕)。
   // 選項(id + words + needs_owner)照 aibd 給的順序畫,頁面不自己寫字、不送時段;要驗證的走 202 + 等你驗證卡。act 沒有 ⇒ 照舊寫這一版還沒有
@@ -13068,6 +13077,7 @@
     if (S.add && x.closest('[data-dgoff]')) { dgSet(false); return; }
     // 人格提案的核准 / 不要 / 看改了什麼:「等你決定」頂端和「我的 AI 夥伴」兩處都有,不管加夥伴視窗開不開(9ad07 12-07)
     { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok); const ppn = x.closest('[data-ppno]'); if (ppn) return ppDeny(ppn.dataset.ppno);
+      const pps = x.closest('[data-ppsee]'); if (pps) { (S.ppDiff = S.ppDiff || {})[pps.dataset.ppsee] = true; return render(); }
       const ppd = x.closest('[data-ppdiff]'); if (ppd) { const D = (S.ppDiff = S.ppDiff || {}), k = ppd.dataset.ppdiff; D[k] = !D[k]; return render(); } }
     if (S.add) {
       // S1:接回 / 最近用過 / 大分類 / 小分類 / 設定列
