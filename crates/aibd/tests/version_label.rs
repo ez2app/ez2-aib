@@ -29,10 +29,17 @@ async fn the_version_route_carries_the_label_and_the_install_time() {
         v.body
     );
 
-    // the install time: this process's executable's mtime (in-process daemon: the test binary),
+    // the install time: this process's executable's own time (in-process daemon: the test
+    // binary): the ctime on Mac / Linux (a rename into place sets it), the mtime on Windows,
     // with no setup stamp beside it (one an interrupted run left is taken away first)
     let exe = std::env::current_exe().unwrap();
     let _ = std::fs::remove_file(exe.parent().unwrap().join(aibd::winsetup::INSTALLED_AT));
+    #[cfg(unix)]
+    let secs = {
+        use std::os::unix::fs::MetadataExt;
+        u64::try_from(std::fs::metadata(&exe).unwrap().ctime()).unwrap()
+    };
+    #[cfg(not(unix))]
     let secs = std::fs::metadata(&exe)
         .unwrap()
         .modified()
@@ -48,7 +55,7 @@ async fn the_version_route_carries_the_label_and_the_install_time() {
     );
 
     // 5b560 12-08: the setup's stamp beside the program (the test binary here) comes first on
-    // Windows, when it names this program's SHA-256; Mac / Linux keep the mtime. The stamp
+    // Windows, when it names this program's SHA-256; Mac / Linux keep the ctime. The stamp
     // naming another program is not read anywhere.
     let mtime = aibd::install::rfc3339(secs);
     let stamp = exe.parent().unwrap().join(aibd::winsetup::INSTALLED_AT);
