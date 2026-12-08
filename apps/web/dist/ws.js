@@ -5902,7 +5902,7 @@
   function chatTools() {
     const miss = ['send_history_list', 'fav_add', 'screen_capture'].filter((t) => !ctHas(t));
     const pop = CT.histOpen ? ctHistHtml() : CT.favOpen ? ctFavHtml() : '';
-    return `<div class="ctw">${pop}<div class="ctools"><button type="button" class="ctb" data-ct="shot" title="截整個螢幕(AIB),在頁面上拖框、標註">📸 截圖</button><button type="button" class="ctb" data-ct="pick" title="取色:吸管或在截圖上點">🎨 取色</button><button type="button" class="ctb" data-ct="file" title="選一張圖(也可以直接貼上或拖進輸入框)">📎 附圖</button><button type="button" class="ctb ${CT.favOpen ? 'on' : ''}" data-ct="fav" title="向上打開收藏清單">☆ 收藏</button><span class="cth">↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可</span></div>${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc"><img class="atimg" src="${esc(a.thumb)}" alt="" data-attedit="${k}" title="點縮圖重新編輯">圖 ${k + 1}<button type="button" class="ghx" data-attx="${k}" aria-label="拿掉這張">×</button></span>`).join('')}<span class="cth">點縮圖可再編輯 · 送出時一起交給這一席(最多 4 張)</span></div>` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
+    return `<div class="ctw">${pop}<div class="ctools"><button type="button" class="ctb" data-ct="shot" title="截整個螢幕(AIB),在頁面上拖框、標註">📸 截圖</button><button type="button" class="ctb" data-ct="pick" title="取色:吸管或在截圖上點">🎨 取色</button><button type="button" class="ctb" data-ct="file" title="選一張圖(也可以直接貼上或拖進輸入框)">📎 附圖</button><button type="button" class="ctb ${CT.favOpen ? 'on' : ''}" data-ct="fav" title="向上打開收藏清單">☆ 收藏</button><span class="cth">↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可</span></div>${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc">${a.thumb ? `<img class="atimg" src="${esc(a.thumb)}" alt="圖 ${k + 1}" data-attbig="${k}" title="點開放大">` : '<span class="atimg atwait" aria-label="讀圖中">…</span>'}<button type="button" class="atann" data-attedit="${k}" title="標註這張" aria-label="標註圖 ${k + 1}" ${a.thumb ? '' : 'disabled'}>✎</button><button type="button" class="atx" data-attx="${k}" aria-label="拿掉圖 ${k + 1}">×</button></span>`).join('')}<span class="cth">點縮圖放大 · ✎ 標註 · 送出時一起交給這一席(最多 4 張)</span></div>` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
   }
   // ---- 送出紀錄 100 則(↑ 叫回;同上一則不存;權杖樣字串不存)----
   async function ctHistLoad() {
@@ -6057,7 +6057,59 @@
   }
   function ctFile() {
     const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/png,image/jpeg,image/webp,image/gif';
-    f.addEventListener('change', () => { if (f.files && f.files[0]) annOpen(f.files[0], false); }); f.click();
+    f.multiple = true; f.addEventListener('change', () => { if (f.files && f.files.length) attAdd(f.files); }); f.click();
+  }
+  // aeb5c 12-08(SPEC-paste-image-thumbs-5b560-1208;Andy「截圖貼回對話框，要能有縮圖在對話框上方」):
+  // 每個訊息輸入框(#inp:單席 / 舊席寄信 / 共同對話 / 樹項目)貼上、拖入、📎 選的圖都走 attAdd ⇒ 直接成輸入框上方的縮圖,不先跳標註大窗;
+  // 標註改成縮圖上的 ✎(annBuild 帶 slot),點縮圖放大(attBig)。只收 png / jpg / webp / gif、每張 ≤ 12 MB、最多 4 張;錯一行寫在框上方(CT.note)
+  const ATT_OK = /^image\/(png|jpeg|webp|gif)$/, ATT_MAX = 12 * 1024 * 1024, ATT_N = 4;
+  const attBox = (t) => !!(t && t.id === 'inp' && t.tagName === 'TEXTAREA' && !t.disabled);
+  const attImgs = (list) => [...(list || [])].filter((f) => f && /^image\//.test(f.type || ''));
+  function attLoad(f) {
+    return new Promise((ok, no) => {
+      const fr = new FileReader(), img = new Image();
+      img.onload = () => ok(img); img.onerror = () => no(new Error('讀不了這張圖'));
+      fr.onload = () => { img.src = String(fr.result || ''); }; fr.onerror = img.onerror; fr.readAsDataURL(f);
+    });
+  }
+  const attCanvas = (img, side) => { const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, k = side ? Math.min(1, side / Math.max(w, h)) : 1, c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c; };
+  async function attAdd(files) {
+    const all = attImgs(files); if (!all.length) return false;
+    const why = [], say1 = (t) => { if (!why.includes(t)) why.push(t); CT.note = why.join(' · '); };
+    const good = all.filter((f) => { if (!ATT_OK.test(f.type)) { say1('只收 png / jpg / webp / gif'); return false; } if (f.size > ATT_MAX) { say1('圖太大(超過 12 MB)'); return false; } return true; });
+    const room = Math.max(0, ATT_N - CT.att.length); if (good.length > room) say1('一次最多 4 張,先送出或拿掉一張');
+    const items = good.slice(0, room).map((f) => ({ id: '', thumb: '', full: '', busy: true, f }));
+    if (!why.length) CT.note = '';
+    CT.att.push(...items); render();
+    for (const it of items) {
+      try {
+        const img = await attLoad(it.f), full = attCanvas(img, 0);
+        it.full = full.toDataURL('image/png'); it.thumb = attCanvas(img, 128).toDataURL('image/png');
+        if (ctHas('media_put')) { const r = await act('media_put', { png_base64: annB64(full) }); if (!r || !r.media_id) throw new Error('AIB 沒回圖'); it.id = String(r.media_id); }
+        else say1('這一版 AIB 還收不了圖(沒有 media_put):縮圖先留著,圖還送不出去');
+      } catch (e) { say1(it.thumb ? '存圖失敗:' + errText(e) : '讀不了這張圖'); }
+      it.busy = false; delete it.f;
+      if (!it.thumb) { const i = CT.att.indexOf(it); if (i >= 0) CT.att.splice(i, 1); }
+      render();
+    }
+    return true;
+  }
+  // 送出前看附圖:回一句擋下的話(整封不送、字和縮圖都留著),沒事回 ''
+  function attBlock(kind) {
+    if (!CT.att.length) return '';
+    if (kind !== 'seat') return '附圖現在只能在單席對話送(共同對話、樹項目、舊席寄信 AIB 還沒接):這封沒送,縮圖留著;只送字就按 × 拿掉縮圖';
+    if (CT.att.some((a) => a.busy)) return '圖還在存,等一下再送';
+    if (S.cinbAns && S.cinbAns.seat === S.mode) return '回信這條路還不帶圖:這封沒送,縮圖留著;只回字就按 × 拿掉縮圖';
+    if (CT.att.some((a) => !a.id)) return ctHas('media_put') ? '有一張圖沒存進 AIB:按 × 拿掉再貼一次' : '這一版 AIB 還收不了圖:這封沒送,縮圖留著';
+    return '';
+  }
+  function attBig(k) {
+    const a = CT.att[k]; if (!a || !(a.full || a.thumb)) return;
+    const d = document.createElement('div'); d.className = 'attbig'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', '圖 ' + (k + 1) + '(按一下或 Esc 關)'); d.tabIndex = -1;
+    const im = document.createElement('img'); im.alt = ''; im.src = a.full || a.thumb; d.appendChild(im);
+    const close = () => { d.remove(); const i = document.getElementById('inp'); if (i) i.focus(); };
+    d.addEventListener('click', close); d.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    document.body.appendChild(d); d.focus();
   }
   // 鍵名照平台寫:Mac 寫 ⌘ / ⇧⌘,其他(Windows)寫 Ctrl+ / Ctrl+Shift+(鍵盤本來就兩種都收)
   const annKeyName = (k) => (/Mac|iPhone|iPad/.test((typeof navigator !== 'undefined' && navigator.platform) || '') ? k : k.replace('⇧⌘', 'Ctrl+Shift+').replace('⌘', 'Ctrl+'));
@@ -12052,7 +12104,7 @@
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
     const media = CT.att.map((a) => a.id).slice(0, 4);
     try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = '附圖沒交上去,整封沒送(附件還在,可以再按送出)'; throw e; }
-    if (media.length) CT.att = [];
+    if (media.length) { CT.att = []; CT.note = ''; } // 送成功才清縮圖(連同「最多 4 張」那類舊話)
     if (r.__status === 202 && S.wait[seatId]) S.wait[seatId].queued = true;
     return r.__status === 202 ? '它正在忙,這句排在後面;這一回合結束就收到' : '已送出';
   }
@@ -12189,7 +12241,7 @@
     const text = (i ? i.value.trim() : '') || (kind === 'seat' && CT.att.length ? '(附圖)' : '');
     if (!text || S.sending) return;
     if ((kind === 'shared' || kind === 'node') && typeof carryBlocked === 'function') { S.drafts[kind] = i ? i.value : ''; if (carryBlocked(kind).length) return render(); }
-    if (CT.att.length && kind !== 'seat') { CT.note = '附圖現在只能在單席對話送(共同對話、舊席寄信 AIB 還沒接);附件先留著'; render(); }
+    { const why = attBlock(kind); if (why) { CT.note = why; return render(); } } // 整封不送:字(輸入時已存進 S.drafts)和縮圖都留著
     S.sending = true; render();
     try {
       if (kind === 'seat' && S.cinbAns && S.cinbAns.seat === S.mode) { if (await cinbAnswer(text)) S.drafts[S.mode] = ''; }
@@ -12696,6 +12748,7 @@
     if (x.closest('[data-drvx]')) { DRV.open = null; DRV.why = ''; return render(); }
     if (x.closest('[data-drvgo]')) return driveToggle();
     const ate = x.closest('[data-attedit]'); if (ate) { const k = Number(ate.dataset.attedit), a = CT.att[k]; if (a) { const im = new Image(); im.onload = () => annBuild(im, false, k); im.src = a.full || a.thumb; } return; }
+    const atb = x.closest('[data-attbig]'); if (atb) return attBig(Number(atb.dataset.attbig));
     const atx = x.closest('[data-attx]'); if (atx) { CT.att.splice(Number(atx.dataset.attx), 1); return render(); }
     const ctb = x.closest('[data-ct]'); if (ctb) { const k = ctb.dataset.ct; CT.note = ''; if (k === 'shot') return ctShot(); if (k === 'pick') return ctPick(); if (k === 'file') return ctFile(); if (k === 'fav') { CT.favOpen = !CT.favOpen; CT.favConf = null; if (CT.favOpen) { CT.histOpen = false; ctFavLoad(); } return render(); } }
     const fvb = x.closest('[data-fav]'); if (fvb) { if (!fvb.dataset.fav && fvb.dataset.fvid) { CT.favs = (CT.favs || []).filter((f) => f.id !== fvb.dataset.fvid); act('fav_delete', { fav_id: fvb.dataset.fvid }).catch(() => {}); return render(); } return ctFavToggle(fvb.dataset.fav); }
@@ -12870,15 +12923,16 @@
   el.addEventListener('change', (e) => {
     if (e.target.dataset && (e.target.dataset.apmgnm !== undefined || e.target.dataset.apmgst || e.target.dataset.apmgrb) && S.add && mgGrpChange(S.add, e.target)) return; // 合併每組可改(名稱 / 夥伴改用 / 改綁)
     const f = e.target.dataset && e.target.dataset.addf; if (f && S.add) { S.add[f] = e.target.value; if (f === 'role' || f === 'node') render(); } });
+  // 貼上 / 拖入圖 ⇒ 縮圖(attAdd);字照常貼。四個訊息框都是 #inp(attBox),同一支處理
   el.addEventListener('paste', (e) => {
-    if (e.target.id !== 'inp' || !e.clipboardData) return;
-    const f = [...e.clipboardData.items].find((it) => it.kind === 'file' && /^image\//.test(it.type));
-    if (f) { e.preventDefault(); annOpen(f.getAsFile(), false); }
+    if (!attBox(e.target) || !e.clipboardData) return;
+    const fs = attImgs([...e.clipboardData.items].filter((it) => it.kind === 'file').map((it) => it.getAsFile()));
+    if (fs.length) { e.preventDefault(); attAdd(fs); }
   });
-  el.addEventListener('dragover', (e) => { if (e.target.id === 'inp' && e.dataTransfer && [...e.dataTransfer.items].some((it) => it.kind === 'file')) e.preventDefault(); });
+  el.addEventListener('dragover', (e) => { if (attBox(e.target) && e.dataTransfer && [...e.dataTransfer.items].some((it) => it.kind === 'file')) e.preventDefault(); });
   el.addEventListener('drop', (e) => {
-    if (e.target.id !== 'inp' || !e.dataTransfer) return;
-    const f = [...e.dataTransfer.files].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); annOpen(f, false); }
+    if (!attBox(e.target) || !e.dataTransfer) return;
+    const fs = attImgs(e.dataTransfer.files); if (fs.length) { e.preventDefault(); attAdd(fs); }
   });
   // 帳號順序(新增夥伴 / 席位面板):把手用 pointer 事件拖,滑鼠與觸控同一條;放開時手指下面那一列就是新位置
   const soRowAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.closest ? t.closest('[data-sorow]') : null; };

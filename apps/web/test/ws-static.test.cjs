@@ -759,7 +759,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/new ClipboardItem\(\{ 'image\/png': p \}\)/.test(seg) && /複製沒成功,改按存成 webp/.test(seg), 'reason: clipboard_png');
   ok(/act\('media_webp', \{ media_id: p\.media_id \}\)/.test(seg) && /g\.download_name/.test(seg), 'reason: webp_via_aibd');
   // 附圖給席(a9136 ba9112bd7):只走 seat_input 的 media,1–4 張;成功才清附件
-  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /CT\.att\.map\(\(a\) => a\.id\)\.slice\(0, 4\)/.test(ws) && /if \(media\.length\) CT\.att = \[\];/.test(ws), 'reason: attach_media_rules');
+  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /CT\.att\.map\(\(a\) => a\.id\)\.slice\(0, 4\)/.test(ws) && /if \(media\.length\) \{ CT\.att = \[\]; CT\.note = ''; \}/.test(ws), 'reason: attach_media_rules');
   ok((ws.match(/\bmedia\b(?=[,} ])/g) || []).length > 0 && !/act\('(thread_send|message_send)'[^)]*media/.test(ws), 'reason: media_on_unsupported_act');
   ok(/\.anndlg\{position:fixed/.test(css) && /\.fvq\{[^}]*background:#0c0c10/.test(css), 'reason: chat_tools_css');
 }
@@ -6922,5 +6922,71 @@ const shortcutChecks = (async () => {
   const i1 = L.indexOf('refreshTo(S.mode)'), i2 = L.indexOf('b.disabled');
   ok(i1 > 0 && i2 > i1 && L.includes('clearTimeout(TOL.t); TOL.t = 0;'), 'reason: tol_send_key_uses_stale_button');
   ok(ws.includes('TOL.t = setTimeout(() => { TOL.t = 0; if (S.mode === kind) refreshTo(kind); }, TOL_MS);'), 'reason: tol_timer_not_reset');
+}
+// aeb5c 12-08 SPEC-paste-image-thumbs-5b560-1208(Andy「截圖貼回對話框，要能有縮圖在對話框上方」):
+// 四個訊息框(單席 / 舊席寄信 / 共同對話 / 樹項目)貼上、拖入圖 ⇒ attAdd 成縮圖(不先跳標註大窗);只收四種、≤ 12 MB、≤ 4 張;送出前 attBlock 擋
+{
+  // 每個送出鈕前面那個 textarea 都是 #inp(attBox 只認 #inp)且沒 disabled;縮圖列(chatTools())緊貼在框上方由上面 chat_tools_row_missing 守
+  for (const k of ['seat', 'legacy', 'shared', 'node']) {
+    const at = ws.indexOf('data-send="' + k + '"'), ta = ws.lastIndexOf('<textarea', at), tag = ws.slice(ta, ws.indexOf('>', ta));
+    ok(at > 0 && ta > 0 && at - ta < 600 && /\bid="inp"/.test(tag) && !/\bdisabled\b/.test(tag), 'reason: att_box_not_inp ' + k);
+  }
+  // 貼上 / 拖入那兩支(真的掛在 el 上的那段)只走 attAdd、不走 annOpen
+  const a = ws.indexOf('  // 貼上 / 拖入圖 ⇒ 縮圖(attAdd)'), b = ws.indexOf('  // 帳號順序(新增夥伴 / 席位面板)');
+  ok(a > 0 && b > a, 'reason: att_listener_block_missing');
+  const H = {}, added = [], px = vm.createContext({ el: { addEventListener: (t, f) => { (H[t] = H[t] || []).push(f); } }, attAdd: (fs) => { added.push(fs.length); },
+    annOpen: () => { added.push('ann'); } });
+  vm.runInContext(ws.slice(ws.indexOf('  const attBox = '), ws.indexOf('  function attLoad(')) + ws.slice(a, b), px);
+  const img = (t) => ({ kind: 'file', type: t || 'image/png', getAsFile: () => ({ type: t || 'image/png', size: 9 }) });
+  const fire = (type, target, items) => { let prevented = false; const e = { target, preventDefault: () => { prevented = true; } };
+    if (type === 'paste') e.clipboardData = { items }; else e.dataTransfer = { items, files: items.filter((x) => x.kind === 'file').map((x) => x.getAsFile()) };
+    for (const f of H[type] || []) f(e); return prevented; };
+  const box = (o) => Object.assign({ id: 'inp', tagName: 'TEXTAREA', disabled: false }, o);
+  for (const type of ['paste', 'drop']) {
+    added.length = 0;
+    ok(fire(type, box(), [img(), img('image/jpeg')]) && added.join() === '2', 'reason: att_' + type + '_not_to_thumbs ' + added.join());
+    added.length = 0; ok(!fire(type, box({ disabled: true }), [img()]) && !added.length, 'reason: att_' + type + '_on_disabled_box');
+    added.length = 0; ok(!fire(type, box({ id: 'x', className: 'fvnew-inp' }), [img()]) && !added.length, 'reason: att_' + type + '_on_other_box');
+    added.length = 0; ok(!fire(type, box(), [{ kind: 'string', type: 'text/plain' }]) && !added.length, 'reason: att_' + type + '_eats_text');
+  }
+  ok(!/annOpen/.test(ws.slice(a, b)), 'reason: att_paste_still_opens_annotate');
+  // 送出:先問 attBlock(整封不送、字和縮圖都留),才把「送出中」打開
+  const ds = ws.slice(ws.indexOf('  async function doSend(kind, code) {'), ws.indexOf('  function setMode(m)'));
+  const g = ds.indexOf('{ const why = attBlock(kind); if (why) { CT.note = why; return render(); } }');
+  ok(g > 0 && g < ds.indexOf('S.sending = true;'), 'reason: att_send_not_gated');
+  // 縮圖列:縮圖點開放大、✎ 標註、× 拿掉;64×64
+  ok(ws.includes('data-attbig="${k}" title="點開放大"') && ws.includes('class="atann" data-attedit="${k}"') && ws.includes('class="atx" data-attx="${k}"'), 'reason: att_row_buttons');
+  ok(read('apps/web/dist/ws.css').includes('.atimg{width:64px;height:64px;'), 'reason: att_thumb_not_64');
+  ok(ws.includes("const atb = x.closest('[data-attbig]'); if (atb) return attBig(Number(atb.dataset.attbig));"), 'reason: att_big_not_wired');
+  // attAdd / attBlock 真跑(假的 FileReader / Image / canvas)
+  const c0 = ws.indexOf('  const ATT_OK = '), c1 = ws.indexOf('  function attBig(');
+  const mk = (acts) => {
+    const X = { CT: { att: [], note: '' }, calls: [], renders: 0, n: 0 };
+    X.cx = vm.createContext({ S: X.S = { mode: 'seat_a' }, CT: X.CT, render: () => { X.renders++; }, ctHas: (t) => acts.includes(t), errText: (e) => 'ERR:' + ((e && (e.code || e.message)) || ''),
+      act: async (t, body) => { X.calls.push([t, body]); if (X.fail) throw Object.assign(new Error('x'), { code: 'media_full' }); return { media_id: 'md_' + (++X.n) }; },
+      annB64: () => 'QUJD', Promise, Error,
+      FileReader: class { readAsDataURL(f) { this.result = 'data:' + f.type + ';base64,QUJD'; Promise.resolve().then(() => (f.broken ? this.onerror() : this.onload())); } },
+      Image: class { set src(v) { this._s = v; this.naturalWidth = 400; this.naturalHeight = 200; Promise.resolve().then(() => this.onload()); } get src() { return this._s; } },
+      document: { createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => 'data:image/png;base64,QUJD' }) } });
+    vm.runInContext(ws.slice(c0, c1) + 'this.attAdd = attAdd; this.attBlock = attBlock;', X.cx);
+    return X;
+  };
+  const F = (type, size) => ({ type: type || 'image/png', size: size || 100 });
+  lateChecks.push((async () => {
+    let X = mk(['media_put', 'seat_input']);
+    ok(await X.cx.attAdd([F(), F('image/webp')]) === true && X.CT.att.length === 2 && X.CT.att.every((x) => x.id && x.thumb && x.full && !x.busy && !('f' in x)) && X.calls.filter((c) => c[0] === 'media_put').length === 2 && X.CT.note === '', 'reason: att_add_two ' + JSON.stringify(X.CT));
+    ok(X.cx.attBlock('seat') === '', 'reason: att_block_seat_ready');
+    X.S.cinbAns = { seat: 'seat_a' }; ok(/回信這條路還不帶圖/.test(X.cx.attBlock('seat')), 'reason: att_block_cinb_answer'); X.S.cinbAns = { seat: 'seat_b' }; ok(X.cx.attBlock('seat') === '', 'reason: att_block_cinb_other_seat'); X.S.cinbAns = null;
+    for (const k of ['shared', 'node', 'legacy']) ok(/只能在單席對話送/.test(X.cx.attBlock(k)), 'reason: att_block_not_seat ' + k);
+    X = mk(['media_put']); await X.cx.attAdd([F('image/bmp'), F('image/svg+xml')]); ok(X.CT.att.length === 0 && X.CT.note === '只收 png / jpg / webp / gif' && !X.calls.length, 'reason: att_type_whitelist ' + X.CT.note);
+    X = mk(['media_put']); await X.cx.attAdd([F('image/png', 12 * 1024 * 1024 + 1), F('image/gif', 12 * 1024 * 1024)]); ok(X.CT.att.length === 1 && /超過 12 MB/.test(X.CT.note), 'reason: att_size_12mb ' + X.CT.att.length);
+    X = mk(['media_put']); await X.cx.attAdd([F(), F(), F(), F(), F()]); ok(X.CT.att.length === 4 && /最多 4 張/.test(X.CT.note), 'reason: att_max_4 ' + X.CT.att.length);
+    await X.cx.attAdd([F()]); ok(X.CT.att.length === 4 && X.calls.length === 4, 'reason: att_max_4_again');
+    X = mk(['seat_input']); await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && X.CT.att[0].thumb && !X.CT.att[0].id && /沒有 media_put/.test(X.CT.note) && !X.calls.length, 'reason: att_without_media_put ' + X.CT.note);
+    ok(/還收不了圖/.test(X.cx.attBlock('seat')), 'reason: att_block_no_media_put');
+    X = mk(['media_put']); X.fail = true; await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && !X.CT.att[0].id && /存圖失敗:ERR:media_full/.test(X.CT.note) && /沒存進 AIB/.test(X.cx.attBlock('seat')), 'reason: att_put_fails_kept ' + X.CT.note);
+    X = mk(['media_put']); const p = X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && X.CT.att[0].busy && /還在存/.test(X.cx.attBlock('seat')), 'reason: att_block_busy'); await p;
+    X = mk(['media_put']); await X.cx.attAdd([Object.assign(F(), { broken: true })]); ok(X.CT.att.length === 0 && /讀不了/.test(X.CT.note), 'reason: att_unreadable_dropped ' + X.CT.note);
+  })());
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
