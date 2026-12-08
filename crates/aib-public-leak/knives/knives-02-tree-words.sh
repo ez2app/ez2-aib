@@ -38,4 +38,7 @@ tw '    ALLOWED_LINES.iter().any(|(p, lh)| *p == rel && *lh == h)' \
 # TW11 the line is allowed in any file (the same line elsewhere passes)
 tw '    ALLOWED_LINES.iter().any(|(p, lh)| *p == rel && *lh == h)' \
    '    ALLOWED_LINES.iter().any(|(p, lh)| (*p == rel || true) && *lh == h)' "$A"
+M=a_test_machines_account_name_is_blocked_like_the_others
+# TW12 the test machine's account name is not in the hash list (18992 REVIEW #950 M1)
+tw '    fnv1a64(b"sho\x00whu", 3),' '    fnv1a64(b"sho\x00whx", 3),' "$M"
 echo "knives-02-tree-words: 全咬"
