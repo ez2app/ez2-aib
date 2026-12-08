@@ -1523,6 +1523,15 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
              message_inbox, message_read, message_done or message_outbox",
         );
     }
+    // afb95 REVIEW-pr965 L2: pictures reach a seat from the built-in page only; a seat's text
+    // that names some is refused, never sent without them
+    if body.get("media").is_some() {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "page_only",
+            "pictures are handed to a seat from the built-in page only",
+        );
+    }
     let (Some(to), Some(text)) = (
         body.get("to").and_then(Value::as_str),
         body.get("text").and_then(Value::as_str),
