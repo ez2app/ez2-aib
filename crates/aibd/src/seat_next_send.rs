@@ -7,12 +7,19 @@
 //! - **Who**: a confirmed pairing on the built-in page; not a user folder page (it never reads the
 //!   words), not a pairing carried over an update. A seat token has no such act (a seat's acts are
 //!   dispatched by `seat_now::act` and friends; this type is not one of them), so a seat cannot
-//!   make aibd send itself or another seat anything. The drive calls [`send`] in-process.
+//!   make aibd send itself or another seat anything.
 //! - **aibd reads the line now** ([`check`]), the page only names it by hash: the seat has a
 //!   `next`; it is not `busy` or `decide` (it moved on, or waits for the person); the line was
 //!   written at most [`FRESH_S`] ago; SHA-256 of aibd's own text equals `next_sha256` (the step
 //!   the page showed is the step sent, not a newer one); and the step does not ask a person for
-//!   something ([`needs_person`]): that one stays on the card for the person, never auto-sent.
+//!   something ([`needs_person`], a word list: a hint for the card, not a line of defence;
+//!   afb95 REVIEW-pr947 N1): a step with one of those words stays on the card, it is not sent.
+//! - **At most [`AUTO_LIMIT`] in a row** (afb95 REVIEW-pr947 L2, 5b560 12-08): aibd counts the
+//!   steps it sent back to one seat since a person last typed to it; at [`AUTO_LIMIT`] it sends
+//!   no more (`next_auto_limit`, the card stays: 「已連續自動 5 次，等你按」) until a person types
+//!   anything to that seat ([`crate::seat_send::person_spoke`]). The count is in aibd's memory
+//!   (as the seat-to-seat rounds): it keeps a seat from going round by itself and spending, it
+//!   is no security line. The same step answered again (`again`) is not counted.
 //! - **Sent** through [`crate::seat_send::next_send`] (aeb5c REVIEW-nextsend L1): from
 //!   `system:next` with its own marker ([`crate::seat_send::NEXT_MARKER`]: the seat's own step sent
 //!   back, not a person, not another seat, not the 自動推進's work order), never marked a work
@@ -59,6 +66,49 @@ pub fn needs_person(next: &str) -> bool {
         .any(|w| next.contains(w))
 }
 
+/// Steps sent back to one seat in a row with no person typing to it, before aibd stops sending.
+pub const AUTO_LIMIT: u32 = 5;
+
+/// Consecutive steps sent back per seat since a person last typed to it.
+#[derive(Debug, Default)]
+pub struct AutoRuns(std::collections::HashMap<String, u32>);
+
+impl AutoRuns {
+    /// How many in a row for `seat`.
+    pub fn runs(&self, seat: &str) -> u32 {
+        self.0.get(seat).copied().unwrap_or(0)
+    }
+    /// Whether aibd stops sending `seat` its steps until a person types.
+    pub fn held(&self, seat: &str) -> bool {
+        self.runs(seat) >= AUTO_LIMIT
+    }
+    /// One more step sent (a new message, not the same one answered again).
+    pub fn sent(&mut self, seat: &str) {
+        *self.0.entry(seat.to_owned()).or_insert(0) += 1;
+    }
+    /// A person typed to `seat`: it counts from 0 again.
+    pub fn person_spoke(&mut self, seat: &str) {
+        self.0.remove(seat);
+    }
+}
+
+static AUTO: std::sync::LazyLock<std::sync::Mutex<AutoRuns>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn auto() -> std::sync::MutexGuard<'static, AutoRuns> {
+    AUTO.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether `seat` is held: [`AUTO_LIMIT`] steps sent in a row, no person since.
+pub fn auto_held(seat: &str) -> bool {
+    auto().held(seat)
+}
+
+/// A person typed to `seat` (called from [`crate::seat_send::person_spoke`]).
+pub fn person_spoke(seat: &str) {
+    auto().person_spoke(seat);
+}
+
 fn is_sha256(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -97,8 +147,9 @@ pub enum Sent {
     Refused(&'static str),
 }
 
-/// The send itself (the page's act, or the drive in-process): [`check`] on the board now, then
-/// [`crate::seat_send::next_send`] with `send_key = next:<seat_id>:<sha256>:<written>`.
+/// The send itself (the page's act): [`check`] on the board now, then at most [`AUTO_LIMIT`] in a
+/// row ([`AutoRuns`]), then [`crate::seat_send::next_send`] with
+/// `send_key = next:<seat_id>:<sha256>:<written>`.
 pub async fn send(st: &AppState, seat_id: &str, next_sha256: &str, now_unix: i64) -> Sent {
     let line = crate::seat_now::board().get(seat_id);
     let next = match check(line.as_ref(), next_sha256, now_unix) {
@@ -112,8 +163,20 @@ pub async fn send(st: &AppState, seat_id: &str, next_sha256: &str, now_unix: i64
         .and_then(|n| crate::revive::unix_of(&n.updated_at))
         .unwrap_or(0);
     let key = format!("next:{seat_id}:{next_sha256}:{written}");
+    // afb95 L2: held at AUTO_LIMIT; a step already sent (a second tab) is still answered again
+    if auto_held(seat_id) {
+        return match crate::seat_send::next_sent_before(st, &key).await {
+            Some(s) => Sent::Done(s),
+            None => Sent::Refused("next_auto_limit"),
+        };
+    }
     match crate::seat_send::next_send(st, seat_id, &next, &key).await {
-        Ok(s) => Sent::Done(s),
+        Ok(s) => {
+            if !s.again {
+                auto().sent(seat_id);
+            }
+            Sent::Done(s)
+        }
         Err(c) => Sent::Refused(c),
     }
 }
@@ -135,6 +198,10 @@ fn refused(code: &'static str) -> Response {
             "the next step asks a person for something: it stays on the card, it is not sent",
         ),
         "seat_not_found" => (StatusCode::NOT_FOUND, "no such seat"),
+        "next_auto_limit" => (
+            StatusCode::CONFLICT,
+            "已連續自動 5 次，等你按: the seat's steps were sent back 5 times in a row with no person typing to it; it stays on the card until a person types to that seat",
+        ),
         "internal" | "message_not_stored" => {
             (StatusCode::INTERNAL_SERVER_ERROR, "the step was not stored")
         }
@@ -298,6 +365,23 @@ mod tests {
         let mut bad = n.clone();
         bad.updated_at = "yesterday".into();
         assert_eq!(check(Some(&bad), &h, at()), Err("next_expired"));
+    }
+
+    #[test]
+    fn five_in_a_row_then_held_until_a_person_types() {
+        let mut a = AutoRuns::default();
+        for i in 0..AUTO_LIMIT {
+            assert!(!a.held("s1"), "reason: held_after_{i}");
+            a.sent("s1");
+        }
+        assert!(a.held("s1"), "reason: sixth_not_held");
+        assert!(!a.held("s2"), "reason: other_seat_held");
+        a.person_spoke("s2");
+        assert!(a.held("s1"), "reason: other_seats_person_freed_it");
+        a.person_spoke("s1");
+        assert_eq!(a.runs("s1"), 0, "reason: person_did_not_reset");
+        assert!(!a.held("s1"));
+        assert_eq!(AUTO_LIMIT, 5);
     }
 
     #[test]

@@ -464,13 +464,17 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
 /// One seat's line as a page sees it. A user folder page (0eed7 PRECHECK-chain4 N1; a9136 07:02,
 /// the same rule as the 2a message body) gets the numbers, state and track, and `item` / `why` /
 /// `idea` / `next` only as `{len, sha256}`: the words are read on the built-in page only. With a
-/// `next`, `next_person` says whether it asks a person for something (never sent).
+/// `next`, `next_person` says whether it asks a person for something (never sent), and
+/// `next_auto_held` whether aibd sent that seat its steps 5 times in a row with no person typing
+/// to it (it sends no more until a person does).
 pub fn view(seat_id: &str, n: &Now, user_page: bool) -> Value {
     let mut now = json!(n);
     // 39ac5 12-08: a next step for the person is never sent (seat_next_send 422): the page shows
     // it without counting down
     if let Some(t) = n.next.as_deref() {
         now["next_person"] = json!(crate::seat_next_send::needs_person(t));
+        // afb95 REVIEW-pr947 L2: 5 sent in a row with no person: the card stays, no count down
+        now["next_auto_held"] = json!(crate::seat_next_send::auto_held(seat_id));
     }
     if user_page {
         for k in ["item", "why", "idea", "next"] {
