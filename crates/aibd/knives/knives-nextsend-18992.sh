@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# NQ1–NQ37 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
+# NQ1–NQ38 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
 # reads the line now and sends it once, never a changed, busy / decide, old or person step.
 # Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
@@ -186,3 +186,7 @@ um '            .any(|s| thread_id == thread_of(s, me))' \
 um '    key_ok(me)' \
    '    (key_ok(me) || me.starts_with("system:"))' \
    a_system_thread_is_only_the_readers_own
+# NQ38 (aeb5c REVIEW-pr962 N1) read_as takes any reader's system thread by its tail
+e4 crates/aibd/src/messages.rs \
+   '    let system = system_thread_of(thread_id, &me);' \
+   '    let system = system_thread_of(thread_id, &me) || thread_id.ends_with("~system:next") || thread_id.ends_with("~system:drive");'
