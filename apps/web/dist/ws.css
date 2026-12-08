@@ -1978,7 +1978,7 @@ label.rvr{cursor:pointer}
 .acl .acm{grid-column:1/-1;color:var(--dim);font-size:11px;padding-left:2px}
 .acl .acm.warn{color:var(--red)}
 /* 本人確認方式設定面板(c2f0b df67611099;Andy 21:1x 改方式放設定頁、不顯眼) */
-.setp{padding:4px 14px 12px}.setp .omw{display:block;margin:8px 0}.setp .occ .k{margin:8px 8px 0 0}
+.setp{padding:4px 14px 12px}.setp .nact{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}.setp .nact .k{margin:0}.setp .nasw{font-size:14px;color:var(--fg)}.setp .nanum{width:4.5em;margin:0 6px;padding:2px 6px;border:1px solid var(--line2);border-radius:6px;background:transparent;color:inherit;font:inherit}.nnext .nalink{margin-left:8px;border:0;background:none;padding:0;color:var(--gold);text-decoration:underline;cursor:pointer;font:inherit}.setp .omw{display:block;margin:8px 0}.setp .occ .k{margin:8px 8px 0 0}
 .omcard{margin:6px 0 10px}.omcard .omw{display:block;margin:8px 0}.omcard .k{margin:8px 8px 0 0}
 
 /* Andy 11-27 21:0x:節省時間卡裡的「設定」小標 */

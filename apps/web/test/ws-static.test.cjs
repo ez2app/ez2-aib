@@ -1126,7 +1126,13 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
       c.fail = Object.assign(new Error('x'), { status: 409, code: 'next_auto_limit', body: { code: 'next_auto_limit' } }); c.run(15100); await flush(); await flush();
       ok(m.res === 'held' && c.store[X.ntLockKey('s1', '做 X')] === 'sent', 'reason: nt_next_auto_limit_409 ' + m.res); }
-    ok(ws.includes("held: '已連續自動 5 次,等你按(打字給 {s} 就會再接續):'") && ws.includes("m.res === 'held' ? 'held'"), 'reason: nt_next_held_words');
+    ok(ws.includes("m.res === 'held' ? 'held'"), 'reason: nt_next_held_words');
+    // 5b560 12-08(Andy 定):卡上「已連續自動 N 次」的 N 讀設定(next_auto_status);讀不到 / 0 就不寫數字;有 next_auto_set 才出「關掉上限」連結,連到設定那一格
+    { const c = mkN(['seat_next_send']); const ntWs = vm.runInContext('ntWs', c); let lim = 7; c.naLimit = () => lim;
+      ok(ntWs('held', '@a') === '已連續自動 7 次,等你按(打字給 @a 就會再接續):', 'reason: na_card_number ' + ntWs('held', '@a'));
+      lim = null; ok(ntWs('held', '@a') === '已連續自動送到上限,等你按(打字給 @a 就會再接續):', 'reason: na_card_no_number ' + ntWs('held', '@a'));
+      lim = 0; ok(ntWs('held', '@a').indexOf('上限') > 0 && !/\d/.test(ntWs('held', '@a')), 'reason: na_card_zero'); }
+    ok(ws.includes("if (m.res === 'held' && hasAct('next_auto_set') === true) { if (!lk) { lk = document.createElement('button');") && ws.includes("lk.dataset.nalink = '1';") && ws.includes("lk.textContent = ntW('naOff');") && ws.includes("      if (e.target.closest('[data-nalink]')) return naGo();"), 'reason: na_card_link');
     // 鎖帶寫入時間(同 aibd send_key):同一句之後再寫一次會再倒數、再送;同一次寫入只送一次
     { const c = mkN(['seat_next_send']), X = c.X, t1 = new Date(Date.now() - 60000).toISOString(), t2 = new Date().toISOString();
       c.now.s1 = { state: 'reply', next: '做 X', updated_at: t1 }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' });
@@ -3968,7 +3974,7 @@ lateChecks.push((async () => {
   c.S.setOpen = false; ok(F.setBtn().includes('data-setopen="1"') && F.setHtml() === '', 'reason: om_settings_closed_by_default');
   c.S.setOpen = true; c.S.om = { d: { method: 'biometry', can_change: true } }; ok(F.setHtml().includes('本人確認方式') && F.setHtml().includes('data-setopen="0"'), 'reason: om_settings_panel');
   c.lang = 'en'; ok(F.setBtn().includes('⚙️ Settings') && F.setHtml().includes('>Close settings</button>') && !/設定/.test(F.setBtn() + F.setHtml()), 'reason: om_settings_words_follow_language'); c.lang = 'zh-TW';
-  ok(ws.includes("${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}") && ws.includes("${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
+  ok(ws.includes("${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}") && ws.includes("${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); S.na = {}; naLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
 })());
 // f163c L1 (a9f3d474f9): clean_empty 收到 trash_changed 後整個 optOpen 重掃，O.items 與 O.picks 換成新 id
 {
@@ -6347,6 +6353,31 @@ lateChecks.push((async () => {
     ok(ws.includes("h.source === 'site' || h.source === 'site_live'") && ws.includes("hsSiteProbe(c)") && ws.includes('不影響容器登記與管主機連線，仍可往下登記容器') && ws.includes('ez2_site_lifecycle_apply: (b) =>'), 'reason: hs_live_and_probe_wired');
   }
 })());
+// 自動接續上限(Andy 12-08;5b560;aibd 18992 #947 next_auto_status / next_auto_set,0 = 關 = 預設):設定頁開關 + 次數;開 = 記得的次數或 5;改次數按鈕才送;1–99 之外不送;用戶資料夾頁照實寫
+{
+  const a = ws.indexOf('  // 自動接續上限(Andy 12-08'), b = ws.indexOf('  // 設定面板(⚙️ 設定)', a);
+  ok(a > 0 && b > a, 'reason: na_block_missing');
+  const mkA = (acts, reply) => { const sent = [], c = vm.createContext({ S: {}, sent, acts, reply, renders: 0, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), errText: (e) => 'E:' + ((e && e.code) || ''), rgCode: (e) => (e && e.code) || '', document: { getElementById: () => null }, setTimeout: () => 0 });
+    vm.runInContext('const askLang = () => "zh-TW"; const hasAct = (t) => acts.includes(t); const render = () => { this.renders++; }; const omLoad = () => {}; const ntPaint = () => {};\nconst act = async (t, b) => { sent.push([t, b]); if (this.err) throw this.err; return typeof reply === "function" ? reply(t, b) : reply; };\n' + ws.slice(a, b) + '\nthis.F = { naLoad, naHtml, naSet, naLimit, naGo, NA_DEF };', c); return c; };
+  lateChecks.push((async () => {
+    const all = ['next_auto_status', 'next_auto_set'];
+    { const c = mkA(all, { limit: 0, on: false, max: 99 }); c.S.na = {}; await c.F.naLoad(); const h = c.F.naHtml();
+      ok(c.F.naLimit() === 0 && h.includes('目前不限') && h.includes('data-naon="1"') && !h.includes(' checked') && !h.includes('data-nanum') && h.includes('id="nauto"'), 'reason: na_off_html ' + h.slice(0, 200)); }
+    { const c = mkA(all, { limit: 5, on: true, max: 99 }); c.S.na = {}; await c.F.naLoad(); const h = c.F.naHtml();
+      ok(c.F.naLimit() === 5 && h.includes('連續自動送 5 次就停') && h.includes(' checked') && h.includes('value="5"') && h.includes('data-naset="1"') && h.includes('min="1" max="99"'), 'reason: na_on_html ' + h.slice(0, 200)); }
+    { const c = mkA(all, (t, b) => (t === 'next_auto_set' ? { done: true, limit: b.limit, on: b.limit > 0, at: 1 } : { limit: 0 })); c.S.na = {}; await c.F.naLoad();
+      ok(c.F.NA_DEF === 5 && c.F.naHtml().includes('目前不限'), 'reason: na_default_five');
+      await c.F.naSet(7); ok(JSON.stringify(c.sent[1]) === JSON.stringify(['next_auto_set', { limit: 7 }]) && c.F.naLimit() === 7 && c.S.na.n === 7 && c.S.na.msg.text === '已開上限:連續 7 次就停。', 'reason: na_set_on ' + JSON.stringify(c.sent));
+      await c.F.naSet(0); ok(JSON.stringify(c.sent[2]) === JSON.stringify(['next_auto_set', { limit: 0 }]) && c.F.naLimit() === 0 && c.S.na.n === 7 && c.S.na.msg.text === '已關掉上限:不限次數。', 'reason: na_set_off');
+      ok(c.F.naHtml().includes('目前不限'), 'reason: na_off_after_set');
+      for (const bad of [-1, 100, 2.5, NaN]) { await c.F.naSet(bad); } ok(c.sent.length === 3 && c.S.na.msg.text === '次數要是 1 到 99。', 'reason: na_bad_sent ' + c.sent.length); }
+    { const c = mkA(all, {}); c.err = { code: 'page_only' }; c.S.na = {}; await c.F.naLoad(); ok(c.F.naHtml().includes('只能在這台 AIB 自己的頁面改') && c.F.naLimit() === null, 'reason: na_page_only'); }
+    { const c = mkA(['next_auto_status'], { limit: 5 }); c.S.na = {}; await c.F.naLoad(); const h = c.F.naHtml(); ok((h.match(/ disabled/g) || []).length === 3, 'reason: na_no_set_act_disabled'); await c.F.naSet(3); ok(c.sent.length === 1, 'reason: na_no_set_act_sent'); }
+    { const c = mkA([], { limit: 5 }); c.S.na = {}; await c.F.naLoad(); ok(c.S.na === null && c.F.naHtml() === '' && c.sent.length === 0, 'reason: na_without_act'); }
+  })());
+  ok(ws.includes("    const nao = x.closest('[data-naon]'); if (nao) { const N = S.na || {}; naSet(nao.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0); return; }") && ws.includes("    if (x.closest('[data-naset]')) { const i = document.querySelector('[data-nanum]'), v = i ? Number(i.value) : NaN; naSet(Number.isInteger(v) && v >= 1 ? v : -1); return; }"), 'reason: na_click_wired');
+  ok(ws.includes("const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true;") && ws.includes("${hasAct(OM_ST) === true ? omHtml() : ''}${naHtml()}${aqHtml()}"), 'reason: na_in_settings');
+}
 // 結束 AIB(ebab8 12-03 16:20;aibd act aib_quit 回 202 {quitting:true}):沒有 aib_quit 不出、先說明再送、送出才畫「已結束」、錯了照實寫
 const aqChecks = (async () => {
   const blk = (ws.split('  // 08de5 12-03 無終端機第 2 段')[1] || '').split('  // 新增視窗裡的重新登入')[0];
@@ -6354,7 +6385,7 @@ const aqChecks = (async () => {
   const mkq = (acts, o, x) => {
     const st = Object.assign({ seats: [], version: { version: '0.2.0-preview.15' }, setOpen: true }, o || {}), sent = [];
     const c = vm.createContext(Object.assign({ S: st, lang: 'zh-TW', esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), render: () => {},
-      hasAct: (t) => acts.includes(t), OM_ST: 'owner_method_status', omHtml: () => '<i>OM</i>', omW: () => ({ set: '設定', setClose: '關閉' }),
+      hasAct: (t) => acts.includes(t), OM_ST: 'owner_method_status', omHtml: () => '<i>OM</i>', omW: () => ({ set: '設定', setClose: '關閉' }), NA_ST: 'next_auto_status', naHtml: () => '',
       isArch: (s) => s.state === 'archived', isLegacy: () => false, isStopped: (s) => s.run !== true, errText: (e) => 'E:' + ((e && e.code) || ''),
       act: async (t, b) => { sent.push([t, b]); if (c.actErr) throw c.actErr; return c.reply === undefined ? { quitting: true } : c.reply; } }, x || {}));
     vm.runInContext('const askLang = () => lang;\n//' + blk + '\nthis.F = { setBtn, setHtml, aqHtml, aqGone, aqGo, AQ_L };', c);

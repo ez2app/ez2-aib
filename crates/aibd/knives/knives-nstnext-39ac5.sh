@@ -108,6 +108,25 @@ k "    ntLockGc(Date.now());" ""
 # NX48 現在還在的席的鎖也清掉(afb95 N2)
 k "!keep.has(k.slice(12).split('.')[0])) drop.push(k);" "true) drop.push(k);"
 
+# NX49 卡上的次數寫死 5(不讀設定)
+k "return ntW(k).replace('{n}', String(n)).replace('{s}', who); }" "return ntW(k).replace('{n}', '5').replace('{s}', who); }"
+# NX50 等你按的卡沒有「關掉上限」連結
+k "if (m.res === 'held' && hasAct('next_auto_set') === true) { if (!lk) {" "if (false) { if (!lk) {"
+# NX51 打開上限時送 0(等於沒開)
+k "naSet(nao.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0);" "naSet(0);"
+# NX52 1–99 以外的次數照送
+k "    if (!naOk(limit)) { N.msg = { bad: true, text: W.bad }; return render(); }" ""
+# NX53 設定面板沒有這一格
+k "\${naHtml()}\${aqHtml()}" "\${aqHtml()}"
+# NX54 只有上限設定的 aibd 不出設定鈕
+k " || hasAct(NA_ST) === true;" ";"
+# NX55 預設次數不是 5
+k "NA_DEF = 5;" "NA_DEF = 3;"
+# NX56 用戶資料夾頁讀不到時說成「讀不到」(沒說要到這台自己的頁面)
+k "N.off = rgCode(e) === 'page_only'; }" "N.off = false; }"
+# NX57 卡上沒有上限也寫數字(0 次)
+k "if (!(n > 0)) k = 'heldN';" "if (n == null) k = 'heldN';"
+
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nstnext-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-nstnext-39ac5: 全咬"

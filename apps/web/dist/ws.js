@@ -1095,13 +1095,13 @@
   // 浮動訊息堆(Andy 11-29「同時多封向上疊加、逐步消失、上方往下取代」,樣張 andy-stack;11:2x「改成嚴格最舊先走」):
   // 右下只放通知;要本人決定的不進堆(照舊在右欄「等你決定」)。items[0] = 最舊 = 畫在最下面,只有它在倒數。
   const NT_W = {
-    'zh-TW': { says: '席:', label: '通知', updated: '已更新到新版', noSum: '這一版沒有附說明', what: '看這一版改了什麼', opened: '開好了', openedSub: '可以開始派工', done: '做完了', hosts: '主機全部連得上', more: '還有 {n} 則', close: '關閉', will: 'AIB 會送給 {s}:', now: '現在就送', sent: '已送給 {s}:', stale: '{s} 又動了,這一步沒送:', person: '這一步要你來做,沒送給 {s}:', held: '已連續自動 5 次,等你按(打字給 {s} 就會再接續):', failed: '沒送到 {s}:', cancel: '取消這一步', give: '派工給 {s}', openSeat: '打開 {s}', hostOpen: '打開主機' },
-    en: { says: 'Seat: ', label: 'Notices', updated: 'Updated to', noSum: 'No notes came with this version', what: 'What changed in this version', opened: 'is ready', openedSub: 'You can give it work', done: 'finished', hosts: 'All hosts answer', more: '{n} more', close: 'Close', will: 'AIB will send to {s}: ', now: 'Send now', sent: 'Sent to {s}: ', stale: '{s} moved on, so this was not sent: ', person: 'This step needs you, so it was not sent to {s}: ', held: 'Sent on its own 5 times in a row; waiting for you (type to {s} to let it go on): ', failed: 'Could not send to {s}: ', cancel: 'Cancel this step', give: 'Give {s} work', openSeat: 'Open {s}', hostOpen: 'Open hosts' },
-    ja: { says: '席の言葉:', label: 'お知らせ', updated: '新しい版になりました', noSum: 'この版には説明がありません', what: 'この版の変更を見る', opened: 'の準備ができました', openedSub: '仕事を頼めます', done: 'が終わりました', hosts: 'すべてのホストにつながります', more: 'あと {n} 件', close: '閉じる', will: 'AIB が {s} に送ります:', now: '今すぐ送る', sent: '{s} に送りました:', stale: '{s} が動いたので送りませんでした:', person: 'これはあなたの手順なので {s} に送りませんでした:', held: '自動で 5 回続けて送りました。あなたの操作待ちです({s} に入力すると再開):', failed: '{s} に送れませんでした:', cancel: 'この手順を取り消す', give: '{s} に仕事を頼む', openSeat: '{s} を開く', hostOpen: 'ホストを開く' },
-    ko: { says: '좌석:', label: '알림', updated: '새 버전으로 바뀜', noSum: '이 버전에는 설명이 없습니다', what: '이 버전에서 바뀐 것 보기', opened: '준비됨', openedSub: '일을 맡길 수 있습니다', done: '끝냄', hosts: '모든 호스트에 연결됩니다', more: '{n}개 더', close: '닫기', will: 'AIB가 {s}에게 보냅니다: ', now: '지금 보내기', sent: '{s}에게 보냈습니다: ', stale: '{s}이(가) 움직여서 보내지 않았습니다: ', person: '이 단계는 직접 하셔야 해서 {s}에게 보내지 않았습니다: ', held: '자동으로 5번 연속 보냈습니다. 확인을 기다립니다({s}에게 입력하면 다시 이어집니다): ', failed: '{s}에게 보내지 못했습니다: ', cancel: '이 단계 취소', give: '{s}에게 일 맡기기', openSeat: '{s} 열기', hostOpen: '호스트 열기' },
+    'zh-TW': { says: '席:', label: '通知', updated: '已更新到新版', noSum: '這一版沒有附說明', what: '看這一版改了什麼', opened: '開好了', openedSub: '可以開始派工', done: '做完了', hosts: '主機全部連得上', more: '還有 {n} 則', close: '關閉', will: 'AIB 會送給 {s}:', now: '現在就送', sent: '已送給 {s}:', stale: '{s} 又動了,這一步沒送:', person: '這一步要你來做,沒送給 {s}:', held: '已連續自動 {n} 次,等你按(打字給 {s} 就會再接續):', heldN: '已連續自動送到上限,等你按(打字給 {s} 就會再接續):', naOff: '關掉上限', failed: '沒送到 {s}:', cancel: '取消這一步', give: '派工給 {s}', openSeat: '打開 {s}', hostOpen: '打開主機' },
+    en: { says: 'Seat: ', label: 'Notices', updated: 'Updated to', noSum: 'No notes came with this version', what: 'What changed in this version', opened: 'is ready', openedSub: 'You can give it work', done: 'finished', hosts: 'All hosts answer', more: '{n} more', close: 'Close', will: 'AIB will send to {s}: ', now: 'Send now', sent: 'Sent to {s}: ', stale: '{s} moved on, so this was not sent: ', person: 'This step needs you, so it was not sent to {s}: ', held: 'Sent on its own {n} times in a row; waiting for you (type to {s} to let it go on): ', heldN: 'Sent on its own up to the limit; waiting for you (type to {s} to let it go on): ', naOff: 'Turn the limit off', failed: 'Could not send to {s}: ', cancel: 'Cancel this step', give: 'Give {s} work', openSeat: 'Open {s}', hostOpen: 'Open hosts' },
+    ja: { says: '席の言葉:', label: 'お知らせ', updated: '新しい版になりました', noSum: 'この版には説明がありません', what: 'この版の変更を見る', opened: 'の準備ができました', openedSub: '仕事を頼めます', done: 'が終わりました', hosts: 'すべてのホストにつながります', more: 'あと {n} 件', close: '閉じる', will: 'AIB が {s} に送ります:', now: '今すぐ送る', sent: '{s} に送りました:', stale: '{s} が動いたので送りませんでした:', person: 'これはあなたの手順なので {s} に送りませんでした:', held: '自動で {n} 回続けて送りました。あなたの操作待ちです({s} に入力すると再開):', heldN: '自動送信が上限に達しました。あなたの操作待ちです({s} に入力すると再開):', naOff: '上限をやめる', failed: '{s} に送れませんでした:', cancel: 'この手順を取り消す', give: '{s} に仕事を頼む', openSeat: '{s} を開く', hostOpen: 'ホストを開く' },
+    ko: { says: '좌석:', label: '알림', updated: '새 버전으로 바뀜', noSum: '이 버전에는 설명이 없습니다', what: '이 버전에서 바뀐 것 보기', opened: '준비됨', openedSub: '일을 맡길 수 있습니다', done: '끝냄', hosts: '모든 호스트에 연결됩니다', more: '{n}개 더', close: '닫기', will: 'AIB가 {s}에게 보냅니다: ', now: '지금 보내기', sent: '{s}에게 보냈습니다: ', stale: '{s}이(가) 움직여서 보내지 않았습니다: ', person: '이 단계는 직접 하셔야 해서 {s}에게 보내지 않았습니다: ', held: '자동으로 {n}번 연속 보냈습니다. 확인을 기다립니다({s}에게 입력하면 다시 이어집니다): ', heldN: '자동 보내기가 한도에 닿았습니다. 확인을 기다립니다({s}에게 입력하면 다시 이어집니다): ', naOff: '한도 끄기', failed: '{s}에게 보내지 못했습니다: ', cancel: '이 단계 취소', give: '{s}에게 일 맡기기', openSeat: '{s} 열기', hostOpen: '호스트 열기' },
   };
   const ntW = (k) => (NT_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NT_W['zh-TW'])[k];
-  const ntWs = (k, who) => ntW(k).replace('{s}', who);
+  const ntWs = (k, who) => { if (k === 'held') { const n = typeof naLimit === 'function' ? naLimit() : null; if (!(n > 0)) k = 'heldN'; else return ntW(k).replace('{n}', String(n)).replace('{s}', who); } return ntW(k).replace('{s}', who); }; // 已連續自動:次數讀設定(next_auto_status),讀不到就不寫數字
   const NT = { items: [], wait: [], gone: [], log: [], seq: 0, q: 0, timer: 0, last: 0 };
   const NT_MAX = 3;
   const NT_AUTO = 15000; // 席的下一步:倒數 15 秒後 AIB 自己送(5b560 12-08 定)
@@ -1163,7 +1163,7 @@
     ntDrop(m); setMode(m.seat); const i = document.getElementById('inp'); if (k === 'give' && i) i.focus();
   }
   function ntFill(m) {
-    const who = '@' + (m.seat ? seatShort(seatById(m.seat) || { seat_id: m.seat }) : ''), k = ntActKind(m), sig = [m.next, m.res, k, who].join('|');
+    const who = '@' + (m.seat ? seatShort(seatById(m.seat) || { seat_id: m.seat }) : ''), k = ntActKind(m), sig = [m.next, m.res, k, who, m.res === 'held' ? String(typeof naLimit === 'function' ? naLimit() : '') + (hasAct('next_auto_set') === true ? '+' : '') : ''].join('|');
     if (!m.el || m.sig === sig) return; m.sig = sig;
     m.el.classList.toggle('auto', !!m.next);
     let nx = m.el.querySelector('.nnext'), ac = m.el.querySelector('.nta');
@@ -1171,6 +1171,8 @@
       if (!nx) { nx = document.createElement('div'); nx.className = 'nnext'; nx.setAttribute('role', 'status'); nx.innerHTML = '<b></b><span></span>'; m.el.insertBefore(nx, m.el.querySelector('.ntx')); }
       nx.className = 'nnext' + (m.res && m.res !== 'busy' ? ' ' + m.res : '');
       nx.querySelector('b').textContent = ntWs(m.res === 'sent' ? 'sent' : m.res === 'stale' ? 'stale' : m.res === 'person' ? 'person' : m.res === 'held' ? 'held' : m.res === 'failed' ? 'failed' : 'will', who);
+      if (m.res === 'held' && !S.na && hasAct('next_auto_status') === true && typeof naLoad === 'function') { S.na = {}; naLoad(); } // 卡上的次數要讀設定
+      { let lk = nx.querySelector('.nalink'); if (m.res === 'held' && hasAct('next_auto_set') === true) { if (!lk) { lk = document.createElement('button'); lk.type = 'button'; lk.className = 'nalink'; lk.dataset.nalink = '1'; nx.appendChild(lk); } lk.textContent = ntW('naOff'); } else if (lk) lk.remove(); } // 「關掉上限」⇒ 打開設定的那一格
       nx.querySelector('span').textContent = m.next + (m.res === 'failed' && m.err ? '(' + m.err + ')' : '');
     } else if (nx) nx.remove();
     const btn = m.next ? (m.res ? (m.res === 'person' || m.res === 'held' ? k : '') : 'now') : k; // 要你來做的:留「打開 {s}」
@@ -1275,6 +1277,7 @@
       const w = e.target.closest('.nwrap'); const m = w && NT.items.find((x) => x.el === w); if (!m) return;
       if (e.target.closest('.ntx')) { if (ntLive(m)) ntLockSet(m, 'cancel'); return ntDrop(m); }
       if (e.target.closest('[data-ntnow]')) return ntFire(m);
+      if (e.target.closest('[data-nalink]')) return naGo();
       if (e.target.closest('[data-ntgo]')) return ntGo(m);
       if (!e.target.closest('.ntc')) return;
       ntJump(m); if (e.target.closest('.ntc')) e.target.closest('.ntc').blur();
@@ -10470,11 +10473,53 @@
       : `<button type="button" class="k g" data-ompick="1">${esc(W.pickBio)}</button><button type="button" class="k" data-omask="1">${esc(W.pickPw)}</button>`;
     return `<div class="occ omcard" role="alertdialog" aria-label="${esc(W.pickT)}"><b>${esc(W.pickT)}</b>${body}${msg}</div>`;
   }
+  // 自動接續上限(Andy 12-08 16:5x「要的就是讓 AI 一直持續開發,設了五次就要能設開關可以關閉」;5b560;aibd 18992 #947 04bf5d68f4 / 4c9c2f44b8 / f79d68d30d)
+  // next_auto_status → {limit, on, max: 99};next_auto_set {limit: 0..99} → {done, limit, on, at}。0 = 關 = 不限(預設);設任何值,所有席的次數從 0 重算。
+  // 只限這台內建頁的本配對(用戶資料夾頁 / 升級帶過來的配對回 403 page_only)。開關一按就送;次數改完按「改成這個次數」才送(打字中不送)
+  const NA_ST = 'next_auto_status', NA_SET = 'next_auto_set', NA_DEF = 5;
+  const NA_L = {
+    'zh-TW': { title: '自動接續上限', isOff: '目前不限:AI 做完寫的下一步,會一直自動接著送給它。', isOn: '目前:同一席連續自動送 {n} 次就停,等你打字給它再接續。', on: '開上限', n1: '連續', n2: '次就停', nLabel: '連續幾次就停(1–99)', save: '改成這個次數', note: '每次改這個設定,所有席都從 0 重新算。', read: '讀不到目前的設定。', pageOnly: '只能在這台 AIB 自己的頁面改。', fail: '沒改成:', doneOn: '已開上限:連續 {n} 次就停。', doneOff: '已關掉上限:不限次數。', bad: '次數要是 1 到 99。' },
+    en: { title: 'Auto-continue limit', isOff: 'No limit now: the next step an AI writes when it finishes keeps being sent back to it.', isOn: 'Now: after {n} steps in a row a seat stops and waits for you to type to it.', on: 'Limit on', n1: 'Stop after ', n2: ' in a row', nLabel: 'Stop after how many in a row (1–99)', save: 'Use this number', note: 'Each change starts every seat counting from 0.', read: 'Could not read the current setting.', pageOnly: "This can only be changed on this AIB's own page.", fail: 'Not changed: ', doneOn: 'Limit on: stops after {n} in a row.', doneOff: 'Limit off: no limit.', bad: 'Use a number from 1 to 99.' },
+    ja: { title: '自動継続の上限', isOff: '今は上限なし:AI が終わりに書いた次の手順を、そのまま自動で送り続けます。', isOn: '今は:同じ席に {n} 回続けて自動で送ると止まり、あなたの入力を待ちます。', on: '上限を使う', n1: '', n2: ' 回続いたら止める', nLabel: '何回続いたら止めるか(1–99)', save: 'この回数にする', note: '変更するたびに、すべての席が 0 から数え直します。', read: '今の設定を読めませんでした。', pageOnly: 'この AIB 自身のページでだけ変更できます。', fail: '変更できませんでした:', doneOn: '上限を使います:{n} 回続いたら止めます。', doneOff: '上限をやめました:回数の制限なし。', bad: '1〜99 の数にしてください。' },
+    ko: { title: '자동 이어가기 한도', isOff: '지금은 한도 없음: AI가 끝날 때 쓴 다음 단계를 계속 자동으로 보냅니다.', isOn: '지금: 같은 좌석에 {n}번 연속 자동으로 보내면 멈추고 입력을 기다립니다.', on: '한도 사용', n1: '', n2: '번 연속이면 멈춤', nLabel: '몇 번 연속이면 멈출지(1–99)', save: '이 횟수로 바꾸기', note: '바꿀 때마다 모든 좌석이 0부터 다시 셉니다.', read: '지금 설정을 읽지 못했습니다.', pageOnly: '이 AIB 자체 페이지에서만 바꿀 수 있습니다.', fail: '바꾸지 못했습니다: ', doneOn: '한도 사용: {n}번 연속이면 멈춥니다.', doneOff: '한도 끔: 횟수 제한 없음.', bad: '1~99 사이 숫자를 넣어 주세요.' },
+  };
+  const naW = () => NA_L[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NA_L['zh-TW'];
+  const naOk = (n) => Number.isInteger(n) && n >= 0 && n <= 99;
+  const naLimit = () => (S.na && S.na.d ? S.na.d.limit : null); // 卡上「已連續自動 N 次」的 N
+  async function naLoad() {
+    if (hasAct(NA_ST) !== true) { S.na = null; return; }
+    const N = S.na = S.na || {};
+    try { const r = await act(NA_ST, {}); N.d = r && typeof r === 'object' && naOk(r.limit) ? { limit: r.limit } : null; N.bad = !N.d; N.off = false; if (N.d && N.d.limit > 0) N.n = N.d.limit; }
+    catch (e) { N.d = null; N.bad = true; N.off = rgCode(e) === 'page_only'; }
+    render(); if (typeof ntPaint === 'function') ntPaint();
+  }
+  function naHtml() {
+    const N = S.na; if (!N || hasAct(NA_ST) !== true) return '';
+    const W = naW(), d = N.d, msg = N.msg ? `<div class="${N.msg.bad ? 'aerr' : 'aok'}" role="${N.msg.bad ? 'alert' : 'status'}">${esc(N.msg.text)}</div>` : '';
+    if (!d) return N.bad ? `<div class="occ" id="nauto"><b>${esc(W.title)}</b>${esc(N.off ? W.pageOnly : W.read)}</div>${msg}` : '';
+    const can = hasAct(NA_SET) === true && !N.busy, on = d.limit > 0, n = naOk(N.n) && N.n > 0 ? N.n : NA_DEF, dis = can ? '' : ' disabled';
+    const sw = `<label class="e2 nasw"><input type="checkbox" class="e2c" data-naon="1"${on ? ' checked' : ''}${dis}> ${esc(W.on)}</label>`;
+    const num = on ? `<span class="nan">${esc(W.n1)}<input type="number" class="nanum" data-nanum="1" min="1" max="99" step="1" value="${n}"${dis} aria-label="${esc(W.nLabel)}">${esc(W.n2)}</span><button type="button" class="k" data-naset="1"${dis}>${esc(W.save)}</button>` : '';
+    return `<div class="occ" id="nauto"><b>${esc(W.title)}</b>${esc(on ? W.isOn.replace('{n}', String(d.limit)) : W.isOff)}<div class="nact">${sw}${num}</div><div class="apn">${esc(W.note)}</div></div>${msg}`;
+  }
+  async function naSet(limit) {
+    const N = S.na, W = naW(); if (!N || N.busy || hasAct(NA_SET) !== true) return;
+    if (!naOk(limit)) { N.msg = { bad: true, text: W.bad }; return render(); }
+    N.busy = true; N.msg = null; render();
+    try { const r = await act(NA_SET, { limit }); const v = r && naOk(r.limit) ? r.limit : limit; N.d = { limit: v }; if (v > 0) N.n = v; N.msg = { bad: false, text: v > 0 ? W.doneOn.replace('{n}', String(v)) : W.doneOff }; }
+    catch (e) { N.msg = { bad: true, text: rgCode(e) === 'page_only' ? W.pageOnly : W.fail + errText(e) }; }
+    N.busy = false; render(); if (typeof ntPaint === 'function') ntPaint();
+  }
+  // 卡上「關掉上限」:打開設定、捲到這一格(不直接關:關不關由人在設定裡按)
+  function naGo() {
+    S.setOpen = true; S.om = null; if (typeof omLoad === 'function') omLoad(); S.na = S.na || {}; naLoad(); render();
+    setTimeout(() => { const el = document.getElementById('nauto'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); }, 0);
+  }
   // 設定面板(⚙️ 設定):目前只有本人確認方式;aibd 沒有 owner_method_status 就不出這顆鈕
   // 08de5 12-03 無終端機第 2 段:aibd 有 aib_quit 時設定面板也出(沒有 owner_method_status 的版本只放 AIB 狀態與結束鈕)
-  const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true;
+  const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true;
   const setBtn = () => (setCan() ? `<button type="button" class="ib${S.setOpen ? ' on' : ''}" data-setopen="1" aria-expanded="${S.setOpen ? 'true' : 'false'}" title="${esc(omW().set)}">⚙️ ${esc(omW().set)}</button>` : '');
-  const setHtml = () => (S.setOpen && setCan() ? `<div class="box setp" role="region" aria-label="${esc(omW().set)}">${hasAct(OM_ST) === true ? omHtml() : ''}${aqHtml()}<button type="button" class="k" data-setopen="0">${esc(omW().setClose)}</button></div>` : '');
+  const setHtml = () => (S.setOpen && setCan() ? `<div class="box setp" role="region" aria-label="${esc(omW().set)}">${hasAct(OM_ST) === true ? omHtml() : ''}${naHtml()}${aqHtml()}<button type="button" class="k" data-setopen="0">${esc(omW().setClose)}</button></div>` : '');
   // 結束 AIB(ebab8 12-03 16:20;aibd 08de5 197f9433de act aib_quit 回 202 {quitting:true}):沒有終端機視窗時,人從這裡結束 aibd。
   // 會把所有席一起停 ⇒ 先按「結束 AIB」只出說明,再按「確定結束」才送(只防誤按;能不能按由 aibd 判:只收這台內建頁的已確認配對)。
   // 狀態只寫頁面讀得到的:aibd 答得到 = 執行中、版本、紀錄檔名;資料夾可由 AIBD_DATA_DIR 改,頁面不猜完整路徑,aibd 給 log_file 才照印
@@ -12998,7 +13043,7 @@
     if (S.add && x.closest('[data-spok]')) { spInit(); return; }
     if (S.add && x.closest('[data-spadd]')) { spAdd(); return; }
     { const sf = S.add && x.closest('[data-spfix]'); if (sf) { spFix(sf.dataset.spfix); return; } }
-    { const so = x.closest('[data-setopen]'); if (so) { S.setOpen = so.dataset.setopen === '1' ? !S.setOpen : false; if (S.setOpen) { S.om = null; omLoad(); } if (!S.setOpen && S.aq) { S.aq.ask = false; S.aq.err = ''; } render(); return; } }
+    { const so = x.closest('[data-setopen]'); if (so) { S.setOpen = so.dataset.setopen === '1' ? !S.setOpen : false; if (S.setOpen) { S.om = null; omLoad(); S.na = {}; naLoad(); } if (!S.setOpen && S.aq) { S.aq.ask = false; S.aq.err = ''; } render(); return; } }
     if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) { Q.ask = true; Q.err = ''; } render(); const c = document.querySelector('.aqdlg [data-aqno]'); if (c) c.focus(); return; } // 結束 AIB 第一下:只出說明
     if (x.closest('[data-aqno]')) { if (S.aq) S.aq.ask = false; render(); return; }
     if (x.closest('[data-aqgo]')) { await aqGo(); return; }
@@ -13146,6 +13191,8 @@
     const pkc = x.closest('[data-pkcopy]'); if (pkc) { const v = pkc.dataset.pkcopy; (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => { pkc.textContent = '已複製 ' + v; setTimeout(() => { pkc.textContent = v; }, 1500); }).catch(() => ctInsert(v)); return; }
     const pkp = x.closest('[data-pkput]'); if (pkp) { ctInsert(pkp.dataset.pkput); return; }
     if (x.closest('[data-pkx]')) { CT.pick = null; return render(); }
+    const nao = x.closest('[data-naon]'); if (nao) { const N = S.na || {}; naSet(nao.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0); return; } // 自動接續上限:開 = 用記得的次數(沒有就 5);關 = 0
+    if (x.closest('[data-naset]')) { const i = document.querySelector('[data-nanum]'), v = i ? Number(i.value) : NaN; naSet(Number.isInteger(v) && v >= 1 ? v : -1); return; }
     const e2 = x.closest('[data-enter2]'); if (e2) { try { localStorage.setItem(E2K, e2.checked ? '1' : '0'); } catch (err) { /* 存不了:這次有效 */ } E2.at = 0; return; }
     if (x.closest('[data-pairre]')) { pairReissue(); return; }
     if (x.closest('[data-pairhow]')) { S.pair = Object.assign({}, S.pair, { how: true }); return render(); }
