@@ -157,6 +157,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::default_model::KIND,
     crate::seat_model::KIND,
     crate::seat_clear::KIND,
+    crate::seat_next_send::KIND,
     ARCHIVE,
     MERGE_BACK,
     crate::preview::START,
@@ -1650,6 +1651,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::seat_model::KIND) => return crate::seat_model::act(st, page, body).await,
         // 1a93b DESIGN-seat-clear r1: stop the seat and open it on a new conversation that reads its handoff
         Some(crate::seat_clear::KIND) => return crate::seat_clear::act(st, page, body).await,
+        // 5b560 12-08 浮動訊息: the notice card sends a seat's own next step back to it after 15 s
+        Some(crate::seat_next_send::KIND) => return crate::seat_next_send::act(st, page, body).await,
         // 043dd 11-20 (0eed7 VERIFY-tree L1): the page's 封存 on a stopped seat
         Some(ARCHIVE) => return seat_archive(st, page, body).await,
         // 043dd 11-20 round 2: the page's 合回 of a seat's own tree

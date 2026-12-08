@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# NQ1–NQ10 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
+# reads the line now and sends it once, never a changed, busy / decide, old or person step.
+# Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
+set -eo pipefail
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+un() { python3 -I scripts/knife.py crates/aibd/src/seat_next_send.rs "$1" "$2" \
+  --expect-fail "seat_next_send::tests::$3" \
+  -- cargo test -p aibd --locked --lib "seat_next_send::tests::$3"; }
+e2() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_person_one \
+  -- cargo test -p aibd --locked --test seat_next_send the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_person_one; }
+# NQ1 the hash is not compared (a newer step than the one shown is sent)
+un '    if crate::seat_now::sha(next) != next_sha256 {' \
+   '    if crate::seat_now::sha(next) != next_sha256 && false {' \
+   the_step_the_page_saw_is_the_step_sent
+# NQ2 a busy seat (it moved on) gets its old step
+un '    if matches!(n.state, "busy" | "decide") {' \
+   '    if matches!(n.state, "decide") {' \
+   a_seat_that_moved_on_or_waits_for_the_person_gets_nothing
+# NQ3 a seat that waits for the person gets its step
+un '    if matches!(n.state, "busy" | "decide") {' \
+   '    if matches!(n.state, "busy") {' \
+   a_seat_that_moved_on_or_waits_for_the_person_gets_nothing
+# NQ4 an old step is sent
+un '    let fresh = crate::revive::unix_of(&n.updated_at).is_some_and(|w| now_unix - w <= FRESH_S);' \
+   '    let fresh = crate::revive::unix_of(&n.updated_at).is_some_and(|w| now_unix - w <= FRESH_S) || true;' \
+   an_old_step_is_not_sent
+# NQ5 a step for the person is sent
+un '    if needs_person(next) {' \
+   '    if needs_person(next) && false {' \
+   a_step_for_the_person_stays_on_the_card
+# NQ6 only the store's person words count (使用者 / 主人 / 密碼 … go through)
+un '        .chain(PERSON_EXTRA.iter())' \
+   '        .chain(PERSON_EXTRA.iter().take(0))' \
+   a_step_for_the_person_stays_on_the_card
+# NQ7 the key is the seat's only: a second step answers the first message
+e2 crates/aibd/src/seat_next_send.rs \
+   '    let key = format!("next:{seat_id}:{next_sha256}");' \
+   '    let key = format!("next:{seat_id}:{}", next_sha256.len());'
+# NQ8 a field more is taken
+e2 crates/aibd/src/seat_next_send.rs \
+   '            .all(|k| matches!(k.as_str(), "type" | "seat_id" | "next_sha256"))' \
+   '            .all(|k| matches!(k.as_str(), "type" | "seat_id" | "next_sha256" | "text"))'
+# NQ9 the page is not told the act is there (it never counts down)
+e2 crates/aibd/src/seat_input.rs \
+   '    crate::seat_next_send::KIND,' \
+   '    crate::seat_clear::KIND,'
+# NQ10 the status line does not take `next`
+e2 crates/aibd/src/seat_now.rs \
+   '            "type" | "item" | "done" | "total" | "state" | "track" | "why" | "idea" | "next"' \
+   '            "type" | "item" | "done" | "total" | "state" | "track" | "why" | "idea"'
