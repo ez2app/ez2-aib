@@ -416,6 +416,32 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(/お気に入り/.test(box.w()), 'reason: ct_miss_not_japanese');
     for (const l of ['en-US', 'ko-KR', 'zh-TW']) { box.navigator.languages = [l]; ok(!/send_history|fav_add|screen_capture|aibd/.test(box.w()) && box.w().length > 10, 'reason: ct_miss_word_bad ' + l); }
   }
+  // 5b560 12-08(📸 先出十字框):aibd screen_capture 回圖本身(不再 media_get)、Esc 回 capture_cancelled 只寫「已取消」不開標註窗
+  {
+    const a = ws.indexOf('  async function ctShot() {'), b = ws.indexOf('  function ctFile() {');
+    ok(a > 0 && b > a, 'reason: ctshot_moved');
+    const run = async (reply) => {
+      const box = { calls: [], opened: [], CT: { note: '' }, reply }; vm.createContext(box);
+      vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message);\n' +
+        'const b64Blob = (d, m) => ({ d, m }); const annOpen = (blob, shot) => opened.push([blob, shot]);\n' +
+        'const act = async (t, f) => { calls.push(t); const r = reply(t); if (r && r.throwCode) { const e = new Error("x"); e.code = r.throwCode; throw e; } return r; };\n' +
+        ws.slice(a, b) + '\nthis.go = ctShot;', box);
+      await box.go();
+      return box;
+    };
+    lateChecks.push((async () => {
+    const c = await run(() => ({ result: 'capture_cancelled', after: 'esc' }));
+    ok(c.CT.note === '已取消截圖' && c.opened.length === 0 && c.calls.join() === 'screen_capture', 'reason: cancel_not_quiet ' + c.CT.note + ' ' + c.calls);
+    const p2 = await run(() => ({ media_id: 'md_0123456789abcdef', mime: 'image/png', data_base64: 'iVBO' }));
+    ok(p2.opened.length === 1 && p2.opened[0][0].d === 'iVBO' && p2.opened[0][1] === true && p2.calls.join() === 'screen_capture' && p2.CT.note === '', 'reason: shot_not_opened ' + p2.calls);
+    const n = await run(() => ({ media_id: 'md_0123456789abcdef' }));
+    ok(n.opened.length === 0 && /AIB 沒回圖/.test(n.CT.note), 'reason: no_picture_opened ' + n.CT.note);
+    const busy = await run(() => ({ throwCode: 'capture_busy' }));
+    ok(/上一張還在選/.test(busy.CT.note) && busy.opened.length === 0, 'reason: busy_word ' + busy.CT.note);
+    const perm = await run(() => ({ throwCode: 'screen_permission_needed' }));
+    ok(/螢幕錄製/.test(perm.CT.note), 'reason: perm_word ' + perm.CT.note);
+    })());
+  }
 }
 
 // 16. 519d0 10:07(Andy 09:4x–10:05 在預覽撞到的四處)

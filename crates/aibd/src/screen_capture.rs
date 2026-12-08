@@ -1,0 +1,477 @@
+//! `screen_capture` (5b560 12-08: the page's 📸 took the whole screen first; the person wants the
+//! system crosshair first, like Cmd+Shift+4). The built-in page in this pairing asks; on macOS
+//! aibd starts `/usr/sbin/screencapture -i -x -t png` ([`aib_sys::capture`], SC1), the person
+//! picks a part of the screen, and the picture is kept like a `media_put` one (`md_<16 hex>.png`
+//! in aibd's `media` folder).
+//!
+//! - 201 `{media_id, mime, bytes, width, height, data_base64}`: kept; the page opens it in its
+//!   annotation window without a second act.
+//! - 200 `{result: "capture_cancelled", after: "esc" | "limit"}`: Esc (no file) or no pick in
+//!   [`LIMIT`] (the program is killed). Not an error.
+//! - 403 `screen_permission_needed`: macOS Screen Recording is not allowed for aibd; the person
+//!   allows it in System Settings (aibd never asks the system window itself).
+//! - 501 `not_supported`: not macOS. The version's act list leaves `screen_capture` out there
+//!   ([`listed_here`]), so the page keeps getDisplayMedia.
+//! - 409 `capture_busy`: one crosshair at a time. 429 `capture_rate`: at most [`PER_MINUTE`]
+//!   started in any 60 s (Esc and the limit count; a refusal before the start does not).
+//!
+//! The temporary file is in aibd's own 0700 `capture` folder, never /tmp or `media`.
+//! Not verified without a person (unverified_interactive): the crosshair, Esc and its exit
+//! code; the tests here use a fake for the program.
+
+use std::collections::VecDeque;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use base64::Engine;
+use serde_json::{json, Value};
+
+use crate::api::AppState;
+use crate::guard::request_id;
+
+/// The act.
+pub const KIND: &str = "screen_capture";
+/// Crosshairs started in any [`WINDOW`].
+pub const PER_MINUTE: usize = 6;
+pub const WINDOW: Duration = Duration::from_secs(60);
+/// How long the crosshair waits for the person before it is killed.
+pub const LIMIT: Duration = Duration::from_secs(120);
+/// `AIBD_TEST_SCREEN_DENY=1` only: answer as if the permission were not given. It can only
+/// make aibd refuse (so a test machine with the permission never shows a crosshair).
+pub const DENY_ENV: &str = "AIBD_TEST_SCREEN_DENY";
+/// aibd's own folder for the program's file (under the data folder; never `media`).
+pub const TMP_DIR: &str = "capture";
+
+/// Whether this aibd lists [`KIND`] in its version's acts: macOS only.
+pub fn listed_here() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// The deny switch, read from `get` (the process environment in aibd).
+pub fn denied_by_test(get: impl Fn(&str) -> Option<String>) -> bool {
+    get(DENY_ENV).as_deref() == Some("1")
+}
+
+/// What one crosshair gave.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Png(Vec<u8>),
+    /// Esc: no file, or an empty one.
+    Cancelled,
+    /// No pick within [`LIMIT`]; the program was killed.
+    TimedOut,
+    PermissionNeeded,
+    NotSupported,
+    Failed,
+}
+
+/// One at a time, at most [`PER_MINUTE`] a minute.
+#[derive(Debug)]
+pub struct Gate {
+    started: Mutex<VecDeque<Instant>>,
+    busy: AtomicBool,
+}
+
+/// Held while a crosshair is up; dropping it lets the next one in.
+#[derive(Debug)]
+pub struct Busy<'a>(&'a AtomicBool);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+impl Gate {
+    pub const fn new() -> Self {
+        Self {
+            started: Mutex::new(VecDeque::new()),
+            busy: AtomicBool::new(false),
+        }
+    }
+
+    /// Let one crosshair start at `now`, or say why not: `capture_busy` (one is up) or
+    /// `capture_rate` ([`PER_MINUTE`] started in the last [`WINDOW`]). A refusal is not counted.
+    pub fn admit(&self, now: Instant) -> Result<Busy<'_>, &'static str> {
+        if self
+            .busy
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Err("capture_busy");
+        }
+        let busy = Busy(&self.busy);
+        let mut started = self.started.lock().unwrap_or_else(|e| e.into_inner());
+        while started
+            .front()
+            .is_some_and(|t| now.saturating_duration_since(*t) >= WINDOW)
+        {
+            started.pop_front();
+        }
+        if started.len() >= PER_MINUTE {
+            return Err("capture_rate");
+        }
+        started.push_back(now);
+        Ok(busy)
+    }
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+static GATE: Gate = Gate::new();
+
+fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
+    (
+        status,
+        Json(json!({ "code": code, "message": message, "request_id": request_id() })),
+    )
+        .into_response()
+}
+
+/// The crosshair on macOS: start it, re-check it on [`crate::timers::SCREEN_CAPTURE_WAIT`]
+/// until it exits, kill it at [`LIMIT`] (dropping the started capture kills and removes).
+#[cfg(target_os = "macos")]
+pub fn shoot(tmp: &Path) -> Outcome {
+    use aib_sys::capture::{start_select, CaptureError, Taken};
+    let mut s = match start_select(tmp) {
+        Ok(s) => s,
+        Err(CaptureError::PermissionNeeded) => return Outcome::PermissionNeeded,
+        Err(CaptureError::Unsupported) => return Outcome::NotSupported,
+        Err(CaptureError::NotOurs(_) | CaptureError::Failed(_)) => return Outcome::Failed,
+    };
+    let op = crate::timers::SCREEN_CAPTURE_WAIT.begin(Some(Instant::now() + LIMIT));
+    let status = loop {
+        match s.child().try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {}
+            Err(_) => return Outcome::Failed,
+        }
+        if !op.tick() {
+            // one last look: a pick that ended right at the limit is kept
+            match s.child().try_wait() {
+                Ok(Some(st)) => break st,
+                _ => return Outcome::TimedOut,
+            }
+        }
+    };
+    match s.finish(status.success()) {
+        Ok(Taken::Png(b)) => Outcome::Png(b),
+        Ok(Taken::Cancelled) => Outcome::Cancelled,
+        Err(_) => Outcome::Failed,
+    }
+}
+
+/// No crosshair here (the page uses getDisplayMedia).
+#[cfg(not(target_os = "macos"))]
+pub fn shoot(_tmp: &Path) -> Outcome {
+    Outcome::NotSupported
+}
+
+/// One press, after the page check: the platform, the permission, the gate, then `run` (the
+/// crosshair; a fake in tests) and the picture kept in `media`.
+pub fn press(
+    gate: &Gate,
+    here: bool,
+    allowed: bool,
+    media: &Path,
+    run: impl FnOnce() -> Outcome,
+) -> Result<Kept, &'static str> {
+    if !here {
+        return Err("not_supported");
+    }
+    if !allowed {
+        return Err("screen_permission_needed");
+    }
+    let busy = gate.admit(Instant::now())?;
+    let got = run();
+    drop(busy);
+    match got {
+        Outcome::Png(b) => {
+            let (w, h) = aib_sys::capture::png_size(&b).ok_or("internal")?;
+            let (id, mime) = crate::media::put(media, &b, Some("image/png"))?;
+            Ok(Kept::Picture {
+                id,
+                mime,
+                width: w,
+                height: h,
+                png: b,
+            })
+        }
+        Outcome::Cancelled => Ok(Kept::Cancelled("esc")),
+        Outcome::TimedOut => Ok(Kept::Cancelled("limit")),
+        Outcome::PermissionNeeded => Err("screen_permission_needed"),
+        Outcome::NotSupported => Err("not_supported"),
+        Outcome::Failed => Err("capture_failed"),
+    }
+}
+
+/// What a press kept.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Kept {
+    Picture {
+        id: String,
+        mime: &'static str,
+        width: u32,
+        height: u32,
+        png: Vec<u8>,
+    },
+    /// `esc` or `limit`.
+    Cancelled(&'static str),
+}
+
+/// `screen_capture` (the caller has checked it is the built-in page in this pairing).
+pub async fn act(st: AppState, body: Value) -> Response {
+    let only = body
+        .as_object()
+        .is_some_and(|o| o.keys().all(|k| k == "type"));
+    if !only {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "body must be {type}",
+        );
+    }
+    let data = crate::registry::data_of(&st);
+    let media = crate::media::media_dir(&data);
+    let tmp = crate::folders::folder(&data, TMP_DIR);
+    let here = listed_here();
+    let got = tokio::task::spawn_blocking(move || {
+        let allowed =
+            here && !denied_by_test(|k| std::env::var(k).ok()) && aib_sys::capture::allowed();
+        press(&GATE, here, allowed, &media, || shoot(&tmp))
+    })
+    .await
+    .unwrap_or(Err("internal"));
+    match got {
+        Ok(Kept::Picture {
+            id,
+            mime,
+            width,
+            height,
+            png,
+        }) => (
+            StatusCode::CREATED,
+            Json(json!({
+                "media_id": id,
+                "mime": mime,
+                "bytes": png.len(),
+                "width": width,
+                "height": height,
+                "data_base64": base64::engine::general_purpose::STANDARD.encode(&png),
+            })),
+        )
+            .into_response(),
+        Ok(Kept::Cancelled(after)) => (
+            StatusCode::OK,
+            Json(json!({"result": "capture_cancelled", "after": after})),
+        )
+            .into_response(),
+        Err("not_supported") => refuse(
+            StatusCode::NOT_IMPLEMENTED,
+            "not_supported",
+            "the crosshair capture is macOS only here",
+        ),
+        Err("screen_permission_needed") => refuse(
+            StatusCode::FORBIDDEN,
+            "screen_permission_needed",
+            "allow AIB in System Settings → Privacy & Security → Screen Recording, then press again",
+        ),
+        Err("capture_busy") => refuse(
+            StatusCode::CONFLICT,
+            "capture_busy",
+            "one capture at a time",
+        ),
+        Err("capture_rate") => refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "capture_rate",
+            "at most 6 captures a minute",
+        ),
+        Err("too_large") => refuse(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "too_large",
+            "a picture is at most 12 MB",
+        ),
+        Err(_) => refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "capture_failed",
+            "the picture was not taken",
+        ),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let mut b = aib_sys::capture::PNG_MAGIC.to_vec();
+        b.extend_from_slice(&[0, 0, 0, 13]);
+        b.extend_from_slice(b"IHDR");
+        b.extend_from_slice(&w.to_be_bytes());
+        b.extend_from_slice(&h.to_be_bytes());
+        b.extend_from_slice(&[8, 6, 0, 0, 0]);
+        b
+    }
+
+    fn media() -> std::path::PathBuf {
+        let id = crate::sessions::new_id("t_").unwrap();
+        let d = std::env::temp_dir().join(format!("aibd-scap-{id}"));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_picked_part_is_kept_as_a_png_under_aibds_name() {
+        let m = media();
+        let g = Gate::new();
+        let got = press(&g, true, true, &m, || Outcome::Png(png(30, 20))).unwrap();
+        let Kept::Picture {
+            id,
+            mime,
+            width,
+            height,
+            png: b,
+        } = got
+        else {
+            panic!("reason: not_kept {got:?}");
+        };
+        assert_eq!((mime, width, height), ("image/png", 30, 20));
+        assert!(
+            id.starts_with("md_") && id.len() == 19,
+            "reason: not_aibds_name {id}"
+        );
+        assert_eq!(
+            std::fs::read(m.join(format!("{id}.png"))).unwrap(),
+            b,
+            "reason: not_in_media"
+        );
+        let _ = std::fs::remove_dir_all(&m);
+    }
+
+    #[test]
+    fn esc_or_the_limit_is_cancelled_not_an_error_and_keeps_nothing() {
+        let m = media();
+        let g = Gate::new();
+        assert_eq!(
+            press(&g, true, true, &m, || Outcome::Cancelled),
+            Ok(Kept::Cancelled("esc"))
+        );
+        assert_eq!(
+            press(&g, true, true, &m, || Outcome::TimedOut),
+            Ok(Kept::Cancelled("limit"))
+        );
+        assert_eq!(
+            press(&g, true, true, &m, || Outcome::Failed),
+            Err("capture_failed")
+        );
+        assert_eq!(std::fs::read_dir(&m).unwrap().count(), 0, "reason: kept");
+        let _ = std::fs::remove_dir_all(&m);
+    }
+
+    #[test]
+    fn no_permission_or_not_macos_never_starts_the_crosshair() {
+        let m = media();
+        let g = Gate::new();
+        let mut ran = 0;
+        assert_eq!(
+            press(&g, true, false, &m, || {
+                ran += 1;
+                Outcome::Cancelled
+            }),
+            Err("screen_permission_needed")
+        );
+        assert_eq!(
+            press(&g, false, true, &m, || {
+                ran += 1;
+                Outcome::Cancelled
+            }),
+            Err("not_supported")
+        );
+        assert_eq!(ran, 0, "reason: crosshair_started");
+        // the program itself may still say so
+        assert_eq!(
+            press(&g, true, true, &m, || Outcome::PermissionNeeded),
+            Err("screen_permission_needed")
+        );
+        // a refusal before the start is not counted: six more still start
+        for _ in 0..5 {
+            assert_eq!(
+                press(&g, true, true, &m, || Outcome::Cancelled),
+                Ok(Kept::Cancelled("esc"))
+            );
+        }
+        let _ = std::fs::remove_dir_all(&m);
+    }
+
+    #[test]
+    fn six_a_minute_then_capture_rate_and_a_minute_later_again() {
+        let g = Gate::new();
+        let t0 = Instant::now();
+        for k in 0..PER_MINUTE {
+            let b = g.admit(t0 + Duration::from_secs(u64::try_from(k).unwrap()));
+            assert!(b.is_ok(), "reason: refused_early {k}");
+        }
+        assert_eq!(
+            g.admit(t0 + Duration::from_secs(59)).err(),
+            Some("capture_rate")
+        );
+        // the refused one was not counted: at 60 s the first has left the window
+        assert!(g.admit(t0 + WINDOW).is_ok(), "reason: window_not_moved");
+        assert_eq!(
+            g.admit(t0 + WINDOW).err(),
+            Some("capture_rate"),
+            "reason: seven_in_a_window"
+        );
+    }
+
+    #[test]
+    fn one_crosshair_at_a_time() {
+        let g = Gate::new();
+        let t0 = Instant::now();
+        let first = g.admit(t0).unwrap();
+        assert_eq!(g.admit(t0).err(), Some("capture_busy"));
+        drop(first);
+        assert!(g.admit(t0).is_ok(), "reason: not_let_in_after");
+        // a busy refusal is not counted: four more fit the minute (2 started so far)
+        for _ in 0..4 {
+            assert!(g.admit(t0).is_ok(), "reason: busy_counted");
+        }
+        assert_eq!(g.admit(t0).err(), Some("capture_rate"));
+    }
+
+    #[test]
+    fn a_press_holds_the_gate_while_the_crosshair_is_up() {
+        let m = media();
+        let g = Gate::new();
+        let inner = press(&g, true, true, &m, || {
+            match g.admit(Instant::now()) {
+                Err(c) => assert_eq!(c, "capture_busy"),
+                Ok(_) => panic!("reason: second_crosshair"),
+            }
+            Outcome::Cancelled
+        });
+        assert_eq!(inner, Ok(Kept::Cancelled("esc")));
+        assert!(g.admit(Instant::now()).is_ok(), "reason: gate_not_released");
+        let _ = std::fs::remove_dir_all(&m);
+    }
+
+    #[test]
+    fn only_deny_equals_one_refuses() {
+        assert!(denied_by_test(|k| (k == DENY_ENV).then(|| "1".to_owned())));
+        assert!(!denied_by_test(|k| (k == DENY_ENV).then(|| "0".to_owned())));
+        assert!(!denied_by_test(|_| None));
+        assert!(!denied_by_test(
+            |k| (k == "AIBD_TEST_SCREEN_DENYX").then(|| "1".to_owned())
+        ));
+    }
+}

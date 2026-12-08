@@ -357,6 +357,14 @@ pub static SNAPSHOT_COUNT_WAIT: Timer = Timer::operation(
     "only during a clean_scan on macOS: re-check the one /usr/bin/tmutil listlocalsnapshots / (empty environment) until it exits, kill it at 10 s; only the count is kept (3e53b PRE-READ-diskclean-dev-big N1, 6770f 11-28)",
 );
 
+/// One screen_capture: the system crosshair waits for the person; at 2 min it is killed.
+pub static SCREEN_CAPTURE_WAIT: Timer = Timer::operation(
+    "media.screen_capture_wait",
+    ms(100),
+    secs(121),
+    "only while the page's 📸 crosshair is up (macOS /usr/sbin/screencapture -i, empty environment): re-check it until it exits, kill it at 2 min (5b560 12-08)",
+);
+
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
     "provider.login_status_wait",
     ms(200),
@@ -534,6 +542,7 @@ pub static ALL: &[&Timer] = &[
     &PROVIDER_LOGIN_WAIT,
     &PROVIDER_LOGIN_STATUS_WAIT,
     &CODESIGN_WAIT,
+    &SCREEN_CAPTURE_WAIT,
     &SNAPSHOT_COUNT_WAIT,
     &PROVIDER_FETCH_WAIT,
     &DM_MIRROR,

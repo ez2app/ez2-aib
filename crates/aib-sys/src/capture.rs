@@ -1,0 +1,347 @@
+//! SC1: the person picks a part of the screen with the system's own crosshair (macOS
+//! `screencapture -i`, like Cmd+Shift+4) and aibd gets it as PNG bytes (5b560 12-08: the
+//! 📸 button took the whole screen first; the person wants the crosshair first). The caller (aibd)
+//! checks who asked, how often, and waits for the child on its own timer (ADR 0005); this
+//! module only asks the permission, starts the program and reads its file back.
+//!
+//! macOS never asks for the permission itself (no `CGRequestScreenCaptureAccess`: the system
+//! window would block a request): without it the answer is [`CaptureError::PermissionNeeded`]
+//! and the person allows aibd in System Settings (a red line; AI never clicks it).
+//!
+//! The file: `screencapture` writes `<dir>/<fresh name>` in the folder the caller names, which
+//! must be aibd's own folder, mode 0700 ([`private_dir`] checks it): never /tmp, never the media
+//! folder. The name is not created first: whether `screencapture` writes into a file already
+//! there or puts a new one at the name is not documented, and Esc leaves no file at all
+//! (5b560: 「Esc 取消 ⇒ 沒檔」). Read back with O_NOFOLLOW: a regular file of this user with one
+//! link, starting with the PNG signature, at most [`MAX_BYTES`]; removed after. No file, or an
+//! empty one ⇒ [`Taken::Cancelled`], not an error.
+//!
+//! Not verified without a person: the crosshair, Esc, and the exit code on Esc need someone at
+//! the screen; aibd's tests use a fake (unverified_interactive).
+
+use std::path::{Path, PathBuf};
+
+/// The PNG file signature.
+pub const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+/// A picture larger than this is refused.
+pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum CaptureError {
+    /// macOS: the person has not allowed aibd in System Settings → Screen Recording.
+    #[error("screen recording is not allowed for aibd")]
+    PermissionNeeded,
+    /// No crosshair capture on this platform (Windows: the page uses getDisplayMedia).
+    #[error("screen capture is not supported here")]
+    Unsupported,
+    /// The file at the name is not one this user's program wrote (a link, another owner,
+    /// more links, not a PNG), or the folder is not aibd's own.
+    #[error("the picture file is not ours: {0}")]
+    NotOurs(&'static str),
+    #[error("screen capture failed: {0}")]
+    Failed(String),
+}
+
+/// What one capture gave.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Taken {
+    Png(Vec<u8>),
+    /// The person pressed Esc (no file, or an empty one).
+    Cancelled,
+}
+
+/// Width and height from a PNG's IHDR; `None` when `b` is not a PNG this reads.
+pub fn png_size(b: &[u8]) -> Option<(u32, u32)> {
+    if b.len() < 24 || b[..8] != PNG_MAGIC || &b[12..16] != b"IHDR" {
+        return None;
+    }
+    let w = u32::from_be_bytes([b[16], b[17], b[18], b[19]]);
+    let h = u32::from_be_bytes([b[20], b[21], b[22], b[23]]);
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+/// Whether aibd may take a picture now (macOS: the permission; elsewhere: never).
+pub fn allowed() -> bool {
+    imp::allowed()
+}
+
+/// A fresh name in the caller's folder.
+pub fn fresh_name() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let n = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("cap-{}-{n:x}.png", std::process::id())
+}
+
+/// Make `dir` (one level, mode 0700) when missing and check it is a plain folder of this
+/// user that no one else may enter: a link, another owner or a group / other bit ⇒ NotOurs,
+/// never repaired.
+#[cfg(unix)]
+pub fn private_dir(dir: &Path) -> Result<(), CaptureError> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(CaptureError::Failed(e.to_string())),
+    }
+    let m = std::fs::symlink_metadata(dir).map_err(|e| CaptureError::Failed(e.to_string()))?;
+    // SAFETY: getuid has no arguments and cannot fail.
+    let me = unsafe { libc::getuid() };
+    if !m.is_dir() || m.uid() != me || m.permissions().mode() & 0o077 != 0 {
+        return Err(CaptureError::NotOurs(
+            "the capture folder is not aibd's own 0700 folder",
+        ));
+    }
+    Ok(())
+}
+
+/// Read back what the program left at `path`: nothing ⇒ Cancelled; else not a link, a
+/// regular file of this user with one link, a PNG, not too large. The file is removed after.
+#[cfg(unix)]
+pub fn read_back(path: &Path) -> Result<Taken, CaptureError> {
+    let got = read_back_kept(path);
+    if !matches!(got, Err(CaptureError::NotOurs(_))) {
+        let _ = std::fs::remove_file(path);
+    }
+    got
+}
+
+#[cfg(unix)]
+fn read_back_kept(path: &Path) -> Result<Taken, CaptureError> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let mut f = match std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Taken::Cancelled),
+        Err(_) => return Err(CaptureError::NotOurs("not a plain file at aibd's name")),
+    };
+    let m = f
+        .metadata()
+        .map_err(|e| CaptureError::Failed(e.to_string()))?;
+    // SAFETY: getuid has no arguments and cannot fail.
+    let me = unsafe { libc::getuid() };
+    if !m.is_file() || m.uid() != me || m.nlink() != 1 {
+        return Err(CaptureError::NotOurs(
+            "not a file this user's program wrote",
+        ));
+    }
+    if m.len() == 0 {
+        return Ok(Taken::Cancelled);
+    }
+    if m.len() > MAX_BYTES {
+        return Err(CaptureError::Failed("the picture is too large".into()));
+    }
+    let mut b = Vec::new();
+    f.by_ref()
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut b)
+        .map_err(|e| CaptureError::Failed(e.to_string()))?;
+    if png_size(&b).is_none() {
+        return Err(CaptureError::NotOurs("not a PNG"));
+    }
+    Ok(Taken::Png(b))
+}
+
+/// A started capture: the program's child and the name it writes. The caller waits for the
+/// child on its own timer, then calls [`Started::finish`]; dropping it ends the child.
+#[derive(Debug)]
+pub struct Started {
+    child: std::process::Child,
+    path: PathBuf,
+}
+
+impl Started {
+    /// The child, for `try_wait` on the caller's timer.
+    pub fn child(&mut self) -> &mut std::process::Child {
+        &mut self.child
+    }
+
+    /// After the child exited with `ok` (its exit status): read the file back. An exit that
+    /// is not 0 with no file is Esc (unverified which code Esc gives); with a file, failed.
+    #[cfg(unix)]
+    pub fn finish(mut self, ok: bool) -> Result<Taken, CaptureError> {
+        let got = read_back(&self.path);
+        // the child is gone: nothing left for Drop to end
+        let _ = self.child.wait();
+        match got {
+            Ok(Taken::Png(_)) if !ok => Err(CaptureError::Failed(
+                "screencapture did not end well".into(),
+            )),
+            g => g,
+        }
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+        }
+        let _ = self.child.wait();
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Start the crosshair: the permission first, then the system's program writing a fresh name
+/// in `dir` (aibd's own 0700 folder, checked).
+pub fn start_select(dir: &Path) -> Result<Started, CaptureError> {
+    imp::start_select(dir)
+}
+
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::{fresh_name, private_dir, CaptureError, Started};
+    use std::path::Path;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGPreflightScreenCaptureAccess() -> bool;
+    }
+
+    /// The system's own screenshot program; never looked up on PATH.
+    const SCREENCAPTURE: &str = "/usr/sbin/screencapture";
+
+    pub fn allowed() -> bool {
+        // SAFETY: a documented CoreGraphics call with no arguments; it only reads the
+        // permission state and shows no window.
+        unsafe { CGPreflightScreenCaptureAccess() }
+    }
+
+    pub fn start_select(dir: &Path) -> Result<Started, CaptureError> {
+        if !allowed() {
+            return Err(CaptureError::PermissionNeeded);
+        }
+        private_dir(dir)?;
+        let path = dir.join(fresh_name());
+        if std::fs::symlink_metadata(&path).is_ok() {
+            return Err(CaptureError::NotOurs("the fresh name is already taken"));
+        }
+        // -i: the crosshair (Space switches to a window); -x: no sound; -t png
+        let child = std::process::Command::new(SCREENCAPTURE)
+            .args(["-i", "-x", "-t", "png"])
+            .arg(&path)
+            .env_clear()
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| CaptureError::Failed(e.to_string()))?;
+        Ok(Started { child, path })
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod imp {
+    use super::{CaptureError, Started};
+    use std::path::Path;
+
+    pub fn allowed() -> bool {
+        false
+    }
+
+    pub fn start_select(_dir: &Path) -> Result<Started, CaptureError> {
+        Err(CaptureError::Unsupported)
+    }
+}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("aibsys-cap-{tag}-{}", fresh_name()));
+        std::fs::create_dir(&d).unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
+        d
+    }
+
+    fn png() -> Vec<u8> {
+        let mut b = PNG_MAGIC.to_vec();
+        b.extend_from_slice(&[0, 0, 0, 13]);
+        b.extend_from_slice(b"IHDR");
+        b.extend_from_slice(&3u32.to_be_bytes());
+        b.extend_from_slice(&2u32.to_be_bytes());
+        b.extend_from_slice(&[8, 6, 0, 0, 0]);
+        b
+    }
+
+    #[test]
+    fn no_file_or_an_empty_one_is_cancelled_and_a_png_is_read_once() {
+        let d = tmp("rb");
+        let p = d.join("a.png");
+        assert_eq!(read_back(&p), Ok(Taken::Cancelled));
+        std::fs::write(&p, b"").unwrap();
+        assert_eq!(read_back(&p), Ok(Taken::Cancelled));
+        assert!(std::fs::symlink_metadata(&p).is_err(), "reason: empty_left");
+        std::fs::write(&p, png()).unwrap();
+        assert_eq!(read_back(&p), Ok(Taken::Png(png())));
+        assert!(
+            std::fs::symlink_metadata(&p).is_err(),
+            "reason: picture_left"
+        );
+        std::fs::write(&p, b"GIF89a not a png at all, long enough").unwrap();
+        assert!(matches!(read_back(&p), Err(CaptureError::NotOurs(_))));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_link_or_a_second_name_at_the_capture_name_is_not_ours_and_left() {
+        let d = tmp("ln");
+        let target = d.join("t.png");
+        std::fs::write(&target, png()).unwrap();
+        let p = d.join("a.png");
+        std::os::unix::fs::symlink(&target, &p).unwrap();
+        assert!(matches!(read_back(&p), Err(CaptureError::NotOurs(_))));
+        assert!(
+            std::fs::symlink_metadata(&p).is_ok(),
+            "reason: link_removed"
+        );
+        std::fs::remove_file(&p).unwrap();
+        std::fs::hard_link(&target, &p).unwrap();
+        assert!(matches!(read_back(&p), Err(CaptureError::NotOurs(_))));
+        std::fs::remove_file(&target).unwrap();
+        // one link again: read
+        assert_eq!(read_back(&p), Ok(Taken::Png(png())));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_capture_folder_is_aibds_own_0700_folder_never_repaired() {
+        let d = tmp("pd");
+        let mine = d.join("cap");
+        assert_eq!(private_dir(&mine), Ok(()));
+        assert_eq!(private_dir(&mine), Ok(()));
+        std::fs::set_permissions(&mine, std::fs::Permissions::from_mode(0o750)).unwrap();
+        assert!(matches!(private_dir(&mine), Err(CaptureError::NotOurs(_))));
+        assert_eq!(
+            std::fs::symlink_metadata(&mine)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o750,
+            "reason: repaired"
+        );
+        let link = d.join("caplink");
+        std::fs::set_permissions(&mine, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink(&mine, &link).unwrap();
+        assert!(matches!(private_dir(&link), Err(CaptureError::NotOurs(_))));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn png_size_reads_ihdr_only() {
+        assert_eq!(png_size(&png()), Some((3, 2)));
+        let mut b = png();
+        b[12] = b'X';
+        assert_eq!(png_size(&b), None);
+        assert_eq!(png_size(&PNG_MAGIC), None);
+    }
+}

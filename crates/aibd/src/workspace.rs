@@ -461,7 +461,7 @@ pub fn version_body_with(
             "host_mode": host_mode_here(),
             "routes": crate::guard::ROUTES,
             // 1a93b GAP §8: the act types a confirmed page may send (crate::seat_input::PAGE_ACTS)
-            "acts": crate::seat_input::PAGE_ACTS,
+            "acts": crate::seat_input::page_acts(),
             // DESIGN-sandboxnet 16.2: per provider and mode, enforced / hint / off; the page
             // picks its network words from this, not from the platform
             "net": net_caps(std::env::consts::OS, crate::egress::PROXY_READY),
@@ -1758,7 +1758,7 @@ mod tests {
         }
         assert_eq!(
             acts.len(),
-            crate::seat_input::PAGE_ACTS.len(),
+            crate::seat_input::page_acts().len(),
             "reason: acts_not_the_list"
         );
         assert_eq!(
