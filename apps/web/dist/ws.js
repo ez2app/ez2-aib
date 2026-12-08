@@ -1127,6 +1127,14 @@
   // (act seat_next_send:aibd 讀那一席現在的 next、比雜湊、用 send_key 經 system_send 送,跨分頁 / 跨機只送一次;對話裡是 AIB 說的)。
   // 這一台也記一份(席 + 全文的雜湊):送過 / 取消過的同一句不再彈。倒數中那一席又動了(busy / 要人決定 / next 換了)⇒ 不送
   const ntLive = (m) => !!(m && m.next && !m.res);
+  // 5b560 12-08 N2(Andy 睡醒才看得到):要你做(person)/ 已達上限(held)的卡一直留著、不倒數,直到人按、打字給那一席或按 ✕;
+  // 打字 = 那一席又動了(/now 變忙或下一步換了)、或席不在了 ⇒ 收。倒數只輪到其他卡(最前面那則不是留著的)
+  const ntStay = (m) => !!(m && (m.res === 'held' || m.res === 'person'));
+  const ntCur = () => NT.items.find((x) => !ntStay(x));
+  function ntStayGone(m) {
+    if (Array.isArray(S.seats) && S.seats.length && m.seat && !seatById(m.seat)) return true;
+    const n = nowOf(m.seat); return !!(n && (n.state === 'busy' || ntNextOf(n.next) !== m.next));
+  }
   const ntHash = (t) => { let h = 2166136261; for (const c of String(t)) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0; return h.toString(16); };
   // 鎖 = 席 + 這一句 + 那一行的寫入時間(同 aibd send_key,18992 f9a76041b2):同一句之後再寫一次會再倒數
   const ntLockKey = (seat, next, at) => 'aib.nt.next.' + seat + '.' + ntHash(next) + (at ? '.' + at : '');
@@ -1254,12 +1262,14 @@
   // 藏起來的分頁計時器會被瀏覽器放慢到每秒、甚至每分鐘一次,所以這時照實際經過的時間扣(一次最多 60 秒),不然 15 秒會拖成幾十分鐘
   const NT_BG_STEP = 60000;
   function ntTick(now) {
-    const gap = Math.max(0, now - NT.last), dt = document.hidden && ntLive(NT.items[0]) ? Math.min(NT_BG_STEP, gap) : Math.min(200, gap); NT.last = now;
+    const cur = ntCur(); if (!cur && now - NT.last < 1000) return; // 只剩留著的卡:每秒看一次就好(整夜留著也不白耗)
+    const gap = Math.max(0, now - NT.last), dt = document.hidden && ntLive(cur) ? Math.min(NT_BG_STEP, gap) : Math.min(200, gap); NT.last = now;
     const b = document.getElementById('nst'), held = !!(b && b.matches(':hover')); // 滑鼠停在堆上時不挪它
     const yields = !!(typeof FPC === 'object' && FPC && FPC.cur) || !!(b && !held && !ntPlace(b));
     if (b) { if (yields !== !!NT.yielded) { ntGuard(b, 250); NT.yielded = yields; } b.classList.toggle('yield', yields); }
-    if (yields || (document.hidden && !ntLive(NT.items[0])) || (b && (b.matches(':hover') || b.querySelector(':focus-visible')))) return;
-    const m = NT.items[0]; if (!m) return;
+    if (yields || (document.hidden && !ntLive(cur)) || (b && (b.matches(':hover') || b.querySelector(':focus-visible')))) return;
+    for (const x of NT.items.filter(ntStay)) if (ntStayGone(x)) ntDrop(x);
+    const m = cur; if (!m) return;
     m.left -= dt; ntBar(m);
     if (m.left <= 0) { if (ntLive(m)) ntFire(m); else if (m.res !== 'busy') ntDrop(m); }
   }
@@ -1319,7 +1329,7 @@
     });
     if (box.childElementCount !== had) { if (!ntPlace(box)) box.classList.add('yield'); ntGuard(box, 420); }
     if (ntFit(box)) { more = box.querySelector('.nmore'); if (!more) { more = document.createElement('div'); more.className = 'nmore'; box.insertBefore(more, box.firstChild); } more.textContent = ntW('more').replace('{n}', NT.wait.length); ntPlace(box); }
-    for (const m of NT.items) { ntFill(m); const e = m.el.querySelector('em'); e.hidden = m.n < 2; e.textContent = '×' + m.n; m.el.querySelector('s').hidden = m !== NT.items[0] || still; ntBar(m); }
+    for (const m of NT.items) { ntFill(m); const e = m.el.querySelector('em'); e.hidden = m.n < 2; e.textContent = '×' + m.n; m.el.querySelector('s').hidden = m !== ntCur() || still; ntBar(m); }
   }
   // 卡的 DOM 順序跟 NT.items 一致(右下新卡一律插最前,補回的才要排)(貼輸入框:舊在上、新在下;右下:新在上);只在順序不對時才搬,不打斷正在進出的動畫
   function ntOrder(box) {
@@ -1344,11 +1354,14 @@
     if (any && typeof renderSoft === 'function') setTimeout(renderSoft, 0);
   }
   // afb95 N2:下一步的鎖(aib.nt.next.<席>.…)定期清:十分鐘最多一次,席清單讀到了才清,只留現在還在的席
+  // 5b560 12-08 N1:還在的席,鎖上那一行的寫入時間超過 24 小時也清(aibd 只收 30 分鐘內寫的,早就送不出去);沒帶時間的舊鎖照留
+  const NT_GC_OLD = 24 * 3600 * 1000;
+  const ntLockOld = (k, now) => { const p = k.slice(12).split('.'), t = p.length > 2 ? Date.parse(p.slice(2).join('.')) : NaN; return t > 0 && now - t > NT_GC_OLD; };
   const NT_GC_GAP = 600000;
   function ntLockGc(now) {
     if (now - (NT.gcAt || 0) < NT_GC_GAP || !Array.isArray(S.seats) || !S.seats.length) return 0;
     NT.gcAt = now; const keep = new Set(S.seats.map((s) => s.seat_id)), drop = [];
-    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('aib.nt.next.') === 0 && !keep.has(k.slice(12).split('.')[0])) drop.push(k); } for (const k of drop) localStorage.removeItem(k); } catch (e) { return 0; }
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('aib.nt.next.') === 0 && (!keep.has(k.slice(12).split('.')[0]) || ntLockOld(k, now))) drop.push(k); } for (const k of drop) localStorage.removeItem(k); } catch (e) { return 0; }
     return drop.length;
   }
   function ntNextFill() {

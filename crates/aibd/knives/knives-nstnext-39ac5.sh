@@ -10,7 +10,7 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 # NX1 倒數還沒到 0 就送
 k 'if (m.left <= 0) { if (ntLive(m)) ntFire(m);' 'if (ntLive(m) || m.left <= 0) { if (ntLive(m)) ntFire(m);'
 # NX2 背景分頁下一步也停(定案:下一步照倒數)
-k '(document.hidden && !ntLive(NT.items[0]))' 'document.hidden'
+k '(document.hidden && !ntLive(cur))' 'document.hidden'
 # NX3 席又在忙 / 等決定照送
 k ' || n.state === '\''busy'\'' || n.state === '\''decide'\'';' ';'
 # NX4 下一步換了照送舊的
@@ -96,17 +96,17 @@ k "m.res === 'held' ? 'held' : " ""
 k "(m.res === 'person' || m.res === 'held' ? k : '')" "(m.res === 'person' ? k : '')"
 
 # NX43 分頁藏起來時下一步照每次 200 毫秒扣(背景計時器被放慢,15 秒拖成幾十分鐘;afb95 L1)
-k "dt = document.hidden && ntLive(NT.items[0]) ? Math.min(NT_BG_STEP, gap) : Math.min(200, gap);" "dt = Math.min(200, gap);"
+k "dt = document.hidden && ntLive(cur) ? Math.min(NT_BG_STEP, gap) : Math.min(200, gap);" "dt = Math.min(200, gap);"
 # NX44 席清單還沒讀到就清鎖(全部清掉;afb95 N2)
 k "|| !Array.isArray(S.seats) || !S.seats.length) return 0;" ") return 0;"
 # NX45 清到別的 localStorage(afb95 N2)
-k "if (k && k.indexOf('aib.nt.next.') === 0 && !keep.has(" "if (k && !keep.has("
+k "if (k && k.indexOf('aib.nt.next.') === 0 && (!keep.has(" "if (k && (!keep.has("
 # NX46 每次讀 /now 都清(afb95 N2:十分鐘一次)
 k "if (now - (NT.gcAt || 0) < NT_GC_GAP || " "if ("
 # NX47 清鎖沒接上(afb95 N2)
 k "    ntLockGc(Date.now());" ""
 # NX48 現在還在的席的鎖也清掉(afb95 N2)
-k "!keep.has(k.slice(12).split('.')[0])) drop.push(k);" "true) drop.push(k);"
+k "(!keep.has(k.slice(12).split('.')[0]) || ntLockOld(k, now))) drop.push(k);" "true) drop.push(k);"
 
 # NX49 卡上的次數寫死 5(不讀設定)
 k "return ntW(k).replace('{n}', String(n)).replace('{s}', who); }" "return ntW(k).replace('{n}', '5').replace('{s}', who); }"
@@ -126,6 +126,29 @@ k "NA_DEF = 5;" "NA_DEF = 3;"
 k "N.off = rgCode(e) === 'page_only'; }" "N.off = false; }"
 # NX57 卡上沒有上限也寫數字(0 次)
 k "if (!(n > 0)) k = 'heldN';" "if (n == null) k = 'heldN';"
+
+# NX59 要你做 / 已達上限的卡照 6–12 秒自己收
+k 'const ntStay = (m) => !!(m && (m.res === '\''held'\'' || m.res === '\''person'\''));' 'const ntStay = (m) => false;'
+# NX60 要你做的卡不留
+k '(m.res === '\''held'\'' || m.res === '\''person'\'')' '(m.res === '\''held'\'')'
+# NX61 留著的卡擋住其他卡倒數
+k 'const ntCur = () => NT.items.find((x) => !ntStay(x));' 'const ntCur = () => NT.items[0];'
+# NX62 人打字給那一席了卡還留著
+k 'for (const x of NT.items.filter(ntStay)) if (ntStayGone(x)) ntDrop(x);' ''
+# NX63 那一席又忙了卡還留著
+k 'n && (n.state === '\''busy'\'' || ntNextOf(n.next) !== m.next)' 'n && (ntNextOf(n.next) !== m.next)'
+# NX64 下一步換了卡還留著
+k 'n.state === '\''busy'\'' || ntNextOf(n.next) !== m.next));' 'n.state === '\''busy'\''));'
+# NX65 席不在了卡還留著
+k '&& !seatById(m.seat)) return true;' '&& false) return true;'
+# NX66 只剩留著的卡也每 100 毫秒跑一次
+k 'if (!cur && now - NT.last < 1000) return;' 'if (false) return;'
+# NX67 還在的席的舊鎖不清
+k '|| ntLockOld(k, now))) drop.push(k);' ')) drop.push(k);'
+# NX68 一小時就算舊
+k 'const NT_GC_OLD = 24 * 3600 * 1000;' 'const NT_GC_OLD = 3600 * 1000;'
+# NX69 沒帶時間的鎖也清
+k 'return t > 0 && now - t > NT_GC_OLD;' 'return !(now - t <= NT_GC_OLD);'
 
 kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
