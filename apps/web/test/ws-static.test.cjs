@@ -4592,6 +4592,12 @@ lateChecks.push((async () => {
   ok(h === '<div class="brandt big hasver" role="img" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true" hidden><span class="btx"></span><i class="bcur"></i></span><span class="tip" role="tooltip">目前版本 0.2.0-preview.12</span></div>', 'reason: ver_tip_shows_version ' + h);
   lang = 'en'; ok(F.brandHtml().includes('>Current version 0.2.0-preview.12<') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => F.VER_NOW[l]), 'reason: ver_tip_four_languages'); lang = 'zh-TW';
   for (const bad of [undefined, null, {}, { version: '' }, { version: 5 }, { version: '<img src=x>' }, { version: 'x'.repeat(41) }]) { S.version = bad; const x = F.brandHtml(); ok(!x.includes('class="tip"') && !x.includes('tabindex') && x.includes('aria-label="AIB 多 AI 工作區"') && x.includes('>AIB</span>'), 'reason: ver_tip_none_without_a_version ' + JSON.stringify(bad)); }
+  // pv19 本機候選標籤:左上 AIB 的提示與 aria-label 也帶(同本機列:字串才接、最多 24 字、跳脫);沒標籤一字不差
+  S.version = { version: '0.2.0-preview.18', local_label: 'pv19-r1' }; { const x = F.brandHtml(); ok(x.includes('aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.18 · pv19-r1"') && x.includes('<span class="tip" role="tooltip">目前版本 0.2.0-preview.18 · pv19-r1</span>'), 'reason: ver_tip_local_label ' + x); }
+  for (const lb of [undefined, null, '', 5, ['pv19-r1']]) { S.version = { version: '0.2.0-preview.18', local_label: lb }; const x = F.brandHtml(); ok(x.includes('aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.18"') && x.includes('>目前版本 0.2.0-preview.18</span>'), 'reason: ver_tip_no_label_unchanged ' + JSON.stringify(lb)); }
+  S.version = { version: '0.2.0-preview.18', local_label: '<b>' + 'x'.repeat(40) }; { const x = F.brandHtml(); ok(!x.includes('<b>') && x.includes('>目前版本 0.2.0-preview.18 · &#60;b&#62;' + 'x'.repeat(21) + '</span>'), 'reason: ver_tip_label_escaped_and_cut ' + x); }
+  S.version = { version: '', local_label: 'pv19-r1' }; ok(!F.brandHtml().includes('pv19-r1'), 'reason: ver_tip_label_needs_a_version');
+  S.version = { version: 'x'.repeat(41) };
   // 畫格:(先等)→ AIB → AI Basic → AI Best → 完整名稱 → AIB 停一下才收;每一步只多或少一個字;節奏照 Andy「太快,再慢一點」
   for (const l of ['zh-TW', 'en', 'ja', 'ko']) { lang = l; const fr = F.brandFrames(F.brandWords()), holds = fr.filter((x) => x.ms === 2350).map((x) => x.t), total = fr.reduce((n2, x) => n2 + x.ms, 0);
     ok(fr[0].t === null && fr[0].ms === 1500 && fr[fr.length - 1].t === 'AIB' && fr[fr.length - 1].ms === 1000 && JSON.stringify(holds) === JSON.stringify(['AI Basic', 'AI Best', W[l]]), 'reason: brand_frames_order ' + l + ' ' + holds.join('|'));
@@ -4637,6 +4643,10 @@ lateChecks.push((async () => {
   u.S.upd = { info: Object.assign({}, INFO, { url: 'https://evil.example/aib' }) }; ok(u.F.updNew().url === '', 'reason: upd_url_only_our_release_page');
   u.S.upd = { info: INFO }; const h = u.F.brandHtml();
   ok(h.startsWith('<div class="brandt big hasnew" role="group" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12 · 有新版本 0.2.0-preview.13">') && h.includes('<i class="bnew" aria-hidden="true"></i>') && h.includes('<span>0.2.0-preview.12</span><i aria-hidden="true">→</i><b>0.2.0-preview.13</b>') && h.includes('發版日期 2026-12-01') && h.includes('data-updopen="1">升級</button>') && !h.includes('class="tip"'), 'reason: upd_brand_card ' + h);
+  // pv19 本機候選標籤(Andy 18:0x「hover 左上 AIB 只看到 preview.18」):升級卡與視窗的「目前」也帶標籤
+  { const l = mk({ upd: { info: INFO } }); l.S.version.local_label = 'pv19-r1'; const x = l.F.brandHtml(); l.F.updOpen(); const d = l.F.updDlgHtml();
+    ok(x.includes('aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12 · pv19-r1 · 有新版本 0.2.0-preview.13">') && x.includes('<span>0.2.0-preview.12 · pv19-r1</span><i aria-hidden="true">→</i><b>0.2.0-preview.13</b>') && d.includes('<b>0.2.0-preview.12 · pv19-r1</b>'), 'reason: upd_card_local_label ' + x);
+    const n = mk({ upd: { info: INFO } }); n.F.updOpen(); ok(!n.F.brandHtml().includes(' · pv') && n.F.updDlgHtml().includes('<b>0.2.0-preview.12</b>'), 'reason: upd_card_no_label_unchanged'); }
   // 看過就收(Andy 挑丙):點字框 / 開視窗算看過,停上去不算;只告訴 aibd 一次;更新的版本號再亮;aibd 記得的照它
   { const q = mk({ upd: { info: INFO }, acts: ['update_seen'] }); q.reply.update_seen = {}; const brandEl = { cls: [], classList: { add: (c) => brandEl.cls.push(c) } };
     q.box.document = { querySelector: (s) => (s === '.brandt.hasnew' ? brandEl : null) };
