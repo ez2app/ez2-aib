@@ -2119,6 +2119,7 @@ mod tests {
             track: None,
             why: Some("兩個做法".into()),
             idea: None,
+            next: None,
             updated_at: at.into(),
         }
     }
