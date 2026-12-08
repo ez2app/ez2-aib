@@ -4,9 +4,12 @@
 //! checks who asked, how often, and waits for the child on its own timer (ADR 0005); this
 //! module only asks the permission, starts the program and reads its file back.
 //!
-//! macOS never asks for the permission itself (no `CGRequestScreenCaptureAccess`: the system
-//! window would block a request): without it the answer is [`CaptureError::PermissionNeeded`]
-//! and the person allows aibd in System Settings (a red line; AI never clicks it).
+//! Taking a picture never asks for the permission: without it the answer is
+//! [`CaptureError::PermissionNeeded`]. Asking is a separate call, [`ask_and_open_settings`]
+//! (5b560 12-09, the owner: 「按一下就自動跳出 Mac 設定」): `CGRequestScreenCaptureAccess` (the system's
+//! own window; it also puts aibd in the Screen Recording list) and then the Screen Recording pane
+//! by its fixed address ([`SCREEN_RECORDING_PANE`]). Only a person pressing the page's
+//! 「打開螢幕錄製設定」 reaches it; the person ticks AIB there (a red line; AI never clicks it).
 //!
 //! The file: `screencapture` writes `<dir>/<fresh name>` in the folder the caller names, which
 //! must be aibd's own folder, mode 0700 ([`private_dir`] checks it): never /tmp, never the media
@@ -193,6 +196,17 @@ impl Drop for Started {
     }
 }
 
+/// The Screen Recording pane of System Settings: a fixed address, nothing from outside in it.
+pub const SCREEN_RECORDING_PANE: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
+
+/// The person pressed 「打開螢幕錄製設定」: ask the system (its own window; aibd lands in the
+/// Screen Recording list) and open [`SCREEN_RECORDING_PANE`]. `Ok(true)`: already allowed, the
+/// pane is not opened. Never called by taking a picture or by anything that runs on its own.
+pub fn ask_and_open_settings() -> Result<bool, CaptureError> {
+    imp::ask_and_open_settings()
+}
+
 /// Start the crosshair: the permission first, then the system's program writing a fresh name
 /// in `dir` (aibd's own 0700 folder, checked).
 pub fn start_select(dir: &Path) -> Result<Started, CaptureError> {
@@ -207,6 +221,34 @@ mod imp {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGPreflightScreenCaptureAccess() -> bool;
+        fn CGRequestScreenCaptureAccess() -> bool;
+    }
+
+    /// The system's own opener for the settings address; never looked up on PATH.
+    const OPEN: &str = "/usr/bin/open";
+
+    pub fn ask_and_open_settings() -> Result<bool, CaptureError> {
+        // SAFETY: a documented CoreGraphics call with no arguments; it shows the system's own
+        // window (once per program) and puts this program in the Screen Recording list.
+        if unsafe { CGRequestScreenCaptureAccess() } {
+            return Ok(true);
+        }
+        let mut open = std::process::Command::new(OPEN);
+        open.arg(super::SCREEN_RECORDING_PANE).env_clear();
+        if let Some(home) = std::env::var_os("HOME") {
+            open.env("HOME", home);
+        }
+        let st = open
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map_err(|e| CaptureError::Failed(e.to_string()))?;
+        if st.success() {
+            Ok(false)
+        } else {
+            Err(CaptureError::Failed(format!("open: {st}")))
+        }
     }
 
     /// The system's own screenshot program; never looked up on PATH.
@@ -248,6 +290,10 @@ mod imp {
 
     pub fn allowed() -> bool {
         false
+    }
+
+    pub fn ask_and_open_settings() -> Result<bool, CaptureError> {
+        Err(CaptureError::Unsupported)
     }
 
     pub fn start_select(_dir: &Path) -> Result<Started, CaptureError> {
@@ -370,5 +416,35 @@ mod tests {
         b[12] = b'X';
         assert_eq!(png_size(&b), None);
         assert_eq!(png_size(&PNG_MAGIC), None);
+    }
+
+    /// The system's request is made in one place: the 「打開螢幕錄製設定」 call, which opens the
+    /// pane by its fixed address. Taking a picture only reads the permission.
+    #[test]
+    fn only_asking_for_the_settings_calls_the_system_request() {
+        let me = include_str!("capture.rs");
+        let call = ["unsafe { CGRequest", "ScreenCaptureAccess() }"].concat();
+        assert_eq!(
+            me.matches(&call).count(),
+            1,
+            "reason: request_called_elsewhere"
+        );
+        let at = me.find(&call).unwrap();
+        let f = me
+            .find("    pub fn ask_and_open_settings() -> Result<bool, CaptureError> {\n        // SAFETY")
+            .unwrap();
+        let end = me[f + 1..]
+            .find("\n    pub fn ")
+            .map_or(me.len(), |i| f + 1 + i);
+        assert!(at > f && at < end, "reason: request_outside_the_press");
+        assert_eq!(
+            SCREEN_RECORDING_PANE,
+            [
+                "x-apple.systempreferences:",
+                "com.apple.preference.security?Privacy_ScreenCapture"
+            ]
+            .concat(),
+            "reason: pane_address"
+        );
     }
 }

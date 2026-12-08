@@ -16,6 +16,16 @@
 //!   started in any 60 s (Esc and the limit count; a refusal before the start does not).
 //!
 //! The temporary file is in aibd's own 0700 `capture` folder, never /tmp or `media`.
+//!
+//! [`PERMISSION_OPEN`] (5b560 12-09, the owner: 「按一下就自動跳出 Mac 設定」): the page's
+//! 「打開螢幕錄製設定」 button, built-in page in this pairing only, macOS only. Pressed, aibd asks the
+//! system once (`CGRequestScreenCaptureAccess`: the system's own window, and aibd lands in the
+//! Screen Recording list) and opens the Screen Recording pane by its fixed address
+//! ([`aib_sys::capture::ask_and_open_settings`]); the person ticks AIB there. Nothing else calls
+//! it: taking a picture without the permission is still only `screen_permission_needed`.
+//! - 200 `{result: "settings_opened", allowed}`: `allowed: true` = already allowed (no pane).
+//! - 501 `not_supported`; 409 `capture_busy` / 429 `capture_rate` (its own gate); 500 `open_failed`.
+//! - [`DENY_ENV`] set: answered `allowed: false` without asking the system (test machines).
 //! Not verified without a person (unverified_interactive): the crosshair, Esc and its exit
 //! code; the tests here use a fake for the program.
 
@@ -36,6 +46,8 @@ use crate::guard::request_id;
 
 /// The act.
 pub const KIND: &str = "screen_capture";
+/// The act behind the page's 「打開螢幕錄製設定」.
+pub const PERMISSION_OPEN: &str = "screen_permission_open";
 /// Crosshairs started in any [`WINDOW`].
 pub const PER_MINUTE: usize = 6;
 pub const WINDOW: Duration = Duration::from_secs(60);
@@ -128,6 +140,73 @@ impl Default for Gate {
 }
 
 static GATE: Gate = Gate::new();
+/// Its own gate for [`PERMISSION_OPEN`]: one at a time, at most [`PER_MINUTE`] a minute.
+static OPEN_GATE: Gate = Gate::new();
+
+/// One press of 「打開螢幕錄製設定」, after the page check: the platform, the gate, then `ask`
+/// (the system; a fake in tests). `Ok(true)`: already allowed.
+pub fn open_settings(
+    gate: &Gate,
+    here: bool,
+    ask: impl FnOnce() -> Result<bool, ()>,
+) -> Result<bool, &'static str> {
+    if !here {
+        return Err("not_supported");
+    }
+    let busy = gate.admit(Instant::now())?;
+    let got = ask();
+    drop(busy);
+    got.map_err(|()| "open_failed")
+}
+
+/// [`PERMISSION_OPEN`] (the caller has checked it is the built-in page in this pairing).
+pub async fn permission_open_act(_st: AppState, body: Value) -> Response {
+    let only = body
+        .as_object()
+        .is_some_and(|o| o.keys().all(|k| k == "type"));
+    if !only {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "body must be {type}",
+        );
+    }
+    let here = listed_here();
+    let got = tokio::task::spawn_blocking(move || {
+        let test = denied_by_test(|k| std::env::var(k).ok());
+        open_settings(&OPEN_GATE, here, || {
+            if test {
+                return Ok(false);
+            }
+            aib_sys::capture::ask_and_open_settings().map_err(|_| ())
+        })
+    })
+    .await
+    .unwrap_or(Err("internal"));
+    match got {
+        Ok(allowed) => (
+            StatusCode::OK,
+            Json(json!({"result": "settings_opened", "allowed": allowed})),
+        )
+            .into_response(),
+        Err("not_supported") => refuse(
+            StatusCode::NOT_IMPLEMENTED,
+            "not_supported",
+            "the Screen Recording setting is macOS only here",
+        ),
+        Err("capture_busy") => refuse(StatusCode::CONFLICT, "capture_busy", "one at a time"),
+        Err("capture_rate") => refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "capture_rate",
+            "at most 6 a minute",
+        ),
+        Err(_) => refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "open_failed",
+            "System Settings did not open",
+        ),
+    }
+}
 
 fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
     (
@@ -473,5 +552,84 @@ mod tests {
         assert!(!denied_by_test(
             |k| (k == "AIBD_TEST_SCREEN_DENYX").then(|| "1".to_owned())
         ));
+    }
+
+    #[test]
+    fn the_settings_open_only_on_a_press_on_macos_and_through_its_gate() {
+        let g = Gate::new();
+        let mut asked = 0;
+        let r = open_settings(&g, false, || {
+            asked += 1;
+            Ok(false)
+        });
+        assert_eq!(r, Err("not_supported"));
+        assert_eq!(asked, 0, "reason: asked_off_macos");
+        let r = open_settings(&g, true, || {
+            asked += 1;
+            Ok(false)
+        });
+        assert_eq!(r, Ok(false), "reason: not_opened");
+        let r = open_settings(&g, true, || {
+            asked += 1;
+            Ok(true)
+        });
+        assert_eq!(r, Ok(true), "reason: already_allowed_lost");
+        assert_eq!(open_settings(&g, true, || Err(())), Err("open_failed"));
+        assert_eq!(asked, 2);
+        for _ in 0..3 {
+            let _ = open_settings(&g, true, || Ok(false));
+        }
+        let r = open_settings(&g, true, || {
+            asked += 1;
+            Ok(false)
+        });
+        assert_eq!(r, Err("capture_rate"), "reason: no_rate");
+        assert_eq!(asked, 2, "reason: asked_past_the_rate");
+    }
+
+    fn rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                rs_files(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+
+    /// The system is asked only by the 「打開螢幕錄製設定」 act: one call in aibd, inside
+    /// `permission_open_act` (never on a picture, never on its own).
+    #[test]
+    fn only_the_settings_press_asks_the_system() {
+        let name = ["ask_and_open", "_settings("].concat();
+        let mut files = Vec::new();
+        rs_files(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let mut hits = Vec::new();
+        for f in &files {
+            let n = std::fs::read_to_string(f)
+                .unwrap_or_default()
+                .matches(&name)
+                .count();
+            if n > 0 {
+                let short = f.file_name().unwrap().to_string_lossy().into_owned();
+                hits.push((short, n));
+            }
+        }
+        assert_eq!(
+            hits,
+            vec![("screen_capture.rs".to_owned(), 1)],
+            "reason: asked_elsewhere"
+        );
+        let me = include_str!("screen_capture.rs");
+        let at = me.find(&name).unwrap();
+        let open_fn = me.find("pub async fn permission_open_act(").unwrap();
+        let next = me[open_fn + 1..]
+            .find("\npub ")
+            .map_or(me.len(), |i| open_fn + 1 + i);
+        assert!(at > open_fn && at < next, "reason: asked_outside_the_press");
     }
 }

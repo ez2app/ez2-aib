@@ -420,13 +420,18 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   // aeb5c #972 M1:選好直接變縮圖放進 CT.att(不開標註窗、不 media_put);滿 4 張不截、不放;回的不是 PNG base64 不放
   {
     const a = ws.indexOf('  async function ctShot() {'), b = ws.indexOf('  function ctFile() {');
+    ok(ws.indexOf('  async function ctPermOpen() {') > a && ws.indexOf('  async function ctPermOpen() {') < b, 'reason: permopen_moved');
+    // 開頁、截圖、整頁重畫都不會自己叫:screen_permission_open 只出現在 ctPermOpen 裡一次;按鈕接到 ctPermOpen
+    { const n = ws.split("act('screen_permission_open'").length - 1, at = ws.indexOf("act('screen_permission_open'"), f = ws.indexOf('  async function ctPermOpen() {'), g = ws.indexOf('  function ctFile() {');
+      ok(n === 1 && at > f && at < g, 'reason: permopen_called_elsewhere ' + n);
+      ok(ws.includes("if (k === 'permopen') return ctPermOpen();") && ws.includes('${CT.perm ? \'<div class="ctn ctperm"><button type="button" class="ctb" data-ct="permopen">打開螢幕錄製設定</button>'), 'reason: permopen_button'); }
     ok(a > 0 && b > a, 'reason: ctshot_moved');
     const run = async (reply, att, txt) => {
       const box = { calls: [], opened: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
       vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message);\n' +
         'const b64Blob = (d, m) => ({ d, m }); const annOpen = (blob, shot) => opened.push([blob, shot]); const ctAttThumb = async (src) => "T:" + src.length;\n' +
         'const act = async (t, f) => { calls.push(t); const r = reply(t); if (r && r.throwCode) { const e = new Error("x"); e.code = r.throwCode; throw e; } return r; };\n' +
-        ws.slice(a, b) + '\nthis.go = ctShot;', box);
+        ws.slice(a, b) + '\nthis.go = ctShot; this.perm = ctPermOpen;', box);
       await box.go();
       return box;
     };
@@ -456,7 +461,14 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const busy = await run(() => ({ throwCode: 'capture_busy' }));
     ok(/上一張還在選/.test(busy.CT.note) && busy.opened.length === 0 && busy.CT.att.length === 0, 'reason: busy_word ' + busy.CT.note);
     const perm = await run(() => ({ throwCode: 'screen_permission_needed' }));
-    ok(/螢幕錄製/.test(perm.CT.note), 'reason: perm_word ' + perm.CT.note);
+    ok(/螢幕錄製/.test(perm.CT.note) && perm.CT.perm === true && perm.calls.join() === 'screen_capture', 'reason: perm_word ' + perm.CT.note + ' ' + perm.CT.perm + ' ' + perm.calls);
+    // 5b560 12-09:「打開螢幕錄製設定」只在人按下時叫 screen_permission_open;叫了按鈕就收
+    const po = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : null)); po.CT.perm = true; await po.perm();
+    ok(po.calls.join() === 'screen_capture,screen_permission_open' && po.CT.perm === false && /把 AIB 打勾,再按一次 📸/.test(po.CT.note), 'reason: permopen_not_opened ' + po.calls + ' ' + po.CT.note);
+    const pa = await run(() => ({ result: 'settings_opened', allowed: true })); await pa.perm();
+    ok(/已經可以錄製螢幕/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note);
+    const pf = await run(() => ({ throwCode: 'open_failed' })); await pf.perm();
+    ok(/設定沒打開/.test(pf.CT.note) && pf.CT.perm === false, 'reason: permopen_fail_word ' + pf.CT.note);
     })());
   }
 }
