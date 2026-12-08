@@ -19,8 +19,8 @@ pa '    crate::nodes::SET,' \
 pa '    crate::seat_send::RESUME,' \
    '    crate::seat_send::RESUME, "no_such_act", // knife' \
    every_page_act_arm_is_listed
-# PA3 the version body gives some other list than PAGE_ACTS
-pw '            "acts": crate::seat_input::PAGE_ACTS,' \
+# PA3 the version body gives some other list than PAGE_ACTS (as listed here: page_acts())
+pw '            "acts": crate::seat_input::page_acts(),' \
    '            "acts": [crate::seat_input::KIND], // knife' \
    version_names_what_opens_and_what_a_page_types_into
 # HO1–HO4 (1a93b 11-20, GAP-web-backend §6): a seat says its handoff note is written

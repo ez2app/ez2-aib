@@ -29,6 +29,16 @@ pub const MAX_TEXT: usize = 32 * 1024;
 /// The only act kind of this version.
 pub const KIND: &str = "seat_input";
 
+/// [`PAGE_ACTS`] as this aibd lists them in its version: `screen_capture` on macOS only, so a
+/// Windows page keeps getDisplayMedia (5b560 12-08).
+pub fn page_acts() -> Vec<&'static str> {
+    PAGE_ACTS
+        .iter()
+        .copied()
+        .filter(|a| *a != crate::screen_capture::KIND || crate::screen_capture::listed_here())
+        .collect()
+}
+
 /// 1a93b GAP-web-backend §8 (519d0 11-20 22:34): every `type` a confirmed page may send to
 /// `POST /api/v1/act`, so `GET /api/v1/version` can list them and the page knows which buttons
 /// to show before a press comes back `unknown_act_type`. A listed act may still refuse (a switch
@@ -71,6 +81,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_move::UNMOVE,
     crate::media::PUT,
     crate::media::TEXT_PUT,
+    crate::screen_capture::KIND,
     crate::handoff_latest::KIND,
     crate::update_check::KIND,
     crate::update_check::COMPARE,
@@ -1568,6 +1579,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             } else {
                 crate::media::text_put_act(st, body).await
             };
+        }
+        // 5b560 12-08 (📸 先出十字框): the system crosshair, from the built-in page in this
+        // pairing only (a seat token never reaches this match)
+        Some(crate::screen_capture::KIND) => {
+            let user_page_takes_none = held_as_user_page(&page).await;
+            if user_page_takes_none || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the screen is captured for the built-in page in this pairing only",
+                );
+            }
+            return crate::screen_capture::act(st, body).await;
         }
         // 誰能標急 (OPINION-role-rank-a9136-1121 r2; 5d33a PREREAD-inboxaibd F r2): ranks are
         // set and read from the built-in page in this pairing only; every change asks the
