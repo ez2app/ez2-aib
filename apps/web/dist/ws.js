@@ -1095,7 +1095,7 @@
   };
   const ntW = (k) => (NT_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NT_W['zh-TW'])[k];
   const ntWs = (k, who) => ntW(k).replace('{s}', who);
-  const NT = { items: [], wait: [], gone: [], log: [], seq: 0, timer: 0, last: 0 };
+  const NT = { items: [], wait: [], gone: [], log: [], seq: 0, q: 0, timer: 0, last: 0 };
   const NT_MAX = 3;
   const NT_AUTO = 15000; // 席的下一步:倒數 15 秒後 AIB 自己送(5b560 12-08 定)
   const ntDur = (t) => Math.min(12, Math.max(6, 6 + Math.floor(Math.max(0, t.length - 20) / 20))) * 1000;
@@ -1104,9 +1104,11 @@
     if (o.log !== false) { NT.log.unshift({ key: 'nt:' + (++NT.seq), kind: o.kind || '', title, text, seat: o.seat || '', t: new Date().toISOString() }); NT.log.length = Math.min(NT.log.length, 30); }
     const same = NT.items.concat(NT.wait).find((m) => m.title === title && m.text === text);
     if (same) { same.n += 1; same.left = same.total; ntPaint(); return same; }
-    const total = ntDur(title + text), m = { title, text, seat: o.seat || '', n: 1, total, left: total, id: String(o.id || ''), kind: o.kind || '' }; // id:同一筆在右上也有時用它一起收(定稿第 13 節)
+    const total = ntDur(title + text), m = { title, text, seat: o.seat || '', n: 1, total, left: total, id: String(o.id || ''), kind: o.kind || '', q: ++NT.q }; // id:同一筆在右上也有時用它一起收(定稿第 13 節)
     ntNextSet(m, o.next);
-    (NT.items.length < NT_MAX ? NT.items : NT.wait).push(m);
+    // 滿了:最舊那則(在倒數)留著、新的一定露出,原本最新的收進「還有 N 則」(5b560 12-08「最舊 + 最新各留一則,中間收」)
+    if (NT.items.length >= NT_MAX) ntPark(NT.items.pop());
+    NT.items.push(m);
     if (!NT.timer) { NT.last = Date.now(); NT.timer = setInterval(() => ntTick(Date.now()), 100); }
     ntPaint(); return m;
   }
@@ -1188,14 +1190,17 @@
   // 貼著輸入框時堆最高佔對話區七成:放不下就把最新的先收回「還有 N 則」(最舊那則照舊在倒數)
   function ntFit(box) {
     const tl = document.getElementById('tl'); if (!box.classList.contains('ab') || !tl) return false; let moved = false;
-    while (NT.items.length > 1 && box.offsetHeight > tl.clientHeight * 0.7) { const m = NT.items.pop(); if (m.el) { m.el.remove(); m.el = null; } NT.wait.unshift(m); moved = true; }
+    while (NT.items.length > 2 && box.offsetHeight > tl.clientHeight * 0.7) { ntPark(NT.items.splice(NT.items.length - 2, 1)[0]); moved = true; }
     return moved;
   }
+  // 收進 / 補回都照出現的先後(q)排:等候區最舊的先回來,補回的插在原位、不插到最新那則後面
+  const ntSortIn = (L, m) => { let i = L.length; while (i > 0 && (L[i - 1].q || 0) > (m.q || 0)) i--; L.splice(i, 0, m); };
+  function ntPark(m) { if (!m) return; if (m.el) { m.el.remove(); m.el = null; } ntSortIn(NT.wait, m); }
   function ntDropId(id) { if (!id) return; const w = NT.wait.findIndex((m) => m.id === id); if (w >= 0) NT.wait.splice(w, 1); const m = NT.items.find((x) => x.id === id); if (m) ntDrop(m); else ntPaint(); }
   function ntDrop(m) {
     const i = NT.items.indexOf(m); if (i < 0) return;
     NT.items.splice(i, 1); NT.gone.push(m);
-    while (NT.wait.length && NT.items.length < NT_MAX) NT.items.push(NT.wait.shift());
+    while (NT.wait.length && NT.items.length < NT_MAX) ntSortIn(NT.items, NT.wait.shift());
     if (!NT.items.length && NT.timer) { clearInterval(NT.timer); NT.timer = 0; }
     ntPaint();
   }
@@ -1284,12 +1289,21 @@
         m.el = w; if (box.classList.contains('ab')) box.appendChild(w); else box.insertBefore(w, more ? more.nextSibling : box.firstChild);
         if (!still && w.animate) w.animate([{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], box.classList.contains('ab') ? { duration: 250, easing: 'ease-out' } : { duration: 400, easing: 'cubic-bezier(.22,.8,.3,1)' }); // 貼輸入框:緩升約 0.25 秒(Andy 12-08);右下照舊
       }
+      ntOrder(box);
       if (NT.wait.length) { if (!more) { more = document.createElement('div'); more.className = 'nmore'; } more.textContent = ntW('more').replace('{n}', NT.wait.length); box.insertBefore(more, box.firstChild); }
       else if (more) more.remove();
     });
     if (box.childElementCount !== had) { if (!ntPlace(box)) box.classList.add('yield'); ntGuard(box, 420); }
     if (ntFit(box)) { more = box.querySelector('.nmore'); if (!more) { more = document.createElement('div'); more.className = 'nmore'; box.insertBefore(more, box.firstChild); } more.textContent = ntW('more').replace('{n}', NT.wait.length); ntPlace(box); }
     for (const m of NT.items) { ntFill(m); const e = m.el.querySelector('em'); e.hidden = m.n < 2; e.textContent = '×' + m.n; m.el.querySelector('s').hidden = m !== NT.items[0] || still; ntBar(m); }
+  }
+  // 卡的 DOM 順序跟 NT.items 一致(右下新卡一律插最前,補回的才要排)(貼輸入框:舊在上、新在下;右下:新在上);只在順序不對時才搬,不打斷正在進出的動畫
+  function ntOrder(box) {
+    const ab = box.classList.contains('ab'), want = (ab ? NT.items : NT.items.slice().reverse()).map((m) => m.el).filter(Boolean), set = new Set(want);
+    const now = Array.from(box.children).filter((e) => set.has(e));
+    if (now.length === want.length && now.every((e, i) => e === want[i])) return;
+    let a = now.length ? now[0].previousSibling : null; // 從第一張在場的卡原位排起:上面正在退場的卡不會被擠到最下面
+    for (const e of want) { box.insertBefore(e, a ? a.nextSibling : box.firstChild); a = e; }
   }
   function ntVersion(v, sum, again) { ntPush({ kind: 'update', title: ntW('updated') + ' ' + String(v).slice(0, 9), text: sum || ntW('noSum'), log: !again }); if (!again && typeof renderSoft === 'function') setTimeout(renderSoft, 0); }
   // 席開好 / 做完:比前後兩次讀到的;第一次只記底。停掉、要本人決定的都不算做完

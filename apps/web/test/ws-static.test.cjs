@@ -1043,8 +1043,22 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     c.run(13000); ok(X.NT.items.length === 0 && c.cleared === 7 && X.NT.timer === 0, 'reason: nt_timer_left_running'); }
   { const c = mk(), X = c.X;
     for (let i = 1; i <= 7; i++) X.ntPush({ title: 't' + i, text: '' });
-    ok(X.NT_MAX === 3 && names(X.NT.items) === 't1,t2,t3' && names(X.NT.wait) === 't4,t5,t6,t7', 'reason: nt_more_than_three ' + names(X.NT.items)); // Andy 12-08:最多 3 則
-    X.ntDrop(X.NT.items[1]); ok(names(X.NT.items) === 't1,t3,t4' && names(X.NT.wait) === 't5,t6,t7', 'reason: nt_wait_not_refilled_in_order ' + names(X.NT.items)); }
+    ok(X.NT_MAX === 3 && names(X.NT.items) === 't1,t2,t7' && names(X.NT.wait) === 't3,t4,t5,t6', 'reason: nt_more_than_three ' + names(X.NT.items) + ' / ' + names(X.NT.wait)); // Andy 12-08:最多 3 則;5b560 12-08:最舊 + 最新一定露出,中間收
+    X.ntDrop(X.NT.items[1]); ok(names(X.NT.items) === 't1,t3,t7' && names(X.NT.wait) === 't4,t5,t6', 'reason: nt_wait_not_refilled_in_order ' + names(X.NT.items));
+    X.ntDrop(X.NT.items[0]); ok(names(X.NT.items) === 't3,t4,t7' && names(X.NT.wait) === 't5,t6' && X.NT.items[0].left === X.NT.items[0].total, 'reason: nt_oldest_gone_refill ' + names(X.NT.items)); }
+  // 貼輸入框、七成放不下:從倒數第二則開始收,最舊(倒數中)與最新一定留著(5b560 12-08)
+  { const c = mk(); const F = vm.runInContext('({ ntFit, NT })', c); for (let i = 1; i <= 3; i++) c.X.ntPush({ title: 'f' + i, text: '' });
+    let h = 300; const box = { classList: { contains: (k) => k === 'ab' }, get offsetHeight() { return F.NT.items.length * h; } }; c.document.getElementById = (id) => (id === 'tl' ? { clientHeight: 280 } : box);
+    ok(F.ntFit(box) === true && names(F.NT.items) === 'f1,f3' && names(F.NT.wait) === 'f2', 'reason: nt_fit_drops_newest_or_oldest ' + names(F.NT.items));
+    h = 50; c.X.ntPush({ title: 'f4', text: '' }); ok(names(F.NT.items) === 'f1,f3,f4' && F.ntFit(box) === false, 'reason: nt_fit_newest_hidden ' + names(F.NT.items)); }
+  // 補回的插在原位:DOM 順序跟 NT.items 一樣(貼輸入框舊在上;右下新在上);順序對就不搬
+  { const c = mk(); const O = vm.runInContext('({ ntOrder, NT })', c), el = (n) => ({ n, parentNode: null, get nextSibling() { const k = kids.indexOf(this); return k >= 0 ? kids[k + 1] || null : null; }, get previousSibling() { const k = kids.indexOf(this); return k > 0 ? kids[k - 1] : null; } });
+    let kids = [], moves = 0, ab = true; const box = { classList: { contains: () => ab }, get children() { return kids; }, get firstChild() { return kids[0] || null; }, insertBefore: (e, r) => { moves++; kids = kids.filter((x) => x !== e); const k = r ? kids.indexOf(r) : kids.length; kids.splice(k < 0 ? kids.length : k, 0, e); e.parentNode = box; } };
+    const [a1, a3, a7, more, gone] = [el('t1'), el('t3'), el('t7'), el('more'), el('gone')]; kids = [more, gone, a1, a7, a3]; for (const e of kids) e.parentNode = box;
+    O.NT.items = [{ el: a1, q: 1 }, { el: a3, q: 3 }, { el: a7, q: 7 }]; O.ntOrder(box);
+    ok(kids.map((e) => e.n).join() === 'more,gone,t1,t3,t7', 'reason: nt_order_dom_ab ' + kids.map((e) => e.n).join()); // 退場中的卡(gone)留在原位
+    moves = 0; O.ntOrder(box); ok(moves === 0, 'reason: nt_order_moves_when_right');
+    ab = false; O.ntOrder(box); ok(kids.map((e) => e.n).join() === 'more,gone,t7,t3,t1', 'reason: nt_order_dom_corner ' + kids.map((e) => e.n).join()); }
   // 下一步自動送(Andy 12-08「不是所有的問題都丟給用戶」):倒數 15 秒到 0 才送 seat_next_send;背景照倒數;同席同一句只送一次;
   // 過時(又在忙 / 等決定 / 下一步換了)不送;沒這個 act 只告知;送失敗放開鎖;雜湊用 aibd 原文、卡與鎖用修剪後的
   lateChecks.push((async () => {
@@ -1080,7 +1094,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       c.now.s1 = { state: 'busy', next: '做 X' }; X.ntNextFill(); ok(!m.next, 'reason: nt_next_filled_while_busy');
       c.now.s1 = { state: 'reply', next: '做 X' }; X.ntNextFill(); ok(m.next === '做 X' && m.left === 15000 && X.NT.items.length === 1, 'reason: nt_next_late_not_filled ' + m.next);
       X.ntPush({ kind: 'open', seat: 's2', title: 'o', text: '' }); X.ntPush({ kind: 'host', title: 'h', text: '' }); X.ntPush({ kind: 'update', title: 'u', text: '' });
-      ok(X.NT.items.map(X.ntActKind).join() === 'openSeat,give,hostOpen' && X.ntActKind(X.NT.wait[0]) === '', 'reason: nt_action_kinds ' + X.NT.items.map(X.ntActKind).join()); }
+      ok(X.NT.items.map(X.ntActKind).join() === 'openSeat,give,' && X.ntActKind(X.NT.wait[0]) === 'hostOpen', 'reason: nt_action_kinds ' + X.NT.items.map(X.ntActKind).join()); }
     // ✕ 在自動送的卡上 = 取消這一步(記鎖 cancel);其他卡照舊只關
     ok(ws.includes("if (ntLive(m)) ntLockSet(m, 'cancel');") && ws.includes("m.el.querySelector('.ntx').setAttribute('aria-label', ntW(ntLive(m) ? 'cancel' : 'close'))"), 'reason: nt_next_cancel_not_wired');
     // 只送 next,不送 idea(idea 給人看)

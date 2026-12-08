@@ -51,6 +51,20 @@ k 'b.style.width = Math.round(r.width) + '\''px'\'';' 'b.style.width = '\'''\'';
 k '    if (ntAnchor(b)) return true;' ''
 # NX22 貼輸入框時不是 0.25 秒緩升
 k '{ duration: 250, easing: '\''ease-out'\'' }' '{ duration: 400, easing: '\''ease-out'\'' }'
+# NX23 滿了把最舊(倒數中)那則收掉,不是收原本最新的
+k 'if (NT.items.length >= NT_MAX) ntPark(NT.items.pop());' 'if (NT.items.length >= NT_MAX) ntPark(NT.items.shift());'
+# NX24 七成放不下時把最新的收掉
+k 'ntPark(NT.items.splice(NT.items.length - 2, 1)[0]);' 'ntPark(NT.items.pop());'
+# NX25 七成放不下時收到只剩一則
+k 'while (NT.items.length > 2 && box.offsetHeight' 'while (NT.items.length > 1 && box.offsetHeight'
+# NX26 補回的接到最新那則後面(不照先後)
+k 'while (i > 0 && (L[i - 1].q || 0) > (m.q || 0)) i--;' 'void 0;'
+# NX27 DOM 順序不跟著排
+k '    for (const e of want) { box.insertBefore(e, a ? a.nextSibling : box.firstChild); a = e; }' ''
+# NX28 順序對也一直搬(打斷動畫)
+k 'if (now.length === want.length && now.every((e, i) => e === want[i])) return;' ''
+# NX29 重排從「還有 N 則」後面開始(正在退場的卡被擠到最下面)
+k '    let a = now.length ? now[0].previousSibling : null;' '    let a = null;'
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nstnext-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

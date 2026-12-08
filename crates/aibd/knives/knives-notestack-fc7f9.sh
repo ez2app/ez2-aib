@@ -21,7 +21,7 @@ k 'yields = !!(typeof FPC === '\''object'\'' && FPC && FPC.cur) ||' 'yields = fa
 # NS5 超過 3 則照放(Andy 12-08 改 3)
 k 'const NT_MAX = 3;' 'const NT_MAX = 9;'
 # NS6 補位插到最舊那頭
-k 'NT.items.push(NT.wait.shift());' 'NT.items.unshift(NT.wait.shift());'
+k 'ntSortIn(NT.items, NT.wait.shift());' 'NT.items.unshift(NT.wait.shift());'
 # NS7 背景分頁照倒數(下一步自動送的卡除外,39ac5 12-08)
 k 'if (yields || (document.hidden && !ntLive(NT.items[0])) ||' 'if (yields ||'
 # NS8 滑鼠停著照倒數
