@@ -2699,8 +2699,8 @@ mod tests {
             ),
             (
                 crate::ez2_host::OP_ADD,
-                r#"{"code":"a761b1f2","customer":"jiangneng","role":"owner","expires_at":1795000000,"ca_fingerprint":"SHA256:v3oVkJa5zNWqDIvY6IJucwMU4Aeccdd5oQ2yGcf2xkQ"}"#,
-                "加入一台 Ez2 主機(只能看狀態、容器狀態、用量;不能改東西):客戶 jiangneng 的 Ez2 主機 #a761b1f2,角色 owner,憑證到 2026-11-18 11:06(UTC)為止,簽發 CA SHA256:v3oVkJa5zNWqDIvY6IJucwMU4Aeccdd5oQ2yGcf2xkQ",
+                r#"{"code":"a761b1f2","customer":"acmetrade","role":"owner","expires_at":1795000000,"ca_fingerprint":"SHA256:v3oVkJa5zNWqDIvY6IJucwMU4Aeccdd5oQ2yGcf2xkQ"}"#,
+                "加入一台 Ez2 主機(只能看狀態、容器狀態、用量;不能改東西):客戶 acmetrade 的 Ez2 主機 #a761b1f2,角色 owner,憑證到 2026-11-18 11:06(UTC)為止,簽發 CA SHA256:v3oVkJa5zNWqDIvY6IJucwMU4Aeccdd5oQ2yGcf2xkQ",
             ),
             (
                 crate::site_register::OP,

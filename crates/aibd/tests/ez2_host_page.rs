@@ -35,7 +35,7 @@ impl aibd::owner_ok::WindowGate for Open {
 const MINE: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEV+PisvFnustWmiXZdV2zd9U7vif8Mg1v6xiTNaOQWZ aib-ez2host";
 const MINE_FP: &str = "SHA256:XFKoVwZTeBxbkNeMxsKNcHZceVPRcTXaovPEXjQDPjg";
-/// `ssh-keygen -s <throwaway CA> -I ez2s-00112233445566aa-it -n ez2:jiangneng:owner
+/// `ssh-keygen -s <throwaway CA> -I ez2s-00112233445566aa-it -n ez2:acmetrade:owner
 /// -V 20261101:20361101 -O clear` over MINE (the CA was deleted after signing).
 const CODE: &str = "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAILG6IWzcLZaaWWA63CJXBEdNnRLhqQCWZRbrgWAuO5AQAAAAIEV+PisvFnustWmiXZdV2zd9U7vif8Mg1v6xiTNaOQWZAAAAAAAAAAAAAAABAAAAGGV6MnMtMDAxMTIyMzM0NDU1NjZhYS1pdAAAABcAAAATZXoyOmppYW5nbmVuZzpvd25lcgAAAABq5hCAAAAAAH22CAAAAAAAAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIAnS7wp74J7eOrTPVK5bTKi2nR0K1YE9x95xeDxcbcFgAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEAIwmsJJZbTUctdQUp5d/lODdyriN6XZFnvjFxp8cGu/M4CcvtpTh7Se1FE/+me6QnBrlJzzjZVwOvypFzDtN0P ez2-test";
 const HOSTKEY: &str =
@@ -128,11 +128,11 @@ async fn a_test_code_becomes_a_card_only_with_the_owners_fingerprint() {
     )
     .await;
     assert_eq!(r.code, 200, "{}", r.body);
-    let card = json!({"id": "z_00112233445566aa", "kind": "ez2", "code": "00112233", "customer": "jiangneng", "role": "owner", "expires_at": 2_109_081_600u64, "state": "no_endpoint"});
+    let card = json!({"id": "z_00112233445566aa", "kind": "ez2", "code": "00112233", "customer": "acmetrade", "role": "owner", "expires_at": 2_109_081_600u64, "state": "no_endpoint"});
     assert_eq!(r.json["host"], card, "reason: card_fields");
     let r = act(&d, &cred, json!({"type": "ez2_host_list"})).await;
     // H6 甲 (7db6f39259): the list also carries the card's group; no plan answer read yet here
-    let card = json!({"group": {"key": "jiangneng", "name": null, "name_state": "unread"}, "id": "z_00112233445566aa", "kind": "ez2", "code": "00112233", "customer": "jiangneng", "role": "owner", "expires_at": 2_109_081_600u64, "state": "no_endpoint"});
+    let card = json!({"group": {"key": "acmetrade", "name": null, "name_state": "unread"}, "id": "z_00112233445566aa", "kind": "ez2", "code": "00112233", "customer": "acmetrade", "role": "owner", "expires_at": 2_109_081_600u64, "state": "no_endpoint"});
     assert_eq!(r.json["hosts"], json!([card]), "reason: listed");
     // DECISION-council-ez2scope 0b: the page draws the card's buttons from aibd's table
     assert_eq!(

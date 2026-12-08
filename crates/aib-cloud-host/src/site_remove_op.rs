@@ -649,7 +649,7 @@ mod tests {
     }
 
     fn go(f: &mut Fake) -> Done {
-        remove(f, "jiangneng", &row(), "OP1", "2026-12-02T00:00:00Z")
+        remove(f, "acmetrade", &row(), "OP1", "2026-12-02T00:00:00Z")
     }
 
     #[test]
@@ -670,7 +670,7 @@ mod tests {
                 "seopress_word",
                 "dns_off",
                 "destroy",
-                "unlist jiangneng abcdefgh",
+                "unlist acmetrade abcdefgh",
                 "records_off abcdefgh removed=\"2026-12-02T00:00:00Z\" op=\"OP1\" lic=[\"seopress\"]",
                 "unlock",
             ],

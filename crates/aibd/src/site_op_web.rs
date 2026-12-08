@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! G3 (CONTRACT-jiangneng-site-ops-216d5-1201; FLOW-andywin-owner-key-c2f0b-1201 G3): the
+//! G3 (CONTRACT-acmetrade-site-ops-216d5-1201; FLOW-andywin-owner-key-c2f0b-1201 G3): the
 //! built-in page's four site-operation acts on an Ez2 host card.
 //!
 //! - `ez2_site_create_plan {host_id, domain}` / `ez2_site_archive_plan {host_id, site_code}`:

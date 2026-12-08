@@ -1126,7 +1126,7 @@ fn is_site_op(command: &str) -> bool {
     .any(|p| command.starts_with(p))
 }
 
-/// The owner's site operations (CONTRACT-jiangneng-site-ops-216d5-1201): the tenant from the
+/// The owner's site operations (CONTRACT-acmetrade-site-ops-216d5-1201): the tenant from the
 /// host's `--customer`, the serial code from the accepted certificate; every refusal is the one
 /// refusal. Closed unless [`Place::ops`] is set and its root switch exists.
 fn site_op(
@@ -1919,7 +1919,7 @@ mod tests {
             std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "# 將能\nct abcd2345 101 s-abcd23 wabcd2345.example.com\nct qrst6723 137 s-qrst67 wqrst6723.example.com\n",
         )
         .unwrap();
@@ -1935,7 +1935,7 @@ mod tests {
             "ct ssss2222 150 s-ssss22 wssss2222.example.com\n",
         )
         .unwrap();
-        for f in ["jiangneng.list", "other.list"] {
+        for f in ["acmetrade.list", "other.list"] {
             std::fs::set_permissions(d.path().join(f), std::fs::Permissions::from_mode(0o644))
                 .unwrap();
         }
@@ -1944,7 +1944,7 @@ mod tests {
     }
 
     fn go(d: &Path, rule: TableRule, role: &str, cmd: Option<&str>, p: &dyn Pct) -> (String, u8) {
-        run("jiangneng", role, cmd, d, rule, p)
+        run("acmetrade", role, cmd, d, rule, p)
     }
 
     /// CONTRACT §43: the owner's site list says which sites may be archived; a viewer's does
@@ -1962,7 +1962,7 @@ mod tests {
             ..rule
         };
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 site12 blog.example.com\n",
         )
         .unwrap();
@@ -2058,7 +2058,7 @@ mod tests {
     fn the_owners_site_list_says_golive_only_for_a_site_waiting_for_dns() {
         let (d, rule) = tables();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 s-wait01 own.example waiting\n",
         )
         .unwrap();
@@ -2110,7 +2110,7 @@ mod tests {
     #[test]
     fn the_plan_answer_says_what_the_table_names() {
         let (d, rule) = tables();
-        let t = d.path().join("jiangneng.list");
+        let t = d.path().join("acmetrade.list");
         std::fs::write(
             &t,
             "# 將能\nct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan 320000000000\nterm 2027-11-30\nname pro\nmem 4294967296\ncpu 2000\nct qrst6723 137 s-qrst67 wqrst6723.example.com\n",
@@ -2168,7 +2168,7 @@ mod tests {
     fn site_ops_targets_only_lists_the_owners_public_codes() {
         let (d, rule) = tables();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 site12 blog.example.com\n",
         )
         .unwrap();
@@ -2209,7 +2209,7 @@ mod tests {
     fn site_ops_zones_refuses_without_a_trusted_policy_or_owner() {
         let (d, rule) = tables();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\n",
         )
         .unwrap();
@@ -2240,9 +2240,9 @@ mod tests {
         let base = d.path().parent().unwrap().to_path_buf();
         let zones = base.join("site-create-zones");
         std::fs::create_dir_all(&zones).unwrap();
-        std::fs::write(zones.join("jiangneng"), "sonar-inc.dev\n").unwrap();
+        std::fs::write(zones.join("acmetrade"), "sonar-inc.dev\n").unwrap();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\n",
         )
         .unwrap();
@@ -2289,7 +2289,7 @@ mod tests {
     fn the_sites_answer_names_each_main_domain_and_state() {
         let (d, rule) = tables();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 site12 blog.example.com\n",
         )
         .unwrap();
@@ -2594,7 +2594,7 @@ mod tests {
         let (d, rule) = tables();
         assert_eq!(
             check_tables(&d.path(), rule),
-            ("jiangneng ok\nother ok\n".into(), 0),
+            ("acmetrade ok\nother ok\n".into(), 0),
             "reason: all_ok"
         );
         std::fs::write(
@@ -2604,7 +2604,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             check_tables(&d.path(), rule),
-            ("jiangneng clash\nother bad\n".into(), 1),
+            ("acmetrade clash\nother bad\n".into(), 1),
             "reason: bad_not_named"
         );
         // a shared domain makes both clash
@@ -2614,13 +2614,13 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\n",
         )
         .unwrap();
         assert_eq!(
             check_tables(&d.path(), rule),
-            ("jiangneng clash\nother clash\n".into(), 1),
+            ("acmetrade clash\nother clash\n".into(), 1),
             "reason: shared_domain_ok"
         );
         std::fs::write(
@@ -2635,7 +2635,7 @@ mod tests {
         );
         assert_eq!(rc, 1);
         let empty = tables();
-        for f in ["jiangneng.list", "other.list"] {
+        for f in ["acmetrade.list", "other.list"] {
             std::fs::remove_file(empty.0.path().join(f)).unwrap();
         }
         assert_eq!(
@@ -2651,12 +2651,12 @@ mod tests {
     fn try_answers_from_fake_tables_without_the_host() {
         let (d, _) = tables();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\nterm 2028-11-11\n",
         )
         .unwrap();
         assert_eq!(
-            try_on(&d.path(), "jiangneng", "viewer", "plan"),
+            try_on(&d.path(), "acmetrade", "viewer", "plan"),
             (
                 "plan none\nterm 2028-11-11\nsites 1\nname none\nmem none\ncpu none\n".into(),
                 0
@@ -2664,17 +2664,17 @@ mod tests {
             "reason: try_plan"
         );
         assert_eq!(
-            try_on(&d.path(), "jiangneng", "viewer", "sites"),
+            try_on(&d.path(), "acmetrade", "viewer", "sites"),
             ("site shop.example.com unknown\n".into(), 0),
             "reason: try_sites"
         );
         assert_eq!(
-            try_on(&d.path(), "jiangneng", "viewer", "plan x"),
+            try_on(&d.path(), "acmetrade", "viewer", "plan x"),
             (format!("{REFUSED}\n"), 2),
             "reason: try_refuses_alike"
         );
         assert_eq!(
-            try_on(&d.path().join("nope"), "jiangneng", "viewer", "plan"),
+            try_on(&d.path().join("nope"), "acmetrade", "viewer", "plan"),
             (format!("{REFUSED}\n"), 2),
             "reason: try_no_dir"
         );
@@ -2749,8 +2749,8 @@ mod tests {
             "./other",
             "../stray",
             "../other",
-            "jiangneng/../other",
-            "JIANGNENG",
+            "acmetrade/../other",
+            "ACMETRADE",
             "",
             "-x",
             "nobody",
@@ -2778,7 +2778,7 @@ mod tests {
             r,
             "reason: owner_unchecked"
         );
-        let t = d.path().join("jiangneng.list");
+        let t = d.path().join("acmetrade.list");
         std::fs::set_permissions(&t, std::fs::Permissions::from_mode(0o666)).unwrap();
         assert_eq!(
             go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
@@ -3049,7 +3049,7 @@ mod tests {
         b.extend_from_slice(&serial.to_be_bytes());
         b.extend_from_slice(&1u32.to_be_bytes());
         put(&mut b, id.as_bytes());
-        put(&mut b, b"\0\0\0\x13ez2:jiangneng:owner");
+        put(&mut b, b"\0\0\0\x13ez2:acmetrade:owner");
         b.extend_from_slice(&[0, 0, 0, 0, 0x60, 0, 0, 0, 0, 0, 0, 0, 0x7f, 0, 0, 0]);
         put(&mut b, b"");
         put(&mut b, b"");
@@ -3195,7 +3195,7 @@ mod tests {
                 "site-plan push cdefghij plugin a 00",
                 "stage-push-apply {}",
             ] {
-                let (out, rc, audit) = site_op("jiangneng", role, c, serial, at, c.len());
+                let (out, rc, audit) = site_op("acmetrade", role, c, serial, at, c.len());
                 assert_eq!(
                     (out.as_str(), rc),
                     (r.as_str(), 2),
@@ -3284,7 +3284,7 @@ mod tests {
                 bind_new: true,
             },
         };
-        let run = |c: &str| site_op("jiangneng", "owner", c, Some(CODE), at, c.len());
+        let run = |c: &str| site_op("acmetrade", "owner", c, Some(CODE), at, c.len());
         let put = format!("site-push-put abcd2345 {sha} 3");
         assert_eq!(
             run(&put).0,
@@ -3412,7 +3412,7 @@ mod tests {
             true
         };
         let go = |c: Option<&Cert>, p: &dyn Pct, log: &mut dyn FnMut(&str) -> bool| {
-            serve("jiangneng", "owner", Some("status"), c, at, p, log)
+            serve("acmetrade", "owner", Some("status"), c, at, p, log)
         };
         assert_eq!(go(Some(&a), &Fake, &mut log).1, 0, "reason: first_login");
         assert_eq!(go(Some(&a), &Fake, &mut log).1, 0, "reason: same_key_again");
@@ -3515,7 +3515,7 @@ mod tests {
         let c = cert("ez2s-0123456789abcdef-a", 1);
         assert_eq!(
             serve(
-                "jiangneng",
+                "acmetrade",
                 "owner",
                 Some("status"),
                 Some(&c),
@@ -3700,7 +3700,7 @@ mod tests {
             true
         };
         let ok = serve(
-            "jiangneng",
+            "acmetrade",
             "owner",
             Some("ct-status qrst6723"),
             Some(&c),
@@ -3710,7 +3710,7 @@ mod tests {
         );
         assert_eq!(ok, ("qrst6723 stopped\n".into(), 0));
         let no = serve(
-            "jiangneng",
+            "acmetrade",
             "owner",
             Some("ct-status zzzz7777; id"),
             Some(&c),
@@ -3720,7 +3720,7 @@ mod tests {
         );
         assert_eq!(no.1, 2);
         let _ = serve(
-            "jiangneng",
+            "acmetrade",
             "root",
             Some("status"),
             None,
@@ -3732,9 +3732,9 @@ mod tests {
         assert_eq!(
             lines,
             [
-                format!("customer=jiangneng role=owner key_id=ez2s-0123456789abcdef-a serial=7 ca={ca} key={k} bind=same action=ct-status ct=qrst6723 cmd_len=18 rc=0"),
-                format!("customer=jiangneng role=owner key_id=ez2s-0123456789abcdef-a serial=7 ca={ca} key={k} bind=same action=refused ct=- cmd_len=22 rc=2"),
-                "customer=jiangneng role=- key_id=- serial=- ca=- key=- bind=none action=refused ct=- cmd_len=6 rc=2".to_owned(),
+                format!("customer=acmetrade role=owner key_id=ez2s-0123456789abcdef-a serial=7 ca={ca} key={k} bind=same action=ct-status ct=qrst6723 cmd_len=18 rc=0"),
+                format!("customer=acmetrade role=owner key_id=ez2s-0123456789abcdef-a serial=7 ca={ca} key={k} bind=same action=refused ct=- cmd_len=22 rc=2"),
+                "customer=acmetrade role=- key_id=- serial=- ca=- key=- bind=none action=refused ct=- cmd_len=6 rc=2".to_owned(),
             ],
             "reason: audit_lines"
         );
@@ -3744,7 +3744,7 @@ mod tests {
         let mut broken = |_: &str| false;
         assert_eq!(
             serve(
-                "jiangneng",
+                "acmetrade",
                 "owner",
                 Some("status"),
                 Some(&c),
@@ -3784,7 +3784,7 @@ mod tests {
             true
         };
         let go = |c: &Cert, p: &dyn Pct, log: &mut dyn FnMut(&str) -> bool| {
-            serve("jiangneng", "owner", Some("status"), Some(c), at, p, log)
+            serve("acmetrade", "owner", Some("status"), Some(c), at, p, log)
         };
         let r = (format!("{REFUSED}\n"), 2);
         let a = cert("ez2s-0123456789abcdef-a", 1);

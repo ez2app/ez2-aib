@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! An owner's "stop and archive" of one site (`site-op-run`, action `archive`; ebab8 21:51,
-//! CONTRACT-jiangneng-site-ops-216d5-1201 §29–30). Nothing is destroyed and nothing deleted:
+//! CONTRACT-acmetrade-site-ops-216d5-1201 §29–30). Nothing is destroyed and nothing deleted:
 //!
 //! 1. The site's table row, its site record and its archive record must agree: the record's
 //!    tenant is the operation's, its container and main domain are the row's; a site with an

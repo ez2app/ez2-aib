@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `aib-cloud-host site-op-run <operation_id>`: the root worker the gate starts (with
 //! `sudo -n`, the one shape its sudoers line allows) after it consumed an owner's site plan
-//! ([`crate::site_operation_dispatch`]). DISPATCH-jiangneng-subsites-parallel-216d5-1201,
-//! CONTRACT-jiangneng-site-ops-216d5-1201, 08de5 REVIEW L1 (no worker ⇒ every operation
+//! ([`crate::site_operation_dispatch`]). DISPATCH-acmetrade-subsites-parallel-216d5-1201,
+//! CONTRACT-acmetrade-site-ops-216d5-1201, 08de5 REVIEW L1 (no worker ⇒ every operation
 //! stays queued).
 //!
 //! The gate's store belongs to the gate account, so nothing in it is taken on its word:
@@ -1498,13 +1498,13 @@ mod tests {
         }
         write(&base.join("etc/site-ops-enabled"), "");
         write(
-            &base.join("etc/site-create-zones/jiangneng"),
+            &base.join("etc/site-create-zones/acmetrade"),
             "example.test\n",
         );
-        write(&base.join("etc/site-tenants/jiangneng"), "t-zz9zz9\n");
-        write(&base.join("etc/owners/jiangneng"), &key().1);
+        write(&base.join("etc/site-tenants/acmetrade"), "t-zz9zz9\n");
+        write(&base.join("etc/owners/acmetrade"), &key().1);
         write(
-            &base.join("etc/customers/jiangneng.list"),
+            &base.join("etc/customers/acmetrade.list"),
             "plan 50000000000\nct abcdefgh 115 s-aaaaaa shop.example.test\n",
         );
         write(
@@ -1570,7 +1570,7 @@ mod tests {
                 .to_owned()
         };
         let payload = format!(
-            "ez2-site-op-v1\njiangneng\n{}\n{}\n{}\n{}\n{}\n{}\n",
+            "ez2-site-op-v1\nacmetrade\n{}\n{}\n{}\n{}\n{}\n{}\n",
             f("serial"),
             f("action"),
             f("target"),
@@ -1585,7 +1585,7 @@ mod tests {
 
     fn tenant<'a>() -> d::Tenant<'a> {
         d::Tenant {
-            name: "jiangneng",
+            name: "acmetrade",
             serial: SERIAL,
             sites: vec![("abcdefgh", "shop.example.test")],
             taken_domains: vec!["shop.example.test", "other.example.com"],
@@ -1712,7 +1712,7 @@ mod tests {
         );
         assert_eq!(
             r.0,
-            vec![format!("create t-zz9zz9 jiangneng new.example.test {op}")],
+            vec![format!("create t-zz9zz9 acmetrade new.example.test {op}")],
             "reason: worker_create_mapped_tenant"
         );
         assert_eq!(
@@ -1742,7 +1742,7 @@ mod tests {
         run(&work(&dd.0), &op, &mut r).unwrap();
         assert_eq!(
             r.0,
-            vec![format!("archive t-zz9zz9 jiangneng abcdefgh {op}")],
+            vec![format!("archive t-zz9zz9 acmetrade abcdefgh {op}")],
             "reason: worker_archive_hook"
         );
         assert!(
@@ -1764,7 +1764,7 @@ mod tests {
         );
         assert_eq!(
             r.0,
-            vec![format!("remove t-zz9zz9 jiangneng abcdefgh {op}")],
+            vec![format!("remove t-zz9zz9 acmetrade abcdefgh {op}")],
             "reason: worker_remove_hook"
         );
         assert_eq!(
@@ -1832,7 +1832,7 @@ mod tests {
     fn a_domain_changed_since_the_remove_plan_is_refused() {
         refused_after("remove", "abcdefgh", "state_changed", |b, _, _| {
             write(
-                &b.join("etc/customers/jiangneng.list"),
+                &b.join("etc/customers/acmetrade.list"),
                 "plan 50000000000\nct abcdefgh 115 s-aaaaaa moved.example.test\n",
             );
         });
@@ -1858,7 +1858,7 @@ mod tests {
     fn a_site_gone_from_the_table_is_not_removed() {
         refused_after("remove", "abcdefgh", "forbidden", |b, _, _| {
             write(
-                &b.join("etc/customers/jiangneng.list"),
+                &b.join("etc/customers/acmetrade.list"),
                 "plan 50000000000\n",
             );
         });
@@ -1885,25 +1885,25 @@ mod tests {
             vmid: 116,
             ..row.clone()
         };
-        let before = std::fs::read_to_string(tables.join("jiangneng.list")).unwrap();
+        let before = std::fs::read_to_string(tables.join("acmetrade.list")).unwrap();
         assert_eq!(
-            unpublish(&tables, &lock, rule, "jiangneng", &other),
+            unpublish(&tables, &lock, rule, "acmetrade", &other),
             Err("table_conflict"),
             "reason: unpublish_exact_line"
         );
         assert_eq!(
-            std::fs::read_to_string(tables.join("jiangneng.list")).unwrap(),
+            std::fs::read_to_string(tables.join("acmetrade.list")).unwrap(),
             before,
             "reason: unpublish_refused_untouched"
         );
         // control: the row's line goes, the plan line and the other table stay
         assert_eq!(
-            unpublish(&tables, &lock, rule, "jiangneng", &row),
+            unpublish(&tables, &lock, rule, "acmetrade", &row),
             Ok(()),
             "reason: unpublish_ok"
         );
         assert_eq!(
-            std::fs::read_to_string(tables.join("jiangneng.list")).unwrap(),
+            std::fs::read_to_string(tables.join("acmetrade.list")).unwrap(),
             "plan 50000000000\n",
             "reason: unpublish_rest_kept"
         );
@@ -1914,7 +1914,7 @@ mod tests {
         );
         // again: the line is gone, refused
         assert_eq!(
-            unpublish(&tables, &lock, rule, "jiangneng", &row),
+            unpublish(&tables, &lock, rule, "acmetrade", &row),
             Err("table_conflict"),
             "reason: unpublish_twice"
         );
@@ -2018,7 +2018,7 @@ mod tests {
     #[test]
     fn no_tenant_map_no_work() {
         refused_after("create", "new.example.test", "no_tenant", |b, _, _| {
-            std::fs::remove_file(b.join("etc/site-tenants/jiangneng")).unwrap();
+            std::fs::remove_file(b.join("etc/site-tenants/acmetrade")).unwrap();
         });
     }
 
@@ -2036,7 +2036,7 @@ mod tests {
     fn a_site_gone_from_the_table_is_not_archived() {
         refused_after("archive", "abcdefgh", "forbidden", |b, _, _| {
             write(
-                &b.join("etc/customers/jiangneng.list"),
+                &b.join("etc/customers/acmetrade.list"),
                 "plan 50000000000\n",
             );
         });
@@ -2091,7 +2091,7 @@ mod tests {
                 &t2,
                 &lk2,
                 rule,
-                "jiangneng",
+                "acmetrade",
                 (130, "s-cccccc", "new.example.test"),
                 false,
                 || Some([1, 2, 3, 4, 5]),
@@ -2104,7 +2104,7 @@ mod tests {
                 .is_err(),
             "reason: publish_waits_for_lock"
         );
-        let mid = std::fs::read_to_string(t.join("jiangneng.list")).unwrap();
+        let mid = std::fs::read_to_string(t.join("acmetrade.list")).unwrap();
         assert!(
             !mid.contains("new.example.test"),
             "reason: publish_waits_for_lock"
@@ -2114,7 +2114,7 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(20))
             .expect("publish ends once the lock is free");
         assert!(r.is_ok(), "reason: publish_after_lock {r:?}");
-        let after = std::fs::read_to_string(t.join("jiangneng.list")).unwrap();
+        let after = std::fs::read_to_string(t.join("acmetrade.list")).unwrap();
         assert!(
             after.contains("new.example.test"),
             "reason: publish_after_lock"
@@ -2219,7 +2219,7 @@ mod tests {
             &t,
             &lk,
             rule,
-            "jiangneng",
+            "acmetrade",
             (130, "s-cccccc", "new.example.test"),
             false,
             || Some([1, 2, 3, 4, 5]),
@@ -2227,7 +2227,7 @@ mod tests {
         .unwrap();
         assert_eq!(code, ct_code([1, 2, 3, 4, 5]), "reason: publish_code");
         assert!(gate::code_ok(&code), "reason: publish_code_shape");
-        let back = gate::read_table(&t, "jiangneng", rule).unwrap();
+        let back = gate::read_table(&t, "acmetrade", rule).unwrap();
         assert!(
             back.iter()
                 .any(|c| c.code == code && c.vmid == 130 && c.domain == "new.example.test"),
@@ -2238,7 +2238,7 @@ mod tests {
                 &t,
                 &lk,
                 rule,
-                "jiangneng",
+                "acmetrade",
                 (120, "s-dddddd", "x.example.test"),
                 false,
                 || Some([9; 5])
@@ -2251,7 +2251,7 @@ mod tests {
                 &t,
                 &lk,
                 rule,
-                "jiangneng",
+                "acmetrade",
                 (131, "s-dddddd", "new.example.test"),
                 false,
                 || Some([9; 5])
@@ -2267,7 +2267,7 @@ mod tests {
         mkdir(&b.join("store").join(d::TOKENS_DIR), 0o700);
         mkdir(&b.join("etc").join(d::CUSTOM_POLICY_DIR), 0o755);
         write(
-            &b.join("etc").join(d::CUSTOM_POLICY_DIR).join("jiangneng"),
+            &b.join("etc").join(d::CUSTOM_POLICY_DIR).join("acmetrade"),
             "on\n",
         );
         write(&b.join("etc").join(d::DNS_TARGET_FILE), "203.0.113.7\n");
@@ -2295,7 +2295,7 @@ mod tests {
         let done = run(&work(&dd.0), &op, &mut rec).expect("run");
         assert_eq!(
             rec.0,
-            ["create_own t-zz9zz9 jiangneng own.example with_www"],
+            ["create_own t-zz9zz9 acmetrade own.example with_www"],
             "reason: own_create_own_called"
         );
         assert!(
@@ -2324,7 +2324,7 @@ mod tests {
         let mut rec = Rec::default();
         run(&work(&dd.0), &op, &mut rec).expect("run");
         assert!(
-            rec.0[0].starts_with("create t-zz9zz9 jiangneng new.example.test"),
+            rec.0[0].starts_with("create t-zz9zz9 acmetrade new.example.test"),
             "reason: zone_create_not_own"
         );
     }
@@ -2339,7 +2339,7 @@ mod tests {
             &dd.0
                 .join("etc")
                 .join(d::CUSTOM_POLICY_DIR)
-                .join("jiangneng"),
+                .join("acmetrade"),
             "off\n",
         );
         let mut rec = Rec::default();
@@ -2424,7 +2424,7 @@ mod tests {
         // ... and at root, when the row appears after the gate applied
         let (op, _) = own_applied(&dd.0, "own.example", Some("apex_only"));
         write(
-            &dd.0.join("etc/customers/jiangneng.list"),
+            &dd.0.join("etc/customers/acmetrade.list"),
             "plan 50000000000\nct abcdefgh 115 s-aaaaaa shop.example.test\nct cdefghij 121 s-cccccc own.example\n",
         );
         let mut rec = Rec::default();
@@ -2452,13 +2452,13 @@ mod tests {
             "ct bcdefghi 120 s-bbbbbb other.example.com\nct bcdefghj 122 s-bbbbbc wait.example waiting\n",
         );
         let row = (131, "s-dddddd", "wait.example");
-        let code = publish(&t, &lk, rule, "jiangneng", row, true, || Some([7; 5]));
+        let code = publish(&t, &lk, rule, "acmetrade", row, true, || Some([7; 5]));
         assert!(
             code.is_ok(),
             "reason: m1_publish_other_tenants_waiting {code:?}"
         );
         assert!(
-            std::fs::read_to_string(t.join("jiangneng.list"))
+            std::fs::read_to_string(t.join("acmetrade.list"))
                 .unwrap()
                 .ends_with(&format!(
                     "ct {} 131 s-dddddd wait.example waiting\n",
@@ -2468,7 +2468,7 @@ mod tests {
         );
         // both tenants' tables still read whole (the gate's cross check lets two waits be)
         assert!(
-            gate::own_table(&t, "jiangneng", rule).is_some(),
+            gate::own_table(&t, "acmetrade", rule).is_some(),
             "reason: m1_mine_reads"
         );
         assert!(
@@ -2477,13 +2477,13 @@ mod tests {
         );
         let row = (134, "s-gggggg", "other.example.com");
         assert_eq!(
-            publish(&t, &lk, rule, "jiangneng", row, true, || Some([5; 5])),
+            publish(&t, &lk, rule, "acmetrade", row, true, || Some([5; 5])),
             Err("table_conflict"),
             "reason: m1_publish_live_name_held"
         );
         let row = (132, "s-eeeeee", "shop.example.test");
         assert_eq!(
-            publish(&t, &lk, rule, "jiangneng", row, true, || Some([8; 5])),
+            publish(&t, &lk, rule, "acmetrade", row, true, || Some([8; 5])),
             Err("table_conflict"),
             "reason: m1_publish_own_twice"
         );
@@ -2491,7 +2491,7 @@ mod tests {
         // not live, so the live check alone lets it through)
         let row = (135, "s-hhhhhh", "wait.example");
         assert_eq!(
-            publish(&t, &lk, rule, "jiangneng", row, true, || Some([9; 5])),
+            publish(&t, &lk, rule, "acmetrade", row, true, || Some([9; 5])),
             Err("table_conflict"),
             "reason: m1_publish_own_waiting_twice"
         );
@@ -2509,7 +2509,7 @@ mod tests {
         own_setup(b);
         let _ = own_applied(b, "own.example", Some("with_www"));
         write(
-            &b.join("etc/customers/jiangneng.list"),
+            &b.join("etc/customers/acmetrade.list"),
             "plan 50000000000\nct abcdefgh 115 s-aaaaaa shop.example.test\nct cdefghij 121 s-cccccc own.example waiting\n",
         );
         write(&b.join("etc/customers/other.list"), rows_other);
@@ -2532,7 +2532,7 @@ mod tests {
     fn token_file(b: &Path) -> PathBuf {
         b.join("store")
             .join(d::TOKENS_DIR)
-            .join("jiangneng@own.example")
+            .join("acmetrade@own.example")
     }
 
     /// 08de5 05:53: a row the gate would not read (domain over gate::DOMAIN_MAX) is refused
@@ -2546,14 +2546,14 @@ mod tests {
             owner_uid: me(),
             read_policy: policy,
         };
-        let before = std::fs::read_to_string(t.join("jiangneng.list")).unwrap();
+        let before = std::fs::read_to_string(t.join("acmetrade.list")).unwrap();
         let d48 = format!("{}.example", "a".repeat(40));
         assert_eq!(
             publish(
                 &t,
                 &lk,
                 rule,
-                "jiangneng",
+                "acmetrade",
                 (140, "s-hhhhhh", &d48),
                 true,
                 || Some([3; 5])
@@ -2562,7 +2562,7 @@ mod tests {
             "reason: publish_48_refused"
         );
         assert_eq!(
-            std::fs::read_to_string(t.join("jiangneng.list")).unwrap(),
+            std::fs::read_to_string(t.join("acmetrade.list")).unwrap(),
             before,
             "reason: publish_48_nothing_written"
         );
@@ -2572,7 +2572,7 @@ mod tests {
                 &t,
                 &lk,
                 rule,
-                "jiangneng",
+                "acmetrade",
                 (140, "s-hhhhhh", &d47),
                 true,
                 || Some([3; 5])
@@ -2581,7 +2581,7 @@ mod tests {
             "reason: publish_47_written"
         );
         assert!(
-            gate::own_table(&t, "jiangneng", rule).is_some(),
+            gate::own_table(&t, "acmetrade", rule).is_some(),
             "reason: publish_47_reads"
         );
     }
@@ -2614,7 +2614,7 @@ mod tests {
         own_setup(&dd.0);
         let (op, _) = own_applied(&dd.0, "own.example", Some("apex_only"));
         write(
-            &dd.0.join("etc/customers/jiangneng.list"),
+            &dd.0.join("etc/customers/acmetrade.list"),
             "plan 50000000000\nct abcdefgh 115 s-aaaaaa shop.example.test\nct cdefghij 121 s-cccccc own.example waiting\n",
         );
         let mut rec = Rec::default();
@@ -2633,7 +2633,7 @@ mod tests {
             let dd = dirs();
             let op = golive_ready(&dd.0, "ct bcdefghi 120 s-bbbbbb other.example.com\n");
             write(
-                &dd.0.join("etc/customers/jiangneng.list"),
+                &dd.0.join("etc/customers/acmetrade.list"),
                 &format!(
                     "plan 50000000000\nct abcdefgh 115 s-aaaaaa shop.example.test\nct cdefghij 121 s-cccccc own.example{mark}\n"
                 ),
@@ -2665,7 +2665,7 @@ mod tests {
         };
         let lock = dd.0.join("results/.tables.lock");
         assert_eq!(
-            settle_live(&work(&dd.0), &lock, "jiangneng", &go),
+            settle_live(&work(&dd.0), &lock, "acmetrade", &go),
             Err("table_conflict"),
             "reason: l8_own_row_missing"
         );
@@ -2844,16 +2844,16 @@ mod tests {
             [
                 "shielded",
                 "txt own.example 22",
-                "golive t-zz9zz9 jiangneng cdefghij own.example own.example,www.own.example 203.0.113.7 22"
+                "golive t-zz9zz9 acmetrade cdefghij own.example own.example,www.own.example 203.0.113.7 22"
             ],
             "reason: golive_order"
         );
         assert_eq!(
             verified(&dd.0, "own.example").as_deref(),
-            Some("jiangneng\n"),
+            Some("acmetrade\n"),
             "reason: golive_claimed"
         );
-        let mine = std::fs::read_to_string(dd.0.join("etc/customers/jiangneng.list")).unwrap();
+        let mine = std::fs::read_to_string(dd.0.join("etc/customers/acmetrade.list")).unwrap();
         assert!(
             mine.contains("\nct cdefghij 121 s-cccccc own.example\n"),
             "reason: golive_row_live {mine}"
@@ -2872,7 +2872,7 @@ mod tests {
         };
         let t = dd.0.join("etc/customers");
         assert!(
-            gate::own_table(&t, "jiangneng", rule).is_some(),
+            gate::own_table(&t, "acmetrade", rule).is_some(),
             "reason: golive_mine_reads"
         );
         assert!(
@@ -2905,7 +2905,7 @@ mod tests {
         );
         let _ = own_applied(b, "user.github.io", None);
         write(
-            &b.join("etc/customers/jiangneng.list"),
+            &b.join("etc/customers/acmetrade.list"),
             "plan 50000000000\nct abcdefgh 115 s-aaaaaa shop.example.test\nct cdefghij 121 s-cccccc user.github.io waiting\n",
         );
         write(
@@ -2986,7 +2986,7 @@ mod tests {
         );
         assert_eq!(
             verified(&dd.0, "own.example").as_deref(),
-            Some("jiangneng\n"),
+            Some("acmetrade\n"),
             "reason: golive_half_claim_kept"
         );
     }
@@ -2996,7 +2996,7 @@ mod tests {
     #[test]
     fn golive_claim_is_refused_when_the_name_went_live_meanwhile() {
         for (name, owner) in [
-            ("own.example", "jiangneng\n"),
+            ("own.example", "acmetrade\n"),
             ("own.example", "other\n"),
             ("shop.own.example", "other\n"),
         ] {
@@ -3027,11 +3027,11 @@ mod tests {
         mkdir(&dd.0.join("etc").join(d::VERIFIED_DIR), 0o755);
         write(
             &dd.0.join("etc").join(d::VERIFIED_DIR).join("own.example"),
-            "jiangneng\n",
+            "acmetrade\n",
         );
         let lock = dd.0.join("results/.tables.lock");
         assert_eq!(
-            claim_domain(&work(&dd.0), &lock, "jiangneng", "own.example", &|| Ok(())),
+            claim_domain(&work(&dd.0), &lock, "acmetrade", "own.example", &|| Ok(())),
             Err("domain_taken"),
             "reason: golive_claim_once"
         );
@@ -3039,7 +3039,7 @@ mod tests {
             claim_domain(
                 &work(&dd.0),
                 &lock,
-                "jiangneng",
+                "acmetrade",
                 "fresh.example",
                 &|| Ok(())
             ),
@@ -3052,7 +3052,7 @@ mod tests {
             "reason: golive_give_back_only_own"
         );
         assert_eq!(
-            give_back(&work(&dd.0), &lock, "jiangneng", "fresh.example"),
+            give_back(&work(&dd.0), &lock, "acmetrade", "fresh.example"),
             Ok(()),
             "reason: golive_give_back_own"
         );
@@ -3125,7 +3125,7 @@ mod tests {
                 "archived" => Box::new(move || mark_archived(&b, "cdefghij", "archived\n")),
                 "row_gone" => Box::new(move || {
                     write(
-                        &b.join("etc/customers/jiangneng.list"),
+                        &b.join("etc/customers/acmetrade.list"),
                         "plan 50000000000\nct abcdefgh 115 s-aaaaaa shop.example.test\n",
                     )
                 }),
@@ -3181,7 +3181,7 @@ mod tests {
     fn a_site_whose_domain_changed_is_not_archived() {
         refused_after("archive", "abcdefgh", "state_changed", |b, _, _| {
             write(
-                &b.join("etc/customers/jiangneng.list"),
+                &b.join("etc/customers/acmetrade.list"),
                 "plan 50000000000\nct abcdefgh 115 s-aaaaaa else.example.test\n",
             );
         });
@@ -3191,7 +3191,7 @@ mod tests {
     #[test]
     fn an_archive_plan_is_carried_out_only_as_signed() {
         let signed = |domain: Option<&str>, days: Option<u32>| d::Stored {
-            tenant: "jiangneng".into(),
+            tenant: "acmetrade".into(),
             serial: "0123456789abcdef".into(),
             action: "archive".into(),
             target: "abcdefgh".into(),

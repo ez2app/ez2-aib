@@ -2012,7 +2012,7 @@ mod tests {
         );
         assert_eq!(Some(c.key), key_of(MINE));
         assert!(!c.line.contains("ez2-test-7d"), "reason: comment_not_kept");
-        let good = blob(1, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:owner"], b"");
+        let good = blob(1, "ez2s-0123456789abcdef-t", &["ez2:acmetrade:owner"], b"");
         assert!(read_code(&good).is_ok());
         assert!(read_code(&format!("  {good}  \n")).is_ok());
         // a comment that looks like base64 is still a comment
@@ -2061,24 +2061,24 @@ mod tests {
         }
         for (bad, code) in [
             (
-                blob(2, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:owner"], b""),
+                blob(2, "ez2s-0123456789abcdef-t", &["ez2:acmetrade:owner"], b""),
                 "ez2_code_shape",
             ),
             (
-                blob(1, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:owner"], b"x"),
+                blob(1, "ez2s-0123456789abcdef-t", &["ez2:acmetrade:owner"], b"x"),
                 "ez2_code_shape",
             ),
             (
                 blob(
                     1,
                     "ez2s-0123456789abcdef-t",
-                    &["ez2:jiangneng:owner", "ez2:x:owner"],
+                    &["ez2:acmetrade:owner", "ez2:x:owner"],
                     b"",
                 ),
                 "ez2_code_principal",
             ),
             (
-                blob(1, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:root"], b""),
+                blob(1, "ez2s-0123456789abcdef-t", &["ez2:acmetrade:root"], b""),
                 "ez2_code_principal",
             ),
             (
@@ -2090,11 +2090,11 @@ mod tests {
                 "ez2_code_principal",
             ),
             (
-                blob(1, "u1-test", &["ez2:jiangneng:owner"], b""),
+                blob(1, "u1-test", &["ez2:acmetrade:owner"], b""),
                 "ez2_code_key_id",
             ),
             (
-                blob(1, "ez2s-0123456789ABCDEF-t", &["ez2:jiangneng:owner"], b""),
+                blob(1, "ez2s-0123456789ABCDEF-t", &["ez2:acmetrade:owner"], b""),
                 "ez2_code_key_id",
             ),
             (format!("{good}\n{good}"), "ez2_code_shape"),
@@ -2151,7 +2151,7 @@ mod tests {
         let r = Row {
             id: "z_a761b1f2e8f7082a".into(),
             code: "a761b1f2e8f7082a".into(),
-            customer: "jiangneng".into(),
+            customer: "acmetrade".into(),
             role: "owner".into(),
             key_id: "ez2s-a761b1f2e8f7082a-test".into(),
             expires_at: TO,
@@ -3113,7 +3113,7 @@ mod tests {
         let r = Row {
             id: "z_1".into(),
             code: "0123456789abcdef".into(),
-            customer: "jiangneng".into(),
+            customer: "acmetrade".into(),
             role: "owner".into(),
             key_id: "ez2s-0123456789abcdef-t".into(),
             expires_at: TO,
@@ -3288,10 +3288,10 @@ mod tests {
     #[test]
     fn one_customer_is_asked_once_with_the_owner_code_that_expires_last() {
         let rows = vec![
-            grow("a", "jiangneng", "owner", FROM + 100),
-            grow("b", "jiangneng", "owner", FROM + 900),
+            grow("a", "acmetrade", "owner", FROM + 100),
+            grow("b", "acmetrade", "owner", FROM + 900),
             grow("c", "other", "owner", FROM + 500),
-            grow("d", "jiangneng", "viewer", FROM + 50),
+            grow("d", "acmetrade", "viewer", FROM + 50),
         ];
         let mut asked = Vec::new();
         let l = listed(&rows, FROM, true, &[], |r, cmd| {
@@ -3312,7 +3312,7 @@ mod tests {
         assert_eq!(
             l.groups,
             vec![
-                json!({"customer": "jiangneng", "actor": "b", "ids": ["b", "a", "d"]}),
+                json!({"customer": "acmetrade", "actor": "b", "ids": ["b", "a", "d"]}),
                 json!({"customer": "other", "actor": "c", "ids": ["c"]}),
             ],
             "reason: group_entries"
@@ -3327,7 +3327,7 @@ mod tests {
         );
         assert_eq!(
             l.hosts[3]["group"]["key"],
-            json!("jiangneng"),
+            json!("acmetrade"),
             "reason: group_viewer_grouped"
         );
         for h in &l.hosts[..3] {
@@ -3341,8 +3341,8 @@ mod tests {
         assert_eq!(
             l.zones,
             vec![
-                ("a".to_owned(), "jiangneng.example".to_owned()),
-                ("b".to_owned(), "jiangneng.example".to_owned()),
+                ("a".to_owned(), "acmetrade.example".to_owned()),
+                ("b".to_owned(), "acmetrade.example".to_owned()),
                 ("c".to_owned(), "other.example".to_owned()),
             ],
             "reason: group_zones_remembered_per_card"
@@ -3355,8 +3355,8 @@ mod tests {
     #[test]
     fn the_actor_is_an_owner_code_not_yet_expired() {
         let rows = vec![
-            grow("o", "jiangneng", "owner", FROM + 100),
-            grow("v", "jiangneng", "viewer", FROM + 900),
+            grow("o", "acmetrade", "owner", FROM + 100),
+            grow("v", "acmetrade", "viewer", FROM + 900),
             grow("x", "gone", "owner", FROM),
             grow("y", "gone", "viewer", FROM + 900),
         ];
@@ -3400,19 +3400,19 @@ mod tests {
     #[test]
     fn the_group_names_the_plan_the_gate_last_answered() {
         let rows = [
-            grow("a", "jiangneng", "owner", FROM + 9),
+            grow("a", "acmetrade", "owner", FROM + 9),
             grow("b", "nameless", "owner", FROM + 9),
             grow("c", "fresh", "owner", FROM + 9),
         ];
         let names = vec![
-            ("jiangneng".to_owned(), "Max".to_owned()),
+            ("acmetrade".to_owned(), "Max".to_owned()),
             ("nameless".to_owned(), "none".to_owned()),
         ];
         let l = listed(&rows, FROM, true, &names, |_, _| None);
         let g: Vec<&Value> = l.hosts.iter().map(|h| &h["group"]).collect();
         assert_eq!(
             *g[0],
-            json!({"key": "jiangneng", "name": "Max", "name_state": "ok"}),
+            json!({"key": "acmetrade", "name": "Max", "name_state": "ok"}),
             "reason: group_name_ok"
         );
         assert_eq!(

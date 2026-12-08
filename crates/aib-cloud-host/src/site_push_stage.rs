@@ -471,7 +471,7 @@ mod tests {
     fn exactly_the_named_bytes_are_staged_and_answered() {
         let (_s, stage) = scratch();
         let pkg = b"PK\x03\x04 a package";
-        let a = put_bytes(&stage, "jiangneng", pkg, pkg, pkg.len()).unwrap();
+        let a = put_bytes(&stage, "acmetrade", pkg, pkg, pkg.len()).unwrap();
         let id = id_of(&a);
         assert!(lower_hex(&id, 32), "reason: put_id_shape");
         assert_eq!(
@@ -488,18 +488,18 @@ mod tests {
                 dir: &stage,
                 uid: me(),
             },
-            who("jiangneng"),
+            who("acmetrade"),
             &id,
             NOW + 1,
         )
         .expect("reason: staged_missing");
         assert_eq!((s.code.as_str(), s.size), ("cdefghij", pkg.len() as u64));
         assert_eq!(
-            std::fs::read(stage.join("jiangneng").join(&id)).unwrap(),
+            std::fs::read(stage.join("acmetrade").join(&id)).unwrap(),
             pkg
         );
         // the turn is given back: a second put goes in
-        let b = put_bytes(&stage, "jiangneng", pkg, pkg, pkg.len()).unwrap();
+        let b = put_bytes(&stage, "acmetrade", pkg, pkg, pkg.len()).unwrap();
         assert_ne!(id_of(&b), id, "reason: put_id_repeats");
     }
 
@@ -764,7 +764,7 @@ mod tests {
             at,
             true,
             &["cdefghij"],
-            who("jiangneng"),
+            who("acmetrade"),
             [words[0], words[1], words[2]],
             &mut &pkg[..],
             NOW,

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=rust
-# SW1-SW9 (6770f 12-01; G3 act wiring, CONTRACT-jiangneng-site-ops-216d5-1201): the gate's operation answer read
+# SW1-SW9 (6770f 12-01; G3 act wiring, CONTRACT-acmetrade-site-ops-216d5-1201): the gate's operation answer read
 # strictly, a plan asked only for its own target shape, and the owner's window signing the gate's bytes only with a
 # key that signs. Each knife, put in, must turn its test red. Run from the repo root.
 set -eu
