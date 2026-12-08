@@ -718,3 +718,21 @@ fn an_old_dispatch_is_not_pushed_out_by_letters_that_need_nothing() {
         .collect();
     assert_eq!(got, ["dm:q_1", "dm:q_2"], "reason: old_dispatch_dropped");
 }
+
+/// 5b560 FINDING-aibd-cpu-message-counts: every finished write is counted, by whichever
+/// library of the process made it, so a reader keeping what it read knows to read again.
+#[test]
+fn every_write_of_any_library_in_the_process_is_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("messages.sqlite");
+    let (a, b) = (MessageDb::open(&p).unwrap(), MessageDb::open(&p).unwrap());
+    let before = aib_store::message_writes_done();
+    a.insert(row(1, "x~y")).unwrap();
+    let after_a = aib_store::message_writes_done();
+    assert!(after_a > before, "reason: write_not_counted");
+    b.insert(row(2, "x~y")).unwrap();
+    assert!(
+        aib_store::message_writes_done() > after_a,
+        "reason: second_library_not_counted"
+    );
+}
