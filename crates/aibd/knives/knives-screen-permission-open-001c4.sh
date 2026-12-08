@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# PO1–PO8 (001c4 12-09; 5b560: the owner 「按一下就自動跳出 Mac 設定」): 「打開螢幕錄製設定」 asks the system
+# PO1–PO9 (001c4 12-09; 5b560: the owner 「按一下就自動跳出 Mac 設定」): 「打開螢幕錄製設定」 asks the system
 # (CGRequestScreenCaptureAccess) and opens the Screen Recording pane only when a person presses it on the
 # built-in page in this pairing: never when a picture is taken, never on its own, never for a seat token or
 # a carried pairing; listed on macOS only. Each, broken, turns its test red on its own reason.
@@ -34,3 +34,5 @@ pg "if (k === 'permopen') return ctPermOpen();" "if (k === 'permopen') return ct
 pg "    CT.perm = false; CT.note = '在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)…'; render();" "    CT.perm = false; CT.note = '在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)…'; render(); act('screen_permission_open', {}).catch(() => {});"
 # PO8 no button when the permission is missing (reason: perm_word)
 pg "      CT.perm = code === 'screen_permission_needed' && ctHas('screen_permission_open');" "      CT.perm = code === 'screen_permission_needed' && false && ctHas('screen_permission_open');"
+# PO9 an opener that ended badly is told as opened (reason: failed_said_opened; 18992 REVIEW r7 N2)
+sc '            Ok(Some(st)) if st.success() => return Ok(false),' '            Ok(Some(_)) => return Ok(false),' a_stuck_opener_is_killed_at_its_limit_and_the_press_ends

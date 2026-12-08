@@ -365,6 +365,14 @@ pub static SCREEN_CAPTURE_WAIT: Timer = Timer::operation(
     "only while the page's 📸 crosshair is up (macOS /usr/sbin/screencapture -i, empty environment): re-check it until it exits, kill it at 2 min (5b560 12-08)",
 );
 
+/// 「打開螢幕錄製設定」: the one /usr/bin/open of the Screen Recording pane, at most 10 s.
+pub static SCREEN_SETTINGS_OPEN_WAIT: Timer = Timer::operation(
+    "media.screen_settings_open_wait",
+    ms(100),
+    secs(10),
+    "only after the page's 「打開螢幕錄製設定」 press (macOS /usr/bin/open of the Screen Recording pane, environment HOME only): re-check it until it exits, kill it at 10 s (18992 REVIEW r7 N2)",
+);
+
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
     "provider.login_status_wait",
     ms(200),
@@ -543,6 +551,7 @@ pub static ALL: &[&Timer] = &[
     &PROVIDER_LOGIN_STATUS_WAIT,
     &CODESIGN_WAIT,
     &SCREEN_CAPTURE_WAIT,
+    &SCREEN_SETTINGS_OPEN_WAIT,
     &SNAPSHOT_COUNT_WAIT,
     &PROVIDER_FETCH_WAIT,
     &DM_MIRROR,

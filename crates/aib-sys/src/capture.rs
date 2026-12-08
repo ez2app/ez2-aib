@@ -200,10 +200,49 @@ impl Drop for Started {
 pub const SCREEN_RECORDING_PANE: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
 
+/// What a press of 「打開螢幕錄製設定」 started.
+#[derive(Debug)]
+pub enum Opening {
+    /// Already allowed: the pane is not opened.
+    Allowed,
+    /// The system's `/usr/bin/open` of the pane, started. The caller waits for it on its own
+    /// timer (ADR 0005, 18992 REVIEW r7 N2: an opener that never ends must not hold the press's
+    /// gate); dropping it ends the child.
+    Started(OpenChild),
+}
+
+/// The started `/usr/bin/open`: ended and reaped when dropped.
+#[derive(Debug)]
+pub struct OpenChild {
+    child: std::process::Child,
+}
+
+impl OpenChild {
+    /// An opener the caller started itself (aibd's tests start /bin/sleep and /usr/bin/true).
+    pub fn new(child: std::process::Child) -> Self {
+        Self { child }
+    }
+
+    /// The child, for `try_wait` on the caller's timer.
+    pub fn child(&mut self) -> &mut std::process::Child {
+        &mut self.child
+    }
+}
+
+impl Drop for OpenChild {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+        }
+        let _ = self.child.wait();
+    }
+}
+
 /// The person pressed 「打開螢幕錄製設定」: ask the system (its own window; aibd lands in the
-/// Screen Recording list) and open [`SCREEN_RECORDING_PANE`]. `Ok(true)`: already allowed, the
-/// pane is not opened. Never called by taking a picture or by anything that runs on its own.
-pub fn ask_and_open_settings() -> Result<bool, CaptureError> {
+/// Screen Recording list) and start opening [`SCREEN_RECORDING_PANE`]. [`Opening::Allowed`]:
+/// already allowed, the pane is not opened. Never called by taking a picture or by anything
+/// that runs on its own.
+pub fn ask_and_open_settings() -> Result<Opening, CaptureError> {
     imp::ask_and_open_settings()
 }
 
@@ -215,7 +254,9 @@ pub fn start_select(dir: &Path) -> Result<Started, CaptureError> {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::{fresh_name, private_dir, CaptureError, Started, SCREENCAPTURE_ARGS};
+    use super::{
+        fresh_name, private_dir, CaptureError, OpenChild, Opening, Started, SCREENCAPTURE_ARGS,
+    };
     use std::path::Path;
 
     #[link(name = "CoreGraphics", kind = "framework")]
@@ -227,28 +268,24 @@ mod imp {
     /// The system's own opener for the settings address; never looked up on PATH.
     const OPEN: &str = "/usr/bin/open";
 
-    pub fn ask_and_open_settings() -> Result<bool, CaptureError> {
+    pub fn ask_and_open_settings() -> Result<Opening, CaptureError> {
         // SAFETY: a documented CoreGraphics call with no arguments; it shows the system's own
         // window (once per program) and puts this program in the Screen Recording list.
         if unsafe { CGRequestScreenCaptureAccess() } {
-            return Ok(true);
+            return Ok(Opening::Allowed);
         }
         let mut open = std::process::Command::new(OPEN);
         open.arg(super::SCREEN_RECORDING_PANE).env_clear();
         if let Some(home) = std::env::var_os("HOME") {
             open.env("HOME", home);
         }
-        let st = open
+        let child = open
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .status()
+            .spawn()
             .map_err(|e| CaptureError::Failed(e.to_string()))?;
-        if st.success() {
-            Ok(false)
-        } else {
-            Err(CaptureError::Failed(format!("open: {st}")))
-        }
+        Ok(Opening::Started(OpenChild { child }))
     }
 
     /// The system's own screenshot program; never looked up on PATH.
@@ -285,14 +322,14 @@ mod imp {
 
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    use super::{CaptureError, Started};
+    use super::{CaptureError, Opening, Started};
     use std::path::Path;
 
     pub fn allowed() -> bool {
         false
     }
 
-    pub fn ask_and_open_settings() -> Result<bool, CaptureError> {
+    pub fn ask_and_open_settings() -> Result<Opening, CaptureError> {
         Err(CaptureError::Unsupported)
     }
 
@@ -435,7 +472,7 @@ mod tests {
         assert_eq!(calls.len(), 1, "reason: request_called_elsewhere");
         let at = calls[0];
         let f = me
-            .find("    pub fn ask_and_open_settings() -> Result<bool, CaptureError> {\n        // SAFETY")
+            .find("    pub fn ask_and_open_settings() -> Result<Opening, CaptureError> {\n        // SAFETY")
             .unwrap();
         let end = me[f + 1..]
             .find("\n    pub fn ")

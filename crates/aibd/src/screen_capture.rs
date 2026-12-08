@@ -141,6 +141,30 @@ impl Default for Gate {
 }
 
 static GATE: Gate = Gate::new();
+
+/// How long the pane's `/usr/bin/open` may take before it is killed (18992 REVIEW r7 N2).
+pub const OPEN_LIMIT: Duration = Duration::from_secs(10);
+
+/// What the press started: already allowed (`Ok(true)`), or the pane's `/usr/bin/open`
+/// re-checked on [`crate::timers::SCREEN_SETTINGS_OPEN_WAIT`] until it exits, killed at
+/// `limit` (dropping it kills and reaps). `Ok(false)`: the pane was opened.
+pub fn wait_open(o: aib_sys::capture::Opening, limit: Duration) -> Result<bool, ()> {
+    let mut c = match o {
+        aib_sys::capture::Opening::Allowed => return Ok(true),
+        aib_sys::capture::Opening::Started(c) => c,
+    };
+    let op = crate::timers::SCREEN_SETTINGS_OPEN_WAIT.begin(Some(Instant::now() + limit));
+    loop {
+        match c.child().try_wait() {
+            Ok(Some(st)) if st.success() => return Ok(false),
+            Ok(Some(_)) | Err(_) => return Err(()),
+            Ok(None) => {}
+        }
+        if !op.tick() {
+            return Err(());
+        }
+    }
+}
 /// Its own gate for [`PERMISSION_OPEN`]: one at a time, at most [`PER_MINUTE`] a minute.
 static OPEN_GATE: Gate = Gate::new();
 
@@ -179,7 +203,9 @@ pub async fn permission_open_act(_st: AppState, body: Value) -> Response {
             if test {
                 return Ok(false);
             }
-            aib_sys::capture::ask_and_open_settings().map_err(|_| ())
+            aib_sys::capture::ask_and_open_settings()
+                .map_err(|_| ())
+                .and_then(|o| wait_open(o, OPEN_LIMIT))
         })
     })
     .await
@@ -605,6 +631,56 @@ mod tests {
 
     /// The system is asked only by the 「打開螢幕錄製設定」 act: one call in aibd, inside
     /// `permission_open_act` (never on a picture, never on its own).
+    /// 18992 REVIEW r7 N2: an opener that never ends is killed at the limit and reaped, so the
+    /// press's gate is not held; one that ends says opened or failed.
+    #[cfg(unix)]
+    #[test]
+    fn a_stuck_opener_is_killed_at_its_limit_and_the_press_ends() {
+        use aib_sys::capture::{OpenChild, Opening};
+        use std::process::Command;
+        let started = |p: &str, a: &[&str]| {
+            Opening::Started(OpenChild::new(Command::new(p).args(a).spawn().unwrap()))
+        };
+        assert_eq!(
+            wait_open(Opening::Allowed, OPEN_LIMIT),
+            Ok(true),
+            "reason: allowed_lost"
+        );
+        assert_eq!(
+            wait_open(started("/usr/bin/true", &[]), OPEN_LIMIT),
+            Ok(false),
+            "reason: opened_not_said"
+        );
+        assert_eq!(
+            wait_open(started("/usr/bin/false", &[]), OPEN_LIMIT),
+            Err(()),
+            "reason: failed_said_opened"
+        );
+        let child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let pid = child.id().to_string();
+        let t0 = Instant::now();
+        assert_eq!(
+            wait_open(
+                Opening::Started(OpenChild::new(child)),
+                Duration::from_millis(300)
+            ),
+            Err(()),
+            "reason: stuck_opener_waited"
+        );
+        assert!(
+            t0.elapsed() < Duration::from_secs(5),
+            "reason: limit_not_kept"
+        );
+        // killed and reaped: the pid names no process any more
+        let alive = Command::new("/bin/kill")
+            .args(["-0", &pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(!alive, "reason: stuck_opener_left_running");
+    }
+
     #[test]
     fn only_the_settings_press_asks_the_system() {
         let name = ["ask_and_open", "_settings("].concat();
