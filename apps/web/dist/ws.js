@@ -1088,24 +1088,108 @@
   // 浮動訊息堆(Andy 11-29「同時多封向上疊加、逐步消失、上方往下取代」,樣張 andy-stack;11:2x「改成嚴格最舊先走」):
   // 右下只放通知;要本人決定的不進堆(照舊在右欄「等你決定」)。items[0] = 最舊 = 畫在最下面,只有它在倒數。
   const NT_W = {
-    'zh-TW': { says: '席:', label: '通知', updated: '已更新到新版', noSum: '這一版沒有附說明', what: '看這一版改了什麼', opened: '開好了', openedSub: '可以開始派工', done: '做完了', hosts: '主機全部連得上', more: '還有 {n} 則', close: '關閉' },
-    en: { says: 'Seat: ', label: 'Notices', updated: 'Updated to', noSum: 'No notes came with this version', what: 'What changed in this version', opened: 'is ready', openedSub: 'You can give it work', done: 'finished', hosts: 'All hosts answer', more: '{n} more', close: 'Close' },
-    ja: { says: '席の言葉:', label: 'お知らせ', updated: '新しい版になりました', noSum: 'この版には説明がありません', what: 'この版の変更を見る', opened: 'の準備ができました', openedSub: '仕事を頼めます', done: 'が終わりました', hosts: 'すべてのホストにつながります', more: 'あと {n} 件', close: '閉じる' },
-    ko: { says: '좌석:', label: '알림', updated: '새 버전으로 바뀜', noSum: '이 버전에는 설명이 없습니다', what: '이 버전에서 바뀐 것 보기', opened: '준비됨', openedSub: '일을 맡길 수 있습니다', done: '끝냄', hosts: '모든 호스트에 연결됩니다', more: '{n}개 더', close: '닫기' },
+    'zh-TW': { says: '席:', label: '通知', updated: '已更新到新版', noSum: '這一版沒有附說明', what: '看這一版改了什麼', opened: '開好了', openedSub: '可以開始派工', done: '做完了', hosts: '主機全部連得上', more: '還有 {n} 則', close: '關閉', will: 'AIB 會送給 {s}:', now: '現在就送', sent: '已送給 {s}:', stale: '{s} 又動了,這一步沒送:', failed: '沒送到 {s}:', cancel: '取消這一步', give: '派工給 {s}', openSeat: '打開 {s}', hostOpen: '打開主機' },
+    en: { says: 'Seat: ', label: 'Notices', updated: 'Updated to', noSum: 'No notes came with this version', what: 'What changed in this version', opened: 'is ready', openedSub: 'You can give it work', done: 'finished', hosts: 'All hosts answer', more: '{n} more', close: 'Close', will: 'AIB will send to {s}: ', now: 'Send now', sent: 'Sent to {s}: ', stale: '{s} moved on, so this was not sent: ', failed: 'Could not send to {s}: ', cancel: 'Cancel this step', give: 'Give {s} work', openSeat: 'Open {s}', hostOpen: 'Open hosts' },
+    ja: { says: '席の言葉:', label: 'お知らせ', updated: '新しい版になりました', noSum: 'この版には説明がありません', what: 'この版の変更を見る', opened: 'の準備ができました', openedSub: '仕事を頼めます', done: 'が終わりました', hosts: 'すべてのホストにつながります', more: 'あと {n} 件', close: '閉じる', will: 'AIB が {s} に送ります:', now: '今すぐ送る', sent: '{s} に送りました:', stale: '{s} が動いたので送りませんでした:', failed: '{s} に送れませんでした:', cancel: 'この手順を取り消す', give: '{s} に仕事を頼む', openSeat: '{s} を開く', hostOpen: 'ホストを開く' },
+    ko: { says: '좌석:', label: '알림', updated: '새 버전으로 바뀜', noSum: '이 버전에는 설명이 없습니다', what: '이 버전에서 바뀐 것 보기', opened: '준비됨', openedSub: '일을 맡길 수 있습니다', done: '끝냄', hosts: '모든 호스트에 연결됩니다', more: '{n}개 더', close: '닫기', will: 'AIB가 {s}에게 보냅니다: ', now: '지금 보내기', sent: '{s}에게 보냈습니다: ', stale: '{s}이(가) 움직여서 보내지 않았습니다: ', failed: '{s}에게 보내지 못했습니다: ', cancel: '이 단계 취소', give: '{s}에게 일 맡기기', openSeat: '{s} 열기', hostOpen: '호스트 열기' },
   };
   const ntW = (k) => (NT_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NT_W['zh-TW'])[k];
+  const ntWs = (k, who) => ntW(k).replace('{s}', who);
   const NT = { items: [], wait: [], gone: [], log: [], seq: 0, timer: 0, last: 0 };
-  const NT_MAX = 4;
+  const NT_MAX = 3;
+  const NT_AUTO = 15000; // 席的下一步:倒數 15 秒後 AIB 自己送(5b560 12-08 定)
   const ntDur = (t) => Math.min(12, Math.max(6, 6 + Math.floor(Math.max(0, t.length - 20) / 20))) * 1000;
   function ntPush(o) {
     const title = String(o.title || ''), text = String(o.text || '');
     if (o.log !== false) { NT.log.unshift({ key: 'nt:' + (++NT.seq), kind: o.kind || '', title, text, seat: o.seat || '', t: new Date().toISOString() }); NT.log.length = Math.min(NT.log.length, 30); }
     const same = NT.items.concat(NT.wait).find((m) => m.title === title && m.text === text);
     if (same) { same.n += 1; same.left = same.total; ntPaint(); return same; }
-    const total = ntDur(title + text), m = { title, text, seat: o.seat || '', n: 1, total, left: total, id: String(o.id || '') }; // id:同一筆在右上也有時用它一起收(定稿第 13 節)
+    const total = ntDur(title + text), m = { title, text, seat: o.seat || '', n: 1, total, left: total, id: String(o.id || ''), kind: o.kind || '' }; // id:同一筆在右上也有時用它一起收(定稿第 13 節)
+    ntNextSet(m, o.next);
     (NT.items.length < NT_MAX ? NT.items : NT.wait).push(m);
     if (!NT.timer) { NT.last = Date.now(); NT.timer = setInterval(() => ntTick(Date.now()), 100); }
     ntPaint(); return m;
+  }
+  // 席做完時寫的下一步(seat_now 的 next;idea 只給人看、不自動送):卡上寫「AIB 會送給 @席:<全文>」,倒數 15 秒後由 aibd 送
+  // (act seat_next_send:aibd 讀那一席現在的 next、比雜湊、用 send_key 經 system_send 送,跨分頁 / 跨機只送一次;對話裡是 AIB 說的)。
+  // 這一台也記一份(席 + 全文的雜湊):送過 / 取消過的同一句不再彈。倒數中那一席又動了(busy / 要人決定 / next 換了)⇒ 不送
+  const ntLive = (m) => !!(m && m.next && !m.res);
+  const ntHash = (t) => { let h = 2166136261; for (const c of String(t)) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0; return h.toString(16); };
+  const ntLockKey = (seat, next) => 'aib.nt.next.' + seat + '.' + ntHash(next);
+  const ntLockGet = (seat, next) => { try { return localStorage.getItem(ntLockKey(seat, next)); } catch (e) { return null; } };
+  const ntLockSet = (m, v) => { try { if (v) localStorage.setItem(ntLockKey(m.seat, m.next), v); else localStorage.removeItem(ntLockKey(m.seat, m.next)); } catch (e) { /* 存不了:這一頁還是只送一次(m.res) */ } };
+  const ntNextOf = (t) => (typeof t === 'string' ? t.trim().slice(0, 600) : ''); // 卡上與鎖都用這一份;送的雜湊用 aibd 原文
+  function ntNextSet(m, next) {
+    const t = ntNextOf(next);
+    if (!t || !m.seat || m.next || m.res || hasAct('seat_next_send') !== true || ntLockGet(m.seat, t)) return false;
+    m.next = t; m.total = m.left = NT_AUTO; m.sig = ''; return true;
+  }
+  async function ntSha(t) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return Array.from(new Uint8Array(d), (x) => x.toString(16).padStart(2, '0')).join(''); }
+  async function ntFire(m) {
+    if (!ntLive(m)) return; m.res = 'busy';
+    const n = nowOf(m.seat), raw = n && typeof n.next === 'string' ? n.next : '', stale = !raw || ntNextOf(raw) !== m.next || n.state === 'busy' || n.state === 'decide';
+    if (stale) m.res = 'stale';
+    else if (ntLockGet(m.seat, m.next)) m.res = 'sent';
+    else { ntLockSet(m, 'sent'); try { await act('seat_next_send', { seat_id: m.seat, next_sha256: await ntSha(raw) }); m.res = 'sent'; } catch (e) { ntLockSet(m, ''); m.res = 'failed'; m.err = typeof errText === 'function' ? errText(e) : ''; } }
+    m.total = m.left = 2500; const i = NT.items.indexOf(m); if (i > 0) { NT.items.splice(i, 1); NT.items.unshift(m); } m.sig = ''; ntPaint();
+  }
+  // 沒有下一步的就地動作:席開好 ⇒ 派工給它;做完 ⇒ 打開那一席;主機 / EZ2 ⇒ 打開主機;換新版只告知(說明已在卡上)
+  const ntActKind = (m) => (m.kind === 'open' ? 'give' : m.kind === 'done' ? 'openSeat' : m.kind === 'host' || m.kind === 'ez' ? 'hostOpen' : '');
+  function ntGo(m) {
+    const k = ntActKind(m), s = m.seat && seatById(m.seat);
+    if (k === 'hostOpen') { S.ftab = 'host'; ntDrop(m); return render(); }
+    if (!s) return;
+    if (k === 'give' && S.mode === 'shared') { const i = document.getElementById('inp'); if (i) { const add = '@' + (seatShort(s) || s.seat_id).replace(/\s+/g, '') + ' '; if (!i.value.includes(add)) i.value = (i.value && !/\s$/.test(i.value) ? i.value + ' ' : i.value) + add; i.focus(); } return ntDrop(m); }
+    ntDrop(m); setMode(m.seat); const i = document.getElementById('inp'); if (k === 'give' && i) i.focus();
+  }
+  function ntFill(m) {
+    const who = '@' + (m.seat ? seatShort(seatById(m.seat) || { seat_id: m.seat }) : ''), k = ntActKind(m), sig = [m.next, m.res, k, who].join('|');
+    if (!m.el || m.sig === sig) return; m.sig = sig;
+    m.el.classList.toggle('auto', !!m.next);
+    let nx = m.el.querySelector('.nnext'), ac = m.el.querySelector('.nta');
+    if (m.next) {
+      if (!nx) { nx = document.createElement('div'); nx.className = 'nnext'; nx.setAttribute('role', 'status'); nx.innerHTML = '<b></b><span></span>'; m.el.insertBefore(nx, m.el.querySelector('.ntx')); }
+      nx.className = 'nnext' + (m.res && m.res !== 'busy' ? ' ' + m.res : '');
+      nx.querySelector('b').textContent = ntWs(m.res === 'sent' ? 'sent' : m.res === 'stale' ? 'stale' : m.res === 'failed' ? 'failed' : 'will', who);
+      nx.querySelector('span').textContent = m.next + (m.res === 'failed' && m.err ? '(' + m.err + ')' : '');
+    } else if (nx) nx.remove();
+    const btn = m.next ? (m.res ? '' : 'now') : k;
+    m.el.classList.toggle('act', !!(m.next || btn));
+    if (!btn) { if (ac) ac.remove(); } else {
+      if (!ac) { ac = document.createElement('div'); ac.className = 'nta'; m.el.insertBefore(ac, m.el.querySelector('.ntx')); }
+      ac.innerHTML = '<button type="button" class="k sm2"></button>'; const b = ac.firstChild;
+      if (btn === 'now') { b.classList.add('g'); b.dataset.ntnow = '1'; b.textContent = ntW('now'); } else { b.dataset.ntgo = '1'; b.textContent = k === 'hostOpen' ? ntW(k) : ntWs(k, who); }
+    }
+    m.el.querySelector('.ntx').setAttribute('aria-label', ntW(ntLive(m) ? 'cancel' : 'close')); m.el.querySelector('.ntx').title = ntW(ntLive(m) ? 'cancel' : 'close');
+  }
+  // 堆貼在輸入框(連同上面的「等你決定」列)正上方 8 px、跟輸入框一樣寬;對話區底下留出被堆蓋到的那段,最新一則不被蓋(Andy 12-08)。
+  // 沒有輸入框的畫面照舊靠右下(窄螢幕右上)
+  function ntAnchor(b) {
+    const i = document.getElementById('inp'), sd = i && i !== b && typeof i.closest === 'function' ? i.closest('.send') : null;
+    const r = sd && sd.getBoundingClientRect(), tl = document.getElementById('tl');
+    const ch = r && r.width && document.documentElement ? document.documentElement.clientHeight : 0;
+    // 輸入框不在畫面上(席窗整欄比視窗高、上緣捲到底下)或上面沒地方 ⇒ 當作沒輸入框,照舊右下
+    if (!r || !r.width || i.disabled || !(r.top < ch - 8 && r.top > 120)) { if (b.classList && typeof b.classList.contains === 'function' && b.classList.contains('ab')) { b.classList.remove('ab'); for (const k of ['left', 'width', 'bottom', 'top']) b.style[k] = ''; } ntPad(tl, 0); return false; }
+    // 輸入區最上緣:等你決定列(.askbar)、截圖 / 附圖 / 收藏那一列(.ctw)和輸入框,取最高的(堆不蓋到這些鈕)
+    let top = r.top; for (const e of Array.from(sd.parentElement ? sd.parentElement.children : [])) if (e !== sd && e.classList && (e.classList.contains('askbar') || e.classList.contains('ctw'))) { const q = e.getBoundingClientRect(); if (q.height && q.top < top && q.top > r.top - 400) top = q.top; }
+    b.classList.add('ab'); b.style.right = 'auto'; b.style.top = 'auto'; b.style.left = Math.round(r.left) + 'px'; b.style.width = Math.round(r.width) + 'px'; b.style.bottom = Math.round(ch - top + 8) + 'px';
+    const tr = tl && b.offsetHeight ? tl.getBoundingClientRect() : null; ntPad(tl, tr ? Math.max(0, Math.round(tr.bottom - b.getBoundingClientRect().top)) : 0);
+    return true;
+  }
+  function ntPad(tl, px) {
+    const want = px ? px + 12 + 'px' : ''; // 比實際的 style(重畫會把 style 換掉,不記在元素上)
+    if (!tl || !tl.style || tl.style.paddingBottom === want) return;
+    // 對話區是隨內容長高的(最小 280、最大一屏):先釘住現在的高再墊,墊的只變成可捲的空間,輸入框不會被往下推;堆收掉就放開
+    if (want && !tl.dataset.ntH && typeof getComputedStyle === 'function') { tl.dataset.ntH = '1'; tl.style.height = getComputedStyle(tl).height; }
+    if (!want && tl.dataset.ntH) { delete tl.dataset.ntH; tl.style.height = ''; }
+    tl.style.paddingBottom = want;
+    if (!S.tlFree) tl.scrollTop = 1e9; // 貼底時跟著捲,最新一則留在堆上面
+  }
+  // 貼著輸入框時堆最高佔對話區七成:放不下就把最新的先收回「還有 N 則」(最舊那則照舊在倒數)
+  function ntFit(box) {
+    const tl = document.getElementById('tl'); if (!box.classList.contains('ab') || !tl) return false; let moved = false;
+    while (NT.items.length > 1 && box.offsetHeight > tl.clientHeight * 0.7) { const m = NT.items.pop(); if (m.el) { m.el.remove(); m.el = null; } NT.wait.unshift(m); moved = true; }
+    return moved;
   }
   function ntDropId(id) { if (!id) return; const w = NT.wait.findIndex((m) => m.id === id); if (w >= 0) NT.wait.splice(w, 1); const m = NT.items.find((x) => x.id === id); if (m) ntDrop(m); else ntPaint(); }
   function ntDrop(m) {
@@ -1118,6 +1202,7 @@
   // 絕不蓋到任何可按的決定鈕(3e53b L / ebab8 11-29 12:0x):右下蓋得到右欄的待決卡 / 中間欄的決定鈕 / 送出 ⇒ 改靠右欄左邊;還是蓋得到就整堆讓位
   const NT_AVOID = '.rcol .ec.l1, .rcol .dqbox, .askbar button, [data-send]';
   function ntPlace(b) {
+    if (ntAnchor(b)) return true;
     const w = b.offsetWidth, h = b.offsetHeight; if (!w || !h) return true;
     const vw = document.documentElement.clientWidth, top = vw <= 700, base = top ? 12 : 18;
     const av = Array.from(document.querySelectorAll(NT_AVOID), (e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
@@ -1145,10 +1230,10 @@
     const b = document.getElementById('nst'), held = !!(b && b.matches(':hover')); // 滑鼠停在堆上時不挪它
     const yields = !!(typeof FPC === 'object' && FPC && FPC.cur) || !!(b && !held && !ntPlace(b));
     if (b) { if (yields !== !!NT.yielded) { ntGuard(b, 250); NT.yielded = yields; } b.classList.toggle('yield', yields); }
-    if (yields || document.hidden || (b && (b.matches(':hover') || b.querySelector(':focus-visible')))) return;
+    if (yields || (document.hidden && !ntLive(NT.items[0])) || (b && (b.matches(':hover') || b.querySelector(':focus-visible')))) return;
     const m = NT.items[0]; if (!m) return;
     m.left -= dt; ntBar(m);
-    if (m.left <= 0) ntDrop(m);
+    if (m.left <= 0) { if (ntLive(m)) ntFire(m); else if (m.res !== 'busy') ntDrop(m); }
   }
   const ntStill = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion:reduce)').matches;
   function ntBar(m) { const s = m.el && m.el.querySelector('s'); if (s) s.style.transform = 'scaleX(' + Math.max(0, m.left / m.total) + ')'; }
@@ -1162,7 +1247,10 @@
     b = document.createElement('div'); b.id = 'nst'; b.className = 'nst'; b.setAttribute('role', 'log'); b.setAttribute('aria-live', 'polite');
     b.addEventListener('click', (e) => {
       const w = e.target.closest('.nwrap'); const m = w && NT.items.find((x) => x.el === w); if (!m) return;
-      if (e.target.closest('.ntx')) return ntDrop(m);
+      if (e.target.closest('.ntx')) { if (ntLive(m)) ntLockSet(m, 'cancel'); return ntDrop(m); }
+      if (e.target.closest('[data-ntnow]')) return ntFire(m);
+      if (e.target.closest('[data-ntgo]')) return ntGo(m);
+      if (!e.target.closest('.ntc')) return;
       ntJump(m); if (e.target.closest('.ntc')) e.target.closest('.ntc').blur();
     });
     document.body.appendChild(b); return b;
@@ -1177,7 +1265,7 @@
     const box = ntBox(), still = ntStill(); box.setAttribute('aria-label', ntW('label'));
     for (const m of NT.gone.splice(0)) {
       const el = m.el; if (!el) continue; m.el = null;
-      const done = () => { ntGuard(box, 420); ntFlip(box, () => el.remove()); };
+      const done = () => { ntGuard(box, 420); ntFlip(box, () => el.remove()); if (!NT.items.length) ntPad(document.getElementById('tl'), 0); }; // 最後一則走了:墊高與釘高放開(這時倒數已停,ntTick 不會再來)
       ntGuard(box, 1220);
       if (still || !el.animate) { done(); continue; }
       el.style.pointerEvents = 'none';
@@ -1193,28 +1281,34 @@
         w.innerHTML = '<button type="button" class="ntc"><b><i></i><u></u><em hidden></em></b><span></span><s></s></button><button type="button" class="ntx">✕</button>';
         w.querySelector('u').textContent = m.title; w.querySelector('span').textContent = m.text;
         w.querySelector('.ntx').setAttribute('aria-label', ntW('close'));
-        m.el = w; box.insertBefore(w, more ? more.nextSibling : box.firstChild);
-        if (!still && w.animate) w.animate([{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.22,.8,.3,1)' });
+        m.el = w; if (box.classList.contains('ab')) box.appendChild(w); else box.insertBefore(w, more ? more.nextSibling : box.firstChild);
+        if (!still && w.animate) w.animate([{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], box.classList.contains('ab') ? { duration: 250, easing: 'ease-out' } : { duration: 400, easing: 'cubic-bezier(.22,.8,.3,1)' }); // 貼輸入框:緩升約 0.25 秒(Andy 12-08);右下照舊
       }
       if (NT.wait.length) { if (!more) { more = document.createElement('div'); more.className = 'nmore'; } more.textContent = ntW('more').replace('{n}', NT.wait.length); box.insertBefore(more, box.firstChild); }
       else if (more) more.remove();
     });
     if (box.childElementCount !== had) { if (!ntPlace(box)) box.classList.add('yield'); ntGuard(box, 420); }
-    for (const m of NT.items) { const e = m.el.querySelector('em'); e.hidden = m.n < 2; e.textContent = '×' + m.n; m.el.querySelector('s').hidden = m !== NT.items[0] || still; ntBar(m); }
+    if (ntFit(box)) { more = box.querySelector('.nmore'); if (!more) { more = document.createElement('div'); more.className = 'nmore'; box.insertBefore(more, box.firstChild); } more.textContent = ntW('more').replace('{n}', NT.wait.length); ntPlace(box); }
+    for (const m of NT.items) { ntFill(m); const e = m.el.querySelector('em'); e.hidden = m.n < 2; e.textContent = '×' + m.n; m.el.querySelector('s').hidden = m !== NT.items[0] || still; ntBar(m); }
   }
   function ntVersion(v, sum, again) { ntPush({ kind: 'update', title: ntW('updated') + ' ' + String(v).slice(0, 9), text: sum || ntW('noSum'), log: !again }); if (!again && typeof renderSoft === 'function') setTimeout(renderSoft, 0); }
   // 席開好 / 做完:比前後兩次讀到的;第一次只記底。停掉、要本人決定的都不算做完
   function ntSeats() {
     const prev = S.ntSeen, cur = {};
     for (const s of S.seats) { const se = lastSession(s.seat_id), n = nowOf(s.seat_id); cur[s.seat_id] = { run: !!se && se.state === 'running', st: n ? String(n.state || '') : '', item: n && typeof n.item === 'string' ? n.item.slice(0, 80) : '' }; }
-    S.ntSeen = cur; if (!prev) return;
+    S.ntSeen = cur; ntNextFill(); if (!prev) return;
     let any = false;
     for (const s of S.seats) {
       const a = prev[s.seat_id], b = cur[s.seat_id], who = '@' + seatShort(s);
       if (b.run && !(a && a.run)) { ntPush({ kind: 'open', title: who + ' ' + ntW('opened'), text: ntW('openedSub'), seat: s.seat_id }); any = true; }
-      else if (a && b.run && a.st === 'busy' && b.st !== 'busy' && b.st !== 'decide') { ntPush({ kind: 'done', title: who + ' ' + ntW('done'), text: b.item || a.item ? ntW('says') + (b.item || a.item) : '', seat: s.seat_id }); any = true; }
+      else if (a && b.run && a.st === 'busy' && b.st !== 'busy' && b.st !== 'decide') { const n = nowOf(s.seat_id); ntPush({ kind: 'done', title: who + ' ' + ntW('done'), text: b.item || a.item ? ntW('says') + (b.item || a.item) : '', seat: s.seat_id, next: n && n.next }); any = true; }
     }
     if (any && typeof renderSoft === 'function') setTimeout(renderSoft, 0);
+  }
+  function ntNextFill() {
+    let got = false;
+    for (const m of NT.items.concat(NT.wait)) if (m.kind === 'done' && !m.next) { const n = nowOf(m.seat); if (n && n.state !== 'busy' && n.state !== 'decide' && ntNextSet(m, n.next)) got = true; }
+    if (got) ntPaint();
   }
   function ntHosts(r) {
     const L = r && Array.isArray(r.hosts) ? r.hosts : [];

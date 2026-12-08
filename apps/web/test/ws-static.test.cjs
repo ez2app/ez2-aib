@@ -133,6 +133,8 @@ for (const t of acts) {
   if (/^approval_(answer|object|grant_revoke)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('" + t + "') !== true) return;"), 'reason: branch_only_act_ungated ' + t); continue; }
   // 08de5 啟用本人驗證(Andy 21:2x):aibd 的 owner_key_status / owner_key_init 還沒進這條線(c2f0b 對名字中);頁面兩個都在 version.acts 才畫、才送。合進來後拿掉這行
   if (/^owner_key_(status|init)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const ezOkCan = () => hasAct('owner_key_status') === true && hasAct('owner_key_init') === true;") && ws.includes("if (!ezOkCan()) return '';") && ws.includes('if (K.busy || !ezOkCan() || !K.got || K.got.present) return;'), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // 18992 seat_next_send(5b560 12-08 派;席的下一步由 aibd 經 system_send 送)合進來前:頁面只在 version.acts 有它才讀 next、才倒數、才送。合進來後拿掉這行
+  if (t === 'seat_next_send' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!t || !m.seat || m.next || m.res || hasAct('seat_next_send') !== true || ntLockGet(m.seat, t)) return false;"), 'reason: branch_only_act_ungated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -1017,7 +1019,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(ws.includes("const FP_MODE = { safe: '討論研究', work: '沙盒開發', host: '管理主機', site: '管理網站', dgrs: '完全權限' };") && !ws.includes('FP_MODE.host =') && !ws.includes('FP_MODE.site ='), 'reason: fp_mode_patched_at_load');
 }
 
-// 浮動訊息堆(Andy 11-29):嚴格最舊先走、要決定的不進堆、確認卡出現讓位、最多 4;同內容併一則;背景與滑鼠停著不倒數
+// 浮動訊息堆(Andy 11-29):嚴格最舊先走、要決定的不進堆、確認卡出現讓位、最多 3(Andy 12-08);同內容併一則;背景與滑鼠停著不倒數
 {
   const a = ws.indexOf('  const NT_W = {'), end = ws.indexOf('\n', ws.indexOf('  const ntRows = '));
   const css = read('apps/web/dist/ws.css');
@@ -1041,8 +1043,66 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     c.run(13000); ok(X.NT.items.length === 0 && c.cleared === 7 && X.NT.timer === 0, 'reason: nt_timer_left_running'); }
   { const c = mk(), X = c.X;
     for (let i = 1; i <= 7; i++) X.ntPush({ title: 't' + i, text: '' });
-    ok(X.NT_MAX === 4 && names(X.NT.items) === 't1,t2,t3,t4' && names(X.NT.wait) === 't5,t6,t7', 'reason: nt_more_than_four ' + names(X.NT.items));
-    X.ntDrop(X.NT.items[1]); ok(names(X.NT.items) === 't1,t3,t4,t5' && names(X.NT.wait) === 't6,t7', 'reason: nt_wait_not_refilled_in_order ' + names(X.NT.items)); }
+    ok(X.NT_MAX === 3 && names(X.NT.items) === 't1,t2,t3' && names(X.NT.wait) === 't4,t5,t6,t7', 'reason: nt_more_than_three ' + names(X.NT.items)); // Andy 12-08:最多 3 則
+    X.ntDrop(X.NT.items[1]); ok(names(X.NT.items) === 't1,t3,t4' && names(X.NT.wait) === 't5,t6,t7', 'reason: nt_wait_not_refilled_in_order ' + names(X.NT.items)); }
+  // 下一步自動送(Andy 12-08「不是所有的問題都丟給用戶」):倒數 15 秒到 0 才送 seat_next_send;背景照倒數;同席同一句只送一次;
+  // 過時(又在忙 / 等決定 / 下一步換了)不送;沒這個 act 只告知;送失敗放開鎖;雜湊用 aibd 原文、卡與鎖用修剪後的
+  lateChecks.push((async () => {
+    const mkN = (acts) => { const c = mk(); const store = {}; c.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+      c.store = store; c.hasAct = (t) => acts.includes(t); c.sent = []; c.fail = null; c.act = async (t, b) => { if (c.fail) throw c.fail; c.sent.push([t, b]); return {}; };
+      c.crypto = require('crypto').webcrypto; c.TextEncoder = TextEncoder; c.X = vm.runInContext('({ ...X, NT_AUTO, ntNextSet, ntFire, ntLive, ntLockKey, ntNextFill, ntActKind })', c); return c; };
+    const flush = () => new Promise((r) => setImmediate(r)), sha = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
+    const raw = '  把第三份資料再核一次,核完寫進收據  ';
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: raw };
+      X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: raw }); const m = X.NT.items[0];
+      ok(X.NT_AUTO === 15000 && m.next === raw.trim() && m.total === 15000 && X.ntLive(m), 'reason: nt_next_not_counting_15s ' + m.total + ' ' + m.next);
+      c.document.hidden = true; c.run(5000); ok(m.left === 10000, 'reason: nt_next_paused_in_background ' + m.left);
+      c.document.hidden = false; c.run(9900); await flush(); ok(c.sent.length === 0, 'reason: nt_next_sent_before_zero');
+      c.run(200); await flush(); await flush();
+      ok(c.sent.length === 1 && c.sent[0][0] === 'seat_next_send' && c.sent[0][1].seat_id === 's1' && c.sent[0][1].next_sha256 === sha(raw) && Object.keys(c.sent[0][1]).join() === 'seat_id,next_sha256', 'reason: nt_next_send_body ' + JSON.stringify(c.sent));
+      ok(m.res === 'sent' && !X.ntLive(m) && c.store[X.ntLockKey('s1', raw.trim())] === 'sent' && m.total === 2500, 'reason: nt_next_not_marked_sent ' + m.res);
+      c.run(3000); ok(X.NT.items.length === 0, 'reason: nt_next_sent_card_stays');
+      X.ntPush({ kind: 'done', seat: 's1', title: 'a2', text: 'b', next: raw }); ok(!X.NT.items[0].next && X.ntActKind(X.NT.items[0]) === 'openSeat', 'reason: nt_next_same_sent_twice');
+      c.run(20000); await flush(); ok(c.sent.length === 1, 'reason: nt_next_resent ' + c.sent.length); }
+    { const c = mkN([]), X = c.X; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); ok(!X.NT.items[0].next && X.NT.items[0].total < 15000, 'reason: nt_next_without_act'); }
+    { const c = mkN(['seat_next_send']), X = c.X; X.ntPush({ kind: 'done', seat: '', title: 'a', text: 'b', next: '做 X' }); ok(!X.NT.items[0].next, 'reason: nt_next_without_seat'); }
+    for (const [why, now] of [['busy', { state: 'busy', next: '做 X' }], ['decide', { state: 'decide', next: '做 X' }], ['changed', { state: 'reply', next: '做 Y' }], ['gone', null], ['no_next', { state: 'reply' }]]) {
+      const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
+      c.now.s1 = now; c.run(15100); await flush(); await flush();
+      ok(c.sent.length === 0 && m.res === 'stale' && !c.store[X.ntLockKey('s1', '做 X')], 'reason: nt_next_stale_sent ' + why + ' ' + m.res); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
+      c.fail = Object.assign(new Error('no'), { status: 400 }); c.run(15100); await flush(); await flush();
+      ok(m.res === 'failed' && !c.store[X.ntLockKey('s1', '做 X')], 'reason: nt_next_failed_kept_lock ' + m.res); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.store[X.ntLockKey('s1', '做 X')] = 'cancel'; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); ok(!X.NT.items[0].next, 'reason: nt_next_cancel_lock_ignored'); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.store[X.ntLockKey('s1', 'x'.repeat(600))] = 'sent'; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: 'x'.repeat(700) }); ok(!X.NT.items[0].next, 'reason: nt_next_lock_key_not_trimmed'); }
+    // 做完時還沒寫下一步 ⇒ 打開鈕;下一輪 now 有了 ⇒ 同一張卡升成自動送(還在忙 / 等決定不升)
+    { const c = mkN(['seat_next_send']), X = c.X; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b' }); const m = X.NT.items[0];
+      c.now.s1 = { state: 'busy', next: '做 X' }; X.ntNextFill(); ok(!m.next, 'reason: nt_next_filled_while_busy');
+      c.now.s1 = { state: 'reply', next: '做 X' }; X.ntNextFill(); ok(m.next === '做 X' && m.left === 15000 && X.NT.items.length === 1, 'reason: nt_next_late_not_filled ' + m.next);
+      X.ntPush({ kind: 'open', seat: 's2', title: 'o', text: '' }); X.ntPush({ kind: 'host', title: 'h', text: '' }); X.ntPush({ kind: 'update', title: 'u', text: '' });
+      ok(X.NT.items.map(X.ntActKind).join() === 'openSeat,give,hostOpen' && X.ntActKind(X.NT.wait[0]) === '', 'reason: nt_action_kinds ' + X.NT.items.map(X.ntActKind).join()); }
+    // ✕ 在自動送的卡上 = 取消這一步(記鎖 cancel);其他卡照舊只關
+    ok(ws.includes("if (ntLive(m)) ntLockSet(m, 'cancel');") && ws.includes("m.el.querySelector('.ntx').setAttribute('aria-label', ntW(ntLive(m) ? 'cancel' : 'close'))"), 'reason: nt_next_cancel_not_wired');
+    // 只送 next,不送 idea(idea 給人看)
+    ok(!/ntNextSet\([^)]*idea/.test(ws) && ws.includes("next: n && n.next"), 'reason: nt_next_uses_idea');
+  })());
+  // 貼輸入框:輸入區(等你決定列 / 截圖那一列 / 輸入框)最上緣再上 8 px、同寬;輸入框不在畫面上就照舊右下;對話區釘高再墊,輸入框不被推下去
+  { const c = mk(), X = vm.runInContext('({ ntAnchor, ntPad })', c), R = (l, t, w, h) => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h });
+    const cls = (...n) => { const s = new Set(n); return { contains: (x) => s.has(x), add: (x) => s.add(x), remove: (x) => s.delete(x), toggle: (x, v) => (v ? s.add(x) : s.delete(x)) }; };
+    const tl = { style: { paddingBottom: '', height: '' }, dataset: {}, scrollTop: 0, getBoundingClientRect: () => R(400, 240, 620, 280) };
+    const ctw = { classList: cls('ctw'), getBoundingClientRect: () => R(410, 530, 620, 40) }, par = { children: [], querySelector: () => null };
+    const sd = { parentElement: par, getBoundingClientRect: () => R(410, 584, 628, 70) }; par.children = [tl, ctw, sd];
+    const inp = { disabled: false, closest: () => sd }, b = { classList: cls(), style: {}, offsetHeight: 100, getBoundingClientRect: () => R(410, 422, 628, 100) };
+    c.S.tlFree = false; c.getComputedStyle = () => ({ height: '254px' });
+    c.document = { documentElement: { clientHeight: 900 }, getElementById: (id) => (id === 'inp' ? inp : id === 'tl' ? tl : null) };
+    ok(X.ntAnchor(b) === true && b.classList.contains('ab') && b.style.left === '410px' && b.style.width === '628px' && b.style.bottom === (900 - 530 + 8) + 'px', 'reason: nt_anchor_not_above_tools ' + JSON.stringify(b.style));
+    ok(tl.style.height === '254px' && tl.style.paddingBottom === (520 - 422 + 12) + 'px' && tl.scrollTop === 1e9, 'reason: nt_pad_not_pinned ' + JSON.stringify(tl.style));
+    X.ntPad(tl, 0); ok(tl.style.height === '' && tl.style.paddingBottom === '' && !tl.dataset.ntH, 'reason: nt_pad_not_released ' + JSON.stringify(tl.style));
+    sd.getBoundingClientRect = () => R(410, 965, 628, 70); ok(X.ntAnchor(b) === false && !b.classList.contains('ab') && b.style.left === '' && tl.style.paddingBottom === '', 'reason: nt_anchor_offscreen_input');
+    sd.getBoundingClientRect = () => R(410, 584, 628, 70); inp.disabled = true; ok(X.ntAnchor(b) === false, 'reason: nt_anchor_disabled_input');
+    inp.disabled = false; c.document.getElementById = (id) => (id === 'tl' ? tl : null); ok(X.ntAnchor(b) === false, 'reason: nt_anchor_without_input');
+    ok(ws.includes("if (!NT.items.length) ntPad(document.getElementById('tl'), 0); };") && ws.includes('  function ntPlace(b) {\n    if (ntAnchor(b)) return true;'), 'reason: nt_anchor_not_wired'); }
+  ok(ws.includes("box.classList.contains('ab') ? { duration: 250, easing: 'ease-out' } :"), 'reason: nt_rise_not_quarter_second'); // Andy 12-08 緩升約 0.25 秒
   { const c = mk(), X = c.X; X.ntPush({ title: 'a', text: '' }); const m = X.NT.items[0];
     c.FPC.cur = {}; c.run(20000); ok(c.box.yield === true && m.left === m.total && X.NT.items.length === 1, 'reason: nt_not_yielding_to_confirm_card ' + c.box.yield + ' ' + m.left);
     c.FPC.cur = null; c.document.hidden = true; c.run(20000); ok(m.left === m.total && c.box.yield === false, 'reason: nt_counting_in_background');
