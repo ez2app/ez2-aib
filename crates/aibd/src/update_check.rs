@@ -606,26 +606,40 @@ pub async fn seen_act(body: Value) -> Response {
     Json(json!({"seen": true, "version": version})).into_response()
 }
 
+/// Keep `list` as the last check's answer, read now (no network): for the tests of the page's
+/// acts in their own process (aeb5c REVIEW-pr960 L1). Nothing in aibd calls it.
+#[doc(hidden)]
+pub fn keep_list(list: Value) {
+    if let Ok(mut k) = KEPT.lock() {
+        *k = Some(Kept {
+            at: Instant::now(),
+            checked_at: now_s(),
+            got: Ok(list),
+        });
+    }
+}
+
 /// `{"type":"update_check","force":bool?}`: read only.
 pub async fn act(body: Value) -> Response {
     if switched_off() {
         return Json(json!({"current": CURRENT, "disabled": true})).into_response();
     }
     let force = body.get("force").and_then(Value::as_bool) == Some(true);
-    let set = channel_now();
-    if let Some(a) = kept(force, set) {
+    // the channel written now, read on every answer (aeb5c REVIEW-pr960 L1: knife UL-K20)
+    let in_force = channel_now();
+    if let Some(a) = kept(force, in_force) {
         return Json(with_seen(a, &seen_now())).into_response();
     }
     let _one = ASKING.lock().await;
     // a call that waited here finds what the one before it kept
-    if let Some(a) = kept(force, set) {
+    if let Some(a) = kept(force, in_force) {
         return Json(with_seen(a, &seen_now())).into_response();
     }
     let got = tokio::task::spawn_blocking(fetch)
         .await
         .unwrap_or_else(|_| Err("fetch_failed".into()));
     let checked_at = now_s();
-    let a = answer(CURRENT, &got, checked_at, set);
+    let a = answer(CURRENT, &got, checked_at, in_force);
     if let Ok(mut k) = KEPT.lock() {
         *k = Some(Kept {
             at: Instant::now(),
