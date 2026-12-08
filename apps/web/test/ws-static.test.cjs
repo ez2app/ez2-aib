@@ -1147,10 +1147,21 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X', next_auto_held: true }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' });
       X.NT.last = 1000; X.ntTick(1500); ok(X.NT.last === 1000, 'reason: nt_stay_ticks_fast'); X.ntTick(2100); ok(X.NT.last === 2100, 'reason: nt_stay_never_ticks'); }
     // 5b560 12-08(Andy 定):卡上「已連續自動 N 次」的 N 讀設定(next_auto_status);讀不到 / 0 就不寫數字;有 next_auto_set 才出「關掉上限」連結,連到設定那一格
-    { const c = mkN(['seat_next_send']); const ntWs = vm.runInContext('ntWs', c); let lim = 7; c.naLimit = () => lim;
-      ok(ntWs('held', '@a') === '已連續自動 7 次,等你按(打字給 @a 就會再接續):', 'reason: na_card_number ' + ntWs('held', '@a'));
-      lim = null; ok(ntWs('held', '@a') === '已連續自動送到上限,等你按(打字給 @a 就會再接續):', 'reason: na_card_no_number ' + ntWs('held', '@a'));
-      lim = 0; ok(ntWs('held', '@a').indexOf('上限') > 0 && !/\d/.test(ntWs('held', '@a')), 'reason: na_card_zero'); }
+    { const c = mkN(['seat_next_send']); const ntWs = vm.runInContext('ntWs', c);
+      ok(ntWs('held', '@a', 7) === '已連續自動 7 次,等你按(打字給 @a 就會再接續):', 'reason: na_card_number ' + ntWs('held', '@a', 7));
+      ok(ntWs('held', '@a', null) === '已連續自動送到上限,等你按(打字給 @a 就會再接續):', 'reason: na_card_no_number ' + ntWs('held', '@a', null));
+      ok(ntWs('held', '@a', 0).indexOf('上限') > 0 && !/\d/.test(ntWs('held', '@a', 0)), 'reason: na_card_zero'); }
+    // 18992 #959 L1:N 是卡停下那一刻的上限,之後改設定不跟著改;關掉 / 改了上限(/now 明說 next_auto_held === false)⇒ 卡回到倒數、送出
+    { const c = mkN(['seat_next_send']), X = c.X; let lim = 5; c.naLimit = () => lim; c.now.s1 = { state: 'reply', next: '做 X', next_auto_held: true }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
+      lim = 10; ok(m.res === 'held' && m.hn === 5, 'reason: na_card_number_from_now_setting ' + m.hn);
+      c.run(5000); ok(m.res === 'held', 'reason: nt_held_resumed_without_false');
+      c.now.s1 = { state: 'reply', next: '做 X', next_auto_held: false }; c.run(1100); ok(m.res === '' && X.ntLive(m) && X.NT.items.includes(m) && m.hn == null, 'reason: nt_held_not_resumed ' + m.res);
+      c.run(15100); await flush(); await flush(); ok(c.sent.length === 1, 'reason: nt_held_resumed_not_sent ' + c.sent.length); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
+      c.fail = Object.assign(new Error('x'), { status: 409, code: 'next_auto_limit', body: { code: 'next_auto_limit' } }); c.run(15100); await flush(); await flush(); c.fail = null;
+      c.now.s1 = { state: 'reply', next: '做 X', next_auto_held: false }; c.run(1100); c.run(15100); await flush(); await flush();
+      ok(c.sent.length === 1 && m.res === 'sent', 'reason: nt_held_resumed_lock_kept ' + m.res + ' ' + c.sent.length); }
+    ok(ws.includes("m.res === 'failed' ? 'failed' : 'will', who, m.hn);"), 'reason: na_card_number_live_setting');
     ok(ws.includes("if (m.res === 'held' && hasAct('next_auto_set') === true) { if (!lk) { lk = document.createElement('button');") && ws.includes("lk.dataset.nalink = '1';") && ws.includes("lk.textContent = ntW('naOff');") && ws.includes("      if (e.target.closest('[data-nalink]')) return naGo();"), 'reason: na_card_link');
     // 39ac5 12-08 走查:堆退到右下變窄時,到上限 / 要人做的說明句長,不准把下一步的字擠成一字一行;「關掉上限」不折行
     { const cs = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(cs.includes('.nnext.held,.nnext.person{flex-wrap:wrap;row-gap:2px}.nnext.held b,.nnext.person b{flex:1 1 100%}') && cs.includes('.nnext .nalink{flex:none;white-space:nowrap;'), 'reason: na_card_narrow_wrap'); }
@@ -6613,9 +6624,12 @@ const shortcutChecks = (async () => {
   const item = (id, extra) => Object.assign({ request_id: id, diff_sha: 'abcdef0123456789', seat_id: 's1', persona_name: '甲', added: 2, removed: 1, expires_at: exp, diff: [{ op: 'add', text: '新一行' }] }, extra || {});
   box.S.pp = { items: [item('pp_a'), item('pp_b'), item('pp_old', { expires_at: exp - 3600 })], at: box.now };
   const q = box.ppDqHtml();
-  ok(q.n === 2 && (q.h.match(/data-ppok="/g) || []).length === 2 && q.h.includes('data-ppok="pp_a"') && !q.h.includes('pp_old') && q.h.includes('核准(按指紋)') && q.h.includes('data-ppno="pp_b"'), 'reason: pp_dq_cards ' + q.n);
+  ok(q.n === 2 && (q.h.match(/class="go" data-pp(?:ok|see)="/g) || []).length === 2 && q.h.includes('="pp_a"') && !q.h.includes('pp_old') && q.h.includes('核准(按指紋)') && q.h.includes('data-ppno="pp_b"'), 'reason: pp_dq_cards ' + q.n);
   ok(!q.h.includes('<i>新一行</i>') && q.h.includes('看改了什麼'), 'reason: pp_dq_diff_folded');
   box.S.ppDiff = { pp_a: true }; ok(box.ppDqHtml().h.includes('<i>新一行</i>') && box.ppDqHtml().h.includes('收起改了什麼'), 'reason: pp_dq_diff_open');
+  // afb95 #959 M1:差異收著 ⇒ 核准鈕沒有 data-ppok(按了只攤開);攤開 ⇒ 有 data-ppok、字寫「看過了,核准」,一次送
+  ok(!q.h.includes('data-ppok=') && q.h.includes('>核准(按指紋)</button>'), 'reason: pp_dq_ok_while_folded');
+  { const h = box.ppDqHtml().h; ok(h.includes('data-ppok="pp_a" >看過了,核准(按指紋)</button>') && h.includes('data-ppsee="pp_b"') && !h.includes('data-ppok="pp_b"'), 'reason: pp_dq_open_not_ok ' + h.slice(0, 0)); }
   box.acts.approve = false; ok(/data-ppok="pp_a" disabled>核准:這一版 AIB 還沒有/.test(box.ppDqHtml().h), 'reason: pp_dq_no_act'); box.acts.approve = true;
   box.S.pp.msg = { text: '已寫回「甲」的人格卡' }; box.S.pp.msgAt = box.now - 5000; ok(box.ppDqHtml().h.includes('已寫回「甲」的人格卡'), 'reason: pp_dq_msg_shown');
   box.S.pp.msgAt = box.now - 61000; ok(!box.ppDqHtml().h.includes('已寫回'), 'reason: pp_dq_msg_fades');
@@ -6645,6 +6659,8 @@ const shortcutChecks = (async () => {
   ok(ws.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden && typeof ppRead === 'function') ppRead(); });"), 'reason: pp_visible_reload');
   const oc = ws.indexOf("    { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok);"), sa = ws.indexOf('    if (S.add) {\n      // S1:接回', oc);
   ok(oc > 0 && sa > oc && sa - oc < 600 && (ws.match(/x\.closest\('\[data-ppok\]'\)/g) || []).length === 1, 'reason: pp_click_outside_add');
+  // 收著時按核准 = 攤開這一張(不送);點擊在核准那一行之後、加夥伴視窗之前
+  { const se = ws.indexOf("      const pps = x.closest('[data-ppsee]'); if (pps) { (S.ppDiff = S.ppDiff || {})[pps.dataset.ppsee] = true; return render(); }"); ok(se > oc && se < sa, 'reason: pp_see_click_not_wired'); }
   ok(ws.includes("if (rgCode(e) === 'persona_built_in_page_only') P.off = true;"), 'reason: pp_user_page_stops');
   ok(ws.includes("<i>夥伴寫的理由(沒驗證):</i>${esc(String(p.why || ''))}</div>"), 'reason: pp_dq_why_not_escaped'); // 夥伴寫的理由是別人的字
 }
@@ -7696,8 +7712,8 @@ const shortcutChecks = (async () => {
   const n0 = ws.indexOf('  const NEED_SHOW = '), n1 = ws.indexOf('\n', ws.indexOf('  const needOf = ')) + 1;
   const nb = vm.createContext({ S: {}, Date, Number, String, esc: (x) => String(x), ASK_WORD: { 'zh-TW': {} }, askLang: () => 'zh-TW', pendingAsks: () => [{ card: 'c1' }], askRow: (x) => '<div class="askr">@丙 問:要不要</div>',
     present: () => [{ seat_id: 'sa' }, { seat_id: 'sb' }, { seat_id: 'sc' }], decideBox: (s) => (s.seat_id === 'sc' ? '' : '<div class="dcd">題目 ' + s.seat_id + '</div>'), seatShort: (s) => '名' + s.seat_id, seatById: (id) => ({ seat_id: id }),
-    ppDqCard: (p) => '<div class="rdcard ppdq">@' + p.seat_id + ' 想改人格卡</div>', NT: { need: [{ nid: 7, seat: 'sd', res: 'held', next: '下一句' }] }, ntStayGone: () => false, ntActKind: () => 'openSeat', hasAct: () => false,
-    ntWs: (k, who) => k + ':' + who, ntW: (k) => k });
+    ppDqCard: (p) => '<div class="rdcard ppdq">@' + p.seat_id + ' 想改人格卡</div>', NT: { need: [{ nid: 7, seat: 'sd', res: 'held', next: '下一句' }] }, ntStayGone: () => false, ntHeldOff: () => false, ntBack: () => {}, ntActKind: () => 'openSeat', hasAct: () => false,
+    ntWs: (k, who, n) => k + ':' + who + (n ? ':' + n : ''), ntW: (k) => k });
   vm.runInContext(ws.slice(n0, n1) + 'this.needsHtml = needsHtml; this.needCards = needCards;', nb);
   nb.S.pp = { items: [{ request_id: 'r1', seat_id: 'se' }] };
   const all = nb.needCards();
@@ -7708,6 +7724,18 @@ const shortcutChecks = (async () => {
   nb.S.needsOpen = true; h = nb.needsHtml(); ok((h.match(/class="ncard /g) || []).length === 5 && h.includes('收回'), 'reason: needs_open_all');
   nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; ok(nb.needsHtml() === '', 'reason: needs_empty_draws');
   nb.NT.need.push({ nid: 8, seat: 'sd', res: 'person', next: 'x' }); nb.ntStayGone = () => true; ok(nb.needsHtml() === '' && !nb.NT.need.length, 'reason: needs_gone_kept');
+  // 18992 #959 L1 疊上來:卡上 N = 停下那一刻的上限;上限改了 / 關掉 ⇒ 卡離開上方那一疊、回右下倒數
+  { nb.ntStayGone = () => false; nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; nb.NT.need.push({ nid: 9, seat: 'sd', res: 'held', next: 'y', hn: 5 });
+    ok(nb.needCards()[0].h.includes('held:@名sd:5'), 'reason: need_card_number_live');
+    const back = []; nb.ntHeldOff = (m) => m.nid === 9; nb.ntBack = (m) => { back.push(m); nb.NT.need.splice(nb.NT.need.indexOf(m), 1); };
+    ok(nb.needCards().length === 0 && back.length === 1 && back[0].nid === 9, 'reason: need_held_not_back ' + back.length); nb.ntHeldOff = () => false; }
+  { const b0 = ws.indexOf('  function ntBack(m) {'), b1 = ws.indexOf('\n  }\n', b0) + 4, parked = [], ivs = [], tos = [];
+    const bx = vm.createContext({ NT_MAX: 3, Date, ntPark: (m) => parked.push(m), ntTick: () => {}, ntPaint: () => {}, setInterval: (f) => { ivs.push(f); return 7; }, setTimeout: (f) => { tos.push(f); return 0; } });
+    vm.runInContext(ws.slice(u0, u1) + 'const NT = { items: [], wait: [], need: [], timer: 0, last: 0 };' + ws.slice(b0, b1) + 'this.NT = NT; this.ntBack = ntBack;', bx);
+    const h = { next: 'h', res: '', q: 1 }; bx.NT.need.push(h); bx.NT.items.push({ q: 5 }, { q: 6 });
+    bx.ntBack(h); ok(!bx.NT.need.length && bx.NT.items[0] === h && bx.NT.items.length === 3 && !parked.length, 'reason: nt_back_not_first ' + bx.NT.items.map((x) => x.q).join());
+    ok(bx.NT.timer === 7 && ivs.length === 1 && tos.length === 1, 'reason: nt_back_no_timer');
+    const h2 = { next: 'h2', res: '', q: 2 }; bx.NT.need.push(h2); bx.ntBack(h2); ok(bx.NT.items.length === 3 && parked.length === 1 && parked[0].q === 6 && bx.NT.items[1] === h2 && ivs.length === 1, 'reason: nt_back_over_max ' + bx.NT.items.map((x) => x.q).join()); }
   // 點:還有 N 則 / 打開 / ✕ 接在 onMainClick
   ok(ws.includes("const nm = x.closest('[data-needsmore]'); if (nm) { S.needsOpen = !S.needsOpen; return render(); }") && ws.includes("const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); if (m) { needDrop(m); ntGo(m); render(); } return; }") && ws.includes("const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }"), 'reason: needs_clicks_not_wired');
   // 版面:寬 70% 置中、窄視窗全寬、不自動消失(沒有動畫);右下那疊避開它的鈕
