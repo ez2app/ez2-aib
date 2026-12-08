@@ -1,7 +1,8 @@
 # ADR 0005 — Performance budget inside aibd: event-first, registered timers, lean runtime
 
-- Status: proposed (input: AIB 2.0 performance budget spec v0.2, 9320/a63ab, 2026-11-07,
-  merging opinions from @3f312, @bb7dc and @a9136)
+- Status: accepted (Andy, 2026-12-07; enforced by clippy `disallowed-methods` and the timers.md check)
+- Input: AIB 2.0 performance budget spec v0.2, 9320/a63ab, 2026-11-07,
+  merging opinions from @3f312, @bb7dc and @a9136
 - Deciders: @a9136 (proposal), 9320/a63ab (approval)
 - Scope: aibd only (spec P1–P3, P5–P6, internal counters, timer rules, Windows
   equivalents). Web / lobby rules (P4) and the measurement gates (B1–B10) are owned by
