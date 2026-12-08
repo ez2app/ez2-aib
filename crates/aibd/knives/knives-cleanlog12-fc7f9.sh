@@ -26,7 +26,7 @@ k '/^[a-z0-9_]{1,48}$/.test(r) ? '\''開不起來('\'' + r + '\'')'\''' '/./.tes
 # OW4 原型鍵當表內(08de5 IFACE-open-refused-why 11-29)
 k 'if (r && Object.prototype.hasOwnProperty.call(OPEN_WHY, r)) return OPEN_WHY[r];' 'if (r && OPEN_WHY[r]) return OPEN_WHY[r];'
 # OW5 重開表外不走 openWhy(08de5 IFACE-open-refused-why 11-29)
-k 'W[r] : r ? openWhy(r) : '\''接回條件不合'\''; };' 'W[r] : r ? r : '\''接回條件不合'\''; };'
+k 'RESTART_WHY[r] : r ? openWhy(r) : '\''接回條件不合'\''; }' 'RESTART_WHY[r] : r ? r : '\''接回條件不合'\''; }'
 # OW6 開席沒讀 session_error(08de5 IFACE-open-refused-why 11-29)
 k 'note += '\'';席建好了但程式沒開起來:'\'' + openWhy(r.session_error.why, r.session_error.message);' 'note += '\'''\'';'
 # OW7 搭檔沒讀 session_error(08de5 IFACE-open-refused-why 11-29)
