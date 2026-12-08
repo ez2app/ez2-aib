@@ -133,8 +133,6 @@ for (const t of acts) {
   if (/^approval_(answer|object|grant_revoke)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('" + t + "') !== true) return;"), 'reason: branch_only_act_ungated ' + t); continue; }
   // 08de5 啟用本人驗證(Andy 21:2x):aibd 的 owner_key_status / owner_key_init 還沒進這條線(c2f0b 對名字中);頁面兩個都在 version.acts 才畫、才送。合進來後拿掉這行
   if (/^owner_key_(status|init)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const ezOkCan = () => hasAct('owner_key_status') === true && hasAct('owner_key_init') === true;") && ws.includes("if (!ezOkCan()) return '';") && ws.includes('if (K.busy || !ezOkCan() || !K.got || K.got.present) return;'), 'reason: branch_only_act_not_gated ' + t); continue; }
-  // 18992 seat_next_send(5b560 12-08 派;席的下一步由 aibd 經 system_send 送)合進來前:頁面只在 version.acts 有它才讀 next、才倒數、才送。合進來後拿掉這行
-  if (t === 'seat_next_send' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!t || !m.seat || m.next || m.res || hasAct('seat_next_send') !== true || ntLockGet(m.seat, t)) return false;"), 'reason: branch_only_act_ungated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -1087,6 +1085,17 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
       c.fail = Object.assign(new Error('no'), { status: 400 }); c.run(15100); await flush(); await flush();
       ok(m.res === 'failed' && !c.store[X.ntLockKey('s1', '做 X')], 'reason: nt_next_failed_kept_lock ' + m.res); }
+    // 18992 a65e23253d:aibd 拒「這一句本身不能送」(要本人 422 / 換了 / 過時 / 不在等)⇒ 鎖留著、不再倒數;要本人的另有一句話
+    for (const [rc, st, want] of [['next_needs_person', 422, 'person'], ['next_changed', 409, 'stale'], ['next_expired', 409, 'stale'], ['seat_not_waiting', 409, 'stale'], ['no_next', 409, 'stale']]) {
+      const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '請 Andy 按指紋' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '請 Andy 按指紋' }); const m = X.NT.items[0];
+      c.fail = Object.assign(new Error(rc), { status: st, code: rc, body: { code: rc } }); c.run(15100); await flush(); await flush();
+      ok(m.res === want && c.store[X.ntLockKey('s1', '請 Andy 按指紋')] === 'sent', 'reason: nt_next_refused_relocks ' + rc + ' ' + m.res);
+      c.fail = null; X.ntPush({ kind: 'done', seat: 's1', title: 'a3', text: 'b', next: '請 Andy 按指紋' }); ok(!X.NT.items.find((x) => x.title === 'a3').next, 'reason: nt_next_refused_counts_again ' + rc); }
+    ok(ws.includes("person: '這一步要你來做,沒送給 {s}:'") && ws.includes("m.res === 'person' ? 'person'"), 'reason: nt_next_person_words');
+    // aibd 只收 30 分鐘內寫的下一步 ⇒ 舊的不倒數(updated_at 沒帶就照舊)
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X', updated_at: new Date(Date.now() - 31 * 60000).toISOString() };
+      X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); ok(!X.NT.items[0].next, 'reason: nt_next_expired_counts');
+      c.now.s1.updated_at = new Date(Date.now() - 29 * 60000).toISOString(); X.ntPush({ kind: 'done', seat: 's1', title: 'a4', text: 'b', next: '做 X' }); ok(X.NT.items.find((x) => x.title === 'a4').next === '做 X', 'reason: nt_next_fresh_not_counting'); }
     { const c = mkN(['seat_next_send']), X = c.X; c.store[X.ntLockKey('s1', '做 X')] = 'cancel'; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); ok(!X.NT.items[0].next, 'reason: nt_next_cancel_lock_ignored'); }
     { const c = mkN(['seat_next_send']), X = c.X; c.store[X.ntLockKey('s1', 'x'.repeat(600))] = 'sent'; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: 'x'.repeat(700) }); ok(!X.NT.items[0].next, 'reason: nt_next_lock_key_not_trimmed'); }
     // 做完時還沒寫下一步 ⇒ 打開鈕;下一輪 now 有了 ⇒ 同一張卡升成自動送(還在忙 / 等決定不升)

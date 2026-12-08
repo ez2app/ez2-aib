@@ -1088,16 +1088,19 @@
   // 浮動訊息堆(Andy 11-29「同時多封向上疊加、逐步消失、上方往下取代」,樣張 andy-stack;11:2x「改成嚴格最舊先走」):
   // 右下只放通知;要本人決定的不進堆(照舊在右欄「等你決定」)。items[0] = 最舊 = 畫在最下面,只有它在倒數。
   const NT_W = {
-    'zh-TW': { says: '席:', label: '通知', updated: '已更新到新版', noSum: '這一版沒有附說明', what: '看這一版改了什麼', opened: '開好了', openedSub: '可以開始派工', done: '做完了', hosts: '主機全部連得上', more: '還有 {n} 則', close: '關閉', will: 'AIB 會送給 {s}:', now: '現在就送', sent: '已送給 {s}:', stale: '{s} 又動了,這一步沒送:', failed: '沒送到 {s}:', cancel: '取消這一步', give: '派工給 {s}', openSeat: '打開 {s}', hostOpen: '打開主機' },
-    en: { says: 'Seat: ', label: 'Notices', updated: 'Updated to', noSum: 'No notes came with this version', what: 'What changed in this version', opened: 'is ready', openedSub: 'You can give it work', done: 'finished', hosts: 'All hosts answer', more: '{n} more', close: 'Close', will: 'AIB will send to {s}: ', now: 'Send now', sent: 'Sent to {s}: ', stale: '{s} moved on, so this was not sent: ', failed: 'Could not send to {s}: ', cancel: 'Cancel this step', give: 'Give {s} work', openSeat: 'Open {s}', hostOpen: 'Open hosts' },
-    ja: { says: '席の言葉:', label: 'お知らせ', updated: '新しい版になりました', noSum: 'この版には説明がありません', what: 'この版の変更を見る', opened: 'の準備ができました', openedSub: '仕事を頼めます', done: 'が終わりました', hosts: 'すべてのホストにつながります', more: 'あと {n} 件', close: '閉じる', will: 'AIB が {s} に送ります:', now: '今すぐ送る', sent: '{s} に送りました:', stale: '{s} が動いたので送りませんでした:', failed: '{s} に送れませんでした:', cancel: 'この手順を取り消す', give: '{s} に仕事を頼む', openSeat: '{s} を開く', hostOpen: 'ホストを開く' },
-    ko: { says: '좌석:', label: '알림', updated: '새 버전으로 바뀜', noSum: '이 버전에는 설명이 없습니다', what: '이 버전에서 바뀐 것 보기', opened: '준비됨', openedSub: '일을 맡길 수 있습니다', done: '끝냄', hosts: '모든 호스트에 연결됩니다', more: '{n}개 더', close: '닫기', will: 'AIB가 {s}에게 보냅니다: ', now: '지금 보내기', sent: '{s}에게 보냈습니다: ', stale: '{s}이(가) 움직여서 보내지 않았습니다: ', failed: '{s}에게 보내지 못했습니다: ', cancel: '이 단계 취소', give: '{s}에게 일 맡기기', openSeat: '{s} 열기', hostOpen: '호스트 열기' },
+    'zh-TW': { says: '席:', label: '通知', updated: '已更新到新版', noSum: '這一版沒有附說明', what: '看這一版改了什麼', opened: '開好了', openedSub: '可以開始派工', done: '做完了', hosts: '主機全部連得上', more: '還有 {n} 則', close: '關閉', will: 'AIB 會送給 {s}:', now: '現在就送', sent: '已送給 {s}:', stale: '{s} 又動了,這一步沒送:', person: '這一步要你來做,沒送給 {s}:', failed: '沒送到 {s}:', cancel: '取消這一步', give: '派工給 {s}', openSeat: '打開 {s}', hostOpen: '打開主機' },
+    en: { says: 'Seat: ', label: 'Notices', updated: 'Updated to', noSum: 'No notes came with this version', what: 'What changed in this version', opened: 'is ready', openedSub: 'You can give it work', done: 'finished', hosts: 'All hosts answer', more: '{n} more', close: 'Close', will: 'AIB will send to {s}: ', now: 'Send now', sent: 'Sent to {s}: ', stale: '{s} moved on, so this was not sent: ', person: 'This step needs you, so it was not sent to {s}: ', failed: 'Could not send to {s}: ', cancel: 'Cancel this step', give: 'Give {s} work', openSeat: 'Open {s}', hostOpen: 'Open hosts' },
+    ja: { says: '席の言葉:', label: 'お知らせ', updated: '新しい版になりました', noSum: 'この版には説明がありません', what: 'この版の変更を見る', opened: 'の準備ができました', openedSub: '仕事を頼めます', done: 'が終わりました', hosts: 'すべてのホストにつながります', more: 'あと {n} 件', close: '閉じる', will: 'AIB が {s} に送ります:', now: '今すぐ送る', sent: '{s} に送りました:', stale: '{s} が動いたので送りませんでした:', person: 'これはあなたの手順なので {s} に送りませんでした:', failed: '{s} に送れませんでした:', cancel: 'この手順を取り消す', give: '{s} に仕事を頼む', openSeat: '{s} を開く', hostOpen: 'ホストを開く' },
+    ko: { says: '좌석:', label: '알림', updated: '새 버전으로 바뀜', noSum: '이 버전에는 설명이 없습니다', what: '이 버전에서 바뀐 것 보기', opened: '준비됨', openedSub: '일을 맡길 수 있습니다', done: '끝냄', hosts: '모든 호스트에 연결됩니다', more: '{n}개 더', close: '닫기', will: 'AIB가 {s}에게 보냅니다: ', now: '지금 보내기', sent: '{s}에게 보냈습니다: ', stale: '{s}이(가) 움직여서 보내지 않았습니다: ', person: '이 단계는 직접 하셔야 해서 {s}에게 보내지 않았습니다: ', failed: '{s}에게 보내지 못했습니다: ', cancel: '이 단계 취소', give: '{s}에게 일 맡기기', openSeat: '{s} 열기', hostOpen: '호스트 열기' },
   };
   const ntW = (k) => (NT_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NT_W['zh-TW'])[k];
   const ntWs = (k, who) => ntW(k).replace('{s}', who);
   const NT = { items: [], wait: [], gone: [], log: [], seq: 0, q: 0, timer: 0, last: 0 };
   const NT_MAX = 3;
   const NT_AUTO = 15000; // 席的下一步:倒數 15 秒後 AIB 自己送(5b560 12-08 定)
+  const NT_FRESH = 30 * 60 * 1000; // 同 aibd seat_next_send FRESH_S
+  // aibd 拒的是「這一句本身不能送」⇒ 鎖留著、不再倒數;其他(網路、500)放開鎖
+  const NT_KEEP = { next_needs_person: 'person', next_changed: 'stale', next_expired: 'stale', no_next: 'stale', seat_not_waiting: 'stale', no_line: 'stale' };
   const ntDur = (t) => Math.min(12, Math.max(6, 6 + Math.floor(Math.max(0, t.length - 20) / 20))) * 1000;
   function ntPush(o) {
     const title = String(o.title || ''), text = String(o.text || '');
@@ -1124,6 +1127,7 @@
   function ntNextSet(m, next) {
     const t = ntNextOf(next);
     if (!t || !m.seat || m.next || m.res || hasAct('seat_next_send') !== true || ntLockGet(m.seat, t)) return false;
+    const n = nowOf(m.seat), at = n && typeof n.updated_at === 'string' ? Date.parse(n.updated_at) : NaN; if (at > 0 && Date.now() - at > NT_FRESH) return false; // aibd 只收 30 分鐘內寫的下一步(next_expired)
     m.next = t; m.total = m.left = NT_AUTO; m.sig = ''; return true;
   }
   async function ntSha(t) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return Array.from(new Uint8Array(d), (x) => x.toString(16).padStart(2, '0')).join(''); }
@@ -1132,7 +1136,7 @@
     const n = nowOf(m.seat), raw = n && typeof n.next === 'string' ? n.next : '', stale = !raw || ntNextOf(raw) !== m.next || n.state === 'busy' || n.state === 'decide';
     if (stale) m.res = 'stale';
     else if (ntLockGet(m.seat, m.next)) m.res = 'sent';
-    else { ntLockSet(m, 'sent'); try { await act('seat_next_send', { seat_id: m.seat, next_sha256: await ntSha(raw) }); m.res = 'sent'; } catch (e) { ntLockSet(m, ''); m.res = 'failed'; m.err = typeof errText === 'function' ? errText(e) : ''; } }
+    else { ntLockSet(m, 'sent'); try { await act('seat_next_send', { seat_id: m.seat, next_sha256: await ntSha(raw) }); m.res = 'sent'; } catch (e) { const rc = String((e && ((e.body && e.body.code) || e.code || e.reason)) || ''), keep = Object.prototype.hasOwnProperty.call(NT_KEEP, rc) ? NT_KEEP[rc] : ''; if (keep) m.res = keep; else { ntLockSet(m, ''); m.res = 'failed'; m.err = typeof errText === 'function' ? errText(e) : ''; } } }
     m.total = m.left = 2500; const i = NT.items.indexOf(m); if (i > 0) { NT.items.splice(i, 1); NT.items.unshift(m); } m.sig = ''; ntPaint();
   }
   // 沒有下一步的就地動作:席開好 ⇒ 派工給它;做完 ⇒ 打開那一席;主機 / EZ2 ⇒ 打開主機;換新版只告知(說明已在卡上)
@@ -1152,7 +1156,7 @@
     if (m.next) {
       if (!nx) { nx = document.createElement('div'); nx.className = 'nnext'; nx.setAttribute('role', 'status'); nx.innerHTML = '<b></b><span></span>'; m.el.insertBefore(nx, m.el.querySelector('.ntx')); }
       nx.className = 'nnext' + (m.res && m.res !== 'busy' ? ' ' + m.res : '');
-      nx.querySelector('b').textContent = ntWs(m.res === 'sent' ? 'sent' : m.res === 'stale' ? 'stale' : m.res === 'failed' ? 'failed' : 'will', who);
+      nx.querySelector('b').textContent = ntWs(m.res === 'sent' ? 'sent' : m.res === 'stale' ? 'stale' : m.res === 'person' ? 'person' : m.res === 'failed' ? 'failed' : 'will', who);
       nx.querySelector('span').textContent = m.next + (m.res === 'failed' && m.err ? '(' + m.err + ')' : '');
     } else if (nx) nx.remove();
     const btn = m.next ? (m.res ? '' : 'now') : k;

@@ -66,6 +66,15 @@ k 'if (now.length === want.length && now.every((e, i) => e === want[i])) return;
 # NX29 重排從「還有 N 則」後面開始(正在退場的卡被擠到最下面)
 k '    let a = now.length ? now[0].previousSibling : null;' '    let a = null;'
 
+# NX30 aibd 拒「要本人」也放開鎖(下一張卡又倒數一次)
+k "keep = Object.prototype.hasOwnProperty.call(NT_KEEP, rc) ? NT_KEEP[rc] : '';" "keep = '';"
+# NX31 要本人的說成「沒送到」
+k "next_needs_person: 'person'," "next_needs_person: 'stale',"
+# NX32 卡上沒有「要你來做」那一句
+k "m.res === 'person' ? 'person' : " ''
+# NX33 超過 30 分鐘的下一步照倒數(送了被 aibd 拒 next_expired)
+k 'if (at > 0 && Date.now() - at > NT_FRESH) return false;' ''
+
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nstnext-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-nstnext-39ac5: 全咬"
