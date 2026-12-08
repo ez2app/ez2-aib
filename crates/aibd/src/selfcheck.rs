@@ -150,7 +150,9 @@ fn stamped_at(
 }
 
 /// The file's own put-in-place time: the ctime on Mac / Linux (a rename into place sets it),
-/// the mtime on Windows.
+/// the mtime on Windows. The ctime also moves when the file's mode, owner or extended
+/// attributes change (chmod / chown / xattr, e.g. a quarantine flag cleared): then it shows
+/// that later time, never one before the file was put in place (18992 REVIEW r7 N1).
 fn installed_at_of(p: &std::path::Path) -> Option<String> {
     let m = std::fs::metadata(p).ok()?;
     Some(crate::install::rfc3339(placed_secs(&m)?))
