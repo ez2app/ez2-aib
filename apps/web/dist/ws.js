@@ -1241,10 +1241,13 @@
   }
   // 絕不蓋到任何可按的決定鈕(3e53b L / ebab8 11-29 12:0x):右下蓋得到右欄的待決卡 / 中間欄的決定鈕 / 送出 ⇒ 改靠右欄左邊;還是蓋得到就整堆讓位
   const NT_AVOID = '.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]';
+  // 5b560 12-09(#973):卡高上限 = min(60vh, 卡底往上到這一欄最低那個必避區);卡縮短、「會送給」那格捲,不再高到撞上右欄待決卡而整堆讓位
+  const NT_CAP_MIN = 120;
   function ntPlace(b) {
-    const w = b.offsetWidth, h = b.offsetHeight; if (!w || !h) return true;
+    const w = b.offsetWidth; let h = b.offsetHeight; if (!w || !h) return true;
     const vw = document.documentElement.clientWidth, top = vw <= 700, base = top ? 12 : 18;
     const av = Array.from(document.querySelectorAll(NT_AVOID), (e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+    if (!top) { const yb = document.documentElement.clientHeight - 18, x1 = vw - base, x0 = x1 - w; let lim = 0; for (const r of av) if (r.left < x1 && r.right > x0 && r.top < yb) lim = Math.max(lim, r.bottom); const cap = Math.max(NT_CAP_MIN, Math.round(yb - lim - 10)) + 'px'; if (b.style.getPropertyValue('--ntcap') !== cap) { b.style.setProperty('--ntcap', cap); h = b.offsetHeight; } }
     const y0 = top ? 12 : document.documentElement.clientHeight - 18 - h, y1 = y0 + h;
     const hit = (right) => { const x1 = vw - right, x0 = x1 - w; return x0 < 0 || av.some((r) => r.left < x1 && r.right > x0 && r.top < y1 && r.bottom > y0); };
     const rc = document.querySelector('.rcol'), side = rc ? Math.round(vw - rc.getBoundingClientRect().left) + 10 : 0;

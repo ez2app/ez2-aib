@@ -2326,8 +2326,8 @@ label.rvr{cursor:pointer}
 .nst>*{pointer-events:auto}
 .nst.yield{opacity:0;transform:translateX(24px);visibility:hidden;transition:opacity .25s,transform .25s,visibility 0s linear .25s}
 .nwrap{position:relative;border:1px solid var(--line2);border-radius:12px;background:var(--panel);box-shadow:0 10px 30px rgba(0,0,0,.4);overflow:hidden}
-/* Andy 12-08 r5(1680×924):卡最高 60% 視窗;超過時只有「會送給」那格在卡內捲,標題、倒數條、按鈕與 ✕ 都留在卡上 */
-.nwrap{display:flex;flex-direction:column;max-height:60vh}.nwrap>.ntc,.nwrap>.nta{flex:none}.nwrap>.nnext{flex:0 1 auto;min-height:3em;overflow-y:auto;overscroll-behavior:contain}
+/* Andy 12-08 r5(1680×924):卡最高 60% 視窗,且不高過這一欄最低的必避區(--ntcap,ntPlace 量);超過時只有「會送給」那格在卡內捲,標題、倒數條、按鈕與 ✕ 都留在卡上 */
+.nwrap{display:flex;flex-direction:column;max-height:min(60vh,var(--ntcap,60vh))}.nwrap>.ntc,.nwrap>.nta{flex:none}.nwrap>.nnext{flex:0 1 auto;min-height:3em;overflow-y:auto;overscroll-behavior:contain}
 .nwrap:hover{border-color:var(--dim)}
 .ntc{display:block;width:100%;text-align:left;padding:10px 38px 12px 14px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;line-height:1.55;cursor:pointer}
 .nwrap.act .ntc{padding-bottom:6px}
