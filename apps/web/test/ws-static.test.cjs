@@ -93,7 +93,7 @@ for (const t of acts) {
   // 08de5 7a feat/permtpl-08de5-1123(f511716fc1 / 855a8b487d)才有 perm_template_list / _add / _set / _remove;perm_template_apply 是 7b(未開)。
   // 頁面收到 unknown_act_type 就寫「這一版還沒有」;apply 只在 version.acts 有才放。合進來後拿掉這行
   if (/^perm_template_(list|add|set|remove|apply)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('08de5 7a f511716fc1') && ws.includes("hasAct('perm_template_apply') === true"), 'branch-only act is marked: ' + t); continue; }
-  if (/^(screen_capture|media_(get|put|webp|list|delete)|send_history_(list|delete)|fav_(add|list|tag|delete)|color_(push|list))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('IFACE-chat-tools-page-1a93b-1121') && ws.includes('const ctHas = (t) => hasAct(t) === true;'), 'branch-only act is marked: ' + t); continue; }
+  if (/^(screen_capture|media_(get|put|webp|list|delete)|send_history_(list|delete)|fav_(add|list|tag|delete|edit|move|cats_get|cats_set)|color_(push|list))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('IFACE-chat-tools-page-1a93b-1121') && ws.includes('const ctHas = (t) => hasAct(t) === true;'), 'branch-only act is marked: ' + t); continue; }
   // 08de5 S6(頭 1ff6980ce5)才有 handoff_latest;頁面看 version.acts 才呼叫。合進來後拿掉這行
   if (t === 'handoff_latest' && !rust.includes('"' + t + '"')) { ok(ws.includes('08de5 S6 handoff_latest(頭 1ff6980ce5') && ws.includes("if (hasAct('handoff_latest') !== true) return;"), 'branch-only act is marked: ' + t); continue; }
   // 08de5 §1 才有 persona_read(還沒寫碼);頁面看 version.acts 才呼叫。合進來後拿掉這行
@@ -405,6 +405,78 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       box.navigator.languages = ['zh-TW']; box.S.thWant = null; box.S.th = null; }
     for (const l of ['zh-TW', 'en', 'ja', 'ko']) ok(new RegExp("^ +" + (l === 'zh-TW' ? "'zh-TW'" : l) + ": \\{ sum: .*, none: ", 'm').test(ws.slice(a, b)), 'reason: th_words_missing_lang ' + l);
     ok(/if \(x\.closest\('\[data-thopen\]'\)\) \{ thWantSet\(true\); if \(!S\.th \|\| !S\.th\.list\) await thLoad\(\);/.test(ws) && /if \(x\.closest\('\[data-thclose\]'\)\) \{ thWantSet\(false\); S\.th = null;/.test(ws), 'reason: th_open_close_not_wired');
+  }
+  // 5b560 12-09(Andy「收藏升級或重開就不見」):收藏的每一種寫法都交 aibd;用假 aibd(照 18992 dfb5dbe265 的形狀)存,另開一頁(= 重新整理)讀回要一樣
+  {
+    const a = ws.indexOf('  const CT = { att:'), b = ws.indexOf("  function favBox() { return ''; }");
+    ok(a > 0 && b > a, 'reason: fav_region_moved');
+    const store = { favs: [], cats: null, n: 0, refuse: false };
+    const fake = async (t, x) => {
+      store.calls.push([t, JSON.parse(JSON.stringify(x))]);
+      if (t === 'fav_add') { if (store.hold) await store.hold; if (store.refuse) { const e = new Error('looks_like_secret'); e.code = 'looks_like_secret'; throw e; } const old = store.favs.find((f) => (x.message_id && f.message_id === x.message_id) || (!x.message_id && !f.message_id && f.text === x.text)); if (old) return { fav_id: old.fav_id }; const f = { fav_id: 'fv_' + (++store.n), message_id: x.message_id || '', seat_id: x.seat_id || '', text: x.text, tag: x.tag || '', at: '2026-12-09T00:00:0' + store.n + 'Z' }; store.favs.unshift(f); return { fav_id: f.fav_id }; }
+      if (t === 'fav_edit') { const f = store.favs.find((y) => y.fav_id === x.fav_id); if (!f) throw new Error('404'); if ('text' in x) f.text = x.text; if ('tag' in x) f.tag = x.tag; return { done: true }; }
+      if (t === 'fav_move') { const i = store.favs.findIndex((y) => y.fav_id === x.fav_id); const [f] = store.favs.splice(i, 1); const j = x.before ? store.favs.findIndex((y) => y.fav_id === x.before) : store.favs.length; store.favs.splice(j, 0, f); return { done: true }; }
+      if (t === 'fav_delete') { store.favs = store.favs.filter((y) => y.fav_id !== x.fav_id); return { done: true }; }
+      if (t === 'fav_list') return { favorites: JSON.parse(JSON.stringify(store.favs.slice(0, x.all === true ? 1000 : 50))) }; // 照 aibd 52eba261a:沒帶 all 只回 50
+      if (t === 'fav_cats_get') return { cats: store.cats ? store.cats.slice() : [] };
+      if (t === 'fav_cats_set') { store.cats = x.cats.slice(); return { done: true }; }
+      throw new Error('unknown ' + t);
+    };
+    const page = (acts) => { const box = { fake, acts, said: [] }; vm.createContext(box);
+      vm.runInContext('const act = (t, x) => fake(t, x); const render = () => {}; const say = (m, k) => said.push([m, k]); const errText = (e) => String(e && (e.code || e.message)); const esc = (x) => String(x); const tfs = () => ""; const askLang = () => "zh-TW"; const hasAct = (t) => acts.includes(t);\n' + ws.slice(a, b) + '\nthis.F = { CT, ctFavLoad, ctFavAddText, ctFavEdit, ctFavMove, ctFavToggle, favBtn, saveFavCats, allFavCats, ctFavHtml };', box);
+      return box; };
+    const flush = () => new Promise((r) => setTimeout(r, 0));
+    const ALL = ['fav_add', 'fav_list', 'fav_edit', 'fav_move', 'fav_delete', 'fav_cats_get', 'fav_cats_set'];
+    lateChecks.push((async () => {
+      store.calls = [];
+      const p1 = page(ALL), F = p1.F; await F.ctFavLoad();
+      F.ctFavAddText('常用指令 A', '常用指令', 'custom:1'); await flush();
+      F.ctFavAddText('第二則 B', '', 'hist:2'); await flush();
+      const A = F.CT.favs.find((f) => f.text === '常用指令 A'), B = F.CT.favs.find((f) => f.text === '第二則 B');
+      ok(A && A.id && B && B.id && store.favs.length === 2, 'reason: fav_paste_not_saved ' + JSON.stringify(store.favs));
+      F.ctFavMove(A, B, -1); await flush();
+      F.ctFavEdit(A, '常用指令 A2', '對話筆記'); await flush();
+      F.CT.favCats = ['常用指令', '對話筆記', '新分類']; F.saveFavCats(); await flush();
+      F.favBtn('k1', '席說的一句', 'seat:seat_0123456789abcdef', '2026-12-09T00:00:09Z', { message_id: 'm_1', seat_id: 'seat_0123456789abcdef' }); await F.ctFavToggle('k1'); await flush();
+      F.ctFavAddText('第二則 B', '', 'hist:3'); await flush();
+      ok(F.CT.favs.length === 3 && store.favs.length === 3, 'reason: fav_dup_kept ' + F.CT.favs.length + ' ' + store.favs.length);
+      const p2 = page(ALL); await p2.F.ctFavLoad();
+      const show = (L) => L.map((f) => f.text + '|' + (f.tag || '')).join(' / ');
+      const e = store.calls.filter((c) => c[0] === 'fav_edit'); ok(e.length === 1 && e[0][1].text === '常用指令 A2' && e[0][1].tag === '對話筆記', 'reason: fav_edit_lost ' + JSON.stringify(e));
+      ok(JSON.stringify(p2.F.CT.favCats) === JSON.stringify(['常用指令', '對話筆記', '新分類']), 'reason: fav_cats_lost ' + JSON.stringify(p2.F.CT.favCats));
+      ok((p2.F.CT.favs.find((f) => f.ref.message_id === 'm_1') || {}).from === 'seat:seat_0123456789abcdef' && p2.F.CT.favs.filter((f) => !f.ref.message_id).every((f) => f.from === 'human:'), 'reason: fav_msg_ids_lost ' + JSON.stringify(p2.F.CT.favs));
+      ok(show(p2.F.CT.favs) === show(F.CT.favs) && show(p2.F.CT.favs) === '席說的一句| / 常用指令 A2|對話筆記 / 第二則 B|', 'reason: fav_lost_after_reload ' + show(p2.F.CT.favs) + ' vs ' + show(F.CT.favs));
+      // 改分類名 / 刪分類:aibd 不動收藏的 tag ⇒ 頁面逐筆 fav_edit(刪 = tag "")
+      const A2 = p2.F.CT.favs[1]; p2.F.ctFavEdit(A2, A2.text, ''); await flush();
+      ok(store.favs.find((f) => f.fav_id === A2.id).tag === '', 'reason: fav_untag_lost');
+      // aibd 拒收(像權杖)⇒ 本頁也不留
+      store.refuse = true; p2.F.ctFavAddText('x', '', 'custom:9'); await flush(); store.refuse = false;
+      ok(!p2.F.CT.favs.some((f) => f.text === 'x') && p2.said.some((m) => /looks_like_secret/.test(m[0])), 'reason: fav_refused_kept ' + JSON.stringify(p2.said));
+      // 舊 aibd(沒有這些 act):一個都不呼叫、只在本頁
+      store.calls = []; const p3 = page([]); await p3.F.ctFavLoad(); p3.F.ctFavAddText('y', '', 'custom:8'); p3.F.saveFavCats(); await flush();
+      ok(store.calls.length === 0 && p3.F.CT.favs.length === 1, 'reason: fav_offline_calls ' + JSON.stringify(store.calls));
+      // 9ad07 #977 M1:超過 50 則,重新整理後一則都不能少(fav_list 要帶 all:true)
+      store.favs = []; store.cats = null; const p4 = page(ALL); await p4.F.ctFavLoad();
+      for (let i = 0; i < 60; i++) p4.F.ctFavAddText('第 ' + i + ' 則', '', 'custom:' + i);
+      await flush(); await flush();
+      const p5 = page(ALL); await p5.F.ctFavLoad();
+      ok(store.favs.length === 60 && p5.F.CT.favs.length === 60, 'reason: fav_over_50_lost ' + store.favs.length + ' ' + p5.F.CT.favs.length);
+      // 9ad07 #977 L1:aibd 還沒回 fav_id 時改字 / 移動不能只改本頁;鈕先停用,回來後照常
+      let go; store.hold = new Promise((r) => { go = r; }); const p6 = page(ALL); await p6.F.ctFavLoad();
+      const w = p6.F.ctFavAddText('等 id 的那則', '', 'custom:w'), top = p6.F.CT.favs[1];
+      const r1 = p6.F.ctFavEdit(w, '改了', ''); p6.F.ctFavMove(w, top, 1);
+      p6.F.CT.favOpen = true; const h6 = p6.F.ctFavHtml();
+      ok(r1 === false && w.text === '等 id 的那則' && p6.F.CT.favs[0] === w && p6.said.some((m) => /稍等/.test(m[0])) && /data-fvedit="0" disabled/.test(h6) && /data-fvdel="0" disabled/.test(h6) && /data-fvmv="1:-1" disabled/.test(h6), 'reason: fav_pending_edit_local ' + JSON.stringify([r1, w.text, p6.said]));
+      store.hold = null; go(); await flush(); await flush();
+      p6.F.ctFavEdit(w, '改了', ''); await flush();
+      ok(w.id && store.favs.find((f) => f.fav_id === w.id).text === '改了' && !/data-fvedit="0" disabled/.test(p6.F.ctFavHtml()), 'reason: fav_pending_never_enabled ' + w.id);
+      // from 不是 aibd 認得的 id(seat:import / human:)⇒ 不帶 seat_id,不然整則被拒
+      store.calls = []; p6.F.favBtn('k9', '匯入的一則', 'seat:import', '', { message_id: 'm_9' }); await p6.F.ctFavToggle('k9'); await flush();
+      const add9 = store.calls.find((c) => c[0] === 'fav_add');
+      ok(add9 && !('seat_id' in add9[1]) && add9[1].message_id === 'm_9' && p6.F.CT.favs.some((f) => f.text === '匯入的一則' && f.id), 'reason: fav_bad_seat_id_sent ' + JSON.stringify(add9));
+    })());
+    ok(ws.includes("const miss = ['send_history_list', 'fav_add', 'fav_edit', 'fav_move', 'fav_cats_set', 'screen_capture'].filter((t) => !ctHas(t));"), 'reason: ct_miss_ignores_fav_acts');
+    ok(ws.includes('        ctFavMove(c.f, c.t, c.dir);') && ws.includes("if (f.tag === oldN) ctFavEdit(f, f.text, newN);") && ws.includes("if (f.tag === delN) ctFavEdit(f, f.text, '');") && ws.includes("      ctFavAddText(txt, tag, 'custom:' + Date.now());") && ws.includes("      if (f) ctFavEdit(f, txt, String(CT.favEditTag || '').trim());") && ws.includes("ctFavAddText(h.text, '', 'hist:' + Date.now(), h.at);"), 'reason: fav_clicks_not_wired');
   }
   // ebab8 11:56:輸入框上方黃字印了 send_history_list / fav_add / screen_capture ⇒ 白話四語、灰字、只缺截圖時不出
   {
