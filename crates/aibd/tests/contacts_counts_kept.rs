@@ -6,8 +6,8 @@
 //! contacts every 2.5 s, and each answer read the whole message library and every message's
 //! JSON again (one core all the time). The lists now read it again only when it changed: asked
 //! over and over with nothing written, it is read once; a message written (here by a second
-//! library, as an import does) shows on the very next answer. Its own file: the read count is
-//! the process's.
+//! library, as an import does, or by another program straight into the file) shows on the very
+//! next answer. Its own file: the read count is the process's.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -124,5 +124,47 @@ async fn the_lists_read_the_library_again_only_when_it_changed() {
         1,
         "reason: kept_after_change"
     );
+
+    // written by another program (aeb5c REVIEW-pr968 L1): a plain connection, not a MessageDb
+    // of this process, so the process's write count does not move and only the library file's
+    // mark (its -wal grows) can tell. aibd writing meanwhile proves nothing ⇒ try again.
+    let path = dir.path().join("data").join("messages.sqlite");
+    let mut want = 1;
+    let mut proved = false;
+    for n in 2..12 {
+        let w0 = aib_store::message_writes_done();
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+        let id = format!("q_{n:016x}");
+        let added = c
+            .execute(
+                "INSERT INTO messages (message_id, thread_id, from_key, to_key, created,
+                 created_unix, updated, rev, item, body, body_sha256, len, idem_owner, idem_key,
+                 journaled)
+                 SELECT ?1, thread_id, from_key, to_key, created, created_unix + ?2, updated, rev,
+                 json_set(item, '$.id', ?1), body, body_sha256, len, NULL, NULL, journaled
+                 FROM messages WHERE message_id = 'q_00000000000000d1'",
+                rusqlite::params![id, n],
+            )
+            .unwrap();
+        assert_eq!(added, 1, "the copy was not written");
+        drop(c);
+        want += 1;
+        assert_eq!(
+            seat_unread(&d, &cred, &seat).await,
+            want,
+            "reason: outside_write_missed"
+        );
+        assert_eq!(
+            contact_unread(&d, &cred, &seat_key).await,
+            want,
+            "reason: outside_write_missed"
+        );
+        if aib_store::message_writes_done() == w0 {
+            proved = true;
+            break;
+        }
+    }
+    assert!(proved, "aibd wrote on every try; the outside write was never alone");
     d.shutdown().await;
 }
