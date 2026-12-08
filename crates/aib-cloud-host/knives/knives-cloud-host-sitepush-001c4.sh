@@ -129,7 +129,7 @@ k site_push_run.rs '            "push_undo_extra_files"' \
 
 # ---- the host's argv (site_push_host.rs)
 # SP27 a step runs as root, not the site's user (H1, W4)
-k site_push_host.rs $'        "-u",\n        &job.code,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
+k site_push_host.rs $'        "-u",\n        &job.site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
   $'        "-u",\n        "root",\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
   site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
 # SP28 tar keeps the package's owners (W4)
@@ -137,8 +137,8 @@ k site_push_host.rs $'            "-x",\n            "--no-same-owner",' \
   $'            "-x",\n            "--same-owner",' \
   site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
 # SP29 curl reads a .curlrc (H5 / N3)
-k site_push_host.rs $'            "curl",\n            "-q",' \
-  $'            "curl",\n            "-s",' \
+k site_push_host.rs $'        "curl",\n        "-q",' \
+  $'        "curl",\n        "-s",' \
   site_push_host::tests::n3_curl_reads_no_curlrc_and_is_bounded
 # SP30 wp reads a config file (W9)
 k site_push_host.rs $'        "HOME=/nonexistent",\n        "WP_CLI_CONFIG_PATH=/dev/null",' \
@@ -166,10 +166,10 @@ k site_push_host.rs '        .env_clear()' \
 k site_push_host.rs 'const TAR_SECS: u64 = 300;' \
   'const TAR_SECS: u64 = 3000;' \
   site_push_host::tests::host_steps_are_bounded_in_time_and_output
-# SP36 a reload guessed before the A8 readback
-k site_push_host.rs $'        eprintln!("site push: reload not measured yet (A8)");\n        Err(())' \
-  $'        eprintln!("site push: reload not measured yet (A8)");\n        Ok(())' \
-  site_push_host::tests::reload_refuses_until_the_a8_readback
+# SP36 a reload not measured taken as done
+k site_push_host.rs $'            eprintln!("site push: reload not measured yet (A8)");\n            Err(())' \
+  $'            eprintln!("site push: reload not measured yet (A8)");\n            Ok(None)' \
+  site_push_host::tests::the_reload_is_the_a8_readback_s_service
 
 # ---- a site a person must look at takes no more push or undo (afb95 M4; gate and root)
 # SP37 site-plan push on such a site
@@ -192,3 +192,60 @@ k site_push_run.rs '        Some(rows) if plan::needs_recovery(&rows) => return 
 k site_push_run.rs '    if plan::needs_recovery(&rows) {' \
   '    if plan::needs_recovery(&rows) && false {' \
   site_push_run::tests::u10_an_older_push_needing_a_person_stops_the_undo_of_the_last
+
+# ---- the reload and the health check, their values filled from the A8 readback (5b560 12-08 (c))
+# SP42 any service name taken
+k site_push_host.rs '    if matches!(s, "apache2" | "lsws") {' \
+  '    if matches!(s, "apache2" | "lsws") || !s.is_empty() {' \
+  site_push_host::tests::a_reload_runs_only_a_listed_service_in_the_site_s_container
+# SP43 the reload runs a name the list refused
+k site_push_host.rs '        Reload::Service(s) if service_ok(s) => {' \
+  '        Reload::Service(s) if service_ok(s) || !s.is_empty() => {' \
+  site_push_host::tests::a_reload_runs_only_a_listed_service_in_the_site_s_container
+# SP44 a PHP version part of three digits taken
+k site_push_host.rs '        p.is_some_and(|p| (1..=2).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))' \
+  '        p.is_some_and(|p| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))' \
+  site_push_host::tests::a_reload_runs_only_a_listed_service_in_the_site_s_container
+# SP45 the service name not ended from systemctl's options
+k site_push_host.rs $'                "reload",\n                "--",\n                s,' \
+  $'                "reload",\n                s,' \
+  site_push_host::tests::a_reload_runs_only_a_listed_service_in_the_site_s_container
+# SP46 the home page asked of a name, not of the container's own loopback (A8: http on port 80 only)
+k site_push_host.rs '        "http://127.0.0.1/",' \
+  '        "http://localhost/",' \
+  site_push_host::tests::the_home_page_is_asked_of_the_container_itself_over_http
+# SP47 the site's own name not sent with the ask (nginx would answer its default server)
+k site_push_host.rs '        &format!("Host: {}", job.domain),' \
+  '        &format!("Host: {}", job.code),' \
+  site_push_host::tests::the_home_page_is_asked_of_the_container_itself_over_http
+
+# ---- aeb5c X1: the site's own user and folder are its site code (the table's 4th word), as
+# `site create` made them; the container code stays root's ledger folder and stage marker
+# SP48 the worker names the site by the container code
+k site_push_run.rs '        site: row.site.clone(),' \
+  '        site: row.code.clone(),' \
+  site_push_run::tests::check_finds_the_job_and_the_package
+# SP49 every container step runs as a user named by the container code
+k site_push_host.rs $'        &job.site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);' \
+  $'        &job.code,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);' \
+  site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
+# SP50 the package lands in a folder named by the container code
+k site_push_host.rs '    format!("/var/www/{}/wp-content/{}s", job.site, job.kind)' \
+  '    format!("/var/www/{}/wp-content/{}s", job.code, job.kind)' \
+  site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
+# SP51 the room check reads a folder named by the container code
+k site_push_host.rs '    as_site(job, &["df", "-Pk", &format!("/var/www/{}", job.site)])' \
+  '    as_site(job, &["df", "-Pk", &format!("/var/www/{}", job.code)])' \
+  site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
+# SP52 wp is pointed at a folder named by the container code
+k site_push_host.rs '    let path = format!("--path=/var/www/{}", job.site);' \
+  '    let path = format!("--path=/var/www/{}", job.code);' \
+  site_push_host::tests::w9_wp_runs_in_the_safe_form
+# SP53 a reload other than the A8 readback's (5b560 12-08: php8.5-fpm, the conservative choice)
+k site_push_host.rs 'pub const RELOAD: Reload = Reload::Service("php8.5-fpm");' \
+  'pub const RELOAD: Reload = Reload::NotNeeded;' \
+  site_push_host::tests::the_reload_is_the_a8_readback_s_service
+# SP54 wp's is-active check runs as a user named by the container code (aeb5c X1 N1)
+k site_push_host.rs $'        "-u",\n        &job.site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n        "WP_CLI_CONFIG_PATH=/dev/null",' \
+  $'        "-u",\n        &job.code,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n        "WP_CLI_CONFIG_PATH=/dev/null",' \
+  site_push_host::tests::w9_wp_runs_in_the_safe_form

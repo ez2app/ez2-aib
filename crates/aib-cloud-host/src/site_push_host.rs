@@ -2,13 +2,17 @@
 //! tested here), run with its own time limit (afb95 N1) through [`crate::probe`].
 //!
 //! Every step runs as the site's own user (afb95 R30, N4): `pct exec <ct> -- env -i … runuser -u
-//! <code> -- env -i …`, the host's own environment emptied too. Root inside the container runs
-//! nothing here.
+//! <site> -- env -i …` with the site code `s-…` (not the container code: aeb5c X1), the host's
+//! own environment emptied too. Root inside the container runs one thing only: `systemctl
+//! reload <service>` ([`reload_step`]), which reads and writes no file of the site.
 //!
-//! UNVERIFIED until the A8 readback of dev.ez2.pm (MEASURE-site-push-ct-readonly r1): the PHP
-//! service to reload (so [`HostPush::reload`] refuses, and no push passes, until it is known),
-//! how the home page answers inside the container, the wp-cli forms, the tools' versions. What a
-//! step sees that does not match is a failure, never a guess (5b560 01:4x).
+//! [`RELOAD`] is filled from the A8 readback (the dev site's read-only sheet, P1 / P2): PHP 8.5
+//! FPM, its unit's reload sends USR2; opcache revalidates every 2 s, so a reload is still asked
+//! (5b560 12-08: the conservative choice). UNVERIFIED still: the wp-cli forms, the tools'
+//! versions. What a step sees that does not match is a failure, never a guess (5b560 01:4x).
+//! The home page is asked over http only: the A8 readback (the dev site's read-only sheet, P3 /
+//! P3F) found the container's nginx on IPv4 port 80 alone, TLS at the host; https and ::1 inside
+//! the container answer 000.
 
 use crate::site_push_run::{Health, PushHost, PushJob, OLD_MAX};
 use std::process::Command;
@@ -41,7 +45,7 @@ pub const FATAL_MARKS: [&str; 2] = [
 ];
 
 fn kind_dir(job: &PushJob) -> String {
-    format!("/var/www/{}/wp-content/{}s", job.code, job.kind)
+    format!("/var/www/{}/wp-content/{}s", job.site, job.kind)
 }
 
 fn owned(v: &[&str]) -> Vec<String> {
@@ -62,7 +66,7 @@ pub fn as_site(job: &PushJob, cmd: &[&str]) -> Vec<String> {
         "LC_ALL=C",
         "runuser",
         "-u",
-        &job.code,
+        &job.site,
         "--",
         "env",
         "-i",
@@ -74,35 +78,104 @@ pub fn as_site(job: &PushJob, cmd: &[&str]) -> Vec<String> {
     v
 }
 
+/// After a push lands, how the site's PHP sees the new files (MEASURE-site-push-ct-readonly r2
+/// §2: services / opcache); [`RELOAD`] holds the A8 readback's answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reload {
+    /// not read yet: every reload refuses, so no push passes (the package is put back)
+    NotMeasured,
+    /// opcache reads changed files by itself (validate_timestamps on, a short revalidate_freq)
+    NotNeeded,
+    /// `systemctl reload <service>` in the site's container
+    Service(&'static str),
+}
+
+/// Filled from the A8 readback, nothing else: never a guessed service name (5b560 01:4x).
+/// A8: `php8.5-fpm`, ExecReload = kill -USR2 (a graceful reload: workers finish their request).
+/// One value for every site this program pushes to, read on one container only (the dev site's):
+/// a container with another PHP needs this changed, or the reload fails and the push is put back
+/// (aeb5c 09bb963815 N2).
+pub const RELOAD: Reload = Reload::Service("php8.5-fpm");
+
+/// The only service names a reload takes: the PHP-FPM of one PHP version, Apache, OpenLiteSpeed.
+/// Anything else (a name from a wrong edit, `ssh`, a path, an argument) is refused, not run.
+pub fn service_ok(s: &str) -> bool {
+    if matches!(s, "apache2" | "lsws") {
+        return true;
+    }
+    let Some(v) = s.strip_prefix("php").and_then(|r| r.strip_suffix("-fpm")) else {
+        return false;
+    };
+    let mut parts = v.split('.');
+    let num = |p: Option<&str>| {
+        p.is_some_and(|p| (1..=2).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    num(parts.next()) && num(parts.next()) && parts.next().is_none()
+}
+
+/// The reload step for `how`: refused while not measured or for a name outside
+/// [`service_ok`]; nothing to run when not needed; else root's `systemctl reload` in the site's
+/// container, the host's environment emptied. Root runs the service manager only: no file of the
+/// site is read or written by it (afb95 R30).
+pub fn reload_step(how: Reload, job: &PushJob) -> Result<Option<Vec<String>>, ()> {
+    match how {
+        Reload::NotMeasured => {
+            eprintln!("site push: reload not measured yet (A8)");
+            Err(())
+        }
+        Reload::NotNeeded => Ok(None),
+        Reload::Service(s) if service_ok(s) => {
+            let ct = job.vmid.to_string();
+            Ok(Some(owned(&[
+                "pct",
+                "exec",
+                &ct,
+                "--",
+                "env",
+                "-i",
+                HOST_PATH,
+                "LC_ALL=C",
+                "systemctl",
+                "reload",
+                "--",
+                s,
+            ])))
+        }
+        Reload::Service(s) => {
+            eprintln!("site push: reload service {s:?} is not one a reload takes");
+            Err(())
+        }
+    }
+}
+
 /// The home page through the site's own server, as the site's user: the body, then a last line
-/// with the status code. `-q`: no curlrc (afb95 N3).
+/// with the status code. `-q`: no curlrc (afb95 N3). `http://127.0.0.1/` with the site's Host:
+/// the container's own nginx on its only listener (A8 P3F Http, see the module head).
 pub fn health_argv(job: &PushJob) -> Vec<String> {
-    let host = format!("Host: {}", job.domain);
     let max = PAGE_MAX.to_string();
     let secs = (HEALTH_SECS - 5).to_string();
-    as_site(
-        job,
-        &[
-            "curl",
-            "-q",
-            "-s",
-            "--max-time",
-            &secs,
-            "--max-filesize",
-            &max,
-            "-o",
-            "-",
-            "-w",
-            "\n%{http_code}",
-            "-H",
-            &host,
-            "http://127.0.0.1/",
-        ],
-    )
+    let c = owned(&[
+        "curl",
+        "-q",
+        "-s",
+        "--max-time",
+        &secs,
+        "--max-filesize",
+        &max,
+        "-o",
+        "-",
+        "-w",
+        "\n%{http_code}",
+        "-H",
+        &format!("Host: {}", job.domain),
+        "http://127.0.0.1/",
+    ]);
+    let c: Vec<&str> = c.iter().map(String::as_str).collect();
+    as_site(job, &c)
 }
 
 pub fn free_argv(job: &PushJob) -> Vec<String> {
-    as_site(job, &["df", "-Pk", &format!("/var/www/{}", job.code)])
+    as_site(job, &["df", "-Pk", &format!("/var/www/{}", job.site)])
 }
 
 pub fn files_argv(job: &PushJob) -> Vec<String> {
@@ -148,7 +221,7 @@ pub fn remove_argv(job: &PushJob, whole: bool) -> Vec<String> {
 /// environment, no config file, no packages, no plugin or theme loaded.
 pub fn active_argv(job: &PushJob) -> Vec<String> {
     let ct = job.vmid.to_string();
-    let path = format!("--path=/var/www/{}", job.code);
+    let path = format!("--path=/var/www/{}", job.site);
     owned(&[
         "pct",
         "exec",
@@ -160,7 +233,7 @@ pub fn active_argv(job: &PushJob) -> Vec<String> {
         "LC_ALL=C",
         "runuser",
         "-u",
-        &job.code,
+        &job.site,
         "--",
         "env",
         "-i",
@@ -282,12 +355,11 @@ impl PushHost for HostPush {
         all(&unpack_argv(job), TAR_SECS, SMALL_MAX, pkg).map(|_| ())
     }
 
-    fn reload(&mut self, _job: &PushJob) -> Result<(), ()> {
-        // UNVERIFIED: which PHP service the site's container runs, and whether its opcache
-        // reads changed files without one, comes from the A8 readback. Until then: no push
-        // passes (the package is put back), never a guessed service name.
-        eprintln!("site push: reload not measured yet (A8)");
-        Err(())
+    fn reload(&mut self, job: &PushJob) -> Result<(), ()> {
+        match reload_step(RELOAD, job)? {
+            None => Ok(()),
+            Some(argv) => all(&argv, STEP_SECS, SMALL_MAX, b"").map(|_| ()),
+        }
     }
 
     fn remove(&mut self, job: &PushJob, files: &[String], whole: bool) -> Result<(), ()> {
@@ -334,9 +406,10 @@ mod tests {
     fn job() -> PushJob {
         PushJob {
             gate_tenant: "jiangneng".into(),
-            tenant: "t-4my9g4".into(),
+            tenant: "t-zz9zz9".into(),
             plan_id: "00".repeat(32),
             code: "abcdefgh".into(),
+            site: "s-ab12cd".into(),
             vmid: 115,
             domain: "dev.example.test".into(),
             kind: "plugin".into(),
@@ -358,7 +431,7 @@ mod tests {
         "LC_ALL=C",
         "runuser",
         "-u",
-        "abcdefgh",
+        "s-ab12cd",
         "--",
         "env",
         "-i",
@@ -389,10 +462,10 @@ mod tests {
             );
         }
         // the writes land under the site's own wp-content/<kind>s, nowhere else
-        assert!(unpack_argv(&j).ends_with(&owned(&["-C", "/var/www/abcdefgh/wp-content/plugins"])));
+        assert!(unpack_argv(&j).ends_with(&owned(&["-C", "/var/www/s-ab12cd/wp-content/plugins"])));
         assert_eq!(
             remove_argv(&j, true).last().unwrap(),
-            "/var/www/abcdefgh/wp-content/plugins/shop-tools",
+            "/var/www/s-ab12cd/wp-content/plugins/shop-tools",
             "reason: w4_whole_is_the_slug"
         );
         let u = unpack_argv(&j);
@@ -403,7 +476,20 @@ mod tests {
         );
         let mut t = job();
         t.kind = "theme".into();
-        assert!(unpack_argv(&t).ends_with(&owned(&["-C", "/var/www/abcdefgh/wp-content/themes"])));
+        assert!(unpack_argv(&t).ends_with(&owned(&["-C", "/var/www/s-ab12cd/wp-content/themes"])));
+        // aeb5c X1: the site's user and folder are its site code (as `site create` made them), never
+        // the gate's container code
+        assert_ne!(j.code, j.site, "reason: x1_fixture_tells_them_apart");
+        assert!(
+            free_argv(&j).ends_with(&owned(&["df", "-Pk", "/var/www/s-ab12cd"])),
+            "reason: x1_free_on_the_site_folder"
+        );
+        for a in &all {
+            assert!(
+                !a.iter().any(|w| w.contains(&j.code)),
+                "reason: x1_no_container_code {a:?}"
+            );
+        }
     }
 
     #[test]
@@ -420,7 +506,7 @@ mod tests {
                 "--skip-packages",
                 "--skip-plugins",
                 "--skip-themes",
-                "--path=/var/www/abcdefgh",
+                "--path=/var/www/s-ab12cd",
                 "plugin",
                 "is-active",
                 "shop-tools",
@@ -529,11 +615,95 @@ mod tests {
         );
     }
 
-    /// Until the A8 readback says which service to reload, no reload is guessed: every push is
-    /// put back.
+    /// The reload is the A8 readback's answer and nothing else: PHP 8.5's FPM, one listed name;
+    /// not measured still refuses (every push put back), not needed runs nothing.
     #[test]
-    fn reload_refuses_until_the_a8_readback() {
-        assert!(HostPush.reload(&job()).is_err(), "reason: reload_refused");
+    fn the_reload_is_the_a8_readback_s_service() {
+        assert_eq!(
+            RELOAD,
+            Reload::Service("php8.5-fpm"),
+            "reason: reload_filled_from_a8"
+        );
+        assert!(
+            matches!(reload_step(RELOAD, &job()), Ok(Some(ref a)) if a.last().map(String::as_str) == Some("php8.5-fpm")),
+            "reason: reload_runs_the_measured_service"
+        );
+        assert!(
+            reload_step(Reload::NotMeasured, &job()).is_err(),
+            "reason: reload_not_measured"
+        );
+        assert_eq!(
+            reload_step(Reload::NotNeeded, &job()),
+            Ok(None),
+            "reason: reload_not_needed"
+        );
+    }
+
+    /// The reload runs one fixed form, and only for a service name of the short list.
+    #[test]
+    fn a_reload_runs_only_a_listed_service_in_the_site_s_container() {
+        assert_eq!(
+            reload_step(Reload::Service("php8.2-fpm"), &job()),
+            Ok(Some(owned(&[
+                "pct",
+                "exec",
+                "115",
+                "--",
+                "env",
+                "-i",
+                HOST_PATH,
+                "LC_ALL=C",
+                "systemctl",
+                "reload",
+                "--",
+                "php8.2-fpm"
+            ]))),
+            "reason: reload_form"
+        );
+        for s in ["php8.2-fpm", "php7.4-fpm", "php8.10-fpm", "apache2", "lsws"] {
+            assert!(service_ok(s), "reason: reload_listed {s}");
+            assert!(reload_step(Reload::Service(s), &job()).is_ok());
+        }
+        for s in [
+            "",
+            "ssh",
+            "php-fpm",
+            "php8-fpm",
+            "php8.2.1-fpm",
+            "php123.2-fpm",
+            "phpa.b-fpm",
+            "php8.2-fpm ",
+            "--now",
+            "../php8.2-fpm",
+            "php8.2-fpm;reboot",
+            "apache2.service",
+            "nginx",
+        ] {
+            assert!(!service_ok(s), "reason: reload_unlisted {s:?}");
+            assert!(
+                reload_step(Reload::Service(s), &job()).is_err(),
+                "reason: reload_unlisted_refused {s:?}"
+            );
+        }
+    }
+
+    /// The home page is asked of the container's own nginx over http with the site's name (A8:
+    /// port 80 only); never https, never by a name that leaves the container.
+    #[test]
+    fn the_home_page_is_asked_of_the_container_itself_over_http() {
+        let h = health_argv(&job());
+        let c = &h[HEAD.len()..];
+        assert_eq!(c[..2], owned(&["curl", "-q"]), "reason: front_q");
+        assert_eq!(
+            c[c.len() - 3..],
+            owned(&["-H", "Host: dev.example.test", "http://127.0.0.1/"]),
+            "reason: front_http"
+        );
+        assert!(
+            !c.iter()
+                .any(|w| w.starts_with("https:") || w == "--resolve" || w == "-k"),
+            "reason: front_no_https {c:?}"
+        );
     }
 
     #[test]
@@ -549,7 +719,7 @@ mod tests {
             owned(&[
                 FILES_SH,
                 "sh",
-                "/var/www/abcdefgh/wp-content/plugins",
+                "/var/www/s-ab12cd/wp-content/plugins",
                 "shop-tools"
             ])
         );
