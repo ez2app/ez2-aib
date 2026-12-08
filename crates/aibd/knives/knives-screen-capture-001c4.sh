@@ -20,8 +20,6 @@ it() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 up() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail a_user_folder_page_never_captures_the_screen \
   -- cargo test -p aibd --locked --test screen_capture_userpage a_user_folder_page_never_captures_the_screen; }
-SI=crates/aibd/src/seat_input.rs
-SC=crates/aibd/src/screen_capture.rs
 # SC1 a seventh crosshair in a minute
 un '        if started.len() >= PER_MINUTE {' \
    '        if started.len() > PER_MINUTE {' \
@@ -95,22 +93,22 @@ sy '    let m = std::fs::symlink_metadata(dir).map_err(|e| CaptureError::Failed(
    '    let m = std::fs::metadata(dir).map_err(|e| CaptureError::Failed(e.to_string()))?;' \
    the_capture_folder_is_aibds_own_0700_folder_never_repaired
 # SC19 the page is not told the crosshair on macOS
-it "$SI" \
+it crates/aibd/src/seat_input.rs \
    '        .filter(|a| *a != crate::screen_capture::KIND || crate::screen_capture::listed_here())' \
    '        .filter(|a| *a != crate::screen_capture::KIND && crate::screen_capture::listed_here())' \
    the_page_is_told_the_crosshair_on_macos_only_and_without_permission_why
 # SC20 a body with a path or arguments goes on
-it "$SC" \
+it crates/aibd/src/screen_capture.rs \
    '        .is_some_and(|o| o.keys().all(|k| k == "type"));' \
    '        .is_some_and(|o| o.keys().any(|k| k == "type"));' \
    the_page_is_told_the_crosshair_on_macos_only_and_without_permission_why
 # SC21 a carried pairing starts the crosshair
-it "$SI" \
+it crates/aibd/src/seat_input.rs \
    '            if user_page_takes_none || page.carried {' \
    '            if user_page_takes_none || (page.carried && false) {' \
    a_seat_token_and_a_carried_pairing_never_capture_the_screen
 # SC22 a user folder page starts the crosshair
-up "$SI" \
+up crates/aibd/src/seat_input.rs \
    '            if user_page_takes_none || page.carried {' \
    '            if (user_page_takes_none && false) || page.carried {'
 echo "knives-screen-capture-001c4: SC1–SC22 all bit"
