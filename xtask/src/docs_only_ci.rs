@@ -60,6 +60,17 @@ const SCAN_SKIP: [&str; 2] = [TOOL, SELF_PATH];
 /// The `rust` job's runs-on must start with this (whitespace collapsed): no Rust path, or the
 /// macOS cell of a draft pull request ⇒ ubuntu, before any self-hosted / macOS choice.
 pub const RUST_RUNS_ON_START: &str = "${{ (needs.changes.outputs.run == 'false' || (matrix.os == 'macos-latest' && needs.changes.outputs.mac == 'false')) && 'ubuntu-latest' ||";
+/// The rest of the `rust` job's runs-on (whitespace collapsed), after [`RUST_RUNS_ON_START`]: the
+/// macOS cell goes to the self-hosted Mac only with AIB_MAC_SELFHOSTED 'on', for every pull request from a
+/// branch of this repository (no branch-name / label clause since 12-08 plan A, 9ad07 / 5b560) and for a
+/// push to main (S88); a fork's pull request and AIB_MAC_SELFHOSTED off stay on `matrix.os`.
+pub const RUST_RUNS_ON_REST: &str = r#" (matrix.os == 'macos-latest' && vars.AIB_MAC_SELFHOSTED == 'on' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) && fromJSON('["self-hosted","macOS","ARM64","ez2-aib-mac"]') || matrix.os }}"#;
+/// The macOS knife cells (three copies, a9136 N2) whose runs-on ends with [`KNIFE_RUNS_ON_REST`].
+pub const MAC_KNIFE_JOBS: [&str; 3] = ["cloud-knives", "crate-knives-macos", "cloud-host-knives"];
+/// The macOS knife cells' runs-on after `&& 'ubuntu-latest' || ` (whitespace collapsed): unchanged by
+/// plan A. Self-hosted only with AIB_MAC_SELFHOSTED 'on' and AIB_KNIVES_SELFHOSTED not 'off', for a
+/// same-repository pull request named integ/ or release/ or labelled mac-selfhosted, or a push to main.
+pub const KNIFE_RUNS_ON_REST: &str = r#"(vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integ/') || startsWith(github.head_ref, 'release/') || contains(github.event.pull_request.labels.*.name, 'mac-selfhosted'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) && fromJSON('["self-hosted","macOS","ARM64","ez2-aib-mac"]') || 'macos-latest' }}"#;
 /// The `rust` job's RUN line (job env): the same condition as runs-on, the other way round.
 pub const RUST_RUN_LINE: &str = "      RUN: ${{ needs.changes.outputs.run != 'false' && (matrix.os != 'macos-latest' || needs.changes.outputs.mac != 'false') }}";
 /// The `changes` job's `mac` output: 'false' only on a draft pull request.
@@ -654,7 +665,7 @@ pub fn aibd_on(yml: &str) -> Res {
     Ok(())
 }
 
-/// aibd.yml `changes` job and the `rust` job's cells.
+/// aibd.yml `changes` job, the `rust` job's cells, and the macOS knife cells' runs-on.
 pub fn aibd_cells(yml: &str) -> Res {
     let c = job(yml, "changes").ok_or("aibd.yml: no changes job")?;
     ensure!(
@@ -692,16 +703,21 @@ pub fn aibd_cells(yml: &str) -> Res {
         "rust runs-on must start with {RUST_RUNS_ON_START:?} (no Rust path, or a draft's macOS cell => ubuntu); got {ro:?}"
     );
     ensure!(
-        ro.ends_with("|| matrix.os }}"),
-        "rust runs-on must end with `|| matrix.os }}}}`: {ro:?}"
+        !ro.contains("github.head_ref") && !ro.contains("labels"),
+        "rust runs-on: 12-08 plan A sends every pull request from a branch of this repository to the Mac; no branch-name / label clause: {ro:?}"
     );
-    for part in [
-        "matrix.os == 'macos-latest' && vars.AIB_MAC_SELFHOSTED == 'on'",
-        "github.event_name == 'pull_request'",
-        "github.event.pull_request.head.repo.full_name == github.repository",
-        "\"ez2-aib-mac\"",
-    ] {
-        ensure!(ro.contains(part), "rust runs-on lacks {part:?}: {ro:?}");
+    ensure!(
+        ro[RUST_RUNS_ON_START.len()..] == *RUST_RUNS_ON_REST,
+        "rust runs-on must be exactly {RUST_RUNS_ON_START:?} + {RUST_RUNS_ON_REST:?} (forks and AIB_MAC_SELFHOSTED off stay on GitHub's runners); got {ro:?}"
+    );
+    for k in MAC_KNIFE_JOBS {
+        let kj = job(yml, k).ok_or_else(|| format!("aibd.yml: no {k} job"))?;
+        let kro = runs_on_expr(&kj).ok_or_else(|| format!("{k}: no `    runs-on: ${{{{ ... }}}}`"))?;
+        let rest = kro.split_once("&& 'ubuntu-latest' || ").map(|(_, r)| r);
+        ensure!(
+            rest == Some(KNIFE_RUNS_ON_REST),
+            "{k} (knife cell) runs-on must end `&& 'ubuntu-latest' || ` + {KNIFE_RUNS_ON_REST:?} (plan A moved only the rust job; the three knife copies stay in step, a9136 N2); got {kro:?}"
+        );
     }
     ensure!(
         r.contains("key: aibd-${{ matrix.os }}-${{ runner.environment }}-"),
@@ -2104,6 +2120,111 @@ mod tests {
             .contains("runs-on must start"));
         let no_mac_out = swap(&y, MAC_OUTPUT_LINE, "      mac: 'true'");
         assert!(aibd_cells(&no_mac_out).unwrap_err().contains("mac output"));
+    }
+
+    /// `old` once inside job `name` (and nowhere else in that job) replaced by `new`.
+    fn swap_in_job(text: &str, name: &str, old: &str, new: &str) -> String {
+        let body = job(text, name).unwrap();
+        assert_eq!(body.matches(old).count(), 1, "{name}: {old:?}");
+        swap(text, &body, &body.replace(old, new))
+    }
+
+    // Reverse controls for 12-08 plan A (9ad07, 5b560): the rust macOS cell takes every same-repository
+    // pull request; forks, AIB_MAC_SELFHOSTED off and the knife cells stay as they were.
+    #[test]
+    fn the_rust_cell_back_on_integ_release_or_a_label_is_red() {
+        let y = aibd();
+        let same_repo = "               && github.event.pull_request.head.repo.full_name == github.repository)\n";
+        for clause in [
+            "(startsWith(github.head_ref, 'integ/') || startsWith(github.head_ref, 'release/')\n                   || contains(github.event.pull_request.labels.*.name, 'mac-selfhosted'))",
+            "(startsWith(github.head_ref, 'integ/') || startsWith(github.head_ref, 'release/'))",
+            "contains(github.event.pull_request.labels.*.name, 'mac-selfhosted')",
+        ] {
+            let bad = swap_in_job(
+                &y,
+                "rust",
+                same_repo,
+                &format!("               && github.event.pull_request.head.repo.full_name == github.repository\n               && {clause})\n"),
+            );
+            assert!(
+                aibd_cells(&bad).unwrap_err().contains("no branch-name / label clause"),
+                "{clause}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fork_or_the_off_switch_on_the_mac_is_red() {
+        let y = aibd();
+        let same_repo = "               && github.event.pull_request.head.repo.full_name == github.repository)\n";
+        for (old, new) in [
+            // a fork's pull request on the self-hosted Mac
+            (same_repo, "               )\n"),
+            (
+                same_repo,
+                "               && github.event.pull_request.head.repo.full_name != github.repository)\n",
+            ),
+            (
+                same_repo,
+                "               || github.event.pull_request.head.repo.full_name == github.repository)\n",
+            ),
+            // AIB_MAC_SELFHOSTED=off no longer sends the cell back
+            (
+                "(matrix.os == 'macos-latest' && vars.AIB_MAC_SELFHOSTED == 'on'\n",
+                "(matrix.os == 'macos-latest'\n",
+            ),
+            // the Windows cell on the Mac
+            (
+                "(matrix.os == 'macos-latest' && vars.AIB_MAC_SELFHOSTED == 'on'\n",
+                "(vars.AIB_MAC_SELFHOSTED == 'on'\n",
+            ),
+            // a push to main no longer on the Mac (S88)
+            (
+                "              || (github.event_name == 'push' && github.ref == 'refs/heads/main')))\n         && fromJSON",
+                "              ))\n         && fromJSON",
+            ),
+        ] {
+            let bad = swap_in_job(&y, "rust", old, new);
+            assert!(
+                aibd_cells(&bad).unwrap_err().contains("rust runs-on must be exactly"),
+                "{new:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_knife_cell_on_the_mac_with_knives_off_is_red() {
+        let y = aibd();
+        for k in MAC_KNIFE_JOBS {
+            for (old, new) in [
+                // AIB_KNIVES_SELFHOSTED=off no longer sends the knife cell back
+                (" && vars.AIB_KNIVES_SELFHOSTED != 'off'\n", "\n"),
+                (
+                    " && vars.AIB_KNIVES_SELFHOSTED != 'off'\n",
+                    " && vars.AIB_KNIVES_SELFHOSTED == 'off'\n",
+                ),
+                (
+                    " && vars.AIB_KNIVES_SELFHOSTED != 'off'\n",
+                    " || vars.AIB_KNIVES_SELFHOSTED != 'off'\n",
+                ),
+                // the knife cell copies plan A (every same-repository pull request)
+                (
+                    "github.repository\n               && (startsWith(github.head_ref, 'integ/') || startsWith(github.head_ref, 'release/')\n                   || contains(github.event.pull_request.labels.*.name, 'mac-selfhosted')))\n",
+                    "github.repository)\n",
+                ),
+                // a fork's knife cell on the Mac
+                (
+                    "github.event.pull_request.head.repo.full_name == github.repository\n",
+                    "github.event.pull_request.head.repo.full_name != github.repository\n",
+                ),
+            ] {
+                let bad = swap_in_job(&y, k, old, new);
+                assert!(
+                    aibd_cells(&bad).unwrap_err().contains("(knife cell) runs-on"),
+                    "{k}: {new:?}"
+                );
+            }
+        }
     }
 
     #[test]

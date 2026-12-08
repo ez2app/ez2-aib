@@ -166,22 +166,25 @@ jobs:
     # no Rust path touched, or the macOS cell of a draft pull request (changes output mac, as the macOS
     # knife cells; ebab8 12-05) ⇒ same cell name, on ubuntu, one line (this condition and RUN below say the same thing)
     # Self-hosted Mac (label ez2-aib-mac): only the macOS cell, only when the repository variable
-    # AIB_MAC_SELFHOSTED is 'on', only for a pull request from a branch of this repository whose name
-    # starts with integ/ or release/ or that carries the label mac-selfhosted, and for a push to main (S88,
-    # below). The cell keeps its name (it comes from matrix.os, not from runs-on). A fork can
+    # AIB_MAC_SELFHOSTED is 'on', for every pull request from a branch of this repository (any branch name,
+    # no label needed; plan A below), and for a push to main (S88, below). The cell keeps its name (it comes
+    # from matrix.os, not from runs-on). A fork can
     # rewrite this line in its own PR, so this is not the guard: the runner refuses fork and non
     # push / pull_request jobs in its job-started hook, and the repository asks approval for outside
     # contributors' runs. AIB_MAC_SELFHOSTED=off sends everything back to GitHub's runners.
-    # The two knife cells (cloud-knives, cloud-host-knives) copy this condition: keep the three in step (n08).
+    # 12-08 plan A(9ad07,5b560 照做):rust (macos-latest) 是必過格、在關鍵路徑上,GitHub 的 macOS 名額(帳號 5 個)
+    #   常被長的刀格占滿、一等數小時;mini 多半閒著 ⇒ 同庫的每張 PR 都上 mini,拿掉 integ/ release/ 分支名與
+    #   mac-selfhosted 標籤那一段。fork 照舊走 GitHub 的 macos-latest;main push 照舊(S88)。
+    # The knife cells (cloud-knives, crate-knives-macos, cloud-host-knives) no longer copy this condition since
+    # plan A: they keep the integ/ / release/ / mac-selfhosted clause and AIB_KNIVES_SELFHOSTED, and their three
+    # copies stay in step with each other. aib-xtask docs-only-ci (aibd-cells) pins this runs-on and the knives' one.
     # S88 (519d0 11-16 15:07): a push to main also goes to the self-hosted Mac (same variable): the tag check
     # (mainline-green.sh) needs one all-green push run on main, and on GitHub's runners the rust macOS cell hit
     # its 75-minute limit on every one of the last 8. Only refs/heads/main; forks and outside PRs stay as they were.
     runs-on: ${{ (needs.changes.outputs.run == 'false' || (matrix.os == 'macos-latest' && needs.changes.outputs.mac == 'false')) && 'ubuntu-latest'
       || (matrix.os == 'macos-latest' && vars.AIB_MAC_SELFHOSTED == 'on'
           && ((github.event_name == 'pull_request'
-               && github.event.pull_request.head.repo.full_name == github.repository
-               && (startsWith(github.head_ref, 'integ/') || startsWith(github.head_ref, 'release/')
-                   || contains(github.event.pull_request.labels.*.name, 'mac-selfhosted')))
+               && github.event.pull_request.head.repo.full_name == github.repository)
               || (github.event_name == 'push' && github.ref == 'refs/heads/main')))
          && fromJSON('["self-hosted","macOS","ARM64","ez2-aib-mac"]')
       || matrix.os }}
@@ -4022,12 +4025,15 @@ jobs:
     # restore + compile included); 60 left under 9 min of room (c477a 11-13, f1fae FALLBACK #732)
     timeout-minutes: 180
     # no Rust path touched ⇒ same cell name, on ubuntu, one line (this condition and RUN below say the same thing)
-    # n08 (Andy 11-14 20:26): same self-hosted condition as the rust job above (repository variable
-    # AIB_MAC_SELFHOSTED 'on', a pull request from a branch of this repository, integ/ or release/ or the
-    # label mac-selfhosted); everything else, and every fork, stays on GitHub's macos-latest. The cell
-    # keeps its name. AIB_MAC_SELFHOSTED=off sends it back to GitHub's runners; AIB_KNIVES_SELFHOSTED=off sends
-    # only the two knife cells back (one runner runs the three cells one after another; a9136 L1).
-    # Keep this condition in step with the rust job's and the other knife cell's (three copies, a9136 N2).
+    # n08 (Andy 11-14 20:26): self-hosted Mac only with the repository variable AIB_MAC_SELFHOSTED 'on' and
+    # AIB_KNIVES_SELFHOSTED not 'off', for a pull request from a branch of this repository named integ/ or
+    # release/ or carrying the label mac-selfhosted, and for a push to main; everything else, and every fork,
+    # stays on GitHub's macos-latest. The cell keeps its name. AIB_MAC_SELFHOSTED=off sends it back to GitHub's
+    # runners; AIB_KNIVES_SELFHOSTED=off sends only the knife cells back (one runner runs the cells one after
+    # another; a9136 L1). 12-08 plan A (9ad07, 5b560): the rust job's macOS cell no longer copies this (it takes
+    # every same-repository pull request); the knife cells did not change. Keep this condition in step with the
+    # other two knife cells' (cloud-knives, crate-knives-macos, cloud-host-knives: three copies, a9136 N2);
+    # aib-xtask docs-only-ci (aibd-cells) checks the three are the same.
     runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.mac == 'false') && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
@@ -4371,6 +4377,8 @@ jobs:
       matrix:
         shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
     timeout-minutes: 330
+    # Same self-hosted condition as cloud-knives / cloud-host-knives (three copies, a9136 N2; see cloud-knives);
+    # 12-08 plan A moved only the rust job's macOS cell, not this one.
     runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.mac == 'false') && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
@@ -4608,12 +4616,15 @@ jobs:
     # no Rust path touched, or (S66-0d) a pull request that leaves aib-cloud-host's closure alone ⇒ same cell
     # name, on ubuntu, one line (this condition and RUN below say the same thing); the step-level skip keeps the
     # required cell green instead of skipped. RUN false also skips the cache restore and save below.
-    # n08 (Andy 11-14 20:26): same self-hosted condition as the rust job above (repository variable
-    # AIB_MAC_SELFHOSTED 'on', a pull request from a branch of this repository, integ/ or release/ or the
-    # label mac-selfhosted); everything else, and every fork, stays on GitHub's macos-latest. The cell
-    # keeps its name. AIB_MAC_SELFHOSTED=off sends it back to GitHub's runners; AIB_KNIVES_SELFHOSTED=off sends
-    # only the two knife cells back (one runner runs the three cells one after another; a9136 L1).
-    # Keep this condition in step with the rust job's and the other knife cell's (three copies, a9136 N2).
+    # n08 (Andy 11-14 20:26): self-hosted Mac only with the repository variable AIB_MAC_SELFHOSTED 'on' and
+    # AIB_KNIVES_SELFHOSTED not 'off', for a pull request from a branch of this repository named integ/ or
+    # release/ or carrying the label mac-selfhosted, and for a push to main; everything else, and every fork,
+    # stays on GitHub's macos-latest. The cell keeps its name. AIB_MAC_SELFHOSTED=off sends it back to GitHub's
+    # runners; AIB_KNIVES_SELFHOSTED=off sends only the knife cells back (one runner runs the cells one after
+    # another; a9136 L1). 12-08 plan A (9ad07, 5b560): the rust job's macOS cell no longer copies this (it takes
+    # every same-repository pull request); the knife cells did not change. Keep this condition in step with the
+    # other two knife cells' (cloud-knives, crate-knives-macos, cloud-host-knives: three copies, a9136 N2);
+    # aib-xtask docs-only-ci (aibd-cells) checks the three are the same.
     runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.cloud_host == 'false' || needs.changes.outputs.mac == 'false') && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
