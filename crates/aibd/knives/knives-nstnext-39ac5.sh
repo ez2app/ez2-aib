@@ -18,9 +18,9 @@ k 'ntNextOf(raw) !== m.next ||' 'false ||'
 # NX5 雜湊用修剪後的字(aibd 比的是原文)
 k 'next_sha256: await ntSha(raw)' 'next_sha256: await ntSha(m.next)'
 # NX6 送過 / 取消過的同一句又自動送
-k ' || ntLockGet(m.seat, t)) return false;' ') return false;'
+k '    if (ntLockGet(m.seat, t, wa)) return false;' ''
 # NX7 沒有 seat_next_send 也倒數要送
-k 'hasAct('\''seat_next_send'\'') !== true || ' ''
+k ' || hasAct('\''seat_next_send'\'') !== true) return false;' ') return false;'
 # NX8 送失敗還鎖著,下次同一句永遠不送
 k 'ntLockSet(m, '\'''\''); m.res = '\''failed'\'';' 'm.res = '\''failed'\'';'
 # NX9 送了不記鎖(別的分頁 / 重整後再送一次)
@@ -74,6 +74,15 @@ k "next_needs_person: 'person'," "next_needs_person: 'stale',"
 k "m.res === 'person' ? 'person' : " ''
 # NX33 超過 30 分鐘的下一步照倒數(送了被 aibd 拒 next_expired)
 k 'if (at > 0 && Date.now() - at > NT_FRESH) return false;' ''
+
+# NX34 /now 說要人做(next_person)也倒數
+k "if (n && n.next_person === true && ntNextOf(n.next) === t) {" "if (false) {"
+# NX35 鎖不帶寫入時間(同一句再寫一次不再送)
+k "+ ntHash(next) + (at ? '.' + at : '');" "+ ntHash(next);"
+# NX36 要你來做的卡沒有「打開 {s}」
+k "(m.res === 'person' ? k : '')" "''"
+# NX37 送前查鎖不帶寫入時間
+k 'else if (ntLockGet(m.seat, m.next, m.at)) m.res' 'else if (ntLockGet(m.seat, m.next)) m.res'
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nstnext-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

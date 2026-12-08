@@ -1092,6 +1092,25 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(m.res === want && c.store[X.ntLockKey('s1', '請 Andy 按指紋')] === 'sent', 'reason: nt_next_refused_relocks ' + rc + ' ' + m.res);
       c.fail = null; X.ntPush({ kind: 'done', seat: 's1', title: 'a3', text: 'b', next: '請 Andy 按指紋' }); ok(!X.NT.items.find((x) => x.title === 'a3').next, 'reason: nt_next_refused_counts_again ' + rc); }
     ok(ws.includes("person: '這一步要你來做,沒送給 {s}:'") && ws.includes("m.res === 'person' ? 'person'"), 'reason: nt_next_person_words');
+    // 18992 f9a76041b2:/now 帶 next_person ⇒ 不倒數、不送、直接說要你來做,留「打開 {s}」
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '請 Andy 按指紋', next_person: true };
+      X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '請 Andy 按指紋' }); const m = X.NT.items[0];
+      ok(m.next === '請 Andy 按指紋' && m.res === 'person' && !X.ntLive(m) && m.total < 15000, 'reason: nt_next_person_counts ' + m.res + ' ' + m.total);
+      c.run(16000); await flush(); await flush(); ok(c.sent.length === 0, 'reason: nt_next_person_sent');
+      ok(ws.includes("const btn = m.next ? (m.res ? (m.res === 'person' ? k : '') : 'now') : k;") && X.ntActKind(m) === 'openSeat', 'reason: nt_next_person_no_open'); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X', next_person: false }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); ok(X.ntLive(X.NT.items[0]), 'reason: nt_next_person_false_blocked'); }
+    // 鎖帶寫入時間(同 aibd send_key):同一句之後再寫一次會再倒數、再送;同一次寫入只送一次
+    { const c = mkN(['seat_next_send']), X = c.X, t1 = new Date(Date.now() - 60000).toISOString(), t2 = new Date().toISOString();
+      c.now.s1 = { state: 'reply', next: '做 X', updated_at: t1 }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' });
+      c.run(15100); await flush(); await flush(); ok(c.sent.length === 1 && c.store[X.ntLockKey('s1', '做 X', t1)] === 'sent' && !c.store[X.ntLockKey('s1', '做 X')], 'reason: nt_next_lock_without_time ' + Object.keys(c.store).join());
+      X.ntPush({ kind: 'done', seat: 's1', title: 'a5', text: 'b', next: '做 X' }); ok(!X.NT.items.find((x) => x.title === 'a5').next, 'reason: nt_next_same_write_twice');
+      c.now.s1.updated_at = t2; X.ntPush({ kind: 'done', seat: 's1', title: 'a6', text: 'b', next: '做 X' }); const m6 = X.NT.items.find((x) => x.title === 'a6');
+      ok(m6.next === '做 X' && X.ntLive(m6), 'reason: nt_next_rewrite_not_counting');
+      c.run(15100); c.run(15100); await flush(); await flush(); ok(c.sent.length === 2, 'reason: nt_next_rewrite_not_sent ' + c.sent.length + ' ' + JSON.stringify([m6.res, m6.left, m6.err, X.NT.items.map((x) => x.title), X.NT.wait.map((x) => x.title)])); }
+    // 倒數中別的分頁已送了這一次寫入 ⇒ 這頁不再送
+    { const c = mkN(['seat_next_send']), X = c.X, t1 = new Date(Date.now() - 60000).toISOString(); c.now.s1 = { state: 'reply', next: '做 X', updated_at: t1 };
+      X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0]; c.store[X.ntLockKey('s1', '做 X', t1)] = 'sent';
+      c.run(15100); await flush(); await flush(); ok(c.sent.length === 0 && m.res === 'sent', 'reason: nt_next_other_tab_sent_again ' + c.sent.length); }
     // aibd 只收 30 分鐘內寫的下一步 ⇒ 舊的不倒數(updated_at 沒帶就照舊)
     { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X', updated_at: new Date(Date.now() - 31 * 60000).toISOString() };
       X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); ok(!X.NT.items[0].next, 'reason: nt_next_expired_counts');

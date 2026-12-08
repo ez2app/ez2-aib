@@ -1120,22 +1120,26 @@
   // 這一台也記一份(席 + 全文的雜湊):送過 / 取消過的同一句不再彈。倒數中那一席又動了(busy / 要人決定 / next 換了)⇒ 不送
   const ntLive = (m) => !!(m && m.next && !m.res);
   const ntHash = (t) => { let h = 2166136261; for (const c of String(t)) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0; return h.toString(16); };
-  const ntLockKey = (seat, next) => 'aib.nt.next.' + seat + '.' + ntHash(next);
-  const ntLockGet = (seat, next) => { try { return localStorage.getItem(ntLockKey(seat, next)); } catch (e) { return null; } };
-  const ntLockSet = (m, v) => { try { if (v) localStorage.setItem(ntLockKey(m.seat, m.next), v); else localStorage.removeItem(ntLockKey(m.seat, m.next)); } catch (e) { /* 存不了:這一頁還是只送一次(m.res) */ } };
+  // 鎖 = 席 + 這一句 + 那一行的寫入時間(同 aibd send_key,18992 f9a76041b2):同一句之後再寫一次會再倒數
+  const ntLockKey = (seat, next, at) => 'aib.nt.next.' + seat + '.' + ntHash(next) + (at ? '.' + at : '');
+  const ntLockGet = (seat, next, at) => { try { return localStorage.getItem(ntLockKey(seat, next, at)); } catch (e) { return null; } };
+  const ntLockSet = (m, v) => { try { if (v) localStorage.setItem(ntLockKey(m.seat, m.next, m.at), v); else localStorage.removeItem(ntLockKey(m.seat, m.next, m.at)); } catch (e) { /* 存不了:這一頁還是只送一次(m.res) */ } };
   const ntNextOf = (t) => (typeof t === 'string' ? t.trim().slice(0, 600) : ''); // 卡上與鎖都用這一份;送的雜湊用 aibd 原文
   function ntNextSet(m, next) {
     const t = ntNextOf(next);
-    if (!t || !m.seat || m.next || m.res || hasAct('seat_next_send') !== true || ntLockGet(m.seat, t)) return false;
-    const n = nowOf(m.seat), at = n && typeof n.updated_at === 'string' ? Date.parse(n.updated_at) : NaN; if (at > 0 && Date.now() - at > NT_FRESH) return false; // aibd 只收 30 分鐘內寫的下一步(next_expired)
-    m.next = t; m.total = m.left = NT_AUTO; m.sig = ''; return true;
+    if (!t || !m.seat || m.next || m.res || hasAct('seat_next_send') !== true) return false;
+    const n = nowOf(m.seat), wa = n && typeof n.updated_at === 'string' ? n.updated_at : '', at = wa ? Date.parse(wa) : NaN;
+    if (ntLockGet(m.seat, t, wa)) return false;
+    if (n && n.next_person === true && ntNextOf(n.next) === t) { m.next = t; m.at = wa; m.res = 'person'; m.sig = ''; return true; } // 要人做的一步 aibd 不送(next_person):不倒數,直接說
+    if (at > 0 && Date.now() - at > NT_FRESH) return false; // aibd 只收 30 分鐘內寫的下一步(next_expired)
+    m.next = t; m.at = wa; m.total = m.left = NT_AUTO; m.sig = ''; return true;
   }
   async function ntSha(t) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return Array.from(new Uint8Array(d), (x) => x.toString(16).padStart(2, '0')).join(''); }
   async function ntFire(m) {
     if (!ntLive(m)) return; m.res = 'busy';
     const n = nowOf(m.seat), raw = n && typeof n.next === 'string' ? n.next : '', stale = !raw || ntNextOf(raw) !== m.next || n.state === 'busy' || n.state === 'decide';
     if (stale) m.res = 'stale';
-    else if (ntLockGet(m.seat, m.next)) m.res = 'sent';
+    else if (ntLockGet(m.seat, m.next, m.at)) m.res = 'sent';
     else { ntLockSet(m, 'sent'); try { await act('seat_next_send', { seat_id: m.seat, next_sha256: await ntSha(raw) }); m.res = 'sent'; } catch (e) { const rc = String((e && ((e.body && e.body.code) || e.code || e.reason)) || ''), keep = Object.prototype.hasOwnProperty.call(NT_KEEP, rc) ? NT_KEEP[rc] : ''; if (keep) m.res = keep; else { ntLockSet(m, ''); m.res = 'failed'; m.err = typeof errText === 'function' ? errText(e) : ''; } } }
     m.total = m.left = 2500; const i = NT.items.indexOf(m); if (i > 0) { NT.items.splice(i, 1); NT.items.unshift(m); } m.sig = ''; ntPaint();
   }
@@ -1159,7 +1163,7 @@
       nx.querySelector('b').textContent = ntWs(m.res === 'sent' ? 'sent' : m.res === 'stale' ? 'stale' : m.res === 'person' ? 'person' : m.res === 'failed' ? 'failed' : 'will', who);
       nx.querySelector('span').textContent = m.next + (m.res === 'failed' && m.err ? '(' + m.err + ')' : '');
     } else if (nx) nx.remove();
-    const btn = m.next ? (m.res ? '' : 'now') : k;
+    const btn = m.next ? (m.res ? (m.res === 'person' ? k : '') : 'now') : k; // 要你來做的:留「打開 {s}」
     m.el.classList.toggle('act', !!(m.next || btn));
     if (!btn) { if (ac) ac.remove(); } else {
       if (!ac) { ac = document.createElement('div'); ac.className = 'nta'; m.el.insertBefore(ac, m.el.querySelector('.ntx')); }
