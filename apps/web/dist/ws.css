@@ -2327,12 +2327,15 @@ label.rvr{cursor:pointer}
 .nst>*{pointer-events:auto}
 .nst.yield{opacity:0;transform:translateX(24px);visibility:hidden;transition:opacity .25s,transform .25s,visibility 0s linear .25s}
 .nwrap{position:relative;border:1px solid var(--line2);border-radius:12px;background:var(--panel);box-shadow:0 10px 30px rgba(0,0,0,.4);overflow:hidden}
+/* Andy 12-08 r5(1680×924):卡最高 60% 視窗;超過時只有「會送給」那格在卡內捲,標題、倒數條、按鈕與 ✕ 都留在卡上 */
+.nwrap{display:flex;flex-direction:column;max-height:60vh}.nwrap>.ntc,.nwrap>.nta{flex:none}.nwrap>.nnext{flex:0 1 auto;min-height:3em;overflow-y:auto;overscroll-behavior:contain}
 .nwrap:hover{border-color:var(--dim)}
 .ntc{display:block;width:100%;text-align:left;padding:10px 38px 12px 14px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;line-height:1.55;cursor:pointer}
 .nwrap.act .ntc{padding-bottom:6px}
-.nnext{display:flex;gap:8px;align-items:flex-start;margin:0 14px 8px;padding:7px 10px;border-radius:9px;border:1px solid var(--gold);font-size:13px;line-height:1.5}
-.nnext b{flex:none;color:var(--gold2)}
-.nnext span{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.nnext{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:flex-start;margin:0 14px 8px;padding:7px 10px;border-radius:9px;border:1px solid var(--gold);font-size:13px;line-height:1.5}
+/* Andy 12-08 r5:「AIB 會送給 @…:」自成一行,內文在下一行用整個寬度(以前標籤 flex:none 佔一整欄,內文一行只剩 6–8 字) */
+.nnext b{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;color:var(--gold2)}
+.nnext span{flex:1 1 0;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .nnext.sent{border-color:var(--green)}
 .nnext.sent b{color:var(--green)}
 .nnext.stale,.nnext.failed{border-color:var(--line2);color:var(--dim)}
