@@ -27,7 +27,7 @@ k 'if (yields || (document.hidden && !ntLive(NT.items[0])) ||' 'if (yields ||'
 # NS8 滑鼠停著照倒數
 k '(b && (b.matches('\'':hover'\'') ||' '(b && (false ||'
 # NS9 睡醒一口氣扣掉
-k 'Math.min(200, Math.max(0, now - NT.last))' 'Math.max(0, now - NT.last)'
+k ': Math.min(200, gap); NT.last = now;' ': gap; NT.last = now;'
 # NS10 同內容疊成好幾則
 k 'if (same) { same.n += 1;' 'if (false) { same.n += 1;'
 # NS11 停留超過 12 秒
