@@ -1248,6 +1248,7 @@
     const vw = document.documentElement.clientWidth, top = vw <= 700, base = top ? 12 : 18;
     const av = Array.from(document.querySelectorAll(NT_AVOID), (e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
     if (!top) { const yb = document.documentElement.clientHeight - 18, x1 = vw - base, x0 = x1 - w; let lim = 0; for (const r of av) if (r.left < x1 && r.right > x0 && r.top < yb) lim = Math.max(lim, r.bottom); const cap = Math.max(NT_CAP_MIN, Math.round(yb - lim - 10)) + 'px'; if (b.style.getPropertyValue('--ntcap') !== cap) { b.style.setProperty('--ntcap', cap); h = b.offsetHeight; } }
+    else if (b.style.getPropertyValue('--ntcap')) { b.style.removeProperty('--ntcap'); h = b.offsetHeight; } // 9ad07 #973 L1:縮成窄版(上方)時,寬版量的上限不留著
     const y0 = top ? 12 : document.documentElement.clientHeight - 18 - h, y1 = y0 + h;
     const hit = (right) => { const x1 = vw - right, x0 = x1 - w; return x0 < 0 || av.some((r) => r.left < x1 && r.right > x0 && r.top < y1 && r.bottom > y0); };
     const rc = document.querySelector('.rcol'), side = rc ? Math.round(vw - rc.getBoundingClientRect().left) + 10 : 0;
