@@ -1988,6 +1988,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "media must be 1 to 4 picture ids",
         );
     };
+    // what the person typed, before any attachment lines: the sent history keeps only this
+    let typed = text;
     let with_pictures;
     let text = if let Some(ids) = media {
         let user_page_hands_none = page.carried || held_as_user_page(&page).await;
@@ -2048,7 +2050,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     // the built-in page's send goes in its sent history (IFACE row 14: aibd keeps it, the page
     // adds none); a user folder page's or a carried pairing's does not
     if !page.carried && !held_as_user_page(&page).await {
-        let (dir, t) = (st.contacts.folder().to_path_buf(), text.to_owned());
+        let (dir, t) = (st.contacts.folder().to_path_buf(), typed.to_owned());
         let _ = tokio::task::spawn_blocking(move || crate::chat_keep::history_add(&dir, &t)).await;
     }
     let store = st.store.clone();
