@@ -929,7 +929,7 @@ mod tests {
         let id = "03".repeat(32);
         let nonce = "07".repeat(32);
         site_op_sign::parse_plan(&format!(
-            "plan_id {id}\nplan_sha256 {id}\ntenant t-4my9g4\nserial 0123456789abcdef\naction {action}\ntarget {target}\nnonce {nonce}\nexpires_at 1600\n{extra}"
+            "plan_id {id}\nplan_sha256 {id}\ntenant t-zz9zz9\nserial 0123456789abcdef\naction {action}\ntarget {target}\nnonce {nonce}\nexpires_at 1600\n{extra}"
         ))
         .unwrap()
     }
@@ -941,7 +941,7 @@ mod tests {
         assert_eq!(a.operation, super::OP, "reason: op");
         let w = crate::owner_ok::plain_words(a.operation, &a.params).unwrap();
         assert!(
-            w.starts_with("Ez2:新增 shop.example.com(客戶 t-4my9g4;"),
+            w.starts_with("Ez2:新增 shop.example.com(客戶 t-zz9zz9;"),
             "reason: create_words {w}"
         );
         assert!(w.contains("計畫 030303030303,"), "reason: plan_short {w}");
@@ -954,7 +954,7 @@ mod tests {
         let w = crate::owner_ok::plain_words(a.operation, &a.params).unwrap();
         assert!(
             w.starts_with(
-                "Ez2:停機並封存 shop.example.com(站碼 abcdefg2;客戶 t-4my9g4;封存留 30 天;"
+                "Ez2:停機並封存 shop.example.com(站碼 abcdefg2;客戶 t-zz9zz9;封存留 30 天;"
             ),
             "reason: archive_words {w}"
         );
@@ -966,20 +966,20 @@ mod tests {
         let w = crate::owner_ok::plain_words(OP, &ask_for("z_1", &rm, "page:ab").params).unwrap();
         assert!(
             w.starts_with(
-                "Ez2:永久刪除 shop.example.com(站碼 abcdefg2;客戶 t-4my9g4;網站內容、資料庫、封存檔、DNS 記錄與外掛授權一起移除,按下立即執行、不可還原;"
+                "Ez2:永久刪除 shop.example.com(站碼 abcdefg2;客戶 t-zz9zz9;網站內容、資料庫、封存檔、DNS 記錄與外掛授權一起移除,按下立即執行、不可還原;"
             ),
             "reason: remove_words {w}"
         );
         // 6770f r0 1.3 / 4.1: with_www says where www goes; golive says it goes public
         let ww = site_op_sign::parse_plan(&format!(
-            "plan_id {id}\nplan_sha256 {id}\ntenant t-4my9g4\nserial 0123456789abcdef\naction create\ntarget own.example\nnonce {n}\nexpires_at 1600\nwww_mode with_www\ndns_target 203.0.113.7\ndns_names own.example,www.own.example\nverify_txt_name _ez2-verify.own.example\nverify_txt_value AbCdEf0123456789_-xy\n",
+            "plan_id {id}\nplan_sha256 {id}\ntenant t-zz9zz9\nserial 0123456789abcdef\naction create\ntarget own.example\nnonce {n}\nexpires_at 1600\nwww_mode with_www\ndns_target 203.0.113.7\ndns_names own.example,www.own.example\nverify_txt_name _ez2-verify.own.example\nverify_txt_value AbCdEf0123456789_-xy\n",
             id = "03".repeat(32),
             n = "07".repeat(32)
         ))
         .unwrap();
         let ww = crate::owner_ok::plain_words(OP, &ask_for("z_1", &ww, "page:ab").params).unwrap();
         assert!(
-            ww.starts_with("Ez2:新增 own.example(www.own.example 轉到這裡;客戶 t-4my9g4;"),
+            ww.starts_with("Ez2:新增 own.example(www.own.example 轉到這裡;客戶 t-zz9zz9;"),
             "reason: with_www_words {ww}"
         );
         let gl = plan_of(
@@ -989,7 +989,7 @@ mod tests {
         );
         let gl = crate::owner_ok::plain_words(OP, &ask_for("z_1", &gl, "page:ab").params).unwrap();
         assert!(
-            gl.starts_with("Ez2:讓 own.example 上線、對外公開(站碼 abcdefg2;客戶 t-4my9g4;"),
+            gl.starts_with("Ez2:讓 own.example 上線、對外公開(站碼 abcdefg2;客戶 t-zz9zz9;"),
             "reason: golive_words {gl}"
         );
         // f163c N1 / L3: the plan's end in this computer's time, never UTC
