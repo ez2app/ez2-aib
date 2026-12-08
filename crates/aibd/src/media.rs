@@ -87,17 +87,104 @@ pub fn media_dir(data: &Path) -> PathBuf {
     crate::folders::folder(data, "media")
 }
 
-/// A plain folder (never a link); made (0700) when missing.
-fn plain_dir(d: &Path) -> std::io::Result<()> {
-    match std::fs::symlink_metadata(d) {
-        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => Ok(()),
-        Ok(_) => Err(std::io::Error::other("not a plain folder")),
-        Err(_) => {
-            #[cfg_attr(not(unix), allow(unused_mut))]
-            let mut b = std::fs::DirBuilder::new();
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-            b.create(d)
+/// Where the pictures handed to a seat are written: `<seat folder>/附圖`, held open.
+///
+/// On unix (afb95 REVIEW-pr965 L1) the seat's folder is opened without following a link, 附圖 is
+/// made and opened under that handle the same way, and every file is opened under 附圖's handle
+/// (`openat`, create-new, no link followed): a folder swapped for a link after it was opened is
+/// never written through. Elsewhere the path is checked (no link) before each use.
+struct AttachDir {
+    /// `<seat folder>/附圖`: the paths the seat is told.
+    dir: PathBuf,
+    #[cfg(unix)]
+    fd: std::os::fd::OwnedFd,
+}
+
+impl AttachDir {
+    #[cfg(unix)]
+    fn open(seat_dir: &Path) -> std::io::Result<Self> {
+        use nix::fcntl::{openat, OFlag};
+        use nix::sys::stat::Mode;
+        use std::os::unix::fs::OpenOptionsExt;
+        let seat = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(nix::libc::O_DIRECTORY | nix::libc::O_NOFOLLOW)
+            .open(seat_dir)?;
+        match nix::sys::stat::mkdirat(&seat, ATTACH_DIR, Mode::S_IRWXU) {
+            Ok(()) | Err(nix::errno::Errno::EEXIST) => {}
+            Err(e) => return Err(e.into()),
+        }
+        let fd = openat(
+            &seat,
+            ATTACH_DIR,
+            OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+            Mode::empty(),
+        )?;
+        Ok(Self {
+            dir: seat_dir.join(ATTACH_DIR),
+            fd,
+        })
+    }
+
+    #[cfg(not(unix))]
+    fn open(seat_dir: &Path) -> std::io::Result<Self> {
+        let plain = |d: &Path| {
+            std::fs::symlink_metadata(d).map(|m| m.is_dir() && !m.file_type().is_symlink())
+        };
+        if !plain(seat_dir)? {
+            return Err(std::io::Error::other("not a plain folder"));
+        }
+        let dir = seat_dir.join(ATTACH_DIR);
+        if std::fs::symlink_metadata(&dir).is_err() {
+            std::fs::create_dir(&dir)?;
+        }
+        if !plain(&dir)? {
+            return Err(std::io::Error::other("not a plain folder"));
+        }
+        Ok(Self { dir })
+    }
+
+    /// A new file `name` in 附圖 (never over one, never through a link), flushed.
+    fn write_new(&self, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+        #[cfg(unix)]
+        let mut f = {
+            use nix::fcntl::OFlag;
+            use nix::sys::stat::Mode;
+            let create = OFlag::O_WRONLY
+                | OFlag::O_CREAT
+                | OFlag::O_EXCL
+                | OFlag::O_NOFOLLOW
+                | OFlag::O_CLOEXEC;
+            // under 附圖's own handle (aeb5c REVIEW-pr965 M1: by its path, a swap won 273 of 3000)
+            let fd = nix::fcntl::openat(&self.fd, name, create, Mode::S_IRUSR | Mode::S_IWUSR)?;
+            std::fs::File::from(fd)
+        };
+        #[cfg(not(unix))]
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(self.dir.join(name))?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    }
+
+    /// The bytes of `name` in 附圖 (a plain file, never through a link).
+    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+        #[cfg(unix)]
+        {
+            use nix::fcntl::{openat, OFlag};
+            use nix::sys::stat::Mode;
+            let fd = openat(
+                &self.fd,
+                name,
+                OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+                Mode::empty(),
+            )?;
+            read_file(std::fs::File::from(fd))
+        }
+        #[cfg(not(unix))]
+        {
+            read_plain(&self.dir.join(name))
         }
     }
 }
@@ -133,6 +220,11 @@ fn read_plain(p: &Path) -> std::io::Result<Vec<u8>> {
         }
         std::fs::File::open(p)?
     };
+    read_file(f)
+}
+
+/// An opened file's bytes when it is a plain file of at most [`PUT_MAX`].
+fn read_file(f: std::fs::File) -> std::io::Result<Vec<u8>> {
     if !f.metadata()?.is_file() {
         return Err(std::io::Error::other("not a plain file"));
     }
@@ -246,29 +338,24 @@ pub fn attach(media: &Path, seat_dir: &Path, ids: &[String]) -> Result<Vec<PathB
     for id in ids {
         got.push(find(media, id).ok_or("not_found")?);
     }
-    match std::fs::symlink_metadata(seat_dir) {
-        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {}
-        _ => return Err("seat_folder"),
-    }
-    let dir = seat_dir.join(ATTACH_DIR);
-    plain_dir(&dir).map_err(|_| "seat_folder")?;
-    match write_new(&dir, ".gitignore", IGNORE_ALL.as_bytes()) {
+    let into = AttachDir::open(seat_dir).map_err(|_| "seat_folder")?;
+    match into.write_new(".gitignore", IGNORE_ALL.as_bytes()) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(_) => return Err("seat_folder"),
     }
     let mut out = Vec::new();
     for (file, b) in got {
-        match write_new(&dir, &file, &b) {
+        match into.write_new(&file, &b) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                if read_plain(&dir.join(&file)).ok().as_deref() != Some(&b[..]) {
+                if into.read(&file).ok().as_deref() != Some(&b[..]) {
                     return Err("seat_folder");
                 }
             }
             Err(_) => return Err("seat_folder"),
         }
-        out.push(dir.join(&file));
+        out.push(into.dir.join(&file));
     }
     Ok(out)
 }
@@ -650,6 +737,80 @@ mod tests {
             );
             assert!(!target.exists(), "reason: written_through_link");
         }
+    }
+
+    /// afb95 REVIEW-pr965 L1: 附圖 swapped for a link after aibd opened it is not written
+    /// through; the picture lands in the folder aibd opened.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_swapped_for_a_link_after_it_was_opened_is_not_written_through() {
+        let d = tempfile::tempdir().unwrap();
+        let seat = d.path().join("seat");
+        std::fs::create_dir(&seat).unwrap();
+        let into = AttachDir::open(&seat).unwrap();
+        let away = d.path().join("away");
+        std::fs::create_dir(&away).unwrap();
+        std::fs::rename(seat.join(ATTACH_DIR), d.path().join("moved")).unwrap();
+        std::os::unix::fs::symlink(&away, seat.join(ATTACH_DIR)).unwrap();
+        into.write_new("md_0123456789abcdef.png", &png(1)).unwrap();
+        assert_eq!(
+            std::fs::read_dir(&away).unwrap().count(),
+            0,
+            "reason: through_link"
+        );
+        assert_eq!(
+            std::fs::read(d.path().join("moved").join("md_0123456789abcdef.png")).unwrap(),
+            png(1)
+        );
+        assert_eq!(into.read("md_0123456789abcdef.png").unwrap(), png(1));
+    }
+
+    /// aeb5c REVIEW-pr965 M1: a seat swapping its 附圖 for a link over and over while pictures
+    /// are handed to it never gets one written through the link (by path, 273 of 3000 were). A
+    /// race: knife MD39 bites the one swap made between open and write instead, every time.
+    #[cfg(unix)]
+    #[test]
+    fn a_seat_swapping_its_folder_for_a_link_never_gets_a_picture_written_through() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let d = tempfile::tempdir().unwrap();
+        let media = d.path().join("media");
+        let (id, _) = put(&media, &png(2), None).unwrap();
+        let seat = d.path().join("seat");
+        std::fs::create_dir(&seat).unwrap();
+        let away = d.path().join("away");
+        std::fs::create_dir(&away).unwrap();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let swapper = {
+            let (seat, away, stop) = (seat.clone(), away.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let (at, kept) = (seat.join(ATTACH_DIR), seat.join("kept"));
+                while !stop.load(Ordering::Relaxed) {
+                    if std::fs::rename(&at, &kept).is_ok() {
+                        let _ = std::os::unix::fs::symlink(&away, &at);
+                        let _ = std::fs::remove_file(&at);
+                        // aibd made a new 附圖 while it was away: that one goes
+                        if std::fs::rename(&kept, &at).is_err() {
+                            let _ = std::fs::remove_dir_all(&at);
+                            let _ = std::fs::rename(&kept, &at);
+                        }
+                    }
+                }
+            })
+        };
+        for _ in 0..1000 {
+            let _ = attach(&media, &seat, std::slice::from_ref(&id));
+            // each round a fresh file name to create
+            let _ = std::fs::remove_file(seat.join(ATTACH_DIR).join(format!("{id}.png")));
+            let _ = std::fs::remove_file(seat.join("kept").join(format!("{id}.png")));
+        }
+        stop.store(true, Ordering::Relaxed);
+        swapper.join().unwrap();
+        let through: Vec<_> = std::fs::read_dir(&away)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert!(through.is_empty(), "reason: written_through {through:?}");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# MD1–MD32 (5b560 12-08, Andy 截圖貼上; aeb5c RECEIPT-paste-image-repro-aeb5c-1208): media_put
+# MD1–MD39 (5b560 12-08, Andy 截圖貼上; aeb5c RECEIPT-paste-image-repro-aeb5c-1208): media_put
 # keeps a picture (PNG / JPEG / WebP / GIF by its bytes, at most 12 MB, aibd's names only), and
 # seat_input / thread_send with media copy it into the called seat's own folder, never through a
 # link, and type its path under the words. Run from the repo root; -eo pipefail like GitHub's
@@ -13,6 +13,9 @@ un() { python3 -I scripts/knife.py crates/aibd/src/media.rs "$1" "$2" \
 mp() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail "$4" \
   -- cargo test -p aibd --locked --test media_put "$4"; }
+ca() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail a_seat_token_and_a_carried_pairing_keep_and_hand_no_picture \
+  -- cargo test -p aibd --locked --test media_carried a_seat_token_and_a_carried_pairing_keep_and_hand_no_picture; }
 up() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail a_user_folder_page_keeps_and_hands_no_picture \
   -- cargo test -p aibd --locked --test media_userpage a_user_folder_page_keeps_and_hands_no_picture; }
@@ -89,20 +92,20 @@ un '    if a.is_empty() || a.len() > ATTACH_MAX {' \
    '    if a.len() > ATTACH_MAX {' \
    media_is_one_to_four_of_aibds_names
 # MD19 a seat folder that is a link is written through
-un '    match std::fs::symlink_metadata(seat_dir) {' \
-   '    match std::fs::metadata(seat_dir) {' \
+un '            .custom_flags(nix::libc::O_DIRECTORY | nix::libc::O_NOFOLLOW)' \
+   '            .custom_flags(nix::libc::O_DIRECTORY)' \
    pictures_are_copied_into_the_seats_folder_never_through_a_link
 # MD20 a 附圖 that is a link is written through
-un '    match std::fs::symlink_metadata(d) {' \
-   '    match std::fs::metadata(d) {' \
+un '            OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,' \
+   '            OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC,' \
    pictures_are_copied_into_the_seats_folder_never_through_a_link
 # MD21 git is not kept out of 附圖
-un '    match write_new(&dir, ".gitignore", IGNORE_ALL.as_bytes()) {' \
-   '    match write_new(&dir, ".gitignore", &IGNORE_ALL.as_bytes()[..0]) {' \
+un '    match into.write_new(".gitignore", IGNORE_ALL.as_bytes()) {' \
+   '    match into.write_new(".gitignore", &IGNORE_ALL.as_bytes()[..0]) {' \
    pictures_are_copied_into_the_seats_folder_never_through_a_link
 # MD22 another file under the picture's name passes as the picture
-un '                if read_plain(&dir.join(&file)).ok().as_deref() != Some(&b[..]) {' \
-   '                if read_plain(&dir.join(&file)).ok().as_deref() != Some(&b[..]) && false {' \
+un '                if into.read(&file).ok().as_deref() != Some(&b[..]) {' \
+   '                if into.read(&file).ok().as_deref() != Some(&b[..]) && false {' \
    pictures_are_copied_into_the_seats_folder_never_through_a_link
 # MD23 a missing picture is left out and the rest copied
 un '        got.push(find(media, id).ok_or("not_found")?);' \
@@ -149,3 +152,35 @@ up crates/aibd/src/seat_input.rs \
 up crates/aibd/src/threads.rs \
    '    if media.is_some() && !(s.is_person() && !s.safe && s.with_body) {' \
    '    if media.is_some() && !(s.is_person() && !s.safe && s.with_body) && false {'
+# MD33 a file already under the picture's name in 附圖 is written over
+un '                | OFlag::O_EXCL' \
+   '                | OFlag::O_TRUNC' \
+   pictures_are_copied_into_the_seats_folder_never_through_a_link
+# MD34–MD37 (afb95 REVIEW-pr965 L2): a carried pairing and a seat's own token
+# MD34 a carried pairing keeps a picture
+ca crates/aibd/src/seat_input.rs \
+   '            if user_page_keeps_none || page.carried {' \
+   '            if user_page_keeps_none {'
+# MD35 a carried pairing hands a picture to a seat
+ca crates/aibd/src/seat_input.rs \
+   '        let user_page_hands_none = page.carried || held_as_user_page(&page).await;' \
+   '        let user_page_hands_none = held_as_user_page(&page).await;'
+# MD36 a carried pairing posts a picture in a thread
+ca crates/aibd/src/threads.rs \
+   '    if media.is_some() && !(s.is_person() && !s.safe && s.with_body) {' \
+   '    if media.is_some() && !(s.is_person() && s.with_body) {'
+# MD37 a seat's own token posts a picture in a thread
+ca crates/aibd/src/threads.rs \
+   '    if media.is_some() && !(s.is_person() && !s.safe && s.with_body) {' \
+   '    if media.is_some() && !(!s.safe && s.with_body) {'
+# MD38 a seat's text to a seat names pictures and goes without them (afb95 REVIEW-pr965 L2)
+ca crates/aibd/src/seat_send.rs \
+   '    if body.get("media").is_some() {' \
+   '    if body.get("media").is_some() && false {'
+# MD39 a picture is created by its path in 附圖, not under 附圖's handle (aeb5c REVIEW-pr965 M1);
+# against the one swap made after 附圖 was opened, so it bites every time. The 1000-round swap
+# test (a_seat_swapping_its_folder_for_a_link_never_gets_a_picture_written_through) is a race:
+# against it this knife bit 4 of 5 runs on macOS (300 rounds 2/2, 1000 rounds 2/3), so it is not a knife's test
+un '            let fd = nix::fcntl::openat(&self.fd, name, create, Mode::S_IRUSR | Mode::S_IWUSR)?;' \
+   '            let fd = nix::fcntl::open(&self.dir.join(name), create, Mode::S_IRUSR | Mode::S_IWUSR)?;' \
+   a_folder_swapped_for_a_link_after_it_was_opened_is_not_written_through
