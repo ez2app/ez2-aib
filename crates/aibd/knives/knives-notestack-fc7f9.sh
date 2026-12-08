@@ -18,22 +18,22 @@ k 'const m = NT.items[0]; if (!m) return;' 'const m = NT.items[NT.items.length -
 k 'b.st !== '\''busy'\'' && b.st !== '\''decide'\''' 'b.st !== '\''busy'\'''
 # NS4 確認卡出現不讓位
 k 'yields = !!(typeof FPC === '\''object'\'' && FPC && FPC.cur) ||' 'yields = false ||'
-# NS5 超過 4 則照放
-k 'const NT_MAX = 4;' 'const NT_MAX = 9;'
+# NS5 超過 3 則照放(Andy 12-08 改 3)
+k 'const NT_MAX = 3;' 'const NT_MAX = 9;'
 # NS6 補位插到最舊那頭
-k 'NT.items.push(NT.wait.shift());' 'NT.items.unshift(NT.wait.shift());'
-# NS7 背景分頁照倒數
-k 'if (yields || document.hidden ||' 'if (yields ||'
+k 'ntSortIn(NT.items, NT.wait.shift());' 'NT.items.unshift(NT.wait.shift());'
+# NS7 背景分頁照倒數(下一步自動送的卡除外,39ac5 12-08)
+k 'if (yields || (document.hidden && !ntLive(NT.items[0])) ||' 'if (yields ||'
 # NS8 滑鼠停著照倒數
 k '(b && (b.matches('\'':hover'\'') ||' '(b && (false ||'
 # NS9 睡醒一口氣扣掉
-k 'Math.min(200, Math.max(0, now - NT.last))' 'Math.max(0, now - NT.last)'
+k ': Math.min(200, gap); NT.last = now;' ': gap; NT.last = now;'
 # NS10 同內容疊成好幾則
 k 'if (same) { same.n += 1;' 'if (false) { same.n += 1;'
 # NS11 停留超過 12 秒
 k 'Math.min(12, Math.max(6,' 'Math.min(60, Math.max(6,'
 # NS12 第一次讀到就出一堆
-k 'S.ntSeen = cur; if (!prev) return;' 'S.ntSeen = cur; if (!prev) { for (const id in cur) ntPush({ title: id }); return; }'
+k 'S.ntSeen = cur; ntNextFill(); if (!prev) return;' 'S.ntSeen = cur; ntNextFill(); if (!prev) { for (const id in cur) ntPush({ title: id }); return; }'
 # NS13 停掉的說成做完
 k 'else if (a && b.run && a.st === '\''busy'\''' 'else if (a && a.st === '\''busy'\'''
 # NS14 有主機沒通也說全通

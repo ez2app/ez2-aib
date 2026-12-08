@@ -22,11 +22,11 @@ k 'bad = SP.amsg && SP.amsg.bad ? `<div class="aerr" role="alert">${esc(SP.amsg.
 # RD9 預覽以外也畫(ebab8 22:39 換版補登卡)
 k '    if (!inPreview() || !d || d.policy !== '\''loaded'\''' '    if (!d || d.policy !== '\''loaded'\'''
 # BG1 徽章不算補登卡(ebab8 22:48 補登卡算進徽章)
-k '+ (rd ? 1 : 0), rest = all - n - (rd ? 1 : 0);' ', rest = all - n - (rd ? 1 : 0);'
+k '+ top1 + ppq.n, rest = all - n - top1 - ppq.n;' '+ ppq.n, rest = all - n - top1 - ppq.n;'
 # BG2 有卡還說沒有等你決定的(ebab8 22:48 補登卡算進徽章)
 k 'rest || rd ? '\'''\'' : '\''<div class="empty">現在沒有等你決定的</div>'\''' 'rest ? '\'''\'' : '\''<div class="empty">現在沒有等你決定的</div>'\'''
 # BG3 卡被算成下方的(ebab8 22:48 補登卡算進徽章)
-k ', rest = all - n - (rd ? 1 : 0);' ', rest = all - n;'
+k ', rest = all - n - top1 - ppq.n;' ', rest = all - n - ppq.n;'
 # HRF1 夾具 r1 的 win-a(缺系統 ssh)說成缺鑰匙(6770f host_reach r1 夾具同步)
 k 'h.code === '\''no_key'\'' && h.missing === '\''ssh'\'' ? R.no_ssh' 'h.code === '\''no_key'\'' && h.missing === '\''key'\'' ? R.no_ssh'
 # SFC1 站碼形狀放寬(任何字都送)(3e53b 22:58 站碼 s-xxxxxx)
