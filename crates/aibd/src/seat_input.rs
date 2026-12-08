@@ -36,6 +36,9 @@ pub fn page_acts() -> Vec<&'static str> {
         .iter()
         .copied()
         .filter(|a| *a != crate::screen_capture::KIND || crate::screen_capture::listed_here())
+        .filter(|a| {
+            *a != crate::screen_capture::PERMISSION_OPEN || crate::screen_capture::listed_here()
+        })
         .collect()
 }
 
@@ -82,6 +85,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::media::PUT,
     crate::media::TEXT_PUT,
     crate::screen_capture::KIND,
+    crate::screen_capture::PERMISSION_OPEN,
     crate::handoff_latest::KIND,
     crate::update_check::KIND,
     crate::update_check::COMPARE,
@@ -1592,6 +1596,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::screen_capture::act(st, body).await;
+        }
+        // 5b560 12-09 (the owner: 按一下就自動跳出 Mac 設定): ask the system and open the Screen
+        // Recording pane, from the built-in page in this pairing only, when the person presses
+        Some(crate::screen_capture::PERMISSION_OPEN) => {
+            let user_page_takes_none = held_as_user_page(&page).await;
+            if page.carried || user_page_takes_none {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the Screen Recording setting is opened for the built-in page in this pairing only",
+                );
+            }
+            return crate::screen_capture::permission_open_act(st, body).await;
         }
         // 誰能標急 (OPINION-role-rank-a9136-1121 r2; 5d33a PREREAD-inboxaibd F r2): ranks are
         // set and read from the built-in page in this pairing only; every change asks the
