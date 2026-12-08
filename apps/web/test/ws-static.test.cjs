@@ -1133,6 +1133,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       lim = null; ok(ntWs('held', '@a') === '已連續自動送到上限,等你按(打字給 @a 就會再接續):', 'reason: na_card_no_number ' + ntWs('held', '@a'));
       lim = 0; ok(ntWs('held', '@a').indexOf('上限') > 0 && !/\d/.test(ntWs('held', '@a')), 'reason: na_card_zero'); }
     ok(ws.includes("if (m.res === 'held' && hasAct('next_auto_set') === true) { if (!lk) { lk = document.createElement('button');") && ws.includes("lk.dataset.nalink = '1';") && ws.includes("lk.textContent = ntW('naOff');") && ws.includes("      if (e.target.closest('[data-nalink]')) return naGo();"), 'reason: na_card_link');
+    // 39ac5 12-08 走查:堆退到右下變窄時,到上限 / 要人做的說明句長,不准把下一步的字擠成一字一行;「關掉上限」不折行
+    { const cs = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(cs.includes('.nnext.held,.nnext.person{flex-wrap:wrap;row-gap:2px}.nnext.held b,.nnext.person b{flex:1 1 100%}') && cs.includes('.nnext .nalink{flex:none;white-space:nowrap;'), 'reason: na_card_narrow_wrap'); }
     // 鎖帶寫入時間(同 aibd send_key):同一句之後再寫一次會再倒數、再送;同一次寫入只送一次
     { const c = mkN(['seat_next_send']), X = c.X, t1 = new Date(Date.now() - 60000).toISOString(), t2 = new Date().toISOString();
       c.now.s1 = { state: 'reply', next: '做 X', updated_at: t1 }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' });

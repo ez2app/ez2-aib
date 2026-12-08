@@ -1978,7 +1978,7 @@ label.rvr{cursor:pointer}
 .acl .acm{grid-column:1/-1;color:var(--dim);font-size:11px;padding-left:2px}
 .acl .acm.warn{color:var(--red)}
 /* 本人確認方式設定面板(c2f0b df67611099;Andy 21:1x 改方式放設定頁、不顯眼) */
-.setp{padding:4px 14px 12px}.setp .nact{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}.setp .nact .k{margin:0}.setp .nasw{font-size:14px;color:var(--fg)}.setp .nanum{width:4.5em;margin:0 6px;padding:2px 6px;border:1px solid var(--line2);border-radius:6px;background:transparent;color:inherit;font:inherit}.nnext .nalink{margin-left:8px;border:0;background:none;padding:0;color:var(--gold);text-decoration:underline;cursor:pointer;font:inherit}.setp .omw{display:block;margin:8px 0}.setp .occ .k{margin:8px 8px 0 0}
+.setp{padding:4px 14px 12px}.setp .nact{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}.setp .nact .k{margin:0}.setp .nasw{font-size:14px;color:var(--fg)}.setp .nanum{width:4.5em;margin:0 6px;padding:2px 6px;border:1px solid var(--line2);border-radius:6px;background:transparent;color:inherit;font:inherit}.nnext .nalink{flex:none;white-space:nowrap;margin-left:8px;border:0;background:none;padding:0;color:var(--gold);text-decoration:underline;cursor:pointer;font:inherit}.setp .omw{display:block;margin:8px 0}.setp .occ .k{margin:8px 8px 0 0}
 .omcard{margin:6px 0 10px}.omcard .omw{display:block;margin:8px 0}.omcard .k{margin:8px 8px 0 0}
 
 /* Andy 11-27 21:0x:節省時間卡裡的「設定」小標 */
@@ -2318,6 +2318,8 @@ label.rvr{cursor:pointer}
 .nnext.sent b{color:var(--green)}
 .nnext.stale,.nnext.failed{border-color:var(--line2);color:var(--dim)}
 .nnext.stale b,.nnext.failed b{color:var(--dim)}
+/* 要人做的(person)與到上限(held):說明句長,自成一行;下一步的字照舊在下一行,「關掉上限」不折行(39ac5 12-08 走查:堆退到右下變窄時字被擠成一字一行) */
+.nnext.held,.nnext.person{flex-wrap:wrap;row-gap:2px}.nnext.held b,.nnext.person b{flex:1 1 100%}.nnext.held span,.nnext.person span{flex:1 1 0}
 .nta{display:flex;gap:6px;padding:0 14px 12px}
 .nst.ab{flex-direction:column}
 .nst.ab .nwrap{box-shadow:0 6px 22px rgba(0,0,0,.35)}

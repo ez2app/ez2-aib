@@ -127,6 +127,12 @@ k "N.off = rgCode(e) === 'page_only'; }" "N.off = false; }"
 # NX57 卡上沒有上限也寫數字(0 次)
 k "if (!(n > 0)) k = 'heldN';" "if (n == null) k = 'heldN';"
 
+kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.css: $1" >&2; }; }
+# NX58 到上限的卡變窄時下一步的字被擠成一字一行(說明句不換行)
+kc '.nnext.held b,.nnext.person b{flex:1 1 100%}' '.nnext.held b,.nnext.person b{flex:none}'
+
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nstnext-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-nstnext-39ac5: 全咬"
