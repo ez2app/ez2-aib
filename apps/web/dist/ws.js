@@ -5942,7 +5942,7 @@
   async function ctFavLoad() {
     if (CT.favs) return CT.favs;
     CT.favs = [];
-    if (ctHas('fav_list')) { try { const r = await act('fav_list', {}); if (r && Array.isArray(r.favorites)) CT.favs = r.favorites.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.fav_id, key: '', text: x.text, from: x.seat_id ? 'seat:' + x.seat_id : 'human:', at: x.at, tag: x.tag || '', ref: { message_id: x.message_id, seat_id: x.seat_id } })); } catch (e) { /* 本頁先記 */ } }
+    if (ctHas('fav_list')) { try { const r = await act('fav_list', { all: true }); if (r && Array.isArray(r.favorites)) CT.favs = r.favorites.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.fav_id, key: '', text: x.text, from: x.seat_id ? 'seat:' + x.seat_id : 'human:', at: x.at, tag: x.tag || '', ref: { message_id: x.message_id, seat_id: x.seat_id } })); } catch (e) { /* 本頁先記 */ } }
     if (ctHas('fav_cats_get')) { try { const r = await act('fav_cats_get', {}); const L = r && Array.isArray(r.cats) ? [...new Set(r.cats.filter((c) => typeof c === 'string' && c.trim()).map((c) => c.trim()))] : []; if (L.length) CT.favCats = L; } catch (e) { /* 分類照預設 */ } } // aibd 還沒存過(空清單)⇒ 留預設兩個;刪光的人重開會看到預設兩個回來(取捨)
     render(); return CT.favs;
   }
@@ -5963,15 +5963,18 @@
     // aibd 要 seat_id + message_id:寫的人是席就用它;你自己在共同對話寫的用這串的對象席(沒有就只在本頁)
     // aibd 的 fav_add 可不帶 message_id / seat_id(18992 dfb5dbe265):你自己寫的、沒有原訊息號的也存進 aibd
     const sid = String(m.ref.seat_id || m.from || '').replace(/^seat:/, ''), body = { text: m.text.slice(0, 65536) };
-    if (sid && !/^human:/.test(sid)) body.seat_id = sid; if (m.ref.message_id) body.message_id = String(m.ref.message_id);
+    if (/^seat_/.test(sid) && favIdOk(sid)) body.seat_id = sid; if (favIdOk(String(m.ref.message_id || ''))) body.message_id = String(m.ref.message_id); // aibd 只收 1–64 個 [A-Za-z0-9_-];不是 seat_ 開頭的(human: / seat:import 這類)不帶,免得記成假的席
     favPut(nf, body);
     render();
   }
   // 5b560 12-09:每一處寫收藏都交 aibd(18992 feat/chat-favs-18992-1209 dfb5dbe265)。同一則 / 同字 aibd 回已存的 fav_id ⇒ 本頁不留第二筆;
   // aibd 拒收(像權杖、配對不對)⇒ 本頁也拿掉並寫原因。沒有 fav_add 的 aibd ⇒ 只在本頁(工具列那句照舊)
+  const favIdOk = (s) => /^[A-Za-z0-9_-]{1,64}$/.test(s);
+  // 9ad07 #977 L1:剛存的那則 aibd 還沒回 fav_id ⇒ 改字 / 移動 / 取消先不給按(不然只改到本頁,重開就回舊的)
+  const favWait = (f) => !!(f && !f.id && ctHas('fav_add'));
   function favPut(nf, body) {
     if (!ctHas('fav_add')) return null;
-    return act('fav_add', body).then((r) => { if (!r || !r.fav_id) return; const id = String(r.fav_id); if ((CT.favs || []).some((f) => f !== nf && f.id === id)) { CT.favs = CT.favs.filter((f) => f !== nf); render(); } else nf.id = id; })
+    return act('fav_add', body).then((r) => { if (!r || !r.fav_id) return; const id = String(r.fav_id); if ((CT.favs || []).some((f) => f !== nf && f.id === id)) CT.favs = CT.favs.filter((f) => f !== nf); else nf.id = id; render(); })
       .catch((e) => { CT.favs = (CT.favs || []).filter((f) => f !== nf); say(errText(e), 'err'); render(); });
   }
   // 收藏框「貼上直接存入」與送出紀錄的 ☆:不是某一則訊息,只帶字(與分類)
@@ -5983,6 +5986,7 @@
   }
   // 改字 / 改分類 ⇒ fav_edit(只帶變了的;tag "" = 拿掉分類)
   function ctFavEdit(f, txt, tag) {
+    if (favWait(f)) { say('這則還在存進 AIB,稍等一下再改'); return false; }
     const body = {}; if (txt !== f.text) body.text = txt; if (tag !== (f.tag || '')) body.tag = tag;
     f.text = txt; f.tag = tag;
     if (f.id && ctHas('fav_edit') && Object.keys(body).length) act('fav_edit', Object.assign({ fav_id: f.id }, body)).catch((e) => say(errText(e), 'err'));
@@ -5991,6 +5995,7 @@
   function ctFavMove(f, t, dir) {
     const L = CT.favs || [], mv = dir < 0 ? f : t, to = dir < 0 ? t : f, a = L.indexOf(mv);
     if (a < 0 || L.indexOf(to) < 0) return;
+    if (favWait(mv) || favWait(to)) { say('還在存進 AIB,稍等一下再移'); return; }
     L.splice(a, 1); L.splice(L.indexOf(to), 0, mv);
     if (mv.id && to.id && ctHas('fav_move')) act('fav_move', { fav_id: mv.id, before: to.id }).catch((e) => say(errText(e), 'err'));
   }
@@ -6016,8 +6021,8 @@
       if (CT.favEditIdx === i) {
         return `<div class="fvr"><textarea class="inp fved-inp" data-fvedinp rows="3">${esc(CT.favEditTxt || '')}</textarea><select class="fvsel fved-tag" data-fvedtag>${catOpts(CT.favEditTag)}</select><div class="fvb"><button type="button" class="k sm2" data-fvedx="1">取消</button><button type="button" class="go sm2" data-fvedsave="1">儲存</button></div></div>`;
       }
-      const hasJump = !!(f.ref && f.ref.message_id);
-      return `<div class="fvr"><div class="fvm"><b>${esc(f.from ? f.from.replace(/^seat:/, '@').replace(/^human:.*/, '你') : '')}</b>${tfs(f.at)}${f.tag ? ' · ' + esc(f.tag) : ''}</div><div class="fvt" title="${esc(f.text)}">${esc(String(f.text).slice(0, 160))}</div><div class="fvb"><button type="button" class="k sm2" data-fvput="${i}">貼回輸入框</button>${hasJump ? `<button type="button" class="k sm2" data-fvjump="${i}">跳到原對話</button>` : ''}<button type="button" class="k sm2" data-fvedit="${i}">✏️ 編輯</button><button type="button" class="k sm2" data-fvmv="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑ 上移</button><button type="button" class="k sm2" data-fvmv="${i}:1" ${i >= L.length - 1 ? 'disabled' : ''}>↓ 下移</button><button type="button" class="k sm2" data-fvdel="${i}">☆ 取消</button></div></div>`;
+      const hasJump = !!(f.ref && f.ref.message_id), w = favWait(f);
+      return `<div class="fvr"><div class="fvm"><b>${esc(f.from ? f.from.replace(/^seat:/, '@').replace(/^human:.*/, '你') : '')}</b>${tfs(f.at)}${f.tag ? ' · ' + esc(f.tag) : ''}</div><div class="fvt" title="${esc(f.text)}">${esc(String(f.text).slice(0, 160))}</div><div class="fvb"><button type="button" class="k sm2" data-fvput="${i}">貼回輸入框</button>${hasJump ? `<button type="button" class="k sm2" data-fvjump="${i}">跳到原對話</button>` : ''}<button type="button" class="k sm2" data-fvedit="${i}"${w ? ' disabled' : ''}>✏️ 編輯</button><button type="button" class="k sm2" data-fvmv="${i}:-1" ${i === 0 || w || favWait(L[i - 1]) ? 'disabled' : ''}>↑ 上移</button><button type="button" class="k sm2" data-fvmv="${i}:1" ${i >= L.length - 1 || w || favWait(L[i + 1]) ? 'disabled' : ''}>↓ 下移</button><button type="button" class="k sm2" data-fvdel="${i}"${w ? ' disabled' : ''}>☆ 取消</button>${w ? '<span class="cth">存進 AIB 中…</span>' : ''}</div></div>`;
     }).join('');
     return `<div class="cthist ctfavpop" data-ctfavbox><div class="cthh"><b>收藏</b> ${all.length} 則 · Esc 關<button type="button" class="k sm2" data-ct="fav">收起</button></div>${tabs}${mgr}${conf}${addBox}<input class="apq fvq" data-fvq type="search" placeholder="搜尋收藏…" value="${esc(CT.favQ)}">${rows || '<div class="empty">此分類還沒有收藏;可在上方貼入指令，或點對話右上的 ☆</div>'}<div class="cthf">${['fav_add', 'fav_edit', 'fav_move', 'fav_cats_set'].every(ctHas) ? '收藏存在 AIB,換電腦、換瀏覽器、重開都在' : 'AIB 還沒有收藏:只在這一頁有效'}</div></div>`;
   }
