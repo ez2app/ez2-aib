@@ -222,8 +222,8 @@ jobs:
             avail_kb=$(df -Pk . | awk 'NR==2 {print $4}')
             avail_gb=$((avail_kb / 1024 / 1024))
             echo "self-hosted disk free: ${avail_gb} GiB (${avail_kb} KiB)"
-            if [ "$avail_kb" -lt 31457280 ]; then
-              echo "::error::self-hosted runner disk free ${avail_gb} GiB < 30 GiB — clean stale target/receipt dirs before running cargo"
+            if [ "$avail_kb" -lt 41943040 ]; then
+              echo "::error::self-hosted runner disk free ${avail_gb} GiB < 40 GiB — clean stale target/receipt dirs before running cargo"
               exit 1
             fi
           fi
@@ -4068,8 +4068,8 @@ jobs:
             avail_kb=$(df -Pk . | awk 'NR==2 {print $4}')
             avail_gb=$((avail_kb / 1024 / 1024))
             echo "self-hosted disk free: ${avail_gb} GiB (${avail_kb} KiB)"
-            if [ "$avail_kb" -lt 31457280 ]; then
-              echo "::error::self-hosted runner disk free ${avail_gb} GiB < 30 GiB — clean stale target/receipt dirs before running cargo"
+            if [ "$avail_kb" -lt 41943040 ]; then
+              echo "::error::self-hosted runner disk free ${avail_gb} GiB < 40 GiB — clean stale target/receipt dirs before running cargo"
               exit 1
             fi
           fi
@@ -4185,8 +4185,8 @@ jobs:
             avail_kb=$(df -Pk . | awk 'NR==2 {print $4}')
             avail_gb=$((avail_kb / 1024 / 1024))
             echo "self-hosted disk free: ${avail_gb} GiB (${avail_kb} KiB)"
-            if [ "$avail_kb" -lt 31457280 ]; then
-              echo "::error::self-hosted runner disk free ${avail_gb} GiB < 30 GiB — clean stale target/receipt dirs before running cargo"
+            if [ "$avail_kb" -lt 41943040 ]; then
+              echo "::error::self-hosted runner disk free ${avail_gb} GiB < 40 GiB — clean stale target/receipt dirs before running cargo"
               exit 1
             fi
           fi
@@ -4672,8 +4672,8 @@ jobs:
             avail_kb=$(df -Pk . | awk 'NR==2 {print $4}')
             avail_gb=$((avail_kb / 1024 / 1024))
             echo "self-hosted disk free: ${avail_gb} GiB (${avail_kb} KiB)"
-            if [ "$avail_kb" -lt 31457280 ]; then
-              echo "::error::self-hosted runner disk free ${avail_gb} GiB < 30 GiB — clean stale target/receipt dirs before running cargo"
+            if [ "$avail_kb" -lt 41943040 ]; then
+              echo "::error::self-hosted runner disk free ${avail_gb} GiB < 40 GiB — clean stale target/receipt dirs before running cargo"
               exit 1
             fi
           fi
