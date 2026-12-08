@@ -1064,9 +1064,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // 下一步自動送(Andy 12-08「不是所有的問題都丟給用戶」):倒數 15 秒到 0 才送 seat_next_send;背景照倒數;同席同一句只送一次;
   // 過時(又在忙 / 等決定 / 下一步換了)不送;沒這個 act 只告知;送失敗放開鎖;雜湊用 aibd 原文、卡與鎖用修剪後的
   lateChecks.push((async () => {
-    const mkN = (acts) => { const c = mk(); const store = {}; c.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+    // afb95 L1(5b560 定):分頁藏起來也照倒數、照送;背景計時器被放慢時照實際經過的時間扣
+    const mkN = (acts) => { const c = mk(); const store = {}; c.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; }, get length() { return Object.keys(store).length; }, key: (i) => Object.keys(store)[i] || null };
       c.store = store; c.hasAct = (t) => acts.includes(t); c.sent = []; c.fail = null; c.act = async (t, b) => { if (c.fail) throw c.fail; c.sent.push([t, b]); return {}; };
-      c.crypto = require('crypto').webcrypto; c.TextEncoder = TextEncoder; c.X = vm.runInContext('({ ...X, NT_AUTO, ntNextSet, ntFire, ntLive, ntLockKey, ntNextFill, ntActKind })', c); return c; };
+      c.crypto = require('crypto').webcrypto; c.TextEncoder = TextEncoder; c.X = vm.runInContext('({ ...X, NT_AUTO, ntNextSet, ntFire, ntLive, ntLockKey, ntNextFill, ntActKind, ntTick, ntLockGc })', c); return c; };
     const flush = () => new Promise((r) => setImmediate(r)), sha = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
     const raw = '  把第三份資料再核一次,核完寫進收據  ';
     { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: raw };
@@ -1103,6 +1104,19 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       c.run(16000); await flush(); await flush(); ok(c.sent.length === 0, 'reason: nt_next_person_sent');
       ok(ws.includes("const btn = m.next ? (m.res ? (m.res === 'person' || m.res === 'held' ? k : '') : 'now') : k;") && X.ntActKind(m) === 'openSeat', 'reason: nt_next_person_no_open'); }
     { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X', next_person: false }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); ok(X.ntLive(X.NT.items[0]), 'reason: nt_next_person_false_blocked'); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
+      c.document.hidden = true; c.run(15100); await flush(); await flush(); ok(c.sent.length === 1 && m.res === 'sent', 'reason: nt_next_hidden_not_sent ' + c.sent.length + ' ' + m.res); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
+      c.document.hidden = true; X.NT.last = 1000; X.ntTick(6000); ok(m.left === 10000, 'reason: nt_next_hidden_throttled_slow ' + m.left);
+      X.NT.last = 1000; X.ntTick(1000 + 3600000); ok(m.left <= 0, 'reason: nt_next_hidden_gap_capped_wrong ' + m.left);
+      c.document.hidden = false; const m2 = X.ntPush({ kind: 'update', title: 'u', text: 'v' }); X.NT.items.splice(0, X.NT.items.length, m2); const l2 = m2.left; X.NT.last = 1000; X.ntTick(6000); ok(l2 - m2.left === 200, 'reason: nt_plain_notice_cap_200 ' + (l2 - m2.left)); }
+    // afb95 N2:鎖定期清(十分鐘一次、席清單讀到才清、只清 aib.nt.next. 開頭、留現在的席)
+    { const c = mkN(['seat_next_send']), X = c.X; const S = c.S || vm.runInContext('S', c);
+      c.store[X.ntLockKey('s1', '做 X', '2026-12-08T01:02:03.456Z')] = 'sent'; c.store[X.ntLockKey('gone', '做 Y')] = 'cancel'; c.store['aib.other'] = 'keep';
+      S.seats = []; ok(X.ntLockGc(1e12) === 0 && Object.keys(c.store).length === 3, 'reason: nt_gc_without_seat_list');
+      S.seats = [{ seat_id: 's1' }]; ok(X.ntLockGc(1e12) === 1 && c.store[X.ntLockKey('s1', '做 X', '2026-12-08T01:02:03.456Z')] === 'sent' && !c.store[X.ntLockKey('gone', '做 Y')] && c.store['aib.other'] === 'keep', 'reason: nt_gc_wrong_keys ' + Object.keys(c.store).join());
+      c.store[X.ntLockKey('gone', '做 Z')] = 'sent'; ok(X.ntLockGc(1e12 + 60000) === 0 && X.ntLockGc(1e12 + 600000) === 1, 'reason: nt_gc_not_every_10_min'); }
+    ok(ws.includes('  function ntNextFill() {\n    ntLockGc(Date.now());'), 'reason: nt_gc_not_wired');
     // 18992 0b5121a810(afb95 L2):連續自動送回 5 次就停,等人打字給那一席 ⇒ /now next_auto_held:不倒數、不送、說等你按、留「打開 {s}」;倒數中到上限 / 送了被 409 next_auto_limit 也一樣
     { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X', next_auto_held: true }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
       ok(m.next === '做 X' && m.res === 'held' && !X.ntLive(m) && X.ntActKind(m) === 'openSeat', 'reason: nt_next_held_counts ' + m.res);

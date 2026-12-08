@@ -1248,8 +1248,11 @@
     e.stopImmediatePropagation(); e.preventDefault(); return true;
   }
   // 本人確認卡出現 ⇒ 整堆讓位;分頁在背景、滑鼠或鍵盤焦點停在堆上 ⇒ 整堆暫停。一次最多扣 200 毫秒:睡著 / 被節流回來不會一口氣扣掉
+  // 例外:席的下一步(自動送)分頁藏起來也照倒數、照送(5b560 12-08 定 afb95 L1:Andy 要 AI 持續開發,睡著時頁面多半在背景)。
+  // 藏起來的分頁計時器會被瀏覽器放慢到每秒、甚至每分鐘一次,所以這時照實際經過的時間扣(一次最多 60 秒),不然 15 秒會拖成幾十分鐘
+  const NT_BG_STEP = 60000;
   function ntTick(now) {
-    const dt = Math.min(200, Math.max(0, now - NT.last)); NT.last = now;
+    const gap = Math.max(0, now - NT.last), dt = document.hidden && ntLive(NT.items[0]) ? Math.min(NT_BG_STEP, gap) : Math.min(200, gap); NT.last = now;
     const b = document.getElementById('nst'), held = !!(b && b.matches(':hover')); // 滑鼠停在堆上時不挪它
     const yields = !!(typeof FPC === 'object' && FPC && FPC.cur) || !!(b && !held && !ntPlace(b));
     if (b) { if (yields !== !!NT.yielded) { ntGuard(b, 250); NT.yielded = yields; } b.classList.toggle('yield', yields); }
@@ -1337,7 +1340,16 @@
     }
     if (any && typeof renderSoft === 'function') setTimeout(renderSoft, 0);
   }
+  // afb95 N2:下一步的鎖(aib.nt.next.<席>.…)定期清:十分鐘最多一次,席清單讀到了才清,只留現在還在的席
+  const NT_GC_GAP = 600000;
+  function ntLockGc(now) {
+    if (now - (NT.gcAt || 0) < NT_GC_GAP || !Array.isArray(S.seats) || !S.seats.length) return 0;
+    NT.gcAt = now; const keep = new Set(S.seats.map((s) => s.seat_id)), drop = [];
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('aib.nt.next.') === 0 && !keep.has(k.slice(12).split('.')[0])) drop.push(k); } for (const k of drop) localStorage.removeItem(k); } catch (e) { return 0; }
+    return drop.length;
+  }
   function ntNextFill() {
+    ntLockGc(Date.now());
     let got = false;
     for (const m of NT.items.concat(NT.wait)) if (m.kind === 'done' && !m.next) { const n = nowOf(m.seat); if (n && n.state !== 'busy' && n.state !== 'decide' && ntNextSet(m, n.next)) got = true; }
     if (got) ntPaint();

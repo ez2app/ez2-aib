@@ -95,6 +95,19 @@ k "m.res === 'held' ? 'held' : " ""
 # NX42 等你按的卡沒有「打開 {s}」(要打字給那一席才會再接續)
 k "(m.res === 'person' || m.res === 'held' ? k : '')" "(m.res === 'person' ? k : '')"
 
+# NX43 分頁藏起來時下一步照每次 200 毫秒扣(背景計時器被放慢,15 秒拖成幾十分鐘;afb95 L1)
+k "dt = document.hidden && ntLive(NT.items[0]) ? Math.min(NT_BG_STEP, gap) : Math.min(200, gap);" "dt = Math.min(200, gap);"
+# NX44 席清單還沒讀到就清鎖(全部清掉;afb95 N2)
+k "|| !Array.isArray(S.seats) || !S.seats.length) return 0;" ") return 0;"
+# NX45 清到別的 localStorage(afb95 N2)
+k "if (k && k.indexOf('aib.nt.next.') === 0 && !keep.has(" "if (k && !keep.has("
+# NX46 每次讀 /now 都清(afb95 N2:十分鐘一次)
+k "if (now - (NT.gcAt || 0) < NT_GC_GAP || " "if ("
+# NX47 清鎖沒接上(afb95 N2)
+k "    ntLockGc(Date.now());" ""
+# NX48 現在還在的席的鎖也清掉(afb95 N2)
+k "!keep.has(k.slice(12).split('.')[0])) drop.push(k);" "true) drop.push(k);"
+
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nstnext-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-nstnext-39ac5: 全咬"
