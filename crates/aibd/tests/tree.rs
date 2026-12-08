@@ -771,6 +771,41 @@ fn a_child_of_a_reused_recorded_pid_is_never_adopted_nor_signalled() {
     assert!(ended.is_none(), "reason: bystander ended {ended:?}");
 }
 
+/// M1 (afb95 REVIEW-pr945): the other way round. A record that died keeps
+/// its pid as a key; a process of the session that later gets that pid was
+/// skipped by every layer (`known` already had the key) and, recorded with
+/// the old start time, never signalled. Here the escapee (own group, ignores
+/// SIGTERM, so only a pid signal ends it) gets a pid a dead record holds: the
+/// record gives up the key, the escapee is adopted and stopped. Knife RP3
+/// (no release) turns this red.
+#[test]
+fn a_session_process_on_a_pid_a_dead_record_holds_is_still_stopped() {
+    let mut h = spawn_tree(&spec_watch("tree", "s-dead-record", false)).unwrap();
+    let v = first_line(&mut h);
+    let _ = ready_pids(&v);
+    let main = v["pids"]["main"].as_u64().unwrap() as u32;
+    let escapee = v["pids"]["escapee"].as_u64().unwrap() as u32;
+    assert_ne!(ps_field(main, "pgid"), ps_field(escapee, "pgid"));
+    // a dead entry of the tree on the pid the escapee holds now
+    h.record_for_test(escapee, 1);
+    let rep = h.cancel(Duration::from_millis(500)).unwrap();
+    let left = still_running(&[escapee]);
+    let _ = Command::new("kill")
+        .args(["-9", &escapee.to_string()])
+        .status();
+    assert_eq!(
+        left,
+        Vec::<u32>::new(),
+        "reason: escapee left running; steps {:?}",
+        rep.steps
+    );
+    assert!(
+        rep.steps.iter().any(|s| s.targets.contains(&escapee)),
+        "reason: escapee never signalled; steps {:?}",
+        rep.steps
+    );
+}
+
 /// The other side of the reused-parent check: the same child is adopted
 /// while its parent is still the recorded process (same start time). Knife
 /// RP2 (`&& false` on the parent check) turns this red. Only `scan()` and
