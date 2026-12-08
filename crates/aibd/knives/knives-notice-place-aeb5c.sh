@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# N1–N20。通知位置拆兩種(aeb5c 12-08,SPEC-notice-placement-5b560-1208;Andy 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、
+# N1–N21。通知位置拆兩種(aeb5c 12-08,SPEC-notice-placement-5b560-1208;Andy 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、
 # 20:0x「等你決定」也比照;5b560 定 a–e):要人按的(你被問的題目、每一席的等你決定、人格提案、下一步停住 / 要你做)在輸入框正上方那一疊
 # (.needs,寬 70% 置中、窄視窗全寬、不自動消失、每張標席、最多 3 張 + 還有 N 則);一般通知一律右下。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, needs_* / need_* / nt_*) red.
@@ -50,3 +50,5 @@ k apps/web/dist/ws.js '    if (NT_MAX <= NT.items.length) ntPark(NT.items.pop())
     ntSortIn(NT.items, m);' '    ntSortIn(NT.items, m);'
 # N20 上方那張卡的次數讀現在的設定(紅在 need_card_number_live)
 k apps/web/dist/ws.js '<b>${esc(ntWs(m.res, who, m.hn))}</b>' '<b>${esc(ntWs(m.res, who))}</b>'
+# N21 「還有 N 則」跟著疊捲走、看不見(紅在 needs_more_scrolled_away)
+k apps/web/dist/ws.css '.needs>.more{position:sticky;bottom:0;' '.needs>.more{'

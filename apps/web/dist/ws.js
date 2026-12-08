@@ -7071,7 +7071,7 @@
     const msg = P.msg && P.msgAt && (P.ans || Date.now() - P.msgAt < 60000) ? `<div class="${P.msg.bad ? 'aerr' : 'aok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</div>` : ''; // 人格提案按了之後的結果一句
     if (!L.length) return msg ? `<div class="needs" role="region" aria-label="要你按的">${msg}</div>` : '';
     const open = !!S.needsOpen, shown = open ? L : L.slice(0, NEED_SHOW);
-    const more = L.length > NEED_SHOW ? `<button type="button" class="more" data-needsmore="1" aria-expanded="${open}">${open ? '收回' : '還有 ' + (L.length - NEED_SHOW) + ' 則'}</button>` : '';
+    const more = L.length > NEED_SHOW ? `<button type="button" class="k more" data-needsmore="1" aria-expanded="${open}">${open ? '收回' : '還有 ' + (L.length - NEED_SHOW) + ' 則'}</button>` : '';
     return `<div class="needs" role="region" aria-label="要你按的">${shown.map((c) => `<div class="ncard n${esc(c.k)}">${c.h}</div>`).join('')}${more}${msg}</div>`;
   }
   // 下一步停住(held:自動接續到上限)/ 要你做(person):從右下那一疊搬過來,卡上照舊寫是哪一席、哪一句
