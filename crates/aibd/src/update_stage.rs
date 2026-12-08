@@ -153,13 +153,12 @@ pub fn asset_size(list: &Value, tag: &str, name: &str, max: u64) -> Option<u64> 
     Some(size)
 }
 
-/// The version to stage: the newest one in the kept list, when it is newer than `current`.
-pub fn wanted(current: &str, list: &Value) -> Result<String, String> {
-    let cur = update_check::parse(current).ok_or("current_version_unreadable")?;
-    let (ver, tag, _) = update_check::newest(list).ok_or("no_release_found")?;
-    if ver <= cur {
-        return Err("nothing_newer".into());
-    }
+/// The version to stage: the one the light names for `current` on channel `set`
+/// ([`update_check::target`]: a newer release, else a newer preview on the preview channel), so
+/// the upgrade never goes to a version the mark did not show (DECISION-update-lights A).
+pub fn wanted(current: &str, list: &Value, set: update_check::Channel) -> Result<String, String> {
+    update_check::parse(current).ok_or("current_version_unreadable")?;
+    let (_, tag, _, _) = update_check::target(current, list, set).ok_or("nothing_newer")?;
     tag.strip_prefix(TAG_PREFIX)
         .map(str::to_owned)
         .ok_or_else(|| "no_release_found".into())
@@ -585,11 +584,29 @@ mod tests {
 
     #[test]
     fn only_a_newer_one_is_wanted() {
+        use update_check::Channel::{Auto, Preview, Stable};
         let l = list_of("aibd-x", 10, 5);
-        assert_eq!(wanted("0.2.0-preview.12", &l).as_deref(), Ok(V));
-        assert_eq!(wanted(V, &l).unwrap_err(), "nothing_newer");
-        assert_eq!(wanted("0.3.0", &l).unwrap_err(), "nothing_newer");
-        assert_eq!(wanted("x", &l).unwrap_err(), "current_version_unreadable");
+        assert_eq!(wanted("0.2.0-preview.12", &l, Auto).as_deref(), Ok(V));
+        assert_eq!(wanted(V, &l, Auto).unwrap_err(), "nothing_newer");
+        assert_eq!(wanted("0.3.0", &l, Auto).unwrap_err(), "nothing_newer");
+        assert_eq!(
+            wanted("x", &l, Auto).unwrap_err(),
+            "current_version_unreadable"
+        );
+        // UL7 (DECISION-update-lights A): the upgrade goes where the light points, never to a
+        // preview off the preview channel
+        assert_eq!(
+            wanted("0.2.0-preview.12", &l, Stable).unwrap_err(),
+            "nothing_newer"
+        );
+        assert_eq!(wanted("0.1.9", &l, Auto).unwrap_err(), "nothing_newer");
+        assert_eq!(wanted("0.1.9", &l, Preview).as_deref(), Ok(V));
+        let mut both = l.clone();
+        let mut rel = l[0].clone();
+        rel["tag_name"] = json!(format!("{TAG_PREFIX}0.1.10"));
+        rel["prerelease"] = json!(false);
+        both.as_array_mut().unwrap().push(rel);
+        assert_eq!(wanted("0.1.9", &both, Preview).as_deref(), Ok("0.1.10"));
     }
 
     #[test]

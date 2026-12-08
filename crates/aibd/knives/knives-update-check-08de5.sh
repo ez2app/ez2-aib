@@ -10,8 +10,8 @@ u() { python3 -I scripts/knife.py crates/aibd/src/update_check.rs "$1" "$2" --ex
 u 'pre: pre.unwrap_or(u64::MAX),' 'pre: pre.unwrap_or(0),' versions_compare_by_numbers_then_preview
 # UC-K11 a candidate (-preview.N-rc.M) no older than its own preview (ebab8 12-05 PLAN-fast-pv17 C)
 u 'rc: rc.unwrap_or(u64::MAX),' 'rc: rc.unwrap_or(0),' a_candidate_sorts_after_the_last_preview_and_before_its_own
-# UC-K2 the same version counts as newer
-u '"newer": cur.is_some_and(|c| ver > c),' '"newer": cur.is_some_and(|c| ver >= c),' the_answer_has_checked_fields_and_a_built_link
+# UC-K2 the same version counts as newer (re-aimed 18992 12-08: the top `newer` is set in answer(), the per-kind one in part())
+u '            a["newer"] = json!(cur.is_some_and(|c| ver > c));' '            a["newer"] = json!(cur.is_some_and(|c| ver >= c));' the_answer_has_checked_fields_and_a_built_link
 # UC-K3 a row without draft:false is taken
 u 'if r.get("draft").and_then(Value::as_bool) != Some(false) {' 'if r.get("draft").and_then(Value::as_bool) == Some(true) {' the_newest_published_aibd_release_is_picked
 # UC-K4 curl follows redirects
@@ -46,10 +46,10 @@ u '        .filter(|c| !hidden(*c))' '        .filter(|c| !hidden(*c) || c.len_u
 u '    let hosts = live.iter().filter(|(_, host)| *host != Some(false)).count();' '    let hosts = live.iter().filter(|(_, host)| *host == Some(true)).count();' seats_an_upgrade_stops_are_counted
 # UC-K15 an ended session is counted as one an upgrade stops
 u '        .filter(|(state, _)| matches!(*state, "running" | "pending"))' '        .filter(|(state, _)| !state.is_empty())' seats_an_upgrade_stops_are_counted
-# UC-K16 any seen version quiets the mark (Andy 11-30 丙: only the very version clicked)
-u '    let s = latest.is_some() && latest == seen;' '    let s = latest.is_some() && seen.is_some();' a_seen_mark_is_for_one_version
-# UC-K17 a version other than the newest kept can be marked seen
-u '    parse(version).is_some() && kept_latest == Some(version)' '    parse(version).is_some() && kept_latest.is_some()' a_seen_mark_is_for_one_version
+# UC-K16 any seen version quiets the mark (Andy 11-30 丙: only the very version clicked; re-aimed 18992 12-08 to the per-kind seen)
+u '            a[k]["seen"] = json!(latest.is_some() && latest == s.as_deref());' '            a[k]["seen"] = json!(latest.is_some() && s.is_some());' a_seen_mark_is_for_one_version_per_kind
+# UC-K17 a version other than the newest kept can be marked seen (re-aimed 18992 12-08: seen_kind)
+u '    if a["stable"]["latest"].as_str() == Some(version) {' '    if a["stable"]["latest"].as_str().is_some() {' a_seen_mark_is_for_one_version_per_kind
 # UC-K18 a user folder page marks the newer version seen
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '            if seen_from_user_page {' \
