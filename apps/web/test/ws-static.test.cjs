@@ -1295,8 +1295,12 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   { const c = mk(), X = c.X, R = (l, t, w, h) => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h });
     let avoid = []; c.document.documentElement = { clientWidth: 1440, clientHeight: 900 };
     c.document.querySelectorAll = (q) => { c.q = q; return avoid.map((r) => ({ getBoundingClientRect: () => r })); }; c.document.querySelector = () => ({ getBoundingClientRect: () => R(1064, 87, 348, 800) });
-    const b = { offsetWidth: 340, offsetHeight: 150, style: {}, getBoundingClientRect: () => R(1082, 732, 340, 150) };
+    const b = { offsetWidth: 340, offsetHeight: 150, style: { v: {}, setProperty(k, x) { this.v[k] = x; }, getPropertyValue(k) { return this.v[k] || ''; } }, getBoundingClientRect: () => R(1082, 732, 340, 150) };
     ok(X.ntPlace(b) === true && b.style.right === '18px', 'reason: nt_default_place ' + b.style.right);
+    // 5b560 12-09(#973):卡高上限量到這一欄最低的必避區(右欄待決卡底 440 ⇒ 882 − 440 − 10 = 432);沒東西擋 ⇒ 到頂(只剩 60vh 管)
+    ok(b.style.v['--ntcap'] === '872px', 'reason: nt_cap_without_cover ' + b.style.v['--ntcap']);
+    avoid = [R(1078, 240, 320, 200)]; ok(X.ntPlace(b) === true && b.style.right === '18px' && b.style.v['--ntcap'] === '432px', 'reason: nt_cap_not_under_cover ' + b.style.v['--ntcap'] + ' ' + b.style.right);
+    avoid = []; X.ntPlace(b);
     avoid = [R(1078, 240, 320, 600)]; ok(X.ntPlace(b) === true && b.style.right === '386px', 'reason: nt_covers_decision_column ' + b.style.right);
     ok(['.rcol .ec.l1', '.rcol .dqbox', '.askbar button', '[data-send]'].every((q) => c.q.includes(q)), 'reason: nt_avoid_list ' + c.q);
     avoid.push(R(700, 760, 140, 40)); ok(X.ntPlace(b) === false, 'reason: nt_not_yielding_when_both_sides_cover');
@@ -7860,7 +7864,7 @@ const shortcutChecks = (async () => {
   // Andy 12-08 r5(1680×924):右下卡「AIB 會送給 @…:」標籤自成一行、內文下一行用整個寬度;卡最高 60% 視窗,超過只在「會送給」那格捲
   { const C = read('apps/web/dist/ws.css');
     ok(C.includes('.nnext b{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;color:var(--gold2)}') && C.includes('.nnext span{flex:1 1 0;min-width:0;') && /\.nnext\{display:flex;flex-wrap:wrap;/.test(C), 'reason: nt_next_label_squeezes_text');
-    ok(C.includes('.nwrap{display:flex;flex-direction:column;max-height:60vh}') && C.includes('.nwrap>.nnext{flex:0 1 auto;min-height:3em;overflow-y:auto;'), 'reason: nt_card_over_60vh'); }
+    ok(C.includes('.nwrap{display:flex;flex-direction:column;max-height:min(60vh,var(--ntcap,60vh))}') && C.includes('.nwrap>.nnext{flex:0 1 auto;min-height:3em;overflow-y:auto;'), 'reason: nt_card_over_60vh'); }
   // 哪一類進哪一疊(表):停住 / 要你做的下一步 ⇒ 上方;其他(倒數中、送了、過期、失敗、一般通知)⇒ 右下
   const t0 = ws.indexOf('  const ntStay = '), t1 = ws.indexOf('\n', t0), u0 = ws.indexOf('  const ntSortIn = '), u1 = ws.indexOf('\n', u0), v0 = ws.indexOf('  function ntToNeed() {'), v1 = ws.indexOf('\n  }\n', v0) + 4;
   const cx = vm.createContext({ NT_MAX: 3, setTimeout: () => {}, render: () => {}, clearInterval: () => {} });
