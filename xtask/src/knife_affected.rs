@@ -1295,7 +1295,8 @@ mod tests {
     #[test]
     fn the_repo_crates_read_outside_only_what_is_listed() {
         /// Crates that read outside their folder only from crates they already depend on by path.
-        const OUTSIDE_IS_A_DEP: &[&str] = &["aib-reflect"];
+        // aib-cloud-host: login_gate's tests read aib-login-ticket's cross-end fixture (slice 3 r2)
+        const OUTSIDE_IS_A_DEP: &[&str] = &["aib-reflect", "aib-cloud-host"];
         fn walk(d: &Path, out: &mut Vec<std::path::PathBuf>) {
             let Ok(rd) = std::fs::read_dir(d) else {
                 return;

@@ -84,6 +84,10 @@ pub struct Job {
     /// The checked bytes of a pinned program: every [`SCRIPT_ARG`] in `argv` becomes
     /// `/dev/fd/<n>` of a pipe these bytes are written into. `None`: `argv` runs as it is.
     pub script: Option<Vec<u8>>,
+    /// The capability line ([`crate::cap`]): the job gets one end (its number in
+    /// [`crate::cap::CAP_ENV`]), this server answers on the other until the job's main process
+    /// ends. `None`: no line.
+    pub cap: Option<crate::cap::Cap>,
 }
 
 /// The quiet period a request may set: 60 seconds to the hard limit (c477a: vzdump and rclone
@@ -377,6 +381,19 @@ pub fn supervise(job: &Job) -> Value {
         .stdout(writer)
         .stderr(writer2)
         .process_group(0);
+    // the capability line: the job inherits one end, the supervisor serves the other
+    let cap = match &job.cap {
+        None => None,
+        Some(c) => match crate::cap::pair() {
+            Ok((a, b)) => {
+                cmd.env(crate::cap::CAP_ENV, b.as_raw_fd().to_string());
+                Some((c.clone(), a, b))
+            }
+            Err(e) => {
+                return json!({"id": job.id, "result": "failed", "why": format!("cap_pair:{e}")})
+            }
+        },
+    };
     let spawned = cmd.spawn();
     drop(cmd); // our copies of the write end go away; only the job holds it now
     if let Some((r, w, bytes)) = script {
@@ -394,6 +411,13 @@ pub fn supervise(job: &Job) -> Value {
         }
     };
     let pg = Pid::from_raw(child.id() as i32);
+    let cap_line = cap.and_then(|(c, a, b)| {
+        drop(b); // only the job's tree holds its end now
+        let ctl = a.try_clone().ok()?;
+        let job_pid = child.id();
+        let t = thread::spawn(move || crate::cap::serve(a, &*c.0, job_pid));
+        Some((ctl, t))
+    });
 
     let seen = Arc::new(Seen::default());
     {
@@ -536,6 +560,11 @@ pub fn supervise(job: &Job) -> Value {
         pause(job.tick);
     }
 
+    // the main process is gone: the line shuts, so nothing it left behind can ask any more
+    if let Some((ctl, t)) = cap_line {
+        let _ = ctl.shutdown(std::net::Shutdown::Both);
+        let _ = t.join();
+    }
     let (rc, sig) = status_json(status);
     let record = json!({
         "id": job.id, "result": result, "rc": rc, "signal": sig, "stopped_by": stopped_by,

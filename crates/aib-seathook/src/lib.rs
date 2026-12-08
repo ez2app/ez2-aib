@@ -13,9 +13,14 @@
 //! (program missing, git failed) is printed as `error` and never blocks in either mode, so a broken
 //! check does not stop a push silently or loudly (design §2: one check broken never stops the others).
 //!
+//! Second part: `sheetguard`, the Claude Code PreToolUse check that keeps pieces of a sign sheet from
+//! being run outside the walk shell (see `sheetguard.rs`).
+//!
 //! No I/O in the pure parts below; `main.rs` runs the programs.
 
 use std::fmt;
+
+pub mod sheetguard;
 
 /// What one check found.
 #[derive(Debug, Clone, PartialEq, Eq)]

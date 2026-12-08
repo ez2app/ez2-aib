@@ -53,10 +53,25 @@
     'thread_send', 'message_send',
   ]);
   const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {
+    if (type === 'thread_send' || type === 'message_send') T404.clear();
     if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function') guideLoad(true).then(() => renderSoft()).catch(() => {});
     return r;
   });
   const soft = (p) => p.catch((e) => (e && (e.status === 404 || e.status === 403) ? null : Promise.reject(e)));
+  // 9ad07 12-07 閒置空轉(PERF-idle-cpu r2):讀到 404 的串記 5 分鐘,這段時間不再讀(以前每輪每席各打一次 404)。
+  // 不永久記:席之後寫信來,串才會出現,頁面沒有「新串」事件可等;頁面自己寄信(thread_send / message_send)就全部清掉
+  const T404 = new Map(), T404_MS = 300000;
+  async function threadGet(k) {
+    const at = T404.get(k); if (at && Date.now() - at < T404_MS) return null;
+    try { const r = await get('/api/v1/threads/' + encodeURIComponent(k)); T404.delete(k); return r; }
+    catch (e) { if (e && e.status === 404) { T404.set(k, Date.now()); return null; } throw e; }
+  }
+  // 收件匣清單:這台 aibd 沒有這條路由(404)⇒ 這一頁到重整前都不再讀;單封信(/api/v1/inbox/<id>)的 404 不算
+  const INBOX = { off: false };
+  function inboxGet(p, opt) {
+    if (INBOX.off) return Promise.resolve(null);
+    return get(p, opt).catch((e) => { if (e && e.status === 404) { INBOX.off = true; return null; } throw e; });
+  }
 
   // ---------- 狀態 ----------
   const S = {
@@ -266,6 +281,19 @@
     catch (e) { C.msg = [e && e.reason, e && e.code, e && e.body && e.body.reason].some((c) => ['reconfirm_act_mismatch', 'reconfirm_seat_missing', 'reconfirm_seat_unknown'].includes(c)) ? rpW('seatGone') : rpW('fail') + errText(e); }
     C.busy = false; S.carryAt = 0; render(); return carryCheck();
   }
+  // 收件匣 / 卡槽讀回來寫進 S(loadCore 與背景輕拉 pnBgPull 共用同一段)
+  function inboxTake(ib) {
+    S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null;
+    S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : '';
+  }
+  function slotsTake(slotsR) {
+    S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
+    S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
+    { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
+    const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
+    if (S.slotCounts && slotsR.as_of && (!S.slotAsOf || cKey !== S.slotCKey)) S.slotAsOf = String(slotsR.as_of);
+    S.slotCKey = cKey;
+  }
   async function loadCore() {
     carryCheck();
     if (!coreAc || coreAc.signal.aborted) { try { coreAc = new AbortController(); } catch (_) { coreAc = null; } }
@@ -289,10 +317,9 @@
     if (!S.bgBusy) {
       S.bgBusy = true;
       const bopt = bgOpt(sig);
-      soft(get('/api/v1/inbox?scope=all', bopt)).then((ib) => {
+      soft(inboxGet('/api/v1/inbox?scope=all', bopt)).then((ib) => {
         if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
-        S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null;
-        S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : '';
+        inboxTake(ib);
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
         renderSoft();
       }).catch(() => {});
@@ -307,14 +334,7 @@
         const thermal = val(0), metrics = val(1), contacts = val(2), host = val(3), slotsR = val(4), usage = val(5), hosts = val(6);
         S.slotsDone = true;
         if (hosts) S.hosts = Array.isArray(hosts.hosts) ? hosts.hosts : null;
-        if (slotsR || (res[4] && res[4].status === 'fulfilled')) {
-          S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
-          S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
-          { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
-          const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
-          if (S.slotCounts && slotsR.as_of && (!S.slotAsOf || cKey !== S.slotCKey)) S.slotAsOf = String(slotsR.as_of);
-          S.slotCKey = cKey;
-        }
+        if (slotsR || (res[4] && res[4].status === 'fulfilled')) slotsTake(slotsR);
         if (usage) S.usage = Array.isArray(usage.usage) ? usage : null;
         if (thermal !== null) S.thermal = thermal;
         if (metrics !== null) S.metrics = metrics;
@@ -444,8 +464,7 @@
     driveLoad();
     const ids = S.seats.map((s) => s.seat_id);
     await Promise.all(ids.map(async (id) => {
-      try { const r = await get('/api/v1/threads/' + encodeURIComponent(threadId(S.me, 'seat:' + id))); S.threads[id] = r.messages || []; }
-      catch (e) { if (e && e.status === 404) S.threads[id] = []; else throw e; }
+      const r = await threadGet(threadId(S.me, 'seat:' + id)); S.threads[id] = (r && r.messages) || [];
     }));
     await loadPairs();
   }
@@ -459,7 +478,7 @@
     const out = {};
     await Promise.all(jobs.map(async ([a, b]) => {
       const k = threadId('seat:' + a, 'seat:' + b);
-      try { const r = await get('/api/v1/threads/' + encodeURIComponent(k)); out[k] = r.messages || []; }
+      try { const r = await threadGet(k); out[k] = (r && r.messages) || []; }
       catch (e) { if (e && e.status === 403) PAIRS.off = true; out[k] = []; }
     }));
     if (!PAIRS.off) S.pairs = out;
@@ -796,15 +815,17 @@
     const dlg = !!document.querySelector('.dlgbg');
     const sel = guidePick(GUIDE_GO[na].to, gHas, dlg); if (!sel) return null;
     const to = document.querySelector(sel), hz = GUIDE_GO[na].hole && to && to.closest(GUIDE_GO[na].hole);
-    return { sel, to, ring: hz || to, from: dlg ? null : document.querySelector('[data-ggo]') };
+    return { sel, key: na + '|' + sel, to, ring: hz || to, from: dlg ? null : document.querySelector('[data-ggo]') };
   }
   let gRaf = 0;
   function guidePaintSoon() { if (gRaf || typeof requestAnimationFrame !== 'function') return; gRaf = requestAnimationFrame(() => { gRaf = 0; guidePaint(); }); }
+  // fc7f9 12-07(頁面跳回):同一步的同一個目標只自動捲一次;原本只記最後一個,目標在兩個之間來回換就每換一次捲一次(讀碼推測，沒實測)。
+  // 鍵是「步驟 + 目標」(aeb5c M1):'[data-add="1"]' 是好幾步共用的鈕，換到下一步時鈕在畫面外仍要再捲一次
   function guidePaint() {
     const old = document.getElementById('gtour'), R = guideRouteOn();
     if (!R || !R.to) { if (old) old.remove(); return; }
     const tr = (R.ring || R.to).getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
-    if ((tr.bottom < 0 || tr.top > vh || tr.right < 0 || tr.left > vw) && S.gScr !== R.sel) { S.gScr = R.sel; R.to.scrollIntoView({ block: 'center', inline: 'nearest' }); return guidePaintSoon(); }
+    if ((tr.bottom < 0 || tr.top > vh || tr.right < 0 || tr.left > vw) && !(S.gScr && S.gScr[R.key])) { (S.gScr = S.gScr || {})[R.key] = 1; R.to.scrollIntoView({ block: 'center', inline: 'nearest' }); return guidePaintSoon(); }
     const b = gRect(tr, 6), holes = [b];
     const fr = R.from && R.from.getBoundingClientRect(), a = fr && fr.width ? gRect(fr, 4) : null;
     if (a) holes.push(a);
@@ -1333,21 +1354,13 @@
   }
   // 送出框上方的待審條(519d0 總帳 #7,MOCK-composer-inbox-519d0-1121;6f1cb 11-21):只算跟眼前這一席有關的信(寄給它或它寄的),沒結的才算;
   // 急紅(aibd level)/ 等你決定橘(held_human)/ 一般淡金 / 被擋灰(blocked);平常一行件數,點開最多 5 列,其餘到待審區看;沒信整條收起。
-  // 資料跟待審區、右欄同一個來源(S.inbox = GET /api/v1/inbox);這台 aibd 還沒有那條 ⇒ 用下面的示意列,條上標「示意」,示意列的答案不送出。
+  // 資料跟待審區、右欄同一個來源(S.inbox = GET /api/v1/inbox);這台 aibd 還沒有那條 ⇒ 整條不出(9ad07 12-07 拿掉示意列)。
   const CINB_RANK = { urg: 0, ask: 1, say: 2, blk: 3 }, CINB_W = { urg: '急', ask: '等你決定', say: '一般', blk: '被擋' };
   const cinbKind = (m) => (m.blocked ? 'blk' : m.level === 'urgent' ? 'urg' : m.held_human ? 'ask' : 'say');
   const cinbId = (v) => String(v || '').replace(/^seat:(legacy:)?/, '');
-  function cinbDemo(s) {
-    const me = 'seat:' + s.seat_id;
-    return [
-      { id: 'demo-1', demo: true, from_seat: me, to_seat: 'human:andy', held_human: true, age_min: 12, first_line: '示意:要先做哪一件?A 還是 B' },
-      { id: 'demo-2', demo: true, from_seat: 'seat:519d0', to_seat: me, level: 'urgent', level_by: '519d0', delivered_at: '1', age_min: 3, first_line: '示意:編譯紅擋換預覽,最優先' },
-      { id: 'demo-3', demo: true, from_seat: 'seat:f1fae', to_seat: me, delivered_at: '1', read_at: '1', age_min: 6, first_line: '示意:第三顆頭凍結' },
-      { id: 'demo-4', demo: true, from_seat: me, to_seat: 'seat:6f1cb', blocked: { reason: 'legacy_off' }, age_min: 9, first_line: '示意:這封沒送出' },
-    ];
-  }
   function cinbRows(s) {
-    const demo = !S.inbox, R = demo ? cinbDemo(s) : S.inbox.rows || [];
+    // 9ad07 12-07:沒有 /api/v1/inbox 時不給示意列(空白);demo 欄留著給舊的示意判斷,永遠 false
+    const demo = false, R = S.inbox ? S.inbox.rows || [] : [];
     const L = R.filter((m) => !m.done_at && !m.superseded_by && (cinbId(m.to_seat) === s.seat_id || cinbId(m.from_seat) === s.seat_id));
     L.sort((a, b) => CINB_RANK[cinbKind(a)] - CINB_RANK[cinbKind(b)] || (Number(b.age_min) || 0) - (Number(a.age_min) || 0));
     return { demo, L };
@@ -1453,7 +1466,7 @@
         const t = e.target.closest('[data-inbcol]'); if (t) { I.col = t.dataset.inbcol; return inboxDlg(); }
         if (e.target.closest('[data-inburg]')) { I.urg = !I.urg; return inboxDlg(); }
         const f = e.target.closest('[data-inbseat]'); if (f) { I.seat = I.seat === f.dataset.inbseat ? '' : f.dataset.inbseat; return inboxDlg(); }
-        if (e.target.closest('[data-inbmore]') && S.inbox && S.inbox.next) { const r = await soft(get('/api/v1/inbox?scope=all&cursor=' + encodeURIComponent(S.inbox.next))).catch(() => null); if (r) { S.inbox.rows = S.inbox.rows.concat(r.rows || r.items || []); S.inbox.next = r.next || null; } return inboxDlg(); }
+        if (e.target.closest('[data-inbmore]') && S.inbox && S.inbox.next) { const r = await soft(inboxGet('/api/v1/inbox?scope=all&cursor=' + encodeURIComponent(S.inbox.next))).catch(() => null); if (r) { S.inbox.rows = S.inbox.rows.concat(r.rows || r.items || []); S.inbox.next = r.next || null; } return inboxDlg(); }
         const o = e.target.closest('[data-inbopen]');
         if (o) {
           const id = o.dataset.inbopen; if (I.open === id) { I.open = null; return inboxDlg(); }
@@ -4333,7 +4346,8 @@
     for (const b of (root || document).querySelectorAll('[data-oaleft]')) { const t = oaW().sp + '(' + oaLeft(b.dataset.oaleft) + ')'; if (b.textContent !== t) b.textContent = t; }
     for (const b of (root || document).querySelectorAll('[data-oaago]')) { const t = b.dataset.oaago ? when(b.dataset.oaago) + ' · ' + fullTz(b.dataset.oaago) : ''; if (b.textContent !== t) b.textContent = t; }
   }
-  function oaRepaint() { if (S.card && S.card.ev && S.card.ev.oa) renderCard(); }
+  let cardHeld = false; // fc7f9 12-07(aeb5c M1):卡片視窗在組字中被擋掉的那次重畫，組字結束 render → 這裡補
+  function oaRepaint() { if (S.card && ((S.card.ev && S.card.ev.oa) || cardHeld)) { cardHeld = false; renderCard(); } }
   const oaFind = (card) => slots().find((y) => y.card === card && y.oa) || (S.card && S.card.ev && S.card.ev.card === card ? S.card.ev : null);
   function oaErr(e) {
     const W = oaW(), generic = errText(e); // errText 也負責 pair_carried 的重新配對橫幅
@@ -4551,7 +4565,14 @@
   }
   // 0eed7 VERIFY-realentry 8b04171d M1:件數變了(待人決策 1)這一頁卻沿用舊的空頁 ⇒ 鍵帶這一類的即時件數;
   // 第 1 頁永遠讀最新(不帶 as_of),as_of 只用來讓第 2 頁以後翻頁穩定
-  const evKey = (k, page) => k + ':' + page + ':' + (page > 1 ? S.slotAsOf || '' : '') + ':' + slotCount(k);
+  // 9ad07 12-07(預覽 4 第 3 顆):鍵改看這一類卡號的集合(GET /api/v1/slots 不帶參數回全部的卡),不看件數:
+  // 一件結掉、同時進來一件時件數不變,舊鍵會一直用舊頁(標題多算結掉的那件)
+  function slotIdsKey(k) {
+    const ids = (S.aslots || []).filter((c) => (Number(c.level || c.slot) || 6) === k).map((c) => String(c.card_id)).sort().join('|');
+    let h = 0; for (let i = 0; i < ids.length; i++) h = (Math.imul(h, 31) + ids.charCodeAt(i)) | 0;
+    return ids.length + '.' + (h >>> 0).toString(36);
+  }
+  const evKey = (k, page) => k + ':' + page + ':' + (page > 1 ? S.slotAsOf || '' : '') + ':' + slotIdsKey(k);
   async function evFetch(k, page) {
     const key = evKey(k, page);
     if (EVP[k] && EVP[k].key === key) return;
@@ -4954,7 +4975,7 @@
     const ezal = typeof ezAlertHtml === 'function' ? ezAlertHtml() : ''; // 批 1 Ez2 主機提醒(定稿第 16 節)
     const rd = rdc + ezal; // 兩張卡都畫在頂端同一處
     const all = Math.max(n, evCount(1, evByCls())) + (rd ? 1 : 0), rest = all - n - (rd ? 1 : 0); // 頂端的卡(補登卡 / Ez2 主機提醒)整張算一件
-    if (!all && !S.dqDone.length && !prog && !present().length && !rd) return '';
+    if (!all && !S.dqDone.length && !prog && !present().length && !rd && !(typeof pnBtn === 'function' && pnBtn())) return ''; // 沒事也要讓「開啟通知」鈕看得到
     const open = S.dqOpen === true;
     const act = L.filter((x) => x.tag === '決定' || x.tag === '出手').length;
     const P = present(); let busyN = 0, idleN = 0;
@@ -4965,7 +4986,7 @@
     const done = S.dqDone.length ? `<button type="button" class="more past" data-dqdone="1">已答 ${S.dqDone.length} 則 ${typeof chvSpan === 'function' ? chvSpan(!!S.dqDoneOpen) : ''}</button>${S.dqDoneOpen ? `<div class="dqdl">${S.dqDone.map((y) => `<div class="dqd"><span class="et" title="${esc(y.text)}">${esc(y.text)}</span><span class="dqda">→ ${esc(y.answer)}</span><span class="ew">${esc(ago(y.at))}</span></div>`).join('')}</div>` : ''}` : '';
     const restRow = rest > 0 ? `<button type="button" class="more" data-evtab="1">另有 ${rest} 則在下方「待人決策」</button>` : '';
     const body = open ? (n ? shown.map(dqRow).join('') + more : rest || rd ? '' : '<div class="empty">現在沒有等你決定的</div>') + restRow + done : '';
-    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${evBlkCtrl('dq', true)}</div>${rd}${open ? prog + body : ''}</div>`;
+    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${evBlkCtrl('dq', true)}${typeof pnBtn === 'function' ? pnBtn() : ''}</div>${rd}${open ? prog + body : ''}</div>`;
   }
 
   // ---------- 中:標題與七站 ----------
@@ -5052,7 +5073,7 @@
     let start = null, last = null;
     for (const it of o.items) {
       const p = it.payload || {}; if (it.type !== 'session.output' || typeof p.line !== 'string' || p.stream === 'stderr') continue;
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      let j = lineJ(it, p);
       if (j && j.type === 'result') { last = { at: it.occurred_at, ms: Number(j.duration_ms) || (start ? Date.parse(it.occurred_at) - Date.parse(start) : 0), turns: Number(j.num_turns) || 0, err: !!j.is_error }; start = null; continue; }
       // 519d0 06:45 第 4 點(pv5、6f1cb chat-reply.png):回完話 Stop hook 的 system 行、rate_limit_event 也是輸出,
       // 以前會把「在想…」重新點亮。只認模型自己說話的行開始一回合(同 aibd turns.rs says)
@@ -5082,16 +5103,24 @@
   // ebab8 11-29 06:06(n=61 實測 Antigravity 429):回合出錯是供應商帳號額度用完時,aibd 在 result 行給固定字詞 why;頁面寫白話 + 官方頁鈕,程式印的原始行收進可展開的細節
   const TURN_WHY = { provider_quota: (nm) => nm + ' 帳號額度用完了(供應商回報);等重算或到官方頁處理' };
   function turnWhy(w, nm) { return typeof w === 'string' && Object.prototype.hasOwnProperty.call(TURN_WHY, w) ? TURN_WHY[w](nm) : ''; }
+  // 9ad07 12-07 閒置空轉(PERF-idle-cpu r2):輸出一行只解析一次,結果記在那一行上(_j;null = 不是 JSON)。
+  // 以前 turnOf / workTools / runStream 每輪把每席最多 4000 行從頭 JSON.parse,真席每席 4–12 MB ⇒ 分頁一直燒。
+  // 呼叫端只讀 j、不改它(改了會帶到下一輪)
+  function lineJ(it, p) {
+    if (it._j === undefined) { let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; } it._j = j; }
+    return it._j;
+  }
   function outItems(seatId) {
     const se = lastSession(seatId);
     const o = se && S.out[se.id || se.session_id];
+    const sid = se ? String(se.id || se.session_id || '') : ''; // fc7f9 12-07(Andy「複製、加入最愛不見了」):席的輸出每段文字也有複製與 ☆,key = o:<session>:<事件序號>[:第幾段]
     const rows = [];
     if (!o) return rows;
     let errAt = []; // 這一回合到目前為止的 stderr 列(rows 的索引)
     const RES = new Map();
     for (const it of o.items) {
       const p = it.payload || {}; if (it.type !== 'session.output' || typeof p.line !== 'string' || p.line.indexOf('tool_result') < 0) continue;
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      let j = lineJ(it, p);
       if (j && j.type === 'user' && j.message && Array.isArray(j.message.content)) for (const c of j.message.content) if (c && c.type === 'tool_result' && c.tool_use_id) RES.set(c.tool_use_id, { text: resText(c), err: !!c.is_error });
     }
     for (const it of o.items) {
@@ -5100,12 +5129,13 @@
       if (it.type !== 'session.output' || typeof p.line !== 'string') continue;
       if (p.stream === 'stderr') { if (p.line.trim()) { errAt.push(rows.length); rows.push({ t: it.occurred_at, h: `<div class="wk err"><span>${esc(p.line.slice(0, 300))}</span><span>stderr</span></div>` }); } continue; }
       let j = null;
-      try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      j = lineJ(it, p);
       if (!j || typeof j !== 'object') { if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
       if (j.type === 'system' && j.subtype === 'init') { errAt = []; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
+        let tn = 0;
         for (const c of j.message.content) {
-          if (c.type === 'text' && c.text && c.text.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(c.text)}</div><div class="tm">${tfs(it.occurred_at, fullT(it.occurred_at), false)}</div></div>` });
+          if (c.type === 'text' && c.text && c.text.trim()) { const ok = 'o:' + sid + ':' + (it.sequence != null ? it.sequence : it.occurred_at) + (tn++ ? ':' + tn : ''); rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(c.text)}</div><div class="tm">${tfs(it.occurred_at, fullT(it.occurred_at), false)}<span class="oact">${copyBtn(ok, c.text)}${favBtn(ok, c.text, 'seat:' + seatId, it.occurred_at, { seat_id: seatId })}</span></div></div>` }); }
           else if (c.type === 'tool_use') rows.push({ t: it.occurred_at, h: wkHtml(c, RES.get(c.id)) });
         }
         continue;
@@ -5262,7 +5292,7 @@
       const p = it.payload || {}, t = String(it.occurred_at || '');
       if (it.type !== 'session.output' || typeof p.line !== 'string' || p.stream === 'stderr' || t <= from || (to && t > to)) continue;
       if (p.line.indexOf('tool_') < 0) continue;
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { continue; }
+      const j = lineJ(it, p); if (j === null) continue;
       const C = j && j.message && Array.isArray(j.message.content) ? j.message.content : [];
       for (const c of C) {
         if (j.type === 'assistant' && c && c.type === 'tool_use') uses.push(c);
@@ -5370,7 +5400,7 @@
         }
         continue;
       }
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      let j = lineJ(it, p);
       if (!j) {
         const s = p.line.trim();
         if (s) {
@@ -5462,7 +5492,9 @@
   }
   // 單席窗:自己直接送的話(aibd 的輸出裡沒有),送出當下就放進時間軸
   function saidRows(id) {
-    return (S.said[id] || []).map((m) => ({ t: m.t, h: `<div class="wk in mine"><span><span class="lg sm you">你</span> ${esc(m.text.split('\n')[0].slice(0, 200))}</span></div>` }));
+    // fc7f9 12-07:你說的也有複製與 ☆;畫面只畫第一行，複製與收藏的是整段原文
+    const se = lastSession(id), sid = se ? String(se.id || se.session_id || '') : '';
+    return (S.said[id] || []).map((m) => { const ok = 'o:' + sid + ':said:' + m.t; return { t: m.t, h: `<div class="wk in mine"><span><span class="lg sm you">你</span> ${esc(m.text.split('\n')[0].slice(0, 200))}</span><span class="oact">${copyBtn(ok, m.text)}${favBtn(ok, m.text, '', m.t, { seat_id: id })}</span></div>` }; });
   }
   function runRows() {
     const ids = new Set(workSeats().concat(Object.keys(S.wait)));
@@ -5596,8 +5628,12 @@
     return L.filter(carryLock);
   }
   const carryToLine = (L) => `<div class="tol bad carrynote" id="tol" role="status"><span>${esc(rpW('sendOffMany').replace('{who}', L.map((x) => '@' + seatShort(x)).join(' ')))}</span><button type="button" class="k g" data-repair="1" ${S.carry.busy ? 'disabled' : ''}>${esc(rpW('again'))}</button>${S.carry.msg ? `<span class="carrymsg">${esc(S.carry.msg)}</span>` : ''}</div>`;
+  // 9ad07 12-07 打字卡(Andy「整個打字輸入框一直很卡」):打字時每鍵只記草稿與過濾 @ 清單;「會送給」這行與送出鈕
+  // 停打 TOL_MS 才算(targets 逐席比對 + 換掉 #tol 讓整頁重排版面)。內容沒變就不換。送出時 doSend 會再查一次 carryBlocked
+  const TOL = { t: 0 }, TOL_MS = 150;
+  function refreshSoon(kind) { clearTimeout(TOL.t); TOL.t = setTimeout(() => { TOL.t = 0; if (S.mode === kind) refreshTo(kind); }, TOL_MS); }
   function refreshTo(kind) {
-    const o = document.getElementById('tol'); if (o) o.outerHTML = toLine(kind);
+    const o = document.getElementById('tol'); if (o) { const h = toLine(kind); if (o.outerHTML !== h) o.outerHTML = h; }
     const b = typeof carryBlocked === 'function' && document.querySelector(`[data-send="${kind}"]`); if (b) b.disabled = !!S.sending || carryBlocked(kind).length > 0;
   }
   function sharedWin() {
@@ -5793,6 +5829,36 @@
     root.addEventListener('focusout', end, true);
   }
   // IME-END
+  // SEL-BEGIN fc7f9 12-07(Andy:「我選擇對話中的幾個字,但他無法選正確,會選一大片」,Firefox):重畫換掉對話區(#tl)的文字節點,
+  // 拖選的起點跟著被拿掉,Firefox 就把選取從頁首拉到滑鼠(量到 1484 字)。拖選中、或剛在對話區選好字時不重畫,選取收掉或點到別處就補畫一次。
+  // 只看對話區;點鈕、連結、輸入框不算選字。選好字放著不動超過 SEL_MAX 就照常重畫(選取會不見),不讓畫面一直停著
+  // aeb5c REVIEW-select-hold-7985ba57c8:拖選中也套 SEL_MAX(收不到放開時不會一直停,L1);只有對話區裡的選取變動才算數、在輸入框按鍵就放開(L2)
+  const SEL = { down: false, inTl: false, at: 0, held: false };
+  const SEL_MAX = 30000;
+  const selTl = (n) => { const t = typeof document !== 'undefined' && document.getElementById('tl'); return !!(t && n && t.contains(n)); };
+  const selHold = () => {
+    if (SEL.down && Date.now() - SEL.at > SEL_MAX) SEL.down = false; // L1:按下後收不到 pointerup / pointercancel(拖放等)也不永遠擋
+    if (!SEL.inTl) return false;
+    const s = typeof getSelection === 'function' ? getSelection() : null;
+    const has = !!(s && s.rangeCount && !s.isCollapsed && selTl(s.anchorNode) && selTl(s.focusNode));
+    if (!SEL.down && !(has && Date.now() - SEL.at <= SEL_MAX)) return false;
+    SEL.held = true; return true;
+  };
+  function selWire(root, redraw) {
+    const free = () => { if (SEL.held && !selHold()) { SEL.held = false; setTimeout(redraw, 0); } };
+    root.addEventListener('pointerdown', (e) => {
+      const t = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement;
+      SEL.inTl = !!(t && e.button === 0 && selTl(t) && !(t.closest && t.closest('button,a,input,textarea,select,label,summary,[data-copy],[contenteditable]')));
+      SEL.down = SEL.inTl; SEL.at = Date.now(); free();
+    }, true);
+    const up = () => { if (!SEL.down) return; SEL.down = false; SEL.at = Date.now(); setTimeout(free, 0); };
+    root.addEventListener('pointerup', up, true);
+    root.addEventListener('pointercancel', up, true);
+    root.addEventListener('selectionchange', () => { const s = typeof getSelection === 'function' ? getSelection() : null; if (s && s.rangeCount && selTl(s.anchorNode) && selTl(s.focusNode)) SEL.at = Date.now(); if (!SEL.down) free(); }); // L2:輸入框打字不把時間往後推
+    root.addEventListener('keydown', (e) => { const t = e.target; if (t && t.nodeType === 1 && t.closest && t.closest('input,textarea,select,[contenteditable]')) { SEL.inTl = false; SEL.down = false; free(); } }, true); // L2:Tab 進輸入框打字 = 點到別處
+    setInterval(free, 5000); // 放著不動的選取到 SEL_MAX 補畫
+  }
+  // SEL-END
   // 原文(Markdown 原字)按訊息 id 存,按鈕只帶 id;同一則重畫沿用同一格
   const COPYT = new Map();
   function copyBtn(key, txt) {
@@ -6109,7 +6175,7 @@
   function annUndo(redo) { const A = redo ? ANN.redo : ANN.ops, B = redo ? ANN.ops : ANN.redo; if (A.length) { B.push(A.pop()); annDraw(); annBtns(); } }
   function annKey(e) {
     if (e.target.matches && e.target.matches('[data-anntx]')) {
-      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); const t = e.target; if (t.value.trim()) { ANN.ops.push({ t: 'text', col: ANN.col, a: t._p, b: t._p, r: { x: t._p.x, y: t._p.y, w: 0, h: 0 }, s: t.value.trim() }); ANN.redo = []; } t.hidden = true; annDraw(); annBtns(); }
+      if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const t = e.target; if (t.value.trim()) { ANN.ops.push({ t: 'text', col: ANN.col, a: t._p, b: t._p, r: { x: t._p.x, y: t._p.y, w: 0, h: 0 }, s: t.value.trim() }); ANN.redo = []; } t.hidden = true; annDraw(); annBtns(); }
       if (e.key === 'Escape') { e.target.hidden = true; e.stopPropagation(); }
       return;
     }
@@ -6606,6 +6672,74 @@
     if (askHeard && [...ids].some((k) => !askHeard.has(k))) askBeep();
     if (S.paired) askHeard = ids;
   }
+  // 9ad07 12-07(OPINION-msg-001c4 第 4 題):分頁在背景時,右欄第 1 格「等你決定」件數變多、或標題「急」計數變多 ⇒ 跳一則系統通知。
+  // 通知字只寫「<席名> 要你決定 / 有急件,打開 AIB 看」,不帶席寫的任何字(afb95 / c2f0b B40 L1:會出現在鎖定畫面)。
+  // 同一件只跳一次(開頁時已在的不跳);每小時最多 6 則;沒權限不自己問,「等你決定」框頂給一顆「開啟通知」鈕(真人按了才問)。
+  const PN_MAX = 6, PN_WIN = 3600000;
+  const pnSt = { cnt: {}, seen: new Set(), sent: [] };
+  // 席名去掉控制 / 換行 / 看不見 / 改方向的字(afb95 REVIEW-pagenotify L1);找不到這一席 ⇒ 空(不拿卡上的字串當席名)
+  const PN_BAD = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
+  const pnName = (id) => { const s = id ? seatById(id) : null; return s ? String(seatName(s)).replace(PN_BAD, '').trim().slice(0, 24) : ''; };
+  const pnText = (x) => { const n = pnName(x.seat), u = x.kind === 'u'; return n ? n + (u ? ' 有急件,打開 AIB 看' : ' 要你決定,打開 AIB 看') : (u ? '有一件急件,打開 AIB 看' : '有一件要你決定,打開 AIB 看'); };
+  // 純函式(刀與測試直接叫):src = { d|u: { ready, count, items: [{ key, seat }] } };回要跳的 [{ kind, key, seat }],st 就地改
+  function pnPlan(st, src, now, hidden, granted) {
+    const out = [];
+    st.sent = st.sent.filter((t) => now - t < PN_WIN);
+    for (const k of ['d', 'u']) {
+      const v = src[k]; if (!v || !v.ready) continue;
+      const c = Math.max(0, Number(v.count) || 0), items = (v.items || []).filter((x) => x && x.key);
+      if (st.cnt[k] === undefined) { st.cnt[k] = c; for (const x of items) st.seen.add(k + ':' + x.key); continue; } // 第一次讀到 = 基準,不跳
+      // 有沒看過的 key 就跳,不看件數(aeb5c M1:一件結掉、同時進來一件,件數不變也要跳);
+      // 件數只用在退路:件數變多、這一頁列不全、又看不到哪件是新的 ⇒ 跳一則不帶席名的(每次變多一則;件數不變不會再跳)
+      const fresh = items.filter((x) => !st.seen.has(k + ':' + x.key));
+      if (!fresh.length && c > st.cnt[k] && items.length < c) fresh.push({ key: '#' + c, seat: '' });
+      for (const x of fresh) {
+        const key = k + ':' + x.key;
+        st.seen.add(key);
+        if (hidden && granted && st.sent.length < PN_MAX) { st.sent.push(now); out.push({ kind: k, key, seat: x.seat || '' }); }
+      }
+      st.cnt[k] = c;
+    }
+    return out;
+  }
+  function pnSrc() {
+    const G = evByCls(), P = (G[1] || []).concat((EVP[1] && EVP[1].cards) || []).filter((x) => !isPast(x));
+    const ib = S.inbox, U = ib ? (ib.rows || []).filter((m) => m && m.level === 'urgent' && !m.done_at && !m.superseded_by && m.id) : [];
+    return {
+      d: { ready: !!S.slotsDone, count: evCount(1, G), items: P.map((x) => ({ key: String(x.card || x.key || ''), seat: x.seat || '' })) },
+      u: { ready: !!ib, count: ib ? Number(ib.counts && ib.counts.urgent) | 0 : 0, items: U.map((m) => ({ key: String(m.id), seat: cinbId(m.from_seat) })) },
+    };
+  }
+  const pnPerm = () => { try { return typeof Notification !== 'undefined' ? Notification.permission : 'none'; } catch (e) { return 'none'; } };
+  function pnTick() {
+    const hidden = typeof document !== 'undefined' && !!document.hidden;
+    for (const x of pnPlan(pnSt, pnSrc(), Date.now(), hidden, pnPerm() === 'granted')) {
+      try { new Notification('AIB', { body: pnText(x), tag: 'aib-pn-' + x.key }); } catch (e) {}
+    }
+  }
+  // 背景分頁平常不重拉(tick 看 document.hidden);開了通知(granted)才放行,最多每 15 秒一次;擋下的那次排一個補拉,
+  // 不然串流的事件剛好落在 15 秒內就一直等到下一則事件。沒開通知 ⇒ 跟以前一樣,背景不拉
+  const PN_BG = 15000, pnBg = { at: 0, t: 0, n: 0 };
+  function pnBgOk(now = Date.now()) {
+    if (pnPerm() !== 'granted') return false;
+    const w = PN_BG - (now - pnBg.at);
+    if (w <= 0) { pnBg.at = now; return true; }
+    if (!pnBg.t) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);
+    return false;
+  }
+  // 9ad07 12-07(預覽 4 第 2 顆):背景只拉 slots(每次)與 inbox(隔一次 = 每 30 秒),30 秒內最多 3 個請求;
+  // 沒變的時候右欄頁不重讀(鍵看卡號集合)。分頁回到前面 visibilitychange ⇒ tick(true) 整條照跑
+  async function pnBgPull() {
+    if (!S.paired || !token()) return;
+    const withInbox = (pnBg.n++ % 2) === 0;
+    const [sl, ib] = await Promise.all([soft(get('/api/v1/slots')), withInbox ? soft(inboxGet('/api/v1/inbox?scope=all')) : Promise.resolve(undefined)]);
+    if (sl) { slotsTake(sl); S.slotsDone = true; }
+    if (ib !== undefined) inboxTake(ib);
+  }
+  const pnBtn = () => (pnPerm() === 'default' ? '<button type="button" class="k pnask" data-pnask="1" title="分頁在背景時,有事要你決定或有急件就跳系統通知(不帶內容)">開啟通知</button>' : '');
+  function pnAsk() {
+    try { const r = Notification.requestPermission(); if (r && r.then) r.then(() => render(), () => render()); } catch (e) {}
+  }
   function askBeep() {
     try {
       const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
@@ -6858,7 +6992,8 @@
           <div class="evpin"><span class="na">${S.card.pin ? (S.card.pinDemo ? '已選:' : '已掛到:') : '未對應專案項目'}</span>${S.card.pin ? `<a data-card="${esc(S.card.pin)}">${esc((S.tree && S.tree.get(S.card.pin) || {}).title || S.card.pin)}</a>${S.card.pinDemo ? '<span class="pvdemo" title="這版 AIB 還不能掛,只標在頁面上">示意</span>' : ''}` : ''}<button type="button" class="k" data-pinopen="1">${S.card.pin ? '換一項' : '掛到項目'}</button>${S.card.pin && !S.card.pinDemo ? '<button type="button" class="k" data-pinoff="1">拿掉</button>' : ''}${S.card.pinMsg ? `<span class="pinmsg ${S.card.pinBad ? 'bad' : ''}">${esc(S.card.pinMsg)}</span>` : ''}</div>
           ${S.card.pinOpen ? `<div class="pinbox"><input class="apq" data-pinq="1" placeholder="找專案項目(標題或卡號)" value="${esc(S.card.pinQ || '')}" maxlength="60"><div class="pinl">${pinList(S.card.pinQ)}</div></div>` : ''}</div>
         <div class="db">${evSec}</div><div class="df"><span></span><span>按 Esc 或點外面關閉</span></div></div>`;
-      if (html !== dlgHtml) { dlg.innerHTML = html; dlgHtml = html; dlg.dataset.id = ''; }
+      const evk = 'ev:' + String((ev && (ev.id || ev.card || ev.key || ev.at)) || ''); // aeb5c L3:換了別則事件就不沿用框
+      if (html !== dlgHtml) { if (imeHold(dlg)) { cardHeld = true; return; } fkSet(dlg, html, dlg.dataset.evk === evk ? fkTake(dlg) : null); dlgHtml = html; dlg.dataset.id = ''; dlg.dataset.evk = evk; } // fc7f9 12-07:核准卡(oaRepaint 每次推送都走這裡)組字中不重建、有焦點的框不換
       if (!dlg.open) dlg.showModal();
       if (ev && ev.oa) { oaTick(dlg); oaFit(dlg); }
       return;
@@ -6895,8 +7030,10 @@
       <div class="dsec"><span>底下的項目</span><span>${kids.length ? (n.children_total > kids.length ? kids.length + ' / ' + n.children_total : kids.length) + ' 項' : ''}</span></div>${chh}
       <div class="dsec">用了多久、花了多少</div>${S.card.loaded ? costHtml(S.card.use, kids) : '<div class="none">讀取中…</div>'}
       </div><div class="df"><span>資料時間:${S.card.at ? tfs(S.card.at, hhmm(S.card.at)) : '—'}${S.tree && S.tree.has(n.id) ? ' · 跟流程表同一份資料' : ''} <button type="button" class="rf ${S.card.spinUntil && Date.now() < S.card.spinUntil ? 'spin' : ''}" data-crf="1" title="重讀最新的資料">↻</button></span><span>按 Esc 或點外面關閉</span></div></div>`;
+    if (html !== dlgHtml && imeHold(dlg)) { cardHeld = true; return; } // fc7f9 12-07:組字中不重建卡片視窗(核准卡每次推送都會走到這裡);組字結束 imeWire 補畫 render → oaRepaint
     if (html !== dlgHtml) {
-      const sc = dlg.querySelector('.db'); const top = sc && dlg.dataset.id === n.id ? sc.scrollTop : 0; const fa = document.activeElement, cwF = fa && fa.dataset && fa.dataset.cwt ? { a: fa.selectionStart, b: fa.selectionEnd } : null; dlg.innerHTML = html; if (cwF) { const t = dlg.querySelector('[data-cwt]'); if (t) { t.focus(); t.setSelectionRange(cwF.a, cwF.b); } } dlgHtml = html; dlg.dataset.id = n.id; const nb = dlg.querySelector('.db'); if (nb) nb.scrollTop = top;
+      // 有焦點的框(記一筆、回答框)沿用原節點，不換、不重新 focus(打中文出英字，同 render)
+      const sc = dlg.querySelector('.db'); const top = sc && dlg.dataset.id === n.id ? sc.scrollTop : 0; const fa = document.activeElement, cwF = fa && fa.dataset && fa.dataset.cwt ? { a: fa.selectionStart, b: fa.selectionEnd } : null; const cKept = fkSet(dlg, html, dlg.dataset.id === n.id ? fkTake(dlg) : null); if (cwF && !cKept) { const t = dlg.querySelector('[data-cwt]'); if (t) { t.focus(); t.setSelectionRange(cwF.a, cwF.b); } } dlgHtml = html; dlg.dataset.id = n.id; delete dlg.dataset.evk; const nb = dlg.querySelector('.db'); if (nb) nb.scrollTop = top;
       requestAnimationFrame(() => tlFit(dlg));
       if (!S.card.still) { const c = S.card; setTimeout(() => { if (S.card === c) c.still = true; }, 50); }
       if (S.card.use && !S.card.drawn) { const c = S.card; setTimeout(() => { if (S.card === c) c.drawn = true; }, 50); }
@@ -7926,7 +8063,7 @@
     const pick = (L) => L.map((m) => ({ id: String(m.id || m.letter_id || ''), line: String(m.first_line || '').trim(), from: cinbId(m.sender || m.from_seat || ''), ok: m.dispatch === true, ask: m.asks_work })).filter((m) => m.id && (m.ask === true || m.ok || (m.ask === undefined && MOVE_DISP.test(m.line))));
     // 7ebca 5d6e3df0da:letters 多 asks_work(第一行寫著「派工:」,只是點名);信橋轉來的 dispatch 一律 false ⇒ 落「寫著派工、寄件權還沒核」
     if (r && Array.isArray(r.letters)) return { src: 'aibd', L: pick(r.letters) };
-    const ib = await soft(get('/api/v1/inbox?scope=all')).catch(() => null), R = ib && (ib.rows || ib.items);
+    const ib = await soft(inboxGet('/api/v1/inbox?scope=all')).catch(() => null), R = ib && (ib.rows || ib.items);
     if (!Array.isArray(R)) return { src: 'none', L: [] };
     const me = [id, seatName(seatById(id) || { seat_id: id })];
     return { src: 'inbox', L: pick(R.filter((m) => {
@@ -8650,6 +8787,63 @@
     const d = root && root.querySelector('.adlg'); if (!d) return;
     if (k) { d.scrollTop = k.top; const f = k.fk && d.querySelector(k.fk); if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } if (k.sel) try { f.setSelectionRange(k.sel[0], k.sel[1]); } catch (e) { /* 按鈕沒有選取 */ } } }
     const A = S.add; if (A && A.reveal) { const r = d.querySelector('.aprow.open') || d.querySelector('.apsubs'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' }); A.reveal = null; }
+  }
+  // fc7f9 12-07(Andy 13:1x「我向下拉，畫面會一直向上跳回」):render 每次整頁 innerHTML 重建,區內捲軸會歸 0、
+  // 把焦點還給輸入框的 focus() 也會把整頁捲回那個框 ⇒ 重畫前記下每個捲動區的位置、畫完還原;還焦點一律不捲動。
+  // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
+  // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
+  // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.updlg', '.db'];
+  const SC_SELF = ['.tl', '.adlg'];
+  function scKeep(root) {
+    const out = [];
+    if (!root || !root.querySelectorAll) return out;
+    for (const q of SC_KEEP) {
+      const xs = root.querySelectorAll(q);
+      for (let i = 0; i < xs.length; i++) { const x = xs[i]; if (x.scrollTop || x.scrollLeft) out.push([q, i, x.scrollTop, x.scrollLeft, xs.length]); }
+    }
+    return out;
+  }
+  function scRestore(root, k) {
+    if (!root || !root.querySelectorAll || !k) return;
+    for (const [q, i, t, l, n] of k) { const xs = root.querySelectorAll(q); if (xs.length !== n) continue; const x = xs[i]; if (x && !x.scrollTop && !x.scrollLeft) { x.scrollTop = t; x.scrollLeft = l; } } // aeb5c L1:同一類區的個數變了就不寫回(寧可歸 0,不套到別的區);重畫後已被別處捲過(送出後捲到最新等)就不蓋
+  }
+  function focusStay(x) { if (!x) return; try { x.focus({ preventScroll: true }); } catch (e) { x.focus(); } }
+  // fc7f9 12-07(Andy:Firefox + 嘸蝦米打快就出英字，放慢才正常;9ad07 13:5x):重畫時有焦點的輸入框不換節點。
+  // 輸入法手上還有沒選完的字時，框被換掉或重新 focus,Firefox 會把那幾個字母直接上字;imeHold 只擋得住 compositionstart 之後，
+  // 擋不住「按鍵已在輸入法、頁面還沒收到組字」那一瞬。改成:新畫面先在頁外排好，從 root 到那個框的每一層祖先都留著原節點
+  // (只換屬性),其他兄弟整批換新;框本身不離開頁面、不重新 focus、不設選取範圍，值與組字原封不動。
+  // 鍵 = 標籤 + id + 全部 data-*;新畫面找不到、找到兩個以上、或祖先那條路的層數 / 標籤對不上、
+  // 或新畫面要放的字跟框裡現有的字不同(送出後清空、按 @ 插名字、放回沒送出的信：程式改了草稿，要新框帶進來) ⇒ 照舊整塊換(後面 focusStay 補焦點)。
+  const FK_TYPES = /^(checkbox|radio|file|button|submit|reset|range|color|image|hidden)$/i;
+  function fkKey(x) { const a = [x.tagName, x.id || '']; for (const at of x.attributes) if (at.name.slice(0, 5) === 'data-') a.push(at.name + '=' + at.value); return a.join('|'); }
+  function fkTake(root) {
+    const x = typeof document !== 'undefined' ? document.activeElement : null;
+    if (!x || !root || !root.contains || x === root || !root.contains(x) || !/^(INPUT|TEXTAREA)$/.test(x.tagName) || FK_TYPES.test(x.type || '')) return null;
+    const k = fkKey(x); return k === x.tagName + '|' ? null : { x, k };
+  }
+  function fkSync(o, n, isBox) {
+    for (const at of [...o.attributes]) if (!n.hasAttribute(at.name) && !(isBox && at.name === 'value')) o.removeAttribute(at.name);
+    for (const at of [...n.attributes]) if (!(isBox && at.name === 'value') && o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
+    if (o.hasAttribute('data-sty')) applySty(o); // 留下的節點不是新加進頁面的，MutationObserver 不會幫它套
+  }
+  function fkSet(root, html, F) {
+    if (!F || !F.x.isConnected || !root.contains(F.x)) { root.innerHTML = html; return false; }
+    const tmp = document.createElement(root.tagName); tmp.innerHTML = html;
+    const hits = [...tmp.querySelectorAll(F.x.tagName)].filter((n) => fkKey(n) === F.k);
+    const up = (n, top) => { const p = []; for (let c = n; c && c !== top; c = c.parentElement) p.unshift(c); return p; };
+    const po = up(F.x, root), pn = hits.length === 1 ? up(hits[0], tmp) : null;
+    if (!pn || pn.length !== po.length || pn.some((n, i) => n.tagName !== po[i].tagName) || hits[0].value !== F.x.value) { root.innerHTML = html; return false; }
+    let op = root, np = tmp;
+    for (let i = 0; i < po.length; i++) {
+      const keep = po[i], nw = pn[i];
+      for (const c of [...op.childNodes]) if (c !== keep) c.remove(); // 留下這一層的祖先，其他拿掉(框沒離開頁面，焦點不動)
+      let before = true;
+      for (const c of [...np.childNodes]) { if (c === nw) { before = false; continue; } if (before) op.insertBefore(c, keep); else op.appendChild(c); }
+      fkSync(keep, nw, i === po.length - 1);
+      op = keep; np = nw;
+    }
+    return true;
   }
   // S1b 5:模式對照表(示意 cmpTable):每種模式能做什麼,選中那一欄整欄亮、表頭可以點來選
   const AP_PERMS = [['chat', '對話、叫別席'], ['code', '寫程式'], ['own', '讀寫自己資料夾的檔'], ['cmd', '跑名單內的指令'], ['persona', '寫回人格'], ['brain', '更新第二大腦'], ['any', '讀寫資料夾外的檔'], ['anycmd', '跑任何指令'], ['net', '自己連外網⁶'], ['push', '推送 / 開 PR'], ['host', '連主機']];
@@ -10391,16 +10585,16 @@
   // 卡片只寫「Ez2 主機 #代號」:位址 / 帳號 / 主機商 aibd 就不給,頁面也不畫;回的字再遮一次 IP。三個動作都唯讀。
   // 測試碼就是一張憑證(公開資料,沒有私鑰沒用),所以打到一半重畫可以填回;貼到私鑰則不送、立刻清掉。
   const EZ_W = {
-    'zh-TW': { siteKeyNeeded: '這台電腦還沒有能簽章的本人驗證金鑰，所以沒有跳 Hello、什麼都沒送出。請先按「啟用本人驗證」,完成後重開 AIB 再試', siteOwnerOff: '這台電腦的本人驗證現在用不了(金鑰檢查沒過),什麼都沒送出。請找維運', siteHelloLimit: 'Hello 次數已到上限(10 分鐘 3 次、1 小時 6 次),什麼都沒送出。{x}再按一次', siteHelloAt: '請在 {x} 之後', siteHelloBusy: '已經有一個 Hello 視窗在等你，先回應那個', aiEdit: '用 AI 改這個站', aiEditH: '用 AI 改這個站:在這台電腦開一個 AI 工作區,改好的程式一鍵推回這個站', nSites: '{x} 個網站', allRun: '全部運作中', nStop: '{x} 個已停止', pUnset: '尚未設定', pNameNone: '方案名稱尚未設定', pNow: '目前方案', pTiers: '方案', qLeft: '剩 {x}', add: '＋ 加入 Ez2 主機', paste: '把測試碼整段貼進來(換行、空白沒關係)', ok: '加入', cancel: '取消', host: 'Ez2 主機 #{x}', ro: '目前只能查看:三個動作都不會改任何東西', status: '整體狀態', ct_status: '容器狀態', disk: '用量', dUsed: '已用 {x}', dCap: '方案上限 {x}', dCapNone: '方案上限 尚未提供', dUnk: '有 {x} 台讀不到', ct: '容器代號', del: '從這台移除', delAsk: '從這台移除 {x}?只刪這台的紀錄,不會撤銷主機那邊。', delOk: '移除', expired: '測試碼已過期,要換一張新的', until: '有效到 {x}', alHead: 'Ez2 主機提醒', alExp: '授權快到期', alExpT: '{x}:這台電腦的授權還剩 {y} 天,請跟給你測試碼的人換一張新的', alUse: '磁碟快滿了', alUseT: '{x}:磁碟用了 {y}', alAck: '知道了', cpuCore: '{x} 核', stRun: '主機運作中', stStop: '主機已停止', stUnk: '主機狀態不明', atLeast: '至少 {x}', nUnread: '{x} 個站讀不到', tabSites: '網站', tabPlan: '方案', pSites: '網站數', pMem: '方案記憶體上限', pCpu: '方案 CPU 上限', pTerm: '方案到期日', pLife: '使用期限', pCard: '這台電腦的授權有效到', pCardEarly: '這台電腦的授權 {x} 天後要更新,方案本身不受影響', pNote: '價格、付款與續約請洽給你測試碼的人', left: '還剩 {x} 天', soon: '快到期了,請跟給你測試碼的人換一張新的', login: '免密登入', cache: '清快取', later: '即將開放', uDisk: '磁碟', uMem: '記憶體', uCpu: 'CPU', unread: '讀不到', loadSites: '讀取網站中…', noSites: '這台主機上還沒有網站', siteDelSoon: '永久刪除', siteRm: '永久刪除', siteRmNote: '永久刪除會把這個站整個拿掉，刪了就救不回來。', siteRmGoes: '會一起消失：網站內容、資料庫、封存檔、DNS 記錄；這個站用的外掛授權名額還回方案。', siteRmNow: '按下確認、通過 Hello / 指紋後立即執行，沒有等待期，也不能取消。', siteRmType: '請輸入完整網域 {x}，確認鈕才會亮', siteRmTypeNo: '輸入的網域和要刪除的站不同，沒有送出', siteRmConfirm: '確認永久刪除（需要本人確認）', siteRemoved: '已永久刪除 {x}', siteRmHalf: '沒有刪完：停在「{y}」這一步（操作編號：{x}）。這個站現在不能用、也還沒清乾淨，請找維運接手，不要再按一次。', siteRmFail: '沒有刪除：{x}', siteRmSilent: '沒有刪完：刪除程序沒有回報，不知道刪到哪裡（操作編號：{x}）。請找維運確認，不要再按一次。', siteRmNoStart: '沒有刪除：主機還沒開始做，站沒有被動到（操作編號：{x}）。請找維運。', siteAiOff: '站已停止，不能用 AI 改', siteAiOffS: '站已停止', rm: { forbidden: '這張卡片不能刪這個站（只有擁有者可以），什麼都沒刪。請用擁有者的電腦操作', not_archived: '這個站還沒封存，只有已封存的站能永久刪除。請先停機並封存', site_op_not_archived: '這個站還沒封存，只有已封存的站能永久刪除。請先停機並封存', unavailable: '主機現在還不能刪站，什麼都沒刪。請找維運', licences_not_given_back: '外掛授權名額沒能還回方案，所以停下、什麼都沒刪。請找維運', licences_unknown: '讀不到外掛授權的狀態，所以停下、什麼都沒刪。請找維運', no_record: '主機找不到這筆刪除紀錄，什麼都沒刪。請重新按一次永久刪除', bad_record: '主機上這筆刪除紀錄讀不懂，什麼都沒刪。請找維運', no_plan: '主機找不到這份刪除計畫，什麼都沒刪。請重新按一次永久刪除', bad_plan: '刪除計畫的內容不對，什麼都沒刪。請重新按一次永久刪除', plan_changed: '你確認之後主機或站有變動，什麼都沒刪。請重新按一次永久刪除', site_op_plan_changed: '你確認之後主機或站有變動，什麼都沒刪。請重新按一次永久刪除', not_consumed: '這份刪除計畫沒有被正確用掉，什麼都沒刪。請重新按一次永久刪除', plan_expired: '刪除計畫過期了，什麼都沒刪。請重新按一次永久刪除', site_op_plan_expired: '刪除計畫過期了，什麼都沒刪。請重新按一次永久刪除', no_table: '主機讀不到你的網站清單，什麼都沒刪。請找維運', state_changed: '你確認之後這個站的狀態變了（可能已被還原），什麼都沒刪。請重新整理再看', site_op_bad_target: '站碼不對，沒有送出。請重新整理再試', site_op_plan_unknown: '這份刪除計畫已失效（AIB 可能重開過），什麼都沒刪。請重新按一次永久刪除', site_op_plan_unreadable: '主機回的刪除計畫讀不懂，沒有跳 Hello、什麼都沒刪。請找維運', site_op_bad_signature: '本人簽章核對沒過，什麼都沒刪。請再按一次，還是這樣請找維運', site_op_needs_owner_key: '這台電腦還沒有能簽章的本人驗證金鑰，什麼都沒刪。請先按「啟用本人驗證」', site_op_unreadable: '主機回的結果讀不懂，不知道有沒有刪完。請不要再按，找維運確認', _: '主機回報沒有刪除成功（原因這頁還不認得）。請找維運確認這個站現在的狀態，不要重複按', remove_dns: '撤 DNS 記錄', remove_entry: '從網站清單拿掉', remove_destroy: '刪除網站內容與資料庫', remove_records: '刪除封存檔與紀錄', _step: '刪除途中' }, siteRefused: '主機沒有收這個動作：主機還沒開放開站 / 關站，或這個網域 / 站不在你的方案裡。沒有改任何東西。', siteRefusedKey: '按過 Hello 後才被拒，也可能是這台電腦的本人驗證金鑰沒有登記在這台主機上;請找維運登記，或改用已登記的電腦。', siteHelloNext: '接下來跳出的 Hello / 指紋，是要{x}', siteArchType: '請輸入網域 {x} 再按確認', siteArchTypeNo: '輸入的網域和要封存的站不同，沒有送出', fingerNote: '免密登入、清快取要按指紋,其他只能查看', siteN: '網站 {x}', more: '更多', raw: '原始內容', ro2: '只能查看:這裡的動作都不會改任何東西', addMore: '＋ 再加入一台 Ez2 主機', hint: '按「整體狀態」列出這台主機上的網站', meL: '這台電腦的識別碼', meH: '發測試碼的人會用它核對', copy: '複製', copied: '已複製', ft: '加入 Ez2 主機', pasteL: '測試碼', srvQuiet: '尚未完成設定', busyW: '處理中…', loading: '讀取中…', added: '已加入 {x}', removed: '已從這台移除 {x}', empty: '(沒有內容)', me: '這台電腦的識別碼(發測試碼的人用它核對):{x}', until2: '已發的測試碼最晚 {x} 失效', fpAdd: '加入 Ez2 主機', fpCan: '加入後', fpCanV: '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', fpWhich: '哪一台', fpCode: '內容', fpCodeV: '以系統確認視窗為準',
+    'zh-TW': { siteKeyNeeded: '這台電腦還沒有能簽章的本人驗證金鑰，所以沒有跳 Hello、什麼都沒送出。請先按「啟用本人驗證」,完成後重開 AIB 再試', siteOwnerOff: '這台電腦的本人驗證現在用不了(金鑰檢查沒過),什麼都沒送出。請找維運', siteHelloLimit: 'Hello 次數已到上限(10 分鐘 3 次、1 小時 6 次),什麼都沒送出。{x}再按一次', siteHelloAt: '請在 {x} 之後', siteHelloBusy: '已經有一個 Hello 視窗在等你，先回應那個', aiEdit: '用 AI 改這個站', aiEditH: '用 AI 改這個站:在這台電腦開一個 AI 工作區,改好的程式一鍵推回這個站', nSites: '{x} 個網站', allRun: '全部運作中', nStop: '{x} 個已停止', pUnset: '尚未設定', pNameNone: '方案名稱尚未設定', pNow: '目前方案', pTiers: '方案', qLeft: '剩 {x}', add: '＋ 加入 Ez2 主機', paste: '把測試碼整段貼進來(換行、空白沒關係)', ok: '加入', cancel: '取消', host: 'Ez2 主機 #{x}', ro: '目前只能查看:三個動作都不會改任何東西', status: '整體狀態', ct_status: '容器狀態', disk: '用量', dUsed: '已用 {x}', dCap: '方案上限 {x}', dCapNone: '方案上限 尚未提供', dUnk: '有 {x} 台讀不到', ct: '容器代號', del: '從這台移除', delAsk: '從這台移除 {x}?只刪這台的紀錄,不會撤銷主機那邊。', delOk: '移除', expired: '測試碼已過期,要換一張新的', until: '有效到 {x}', alHead: 'Ez2 主機提醒', alExp: '授權快到期', alExpT: '{x}:這台電腦的授權還剩 {y} 天,請跟給你測試碼的人換一張新的', alUse: '磁碟快滿了', alUseT: '{x}:磁碟用了 {y}', alAck: '知道了', cpuCore: '{x} 核', stRun: '主機運作中', stStop: '主機已停止', stUnk: '主機狀態不明', atLeast: '至少 {x}', nUnread: '{x} 個站讀不到', tabSites: '網站', tabPlan: '方案', pSites: '網站數', pMem: '方案記憶體上限', pCpu: '方案 CPU 上限', pTerm: '方案到期日', pLife: '使用期限', pCard: '這台電腦的授權有效到', pCardEarly: '這台電腦的授權 {x} 天後要更新,方案本身不受影響', pNote: '價格、付款與續約請洽給你測試碼的人', left: '還剩 {x} 天', soon: '快到期了,請跟給你測試碼的人換一張新的', login: '免密登入', cache: '清快取', later: '即將開放', uDisk: '磁碟', uMem: '記憶體', uCpu: 'CPU', unread: '讀不到', loadSites: '讀取網站中…', noSites: '這台主機上還沒有網站', siteDelSoon: '永久刪除', siteRm: '永久刪除', siteRmNote: '永久刪除會把這個站整個拿掉，刪了就救不回來。', siteRmGoes: '會一起消失：網站內容、資料庫、封存檔、DNS 記錄；這個站用的外掛授權名額還回方案。', siteRmNow: '按下確認、通過 Hello / 指紋後立即執行，沒有等待期，也不能取消。', siteRmType: '請輸入完整網域 {x}，確認鈕才會亮', siteRmTypeNo: '輸入的網域和要刪除的站不同，沒有送出', siteRmConfirm: '確認永久刪除（需要本人確認）', siteRemoved: '已永久刪除 {x}', siteRmHalf: '沒有刪完：停在「{y}」這一步（操作編號：{x}）。這個站現在不能用、也還沒清乾淨，請找維運接手，不要再按一次。', siteRmFail: '沒有刪除：{x}', siteRmSilent: '沒有刪完：刪除程序沒有回報，不知道刪到哪裡（操作編號：{x}）。請找維運確認，不要再按一次。', siteRmNoStart: '沒有刪除：主機還沒開始做，站沒有被動到（操作編號：{x}）。請找維運。', siteAiOff: '站已停止，不能用 AI 改', siteAiOffS: '站已停止', rm: { forbidden: '這張卡片不能刪這個站（只有擁有者可以），什麼都沒刪。請用擁有者的電腦操作', not_archived: '這個站還沒封存，只有已封存的站能永久刪除。請先停機並封存', site_op_not_archived: '這個站還沒封存，只有已封存的站能永久刪除。請先停機並封存', unavailable: '主機現在還不能刪站，什麼都沒刪。請找維運', licences_not_given_back: '外掛授權名額沒能還回方案，所以停下、什麼都沒刪。請找維運', licences_unknown: '讀不到外掛授權的狀態，所以停下、什麼都沒刪。請找維運', no_record: '主機找不到這筆刪除紀錄，什麼都沒刪。請重新按一次永久刪除', bad_record: '主機上這筆刪除紀錄讀不懂，什麼都沒刪。請找維運', no_plan: '主機找不到這份刪除計畫，什麼都沒刪。請重新按一次永久刪除', bad_plan: '刪除計畫的內容不對，什麼都沒刪。請重新按一次永久刪除', plan_changed: '你確認之後主機或站有變動，什麼都沒刪。請重新按一次永久刪除', site_op_plan_changed: '你確認之後主機或站有變動，什麼都沒刪。請重新按一次永久刪除', not_consumed: '這份刪除計畫沒有被正確用掉，什麼都沒刪。請重新按一次永久刪除', plan_expired: '刪除計畫過期了，什麼都沒刪。請重新按一次永久刪除', site_op_plan_expired: '刪除計畫過期了，什麼都沒刪。請重新按一次永久刪除', no_table: '主機讀不到你的網站清單，什麼都沒刪。請找維運', state_changed: '你確認之後這個站的狀態變了（可能已被還原），什麼都沒刪。請重新整理再看', site_op_bad_target: '站碼不對，沒有送出。請重新整理再試', site_op_plan_unknown: '這份刪除計畫已失效（AIB 可能重開過），什麼都沒刪。請重新按一次永久刪除', site_op_plan_unreadable: '主機回的刪除計畫讀不懂，沒有跳 Hello、什麼都沒刪。請找維運', site_op_bad_signature: '本人簽章核對沒過，什麼都沒刪。請再按一次，還是這樣請找維運', site_op_needs_owner_key: '這台電腦還沒有能簽章的本人驗證金鑰，什麼都沒刪。請先按「啟用本人驗證」', site_op_unreadable: '主機回的結果讀不懂，不知道有沒有刪完。請不要再按，找維運確認', _: '主機回報沒有刪除成功（原因這頁還不認得）。請找維運確認這個站現在的狀態，不要重複按', remove_dns: '撤 DNS 記錄', remove_entry: '從網站清單拿掉', remove_destroy: '刪除網站內容與資料庫', remove_records: '刪除封存檔與紀錄', _step: '刪除途中' }, siteRefused: '主機沒有收這個動作：主機還沒開放開站 / 關站，或這個網域 / 站不在你的方案裡。沒有改任何東西。', siteRefusedKey: '按過 Hello 後才被拒，也可能是這台電腦的本人驗證金鑰沒有登記在這台主機上;請找維運登記，或改用已登記的電腦。', siteHelloNext: '接下來跳出的 Hello / 指紋，是要{x}', siteArchType: '請輸入網域 {x} 再按確認', siteArchTypeNo: '輸入的網域和要封存的站不同，沒有送出', fingerNote: '免密登入、清快取要按指紋,其他只能查看', siteN: '網站 {x}', more: '更多', planNone: '未命名方案', planLoading: '方案(讀取中)', codeUse: '授權碼 #{x}(到 {y},使用中)', codeOther: '另有較早到期的授權碼 #{x}(到 {y})', codeDel: '移除', raw: '原始內容', ro2: '只能查看:這裡的動作都不會改任何東西', addMore: '＋ 再加入一台 Ez2 主機', hint: '按「整體狀態」列出這台主機上的網站', meL: '這台電腦的識別碼', meH: '發測試碼的人會用它核對', copy: '複製', copied: '已複製', ft: '加入 Ez2 主機', pasteL: '測試碼', srvQuiet: '尚未完成設定', busyW: '處理中…', loading: '讀取中…', added: '已加入 {x}', removed: '已從這台移除 {x}', empty: '(沒有內容)', me: '這台電腦的識別碼(發測試碼的人用它核對):{x}', until2: '已發的測試碼最晚 {x} 失效', fpAdd: '加入 Ez2 主機', fpCan: '加入後', fpCanV: '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', fpWhich: '哪一台', fpCode: '內容', fpCodeV: '以系統確認視窗為準',
       siteAdd: '＋ 新增網站', siteDom: '主網域', siteDomPh: '網域 / 子網域', sitePlan: '規劃開站', siteConfirm: '確認新增網站（需要本人確認）', siteArch: '停機並封存', siteArchNote: '停機並封存會停止網站服務，但保留容器與資料，封存期內可由維運簽核還原（不會銷毀容器）。', siteArchRet: '封存期限：{x} 天', siteArchStep1: '下一步：確認停機並封存', siteArchStep2: '再次確認：這會停止網站對外服務；封存後可由維運簽核還原（不會銷毀容器）。', siteArchConfirm: '確認停機並封存（需要本人確認）', siteReplan: '重新規劃', siteQueued: '已排入佇列…', siteRunning: '執行中…', siteCreated: '已新增網站 {x}', siteCreatedWaitDns: '站已建好，還沒上線：等你把 DNS 指過來', siteArchived: '已停機並封存 {x}', siteUntil: '保留至 {x}', siteRecov: '需要維運確認（操作編號：{x}），請聯絡維運', siteUnread: '這個站的資料讀不出來，請找維運{x}', siteExp: '計畫有效至 {x}', sitePreset: '開站預設', siteDns: 'DNS 影響', siteStop: '停機影響', siteCode: '站碼', siteDnsTodo: '請到你的網域商，把 {x} 的 A 記錄指到 {y}；生效後按「檢查 DNS」，指到了網站才會上線', siteDnsCheck: '檢查 DNS', siteDnsOk: '{x}：已指到', siteDnsNo: '{x}：還沒指到', siteLive: '網站已上線', siteWaitDns: '等 DNS', siteDnsTxt: '再加一筆 TXT 記錄：名稱 {x}，值 {y}', siteDnsNotYet: 'DNS 還沒指過來；明天起可改用 Cloudflare 權杖自動設定', siteWwwAsk: '這是根網域，開站時要同時設定 www.{x} 嗎？', siteWwwBoth: '同時使用 www.{x}', siteWwwBothH: '主網址為 {x}，www.{x} 會自動轉址到 {x}', siteWwwOnly: '只用 {x}', siteWwwOnlyH: '主網址為 {x}，不啟用 www.{x}', siteWwwBack: '返回修改', siteWwwGo: '確認並規劃開站', siteWwwPending: '目前主機尚未開放此選項，送出後仍會先依主機預設規劃（主機開放後才生效）', siteCopyA: '複製 A 記錄 IP', siteCopyTxtN: '複製 TXT 名稱', siteCopyTxtV: '複製 TXT 值', siteCopyFail: '複製沒成功，請手動選取複製', siteDnsAOk: 'A 記錄：已指到', siteDnsANo: 'A 記錄：還沒指到', siteDnsTxtOk: 'TXT 驗證：已通過', siteDnsTxtNo: 'TXT 驗證：還沒讀到', siteDnsWhyMissing: '還沒看到 TXT 記錄', siteDnsWhyWrong: 'TXT 值不對，請整段重貼', siteDnsWhyOne: '只有一部分的 DNS 看到，通常再等幾分鐘', siteDnsWhyErr: 'DNS 查詢失敗，等一下再試', siteDnsProxy: 'A 記錄看起來經過代理，按「上線」時主機會從外面實際連一次確認', siteGolive: '上線（需要本人確認）', siteGoliveS: '上線', siteGoliveRun: '上線中（申請憑證約 1–2 分）', okNone: '這台電腦還沒有本人驗證金鑰；開站、封存要先啟用', okInit: '啟用本人驗證', okOn: '本人驗證已啟用', okFp: '金鑰指紋 {x}', okHw: '金鑰存在這台電腦的安全晶片裡', okBusy: '會跳兩次 Windows Hello：第一次是本人確認、第二次是建立金鑰，兩次都用同一組 PIN / 指紋…', okBad: '這台電腦的本人驗證金鑰打不開（可能是舊版建的）；按「重建本人驗證」換一把新的，舊的會留著不刪', okRebuild: '重建本人驗證',
       e: { ez2_code_shape: '這不是完整的測試碼,整段重新複製再貼一次', private_key: '你貼的是私鑰,沒有送出、已清掉。請貼測試碼', ez2_code_not_this_machine: '這張測試碼不是發給這台電腦的', ez2_code_principal: '這張測試碼的內容不對,請跟給你的人換一張', ez2_code_expired: '測試碼已過期,要換一張新的', ez2_code_known: '這張測試碼已經加過了', owner_check_not_approved: '你沒有按下確認,什麼都沒做', owner_check_unavailable: '這台現在沒辦法確認是你本人', ez2_host_unknown: '找不到這台(可能已經拿掉了)', ez2_action: '這個動作或容器代號不對', ez2_no_endpoint: '這台電腦還沒準備好連 Ez2 主機,請跟給你測試碼的人說', ez2_refused: '主機不允許這個動作', golive_not_ready: '上線還沒開放，站維持等 DNS 的樣子、沒有被動到。請找維運', ez2_too_fast: '稍等一下', ez2_unreachable: '現在連不到那台主機,等一下再試', ez2_timeout: '那台主機太久沒回應,等一下再試', ez2_answer_too_long: '主機回的清單超過 AIB 能讀的上限，沒有顯示不完整的清單；請回報給我們', ez2_body: '送出的內容不對,關掉重新試一次', forbidden: '這張卡片沒有權限執行這個動作', invalid_domain: '網域格式不對,請輸入有效的主網域', quota_exceeded: '已達方案網站數量上限', plan_expired: '計畫已過期,請重新規劃並再次確認', plan_changed: '主機或計畫內容已變動,請重新規劃並再次確認', already_used: '這筆計畫已經使用過了', gate_unreachable: '目前連不上主機入口,等一下再試', archive_unverified: '封存結果尚未驗證通過,請聯絡維運確認', provisioning_incomplete: '開站尚未完成寫入,請聯絡維運確認', domain_ip_literal: '請輸入網域，不要輸入 IP 位址', domain_platform_zone: '這個網域不能用來開站，請用你自己的網域', domain_public_suffix: '這是公共網域後綴，請輸入你自己的網域', custom_domain_off: '這個方案還沒開放自有網域', dns_txt_not_ready: '驗證記錄還沒生效，稍後按「檢查 DNS」再試', dns_not_reaching: '網域還沒指到我們', cert_failed: '安全憑證還沒發下來，請稍後再試', cert_backoff: '安全憑證暫時冷卻中，請稍後再試', health_failed: '網站上線檢查沒通過，請聯絡我們', platform_not_shielded: '主機設定還沒準備好，請聯絡我們', domain_taken: '這個網域已經登記給別的網站', dns_name_taken: '這個網域已有網站或轉址，要換掉請聯絡我們', owner_key_exists: '這台電腦已經有本人驗證金鑰了', owner_key_not_desktop: '要在這台電腦的桌面上打開這個頁面才能啟用', pair_key_weak: '建出來的金鑰不需要本人就能用，已停下；請再按一次，還是這樣請聯絡我們', owner_key_mac_use_install: 'Mac 的本人驗證金鑰在安裝 AIB 時建立；請重新安裝 AIB', owner_key_rate_limited: '失敗太多次了，請 10 分鐘後再試', owner_key_unusable: '這台電腦的本人驗證金鑰打不開，請按「重建本人驗證」', fail: '沒有成功' } },
-    en: { siteKeyNeeded: 'This computer has no owner check key that can sign yet, so no Hello came up and nothing was sent. First press "Turn on owner check", then restart AIB and try again', siteOwnerOff: 'The owner check on this computer cannot be used now (the key check did not pass); nothing was sent. Please contact support', siteHelloLimit: 'Hello limit reached (3 in 10 minutes, 6 an hour); nothing was sent. {x}press again', siteHelloAt: 'After {x}, ', siteHelloBusy: 'A Hello window is already waiting for you; answer that one first', aiEdit: 'Edit this site with AI', aiEditH: 'Edit this site with AI: opens an AI workspace on this computer; changed code goes back to this site in one step', nSites: '{x} sites', allRun: 'all running', nStop: '{x} stopped', pUnset: 'Not set yet', pNameNone: 'Plan name not set yet', pNow: 'Current plan', pTiers: 'Plans', qLeft: '{x} left', add: '+ Add an Ez2 host', paste: 'Paste the whole test code (line breaks and spaces are fine)', ok: 'Add', cancel: 'Cancel', host: 'Ez2 host #{x}', ro: 'View only for now: none of the three actions changes anything', status: 'Overall status', ct_status: 'Container status', disk: 'Usage', dUsed: 'Used {x}', dCap: 'Plan limit {x}', dCapNone: 'Plan limit not provided yet', dUnk: '{x} host(s) could not be read', ct: 'Container code', del: 'Remove from this computer', delAsk: 'Remove {x} from this computer? Only this computer forgets it; nothing is revoked on the host.', delOk: 'Remove', expired: 'The test code has expired; a new one is needed', until: 'Valid until {x}', alHead: 'Ez2 host alerts', alExp: 'Access expiring', alExpT: '{x}: this computer’s access has {y} day(s) left; ask whoever gave you the test code for a new one', alUse: 'Disk nearly full', alUseT: '{x}: disk {y} used', alAck: 'Got it', cpuCore: '{x} cores', stRun: 'Host running', stStop: 'Host stopped', stUnk: 'Host status unknown', atLeast: 'at least {x}', nUnread: '{x} site(s) could not be read', tabSites: 'Sites', tabPlan: 'Plan', pSites: 'Sites', pMem: 'Plan memory limit', pCpu: 'Plan CPU limit', pTerm: 'Plan end date', pLife: 'Validity', pCard: 'This computer’s access valid until', pCardEarly: 'This computer’s access needs renewing in {x} days; the plan itself is not affected', pNote: 'For prices, payment and renewal, ask whoever gave you the test code', left: '{x} days left', soon: 'Expiring soon; ask whoever gave you the test code for a new one', login: 'Passwordless sign-in', cache: 'Clear cache', later: 'Coming soon', uDisk: 'Disk', uMem: 'Memory', uCpu: 'CPU', unread: 'could not be read', loadSites: 'Loading sites…', noSites: 'No sites on this host yet', siteDelSoon: 'Delete permanently', siteRm: 'Delete permanently', siteRmNote: 'Deleting permanently removes this whole site; it cannot be brought back.', siteRmGoes: 'All of this goes: website content, database, archive files, DNS records; the plugin licence seats this site used go back to the plan.', siteRmNow: 'It runs as soon as you confirm with Hello / fingerprint: there is no waiting period and it cannot be cancelled.', siteRmType: 'Type the full domain {x} to turn on the confirm button', siteRmTypeNo: 'The domain typed is not the site being deleted; nothing was sent', siteRmConfirm: 'Confirm permanent delete (verification required)', siteRemoved: 'Permanently deleted {x}', siteRmHalf: 'Not fully deleted: it stopped at "{y}" (operation ID: {x}). The site cannot be used and is not cleaned up; contact operations to finish it. Do not press again.', siteRmFail: 'Not deleted: {x}', siteRmSilent: 'Not fully deleted: the delete stopped reporting, so it is not known how far it got (operation ID: {x}). Ask operations to check; do not press again.', siteRmNoStart: 'Not deleted: the host never started, so the site was not touched (operation ID: {x}). Contact operations.', siteAiOff: 'The site is stopped, so it cannot be edited with AI', siteAiOffS: 'Site stopped', rm: { forbidden: 'This host card cannot delete this site (owners only); nothing was deleted. Use the owner\'s computer', not_archived: 'This site is not archived; only archived sites can be deleted permanently. Stop and archive it first', site_op_not_archived: 'This site is not archived; only archived sites can be deleted permanently. Stop and archive it first', unavailable: 'The host cannot delete sites yet; nothing was deleted. Contact operations', licences_not_given_back: 'The plugin licence seats could not be given back, so it stopped and nothing was deleted. Contact operations', licences_unknown: 'The plugin licence state could not be read, so it stopped and nothing was deleted. Contact operations', no_record: 'The host has no record of this delete; nothing was deleted. Press Delete permanently again', bad_record: 'The host cannot read this delete\'s record; nothing was deleted. Contact operations', no_plan: 'The host cannot find this delete plan; nothing was deleted. Press Delete permanently again', bad_plan: 'The delete plan is not valid; nothing was deleted. Press Delete permanently again', plan_changed: 'The host or site changed after you confirmed; nothing was deleted. Press Delete permanently again', site_op_plan_changed: 'The host or site changed after you confirmed; nothing was deleted. Press Delete permanently again', not_consumed: 'The delete plan was not used up properly; nothing was deleted. Press Delete permanently again', plan_expired: 'The delete plan expired; nothing was deleted. Press Delete permanently again', site_op_plan_expired: 'The delete plan expired; nothing was deleted. Press Delete permanently again', no_table: 'The host cannot read your site list; nothing was deleted. Contact operations', state_changed: 'The site changed after you confirmed (it may have been restored); nothing was deleted. Reload and look again', site_op_bad_target: 'The site code is not valid; nothing was sent. Reload and try again', site_op_plan_unknown: 'This delete plan is no longer valid (AIB may have restarted); nothing was deleted. Press Delete permanently again', site_op_plan_unreadable: 'The host\'s delete plan could not be read; no Hello was shown and nothing was deleted. Contact operations', site_op_bad_signature: 'The owner signature did not check out; nothing was deleted. Press again, and contact operations if it happens again', site_op_needs_owner_key: 'This computer has no owner check key that can sign yet; nothing was deleted. Press "Turn on owner check" first', site_op_unreadable: 'The host\'s answer could not be read, so it is unknown whether the delete finished. Do not press again; ask operations to check', _: 'The host reports the delete did not succeed (for a reason this page does not know yet). Ask operations to check the site\'s state; do not press again', remove_dns: 'remove DNS records', remove_entry: 'take it off the site list', remove_destroy: 'delete website content and database', remove_records: 'delete archive files and records', _step: 'mid-delete' }, siteRefused: 'The host did not take this: opening / closing sites is not enabled on the host yet, or this domain / site is not in your plan. Nothing was changed.', siteRefusedKey: 'Refused after Hello: the owner check key of this computer may not be registered on this host. Ask support to register it, or use a computer that is registered.', siteHelloNext: 'The next Hello / fingerprint prompt is for: {x}', siteArchType: 'Type the domain {x} to confirm', siteArchTypeNo: 'The domain typed is not the site being archived; nothing was sent', fingerNote: 'Passwordless sign-in and clearing cache need your fingerprint; everything else is view only', siteN: 'Site {x}', more: 'More', raw: 'Raw output', ro2: 'View only: nothing here changes anything', addMore: '+ Add another Ez2 host', hint: 'Press “Overall status” to list the sites on this host', meL: 'Identifier of this computer', meH: 'Whoever issues the test code checks it', copy: 'Copy', copied: 'Copied', ft: 'Add an Ez2 host', pasteL: 'Test code', srvQuiet: 'Setup not finished', busyW: 'Working…', loading: 'Loading…', added: 'Added {x}', removed: 'Removed {x} from this computer', empty: '(nothing returned)', me: 'Identifier of this computer (whoever issues the code checks it): {x}', until2: 'The issued test code stops working by {x}', fpAdd: 'Add an Ez2 host', fpCan: 'After this', fpCanV: 'AIB on this computer can view that host: status, containers and usage (read only)', fpWhich: 'Which', fpCode: 'Details', fpCodeV: 'The system confirmation window is the reference',
+    en: { siteKeyNeeded: 'This computer has no owner check key that can sign yet, so no Hello came up and nothing was sent. First press "Turn on owner check", then restart AIB and try again', siteOwnerOff: 'The owner check on this computer cannot be used now (the key check did not pass); nothing was sent. Please contact support', siteHelloLimit: 'Hello limit reached (3 in 10 minutes, 6 an hour); nothing was sent. {x}press again', siteHelloAt: 'After {x}, ', siteHelloBusy: 'A Hello window is already waiting for you; answer that one first', aiEdit: 'Edit this site with AI', aiEditH: 'Edit this site with AI: opens an AI workspace on this computer; changed code goes back to this site in one step', nSites: '{x} sites', allRun: 'all running', nStop: '{x} stopped', pUnset: 'Not set yet', pNameNone: 'Plan name not set yet', pNow: 'Current plan', pTiers: 'Plans', qLeft: '{x} left', add: '+ Add an Ez2 host', paste: 'Paste the whole test code (line breaks and spaces are fine)', ok: 'Add', cancel: 'Cancel', host: 'Ez2 host #{x}', ro: 'View only for now: none of the three actions changes anything', status: 'Overall status', ct_status: 'Container status', disk: 'Usage', dUsed: 'Used {x}', dCap: 'Plan limit {x}', dCapNone: 'Plan limit not provided yet', dUnk: '{x} host(s) could not be read', ct: 'Container code', del: 'Remove from this computer', delAsk: 'Remove {x} from this computer? Only this computer forgets it; nothing is revoked on the host.', delOk: 'Remove', expired: 'The test code has expired; a new one is needed', until: 'Valid until {x}', alHead: 'Ez2 host alerts', alExp: 'Access expiring', alExpT: '{x}: this computer’s access has {y} day(s) left; ask whoever gave you the test code for a new one', alUse: 'Disk nearly full', alUseT: '{x}: disk {y} used', alAck: 'Got it', cpuCore: '{x} cores', stRun: 'Host running', stStop: 'Host stopped', stUnk: 'Host status unknown', atLeast: 'at least {x}', nUnread: '{x} site(s) could not be read', tabSites: 'Sites', tabPlan: 'Plan', pSites: 'Sites', pMem: 'Plan memory limit', pCpu: 'Plan CPU limit', pTerm: 'Plan end date', pLife: 'Validity', pCard: 'This computer’s access valid until', pCardEarly: 'This computer’s access needs renewing in {x} days; the plan itself is not affected', pNote: 'For prices, payment and renewal, ask whoever gave you the test code', left: '{x} days left', soon: 'Expiring soon; ask whoever gave you the test code for a new one', login: 'Passwordless sign-in', cache: 'Clear cache', later: 'Coming soon', uDisk: 'Disk', uMem: 'Memory', uCpu: 'CPU', unread: 'could not be read', loadSites: 'Loading sites…', noSites: 'No sites on this host yet', siteDelSoon: 'Delete permanently', siteRm: 'Delete permanently', siteRmNote: 'Deleting permanently removes this whole site; it cannot be brought back.', siteRmGoes: 'All of this goes: website content, database, archive files, DNS records; the plugin licence seats this site used go back to the plan.', siteRmNow: 'It runs as soon as you confirm with Hello / fingerprint: there is no waiting period and it cannot be cancelled.', siteRmType: 'Type the full domain {x} to turn on the confirm button', siteRmTypeNo: 'The domain typed is not the site being deleted; nothing was sent', siteRmConfirm: 'Confirm permanent delete (verification required)', siteRemoved: 'Permanently deleted {x}', siteRmHalf: 'Not fully deleted: it stopped at "{y}" (operation ID: {x}). The site cannot be used and is not cleaned up; contact operations to finish it. Do not press again.', siteRmFail: 'Not deleted: {x}', siteRmSilent: 'Not fully deleted: the delete stopped reporting, so it is not known how far it got (operation ID: {x}). Ask operations to check; do not press again.', siteRmNoStart: 'Not deleted: the host never started, so the site was not touched (operation ID: {x}). Contact operations.', siteAiOff: 'The site is stopped, so it cannot be edited with AI', siteAiOffS: 'Site stopped', rm: { forbidden: 'This host card cannot delete this site (owners only); nothing was deleted. Use the owner\'s computer', not_archived: 'This site is not archived; only archived sites can be deleted permanently. Stop and archive it first', site_op_not_archived: 'This site is not archived; only archived sites can be deleted permanently. Stop and archive it first', unavailable: 'The host cannot delete sites yet; nothing was deleted. Contact operations', licences_not_given_back: 'The plugin licence seats could not be given back, so it stopped and nothing was deleted. Contact operations', licences_unknown: 'The plugin licence state could not be read, so it stopped and nothing was deleted. Contact operations', no_record: 'The host has no record of this delete; nothing was deleted. Press Delete permanently again', bad_record: 'The host cannot read this delete\'s record; nothing was deleted. Contact operations', no_plan: 'The host cannot find this delete plan; nothing was deleted. Press Delete permanently again', bad_plan: 'The delete plan is not valid; nothing was deleted. Press Delete permanently again', plan_changed: 'The host or site changed after you confirmed; nothing was deleted. Press Delete permanently again', site_op_plan_changed: 'The host or site changed after you confirmed; nothing was deleted. Press Delete permanently again', not_consumed: 'The delete plan was not used up properly; nothing was deleted. Press Delete permanently again', plan_expired: 'The delete plan expired; nothing was deleted. Press Delete permanently again', site_op_plan_expired: 'The delete plan expired; nothing was deleted. Press Delete permanently again', no_table: 'The host cannot read your site list; nothing was deleted. Contact operations', state_changed: 'The site changed after you confirmed (it may have been restored); nothing was deleted. Reload and look again', site_op_bad_target: 'The site code is not valid; nothing was sent. Reload and try again', site_op_plan_unknown: 'This delete plan is no longer valid (AIB may have restarted); nothing was deleted. Press Delete permanently again', site_op_plan_unreadable: 'The host\'s delete plan could not be read; no Hello was shown and nothing was deleted. Contact operations', site_op_bad_signature: 'The owner signature did not check out; nothing was deleted. Press again, and contact operations if it happens again', site_op_needs_owner_key: 'This computer has no owner check key that can sign yet; nothing was deleted. Press "Turn on owner check" first', site_op_unreadable: 'The host\'s answer could not be read, so it is unknown whether the delete finished. Do not press again; ask operations to check', _: 'The host reports the delete did not succeed (for a reason this page does not know yet). Ask operations to check the site\'s state; do not press again', remove_dns: 'remove DNS records', remove_entry: 'take it off the site list', remove_destroy: 'delete website content and database', remove_records: 'delete archive files and records', _step: 'mid-delete' }, siteRefused: 'The host did not take this: opening / closing sites is not enabled on the host yet, or this domain / site is not in your plan. Nothing was changed.', siteRefusedKey: 'Refused after Hello: the owner check key of this computer may not be registered on this host. Ask support to register it, or use a computer that is registered.', siteHelloNext: 'The next Hello / fingerprint prompt is for: {x}', siteArchType: 'Type the domain {x} to confirm', siteArchTypeNo: 'The domain typed is not the site being archived; nothing was sent', fingerNote: 'Passwordless sign-in and clearing cache need your fingerprint; everything else is view only', siteN: 'Site {x}', more: 'More', planNone: 'Unnamed plan', planLoading: 'Plan (loading)', codeUse: 'Access code #{x} (until {y}, in use)', codeOther: 'Also an earlier code #{x} (until {y})', codeDel: 'Remove', raw: 'Raw output', ro2: 'View only: nothing here changes anything', addMore: '+ Add another Ez2 host', hint: 'Press “Overall status” to list the sites on this host', meL: 'Identifier of this computer', meH: 'Whoever issues the test code checks it', copy: 'Copy', copied: 'Copied', ft: 'Add an Ez2 host', pasteL: 'Test code', srvQuiet: 'Setup not finished', busyW: 'Working…', loading: 'Loading…', added: 'Added {x}', removed: 'Removed {x} from this computer', empty: '(nothing returned)', me: 'Identifier of this computer (whoever issues the code checks it): {x}', until2: 'The issued test code stops working by {x}', fpAdd: 'Add an Ez2 host', fpCan: 'After this', fpCanV: 'AIB on this computer can view that host: status, containers and usage (read only)', fpWhich: 'Which', fpCode: 'Details', fpCodeV: 'The system confirmation window is the reference',
       siteAdd: '+ Add site', siteDom: 'Domain', siteDomPh: 'Domain / subdomain', sitePlan: 'Plan site', siteConfirm: 'Confirm add site (verification required)', siteArch: 'Stop & archive', siteArchNote: 'Stopping and archiving stops the website but keeps the container and data; operations can restore it during retention (the container is not destroyed).', siteArchRet: 'Retention: {x} days', siteArchStep1: 'Next: confirm stop & archive', siteArchStep2: 'Confirm again: this stops the website; it remains archived and restorable by operations.', siteArchConfirm: 'Confirm stop & archive (verification required)', siteReplan: 'Plan again', siteQueued: 'Queued…', siteRunning: 'Running…', siteCreated: 'Added site {x}', siteCreatedWaitDns: 'Site created, not live yet: waiting for your DNS to point here', siteArchived: 'Stopped & archived {x}', siteUntil: 'Retained until {x}', siteRecov: 'Needs operations recovery (operation ID: {x}); contact operations', siteUnread: 'This site\'s details cannot be read; ask operations{x}', siteExp: 'Plan valid until {x}', sitePreset: 'Preset', siteDns: 'DNS impact', siteStop: 'Stop impact', siteCode: 'Site code', siteDnsTodo: 'At your domain registrar, point the A record of {x} to {y}. Once it updates, press "Check DNS"; the site goes live only after it points here', siteDnsCheck: 'Check DNS', siteDnsOk: '{x}: points here', siteDnsNo: '{x}: not yet', siteLive: 'The site is live', siteWaitDns: 'Waiting for DNS', siteDnsTxt: 'Also add a TXT record: name {x}, value {y}', siteDnsNotYet: 'DNS does not point here yet; from tomorrow you can let a Cloudflare token set it up for you', siteWwwAsk: 'This is a root domain. Also set up www.{x}?', siteWwwBoth: 'Also use www.{x}', siteWwwBothH: 'Primary URL is {x}; www.{x} redirects to {x}', siteWwwOnly: 'Use {x} only', siteWwwOnlyH: 'Primary URL is {x}; www.{x} is not set up', siteWwwBack: 'Back', siteWwwGo: 'Continue to plan', siteWwwPending: 'This option takes effect once the host enables it; the host default applies for now', siteCopyA: 'Copy A record IP', siteCopyTxtN: 'Copy TXT name', siteCopyTxtV: 'Copy TXT value', siteCopyFail: 'Copy failed; please select and copy manually', siteDnsAOk: 'A record: points here', siteDnsANo: 'A record: not yet', siteDnsTxtOk: 'TXT verification: passed', siteDnsTxtNo: 'TXT verification: not yet', siteDnsWhyMissing: 'TXT record not seen yet', siteDnsWhyWrong: 'TXT value does not match; please paste the whole value again', siteDnsWhyOne: 'Only part of DNS sees it yet; usually a few more minutes', siteDnsWhyErr: 'DNS lookup failed; try again shortly', siteDnsProxy: 'The A record looks proxied; pressing "Go live" will connect from outside to verify', siteGolive: 'Go live (verification required)', siteGoliveS: 'Go live', siteGoliveRun: 'Going live (issuing certificate, ~1–2 min)', okNone: 'This computer has no owner check key yet; turn it on before opening or archiving a site', okInit: 'Turn on owner check', okOn: 'Owner check is on', okFp: 'Key fingerprint {x}', okHw: 'The key is kept in this computer\'s security chip', okBusy: 'Windows Hello will ask twice: first to confirm it is you, then to make the key. Use the same PIN / fingerprint both times…', okBad: 'This computer\'s owner check key cannot be opened (an older version may have made it); press "Make the owner check key again" for a new one. The old one is kept, not deleted', okRebuild: 'Make the owner check key again',
       e: { ez2_code_shape: 'This is not a complete test code. Copy the whole thing and paste again', private_key: 'That was a private key. It was not sent and has been cleared. Paste the test code', ez2_code_not_this_machine: 'This test code was not issued for this computer', ez2_code_principal: 'The content of this test code is wrong; ask whoever gave it for a new one', ez2_code_expired: 'The test code has expired; a new one is needed', ez2_code_known: 'This test code has already been added', owner_check_not_approved: 'You did not confirm, so nothing was done', owner_check_unavailable: 'This computer cannot confirm it is you right now', ez2_host_unknown: 'That host is not here (it may already be removed)', ez2_action: 'The action or container code is not valid', ez2_no_endpoint: 'This computer is not ready to reach an Ez2 host yet. Tell whoever gave you the code', ez2_refused: 'The host does not allow this action', golive_not_ready: 'Going live is not open yet. The site stays waiting for DNS and was not touched. Ask operations', ez2_too_fast: 'One moment', ez2_unreachable: 'Cannot reach that host right now; try again shortly', ez2_timeout: 'The host took too long to answer; try again shortly', ez2_answer_too_long: 'The host\'s list is longer than AIB can read, so no partial list is shown; please tell us', ez2_body: 'What was sent is not valid; close this and try again', forbidden: 'Not allowed on this host card', invalid_domain: 'Please enter a valid domain name', quota_exceeded: 'Site quota reached for this plan', plan_expired: 'The plan expired; plan again and confirm', plan_changed: 'The plan changed; plan again and confirm', already_used: 'This plan has already been used', gate_unreachable: 'Cannot reach the host gate right now; try again shortly', archive_unverified: 'Archive verification did not complete; contact operations', provisioning_incomplete: 'Site provisioning did not finish; contact operations', domain_ip_literal: 'Enter a domain name, not an IP address', domain_platform_zone: 'This domain cannot be used for a site; use your own domain', domain_public_suffix: 'This is a public domain suffix; please enter your own domain', custom_domain_off: 'Custom domains are not enabled on this plan yet', dns_txt_not_ready: 'Verification record is not live yet; press "Check DNS" again shortly', dns_not_reaching: 'The domain does not reach us yet', cert_failed: 'Security certificate could not be issued yet; please try again shortly', cert_backoff: 'Security certificate is cooling down; please try again later', health_failed: 'Site health check failed after going live; please contact us', platform_not_shielded: 'Host setup is not ready yet; please contact us', domain_taken: 'This domain is already registered to another site', dns_name_taken: 'This domain already has a site or a redirect; contact us to replace it', owner_key_exists: 'This computer already has an owner check key', owner_key_not_desktop: 'Open this page on this computer\'s own desktop to turn it on', pair_key_weak: 'The new key could be used without you, so it was stopped; press again, and contact us if it happens again', owner_key_mac_use_install: 'On a Mac the owner check key is made when AIB is installed; install AIB again', owner_key_rate_limited: 'Too many failed tries; try again in 10 minutes', owner_key_unusable: 'This computer\'s owner check key cannot be opened; press "Make the owner check key again"', fail: 'It did not work' } },
-    ja: { siteKeyNeeded: 'このパソコンには署名できる本人確認キーがまだないため、Hello は出ず、何も送っていません。先に「本人確認を有効にする」を押し、終わったら AIB を再起動してもう一度', siteOwnerOff: 'このパソコンの本人確認は今使えません(キーの確認が通りません)。何も送っていません。サポートに連絡してください', siteHelloLimit: 'Hello の回数が上限です(10 分で 3 回、1 時間で 6 回)。何も送っていません。{x}もう一度押してください', siteHelloAt: '{x} 以降に', siteHelloBusy: 'Hello の画面がすでに待っています。先にそちらに答えてください', aiEdit: 'AIでこのサイトを編集', aiEditH: 'AIでこのサイトを編集:このパソコンにAIの作業スペースを開き、直したプログラムをワンクリックでこのサイトに反映します', nSites: '{x} サイト', allRun: 'すべて稼働中', nStop: '{x} 件停止中', pUnset: '未設定', pNameNone: 'プラン名は未設定', pNow: '現在のプラン', pTiers: 'プラン', qLeft: '残り {x}', add: '＋ Ez2 ホストを追加', paste: 'テストコードをそのまま貼り付けてください(改行や空白は可)', ok: '追加', cancel: 'やめる', host: 'Ez2 ホスト #{x}', ro: '今は閲覧のみです。3 つの操作はどれも何も変えません', status: '全体の状態', ct_status: 'コンテナの状態', disk: '使用量', dUsed: '使用中 {x}', dCap: 'プラン上限 {x}', dCapNone: 'プラン上限は未提供', dUnk: '{x} 台を読み取れませんでした', ct: 'コンテナ番号', del: 'このパソコンから削除', delAsk: '{x} をこのパソコンから削除しますか?このパソコンの記録を消すだけで、ホスト側は取り消されません。', delOk: '削除', expired: 'テストコードの期限が切れました。新しいものが必要です', until: '{x} まで有効', alHead: 'Ez2 ホストのお知らせ', alExp: '許可の期限が近い', alExpT: '{x}:このパソコンの許可は残り {y} 日です。テストコードをくれた人に新しいものを依頼してください', alUse: 'ディスクがもうすぐ満杯', alUseT: '{x}:ディスク使用 {y}', alAck: 'わかった', cpuCore: '{x} コア', stRun: 'ホスト稼働中', stStop: 'ホスト停止中', stUnk: 'ホストの状態不明', atLeast: '少なくとも {x}', nUnread: '{x} サイトを読み取れません', tabSites: 'サイト', tabPlan: 'プラン', pSites: 'サイト数', pMem: 'プランのメモリ上限', pCpu: 'プランの CPU 上限', pTerm: 'プラン終了日', pLife: '有効期限', pCard: 'このパソコンの許可の有効期限', pCardEarly: 'このパソコンの許可は {x} 日後に更新が必要です。プラン自体には影響しません', pNote: '料金・支払い・更新はテストコードをくれた人にお問い合わせください', left: '残り {x} 日', soon: 'まもなく期限です。テストコードをくれた人に新しいものを依頼してください', login: 'パスワード不要でログイン', cache: 'キャッシュを削除', later: '近日公開', uDisk: 'ディスク', uMem: 'メモリ', uCpu: 'CPU', unread: '読み取れません', loadSites: 'サイトを読み込み中…', noSites: 'このホストにはまだサイトがありません', siteDelSoon: '完全に削除', siteRm: '完全に削除', siteRmNote: '完全に削除するとこのサイト全体がなくなり、元に戻せません。', siteRmGoes: '一緒に消えるもの：サイトの内容、データベース、アーカイブファイル、DNS レコード。このサイトのプラグインライセンス枠はプランに戻ります。', siteRmNow: '確認して Hello / 指紋が通るとすぐ実行されます。待ち時間はなく、取り消せません。', siteRmType: '確認ボタンを有効にするには、ドメイン {x} を全部入力してください', siteRmTypeNo: '入力したドメインが削除するサイトと違います。送信していません', siteRmConfirm: '完全削除を確定（本人確認が必要）', siteRemoved: '{x} を完全に削除しました', siteRmHalf: '削除しきれていません：「{y}」の段階で止まりました（操作 ID：{x}）。サイトは使えず、片付けも済んでいません。運用へ連絡してください。もう一度押さないでください。', siteRmFail: '削除していません：{x}', siteRmSilent: '削除しきれていません：削除処理から報告がなく、どこまで進んだか分かりません（操作 ID：{x}）。運用に確認してもらい、もう一度押さないでください。', siteRmNoStart: '削除していません：ホストは処理を始めておらず、サイトには触れていません（操作 ID：{x}）。運用へ連絡してください。', siteAiOff: 'サイトは停止中のため、AI で編集できません', siteAiOffS: 'サイト停止中', rm: { forbidden: 'このホストカードではこのサイトを削除できません（所有者のみ）。何も削除していません。所有者のパソコンで操作してください', not_archived: 'このサイトはまだアーカイブされていません。完全に削除できるのはアーカイブ済みのサイトだけです。先に停止してアーカイブしてください', site_op_not_archived: 'このサイトはまだアーカイブされていません。完全に削除できるのはアーカイブ済みのサイトだけです。先に停止してアーカイブしてください', unavailable: 'ホストはまだサイトを削除できません。何も削除していません。運用へ連絡してください', licences_not_given_back: 'プラグインライセンス枠を戻せなかったため止めました。何も削除していません。運用へ連絡してください', licences_unknown: 'プラグインライセンスの状態を読めなかったため止めました。何も削除していません。運用へ連絡してください', no_record: 'ホストにこの削除の記録がありません。何も削除していません。もう一度「完全に削除」を押してください', bad_record: 'ホスト上のこの削除の記録を読めません。何も削除していません。運用へ連絡してください', no_plan: 'ホストにこの削除計画がありません。何も削除していません。もう一度「完全に削除」を押してください', bad_plan: '削除計画の内容が正しくありません。何も削除していません。もう一度「完全に削除」を押してください', plan_changed: '確認後にホストかサイトが変わりました。何も削除していません。もう一度「完全に削除」を押してください', site_op_plan_changed: '確認後にホストかサイトが変わりました。何も削除していません。もう一度「完全に削除」を押してください', not_consumed: '削除計画が正しく使われませんでした。何も削除していません。もう一度「完全に削除」を押してください', plan_expired: '削除計画の期限が切れました。何も削除していません。もう一度「完全に削除」を押してください', site_op_plan_expired: '削除計画の期限が切れました。何も削除していません。もう一度「完全に削除」を押してください', no_table: 'ホストがサイト一覧を読めません。何も削除していません。運用へ連絡してください', state_changed: '確認後にサイトの状態が変わりました（復元された可能性があります）。何も削除していません。再読み込みして確認してください', site_op_bad_target: 'サイトコードが正しくありません。送信していません。再読み込みして試してください', site_op_plan_unknown: 'この削除計画は無効になりました（AIB が再起動した可能性があります）。何も削除していません。もう一度「完全に削除」を押してください', site_op_plan_unreadable: 'ホストの削除計画を読めません。Hello は出ず、何も削除していません。運用へ連絡してください', site_op_bad_signature: '本人の署名を確認できませんでした。何も削除していません。もう一度押し、同じなら運用へ連絡してください', site_op_needs_owner_key: 'このパソコンには署名できる本人確認キーがまだありません。何も削除していません。先に「本人確認を有効にする」を押してください', site_op_unreadable: 'ホストの返答を読めず、削除が終わったか分かりません。もう一度押さず、運用に確認してください', _: 'ホストは削除が成功しなかったと報告しています（このページがまだ知らない理由）。運用にサイトの状態を確認してもらい、もう一度押さないでください', remove_dns: 'DNS レコードの削除', remove_entry: 'サイト一覧から外す', remove_destroy: 'サイトの内容とデータベースの削除', remove_records: 'アーカイブファイルと記録の削除', _step: '削除の途中' }, siteRefused: 'ホストがこの操作を受け付けませんでした。ホストでサイトの開設 / 停止がまだ有効になっていないか、このドメイン / サイトがプランにありません。何も変更していません。', siteRefusedKey: 'Hello の後で断られた場合、このパソコンの本人確認キーがこのホストに登録されていない可能性もあります。サポートに登録を頼むか、登録済みのパソコンを使ってください。', siteHelloNext: '次に出る Hello / 指紋は {x} のためです', siteArchType: '確認するにはドメイン {x} を入力してください', siteArchTypeNo: '入力したドメインがアーカイブするサイトと違います。送信していません', fingerNote: 'パスワード不要のログインとキャッシュ削除は指紋が必要です。それ以外は閲覧のみです', siteN: 'サイト {x}', more: 'その他', raw: '元の内容', ro2: '閲覧のみ:ここの操作は何も変えません', addMore: '＋ Ez2 ホストをもう 1 台追加', hint: '「全体の状態」を押すとこのホストのサイトを一覧表示します', meL: 'このパソコンの識別子', meH: 'テストコードを発行する人が照合します', copy: 'コピー', copied: 'コピーしました', ft: 'Ez2 ホストを追加', pasteL: 'テストコード', srvQuiet: '設定が完了していません', busyW: '処理中…', loading: '読み込み中…', added: '{x} を追加しました', removed: '{x} をこのパソコンから削除しました', empty: '(内容はありません)', me: 'このパソコンの識別子(コードを発行する人が照合します):{x}', until2: '発行済みのテストコードは遅くとも {x} に失効します', fpAdd: 'Ez2 ホストを追加', fpCan: '追加後', fpCanV: 'このパソコンの AIB がそのホストの状態・コンテナ・使用量を閲覧できます(読み取りのみ)', fpWhich: '対象', fpCode: '内容', fpCodeV: 'システムの確認画面が正です',
+    ja: { siteKeyNeeded: 'このパソコンには署名できる本人確認キーがまだないため、Hello は出ず、何も送っていません。先に「本人確認を有効にする」を押し、終わったら AIB を再起動してもう一度', siteOwnerOff: 'このパソコンの本人確認は今使えません(キーの確認が通りません)。何も送っていません。サポートに連絡してください', siteHelloLimit: 'Hello の回数が上限です(10 分で 3 回、1 時間で 6 回)。何も送っていません。{x}もう一度押してください', siteHelloAt: '{x} 以降に', siteHelloBusy: 'Hello の画面がすでに待っています。先にそちらに答えてください', aiEdit: 'AIでこのサイトを編集', aiEditH: 'AIでこのサイトを編集:このパソコンにAIの作業スペースを開き、直したプログラムをワンクリックでこのサイトに反映します', nSites: '{x} サイト', allRun: 'すべて稼働中', nStop: '{x} 件停止中', pUnset: '未設定', pNameNone: 'プラン名は未設定', pNow: '現在のプラン', pTiers: 'プラン', qLeft: '残り {x}', add: '＋ Ez2 ホストを追加', paste: 'テストコードをそのまま貼り付けてください(改行や空白は可)', ok: '追加', cancel: 'やめる', host: 'Ez2 ホスト #{x}', ro: '今は閲覧のみです。3 つの操作はどれも何も変えません', status: '全体の状態', ct_status: 'コンテナの状態', disk: '使用量', dUsed: '使用中 {x}', dCap: 'プラン上限 {x}', dCapNone: 'プラン上限は未提供', dUnk: '{x} 台を読み取れませんでした', ct: 'コンテナ番号', del: 'このパソコンから削除', delAsk: '{x} をこのパソコンから削除しますか?このパソコンの記録を消すだけで、ホスト側は取り消されません。', delOk: '削除', expired: 'テストコードの期限が切れました。新しいものが必要です', until: '{x} まで有効', alHead: 'Ez2 ホストのお知らせ', alExp: '許可の期限が近い', alExpT: '{x}:このパソコンの許可は残り {y} 日です。テストコードをくれた人に新しいものを依頼してください', alUse: 'ディスクがもうすぐ満杯', alUseT: '{x}:ディスク使用 {y}', alAck: 'わかった', cpuCore: '{x} コア', stRun: 'ホスト稼働中', stStop: 'ホスト停止中', stUnk: 'ホストの状態不明', atLeast: '少なくとも {x}', nUnread: '{x} サイトを読み取れません', tabSites: 'サイト', tabPlan: 'プラン', pSites: 'サイト数', pMem: 'プランのメモリ上限', pCpu: 'プランの CPU 上限', pTerm: 'プラン終了日', pLife: '有効期限', pCard: 'このパソコンの許可の有効期限', pCardEarly: 'このパソコンの許可は {x} 日後に更新が必要です。プラン自体には影響しません', pNote: '料金・支払い・更新はテストコードをくれた人にお問い合わせください', left: '残り {x} 日', soon: 'まもなく期限です。テストコードをくれた人に新しいものを依頼してください', login: 'パスワード不要でログイン', cache: 'キャッシュを削除', later: '近日公開', uDisk: 'ディスク', uMem: 'メモリ', uCpu: 'CPU', unread: '読み取れません', loadSites: 'サイトを読み込み中…', noSites: 'このホストにはまだサイトがありません', siteDelSoon: '完全に削除', siteRm: '完全に削除', siteRmNote: '完全に削除するとこのサイト全体がなくなり、元に戻せません。', siteRmGoes: '一緒に消えるもの：サイトの内容、データベース、アーカイブファイル、DNS レコード。このサイトのプラグインライセンス枠はプランに戻ります。', siteRmNow: '確認して Hello / 指紋が通るとすぐ実行されます。待ち時間はなく、取り消せません。', siteRmType: '確認ボタンを有効にするには、ドメイン {x} を全部入力してください', siteRmTypeNo: '入力したドメインが削除するサイトと違います。送信していません', siteRmConfirm: '完全削除を確定（本人確認が必要）', siteRemoved: '{x} を完全に削除しました', siteRmHalf: '削除しきれていません：「{y}」の段階で止まりました（操作 ID：{x}）。サイトは使えず、片付けも済んでいません。運用へ連絡してください。もう一度押さないでください。', siteRmFail: '削除していません：{x}', siteRmSilent: '削除しきれていません：削除処理から報告がなく、どこまで進んだか分かりません（操作 ID：{x}）。運用に確認してもらい、もう一度押さないでください。', siteRmNoStart: '削除していません：ホストは処理を始めておらず、サイトには触れていません（操作 ID：{x}）。運用へ連絡してください。', siteAiOff: 'サイトは停止中のため、AI で編集できません', siteAiOffS: 'サイト停止中', rm: { forbidden: 'このホストカードではこのサイトを削除できません（所有者のみ）。何も削除していません。所有者のパソコンで操作してください', not_archived: 'このサイトはまだアーカイブされていません。完全に削除できるのはアーカイブ済みのサイトだけです。先に停止してアーカイブしてください', site_op_not_archived: 'このサイトはまだアーカイブされていません。完全に削除できるのはアーカイブ済みのサイトだけです。先に停止してアーカイブしてください', unavailable: 'ホストはまだサイトを削除できません。何も削除していません。運用へ連絡してください', licences_not_given_back: 'プラグインライセンス枠を戻せなかったため止めました。何も削除していません。運用へ連絡してください', licences_unknown: 'プラグインライセンスの状態を読めなかったため止めました。何も削除していません。運用へ連絡してください', no_record: 'ホストにこの削除の記録がありません。何も削除していません。もう一度「完全に削除」を押してください', bad_record: 'ホスト上のこの削除の記録を読めません。何も削除していません。運用へ連絡してください', no_plan: 'ホストにこの削除計画がありません。何も削除していません。もう一度「完全に削除」を押してください', bad_plan: '削除計画の内容が正しくありません。何も削除していません。もう一度「完全に削除」を押してください', plan_changed: '確認後にホストかサイトが変わりました。何も削除していません。もう一度「完全に削除」を押してください', site_op_plan_changed: '確認後にホストかサイトが変わりました。何も削除していません。もう一度「完全に削除」を押してください', not_consumed: '削除計画が正しく使われませんでした。何も削除していません。もう一度「完全に削除」を押してください', plan_expired: '削除計画の期限が切れました。何も削除していません。もう一度「完全に削除」を押してください', site_op_plan_expired: '削除計画の期限が切れました。何も削除していません。もう一度「完全に削除」を押してください', no_table: 'ホストがサイト一覧を読めません。何も削除していません。運用へ連絡してください', state_changed: '確認後にサイトの状態が変わりました（復元された可能性があります）。何も削除していません。再読み込みして確認してください', site_op_bad_target: 'サイトコードが正しくありません。送信していません。再読み込みして試してください', site_op_plan_unknown: 'この削除計画は無効になりました（AIB が再起動した可能性があります）。何も削除していません。もう一度「完全に削除」を押してください', site_op_plan_unreadable: 'ホストの削除計画を読めません。Hello は出ず、何も削除していません。運用へ連絡してください', site_op_bad_signature: '本人の署名を確認できませんでした。何も削除していません。もう一度押し、同じなら運用へ連絡してください', site_op_needs_owner_key: 'このパソコンには署名できる本人確認キーがまだありません。何も削除していません。先に「本人確認を有効にする」を押してください', site_op_unreadable: 'ホストの返答を読めず、削除が終わったか分かりません。もう一度押さず、運用に確認してください', _: 'ホストは削除が成功しなかったと報告しています（このページがまだ知らない理由）。運用にサイトの状態を確認してもらい、もう一度押さないでください', remove_dns: 'DNS レコードの削除', remove_entry: 'サイト一覧から外す', remove_destroy: 'サイトの内容とデータベースの削除', remove_records: 'アーカイブファイルと記録の削除', _step: '削除の途中' }, siteRefused: 'ホストがこの操作を受け付けませんでした。ホストでサイトの開設 / 停止がまだ有効になっていないか、このドメイン / サイトがプランにありません。何も変更していません。', siteRefusedKey: 'Hello の後で断られた場合、このパソコンの本人確認キーがこのホストに登録されていない可能性もあります。サポートに登録を頼むか、登録済みのパソコンを使ってください。', siteHelloNext: '次に出る Hello / 指紋は {x} のためです', siteArchType: '確認するにはドメイン {x} を入力してください', siteArchTypeNo: '入力したドメインがアーカイブするサイトと違います。送信していません', fingerNote: 'パスワード不要のログインとキャッシュ削除は指紋が必要です。それ以外は閲覧のみです', siteN: 'サイト {x}', more: 'その他', planNone: '名前のないプラン', planLoading: 'プラン(読み込み中)', codeUse: 'アクセスコード #{x}({y} まで、使用中)', codeOther: '期限の早いアクセスコード #{x}({y} まで)', codeDel: '削除', raw: '元の内容', ro2: '閲覧のみ:ここの操作は何も変えません', addMore: '＋ Ez2 ホストをもう 1 台追加', hint: '「全体の状態」を押すとこのホストのサイトを一覧表示します', meL: 'このパソコンの識別子', meH: 'テストコードを発行する人が照合します', copy: 'コピー', copied: 'コピーしました', ft: 'Ez2 ホストを追加', pasteL: 'テストコード', srvQuiet: '設定が完了していません', busyW: '処理中…', loading: '読み込み中…', added: '{x} を追加しました', removed: '{x} をこのパソコンから削除しました', empty: '(内容はありません)', me: 'このパソコンの識別子(コードを発行する人が照合します):{x}', until2: '発行済みのテストコードは遅くとも {x} に失効します', fpAdd: 'Ez2 ホストを追加', fpCan: '追加後', fpCanV: 'このパソコンの AIB がそのホストの状態・コンテナ・使用量を閲覧できます(読み取りのみ)', fpWhich: '対象', fpCode: '内容', fpCodeV: 'システムの確認画面が正です',
       siteAdd: '＋ サイトを追加', siteDom: 'ドメイン', siteDomPh: 'ドメイン / サブドメイン', sitePlan: '計画を作成', siteConfirm: 'サイト追加を確定（本人確認が必要）', siteArch: '停止してアーカイブ', siteArchNote: '停止してアーカイブするとサイトは停止しますが、コンテナとデータは保持され、保持期間中は運用承認で復元できます（破棄されません）。', siteArchRet: '保持期間: {x} 日', siteArchStep1: '次へ: 停止してアーカイブを確認', siteArchStep2: '再確認: サイトを停止します。コンテナはアーカイブされ、運用承認で復元できます。', siteArchConfirm: '停止してアーカイブを確定（本人確認が必要）', siteReplan: '再計画', siteQueued: '待機中…', siteRunning: '実行中…', siteCreated: 'サイト {x} を追加しました', siteCreatedWaitDns: 'サイトは作成済み・まだ非公開です：DNS の向き先設定をお待ちしています', siteArchived: '{x} を停止してアーカイブしました', siteUntil: '{x} まで保持', siteRecov: '運用確認が必要です（操作 ID: {x}）。運用へ連絡してください', siteUnread: 'このサイトの情報を読み取れません。運用へ連絡してください{x}', siteExp: '計画の有効期限: {x}', sitePreset: 'プリセット', siteDns: 'DNS への影響', siteStop: '停止の影響', siteCode: 'サイトコード', siteDnsTodo: 'ドメイン業者で {x} の A レコードを {y} に向けてください。反映後に「DNS を確認」を押すと、向いていればサイトが公開されます', siteDnsCheck: 'DNS を確認', siteDnsOk: '{x}: 向いています', siteDnsNo: '{x}: まだです', siteLive: 'サイトは公開中です', siteWaitDns: 'DNS 待ち', siteDnsTxt: 'TXT レコードも追加してください：名前 {x}、値 {y}', siteDnsNotYet: 'DNS はまだ向いていません。明日からは Cloudflare トークンで自動設定もできます', siteWwwAsk: 'ルートドメインです。www.{x} も同時に設定しますか？', siteWwwBoth: 'www.{x} も同時に使う', siteWwwBothH: 'メイン URL は {x}、www.{x} は {x} にリダイレクトされます', siteWwwOnly: '{x} のみ使う', siteWwwOnlyH: 'メイン URL は {x}、www.{x} は設定しません', siteWwwBack: '戻る', siteWwwGo: '確認して計画を作成', siteWwwPending: 'ホスト側が対応した後に有効になります（現在はホストの既定で計画されます）', siteCopyA: 'A レコード IP をコピー', siteCopyTxtN: 'TXT 名をコピー', siteCopyTxtV: 'TXT 値をコピー', siteCopyFail: 'コピーできませんでした。手動で選択してコピーしてください', siteDnsAOk: 'A レコード: 向いています', siteDnsANo: 'A レコード: まだです', siteDnsTxtOk: 'TXT 確認: OK', siteDnsTxtNo: 'TXT 確認: まだです', siteDnsWhyMissing: 'TXT レコードがまだ見えません', siteDnsWhyWrong: 'TXT の値が一致しません。全体を貼り直してください', siteDnsWhyOne: '一部の DNS にしか見えていません。通常あと数分かかります', siteDnsWhyErr: 'DNS の確認に失敗しました。少し待ってからもう一度お試しください', siteDnsProxy: 'A レコードはプロキシ経由に見えます。「公開する」時に外部から直接接続して確認します', siteGolive: '公開する（本人確認が必要）', siteGoliveS: '公開する', siteGoliveRun: '公開処理中（証明書発行に 1〜2 分ほどかかります）', okNone: 'このパソコンにはまだ本人確認キーがありません。サイトの開設・アーカイブの前に有効にしてください', okInit: '本人確認を有効にする', okOn: '本人確認は有効です', okFp: 'キーの指紋 {x}', okHw: 'キーはこのパソコンのセキュリティチップに保存されています', okBusy: 'Windows Hello が 2 回出ます。1 回目は本人確認、2 回目はキーの作成です。2 回とも同じ PIN / 指紋で…', okBad: 'このパソコンの本人確認キーを開けません（古い版で作られた可能性があります）。「本人確認キーを作り直す」で新しいキーにします。古いキーは削除せず残します', okRebuild: '本人確認キーを作り直す',
       e: { ez2_code_shape: 'テストコードが完全ではありません。全体をコピーし直して貼ってください', private_key: '秘密鍵が貼られました。送信せず消去しました。テストコードを貼ってください', ez2_code_not_this_machine: 'このテストコードはこのパソコン向けではありません', ez2_code_principal: 'テストコードの内容が正しくありません。くれた人に新しいものを頼んでください', ez2_code_expired: 'テストコードの期限が切れました。新しいものが必要です', ez2_code_known: 'このテストコードは追加済みです', owner_check_not_approved: '確認されなかったので何もしていません', owner_check_unavailable: 'このパソコンでは今、本人確認ができません', ez2_host_unknown: 'そのホストはありません(削除済みかもしれません)', ez2_action: '操作またはコンテナ番号が正しくありません', ez2_no_endpoint: 'このパソコンはまだ Ez2 ホストに接続する準備ができていません。コードをくれた人に伝えてください', ez2_refused: 'ホストがこの操作を許可していません', golive_not_ready: '公開はまだ開放されていません。サイトは DNS 待ちのままで、変更されていません。運用にご連絡ください', ez2_too_fast: '少々お待ちください', ez2_unreachable: '今はそのホストに接続できません。少し待って試してください', ez2_timeout: 'ホストの応答がありません。少し待って試してください', ez2_answer_too_long: 'ホストの一覧が AIB で読める上限を超えたため、不完全な一覧は表示していません。ご連絡ください', ez2_body: '送った内容が正しくありません。閉じてもう一度試してください', forbidden: 'このホストカードでは許可されていません', invalid_domain: '有効なドメインを入力してください', quota_exceeded: 'このプランのサイト上限に達しました', plan_expired: '計画の期限が切れました。再計画して確認してください', plan_changed: '計画が変わりました。再計画して確認してください', already_used: 'この計画はすでに使用済みです', gate_unreachable: 'ホスト入口に接続できません。少し待って試してください', archive_unverified: 'アーカイブ検証が完了しませんでした。運用へ連絡してください', provisioning_incomplete: 'サイト作成が完了しませんでした。運用へ連絡してください', domain_ip_literal: 'IP アドレスではなくドメイン名を入力してください', domain_platform_zone: 'このドメインはサイトに使えません。ご自身のドメインを使ってください', domain_public_suffix: 'これはパブリックドメイン接尾辞です。ご自身のドメインを入力してください', custom_domain_off: 'このプランでは独自ドメインはまだ利用できません', dns_txt_not_ready: '確認レコードがまだ反映されていません。少し待ってから「DNS を確認」を押してください', dns_not_reaching: 'ドメインがまだこちらに届いていません', cert_failed: 'SSL 証明書を発行できませんでした。少し待ってからもう一度お試しください', cert_backoff: 'SSL 証明書の発行は待機中です。しばらくしてからもう一度お試しください', health_failed: '公開後の確認に通らなかったため公開できませんでした。ご連絡ください', platform_not_shielded: 'ホスト側の設定がまだ整っていません。ご連絡ください', domain_taken: 'このドメインは別のサイトに登録済みです', dns_name_taken: 'このドメインには既にサイトか転送があります。置き換えはご連絡ください', owner_key_exists: 'このパソコンには既に本人確認キーがあります', owner_key_not_desktop: 'このパソコンのデスクトップでこのページを開いてから有効にしてください', pair_key_weak: '作ったキーが本人なしで使えるため止めました。もう一度押し、同じならご連絡ください', owner_key_mac_use_install: 'Mac の本人確認キーは AIB のインストール時に作られます。AIB をもう一度インストールしてください', owner_key_rate_limited: '失敗が多すぎます。10 分後にもう一度試してください', owner_key_unusable: 'このパソコンの本人確認キーを開けません。「本人確認キーを作り直す」を押してください', fail: 'うまくいきませんでした' } },
-    ko: { siteKeyNeeded: '이 컴퓨터에는 아직 서명할 수 있는 본인 확인 키가 없어 Hello가 뜨지 않았고 아무것도 보내지 않았습니다. 먼저 「본인 확인 켜기」를 누르고, 끝나면 AIB를 다시 시작해 다시 시도하세요', siteOwnerOff: '이 컴퓨터의 본인 확인을 지금 쓸 수 없습니다(키 확인 실패). 아무것도 보내지 않았습니다. 지원팀에 문의하세요', siteHelloLimit: 'Hello 횟수가 한도에 도달했습니다(10분에 3번, 1시간에 6번). 아무것도 보내지 않았습니다. {x}다시 누르세요', siteHelloAt: '{x} 이후에 ', siteHelloBusy: 'Hello 창이 이미 기다리고 있습니다. 먼저 그 창에 답하세요', aiEdit: 'AI로 이 사이트 수정', aiEditH: 'AI로 이 사이트 수정: 이 컴퓨터에 AI 작업 공간을 열고, 고친 코드를 한 번에 이 사이트에 반영합니다', nSites: '사이트 {x}개', allRun: '모두 실행 중', nStop: '{x}개 중지됨', pUnset: '아직 설정 안 됨', pNameNone: '요금제 이름이 아직 없음', pNow: '현재 요금제', pTiers: '요금제', qLeft: '{x} 남음', add: '+ Ez2 호스트 추가', paste: '테스트 코드를 통째로 붙여넣으세요(줄바꿈·공백 괜찮음)', ok: '추가', cancel: '취소', host: 'Ez2 호스트 #{x}', ro: '지금은 보기만 됩니다: 세 가지 동작은 아무것도 바꾸지 않습니다', status: '전체 상태', ct_status: '컨테이너 상태', disk: '사용량', dUsed: '사용 {x}', dCap: '요금제 한도 {x}', dCapNone: '요금제 한도 아직 없음', dUnk: '{x}대를 읽지 못했습니다', ct: '컨테이너 번호', del: '이 컴퓨터에서 제거', delAsk: '이 컴퓨터에서 {x}을(를) 제거할까요? 이 컴퓨터의 기록만 지우며 호스트 쪽은 취소되지 않습니다.', delOk: '제거', expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', until: '{x}까지 유효', alHead: 'Ez2 호스트 알림', alExp: '권한 만료 임박', alExpT: '{x}: 이 컴퓨터의 권한이 {y}일 남았습니다. 테스트 코드를 준 분께 새 코드를 요청하세요', alUse: '디스크가 거의 찼습니다', alUseT: '{x}: 디스크 {y} 사용', alAck: '확인', cpuCore: '{x}코어', stRun: '호스트 실행 중', stStop: '호스트 중지됨', stUnk: '호스트 상태 알 수 없음', atLeast: '최소 {x}', nUnread: '사이트 {x}개를 읽을 수 없음', tabSites: '사이트', tabPlan: '요금제', pSites: '사이트 수', pMem: '플랜 메모리 한도', pCpu: '플랜 CPU 한도', pTerm: '요금제 종료일', pLife: '사용 기간', pCard: '이 컴퓨터의 권한 유효 기간', pCardEarly: '이 컴퓨터의 권한은 {x}일 후 갱신해야 합니다. 요금제 자체에는 영향이 없습니다', pNote: '가격·결제·갱신은 테스트 코드를 준 분께 문의하세요', left: '{x}일 남음', soon: '곧 만료됩니다. 테스트 코드를 준 분께 새 코드를 요청하세요', login: '비밀번호 없이 로그인', cache: '캐시 지우기', later: '곧 제공', uDisk: '디스크', uMem: '메모리', uCpu: 'CPU', unread: '읽을 수 없음', loadSites: '사이트를 불러오는 중…', noSites: '이 호스트에는 아직 사이트가 없습니다', siteDelSoon: '영구 삭제', siteRm: '영구 삭제', siteRmNote: '영구 삭제하면 이 사이트 전체가 없어지며 되돌릴 수 없습니다.', siteRmGoes: '함께 사라지는 것: 사이트 내용, 데이터베이스, 보관 파일, DNS 레코드. 이 사이트가 쓰던 플러그인 라이선스 자리는 요금제로 돌아갑니다.', siteRmNow: '확인 후 Hello / 지문이 통과되면 바로 실행됩니다. 대기 시간이 없고 취소할 수 없습니다.', siteRmType: '확인 버튼을 켜려면 도메인 {x}을(를) 전부 입력하세요', siteRmTypeNo: '입력한 도메인이 삭제할 사이트와 다릅니다. 보내지 않았습니다', siteRmConfirm: '영구 삭제 확인(본인 확인 필요)', siteRemoved: '{x} 영구 삭제됨', siteRmHalf: '다 지우지 못했습니다: 「{y}」 단계에서 멈췄습니다(작업 ID: {x}). 사이트는 쓸 수 없고 정리도 끝나지 않았습니다. 운영팀에 문의하고 다시 누르지 마세요.', siteRmFail: '삭제하지 않았습니다: {x}', siteRmSilent: '다 지우지 못했습니다: 삭제 작업이 응답하지 않아 어디까지 진행됐는지 모릅니다(작업 ID: {x}). 운영팀에 확인하고 다시 누르지 마세요.', siteRmNoStart: '삭제하지 않았습니다: 호스트가 작업을 시작하지 않아 사이트는 건드리지 않았습니다(작업 ID: {x}). 운영팀에 문의하세요.', siteAiOff: '사이트가 중지되어 AI로 고칠 수 없습니다', siteAiOffS: '사이트 중지됨', rm: { forbidden: '이 호스트 카드로는 이 사이트를 삭제할 수 없습니다(소유자만 가능). 아무것도 삭제하지 않았습니다. 소유자 컴퓨터에서 하세요', not_archived: '이 사이트는 아직 보관되지 않았습니다. 영구 삭제는 보관된 사이트만 됩니다. 먼저 중지 후 보관하세요', site_op_not_archived: '이 사이트는 아직 보관되지 않았습니다. 영구 삭제는 보관된 사이트만 됩니다. 먼저 중지 후 보관하세요', unavailable: '호스트가 아직 사이트를 삭제할 수 없습니다. 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', licences_not_given_back: '플러그인 라이선스 자리를 돌려주지 못해 멈췄습니다. 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', licences_unknown: '플러그인 라이선스 상태를 읽지 못해 멈췄습니다. 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', no_record: '호스트에 이 삭제 기록이 없습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', bad_record: '호스트의 이 삭제 기록을 읽을 수 없습니다. 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', no_plan: '호스트에서 이 삭제 계획을 찾을 수 없습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', bad_plan: '삭제 계획 내용이 올바르지 않습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', plan_changed: '확인한 뒤 호스트나 사이트가 바뀌었습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', site_op_plan_changed: '확인한 뒤 호스트나 사이트가 바뀌었습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', not_consumed: '삭제 계획이 제대로 쓰이지 않았습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', plan_expired: '삭제 계획이 만료되었습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', site_op_plan_expired: '삭제 계획이 만료되었습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', no_table: '호스트가 사이트 목록을 읽을 수 없습니다. 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', state_changed: '확인한 뒤 사이트 상태가 바뀌었습니다(복원되었을 수 있음). 아무것도 삭제하지 않았습니다. 새로 고쳐 다시 보세요', site_op_bad_target: '사이트 코드가 올바르지 않아 보내지 않았습니다. 새로 고친 뒤 다시 시도하세요', site_op_plan_unknown: '이 삭제 계획은 더 이상 유효하지 않습니다(AIB가 다시 시작되었을 수 있음). 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', site_op_plan_unreadable: '호스트의 삭제 계획을 읽을 수 없어 Hello를 띄우지 않았고 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', site_op_bad_signature: '본인 서명 확인이 통과되지 않았습니다. 아무것도 삭제하지 않았습니다. 다시 누르고, 같으면 운영팀에 문의하세요', site_op_needs_owner_key: '이 컴퓨터에는 아직 서명할 수 있는 본인 확인 키가 없습니다. 아무것도 삭제하지 않았습니다. 먼저 「본인 확인 켜기」를 누르세요', site_op_unreadable: '호스트 응답을 읽을 수 없어 삭제가 끝났는지 모릅니다. 다시 누르지 말고 운영팀에 확인하세요', _: '호스트가 삭제에 성공하지 못했다고 알려 왔습니다(이 페이지가 아직 모르는 이유). 운영팀에 사이트 상태를 확인하고 다시 누르지 마세요', remove_dns: 'DNS 레코드 제거', remove_entry: '사이트 목록에서 빼기', remove_destroy: '사이트 내용과 데이터베이스 삭제', remove_records: '보관 파일과 기록 삭제', _step: '삭제 도중' }, siteRefused: '호스트가 이 작업을 받지 않았습니다. 호스트에서 사이트 개설 / 중지가 아직 열리지 않았거나, 이 도메인 / 사이트가 플랜에 없습니다. 아무것도 바꾸지 않았습니다.', siteRefusedKey: 'Hello 후에 거절됐다면 이 컴퓨터의 본인 확인 키가 이 호스트에 등록되지 않았을 수도 있습니다. 지원팀에 등록을 요청하거나 등록된 컴퓨터를 쓰세요.', siteHelloNext: '다음에 뜨는 Hello / 지문은 {x}용입니다', siteArchType: '확인하려면 도메인 {x}을(를) 입력하세요', siteArchTypeNo: '입력한 도메인이 보관할 사이트와 다릅니다. 보내지 않았습니다', fingerNote: '비밀번호 없는 로그인과 캐시 지우기는 지문이 필요합니다. 나머지는 보기만 가능합니다', siteN: '사이트 {x}', more: '더보기', raw: '원본 내용', ro2: '보기 전용: 여기의 작업은 아무것도 바꾸지 않습니다', addMore: '+ Ez2 호스트 하나 더 추가', hint: '「전체 상태」를 누르면 이 호스트의 사이트 목록이 표시됩니다', meL: '이 컴퓨터의 식별자', meH: '테스트 코드를 발급하는 사람이 대조합니다', copy: '복사', copied: '복사됨', ft: 'Ez2 호스트 추가', pasteL: '테스트 코드', srvQuiet: '설정이 끝나지 않음', busyW: '처리 중…', loading: '읽는 중…', added: '{x} 추가됨', removed: '이 컴퓨터에서 {x} 제거됨', empty: '(내용 없음)', me: '이 컴퓨터의 식별자(코드를 발급하는 사람이 대조합니다): {x}', until2: '발급된 테스트 코드는 늦어도 {x}에 만료됩니다', fpAdd: 'Ez2 호스트 추가', fpCan: '추가 후', fpCanV: '이 컴퓨터의 AIB가 그 호스트의 상태·컨테이너·사용량을 볼 수 있습니다(읽기 전용)', fpWhich: '대상', fpCode: '내용', fpCodeV: '시스템 확인 창이 기준입니다',
+    ko: { siteKeyNeeded: '이 컴퓨터에는 아직 서명할 수 있는 본인 확인 키가 없어 Hello가 뜨지 않았고 아무것도 보내지 않았습니다. 먼저 「본인 확인 켜기」를 누르고, 끝나면 AIB를 다시 시작해 다시 시도하세요', siteOwnerOff: '이 컴퓨터의 본인 확인을 지금 쓸 수 없습니다(키 확인 실패). 아무것도 보내지 않았습니다. 지원팀에 문의하세요', siteHelloLimit: 'Hello 횟수가 한도에 도달했습니다(10분에 3번, 1시간에 6번). 아무것도 보내지 않았습니다. {x}다시 누르세요', siteHelloAt: '{x} 이후에 ', siteHelloBusy: 'Hello 창이 이미 기다리고 있습니다. 먼저 그 창에 답하세요', aiEdit: 'AI로 이 사이트 수정', aiEditH: 'AI로 이 사이트 수정: 이 컴퓨터에 AI 작업 공간을 열고, 고친 코드를 한 번에 이 사이트에 반영합니다', nSites: '사이트 {x}개', allRun: '모두 실행 중', nStop: '{x}개 중지됨', pUnset: '아직 설정 안 됨', pNameNone: '요금제 이름이 아직 없음', pNow: '현재 요금제', pTiers: '요금제', qLeft: '{x} 남음', add: '+ Ez2 호스트 추가', paste: '테스트 코드를 통째로 붙여넣으세요(줄바꿈·공백 괜찮음)', ok: '추가', cancel: '취소', host: 'Ez2 호스트 #{x}', ro: '지금은 보기만 됩니다: 세 가지 동작은 아무것도 바꾸지 않습니다', status: '전체 상태', ct_status: '컨테이너 상태', disk: '사용량', dUsed: '사용 {x}', dCap: '요금제 한도 {x}', dCapNone: '요금제 한도 아직 없음', dUnk: '{x}대를 읽지 못했습니다', ct: '컨테이너 번호', del: '이 컴퓨터에서 제거', delAsk: '이 컴퓨터에서 {x}을(를) 제거할까요? 이 컴퓨터의 기록만 지우며 호스트 쪽은 취소되지 않습니다.', delOk: '제거', expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', until: '{x}까지 유효', alHead: 'Ez2 호스트 알림', alExp: '권한 만료 임박', alExpT: '{x}: 이 컴퓨터의 권한이 {y}일 남았습니다. 테스트 코드를 준 분께 새 코드를 요청하세요', alUse: '디스크가 거의 찼습니다', alUseT: '{x}: 디스크 {y} 사용', alAck: '확인', cpuCore: '{x}코어', stRun: '호스트 실행 중', stStop: '호스트 중지됨', stUnk: '호스트 상태 알 수 없음', atLeast: '최소 {x}', nUnread: '사이트 {x}개를 읽을 수 없음', tabSites: '사이트', tabPlan: '요금제', pSites: '사이트 수', pMem: '플랜 메모리 한도', pCpu: '플랜 CPU 한도', pTerm: '요금제 종료일', pLife: '사용 기간', pCard: '이 컴퓨터의 권한 유효 기간', pCardEarly: '이 컴퓨터의 권한은 {x}일 후 갱신해야 합니다. 요금제 자체에는 영향이 없습니다', pNote: '가격·결제·갱신은 테스트 코드를 준 분께 문의하세요', left: '{x}일 남음', soon: '곧 만료됩니다. 테스트 코드를 준 분께 새 코드를 요청하세요', login: '비밀번호 없이 로그인', cache: '캐시 지우기', later: '곧 제공', uDisk: '디스크', uMem: '메모리', uCpu: 'CPU', unread: '읽을 수 없음', loadSites: '사이트를 불러오는 중…', noSites: '이 호스트에는 아직 사이트가 없습니다', siteDelSoon: '영구 삭제', siteRm: '영구 삭제', siteRmNote: '영구 삭제하면 이 사이트 전체가 없어지며 되돌릴 수 없습니다.', siteRmGoes: '함께 사라지는 것: 사이트 내용, 데이터베이스, 보관 파일, DNS 레코드. 이 사이트가 쓰던 플러그인 라이선스 자리는 요금제로 돌아갑니다.', siteRmNow: '확인 후 Hello / 지문이 통과되면 바로 실행됩니다. 대기 시간이 없고 취소할 수 없습니다.', siteRmType: '확인 버튼을 켜려면 도메인 {x}을(를) 전부 입력하세요', siteRmTypeNo: '입력한 도메인이 삭제할 사이트와 다릅니다. 보내지 않았습니다', siteRmConfirm: '영구 삭제 확인(본인 확인 필요)', siteRemoved: '{x} 영구 삭제됨', siteRmHalf: '다 지우지 못했습니다: 「{y}」 단계에서 멈췄습니다(작업 ID: {x}). 사이트는 쓸 수 없고 정리도 끝나지 않았습니다. 운영팀에 문의하고 다시 누르지 마세요.', siteRmFail: '삭제하지 않았습니다: {x}', siteRmSilent: '다 지우지 못했습니다: 삭제 작업이 응답하지 않아 어디까지 진행됐는지 모릅니다(작업 ID: {x}). 운영팀에 확인하고 다시 누르지 마세요.', siteRmNoStart: '삭제하지 않았습니다: 호스트가 작업을 시작하지 않아 사이트는 건드리지 않았습니다(작업 ID: {x}). 운영팀에 문의하세요.', siteAiOff: '사이트가 중지되어 AI로 고칠 수 없습니다', siteAiOffS: '사이트 중지됨', rm: { forbidden: '이 호스트 카드로는 이 사이트를 삭제할 수 없습니다(소유자만 가능). 아무것도 삭제하지 않았습니다. 소유자 컴퓨터에서 하세요', not_archived: '이 사이트는 아직 보관되지 않았습니다. 영구 삭제는 보관된 사이트만 됩니다. 먼저 중지 후 보관하세요', site_op_not_archived: '이 사이트는 아직 보관되지 않았습니다. 영구 삭제는 보관된 사이트만 됩니다. 먼저 중지 후 보관하세요', unavailable: '호스트가 아직 사이트를 삭제할 수 없습니다. 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', licences_not_given_back: '플러그인 라이선스 자리를 돌려주지 못해 멈췄습니다. 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', licences_unknown: '플러그인 라이선스 상태를 읽지 못해 멈췄습니다. 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', no_record: '호스트에 이 삭제 기록이 없습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', bad_record: '호스트의 이 삭제 기록을 읽을 수 없습니다. 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', no_plan: '호스트에서 이 삭제 계획을 찾을 수 없습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', bad_plan: '삭제 계획 내용이 올바르지 않습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', plan_changed: '확인한 뒤 호스트나 사이트가 바뀌었습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', site_op_plan_changed: '확인한 뒤 호스트나 사이트가 바뀌었습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', not_consumed: '삭제 계획이 제대로 쓰이지 않았습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', plan_expired: '삭제 계획이 만료되었습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', site_op_plan_expired: '삭제 계획이 만료되었습니다. 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', no_table: '호스트가 사이트 목록을 읽을 수 없습니다. 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', state_changed: '확인한 뒤 사이트 상태가 바뀌었습니다(복원되었을 수 있음). 아무것도 삭제하지 않았습니다. 새로 고쳐 다시 보세요', site_op_bad_target: '사이트 코드가 올바르지 않아 보내지 않았습니다. 새로 고친 뒤 다시 시도하세요', site_op_plan_unknown: '이 삭제 계획은 더 이상 유효하지 않습니다(AIB가 다시 시작되었을 수 있음). 아무것도 삭제하지 않았습니다. 영구 삭제를 다시 누르세요', site_op_plan_unreadable: '호스트의 삭제 계획을 읽을 수 없어 Hello를 띄우지 않았고 아무것도 삭제하지 않았습니다. 운영팀에 문의하세요', site_op_bad_signature: '본인 서명 확인이 통과되지 않았습니다. 아무것도 삭제하지 않았습니다. 다시 누르고, 같으면 운영팀에 문의하세요', site_op_needs_owner_key: '이 컴퓨터에는 아직 서명할 수 있는 본인 확인 키가 없습니다. 아무것도 삭제하지 않았습니다. 먼저 「본인 확인 켜기」를 누르세요', site_op_unreadable: '호스트 응답을 읽을 수 없어 삭제가 끝났는지 모릅니다. 다시 누르지 말고 운영팀에 확인하세요', _: '호스트가 삭제에 성공하지 못했다고 알려 왔습니다(이 페이지가 아직 모르는 이유). 운영팀에 사이트 상태를 확인하고 다시 누르지 마세요', remove_dns: 'DNS 레코드 제거', remove_entry: '사이트 목록에서 빼기', remove_destroy: '사이트 내용과 데이터베이스 삭제', remove_records: '보관 파일과 기록 삭제', _step: '삭제 도중' }, siteRefused: '호스트가 이 작업을 받지 않았습니다. 호스트에서 사이트 개설 / 중지가 아직 열리지 않았거나, 이 도메인 / 사이트가 플랜에 없습니다. 아무것도 바꾸지 않았습니다.', siteRefusedKey: 'Hello 후에 거절됐다면 이 컴퓨터의 본인 확인 키가 이 호스트에 등록되지 않았을 수도 있습니다. 지원팀에 등록을 요청하거나 등록된 컴퓨터를 쓰세요.', siteHelloNext: '다음에 뜨는 Hello / 지문은 {x}용입니다', siteArchType: '확인하려면 도메인 {x}을(를) 입력하세요', siteArchTypeNo: '입력한 도메인이 보관할 사이트와 다릅니다. 보내지 않았습니다', fingerNote: '비밀번호 없는 로그인과 캐시 지우기는 지문이 필요합니다. 나머지는 보기만 가능합니다', siteN: '사이트 {x}', more: '더보기', planNone: '이름 없는 요금제', planLoading: '요금제(불러오는 중)', codeUse: '접근 코드 #{x}({y}까지, 사용 중)', codeOther: '더 일찍 만료되는 접근 코드 #{x}({y}까지)', codeDel: '제거', raw: '원본 내용', ro2: '보기 전용: 여기의 작업은 아무것도 바꾸지 않습니다', addMore: '+ Ez2 호스트 하나 더 추가', hint: '「전체 상태」를 누르면 이 호스트의 사이트 목록이 표시됩니다', meL: '이 컴퓨터의 식별자', meH: '테스트 코드를 발급하는 사람이 대조합니다', copy: '복사', copied: '복사됨', ft: 'Ez2 호스트 추가', pasteL: '테스트 코드', srvQuiet: '설정이 끝나지 않음', busyW: '처리 중…', loading: '읽는 중…', added: '{x} 추가됨', removed: '이 컴퓨터에서 {x} 제거됨', empty: '(내용 없음)', me: '이 컴퓨터의 식별자(코드를 발급하는 사람이 대조합니다): {x}', until2: '발급된 테스트 코드는 늦어도 {x}에 만료됩니다', fpAdd: 'Ez2 호스트 추가', fpCan: '추가 후', fpCanV: '이 컴퓨터의 AIB가 그 호스트의 상태·컨테이너·사용량을 볼 수 있습니다(읽기 전용)', fpWhich: '대상', fpCode: '내용', fpCodeV: '시스템 확인 창이 기준입니다',
       siteAdd: '+ 사이트 추가', siteDom: '도메인', siteDomPh: '도메인 / 하위 도메인', sitePlan: '계획 만들기', siteConfirm: '사이트 추가 확인(본인 확인 필요)', siteArch: '중지 후 보관', siteArchNote: '중지 후 보관하면 사이트는 멈추지만 컨테이너와 데이터는 유지되며 보관 기간 동안 운영 승인으로 복원할 수 있습니다(삭제되지 않음).', siteArchRet: '보관 기간: {x}일', siteArchStep1: '다음: 중지 후 보관 확인', siteArchStep2: '다시 확인: 사이트가 중지됩니다. 보관 상태가 되며 운영 승인으로 복원할 수 있습니다.', siteArchConfirm: '중지 후 보관 확인(본인 확인 필요)', siteReplan: '다시 계획', siteQueued: '대기 중…', siteRunning: '실행 중…', siteCreated: '사이트 {x} 추가됨', siteCreatedWaitDns: '사이트는 생성되었지만 아직 비공개입니다: DNS 연결을 기다리는 중입니다', siteArchived: '{x} 중지 후 보관됨', siteUntil: '{x}까지 보관', siteRecov: '운영 확인 필요(작업 ID: {x}). 운영팀에 문의하세요', siteUnread: '이 사이트 정보를 읽을 수 없습니다. 운영팀에 문의하세요{x}', siteExp: '계획 만료: {x}', sitePreset: '프리셋', siteDns: 'DNS 영향', siteStop: '중지 영향', siteCode: '사이트 코드', siteDnsTodo: '도메인 업체에서 {x}의 A 레코드를 {y}(으)로 지정하세요. 반영된 뒤 「DNS 확인」을 누르면 지정된 경우에만 사이트가 공개됩니다', siteDnsCheck: 'DNS 확인', siteDnsOk: '{x}: 지정됨', siteDnsNo: '{x}: 아직 아님', siteLive: '사이트가 공개되었습니다', siteWaitDns: 'DNS 대기', siteDnsTxt: 'TXT 레코드도 추가하세요: 이름 {x}, 값 {y}', siteDnsNotYet: 'DNS가 아직 지정되지 않았습니다. 내일부터 Cloudflare 토큰으로 자동 설정할 수 있습니다', siteWwwAsk: '루트 도메인입니다. www.{x}도 함께 설정할까요?', siteWwwBoth: 'www.{x}도 함께 사용', siteWwwBothH: '기본 URL은 {x}이며, www.{x}는 {x}(으)로 리디렉션됩니다', siteWwwOnly: '{x}만 사용', siteWwwOnlyH: '기본 URL은 {x}이며, www.{x}는 설정하지 않습니다', siteWwwBack: '뒤로', siteWwwGo: '확인 후 계획 만들기', siteWwwPending: '호스트 지원 후 적용됩니다(현재는 호스트 기본값으로 계획됩니다)', siteCopyA: 'A 레코드 IP 복사', siteCopyTxtN: 'TXT 이름 복사', siteCopyTxtV: 'TXT 값 복사', siteCopyFail: '복사에 실패했습니다. 직접 선택해 복사하세요', siteDnsAOk: 'A 레코드: 지정됨', siteDnsANo: 'A 레코드: 아직 아님', siteDnsTxtOk: 'TXT 확인: 통과', siteDnsTxtNo: 'TXT 확인: 아직 아님', siteDnsWhyMissing: 'TXT 레코드가 아직 보이지 않습니다', siteDnsWhyWrong: 'TXT 값이 다릅니다. 전체를 다시 붙여넣으세요', siteDnsWhyOne: '일부 DNS에만 보입니다. 보통 몇 분 더 기다리면 됩니다', siteDnsWhyErr: 'DNS 조회에 실패했습니다. 잠시 후 다시 시도하세요', siteDnsProxy: 'A 레코드가 프록시를 거치는 것으로 보입니다. 「사이트 공개」 시 외부에서 직접 연결해 확인합니다', siteGolive: '사이트 공개(본인 확인 필요)', siteGoliveS: '사이트 공개', siteGoliveRun: '공개 진행 중(인증서 발급 약 1~2분)', okNone: '이 컴퓨터에는 아직 본인 확인 키가 없습니다. 사이트 개설·보관 전에 켜 주세요', okInit: '본인 확인 켜기', okOn: '본인 확인이 켜져 있습니다', okFp: '키 지문 {x}', okHw: '키는 이 컴퓨터의 보안 칩에 저장되어 있습니다', okBusy: 'Windows Hello가 두 번 뜹니다. 첫 번째는 본인 확인, 두 번째는 키 만들기입니다. 두 번 모두 같은 PIN / 지문으로…', okBad: '이 컴퓨터의 본인 확인 키를 열 수 없습니다(이전 버전에서 만들었을 수 있음). 「본인 확인 키 다시 만들기」를 누르면 새 키로 바꿉니다. 이전 키는 지우지 않고 남겨 둡니다', okRebuild: '본인 확인 키 다시 만들기',
       e: { ez2_code_shape: '완전한 테스트 코드가 아닙니다. 전체를 다시 복사해 붙여넣으세요', private_key: '개인 키가 붙여넣어졌습니다. 보내지 않고 지웠습니다. 테스트 코드를 붙여넣으세요', ez2_code_not_this_machine: '이 테스트 코드는 이 컴퓨터용이 아닙니다', ez2_code_principal: '테스트 코드 내용이 잘못되었습니다. 준 사람에게 새 코드를 요청하세요', ez2_code_expired: '테스트 코드가 만료되었습니다. 새 코드가 필요합니다', ez2_code_known: '이미 추가한 테스트 코드입니다', owner_check_not_approved: '확인하지 않아 아무것도 하지 않았습니다', owner_check_unavailable: '지금은 이 컴퓨터에서 본인 확인을 할 수 없습니다', ez2_host_unknown: '해당 호스트가 없습니다(이미 제거되었을 수 있음)', ez2_action: '동작 또는 컨테이너 번호가 올바르지 않습니다', ez2_no_endpoint: '이 컴퓨터는 아직 Ez2 호스트에 연결할 준비가 안 됐습니다. 코드를 준 사람에게 알려 주세요', ez2_refused: '호스트가 이 동작을 허용하지 않습니다', golive_not_ready: '사이트 공개는 아직 열리지 않았습니다. 사이트는 DNS 대기 상태 그대로이며 변경되지 않았습니다. 운영팀에 문의하세요', ez2_too_fast: '잠시만 기다려 주세요', ez2_unreachable: '지금은 그 호스트에 연결할 수 없습니다. 잠시 후 다시 시도하세요', ez2_timeout: '호스트가 응답하지 않습니다. 잠시 후 다시 시도하세요', ez2_answer_too_long: '호스트 목록이 AIB가 읽을 수 있는 한도를 넘어 불완전한 목록은 표시하지 않았습니다. 알려 주세요', ez2_body: '보낸 내용이 올바르지 않습니다. 닫고 다시 시도하세요', forbidden: '이 호스트 카드에서는 허용되지 않습니다', invalid_domain: '올바른 도메인을 입력하세요', quota_exceeded: '이 요금제의 사이트 한도에 도달했습니다', plan_expired: '계획이 만료되었습니다. 다시 계획하고 확인하세요', plan_changed: '계획이 변경되었습니다. 다시 계획하고 확인하세요', already_used: '이미 사용된 계획입니다', gate_unreachable: '호스트 게이트에 연결할 수 없습니다. 잠시 후 다시 시도하세요', archive_unverified: '보관 검증이 끝나지 않았습니다. 운영팀에 문의하세요', provisioning_incomplete: '사이트 생성이 완료되지 않았습니다. 운영팀에 문의하세요', domain_ip_literal: 'IP 주소가 아닌 도메인 이름을 입력하세요', domain_platform_zone: '이 도메인은 사이트에 쓸 수 없습니다. 본인 도메인을 사용하세요', domain_public_suffix: '공용 도메인 접미사입니다. 본인 도메인을 입력하세요', custom_domain_off: '이 요금제에서는 아직 사용자 지정 도메인을 지원하지 않습니다', dns_txt_not_ready: '확인 레코드가 아직 반영되지 않았습니다. 잠시 후 「DNS 확인」을 다시 누르세요', dns_not_reaching: '도메인이 아직 여기로 연결되지 않았습니다', cert_failed: '보안 인증서를 아직 발급하지 못했습니다. 잠시 후 다시 시도하세요', cert_backoff: '보안 인증서 발급이 대기 중입니다. 나중에 다시 시도하세요', health_failed: '사이트 공개 후 상태 확인에 실패했습니다. 문의해 주세요', platform_not_shielded: '호스트 설정이 아직 준비되지 않았습니다. 문의해 주세요', domain_taken: '이 도메인은 이미 다른 사이트에 등록되어 있습니다', dns_name_taken: '이 도메인에는 이미 사이트나 전달이 있습니다. 바꾸려면 문의하세요', owner_key_exists: '이 컴퓨터에는 이미 본인 확인 키가 있습니다', owner_key_not_desktop: '이 컴퓨터의 바탕 화면에서 이 페이지를 열어야 켤 수 있습니다', pair_key_weak: '만든 키가 본인 없이도 쓰일 수 있어 멈췄습니다. 다시 누르고, 같으면 문의하세요', owner_key_mac_use_install: 'Mac의 본인 확인 키는 AIB를 설치할 때 만들어집니다. AIB를 다시 설치하세요', owner_key_rate_limited: '실패가 너무 많습니다. 10분 뒤에 다시 시도하세요', owner_key_unusable: '이 컴퓨터의 본인 확인 키를 열 수 없습니다. 「본인 확인 키 다시 만들기」를 누르세요', fail: '실패했습니다' } },
   };
@@ -10436,7 +10630,7 @@
   // aibd 不該給位址;真的混進來也不畫(IPv4、IPv6 字面)
   async function ezLoad() {
     const E = ezS();
-    try { const r = await act('ez2_host_list', {}); const A = r && Array.isArray(r.actions) ? r.actions : null; E.list = Array.isArray(r && r.hosts) ? r.hosts.filter(ezOk).slice(0, 20).map((h) => (Array.isArray(h.actions) || !A ? h : Object.assign({}, h, { actions: A }))) : []; } catch (e) { E.list = []; E.msg = { bad: true, text: ezWhy(e) }; }
+    try { const r = await act('ez2_host_list', {}); const A = r && Array.isArray(r.actions) ? r.actions : null; E.list = Array.isArray(r && r.hosts) ? r.hosts.filter(ezOk).slice(0, 20).map((h) => (Array.isArray(h.actions) || !A ? h : Object.assign({}, h, { actions: A }))) : []; E.groups = Array.isArray(r && r.groups) ? r.groups : null; } catch (e) { E.list = []; E.msg = { bad: true, text: ezWhy(e) }; }
     render();
   }
   // 私鑰(OpenSSH / PEM / PuTTY)一貼上就清掉,不等按加入:不留在框裡、不進記憶體、重畫也填不回(3e53b L1 L2)
@@ -10831,16 +11025,43 @@
   // 只有頁面開著、而且讀過那台主機時才會發現;網站掛了 / SSL 要 aibd 背景查,批 2。
   const EZ_SEEN_KEY = 'aib.ez.alert.seen';
   const ezSeen = () => { const E = ezS(); if (!E.seen) { let v = []; try { v = JSON.parse(localStorage.getItem(EZ_SEEN_KEY) || '[]'); } catch (e) { v = []; } E.seen = new Set(Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(-200) : []); } return E.seen; };
+  // 主機卡三層(PLAN-host-card-by-plan-f163c-1205-r1 §B;Andy 12-06 23:0x 問兩張碼同方案顯示兩張):依 aibd ez2_host_list 每列的 group
+  //   分組 —— 同 group.key(= 主機那邊同一個 customer = 同一份方案)一張卡,卡名 = 方案名;動作一律用組內 state ok 且最晚到期那張的 id。
+  //   沒有 group 欄(舊 aibd)⇒ 每碼自成一組 = 跟以前一樣一碼一張卡。方案名是主機給的字,只經 esc()(f163c N1)。
+  const ezGroupKey = (h) => (h && h.group && typeof h.group.key === 'string' && /^[^:\s]{1,64}$/.test(h.group.key) ? 'g:' + h.group.key : 'c:' + String(h && h.id));
+  function ezGroups(list) {
+    const by = new Map();
+    for (const h of list || []) { const k = ezGroupKey(h); if (!by.has(k)) by.set(k, []); by.get(k).push(h); }
+    const out = [];
+    for (const [key, rows] of by) {
+      // 主碼 = aibd 頂層 groups[].actor(組內 role=owner、未到期、最晚到期那張;6770f 22:53,PLAN r1 N2:寫入只認 owner,viewer 到期較晚也不當主碼)。
+      //   aibd 沒給 groups(舊版)⇒ 自己挑:先 owner 再其他,state ok 且最晚到期。
+      const live = rows.filter((h) => h.state === 'ok' && typeof h.expires_at === 'number'), owners = live.filter((h) => h.role === 'owner');
+      const GS = ezS().groups, gi = key.startsWith('g:') && Array.isArray(GS) ? GS.find((x) => x && x.customer === key.slice(2)) : null;
+      const actor = gi && typeof gi.actor === 'string' ? rows.find((h) => h.id === gi.actor) : null;
+      // 刀 EZ98:改用最早到期那張 ⇒ 動作 / 提醒跟錯碼
+      const latest = (L) => L.reduce((a, b) => (b.expires_at > a.expires_at ? b : a));
+      const pick = actor || (owners.length ? latest(owners) : live.length ? latest(live) : rows[0]);
+      const g = pick && pick.group && typeof pick.group.key === 'string' ? pick.group : null;
+      out.push({ key: key.slice(2), grouped: key.startsWith('g:'), name: g && typeof g.name === 'string' ? g.name : '', nameState: g ? String(g.name_state || (g.name ? 'ok' : 'unread')) : '', primary: pick, others: rows.filter((h) => h !== pick) });
+    }
+    return out;
+  }
+  // 卡名:aibd 記住的 name 是「上次 list 之前」讀到的;頁面已對主碼讀過 plan 就直接用那份(6770f 22:53:不必等下一次 list)
+  const ezReadName = (h) => { const P = ((((ezS().run || {})[h && h.id] || {}).got || {}).plan || {}).plan; if (!P || typeof P !== 'object') return null; const n = typeof P.name === 'string' ? P.name.trim() : ''; return n && n !== 'none' && n.length <= 64 ? { s: 'ok', n } : { s: 'none', n: '' }; };
+  const ezGroupTitle = (G) => { if (!G.grouped) return ezName(G.primary); const rd = ezReadName(G.primary), st = rd ? rd.s : G.nameState, nm = rd ? rd.n : G.name; return st === 'ok' && nm ? nm : st === 'none' ? ezW('planNone') : ezW('planLoading'); };
   function ezAlerts() {
+    // 有分組(新 aibd):到期與磁碟提醒都跟方案(組內主碼;磁碟比例用該方案自己的上限,id ez:<組鍵>:use:<級距>,f163c M1);沒分組(舊 aibd)照以前每碼一則。
     const E = ezS(), out = [];
-    for (const h of E.list || []) {
-      if (h.state !== 'ok') continue;
+    for (const GR of ezGroups(E.list || [])) {
+      const h = GR.primary;
+      if (!h || h.state !== 'ok') continue;
       const R = E.run[h.id] || {}, G = R.got || {}, day = ezDay(h.expires_at);
       const left = typeof h.expires_at === 'number' ? Math.ceil((h.expires_at * 1000 - Date.now()) / 864e5) : null;
-      if (left !== null && left >= 0 && left <= 3 && day) out.push({ id: `ez:${h.id}:exp:${day}`, title: ezW('alExp'), text: ezW('alExpT', ezName(h), left) });
+      if (left !== null && left >= 0 && left <= 3 && day) out.push({ id: `ez:${GR.grouped ? GR.key : h.id}:exp:${day}`, title: ezW('alExp'), text: ezW('alExpT', ezGroupTitle(GR), left) });
       const cap = G.plan && G.plan.plan && ezNum(G.plan.plan.disk_cap), SUM = G.usage ? ezDiskSum(G) : null;
       // 有站讀不到時用讀得到的那部分算(下限):下限已過 80% 一定出;id 帶級距 80 / 90 / 100,按了知道了要到下一級才再出(f163c N2)
-      if (cap && SUM) { const pct = Math.round((SUM.known / cap) * 100), lv = pct >= 100 ? 100 : pct >= 90 ? 90 : 80; if (pct >= 80) out.push({ id: `ez:${h.id}:use:${lv}`, title: ezW('alUse'), text: ezW('alUseT', ezName(h), `${SUM.unread ? ezW('atLeast', pct + '%') : pct + '%'}(${ezSumW(SUM)} / ${ezGB(cap)})`) }); }
+      if (cap && SUM) { const pct = Math.round((SUM.known / cap) * 100), lv = pct >= 100 ? 100 : pct >= 90 ? 90 : 80; if (pct >= 80) { out.push({ id: `ez:${GR.grouped ? GR.key : h.id}:use:${lv}`, title: ezW('alUse'), text: ezW('alUseT', ezGroupTitle(GR), `${SUM.unread ? ezW('atLeast', pct + '%') : pct + '%'}(${ezSumW(SUM)} / ${ezGB(cap)})`) }); } }
     }
     const seen = ezSeen(); return out.filter((a) => !seen.has(a.id));
   }
@@ -10881,7 +11102,7 @@
     if (G.present) return G.fp ? `<div class="apn">${esc(ezW('okOn'))} · ${esc(ezW('okFp', '\u0001')).replace('\u0001', `<span class="okfp">${esc(G.fp)}</span>`)}${G.hw ? ' · ' + esc(ezW('okHw')) : ''}</div>` : `<div class="apn">${esc(ezW('okOn'))}</div>`;
     return `<div class="apn">${esc(ezW(G.bad ? 'okBad' : 'okNone'))}</div>${K.err ? `<div class="trm bad">${esc(K.err)}</div>` : ''}${K.busy ? `<div class="apn">${esc(ezW('okBusy'))}</div>` : ''}<span class="ptact"><button type="button" class="k sm2" data-ez="okinit"${K.busy ? ' disabled' : ''}>${esc(ezW(G.bad ? 'okRebuild' : 'okInit'))}</button></span>`;
   }
-  function ezCardHtml(h) {
+  function ezCardHtml(h, G) {
     const E = ezS(), R = (E.run[h.id] = E.run[h.id] || {}), can = hasAct('ez2_host_run') === true, gone = h.state === 'expired', noway = h.state === 'no_endpoint', dead = gone || noway;
     const day = ezDay(h.expires_at), left = typeof h.expires_at === 'number' ? Math.ceil((h.expires_at * 1000 - Date.now()) / 864e5) : null, soon = !dead && left !== null && left <= 3;
     const side = gone ? ezW('expired') : noway ? ezErr('ez2_no_endpoint') : day ? ezW('until', day) + (left !== null && left >= 0 ? ' · ' + ezW('left', left) : '') : '';
@@ -10900,10 +11121,13 @@
     else if (!(R.got || {}).sites) body = `<div class="apn">${esc(ezW('loadSites'))}</div>`;
     else { const stop = sites.filter((x) => x.health === 'stopped').length, run = sites.filter((x) => x.health === 'running').length; body = `${ezLcHtml(h, R, dead)}${sites.length ? `<div class="ezsum"><b>${esc(ezW('nSites', sites.length))}</b><span>${esc(stop ? ezW('nStop', stop) : run === sites.length ? ezW('allRun') : '')}</span></div>` : ''}${sites.length ? `<ul class="ezl">${sites.map((s) => ezSiteHtml(h, R, s, dead)).join('')}</ul>` : `<div class="apn ezno">${esc(ezW('noSites'))}</div>`}`; }
     const menu = hasAct('ez2_host_remove') !== true ? '' : `<span class="ezmenu"><button type="button" class="ezmb" data-ez="menu" data-ezid="${esc(h.id)}" aria-haspopup="true" aria-expanded="${E.menu === h.id}" aria-label="${esc(ezW('more'))}" title="${esc(ezW('more'))}">⋯</button>${E.menu === h.id ? `<span class="ezmp" role="menu"><button type="button" class="ezmi danger" role="menuitem" data-ez="del" data-ezid="${esc(h.id)}">${esc(ezW('del'))}</button></span>` : ''}</span>`;
-    const ask = E.del === h.id ? `<div class="cfm rgc">${esc(ezW('delAsk', ezName(h)))}${day ? ' ' + esc(ezW('until2', day)) : ''}<span class="ptact"><button type="button" class="k" data-ez="delno">${esc(ezW('cancel'))}</button><button type="button" class="go danger" data-ez="delok" data-ezid="${esc(h.id)}"${E.busy ? ' disabled' : ''}>${esc(ezW('delOk'))}</button></span></div>` : '';
+    // 組內較早到期的碼也能移除:確認框畫在這張卡裡、對的是被點的那張碼(主機卡三層)
+    const delH = E.del === h.id ? h : (G && G.others.find((o) => o.id === E.del)) || null, delDay = delH ? ezDay(delH.expires_at) : '';
+    const ask = delH ? `<div class="cfm rgc">${esc(ezW('delAsk', ezName(delH)))}${delDay ? ' ' + esc(ezW('until2', delDay)) : ''}<span class="ptact"><button type="button" class="k" data-ez="delno">${esc(ezW('cancel'))}</button><button type="button" class="go danger" data-ez="delok" data-ezid="${esc(delH.id)}"${E.busy ? ' disabled' : ''}>${esc(ezW('delOk'))}</button></span></div>` : '';
+    const codes = G && G.grouped ? `<div class="ezcodes"><div class="apn">${esc(ezW('codeUse', h.code, day || '—'))}</div>${G.others.map((o) => `<div class="apn">${esc(ezW('codeOther', o.code, ezDay(o.expires_at) || '—'))}${hasAct('ez2_host_remove') === true ? ` <button type="button" class="k sm2" data-ez="del" data-ezid="${esc(o.id)}">${esc(ezW('codeDel'))}</button>` : ''}</div>`).join('')}</div>` : '';
     const note = E.msg && E.msg.id === h.id ? `<div class="trm${E.msg.bad ? ' bad' : ' ok'}">${esc(E.msg.text)}</div>` : '';
     const warn = soon ? `<div class="trm warn">${esc(ezW('soon'))}</div>` : '';
-    return `<div class="hsc ezc ${dead ? 'bad' : soon ? 'key' : 'ok'}"><div class="ezhd"><span class="hscd"></span><span class="ezht"><b class="hscn">${esc(ezName(h))}</b><span class="hscs">${esc(side)}</span></span>${menu}</div><div class="hscx">${note}${warn}${ask}${dead || (R.lc && R.lc.mode === 'create' && !R.lc.plan) ? '' : ezOkHtml()}${can ? `<div class="ezseg">${ezCan(h, 'sites') ? seg('sites', 'tabSites') : ''}${ezCan(h, 'plan') ? seg('plan', 'tabPlan') : ''}</div>${body}` : ''}<div class="ezfoot">${esc(ezW('fingerNote'))}</div></div></div>`;
+    return `<div class="hsc ezc ${dead ? 'bad' : soon ? 'key' : 'ok'}"><div class="ezhd"><span class="hscd"></span><span class="ezht"><b class="hscn">${esc(G ? ezGroupTitle(G) : ezName(h))}</b><span class="hscs">${esc(side)}</span></span>${menu}</div><div class="hscx">${codes}${note}${warn}${ask}${dead || (R.lc && R.lc.mode === 'create' && !R.lc.plan) ? '' : ezOkHtml()}${can ? `<div class="ezseg">${ezCan(h, 'sites') ? seg('sites', 'tabSites') : ''}${ezCan(h, 'plan') ? seg('plan', 'tabPlan') : ''}</div>${body}` : ''}<div class="ezfoot">${esc(ezW('fingerNote'))}</div></div></div>`;
   }
   function ezHtml() {
     if (typeof hasAct !== 'function' || hasAct('ez2_host_add') !== true) return '';
@@ -10914,7 +11138,7 @@
       : `<button type="button" class="${L.length ? 'ezadd2' : 'k sm2 ezadd'}" data-ez="open">${esc(L.length ? ezW('addMore') : ezW('add'))}</button>`;
     const msg = E.msg && !E.msg.id ? `<div class="trm${E.msg.bad ? ' bad' : ''}" data-ezmsg>${esc(E.msg.text)}</div>` : '';
     // ebab8 22:34(Andy 在 andywin):還沒有任何主機卡時，配對要 K 單、K 單要先有擁有者指紋 ⇒「啟用本人驗證」畫在盒子最上面;有卡時只畫在卡裡
-    const box = `<div class="ezbox">${L.length ? '' : ezOkHtml()}${L.map(ezCardHtml).join('')}${form}${msg}</div>`;
+    const box = `<div class="ezbox">${L.length ? '' : ezOkHtml()}${ezGroups(L).map((G) => ezCardHtml(G.primary, G)).join('')}${form}${msg}</div>`;
     ezAlertScan(); return box;
   }
   async function ezClick(x) {
@@ -11453,6 +11677,7 @@
   // 瀏覽器送 Origin: null,兌換會被擋;同源 fetch 帶真的 Origin。兌換頁回的是一段把憑證
   // 寫進分頁的 HTML,這裡照同一個鍵取出憑證寫進 sessionStorage,留在這一頁。
   let pairShown = '';
+  let fkMode = null; // fc7f9 12-07(aeb5c L2):上一次畫的是哪一席 / 哪個模式;換了就不沿用輸入框(兩席草稿相同時 Cmd+Z 會叫回上一席的字)
   // §19f:到期時間由 aibd 跟碼一起帶到頁面(#code=…&exp=<到期的 unix 秒>),頁面不自己猜;沒帶就不顯示倒數
   const CODE = { exp: 0, tries: 0, polling: false, gone: false };
   const SHORTCUT_PAIR = /(?:^#|&)shortcut=1(?:&|$)/.test(location.hash || '');
@@ -11677,7 +11902,9 @@
     guidePaintSoon(); // 新用戶指引路線層:畫完下一格重算(不產生就拆掉)
     if (typeof oaRepaint === 'function') setTimeout(oaRepaint, 0); // 開著的核准卡跟著最新的卡走
     try { askNotice(); } catch (e) { /* 標題提醒壞了不擋畫面 */ }
+    try { pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }
     if (imeHold(el)) return; // 組字中不換掉輸入框;組字結束後 imeWire 補畫
+    if (selHold()) return; // fc7f9 12-07:對話區拖選中 / 剛選好字不重畫;放開、收掉選取後 selWire 補畫
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
     if (S.pair) {
       if (S.gPre === undefined) { S.gPre = 1; guideLoad().then(() => { if (S.guide) render(); }); }
@@ -11690,6 +11917,8 @@
     }
     pairShown = '';
     const apK = apKeep(el); // S1b 2
+    const scK = scKeep(el); // fc7f9 12-07:區內捲軸重畫後還原
+    const fkF = fkMode === S.mode ? fkTake(el) : null; fkMode = S.mode; // fc7f9 12-07:有焦點的輸入框不換節點(打中文出英字);換席不沿用(aeb5c L2)
     const keepScroll = (() => { const t = document.getElementById('tl'); return t ? { top: t.scrollTop, atEnd: t.scrollTop + t.clientHeight >= t.scrollHeight - 30 } : null; })();
     const inp = document.getElementById('inp');
     const focus = inp && document.activeElement === inp ? { a: inp.selectionStart, b: inp.selectionEnd } : null;
@@ -11739,22 +11968,25 @@
         ${ctrPanel}
         <div class="rcol"><button type="button" class="col-rail rcol-rail" data-rmin="0" title="展開事件欄" aria-label="展開事件欄"><span class="lcol-rico">◀</span><span class="lcol-rtxt">事件</span>${(() => { const tot = EV_CLS.reduce((a, k) => a + evCount(k, evByCls()), 0); return tot ? `<span class="rail-cnt">${tot}</span>` : ''; })()}</button><div class="box rcol-body">${slotsHtml()}</div></div>
       </div>`;
-    el.innerHTML = `${pvBar()}${aqGone()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
+    const fkKept = fkSet(el, `${pvBar()}${aqGone()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
-      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;
+      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF);
     const t = document.getElementById('tl');
     if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? t.scrollHeight : keepScroll.top;
-    apRestore(el, apK); // S1b 2:加夥伴視窗停在原地
+    apRestore(el, apK); // S1b 2
+    queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07:等 data-sty 套上(MutationObserver 那一輪)再寫回;當下寫會逼瀏覽器先排一次還沒套樣式的矮頁面，整頁被夾掉約 40px(Chrome 158 實量):加夥伴視窗停在原地
     if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); } // 開頁播一輪(不能播就算了,下次回到前景再看時間)
     heatMount(); // 即時熱度:常駐節點放回位子
     ctPaint(el);
-    if (dwf) { const di = document.querySelector('[data-drvwhy]'); if (di) { di.focus(); try { di.setSelectionRange(dwf.a, dwf.b); } catch (e) { /* 舊瀏覽器 */ } } }
-    if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { ri.focus(); try { ri.setSelectionRange(arf.a, arf.b); } catch (e) { /* 不給設就算了 */ } } }
-    if (ezf) { const zi = document.querySelector('[data-ezf]'); if (zi) { zi.focus(); try { zi.setSelectionRange(ezf.a, ezf.b); } catch (e) { /* 不給設就算了 */ } } }
-    if (ghf) { const gi = document.querySelector('[data-ghnum]'); if (gi) { gi.focus(); try { gi.setSelectionRange(ghf.a, ghf.b); } catch (e) { /* 數字框不給設 */ } } }
-    if (focus) { const i = document.getElementById('inp'); if (i) { i.focus(); i.setSelectionRange(focus.a, focus.b); } }
-    if (sqF) { const i = document.getElementById('sq'); if (i) { i.focus(); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
-    if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card); if (i) { i.focus(); i.setSelectionRange(ansF.a, ansF.a); } }
+    if (!fkKept) { // 節點留著就不再 focus、不設選取範圍(Firefox 會把組字中的字母上字)
+    if (dwf) { const di = document.querySelector('[data-drvwhy]'); if (di) { focusStay(di); try { di.setSelectionRange(dwf.a, dwf.b); } catch (e) { /* 舊瀏覽器 */ } } }
+    if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { focusStay(ri); try { ri.setSelectionRange(arf.a, arf.b); } catch (e) { /* 不給設就算了 */ } } }
+    if (ezf) { const zi = document.querySelector('[data-ezf]'); if (zi) { focusStay(zi); try { zi.setSelectionRange(ezf.a, ezf.b); } catch (e) { /* 不給設就算了 */ } } }
+    if (ghf) { const gi = document.querySelector('[data-ghnum]'); if (gi) { focusStay(gi); try { gi.setSelectionRange(ghf.a, ghf.b); } catch (e) { /* 數字框不給設 */ } } }
+    if (focus) { const i = document.getElementById('inp'); if (i) { focusStay(i); i.setSelectionRange(focus.a, focus.b); } }
+    if (sqF) { const i = document.getElementById('sq'); if (i) { focusStay(i); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
+    if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card); if (i) { focusStay(i); i.setSelectionRange(ansF.a, ansF.a); } }
+    }
   }
 
   // ---------- 動作 ----------
@@ -12089,6 +12321,7 @@
     const rsb = x.closest('[data-resend]'); if (rsb) { rsb.disabled = true; return resend(rsb.dataset.resend); }
     // 頂端「等你決定」:收合 / 看更多 / 已答
     if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }
+    if (x.closest('[data-pnask]')) { pnAsk(); return; }
     if (x.closest('[data-sntog]')) { S.snOpen = S.snOpen !== true; return render(); }
     const evf = x.closest('[data-evfold]'); if (evf) { const m = evFoldMap(), id = evf.dataset.evfold; m[id] = !m[id]; evSaveLayout(); return render(); }
     const pt = x.closest('[data-ptab]'); if (pt) { S.projTab = pt.dataset.ptab; try { localStorage.setItem('aib.proj.tab', S.projTab); } catch (e) {} return render(); }
@@ -12716,7 +12949,7 @@
     }
     if (e.target.id !== 'inp') return;
     S.drafts[S.mode === 'shared' ? 'shared' : S.mode] = e.target.value;
-    if (S.mode === 'shared' || S.mode === 'node') refreshTo(S.mode);
+    if (S.mode === 'shared' || S.mode === 'node') refreshSoon(S.mode);
     if (S.mode === 'shared' || S.mode === 'node') {
       // 519d0 示範後 (3):打 @ 後接著打席名的一部分,清單照打的字過濾;點一下補成完整的
       const m = /(^|\s)@([^\s@]*)$/.exec(e.target.value.slice(0, e.target.selectionStart));
@@ -12728,6 +12961,7 @@
     }
   });
   imeWire(document, render);
+  selWire(document, render);
   el.addEventListener('keydown', (e) => {
     if (e.target.dataset && e.target.dataset.sogrip && /^(ArrowUp|ArrowDown)$/.test(e.key) && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const A = soOwner(e.target), id = e.target.dataset.sogrip; if (A && A.so) { const i = soList(A, A.so.k).map((a) => a.id).indexOf(id); if (soPut(A, id, i + (e.key === 'ArrowDown' ? 1 : -1))) { render(); soGripFocus(A, id); } } return; }
     if (S.dd && e.key === 'Escape') { const k = S.dd; S.dd = null; e.preventDefault(); e.stopPropagation(); render(); return ddFocus(k, false); }
@@ -12759,7 +12993,8 @@
       if (e.key === 'Escape') { G.open = false; return render(); }
     }
     if (e.target.id === 'inp' && e.key === 'Enter' && !imeBusy(e)) {
-      const go = () => { const b = e.target.closest('.send') && e.target.closest('.send').querySelector('[data-send]'); if (b && !b.disabled) b.click(); };
+      // aeb5c REVIEW-idle-cpu-4a2178deae L1:送出鈕的 disabled 是停打 150ms 才更新;按鍵送出前先把還沒算的那次算掉,不然剛刪掉 @ 就送會被舊的 disabled 吞掉
+      const go = () => { if (TOL.t && (S.mode === 'shared' || S.mode === 'node')) { clearTimeout(TOL.t); TOL.t = 0; refreshTo(S.mode); } const b = e.target.closest('.send') && e.target.closest('.send').querySelector('[data-send]'); if (b && !b.disabled) b.click(); };
       if (e.metaKey || e.ctrlKey) { e.preventDefault(); E2.at = 0; go(); } // Cmd / Ctrl+Enter 永遠送出
       else if (!e.shiftKey && enter2On()) { // 勾了:第一下照常換行;0.5 秒內第二下 = 去掉剛才的換行再送
         const t = e.target, now = Date.now();
@@ -12968,7 +13203,8 @@
   async function tick(force) {
     if (PAIRING.shortcutChecking) return;
     if (busy) { if (force) again = true; return; }
-    if (!force && document.hidden) return;
+    // 背景分頁不跑 tick;開了通知才每 15 秒輕拉一次(只 slots / inbox,pnBgPull)。其他動作(含 hoFirstFlush)等回到前景
+    if (!force && document.hidden) { if (!pnBgOk()) return; busy = true; try { await pnBgPull(); } catch (e) { /* 背景輕拉失敗就等下一次 */ } finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } return; } // aeb5c N1:輕拉中回到前景的 tick(true) 不吃掉
     busy = true;
     try {
       if (!token()) { if (!S.pair || S.pair.view !== 'code') S.pair = { view: 'code', msg: S.pair && S.pair.msg }; return; }
@@ -13049,6 +13285,7 @@
           const blk = buf.slice(0, i); buf = buf.slice(i + 2);
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk)) {
+            if (/"type":"(message|dm|thread|talk)[._]/.test(blk) && typeof T404 !== 'undefined') T404.clear(); // aeb5c REVIEW-idle-cpu L1:信件 / 私訊有動靜 ⇒ 404 記錄清掉,新串不用等 5 分鐘
             if (/"type":"guide[._]changed"/.test(blk)) guideLoad(true).then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }
             poke();
@@ -13107,6 +13344,20 @@
   }, 2000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });
   document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });
+  // 9ad07 12-07 閒置空轉:閒置 60 秒、視窗失焦或分頁藏起來 ⇒ html.calm(ws.css 只停 CSS 動畫與 transition);
+  // 不停 fetch、通知、tick(這裡只動一個 class)。回到前景、拿回焦點或有任何輸入就立刻解除
+  const CALM_MS = 60000;
+  let calmT = 0, calmAt = 0;
+  function calmSet(on) { const r = document.documentElement; if (r && r.classList && r.classList.contains('calm') !== !!on) r.classList.toggle('calm', !!on); }
+  function calmWake() {
+    calmSet(false); const now = Date.now(); if (now - calmAt < 1000) return; // 移動滑鼠時每秒最多重設一次計時
+    calmAt = now; clearTimeout(calmT); calmT = setTimeout(() => calmSet(true), CALM_MS);
+  }
+  function calmNow() { clearTimeout(calmT); calmAt = 0; calmSet(true); }
+  for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'focus']) window.addEventListener(t, calmWake, { passive: true, capture: true });
+  window.addEventListener('blur', calmNow);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) calmNow(); else calmWake(); });
+  calmWake();
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });

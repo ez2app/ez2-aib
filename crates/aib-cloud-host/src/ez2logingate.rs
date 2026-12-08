@@ -12,10 +12,6 @@ use std::process::ExitCode;
 
 #[cfg(unix)]
 mod login_gate;
-#[cfg(unix)]
-mod login_mldsa;
-#[cfg(unix)]
-mod login_ticket;
 
 #[cfg(unix)]
 fn main() -> ExitCode {

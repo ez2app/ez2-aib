@@ -1062,6 +1062,9 @@ pub struct Sessions {
     /// N-workspace: what a seat has not seen of its shared conversations, put in front of the
     /// text that starts its next turn. Set once by the server; unset = nothing added.
     catch_up: std::sync::OnceLock<Arc<dyn crate::catch_up::CatchUp>>,
+    /// G1 (c2f0b 12-06 乙): the old code the library holds for a seat now, asked again when a
+    /// seat's session leaves the queue. Set once by the server; unset = the env as queued.
+    seat_code: std::sync::OnceLock<SeatCode>,
     /// S89-live-2: persona text for a codex seat's next session ([`Sessions::set_persona`]).
     personas: Mutex<std::collections::HashMap<String, String>>,
     me: std::sync::Weak<Sessions>,
@@ -1177,6 +1180,9 @@ fn lock_map<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// `Retry-After` on `thermal_nogo`: the guard re-reads no faster than this.
 const THERMAL_RETRY_AFTER_SECS: &str = "600";
 
+/// The old seat code the library holds for a seat id now (`seat_dm::moved_code`).
+pub type SeatCode = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// What the thermal guard (ADR 0005 §1, R1 PR 3) plugs into the sessions.
 ///
 /// Both are called **with the sessions lock held**: they may only read or
@@ -1266,6 +1272,7 @@ impl Sessions {
             started: std::sync::OnceLock::new(),
             turns: Arc::default(),
             catch_up: std::sync::OnceLock::new(),
+            seat_code: std::sync::OnceLock::new(),
             personas: Mutex::default(),
             me: me.clone(),
         })
@@ -1485,6 +1492,34 @@ impl Sessions {
     }
 
     /// Set the catch-up (once; the server does it with the message library).
+    /// See the `seat_code` field. Later calls are ignored.
+    pub fn set_seat_code(&self, f: SeatCode) {
+        let _ = self.seat_code.set(f);
+    }
+
+    /// G1 (c2f0b 12-06 乙): the env of a seat's session as it leaves the queue. Only the old
+    /// code is read again (a move or an unmove while it waited counts: moved away, it no
+    /// longer says it is that seat; moved in, it does); every other name stays as queued.
+    /// A session aibd gave no seat names (no `AIB_SEAT_ID`) is left alone.
+    fn env_at_start(
+        &self,
+        seat_id: Option<&str>,
+        mut env: Vec<(String, String)>,
+    ) -> Vec<(String, String)> {
+        let [seat_name, ..] = allowlist::SEAT_ENV;
+        let (Some(seat), Some(code_of)) = (seat_id, self.seat_code.get()) else {
+            return env;
+        };
+        if !env.iter().any(|(k, v)| k == seat_name && v == seat) {
+            return env;
+        }
+        env.retain(|(k, _)| k != allowlist::SEAT_CODE_ENV);
+        if let Some(code) = code_of(seat) {
+            env.push((allowlist::SEAT_CODE_ENV.to_owned(), code));
+        }
+        env
+    }
+
     pub fn set_catch_up(&self, c: Arc<dyn crate::catch_up::CatchUp>) {
         let _ = self.catch_up.set(c);
     }
@@ -2228,7 +2263,7 @@ impl Sessions {
                 id: q.rec.id.clone(),
                 argv,
                 cwd: q.cwd,
-                env: q.env,
+                env: self.env_at_start(q.rec.seat_id.as_deref(), q.env),
                 pass: self.pass_names_without(&q.withhold),
                 input: q.input,
             };
@@ -4641,5 +4676,69 @@ mod tests {
             .headers()
             .get(axum::http::header::RETRY_AFTER)
             .is_none());
+    }
+
+    /// G1 (c2f0b 12-06 乙): a seat's session that waited in the queue is told the old code the
+    /// library holds when it starts. Moved in while it waited: it has the code. Moved away:
+    /// it no longer has it (two programs must never both say they are that seat). Every other
+    /// name is as queued; a session with no seat names of aibd's is left alone.
+    #[test]
+    fn a_queued_seat_s_env_takes_the_old_code_the_library_holds_at_its_start() {
+        fn never(
+            _: &Spec,
+            _: Option<Arc<crate::lineage::Lineage>>,
+        ) -> Result<Box<dyn Running>, crate::platform::session::SpawnFail> {
+            Err(crate::platform::session::SpawnFail {
+                tag: "not_started_in_this_test".into(),
+                left_running: None,
+            })
+        }
+        let d = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(&d.path().join("db.sqlite")).unwrap());
+        let s = Sessions::new(store, None, never, 1, d.path().into());
+        let own = |code: Option<&str>| {
+            let mut e = vec![
+                ("AIB_SEAT_ID".to_owned(), "seat_0123".to_owned()),
+                ("AIB_PERSONA_UID".to_owned(), "un0eba".to_owned()),
+            ];
+            if let Some(c) = code {
+                e.push((allowlist::SEAT_CODE_ENV.to_owned(), c.to_owned()));
+            }
+            e
+        };
+        // no library to ask: as queued
+        assert_eq!(
+            s.env_at_start(Some("seat_0123"), own(Some("a9136"))),
+            own(Some("a9136"))
+        );
+        let held = Arc::new(Mutex::new(None::<String>));
+        let h = held.clone();
+        s.set_seat_code(Arc::new(move |seat| {
+            assert_eq!(seat, "seat_0123");
+            h.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        }));
+        // moved away while it waited
+        assert_eq!(
+            s.env_at_start(Some("seat_0123"), own(Some("a9136"))),
+            own(None),
+            "reason: queued_seat_kept_a_code_moved_away"
+        );
+        // moved in while it waited, and a move to another code replaces the one queued
+        *held.lock().unwrap_or_else(|e| e.into_inner()) = Some("a9136".to_owned());
+        assert_eq!(
+            s.env_at_start(Some("seat_0123"), own(None)),
+            own(Some("a9136")),
+            "reason: queued_seat_not_told_its_code"
+        );
+        assert_eq!(
+            s.env_at_start(Some("seat_0123"), own(Some("7ebca"))),
+            own(Some("a9136"))
+        );
+        // not a seat's own env (no AIB_SEAT_ID of this seat), or no seat: untouched
+        let plain = vec![("MY_VAR".to_owned(), "1".to_owned())];
+        assert_eq!(s.env_at_start(Some("seat_0123"), plain.clone()), plain);
+        assert_eq!(s.env_at_start(None, own(None)), own(None));
+        let other = vec![("AIB_SEAT_ID".to_owned(), "seat_9999".to_owned())];
+        assert_eq!(s.env_at_start(Some("seat_0123"), other.clone()), other);
     }
 }

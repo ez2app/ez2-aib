@@ -20,7 +20,7 @@ sha2 = "0.10.9"
 
 # process groups, signals and /dev/fd: Unix only (the crate is empty elsewhere)
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31.3", features = ["signal", "process", "fs", "user"] }
+nix = { version = "0.31.3", features = ["signal", "process", "fs", "user", "socket", "uio"] }
 
 [lints]
 workspace = true

@@ -59,6 +59,10 @@ const RESERVED: &[&str] = &[
     "RUBYLIB",
     "NODE_OPTIONS",
     "NODE_PATH",
+    // the root login run ticket is aibd's own environment, never a parameter (slice 3, E2)
+    "EZ2_RUN_TICKET",
+    // the capability line's fd number (PLAN-ticket-cap-line 乙′)
+    "EZ2_CONSENT_CAP_FD",
 ];
 /// Prefixes with the same effect (dynamic loaders, Python start-up, locale, our own state).
 const RESERVED_PREFIX: &[&str] = &[
@@ -552,6 +556,20 @@ mod tests {
         assert_eq!(p.len(), 5);
         assert_eq!(p[0], ("SITE".into(), "s-abc123".into()));
         assert_eq!(p[4], ("MODE".into(), "dry".into()));
+    }
+
+    #[test]
+    fn a_sheet_param_named_ez2_run_ticket_is_refused() {
+        assert!(!key_ok("EZ2_RUN_TICKET"), "reason: ticket_name_reserved");
+        assert!(
+            !key_ok("EZ2_CONSENT_CAP_FD"),
+            "reason: cap_fd_name_reserved"
+        );
+        assert!(key_ok("EZ2_RUN_TICKETS"), "reason: exact_name_only");
+        assert!(
+            parse_params("EZ2_RUN_TICKET=x\n").is_err(),
+            "reason: file_refused"
+        );
     }
 
     // knife: the reserved names are refused
