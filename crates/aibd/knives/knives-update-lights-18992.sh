@@ -66,3 +66,15 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '            if channel_set_from_user_page || page.carried && false {' \
   --expect-fail only_the_built_in_page_reads_and_sets_the_update_channel \
   -- cargo test -p aibd --locked --test update_channel_page only_the_built_in_page_reads_and_sets_the_update_channel
+# UL-K20 (aeb5c REVIEW-pr960 L1) update_check answers for auto, not the channel just set
+python3 -I scripts/knife.py crates/aibd/src/update_check.rs \
+  '    let in_force = channel_now();' \
+  '    let in_force = Channel::Auto;' \
+  --expect-fail a_channel_set_on_the_page_is_in_force_for_the_next_answer \
+  -- cargo test -p aibd --locked --test update_channel_now a_channel_set_on_the_page_is_in_force_for_the_next_answer
+# UL-K21 update_compare lists for auto, not the channel just set
+python3 -I scripts/knife.py crates/aibd/src/update_check.rs \
+  '            let mut a = compare(CURRENT, &l, channel_now());' \
+  '            let mut a = compare(CURRENT, &l, Channel::Auto);' \
+  --expect-fail a_channel_set_on_the_page_is_in_force_for_the_next_answer \
+  -- cargo test -p aibd --locked --test update_channel_now a_channel_set_on_the_page_is_in_force_for_the_next_answer

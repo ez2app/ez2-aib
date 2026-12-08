@@ -2,6 +2,7 @@
 :root{
   --bg:#0c0d10; --panel:#15171c; --panel2:#1b1e25; --card:#17181d; --line:#2a2e38; --line2:#3a3f4c;
   --text:#e9e6dc; --dim:#8d8a80; --gold:#e8b93a; --gold2:#f6d778; --gold-ink:#1a1405;
+  --upd-green:#3fcf8e; --upd-green-rgb:63,207,142; --upd-yellow:#e8b93a; --upd-yellow-rgb:232,185,58; /* 左上更新燈(DECISION-update-lights Q4:不跟狀態色同義) */
   --green:#58c78b; --red:#e2605a; --blue:#6aa6f0; --purple:#a98bf0; --orange:#f0a04a;
   --ai:#22262f; --me:#1d3350; --lg-sm:15px;
 }
@@ -2384,17 +2385,20 @@ label.rvr{cursor:pointer}
 /* Andy:亮起與暗下一樣緩,最暗停一下:亮 1.8s、暗 1.8s、停 0.6s */
 .brandt.big.hasnew{animation:brbreath 4.2s ease-in-out infinite}
 .brandt.big.hasnew .btype{animation:brbreath 4.2s ease-in-out infinite}
-@keyframes brbreath{0%,85.714%,100%{box-shadow:0 0 0 1px rgba(232,185,58,.25),0 0 6px 1px rgba(232,185,58,.15)}42.857%{box-shadow:0 0 0 4px rgba(232,185,58,.55),0 0 18px 6px rgba(232,185,58,.45)}}
+@keyframes brbreath{0%,85.714%,100%{box-shadow:0 0 0 1px rgba(var(--upd-rgb),.25),0 0 6px 1px rgba(var(--upd-rgb),.15)}42.857%{box-shadow:0 0 0 4px rgba(var(--upd-rgb),.55),0 0 18px 6px rgba(var(--upd-rgb),.45)}}
+/* 燈的顏色:綠 = 新的正式版、黃 = 新的預覽版;光圈、標記、卡上的字一起換(灰階也分得出:綠是 ✓ 圓點、黃是「預覽」字) */
+.brandt.hasnew{--upd-c:var(--upd-green);--upd-rgb:var(--upd-green-rgb)}.brandt.hasnew.upd-yellow{--upd-c:var(--upd-yellow);--upd-rgb:var(--upd-yellow-rgb)}
 /* 新版標記(Andy 挑丙):不放字的紅點,跟字框同節奏呼吸(4.2 秒、亮暗對稱);看過就和光暈一起收掉 */
-.brandt .bnew{position:absolute;top:-6px;right:-6px;z-index:6;width:12px;height:12px;border-radius:50%;background:var(--red);box-shadow:0 0 0 2px var(--panel),0 0 3px 3px rgba(226,96,90,.3);animation:brdot 4.2s ease-in-out infinite}
-@keyframes brdot{0%,85.714%,100%{box-shadow:0 0 0 2px var(--panel),0 0 3px 3px rgba(226,96,90,.3)}42.857%{box-shadow:0 0 0 2px var(--panel),0 0 10px 6px rgba(226,96,90,.75)}}
+.brandt .bnew{position:absolute;top:-8px;right:-8px;z-index:6;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--upd-c);color:#12141a;font:800 11px/16px -apple-system,"PingFang TC",sans-serif;font-style:normal;text-align:center;letter-spacing:0;white-space:nowrap;box-shadow:0 0 0 2px var(--panel),0 0 3px 3px rgba(var(--upd-rgb),.3);animation:brdot 4.2s ease-in-out infinite}
+@keyframes brdot{0%,85.714%,100%{box-shadow:0 0 0 2px var(--panel),0 0 3px 3px rgba(var(--upd-rgb),.3)}42.857%{box-shadow:0 0 0 2px var(--panel),0 0 10px 6px rgba(var(--upd-rgb),.75)}}
+.brandt .ucard .ulist{display:flex;flex-direction:column;gap:4px}.brandt .ucard .ul{display:flex;gap:8px;align-items:center}.brandt .ucard .ul i{min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--upd-c);color:#12141a;font:800 11px/16px -apple-system,"PingFang TC",sans-serif;font-style:normal;text-align:center}.brandt .ucard .ul.upd-green{--upd-c:var(--upd-green)}.brandt .ucard .ul.upd-yellow{--upd-c:var(--upd-yellow)}.brandt .ucard .ul b{color:var(--upd-c)}
 .brandt.big.hasnew.updseen,.brandt.big.hasnew.updseen .btype{animation:none;box-shadow:none}
 .brandt.hasnew.updseen .bnew{display:none}
 @media (prefers-reduced-motion:reduce){.brandt .bnew{animation:none}}
 .brandt .ucard{position:absolute;top:100%;left:0;z-index:60;padding-top:10px;opacity:0;pointer-events:none;font-size:13px;font-weight:400;letter-spacing:0;line-height:1.5;white-space:nowrap;color:var(--text)}
 .brandt .ucard::after{content:"";position:absolute;inset:10px 0 0;z-index:-1;background:var(--panel);border:1px solid var(--gold);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 .brandt .ucard>*{margin:8px 14px}
-.brandt .ucard .uvv{display:flex;gap:8px;align-items:center;font-size:14px}.brandt .ucard .uvv b{color:var(--gold);font-size:16px}
+.brandt .ucard .uvv{display:flex;gap:8px;align-items:center;font-size:14px}.brandt .ucard .uvv b{color:var(--upd-c);font-size:16px}
 .brandt .ucard .udt{color:var(--dim)}
 .brandt .ucard .go{width:calc(100% - 28px);min-height:34px;font-size:14px;cursor:pointer}
 .brandt.hasnew:hover .ucard,.brandt.hasnew.hold .ucard,.brandt.hasnew:focus-visible .ucard,.brandt .ucard:focus-within{opacity:1;pointer-events:auto}
@@ -2405,7 +2409,7 @@ label.rvr{cursor:pointer}
 .updlg .unotes{align-self:stretch;max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px 10px}.updlg .unotes pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 10px;font:13px/1.5 -apple-system,"PingFang TC",sans-serif}
 .updlg .usteps{margin:0;padding-left:20px}.updlg .ustop{color:var(--gold)}.updlg .ubk{display:flex;gap:8px;align-items:center;font-weight:700;flex:1 1 100%}.updlg .uact .apn{flex:1 1 100%}.updlg .uver{flex:1 1 100%;font-size:12px;color:var(--dim)}.updlg .unoown{border:1px solid var(--gold);border-radius:10px;padding:10px 12px}
 .updlg .uphase{font-weight:700;color:var(--gold)}.updlg .uact{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;position:sticky;bottom:-18px;margin:0 -18px -18px;padding:12px 18px;background:var(--panel);border-top:1px solid var(--line)}.updlg .uact .go{min-height:40px;font-size:15px}
-@media (prefers-reduced-motion:reduce){.brandt.big.hasnew,.brandt.big.hasnew .btype{animation:none;box-shadow:0 0 0 3px rgba(232,185,58,.5)}}
+@media (prefers-reduced-motion:reduce){.brandt.big.hasnew,.brandt.big.hasnew .btype{animation:none;box-shadow:0 0 0 3px rgba(var(--upd-rgb),.5)}}
 
 /* Ez2 主機(貼測試碼) */
 .ezbox{margin-top:8px}
