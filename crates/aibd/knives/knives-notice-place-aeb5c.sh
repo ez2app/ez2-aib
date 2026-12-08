@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# N1–N33。通知位置拆兩種(aeb5c 12-08,SPEC-notice-placement-5b560-1208;Andy 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、
+# N1–N35。通知位置拆兩種(aeb5c 12-08,SPEC-notice-placement-5b560-1208;Andy 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、
 # 20:0x「等你決定」也比照;5b560 定 a–e):要人按的(你被問的題目、每一席的等你決定、人格提案、下一步停住 / 要你做)在輸入框正上方那一疊
 # (.needs,寬 70% 置中、窄視窗全寬、不自動消失、每張標席、最多 3 張 + 還有 N 則);一般通知一律右下。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, needs_* / need_* / nt_*) red.
@@ -74,3 +74,7 @@ k apps/web/dist/ws.js '    m.left -= dt; ntBar(m);' "    m.left -= dt; ntBar(m);
 k apps/web/dist/ws.js 'if (S.tlFree) { if (tl.scrollTop !== y0) tl.scrollTop = y0; }' 'if (S.tlFree) { tl.scrollTop = y0; }'
 # N33 沒有那一疊的畫面也去放開高度、寫捲動(9ad07 / 18992 #967 L1)(紅在 needs_fit_writes_without_stack)
 k apps/web/dist/ws.js "if (!list || !send) { if (had) { tl.style.maxHeight = ''; tl.style.minHeight = ''; back(); } return; }" "if (!list || !send) { if (tl) tl.scrollTop = S.tlFree ? y0 : 1e9; return; }"
+# N34 Andy 12-08 r5:標籤回到 flex:none 佔一整欄、內文被擠成窄欄
+k apps/web/dist/ws.css '.nnext b{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;color:var(--gold2)}' '.nnext b{flex:none;min-width:0;overflow-wrap:anywhere;color:var(--gold2)}'
+# N35 卡沒有 60% 上限、「現在就送」被推出畫面
+k apps/web/dist/ws.css '.nwrap{display:flex;flex-direction:column;max-height:60vh}' '.nwrap{display:flex;flex-direction:column}'
