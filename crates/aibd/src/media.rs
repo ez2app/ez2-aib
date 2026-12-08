@@ -99,8 +99,9 @@ pub fn media_dir(data: &Path) -> PathBuf {
 /// can be renamed or removed while held); 附圖 must be the seat folder's own child by the
 /// system's final path. Each file is opened by its path, not through a reparse point, and is
 /// used only when its final path is 附圖's plus its name: one made anywhere else is taken back
-/// by its handle before a byte is written. That is a second wall: while 附圖 is held no folder
-/// above it can be renamed either (measured on andywin 12-08), so no knife can make it bite.
+/// by its handle before a byte is written. While 附圖 is held no folder above it can be renamed
+/// (measured on andywin 12-08), but a junction already on the way is not held and can be pointed
+/// elsewhere (afb95 REVIEW-pr965-e866a3fcf4 L1): there the final-path checks are the wall.
 struct AttachDir {
     /// `<seat folder>/附圖`: the paths the seat is told.
     dir: PathBuf,
@@ -139,7 +140,15 @@ impl AttachDir {
 
     #[cfg(windows)]
     fn open(seat_dir: &Path) -> std::io::Result<Self> {
+        Self::open_then(seat_dir, || {})
+    }
+
+    /// [`Self::open`], with `between` run once the seat's folder is held (a test swaps a junction
+    /// above it there).
+    #[cfg(windows)]
+    fn open_then(seat_dir: &Path, between: impl FnOnce()) -> std::io::Result<Self> {
         let seat = win::hold_dir(seat_dir)?;
+        between();
         let dir = seat_dir.join(ATTACH_DIR);
         match std::fs::create_dir(&dir) {
             Ok(()) => {}
@@ -894,6 +903,61 @@ mod tests {
         );
         assert!(
             empty(&away.join("seat").join(ATTACH_DIR)),
+            "reason: through_junction"
+        );
+    }
+
+    /// afb95 REVIEW-pr965-e866a3fcf4 L1 (Windows): a junction already on the way is not held, so
+    /// a seat can point it elsewhere without renaming anything; the final-path checks catch it,
+    /// before 附圖 is opened (open) and after (each file).
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_junction_above_pointed_elsewhere_is_caught_by_the_final_path() {
+        let d = tempfile::tempdir().unwrap();
+        let p0 = d.path().join("p0");
+        let q = d.path().join("q");
+        std::fs::create_dir_all(p0.join("seat")).unwrap();
+        std::fs::create_dir_all(q.join("seat").join(ATTACH_DIR)).unwrap();
+        let (p0_abs, q_abs) = (
+            std::fs::canonicalize(&p0).unwrap(),
+            std::fs::canonicalize(&q).unwrap(),
+        );
+        let p = d.path().join("p");
+        aib_sys::winlink::junction(&p, &p0_abs).unwrap();
+        let seat = p.join("seat");
+        let repoint = || {
+            std::fs::remove_dir(&p).unwrap();
+            aib_sys::winlink::junction(&p, &q_abs).unwrap();
+        };
+        let name = "md_0123456789abcdef.png";
+        let into_q = q.join("seat").join(ATTACH_DIR);
+        // pointed elsewhere after 附圖 was opened: each file is checked
+        let into = AttachDir::open(&seat).unwrap();
+        repoint();
+        assert!(
+            into.write_new(name, &png(1)).is_err(),
+            "reason: is_mine_not_checked"
+        );
+        assert_eq!(
+            std::fs::read_dir(&into_q).unwrap().count(),
+            0,
+            "reason: through_junction"
+        );
+        assert!(!p0.join("seat").join(ATTACH_DIR).join(name).exists());
+        std::fs::write(into_q.join(name), png(1)).unwrap();
+        assert!(into.read(name).is_err(), "reason: read_not_checked");
+        std::fs::remove_file(into_q.join(name)).unwrap();
+        drop(into);
+        // pointed elsewhere while it is opened (the seat's folder held, 附圖 not yet): refused
+        std::fs::remove_dir(&p).unwrap();
+        aib_sys::winlink::junction(&p, &p0_abs).unwrap();
+        assert!(
+            AttachDir::open_then(&seat, repoint).is_err(),
+            "reason: open_not_checked"
+        );
+        assert_eq!(
+            std::fs::read_dir(&into_q).unwrap().count(),
+            0,
             "reason: through_junction"
         );
     }
