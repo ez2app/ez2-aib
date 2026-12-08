@@ -9,8 +9,9 @@
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
-use harness::{log_with, seat_dir, Daemon};
+use harness::{log_with, read_log, seat_dir, Daemon};
 use sha2::{Digest, Sha256};
+use std::path::Path;
 
 fn sha(s: &str) -> String {
     Sha256::digest(s.as_bytes())
@@ -31,6 +32,22 @@ fn all_text(line: &[u8]) -> String {
                 .join("\n")
         })
         .unwrap_or_default()
+}
+
+/// How many lines the seat read carry `step` in the next step's own voice (aeb5c L1: never the
+/// 自動推進's work order marker).
+fn got(cwd: &Path, step: &str) -> usize {
+    read_log(cwd)
+        .iter()
+        .map(|(_, l)| all_text(l))
+        .filter(|t| t.contains(step))
+        .inspect(|t| {
+            assert!(
+                t.contains("浮動訊息") && !t.contains("來自 自動推進"),
+                "reason: next_in_the_drives_voice {t}"
+            );
+        })
+        .count()
 }
 
 fn send(seat: &str, h: &str) -> String {
@@ -81,6 +98,26 @@ async fn the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_p
         )
         .await;
     assert_ne!(r.code, 200, "reason: seat_token_sent {}", r.body);
+
+    // aeb5c M1: a user folder page reads the next as {len, sha256} and so holds the hash; it
+    // still sends nothing
+    let user = d.page_form(true, "&to=user").await;
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&user),
+            Some(&send(&seat, &sha(step))),
+        )
+        .await;
+    assert_eq!(
+        (r.code, r.json["code"].as_str()),
+        (403, Some("seat_next_send_built_in_page_only")),
+        "reason: user_page_sent {}",
+        r.body
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(got(&cwd, step), 0, "reason: user_page_reached_the_seat");
 
     // a hash of another text: nothing sent
     let r = d
@@ -148,16 +185,8 @@ async fn the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_p
         r.body
     );
     if state == "delivered" {
-        let log = log_with(&cwd, 1);
-        let texts: Vec<String> = log.iter().map(|(_, l)| all_text(l)).collect();
-        assert_eq!(
-            texts
-                .iter()
-                .filter(|t| t.contains(&format!("派工:{step}")))
-                .count(),
-            1,
-            "reason: seat_did_not_get_it_once {texts:?}"
-        );
+        let _ = log_with(&cwd, 1);
+        assert_eq!(got(&cwd, step), 1, "reason: seat_did_not_get_it_once");
     }
 
     // busy (it moved on) and decide (it waits for the person): not sent
@@ -238,6 +267,31 @@ async fn the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_p
         "{}",
         r.body
     );
+    // aeb5c N3: the same words written again later (another second) are a new step
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&tok),
+            Some(&now("reply", step2)),
+        )
+        .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&cred),
+            Some(&send(&seat, &sha(step2))),
+        )
+        .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        r.json["again"], false,
+        "reason: same_words_later_not_sent {}",
+        r.body
+    );
 
     // the act is listed for the page
     let r = d.call("GET", "/api/v1/version", Some(&cred), None).await;
@@ -274,5 +328,64 @@ async fn the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_p
         "reason: words_in_journal {}",
         r.body
     );
+    d.shutdown().await;
+}
+
+/// The pairing carried over an update (S89-pair-carry), as tests/gh_view_page_carried.rs writes it.
+fn put_carry(dir: &Path, cred: &str) {
+    let running = aibd::pair_carry::exe().unwrap().1;
+    let list = [aibd::pairing::CarriedCred {
+        digest: Sha256::digest(cred.as_bytes()).into(),
+        user_page: false,
+        left: 3600,
+    }];
+    let doc = aibd::pair_carry::document(
+        &list,
+        &"0".repeat(64),
+        &running,
+        aibd::pair_carry::now_unix() - 5,
+    );
+    let path = aibd::pair_carry::path(&dir.join("data"));
+    aibd::platform::write_private_file(&path, doc.to_string().as_bytes()).unwrap();
+}
+
+/// aeb5c REVIEW-nextsend M1: a pairing carried over an update sends no next step, and the seat
+/// gets nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pairing_carried_over_an_update_sends_no_next_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let later = d.page(true).await;
+    d.shutdown().await;
+    put_carry(dir.path(), &later);
+    let mut d = Daemon::start(dir.path()).await;
+    let st = d
+        .call("GET", "/api/v1/pair/status", Some(&later), None)
+        .await;
+    assert_eq!(st.json["carried"], true, "{}", st.body);
+    let cwd = seat_dir(dir.path(), "carried");
+    let (seat, _session) = d.open("safe", &cwd).await;
+    let tok = aibd::seat_token::tokens().issue(&seat).unwrap();
+    let step = "帶過來的配對不能送的一步";
+    let r = d
+        .call("POST", "/api/v1/act", Some(&tok), Some(&now("reply", step)))
+        .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&later),
+            Some(&send(&seat, &sha(step))),
+        )
+        .await;
+    assert_eq!(
+        (r.code, r.json["code"].as_str()),
+        (403, Some("carried_pair_read_and_safe_only")),
+        "reason: carried_pair_sent {}",
+        r.body
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(got(&cwd, step), 0, "reason: carried_pair_reached_the_seat");
     d.shutdown().await;
 }
