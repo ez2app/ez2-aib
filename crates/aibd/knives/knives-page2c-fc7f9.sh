@@ -78,7 +78,7 @@ k '.filter((x) => x && x.request_id && x.diff_sha).slice(0, 20)' '.slice(0, 20)'
 # PGPP11 (c2f0b S2-2 寫回人格核准卡(1000abaa95))
 k '['\''對照碼'\'', String(p.diff12 || String(b.diff_sha || '\'''\'').slice(0, 12)), true]' '['\''對照碼'\'', '\'''\'', true]'
 # PGPP12 (c2f0b S2-2 寫回人格核准卡(1000abaa95))
-k '${P.ans || !canOk ? '\''disabled'\'' : '\'''\''}' '${!canOk ? '\''disabled'\'' : '\'''\''}'
+k 'data-ppok="${rid}" ${P.ans || !canOk ? '\''disabled'\'' : '\'''\''}' 'data-ppok="${rid}" ${!canOk ? '\''disabled'\'' : '\'''\''}'
 # PGPP13 (c2f0b S2-2 寫回人格核准卡(1000abaa95))
 k 'if (ppo) return ppApprove(ppo.dataset.ppok);' 'if (ppo) return;'
 # PGPP14 (c2f0b S2-2 寫回人格核准卡(1000abaa95))

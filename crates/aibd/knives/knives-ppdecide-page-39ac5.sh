@@ -39,3 +39,5 @@ kf ws.js "  function ppFirst() {" "  function ppTick() { setInterval(ppRead, 150
 kf ws.js " else if (typeof ppFirst === 'function') ppFirst();" ";"
 # P16 拿到版本時不讀(推送先接上、版本後到 ⇒ 開頁沒有卡)
 kf ws.js " dryCheck(); if (typeof ppFirst === 'function') ppFirst(); })" " dryCheck(); })"
+# P17 等你決定的人格提案卡,夥伴寫的理由沒跳脫(別人的字直接進頁面)
+kf ws.js "\${esc(String(p.why || ''))}" "\${String(p.why || '')}"

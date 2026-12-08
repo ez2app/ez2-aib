@@ -77,7 +77,7 @@ k 'const seen = ezSeen(); return out.filter((a) => !seen.has(a.id));' 'return ou
 # EZ33 每次重畫都再浮一次
 k 'if (!E.pushed.has(a.id)) { E.pushed.add(a.id);' 'if (true) { E.pushed.add(a.id);'
 # EZ34 提醒卡不畫在等你決定、也不算件數
-k 'const rd = rdc + ezal;' 'const rd = rdc;'
+k 'const top1 = rdc + ezal ? 1 : 0;' 'const top1 = rdc ? 1 : 0;'
 # EZ35 授權快到期不提醒
 k 'left !== null && left >= 0 && left <= 3 && day' 'left !== null && left >= 0 && left <= 2 && day'
 # EZ36 動作表標寫入也照送

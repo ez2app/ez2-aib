@@ -9271,7 +9271,7 @@
   function ppDqCard(p) {
     const P = S.pp || {}, rid = String(p.request_id), canOk = ppHas('approve'), open = !!(S.ppDiff && S.ppDiff[rid]);
     const diff = open ? `<div class="rgdiff ppdiff">${ppLines(p) || '<div class="apn">沒有差異內容</div>'}</div>` : '';
-    const why = p.why ? `<div class="netwhy"><i>夥伴寫的理由(沒驗證):</i>${esc(String(p.why))}</div>` : '';
+    const why = p.why ? `<div class="netwhy"><i>夥伴寫的理由(沒驗證):</i>${esc(String(p.why || ''))}</div>` : '';
     return `<div class="rdcard ppdq" role="region" aria-label="夥伴想改人格卡"><b>${esc(p.seat_id ? fpAt(p.seat_id) : '夥伴')} 想改人格卡「${esc(String(p.persona_name || p.persona_uid || ''))}」</b><div class="apn">+${Number(p.added) || 0} −${Number(p.removed) || 0} 行 · 對照碼 <code>${esc(String(p.diff12 || String(p.diff_sha).slice(0, 12)))}</code>${ppLeft(p.expires_at) ? ' · ' + esc(ppLeft(p.expires_at)) : ''}</div>${why}${diff}<div class="ptact"><button type="button" class="go" data-ppok="${esc(rid)}" ${P.ans || !canOk ? 'disabled' : ''}>${esc(canOk ? (typeof fpSay === 'function' ? fpSay : (t) => t)('核准(按指紋)') : '核准:這一版 AIB 還沒有')}</button><button type="button" class="k" data-ppno="${esc(rid)}" ${P.ans || !ppHas('deny') ? 'disabled' : ''}>不要</button><button type="button" class="k" data-ppdiff="${esc(rid)}" aria-expanded="${open}">${open ? '收起改了什麼' : '看改了什麼'}</button></div>${canOk ? `<div class="apn">${esc('核准會跳驗證窗,窗上的對照碼要跟這裡一樣')}</div>` : ''}</div>`;
   }
   // 3e53b IFACE-netcard r0(A6c):夥伴連內網、又不在它的一直允許清單 ⇒ aibd 把連線掛著出一張卡(120 秒沒選 = 拒絕)。

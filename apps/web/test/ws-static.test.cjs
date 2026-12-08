@@ -6540,6 +6540,7 @@ const shortcutChecks = (async () => {
   const oc = ws.indexOf("    { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok);"), sa = ws.indexOf('    if (S.add) {\n      // S1:接回', oc);
   ok(oc > 0 && sa > oc && sa - oc < 600 && (ws.match(/x\.closest\('\[data-ppok\]'\)/g) || []).length === 1, 'reason: pp_click_outside_add');
   ok(ws.includes("if (rgCode(e) === 'persona_built_in_page_only') P.off = true;"), 'reason: pp_user_page_stops');
+  ok(ws.includes("<i>夥伴寫的理由(沒驗證):</i>${esc(String(p.why || ''))}</div>"), 'reason: pp_dq_why_not_escaped'); // 夥伴寫的理由是別人的字
 }
 // fc7f9 12-07(Andy 14:2x「對話框原有的複製對話、加入最愛都不見了」):跟席對話窗的輸出每段文字、你說的整段，都有複製與 ☆
 {
