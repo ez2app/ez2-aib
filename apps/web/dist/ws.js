@@ -6046,14 +6046,14 @@
       }
       CT.note = 'AIB 還沒有截圖:先用 ⌘⇧4(Mac)或 Win+Shift+S(Windows)截好,在輸入框貼上就會開標註窗'; return render();
     }
-    if (CT.att.length >= 4) { CT.note = '一次最多 4 張:先送出或拿掉一張再截'; return render(); }
+    if (CT.att.length + (CT.txt || []).length >= 4) { CT.note = '附件一次最多 4 個:先送出或拿掉一個再截'; return render(); }
     CT.note = '在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)…'; render();
     try {
       const r = await act('screen_capture', {});
       if (r && r.result === 'capture_cancelled') { CT.note = '已取消截圖'; return render(); }
       if (!r || !r.media_id || typeof r.data_base64 !== 'string' || !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(r.data_base64)) throw new Error('AIB 沒回圖');
       const full = 'data:image/png;base64,' + r.data_base64, thumb = await ctAttThumb(full);
-      if (CT.att.length >= 4) { CT.note = '一次最多 4 張:這張沒放進去,先送出或拿掉一張'; return render(); }
+      if (CT.att.length + (CT.txt || []).length >= 4) { CT.note = '附件一次最多 4 個:這張沒放進去,先送出或拿掉一個'; return render(); }
       CT.att.push({ id: String(r.media_id), thumb, full }); CT.note = ''; render();
     } catch (e) {
       const code = e && (e.code || e.reason);

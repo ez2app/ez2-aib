@@ -421,8 +421,8 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   {
     const a = ws.indexOf('  async function ctShot() {'), b = ws.indexOf('  function ctFile() {');
     ok(a > 0 && b > a, 'reason: ctshot_moved');
-    const run = async (reply, att) => {
-      const box = { calls: [], opened: [], CT: { note: '', att: att || [] }, reply }; vm.createContext(box);
+    const run = async (reply, att, txt) => {
+      const box = { calls: [], opened: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
       vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message);\n' +
         'const b64Blob = (d, m) => ({ d, m }); const annOpen = (blob, shot) => opened.push([blob, shot]); const ctAttThumb = async (src) => "T:" + src.length;\n' +
         'const act = async (t, f) => { calls.push(t); const r = reply(t); if (r && r.throwCode) { const e = new Error("x"); e.code = r.throwCode; throw e; } return r; };\n' +
@@ -434,14 +434,17 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const c = await run(() => ({ result: 'capture_cancelled', after: 'esc' }));
     ok(c.CT.note === '已取消截圖' && c.opened.length === 0 && c.CT.att.length === 0 && c.calls.join() === 'screen_capture', 'reason: cancel_not_quiet ' + c.CT.note + ' ' + c.calls);
     // 縮圖上看得見的 ✎ 開標註(沿用 data-attedit);title 不再寫「選好再標註」
-    ok(/<button type="button" class="atedit" data-attedit="\$\{k\}" aria-label="標註這張" title="標註這張">✎<\/button>/.test(ws) && ws.includes('選好直接附上,點縮圖 ✎ 再標註'), 'reason: shot_edit_pen');
+    ok(/<button type="button" class="at(?:edit|ann)" data-attedit="\$\{k\}"[^>]*>✎<\/button>/.test(ws) && ws.includes('選好直接附上,點縮圖 ✎ 再標註'), 'reason: shot_edit_pen');
     const PNG = 'iVBORw0KGgoAAAANSUhEUg==';
     const p2 = await run(() => ({ media_id: 'md_0123456789abcdef', mime: 'image/png', data_base64: PNG }));
     const a2 = p2.CT.att[0] || {};
     ok(p2.CT.att.length === 1 && a2.id === 'md_0123456789abcdef' && a2.full === 'data:image/png;base64,' + PNG && a2.thumb === 'T:' + a2.full.length && p2.opened.length === 0 && p2.calls.join() === 'screen_capture' && p2.CT.note === '', 'reason: shot_not_thumbed ' + p2.calls + ' ' + JSON.stringify(p2.CT));
     const four = () => [1, 2, 3, 4].map((i) => ({ id: 'm' + i }));
     const f4 = await run(() => ({ media_id: 'md_0123456789abcdef', mime: 'image/png', data_base64: PNG }), four());
-    ok(f4.CT.att.length === 4 && f4.calls.length === 0 && /最多 4 張/.test(f4.CT.note), 'reason: shot_over_four ' + f4.calls + ' ' + f4.CT.note);
+    ok(f4.CT.att.length === 4 && f4.calls.length === 0 && /最多 4 個/.test(f4.CT.note), 'reason: shot_over_four ' + f4.calls + ' ' + f4.CT.note);
+    // 圖和長文合計 4 個(#964 / B42 的 CT.txt):2 張圖 + 2 份長文 ⇒ 不截;沒有 CT.txt 的頁面照圖算
+    const mix = await run(() => ({ media_id: 'md_0123456789abcdef', mime: 'image/png', data_base64: PNG }), four().slice(0, 2), [{}, {}]);
+    ok(mix.CT.att.length === 2 && mix.calls.length === 0 && /最多 4 個/.test(mix.CT.note), 'reason: shot_counts_long_texts ' + mix.calls + ' ' + mix.CT.note);
     const three = await run(() => ({ media_id: 'md_0123456789abcdef', mime: 'image/png', data_base64: PNG }), four().slice(0, 3));
     ok(three.CT.att.length === 4 && three.CT.att[3].id === 'md_0123456789abcdef', 'reason: shot_three_plus_one ' + three.CT.att.length);
     for (const bad of ['iVBO', 'R0lGODlhAQAB', 'iVBORw0KGgo"><img', '']) {

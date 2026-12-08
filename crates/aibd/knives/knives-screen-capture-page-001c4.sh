@@ -19,4 +19,4 @@ k "/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}" "/^[A-Za-z0-9+/]*={0,2}"
 # SP4 capture_busy loses its own words
 k "code === 'capture_busy' ? '上一張還在選:先在螢幕上拖框或按 Esc'" "code === 'capture_busy_' + code ? '上一張還在選:先在螢幕上拖框或按 Esc'"
 # SP5 a fifth capture is started when 4 pictures are already attached
-k "    if (CT.att.length >= 4) { CT.note = '一次最多 4 張:先送出或拿掉一張再截'; return render(); }" "    if (CT.att.length >= 4 && false) { CT.note = '一次最多 4 張:先送出或拿掉一張再截'; return render(); }"
+k "    if (CT.att.length + (CT.txt || []).length >= 4) { CT.note = '附件一次最多 4 個:先送出或拿掉一個再截'; return render(); }" "    if (CT.att.length + (CT.txt || []).length >= 4 && false) { CT.note = '附件一次最多 4 個:先送出或拿掉一個再截'; return render(); }"
