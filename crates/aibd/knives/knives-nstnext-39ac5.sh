@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# 39ac5 浮動訊息貼輸入框 + 下一步自動送(Andy 12-08;5b560 派工、八點已定)
+# k broken turn the_page_is_checked_without_a_browser (ws-static) red.
+set -u
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
+# NX1 倒數還沒到 0 就送
+k 'if (m.left <= 0) { if (ntLive(m)) ntFire(m);' 'if (ntLive(m) || m.left <= 0) { if (ntLive(m)) ntFire(m);'
+# NX2 背景分頁下一步也停(定案:下一步照倒數)
+k '(document.hidden && !ntLive(NT.items[0]))' 'document.hidden'
+# NX3 席又在忙 / 等決定照送
+k ' || n.state === '\''busy'\'' || n.state === '\''decide'\'';' ';'
+# NX4 下一步換了照送舊的
+k 'ntNextOf(raw) !== m.next ||' 'false ||'
+# NX5 雜湊用修剪後的字(aibd 比的是原文)
+k 'next_sha256: await ntSha(raw)' 'next_sha256: await ntSha(m.next)'
+# NX6 送過 / 取消過的同一句又自動送
+k ' || ntLockGet(m.seat, t)) return false;' ') return false;'
+# NX7 沒有 seat_next_send 也倒數要送
+k 'hasAct('\''seat_next_send'\'') !== true || ' ''
+# NX8 送失敗還鎖著,下次同一句永遠不送
+k 'ntLockSet(m, '\'''\''); m.res = '\''failed'\'';' 'm.res = '\''failed'\'';'
+# NX9 送了不記鎖(別的分頁 / 重整後再送一次)
+k 'else { ntLockSet(m, '\''sent'\''); try {' 'else { try {'
+# NX10 不是 15 秒
+k 'const NT_AUTO = 15000;' 'const NT_AUTO = 5000;'
+# NX11 還在忙就把晚到的下一步升成自動送
+k 'n.state !== '\''busy'\'' && n.state !== '\''decide'\'' && ntNextSet(m, n.next)' 'ntNextSet(m, n.next)'
+# NX12 ✕ 不記取消
+k 'if (ntLive(m)) ntLockSet(m, '\''cancel'\'');' ''
+# NX13 開好的席給「打開」不給「派工給」
+k 'm.kind === '\''open'\'' ? '\''give'\''' 'm.kind === '\''open'\'' ? '\''openSeat'\'''
+# NX14 送完 / 過時的卡不走
+k 'm.total = m.left = 2500;' 'm.total = m.left = 600000;'
+# NX15 堆蓋到截圖 / 附圖那一列
+k '(e.classList.contains('\''askbar'\'') || e.classList.contains('\''ctw'\''))' 'e.classList.contains('\''askbar'\'')'
+# NX16 輸入框捲到畫面外還貼著它(堆跑到視窗外)
+k ' || !(r.top < ch - 8 && r.top > 120)) {' ') {'
+# NX17 墊高前沒釘住對話區(輸入框被推下去)
+k 'tl.dataset.ntH = '\''1'\''; tl.style.height = getComputedStyle(tl).height;' 'tl.dataset.ntH = '\''1'\'';'
+# NX18 最後一則走了墊高沒放開
+k 'if (!NT.items.length) ntPad(document.getElementById('\''tl'\''), 0); };' '};'
+# NX19 沒留 8 px
+k 'Math.round(ch - top + 8)' 'Math.round(ch - top)'
+# NX20 不跟輸入框一樣寬
+k 'b.style.width = Math.round(r.width) + '\''px'\'';' 'b.style.width = '\'''\'';'
+# NX21 沒貼輸入框(一律右下)
+k '    if (ntAnchor(b)) return true;' ''
+# NX22 貼輸入框時不是 0.25 秒緩升
+k '{ duration: 250, easing: '\''ease-out'\'' }' '{ duration: 400, easing: '\''ease-out'\'' }'
+# NX23 滿了把最舊(倒數中)那則收掉,不是收原本最新的
+k 'if (NT.items.length >= NT_MAX) ntPark(NT.items.pop());' 'if (NT.items.length >= NT_MAX) ntPark(NT.items.shift());'
+# NX24 七成放不下時把最新的收掉
+k 'ntPark(NT.items.splice(NT.items.length - 2, 1)[0]);' 'ntPark(NT.items.pop());'
+# NX25 七成放不下時收到只剩一則
+k 'while (NT.items.length > 2 && box.offsetHeight' 'while (NT.items.length > 1 && box.offsetHeight'
+# NX26 補回的接到最新那則後面(不照先後)
+k 'while (i > 0 && (L[i - 1].q || 0) > (m.q || 0)) i--;' 'void 0;'
+# NX27 DOM 順序不跟著排
+k '    for (const e of want) { box.insertBefore(e, a ? a.nextSibling : box.firstChild); a = e; }' ''
+# NX28 順序對也一直搬(打斷動畫)
+k 'if (now.length === want.length && now.every((e, i) => e === want[i])) return;' ''
+# NX29 重排從「還有 N 則」後面開始(正在退場的卡被擠到最下面)
+k '    let a = now.length ? now[0].previousSibling : null;' '    let a = null;'
+
+# 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
+if [ -n "$KNIFE_MISS" ]; then echo "knives-nstnext-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-nstnext-39ac5: 全咬"

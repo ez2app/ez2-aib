@@ -16,7 +16,7 @@ kf ws.js 'if (st.pin != null) { st.pin = Math.max(0, st.pin - TL_CAP); st.hold =
 # L4 席窗沒用上限
 kf ws.js "tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id))" "seatFold(rows, 'seat:' + s.seat_id).map((h) => (typeof h === 'function' ? h() : h)).join('')"
 # L5 換窗不回到最近 200 列
-kf ws.js 'function setMode(m) { S.tlWin = {}; S.mode = m;' 'function setMode(m) { S.mode = m;'
+kf ws.js 'function setMode(m) { S.tlWin = {}; S.tlFree = false;' 'function setMode(m) { S.tlFree = false;'
 # L6 「再往前」按了沒反應
 kf ws.js "    const tm = x.closest('[data-tlmore]'); if (tm) return tlMore(tm.dataset.tlmore);" ''
 # L7 捲到頂不補

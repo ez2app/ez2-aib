@@ -20,7 +20,7 @@ k '    if (k) { d.scrollTop = k.top;' '    if (k) {'
 # PGSF6
 k 'const f = k.fk && d.querySelector(k.fk); if (f) {' 'const f = null; if (f) {'
 # PGSF7
-k '    apRestore(el, apK); // S1b 2:加夥伴視窗停在原地' '    // knife SF7'
+k '    apRestore(el, apK); // S1b 2' '    // knife SF7'
 # PGSF8
 k 'if (r && r.scrollIntoView) r.scrollIntoView({ block: '\''nearest'\'' }); A.reveal = null;' 'A.reveal = null;'
 # PGSF9
