@@ -1198,7 +1198,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     sd.getBoundingClientRect = () => R(410, 965, 628, 70); ok(X.ntAnchor(b) === false && !b.classList.contains('ab') && b.style.left === '' && tl.style.paddingBottom === '', 'reason: nt_anchor_offscreen_input');
     sd.getBoundingClientRect = () => R(410, 584, 628, 70); inp.disabled = true; ok(X.ntAnchor(b) === false, 'reason: nt_anchor_disabled_input');
     inp.disabled = false; c.document.getElementById = (id) => (id === 'tl' ? tl : null); ok(X.ntAnchor(b) === false, 'reason: nt_anchor_without_input');
-    ok(ws.includes("if (!NT.items.length) ntPad(document.getElementById('tl'), 0); };") && ws.includes('  function ntPlace(b) {\n    if (ntAnchor(b)) return true;'), 'reason: nt_anchor_not_wired'); }
+    ok(ws.includes("if (!NT.items.length) ntPad(document.getElementById('tl'), 0); };") && ws.includes('  function ntPlace(b) {\n') && !/ntAnchor\(b\)/.test(ws.slice(ws.indexOf('  function ntPlace(b) {'), ws.indexOf('  function ntGuard('))), 'reason: nt_general_sticks_to_input'); } // SPEC-notice-placement:一般通知一律右下,不再貼輸入框(ntAnchor 留著沒接)
   ok(ws.includes("box.classList.contains('ab') ? { duration: 250, easing: 'ease-out' } :"), 'reason: nt_rise_not_quarter_second'); // Andy 12-08 緩升約 0.25 秒
   { const c = mk(), X = c.X; X.ntPush({ title: 'a', text: '' }); const m = X.NT.items[0];
     c.FPC.cur = {}; c.run(20000); ok(c.box.yield === true && m.left === m.total && X.NT.items.length === 1, 'reason: nt_not_yielding_to_confirm_card ' + c.box.yield + ' ' + m.left);
@@ -1378,7 +1378,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/const to = String\(m\.to_seat \|\| ''\), id = cinbId\(to\);/.test(ws) && /id !== S\.mode\) \{ S\.cinbAns = \{ seat: S\.mode, id: m\.id, re: true, to,/.test(ws), 'reason: cinb_resend_not_to_recipient');
   ok(/const to = A\.re \? A\.to : A\.from;/.test(seg) && /act\('message_send', \{ to_seat: to,/.test(seg), 'reason: cinb_resend_sent_to_sender');
   // 掛在單席送出框正上方
-  ok(/\$\{cinbStrip\(s\)\}\$\{cinbCtx\(s\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
+  ok(/\$\{cinbStrip\(s\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.cpill\.curg\{background:var\(--red\)/.test(css) && /\.cpill\.cask\{background:var\(--orange\)/.test(css) && /\.ck\.csay\{background:var\(--gold2\)\}/.test(css) && /\.ck\.cblk\{background:#77777f\}/.test(css), 'reason: cinb_colors');
@@ -5896,7 +5896,7 @@ lateChecks.push((async () => {
     ok(L.length === 4 && JSON.parse(store['aib.ez.alert.seen']).includes(id2), 'reason: ez_alert_ack_remembered');
     ok(dropped.length === 1 && dropped[0] === id2, 'reason: ez_alert_ack_drops_toast ' + JSON.stringify(dropped));
     const p2 = mk(); p2.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } }; p2.F.ezS().list = [Object.assign({}, row, { expires_at: soon })]; ok(p2.F.ezAlerts().length === 1, 'reason: ez_alert_works_without_storage');
-    ok(ws.includes("const top1 = rdc + ezal ? 1 : 0;") && ws.includes("const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n;") && ws.includes('const rd = rdc + ezal + ppq.h;'), 'reason: ez_alert_counted_in_badge');
+    ok(ws.includes("const top1 = rdc + ezal ? 1 : 0;") && ws.includes("const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n;") , 'reason: ez_alert_counted_in_badge'); // rd:人格提案卡搬到輸入框上方(SPEC-notice-placement),由 needs_pp_still_in_rcol 守
   }
   q.reply.ez2_host_run = ezE('ez2_refused'); delete q.F.ezS().run.h1; q.F.ezHtml(); await tick(); await tick(); ok(q.F.ezHtml().includes('主機不允許這個動作'), 'reason: ez_run_error_words');
   for (const [state, want] of [['expired', '測試碼已過期'], ['no_endpoint', '還沒準備好']]) { q.F.ezS().list[0].state = state; ok(/data-ezt="sites"[^>]* disabled/.test(q.F.ezHtml()) && q.F.ezHtml().includes(want), 'reason: ez_card_state ' + state); }
@@ -7668,5 +7668,53 @@ const shortcutChecks = (async () => {
     }
     X = mk(['media_put']); await X.cx.attAdd([Object.assign(F(), { broken: true })]); ok(X.CT.att.length === 0 && /讀不了/.test(X.CT.note), 'reason: att_unreadable_dropped ' + X.CT.note);
   })());
+}
+// aeb5c 12-08 SPEC-notice-placement-5b560-1208(Andy 19:5x / 20:0x,5b560 定 a–e):要人按的在輸入框正上方那一疊(.needs),一般通知右下
+{
+  // 四個輸入框(單席 / 舊席寄信 / 共同對話 / 樹項目)上面都有那一疊,緊貼在附圖列之前
+  for (const k of ['seat', 'legacy', 'shared', 'node']) {
+    const at = ws.indexOf('data-send="' + k + '"'), ta = ws.lastIndexOf('<textarea', at), nd = ws.lastIndexOf('${needsHtml()}', ta);
+    ok(at > 0 && nd > 0 && ta - nd < 120 && ws.slice(nd, ta).includes('${chatTools()}<div class="send">'), 'reason: needs_not_above_input ' + k);
+  }
+  // 等你決定不再浮在席窗最上方;人格提案卡不再畫在右欄「等你決定」頂端;樹項目不再單獨畫 askBar
+  ok(!ws.includes('${judgeRowFor(s)}${decideBox(s)}') && !/\$\{askBar\(\)\}/.test(ws), 'reason: needs_old_place_kept');
+  ok(!/const rd = [^;]*ppq\.h/.test(ws), 'reason: needs_pp_still_in_rcol');
+  ok(ws.includes("  function ntPaint() {\n    if (typeof document === 'undefined' || !document.body) return;\n    ntToNeed();\n"), 'reason: need_move_not_wired');
+  // 哪一類進哪一疊(表):停住 / 要你做的下一步 ⇒ 上方;其他(倒數中、送了、過期、失敗、一般通知)⇒ 右下
+  const t0 = ws.indexOf('  const ntStay = '), t1 = ws.indexOf('\n', t0), u0 = ws.indexOf('  const ntSortIn = '), u1 = ws.indexOf('\n', u0), v0 = ws.indexOf('  function ntToNeed() {'), v1 = ws.indexOf('\n  }\n', v0) + 4;
+  const cx = vm.createContext({ NT_MAX: 3, setTimeout: () => {}, render: () => {}, clearInterval: () => {} });
+  vm.runInContext(ws.slice(t0, t1) + ws.slice(u0, u1) + 'const NT = { items: [], wait: [], need: [], seq: 0, timer: 0 };' + ws.slice(v0, v1) + 'this.NT = NT; this.ntToNeed = ntToNeed;', cx);
+  const CLASS = [['held', true], ['person', true], [undefined, false], ['busy', false], ['sent', false], ['stale', false], ['failed', false], ['plain', false]];
+  for (const [res, up] of CLASS) {
+    cx.NT.items.length = 0; cx.NT.need.length = 0; cx.NT.wait.length = 0;
+    const m = res === 'plain' ? { title: 'x', q: 1 } : { next: 'n', res, q: 1 };
+    cx.NT.items.push(m); cx.ntToNeed();
+    ok(up ? cx.NT.need[0] === m && !cx.NT.items.length && m.nid > 0 : cx.NT.items[0] === m && !cx.NT.need.length, 'reason: need_class ' + res);
+  }
+  { cx.NT.items.length = 0; cx.NT.need.length = 0; const w = { title: 'w', q: 5 }; cx.NT.wait.push(w); cx.NT.items.push({ next: 'n', res: 'held', q: 1 }, { title: 'a', q: 2 }); cx.ntToNeed(); ok(cx.NT.items.length === 2 && cx.NT.items[1] === w && !cx.NT.wait.length, 'reason: need_refills_from_wait'); }
+  // 畫:每張標出是誰在等;最多 3 張 + 還有 N 則;點開全列
+  const n0 = ws.indexOf('  const NEED_SHOW = '), n1 = ws.indexOf('\n', ws.indexOf('  const needOf = ')) + 1;
+  const nb = vm.createContext({ S: {}, Date, Number, String, esc: (x) => String(x), ASK_WORD: { 'zh-TW': {} }, askLang: () => 'zh-TW', pendingAsks: () => [{ card: 'c1' }], askRow: (x) => '<div class="askr">@丙 問:要不要</div>',
+    present: () => [{ seat_id: 'sa' }, { seat_id: 'sb' }, { seat_id: 'sc' }], decideBox: (s) => (s.seat_id === 'sc' ? '' : '<div class="dcd">題目 ' + s.seat_id + '</div>'), seatShort: (s) => '名' + s.seat_id, seatById: (id) => ({ seat_id: id }),
+    ppDqCard: (p) => '<div class="rdcard ppdq">@' + p.seat_id + ' 想改人格卡</div>', NT: { need: [{ nid: 7, seat: 'sd', res: 'held', next: '下一句' }] }, ntStayGone: () => false, ntActKind: () => 'openSeat', hasAct: () => false,
+    ntWs: (k, who) => k + ':' + who, ntW: (k) => k });
+  vm.runInContext(ws.slice(n0, n1) + 'this.needsHtml = needsHtml; this.needCards = needCards;', nb);
+  nb.S.pp = { items: [{ request_id: 'r1', seat_id: 'se' }] };
+  const all = nb.needCards();
+  ok(all.map((c) => c.k).join() === 'ask,decide,decide,pp,held', 'reason: needs_cards ' + all.map((c) => c.k).join());
+  ok(all[1].h.includes('<div class="nwho">@名sa 在等你決定</div>') && all[2].h.includes('@名sb') && all[4].h.includes('held:@名sd') && all[4].h.includes('data-needgo="7"') && all[4].h.includes('data-needx="7"'), 'reason: needs_card_no_seat');
+  let h = nb.needsHtml();
+  ok((h.match(/class="ncard /g) || []).length === 3 && h.includes('data-needsmore="1"') && h.includes('還有 2 則'), 'reason: needs_cap_3 ' + (h.match(/class="ncard /g) || []).length);
+  nb.S.needsOpen = true; h = nb.needsHtml(); ok((h.match(/class="ncard /g) || []).length === 5 && h.includes('收回'), 'reason: needs_open_all');
+  nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; ok(nb.needsHtml() === '', 'reason: needs_empty_draws');
+  nb.NT.need.push({ nid: 8, seat: 'sd', res: 'person', next: 'x' }); nb.ntStayGone = () => true; ok(nb.needsHtml() === '' && !nb.NT.need.length, 'reason: needs_gone_kept');
+  // 點:還有 N 則 / 打開 / ✕ 接在 onMainClick
+  ok(ws.includes("const nm = x.closest('[data-needsmore]'); if (nm) { S.needsOpen = !S.needsOpen; return render(); }") && ws.includes("const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); if (m) { needDrop(m); ntGo(m); render(); } return; }") && ws.includes("const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }"), 'reason: needs_clicks_not_wired');
+  // 版面:寬 70% 置中、窄視窗全寬、不自動消失(沒有動畫);右下那疊避開它的鈕
+  const css = read('apps/web/dist/ws.css');
+  ok(/\.needs\{width:70%;margin:6px auto 4px;/.test(css), 'reason: needs_not_70_centered');
+  ok(/@media \(max-width:700px\)\{\.needs\{width:100%\}\}/.test(css), 'reason: needs_narrow_not_full');
+  ok(!/\.needs[^{]*\{[^}]*(animation|transition)/.test(css), 'reason: needs_animates');
+  ok(ws.includes("'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]'"), 'reason: nt_avoid_needs');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

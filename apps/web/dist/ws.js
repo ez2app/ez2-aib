@@ -1102,7 +1102,7 @@
   };
   const ntW = (k) => (NT_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NT_W['zh-TW'])[k];
   const ntWs = (k, who) => { if (k === 'held') { const n = typeof naLimit === 'function' ? naLimit() : null; if (!(n > 0)) k = 'heldN'; else return ntW(k).replace('{n}', String(n)).replace('{s}', who); } return ntW(k).replace('{s}', who); }; // 已連續自動:次數讀設定(next_auto_status),讀不到就不寫數字
-  const NT = { items: [], wait: [], gone: [], log: [], seq: 0, q: 0, timer: 0, last: 0 };
+  const NT = { items: [], wait: [], gone: [], need: [], log: [], seq: 0, q: 0, timer: 0, last: 0 }; // need:搬到輸入框上方那一疊的下一步卡(held / person)
   const NT_MAX = 3;
   const NT_AUTO = 15000; // 席的下一步:倒數 15 秒後 AIB 自己送(5b560 12-08 定)
   const NT_FRESH = 30 * 60 * 1000; // 同 aibd seat_next_send FRESH_S
@@ -1233,9 +1233,8 @@
     ntPaint();
   }
   // 絕不蓋到任何可按的決定鈕(3e53b L / ebab8 11-29 12:0x):右下蓋得到右欄的待決卡 / 中間欄的決定鈕 / 送出 ⇒ 改靠右欄左邊;還是蓋得到就整堆讓位
-  const NT_AVOID = '.rcol .ec.l1, .rcol .dqbox, .askbar button, [data-send]';
+  const NT_AVOID = '.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]';
   function ntPlace(b) {
-    if (ntAnchor(b)) return true;
     const w = b.offsetWidth, h = b.offsetHeight; if (!w || !h) return true;
     const vw = document.documentElement.clientWidth, top = vw <= 700, base = top ? 12 : 18;
     const av = Array.from(document.querySelectorAll(NT_AVOID), (e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
@@ -1301,6 +1300,7 @@
   }
   function ntPaint() {
     if (typeof document === 'undefined' || !document.body) return;
+    ntToNeed();
     const box = ntBox(), still = ntStill(); box.setAttribute('aria-label', ntW('label'));
     for (const m of NT.gone.splice(0)) {
       const el = m.el; if (!el) continue; m.el = null;
@@ -1330,6 +1330,14 @@
     if (box.childElementCount !== had) { if (!ntPlace(box)) box.classList.add('yield'); ntGuard(box, 420); }
     if (ntFit(box)) { more = box.querySelector('.nmore'); if (!more) { more = document.createElement('div'); more.className = 'nmore'; box.insertBefore(more, box.firstChild); } more.textContent = ntW('more').replace('{n}', NT.wait.length); ntPlace(box); }
     for (const m of NT.items) { ntFill(m); const e = m.el.querySelector('em'); e.hidden = m.n < 2; e.textContent = '×' + m.n; m.el.querySelector('s').hidden = m !== ntCur() || still; ntBar(m); }
+  }
+  // 停住 / 要你做的下一步卡(ntStay)不留在右下:搬進輸入框上方那一疊(needsHtml 畫),空出的位子由等候區補
+  function ntToNeed() {
+    const L = NT.items.filter(ntStay); if (!L.length) return false;
+    for (const m of L) { NT.items.splice(NT.items.indexOf(m), 1); if (m.el) { m.el.remove(); m.el = null; } m.nid = m.nid || ++NT.seq; if (!NT.need.includes(m)) NT.need.push(m); }
+    while (NT.wait.length && NT.items.length < NT_MAX) ntSortIn(NT.items, NT.wait.splice(0, 1)[0]); // 等候區最舊的先補
+    if (!NT.items.length && NT.timer) { clearInterval(NT.timer); NT.timer = 0; }
+    setTimeout(() => (typeof renderSoft === 'function' ? renderSoft() : render()), 0); return true;
   }
   // 卡的 DOM 順序跟 NT.items 一致(右下新卡一律插最前,補回的才要排)(貼輸入框:舊在上、新在下;右下:新在上);只在順序不對時才搬,不打斷正在進出的動畫
   function ntOrder(box) {
@@ -5137,7 +5145,7 @@
     const ezal = typeof ezAlertHtml === 'function' ? ezAlertHtml() : ''; // 批 1 Ez2 主機提醒(定稿第 16 節)
     const ppq = typeof ppDqHtml === 'function' ? ppDqHtml() : { n: 0, h: '' }; // 9ad07 12-07:夥伴想改人格卡,一張算一件
     const top1 = rdc + ezal ? 1 : 0;
-    const rd = rdc + ezal + ppq.h; // 這幾張卡都畫在頂端同一處
+    const rd = rdc + ezal + (ppq.n ? `<div class="apn ppwhere">夥伴想改人格卡 ${ppq.n} 張:在對話輸入框上方</div>` : ''); // 這幾張卡都畫在頂端同一處;人格提案卡本身搬到輸入框上方那一疊(SPEC-notice-placement),這裡只留一句、件數照算
     const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n; // 頂端的卡(補登卡 / Ez2 主機提醒)整張算一件、人格提案一張一件
     if (!all && !S.dqDone.length && !prog && !present().length && !rd && !(typeof pnBtn === 'function' && pnBtn())) return ''; // 沒事也要讓「開啟通知」鈕看得到
     const open = S.dqOpen === true;
@@ -5502,9 +5510,9 @@
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
     const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
-      ${seatInbox(s)}${judgeRowFor(s)}${decideBox(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
+      ${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
       <div class="rowb">${QUICK.map((q, i) => `<button type="button" class="bt" data-quick="${i}" ${running(s.seat_id) && !carryLock(s) ? '' : 'disabled'}>${esc(q[0])}</button>`).join('')}</div>
-      ${chatSavedHtml()}${cinbStrip(s)}${cinbCtx(s)}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendKey('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
+      ${chatSavedHtml()}${cinbStrip(s)}${cinbCtx(s)}${needsHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendKey('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
   // 舊式席的信件串:7ebca 會加 GET threads?seat=<碼>;沒有就讀整份清單,挑標題含這個碼的匯入對話
@@ -5530,7 +5538,7 @@
     const rows = sharedTo(s.seat_id).concat((Array.isArray(s.mirror) ? s.mirror : []).map((m) => ({ t: m.created, h: `<div class="out"><div class="body">${esc(String(m.body || ''))}</div><div class="tm">${tfs(m.created, fullT(m.created), false)}${m.to ? ' · 寄給 @' + esc(String(m.to).replace(/^seat:/, '')) : ''}</div></div>` }))).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatName(s))}</span><small>${esc(['舊式席', modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${n && n.item ? `<span class="turn">${esc(String(n.item).slice(0, 40))}</span>` : ''}${steps}${s.mirror ? '' : '<span class="pvdemo" title="鏡像還沒接上:這一席的信與輸出還讀不到">示意</span>'}</div>
       ${judgeRowFor(s)}<div class="tl" id="tl">${thr}${rows.length ? rows.map((r) => r.h).join('') : thr ? '' : '<div class="empty">這是舊式席(不是網頁開的);它的信接上鏡像(7ebca N-web-dmbridge)後會出現在這裡</div>'}</div>
-      ${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="寫信給 @${esc(code)}(走舊信件帳)${sendKey('寄出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="legacy" data-code="${esc(code)}" ${S.sending ? 'disabled' : ''}>寄信</button>${enter2Box()}</span></div>${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
+      ${needsHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="寫信給 @${esc(code)}(走舊信件帳)${sendKey('寄出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="legacy" data-code="${esc(code)}" ${S.sending ? 'disabled' : ''}>寄信</button>${enter2Box()}</span></div>${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
   // 五顆快捷鈕 = 送一句固定的話給這一席(舊版對話面板的五顆;今晚只送字,沒有另外的介面)
   const QUICK = [
@@ -5928,8 +5936,8 @@
     const atpop = `<div class="atpop" id="atpop" ${S.atOpen ? '' : 'hidden'}>${P.map((s) => `<span data-at="${esc(s.seat_id)}">${logo(s, 'sm')}<span class="atmeta"><em class="atn">${esc(atName(s))}</em>${s.mode === 'dgrs' ? '<em class="dg">不擋工具</em>' : ''}</span></span>`).join('')}${P.length ? `<span class="all" data-at="all"><span class="lg sm allg">@</span><span class="atmeta"><em class="atn">@all · 全部</em>${P.some((s) => s.mode === 'dgrs') ? '<em class="dg">含不擋工具的席</em>' : ''}</span></span>` : '<span class="st">沒有在跑的席</span>'}</div>`;
     return `${headHtml()}
       <div class="tl" id="tl">${rows || `<div class="empty">${soleSeat() ? '還沒有對話。寫一句送出,就交給 @' + esc(seatName(soleSeat())) + ';有兩席以上再用 @ 選。' : '還沒有對話。打 @ 選一席,寫一句送出。'}</div>`}</div>
-      ${atpop}${askBar()}
-      ${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="寫給大家;要誰接手就 @ 誰${sendKey('送出')}">${esc(S.drafts.shared || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="shared" ${S.sending || (typeof carryBlocked === 'function' && carryBlocked('shared').length) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${toLine('shared')}
+      ${atpop}
+      ${needsHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="寫給大家;要誰接手就 @ 誰${sendKey('送出')}">${esc(S.drafts.shared || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="shared" ${S.sending || (typeof carryBlocked === 'function' && carryBlocked('shared').length) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${toLine('shared')}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
 
@@ -6667,7 +6675,7 @@
       ${M ? `<div class="mem">${M}</div>` : ''}
       <div class="tl" id="tl">${postRows() || '<div class="empty">這一項還沒有對話。寫一句送出;要誰接手就 @ 誰。</div>'}</div>
       ${atpop}
-      ${askBar()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="對這一項說;@ 誰 = 叫他${sendKey('送出')}">${esc(S.drafts.node || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="node" ${S.sending || (typeof carryBlocked === 'function' && carryBlocked('node').length) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${toLine('node')}
+      ${needsHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="對這一項說;@ 誰 = 叫他${sendKey('送出')}">${esc(S.drafts.node || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="node" ${S.sending || (typeof carryBlocked === 'function' && carryBlocked('node').length) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${toLine('node')}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
   async function sendNode(text) {
@@ -7021,11 +7029,43 @@
     const seen = new Set();
     return L.filter((x) => { if (seen.has(x.card) || S.dismissed.has(x.card) || S.askDone[x.card]) return false; seen.add(x.card); return true; });
   }
+  // 你被問的一題(seat.asked)一列;askBar 與輸入框上方那一疊(needsHtml)共用
+  const askRow = (x, W) => `<div class="askr"><span class="askt"><b>等你決定</b>${x.who ? esc(x.who) + ' · ' : ''}${esc(x.text)}</span>${askQuotes(x)}<span class="askb">${(() => { const O = askOpts(x); return O.length ? O.map(([v, t], i) => `<button type="button" class="k ${i ? '' : 'g'}" data-askq="${v}" data-acard="${esc(x.card)}">${esc(t)}</button>`).join('') : `<span class="askm">${esc(W.odd)}</span>`; })()}${x.ask ? `<button type="button" class="k" data-askopen="${esc(x.ask.tid)}" data-amid="${esc(x.ask.mid)}">${esc(W.open)}</button>` : ''}</span></div>`;
   function askBar() {
     const L = pendingAsks(); if (!L.length) return '';
     const W = ASK_WORD[askLang()];
-    return `<div class="askbar">${L.slice(0, 3).map((x) => `<div class="askr"><span class="askt"><b>等你決定</b>${x.who ? esc(x.who) + ' · ' : ''}${esc(x.text)}</span>${askQuotes(x)}<span class="askb">${(() => { const O = askOpts(x); return O.length ? O.map(([v, t], i) => `<button type="button" class="k ${i ? '' : 'g'}" data-askq="${v}" data-acard="${esc(x.card)}">${esc(t)}</button>`).join('') : `<span class="askm">${esc(W.odd)}</span>`; })()}${x.ask ? `<button type="button" class="k" data-askopen="${esc(x.ask.tid)}" data-amid="${esc(x.ask.mid)}">${esc(W.open)}</button>` : ''}</span></div>`).join('')}${L.length > 3 ? `<div class="askm">還有 ${L.length - 3} 題,在右欄「待人決策」</div>` : ''}</div>`;
+    return `<div class="askbar">${L.slice(0, 3).map((x) => askRow(x, W)).join('')}${L.length > 3 ? `<div class="askm">還有 ${L.length - 3} 題,在右欄「待人決策」</div>` : ''}</div>`;
   }
+  // SPEC-notice-placement-5b560-1208(Andy 12-08 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、20:0x「等你決定」也比照):
+  // 要人按的(你被問的題目、每一席的「等你決定」、人格提案、下一步停住 / 要你做)一律在「現在看的輸入框」正上方這一疊:
+  // 寬 70% 置中(窄視窗全寬)、不自動消失、每張標出是哪一席在等、最多 3 張,多的收「還有 N 則」(點開逐張)。
+  // 一般通知照舊在右下(#nst),不再貼著輸入框;分不出類的一律右下
+  const NEED_SHOW = 3;
+  function needCards() {
+    const L = [], W = ASK_WORD[askLang()];
+    for (const x of pendingAsks()) L.push({ k: 'ask', h: `<div class="askbar">${askRow(x, W)}</div>` });
+    for (const s of present()) { const h = decideBox(s); if (h) L.push({ k: 'decide', seat: s.seat_id, h: `<div class="nwho">@${esc(seatShort(s))} 在等你決定</div>${h}` }); }
+    if (typeof ppDqCard === 'function') { const P = S.pp || {}; for (const p of (P.items || []).filter((q) => !(Number(q.expires_at) > 0) || Number(q.expires_at) * 1000 > Date.now())) L.push({ k: 'pp', seat: String(p.seat_id || ''), h: ppDqCard(p) }); }
+    for (const m of NT.need.slice()) { if (ntStayGone(m)) { needDrop(m); continue; } L.push({ k: m.res, seat: m.seat, h: needNextHtml(m) }); }
+    return L;
+  }
+  function needsHtml() {
+    const L = needCards(), P = S.pp || {};
+    const msg = P.msg && P.msgAt && (P.ans || Date.now() - P.msgAt < 60000) ? `<div class="${P.msg.bad ? 'aerr' : 'aok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</div>` : ''; // 人格提案按了之後的結果一句
+    if (!L.length) return msg ? `<div class="needs" role="region" aria-label="要你按的">${msg}</div>` : '';
+    const open = !!S.needsOpen, shown = open ? L : L.slice(0, NEED_SHOW);
+    const more = L.length > NEED_SHOW ? `<button type="button" class="more" data-needsmore="1" aria-expanded="${open}">${open ? '收回' : '還有 ' + (L.length - NEED_SHOW) + ' 則'}</button>` : '';
+    return `<div class="needs" role="region" aria-label="要你按的">${shown.map((c) => `<div class="ncard n${esc(c.k)}">${c.h}</div>`).join('')}${more}${msg}</div>`;
+  }
+  // 下一步停住(held:自動接續到上限)/ 要你做(person):從右下那一疊搬過來,卡上照舊寫是哪一席、哪一句
+  function needNextHtml(m) {
+    const who = '@' + (m.seat ? seatShort(seatById(m.seat) || { seat_id: m.seat }) : ''), k = ntActKind(m);
+    if (m.res === 'held' && !S.na && hasAct('next_auto_status') === true && typeof naLoad === 'function') { S.na = {}; naLoad(); } // 卡上的次數要讀設定
+    const lk = m.res === 'held' && hasAct('next_auto_set') === true ? `<button type="button" class="nalink" data-nalink="1">${esc(ntW('naOff'))}</button>` : '';
+    return `<div class="nnext ${esc(m.res)}" role="status"><b>${esc(ntWs(m.res, who))}</b><span>${esc(m.next)}</span>${lk}</div><div class="nta">${k ? `<button type="button" class="k sm2" data-needgo="${m.nid}">${esc(k === 'hostOpen' ? ntW(k) : ntWs(k, who))}</button>` : ''}<button type="button" class="k sm2" data-needx="${m.nid}">${esc(ntW('close'))}</button></div>`;
+  }
+  function needDrop(m) { const i = NT.need.indexOf(m); if (i >= 0) NT.need.splice(i, 1); }
+  const needOf = (id) => NT.need.find((m) => String(m.nid) === String(id));
   async function askQuick(card, answer) {
     if (!card || S.askBusy) return;
     S.askBusy = true; render();
@@ -13120,6 +13160,10 @@
     if (S.add && x.closest('[data-dgon]')) { dgSet(true); return; }
     if (S.add && x.closest('[data-dgoff]')) { dgSet(false); return; }
     // 人格提案的核准 / 不要 / 看改了什麼:「等你決定」頂端和「我的 AI 夥伴」兩處都有,不管加夥伴視窗開不開(9ad07 12-07)
+    { const nm = x.closest('[data-needsmore]'); if (nm) { S.needsOpen = !S.needsOpen; return render(); }
+      const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); if (m) { needDrop(m); ntGo(m); render(); } return; }
+      const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }
+      if (x.closest('.needs [data-nalink]')) return naGo(); }
     { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok); const ppn = x.closest('[data-ppno]'); if (ppn) return ppDeny(ppn.dataset.ppno);
       const ppd = x.closest('[data-ppdiff]'); if (ppd) { const D = (S.ppDiff = S.ppDiff || {}), k = ppd.dataset.ppdiff; D[k] = !D[k]; return render(); } }
     if (S.add) {

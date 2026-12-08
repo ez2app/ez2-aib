@@ -10,7 +10,7 @@ k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 # P1 共同對話的框被設成 disabled(貼上接不到)(紅在 att_box_not_inp)
 k apps/web/dist/ws.js $'placeholder="寫給大家;要誰接手就 @ 誰${sendKey(\'送出\')}">' $'placeholder="寫給大家;要誰接手就 @ 誰${sendKey(\'送出\')}" disabled>'
 # P2 樹項目對話上方沒有縮圖列(既有 chat_tools_row_missing 守)(紅在 chat_tools_row_missing)
-k apps/web/dist/ws.js '${askBar()}${chatTools()}<div class="send">' '${askBar()}<div class="send">'
+k apps/web/dist/ws.js '${needsHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="對這一項' '${needsHtml()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="對這一項'
 # P3 貼上又先跳標註大窗(紅在 att_paste_not_to_thumbs)
 k apps/web/dist/ws.js $'    if (fs.length) { e.preventDefault(); attAdd(fs); return; }\n    const t = e.clipboardData.getData' $'    if (fs.length) { e.preventDefault(); annOpen(fs[0], false); return; }\n    const t = e.clipboardData.getData'
 # P4 拖入多張只收一張(紅在 att_drop_not_to_thumbs)
