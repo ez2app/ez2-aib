@@ -1081,6 +1081,8 @@ mod tests {
             .map(|rd| {
                 rd.flatten()
                     .map(|e| e.file_name().to_string_lossy().into_owned())
+                    // macOS: folders::ensure marks the folder for Spotlight (.metadata_never_index)
+                    .filter(|n| !n.starts_with('.'))
                     .collect()
             })
             .unwrap_or_default();
