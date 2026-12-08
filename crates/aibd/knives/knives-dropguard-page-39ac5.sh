@@ -9,10 +9,7 @@ kf() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # D1 拖檔經過時沒擋(放下就被瀏覽器打開)
-kf dropguard.js '    if (!isFiles(e)) return;
-    e.preventDefault();
-    const w = why(e);' '    if (!isFiles(e)) return;
-    const w = why(e);'
+kf dropguard.js $'    if (!isFiles(e)) return;\n    e.preventDefault();\n    const w = why(e);' $'    if (!isFiles(e)) return;\n    const w = why(e);'
 # D2 放下沒擋
 kf dropguard.js '    e.preventDefault(); tell(why(e) || NO);' '    tell(why(e) || NO);'
 # D3 不能放的地方也顯示可放(N2)
