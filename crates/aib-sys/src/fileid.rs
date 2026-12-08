@@ -161,6 +161,72 @@ pub fn of(p: &Path, follow: bool) -> io::Result<FileId> {
     })
 }
 
+/// F3 (aibd media attach, afb95 REVIEW-pr965-567822b5f2 L1): the path an open file or folder
+/// has now, as the system names it (`GetFinalPathNameByHandleW(FILE_NAME_NORMALIZED,
+/// VOLUME_NAME_NT)`, e.g. `\Device\HarddiskVolume3\Users\…`): every junction, mount
+/// point and symlink on the way already gone through, so two handles under the same folder
+/// give the same start. No ending NUL.
+#[cfg(windows)]
+pub fn final_path(f: &std::fs::File) -> io::Result<Vec<u16>> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFinalPathNameByHandleW, FILE_NAME_NORMALIZED, VOLUME_NAME_NT,
+    };
+    let mut buf = vec![0u16; 512];
+    loop {
+        let cap = u32::try_from(buf.len()).map_err(|_| io::Error::other("size"))?;
+        // SAFETY: the handle is `f`'s, open for the call; `buf` is writable for `cap` u16s.
+        let n = unsafe {
+            GetFinalPathNameByHandleW(
+                f.as_raw_handle(),
+                buf.as_mut_ptr(),
+                cap,
+                FILE_NAME_NORMALIZED | VOLUME_NAME_NT,
+            )
+        } as usize;
+        if n == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if n < buf.len() {
+            buf.truncate(n);
+            return Ok(buf);
+        }
+        // too small: `n` is the size needed, with its NUL
+        if n > 32_768 {
+            return Err(io::Error::other("path too long"));
+        }
+        buf = vec![0u16; n + 1];
+    }
+}
+
+/// F3: mark an open file to be removed when its last handle closes
+/// (`SetFileInformationByHandle(FileDispositionInfo)`; the handle needs `DELETE`). By its handle,
+/// never its path: the file removed is the one opened, wherever its name leads now.
+#[cfg(windows)]
+pub fn remove_open(f: &std::fs::File) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileDispositionInfo, SetFileInformationByHandle, FILE_DISPOSITION_INFO,
+    };
+    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let len = u32::try_from(std::mem::size_of::<FILE_DISPOSITION_INFO>())
+        .map_err(|_| io::Error::other("size"))?;
+    // SAFETY: the handle is `f`'s, open for the call; `info` is a FILE_DISPOSITION_INFO of `len`
+    // bytes, read only, for FileDispositionInfo.
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            f.as_raw_handle(),
+            FileDispositionInfo,
+            (&info as *const FILE_DISPOSITION_INFO).cast(),
+            len,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
