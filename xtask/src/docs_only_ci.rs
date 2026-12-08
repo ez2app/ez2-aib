@@ -712,7 +712,8 @@ pub fn aibd_cells(yml: &str) -> Res {
     );
     for k in MAC_KNIFE_JOBS {
         let kj = job(yml, k).ok_or_else(|| format!("aibd.yml: no {k} job"))?;
-        let kro = runs_on_expr(&kj).ok_or_else(|| format!("{k}: no `    runs-on: ${{{{ ... }}}}`"))?;
+        let kro =
+            runs_on_expr(&kj).ok_or_else(|| format!("{k}: no `    runs-on: ${{{{ ... }}}}`"))?;
         let rest = kro.split_once("&& 'ubuntu-latest' || ").map(|(_, r)| r);
         ensure!(
             rest == Some(KNIFE_RUNS_ON_REST),
