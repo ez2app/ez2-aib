@@ -80,9 +80,20 @@ k "if (n && n.next_person === true && ntNextOf(n.next) === t) {" "if (false) {"
 # NX35 鎖不帶寫入時間(同一句再寫一次不再送)
 k "+ ntHash(next) + (at ? '.' + at : '');" "+ ntHash(next);"
 # NX36 要你來做的卡沒有「打開 {s}」
-k "(m.res === 'person' ? k : '')" "''"
+k "(m.res === 'person' || m.res === 'held' ? k : '')" "''"
 # NX37 送前查鎖不帶寫入時間
 k 'else if (ntLockGet(m.seat, m.next, m.at)) m.res' 'else if (ntLockGet(m.seat, m.next)) m.res'
+
+# NX38 /now 說已連續自動到上限(next_auto_held)也倒數
+k "if (n && n.next_auto_held === true && ntNextOf(n.next) === t) {" "if (false) {"
+# NX39 倒數中到了上限照送
+k "    else if (n.next_auto_held === true) m.res = 'held';" ""
+# NX40 aibd 回 next_auto_limit 也放開鎖(下一張卡又倒數)
+k "next_auto_limit: 'held', " ""
+# NX41 卡上沒有「已連續自動 5 次,等你按」
+k "m.res === 'held' ? 'held' : " ""
+# NX42 等你按的卡沒有「打開 {s}」(要打字給那一席才會再接續)
+k "(m.res === 'person' || m.res === 'held' ? k : '')" "(m.res === 'person' ? k : '')"
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nstnext-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

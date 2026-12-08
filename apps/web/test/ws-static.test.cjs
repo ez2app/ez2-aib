@@ -1097,8 +1097,18 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '請 Andy 按指紋' }); const m = X.NT.items[0];
       ok(m.next === '請 Andy 按指紋' && m.res === 'person' && !X.ntLive(m) && m.total < 15000, 'reason: nt_next_person_counts ' + m.res + ' ' + m.total);
       c.run(16000); await flush(); await flush(); ok(c.sent.length === 0, 'reason: nt_next_person_sent');
-      ok(ws.includes("const btn = m.next ? (m.res ? (m.res === 'person' ? k : '') : 'now') : k;") && X.ntActKind(m) === 'openSeat', 'reason: nt_next_person_no_open'); }
+      ok(ws.includes("const btn = m.next ? (m.res ? (m.res === 'person' || m.res === 'held' ? k : '') : 'now') : k;") && X.ntActKind(m) === 'openSeat', 'reason: nt_next_person_no_open'); }
     { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X', next_person: false }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); ok(X.ntLive(X.NT.items[0]), 'reason: nt_next_person_false_blocked'); }
+    // 18992 0b5121a810(afb95 L2):連續自動送回 5 次就停,等人打字給那一席 ⇒ /now next_auto_held:不倒數、不送、說等你按、留「打開 {s}」;倒數中到上限 / 送了被 409 next_auto_limit 也一樣
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X', next_auto_held: true }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
+      ok(m.next === '做 X' && m.res === 'held' && !X.ntLive(m) && X.ntActKind(m) === 'openSeat', 'reason: nt_next_held_counts ' + m.res);
+      c.run(16000); await flush(); await flush(); ok(c.sent.length === 0, 'reason: nt_next_held_sent'); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
+      c.now.s1.next_auto_held = true; c.run(15100); await flush(); await flush(); ok(c.sent.length === 0 && m.res === 'held', 'reason: nt_next_held_while_counting ' + m.res + ' ' + c.sent.length); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
+      c.fail = Object.assign(new Error('x'), { status: 409, code: 'next_auto_limit', body: { code: 'next_auto_limit' } }); c.run(15100); await flush(); await flush();
+      ok(m.res === 'held' && c.store[X.ntLockKey('s1', '做 X')] === 'sent', 'reason: nt_next_auto_limit_409 ' + m.res); }
+    ok(ws.includes("held: '已連續自動 5 次,等你按(打字給 {s} 就會再接續):'") && ws.includes("m.res === 'held' ? 'held'"), 'reason: nt_next_held_words');
     // 鎖帶寫入時間(同 aibd send_key):同一句之後再寫一次會再倒數、再送;同一次寫入只送一次
     { const c = mkN(['seat_next_send']), X = c.X, t1 = new Date(Date.now() - 60000).toISOString(), t2 = new Date().toISOString();
       c.now.s1 = { state: 'reply', next: '做 X', updated_at: t1 }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' });
