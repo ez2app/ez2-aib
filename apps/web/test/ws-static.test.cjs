@@ -421,13 +421,14 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     for (const l of ['en-US', 'ko-KR', 'zh-TW']) { box.navigator.languages = [l]; ok(!/send_history|fav_add|screen_capture|aibd/.test(box.w()) && box.w().length > 10, 'reason: ct_miss_word_bad ' + l); }
   }
   // 5b560 12-08(📸 先出十字框):aibd screen_capture 回圖本身(不再 media_get)、Esc 回 capture_cancelled 只寫「已取消」不開標註窗
+  // aeb5c #972 M1:選好直接變縮圖放進 CT.att(不開標註窗、不 media_put);滿 4 張不截、不放;回的不是 PNG base64 不放
   {
     const a = ws.indexOf('  async function ctShot() {'), b = ws.indexOf('  function ctFile() {');
     ok(a > 0 && b > a, 'reason: ctshot_moved');
-    const run = async (reply) => {
-      const box = { calls: [], opened: [], CT: { note: '' }, reply }; vm.createContext(box);
+    const run = async (reply, att, txt) => {
+      const box = { calls: [], opened: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
       vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message);\n' +
-        'const b64Blob = (d, m) => ({ d, m }); const annOpen = (blob, shot) => opened.push([blob, shot]);\n' +
+        'const b64Blob = (d, m) => ({ d, m }); const annOpen = (blob, shot) => opened.push([blob, shot]); const ctAttThumb = async (src) => "T:" + src.length;\n' +
         'const act = async (t, f) => { calls.push(t); const r = reply(t); if (r && r.throwCode) { const e = new Error("x"); e.code = r.throwCode; throw e; } return r; };\n' +
         ws.slice(a, b) + '\nthis.go = ctShot;', box);
       await box.go();
@@ -435,13 +436,29 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     };
     lateChecks.push((async () => {
     const c = await run(() => ({ result: 'capture_cancelled', after: 'esc' }));
-    ok(c.CT.note === '已取消截圖' && c.opened.length === 0 && c.calls.join() === 'screen_capture', 'reason: cancel_not_quiet ' + c.CT.note + ' ' + c.calls);
-    const p2 = await run(() => ({ media_id: 'md_0123456789abcdef', mime: 'image/png', data_base64: 'iVBO' }));
-    ok(p2.opened.length === 1 && p2.opened[0][0].d === 'iVBO' && p2.opened[0][1] === true && p2.calls.join() === 'screen_capture' && p2.CT.note === '', 'reason: shot_not_opened ' + p2.calls);
+    ok(c.CT.note === '已取消截圖' && c.opened.length === 0 && c.CT.att.length === 0 && c.calls.join() === 'screen_capture', 'reason: cancel_not_quiet ' + c.CT.note + ' ' + c.calls);
+    // 縮圖上看得見的 ✎ 開標註(沿用 data-attedit);title 不再寫「選好再標註」
+    ok(/<button type="button" class="at(?:edit|ann)" data-attedit="\$\{k\}"[^>]*>✎<\/button>/.test(ws) && ws.includes('選好直接附上,點縮圖 ✎ 再標註'), 'reason: shot_edit_pen');
+    const PNG = 'iVBORw0KGgoAAAANSUhEUg==';
+    const p2 = await run(() => ({ media_id: 'md_0123456789abcdef', mime: 'image/png', data_base64: PNG }));
+    const a2 = p2.CT.att[0] || {};
+    ok(p2.CT.att.length === 1 && a2.id === 'md_0123456789abcdef' && a2.full === 'data:image/png;base64,' + PNG && a2.thumb === 'T:' + a2.full.length && p2.opened.length === 0 && p2.calls.join() === 'screen_capture' && p2.CT.note === '', 'reason: shot_not_thumbed ' + p2.calls + ' ' + JSON.stringify(p2.CT));
+    const four = () => [1, 2, 3, 4].map((i) => ({ id: 'm' + i }));
+    const f4 = await run(() => ({ media_id: 'md_0123456789abcdef', mime: 'image/png', data_base64: PNG }), four());
+    ok(f4.CT.att.length === 4 && f4.calls.length === 0 && /最多 4 個/.test(f4.CT.note), 'reason: shot_over_four ' + f4.calls + ' ' + f4.CT.note);
+    // 圖和長文合計 4 個(#964 / B42 的 CT.txt):2 張圖 + 2 份長文 ⇒ 不截;沒有 CT.txt 的頁面照圖算
+    const mix = await run(() => ({ media_id: 'md_0123456789abcdef', mime: 'image/png', data_base64: PNG }), four().slice(0, 2), [{}, {}]);
+    ok(mix.CT.att.length === 2 && mix.calls.length === 0 && /最多 4 個/.test(mix.CT.note), 'reason: shot_counts_long_texts ' + mix.calls + ' ' + mix.CT.note);
+    const three = await run(() => ({ media_id: 'md_0123456789abcdef', mime: 'image/png', data_base64: PNG }), four().slice(0, 3));
+    ok(three.CT.att.length === 4 && three.CT.att[3].id === 'md_0123456789abcdef', 'reason: shot_three_plus_one ' + three.CT.att.length);
+    for (const bad of ['iVBO', 'R0lGODlhAQAB', 'iVBORw0KGgo"><img', '']) {
+      const b = await run(() => ({ media_id: 'md_0123456789abcdef', mime: 'image/png', data_base64: bad }));
+      ok(b.CT.att.length === 0 && b.opened.length === 0 && /AIB 沒回圖/.test(b.CT.note), 'reason: shot_not_png_kept ' + JSON.stringify(bad) + ' ' + b.CT.note);
+    }
     const n = await run(() => ({ media_id: 'md_0123456789abcdef' }));
-    ok(n.opened.length === 0 && /AIB 沒回圖/.test(n.CT.note), 'reason: no_picture_opened ' + n.CT.note);
+    ok(n.opened.length === 0 && n.CT.att.length === 0 && /AIB 沒回圖/.test(n.CT.note), 'reason: no_picture_opened ' + n.CT.note);
     const busy = await run(() => ({ throwCode: 'capture_busy' }));
-    ok(/上一張還在選/.test(busy.CT.note) && busy.opened.length === 0, 'reason: busy_word ' + busy.CT.note);
+    ok(/上一張還在選/.test(busy.CT.note) && busy.opened.length === 0 && busy.CT.att.length === 0, 'reason: busy_word ' + busy.CT.note);
     const perm = await run(() => ({ throwCode: 'screen_permission_needed' }));
     ok(/螢幕錄製/.test(perm.CT.note), 'reason: perm_word ' + perm.CT.note);
     })());
