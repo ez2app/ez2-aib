@@ -5202,12 +5202,29 @@
     if (Array.isArray(v)) return v.map((x) => (x && x.type === 'text' ? x.text : x && x.type === 'image' ? '[圖片]' : '')).filter(Boolean).join('\n');
     return '';
   }
+  // 5b560 12-08(Andy 附圖 md_f6cbbd977050d0e0):工具讀圖時 tool_result 帶整張 base64,超過 aibd 的一行上限(256 KiB)被截斷 ⇒ JSON 解析不了,
+  // 以前整行原樣攤在席窗裡。解析不了、又是被截斷(cut)或看得出是一筆 stream-json(開頭 {"type":)⇒ 當成「太大的一筆」:收成一行灰字,
+  // 點開最多看前 2 KB;抓得到 tool_use_id 就讓那支工具列寫「結果太大」(不再一直「執行中」)。一般不是 JSON 的短行照舊
+  const BIG_PEEK = 2048;
+  function bigOut(it, p) {
+    if (it._big !== undefined) return it._big;
+    const s = String(p.line || ''); let b = null;
+    if (p.cut === true || /^\s*\{"type":/.test(s)) { const m = /"tool_use_id"\s*:\s*"([A-Za-z0-9_-]{1,100})"/.exec(s); b = { id: m ? m[1] : '', kb: Math.max(1, Math.round(s.length / 1024)), cut: p.cut === true }; }
+    it._big = b; return b;
+  }
+  const bigSet = (R, it, p) => { const b = bigOut(it, p); if (b && b.id) R.set(b.id, { text: '', err: false, big: b }); };
+  const bigWord = (b) => '約 ' + b.kb + ' KB' + (b.cut ? ' 以上' : '');
+  function bigRowHtml(it, p, b, key) {
+    const open = !!(S.bigOpen && S.bigOpen.has(key)), s = String(p.line || '');
+    return `<div class="out big"><button type="button" class="bigx" data-bigout="${esc(key)}" aria-expanded="${open}">一則工具結果太大(${esc(bigWord(b))}),已截斷,不顯示${open ? '' : ' · 點開看前 2 KB'}</button>${open ? `<pre class="bigpeek">${esc(s.slice(0, BIG_PEEK))}${s.length > BIG_PEEK ? '…' : ''}</pre>` : ''}</div>`;
+  }
   function wkHtml(c, res) {
     const id = String(c.id || ''), open = id && S.wkOpen && S.wkOpen.has(id), all = id && S.wkAll && S.wkAll.has(id);
-    const st = !res ? '<span class="wkst run">執行中</span>' : res.err ? (String(res.text || '').trim() ? '<span class="wkst soft" title="指令跑完了,但回了不是 0 的結束碼(例:搜尋沒對到)。不一定是壞事,點開看輸出">回了失敗碼</span>' : '<span class="wkst bad">出錯</span>') : '<span class="wkst">▸</span>';
+    const st = !res ? '<span class="wkst run">執行中</span>' : res.big ? `<span class="wkst soft">結果太大</span>` : res.err ? (String(res.text || '').trim() ? '<span class="wkst soft" title="指令跑完了,但回了不是 0 的結束碼(例:搜尋沒對到)。不一定是壞事,點開看輸出">回了失敗碼</span>' : '<span class="wkst bad">出錯</span>') : '<span class="wkst">▸</span>';
     let body = '';
     if (open) {
       if (!res) body = '<div class="wkr na">還沒有結果</div>';
+      else if (res.big) body = `<div class="wkr na">結果太大(${esc(bigWord(res.big))}),已截斷,不顯示</div>`;
       else {
         const L = String(res.text || '').split('\n'), n = all ? WK_MAX : WK_HEAD, more = L.length - n;
         body = `<pre class="wkr ${res.err ? 'err' : ''}">${esc(L.slice(0, n).join('\n') || '(沒有輸出)')}</pre>${more > 0 ? `<button type="button" class="more wkmore" data-wkall="${esc(id)}">${all ? '只顯示到 ' + WK_MAX + ' 行(還有 ' + more + ' 行沒顯示)' : '再看 ' + Math.min(more, WK_MAX - WK_HEAD) + ' 行 ' + chvSpan(false)}</button>` : ''}`;
@@ -5325,6 +5342,7 @@
     for (const it of o.items) {
       const p = it.payload || {}; if (it.type !== 'session.output' || typeof p.line !== 'string' || p.line.indexOf('tool_result') < 0) continue;
       let j = lineJ(it, p);
+      if (!j) { bigSet(RES, it, p); continue; }
       if (j && j.type === 'user' && j.message && Array.isArray(j.message.content)) for (const c of j.message.content) if (c && c.type === 'tool_result' && c.tool_use_id) RES.set(c.tool_use_id, { text: resText(c), err: !!c.is_error });
     }
     for (const it of o.items) {
@@ -5334,7 +5352,7 @@
       if (p.stream === 'stderr') { if (p.line.trim()) { errAt.push(rows.length); rows.push({ t: it.occurred_at, h: `<div class="wk err"><span>${esc(p.line.slice(0, 300))}</span><span>stderr</span></div>` }); } continue; }
       let j = null;
       j = lineJ(it, p);
-      if (!j || typeof j !== 'object') { if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
+      if (!j || typeof j !== 'object') { const b = !j && bigOut(it, p); if (b) rows.push({ t: it.occurred_at, h: bigRowHtml(it, p, b, 'big:' + sid + ':' + (it.sequence ?? it.occurred_at)) }); else if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
       if (j.type === 'system' && j.subtype === 'init') { errAt = []; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
         let tn = 0;
@@ -5604,6 +5622,7 @@
       const p = it.payload || {}, t = String(it.occurred_at || '');
       if (it.type !== 'session.output' || typeof p.line !== 'string' || p.stream === 'stderr' || t <= from || (to && t > to)) continue;
       if (p.line.indexOf('tool_') < 0) continue;
+      if (!lineJ(it, p)) bigSet(RES, it, p); // 太大被截斷的一筆:那支工具不再算「正在」
       const j = lineJ(it, p); if (j === null) continue;
       const C = j && j.message && Array.isArray(j.message.content) ? j.message.content : [];
       for (const c of C) {
@@ -9267,7 +9286,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.nlist', '.updlg', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.nlist', '.bigpeek', '.updlg', '.db', '.atxp'];
   const SC_SELF = ['.tl', '.adlg'];
   function scKeep(root) {
     const out = [];
@@ -13029,6 +13048,7 @@
       }
     }
     const wa = x.closest('[data-wkall]'); if (wa) { S.wkAll = S.wkAll || new Set(); const k = wa.dataset.wkall; if (S.wkAll.has(k)) S.wkAll.delete(k); else S.wkAll.add(k); return render(); }
+    const bo = x.closest('[data-bigout]'); if (bo && bo.dataset.bigout) { S.bigOpen = S.bigOpen || new Set(); const k = bo.dataset.bigout; if (S.bigOpen.has(k)) S.bigOpen.delete(k); else S.bigOpen.add(k); return render(); }
     const wk = x.closest('[data-wk]'); if (wk && wk.dataset.wk) { S.wkOpen = S.wkOpen || new Set(); const k = wk.dataset.wk; if (S.wkOpen.has(k)) S.wkOpen.delete(k); else S.wkOpen.add(k); return render(); }
     const sp = x.closest('[data-stop]');
     if (sp) {

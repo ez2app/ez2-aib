@@ -5428,6 +5428,27 @@ lateChecks.push((async () => {
   ok((ws.match(/title="\$\{esc\(uiW\('fold_all_t'\)\)\}">\$\{esc\(uiW\('fold_all'\)\)\}<\/button>/g) || []).length === 2 && (ws.match(/title="\$\{esc\(uiW\('open_all_t'\)\)\}">\$\{esc\(uiW\('open_all'\)\)\}<\/button>/g) || []).length === 2 && (ws.match(/title="' \+ esc\(uiW\('reset_lay_t'\)\) \+ '">' \+ esc\(uiW\('reset_lay'\)\) \+ '<\/button>'/g) || []).length === 2 && !ws.includes('>全收</button>') && !ws.includes('>全開</button>') && !ws.includes('>回預設</button>'), 'reason: fold_buttons_not_wired');
 }
 
+// 5b560 12-08(Andy 附圖 md_f6cbbd977050d0e0):工具讀圖的 tool_result 超過一行上限被截斷 ⇒ 收成一行灰字、工具列寫「結果太大」;一般短行照舊
+{
+  const h0 = ws.indexOf('  const BIG_PEEK = '), h1 = ws.indexOf('  function wkHtml(c, res) {'), w1 = ws.indexOf('\n  }\n', h1) + 4;
+  const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
+  const t0 = ws.indexOf('  function workTools(id, from, to) {'), t1 = ws.indexOf('\n  }\n', t0) + 4;
+  const L = (line, extra) => ({ type: 'session.output', occurred_at: '2026-12-08T15:00:0' + (L.n = (L.n || 0) + 1) + 'Z', sequence: L.n, payload: Object.assign({ line, stream: 'stdout' }, extra || {}) });
+  const big = '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_01AbC","type":"tool_result","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"' + 'iVBORw0KGgo'.repeat(24000);
+  const mk = (open) => { L.n = 0; const items = [L(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_01AbC', name: 'Read', input: { file_path: '/x/shot.png' } }] } })), L(big, { cut: true }), L('hello <world>'), L('{"type":"user","message":{"content":[{"type":"tool_result","content":"half'), L('{"type":"result","is_error":false}')];
+    const box = { S: { out: { s1: { items } }, bigOpen: open ? new Set(open) : undefined, wkOpen: new Set(['toolu_01AbC']) }, lastSession: () => ({ id: 's1' }), esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), hhmm: () => 'x', fullT: () => 'x', tfs: () => 'x', resText: () => 'r', seatById: () => ({ provider: 'claude' }), pvKey: (k) => k, ADD_BRANDS: [], resetRow: () => '', toolLine: (c) => c.name, Math, String, RegExp, Number, Set, Map };
+    vm.createContext(box); vm.runInContext(ws.slice(h0, w1) + ws.slice(a, b) + ws.slice(t0, t1) + '\nthis.f = outItems; this.wt = workTools;', box); return [box.f('seat_1').map((r) => r.h).join('\n'), box]; };
+  const [h, box] = mk();
+  ok(h.includes('<div class="out big"><button type="button" class="bigx" data-bigout="big:s1:2" aria-expanded="false">一則工具結果太大(約 258 KB 以上),已截斷,不顯示 · 點開看前 2 KB</button></div>') && !h.includes('iVBORw0KGgoiVBOR'), 'reason: big_tool_result_spilled ' + h.slice(0, 600));
+  ok(h.includes('<span class="wkst soft">結果太大</span>') && h.includes('<div class="wkr na">結果太大(約 258 KB 以上),已截斷,不顯示</div>') && !h.includes('執行中'), 'reason: big_tool_result_still_running');
+  ok(h.includes('<div class="out"><div class="body">hello &lt;world></div></div>'), 'reason: big_short_line_hidden');
+  ok((h.match(/class="out big"/g) || []).length === 2 && h.includes('一則工具結果太大(約 1 KB)'), 'reason: big_json_start_not_folded');
+  const W = box.wt('seat_1', '', ''); ok(W && W.RES.get('toolu_01AbC') && W.RES.get('toolu_01AbC').big, 'reason: big_tool_result_still_running work');
+  const [ho] = mk(['big:s1:2']), pk = (ho.match(/<pre class="bigpeek">([^<]*)<\/pre>/) || ['', ''])[1];
+  ok(ho.includes('aria-expanded="true">一則工具結果太大(約 258 KB 以上),已截斷,不顯示</button><pre class="bigpeek">') && pk === box.esc(big.slice(0, 2048)) + '…', 'reason: big_peek_not_2k ' + pk.length);
+  ok(ws.includes("const bo = x.closest('[data-bigout]'); if (bo && bo.dataset.bigout) {"), 'reason: big_click_not_wired');
+}
+
 // ebab8 11-29 06:06(n=61 Antigravity 429):result 行帶 why = provider_quota ⇒ 白話 + 官方頁鈕、這一回合的 stderr 收進細節;沒有 why / 表外字詞照舊
 {
   const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
@@ -7073,7 +7094,8 @@ const shortcutChecks = (async () => {
 // 9ad07 12-07 閒置空轉(39ac5,PERF-idle-cpu r2):輸出一行只解析一次;turnOf / outItems / workTools / runStream 都走 lineJ
 {
   ok((ws.match(/JSON\.parse\(p\.line\)/g) || []).length === 1, 'reason: linej_bypassed');
-  ok((ws.match(/(?<!function )lineJ\(it, p\)/g) || []).length === 5, 'reason: linej_call_sites ' + (ws.match(/(?<!function )lineJ\(it, p\)/g) || []).length);
+  // aeb5c 12-08:第 6 處是 workTools 的「太大被截斷」(bigSet 前看一次;同一行的 _j 已記住,不會再 JSON.parse)
+  ok((ws.match(/(?<!function )lineJ\(it, p\)/g) || []).length === 6, 'reason: linej_call_sites ' + (ws.match(/(?<!function )lineJ\(it, p\)/g) || []).length);
   const fs1 = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
   let parsed = 0; const J = { parse: (s) => { parsed++; return JSON.parse(s); }, stringify: JSON.stringify };
   const lx = vm.createContext({ JSON: J });

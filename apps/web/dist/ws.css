@@ -2542,3 +2542,5 @@ html.calm .spadd .spprog .spn{animation-play-state:paused!important}
 html.calm .brandt.big.hasnew{animation-play-state:paused!important}
 html.calm .brandt.big.hasnew .btype{animation-play-state:paused!important}
 html.calm .brandt .bnew{animation-play-state:paused!important}
+.out.big .bigx{display:block;width:100%;text-align:left;background:none;border:1px dashed var(--line2);border-radius:6px;color:var(--dim);font-size:12px;padding:4px 8px;cursor:pointer} /* 太大被截斷的一筆工具結果:收成一行灰字(5b560 12-08) */
+.out.big .bigpeek{margin:4px 0 0;max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:var(--dim)}
