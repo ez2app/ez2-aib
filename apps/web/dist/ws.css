@@ -1022,7 +1022,7 @@ input.ck{accent-color:var(--gold)}
 .wkst{flex:none;font-size:12px;color:var(--gold2)}
 .wkst.run{color:var(--blue,#7aa7ff)}
 .wkst.bad{color:var(--bad,#e5675b)}
-.wkb.open .wkst:not(.run):not(.bad){transform:rotate(90deg)}
+.wkb.open .wkst:not(.run):not(.bad):not(.soft){transform:rotate(90deg)} /* 轉的是 ▸;字的狀態(回了失敗碼 / 結果太大)不轉 */
 .wkr{margin:0 0 0 14px;padding:8px 12px;border-left:2px solid var(--line2);font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--dim);white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto;background:color-mix(in srgb,var(--panel2) 60%,transparent);border-radius:0 8px 8px 0}
 .wkr.err{color:var(--bad,#e5675b)}
 .wkr.na{font-family:inherit}

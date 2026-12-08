@@ -5447,6 +5447,9 @@ lateChecks.push((async () => {
   const [ho] = mk(['big:s1:2']), pk = (ho.match(/<pre class="bigpeek">([^<]*)<\/pre>/) || ['', ''])[1];
   ok(ho.includes('aria-expanded="true">一則工具結果太大(約 258 KB 以上),已截斷,不顯示</button><pre class="bigpeek">') && pk === box.esc(big.slice(0, 2048)) + '…', 'reason: big_peek_not_2k ' + pk.length);
   ok(ws.includes("const bo = x.closest('[data-bigout]'); if (bo && bo.dataset.bigout) {"), 'reason: big_click_not_wired');
+  { const r0 = ws.indexOf('  function runStream(id, baseMs) {'), r1 = ws.indexOf('\n  }\n', r0); const rs = ws.slice(r0, r1);
+    ok(/const s = p\.line\.trim\(\), b = bigOut\(it, p\);\n\s*if \(b\) \{ pushLine\(\{ cls: '', txt: '一則工具結果太大\(' \+ bigWord\(b\) \+ '\),已截斷,不顯示', at: it\.occurred_at \}\); continue; \}/.test(rs), 'reason: big_run_card_spilled'); } // 跑中那張卡(在想…)也不攤原始 JSON
+  ok(read('apps/web/dist/ws.css').includes('.wkb.open .wkst:not(.run):not(.bad):not(.soft){transform:rotate(90deg)}'), 'reason: big_label_turned'); // 1280×720 實拍:點開後「結果太大」被當 ▸ 轉成直的
 }
 
 // ebab8 11-29 06:06(n=61 Antigravity 429):result 行帶 why = provider_quota ⇒ 白話 + 官方頁鈕、這一回合的 stderr 收進細節;沒有 why / 表外字詞照舊

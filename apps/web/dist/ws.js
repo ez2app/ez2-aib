@@ -5733,7 +5733,8 @@
       }
       let j = lineJ(it, p);
       if (!j) {
-        const s = p.line.trim();
+        const s = p.line.trim(), b = bigOut(it, p);
+        if (b) { pushLine({ cls: '', txt: '一則工具結果太大(' + bigWord(b) + '),已截斷,不顯示', at: it.occurred_at }); continue; } // 5b560 12-08:跑中那張卡也不攤原始 JSON
         if (s) {
           const isF = FATAL_CLI_RE.test(s);
           if (isF) { hasErr = true; if (!fatal) fatal = s.slice(0, 140); }
