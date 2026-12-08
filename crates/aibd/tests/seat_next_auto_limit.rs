@@ -214,6 +214,22 @@ async fn the_limit_is_off_by_default_five_holds_the_sixth_and_a_change_is_in_for
         .await;
     assert_eq!(r.code, 200, "reason: not_sent_after_the_person {}", r.body);
 
+    // afb95 REVIEW-pr947 L1: a user folder page neither moves nor reads it
+    let user = d.page_form(true, "&to=user").await;
+    for body in [
+        set(0.into()),
+        serde_json::json!({"type": "next_auto_status"}).to_string(),
+    ] {
+        let r = d
+            .call("POST", "/api/v1/act", Some(&user), Some(&body))
+            .await;
+        assert_eq!(
+            (r.code, r.json["code"].as_str()),
+            (403, Some("page_only")),
+            "reason: user_page_reached_the_limit {body} {}",
+            r.body
+        );
+    }
     // a bad value is refused and changes nothing; a seat token does not move it
     for bad in [
         serde_json::json!(100),

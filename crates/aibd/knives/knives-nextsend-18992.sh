@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# NQ1–NQ33 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
+# NQ1–NQ34 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
 # reads the line now and sends it once, never a changed, busy / decide, old or person step.
 # Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
@@ -164,3 +164,7 @@ e3 crates/aibd/src/seat_next_send.rs \
 un '        self.0.clear();' \
    '        self.0.retain(|_, _| true);' \
    five_in_a_row_then_held_until_a_person_types
+# NQ34 (afb95 REVIEW-pr947 L1) a user folder page moves / reads the limit
+e3 crates/aibd/src/seat_next_send.rs \
+   '    if crate::seat_input::held_as_user_page(&page).await || page.carried {' \
+   '    if (false && crate::seat_input::held_as_user_page(&page).await) || page.carried {'
