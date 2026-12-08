@@ -127,8 +127,8 @@ mp crates/aibd/src/api.rs \
    the_act_route_takes_a_picture_up_to_twelve_mb_of_the_four_kinds_only
 # MD27 the seat is not typed the paths
 mp crates/aibd/src/seat_input.rs \
-   '            Ok(paths) => with_pictures = crate::media::with_pictures(text, &paths),' \
-   '            Ok(paths) => with_pictures = crate::media::with_pictures(text, &paths[..0]),' \
+   '            Ok(handed) => with_pictures = crate::media::with_attachments(text, &handed),' \
+   '            Ok(handed) => with_pictures = crate::media::with_attachments(text, &crate::media::Attached { texts: handed.texts, pictures: vec![] }),' \
    a_pasted_picture_is_kept_and_handed_to_the_seat_with_its_path
 # MD28 a called seat in a thread is not typed its paths
 mp crates/aibd/src/threads.rs \

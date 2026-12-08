@@ -70,6 +70,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_move::MOVE,
     crate::seat_move::UNMOVE,
     crate::media::PUT,
+    crate::media::TEXT_PUT,
     crate::handoff_latest::KIND,
     crate::update_check::KIND,
     crate::update_check::COMPARE,
@@ -1519,8 +1520,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             };
         }
         // 5b560 12-08 (Andy 截圖貼上): a picture is kept from the built-in page in this pairing
-        // only; a seat token never reaches this match
-        Some(crate::media::PUT) => {
+        // only; a seat token never reaches this match. B42: a long text the same way (afb95
+        // REVIEW-b42 Q4: no AI scope keeps one)
+        Some(k @ (crate::media::PUT | crate::media::TEXT_PUT)) => {
             let user_page_keeps_none = held_as_user_page(&page).await;
             if user_page_keeps_none || page.carried {
                 return refuse(
@@ -1529,7 +1531,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     "pictures are kept from the built-in page in this pairing only",
                 );
             }
-            return crate::media::put_act(st, body).await;
+            return if k == crate::media::PUT {
+                crate::media::put_act(st, body).await
+            } else {
+                crate::media::text_put_act(st, body).await
+            };
         }
         // 誰能標急 (OPINION-role-rank-a9136-1121 r2; 5d33a PREREAD-inboxaibd F r2): ranks are
         // set and read from the built-in page in this pairing only; every change asks the
@@ -1862,8 +1868,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         if !crate::seat_trust::seat_id_ok(seat_id) {
             return refuse(StatusCode::BAD_REQUEST, "invalid_request", "bad seat_id");
         }
-        match crate::media::attach_to(&st, seat_id, &ids).await {
-            Ok(paths) => with_pictures = crate::media::with_pictures(text, &paths),
+        match crate::media::attach_all_to(&st, seat_id, &ids).await {
+            Ok(handed) => with_pictures = crate::media::with_attachments(text, &handed),
             Err(code) => return crate::media::attach_refused(code),
         }
         with_pictures.as_str()

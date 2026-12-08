@@ -12,6 +12,14 @@
 //!   [`ATTACH_MAX`]): each picture is copied into the called seat's own folder, under
 //!   [`ATTACH_DIR`], and its path is put under the words that seat is typed ([`with_pictures`]).
 //!   A picture that is not there, or a copy that fails, sends nothing (`attach_failed`).
+//! - `text_put {text}` (B42, the B42 design r0; afb95 on the B42 design):
+//!   the built-in page in this pairing keeps one long text the person pasted (1 byte to
+//!   [`TEXT_MAX`] of UTF-8, no NUL: refused, never cut or changed) as `md_<16 hex>.txt` in the same
+//!   folder, under the same limits. 201 `{media_id, kind, bytes, chars, lines, sha256}`.
+//!   `seat_input {…, media}` takes its id too: the text is copied into the seat's own
+//!   [`TEXT_DIR`] and the seat is typed one line for it (its length, the first 16 hex of its
+//!   SHA-256 and its path; never a word of it, [`with_attachments`]). A thread post takes
+//!   pictures only (a long text goes to one seat; the B42 design r0 Q2).
 //!
 //! Reads and writes never follow a link: a picture is read by aibd's own name only, a copy is
 //! a new file (never over one), and [`ATTACH_DIR`] holds a `.gitignore` of `*` so a seat whose
@@ -45,6 +53,15 @@ pub const ATTACH_MAX: usize = 4;
 pub const ATTACH_DIR: &str = "附圖";
 /// What [`ATTACH_DIR`]'s `.gitignore` says: nothing in it is a repository's.
 pub const IGNORE_ALL: &str = "*\n";
+/// The act that keeps a long text the person pasted (B42).
+pub const TEXT_PUT: &str = "text_put";
+/// One long text at most: 2 MiB of UTF-8 (the B42 design r0 2.1). The act route's
+/// [`ACT_BODY_MAX`] holds it even with every byte escaped six-fold in JSON (afb95 L1).
+pub const TEXT_MAX: usize = 2 * 1024 * 1024;
+/// A kept long text's extension in aibd's media folder.
+pub const TEXT_EXT: &str = "txt";
+/// The folder in a seat's own folder the long texts handed to it go to.
+pub const TEXT_DIR: &str = "附件";
 
 /// The kinds taken: MIME type and the file's extension.
 pub const KINDS: [(&str, &str); 4] = [
@@ -87,14 +104,15 @@ pub fn media_dir(data: &Path) -> PathBuf {
     crate::folders::folder(data, "media")
 }
 
-/// Where the pictures handed to a seat are written: `<seat folder>/附圖`, held open.
+/// Where what is handed to a seat is written: `<seat folder>/<name>` ([`ATTACH_DIR`] for
+/// pictures, [`TEXT_DIR`] for long texts), held open.
 ///
-/// On unix (afb95 REVIEW-pr965 L1) the seat's folder is opened without following a link, 附圖 is
-/// made and opened under that handle the same way, and every file is opened under 附圖's handle
-/// (`openat`, create-new, no link followed): a folder swapped for a link after it was opened is
-/// never written through. Elsewhere the path is checked (no link) before each use.
+/// On unix (afb95 REVIEW-pr965 L1) the seat's folder is opened without following a link, the
+/// folder is made and opened under that handle the same way, and every file is opened under its
+/// handle (`openat`, create-new, no link followed): a folder swapped for a link after it was
+/// opened is never written through. Elsewhere the path is checked (no link) before each use.
 struct AttachDir {
-    /// `<seat folder>/附圖`: the paths the seat is told.
+    /// `<seat folder>/<name>`: the paths the seat is told.
     dir: PathBuf,
     #[cfg(unix)]
     fd: std::os::fd::OwnedFd,
@@ -102,7 +120,7 @@ struct AttachDir {
 
 impl AttachDir {
     #[cfg(unix)]
-    fn open(seat_dir: &Path) -> std::io::Result<Self> {
+    fn open(seat_dir: &Path, name: &str) -> std::io::Result<Self> {
         use nix::fcntl::{openat, OFlag};
         use nix::sys::stat::Mode;
         use std::os::unix::fs::OpenOptionsExt;
@@ -110,31 +128,31 @@ impl AttachDir {
             .read(true)
             .custom_flags(nix::libc::O_DIRECTORY | nix::libc::O_NOFOLLOW)
             .open(seat_dir)?;
-        match nix::sys::stat::mkdirat(&seat, ATTACH_DIR, Mode::S_IRWXU) {
+        match nix::sys::stat::mkdirat(&seat, name, Mode::S_IRWXU) {
             Ok(()) | Err(nix::errno::Errno::EEXIST) => {}
             Err(e) => return Err(e.into()),
         }
         let fd = openat(
             &seat,
-            ATTACH_DIR,
+            name,
             OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
             Mode::empty(),
         )?;
         Ok(Self {
-            dir: seat_dir.join(ATTACH_DIR),
+            dir: seat_dir.join(name),
             fd,
         })
     }
 
     #[cfg(not(unix))]
-    fn open(seat_dir: &Path) -> std::io::Result<Self> {
+    fn open(seat_dir: &Path, name: &str) -> std::io::Result<Self> {
         let plain = |d: &Path| {
             std::fs::symlink_metadata(d).map(|m| m.is_dir() && !m.file_type().is_symlink())
         };
         if !plain(seat_dir)? {
             return Err(std::io::Error::other("not a plain folder"));
         }
-        let dir = seat_dir.join(ATTACH_DIR);
+        let dir = seat_dir.join(name);
         if std::fs::symlink_metadata(&dir).is_err() {
             std::fs::create_dir(&dir)?;
         }
@@ -283,7 +301,7 @@ pub fn prune(dir: &Path, keep: &str, count: usize, bytes: u64) {
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
             let (id, ext) = name.split_once('.')?;
-            if !id_ok(id) || ext_of_ext(ext).is_none() {
+            if !id_ok(id) || (ext_of_ext(ext).is_none() && ext != TEXT_EXT) {
                 return None;
             }
             let m = std::fs::symlink_metadata(e.path()).ok()?;
@@ -338,7 +356,7 @@ pub fn attach(media: &Path, seat_dir: &Path, ids: &[String]) -> Result<Vec<PathB
     for id in ids {
         got.push(find(media, id).ok_or("not_found")?);
     }
-    let into = AttachDir::open(seat_dir).map_err(|_| "seat_folder")?;
+    let into = AttachDir::open(seat_dir, ATTACH_DIR).map_err(|_| "seat_folder")?;
     match into.write_new(".gitignore", IGNORE_ALL.as_bytes()) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -371,6 +389,152 @@ pub fn with_pictures(text: &str, paths: &[PathBuf]) -> String {
     t
 }
 
+/// Why `t` is not a long text aibd keeps (`empty`, `text_too_long`, `text_has_nul`), or `None`.
+/// A NUL is refused, never taken out: the page takes it out, so the SHA-256 the page shows is
+/// the one the seat's copy has (the B42 design r0 2.1).
+pub fn text_refused(t: &str) -> Option<&'static str> {
+    if t.is_empty() {
+        Some("empty")
+    } else if t.len() > TEXT_MAX {
+        Some("text_too_long")
+    } else if t.contains('\0') {
+        Some("text_has_nul")
+    } else {
+        None
+    }
+}
+
+/// The SHA-256 of `b` in lowercase hex.
+pub fn sha_hex(b: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(b)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
+}
+
+/// Keep the long text `text` in `dir` as `<id>.txt` (aibd's name, never a word of the text);
+/// the new id, or why not.
+pub fn put_text(dir: &Path, text: &str) -> Result<String, &'static str> {
+    if let Some(why) = text_refused(text) {
+        return Err(why);
+    }
+    crate::folders::ensure(dir).map_err(|_| "internal")?;
+    let id = crate::sessions::new_id("md_").map_err(|_| "internal")?;
+    let file = format!("{id}.{TEXT_EXT}");
+    write_new(dir, &file, text.as_bytes()).map_err(|_| "internal")?;
+    prune(dir, &file, KEEP_COUNT, KEEP_BYTES);
+    Ok(id)
+}
+
+/// The kept long text `id` in `dir`: its file name and words, only when it is still one aibd
+/// keeps (UTF-8, no NUL, at most [`TEXT_MAX`]).
+pub fn find_text(dir: &Path, id: &str) -> Option<(String, String)> {
+    if !id_ok(id) {
+        return None;
+    }
+    let file = format!("{id}.{TEXT_EXT}");
+    let words = String::from_utf8(read_plain(&dir.join(&file)).ok()?).ok()?;
+    text_refused(&words).is_none().then_some((file, words))
+}
+
+/// A long text put into a seat's [`TEXT_DIR`]: what the seat is told of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextCopy {
+    /// Its path in the seat's folder.
+    pub path: PathBuf,
+    /// Its length in characters (what the page shows as N 字).
+    pub chars: usize,
+    /// The first 16 hex of its SHA-256.
+    pub sha16: String,
+}
+
+/// What [`attach_all`] put into a seat's folder, in the order asked.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Attached {
+    /// Long texts, in [`TEXT_DIR`].
+    pub texts: Vec<TextCopy>,
+    /// Pictures, in [`ATTACH_DIR`].
+    pub pictures: Vec<PathBuf>,
+}
+
+/// Copy the kept long texts and pictures `ids` into the seat's folder: a long text into
+/// `<seat_dir>/附件/` (a new file, never through a link; the same text again is the file already
+/// there), the rest through [`attach`] into `附圖/`. Every long text is read before anything is
+/// written; an id that is neither is `not_found`.
+pub fn attach_all(media: &Path, seat_dir: &Path, ids: &[String]) -> Result<Attached, &'static str> {
+    let (mut texts, mut pictures) = (Vec::new(), Vec::new());
+    for id in ids {
+        match find_text(media, id) {
+            Some(t) => texts.push(t),
+            None => pictures.push(id.clone()),
+        }
+    }
+    let pictures = if pictures.is_empty() {
+        Vec::new()
+    } else {
+        attach(media, seat_dir, &pictures)?
+    };
+    let mut out = Attached {
+        texts: Vec::new(),
+        pictures,
+    };
+    if texts.is_empty() {
+        return Ok(out);
+    }
+    let into = AttachDir::open(seat_dir, TEXT_DIR).map_err(|_| "seat_folder")?;
+    if let Err(e) = into.write_new(".gitignore", IGNORE_ALL.as_bytes()) {
+        if e.kind() != std::io::ErrorKind::AlreadyExists {
+            return Err("seat_folder");
+        }
+    }
+    for (file, words) in texts {
+        let b = words.as_bytes();
+        if let Err(e) = into.write_new(&file, b) {
+            let same = e.kind() == std::io::ErrorKind::AlreadyExists
+                && into.read(&file).ok().as_deref() == Some(b);
+            if !same {
+                return Err("seat_folder");
+            }
+        }
+        out.texts.push(TextCopy {
+            path: into.dir.join(&file),
+            chars: words.chars().count(),
+            sha16: sha_hex(b)[..16].to_owned(),
+        });
+    }
+    Ok(out)
+}
+
+/// The text typed to a seat with what was handed to it: under the person's words, one
+/// `[附件]` line a long text (its length, SHA-256's first 16 hex, its path; never a word of
+/// it), then the pictures as [`with_pictures`] writes them.
+pub fn with_attachments(text: &str, a: &Attached) -> String {
+    if a.texts.is_empty() {
+        return with_pictures(text, &a.pictures);
+    }
+    let mut t = text.to_owned();
+    let mut gap = "\n\n";
+    for x in &a.texts {
+        t.push_str(gap);
+        t.push_str(&format!(
+            "[附件] 長文 {} 字 · sha {}\n{}",
+            x.chars,
+            x.sha16,
+            x.path.display()
+        ));
+        gap = "\n";
+    }
+    if !a.pictures.is_empty() {
+        t.push_str("\n[附圖]");
+        for p in &a.pictures {
+            t.push('\n');
+            t.push_str(&p.display().to_string());
+        }
+    }
+    t
+}
+
 /// The seat's own folder, as its row says (`None`: no such seat).
 pub async fn seat_dir(st: &AppState, seat_id: &str) -> Option<PathBuf> {
     let (store, id) = (st.store.clone(), seat_id.to_owned());
@@ -390,6 +554,22 @@ pub async fn attach_to(
     let dir = seat_dir(st, seat_id).await.ok_or("seat_folder")?;
     let (media, ids) = (media_dir(&crate::registry::data_of(st)), ids.to_vec());
     tokio::task::spawn_blocking(move || attach(&media, &dir, &ids))
+        .await
+        .unwrap_or(Err("internal"))
+}
+
+/// Copy `ids` (long texts and pictures) into the seat's folder off the async threads.
+pub async fn attach_all_to(
+    st: &AppState,
+    seat_id: &str,
+    ids: &[String],
+) -> Result<Attached, &'static str> {
+    let Some(into) = seat_dir(st, seat_id).await else {
+        return Err("seat_folder");
+    };
+    let media = media_dir(&crate::registry::data_of(st));
+    let ids = ids.to_vec();
+    tokio::task::spawn_blocking(move || attach_all(&media, &into, &ids))
         .await
         .unwrap_or(Err("internal"))
 }
@@ -473,6 +653,75 @@ pub async fn put_act(st: AppState, body: Value) -> Response {
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
             "the picture was not kept",
+        ),
+    }
+}
+
+/// `text_put` (the caller has checked it is the built-in page in this pairing). No answer, no
+/// log line and no event carries a word of the text (afb95 on the B42 design, L3).
+pub async fn text_put_act(st: AppState, body: Value) -> Response {
+    let fields_ok = body
+        .as_object()
+        .is_some_and(|o| o.keys().all(|k| matches!(k.as_str(), "type" | "text")));
+    let Some(text) = body
+        .get("text")
+        .and_then(Value::as_str)
+        .filter(|_| fields_ok)
+    else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "body must be {type, text}",
+        );
+    };
+    match text_refused(text) {
+        None => {}
+        Some("text_too_long") => {
+            return refuse(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "text_too_long",
+                "a long text is at most 2 MiB; nothing was kept",
+            )
+        }
+        Some("text_has_nul") => {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                "text_has_nul",
+                "a long text has no NUL character; nothing was kept",
+            )
+        }
+        Some(_) => {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "a long text is 1 byte to 2 MiB",
+            )
+        }
+    }
+    let (bytes, chars, lines) = (text.len(), text.chars().count(), text.lines().count());
+    let sha256 = sha_hex(text.as_bytes());
+    let dir = media_dir(&crate::registry::data_of(&st));
+    let words = text.to_owned();
+    let kept = tokio::task::spawn_blocking(move || put_text(&dir, &words))
+        .await
+        .unwrap_or(Err("internal"));
+    match kept {
+        Ok(id) => (
+            StatusCode::CREATED,
+            Json(json!({
+                "media_id": id,
+                "kind": "text",
+                "bytes": bytes,
+                "chars": chars,
+                "lines": lines,
+                "sha256": sha256,
+            })),
+        )
+            .into_response(),
+        Err(_) => refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "the long text was not kept",
         ),
     }
 }
@@ -823,5 +1072,212 @@ mod tests {
             with_pictures("看", &p),
             "看\n\n[附圖]\n/s/附圖/a.png\n/s/附圖/b.gif"
         );
+    }
+
+    const SECRET: &str = "TOKEN-長文-不該出現";
+
+    fn files_in(dir: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        v.sort();
+        v
+    }
+
+    /// LP1 LP2 LP3 (B42): a long text is kept whole under aibd's name (never a word of it),
+    /// 1 byte to 2 MiB, no NUL; a refused one leaves nothing; the folder is 0700, the file 0600.
+    #[test]
+    fn a_long_text_is_kept_whole_under_aibds_name_up_to_two_mib_without_nul() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("media");
+        let text = format!("第一行 {SECRET}\n第二行\r\n");
+        let id = put_text(&dir, &text).unwrap();
+        assert!(id_ok(&id), "{id}");
+        assert_eq!(files_in(&dir), vec![format!("{id}.txt")], "reason: name");
+        assert!(
+            files_in(&dir).iter().all(|f| !f.contains("TOKEN")),
+            "reason: words_in_name"
+        );
+        let file = dir.join(format!("{id}.txt"));
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            text,
+            "reason: changed"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let f = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(f & 0o777, 0o600, "reason: file_mode");
+            let m = std::fs::metadata(&dir).unwrap().permissions().mode();
+            assert_eq!(m & 0o777, 0o700, "reason: folder_mode");
+        }
+        assert_eq!(find_text(&dir, &id), Some((format!("{id}.txt"), text)));
+        // a picture's id is no text and a text's id is no picture
+        let (pic, _) = put(&dir, &png(4), None).unwrap();
+        assert_eq!(find_text(&dir, &pic), None, "reason: picture_as_text");
+        assert_eq!(find(&dir, &id), None, "reason: text_as_picture");
+
+        let before = files_in(&dir);
+        assert_eq!(put_text(&dir, ""), Err("empty"));
+        assert_eq!(put_text(&dir, "a\0b"), Err("text_has_nul"));
+        assert_eq!(
+            put_text(&dir, &"字".repeat(TEXT_MAX / 3 + 1)),
+            Err("text_too_long")
+        );
+        assert_eq!(files_in(&dir), before, "reason: refused_but_kept");
+        // exactly 2 MiB: kept; one byte more: not
+        let edge = "a".repeat(TEXT_MAX);
+        let eid = put_text(&dir, &edge).unwrap();
+        assert_eq!(find_text(&dir, &eid).map(|x| x.1.len()), Some(TEXT_MAX));
+        assert_eq!(
+            put_text(&dir, &"a".repeat(TEXT_MAX + 1)),
+            Err("text_too_long")
+        );
+        // a kept file that has since come to hold a NUL is not handed on
+        std::fs::write(&file, b"x\0y").unwrap();
+        assert_eq!(find_text(&dir, &id), None, "reason: nul_handed_on");
+    }
+
+    /// The long texts count with the pictures against the limits; the one just kept stays.
+    #[test]
+    fn long_texts_go_with_the_pictures_past_the_limits() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("media");
+        let a = put_text(&dir, "一").unwrap();
+        let (p, _) = put(&dir, &png(2), None).unwrap();
+        let b = put_text(&dir, "二").unwrap();
+        prune(&dir, &format!("{b}.txt"), 2, KEEP_BYTES);
+        let left = files_in(&dir);
+        assert_eq!(left.len(), 2, "reason: texts_not_counted {left:?}");
+        assert!(left.contains(&format!("{b}.txt")), "reason: just_kept_gone");
+        assert!(
+            !(left.contains(&format!("{a}.txt")) && left.contains(&format!("{p}.png"))),
+            "{left:?}"
+        );
+    }
+
+    /// LP4 LP7 (B42): a long text goes to the seat's 附件/ (git kept out), a picture to 附圖/;
+    /// never through a link, never over another file; one missing sends nothing.
+    #[test]
+    fn a_long_text_goes_to_the_seats_attachments_and_a_picture_to_its_pictures() {
+        let d = tempfile::tempdir().unwrap();
+        let media = d.path().join("media");
+        let text = format!("{SECRET}\n二\n");
+        let t = put_text(&media, &text).unwrap();
+        let (p, _) = put(&media, &png(3), None).unwrap();
+        let seat = d.path().join("seat");
+        std::fs::create_dir(&seat).unwrap();
+        let got = attach_all(&media, &seat, &[t.clone(), p.clone()]).unwrap();
+        let tpath = seat.join(TEXT_DIR).join(format!("{t}.txt"));
+        assert_eq!(
+            got,
+            Attached {
+                texts: vec![TextCopy {
+                    path: tpath.clone(),
+                    chars: text.chars().count(),
+                    sha16: sha_hex(text.as_bytes())[..16].to_owned(),
+                }],
+                pictures: vec![seat.join(ATTACH_DIR).join(format!("{p}.png"))],
+            }
+        );
+        assert_eq!(
+            std::fs::read_to_string(&tpath).unwrap(),
+            text,
+            "reason: copy_differs"
+        );
+        assert_eq!(
+            std::fs::read_to_string(seat.join(TEXT_DIR).join(".gitignore")).unwrap(),
+            IGNORE_ALL,
+            "reason: git_not_kept_out"
+        );
+        assert!(
+            !seat.join(ATTACH_DIR).join(format!("{t}.txt")).exists(),
+            "reason: text_in_pictures"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let m = std::fs::metadata(&tpath).unwrap().permissions().mode();
+            assert_eq!(m & 0o777, 0o600, "reason: copy_mode");
+        }
+        // again: the same file is fine; another file under that name is not overwritten
+        assert_eq!(
+            attach_all(&media, &seat, std::slice::from_ref(&t))
+                .unwrap()
+                .texts
+                .len(),
+            1
+        );
+        std::fs::write(&tpath, "changed").unwrap();
+        assert_eq!(
+            attach_all(&media, &seat, std::slice::from_ref(&t)),
+            Err("seat_folder")
+        );
+        assert_eq!(std::fs::read_to_string(&tpath).unwrap(), "changed");
+        // one missing: nothing copied at all
+        let fresh = d.path().join("fresh");
+        std::fs::create_dir(&fresh).unwrap();
+        let missing = "md_ffffffffffffffff".to_owned();
+        assert_eq!(
+            attach_all(&media, &fresh, &[t.clone(), missing]),
+            Err("not_found")
+        );
+        assert!(
+            files_in(&fresh).is_empty(),
+            "reason: copied_before_all_found"
+        );
+        #[cfg(unix)]
+        {
+            // the seat's 附件 a link: refused, nothing written where it points
+            let away = d.path().join("away");
+            std::fs::create_dir(&away).unwrap();
+            let linked = d.path().join("linked");
+            std::fs::create_dir(&linked).unwrap();
+            std::os::unix::fs::symlink(&away, linked.join(TEXT_DIR)).unwrap();
+            assert_eq!(
+                attach_all(&media, &linked, std::slice::from_ref(&t)),
+                Err("seat_folder")
+            );
+            assert!(files_in(&away).is_empty(), "reason: written_through");
+        }
+    }
+
+    /// LP5 (B42): the seat is told a long text's length, SHA-256's first 16 hex and path, never
+    /// a word of it; pictures alone are told as before.
+    #[test]
+    fn a_seat_is_told_a_long_texts_length_sha_and_path_never_its_words() {
+        let t = |p: &str, n: usize| TextCopy {
+            path: PathBuf::from(p),
+            chars: n,
+            sha16: "0123456789abcdef".into(),
+        };
+        let pics = vec![PathBuf::from("/s/附圖/a.png")];
+        let only = Attached {
+            texts: vec![t("/s/附件/md_1.txt", 30000), t("/s/附件/md_2.txt", 5)],
+            pictures: vec![],
+        };
+        assert_eq!(
+            with_attachments("看", &only),
+            "看\n\n[附件] 長文 30000 字 · sha 0123456789abcdef\n/s/附件/md_1.txt\n\
+             [附件] 長文 5 字 · sha 0123456789abcdef\n/s/附件/md_2.txt"
+        );
+        let both = Attached {
+            texts: vec![t("/s/附件/md_1.txt", 7)],
+            pictures: pics.clone(),
+        };
+        assert_eq!(
+            with_attachments("", &both),
+            "\n\n[附件] 長文 7 字 · sha 0123456789abcdef\n/s/附件/md_1.txt\n[附圖]\n/s/附圖/a.png"
+        );
+        let none = Attached {
+            texts: vec![],
+            pictures: pics.clone(),
+        };
+        assert_eq!(with_attachments("看", &none), with_pictures("看", &pics));
     }
 }
