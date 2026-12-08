@@ -892,7 +892,7 @@ async fn sent_before(st: &AppState, voice: Voice, send_key: &str) -> Option<Syst
 }
 
 /// The seat's own step `send_key` already sent, answered again (a second tab counting the same
-/// card after the seat is held at [`crate::seat_next_send::AUTO_LIMIT`]).
+/// card after the seat is held at [`crate::seat_next_send::limit`]).
 pub async fn next_sent_before(st: &AppState, send_key: &str) -> Option<SystemSent> {
     sent_before(st, Voice::Next, send_key).await
 }

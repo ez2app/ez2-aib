@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# NQ1–NQ23 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
+# NQ1–NQ31 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
 # reads the line now and sends it once, never a changed, busy / decide, old or person step.
 # Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
@@ -12,8 +12,8 @@ e2() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_person_one \
   -- cargo test -p aibd --locked --test seat_next_send the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_person_one; }
 e3() { python3 -I scripts/knife.py "$1" "$2" "$3" \
-  --expect-fail five_steps_in_a_row_then_the_card_waits_for_a_person \
-  -- cargo test -p aibd --locked --test seat_next_send five_steps_in_a_row_then_the_card_waits_for_a_person; }
+  --expect-fail the_limit_is_off_by_default_five_holds_the_sixth_and_a_change_is_in_force_at_once \
+  -- cargo test -p aibd --locked --test seat_next_auto_limit the_limit_is_off_by_default_five_holds_the_sixth_and_a_change_is_in_force_at_once; }
 # NQ1 the hash is not compared (a newer step than the one shown is sent)
 un '    if crate::seat_now::sha(next) != next_sha256 {' \
    '    if crate::seat_now::sha(next) != next_sha256 && false {' \
@@ -110,10 +110,48 @@ e3 crates/aibd/src/seat_now.rs \
    '        now["next_auto_held"] = json!(crate::seat_next_send::auto_held(seat_id));' \
    '        now["next_auto_held"] = json!(crate::seat_next_send::auto_held(seat_id) && false);'
 # NQ22 (L2) one more than 5 in a row
-un '        self.runs(seat) >= AUTO_LIMIT' \
-   '        self.runs(seat) > AUTO_LIMIT' \
+un '        limit != 0 && self.runs(seat) >= limit' \
+   '        limit != 0 && self.runs(seat) > limit' \
    five_in_a_row_then_held_until_a_person_types
 # NQ23 (L2) a held seat refuses a second tab of a step already sent (it should answer it again)
 e3 crates/aibd/src/seat_next_send.rs \
    '            Some(s) => Sent::Done(s),' \
    '            Some(_) => Sent::Refused("next_auto_limit"),'
+# NQ24–NQ31 (Andy 12-08 16:5x): next_auto_limit, the whole machine's, 0 = off (the default)
+# NQ24 off still holds (unit: 0 never held)
+un '        limit != 0 && self.runs(seat) >= limit' \
+   '        (limit != 0 || true) && self.runs(seat) >= limit' \
+   off_is_never_held_and_a_limit_holds_at_its_number
+# NQ25 off still holds (end to end: eight in a row with the limit off)
+e3 crates/aibd/src/seat_next_send.rs \
+   '        limit != 0 && self.runs(seat) >= limit' \
+   '        (limit != 0 || true) && self.runs(seat) >= limit'
+# NQ26 on never holds
+e3 crates/aibd/src/seat_next_send.rs \
+   '        limit != 0 && self.runs(seat) >= limit' \
+   '        limit != 0 && self.runs(seat) >= limit && false'
+# NQ27 a new value waits for a restart (the page's set is not in force at once)
+e3 crates/aibd/src/seat_next_send.rs \
+   '    set_limit(n);
+    crate::seats::side_event(' \
+   '    set_limit(limit());
+    crate::seats::side_event('
+# NQ28 a restarted aibd does not read the limit kept in its data folder
+e3 crates/aibd/src/server.rs \
+   '    crate::seat_next_send::load_limit(&cfg.data_dir);' \
+   '    let _ = crate::seat_next_send::read_limit(&cfg.data_dir);'
+# NQ29 the default is a limit, not off
+e3 crates/aibd/src/seat_next_send.rs \
+   'pub const LIMIT_DEFAULT: u32 = 0;' \
+   'pub const LIMIT_DEFAULT: u32 = 5;'
+# NQ30 a number over the largest is taken (from the page; from the file)
+e3 crates/aibd/src/seat_next_send.rs \
+   '    (n <= LIMIT_MAX).then_some(n)' \
+   '    (n <= LIMIT_MAX || true).then_some(n)'
+un '        .filter(|n| *n <= LIMIT_MAX);' \
+   '        .filter(|n| *n <= LIMIT_MAX || true);' \
+   the_limit_file_reads_a_number_or_off
+# NQ31 a pairing carried over an update moves the limit
+cr crates/aibd/src/seat_next_send.rs \
+   '    if crate::seat_input::held_as_user_page(&page).await || page.carried {' \
+   '    if crate::seat_input::held_as_user_page(&page).await || (page.carried && false) {'

@@ -404,6 +404,17 @@ async fn a_pairing_carried_over_an_update_sends_no_next_step() {
         "reason: carried_pair_sent {}",
         r.body
     );
+    // nor does it move the whole machine's next_auto_limit (Andy 12-08 16:5x)
+    let set = serde_json::json!({"type": "next_auto_set", "limit": 0}).to_string();
+    let r = d
+        .call("POST", "/api/v1/act", Some(&later), Some(&set))
+        .await;
+    assert_eq!(
+        (r.code, r.json["code"].as_str()),
+        (403, Some("page_only")),
+        "reason: carried_pair_set_the_limit {}",
+        r.body
+    );
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(got(&cwd, step), 0, "reason: carried_pair_reached_the_seat");
     d.shutdown().await;
@@ -448,116 +459,5 @@ async fn a_step_sent_during_a_turn_is_written_after_it_in_its_own_voice() {
     assert_eq!(r.code, 200, "{}", r.body);
     let _ = log_with(&cwd, 3);
     assert_eq!(got(&cwd, step), 1, "reason: queued_step_not_written_once");
-    d.shutdown().await;
-}
-
-/// One seat's line on the board as the built-in page reads it.
-async fn mine(d: &Daemon, cred: &str, seat: &str) -> serde_json::Value {
-    let r = d.call("GET", "/api/v1/now", Some(cred), None).await;
-    r.json["now"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|x| x["seat_id"] == seat)
-        .cloned()
-        .unwrap()
-}
-
-/// afb95 REVIEW-pr947 L2 (5b560 12-08): aibd sends a seat its own steps 5 times in a row with no
-/// person typing to it, then holds the 6th on the card (「已連續自動 5 次，等你按」) until a person
-/// types anything to that seat. The same step answered again (two tabs) is not counted.
-#[tokio::test(flavor = "multi_thread")]
-async fn five_steps_in_a_row_then_the_card_waits_for_a_person() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut d = Daemon::start(dir.path()).await;
-    let cwd = seat_dir(dir.path(), "autorun");
-    let (seat, _session) = d.open("safe", &cwd).await;
-    let tok = aibd::seat_token::tokens().issue(&seat).unwrap();
-    let cred = d.page(true).await;
-    for i in 1..=5 {
-        let step = format!("連續第 {i} 步:跑全套");
-        let r = d
-            .call(
-                "POST",
-                "/api/v1/act",
-                Some(&tok),
-                Some(&now("reply", &step)),
-            )
-            .await;
-        assert_eq!(r.code, 200, "{}", r.body);
-        let r = d
-            .call(
-                "POST",
-                "/api/v1/act",
-                Some(&cred),
-                Some(&send(&seat, &sha(&step))),
-            )
-            .await;
-        assert_eq!(r.code, 200, "reason: step_{i}_not_sent {}", r.body);
-        assert_eq!(r.json["again"], false, "{}", r.body);
-        // a second tab counting the same card: the first message again, not one more in the row
-        let r = d
-            .call(
-                "POST",
-                "/api/v1/act",
-                Some(&cred),
-                Some(&send(&seat, &sha(&step))),
-            )
-            .await;
-        assert_eq!(
-            (r.code, r.json["again"].as_bool()),
-            (200, Some(true)),
-            "reason: second_tab_step_{i} {}",
-            r.body
-        );
-    }
-    let held = "連續第 6 步:跑全套";
-    let r = d
-        .call("POST", "/api/v1/act", Some(&tok), Some(&now("reply", held)))
-        .await;
-    assert_eq!(r.code, 200, "{}", r.body);
-    assert_eq!(
-        mine(&d, &cred, &seat).await["now"]["next_auto_held"],
-        true,
-        "reason: board_not_held"
-    );
-    let r = d
-        .call(
-            "POST",
-            "/api/v1/act",
-            Some(&cred),
-            Some(&send(&seat, &sha(held))),
-        )
-        .await;
-    assert_eq!(
-        (r.code, r.json["code"].as_str()),
-        (409, Some("next_auto_limit")),
-        "reason: sixth_in_a_row_sent {}",
-        r.body
-    );
-    assert!(
-        r.body.contains("已連續自動 5 次，等你按"),
-        "reason: card_words {}",
-        r.body
-    );
-    assert_eq!(got(&cwd, held), 0, "reason: sixth_reached_the_seat");
-    // a person types anything to that seat: it counts from 0 again
-    let r = d.act(Some(&cred), &seat, "好").await;
-    assert_eq!(r.code, 200, "{}", r.body);
-    assert_eq!(
-        mine(&d, &cred, &seat).await["now"]["next_auto_held"],
-        false,
-        "reason: person_did_not_free_it"
-    );
-    let r = d
-        .call(
-            "POST",
-            "/api/v1/act",
-            Some(&cred),
-            Some(&send(&seat, &sha(held))),
-        )
-        .await;
-    assert_eq!(r.code, 200, "reason: not_sent_after_the_person {}", r.body);
-    assert_eq!(r.json["again"], false, "{}", r.body);
     d.shutdown().await;
 }
