@@ -31,7 +31,7 @@ kf ws.js "    if (its.some((x) => /^image\//.test(x.type))) return '';" ''
 # D11 拖曳中型別不明也判不收(Safari 這類不給型別的,圖拖不進輸入框;aeb5c M1)
 kf ws.js "    if (!fs1 && (!its.length || its.some((x) => x.type === ''))) return '';" ''
 # D12 收下圖片後不拿掉拖檔紅字(aeb5c REVIEW-dropguard-7014aad3b6 N)
-kf ws.js 'if (f) { e.preventDefault(); dropHintOff(); annOpen(f, false); return; }' 'if (f) { e.preventDefault(); annOpen(f, false); return; }'
+kf ws.js 'if (fs.length) { e.preventDefault(); dropHintOff(); attAdd(fs); return; }' 'if (fs.length) { e.preventDefault(); attAdd(fs); return; }'  # 合 #964 後圖走 attAdd(aeb5c)
 # D13 拿掉紅字不看是不是拖檔講的那句(別的提示也被清掉)
 kf ws.js '  function dropHintOff() { const on = !!S.dropHint && S.hint === S.dropHint;' '  function dropHintOff() { const on = true;'
 # D14 拖檔講的話沒記下來(收下後紅字清不掉)

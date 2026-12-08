@@ -763,7 +763,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/new ClipboardItem\(\{ 'image\/png': p \}\)/.test(seg) && /複製沒成功,改按存成 webp/.test(seg), 'reason: clipboard_png');
   ok(/act\('media_webp', \{ media_id: p\.media_id \}\)/.test(seg) && /g\.download_name/.test(seg), 'reason: webp_via_aibd');
   // 附圖給席(a9136 ba9112bd7):只走 seat_input 的 media,1–4 張;成功才清附件
-  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /CT\.att\.map\(\(a\) => a\.id\)\.concat\(tids\);/.test(ws) && /ATT_MAX = 4;/.test(ws) && /if \(media\.length\) \{ CT\.att = \[\];/.test(ws), 'reason: attach_media_rules');
+  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /const sent = CT\.att\.slice\(\), sentT = CT\.txt\.slice\(\), media = sent\.map\(\(a\) => a\.id\)\.concat\(tids\);/.test(ws) && /ATT_MAX = 4;/.test(ws), 'reason: attach_media_rules'); // 送成功只清這次送出的:att_send_keeps_late_paste
   ok((ws.match(/\bmedia\b(?=[,} ])/g) || []).length > 0 && !/act\('(thread_send|message_send)'[^)]*media/.test(ws), 'reason: media_on_unsupported_act');
   ok(/\.anndlg\{position:fixed/.test(css) && /\.fvq\{[^}]*background:#0c0c10/.test(css), 'reason: chat_tools_css');
 }
@@ -7262,7 +7262,7 @@ const shortcutChecks = (async () => {
   // aeb5c M1:加圖也算圖 + 長文合計;送出超過 4 個整封擋、不截;成功才清長文
   ok(ws.includes('if (ANN.slot == null && CT.att.length + CT.txt.length >= ATT_MAX) {'), 'reason: b42_image_counts_text');
   ok(SS.includes("if (CT.att.length + CT.txt.length > ATT_MAX) throw new Error('附件超過 4 個(圖和長文合計),整封沒送;先拿掉幾個');") && !/concat\(tids\)\.slice/.test(SS), 'reason: b42_over_four_blocked');
-  ok(SS.includes('if (media.length) { CT.att = []; CT.txt = []; CT.txtOpen = -1; }'), 'reason: b42_send_clears_text');
+  ok(SS.includes('CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1;'), 'reason: b42_send_clears_text'); // aeb5c #964 合入:只清這次送出的長文(送出途中再貼的留著)
   ok(/\.atxp\{[^}]*overflow:auto/.test(read('apps/web/dist/ws.css')) && ws.includes("'.db', '.atxp']"), 'reason: b42_css');
 }
 // 全頁拖檔防護(aeb5c REVIEW-b42 N、REVIEW-dropguard-41798958e6 N1–N3;9ad07 12-07):共用 dropguard.js,每一頁都載;只有能放的地方顯示可放;提示寫原因
@@ -7324,8 +7324,8 @@ const shortcutChecks = (async () => {
     const sayD = (m) => { hx.S.hint = m; hx.S.hintKind = 'err'; hx.S.dropHint = hx.S.hint; };
     sayD('這裡不能放檔案;要附圖請拖到對話的輸入框'); hx.dropHintOff(); ok(hx.S.hint === '' && hx.S.hintKind === '' && hx.S.dropHint === '' && hx.drawn === 1, 'reason: drophint_cleared_on_take');
     sayD('這種檔不能放這裡'); hx.S.hint = '送出失敗'; hx.dropHintOff(); ok(hx.S.hint === '送出失敗' && hx.drawn === 1 && hx.S.dropHint === '', 'reason: drophint_other_hint_kept');
-    const dz = ws.slice(ws.indexOf("  el.addEventListener('drop', (e) => {\n    if (e.target.id !== 'inp'"), b);
-    ok(/if \(f\) \{ e\.preventDefault\(\); dropHintOff\(\); annOpen\(f, false\)/.test(dz) && /e\.preventDefault\(\); S\.drafts\[S\.mode\] = e\.target\.value; dropHintOff\(\);/.test(dz), 'reason: drophint_off_on_image_and_text'); }
+    const dz = ws.slice(ws.indexOf("  el.addEventListener('drop', (e) => {\n    if (!attBox(e.target)"), b);
+    ok(/if \(fs\.length\) \{ e\.preventDefault\(\); dropHintOff\(\); attAdd\(/.test(dz) && /e\.preventDefault\(\); S\.drafts\[S\.mode\] = e\.target\.value; dropHintOff\(\);/.test(dz), 'reason: drophint_off_on_image_and_text'); }
 }
 // 長對話(9ad07 12-07,39ac5 RCPT-longthread):對話窗只畫最近 TL_CAP 列,捲到頂再補;往上看時新訊息進來開頭不動
 {
@@ -7606,4 +7606,87 @@ const shortcutChecks = (async () => {
   { let n = 0; const fs2 = Array.from({ length: 450 }, (_, i) => () => { n++; return '<p>' + i + '</p>'; }); box.S.tlWin = {}; const h = box.tlCap('seat:lazy', fs2); ok(n === 200 && h.includes('<p>449</p>') && !h.includes('<p>249</p>'), 'reason: tlcap_builds_drawn_only ' + n); }
 }
 
+// aeb5c 12-08 SPEC-paste-image-thumbs-5b560-1208(Andy「截圖貼回對話框，要能有縮圖在對話框上方」):
+// 四個訊息框(單席 / 舊席寄信 / 共同對話 / 樹項目)貼上、拖入圖 ⇒ attAdd 成縮圖(不先跳標註大窗);只收四種、≤ 12 MB、≤ 4 張;送出前 attBlock 擋
+{
+  // 每個送出鈕前面那個 textarea 都是 #inp(attBox 只認 #inp)且沒 disabled;縮圖列(chatTools())緊貼在框上方由上面 chat_tools_row_missing 守
+  for (const k of ['seat', 'legacy', 'shared', 'node']) {
+    const at = ws.indexOf('data-send="' + k + '"'), ta = ws.lastIndexOf('<textarea', at), tag = ws.slice(ta, ws.indexOf('>', ta));
+    ok(at > 0 && ta > 0 && at - ta < 600 && /\bid="inp"/.test(tag) && !/\bdisabled\b/.test(tag), 'reason: att_box_not_inp ' + k);
+  }
+  // 貼上 / 拖入那兩支(真的掛在 el 上的那段)只走 attAdd、不走 annOpen
+  const a = ws.indexOf('  // 貼上 / 拖入圖 ⇒ 縮圖(attAdd)'), b = ws.indexOf('  // 拖檔防護在共用的 dropguard.js', a); // B42 長文那段在同兩支裡:圖先走 attAdd 並 return
+  ok(a > 0 && b > a, 'reason: att_listener_block_missing');
+  const H = {}, added = [], px = vm.createContext({ el: { addEventListener: (t, f) => { (H[t] = H[t] || []).push(f); } }, attAdd: (fs) => { added.push(fs.length); },
+    annOpen: () => { added.push('ann'); }, pasteBig: () => false, txtOk: () => false, sendKindOf: () => 'seat', S: { drafts: {} }, dropHintOff: () => {}, TXT_FILE: /^$/, PASTE_MAX: 1, CT: {}, txtAdd: () => true, render: () => {} });
+  vm.runInContext(ws.slice(ws.indexOf('  const attBox = '), ws.indexOf('  function attLoad(')) + ws.slice(a, b), px);
+  const img = (t) => ({ kind: 'file', type: t || 'image/png', getAsFile: () => ({ type: t || 'image/png', size: 9 }) });
+  const fire = (type, target, items) => { let prevented = false; const e = { target, preventDefault: () => { prevented = true; } };
+    if (type === 'paste') e.clipboardData = { items, getData: () => '' }; else e.dataTransfer = { items, files: items.filter((x) => x.kind === 'file').map((x) => x.getAsFile()) };
+    for (const f of H[type] || []) f(e); return prevented; };
+  const box = (o) => Object.assign({ id: 'inp', tagName: 'TEXTAREA', disabled: false }, o);
+  for (const type of ['paste', 'drop']) {
+    added.length = 0;
+    ok(fire(type, box(), [img(), img('image/jpeg')]) && added.join() === '2', 'reason: att_' + type + '_not_to_thumbs ' + added.join());
+    added.length = 0; ok(!fire(type, box({ disabled: true }), [img()]) && !added.length, 'reason: att_' + type + '_on_disabled_box');
+    added.length = 0; ok(!fire(type, box({ id: 'x', className: 'fvnew-inp' }), [img()]) && !added.length, 'reason: att_' + type + '_on_other_box');
+    added.length = 0; ok(!fire(type, box(), [{ kind: 'string', type: 'text/plain' }]) && !added.length, 'reason: att_' + type + '_eats_text');
+  }
+  ok(!/annOpen/.test(ws.slice(a, b)), 'reason: att_paste_still_opens_annotate');
+  // 送出:先問 attBlock(整封不送、字和縮圖都留),才把「送出中」打開
+  const ds = ws.slice(ws.indexOf('  async function doSend(kind, code) {'), ws.indexOf('  function setMode(m)'));
+  const g = ds.indexOf('{ const why = attBlock(kind); if (why) { CT.note = why; return render(); } }');
+  ok(g > 0 && g < ds.indexOf('S.sending = true;'), 'reason: att_send_not_gated');
+  // 縮圖列:縮圖點開放大、✎ 標註、× 拿掉;64×64
+  ok(ws.includes('data-attbig="${k}" title="點開放大"') && ws.includes('class="atann" data-attedit="${k}"') && ws.includes('class="atx" data-attx="${k}"'), 'reason: att_row_buttons');
+  ok(read('apps/web/dist/ws.css').includes('.atimg{width:64px;height:64px;'), 'reason: att_thumb_not_64');
+  ok(ws.includes("const atb = x.closest('[data-attbig]'); if (atb) return attBig(Number(atb.dataset.attbig));"), 'reason: att_big_not_wired');
+  // attAdd / attBlock 真跑(假的 FileReader / Image / canvas)
+  const c0 = ws.indexOf('  const ATT_OK = '), c1 = ws.indexOf('  function attBig(');
+  const mk = (acts) => {
+    const X = { CT: { att: [], txt: [], note: '' }, calls: [], renders: 0, n: 0 };
+    X.cx = vm.createContext({ S: X.S = { mode: 'seat_a' }, CT: X.CT, ATT_MAX: Number(/ ATT_MAX = (\d+);/.exec(ws)[1]), render: () => { X.renders++; }, ctHas: (t) => acts.includes(t), errText: (e) => 'ERR:' + ((e && (e.code || e.message)) || ''),
+      act: async (t, body) => { X.calls.push([t, body]); if (X.fail) throw Object.assign(new Error('x'), { code: X.fail === true ? 'media_full' : X.fail }); return { media_id: 'md_' + (++X.n) }; },
+      annB64: () => 'QUJD', Promise, Error,
+      FileReader: class { readAsDataURL(f) { this.result = 'data:' + f.type + ';base64,QUJD'; Promise.resolve().then(() => (f.broken ? this.onerror() : this.onload())); } },
+      Image: class { set src(v) { this._s = v; this.naturalWidth = 400; this.naturalHeight = 200; Promise.resolve().then(() => this.onload()); } get src() { return this._s; } },
+      document: { createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => 'data:image/png;base64,QUJD' }) } });
+    vm.runInContext(ws.slice(c0, c1) + 'this.attAdd = attAdd; this.attBlock = attBlock;', X.cx);
+    return X;
+  };
+  const F = (type, size) => ({ type: type || 'image/png', size: size || 100 });
+  lateChecks.push((async () => {
+    let X = mk(['media_put', 'seat_input']);
+    ok(await X.cx.attAdd([F(), F('image/webp')]) === true && X.CT.att.length === 2 && X.CT.att.every((x) => x.id && x.thumb && x.full && !x.busy && !('f' in x)) && X.calls.filter((c) => c[0] === 'media_put').length === 2 && X.CT.note === '', 'reason: att_add_two ' + JSON.stringify(X.CT));
+    ok(X.cx.attBlock('seat') === '', 'reason: att_block_seat_ready');
+    // 18992 #964 M1:沒標註的圖送原檔 bytes + mime(不轉 PNG;aibd 看 bytes 驗類型)
+    ok(JSON.stringify(X.calls.map((c) => c[1])) === JSON.stringify([{ data_base64: 'QUJD', mime: 'image/png' }, { data_base64: 'QUJD', mime: 'image/webp' }]) && X.CT.att[0].full === 'data:image/png;base64,QUJD', 'reason: att_sends_original_bytes ' + JSON.stringify(X.calls));
+    X.S.cinbAns = { seat: 'seat_a' }; ok(/回信這條路還不帶圖/.test(X.cx.attBlock('seat')), 'reason: att_block_cinb_answer'); X.S.cinbAns = { seat: 'seat_b' }; ok(X.cx.attBlock('seat') === '', 'reason: att_block_cinb_other_seat'); X.S.cinbAns = null;
+    for (const k of ['shared', 'node', 'legacy']) ok(/只能在單席對話送/.test(X.cx.attBlock(k)), 'reason: att_block_not_seat ' + k);
+    X = mk(['media_put']); await X.cx.attAdd([F('image/bmp'), F('image/svg+xml')]); ok(X.CT.att.length === 0 && X.CT.note === '只收 png / jpg / webp / gif' && !X.calls.length, 'reason: att_type_whitelist ' + X.CT.note);
+    X = mk(['media_put']); await X.cx.attAdd([F('image/png', 12 * 1024 * 1024 + 1), F('image/gif', 12 * 1024 * 1024)]); ok(X.CT.att.length === 1 && /超過 12 MB/.test(X.CT.note), 'reason: att_size_12mb ' + X.CT.att.length);
+    X = mk(['media_put']); await X.cx.attAdd([F(), F(), F(), F(), F()]); ok(X.CT.att.length === 4 && /最多 4 個/.test(X.CT.note), 'reason: att_max_4 ' + X.CT.att.length);
+    await X.cx.attAdd([F()]); ok(X.CT.att.length === 4 && X.calls.length === 4, 'reason: att_max_4_again');
+    // 長文附件(B42)跟圖合計 4 個:已有 3 份長文 ⇒ 兩張圖只收一張
+    X = mk(['media_put']); X.CT.txt.push({}, {}, {}); await X.cx.attAdd([F(), F()]); ok(X.CT.att.length === 1 && /圖和長文合計/.test(X.CT.note), 'reason: att_max_counts_text ' + X.CT.att.length);
+    X = mk(['seat_input']); await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && X.CT.att[0].thumb && !X.CT.att[0].id && /沒有 media_put/.test(X.CT.note) && !X.calls.length, 'reason: att_without_media_put ' + X.CT.note);
+    ok(/還收不了圖/.test(X.cx.attBlock('seat')), 'reason: att_block_no_media_put');
+    X = mk(['media_put']); X.fail = true; await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && !X.CT.att[0].id && /存圖失敗:ERR:media_full/.test(X.CT.note) && /沒存進 AIB/.test(X.cx.attBlock('seat')), 'reason: att_put_fails_kept ' + X.CT.note);
+    for (const [code, want] of [['too_large', '圖太大(超過 12 MB),沒存進 AIB'], ['type_mismatch', '這個檔不是 png / jpg / webp / gif 圖,沒存進 AIB'], ['not_a_picture', '這個檔不是 png / jpg / webp / gif 圖,沒存進 AIB']]) {
+      X = mk(['media_put']); X.fail = code; await X.cx.attAdd([F()]); ok(X.CT.note === want && X.CT.att.length === 1 && !X.CT.att[0].id, 'reason: att_err_' + code + ' ' + X.CT.note);
+    }
+    ok(ws.includes("annSay(attErr(e, true), true)") && /drawn \? '標註後的圖超過 12 MB/.test(ws), 'reason: att_err_annotated_too_large');
+    X = mk(['media_put']); const p = X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && X.CT.att[0].busy && /還在存/.test(X.cx.attBlock('seat')), 'reason: att_block_busy'); await p;
+    X = mk(['media_put']); await X.cx.attAdd([F('image/jpeg')]); ok(X.CT.att.length === 1 && X.CT.att[0].id && X.CT.note === '', 'reason: att_jpeg_taken ' + X.CT.note);
+    { // afb95 #964 L1:送出途中再貼的圖不在這次 media 裡,送成功後要留著
+      const s0 = ws.indexOf('  async function sendSeat(seatId, text) {'), s1 = ws.indexOf('\n  }\n', s0) + 4;
+      // 長文(B42)也一樣:這次送出的那份清掉,送出途中再貼的那份留著
+      const late = { id: 'md_late', thumb: 't' }, lateT = { text: 'late', id: '' }, CTs = { att: [{ id: 'md_1' }, { id: 'md_2' }], txt: [{ text: 'a', id: 'md_t' }], txtOpen: 0, note: 'x' }, got = [];
+      const sx = vm.createContext({ CT: CTs, S: { wait: {}, said: {} }, ATT_MAX: 4, txtPut: async () => CTs.txt.map((x) => x.id), errText: String, waitMark: () => {}, render: () => {}, act: async (t, b) => { got.push(b); CTs.att.push(late); CTs.txt.push(lateT); return { __status: 200 }; } });
+      vm.runInContext(ws.slice(s0, s1) + 'this.sendSeat = sendSeat;', sx);
+      ok(await sx.sendSeat('seat_a', 'hi') === '已送出' && got[0].media.join() === 'md_1,md_2,md_t' && CTs.att.length === 1 && CTs.att[0] === late && CTs.txt.length === 1 && CTs.txt[0] === lateT && CTs.note === '', 'reason: att_send_keeps_late_paste ' + JSON.stringify(CTs));
+    }
+    X = mk(['media_put']); await X.cx.attAdd([Object.assign(F(), { broken: true })]); ok(X.CT.att.length === 0 && /讀不了/.test(X.CT.note), 'reason: att_unreadable_dropped ' + X.CT.note);
+  })());
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
