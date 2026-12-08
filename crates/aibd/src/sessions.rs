@@ -2541,7 +2541,10 @@ impl Sessions {
             stop = stop.status.as_str(), survivors = stop.survivors.len(),
             candidates = stop.candidates.count, orphan_extra = stop.candidates.orphan_extra,
             unreadable = ?stop.candidates.unreadable,
-            other_coalition = ?stop.candidates.other_coalition, "session stop");
+            other_coalition = ?stop.candidates.other_coalition,
+            // which pids each signal went to (18992 12-08: the swap incident
+            // could only be inferred, the targets were never written down)
+            signals = ?stop.signals, "session stop");
         if stop.releases_slot() {
             let old = g.live.len();
             if let Some(e) = g.live.remove(id) {

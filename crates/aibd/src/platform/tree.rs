@@ -1246,10 +1246,19 @@ impl TreeHandle {
                     continue;
                 }
                 if let Some(parent) = p.parent() {
-                    if let Some(&pstart) = self.known.get(&parent.as_u32()) {
-                        // A child cannot be older than its recorded parent;
-                        // an older one means the parent pid was reused.
-                        if p.start_time() >= pstart {
+                    let ppid = parent.as_u32();
+                    if let Some(&pstart) = self.known.get(&ppid) {
+                        // A child cannot be older than its recorded parent.
+                        // That alone never catches a reused parent pid (the
+                        // new owner and its children are always newer), so
+                        // the parent must also be, in this same read, the
+                        // process recorded: 39ac5's stop SIGTERMed Andy's own
+                        // swap script, a child of a zsh that held a pid the
+                        // seat's tree (45362 entries) had once recorded
+                        // (READ-swap-kill-tree-18992-1208). A dead entry is
+                        // never anyone's parent.
+                        let parent_ours = running(sys, ppid, pstart) && self.unique_ok(ppid);
+                        if p.start_time() >= pstart && parent_ours {
                             self.known.insert(pid, p.start_time());
                             self.note_unique(pid);
                             added = true;
