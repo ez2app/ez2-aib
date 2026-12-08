@@ -87,7 +87,7 @@ k 'else if (ntLockGet(m.seat, m.next, m.at)) m.res' 'else if (ntLockGet(m.seat, 
 # NX38 /now 說已連續自動到上限(next_auto_held)也倒數
 k "if (n && n.next_auto_held === true && ntNextOf(n.next) === t) {" "if (false) {"
 # NX39 倒數中到了上限照送
-k "    else if (n.next_auto_held === true) m.res = 'held';" ""
+k "    else if (n.next_auto_held === true) ntHeld(m);" ""
 # NX40 aibd 回 next_auto_limit 也放開鎖(下一張卡又倒數)
 k "next_auto_limit: 'held', " ""
 # NX41 卡上沒有「已連續自動 5 次,等你按」
@@ -134,7 +134,7 @@ k '(m.res === '\''held'\'' || m.res === '\''person'\'')' '(m.res === '\''held'\'
 # NX61 留著的卡擋住其他卡倒數
 k 'const ntCur = () => NT.items.find((x) => !ntStay(x));' 'const ntCur = () => NT.items[0];'
 # NX62 人打字給那一席了卡還留著
-k 'for (const x of NT.items.filter(ntStay)) if (ntStayGone(x)) ntDrop(x);' ''
+k 'for (const x of NT.items.filter(ntStay)) if (!ntHeldOff(x) && ntStayGone(x)) ntDrop(x);' ''
 # NX63 那一席又忙了卡還留著
 k 'n && (n.state === '\''busy'\'' || ntNextOf(n.next) !== m.next)' 'n && (ntNextOf(n.next) !== m.next)'
 # NX64 下一步換了卡還留著
@@ -159,3 +159,13 @@ kc '.nnext.held b,.nnext.person b{flex:1 1 100%}' '.nnext.held b,.nnext.person b
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nstnext-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-nstnext-39ac5: 全咬"
+# NX70 改了 / 關掉上限,停在到上限的卡不回倒數(18992 #959 L1)
+k 'for (const x of NT.items.filter(ntStay)) if (!ntHeldOff(x) && ntStayGone(x)) ntDrop(x);' 'for (const x of NT.items.filter(ntStay)) if (ntStayGone(x)) ntDrop(x);'
+# NX71 /now 沒寫 next_auto_held(舊 aibd、剛被 409 擋)也當成解除(先紅在 nt_stay_409_left:409 後 /now 還沒這欄)
+k 'n.next_auto_held !== false ||' 'n.next_auto_held === true ||'
+# NX72 回倒數沒清 409 留下的鎖 ⇒ 倒數完只說送了、沒送
+k "    ntLockSet(m, ''); m.res = ''; m.hn = null;" "    m.res = ''; m.hn = null;"
+# NX73 卡上的次數讀現在的設定(改成 10 就寫 10 次)
+k 'who, m.hn);' "who, typeof naLimit === 'function' ? naLimit() : null);"
+# NX74 卡停下時沒記住那一刻的上限
+k "m.hn = typeof naLimit === 'function' ? naLimit() : null; };" "m.hn = null; };"
