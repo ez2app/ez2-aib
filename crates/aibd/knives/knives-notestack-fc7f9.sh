@@ -13,7 +13,7 @@ kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
 # NS1 不是只有最舊那則在倒數(全部一起扣)
 k 'm.left -= dt; ntBar(m);' 'NT.items.forEach((x) => { x.left -= dt; }); ntBar(m);'
 # NS2 最新的先走
-k 'const m = NT.items[0]; if (!m) return;' 'const m = NT.items[NT.items.length - 1]; if (!m) return;'
+k 'const ntCur = () => NT.items.find((x) => !ntStay(x));' 'const ntCur = () => NT.items.slice().reverse().find((x) => !ntStay(x));'
 # NS3 要本人決定的也進堆
 k 'b.st !== '\''busy'\'' && b.st !== '\''decide'\''' 'b.st !== '\''busy'\'''
 # NS4 確認卡出現不讓位
@@ -23,7 +23,7 @@ k 'const NT_MAX = 3;' 'const NT_MAX = 9;'
 # NS6 補位插到最舊那頭
 k 'ntSortIn(NT.items, NT.wait.shift());' 'NT.items.unshift(NT.wait.shift());'
 # NS7 背景分頁照倒數(下一步自動送的卡除外,39ac5 12-08)
-k 'if (yields || (document.hidden && !ntLive(NT.items[0])) ||' 'if (yields ||'
+k 'if (yields || (document.hidden && !ntLive(cur)) ||' 'if (yields ||'
 # NS8 滑鼠停著照倒數
 k '(b && (b.matches('\'':hover'\'') ||' '(b && (false ||'
 # NS9 睡醒一口氣扣掉
@@ -53,7 +53,7 @@ k 'if (L) ntVersion(L.v, L.sum, true); return; }' 'return; }'
 # NS21 不是通知區(讀螢幕聽不到)
 k 'b.setAttribute('\''aria-live'\'', '\''polite'\'');' ''
 # NS22 每則都有倒數條
-k 'm !== NT.items[0] || still;' 'still;'
+k 'm !== ntCur() || still;' 'still;'
 # NS23 手機還在下面
 kc '@media (max-width:700px){.nst{top:12px;bottom:auto;' '@media (max-width:700px){.nst{'
 # NS24 讓位時還看得到
