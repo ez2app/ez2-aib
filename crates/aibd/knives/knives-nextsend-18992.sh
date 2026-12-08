@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# NQ1–NQ15 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
+# NQ1–NQ16 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
 # reads the line now and sends it once, never a changed, busy / decide, old or person step.
 # Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
@@ -75,3 +75,14 @@ e2 crates/aibd/src/seat_next_send.rs \
 e2 crates/aibd/src/seat_now.rs \
    '        now["next_person"] = json!(crate::seat_next_send::needs_person(t));' \
    '        now["next_person"] = json!(crate::seat_next_send::needs_person(t) && false);'
+# NQ16 (aeb5c REVIEW-pr947 L1, its K3): a step queued during a turn is redelivered in its own voice
+rq() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail a_step_sent_during_a_turn_is_written_after_it_in_its_own_voice \
+  -- cargo test -p aibd --locked --test seat_next_send a_step_sent_during_a_turn_is_written_after_it_in_its_own_voice; }
+# NQ16 the queued step is written in the 自動推進's voice
+rq crates/aibd/src/seat_send.rs \
+   '            next_line(&text)' \
+   '            system_line(&text)'
+# (aeb5c K4, `|| by_next` taken out of redeliver's judge, is not a knife here: for a safe / work seat
+#  the seat-letter rule with no sender mode answers the same as the origin seat's rule; they differ only
+#  for a dgrs seat with the machine's dgrs switch on — a test of its own process, not in this file)

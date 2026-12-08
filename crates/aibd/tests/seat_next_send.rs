@@ -408,3 +408,45 @@ async fn a_pairing_carried_over_an_update_sends_no_next_step() {
     assert_eq!(got(&cwd, step), 0, "reason: carried_pair_reached_the_seat");
     d.shutdown().await;
 }
+
+/// aeb5c REVIEW-pr947 L1: a step sent while the seat is in a turn is queued, and written after
+/// the turn in the next step's own voice (redeliver), never the 自動推進's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_sent_during_a_turn_is_written_after_it_in_its_own_voice() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let cwd = seat_dir(dir.path(), "inturn");
+    let (seat, _session) = d.open("safe", &cwd).await;
+    let tok = aibd::seat_token::tokens().issue(&seat).unwrap();
+    let cred = d.page(true).await;
+    // the person starts a turn that does not end yet (the fake prints no result for `hold`)
+    let r = d.act(Some(&cred), &seat, "hold").await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(log_with(&cwd, 1).len(), 1);
+    let step = "回合中送的下一步";
+    let r = d
+        .call("POST", "/api/v1/act", Some(&tok), Some(&now("reply", step)))
+        .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&cred),
+            Some(&send(&seat, &sha(step))),
+        )
+        .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        r.json["state"], "queued",
+        "reason: written_in_a_turn {}",
+        r.body
+    );
+    assert_eq!(got(&cwd, step), 0, "reason: written_in_a_turn");
+    // the result of this text ends the turn; the queued step is written after it
+    let r = d.act(Some(&cred), &seat, "go").await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let _ = log_with(&cwd, 3);
+    assert_eq!(got(&cwd, step), 1, "reason: queued_step_not_written_once");
+    d.shutdown().await;
+}
