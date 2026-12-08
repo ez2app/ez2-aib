@@ -147,6 +147,16 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::net_card_web::ALLOW_REVOKE,
     crate::seat_rank::SET,
     crate::seat_rank::SHOW,
+    crate::chat_keep::HISTORY_LIST,
+    crate::chat_keep::HISTORY_DELETE,
+    crate::chat_keep::FAV_ADD,
+    crate::chat_keep::FAV_LIST,
+    crate::chat_keep::FAV_TAG,
+    crate::chat_keep::FAV_DELETE,
+    crate::chat_keep::FAV_EDIT,
+    crate::chat_keep::FAV_MOVE,
+    crate::chat_keep::FAV_CATS_GET,
+    crate::chat_keep::FAV_CATS_SET,
     crate::brain_note::LIST,
     crate::brain_note::DELETE,
     crate::perm_tpl::LIST,
@@ -759,6 +769,44 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::messages::DONE) => return crate::messages::done(st, page, body).await,
         // N-workspace: the seat window's stop button
         Some(STOP) => return session_stop(st, page, body).await,
+        // 5b560 12-09 「收藏只要升級或重開就不見」(IFACE-chat-tools-aibd-a9136-1121 rows 14–20):
+        // sent history and favourites kept in a file; the built-in page in this pairing only
+        Some(
+            crate::chat_keep::HISTORY_LIST
+            | crate::chat_keep::HISTORY_DELETE
+            | crate::chat_keep::FAV_ADD
+            | crate::chat_keep::FAV_LIST
+            | crate::chat_keep::FAV_TAG
+            | crate::chat_keep::FAV_DELETE
+            | crate::chat_keep::FAV_EDIT
+            | crate::chat_keep::FAV_MOVE
+            | crate::chat_keep::FAV_CATS_GET
+            | crate::chat_keep::FAV_CATS_SET,
+        ) => {
+            let keep_from_user_page = held_as_user_page(&page).await;
+            if keep_from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "sent history and favourites are read and kept from the built-in page in this pairing only",
+                );
+            }
+            let dir = st.contacts.folder().to_path_buf();
+            let act = kind.clone().unwrap_or_default();
+            return match tokio::task::spawn_blocking(move || {
+                crate::chat_keep::act(&dir, &act, &body)
+            })
+            .await
+            {
+                Ok(Ok(v)) => Json(v).into_response(),
+                Ok(Err(crate::chat_keep::Refused(code, word, why))) => refuse(
+                    StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    word,
+                    why,
+                ),
+                Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
+            };
+        }
         // 無終端機第 2 段 (3e53b M1): the page's 「結束 AIB」; AIB's own page only
         Some(crate::quit::KIND) => {
             return crate::quit::act(&page, held_as_user_page(&page).await);
@@ -1997,6 +2045,12 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "delivery": if late { "pending" } else { "written" },
         }),
     };
+    // the built-in page's send goes in its sent history (IFACE row 14: aibd keeps it, the page
+    // adds none); a user folder page's or a carried pairing's does not
+    if !page.carried && !held_as_user_page(&page).await {
+        let (dir, t) = (st.contacts.folder().to_path_buf(), text.to_owned());
+        let _ = tokio::task::spawn_blocking(move || crate::chat_keep::history_add(&dir, &t)).await;
+    }
     let store = st.store.clone();
     // written already: a journal that fails is said, the text is not resent (§6)
     let journaled = matches!(
