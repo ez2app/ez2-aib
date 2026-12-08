@@ -2164,14 +2164,17 @@
     S.brandRun = 1; step(); return true;
   }
   const brandBack = () => { if (!document.hidden && S.brandAt && Date.now() - S.brandAt >= BRAND_T.again) brandPlay(); };
+  // 「重新載入」也放在左上 AIB 旁(Andy r5 沒注意到頁頂橫幅;5b560 12-09「要醒目,例如放在左上」)
+  const RELOAD_W = { 'zh-TW': ['↻ 重新載入', 'AIB 換了新版,這一頁還是舊的畫面程式'], en: ['↻ Reload', 'AIB was updated; this page still runs the old screen code'], ja: ['↻ 再読み込み', 'AIB が更新されました。このページは古い画面のままです'], ko: ['↻ 새로고침', 'AIB가 업데이트되었습니다. 이 페이지는 아직 이전 화면입니다'] };
+  const brandReload = () => { if (!S.newVer) return ''; const W = RELOAD_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || RELOAD_W['zh-TW']; return `<button type="button" class="k g brel" data-reload="1" title="${esc(W[1])}">${esc(W[0])}</button>`; };
   function brandHtml() {
     const v = S.version && typeof S.version.version === 'string' && /^[0-9A-Za-z.+_-]{1,40}$/.test(S.version.version) ? S.version.version : '';
     const say = v ? (VER_NOW[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_NOW['zh-TW']) + v : '';
     const pre = verPre();
     const on = S.brandText != null; // 重畫整頁時動畫停在同一格
     const n = typeof updNew === 'function' ? updNew() : null; // 有新版:光圈 + 標記,版本提示換成升級卡
-    if (n) return `<div class="brandt big hasnew upd-${n.kind}${updSeen(n) ? ' updseen' : ''}${updHold() ? ' hold' : ''}" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say + updPreSay() : '') + ' · ' + updW(n.kind === 'yellow' ? 'hasPv' : 'has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true">${esc(updW(n.kind === 'yellow' ? 'tagY' : 'tagG'))}</i>${updCardHtml(n)}</div>`;
-    return `<div class="brandt big${v ? ' hasver' : ''}" role="img"${v ? ' tabindex="0"' : ''} aria-label="${esc(uiW('brand') + (v ? ' · ' + say + (pre ? ' · ' + pre : '') : ''))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span>${v ? `<span class="tip" role="tooltip">${esc(say)}${verPreHtml('small')}</span>` : ''}</div>`;
+    if (n) return `<div class="brandt big hasnew upd-${n.kind}${updSeen(n) ? ' updseen' : ''}${updHold() ? ' hold' : ''}" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say + updPreSay() : '') + ' · ' + updW(n.kind === 'yellow' ? 'hasPv' : 'has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true">${esc(updW(n.kind === 'yellow' ? 'tagY' : 'tagG'))}</i>${updCardHtml(n)}</div>` + brandReload();
+    return `<div class="brandt big${v ? ' hasver' : ''}" role="img"${v ? ' tabindex="0"' : ''} aria-label="${esc(uiW('brand') + (v ? ' · ' + say + (pre ? ' · ' + pre : '') : ''))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span>${v ? `<span class="tip" role="tooltip">${esc(say)}${verPreHtml('small')}</span>` : ''}</div>` + brandReload();
   }
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
   const langSel = () => { const p = langPref(); return `<select class="langsel" data-langsel aria-label="語系" title="切換介面語系"><option value="auto"${p === 'auto' ? ' selected' : ''}>🌐 自動</option><option value="zh-TW"${p === 'zh-TW' ? ' selected' : ''}>繁中</option><option value="en"${p === 'en' ? ' selected' : ''}>EN</option><option value="ja"${p === 'ja' ? ' selected' : ''}>日本語</option><option value="ko"${p === 'ko' ? ' selected' : ''}>한국어</option></select>`; };
@@ -13886,7 +13889,9 @@
   document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.rlbrowser) { const pv = t.dataset.rlbrowser; S.rlBrowser[pv] = t.value; try { localStorage.setItem('aib.ws.rlBrowser.' + pv, t.value); } catch (_) { /* 存不了:這次有效 */ } } });
   document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.arbrowser) { const k = arKey(t.dataset.arbrowser), a = arFind(k); if (a) arBrowserSet(k.pv, a, t.value); } });
   async function verCheck() {
-    if (VER.busy || S.newVer || Date.now() - VER.at < 30000) return;
+    // aeb5c 12-09(Andy r5:換版不重整,左上滑過還寫 r4):以前「重新載入」一亮就不再看 ⇒ 再換一次版,S.version 停在上一顆。
+    // 現在 aibd 每重開一次都換 S.version 並重畫(品牌區 / 滑過的版本跟著變);檔不同才另亮「重新載入」
+    if (VER.busy || Date.now() - VER.at < 30000) return;
     VER.busy = true; VER.at = Date.now();
     try {
       if (!VER.files) VER.files = await fileSig();
@@ -13895,7 +13900,8 @@
       if (VER.base === null) { VER.base = id; return; }
       if (id === VER.base) return;
       VER.base = id; S.version = v;
-      if ((await fileSig()) !== VER.files) { S.newVer = true; render(); }
+      if (!S.newVer && (await fileSig()) !== VER.files) S.newVer = true;
+      render();
     } catch (e) { /* 下一輪再看 */ } finally { VER.busy = false; }
   }
   async function tick(force) {
@@ -13997,7 +14003,7 @@
         }
       }
     } catch (e) { /* 斷線:下面重連 */ }
-    S.live = false;
+    S.live = false; if (typeof VER === 'object') VER.at = 0; // aibd 重開 ⇒ 串流斷 ⇒ 下一輪 tick 就核版本(不等 30 秒;不另開計時器)
     if (PUSH.off) { PUSH.started = false; return; }
     setTimeout(pushLoop, Math.min(30000, 1000 * 2 ** Math.min(5, PUSH.fails++)));
   }

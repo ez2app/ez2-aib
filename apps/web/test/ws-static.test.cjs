@@ -4718,6 +4718,32 @@ lateChecks.push((async () => {
   ok(/\.brandt\.big \.btype\{position:absolute;[^}]*white-space:nowrap;/.test(css) && /\.brandt\.big \.btype\[hidden\]\{display:none\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.brandt\.big \.btype\{display:none\}\}/.test(css), 'reason: brand_overlay_does_not_push');
   ok(/\.bar0>span\.ib\{transition:opacity \.7s ease,visibility 0s linear 0s\}/.test(css) && /\.bar0\.brandon>span\.ib,\.bar0>span\.ib\.brandhide\{opacity:0;visibility:hidden;pointer-events:none;transition:opacity \.7s ease,visibility 0s linear \.7s\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.bar0>span\.ib,\.bar0\.brandon>span\.ib,\.bar0>span\.ib\.brandhide\{opacity:1;visibility:visible;pointer-events:auto;transition:none\}\}/.test(css), 'reason: brand_ib_fades_smoothly');
   ok(ws.includes('<div class="bar0">${brandHtml()}${counts()}'), 'reason: ver_tip_wired');
+  // aeb5c 12-09(Andy r5 換版不重整,滑過還寫 r4):aibd 每重開一次都換 S.version 並重畫;「重新載入」亮過之後再換一次版也要跟;
+  // 串流斷了(aibd 重開)下一輪就核;檔不同時 AIB 旁多一顆「↻ 重新載入」
+  { const a = ws.indexOf('  async function verCheck() {'), b = ws.indexOf('\n  }\n', a) + 5;
+    const box = { S: { newVer: false }, VER: { base: null, files: 'f0', at: 0, busy: false }, cur: { instance_id: 'in_4', started_at: 't4', version: '0.2.0-preview.18', local_label: 'pv19-r4' }, files: 'f0', draws: 0 };
+    vm.createContext(box);
+    vm.runInContext('const soft = (p) => p; const get = async () => JSON.parse(JSON.stringify(cur)); const fileSig = async () => files; const render = () => { draws++; };\n' + ws.slice(a, b) + '\nthis.go = async () => { VER.at = 0; await verCheck(); };', box);
+    lateChecks.push((async () => {
+      await box.go(); const d0 = box.draws;
+      box.cur = { instance_id: 'in_5', started_at: 't5', version: '0.2.0-preview.18', local_label: 'pv19-r5' }; box.files = 'f5'; await box.go();
+      ok(box.S.version && box.S.version.local_label === 'pv19-r5' && box.S.newVer === true && box.draws === d0 + 1, 'reason: ver_swap_not_redrawn ' + JSON.stringify([box.S, box.draws]));
+      box.cur = { instance_id: 'in_6', started_at: 't6', version: '0.2.0-preview.18', local_label: 'pv19-r6' }; box.files = 'f6'; await box.go();
+      ok(box.S.version.local_label === 'pv19-r6' && box.draws === d0 + 2, 'reason: ver_swap_second_stale ' + box.S.version.local_label + ' ' + box.draws);
+      const c = { S: { newVer: false }, VER: { base: null, files: 'f0', at: 0, busy: false }, cur: { instance_id: 'in_4', started_at: 't4' }, files: 'f0', draws: 0 }; vm.createContext(c);
+      vm.runInContext('const soft = (p) => p; const get = async () => JSON.parse(JSON.stringify(cur)); const fileSig = async () => files; const render = () => { draws++; };\n' + ws.slice(a, b) + '\nthis.go = async () => { VER.at = 0; await verCheck(); };', c);
+      await c.go(); c.cur = { instance_id: 'in_4b', started_at: 't4b', local_label: 'pv19-r4b' }; await c.go();
+      ok(c.S.version && c.S.version.local_label === 'pv19-r4b' && c.S.newVer === false && c.draws === 1, 'reason: ver_restart_same_files ' + JSON.stringify([c.S, c.draws]));
+    })());
+    ok(ws.includes("    S.live = false; if (typeof VER === 'object') VER.at = 0; // aibd 重開"), 'reason: ver_stream_drop_not_rechecked');
+    const r0 = ws.indexOf('  const RELOAD_W = '), r1 = ws.indexOf('  function brandHtml() {');
+    const rb = { S: { newVer: false }, lang: 'zh-TW' }; vm.createContext(rb);
+    vm.runInContext("const esc = (x) => String(x).replace(/[&<>\"]/g, (c) => '&#' + c.charCodeAt(0) + ';'); const askLang = () => lang;\n" + ws.slice(r0, r1) + '\nthis.f = brandReload; this.W = RELOAD_W;', rb);
+    ok(rb.f() === '', 'reason: brand_reload_without_new');
+    rb.S.newVer = true; const h = rb.f();
+    ok(/^<button type="button" class="k g brel" data-reload="1" title="[^"]+">↻ 重新載入<\/button>$/.test(h) && ['zh-TW', 'en', 'ja', 'ko'].every((l) => rb.W[l] && rb.W[l].length === 2), 'reason: brand_reload_missing ' + h);
+    ok((ws.match(/<\/div>` \+ brandReload\(\);/g) || []).length === 2, 'reason: brand_reload_not_wired');
+  }
   ok(ws.includes("if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); }") && ws.includes("document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });"), 'reason: brand_play_wired');
 }
 // 新版提示與升級視窗(Andy 11-30;08de5 b66f9504ef r3)
