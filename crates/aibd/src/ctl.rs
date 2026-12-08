@@ -1365,6 +1365,7 @@ fn mcp_base_tools() -> Value {
                     "track": {"type": "integer", "minimum": 0, "maximum": 100},
                     "why": {"type": "string"},
                     "idea": {"type": "string"},
+                    "next": {"type": "string", "description": "your own next step, one line, at most 300 characters: when you hand the turn back, the person's page may send it back to you after 15 s; never a step for the person (those are refused)"},
                 },
                 "required": ["item", "done", "total", "state"],
                 "additionalProperties": false,
@@ -2024,7 +2025,9 @@ fn seat_now_all(c: &Client) -> Result<String, String> {
 
 fn seat_now_set(c: &Client, args: &Value) -> Result<String, String> {
     let mut body = json!({"type": aibd::seat_now::KIND});
-    for k in ["item", "done", "total", "state", "track", "why", "idea"] {
+    for k in [
+        "item", "done", "total", "state", "track", "why", "idea", "next",
+    ] {
         if !args[k].is_null() {
             body[k] = args[k].clone();
         }
