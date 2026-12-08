@@ -6,8 +6,9 @@
 //! own environment emptied too. Root inside the container runs one thing only: `systemctl
 //! reload <service>` ([`reload_step`]), which reads and writes no file of the site.
 //!
-//! UNVERIFIED until the A8 readback of dev.ez2.pm (MEASURE-site-push-ct-readonly r2): [`RELOAD`]
-//! (until it is filled every reload refuses and no push passes), the wp-cli forms, the tools'
+//! [`RELOAD`] is filled from the A8 readback (the dev site's read-only sheet, P1 / P2): PHP 8.5
+//! FPM, its unit's reload sends USR2; opcache revalidates every 2 s, so a reload is still asked
+//! (5b560 12-08: the conservative choice). UNVERIFIED still: the wp-cli forms, the tools'
 //! versions. What a step sees that does not match is a failure, never a guess (5b560 01:4x).
 //! The home page is asked over http only: the A8 readback (the dev site's read-only sheet, P3 /
 //! P3F) found the container's nginx on IPv4 port 80 alone, TLS at the host; https and ::1 inside
@@ -78,7 +79,7 @@ pub fn as_site(job: &PushJob, cmd: &[&str]) -> Vec<String> {
 }
 
 /// After a push lands, how the site's PHP sees the new files (MEASURE-site-push-ct-readonly r2
-/// §2: services / opcache). UNVERIFIED until the A8 readback of dev.ez2.pm fills [`RELOAD`].
+/// §2: services / opcache); [`RELOAD`] holds the A8 readback's answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reload {
     /// not read yet: every reload refuses, so no push passes (the package is put back)
@@ -90,7 +91,8 @@ pub enum Reload {
 }
 
 /// Filled from the A8 readback, nothing else: never a guessed service name (5b560 01:4x).
-pub const RELOAD: Reload = Reload::NotMeasured;
+/// A8: `php8.5-fpm`, ExecReload = kill -USR2 (a graceful reload: workers finish their request).
+pub const RELOAD: Reload = Reload::Service("php8.5-fpm");
 
 /// The only service names a reload takes: the PHP-FPM of one PHP version, Apache, OpenLiteSpeed.
 /// Anything else (a name from a wrong edit, `ssh`, a path, an argument) is refused, not run.
@@ -610,12 +612,19 @@ mod tests {
         );
     }
 
-    /// Until the A8 readback says which service to reload, no reload is guessed: every push is
-    /// put back.
+    /// The reload is the A8 readback's answer and nothing else: PHP 8.5's FPM, one listed name;
+    /// not measured still refuses (every push put back), not needed runs nothing.
     #[test]
-    fn reload_refuses_until_the_a8_readback() {
-        assert_eq!(RELOAD, Reload::NotMeasured, "reason: reload_not_filled");
-        assert!(HostPush.reload(&job()).is_err(), "reason: reload_refused");
+    fn the_reload_is_the_a8_readback_s_service() {
+        assert_eq!(
+            RELOAD,
+            Reload::Service("php8.5-fpm"),
+            "reason: reload_filled_from_a8"
+        );
+        assert!(
+            matches!(reload_step(RELOAD, &job()), Ok(Some(ref a)) if a.last().map(String::as_str) == Some("php8.5-fpm")),
+            "reason: reload_runs_the_measured_service"
+        );
         assert!(
             reload_step(Reload::NotMeasured, &job()).is_err(),
             "reason: reload_not_measured"

@@ -166,10 +166,10 @@ k site_push_host.rs '        .env_clear()' \
 k site_push_host.rs 'const TAR_SECS: u64 = 300;' \
   'const TAR_SECS: u64 = 3000;' \
   site_push_host::tests::host_steps_are_bounded_in_time_and_output
-# SP36 a reload guessed before the A8 readback
+# SP36 a reload not measured taken as done
 k site_push_host.rs $'            eprintln!("site push: reload not measured yet (A8)");\n            Err(())' \
   $'            eprintln!("site push: reload not measured yet (A8)");\n            Ok(None)' \
-  site_push_host::tests::reload_refuses_until_the_a8_readback
+  site_push_host::tests::the_reload_is_the_a8_readback_s_service
 
 # ---- a site a person must look at takes no more push or undo (afb95 M4; gate and root)
 # SP37 site-plan push on such a site
@@ -241,3 +241,7 @@ k site_push_host.rs '    as_site(job, &["df", "-Pk", &format!("/var/www/{}", job
 k site_push_host.rs '    let path = format!("--path=/var/www/{}", job.site);' \
   '    let path = format!("--path=/var/www/{}", job.code);' \
   site_push_host::tests::w9_wp_runs_in_the_safe_form
+# SP53 a reload other than the A8 readback's (5b560 12-08: php8.5-fpm, the conservative choice)
+k site_push_host.rs 'pub const RELOAD: Reload = Reload::Service("php8.5-fpm");' \
+  'pub const RELOAD: Reload = Reload::NotNeeded;' \
+  site_push_host::tests::the_reload_is_the_a8_readback_s_service
