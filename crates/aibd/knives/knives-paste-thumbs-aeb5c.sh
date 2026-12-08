@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 截圖貼上 → 輸入框上方縮圖(aeb5c 12-08,SPEC-paste-image-thumbs-5b560-1208;Andy「截圖貼回對話框，要能有縮圖在對話框上方」):
+# P1–P23。截圖貼上 → 輸入框上方縮圖(aeb5c 12-08,SPEC-paste-image-thumbs-5b560-1208;Andy「截圖貼回對話框，要能有縮圖在對話框上方」):
 # 四個訊息框(#inp)貼上 / 拖入圖 ⇒ attAdd 成 64×64 縮圖(≤4、只收 png/jpg/webp/gif、≤12 MB),不先跳標註大窗;送出前 attBlock 擋。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, att_* / chat_tools_row_missing) red.
 set -eu
@@ -12,17 +12,17 @@ k apps/web/dist/ws.js $'placeholder="寫給大家;要誰接手就 @ 誰${sendKey
 # P2 樹項目對話上方沒有縮圖列(既有 chat_tools_row_missing 守)(紅在 chat_tools_row_missing)
 k apps/web/dist/ws.js '${askBar()}${chatTools()}<div class="send">' '${askBar()}<div class="send">'
 # P3 貼上又先跳標註大窗(紅在 att_paste_not_to_thumbs)
-k apps/web/dist/ws.js $'    if (fs.length) { e.preventDefault(); attAdd(fs); }\n  });\n  el.addEventListener(\'dragover\'' $'    if (fs.length) { e.preventDefault(); annOpen(fs[0], false); }\n  });\n  el.addEventListener(\'dragover\''
+k apps/web/dist/ws.js $'    if (fs.length) { e.preventDefault(); attAdd(fs); return; }\n    const t = e.clipboardData.getData' $'    if (fs.length) { e.preventDefault(); annOpen(fs[0], false); return; }\n    const t = e.clipboardData.getData'
 # P4 拖入多張只收一張(紅在 att_drop_not_to_thumbs)
-k apps/web/dist/ws.js 'const fs = attImgs(e.dataTransfer.files); if (fs.length) { e.preventDefault(); attAdd(fs); }' 'const fs = attImgs(e.dataTransfer.files); if (fs.length) { e.preventDefault(); attAdd(fs.slice(0, 1)); }'
+k apps/web/dist/ws.js 'const fs = attImgs(e.dataTransfer.files); if (fs.length) { e.preventDefault(); dropHintOff(); attAdd(fs); return; }' 'const fs = attImgs(e.dataTransfer.files); if (fs.length) { e.preventDefault(); dropHintOff(); attAdd(fs.slice(0, 1)); return; }'
 # P5 唯讀(匯入信)的框也收圖(紅在 att_paste_on_disabled_box)
 k apps/web/dist/ws.js $'t.tagName === \'TEXTAREA\' && !t.disabled);' $'t.tagName === \'TEXTAREA\');'
 # P6 什麼圖都收(svg / bmp)(紅在 att_type_whitelist)
 k apps/web/dist/ws.js 'const ATT_OK = /^image\/(png|jpeg|webp|gif)$/,' 'const ATT_OK = /^image\//,'
 # P7 超過 12 MB 也收(紅在 att_size_12mb)
-k apps/web/dist/ws.js 'if (f.size > ATT_MAX) {' 'if (f.size > ATT_MAX * 2) {'
+k apps/web/dist/ws.js 'if (f.size > ATT_BYTES) {' 'if (f.size > ATT_BYTES * 2) {'
 # P8 收到第 5 張(紅在 att_max_4)
-k apps/web/dist/ws.js 'ATT_N = 4;' 'ATT_N = 5;'
+k apps/web/dist/ws.js 'const room = Math.max(0, ATT_MAX - CT.att.length - CT.txt.length);' 'const room = Math.max(0, ATT_MAX + 1 - CT.att.length - CT.txt.length);'
 # P9 送出不先看附圖(紅在 att_send_not_gated)
 k apps/web/dist/ws.js '    { const why = attBlock(kind); if (why) { CT.note = why; return render(); } }' ''
 # P10 共同對話帶縮圖照送(圖丟了)(紅在 att_block_not_seat)
@@ -51,3 +51,5 @@ k apps/web/dist/ws.js $'{ data_base64: url.slice(url.indexOf(\',\') + 1), mime: 
 k apps/web/dist/ws.js $'return c === \'too_large\' ?' $'return c === \'too_big\' ?'
 # P22 標註後太大講不清楚(紅在 att_err_annotated_too_large)
 k apps/web/dist/ws.js 'annSay(attErr(e, true), true)' $'annSay(\'存圖失敗:\' + errText(e), true)'
+# P23 長文附件(B42)不算進 4 個(紅在 att_max_counts_text)
+k apps/web/dist/ws.js 'const room = Math.max(0, ATT_MAX - CT.att.length - CT.txt.length);' 'const room = Math.max(0, ATT_MAX - CT.att.length);'

@@ -50,7 +50,7 @@ new vm.Script(ws, { filename: 'ws.js' }); n++;
 
 // 2. 畫出來的 data-* 按鈕都有人接(點了沒反應 = 死按鈕);只拿來標記 / 給 CSS / 給 tree.js 的另列
 // dqbox / dqcard / dqprog:頂端「等你決定」給 0eed7 驗收腳本的掛點(1a93b 11-20)
-const MARK_ONLY = new Set(['gstep', 'gproj', 'pvid', 'pvtr', 'cls', 'dqbox', 'dqcard', 'dqprog', 'stall', 'rcprun', 'rcpform', 'rcpmsg', 'sendbackwait', 'sendbackmsg', 'trustwait', 'trustmsg', 'movewait', 'movemsg', 'actev', 'seatnow', 'seatnowbox', 'pushbox', 'pushwait', 'pushmsg', 'prform', 'prwait', 'prbody', 'top3', 'ghbox', 'ghpr', 'ghchecks', 'ghrun-out', 'hostate', 'cardaddform', 'caf', 'ghnum']);
+const MARK_ONLY = new Set(['crown', 'gstep', 'gproj', 'pvid', 'pvtr', 'cls', 'dqbox', 'dqcard', 'dqprog', 'stall', 'rcprun', 'rcpform', 'rcpmsg', 'sendbackwait', 'sendbackmsg', 'trustwait', 'trustmsg', 'movewait', 'movemsg', 'actev', 'seatnow', 'seatnowbox', 'pushbox', 'pushwait', 'pushmsg', 'prform', 'prwait', 'prbody', 'top3', 'ghbox', 'ghpr', 'ghchecks', 'ghrun-out', 'hostate', 'cardaddform', 'caf', 'ghnum']);
 const camel = (a) => a.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 const attrs = new Set([...ws.matchAll(/data-([a-z0-9-]+)="/g)].map((m) => m[1]));
 for (const a of attrs) {
@@ -133,6 +133,10 @@ for (const t of acts) {
   if (/^approval_(answer|object|grant_revoke)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('" + t + "') !== true) return;"), 'reason: branch_only_act_ungated ' + t); continue; }
   // 08de5 啟用本人驗證(Andy 21:2x):aibd 的 owner_key_status / owner_key_init 還沒進這條線(c2f0b 對名字中);頁面兩個都在 version.acts 才畫、才送。合進來後拿掉這行
   if (/^owner_key_(status|init)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const ezOkCan = () => hasAct('owner_key_status') === true && hasAct('owner_key_init') === true;") && ws.includes("if (!ezOkCan()) return '';") && ws.includes('if (K.busy || !ezOkCan() || !K.got || K.got.present) return;'), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // 001c4 B42 text_put(長文附件存檔,DESIGN-b42-long-paste-001c4-1207-r0)合進來前:頁面看 version.acts 才送,沒有就整封擋下、說清楚。合進來後拿掉這行
+  if (t === 'text_put' && !rust.includes('"' + t + '"')) { ok(ws.includes('B42(9ad07 NOTE-long-paste 12-07') && ws.includes("ctHas('text_put')"), 'reason: branch_only_act_ungated ' + t); continue; }
+  // 18992 seat_next_send(5b560 12-08 派;席的下一步由 aibd 經 system_send 送)合進來前:頁面只在 version.acts 有它才讀 next、才倒數、才送。合進來後拿掉這行
+  if (t === 'seat_next_send' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!t || !m.seat || m.next || m.res || hasAct('seat_next_send') !== true || ntLockGet(m.seat, t)) return false;"), 'reason: branch_only_act_ungated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -704,7 +708,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(box.sendKey('送出') === '(⌘+Enter 送出)', 'reason: send_key_hint_mac');
     box.win = true;
     ok(box.sendKey('送出') === '(Ctrl+Enter 送出)' && box.sendKey('寄出') === '(Ctrl+Enter 寄出)', 'reason: send_key_hint_win');
-    const ph = ws.match(/<textarea class="inp" id="inp" rows="2" maxlength="32768" placeholder="[^"]*"/g) || [];
+    const ph = ws.match(/<textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="[^"]*"/g) || [];
     ok(ph.length === 4 && ph.filter((x) => /\$\{sendKey\('送出'\)\}"$/.test(x)).length === 3 && ph.filter((x) => /\$\{sendKey\('寄出'\)\}"$/.test(x)).length === 1, 'reason: send_key_hint_not_on_every_composer');
   }
   // 複製鈕:三種完成的訊息都有;等候列(產生中)沒有
@@ -759,7 +763,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/new ClipboardItem\(\{ 'image\/png': p \}\)/.test(seg) && /複製沒成功,改按存成 webp/.test(seg), 'reason: clipboard_png');
   ok(/act\('media_webp', \{ media_id: p\.media_id \}\)/.test(seg) && /g\.download_name/.test(seg), 'reason: webp_via_aibd');
   // 附圖給席(a9136 ba9112bd7):只走 seat_input 的 media,1–4 張;成功才清附件
-  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /const sent = CT\.att\.slice\(0, 4\), media = sent\.map\(\(a\) => a\.id\);/.test(ws), 'reason: attach_media_rules'); // 送成功只清這次送出的:att_send_keeps_late_paste 真跑
+  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /const sent = CT\.att\.slice\(\), sentT = CT\.txt\.slice\(\), media = sent\.map\(\(a\) => a\.id\)\.concat\(tids\);/.test(ws) && /ATT_MAX = 4;/.test(ws), 'reason: attach_media_rules'); // 送成功只清這次送出的:att_send_keeps_late_paste
   ok((ws.match(/\bmedia\b(?=[,} ])/g) || []).length > 0 && !/act\('(thread_send|message_send)'[^)]*media/.test(ws), 'reason: media_on_unsupported_act');
   ok(/\.anndlg\{position:fixed/.test(css) && /\.fvq\{[^}]*background:#0c0c10/.test(css), 'reason: chat_tools_css');
 }
@@ -1017,7 +1021,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(ws.includes("const FP_MODE = { safe: '討論研究', work: '沙盒開發', host: '管理主機', site: '管理網站', dgrs: '完全權限' };") && !ws.includes('FP_MODE.host =') && !ws.includes('FP_MODE.site ='), 'reason: fp_mode_patched_at_load');
 }
 
-// 浮動訊息堆(Andy 11-29):嚴格最舊先走、要決定的不進堆、確認卡出現讓位、最多 4;同內容併一則;背景與滑鼠停著不倒數
+// 浮動訊息堆(Andy 11-29):嚴格最舊先走、要決定的不進堆、確認卡出現讓位、最多 3(Andy 12-08);同內容併一則;背景與滑鼠停著不倒數
 {
   const a = ws.indexOf('  const NT_W = {'), end = ws.indexOf('\n', ws.indexOf('  const ntRows = '));
   const css = read('apps/web/dist/ws.css');
@@ -1041,8 +1045,80 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     c.run(13000); ok(X.NT.items.length === 0 && c.cleared === 7 && X.NT.timer === 0, 'reason: nt_timer_left_running'); }
   { const c = mk(), X = c.X;
     for (let i = 1; i <= 7; i++) X.ntPush({ title: 't' + i, text: '' });
-    ok(X.NT_MAX === 4 && names(X.NT.items) === 't1,t2,t3,t4' && names(X.NT.wait) === 't5,t6,t7', 'reason: nt_more_than_four ' + names(X.NT.items));
-    X.ntDrop(X.NT.items[1]); ok(names(X.NT.items) === 't1,t3,t4,t5' && names(X.NT.wait) === 't6,t7', 'reason: nt_wait_not_refilled_in_order ' + names(X.NT.items)); }
+    ok(X.NT_MAX === 3 && names(X.NT.items) === 't1,t2,t7' && names(X.NT.wait) === 't3,t4,t5,t6', 'reason: nt_more_than_three ' + names(X.NT.items) + ' / ' + names(X.NT.wait)); // Andy 12-08:最多 3 則;5b560 12-08:最舊 + 最新一定露出,中間收
+    X.ntDrop(X.NT.items[1]); ok(names(X.NT.items) === 't1,t3,t7' && names(X.NT.wait) === 't4,t5,t6', 'reason: nt_wait_not_refilled_in_order ' + names(X.NT.items));
+    X.ntDrop(X.NT.items[0]); ok(names(X.NT.items) === 't3,t4,t7' && names(X.NT.wait) === 't5,t6' && X.NT.items[0].left === X.NT.items[0].total, 'reason: nt_oldest_gone_refill ' + names(X.NT.items)); }
+  // 貼輸入框、七成放不下:從倒數第二則開始收,最舊(倒數中)與最新一定留著(5b560 12-08)
+  { const c = mk(); const F = vm.runInContext('({ ntFit, NT })', c); for (let i = 1; i <= 3; i++) c.X.ntPush({ title: 'f' + i, text: '' });
+    let h = 300; const box = { classList: { contains: (k) => k === 'ab' }, get offsetHeight() { return F.NT.items.length * h; } }; c.document.getElementById = (id) => (id === 'tl' ? { clientHeight: 280 } : box);
+    ok(F.ntFit(box) === true && names(F.NT.items) === 'f1,f3' && names(F.NT.wait) === 'f2', 'reason: nt_fit_drops_newest_or_oldest ' + names(F.NT.items));
+    h = 50; c.X.ntPush({ title: 'f4', text: '' }); ok(names(F.NT.items) === 'f1,f3,f4' && F.ntFit(box) === false, 'reason: nt_fit_newest_hidden ' + names(F.NT.items)); }
+  // 補回的插在原位:DOM 順序跟 NT.items 一樣(貼輸入框舊在上;右下新在上);順序對就不搬
+  { const c = mk(); const O = vm.runInContext('({ ntOrder, NT })', c), el = (n) => ({ n, parentNode: null, get nextSibling() { const k = kids.indexOf(this); return k >= 0 ? kids[k + 1] || null : null; }, get previousSibling() { const k = kids.indexOf(this); return k > 0 ? kids[k - 1] : null; } });
+    let kids = [], moves = 0, ab = true; const box = { classList: { contains: () => ab }, get children() { return kids; }, get firstChild() { return kids[0] || null; }, insertBefore: (e, r) => { moves++; kids = kids.filter((x) => x !== e); const k = r ? kids.indexOf(r) : kids.length; kids.splice(k < 0 ? kids.length : k, 0, e); e.parentNode = box; } };
+    const [a1, a3, a7, more, gone] = [el('t1'), el('t3'), el('t7'), el('more'), el('gone')]; kids = [more, gone, a1, a7, a3]; for (const e of kids) e.parentNode = box;
+    O.NT.items = [{ el: a1, q: 1 }, { el: a3, q: 3 }, { el: a7, q: 7 }]; O.ntOrder(box);
+    ok(kids.map((e) => e.n).join() === 'more,gone,t1,t3,t7', 'reason: nt_order_dom_ab ' + kids.map((e) => e.n).join()); // 退場中的卡(gone)留在原位
+    moves = 0; O.ntOrder(box); ok(moves === 0, 'reason: nt_order_moves_when_right');
+    ab = false; O.ntOrder(box); ok(kids.map((e) => e.n).join() === 'more,gone,t7,t3,t1', 'reason: nt_order_dom_corner ' + kids.map((e) => e.n).join()); }
+  // 下一步自動送(Andy 12-08「不是所有的問題都丟給用戶」):倒數 15 秒到 0 才送 seat_next_send;背景照倒數;同席同一句只送一次;
+  // 過時(又在忙 / 等決定 / 下一步換了)不送;沒這個 act 只告知;送失敗放開鎖;雜湊用 aibd 原文、卡與鎖用修剪後的
+  lateChecks.push((async () => {
+    const mkN = (acts) => { const c = mk(); const store = {}; c.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+      c.store = store; c.hasAct = (t) => acts.includes(t); c.sent = []; c.fail = null; c.act = async (t, b) => { if (c.fail) throw c.fail; c.sent.push([t, b]); return {}; };
+      c.crypto = require('crypto').webcrypto; c.TextEncoder = TextEncoder; c.X = vm.runInContext('({ ...X, NT_AUTO, ntNextSet, ntFire, ntLive, ntLockKey, ntNextFill, ntActKind })', c); return c; };
+    const flush = () => new Promise((r) => setImmediate(r)), sha = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
+    const raw = '  把第三份資料再核一次,核完寫進收據  ';
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: raw };
+      X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: raw }); const m = X.NT.items[0];
+      ok(X.NT_AUTO === 15000 && m.next === raw.trim() && m.total === 15000 && X.ntLive(m), 'reason: nt_next_not_counting_15s ' + m.total + ' ' + m.next);
+      c.document.hidden = true; c.run(5000); ok(m.left === 10000, 'reason: nt_next_paused_in_background ' + m.left);
+      c.document.hidden = false; c.run(9900); await flush(); ok(c.sent.length === 0, 'reason: nt_next_sent_before_zero');
+      c.run(200); await flush(); await flush();
+      ok(c.sent.length === 1 && c.sent[0][0] === 'seat_next_send' && c.sent[0][1].seat_id === 's1' && c.sent[0][1].next_sha256 === sha(raw) && Object.keys(c.sent[0][1]).join() === 'seat_id,next_sha256', 'reason: nt_next_send_body ' + JSON.stringify(c.sent));
+      ok(m.res === 'sent' && !X.ntLive(m) && c.store[X.ntLockKey('s1', raw.trim())] === 'sent' && m.total === 2500, 'reason: nt_next_not_marked_sent ' + m.res);
+      c.run(3000); ok(X.NT.items.length === 0, 'reason: nt_next_sent_card_stays');
+      X.ntPush({ kind: 'done', seat: 's1', title: 'a2', text: 'b', next: raw }); ok(!X.NT.items[0].next && X.ntActKind(X.NT.items[0]) === 'openSeat', 'reason: nt_next_same_sent_twice');
+      c.run(20000); await flush(); ok(c.sent.length === 1, 'reason: nt_next_resent ' + c.sent.length); }
+    { const c = mkN([]), X = c.X; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); ok(!X.NT.items[0].next && X.NT.items[0].total < 15000, 'reason: nt_next_without_act'); }
+    { const c = mkN(['seat_next_send']), X = c.X; X.ntPush({ kind: 'done', seat: '', title: 'a', text: 'b', next: '做 X' }); ok(!X.NT.items[0].next, 'reason: nt_next_without_seat'); }
+    for (const [why, now] of [['busy', { state: 'busy', next: '做 X' }], ['decide', { state: 'decide', next: '做 X' }], ['changed', { state: 'reply', next: '做 Y' }], ['gone', null], ['no_next', { state: 'reply' }]]) {
+      const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
+      c.now.s1 = now; c.run(15100); await flush(); await flush();
+      ok(c.sent.length === 0 && m.res === 'stale' && !c.store[X.ntLockKey('s1', '做 X')], 'reason: nt_next_stale_sent ' + why + ' ' + m.res); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: '做 X' }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); const m = X.NT.items[0];
+      c.fail = Object.assign(new Error('no'), { status: 400 }); c.run(15100); await flush(); await flush();
+      ok(m.res === 'failed' && !c.store[X.ntLockKey('s1', '做 X')], 'reason: nt_next_failed_kept_lock ' + m.res); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.store[X.ntLockKey('s1', '做 X')] = 'cancel'; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' }); ok(!X.NT.items[0].next, 'reason: nt_next_cancel_lock_ignored'); }
+    { const c = mkN(['seat_next_send']), X = c.X; c.store[X.ntLockKey('s1', 'x'.repeat(600))] = 'sent'; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: 'x'.repeat(700) }); ok(!X.NT.items[0].next, 'reason: nt_next_lock_key_not_trimmed'); }
+    // 做完時還沒寫下一步 ⇒ 打開鈕;下一輪 now 有了 ⇒ 同一張卡升成自動送(還在忙 / 等決定不升)
+    { const c = mkN(['seat_next_send']), X = c.X; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b' }); const m = X.NT.items[0];
+      c.now.s1 = { state: 'busy', next: '做 X' }; X.ntNextFill(); ok(!m.next, 'reason: nt_next_filled_while_busy');
+      c.now.s1 = { state: 'reply', next: '做 X' }; X.ntNextFill(); ok(m.next === '做 X' && m.left === 15000 && X.NT.items.length === 1, 'reason: nt_next_late_not_filled ' + m.next);
+      X.ntPush({ kind: 'open', seat: 's2', title: 'o', text: '' }); X.ntPush({ kind: 'host', title: 'h', text: '' }); X.ntPush({ kind: 'update', title: 'u', text: '' });
+      ok(X.NT.items.map(X.ntActKind).join() === 'openSeat,give,' && X.ntActKind(X.NT.wait[0]) === 'hostOpen', 'reason: nt_action_kinds ' + X.NT.items.map(X.ntActKind).join()); }
+    // ✕ 在自動送的卡上 = 取消這一步(記鎖 cancel);其他卡照舊只關
+    ok(ws.includes("if (ntLive(m)) ntLockSet(m, 'cancel');") && ws.includes("m.el.querySelector('.ntx').setAttribute('aria-label', ntW(ntLive(m) ? 'cancel' : 'close'))"), 'reason: nt_next_cancel_not_wired');
+    // 只送 next,不送 idea(idea 給人看)
+    ok(!/ntNextSet\([^)]*idea/.test(ws) && ws.includes("next: n && n.next"), 'reason: nt_next_uses_idea');
+  })());
+  // 貼輸入框:輸入區(等你決定列 / 截圖那一列 / 輸入框)最上緣再上 8 px、同寬;輸入框不在畫面上就照舊右下;對話區釘高再墊,輸入框不被推下去
+  { const c = mk(), X = vm.runInContext('({ ntAnchor, ntPad })', c), R = (l, t, w, h) => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h });
+    const cls = (...n) => { const s = new Set(n); return { contains: (x) => s.has(x), add: (x) => s.add(x), remove: (x) => s.delete(x), toggle: (x, v) => (v ? s.add(x) : s.delete(x)) }; };
+    const tl = { style: { paddingBottom: '', height: '' }, dataset: {}, scrollTop: 0, getBoundingClientRect: () => R(400, 240, 620, 280) };
+    const ctw = { classList: cls('ctw'), getBoundingClientRect: () => R(410, 530, 620, 40) }, par = { children: [], querySelector: () => null };
+    const sd = { parentElement: par, getBoundingClientRect: () => R(410, 584, 628, 70) }; par.children = [tl, ctw, sd];
+    const inp = { disabled: false, closest: () => sd }, b = { classList: cls(), style: {}, offsetHeight: 100, getBoundingClientRect: () => R(410, 422, 628, 100) };
+    c.S.tlFree = false; c.getComputedStyle = () => ({ height: '254px' });
+    c.document = { documentElement: { clientHeight: 900 }, getElementById: (id) => (id === 'inp' ? inp : id === 'tl' ? tl : null) };
+    ok(X.ntAnchor(b) === true && b.classList.contains('ab') && b.style.left === '410px' && b.style.width === '628px' && b.style.bottom === (900 - 530 + 8) + 'px', 'reason: nt_anchor_not_above_tools ' + JSON.stringify(b.style));
+    ok(tl.style.height === '254px' && tl.style.paddingBottom === (520 - 422 + 12) + 'px' && tl.scrollTop === 1e9, 'reason: nt_pad_not_pinned ' + JSON.stringify(tl.style));
+    X.ntPad(tl, 0); ok(tl.style.height === '' && tl.style.paddingBottom === '' && !tl.dataset.ntH, 'reason: nt_pad_not_released ' + JSON.stringify(tl.style));
+    sd.getBoundingClientRect = () => R(410, 965, 628, 70); ok(X.ntAnchor(b) === false && !b.classList.contains('ab') && b.style.left === '' && tl.style.paddingBottom === '', 'reason: nt_anchor_offscreen_input');
+    sd.getBoundingClientRect = () => R(410, 584, 628, 70); inp.disabled = true; ok(X.ntAnchor(b) === false, 'reason: nt_anchor_disabled_input');
+    inp.disabled = false; c.document.getElementById = (id) => (id === 'tl' ? tl : null); ok(X.ntAnchor(b) === false, 'reason: nt_anchor_without_input');
+    ok(ws.includes("if (!NT.items.length) ntPad(document.getElementById('tl'), 0); };") && ws.includes('  function ntPlace(b) {\n    if (ntAnchor(b)) return true;'), 'reason: nt_anchor_not_wired'); }
+  ok(ws.includes("box.classList.contains('ab') ? { duration: 250, easing: 'ease-out' } :"), 'reason: nt_rise_not_quarter_second'); // Andy 12-08 緩升約 0.25 秒
   { const c = mk(), X = c.X; X.ntPush({ title: 'a', text: '' }); const m = X.NT.items[0];
     c.FPC.cur = {}; c.run(20000); ok(c.box.yield === true && m.left === m.total && X.NT.items.length === 1, 'reason: nt_not_yielding_to_confirm_card ' + c.box.yield + ' ' + m.left);
     c.FPC.cur = null; c.document.hidden = true; c.run(20000); ok(m.left === m.total && c.box.yield === false, 'reason: nt_counting_in_background');
@@ -1221,7 +1297,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/const to = String\(m\.to_seat \|\| ''\), id = cinbId\(to\);/.test(ws) && /id !== S\.mode\) \{ S\.cinbAns = \{ seat: S\.mode, id: m\.id, re: true, to,/.test(ws), 'reason: cinb_resend_not_to_recipient');
   ok(/const to = A\.re \? A\.to : A\.from;/.test(seg) && /act\('message_send', \{ to_seat: to,/.test(seg), 'reason: cinb_resend_sent_to_sender');
   // 掛在單席送出框正上方
-  ok(/\$\{cinbStrip\(s\)\}\$\{cinbCtx\(s\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2" maxlength="32768" placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
+  ok(/\$\{cinbStrip\(s\)\}\$\{cinbCtx\(s\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.cpill\.curg\{background:var\(--red\)/.test(css) && /\.cpill\.cask\{background:var\(--orange\)/.test(css) && /\.ck\.csay\{background:var\(--gold2\)\}/.test(css) && /\.ck\.cblk\{background:#77777f\}/.test(css), 'reason: cinb_colors');
@@ -4537,7 +4613,7 @@ lateChecks.push((async () => {
   ok((css.match(/\.updseen/g) || []).length === 3, 'reason: upd_seen_class_is_its_own');
   ok(ws.includes("document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });") && !/(pointerover|mouseover|focusin)[^\n]*updOnBrand/.test(ws) && !ws.includes("['pointerover'") && !/localStorage[^\n]*upd|upd[^\n]*localStorage/i.test(ws.slice(ws.indexOf('const UPD_URL'), ws.indexOf('const VER_NOW'))), 'reason: upd_seen_wired_without_browser_storage');
   ok(ws.includes("document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });") && css.includes('.brandt.hasnew:hover .ucard,.brandt.hasnew.hold .ucard,'), 'reason: upd_held_card_is_shown_and_released');
-  ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF);") && ws.includes("update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true]") && ws.includes("if (typeof updKey === 'function' && updKey(e)) e.preventDefault();") && ws.includes('render(); updFocus();') && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
+  ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;") && ws.includes("update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true]") && ws.includes("if (typeof updKey === 'function' && updKey(e)) e.preventDefault();") && ws.includes('render(); updFocus();') && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
 }
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
 // 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出
@@ -6366,7 +6442,7 @@ const ftChecks = (async () => {
   // 對話本體寫完整(滑過看偏移);收合列 msg-tm 留短 + title
   const cnt = (t) => ws.split(t).length - 1;
   ok(cnt('const tm = fullT(') === 4 && cnt('tmH = tfs(') === 4 && cnt('<span class="msg-tm">${tmH}</span>') === 3 && ws.includes('<span class="msg-tm">${o.tmH || esc(tm)}</span>'), 'reason: ft_message_rows_full_in_body_short_in_row');
-  ok(ws.includes('<div class="tm">${tfs(it.occurred_at, fullT(it.occurred_at), false)}<') && cnt('<span class="tm">${tfs(p.created, fullT(p.created), false)}</span></div>`;') === 2 && !ws.includes('esc(fullT('), 'reason: ft_body_full_with_offset_title');
+  ok(ws.includes('<div class="tm">${tfs(at, fullT(at), false)}<') && ws.includes('<span class="msg-tm">${tfs(at, null, false)}</span>') && cnt('<span class="tm">${tfs(p.created, fullT(p.created), false)}</span></div>`;') === 2 && !ws.includes('esc(fullT('), 'reason: ft_body_full_with_offset_title');
   ok(ws.includes("const tfx = x.closest('[data-tfull]'); if (tfx && !tfx.parentElement.closest(TF_ROW)) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; }"), 'reason: ft_tap_shows_full');
   // c2f0b L:可點的列裡的時間不換字(點了照常開列)—— 五處 tap = false,且 TF_ROW 擋按鈕 / 開串 / 開事件 / 歷史句 / 清理紀錄 / 訊息列
   ok(['<span class="tm">${tfs(t.created, null, false)}</span>', '${tfs(r.at, clWhen(r.at), false)}', '${tfs(x.t, when(x.t), false)}', "tfs(t.last_at, when(t.last_at), false)", "${tfs(x.at, null, false)}${x.to"].every((t) => ws.includes(t)), 'reason: ft_clickable_rows_no_tap_swap');
@@ -6426,16 +6502,19 @@ const shortcutChecks = (async () => {
   const calls = [];
   const sb = { S: { said: {}, out: {} }, calls };
   vm.createContext(sb);
-  vm.runInContext(`const esc = (x) => String(x); const lastSession = () => ({ id: 's1' }); const tfs = () => 'T'; const fullT = () => 'F'; const wkHtml = () => '<wk>'; const resText = () => '';
+  vm.runInContext(`const esc = (x) => String(x); const lastSession = () => ({ id: 's1' }); const tfs = () => 'T'; const fullT = () => 'F'; const wkHtml = () => '<wk>'; const resText = () => ''; const youBadge = () => '<y>';
     const copyBtn = (k, t) => { calls.push(['copy', k, t]); return '<cp>'; }; const favBtn = (k, t, from, at, ref) => { calls.push(['fav', k, t, from, ref && ref.seat_id]); return '<fv>'; };
-    ${fnSrc('lineJ')}${fnSrc('outItems')}${fnSrc('saidRows')} this.outItems = outItems; this.saidRows = saidRows;`, sb);
+    ${fnSrc('lineJ')}${fnSrc('outCard')}${fnSrc('outItems')}${fnSrc('saidRows')} this.outItems = outItems; this.saidRows = saidRows;`, sb);
   sb.S.out.s1 = { items: [
     { type: 'session.output', sequence: 7, occurred_at: 'a', payload: { line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '第一段\n全文' }, { type: 'tool_use', id: 'x' }, { type: 'text', text: '第二段' }] } }) } },
     { type: 'session.output', sequence: 8, occurred_at: 'b', payload: { line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '   ' }] } }) } },
   ] };
   const rows = sb.outItems('seat_a');
+  ok(calls.length === 0 && rows.filter((r) => r.mk).every((r) => !/<cp>|<fv>/.test(r.mk(false))) && calls.length === 0, 'reason: seat_out_folded_has_buttons ' + calls.length); // 收合(39ac5):收起的卡只畫一行,複製與 ☆ 在展開時才畫
+  rows.forEach((r) => r.h); // 展開的卡
   const outCalls = calls.splice(0);
   ok(rows.filter((r) => /<cp><fv>/.test(r.h)).length === 2 && JSON.stringify(outCalls) === JSON.stringify([['copy', 'o:s1:7', '第一段\n全文'], ['fav', 'o:s1:7', '第一段\n全文', 'seat:seat_a', 'seat_a'], ['copy', 'o:s1:7:2', '第二段'], ['fav', 'o:s1:7:2', '第二段', 'seat:seat_a', 'seat_a']]), 'reason: seat_out_copy_fav ' + JSON.stringify(outCalls));
+  calls.splice(0); // 上面再讀 r.h 會再畫一次展開的卡(收合:卡是讀 h 時才畫)
   sb.S.said.seat_a = [{ t: 'T1', text: '第一行\n第二行' }];
   const said = sb.saidRows('seat_a');
   ok(said.length === 1 && /第一行/.test(said[0].h) && !/第二行/.test(said[0].h) && JSON.stringify(calls) === JSON.stringify([['copy', 'o:s1:said:T1', '第一行\n第二行'], ['fav', 'o:s1:said:T1', '第一行\n第二行', '', 'seat_a']]), 'reason: seat_said_copy_fav_full_text ' + JSON.stringify(calls));
@@ -6588,6 +6667,36 @@ const shortcutChecks = (async () => {
     const ctr = box.parentElement;
     ok(ctr.stySet === 'height:20px' && !ctr.hasAttribute('data-sty'), 'reason: fk_kept_ancestor_sty ' + ctr.stySet);
   }
+  // Andy 12-07「滾輪要絲滑」:對話區的捲動節點(T)留著、只換裡面的內容;和有焦點的輸入框(F)可以同時留
+  {
+    const OT = '<div class="w"><div id="tl" class="tl"><p>一</p><p>二</p></div><div class="send"><textarea id="inp"></textarea></div></div><b>下</b>';
+    const NT = '<i>頂</i><div class="w"><div id="tl" class="tl free"><p>一</p><p>二</p><p>三</p></div><div class="send"><textarea id="inp" placeholder="新">ab</textarea></div></div><b>下2</b>';
+    let root = page(OT); const tl = root.querySelectorAll('div')[1], box = root.querySelectorAll('textarea')[0]; box.value = 'ab'; doc.activeElement = box;
+    const kept = F.fkSet(root, NT, F.fkTake(root), { x: tl, k: F.fkKey(tl) });
+    ok(kept === true && F.fkSet.t === true && root.querySelectorAll('div')[1] === tl && root.querySelectorAll('textarea')[0] === box && !tl.removedOnce && !box.removedOnce && root.replaced === 0, 'reason: fk_keeps_tl_and_box');
+    ok(root.html === '<i>頂</i><div class="w"><div id="tl" class="tl free"><p>一</p><p>二</p><p>三</p></div><div class="send"><textarea id="inp" placeholder="新"></textarea></div></div><b>下2</b>', 'reason: fk_tl_content_swapped ' + root.html);
+    root = page(OT); const tl2 = root.querySelectorAll('div')[1]; doc.activeElement = null;
+    ok(F.fkSet(root, NT, null, { x: tl2, k: F.fkKey(tl2) }) === false && F.fkSet.t === true && root.querySelectorAll('div')[1] === tl2 && root.replaced === 0, 'reason: fk_keeps_tl_alone');
+    root = page(OT); const tl3 = root.querySelectorAll('div')[1];
+    F.fkSet(root, '<div class="w"><section><div id="tl"></div></section></div>', null, { x: tl3, k: F.fkKey(tl3) }); ok(F.fkSet.t === false && root.replaced === 1, 'reason: fk_tl_moved_rebuilds');
+    // aeb5c REVIEW-preview-scroll-0b29656480 M1 FK10′:輸入框已離開頁面(舊樹裡的節點)⇒ 不算它;捲動節點照留(不整塊換)
+    { const old = page(OT); const ob = old.querySelectorAll('textarea')[0]; ob.value = 'ab'; old.querySelectorAll('div')[0].remove();
+      const r4 = page(OT); const tl4 = r4.querySelectorAll('div')[1]; const k4 = F.fkSet(r4, NT, { x: ob, k: F.fkKey(ob) }, { x: tl4, k: F.fkKey(tl4) });
+      ok(k4 === false && F.fkSet.t === true && r4.replaced === 0 && r4.querySelectorAll('div')[1] === tl4 && r4.querySelectorAll('textarea')[0] !== ob, 'reason: fk_stale_box_dropped_tl_kept ' + JSON.stringify({ k4, t: F.fkSet.t, rp: r4.replaced })); }
+    // M2:兩條路對到不同的新節點 / 留下的節點裡面還有另一個要留的 / 順序變了 ⇒ 整塊換;輸入框留住但捲動節點沒對上 ⇒ fkSet.t 是 false(render 要寫回位置)
+    { const r5 = page('<div class="w"><div id="tl"><p>一</p></div><textarea id="inp"></textarea></div>'); const tl5 = r5.querySelectorAll('div')[1], b5 = r5.querySelectorAll('textarea')[0]; doc.activeElement = b5;
+      const k5 = F.fkSet(r5, '<div class="w"><div id="tl"><p>一</p></div></div><div class="w"><textarea id="inp"></textarea></div>', F.fkTake(r5), { x: tl5, k: F.fkKey(tl5) });
+      ok(k5 === false && F.fkSet.t === false && r5.replaced === 1, 'reason: fk_two_paths_split_rebuilds ' + JSON.stringify({ k5, t: F.fkSet.t, rp: r5.replaced })); }
+    { const r6 = page('<div class="w"><div id="tl"><p>一</p><textarea id="inp"></textarea></div></div>'); const tl6 = r6.querySelectorAll('div')[1], b6 = r6.querySelectorAll('textarea')[0]; doc.activeElement = b6;
+      const k6 = F.fkSet(r6, '<div class="w"><div id="tl"><p>一</p><p>二</p><textarea id="inp"></textarea></div></div>', F.fkTake(r6), { x: tl6, k: F.fkKey(tl6) });
+      ok(k6 === false && F.fkSet.t === false && r6.replaced === 1, 'reason: fk_nested_keep_rebuilds ' + JSON.stringify({ k6, t: F.fkSet.t, rp: r6.replaced })); }
+    { const r7 = page('<div class="w"><div id="tl"><p>一</p></div><div class="send"><textarea id="inp"></textarea></div></div>'); const tl7 = r7.querySelectorAll('div')[1], b7 = r7.querySelectorAll('textarea')[0]; doc.activeElement = b7;
+      const k7 = F.fkSet(r7, '<div class="w"><div class="send"><textarea id="inp"></textarea></div><div id="tl"><p>一</p></div></div>', F.fkTake(r7), { x: tl7, k: F.fkKey(tl7) });
+      ok(k7 === false && F.fkSet.t === false && r7.replaced === 1, 'reason: fk_order_changed_rebuilds ' + JSON.stringify({ k7, t: F.fkSet.t, rp: r7.replaced })); }
+    { const r8 = page(OT); const tl8 = r8.querySelectorAll('div')[1], b8 = r8.querySelectorAll('textarea')[0]; b8.value = 'ab'; doc.activeElement = b8;
+      const k8 = F.fkSet(r8, '<i>頂</i><div class="w"><section><div id="tl"><p>一</p></div></section><div class="send"><textarea id="inp">ab</textarea></div></div>', F.fkTake(r8), { x: tl8, k: F.fkKey(tl8) });
+      ok(k8 === true && F.fkSet.t === false && r8.querySelectorAll('textarea')[0] === b8, 'reason: fk_box_kept_tl_moved_not_kept ' + JSON.stringify({ k8, t: F.fkSet.t })); }
+  }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
@@ -6633,11 +6742,11 @@ const shortcutChecks = (async () => {
   // 5. 接線：render 在 innerHTML 前拿、用 fkSet 換主畫面;留住時 7 處還焦點都不跑
   {
     const r0 = ws.indexOf('  function render() {'), r1 = ws.indexOf('\n  // ---------- 動作 ----------', r0), R = ws.slice(r0, r1);
-    const tAt = R.indexOf('    const fkF = fkMode === S.mode ? fkTake(el) : null; fkMode = S.mode;'), sAt = R.indexOf('    const fkKept = fkSet(el, `${pvBar()}'), gAt = R.indexOf('    if (!fkKept) {');
+    const tAt = R.indexOf('    const fkF = fkMode === S.mode ? fkTake(el) : null;\n'), sAt = R.indexOf('    const fkKept = fkSet(el, `${pvBar()}'), gAt = R.indexOf('    if (!fkKept) {');
     const tail = gAt > 0 ? R.slice(gAt) : '';
     const restores = ['if (dwf)', 'if (arf)', 'if (ezf)', 'if (ghf)', 'if (focus)', 'if (sqF)', 'if (ansF)'];
     const outside = restores.filter((s) => R.indexOf(s) >= 0 && (R.indexOf(s) < gAt || R.indexOf(s) > gAt + tail.indexOf('\n    }\n')));
-    ok(tAt > 0 && sAt > tAt && gAt > sAt && outside.length === 0 && /\.\.\.updDlgHtml\(\) : ''\}`, fkF\);|updDlgHtml\(\) : ''\}`, fkF\);/.test(R), 'reason: fk_render_wired ' + JSON.stringify({ tAt, sAt, gAt, outside }));
+    ok(tAt > 0 && sAt > tAt && gAt > sAt && outside.length === 0 && /updDlgHtml\(\) : ''\}`, fkF, fkT\), tlKept = fkSet\.t;/.test(R), 'reason: fk_render_wired ' + JSON.stringify({ tAt, sAt, gAt, outside }));
     ok(!/\n    el\.innerHTML = `\$\{pvBar\(\)\}\$\{aqGone\(\)\}/.test(R), 'reason: fk_render_plain_innerhtml_back');
   }
 }
@@ -6923,6 +7032,408 @@ const shortcutChecks = (async () => {
   ok(i1 > 0 && i2 > i1 && L.includes('clearTimeout(TOL.t); TOL.t = 0;'), 'reason: tol_send_key_uses_stale_button');
   ok(ws.includes('TOL.t = setTimeout(() => { TOL.t = 0; if (S.mode === kind) refreshTo(kind); }, TOL_MS);'), 'reason: tol_timer_not_reset');
 }
+// B42(9ad07 NOTE-long-paste-9ad07-1207,39ac5):長文貼上改附件;不無聲截斷;沒有 text_put 就整封擋下;NUL 頁面先去
+{
+  const a = ws.indexOf('  const PASTE_BIG = 8192'), b = ws.indexOf('  // ---- 送出紀錄 100 則', a);
+  ok(a > 0 && b > a, 'reason: b42_block_missing');
+  const box = { CT: { att: [], txt: [], txtOpen: -1, note: '' }, has: false, calls: [], esc: (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), errText: (e) => '沒送出:' + (e.code || e.message), TextEncoder };
+  vm.createContext(box);
+  vm.runInContext('const CT = this.CT, esc = this.esc, errText = this.errText; const ctHas = (t) => t === "text_put" && this.has; const act = async (t, b) => { this.calls.push(t); this.bodies = (this.bodies || []).concat([b]); if (this.fail) throw Object.assign(new Error("x"), { code: "attach_too_big" }); return { media_id: "m" + this.calls.length }; };\n' + ws.slice(a, b) + '\nObject.assign(this, { pasteBig, txtAdd, txtChips, txtPeek, txtPut, u8len, TXT_FILE });', box);
+  const X = box;
+  ok(X.pasteBig('a'.repeat(8192)) === false && X.pasteBig('a'.repeat(8193)) === true, 'reason: b42_threshold_bytes');
+  ok(X.pasteBig('中'.repeat(2730)) === false && X.pasteBig('中'.repeat(2731)) === true, 'reason: b42_threshold_utf8');
+  ok(X.pasteBig(Array(200).fill('x').join('\n')) === false && X.pasteBig(Array(201).fill('x').join('\n')) === true, 'reason: b42_threshold_lines');
+  ok(X.TXT_FILE.test('a.txt') && X.TXT_FILE.test('B.MD') && X.TXT_FILE.test('p.html') && X.TXT_FILE.test('p.htm') && !X.TXT_FILE.test('a.exe') && !X.TXT_FILE.test('a.txt.exe'), 'reason: b42_drop_types');
+  // NUL 頁面先去掉(001c4 r0:aibd 有 NUL 就 400 text_has_nul、不改字)
+  ok(X.txtAdd('a\u0000b\u0000', 'n.txt') === true && X.CT.txt[0].text === 'ab' && X.CT.txt[0].chars === 2, 'reason: b42_nul_kept'); X.CT.txt.length = 0;
+  // 上限:2 MB、圖和長文合計 4 個
+  ok(X.txtAdd('x'.repeat(2 * 1048576 + 1), '') === false && /超過 2 MB/.test(X.CT.note) && X.CT.txt.length === 0, 'reason: b42_max_size');
+  X.CT.att.push({ id: 'i1' }, { id: 'i2' }, { id: 'i3' });
+  ok(X.txtAdd('第一行\n\n 第二行 \n第三行', '<b>.md') === true && X.CT.txt.length === 1 && X.CT.txt[0].head === '第一行 / 第二行' && X.CT.txt[0].chars === 14, 'reason: b42_add ' + JSON.stringify(X.CT.txt[0]));
+  ok(X.txtAdd('再一份', '') === false && /最多 4 個/.test(X.CT.note), 'reason: b42_max_count');
+  const chip = X.txtChips();
+  ok(chip.includes('&lt;b&gt;.md') && !chip.includes('<b><b>') && chip.includes('data-txtx="0"') && chip.includes('data-txtopen="0"') && chip.includes('14 字'), 'reason: b42_chip ' + chip);
+  ok(X.txtPeek() === '', 'reason: b42_peek_closed');
+  X.CT.txtOpen = 0; ok(X.txtPeek().startsWith('<pre class="atxp">第一行'), 'reason: b42_peek_open');
+  X.CT.txt.push({ text: '字'.repeat(5000), chars: 5000, name: '', head: '', id: '' }); X.CT.txtOpen = 1;
+  ok(/只先顯示前 4,000 字;送出時整份 5,000 字一起附上/.test(X.txtPeek()), 'reason: b42_peek_trunc_said');
+  lateChecks.push((async () => {
+    let er = null; try { await X.txtPut(); } catch (e) { er = e; }
+    ok(er && /還收不了長文附件,整封沒送/.test(er.message) && X.calls.length === 0, 'reason: b42_no_act_blocks_send');
+    X.has = true; X.fail = true; er = null; try { await X.txtPut(); } catch (e) { er = e; }
+    ok(er && er.message === '長文沒存進 AIB,整封沒送(附件還在,可以再按送出):attach_too_big' && X.CT.txt.every((t) => !t.id), 'reason: b42_put_fail ' + (er && er.message));
+    X.fail = false; X.calls.length = 0; const ids = await X.txtPut(); const again = await X.txtPut();
+    ok(ids.length === 2 && X.calls.length === 2 && X.calls.every((c) => c === 'text_put') && again.join() === ids.join(), 'reason: b42_put_once ' + JSON.stringify([ids, X.calls]));
+    ok(X.bodies.slice(-2).every((b) => Object.keys(b).join() === 'text'), 'reason: b42_put_body_only_text');
+    X.CT.txt.length = 0; ok((await X.txtPut()).length === 0 && X.calls.length === 2, 'reason: b42_put_none');
+  })());
+  // 接線
+  { const tas = ws.match(/<textarea class="inp" id="inp"[^>]*>/g) || []; ok(tas.length === 5 && tas.every((x) => !/maxlength/.test(x)), 'reason: b42_no_maxlength ' + tas.length); }
+  const P = ws.slice(ws.indexOf("  el.addEventListener('paste', (e) => {"), ws.indexOf('  // 帳號順序(新增夥伴'));
+  ok(P.includes("const t = e.clipboardData.getData('text/plain');") && P.includes("if (t && pasteBig(t) && txtOk(sendKindOf(e.target))) { e.preventDefault(); S.drafts[S.mode] = e.target.value;"), 'reason: b42_paste_wire');
+  ok(P.includes("if (!txtAdd(t, '')) CT.note += '(剪貼簿裡的內容還在)'; render(); }"), 'reason: b42_paste_clipboard_kept');
+  ok(P.includes("TXT_FILE.test(x.name || '')); if (!d || !txtOk(sendKindOf(e.target))) return;") && P.includes('if (d.size > PASTE_MAX)') && P.includes('d.text().then('), 'reason: b42_drop_wire');
+  const SS = ws.slice(ws.indexOf('  async function sendSeat(seatId, text) {'), ws.indexOf('  // 共同對話:打 @'));
+  ok(SS.indexOf('waitMark(') < SS.indexOf('await txtPut()') && SS.indexOf('await txtPut()') < SS.indexOf("act('seat_input'") && SS.includes('catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; }'), 'reason: b42_put_before_send');
+  const d0 = ws.indexOf('  async function doSend(kind, code) {'), DS = ws.slice(d0, ws.indexOf('S.sending = true; render();', d0));
+  ok(DS.includes('    if (typed && u8len(typed) > SEND_MAX && !S.sending) {') && DS.includes('      if (txtOk(kind)) { if (txtAdd(typed, \'\')) { i.value = \'\'; S.drafts[S.mode] = \'\';') && DS.indexOf('SEND_MAX') < DS.indexOf('if (!text || S.sending) return;') && DS.includes('太長(超過 32 KB),已改成附件;再按一次送出'), 'reason: b42_too_long_said');
+  ok(DS.includes("CT.txt.length ? '(附件)' : '(附圖)'") && DS.includes('長文附件先只能送給單一席'), 'reason: b42_doSend');
+  // aeb5c M2:轉附件只在 aibd 有 text_put 且單席對話(不在回答信件中)
+  { const a2 = ws.indexOf('  const sendKindOf = '), b2 = ws.indexOf('\n  function txtAdd(', a2); ok(a2 > 0 && b2 > a2, 'reason: b42_txtok_missing');
+    const bx = { S: { mode: 's1', cinbAns: null }, has: true }; vm.createContext(bx);
+    vm.runInContext('const S = this.S; const ctHas = (t) => t === "text_put" && this.has;\n' + ws.slice(a2, b2) + '\nthis.txtOk = txtOk; this.sendKindOf = sendKindOf;', bx);
+    const inpIn = (k) => ({ closest: (s) => (s === '.send' ? { querySelector: () => ({ dataset: { send: k } }) } : null) });
+    ok(bx.txtOk('seat') === true && bx.sendKindOf(inpIn('seat')) === 'seat' && bx.sendKindOf({ closest: () => null }) === '', 'reason: b42_txtok_seat');
+    ok(['shared', 'node', 'legacy', ''].every((k) => bx.txtOk(k) === false), 'reason: b42_txtok_only_seat');
+    bx.S.cinbAns = { seat: 's1' }; ok(bx.txtOk('seat') === false, 'reason: b42_txtok_not_answering'); bx.S.cinbAns = null;
+    bx.has = false; ok(bx.txtOk('seat') === false, 'reason: b42_txtok_needs_text_put'); }
+  // aeb5c M1:加圖也算圖 + 長文合計;送出超過 4 個整封擋、不截;成功才清長文
+  ok(ws.includes('if (ANN.slot == null && CT.att.length + CT.txt.length >= ATT_MAX) {'), 'reason: b42_image_counts_text');
+  ok(SS.includes("if (CT.att.length + CT.txt.length > ATT_MAX) throw new Error('附件超過 4 個(圖和長文合計),整封沒送;先拿掉幾個');") && !/concat\(tids\)\.slice/.test(SS), 'reason: b42_over_four_blocked');
+  ok(SS.includes('CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1;'), 'reason: b42_send_clears_text'); // aeb5c #964 合入:只清這次送出的長文(送出途中再貼的留著)
+  ok(/\.atxp\{[^}]*overflow:auto/.test(read('apps/web/dist/ws.css')) && ws.includes("'.db', '.atxp']"), 'reason: b42_css');
+}
+// 全頁拖檔防護(aeb5c REVIEW-b42 N、REVIEW-dropguard-41798958e6 N1–N3;9ad07 12-07):共用 dropguard.js,每一頁都載;只有能放的地方顯示可放;提示寫原因
+{
+  const dg = read('apps/web/dist/dropguard.js');
+  ok(dg.length > 0, 'reason: dropguard_missing');
+  // 每一頁都載同一份、排在頁面自己的程式前面;頁面不再各自抄一份 document 拖放
+  for (const f of ['index.html', 'contacts.html', 'saved.html']) {
+    const h = read('apps/web/dist/' + f), i = h.indexOf('<script src="dropguard.js" defer></script>'), j = h.search(/<script src="(?!dropguard\.js)[^"]+" defer><\/script>/);
+    ok(i > 0 && j > i, 'reason: dropguard_not_on_page ' + f);
+  }
+  for (const f of fs.readdirSync(path.join(__dirname, '..', 'dist')).filter((x) => x.endsWith('.js') && x !== 'dropguard.js')) ok(!/document\.addEventListener\('(dragover|drop)'/.test(read('apps/web/dist/' + f)), 'reason: dropguard_copied_into ' + f);
+  // 行為:假 document / window 跑整份
+  const mk = () => {
+    const L = {}, els = [];
+    const box = { L, els, window: {}, setTimeout: () => 0, clearTimeout: () => {} };
+    box.document = { addEventListener: (t, f) => { L[t] = f; }, getElementById: (id) => els.find((x) => x.id === id) || null, createElement: () => { const x = { style: {}, setAttribute() {}, isConnected: true, remove() { this.isConnected = false; } }; return x; }, body: { appendChild: (x) => els.push(x) } };
+    vm.createContext(box); vm.runInContext(dg, box); return box;
+  };
+  const ev = (types, o = {}) => Object.assign({ dataTransfer: { types, dropEffect: 'move' }, defaultPrevented: false, p: 0, preventDefault() { this.p++; this.defaultPrevented = true; } }, o);
+  { const B = mk(), D = B.window.aibDrop;
+    ok(D && ['dragover', 'drop', 'dragleave', 'dragend'].every((t) => typeof B.L[t] === 'function'), 'reason: dropguard_not_on_document');
+    // 沒設 accept(聯絡中心、存檔頁)⇒ 整頁不能放、用內建的小提示
+    const o1 = ev(['Files']); B.L.dragover(o1);
+    ok(o1.p === 1 && o1.dataTransfer.dropEffect === 'none' && B.els.length === 1 && B.els[0].textContent === '這裡不能放檔案', 'reason: dropguard_default_page');
+    const o2 = ev(['Files']); B.L.dragover(o2); ok(B.els[0].textContent === '這裡不能放檔案' && D.last === '這裡不能放檔案', 'reason: dropguard_said_once');
+    const t1 = ev(['text/plain']); B.L.dragover(t1); B.L.drop(t1); ok(t1.p === 0, 'reason: dropguard_text_untouched');
+    const d1 = ev(['Files']); B.L.drop(d1); ok(d1.p === 1, 'reason: dropguard_drop_blocked');
+    const n1 = { p: 0, preventDefault() { this.p++; } }; B.L.dragover(n1); B.L.drop(n1); ok(n1.p === 0, 'reason: dropguard_no_datatransfer'); }
+  { const B = mk(), D = B.window.aibDrop, said = [];
+    D.say = (m) => said.push(m); D.accept = (e) => (e.at === 'inp' ? '' : e.at === 'txt' ? '這裡現在收不了文字附件' : '這裡不能放檔案;x');
+    const a = ev(['Files'], { at: 'inp' }); B.L.dragover(a); ok(a.p === 1 && a.dataTransfer.dropEffect === 'copy' && said.length === 0, 'reason: dropguard_accept_copy');
+    const b = ev(['Files'], { at: 'body' }); B.L.dragover(b); ok(b.dataTransfer.dropEffect === 'none' && said.join() === '這裡不能放檔案;x', 'reason: dropguard_page_reason');
+    for (let i = 0; i < 5; i++) B.L.dragover(ev(['Files'], { at: 'body' })); ok(said.length === 1, 'reason: dropguard_said_once_per_drag ' + said.length);
+    const c = ev(['Files'], { at: 'txt' }); B.L.dragover(c); ok(said[1] === '這裡現在收不了文字附件' && B.els.length === 0, 'reason: dropguard_page_say');
+    const taken = ev(['Files'], { at: 'inp', defaultPrevented: true }); B.L.drop(taken); ok(taken.p === 0 && said.length === 2 && D.last === '', 'reason: dropguard_taken_drop_untouched');
+    const left = ev(['Files'], { at: 'txt' }); B.L.drop(left); ok(left.p === 1 && said[2] === '這裡現在收不了文字附件', 'reason: dropguard_drop_reason');
+    B.L.dragleave(ev(['Files'], { relatedTarget: null })); ok(D.last === '', 'reason: dropguard_reset_on_leave'); }
+  // 工作區頁的原因(N1):文字檔講實際原因、圖片可放、其他檔講輸入框收什麼
+  { const a = ws.indexOf('  const TXT_MIME = '), b = ws.indexOf("  if (window.aibDrop) { window.aibDrop.accept = dropWhy;", a);
+    ok(a > 0 && b > a, 'reason: dropwhy_missing');
+    const bx = { has: false, ok: false }; vm.createContext(bx);
+    vm.runInContext('const TXT_FILE = /\\.(txt|md|markdown|html?)$/i; const sendKindOf = () => "seat"; const txtOk = () => this.ok; const ctHas = (t) => t === "text_put" && this.has;\n' + ws.slice(a, b) + '\nthis.dropWhy = dropWhy;', bx);
+    const at = (id, items, files) => ({ target: { id }, dataTransfer: { items: items.map((type) => ({ kind: 'file', type })), files: files || [] } });
+    ok(/^這裡不能放檔案/.test(bx.dropWhy(at('tl', ['image/png']))), 'reason: dropwhy_outside_inp');
+    ok(bx.dropWhy(at('inp', ['image/png'])) === '', 'reason: dropwhy_image_ok');
+    // aeb5c M1:拖曳中拿不到型別(items 空、type '')⇒ 先放行;放下時有檔名再判
+    ok(bx.dropWhy(at('inp', [])) === '' && bx.dropWhy(at('inp', [''])) === '' && bx.dropWhy(at('inp', ['application/zip', ''])) === '', 'reason: dropwhy_unknown_type_let_through');
+    ok(/^這種檔不能放這裡/.test(bx.dropWhy(at('inp', [], [{ name: 'a.bin', type: '' }]))) && bx.dropWhy(at('inp', [], [{ name: 'p.png', type: 'image/png' }])) === '', 'reason: dropwhy_drop_judges_by_file');
+    ok(bx.dropWhy(at('inp', ['text/markdown'])).startsWith('這裡現在收不了文字附件(這一版 AIB 還不支援)'), 'reason: dropwhy_text_no_act');
+    bx.has = true; ok(/這裡現在收不了文字附件;文字附件只能放在單一席的對話裡/.test(bx.dropWhy(at('inp', ['text/plain']))), 'reason: dropwhy_text_not_seat');
+    bx.ok = true; ok(bx.dropWhy(at('inp', ['text/html'])) === '' && bx.dropWhy(at('inp', [], [{ name: 'a.md', type: '' }])) === '', 'reason: dropwhy_text_ok');
+    ok(/^這種檔不能放這裡;輸入框只收圖片和文字檔/.test(bx.dropWhy(at('inp', ['application/zip']))) && /^這種檔不能放這裡/.test(bx.dropWhy(at('inp', [], [{ name: 'a.zip', type: 'application/zip' }]))), 'reason: dropwhy_other_file');
+    bx.ok = false; ok(bx.dropWhy(at('inp', ['application/zip'])) === '這種檔不能放這裡;輸入框只收圖片', 'reason: dropwhy_other_file_no_text');
+    ok(ws.includes("if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); S.dropHint = S.hint; render(); }; }"), 'reason: dropwhy_not_wired');
+    // aeb5c REVIEW-dropguard-7014aad3b6 N:檔案收下 ⇒ 拖檔講的紅字拿掉;換過的別句提示照留
+    const hx = { S: { hint: '', hintKind: '' } }; vm.createContext(hx);
+    vm.runInContext('const TXT_FILE = /x/; const S = this.S; const say = (m, k) => { S.hint = m; S.hintKind = k || ""; }; const render = () => { this.drawn = (this.drawn || 0) + 1; };\n' + ws.slice(a, b) + '\nthis.dropHintOff = dropHintOff;', hx);
+    const sayD = (m) => { hx.S.hint = m; hx.S.hintKind = 'err'; hx.S.dropHint = hx.S.hint; };
+    sayD('這裡不能放檔案;要附圖請拖到對話的輸入框'); hx.dropHintOff(); ok(hx.S.hint === '' && hx.S.hintKind === '' && hx.S.dropHint === '' && hx.drawn === 1, 'reason: drophint_cleared_on_take');
+    sayD('這種檔不能放這裡'); hx.S.hint = '送出失敗'; hx.dropHintOff(); ok(hx.S.hint === '送出失敗' && hx.drawn === 1 && hx.S.dropHint === '', 'reason: drophint_other_hint_kept');
+    const dz = ws.slice(ws.indexOf("  el.addEventListener('drop', (e) => {\n    if (!attBox(e.target)"), b);
+    ok(/if \(fs\.length\) \{ e\.preventDefault\(\); dropHintOff\(\); attAdd\(/.test(dz) && /e\.preventDefault\(\); S\.drafts\[S\.mode\] = e\.target\.value; dropHintOff\(\);/.test(dz), 'reason: drophint_off_on_image_and_text'); }
+}
+// 長對話(9ad07 12-07,39ac5 RCPT-longthread):對話窗只畫最近 TL_CAP 列,捲到頂再補;往上看時新訊息進來開頭不動
+{
+  const a = ws.indexOf('  const TL_CAP = 200;'), b = ws.indexOf('  function seatWin(s) {', a);
+  ok(a > 0 && b > a, 'reason: tlcap_missing');
+  const box = { S: {}, renders: 0, tl: null };
+  vm.createContext(box);
+  vm.runInContext('const S = this.S; const esc = (x) => String(x); const document = { getElementById: (id) => (id === "tl" ? this.tl : null) }; const render = () => { this.renders++; }; const uiW = (k) => k; const getComputedStyle = (x) => this.getComputedStyle(x); const matchMedia = (q) => (this.mm ? this.mm(q) : { matches: false }); const requestAnimationFrame = (f) => { this.raf.push(f); return 1; }; const performance = { now: () => this.now };\n' + ws.slice(a, b) + '\nthis.tlWheelSmooth = tlWheelSmooth; this.tlWheelKind = tlWheelKind; this.tlWheelWatch = tlWheelWatch; this.tlGlide = tlGlide; this.tlGlideStop = tlGlideStop; this.tlCap = tlCap; this.tlMore = tlMore; this.TL_CAP = TL_CAP; this.tlScrolled = tlScrolled; this.tlEndMark = tlEndMark; this.tlEnd = tlEnd; this.tlWheelUp = tlWheelUp;', box);
+  const hs = (n) => Array.from({ length: n }, (_, i) => '<p>' + i + '</p>');
+  const shown = (h) => (h.match(/<p>/g) || []).length;
+  ok(box.TL_CAP === 200, 'reason: tlcap_200');
+  const h1 = box.tlCap('seat:a', hs(1000));
+  ok(shown(h1) === 200 && h1.includes('<p>999</p>') && !h1.includes('<p>799</p>') && h1.includes('data-tlmore="seat:a"') && h1.includes('看更早的 200 列(前面還有 800 列)'), 'reason: tlcap_caps_rows ' + shown(h1));
+  ok(box.tlCap('seat:b', hs(50)) === hs(50).join(''), 'reason: tlcap_short_untouched');
+  // 貼底:新的一則進來,視窗跟著往後
+  box.tl = { scrollTop: 900, clientHeight: 100, scrollHeight: 1000 }; box.S.tlFree = false;
+  const h2 = box.tlCap('seat:a', hs(1001)); ok(h2.includes('<p>1000</p>') && !h2.includes('<p>800</p>') && shown(h2) === 200, 'reason: tlcap_follow_at_end');
+  // 往上看(不貼底):新的進來,開頭那一列不動
+  box.tl = { scrollTop: 100, clientHeight: 100, scrollHeight: 1000 }; box.S.tlFree = true;
+  const h3 = box.tlCap('seat:a', hs(1003)); ok(h3.includes('<p>801</p>') && h3.includes('<p>1002</p>') && shown(h3) === 202, 'reason: tlcap_pin_when_reading_up ' + shown(h3));
+  // 再往前:多補 TL_CAP 列,而且有重畫
+  box.tlMore('seat:a'); const h4 = box.tlCap('seat:a', hs(1003));
+  ok(box.renders === 1 && h4.includes('<p>601</p>') && !h4.includes('<p>600</p>') && h4.includes('前面還有 601 列'), 'reason: tlmore_adds_cap');
+  // 貼底時按「看更早」也要補(按了就照 pin 畫一次)
+  box.tl = { scrollTop: 900, clientHeight: 100, scrollHeight: 1000 }; box.S.tlFree = false;
+  const h5 = box.tlCap('seat:c', hs(1000)); box.tlMore('seat:c'); const h6 = box.tlCap('seat:c', hs(1000));
+  ok(shown(h5) === 200 && shown(h6) === 400 && h6.includes('<p>600</p>') && !h6.includes('<p>599</p>'), 'reason: tlmore_even_at_end ' + shown(h6));
+  // aeb5c REVIEW-longthread-b4da5a0ee8 M1:按過「看更早」只管下一次重畫;之後回到底部要縮回 200 列
+  const h7 = box.tlCap('seat:c', hs(1001)); ok(shown(h7) === 200 && h7.includes('<p>1000</p>'), 'reason: tlmore_then_bottom_back_to_cap ' + shown(h7));
+  // 接線:席窗用它、換窗回到最近 TL_CAP 列、捲到頂自動補、點按鈕會補
+  ok(ws.includes("tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id))"), 'reason: tlcap_wired_seatwin');
+  ok(/function setMode\(m\) \{ S\.tlWin = \{\};/.test(ws), 'reason: tlcap_reset_on_switch');
+  ok(ws.includes("const tm = x.closest('[data-tlmore]'); if (tm) return tlMore(tm.dataset.tlmore);"), 'reason: tlmore_click_wired');
+  // Andy 12-07「往上拉時會一直被拉下來」(5b560):貼底 = 使用者沒往上捲過;往上捲一下就鬆開,捲回最底(2 px 內)或按「回到最新」才再跟
+  { const mk = (y, h, n) => { const cls = new Set(); const kids = []; return { scrollTop: y, clientHeight: 100, scrollHeight: h || 1000, childElementCount: n || 10, classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), has: (c) => cls.has(c) }, querySelector: () => kids[0] || null, insertAdjacentHTML: (w, html) => kids.push(html), kids }; };
+    box.S.tlFree = false; const e1 = mk(900); box.tlScrolled(e1); ok(box.S.tlFree === false, 'reason: tl_free_first_event_only_records');
+    e1.scrollTop = 896; box.tlScrolled(e1); ok(box.S.tlFree === true && box.S.tlFreeN === 10 && e1.kids.length === 1 && e1.kids[0].includes('data-tlend="1"') && e1.kids[0].includes('tl_end'), 'reason: tl_free_on_small_scroll_up');
+    ok(!e1.classList.has('free'), 'reason: tl_end_hidden_without_new_rows');
+    e1.childElementCount = 11; box.tlEndMark(e1); ok(e1.classList.has('free'), 'reason: tl_end_shown_with_new_rows');
+    e1.scrollTop = 897; box.tlScrolled(e1); ok(box.S.tlFree === true && box.S.tlFreeN === 10, 'reason: tl_free_kept_scrolling_down_not_end');
+    e1.scrollTop = 899; box.tlScrolled(e1); ok(box.S.tlFree === false && !e1.classList.has('free') && e1.kids.length === 1, 'reason: tl_follow_again_at_end');
+    box.S.tlFree = false; const e2 = mk(300); box.tlScrolled(e2); ok(box.S.tlFree === false, 'reason: tl_new_node_not_judged'); box.S.tlFree = true;
+    const e3 = mk(900); box.tlScrolled(e3); ok(box.S.tlFree === false, 'reason: tl_new_node_at_end_follows'); box.S.tlFree = true;
+    let smooth = null; e2.scrollTo = (o) => { smooth = o; }; box.tl = e2; box.matchMedia = undefined; box.tlEnd(); ok(box.S.tlFree === false && smooth && smooth.top === 1e9 && smooth.behavior === 'smooth' && !e2.classList.has('free'), 'reason: tl_end_button_follows ' + JSON.stringify(smooth)); }
+  // aeb5c REVIEW-scroll-a66b059e9c L1:對話區在頂端、或滾的是裡面自己能捲的區塊 ⇒ 滾輪往上不鬆開
+  { const tlE = { scrollTop: 50, childElementCount: 5, contains: () => true, querySelector: () => ({}), classList: { toggle: () => {} } };
+    const inner = { scrollHeight: 300, clientHeight: 100, scrollTop: 20, parentElement: tlE, closest: () => tlE };
+    const plain = { scrollHeight: 20, clientHeight: 20, scrollTop: 0, parentElement: tlE, closest: () => tlE };
+    box.getComputedStyle = () => ({ overflowY: 'auto' }); box.tl = tlE;
+    box.S.tlFree = false; tlE.scrollTop = 0; box.tlWheelUp({ target: plain }); ok(box.S.tlFree === false, 'reason: tl_wheel_at_top_keeps_follow');
+    tlE.scrollTop = 50; box.tlWheelUp({ target: inner }); ok(box.S.tlFree === false, 'reason: tl_wheel_inner_scroller_keeps_follow');
+    box.tlWheelUp({ target: plain }); ok(box.S.tlFree === true && box.S.tlFreeN === 5, 'reason: tl_wheel_up_lets_go'); box.S.tlFree = false; }
+  // 5b560 (c)(Andy「滾輪向上划動時會太快,要絲滑優雅」):滑鼠滾輪一格分很多幀走完;觸控板、減少動態、Ctrl、內層區塊、到邊都照原生
+  { box.raf = []; box.now = 1000; box.mm = null;
+    const mkT = (y) => { let top = y; const t = { clientHeight: 100, scrollHeight: 2000, childElementCount: 5, contains: () => true, querySelector: () => ({}), classList: { toggle: () => {} } }; Object.defineProperty(t, 'scrollTop', { get: () => top, set: (v) => { top = Math.max(0, Math.min(t.scrollHeight - t.clientHeight, Math.round(v))); } }); return t; };
+    const kid = (t) => ({ scrollHeight: 20, clientHeight: 20, scrollTop: 0, parentElement: t, closest: () => t });
+    const wev = (t, o) => { const e = Object.assign({ deltaX: 0, deltaY: -100, wheelDeltaY: 120, deltaMode: 0, ctrlKey: false, metaKey: false, defaultPrevented: false, target: kid(t), prevented: 0 }, o); e.preventDefault = () => { e.prevented++; }; return e; };
+    const play = (t) => { const ys = [t.scrollTop]; let n = 0; while (box.raf.length && n++ < 200) { const f = box.raf.shift(); box.now += 16; f(box.now); ys.push(t.scrollTop); } return ys; };
+    box.getComputedStyle = () => ({ overflowY: 'visible' });
+    let t = mkT(500); box.tl = t; let e = wev(t); box.tlWheelSmooth(e); const ys = play(t); const steps = ys.slice(1).map((y, i) => y - ys[i]).filter((d) => d);
+    ok(e.prevented === 1 && t.scrollTop === 400 && steps.length >= 8 && Math.max(...steps.map(Math.abs)) <= 30 && steps.every((d) => d < 0), 'reason: sm_notch_glides ' + steps.join(','));
+    t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); play(t).length; box.raf = []; box.tlWheelSmooth.on = false;
+    t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); box.now += 40; box.tlWheelSmooth(wev(t)); play(t); ok(t.scrollTop === 300 && box.raf.length === 0, 'reason: sm_notches_stack ' + t.scrollTop);
+    t = mkT(50); box.tl = t; box.tlWheelSmooth(wev(t)); play(t); ok(t.scrollTop === 0, 'reason: sm_clamped_at_top ' + t.scrollTop);
+    t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t, { deltaY: 3, deltaMode: 1, wheelDeltaY: -120 })); play(t); ok(t.scrollTop === 620, 'reason: sm_line_mode_down ' + t.scrollTop);
+    const native = (name, t, o) => { box.tl = t; const e = wev(t, o); box.tlWheelSmooth(e); ok(e.prevented === 0 && box.raf.length === 0 && t.scrollTop === t.y0, 'reason: ' + name); box.raf = []; box.tlWheelSmooth.on = false; };
+    const T = (y) => { const t = mkT(y); t.y0 = y; return t; };
+    native('sm_trackpad_native', T(500), { deltaY: -2.6764, wheelDeltaY: 8 });
+    native('sm_trackpad_120_native', T(500), { deltaY: -40.19, wheelDeltaY: 120 });
+    native('sm_ctrl_native', T(500), { ctrlKey: true });
+    native('sm_sideways_native', T(500), { deltaX: -200 });
+    native('sm_at_top_native', T(0), {});
+    { const t = T(500); t.contains = () => false; native('sm_outside_native', t, { target: { closest: () => null } }); }
+    { const t = T(500); const inner = { scrollHeight: 300, clientHeight: 100, scrollTop: 20, parentElement: t, closest: () => t }; box.getComputedStyle = () => ({ overflowY: 'auto' }); native('sm_inner_native', t, { target: inner });
+      const t2 = mkT(500); box.tl = t2; const e2 = wev(t2, { target: { scrollHeight: 300, clientHeight: 100, scrollTop: 0, parentElement: t2, closest: () => t2 } }); box.tlWheelSmooth(e2); play(t2); ok(e2.prevented === 1 && t2.scrollTop === 400, 'reason: sm_inner_at_edge_glides ' + t2.scrollTop);
+      const t3 = mkT(500); box.tl = t3; const e3 = wev(t3, { deltaY: 100, wheelDeltaY: -120, target: { scrollHeight: 300, clientHeight: 100, scrollTop: 200, parentElement: t3, closest: () => t3 } }); box.tlWheelSmooth(e3); play(t3); ok(e3.prevented === 1 && t3.scrollTop === 600, 'reason: sm_inner_at_bottom_glides_down ' + t3.scrollTop);
+      box.getComputedStyle = () => ({ overflowY: 'visible' }); }
+    box.mm = () => ({ matches: true }); native('sm_still_native', T(500), {}); box.mm = null;
+    t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); box.tlGlideStop(); play(t); ok(t.scrollTop === 500, 'reason: sm_stop_cancels ' + t.scrollTop);
+    t = mkT(500); box.tl = t; box.tlWheelSmooth(wev(t)); t.scrollTo = () => {}; box.tlEnd(); play(t); ok(t.scrollTop === 500 && box.S.tlFree === false, 'reason: sm_end_button_cancels ' + t.scrollTop); }
+  ok(ws.includes("if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelWatch, { passive: true }); }"), 'reason: sm_wired_on_tl_only');
+  // 5b560 (c2) / aeb5c REVIEW-scroll-c-190d77ca55 L1:平常只掛不攔的;判到滑鼠才掛會攔的,看到觸控板型就拆
+  { const L = []; const t = { addEventListener: (ty, fn, o) => L.push(['+', fn.name, o && o.passive]), removeEventListener: (ty, fn, o) => L.push(['-', fn.name, o && o.passive]) };
+    const ev = (o) => Object.assign({ currentTarget: t, deltaX: 0, deltaY: -100, wheelDeltaY: 120, deltaMode: 0 }, o);
+    box.tlWheelWatch(ev({ deltaY: -2.68, wheelDeltaY: 8 })); ok(L.length === 0, 'reason: sm_watch_pad_no_arm ' + JSON.stringify(L));
+    box.tlWheelWatch(ev({})); ok(L.length === 0, 'reason: sm_watch_arms_right_after_pad ' + JSON.stringify(L)); // 觸控板後 1 秒內不判滑鼠(5b560 12-08 慢滑)
+    box.now += 2000; box.tlWheelWatch(ev({})); ok(L.length === 1 && L[0][0] === '+' && L[0][1] === 'tlWheelSmooth' && L[0][2] === false && t._tla === 1, 'reason: sm_watch_arms_on_mouse ' + JSON.stringify(L));
+    box.tlWheelWatch(ev({})); ok(L.length === 1, 'reason: sm_watch_arms_once ' + JSON.stringify(L));
+    box.tlWheelSmooth.on = true; box.tlWheelWatch(ev({ deltaY: -40.19, wheelDeltaY: 120 }));
+    ok(L.length === 2 && L[1][0] === '-' && L[1][1] === 'tlWheelSmooth' && L[1][2] === false && !t._tla && box.tlWheelSmooth.on === false, 'reason: sm_watch_disarms_on_pad ' + JSON.stringify(L));
+    box.now += 2000; box.tlWheelWatch(ev({ deltaMode: 1, deltaY: -3, wheelDeltaY: undefined })); ok(L.length === 3 && L[2][0] === '+', 'reason: sm_watch_line_mode_arms ' + JSON.stringify(L)); box.now += 2000; }
+  // aeb5c REVIEW-scroll-c2-9410a1b391 N3:減少動態開著就不掛;N2:判到的結果跟著換窗(新的 #tl)走,看到觸控板型就忘掉
+  { const L = []; const mk = () => ({ addEventListener: (ty, fn, o) => L.push(['+', fn.name, o && o.passive]), removeEventListener: (ty, fn) => L.push(['-', fn.name]) });
+    box.tlWheelWatch.armed = 0; const t = mk(), t2 = mk(); const ev = (o) => Object.assign({ currentTarget: t, deltaX: 0, deltaY: -100, wheelDeltaY: 120, deltaMode: 0 }, o);
+    box.now += 2000; box.mm = () => ({ matches: true }); box.tlWheelWatch(ev({})); ok(L.length === 0 && !t._tla && !box.tlWheelWatch.armed, 'reason: sm_watch_still_no_arm ' + JSON.stringify(L)); box.mm = null;
+    box.tlWheelWatch(ev({})); ok(L.length === 1 && t._tla === 1 && box.tlWheelWatch.armed === 1, 'reason: sm_watch_remembers_mouse ' + JSON.stringify(L));
+    box.tlWheelWatch(ev({ currentTarget: t2, deltaY: -2.68, wheelDeltaY: 8 })); ok(!box.tlWheelWatch.armed && !t2._tla, 'reason: sm_watch_pad_forgets_on_new_tl');
+    box.tlWheelWatch.armed = 0; box.tlWheelWatch.padAt = -1e9; }
+  // Andy 12-08(5b560):觸控板慢慢滑全程不能停一下 / 跳一下。慢滑序列(很多小 deltaY、精確量)⇒ 一次都不攔、不掛會攔的、不補間;
+  // 一串裡混進一個看起來像滑鼠的(wheelDeltaY 120 的倍數)也照原生;不能攔的事件不補間(原生已經捲了,再補就多一段)
+  { box.raf = []; box.tlWheelSmooth.on = false; box.tlWheelWatch.armed = 0; box.tlWheelWatch.padAt = -1e9; box.now = 50000; let top = 3000; const L = [];
+    const t = { clientHeight: 400, scrollHeight: 8000, contains: () => true, get scrollTop() { return top; }, set scrollTop(v) { top = Math.max(0, Math.min(7600, Math.round(v))); }, addEventListener: (ty, fn, o) => L.push(['+', fn.name, o && o.passive]), removeEventListener: (ty, fn) => L.push(['-', fn.name]) };
+    box.tl = t; box.getComputedStyle = () => ({ overflowY: 'visible' });
+    const we = (dy, wd, o) => Object.assign({ currentTarget: t, deltaX: 0, deltaY: dy, wheelDeltaY: wd, deltaMode: 0, cancelable: true, defaultPrevented: false, target: { parentElement: t, closest: () => t, scrollHeight: 1, clientHeight: 1 }, n: 0, preventDefault() { this.n++; } }, o);
+    const feed = (e) => { const was = t._tla; box.tlWheelWatch(e); if (was && t._tla) box.tlWheelSmooth(e); return e.n; }; // 同一次派送裡新掛上的監聽收不到這一個;拆掉的也不會再叫
+    let pd = 0; for (let k = 0; k < 150; k++) { box.now += 16; const dy = -(0.5 + (k % 4) * 0.5); pd += feed(we(dy, Math.trunc(-3 * dy), k ? { cancelable: false } : {})); }
+    for (let k = 0; k < 150; k++) { box.now += 16; pd += feed(we(2, -6, k ? { cancelable: false } : {})); }
+    ok(pd === 0 && L.length === 0 && !box.tlWheelSmooth.on && box.raf.length === 0 && top === 3000, 'reason: sm_slow_pad_intercepted ' + pd + ' ' + JSON.stringify(L) + ' ' + top);
+    // 慢滑中混進 wheelDeltaY 120、deltaY 36(縮放 / 慣性邊界)的一個:照原生,不掛
+    box.now += 16; pd += feed(we(-36.4, 120, { cancelable: false })); box.now += 16; pd += feed(we(-36.4, 120)); ok(pd === 0 && L.length === 0 && box.raf.length === 0, 'reason: sm_slow_pad_mixed_mouse_glides ' + pd + ' ' + JSON.stringify(L));
+    // 小量像 120 倍數的也不是滑鼠
+    ok(box.tlWheelKind(we(-8, 120)) === '' && box.tlWheelKind(we(-100, 120)) === 'mouse' && box.tlWheelKind(we(-16, 120)) === 'mouse', 'reason: sm_kind_small_is_mouse');
+    // 觸控板停了 1 秒以上,滑鼠一格照常補間;但不能攔的那一格不補
+    box.now += 1200; feed(we(-100, 120)); ok(L.length === 1 && L[0][0] === '+', 'reason: sm_mouse_after_pad_pause_not_armed ' + JSON.stringify(L));
+    box.now += 16; const e1 = we(-100, 120, { cancelable: false }); feed(e1); ok(e1.n === 0 && box.raf.length === 0, 'reason: sm_uncancelable_glides ' + e1.n);
+    box.now += 16; const e2 = we(-100, 120); feed(e2); ok(e2.n === 1 && box.raf.length === 1, 'reason: sm_mouse_notch_not_gliding ' + e2.n);
+    box.raf = []; box.tlWheelSmooth.on = false; box.tlWheelWatch.armed = 0; box.tlWheelWatch.padAt = -1e9; t._tla = 0; }
+  ok(ws.includes("    if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }") && ws.indexOf("if (t && !t._tla && tlWheelWatch.armed") > ws.indexOf("t.addEventListener('wheel', tlWheelWatch, { passive: true }); }"), 'reason: sm_new_tl_rearms');
+  { const K = (o) => box.tlWheelKind(Object.assign({ deltaX: 0, deltaY: -100, wheelDeltaY: 120, deltaMode: 0 }, o));
+    ok(K({}) === 'mouse' && K({ deltaY: -2.68, wheelDeltaY: 8 }) === 'pad' && K({ deltaY: -40.19, wheelDeltaY: 120 }) === 'pad', 'reason: sm_kind_basic');
+    ok(K({ deltaY: -50, wheelDeltaY: 100 }) === '', 'reason: sm_kind_wd_not_120_native ' + K({ deltaY: -50, wheelDeltaY: 100 }));
+    ok(K({ deltaMode: 1, deltaY: -3, wheelDeltaY: undefined }) === 'mouse', 'reason: sm_kind_line_without_wd');
+    ok(K({ deltaMode: 2, deltaY: -1, wheelDeltaY: 120 }) === '', 'reason: sm_kind_page_mode_native ' + K({ deltaMode: 2, deltaY: -1, wheelDeltaY: 120 })); // aeb5c N1:頁模式一格是一頁,不能當 deltaY 個像素補間
+    ok(K({ deltaMode: 2, deltaY: -20, wheelDeltaY: 120 }) === '', 'reason: sm_kind_page_mode_big_native ' + K({ deltaMode: 2, deltaY: -20, wheelDeltaY: 120 })); // 頁模式量大:16 px 門檻擋不到,要靠 deltaMode(S35;aa2b2c07be 之後上一行碰不到這道)
+    ok(K({ deltaMode: 2, deltaY: -1, wheelDeltaY: 0 }) === '' && K({ ctrlKey: true }) === '' && K({ deltaX: -300 }) === '', 'reason: sm_kind_native_cases'); }
+  // aeb5c L2:連滾兩格只有一條 rAF 鏈(兩條會跑兩倍快)
+  { box.raf = []; box.now = 1000; box.tlWheelSmooth.on = false; box.tlWheelWatch.padAt = -1e9; let top = 500; const t = { clientHeight: 100, scrollHeight: 2000, contains: () => true, get scrollTop() { return top; }, set scrollTop(v) { top = Math.max(0, Math.min(1900, Math.round(v))); } };
+    box.tl = t; box.getComputedStyle = () => ({ overflowY: 'visible' }); const e = () => ({ deltaX: 0, deltaY: -100, wheelDeltaY: 120, deltaMode: 0, target: { parentElement: t, closest: () => t, scrollHeight: 1, clientHeight: 1 }, preventDefault() {} });
+    box.tlWheelSmooth(e()); box.tlWheelSmooth(e()); ok(box.raf.length === 1, 'reason: sm_one_frame_chain ' + box.raf.length); box.raf = []; box.tlWheelSmooth.on = false; }
+  ok(ws.includes('S.tlFreeN = 0; tlGlideStop(); S.mode = m;'), 'reason: sm_stop_on_switch');
+  ok(!/function tl(WheelSmooth|Glide)[\s\S]{0,1600}?set(Interval|Timeout)\(/.test(ws.slice(ws.indexOf('function tlWheelSmooth'), ws.indexOf('function tlEndMark'))), 'reason: sm_no_timer');
+  ok(ws.includes("return t ? { top: t.scrollTop, atEnd: !S.tlFree } : null; })();"), 'reason: tl_redraw_follow_by_intent');
+  ok(ws.includes("    const atEnd = !old || !S.tlFree;") && !/scrollHeight - 30/.test(ws), 'reason: tlcap_follow_by_intent');
+  { const j = ws.indexOf("t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; }"), i = ws.lastIndexOf('\n', j) + 1, line = ws.slice(i, ws.indexOf('\n', j));
+    const run = (tlKept, keepScroll) => { const log = []; const t = { set scrollTop(v) { log.push('scroll:' + v); }, get scrollTop() { return 0; } }; new Function('t', 'tlKept', 'keepScroll', 'tlEndMark', line)(t, tlKept, keepScroll, () => log.push('mark')); return log.join(','); };
+    ok(j > 0 && run(false, { top: 5, atEnd: false }) === 'mark,scroll:5' && run(true, { top: 5, atEnd: true }) === 'mark,scroll:1000000000' && run(false, null) === 'mark,scroll:1000000000', 'reason: tl_mark_then_scroll ' + run(false, { top: 5, atEnd: false }));
+    ok(run(true, { top: 5, atEnd: false }) === 'mark', 'reason: tl_kept_no_scroll_write ' + run(true, { top: 5, atEnd: false })); }
+  // aeb5c L2:已經鬆開時再往上捲 / 再滾,不重記列數(不然「回到最新」在有新列後又藏起來)
+  { const cls = new Set(); const t = { scrollTop: 500, clientHeight: 100, scrollHeight: 1000, childElementCount: 12, contains: () => true, querySelector: () => ({}), classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) } };
+    box.tl = t; box.S.tlFree = true; box.S.tlFreeN = 10; box.tlScrolled(t); t.scrollTop = 400; box.tlScrolled(t);
+    ok(box.S.tlFreeN === 10 && cls.has('free'), 'reason: tl_free_scroll_up_again_keeps_count ' + box.S.tlFreeN);
+    box.getComputedStyle = () => ({ overflowY: 'visible' }); box.tlWheelUp({ target: { scrollHeight: 20, clientHeight: 20, scrollTop: 0, parentElement: t, closest: () => t } });
+    ok(box.S.tlFreeN === 10, 'reason: tl_free_wheel_again_keeps_count ' + box.S.tlFreeN); box.S.tlFree = false; box.S.tlFreeN = 0; }
+  // aeb5c L3:減少動態 ⇒ 「回到最新」直接跳到底、鈕不做淡入淡出
+  { let o = null; const t = { scrollTo: (x) => { o = x; }, querySelector: () => ({}), classList: { toggle: () => {} }, childElementCount: 3 }; box.tl = t; box.mm = () => ({ matches: true }); box.tlEnd(); box.mm = null;
+    ok(o && o.top === 1e9 && o.behavior === 'auto', 'reason: tl_end_reduced_motion_jumps ' + JSON.stringify(o)); }
+  ok(fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('@media (prefers-reduced-motion:reduce){.tl>.tlend{transition:none}}'), 'reason: tl_end_css_reduced_motion');
+  ok(ws.includes("if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; }"), 'reason: tl_end_mark_before_scroll');
+  ok(ws.includes("const fkT = (() => { const t = fkMode === S.mode ? document.getElementById('tl') : null; return t && el.contains(t) ? { x: t, k: fkKey(t) } : null; })(); fkMode = S.mode;"), 'reason: tl_node_kept_same_window');
+  ok(ws.includes("  el.addEventListener('wheel', (e) => { if (e.deltaY < 0) tlWheelUp(e); }, { capture: true, passive: true });") && ws.includes("if (t && t.id === 'tl') tlScrolled(t);"), 'reason: tl_free_listeners');
+  ok(/function setMode\(m\) \{ S\.tlWin = \{\}; S\.tlFree = false; S\.tlFreeN = 0;/.test(ws), 'reason: tl_free_reset_on_switch');
+  ok(ws.includes("    if (x.closest('[data-tlend]')) return tlEnd();"), 'reason: tl_end_button_wired');
+  { const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'); ok(css.includes('.tl.free>.tlend{visibility:visible;opacity:1;pointer-events:auto}') && /\.tl>\.tlend\{display:inline-flex;visibility:hidden;/.test(css), 'reason: tl_end_css_no_height_change'); }
+  { const u = ws.indexOf('  const UI_W = {'), v = ws.indexOf('\n  };\n', u) + 5, bw = {}; vm.createContext(bw); vm.runInContext(ws.slice(u, v) + 'this.W = UI_W;', bw); ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => bw.W[l].tl_end && bw.W[l].tl_end.endsWith('↓')), 'reason: tl_end_four_langs'); }
+  ok(/el\.addEventListener\('scroll', \(e\) => \{ const t = e\.target; if \(t && t\.id === 'tl'\) tlScrolled\(t\); if \(!t \|\| t\.id !== 'tl' \|\| t\.scrollTop > 40/.test(ws) && ws.includes("tlMore(b.dataset.tlmore); }); }, { capture: true, passive: true });"), 'reason: tlmore_on_scroll_top');
+  // B:重畫後貼底不先讀 scrollHeight
+  ok(ws.includes('t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; }'), 'reason: tl_no_scrollheight_read');
+}
+// 長對話 C:同一個時間不重算格式
+{
+  const a = ws.indexOf('  const TP_MEMO = new Map();'), b = ws.indexOf('  function tpartsRaw(ms) {', a);
+  const e = ws.indexOf('\n  }\n', b) + 4;
+  ok(a > 0 && b > a, 'reason: tparts_memo_missing');
+  const box = { n: 0 }; vm.createContext(box);
+  vm.runInContext('const TP = { formatToParts: (d) => { this.n++; return [["year", "2026"], ["month", "12"], ["day", "07"], ["hour", "24"], ["minute", "05"], ["second", "09"]].map(([type, value]) => ({ type, value })); } };\n' + ws.slice(a, e) + '\nthis.tparts = tparts; this.memo = TP_MEMO;', box);
+  const x = box.tparts(1765000000000), y = box.tparts(1765000000000);
+  ok(x === y && box.n === 1 && x.h === '00' && x.s === '09' && box.tparts(NaN) === null && box.tparts(1765000000001) !== x && box.n === 2, 'reason: tparts_memo ' + box.n);
+  // aeb5c L1:每列都拿 Date.now() 來比,每毫秒一個新鍵 ⇒ 記的筆數要有上限
+  for (let i = 0; i < 12000; i++) box.tparts(1765000000000 + 1000 * i);
+  ok(box.memo.size <= 5001, 'reason: tparts_memo_bounded ' + box.memo.size);
+}
+// aeb5c REVIEW-seatfold-8f79bf0e67 L1(39ac5 12-08 量 1000 則頁面 465 KB):頭像的品牌圖只放一份(程式建的樣式表當背景),卡片只放 <i>;不支援照舊 <img>
+{
+  const a = ws.indexOf('  function lgBgReady() {'), b = ws.indexOf('  function outItems(seatId) {', a);
+  ok(a > 0 && b > a, 'reason: lg_lite_missing');
+  const IMG = '<span class="lg sm bc"><img class="lgi lgi-claude" src="data:image/png;base64,QUJD" alt="" draggable="false"><span class="tip">@x</span></span>';
+  const mk = (ok2) => { const box = { RELOG_LOGO: { claude: 'data:image/png;base64,QUJD', codex: 'data:image/svg+xml;base64,REVG' }, sheets: [], document: { adoptedStyleSheets: [] } };
+    box.CSSStyleSheet = ok2 ? class { replaceSync(t) { this.text = t; box.sheets.push(this); } } : class { constructor() { throw new Error('no'); } };
+    vm.createContext(box); vm.runInContext('const RELOG_LOGO = this.RELOG_LOGO; const document = this.document;\n' + ws.slice(a, b) + '\nthis.lgLite = lgLite; this.lgBgReady = lgBgReady;', box); return box; };
+  const B = mk(true); const out = B.lgLite(IMG); B.lgLite(IMG);
+  ok(out === '<span class="lg sm bc"><i class="lgi lgi-claude lgbg lgbg-claude" aria-hidden="true"></i><span class="tip">@x</span></span>', 'reason: lg_lite_swaps_img ' + out);
+  const N = mk(false); ok(N.lgLite(IMG) === IMG && N.document.adoptedStyleSheets.length === 0, 'reason: lg_lite_fallback_keeps_img');
+  ok(B.document.adoptedStyleSheets.length === 1 && B.sheets.length === 1 && B.sheets[0].text === '.lg .lgi.lgbg-claude{background-image:url("data:image/png;base64,QUJD")}\n.lg .lgi.lgbg-codex{background-image:url("data:image/svg+xml;base64,REVG")}', 'reason: lg_bg_one_sheet ' + JSON.stringify(B.sheets.map((x) => x.text)));
+  ok(ws.includes('const src = typeof RELOG_LOGO !== \'undefined\' && Object.prototype.hasOwnProperty.call(RELOG_LOGO, k) ? RELOG_LOGO[k] : \'\';') && ws.includes('if (src) return `<img class="lgi lgi-${k}" src="${src}" alt="" draggable="false">`;'), 'reason: lg_img_shape_matches_lite');
+  ok(ws.includes("LG = typeof logo === 'function' ? lgLite(logo("), 'reason: lg_lite_wired_seatwin');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+  ok(css.includes('.lg .lgi.lgbg{background-position:center;background-size:contain;background-repeat:no-repeat;background-origin:content-box;background-clip:content-box}'), 'reason: lg_bg_css_like_img');
+}
+// 5b560 q_9a211f2c:「你」的圓框改冠(樣稿 r16 國王 / 女王);滑過看名字(聯絡人自己那列的 name,沒有就「你」四語);冠款存本機,沒選 = 輪播
+{
+  const a = ws.indexOf("  const YOU_CROWN_KEY = 'aib.you.crown';"), b = ws.indexOf('  function logo(s, size, extra, tipOverride) {', a);
+  ok(a > 0 && b > a, 'reason: crown_missing');
+  const mk = (stored, meName) => { const box = { store: stored == null ? {} : { 'aib.you.crown': stored }, S: { meName } };
+    box.localStorage = { getItem: (k) => (Object.prototype.hasOwnProperty.call(box.store, k) ? box.store[k] : null), setItem: (k, v) => { box.store[k] = String(v); } };
+    vm.createContext(box); vm.runInContext('const S = this.S; const localStorage = this.localStorage; const uiW = (k) => ({ you: "你" })[k] || k;\n' + ws.slice(ws.indexOf('  const esc = '), ws.indexOf('\n', ws.indexOf('  const esc = ')) + 1) + ws.slice(a, b) + '\nthis.youCrown = youCrown; this.youBadge = youBadge;', box); return box; };
+  ok(mk(null, '').youCrown() === 'auto' && mk('king', '').youCrown() === 'king' && mk('queen', '').youCrown() === 'queen' && mk('auto', '').youCrown() === 'auto', 'reason: crown_pick_from_storage');
+  ok(mk('"><script>', '').youCrown() === 'auto' && mk('KING', '').youCrown() === 'auto', 'reason: crown_bad_value_is_auto');
+  const B = mk('queen', ''), h = B.youBadge();
+  ok(h.startsWith('<span class="lg sm you" data-crown="queen" tabindex="0" aria-label="你"><svg class="crn crk"') && h.includes('<svg class="crn crq"') && h.endsWith('<span class="tip">你</span></span>') && !/>你<\/span><\/span>$/.test(h.replace('<span class="tip">你</span>', '')), 'reason: crown_badge_shape ' + h.slice(0, 120));
+  const N = mk(null, '<b>Andy</b>').youBadge();
+  ok(N.includes('aria-label="&lt;b&gt;Andy&lt;/b&gt;"') && N.includes('<span class="tip">&lt;b&gt;Andy&lt;/b&gt;</span>') && !N.includes('<b>'), 'reason: crown_name_escaped');
+  ok(!ws.includes('<span class="lg sm you">你</span>') && (ws.match(/youBadge\(\)/g) || []).length === 6 && ws.includes("const who = mine ? youBadge() : `${logo(sOf(p.from_seat), 'sm')}") && ws.includes("const who = mine ? youBadge() : `${logo(fs, 'sm')}") && ws.includes('<div class="wk in"><span>${youBadge()} ') && ws.includes('<div class="wk in mine"><span>${youBadge()} '), 'reason: crown_four_sites_wired');
+  ok(ws.includes("S.meName = me && typeof me.name === 'string' && me.name.trim() ? me.name.trim().slice(0, 40) : '';"), 'reason: crown_name_from_contacts_self');
+  for (const L of ['zh-TW', 'en', 'ja', 'ko']) { const i = ws.indexOf(L === 'zh-TW' ? "    'zh-TW': { brand:" : `    ${L}: { brand:`); const line = ws.slice(i, ws.indexOf('\n', i)); ok(i > 0 && ['you', 'crown', 'crown_auto', 'crown_king', 'crown_queen'].every((k) => line.includes(` ${k}: '`)), 'reason: crown_words_four_languages ' + L); }
+  ok(ws.includes("crownRow = sub === 'on' && yc ? `<div class=\"hrow ycrown\">") && ws.includes("['auto', 'king', 'queen'].map((k) => `<button type=\"button\" class=\"k sm2\" data-youcrown=\"${k}\" aria-pressed=\"${yc === k}\">") && ws.includes('return tabs + bar + built + extra + crownRow + '), 'reason: crown_theme_row');
+  ok(ws.includes("const ycb = x.closest('button[data-youcrown]'); if (ycb && /^(king|queen|auto)$/.test(ycb.dataset.youcrown)) { S.youCrown = ycb.dataset.youcrown; try { localStorage.setItem(YOU_CROWN_KEY, S.youCrown); } catch (e) {} return render(); }"), 'reason: crown_click_saves');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+  ok(css.includes('.lg.you .crn{position:absolute;') && css.includes('fill:var(--gold);display:none;pointer-events:none}') && css.includes('.lg.you[data-crown="king"] .crn.crk,.lg.you[data-crown="queen"] .crn.crq,.lg.you[data-crown="auto"] .crn{display:block}'), 'reason: crown_css_show_one');
+  ok(css.includes('.lg.you[data-crown="auto"] .crn.crk{animation:youCrK 8s ease-in-out infinite}') && css.includes('.lg.you[data-crown="auto"] .crn.crq{animation:youCrQ 8s ease-in-out infinite}') && css.includes('@keyframes youCrK{0%,42%{opacity:1}50%,92%{opacity:0}100%{opacity:1}}') && css.includes('@keyframes youCrQ{0%,42%{opacity:0}50%,92%{opacity:1}100%{opacity:0}}'), 'reason: crown_css_rotate');
+  ok(css.includes('@media (prefers-reduced-motion:reduce){.lg.you[data-crown="auto"] .crn{animation-duration:16s;animation-timing-function:steps(1,end)}}'), 'reason: crown_css_reduced_motion');
+  ok(!/\.crn\.k\b|\.crn\.q\b|class="crn [kq]"/.test(css + ws), 'reason: crown_class_not_k');
+}
+// aeb5c REVIEW-seatfold-cc6ac6aebb L1:點開收起的懶卡 ⇒ 重畫一次,重畫後有全文(.body);已經有全文的卡收 / 開不重畫
+{
+  const a = ws.indexOf("    const mEl = x.closest('.msg[data-mkey]');"), b = ws.indexOf("    const wa = x.closest('[data-wkall]');", a);
+  const c0 = ws.indexOf('  function outCard(lg, key, text, at, open, act) {'), c1 = ws.indexOf('\n  }\n', c0) + 4;
+  ok(a > 0 && b > a && c0 > 0 && c1 > c0, 'reason: sf_lazy_open_missing');
+  const FULL = '第一行\n第二行 <b>全文</b> ' + 'x'.repeat(300);
+  const box = { S: {}, n: 0, html: '' }; vm.createContext(box);
+  vm.runInContext('const S = this.S; const CHV_SVG = ""; const tfs = () => "T"; const fullT = () => "";\n' + ws.slice(ws.indexOf('  const esc = '), ws.indexOf('\n', ws.indexOf('  const esc = ')) + 1) + ws.slice(c0, c1) +
+    '\nconst box = this; function render() { box.n++; box.html = outCard("", "k1", ' + JSON.stringify(FULL) + ', "2026-12-08T00:00:00Z", S.msgOpen && S.msgOpen.k1 === true); }\nfunction click(x) {\n' + ws.slice(a, b) + '  return "fell";\n}\nthis.click = click; this.outCard = outCard; this.render = render;', box);
+  const el = (lazy, fold) => { const cls = new Set(['msg', 'out'].concat(fold ? ['fold'] : [])); const m = { dataset: { mkey: 'k1' }, classList: { contains: (k) => cls.has(k), toggle: (k, on) => (on ? cls.add(k) : cls.delete(k)) }, cls }; if (lazy) m.dataset.lazy = '1'; return m; };
+  const tgt = (m, who) => ({ closest: (s) => (s === '.msg[data-mkey]' ? m : s === '.who' ? (who ? {} : null) : null) });
+  box.S.msgOpen = {}; box.render(); box.n = 0;
+  ok(box.html.includes('data-lazy="1"') && !box.html.includes('class="body"'), 'reason: sf_lazy_folded_no_body');
+  { const pv = (box.html.match(/<span class="msg-pv">([^<]*)<\/span>/) || [])[1] || ''; ok(pv === '第一行 第二行 &lt;b&gt;全文&lt;/b&gt; ' + 'x'.repeat(120 - 18), 'reason: sf_lazy_preview_120 ' + pv.length); }
+  const L = el(true, true); box.click(tgt(L, false));
+  ok(box.n === 1 && box.S.msgOpen.k1 === true && !L.cls.has('fold') && box.html.includes('<div class="body">第一行\n第二行 &lt;b&gt;全文&lt;/b&gt; ' + 'x'.repeat(300) + '</div>') && !box.html.includes('data-lazy'), 'reason: sf_lazy_open_renders_full ' + box.n);
+  box.n = 0; const F = el(false, false); box.click(tgt(F, true));
+  ok(box.n === 0 && box.S.msgOpen.k1 === false && F.cls.has('fold'), 'reason: sf_open_card_fold_no_render ' + box.n);
+  box.n = 0; const G = el(false, true); box.click(tgt(G, false));
+  ok(box.n === 0 && box.S.msgOpen.k1 === true && !G.cls.has('fold'), 'reason: sf_full_card_open_no_render ' + box.n);
+}
+// 5b560 q_7d4c4f073b44b769(Andy 12-07 同意):席的對話窗收合——它說的每一段是一張卡,最新一段展開、舊的收;席在跑時全收,只留「在跑」那一列;
+// 「最新」在全部列上判(只畫 200 列之前);點開的舊段留著開,新一段進來前一段收回
+{
+  const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
+  const c0 = ws.indexOf('  function outCard(lg, key, text, at, open, act) {'), c1 = ws.indexOf('  // 共同對話裡寄給這一席的(@ 它)', c0);
+  const t0 = ws.indexOf('  const TL_CAP = 200;'), t1 = ws.indexOf('  function tlMore(key) {', t0);
+  ok(c0 > 0 && c1 > c0 && t0 > 0 && t1 > t0, 'reason: sf_missing');
+  const box = { S: { out: { s1: { items: [] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), fullT: (x) => x, tfs: (x) => x, wkHtml: () => '<div class="wk">tool</div>', resText: () => '', seatById: () => ({ provider: 'claude' }), pvKey: (k) => k, ADD_BRANDS: [], resetRow: () => '', copyBtn: () => '', favBtn: () => '', logos: 0, logo: () => { box.logos++; return '<i class="lg"></i>'; }, CHV_SVG: '<svg></svg>', document: { getElementById: () => null } };
+  vm.createContext(box); vm.runInContext(ws.slice(a, b) + ws.slice(c0, c1) + ws.slice(t0, t1) + '\nthis.outItems = outItems; this.seatFold = seatFold; this.tlCap = tlCap;', box);
+  let n = 0; const say = (txt) => ({ type: 'session.output', event_id: 'ev_' + (++n), occurred_at: '2026-12-07T10:00:' + String(n % 60).padStart(2, '0') + 'Z', payload: { stream: 'stdout', line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: txt }, { type: 'tool_use', id: 't' + n }] } }) } });
+  for (let i = 1; i <= 12; i++) box.S.out.s1.items.push(say('第 ' + i + ' 段 <x>'));
+  const draw = (run) => { const rows = box.outItems('seat_1'); if (run) rows.push({ run: true, h: '<div class="msg runl">在跑</div>' }); return box.seatFold(rows, 'seat:seat_1').map((h) => (typeof h === 'function' ? h() : h)); };
+  const cards = (hs) => hs.filter((h) => h.includes('data-mkey='));
+  const opened = (hs) => cards(hs).filter((h) => !/class="msg out fold"/.test(h)).map((h) => (h.match(/<div class="body">([^<]*)/) || [])[1]);
+  let hs = draw(false);
+  ok(cards(hs).length === 12 && hs.filter((h) => h.includes('class="wk"')).length === 12, 'reason: sf_text_rows_are_cards ' + cards(hs).length);
+  ok(JSON.stringify(opened(hs)) === '["第 12 段 &lt;x>"]', 'reason: sf_only_newest_open ' + JSON.stringify(opened(hs)));
+  ok(cards(hs)[0].includes('data-mkey="o:ev_1:0"') && cards(hs)[0].includes('<span class="msg-pv">第 1 段 &lt;x></span>') && cards(hs)[0].includes('<span class="msg-chv" aria-hidden="true"><svg></svg></span>'), 'reason: sf_card_shape ' + cards(hs)[0]);
+  // aeb5c L1:收起的卡只畫那一行(沒有全文、標 data-lazy);開著的卡才有全文;頭像整窗算一次;卡的 HTML 留到畫的時候才產生
+  ok(cards(hs).slice(0, 11).every((h) => h.includes('data-lazy="1"') && !h.includes('class="body"') && !h.includes('msg-det')) && cards(hs)[11].includes('<div class="body">第 12 段 &lt;x></div>') && !cards(hs)[11].includes('data-lazy') && !cards(hs)[11].includes('msg-pv'), 'reason: sf_folded_one_line_only');
+  { box.logos = 0; const rows = box.outItems('seat_1'), f = box.seatFold(rows, 'seat:seat_1'); ok(f.filter((h) => typeof h === 'function').length === 12 && box.logos === 0, 'reason: sf_cards_built_late ' + box.logos); f.forEach((h) => (typeof h === 'function' ? h() : h)); ok(box.logos === 1, 'reason: sf_logo_once ' + box.logos); }
+  // 在跑:全收,「在跑」那一列照畫
+  hs = draw(true);
+  ok(opened(hs).length === 0 && hs[hs.length - 1].includes('msg runl'), 'reason: sf_running_all_folded ' + JSON.stringify(opened(hs)));
+  // 跑完:最新一段又開
+  hs = draw(false); ok(JSON.stringify(opened(hs)) === '["第 12 段 &lt;x>"]', 'reason: sf_after_run_newest_open');
+  // 點開一段舊的:留著開;新一段進來:新的開、原本最新那段收回,點開的那段還開著
+  box.S.msgOpen['o:ev_3:0'] = true; hs = draw(false);
+  ok(JSON.stringify(opened(hs)) === '["第 3 段 &lt;x>","第 12 段 &lt;x>"]', 'reason: sf_opened_old_kept');
+  box.S.out.s1.items.push(say('第 13 段')); hs = draw(false);
+  ok(JSON.stringify(opened(hs)) === '["第 3 段 &lt;x>","第 13 段"]', 'reason: sf_new_one_folds_previous ' + JSON.stringify(opened(hs)));
+  // 收起最新一段:留著收
+  box.S.msgOpen['o:ev_13:0'] = false; hs = draw(false); ok(!opened(hs).includes('第 13 段'), 'reason: sf_newest_closed_kept');
+  // 收起最新一段後開始跑、跑完沒有新的一段 ⇒ 最新那段回到預設(開);點過收又點開的最新一段,新一段進來就收回
+  hs = draw(true); hs = draw(false); ok(opened(hs).includes('第 13 段'), 'reason: sf_run_resets_newest ' + JSON.stringify(opened(hs)));
+  box.S.msgOpen['o:ev_13:0'] = true; box.S.out.s1.items.push(say('第 14 段')); hs = draw(false);
+  ok(JSON.stringify(opened(hs)) === '["第 3 段 &lt;x>","第 14 段"]', 'reason: sf_prev_newest_reset ' + JSON.stringify(opened(hs)));
+  // 300 段:最新在全部列上判;只畫 200 列裡也只有最新那段開
+  box.S.out.s1.items.length = 0; box.S.msgOpen = {}; box.S.lastMsg = {}; for (let i = 1; i <= 300; i++) box.S.out.s1.items.push(say('段' + i));
+  const capped = box.tlCap('seat:seat_1', draw(false));
+  ok((capped.match(/data-mkey=/g) || []).length === 100 && (capped.match(/class="msg out fold"/g) || []).length === 99 && /class="msg out"[^]*段300/.test(capped), 'reason: sf_judged_before_cap');
+  ok(ws.includes("tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id))"), 'reason: sf_wired_seatwin');
+  ok(ws.includes("const mEl = x.closest('.msg[data-mkey]');") && ws.includes("        mEl.classList.toggle('fold', !open);\n        if (open && mEl.dataset.lazy) render();"), 'reason: sf_click_shared_handler');
+  // tlCap 只產生畫得出來的列
+  { let n = 0; const fs2 = Array.from({ length: 450 }, (_, i) => () => { n++; return '<p>' + i + '</p>'; }); box.S.tlWin = {}; const h = box.tlCap('seat:lazy', fs2); ok(n === 200 && h.includes('<p>449</p>') && !h.includes('<p>249</p>'), 'reason: tlcap_builds_drawn_only ' + n); }
+}
+
 // aeb5c 12-08 SPEC-paste-image-thumbs-5b560-1208(Andy「截圖貼回對話框，要能有縮圖在對話框上方」):
 // 四個訊息框(單席 / 舊席寄信 / 共同對話 / 樹項目)貼上、拖入圖 ⇒ attAdd 成縮圖(不先跳標註大窗);只收四種、≤ 12 MB、≤ 4 張;送出前 attBlock 擋
 {
@@ -6932,14 +7443,14 @@ const shortcutChecks = (async () => {
     ok(at > 0 && ta > 0 && at - ta < 600 && /\bid="inp"/.test(tag) && !/\bdisabled\b/.test(tag), 'reason: att_box_not_inp ' + k);
   }
   // 貼上 / 拖入那兩支(真的掛在 el 上的那段)只走 attAdd、不走 annOpen
-  const a = ws.indexOf('  // 貼上 / 拖入圖 ⇒ 縮圖(attAdd)'), b = ws.indexOf('  // 帳號順序(新增夥伴 / 席位面板)');
+  const a = ws.indexOf('  // 貼上 / 拖入圖 ⇒ 縮圖(attAdd)'), b = ws.indexOf('  // 拖檔防護在共用的 dropguard.js', a); // B42 長文那段在同兩支裡:圖先走 attAdd 並 return
   ok(a > 0 && b > a, 'reason: att_listener_block_missing');
   const H = {}, added = [], px = vm.createContext({ el: { addEventListener: (t, f) => { (H[t] = H[t] || []).push(f); } }, attAdd: (fs) => { added.push(fs.length); },
-    annOpen: () => { added.push('ann'); } });
+    annOpen: () => { added.push('ann'); }, pasteBig: () => false, txtOk: () => false, sendKindOf: () => 'seat', S: { drafts: {} }, dropHintOff: () => {}, TXT_FILE: /^$/, PASTE_MAX: 1, CT: {}, txtAdd: () => true, render: () => {} });
   vm.runInContext(ws.slice(ws.indexOf('  const attBox = '), ws.indexOf('  function attLoad(')) + ws.slice(a, b), px);
   const img = (t) => ({ kind: 'file', type: t || 'image/png', getAsFile: () => ({ type: t || 'image/png', size: 9 }) });
   const fire = (type, target, items) => { let prevented = false; const e = { target, preventDefault: () => { prevented = true; } };
-    if (type === 'paste') e.clipboardData = { items }; else e.dataTransfer = { items, files: items.filter((x) => x.kind === 'file').map((x) => x.getAsFile()) };
+    if (type === 'paste') e.clipboardData = { items, getData: () => '' }; else e.dataTransfer = { items, files: items.filter((x) => x.kind === 'file').map((x) => x.getAsFile()) };
     for (const f of H[type] || []) f(e); return prevented; };
   const box = (o) => Object.assign({ id: 'inp', tagName: 'TEXTAREA', disabled: false }, o);
   for (const type of ['paste', 'drop']) {
@@ -6961,8 +7472,8 @@ const shortcutChecks = (async () => {
   // attAdd / attBlock 真跑(假的 FileReader / Image / canvas)
   const c0 = ws.indexOf('  const ATT_OK = '), c1 = ws.indexOf('  function attBig(');
   const mk = (acts) => {
-    const X = { CT: { att: [], note: '' }, calls: [], renders: 0, n: 0 };
-    X.cx = vm.createContext({ S: X.S = { mode: 'seat_a' }, CT: X.CT, render: () => { X.renders++; }, ctHas: (t) => acts.includes(t), errText: (e) => 'ERR:' + ((e && (e.code || e.message)) || ''),
+    const X = { CT: { att: [], txt: [], note: '' }, calls: [], renders: 0, n: 0 };
+    X.cx = vm.createContext({ S: X.S = { mode: 'seat_a' }, CT: X.CT, ATT_MAX: Number(/ ATT_MAX = (\d+);/.exec(ws)[1]), render: () => { X.renders++; }, ctHas: (t) => acts.includes(t), errText: (e) => 'ERR:' + ((e && (e.code || e.message)) || ''),
       act: async (t, body) => { X.calls.push([t, body]); if (X.fail) throw Object.assign(new Error('x'), { code: X.fail === true ? 'media_full' : X.fail }); return { media_id: 'md_' + (++X.n) }; },
       annB64: () => 'QUJD', Promise, Error,
       FileReader: class { readAsDataURL(f) { this.result = 'data:' + f.type + ';base64,QUJD'; Promise.resolve().then(() => (f.broken ? this.onerror() : this.onload())); } },
@@ -6982,8 +7493,10 @@ const shortcutChecks = (async () => {
     for (const k of ['shared', 'node', 'legacy']) ok(/只能在單席對話送/.test(X.cx.attBlock(k)), 'reason: att_block_not_seat ' + k);
     X = mk(['media_put']); await X.cx.attAdd([F('image/bmp'), F('image/svg+xml')]); ok(X.CT.att.length === 0 && X.CT.note === '只收 png / jpg / webp / gif' && !X.calls.length, 'reason: att_type_whitelist ' + X.CT.note);
     X = mk(['media_put']); await X.cx.attAdd([F('image/png', 12 * 1024 * 1024 + 1), F('image/gif', 12 * 1024 * 1024)]); ok(X.CT.att.length === 1 && /超過 12 MB/.test(X.CT.note), 'reason: att_size_12mb ' + X.CT.att.length);
-    X = mk(['media_put']); await X.cx.attAdd([F(), F(), F(), F(), F()]); ok(X.CT.att.length === 4 && /最多 4 張/.test(X.CT.note), 'reason: att_max_4 ' + X.CT.att.length);
+    X = mk(['media_put']); await X.cx.attAdd([F(), F(), F(), F(), F()]); ok(X.CT.att.length === 4 && /最多 4 個/.test(X.CT.note), 'reason: att_max_4 ' + X.CT.att.length);
     await X.cx.attAdd([F()]); ok(X.CT.att.length === 4 && X.calls.length === 4, 'reason: att_max_4_again');
+    // 長文附件(B42)跟圖合計 4 個:已有 3 份長文 ⇒ 兩張圖只收一張
+    X = mk(['media_put']); X.CT.txt.push({}, {}, {}); await X.cx.attAdd([F(), F()]); ok(X.CT.att.length === 1 && /圖和長文合計/.test(X.CT.note), 'reason: att_max_counts_text ' + X.CT.att.length);
     X = mk(['seat_input']); await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && X.CT.att[0].thumb && !X.CT.att[0].id && /沒有 media_put/.test(X.CT.note) && !X.calls.length, 'reason: att_without_media_put ' + X.CT.note);
     ok(/還收不了圖/.test(X.cx.attBlock('seat')), 'reason: att_block_no_media_put');
     X = mk(['media_put']); X.fail = true; await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && !X.CT.att[0].id && /存圖失敗:ERR:media_full/.test(X.CT.note) && /沒存進 AIB/.test(X.cx.attBlock('seat')), 'reason: att_put_fails_kept ' + X.CT.note);
@@ -6995,10 +7508,11 @@ const shortcutChecks = (async () => {
     X = mk(['media_put']); await X.cx.attAdd([F('image/jpeg')]); ok(X.CT.att.length === 1 && X.CT.att[0].id && X.CT.note === '', 'reason: att_jpeg_taken ' + X.CT.note);
     { // afb95 #964 L1:送出途中再貼的圖不在這次 media 裡,送成功後要留著
       const s0 = ws.indexOf('  async function sendSeat(seatId, text) {'), s1 = ws.indexOf('\n  }\n', s0) + 4;
-      const late = { id: 'md_late', thumb: 't' }, CTs = { att: [{ id: 'md_1' }, { id: 'md_2' }], note: 'x' }, got = [];
-      const sx = vm.createContext({ CT: CTs, S: { wait: {}, said: {} }, waitMark: () => {}, render: () => {}, act: async (t, b) => { got.push(b); CTs.att.push(late); return { __status: 200 }; } });
+      // 長文(B42)也一樣:這次送出的那份清掉,送出途中再貼的那份留著
+      const late = { id: 'md_late', thumb: 't' }, lateT = { text: 'late', id: '' }, CTs = { att: [{ id: 'md_1' }, { id: 'md_2' }], txt: [{ text: 'a', id: 'md_t' }], txtOpen: 0, note: 'x' }, got = [];
+      const sx = vm.createContext({ CT: CTs, S: { wait: {}, said: {} }, ATT_MAX: 4, txtPut: async () => CTs.txt.map((x) => x.id), errText: String, waitMark: () => {}, render: () => {}, act: async (t, b) => { got.push(b); CTs.att.push(late); CTs.txt.push(lateT); return { __status: 200 }; } });
       vm.runInContext(ws.slice(s0, s1) + 'this.sendSeat = sendSeat;', sx);
-      ok(await sx.sendSeat('seat_a', 'hi') === '已送出' && got[0].media.join() === 'md_1,md_2' && CTs.att.length === 1 && CTs.att[0] === late && CTs.note === '', 'reason: att_send_keeps_late_paste ' + JSON.stringify(CTs));
+      ok(await sx.sendSeat('seat_a', 'hi') === '已送出' && got[0].media.join() === 'md_1,md_2,md_t' && CTs.att.length === 1 && CTs.att[0] === late && CTs.txt.length === 1 && CTs.txt[0] === lateT && CTs.note === '', 'reason: att_send_keeps_late_paste ' + JSON.stringify(CTs));
     }
     X = mk(['media_put']); await X.cx.attAdd([Object.assign(F(), { broken: true })]); ok(X.CT.att.length === 0 && /讀不了/.test(X.CT.note), 'reason: att_unreadable_dropped ' + X.CT.note);
   })());
