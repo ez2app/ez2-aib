@@ -53,10 +53,25 @@
     'thread_send', 'message_send',
   ]);
   const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {
+    if (type === 'thread_send' || type === 'message_send') T404.clear();
     if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function') guideLoad(true).then(() => renderSoft()).catch(() => {});
     return r;
   });
   const soft = (p) => p.catch((e) => (e && (e.status === 404 || e.status === 403) ? null : Promise.reject(e)));
+  // 9ad07 12-07 閒置空轉(PERF-idle-cpu r2):讀到 404 的串記 5 分鐘,這段時間不再讀(以前每輪每席各打一次 404)。
+  // 不永久記:席之後寫信來,串才會出現,頁面沒有「新串」事件可等;頁面自己寄信(thread_send / message_send)就全部清掉
+  const T404 = new Map(), T404_MS = 300000;
+  async function threadGet(k) {
+    const at = T404.get(k); if (at && Date.now() - at < T404_MS) return null;
+    try { const r = await get('/api/v1/threads/' + encodeURIComponent(k)); T404.delete(k); return r; }
+    catch (e) { if (e && e.status === 404) { T404.set(k, Date.now()); return null; } throw e; }
+  }
+  // 收件匣清單:這台 aibd 沒有這條路由(404)⇒ 這一頁到重整前都不再讀;單封信(/api/v1/inbox/<id>)的 404 不算
+  const INBOX = { off: false };
+  function inboxGet(p, opt) {
+    if (INBOX.off) return Promise.resolve(null);
+    return get(p, opt).catch((e) => { if (e && e.status === 404) { INBOX.off = true; return null; } throw e; });
+  }
 
   // ---------- 狀態 ----------
   const S = {
@@ -92,7 +107,14 @@
   const DISP_TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { return undefined; } })();
   const TP = (() => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: DISP_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); } catch (e) { return null; } })();
   // 顯示時區的 {y, mo, d, h, mi, s}(字串、補零);格式器不能用就退本機
+  // 長對話(39ac5 12-07 量測 C):同一個時間每次重畫都重新格式化,1000 則時一次重畫要 50 ms ⇒ 記住算過的(只存數值鍵,滿了整個清)
+  const TP_MEMO = new Map();
   function tparts(ms) {
+    const k = typeof ms === 'number' ? ms : NaN;
+    if (k === k) { const c = TP_MEMO.get(k); if (c) return c; if (TP_MEMO.size > 5000) TP_MEMO.clear(); const v = tpartsRaw(k); if (v) TP_MEMO.set(k, Object.freeze(v)); return v; }
+    return tpartsRaw(ms);
+  }
+  function tpartsRaw(ms) {
     const dt = new Date(ms); if (!Number.isFinite(dt.getTime())) return null;
     if (TP) { const o = {}; for (const x of TP.formatToParts(dt)) o[x.type] = x.value; return { y: o.year, mo: o.month, d: o.day, h: o.hour === '24' ? '00' : o.hour, mi: o.minute, s: o.second }; }
     const z = (n) => String(n).padStart(2, '0'); return { y: String(dt.getFullYear()), mo: z(dt.getMonth() + 1), d: z(dt.getDate()), h: z(dt.getHours()), mi: z(dt.getMinutes()), s: z(dt.getSeconds()) };
@@ -206,6 +228,13 @@
   const brandName = (p) => { const k = typeof pvKey === 'function' ? pvKey(p) : String(p || '').toLowerCase(); return Object.prototype.hasOwnProperty.call(BRAND_NAME, k) ? BRAND_NAME[k] : p ? p[0].toUpperCase() + p.slice(1) : ''; };
   const modelText = (s) => [[brandName(s.provider), s.model].filter(Boolean).join(' '), modelSeen(s)].filter(Boolean).join(' · ');
   // 一個標誌:品牌色 + 外框(綠 = 在跑,金 = 等回應 / 等你決定);滑過看席位與模型;雙擊切到該席
+  // 「你」的圓框改冠(5b560 q_9a211f2c 准;樣稿 r16 國王 / 女王兩款,縮在 15 px 圓框內,金色跟著佈景):滑過看名字
+  // (聯絡人自己那列的 name;aibd 現在給 null ⇒「你」,四語)。冠款存本機、在佈景頁選;沒選 = 兩款輪播(純 CSS 只動透明度,減少動態 16 秒一步)
+  const YOU_CROWN_KEY = 'aib.you.crown';
+  function youCrown() { if (S.youCrown) return S.youCrown; let v = ''; try { v = localStorage.getItem(YOU_CROWN_KEY) || ''; } catch (e) {} return (S.youCrown = /^(king|queen|auto)$/.test(v) ? v : 'auto'); }
+  const YOU_K = '<svg class="crn crk" viewBox="0 0 32 22" aria-hidden="true"><path d="M4 17 L2.5 5.5 L9.5 10.5 L16 1.8 L22.5 10.5 L29.5 5.5 L28 17 Z"/><rect x="3.6" y="16.4" width="24.8" height="4.2" rx="1.4"/></svg>';
+  const YOU_Q = '<svg class="crn crq" viewBox="0 0 32 22" aria-hidden="true"><path d="M3.5 19.5 Q16 14.6 28.5 19.5 L27.4 13.6 Q24.6 9.6 21.6 12.2 Q19.4 5.2 16 2.6 Q12.6 5.2 10.4 12.2 Q7.4 9.6 4.6 13.6 Z"/></svg>';
+  function youBadge() { const nm = S.meName || uiW('you'); return `<span class="lg sm you" data-crown="${youCrown()}" tabindex="0" aria-label="${esc(nm)}">${YOU_K}${YOU_Q}<span class="tip">${esc(nm)}</span></span>`; }
   function logo(s, size, extra, tipOverride) {
     const av = seatAvatar(s), b = av.cls;
     const n = nowOf(s.seat_id);
@@ -266,6 +295,19 @@
     catch (e) { C.msg = [e && e.reason, e && e.code, e && e.body && e.body.reason].some((c) => ['reconfirm_act_mismatch', 'reconfirm_seat_missing', 'reconfirm_seat_unknown'].includes(c)) ? rpW('seatGone') : rpW('fail') + errText(e); }
     C.busy = false; S.carryAt = 0; render(); return carryCheck();
   }
+  // 收件匣 / 卡槽讀回來寫進 S(loadCore 與背景輕拉 pnBgPull 共用同一段)
+  function inboxTake(ib) {
+    S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null;
+    S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : '';
+  }
+  function slotsTake(slotsR) {
+    S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
+    S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
+    { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
+    const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
+    if (S.slotCounts && slotsR.as_of && (!S.slotAsOf || cKey !== S.slotCKey)) S.slotAsOf = String(slotsR.as_of);
+    S.slotCKey = cKey;
+  }
   async function loadCore() {
     carryCheck();
     if (!coreAc || coreAc.signal.aborted) { try { coreAc = new AbortController(); } catch (_) { coreAc = null; } }
@@ -289,10 +331,9 @@
     if (!S.bgBusy) {
       S.bgBusy = true;
       const bopt = bgOpt(sig);
-      soft(get('/api/v1/inbox?scope=all', bopt)).then((ib) => {
+      soft(inboxGet('/api/v1/inbox?scope=all', bopt)).then((ib) => {
         if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
-        S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null;
-        S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : '';
+        inboxTake(ib);
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
         renderSoft();
       }).catch(() => {});
@@ -307,19 +348,12 @@
         const thermal = val(0), metrics = val(1), contacts = val(2), host = val(3), slotsR = val(4), usage = val(5), hosts = val(6);
         S.slotsDone = true;
         if (hosts) S.hosts = Array.isArray(hosts.hosts) ? hosts.hosts : null;
-        if (slotsR || (res[4] && res[4].status === 'fulfilled')) {
-          S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
-          S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
-          { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
-          const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
-          if (S.slotCounts && slotsR.as_of && (!S.slotAsOf || cKey !== S.slotCKey)) S.slotAsOf = String(slotsR.as_of);
-          S.slotCKey = cKey;
-        }
+        if (slotsR || (res[4] && res[4].status === 'fulfilled')) slotsTake(slotsR);
         if (usage) S.usage = Array.isArray(usage.usage) ? usage : null;
         if (thermal !== null) S.thermal = thermal;
         if (metrics !== null) S.metrics = metrics;
         if (host !== null) S.host = host;
-        if (contacts) { const me = (contacts.contacts || []).find((c) => c.kind === 'human' && c.self); S.me = me ? me.key : null; }
+        if (contacts) { const me = (contacts.contacts || []).find((c) => c.kind === 'human' && c.self); S.me = me ? me.key : null; S.meName = me && typeof me.name === 'string' && me.name.trim() ? me.name.trim().slice(0, 40) : ''; }
         renderSoft();
       }).catch(() => { S.bgBusy = false; });
     }
@@ -444,8 +478,7 @@
     driveLoad();
     const ids = S.seats.map((s) => s.seat_id);
     await Promise.all(ids.map(async (id) => {
-      try { const r = await get('/api/v1/threads/' + encodeURIComponent(threadId(S.me, 'seat:' + id))); S.threads[id] = r.messages || []; }
-      catch (e) { if (e && e.status === 404) S.threads[id] = []; else throw e; }
+      const r = await threadGet(threadId(S.me, 'seat:' + id)); S.threads[id] = (r && r.messages) || [];
     }));
     await loadPairs();
   }
@@ -459,7 +492,7 @@
     const out = {};
     await Promise.all(jobs.map(async ([a, b]) => {
       const k = threadId('seat:' + a, 'seat:' + b);
-      try { const r = await get('/api/v1/threads/' + encodeURIComponent(k)); out[k] = r.messages || []; }
+      try { const r = await threadGet(k); out[k] = (r && r.messages) || []; }
       catch (e) { if (e && e.status === 403) PAIRS.off = true; out[k] = []; }
     }));
     if (!PAIRS.off) S.pairs = out;
@@ -796,15 +829,17 @@
     const dlg = !!document.querySelector('.dlgbg');
     const sel = guidePick(GUIDE_GO[na].to, gHas, dlg); if (!sel) return null;
     const to = document.querySelector(sel), hz = GUIDE_GO[na].hole && to && to.closest(GUIDE_GO[na].hole);
-    return { sel, to, ring: hz || to, from: dlg ? null : document.querySelector('[data-ggo]') };
+    return { sel, key: na + '|' + sel, to, ring: hz || to, from: dlg ? null : document.querySelector('[data-ggo]') };
   }
   let gRaf = 0;
   function guidePaintSoon() { if (gRaf || typeof requestAnimationFrame !== 'function') return; gRaf = requestAnimationFrame(() => { gRaf = 0; guidePaint(); }); }
+  // fc7f9 12-07(頁面跳回):同一步的同一個目標只自動捲一次;原本只記最後一個,目標在兩個之間來回換就每換一次捲一次(讀碼推測，沒實測)。
+  // 鍵是「步驟 + 目標」(aeb5c M1):'[data-add="1"]' 是好幾步共用的鈕，換到下一步時鈕在畫面外仍要再捲一次
   function guidePaint() {
     const old = document.getElementById('gtour'), R = guideRouteOn();
     if (!R || !R.to) { if (old) old.remove(); return; }
     const tr = (R.ring || R.to).getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
-    if ((tr.bottom < 0 || tr.top > vh || tr.right < 0 || tr.left > vw) && S.gScr !== R.sel) { S.gScr = R.sel; R.to.scrollIntoView({ block: 'center', inline: 'nearest' }); return guidePaintSoon(); }
+    if ((tr.bottom < 0 || tr.top > vh || tr.right < 0 || tr.left > vw) && !(S.gScr && S.gScr[R.key])) { (S.gScr = S.gScr || {})[R.key] = 1; R.to.scrollIntoView({ block: 'center', inline: 'nearest' }); return guidePaintSoon(); }
     const b = gRect(tr, 6), holes = [b];
     const fr = R.from && R.from.getBoundingClientRect(), a = fr && fr.width ? gRect(fr, 4) : null;
     if (a) holes.push(a);
@@ -1060,36 +1095,126 @@
   // 浮動訊息堆(Andy 11-29「同時多封向上疊加、逐步消失、上方往下取代」,樣張 andy-stack;11:2x「改成嚴格最舊先走」):
   // 右下只放通知;要本人決定的不進堆(照舊在右欄「等你決定」)。items[0] = 最舊 = 畫在最下面,只有它在倒數。
   const NT_W = {
-    'zh-TW': { says: '席:', label: '通知', updated: '已更新到新版', noSum: '這一版沒有附說明', what: '看這一版改了什麼', opened: '開好了', openedSub: '可以開始派工', done: '做完了', hosts: '主機全部連得上', more: '還有 {n} 則', close: '關閉' },
-    en: { says: 'Seat: ', label: 'Notices', updated: 'Updated to', noSum: 'No notes came with this version', what: 'What changed in this version', opened: 'is ready', openedSub: 'You can give it work', done: 'finished', hosts: 'All hosts answer', more: '{n} more', close: 'Close' },
-    ja: { says: '席の言葉:', label: 'お知らせ', updated: '新しい版になりました', noSum: 'この版には説明がありません', what: 'この版の変更を見る', opened: 'の準備ができました', openedSub: '仕事を頼めます', done: 'が終わりました', hosts: 'すべてのホストにつながります', more: 'あと {n} 件', close: '閉じる' },
-    ko: { says: '좌석:', label: '알림', updated: '새 버전으로 바뀜', noSum: '이 버전에는 설명이 없습니다', what: '이 버전에서 바뀐 것 보기', opened: '준비됨', openedSub: '일을 맡길 수 있습니다', done: '끝냄', hosts: '모든 호스트에 연결됩니다', more: '{n}개 더', close: '닫기' },
+    'zh-TW': { says: '席:', label: '通知', updated: '已更新到新版', noSum: '這一版沒有附說明', what: '看這一版改了什麼', opened: '開好了', openedSub: '可以開始派工', done: '做完了', hosts: '主機全部連得上', more: '還有 {n} 則', close: '關閉', will: 'AIB 會送給 {s}:', now: '現在就送', sent: '已送給 {s}:', stale: '{s} 又動了,這一步沒送:', failed: '沒送到 {s}:', cancel: '取消這一步', give: '派工給 {s}', openSeat: '打開 {s}', hostOpen: '打開主機' },
+    en: { says: 'Seat: ', label: 'Notices', updated: 'Updated to', noSum: 'No notes came with this version', what: 'What changed in this version', opened: 'is ready', openedSub: 'You can give it work', done: 'finished', hosts: 'All hosts answer', more: '{n} more', close: 'Close', will: 'AIB will send to {s}: ', now: 'Send now', sent: 'Sent to {s}: ', stale: '{s} moved on, so this was not sent: ', failed: 'Could not send to {s}: ', cancel: 'Cancel this step', give: 'Give {s} work', openSeat: 'Open {s}', hostOpen: 'Open hosts' },
+    ja: { says: '席の言葉:', label: 'お知らせ', updated: '新しい版になりました', noSum: 'この版には説明がありません', what: 'この版の変更を見る', opened: 'の準備ができました', openedSub: '仕事を頼めます', done: 'が終わりました', hosts: 'すべてのホストにつながります', more: 'あと {n} 件', close: '閉じる', will: 'AIB が {s} に送ります:', now: '今すぐ送る', sent: '{s} に送りました:', stale: '{s} が動いたので送りませんでした:', failed: '{s} に送れませんでした:', cancel: 'この手順を取り消す', give: '{s} に仕事を頼む', openSeat: '{s} を開く', hostOpen: 'ホストを開く' },
+    ko: { says: '좌석:', label: '알림', updated: '새 버전으로 바뀜', noSum: '이 버전에는 설명이 없습니다', what: '이 버전에서 바뀐 것 보기', opened: '준비됨', openedSub: '일을 맡길 수 있습니다', done: '끝냄', hosts: '모든 호스트에 연결됩니다', more: '{n}개 더', close: '닫기', will: 'AIB가 {s}에게 보냅니다: ', now: '지금 보내기', sent: '{s}에게 보냈습니다: ', stale: '{s}이(가) 움직여서 보내지 않았습니다: ', failed: '{s}에게 보내지 못했습니다: ', cancel: '이 단계 취소', give: '{s}에게 일 맡기기', openSeat: '{s} 열기', hostOpen: '호스트 열기' },
   };
   const ntW = (k) => (NT_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NT_W['zh-TW'])[k];
-  const NT = { items: [], wait: [], gone: [], log: [], seq: 0, timer: 0, last: 0 };
-  const NT_MAX = 4;
+  const ntWs = (k, who) => ntW(k).replace('{s}', who);
+  const NT = { items: [], wait: [], gone: [], log: [], seq: 0, q: 0, timer: 0, last: 0 };
+  const NT_MAX = 3;
+  const NT_AUTO = 15000; // 席的下一步:倒數 15 秒後 AIB 自己送(5b560 12-08 定)
   const ntDur = (t) => Math.min(12, Math.max(6, 6 + Math.floor(Math.max(0, t.length - 20) / 20))) * 1000;
   function ntPush(o) {
     const title = String(o.title || ''), text = String(o.text || '');
     if (o.log !== false) { NT.log.unshift({ key: 'nt:' + (++NT.seq), kind: o.kind || '', title, text, seat: o.seat || '', t: new Date().toISOString() }); NT.log.length = Math.min(NT.log.length, 30); }
     const same = NT.items.concat(NT.wait).find((m) => m.title === title && m.text === text);
     if (same) { same.n += 1; same.left = same.total; ntPaint(); return same; }
-    const total = ntDur(title + text), m = { title, text, seat: o.seat || '', n: 1, total, left: total, id: String(o.id || '') }; // id:同一筆在右上也有時用它一起收(定稿第 13 節)
-    (NT.items.length < NT_MAX ? NT.items : NT.wait).push(m);
+    const total = ntDur(title + text), m = { title, text, seat: o.seat || '', n: 1, total, left: total, id: String(o.id || ''), kind: o.kind || '', q: ++NT.q }; // id:同一筆在右上也有時用它一起收(定稿第 13 節)
+    ntNextSet(m, o.next);
+    // 滿了:最舊那則(在倒數)留著、新的一定露出,原本最新的收進「還有 N 則」(5b560 12-08「最舊 + 最新各留一則,中間收」)
+    if (NT.items.length >= NT_MAX) ntPark(NT.items.pop());
+    NT.items.push(m);
     if (!NT.timer) { NT.last = Date.now(); NT.timer = setInterval(() => ntTick(Date.now()), 100); }
     ntPaint(); return m;
   }
+  // 席做完時寫的下一步(seat_now 的 next;idea 只給人看、不自動送):卡上寫「AIB 會送給 @席:<全文>」,倒數 15 秒後由 aibd 送
+  // (act seat_next_send:aibd 讀那一席現在的 next、比雜湊、用 send_key 經 system_send 送,跨分頁 / 跨機只送一次;對話裡是 AIB 說的)。
+  // 這一台也記一份(席 + 全文的雜湊):送過 / 取消過的同一句不再彈。倒數中那一席又動了(busy / 要人決定 / next 換了)⇒ 不送
+  const ntLive = (m) => !!(m && m.next && !m.res);
+  const ntHash = (t) => { let h = 2166136261; for (const c of String(t)) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0; return h.toString(16); };
+  const ntLockKey = (seat, next) => 'aib.nt.next.' + seat + '.' + ntHash(next);
+  const ntLockGet = (seat, next) => { try { return localStorage.getItem(ntLockKey(seat, next)); } catch (e) { return null; } };
+  const ntLockSet = (m, v) => { try { if (v) localStorage.setItem(ntLockKey(m.seat, m.next), v); else localStorage.removeItem(ntLockKey(m.seat, m.next)); } catch (e) { /* 存不了:這一頁還是只送一次(m.res) */ } };
+  const ntNextOf = (t) => (typeof t === 'string' ? t.trim().slice(0, 600) : ''); // 卡上與鎖都用這一份;送的雜湊用 aibd 原文
+  function ntNextSet(m, next) {
+    const t = ntNextOf(next);
+    if (!t || !m.seat || m.next || m.res || hasAct('seat_next_send') !== true || ntLockGet(m.seat, t)) return false;
+    m.next = t; m.total = m.left = NT_AUTO; m.sig = ''; return true;
+  }
+  async function ntSha(t) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return Array.from(new Uint8Array(d), (x) => x.toString(16).padStart(2, '0')).join(''); }
+  async function ntFire(m) {
+    if (!ntLive(m)) return; m.res = 'busy';
+    const n = nowOf(m.seat), raw = n && typeof n.next === 'string' ? n.next : '', stale = !raw || ntNextOf(raw) !== m.next || n.state === 'busy' || n.state === 'decide';
+    if (stale) m.res = 'stale';
+    else if (ntLockGet(m.seat, m.next)) m.res = 'sent';
+    else { ntLockSet(m, 'sent'); try { await act('seat_next_send', { seat_id: m.seat, next_sha256: await ntSha(raw) }); m.res = 'sent'; } catch (e) { ntLockSet(m, ''); m.res = 'failed'; m.err = typeof errText === 'function' ? errText(e) : ''; } }
+    m.total = m.left = 2500; const i = NT.items.indexOf(m); if (i > 0) { NT.items.splice(i, 1); NT.items.unshift(m); } m.sig = ''; ntPaint();
+  }
+  // 沒有下一步的就地動作:席開好 ⇒ 派工給它;做完 ⇒ 打開那一席;主機 / EZ2 ⇒ 打開主機;換新版只告知(說明已在卡上)
+  const ntActKind = (m) => (m.kind === 'open' ? 'give' : m.kind === 'done' ? 'openSeat' : m.kind === 'host' || m.kind === 'ez' ? 'hostOpen' : '');
+  function ntGo(m) {
+    const k = ntActKind(m), s = m.seat && seatById(m.seat);
+    if (k === 'hostOpen') { S.ftab = 'host'; ntDrop(m); return render(); }
+    if (!s) return;
+    if (k === 'give' && S.mode === 'shared') { const i = document.getElementById('inp'); if (i) { const add = '@' + (seatShort(s) || s.seat_id).replace(/\s+/g, '') + ' '; if (!i.value.includes(add)) i.value = (i.value && !/\s$/.test(i.value) ? i.value + ' ' : i.value) + add; i.focus(); } return ntDrop(m); }
+    ntDrop(m); setMode(m.seat); const i = document.getElementById('inp'); if (k === 'give' && i) i.focus();
+  }
+  function ntFill(m) {
+    const who = '@' + (m.seat ? seatShort(seatById(m.seat) || { seat_id: m.seat }) : ''), k = ntActKind(m), sig = [m.next, m.res, k, who].join('|');
+    if (!m.el || m.sig === sig) return; m.sig = sig;
+    m.el.classList.toggle('auto', !!m.next);
+    let nx = m.el.querySelector('.nnext'), ac = m.el.querySelector('.nta');
+    if (m.next) {
+      if (!nx) { nx = document.createElement('div'); nx.className = 'nnext'; nx.setAttribute('role', 'status'); nx.innerHTML = '<b></b><span></span>'; m.el.insertBefore(nx, m.el.querySelector('.ntx')); }
+      nx.className = 'nnext' + (m.res && m.res !== 'busy' ? ' ' + m.res : '');
+      nx.querySelector('b').textContent = ntWs(m.res === 'sent' ? 'sent' : m.res === 'stale' ? 'stale' : m.res === 'failed' ? 'failed' : 'will', who);
+      nx.querySelector('span').textContent = m.next + (m.res === 'failed' && m.err ? '(' + m.err + ')' : '');
+    } else if (nx) nx.remove();
+    const btn = m.next ? (m.res ? '' : 'now') : k;
+    m.el.classList.toggle('act', !!(m.next || btn));
+    if (!btn) { if (ac) ac.remove(); } else {
+      if (!ac) { ac = document.createElement('div'); ac.className = 'nta'; m.el.insertBefore(ac, m.el.querySelector('.ntx')); }
+      ac.innerHTML = '<button type="button" class="k sm2"></button>'; const b = ac.firstChild;
+      if (btn === 'now') { b.classList.add('g'); b.dataset.ntnow = '1'; b.textContent = ntW('now'); } else { b.dataset.ntgo = '1'; b.textContent = k === 'hostOpen' ? ntW(k) : ntWs(k, who); }
+    }
+    m.el.querySelector('.ntx').setAttribute('aria-label', ntW(ntLive(m) ? 'cancel' : 'close')); m.el.querySelector('.ntx').title = ntW(ntLive(m) ? 'cancel' : 'close');
+  }
+  // 堆貼在輸入框(連同上面的「等你決定」列)正上方 8 px、跟輸入框一樣寬;對話區底下留出被堆蓋到的那段,最新一則不被蓋(Andy 12-08)。
+  // 沒有輸入框的畫面照舊靠右下(窄螢幕右上)
+  function ntAnchor(b) {
+    const i = document.getElementById('inp'), sd = i && i !== b && typeof i.closest === 'function' ? i.closest('.send') : null;
+    const r = sd && sd.getBoundingClientRect(), tl = document.getElementById('tl');
+    const ch = r && r.width && document.documentElement ? document.documentElement.clientHeight : 0;
+    // 輸入框不在畫面上(席窗整欄比視窗高、上緣捲到底下)或上面沒地方 ⇒ 當作沒輸入框,照舊右下
+    if (!r || !r.width || i.disabled || !(r.top < ch - 8 && r.top > 120)) { if (b.classList && typeof b.classList.contains === 'function' && b.classList.contains('ab')) { b.classList.remove('ab'); for (const k of ['left', 'width', 'bottom', 'top']) b.style[k] = ''; } ntPad(tl, 0); return false; }
+    // 輸入區最上緣:等你決定列(.askbar)、截圖 / 附圖 / 收藏那一列(.ctw)和輸入框,取最高的(堆不蓋到這些鈕)
+    let top = r.top; for (const e of Array.from(sd.parentElement ? sd.parentElement.children : [])) if (e !== sd && e.classList && (e.classList.contains('askbar') || e.classList.contains('ctw'))) { const q = e.getBoundingClientRect(); if (q.height && q.top < top && q.top > r.top - 400) top = q.top; }
+    b.classList.add('ab'); b.style.right = 'auto'; b.style.top = 'auto'; b.style.left = Math.round(r.left) + 'px'; b.style.width = Math.round(r.width) + 'px'; b.style.bottom = Math.round(ch - top + 8) + 'px';
+    const tr = tl && b.offsetHeight ? tl.getBoundingClientRect() : null; ntPad(tl, tr ? Math.max(0, Math.round(tr.bottom - b.getBoundingClientRect().top)) : 0);
+    return true;
+  }
+  function ntPad(tl, px) {
+    const want = px ? px + 12 + 'px' : ''; // 比實際的 style(重畫會把 style 換掉,不記在元素上)
+    if (!tl || !tl.style || tl.style.paddingBottom === want) return;
+    // 對話區是隨內容長高的(最小 280、最大一屏):先釘住現在的高再墊,墊的只變成可捲的空間,輸入框不會被往下推;堆收掉就放開
+    if (want && !tl.dataset.ntH && typeof getComputedStyle === 'function') { tl.dataset.ntH = '1'; tl.style.height = getComputedStyle(tl).height; }
+    if (!want && tl.dataset.ntH) { delete tl.dataset.ntH; tl.style.height = ''; }
+    tl.style.paddingBottom = want;
+    if (!S.tlFree) tl.scrollTop = 1e9; // 貼底時跟著捲,最新一則留在堆上面
+  }
+  // 貼著輸入框時堆最高佔對話區七成:放不下就把最新的先收回「還有 N 則」(最舊那則照舊在倒數)
+  function ntFit(box) {
+    const tl = document.getElementById('tl'); if (!box.classList.contains('ab') || !tl) return false; let moved = false;
+    while (NT.items.length > 2 && box.offsetHeight > tl.clientHeight * 0.7) { ntPark(NT.items.splice(NT.items.length - 2, 1)[0]); moved = true; }
+    return moved;
+  }
+  // 收進 / 補回都照出現的先後(q)排:等候區最舊的先回來,補回的插在原位、不插到最新那則後面
+  const ntSortIn = (L, m) => { let i = L.length; while (i > 0 && (L[i - 1].q || 0) > (m.q || 0)) i--; L.splice(i, 0, m); };
+  function ntPark(m) { if (!m) return; if (m.el) { m.el.remove(); m.el = null; } ntSortIn(NT.wait, m); }
   function ntDropId(id) { if (!id) return; const w = NT.wait.findIndex((m) => m.id === id); if (w >= 0) NT.wait.splice(w, 1); const m = NT.items.find((x) => x.id === id); if (m) ntDrop(m); else ntPaint(); }
   function ntDrop(m) {
     const i = NT.items.indexOf(m); if (i < 0) return;
     NT.items.splice(i, 1); NT.gone.push(m);
-    while (NT.wait.length && NT.items.length < NT_MAX) NT.items.push(NT.wait.shift());
+    while (NT.wait.length && NT.items.length < NT_MAX) ntSortIn(NT.items, NT.wait.shift());
     if (!NT.items.length && NT.timer) { clearInterval(NT.timer); NT.timer = 0; }
     ntPaint();
   }
   // 絕不蓋到任何可按的決定鈕(3e53b L / ebab8 11-29 12:0x):右下蓋得到右欄的待決卡 / 中間欄的決定鈕 / 送出 ⇒ 改靠右欄左邊;還是蓋得到就整堆讓位
   const NT_AVOID = '.rcol .ec.l1, .rcol .dqbox, .askbar button, [data-send]';
   function ntPlace(b) {
+    if (ntAnchor(b)) return true;
     const w = b.offsetWidth, h = b.offsetHeight; if (!w || !h) return true;
     const vw = document.documentElement.clientWidth, top = vw <= 700, base = top ? 12 : 18;
     const av = Array.from(document.querySelectorAll(NT_AVOID), (e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
@@ -1117,10 +1242,10 @@
     const b = document.getElementById('nst'), held = !!(b && b.matches(':hover')); // 滑鼠停在堆上時不挪它
     const yields = !!(typeof FPC === 'object' && FPC && FPC.cur) || !!(b && !held && !ntPlace(b));
     if (b) { if (yields !== !!NT.yielded) { ntGuard(b, 250); NT.yielded = yields; } b.classList.toggle('yield', yields); }
-    if (yields || document.hidden || (b && (b.matches(':hover') || b.querySelector(':focus-visible')))) return;
+    if (yields || (document.hidden && !ntLive(NT.items[0])) || (b && (b.matches(':hover') || b.querySelector(':focus-visible')))) return;
     const m = NT.items[0]; if (!m) return;
     m.left -= dt; ntBar(m);
-    if (m.left <= 0) ntDrop(m);
+    if (m.left <= 0) { if (ntLive(m)) ntFire(m); else if (m.res !== 'busy') ntDrop(m); }
   }
   const ntStill = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion:reduce)').matches;
   function ntBar(m) { const s = m.el && m.el.querySelector('s'); if (s) s.style.transform = 'scaleX(' + Math.max(0, m.left / m.total) + ')'; }
@@ -1134,7 +1259,10 @@
     b = document.createElement('div'); b.id = 'nst'; b.className = 'nst'; b.setAttribute('role', 'log'); b.setAttribute('aria-live', 'polite');
     b.addEventListener('click', (e) => {
       const w = e.target.closest('.nwrap'); const m = w && NT.items.find((x) => x.el === w); if (!m) return;
-      if (e.target.closest('.ntx')) return ntDrop(m);
+      if (e.target.closest('.ntx')) { if (ntLive(m)) ntLockSet(m, 'cancel'); return ntDrop(m); }
+      if (e.target.closest('[data-ntnow]')) return ntFire(m);
+      if (e.target.closest('[data-ntgo]')) return ntGo(m);
+      if (!e.target.closest('.ntc')) return;
       ntJump(m); if (e.target.closest('.ntc')) e.target.closest('.ntc').blur();
     });
     document.body.appendChild(b); return b;
@@ -1149,7 +1277,7 @@
     const box = ntBox(), still = ntStill(); box.setAttribute('aria-label', ntW('label'));
     for (const m of NT.gone.splice(0)) {
       const el = m.el; if (!el) continue; m.el = null;
-      const done = () => { ntGuard(box, 420); ntFlip(box, () => el.remove()); };
+      const done = () => { ntGuard(box, 420); ntFlip(box, () => el.remove()); if (!NT.items.length) ntPad(document.getElementById('tl'), 0); }; // 最後一則走了:墊高與釘高放開(這時倒數已停,ntTick 不會再來)
       ntGuard(box, 1220);
       if (still || !el.animate) { done(); continue; }
       el.style.pointerEvents = 'none';
@@ -1165,28 +1293,43 @@
         w.innerHTML = '<button type="button" class="ntc"><b><i></i><u></u><em hidden></em></b><span></span><s></s></button><button type="button" class="ntx">✕</button>';
         w.querySelector('u').textContent = m.title; w.querySelector('span').textContent = m.text;
         w.querySelector('.ntx').setAttribute('aria-label', ntW('close'));
-        m.el = w; box.insertBefore(w, more ? more.nextSibling : box.firstChild);
-        if (!still && w.animate) w.animate([{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.22,.8,.3,1)' });
+        m.el = w; if (box.classList.contains('ab')) box.appendChild(w); else box.insertBefore(w, more ? more.nextSibling : box.firstChild);
+        if (!still && w.animate) w.animate([{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], box.classList.contains('ab') ? { duration: 250, easing: 'ease-out' } : { duration: 400, easing: 'cubic-bezier(.22,.8,.3,1)' }); // 貼輸入框:緩升約 0.25 秒(Andy 12-08);右下照舊
       }
+      ntOrder(box);
       if (NT.wait.length) { if (!more) { more = document.createElement('div'); more.className = 'nmore'; } more.textContent = ntW('more').replace('{n}', NT.wait.length); box.insertBefore(more, box.firstChild); }
       else if (more) more.remove();
     });
     if (box.childElementCount !== had) { if (!ntPlace(box)) box.classList.add('yield'); ntGuard(box, 420); }
-    for (const m of NT.items) { const e = m.el.querySelector('em'); e.hidden = m.n < 2; e.textContent = '×' + m.n; m.el.querySelector('s').hidden = m !== NT.items[0] || still; ntBar(m); }
+    if (ntFit(box)) { more = box.querySelector('.nmore'); if (!more) { more = document.createElement('div'); more.className = 'nmore'; box.insertBefore(more, box.firstChild); } more.textContent = ntW('more').replace('{n}', NT.wait.length); ntPlace(box); }
+    for (const m of NT.items) { ntFill(m); const e = m.el.querySelector('em'); e.hidden = m.n < 2; e.textContent = '×' + m.n; m.el.querySelector('s').hidden = m !== NT.items[0] || still; ntBar(m); }
+  }
+  // 卡的 DOM 順序跟 NT.items 一致(右下新卡一律插最前,補回的才要排)(貼輸入框:舊在上、新在下;右下:新在上);只在順序不對時才搬,不打斷正在進出的動畫
+  function ntOrder(box) {
+    const ab = box.classList.contains('ab'), want = (ab ? NT.items : NT.items.slice().reverse()).map((m) => m.el).filter(Boolean), set = new Set(want);
+    const now = Array.from(box.children).filter((e) => set.has(e));
+    if (now.length === want.length && now.every((e, i) => e === want[i])) return;
+    let a = now.length ? now[0].previousSibling : null; // 從第一張在場的卡原位排起:上面正在退場的卡不會被擠到最下面
+    for (const e of want) { box.insertBefore(e, a ? a.nextSibling : box.firstChild); a = e; }
   }
   function ntVersion(v, sum, again) { ntPush({ kind: 'update', title: ntW('updated') + ' ' + String(v).slice(0, 9), text: sum || ntW('noSum'), log: !again }); if (!again && typeof renderSoft === 'function') setTimeout(renderSoft, 0); }
   // 席開好 / 做完:比前後兩次讀到的;第一次只記底。停掉、要本人決定的都不算做完
   function ntSeats() {
     const prev = S.ntSeen, cur = {};
     for (const s of S.seats) { const se = lastSession(s.seat_id), n = nowOf(s.seat_id); cur[s.seat_id] = { run: !!se && se.state === 'running', st: n ? String(n.state || '') : '', item: n && typeof n.item === 'string' ? n.item.slice(0, 80) : '' }; }
-    S.ntSeen = cur; if (!prev) return;
+    S.ntSeen = cur; ntNextFill(); if (!prev) return;
     let any = false;
     for (const s of S.seats) {
       const a = prev[s.seat_id], b = cur[s.seat_id], who = '@' + seatShort(s);
       if (b.run && !(a && a.run)) { ntPush({ kind: 'open', title: who + ' ' + ntW('opened'), text: ntW('openedSub'), seat: s.seat_id }); any = true; }
-      else if (a && b.run && a.st === 'busy' && b.st !== 'busy' && b.st !== 'decide') { ntPush({ kind: 'done', title: who + ' ' + ntW('done'), text: b.item || a.item ? ntW('says') + (b.item || a.item) : '', seat: s.seat_id }); any = true; }
+      else if (a && b.run && a.st === 'busy' && b.st !== 'busy' && b.st !== 'decide') { const n = nowOf(s.seat_id); ntPush({ kind: 'done', title: who + ' ' + ntW('done'), text: b.item || a.item ? ntW('says') + (b.item || a.item) : '', seat: s.seat_id, next: n && n.next }); any = true; }
     }
     if (any && typeof renderSoft === 'function') setTimeout(renderSoft, 0);
+  }
+  function ntNextFill() {
+    let got = false;
+    for (const m of NT.items.concat(NT.wait)) if (m.kind === 'done' && !m.next) { const n = nowOf(m.seat); if (n && n.state !== 'busy' && n.state !== 'decide' && ntNextSet(m, n.next)) got = true; }
+    if (got) ntPaint();
   }
   function ntHosts(r) {
     const L = r && Array.isArray(r.hosts) ? r.hosts : [];
@@ -1333,21 +1476,13 @@
   }
   // 送出框上方的待審條(519d0 總帳 #7,MOCK-composer-inbox-519d0-1121;6f1cb 11-21):只算跟眼前這一席有關的信(寄給它或它寄的),沒結的才算;
   // 急紅(aibd level)/ 等你決定橘(held_human)/ 一般淡金 / 被擋灰(blocked);平常一行件數,點開最多 5 列,其餘到待審區看;沒信整條收起。
-  // 資料跟待審區、右欄同一個來源(S.inbox = GET /api/v1/inbox);這台 aibd 還沒有那條 ⇒ 用下面的示意列,條上標「示意」,示意列的答案不送出。
+  // 資料跟待審區、右欄同一個來源(S.inbox = GET /api/v1/inbox);這台 aibd 還沒有那條 ⇒ 整條不出(9ad07 12-07 拿掉示意列)。
   const CINB_RANK = { urg: 0, ask: 1, say: 2, blk: 3 }, CINB_W = { urg: '急', ask: '等你決定', say: '一般', blk: '被擋' };
   const cinbKind = (m) => (m.blocked ? 'blk' : m.level === 'urgent' ? 'urg' : m.held_human ? 'ask' : 'say');
   const cinbId = (v) => String(v || '').replace(/^seat:(legacy:)?/, '');
-  function cinbDemo(s) {
-    const me = 'seat:' + s.seat_id;
-    return [
-      { id: 'demo-1', demo: true, from_seat: me, to_seat: 'human:andy', held_human: true, age_min: 12, first_line: '示意:要先做哪一件?A 還是 B' },
-      { id: 'demo-2', demo: true, from_seat: 'seat:519d0', to_seat: me, level: 'urgent', level_by: '519d0', delivered_at: '1', age_min: 3, first_line: '示意:編譯紅擋換預覽,最優先' },
-      { id: 'demo-3', demo: true, from_seat: 'seat:f1fae', to_seat: me, delivered_at: '1', read_at: '1', age_min: 6, first_line: '示意:第三顆頭凍結' },
-      { id: 'demo-4', demo: true, from_seat: me, to_seat: 'seat:6f1cb', blocked: { reason: 'legacy_off' }, age_min: 9, first_line: '示意:這封沒送出' },
-    ];
-  }
   function cinbRows(s) {
-    const demo = !S.inbox, R = demo ? cinbDemo(s) : S.inbox.rows || [];
+    // 9ad07 12-07:沒有 /api/v1/inbox 時不給示意列(空白);demo 欄留著給舊的示意判斷,永遠 false
+    const demo = false, R = S.inbox ? S.inbox.rows || [] : [];
     const L = R.filter((m) => !m.done_at && !m.superseded_by && (cinbId(m.to_seat) === s.seat_id || cinbId(m.from_seat) === s.seat_id));
     L.sort((a, b) => CINB_RANK[cinbKind(a)] - CINB_RANK[cinbKind(b)] || (Number(b.age_min) || 0) - (Number(a.age_min) || 0));
     return { demo, L };
@@ -1453,7 +1588,7 @@
         const t = e.target.closest('[data-inbcol]'); if (t) { I.col = t.dataset.inbcol; return inboxDlg(); }
         if (e.target.closest('[data-inburg]')) { I.urg = !I.urg; return inboxDlg(); }
         const f = e.target.closest('[data-inbseat]'); if (f) { I.seat = I.seat === f.dataset.inbseat ? '' : f.dataset.inbseat; return inboxDlg(); }
-        if (e.target.closest('[data-inbmore]') && S.inbox && S.inbox.next) { const r = await soft(get('/api/v1/inbox?scope=all&cursor=' + encodeURIComponent(S.inbox.next))).catch(() => null); if (r) { S.inbox.rows = S.inbox.rows.concat(r.rows || r.items || []); S.inbox.next = r.next || null; } return inboxDlg(); }
+        if (e.target.closest('[data-inbmore]') && S.inbox && S.inbox.next) { const r = await soft(inboxGet('/api/v1/inbox?scope=all&cursor=' + encodeURIComponent(S.inbox.next))).catch(() => null); if (r) { S.inbox.rows = S.inbox.rows.concat(r.rows || r.items || []); S.inbox.next = r.next || null; } return inboxDlg(); }
         const o = e.target.closest('[data-inbopen]');
         if (o) {
           const id = o.dataset.inbopen; if (I.open === id) { I.open = null; return inboxDlg(); }
@@ -1772,10 +1907,10 @@
   const applyTheme = (t) => { const v = THEMES.some(([k]) => k === t) ? t : 'gold'; S.theme = v; try { localStorage.setItem(THEME_KEY, v); } catch (e) {} if (typeof document !== 'undefined' && document.documentElement) { if (v === 'gold') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; } };
   try { applyTheme(localStorage.getItem(THEME_KEY) || 'gold'); } catch (e) {}
   const UI_W = {
-    'zh-TW': { brand: 'AIB 多 AI 工作區', inbox: '📥 待審區', col_l: '功能', func: '模組', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', fold_all: '全收', open_all: '全開', reset_lay: '回預設', fold_all_t: '全部收合', open_all_t: '全部展開', reset_lay_t: '恢復預設順序與展開狀態', themeTip: '選擇畫面配色主題（即時切換、自動記住）' },
-    en: { brand: 'AIB Multi-AI Workspace', inbox: '📥 Inbox', col_l: 'Features', func: 'Modules', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', fold_all: 'Collapse all', open_all: 'Expand all', reset_lay: 'Reset', fold_all_t: 'Collapse all', open_all_t: 'Expand all', reset_lay_t: 'Restore the default order and open state', themeTip: 'Pick a color theme (instant switch, saved locally)' },
-    ja: { brand: 'AIB マルチAIワークスペース', inbox: '📥 受信箱', col_l: '機能', func: 'モジュール', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', fold_all: 'すべて閉じる', open_all: 'すべて開く', reset_lay: '既定に戻す', fold_all_t: 'すべて閉じる', open_all_t: 'すべて開く', reset_lay_t: '既定の順序と開閉状態に戻す', themeTip: '配色テーマを選択（即時反映）' },
-    ko: { brand: 'AIB 멀티 AI 워크스페이스', inbox: '📥 수신함', col_l: '기능', func: '모듈', tab_host: '호스트', tab_theme: '테마', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', fold_all: '모두 접기', open_all: '모두 펼치기', reset_lay: '기본값으로', fold_all_t: '모두 접기', open_all_t: '모두 펼치기', reset_lay_t: '기본 순서와 펼침 상태로 되돌리기', themeTip: '색상 테마 선택(즉시 적용)' },
+    'zh-TW': { brand: 'AIB 多 AI 工作區', inbox: '📥 待審區', col_l: '功能', func: '模組', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', you: '你', crown: '王冠', crown_auto: '輪播', crown_king: '國王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', fold_all: '全收', open_all: '全開', reset_lay: '回預設', fold_all_t: '全部收合', open_all_t: '全部展開', reset_lay_t: '恢復預設順序與展開狀態', themeTip: '選擇畫面配色主題（即時切換、自動記住）', tl_end: '回到最新 ↓' },
+    en: { brand: 'AIB Multi-AI Workspace', inbox: '📥 Inbox', col_l: 'Features', func: 'Modules', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', you: 'You', crown: 'Crown', crown_auto: 'Rotate', crown_king: 'King', crown_queen: 'Queen', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', fold_all: 'Collapse all', open_all: 'Expand all', reset_lay: 'Reset', fold_all_t: 'Collapse all', open_all_t: 'Expand all', reset_lay_t: 'Restore the default order and open state', themeTip: 'Pick a color theme (instant switch, saved locally)', tl_end: 'Back to latest ↓' },
+    ja: { brand: 'AIB マルチAIワークスペース', inbox: '📥 受信箱', col_l: '機能', func: 'モジュール', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', you: 'あなた', crown: '王冠', crown_auto: '交互に表示', crown_king: '王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', fold_all: 'すべて閉じる', open_all: 'すべて開く', reset_lay: '既定に戻す', fold_all_t: 'すべて閉じる', open_all_t: 'すべて開く', reset_lay_t: '既定の順序と開閉状態に戻す', themeTip: '配色テーマを選択（即時反映）', tl_end: '最新へ戻る ↓' },
+    ko: { brand: 'AIB 멀티 AI 워크스페이스', inbox: '📥 수신함', col_l: '기능', func: '모듈', tab_host: '호스트', tab_theme: '테마', you: '나', crown: '왕관', crown_auto: '번갈아 보기', crown_king: '왕', crown_queen: '여왕', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', fold_all: '모두 접기', open_all: '모두 펼치기', reset_lay: '기본값으로', fold_all_t: '모두 접기', open_all_t: '모두 펼치기', reset_lay_t: '기본 순서와 펼침 상태로 되돌리기', themeTip: '색상 테마 선택(즉시 적용)', tl_end: '최신으로 ↓' },
   };
   const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
   // 版本號提示片 1(Andy 11-30;DESIGN-update-notice-08de5 r1):滑到或鍵盤停在左上品牌字顯示這台 AIB 的版本。品牌字外觀不改;版本沒讀到或形狀不對就不出提示
@@ -1993,7 +2128,8 @@
     const built = list.length ? (grid ? `<div class="${ivGridCls('theme')}">${list.map(([k, n]) => `<div class="iccell${cur === k ? ' on' : ''}"><button type="button" class="icopen" data-theme="${k}" aria-pressed="${cur === k}">${typeof icIcon === 'function' ? icIcon({ icon: 'brush' }, 'theme', n, true) : `<i class="thdot ${k}"></i>`}<b class="ict1">${esc(n)}</b><span class="ics1">${cur === k ? '使用中' : '內建佈景'}</span></button></div>`).join('')}</div>` : `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>`) : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>';
     const tpg = sub === 'on' && Array.isArray(S.themeCards) && typeof ivPage === 'function' ? ivPage('theme', S.themeCards, sub) : { items: S.themeCards, nav: '' }; // 內建 4 款固定;外加的佈景卡分頁
     const extra = sub === 'on' ? themeCardsHtml(tpg.items, grid) + tpg.nav : '';
-    return tabs + bar + built + extra + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
+    const yc = typeof youCrown === 'function' ? youCrown() : '', crownRow = sub === 'on' && yc ? `<div class="hrow ycrown"><span class="hn">${youBadge()} ${esc(uiW('crown'))}</span><span class="hv">${['auto', 'king', 'queen'].map((k) => `<button type="button" class="k sm2" data-youcrown="${k}" aria-pressed="${yc === k}">${esc(uiW('crown_' + k))}</button>`).join('')}</span></div>` : '';
+    return tabs + bar + built + extra + crownRow + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
   // Andy 11-27 22:0x:Skill 要「新增」,每個技能能 編輯 / 啟用 / 關閉 / 刪除(DESIGN-skill-manage-ebab8-1127 r1 + 3e53b PRE-READ)
   // 名字 / 說明 / 全文是別人寫得到的字(同帳號程式、git pull 進來的改動)⇒ 一律 esc / textContent / .value,不當 HTML、不轉 Markdown
@@ -4333,7 +4469,8 @@
     for (const b of (root || document).querySelectorAll('[data-oaleft]')) { const t = oaW().sp + '(' + oaLeft(b.dataset.oaleft) + ')'; if (b.textContent !== t) b.textContent = t; }
     for (const b of (root || document).querySelectorAll('[data-oaago]')) { const t = b.dataset.oaago ? when(b.dataset.oaago) + ' · ' + fullTz(b.dataset.oaago) : ''; if (b.textContent !== t) b.textContent = t; }
   }
-  function oaRepaint() { if (S.card && S.card.ev && S.card.ev.oa) renderCard(); }
+  let cardHeld = false; // fc7f9 12-07(aeb5c M1):卡片視窗在組字中被擋掉的那次重畫，組字結束 render → 這裡補
+  function oaRepaint() { if (S.card && ((S.card.ev && S.card.ev.oa) || cardHeld)) { cardHeld = false; renderCard(); } }
   const oaFind = (card) => slots().find((y) => y.card === card && y.oa) || (S.card && S.card.ev && S.card.ev.card === card ? S.card.ev : null);
   function oaErr(e) {
     const W = oaW(), generic = errText(e); // errText 也負責 pair_carried 的重新配對橫幅
@@ -4551,7 +4688,14 @@
   }
   // 0eed7 VERIFY-realentry 8b04171d M1:件數變了(待人決策 1)這一頁卻沿用舊的空頁 ⇒ 鍵帶這一類的即時件數;
   // 第 1 頁永遠讀最新(不帶 as_of),as_of 只用來讓第 2 頁以後翻頁穩定
-  const evKey = (k, page) => k + ':' + page + ':' + (page > 1 ? S.slotAsOf || '' : '') + ':' + slotCount(k);
+  // 9ad07 12-07(預覽 4 第 3 顆):鍵改看這一類卡號的集合(GET /api/v1/slots 不帶參數回全部的卡),不看件數:
+  // 一件結掉、同時進來一件時件數不變,舊鍵會一直用舊頁(標題多算結掉的那件)
+  function slotIdsKey(k) {
+    const ids = (S.aslots || []).filter((c) => (Number(c.level || c.slot) || 6) === k).map((c) => String(c.card_id)).sort().join('|');
+    let h = 0; for (let i = 0; i < ids.length; i++) h = (Math.imul(h, 31) + ids.charCodeAt(i)) | 0;
+    return ids.length + '.' + (h >>> 0).toString(36);
+  }
+  const evKey = (k, page) => k + ':' + page + ':' + (page > 1 ? S.slotAsOf || '' : '') + ':' + slotIdsKey(k);
   async function evFetch(k, page) {
     const key = evKey(k, page);
     if (EVP[k] && EVP[k].key === key) return;
@@ -4956,7 +5100,7 @@
     const top1 = rdc + ezal ? 1 : 0;
     const rd = rdc + ezal + ppq.h; // 這幾張卡都畫在頂端同一處
     const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n; // 頂端的卡(補登卡 / Ez2 主機提醒)整張算一件、人格提案一張一件
-    if (!all && !S.dqDone.length && !prog && !present().length && !rd) return '';
+    if (!all && !S.dqDone.length && !prog && !present().length && !rd && !(typeof pnBtn === 'function' && pnBtn())) return ''; // 沒事也要讓「開啟通知」鈕看得到
     const open = S.dqOpen === true;
     const act = L.filter((x) => x.tag === '決定' || x.tag === '出手').length;
     const P = present(); let busyN = 0, idleN = 0;
@@ -4967,7 +5111,7 @@
     const done = S.dqDone.length ? `<button type="button" class="more past" data-dqdone="1">已答 ${S.dqDone.length} 則 ${typeof chvSpan === 'function' ? chvSpan(!!S.dqDoneOpen) : ''}</button>${S.dqDoneOpen ? `<div class="dqdl">${S.dqDone.map((y) => `<div class="dqd"><span class="et" title="${esc(y.text)}">${esc(y.text)}</span><span class="dqda">→ ${esc(y.answer)}</span><span class="ew">${esc(ago(y.at))}</span></div>`).join('')}</div>` : ''}` : '';
     const restRow = rest > 0 ? `<button type="button" class="more" data-evtab="1">另有 ${rest} 則在下方「待人決策」</button>` : '';
     const body = open ? (n ? shown.map(dqRow).join('') + more : rest || rd ? '' : '<div class="empty">現在沒有等你決定的</div>') + restRow + done : '';
-    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${evBlkCtrl('dq', true)}</div>${rd}${open ? prog + body : ''}</div>`;
+    return `<div class="dqbox ${all ? 'has' : ''}${open ? '' : ' fold'}" data-dqbox="1" data-evblk="dq">${open ? top3(L) : ''}<div class="dqtop"><button type="button" class="dqt" data-dqtoggle="1" aria-expanded="${open ? 'true' : 'false'}"><b>等你決定</b><span class="dqn">${all}</span>${sum}<span class="dqarr">${typeof chvSpan === 'function' ? chvSpan(open) : ''}</span></button>${evBlkCtrl('dq', true)}${typeof pnBtn === 'function' ? pnBtn() : ''}</div>${rd}${open ? prog + body : ''}</div>`;
   }
 
   // ---------- 中:標題與七站 ----------
@@ -5054,7 +5198,7 @@
     let start = null, last = null;
     for (const it of o.items) {
       const p = it.payload || {}; if (it.type !== 'session.output' || typeof p.line !== 'string' || p.stream === 'stderr') continue;
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      let j = lineJ(it, p);
       if (j && j.type === 'result') { last = { at: it.occurred_at, ms: Number(j.duration_ms) || (start ? Date.parse(it.occurred_at) - Date.parse(start) : 0), turns: Number(j.num_turns) || 0, err: !!j.is_error }; start = null; continue; }
       // 519d0 06:45 第 4 點(pv5、6f1cb chat-reply.png):回完話 Stop hook 的 system 行、rate_limit_event 也是輸出,
       // 以前會把「在想…」重新點亮。只認模型自己說話的行開始一回合(同 aibd turns.rs says)
@@ -5084,16 +5228,38 @@
   // ebab8 11-29 06:06(n=61 實測 Antigravity 429):回合出錯是供應商帳號額度用完時,aibd 在 result 行給固定字詞 why;頁面寫白話 + 官方頁鈕,程式印的原始行收進可展開的細節
   const TURN_WHY = { provider_quota: (nm) => nm + ' 帳號額度用完了(供應商回報);等重算或到官方頁處理' };
   function turnWhy(w, nm) { return typeof w === 'string' && Object.prototype.hasOwnProperty.call(TURN_WHY, w) ? TURN_WHY[w](nm) : ''; }
+  // 頭像的品牌圖每張卡都是一段約 3.5 KB 的 <img src="data:…">(1000 則時頁面 465 KB;aeb5c REVIEW-seatfold-8f79bf0e67 L1):
+  // 改成一張程式建的樣式表,每個品牌的圖只放一份當背景,卡片上只放同 class 的 <i>(大小、留白、位移都沿用 .lgi,畫面一樣);瀏覽器不支援就照舊用 <img>
+  function lgBgReady() {
+    if (lgBgReady.ok !== undefined) return lgBgReady.ok;
+    try {
+      const c = new CSSStyleSheet();
+      c.replaceSync(Object.keys(RELOG_LOGO).map((k) => `.lg .lgi.lgbg-${k}{background-image:url("${RELOG_LOGO[k]}")}`).join('\n'));
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, c]; lgBgReady.ok = true;
+    } catch (e) { lgBgReady.ok = false; }
+    return lgBgReady.ok;
+  }
+  const lgLite = (h) => (lgBgReady() ? String(h).replace(/<img class="lgi lgi-([a-z]+)" src="[^"]*" alt="" draggable="false">/, '<i class="lgi lgi-$1 lgbg lgbg-$1" aria-hidden="true"></i>') : h);
+
+  // 9ad07 12-07 閒置空轉(PERF-idle-cpu r2):輸出一行只解析一次,結果記在那一行上(_j;null = 不是 JSON)。
+  // 以前 turnOf / workTools / runStream 每輪把每席最多 4000 行從頭 JSON.parse,真席每席 4–12 MB ⇒ 分頁一直燒。
+  // 呼叫端只讀 j、不改它(改了會帶到下一輪)
+  function lineJ(it, p) {
+    if (it._j === undefined) { let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; } it._j = j; }
+    return it._j;
+  }
   function outItems(seatId) {
     const se = lastSession(seatId);
     const o = se && S.out[se.id || se.session_id];
+    const sid = se ? String(se.id || se.session_id || '') : ''; // fc7f9 12-07(Andy「複製、加入最愛不見了」):席的輸出每段文字也有複製與 ☆,key = o:<session>:<事件序號>[:第幾段]
     const rows = [];
     if (!o) return rows;
     let errAt = []; // 這一回合到目前為止的 stderr 列(rows 的索引)
     const RES = new Map();
+    let LG = null; const lgOf = () => (LG != null ? LG : (LG = typeof logo === 'function' ? lgLite(logo((typeof seatById === 'function' && seatById(seatId)) || { seat_id: seatId, provider: 'claude' }, 'sm')) : '')); // 頭像整窗算一次;品牌圖只放一份(lgLite)
     for (const it of o.items) {
       const p = it.payload || {}; if (it.type !== 'session.output' || typeof p.line !== 'string' || p.line.indexOf('tool_result') < 0) continue;
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      let j = lineJ(it, p);
       if (j && j.type === 'user' && j.message && Array.isArray(j.message.content)) for (const c of j.message.content) if (c && c.type === 'tool_result' && c.tool_use_id) RES.set(c.tool_use_id, { text: resText(c), err: !!c.is_error });
     }
     for (const it of o.items) {
@@ -5102,12 +5268,13 @@
       if (it.type !== 'session.output' || typeof p.line !== 'string') continue;
       if (p.stream === 'stderr') { if (p.line.trim()) { errAt.push(rows.length); rows.push({ t: it.occurred_at, h: `<div class="wk err"><span>${esc(p.line.slice(0, 300))}</span><span>stderr</span></div>` }); } continue; }
       let j = null;
-      try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      j = lineJ(it, p);
       if (!j || typeof j !== 'object') { if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
       if (j.type === 'system' && j.subtype === 'init') { errAt = []; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
-        for (const c of j.message.content) {
-          if (c.type === 'text' && c.text && c.text.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(c.text)}</div><div class="tm">${tfs(it.occurred_at, fullT(it.occurred_at), false)}</div></div>` });
+        let tn = 0;
+        for (const [ci, c] of j.message.content.entries()) {
+          if (c.type === 'text' && c.text && c.text.trim()) { const key = 'o:' + (it.event_id || it.sequence || it.occurred_at) + ':' + ci, at = it.occurred_at, tx = c.text, ok = 'o:' + sid + ':' + (it.sequence != null ? it.sequence : it.occurred_at) + (tn++ ? ':' + tn : ''); rows.push({ t: at, key, mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(ok, tx)}${favBtn(ok, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : ''), get h() { return this.mk(true); } }); } // 複製與 ☆(fc7f9 12-07)在展開的卡上;key 照 main 的 o:<session>:<序號>,收過的 ☆ 對得上
           else if (c.type === 'tool_use') rows.push({ t: it.occurred_at, h: wkHtml(c, RES.get(c.id)) });
         }
         continue;
@@ -5122,11 +5289,31 @@
     }
     return rows;
   }
+  // 席的對話窗收合(Andy 12-07 同意;5b560 q_7d4c4f073b44b769):它說的每一段是一張卡,跟共同對話同規則——
+  // 最新一段展開、舊的收成一行(頭像 · 開頭幾個字 · 時間);席在跑時全收,只留「在跑」那一列。點一下開 / 收,記在 S.msgOpen。
+  // 收起的卡只畫那一行(頭像 · 開頭 120 字 · 時間 · ⌄),全文點開才畫(data-lazy;aeb5c REVIEW-seatfold L1:1000 則時整套畫,DOM 917 → 2117、打字 P95 18 → 42–53 ms)
+  function outCard(lg, key, text, at, open, act) {
+    const head = `<div class="who">${lg}${open ? '' : `<span class="msg-pv">${esc(String(text).replace(/\s+/g, ' ').trim().slice(0, 120))}</span>`}<span class="msg-tm">${tfs(at, null, false)}</span><span class="msg-chv" aria-hidden="true">${typeof CHV_SVG === 'string' ? CHV_SVG : ''}</span></div>`;
+    if (!open) return `<div class="msg out fold" data-mkey="${esc(key)}" data-lazy="1">${head}</div>`;
+    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${esc(text)}</div><div class="tm">${tfs(at, fullT(at), false)}<span class="oact">${act || ''}</span></div></div></div></div>`;
+  }
+
+  // 「最新一段」在全部列上判(只畫最近 200 列之前),所以只畫 200 列不會讓別段變成「最新」
+  // 最新一段換了(新一段進來、或開始跑):前一個最新的開 / 收記錄清掉,回到預設
+  function seatFold(rows, scope) {
+    const busy = rows.some((r) => r.run);
+    let newest = '';
+    if (!busy) for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { newest = rows[i].key; break; }
+    const was = (S.lastMsg = S.lastMsg || {}), O = (S.msgOpen = S.msgOpen || {});
+    if (was[scope] && was[scope] !== newest) delete O[was[scope]]; // 新的最新一段一定還沒被點過(舊段不會變回最新),不用清
+    was[scope] = newest;
+    return rows.map((r) => (r.mk ? () => r.mk(r.key === newest ? O[r.key] !== false : O[r.key] === true) : r.h)); // 卡的 HTML 留到 tlCap 決定畫哪 200 列才產生
+  }
   // 共同對話裡寄給這一席的(@ 它)也放進它的窗,標「共同對話」
   function sharedTo(seatId) {
     return (S.threads[seatId] || []).filter((m) => m.from_seat === S.me).map((m) => ({
       t: m.created,
-      h: `<div class="wk in"><span><span class="lg sm you">你</span> ${typeof m.body === 'string' ? esc(m.body.split('\n')[0].slice(0, 200)) : esc('(' + (m.len || '?') + ' 字)')}</span><span class="in-tag">共同對話</span></div>`,
+      h: `<div class="wk in"><span>${youBadge()} ${typeof m.body === 'string' ? esc(m.body.split('\n')[0].slice(0, 200)) : esc('(' + (m.len || '?') + ' 字)')}</span><span class="in-tag">共同對話</span></div>`,
     }));
   }
   // 「等你決定」的題目與選項(第三波 3,取代舊版黃框):卡有 options 就用;沒有就從題目拆
@@ -5173,6 +5360,94 @@
     } catch (er) { say(er && er.code === 'decision_changed' ? '那一席換了題目,看新的那張' : er && er.code === 'already_answered' ? '已經答過了' : errText(er), 'err'); }
     S.sending = false; return tick(true);
   }
+  // 長對話(9ad07 12-07,39ac5 RCPT-longthread):每次重畫整窗重建、重新排版,1000 則時每來一則主執行緒卡 0.3 秒、打字 P95 破 90 ms。
+  // 對話窗只畫最近 TL_CAP 列;捲到頂(或按「再往前」)再補 TL_CAP 列;往上看的時候新訊息進來,開頭那一列不動(不會被擠走)。
+  // 耗時由畫出來的列數決定,不再跟總則數一起長。回到貼底、或換窗(setMode)就回到最近 TL_CAP 列。
+  const TL_CAP = 200;
+  function tlCap(key, hs) {
+    const W = S.tlWin || (S.tlWin = {}); const st = W[key] || (W[key] = { pin: null });
+    const old = S.tlKey === key ? document.getElementById('tl') : null; S.tlKey = key;
+    const atEnd = !old || !S.tlFree; // 使用者往上捲過就不算貼底(5b560 / Andy 12-07:往上拉會被拉下來)
+    let from = Math.max(0, hs.length - TL_CAP);
+    if ((!atEnd || st.hold) && st.pin != null && st.pin < from) from = st.pin; // 往上看時新的進來、或剛按「看更早」:開頭不動
+    st.hold = false;
+    st.pin = from;
+    const out = (L) => L.map((h) => (typeof h === 'function' ? h() : h)).join(''); // seatFold 給的卡是函式:只產生畫得出來的那幾列
+    if (!from) return out(hs);
+    return `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">看更早的 ${Math.min(TL_CAP, from)} 列(前面還有 ${from} 列)</button>` + out(hs.slice(from));
+  }
+  // 對話區跟不跟新輸出捲(Andy 12-07「往上拉時會一直被拉下來」;5b560):只看使用者有沒有往上捲。
+  // 往上捲(滾輪、觸控板、鍵盤、拖捲軸)一下就鬆開;自己捲回最底(差 2 px 內)或按「回到最新」才再跟;換窗重設。
+  function tlScrolled(t) {
+    const y = t.scrollTop, end = t.scrollHeight - t.clientHeight - y <= 2, fresh = t !== tlScrolled.el; // fresh:重畫換了新節點,沒有上一個位置可比
+    if (end) S.tlFree = false; else if (!fresh && y < tlScrolled.y && !S.tlFree) tlLetGo(t);
+    tlScrolled.el = t;
+    tlScrolled.y = y; tlEndMark(t);
+  }
+  function tlLetGo(t) { S.tlFree = true; S.tlFreeN = t.childElementCount; } // 鬆開時記下有幾列:之後多了才出「回到最新」
+  // 滾輪往上:對話區本來就在頂端(捲不動)、或滾的是裡面自己能捲的區塊 ⇒ 不鬆開(aeb5c REVIEW-scroll-a66b059e9c L1:不會有捲動事件把它收回)
+  function tlWheelUp(e) {
+    const t = document.getElementById('tl'); if (!t || S.tlFree || !e.target.closest || !t.contains(e.target) || t.scrollTop <= 0) return;
+    for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && x.scrollTop > 0 && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return;
+    tlLetGo(t); tlEndMark(t);
+  }
+  // 滑鼠滾輪一格平滑走完(Andy 12-07「滾輪向上划動時會太快,要絲滑優雅」;5b560 (c)):瀏覽器自己是一格 1 幀跳 100 px(普通捲動框也一樣)。
+  // 只接手一格一格的滑鼠滾輪:觸控板給的是精確量(Chrome 的 wheelDeltaY ≈ -3 × deltaY),不碰、留原生慣性;分不出來的也照原生。
+  // requestAnimationFrame 補間(不用計時器),連滾幾格累加成同一段;每幀相對移動,不跟「看更早」的位置還原打架;減少動態、Ctrl 縮放、橫向、裡面自己能捲的區塊都不接手。
+  const TL_GLIDE = 200; // 一段補間 ms
+  // 這一個滾輪事件是哪一種(跟探測頁 PROBE-wheel-39ac5-1208.html 同一段,改規則兩邊一起改):
+  // 'mouse' 一格一格的滑鼠滾輪;'pad' 觸控板 / 精確量(Chrome 的 wheelDeltaY ≈ -3 × deltaY);'' 分不出來,照原生
+  function tlWheelKind(e) {
+    if (e.ctrlKey || e.metaKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return '';
+    if (e.deltaMode === 1) return 'mouse';
+    const wd = e.wheelDeltaY;
+    if (!wd || e.deltaMode !== 0) return '';
+    if (Math.abs(Math.abs(wd) - 3 * Math.abs(e.deltaY)) <= 2) return 'pad';
+    return wd % 120 === 0 && Math.abs(e.deltaY) >= 16 ? 'mouse' : ''; // 像素量小於 16 不會是滑鼠一格(慢慢滑的觸控板都很小;Andy 12-08「慢慢滑不應該有卡頓點」)
+  }
+  // 觸控板一串(連慣性)期間不改判滑鼠:看到觸控板型之後 1 秒內,判成滑鼠的也照原生、不掛會攔的那支(5b560 12-08;一串裡混進一格補間就會停一下 / 跳一下)
+  const TL_PAD_HOLD = 1000;
+  const tlPadNear = () => performance.now() - (tlWheelWatch.padAt || -1e9) < TL_PAD_HOLD;
+  // 平常只掛不攔的監聽(觸控板的捲動不必等主執行緒);判到滑鼠那一格照原生,這時才掛會攔的那支;之後看到觸控板型就拆掉(aeb5c REVIEW-scroll-c-190d77ca55 L1;5b560 (c2))
+  function tlWheelWatch(e) {
+    const t = e.currentTarget, k0 = tlWheelKind(e), k = k0 === 'mouse' && tlPadNear() ? '' : k0; if (!t || !t.addEventListener) return;
+    if (k0 === 'pad') tlWheelWatch.padAt = performance.now();
+    // 減少動態開著就不掛(掛了 smooth 也只會 return;aeb5c REVIEW-scroll-c2-9410a1b391 N3);判到的結果記在 tlWheelWatch.armed,換窗換了新的 #tl 照樣掛(N2)
+    if (k === 'mouse' && !t._tla) { if (tlStill()) return; tlWheelWatch.armed = 1; t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }
+    else if (k === 'pad' && (t._tla || tlWheelWatch.armed)) { tlWheelWatch.armed = 0; t._tla = 0; t.removeEventListener('wheel', tlWheelSmooth, { passive: false }); tlGlideStop(); }
+  }
+  function tlWheelSmooth(e) {
+    // 不能攔的(一串捲動的第二個以後,Chrome 只讓第一個攔)⇒ 原生照捲,這裡再補間就多捲一段 = 跳一下:一律照原生
+    if (e.defaultPrevented || e.cancelable === false || tlWheelKind(e) !== 'mouse' || tlStill()) return;
+    const t = document.getElementById('tl'); if (!t || !e.target || !e.target.closest || !t.contains(e.target)) return;
+    for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && (e.deltaY < 0 ? x.scrollTop > 0 : x.scrollTop + x.clientHeight < x.scrollHeight - 1) && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return; // 裡面的區塊這個方向還捲得動:讓它自己捲(捲到底了就由對話框接手,不然那一格會照原生整格跳)
+    const A = tlWheelSmooth, dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY, left = A.on && Math.sign(A.total - A.done) === Math.sign(dy) ? A.total - A.done : 0;
+    const max = t.scrollHeight - t.clientHeight, want = Math.max(-t.scrollTop, Math.min(max - t.scrollTop, left + dy)); // 不超過頂 / 底
+    if (!want) return; // 已經到邊:照原生(什麼都不動)
+    e.preventDefault(); A.total = want; A.done = 0; A.t0 = performance.now();
+    if (!A.on) { A.on = true; requestAnimationFrame(tlGlide); }
+  }
+  function tlGlide(now) {
+    const A = tlWheelSmooth, t = document.getElementById('tl'); if (!A.on || !t) { A.on = false; return; }
+    const p = Math.min(1, Math.max(0, (now - A.t0) / TL_GLIDE)), at = A.total * (1 - Math.pow(1 - p, 3)), step = Math.round(at) - Math.round(A.done);
+    A.done = at;
+    if (step) { const y = t.scrollTop; t.scrollTop = y + step; if (t.scrollTop === y) { A.on = false; return; } } // 撞到頂 / 底就停
+    if (p < 1) requestAnimationFrame(tlGlide); else A.on = false;
+  }
+  function tlGlideStop() { tlWheelSmooth.on = false; }
+  function tlStill() { try { return typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return true; } }
+  function tlEndMark(t) {
+    if (!t.querySelector(':scope > [data-tlend]')) t.insertAdjacentHTML('beforeend', `<button type="button" class="k sm2 tlend" data-tlend="1">${esc(uiW('tl_end'))}</button>`);
+    t.classList.toggle('free', !!S.tlFree && t.childElementCount > (S.tlFreeN || 0)); // 鬆開而且下面有新的才出現;鈕一直佔位(只換看不看得到),出現 / 消失不改高度(往下捲到底不跳)
+  }
+  function tlEnd() { tlGlideStop(); S.tlFree = false; const t = document.getElementById('tl'); if (!t) return; tlEndMark(t); const rm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; if (t.scrollTo) t.scrollTo({ top: 1e9, behavior: rm ? 'auto' : 'smooth' }); else t.scrollTop = 1e9; } // 平順捲到底(減少動態:直接到)
+  function tlMore(key) {
+    const st = S.tlWin && S.tlWin[key]; if (!st) return;
+    const t = document.getElementById('tl'), h0 = t ? t.scrollHeight : 0, y0 = t ? t.scrollTop : 0;
+    if (st.pin != null) { st.pin = Math.max(0, st.pin - TL_CAP); st.hold = true; } // 開頭往前移 TL_CAP 列;這一次重畫不管貼不貼底都照它
+    render();
+    const t2 = document.getElementById('tl'); if (t2) t2.scrollTop = t2.scrollHeight - h0 + y0; // 原本看的那一列留在原位
+  }
   function seatWin(s) {
     if (isLegacy(s)) return legacyWin(s);
     const n = nowOf(s.seat_id);
@@ -5188,9 +5463,9 @@
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
     const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
-      ${seatInbox(s)}${judgeRowFor(s)}${decideBox(s)}<div class="tl" id="tl">${rows.length ? rows.map((r) => r.h).join('') : '<div class="empty">這一席還沒有輸出</div>'}</div>
+      ${seatInbox(s)}${judgeRowFor(s)}${decideBox(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
       <div class="rowb">${QUICK.map((q, i) => `<button type="button" class="bt" data-quick="${i}" ${running(s.seat_id) && !carryLock(s) ? '' : 'disabled'}>${esc(q[0])}</button>`).join('')}</div>
-      ${chatSavedHtml()}${cinbStrip(s)}${cinbCtx(s)}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" maxlength="32768" placeholder="只對 @${esc(seatName(s))} 說…${sendKey('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
+      ${chatSavedHtml()}${cinbStrip(s)}${cinbCtx(s)}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendKey('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
   // 舊式席的信件串:7ebca 會加 GET threads?seat=<碼>;沒有就讀整份清單,挑標題含這個碼的匯入對話
@@ -5216,7 +5491,7 @@
     const rows = sharedTo(s.seat_id).concat((Array.isArray(s.mirror) ? s.mirror : []).map((m) => ({ t: m.created, h: `<div class="out"><div class="body">${esc(String(m.body || ''))}</div><div class="tm">${tfs(m.created, fullT(m.created), false)}${m.to ? ' · 寄給 @' + esc(String(m.to).replace(/^seat:/, '')) : ''}</div></div>` }))).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatName(s))}</span><small>${esc(['舊式席', modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${n && n.item ? `<span class="turn">${esc(String(n.item).slice(0, 40))}</span>` : ''}${steps}${s.mirror ? '' : '<span class="pvdemo" title="鏡像還沒接上:這一席的信與輸出還讀不到">示意</span>'}</div>
       ${judgeRowFor(s)}<div class="tl" id="tl">${thr}${rows.length ? rows.map((r) => r.h).join('') : thr ? '' : '<div class="empty">這是舊式席(不是網頁開的);它的信接上鏡像(7ebca N-web-dmbridge)後會出現在這裡</div>'}</div>
-      ${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" maxlength="32768" placeholder="寫信給 @${esc(code)}(走舊信件帳)${sendKey('寄出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="legacy" data-code="${esc(code)}" ${S.sending ? 'disabled' : ''}>寄信</button>${enter2Box()}</span></div>${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
+      ${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="寫信給 @${esc(code)}(走舊信件帳)${sendKey('寄出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="legacy" data-code="${esc(code)}" ${S.sending ? 'disabled' : ''}>寄信</button>${enter2Box()}</span></div>${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
   // 五顆快捷鈕 = 送一句固定的話給這一席(舊版對話面板的五顆;今晚只送字,沒有另外的介面)
   const QUICK = [
@@ -5264,7 +5539,7 @@
       const p = it.payload || {}, t = String(it.occurred_at || '');
       if (it.type !== 'session.output' || typeof p.line !== 'string' || p.stream === 'stderr' || t <= from || (to && t > to)) continue;
       if (p.line.indexOf('tool_') < 0) continue;
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { continue; }
+      const j = lineJ(it, p); if (j === null) continue;
       const C = j && j.message && Array.isArray(j.message.content) ? j.message.content : [];
       for (const c of C) {
         if (j.type === 'assistant' && c && c.type === 'tool_use') uses.push(c);
@@ -5372,7 +5647,7 @@
         }
         continue;
       }
-      let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; }
+      let j = lineJ(it, p);
       if (!j) {
         const s = p.line.trim();
         if (s) {
@@ -5464,7 +5739,9 @@
   }
   // 單席窗:自己直接送的話(aibd 的輸出裡沒有),送出當下就放進時間軸
   function saidRows(id) {
-    return (S.said[id] || []).map((m) => ({ t: m.t, h: `<div class="wk in mine"><span><span class="lg sm you">你</span> ${esc(m.text.split('\n')[0].slice(0, 200))}</span></div>` }));
+    // fc7f9 12-07:你說的也有複製與 ☆;畫面只畫第一行，複製與收藏的是整段原文
+    const se = lastSession(id), sid = se ? String(se.id || se.session_id || '') : '';
+    return (S.said[id] || []).map((m) => { const ok = 'o:' + sid + ':said:' + m.t; return { t: m.t, h: `<div class="wk in mine"><span>${youBadge()} ${esc(m.text.split('\n')[0].slice(0, 200))}</span><span class="oact">${copyBtn(ok, m.text)}${favBtn(ok, m.text, '', m.t, { seat_id: id })}</span></div>` }; });
   }
   function runRows() {
     const ids = new Set(workSeats().concat(Object.keys(S.wait)));
@@ -5549,7 +5826,7 @@
       const sn = sysNote(p); if (sn) return { t: String(p.created || ''), h: sn };
       const mine = p.sender_kind === 'human' || p.from_seat === S.me;
       const body = typeof p.body === 'string' ? esc(p.body) : `<span class="st">(${esc(p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?')} 字,內建頁可讀)</span>`;
-      const who = mine ? '<span class="lg sm you">你</span>' : `${logo(sOf(p.from_seat), 'sm')}<b class="wn">${esc(seatShort(sOf(p.from_seat)))}</b>`; // 519d0 ORDER-autodrive 清單 6:同品牌多席分不出誰說的 ⇒ 寫席名
+      const who = mine ? youBadge() : `${logo(sOf(p.from_seat), 'sm')}<b class="wn">${esc(seatShort(sOf(p.from_seat)))}</b>`; // 519d0 ORDER-autodrive 清單 6:同品牌多席分不出誰說的 ⇒ 寫席名
       const calls = (p.calls || []).map((c) => {
         const bad = callBad(c);
         // 被 @ 的席之後在同一串發過言(自動帶回或自己 thread_send)⇒ 已回;送到了還沒回 ⇒ 等回答
@@ -5598,8 +5875,12 @@
     return L.filter(carryLock);
   }
   const carryToLine = (L) => `<div class="tol bad carrynote" id="tol" role="status"><span>${esc(rpW('sendOffMany').replace('{who}', L.map((x) => '@' + seatShort(x)).join(' ')))}</span><button type="button" class="k g" data-repair="1" ${S.carry.busy ? 'disabled' : ''}>${esc(rpW('again'))}</button>${S.carry.msg ? `<span class="carrymsg">${esc(S.carry.msg)}</span>` : ''}</div>`;
+  // 9ad07 12-07 打字卡(Andy「整個打字輸入框一直很卡」):打字時每鍵只記草稿與過濾 @ 清單;「會送給」這行與送出鈕
+  // 停打 TOL_MS 才算(targets 逐席比對 + 換掉 #tol 讓整頁重排版面)。內容沒變就不換。送出時 doSend 會再查一次 carryBlocked
+  const TOL = { t: 0 }, TOL_MS = 150;
+  function refreshSoon(kind) { clearTimeout(TOL.t); TOL.t = setTimeout(() => { TOL.t = 0; if (S.mode === kind) refreshTo(kind); }, TOL_MS); }
   function refreshTo(kind) {
-    const o = document.getElementById('tol'); if (o) o.outerHTML = toLine(kind);
+    const o = document.getElementById('tol'); if (o) { const h = toLine(kind); if (o.outerHTML !== h) o.outerHTML = h; }
     const b = typeof carryBlocked === 'function' && document.querySelector(`[data-send="${kind}"]`); if (b) b.disabled = !!S.sending || carryBlocked(kind).length > 0;
   }
   function sharedWin() {
@@ -5609,7 +5890,7 @@
     return `${headHtml()}
       <div class="tl" id="tl">${rows || `<div class="empty">${soleSeat() ? '還沒有對話。寫一句送出,就交給 @' + esc(seatName(soleSeat())) + ';有兩席以上再用 @ 選。' : '還沒有對話。打 @ 選一席,寫一句送出。'}</div>`}</div>
       ${atpop}${askBar()}
-      ${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" maxlength="32768" placeholder="寫給大家;要誰接手就 @ 誰${sendKey('送出')}">${esc(S.drafts.shared || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="shared" ${S.sending || (typeof carryBlocked === 'function' && carryBlocked('shared').length) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${toLine('shared')}
+      ${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="寫給大家;要誰接手就 @ 誰${sendKey('送出')}">${esc(S.drafts.shared || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="shared" ${S.sending || (typeof carryBlocked === 'function' && carryBlocked('shared').length) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${toLine('shared')}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
 
@@ -5795,6 +6076,36 @@
     root.addEventListener('focusout', end, true);
   }
   // IME-END
+  // SEL-BEGIN fc7f9 12-07(Andy:「我選擇對話中的幾個字,但他無法選正確,會選一大片」,Firefox):重畫換掉對話區(#tl)的文字節點,
+  // 拖選的起點跟著被拿掉,Firefox 就把選取從頁首拉到滑鼠(量到 1484 字)。拖選中、或剛在對話區選好字時不重畫,選取收掉或點到別處就補畫一次。
+  // 只看對話區;點鈕、連結、輸入框不算選字。選好字放著不動超過 SEL_MAX 就照常重畫(選取會不見),不讓畫面一直停著
+  // aeb5c REVIEW-select-hold-7985ba57c8:拖選中也套 SEL_MAX(收不到放開時不會一直停,L1);只有對話區裡的選取變動才算數、在輸入框按鍵就放開(L2)
+  const SEL = { down: false, inTl: false, at: 0, held: false };
+  const SEL_MAX = 30000;
+  const selTl = (n) => { const t = typeof document !== 'undefined' && document.getElementById('tl'); return !!(t && n && t.contains(n)); };
+  const selHold = () => {
+    if (SEL.down && Date.now() - SEL.at > SEL_MAX) SEL.down = false; // L1:按下後收不到 pointerup / pointercancel(拖放等)也不永遠擋
+    if (!SEL.inTl) return false;
+    const s = typeof getSelection === 'function' ? getSelection() : null;
+    const has = !!(s && s.rangeCount && !s.isCollapsed && selTl(s.anchorNode) && selTl(s.focusNode));
+    if (!SEL.down && !(has && Date.now() - SEL.at <= SEL_MAX)) return false;
+    SEL.held = true; return true;
+  };
+  function selWire(root, redraw) {
+    const free = () => { if (SEL.held && !selHold()) { SEL.held = false; setTimeout(redraw, 0); } };
+    root.addEventListener('pointerdown', (e) => {
+      const t = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement;
+      SEL.inTl = !!(t && e.button === 0 && selTl(t) && !(t.closest && t.closest('button,a,input,textarea,select,label,summary,[data-copy],[contenteditable]')));
+      SEL.down = SEL.inTl; SEL.at = Date.now(); free();
+    }, true);
+    const up = () => { if (!SEL.down) return; SEL.down = false; SEL.at = Date.now(); setTimeout(free, 0); };
+    root.addEventListener('pointerup', up, true);
+    root.addEventListener('pointercancel', up, true);
+    root.addEventListener('selectionchange', () => { const s = typeof getSelection === 'function' ? getSelection() : null; if (s && s.rangeCount && selTl(s.anchorNode) && selTl(s.focusNode)) SEL.at = Date.now(); if (!SEL.down) free(); }); // L2:輸入框打字不把時間往後推
+    root.addEventListener('keydown', (e) => { const t = e.target; if (t && t.nodeType === 1 && t.closest && t.closest('input,textarea,select,[contenteditable]')) { SEL.inTl = false; SEL.down = false; free(); } }, true); // L2:Tab 進輸入框打字 = 點到別處
+    setInterval(free, 5000); // 放著不動的選取到 SEL_MAX 補畫
+  }
+  // SEL-END
   // 原文(Markdown 原字)按訊息 id 存,按鈕只帶 id;同一則重畫沿用同一格
   const COPYT = new Map();
   function copyBtn(key, txt) {
@@ -5827,7 +6138,7 @@
   }
   // ---------- 對話工具:📸 截圖 + 標註 / 🎨 取色 / ↑ 送出紀錄 / ☆ 收藏(519d0 SPEC-web-capture-history-fav r0,Andy 13:0x;頁面提案 IFACE-chat-tools-page-1a93b-1121,aibd 實際形狀 a9136 IFACE-chat-tools-aibd-a9136-1121 r1:讀寫都是 act)----------
   // 存放都在 aibd(換電腦、換瀏覽器都在);aibd 還沒有對應 act ⇒ 只在本頁有效(不寫瀏覽器儲存),工具列寫一句
-  const CT = { att: [], hist: null, histOpen: false, histSel: 0, favs: null, favOpen: false, favQ: '', favConf: null, favNew: '', favNewTag: '', favEditIdx: -1, favEditTxt: '', favEditTag: '', favCat: 'all', favCats: ['常用指令', '對話筆記'], favCatMgr: false, favCatNew: '', favCatEdit: '', favCatEditVal: '', favCatConf: '', colors: [], pick: null, note: '' };
+  const CT = { att: [], txt: [], txtOpen: -1, hist: null, histOpen: false, histSel: 0, favs: null, favOpen: false, favQ: '', favConf: null, favNew: '', favNewTag: '', favEditIdx: -1, favEditTxt: '', favEditTag: '', favCat: 'all', favCats: ['常用指令', '對話筆記'], favCatMgr: false, favCatNew: '', favCatEdit: '', favCatEditVal: '', favCatConf: '', colors: [], pick: null, note: '' };
   const saveFavCats = () => {};
   const allFavCats = () => { const s = new Set(CT.favCats || []); for (const f of CT.favs || []) if (f && f.tag) s.add(String(f.tag).trim()); return [...s].filter(Boolean); };
   const SECRETISH = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|[A-Za-z0-9+/_-]{40,})/;
@@ -5838,7 +6149,46 @@
   function chatTools() {
     const miss = ['send_history_list', 'fav_add', 'screen_capture'].filter((t) => !ctHas(t));
     const pop = CT.histOpen ? ctHistHtml() : CT.favOpen ? ctFavHtml() : '';
-    return `<div class="ctw">${pop}<div class="ctools"><button type="button" class="ctb" data-ct="shot" title="截整個螢幕(AIB),在頁面上拖框、標註">📸 截圖</button><button type="button" class="ctb" data-ct="pick" title="取色:吸管或在截圖上點">🎨 取色</button><button type="button" class="ctb" data-ct="file" title="選一張圖(也可以直接貼上或拖進輸入框)">📎 附圖</button><button type="button" class="ctb ${CT.favOpen ? 'on' : ''}" data-ct="fav" title="向上打開收藏清單">☆ 收藏</button><span class="cth">↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可</span></div>${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc"><img class="atimg" src="${esc(a.thumb)}" alt="" data-attedit="${k}" title="點縮圖重新編輯">圖 ${k + 1}<button type="button" class="ghx" data-attx="${k}" aria-label="拿掉這張">×</button></span>`).join('')}<span class="cth">點縮圖可再編輯 · 送出時一起交給這一席(最多 4 張)</span></div>` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
+    return `<div class="ctw">${pop}<div class="ctools"><button type="button" class="ctb" data-ct="shot" title="截整個螢幕(AIB),在頁面上拖框、標註">📸 截圖</button><button type="button" class="ctb" data-ct="pick" title="取色:吸管或在截圖上點">🎨 取色</button><button type="button" class="ctb" data-ct="file" title="選一張圖(也可以直接貼上或拖進輸入框)">📎 附圖</button><button type="button" class="ctb ${CT.favOpen ? 'on' : ''}" data-ct="fav" title="向上打開收藏清單">☆ 收藏</button><span class="cth">↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可</span></div>${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length || CT.txt.length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc"><img class="atimg" src="${esc(a.thumb)}" alt="" data-attedit="${k}" title="點縮圖重新編輯">圖 ${k + 1}<button type="button" class="ghx" data-attx="${k}" aria-label="拿掉這張">×</button></span>`).join('')}${txtChips()}<span class="cth">${CT.txt.length ? '送出時一起交給這一席(圖和長文合計最多 4 個)' : '點縮圖可再編輯 · 送出時一起交給這一席(最多 4 張)'}</span></div>${txtPeek()}` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
+  }
+  // B42(9ad07 NOTE-long-paste 12-07,Andy「多字變成文件檔?」):貼上超過 8 KB 或 200 行、或拖進 .txt / .md / .html ⇒ 不放進輸入框,
+  // 改成附件塊(可展開、可拿掉);送出時經 aibd text_put 存起來(001c4 DESIGN-b42-long-paste r0:拷進那一席的 附件/,檔名由 aibd 起),
+  // 跟附圖同一條 media 交給這一席。NUL 由頁面先去掉(aibd 只擋不改,改了 sha 就對不上)。
+  // 輸入框不再無聲截斷;整句超過 aibd 收的 32 KB ⇒ 先說「太長,已改成附件」,不偷切
+  const PASTE_BIG = 8192, PASTE_LINES = 200, PASTE_MAX = 2 * 1048576, SEND_MAX = 32768, ATT_MAX = 4;
+  const u8len = (t) => new TextEncoder().encode(t).length;
+  const pasteBig = (t) => u8len(t) > PASTE_BIG || t.split('\n').length > PASTE_LINES;
+  const TXT_FILE = /\.(txt|md|markdown|html?)$/i;
+  // aeb5c REVIEW-b42 M2:aibd 還沒有 text_put、或不在單席對話(共同對話 / 討論串 / 舊席 / 回答信件中)⇒ 不轉附件,照舊放進輸入框
+  const sendKindOf = (inp) => { const w = inp && inp.closest && inp.closest('.send'), b = w && w.querySelector('[data-send]'); return b ? b.dataset.send : ''; };
+  const txtOk = (kind) => ctHas('text_put') && kind === 'seat' && !(S.cinbAns && S.cinbAns.seat === S.mode);
+  function txtAdd(text, name) {
+    text = String(text).replace(/\u0000/g, '');
+    if (CT.att.length + CT.txt.length >= ATT_MAX) { CT.note = '附件一次最多 4 個(圖和長文合計),先送出或拿掉一個'; return false; }
+    const bytes = u8len(text);
+    if (bytes > PASTE_MAX) { CT.note = '這份超過 2 MB,AIB 收不了;請拆成幾份再附'; return false; }
+    const head = text.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2).join(' / ').slice(0, 60);
+    CT.txt.push({ text, name: String(name || '').slice(0, 80), chars: [...text].length, head, id: '' }); CT.note = ''; return true;
+  }
+  const nFmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  function txtChips() {
+    return CT.txt.map((t, k) => `<span class="atc atct"><span aria-hidden="true">📄</span><b>${esc(t.name || '貼上的長文')}</b> · ${nFmt(t.chars)} 字<span class="atxh">${t.head ? ' · ' + esc(t.head) : ''}</span><button type="button" class="ghx atxo" data-txtopen="${k}" aria-expanded="${CT.txtOpen === k}">${CT.txtOpen === k ? '收起' : '展開'}</button><button type="button" class="ghx" data-txtx="${k}" aria-label="拿掉這份長文">×</button></span>`).join('');
+  }
+  function txtPeek() {
+    const t = CT.txt[CT.txtOpen]; if (!t) return '';
+    const more = t.chars > 4000 ? `\n…(只先顯示前 4,000 字;送出時整份 ${nFmt(t.chars)} 字一起附上)` : '';
+    return `<pre class="atxp">${esc([...t.text].slice(0, 4000).join('') + more)}</pre>`;
+  }
+  // 送出前:長文先存進 aibd 拿 media_id(存過的不重存,送失敗再按一次不會多存一份)
+  async function txtPut() {
+    if (!CT.txt.length) return [];
+    if (!ctHas('text_put')) throw new Error('這一版 AIB 還收不了長文附件,整封沒送(長文還在);可以拆短一點直接貼');
+    for (const t of CT.txt) if (!t.id) {
+      let r; try { r = await act('text_put', { text: t.text }); } catch (e) { throw new Error('長文沒存進 AIB,整封沒送(附件還在,可以再按送出):' + errText(e).replace(/^沒送出:/, '')); }
+      if (!r || !r.media_id) throw new Error('長文沒存進 AIB,整封沒送(附件還在,可以再按送出)');
+      t.id = String(r.media_id);
+    }
+    return CT.txt.map((t) => t.id);
   }
   // ---- 送出紀錄 100 則(↑ 叫回;同上一則不存;權杖樣字串不存)----
   async function ctHistLoad() {
@@ -6111,7 +6461,7 @@
   function annUndo(redo) { const A = redo ? ANN.redo : ANN.ops, B = redo ? ANN.ops : ANN.redo; if (A.length) { B.push(A.pop()); annDraw(); annBtns(); } }
   function annKey(e) {
     if (e.target.matches && e.target.matches('[data-anntx]')) {
-      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); const t = e.target; if (t.value.trim()) { ANN.ops.push({ t: 'text', col: ANN.col, a: t._p, b: t._p, r: { x: t._p.x, y: t._p.y, w: 0, h: 0 }, s: t.value.trim() }); ANN.redo = []; } t.hidden = true; annDraw(); annBtns(); }
+      if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const t = e.target; if (t.value.trim()) { ANN.ops.push({ t: 'text', col: ANN.col, a: t._p, b: t._p, r: { x: t._p.x, y: t._p.y, w: 0, h: 0 }, s: t.value.trim() }); ANN.redo = []; } t.hidden = true; annDraw(); annBtns(); }
       if (e.key === 'Escape') { e.target.hidden = true; e.stopPropagation(); }
       return;
     }
@@ -6160,7 +6510,7 @@
     if (ctHas('media_put')) {
       try {
         const r = await act('media_put', { png_base64: annB64(c) }); if (!r || !r.media_id) throw new Error('AIB 沒回圖');
-        if (ANN.slot == null && CT.att.length >= 4) { btn.disabled = false; btn.textContent = '送進對話'; annSay('一次最多 4 張,先送出或拿掉一張', true); return; }
+        if (ANN.slot == null && CT.att.length + CT.txt.length >= ATT_MAX) { btn.disabled = false; btn.textContent = '送進對話'; annSay(CT.txt.length ? '附件一次最多 4 個(圖和長文合計),先送出或拿掉一個' : '一次最多 4 張,先送出或拿掉一張', true); return; }
         const t = document.createElement('canvas'), k = Math.min(1, 96 / Math.max(c.width, c.height)); t.width = Math.max(1, Math.round(c.width * k)); t.height = Math.max(1, Math.round(c.height * k)); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
         const item = { id: String(r.media_id), thumb: t.toDataURL('image/png'), full: c.toDataURL('image/png') };
         if (ANN.slot != null && CT.att[ANN.slot]) CT.att[ANN.slot] = item; else CT.att.push(item);
@@ -6187,7 +6537,7 @@
       const body = typeof p.body === 'string' ? esc(p.body) : `<span class="st">(${esc(p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?')} 字,內建頁可讀)</span>`;
       // 519d0 ORDER-autodrive 清單 6:三席以上同串時同品牌圖示分不出誰說的 ⇒ 每則寫席名,這一串有角色就加角色
       const fs = sOf(p.from_seat), frole = !mine && ((S.nt && S.nt.members) || []).find((m) => String(m.seat || '').replace(/^seat:/, '') === fs.seat_id);
-      const who = mine ? '<span class="lg sm you">你</span>' : `${logo(fs, 'sm')}<b class="wn">${esc(seatShort(fs))}</b>${frole && frole.role ? `<em class="rl">${esc(ROLE_ZH[frole.role] || roleLabel(frole.role))}</em>` : ''}`;
+      const who = mine ? youBadge() : `${logo(fs, 'sm')}<b class="wn">${esc(seatShort(fs))}</b>${frole && frole.role ? `<em class="rl">${esc(ROLE_ZH[frole.role] || roleLabel(frole.role))}</em>` : ''}`;
       const calls = (p.calls || []).map((c) => {
         const bad = callBad(c);
         const t = bad || RAW[c.status] || c.state || '';
@@ -6225,7 +6575,7 @@
       ${M ? `<div class="mem">${M}</div>` : ''}
       <div class="tl" id="tl">${postRows() || '<div class="empty">這一項還沒有對話。寫一句送出;要誰接手就 @ 誰。</div>'}</div>
       ${atpop}
-      ${askBar()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" maxlength="32768" placeholder="對這一項說;@ 誰 = 叫他${sendKey('送出')}">${esc(S.drafts.node || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="node" ${S.sending || (typeof carryBlocked === 'function' && carryBlocked('node').length) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${toLine('node')}
+      ${askBar()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="對這一項說;@ 誰 = 叫他${sendKey('送出')}">${esc(S.drafts.node || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="node" ${S.sending || (typeof carryBlocked === 'function' && carryBlocked('node').length) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${toLine('node')}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
   async function sendNode(text) {
@@ -6608,6 +6958,74 @@
     if (askHeard && [...ids].some((k) => !askHeard.has(k))) askBeep();
     if (S.paired) askHeard = ids;
   }
+  // 9ad07 12-07(OPINION-msg-001c4 第 4 題):分頁在背景時,右欄第 1 格「等你決定」件數變多、或標題「急」計數變多 ⇒ 跳一則系統通知。
+  // 通知字只寫「<席名> 要你決定 / 有急件,打開 AIB 看」,不帶席寫的任何字(afb95 / c2f0b B40 L1:會出現在鎖定畫面)。
+  // 同一件只跳一次(開頁時已在的不跳);每小時最多 6 則;沒權限不自己問,「等你決定」框頂給一顆「開啟通知」鈕(真人按了才問)。
+  const PN_MAX = 6, PN_WIN = 3600000;
+  const pnSt = { cnt: {}, seen: new Set(), sent: [] };
+  // 席名去掉控制 / 換行 / 看不見 / 改方向的字(afb95 REVIEW-pagenotify L1);找不到這一席 ⇒ 空(不拿卡上的字串當席名)
+  const PN_BAD = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
+  const pnName = (id) => { const s = id ? seatById(id) : null; return s ? String(seatName(s)).replace(PN_BAD, '').trim().slice(0, 24) : ''; };
+  const pnText = (x) => { const n = pnName(x.seat), u = x.kind === 'u'; return n ? n + (u ? ' 有急件,打開 AIB 看' : ' 要你決定,打開 AIB 看') : (u ? '有一件急件,打開 AIB 看' : '有一件要你決定,打開 AIB 看'); };
+  // 純函式(刀與測試直接叫):src = { d|u: { ready, count, items: [{ key, seat }] } };回要跳的 [{ kind, key, seat }],st 就地改
+  function pnPlan(st, src, now, hidden, granted) {
+    const out = [];
+    st.sent = st.sent.filter((t) => now - t < PN_WIN);
+    for (const k of ['d', 'u']) {
+      const v = src[k]; if (!v || !v.ready) continue;
+      const c = Math.max(0, Number(v.count) || 0), items = (v.items || []).filter((x) => x && x.key);
+      if (st.cnt[k] === undefined) { st.cnt[k] = c; for (const x of items) st.seen.add(k + ':' + x.key); continue; } // 第一次讀到 = 基準,不跳
+      // 有沒看過的 key 就跳,不看件數(aeb5c M1:一件結掉、同時進來一件,件數不變也要跳);
+      // 件數只用在退路:件數變多、這一頁列不全、又看不到哪件是新的 ⇒ 跳一則不帶席名的(每次變多一則;件數不變不會再跳)
+      const fresh = items.filter((x) => !st.seen.has(k + ':' + x.key));
+      if (!fresh.length && c > st.cnt[k] && items.length < c) fresh.push({ key: '#' + c, seat: '' });
+      for (const x of fresh) {
+        const key = k + ':' + x.key;
+        st.seen.add(key);
+        if (hidden && granted && st.sent.length < PN_MAX) { st.sent.push(now); out.push({ kind: k, key, seat: x.seat || '' }); }
+      }
+      st.cnt[k] = c;
+    }
+    return out;
+  }
+  function pnSrc() {
+    const G = evByCls(), P = (G[1] || []).concat((EVP[1] && EVP[1].cards) || []).filter((x) => !isPast(x));
+    const ib = S.inbox, U = ib ? (ib.rows || []).filter((m) => m && m.level === 'urgent' && !m.done_at && !m.superseded_by && m.id) : [];
+    return {
+      d: { ready: !!S.slotsDone, count: evCount(1, G), items: P.map((x) => ({ key: String(x.card || x.key || ''), seat: x.seat || '' })) },
+      u: { ready: !!ib, count: ib ? Number(ib.counts && ib.counts.urgent) | 0 : 0, items: U.map((m) => ({ key: String(m.id), seat: cinbId(m.from_seat) })) },
+    };
+  }
+  const pnPerm = () => { try { return typeof Notification !== 'undefined' ? Notification.permission : 'none'; } catch (e) { return 'none'; } };
+  function pnTick() {
+    const hidden = typeof document !== 'undefined' && !!document.hidden;
+    for (const x of pnPlan(pnSt, pnSrc(), Date.now(), hidden, pnPerm() === 'granted')) {
+      try { new Notification('AIB', { body: pnText(x), tag: 'aib-pn-' + x.key }); } catch (e) {}
+    }
+  }
+  // 背景分頁平常不重拉(tick 看 document.hidden);開了通知(granted)才放行,最多每 15 秒一次;擋下的那次排一個補拉,
+  // 不然串流的事件剛好落在 15 秒內就一直等到下一則事件。沒開通知 ⇒ 跟以前一樣,背景不拉
+  const PN_BG = 15000, pnBg = { at: 0, t: 0, n: 0 };
+  function pnBgOk(now = Date.now()) {
+    if (pnPerm() !== 'granted') return false;
+    const w = PN_BG - (now - pnBg.at);
+    if (w <= 0) { pnBg.at = now; return true; }
+    if (!pnBg.t) pnBg.t = setTimeout(() => { pnBg.t = 0; tick(); }, w);
+    return false;
+  }
+  // 9ad07 12-07(預覽 4 第 2 顆):背景只拉 slots(每次)與 inbox(隔一次 = 每 30 秒),30 秒內最多 3 個請求;
+  // 沒變的時候右欄頁不重讀(鍵看卡號集合)。分頁回到前面 visibilitychange ⇒ tick(true) 整條照跑
+  async function pnBgPull() {
+    if (!S.paired || !token()) return;
+    const withInbox = (pnBg.n++ % 2) === 0;
+    const [sl, ib] = await Promise.all([soft(get('/api/v1/slots')), withInbox ? soft(inboxGet('/api/v1/inbox?scope=all')) : Promise.resolve(undefined)]);
+    if (sl) { slotsTake(sl); S.slotsDone = true; }
+    if (ib !== undefined) inboxTake(ib);
+  }
+  const pnBtn = () => (pnPerm() === 'default' ? '<button type="button" class="k pnask" data-pnask="1" title="分頁在背景時,有事要你決定或有急件就跳系統通知(不帶內容)">開啟通知</button>' : '');
+  function pnAsk() {
+    try { const r = Notification.requestPermission(); if (r && r.then) r.then(() => render(), () => render()); } catch (e) {}
+  }
   function askBeep() {
     try {
       const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
@@ -6860,7 +7278,8 @@
           <div class="evpin"><span class="na">${S.card.pin ? (S.card.pinDemo ? '已選:' : '已掛到:') : '未對應專案項目'}</span>${S.card.pin ? `<a data-card="${esc(S.card.pin)}">${esc((S.tree && S.tree.get(S.card.pin) || {}).title || S.card.pin)}</a>${S.card.pinDemo ? '<span class="pvdemo" title="這版 AIB 還不能掛,只標在頁面上">示意</span>' : ''}` : ''}<button type="button" class="k" data-pinopen="1">${S.card.pin ? '換一項' : '掛到項目'}</button>${S.card.pin && !S.card.pinDemo ? '<button type="button" class="k" data-pinoff="1">拿掉</button>' : ''}${S.card.pinMsg ? `<span class="pinmsg ${S.card.pinBad ? 'bad' : ''}">${esc(S.card.pinMsg)}</span>` : ''}</div>
           ${S.card.pinOpen ? `<div class="pinbox"><input class="apq" data-pinq="1" placeholder="找專案項目(標題或卡號)" value="${esc(S.card.pinQ || '')}" maxlength="60"><div class="pinl">${pinList(S.card.pinQ)}</div></div>` : ''}</div>
         <div class="db">${evSec}</div><div class="df"><span></span><span>按 Esc 或點外面關閉</span></div></div>`;
-      if (html !== dlgHtml) { dlg.innerHTML = html; dlgHtml = html; dlg.dataset.id = ''; }
+      const evk = 'ev:' + String((ev && (ev.id || ev.card || ev.key || ev.at)) || ''); // aeb5c L3:換了別則事件就不沿用框
+      if (html !== dlgHtml) { if (imeHold(dlg)) { cardHeld = true; return; } fkSet(dlg, html, dlg.dataset.evk === evk ? fkTake(dlg) : null); dlgHtml = html; dlg.dataset.id = ''; dlg.dataset.evk = evk; } // fc7f9 12-07:核准卡(oaRepaint 每次推送都走這裡)組字中不重建、有焦點的框不換
       if (!dlg.open) dlg.showModal();
       if (ev && ev.oa) { oaTick(dlg); oaFit(dlg); }
       return;
@@ -6897,8 +7316,10 @@
       <div class="dsec"><span>底下的項目</span><span>${kids.length ? (n.children_total > kids.length ? kids.length + ' / ' + n.children_total : kids.length) + ' 項' : ''}</span></div>${chh}
       <div class="dsec">用了多久、花了多少</div>${S.card.loaded ? costHtml(S.card.use, kids) : '<div class="none">讀取中…</div>'}
       </div><div class="df"><span>資料時間:${S.card.at ? tfs(S.card.at, hhmm(S.card.at)) : '—'}${S.tree && S.tree.has(n.id) ? ' · 跟流程表同一份資料' : ''} <button type="button" class="rf ${S.card.spinUntil && Date.now() < S.card.spinUntil ? 'spin' : ''}" data-crf="1" title="重讀最新的資料">↻</button></span><span>按 Esc 或點外面關閉</span></div></div>`;
+    if (html !== dlgHtml && imeHold(dlg)) { cardHeld = true; return; } // fc7f9 12-07:組字中不重建卡片視窗(核准卡每次推送都會走到這裡);組字結束 imeWire 補畫 render → oaRepaint
     if (html !== dlgHtml) {
-      const sc = dlg.querySelector('.db'); const top = sc && dlg.dataset.id === n.id ? sc.scrollTop : 0; const fa = document.activeElement, cwF = fa && fa.dataset && fa.dataset.cwt ? { a: fa.selectionStart, b: fa.selectionEnd } : null; dlg.innerHTML = html; if (cwF) { const t = dlg.querySelector('[data-cwt]'); if (t) { t.focus(); t.setSelectionRange(cwF.a, cwF.b); } } dlgHtml = html; dlg.dataset.id = n.id; const nb = dlg.querySelector('.db'); if (nb) nb.scrollTop = top;
+      // 有焦點的框(記一筆、回答框)沿用原節點，不換、不重新 focus(打中文出英字，同 render)
+      const sc = dlg.querySelector('.db'); const top = sc && dlg.dataset.id === n.id ? sc.scrollTop : 0; const fa = document.activeElement, cwF = fa && fa.dataset && fa.dataset.cwt ? { a: fa.selectionStart, b: fa.selectionEnd } : null; const cKept = fkSet(dlg, html, dlg.dataset.id === n.id ? fkTake(dlg) : null); if (cwF && !cKept) { const t = dlg.querySelector('[data-cwt]'); if (t) { t.focus(); t.setSelectionRange(cwF.a, cwF.b); } } dlgHtml = html; dlg.dataset.id = n.id; delete dlg.dataset.evk; const nb = dlg.querySelector('.db'); if (nb) nb.scrollTop = top;
       requestAnimationFrame(() => tlFit(dlg));
       if (!S.card.still) { const c = S.card; setTimeout(() => { if (S.card === c) c.still = true; }, 50); }
       if (S.card.use && !S.card.drawn) { const c = S.card; setTimeout(() => { if (S.card === c) c.drawn = true; }, 50); }
@@ -7928,7 +8349,7 @@
     const pick = (L) => L.map((m) => ({ id: String(m.id || m.letter_id || ''), line: String(m.first_line || '').trim(), from: cinbId(m.sender || m.from_seat || ''), ok: m.dispatch === true, ask: m.asks_work })).filter((m) => m.id && (m.ask === true || m.ok || (m.ask === undefined && MOVE_DISP.test(m.line))));
     // 7ebca 5d6e3df0da:letters 多 asks_work(第一行寫著「派工:」,只是點名);信橋轉來的 dispatch 一律 false ⇒ 落「寫著派工、寄件權還沒核」
     if (r && Array.isArray(r.letters)) return { src: 'aibd', L: pick(r.letters) };
-    const ib = await soft(get('/api/v1/inbox?scope=all')).catch(() => null), R = ib && (ib.rows || ib.items);
+    const ib = await soft(inboxGet('/api/v1/inbox?scope=all')).catch(() => null), R = ib && (ib.rows || ib.items);
     if (!Array.isArray(R)) return { src: 'none', L: [] };
     const me = [id, seatName(seatById(id) || { seat_id: id })];
     return { src: 'inbox', L: pick(R.filter((m) => {
@@ -8653,6 +9074,88 @@
     if (k) { d.scrollTop = k.top; const f = k.fk && d.querySelector(k.fk); if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } if (k.sel) try { f.setSelectionRange(k.sel[0], k.sel[1]); } catch (e) { /* 按鈕沒有選取 */ } } }
     const A = S.add; if (A && A.reveal) { const r = d.querySelector('.aprow.open') || d.querySelector('.apsubs'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' }); A.reveal = null; }
   }
+  // fc7f9 12-07(Andy 13:1x「我向下拉，畫面會一直向上跳回」):render 每次整頁 innerHTML 重建,區內捲軸會歸 0、
+  // 把焦點還給輸入框的 focus() 也會把整頁捲回那個框 ⇒ 重畫前記下每個捲動區的位置、畫完還原;還焦點一律不捲動。
+  // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
+  // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
+  // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.updlg', '.db', '.atxp'];
+  const SC_SELF = ['.tl', '.adlg'];
+  function scKeep(root) {
+    const out = [];
+    if (!root || !root.querySelectorAll) return out;
+    for (const q of SC_KEEP) {
+      const xs = root.querySelectorAll(q);
+      for (let i = 0; i < xs.length; i++) { const x = xs[i]; if (x.scrollTop || x.scrollLeft) out.push([q, i, x.scrollTop, x.scrollLeft, xs.length]); }
+    }
+    return out;
+  }
+  function scRestore(root, k) {
+    if (!root || !root.querySelectorAll || !k) return;
+    for (const [q, i, t, l, n] of k) { const xs = root.querySelectorAll(q); if (xs.length !== n) continue; const x = xs[i]; if (x && !x.scrollTop && !x.scrollLeft) { x.scrollTop = t; x.scrollLeft = l; } } // aeb5c L1:同一類區的個數變了就不寫回(寧可歸 0,不套到別的區);重畫後已被別處捲過(送出後捲到最新等)就不蓋
+  }
+  function focusStay(x) { if (!x) return; try { x.focus({ preventScroll: true }); } catch (e) { x.focus(); } }
+  // fc7f9 12-07(Andy:Firefox + 嘸蝦米打快就出英字，放慢才正常;9ad07 13:5x):重畫時有焦點的輸入框不換節點。
+  // 輸入法手上還有沒選完的字時，框被換掉或重新 focus,Firefox 會把那幾個字母直接上字;imeHold 只擋得住 compositionstart 之後，
+  // 擋不住「按鍵已在輸入法、頁面還沒收到組字」那一瞬。改成:新畫面先在頁外排好，從 root 到那個框的每一層祖先都留著原節點
+  // (只換屬性),其他兄弟整批換新;框本身不離開頁面、不重新 focus、不設選取範圍，值與組字原封不動。
+  // 鍵 = 標籤 + id + 全部 data-*;新畫面找不到、找到兩個以上、或祖先那條路的層數 / 標籤對不上、
+  // 或新畫面要放的字跟框裡現有的字不同(送出後清空、按 @ 插名字、放回沒送出的信：程式改了草稿，要新框帶進來) ⇒ 照舊整塊換(後面 focusStay 補焦點)。
+  const FK_TYPES = /^(checkbox|radio|file|button|submit|reset|range|color|image|hidden)$/i;
+  function fkKey(x) { const a = [x.tagName, x.id || '']; for (const at of x.attributes) if (at.name.slice(0, 5) === 'data-') a.push(at.name + '=' + at.value); return a.join('|'); }
+  function fkTake(root) {
+    const x = typeof document !== 'undefined' ? document.activeElement : null;
+    if (!x || !root || !root.contains || x === root || !root.contains(x) || !/^(INPUT|TEXTAREA)$/.test(x.tagName) || FK_TYPES.test(x.type || '')) return null;
+    const k = fkKey(x); return k === x.tagName + '|' ? null : { x, k };
+  }
+  function fkSync(o, n, isBox) {
+    for (const at of [...o.attributes]) if (!n.hasAttribute(at.name) && !(isBox && at.name === 'value')) o.removeAttribute(at.name);
+    for (const at of [...n.attributes]) if (!(isBox && at.name === 'value') && o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
+    if (o.hasAttribute('data-sty')) applySty(o); // 留下的節點不是新加進頁面的，MutationObserver 不會幫它套
+  }
+  // 重畫時留下的節點:F = 有焦點的輸入框(打中文不出英字);T = 對話區的捲動節點(Andy 12-07「滾輪要絲滑」:整個換掉會讓捲到一半的
+  // 滾輪落在舊節點、平滑捲動被打斷)。留下的節點和它的祖先不離開頁面,只換旁邊的兄弟;T 自己只換裡面的內容。對不上就整頁照舊重建。
+  function fkSet(root, html, F, T) {
+    fkSet.t = false;
+    const keeps = [F, T].filter((k) => k && k.x.isConnected && root.contains(k.x));
+    if (!keeps.length) { root.innerHTML = html; return false; }
+    const tmp = document.createElement(root.tagName); tmp.innerHTML = html;
+    const up = (n, top) => { const p = []; for (let c = n; c && c !== top; c = c.parentElement) p.unshift(c); return p; };
+    const plans = [];
+    for (const k of keeps) {
+      const hits = [...tmp.querySelectorAll(k.x.tagName)].filter((n) => fkKey(n) === k.k);
+      const po = up(k.x, root), pn = hits.length === 1 ? up(hits[0], tmp) : null;
+      if (!pn || pn.length !== po.length || pn.some((n, i) => n.tagName !== po[i].tagName) || (k === F && hits[0].value !== F.x.value)) continue;
+      plans.push({ k, po, pn });
+    }
+    const map = new Map(), rev = new Map(), leaf = new Map();
+    for (const P of plans) for (let i = 0; i < P.po.length; i++) {
+      const o = P.po[i], n = P.pn[i];
+      if ((map.has(o) && map.get(o) !== n) || (rev.has(n) && rev.get(n) !== o)) { root.innerHTML = html; return false; } // 兩條路對到不同的新節點
+      map.set(o, n); rev.set(n, o); if (i === P.po.length - 1) leaf.set(o, P.k);
+    }
+    for (const [o] of leaf) if (plans.some((P) => P.po.indexOf(o) >= 0 && P.po.indexOf(o) < P.po.length - 1)) { root.innerHTML = html; return false; } // 留下的節點裡面還有另一個要留的:不處理
+    if (!plans.length) { root.innerHTML = html; return false; }
+    const merge = (op, np) => {
+      for (const c of [...op.childNodes]) if (!map.has(c)) c.remove(); // 這一層只留要留的(框沒離開頁面,焦點、捲動不動)
+      const seq = [...np.childNodes].map((c) => rev.get(c) || c);
+      const kept = seq.filter((c) => map.has(c)), now = [...op.childNodes];
+      if (kept.length !== now.length || kept.some((c, i) => c !== now[i])) return false; // 留下的順序變了:要搬節點,不做
+      let cur = null;
+      for (const c of seq) { if (map.has(c)) { cur = c; continue; } op.insertBefore(c, op.childNodes[cur ? Array.prototype.indexOf.call(op.childNodes, cur) + 1 : 0] || null); cur = c; }
+      for (const o of kept) {
+        const n = map.get(o), lk = leaf.get(o);
+        fkSync(o, n, !!lk && lk === F);
+        if (lk && lk === T) { for (const c of [...o.childNodes]) c.remove(); for (const c of [...n.childNodes]) o.appendChild(c); } // 捲動節點留著,只換內容
+        else if (!lk && merge(o, n) === false) return false;
+      }
+      return true;
+    };
+    if (merge(root, tmp) === false) { root.innerHTML = html; return false; }
+    fkSet.t = plans.some((P) => P.k === T); // 捲動節點有沒有留下(render 用)
+    return plans.some((P) => P.k === F);
+  }
+
   // S1b 5:模式對照表(示意 cmpTable):每種模式能做什麼,選中那一欄整欄亮、表頭可以點來選
   const AP_PERMS = [['chat', '對話、叫別席'], ['code', '寫程式'], ['own', '讀寫自己資料夾的檔'], ['cmd', '跑名單內的指令'], ['persona', '寫回人格'], ['brain', '更新第二大腦'], ['any', '讀寫資料夾外的檔'], ['anycmd', '跑任何指令'], ['net', '自己連外網⁶'], ['push', '推送 / 開 PR'], ['host', '連主機']];
   const AP_LEVEL = { host: { chat: 1, host: 1, persona: 'p' }, safe: { chat: 1, persona: 'p', net: 'n' }, work: { chat: 1, code: 1, own: 1, cmd: 1, persona: 'p', brain: 't', net: 'n' }, dgrs: { chat: 1, code: 1, own: 1, cmd: 1, persona: 'p', brain: 1, any: 1, anycmd: 1, net: 1, push: 1 } };
@@ -11507,6 +12010,7 @@
   // 瀏覽器送 Origin: null,兌換會被擋;同源 fetch 帶真的 Origin。兌換頁回的是一段把憑證
   // 寫進分頁的 HTML,這裡照同一個鍵取出憑證寫進 sessionStorage,留在這一頁。
   let pairShown = '';
+  let fkMode = null; // fc7f9 12-07(aeb5c L2):上一次畫的是哪一席 / 哪個模式;換了就不沿用輸入框(兩席草稿相同時 Cmd+Z 會叫回上一席的字)
   // §19f:到期時間由 aibd 跟碼一起帶到頁面(#code=…&exp=<到期的 unix 秒>),頁面不自己猜;沒帶就不顯示倒數
   const CODE = { exp: 0, tries: 0, polling: false, gone: false };
   const SHORTCUT_PAIR = /(?:^#|&)shortcut=1(?:&|$)/.test(location.hash || '');
@@ -11731,7 +12235,9 @@
     guidePaintSoon(); // 新用戶指引路線層:畫完下一格重算(不產生就拆掉)
     if (typeof oaRepaint === 'function') setTimeout(oaRepaint, 0); // 開著的核准卡跟著最新的卡走
     try { askNotice(); } catch (e) { /* 標題提醒壞了不擋畫面 */ }
+    try { pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }
     if (imeHold(el)) return; // 組字中不換掉輸入框;組字結束後 imeWire 補畫
+    if (selHold()) return; // fc7f9 12-07:對話區拖選中 / 剛選好字不重畫;放開、收掉選取後 selWire 補畫
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
     if (S.pair) {
       if (S.gPre === undefined) { S.gPre = 1; guideLoad().then(() => { if (S.guide) render(); }); }
@@ -11744,7 +12250,10 @@
     }
     pairShown = '';
     const apK = apKeep(el); // S1b 2
-    const keepScroll = (() => { const t = document.getElementById('tl'); return t ? { top: t.scrollTop, atEnd: t.scrollTop + t.clientHeight >= t.scrollHeight - 30 } : null; })();
+    const scK = scKeep(el); // fc7f9 12-07:區內捲軸重畫後還原
+    const fkF = fkMode === S.mode ? fkTake(el) : null;
+    const fkT = (() => { const t = fkMode === S.mode ? document.getElementById('tl') : null; return t && el.contains(t) ? { x: t, k: fkKey(t) } : null; })(); fkMode = S.mode; // 同一個窗:對話區的捲動節點留著(換窗就整個新) // fc7f9 12-07:有焦點的輸入框不換節點(打中文出英字);換席不沿用(aeb5c L2)
+    const keepScroll = (() => { const t = document.getElementById('tl'); return t ? { top: t.scrollTop, atEnd: !S.tlFree } : null; })(); // 貼底 = 使用者沒往上捲過(不看離底部幾 px:觸控板往上捲頭幾下只動幾 px,舊的 30 px 門檻會把它拉回去)
     const inp = document.getElementById('inp');
     const focus = inp && document.activeElement === inp ? { a: inp.selectionStart, b: inp.selectionEnd } : null;
     const dwf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-drvwhy]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
@@ -11793,22 +12302,27 @@
         ${ctrPanel}
         <div class="rcol"><button type="button" class="col-rail rcol-rail" data-rmin="0" title="展開事件欄" aria-label="展開事件欄"><span class="lcol-rico">◀</span><span class="lcol-rtxt">事件</span>${(() => { const tot = EV_CLS.reduce((a, k) => a + evCount(k, evByCls()), 0); return tot ? `<span class="rail-cnt">${tot}</span>` : ''; })()}</button><div class="box rcol-body">${slotsHtml()}</div></div>
       </div>`;
-    el.innerHTML = `${pvBar()}${aqGone()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
+    const fkKept = fkSet(el, `${pvBar()}${aqGone()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
-      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;
+      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
-    if (t) t.scrollTop = !keepScroll || keepScroll.atEnd ? t.scrollHeight : keepScroll.top;
-    apRestore(el, apK); // S1b 2:加夥伴視窗停在原地
+    if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelWatch, { passive: true }); } // 只掛在對話框上、不攔;判到滑鼠才掛會攔的那支(tlWheelWatch)
+    if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 換窗換了新的 #tl:剛才判到是滑鼠就直接掛上,第一格不再照原生跳(aeb5c N2)
+    if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; } // 先放「回到最新」(它佔位),再捲:反過來會停在離底 29 px // 捲動節點留著又沒貼底:不寫回(寫了會打斷正在捲的平滑動畫) // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
+    apRestore(el, apK); // S1b 2
+    queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07:等 data-sty 套上(MutationObserver 那一輪)再寫回;當下寫會逼瀏覽器先排一次還沒套樣式的矮頁面，整頁被夾掉約 40px(Chrome 158 實量):加夥伴視窗停在原地
     if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); } // 開頁播一輪(不能播就算了,下次回到前景再看時間)
     heatMount(); // 即時熱度:常駐節點放回位子
     ctPaint(el);
-    if (dwf) { const di = document.querySelector('[data-drvwhy]'); if (di) { di.focus(); try { di.setSelectionRange(dwf.a, dwf.b); } catch (e) { /* 舊瀏覽器 */ } } }
-    if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { ri.focus(); try { ri.setSelectionRange(arf.a, arf.b); } catch (e) { /* 不給設就算了 */ } } }
-    if (ezf) { const zi = document.querySelector('[data-ezf]'); if (zi) { zi.focus(); try { zi.setSelectionRange(ezf.a, ezf.b); } catch (e) { /* 不給設就算了 */ } } }
-    if (ghf) { const gi = document.querySelector('[data-ghnum]'); if (gi) { gi.focus(); try { gi.setSelectionRange(ghf.a, ghf.b); } catch (e) { /* 數字框不給設 */ } } }
-    if (focus) { const i = document.getElementById('inp'); if (i) { i.focus(); i.setSelectionRange(focus.a, focus.b); } }
-    if (sqF) { const i = document.getElementById('sq'); if (i) { i.focus(); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
-    if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card); if (i) { i.focus(); i.setSelectionRange(ansF.a, ansF.a); } }
+    if (!fkKept) { // 節點留著就不再 focus、不設選取範圍(Firefox 會把組字中的字母上字)
+    if (dwf) { const di = document.querySelector('[data-drvwhy]'); if (di) { focusStay(di); try { di.setSelectionRange(dwf.a, dwf.b); } catch (e) { /* 舊瀏覽器 */ } } }
+    if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { focusStay(ri); try { ri.setSelectionRange(arf.a, arf.b); } catch (e) { /* 不給設就算了 */ } } }
+    if (ezf) { const zi = document.querySelector('[data-ezf]'); if (zi) { focusStay(zi); try { zi.setSelectionRange(ezf.a, ezf.b); } catch (e) { /* 不給設就算了 */ } } }
+    if (ghf) { const gi = document.querySelector('[data-ghnum]'); if (gi) { focusStay(gi); try { gi.setSelectionRange(ghf.a, ghf.b); } catch (e) { /* 數字框不給設 */ } } }
+    if (focus) { const i = document.getElementById('inp'); if (i) { focusStay(i); i.setSelectionRange(focus.a, focus.b); } }
+    if (sqF) { const i = document.getElementById('sq'); if (i) { focusStay(i); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
+    if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card); if (i) { focusStay(i); i.setSelectionRange(ansF.a, ansF.a); } }
+    }
   }
 
   // ---------- 動作 ----------
@@ -11871,10 +12385,11 @@
   async function sendSeat(seatId, text) {
     waitMark(seatId, text, false); render();
     let r;
+    let tids; try { if (CT.att.length + CT.txt.length > ATT_MAX) throw new Error('附件超過 4 個(圖和長文合計),整封沒送;先拿掉幾個'); tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
-    const media = CT.att.map((a) => a.id).slice(0, 4);
-    try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = '附圖沒交上去,整封沒送(附件還在,可以再按送出)'; throw e; }
-    if (media.length) CT.att = [];
+    const media = CT.att.map((a) => a.id).concat(tids); // 超過 4 個上面已整封擋下,這裡不截(aeb5c M1)
+    try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = (tids.length ? '附件' : '附圖') + '沒交上去,整封沒送(附件還在,可以再按送出)'; throw e; }
+    if (media.length) { CT.att = []; CT.txt = []; CT.txtOpen = -1; }
     if (r.__status === 202 && S.wait[seatId]) S.wait[seatId].queued = true;
     return r.__status === 202 ? '它正在忙,這句排在後面;這一回合結束就收到' : '已送出';
   }
@@ -12008,10 +12523,17 @@
   }
   async function doSend(kind, code) {
     const i = document.getElementById('inp');
-    const text = (i ? i.value.trim() : '') || (kind === 'seat' && CT.att.length ? '(附圖)' : '');
+    const typed = i ? i.value.trim() : '';
+    if (typed && u8len(typed) > SEND_MAX && !S.sending) { // aibd 一句最多收 32 KB:不偷切,單席改成附件、其他說清楚
+      if (txtOk(kind)) { if (txtAdd(typed, '')) { i.value = ''; S.drafts[S.mode] = ''; CT.note = '太長(超過 32 KB),已改成附件;再按一次送出'; } }
+      else CT.note = kind === 'seat' && !ctHas('text_put') ? '太長(超過 32 KB),這一版 AIB 一次收不了;請拆短一點分幾次送' : '太長(超過 32 KB),AIB 一次收不了;請到單席對話送,會自動改成附件';
+      return render();
+    }
+    const text = typed || (kind === 'seat' && (CT.att.length || CT.txt.length) ? (CT.txt.length ? '(附件)' : '(附圖)') : '');
     if (!text || S.sending) return;
     if ((kind === 'shared' || kind === 'node') && typeof carryBlocked === 'function') { S.drafts[kind] = i ? i.value : ''; if (carryBlocked(kind).length) return render(); }
     if (CT.att.length && kind !== 'seat') { CT.note = '附圖現在只能在單席對話送(共同對話、舊席寄信 AIB 還沒接);附件先留著'; render(); }
+    else if (CT.txt.length && kind !== 'seat') { CT.note = '長文附件先只能送給單一席(在那一席的對話裡送);這次只送字,附件先留著'; render(); }
     S.sending = true; render();
     try {
       if (kind === 'seat' && S.cinbAns && S.cinbAns.seat === S.mode) { if (await cinbAnswer(text)) S.drafts[S.mode] = ''; }
@@ -12025,7 +12547,7 @@
     S.sending = false; S.atOpen = false; render();
     await tick(true);
   }
-  function setMode(m) { S.mode = m; S.hint = ''; S.atOpen = false; render(); tick(true); }
+  function setMode(m) { S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; tlGlideStop(); S.mode = m; S.hint = ''; S.atOpen = false; render(); tick(true); }
 
   function dropToken() { try { sessionStorage.removeItem(KEY); } catch (e) { /* 沒有 sessionStorage */ } }
   el.addEventListener('submit', async (e) => {
@@ -12143,6 +12665,7 @@
     const rsb = x.closest('[data-resend]'); if (rsb) { rsb.disabled = true; return resend(rsb.dataset.resend); }
     // 頂端「等你決定」:收合 / 看更多 / 已答
     if (x.closest('[data-dqtoggle]')) { S.dqOpen = S.dqOpen !== true; return render(); }
+    if (x.closest('[data-pnask]')) { pnAsk(); return; }
     if (x.closest('[data-sntog]')) { S.snOpen = S.snOpen !== true; return render(); }
     const evf = x.closest('[data-evfold]'); if (evf) { const m = evFoldMap(), id = evf.dataset.evfold; m[id] = !m[id]; evSaveLayout(); return render(); }
     const pt = x.closest('[data-ptab]'); if (pt) { S.projTab = pt.dataset.ptab; try { localStorage.setItem('aib.proj.tab', S.projTab); } catch (e) {} return render(); }
@@ -12164,6 +12687,8 @@
     const up = x.closest('[data-pvup]'); if (up) { e.stopPropagation(); return upOpen(up.dataset.pvup); }
     if (x.closest('[data-bootretry]')) { location.reload(); return; } // 憑證在這個分頁裡,重新載入不會再送配對碼
     if (x.closest('[data-sr]')) { S.q = ''; SR.seq++; clearTimeout(SR.timer); S.sr = null; const sq = document.getElementById('sq'); if (sq) sq.value = ''; render(); } // 點一筆:跳過去,搜尋收起(框清空、中欄回原樣;0eed7 L2:之前只清了 S.q,沒重畫,框與結果都還在)
+    const tm = x.closest('[data-tlmore]'); if (tm) return tlMore(tm.dataset.tlmore);
+    if (x.closest('[data-tlend]')) return tlEnd();
     const md = x.closest('[data-mode]'); if (md) return setMode(md.dataset.mode);
     const tha = x.closest('[data-thadd],[data-thrm]'); if (tha) return thAct(tha.dataset.thadd ? 'add' : 'rm', tha.dataset.thadd || tha.dataset.thrm);
     if (x.closest('[data-threload]')) { const o = !!(S.th && S.th.open), v = !!(S.th && S.th.see); S.th = null; await thLoad(); if (S.th) { S.th.open = o; S.th.see = v; render(); } return; }
@@ -12203,6 +12728,7 @@
     if (x.closest('[data-tierreload]')) { S.tier = null; return tierLoad(); }
     const tierB = x.closest('[data-tierpick]'); if (tierB) return tierPick(tierB.dataset.tierpick);
     const fsb = x.closest('[data-fsub]'); if (fsb) { const [k, v] = fsb.dataset.fsub.split(':'); S[k] = v; return render(); }
+    const ycb = x.closest('button[data-youcrown]'); if (ycb && /^(king|queen|auto)$/.test(ycb.dataset.youcrown)) { S.youCrown = ycb.dataset.youcrown; try { localStorage.setItem(YOU_CROWN_KEY, S.youCrown); } catch (e) {} return render(); }
     const thb = x.closest('button[data-theme]'); if (thb) { applyTheme(thb.dataset.theme); return render(); }
     if (x.closest('[data-sknew]')) { if (!(S.sk && S.sk.busy) && hasAct('skill_save') === true) skDlg({ mode: 'new' }); return; }
     { const b = x.closest('[data-iccopy]'); if (b) { const u = b.dataset.iccopy; try { if (navigator.clipboard) navigator.clipboard.writeText(u); } catch (e) { /* 不能複製:字還在畫面上 */ } S.icCopied = u; return render(); } }
@@ -12264,6 +12790,7 @@
         S.msgOpen = S.msgOpen || {};
         S.msgOpen[k] = open;
         mEl.classList.toggle('fold', !open);
+        if (open && mEl.dataset.lazy) render(); // 席窗收起的卡沒畫全文:點開要重畫一次
         return;
       }
     }
@@ -12520,6 +13047,8 @@
     if (x.closest('[data-drvgo]')) return driveToggle();
     const ate = x.closest('[data-attedit]'); if (ate) { const k = Number(ate.dataset.attedit), a = CT.att[k]; if (a) { const im = new Image(); im.onload = () => annBuild(im, false, k); im.src = a.full || a.thumb; } return; }
     const atx = x.closest('[data-attx]'); if (atx) { CT.att.splice(Number(atx.dataset.attx), 1); return render(); }
+    const txx = x.closest('[data-txtx]'); if (txx) { CT.txt.splice(Number(txx.dataset.txtx), 1); CT.txtOpen = -1; CT.note = ''; return render(); }
+    const txo = x.closest('[data-txtopen]'); if (txo) { const k = Number(txo.dataset.txtopen); CT.txtOpen = CT.txtOpen === k ? -1 : k; return render(); }
     const ctb = x.closest('[data-ct]'); if (ctb) { const k = ctb.dataset.ct; CT.note = ''; if (k === 'shot') return ctShot(); if (k === 'pick') return ctPick(); if (k === 'file') return ctFile(); if (k === 'fav') { CT.favOpen = !CT.favOpen; CT.favConf = null; if (CT.favOpen) { CT.histOpen = false; ctFavLoad(); } return render(); } }
     const fvb = x.closest('[data-fav]'); if (fvb) { if (!fvb.dataset.fav && fvb.dataset.fvid) { CT.favs = (CT.favs || []).filter((f) => f.id !== fvb.dataset.fvid); act('fav_delete', { fav_id: fvb.dataset.fvid }).catch(() => {}); return render(); } return ctFavToggle(fvb.dataset.fav); }
     const fvdel = x.closest('[data-fvdel]'); if (fvdel) { const i = Number(fvdel.dataset.fvdel), f = favList()[i]; if (f) CT.favConf = { kind: 'del', idx: i, f, text: f.text }; return render(); }
@@ -12603,6 +13132,9 @@
     if (x.closest('[data-repair]')) { dropToken(); S.paired = false; S.pairCarried = false; S.pair = { view: 'code' }; return render(); }
   }
   el.addEventListener('click', onMainClick);
+  // 長對話:捲到對話窗頂端就補前面 TL_CAP 列(補完原本看的那一列留在原位,不會連續補)
+  el.addEventListener('wheel', (e) => { if (e.deltaY < 0) tlWheelUp(e); }, { capture: true, passive: true }); // 往上滾就鬆開(捲動事件還沒到、下一次重畫先來也算)
+  el.addEventListener('scroll', (e) => { const t = e.target; if (t && t.id === 'tl') tlScrolled(t); if (!t || t.id !== 'tl' || t.scrollTop > 40 || tlMore.busy) return; const b = t.querySelector(':scope > [data-tlmore]'); if (!b) return; tlMore.busy = true; requestAnimationFrame(() => { tlMore.busy = false; tlMore(b.dataset.tlmore); }); }, { capture: true, passive: true });
   const DRAG_CFGS = [
     ['ev', 'data-evdrag', 'data-evblk', (a, b) => evMoveTo(a, b)],
     ['l', 'data-ldrag', 'data-lblk', (a, b) => blkMoveTo(lOrder(), a, b, lSave)],
@@ -12696,13 +13228,37 @@
   el.addEventListener('paste', (e) => {
     if (e.target.id !== 'inp' || !e.clipboardData) return;
     const f = [...e.clipboardData.items].find((it) => it.kind === 'file' && /^image\//.test(it.type));
-    if (f) { e.preventDefault(); annOpen(f.getAsFile(), false); }
+    if (f) { e.preventDefault(); annOpen(f.getAsFile(), false); return; }
+    const t = e.clipboardData.getData('text/plain'); // B42:長文不進輸入框,改成附件
+    if (t && pasteBig(t) && txtOk(sendKindOf(e.target))) { e.preventDefault(); S.drafts[S.mode] = e.target.value; if (!txtAdd(t, '')) CT.note += '(剪貼簿裡的內容還在)'; render(); }
   });
   el.addEventListener('dragover', (e) => { if (e.target.id === 'inp' && e.dataTransfer && [...e.dataTransfer.items].some((it) => it.kind === 'file')) e.preventDefault(); });
   el.addEventListener('drop', (e) => {
     if (e.target.id !== 'inp' || !e.dataTransfer) return;
-    const f = [...e.dataTransfer.files].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); annOpen(f, false); }
+    const f = [...e.dataTransfer.files].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); dropHintOff(); annOpen(f, false); return; }
+    const d = [...e.dataTransfer.files].find((x) => TXT_FILE.test(x.name || '')); if (!d || !txtOk(sendKindOf(e.target))) return;
+    e.preventDefault(); S.drafts[S.mode] = e.target.value; dropHintOff();
+    if (d.size > PASTE_MAX) { CT.note = '這份超過 2 MB,AIB 收不了;請拆成幾份再附'; return render(); }
+    d.text().then((t) => { txtAdd(t, d.name); render(); }, () => { CT.note = '這個檔讀不出來,沒有附上'; render(); });
   });
+  // 拖檔防護在共用的 dropguard.js(每一頁都載,aeb5c REVIEW-dropguard N3);這一頁告訴它哪裡能放、不能放的原因(N1、N2),提示走這一頁的提示列
+  const TXT_MIME = /^text\/(plain|markdown|x-markdown|html)$/;
+  function dropWhy(e) {
+    const inp = e.target && e.target.id === 'inp' ? e.target : null;
+    if (!inp) return '這裡不能放檔案;要附圖請拖到對話的輸入框';
+    const fs1 = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length ? [...e.dataTransfer.files] : null; // 放下時才有檔名
+    const its = fs1 ? fs1.map((f) => ({ type: f.type || '', name: f.name || '' })) : [...((e.dataTransfer && e.dataTransfer.items) || [])].filter((it) => it.kind === 'file').map((it) => ({ type: it.type || '', name: '' }));
+    if (its.some((x) => /^image\//.test(x.type))) return '';
+    // aeb5c REVIEW-dropguard-9c41fc9c28 M1:拖曳中(還沒有檔名)型別不明 ⇒ 先當可以放(設 none 就不會有 drop,圖會拖不進來),放下時再判
+    if (!fs1 && (!its.length || its.some((x) => x.type === ''))) return '';
+    const text = its.some((x) => (x.name ? TXT_FILE.test(x.name) : TXT_MIME.test(x.type)));
+    if (text) return txtOk(sendKindOf(inp)) ? '' : ctHas('text_put') ? '這裡現在收不了文字附件;文字附件只能放在單一席的對話裡' : '這裡現在收不了文字附件(這一版 AIB 還不支援);可以打開檔案、複製內容貼上';
+    return '這種檔不能放這裡;輸入框只收圖片' + (txtOk(sendKindOf(inp)) ? '和文字檔(.txt .md .html)' : '');
+  }
+  // aeb5c REVIEW-dropguard-7014aad3b6 N:檔案收下了 ⇒ 先前拖檔講的紅字拿掉(只拿這裡說的那一句,別的提示照留)
+  // 要重畫:收圖只開標註窗,不會重畫提示列(輸入框打到一半的字重畫照留,真瀏覽器有焦點、沒焦點都走過)
+  function dropHintOff() { const on = !!S.dropHint && S.hint === S.dropHint; S.dropHint = ''; if (!on) return; S.hint = ''; S.hintKind = ''; render(); }
+  if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); S.dropHint = S.hint; render(); }; }
   // 帳號順序(新增夥伴 / 席位面板):把手用 pointer 事件拖,滑鼠與觸控同一條;放開時手指下面那一列就是新位置
   const soRowAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.closest ? t.closest('[data-sorow]') : null; };
   el.addEventListener('pointerdown', (e) => {
@@ -12772,7 +13328,7 @@
     }
     if (e.target.id !== 'inp') return;
     S.drafts[S.mode === 'shared' ? 'shared' : S.mode] = e.target.value;
-    if (S.mode === 'shared' || S.mode === 'node') refreshTo(S.mode);
+    if (S.mode === 'shared' || S.mode === 'node') refreshSoon(S.mode);
     if (S.mode === 'shared' || S.mode === 'node') {
       // 519d0 示範後 (3):打 @ 後接著打席名的一部分,清單照打的字過濾;點一下補成完整的
       const m = /(^|\s)@([^\s@]*)$/.exec(e.target.value.slice(0, e.target.selectionStart));
@@ -12784,6 +13340,7 @@
     }
   });
   imeWire(document, render);
+  selWire(document, render);
   el.addEventListener('keydown', (e) => {
     if (e.target.dataset && e.target.dataset.sogrip && /^(ArrowUp|ArrowDown)$/.test(e.key) && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const A = soOwner(e.target), id = e.target.dataset.sogrip; if (A && A.so) { const i = soList(A, A.so.k).map((a) => a.id).indexOf(id); if (soPut(A, id, i + (e.key === 'ArrowDown' ? 1 : -1))) { render(); soGripFocus(A, id); } } return; }
     if (S.dd && e.key === 'Escape') { const k = S.dd; S.dd = null; e.preventDefault(); e.stopPropagation(); render(); return ddFocus(k, false); }
@@ -12815,7 +13372,8 @@
       if (e.key === 'Escape') { G.open = false; return render(); }
     }
     if (e.target.id === 'inp' && e.key === 'Enter' && !imeBusy(e)) {
-      const go = () => { const b = e.target.closest('.send') && e.target.closest('.send').querySelector('[data-send]'); if (b && !b.disabled) b.click(); };
+      // aeb5c REVIEW-idle-cpu-4a2178deae L1:送出鈕的 disabled 是停打 150ms 才更新;按鍵送出前先把還沒算的那次算掉,不然剛刪掉 @ 就送會被舊的 disabled 吞掉
+      const go = () => { if (TOL.t && (S.mode === 'shared' || S.mode === 'node')) { clearTimeout(TOL.t); TOL.t = 0; refreshTo(S.mode); } const b = e.target.closest('.send') && e.target.closest('.send').querySelector('[data-send]'); if (b && !b.disabled) b.click(); };
       if (e.metaKey || e.ctrlKey) { e.preventDefault(); E2.at = 0; go(); } // Cmd / Ctrl+Enter 永遠送出
       else if (!e.shiftKey && enter2On()) { // 勾了:第一下照常換行;0.5 秒內第二下 = 去掉剛才的換行再送
         const t = e.target, now = Date.now();
@@ -13024,7 +13582,8 @@
   async function tick(force) {
     if (PAIRING.shortcutChecking) return;
     if (busy) { if (force) again = true; return; }
-    if (!force && document.hidden) return;
+    // 背景分頁不跑 tick;開了通知才每 15 秒輕拉一次(只 slots / inbox,pnBgPull)。其他動作(含 hoFirstFlush)等回到前景
+    if (!force && document.hidden) { if (!pnBgOk()) return; busy = true; try { await pnBgPull(); } catch (e) { /* 背景輕拉失敗就等下一次 */ } finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } return; } // aeb5c N1:輕拉中回到前景的 tick(true) 不吃掉
     busy = true;
     try {
       if (!token()) { if (!S.pair || S.pair.view !== 'code') S.pair = { view: 'code', msg: S.pair && S.pair.msg }; return; }
@@ -13110,6 +13669,7 @@
           const blk = buf.slice(0, i); buf = buf.slice(i + 2);
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk)) {
+            if (/"type":"(message|dm|thread|talk)[._]/.test(blk) && typeof T404 !== 'undefined') T404.clear(); // aeb5c REVIEW-idle-cpu L1:信件 / 私訊有動靜 ⇒ 404 記錄清掉,新串不用等 5 分鐘
             if (/"type":"guide[._]changed"/.test(blk)) guideLoad(true).then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
             if (blk.includes('"persona_propose.') && typeof ppRead === 'function') ppRead(); // 提案來了 / 撤回 / 寫回 / 拒絕:馬上重讀
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }
@@ -13170,6 +13730,20 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && typeof ppRead === 'function') ppRead(); }); // 人格提案:分頁回到前景重讀一次
   document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });
+  // 9ad07 12-07 閒置空轉:閒置 60 秒、視窗失焦或分頁藏起來 ⇒ html.calm(ws.css 只停 CSS 動畫與 transition);
+  // 不停 fetch、通知、tick(這裡只動一個 class)。回到前景、拿回焦點或有任何輸入就立刻解除
+  const CALM_MS = 60000;
+  let calmT = 0, calmAt = 0;
+  function calmSet(on) { const r = document.documentElement; if (r && r.classList && r.classList.contains('calm') !== !!on) r.classList.toggle('calm', !!on); }
+  function calmWake() {
+    calmSet(false); const now = Date.now(); if (now - calmAt < 1000) return; // 移動滑鼠時每秒最多重設一次計時
+    calmAt = now; clearTimeout(calmT); calmT = setTimeout(() => calmSet(true), CALM_MS);
+  }
+  function calmNow() { clearTimeout(calmT); calmAt = 0; calmSet(true); }
+  for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'focus']) window.addEventListener(t, calmWake, { passive: true, capture: true });
+  window.addEventListener('blur', calmNow);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) calmNow(); else calmWake(); });
+  calmWake();
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });

@@ -16,7 +16,7 @@ ks() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 # SL1 等你決定預設又攤開
 k 'const open = S.dqOpen === true;' 'const open = S.dqOpen !== false;'
 # SL2 沒有件數也沒有席仍出一格
-k 'if (!all && !S.dqDone.length && !prog && !present().length && !rd) return '\'''\'';' 'if (false) return '\'''\'';'
+k 'if (!all && !S.dqDone.length && !prog && !present().length && !rd && !(typeof pnBtn === '\''function'\'' && pnBtn())) return '\'''\'';' 'if (false) return '\'''\'';'
 # SL3 收起那行在做 / 閒數字對調
 k '${busyN} 在做 / ${idleN} 閒' '${idleN} 在做 / ${busyN} 閒'
 # SL4 每件又帶輸入框(不用按回答)
