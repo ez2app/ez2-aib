@@ -17,7 +17,7 @@ k "if (!ctHas('text_put')) throw new Error(" 'if (false) throw new Error('
 # P4 再按送出又存一份
 k 'for (const t of CT.txt) if (!t.id) {' 'for (const t of CT.txt) {'
 # P5 送出後長文附件沒清
-k 'if (media.length) { CT.att = []; CT.txt = []; CT.txtOpen = -1; }' 'if (media.length) { CT.att = []; }'
+k ' CT.txt = CT.txt.filter((x) => !sentT.includes(x));' ''  # 合 #964 後只清這次送出的那幾份(aeb5c)
 # P6 輸入框又無聲截斷
 k 'rows="2" placeholder="只對' 'rows="2" maxlength="32768" placeholder="只對'
 # P7 超過 32 KB 不改附件(送出被 aibd 擋)
