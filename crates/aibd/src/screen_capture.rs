@@ -26,6 +26,7 @@
 //! - 200 `{result: "settings_opened", allowed}`: `allowed: true` = already allowed (no pane).
 //! - 501 `not_supported`; 409 `capture_busy` / 429 `capture_rate` (its own gate); 500 `open_failed`.
 //! - [`DENY_ENV`] set: answered `allowed: false` without asking the system (test machines).
+//!
 //! Not verified without a person (unverified_interactive): the crosshair, Esc and its exit
 //! code; the tests here use a fake for the program.
 
