@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# N1–N28。通知位置拆兩種(aeb5c 12-08,SPEC-notice-placement-5b560-1208;Andy 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、
+# N1–N31。通知位置拆兩種(aeb5c 12-08,SPEC-notice-placement-5b560-1208;Andy 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、
 # 20:0x「等你決定」也比照;5b560 定 a–e):要人按的(你被問的題目、每一席的等你決定、人格提案、下一步停住 / 要你做)在輸入框正上方那一疊
 # (.needs,寬 70% 置中、窄視窗全寬、不自動消失、每張標席、最多 3 張 + 還有 N 則);一般通知一律右下。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, needs_* / need_* / nt_*) red.
@@ -57,7 +57,7 @@ k apps/web/dist/ws.js 'const r = (Number(more.dataset.rest) || 0) + hid;' 'const
 # N23 對話區不先縮,卡先被收(紅在 needs_fit_tl_first)
 k apps/web/dist/ws.js 'if (cut > 0) { tl.style.minHeight' 'if (cut > 1e9) { tl.style.minHeight'
 # N24 展開全部 / 只有一張時沒在自己框裡捲(紅在 needs_fit_one_card_scrolls)
-k apps/web/dist/ws.js "list.style.maxHeight = Math.max(80, Math.round(list.getBoundingClientRect().height - over)) + 'px'; return;" 'return;'
+k apps/web/dist/ws.js "list.style.maxHeight = Math.max(80, Math.round(list.getBoundingClientRect().height - over)) + 'px'; return back();" 'return back();'
 # N25 搜尋 / 分類畫面照樣把卡搬上去(看不見)(18992 #967 L1)(紅在 need_moved_without_slot)
 k apps/web/dist/ws.js '    if (!NT.slot) return false; // 18992' '    if (false) return false; // 18992'
 # N26 視窗變矮不重算(紅在 needs_fit_not_wired)
@@ -66,3 +66,9 @@ k apps/web/dist/ws.js "window.addEventListener('resize', () => needsFit(), { pas
 k apps/web/dist/ws.css '.needs .ncard[hidden],.needs>.more[hidden]{display:none}' ''
 # N28 只量到輸入框,沒算外面幾層的下 padding / 框線(整頁照樣超出、會捲)(紅在 needs_fit_tl_first)
 k apps/web/dist/ws.js 'let over = Math.ceil(box.getBoundingClientRect().bottom + tail + ' 'let over = Math.ceil(box.getBoundingClientRect().bottom + '
+# N29 量完不把對話區捲回去(放開高度時被夾掉;重畫 / 倒數時一直跳)(5b560 / Andy r4)(紅在 needs_fit_tl_jumps)
+k apps/web/dist/ws.js '    needMore(more, hid); back();' '    needMore(more, hid);'
+# N30 重畫時用新 #tl 被夾過的位置(往上捲過的人每次重畫被拉一下)(紅在 needs_fit_tl_clamped_top)
+k apps/web/dist/ws.js 'y0 = keep && Number.isFinite(keep.top) ? keep.top : tl ? tl.scrollTop : 0;' 'y0 = tl ? tl.scrollTop : 0;'
+# N31 倒數每一格去動對話區(r4 的墊高 / 捲到底)(紅在 nt_tick_moves_layout)
+k apps/web/dist/ws.js '    m.left -= dt; ntBar(m);' "    m.left -= dt; ntBar(m); ntPad(document.getElementById('tl'), 0);"

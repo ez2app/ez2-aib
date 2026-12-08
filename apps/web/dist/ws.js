@@ -7082,22 +7082,25 @@
     if (!more || S.needsOpen) return;
     const r = (Number(more.dataset.rest) || 0) + hid; more.hidden = !r; if (r) more.textContent = needMoreWord(r);
   }
-  function needsFit() {
+  function needsFit(keep) {
     if (typeof document === 'undefined' || !document.querySelector) return;
-    const tl = document.getElementById('tl'); if (tl) { tl.style.maxHeight = ''; tl.style.minHeight = ''; }
+    const tl = document.getElementById('tl'), y0 = keep && Number.isFinite(keep.top) ? keep.top : tl ? tl.scrollTop : 0; // 重畫時用重畫前量的(新的 #tl 先被夾過)
+    // 5b560 / Andy r4「對話區一直跳」:放開高度再量會把捲動夾掉;量完一律放回(貼底 ⇒ 到底,往上捲過 ⇒ 原位),每次重畫都不動
+    const back = () => { if (tl) tl.scrollTop = S.tlFree ? y0 : 1e9; };
+    if (tl) { tl.style.maxHeight = ''; tl.style.minHeight = ''; }
     const n = document.querySelector('.needs'), list = n && n.querySelector('.nlist'), box = n && n.closest('.box'), send = box && box.querySelector('.send'), more = n && n.querySelector('[data-needsmore]');
-    if (!list || !send) return;
+    if (!list || !send) return back();
     const cards = Array.from(list.children); for (const c of cards) c.hidden = false; list.style.maxHeight = ''; needMore(more, 0);
     // 量到整頁底:框下緣 + 外面每層的下 padding / 框線(5b560:單席窗原本就超出 6px 以上,頁面整個在捲)
     let tail = 0; for (let e = box; e && e !== document.documentElement && typeof getComputedStyle === 'function'; e = e.parentElement) { const c = getComputedStyle(e); tail += (parseFloat(c.marginBottom) || 0) + (e === box ? 0 : (parseFloat(c.paddingBottom) || 0) + (parseFloat(c.borderBottomWidth) || 0)); }
     let over = Math.ceil(box.getBoundingClientRect().bottom + tail + (window.scrollY || 0) - window.innerHeight);
-    if (over <= 0) return;
+    if (over <= 0) return back();
     if (tl && box.contains(tl)) { const h = tl.getBoundingClientRect().height, cut = Math.min(over, Math.max(0, h - NEED_TL_MIN)); if (cut > 0) { tl.style.minHeight = '0px'; tl.style.maxHeight = Math.round(h - cut) + 'px'; over -= cut; } }
-    if (over <= 0) return;
-    if (S.needsOpen || cards.length < 2) { list.style.maxHeight = Math.max(80, Math.round(list.getBoundingClientRect().height - over)) + 'px'; return; }
+    if (over <= 0) return back();
+    if (S.needsOpen || cards.length < 2) { list.style.maxHeight = Math.max(80, Math.round(list.getBoundingClientRect().height - over)) + 'px'; return back(); }
     if (more && more.hidden) { more.hidden = false; over += more.getBoundingClientRect().height + NEED_GAP; }
     let hid = 0; for (let i = cards.length - 1; i > 0 && over > 0; i--) { over -= cards[i].getBoundingClientRect().height + NEED_GAP; cards[i].hidden = true; hid++; }
-    needMore(more, hid);
+    needMore(more, hid); back();
   }
   function needsHtml() {
     const L = needCards(), P = S.pp || {};
@@ -12538,7 +12541,7 @@
     if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 換窗換了新的 #tl:剛才判到是滑鼠就直接掛上,第一格不再照原生跳(aeb5c N2)
     if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; } // 先放「回到最新」(它佔位),再捲:反過來會停在離底 29 px // 捲動節點留著又沒貼底:不寫回(寫了會打斷正在捲的平滑動畫) // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
     apRestore(el, apK); // S1b 2
-    needsFit(); // 量好再還原捲動(那一疊的捲動在 .nlist)
+    needsFit(keepScroll); // 量好再還原捲動(那一疊的捲動在 .nlist)
     queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07:等 data-sty 套上(MutationObserver 那一輪)再寫回;當下寫會逼瀏覽器先排一次還沒套樣式的矮頁面，整頁被夾掉約 40px(Chrome 158 實量):加夥伴視窗停在原地
     if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); } // 開頁播一輪(不能播就算了,下次回到前景再看時間)
     heatMount(); // 即時熱度:常駐節點放回位子
