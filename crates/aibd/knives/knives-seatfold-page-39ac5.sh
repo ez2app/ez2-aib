@@ -42,3 +42,5 @@ kf ws.js "(lgBgReady() ? String(h).replace(" "(true ? String(h).replace("
 kf ws.css "background-origin:content-box;background-clip:content-box}" "}"
 # F17 收起的卡把全文塞進預覽那一行(不截 120 字;aeb5c REVIEW-seatfold-cc6ac6aebb N1)
 kf ws.js ".trim().slice(0, 120))}</span>\`}<span class=\"msg-tm\">" ".trim())}</span>\`}<span class=\"msg-tm\">"
+# F18 收起的卡也畫複製與 ☆(合 main 後;收起的卡只該畫一行)
+kf ws.js "open ? \`\${copyBtn(ok, tx)}" "true ? \`\${copyBtn(ok, tx)}"
