@@ -28,3 +28,7 @@ kf ws.css '@media (prefers-reduced-motion:reduce){.lg.you[data-crown="auto"] .cr
 kf ws.js '<svg class="crn crk" viewBox' '<svg class="crn k" viewBox'
 # C11 輪播沒有動畫(只見國王)
 kf ws.css '.lg.you[data-crown="auto"] .crn.crq{animation:youCrQ 8s ease-in-out infinite}' ''
+# C12 閒置時國王冠的輪播沒停(aeb5c REVIEW-fold-crown N1)
+kf ws.css 'html.calm .lg.you[data-crown="auto"] .crn.crk{animation-play-state:paused!important}' ''
+# C13 閒置時女王冠的輪播沒停(aeb5c REVIEW-fold-crown N1)
+kf ws.css 'html.calm .lg.you[data-crown="auto"] .crn.crq{animation-play-state:paused!important}' ''
