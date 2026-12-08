@@ -1862,7 +1862,10 @@
   // 3e53b L(pv14):字框有 tabindex,鍵盤 Enter / 空白跟點一下一樣算看過;空白不捲頁、組字中不算(停上去 / 只是 Tab 到不算)
   function updKeyBrand(e) { const t = e && e.target; if (!e || (e.key !== 'Enter' && e.key !== ' ') || !(t && t.matches && t.matches('.brandt.hasnew')) || (typeof imeBusy === 'function' && imeBusy(e))) return false; if (e.key === ' ' && e.preventDefault) e.preventDefault(); updMarkSeen(); return true; }
   const updRow = (x) => `<div class="ul upd-${x.kind}"><i aria-hidden="true">${esc(updW(x.kind === 'yellow' ? 'tagY' : 'tagG'))}</i>${esc(updW(x.kind === 'yellow' ? 'kindY' : 'kindG'))} <b>${esc(x.latest)}</b></div>`;
-  const updCardHtml = (n) => `<div class="ucard"><div class="uvv"><span>${esc(n.current || '?')}</span><i aria-hidden="true">→</i><b>${esc(n.latest)}</b></div>${(n.list || []).length ? `<div class="ulist">${n.list.map(updRow).join('')}</div>` : ''}${n.date ? `<div class="udt">${esc(updW('pub'))} ${esc(n.date)}</div>` : ''}<button type="button" class="go" data-updopen="1">${esc(updW('go'))}</button></div>`;
+  // 5b560 12-08:燈卡裡保留原本左上滑過的第二行灰字「預覽 pv19-r4 · 安裝於 …」(本機候選 local_label / installed_at,只在 pv19 本機那幾顆有 verPre;main 沒有就不畫)
+  const updPre = (tag) => (typeof verPreHtml === 'function' ? verPreHtml(tag) : '');
+  const updPreSay = () => { const t = typeof verPre === 'function' ? verPre() : ''; return t ? ' · ' + t : ''; };
+  const updCardHtml = (n) => `<div class="ucard"><div class="uvv"><span>${esc(n.current || '?')}</span><i aria-hidden="true">→</i><b>${esc(n.latest)}</b></div>${updPre('div')}${(n.list || []).length ? `<div class="ulist">${n.list.map(updRow).join('')}</div>` : ''}${n.date ? `<div class="udt">${esc(updW('pub'))} ${esc(n.date)}</div>` : ''}<button type="button" class="go" data-updopen="1">${esc(updW('go'))}</button></div>`;
   function updOpen() {
     const n = updNew(); if (!n) return; updMarkSeen(); S.upd.dlg = { backup: true, cmp: null, cmpErr: false, busy: false, phase: '', err: '', own: undefined }; render(); updFocus();
     const D = S.upd.dlg;
@@ -1965,7 +1968,7 @@
     const say = v ? (VER_NOW[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_NOW['zh-TW']) + v : '';
     const on = S.brandText != null; // 重畫整頁時動畫停在同一格
     const n = typeof updNew === 'function' ? updNew() : null; // 有新版:光圈 + 標記,版本提示換成升級卡
-    if (n) return `<div class="brandt big hasnew upd-${n.kind}${updSeen(n) ? ' updseen' : ''}${updHold() ? ' hold' : ''}" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say : '') + ' · ' + updW(n.kind === 'yellow' ? 'hasPv' : 'has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true">${esc(updW(n.kind === 'yellow' ? 'tagY' : 'tagG'))}</i>${updCardHtml(n)}</div>`;
+    if (n) return `<div class="brandt big hasnew upd-${n.kind}${updSeen(n) ? ' updseen' : ''}${updHold() ? ' hold' : ''}" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say + updPreSay() : '') + ' · ' + updW(n.kind === 'yellow' ? 'hasPv' : 'has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true">${esc(updW(n.kind === 'yellow' ? 'tagY' : 'tagG'))}</i>${updCardHtml(n)}</div>`;
     return `<div class="brandt big${v ? ' hasver' : ''}" role="img"${v ? ' tabindex="0"' : ''} aria-label="${esc(uiW('brand') + (v ? ' · ' + say : ''))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span>${v ? `<span class="tip" role="tooltip">${esc(say)}</span>` : ''}</div>`;
   }
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
