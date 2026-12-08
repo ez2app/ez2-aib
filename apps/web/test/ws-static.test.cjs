@@ -7699,7 +7699,7 @@ const shortcutChecks = (async () => {
   // 哪一類進哪一疊(表):停住 / 要你做的下一步 ⇒ 上方;其他(倒數中、送了、過期、失敗、一般通知)⇒ 右下
   const t0 = ws.indexOf('  const ntStay = '), t1 = ws.indexOf('\n', t0), u0 = ws.indexOf('  const ntSortIn = '), u1 = ws.indexOf('\n', u0), v0 = ws.indexOf('  function ntToNeed() {'), v1 = ws.indexOf('\n  }\n', v0) + 4;
   const cx = vm.createContext({ NT_MAX: 3, setTimeout: () => {}, render: () => {}, clearInterval: () => {} });
-  vm.runInContext(ws.slice(t0, t1) + ws.slice(u0, u1) + 'const NT = { items: [], wait: [], need: [], seq: 0, timer: 0 };' + ws.slice(v0, v1) + 'this.NT = NT; this.ntToNeed = ntToNeed;', cx);
+  vm.runInContext(ws.slice(t0, t1) + ws.slice(u0, u1) + 'const NT = { items: [], wait: [], need: [], seq: 0, timer: 0, slot: true };' + ws.slice(v0, v1) + 'this.NT = NT; this.ntToNeed = ntToNeed;', cx);
   const CLASS = [['held', true], ['person', true], [undefined, false], ['busy', false], ['sent', false], ['stale', false], ['failed', false], ['plain', false]];
   for (const [res, up] of CLASS) {
     cx.NT.items.length = 0; cx.NT.need.length = 0; cx.NT.wait.length = 0;
@@ -7708,6 +7708,9 @@ const shortcutChecks = (async () => {
     ok(up ? cx.NT.need[0] === m && !cx.NT.items.length && m.nid > 0 : cx.NT.items[0] === m && !cx.NT.need.length, 'reason: need_class ' + res);
   }
   { cx.NT.items.length = 0; cx.NT.need.length = 0; const w = { title: 'w', q: 5 }; cx.NT.wait.push(w); cx.NT.items.push({ next: 'n', res: 'held', q: 1 }, { title: 'a', q: 2 }); cx.ntToNeed(); ok(cx.NT.items.length === 2 && cx.NT.items[1] === w && !cx.NT.wait.length, 'reason: need_refills_from_wait'); }
+  // 18992 #967 L1:這個畫面沒有那一疊(搜尋、分類)⇒ 不搬
+  { cx.NT.items.length = 0; cx.NT.need.length = 0; cx.NT.slot = false; const m = { next: 'n', res: 'held', q: 1 }; cx.NT.items.push(m); cx.ntToNeed(); ok(cx.NT.items[0] === m && !cx.NT.need.length, 'reason: need_moved_without_slot'); cx.NT.slot = true; }
+  ok(ws.includes("    needSweep(!S.q.trim() && S.mode !== 'cat');"), 'reason: need_sweep_not_wired');
   // 畫:每張標出是誰在等;最多 3 張 + 還有 N 則;點開全列
   const n0 = ws.indexOf('  const NEED_SHOW = '), n1 = ws.indexOf('\n', ws.indexOf('  const needOf = ')) + 1;
   const nb = vm.createContext({ S: {}, Date, Number, String, esc: (x) => String(x), ASK_WORD: { 'zh-TW': {} }, askLang: () => 'zh-TW', pendingAsks: () => [{ card: 'c1' }], askRow: (x) => '<div class="askr">@丙 問:要不要</div>',
@@ -7723,12 +7726,14 @@ const shortcutChecks = (async () => {
   ok((h.match(/class="ncard /g) || []).length === 3 && h.includes('data-needsmore="1"') && h.includes('還有 2 則'), 'reason: needs_cap_3 ' + (h.match(/class="ncard /g) || []).length);
   nb.S.needsOpen = true; h = nb.needsHtml(); ok((h.match(/class="ncard /g) || []).length === 5 && h.includes('收回'), 'reason: needs_open_all');
   nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; ok(nb.needsHtml() === '', 'reason: needs_empty_draws');
-  nb.NT.need.push({ nid: 8, seat: 'sd', res: 'person', next: 'x' }); nb.ntStayGone = () => true; ok(nb.needsHtml() === '' && !nb.NT.need.length, 'reason: needs_gone_kept');
+  nb.NT.need.push({ nid: 8, seat: 'sd', res: 'person', next: 'x' }); nb.ntStayGone = () => true; nb.needSweep(true); ok(nb.needsHtml() === '' && !nb.NT.need.length && nb.NT.slot === true, 'reason: needs_gone_kept');
+  { nb.NT.need.push({ nid: 10, seat: 'sd', res: 'held', next: 'z' }); nb.ntStayGone = () => true; const c0 = nb.needCards(); ok(c0.length === 1 && nb.NT.need.length === 1, 'reason: need_cards_change_state'); nb.NT.need.length = 0; nb.ntStayGone = () => false; }
   // 18992 #959 L1 疊上來:卡上 N = 停下那一刻的上限;上限改了 / 關掉 ⇒ 卡離開上方那一疊、回右下倒數
   { nb.ntStayGone = () => false; nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; nb.NT.need.push({ nid: 9, seat: 'sd', res: 'held', next: 'y', hn: 5 });
     ok(nb.needCards()[0].h.includes('held:@名sd:5'), 'reason: need_card_number_live');
     const back = []; nb.ntHeldOff = (m) => m.nid === 9; nb.ntBack = (m) => { back.push(m); nb.NT.need.splice(nb.NT.need.indexOf(m), 1); };
-    ok(nb.needCards().length === 0 && back.length === 1 && back[0].nid === 9, 'reason: need_held_not_back ' + back.length); nb.ntHeldOff = () => false; }
+    nb.needSweep(true); ok(nb.needCards().length === 0 && back.length === 1 && back[0].nid === 9, 'reason: need_held_not_back ' + back.length); nb.ntHeldOff = () => false;
+    nb.NT.need.push({ nid: 11, seat: 'sd', res: 'person', next: 'p' }); back.length = 0; nb.needSweep(false); ok(back.length === 1 && !nb.NT.need.length && nb.NT.slot === false, 'reason: need_no_slot_kept ' + back.length); }
   { const b0 = ws.indexOf('  function ntBack(m) {'), b1 = ws.indexOf('\n  }\n', b0) + 4, parked = [], ivs = [], tos = [];
     const bx = vm.createContext({ NT_MAX: 3, Date, ntPark: (m) => parked.push(m), ntTick: () => {}, ntPaint: () => {}, setInterval: (f) => { ivs.push(f); return 7; }, setTimeout: (f) => { tos.push(f); return 0; } });
     vm.runInContext(ws.slice(u0, u1) + 'const NT = { items: [], wait: [], need: [], timer: 0, last: 0 };' + ws.slice(b0, b1) + 'this.NT = NT; this.ntBack = ntBack;', bx);
@@ -7741,8 +7746,25 @@ const shortcutChecks = (async () => {
   // 版面:寬 70% 置中、窄視窗全寬、不自動消失(沒有動畫);右下那疊避開它的鈕
   const css = read('apps/web/dist/ws.css');
   ok(/\.needs\{width:70%;margin:6px auto 4px;/.test(css), 'reason: needs_not_70_centered');
-  ok(/\.needs\{[^}]*max-height:min\(26vh,240px\);overflow-y:auto/.test(css), 'reason: needs_pushes_input_away');
-  ok(/\.needs>\.more\{position:sticky;bottom:0;/.test(css), 'reason: needs_more_scrolled_away'); // 26vh 時第三張以後在疊裡捲,「還有 N 則」原本跟著捲到看不見 // 1440×900 實測:三張決定卡把輸入框擠到畫面外
+  ok(/\.needs \.nlist\{[^}]*overflow-y:auto/.test(css) && !/\.needs\{[^}]*overflow/.test(css), 'reason: needs_list_not_scroll_box');
+  ok(/\.needs>\.more\{/.test(css) && !/\.needs>\.more\{[^}]*position:(sticky|absolute|fixed)/.test(css), 'reason: needs_more_over_cards'); // 5b560 #967 ②:疊底一列,不壓在卡上
+  ok(css.includes('.needs .ncard[hidden],.needs>.more[hidden]{display:none}'), 'reason: needs_hidden_still_shown');
+  // 5b560 #967 ①:輸入框永遠在畫面內 —— needsFit 先縮對話區(最少 100),還不夠從後面收卡(留第一張),收掉的算進「還有 N 則」
+  { const f0 = ws.indexOf('  const needMoreWord = '), f1 = ws.indexOf('\n  }\n', ws.indexOf('  function needsFit() {')) + 4;
+    const fit = (o) => { const st = () => ({ maxHeight: '', minHeight: '' }), R = (h, b) => () => ({ height: h, bottom: b || 0 });
+      const cards = o.cards.map((h) => ({ hidden: false, getBoundingClientRect: R(h) })), more = { hidden: o.moreHidden !== false, dataset: { rest: String(o.rest || 0) }, textContent: '', getBoundingClientRect: R(30) };
+      const list = { children: cards, style: st(), getBoundingClientRect: R(o.cards.reduce((a, b) => a + b, 0)) }, send = {}, tl = { style: st(), getBoundingClientRect: R(o.tl) };
+      const box = { querySelector: (q) => (q === '.send' ? send : null), contains: (x) => x === tl, getBoundingClientRect: R(800, o.sendBottom), parentElement: { marginBottom: '0px', paddingBottom: '5px', borderBottomWidth: '3px', parentElement: null } }, n = { querySelector: (q) => (q === '.nlist' ? list : q === '[data-needsmore]' ? more : null), closest: () => box };
+      const c = vm.createContext({ S: { needsOpen: !!o.open }, Array, Math, Number, String, getComputedStyle: (e) => (e.getBoundingClientRect ? { marginBottom: '0px' } : e), window: { scrollY: 0, innerHeight: 900 }, document: { querySelector: (q) => (q === '.needs' ? n : null), getElementById: (id) => (id === 'tl' ? tl : null) } });
+      vm.runInContext(ws.slice(f0, f1) + 'this.needsFit = needsFit;', c); c.needsFit(); return { cards, more, list, tl }; };
+    let r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190] }); ok(!r.cards.some((x) => x.hidden) && r.tl.style.maxHeight === '' && r.more.hidden, 'reason: needs_fit_untouched');
+    r = fit({ sendBottom: 992, tl: 280, cards: [120, 190, 190] }); ok(r.tl.style.maxHeight === '180px' && r.tl.style.minHeight === '0px' && !r.cards.some((x) => x.hidden), 'reason: needs_fit_tl_first ' + r.tl.style.maxHeight);
+    r = fit({ sendBottom: 1292, tl: 280, cards: [120, 190, 190] }); ok(r.tl.style.maxHeight === '100px' && !r.cards[0].hidden && r.cards[1].hidden && r.cards[2].hidden && !r.more.hidden && r.more.textContent === '還有 2 則', 'reason: needs_fit_hide_from_end ' + r.cards.map((x) => x.hidden).join() + ' ' + r.more.textContent);
+    r = fit({ sendBottom: 1100, tl: 280, cards: [120, 190, 190], rest: 2, moreHidden: false }); ok(!r.cards[1].hidden && r.cards[2].hidden && r.more.textContent === '還有 3 則', 'reason: needs_fit_more_counts ' + r.more.textContent);
+    r = fit({ sendBottom: 1400, tl: 280, cards: [400] }); ok(!r.cards[0].hidden && r.list.style.maxHeight === '80px', 'reason: needs_fit_one_card_scrolls ' + r.list.style.maxHeight);
+    r = fit({ sendBottom: 1200, tl: 280, cards: [120, 190, 190], open: true }); ok(!r.cards.some((x) => x.hidden) && r.list.style.maxHeight === '372px', 'reason: needs_fit_open_scrolls ' + r.list.style.maxHeight); }
+  ok(ws.includes("tail += (parseFloat(c.marginBottom) || 0) + (e === box ? 0 : (parseFloat(c.paddingBottom) || 0) + (parseFloat(c.borderBottomWidth) || 0));"), 'reason: needs_fit_page_tail');
+  ok(ws.includes("    needsFit(); // 量好再還原捲動") && ws.includes("window.addEventListener('resize', () => needsFit(), { passive: true });"), 'reason: needs_fit_not_wired');
   ok(/@media \(max-width:700px\)\{\.needs\{width:100%\}\}/.test(css), 'reason: needs_narrow_not_full');
   ok(!/\.needs[^{]*\{[^}]*(animation|transition)/.test(css), 'reason: needs_animates');
   ok(ws.includes("'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]'"), 'reason: nt_avoid_needs');
