@@ -13,10 +13,13 @@
 //!   written at most [`FRESH_S`] ago; SHA-256 of aibd's own text equals `next_sha256` (the step
 //!   the page showed is the step sent, not a newer one); and the step does not ask a person for
 //!   something ([`needs_person`]): that one stays on the card for the person, never auto-sent.
-//! - **Sent** through [`crate::seat_send::system_send`] as a work order `派工:<next>` from the system
-//!   to that seat, its origin the seat itself (the seat-to-seat rule of its own mode), keyed by
-//!   `send_key = next:<seat_id>:<sha256>`: two tabs or two machines counting the same step send it
-//!   once; the second answers the first message (`again: true`).
+//! - **Sent** through [`crate::seat_send::next_send`] (aeb5c REVIEW-nextsend L1): from
+//!   `system:next` with its own marker ([`crate::seat_send::NEXT_MARKER`]: the seat's own step sent
+//!   back, not a person, not another seat, not the 自動推進's work order), never marked a work
+//!   order, the seat-to-seat rule of the seat's own mode; keyed by
+//!   `send_key = next:<seat_id>:<sha256>:<unix time the line was written>`: two tabs or two
+//!   machines counting the same card send it once (the second answers the first message,
+//!   `again: true`); the same words written again later are a new step (aeb5c N3).
 //! - Journals `seat.next_sent {seat_id, sha256, len, message_id, state, again, by}`: never the words.
 
 use crate::api::AppState;
@@ -95,16 +98,21 @@ pub enum Sent {
 }
 
 /// The send itself (the page's act, or the drive in-process): [`check`] on the board now, then
-/// [`crate::seat_send::system_send`] with `send_key = next:<seat_id>:<sha256>`.
+/// [`crate::seat_send::next_send`] with `send_key = next:<seat_id>:<sha256>:<written>`.
 pub async fn send(st: &AppState, seat_id: &str, next_sha256: &str, now_unix: i64) -> Sent {
     let line = crate::seat_now::board().get(seat_id);
     let next = match check(line.as_ref(), next_sha256, now_unix) {
         Ok(n) => n,
         Err(c) => return Sent::Refused(c),
     };
-    let text = format!("派工:{next}");
-    let key = format!("next:{seat_id}:{next_sha256}");
-    match crate::seat_send::system_send(st, seat_id, &text, &key, seat_id).await {
+    // aeb5c N3: the same words written again later are a new step (the time the seat wrote
+    // its line is in the key); two tabs counting the same card still send once
+    let written = line
+        .as_ref()
+        .and_then(|n| crate::revive::unix_of(&n.updated_at))
+        .unwrap_or(0);
+    let key = format!("next:{seat_id}:{next_sha256}:{written}");
+    match crate::seat_send::next_send(st, seat_id, &next, &key).await {
         Ok(s) => Sent::Done(s),
         Err(c) => Sent::Refused(c),
     }

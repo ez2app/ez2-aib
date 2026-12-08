@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# NQ1–NQ10 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
+# NQ1–NQ15 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
 # reads the line now and sends it once, never a changed, busy / decide, old or person step.
 # Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
@@ -37,8 +37,8 @@ un '        .chain(PERSON_EXTRA.iter())' \
    a_step_for_the_person_stays_on_the_card
 # NQ7 the key is the seat's only: a second step answers the first message
 e2 crates/aibd/src/seat_next_send.rs \
-   '    let key = format!("next:{seat_id}:{next_sha256}");' \
-   '    let key = format!("next:{seat_id}:{}", next_sha256.len());'
+   '    let key = format!("next:{seat_id}:{next_sha256}:{written}");' \
+   '    let key = format!("next:{seat_id}:{}:{written}", next_sha256.len());'
 # NQ8 a field more is taken
 e2 crates/aibd/src/seat_next_send.rs \
    '            .all(|k| matches!(k.as_str(), "type" | "seat_id" | "next_sha256"))' \
@@ -51,3 +51,27 @@ e2 crates/aibd/src/seat_input.rs \
 e2 crates/aibd/src/seat_now.rs \
    '            "type" | "item" | "done" | "total" | "state" | "track" | "why" | "idea" | "next"' \
    '            "type" | "item" | "done" | "total" | "state" | "track" | "why" | "idea"'
+# NQ11–NQ14 (aeb5c REVIEW-nextsend-a65e23253d M1 L1 N3)
+# NQ11 a user folder page (it holds the hash: {len, sha256}) sends
+e2 crates/aibd/src/seat_next_send.rs \
+   '    if crate::seat_input::held_as_user_page(&page).await {' \
+   '    if false && crate::seat_input::held_as_user_page(&page).await {'
+# NQ12 a pairing carried over an update sends
+cr() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail a_pairing_carried_over_an_update_sends_no_next_step \
+  -- cargo test -p aibd --locked --test seat_next_send a_pairing_carried_over_an_update_sends_no_next_step; }
+cr crates/aibd/src/seat_next_send.rs \
+   '    if page.carried {' \
+   '    if false && page.carried {'
+# NQ13 the seat's own step goes back in the 自動推進's voice (a work order, Lead)
+e2 crates/aibd/src/seat_send.rs \
+   '    voice_send(st, Voice::Next, seat_id, text, send_key, seat_id).await' \
+   '    voice_send(st, Voice::Drive, seat_id, text, send_key, seat_id).await'
+# NQ14 the same words written again later answer the first message (never sent again)
+e2 crates/aibd/src/seat_next_send.rs \
+   '    let key = format!("next:{seat_id}:{next_sha256}:{written}");' \
+   '    let key = format!("next:{seat_id}:{next_sha256}:{}", written * 0);'
+# NQ15 (39ac5 12-08) the board does not say a step is the person's (the page counts down for nothing)
+e2 crates/aibd/src/seat_now.rs \
+   '        now["next_person"] = json!(crate::seat_next_send::needs_person(t));' \
+   '        now["next_person"] = json!(crate::seat_next_send::needs_person(t) && false);'
