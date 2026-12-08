@@ -30,6 +30,7 @@ use std::thread::JoinHandle;
 pub use alive::{AliveDown, AliveRow, ALIVE_MIN_AFTER_S};
 pub use brain_notes::{BrainNote, NotesOf, NOTES_LIST_MAX};
 pub use idem::{IdemClaim, IN_PROGRESS};
+pub use messages::writes_done as message_writes_done;
 pub use messages::{
     Inserted, MessageDb, MessageFact, MessageRow, UnreadRow, Updated, BODY_KEEP_DAYS, IMPORTED_MAX,
     MESSAGES_FILE, MESSAGES_SCHEMA, PAGE_MAX, PERSON_WORDS,
