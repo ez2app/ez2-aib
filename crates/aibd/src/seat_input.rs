@@ -73,6 +73,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::update_check::KIND,
     crate::update_check::COMPARE,
     crate::update_check::SEEN,
+    crate::update_check::CHANNEL,
+    crate::update_check::CHANNEL_SET,
     crate::test_host_web::LIST,
     crate::managed_host_web::LIST,
     crate::managed_host_web::PARTNER_PUBLIC,
@@ -1485,6 +1487,33 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::update_check::seen_act(body).await;
+        }
+        // DECISION-update-lights-5b560-1208 A: which versions light the mark (auto / stable /
+        // preview); read and set from the built-in page in this pairing only
+        Some(crate::update_check::CHANNEL) => {
+            let channel_from_user_page = held_as_user_page(&page).await;
+            if channel_from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the update channel is the built-in page's in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::update_check::channel_act(crate::update_check::CHANNEL, body, by).await;
+        }
+        Some(crate::update_check::CHANNEL_SET) => {
+            let channel_set_from_user_page = held_as_user_page(&page).await;
+            if channel_set_from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the update channel is set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::update_check::channel_act(crate::update_check::CHANNEL_SET, body, by)
+                .await;
         }
         // S6 (DESIGN-s6-handofflatest-08de5-1123): the newest handoff and memory pack of a seat
         // code, names and times only; the built-in page (a carried pairing too: it only reads)
