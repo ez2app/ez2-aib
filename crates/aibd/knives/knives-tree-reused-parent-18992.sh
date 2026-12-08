@@ -9,10 +9,10 @@ set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 rp() { python3 -I scripts/knife.py crates/aibd/src/platform/tree.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --test tree "$3"; }
-# RP1 a reused recorded pid still counts as the parent (only the age check left)
+# RP1 a recorded pid now held by another process (same second, other unique id) still counts as the parent
 rp '                        let parent_ours = running(sys, ppid, pstart) && self.unique_ok(ppid);' \
    '                        let parent_ours = (running(sys, ppid, pstart) && self.unique_ok(ppid)) || true; // knife' \
-   a_child_of_a_reused_recorded_pid_is_never_adopted_nor_signalled
+   a_child_of_a_recorded_pid_with_another_unique_id_is_not_adopted
 # RP2 a recorded parent still running is not taken as the parent
 rp '                        let parent_ours = running(sys, ppid, pstart) && self.unique_ok(ppid);' \
    '                        let parent_ours = running(sys, ppid, pstart) && self.unique_ok(ppid) && false; // knife' \

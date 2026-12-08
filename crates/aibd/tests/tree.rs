@@ -771,6 +771,41 @@ fn a_child_of_a_reused_recorded_pid_is_never_adopted_nor_signalled() {
     assert!(ended.is_none(), "reason: bystander ended {ended:?}");
 }
 
+/// The parent check where releasing cannot decide (afb95 REVIEW-pr945 N1):
+/// the recorded parent pid is held by a process with the same start second
+/// but another unique id. Its start time matches, so the record is not
+/// released; only the unique id says it is someone else, and its child must
+/// not be adopted. The lineage is a fake whose unique id for this test
+/// process changes between two scans. Knife RP1 (`|| true` on the parent
+/// check) turns this red.
+#[test]
+fn a_child_of_a_recorded_pid_with_another_unique_id_is_not_adopted() {
+    use aib_sys::fake::FakeProcessInfo;
+    let me = std::process::id();
+    let start = TreeHandle::start_time_for_test(me).expect("this test process is in the table");
+    let f = Arc::new(FakeProcessInfo::new());
+    f.add(me, 1, 1000, 1, start);
+    let l = Arc::new(Lineage::from_selfcheck(f.clone(), Ok(())));
+    let mut h = spawn_tree(&SpawnSpec {
+        lineage: Some(l),
+        inject: None,
+        ..spec_watch("complete", "s-other-unique", false)
+    })
+    .unwrap();
+    let _ = lines(&mut h);
+    h.wait_root(Duration::from_secs(10)).unwrap();
+    h.record_for_test(me, start);
+    h.scan().unwrap(); // the lineage pass reads this process's unique id: 1000
+    f.add(me, 1, 2000, 1, start); // same pid, same second, another process
+    let mut bystander = Command::new("sleep").arg("30").spawn().unwrap();
+    let bpid = bystander.id();
+    h.scan().unwrap();
+    let known = h.known();
+    bystander.kill().unwrap();
+    bystander.wait().unwrap();
+    assert!(!known.contains(&bpid), "reason: adopted {bpid}: {known:?}");
+}
+
 /// M1 (afb95 REVIEW-pr945): the other way round. A record that died keeps
 /// its pid as a key; a process of the session that later gets that pid was
 /// skipped by every layer (`known` already had the key) and, recorded with
