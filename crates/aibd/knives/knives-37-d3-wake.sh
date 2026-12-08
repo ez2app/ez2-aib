@@ -88,8 +88,8 @@ dw crates/aibd/src/mail_nudge.rs \
    the_plan_looks_again_when_something_is_not_due_yet \
    '--lib mail_nudge::tests::the_plan_looks_again_when_something_is_not_due_yet'
 # DW15 the system's work order is not marked one (5d33a N2)
-ss '        (crate::urgent::DISPATCH, json!(true)),' \
-   '        (crate::urgent::DISPATCH, json!(false)), // knife' \
+ss '    if voice.dispatch() {' \
+   '    if voice.dispatch() && false { // knife' \
    a_system_work_order_waits_to_be_written_and_reads_as_the_drives
 # DW16 the system's work order keeps no send_key (a restart sends it twice)
 ss '    row.idem_key = Some(send_key.to_owned());' \
