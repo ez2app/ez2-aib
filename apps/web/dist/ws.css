@@ -1455,6 +1455,7 @@ label.rvr{cursor:pointer}
 .cthist .empty{color:var(--dim);font-size:12.5px;padding:10px 12px}
 .atimg[data-attedit]{cursor:pointer}
 .atimg[data-attedit]:hover{outline:2px solid var(--gold)}
+.atc .atedit{border:0;background:none;color:var(--gold);cursor:pointer;padding:0 2px;font-size:13px;line-height:1}
 .annfoot{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 12px 2px;border-top:1px solid var(--line2)}
 .annnote{flex:1 1 220px;min-width:0;font-size:12.5px}
 .annfmts{display:flex;gap:6px;align-items:center}
