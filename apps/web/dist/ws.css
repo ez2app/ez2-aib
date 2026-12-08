@@ -1202,7 +1202,7 @@ label.rvr{cursor:pointer}
 /* 等你決定:對話裡的按鈕列(519d0 ORDER-autodrive 清單 1) */
 .askbar{margin:6px 0 4px;display:flex;flex-direction:column;gap:6px}
 /* 要人按的那一疊(SPEC-notice-placement-5b560-1208):輸入框正上方,寬 70% 置中、窄視窗全寬;不自動消失、沒有滑入動畫 */
-.needs{width:70%;margin:6px auto 4px;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;max-height:min(42vh,420px);overflow-y:auto;overscroll-behavior:contain} /* 三張大卡也不把輸入框擠出畫面:超過就在疊裡捲 */
+.needs{width:70%;margin:6px auto 4px;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;max-height:min(26vh,240px);overflow-y:auto;overscroll-behavior:contain} /* 三張大卡也不把輸入框擠出畫面:超過就在疊裡捲(1440×900 真 Chrome 實量共同對話:42vh 時輸入框頂在 968、28vh 底在 911 都出畫面;26vh 底在 893) */
 .needs .ncard{border:1px solid var(--gold2);border-left:4px solid var(--gold);border-radius:10px;background:var(--panel);padding:8px 10px;min-width:0}
 .needs .ncard.nask{border:0;padding:0;background:transparent}.needs .ncard.nask .askbar{margin:0}
 .needs .ncard .dcd,.needs .ncard .rdcard{margin:0;border:0;padding:0;background:transparent}

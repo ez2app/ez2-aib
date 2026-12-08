@@ -7741,7 +7741,7 @@ const shortcutChecks = (async () => {
   // 版面:寬 70% 置中、窄視窗全寬、不自動消失(沒有動畫);右下那疊避開它的鈕
   const css = read('apps/web/dist/ws.css');
   ok(/\.needs\{width:70%;margin:6px auto 4px;/.test(css), 'reason: needs_not_70_centered');
-  ok(/\.needs\{[^}]*max-height:min\(42vh,420px\);overflow-y:auto/.test(css), 'reason: needs_pushes_input_away'); // 1440×900 實測:三張決定卡把輸入框擠到畫面外
+  ok(/\.needs\{[^}]*max-height:min\(26vh,240px\);overflow-y:auto/.test(css), 'reason: needs_pushes_input_away'); // 1440×900 實測:三張決定卡把輸入框擠到畫面外
   ok(/@media \(max-width:700px\)\{\.needs\{width:100%\}\}/.test(css), 'reason: needs_narrow_not_full');
   ok(!/\.needs[^{]*\{[^}]*(animation|transition)/.test(css), 'reason: needs_animates');
   ok(ws.includes("'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]'"), 'reason: nt_avoid_needs');

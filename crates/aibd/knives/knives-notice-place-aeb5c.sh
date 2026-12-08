@@ -37,7 +37,7 @@ k apps/web/dist/ws.css '.needs{width:70%;margin:6px auto 4px;display:flex;' '.ne
 # N14 右下那一疊蓋得到上方那一疊的鈕(紅在 nt_avoid_needs)
 k apps/web/dist/ws.js "'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]'" "'.rcol .ec.l1, .rcol .dqbox, .askbar button, [data-send]'"
 # N15 那一疊沒有高度上限(三張大卡把輸入框擠出畫面)(紅在 needs_pushes_input_away)
-k apps/web/dist/ws.css 'max-height:min(42vh,420px);overflow-y:auto;' ''
+k apps/web/dist/ws.css 'max-height:min(26vh,240px);overflow-y:auto;' ''
 # N16 那一疊會捲卻沒登記,重畫後捲回頂(紅在 sc_css_not_listed)
 k apps/web/dist/ws.js "'.fpcbox', '.needs', '.updlg'," "'.fpcbox', '.updlg',"
 # N17 上方那一疊裡到上限的卡,上限改了 / 關掉也不回倒數(18992 #959 L1 疊上來)(紅在 need_held_not_back)
