@@ -2328,6 +2328,8 @@ label.rvr{cursor:pointer}
 /* 版本號提示:品牌字外觀不變,只在滑到 / 鍵盤停住時浮出 */
 .brandt.hasver{position:relative}
 .brandt .tip{display:none;font-weight:400;top:calc(100% + 8px)}
+/* 換了新版、頁還是舊的:AIB 旁一顆金色「↻ 重新載入」(aeb5c 12-09) */
+.brel{margin-left:10px;flex:none;align-self:center;white-space:nowrap;font-size:13px;padding:5px 12px;box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 35%,transparent)}
 .brandt.hasver:hover .tip,.brandt.hasver:focus-visible .tip{display:block}
 
 /* 左上大字 AIB 與打字展開(Andy 11-30)。高度跟原本品牌字一樣;展開那一層蓋在上面往右長,不推右邊的計數 */
