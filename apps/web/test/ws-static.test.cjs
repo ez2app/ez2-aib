@@ -7075,6 +7075,7 @@ const shortcutChecks = (async () => {
     ok(K({ deltaY: -50, wheelDeltaY: 100 }) === '', 'reason: sm_kind_wd_not_120_native ' + K({ deltaY: -50, wheelDeltaY: 100 }));
     ok(K({ deltaMode: 1, deltaY: -3, wheelDeltaY: undefined }) === 'mouse', 'reason: sm_kind_line_without_wd');
     ok(K({ deltaMode: 2, deltaY: -1, wheelDeltaY: 120 }) === '', 'reason: sm_kind_page_mode_native ' + K({ deltaMode: 2, deltaY: -1, wheelDeltaY: 120 })); // aeb5c N1:頁模式一格是一頁,不能當 deltaY 個像素補間
+    ok(K({ deltaMode: 2, deltaY: -20, wheelDeltaY: 120 }) === '', 'reason: sm_kind_page_mode_big_native ' + K({ deltaMode: 2, deltaY: -20, wheelDeltaY: 120 })); // 頁模式量大:16 px 門檻擋不到,要靠 deltaMode(S35;aa2b2c07be 之後上一行碰不到這道)
     ok(K({ deltaMode: 2, deltaY: -1, wheelDeltaY: 0 }) === '' && K({ ctrlKey: true }) === '' && K({ deltaX: -300 }) === '', 'reason: sm_kind_native_cases'); }
   // aeb5c L2:連滾兩格只有一條 rAF 鏈(兩條會跑兩倍快)
   { box.raf = []; box.now = 1000; box.tlWheelSmooth.on = false; box.tlWheelWatch.padAt = -1e9; let top = 500; const t = { clientHeight: 100, scrollHeight: 2000, contains: () => true, get scrollTop() { return top; }, set scrollTop(v) { top = Math.max(0, Math.min(1900, Math.round(v))); } };
