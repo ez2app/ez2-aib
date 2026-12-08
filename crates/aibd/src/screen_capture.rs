@@ -148,15 +148,15 @@ static OPEN_GATE: Gate = Gate::new();
 /// (the system; a fake in tests). `Ok(true)`: already allowed.
 pub fn open_settings(
     gate: &Gate,
-    here: bool,
+    on_mac: bool,
     ask: impl FnOnce() -> Result<bool, ()>,
 ) -> Result<bool, &'static str> {
-    if !here {
+    if !on_mac {
         return Err("not_supported");
     }
-    let busy = gate.admit(Instant::now())?;
+    let held = gate.admit(Instant::now())?;
     let got = ask();
-    drop(busy);
+    drop(held);
     got.map_err(|()| "open_failed")
 }
 
@@ -164,7 +164,7 @@ pub fn open_settings(
 pub async fn permission_open_act(_st: AppState, body: Value) -> Response {
     let only = body
         .as_object()
-        .is_some_and(|o| o.keys().all(|k| k == "type"));
+        .is_some_and(|o| o.keys().all(|k| k.as_str() == "type"));
     if !only {
         return refuse(
             StatusCode::BAD_REQUEST,
