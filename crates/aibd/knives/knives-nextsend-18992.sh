@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# NQ1–NQ15 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
+# NQ1–NQ23 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
 # reads the line now and sends it once, never a changed, busy / decide, old or person step.
 # Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
@@ -11,6 +11,9 @@ un() { python3 -I scripts/knife.py crates/aibd/src/seat_next_send.rs "$1" "$2" \
 e2() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_person_one \
   -- cargo test -p aibd --locked --test seat_next_send the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_person_one; }
+e3() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail five_steps_in_a_row_then_the_card_waits_for_a_person \
+  -- cargo test -p aibd --locked --test seat_next_send five_steps_in_a_row_then_the_card_waits_for_a_person; }
 # NQ1 the hash is not compared (a newer step than the one shown is sent)
 un '    if crate::seat_now::sha(next) != next_sha256 {' \
    '    if crate::seat_now::sha(next) != next_sha256 && false {' \
@@ -75,3 +78,42 @@ e2 crates/aibd/src/seat_next_send.rs \
 e2 crates/aibd/src/seat_now.rs \
    '        now["next_person"] = json!(crate::seat_next_send::needs_person(t));' \
    '        now["next_person"] = json!(crate::seat_next_send::needs_person(t) && false);'
+# NQ16 (aeb5c REVIEW-pr947 L1, its K3): a step queued during a turn is redelivered in its own voice
+rq() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail a_step_sent_during_a_turn_is_written_after_it_in_its_own_voice \
+  -- cargo test -p aibd --locked --test seat_next_send a_step_sent_during_a_turn_is_written_after_it_in_its_own_voice; }
+# NQ16 the queued step is written in the 自動推進's voice
+rq crates/aibd/src/seat_send.rs \
+   '            next_line(&text)' \
+   '            system_line(&text)'
+# (aeb5c K4, `|| by_next` taken out of redeliver's judge, is not a knife here: for a safe / work seat
+#  the seat-letter rule with no sender mode answers the same as the origin seat's rule; they differ only
+#  for a dgrs seat with the machine's dgrs switch on — a test of its own process, not in this file)
+# NQ17 (afb95 REVIEW-pr947 L1) a seat token reaches seat_next_send (the boundary the integration test asserts)
+e2 crates/aibd/src/seat_input.rs \
+   "            // N-now: by \`type\` (b4297 05:24 split); anything else stays seat_send's answer" \
+   "            if body.get(\"type\").and_then(Value::as_str) == Some(crate::seat_next_send::KIND) { let s = |k: &str| body.get(k).and_then(Value::as_str).unwrap_or(\"\").to_owned(); let _ = crate::seat_next_send::send(&st, &s(\"seat_id\"), &s(\"next_sha256\"), i64::MAX).await; return Json(serde_json::json!({\"sent\": true})).into_response(); }"
+# NQ18 (L2) no limit: the 6th in a row is sent
+e3 crates/aibd/src/seat_next_send.rs \
+   '    if auto_held(seat_id) {' \
+   '    if auto_held(seat_id) && false {'
+# NQ19 (L2) a person typing does not reset the row
+e3 crates/aibd/src/seat_send.rs \
+   '    crate::seat_next_send::person_spoke(seat);' \
+   '    crate::seat_next_send::person_spoke("");'
+# NQ20 (L2) the same step answered again (a second tab) counts as one more
+e3 crates/aibd/src/seat_next_send.rs \
+   '            if !s.again {' \
+   '            if !s.again || true {'
+# NQ21 (L2) the board does not say the card is held (the page counts down for nothing)
+e3 crates/aibd/src/seat_now.rs \
+   '        now["next_auto_held"] = json!(crate::seat_next_send::auto_held(seat_id));' \
+   '        now["next_auto_held"] = json!(crate::seat_next_send::auto_held(seat_id) && false);'
+# NQ22 (L2) one more than 5 in a row
+un '        self.runs(seat) >= AUTO_LIMIT' \
+   '        self.runs(seat) > AUTO_LIMIT' \
+   five_in_a_row_then_held_until_a_person_types
+# NQ23 (L2) a held seat refuses a second tab of a step already sent (it should answer it again)
+e3 crates/aibd/src/seat_next_send.rs \
+   '            Some(s) => Sent::Done(s),' \
+   '            Some(_) => Sent::Refused("next_auto_limit"),'

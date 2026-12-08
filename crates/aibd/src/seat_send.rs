@@ -456,9 +456,11 @@ fn pace() -> std::sync::MutexGuard<'static, Pace> {
     PACE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A person typed to `seat` ([`crate::seat_input`]): its pairs start counting again.
+/// A person typed to `seat` ([`crate::seat_input`]): its pairs start counting again, and so do
+/// its own steps sent back to it ([`crate::seat_next_send::AutoRuns`], afb95 REVIEW-pr947 L2).
 pub fn person_spoke(seat: &str) {
     pace().person_spoke(seat);
+    crate::seat_next_send::person_spoke(seat);
 }
 
 fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
@@ -869,6 +871,32 @@ pub async fn next_send(
     voice_send(st, Voice::Next, seat_id, text, send_key, seat_id).await
 }
 
+/// The message `send_key` already sent in `voice`, answered again (`again: true`, nothing written).
+async fn sent_before(st: &AppState, voice: Voice, send_key: &str) -> Option<SystemSent> {
+    let (db, k) = (st.messages.clone(), send_key.to_owned());
+    let from = voice.from();
+    let Ok(Ok(Some(r))) = tokio::task::spawn_blocking(move || db.by_idem(from, &k)).await else {
+        return None;
+    };
+    let state = r
+        .item
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    Some(SystemSent {
+        message_id: r.message_id,
+        state,
+        again: true,
+    })
+}
+
+/// The seat's own step `send_key` already sent, answered again (a second tab counting the same
+/// card after the seat is held at [`crate::seat_next_send::AUTO_LIMIT`]).
+pub async fn next_sent_before(st: &AppState, send_key: &str) -> Option<SystemSent> {
+    sent_before(st, Voice::Next, send_key).await
+}
+
 async fn voice_send(
     st: &AppState,
     voice: Voice,
@@ -883,20 +911,8 @@ async fn voice_send(
     {
         return Err("send_key");
     }
-    let (db, k) = (st.messages.clone(), send_key.to_owned());
-    let from = voice.from();
-    if let Ok(Ok(Some(r))) = tokio::task::spawn_blocking(move || db.by_idem(from, &k)).await {
-        let state = r
-            .item
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        return Ok(SystemSent {
-            message_id: r.message_id,
-            state,
-            again: true,
-        });
+    if let Some(s) = sent_before(st, voice, send_key).await {
+        return Ok(s);
     }
     let store = st.store.clone();
     let Ok(Ok(metas)) = tokio::task::spawn_blocking(move || store.seat_metas()).await else {
