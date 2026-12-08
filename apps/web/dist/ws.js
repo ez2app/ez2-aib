@@ -8839,6 +8839,7 @@
     if (e.status === 0 || e.status >= 500) return { why: FP_REF_W.unsure[fpLangAt()], again: false, known: false, unsure: true };
     const i = fpLangAt(), k = codes.find((c) => Object.prototype.hasOwnProperty.call(FP_REF, c));
     if (k) return { why: FP_REF[k][i], again: FP_REF_AGAIN.includes(k), known: true };
+    if (codes.includes('restart_refused')) return { why: restartWhyOf(e), again: false, known: false }; // 原因在 message(5b560 12-08)
     const raw = codes.find((c) => c !== 'invalid_request') || codes[0];
     return raw ? { why: FP_REF_W.other[i] + '(' + raw + ')', again: true, known: false } : null;
   }
@@ -9046,6 +9047,10 @@
   };
   // 08de5 8dd67724f9:agy_plugins 的 message 帶「own: 名字, 名字;」(aibd 已白名單);頁面再驗一次、最多 8 個;重開回應沒有 message ⇒ 只有白話
   function agyPlugNames(m) { const x = typeof m === 'string' ? /own: ([^;]{1,600});/.exec(m) : null; return x ? x[1].split(', ').filter((n) => /^[A-Za-z0-9._-]{1,64}$/.test(n)).slice(0, 8) : []; }
+  // 再啟動被擋(aibd restart_refused)的原因在 message:換人話,表外的照 openWhy。按鈕的錯誤句和驗指紋後被拒的卡用同一張
+  // (5b560 12-08:Andy 重開 dgrs 席,指紋過了才被拒,卡上只寫「AIB 拒絕了這個動作(restart_refused)」)
+  const RESTART_WHY = { folder_refused: '原本的資料夾不在了,或裡面有自己的 Claude 專案設定', persona_missing: '這一席的人格卡已經不在名單上', persona_text_unreadable: '這一席的人格卡讀不到', no_conversation_id: '找不到上一段對話的編號', provider_cannot_resume: '這個品牌不能接回上一段對話', no_mode: '這一席沒有記下模式', start_failed: '開不起來(AIB 沒說原因)', codex_folder_settings: '資料夾裡有 Codex 自己的專案設定(.codex),Codex 席不在這種資料夾開', codex_mcp_unlisted: '讀不到這台 Codex 的工具伺服器清單,先不開', codex_mcp_unnamed: '這台 Codex 有一個工具伺服器的名字關不掉,先不開', codex_mcp_aibd_taken: '這台 Codex 已有一個叫 aibd 的工具伺服器,跟這一席自己的撞名', stop_unconfirmed: '上一段還沒確認停乾淨', dgrs_input_off: '這台還沒開「能改程式」的開關,這一席再啟動不了' };
+  function restartWhyOf(e) { const r = String((e && ((e.body && e.body.message) || e.message)) || '').trim(); return Object.prototype.hasOwnProperty.call(RESTART_WHY, r) ? RESTART_WHY[r] : r ? openWhy(r) : '接回條件不合'; }
   function openWhy(w, msg) { const r = typeof w === 'string' ? w.trim() : ''; if (r === 'agy_plugins') { const N = agyPlugNames(msg); if (N.length) return '這台的 Antigravity 會載入你自己的外掛:' + N.join('、') + ';到 Antigravity 的設定頁關掉這些外掛'; } if (r && Object.prototype.hasOwnProperty.call(OPEN_WHY, r)) return OPEN_WHY[r]; return /^[a-z0-9_]{1,48}$/.test(r) ? '開不起來(' + r + ')' : '開不起來'; }
   const RESET_PAGE = { claude: ['claude.ai', '/settings/usage'], codex: ['chatgpt.com', '/codex/settings/usage'], copilot: ['github.com', '/settings/copilot'], grok: ['grok.com', '/dashboard/billing'] }; // ebab8 05:14:四個網址 Andy 各點過「正確,繼續」
   const RESET_HOST = { claude: 'claude.ai', codex: 'chatgpt.com', copilot: 'github.com', grok: 'grok.com' };
@@ -13095,7 +13100,7 @@
       }
       catch (er) {
         // a9136 00:00:拒絕的 JSON 是 {code, message, request_id};restart_refused 的原因在 message(8 個 snake_case 字)⇒ 換人話,認不得的照原字
-        const restartWhy = (e) => { const r = String((e && ((e.body && e.body.message) || e.message)) || '').trim(); const W = { folder_refused: '原本的資料夾不在了,或裡面有自己的 Claude 專案設定', persona_missing: '這一席的人格卡已經不在名單上', persona_text_unreadable: '這一席的人格卡讀不到', no_conversation_id: '找不到上一段對話的編號', provider_cannot_resume: '這個品牌不能接回上一段對話', no_mode: '這一席沒有記下模式', start_failed: '開不起來(AIB 沒說原因)', codex_folder_settings: '資料夾裡有 Codex 自己的專案設定(.codex),Codex 席不在這種資料夾開', codex_mcp_unlisted: '讀不到這台 Codex 的工具伺服器清單,先不開', codex_mcp_unnamed: '這台 Codex 有一個工具伺服器的名字關不掉,先不開', codex_mcp_aibd_taken: '這台 Codex 已有一個叫 aibd 的工具伺服器,跟這一席自己的撞名', stop_unconfirmed: '上一段還沒確認停乾淨', dgrs_input_off: RS.dgrs_needs_switch }; return Object.prototype.hasOwnProperty.call(W, r) ? W[r] : r ? openWhy(r) : '接回條件不合'; };
+        const restartWhy = restartWhyOf; // 表在 openWhy 旁(驗指紋後被拒也要用)
         // a9136 532b54da 的回應碼
         const c = er && er.code, RS = { seat_not_found: '找不到這一席', seat_running: '這一席已經在跑了(或剛按過一次)', seat_archived: '這一席已封存,不能再啟動', restart_built_in_page_only: '用戶資料夾有自己的頁時不能再啟動席', dgrs_needs_switch: '這台還沒開「能改程式」的開關,這一席再啟動不了', dgrs_input_off: '這台還沒開「能改程式」的開關,這一席再啟動不了' };
         say(er && er.status === 400 && (c === 'unknown_act_type' || c === 'invalid_request') ? '這版 AIB 還不能從頁面再啟動這一席,等新版' : c === 'restart_refused' ? '再啟動被擋:' + restartWhy(er) : RS[c] || errText(er), 'err');

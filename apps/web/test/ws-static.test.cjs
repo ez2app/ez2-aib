@@ -969,6 +969,17 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(ws.includes("rf = !(e && e.pageMsg) && !FP_NO[rs] && typeof fpRefused === 'function' ? fpRefused(e) : null;") && ws.includes("card.tail = rf.known ? FP_REF_W.none[i] + (rf.again ? FP_REF_W.again[i] : FP_REF_W.no[i]) : '';") && ws.includes("card.head = rf.known ? '' : FP_REF_HEAD[rf.unsure ? 'unsure' : 'denied'][i];") && ws.includes("(rf ? rf.why : rs === 'owner_check_not_approved' ? '沒按到' : '沒有完成')"), 'reason: fp_card_not_told_why');
   ok(ws.includes('${o.ref ? `<div class="fph"><b>${esc(o.why)}</b></div>${o.tail ? `<div class="fph">${esc(o.tail)}</div>` : \'\'}` :') && (ws.match(/o\.st === 'no' \? o\.head \|\| '沒有執行:'/g) || []).length === 2 && ['none', 'again', 'no'].every((k) => X.FP_REF_W[k].length === 4), 'reason: fp_card_says_press_again');
   ok(ws.includes('if (rf && rf.known) return rf.why; } // 本人確認卡與這條紅字同一句'), 'reason: add_error_not_same_words');
+  // 5b560 12-08:Andy 重開 dgrs 席,指紋過了才 409 restart_refused,卡上只有代碼 ⇒ 卡上寫 message 裡的原因(和按鈕那句同一張表)
+  {
+    const r0 = ws.indexOf('  const RESTART_WHY = {'), r1 = ws.indexOf('\n', ws.indexOf('  function restartWhyOf(e) {')) + 1;
+    const sb = { askLang: () => 'zh-TW', openWhy: (w) => '開不起來(' + w + ')' }; vm.createContext(sb);
+    vm.runInContext(ws.slice(a, b) + '\n' + ws.slice(r0, r1) + '\nthis.X = { fpRefused, restartWhyOf };', sb);
+    const R = sb.X, rr = (m) => R.fpRefused(err({ status: 409, code: 'restart_refused', reason: undefined, body: { code: 'restart_refused', message: m } }));
+    ok(rr('folder_refused').why === '原本的資料夾不在了,或裡面有自己的 Claude 專案設定' && !rr('folder_refused').known, 'reason: restart_refused_why_not_on_card ' + JSON.stringify(rr('folder_refused')));
+    ok(rr('dgrs_input_off').why.includes('能改程式') && rr('brand_new_why').why === '開不起來(brand_new_why)', 'reason: restart_refused_words');
+    ok(R.fpRefused(err({ reason: 'brand_new_code' })).why === 'AIB 拒絕了這個動作(brand_new_code)', 'reason: other_codes_changed');
+    ok(ws.includes('        const restartWhy = restartWhyOf;'), 'reason: button_not_same_table');
+  }
 }
 
 // 3e53b M1 / ebab8 11-29 10:30:host 席是高危險;不認得的模式照最高寫,不退成 safe;每個後端認得的模式頁面都有名字與危險程度
@@ -5448,7 +5459,7 @@ lateChecks.push((async () => {
   { const m = "agy would load 3 plugin(s) of the user's own: aib-auto-distill, aib.menu_pick, bad<b>; turn them off for agy first (agy plugin disable <name>) (agy_plugins)";
     ok(box.f('agy_plugins', m) === '這台的 Antigravity 會載入你自己的外掛:aib-auto-distill、aib.menu_pick;到 Antigravity 的設定頁關掉這些外掛' && box.f('agy_plugins') === box.T.agy_plugins && box.f('agy_plugins', 'no list here (agy_plugins)') === box.T.agy_plugins && box.f('agy_hooks', m) === box.T.agy_hooks && box.f('agy_plugins', 'x own: ' + Array.from({ length: 12 }, (_, i) => 'p' + i).join(', ') + '; y').split('、').length === 8 && !box.f('agy_plugins', m).includes('terminal'), 'reason: agy_plugins_names ' + box.f('agy_plugins', m)); }
   ok(box.f('new_gate_x') === '開不起來(new_gate_x)' && box.f('<b>x</b>') === '開不起來' && box.f(undefined) === '開不起來' && box.f('__proto__') === '開不起來(__proto__)' && box.f('constructor') === '開不起來(constructor)', 'reason: open_why_unknown_word ' + box.f('constructor'));
-  ok(!ws.includes('看 AIB 的紀錄') && ws.includes("start_failed: '開不起來(AIB 沒說原因)'") && ws.includes("return Object.prototype.hasOwnProperty.call(W, r) ? W[r] : r ? openWhy(r) : '接回條件不合'; };"), 'reason: restart_why_not_using_table');
+  ok(!ws.includes('看 AIB 的紀錄') && ws.includes("start_failed: '開不起來(AIB 沒說原因)'") && ws.includes("return Object.prototype.hasOwnProperty.call(RESTART_WHY, r) ? RESTART_WHY[r] : r ? openWhy(r) : '接回條件不合'; }"), 'reason: restart_why_not_using_table');
   ok(ws.includes("if (r.session_error && typeof r.session_error === 'object') note += ';席建好了但程式沒開起來:' + openWhy(r.session_error.why, r.session_error.message);") && ws.includes("g.ok = !(r.session_error && typeof r.session_error === 'object'); g.why = g.ok ? (se.state === 'pending' ? '排隊中' : '') : openWhy(r.session_error.why, r.session_error.message);"), 'reason: seat_open_session_error_unread');
   const s0 = ws.indexOf('  function spWould(d) {'), sb = { }; vm.createContext(sb); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4) + '\nthis.f = spWould;', sb);
   const R = sb.f({ would_add: [{ name: 'agy', path: '/opt/homebrew/bin/agy', signer: 'T', replaces: '/Users/x/.local/bin/agy', version: '1.5.19', was_version: '1.2.17' }, { name: 'grok', path: '/usr/local/bin/grok', signer: null }, { name: 'codex', path: '/p', replaces: 5, version: 7 }] });
