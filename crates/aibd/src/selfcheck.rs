@@ -100,14 +100,16 @@ fn version_line_with(label: Option<&str>) -> String {
     }
 }
 
-/// When this aibd's executable file was last written (its mtime), RFC 3339 UTC; `None` when
-/// the path or its time cannot be read. The page shows it under the version as 「安裝於」
-/// (Andy 12-08 18:3x). A swap that `mv`s a placed file in keeps the time it was placed.
+/// When this aibd's executable was put in place, RFC 3339 UTC; `None` when the path or its time
+/// cannot be read. The page shows it under the version as 「安裝於」 (12-08 18:3x).
+/// Mac / Linux: the file's ctime, which the swap's `mv` into place sets; the mtime is when the
+/// file was placed beside it first, and `cp -p` keeps even older (r5 showed 15:28Z: 5b560 12-09,
+/// aeb5c's ctime). Windows: the mtime.
 ///
 /// On Windows the setup's stamp beside the program ([`crate::winsetup::INSTALLED_AT`]) comes
 /// first: when the setup moved this very program in (its SHA-256 is the stamp's). A copy made
 /// outside the setup keeps an older mtime there (5b560 12-08). No stamp, or a stamp of another
-/// program ⇒ the mtime. Mac / Linux: the mtime only, as before.
+/// program ⇒ the mtime. Mac / Linux: the ctime only (no stamp).
 pub fn installed_at() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
     // this program's SHA-256, read once: it cannot change under a running process
@@ -119,7 +121,7 @@ pub fn installed_at() -> Option<String> {
 }
 
 /// [`installed_at`] for the program `exe`: the setup's stamp first when `stamp` (Windows),
-/// then the mtime; `sha_of` is the program's SHA-256.
+/// then the file's own time ([`installed_at_of`]); `sha_of` is the program's SHA-256.
 pub fn installed_at_with(
     exe: &std::path::Path,
     stamp: bool,
@@ -147,10 +149,23 @@ fn stamped_at(
     crate::winsetup::stamp_read(&text, &sha_of(exe)?)
 }
 
+/// The file's own put-in-place time: the ctime on Mac / Linux (a rename into place sets it),
+/// the mtime on Windows.
 fn installed_at_of(p: &std::path::Path) -> Option<String> {
-    let t = std::fs::metadata(p).ok()?.modified().ok()?;
-    let secs = t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
-    Some(crate::install::rfc3339(secs))
+    let m = std::fs::metadata(p).ok()?;
+    Some(crate::install::rfc3339(placed_secs(&m)?))
+}
+
+#[cfg(unix)]
+fn placed_secs(m: &std::fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    u64::try_from(m.ctime()).ok()
+}
+
+#[cfg(not(unix))]
+fn placed_secs(m: &std::fs::Metadata) -> Option<u64> {
+    let t = m.modified().ok()?;
+    Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs())
 }
 
 /// What [`check_process_management`] saw: the stop, and whether the tree's
@@ -837,32 +852,38 @@ mod tests {
         assert!(next > cur, "0.2.0-preview.19 must read as newer than {ver}");
     }
 
-    /// 「安裝於」is the executable's mtime in RFC 3339 UTC; a path that is not there is `None`,
-    /// not a made-up time (Andy 12-08 18:3x).
+    /// 「安裝於」 is when the file was put in place: on Mac / Linux its ctime, which a rename into
+    /// place sets (an older mtime kept by `cp -p` is not it: r5 showed 15:28Z, 5b560 12-09); on
+    /// Windows its mtime. A path that is not there is `None`, not a made-up time.
     #[test]
-    fn installed_at_is_the_files_mtime_or_none() {
+    fn installed_at_is_when_the_file_was_put_in_place_or_none() {
         let d = tempfile::tempdir().unwrap();
-        let p = d.path().join("aibd");
-        let f = std::fs::File::create(&p).unwrap();
-        // 2026-12-08T10:23:45Z
+        let placed = d.path().join("aibd.new");
+        let f = std::fs::File::create(&placed).unwrap();
+        // placed with an older mtime: 2026-12-08T10:23:45Z
         let t = std::time::UNIX_EPOCH + Duration::from_secs(1_796_725_425);
         f.set_modified(t).unwrap();
         drop(f);
-        assert_eq!(
-            super::installed_at_of(&p).as_deref(),
-            Some("2026-12-08T10:23:45Z")
-        );
-        let later = std::time::UNIX_EPOCH + Duration::from_secs(1_796_725_486);
-        std::fs::File::options()
-            .write(true)
-            .open(&p)
-            .unwrap()
-            .set_modified(later)
-            .unwrap();
-        assert_eq!(
-            super::installed_at_of(&p).as_deref(),
-            Some("2026-12-08T10:24:46Z")
-        );
+        let p = d.path().join("aibd");
+        std::fs::rename(&placed, &p).unwrap();
+        let got = super::installed_at_of(&p);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_ne!(
+                got.as_deref(),
+                Some("2026-12-08T10:23:45Z"),
+                "reason: kept_mtime_shown"
+            );
+            let c = u64::try_from(std::fs::metadata(&p).unwrap().ctime()).unwrap();
+            assert_eq!(
+                got.as_deref(),
+                Some(crate::install::rfc3339(c).as_str()),
+                "reason: not_the_ctime"
+            );
+        }
+        #[cfg(not(unix))]
+        assert_eq!(got.as_deref(), Some("2026-12-08T10:23:45Z"));
         assert_eq!(super::installed_at_of(&d.path().join("missing")), None);
         assert!(
             super::installed_at().is_some(),
@@ -871,7 +892,7 @@ mod tests {
     }
 
     /// 5b560 12-08: on Windows the setup's stamp comes first, only when it names this very
-    /// program; Mac / Linux read the mtime only, stamp or not.
+    /// program; Mac / Linux read the file's own time only (the ctime), stamp or not.
     #[test]
     fn the_setup_stamp_comes_first_on_windows_only_for_this_program() {
         let d = tempfile::tempdir().unwrap();
@@ -883,7 +904,9 @@ mod tests {
         drop(f);
         let sha = "ab".repeat(32);
         let mine = |_: &std::path::Path| Some("ab".repeat(32));
-        let mtime = Some("2026-12-08T10:23:45Z");
+        // the file's own time: the mtime on Windows, the ctime on Mac / Linux
+        let own = super::installed_at_of(&exe);
+        let mtime = own.as_deref();
         let stamp = d.path().join(crate::winsetup::INSTALLED_AT);
         // no stamp: the mtime
         assert_eq!(
