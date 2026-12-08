@@ -78,7 +78,7 @@ pub const VETTED_BUILD_RS: &[&str] = &["crates/aib-cloud-host/build.rs"];
 
 /// What a crate reads outside its own folder (`include_str!("../../…")`, a test that opens a
 /// repo file), so a change there affects its knives too (5d33a S66-4 review L1). `*` is one
-/// path segment, a trailing `/` a folder. `the_repo_crates_read_outside_only_what_is_listed`
+/// path segment, a trailing `/` a folder, `**` alone every file of the repo. `the_repo_crates_read_outside_only_what_is_listed`
 /// turns red when a crate starts reading outside and is not listed here.
 pub const EXTRA_INPUTS: &[(&str, &str)] = &[
     ("aib-cloud", "crates/*/Cargo.toml"),
@@ -88,6 +88,8 @@ pub const EXTRA_INPUTS: &[(&str, &str)] = &[
     ("aib-plan", "aib/src/cockpit/"),
     // card.rs a_theme_file_gives_its_card_and_the_shipped_theme_reads: the shipped theme
     ("aib-plugin", "aib/themes/"),
+    // tree_words the_public_tree_holds_no_blocked_word walks every file of the repo (#950)
+    ("aib-public-leak", "**"),
     ("aib-seatopen", "aib/src/cockpit/"),
     ("aib-seatops", "aib/src/cockpit/"),
     ("aib-store", "migrations/"),
@@ -99,6 +101,9 @@ pub const EXTRA_INPUTS: &[(&str, &str)] = &[
 
 /// Does a closure entry (a crate folder or an [`EXTRA_INPUTS`] pattern) cover `path`?
 pub fn covers(pattern: &str, path: &str) -> bool {
+    if pattern == "**" {
+        return true;
+    }
     if pattern.contains('*') {
         let p: Vec<&str> = pattern.split('/').collect();
         let f: Vec<&str> = path.split('/').collect();
@@ -1287,6 +1292,10 @@ mod tests {
         assert!(!covers("crates/*/Cargo.toml", "crates/aib-x/Cargo.toml/x"));
         assert!(covers("migrations/", "migrations/a.sql"));
         assert!(!covers("docs/perf/timers.md", "docs/perf/timers.md.bak"));
+        // `**` alone is the whole repo; inside a longer pattern it is two `*` of one segment
+        assert!(covers("**", "README.md"));
+        assert!(covers("**", "aib/tests/x/y.py"));
+        assert!(!covers("crates/**", "crates/a/b"));
     }
 
     /// Every crate whose src / tests open a path outside its folder is on EXTRA_INPUTS (or
