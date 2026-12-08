@@ -575,7 +575,11 @@ mod tests {
             Ok(true)
         });
         assert_eq!(r, Ok(true), "reason: already_allowed_lost");
-        assert_eq!(open_settings(&g, true, || Err(())), Err("open_failed"));
+        assert_eq!(
+            open_settings(&g, true, || Err(())),
+            Err("open_failed"),
+            "reason: open_failed_hidden"
+        );
         assert_eq!(asked, 2);
         for _ in 0..3 {
             let _ = open_settings(&g, true, || Ok(false));
