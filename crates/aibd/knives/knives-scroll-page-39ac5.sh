@@ -71,10 +71,31 @@ kf ws.js "    if (k === 'mouse' && !t._tla) {" "    if (false) {"
 # S30 看到觸控板也不拆(之後觸控板一直要等主執行緒)
 kf ws.js "t.removeEventListener('wheel', tlWheelSmooth, { passive: false }); tlGlideStop(); }" "tlGlideStop(); }"
 # S31 wheelDeltaY 不是 120 的倍數也當滑鼠
-kf ws.js "    return wd % 120 === 0 ? 'mouse' : '';" "    return 'mouse';"
+kf ws.js "    return wd % 120 === 0 && Math.abs(e.deltaY) >= 16 ? 'mouse' : '';" "    return 'mouse';"
 # S32 deltaMode 是「行」(Firefox 滑鼠)不接手
 kf ws.js "    if (e.deltaMode === 1) return 'mouse';" ""
 # S33 連滾時開第二條 rAF 鏈(兩倍快)
 kf ws.js "    if (!A.on) { A.on = true; requestAnimationFrame(tlGlide); }" "    A.on = true; requestAnimationFrame(tlGlide);"
 # S34 內層區塊已捲到邊仍讓它(對話框那一格照原生整格跳)
 kf ws.js "(e.deltaY < 0 ? x.scrollTop > 0 : x.scrollTop + x.clientHeight < x.scrollHeight - 1) && " ""
+# aeb5c REVIEW-scroll-c2-9410a1b391 N1–N3
+# S35 頁模式(deltaMode 2)也當滑鼠(一頁被當 deltaY 個像素補間)
+kf ws.js "    if (!wd || e.deltaMode !== 0) return '';" "    if (!wd) return '';"
+# S36 減少動態開著仍掛會攔的監聽
+kf ws.js "{ if (tlStill()) return; tlWheelWatch.armed = 1;" "{ tlWheelWatch.armed = 1;"
+# S37 判到滑鼠不記下來(換窗後第一格又照原生跳)
+kf ws.js "tlWheelWatch.armed = 1; t._tla = 1;" "t._tla = 1;"
+# S38 換了新的 #tl 不照樣掛上
+kf ws.js "    if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) {" "    if (false) {"
+# S39 看到觸控板型不忘掉(換窗後觸控板又要等主執行緒)
+kf ws.js "else if (k === 'pad' && (t._tla || tlWheelWatch.armed)) { tlWheelWatch.armed = 0; t._tla = 0;" "else if (k === 'pad' && t._tla) { t._tla = 0;"
+# S40 小量(< 16 px)又剛好 120 倍數的判成滑鼠(慢慢滑的觸控板被攔下來補間 = 停一下;Andy 12-08)
+kf ws.js "return wd % 120 === 0 && Math.abs(e.deltaY) >= 16 ? 'mouse' : '';" "return wd % 120 === 0 ? 'mouse' : '';"
+# S41 觸控板一串中混進像滑鼠的一個就掛會攔的監聽
+kf ws.js "k = k0 === 'mouse' && tlPadNear() ? '' : k0;" "k = k0;"
+# S42 不記最後一次看到觸控板的時間
+kf ws.js "    if (k0 === 'pad') tlWheelWatch.padAt = performance.now();" ""
+# S43 不能攔的事件也補間(原生已捲,再補一段 = 跳一下)
+kf ws.js "e.defaultPrevented || e.cancelable === false || tlWheelKind(e)" "e.defaultPrevented || tlWheelKind(e)"
+# S44 觸控板之後馬上又可以判滑鼠
+kf ws.js "const TL_PAD_HOLD = 1000;" "const TL_PAD_HOLD = 0;"

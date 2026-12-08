@@ -5358,16 +5358,22 @@
     const wd = e.wheelDeltaY;
     if (!wd || e.deltaMode !== 0) return '';
     if (Math.abs(Math.abs(wd) - 3 * Math.abs(e.deltaY)) <= 2) return 'pad';
-    return wd % 120 === 0 ? 'mouse' : '';
+    return wd % 120 === 0 && Math.abs(e.deltaY) >= 16 ? 'mouse' : ''; // 像素量小於 16 不會是滑鼠一格(慢慢滑的觸控板都很小;Andy 12-08「慢慢滑不應該有卡頓點」)
   }
+  // 觸控板一串(連慣性)期間不改判滑鼠:看到觸控板型之後 1 秒內,判成滑鼠的也照原生、不掛會攔的那支(5b560 12-08;一串裡混進一格補間就會停一下 / 跳一下)
+  const TL_PAD_HOLD = 1000;
+  const tlPadNear = () => performance.now() - (tlWheelWatch.padAt || -1e9) < TL_PAD_HOLD;
   // 平常只掛不攔的監聽(觸控板的捲動不必等主執行緒);判到滑鼠那一格照原生,這時才掛會攔的那支;之後看到觸控板型就拆掉(aeb5c REVIEW-scroll-c-190d77ca55 L1;5b560 (c2))
   function tlWheelWatch(e) {
-    const t = e.currentTarget, k = tlWheelKind(e); if (!t || !t.addEventListener) return;
-    if (k === 'mouse' && !t._tla) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }
-    else if (k === 'pad' && t._tla) { t._tla = 0; t.removeEventListener('wheel', tlWheelSmooth, { passive: false }); tlGlideStop(); }
+    const t = e.currentTarget, k0 = tlWheelKind(e), k = k0 === 'mouse' && tlPadNear() ? '' : k0; if (!t || !t.addEventListener) return;
+    if (k0 === 'pad') tlWheelWatch.padAt = performance.now();
+    // 減少動態開著就不掛(掛了 smooth 也只會 return;aeb5c REVIEW-scroll-c2-9410a1b391 N3);判到的結果記在 tlWheelWatch.armed,換窗換了新的 #tl 照樣掛(N2)
+    if (k === 'mouse' && !t._tla) { if (tlStill()) return; tlWheelWatch.armed = 1; t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); }
+    else if (k === 'pad' && (t._tla || tlWheelWatch.armed)) { tlWheelWatch.armed = 0; t._tla = 0; t.removeEventListener('wheel', tlWheelSmooth, { passive: false }); tlGlideStop(); }
   }
   function tlWheelSmooth(e) {
-    if (e.defaultPrevented || tlWheelKind(e) !== 'mouse' || tlStill()) return;
+    // 不能攔的(一串捲動的第二個以後,Chrome 只讓第一個攔)⇒ 原生照捲,這裡再補間就多捲一段 = 跳一下:一律照原生
+    if (e.defaultPrevented || e.cancelable === false || tlWheelKind(e) !== 'mouse' || tlStill()) return;
     const t = document.getElementById('tl'); if (!t || !e.target || !e.target.closest || !t.contains(e.target)) return;
     for (let x = e.target; x && x !== t; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 1 && (e.deltaY < 0 ? x.scrollTop > 0 : x.scrollTop + x.clientHeight < x.scrollHeight - 1) && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) return; // 裡面的區塊這個方向還捲得動:讓它自己捲(捲到底了就由對話框接手,不然那一格會照原生整格跳)
     const A = tlWheelSmooth, dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY, left = A.on && Math.sign(A.total - A.done) === Math.sign(dy) ? A.total - A.done : 0;
@@ -12195,6 +12201,7 @@
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
     if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelWatch, { passive: true }); } // 只掛在對話框上、不攔;判到滑鼠才掛會攔的那支(tlWheelWatch)
+    if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 換窗換了新的 #tl:剛才判到是滑鼠就直接掛上,第一格不再照原生跳(aeb5c N2)
     if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; } // 先放「回到最新」(它佔位),再捲:反過來會停在離底 29 px // 捲動節點留著又沒貼底:不寫回(寫了會打斷正在捲的平滑動畫) // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
     apRestore(el, apK); // S1b 2
     queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07:等 data-sty 套上(MutationObserver 那一輪)再寫回;當下寫會逼瀏覽器先排一次還沒套樣式的矮頁面，整頁被夾掉約 40px(Chrome 158 實量):加夥伴視窗停在原地
