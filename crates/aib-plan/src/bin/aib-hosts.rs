@@ -2108,7 +2108,7 @@ AIB_HOSTS_SYS 10 { 5.10 4.28 4.04 }"#;
     #[test]
     fn opening_a_busy_host_says_why_and_each_process_has_an_agree_to_close_button() {
         let out = format!(
-            "{HELD}\nAIB_TOP 4321 97.5 01:02:03 andyimkt Thu Nov 12 13:20:01 2026 /x/cargo test --manifest-path /u/wt.noindex/cooldown-34d15/Cargo.toml\n\
+            "{HELD}\nAIB_TOP 4321 97.5 01:02:03 someone Thu Nov 12 13:20:01 2026 /x/cargo test --manifest-path /u/wt.noindex/cooldown-34d15/Cargo.toml\n\
              AIB_TOP   77  2.5 05:00 root Thu Nov  2 09:00:00 2026 /usr/sbin/syslogd\nAIB_TOP bad"
         );
         let s = parse_sample(&out, true, "");
@@ -2150,7 +2150,7 @@ AIB_HOSTS_SYS 10 { 5.10 4.28 4.04 }"#;
             .position(|l| l.contains("[同意關閉 4321]"))
             .expect("每支一顆按鈕");
         assert!(
-            o[row].contains("98% · 跑了 01:02:03 · andyimkt · (cooldown-34d15)"),
+            o[row].contains("98% · 跑了 01:02:03 · someone · (cooldown-34d15)"),
             "{}",
             o[row]
         );
