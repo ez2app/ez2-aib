@@ -555,7 +555,7 @@ mod tests {
 
     #[test]
     fn the_whoami_note_masks_the_name() {
-        assert_eq!(mask_name("host\\a0983", "a0983"), "host\\<user>");
+        assert_eq!(mask_name("host\\someone", "someone"), "host\\<user>");
         assert_eq!(mask_name("CANNOT", " "), "CANNOT");
     }
 
