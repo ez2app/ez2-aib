@@ -998,6 +998,14 @@ impl TreeHandle {
         self.known.insert(pid, start_time);
     }
 
+    /// Test hook: `pid`'s start time as the scans read it (`None` = not in the table).
+    #[doc(hidden)]
+    pub fn start_time_for_test(pid: u32) -> Option<u64> {
+        let mut sys = new_system().ok()?;
+        refresh(&mut sys, false);
+        sys.process(Pid::from_u32(pid)).map(|p| p.start_time())
+    }
+
     /// Test hook: what the fork watcher holds right now, without merging it.
     #[doc(hidden)]
     pub fn watched_for_test(&self) -> Vec<u32> {
