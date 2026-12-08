@@ -390,7 +390,14 @@ fn cats_set(dir: &Path, body: &Value) -> Result<Value, Refused> {
 }
 
 fn fav_list(dir: &Path, body: &Value) -> Result<Value, Refused> {
-    only(body, &["q"])?;
+    only(body, &["q", "all"])?;
+    // 5b560 12-09: `all: true` gives every kept one (up to FAV_KEEP_MAX), for the page's own
+    // list and categories; without it the IFACE's 50
+    let most = match body.get("all") {
+        None | Some(Value::Bool(false)) => FAV_LIST_MAX,
+        Some(Value::Bool(true)) => FAV_KEEP_MAX,
+        Some(_) => return Err(bad("all must be true or false")),
+    };
     let q = match body.get("q") {
         None | Some(Value::Null) => String::new(),
         Some(Value::String(s)) if s.chars().count() <= Q_MAX => s.trim().to_lowercase(),
@@ -403,7 +410,7 @@ fn fav_list(dir: &Path, body: &Value) -> Result<Value, Refused> {
         .filter(|f| {
             q.is_empty() || f.text.to_lowercase().contains(&q) || f.tag.to_lowercase().contains(&q)
         })
-        .take(FAV_LIST_MAX)
+        .take(most)
         .collect();
     Ok(json!({ "favorites": found }))
 }
@@ -541,6 +548,10 @@ mod tests {
         let l = f["favorites"].as_array().unwrap();
         assert_eq!(l.len(), FAV_LIST_MAX, "reason: favourites_over_50");
         assert_eq!(l[0]["text"], format!("收藏 {}", FAV_LIST_MAX + 2), "reason: favourites_not_newest_first");
+        let every = a(d, FAV_LIST, json!({"type": FAV_LIST, "all": true})).unwrap();
+        assert_eq!(every["favorites"].as_array().unwrap().len(), FAV_LIST_MAX + 3, "reason: all_not_given");
+        assert_eq!(a(d, FAV_LIST, json!({"type": FAV_LIST, "all": false})).unwrap()["favorites"].as_array().unwrap().len(), FAV_LIST_MAX, "reason: favourites_over_50");
+        assert_eq!(a(d, FAV_LIST, json!({"type": FAV_LIST, "all": 1})).unwrap_err().1, "invalid_request");
         let id = l[0]["fav_id"].as_str().unwrap().to_owned();
         a(d, FAV_TAG, json!({"type": FAV_TAG, "fav_id": id, "tag": "常用"})).unwrap();
         let q = a(d, FAV_LIST, json!({"type": FAV_LIST, "q": "常用"})).unwrap();
