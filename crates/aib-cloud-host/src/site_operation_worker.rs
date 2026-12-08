@@ -40,6 +40,8 @@ use crate::site_operation_dispatch as d;
 pub const TABLES: &str = "/etc/ez2/customers";
 /// Root's map from a gate identity to the site records' tenant (one line, `t-…`).
 pub const SITE_TENANTS: &str = "site-tenants";
+/// Root's host state folder (the gate reads parts of it).
+pub const STATE: &str = "/var/lib/ez2-host-state";
 
 /// Where the worker reads and writes; tests point it at scratch folders.
 pub struct WorkPlace<'a> {
@@ -57,6 +59,10 @@ pub struct WorkPlace<'a> {
     pub read_policy: fn(&Path, u32, usize) -> Option<String>,
     /// Root's own clock (unix seconds): [`crate::probe::unix_now`] on the host; tests fix it.
     pub now: fn() -> u64,
+    /// the gate account's push stage (owned by `store_uid`): a v2 push's package
+    pub stage: &'a Path,
+    /// root's host state folder (`site-pushes/<code>/` under it)
+    pub state: &'a Path,
 }
 
 /// How long after a plan's end its operation may still start (3e53b M1: the gate consumed it
@@ -80,6 +86,25 @@ pub enum Done {
 
 /// What carries an operation out. [`HostDoes`] on the host; tests record.
 pub trait Does {
+    /// Carry a checked v2 push out ([`crate::site_push_run::push`] on the host's container).
+    /// Not wired ⇒ nothing changed.
+    fn push(
+        &mut self,
+        state: &Path,
+        job: &crate::site_push_run::PushJob,
+        pkg: &crate::site_push_run::Package,
+        push_id: &str,
+        now: u64,
+    ) -> Done {
+        let _ = (state, job, pkg, push_id, now);
+        Done::Failed("unavailable")
+    }
+    /// Take back a checked push ([`crate::site_push_run::undo`] on the host's container).
+    /// Not wired ⇒ nothing changed.
+    fn push_undo(&mut self, state: &Path, u: &crate::site_push_run::UndoJob) -> Done {
+        let _ = (state, u);
+        Done::Failed("unavailable")
+    }
     /// Open `domain` for the records' tenant `tenant`; publish it in `gate_tenant`'s table.
     fn create(&mut self, tenant: &str, gate_tenant: &str, domain: &str, op: &str) -> Done;
     /// Stop and archive the site behind container code `code` (the container is kept).
@@ -821,37 +846,42 @@ pub fn run(at: &WorkPlace, op: &str, does: &mut dyn Does) -> Result<Done, String
         .and_then(|()| std::fs::File::open(at.results)?.sync_all())
         .map_err(|e| format!("{}: {e}", path.display()))?;
     drop(f);
-    let (done, action) = match check(at, op) {
-        Err(code) => (Done::Failed(code), String::new()),
-        // 08de5 M2: the operation id is the gate account's to choose; root keeps its own
-        // claim per plan, so one Hello carries one plan out once, under whatever id
-        Ok(job) => {
-            let done = match claim_plan(at.results, &job.plan_id) {
-                Err(code) => Done::Failed(code),
-                Ok(()) => match job.action.as_str() {
-                    "create" if job.www.is_some() => match own_dns(at, &job) {
-                        Some(dns) => does.create_own(
-                            &job.tenant,
-                            &job.gate_tenant,
-                            &job.target,
-                            job.www.as_deref().unwrap_or("none"),
-                            dns,
-                        ),
-                        None => Done::Failed("unavailable"),
+    // a v2 plan (a stage push) has its own checks and its own host steps
+    let (done, action) = if crate::site_push_run::is_v2(at, op) {
+        crate::site_push_run::run_v2(at, op, does)
+    } else {
+        match check(at, op) {
+            Err(code) => (Done::Failed(code), String::new()),
+            // 08de5 M2: the operation id is the gate account's to choose; root keeps its own
+            // claim per plan, so one Hello carries one plan out once, under whatever id
+            Ok(job) => {
+                let done = match claim_plan(at.results, &job.plan_id) {
+                    Err(code) => Done::Failed(code),
+                    Ok(()) => match job.action.as_str() {
+                        "create" if job.www.is_some() => match own_dns(at, &job) {
+                            Some(dns) => does.create_own(
+                                &job.tenant,
+                                &job.gate_tenant,
+                                &job.target,
+                                job.www.as_deref().unwrap_or("none"),
+                                dns,
+                            ),
+                            None => Done::Failed("unavailable"),
+                        },
+                        "create" => does.create(&job.tenant, &job.gate_tenant, &job.target, op),
+                        "archive" => does.archive(&job.tenant, &job.gate_tenant, &job.target, op),
+                        "remove" => does.remove(&job.tenant, &job.gate_tenant, &job.target, op),
+                        "golive" => match go_live_of(at, &job) {
+                            Some(go) => go_live(at, op, &job, &go, does),
+                            None => Done::Failed("unavailable"),
+                        },
+                        // an action check() let through but nothing here carries out: never a
+                        // fall-through to another action
+                        _ => Done::Failed("bad_plan"),
                     },
-                    "create" => does.create(&job.tenant, &job.gate_tenant, &job.target, op),
-                    "archive" => does.archive(&job.tenant, &job.gate_tenant, &job.target, op),
-                    "remove" => does.remove(&job.tenant, &job.gate_tenant, &job.target, op),
-                    "golive" => match go_live_of(at, &job) {
-                        Some(go) => go_live(at, op, &job, &go, does),
-                        None => Done::Failed("unavailable"),
-                    },
-                    // an action check() let through but nothing here carries out: never a
-                    // fall-through to another action
-                    _ => Done::Failed("bad_plan"),
-                },
-            };
-            (done, job.action)
+                };
+                (done, job.action)
+            }
         }
     };
     replace(at.results, op, &result_text(&done, &action), 0o644)
@@ -862,7 +892,7 @@ pub fn run(at: &WorkPlace, op: &str, does: &mut dyn Does) -> Result<Done, String
 // ------------------------------------------------------------------ the host
 
 /// Root's claim on a plan: `results/plan-<plan_id>`, made new (a name no operation id has).
-fn claim_plan(results: &Path, plan_id: &str) -> Result<(), &'static str> {
+pub(crate) fn claim_plan(results: &Path, plan_id: &str) -> Result<(), &'static str> {
     use std::os::unix::fs::OpenOptionsExt;
     let p = results.join(format!("plan-{plan_id}"));
     match std::fs::OpenOptions::new()
@@ -1020,6 +1050,27 @@ pub(crate) fn take_lock(p: &Path) -> Option<std::fs::File> {
 pub struct HostDoes;
 
 impl Does for HostDoes {
+    fn push(
+        &mut self,
+        state: &Path,
+        job: &crate::site_push_run::PushJob,
+        pkg: &crate::site_push_run::Package,
+        push_id: &str,
+        now: u64,
+    ) -> Done {
+        crate::site_push_run::push(
+            &mut crate::site_push_host::HostPush,
+            state,
+            job,
+            pkg,
+            push_id,
+            now,
+        )
+    }
+    fn push_undo(&mut self, state: &Path, u: &crate::site_push_run::UndoJob) -> Done {
+        crate::site_push_run::undo(&mut crate::site_push_host::HostPush, state, u)
+    }
+
     /// Plan A's read-back on the entry ([`crate::sitelive::shield_check`]).
     fn shielded(&mut self, own_live: &[(String, String)]) -> Vec<String> {
         crate::sitelive::shield_check(&mut crate::sitecreatecmd::HostRunner, own_live)
@@ -1341,6 +1392,8 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         root_uid: 0,
         read_policy: proof::read_host_policy,
         now: crate::probe::unix_now,
+        stage: Path::new(crate::site_push_stage::STAGE),
+        state: Path::new(STATE),
     };
     // the gate starts this with stderr on /dev/null: the worker's own words go to
     // results/<op>.err instead (pv15, ebab8 13:43), cut and masked at the end
@@ -1373,6 +1426,8 @@ pub fn host_own_live() -> Option<Vec<(String, String)>> {
         root_uid: 0,
         read_policy: proof::read_host_policy,
         now: crate::probe::unix_now,
+        stage: Path::new(crate::site_push_stage::STAGE),
+        state: Path::new(STATE),
     };
     own_live_codes(&at)
 }
@@ -1474,6 +1529,8 @@ mod tests {
             read_policy: policy,
             // the gate applied at NOW; the worker starts a moment later
             now: || NOW + 5,
+            stage: Box::leak(b.join("stage").into_boxed_path()),
+            state: Box::leak(b.join("state").into_boxed_path()),
         }
     }
 
