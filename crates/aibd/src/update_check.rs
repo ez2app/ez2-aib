@@ -5,7 +5,8 @@
 //!
 //! - `update_check {force?}` from a confirmed built-in page (a user folder page is refused by the
 //!   caller; a seat's token never reaches it). It writes nothing to disk.
-//! - The one address is [`releases_url`], put together here; no token, no redirect, the system's
+//! - The address is [`releases_url`] (then [`wide_url`] once, only when the first list holds no
+//!   aibd release: [`needs_wider`]), put together here; no token, no redirect, the system's
 //!   curl by absolute path with a fixed argument list and an empty environment ([`curl_args`]),
 //!   at most [`BODY_MAX`] bytes and [`TIME_MAX_S`] seconds.
 //! - Of GitHub's answer only `tag_name`, `published_at`, `prerelease` and `draft` are read, each
@@ -19,10 +20,26 @@
 //!   than this one with its release text as plain text ([`clean_notes`], at most
 //!   [`NOTE_MAX`] each and [`NOTES_MAX`] in all, marked unsigned), and the upgrade's steps as
 //!   ids only ([`PLAN`]): the page words them, nothing in a release text is taken as a step.
+//! - The light (DECISION-update-lights-5b560-1208 A, Andy 12-08 19:0x 「主版本是綠色 / 已上傳的
+//!   預覽版是黃燈」): aibd works out one `light` and the page only draws it ([`answer`]):
+//!   `green` = a release newer than this one; `yellow` = a preview newer than this one, shown only
+//!   on the preview channel; `none` otherwise. Green wins over yellow, and the old `latest` /
+//!   `newer` / `url` fields name the version the light names. A release is a tag without
+//!   `-preview.N` that GitHub calls no prerelease; a preview is a `-preview.N` tag; a candidate
+//!   (`-rc.M`) or a plain tag GitHub calls a prerelease lights nothing ([`kind_of`]).
+//! - The channel ([`Channel`]): `<data>/update-channel.json` (`aib-update-channel/v1`), set from
+//!   the built-in page in this pairing only (`update_channel_set {channel}`, read with
+//!   `update_channel {}`); `auto` (no file, or anything unreadable) is the preview channel when
+//!   this build is itself a preview, else the release channel. It is read on every answer, so a
+//!   change is in force at once; the list kept from GitHub does not depend on it.
+//! - Seen (DECISION A 「看過正式 / 預覽分開記」): a release and a preview are marked seen apart
+//!   ([`Seen`]); in memory only, as before.
+//! - No red here (DECISION Q2: red waits for the signed release manifest, U5).
 
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -73,9 +90,73 @@ pub const PLAN: &[&str] = &[
     "confirm_or_roll_back",
 ];
 
+/// The page reads the channel / sets it.
+pub const CHANNEL: &str = "update_channel";
+pub const CHANNEL_SET: &str = "update_channel_set";
+pub const CHANNEL_FILE: &str = "update-channel.json";
+pub const CHANNEL_SCHEMA: &str = "aib-update-channel/v1";
+/// The largest channel file read.
+const CHANNEL_MAX: u64 = 4096;
+
 /// The list of the repository's newest releases.
 pub fn releases_url() -> String {
     format!("https://api.github.com/repos/{REPO}/releases?per_page={PER_PAGE}")
+}
+
+/// How many releases the wider list holds. Measured 12-08: 20 rows were 457 KB, under
+/// [`BODY_MAX`].
+pub const PER_PAGE_WIDE: u32 = 20;
+
+/// The newest [`PER_PAGE_WIDE`] releases, asked only when the newest [`PER_PAGE`] hold no aibd
+/// release ([`needs_wider`]): previews and other products' releases (cloud-host) would otherwise
+/// hide a newer one. GitHub's own `releases/latest` is no use here: it is the 1.x line's
+/// (`v0.1.69` on 12-08), never an `aibd-v` tag.
+pub fn wide_url() -> String {
+    format!("https://api.github.com/repos/{REPO}/releases?per_page={PER_PAGE_WIDE}")
+}
+
+/// Which versions light the mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// The preview channel when this build is a preview, else the release channel.
+    Auto,
+    Stable,
+    Preview,
+}
+
+impl Channel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Channel::Auto => "auto",
+            Channel::Stable => "stable",
+            Channel::Preview => "preview",
+        }
+    }
+
+    pub fn from_word(s: &str) -> Option<Channel> {
+        match s {
+            "auto" => Some(Channel::Auto),
+            "stable" => Some(Channel::Stable),
+            "preview" => Some(Channel::Preview),
+            _ => None,
+        }
+    }
+
+    /// The channel in force for a build of version `current` (`Stable` or `Preview`).
+    pub fn effective(self, current: Option<Ver>) -> Channel {
+        match self {
+            Channel::Auto if current.is_some_and(|c| c.pre != u64::MAX) => Channel::Preview,
+            Channel::Auto => Channel::Stable,
+            c => c,
+        }
+    }
+}
+
+/// What a published row is: a release (green) or a preview (yellow).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Stable,
+    Preview,
 }
 
 /// The release page the page may open, from a checked tag.
@@ -138,6 +219,52 @@ pub fn newest(list: &Value) -> Option<(Ver, String, String)> {
         .max_by(|a, b| a.0.cmp(&b.0))
 }
 
+/// A published row's kind: a tag without `-preview.N` that GitHub calls no prerelease is a
+/// release; a `-preview.N` tag (no `-rc.M`) is a preview; a candidate, or a plain tag GitHub
+/// calls a prerelease (the two disagree), is neither and lights nothing.
+pub fn kind_of(r: &Value) -> Option<(Ver, &str, &str, Kind)> {
+    let (ver, tag, at) = published(r)?;
+    let pre = r.get("prerelease").and_then(Value::as_bool)?;
+    match (ver.pre != u64::MAX, ver.rc != u64::MAX, pre) {
+        (false, _, false) => Some((ver, tag, at, Kind::Stable)),
+        (true, false, _) => Some((ver, tag, at, Kind::Preview)),
+        _ => None,
+    }
+}
+
+/// The newest published row of `kind` in `list`: version, tag, when published.
+pub fn newest_of(list: &Value, kind: Kind) -> Option<(Ver, String, String)> {
+    list.as_array()?
+        .iter()
+        .filter_map(kind_of)
+        .filter(|r| r.3 == kind)
+        .map(|(ver, tag, at, _)| (ver, tag.to_owned(), at.to_owned()))
+        .max_by(|a, b| a.0.cmp(&b.0))
+}
+
+/// Whether the list may hide a newer release: it is full and holds none.
+pub fn needs_wider(list: &Value) -> bool {
+    list.as_array()
+        .is_some_and(|a| a.len() >= PER_PAGE as usize)
+        && newest_of(list, Kind::Stable).is_none()
+}
+
+/// What the light names for a build of `current` on channel `set`: green for a newer release,
+/// else yellow for a newer preview on the preview channel, else none.
+pub fn target(current: &str, list: &Value, set: Channel) -> Option<(Ver, String, String, Kind)> {
+    let cur = parse(current)?;
+    let newer = |k| newest_of(list, k).filter(|(v, _, _)| *v > cur);
+    if let Some((v, t, at)) = newer(Kind::Stable) {
+        return Some((v, t, at, Kind::Stable));
+    }
+    if set.effective(Some(cur)) == Channel::Preview {
+        if let Some((v, t, at)) = newer(Kind::Preview) {
+            return Some((v, t, at, Kind::Preview));
+        }
+    }
+    None
+}
+
 /// One row of GitHub's list when it is a published aibd release: its version, tag and when it
 /// was published.
 fn published(r: &Value) -> Option<(Ver, &str, &str)> {
@@ -164,28 +291,73 @@ fn stamp_ok(s: &str) -> bool {
         })
 }
 
-/// What the page is told, from the running version and what was read (or why nothing was).
-pub fn answer(current: &str, got: &Result<Value, String>, checked_at: u64) -> Value {
-    let cur = parse(current);
-    match got.as_ref().map(newest) {
-        Ok(Some((ver, tag, at))) => json!({
-            "current": current,
+/// One kind's newest version for the hover card, or null.
+fn part(row: Option<(Ver, String, String)>, cur: Option<Ver>) -> Value {
+    match row {
+        Some((ver, tag, at)) => json!({
             "latest": tag.strip_prefix(TAG_PREFIX),
             "newer": cur.is_some_and(|c| ver > c),
             "published_at": at,
             "url": release_url(&tag),
-            "checked_at": checked_at,
-            "error": if cur.is_none() { Value::from("current_version_unreadable") } else { Value::Null },
         }),
-        Ok(None) => json!({
-            "current": current, "latest": null, "newer": false, "published_at": null,
-            "url": null, "checked_at": checked_at, "error": "no_release_found",
-        }),
-        Err(why) => json!({
-            "current": current, "latest": null, "newer": false, "published_at": null,
-            "url": null, "checked_at": checked_at, "error": why,
-        }),
+        None => Value::Null,
     }
+}
+
+/// What the page is told, from the running version, what was read (or why nothing was) and
+/// the channel set. `light` is `green` / `yellow` / `none` ([`target`]); `latest` / `newer` /
+/// `published_at` / `url` name the version the light names, else the newest one on the channel
+/// (not newer). `preview` is null off the preview channel: a preview is never told there.
+pub fn answer(current: &str, got: &Result<Value, String>, checked_at: u64, set: Channel) -> Value {
+    let cur = parse(current);
+    let eff = set.effective(cur);
+    let mut a = json!({
+        "current": current, "latest": null, "newer": false, "published_at": null, "url": null,
+        "checked_at": checked_at, "error": null,
+        "channel": eff.as_str(), "channel_set": set.as_str(),
+        "light": "none", "light_version": null, "stable": null, "preview": null,
+    });
+    let list = match got {
+        Ok(l) => l,
+        Err(why) => {
+            a["error"] = json!(why);
+            return a;
+        }
+    };
+    let st = newest_of(list, Kind::Stable);
+    let pv = (eff == Channel::Preview)
+        .then(|| newest_of(list, Kind::Preview))
+        .flatten();
+    let on_channel = [st.clone(), pv.clone()]
+        .into_iter()
+        .flatten()
+        .max_by(|x, y| x.0.cmp(&y.0));
+    a["stable"] = part(st, cur);
+    a["preview"] = part(pv, cur);
+    let named = match target(current, list, set) {
+        Some((ver, tag, at, kind)) => {
+            a["light"] = json!(match kind {
+                Kind::Stable => "green",
+                Kind::Preview => "yellow",
+            });
+            a["light_version"] = json!(tag.strip_prefix(TAG_PREFIX));
+            Some((ver, tag, at))
+        }
+        None => on_channel,
+    };
+    match named {
+        Some((ver, tag, at)) => {
+            a["latest"] = json!(tag.strip_prefix(TAG_PREFIX));
+            a["newer"] = json!(cur.is_some_and(|c| ver > c));
+            a["published_at"] = json!(at);
+            a["url"] = json!(release_url(&tag));
+        }
+        None => a["error"] = json!("no_release_found"),
+    }
+    if cur.is_none() {
+        a["error"] = json!("current_version_unreadable");
+    }
+    a
 }
 
 /// curl's whole argument list: no `.curlrc`, https only, TLS 1.2 or newer, an HTTP error is a
@@ -221,15 +393,30 @@ pub fn curl_args(url: &str) -> Vec<String> {
     a
 }
 
-/// One ask, blocking: the list as JSON, or a short reason word.
+/// One check, blocking: the list as JSON, or a short reason word. When the list may hide a
+/// newer release ([`needs_wider`]), the wider list is asked once and used instead; that second
+/// ask failing (or not a list) leaves the first list.
 pub fn fetch() -> Result<Value, String> {
+    let list = ask(&releases_url())?;
+    if needs_wider(&list) {
+        if let Ok(wide) = ask(&wide_url()) {
+            if wide.is_array() {
+                return Ok(wide);
+            }
+        }
+    }
+    Ok(list)
+}
+
+/// One ask, blocking: the answer as JSON, or a short reason word.
+fn ask(url: &str) -> Result<Value, String> {
     let Some(curl) = crate::provider_fetch::curl_path() else {
         return Err("no_curl".into());
     };
     // the shared launcher keeps Windows' SystemRoot, which curl.exe's TLS needs (3e53b
     // REVIEW-updcheck M1)
     let out = crate::provider_fetch::curl_command(&curl)
-        .args(curl_args(&releases_url()))
+        .args(curl_args(url))
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .output()
@@ -252,19 +439,30 @@ pub fn fetch() -> Result<Value, String> {
 
 struct Kept {
     at: Instant,
-    answer: Value,
-    failed: bool,
-    /// GitHub's list as read, for `update_compare`; none when the ask failed.
-    list: Option<Value>,
+    /// When the ask went out (unix seconds), told to the page as `checked_at`.
+    checked_at: u64,
+    /// GitHub's list as read, or why there is none. The answer is worked out from it on every
+    /// call, with the channel in force then.
+    got: Result<Value, String>,
 }
 
 static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
-/// The newer version the person has seen the mark of; in memory only, so a restart of aibd
-/// lights the mark again (no file).
-static SEEN_VER: Mutex<Option<String>> = Mutex::new(None);
+/// The release and the preview the person has seen the mark of, apart; in memory only, so a
+/// restart of aibd lights the mark again (no file).
+static SEEN_MARKS: Mutex<Seen> = Mutex::new(Seen {
+    stable: None,
+    preview: None,
+});
 /// One ask at a time: a second page call waits for the first one's answer instead of starting
 /// its own curl or slipping past the 5-minute floor (3e53b REVIEW-updcheck L1).
 static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The versions whose mark the person has seen, one per kind.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Seen {
+    pub stable: Option<String>,
+    pub preview: Option<String>,
+}
 
 fn now_s() -> u64 {
     SystemTime::now()
@@ -281,11 +479,12 @@ pub fn reuse(age: Duration, force: bool, failed: bool) -> bool {
     age < Duration::from_secs(limit)
 }
 
-fn kept(force: bool) -> Option<Value> {
+/// The kept answer for the channel set now, when it is still used.
+fn kept(force: bool, set: Channel) -> Option<Value> {
     let k = KEPT.lock().ok()?;
     k.as_ref()
-        .filter(|k| reuse(k.at.elapsed(), force, k.failed))
-        .map(|k| k.answer.clone())
+        .filter(|k| reuse(k.at.elapsed(), force, k.got.is_err()))
+        .map(|k| answer(CURRENT, &k.got, k.checked_at, set))
 }
 
 /// `bridge.json` says `"update_check": false`.
@@ -293,25 +492,90 @@ fn switched_off() -> bool {
     crate::bridge_cfg::dir().is_some_and(|d| crate::bridge_cfg::switch_off(&d, SWITCH))
 }
 
-/// `answer` with `seen`: whether its newer version is the one the person has seen the mark of.
-pub fn with_seen(mut a: Value, seen: Option<&str>) -> Value {
-    let latest = a.get("latest").and_then(Value::as_str);
-    let s = latest.is_some() && latest == seen;
-    a["seen"] = json!(s);
+/// The channel written in `data`: no file, a link, a file over 4096 bytes, another shape or
+/// another word is [`Channel::Auto`].
+pub fn read_channel(data: &Path) -> Channel {
+    let file = data.join(CHANNEL_FILE);
+    let Ok(m) = std::fs::symlink_metadata(&file) else {
+        return Channel::Auto;
+    };
+    if !m.is_file() || m.len() > CHANNEL_MAX {
+        return Channel::Auto;
+    }
+    std::fs::read(&file)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .filter(|v| v["schema"] == CHANNEL_SCHEMA)
+        .and_then(|v| v["channel"].as_str().and_then(Channel::from_word))
+        .unwrap_or(Channel::Auto)
+}
+
+/// Write the channel in `data` (not through a link).
+pub fn write_channel(data: &Path, ch: Channel, by: &str, at: u64) -> Result<(), &'static str> {
+    let file = data.join(CHANNEL_FILE);
+    if std::fs::symlink_metadata(&file).is_ok_and(|m| !m.is_file()) {
+        return Err("update_channel_store");
+    }
+    let body = serde_json::to_vec(
+        &json!({"schema": CHANNEL_SCHEMA, "channel": ch.as_str(), "by": by, "at": at}),
+    )
+    .map_err(|_| "update_channel_store")?;
+    crate::platform::write_private_file(&file, &body).map_err(|_| "update_channel_store")
+}
+
+/// The channel set now (auto before aibd's data folder is known).
+fn channel_now() -> Channel {
+    crate::bridge_cfg::dir().map_or(Channel::Auto, |d| read_channel(&d))
+}
+
+/// `{type, channel}` of a set body: one of the three words, nothing else taken.
+pub fn parse_channel(body: &Value) -> Option<Channel> {
+    let o = body.as_object()?;
+    if o.keys().any(|k| !matches!(k.as_str(), "type" | "channel")) {
+        return None;
+    }
+    Channel::from_word(o.get("channel")?.as_str()?)
+}
+
+/// `answer` with `seen` per kind: `stable.seen` / `preview.seen` say whether that version is
+/// the one the person has seen the mark of; the top `seen` is the one the light names (false
+/// with no light).
+pub fn with_seen(mut a: Value, seen: &Seen) -> Value {
+    for (k, s) in [("stable", &seen.stable), ("preview", &seen.preview)] {
+        if a[k].is_object() {
+            let latest = a[k]["latest"].as_str();
+            a[k]["seen"] = json!(latest.is_some() && latest == s.as_deref());
+        }
+    }
+    let top = match a["light"].as_str() {
+        Some("green") => a["stable"]["seen"] == true,
+        Some("yellow") => a["preview"]["seen"] == true,
+        _ => false,
+    };
+    a["seen"] = json!(top);
     a
 }
 
-fn seen_now() -> Option<String> {
-    SEEN_VER.lock().ok().and_then(|s| s.clone())
+fn seen_now() -> Seen {
+    SEEN_MARKS.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
-/// Whether `version` may be marked seen: exactly the newest version the last check kept.
-pub fn seen_ok(version: &str, kept_latest: Option<&str>) -> bool {
-    parse(version).is_some() && kept_latest == Some(version)
+/// Which mark `version` is, when it may be marked seen: exactly the newest release or the
+/// newest preview the answer `a` names.
+pub fn seen_kind(version: &str, a: &Value) -> Option<Kind> {
+    parse(version)?;
+    if a["stable"]["latest"].as_str() == Some(version) {
+        return Some(Kind::Stable);
+    }
+    if a["preview"]["latest"].as_str() == Some(version) {
+        return Some(Kind::Preview);
+    }
+    None
 }
 
 /// `{"type":"update_seen","version":…}`: remember in memory that the person saw the mark of
-/// `version`, which must be the newest the last check kept (`not_the_latest` otherwise).
+/// `version`, which must be the newest release or preview the last check kept, on the channel
+/// in force (`not_the_latest` otherwise); a release and a preview are kept apart.
 pub async fn seen_act(body: Value) -> Response {
     if switched_off() {
         return Json(json!({"current": CURRENT, "disabled": true})).into_response();
@@ -320,23 +584,24 @@ pub async fn seen_act(body: Value) -> Response {
         .get("version")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let latest = KEPT.lock().ok().and_then(|k| {
-        k.as_ref().and_then(|k| {
-            k.answer
-                .get("latest")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
+    let set = channel_now();
+    let a = KEPT.lock().ok().and_then(|k| {
+        k.as_ref()
+            .map(|k| answer(CURRENT, &k.got, k.checked_at, set))
     });
-    if !seen_ok(version, latest.as_deref()) {
+    let Some(kind) = a.as_ref().and_then(|a| seen_kind(version, a)) else {
         return (
             axum::http::StatusCode::BAD_REQUEST,
             Json(json!({"error": "not_the_latest"})),
         )
             .into_response();
-    }
-    if let Ok(mut s) = SEEN_VER.lock() {
-        *s = Some(version.to_owned());
+    };
+    if let Ok(mut s) = SEEN_MARKS.lock() {
+        let slot = match kind {
+            Kind::Stable => &mut s.stable,
+            Kind::Preview => &mut s.preview,
+        };
+        *slot = Some(version.to_owned());
     }
     Json(json!({"seen": true, "version": version})).into_response()
 }
@@ -347,27 +612,70 @@ pub async fn act(body: Value) -> Response {
         return Json(json!({"current": CURRENT, "disabled": true})).into_response();
     }
     let force = body.get("force").and_then(Value::as_bool) == Some(true);
-    if let Some(a) = kept(force) {
-        return Json(with_seen(a, seen_now().as_deref())).into_response();
+    let set = channel_now();
+    if let Some(a) = kept(force, set) {
+        return Json(with_seen(a, &seen_now())).into_response();
     }
     let _one = ASKING.lock().await;
     // a call that waited here finds what the one before it kept
-    if let Some(a) = kept(force) {
-        return Json(with_seen(a, seen_now().as_deref())).into_response();
+    if let Some(a) = kept(force, set) {
+        return Json(with_seen(a, &seen_now())).into_response();
     }
     let got = tokio::task::spawn_blocking(fetch)
         .await
         .unwrap_or_else(|_| Err("fetch_failed".into()));
-    let a = answer(CURRENT, &got, now_s());
+    let checked_at = now_s();
+    let a = answer(CURRENT, &got, checked_at, set);
     if let Ok(mut k) = KEPT.lock() {
         *k = Some(Kept {
             at: Instant::now(),
-            answer: a.clone(),
-            failed: got.is_err(),
-            list: got.ok(),
+            checked_at,
+            got,
         });
     }
-    Json(with_seen(a, seen_now().as_deref())).into_response()
+    Json(with_seen(a, &seen_now())).into_response()
+}
+
+/// `{"type":"update_channel"}` reads the channel; `{"type":"update_channel_set","channel":…}`
+/// writes it (`auto` / `stable` / `preview`). The caller lets only the built-in page in this
+/// pairing reach it; `by` names that page.
+pub async fn channel_act(kind: &str, body: Value, by: String) -> Response {
+    let cur = parse(CURRENT);
+    let say = |set: Channel| {
+        json!({"channel_set": set.as_str(), "channel": set.effective(cur).as_str(),
+               "choices": ["auto", "stable", "preview"]})
+    };
+    if kind == CHANNEL {
+        return Json(say(channel_now())).into_response();
+    }
+    let Some(ch) = parse_channel(&body) else {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(json!({"error": "invalid_request",
+                        "message": "body must be {type, channel: auto | stable | preview}"})),
+        )
+            .into_response();
+    };
+    let Some(data) = crate::bridge_cfg::dir() else {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(json!({"error": "update_channel_off",
+                        "message": "aibd has no data folder for the channel here"})),
+        )
+            .into_response();
+    };
+    let at = now_s();
+    let wrote = tokio::task::spawn_blocking(move || write_channel(&data, ch, &by, at)).await;
+    if !matches!(wrote, Ok(Ok(()))) {
+        return (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": "internal", "message": "the channel could not be written"})),
+        )
+            .into_response();
+    }
+    let mut a = say(ch);
+    a["done"] = json!(true);
+    Json(a).into_response()
 }
 
 /// Characters that change how text shows without showing themselves: bidi embeddings,
@@ -400,13 +708,15 @@ pub fn clean_notes(s: &str, max: usize) -> (String, bool) {
     (out, false)
 }
 
-/// Every published aibd release in `list` newer than `current`, oldest first, with its notes.
-/// `may_be_more`: the list was full and none of it is at or below `current`, so versions between
-/// may not be shown.
-pub fn compare(current: &str, list: &Value) -> Value {
+/// Every published aibd release in `list` newer than `current` that the channel `set` tells
+/// ([`kind_of`]: no candidate; a preview on the preview channel only), oldest first, with its
+/// notes. `may_be_more`: the list was full and none of it is at or below `current`, so versions
+/// between may not be shown.
+pub fn compare(current: &str, list: &Value, set: Channel) -> Value {
     let Some(cur) = parse(current) else {
         return json!({"current": current, "error": "current_version_unreadable"});
     };
+    let previews = set.effective(Some(cur)) == Channel::Preview;
     let rows = list.as_array().map(Vec::as_slice).unwrap_or_default();
     let mut seen_older = false;
     let mut newer: Vec<(Ver, &str, &str, &str)> = rows
@@ -417,6 +727,11 @@ pub fn compare(current: &str, list: &Value) -> Value {
             if ver <= cur {
                 seen_older = true;
                 return None;
+            }
+            match kind_of(r)?.3 {
+                Kind::Stable => {}
+                Kind::Preview if previews => {}
+                Kind::Preview => return None,
             }
             let body = r.get("body").and_then(Value::as_str).unwrap_or_default();
             Some((ver, v, at, body))
@@ -492,10 +807,10 @@ pub async fn compare_act(st: crate::api::AppState) -> Response {
     let list = KEPT
         .lock()
         .ok()
-        .and_then(|k| k.as_ref().and_then(|k| k.list.clone()));
+        .and_then(|k| k.as_ref().and_then(|k| k.got.clone().ok()));
     match list {
         Some(l) => {
-            let mut a = compare(CURRENT, &l);
+            let mut a = compare(CURRENT, &l, channel_now());
             let (running, hosts) = seats_now(&st).await;
             a["seats_running"] = json!(running);
             a["host_seats"] = json!(hosts);
@@ -600,7 +915,7 @@ mod tests {
     #[test]
     fn the_answer_has_checked_fields_and_a_built_link() {
         let list = Ok(json!([rel("aibd-v0.2.0-preview.13", true, false)]));
-        let a = answer("0.2.0-preview.12", &list, 7);
+        let a = answer("0.2.0-preview.12", &list, 7, Channel::Auto);
         assert_eq!(a["latest"], "0.2.0-preview.13");
         assert_eq!(a["newer"], true);
         assert_eq!(
@@ -610,26 +925,37 @@ mod tests {
         assert_eq!(a["error"], Value::Null);
         let s = a.to_string();
         assert!(!s.contains("evil.example") && !s.contains("onerror"), "{s}");
-        assert_eq!(answer("0.2.0-preview.13", &list, 7)["newer"], false);
-        assert_eq!(answer("0.2.0-preview.14", &list, 7)["newer"], false);
+        assert_eq!(
+            answer("0.2.0-preview.13", &list, 7, Channel::Auto)["newer"],
+            false
+        );
+        assert_eq!(
+            answer("0.2.0-preview.14", &list, 7, Channel::Auto)["newer"],
+            false
+        );
     }
 
     /// UC5: a failed ask, an empty list and an unreadable running version say why and never
     /// claim a newer one.
     #[test]
     fn failures_say_why_and_claim_nothing() {
-        let a = answer("0.2.0-preview.12", &Err("fetch_failed".into()), 7);
+        let a = answer(
+            "0.2.0-preview.12",
+            &Err("fetch_failed".into()),
+            7,
+            Channel::Auto,
+        );
         assert_eq!(
             (a["newer"].clone(), a["error"].clone()),
             (json!(false), json!("fetch_failed"))
         );
-        let a = answer("0.2.0-preview.12", &Ok(json!([])), 7);
+        let a = answer("0.2.0-preview.12", &Ok(json!([])), 7, Channel::Auto);
         assert_eq!(
             (a["newer"].clone(), a["error"].clone()),
             (json!(false), json!("no_release_found"))
         );
         let list = Ok(json!([rel("aibd-v0.2.0-preview.13", true, false)]));
-        let a = answer("dev", &list, 7);
+        let a = answer("dev", &list, 7, Channel::Auto);
         assert_eq!(
             (a["newer"].clone(), a["error"].clone()),
             (json!(false), json!("current_version_unreadable"))
@@ -688,7 +1014,7 @@ mod tests {
             rel("aib-slice-v9.9.9", true, false),
             a
         ]);
-        let c = compare("0.2.0-preview.12", &list);
+        let c = compare("0.2.0-preview.12", &list, Channel::Auto);
         let v = c["versions"].as_array().unwrap();
         assert_eq!(v.len(), 2, "{c}");
         assert_eq!(v[0]["version"], "0.2.0-preview.13");
@@ -718,22 +1044,70 @@ mod tests {
         assert_eq!(seat_counts(&[]), (0, 0));
     }
 
-    /// UC11 (Andy 11-30 丙): the mark is seen only for the very version clicked; a check that
-    /// finds a newer one lights it again; only the newest kept version can be marked seen.
+    /// UC11 (Andy 11-30 丙, DECISION-update-lights A): a mark is seen only for the very version
+    /// clicked, a release and a preview apart; only the newest release / preview the answer
+    /// names can be marked seen.
     #[test]
-    fn a_seen_mark_is_for_one_version() {
-        let a = json!({"latest": "0.2.0-preview.13"});
-        assert_eq!(with_seen(a.clone(), Some("0.2.0-preview.13"))["seen"], true);
+    fn a_seen_mark_is_for_one_version_per_kind() {
+        let list = Ok(json!([
+            rel("aibd-v0.2.0", false, false),
+            rel("aibd-v0.3.0-preview.2", true, false),
+        ]));
+        let a = answer("0.2.0-preview.19", &list, 7, Channel::Auto);
         assert_eq!(
-            with_seen(a.clone(), Some("0.2.0-preview.12"))["seen"],
+            (a["light"].as_str(), a["latest"].as_str()),
+            (Some("green"), Some("0.2.0"))
+        );
+        let none = Seen::default();
+        let st = Seen {
+            stable: Some("0.2.0".into()),
+            preview: None,
+        };
+        let pv = Seen {
+            stable: None,
+            preview: Some("0.3.0-preview.2".into()),
+        };
+        let w = with_seen(a.clone(), &none);
+        assert_eq!(
+            (
+                w["seen"].clone(),
+                w["stable"]["seen"].clone(),
+                w["preview"]["seen"].clone()
+            ),
+            (json!(false), json!(false), json!(false))
+        );
+        let w = with_seen(a.clone(), &pv);
+        assert_eq!(
+            (w["seen"].clone(), w["preview"]["seen"].clone()),
+            (json!(false), json!(true)),
+            "seeing the preview does not put out the green light"
+        );
+        let w = with_seen(a.clone(), &st);
+        assert_eq!(
+            (w["seen"].clone(), w["stable"]["seen"].clone()),
+            (json!(true), json!(true))
+        );
+        // a newer release than the one seen lights it again
+        let old = Seen {
+            stable: Some("0.1.9".into()),
+            preview: None,
+        };
+        assert_eq!(with_seen(a.clone(), &old)["seen"], false);
+        assert_eq!(
+            with_seen(
+                json!({"light": "none", "stable": null, "preview": null}),
+                &st
+            )["seen"],
             false
         );
-        assert_eq!(with_seen(a, None)["seen"], false);
-        assert_eq!(with_seen(json!({"latest": null}), None)["seen"], false);
-        assert!(seen_ok("0.2.0-preview.13", Some("0.2.0-preview.13")));
-        assert!(!seen_ok("0.2.0-preview.12", Some("0.2.0-preview.13")));
-        assert!(!seen_ok("0.2.0-preview.13", None));
-        assert!(!seen_ok("x", Some("x")));
+        assert_eq!(seen_kind("0.2.0", &a), Some(Kind::Stable));
+        assert_eq!(seen_kind("0.3.0-preview.2", &a), Some(Kind::Preview));
+        assert_eq!(seen_kind("0.3.0-preview.1", &a), None);
+        assert_eq!(seen_kind("x", &json!({"stable": {"latest": "x"}})), None);
+        // off the preview channel a preview is not told, so it can not be marked either
+        let a = answer("0.1.0", &list, 7, Channel::Auto);
+        assert_eq!(a["preview"], Value::Null);
+        assert_eq!(seen_kind("0.3.0-preview.2", &a), None);
     }
 
     #[test]
@@ -744,7 +1118,7 @@ mod tests {
             r["body"] = json!("y".repeat(NOTE_MAX));
             list.push(r);
         }
-        let c = compare("0.2.0-preview.12", &json!(list));
+        let c = compare("0.2.0-preview.12", &json!(list), Channel::Auto);
         assert_eq!(c["may_be_more"], true, "{}", c["may_be_more"]);
         let total: usize = c["versions"]
             .as_array()
@@ -754,10 +1128,251 @@ mod tests {
             .sum();
         assert!(total <= NOTES_MAX, "{total}");
         assert_eq!(
-            compare("nope", &json!(list))["error"],
+            compare("nope", &json!(list), Channel::Auto)["error"],
             "current_version_unreadable"
         );
         let (s, cut) = clean_notes("éé", 3);
         assert_eq!((s.as_str(), cut), ("é", true));
+    }
+
+    fn ans(cur: &str, list: &Value, set: Channel) -> (String, Value, Value) {
+        let a = answer(cur, &Ok(list.clone()), 7, set);
+        (
+            a["light"].as_str().unwrap().to_owned(),
+            a["light_version"].clone(),
+            a,
+        )
+    }
+
+    /// UL1 (DECISION-update-lights A): green for a newer release, yellow for a newer preview on
+    /// the preview channel, green wins; the old fields name what the light names.
+    #[test]
+    fn the_light_is_green_for_a_release_yellow_for_a_preview() {
+        let list = json!([
+            rel("aibd-v0.2.0", false, false),
+            rel("aibd-v0.2.1-preview.3", true, false),
+        ]);
+        let (l, v, a) = ans("0.1.0", &list, Channel::Auto);
+        assert_eq!((l.as_str(), v), ("green", json!("0.2.0")));
+        assert_eq!(
+            (a["latest"].clone(), a["newer"].clone()),
+            (json!("0.2.0"), json!(true))
+        );
+        assert_eq!(
+            a["url"],
+            "https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0"
+        );
+        assert_eq!(
+            (a["channel"].clone(), a["channel_set"].clone()),
+            (json!("stable"), json!("auto"))
+        );
+        // a preview build: the release caught up with it is green (Andy's pv19 → 0.2.0)
+        let (l, v, _) = ans("0.2.0-preview.19", &list, Channel::Auto);
+        assert_eq!((l.as_str(), v), ("green", json!("0.2.0")));
+        // past the release, only the preview is newer: yellow on the preview channel only
+        let (l, v, a) = ans("0.2.0", &list, Channel::Preview);
+        assert_eq!((l.as_str(), v), ("yellow", json!("0.2.1-preview.3")));
+        assert_eq!(a["latest"], "0.2.1-preview.3");
+        // the hover card: this very release is not newer, the preview is
+        assert_eq!(
+            (a["stable"]["newer"].clone(), a["preview"]["newer"].clone()),
+            (json!(false), json!(true))
+        );
+        // both newer on the preview channel: green first
+        let (l, v, _) = ans("0.1.0", &list, Channel::Preview);
+        assert_eq!((l.as_str(), v), ("green", json!("0.2.0")));
+        let (l, _, a) = ans("0.2.0", &list, Channel::Auto);
+        assert_eq!(l, "none");
+        assert_eq!(
+            (
+                a["latest"].clone(),
+                a["newer"].clone(),
+                a["preview"].clone()
+            ),
+            (json!("0.2.0"), json!(false), Value::Null)
+        );
+        let (l, _, _) = ans("0.2.1-preview.3", &list, Channel::Preview);
+        assert_eq!(l, "none");
+    }
+
+    /// UL2: auto is the preview channel on a preview build (Andy's machine sees yellow with no
+    /// setting), the release channel on a release; a set channel wins either way.
+    #[test]
+    fn auto_follows_the_build_and_a_set_channel_wins() {
+        let list = json!([rel("aibd-v0.2.0-preview.20", true, false)]);
+        assert_eq!(ans("0.2.0-preview.19", &list, Channel::Auto).0, "yellow");
+        assert_eq!(ans("0.2.0-preview.19", &list, Channel::Stable).0, "none");
+        assert_eq!(ans("0.1.9", &list, Channel::Auto).0, "none");
+        assert_eq!(ans("0.1.9", &list, Channel::Preview).0, "yellow");
+        let a = ans("0.1.9", &list, Channel::Stable).2;
+        assert_eq!(
+            (a["error"].clone(), a["preview"].clone()),
+            (json!("no_release_found"), Value::Null)
+        );
+        assert!(!a.to_string().contains("preview.20"), "{a}");
+        // a candidate build is on the preview channel too
+        assert_eq!(
+            Channel::Auto.effective(parse("0.2.0-preview.20-rc.1")),
+            Channel::Preview
+        );
+        assert_eq!(Channel::Auto.effective(None), Channel::Stable);
+    }
+
+    /// UL3: a candidate (-rc.M) never lights; a plain tag GitHub calls a prerelease, or a
+    /// preview tag GitHub calls a release, is told by its tag (a preview), never as green.
+    #[test]
+    fn candidates_and_mixed_rows_never_light_green() {
+        let rc = json!([rel("aibd-v0.3.0-preview.1-rc.1", true, false)]);
+        assert_eq!(ans("0.2.0", &rc, Channel::Preview).0, "none");
+        let plain_pre = json!([rel("aibd-v0.3.0", true, false)]);
+        assert_eq!(ans("0.2.0", &plain_pre, Channel::Preview).0, "none");
+        assert_eq!(kind_of(&plain_pre[0]), None);
+        let pv_rel = json!([rel("aibd-v0.3.0-preview.1", false, false)]);
+        assert_eq!(ans("0.2.0", &pv_rel, Channel::Stable).0, "none");
+        assert_eq!(ans("0.2.0", &pv_rel, Channel::Preview).0, "yellow");
+        let bad = json!([{"tag_name": "aibd-v0.3.0", "draft": false, "published_at": "2026-11-29T17:38:30Z"}]);
+        assert_eq!(ans("0.2.0", &bad, Channel::Preview).0, "none");
+    }
+
+    /// UL4: a failed ask, or an unreadable running version, lights nothing.
+    #[test]
+    fn no_light_without_an_answer() {
+        let a = answer("0.1.0", &Err("fetch_failed:6".into()), 7, Channel::Preview);
+        assert_eq!(
+            (a["light"].clone(), a["newer"].clone(), a["error"].clone()),
+            (json!("none"), json!(false), json!("fetch_failed:6"))
+        );
+        let list = json!([rel("aibd-v0.2.0", false, false)]);
+        let (l, _, a) = ans("dev", &list, Channel::Preview);
+        assert_eq!(
+            (l.as_str(), a["error"].clone()),
+            ("none", json!("current_version_unreadable"))
+        );
+    }
+
+    /// UL5: a full list without an aibd release asks for the wider list.
+    #[test]
+    fn a_full_list_without_a_release_asks_for_more() {
+        let pv: Vec<Value> = (1..=PER_PAGE)
+            .map(|n| rel(&format!("aibd-v0.3.0-preview.{n}"), true, false))
+            .collect();
+        assert!(needs_wider(&json!(pv)));
+        assert!(!needs_wider(&json!(pv[..PER_PAGE as usize - 1])));
+        let mut with = pv.clone();
+        with[0] = rel("aibd-v0.2.0", false, false);
+        assert!(!needs_wider(&json!(with)));
+        // a 1.x release (v0.1.x) is not an aibd release: still asks
+        with[0] = rel("v0.1.69", false, false);
+        assert!(needs_wider(&json!(with)));
+        assert!(!needs_wider(&json!({"message": "x"})));
+        assert_eq!(
+            wide_url(),
+            "https://api.github.com/repos/ez2app/ez2-aib/releases?per_page=20"
+        );
+    }
+
+    /// UL9: GitHub's answer of 12-08 19:4x (tags, prerelease, draft, published_at as read; the
+    /// wider list's three 1.x rows): pv17 sees yellow pv18 on auto; pv18 sees nothing; a release
+    /// build sees nothing and is told no preview; cloud-host and 1.x tags never count.
+    #[test]
+    fn the_real_list_of_12_08() {
+        let row = |t: &str, pre: bool, at: &str| json!({"tag_name": t, "prerelease": pre, "draft": false, "published_at": at});
+        let list = json!([
+            row("aibd-v0.2.0-preview.18", true, "2026-12-08T05:53:11Z"),
+            row("cloud-host-v0.2.0-preview.17", true, "2026-12-06T14:15:27Z"),
+            row("aibd-v0.2.0-preview.17", true, "2026-12-05T22:03:21Z"),
+            row("aibd-v0.2.0-preview.16", true, "2026-12-05T12:29:15Z"),
+            row("aibd-v0.2.0-preview.15", true, "2026-12-04T02:07:50Z"),
+        ]);
+        assert!(needs_wider(&list));
+        let (l, v, a) = ans("0.2.0-preview.17", &list, Channel::Auto);
+        assert_eq!((l.as_str(), v), ("yellow", json!("0.2.0-preview.18")));
+        assert_eq!(a["published_at"], "2026-12-08T05:53:11Z");
+        assert_eq!(a["stable"], Value::Null);
+        assert_eq!(ans("0.2.0-preview.18", &list, Channel::Auto).0, "none");
+        let mut wide = list.as_array().unwrap().clone();
+        wide.push(row("v0.1.69", false, "2026-11-08T01:47:01Z"));
+        wide.push(row("v0.1.68", false, "2026-11-07T00:00:00Z"));
+        let (l, _, a) = ans("0.2.0", &json!(wide), Channel::Auto);
+        assert_eq!(l, "none");
+        assert_eq!(
+            (
+                a["stable"].clone(),
+                a["preview"].clone(),
+                a["error"].clone()
+            ),
+            (Value::Null, Value::Null, json!("no_release_found"))
+        );
+    }
+
+    /// UL6: the channel file: three words; no file, a link, an oversize file, another shape or
+    /// word is auto; a set body takes `type` and `channel` only.
+    #[test]
+    fn the_channel_file_and_body() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(read_channel(d.path()), Channel::Auto);
+        for ch in [Channel::Stable, Channel::Preview, Channel::Auto] {
+            write_channel(d.path(), ch, "page:x", 1).unwrap();
+            assert_eq!(read_channel(d.path()), ch);
+        }
+        let f = d.path().join(CHANNEL_FILE);
+        std::fs::write(
+            &f,
+            br#"{"schema":"aib-update-channel/v1","channel":"beta"}"#,
+        )
+        .unwrap();
+        assert_eq!(read_channel(d.path()), Channel::Auto);
+        std::fs::write(&f, br#"{"schema":"x","channel":"preview"}"#).unwrap();
+        assert_eq!(read_channel(d.path()), Channel::Auto);
+        let mut big = br#"{"schema":"aib-update-channel/v1","channel":"preview","pad":""#.to_vec();
+        big.extend(std::iter::repeat_n(b'x', CHANNEL_MAX as usize));
+        big.extend(br#""}"#);
+        std::fs::write(&f, &big).unwrap();
+        assert_eq!(read_channel(d.path()), Channel::Auto);
+        std::fs::write(
+            &f,
+            br#"{"schema":"aib-update-channel/v1","channel":"preview"}"#,
+        )
+        .unwrap();
+        assert_eq!(read_channel(d.path()), Channel::Preview);
+        assert_eq!(
+            parse_channel(&json!({"type": "update_channel_set", "channel": "stable"})),
+            Some(Channel::Stable)
+        );
+        assert_eq!(parse_channel(&json!({"channel": "beta"})), None);
+        assert_eq!(parse_channel(&json!({"channel": "stable", "x": 1})), None);
+        assert_eq!(parse_channel(&json!({"channel": 1})), None);
+        #[cfg(unix)]
+        {
+            let real = d.path().join("real.json");
+            std::fs::write(
+                &real,
+                br#"{"schema":"aib-update-channel/v1","channel":"preview"}"#,
+            )
+            .unwrap();
+            std::fs::remove_file(&f).unwrap();
+            std::os::unix::fs::symlink(&real, &f).unwrap();
+            assert_eq!(read_channel(d.path()), Channel::Auto);
+        }
+    }
+
+    /// UL8: the compare card shows what the channel tells: no preview off the preview channel.
+    #[test]
+    fn compare_follows_the_channel() {
+        let list = json!([
+            rel("aibd-v0.2.0", false, false),
+            rel("aibd-v0.2.1-preview.1", true, false),
+            rel("aibd-v0.2.1-preview.1-rc.1", true, false),
+        ]);
+        let vs = |set| {
+            compare("0.1.0", &list, set)["versions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v["version"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(vs(Channel::Auto), ["0.2.0"]);
+        assert_eq!(vs(Channel::Preview), ["0.2.0", "0.2.1-preview.1"]);
     }
 }
