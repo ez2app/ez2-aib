@@ -32,7 +32,7 @@ k 'typeof j.band === '\''string'\'' && j.band.length <= 80 && !/[\p{Cc}\p{Cf}]/u
 # DRP5 沒 act 也問(08de5 預覽試跑頁面)
 k 'async function dryCheck() { if (hasAct('\''dryrun_state'\'') !== true) return;' 'async function dryCheck() {'
 # DRP6 開頁不問(08de5 預覽試跑頁面)
-k 'if (typeof dryCheck === '\''function'\'' && inPreview()) dryCheck(); }' '}'
+k 'if (typeof dryCheck === '\''function'\'' && inPreview()) dryCheck(); if (typeof ppFirst' 'if (typeof ppFirst'
 # DRP7 試跑也輪詢(08de5 預覽試跑頁面)
 k '    if (first.dry_run === true) {' '    if (false) {'
 # DRP8 試跑結果卡不帶 would(08de5 預覽試跑頁面)
