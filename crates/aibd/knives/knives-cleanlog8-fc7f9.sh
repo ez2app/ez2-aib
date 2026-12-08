@@ -80,7 +80,7 @@ k 'd.policy !== '\''loaded'\'' || d.can_add !== true || !W.length' 'd.policy !==
 # RD4 清單空了卡還在(ebab8 22:39 換版補登卡)
 k 'd.can_add !== true || !W.length || hasAct(SP_ADD) !== true) return '\'''\'';' 'd.can_add !== true || hasAct(SP_ADD) !== true) return '\'''\'';'
 # RD5 卡不在等你決定(ebab8 22:39 換版補登卡)
-k '${evBlkCtrl('\''dq'\'', true)}${typeof pnBtn === '\''function'\'' ? pnBtn() : '\'''\''}</div>${rd}${open ? prog + body : '\'''\''}</div>`;' '${evBlkCtrl('\''dq'\'', true)}${typeof pnBtn === '\''function'\'' ? pnBtn() : '\'''\''}</div>${open ? prog + body : '\'''\''}</div>`;'
+k '</div>${rd}${open ? prog + body : '\'''\''}</div>`;' '</div>${open ? prog + body : '\'''\''}</div>`;'
 # RD6 補登鈕沒接(ebab8 22:39 換版補登卡)
 k '    if (x.closest('\''[data-rdadd]'\'')) { if (typeof spAdd === '\''function'\'') spAdd(); return; }' '    if (x.closest('\''[data-rdadd-x]'\'')) { if (typeof spAdd === '\''function'\'') spAdd(); return; }'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
