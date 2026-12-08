@@ -14,6 +14,6 @@ su '            o.insert("unread".into(), serde_json::json!(m.unread));' \
    '            o.insert("unread".into(), serde_json::json!(m.unread.min(0))); // knife (m stays used: -D warnings)' \
    the_seat_list_shows_what_each_seat_left_unread_for_the_person
 # SU2 the count is of every message of the seat, not those to this person
-su '        let m = crate::contacts::message_counts(msgs, &format!("seat:{id}"), Some(page));' \
-   '        let m = crate::contacts::message_counts(msgs, &format!("seat:{id}"), Some(page).filter(|_| false)); // knife (page stays used)' \
+su '    let counts = crate::contacts::counts_all(facts, Some(page));' \
+   '    let counts = crate::contacts::counts_all(facts, Some(page).filter(|_| false)); // knife (page stays used)' \
    the_seat_list_shows_what_each_seat_left_unread_for_the_person

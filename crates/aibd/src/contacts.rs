@@ -15,7 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -583,40 +583,151 @@ fn closed(item: &serde_json::Map<String, Value>) -> bool {
     )
 }
 
-/// [`MsgCounts`] of `key` for the page `me` (`None` = the start-up token) from the library's
-/// facts. The page's own row (`key == me`) counts what waits for the page from anyone.
-pub fn message_counts(facts: &[aib_store::MessageFact], key: &str, me: Option<&str>) -> MsgCounts {
-    let mut c = MsgCounts::default();
-    for f in facts {
-        let unread = crate::messages::is_unread(&f.item);
-        if f.to_key == key && unread {
-            c.inbox_unread += 1;
-        }
-        let between = match me {
-            Some(me) if me == key => f.from_key == me || f.to_key == me,
-            Some(me) => {
-                (f.from_key == key && f.to_key == me) || (f.from_key == me && f.to_key == key)
-            }
-            None => f.from_key == key || f.to_key == key,
-        };
-        if !between {
-            continue;
-        }
-        if c.last_message_at.as_deref() < Some(f.created.as_str()) {
-            c.last_message_at = Some(f.created.clone());
-        }
-        let to_me = me.is_some_and(|m| f.to_key == m);
-        if to_me && unread {
-            c.unread += 1;
-        }
-        if to_me
-            && f.item.get("talk_kind").and_then(Value::as_str) == Some("decide")
-            && !closed(&f.item)
-        {
-            c.decide_open += 1;
+/// What the counts read of one message, worked out once (5b560 FINDING-aibd-cpu-message-counts
+/// 12-08: the whole library was read and each message's JSON looked at again for every contact
+/// and every seat, on every list the page asks for every 2.5 s; one core all the time).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CountFact {
+    pub from_key: String,
+    pub to_key: String,
+    pub created: String,
+    /// queued or delivered
+    pub unread: bool,
+    /// a `decide` not done or archived
+    pub decide_open: bool,
+}
+
+impl CountFact {
+    pub fn of(f: &aib_store::MessageFact) -> Self {
+        Self {
+            from_key: f.from_key.clone(),
+            to_key: f.to_key.clone(),
+            created: f.created.clone(),
+            unread: crate::messages::is_unread(&f.item),
+            decide_open: f.item.get("talk_kind").and_then(Value::as_str) == Some("decide")
+                && !closed(&f.item),
         }
     }
-    c
+}
+
+/// [`MsgCounts`] of every key for the page `me` (`None` = the start-up token), in one pass over
+/// the library's facts; a key not in it has none ([`MsgCounts::default`]). The page's own row
+/// (`me`) counts what waits for the page from anyone; another contact's, only what is between
+/// it and the page; for the start-up token, any message of the contact.
+pub fn counts_all(facts: &[CountFact], me: Option<&str>) -> HashMap<String, MsgCounts> {
+    let mut by: HashMap<String, MsgCounts> = HashMap::new();
+    for f in facts {
+        if f.unread {
+            by.entry(f.to_key.clone()).or_default().inbox_unread += 1;
+        }
+        // the (at most two) rows this message is "between" for
+        let (own, other) = match me {
+            Some(m) => (
+                (f.from_key == m || f.to_key == m).then_some(m),
+                if f.to_key == m && f.from_key != m {
+                    Some(f.from_key.as_str())
+                } else if f.from_key == m && f.to_key != m {
+                    Some(f.to_key.as_str())
+                } else {
+                    None
+                },
+            ),
+            None => (
+                Some(f.from_key.as_str()),
+                (f.to_key != f.from_key).then_some(f.to_key.as_str()),
+            ),
+        };
+        let to_me = me.is_some_and(|m| f.to_key == m);
+        for key in [own, other].into_iter().flatten() {
+            let c = by.entry(key.to_owned()).or_default();
+            if c.last_message_at.as_deref() < Some(f.created.as_str()) {
+                c.last_message_at = Some(f.created.clone());
+            }
+            if to_me && f.unread {
+                c.unread += 1;
+            }
+            if to_me && f.decide_open {
+                c.decide_open += 1;
+            }
+        }
+    }
+    by
+}
+
+/// [`MsgCounts`] of `key` for the page `me` from the library's facts ([`counts_all`] of one).
+pub fn message_counts(facts: &[aib_store::MessageFact], key: &str, me: Option<&str>) -> MsgCounts {
+    let facts: Vec<CountFact> = facts.iter().map(CountFact::of).collect();
+    counts_all(&facts, me).remove(key).unwrap_or_default()
+}
+
+/// How long kept count facts are used at most, changed or not: a write by another process on
+/// a file system that is slow to show it (NTFS keeps a file's size and time in its folder entry
+/// late while the file is open) still shows by then.
+const KEEP_FACTS: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// What says the library may have changed: its file, this process's writes, and the size and
+/// time of the file and of its write-ahead log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LibMark {
+    path: std::path::PathBuf,
+    writes: u64,
+    file: Option<(u64, std::time::SystemTime)>,
+    wal: Option<(u64, std::time::SystemTime)>,
+}
+
+impl LibMark {
+    fn of(path: &Path) -> Self {
+        let meta = |p: &Path| {
+            std::fs::metadata(p)
+                .ok()
+                .and_then(|m| Some((m.len(), m.modified().ok()?)))
+        };
+        let mut wal = path.as_os_str().to_owned();
+        wal.push("-wal");
+        // read before the facts: a write after this mark changes the next one
+        Self {
+            path: path.to_path_buf(),
+            writes: aib_store::message_writes_done(),
+            file: meta(path),
+            wal: meta(Path::new(&wal)),
+        }
+    }
+}
+
+type KeptFacts = (LibMark, std::time::Instant, std::sync::Arc<Vec<CountFact>>);
+static KEPT_FACTS: Mutex<Option<KeptFacts>> = Mutex::new(None);
+static FACT_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How many times the count facts were read from the library (tests: the lists read it again
+/// only when it changed).
+#[doc(hidden)]
+pub fn count_fact_reads() -> u64 {
+    FACT_READS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The count facts of the whole library, read again only when it may have changed
+/// ([`LibMark`]) or after [`KEEP_FACTS`]; unreadable ⇒ none (the lists still show, with zeros).
+pub fn count_facts(db: &aib_store::MessageDb) -> std::sync::Arc<Vec<CountFact>> {
+    let mark = LibMark::of(db.path());
+    if let Ok(k) = KEPT_FACTS.lock() {
+        if let Some((m, at, facts)) = k.as_ref() {
+            if *m == mark && at.elapsed() < KEEP_FACTS {
+                return facts.clone();
+            }
+        }
+    }
+    FACT_READS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let facts = match db.facts(None) {
+        Ok(f) => std::sync::Arc::new(f.iter().map(CountFact::of).collect::<Vec<_>>()),
+        Err(e) => {
+            tracing::warn!(error = %e, "messages unreadable; lists show no counts");
+            return std::sync::Arc::new(Vec::new());
+        }
+    };
+    if let Ok(mut k) = KEPT_FACTS.lock() {
+        *k = Some((mark, std::time::Instant::now(), facts.clone()));
+    }
+    facts
 }
 
 /// Most pairs `GET /api/v1/flows` returns (IFACE-S89-talk-2b §3).
@@ -1012,6 +1123,83 @@ mod tests {
             created: at.into(),
             created_unix: 0,
             item,
+        }
+    }
+
+    /// The counts as they were worked out before the one pass: every message looked at again
+    /// for each key (kept here as the yardstick).
+    fn counts_key_by_key(
+        facts: &[aib_store::MessageFact],
+        key: &str,
+        me: Option<&str>,
+    ) -> MsgCounts {
+        let mut c = MsgCounts::default();
+        for f in facts {
+            let unread = crate::messages::is_unread(&f.item);
+            if f.to_key == key && unread {
+                c.inbox_unread += 1;
+            }
+            let between = match me {
+                Some(me) if me == key => f.from_key == me || f.to_key == me,
+                Some(me) => {
+                    (f.from_key == key && f.to_key == me) || (f.from_key == me && f.to_key == key)
+                }
+                None => f.from_key == key || f.to_key == key,
+            };
+            if !between {
+                continue;
+            }
+            if c.last_message_at.as_deref() < Some(f.created.as_str()) {
+                c.last_message_at = Some(f.created.clone());
+            }
+            let to_me = me.is_some_and(|m| f.to_key == m);
+            if to_me && unread {
+                c.unread += 1;
+            }
+            if to_me
+                && f.item.get("talk_kind").and_then(Value::as_str) == Some("decide")
+                && !closed(&f.item)
+            {
+                c.decide_open += 1;
+            }
+        }
+        c
+    }
+
+    /// 5b560 FINDING-aibd-cpu-message-counts: one pass gives every key what the key-by-key
+    /// counting gave, for the page, for a seat asking, and for the start-up token; messages to
+    /// oneself, between two others, of every status and kind.
+    #[test]
+    fn one_pass_counts_every_key_as_key_by_key_did() {
+        let keys = [
+            "human:00000000000000aa",
+            "seat:s1",
+            "seat:s2",
+            "human:00000000000000bb",
+        ];
+        let mut facts = Vec::new();
+        let mut n = 0;
+        for from in keys {
+            for to in keys {
+                for status in ["delivered", "queued", "read", "done", "archived"] {
+                    for kind in ["say", "decide"] {
+                        n += 1;
+                        // times out of order, so the newest is not always the last one
+                        let at = format!("2026-11-18T07:{:02}:00Z", (n * 37) % 60);
+                        facts.push(fact(from, to, &at, status, kind));
+                    }
+                }
+            }
+        }
+        let counted: Vec<CountFact> = facts.iter().map(CountFact::of).collect();
+        for me in [Some(keys[0]), Some(keys[1]), None] {
+            let all = counts_all(&counted, me);
+            for key in keys.iter().copied().chain(["seat:none"]) {
+                let want = counts_key_by_key(&facts, key, me);
+                let got = all.get(key).cloned().unwrap_or_default();
+                assert_eq!(got, want, "reason: one_pass_differs key={key} me={me:?}");
+                assert_eq!(message_counts(&facts, key, me), want, "key={key} me={me:?}");
+            }
         }
     }
 

@@ -21,6 +21,7 @@
 use crate::{Result, StoreError};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
@@ -217,6 +218,17 @@ fn prepare(conn: &mut Connection) -> Result<()> {
     }
 }
 
+/// Writes made by every message library open in this process (5b560
+/// FINDING-aibd-cpu-message-counts): a reader that keeps what it read sees here whether anything
+/// may have changed since, without reading the table again.
+static WRITES: AtomicU64 = AtomicU64::new(0);
+
+/// How many writes the message libraries of this process have finished (any outcome); it only
+/// grows.
+pub fn writes_done() -> u64 {
+    WRITES.load(Ordering::SeqCst)
+}
+
 impl MessageDb {
     /// Open (or create) the message library and start its writer.
     pub fn open(path: &Path) -> Result<MessageDb> {
@@ -249,7 +261,10 @@ impl MessageDb {
     ) -> Result<T> {
         let (rtx, rrx) = mpsc::sync_channel(1);
         let job: Job = Box::new(move |c| {
-            let _ = rtx.send(f(c));
+            let done = f(c);
+            // counted before the answer goes back: whoever waits on this write sees it counted
+            WRITES.fetch_add(1, Ordering::SeqCst);
+            let _ = rtx.send(done);
         });
         self.tx
             .as_ref()

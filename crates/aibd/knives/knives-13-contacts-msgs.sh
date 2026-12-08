@@ -13,16 +13,16 @@ cu() { python3 -I scripts/knife.py crates/aibd/src/contacts.rs "$1" "$2" --expec
 cm() { python3 -I scripts/knife.py crates/aibd/src/contacts.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --test contacts_messages "$3"; }
 # CM1 the seat's own inbox is not counted
-cu '        if f.to_key == key && unread {' \
-   '        if false && f.to_key == key && unread { // knife' \
+cu '        if f.unread {' \
+   '        if false && f.unread { // knife' \
    the_counts_are_what_waits_for_the_page_and_for_the_seat
 # CM2 a read message still counts as unread
-cu '        if to_me && unread {' \
-   '        if to_me { // knife' \
+cu '            if to_me && f.unread {' \
+   '            if to_me { // knife' \
    the_counts_are_what_waits_for_the_page_and_for_the_seat
 # CM3 the newest message of any pair dates the row
-cu '                (f.from_key == key && f.to_key == me) || (f.from_key == me && f.to_key == key)' \
-   '                f.from_key == key || f.to_key == key || me.is_empty() // knife' \
+cu '                } else if f.from_key == m && f.to_key != m {' \
+   '                } else if f.to_key != m { // knife' \
    the_counts_are_what_waits_for_the_page_and_for_the_seat
 # CM4 a closed (done) decide is still open
 cu '        Some("done" | "archived")' \
