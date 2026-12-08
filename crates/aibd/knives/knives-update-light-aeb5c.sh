@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UL-P1–UL-P12 左上更新燈的頁面(aeb5c 12-08;DECISION-update-lights-5b560-1208 A / Q4,aibd #960 18992 的 light):
+# UL-P1–UL-P15 左上更新燈的頁面(aeb5c 12-08;DECISION-update-lights-5b560-1208 A / Q4,aibd #960 18992 的 light):
 # 綠 ✓ = 新的正式版、黃「預覽」= 新的預覽版;none / 不認得不亮;舊 aibd 沒 light ⇒ 綠;--upd-* 色、光圈跟燈色;卡全列正式 / 預覽。
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -u
@@ -35,4 +35,10 @@ kc '42.857%{box-shadow:0 0 0 4px rgba(var(--upd-rgb),.55)' '42.857%{box-shadow:0
 kc '.brandt .bnew{position:absolute;top:-8px;right:-8px;z-index:6;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--upd-c);' '.brandt .bnew{position:absolute;top:-8px;right:-8px;z-index:6;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--red);'
 # UL-P12 卡上的新版號不跟燈色(紅在 upd_mark_not_light_colour)
 kc '.brandt .ucard .uvv b{color:var(--upd-c);' '.brandt .ucard .uvv b{color:var(--gold);'
+# UL-P13 燈卡把本機候選的第二行灰字(預覽 pv19-rN · 安裝於 …)丟了(5b560 12-08)(紅在 upd_card_local_label_lost)
+k "<b>\${esc(n.latest)}</b></div>\${updPre('div')}" "<b>\${esc(n.latest)}</b></div>"
+# UL-P14 燈卡的 aria-label 沒念那一行(紅在 upd_card_local_label_lost)
+k "(v ? ' · ' + say + updPreSay() : '')" "(v ? ' · ' + say : '')"
+# UL-P15 燈卡的框不跟燈色(綠燈金框)(18992 #969 N1)(紅在 upd_card_frame_not_light_colour)
+kc 'border:1px solid var(--upd-c,var(--gold));' 'border:1px solid var(--gold);'
 [ -z "${KNIFE_MISS}" ] || { echo "update-light: ${#KNIFE_MISS} knife(s) missed" >&2; exit 1; }

@@ -4710,11 +4710,18 @@ lateChecks.push((async () => {
     [n, hh] = L({ light: 'green', stable: { latest: '0.2.0', newer: true }, preview: { latest: '0.2.1-preview.1', newer: true } });
     ok(hh.includes('<div class="ulist"><div class="ul upd-green"><i aria-hidden="true">✓</i>正式版 <b>0.2.0</b></div><div class="ul upd-yellow"><i aria-hidden="true">預覽</i>預覽版 <b>0.2.1-preview.1</b></div></div>'), 'reason: upd_card_not_both ' + hh);
     [n, hh] = L({ light: 'green', stable: { latest: '0.2.0', newer: true }, preview: null }); ok((hh.match(/class="ul /g) || []).length === 1, 'reason: upd_card_preview_off_channel');
-    [n, hh] = L({ light: 'green', stable: { latest: '0.2.0', newer: false }, preview: { latest: '<b>', newer: true } }); ok(!hh.includes('class="ulist"'), 'reason: upd_card_not_newer_listed ' + hh); }
+    [n, hh] = L({ light: 'green', stable: { latest: '0.2.0', newer: false }, preview: { latest: '<b>', newer: true } }); ok(!hh.includes('class="ulist"'), 'reason: upd_card_not_newer_listed ' + hh);
+    // 5b560 12-08:本機候選的第二行灰字(pv19 的 verPre / verPreHtml)留在燈卡裡,版號那一行底下;沒有 verPre(main)照舊
+    [n, hh] = L({ light: 'yellow', light_version: '0.2.0-preview.13', preview: { latest: '0.2.0-preview.13', newer: true } }); ok(!hh.includes('vpre'), 'reason: upd_card_pre_without_verpre');
+    u.box.verPre = () => '預覽 pv19-r4 · 安裝於 2026-12-08 18:23'; u.box.verPreHtml = (t) => `<${t} class="vpre">${u.box.verPre()}</${t}>`;
+    [n, hh] = L({ light: 'yellow', light_version: '0.2.0-preview.13', preview: { latest: '0.2.0-preview.13', newer: true } });
+    ok(hh.includes('<b>0.2.0-preview.13</b></div><div class="vpre">預覽 pv19-r4 · 安裝於 2026-12-08 18:23</div><div class="ulist">') && hh.includes('目前版本 0.2.0-preview.12 · 預覽 pv19-r4 · 安裝於 2026-12-08 18:23 · 有預覽版'), 'reason: upd_card_local_label_lost ' + hh.slice(0, 400));
+    delete u.box.verPre; delete u.box.verPreHtml; }
   { const css = read('apps/web/dist/ws.css'), kf = (css.match(/@keyframes brbreath\{[^\n]*\}\}/) || [''])[0], dot = (css.match(/@keyframes brdot\{[^\n]*\}\}/) || [''])[0];
     ok(/--upd-green:#[0-9a-f]{6}; --upd-green-rgb:[\d,]+; --upd-yellow:#[0-9a-f]{6}; --upd-yellow-rgb:[\d,]+;/.test(css) && css.includes('.brandt.hasnew{--upd-c:var(--upd-green);--upd-rgb:var(--upd-green-rgb)}.brandt.hasnew.upd-yellow{--upd-c:var(--upd-yellow);--upd-rgb:var(--upd-yellow-rgb)}'), 'reason: upd_light_tokens');
     ok(kf.includes('rgba(var(--upd-rgb),') && !/rgba\(\d/.test(kf) && dot.includes('rgba(var(--upd-rgb),') && !/rgba\(\d/.test(dot), 'reason: upd_glow_not_light_colour');
-    ok(/\.brandt \.bnew\{[^}]*background:var\(--upd-c\)/.test(css) && css.includes('.brandt .ucard .uvv b{color:var(--upd-c);'), 'reason: upd_mark_not_light_colour'); }
+    ok(/\.brandt \.bnew\{[^}]*background:var\(--upd-c\)/.test(css) && css.includes('.brandt .ucard .uvv b{color:var(--upd-c);'), 'reason: upd_mark_not_light_colour');
+    ok(/\.brandt \.ucard::after\{[^}]*border:1px solid var\(--upd-c,var\(--gold\)\)/.test(css), 'reason: upd_card_frame_not_light_colour'); } // 18992 #969 N1:綠燈的卡不再是金框
   // pv19-r3:有新版時滑過出的是升級卡;第二行小灰字放在「目前 → 新版」之下,視窗的「從」不帶
   { const TPF = (ms) => { const d = new Date(ms + 8 * 3600e3), z = (n) => String(n).padStart(2, '0'); return { y: String(d.getUTCFullYear()), mo: z(d.getUTCMonth() + 1), d: z(d.getUTCDate()), h: z(d.getUTCHours()), mi: z(d.getUTCMinutes()), s: z(d.getUTCSeconds()) }; };
     const l = mk({ upd: { info: INFO } }); l.box.Date.parse = Date.parse; l.box.tparts = TPF; Object.assign(l.S.version, { local_label: 'pv19-r3', installed_at: '2026-12-08T10:23:45Z' }); const x = l.F.brandHtml(); l.F.updOpen(); const d = l.F.updDlgHtml();

@@ -2396,7 +2396,7 @@ label.rvr{cursor:pointer}
 .brandt.hasnew.updseen .bnew{display:none}
 @media (prefers-reduced-motion:reduce){.brandt .bnew{animation:none}}
 .brandt .ucard{position:absolute;top:100%;left:0;z-index:60;padding-top:10px;opacity:0;pointer-events:none;font-size:13px;font-weight:400;letter-spacing:0;line-height:1.5;white-space:nowrap;color:var(--text)}
-.brandt .ucard::after{content:"";position:absolute;inset:10px 0 0;z-index:-1;background:var(--panel);border:1px solid var(--gold);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.brandt .ucard::after{content:"";position:absolute;inset:10px 0 0;z-index:-1;background:var(--panel);border:1px solid var(--upd-c,var(--gold));border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 .brandt .ucard>*{margin:8px 14px}
 .brandt .ucard .uvv{display:flex;gap:8px;align-items:center;font-size:14px}.brandt .ucard .uvv b{color:var(--upd-c);font-size:16px}
 .brandt .ucard .udt{color:var(--dim)}
