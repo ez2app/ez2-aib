@@ -29,8 +29,10 @@ async fn the_version_route_carries_the_label_and_the_install_time() {
         v.body
     );
 
-    // the install time: this process's executable's mtime (in-process daemon: the test binary)
+    // the install time: this process's executable's mtime (in-process daemon: the test binary),
+    // with no setup stamp beside it (one an interrupted run left is taken away first)
     let exe = std::env::current_exe().unwrap();
+    let _ = std::fs::remove_file(exe.parent().unwrap().join(aibd::winsetup::INSTALLED_AT));
     let secs = std::fs::metadata(&exe)
         .unwrap()
         .modified()
@@ -45,6 +47,37 @@ async fn the_version_route_carries_the_label_and_the_install_time() {
         v.body
     );
 
+    // 5b560 12-08: the setup's stamp beside the program (the test binary here) comes first on
+    // Windows, when it names this program's SHA-256; Mac / Linux keep the mtime. The stamp
+    // naming another program is not read anywhere.
+    let mtime = aibd::install::rfc3339(secs);
+    let stamp = exe.parent().unwrap().join(aibd::winsetup::INSTALLED_AT);
+    let _gone = Gone(stamp.clone());
+    let sha = aibd::install::sha256_file(&exe).unwrap();
+    // 2026-12-08T11:00:00Z, not the file's mtime
+    std::fs::write(
+        &stamp,
+        aibd::winsetup::stamp_text(1_796_727_600, &"0".repeat(64)),
+    )
+    .unwrap();
+    let other = d.call("GET", "/api/v1/version", Some(&page), None).await;
+    assert_eq!(
+        other.json["installed_at"].as_str(),
+        Some(mtime.as_str()),
+        "another program's stamp: {}",
+        other.body
+    );
+    std::fs::write(&stamp, aibd::winsetup::stamp_text(1_796_727_600, &sha)).unwrap();
+    let s = d.call("GET", "/api/v1/version", Some(&page), None).await;
+    assert_eq!(s.code, 200, "{}", s.body);
+    let want = if cfg!(windows) {
+        "2026-12-08T11:00:00Z"
+    } else {
+        mtime.as_str()
+    };
+    assert_eq!(s.json["installed_at"].as_str(), Some(want), "{}", s.body);
+    drop(_gone);
+
     // with a wrong credential: refused, and neither field is said (`None` here would send the
     // harness's own token)
     let n = d
@@ -56,4 +89,12 @@ async fn the_version_route_carries_the_label_and_the_install_time() {
         "{}",
         n.body
     );
+}
+
+/// The stamp written beside the test binary, taken away however the test ends.
+struct Gone(std::path::PathBuf);
+impl Drop for Gone {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }

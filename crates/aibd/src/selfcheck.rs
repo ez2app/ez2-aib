@@ -103,8 +103,48 @@ fn version_line_with(label: Option<&str>) -> String {
 /// When this aibd's executable file was last written (its mtime), RFC 3339 UTC; `None` when
 /// the path or its time cannot be read. The page shows it under the version as 「安裝於」
 /// (Andy 12-08 18:3x). A swap that `mv`s a placed file in keeps the time it was placed.
+///
+/// On Windows the setup's stamp beside the program ([`crate::winsetup::INSTALLED_AT`]) comes
+/// first: when the setup moved this very program in (its SHA-256 is the stamp's). A copy made
+/// outside the setup keeps an older mtime there (5b560 12-08). No stamp, or a stamp of another
+/// program ⇒ the mtime. Mac / Linux: the mtime only, as before.
 pub fn installed_at() -> Option<String> {
-    installed_at_of(&std::env::current_exe().ok()?)
+    let exe = std::env::current_exe().ok()?;
+    // this program's SHA-256, read once: it cannot change under a running process
+    static SHA: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    installed_at_with(&exe, cfg!(windows), &|p| {
+        SHA.get_or_init(|| crate::install::sha256_file(p).ok())
+            .clone()
+    })
+}
+
+/// [`installed_at`] for the program `exe`: the setup's stamp first when `stamp` (Windows),
+/// then the mtime; `sha_of` is the program's SHA-256.
+pub fn installed_at_with(
+    exe: &std::path::Path,
+    stamp: bool,
+    sha_of: &dyn Fn(&std::path::Path) -> Option<String>,
+) -> Option<String> {
+    if stamp {
+        if let Some(secs) = stamped_at(exe, sha_of) {
+            return Some(crate::install::rfc3339(secs));
+        }
+    }
+    installed_at_of(exe)
+}
+
+/// The setup's stamp beside `exe`: a plain file (not a link), small, ours and naming `exe`.
+fn stamped_at(
+    exe: &std::path::Path,
+    sha_of: &dyn Fn(&std::path::Path) -> Option<String>,
+) -> Option<u64> {
+    let f = exe.parent()?.join(crate::winsetup::INSTALLED_AT);
+    let m = std::fs::symlink_metadata(&f).ok()?;
+    if !m.file_type().is_file() || m.len() > crate::winsetup::INSTALLED_AT_MAX {
+        return None;
+    }
+    let text = std::fs::read_to_string(&f).ok()?;
+    crate::winsetup::stamp_read(&text, &sha_of(exe)?)
 }
 
 fn installed_at_of(p: &std::path::Path) -> Option<String> {
@@ -824,7 +864,95 @@ mod tests {
             Some("2026-12-08T10:24:46Z")
         );
         assert_eq!(super::installed_at_of(&d.path().join("missing")), None);
-        assert!(super::installed_at().is_some(), "the test binary's own time reads");
+        assert!(
+            super::installed_at().is_some(),
+            "the test binary's own time reads"
+        );
+    }
+
+    /// 5b560 12-08: on Windows the setup's stamp comes first, only when it names this very
+    /// program; Mac / Linux read the mtime only, stamp or not.
+    #[test]
+    fn the_setup_stamp_comes_first_on_windows_only_for_this_program() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("aibd.exe");
+        let f = std::fs::File::create(&exe).unwrap();
+        // the file's mtime: 2026-12-08T10:23:45Z
+        f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_796_725_425))
+            .unwrap();
+        drop(f);
+        let sha = "ab".repeat(32);
+        let mine = |_: &std::path::Path| Some("ab".repeat(32));
+        let mtime = Some("2026-12-08T10:23:45Z");
+        let stamp = d.path().join(crate::winsetup::INSTALLED_AT);
+        // no stamp: the mtime
+        assert_eq!(
+            super::installed_at_with(&exe, true, &mine).as_deref(),
+            mtime
+        );
+        // the setup's stamp for this program (2026-12-08T11:00:00Z)
+        std::fs::write(&stamp, crate::winsetup::stamp_text(1_796_727_600, &sha)).unwrap();
+        assert_eq!(
+            super::installed_at_with(&exe, true, &mine).as_deref(),
+            Some("2026-12-08T11:00:00Z"),
+            "reason: stamp_not_first"
+        );
+        // Mac / Linux: unchanged, the mtime
+        assert_eq!(
+            super::installed_at_with(&exe, false, &mine).as_deref(),
+            mtime,
+            "reason: stamp_read_off_windows"
+        );
+        // another program's stamp, or a program that cannot be read: the mtime
+        let other = |_: &std::path::Path| Some("cd".repeat(32));
+        assert_eq!(
+            super::installed_at_with(&exe, true, &other).as_deref(),
+            mtime
+        );
+        let unread = |_: &std::path::Path| None;
+        assert_eq!(
+            super::installed_at_with(&exe, true, &unread).as_deref(),
+            mtime
+        );
+        // larger than a stamp can be: not read
+        let mut big = crate::winsetup::stamp_text(1_796_727_600, &sha);
+        big.push_str(&" ".repeat(crate::winsetup::INSTALLED_AT_MAX as usize));
+        std::fs::write(&stamp, &big).unwrap();
+        assert_eq!(
+            super::installed_at_with(&exe, true, &mine).as_deref(),
+            mtime,
+            "reason: big_stamp_read"
+        );
+        // exactly the largest size: read
+        let mut edge = crate::winsetup::stamp_text(1_796_727_600, &sha);
+        let pad = crate::winsetup::INSTALLED_AT_MAX as usize - edge.len();
+        edge.push_str(&" ".repeat(pad));
+        std::fs::write(&stamp, &edge).unwrap();
+        assert_eq!(
+            super::installed_at_with(&exe, true, &mine).as_deref(),
+            Some("2026-12-08T11:00:00Z"),
+            "reason: edge_stamp_unread"
+        );
+        // a folder where the stamp goes: the mtime
+        std::fs::remove_file(&stamp).unwrap();
+        std::fs::create_dir(&stamp).unwrap();
+        assert_eq!(
+            super::installed_at_with(&exe, true, &mine).as_deref(),
+            mtime
+        );
+        std::fs::remove_dir(&stamp).unwrap();
+        // a link to a good stamp: not read (Unix here; Windows links need a right)
+        #[cfg(unix)]
+        {
+            let real = d.path().join("real.json");
+            std::fs::write(&real, crate::winsetup::stamp_text(1_796_727_600, &sha)).unwrap();
+            std::os::unix::fs::symlink(&real, &stamp).unwrap();
+            assert_eq!(
+                super::installed_at_with(&exe, true, &mine).as_deref(),
+                mtime,
+                "reason: link_stamp_read"
+            );
+        }
     }
 
     /// pv16 (3e53b RULING-pv16-orphans 題 2 / 3 甲): neither row ever fails the check; off
