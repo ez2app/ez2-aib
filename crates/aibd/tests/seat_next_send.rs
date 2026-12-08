@@ -461,3 +461,96 @@ async fn a_step_sent_during_a_turn_is_written_after_it_in_its_own_voice() {
     assert_eq!(got(&cwd, step), 1, "reason: queued_step_not_written_once");
     d.shutdown().await;
 }
+
+/// 5b560 12-08 19:5x (18992 q_c96755653229cde5: seat_done answered 404 thread_not_found on
+/// rev 2, 3 and 4): a seat closes its own next step as `seat_done` does it (ctl.rs
+/// seat_done_one: message_read with the row's thread_id, then message_done at the revision the
+/// read left). The thread is `seat:<id>~system:next`; another seat can neither read nor close
+/// it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_seat_closes_its_own_next_step_the_way_seat_done_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let cwd = seat_dir(dir.path(), "closes");
+    let (seat, _session) = d.open("safe", &cwd).await;
+    let tok = aibd::seat_token::tokens().issue(&seat).unwrap();
+    let (other, _s2) = d.open("safe", &seat_dir(dir.path(), "other")).await;
+    let other_tok = aibd::seat_token::tokens().issue(&other).unwrap();
+    let cred = d.page(true).await;
+    let step = "結得掉的下一步";
+    let r = d
+        .call("POST", "/api/v1/act", Some(&tok), Some(&now("reply", step)))
+        .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&cred),
+            Some(&send(&seat, &sha(step))),
+        )
+        .await;
+    assert_eq!(r.code, 200, "reason: step_not_sent {}", r.body);
+    let id = r.json["message_id"].as_str().unwrap().to_string();
+
+    // the inbox as seat_inbox reads it
+    let inbox = serde_json::json!({"type": "message_inbox"}).to_string();
+    let r = d
+        .call("POST", "/api/v1/act", Some(&tok), Some(&inbox))
+        .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let m = r.json["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["message_id"] == id.as_str())
+        .unwrap_or_else(|| panic!("reason: next_not_in_inbox {}", r.body))
+        .clone();
+    let tid = m["thread_id"].as_str().unwrap().to_string();
+    assert_eq!(tid, format!("seat:{seat}~system:next"), "{}", r.body);
+
+    // another seat: not its thread, not its message
+    let read = |t: &str| {
+        serde_json::json!({"type": "message_read", "thread_id": t, "message_id": id}).to_string()
+    };
+    let r = d
+        .call("POST", "/api/v1/act", Some(&other_tok), Some(&read(&tid)))
+        .await;
+    assert_eq!(r.code, 404, "reason: other_seat_read_it {}", r.body);
+    let theirs = format!("seat:{other}~system:next");
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&other_tok),
+            Some(&read(&theirs)),
+        )
+        .await;
+    assert_eq!(
+        r.code, 404,
+        "reason: other_seat_read_it_as_its_own {}",
+        r.body
+    );
+
+    // the seat itself: read, then done at the read's revision
+    let r = d
+        .call("POST", "/api/v1/act", Some(&tok), Some(&read(&tid)))
+        .await;
+    assert_eq!(r.code, 200, "reason: own_next_step_not_read {}", r.body);
+    let rev = r.json["message"]["revision"].as_i64().unwrap();
+    let done = serde_json::json!({"type": "message_done", "message_id": id,
+        "expected_revision": rev, "why": "做完了"})
+    .to_string();
+    let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&done)).await;
+    assert_eq!(r.code, 200, "reason: own_next_step_not_closed {}", r.body);
+    assert_eq!(r.json["message"]["status"], "done", "{}", r.body);
+    let r = d
+        .call("POST", "/api/v1/act", Some(&tok), Some(&inbox))
+        .await;
+    assert!(
+        !r.body.contains(&id),
+        "reason: closed_next_step_still_in_inbox {}",
+        r.body
+    );
+    d.shutdown().await;
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# NQ1–NQ34 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
+# NQ1–NQ37 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
 # reads the line now and sends it once, never a changed, busy / decide, old or person step.
 # Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
@@ -168,3 +168,23 @@ un '        self.0.clear();' \
 e3 crates/aibd/src/seat_next_send.rs \
    '    if crate::seat_input::held_as_user_page(&page).await || page.carried {' \
    '    if (false && crate::seat_input::held_as_user_page(&page).await) || page.carried {'
+# NQ35–NQ37 (5b560 12-08 19:5x: seat_done on a next step was 404 thread_not_found): the seat reads and
+# closes its own system thread; no other reader, no other name
+e4() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail a_seat_closes_its_own_next_step_the_way_seat_done_does \
+  -- cargo test -p aibd --locked --test seat_next_send a_seat_closes_its_own_next_step_the_way_seat_done_does; }
+um() { python3 -I scripts/knife.py crates/aibd/src/messages.rs "$1" "$2" \
+  --expect-fail "messages::tests::$3" \
+  -- cargo test -p aibd --locked --lib "messages::tests::$3"; }
+# NQ35 the system thread is not taken (the bug: seat_done 404)
+e4 crates/aibd/src/messages.rs \
+   '    let system = system_thread_of(thread_id, &me);' \
+   '    let system = system_thread_of(thread_id, &me) && false;'
+# NQ36 any reader's system thread is taken
+um '            .any(|s| thread_id == thread_of(s, me))' \
+   '            .any(|s| thread_id.ends_with(s) && !me.is_empty())' \
+   a_system_thread_is_only_the_readers_own
+# NQ37 a reader that is not a seat or a person key counts
+um '    key_ok(me)' \
+   '    (key_ok(me) || me.starts_with("system:"))' \
+   a_system_thread_is_only_the_readers_own
