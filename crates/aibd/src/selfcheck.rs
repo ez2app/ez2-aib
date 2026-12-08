@@ -76,14 +76,28 @@ impl Row {
     }
 }
 
-/// `aibd 0.2.0-preview.1 macos-aarch64`
+/// A local candidate's label (Andy 12-08 17:3x: 本機候選 = `pv19-r<n>`), set only when such a
+/// build is made (`AIBD_LOCAL_LABEL=pv19-r1 cargo build …`). The version itself stays the
+/// published one (`CARGO_PKG_VERSION`): the update check orders by it, so the next public
+/// preview still reads as newer; the label is shown, never compared.
+pub const LOCAL_LABEL: Option<&str> = option_env!("AIBD_LOCAL_LABEL");
+
+/// `aibd 0.2.0-preview.1 macos-aarch64`, and ` pv19-r1` after it on a labelled local build
 pub fn version_line() -> String {
-    format!(
+    version_line_with(LOCAL_LABEL)
+}
+
+fn version_line_with(label: Option<&str>) -> String {
+    let base = format!(
         "aibd {} {}-{}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH
-    )
+    );
+    match label {
+        Some(l) if !l.is_empty() => format!("{base} {l}"),
+        _ => base,
+    }
 }
 
 /// What [`check_process_management`] saw: the stop, and whether the tree's
@@ -753,6 +767,23 @@ pub fn render_json(rows: &[Row]) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    /// A local candidate's label is shown after the platform; the version itself is unchanged,
+    /// so the update check still reads it (and a later public preview reads as newer).
+    #[test]
+    fn a_local_label_follows_the_version_line_and_leaves_the_version_alone() {
+        let plain = super::version_line_with(None);
+        assert_eq!(super::version_line_with(Some("")), plain);
+        assert_eq!(
+            super::version_line_with(Some("pv19-r1")),
+            format!("{plain} pv19-r1")
+        );
+        let ver = plain.split(' ').nth(1).unwrap();
+        assert_eq!(ver, env!("CARGO_PKG_VERSION"));
+        let cur = crate::update_check::parse(ver).expect("the version still parses");
+        let next = crate::update_check::parse("0.2.0-preview.19").unwrap();
+        assert!(next > cur, "0.2.0-preview.19 must read as newer than {ver}");
+    }
+
     /// pv16 (3e53b RULING-pv16-orphans 題 2 / 3 甲): neither row ever fails the check; off
     /// and PID 1 = aibd are `unverified` with a fixed code, never a path or pid.
     #[test]

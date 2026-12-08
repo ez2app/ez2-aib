@@ -3069,7 +3069,7 @@
     if (!S.plg && hasAct('plugin_list') === true) setTimeout(plgLoad, 0);
     const canPerf = plgOn('perf-thermal') && hasAct('perf_plan') === true;
     const canClean = plgOn('disk-clean') && hasAct('clean_scan') === true;
-    const myVer = S.version && (S.version.version || S.version.git_sha) ? String(S.version.version || String(S.version.git_sha).slice(0, 9)) : '';
+    const myVer = S.version && (S.version.version || S.version.git_sha) ? String(S.version.version || String(S.version.git_sha).slice(0, 9)) + (typeof S.version.local_label === 'string' && S.version.local_label ? ' · ' + S.version.local_label.slice(0, 24) : '') : '';
     // Andy 17:23:本機狀態卡只留清單(宮格拿掉);版本原本只在宮格，改放列的滑鼠提示
     let h = `<div class="hrow main"${myVer ? ` title="版本 ${esc(myVer)}"` : ''}><span class="hd ${dot}"></span><span class="hn">本機</span><span class="hv">${esc(lvl ? '溫度' + lvW : '')}</span></div>`;
     if (last && typeof last.avg === 'number') h += `<div class="hrow"><span class="hd ${dot}"${lvl ? ` title="溫度${esc(lvW)}"` : ''}></span><span class="hn">溫度</span>${canPerf ? '<button type="button" class="k sm2 optb" data-optopen="perf:temp">優化</button>' : ''}<span class="hv">平均 ${Math.round(last.avg)}°C${typeof last.max === 'number' ? ' · 最高 ' + Math.round(last.max) + '°C' : ''}</span></div>`;
