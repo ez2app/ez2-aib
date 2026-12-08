@@ -27,7 +27,7 @@ fn sha(b: &[u8]) -> String {
 
 async fn put_text(d: &Daemon, cred: &str, text: &str) -> String {
     let r = act(d, cred, json!({"type": "text_put", "text": text})).await;
-    assert_eq!(r.code, 201, "{}", r.code);
+    assert_eq!(r.code, 201, "{}", r.body);
     r.json["media_id"].as_str().unwrap().to_string()
 }
 
@@ -56,7 +56,7 @@ async fn a_pasted_long_text_is_kept_and_handed_to_the_seat_as_a_file() {
         "長文第幾行 <div class=\"x\">\n".repeat(1800)
     );
     let r = act(&d, &cred, json!({"type": "text_put", "text": text})).await;
-    assert_eq!(r.code, 201, "{}", r.code);
+    assert_eq!(r.code, 201, "{}", r.body);
     assert_eq!(r.json["kind"], "text");
     assert_eq!(r.json["bytes"], text.len());
     assert_eq!(r.json["chars"], text.chars().count());
@@ -251,10 +251,11 @@ async fn a_long_text_goes_to_one_seat_never_through_a_link_nor_to_a_thread() {
     d.shutdown().await;
 }
 
-/// TP4 (afb95 on the B42 design, M1 / Q4): a seat's own token and a user folder page keep no
-/// long text and hand none on; the built-in page's text reaches no seat through them.
+/// TP4 (afb95 on the B42 design, M1 / Q4): a seat's own token keeps no long text and hands none
+/// on; the built-in page's text reaches no seat through it. (A user folder page: its own test
+/// binary, text_put_userpage.rs: the web source it sets is the whole process's.)
 #[tokio::test(flavor = "multi_thread")]
-async fn a_seat_token_and_a_user_folder_page_keep_and_hand_no_long_text() {
+async fn a_seat_token_keeps_and_hands_no_long_text() {
     let dir = tempfile::tempdir().unwrap();
     let mut d = Daemon::start(dir.path()).await;
     let cwd = seat_dir(dir.path(), "seat");
@@ -277,19 +278,6 @@ async fn a_seat_token_and_a_user_folder_page_keep_and_hand_no_long_text() {
     )
     .await;
     assert_eq!(r.code, 403, "reason: seat_send_took_media {}", r.body);
-
-    let web = dir.path().join("data").join("web");
-    std::fs::create_dir_all(&web).unwrap();
-    std::fs::write(web.join("index.html"), "<p>mine</p>").unwrap();
-    let user = d.page_form(true, "&to=user").await;
-    for body in [
-        json!({"type": "text_put", "text": "x"}),
-        json!({"type": "seat_input", "seat_id": seat, "text": "x", "media": [id]}),
-    ] {
-        let r = act(&d, &user, body.clone()).await;
-        assert_eq!(r.code, 403, "{body}: {}", r.body);
-        assert_eq!(r.json["code"], "page_only", "{body}: {}", r.body);
-    }
-    assert!(!cwd.join("附件").exists(), "reason: copied_for_another");
+    assert!(!cwd.join("附件").exists(), "reason: copied_for_a_seat");
     d.shutdown().await;
 }

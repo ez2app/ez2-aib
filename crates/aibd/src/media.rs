@@ -996,7 +996,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let seat = d.path().join("seat");
         std::fs::create_dir(&seat).unwrap();
-        let into = AttachDir::open(&seat).unwrap();
+        let into = AttachDir::open(&seat, ATTACH_DIR).unwrap();
         let away = d.path().join("away");
         std::fs::create_dir(&away).unwrap();
         std::fs::rename(seat.join(ATTACH_DIR), d.path().join("moved")).unwrap();

@@ -87,8 +87,10 @@ tp crates/aibd/src/media.rs \
    '            OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,' \
    '            OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC,' \
    a_long_text_goes_to_one_seat_never_through_a_link_nor_to_a_thread
-# TP18 (LP6 / afb95 M1) a user folder page keeps a long text
-tp crates/aibd/src/seat_input.rs \
-   '            let user_page_keeps_none = held_as_user_page(&page).await;' \
-   '            let user_page_keeps_none = held_as_user_page(&page).await && false;' \
-   a_seat_token_and_a_user_folder_page_keep_and_hand_no_long_text
+# TP18 (LP6 / afb95 M1) a user folder page keeps a long text (its own test binary: the web
+# source a user folder sets is the whole process's)
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+  '            let user_page_keeps_none = held_as_user_page(&page).await;' \
+  '            let user_page_keeps_none = held_as_user_page(&page).await && false;' \
+  --expect-fail a_user_folder_page_keeps_and_hands_no_long_text \
+  -- cargo test -p aibd --locked --test text_put_userpage a_user_folder_page_keeps_and_hands_no_long_text
