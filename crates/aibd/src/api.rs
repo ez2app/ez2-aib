@@ -124,7 +124,13 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         THERMAL => get(thermal),
         SEATS => get(seats::list).post(seats::create).fallback(nope),
         SEATS_OPEN => post(seats::open).fallback(nope),
-        ACT => post(crate::seat_input::act).fallback(nope),
+        // 5b560 12-08: one picture in base64 (media_put) is larger than axum's 2 MB default;
+        // only this route takes more, and only from a caller the guard has let through
+        ACT => post(crate::seat_input::act)
+            .layer(axum::extract::DefaultBodyLimit::max(
+                crate::media::ACT_BODY_MAX,
+            ))
+            .fallback(nope),
         CONTACTS => get(crate::contacts_api::list).fallback(nope),
         FLOWS => get(crate::contacts_api::flows).fallback(nope),
         VERSION => get(crate::workspace::version).fallback(nope),

@@ -82,7 +82,9 @@ fn raw(addr: SocketAddr, method: &str, path: &str, headers: &str, body: Option<&
     }
     let mut s = TcpStream::connect(addr).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
-    s.write_all(req.as_bytes()).unwrap();
+    // a body refused before it is all read (413) may reset the connection under the write:
+    // what came back is read anyway, and nothing back is code 0 (aeb5c REVIEW-pr965 L1)
+    let _ = s.write_all(req.as_bytes());
     let mut out = String::new();
     let _ = s.read_to_string(&mut out);
     let code: u16 = out.get(9..12).and_then(|c| c.parse().ok()).unwrap_or(0);

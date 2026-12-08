@@ -84,6 +84,7 @@ pub mod login_key;
 pub mod look_cache;
 pub mod macapp;
 pub mod mail_nudge;
+pub mod media;
 pub mod merge_acts;
 pub mod merge_find;
 pub mod merge_notes;

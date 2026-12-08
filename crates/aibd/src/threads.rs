@@ -327,6 +327,10 @@ fn post_object(
                 m.insert(k.into(), v.clone());
             }
         }
+        // 5b560 12-08: the ids of the pictures a person posted with it
+        if let Some(ids) = p.item.get("media") {
+            m.insert("media".into(), ids.clone());
+        }
         // 0eed7 VERIFY-oneline2 M1: an imported summary / handoff / document names its file,
         // so the page can open it (GET /api/v1/doc); the title follows the body rule
         if let Some(d) = doc_of(p, with_body) {
@@ -707,6 +711,19 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             "a post is 1 byte to 32 KiB",
         );
     }
+    // 5b560 12-08 (Andy 截圖貼上): `media: [id …]` (1 to 4), the person's from the built-in
+    // page in this pairing only: each called seat gets the pictures in its own folder and their
+    // paths under the words it is typed; the post keeps the ids for the page
+    let Ok(media) = crate::media::attach_ids(body.get("media")) else {
+        return bad("media must be 1 to 4 picture ids");
+    };
+    if media.is_some() && !(s.is_person() && !s.safe && s.with_body) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "page_only",
+            "pictures are posted from the built-in page in this pairing only",
+        );
+    }
     let idem = match body.get("idem_key") {
         None | Some(Value::Null) => None,
         Some(Value::String(k))
@@ -836,6 +853,9 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             post_item.insert("failed".into(), json!(why));
         }
     }
+    if let Some(ids) = &media {
+        post_item.insert("media".into(), json!(ids));
+    }
     let post = row(post_id.clone(), t.thread_id.clone(), post_item, idem);
     let mut deliveries = Vec::new();
     for seat in &to {
@@ -879,6 +899,25 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             item.insert("failed_code".into(), json!(code));
         }
         deliveries.push(row(id, seat.clone(), item, None));
+    }
+    // the pictures go to each seat that will be typed the post; one that cannot take them
+    // sends nothing at all
+    if let Some(ids) = &media {
+        for d in deliveries
+            .iter_mut()
+            .filter(|d| d.item.get("delivery").and_then(Value::as_str) == Some("pending"))
+        {
+            let seat = d.to_key.trim_start_matches("seat:").to_owned();
+            match crate::media::attach_to(&st, &seat, ids).await {
+                Ok(paths) => {
+                    let words = crate::media::with_pictures(text, &paths);
+                    d.body_sha256 = digest(&words);
+                    d.len = i64::try_from(words.len()).unwrap_or(i64::MAX);
+                    d.body = Some(words);
+                }
+                Err(code) => return crate::media::attach_refused(code),
+            }
+        }
     }
     let (db, p2, d2) = (st.messages.clone(), post.clone(), deliveries.clone());
     let (post, fresh) = match blocking(move || db.post_insert(p2, d2)).await {
