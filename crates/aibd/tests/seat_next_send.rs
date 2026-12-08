@@ -87,6 +87,11 @@ async fn the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_p
         "reason: next_not_on_board {}",
         r.body
     );
+    assert!(
+        r.body.contains("\"next_person\":false"),
+        "reason: seat_step_flagged_for_the_person {}",
+        r.body
+    );
 
     // a seat token cannot make aibd send anything
     let r = d
@@ -222,6 +227,20 @@ async fn the_page_sends_a_seats_own_next_step_once_and_never_a_changed_busy_or_p
         )
         .await;
     assert_eq!(r.code, 200, "{}", r.body);
+    // 39ac5: the board says so, the page does not count down for it
+    let r = d.call("GET", "/api/v1/now", Some(&cred), None).await;
+    let mine = r.json["now"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["seat_id"] == seat.as_str())
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        mine["now"]["next_person"], true,
+        "reason: person_step_not_flagged {}",
+        r.body
+    );
     let r = d
         .call(
             "POST",

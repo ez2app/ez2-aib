@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# NQ1–NQ14 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
+# NQ1–NQ15 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
 # reads the line now and sends it once, never a changed, busy / decide, old or person step.
 # Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
@@ -71,3 +71,7 @@ e2 crates/aibd/src/seat_send.rs \
 e2 crates/aibd/src/seat_next_send.rs \
    '    let key = format!("next:{seat_id}:{next_sha256}:{written}");' \
    '    let key = format!("next:{seat_id}:{next_sha256}:{}", written * 0);'
+# NQ15 (39ac5 12-08) the board does not say a step is the person's (the page counts down for nothing)
+e2 crates/aibd/src/seat_now.rs \
+   '        now["next_person"] = json!(crate::seat_next_send::needs_person(t));' \
+   '        now["next_person"] = json!(crate::seat_next_send::needs_person(t) && false);'
