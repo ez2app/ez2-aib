@@ -100,6 +100,19 @@ fn version_line_with(label: Option<&str>) -> String {
     }
 }
 
+/// When this aibd's executable file was last written (its mtime), RFC 3339 UTC; `None` when
+/// the path or its time cannot be read. The page shows it under the version as 「安裝於」
+/// (Andy 12-08 18:3x). A swap that `mv`s a placed file in keeps the time it was placed.
+pub fn installed_at() -> Option<String> {
+    installed_at_of(&std::env::current_exe().ok()?)
+}
+
+fn installed_at_of(p: &std::path::Path) -> Option<String> {
+    let t = std::fs::metadata(p).ok()?.modified().ok()?;
+    let secs = t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some(crate::install::rfc3339(secs))
+}
+
 /// What [`check_process_management`] saw: the stop, and whether the tree's
 /// child had reported it started before the stop (bb7dc #549 3bacd239: a
 /// stop that only met the root is not a tree stopped).
@@ -782,6 +795,36 @@ mod tests {
         let cur = crate::update_check::parse(ver).expect("the version still parses");
         let next = crate::update_check::parse("0.2.0-preview.19").unwrap();
         assert!(next > cur, "0.2.0-preview.19 must read as newer than {ver}");
+    }
+
+    /// 「安裝於」is the executable's mtime in RFC 3339 UTC; a path that is not there is `None`,
+    /// not a made-up time (Andy 12-08 18:3x).
+    #[test]
+    fn installed_at_is_the_files_mtime_or_none() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("aibd");
+        let f = std::fs::File::create(&p).unwrap();
+        // 2026-12-08T10:23:45Z
+        let t = std::time::UNIX_EPOCH + Duration::from_secs(1_796_725_425);
+        f.set_modified(t).unwrap();
+        drop(f);
+        assert_eq!(
+            super::installed_at_of(&p).as_deref(),
+            Some("2026-12-08T10:23:45Z")
+        );
+        let later = std::time::UNIX_EPOCH + Duration::from_secs(1_796_725_486);
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        assert_eq!(
+            super::installed_at_of(&p).as_deref(),
+            Some("2026-12-08T10:24:46Z")
+        );
+        assert_eq!(super::installed_at_of(&d.path().join("missing")), None);
+        assert!(super::installed_at().is_some(), "the test binary's own time reads");
     }
 
     /// pv16 (3e53b RULING-pv16-orphans 題 2 / 3 甲): neither row ever fails the check; off
