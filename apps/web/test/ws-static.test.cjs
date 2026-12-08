@@ -759,7 +759,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/new ClipboardItem\(\{ 'image\/png': p \}\)/.test(seg) && /複製沒成功,改按存成 webp/.test(seg), 'reason: clipboard_png');
   ok(/act\('media_webp', \{ media_id: p\.media_id \}\)/.test(seg) && /g\.download_name/.test(seg), 'reason: webp_via_aibd');
   // 附圖給席(a9136 ba9112bd7):只走 seat_input 的 media,1–4 張;成功才清附件
-  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /CT\.att\.map\(\(a\) => a\.id\)\.slice\(0, 4\)/.test(ws) && /if \(media\.length\) \{ CT\.att = \[\]; CT\.note = ''; \}/.test(ws), 'reason: attach_media_rules');
+  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /const sent = CT\.att\.slice\(0, 4\), media = sent\.map\(\(a\) => a\.id\);/.test(ws), 'reason: attach_media_rules'); // 送成功只清這次送出的:att_send_keeps_late_paste 真跑
   ok((ws.match(/\bmedia\b(?=[,} ])/g) || []).length > 0 && !/act\('(thread_send|message_send)'[^)]*media/.test(ws), 'reason: media_on_unsupported_act');
   ok(/\.anndlg\{position:fixed/.test(css) && /\.fvq\{[^}]*background:#0c0c10/.test(css), 'reason: chat_tools_css');
 }
@@ -6986,6 +6986,14 @@ const shortcutChecks = (async () => {
     ok(/還收不了圖/.test(X.cx.attBlock('seat')), 'reason: att_block_no_media_put');
     X = mk(['media_put']); X.fail = true; await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && !X.CT.att[0].id && /存圖失敗:ERR:media_full/.test(X.CT.note) && /沒存進 AIB/.test(X.cx.attBlock('seat')), 'reason: att_put_fails_kept ' + X.CT.note);
     X = mk(['media_put']); const p = X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && X.CT.att[0].busy && /還在存/.test(X.cx.attBlock('seat')), 'reason: att_block_busy'); await p;
+    X = mk(['media_put']); await X.cx.attAdd([F('image/jpeg')]); ok(X.CT.att.length === 1 && X.CT.att[0].id && X.CT.note === '', 'reason: att_jpeg_taken ' + X.CT.note);
+    { // afb95 #964 L1:送出途中再貼的圖不在這次 media 裡,送成功後要留著
+      const s0 = ws.indexOf('  async function sendSeat(seatId, text) {'), s1 = ws.indexOf('\n  }\n', s0) + 4;
+      const late = { id: 'md_late', thumb: 't' }, CTs = { att: [{ id: 'md_1' }, { id: 'md_2' }], note: 'x' }, got = [];
+      const sx = vm.createContext({ CT: CTs, S: { wait: {}, said: {} }, waitMark: () => {}, render: () => {}, act: async (t, b) => { got.push(b); CTs.att.push(late); return { __status: 200 }; } });
+      vm.runInContext(ws.slice(s0, s1) + 'this.sendSeat = sendSeat;', sx);
+      ok(await sx.sendSeat('seat_a', 'hi') === '已送出' && got[0].media.join() === 'md_1,md_2' && CTs.att.length === 1 && CTs.att[0] === late && CTs.note === '', 'reason: att_send_keeps_late_paste ' + JSON.stringify(CTs));
+    }
     X = mk(['media_put']); await X.cx.attAdd([Object.assign(F(), { broken: true })]); ok(X.CT.att.length === 0 && /讀不了/.test(X.CT.note), 'reason: att_unreadable_dropped ' + X.CT.note);
   })());
 }

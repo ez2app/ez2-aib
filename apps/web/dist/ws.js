@@ -12102,9 +12102,9 @@
     waitMark(seatId, text, false); render();
     let r;
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
-    const media = CT.att.map((a) => a.id).slice(0, 4);
+    const sent = CT.att.slice(0, 4), media = sent.map((a) => a.id);
     try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = '附圖沒交上去,整封沒送(附件還在,可以再按送出)'; throw e; }
-    if (media.length) { CT.att = []; CT.note = ''; } // 送成功才清縮圖(連同「最多 4 張」那類舊話)
+    if (media.length) { CT.att = CT.att.filter((a) => !sent.includes(a)); CT.note = ''; } // 送成功才清縮圖:只清這次送出的(送出途中再貼的留著,afb95 #964 L1),連同「最多 4 張」那類舊話
     if (r.__status === 202 && S.wait[seatId]) S.wait[seatId].queued = true;
     return r.__status === 202 ? '它正在忙,這句排在後面;這一回合結束就收到' : '已送出';
   }

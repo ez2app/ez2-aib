@@ -41,3 +41,7 @@ k apps/web/dist/ws.js $'      if (!it.thumb) { const i = CT.att.indexOf(it); if 
 k apps/web/dist/ws.js $'    const atb = x.closest(\'[data-attbig]\'); if (atb) return attBig(Number(atb.dataset.attbig));' $'    const atb = x.closest(\'[data-attbig]\'); if (atb) return;'
 # P17 回信時圖被默默丟下(紅在 att_block_cinb_answer)
 k apps/web/dist/ws.js $'    if (S.cinbAns && S.cinbAns.seat === S.mode) return \'回信這條路還不帶圖' $'    if (S.cinbAns && S.cinbAns.seat === \'x\') return \'回信這條路還不帶圖'
+# P18 送出途中再貼的圖被默默清掉(afb95 L1)(紅在 att_send_keeps_late_paste)
+k apps/web/dist/ws.js 'CT.att = CT.att.filter((a) => !sent.includes(a));' 'CT.att = [];'
+# P19 jpg 不收(afb95 N2)(紅在 att_jpeg_taken)
+k apps/web/dist/ws.js 'const ATT_OK = /^image\/(png|jpeg|webp|gif)$/,' 'const ATT_OK = /^image\/(png|webp|gif)$/,'
