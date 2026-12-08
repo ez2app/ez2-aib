@@ -505,7 +505,7 @@ mod tests {
             hop: false,
         };
         let mut r = aib_cloud::site::record(&spec, "2026-11-10T01:00:00Z");
-        r["tenant_id"] = Value::from("t-4my9g4");
+        r["tenant_id"] = Value::from("t-zz9zz9");
         r
     }
 

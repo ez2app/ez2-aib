@@ -1430,7 +1430,7 @@ mod tests {
             &base.join("etc/site-create-zones/jiangneng"),
             "example.test\n",
         );
-        write(&base.join("etc/site-tenants/jiangneng"), "t-4my9g4\n");
+        write(&base.join("etc/site-tenants/jiangneng"), "t-zz9zz9\n");
         write(&base.join("etc/owners/jiangneng"), &key().1);
         write(
             &base.join("etc/customers/jiangneng.list"),
@@ -1639,7 +1639,7 @@ mod tests {
         );
         assert_eq!(
             r.0,
-            vec![format!("create t-4my9g4 jiangneng new.example.test {op}")],
+            vec![format!("create t-zz9zz9 jiangneng new.example.test {op}")],
             "reason: worker_create_mapped_tenant"
         );
         assert_eq!(
@@ -1669,7 +1669,7 @@ mod tests {
         run(&work(&dd.0), &op, &mut r).unwrap();
         assert_eq!(
             r.0,
-            vec![format!("archive t-4my9g4 jiangneng abcdefgh {op}")],
+            vec![format!("archive t-zz9zz9 jiangneng abcdefgh {op}")],
             "reason: worker_archive_hook"
         );
         assert!(
@@ -1691,7 +1691,7 @@ mod tests {
         );
         assert_eq!(
             r.0,
-            vec![format!("remove t-4my9g4 jiangneng abcdefgh {op}")],
+            vec![format!("remove t-zz9zz9 jiangneng abcdefgh {op}")],
             "reason: worker_remove_hook"
         );
         assert_eq!(
@@ -2222,7 +2222,7 @@ mod tests {
         let done = run(&work(&dd.0), &op, &mut rec).expect("run");
         assert_eq!(
             rec.0,
-            ["create_own t-4my9g4 jiangneng own.example with_www"],
+            ["create_own t-zz9zz9 jiangneng own.example with_www"],
             "reason: own_create_own_called"
         );
         assert!(
@@ -2251,7 +2251,7 @@ mod tests {
         let mut rec = Rec::default();
         run(&work(&dd.0), &op, &mut rec).expect("run");
         assert!(
-            rec.0[0].starts_with("create t-4my9g4 jiangneng new.example.test"),
+            rec.0[0].starts_with("create t-zz9zz9 jiangneng new.example.test"),
             "reason: zone_create_not_own"
         );
     }
@@ -2771,7 +2771,7 @@ mod tests {
             [
                 "shielded",
                 "txt own.example 22",
-                "golive t-4my9g4 jiangneng cdefghij own.example own.example,www.own.example 203.0.113.7 22"
+                "golive t-zz9zz9 jiangneng cdefghij own.example own.example,www.own.example 203.0.113.7 22"
             ],
             "reason: golive_order"
         );
