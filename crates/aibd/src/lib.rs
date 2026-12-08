@@ -118,6 +118,7 @@ pub mod personas;
 pub mod plan_route;
 pub mod platform;
 pub mod plugins_page;
+pub mod site_push;
 pub mod site_seat;
 // DESIGN-plugins-perf-clean-ebab8-1127 §C: the built-in plugin disk-clean (clean_scan / clean_apply / clean_empty)
 pub mod disk_clean;

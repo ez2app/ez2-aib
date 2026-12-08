@@ -1073,7 +1073,7 @@ pub fn actions_shown() -> Value {
 /// The gate's refusal codes a page may read (6770f r0 1.4 / 3 / 4.1: domain kind, the tenant's
 /// own plan, dns-check); `gate_refused` then `code <x>` on the next line. Not in this list, or
 /// no such line: the one refusal (`ez2_refused`). A dns-check too soon is the page's own word.
-const GATE_CODES: [&str; 13] = [
+const GATE_CODES: [&str; 38] = [
     "domain_ip_literal",
     "domain_shape",
     "domain_public_suffix",
@@ -1087,7 +1087,46 @@ const GATE_CODES: [&str; 13] = [
     "not_waiting_dns",
     "not_registered",
     "too_fast",
+    // 乙 (IFACE-site-push-host-aibd-001c4-1208 §1): the push refusals, a closed list
+    "push_ops_closed",
+    "site_not_yours",
+    "push_too_big",
+    "push_size_mismatch",
+    "push_sha_mismatch",
+    "push_put_busy",
+    "push_stage_full",
+    "push_put_unknown",
+    "push_slug_bad",
+    "push_kind_bad",
+    "push_live_refused",
+    "push_site_broken",
+    "push_disk_low",
+    "push_pkg_bad",
+    "push_id_unknown",
+    "push_not_latest",
+    "push_stage_bad",
+    "push_put_bad",
+    // stage-push-apply (001c4 d308d0db8e)
+    "push_apply_bad",
+    "push_plan_unknown",
+    "push_plan_expired",
+    "push_sign_needed",
+    "push_site_busy",
+    "push_rate_limited",
+    // any push of the site left for a person (needs_recovery): push and undo wait (afb95 M4)
+    "push_needs_recovery",
 ];
+
+/// The push refusals among [`GATE_CODES`] (IFACE-site-push-host-aibd-001c4-1208 r1 §1): exactly
+/// the host's closed list, fixtures/site-ops/push-refusals.txt (`site_push_stage::REFUSALS`).
+#[cfg(test)]
+fn push_codes() -> Vec<&'static str> {
+    GATE_CODES
+        .iter()
+        .copied()
+        .filter(|c| c.starts_with("push_") || *c == "site_not_yours")
+        .collect()
+}
 
 /// What a refused gate answer says to the page: its listed code, else `ez2_refused`.
 pub(crate) fn refused_code(lines: &[String]) -> &'static str {
@@ -1104,8 +1143,11 @@ pub(crate) fn refused_code(lines: &[String]) -> &'static str {
     }
 }
 
-/// Site-op answer lines that carry domains (a custom domain is up to 253, `dns_names` four).
-const WIDE_LINES: [&str; 6] = [
+/// Site-op answer lines that carry domains (a custom domain is up to 253, `dns_names` four),
+/// and a stage push list row (id, time, kind, slug and state pass 80; site_push::parse_list
+/// reads each row strictly after).
+const WIDE_LINES: [&str; 7] = [
+    "push ",
     "target ",
     "domain ",
     "dns_names ",
@@ -1581,6 +1623,41 @@ pub(crate) fn gate_read(
     }
     let (out, rc) = say(&ssh, &args).ok_or("ez2_timeout")?;
     answer_of(&out, rc)
+}
+
+/// [`gate_read`] for a command that takes bytes on stdin (the gate's `site-push-put <code> <sha256>
+/// <size>`, IFACE-site-push-host-aibd-001c4-1208 §1): the same card key, certificate, known host
+/// and one-a-second turn; `body` (a package aibd packed itself, never from the page or the seat)
+/// written whole then closed; stopped at `secs`.
+pub(crate) fn gate_put(
+    data: &Path,
+    row: &Row,
+    endpoint: &Endpoint,
+    command: &str,
+    body: Vec<u8>,
+    secs: u64,
+) -> Result<(Vec<String>, Option<i32>), &'static str> {
+    let (ssh, _) = crate::test_host_web::programs()?;
+    let trusted = data.join(crate::trusted_hosts::DIR);
+    let known = trusted.join(KNOWN);
+    std::fs::write(&known, format!("ez2host {}\n", endpoint.hostkey)).map_err(|_| "store")?;
+    let args = ssh_args(
+        endpoint,
+        &known,
+        &trusted.join(KEY),
+        &cert_file(data, &row.id),
+        command,
+    )?;
+    // one call a second per card, as gate_read (its own line: knives-ctlread CR4 anchors there)
+    let at = std::time::Instant::now();
+    if !take_turn(&row.id, at) {
+        return Err("ez2_too_fast");
+    }
+    let ran = crate::site_seat::run(&ssh, &args, Some(body), secs).ok_or("ez2_timeout")?;
+    if ran.rc.is_none() {
+        return Err("ez2_timeout");
+    }
+    answer_of(&ran.out, ran.rc)
 }
 
 const SITE_OPS_ZONES: &str = "site-ops-zones";
@@ -2403,6 +2480,25 @@ mod tests {
 
     fn ls(text: &str) -> Vec<String> {
         clean(text.as_bytes())
+    }
+
+    /// The push refusals aibd passes on are the host's closed list, both ways: a word the host
+    /// added and aibd does not list (or one aibd lists the host dropped) turns this red; each one
+    /// reaches the page as itself after `gate_refused`.
+    #[test]
+    fn push_refusals_are_the_host_s_list() {
+        let text = include_str!("../../aib-cloud-host/fixtures/site-ops/push-refusals.txt");
+        let mut host: Vec<&str> = text.lines().collect();
+        let mut ours = push_codes();
+        host.sort_unstable();
+        ours.sort_unstable();
+        assert_eq!(ours, host);
+        for w in &host {
+            let lines = vec!["gate_refused".to_owned(), format!("code {w}")];
+            assert_eq!(refused_code(&lines), *w);
+        }
+        let lines = vec!["gate_refused".to_owned(), "code push_made_up".to_owned()];
+        assert_eq!(refused_code(&lines), "ez2_refused");
     }
 
     #[test]

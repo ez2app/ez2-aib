@@ -1010,6 +1010,18 @@ pub struct Place<'a> {
     pub state: &'a Path,
     pub rule: TableRule,
     pub serials: Serials<'a>,
+    /// the push stage and the run's input (`site-push-put`, IFACE-site-push r1); `None` ⇒ refused
+    pub push: Option<Push<'a>>,
+}
+
+/// What `site-push-put` needs besides the site-op place: the gate account's stage, root's v2
+/// switch (IFACE r1 §5: `/etc/ez2/site-ops-v2-enabled`, never an aibd constant) and the bytes
+/// that follow the command (the SSH channel's stdin on the host).
+#[derive(Clone, Copy)]
+pub struct Push<'a> {
+    pub stage: crate::site_push_stage::Stage<'a>,
+    pub enabled: &'a Path,
+    pub input: &'a std::cell::RefCell<dyn std::io::Read + 'a>,
 }
 
 /// One run with its audit (3e53b M1) and the serial rule (design 3pass §2, D): no certificate or no
@@ -1072,6 +1084,23 @@ pub fn serve(
     (out, rc)
 }
 
+/// Root's push ledger of one of the tenant's own sites (`None`: none, or not the tenant's).
+fn ledger_of(
+    place: crate::site_operation_dispatch::OpPlace,
+    state: &Path,
+    sites: &[(&str, &str)],
+    code: &str,
+) -> Option<String> {
+    if !sites.iter().any(|(c, _)| *c == code) {
+        return None;
+    }
+    (place.read_policy)(
+        &crate::site_push_plan::ledger_path(state, code),
+        place.root_uid,
+        1024 * 1024,
+    )
+}
+
 /// `site-plan …`, `site-apply …`, `site-op-status …`: the write path, kept apart from [`decide`].
 fn is_site_op(command: &str) -> bool {
     [
@@ -1079,6 +1108,9 @@ fn is_site_op(command: &str) -> bool {
         "site-apply ",
         "site-op-status ",
         "site-dns-check ",
+        "site-push-put ",
+        "stage-push-apply ",
+        "site-push-list ",
     ]
     .iter()
     .any(|p| command.starts_with(p))
@@ -1101,6 +1133,9 @@ fn site_op(
         Some(&"site-plan") => "site-plan",
         Some(&"site-apply") => "site-apply",
         Some(&"site-dns-check") => "site-dns-check",
+        Some(&"site-push-put") => "site-push-put",
+        Some(&"stage-push-apply") => "stage-push-apply",
+        Some(&"site-push-list") => "site-push-list",
         _ => "site-op-status",
     };
     let refuse = || {
@@ -1153,10 +1188,141 @@ fn site_op(
         .map_or(0, |t| t.as_secs());
     // 08de5 REVIEW L3: the proof is everything after the first space (JSON may hold spaces;
     // parse_apply_proof still takes only plan_id and signature)
+    // IFACE-site-push r1 §1: a sign-none push onto a stage site, no signature (D1, owner only)
+    if let Some(json) = command.strip_prefix("stage-push-apply ") {
+        let Some(push) = at.push else {
+            return refuse();
+        };
+        let marker = |code: &str| {
+            (place.read_policy)(
+                &crate::site_push_plan::marker_path(place.etc, code),
+                place.root_uid,
+                64,
+            )
+        };
+        let ledger = |code: &str| ledger_of(place, at.state, &tenant.sites, code);
+        let facts = crate::site_push_plan::ApplyFacts {
+            open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
+            sites: &tenant.sites,
+            marker: &marker,
+            ledger: &ledger,
+        };
+        let who = crate::site_push_stage::Who {
+            tenant: customer,
+            serial,
+        };
+        return match crate::site_push_plan::stage_apply(
+            place, push.stage, &facts, who, json, now, worker,
+        ) {
+            Err(code) => {
+                let (out, rc, audit) = refuse();
+                (format!("{out}code {code}\n"), rc, audit)
+            }
+            Ok(out) => (
+                out,
+                0,
+                Audit {
+                    action,
+                    ct: None,
+                    cmd_len,
+                },
+            ),
+        };
+    }
     let answer = match (command.strip_prefix("site-apply "), words.as_slice()) {
         (Some(json), _) => d::apply(place, &tenant, json, now, worker),
         (None, ["site-plan", a @ ("archive" | "remove" | "golive"), target]) => {
             d::plan(place, &tenant, a, target, now)
+        }
+        // IFACE-site-push r1 §1: a v2 plan for one of the tenant's stage sites, from this card's put
+        (None, ["site-plan", "push", code, kind, slug, put_id]) => {
+            let Some(push) = at.push else {
+                return refuse();
+            };
+            let marker = (place.read_policy)(
+                &crate::site_push_plan::marker_path(place.etc, code),
+                place.root_uid,
+                64,
+            );
+            let ledger = ledger_of(place, at.state, &tenant.sites, code);
+            let facts = crate::site_push_plan::Facts {
+                open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
+                sites: &tenant.sites,
+                marker: marker.as_deref(),
+                ledger: ledger.as_deref(),
+            };
+            let who = crate::site_push_stage::Who {
+                tenant: customer,
+                serial,
+            };
+            match crate::site_push_plan::plan_push(
+                place,
+                push.stage,
+                &facts,
+                who,
+                [code, kind, slug, put_id],
+                now,
+            ) {
+                Err(code) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                Ok(out) => Ok(out),
+            }
+        }
+        // IFACE-site-push r1 §1: take back the site's last push, from root's ledger
+        (None, ["site-plan", "push-undo", code, push_id]) => {
+            let Some(push) = at.push else {
+                return refuse();
+            };
+            let marker = (place.read_policy)(
+                &crate::site_push_plan::marker_path(place.etc, code),
+                place.root_uid,
+                64,
+            );
+            let ledger = ledger_of(place, at.state, &tenant.sites, code);
+            let facts = crate::site_push_plan::Facts {
+                open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
+                sites: &tenant.sites,
+                marker: marker.as_deref(),
+                ledger: ledger.as_deref(),
+            };
+            let who = crate::site_push_stage::Who {
+                tenant: customer,
+                serial,
+            };
+            match crate::site_push_plan::plan_push_undo(
+                place,
+                &facts,
+                who,
+                [code, push_id],
+                ledger.as_deref(),
+                now,
+            ) {
+                Err(code) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                Ok(out) => Ok(out),
+            }
+        }
+        // IFACE-site-push r1 §1: the site's last 20 pushes, newest last
+        (None, ["site-push-list", code]) => {
+            if !tenant.sites.iter().any(|(c, _)| c == code) {
+                let (out, rc, audit) = refuse();
+                return (format!("{out}code site_not_yours\n"), rc, audit);
+            }
+            match ledger_of(place, at.state, &tenant.sites, code) {
+                None => Ok(String::new()),
+                Some(t) => match crate::site_push_plan::ledger_rows(&t) {
+                    Some(rows) => Ok(rows
+                        .iter()
+                        .skip(rows.len().saturating_sub(20))
+                        .map(crate::site_push_plan::Row::line)
+                        .collect()),
+                    None => Err(()),
+                },
+            }
         }
         // SPEC-custom-domain-fields §1.4: a domain-only reason after the one refusal line
         (None, ["site-plan", "create", target, www @ ..]) if www.len() <= 1 => {
@@ -1169,6 +1335,34 @@ fn site_op(
             }
         }
         (None, ["site-op-status", op]) => d::status(place, &tenant, op, now),
+        // IFACE-site-push r1 §1: the package follows on stdin; every refusal names its word
+        (None, ["site-push-put", code, sha256, size]) => {
+            let Some(push) = at.push else {
+                return refuse();
+            };
+            let open = (place.read_policy)(push.enabled, place.root_uid, 64).is_some();
+            let Ok(mut input) = push.input.try_borrow_mut() else {
+                return refuse();
+            };
+            match crate::site_push_stage::gate_put(
+                push.stage,
+                open,
+                &tenant.sites.iter().map(|(c, _)| *c).collect::<Vec<_>>(),
+                crate::site_push_stage::Who {
+                    tenant: customer,
+                    serial,
+                },
+                [code, sha256, size],
+                &mut *input,
+                now,
+            ) {
+                Err(code) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                Ok(out) => Ok(out),
+            }
+        }
         (None, ["site-dns-check", domain]) => {
             match d::dns_check(place, &tenant, domain, now, &d::DoH) {
                 Err(Some(code)) => {
@@ -2860,6 +3054,15 @@ mod tests {
         );
         assert!(is_site_op("site-apply {}"), "reason: apply_routes");
         assert!(is_site_op("site-op-status x"), "reason: status_routes");
+        assert!(is_site_op("site-push-put a b 1"), "reason: push_put_routes");
+        assert!(
+            is_site_op("stage-push-apply {}"),
+            "reason: stage_apply_routes"
+        );
+        assert!(
+            !is_site_op("site-push-putx a b 1"),
+            "reason: push_put_needs_space"
+        );
         assert!(
             !is_site_op("site-planx create a"),
             "reason: prefix_needs_space"
@@ -2870,6 +3073,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -2889,6 +3093,9 @@ mod tests {
                 "site-plan create a.sonar-inc.dev",
                 "site-apply {}",
                 "site-op-status x",
+                "site-push-put cdefghij 00 1",
+                "site-plan push cdefghij plugin a 00",
+                "stage-push-apply {}",
             ] {
                 let (out, rc, audit) = site_op("jiangneng", role, c, serial, at, c.len());
                 assert_eq!(
@@ -2899,6 +3106,183 @@ mod tests {
                 assert_eq!(audit.action, "refused", "reason: audit_refused {role} {c}");
             }
         }
+    }
+
+    /// IFACE-site-push r1: with a full place the gate's own words reach the stage and the plan;
+    /// closed without root's v2 switch, a site without root's stage marker is refused, then the
+    /// same words go through.
+    #[test]
+    fn site_push_words_reach_the_stage_and_the_plan() {
+        use sha2::Digest;
+        let (d, rule) = tables();
+        let (s, uid) = book(&d);
+        let p = d.path();
+        let base = d.0.join("push");
+        for sub in [
+            "store/plans",
+            "store/consumed",
+            "store/ops",
+            "results",
+            "etc/stage-sites",
+            "stage",
+        ] {
+            std::fs::create_dir_all(base.join(sub)).unwrap();
+        }
+        for sub in [
+            "",
+            "store",
+            "store/plans",
+            "store/consumed",
+            "store/ops",
+            "results",
+            "etc",
+            "etc/stage-sites",
+            "stage",
+        ] {
+            std::fs::set_permissions(base.join(sub), std::fs::Permissions::from_mode(0o700))
+                .unwrap();
+        }
+        fn policy(p: &Path, _: u32, max: usize) -> Option<String> {
+            std::fs::read_to_string(p).ok().filter(|t| t.len() <= max)
+        }
+        struct NoWorker;
+        impl crate::site_operation_dispatch::Worker for NoWorker {
+            fn start(&self, _: &str) -> Result<(), ()> {
+                Err(())
+            }
+        }
+        let (store, results, etc, stage) = (
+            base.join("store"),
+            base.join("results"),
+            base.join("etc"),
+            base.join("stage"),
+        );
+        let (v1, v2) = (etc.join("v1-on"), etc.join("v2-on"));
+        let op_place = crate::site_operation_dispatch::OpPlace {
+            store: &store,
+            results: &results,
+            etc: &etc,
+            enabled: &v1,
+            root_uid: uid,
+            store_uid: uid,
+            read_policy: policy,
+        };
+        let pkg = b"abc";
+        let sha = crate::site_operation_dispatch::hex(&sha2::Sha256::digest(pkg));
+        let input = std::cell::RefCell::new(&pkg[..]);
+        let at = Place {
+            ops: Some((op_place, &NoWorker)),
+            push: Some(Push {
+                stage: crate::site_push_stage::Stage { dir: &stage, uid },
+                enabled: &v2,
+                input: &input,
+            }),
+            tables: &p,
+            state: &p,
+            rule,
+            serials: Serials {
+                dir: &s,
+                owner_uid: uid,
+                bind_new: true,
+            },
+        };
+        let run = |c: &str| site_op("jiangneng", "owner", c, Some(CODE), at, c.len());
+        let put = format!("site-push-put abcd2345 {sha} 3");
+        assert_eq!(
+            run(&put).0,
+            format!("{REFUSED}\ncode push_ops_closed\n"),
+            "reason: gate_put_closed"
+        );
+        std::fs::write(&v2, "on\n").unwrap();
+        let (out, rc, _) = run(&put);
+        assert_eq!(rc, 0, "reason: gate_put {out}");
+        let id = out.lines().next().unwrap()["put_id ".len()..].to_owned();
+        let plan = format!("site-plan push abcd2345 plugin a {id}");
+        assert_eq!(
+            run(&plan).0,
+            format!("{REFUSED}\ncode push_live_refused\n"),
+            "reason: gate_plan_no_marker"
+        );
+        std::fs::write(etc.join("stage-sites/abcd2345"), "guard yes\n").unwrap();
+        let (out, rc, _) = run(&plan);
+        assert_eq!(rc, 0, "reason: gate_plan_push {out}");
+        assert!(
+            out.contains("\naction push\ntarget abcd2345\n"),
+            "reason: gate_plan_answer {out}"
+        );
+        // the plan applied with no signature: the record is written, this test's worker does not
+        // start, so the answer stops at needs_recovery (the same words as site-apply's)
+        let plan_id = out.lines().next().unwrap()["plan_id ".len()..].to_owned();
+        let apply = format!("stage-push-apply {{\"plan_id\":\"{plan_id}\"}}");
+        let (out, rc, _) = run(&apply);
+        assert_eq!(rc, 0, "reason: gate_stage_apply {out}");
+        assert!(
+            out.ends_with(" needs_recovery\ncode worker_not_started\n"),
+            "reason: gate_stage_apply_answer {out}"
+        );
+        // site-apply does not take a push plan (its format is v1's only)
+        let signed = format!("site-apply {{\"plan_id\":\"{plan_id}\",\"signature\":\"MEUCIQ==\"}}");
+        assert_eq!(
+            run(&signed).0,
+            format!("{REFUSED}\n"),
+            "reason: site_apply_takes_push"
+        );
+        // another tenant's site is not this owner's to push to
+        let other = format!("site-plan push zzzz7777 plugin a {id}");
+        assert_eq!(
+            run(&other).0,
+            format!("{REFUSED}\ncode site_not_yours\n"),
+            "reason: gate_plan_other_tenant"
+        );
+        // the marker is the asked site's own: another own site without one is still live
+        let second = format!("site-plan push qrst6723 plugin a {id}");
+        assert_eq!(
+            run(&second).0,
+            format!("{REFUSED}\ncode push_live_refused\n"),
+            "reason: gate_plan_marker_per_site"
+        );
+        // root's ledger through the gate: the list, and an undo plan of the last push only
+        let list = include_str!("../fixtures/site-ops/push-list.txt");
+        std::fs::create_dir_all(p.join("site-pushes/abcd2345")).unwrap();
+        std::fs::write(p.join("site-pushes/abcd2345/ledger"), list).unwrap();
+        let (out, rc, _) = run("site-push-list abcd2345");
+        assert_eq!((out.as_str(), rc), (list, 0), "reason: gate_push_list");
+        assert_eq!(
+            run("site-push-list zzzz7777").0,
+            format!("{REFUSED}\ncode site_not_yours\n"),
+            "reason: gate_push_list_other"
+        );
+        assert_eq!(
+            run("site-push-list qrst6723").0,
+            "",
+            "reason: gate_push_list_none"
+        );
+        let (out, rc, _) = run("site-plan push-undo abcd2345 fedcba9876543210fedcba9876543210");
+        assert_eq!(rc, 0, "reason: gate_plan_undo {out}");
+        assert!(
+            out.contains("\naction push-undo\ntarget abcd2345\n")
+                && out.contains("\npushed_at 20261208t013059z\n"),
+            "reason: gate_plan_undo_answer {out}"
+        );
+        assert_eq!(
+            run("site-plan push-undo abcd2345 0123456789abcdef0123456789abcdef").0,
+            format!("{REFUSED}\ncode push_not_latest\n"),
+            "reason: gate_plan_undo_latest"
+        );
+        // a put for another tenant's site
+        let theirs = format!("site-push-put zzzz7777 {sha} 3");
+        assert_eq!(
+            run(&theirs).0,
+            format!("{REFUSED}\ncode site_not_yours\n"),
+            "reason: gate_put_other_tenant"
+        );
+        // root's v2 switch gone: planning is closed again
+        std::fs::remove_file(&v2).unwrap();
+        assert_eq!(
+            run(&plan).0,
+            format!("{REFUSED}\ncode push_ops_closed\n"),
+            "reason: gate_plan_closed"
+        );
     }
 
     const CODE: &str = "0123456789abcdef";
@@ -2912,6 +3296,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -3022,6 +3407,7 @@ mod tests {
         let p = d2.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -3197,6 +3583,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -3281,6 +3668,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,

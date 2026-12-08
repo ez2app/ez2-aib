@@ -173,7 +173,7 @@ pub fn enabled(at: OpPlace) -> bool {
     (at.read_policy)(at.enabled, at.root_uid, 64).is_some()
 }
 
-fn store_ok(at: OpPlace) -> bool {
+pub(crate) fn store_ok(at: OpPlace) -> bool {
     kept(at.store, at.store_uid, true, 0o077)
         && ["plans", "consumed", "ops"]
             .iter()
@@ -182,7 +182,7 @@ fn store_ok(at: OpPlace) -> bool {
 
 /// Whole file in a new temporary name in the same folder, fsync, then a hard link to its name
 /// (fails when the name is taken), fsync the folder.
-fn put_new(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
+pub(crate) fn put_new(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let tmp = dir.join(format!(
         ".tmp-{}-{:08x}",
@@ -944,7 +944,7 @@ fn op_text(s: &Stored, plan_id: &str, op: &str) -> String {
 }
 
 /// The operation's state: the root worker's result file when there is one, else what the gate wrote.
-fn state_of(at: OpPlace, op: &str, now: u64) -> String {
+pub(crate) fn state_of(at: OpPlace, op: &str, now: u64) -> String {
     let worker = read_small(&at.results.join(op), at.root_uid, 1024).and_then(|t| {
         let first = t.lines().next()?.to_owned();
         matches!(
@@ -992,7 +992,7 @@ fn existing(at: OpPlace, s: &Stored, plan_id: &str, op: &str, now: u64) -> Answe
 /// page): the root worker's `code <word>` for failed / needs_recovery, `worker_not_started`
 /// when the gate itself marked the operation; empty for every other state, or a code that is
 /// not one word of `[a-z_]` (≤ 40).
-fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
+pub(crate) fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
     if st != "failed" && st != "needs_recovery" {
         return String::new();
     }
@@ -1035,7 +1035,7 @@ fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
 /// Plan actions whose target is a site code (f163c dispatch L1, ebab8 12-03 11:32 a): two of
 /// them on one site are never in flight together, whatever the actions — an archive still
 /// running and a go-live of the same site would otherwise both start.
-const CODE_ACTIONS: [&str; 3] = ["archive", "remove", "golive"];
+const CODE_ACTIONS: [&str; 5] = ["archive", "remove", "golive", "push", "push-undo"];
 
 /// One plan holds another's target: the same target, and the same action or both actions on
 /// a site code. A `create` target is a domain (it has a dot), never a site code.
@@ -1049,7 +1049,7 @@ fn same_target(a: &str, a_target: &str, b: &str, b_target: &str) -> bool {
 /// ([`same_target`]). A record or plan that cannot be read counts as busy (08de5 re-review
 /// L5): a person looks, nothing starts. So does an operations folder or entry that cannot be
 /// read, and a plan whose text is not its id (216d5 76ef669c55, f163c D-head D1).
-fn busy(at: OpPlace, action: &str, target: &str) -> bool {
+pub(crate) fn busy(at: OpPlace, action: &str, target: &str) -> bool {
     busy_except(at, action, target, None)
 }
 
@@ -1138,7 +1138,12 @@ fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
         return None;
     }
     let l: Vec<&str> = text.strip_suffix('\n')?.split('\n').collect();
-    if l.first() != Some(&"ez2-site-plan-v1") || !(8..=9).contains(&l.len()) {
+    // a v2 plan (a push) names its own target too (001c4 12-08): an unreadable one would hold every
+    // target, so one push waiting would stop every archive, remove and create on the host
+    let v1 = l.first() == Some(&"ez2-site-plan-v1") && (8..=9).contains(&l.len());
+    let v2 = l.first() == Some(&"ez2-site-plan-v2")
+        && crate::site_push_plan::PlanV2::parse(&text).is_some();
+    if !v1 && !v2 {
         return None;
     }
     Some(((*l.get(3)?).to_owned(), (*l.get(4)?).to_owned()))
@@ -1247,11 +1252,31 @@ pub fn status(at: OpPlace, t: &Tenant, op: &str, now: u64) -> Answer {
     let mut out = format!("operation {op} {st}\n");
     if st == "succeeded" || st == "waiting_dns" {
         if let Some(r) = read_small(&at.results.join(op), at.root_uid, 1024) {
+            // a v2 push / push-undo result (site_push_run) also carries its own closed lines
+            // (aeb5c #944 M: without them aibd read every push as unreadable)
+            let push = st == "succeeded"
+                && r.lines()
+                    .any(|l| matches!(l, "action push" | "action push-undo"));
             // closed result words only: action, site_code, domain, retain_until; waiting_dns
             // adds the four DNS lines (SPEC-custom-domain-fields §2), each in its own grammar
             for line in r.lines().skip(1) {
                 let w: Vec<&str> = line.split(' ').collect();
                 let ok = match w[..] {
+                    ["push_id", v] if push => {
+                        v.len() == 32
+                            && v.bytes()
+                                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                    }
+                    ["files_added" | "files_replaced" | "files_removed" | "files_kept"
+                    | "files_put_back", v]
+                        if push =>
+                    {
+                        (1..=10).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit())
+                    }
+                    ["overwrite", v] if push => matches!(v, "existing" | "new"),
+                    ["active", v] if push => matches!(v, "yes" | "no"),
+                    ["reload", v] if push => matches!(v, "ok" | "not_ready"),
+                    ["check", v] if push => matches!(v, "ok" | "restored" | "undone"),
                     ["action" | "site_code" | "domain" | "retain_until", v] => {
                         v.len() <= 64
                             && v.bytes()
@@ -1840,10 +1865,72 @@ mod tests {
                 include_str!("../fixtures/site-ops/status-remove-failed.txt"),
                 "reason: fixture_status_remove_failed",
             ),
+            // aeb5c #944 M: the push lines pass the gate as the worker wrote them; aibd's
+            // site_push tests read these status files, not the result files
+            (
+                include_str!("../fixtures/site-ops/result-push-succeeded.txt"),
+                include_str!("../fixtures/site-ops/status-push-succeeded.txt"),
+                "reason: fixture_status_push_succeeded",
+            ),
+            (
+                include_str!("../fixtures/site-ops/result-push-undo-succeeded.txt"),
+                include_str!("../fixtures/site-ops/status-push-undo-succeeded.txt"),
+                "reason: fixture_status_push_undo_succeeded",
+            ),
         ] {
             write(&d.base.join("results").join(op), result);
             assert_eq!(pinned(&status(at, &t, op, NOW + 2).unwrap()), want, "{why}");
         }
+    }
+
+    /// The push lines pass only for a push / push-undo result: a remove result that carried
+    /// them (or anything else) keeps its four closed words (aeb5c #944 M, 18992).
+    #[test]
+    fn push_lines_pass_for_a_push_result_only() {
+        let d = dirs(true);
+        let p = place(&d);
+        let at = at!(p);
+        let t = tenant();
+        let (sk, line) = key();
+        write(&d.base.join("etc/owners/jiangneng"), &line);
+        mkdir(&d.base.join("etc").join(crate::gate::ARCHIVED_DIR), 0o755);
+        write(
+            &d.base
+                .join("etc")
+                .join(crate::gate::ARCHIVED_DIR)
+                .join("abcdefgh"),
+            "archived\n",
+        );
+        let remove = plan(at, &t, "remove", "abcdefgh", NOW).unwrap();
+        let w = Starts(Default::default(), true, None);
+        let a = apply(at, &t, &sign(&sk, &remove, "jiangneng"), NOW + 1, &w).unwrap();
+        let op = a.split(' ').nth(1).unwrap();
+        let tail = "push_id 44444444444444444444444444444444\nfiles_kept 1\nreload ok\ncheck ok\n";
+        write(
+            &d.base.join("results").join(op),
+            &format!("succeeded\naction remove\nsite_code abcdefgh\n{tail}"),
+        );
+        let s = status(at, &t, op, NOW + 2).unwrap();
+        assert!(
+            !s.contains("push_id") && !s.contains("check"),
+            "reason: push_lines_leak {s}"
+        );
+        write(
+            &d.base.join("results").join(op),
+            &format!("succeeded\naction push\nsite_code abcdefgh\n{tail}"),
+        );
+        let s = status(at, &t, op, NOW + 2).unwrap();
+        assert!(s.ends_with(tail), "reason: push_lines_kept {s}");
+        // a line out of its grammar is dropped, the rest still pass
+        write(
+            &d.base.join("results").join(op),
+            "succeeded\naction push\npush_id 4444\nfiles_kept 1x\nreload maybe\ncheck ok\n",
+        );
+        let s = status(at, &t, op, NOW + 2).unwrap();
+        assert!(
+            s.ends_with("action push\ncheck ok\n"),
+            "reason: push_line_grammar {s}"
+        );
     }
 
     #[test]
