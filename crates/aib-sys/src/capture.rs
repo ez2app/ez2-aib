@@ -26,6 +26,12 @@ pub const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 /// A picture larger than this is refused.
 pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
+/// What `/usr/sbin/screencapture` is given before the file name (18992 #972 L2): `-i` the
+/// person picks (crosshair; Space for a window), `-x` no sound, `-t png`. Nothing that takes a
+/// picture without the person: no `-R` / `-l` / `-D` / `-m` (a set area, window or screen),
+/// `-T` (a delay), `-v` / `-V` (video), `-c` (the clipboard), nor one that opens it elsewhere.
+pub const SCREENCAPTURE_ARGS: [&str; 4] = ["-i", "-x", "-t", "png"];
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum CaptureError {
     /// macOS: the person has not allowed aibd in System Settings → Screen Recording.
@@ -195,7 +201,7 @@ pub fn start_select(dir: &Path) -> Result<Started, CaptureError> {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::{fresh_name, private_dir, CaptureError, Started};
+    use super::{fresh_name, private_dir, CaptureError, Started, SCREENCAPTURE_ARGS};
     use std::path::Path;
 
     #[link(name = "CoreGraphics", kind = "framework")]
@@ -223,7 +229,7 @@ mod imp {
         }
         // -i: the crosshair (Space switches to a window); -x: no sound; -t png
         let child = std::process::Command::new(SCREENCAPTURE)
-            .args(["-i", "-x", "-t", "png"])
+            .args(SCREENCAPTURE_ARGS)
             .arg(&path)
             .env_clear()
             .stdin(std::process::Stdio::null())
@@ -334,6 +340,27 @@ mod tests {
         std::os::unix::fs::symlink(&mine, &link).unwrap();
         assert!(matches!(private_dir(&link), Err(CaptureError::NotOurs(_))));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 18992 #972 L2: the person always picks; no argument takes a picture without them.
+    #[test]
+    fn the_crosshair_is_always_asked_and_nothing_skips_it() {
+        assert!(SCREENCAPTURE_ARGS.contains(&"-i"), "reason: no_crosshair");
+        for a in SCREENCAPTURE_ARGS {
+            assert!(
+                ["-i", "-x", "-t", "png"].contains(&a),
+                "reason: argument_not_known {a}"
+            );
+        }
+        for skip in [
+            "-R", "-l", "-D", "-m", "-T", "-v", "-V", "-c", "-b", "-C", "-p", "-M", "-P", "-I",
+            "-B", "-u", "-U", "-g", "-G",
+        ] {
+            assert!(
+                !SCREENCAPTURE_ARGS.contains(&skip),
+                "reason: skips_the_person {skip}"
+            );
+        }
     }
 
     #[test]

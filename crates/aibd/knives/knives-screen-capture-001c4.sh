@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # SC19 bites only where the act is listed (macOS); the rest are unix
-# SC1–SC22 (5b560 12-08: the 📸 crosshair first): aibd's screen_capture starts the system
+# SC1–SC23 (5b560 12-08: the 📸 crosshair first): aibd's screen_capture starts the system
 # crosshair (/usr/sbin/screencapture -i) for the built-in page in this pairing only, one at a
 # time, at most 6 a minute, and keeps the picture under aibd's name; aib-sys reads the file back
 # never through a link, from aibd's own 0700 folder; Esc is cancelled, not an error. macOS only:
@@ -111,4 +111,8 @@ it crates/aibd/src/seat_input.rs \
 up crates/aibd/src/seat_input.rs \
    '            if user_page_takes_none || page.carried {' \
    '            if (user_page_takes_none && false) || page.carried {'
-echo "knives-screen-capture-001c4: SC1–SC22 all bit"
+# SC23 a set area is taken without the person picking (18992 #972 L2)
+sy 'pub const SCREENCAPTURE_ARGS: [&str; 4] = ["-i", "-x", "-t", "png"];' \
+   'pub const SCREENCAPTURE_ARGS: [&str; 4] = ["-R", "-x", "-t", "png"];' \
+   the_crosshair_is_always_asked_and_nothing_skips_it
+echo "knives-screen-capture-001c4: SC1–SC23 all bit"
