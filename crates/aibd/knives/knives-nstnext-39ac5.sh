@@ -18,9 +18,9 @@ k 'ntNextOf(raw) !== m.next ||' 'false ||'
 # NX5 雜湊用修剪後的字(aibd 比的是原文)
 k 'next_sha256: await ntSha(raw)' 'next_sha256: await ntSha(m.next)'
 # NX6 送過 / 取消過的同一句又自動送
-k ' || ntLockGet(m.seat, t)) return false;' ') return false;'
+k '    if (ntLockGet(m.seat, t, wa)) return false;' ''
 # NX7 沒有 seat_next_send 也倒數要送
-k 'hasAct('\''seat_next_send'\'') !== true || ' ''
+k ' || hasAct('\''seat_next_send'\'') !== true) return false;' ') return false;'
 # NX8 送失敗還鎖著,下次同一句永遠不送
 k 'ntLockSet(m, '\'''\''); m.res = '\''failed'\'';' 'm.res = '\''failed'\'';'
 # NX9 送了不記鎖(別的分頁 / 重整後再送一次)
@@ -65,6 +65,35 @@ k '    for (const e of want) { box.insertBefore(e, a ? a.nextSibling : box.first
 k 'if (now.length === want.length && now.every((e, i) => e === want[i])) return;' ''
 # NX29 重排從「還有 N 則」後面開始(正在退場的卡被擠到最下面)
 k '    let a = now.length ? now[0].previousSibling : null;' '    let a = null;'
+
+# NX30 aibd 拒「要本人」也放開鎖(下一張卡又倒數一次)
+k "keep = Object.prototype.hasOwnProperty.call(NT_KEEP, rc) ? NT_KEEP[rc] : '';" "keep = '';"
+# NX31 要本人的說成「沒送到」
+k "next_needs_person: 'person'," "next_needs_person: 'stale',"
+# NX32 卡上沒有「要你來做」那一句
+k "m.res === 'person' ? 'person' : " ''
+# NX33 超過 30 分鐘的下一步照倒數(送了被 aibd 拒 next_expired)
+k 'if (at > 0 && Date.now() - at > NT_FRESH) return false;' ''
+
+# NX34 /now 說要人做(next_person)也倒數
+k "if (n && n.next_person === true && ntNextOf(n.next) === t) {" "if (false) {"
+# NX35 鎖不帶寫入時間(同一句再寫一次不再送)
+k "+ ntHash(next) + (at ? '.' + at : '');" "+ ntHash(next);"
+# NX36 要你來做的卡沒有「打開 {s}」
+k "(m.res === 'person' || m.res === 'held' ? k : '')" "''"
+# NX37 送前查鎖不帶寫入時間
+k 'else if (ntLockGet(m.seat, m.next, m.at)) m.res' 'else if (ntLockGet(m.seat, m.next)) m.res'
+
+# NX38 /now 說已連續自動到上限(next_auto_held)也倒數
+k "if (n && n.next_auto_held === true && ntNextOf(n.next) === t) {" "if (false) {"
+# NX39 倒數中到了上限照送
+k "    else if (n.next_auto_held === true) m.res = 'held';" ""
+# NX40 aibd 回 next_auto_limit 也放開鎖(下一張卡又倒數)
+k "next_auto_limit: 'held', " ""
+# NX41 卡上沒有「已連續自動 5 次,等你按」
+k "m.res === 'held' ? 'held' : " ""
+# NX42 等你按的卡沒有「打開 {s}」(要打字給那一席才會再接續)
+k "(m.res === 'person' || m.res === 'held' ? k : '')" "(m.res === 'person' ? k : '')"
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nstnext-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
