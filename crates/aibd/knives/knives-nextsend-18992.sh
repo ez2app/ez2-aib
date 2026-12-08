@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# NQ1–NQ31 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
+# NQ1–NQ33 (5b560 12-08 浮動訊息, aibd side): the page names a seat's own next step by hash; aibd
 # reads the line now and sends it once, never a changed, busy / decide, old or person step.
 # Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
@@ -133,9 +133,9 @@ e3 crates/aibd/src/seat_next_send.rs \
 # NQ27 a new value waits for a restart (the page's set is not in force at once)
 e3 crates/aibd/src/seat_next_send.rs \
    '    set_limit(n);
-    crate::seats::side_event(' \
+    // 5b560 12-08' \
    '    set_limit(limit());
-    crate::seats::side_event('
+    // 5b560 12-08'
 # NQ28 a restarted aibd does not read the limit kept in its data folder
 e3 crates/aibd/src/server.rs \
    '    crate::seat_next_send::load_limit(&cfg.data_dir);' \
@@ -155,3 +155,12 @@ un '        .filter(|n| *n <= LIMIT_MAX);' \
 cr crates/aibd/src/seat_next_send.rs \
    '    if crate::seat_input::held_as_user_page(&page).await || page.carried {' \
    '    if crate::seat_input::held_as_user_page(&page).await || (page.carried && false) {'
+# NQ32–NQ33 (5b560 12-08): setting the limit starts every seat's count at 0 (counted from then)
+# NQ32 the page's set does not restart the count (a seat past it is held at once)
+e3 crates/aibd/src/seat_next_send.rs \
+   '    auto().restart();' \
+   '    let _ = auto().runs("");'
+# NQ33 restart clears nothing
+un '        self.0.clear();' \
+   '        self.0.retain(|_, _| true);' \
+   five_in_a_row_then_held_until_a_person_types

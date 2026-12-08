@@ -6,7 +6,8 @@
 //! REVIEW-pr947 L2): the whole machine's `next_auto_limit`. 0 = off (the default): aibd sends a
 //! seat its own steps however many in a row. n: after n in a row with no person typing to that
 //! seat the card waits (「已連續自動 n 次，等你按」) until a person types. The built-in page moves
-//! it (`next_auto_set`) and the new value is in force for the very next send and `/now`.
+//! it (`next_auto_set`) and the new value is in force for the very next send and `/now`; a set
+//! counts from then on (every seat's row starts at 0, 5b560 12-08).
 //!
 //! One test in its own binary: the limit is the whole process's, as it is the whole machine's.
 
@@ -63,6 +64,30 @@ async fn step(d: &Daemon, tok: &str, cred: &str, seat: &str, step: &str) -> harn
     .await
 }
 
+/// Five steps in a row all sent, each answered again for a second tab (not one more).
+async fn five(d: &Daemon, tok: &str, cred: &str, seat: &str, tag: &str) {
+    for i in 1..=5 {
+        let st = format!("{tag}第 {i} 步:跑全套");
+        let r = step(d, tok, cred, seat, &st).await;
+        assert_eq!(r.code, 200, "reason: {tag}_step_{i}_not_sent {}", r.body);
+        assert_eq!(r.json["again"], false, "{}", r.body);
+        let r = d
+            .call(
+                "POST",
+                "/api/v1/act",
+                Some(cred),
+                Some(&send(seat, &sha(&st))),
+            )
+            .await;
+        assert_eq!(
+            (r.code, r.json["again"].as_bool()),
+            (200, Some(true)),
+            "reason: {tag}_second_tab_step_{i} {}",
+            r.body
+        );
+    }
+}
+
 async fn set_to(d: &Daemon, cred: &str, n: u32) {
     let r = d
         .call("POST", "/api/v1/act", Some(cred), Some(&set(n.into())))
@@ -114,18 +139,22 @@ async fn the_limit_is_off_by_default_five_holds_the_sixth_and_a_change_is_in_for
         );
     }
 
-    // set 5: the seat is past it already, held at once (no restart); the next step stays
+    // set 5 (5b560 12-08: counted from now): every seat's count starts at 0, so the seat
+    // eight in a row is not held; five more (a second tab counting the same card is the first
+    // message again, not one more), the sixth waits
     set_to(&d, &cred, 5).await;
     assert_eq!(
         mine(&d, &cred, &seat).await["now"]["next_auto_held"],
-        true,
-        "reason: set_not_in_force"
+        false,
+        "reason: set_did_not_start_from_zero"
     );
-    let r = step(&d, &tok, &cred, &seat, "設了 5 之後:跑全套").await;
+    five(&d, &tok, &cred, &seat, "設了 5").await;
+    let held = "設了 5 第 6 步:跑全套";
+    let r = step(&d, &tok, &cred, &seat, held).await;
     assert_eq!(
         (r.code, r.json["code"].as_str()),
         (409, Some("next_auto_limit")),
-        "reason: held_seat_sent {}",
+        "reason: sixth_in_a_row_sent {}",
         r.body
     );
     assert!(
@@ -133,8 +162,13 @@ async fn the_limit_is_off_by_default_five_holds_the_sixth_and_a_change_is_in_for
         "reason: card_words {}",
         r.body
     );
+    assert_eq!(
+        mine(&d, &cred, &seat).await["now"]["next_auto_held"],
+        true,
+        "reason: board_not_held"
+    );
 
-    // back to 0: the same card goes at once
+    // back to 0: the same card goes at once (no restart)
     set_to(&d, &cred, 0).await;
     assert_eq!(
         mine(&d, &cred, &seat).await["now"]["next_auto_held"],
@@ -146,48 +180,21 @@ async fn the_limit_is_off_by_default_five_holds_the_sixth_and_a_change_is_in_for
             "POST",
             "/api/v1/act",
             Some(&cred),
-            Some(&send(&seat, &sha("設了 5 之後:跑全套"))),
+            Some(&send(&seat, &sha(held))),
         )
         .await;
     assert_eq!(r.code, 200, "reason: off_again_not_sent {}", r.body);
 
-    // 5 as before (afb95 L2): a person types, then five in a row (a second tab counting the
-    // same card is the first message again, not one more), the sixth waits for a person
+    // 5 as before (afb95 L2): five in a row, the sixth waits until a person types anything
     set_to(&d, &cred, 5).await;
-    let r = d.act(Some(&cred), &seat, "好").await;
-    assert_eq!(r.code, 200, "{}", r.body);
-    for i in 1..=5 {
-        let st = format!("連續第 {i} 步:跑全套");
-        let r = step(&d, &tok, &cred, &seat, &st).await;
-        assert_eq!(r.code, 200, "reason: step_{i}_not_sent {}", r.body);
-        assert_eq!(r.json["again"], false, "{}", r.body);
-        let r = d
-            .call(
-                "POST",
-                "/api/v1/act",
-                Some(&cred),
-                Some(&send(&seat, &sha(&st))),
-            )
-            .await;
-        assert_eq!(
-            (r.code, r.json["again"].as_bool()),
-            (200, Some(true)),
-            "reason: second_tab_step_{i} {}",
-            r.body
-        );
-    }
+    five(&d, &tok, &cred, &seat, "連續").await;
     let held = "連續第 6 步:跑全套";
     let r = step(&d, &tok, &cred, &seat, held).await;
     assert_eq!(
         (r.code, r.json["code"].as_str()),
         (409, Some("next_auto_limit")),
-        "reason: sixth_in_a_row_sent {}",
+        "reason: sixth_again_sent {}",
         r.body
-    );
-    assert_eq!(
-        mine(&d, &cred, &seat).await["now"]["next_auto_held"],
-        true,
-        "reason: board_not_held"
     );
     // a person types anything to that seat: it counts from 0 again
     let r = d.act(Some(&cred), &seat, "好").await;

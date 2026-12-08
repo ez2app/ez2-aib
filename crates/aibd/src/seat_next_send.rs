@@ -19,8 +19,9 @@
 //!   seat since a person last typed to it ([`AutoRuns`]). The whole machine's `next_auto_limit`
 //!   ([`limit`]) decides: `0` = off, no limit (the default); `n` = after `n` in a row it sends no
 //!   more (`next_auto_limit`, the card stays: 「已連續自動 n 次，等你按」) until a person types
-//!   anything to that seat ([`crate::seat_send::person_spoke`]). The count goes on while the
-//!   limit is off, so a limit set later holds a seat already past it at once. The count is in
+//!   anything to that seat ([`crate::seat_send::person_spoke`]). Setting the limit (any value)
+//!   starts every seat's count at 0: a limit counts from when it is set, it does not stop a
+//!   seat already running at once (5b560 12-08). The count is in
 //!   aibd's memory (as the seat-to-seat rounds): it keeps a seat from going round by itself and
 //!   spending, it is no security line. The same step answered again (`again`) is not counted.
 //! - **The limit** is `<data>/next-auto-limit.json` (`aib-next-auto-limit/v1`, [`LIMIT_FILE`]),
@@ -164,6 +165,10 @@ impl AutoRuns {
     /// A person typed to `seat`: it counts from 0 again.
     pub fn person_spoke(&mut self, seat: &str) {
         self.0.remove(seat);
+    }
+    /// The limit was set: every seat counts from 0 again.
+    pub fn restart(&mut self) {
+        self.0.clear();
     }
 }
 
@@ -393,6 +398,8 @@ pub async fn limit_act(
         );
     }
     set_limit(n);
+    // 5b560 12-08: a limit counts from when it is set
+    auto().restart();
     crate::seats::side_event(
         &st,
         LIMIT_SET,
@@ -513,6 +520,14 @@ mod tests {
         a.person_spoke("s1");
         assert_eq!(a.runs("s1"), 0, "reason: person_did_not_reset");
         assert!(!a.held("s1", 5));
+        a.sent("s1");
+        a.sent("s2");
+        a.restart();
+        assert_eq!(
+            (a.runs("s1"), a.runs("s2")),
+            (0, 0),
+            "reason: set_did_not_restart"
+        );
     }
 
     /// Andy 12-08 16:5x: 0 = off, never held however many in a row; a limit set later holds a
