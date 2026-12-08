@@ -2013,7 +2013,7 @@
   const updOnBrand = (e) => { const t = e && e.target; if (t && t.closest && t.closest('.brandt.hasnew')) updMarkSeen(); };
   // 3e53b L(pv14):字框有 tabindex,鍵盤 Enter / 空白跟點一下一樣算看過;空白不捲頁、組字中不算(停上去 / 只是 Tab 到不算)
   function updKeyBrand(e) { const t = e && e.target; if (!e || (e.key !== 'Enter' && e.key !== ' ') || !(t && t.matches && t.matches('.brandt.hasnew')) || (typeof imeBusy === 'function' && imeBusy(e))) return false; if (e.key === ' ' && e.preventDefault) e.preventDefault(); updMarkSeen(); return true; }
-  const updCardHtml = (n) => `<div class="ucard"><div class="uvv"><span>${esc((n.current || '?') + verLbl())}</span><i aria-hidden="true">→</i><b>${esc(n.latest)}</b></div>${n.date ? `<div class="udt">${esc(updW('pub'))} ${esc(n.date)}</div>` : ''}<button type="button" class="go" data-updopen="1">${esc(updW('go'))}</button></div>`;
+  const updCardHtml = (n) => `<div class="ucard"><div class="uvv"><span>${esc(n.current || '?')}</span><i aria-hidden="true">→</i><b>${esc(n.latest)}</b></div>${verPreHtml('div')}${n.date ? `<div class="udt">${esc(updW('pub'))} ${esc(n.date)}</div>` : ''}<button type="button" class="go" data-updopen="1">${esc(updW('go'))}</button></div>`;
   function updOpen() {
     const n = updNew(); if (!n) return; updMarkSeen(); S.upd.dlg = { backup: true, cmp: null, cmpErr: false, busy: false, phase: '', err: '', own: undefined }; render(); updFocus();
     const D = S.upd.dlg;
@@ -2041,7 +2041,7 @@
           : `<div class="usec unoown"><b>${esc(win ? updW('winNoOwner') : updW('macNoOwner'))}</b>${win ? `<a class="k" href="ms-settings:signinoptions">${esc(updW('winOpen'))}</a>` : ''}<div class="apn">${esc(updW('noPw'))}</div></div>`;
     const st = D.phase ? `<div class="uphase" role="status">${esc(updPhase(D.phase))}</div>` : '';
     return `<div class="dlgbg upbg"><div class="updlg" role="dialog" aria-modal="true" aria-label="${esc(updW('title'))}"><h3>${esc(updW('title'))}</h3>
-      <div class="ucmp"><div><small>${esc(updW('from'))}</small><b>${esc((n.current || '?') + verLbl())}</b></div><i aria-hidden="true">→</i><div class="new"><small>${esc(updW('to'))}</small><b>${esc(n.latest)}</b>${n.date ? `<small>${esc(n.date)}</small>` : ''}</div></div><small>${esc(updW('nameBy'))}</small>
+      <div class="ucmp"><div><small>${esc(updW('from'))}</small><b>${esc(n.current || '?')}</b></div><i aria-hidden="true">→</i><div class="new"><small>${esc(updW('to'))}</small><b>${esc(n.latest)}</b>${n.date ? `<small>${esc(n.date)}</small>` : ''}</div></div><small>${esc(updW('nameBy'))}</small>
       <div class="usec"><b>${esc(updW('what'))}</b>${updNotesHtml(D, n)}${n.url ? `<a class="k" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(updW('page'))}</a>` : ''}</div>
       ${body}${st}${D.err ? `<div class="trm bad">${esc(updW('fail', D.err))}</div>` : ''}
       <div class="uact">${can ? `<label class="ubk"><input type="checkbox" class="ubkc" data-updbackup="1"${D.backup ? ' checked' : ''}${D.busy ? ' disabled' : ''}> ${esc(updW('backup'))}</label>${D.backup ? '' : `<div class="apn">${esc(updW('noBackup'))}</div>`}<div class="uver">${esc(updW('verify'))} · ${esc(updW('noPw'))}</div>` : ''}<button type="button" class="k" data-updclose="1">${esc(updW('close'))}</button>${can && D.phase !== 'done' ? `<button type="button" class="go" data-updgo="1"${D.busy ? ' disabled' : ''}>${esc(updW(way))}</button>` : ''}</div></div></div>`;
@@ -2066,7 +2066,18 @@
     return false;
   }
   const VER_NOW = { 'zh-TW': '目前版本 ', en: 'Current version ', ja: '現在のバージョン ', ko: '현재 버전 ' };
-  const verLbl = () => (S.version && typeof S.version.local_label === 'string' && S.version.local_label ? ' · ' + S.version.local_label.slice(0, 24) : ''); // 本機候選標籤(如 pv19-r1):只顯示、不比較
+  // Andy 12-08 18:3x:左上 AIB 滑過,主要版本之下一行小灰字「預覽 pv19-r3 · 安裝於 2026-12-08 18:23」;只在本機候選(local_label)或預覽區(preview + preview_name)時有,其他輸出一字不差
+  const VER_PRE = { 'zh-TW': ['預覽 ', ' · 安裝於 '], en: ['Preview ', ' · installed '], ja: ['プレビュー ', ' · インストール '], ko: ['미리보기 ', ' · 설치 '] };
+  function verPre() {
+    const V = S.version; if (!V || typeof V !== 'object') return '';
+    const name = typeof V.local_label === 'string' && /^[0-9A-Za-z._-]{1,24}$/.test(V.local_label) ? V.local_label : V.preview === true && typeof V.preview_name === 'string' && V.preview_name.trim() ? V.preview_name.trim().slice(0, 40) : '';
+    if (!name) return '';
+    const W = VER_PRE[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_PRE['zh-TW'];
+    const ms = typeof V.installed_at === 'string' && /^\d{4}-\d\d-\d\dT/.test(V.installed_at) ? Date.parse(V.installed_at) : NaN;
+    const p = Number.isFinite(ms) && typeof tparts === 'function' ? tparts(ms) : null;
+    return W[0] + name + (p ? W[1] + p.y + '-' + p.mo + '-' + p.d + ' ' + p.h + ':' + p.mi : '');
+  }
+  const verPreHtml = (tag) => { const t = verPre(); return t ? `<${tag} class="vpre">${esc(t)}</${tag}>` : ''; };
   // Andy 11-30:平常只寫大字 AIB;偶爾自己打字展開 AI Basic → AI Best → 完整名稱,再收回 AIB。節奏要舒服、不像廣告:
   // 開頁播一輪;之後只在分頁回到前景且距上次 ≥ 30 分才再播;正在打字、有彈窗、系統要求減少動態時不播。蓋在 AIB 上往右長,不推右邊
   const BRAND_T = { type: 150, jitter: 20, del: 75, hold: 2350, first: 1500, last: 1000, again: 30 * 60000 };
@@ -2114,11 +2125,12 @@
   const brandBack = () => { if (!document.hidden && S.brandAt && Date.now() - S.brandAt >= BRAND_T.again) brandPlay(); };
   function brandHtml() {
     const v = S.version && typeof S.version.version === 'string' && /^[0-9A-Za-z.+_-]{1,40}$/.test(S.version.version) ? S.version.version : '';
-    const say = v ? (VER_NOW[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_NOW['zh-TW']) + v + verLbl() : '';
+    const say = v ? (VER_NOW[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_NOW['zh-TW']) + v : '';
+    const pre = verPre();
     const on = S.brandText != null; // 重畫整頁時動畫停在同一格
     const n = typeof updNew === 'function' ? updNew() : null; // 有新版:光圈 + 標記,版本提示換成升級卡
-    if (n) return `<div class="brandt big hasnew${updSeen(n) ? ' updseen' : ''}${updHold() ? ' hold' : ''}" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say : '') + ' · ' + updW('has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true"></i>${updCardHtml(n)}</div>`;
-    return `<div class="brandt big${v ? ' hasver' : ''}" role="img"${v ? ' tabindex="0"' : ''} aria-label="${esc(uiW('brand') + (v ? ' · ' + say : ''))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span>${v ? `<span class="tip" role="tooltip">${esc(say)}</span>` : ''}</div>`;
+    if (n) return `<div class="brandt big hasnew${updSeen(n) ? ' updseen' : ''}${updHold() ? ' hold' : ''}" role="group" tabindex="0" aria-label="${esc(uiW('brand') + (v ? ' · ' + say + (pre ? ' · ' + pre : '') : '') + ' · ' + updW('has', n.latest))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span><i class="bnew" aria-hidden="true"></i>${updCardHtml(n)}</div>`;
+    return `<div class="brandt big${v ? ' hasver' : ''}" role="img"${v ? ' tabindex="0"' : ''} aria-label="${esc(uiW('brand') + (v ? ' · ' + say + (pre ? ' · ' + pre : '') : ''))}"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true"${on ? '' : ' hidden'}><span class="btx">${on ? esc(S.brandText) : ''}</span><i class="bcur"></i></span>${v ? `<span class="tip" role="tooltip">${esc(say)}${verPreHtml('small')}</span>` : ''}</div>`;
   }
   const langPref = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { return 'auto'; } };
   const langSel = () => { const p = langPref(); return `<select class="langsel" data-langsel aria-label="語系" title="切換介面語系"><option value="auto"${p === 'auto' ? ' selected' : ''}>🌐 自動</option><option value="zh-TW"${p === 'zh-TW' ? ' selected' : ''}>繁中</option><option value="en"${p === 'en' ? ' selected' : ''}>EN</option><option value="ja"${p === 'ja' ? ' selected' : ''}>日本語</option><option value="ko"${p === 'ko' ? ' selected' : ''}>한국어</option></select>`; };
