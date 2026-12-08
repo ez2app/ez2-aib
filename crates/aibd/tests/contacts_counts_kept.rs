@@ -165,6 +165,9 @@ async fn the_lists_read_the_library_again_only_when_it_changed() {
             break;
         }
     }
-    assert!(proved, "aibd wrote on every try; the outside write was never alone");
+    assert!(
+        proved,
+        "aibd wrote on every try; the outside write was never alone"
+    );
     d.shutdown().await;
 }
