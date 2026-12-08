@@ -28,4 +28,14 @@ tw '            if ft.is_symlink() || SKIP_DIRS.iter().any(|s| name == *s) {' \
    '            if ft.is_symlink() || (ft.is_dir() && SKIP_DIRS.iter().any(|s| name == *s)) {' "$W"
 # TW8 the walk does not go into subdirectories
 tw '                stack.push(p);' '                let _ = &p;' "$W"
+A=only_the_listed_line_of_the_listed_file_is_allowed
+# TW9 the allow list is not consulted (the 1.x test's own block regex is reported)
+tw '                    if !allowed(&rel_slash, lines[n - 1]) {' \
+   '                    if !allowed(&rel_slash, lines[n - 1]) || true {' "$A"
+# TW10 the whole file is allowed, not the one line (another line of it passes)
+tw '    ALLOWED_LINES.iter().any(|(p, lh)| *p == rel && *lh == h)' \
+   '    ALLOWED_LINES.iter().any(|(p, lh)| *p == rel && (*lh == h || true))' "$A"
+# TW11 the line is allowed in any file (the same line elsewhere passes)
+tw '    ALLOWED_LINES.iter().any(|(p, lh)| *p == rel && *lh == h)' \
+   '    ALLOWED_LINES.iter().any(|(p, lh)| (*p == rel || true) && *lh == h)' "$A"
 echo "knives-02-tree-words: 全咬"

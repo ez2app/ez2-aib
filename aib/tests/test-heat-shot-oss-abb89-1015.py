@@ -58,7 +58,7 @@ class FilesTest(unittest.TestCase):
             self.assertIn("SPDX-License-Identifier: Apache-2.0", head, path.name)
 
     def test_f2_sanitized(self):
-        bad = re.compile(r"Andy|andy" r"imkt|showhu|/Users/|ez2-ai-b|worktrees/|AndyMini"
+        bad = re.compile(r"Andy|andyimkt|showhu|/Users/|ez2-ai-b|worktrees/|AndyMini"
                          r"|\b(?:a6b2e|5d3eb|be4f6|83dc3|1cba7|b226a|f6995|87dec|acdb8|1107e)\b")
         for path in NEW_FILES:
             if not path.is_file():
