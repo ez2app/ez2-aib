@@ -62,3 +62,21 @@ The command needs the existing `gh` login to read GitHub and contacts the public
 PyPI index. It does not request additional scopes or approve environments.
 Known failed stages return 1; unavailable evidence returns 3; valid pending
 progress returns 0 and remains explicitly pending in the payload.
+
+## macOS runner slots during an aibd release
+
+The public repository gets at most 5 GitHub-hosted macOS jobs at once. One CI
+round of crate knives takes 8 macOS cells plus the cloud decision cell, and a
+cell can run 1–2.5 hours. While those run, the `verify (macos-latest)` job of
+`aibd-release.yml` waits in the queue with no runner assigned; it is not a
+GitHub outage.
+
+- Before tagging, and while the release run is open, do not rerun knife runs
+  of other PRs. If the release verify job sits queued, list which runs hold
+  macOS jobs (`gh api repos/ez2app/ez2-aib/actions/runs/<id>/jobs` shows
+  `runner_name` and `labels`) before calling it a GitHub-side stall.
+- Cancelling those knife runs frees the slots; on 12-08 the pv18 verify job
+  started within a minute after two knife reruns were cancelled.
+- When you cancel another seat's run to free slots, tell that seat in the same
+  message which run goes first and when it may rerun, otherwise the rerun takes
+  the slots back.
