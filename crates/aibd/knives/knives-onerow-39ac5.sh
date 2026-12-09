@@ -18,7 +18,7 @@ k apps/web/dist/ws.js "    if (!/(^|-)[CAM]-/.test(v)) return '要加 '" "    if
 k apps/web/dist/ws.js "if (o !== k && hkGet(o) === v) return" "if (false) return"
 # OR4 ⌥1–⌥5 (the 指令 shortcuts) can be taken (red on hotkey_bad_combo_allowed)
 k apps/web/dist/ws.js "    if (HK_PAGE[v]) return" "    if (false) return"
-# OR5 on an AIB without hotkeys_set the page sends it anyway and never says a reload loses it (red on hotkey_saved_without_act)
+# OR5 on an AIB without hotkeys_set the page sends it anyway and never says a reload loses it (red on branch_only_act_not_gated, the gate check before hotkey_saved_without_act)
 k apps/web/dist/ws.js "    if (!ctHas('hotkeys_set')) { say(" "    if (false) { say("
 # OR6 aibd refuses but the page keeps the new keys (red on hotkey_refused_kept)
 k apps/web/dist/ws.js ".catch((e) => { undo(); const c = e" ".catch((e) => { const c = e"
@@ -46,7 +46,7 @@ k apps/web/dist/ws.js "const hov = (!!S.shotHov || !!HK.wait) && !CT.shooting;" 
 k apps/web/dist/ws.js "      CT.permNeed = false; // 截得到" "      // 截得到"
 # OR18 a favourite in the 指令 list is sent, not put in the input (red on cmd_fav_put_sent)
 k apps/web/dist/ws.js "if (f) return cmdRun({ k: 'f', f," "if (f) return cmdRun({ k: 'b', b: 0, f,"
-# OR19 pinned favourites shown twice, also in the ☆ 收藏 part (red on cmd_fav_rows)
+# OR19 pinned favourites shown twice, also in the ☆ 收藏 part (red on cmd_list_two_sections: the part counts 3, not 2)
 k apps/web/dist/ws.js "const FV = (CT.favs || []).map((f, i) => ({ f, i })).filter((x) => !x.f.pinned)" "const FV = (CT.favs || []).map((f, i) => ({ f, i }))"
 # OR20 「+ 把剛剛送出的這則加到收藏」 offered for a line already kept (red on cmd_fav_add_last_dup)
 k apps/web/dist/ws.js "!(CT.favs || []).some((f) => f.text === CT.hist[0].text)" "true"
