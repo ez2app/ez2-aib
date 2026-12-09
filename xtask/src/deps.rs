@@ -20,12 +20,15 @@ pub const SYS_CRATE: &str = "aib-sys";
 /// aib-knife: swift-knife runner (DESIGN-swift-knife-08de5-1129 r4 §10, ADR 0004).
 /// aib-start: Windows only, to hand foreground rights to the just-spawned ctl web via
 /// winstop::allow_installed_foreground.
+/// aib-capture: the one program ticked for Screen Recording (afb95
+/// DESIGN-screen-perm-seat-inherit-fix r0); its whole life is aib_sys::capture::capture_main.
 pub const SYS_ALLOWED: &[&str] = &[
     "aibd",
     "aib-procwatch",
     "aib-approve",
     "aib-knife",
     "aib-start",
+    "aib-capture",
 ];
 
 /// `(crate, through)`: `crate` may reach aib-sys, but only through `through`

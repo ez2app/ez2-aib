@@ -17,6 +17,7 @@ pub mod brain_note;
 pub mod bridge_cfg;
 pub mod bridge_tier;
 pub mod catch_up;
+pub mod chat_keep;
 pub mod codex_wire;
 pub mod config;
 pub mod consent_agent;
@@ -142,6 +143,7 @@ pub mod quit;
 /// only it can call the private `provider_fetch::run`; 3e53b / f163c REVIEW-l2-maker r3).
 pub use provider_fetch::maker as provider_maker;
 pub mod account_usage;
+pub mod account_who;
 pub mod ctl_read;
 pub mod item_icons;
 pub mod item_versions;

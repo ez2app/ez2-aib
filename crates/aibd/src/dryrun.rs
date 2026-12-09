@@ -70,6 +70,7 @@ pub const RUNS_DRY: &[&str] = &[
     crate::handoff_latest::KIND,
     crate::test_host_web::LIST,
     crate::account_usage::KIND,
+    crate::account_who::KIND,
     crate::relogin_browser::LIST,
     crate::plugins_page::LIST,
     crate::plugins_page::MARKETPLACE_LIST,
@@ -758,6 +759,8 @@ mod tests {
         }
         for k in [
             crate::messages::READ,
+            // 丙: a refresh writes aibd's usage store
+            crate::account_usage::REFRESH,
             crate::threads::READ,
             crate::receipt_run::READ,
             crate::gh_view::KIND,

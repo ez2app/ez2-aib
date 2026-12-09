@@ -13,8 +13,8 @@ k 'const relogAuto = (R) => !!(R && R.dcode && String(R.url || '\'''\'').include
 k 'const said = R.copied === true ?' 'const said = R.copied !== false ?'
 # RLC3 Mac / Windows 鍵名對調
 k '(/Mac/.test(String((globalThis.navigator && navigator.platform) || '\'''\'')) ? '\''⌘V'\'' : '\''Ctrl+V'\'')' '(/Win/.test(String((globalThis.navigator && navigator.platform) || '\'''\'')) ? '\''⌘V'\'' : '\''Ctrl+V'\'')'
-# RLC4 有效時間假裝有
-k 'const RELOG_TTL_NA = '\''有效時間:這一版 AIB 還沒給'\'';' 'const RELOG_TTL_NA = '\''有效時間:10 分'\'';'
+# RLC4 有效時間假裝有(r9-3:那一行不寫了,刀改成寫回一個假的)
+k '夥伴讀的同一處)</span></div></div>${msg}' '夥伴讀的同一處)</span><span class="rlct">有效時間:10 分</span></div></div>${msg}'
 # RLC5 碼不跳脫
 k '<div class="rlcode" aria-label="登入碼">${esc(R.dcode)}</div>' '<div class="rlcode" aria-label="登入碼">${R.dcode}</div>'
 # RLC6 複製失敗也算已複製

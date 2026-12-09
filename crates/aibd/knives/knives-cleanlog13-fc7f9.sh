@@ -67,7 +67,7 @@ kc '.lg .lgi-codex{padding:0}' '.lg .lgi-codex{width:128%;height:128%;max-width:
 # LGB2 圖不絕對置中(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
 kc '.lg .lgi{position:absolute;inset:0;width:100%;height:100%;' '.lg .lgi{width:64%;height:64%;'
 # LGB3 頭像外環跟著內容變高(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
-kc '.pp .ppi:not(:hover):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}' '.pp .ppi:not(:hover):not(:focus-within){}'
+kc '.pp .ppi:not(.hov):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}' '.pp .ppi:not(.hov):not(:focus-within){}'  # aeb5c 12-09:hover 改成 .hov(席位圈不再一直彈)
 # LGB4 外環裡又一圈內框(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
 kc '.pp .ppi .lg.bn{border-color:transparent}' '.pp .ppi .lg.bn{}'
 # LGB5 小號 codex 又放大(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)

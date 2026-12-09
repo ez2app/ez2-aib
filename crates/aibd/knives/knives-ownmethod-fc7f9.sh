@@ -66,9 +66,9 @@ k "fpWin() ? 'Ctrl' : '⌘'}+Enter" "fpWin() ? '⌘' : '⌘'}+Enter"
 # SK2 Mac 寫成 Ctrl
 k "fpWin() ? 'Ctrl' : '⌘'}+Enter" "fpWin() ? 'Ctrl' : 'Ctrl'}+Enter"
 # SK3 單席輸入框沒提示
-k '說…${sendKey(' '說…${String(' 
+k '說…${sendHint(' '說…${String(' 
 # SK4 舊席寄信寫成送出
-k '(走舊信件帳)${sendKey('"'"'寄出'"'"')}' '(走舊信件帳)${sendKey('"'"'送出'"'"')}'
+k '(走舊信件帳)${sendHint('"'"'寄出'"'"')}' '(走舊信件帳)${sendHint('"'"'送出'"'"')}'
 
 # PH1 沒碼也只丟終端機指令(ebab8 11-27 10:08 第 3 點)
 k ' : PAIR_NOCODE + pairHowHtml(P.how)}' ' : pairHowHtml(true)}'
