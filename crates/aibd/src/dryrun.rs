@@ -70,6 +70,7 @@ pub const RUNS_DRY: &[&str] = &[
     crate::handoff_latest::KIND,
     crate::test_host_web::LIST,
     crate::account_usage::KIND,
+    crate::account_who::KIND,
     crate::relogin_browser::LIST,
     crate::plugins_page::LIST,
     crate::plugins_page::MARKETPLACE_LIST,
