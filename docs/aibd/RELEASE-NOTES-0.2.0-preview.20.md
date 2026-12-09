@@ -1,6 +1,6 @@
-# AIB 2.0.0(aibd 2.0.0,正式版)
+# aibd 0.2.0-preview.20(預覽版)
 
-> **AIB 2.0 的第一個正式版。** 從這一版起，左上角的更新燈只告訴你有新的正式版(亮綠燈)。
+> AIB 2.0 Rust 核心的第二十個預覽版。**2.0 正式版要等這一版確認穩定之後才發。** 已裝預覽版的人，左上角的更新燈會亮黃燈(標「預覽」)告訴你有這一版。
 > Python 版 aib(1.x)已經停止開發，不再修正;AIB 2.0 是它的接替者，但還沒有涵蓋 1.x 的全部功能。安裝這一版不會移除、也不會更動你電腦上現有的 1.x。
 
 > **管理主機、管理網站仍是預覽功能：請只交給可以丟掉的測試站與測試容器，不要交正式站。** 推送只會送到標成測試站的網站，正式站一律被主機拒絕。
@@ -31,7 +31,7 @@
 - **在一個網頁裡同時開好幾個 AI 席位**(Claude、Codex 等),各自有自己的資料夾與對話，可以互相傳訊、在共同對話裡點名。
 - **要你決定的事集中在「待決」**:席位要你按的卡片浮在輸入框正上方，標明是哪一席。重要動作(重新登入、刪除、換版)要按你的指紋。
 - **貼圖、貼長文字、截圖都直接交給席位**:圖會變成縮圖附在訊息上;長文字變成附件，原文不打進對話框。
-- **左上角的更新燈**:有新的正式版亮綠燈;停在上面可以看新版說明。
+- **左上角的更新燈**:有新的正式版亮綠燈(標 ✓);裝的是預覽版、而且只有新的預覽版時亮黃燈(標「預覽」);停在上面會列出新的版號。沒有新版不亮。
 - **管理主機 / 管理網站(預覽)**:在測試站上用 SSH 開發外掛或佈景、推上測試站、看錯誤、再推或撤回。
 
 ## 仍然擋不了的(請照實知道)
@@ -57,7 +57,7 @@
 
 ## In English
 
-**The first published release of AIB 2.0.** From this version on, the update light at the top left tells you about newer published releases (green).
+The twentieth preview of the AIB 2.0 Rust core. **AIB 2.0 itself is released once this preview has proved stable.** If you run a preview, the update light at the top left turns yellow (「預覽」) for this version.
 The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor but does not yet cover everything 1.x does. Installing this version does not remove or change an existing 1.x.
 
 **Host and site management are still previews: give them only test sites and test containers you can throw away, never a live site.**
@@ -74,14 +74,14 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 ### Known limits
 - This version does not yet check that the `aib-capture` in the system list is the one AIB installed (a later signing change will). Tick it only after pressing the button and the system asks; never add a program with "+".
 - `aib-capture` is re-signed with every version, so it has to be ticked again after each update until then.
-- **On a Mac, after updating**: the first time you move to 2.0, open System Settings → Privacy & Security → Screen & System Audio Recording (Screen Recording on some Macs), select the old `aibd` row and press "−". After every update, press 📸 once, press the 「打開螢幕錄製設定」 that then appears, and tick `aib-capture` again in that list: AIB has no Apple signature yet, so each version's `aib-capture` looks like a new program to macOS.
+- **On a Mac, after updating**: the first time you move to preview.20 or later, open System Settings → Privacy & Security → Screen & System Audio Recording (Screen Recording on some Macs), select the old `aibd` row and press "−". After every update, press 📸 once, press the 「打開螢幕錄製設定」 that then appears, and tick `aib-capture` again in that list: AIB has no Apple signature yet, so each version's `aib-capture` looks like a new program to macOS.
 - No file signing (Apple / Windows); recording is not ready; no push to live sites; custom domains off; host and site seats use Claude only; no crosshair capture on Windows; no full import from `aib`.
 
 ## 支援平台
 | 平台 | 檔案 |
 |---|---|
-| macOS(Apple 晶片 M1 以上) | `aibd-2.0.0-aarch64-apple-darwin`、`aib-capture-2.0.0-aarch64-apple-darwin`、`aib-drive-2.0.0-aarch64-apple-darwin`、`aib-slice-2.0.0-aarch64-apple-darwin` |
-| Windows x64 | `aibd-2.0.0-x86_64-pc-windows-msvc.exe`、`aib-drive-2.0.0-x86_64-pc-windows-msvc.exe`、`aib-slice-2.0.0-x86_64-pc-windows-msvc.exe`;另附 `aibd-starter-2.0.0-x86_64-pc-windows-msvc.exe` 只供比對(它已內含在 aibd 裡，由 `aibd setup` 放好，不用另外下載) |
+| macOS(Apple 晶片 M1 以上) | `aibd-0.2.0-preview.20-aarch64-apple-darwin`、`aib-capture-0.2.0-preview.20-aarch64-apple-darwin`、`aib-drive-0.2.0-preview.20-aarch64-apple-darwin`、`aib-slice-0.2.0-preview.20-aarch64-apple-darwin` |
+| Windows x64 | `aibd-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`、`aib-drive-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`、`aib-slice-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`;另附 `aibd-starter-0.2.0-preview.20-x86_64-pc-windows-msvc.exe` 只供比對(它已內含在 aibd 裡，由 `aibd setup` 放好，不用另外下載) |
 
 ## 更新前先知道
 - **從 preview.14 到 preview.19 換**:資料庫格式不變;關掉 aibd → 裝新版 → 再開。Windows 請先在頁面按「結束 AIB」(舊版沒有就關掉那個黑色視窗)再貼下面的安裝段。
@@ -91,7 +91,7 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 - 關掉 aibd 時，正在跑的 AI 席位會一起停掉(資料留著)。
 - 要退回舊版：關掉 aibd → 把備份的資料夾整個放回原位 → 再裝回舊版。退回 preview.19 或更早之後，舊版的 📸 只能靠在「螢幕錄製」清單裡勾 `aibd` 才能用，而那樣每一個 AI 席位都看得到你的螢幕;**請先不要用 📸,也不要把 `aibd` 加回清單**。
 - **Mac 升級後一定要做的兩件事**(要用 📸 才需要):
-  1. **第一次升到 2.0 時**:到「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」(有些 Mac 叫「螢幕錄製」),在清單裡選起舊的 `aibd` 那一列，按清單下方的「−」把它移除。
+  1. **第一次升到 preview.20 或之後的版本時**:到「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」(有些 Mac 叫「螢幕錄製」),在清單裡選起舊的 `aibd` 那一列，按清單下方的「−」把它移除。
   2. **每次升級之後**:回到 AIB 頁面先按一次 📸,再按頁面出現的「打開螢幕錄製設定」,在同一個清單裡重新把 `aib-capture` 打勾。原因是目前 AIB 還沒有 Apple 的正式簽章，每一版的 `aib-capture` 在系統看來都是一支新程式。
 
 ## 安裝
@@ -99,7 +99,7 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 
 **macOS(終端機，整段貼上;`aibd` 與 `aib-capture` 要放在同一個資料夾)**
 ```sh
-V=2.0.0
+V=0.2.0-preview.20
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
 A=aibd-$V-aarch64-apple-darwin
 C=aib-capture-$V-aarch64-apple-darwin
@@ -114,7 +114,7 @@ curl -fLO "$B/SHA256SUMS" && curl -fLO "$B/$A" && curl -fLO "$B/$C" \
 
 **Windows(命令提示字元 cmd,整段貼上;Windows 10 1803 以上內建 curl.exe 與 certutil)**
 ```bat
-set V=2.0.0
+set V=0.2.0-preview.20
 set B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v%V%
 set F=aibd-%V%-x86_64-pc-windows-msvc.exe
 set D=%LOCALAPPDATA%\aibd
@@ -131,7 +131,7 @@ if exist "%D%\aibd.exe" "%D%\aibd.exe" --version && "%D%\aibd.exe" selfcheck && 
 
 **自動推進兩支程式(macOS,終端機，整段貼上;先照上面裝好 aibd)**
 ```sh
-V=2.0.0
+V=0.2.0-preview.20
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
 curl -fLO "$B/SHA256SUMS"
 for T in aib-drive aib-slice; do
