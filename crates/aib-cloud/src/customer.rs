@@ -703,9 +703,18 @@ mod tests {
     /// most 365 days, the owner's and admin's only.
     #[test]
     fn a_site_s_ssh_keys_are_three_words_and_the_admin_s() {
-        let k = |a| OwnerRequest::SshKey { site: "s-7jaygm", action: a };
-        assert_eq!(parse_owner_request("site s-7jaygm ssh-key list"), Ok(k(SshKeyAction::List)));
-        assert_eq!(parse_owner_request("site s-7jaygm ssh-key remove"), Ok(k(SshKeyAction::Remove)));
+        let k = |a| OwnerRequest::SshKey {
+            site: "s-7jaygm",
+            action: a,
+        };
+        assert_eq!(
+            parse_owner_request("site s-7jaygm ssh-key list"),
+            Ok(k(SshKeyAction::List))
+        );
+        assert_eq!(
+            parse_owner_request("site s-7jaygm ssh-key remove"),
+            Ok(k(SshKeyAction::Remove))
+        );
         assert_eq!(
             parse_owner_request("site s-7jaygm ssh-key request 90"),
             Ok(k(SshKeyAction::Request { days: 90 }))
@@ -725,7 +734,11 @@ mod tests {
             "site s-7jaygm ssh-key remove sha256",
             "site s-7jaygm ssh-key add",
         ] {
-            assert_eq!(parse_owner_request(bad), Err(Refused::BadArguments), "reason: ssh_key_line_taken {bad:?}");
+            assert_eq!(
+                parse_owner_request(bad),
+                Err(Refused::BadArguments),
+                "reason: ssh_key_line_taken {bad:?}"
+            );
         }
         // a key or a fingerprint in the line is refused by the line's characters
         for bad in [
@@ -735,11 +748,20 @@ mod tests {
             assert_eq!(parse_owner_request(bad), Err(Refused::Malformed), "{bad:?}");
         }
         let r = parse_owner_request("site s-7jaygm ssh-key list").unwrap();
-        assert_eq!(r.operation(), Operation::Administer, "reason: ssh_key_not_admin_only");
+        assert_eq!(
+            r.operation(),
+            Operation::Administer,
+            "reason: ssh_key_not_admin_only"
+        );
         assert!(!r.writes());
-        assert!(parse_owner_request("site s-7jaygm ssh-key remove").unwrap().writes());
+        assert!(parse_owner_request("site s-7jaygm ssh-key remove")
+            .unwrap()
+            .writes());
         for role in [Role::Editor, Role::Publisher, Role::Analyst, Role::Viewer] {
-            assert!(!role.may(r.operation()), "reason: ssh_key_not_admin_only {role:?}");
+            assert!(
+                !role.may(r.operation()),
+                "reason: ssh_key_not_admin_only {role:?}"
+            );
         }
         assert!(Role::Owner.may(r.operation()) && Role::Admin.may(r.operation()));
     }
