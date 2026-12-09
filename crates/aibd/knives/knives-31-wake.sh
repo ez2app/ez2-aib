@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=macos
+# aib-knives: os=unix
 # N-web-oneline 1 knives WK1–WK3 (7b81e 11-19; 519d0 11-19 01:2x, SURVEY-webonly-519d0-1119 §6; Andy「終端機只有那一行
 # 叫起網頁服務用」): `aibd ctl web` starts aibd through launchd only when its job file is there and only on macOS,
 # and stops when launchctl could not start it. Each, broken, turns its own test red.

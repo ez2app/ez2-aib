@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=macos
+# aib-knives: os=unix
 # Fingerprint pairing knives TK1–TK17 (7b81e 11-19; DESIGN-pair-touchid-7b81e-1119 r3, 5d33a CHECK-pair-touchid-5d33a-1119,
 # BOUNDARY-webonly r5, REVIEW-touchid-7b81e-5d33a-8ec571dc M1 / L1): with AIBD_PAIRING=touchid only aibd's own fingerprint
 # window confirms a page; the key must ask for the owner, be the stored one and be this account's; the window says only

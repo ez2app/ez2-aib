@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=macos
+# aib-knives: os=macos   # on ubuntu a knife here missed (stdio_only::tests::a_given_descriptor_reaches_the_child_and_only_it; run 48252237082)
 # GB1–GB8: a push of a registered GitHub repository goes with aibd's own one-shot git helper, which answers only its host and path from the one descriptor it was given; a missing or refused token is said before the window, GitHub out of reach is not (DESIGN-gh-token-card-7b81e-1121 r1 L1, §4; 5d33a PREREAD-ghtokencard 4, L1)
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
