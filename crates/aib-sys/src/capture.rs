@@ -1111,7 +1111,8 @@ mod tests {
     #[test]
     fn aib_capture_is_started_answering_for_itself() {
         crate::disclaim::assert_measurable_here();
-        let c = start_capture(Path::new("/bin/sleep"), &[std::ffi::OsStr::new("30")]).unwrap();
+        let c = start_capture(Path::new("/bin/sleep"), &[std::ffi::OsStr::new("30")])
+            .expect("reason: not_started_answering_for_itself");
         let pid = c.id().unwrap();
         assert_eq!(
             crate::disclaim::responsible_for(pid),

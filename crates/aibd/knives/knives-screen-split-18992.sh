@@ -33,7 +33,7 @@ mn() { python3 -I scripts/knife.py crates/aibd/src/main.rs "$1" "$2" \
 ds '    if unsafe { set(&mut attr.0, 1) } != 0 {' \
    '    if unsafe { set(&mut attr.0, 0) } != 0 {' \
    a_disclaimed_child_answers_for_itself_and_is_ended_when_dropped
-# SI1b aib-capture started without the disclaim call (reason: not_disclaimed / no start)
+# SI1b aib-capture started without the disclaim call: nothing starts (reason: not_started_answering_for_itself)
 cs '        start_capture_with(exe, args, crate::disclaim::find_set_disclaim())' \
    '        start_capture_with(exe, args, crate::disclaim::find_set_disclaim().filter(|_| false))' \
    aib_capture_is_started_answering_for_itself

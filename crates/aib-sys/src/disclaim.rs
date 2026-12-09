@@ -345,7 +345,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mark = dir.join("ran");
         let got = spawn(Path::new("/usr/bin/touch"), &[mark.as_os_str()], None, None);
-        assert_eq!(got.err(), Some(DisclaimError::Unavailable));
+        assert_eq!(
+            got.err(),
+            Some(DisclaimError::Unavailable),
+            "reason: spawned_without_disclaim"
+        );
         assert!(!mark.exists(), "reason: spawned_without_disclaim");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -372,7 +376,11 @@ mod tests {
             None,
             Some(refuse as SetDisclaim),
         );
-        assert_eq!(got.err(), Some(DisclaimError::Unavailable));
+        assert_eq!(
+            got.err(),
+            Some(DisclaimError::Unavailable),
+            "reason: spawned_after_a_refusal"
+        );
         assert!(!mark.exists(), "reason: spawned_after_a_refusal");
         let _ = std::fs::remove_dir_all(&dir);
     }
