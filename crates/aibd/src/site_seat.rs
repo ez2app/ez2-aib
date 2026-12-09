@@ -1079,13 +1079,22 @@ pub fn call(
     ) {
         return push_call(data, seat, root, ask, &endpoint);
     }
+    entry_read(data, ask, &endpoint)
+}
+
+/// One reading line on the customer entry (no push): the answer as [`shown`] passes it on.
+fn entry_read(
+    data: &Path,
+    ask: &Ask,
+    endpoint: &crate::ez2_host::Endpoint,
+) -> Result<Value, &'static str> {
     let line = line(ask).ok_or("invalid_request")?;
     let (ssh, keygen) = crate::test_host_web::programs()?;
     crate::receipt_link::ensure_key_as(data, &keygen, KEY, COMMENT)?;
     let trusted = data.join(crate::trusted_hosts::DIR);
     let known = trusted.join(KNOWN);
     std::fs::write(&known, format!("ez2entry {}\n", endpoint.hostkey)).map_err(|_| "store")?;
-    let args = ssh_args(&endpoint, &known, &trusted.join(KEY), &line)?;
+    let args = ssh_args(endpoint, &known, &trusted.join(KEY), &line)?;
     let ran = run(&ssh, &args, None, READ_SECS).ok_or("ez2_unreachable")?;
     if ran.rc.is_none() {
         return Err("ez2_timeout");
@@ -1500,6 +1509,168 @@ pub async fn end_act(body: Value) -> axum::response::Response {
         Err(c) => refuse(StatusCode::BAD_REQUEST, c),
     }
 }
+/// `site_logs_read {site, source, lines?, minutes?}` (page; 5b560 12-10 「客戶看錯誤」): the same
+/// `logs` line a 管理網站 seat sends, on the same customer entry, read only. The page shows it
+/// to a person, so on top of [`shown`]'s address masking each line goes through
+/// [`mask_secret`], and at most [`PAGE_LOG_LINES`] lines / [`PAGE_LOG_BYTES`] bytes come back
+/// (the newest kept; `cut` says so).
+pub const PAGE_LOGS: &str = "site_logs_read";
+pub const PAGE_LOG_LINES: u32 = 500;
+pub const PAGE_LOG_BYTES: usize = 64 * 1024;
+
+/// A page body for [`PAGE_LOGS`]: exactly the seat tool's fields ([`parse`] reads it as
+/// `site_logs`), `lines` at most [`PAGE_LOG_LINES`].
+pub fn page_logs_ask(body: &Value) -> Result<Ask, &'static str> {
+    let mut b = body.clone();
+    let o = b.as_object_mut().ok_or("invalid_request")?;
+    if o.get("type").and_then(Value::as_str) != Some(PAGE_LOGS) {
+        return Err("invalid_request");
+    }
+    o.insert("type".into(), json!(LOGS));
+    let ask = parse(&b)?;
+    match &ask {
+        Ask::Logs { lines: Some(n), .. } if *n > PAGE_LOG_LINES => Err("range"),
+        _ => Ok(ask),
+    }
+}
+
+/// Whether this AIB shows site logs on its page: it holds an unexpired Ez2 card whose role is
+/// `owner` or `admin` (5b560 12-10; the host's own table also lets an analyst read logs, the page
+/// does not).
+pub fn page_logs_may(rows: &[crate::ez2_host::Row], now: u64) -> bool {
+    rows.iter()
+        .any(|r| r.expires_at > now && (r.role == "owner" || r.role == "admin"))
+}
+
+fn secret_res() -> &'static [(regex::Regex, &'static str)] {
+    static R: std::sync::OnceLock<Vec<(regex::Regex, &'static str)>> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        [
+            // `password=…`, `define('DB_PASSWORD', '…')`, `Authorization: Bearer …`: the name stays, the value goes
+            (
+                r#"(?i)\b((?:[A-Za-z0-9]+_)*(?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth(?:orization)?|cookie|salt)(?:_[A-Za-z0-9]+)*["']?\s*(?:=>|[:=,])\s*)(?:(?:bearer|basic)\s+)?("[^"]*"|'[^']*'|\S+)"#,
+                "${1}…",
+            ),
+            (r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+", "${1} …"),
+            // a public or private key body after its kind word
+            (
+                r"\b(ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+|sk-[a-z0-9@.-]+)\s+[A-Za-z0-9+/]{16,}={0,2}",
+                "${1} …",
+            ),
+            // `user:password@` in a URL
+            (r"(://[^/\s:@]+:)[^@\s/]+@", "${1}…@"),
+        ]
+        .into_iter()
+        .filter_map(|(re, to)| regex::Regex::new(re).ok().map(|r| (r, to)))
+        .collect()
+    })
+}
+
+/// A long run of letters, digits and `+=_-` (no `/`, so file paths stay) with upper, lower and
+/// digits, or 32+ hex digits: a token's shape.
+fn tokenish(run: &str) -> bool {
+    let hex = run.len() >= 32 && run.bytes().all(|b| b.is_ascii_hexdigit());
+    let mixed = run.len() >= 32
+        && run.bytes().any(|b| b.is_ascii_uppercase())
+        && run.bytes().any(|b| b.is_ascii_lowercase())
+        && run.bytes().any(|b| b.is_ascii_digit());
+    hex || mixed
+}
+
+/// Password- and key-shaped text in one log line becomes `…`; a line inside a private key block
+/// (or naming one) is dropped whole.
+pub fn mask_secret(line: &str) -> String {
+    if line.contains("PRIVATE KEY")
+        || line.contains("PuTTY-User-Key-File")
+        || line.contains("b3BlbnNzaC1rZXktdjE")
+    {
+        return "…".into();
+    }
+    let mut t = line.to_owned();
+    for (re, to) in secret_res() {
+        t = re.replace_all(&t, *to).into_owned();
+    }
+    let mut out = String::with_capacity(t.len());
+    let mut run = String::new();
+    let flush = |run: &mut String, out: &mut String| {
+        if tokenish(run) {
+            out.push('…');
+        } else {
+            out.push_str(run);
+        }
+        run.clear();
+    };
+    for c in t.chars() {
+        if c.is_ascii_alphanumeric() || matches!(c, '+' | '=' | '_' | '-') {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut run, &mut out);
+    out
+}
+
+/// What of [`shown`]'s logs answer reaches the page: `done`, `code`, `site`, the newest lines
+/// within [`PAGE_LOG_LINES`] / [`PAGE_LOG_BYTES`], each through [`mask_secret`], and `cut`.
+pub fn page_logs_view(v: &Value) -> Value {
+    let rows: Vec<String> = v["lines"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(Value::as_str)
+        .map(mask_secret)
+        .collect();
+    let mut keep: Vec<String> = Vec::new();
+    let mut bytes = 0usize;
+    for r in rows.iter().rev() {
+        if keep.len() >= PAGE_LOG_LINES as usize || bytes + r.len() > PAGE_LOG_BYTES {
+            break;
+        }
+        bytes += r.len();
+        keep.push(r.clone());
+    }
+    keep.reverse();
+    let cut = keep.len() < rows.len() || v["cut"].as_bool() == Some(true);
+    let mut out = Map::new();
+    for k in ["done", "code", "site"] {
+        if let Some(x) = v.get(k).filter(|x| x.is_string() || x.is_boolean()) {
+            out.insert(k.into(), x.clone());
+        }
+    }
+    out.insert("lines".into(), json!(keep));
+    out.insert("cut".into(), json!(cut));
+    Value::Object(out)
+}
+
+/// `site_logs_read` (page, read only, no fingerprint): refused before the host is asked when
+/// the body is not the tool's or this AIB holds no owner / admin card.
+pub async fn logs_act(st: &crate::api::AppState, body: Value) -> axum::response::Response {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    let ask = match page_logs_ask(&body) {
+        Ok(a) => a,
+        Err(c) => return refuse(StatusCode::BAD_REQUEST, c),
+    };
+    let data = crate::registry::data_of(st);
+    let done = tokio::task::spawn_blocking(move || {
+        if !page_logs_may(&crate::ez2_host::load(&data), now()) {
+            return Err("not_admin");
+        }
+        let endpoint = crate::ez2_host::endpoint_of(&data).ok_or("ez2_no_endpoint")?;
+        entry_read(&data, &ask, &endpoint)
+    })
+    .await;
+    match done {
+        Ok(Ok(v)) => axum::Json(page_logs_view(&v)).into_response(),
+        Ok(Err(c @ "not_admin")) => refuse(StatusCode::FORBIDDEN, c),
+        Ok(Err(c)) => refuse(StatusCode::BAD_REQUEST, c),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
@@ -2043,5 +2214,136 @@ mod tests {
             );
         }
         assert_eq!(backup_of(None), json!({"state": "unread"}));
+    }
+
+    /// `site_logs_read` takes exactly the seat tool's fields, its own type, and at most 500 lines.
+    #[test]
+    fn page_logs_body() {
+        let ok = page_logs_ask(
+            &json!({"type": PAGE_LOGS, "site": "s1", "source": "php", "lines": 500, "minutes": 30}),
+        );
+        assert_eq!(
+            ok,
+            Ok(Ask::Logs {
+                site: "s1".into(),
+                source: "php".into(),
+                lines: Some(500),
+                minutes: Some(30)
+            })
+        );
+        assert_eq!(
+            line(&ok.unwrap()).unwrap(),
+            "site s1 logs php lines 500 minutes 30"
+        );
+        for (b, want) in [
+            (
+                json!({"type": PAGE_LOGS, "site": "s1", "source": "php", "lines": 501}),
+                "range",
+            ),
+            (
+                json!({"type": LOGS, "site": "s1", "source": "php"}),
+                "invalid_request",
+            ),
+            (
+                json!({"type": PAGE_LOGS, "site": "s1", "source": "syslog"}),
+                "source",
+            ),
+            (
+                json!({"type": PAGE_LOGS, "site": "s1", "source": "php", "seat": "x"}),
+                "unknown_field",
+            ),
+            (
+                json!({"type": PAGE_LOGS, "site": "../x", "source": "php"}),
+                "site",
+            ),
+            (json!([PAGE_LOGS]), "invalid_request"),
+        ] {
+            assert_eq!(page_logs_ask(&b), Err(want), "{b}");
+        }
+    }
+
+    fn card(role: &str, expires_at: u64) -> crate::ez2_host::Row {
+        crate::ez2_host::Row {
+            id: "c1".into(),
+            code: "tst01".into(),
+            customer: "t".into(),
+            role: role.into(),
+            key_id: "k".into(),
+            expires_at,
+            ca_fp: "f".into(),
+        }
+    }
+
+    /// Only an unexpired owner or admin card shows logs on the page.
+    #[test]
+    fn page_logs_who() {
+        assert!(page_logs_may(&[card("owner", 200)], 100));
+        assert!(page_logs_may(
+            &[card("viewer", 200), card("admin", 200)],
+            100
+        ));
+        assert!(!page_logs_may(&[card("owner", 100)], 100));
+        assert!(!page_logs_may(
+            &[card("viewer", 200), card("analyst", 200)],
+            100
+        ));
+        assert!(!page_logs_may(&[], 100));
+    }
+
+    /// Password- and key-shaped text goes; file paths, messages and plain numbers stay.
+    #[test]
+    fn page_logs_mask() {
+        for (line, want) in [
+            ("define('DB_PASSWORD', 'hunter2');", "define('DB_PASSWORD', …);"),
+            ("password=hunter2 user=bob", "password=… user=bob"),
+            ("Authorization: Bearer abc.def-ghi", "Authorization: …"),
+            ("got Bearer abc.def-ghi from x", "got Bearer … from x"),
+            ("mysql://bob:hunter2@db/x", "mysql://bob:…@db/x"),
+            ("key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMmT1", "key ssh-ed25519 …"),
+            ("-----BEGIN OPENSSH PRIVATE KEY-----", "…"),
+            ("b3BlbnNzaC1rZXktdjEAAAAABG5vbmU", "…"),
+            ("session 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b", "session …"),
+            ("id Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z", "id …"),
+            (
+                "PHP Fatal error: Uncaught Error in /var/www/html/wp-content/plugins/woocommerce/includes/class-wc-cart.php:123",
+                "PHP Fatal error: Uncaught Error in /var/www/html/wp-content/plugins/woocommerce/includes/class-wc-cart.php:123",
+            ),
+            ("GET /index.php 200 1234567 bytes", "GET /index.php 200 1234567 bytes"),
+        ] {
+            assert_eq!(mask_secret(line), want, "{line}");
+        }
+    }
+
+    /// The page gets the newest lines within 500 lines / 64 KiB, masked, `cut` when any went;
+    /// nothing but `done`, `code`, `site`, `lines`, `cut`.
+    #[test]
+    fn page_logs_view_caps() {
+        let many: Vec<String> = (0..600).map(|i| format!("line {i}")).collect();
+        let v = page_logs_view(
+            &json!({"done": true, "site": "s1", "lines": many, "cut": false, "extra": "x"}),
+        );
+        let lines = v["lines"].as_array().unwrap();
+        assert_eq!(lines.len(), 500);
+        assert_eq!(lines[0], "line 100");
+        assert_eq!(lines[499], "line 599");
+        assert_eq!(v["cut"], true);
+        assert!(v.get("extra").is_none());
+        let big: Vec<String> = (0..100)
+            .map(|i| format!("{i:04} {}", "x".repeat(1000)))
+            .collect();
+        let v = page_logs_view(&json!({"done": true, "lines": big}));
+        let lines = v["lines"].as_array().unwrap();
+        assert!(lines.len() < 100 && lines.last().unwrap().as_str().unwrap().starts_with("0099 "));
+        assert_eq!(v["cut"], true);
+        let v = page_logs_view(&json!({"done": true, "lines": ["password=x"], "cut": false}));
+        assert_eq!(
+            v,
+            json!({"done": true, "lines": ["password=…"], "cut": false})
+        );
+        let v = page_logs_view(&json!({"done": false, "code": "site_unknown"}));
+        assert_eq!(
+            v,
+            json!({"done": false, "code": "site_unknown", "lines": [], "cut": false})
+        );
     }
 }
