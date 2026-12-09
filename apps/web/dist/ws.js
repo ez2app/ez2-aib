@@ -6552,7 +6552,8 @@
     hkLoad();
     const hov = (!!S.shotHov || !!HK.wait) && !CT.shooting;
     const kb = (k) => `<button type="button" class="hkb${HK.wait === k ? ' on' : ''}" data-hkset="${k}" title="點一下改「${HK_NAME[k]}」的快捷鍵">${HK.wait === k ? '按下新的組合…' : esc(hkShow(hkGet(k)))}</button>`;
-    const perm = CT.permNeed && ctHas('screen_permission_open') ? `<button type="button" class="ctb shw" data-ct="permopen" title="打開 Mac 的「螢幕錄製」設定:允許或關掉 ${scrApp().name} 錄螢幕">⚠ 打開螢幕錄製設定</button>` : '';
+    // 設定鈕一直在選單第一顆(要關掉權限也找得到;重新整理後也在);aibd 說過沒允許 / 勾錯(CT.permNeed)才變橘、前面加 ⚠。aibd 只在 Mac 列這個 act
+    const perm = ctHas('screen_permission_open') ? `<button type="button" class="ctb${CT.permNeed ? ' shw' : ''}" data-ct="permopen" title="打開 Mac 的「螢幕錄製」設定:允許或關掉 ${scrApp().name} 錄螢幕">${CT.permNeed ? '⚠ ' : ''}打開螢幕錄製設定</button>` : '';
     const pop = hov ? `<div class="shotpop" role="toolbar" aria-label="截圖的其他功能" data-fld="${S.shotHovAt || 0}">${perm}<span class="shi"><button type="button" class="ctb" data-ct="rec" disabled title="錄影還在做,做好就開">🎥 錄影(即將開放)</button>${kb('rec')}</span><span class="shi"><button type="button" class="ctb" data-ct="pick" title="取色:吸管或在截圖上點">🎨 取色</button>${kb('pick')}</span><span class="shi"><button type="button" class="ctb" data-ct="file" title="選一張圖(也可以直接貼上或拖進輸入框)">📎 附件</button></span><span class="shi shk">📸 截圖${kb('shot')}</span>${Object.keys(HK.keys).length ? '<button type="button" class="k sm2" data-hkreset="1">快捷鍵還原預設</button>' : ''}${HK.wait ? '<small class="hkw">按下新的組合 · Esc 取消</small>' : ''}</div>` : '';
     const btn = CT.shooting ? '<button type="button" class="bt tab tshot on" data-ct="shot" disabled aria-busy="true" title="在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)">📸 選取中…</button>' : `<button type="button" class="bt tab tshot" data-ct="shot" title="用系統十字框選一塊螢幕(AIB);選好直接附上,點縮圖 ✎ 再標註 · ${esc(hkShow(hkGet('shot')))}">📸 截圖</button>`;
     return `<span class="tabw shotw" data-shotzone="1">${btn}${pop}</span>`;

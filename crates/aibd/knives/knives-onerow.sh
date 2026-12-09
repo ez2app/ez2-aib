@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# OR1–OR29 (12-09, r10; DECISION-onerow): one row 「📸 截圖 | 待決 | 訊息 | 指令」. Hovering 📸 shows ⚠ settings (only once
-# aibd said the permission is off) / 🎥 錄影 (grey, coming soon) / 🎨 取色 / 📎 附件, each with its shortcut (⌃⇧S / ⌃⇧V / ⌃⇧C by default):
+# OR1–OR30 (12-09, r10; DECISION-onerow): one row 「📸 截圖 | 待決 | 訊息 | 指令」. Hovering 📸 shows 打開螢幕錄製設定 (Mac, always;
+# orange with ⚠ only once aibd said the permission is off) / 🎥 錄影 (grey, coming soon) / 🎨 取色 / 📎 附件, each with its shortcut (⌃⇧S / ⌃⇧V / ⌃⇧C by default):
 # click the label, press the new keys; a clash or a key with no ⌃ ⌥ ⌘ is refused; kept by aibd (hotkeys_get / hotkeys_set) or, without
 # them, only on this page. ⌃⇧V in a text box is left to the browser (paste as plain text). Favourites moved into the 「指令」 list.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -36,8 +36,8 @@ k apps/web/dist/ws.js "    if (HK.wait) { HK.wait = ''; render(); }" "    if (fa
 k apps/web/dist/ws.js "else { say('錄影即將開放'); render(); }" "else { render(); }"
 # OR13 keys read back from aibd taken without a check (red on hotkey_load_trusts_bad)
 k apps/web/dist/ws.js "typeof K[k] === 'string' && HK_RE.test(K[k]) && /(^|-)[CAM]-/.test(K[k]) && !hkSysBad(K[k])) HK.keys[k]" "typeof K[k] === 'string') HK.keys[k]"
-# OR14 the ⚠ settings button stays in the menu though aibd never said the permission is off (red on perm_button_not_always, the source pin before shot_pop_extra_buttons)
-k apps/web/dist/ws.js "const perm = CT.permNeed && ctHas('screen_permission_open')" "const perm = ctHas('screen_permission_open')"
+# OR14 the settings button leaves the menu until a 📸 fails, so turning the permission off (or finding it after a reload) is not possible (red on perm_button_not_always)
+k apps/web/dist/ws.js "const perm = ctHas('screen_permission_open') ? " "const perm = CT.permNeed && ctHas('screen_permission_open') ? "
 # OR15 錄影 can be clicked before it is made (red on shot_pop_items)
 k apps/web/dist/ws.js 'data-ct="rec" disabled title' 'data-ct="rec" title'
 # OR16 the menu is always out, not only on hover (red on shot_pop_without_hover)
@@ -68,3 +68,5 @@ k apps/web/dist/ws.js "    if (HK_SYS.has(v)) return hkShow(v)" "    if (false) 
 k apps/web/dist/ws.js "    if (!hkMac() && /(^|-)M-/.test(v)) return 'Windows 鍵" "    if (false) return 'Windows 鍵"
 # OR29 on a Mac ⌥ + letter alone can be set, it types ç and the like (red on hotkey_os_key_allowed)
 k apps/web/dist/ws.js "    if (hkMac() && !/(^|-)[CM]-/.test(v)) return '⌥ 加字母" "    if (false) return '⌥ 加字母"
+# OR30 the settings button wears ⚠ though aibd never said the permission is off (red on perm_button_not_always, the source pin before shot_pop_extra_buttons)
+k apps/web/dist/ws.js "\${CT.permNeed ? '⚠ ' : ''}打開螢幕錄製設定</button>" "⚠ 打開螢幕錄製設定</button>"
