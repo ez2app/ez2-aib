@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SC1-SC23 (18992 12-10, customer ssh P2a-2, P2a-0 r1 §7a, r2 §A / §B, r4 §J / §K, r5 A; afb95 N2 on 2263720e24,
+# SC1-SC28 (18992 12-10, customer ssh P2a-2, P2a-0 r1 §7a, r2 §A / §B, r4 §J / §K, r5 A; afb95 N2 on 2263720e24,
 # afb95 L1 on 9d522cf7a8): site ssh-key add checks the host (jump block, OpenSSH 9.1+, the site's jump account made
 # before any sshd -T, every jump account's and the host's sshd -T, lines not written by the tool) before writing,
 # then writes roster -> container -> jump -> hop and puts back last first; remove revokes, narrows both files,
@@ -67,19 +67,19 @@ sc '        Ok(b) => undo.push(Undo::Jump(b)),' \
    '        Ok(b) => { let _ = Undo::Jump(b); } // knife' \
    a_failed_add_puts_back_what_it_wrote_last_first
 # SC15 a jump file that cannot be written stops remove before the sessions end and the hop goes off
-sc '                fail("jump_keys");' \
-   '                return Err(CmdBad::Stuck("jump_keys".to_owned())); // knife' \
+sc '        note(failed, "jump_keys");' \
+   '        return; // knife' \
    a_remove_that_cannot_write_the_jump_file_still_disconnects_and_turns_the_hop_off
 # SC16 a roster that cannot be written stops remove before the key's lines go
-sc '        fail("roster_write");' \
+sc '        note(&mut failed, "roster_write");' \
    '        return Err(CmdBad::Stuck("roster_write".to_owned())); // knife' \
    a_remove_that_cannot_write_the_jump_file_still_disconnects_and_turns_the_hop_off
 # SC17 a remove that could not finish ends as done
 sc '        Some(w) => Err(CmdBad::Stuck(w)),' \
-   '        Some(w) => { let _ = CmdBad::Stuck(w); Ok(Removed { legacy_lines }) } // knife' \
+   '        Some(w) => { let _ = CmdBad::Stuck(w); Ok(done) } // knife' \
    a_remove_that_cannot_write_the_jump_file_still_disconnects_and_turns_the_hop_off
 # SC18 sessions that do not end are not said
-sc '        fail("disconnect_failed");' \
+sc '        note(failed, "disconnect_failed");' \
    '        let _ = "disconnect_failed"; // knife' \
    a_remove_that_cannot_write_the_jump_file_still_disconnects_and_turns_the_hop_off
 # SC19 the removed key's lines stay in the files
@@ -87,18 +87,38 @@ sc '        .filter(|l| !l.split_whitespace().any(|w| w == base64))' \
    '        .filter(|l| !l.split_whitespace().any(|w| w == base64) || true) // knife' \
    a_remove_revokes_narrows_disconnects_and_turns_the_hop_off_when_none_is_left
 # SC20 the hop stays on with no key left
-sc '    if still.is_empty() && site.hop_on && host.hop_off(held, code).is_err() {' \
-   '    if still.len() > 9 && site.hop_on && host.hop_off(held, code).is_err() { // knife' \
+sc '        Ok(still) => still.is_empty(),' \
+   '        Ok(still) => still.len() > 9, // knife' \
    a_remove_revokes_narrows_disconnects_and_turns_the_hop_off_when_none_is_left
 # SC21 the hop goes off while another key is live
-sc '    if still.is_empty() && site.hop_on && host.hop_off(held, code).is_err() {' \
-   '    if (still.is_empty() || site.hop_on) && site.hop_on && host.hop_off(held, code).is_err() { // knife' \
+sc '        Ok(still) => still.is_empty(),' \
+   '        Ok(still) => still.is_empty() || !still.is_empty(), // knife' \
    a_remove_revokes_narrows_disconnects_and_turns_the_hop_off_when_none_is_left
 # SC22 a hand-made jump-file line left is not counted
-sc '            legacy_lines += kept.iter().filter(|l| !tool_shaped_jump(l)).count();' \
-   '            legacy_lines += kept.iter().filter(|l| !tool_shaped_jump(l) && false).count(); // knife' \
+sc '            done.legacy_lines += kept.iter().filter(|l| !tool_shaped_jump(l)).count();' \
+   '            done.legacy_lines += kept.iter().filter(|l| !tool_shaped_jump(l) && false).count(); // knife' \
    a_remove_takes_the_key_from_hand_made_lines_and_counts_the_others
 # SC23 a hand-made line holding the removed key is left
 sc '        .filter(|l| !l.split_whitespace().any(|w| w == base64))' \
    '        .filter(|l| !l.split_whitespace().any(|w| w == base64) || !tool_shaped_jump(l)) // knife' \
    a_remove_takes_the_key_from_hand_made_lines_and_counts_the_others
+# SC24 remove narrows only the site it was asked at
+sc '    for s in &sites {' \
+   '    for s in sites.iter().take(1) { // knife' \
+   a_remove_takes_the_key_from_every_site_it_opens
+# SC25 a jump file that still holds the removed key leaves the hop on while another key is live
+sc '    if (none_left || jump_failed) && site.hop_on && host.hop_off(held, code).is_err() {' \
+   '    if (none_left || (jump_failed && false)) && site.hop_on && host.hop_off(held, code).is_err() { // knife' \
+   a_remove_that_cannot_write_the_jump_file_still_disconnects_and_turns_the_hop_off
+# SC26 a member word from the command line goes into the log as it is
+sc '        shaped(member, code_ok(member)),' \
+   '        shaped(member, code_ok(member) || true), // knife' \
+   a_log_line_writes_only_words_in_their_shape
+# SC27 a stopped container is not said
+sc '        Ok(None) => done.ct_skipped += 1,' \
+   '        Ok(None) => done.ct_skipped += 0, // knife' \
+   a_remove_says_when_a_container_was_not_running
+# SC28 after a failed jump file the container's file is skipped
+sc '    match host.read_ct_keys(site.vmid, code) {' \
+   '    match if jump_failed { Ok(None) } else { host.read_ct_keys(site.vmid, code) } { // knife' \
+   a_remove_that_cannot_write_the_jump_file_still_disconnects_and_turns_the_hop_off
