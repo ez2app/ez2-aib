@@ -2332,32 +2332,72 @@ mod tests {
         let run = |p: &mut Pace, n: usize, t: &mut Instant| {
             for i in 0..n {
                 *t += Duration::from_secs(2);
-                assert_eq!(p.admit("w", &to[i % 40], "c1", *t), Ok(()), "reason: stopped_early {i}");
+                assert_eq!(
+                    p.admit("w", &to[i % 40], "c1", *t),
+                    Ok(()),
+                    "reason: stopped_early {i}"
+                );
             }
             *t += Duration::from_secs(2);
             p.admit("w", &to[n % 40], "c1", *t)
         };
         let mut t = Instant::now();
-        let mut p = Pace { level: Some(Level::Standard), ..Pace::default() };
-        assert_eq!(run(&mut p, 60, &mut t), Err("talk_seat_hour_limit"), "reason: standard_61st_sent");
-        let mut p = Pace { level: Some(Level::Wide), ..Pace::default() };
-        assert_eq!(run(&mut p, 239, &mut t), Ok(()), "reason: wide_held_at_standard");
+        let mut p = Pace {
+            level: Some(Level::Standard),
+            ..Pace::default()
+        };
+        assert_eq!(
+            run(&mut p, 60, &mut t),
+            Err("talk_seat_hour_limit"),
+            "reason: standard_61st_sent"
+        );
+        let mut p = Pace {
+            level: Some(Level::Wide),
+            ..Pace::default()
+        };
+        assert_eq!(
+            run(&mut p, 239, &mut t),
+            Ok(()),
+            "reason: wide_held_at_standard"
+        );
         t += Duration::from_secs(2);
-        assert_eq!(p.admit("w", "r0", "c1", t), Err("talk_seat_hour_limit"), "reason: wide_241st_sent");
+        assert_eq!(
+            p.admit("w", "r0", "c1", t),
+            Err("talk_seat_hour_limit"),
+            "reason: wide_241st_sent"
+        );
         assert!(p.hour_retry_after("w", t) >= 1);
-        let mut p = Pace { level: Some(Level::Off), ..Pace::default() };
+        let mut p = Pace {
+            level: Some(Level::Off),
+            ..Pace::default()
+        };
         assert_eq!(run(&mut p, 359, &mut t), Ok(()), "reason: off_held_a_seat");
         t += Duration::from_secs(2);
-        assert_eq!(p.admit("w", "r1", "c1", t), Err("talk_cabin_limit"), "reason: off_lifted_the_cabin_hour");
-        assert_eq!(p.admit("x", "y", "c1", t), Err("talk_cabin_stopped"), "the cabin stays stopped");
+        assert_eq!(
+            p.admit("w", "r1", "c1", t),
+            Err("talk_cabin_limit"),
+            "reason: off_lifted_the_cabin_hour"
+        );
+        assert_eq!(
+            p.admit("x", "y", "c1", t),
+            Err("talk_cabin_stopped"),
+            "the cabin stays stopped"
+        );
         // the rounds between two seats stay too
-        let mut p = Pace { level: Some(Level::Off), ..Pace::default() };
+        let mut p = Pace {
+            level: Some(Level::Off),
+            ..Pace::default()
+        };
         let mut stop = Ok(());
         for _ in 0..ROUND_LIMIT + 1 {
             t += Duration::from_secs(11);
             stop = p.admit("a", "b", "c2", t);
         }
-        assert_eq!(stop, Err("talk_round_limit"), "reason: off_lifted_the_rounds");
+        assert_eq!(
+            stop,
+            Err("talk_round_limit"),
+            "reason: off_lifted_the_rounds"
+        );
     }
 
     /// 5d33a answer 2/3/6: a cabin's seats past [`CABIN_PER_HOUR`] in the hour stop the whole

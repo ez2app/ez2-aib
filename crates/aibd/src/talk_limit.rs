@@ -192,10 +192,16 @@ mod tests {
         for w in ["standard", "wide", "off"] {
             assert_eq!(Level::of(w).map(Level::word), Some(w));
         }
-        assert_eq!(parse(&json!({"type": SET, "level": "wide"})), Some(Level::Wide));
+        assert_eq!(
+            parse(&json!({"type": SET, "level": "wide"})),
+            Some(Level::Wide)
+        );
         assert_eq!(parse(&json!({"type": SET, "level": "huge"})), None);
         assert_eq!(parse(&json!({"type": SET})), None);
-        assert_eq!(parse(&json!({"type": SET, "level": "off", "cabin": 0})), None);
+        assert_eq!(
+            parse(&json!({"type": SET, "level": "off", "cabin": 0})),
+            None
+        );
         let s = status_of(Level::Off);
         assert_eq!(s["seat_per_hour"], Value::Null);
         assert_eq!(s["cabin_per_hour"], 360);

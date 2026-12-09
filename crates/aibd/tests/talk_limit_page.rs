@@ -76,8 +76,16 @@ async fn only_the_built_in_page_moves_one_seats_hour() {
     let r = act(cred.clone(), STATUS.to_owned()).await;
     assert_eq!(r.json["level"], "off", "{}", r.body);
     assert!(r.json["seat_per_hour"].is_null(), "{}", r.body);
-    assert_eq!(r.json["cabin_per_hour"], 360, "reason: off_lifted_the_cabin_hour {}", r.body);
-    assert_eq!(r.json["round_limit"], 40, "reason: off_lifted_the_rounds {}", r.body);
+    assert_eq!(
+        r.json["cabin_per_hour"], 360,
+        "reason: off_lifted_the_cabin_hour {}",
+        r.body
+    );
+    assert_eq!(
+        r.json["round_limit"], 40,
+        "reason: off_lifted_the_rounds {}",
+        r.body
+    );
     assert_eq!(
         aibd::talk_limit::read(&data_path(dir.path())),
         aibd::talk_limit::Level::Off
