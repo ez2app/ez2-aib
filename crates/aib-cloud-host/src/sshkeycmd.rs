@@ -2211,9 +2211,10 @@ mod tests {
         let mut g = Fake::new(&roster(false), &[], &[], false);
         assert_eq!(
             cmd_in(&asked_add(SHEET, &fp), &mut g, &mk!(&count)).err,
-            "refused:busy"
+            "refused:busy",
+            "reason: busy_add_not_refused"
         );
-        assert_eq!(waits.get(), 0);
+        assert_eq!(waits.get(), 0, "reason: add_waited");
         assert!(!g.calls.iter().any(|c| c == "write_roster"));
         // a remove waits; the holder lets go on the third wait
         let rm = Asked::Remove {
@@ -2251,9 +2252,9 @@ mod tests {
                 out: String::new(),
                 err: "unread:host_lock".to_owned()
             },
-            "reason: a_cut_off_holder_was_waited_for"
+            "reason: cut_off_not_unread"
         );
-        assert_eq!(waits.get(), 0);
+        assert_eq!(waits.get(), 0, "reason: a_cut_off_holder_was_waited_for");
     }
 
     /// remove answers its counts as JSON; a stuck remove gives 7 and its word.

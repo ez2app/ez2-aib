@@ -186,11 +186,11 @@ sc '        Asked::Add { key_file, .. } => Some((at.read_key)(key_file)),' \
 sc '        Asked::Remove { .. } => REMOVE_LOCK_TRIES,' \
    '        Asked::Remove { .. } => REMOVE_LOCK_TRIES * 0, // knife' \
    the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
-# LW3 any refusal of the lock is waited for (red on a_cut_off_holder_was_waited_for)
+# LW3 any refusal of the lock is waited for (red on a_cut_off_holder_was_waited_for: 60 waits, then unread all the same)
 sc '            (Err(e), None) if crate::opstore::busy(&e) && waited < tries => {' \
    '            (Err(e), None) if !e.is_empty() && waited < tries => { // knife' \
    the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
-# LW4 a live holder's refusal is not told from the others (red on remove_did_not_wait)
+# LW4 a live holder's refusal is not told from the others (red first on busy_add_not_refused: a busy add says unread:host_lock)
 python3 -I scripts/knife.py crates/aib-cloud-host/src/opstore.rs \
   '    refusal.starts_with(BUSY)' \
   '    refusal.starts_with(BUSY) && refusal.is_empty() // knife' \
