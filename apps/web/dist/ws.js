@@ -9911,7 +9911,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.nlist', '.tpb', '.cmdh', '.slpop', '.bigpeek', '.updlg', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.nlist', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
   const SC_SELF = ['.tl', '.adlg', '.nnext'];
   function scKeep(root) {
