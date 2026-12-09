@@ -5391,6 +5391,16 @@ lateChecks.push((async () => {
     box.hasAct = undefined; await box.acuSync('copilot'); ok(sent.length === n0, 'reason: usage_sync_sent_without_act');
     const css4 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
     ok(css4.includes('.acsync .acft.old,.acl .acm.old{color:var(--orange)}'), 'reason: usage_old_css');
+    { // 001c4 REVIEW-pr981 N1:亮色主題 --orange #f0a04a 白底約 2.1:1;「太舊了」三處在亮色要深橘,對 --card / --panel / --panel2 都 ≥ 4.5:1
+      const lt = (css4.match(/:root\[data-theme="light"\]\{([^}]*)\}/) || [])[1] || '';
+      const v = (n) => ((lt.match(new RegExp('--' + n + ':(#[0-9a-f]{6})')) || [])[1]);
+      const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+      const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const want = [':root[data-theme="light"] .acsync .acft.old', ':root[data-theme="light"] .acl .acm.old', ':root[data-theme="light"] .acsync .acsym.bad'];
+      const hit = [...css4.matchAll(/([^{}]+)\{color:(#[0-9a-f]{6})\}/g)].filter((m) => want.every((w) => m[1].split(',').map((t) => t.trim()).includes(w)));
+      const bgs = ['card', 'panel', 'panel2'].map(v);
+      ok(hit.length === 1 && bgs.every(Boolean) && bgs.every((b) => cr(hit[0][2], b) >= 4.5), 'reason: usage_old_light_unreadable ' + (hit[0] ? hit[0][2] + ' ' + bgs.map((b) => b + '=' + cr(hit[0][2], b).toFixed(2)).join(' ') : 'no light rule'));
+    }
     ok(/\.rlcode\{[^}]*background:var\(--panel2\);border:2px solid var\(--rlb\);color:var\(--text\);/.test(css4), 'reason: relog_code_white_on_light'); // 9ad07 REVIEW-pr978 N1 的亮色截圖:登入碼寫死 #fff,亮色底上看不見
     ok(ws.includes("{ const sy = x.closest('[data-acusync]'); if (sy) { acuSync(String(sy.dataset.acusync)); return; } }"), 'reason: usage_sync_click_not_wired');
   })(box));
