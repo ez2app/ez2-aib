@@ -344,6 +344,10 @@ fn is_owner_word(line: &str) -> bool {
     )
 }
 
+/// What the entry answers about a site's SSH keys until the host does them: 3, as a request
+/// that cannot be done here (4 is a key change put back once it does; 18992 REVIEW-pr1011 N1).
+const SSH_KEY_NOT_YET: u8 = 3;
+
 /// Answer one request of a **customer** key: every site of that tenant (or, with a scope,
 /// the listed ones of them), and no other. A site that does not exist, a site that is
 /// someone else's and a site outside the scope get the same answer.
@@ -467,14 +471,17 @@ fn answer_tenant_with(
     };
     // customer SSH keys (P4-a): the role came first, then whose the site is (the same
     // refusal as any other site); what the host does with them comes with the request
-    // store and the asking member (DESIGN-p4a-entry r0), until then nothing is done
+    // store and the asking member (DESIGN-p4a-entry r0), until then nothing is done: 3 as
+    // the other requests that cannot be done here, as 4 is a key change put back once
+    // they are (18992 REVIEW-pr1011 N1)
     if let OwnerRequest::SshKey { site, .. } = request {
-        if !sites.iter().any(|(code, _)| code == site) {
+        let theirs = sites.iter().any(|(code, _)| code == site);
+        if !theirs {
             eprintln!("refused: tenant_mismatch");
             return 2;
         }
         eprintln!("not available yet");
-        return 4;
+        return SSH_KEY_NOT_YET;
     }
     match request {
         OwnerRequest::Sites => {
@@ -856,7 +863,8 @@ mod tests {
     }
 
     /// Customer SSH keys (P4-a, before the request store): a role that may not is refused
-    /// first, a site not theirs as any other, and theirs answers "not available yet".
+    /// first, a site not theirs or outside the key's sites as any other, and theirs answers
+    /// "not available yet" (3).
     #[test]
     fn a_site_s_ssh_keys_are_checked_then_not_available_yet() {
         let dir = std::env::temp_dir().join(format!("aib-sshkey-entry-{}", std::process::id()));
@@ -864,6 +872,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         record(&dir, "site2", 112, Some("t-aaa"));
         record(&dir, "site3", 113, Some("t-bbb"));
+        record(&dir, "site4", 114, Some("t-aaa"));
         let d = dir.to_str().unwrap();
         let mut opener = Recorder::new(Asked::Unavailable);
         for line in [
@@ -880,8 +889,8 @@ mod tests {
             }
             assert_eq!(
                 answer_tenant_with("t-aaa", None, d, line, &[Role::Admin], &mut opener),
-                4,
-                "{line}"
+                3,
+                "reason: ssh_key_not_3 {line}"
             );
         }
         assert_eq!(
@@ -895,6 +904,33 @@ mod tests {
             ),
             2,
             "reason: ssh_key_other_tenant_taken"
+        );
+        // the same customer's site outside the key's --sites: the same refusal (18992 / afb95
+        // REVIEW-pr1011 N1)
+        let scope: &[&str] = &["site2"];
+        assert_eq!(
+            answer_tenant_with(
+                "t-aaa",
+                Some(scope),
+                d,
+                "site site4 ssh-key list",
+                &[Role::Admin],
+                &mut opener
+            ),
+            2,
+            "reason: ssh_key_out_of_scope_taken"
+        );
+        assert_eq!(
+            answer_tenant_with(
+                "t-aaa",
+                Some(scope),
+                d,
+                "site site2 ssh-key list",
+                &[Role::Admin],
+                &mut opener
+            ),
+            3,
+            "reason: ssh_key_in_scope_refused"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
