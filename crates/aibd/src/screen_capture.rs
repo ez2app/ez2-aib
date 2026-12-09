@@ -25,7 +25,7 @@
 //! - 409 `capture_busy`: one crosshair at a time. 429 `capture_rate`: at most [`PER_MINUTE`]
 //!   started in any 60 s (Esc and the limit count; a refusal before the start does not).
 //!
-//! The temporary file is in aibd's own 0700 `capture` folder, never /tmp or `media`.
+//! The temporary file is in aibd's own 0700 `capture.noindex` folder ([`TMP_DIR`], one fixed name), never /tmp or `media`.
 //!
 //! [`PERMISSION_OPEN`] (5b560 12-09, the owner: 「按一下就自動跳出 Mac 設定」): the page's
 //! 「打開螢幕錄製設定」 button, built-in page in this pairing only, macOS only. Pressed, aibd starts
@@ -1122,7 +1122,8 @@ mod tests {
         assert_eq!(ran, 0, "reason: crosshair_started");
         assert_eq!(
             press(&g, true, Ok(()), &m, || Outcome::Unavailable),
-            Err("capture_unavailable")
+            Err("capture_unavailable"),
+            "reason: unavailable_as_failed"
         );
         let _ = std::fs::remove_dir_all(&m);
     }

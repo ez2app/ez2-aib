@@ -33,3 +33,5 @@ k apps/web/dist/ws.js "CT.note = '正在打開「螢幕錄製」設定…';" "CT
 # SW9 a second sentence after the allowed definition on the same line (aeb5c REVIEW 986d2f71 M2: the whole line must be one
 # plain string; red on page_says_aibd)
 k apps/web/dist/ws.js "截圖改由 aib-capture 負責';" "截圖改由 aib-capture 負責'; const ZZ = 'aibd 壞了';"
+# SW10 the hint above the crosshair no longer names aib-capture (afb95 REVIEW-PR993 L2; red on shot_hint_names_capture)
+k apps/web/dist/ws.js "'Mac 第一次要在系統設定的「螢幕錄製」允許 ' + scrApp().name + '(你自己按)'" "'Mac 第一次要在系統設定允許「螢幕錄製」(你自己按)'"
