@@ -14,6 +14,8 @@ p '    if !same_path(&real, path) {' '    if !same_path(&real, path) && real.as_
 # PR-K3 the whole card path is followed, not only the root (a link below the root becomes its target)
 p '    Ok(real.join(rel))' '    Ok(std::fs::canonicalize(real.join(rel)).unwrap_or(real))' below_a_linked_root_a_link_or_a_second_name_is_refused
 # PR-K4 the log keeps the home folder
-p '            Some(rest) => format!("~{rest}"),' '            Some(rest) => format!("{}{rest}", h.to_string_lossy()),' the_log_writes_home_as_tilde
+p '        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),' '        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, p.join(rest).display()),' the_log_writes_home_as_tilde
 # PR-K5 a `..` (or no part at all) below the root is let through
 p '    if !plain {' '    if !plain && rel.as_os_str().len() > 4096 {' only_plain_parts_below_the_root
+# PR-K6 the home is matched as text, not whole parts (/Users/andyx read as ~x; aeb5c N1)
+p '        .and_then(|h| p.strip_prefix(h).ok())' '        .and_then(|h| p.strip_prefix(h.parent().unwrap_or(h)).ok())' the_log_writes_home_as_tilde

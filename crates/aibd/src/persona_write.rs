@@ -625,13 +625,20 @@ fn under_real_root(cards_text: &str, card: &Path) -> Result<PathBuf, WriteError>
 
 /// `p` for the log: the home folder written as `~`.
 pub(crate) fn home_as_tilde(p: &Path) -> String {
-    let s = p.to_string_lossy().into_owned();
-    match std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        Some(h) if !h.is_empty() => match s.strip_prefix(h.to_string_lossy().as_ref()) {
-            Some(rest) => format!("~{rest}"),
-            None => s,
-        },
-        _ => s,
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    tilde_under(p, home.as_deref().map(Path::new))
+}
+
+/// `p` with `home` written as `~`, whole parts only (aeb5c REVIEW-persona-root-link N1: a
+/// string prefix made `/Users/andyx` read as `~x`).
+fn tilde_under(p: &Path, home: Option<&Path>) -> String {
+    match home
+        .filter(|h| !h.as_os_str().is_empty())
+        .and_then(|h| p.strip_prefix(h).ok())
+    {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        None => p.to_string_lossy().into_owned(),
     }
 }
 
@@ -1047,6 +1054,19 @@ mod tests {
             got.starts_with('~') && !got.contains(h.to_string_lossy().as_ref()),
             "reason: home_in_log {got}"
         );
+        // whole parts only: a folder whose name only starts like the home is not the home
+        let home = Path::new(if cfg!(windows) {
+            r"C:\Users\andy"
+        } else {
+            "/Users/andy"
+        });
+        let next = home.parent().unwrap().join("andyx").join("f.md");
+        assert_eq!(
+            tilde_under(&next, Some(home)),
+            next.to_string_lossy(),
+            "reason: home_prefix_by_text"
+        );
+        assert_eq!(tilde_under(home, Some(home)), "~", "reason: home_itself");
     }
 
     #[cfg(unix)]
