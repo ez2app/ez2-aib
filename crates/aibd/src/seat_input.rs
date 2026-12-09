@@ -333,13 +333,25 @@ pub fn user_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     Ok(line)
 }
 
-/// The line typed to a seat: the person's own text alone ([`user_line`]); a user folder page's
-/// in one block under aibd's mark ([`crate::seat_send::user_page_line`]), so its `/name` is not
-/// the seat's skill (afb95 REVIEW-seat-slash M1).
-pub fn typed_line(text: &str, user_page: bool) -> Result<Vec<u8>, TextRefused> {
-    match user_page {
-        true => crate::seat_send::user_page_line(text),
-        false => user_line(text),
+/// Who typed to a seat, as [`typed_line`] writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Typist {
+    /// the owner: a page this run confirmed, no user folder page serving `/`
+    Owner,
+    /// a user folder page, or any credential while one serves `/` ([`held_as_user_page`])
+    UserPage,
+    /// a pairing carried over an update and not confirmed again (5b560 12-09 final ruling)
+    Carried,
+}
+
+/// The line typed to a seat: the owner's own text alone ([`user_line`]); a user folder page's
+/// or a carried pairing's in one block under aibd's mark, so its `/name` is not the seat's
+/// skill (afb95 REVIEW-seat-slash M1, and M1 of its 2c52fbe959 review).
+pub fn typed_line(text: &str, who: Typist) -> Result<Vec<u8>, TextRefused> {
+    match who {
+        Typist::Owner => user_line(text),
+        Typist::UserPage => crate::seat_send::user_page_line(text),
+        Typist::Carried => crate::seat_send::carried_line(text),
     }
 }
 
@@ -2098,6 +2110,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         len,
         digest,
         user_page: _,
+        not_owner: _,
     } = match type_to_seat(&st, &page, seat_id, text).await {
         Ok(t) => t,
         Err(r) => return *r,
@@ -2368,6 +2381,8 @@ pub struct Typed {
     pub digest: String,
     /// the line went as a user folder page's ([`held_as_user_page`]); the row records it
     pub user_page: bool,
+    /// the line went as not the owner's (a user folder page, a carried pairing)
+    pub not_owner: bool,
 }
 
 /// Type `text` to `seat_id` for a confirmed page: the line is built here, a user folder page
@@ -2382,7 +2397,7 @@ pub async fn type_to_seat(
     macro_rules! refuse {
         ($($a:expr),* $(,)?) => { return Err(Box::new(refuse($($a),*))) };
     }
-    let line = match typed_line(text, false) {
+    let line = match typed_line(text, Typist::Owner) {
         Ok(l) => l,
         Err(e) => refuse!(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
     };
@@ -2414,15 +2429,21 @@ pub async fn type_to_seat(
             "a page from the user folder types only to safe seats",
         );
     }
-    // afb95 REVIEW-seat-slash M1: a user folder page's words are not the owner's, so its
-    // `/name` must not start a block of its own (the seat would run it as its skill)
-    let line = if user_page {
-        match typed_line(text, user_page) {
+    // afb95 REVIEW-seat-slash M1 (and 5b560 12-09 for a carried pairing): words that are not
+    // the owner's must not start a block of their own (the seat would run a `/name` as its skill)
+    let who = if user_page {
+        Typist::UserPage
+    } else if page.carried {
+        Typist::Carried
+    } else {
+        Typist::Owner
+    };
+    let line = match who {
+        Typist::Owner => line,
+        _ => match typed_line(text, who) {
             Ok(l) => l,
             Err(e) => refuse!(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
-        }
-    } else {
-        line
+        },
     };
     // S89-pair-carry (DECISION-council-pair-persist §2): a pairing carried over an update types
     // to safe seats only; a dgrs seat wants one the person confirmed in this run
@@ -2470,6 +2491,7 @@ pub async fn type_to_seat(
         len,
         digest,
         user_page,
+        not_owner: who != Typist::Owner,
     })
 }
 
@@ -2953,7 +2975,8 @@ mod tests {
     }
 
     /// afb95 REVIEW-seat-slash M1: the owner's `/name` is a block of its own (#999); a user
-    /// folder page's is inside aibd's block, in every shape a block could start with it.
+    /// folder page's or a carried pairing's is inside aibd's block, in every shape a block could
+    /// start with it.
     #[test]
     fn only_the_owners_typed_slash_starts_a_block() {
         let blocks = |line: Vec<u8>| -> Vec<String> {
@@ -2967,21 +2990,24 @@ mod tests {
         };
         for text in ["/schedule x", "/loop", " /clear", "\n/compact", "\t/x"] {
             assert_eq!(
-                blocks(typed_line(text, false).unwrap()),
+                blocks(typed_line(text, Typist::Owner).unwrap()),
                 vec![text.to_owned()],
                 "reason: owners_text_changed {text:?}"
             );
-            let b = blocks(typed_line(text, true).unwrap());
-            assert!(
-                b.len() == 1
-                    && b[0].starts_with("[aibd] 來自 用戶頁")
-                    && b[0].ends_with(&format!("\n{text}")),
-                "reason: user_page_slash_starts_a_block {text:?} {b:?}"
-            );
+            for (who, head) in [
+                (Typist::UserPage, "[aibd] 來自 用戶頁"),
+                (Typist::Carried, "[aibd] 來自 換版前帶過來的配對"),
+            ] {
+                let b = blocks(typed_line(text, who).unwrap());
+                assert!(
+                    b.len() == 1 && b[0].starts_with(head) && b[0].ends_with(&format!("\n{text}")),
+                    "reason: not_owners_slash_starts_a_block {who:?} {text:?} {b:?}"
+                );
+            }
         }
-        for user_page in [false, true] {
-            assert_eq!(typed_line("", user_page), Err(TextRefused::Empty));
-            assert_eq!(typed_line("a\0b", user_page), Err(TextRefused::Nul));
+        for who in [Typist::Owner, Typist::UserPage, Typist::Carried] {
+            assert_eq!(typed_line("", who), Err(TextRefused::Empty));
+            assert_eq!(typed_line("a\0b", who), Err(TextRefused::Nul));
         }
     }
 

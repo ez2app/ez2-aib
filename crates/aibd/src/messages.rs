@@ -490,6 +490,9 @@ pub async fn send(st: AppState, page: PageAccess, body: Value) -> Response {
         // afb95 REVIEW-seat-slash M2: a user folder page's row is not the owner's (its line
         // again, a host seat's inbox, seat_send's line_for read this)
         ("user_page", json!(typed.user_page)),
+        // 5b560 12-09 (afb95 2c52fbe959 M1): a carried pairing's words are not the owner's
+        // either; its own field, as user_page also decides who reads bodies
+        ("not_owner", json!(typed.not_owner)),
         ("mode", json!(typed.mode)),
         (
             "delivery",
