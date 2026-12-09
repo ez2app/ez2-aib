@@ -48,3 +48,51 @@ sp '        ("permitlisten", "none"),' \
 sp 'pub const GLOBAL_EXPECT: &[(&str, &str)] = &[("trustedusercakeys", "none")];' \
    'pub const GLOBAL_EXPECT: &[(&str, &str)] = &[]; // knife' \
    the_jump_expectation_is_the_dropin_word_for_word
+# SL1-SL11 (18992 12-10, P2a-0 r1 §3 / r2 §A §E): a key's end is on the minute, after now and within a year, from
+# exactly one of --days / --until; remove writes the one key revoked, asked by a member the roster says may.
+pl() { python3 -I scripts/knife.py crates/aib-cloud/src/sshkeyplan.rs "$1" "$2" --expect-fail "sshkeyplan::tests::$3" \
+         -- cargo test -p aib-cloud --locked --lib "sshkeyplan::tests::$3"; }
+# SL1 zero days is a day count
+pl '            if !(1..=MAX_DAYS).contains(&d) {' \
+   '            if !(0..=MAX_DAYS).contains(&d) { // knife' \
+   a_keys_end_is_on_the_minute_and_within_a_year
+# SL2 the end from --days keeps its seconds
+pl '            (now + u64::from(d) * DAY_SECS) / 60 * 60' \
+   '            (now + u64::from(d) * DAY_SECS) / 60 * 60 + now % 60 // knife' \
+   a_keys_end_is_on_the_minute_and_within_a_year
+# SL3 an --until of now is taken
+pl '            if end <= now {' \
+   '            if end < now { // knife' \
+   a_keys_end_is_on_the_minute_and_within_a_year
+# SL4 an --until a minute past a year is taken
+pl '            if end > now + u64::from(MAX_DAYS) * DAY_SECS {' \
+   '            if end > now + u64::from(MAX_DAYS) * DAY_SECS + 60 { // knife' \
+   a_keys_end_is_on_the_minute_and_within_a_year
+# SL5 an --until without its Z is taken
+pl "    if b.len() != 13 || b[12] != b'Z' || !b[..12].iter().all(u8::is_ascii_digit) {" \
+   "    if b.len() != 13 || (b[12] != b'Z' && b[12] == b'z') || !b[..12].iter().all(u8::is_ascii_digit) { // knife" \
+   a_keys_end_is_on_the_minute_and_within_a_year
+# SL6 a revoked member removes
+pl '        return Err(SshKeyBad::MemberRevoked);' \
+   '        let _ = SshKeyBad::MemberRevoked; // knife' \
+   who_may_remove_which_key_is_read_from_the_roster
+# SL7 an admin removes someone else's key
+pl '    if !own && !(byer.roles.contains(&Role::Owner) && administers(byer, code)) {' \
+   '    if !own && !(byer.roles.contains(&Role::Owner) || administers(byer, code)) { // knife' \
+   who_may_remove_which_key_is_read_from_the_roster
+# SL8 one's own key is removed without administering the site
+pl '    if own && !administers(byer, code) {' \
+   '    if own && !administers(byer, code) && byer.keys.is_empty() { // knife' \
+   who_may_remove_which_key_is_read_from_the_roster
+# SL9 a key is named at a site it does not open
+pl '            if named && k.usage == KeyUse::Ssh && k.sites.iter().any(|s| s == code) {' \
+   '            if named && k.usage == KeyUse::Ssh && (k.sites.iter().any(|s| s == code) || code.len() > 1) { // knife' \
+   a_remove_names_one_ssh_key_of_one_site_of_the_tenant
+# SL10 another tenant's site is taken
+pl '        Some(t) if t != read.tenant_id => return Err(SshKeyBad::TenantMismatch),' \
+   '        Some(t) if t != read.tenant_id && t.is_empty() => return Err(SshKeyBad::TenantMismatch), // knife' \
+   a_remove_names_one_ssh_key_of_one_site_of_the_tenant
+# SL11 a second remove writes its own time over the first
+pl '    if key.get("revoked").is_some_and(|r| !r.is_null()) {' \
+   '    if key.get("revoked").is_some_and(|r| !r.is_null()) && false { // knife' \
+   a_remove_names_one_ssh_key_of_one_site_of_the_tenant
