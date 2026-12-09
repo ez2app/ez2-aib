@@ -166,3 +166,15 @@ sc '        .filter(|l| aib_cloud::site::valid_code(l))' \
 sc '    if s.len() as u64 > max {' \
    '    if s.len() as u64 > max + 1 { // knife' \
    the_command_reads_its_clock_tenants_and_files_in_their_shape
+# CL10 a stdin left open is taken as an empty key file
+sc '        .unwrap_or(Err("key_file_slow"))' \
+   '        .unwrap_or(Ok(String::new())) // knife' \
+   the_key_is_read_in_time_from_a_regular_file_and_a_sheet_needs_the_internal_list
+# CL11 a folder or a device is read as a key file
+sc '    if !f.metadata().is_ok_and(|m| m.is_file()) {' \
+   '    if !f.metadata().is_ok_and(|m| m.is_file()) && false { // knife' \
+   the_key_is_read_in_time_from_a_regular_file_and_a_sheet_needs_the_internal_list
+# CL12 no internal tenants' file is taken as none of them
+sc '        (aib_cloud::sshkeyplan::Ticket::Sign(_), None) => {' \
+   '        (aib_cloud::sshkeyplan::Ticket::Sign(_), None) if false => { // knife' \
+   the_key_is_read_in_time_from_a_regular_file_and_a_sheet_needs_the_internal_list
