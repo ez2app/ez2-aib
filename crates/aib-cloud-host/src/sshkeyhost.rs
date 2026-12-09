@@ -25,7 +25,7 @@
 //! output capped and its time bounded ([`SysExec`]). Every wait goes through a child
 //! `sleep` (ADR 0005: this command has no timer registry).
 //!
-//! Not proven on a Proxmox host yet (no EU02 in a test): the `iptables-save` chain name and
+//! Not proven on a Proxmox host yet (the production host is never a test bed): the `iptables-save` chain name and
 //! rule shape, `pct exec` exit codes and `ss` inside the site image are written from the
 //! Proxmox documentation and the existing host code; the tests run against a fake [`Exec`].
 //! On Windows nothing here is built.
