@@ -1398,7 +1398,8 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&got).unwrap(), "abcdefgh123\n");
         rounds().lock().unwrap().remove("claude");
         // an address on another host is not handed on, and the program is not left running
-        let p = script(d.path(), "echo 'visit: https://claude.ai/x '\nsleep 30");
+        // (claude.ai is claude's own since 2.1.340: another host here)
+        let p = script(d.path(), "echo 'visit: https://claude.ai.evil.example/x '\nsleep 30");
         assert_eq!(
             start(&p, "claude", &[], &env).err(),
             Some("url_host_refused"),
