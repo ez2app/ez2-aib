@@ -127,6 +127,10 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::site_seat::PAGE_LIST,
     crate::site_seat::PAGE_OPEN,
     crate::site_seat::PAGE_END,
+    crate::ssh_key_page::LIST,
+    crate::ssh_key_page::CHECK,
+    crate::ssh_key_page::REQUEST,
+    crate::ssh_key_page::REMOVE,
     crate::site_op_web::CREATE_PLAN,
     crate::site_op_web::ARCHIVE_PLAN,
     crate::site_op_web::REMOVE_PLAN,
@@ -1287,6 +1291,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::site_seat::PAGE_OPEN => crate::site_seat::open_act(body, by).await,
                 _ => crate::site_seat::end_act(body).await,
             };
+        }
+        // customer SSH keys on the site card (P4 API r2): the built-in page in this pairing only;
+        // a removal needs the owner's fingerprint
+        Some(
+            crate::ssh_key_page::LIST
+            | crate::ssh_key_page::CHECK
+            | crate::ssh_key_page::REQUEST
+            | crate::ssh_key_page::REMOVE,
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::ssh_key_page::act(&st, body, by).await;
         }
         // G3 (CONTRACT-acmetrade-site-ops-216d5-1201): a site opened / archived on an Ez2 host
         // card; the built-in page in this pairing only, applying needs the owner's key

@@ -1095,6 +1095,27 @@ pub fn call(
     Ok(shown(ask, &answer_of(ask, &ran), &hide))
 }
 
+/// One line on the customer entry with `stdin` (customer SSH keys: the key or fingerprint
+/// goes there, never in the line), as it ran; `ez2_unreachable` / `ez2_timeout` when it did not.
+pub(crate) fn entry_line(
+    data: &Path,
+    endpoint: &crate::ez2_host::Endpoint,
+    line: &str,
+    stdin: Option<Vec<u8>>,
+) -> Result<Ran, &'static str> {
+    let (ssh, keygen) = crate::test_host_web::programs()?;
+    crate::receipt_link::ensure_key_as(data, &keygen, KEY, COMMENT)?;
+    let trusted = data.join(crate::trusted_hosts::DIR);
+    let known = trusted.join(KNOWN);
+    std::fs::write(&known, format!("ez2entry {}\n", endpoint.hostkey)).map_err(|_| "store")?;
+    let args = ssh_args(endpoint, &known, &trusted.join(KEY), line)?;
+    let ran = run(&ssh, &args, stdin, READ_SECS).ok_or("ez2_unreachable")?;
+    if ran.rc.is_none() {
+        return Err("ez2_timeout");
+    }
+    Ok(ran)
+}
+
 /// The site's own backup line ([`backup_line`]) read once on the customer entry.
 fn entry_backup(data: &Path, endpoint: &crate::ez2_host::Endpoint, site: &str) -> Option<Ran> {
     let (ssh, keygen) = crate::test_host_web::programs().ok()?;
