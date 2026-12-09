@@ -5816,6 +5816,13 @@ lateChecks.push((async () => {
       const bgs = ['card', 'panel', 'panel2'].map(v);
       ok(hit.length === 1 && bgs.every(Boolean) && bgs.every((b) => cr(hit[0][2], b) >= 4.5), 'reason: usage_old_light_unreadable ' + (hit[0] ? hit[0][2] + ' ' + bgs.map((b) => b + '=' + cr(hit[0][2], b).toFixed(2)).join(' ') : 'no light rule'));
     }
+    { // 5b560 r8(001c4 截圖 codex-list-light,1280 寬時 AI 登入欄約 300px):卡片裡的登入碼一行、字級跟欄寬走;窄卡家名整個寫出(無頭 Chrome 1280 / 1024 × 亮 / 暗 × 直列 / 宮格實量見 PR)
+      const rc = (css4.match(/\.acrl \.rlcode\{([^}]*)\}/) || [])[1] || '';
+      ok(/white-space:nowrap/.test(rc) && /word-break:normal/.test(rc), 'reason: relog_code_wraps_in_card ' + rc);
+      ok(css4.includes('.acrl{container-type:inline-size}') && /font-size:clamp\(14px,calc\(\(min\(100cqi,620px\) - 48px\) \/ 8\.2\),64px\)/.test(rc), 'reason: relog_code_font_not_by_width ' + rc);
+      const cq = (css4.match(/@container \(max-width: 360px\)\{(\.acc div\.ach\{[^@]*?\}\})/) || [])[1] || '';
+      ok(css4.includes('.acc{container-type:inline-size}') && cq.includes('.acc div.ach{grid-template-columns:16px 10px max-content minmax(0,1fr) 56px;') && cq.includes('.acc div.ach b{overflow:visible;text-overflow:clip}') && cq.includes('.acc div.ach .acsel{grid-column:3/5;grid-row:2}'), 'reason: acc_name_cut_narrow ' + cq.slice(0, 200));
+    }
     ok(/\.rlcode\{[^}]*background:var\(--panel2\);border:2px solid var\(--rlb\);color:var\(--text\);/.test(css4), 'reason: relog_code_white_on_light'); // 9ad07 REVIEW-pr978 N1 的亮色截圖:登入碼寫死 #fff,亮色底上看不見
     ok(ws.includes("{ const sy = x.closest('[data-acusync]'); if (sy) { acuSync(String(sy.dataset.acusync)); return; } }"), 'reason: usage_sync_click_not_wired');
   })(box));
