@@ -74,6 +74,7 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 ### Known limits
 - This version does not yet check that the `aib-capture` in the system list is the one AIB installed (a later signing change will). Tick it only after pressing the button and the system asks; never add a program with "+".
 - `aib-capture` is re-signed with every version, so it has to be ticked again after each update until then.
+- **On a Mac, after updating**: the first time you move to 2.0, open System Settings → Privacy & Security → Screen & System Audio Recording (Screen Recording on some Macs), select the old `aibd` row and press "−". After every update, press 「打開螢幕錄製設定」 next to 📸 and tick `aib-capture` again in that list: AIB has no Apple signature yet, so each version's `aib-capture` looks like a new program to macOS.
 - No file signing (Apple / Windows); recording and colour picker are not ready; no push to live sites; custom domains off; host and site seats use Claude only; no crosshair capture on Windows; no full import from `aib`.
 
 ## 支援平台
@@ -89,7 +90,9 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
   - Windows:`%LOCALAPPDATA%\Ez2\AIB\data`(若舊裝已有 `%APPDATA%\Ez2\AIB\data` 則為該資料夾——兩個都看、有哪個備哪個;若有設 `AIBD_DATA_DIR` 則以該路徑為準)
 - 關掉 aibd 時，正在跑的 AI 席位會一起停掉(資料留著)。
 - 要退回舊版：關掉 aibd → 把備份的資料夾整個放回原位 → 再裝回舊版。退回 preview.19 或更早之後，📸 會停用;**請不要把 `aibd` 加回「螢幕錄製」清單**。
-- Mac 換到這一版後，請到「系統設定 → 隱私權與安全性 → 螢幕錄製」(有些 Mac 叫「螢幕與系統錄音」)把 `aibd` 那一筆拿掉，再照上面「第一次使用」勾 `aib-capture`。
+- **Mac 升級後一定要做的兩件事**(要用 📸 才需要):
+  1. **第一次升到 2.0 時**:到「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」(有些 Mac 叫「螢幕錄製」),在清單裡選起舊的 `aibd` 那一列，按清單下方的「−」把它移除。
+  2. **每次升級之後**:回到 AIB 頁面按 📸 旁的「打開螢幕錄製設定」,在同一個清單裡重新把 `aib-capture` 打勾。原因是目前 AIB 還沒有 Apple 的正式簽章，每一版的 `aib-capture` 在系統看來都是一支新程式。
 
 ## 安裝
 已裝 preview 版的，照下面整段重貼一次就會換成新版。**換版後請把正在跑的 aibd 關掉再開。**
