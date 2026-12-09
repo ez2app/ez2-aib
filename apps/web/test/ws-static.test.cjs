@@ -8733,7 +8733,7 @@ const shortcutChecks = (async () => {
     K.got = T.X.sshkTake(Object.assign(LIST('m-own'), { now: day(10) })); const h2 = T.X.sshkHtml(T.h, site);
     ok(/剩 5 天/.test(h) && !/剩 5 天/.test(h2) && /已到期/.test(h2), 'reason: sshk_now_from_page_clock');
     K.form = true; K.draft = PUB; K.chk = { pub: PUB, kind: 'sk-ssh-ed25519@openssh.com', fp: FP('k') }; const h3 = T.X.sshkHtml(T.h, site);
-    ok(h3.includes('>送出申請</button>') && !h3.includes('data-ssk="send" data-sskid="h1" data-ssksc="s1">確定(確認身分)') && h3.includes('確認信會寄到你們登記的信箱'), 'reason: sshk_request_words'); K.form = false; K.chk = null; K.draft = ''; }
+    ok(h3.includes('>送出申請</button>') && !h3.includes('data-ssk="send" data-sskid="h1" data-ssksc="s1">確定(確認身分)') && h3.includes('客服會先跟你們登記的聯絡人核對身分') && !/寄/.test(h3), 'reason: sshk_request_words'); K.form = false; K.chk = null; K.draft = ''; }
   { const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'admin'), K = T.X.sshkS('h1', 's1'); K.got = T.X.sshkTake(LIST('m-adm')); K.tried = true;
     const h = T.X.sshkHtml(T.h, site); ok((h.match(/data-ssk="rm"/g) || []).length === 1 && h.includes(`data-sskfp="${FP('a')}"`), 'reason: sshk_admin_removes_others');
     K.got = T.X.sshkTake(Object.assign(LIST('m-adm'), { keys: [] })); ok(!T.X.sshkHtml(T.h, site).includes('Host ez2-jump'), 'reason: sshk_config_without_own_key'); }
@@ -8759,10 +8759,10 @@ const shortcutChecks = (async () => {
     await T.X.sshkCheck('h1', 's1'); ok(K.chk && K.chk.fp === FP('k') && T.calls[0][1].public_key === PUB, 'reason: sshk_check_sent_comment ' + JSON.stringify(T.calls[0]));
     K.draft = '-----BEGIN OPENSSH PRIVATE KEY-----'; await T.X.sshkSend('h1', 's1');
     ok(T.calls.length === 1 && K.draft === '' && K.chk === null && K.msg && K.msg.text === T.X.SSHK_E.private_key_refused, 'reason: sshk_send_time_private ' + T.calls.length);
-    K.draft = PUB; await T.X.sshkCheck('h1', 's1'); K.days = 999; T.reply.site_ssh_key_request = { done: true, request_id: 'R-00000000000000aa', mail_to: 'a***@example.test' }; T.reply.site_ssh_key_list = LIST('m-own');
+    K.draft = PUB; await T.X.sshkCheck('h1', 's1'); K.days = 999; T.reply.site_ssh_key_request = { done: true, request_id: 'R-00000000000000aa', mail_to: 'a***@example.test' }; T.reply.site_ssh_key_list = LIST('m-own'); // (3):不寄信,就算 aibd 帶了信箱也不顯示
     await T.X.sshkSend('h1', 's1'); const rq = T.calls.find((c) => c[0] === 'site_ssh_key_request'); ok(!T.calls.some((c) => c[0] === 'finger:site_ssh_key_request'), 'reason: sshk_request_asks_owner_check'); // Q2 (b)
     ok(rq && rq[1].public_key === PUB && rq[1].expect_fp === FP('k') && rq[1].days === 90 && !('member' in rq[1]) && !('tenant' in rq[1]) && rq[1].site_code === 's1' && rq[1].host_id === 'h1', 'reason: sshk_request_body ' + JSON.stringify(rq && rq[1]));
-    ok(K.msg && K.msg.text.includes('R-00000000000000aa') && K.msg.text.includes('a***@example.test') && K.draft === '', 'reason: sshk_request_done_word ' + JSON.stringify(K.msg));
+    ok(K.msg && K.msg.text.includes('R-00000000000000aa') && !K.msg.text.includes('@') && !/寄/.test(K.msg.text) && K.msg.text.includes('客服核對身分') && K.draft === '', 'reason: sshk_request_done_word ' + JSON.stringify(K.msg));
     K.draft = PUB; await T.X.sshkCheck('h1', 's1'); T.fail = { code: 'host_sshd_too_old' }; await T.X.sshkSend('h1', 's1'); T.fail = null;
     ok(K.msg && K.msg.bad && K.msg.text === T.X.SSHK_E.host_busy, 'reason: sshk_request_error_word ' + JSON.stringify(K.msg));
     const nL = T.calls.length; T.fail = { code: 'disconnect_failed' }; await T.X.sshkRemove('h1', 's1', FP('a')); T.fail = null;

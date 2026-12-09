@@ -11967,15 +11967,15 @@
   }
   // ---- P4-b 站卡「SSH 金鑰」(DESIGN-customer-sshkey r7 §5、§10.7 N3 / N4;P4 API 草稿 r0,先對假件做,act 名照草稿、凍結後跟著改)
   // 只能加自己的(aibd 用入口身分定成員,頁面不送 member);私鑰在貼上 / 拖放 / 選檔的事件裡就擋,字不進框、不送 aibd;送出前再判一次
-  // 加 = 送「請客服登記」單(5b560 12-10 裁定 Q2 (b):送單不另要本人確認,身分靠已登入入口 + 寄到登記信箱的確認連結 + 客服 add 由系統帶 R- 的指紋);撤 = 本人確認,owner 全部、admin 只有自己的;到期前 14 天標黃(用 aibd 給的 now);有自己的鑰匙就給 config 片段
+  // 加 = 送「請客服登記」單(5b560 12-10 裁定 Q2 (b):送單不另要本人確認,身分靠已登入入口 + 客服先跟登記的聯絡人核對、核對好才按確認(5b560 12-10 選 (3),這輪不寄信) + 客服 add 由系統帶 R- 的指紋);撤 = 本人確認,owner 全部、admin 只有自己的;到期前 14 天標黃(用 aibd 給的 now);有自己的鑰匙就給 config 片段
   const SSHK_KIND = { 'ssh-ed25519': '一般金鑰', 'sk-ssh-ed25519@openssh.com': '安全金鑰', 'sk-ecdsa-sha2-nistp256@openssh.com': '安全金鑰(Touch ID)' };
   const SSHK_DAYS = [30, 90, 180, 365], SSHK_SOON = 14, SSHK_FILE_MAX = 2048, SSHK_TEXT_MAX = 1024;
   const SSHK_W = {
     btn: 'SSH 金鑰', title: 'SSH 金鑰', loading: '讀取中…', none: '這個網站還沒有登記 SSH 金鑰', mine: '你', revoked: '已撤銷', until: '到 {x}', soon: '剩 {x} 天', expired: '已到期',
     hostKeys: '主機識別碼(第一次連線時核對用)', hostJ: '跳板主機', hostS: '網站', add: '加我的金鑰', pasteL: '貼上你的公鑰(.pub 檔的整行)', file: '選檔', check: '檢查這把',
-    checked: '這把是 {k} · {f}', daysL: '有效期', days: '{x} 天', send: '確定(確認身分)', ask: '送出申請', askNote: '確認信會寄到你們登記的信箱,要本人按信裡的連結;按了之後客服才會登記。', cancel: '取消', busy: '處理中…', who: '誰的',
-    sent: '已送出申請 {x}。確認信寄到 {m},要本人按信裡的「是這把」;客服登記好之後,這把會出現在上面。', sentNoMail: '已送出申請 {x}。確認信寄到你們登記的信箱,要本人按信裡的「是這把」;客服登記好之後,這把會出現在上面。',
-    reqWait: '申請 {x}:等你到信箱按確認', reqOk: '申請 {x}:你已確認,等客服登記', rm: '撤銷', rmAsk: '撤銷後這把馬上不能用,連著的也會斷。', renew: '續期',
+    checked: '這把是 {k} · {f}', daysL: '有效期', days: '{x} 天', send: '確定(確認身分)', ask: '送出申請', askNote: '送出後,客服會先跟你們登記的聯絡人核對身分,核對好才登記這把。', cancel: '取消', busy: '處理中…', who: '誰的',
+    sent: '已送出申請 {x}。客服核對身分後會登記;登記好之後,這把會出現在上面。',
+    reqWait: '申請 {x}:等客服核對身分', reqOk: '申請 {x}:身分已核對,等客服登記', rm: '撤銷', rmAsk: '撤銷後這把馬上不能用,連著的也會斷。', renew: '續期',
     cfgT: '連線設定(用 SSH 連進網站)', khT: '主機識別(貼進 ~/.ssh/known_hosts)', copyCfg: '複製連線設定', copyKh: '複製主機識別', copied: '已複製', copyBad: '這個瀏覽器不給複製,請自己選取',
     legacyNote: '這個網站還有其他不是這裡加的金鑰,客服會再看。', retry: '再讀一次',
     keyFile: '把 IdentityFile 那一行改成你的私鑰檔名(檔案留在你自己電腦,不要給任何人)', ctSelf: '「網站」那一行是網站自己報的;第一次連線前,可以跟上面的網站識別碼對一下。',
@@ -12065,8 +12065,7 @@
     try {
       const r = await act('site_ssh_key_request', { host_id: id, site_code: sc, public_key: K.chk.pub, expect_fp: K.chk.fp, days }); // Q2 (b):送單不另要本人確認
       if (!r || r.done !== true || !/^R-[0-9a-f]{16}$/.test(String(r.request_id))) throw Object.assign(new Error('not_done'), { body: r });
-      const mail = typeof r.mail_to === 'string' && /^[^\s<>"]{1,80}@[^\s<>"]{1,120}$/.test(r.mail_to) ? r.mail_to : '';
-      K.draft = ''; K.chk = null; K.form = false; K.msg = { text: mail ? sshkW('sent', r.request_id, mail) : sshkW('sentNoMail', r.request_id) }; K.busy = false; return sshkLoad(id, sc);
+      K.draft = ''; K.chk = null; K.form = false; K.msg = { text: sshkW('sent', r.request_id) }; K.busy = false; return sshkLoad(id, sc);
     } catch (e) { K.msg = { bad: true, text: sshkErr(e) || ezWhy(e) }; }
     K.busy = false; render();
   }
