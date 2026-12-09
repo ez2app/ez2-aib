@@ -333,6 +333,16 @@ pub fn user_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     Ok(line)
 }
 
+/// The line typed to a seat: the person's own text alone ([`user_line`]); a user folder page's
+/// in one block under aibd's mark ([`crate::seat_send::user_page_line`]), so its `/name` is not
+/// the seat's skill (afb95 REVIEW-seat-slash M1).
+pub fn typed_line(text: &str, user_page: bool) -> Result<Vec<u8>, TextRefused> {
+    match user_page {
+        true => crate::seat_send::user_page_line(text),
+        false => user_line(text),
+    }
+}
+
 /// [`refuse`] for the start-up token's reads (`ctl_read`): the same shape and logged code.
 pub(crate) fn refuse_code(status: StatusCode, code: &'static str, message: &str) -> Response {
     refuse(status, code, message)
@@ -2087,6 +2097,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         mode,
         len,
         digest,
+        user_page: _,
     } = match type_to_seat(&st, &page, seat_id, text).await {
         Ok(t) => t,
         Err(r) => return *r,
@@ -2355,6 +2366,8 @@ pub struct Typed {
     pub mode: Option<String>,
     pub len: usize,
     pub digest: String,
+    /// the line went as a user folder page's ([`held_as_user_page`]); the row records it
+    pub user_page: bool,
 }
 
 /// Type `text` to `seat_id` for a confirmed page: the line is built here, a user folder page
@@ -2369,7 +2382,7 @@ pub async fn type_to_seat(
     macro_rules! refuse {
         ($($a:expr),* $(,)?) => { return Err(Box::new(refuse($($a),*))) };
     }
-    let line = match user_line(text) {
+    let line = match typed_line(text, false) {
         Ok(l) => l,
         Err(e) => refuse!(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
     };
@@ -2401,6 +2414,16 @@ pub async fn type_to_seat(
             "a page from the user folder types only to safe seats",
         );
     }
+    // afb95 REVIEW-seat-slash M1: a user folder page's words are not the owner's, so its
+    // `/name` must not start a block of its own (the seat would run it as its skill)
+    let line = if user_page {
+        match typed_line(text, user_page) {
+            Ok(l) => l,
+            Err(e) => refuse!(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
+        }
+    } else {
+        line
+    };
     // S89-pair-carry (DECISION-council-pair-persist §2): a pairing carried over an update types
     // to safe seats only; a dgrs seat wants one the person confirmed in this run
     if page.carried && meta.mode.as_deref() != Some("safe") {
@@ -2446,6 +2469,7 @@ pub async fn type_to_seat(
         mode: meta.mode,
         len,
         digest,
+        user_page,
     })
 }
 
@@ -2926,6 +2950,39 @@ mod tests {
         let v: Value = serde_json::from_slice(&line).unwrap();
         assert_eq!(v["type"], "user");
         assert_eq!(v["message"]["content"][0]["text"], forged);
+    }
+
+    /// afb95 REVIEW-seat-slash M1: the owner's `/name` is a block of its own (#999); a user
+    /// folder page's is inside aibd's block, in every shape a block could start with it.
+    #[test]
+    fn only_the_owners_typed_slash_starts_a_block() {
+        let blocks = |line: Vec<u8>| -> Vec<String> {
+            let v: Value = serde_json::from_slice(&line).unwrap();
+            v["message"]["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|b| b["text"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        for text in ["/schedule x", "/loop", " /clear", "\n/compact", "\t/x"] {
+            assert_eq!(
+                blocks(typed_line(text, false).unwrap()),
+                vec![text.to_owned()],
+                "reason: owners_text_changed {text:?}"
+            );
+            let b = blocks(typed_line(text, true).unwrap());
+            assert!(
+                b.len() == 1
+                    && b[0].starts_with("[aibd] 來自 用戶頁")
+                    && b[0].ends_with(&format!("\n{text}")),
+                "reason: user_page_slash_starts_a_block {text:?} {b:?}"
+            );
+        }
+        for user_page in [false, true] {
+            assert_eq!(typed_line("", user_page), Err(TextRefused::Empty));
+            assert_eq!(typed_line("a\0b", user_page), Err(TextRefused::Nul));
+        }
     }
 
     #[test]
