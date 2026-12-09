@@ -855,9 +855,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// E1: a site of the customer's still opening has no record yet; its status is how far
-    /// the opening got, asked with the key's customer. Only `status`, only within the key's
-    /// sites, and no opening of theirs is the same refusal as any code not theirs.
     /// Customer SSH keys (P4-a, before the request store): a role that may not is refused
     /// first, a site not theirs as any other, and theirs answers "not available yet".
     #[test]
@@ -891,6 +888,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// E1: a site of the customer's still opening has no record yet; its status is how far
+    /// the opening got, asked with the key's customer. Only `status`, only within the key's
+    /// sites, and no opening of theirs is the same refusal as any code not theirs.
     #[test]
     fn a_site_still_opening_answers_how_far_it_got() {
         let dir = std::env::temp_dir().join(format!("aib-opening-{}", std::process::id()));
