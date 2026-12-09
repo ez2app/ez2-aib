@@ -6923,4 +6923,25 @@ const shortcutChecks = (async () => {
   ok(i1 > 0 && i2 > i1 && L.includes('clearTimeout(TOL.t); TOL.t = 0;'), 'reason: tol_send_key_uses_stale_button');
   ok(ws.includes('TOL.t = setTimeout(() => { TOL.t = 0; if (S.mode === kind) refreshTo(kind); }, TOL_MS);'), 'reason: tol_timer_not_reset');
 }
+// 18992 12-09(Andy 01:55 按 Claude 的「重綁」送成 codex):按下那一刻記住是哪一顆，放開時不是同一顆就不送;鍵盤(detail 0)照常
+{
+  const a = ws.indexOf('  const PRESS_KEYS = '), b = ws.indexOf('  async function relogin(pv) {');
+  ok(a > 0 && b > a, 'reason: press_lock_missing');
+  const px = vm.createContext({ S: { pressDown: '' } });
+  vm.runInContext(ws.slice(a, b) + 'this.pressKeyOf = pressKeyOf; this.pressSame = pressSame;', px);
+  const btn = (attr, v) => { const o = { getAttribute: (k) => (k === attr ? v : null), closest: (q) => (q === '[' + attr + ']' ? o : null) }; return o; };
+  const claude = btn('data-relogin', 'claude'), codex = btn('data-relogin', 'codex'), other = { closest: () => null };
+  const press = (downOn, upOn, detail) => { px.S.pressDown = px.pressKeyOf(downOn); return px.pressSame({ detail }, upOn, 'data-relogin'); };
+  ok(press(claude, claude, 1) === true, 'reason: press_same_refused');
+  ok(press(claude, codex, 1) === false, 'reason: pressed_a_sent_b');
+  ok(press(other, codex, 1) === false, 'reason: press_elsewhere_sent');
+  ok(press(claude, codex, 0) === true, 'reason: press_key_refused');
+  ok(press(claude, claude, 1) === true && px.S.pressDown === '', 'reason: press_down_kept');
+  const ac = btn('data-arrelog', 'claude:a1'), ax = btn('data-arrelog', 'codex:a2');
+  px.S.pressDown = px.pressKeyOf(ac); ok(px.pressSame({ detail: 1 }, ax, 'data-arrelog') === false, 'reason: pressed_a_sent_b_relay');
+  // 接線:兩處點擊先問 pressSame;按下的記錄在 capture 階段
+  ok(ws.includes("const rlb = x.closest('[data-relogin]'); if (rlb && !pressSame(e, rlb, 'data-relogin')) return;"), 'reason: press_lock_not_on_relogin');
+  ok(ws.includes("const b = x.closest('[data-arrelog]'); if (b && !pressSame(e, b, 'data-arrelog')) return;"), 'reason: press_lock_not_on_relay');
+  ok(ws.includes("el.addEventListener('pointerdown', (e) => { S.pressDown = (e.pointerType === 'mouse' && e.button !== 0) ? '' : pressKeyOf(e.target); }, true);"), 'reason: press_down_not_recorded');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

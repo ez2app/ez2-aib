@@ -7775,6 +7775,19 @@
     const V = S.version;
     return V && V.login_allowed === false ? relogWhy(String(V.login_reason || 'login_in_parent')) : '';
   }
+  // 18992 12-09(Andy 01:55 按 Claude 的「重綁」,指紋窗卻寫「重新登入 codex」;events provider=codex):
+  // 用量每分鐘重畫，按下到放開之間別家的鈕可能移到滑鼠底下 ⇒ 按下那一刻記住是哪一顆，放開時不是同一顆就不送。
+  // 鍵盤(Enter / 空白)沒有按下事件(click 的 detail 是 0),照常
+  const PRESS_KEYS = ['data-relogin', 'data-arrelog'];
+  function pressKeyOf(t) {
+    for (const a of PRESS_KEYS) { const b = t && typeof t.closest === 'function' ? t.closest('[' + a + ']') : null; if (b) return a + '=' + b.getAttribute(a); }
+    return '';
+  }
+  function pressSame(e, b, attr) {
+    const down = S.pressDown; S.pressDown = '';
+    if (e && e.detail === 0) return true;
+    return !!down && down === attr + '=' + b.getAttribute(attr);
+  }
   async function relogin(pv) {
     const C = S.relogCall || null; S.relogCall = null; // 多帳號接力:加一組 OAuth(acct_add)或重綁某一組(provider_relogin + account_id)走同一條
     S.relog = { provider: pv, left: 120, acct: C ? String(C.label || '') : '' }; render();
@@ -12300,7 +12313,7 @@
     { const b = x.closest('[data-arordsave]'); if (b) { const pv = b.dataset.arordsave, ids = S.ar && S.ar.ord[pv]; if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序'); return; } }
     { const b = x.closest('[data-arordundo]'); if (b) { if (S.ar) delete S.ar.ord[b.dataset.arordundo]; return render(); } }
     { const b = x.closest('[data-icsvg]'); if (b) { icSvgAsk(b.dataset.icsvg, b.dataset.icid || '', b.dataset.icsha || ''); return; } }
-    { const b = x.closest('[data-arrelog]'); if (b) { const k = arKey(b.dataset.arrelog), a = arFind(k); if (a && !(typeof loginNo === 'function' ? loginNo(k.pv) : '') && !(S.relog && !S.relog.done) && !(S.ar && S.ar.busy)) { S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv); } return; } }
+    { const b = x.closest('[data-arrelog]'); if (b && !pressSame(e, b, 'data-arrelog')) return; if (b) { const k = arKey(b.dataset.arrelog), a = arFind(k); if (a && !(typeof loginNo === 'function' ? loginNo(k.pv) : '') && !(S.relog && !S.relog.done) && !(S.ar && S.ar.busy)) { S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv); } return; } }
     { const b = x.closest('[data-ardelok]'); if (b) { const k = arKey(b.dataset.ardelok), a = arFind(k); if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }, '已刪除帳號「' + (a.label || a.id) + '」'); return; } }
     { const b = x.closest('[data-ardel]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.del = b.dataset.ardel; S.ar.menu = ''; } return render(); } }
     // Andy 11-28 11:53「不需要 ... 直接點擊展開即可」:點整列開 / 收那一列的動作(同時只開一列);點到瀏覽器下拉、拖曳點、展開後的按鈕 / 輸入框不算
@@ -12310,7 +12323,8 @@
     { const b = x.closest('[data-arren]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.ren = b.dataset.arren; S.ar.renV = null; S.ar.menu = ''; } render(); const i = b.dataset.arren && document.querySelector('[data-arrenv]'); if (i) i.focus(); return; } }
     { const b = x.closest('[data-arrenok]'); if (b) { const k = arKey(b.dataset.arrenok), a = arFind(k), inp = document.querySelector('[data-arrenv]'); if (a && inp) arRename(k.pv, a, inp.value); return; } }
     if (lcClick(x)) return;
-    const rlb = x.closest('[data-relogin]'); if (rlb && !(S.relog && !S.relog.done) && !(typeof loginNo === 'function' ? loginNo(rlb.dataset.relogin) : '')) return relogin(rlb.dataset.relogin);
+    const rlb = x.closest('[data-relogin]'); if (rlb && !pressSame(e, rlb, 'data-relogin')) return;
+    if (rlb && !(S.relog && !S.relog.done) && !(typeof loginNo === 'function' ? loginNo(rlb.dataset.relogin) : '')) return relogin(rlb.dataset.relogin);
     if (x.closest('[data-relogsend]')) return relogSend();
     if (x.closest('[data-relogcopy]')) return relogCopy();
     const mvb = x.closest('[data-move]'); if (mvb) { S.moveAsk = mvb.dataset.move; S.moveCode = ''; S.moveMsg = null; render(); const ci = document.querySelector('[data-movecode]'); if (ci) ci.focus(); return; }
@@ -12882,6 +12896,8 @@
   });
   // 帳號順序(新增夥伴 / 席位面板):把手用 pointer 事件拖,滑鼠與觸控同一條;放開時手指下面那一列就是新位置
   const soRowAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.closest ? t.closest('[data-sorow]') : null; };
+  // 重綁:按下那一刻是哪一顆(pressSame 在放開時比)
+  el.addEventListener('pointerdown', (e) => { S.pressDown = (e.pointerType === 'mouse' && e.button !== 0) ? '' : pressKeyOf(e.target); }, true);
   el.addEventListener('pointerdown', (e) => {
     const g = e.target.closest && e.target.closest('[data-sogrip]'); if (!g || (e.pointerType === 'mouse' && e.button !== 0)) return;
     const A = soOwner(g); if (!A || A.busy || !A.so) return;
