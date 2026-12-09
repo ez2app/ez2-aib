@@ -8726,6 +8726,7 @@ const shortcutChecks = (async () => {
     ok((h.match(/data-ssk="rm"/g) || []).length === 2, 'reason: sshk_owner_cannot_remove_all ' + (h.match(/data-ssk="rm"/g) || []).length); // 撤過的不給鈕
     ok(/class="sskk soon"[^]*?剩 5 天/.test(h) && /class="sskk off"[^]*?已撤銷/.test(h), 'reason: sshk_soon_not_marked');
     ok(h.includes('Host ez2-jump-s1') && h.includes('ProxyJump ez2-jump-s1') && h.includes('IdentitiesOnly yes') && h.includes('ForwardAgent no') && h.includes('StrictHostKeyChecking yes') && h.includes('ez2-site-s1 ssh-ed25519 AAAAct') && !h.includes('rm -rf'), 'reason: sshk_config_shape');
+    ok(!h.includes('跳板位址尚未設定'), 'reason: sshk_no_jump_shown_with_one'); { const L0 = LIST('m-own'); L0.ssh = Object.assign({}, L0.ssh, { jump_host: '' }); K.got = T.X.sshkTake(L0); const h0 = T.X.sshkHtml(T.h, site); ok(!h0.includes('Host ez2-jump') && h0.includes('跳板位址尚未設定,請聯絡客服') && !/100\.|終端機/.test(h0), 'reason: sshk_no_jump_not_said'); K.got = T.X.sshkTake(LIST('m-own')); } // DECISION §14:跳板位址只由主機的 list 給;沒有就照實講,不猜
     ok(h.includes('R-0123456789abcdef') && !h.includes('R-ffffffffffffffff') && h.includes(FP('h')), 'reason: sshk_requests_or_hostkeys');
     ok(h.includes('data-ssk="open"') && !/<textarea/.test(h), 'reason: sshk_form_open_by_default');
     ok(h.includes('「網站」那一行是網站自己報的'), 'reason: sshk_ct_self_not_said');

@@ -11978,7 +11978,7 @@
     reqWait: '申請 {x}:等客服核對身分', reqOk: '申請 {x}:身分已核對,等客服登記', rm: '撤銷', rmAsk: '撤銷後這把馬上不能用,連著的也會斷。', renew: '續期',
     cfgT: '連線設定(用 SSH 連進網站)', khT: '主機識別(貼進 ~/.ssh/known_hosts)', copyCfg: '複製連線設定', copyKh: '複製主機識別', copied: '已複製', copyBad: '這個瀏覽器不給複製,請自己選取',
     legacyNote: '這個網站還有其他不是這裡加的金鑰,客服會再看。', retry: '再讀一次',
-    keyFile: '把 IdentityFile 那一行改成你的私鑰檔名(檔案留在你自己電腦,不要給任何人)', ctSelf: '「網站」那一行是網站自己報的;第一次連線前,可以跟上面的網站識別碼對一下。',
+    keyFile: '把 IdentityFile 那一行改成你的私鑰檔名(檔案留在你自己電腦,不要給任何人)', noJump: '跳板位址尚未設定,請聯絡客服', ctSelf: '「網站」那一行是網站自己報的;第一次連線前,可以跟上面的網站識別碼對一下。',
   };
   const SSHK_E = {
     private_key_refused: '這是私鑰,請不要貼給任何人,包括我們',
@@ -12025,7 +12025,7 @@
     const kl = (L) => (Array.isArray(L) ? L.filter((x) => typeof x === 'string' && /^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]+={0,2}$/.test(x)).slice(0, 4) : []);
     const hk = (L) => (Array.isArray(L) ? L.filter(sshkFp).slice(0, 4) : []);
     const now = typeof r.now === 'string' ? Date.parse(r.now) : NaN;
-    return { you, keys, reqs, ssh, now: Number.isFinite(now) ? now : null, kh: { host: kl((r.known_hosts || {}).host), ct: kl((r.known_hosts || {}).ct), self: !!(r.known_hosts && r.known_hosts.ct_self_reported === true) }, hk: { host: hk((r.host_keys || {}).host), ct: hk((r.host_keys || {}).ct) } };
+    return { you, keys, reqs, ssh, noJump: !nm(S0.jump_host), now: Number.isFinite(now) ? now : null, kh: { host: kl((r.known_hosts || {}).host), ct: kl((r.known_hosts || {}).ct), self: !!(r.known_hosts && r.known_hosts.ct_self_reported === true) }, hk: { host: hk((r.host_keys || {}).host), ct: hk((r.host_keys || {}).ct) } };
   }
   async function sshkLoad(id, sc) {
     const K = sshkS(id, sc); if (K.ld) return; K.ld = true; K.err = ''; render();
@@ -12116,7 +12116,7 @@
     const cp = (k) => `<button type="button" class="k sm2" data-ssk="cp" data-sskcp="${k}" ${at}>${esc(K.cp === k ? sshkW('copied') : sshkW(k === 'kh' ? 'copyKh' : 'copyCfg'))}</button>`;
     // 站卡在左欄,很窄 ⇒ 片段預設收合,先給「複製」;要看再展開(複製的字跟展開看到的是同一份)
     const cfg = C ? `<details class="sskcfg"${K.cfgOpen ? ' open' : ''}><summary class="ssksum" data-ssk="cfgt" ${at}>${esc(sshkW('cfgT'))}</summary><span class="sskbtns">${cp('cfg')}${C.kh ? cp('kh') : ''}</span><small>~/.ssh/config</small><pre>${esc(C.cfg)}</pre>${C.kh ? `<small>${esc(sshkW('khT'))}</small><pre>${esc(C.kh)}</pre>${G.kh.self && G.kh.ct.length ? `<div class="apn">${esc(sshkW('ctSelf'))}</div>` : ''}` : ''}<div class="apn">${esc(sshkW('keyFile'))}</div></details>${K.cpErr ? `<div class="trm bad">${esc(sshkW('copyBad'))}</div>` : ''}` : '';
-    return `<div class="sskp" ${at}><b class="sskt">${esc(sshkW('title'))}</b>${hk}${list}${reqs}${form}${msg}${cfg}</div>`;
+    return `<div class="sskp" ${at}><b class="sskt">${esc(sshkW('title'))}</b>${hk}${list}${reqs}${form}${msg}${cfg}${mine && !C && G.noJump ? `<div class="apn">${esc(sshkW('noJump'))}</div>` : ''}</div>`;
   }
   async function sshkClick(x) {
     const b = x.closest('[data-ssk]'); if (!b || b.tagName === 'SELECT') return false;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SK1–SK23 (12-09 / 12-10, P4-b against the draft P4 API and the frozen P2a-0 r4): the site card's SSH key panel. A private key is refused in the paste,
+# SK1–SK25 (12-09 / 12-10, P4-b against the draft P4 API and the frozen P2a-0 r4): the site card's SSH key panel. A private key is refused in the paste,
 # typing and send paths; only 「kind base64」 is sent, never member or tenant; owners remove any key, admins only their own;
 # a key within 14 days is marked; the config block needs an own working key; acts are gated on version.acts.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -55,3 +55,7 @@ k apps/web/dist/ws.js "K.msg = Number.isInteger(r.legacy_lines) && r.legacy_line
 k apps/web/dist/ws.js "/^stuck:/.test(c) ? 'host_stuck' : c.replace(/^(refused|unread):/, '')" "c"
 # SK23 a remove that failed mid-way (hop_failed and the like) is not shown as stuck (red on sshk_host_prefixes)
 k apps/web/dist/ws.js ", host_stuck: ['jump_keys', 'ct_keys', 'roster_write', 'hop_failed'] };" " };"
+# SK24 a list with no jump host leaves the config out without a word (red on sshk_no_jump_not_said)
+k apps/web/dist/ws.js "\${mine && !C && G.noJump ? " "\${false && G.noJump ? "
+# SK25 the host's "not available yet" has no sentence of its own (red on sshk_not_yet_word)
+k apps/web/dist/ws.js "    not_available_yet: '主機這邊還沒開放在這裡管理 SSH 金鑰,開放之前請聯絡客服'," "    not_available_yet_: '',"
