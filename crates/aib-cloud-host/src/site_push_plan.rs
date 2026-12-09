@@ -693,7 +693,7 @@ mod tests {
 
     fn who() -> Who<'static> {
         Who {
-            tenant: "jiangneng",
+            tenant: "acmetrade",
             serial: CARD,
         }
     }
@@ -1153,7 +1153,7 @@ mod tests {
         let rec = std::fs::read_to_string(b.base.join("store/ops").join(&op)).unwrap();
         assert_eq!(
             rec,
-            format!("{op}\njiangneng\n{CARD}\n{pid}\n"),
+            format!("{op}\nacmetrade\n{CARD}\n{pid}\n"),
             "reason: op_record"
         );
         // the push holds its own site code only (v1's busy reads the v2 plan)
@@ -1206,7 +1206,7 @@ mod tests {
             "reason: apply_guard_changed"
         );
         let other = Who {
-            tenant: "jiangneng",
+            tenant: "acmetrade",
             serial: "fedcba9876543210",
         };
         assert_eq!(

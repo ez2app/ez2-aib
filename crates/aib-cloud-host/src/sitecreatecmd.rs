@@ -118,7 +118,13 @@ pub struct Seen {
     /// alone ([`crate::cfdns::find_owner`]): `None` when not asked (no customer, or their
     /// roster names accounts already), `Err` with the stop word when it could not be found.
     pub owner: Option<Result<Value, &'static str>>,
+    /// The host's capacity as read for [`aib_cloud::hostcap`] (PLAN-tier2 2c r3): the default
+    /// is "no policy file", which is not judged.
+    pub host: crate::hostread::HostSeen,
 }
+
+/// The one stop a customer sees when the host takes no more sites.
+pub const HOST_FULL: &str = "host_capacity_low";
 
 /// The domain as typed. Lower case only: what is typed is what is matched against the
 /// records and the entry, so an upper-case letter is refused, not folded.
@@ -382,6 +388,10 @@ pub fn plan_doc(domain: &str, blank: bool, seen: &Seen) -> Value {
         Some(*w)
     } else if let Some(w) = quota.stop() {
         Some(w)
+    } else if let Some(Err(_)) = crate::hostread::judged(&seen.host) {
+        // which line was crossed goes to the host's note only: how full the host is spans
+        // customers (3e53b PLAN r3 N3)
+        Some(HOST_FULL)
     } else if let Some(Err(w)) = &seen.owner {
         Some(*w)
     } else {
@@ -415,6 +425,8 @@ pub fn plan_doc(domain: &str, blank: bool, seen: &Seen) -> Value {
         "unfinished": seen.unfinished,
         "lock": seen.lock,
         "quota": quota_doc(seen.tenant.as_deref(), &quota),
+        // judged or not (no policy file); never the host's numbers
+        "host": {"judged": crate::hostread::judged(&seen.host).is_some()},
         "new_tenant": seen.tenant.as_deref().map(|t| !quota::seen_before(
             t,
             &[
@@ -1685,13 +1697,14 @@ pub fn unfinished_on(ops: &Path, domain: &str) -> Option<Vec<Value>> {
 
 pub(crate) fn see(domain: &str, records: &str, tenant: Option<String>) -> Seen {
     let proc_root = Path::new("/proc");
+    let creating = read_records(Path::new(CREATING));
     Seen {
         container_list: capture("pct", &["list"], 20),
         vm_list: capture("qm", &["list"], 20),
         guest_ips: read_guest_ips(&[Path::new(LXC_CONFIGS), Path::new(VM_CONFIGS)]),
         records: read_records(Path::new(records)),
         removed: gone_records(Path::new(REMOVED_RECORDS), Path::new(CREATING)),
-        creating: read_records(Path::new(CREATING)),
+        creating: creating.clone(),
         entry_config: crate::probe::edge_caddyfile().ok(),
         admins: fs::read_to_string(SITE_ADMINS).ok(),
         platform: fs::read_to_string(PLATFORM_DOMAINS).ok(),
@@ -1704,7 +1717,21 @@ pub(crate) fn see(domain: &str, records: &str, tenant: Option<String>) -> Seen {
             &mut HostRunner,
         ),
         tenant,
+        host: crate::hostread::read_here(&opening_cts(creating.as_deref())),
     }
+}
+
+/// The CT numbers of the sites being opened (`None` for one not numbered yet).
+fn opening_cts(creating: Option<&[Value]>) -> Vec<Option<u32>> {
+    creating
+        .unwrap_or_default()
+        .iter()
+        .map(|r| {
+            r.get("ct")
+                .and_then(Value::as_u64)
+                .and_then(|c| u32::try_from(c).ok())
+        })
+        .collect()
 }
 
 /// The stop word an owner-finding answer starts with; any other is "not known".
@@ -1824,7 +1851,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             )
         }
     }
-    let doc = sealed_plan(&domain, blank, tenant, &records)?;
+    let doc = sealed_plan(&domain, blank, tenant, &records, false)?;
     println!(
         "{}",
         serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?
@@ -1839,9 +1866,20 @@ pub(crate) fn sealed_plan(
     blank: bool,
     tenant: Option<String>,
     records: &str,
+    note: bool,
 ) -> Result<Value, String> {
     let seen = see(domain, records, tenant);
     let mut doc = plan_doc(domain, blank, &seen);
+    // only the page's path notes the host's refusals; the CLI plan, which sheets run as a
+    // read-only check, writes nothing (3e53b SPEC-hostcap-reader r0 L2)
+    if note {
+        crate::hostread::note(
+            Path::new(crate::hostread::NOTE_DIR),
+            &seen.host,
+            crate::probe::unix_now(),
+            0,
+        );
+    }
     let op = opstore::op_id(crate::probe::unix_now(), opstore::random4()?);
     seal_plan(&mut doc, &op, Path::new(opstore::MACHINE_ID))?;
     Ok(doc)
@@ -1994,6 +2032,74 @@ mod tests {
             lock: json!({ "state": "free" }),
             unfinished: Some(Vec::new()),
             owner: None,
+            host: Default::default(),
+        }
+    }
+
+    /// PLAN-tier2 2c r3: no policy file = not judged; a refusal is one word for the customer,
+    /// whichever line, and the plan carries no number of the host.
+    #[test]
+    fn a_full_host_stops_the_plan_with_one_word_and_no_numbers() {
+        use crate::hostread::{HostSeen, PolicyState};
+        use aib_cloud::hostcap::{Ask, HostView, Policy};
+        let doc = plan_doc("www.new.example.test", false, &host());
+        assert_eq!(doc["next"], "run", "reason: no_policy_not_judged");
+        assert_eq!(doc["host"]["judged"], false);
+        const GIB: u64 = 1 << 30;
+        let roomy = HostView {
+            mem_total_bytes: Some(62 * GIB),
+            mem_available_bytes: Some(56 * GIB),
+            cpu_threads_milli: Some(12_000),
+            pool_bytes: Some(377 * GIB),
+            handed_mem_bytes: Some(4 * GIB),
+            handed_cpu_milli: Some(7_000),
+            handed_disk_bytes: Some(56 * GIB),
+            pool_data_centi: Some(218),
+            pool_meta_centi: Some(150),
+            psi_mem_some60_centi: Some(0),
+        };
+        let ask = Some(Ask {
+            mem_bytes: GIB,
+            cpu_milli: 2_000,
+            disk_bytes: 16 * GIB,
+        });
+        let with = |policy, view| {
+            let mut s = host();
+            s.host = HostSeen {
+                policy,
+                view,
+                ask,
+                ..HostSeen::default()
+            };
+            plan_doc("www.new.example.test", false, &s)
+        };
+        let ok = with(PolicyState::Set(Policy::START), roomy);
+        assert_eq!(ok["next"], "run", "reason: roomy_host_runs");
+        assert_eq!(ok["host"]["judged"], true);
+        let full = HostView {
+            handed_mem_bytes: Some(90 * GIB),
+            ..roomy
+        };
+        for (doc, why) in [
+            (with(PolicyState::Set(Policy::START), full), "mem_handed"),
+            (with(PolicyState::Bad, roomy), "bad_policy"),
+            (
+                with(PolicyState::Set(Policy::START), HostView::default()),
+                "unread",
+            ),
+        ] {
+            assert_eq!(doc["stop"], HOST_FULL, "reason: {why}");
+            let text = doc.to_string();
+            assert!(
+                !text.contains("host_mem_alloc")
+                    && !text.contains("host_policy")
+                    && !text.contains("host_unread"),
+                "reason: detail_in_plan {why}"
+            );
+            assert!(
+                !text.contains(&(90 * GIB).to_string()),
+                "reason: numbers_in_plan {why}"
+            );
         }
     }
 

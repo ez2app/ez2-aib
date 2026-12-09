@@ -1346,7 +1346,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 _ => crate::site_seat::end_act(body).await,
             };
         }
-        // G3 (CONTRACT-jiangneng-site-ops-216d5-1201): a site opened / archived on an Ez2 host
+        // G3 (CONTRACT-acmetrade-site-ops-216d5-1201): a site opened / archived on an Ez2 host
         // card; the built-in page in this pairing only, applying needs the owner's key
         Some(
             k @ (crate::site_op_web::CREATE_PLAN

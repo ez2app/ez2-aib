@@ -994,12 +994,12 @@ mod tests {
             mkdir(&base.join(s), 0o755);
         }
         write(
-            &base.join("etc/site-tenants/jiangneng"),
+            &base.join("etc/site-tenants/acmetrade"),
             b"t-zz9zz9\n",
             0o644,
         );
         write(
-            &base.join("etc/customers/jiangneng.list"),
+            &base.join("etc/customers/acmetrade.list"),
             b"plan 50000000000\nct abcdefgh 115 s-aaaaaa dev.example.test\n",
             0o644,
         );
@@ -1076,7 +1076,7 @@ mod tests {
     /// The gate's side done by hand: the staged package, the plan, the consumed marker, the
     /// operation record. Returns the operation id.
     fn applied(b: &Path, bytes: &[u8], edit: impl Fn(&mut PlanV2)) -> String {
-        let tenant_stage = b.join("stage/jiangneng");
+        let tenant_stage = b.join("stage/acmetrade");
         mkdir(&tenant_stage, 0o700);
         let put_id = "0123456789abcdef0123456789abcdef";
         let sha = sha_hex(bytes);
@@ -1087,7 +1087,7 @@ mod tests {
             0o600,
         );
         let mut p = PlanV2 {
-            tenant: "jiangneng".into(),
+            tenant: "acmetrade".into(),
             serial: SERIAL.into(),
             action: "push".into(),
             target: CODE.into(),
@@ -1120,7 +1120,7 @@ mod tests {
         );
         write(
             &b.join("store/ops").join(&op),
-            format!("{op}\njiangneng\n{SERIAL}\n{id}\n").as_bytes(),
+            format!("{op}\nacmetrade\n{SERIAL}\n{id}\n").as_bytes(),
             0o600,
         );
         op
@@ -1156,7 +1156,7 @@ mod tests {
         let dd = dirs();
         let op = applied(&dd.0, &pkg(), |_| {});
         let f =
-            dd.0.join("stage/jiangneng/0123456789abcdef0123456789abcdef");
+            dd.0.join("stage/acmetrade/0123456789abcdef0123456789abcdef");
         let mut b = std::fs::read(&f).unwrap();
         let i = b.windows(2).position(|w| w == b"v2").unwrap();
         b[i + 1] = b'3';
@@ -1170,7 +1170,7 @@ mod tests {
         let dd = dirs();
         let op = applied(&dd.0, &pkg(), |_| {});
         let f =
-            dd.0.join("stage/jiangneng/0123456789abcdef0123456789abcdef");
+            dd.0.join("stage/acmetrade/0123456789abcdef0123456789abcdef");
         let elsewhere = dd.0.join("elsewhere");
         std::fs::rename(&f, &elsewhere).unwrap();
         std::os::unix::fs::symlink(&elsewhere, &f).unwrap();
@@ -1214,7 +1214,7 @@ mod tests {
         let dd = dirs();
         let op = applied(&dd.0, &pkg(), |_| {});
         write(
-            &dd.0.join("etc/customers/jiangneng.list"),
+            &dd.0.join("etc/customers/acmetrade.list"),
             b"plan 50000000000\nct bcdefghi 115 s-aaaaaa dev.example.test\n",
             0o644,
         );
@@ -1370,7 +1370,7 @@ mod tests {
 
     fn job(guard: bool) -> PushJob {
         PushJob {
-            gate_tenant: "jiangneng".into(),
+            gate_tenant: "acmetrade".into(),
             tenant: "t-zz9zz9".into(),
             plan_id: "00".repeat(32),
             code: CODE.into(),

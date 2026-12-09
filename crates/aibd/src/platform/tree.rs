@@ -1003,6 +1003,13 @@ impl TreeHandle {
         self.known.insert(pid, start_time);
     }
 
+    /// Test hook: the unique id a record was taken with (a pid reused within the same second
+    /// differs only here).
+    #[doc(hidden)]
+    pub fn record_unique_for_test(&mut self, pid: u32, unique: u64) {
+        self.uniques.insert(pid, unique);
+    }
+
     /// Test hook: `pid`'s start time as the scans read it (`None` = not in the table).
     #[doc(hidden)]
     pub fn start_time_for_test(pid: u32) -> Option<u64> {

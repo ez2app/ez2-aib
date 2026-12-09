@@ -320,7 +320,7 @@ mod tests {
             assert!(make(&user, bad, NOW, fresh()).is_none(), "reason: {bad}");
         }
         for r in ROLES {
-            assert!(principal_ok(&format!("ez2:jiangneng:{r}")));
+            assert!(principal_ok(&format!("ez2:acmetrade:{r}")));
         }
     }
 }
