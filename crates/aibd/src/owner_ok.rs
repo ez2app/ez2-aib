@@ -1774,6 +1774,11 @@ impl Owner {
         if let Err(why) = crate::grants::hold_in(ask.operation, &ask.params) {
             return Asked::Unavailable(why);
         }
+        // Andy 12-09 (no biometrics, 5b560 r9): a machine that cannot show the window now is
+        // refused here, before the gate counts it or a no starts the cool-down
+        if let Err(why) = self.presence.ready_now() {
+            return Asked::Unavailable(why);
+        }
         let Ok(ticket) = crate::sessions::new_id("ot_") else {
             return Asked::Unavailable(UNAVAILABLE);
         };
@@ -1935,6 +1940,10 @@ impl Owner {
         // owner check with no key (the Windows Hello gesture) answers one thing per window
         if !self.presence.signs() {
             return Asked::Unavailable(BATCH_ONE_AT_A_TIME);
+        }
+        // as one ask: not ready now ⇒ refused before the gate counts it
+        if let Err(w) = self.presence.ready_now() {
+            return Asked::Unavailable(w);
         }
         // the same gate as one ask: the whole list counts as one window
         if let Err(w) = self.gate.open() {
@@ -3322,6 +3331,61 @@ mod tests {
     }
 
     /// c2f0b L-a: an owner whose window only says yes (no key) cannot sign.
+    /// Says it cannot ask now; a window reached anyway is counted.
+    struct NotReady(std::sync::atomic::AtomicUsize);
+    impl crate::touch::Presence for NotReady {
+        fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err("no_biometry")
+        }
+        fn ready_now(&self) -> Result<(), &'static str> {
+            Err("no_biometry")
+        }
+    }
+    /// Counts what the gate was asked.
+    #[derive(Default)]
+    struct Counted {
+        opened: std::sync::atomic::AtomicUsize,
+        closed: std::sync::atomic::AtomicUsize,
+    }
+    impl WindowGate for Counted {
+        fn open(&self) -> Result<(), &'static str> {
+            self.opened
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn open_uncounted(&self) -> Result<(), &'static str> {
+            self.open()
+        }
+        fn closed(&self, _yes: bool) {
+            self.closed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// PF2 (Andy 12-09「也要注意沒有生物辨識的用戶」, 5b560 r9): a machine that cannot show the
+    /// window now (Windows without Hello, a Mac not now / not enrolled) is refused with that
+    /// word before the gate: nothing counted, no cool-down, no window, no ticket.
+    #[test]
+    fn an_owner_check_that_cannot_ask_now_is_refused_before_the_gate() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let _clock = clock();
+        let p = std::sync::Arc::new(NotReady(std::sync::atomic::AtomicUsize::new(0)));
+        let g = std::sync::Arc::new(Counted::default());
+        let o = std::sync::Arc::new(Owner::new(p.clone(), g.clone(), now));
+        let x = reg();
+        for _ in 0..5 {
+            assert_eq!(
+                o.ask_with(&x, None, inline),
+                Asked::Unavailable("no_biometry"),
+                "reason: not_ready_asked"
+            );
+        }
+        assert_eq!(g.opened.load(SeqCst), 0, "reason: not_ready_counted");
+        assert_eq!(g.closed.load(SeqCst), 0, "reason: not_ready_cooled");
+        assert_eq!(p.0.load(SeqCst), 0, "reason: not_ready_window_shown");
+    }
+
     #[test]
     fn an_owner_without_a_key_cannot_sign() {
         assert!(!owner(Ok(())).can_sign(), "reason: keyless_owner_can_sign");
