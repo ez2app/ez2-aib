@@ -16,8 +16,9 @@ ar() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" \
 aw only_the_id_token_is_parsed_of_codex_auth '    id_token: Option<String>,' '    #[serde(alias = "access_token")] id_token: Option<String>,'
 # AWK2 a link followed (C3; reason: link_read)
 aw a_link_or_a_file_too_big_is_not_read '    let mut f = crate::send_back::open_nofollow(p).ok()?;' '    let mut f = std::fs::File::open(p).ok()?;'
-# AWK3 a file over its size read (C3; reason: big_read)
-aw a_link_or_a_file_too_big_is_not_read '    if !meta.file_type().is_file() || meta.len() > max {' '    if !meta.file_type().is_file() || meta.len() > max * 4 {'
+# AWK3 a file over its size read (C3; reason: big_read). Cut where auth.json's limit is given: read_plain checks the size
+# twice (the handle's length, then the bytes read back), so either check alone broken is caught by the other (lin 12-09)
+aw a_link_or_a_file_too_big_is_not_read '    let Some(buf) = read_plain(auth_json, AUTH_MAX) else {' '    let Some(buf) = read_plain(auth_json, AUTH_MAX * 4) else {'
 # AWK4 a payload over its size read (C5; reason: big_payload_read)
 aw a_link_or_a_file_too_big_is_not_read '    let fits = mid.len() <= PAYLOAD_MAX * 4 / 3;' '    let fits = mid.len() <= PAYLOAD_MAX * 40 / 3;'
 # AWK5 the header decoded instead of the payload (C4; reason: email_not_read)
