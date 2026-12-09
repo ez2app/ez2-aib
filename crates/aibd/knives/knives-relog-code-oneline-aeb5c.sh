@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RC1–RC5 (aeb5c 12-09, 5b560 r8; 001c4 screenshot codex-list-light): at 1280 the AI login column is about 300px, the
+# RC1–RC6 (aeb5c 12-09, 5b560 r8; 001c4 screenshot codex-list-light): at 1280 the AI login column is about 300px, the
 # device code at 76px broke into 「ABC / D-1 / 234」 and every provider name was cut to 「C…」. The code inside a card is
 # one line sized by the column; narrow cards write the name in full and move the browser menu to a second row.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -19,4 +19,6 @@ k apps/web/dist/ws.css '@container (max-width: 360px){.acc div.ach{' '@container
 k apps/web/dist/ws.css '.acc{container-type:inline-size}' '.acc{}'
 # RC5 the name keeps its ellipsis in a narrow card (red on acc_name_cut_narrow)
 k apps/web/dist/ws.css '.acc div.ach b{overflow:visible;text-overflow:clip}' '.acc div.ach b{overflow:hidden;text-overflow:ellipsis}'
+# RC6 no fallback before the cqi size: a browser without container units drops the clamp and the code is 76px again (001c4 REVIEW-pr985 N1; red on relog_code_no_old_browser_floor)
+k apps/web/dist/ws.css 'letter-spacing:.06em;font-size:26px;font-size:clamp(' 'letter-spacing:.06em;font-size:clamp('
 echo "knives-relog-code-oneline: 全咬"

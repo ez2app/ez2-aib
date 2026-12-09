@@ -1980,7 +1980,7 @@ label.rvr{cursor:pointer}
 .ach .acbtn{flex-wrap:nowrap}
 .acrl{margin:6px 0 8px;min-width:0}.acrl .rlc{max-width:100%}
 /* 5b560 r8(001c4 截圖 codex-list-light):AI 登入欄約 300px,碼 76px 被拆三行「ABC / D-1 / 234」⇒ 卡片裡的碼一行,字級跟欄寬走(12 字元的碼 300px 也一行);內距縮小 */
-.acrl{container-type:inline-size}.acrl .rlcode{white-space:nowrap;word-break:normal;overflow-wrap:normal;letter-spacing:.06em;font-size:clamp(14px,calc((min(100cqi,620px) - 48px) / 8.2),64px);padding:14px 6px}.acrl .rlcband{padding:12px 14px;gap:10px}.acrl .rlcbody{padding:14px 14px 12px}.acrl .rlcs{margin-top:14px;font-size:15px}.acrl .rlcfoot{padding:10px 14px}
+.acrl{container-type:inline-size}.acrl .rlcode{white-space:nowrap;word-break:normal;overflow-wrap:normal;letter-spacing:.06em;font-size:26px;font-size:clamp(14px,calc((min(100cqi,620px) - 48px) / 8.2),64px);padding:14px 6px}.acrl .rlcband{padding:12px 14px;gap:10px}.acrl .rlcbody{padding:14px 14px 12px}.acrl .rlcs{margin-top:14px;font-size:15px}.acrl .rlcfoot{padding:10px 14px}
 /* 同一張截圖:家名被截成「C…」(Claude / Codex 分不出,正是「按錯家」的情境)⇒ 窄卡時名字整個寫出,瀏覽器選單換到第二列,「已登入」寧可縮 */
 .acc{container-type:inline-size}.acc .ach b{flex:none}
 @container (max-width: 360px){.acc div.ach{grid-template-columns:16px 10px max-content minmax(0,1fr) 56px;row-gap:4px}.acc div.ach b{overflow:visible;text-overflow:clip}.acc div.ach .acs{overflow:hidden;text-overflow:ellipsis}.acc div.ach .acsel{grid-column:3/5;grid-row:2}.acc div.ach .acbtn{grid-column:5;grid-row:1}} /* div. 讓它比後面 .acc .ach 的基本版型(Andy 21:3x)多一分,窄卡時蓋過 */

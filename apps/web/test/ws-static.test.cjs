@@ -5405,6 +5405,7 @@ lateChecks.push((async () => {
       const rc = (css4.match(/\.acrl \.rlcode\{([^}]*)\}/) || [])[1] || '';
       ok(/white-space:nowrap/.test(rc) && /word-break:normal/.test(rc), 'reason: relog_code_wraps_in_card ' + rc);
       ok(css4.includes('.acrl{container-type:inline-size}') && /font-size:clamp\(14px,calc\(\(min\(100cqi,620px\) - 48px\) \/ 8\.2\),64px\)/.test(rc), 'reason: relog_code_font_not_by_width ' + rc);
+      ok(/font-size:26px;font-size:clamp\(14px,calc\(\(min\(100cqi/.test(rc), 'reason: relog_code_no_old_browser_floor ' + rc); // 001c4 REVIEW-pr985 N1 / 5b560:不認 cqi 的瀏覽器(Firefox < 110、Safari < 16)整條 clamp 作廢 ⇒ 先寫 26px 保底,不退回 76px
       const cq = (css4.match(/@container \(max-width: 360px\)\{(\.acc div\.ach\{[^@]*?\}\})/) || [])[1] || '';
       ok(css4.includes('.acc{container-type:inline-size}') && cq.includes('.acc div.ach{grid-template-columns:16px 10px max-content minmax(0,1fr) 56px;') && cq.includes('.acc div.ach b{overflow:visible;text-overflow:clip}') && cq.includes('.acc div.ach .acsel{grid-column:3/5;grid-row:2}'), 'reason: acc_name_cut_narrow ' + cq.slice(0, 200));
     }
