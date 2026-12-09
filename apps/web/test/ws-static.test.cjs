@@ -8737,6 +8737,20 @@ const shortcutChecks = (async () => {
   { const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'admin'), K = T.X.sshkS('h1', 's1'); K.got = T.X.sshkTake(LIST('m-adm')); K.tried = true;
     const h = T.X.sshkHtml(T.h, site); ok((h.match(/data-ssk="rm"/g) || []).length === 1 && h.includes(`data-sskfp="${FP('a')}"`), 'reason: sshk_admin_removes_others');
     K.got = T.X.sshkTake(Object.assign(LIST('m-adm'), { keys: [] })); ok(!T.X.sshkHtml(T.h, site).includes('Host ez2-jump'), 'reason: sshk_config_without_own_key'); }
+  // 審 L1:過期不到 24 小時曾算成「剩 0 天」、標黃、還給連線設定 ⇒ 到期直接比毫秒
+  { const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'admin'), K = T.X.sshkS('h1', 's1'); K.tried = true;
+    const L6 = Object.assign(LIST('m-adm'), { now: new Date(now).toISOString() }); L6.keys = [Object.assign({}, L6.keys[0], { expires: new Date(now - 6 * 3600e3).toISOString() })];
+    K.got = T.X.sshkTake(L6); const h = T.X.sshkHtml(T.h, site);
+    ok(/class="sskk off"[^]*?已到期/.test(h) && !/剩 0 天/.test(h) && !/sskk soon/.test(h) && !h.includes('Host ez2-jump'), 'reason: sshk_just_expired_shown_as_left ' + (h.match(/sskwhen">[^<]*/) || [''])[0]);
+    L6.keys = [Object.assign({}, L6.keys[0], { expires: new Date(now + 6 * 3600e3).toISOString() })]; K.got = T.X.sshkTake(L6); const h2 = T.X.sshkHtml(T.h, site);
+    ok(/class="sskk soon"[^]*?剩 1 天/.test(h2) && h2.includes('Host ez2-jump-s1'), 'reason: sshk_last_day_not_soon');
+    // 審 N2:私鑰檔名照種類;審 N1:站代號不是小寫英數就不給片段
+    ok(h2.includes('IdentityFile ~/.ssh/id_ed25519\n') && !h2.includes('id_ed25519_sk'), 'reason: sshk_identity_file_kind');
+    ok(T.X.sshkCfg(K.got, 's1', 'sk-ecdsa-sha2-nistp256@openssh.com').cfg.includes('IdentityFile ~/.ssh/id_ecdsa_sk') && T.X.sshkCfg(K.got, 'S 1\nHost *', 'ssh-ed25519') === null, 'reason: sshk_config_host_name_unchecked');
+    // 審 N3:讀失敗給重讀鈕
+    K.got = null; K.err = T.X.SSHK_E.read; ok(T.X.sshkHtml(T.h, site).includes('data-ssk="retry"'), 'reason: sshk_read_fail_no_retry'); }
+  ok(mk([], 'owner').X.sshkErr({ code: 'rolledback:jump_write' }) === mk([], 'owner').X.SSHK_E.rolled_back && mk([], 'owner').X.sshkErr({ code: 'host_stuck' }) === mk([], 'owner').X.SSHK_E.host_stuck && mk([], 'owner').X.sshkErr({ body: { code: 'legacy_lines' } }) === mk([], 'owner').X.SSHK_E.legacy_lines, 'reason: sshk_r2_error_words');
+  ok(ws.includes("else if (k === 'retry') { K.tried = true; sshkLoad(id, sc); }") && ws.includes("if (K.open && !K.got && K.err) { K.tried = true; sshkLoad(id, sc); }"), 'reason: sshk_retry_not_wired');
   { const { X } = mk(['site_ssh_key_list'], 'editor'); ok(!X.sshkCan({ id: 'h1', role: 'editor' }, site) && X.sshkCan({ id: 'h1', role: 'admin' }, site) && !mk([], 'owner').X.sshkCan({ id: 'h1', role: 'owner' }, site), 'reason: sshk_gate'); }
   const later = (async () => {
     const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'owner'), K = T.X.sshkS('h1', 's1');
@@ -8754,6 +8768,7 @@ const shortcutChecks = (async () => {
     ok(K.msg && !K.msg.bad && K.msg.text === T.X.SSHK_E.disconnect_failed && T.calls.slice(nL).some((c) => c[0] === 'site_ssh_key_list'), 'reason: sshk_disconnect_failed_as_fail ' + JSON.stringify(K.msg));
     T.fail = { code: 'finger_cancel' }; await T.X.sshkRemove('h1', 's1', FP('a')); T.fail = null; ok(K.msg === null, 'reason: sshk_cancel_said');
     T.reply.site_ssh_key_remove = { done: true }; await T.X.sshkRemove('h1', 's1', FP('a')); ok(T.calls.some((c) => c[0] === 'finger:site_ssh_key_remove' && c[1].fingerprint === FP('a')), 'reason: sshk_remove_not_finger');
+    T.reply.site_ssh_key_remove = { done: true, legacy_lines: 2 }; await T.X.sshkRemove('h1', 's1', FP('a')); ok(K.msg && !K.msg.bad && K.msg.text.includes('不是這裡加的金鑰') && !K.msg.text.includes('2'), 'reason: sshk_legacy_lines_not_said ' + JSON.stringify(K.msg));
   })();
   lateChecks.push(later);
   // 事件:貼上 / 輸入在捕捉階段先判;拖放掛在頁面根(不是 document,dropguard 是共用的一份);dropWhy 先問金鑰框

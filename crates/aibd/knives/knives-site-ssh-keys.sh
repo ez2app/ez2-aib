@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SK1–SK15 (12-09 / 12-10, P4-b against the draft P4 API and the frozen P2a-0 r4): the site card's SSH key panel. A private key is refused in the paste,
+# SK1–SK21 (12-09 / 12-10, P4-b against the draft P4 API and the frozen P2a-0 r4): the site card's SSH key panel. A private key is refused in the paste,
 # typing and send paths; only 「kind base64」 is sent, never member or tenant; owners remove any key, admins only their own;
 # a key within 14 days is marked; the config block needs an own working key; acts are gated on version.acts.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -24,9 +24,9 @@ k apps/web/dist/ws.js "const days = SSHK_DAYS.includes(Number(K.days)) ? Number(
 # SK7 an admin gets a remove button on everyone's key (red on sshk_admin_removes_others)
 k apps/web/dist/ws.js "const me = G.you ? G.you.member : '', owner" "const me = G.you ? 'm-own' : '', owner"
 # SK8 a key within 14 days is not marked (red on sshk_soon_not_marked)
-k apps/web/dist/ws.js "left >= 0 && left <= SSHK_SOON," "left >= 0 && left <= 0,"
+k apps/web/dist/ws.js "soon = !k.revoked && !gone && left !== null && left <= SSHK_SOON;" "soon = !k.revoked && !gone && left !== null && left <= 0;"
 # SK9 the config block shows without an own working key (red on sshk_config_without_own_key)
-k apps/web/dist/ws.js "C = mineOn ? sshkCfg(G, sc) : null;" "C = sshkCfg(G, sc);"
+k apps/web/dist/ws.js "C = mine ? sshkCfg(G, sc, mine.kind) : null;" "C = sshkCfg(G, sc, 'ssh-ed25519');"
 # SK10 known_hosts lines are not checked (red on sshk_take_filter)
 k apps/web/dist/ws.js "/^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]+={0,2}\$/.test(x)" "x.length > 0"
 # SK11 a pasted private key goes into the box (red on sshk_paste_not_caught)
@@ -36,6 +36,18 @@ k apps/web/dist/ws.js "(h.role === 'owner' || h.role === 'admin');" "(h.role ===
 # SK13 the request asks for the owner check again (Q2 (b) says it does not) (red on sshk_request_asks_owner_check)
 k apps/web/dist/ws.js "      const r = await act('site_ssh_key_request', {" "      const r = await fingerAct('site_ssh_key_request', {"
 # SK14 the days left use the page's own clock, not aibd's now (red on sshk_now_from_page_clock)
-k apps/web/dist/ws.js "t = Number.isFinite(now) ? now : Date.now();" "t = Date.now();"
+k apps/web/dist/ws.js "const sshkNow = (now) => (Number.isFinite(now) ? now : Date.now());" "const sshkNow = (now) => Date.now();"
 # SK15 a remove that only failed to drop old connections is shown as a failure (red on sshk_disconnect_failed_as_fail)
 k apps/web/dist/ws.js "{ bad: !sshkGone(e), text: sshkErr(e) || ezWhy(e) }; if (sshkGone(e)) {" "{ bad: true, text: sshkErr(e) || ezWhy(e) }; if (false) {"
+# SK16 a key that ran out a few hours ago is judged by whole days again (red on sshk_just_expired_shown_as_left)
+k apps/web/dist/ws.js "gone = !k.revoked && sshkOver(k.expires, G.now), soon = !k.revoked && !gone && left !== null && left <= SSHK_SOON;" "gone = !k.revoked && left !== null && left < 0, soon = !k.revoked && left !== null && left >= 0 && left <= SSHK_SOON;"
+# SK17 the config names one key file whatever the key kind (red on sshk_identity_file_kind)
+k apps/web/dist/ws.js "const IDF = \`  IdentityFile \${SSHK_IDF[kind] || SSHK_IDF['sk-ssh-ed25519@openssh.com']}\`;" "const IDF = '  IdentityFile ~/.ssh/id_ed25519_sk';"
+# SK18 the site code goes into the Host name unchecked (red on sshk_config_host_name_unchecked)
+k apps/web/dist/ws.js "if (!S1 || !/^[a-z0-9-]{1,40}\$/.test(String(sc || ''))) return null;" "if (!S1) return null;"
+# SK19 a failed read gives no retry button (red on sshk_read_fail_no_retry)
+k apps/web/dist/ws.js "\${K.err && !K.ld ? \`<button type=\"button\" class=\"k sm2\" data-ssk=\"retry\" \${at}>\${esc(sshkW('retry'))}</button>\` : ''}" ""
+# SK20 the host's rolledback:<word> is not read as rolled_back (red on sshk_r2_error_words)
+k apps/web/dist/ws.js ".map((c) => (typeof c === 'string' && /^rolledback:/.test(c) ? 'rolled_back' : c))" ""
+# SK21 a remove that left hand-made lines says nothing about them (red on sshk_legacy_lines_not_said)
+k apps/web/dist/ws.js "K.msg = Number.isInteger(r.legacy_lines) && r.legacy_lines > 0 ? { text: sshkW('legacyNote') } : null;" "K.msg = null;"
