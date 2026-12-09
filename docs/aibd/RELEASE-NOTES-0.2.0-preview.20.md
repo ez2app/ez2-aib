@@ -18,7 +18,7 @@ aibd 0.2.0-preview.20 has no changes of its own: it only follows the workspace v
 | 平台 | 檔案 |
 |---|---|
 | macOS(Apple 晶片 M1 以上) | `aibd-0.2.0-preview.20-aarch64-apple-darwin`、`aib-drive-0.2.0-preview.20-aarch64-apple-darwin`、`aib-slice-0.2.0-preview.20-aarch64-apple-darwin` |
-| Windows x64（雲端 Windows CI 在內建 Administrator 帳號下跑過整套編譯與測試） | `aibd-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`、`aib-drive-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`、`aib-slice-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`；另附 `aibd-starter-0.2.0-preview.20-x86_64-pc-windows-msvc.exe` 只供比對（它已內含在 aibd 裡、由 `aibd setup` 放好，不用另外下載） |
+| Windows x64（是否在 Windows 跑過整套編譯與測試，以發版那顆頭的 CI 為準） | `aibd-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`、`aib-drive-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`、`aib-slice-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`；另附 `aibd-starter-0.2.0-preview.20-x86_64-pc-windows-msvc.exe` 只供比對（它已內含在 aibd 裡、由 `aibd setup` 放好，不用另外下載） |
 
 ## 更新前先知道
 - **從 preview.14 到 preview.19 換**：資料庫格式不變；關掉 aibd → 裝新版 → 再開。Windows 請先結束 AIB（舊版頁面若有「結束 AIB」就按它，否則關掉那個黑色視窗）再貼下面的安裝段。

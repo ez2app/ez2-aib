@@ -23,6 +23,11 @@
   - 站容器的鑰匙檔是連結就拒。
   - 跳板檔寫到一半留下暫存檔時，下一次寫會停，並把暫存檔路徑寫進 `ssh-key.log`。
 
+- **客戶入口寫明成員(#1010,P4-a):**
+  - 客戶金鑰的入口行多帶 `--member <id>`,例如 `command="sudo -n /usr/local/sbin/aib-cloud-host customer --tenant <租戶> --roles owner --member <成員>",restrict ...`。成員是我們寫進去的，不讀客戶送來的;`site ssh-key` 靠它知道是誰。
+  - `customer` 指令只收代碼形式的成員(`[a-z0-9.-]`);不是代碼回 `the member in the key's entry is not valid`,只給 `--member` 沒給值回 `--member needs an id`,同一個 `--member` 給兩次回 `--member given twice`(兩個都不收，不是後面那個蓋掉前面)。
+  - sudoers 檔過渡期兩種形狀並存：每個成員一條帶 `--member <id>` 的規則，另外留著 P4-a 之前那條不帶 `--member` 的規則，主機分兩步換入口行和 sudoers 檔時，不管哪一步先寫，客戶都不會被擋在外面。所有主機都換完之後才拿掉舊形狀。
+
 ## 下一版(pv21)才有
 - 每日收窄(`site ssh-key sweep` 和它的計時器)。
 - 刪站、封存、站主刪站前先收這站的 SSH 金鑰。
@@ -53,6 +58,5 @@ aib-cloud-host self-update <新版本>
 - 隔離中的站被移除時，站紀錄的 hop 會拿掉、防火牆檔不動，移除停在 7(`hop_failed: fw_not_as_record`),要人處理。
 - 只發 Linux x86_64;其他平台沒有宿主可驗，不發。
 - `ez2-login-gate` 這一版沒有行為改動，版號跟著工作區;換版照舊走主機單。
-- 工作區共用版號：從 main 編的 aibd 也會自稱 0.2.0-preview.20,但這一版**不發 aibd**(沒有 aibd 的 tag)。
 - 跳板 sshd 設定、跳板群組，都由主機單裝，不要手動放。
 - 名冊裡還沒遷移的金鑰，在主機單把它遷移(補上 `expires` / `sites`)之前不會產生任何行。
