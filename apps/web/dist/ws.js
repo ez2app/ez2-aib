@@ -11990,10 +11990,10 @@
     disconnect_failed: '已撤銷,這把已經連不進來;但原本連著的連線沒有全部斷開,請聯絡客服',
     legacy_lines: '這個網站還有以前手動設定的金鑰,要先由客服整理,才能在這裡新增', rolled_back: '這次沒有改成,已經回到原本的狀態,可以再試一次', host_stuck: '這次變更卡住了,請聯絡客服(我們這邊也看得到)', file_big: '這個檔太大,不像公鑰(.pub 檔只有一行)', read: '讀不到 SSH 金鑰,請稍後再試',
   };
-  const SSHK_ALIAS = { key_shape: ['key_base64', 'key_not_canonical', 'key_structure', 'key_application', 'key_too_long'], member_gone: ['member_revoked', 'member_unknown'], host_busy: ['roster_not_migrated', 'jump_sshd_differ', 'user_ca_on', 'busy', 'host_sshd_too_old', 'ct_sshd_too_old', 'not_cut_over'], days: ['days_range', 'until_shape', 'until_past', 'until_too_far', 'days_and_until'] };
+  const SSHK_ALIAS = { key_shape: ['key_base64', 'key_not_canonical', 'key_structure', 'key_application', 'key_too_long'], member_gone: ['member_revoked', 'member_unknown'], host_busy: ['roster_not_migrated', 'jump_sshd_differ', 'user_ca_on', 'busy', 'host_sshd_too_old', 'ct_sshd_too_old', 'not_cut_over'], days: ['days_range', 'until_shape', 'until_past', 'until_too_far', 'days_and_until'], host_stuck: ['jump_keys', 'ct_keys', 'roster_write', 'hop_failed'] };
   const sshkW = (k, x, y) => String(SSHK_W[k] || '').replace('{x}', x == null ? '' : String(x)).replace('{m}', y == null ? '' : String(y));
   function sshkErr(e) {
-    const B = (e && e.body) || {}, er = B.error || {}, cs = [e && e.code, e && e.reason, B.code, B.reason, er.code, er.reason].map((c) => (typeof c === 'string' && /^rolledback:/.test(c) ? 'rolled_back' : c)).filter((c) => typeof c === 'string' && /^[a-z0-9_]{1,48}$/.test(c)); // 主機結束碼 4 可能帶「rolledback:<字>」,只看前綴(P4 API r2 §4)
+    const B = (e && e.body) || {}, er = B.error || {}, cs = [e && e.code, e && e.reason, B.code, B.reason, er.code, er.reason].map((c) => (typeof c !== 'string' ? c : /^rolledback:/.test(c) ? 'rolled_back' : /^stuck:/.test(c) ? 'host_stuck' : c.replace(/^(refused|unread):/, ''))).filter((c) => typeof c === 'string' && /^[a-z0-9_]{1,48}$/.test(c)); // 主機結束碼 4 可能帶「rolledback:<字>」,只看前綴(P4 API r2 §4)
     for (const c of cs) { if (Object.prototype.hasOwnProperty.call(SSHK_E, c)) return SSHK_E[c]; for (const [k, L] of Object.entries(SSHK_ALIAS)) if (L.includes(c)) return SSHK_E[k]; }
     return '';
   }

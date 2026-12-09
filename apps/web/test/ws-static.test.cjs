@@ -8750,6 +8750,7 @@ const shortcutChecks = (async () => {
     // 審 N3:讀失敗給重讀鈕
     K.got = null; K.err = T.X.SSHK_E.read; ok(T.X.sshkHtml(T.h, site).includes('data-ssk="retry"'), 'reason: sshk_read_fail_no_retry'); }
   ok(mk([], 'owner').X.sshkErr({ code: 'rolledback:jump_write' }) === mk([], 'owner').X.SSHK_E.rolled_back && mk([], 'owner').X.sshkErr({ code: 'host_stuck' }) === mk([], 'owner').X.SSHK_E.host_stuck && mk([], 'owner').X.sshkErr({ body: { code: 'legacy_lines' } }) === mk([], 'owner').X.SSHK_E.legacy_lines, 'reason: sshk_r2_error_words');
+  { const { X } = mk([], 'owner'); ok(X.sshkErr({ code: 'stuck:jump_keys' }) === X.SSHK_E.host_stuck && X.sshkErr({ code: 'refused:key_kind' }) === X.SSHK_E.key_kind && X.sshkErr({ code: 'unread:busy' }) === X.SSHK_E.host_busy && X.sshkErr({ code: 'hop_failed' }) === X.SSHK_E.host_stuck && X.sshkErr({ code: 'roster_write' }) === X.SSHK_E.host_stuck, 'reason: sshk_host_prefixes'); }
   ok(ws.includes("else if (k === 'retry') { K.tried = true; sshkLoad(id, sc); }") && ws.includes("if (K.open && !K.got && K.err) { K.tried = true; sshkLoad(id, sc); }"), 'reason: sshk_retry_not_wired');
   { const { X } = mk(['site_ssh_key_list'], 'editor'); ok(!X.sshkCan({ id: 'h1', role: 'editor' }, site) && X.sshkCan({ id: 'h1', role: 'admin' }, site) && !mk([], 'owner').X.sshkCan({ id: 'h1', role: 'owner' }, site), 'reason: sshk_gate'); }
   const later = (async () => {

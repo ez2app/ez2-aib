@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SK1–SK21 (12-09 / 12-10, P4-b against the draft P4 API and the frozen P2a-0 r4): the site card's SSH key panel. A private key is refused in the paste,
+# SK1–SK23 (12-09 / 12-10, P4-b against the draft P4 API and the frozen P2a-0 r4): the site card's SSH key panel. A private key is refused in the paste,
 # typing and send paths; only 「kind base64」 is sent, never member or tenant; owners remove any key, admins only their own;
 # a key within 14 days is marked; the config block needs an own working key; acts are gated on version.acts.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -48,6 +48,10 @@ k apps/web/dist/ws.js "if (!S1 || !/^[a-z0-9-]{1,40}\$/.test(String(sc || ''))) 
 # SK19 a failed read gives no retry button (red on sshk_read_fail_no_retry)
 k apps/web/dist/ws.js "\${K.err && !K.ld ? \`<button type=\"button\" class=\"k sm2\" data-ssk=\"retry\" \${at}>\${esc(sshkW('retry'))}</button>\` : ''}" ""
 # SK20 the host's rolledback:<word> is not read as rolled_back (red on sshk_r2_error_words)
-k apps/web/dist/ws.js ".map((c) => (typeof c === 'string' && /^rolledback:/.test(c) ? 'rolled_back' : c))" ""
+k apps/web/dist/ws.js ".map((c) => (typeof c !== 'string' ? c : /^rolledback:/.test(c) ? 'rolled_back' : /^stuck:/.test(c) ? 'host_stuck' : c.replace(/^(refused|unread):/, '')))" ""
 # SK21 a remove that left hand-made lines says nothing about them (red on sshk_legacy_lines_not_said)
 k apps/web/dist/ws.js "K.msg = Number.isInteger(r.legacy_lines) && r.legacy_lines > 0 ? { text: sshkW('legacyNote') } : null;" "K.msg = null;"
+# SK22 the host's refused: / unread: / stuck: prefixes are not taken off (red on sshk_host_prefixes)
+k apps/web/dist/ws.js "/^stuck:/.test(c) ? 'host_stuck' : c.replace(/^(refused|unread):/, '')" "c"
+# SK23 a remove that failed mid-way (hop_failed and the like) is not shown as stuck (red on sshk_host_prefixes)
+k apps/web/dist/ws.js ", host_stuck: ['jump_keys', 'ct_keys', 'roster_write', 'hop_failed'] };" " };"
