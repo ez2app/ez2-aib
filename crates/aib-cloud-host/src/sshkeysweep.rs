@@ -16,24 +16,12 @@
 //! jump file with P2a-1 (`sshkeywrite`), the rest through P2a-2 (`sshkeycmd`).
 
 use crate::opstore::Held;
-use crate::sshkeywrite::WriteBad;
+use crate::sshkeycmd::{SiteSsh, SshHost};
+use crate::sshkeywrite::{Before, WriteBad};
 use aib_cloud::roster::Roster;
 use aib_cloud::sshkeysweep::{
     cut_over, plan_site, worse, CutOver, File, Note, RosterIn, SiteNow, Summary, SweepPlan,
 };
-
-/// A site's ssh facts from its record (P2a-2 reads them).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SiteSsh {
-    /// The tenant the record names.
-    pub tenant: String,
-    /// The container's number.
-    pub vmid: u32,
-    /// The container's bridge address, when the record has one.
-    pub ct_addr: Option<String>,
-    /// Whether the hop into the container is open.
-    pub hop_on: bool,
-}
 
 /// A tenant's roster as the host found it.
 pub enum RosterRead {
@@ -203,9 +191,10 @@ pub fn sweep(host: &mut dyn SweepHost, held: &Held, now: &str, dry: bool) -> u8 
             .map(|c| c.iter().map(String::as_str).collect());
         let now_site = SiteNow {
             code,
-            ct: site.as_ref().and_then(|s| s.ct_addr.as_deref()),
-            // an orphan has no record to say: its hop is closed all the same (r1 §3.4)
-            hop_on: site.as_ref().is_none_or(|s| s.hop_on),
+            ct: site.as_ref().map(|s| s.ct_addr.as_str()),
+            // an orphan has no record, so no container and no firewall file to close: only its
+            // jump file is emptied and its sessions on the host cut
+            hop_on: site.as_ref().is_some_and(|s| s.hop_on),
             jump_actual: &jump_refs,
             ct_actual: ct_refs.as_deref(),
         };
@@ -285,6 +274,123 @@ fn carry_out(
         rc = worse(rc, 4);
     }
     rc
+}
+
+/// [`SweepHost`] on the host every `site ssh-key` command shares ([`SshHost`], 18992's
+/// trait; [`crate::sshkeyhost::RealHost`] on the machine). The host's site codes, read once,
+/// are what each roster is checked against (`roster check`'s rule).
+pub struct Bridge<'a> {
+    pub host: &'a mut dyn SshHost,
+    pub codes: Result<Vec<String>, String>,
+    pub print: &'a mut dyn FnMut(&str),
+}
+
+impl SweepHost for Bridge<'_> {
+    fn dropin(&mut self) -> Result<Option<String>, ()> {
+        self.host.jump_dropin().map_err(|_| ())
+    }
+    fn sshd_new_enough(&mut self) -> Option<bool> {
+        self.host
+            .sshd_v_host()
+            .ok()
+            .map(|v| aib_cloud::sshkey::sshd_version_ok(&v))
+    }
+    fn accounts(&mut self) -> Result<Vec<String>, ()> {
+        self.host.jump_accounts().map_err(|_| ())
+    }
+    fn site(&mut self, code: &str) -> Result<Option<SiteSsh>, ()> {
+        self.host.site_ssh(code).map_err(|_| ())
+    }
+    fn roster(&mut self, tenant: &str) -> RosterRead {
+        let Ok(codes) = &self.codes else {
+            return RosterRead::Unreadable("roster_unread");
+        };
+        let codes: Vec<&str> = codes.iter().map(String::as_str).collect();
+        match self.host.roster_text(tenant) {
+            Ok(Some(text)) => match aib_cloud::roster::parse(&text, &codes) {
+                Ok(r) => RosterRead::Read(r),
+                Err(_) => RosterRead::Unreadable("roster_refused"),
+            },
+            Ok(None) => RosterRead::Unreadable("roster_missing"),
+            Err(_) => RosterRead::Unreadable("roster_unread"),
+        }
+    }
+    fn jump_lines(&mut self, code: &str) -> Result<Vec<String>, ()> {
+        match self.host.read_jump_keys(code).map_err(|_| ())? {
+            Before::Absent => Ok(Vec::new()),
+            Before::Was(b) => {
+                let t = String::from_utf8(b).map_err(|_| ())?;
+                Ok(t.lines().map(str::to_owned).collect())
+            }
+        }
+    }
+    fn ct_lines(&mut self, site: &SiteSsh, code: &str) -> Option<Vec<String>> {
+        self.host.read_ct_keys(site.vmid, code).ok().flatten()
+    }
+    fn write_jump(&mut self, held: &Held, code: &str, text: &str) -> Result<(), WriteBad> {
+        self.host.write_jump_keys(held, code, text).map(|_| ())
+    }
+    fn write_ct(
+        &mut self,
+        held: &Held,
+        site: &SiteSsh,
+        code: &str,
+        text: &str,
+    ) -> Result<(), WriteBad> {
+        self.host.write_ct_keys(held, site.vmid, code, text)
+    }
+    fn hop_off(&mut self, held: &Held, code: &str) -> Result<(), ()> {
+        self.host.hop_off(held, code).map_err(|_| ())
+    }
+    fn disconnect(&mut self, code: &str, site: Option<&SiteSsh>) -> Result<(), ()> {
+        // an orphan has no container: 0 is no container ([`crate::sshkeyhost`])
+        self.host
+            .disconnect(code, site.map_or(0, |s| s.vmid))
+            .map_err(|_| ())
+    }
+    fn fingerprint(&mut self, blob: &[u8]) -> String {
+        crate::gate::fingerprint(blob)
+    }
+    fn log(&mut self, line: &str) {
+        self.host.log(line);
+    }
+    fn out(&mut self, line: &str) {
+        (self.print)(line);
+    }
+}
+
+/// `site ssh-key sweep [--dry-run | --print-units]` on this host: the host lock held for the
+/// whole run (busy: exit 2, nothing read or written).
+pub fn run(args: &[String]) -> Result<u8, String> {
+    let ask = parse(args)?;
+    if ask == Ask::PrintUnits {
+        print!("{}", units_text());
+        return Ok(0);
+    }
+    use crate::opstore as o;
+    let paths = o::LockPaths::host()?;
+    let secs = crate::probe::unix_now();
+    let op = o::op_id(secs, o::random4()?);
+    let now = aib_cloud::fresh::utc_stamp(secs);
+    let mut real = crate::sshkeyhost::RealHost::host();
+    let codes = crate::rostercmd::site_codes(crate::rostercmd::RECORDS);
+    let mut print = |l: &str| println!("{l}");
+    let held = o::with_held(&paths, &op, std::process::id(), |held| {
+        let mut b = Bridge {
+            host: &mut real,
+            codes,
+            print: &mut print,
+        };
+        Ok(sweep(&mut b, held, &now, ask == Ask::DryRun))
+    });
+    match held {
+        Ok(rc) => Ok(rc),
+        Err(e) => {
+            real.log(&line(&now, "*", "-", "-", "refused:host_busy"));
+            eprintln!("aib-cloud-host: site ssh-key sweep: {e}");
+            Ok(2)
+        }
+    }
 }
 
 /// What `site ssh-key sweep` was asked for.
@@ -454,7 +560,7 @@ mod tests {
         SiteSsh {
             tenant: "t-aaa".into(),
             vmid: 112,
-            ct_addr: Some(CT.into()),
+            ct_addr: CT.into(),
             hop_on: true,
         }
     }
@@ -530,7 +636,6 @@ mod tests {
                 "write_ct site3",
                 "disconnect site3",
                 "write_jump gone9",
-                "hop_off gone9",
                 "disconnect gone9",
             ]
         );
@@ -606,7 +711,7 @@ mod tests {
             f.outs,
             [
                 "PLAN site=site3 jump=write:1 ct=write:1 hop_off=false disconnect=true skip=- ct_legacy=0 ct_unread=false rc=0",
-                "PLAN site=gone9 jump=write:0 ct=keep hop_off=true disconnect=true skip=- ct_legacy=0 ct_unread=true rc=0",
+                "PLAN site=gone9 jump=write:0 ct=keep hop_off=false disconnect=true skip=- ct_legacy=0 ct_unread=true rc=0",
             ]
         );
         assert!(has(&f.logs, "action=sweep_summary site=site3"));

@@ -247,10 +247,11 @@ fn write_firewall(path: &Path, text: &str) -> Result<(), &'static str> {
     }
 }
 
-/// The container's key file read by its own shell: `RC=absent`, or the file's first bytes
-/// and a last line `RC=<head's exit>`.
+/// The container's key file read by its own shell: `RC=absent`, `RC=not_a_file` (a link, a
+/// folder: never followed), or the file's first bytes and a last line `RC=<head's exit>`.
 const CT_READ: &str = r#"f="/etc/ssh/authorized_keys/$1"
 if [ ! -e "$f" ] && [ ! -L "$f" ]; then printf 'RC=absent\n'; exit 0; fi
+if [ -L "$f" ] || [ ! -f "$f" ]; then printf 'RC=not_a_file\n'; exit 0; fi
 head -c 262145 -- "$f"; r=$?
 printf '\nRC=%s\n' "$r""#;
 
@@ -683,6 +684,9 @@ impl<E: Exec> SshHost for RealHost<E> {
         if out == b"RC=absent\n" {
             return Ok(Some(Vec::new()));
         }
+        if out == b"RC=not_a_file\n" {
+            return Err("key_file_is_link".to_owned());
+        }
         let body = out.strip_suffix(b"\nRC=0\n").ok_or("ct_keys_unread")?;
         if body.len() > CT_KEYS_MAX {
             return Err("key_file_too_big".to_owned());
@@ -754,7 +758,8 @@ impl<E: Exec> SshHost for RealHost<E> {
                 return Err("disconnect_failed".to_owned());
             }
         }
-        if !self.ct_running(vmid)? {
+        // 0: no container (an orphan jump account, the sweep); Proxmox numbers start at 100
+        if vmid == 0 || !self.ct_running(vmid)? {
             return Ok(());
         }
         let out = self
@@ -976,6 +981,8 @@ mod tests {
             .then(&format!("{k}\n")) // cut short: no RC line
             .then("status: running\n")
             .then(&format!("{k}\n\nRC=1\n"))
+            .then("status: running\n")
+            .then("RC=not_a_file\n")
             .then("status: stopped\n");
         let h = host(&d, fake);
         assert_eq!(
@@ -985,6 +992,10 @@ mod tests {
         assert_eq!(h.read_ct_keys(112, "site3").unwrap(), Some(vec![]));
         assert!(h.read_ct_keys(112, "site3").is_err());
         assert!(h.read_ct_keys(112, "site3").is_err());
+        assert_eq!(
+            h.read_ct_keys(112, "site3").unwrap_err(),
+            "key_file_is_link"
+        );
         assert_eq!(h.read_ct_keys(112, "site3").unwrap(), None);
         let calls = h.exec.calls();
         assert_eq!(calls[0], "/usr/sbin/pct status 112");
