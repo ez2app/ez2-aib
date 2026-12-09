@@ -178,7 +178,7 @@ sc '    if !f.metadata().is_ok_and(|m| m.is_file()) {' \
 sc '        (aib_cloud::sshkeyplan::Ticket::Sign(_), None) => {' \
    '        (aib_cloud::sshkeyplan::Ticket::Sign(_), None) if false => { // knife' \
    the_key_is_read_in_time_from_a_regular_file_and_a_sheet_needs_the_internal_list
-# LW1 the key file is read under the host lock (red on key_read_under_the_lock)
+# LW1 the key file is not read before the host lock (red: the add is not done)
 sc '        Asked::Add { key_file, .. } => Some((at.read_key)(key_file)),' \
    '        Asked::Add { .. } => None, // knife' \
    the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one

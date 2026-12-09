@@ -1063,8 +1063,9 @@ pub fn cmd_in(asked: &Asked, host: &mut dyn SshHost, at: &Place) -> Said {
         Asked::Add { key_file, .. } => Some((at.read_key)(key_file)),
         Asked::Remove { .. } => None,
     };
-    let read_key = |p: &str| -> Result<String, &'static str> {
-        key_read.clone().unwrap_or_else(|| (at.read_key)(p))
+    // only what was read above: nothing is read once the lock is held (afb95 #1016 N1)
+    let read_key = |_: &str| -> Result<String, &'static str> {
+        key_read.clone().unwrap_or(Err("key_file_unread"))
     };
     let request = |tenant: &str, id: &str| -> Option<serde_json::Value> {
         if !aib_cloud::site::valid_code(tenant) || aib_cloud::sshkeyplan::Ticket::parse(id).is_err()
