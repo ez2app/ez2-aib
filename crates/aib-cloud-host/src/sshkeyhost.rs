@@ -76,7 +76,7 @@ pub struct SysExec;
 impl Exec for SysExec {
     fn run(&self, argv: &[&str], input: &[u8], cap: usize, secs: u64) -> Result<Vec<u8>, String> {
         let (program, args) = argv.split_first().ok_or("no program")?;
-        let mut cmd = std::process::Command::new(program);
+        let mut cmd = crate::dns_check::host_command(program);
         cmd.args(args)
             .env_clear()
             .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")

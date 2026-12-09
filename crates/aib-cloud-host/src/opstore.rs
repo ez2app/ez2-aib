@@ -782,6 +782,27 @@ impl Held<'_> {
     }
 }
 
+/// The [`Held`] of an operation that took the host lock by [`acquire`] itself and holds it
+/// now (site archive, the owner's removal, `site remove --apply`; P2b-2 `drop_site`): the
+/// lock file must name `op` and `pid`, and that holder must be alive. Refused otherwise; the
+/// lock is never taken or changed here.
+pub fn held_by<'a>(p: &'a LockPaths, op: &'a str, pid: u32) -> Result<Held<'a>, String> {
+    let text = fs::read_to_string(&p.lock).map_err(|e| format!("{}: {e}", p.lock.display()))?;
+    let h = holder_from_text(&text).ok_or("the host lock names no holder")?;
+    if h.op != op || h.pid != pid {
+        return Err(format!(
+            "the host lock is held by {} (pid {}), not by {op} (pid {pid})",
+            h.op, h.pid
+        ));
+    }
+    if holder_liveness(p, &h) != Liveness::Alive {
+        return Err(format!(
+            "{op} (pid {pid}) is not alive holding the host lock"
+        ));
+    }
+    Ok(Held { paths: p, op, pid })
+}
+
 /// [`under_lock`], handing `f` the [`Held`] it needs to call what may only run under the
 /// lock. Same rules: refused at once without running `f` when another operation holds the
 /// lock or was cut off holding it; the lock is given back however `f` ends.

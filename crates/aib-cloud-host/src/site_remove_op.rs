@@ -49,6 +49,9 @@ pub trait RemoveOpHost {
     /// The firewall file, the export list's line, the record moved to the removed records,
     /// the archived marker and archive record and the site's admin files put aside.
     fn records_off(&mut self, row: &Ct, removed: &Value) -> Result<(), String>;
+    /// The site's ssh keys taken away under the lock this holds ([`crate::sshkeycmd::drop_site`],
+    /// P2a-0 r3 §H; done again after an archive: it finds nothing left to take).
+    fn drop_ssh(&mut self, site: &str) -> Result<(), crate::sshkeycmd::DropBad>;
 }
 
 /// Whether a backup schedule line that names guests (`vmid …` in jobs.cfg, a `vzdump <ids>`
@@ -155,6 +158,15 @@ fn remove_locked(
         }
         _ => return Done::Failed("licences_unknown"),
     };
+    // 2b. the site's ssh keys while the container is still there (P2a-0 r1 §4, r3 §H): rolled
+    // back is as it was; stuck is for a person
+    if let Err(bad) = host.drop_ssh(&row.site) {
+        eprintln!("remove {}: ssh keys: {}", row.site, bad.word());
+        return match bad {
+            crate::sshkeycmd::DropBad::RolledBack(_) => Done::Failed("unavailable"),
+            crate::sshkeycmd::DropBad::Stuck(_) => Done::NeedsRecovery("remove_ssh"),
+        };
+    }
     // 3. DNS: from here on a stop leaves a part done, for a person
     if host.dns_off(&rec).is_err() {
         return Done::NeedsRecovery("remove_dns");
@@ -319,6 +331,10 @@ fn aside(from: &std::path::Path, stamp: &str, name: &str) -> Result<(), String> 
 }
 
 impl RemoveOpHost for HostRemoveOp {
+    fn drop_ssh(&mut self, site: &str) -> Result<(), crate::sshkeycmd::DropBad> {
+        use crate::site_archive::ArchiveHost;
+        self.archive.drop_ssh(site)
+    }
     fn lock(&mut self) -> Result<(), &'static str> {
         use crate::site_archive::ArchiveHost;
         self.stamp = crate::opstore::op_id(crate::probe::unix_now(), [0; 4])
@@ -534,6 +550,7 @@ mod tests {
         destroyed: bool,
         unlist_ok: bool,
         named: bool,
+        drop: Option<crate::sshkeycmd::DropBad>,
     }
 
     impl Default for Fake {
@@ -553,6 +570,7 @@ mod tests {
                 destroyed: false,
                 unlist_ok: true,
                 named: false,
+                drop: None,
             }
         }
     }
@@ -588,6 +606,10 @@ mod tests {
             } else {
                 Err("x".into())
             }
+        }
+        fn drop_ssh(&mut self, site: &str) -> Result<(), crate::sshkeycmd::DropBad> {
+            self.calls.push(format!("drop_ssh {site}"));
+            self.drop.clone().map_or(Ok(()), Err)
         }
         fn dns_off(&mut self, _: &Value) -> Result<(), String> {
             self.calls.push("dns_off".into());
@@ -653,6 +675,32 @@ mod tests {
     }
 
     #[test]
+    fn the_ssh_keys_go_before_dns_and_a_stop_there_leaves_the_container() {
+        for (bad, want) in [
+            (
+                crate::sshkeycmd::DropBad::RolledBack("hop_failed"),
+                Done::Failed("unavailable"),
+            ),
+            (
+                crate::sshkeycmd::DropBad::Stuck("disconnect_failed"),
+                Done::NeedsRecovery("remove_ssh"),
+            ),
+        ] {
+            let mut f = Fake {
+                drop: Some(bad),
+                ..Fake::default()
+            };
+            assert_eq!(go(&mut f), want, "reason: remove_drop_stops");
+            assert!(
+                !f.calls.iter().any(|c| c == "dns_off" || c == "destroy"),
+                "reason: remove_drop_before_dns {:?}",
+                f.calls
+            );
+            assert_eq!(f.calls.last().map(String::as_str), Some("unlock"));
+        }
+    }
+
+    #[test]
     fn an_archived_site_is_removed_in_the_sheets_order() {
         let mut f = Fake::default();
         let done = go(&mut f);
@@ -668,6 +716,7 @@ mod tests {
                 "seopress_word",
                 "seopress_give_back",
                 "seopress_word",
+                "drop_ssh s-aaaaaa",
                 "dns_off",
                 "destroy",
                 "unlist acmetrade abcdefgh",
