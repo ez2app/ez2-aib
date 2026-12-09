@@ -64,6 +64,9 @@ pub enum SshKeyBad {
     KeyOtherMember,
     /// The key was revoked: a revoked key never comes back.
     RevokedKey,
+    /// A renewal or another site would make the key end sooner while it also opens another
+    /// site: that site's files would keep the later end (afb95 L2 on bc543f24ed).
+    WouldShorten,
     /// `--expect-fp` was not given.
     ExpectFpMissing,
     /// `--expect-fp`, or the request's fingerprint, is not the key's.
@@ -105,6 +108,7 @@ impl SshKeyBad {
             SshKeyBad::RosterNotMigrated => "roster_not_migrated",
             SshKeyBad::KeyOtherMember => "key_other_member",
             SshKeyBad::RevokedKey => "revoked_key",
+            SshKeyBad::WouldShorten => "would_shorten",
             SshKeyBad::ExpectFpMissing => "expect_fp_missing",
             SshKeyBad::ExpectFpMismatch => "expect_fp_mismatch",
             SshKeyBad::TicketShape => "ticket_shape",
@@ -424,6 +428,16 @@ pub fn plan_add(
         Some((_, _, KeyUse::Entry, ..)) => return Err(SshKeyBad::KeyOtherMember),
         Some((_, _, _, true, _)) => return Err(SshKeyBad::RevokedKey),
         Some((_, j, _, false, here)) => {
+            // the end is the key's, at every site it opens: only this site's files are
+            // rewritten, so an end sooner than now written is refused while it opens another
+            let was = read.members.get(mi).and_then(|m| m.keys.get(j));
+            let elsewhere = was.is_some_and(|k| k.sites.iter().any(|s| s != ask.code));
+            let sooner = was
+                .and_then(|k| k.expires.as_deref())
+                .is_some_and(|e| end.as_str() < e);
+            if elsewhere && sooner {
+                return Err(SshKeyBad::WouldShorten);
+            }
             let key = out
                 .get_mut("members")
                 .and_then(|m| m.get_mut(mi))
@@ -742,6 +756,33 @@ mod tests {
         assert_eq!(
             two["members"][0]["keys"][1]["sites"],
             json!(["site1", "site2"])
+        );
+        // afb95 L2: sooner is refused while the key opens another site, at either site
+        let mut sooner = ask(&k, "o1", Ticket::Sign(SHEET));
+        sooner.until = Some("202612200000Z");
+        assert_eq!(
+            plan_add(&two, Some("t1"), &["t1"], &sooner).map(|x| x.1),
+            Err(SshKeyBad::WouldShorten)
+        );
+        sooner.code = "site2";
+        assert_eq!(
+            plan_add(&two, Some("t1"), &["t1"], &sooner).map(|x| x.1),
+            Err(SshKeyBad::WouldShorten)
+        );
+        // at its only site, sooner is a renewal (that site's files are rewritten); later is
+        // taken at every site
+        sooner.code = "site1";
+        let (short, kind, _) = plan_add(&again, Some("t1"), &["t1"], &sooner).unwrap();
+        assert_eq!(kind, AddKind::Renew);
+        assert_eq!(
+            short["members"][0]["keys"][1]["expires"],
+            json!("2026-12-20T00:00:00Z")
+        );
+        let mut far = ask(&k, "o1", Ticket::Sign(SHEET));
+        far.until = Some("202702010000Z");
+        assert_eq!(
+            plan_add(&two, Some("t1"), &["t1"], &far).map(|x| x.1),
+            Ok(AddKind::Renew)
         );
     }
 

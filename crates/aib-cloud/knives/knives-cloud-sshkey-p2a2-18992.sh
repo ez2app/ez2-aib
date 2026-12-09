@@ -143,3 +143,11 @@ pl '                    k.revoked,' \
 pl '                sites.push(Value::String(String::from(ask.code)));' \
    '                let _ = (&sites, ask.code); // knife' \
    an_add_writes_one_key_for_one_site_until_its_end
+# SA12 an earlier end is taken while the key opens another site (aeb5c L1 on 53e8aeca1d)
+pl '            if elsewhere && sooner {' \
+   '            if elsewhere && sooner && false { // knife' \
+   an_add_writes_one_key_for_one_site_until_its_end
+# SA13 a later end is refused and an earlier one taken
+pl '                .is_some_and(|e| end.as_str() < e);' \
+   '                .is_some_and(|e| end.as_str() > e); // knife' \
+   an_add_writes_one_key_for_one_site_until_its_end
