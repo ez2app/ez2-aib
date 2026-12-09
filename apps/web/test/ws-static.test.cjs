@@ -1301,6 +1301,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(b.style.v['--ntcap'] === '872px', 'reason: nt_cap_without_cover ' + b.style.v['--ntcap']);
     avoid = [R(1078, 240, 320, 200)]; ok(X.ntPlace(b) === true && b.style.right === '18px' && b.style.v['--ntcap'] === '432px', 'reason: nt_cap_not_under_cover ' + b.style.v['--ntcap'] + ' ' + b.style.right);
     avoid = []; X.ntPlace(b);
+    // 9ad07 #973 L1:寬版量過的上限,縮成 ≤700 的窄版(上方)時要拿掉,不然卡被舊的上限限住
+    b.style.removeProperty = function (k) { delete this.v[k]; }; b.style.v['--ntcap'] = '120px'; c.document.documentElement = { clientWidth: 680, clientHeight: 900 };
+    X.ntPlace(b); ok(!('--ntcap' in b.style.v), 'reason: nt_cap_kept_when_narrow ' + b.style.v['--ntcap']);
+    c.document.documentElement = { clientWidth: 1440, clientHeight: 900 }; X.ntPlace(b);
     avoid = [R(1078, 240, 320, 600)]; ok(X.ntPlace(b) === true && b.style.right === '386px', 'reason: nt_covers_decision_column ' + b.style.right);
     ok(['.rcol .ec.l1', '.rcol .dqbox', '.askbar button', '[data-send]'].every((q) => c.q.includes(q)), 'reason: nt_avoid_list ' + c.q);
     avoid.push(R(700, 760, 140, 40)); ok(X.ntPlace(b) === false, 'reason: nt_not_yielding_when_both_sides_cover');
