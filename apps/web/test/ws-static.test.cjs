@@ -550,6 +550,8 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(po.calls.join() === 'screen_capture,screen_permission_open' && po.CT.perm === false && /把 aib-capture 打勾,再按一次 📸/.test(po.CT.note), 'reason: permopen_not_opened ' + po.calls + ' ' + po.CT.note);
     const pa = await run(() => ({ result: 'settings_opened', allowed: true })); await pa.perm();
     ok(/^已打開「螢幕錄製」設定:aib-capture 已經可以錄製螢幕;要關掉,在那一頁取消 aib-capture 的勾即可$/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note); // H:已允許時也開那一頁 ⇒ 字說頁開了、在那裡取消(aeb5c L1)
+    // afb95 REVIEW-PR993 L2:📸 上方的提示也指名要允許的是 aib-capture(不是 AIB / aibd)
+    ok(ws.includes("'Mac 第一次要在系統設定的「螢幕錄製」允許 ' + scrApp().name + '(你自己按)'"), 'reason: shot_hint_names_capture');
     // 5b560 12-09 r9 第二版(afb95):按過設定鈕、再按 📸 還是不准 ⇒ 用換版單重裝 AIB;頁面不教 − 移除 / + 加回路徑 / ⌘⇧G(那等於教人把權限給同帳號換過的假程式);沒按過只說按設定鈕
     const pr = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : { throwCode: 'screen_permission_needed' })); await pr.perm(); await pr.go();
     ok(/如果清單裡 aib-capture 已經打勾還是不行,請用換版單重裝 AIB$/.test(pr.CT.note) && pr.CT.perm === true && !/重裝/.test(perm.CT.note) && /按 📸 旁邊的「打開螢幕錄製設定」,系統會跳出詢問/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
