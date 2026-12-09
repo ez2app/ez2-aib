@@ -6944,7 +6944,9 @@ const shortcutChecks = (async () => {
   ok(!ws.includes('<em class="ppn" title=') && !ws.includes('<span class="ppi off" title='), 'reason: pp_native_title_back');
   ok(ws.includes("document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ppHover(null); });"), 'reason: pp_leave_window_not_wired');
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
-  ok(css.includes('.pp .ppw{flex:none;width:30px}') && css.includes('.pp .ppi.hov,.pp .ppi:focus-within{z-index:6;width:max-content;') && css.includes('.pp .ppi{position:relative;'), 'reason: pp_capsule_pushes_row');
+  // 9ad07 REVIEW-pr980 L1:膠囊不准長在那一列(推擠右邊的圈,或蓋住它們讓下一席打不開);圈固定 30px,名字與鈕浮在圈的正下方
+  ok(css.includes('.pp .ppw{flex:none;width:30px}') && css.includes('.pp .ppi{position:relative;display:inline-grid;grid-template-columns:24px;') && css.includes('.pp .ppi.hov,.pp .ppi:focus-within{width:30px;height:30px;box-sizing:border-box}') && !/\.pp \.ppi\.hov[^{]*\{[^}]*(max-content|1fr)/.test(css), 'reason: pp_capsule_pushes_row');
+  ok(css.includes('.pp .ppi .ppx{position:absolute;top:calc(100% + 6px);left:-2px;z-index:6;') && css.includes('.pp .ppi .ppx::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}') && css.includes('.pp .ppi.hov .ppx,.pp .ppi:focus-within .ppx{opacity:1;visibility:visible;transform:none;pointer-events:auto;'), 'reason: pp_capsule_covers_row');
   ok(!/\.ppi:hover/.test(css) && css.includes('.pp .ppi:not(.hov):not(:focus-within){width:30px;'), 'reason: pp_css_hover_back');
   ok(css.includes('.pp .ppi .lg .tip{display:none}'), 'reason: pp_tip_under_capsule');
 }

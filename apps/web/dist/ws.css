@@ -1139,12 +1139,13 @@ label.rvr{cursor:pointer}
 .pp{align-items:flex-start}
 .pp .addb{align-self:flex-start}
 .pp .ppw{display:inline-flex;flex-direction:column;align-items:flex-start;gap:4px}
-.pp .ppi{position:relative;display:inline-grid;grid-template-columns:24px 0fr;align-items:center;padding:2px;border:1px solid var(--line2);border-radius:999px;background:var(--panel2);transition:grid-template-columns .18s cubic-bezier(.22,1,.36,1),padding .18s cubic-bezier(.22,1,.36,1),border-color .18s ease,box-shadow .18s ease}
-.pp .ppi .ppx{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden;white-space:nowrap;opacity:0;padding-left:0;transition:opacity .18s ease,padding-left .18s cubic-bezier(.22,1,.36,1)}
+.pp .ppi{position:relative;display:inline-grid;grid-template-columns:24px;align-items:center;padding:2px;border:1px solid var(--line2);border-radius:999px;background:var(--panel2);transition:border-color .18s ease,box-shadow .18s ease}
+.pp .ppi .ppx{position:absolute;top:calc(100% + 6px);left:-2px;z-index:6;display:inline-flex;align-items:center;gap:5px;width:max-content;white-space:nowrap;padding:4px 10px 4px 9px;background:var(--panel2);border:1px solid var(--gold2);border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.35);opacity:0;visibility:hidden;transform:translateY(-4px);pointer-events:none;transition:opacity .18s ease,transform .18s cubic-bezier(.22,1,.36,1),visibility 0s linear .18s}
+.pp .ppi .ppx::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
 .pp .ppw{flex:none;width:30px}
 .pp .ppi .lg .tip{display:none}
-.pp .ppi.hov,.pp .ppi:focus-within{z-index:6;width:max-content;grid-template-columns:24px 1fr;padding:3px 9px 3px 4px;border-color:var(--gold2);box-shadow:0 2px 10px rgba(0,0,0,.35)}
-.pp .ppi.hov .ppx,.pp .ppi:focus-within .ppx{opacity:1;padding-left:6px}
+.pp .ppi.hov,.pp .ppi:focus-within{z-index:6;border-color:var(--gold2);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.pp .ppi.hov .ppx,.pp .ppi:focus-within .ppx{opacity:1;visibility:visible;transform:none;pointer-events:auto;transition:opacity .18s ease,transform .18s cubic-bezier(.22,1,.36,1),visibility 0s}
 .pp .ppi .lg.big{width:24px;height:24px}.pp .ppi .lg.big svg{width:14px;height:14px}
 .pp .seatctx{display:block;width:30px;min-width:0;height:4px;margin:0;border:0;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden;appearance:none;-webkit-appearance:none}
 .pp .seatctx::-webkit-progress-bar{background:rgba(255,255,255,.16);border-radius:999px}
@@ -2200,6 +2201,7 @@ label.rvr{cursor:pointer}
 .wkraw{margin:4px 0;font-size:12px;color:var(--dim)}.wkraws{cursor:pointer;min-height:28px;display:flex;align-items:center}
 /* Andy 11-29 06:12「整個對話與設定的 AI logo 都跑掉了」(ebab8 MEASURE-logo-n61b):圖不靠 % 高度撐、一律框內全幅置中;頭像外環固定正方;外環裡不再多一圈內框線 */
 .pp .ppi:not(.hov):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}
+.pp .ppi.hov,.pp .ppi:focus-within{width:30px;height:30px;box-sizing:border-box}
 .pp .ppi .lg.bc,.pp .ppi .lg.bx,.pp .ppi .lg.bg,.pp .ppi .lg.bp,.pp .ppi .lg.bn{border-color:transparent}
 /* 左欄「主機」模組(Andy 11-29 07:28 / 07:38):一台一張卡、三步進度、說明收合、兩欄深色表單;只管左欄(.hsform.rail),新增夥伴視窗裡那張表不動 */
 .hsh0{display:flex;align-items:center;justify-content:space-between;gap:8px}
