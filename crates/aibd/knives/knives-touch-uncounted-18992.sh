@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# TU1–TU22 (18992 12-09; DECISION-touch-uncounted-andy-5b560-1209, Andy 11:07「依你建議」; afb95
+# TU1–TU24 (18992 12-09; DECISION-touch-uncounted-andy-5b560-1209, Andy 11:07「依你建議」; afb95
 # NOTE-touch-uncounted-S1S4 r1): relogin, a skill off, performance and a seat started again raise
 # their window without counting against the shared 3 in 10 minutes / 6 an hour; those and
 # re-confirm together stop at 6 in 10 minutes / 12 an hour; one window at a time and the cool-down
@@ -31,6 +31,9 @@ ro() { python3 -I scripts/knife.py crates/aibd/src/repos.rs "$1" "$2" \
 pw() { python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs "$1" "$2" \
   --expect-fail repos::tests::a_dgrs_open_and_restart_say_what_they_are_and_do_not_pass_for_each_other \
   -- cargo test -p aibd --locked --lib repos::tests::a_dgrs_open_and_restart_say_what_they_are_and_do_not_pass_for_each_other; }
+mo() { python3 -I scripts/knife.py crates/aibd/src/repos.rs "$1" "$2" \
+  --expect-fail owner_ok::tests::a_model_change_yes_is_for_that_model_only \
+  -- cargo test -p aibd --locked --lib owner_ok::tests::a_model_change_yes_is_for_that_model_only; }
 pg() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
@@ -79,4 +82,9 @@ rp '        "model": model, "persona_uid": persona_uid,' '        "model": model
 rp '            &[provider, persona_uid, "完全權限的席", code.as_str(), shown],' '            &[provider, persona_uid, "完全權限的席", code.as_str(), shown.get(..0).unwrap_or("")],'
 # TU22 換模型 has no sentence of its own (reason: model_not_said)
 pw '                    Some("model") => format!(' '                    Some("model_") => format!('
+# TU23 the gate binds 換模型 to the seat's own model, not the one asked for (reason: model_bound_own)
+rp '        GateAct::Model => asked,' '        GateAct::Model => own.or(asked),'
+# TU24 the model in neither the params nor the window: a yes for model-y passes for model-x
+# (reason: model_y_yes_for_model_x; afb95 REVIEW-touch-uncounted-L1 N2)
+mo '    let (word, shown) = match act {' '    let model = model.map(|_| "m"); let (word, shown) = match act {'
 echo "knives-touch-uncounted: 全咬"

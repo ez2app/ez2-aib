@@ -364,6 +364,19 @@ pub fn restart_ask(
     }
 }
 
+/// The model a dgrs restart's ticket binds (afb95 REVIEW-touch-uncounted-L1 N2, as
+/// host_reopen_ask): 換模型 the model asked for, 重開 / 清對話 the seat's own.
+pub fn bound_model<'a>(
+    act: GateAct,
+    asked: Option<&'a str>,
+    own: Option<&'a str>,
+) -> Option<&'a str> {
+    match act {
+        GateAct::Model => asked,
+        GateAct::Restart | GateAct::Clear => own,
+    }
+}
+
 /// A11 (f163c L1): a seat record read as the gate needs it: there, not there, or not read.
 fn known_or_stop<T, E, J>(read: Result<Result<Option<T>, E>, J>) -> Result<Option<T>, ()> {
     match read {
@@ -452,11 +465,7 @@ pub async fn dgrs_restart_gate(
             None => return Some(host_rows_refused()),
         }
     } else {
-        // 換模型 binds the model asked for, 重開 / 清對話 the seat's own (as host_reopen_ask)
-        let model = match act {
-            GateAct::Restart | GateAct::Clear => meta.model.as_deref(),
-            GateAct::Model => model,
-        };
+        let model = bound_model(act, model, meta.model.as_deref());
         restart_ask(
             (seat_id, act),
             &meta.provider,
@@ -1018,6 +1027,23 @@ mod tests {
         assert_ne!(r.params, m.params, "reason: restart_ticket_is_model");
         assert_ne!(r.params, c.params, "reason: restart_ticket_is_clear");
         assert_ne!(m.params, m_other.params, "reason: model_not_bound");
+        // the gate binds 換模型 to the model asked for, 重開 / 清對話 to the seat's own
+        let (asked, own) = (Some("claude-sonnet-5-5"), Some("claude-opus-5-5"));
+        assert_eq!(
+            bound_model(GateAct::Model, asked, own),
+            asked,
+            "reason: model_bound_own"
+        );
+        assert_eq!(
+            bound_model(GateAct::Restart, asked, own),
+            own,
+            "reason: restart_bound_asked"
+        );
+        assert_eq!(
+            bound_model(GateAct::Clear, asked, own),
+            own,
+            "reason: clear_bound_asked"
+        );
         assert_eq!(
             crate::owner_ok::plain_words(m.operation, &m.params).as_deref(),
             Some("把完全權限的席 @ab12c(claude)換成模型 claude-sonnet-5-5 再重開"),
