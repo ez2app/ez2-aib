@@ -344,7 +344,10 @@ mod tests {
                 "organizationName": "Example Org"}),
         );
         let w = claude_who(&p, AT);
-        assert_eq!(w["email_masked"], "pa***@example.com");
+        assert_eq!(
+            w["email_masked"], "pa***@example.com",
+            "reason: claude_leaked"
+        );
         assert_eq!(w["plan"], "claude_max", "reason: plan_not_read");
         assert_eq!(w["tier"], "default_claude_max_20x", "reason: tier_not_read");
         assert_eq!(w["observed_at"], AT);
