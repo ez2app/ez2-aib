@@ -426,9 +426,7 @@ pub fn press(
     if !here {
         return Err("not_supported");
     }
-    if let Err(why) = allowed {
-        return Err(why);
-    }
+    allowed?; // not allowed: no crosshair
     let busy = gate.admit(Instant::now())?;
     let got = run();
     drop(busy);

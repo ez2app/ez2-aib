@@ -512,18 +512,25 @@ mod imp {
 
     type CFRef = *const std::ffi::c_void;
 
+    /// `CFDictionaryKeyCallBacks` / `CFDictionaryValueCallBacks`, only pointed at (declared as
+    /// thermal_macos and presence_macos do, so the extern declarations agree).
+    #[repr(C)]
+    struct CallBacks {
+        _p: [u8; 0],
+    }
+
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
-        static kCFTypeDictionaryKeyCallBacks: u8;
-        static kCFTypeDictionaryValueCallBacks: u8;
+        static kCFTypeDictionaryKeyCallBacks: CallBacks;
+        static kCFTypeDictionaryValueCallBacks: CallBacks;
         fn CFNumberCreate(alloc: CFRef, kind: isize, value: *const std::ffi::c_void) -> CFRef;
         fn CFDictionaryCreate(
             alloc: CFRef,
             keys: *const CFRef,
             values: *const CFRef,
             n: isize,
-            key_cb: *const u8,
-            value_cb: *const u8,
+            key_cb: *const CallBacks,
+            value_cb: *const CallBacks,
         ) -> CFRef;
         fn CFDictionaryGetValue(d: CFRef, key: CFRef) -> CFRef;
         fn CFGetTypeID(x: CFRef) -> usize;
