@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # HM1–HM10 (3e53b 11-23; DESIGN-hostmode-3e53b-1123 r3 §2–§5 H6 / H7 / W1 / W2, 8b09a REVIEW-hostnet-pre
 # r2 passed): which addresses aibd connects to for a seat, and the one pinned ssh command.
 set -eu

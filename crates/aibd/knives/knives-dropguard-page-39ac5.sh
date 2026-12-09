@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 全頁拖檔防護(39ac5 12-07;aeb5c REVIEW-b42-page-9ae0a4e0dc N、REVIEW-dropguard-41798958e6 N1–N3,9ad07 派):
 # 共用的 dropguard.js 每一頁都載;拖的是檔案就擋住瀏覽器預設(不會打開那個檔、離開 AIB 頁);只有能放的地方顯示可放,
 # 其他地方顯示不可放並跳一行原因;工作區頁的原因由 ws.js dropWhy 給(文字檔講實際原因)。

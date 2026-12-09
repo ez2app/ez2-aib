@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # OG1–OG3 (6770f; ebab8 11-28 10:27, Andy's preview n=46 409 after the fingerprint): an OAuth
 # account whose login cannot start here (a preview: login_in_parent) is refused before the
 # card, the folder and the book; /version says so first. Each, broken, turns its own test red

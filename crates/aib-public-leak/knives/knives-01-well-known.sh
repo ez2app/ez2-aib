@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # aib-public-leak: fixed well-known public addresses allowed one by one (c2f0b 11-25, ebab8 #891).
 # aibd.yml runs every crates/*/knives/*.sh in name order; aib-xtask knife-anchors reads them.
 # Run from the repo root. Each knife, put in, must turn its own test red.

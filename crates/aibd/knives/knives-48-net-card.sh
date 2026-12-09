@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # NC1–NC5 (3e53b 11-23; DESIGN-sandboxnet r8 §4 §15.6, A6c first slice): the card's four longer
 # yeses need the owner, a failed verification refuses, only 一直允許 writes the list, the list is
 # exact ip:port, and taking one back closes that seat's tunnels to it.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # A13 (DESIGN-a13-model-list-08de5-1123 r1, f163c REVIEW-a13 r1): the page's model list, each brand from its own source
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

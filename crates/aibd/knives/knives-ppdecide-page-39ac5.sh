@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 人格提案進「等你決定」(39ac5 12-07;9ad07 派,Andy 回了四次「同意」找不到核准鈕):有提案在等就在「等你決定」頂端出卡,
 # 一張一件、一顆「核准(按指紋)」;清單自己定時讀(推送接著時 tick 不跑)、收到 persona_propose.* 事件就重讀;點擊不限加夥伴視窗開著。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, pp_*) red.

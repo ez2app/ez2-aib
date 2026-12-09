@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # RC (08de5 12-03; 3e53b FINDING-repo-settings-changed-gitconfig, 3e53b / c2f0b L1, ebab8 18:57): the shared .git/config
 # hash is taken over git's own `config --file --no-includes --list -z`; it leaves out only branch merge / rebase, a branch
 # remote / pushRemote that is "." or a [remote] of the file, and aibd's own extensions.worktreeConfig; every other key

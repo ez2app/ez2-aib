@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # UL-P1–UL-P15 左上更新燈的頁面(aeb5c 12-08;DECISION-update-lights-5b560-1208 A / Q4,aibd #960 18992 的 light):
 # 綠 ✓ = 新的正式版、黃「預覽」= 新的預覽版;none / 不認得不亮;舊 aibd 沒 light ⇒ 綠;--upd-* 色、光圈跟燈色;卡全列正式 / 預覽。
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.

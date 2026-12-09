@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # S89-talk-1 knives TK-T1, TO1–TO3, SD1–SD2 (split from knives-09-seat-talk-mcp.sh so each stays <=900s).
 # Each rule, broken, turns its own test red. Run from the repo root.
 set -eo pipefail

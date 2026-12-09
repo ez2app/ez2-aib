@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=macos
+# aib-knives: os=macos   # the maker signature check is macOS only; on ubuntu its knife misses (run 48252237082)
 # PM1-PM2 L2 provider_maker (IFACE-provider-lifecycle-c2f0b-1126 §3.2 S; 3e53b N2 on the L1 interface): the production
 # fetch's signer is the maker check fixed inside (PM1), an unknown provider is refused (PM2). macOS only (90856
 # TRIAGE-890 #5, ebab8 17:08): on Linux AIB offers no download (provider_fetch::this_platform is None, so PM1's test

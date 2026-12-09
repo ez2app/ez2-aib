@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # AS-K (DESIGN-assistant-6770f-1123 r1 §1 §2 §4; f163c REVIEW-assistant r1): one assistant and only with a free slot, only its tools for it and never its tools for others, only listed acts and never dgrs / host seats, a kind field anywhere in a request is caught; the catalog drops routes, paths and addresses and marks data, suggestions are read strictly, an unknown uid is refused, and items become only listed requests. Each rule broken turns its test red.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

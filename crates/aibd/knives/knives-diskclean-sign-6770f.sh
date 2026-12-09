@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # KS1–KS9, KW1–KW2 (6770f; ebab8 11-28 10:37, the b196 way): the release-leftover scan asks a
 # build's signature once per content (a yes ten minutes, a no 30 seconds, no answer never; the
 # requirement is part of the question) and the running aibd's requirement once per content; the

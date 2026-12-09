@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # aib-wincheck knives WCK1–WCK16 (90856 PLAN-windows-onsite §3 A; c2f0b / f163c REVIEW-wincheck): the
 # Windows hands-on check's rules, each broken, turns its own test red.
 set -eo pipefail

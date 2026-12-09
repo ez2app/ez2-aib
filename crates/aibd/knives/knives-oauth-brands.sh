@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Grok / Copilot login from the page (08de5 11-25, ebab8 condition 5; stacked on ae921 685ec7261d): the login words as each CLI prints them, logged in judged by more than a file (grok: its own status words; copilot: a user named in its config, the token in the credential store), the page handed the address and the code only. Each rule broken turns its test red. Run from the repo root.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

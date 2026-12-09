@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # S6-K1–K7 (DESIGN-s6-handofflatest-08de5-1123 r1; f163c REVIEW-s6 r0/r1): handoff_latest picks a code's own names before the cap, lists plain non-secret files only, takes a five-hex code and a two-field body, and answers both kinds. Each rule broken turns its test red.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

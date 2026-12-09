@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # HO1–HO6 (6770f; Andy 11-28 08:3x「把上方的取消」; 3e53b PRE-READ-hud-off-3e53b-1128): with the countdown
 # beside the fingerprint window gone, every system window still says its code and until when, each ask still
 # raises its one window, and nothing of the countdown is back in aibd. HU4 / TH2–TH5 come over from the

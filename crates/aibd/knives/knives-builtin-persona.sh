@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Built-in persona (08de5 11-26; ebab8 12:12, FINDING-win-seatopen-owner-gates-ebab8-1126: a new Windows install has no 1.x cards.json, so every seat open was 503): a cards file that is not there lists the one built-in persona; any other read failure stays unreadable (503); the built-in persona is never written. Run from the repo root.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

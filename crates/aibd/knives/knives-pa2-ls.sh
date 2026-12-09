@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # pa2 L1–L4 (f163c REVIEW-pa2-postmerge L1; c2f0b REVIEW-pa2-postmerge L2 L3 L4): a take-back moves only aibd's own note of the row's seat; an open's window says who and which brand first (brand and uid before the name); a take-back's window names the template as it is now and says when it changed or is gone. Each rule broken turns its test red.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

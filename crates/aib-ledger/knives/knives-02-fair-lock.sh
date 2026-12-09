@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # aib-ledger lock queued with the system (08de5 11-25; main f181649bdf Windows job 139025856402, ebab8 q_f8177dde): a waiter is handed the lock when the holder lets go, and a wait given up keeps nothing. Each rule broken turns its test red. Run from the repo root.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

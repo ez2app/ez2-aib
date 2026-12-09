@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=macos
+# aib-knives: os=unix
 # N-web-oneline 3 knives DR1–DR4 (7b81e 11-19; 5d33a CHECK-docroot-5d33a-1119 條件 6): a document reaches the page only
 # when its name is a listed kind, one piece in the pending folder, not a symbolic link, and a RELAY- / RECEIPT- text
 # has its e-mail addresses masked. Each, broken, turns its own test red.

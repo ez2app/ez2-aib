@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 長文附件(39ac5 12-07,B42 NOTE-long-paste-9ad07-1207、001c4 DESIGN-b42-long-paste r0;Andy「多字變成文件檔?」):
 # 貼上超過 8 KB / 200 行、拖 .txt / .md / .html ⇒ 附件塊;送出經 text_put 存進那一席的 附件/,再跟附圖同一條 media 交給席;
 # 輸入框不再無聲截斷;沒有 text_put 整封擋下、說清楚;NUL 頁面先去掉。

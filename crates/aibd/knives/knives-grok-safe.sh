@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Grok safe seat (08de5 11-25, ebab8 q_cd554b24 conditions 1-3; TAKEOVER-brands-08de5-1125 §1): checked at the gate (flags, version, the user's own set-up), every turn through aibd's spawn with its stop reported, the prompt file new / private / removed. The turn shell is shared with copilot since 08de5 11-25 (crates/aibd/src/turn_wire.rs). Each rule broken turns its test red. Run from the repo root.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # AP-K (DESIGN-assistant-6770f-1123 r1 §2 §3; ebab8 11-23 08:00 slice 9c): a name in the purpose is close, nothing under the line is used, a higher score wins before a shorter name, a bound brain must exist, the seat names only an existing persona, never dgrs / host, a long purpose is refused, and a card with one refused item hands on nothing. Each rule broken turns its test red.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

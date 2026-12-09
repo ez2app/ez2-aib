@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # B3 slice 1「把主機交給一位夥伴管」slices 1-3 (c2f0b 11-28; IFACE-host-handoff-c2f0b-1128,
 # 3e53b PRE-READ-host-b2b4-3e53b-1128 Q3): managed_hosts table, the partner key made by the
 # system's ssh-keygen, managed_host_list / managed_host_candidates.

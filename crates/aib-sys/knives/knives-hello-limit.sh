@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # S10-3b-2 (PLAN-ap26-windows-first-c2f0b-1125 W-1b; 3e53b READ-winhello-wiring W2, READ-ap26-r2 L):
 # the Windows Hello window limit (one window at a time) and the hardware flag. Written for every
 # platform, so these bite on every receipt machine. Each knife, put in, must turn its own test red.

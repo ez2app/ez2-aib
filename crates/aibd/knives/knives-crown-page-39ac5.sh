@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 「你」的圓框改冠(39ac5 12-08;5b560 q_9a211f2c,樣稿 r16):國王 / 女王兩款,沒選 = 輪播;冠款存本機、在佈景頁選;滑過看名字(聯絡人自己那列,沒有就「你」四語)。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, crown_*) red.
 set -eu

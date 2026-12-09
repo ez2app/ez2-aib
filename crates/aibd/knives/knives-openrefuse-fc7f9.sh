@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 開席被拒三個碼的字與鈕(fc7f9 11-26;c2f0b IFACE-provider-lifecycle §5b、f163c REVIEW-l2 36937f30 N1):verify_failed / unmeasured 接 provider_install,path_linked 只說明,四語。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, rf_* block) red.
 set -eu

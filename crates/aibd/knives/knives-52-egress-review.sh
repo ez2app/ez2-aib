@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # EV1–EV20 (f163c REVIEW-egress-3e53b-f163c-pre-2cf69f1a L1–L6): request heads read one way only,
 # link-local never carded, Tailscale's resolver is this computer, the whole-machine ports of
 # Windows and VNC (L6: codex work is not offered off a Mac, nothing to change); and the knives L5 found missing (ssh's pinned

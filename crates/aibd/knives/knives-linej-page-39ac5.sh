@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 輸出一行只解析一次(39ac5 12-07,9ad07 急件 PERF-idle-cpu-39ac5-1207-r2):turnOf / outItems / workTools / runStream
 # 以前每輪把每席最多 4000 行從頭 JSON.parse,真席每席 4–12 MB ⇒ 分頁閒置一直燒。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, linej_*) red.

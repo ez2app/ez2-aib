@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=macos
+# aib-knives: os=macos   # the signer check is built on macOS only; on ubuntu its knives miss (run 48252237082)
 # MS4–MS6 Mac first run, the signer on macOS only (3e53b PLAN-mac-firstrun-c2f0b-1126 r2 乙 h3, r3): a seat opens a
 # listed program only when the real file it runs is signed by the matched entry's signer (real codesign: a renamed copy
 # of sh is refused); a Mac policy the page writes always names the signer. On Linux the check is not compiled in and

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 頁面本人確認字跟平台走(fc7f9 11-26;ebab8 13:3x 第三包、LIST-fingerword-fc7f9-1126 靜態 36 處)
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, fp_win_* / fpc / pw) red.
 set -eu

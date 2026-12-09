@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 收合鈕 .evfold 共用 inline SVG 折角箭頭 + 收合語意文字箭頭=0(ae921 11-28)
 set -eu
 umask 022

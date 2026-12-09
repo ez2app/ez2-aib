@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 合併「再試一次還原(N 項)」(fc7f9 11-26,ebab8 02:4x 定案;c2f0b 條件:每次新本人驗證、只在回應 retry > 0 且 can_undo 才出鈕;6770f 3e535ac478)。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, 6770f merge block) red.
 set -eu

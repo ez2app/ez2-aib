@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # FP1–FP30: footprint install, pure logic (DESIGN-fp-install-rust-3e53b-1124 r1 F1; f163c PREREAD r0):
 # only what is decided is hashed, nothing is written past a stop or in a read-only step, the
 # Cloudflare rule is added and never put over, found by its expression, every read-back judged.

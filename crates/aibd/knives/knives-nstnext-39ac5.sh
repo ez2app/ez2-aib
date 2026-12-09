@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 39ac5 浮動訊息貼輸入框 + 下一步自動送(Andy 12-08;5b560 派工、八點已定)
 # k broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -u

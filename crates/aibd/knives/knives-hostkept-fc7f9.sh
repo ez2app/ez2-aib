@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # fc7f9 管主機席的「回答只留在它自己的視窗」與 @all(ebab8 12-03 17:02,Andy 16:58 system:aibd 紅字):淡色系統提示寫哪一席、舊貼文不猜、@all 不叫醒管主機的夥伴
 # k broken turns the_page_is_checked_without_a_browser (ws-static) red.
 set -u

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # GC1–GC12, GO6, HD1–HD6 (6770f; ebab8 11-28 10:23; DECISION-guide-nonblocking-ebab8-1128 §三
 # Q4 / Q5, §七 4; 3e53b OPINION-guide L13 / GO6): a fact the guide reads (a seat open's outcome,
 # claude's login, claude's signature, the guide's own records) is journalled as guide.changed

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # PK1–PK12: the passphrase files and their one lock — the built-in page only reads the state, a record swapped while aibd runs is not taken, a missing tries file next to a record is locked, tries survive a restart, only the owner's own sentence is set from outside (DESIGN-persona-propose-osverify-c2f0b-1123 §11; f163c REVIEW-passphrase2 N1 N2, REVIEW-passphrase L2; ebab8 11-23 09:11 door test)
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

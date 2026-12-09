@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # AP26 W-7 頁面字(fc7f9 11-25,ebab8 派;c2f0b PAGE-WORDS-ap26-c2f0b-1125 r0 §2):aibd 回的碼 → 頁面那一句。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, AP26 block) red.
 set -eu

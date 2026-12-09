@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # HG1–HG16: how long an owner-approved "beyond this mode" ask stays open — the hold is in the window and the approval, the table is keyed by risk class (loopback / this machine never "until the seat ends"; back to aibd not offered), grants end on time, once is used once, and a seat's grants end when it starts again or ends (DESIGN-persona-propose-osverify-c2f0b-1123 r1 §2; f163c PREREAD r0 M2, L1)
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

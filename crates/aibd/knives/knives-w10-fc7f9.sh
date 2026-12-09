@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # W-10 開席設定引導卡(fc7f9 11-25,ebab8 派;c2f0b IFACE-w10-session-policy r3)。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, W-10 block) red.
 set -eu

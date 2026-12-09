@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # OP1–OP3: aibd ctl owner-check probe only reads what LocalAuthentication says — it never asks the owner, and its first reading keeps "no biometry" apart from "a fingerprint" and "not enrolled" (DESIGN-persona-propose-osverify-c2f0b-1123 r3 §8; f163c REVIEW r3 N1)
 # OP4–OP8 (S10-2b-1, DESIGN-s10-2b-nofinger-c2f0b-1125 r1 §4a §7a): the login-password pairing key only where no Touch ID is reported; a Touch ID Mac signs through the finger-only window; Touch ID not usable now is a refusal, never the password
 # OP9 (3e53b REVIEW-s102b L1): once aibd read a fingerprint, a later "no biometry" is "not usable now"

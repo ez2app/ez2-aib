@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # HL1–HL3 (3e53b 11-23; f163c REVIEW-touchhud M1, c2f0b 06:07): the system window's third line says how
 # long only from grants::hold_in, in grants' own words, and nothing for a hold the operation refuses.
 set -eu

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Mac 首次使用(fc7f9 11-26;c2f0b dc4e963b56 session-policy kind=unsigned + 20:01 定字):沒裝 / 不是官方簽章 ⇒ 有 provider_install 才給 AIB 自己裝;policy_exists 新字。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, sp_* / w10_* block) red.
 set -eu
