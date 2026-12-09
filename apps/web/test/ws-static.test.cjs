@@ -8711,9 +8711,9 @@ const shortcutChecks = (async () => {
   ok(box.X.pickTooSoon(el(at)) === true, 'reason: dq_pick_new_card_taken');
   now += 601; ok(box.X.pickTooSoon(el(at)) === false && box.X.pickTooSoon(el(null)) === false, 'reason: dq_pick_blocked_after_wait');
   const db = fnSrc('decideBox');
-  ok(db.includes("pat = pickAt(card || 'local:' + s.seat_id + ':' + (n && n.updated_at || ''))") && db.includes('data-pat="${pat}"') && db.includes('<div class="dsend">按一個鈕 = 把鈕上的字送給 @${esc(seatName(s))}</div>'), 'reason: dq_box_not_wired');
-  ok(ws.includes("    if (pk) return pickTooSoon(pk) ? undefined : answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);"), 'reason: dq_click_not_guarded');
-  ok(fnSrc('evBody').includes("data-pat=\"${pickAt(x.card || 'local:' + (x.seat || '') + ':' + (x.at || ''))}\""), 'reason: dq_event_pick_not_guarded');
+  ok(db.includes("pat = pickAt((card || 'local:' + s.seat_id + ':' + (n && n.updated_at || '')) + ':' + ntHash(String(q || '')));") && db.includes('data-pat="${pat}"') && db.includes('<div class="dsend">按一個鈕 = 把鈕上的字送給 @${esc(seatName(s))}</div>'), 'reason: dq_box_not_wired');
+  ok(ws.includes("    if (pk) { if (pickTooSoon(pk)) return say('題目剛換過,看清楚再按一次'); return answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick); }"), 'reason: dq_click_not_guarded');
+  ok(fnSrc('evBody').includes("data-pat=\"${pickAt((x.card || 'local:' + (x.seat || '') + ':' + (x.t || '')) + ':' + ntHash(String(x.text || '')))}\""), 'reason: dq_event_pick_not_guarded');
   ok(fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('.dcd .dsend{font-size:11px;color:var(--dim)}'), 'reason: dq_send_line_css');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

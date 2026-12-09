@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# DA1–DA8 (12-09): the 「等你決定」 card splits a seat's line into option buttons only when it is a question (ends in ?)
+# DA1–DA9 (12-09 / 12-10): the 「等你決定」 card splits a seat's line into option buttons only when it is a question (ends in ?)
 # or numbered (1. 2.); a status line cut by 「 / 」 is not a set of options. A card that just changed takes no option click
 # for 1 s, and a line under the buttons says which seat the button's words go to. A seat window, which has the
 # 「待決 N」 button, draws no decide cards above the input (the button floats them); other pages keep the stack.
@@ -17,7 +17,7 @@ k apps/web/dist/ws.js "    if (!ask) return [];" "    if (!ask || true) return [
 # DA3 the 1 s wait after a card changes is gone (red on dq_pick_new_card_taken)
 k apps/web/dist/ws.js "  const pickTooSoon = (el) => !!(el && el.dataset && el.dataset.pat && Date.now() - Number(el.dataset.pat) < PICK_WAIT);" "  const pickTooSoon = (el) => !!(el && el.dataset && el.dataset.pat && Date.now() - Number(el.dataset.pat) < 0);"
 # DA4 the click no longer checks the wait (red on dq_click_not_guarded)
-k apps/web/dist/ws.js "    if (pk) return pickTooSoon(pk) ? undefined : answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);" "    if (pk) return answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);"
+k apps/web/dist/ws.js "    if (pk) { if (pickTooSoon(pk)) return say('題目剛換過,看清楚再按一次'); return answer(" "    if (pk) { return answer("
 # DA5 the seen time moves on every draw, so the wait never ends (red on dq_pick_seen_moves)
 k apps/web/dist/ws.js "  function pickAt(k) { if (!PICK_SEEN.has(k)) {" "  function pickAt(k) { if (true) {"
 # DA6 the line saying where the words go is gone (red on dq_box_not_wired)
@@ -26,3 +26,5 @@ k apps/web/dist/ws.js '<div class="dsend">按一個鈕 = 把鈕上的字送給 @
 k apps/web/dist/ws.js "    if (!L.length || tab || S.needsFold || S.tabPop === 'need') return msg ?" "    if (!L.length || S.needsFold || S.tabPop === 'need') return msg ?"
 # DA8 the seat window asks for the full stack (red on cinb_not_above_composer)
 k apps/web/dist/ws.js '${cinbCtx(s)}${needsHtml(true)}' '${cinbCtx(s)}${needsHtml()}'
+# DA9 the same card with a changed question keeps the old wait (red on dq_box_not_wired)
+k apps/web/dist/ws.js " + ':' + ntHash(String(q || ''))); // aeb5c L1" "); // aeb5c L1"

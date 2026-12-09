@@ -4913,7 +4913,7 @@
     const b = [];
     const A = x.actions || [];
     if ((A.includes('follow_rec') || x.answer) && x.rec) b.push(`<button type="button" class="k g" data-pick="照建議" data-pcard="${esc(x.card || 'local:' + (x.seat || ''))}" data-pseat="${esc(x.seat || '')}">照建議</button>`);
-    for (const o of opts) b.push(`<button type="button" class="k" data-pick="${esc(o)}" data-pcard="${esc(x.card || 'local:' + (x.seat || ''))}" data-pseat="${esc(x.seat || '')}" data-pat="${pickAt(x.card || 'local:' + (x.seat || '') + ':' + (x.at || ''))}"${x.seat ? ` title="${esc('送給 @' + seatName(seatById(x.seat) || { seat_id: x.seat }) + ':' + o)}"` : ''}>${esc(o)}</button>`);
+    for (const o of opts) b.push(`<button type="button" class="k" data-pick="${esc(o)}" data-pcard="${esc(x.card || 'local:' + (x.seat || ''))}" data-pseat="${esc(x.seat || '')}" data-pat="${pickAt((x.card || 'local:' + (x.seat || '') + ':' + (x.t || '')) + ':' + ntHash(String(x.text || '')))}"${x.seat ? ` title="${esc('送給 @' + seatName(seatById(x.seat) || { seat_id: x.seat }) + ':' + o)}"` : ''}>${esc(o)}</button>`);
     if (x.seat && A.includes('relogin')) b.push(relogHtml((seatById(x.seat) || {}).provider));
     if (x.seat && (A.includes('handoff') || (!A.length && x.lv >= 2 && x.lv <= 4))) b.push(`<button type="button" class="k" data-handoff="${esc(x.seat)}">叫他交接</button>`);
     // 7ebca PAGE-talk-stopped:全艙停發卡(talk.stopped)actions 有 resume ⇒「繼續」送 talk_resume {card_id};不用指紋、不用確認
@@ -5664,7 +5664,7 @@
     const why = c ? c.rec ? '我們的建議:' + c.rec : c.why : n && n.why;
     const card = c ? c.card_id : '';
     const opts = (c && c.rec ? ['照建議'] : []).concat(optionsOf(q, c && c.options));
-    const key = card || 'local:' + s.seat_id, pat = pickAt(card || 'local:' + s.seat_id + ':' + (n && n.updated_at || ''));
+    const key = card || 'local:' + s.seat_id, pat = pickAt((card || 'local:' + s.seat_id + ':' + (n && n.updated_at || '')) + ':' + ntHash(String(q || ''))); // aeb5c L1:同一張卡原地改題目 ⇒ 等待重新起算
     return `<div class="dcd"><div class="dh"><b>等你決定</b>${c && c.at ? `<span>${esc(ago(c.at))}</span>` : ''}</div>
       <div class="dq">${typeof q === 'string' && q ? esc(q) : '(這一席沒寫題目)'}</div>${typeof why === 'string' && why ? `<div class="dw">${esc(why)}</div>` : ''}
       ${opts.length ? `<div class="dopt">${opts.map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}" data-pat="${pat}" ${S.sending ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div><div class="dsend">按一個鈕 = 把鈕上的字送給 @${esc(seatName(s))}</div>` : ''}
@@ -13863,7 +13863,7 @@
     const aq = x.closest('[data-askq]'); if (aq) return askQuick(aq.dataset.acard, aq.dataset.askq);
     const ao = x.closest('[data-askopen]'); if (ao && !x.closest('dialog')) return openAt(ao.dataset.askopen, ao.dataset.amid, '');
     const pk = x.closest('[data-pick]');
-    if (pk) return pickTooSoon(pk) ? undefined : answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);
+    if (pk) { if (pickTooSoon(pk)) return say('題目剛換過,看清楚再按一次'); return answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick); } // aeb5c N1 / 18992 N2:1 秒內按的不送,但要說
     const rsm = x.closest('[data-resume]');
     if (rsm && !S.sending) {
       S.sending = true; render();
