@@ -22,7 +22,7 @@ k apps/web/dist/ws.js 'try { await sendSeat(S.mode, QUICK[it.b][1]);' 'try { awa
 k apps/web/dist/ws.js 'if (!c || c.seat !== S.mode || Date.now() - c.at >= CMD_SENT_MS) return' 'if (!c || c.seat !== S.mode) return'
 # CB6 a built-in is sent to a seat that is not running (red on cmd_builtin_sent_to_stopped)
 k apps/web/dist/ws.js "if (!running(S.mode) || carryLock(s)) { say(" "if (false) { say("
-# CB7 a favourite is sent instead of put in the input (red on cmd_fav_sent_not_put)
+# CB7 a favourite is sent instead of put in the input (red on cmd_fav_put_sent, the 收藏-section check, before cmd_fav_sent_not_put)
 k apps/web/dist/ws.js "    if (it.k !== 'f') {" "    if (true) {"
 # CB8 on an AIB without fav_pin_order the short name goes to fav_edit anyway (red on cmd_saves_without_act)
 k apps/web/dist/ws.js "    if (!cmdSaves()) { say('這版 AIB 還不會保存縮寫" "    if (false) { say('這版 AIB 還不會保存縮寫"
