@@ -57,5 +57,5 @@ sc '            let allowed = capture_fresh() == Fresh::Yes;' '            let a
 sysd '        .arg(PREFLIGHT_ARG)' '        .arg(PREFLIGHT_ARG).arg("--")' the_fresh_reads_exit_code_is_read_and_a_stuck_one_is_killed
 # PO17 the hidden argument answers another code (reason: preflight_code)
 mn '        return ExitCode::from(aib_sys::capture::preflight_exit_code());' '        return ExitCode::from(aib_sys::capture::preflight_exit_code() + 1);'
-# PO18 pressed the settings button and still refused: no 「確認 aib-capture 已打勾」 (reason: restart_word)
+# PO18 pressed the settings button and still refused: no 「− 移除、+ 加回」 how-to (reason: restart_word; was 「結束 AIB 再打開」, aeb5c r9)
 pg "      CT.permAsked = !(r && r.allowed === true);" "      CT.permAsked = false && !(r && r.allowed === true);"

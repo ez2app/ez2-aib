@@ -502,7 +502,10 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     // 開頁、截圖、整頁重畫都不會自己叫:screen_permission_open 只出現在 ctPermOpen 裡一次;按鈕接到 ctPermOpen
     { const n = ws.split("act('screen_permission_open'").length - 1, at = ws.indexOf("act('screen_permission_open'"), f = ws.indexOf('  async function ctPermOpen() {'), g = ws.indexOf('  function ctFile() {');
       ok(n === 1 && at > f && at < g, 'reason: permopen_called_elsewhere ' + n);
-      ok(ws.includes("if (k === 'permopen') return ctPermOpen();") && ws.includes('${CT.perm ? \'<div class="ctn ctperm"><button type="button" class="ctb" data-ct="permopen">打開螢幕錄製設定</button>'), 'reason: permopen_button'); }
+      ok(ws.includes("if (k === 'permopen') return ctPermOpen();") && ws.includes('data-ct="permopen" title="打開 Mac 的「螢幕錄製」設定'), 'reason: permopen_button');
+      // 5b560 12-09 r9(Andy 要關權限時找不到鈕):鈕常駐在 📸 旁邊,不看 CT.perm(只要這台 aibd 有這個 act,也就是 Mac);被拒時不再另出一列
+      const tb = ws.slice(ws.indexOf('  function chatTools() {'), ws.indexOf('  function chatTools() {') + 6000), sh = tb.indexOf('📸 截圖</button>'), pb = tb.indexOf('data-ct="permopen"'), pk = tb.indexOf('data-ct="pick"');
+      ok(sh > 0 && pb > sh && pb < pk && tb.includes("${ctHas('screen_permission_open') ? `<button type=\"button\" class=\"ctb ctperm\" data-ct=\"permopen\"") && !/CT\.perm \?[^:]*data-ct="permopen"/.test(ws) && ws.split('data-ct="permopen"').length === 2, 'reason: perm_button_not_always ' + [sh, pb, pk]); }
     ok(a > 0 && b > a, 'reason: ctshot_moved');
     const run = async (reply, att, txt) => {
       const box = { calls: [], opened: [], seen: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
@@ -544,10 +547,12 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const po = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : null)); po.CT.perm = true; await po.perm();
     ok(po.calls.join() === 'screen_capture,screen_permission_open' && po.CT.perm === false && /把 aib-capture 打勾,再按一次 📸/.test(po.CT.note), 'reason: permopen_not_opened ' + po.calls + ' ' + po.CT.note);
     const pa = await run(() => ({ result: 'settings_opened', allowed: true })); await pa.perm();
-    ok(/已經可以錄製螢幕/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note);
-    // 按過設定鈕、再按 📸 還是不准 ⇒ 請人確認 aib-capture 打勾了;沒按過不說(afb95 H:每次都是新起的 aib-capture 讀,不用重開 AIB)
+    ok(/aib-capture 已經可以錄製螢幕。要關掉:系統設定 → 隱私權與安全性 → 螢幕錄製,取消 aib-capture 的勾/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note); // H:已允許時也開那一頁 ⇒ 字說在那裡取消
+    // 5b560 12-09 r9:按過設定鈕、再按 📸 還是不准 ⇒ 換版後掉權限是簽章換了,不是要重開:清單裡已打勾就 − 移除、+ 加回 aib-capture 的路徑;不准再叫人結束 AIB;沒按過不說
     const pr = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : { throwCode: 'screen_permission_needed' })); await pr.perm(); await pr.go();
-    ok(/aib-capture 已打勾/.test(pr.CT.note) && pr.CT.perm === true && !/已打勾/.test(perm.CT.note) && !/結束 AIB/.test(pr.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
+    ok(/如果 aib-capture 已經打勾還是不行,請按 − 移除,再按 \+ 加回 ~\/\.ez2-aib\/bin\/aib-capture(\(.*\))?,再按 📸$/.test(pr.CT.note) && pr.CT.perm === true && !/− 移除/.test(perm.CT.note) && /按 📸 旁邊的「打開螢幕錄製設定」/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
+    ok(!/結束 AIB 再打開|請結束 AIB/.test(ws), 'reason: restart_word_misleads');
+    ok(/選檔視窗預設看不到點開頭的資料夾:按 ⌘⇧G,貼上 ~\/\.ez2-aib\/bin\/aib-capture 再按「打開」/.test(pr.CT.note), 'reason: perm_hidden_folder_no_way'); // 9ad07 #990 L1:按 + 的選檔窗看不到 .ez2-aib // 會誤導:重開不會讓權限回來
     // afb95 H:aibd 自己被勾 ⇒ 請人移除 aibd 那筆(按鈕照給);aib-capture 起不來 ⇒ 說停用,不給按鈕
     const ah = await run(() => ({ throwCode: 'aibd_has_screen_permission' }));
     ok(/AIB 主程式那一筆.*按 − 移除/.test(ah.CT.note) && ah.CT.perm === true, 'reason: aibd_ticked_word ' + ah.CT.note + ' ' + ah.CT.perm);
