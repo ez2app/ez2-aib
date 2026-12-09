@@ -502,7 +502,10 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     // 開頁、截圖、整頁重畫都不會自己叫:screen_permission_open 只出現在 ctPermOpen 裡一次;按鈕接到 ctPermOpen
     { const n = ws.split("act('screen_permission_open'").length - 1, at = ws.indexOf("act('screen_permission_open'"), f = ws.indexOf('  async function ctPermOpen() {'), g = ws.indexOf('  function ctFile() {');
       ok(n === 1 && at > f && at < g, 'reason: permopen_called_elsewhere ' + n);
-      ok(ws.includes("if (k === 'permopen') return ctPermOpen();") && ws.includes('${CT.perm ? \'<div class="ctn ctperm"><button type="button" class="ctb" data-ct="permopen">打開螢幕錄製設定</button>'), 'reason: permopen_button'); }
+      ok(ws.includes("if (k === 'permopen') return ctPermOpen();") && ws.includes('data-ct="permopen" title="打開 Mac 的「螢幕錄製」設定'), 'reason: permopen_button');
+      // 5b560 12-09 r9(Andy 要關權限時找不到鈕):鈕常駐在 📸 旁邊,不看 CT.perm(只要這台 aibd 有這個 act,也就是 Mac);被拒時不再另出一列
+      const tb = ws.slice(ws.indexOf('  function chatTools() {'), ws.indexOf('  function chatTools() {') + 6000), sh = tb.indexOf('📸 截圖</button>'), pb = tb.indexOf('data-ct="permopen"'), pk = tb.indexOf('data-ct="pick"');
+      ok(sh > 0 && pb > sh && pb < pk && tb.includes("${ctHas('screen_permission_open') ? `<button type=\"button\" class=\"ctb ctperm\" data-ct=\"permopen\"") && !/CT\.perm \?[^:]*data-ct="permopen"/.test(ws) && ws.split('data-ct="permopen"').length === 2, 'reason: perm_button_not_always ' + [sh, pb, pk]); }
     ok(a > 0 && b > a, 'reason: ctshot_moved');
     const run = async (reply, att, txt) => {
       const box = { calls: [], opened: [], seen: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
@@ -542,12 +545,26 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(/螢幕錄製/.test(perm.CT.note) && perm.CT.perm === true && perm.calls.join() === 'screen_capture', 'reason: perm_word ' + perm.CT.note + ' ' + perm.CT.perm + ' ' + perm.calls);
     // 5b560 12-09:「打開螢幕錄製設定」只在人按下時叫 screen_permission_open;叫了按鈕就收
     const po = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : null)); po.CT.perm = true; await po.perm();
-    ok(po.calls.join() === 'screen_capture,screen_permission_open' && po.CT.perm === false && /把 AIB 打勾,再按一次 📸/.test(po.CT.note), 'reason: permopen_not_opened ' + po.calls + ' ' + po.CT.note);
+    ok(po.calls.join() === 'screen_capture,screen_permission_open' && po.CT.perm === false && /把 aib-capture 打勾,再按一次 📸/.test(po.CT.note), 'reason: permopen_not_opened ' + po.calls + ' ' + po.CT.note);
     const pa = await run(() => ({ result: 'settings_opened', allowed: true })); await pa.perm();
-    ok(/已經可以錄製螢幕/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note);
-    // 5b560 12-09(主人 r7 實測:打勾後 📸 仍 403):按過設定鈕、再按 📸 還是不准 ⇒ 說要結束 AIB 再打開;沒按過不說
+    ok(/^已打開「螢幕錄製」設定:aib-capture 已經可以錄製螢幕;要關掉,在那一頁取消 aib-capture 的勾即可$/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note); // H:已允許時也開那一頁 ⇒ 字說頁開了、在那裡取消(aeb5c L1)
+    // afb95 REVIEW-PR993 L2:📸 上方的提示也指名要允許的是 aib-capture(不是 AIB / aibd)
+    ok(ws.includes("'Mac 第一次要在系統設定的「螢幕錄製」允許 ' + scrApp().name + '(你自己按)'"), 'reason: shot_hint_names_capture');
+    // 5b560 12-09 r9 第二版(afb95):按過設定鈕、再按 📸 還是不准 ⇒ 照 release 頁的「安裝」段重新安裝 AIB(12-09 aeb5c M1:客人沒有換版單);頁面不教 − 移除 / + 加回路徑 / ⌘⇧G(那等於教人把權限給同帳號換過的假程式);沒按過只說按設定鈕
     const pr = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : { throwCode: 'screen_permission_needed' })); await pr.perm(); await pr.go();
-    ok(/結束 AIB 再打開/.test(pr.CT.note) && pr.CT.perm === true && !/結束 AIB/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
+    ok(/如果清單裡 aib-capture 已經打勾還是不行,請照 release 頁的「安裝」段重新安裝 AIB$/.test(pr.CT.note) && !/換版單/.test(ws) && pr.CT.perm === true && !/重新安裝|重裝/.test(perm.CT.note) && /按 📸 旁邊的「打開螢幕錄製設定」,系統會跳出詢問/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
+    ok(!/結束 AIB 再打開|請結束 AIB/.test(ws), 'reason: restart_word_misleads'); // 會誤導:重開不會讓權限回來
+    { const z = ws.slice(ws.indexOf('  async function ctShot() {'), ws.indexOf('  function ctFile() {')).split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+      ok(z.length > 1000 && !/加回|⌘⇧G|− 移除|\.ez2-aib\/bin|path:/.test(z), 'reason: perm_path_taught'); } // afb95:頁面不准教人把哪一個路徑加進清單
+    ok(po.CT.note.endsWith('只在這台是你自己在用的電腦時打勾') && /還不會核對清單裡的那一支是不是 AIB 自己裝的/.test(po.CT.note), 'reason: perm_risk_unsaid ' + po.CT.note); // 9ad07 / 5b560:B 之前照實寫殘留風險
+    // afb95 H:aibd 自己被勾 ⇒ 請人移除 aibd 那筆(按鈕照給);aib-capture 起不來 ⇒ 說停用,不給按鈕
+    const ah = await run(() => ({ throwCode: 'aibd_has_screen_permission' }));
+    ok(/^「螢幕錄製」清單裡的 aibd\(AIB 的主程式\)被打勾了.*請在清單裡選 aibd 那一筆,按清單下方的「−」把它拿掉/.test(ah.CT.note) && ah.CT.perm === true, 'reason: aibd_ticked_word ' + ah.CT.note + ' ' + ah.CT.perm);
+    const cu = await run(() => ({ throwCode: 'capture_unavailable' }));
+    ok(/截圖先停用/.test(cu.CT.note) && cu.CT.perm === false, 'reason: unavailable_word ' + cu.CT.note + ' ' + cu.CT.perm);
+    // 9ad07 #991 M1:設定鈕那邊 aib-capture 不在 / 不是這一版的 ⇒ 不叫人去勾(清單裡不會有它)
+    const cpu = await run((t) => (t === 'screen_permission_open' ? { throwCode: 'capture_unavailable' } : null)); cpu.CT.perm = true; await cpu.perm();
+    ok(/沒有要勾的;截圖先停用/.test(cpu.CT.note) && !/打勾/.test(cpu.CT.note), 'reason: permopen_unavailable_word ' + cpu.CT.note);
     const pf = await run(() => ({ throwCode: 'open_failed' })); await pf.perm();
     ok(/設定沒打開/.test(pf.CT.note) && pf.CT.perm === false, 'reason: permopen_fail_word ' + pf.CT.note);
     // 5b560 r8 ④:選取期間輸入框上方不出字(會被截進圖裡),只有鈕寫「選取中…」;截好 / 取消 / 失敗 / 回的不是圖,都放回「📸 截圖」
@@ -911,12 +928,22 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
 {
   const dist = path.join(root, 'apps/web/dist');
   const bad = [];
+  // 5b560 12-09 唯一例外(DECISION af9bcab0 第 2 題;aeb5c 判準:鍵名白名單,長度 1):aibd 自己在「螢幕錄製」清單被勾,那一句寫清單上顯示的名字 aibd。
+  // 以鍵名定位:ws.js 裡 'aibd_has_screen_permission' 那個分支用的常數,只放它的那一行定義;別處照擋(不以行號、不以整行字面)
+  const AIBD_KEYS = ['aibd_has_screen_permission'];
+  const wsText = fs.readFileSync(path.join(dist, 'ws.js'), 'utf8');
+  const keyUse = AIBD_KEYS.map((k) => [...wsText.matchAll(new RegExp("code === '" + k + "' \\? ([A-Z][A-Z0-9_]*) :", 'g'))]);
+  const okNames = keyUse.map((m) => (m.length === 1 ? m[0][1] : null));
+  const okDef = (l) => okNames.some((n) => n && new RegExp('^  const ' + n + " = '[^'\\\\]*';$").test(l));
+  const okUses = okNames.map((n) => (n ? (wsText.match(new RegExp('\\b' + n + '\\b', 'g')) || []).length : 0));
+  let aibdOk = 0;
   const pat2 = /['`](aibd|AIBD)(?=[ \u3000-\u9fff\uff00-\uffef])|(?<=[ \u3000-\u9fff\uff00-\uffef])(aibd|AIBD)['`]/g;
   const pat = /(?<![A-Za-z0-9_:.'\\-])(?<!叫 )(aibd|AIBD)(?![A-Za-z0-9_:.'-]| ctl| 的工具伺服器)/g;
   for (const f of fs.readdirSync(dist).filter((x) => /\.(js|html|css)$/.test(x))) {
     fs.readFileSync(path.join(dist, f), 'utf8').split('\n').forEach((l, i) => {
       const t = l.trimStart();
       if (/^(\/\/|\*|\/\*|<!--)/.test(t)) return;
+      if (f === 'ws.js' && okDef(l)) { aibdOk += 1; return; }
       const cut = l.indexOf(' // ');
       const code = cut < 0 ? l : l.slice(0, cut);
       // 字串開頭或結尾的 aibd('aibd 回了'、'連不上 aibd'):上面為了放過 'aibd' 程式比對,前後是引號就不看,這裡補(1a93b 合併時抓到 34 處)
@@ -925,6 +952,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     });
   }
   ok(bad.length === 0, 'reason: page_says_aibd (對外要寫 AIB)\n' + bad.slice(0, 20).join('\n'));
+  ok(AIBD_KEYS.length === 1 && okNames.every(Boolean) && aibdOk === 1 && okUses.every((c) => c === 2), 'reason: aibd_exception_not_one_key ' + okNames + ' ' + aibdOk);
   // 規則本身:擋得到、放得過
   const probe = (s) => s.match(pat) !== null;
   ok(probe("'連不上 aibd(重試中)'") && probe('Cannot reach aibd') && probe('<small>aibd</small>'), 'reason: brand_rule_misses');

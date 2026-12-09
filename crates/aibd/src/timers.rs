@@ -362,7 +362,7 @@ pub static SCREEN_CAPTURE_WAIT: Timer = Timer::operation(
     "media.screen_capture_wait",
     ms(100),
     secs(121),
-    "only while the page's 📸 crosshair is up (macOS /usr/sbin/screencapture -i, empty environment): re-check it until it exits, kill it at 2 min (5b560 12-08)",
+    "only while the page's 📸 crosshair is up (macOS aib-capture select, started answering for itself, runs screencapture -i; empty environment): re-check it until it exits, kill its group at 2 min (5b560 12-08; afb95 H 12-09)",
 );
 
 /// 「打開螢幕錄製設定」: the one /usr/bin/open of the Screen Recording pane, at most 10 s.
@@ -378,7 +378,7 @@ pub static SCREEN_PREFLIGHT_WAIT: Timer = Timer::operation(
     "media.screen_preflight_wait",
     ms(20),
     secs(5),
-    "only on a 📸 or 「打開螢幕錄製設定」 press on macOS: re-check the fresh aibd screen-preflight (empty environment; it only reads the Screen Recording permission) until it exits, kill it at 5 s (5b560 12-09: aibd's own read keeps the answer it had at start)",
+    "only on a 📸 or 「打開螢幕錄製設定」 press on macOS: re-check each fresh read (aibd screen-preflight, aib-capture preflight / ask; empty environment; they only read or ask the Screen Recording permission) until it exits, kill it at 5 s (5b560 12-09: a process keeps the answer it had at start; afb95 H)",
 );
 
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
