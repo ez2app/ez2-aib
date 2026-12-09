@@ -438,8 +438,17 @@ pub fn entry_lines(roster: &Roster) -> Vec<String> {
     out
 }
 
-/// The arguments after [`ENTRY_COMMAND`] for one member: tenant, scope and roles.
+/// The arguments after [`ENTRY_COMMAND`] for one member: tenant, scope, roles, and who the
+/// member is (`--member`, P4-a: the host's ssh-key commands need to know who asks; never
+/// taken from what the customer sends). The id is a code (`[a-z0-9.-]`), safe in sudoers.
 fn entry_args(tenant_id: &str, m: &Member) -> String {
+    let who = &m.identity_id;
+    format!("{} --member {who}", entry_args_before(tenant_id, m))
+}
+
+/// The arguments an entry line written before P4-a carries: tenant, scope and roles, no
+/// `--member`. Only for the sudoers rule kept while hosts move over ([`sudoers_file`]).
+fn entry_args_before(tenant_id: &str, m: &Member) -> String {
     let scope = match &m.scope {
         Scope::Tenant => String::new(),
         Scope::Sites(list) => format!(" --sites {}", list.join(",")),
@@ -483,7 +492,8 @@ fn sudoers_escape(word: &str) -> String {
 
 /// The sudoers file of the entry account, from every roster on the host (c477a, #648 N2).
 ///
-/// One rule per distinct forced command, **with its arguments written out**: the account
+/// One rule per distinct forced command, **with its arguments written out** (and, while hosts
+/// move to P4-a's `--member`, the rule of the line as it was before, too): the account
 /// may run as root exactly what its keys are already forced to run, and nothing wider. A
 /// hand-written `customer *` would let anyone who ever got a shell on the account name
 /// another tenant or more roles. Rules are sorted and without repeats, so the same rosters
@@ -510,6 +520,14 @@ pub fn sudoers_file(rosters: &[Roster]) -> Result<String, SudoersBad> {
                 rules.push(format!(
                     "{SUDOERS_RULE_HEAD}{}",
                     sudoers_escape(&entry_args(&r.tenant_id, m))
+                ));
+                // the rule of the entry line as it was before P4-a, kept while a host rewrites
+                // its entry keys and this file in two steps: whichever is written first, no
+                // customer is shut out between them (aeb5c L2 on #1010). It names no member,
+                // which the customer command reads as before.
+                rules.push(format!(
+                    "{SUDOERS_RULE_HEAD}{}",
+                    sudoers_escape(&entry_args_before(&r.tenant_id, m))
                 ));
             }
         }
@@ -623,9 +641,9 @@ mod tests {
         assert_eq!(
             entry_lines(&r),
             [
-                format!("command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner\",restrict {} m-01", key(0)),
-                format!("command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --sites site3 --roles editor,publisher,analyst\",restrict {} m-02", key(3)),
-                format!("command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --sites site2,site3 --roles viewer,analyst\",restrict {} m-03", key(5)),
+                format!("command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01\",restrict {} m-01", key(0)),
+                format!("command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --sites site3 --roles editor,publisher,analyst --member m-02\",restrict {} m-02", key(3)),
+                format!("command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --sites site2,site3 --roles viewer,analyst --member m-03\",restrict {} m-03", key(5)),
             ]
         );
         // into a site: who reaches it and may administer it; an editor and a viewer +
@@ -678,7 +696,7 @@ mod tests {
         let r = read(&sample()).unwrap();
         let mut other = sample();
         other["tenant_id"] = json!("t-bbb");
-        // a second member with the same scope and roles: one rule, not two
+        // a second member with the same scope and roles: its own rule, naming it (P4-a)
         other["members"][2]["roles"] = json!(["owner"]);
         other["members"][2]["scope"] = json!("tenant");
         let o = read(&other).unwrap();
@@ -690,10 +708,16 @@ mod tests {
             &lines[2..],
             [
                 "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner",
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01",
                 "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --sites site2\\,site3 --roles viewer\\,analyst",
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --sites site2\\,site3 --roles viewer\\,analyst --member m-03",
                 "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --sites site3 --roles editor\\,publisher\\,analyst",
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --sites site3 --roles editor\\,publisher\\,analyst --member m-02",
                 "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner",
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner --member m-01",
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner --member m-03",
                 "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --sites site3 --roles editor\\,publisher\\,analyst",
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --sites site3 --roles editor\\,publisher\\,analyst --member m-02",
             ]
         );
         // no wildcard, and every rule is exactly an entry line's command

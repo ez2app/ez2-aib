@@ -533,6 +533,7 @@ fn request_line(
 /// written there by us; a wrong entry is an error here, never a wider right.
 pub fn cmd(args: &[String]) -> Result<u8, String> {
     let (mut site, mut tenant, mut roles) = (None::<&str>, None::<&str>, None::<&str>);
+    let mut member = None::<&str>;
     let mut scope = None::<&str>;
     let mut records = RECORDS.to_owned();
     let mut it = args.iter();
@@ -542,10 +543,17 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             "--tenant" => tenant = Some(it.next().ok_or("--tenant needs a tenant id")?.as_str()),
             "--sites" => scope = Some(it.next().ok_or("--sites needs a list")?.as_str()),
             "--roles" => roles = Some(it.next().ok_or("--roles needs a list")?.as_str()),
+            // given twice, neither is taken (aeb5c N1 on #1010: not the last one silently)
+            "--member" if member.is_some() => return Err("--member given twice".to_owned()),
+            "--member" => member = Some(it.next().ok_or("--member needs an id")?.as_str()),
             "--records" => records = it.next().ok_or("--records needs a dir")?.clone(),
             // anything else on our side of the entry is a mistake in the entry itself
             other => return Err(format!("unknown argument {other}")),
         }
+    }
+    // who the key's member is, written by us in the entry (P4-a); the ssh-key commands read it
+    if member.is_some_and(|m| !aib_cloud::site::valid_code(m)) {
+        return Err("the member in the key's entry is not valid".to_owned());
     }
     let roles = roles
         .and_then(parse_roles)
@@ -1134,6 +1142,23 @@ mod tests {
         // an entry without roles, with a role that is not one, or with both scopes gives nothing
         assert!(cmd(&args(&["--site", "site2"])).is_err());
         assert!(cmd(&args(&["--site", "site2", "--roles", "root"])).is_err());
+        // the member is ours too: a word that is not an id, or no word, gives nothing
+        assert_eq!(
+            cmd(&args(&[
+                "--site", "site2", "--roles", "owner", "--member", "../m"
+            ])),
+            Err("the member in the key's entry is not valid".to_owned())
+        );
+        assert_eq!(
+            cmd(&args(&["--site", "site2", "--roles", "owner", "--member"])),
+            Err("--member needs an id".to_owned())
+        );
+        assert_eq!(
+            cmd(&args(&[
+                "--site", "site2", "--roles", "owner", "--member", "m-01", "--member", "m-02"
+            ])),
+            Err("--member given twice".to_owned())
+        );
         assert!(cmd(&args(&[
             "--tenant", "t-1", "--site", "site2", "--roles", "owner"
         ]))
