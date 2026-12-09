@@ -8415,6 +8415,8 @@
     for (const a of PRESS_KEYS) { const b = t && typeof t.closest === 'function' ? t.closest('[' + a + ']') : null; if (b) return a + '=' + b.getAttribute(a); }
     return '';
   }
+  // 按下那一刻記住是哪一顆(右鍵 / 中鍵不算);防的是「放開時落在別顆」,真正的守門是 aibd 的指紋窗寫出那一家
+  function pressDownAt(e) { S.pressDown = (e && e.pointerType === 'mouse' && e.button !== 0) ? '' : pressKeyOf(e && e.target); }
   function pressSame(e, b, attr) {
     const down = S.pressDown; S.pressDown = '';
     if (e && e.detail === 0) return true;
@@ -13683,7 +13685,8 @@
   // 帳號順序(新增夥伴 / 席位面板):把手用 pointer 事件拖,滑鼠與觸控同一條;放開時手指下面那一列就是新位置
   const soRowAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.closest ? t.closest('[data-sorow]') : null; };
   // 重綁:按下那一刻是哪一顆(pressSame 在放開時比)
-  el.addEventListener('pointerdown', (e) => { S.pressDown = (e.pointerType === 'mouse' && e.button !== 0) ? '' : pressKeyOf(e.target); }, true);
+  // aeb5c REVIEW-pr979 M1:事件卡對話框掛在 body,不在 #app 底下 ⇒ 按下記在 document(capture),對話框裡的「重綁」才記得到;同一個函式只會掛一次
+  document.addEventListener('pointerdown', pressDownAt, true);
   el.addEventListener('pointerdown', (e) => {
     const g = e.target.closest && e.target.closest('[data-sogrip]'); if (!g || (e.pointerType === 'mouse' && e.button !== 0)) return;
     const A = soOwner(g); if (!A || A.busy || !A.so) return;
