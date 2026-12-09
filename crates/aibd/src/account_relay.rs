@@ -38,6 +38,16 @@ pub const LABEL: &str = "acct_label";
 pub const OP_ADD: &str = "acct.add";
 pub const OP_REMOVE: &str = "acct.remove";
 pub const OP_ORDER: &str = "acct.order";
+/// One account logged out by its provider's own logout (afb95 OPINION-acct-use-and-logout B).
+pub const LOGOUT: &str = "acct_logout";
+pub const OP_LOGOUT: &str = "acct.logout";
+/// The families whose own logout aibd runs: codex, measured in a fake home with marker hooks
+/// and MCP (VERIFY-b0-logout-hooks-18992-1209; 5b560 12-09). Claude's waits for its own check.
+pub const LOGOUT_FAMILIES: [&str; 1] = ["codex"];
+/// The logout's arguments, fixed (afb95 B).
+pub const LOGOUT_ARGS: [&str; 1] = ["logout"];
+/// A codex `config.toml` is read for its login store up to this many bytes.
+pub const CONFIG_MAX: u64 = 1024 * 1024;
 /// A seat's own account order (IFACE-seat-account-order-08de5-1128 r1): the built-in page of
 /// this pairing only, no fingerprint (only accounts the owner already added are put in order).
 pub const SEAT_ORDER: &str = "seat_acct_order";
@@ -2315,6 +2325,285 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
     Json(json!({"done": true})).into_response()
 }
 
+// ---- one account logged out (afb95 OPINION-acct-use-and-logout-afb95-1209 B, path 甲) ----
+
+/// How many live seats run on account `id` of `family_name`: a seat with no account of its own
+/// runs on the first; a live seat whose record is not read counts (acct_busy errs on refusing).
+pub fn seats_on(
+    book: &Book,
+    live: &[(String, Option<String>)],
+    family_name: &str,
+    id: &str,
+) -> usize {
+    live.iter()
+        .filter(|(seat, provider)| match provider {
+            None => true,
+            Some(p) => {
+                p == family_name
+                    && book
+                        .seats
+                        .get(seat)
+                        .map_or(id == first_id(family_name), |x| x == id)
+            }
+        })
+        .count()
+}
+
+/// The live seats with their family, as their record says (none when not read).
+async fn live_with_family(st: &AppState) -> Vec<(String, Option<String>)> {
+    let live = live_seats(st);
+    let store = st.store.clone();
+    let metas = tokio::task::spawn_blocking(move || store.seat_metas())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    live.into_iter()
+        .map(|s| {
+            let p = metas
+                .iter()
+                .find(|m| m.seat_id == s)
+                .map(|m| m.provider.clone());
+            (s, p)
+        })
+        .collect()
+}
+
+/// Does a codex `config.toml` keep its login anywhere but its own file? Any line naming
+/// `cli_auth_credentials_store` with another value (or none read) says yes (5b560 12-09: a
+/// keyring store is refused, never run).
+pub fn not_file_store(config: &str) -> bool {
+    config.lines().any(|l| {
+        let Some(rest) = l.trim_start().strip_prefix("cli_auth_credentials_store") else {
+            return false;
+        };
+        let value = rest.trim_start().strip_prefix('=').map(|v| {
+            v.split('#')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_matches(|c| c == '"' || c == '\'')
+        });
+        value != Some("file")
+    })
+}
+
+/// The account folder's login store, read: `Ok(true)` its own file, `Ok(false)` anything else,
+/// `Err` a config that is there and not read (a link, too big).
+fn file_store(dir: &Path) -> Result<bool, ()> {
+    let config = dir.join("config.toml");
+    if config
+        .symlink_metadata()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Ok(true);
+    }
+    let buf = crate::account_who::read_plain(&config, CONFIG_MAX).ok_or(())?;
+    let text = std::str::from_utf8(&buf).map_err(|_| ())?;
+    Ok(!not_file_store(text))
+}
+
+/// A folder as itself: a directory, not a link (afb95 B: HOME only from the book, never a link).
+pub fn plain_folder(p: &Path) -> bool {
+    p.symlink_metadata().is_ok_and(|m| m.file_type().is_dir())
+}
+
+/// The logout's whole environment (afb95 B: HOME / PATH / TERM / LANG only): HOME and the
+/// family's folder variable both the account's (5b560 12-09); PATH and LANG aibd's own.
+pub fn logout_env(
+    f: &Family,
+    home: &Path,
+    dir: &Path,
+    path: Option<std::ffi::OsString>,
+    lang: Option<std::ffi::OsString>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
+        ("HOME".into(), home.as_os_str().to_owned()),
+        (f.env.into(), dir.as_os_str().to_owned()),
+        ("TERM".into(), "dumb".into()),
+        ("LANG".into(), lang.unwrap_or_else(|| "en_US.UTF-8".into())),
+    ];
+    if let Some(p) = path {
+        env.push(("PATH".into(), p));
+    }
+    // Windows reads the home from USERPROFILE and needs SystemRoot to start a program at all
+    // (not_yet_windows_verified for codex)
+    if cfg!(windows) {
+        env.push(("USERPROFILE".into(), home.as_os_str().to_owned()));
+        if let Some(r) = std::env::var_os("SystemRoot") {
+            env.push(("SystemRoot".into(), r));
+        }
+    }
+    env
+}
+
+/// Is the account's login file gone? Its file absent, and account_who reads nobody there.
+pub fn logged_out(dir: &Path) -> bool {
+    let auth = dir.join("auth.json");
+    auth.symlink_metadata()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        && crate::account_who::codex_who(&auth, "").is_null()
+}
+
+/// The provider's own logout, run in the account's folder with nothing of aibd's: fixed args,
+/// the clean environment, no input, its output not read; killed at 30 s.
+fn run_logout(
+    prog: &Path,
+    env: &[(std::ffi::OsString, std::ffi::OsString)],
+    dir: &Path,
+) -> Result<(), &'static str> {
+    let mut c = std::process::Command::new(prog);
+    c.args(LOGOUT_ARGS)
+        .current_dir(dir)
+        .env_clear() // nothing of aibd's (afb95 B)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut child = c.spawn().map_err(|_| "logout_not_started")?;
+    let op = crate::timers::ACCOUNT_LOGOUT.begin(Some(
+        std::time::Instant::now() + std::time::Duration::from_secs(30),
+    ));
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) => {}
+            Err(_) => return Err("logout_unconfirmed"),
+        }
+        if !op.tick() {
+            if let Ok(Some(_)) = child.try_wait() {
+                return Ok(());
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("logout_unconfirmed");
+        }
+    }
+}
+
+fn busy(n: usize) -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(
+            json!({"code": "refused", "reason": "acct_busy", "seats_using": n,
+            "request_id": crate::guard::request_id()}),
+        ),
+    )
+        .into_response()
+}
+
+/// `acct_logout {provider, id, ticket?}`: one account's login ended by its provider's own
+/// logout (path 甲 only, never by deleting its files), after the owner's fingerprint.
+pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
+    let Some((provider, id, ticket)) = asked_remove(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_logout");
+    };
+    if id != first_id(&provider) && !id_ok(&id) {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_logout");
+    }
+    let Some(f) = family(&provider).filter(|f| LOGOUT_FAMILIES.contains(&f.name)) else {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let book = read_book(&home);
+    let first = id == first_id(f.name);
+    if !first && book.account(&id).filter(|a| a.family == f.name).is_none() {
+        return refuse(StatusCode::NOT_FOUND, "no_account");
+    }
+    // the folder and the HOME it runs with: the first account's are the user's own, every
+    // other is the folder aibd made for it
+    let place = if first {
+        first_folder_now(f).zip(crate::workspace::seat_login_home())
+    } else {
+        folder_of(&home, &id).map(|d| (d.clone(), d))
+    };
+    let Some((dir, run_home)) = place else {
+        return refuse(StatusCode::NOT_FOUND, "no_account");
+    };
+    if !plain_folder(&dir) || !plain_folder(&run_home) {
+        return refuse(StatusCode::CONFLICT, "folder_not_plain");
+    }
+    let n = seats_on(&book, &live_with_family(&st).await, f.name, &id);
+    if n > 0 {
+        return busy(n);
+    }
+    let d2 = dir.clone();
+    let (gone, store) = tokio::task::spawn_blocking(move || (logged_out(&d2), file_store(&d2)))
+        .await
+        .unwrap_or((false, Err(())));
+    if gone {
+        return crate::repos::nothing_to_do("logged_out_already");
+    }
+    match store {
+        Ok(true) => {}
+        Ok(false) => return refuse(StatusCode::CONFLICT, "not_file_store"),
+        Err(()) => return refuse(StatusCode::CONFLICT, "config_unread"),
+    }
+    let label = book.label(&id);
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_LOGOUT,
+        resource: if first {
+            format!("登出 {provider} 帳號「{label}」(終端機裡也會一起登出)")
+        } else {
+            format!("登出 {provider} 帳號「{label}」")
+        },
+        params: serde_json::to_vec(&json!({"provider": provider, "id": id})).unwrap_or_default(),
+        by,
+    };
+    let Some(ticket) = ticket else {
+        let mut shown = vec![
+            json!({"k": "家", "v": provider}),
+            json!({"k": "名稱", "v": label}),
+            json!({"k": "", "v": "之後要用這一組得重新登入"}),
+        ];
+        if first {
+            shown.push(json!({"k": "", "v": "終端機裡也會一起登出"}));
+        }
+        return asked_with_ticket(&ask, Value::Array(shown)).0;
+    };
+    if !crate::owner_ok::approved_for(&ticket, &ask) {
+        return crate::repos::not_approved();
+    }
+    // checked again right before: a seat may have opened with it meanwhile (A5)
+    let n = seats_on(&read_book(&home), &live_with_family(&st).await, f.name, &id);
+    if n > 0 {
+        return busy(n);
+    }
+    let Some(prog) = crate::provider_login::program_of(&st, f.name) else {
+        return refuse(StatusCode::NOT_FOUND, "provider_not_listed");
+    };
+    let env = logout_env(
+        f,
+        &run_home,
+        &dir,
+        std::env::var_os("PATH"),
+        std::env::var_os("LANG"),
+    );
+    let d2 = dir.clone();
+    let ran =
+        tokio::task::spawn_blocking(move || run_logout(&prog, &env, &d2).map(|()| logged_out(&d2)))
+            .await
+            .unwrap_or(Err("logout_unconfirmed"));
+    crate::account_who::forget();
+    match ran {
+        Ok(true) => {}
+        Ok(false) => return refuse(StatusCode::BAD_GATEWAY, "logout_unconfirmed"),
+        Err(why) => return refuse(StatusCode::BAD_GATEWAY, why),
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.logged_out",
+        json!({"provider": provider, "first": first}),
+    )
+    .await;
+    Json(json!({"done": true})).into_response()
+}
+
 /// `acct_order`'s body.
 pub fn asked_order(body: &Value) -> Option<(String, Vec<String>, Option<String>)> {
     let o = body.as_object()?;
@@ -3778,5 +4067,195 @@ mod tests {
             "reason: conversation_sets_seat_order"
         );
         assert!(crate::seat_input::PAGE_ACTS.contains(&SEAT_ORDER));
+    }
+
+    /// LO1 (afb95 B: acct_busy): a seat on the account counts; the first account is every seat
+    /// of the family with no account of its own; another family's seat does not; a seat whose
+    /// record is not read counts.
+    #[test]
+    fn a_logout_counts_the_seats_on_that_account() {
+        let mut b = Book::default();
+        b.seats.insert("s1".into(), "codex:a".into());
+        let live = |v: &[(&str, Option<&str>)]| -> Vec<(String, Option<String>)> {
+            v.iter()
+                .map(|(s, p)| ((*s).to_owned(), p.map(str::to_owned)))
+                .collect()
+        };
+        let l = live(&[
+            ("s1", Some("codex")),
+            ("s2", Some("codex")),
+            ("s3", Some("claude")),
+        ]);
+        assert_eq!(
+            seats_on(&b, &l, "codex", "codex:a"),
+            1,
+            "reason: seat_on_account_missed"
+        );
+        assert_eq!(
+            seats_on(&b, &l, "codex", "codex:first"),
+            1,
+            "reason: first_account_seats_wrong"
+        );
+        assert_eq!(
+            seats_on(&b, &l, "codex", "codex:b"),
+            0,
+            "reason: other_account_busy"
+        );
+        let l = live(&[("s3", Some("claude"))]);
+        assert_eq!(
+            seats_on(&b, &l, "codex", "codex:first"),
+            0,
+            "reason: other_family_counted"
+        );
+        let l = live(&[("s4", None)]);
+        assert_eq!(
+            seats_on(&b, &l, "codex", "codex:b"),
+            1,
+            "reason: unread_seat_not_counted"
+        );
+    }
+
+    /// LO2 (5b560 12-09): a keyring (or any not-file) store is refused; `file`, no line, and a
+    /// comment are not.
+    #[test]
+    fn a_logout_runs_only_where_the_login_is_its_own_file() {
+        for yes in [
+            "",
+            "model = \"o3\"\n",
+            "cli_auth_credentials_store = \"file\"\n",
+            "cli_auth_credentials_store='file' # kept here\n",
+            "# cli_auth_credentials_store = \"keyring\"\n",
+        ] {
+            assert!(!not_file_store(yes), "reason: file_store_refused {yes:?}");
+        }
+        for no in [
+            "cli_auth_credentials_store = \"keyring\"\n",
+            "  cli_auth_credentials_store=\"auto\"\n",
+            "cli_auth_credentials_store\n",
+            "[profiles.x]\ncli_auth_credentials_store = \"keyring\"\n",
+        ] {
+            assert!(not_file_store(no), "reason: keyring_store_run {no:?}");
+        }
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(file_store(d.path()), Ok(true), "reason: no_config_refused");
+        std::fs::write(
+            d.path().join("config.toml"),
+            "cli_auth_credentials_store = \"keyring\"\n",
+        )
+        .unwrap();
+        assert_eq!(file_store(d.path()), Ok(false), "reason: keyring_store_run");
+    }
+
+    /// LO3 (afb95 B): HOME, the family's folder, TERM, LANG, PATH and nothing else (Windows adds
+    /// its two); the args fixed.
+    #[test]
+    fn a_logout_gets_only_the_account_s_home_and_folder() {
+        let f = family("codex").unwrap();
+        let env = logout_env(
+            f,
+            Path::new("/h"),
+            Path::new("/h/.codex"),
+            Some("/usr/bin".into()),
+            None,
+        );
+        let get = |k: &str| {
+            env.iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.to_string_lossy().into_owned())
+        };
+        assert_eq!(
+            get("HOME").as_deref(),
+            Some("/h"),
+            "reason: home_not_account"
+        );
+        assert_eq!(
+            get("CODEX_HOME").as_deref(),
+            Some("/h/.codex"),
+            "reason: folder_not_account"
+        );
+        assert_eq!(get("LANG").as_deref(), Some("en_US.UTF-8"), "reason: lang");
+        let mut names: Vec<String> = env
+            .iter()
+            .map(|(k, _)| k.to_string_lossy().into_owned())
+            .filter(|k| !(cfg!(windows) && matches!(k.as_str(), "USERPROFILE" | "SystemRoot")))
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["CODEX_HOME", "HOME", "LANG", "PATH", "TERM"],
+            "reason: env_not_clean"
+        );
+        assert_eq!(LOGOUT_ARGS, ["logout"], "reason: args_not_fixed");
+        // claude's logout waits for its own check (VERIFY-b0 Mac: not measured)
+        assert_eq!(LOGOUT_FAMILIES, ["codex"], "reason: family_not_measured");
+    }
+
+    /// LO4: logged out is the login file gone; a file still there, or a link in its place, is not.
+    #[test]
+    fn logged_out_is_the_login_file_gone() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(logged_out(d.path()), "reason: gone_not_seen");
+        std::fs::write(d.path().join("auth.json"), "{\"OPENAI_API_KEY\":\"x\"}").unwrap();
+        assert!(!logged_out(d.path()), "reason: key_file_seen_as_gone");
+        assert!(plain_folder(d.path()), "reason: folder_not_plain");
+        #[cfg(unix)]
+        {
+            let l = d.path().join("link");
+            std::os::unix::fs::symlink(d.path(), &l).unwrap();
+            assert!(!plain_folder(&l), "reason: link_taken_as_folder");
+            std::fs::remove_file(d.path().join("auth.json")).unwrap();
+            std::os::unix::fs::symlink("/nonexistent-18992", d.path().join("auth.json")).unwrap();
+            assert!(!logged_out(d.path()), "reason: link_seen_as_gone");
+        }
+    }
+
+    /// LO5: the logout runs as `<prog> logout` in the account's folder with only the env given,
+    /// nothing on its input; what it prints is not read.
+    #[cfg(unix)]
+    #[test]
+    fn the_logout_runs_fixed_in_the_folder_with_the_clean_env() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let prog = d.path().join("fake-codex");
+        std::fs::write(
+            &prog,
+            "#!/bin/sh\n{ echo \"args=$*\"; echo \"pwd=$(pwd -P)\"; env | sort; } > \"$CODEX_HOME/ran\"\nrm -f \"$CODEX_HOME/auth.json\"\necho TOKEN-OUT\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dir = d.path().join("acct");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("auth.json"), "{}").unwrap();
+        let f = family("codex").unwrap();
+        let env = logout_env(f, &dir, &dir, Some("/usr/bin:/bin".into()), None);
+        assert_eq!(run_logout(&prog, &env, &dir), Ok(()), "reason: not_run");
+        let ran = std::fs::read_to_string(dir.join("ran")).unwrap();
+        assert!(
+            ran.contains("args=logout\n"),
+            "reason: args_not_fixed {ran}"
+        );
+        let real = dir.canonicalize().unwrap();
+        assert!(
+            ran.contains(&format!("pwd={}\n", real.display())),
+            "reason: not_in_folder {ran}"
+        );
+        // cargo hands its CARGO_* to every test: none of them gets through
+        assert!(!ran.contains("CARGO_"), "reason: env_leaked {ran}");
+        assert!(logged_out(&dir), "reason: gone_not_seen");
+    }
+
+    /// LO6: a conversation cannot ask for a logout; the page can.
+    #[test]
+    fn a_conversation_cannot_ask_for_a_logout() {
+        assert!(!crate::assistant::REQUEST_ACTS.contains(&LOGOUT));
+        assert!(crate::seat_input::PAGE_ACTS.contains(&LOGOUT));
+        assert!(
+            !crate::owner_ok::UNCOUNTED.contains(&OP_LOGOUT),
+            "reason: logout_uncounted"
+        );
+        assert!(
+            crate::owner_ok::WIRED.contains(&OP_LOGOUT),
+            "reason: logout_not_wired"
+        );
     }
 }

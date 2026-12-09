@@ -119,6 +119,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::ADD,
     crate::account_relay::REMOVE,
     crate::account_relay::ORDER,
+    crate::account_relay::LOGOUT,
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
     crate::account_relay::SEAT_ORDER,
@@ -1133,6 +1134,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::account_relay::browser_act(st, body).await;
+        }
+        // one account logged out by its provider's own logout (afb95 OPINION-acct-use-and-logout
+        // B): the built-in page in this pairing only, then the owner's fingerprint
+        Some(crate::account_relay::LOGOUT) => {
+            let logout_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if logout_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account is logged out from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::logout_act(st, body, by).await;
         }
         // an account's name (fc7f9 09:44): only the owner's word, no fingerprint, this page only
         Some(crate::account_relay::LABEL) => {
@@ -2821,6 +2836,20 @@ mod tests {
         assert!(
             gate < arm.find("label_act(st, body)").expect("act"),
             "reason: renamed_before_the_gate"
+        );
+        let at = src
+            .find("        Some(crate::account_relay::LOGOUT) => {")
+            .expect("reason: logout_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(concat!(
+                "held_as_user_page(&page).await || page.carried;\n            if logout_not_from",
+                "_this_page {\n                return refuse("
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_logs_out");
+        assert!(
+            gate < arm.find("logout_act(st, body, by)").expect("act"),
+            "reason: logged_out_before_the_gate"
         );
     }
 
