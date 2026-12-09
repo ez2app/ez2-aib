@@ -548,16 +548,16 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(po.calls.join() === 'screen_capture,screen_permission_open' && po.CT.perm === false && /把 aib-capture 打勾,再按一次 📸/.test(po.CT.note), 'reason: permopen_not_opened ' + po.calls + ' ' + po.CT.note);
     const pa = await run(() => ({ result: 'settings_opened', allowed: true })); await pa.perm();
     ok(/^已打開「螢幕錄製」設定:aib-capture 已經可以錄製螢幕;要關掉,在那一頁取消 aib-capture 的勾即可$/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note); // H:已允許時也開那一頁 ⇒ 字說頁開了、在那裡取消(aeb5c L1)
-    // 5b560 12-09 #991 定案(B 之前):按過設定鈕、再按 📸 還是不准 ⇒ 請用換版單重裝 AIB(不教 + 加回、不給路徑、不提 ⌘⇧G:AI 換得掉那支檔);不准叫人結束 AIB;沒按過不說
+    // 5b560 12-09 r9 第二版(afb95):按過設定鈕、再按 📸 還是不准 ⇒ 用換版單重裝 AIB;頁面不教 − 移除 / + 加回路徑 / ⌘⇧G(那等於教人把權限給同帳號換過的假程式);沒按過只說按設定鈕
     const pr = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : { throwCode: 'screen_permission_needed' })); await pr.perm(); await pr.go();
-    ok(/如果清單裡 aib-capture 已經打勾還是不行,請用換版單重裝 AIB,再按 📸$/.test(pr.CT.note) && pr.CT.perm === true && !/重裝/.test(perm.CT.note) && /按 📸 旁邊的「打開螢幕錄製設定」/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
+    ok(/如果清單裡 aib-capture 已經打勾還是不行,請用換版單重裝 AIB$/.test(pr.CT.note) && pr.CT.perm === true && !/重裝/.test(perm.CT.note) && /按 📸 旁邊的「打開螢幕錄製設定」,系統會跳出詢問/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
     ok(!/結束 AIB 再打開|請結束 AIB/.test(ws), 'reason: restart_word_misleads'); // 會誤導:重開不會讓權限回來
-    // afb95 #991 M2:B 之前 AIB 不核 aib-capture 是不是自己那支 ⇒ 頁面不教人自己加程式(+ / 路徑 / ⌘⇧G),第一次允許的字照實說這一點
-    ok(!/⌘⇧G|\+ 加回|ez2-aib\/bin\/aib-capture/.test(ws) && /系統會跳出詢問、清單裡會出現 aib-capture,把它打勾/.test(perm.CT.note), 'reason: perm_teaches_adding ' + perm.CT.note);
-    ok(/這一版 AIB 還不會核對清單裡的 aib-capture 是不是自己那一支/.test(perm.CT.note), 'reason: capture_identity_unsaid ' + perm.CT.note);
+    { const z = ws.slice(ws.indexOf('  async function ctShot() {'), ws.indexOf('  function ctFile() {')).split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+      ok(z.length > 1000 && !/加回|⌘⇧G|− 移除|\.ez2-aib\/bin|path:/.test(z), 'reason: perm_path_taught'); } // afb95:頁面不准教人把哪一個路徑加進清單
+    ok(po.CT.note.endsWith('只在這台是你自己在用的電腦時打勾') && /還不會核對清單裡的那一支是不是 AIB 自己裝的/.test(po.CT.note), 'reason: perm_risk_unsaid ' + po.CT.note); // 9ad07 / 5b560:B 之前照實寫殘留風險
     // afb95 H:aibd 自己被勾 ⇒ 請人移除 aibd 那筆(按鈕照給);aib-capture 起不來 ⇒ 說停用,不給按鈕
     const ah = await run(() => ({ throwCode: 'aibd_has_screen_permission' }));
-    ok(/AIB 主程式那一筆.*按 − 移除/.test(ah.CT.note) && ah.CT.perm === true, 'reason: aibd_ticked_word ' + ah.CT.note + ' ' + ah.CT.perm);
+    ok(/AIB 主程式那一筆.*按清單下方的「−」把它拿掉/.test(ah.CT.note) && ah.CT.perm === true, 'reason: aibd_ticked_word ' + ah.CT.note + ' ' + ah.CT.perm);
     const cu = await run(() => ({ throwCode: 'capture_unavailable' }));
     ok(/截圖先停用/.test(cu.CT.note) && cu.CT.perm === false, 'reason: unavailable_word ' + cu.CT.note + ' ' + cu.CT.perm);
     // 9ad07 #991 M1:設定鈕那邊 aib-capture 不在 / 不是這一版的 ⇒ 不叫人去勾(清單裡不會有它)
