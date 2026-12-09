@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# OR1–OR26 (12-09, r10; DECISION-onerow): one row 「📸 截圖 | 待決 | 訊息 | 指令」. Hovering 📸 shows ⚠ settings (only once
+# OR1–OR29 (12-09, r10; DECISION-onerow): one row 「📸 截圖 | 待決 | 訊息 | 指令」. Hovering 📸 shows ⚠ settings (only once
 # aibd said the permission is off) / 🎥 錄影 (grey, coming soon) / 🎨 取色 / 📎 附件, each with its shortcut (⌃⇧S / ⌃⇧V / ⌃⇧C by default):
 # click the label, press the new keys; a clash or a key with no ⌃ ⌥ ⌘ is refused; kept by aibd (hotkeys_get / hotkeys_set) or, without
 # them, only on this page. ⌃⇧V in a text box is left to the browser (paste as plain text). Favourites moved into the 「指令」 list.
@@ -62,3 +62,9 @@ k apps/web/dist/ws.css "@media (max-width:520px){.rowb:has(> .shotw){flex-wrap:n
 k apps/web/dist/ws.js "    if (on && CT.hist == null && typeof ctHistLoad === 'function') ctHistLoad()" "    if (false && CT.hist == null && typeof ctHistLoad === 'function') ctHistLoad()"
 # OR26 the strips are kept inside the window but not inside the middle panel, the 1280 strip covers the 事件 column (red on float_clamp)
 k apps/web/dist/ws.js "const box = p.closest && p.closest('.box')," "const box = null,"
+# OR27 ⌘C / Ctrl+V and the like can be set, copy and paste stop working in the input (red on hotkey_system_key_allowed)
+k apps/web/dist/ws.js "    if (HK_SYS.has(v)) return hkShow(v)" "    if (false) return hkShow(v)"
+# OR28 a Windows-key combination can be set, the system takes it first (red on hotkey_os_key_allowed)
+k apps/web/dist/ws.js "    if (!hkMac() && /(^|-)M-/.test(v)) return 'Windows 鍵" "    if (false) return 'Windows 鍵"
+# OR29 on a Mac ⌥ + letter alone can be set, it types ç and the like (red on hotkey_os_key_allowed)
+k apps/web/dist/ws.js "    if (hkMac() && !/(^|-)[CM]-/.test(v)) return '⌥ 加字母" "    if (false) return '⌥ 加字母"

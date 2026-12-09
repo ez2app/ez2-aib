@@ -6373,6 +6373,15 @@
   const HK_DEF = { shot: 'C-S-s', rec: 'C-S-v', pick: 'C-S-c' }, HK_NAME = { shot: '截圖', rec: '錄影', pick: '取色' };
   const HK_PAGE = { 'A-1': '指令第 1 個', 'A-2': '指令第 2 個', 'A-3': '指令第 3 個', 'A-4': '指令第 4 個', 'A-5': '指令第 5 個' }; // 頁面已經用掉的組合
   const HK_RE = /^(C-)?(A-)?(S-)?(M-)?([a-z0-9]|F[1-9]|F1[0-2])$/;
+  // 系統 / 瀏覽器自己的快捷鍵:設了會在輸入框把複製、貼上攔掉,或(關分頁、結束)頁面根本收不到 ⇒ 擋。⌘ 與 Ctrl 同一張(Windows 的 Ctrl = Mac 的 ⌘)
+  const HK_SYS = new Set([...'acvxzyswqrtnfplo'].flatMap((k) => ['C-' + k, 'M-' + k]).concat([...'tnwqzij'].flatMap((k) => ['C-S-' + k, 'S-M-' + k])));
+  // 只看組合本身(不看另外兩顆):系統 / 瀏覽器保留、Windows 鍵、Mac 只按 ⌥(打特殊字用);回原因或 ''
+  function hkSysBad(v) {
+    if (HK_SYS.has(v)) return hkShow(v) + ' 是系統 / 瀏覽器的快捷鍵(複製、貼上、關分頁這類),設了會讓它失效或收不到';
+    if (!hkMac() && /(^|-)M-/.test(v)) return 'Windows 鍵的組合是系統在用,請用 Ctrl 或 Alt';
+    if (hkMac() && !/(^|-)[CM]-/.test(v)) return '⌥ 加字母在 Mac 是打特殊字(例如 ⌥C 打出 ç),請再加 ⌃ 或 ⌘';
+    return '';
+  }
   const HK = { keys: {}, wait: '', loaded: false };
   const hkMac = () => /Mac|iPhone|iPad/.test(String((globalThis.navigator && navigator.platform) || ''));
   const hkGet = (k) => HK.keys[k] || HK_DEF[k];
@@ -6389,15 +6398,15 @@
   // 新組合擋不擋:回原因,可以用回 ''
   function hkBad(k, v) {
     if (!v || !HK_RE.test(v)) return '這個鍵不能當快捷鍵:用字母、數字或 F1–F12';
-    if (!/(^|-)[CAM]-/.test(v)) return '要加 ' + (hkMac() ? '⌃、⌥ 或 ⌘' : 'Ctrl 或 Alt') + ':只有字母(或只加 Shift)打字時會被吃掉';
+    if (!/(^|-)[CAM]-/.test(v)) return '要加 ' + (hkMac() ? '⌃ 或 ⌘' : 'Ctrl 或 Alt') + ':只有字母(或只加 Shift)打字時會被吃掉';
     for (const o of Object.keys(HK_DEF)) if (o !== k && hkGet(o) === v) return hkShow(v) + ' 已經是「' + HK_NAME[o] + '」的快捷鍵';
     if (HK_PAGE[v]) return hkShow(v) + ' 已經是「' + HK_PAGE[v] + '」的快捷鍵';
-    return '';
+    return hkSysBad(v);
   }
   function hkLoad() {
     if (HK.loaded) return; HK.loaded = true;
     if (!ctHas('hotkeys_get')) return;
-    act('hotkeys_get', {}).then((r) => { const K = r && r.keys; if (K && typeof K === 'object') for (const k of Object.keys(HK_DEF)) if (typeof K[k] === 'string' && HK_RE.test(K[k]) && /(^|-)[CAM]-/.test(K[k])) HK.keys[k] = K[k]; render(); }).catch(() => { /* 照預設 */ });
+    act('hotkeys_get', {}).then((r) => { const K = r && r.keys; if (K && typeof K === 'object') for (const k of Object.keys(HK_DEF)) if (typeof K[k] === 'string' && HK_RE.test(K[k]) && /(^|-)[CAM]-/.test(K[k]) && !hkSysBad(K[k])) HK.keys[k] = K[k]; render(); }).catch(() => { /* 照預設 */ });
   }
   // 整份交 aibd(沒設的給 '' = 用預設);aibd 拒絕 ⇒ 放回原樣、寫原因
   function hkSave(undo) {

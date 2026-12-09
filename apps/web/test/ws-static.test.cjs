@@ -8289,6 +8289,12 @@ const shortcutChecks = (async () => {
     ok(m.F.hkOf(ev('KeyS', 'CS')) === 'C-S-s' && m.F.hkOf(ev('KeyS', 'CS', { key: 'ß' })) === 'C-S-s' && m.F.hkOf(ev('Digit3', 'A')) === 'A-3' && m.F.hkOf(ev('F5', 'M')) === 'M-F5' && m.F.hkOf(ev('ShiftLeft', 'S')) === '' && m.F.hkOf(ev('Semicolon', 'C')) === '', 'reason: hotkey_from_event');
     ok(m.F.hkShow('C-S-s') === '⌃⇧S' && m.F.hkShow('C-A-S-M-F3') === '⌃⌥⇧⌘F3', 'reason: hotkey_label_mac ' + m.F.hkShow('C-S-s'));
     const w = mkH({ win: true }); ok(w.F.hkShow('C-S-v') === 'Ctrl+Shift+V' && w.F.hkShow('A-S-1') === 'Alt+Shift+1', 'reason: hotkey_label_windows ' + w.F.hkShow('C-S-v'));
+    // 系統 / 瀏覽器保留的(複製、貼上、關分頁…)擋;Windows 鍵擋;Mac 只按 ⌥(打特殊字)擋;預設三組不在保留表裡
+    { const sys = ['M-c', 'C-c', 'M-v', 'C-v', 'M-x', 'M-z', 'S-M-z', 'M-a', 'M-s', 'M-w', 'C-w', 'M-q', 'M-r', 'M-t', 'C-S-t', 'S-M-n', 'C-S-i'];
+      const bad = sys.filter((v) => !/系統 \/ 瀏覽器的快捷鍵/.test(m.F.hkBad('shot', v)));
+      ok(!bad.length && /系統 \/ 瀏覽器/.test(w.F.hkBad('shot', 'C-v')), 'reason: hotkey_system_key_allowed ' + bad.join());
+      ok(/Windows 鍵/.test(w.F.hkBad('shot', 'S-M-k')) && w.F.hkBad('shot', 'C-A-k') === '' && /打特殊字/.test(m.F.hkBad('shot', 'A-k')) && /打特殊字/.test(m.F.hkBad('shot', 'A-S-k')) && m.F.hkBad('shot', 'C-A-k') === '' && w.F.hkBad('shot', 'A-k') === '', 'reason: hotkey_os_key_allowed');
+      ok(['C-S-s', 'C-S-v', 'C-S-c'].every((v) => !/系統/.test(m.F.hkBad('x', v))), 'reason: hotkey_default_reserved'); }
     // 擋:單一字母、只加 Shift、撞另一顆、撞 ⌥1–⌥5;自己原本那組可以
     ok(/要加/.test(m.F.hkBad('shot', 's')) && /要加/.test(m.F.hkBad('shot', 'S-s')) && /「錄影」/.test(m.F.hkBad('shot', 'C-S-v')) && /指令第 2 個/.test(m.F.hkBad('pick', 'A-2')) && m.F.hkBad('shot', 'C-S-s') === '' && m.F.hkBad('shot', 'C-A-x') === '' && /不能當快捷鍵/.test(m.F.hkBad('shot', '')), 'reason: hotkey_bad_combo_allowed');
     // 這台沒有 hotkeys_set:改得了、說重整會回預設、不送 act;撞鍵擋下不改
@@ -8303,7 +8309,7 @@ const shortcutChecks = (async () => {
     m2.F.hkSet('rec', 'C-S-v'); ok(!('rec' in m2.F.HK.keys), 'reason: hotkey_default_kept_as_custom');
     m2.F.hkSet('pick', 'C-A-p'); m2.acts.length = 0; m2.F.hkReset(); ok(Object.keys(m2.F.HK.keys).length === 0 && JSON.stringify(m2.acts) === '[["hotkeys_set",{"keys":{"shot":"","rec":"","pick":""}}]]', 'reason: hotkey_reset ' + JSON.stringify(m2.acts));
     // 讀回 aibd 的:格式不對 / 沒修飾鍵的不收
-    const m4 = mkH({ acts: ['hotkeys_get'], actRes: { keys: { shot: 'C-A-q', rec: 'v', pick: 'C-S-c;x' } } }); m4.F.hkLoad(); await flushH(); await flushH();
+    const m4 = mkH({ acts: ['hotkeys_get'], actRes: { keys: { shot: 'C-A-q', rec: 'v', pick: 'M-c' } } }); m4.F.hkLoad(); await flushH(); await flushH();
     ok(JSON.stringify(m4.F.HK.keys) === '{"shot":"C-A-q"}' && m4.acts.length === 1, 'reason: hotkey_load_trusts_bad ' + JSON.stringify(m4.F.HK.keys));
     m4.F.hkLoad(); ok(m4.acts.length === 1, 'reason: hotkey_load_every_render');
     // 按下去:⌃⇧S 截圖、⌃⇧C 取色(都 preventDefault);⌃⇧V 錄影還沒好 ⇒ 說即將開放;沒有輸入框的畫面不攔
