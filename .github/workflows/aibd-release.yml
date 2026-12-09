@@ -610,7 +610,12 @@ jobs:
           for f in "$NAME" "$CAPTURE"; do
             info "$f" | grep -Eq '^CodeDirectory .* flags=0x[0-9a-f]*\(.*runtime.*\)' || { echo "::error::$f is not signed with the hardened runtime"; exit 1; }
             /usr/bin/codesign -v --strict "$f" || { echo "::error::$f signature does not verify"; exit 1; }
+            ent=$(/usr/bin/codesign -d --entitlements - "$f" 2>/dev/null) || { echo "::error::$f entitlements cannot be read"; exit 1; }
+            [ -z "$ent" ] || { echo "::error::$f has entitlements: $ent"; exit 1; }
           done
+          # each is signed as itself (afb95 REVIEW-PR996 L1)
+          [ "$(info "$NAME" | sed -n 's/^Identifier=//p')" = app.Ez2.AIB.aibd ] || { echo "::error::$NAME Identifier is not app.Ez2.AIB.aibd"; exit 1; }
+          [ "$(info "$CAPTURE" | sed -n 's/^Identifier=//p')" = app.Ez2.AIB.capture ] || { echo "::error::$CAPTURE Identifier is not app.Ez2.AIB.capture"; exit 1; }
           want=$(cd_of "$NAME"); got=$("./$CAPTURE" expect) || { echo "::error::$CAPTURE expect failed"; exit 1; }
           echo "aibd CDHash $want; $CAPTURE is built for $got"
           [ "${#want}" = 40 ] && [ "$got" = "$want" ] || { echo "::error::$CAPTURE is built for '$got', not the uploaded aibd '$want'"; exit 1; }
