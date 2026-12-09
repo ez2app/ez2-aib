@@ -2017,6 +2017,7 @@ label.rvr{cursor:pointer}
 .ach .acbtn{flex-wrap:nowrap}
 .acrl{margin:6px 0 8px;min-width:0}.acrl .rlc{max-width:100%}
 .acsync{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px;font-size:11px;color:var(--dim)}.acsync .acft.old,.acl .acm.old{color:var(--orange)}.acsync .acsy{padding:1px 8px;font-size:11px;margin-left:auto}.acsync .acsym{flex-basis:100%;color:var(--dim)}.acsync .acsym.bad{color:var(--orange)}
+:root[data-theme="light"] .acsync .acft.old,:root[data-theme="light"] .acl .acm.old,:root[data-theme="light"] .acsync .acsym.bad{color:#9a5600}
 .acc .acq.st{opacity:.6}
 /* Andy 21:3x 整齊一致:第一列 ▸ · 燈 · 名字 · 狀態 · 瀏覽器 · 鈕;收合時第二列固定 5 小時 / 每週 兩格 */
 .acc .ach{display:grid;grid-template-columns:16px 10px minmax(0,1fr) auto 96px 56px;column-gap:6px;align-items:center;margin-bottom:0}

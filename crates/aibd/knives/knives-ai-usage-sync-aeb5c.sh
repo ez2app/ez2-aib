@@ -25,3 +25,7 @@ k apps/web/dist/ws.js 'keep = ((S.acu && S.acu.rows) || []).filter((x) => x.engi
 k apps/web/dist/ws.js "if (sy) { acuSync(String(sy.dataset.acusync)); return; } }" 'if (sy) { acuLoad(true); return; } }'
 # SY8 the device code goes back to hard white and vanishes on the light theme (red on relog_code_white_on_light)
 k apps/web/dist/ws.css 'border:2px solid var(--rlb);color:var(--text);user-select:all;' 'border:2px solid var(--rlb);color:#fff;user-select:all;'
+# SY9 the light theme keeps the dark-theme orange #f0a04a, about 2.1:1 on white (001c4 REVIEW-pr981 N1; red on usage_old_light_unreadable)
+k apps/web/dist/ws.css ':root[data-theme="light"] .acsync .acsym.bad{color:#9a5600}' ':root[data-theme="light"] .acsync .acsym.bad{color:#f0a04a}'
+# SY10 「這次取不到」 is left out of the light rule and stays pale (red on usage_old_light_unreadable)
+k apps/web/dist/ws.css ',:root[data-theme="light"] .acsync .acsym.bad{color:#9a5600}' '{color:#9a5600}'
