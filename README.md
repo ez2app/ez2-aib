@@ -275,7 +275,7 @@ it skips it and says so). `aib uninstall` takes all of these out again.
 Screen pictures on macOS: the cockpit's 📸 button uses a small program of its own, `aib-capture`, and only that
 program should be allowed in System Settings → Privacy & Security → Screen Recording. Press 「打開螢幕錄製設定」, the first item
 in the 📸 menu, once: the system asks, adds `aib-capture` to that list, and you tick it. If it is ticked and 📸 is still refused,
-reinstall AIB with the update sheet; do not add a program to the list yourself. If AIB's main program (the `aibd` line, in
+reinstall AIB by following the Install section of the release page; do not add a program to the list yourself. If AIB's main program (the `aibd` line, in
 `~/.ez2-aib/bin`) is ticked there, every AI seat could read your screen, so 📸 stays off until you select that line and
 press −. Known limit for now: this version of AIB does not yet check that the `aib-capture` in the list is its own copy
 (a later signing change will), so tick only the line that appears after you press the button and the system asks.
