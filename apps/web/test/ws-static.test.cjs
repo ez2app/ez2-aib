@@ -4369,7 +4369,7 @@ lateChecks.push((async () => {
     const T = []; const g = vm.createContext({ REPO_WHY: {}, S: {}, esc: (x) => String(x), render: () => {}, setTimeout: (f, ms) => { T.push(ms); return 1; }, clearTimeout: () => {}, Date });
     vm.runInContext(src + '\nthis.G = gateWhy; this.see = fpLimSee; this.on = fpLimOn; this.btn = fpLimBtn; this.left = fpLeftHtml;', g);
     const two = g.G({ reason: 'pair_touch_limited', body: { retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] } }), same = g.G({ reason: 'pair_touch_limited', body: { next_hms: ['18:16:23', '18:16:23'] } });
-    ok(two === '剛才按太多次指紋,18:16 後可按 1 次,18:21 後再 1 次;這段時間按了也不會跳出確認(10 分鐘最多 3 次、一小時最多 6 次;配對、搬席、加權限、登記倉、開席共用,取消或沒按也算)' && same.includes(',18:16 後可按 2 次;') && !/指紋窗/.test(two + same), 'reason: limit_next_two_moments ' + two);
+    ok(two === '剛才按太多次指紋,18:16 後可按 1 次,18:21 後再 1 次;這段時間按了也不會跳出確認(10 分鐘最多 3 次、一小時最多 6 次;配對、搬席、加權限、登記倉、開席共用,取消或沒按也算;重新登入、關技能、效能調整、重開席、換版後再確認另計)' && same.includes(',18:16 後可按 2 次;') && !/指紋窗/.test(two + same), 'reason: limit_next_two_moments ' + two);
     const soon = Math.floor(Date.now() / 1000) + 600;
     g.see({ reason: 'pair_touch_limited', body: { retry_at: soon, retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] } });
     ok(g.on() && g.btn() === '18:16 後可再按' && T.length === 1 && T[0] > 599000 && T[0] < 601000, 'reason: limit_stops_the_button ' + g.btn() + ' ' + T);
@@ -4377,7 +4377,11 @@ lateChecks.push((async () => {
     ok(!g.on() && T.length === 1, 'reason: limit_only_its_own_code_and_future');
     g.S.oc = { d: { touch: { remaining: 2, next_at: [], next_hms: ['18:00:00', '18:00:00'] } } };
     const l2 = g.left({ mode: 'dgrs' }); g.S.oc.d.touch = { remaining: 0, next_hms: ['18:16:23', '18:21:05'] }; const l0 = g.left({ mode: 'dgrs' }), lw = g.left({ mode: 'work' }); g.S.oc.d = {}; const ln = g.left({ mode: 'dgrs' });
-    ok(l2.includes('現在還能連續按指紋 2 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算)') && l0.includes('現在不能再按指紋,18:16 後可按 1 次,18:21 後再 1 次') && lw === '' && ln === '', 'reason: limit_left_before_pressing ' + l0);
+    ok(l2.includes('現在還能連續按指紋 2 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算;重新登入、關技能、效能調整、重開席、換版後再確認另計,不算在這裡)') && l0.includes('(配對、搬席、加權限、登記倉、開席共用;重新登入、關技能、效能調整、重開席、換版後再確認另計,不算在這裡)') && l0.includes('現在不能再按指紋,18:16 後可按 1 次,18:21 後再 1 次') && lw === '' && ln === '', 'reason: limit_left_before_pressing ' + l0);
+    { // DECISION-touch-uncounted S4/S5:aibd 說 limit: uncounted ⇒ 講不算次數那一組的上限,不講 3 / 6 次
+      const u1 = g.G({ reason: 'pair_touch_limited', body: { limit: 'uncounted', retry_hms: '18:48:45' } }), u0 = g.G({ reason: 'pair_touch_limited', body: { limit: 'uncounted' } });
+      ok(u1 === '剛才按太多次指紋,18:48 後再試(重新登入、關技能、效能調整、重開席、換版後再確認這幾種不算一般次數,但合起來 10 分鐘最多 6 次、一小時最多 12 次;取消或沒按也算)' && u0.startsWith('剛才按太多次指紋,晚點再試(') && !/最多 3 次/.test(u1 + u0), 'reason: limit_uncounted_words ' + u1);
+    }
     { // c2f0b 9778bccc3f M1:aibd 只給秒數(Windows 沒 date、不給 *_hms)⇒ 頁面照本機時區寫,不是整句空
       const hm = (x) => { const d = new Date(x * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
       const a1 = Math.floor(Date.now() / 1000) + 700, a2 = a1 + 282;
