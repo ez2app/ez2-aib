@@ -15,7 +15,7 @@ tp() { python3 -I scripts/knife.py crates/aibd/src/touch.rs "$1" "$2" \
 # PFK1 a check that cannot ask now reaches the gate (reason: not_ready_counted)
 ok '        if let Err(why) = self.presence.ready_now() {' '        if let Err(why) = self.presence.ready_now().or(Ok::<(), &str>(())) {'
 # PFK2 the gesture's readiness not read before the gate (reason: gesture_not_read)
-tp '        (self.ready)().map(|()| ())' '        Ok(()).or((self.ready)())'
+tp '        (self.ready)() // the reading every ask makes first' '        Ok::<(), ()>(()).or((self.ready)()) // the reading every ask makes first'
 # PFK3 a key device's readiness not read (reason: key_device_not_read)
 tp '        self.dev.ready_now(&self.key.blob)' '        self.dev.ready_now(&self.key.blob).or(Ok(()))'
 # PFK4 a swappable key's readiness not read (reason: swap_device_not_read)

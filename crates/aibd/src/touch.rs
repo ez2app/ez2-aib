@@ -751,7 +751,7 @@ impl Presence for GesturePresence {
     /// The same reading every ask makes first (no Hello set up ⇒ `no_biometry`), now before
     /// the gate.
     fn ready_now(&self) -> Result<(), &'static str> {
-        (self.ready)().map(|()| ())
+        (self.ready)() // the reading every ask makes first
     }
     fn ask_until(
         &self,
