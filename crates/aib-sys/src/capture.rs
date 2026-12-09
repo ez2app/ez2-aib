@@ -109,6 +109,19 @@ pub const CAPTURE_EXE: &str = "aib-capture";
 /// The name of the folder (in aibd's data) the crosshair writes into: `select` takes no other
 /// (9ad07 #991 L2).
 pub const CAPTURE_DIR: &str = "capture";
+/// The names that folder has: [`CAPTURE_DIR`], or with the suffix aibd gives a new folder on
+/// macOS so indexers keep out (aibd `folders::folder`: `capture.noindex`). 5b560 12-09 r9 on a
+/// real Mac: `select` took only `capture`, so every 📸 there was refused (500 capture_failed).
+pub const CAPTURE_DIR_NAMES: [&str; 2] = ["capture", "capture.noindex"];
+
+/// Whether `dir` is named as aibd's capture folder ([`CAPTURE_DIR_NAMES`]).
+pub fn capture_dir_named(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|n| {
+        CAPTURE_DIR_NAMES
+            .iter()
+            .any(|c| n == std::ffi::OsStr::new(c))
+    })
+}
 /// `aib-capture preflight`: [`PREFLIGHT_YES`] / [`PREFLIGHT_NO`] / [`PREFLIGHT_NONE`].
 pub const MODE_PREFLIGHT: &str = "preflight";
 /// `aib-capture ask`: the system's own window (once per program); the same codes.
@@ -246,7 +259,7 @@ fn select_code_with(
 }
 
 /// Whether `select` refuses `path`: not absolute, a `..` in it (9ad07 #991 L2: `parent()` is
-/// only the text), its folder not named [`CAPTURE_DIR`], not a 0700 folder of this user, or the
+/// only the text), its folder not named as aibd's ([`capture_dir_named`]), not a 0700 folder of this user, or the
 /// name taken.
 fn select_refused(path: &Path) -> bool {
     use std::path::Component;
@@ -257,7 +270,7 @@ fn select_refused(path: &Path) -> bool {
     let Some(dir) = path.parent().filter(|_| plain) else {
         return true;
     };
-    if path.file_name().is_none() || dir.file_name() != Some(std::ffi::OsStr::new(CAPTURE_DIR)) {
+    if path.file_name().is_none() || !capture_dir_named(dir) {
         return true;
     }
     private_dir_exists(dir).is_err() || std::fs::symlink_metadata(path).is_ok()
@@ -982,6 +995,9 @@ mod tests {
         let other = base.join("other");
         std::fs::create_dir(&other).unwrap();
         std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let alike = base.join("alike").join("capture.other");
+        std::fs::create_dir_all(&alike).unwrap();
+        std::fs::set_permissions(&alike, std::fs::Permissions::from_mode(0o700)).unwrap();
         // 9ad07 #991 L2: `capture/../capture` is the same 0700 folder, refused for the `..` alone
         let up = d.join("..").join(CAPTURE_DIR).join("a.png");
         for (path, why) in [
@@ -994,6 +1010,7 @@ mod tests {
                 "not_the_capture_folder",
             ),
             (up.display().to_string(), "dot_dot"),
+            (alike.join("a.png").display().to_string(), "capture_alike"),
         ] {
             // a fake crosshair: a broken check must not put a real one on the screen
             let mut shown = false;
@@ -1010,6 +1027,16 @@ mod tests {
             Ok(true)
         });
         assert!(code == 0 && shown == 1, "reason: fresh_name_refused");
+        // aibd's folder on macOS is `capture.noindex` (5b560 r9 real Mac): reached as well
+        let nx = base.join("nx").join("capture.noindex");
+        std::fs::create_dir_all(&nx).unwrap();
+        std::fs::set_permissions(&nx, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut shown = 0;
+        let code = select_code_with(&nx.join("a.png"), |_| {
+            shown += 1;
+            Ok(true)
+        });
+        assert!(code == 0 && shown == 1, "reason: noindex_folder_refused");
         assert!(!base.join("no").exists(), "reason: folder_made");
         let _ = std::fs::remove_dir_all(&base);
     }

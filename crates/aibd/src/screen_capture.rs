@@ -424,14 +424,16 @@ pub fn shoot(tmp: &Path) -> Outcome {
         Err(CaptureError::PermissionNeeded) => return Outcome::PermissionNeeded,
         Err(CaptureError::Unsupported) => return Outcome::NotSupported,
         Err(CaptureError::Unavailable) => return Outcome::Unavailable,
-        Err(CaptureError::NotOurs(_) | CaptureError::Failed(_)) => return Outcome::Failed,
+        Err(e @ (CaptureError::NotOurs(_) | CaptureError::Failed(_))) => {
+            return failed("start", None, &e)
+        }
     };
     let op = crate::timers::SCREEN_CAPTURE_WAIT.begin(Some(Instant::now() + LIMIT));
     let status = loop {
         match s.try_wait() {
             Ok(Some(st)) => break st,
             Ok(None) => {}
-            Err(_) => return Outcome::Failed,
+            Err(e) => return failed("wait", None, &e),
         }
         if !op.tick() {
             // one last look: a pick that ended right at the limit is kept
@@ -446,8 +448,21 @@ pub fn shoot(tmp: &Path) -> Outcome {
         Ok(Taken::Png(b)) => Outcome::Png(b),
         Ok(Taken::Cancelled) => Outcome::Cancelled,
         Err(CaptureError::Unavailable) => Outcome::Unavailable,
-        Err(_) => Outcome::Failed,
+        Err(e) => failed("finish", status.code(), &e),
     }
+}
+
+/// 5b560 12-09 r9 (a 500 with nothing in the log): every failed 📸 says one WARN line, the step,
+/// aib-capture's exit code and the error's words (no path, no picture).
+#[cfg(target_os = "macos")]
+fn failed(step: &'static str, code: Option<i32>, why: &dyn std::fmt::Display) -> Outcome {
+    tracing::warn!(
+        target: "aibd::screen_capture",
+        step,
+        exit_code = ?code,
+        "capture_failed: {why}"
+    );
+    Outcome::Failed
 }
 
 /// No crosshair here (the page uses getDisplayMedia).
@@ -592,11 +607,17 @@ pub async fn act(st: AppState, body: Value) -> Response {
             "too_large",
             "a picture is at most 12 MB",
         ),
-        Err(_) => refuse(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "capture_failed",
-            "the picture was not taken",
-        ),
+        Err(other) => {
+            // shoot said its own; the rest (keeping the picture, a lost task) is said here
+            if other != "capture_failed" {
+                tracing::warn!(target: "aibd::screen_capture", code = other, "capture_failed");
+            }
+            refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "capture_failed",
+                "the picture was not taken",
+            )
+        }
     }
 }
 
@@ -1126,6 +1147,26 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// 5b560 12-09 r9 real Mac (500 capture_failed): the folder aibd hands `aib-capture select`
+    /// is one it takes, new (`capture.noindex` on macOS) and old (`capture` already there).
+    #[test]
+    fn aib_capture_takes_the_folder_aibd_uses() {
+        let d = tempfile::tempdir().unwrap();
+        let new = crate::folders::folder(d.path(), TMP_DIR);
+        assert!(
+            aib_sys::capture::capture_dir_named(&new),
+            "reason: aibd_folder_refused {}",
+            new.display()
+        );
+        std::fs::create_dir(d.path().join(TMP_DIR)).unwrap();
+        let old = crate::folders::folder(d.path(), TMP_DIR);
+        assert!(
+            aib_sys::capture::capture_dir_named(&old),
+            "reason: aibd_old_folder_refused {}",
+            old.display()
+        );
     }
 
     /// At start: aibd ticked ⇒ the FINDING is said (macOS only, where the act is listed).
