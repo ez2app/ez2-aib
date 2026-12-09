@@ -6948,7 +6948,7 @@ const shortcutChecks = (async () => {
   const a = ws.indexOf('  const PRESS_KEYS = '), b = ws.indexOf('  async function relogin(pv) {');
   ok(a > 0 && b > a, 'reason: press_lock_missing');
   const px = vm.createContext({ S: { pressDown: '' } });
-  vm.runInContext(ws.slice(a, b) + 'this.pressKeyOf = pressKeyOf; this.pressSame = pressSame;', px);
+  vm.runInContext(ws.slice(a, b) + 'this.pressKeyOf = pressKeyOf; this.pressSame = pressSame; this.pressDownAt = pressDownAt;', px);
   const btn = (attr, v) => { const o = { getAttribute: (k) => (k === attr ? v : null), closest: (q) => (q === '[' + attr + ']' ? o : null) }; return o; };
   const claude = btn('data-relogin', 'claude'), codex = btn('data-relogin', 'codex'), other = { closest: () => null };
   const press = (downOn, upOn, detail) => { px.S.pressDown = px.pressKeyOf(downOn); return px.pressSame({ detail }, upOn, 'data-relogin'); };
@@ -6962,6 +6962,11 @@ const shortcutChecks = (async () => {
   // 接線:兩處點擊先問 pressSame;按下的記錄在 capture 階段
   ok(ws.includes("const rlb = x.closest('[data-relogin]'); if (rlb && !pressSame(e, rlb, 'data-relogin')) return;"), 'reason: press_lock_not_on_relogin');
   ok(ws.includes("const b = x.closest('[data-arrelog]'); if (b && !pressSame(e, b, 'data-arrelog')) return;"), 'reason: press_lock_not_on_relay');
-  ok(ws.includes("el.addEventListener('pointerdown', (e) => { S.pressDown = (e.pointerType === 'mouse' && e.button !== 0) ? '' : pressKeyOf(e.target); }, true);"), 'reason: press_down_not_recorded');
+  // 按下:左鍵 / 觸控記下那一顆,右鍵不算
+  px.pressDownAt({ pointerType: 'mouse', button: 0, target: claude }); ok(px.S.pressDown === 'data-relogin=claude', 'reason: press_down_not_recorded');
+  px.pressDownAt({ pointerType: 'mouse', button: 2, target: claude }); ok(px.S.pressDown === '', 'reason: press_right_button_recorded');
+  px.pressDownAt({ pointerType: 'touch', button: 0, target: codex }); ok(px.S.pressDown === 'data-relogin=codex', 'reason: press_touch_not_recorded');
+  // aeb5c REVIEW-pr979 M1:事件卡對話框(document.body 底下)的「重綁」也要記得到 ⇒ 掛在 document,不是 #app
+  ok(ws.includes("  document.addEventListener('pointerdown', pressDownAt, true);") && !/\bel\.addEventListener\('pointerdown', pressDownAt/.test(ws), 'reason: press_down_not_on_document');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
