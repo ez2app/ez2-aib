@@ -100,6 +100,12 @@ pub fn write(data: &Path, level: Level, by: &str, at: u64) -> Result<(), &'stati
     crate::platform::write_private_file(&file, &body).map_err(|_| "talk_limit_store")
 }
 
+/// Whether a page may move or read the switch: the built-in page in this pairing only; a user
+/// folder page (HTML an AI can write) and a pairing carried over an update may not.
+pub fn page_may_move(user_page: bool, carried: bool) -> bool {
+    !user_page && !carried
+}
+
 /// `{level}` of a set body (nothing else taken).
 pub fn parse(body: &Value) -> Option<Level> {
     let o = body.as_object()?;
@@ -183,6 +189,14 @@ pub async fn status() -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_built_in_page_in_this_pairing() {
+        assert!(page_may_move(false, false));
+        assert!(!page_may_move(true, false), "reason: user_page_may_move");
+        assert!(!page_may_move(false, true), "reason: carried_pair_may_move");
+        assert!(!page_may_move(true, true));
+    }
 
     #[test]
     fn levels_and_body() {

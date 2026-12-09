@@ -33,7 +33,7 @@ async fn only_the_built_in_page_moves_one_seats_hour() {
         async move { d.call("POST", "/api/v1/act", Some(&c), Some(&b)).await }
     };
 
-    // a seat never widens its own hour, nor reads the switch
+    // a seat's token neither moves nor reads the switch
     for b in [set("off"), STATUS.to_owned()] {
         let r = act(tok.clone(), b).await;
         assert_eq!(r.code, 403, "reason: seat_token_moved_the_limit {}", r.body);

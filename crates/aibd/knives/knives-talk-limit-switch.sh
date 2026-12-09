@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # talk_limit_page uses the seat-input harness (cfg(unix)); the lib and page tests run anywhere
-# TL1–TL12 (12-10, DESIGN-talk-limit-switch r0): the message-limit switch. Three levels move only one seat's
+# TL1–TL13 (12-10, DESIGN-talk-limit-switch r0): the message-limit switch. Three levels move only one seat's
 # hour (60 / 240 / not counted); the cabin's hour and the 40 rounds stay at every level; only the built-in page
-# in this pairing moves or reads it (a seat's token and a user folder page get 403 page_only); the level is kept
+# in this pairing moves or reads it (a seat's token, a user folder page and a pairing carried over an update get 403 page_only); the level is kept
 # in the data folder for the next start. The page row shows the level and the two stops that stay.
 # Each, broken, turns its test red on its own reason. os=unix: talk_limit_page uses the unix-only harness.
 set -eu
@@ -24,10 +24,10 @@ kl crates/aibd/src/seat_send.rs "        if self.rounds.get(&pair).copied().unwr
 kl crates/aibd/src/talk_limit.rs "        .and_then(|v| v[\"level\"].as_str().and_then(Level::of))" "        .and_then(|_| None::<Level>)" talk_limit::tests::kept_over_a_restart
 # TL5 a set body takes keys beyond type and level (red on levels_and_body)
 kl crates/aibd/src/talk_limit.rs "    if o.keys().any(|k| k != \"type\" && k != \"level\") {" "    if o.keys().any(|k| k == \"\") {" talk_limit::tests::levels_and_body
-# TL6 a seat's token reaches the switch (red on seat_token_moved_the_limit)
+# TL6 a seat's token is not answered page_only for the switch (red on seat_token_moved_the_limit)
 kt crates/aibd/src/seat_input.rs "                Some(crate::talk_limit::SET | crate::talk_limit::STATUS)" "                Some(\"talk_limit_never\")"
 # TL7 a user folder page moves it (red on user_page_moved_the_limit)
-kt crates/aibd/src/seat_input.rs "if user_page_sets_no_limit || page.carried {" "if page.carried {"
+kt crates/aibd/src/seat_input.rs "crate::talk_limit::page_may_move(held_as_user_page(&page).await, page.carried)" "crate::talk_limit::page_may_move(false, page.carried)"
 # TL8 the page row no longer says the two stops stay (red on tl_keep_words_lost)
 kp apps/web/dist/ws.js "<div class=\"apn\">\${esc(tlW('keep').replace('{c}', String(d.c)).replace('{r}', String(d.r)))}</div>" ""
 # TL9 a level that does not match its numbers is taken (red on tl_take_odd)
@@ -38,3 +38,5 @@ kp apps/web/dist/ws.js "if (!T || T.busy || hasAct(TL_SET) !== true || !TL_LV.in
 kp apps/web/dist/ws.js "\${naHtml()}\${tlHtml()}\${aqHtml()}" "\${naHtml()}\${aqHtml()}"
 # TL12 a page that may not change it is told it could not read it (red on tl_page_only)
 kp apps/web/dist/ws.js "T.off = rgCode(e) === 'page_only'; }" "T.off = false; }"
+# TL13 a pairing carried over an update moves it (red on carried_pair_may_move)
+kl crates/aibd/src/talk_limit.rs "    !user_page && !carried" "    !user_page" talk_limit::tests::only_the_built_in_page_in_this_pairing

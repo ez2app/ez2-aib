@@ -463,7 +463,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             if let Some(r) = crate::site_seat::site_seat_gate(&st, &key, &body).await {
                 return r;
             }
-            // the message-limit switch is the person's: a seat never widens its own hour
+            // the message-limit switch is the person's: a seat's token neither moves nor reads it
+            // (the level file in the data folder is a pace, not a guard: DESIGN-talk-limit-switch)
             if matches!(
                 body.get("type").and_then(Value::as_str),
                 Some(crate::talk_limit::SET | crate::talk_limit::STATUS)
@@ -1215,8 +1216,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // the message-limit switch (DESIGN-talk-limit-switch): the built-in page in this pairing
         // only, as talk_resume; the cabin's hour and the rounds stay whatever it says
         Some(k @ (crate::talk_limit::SET | crate::talk_limit::STATUS)) => {
-            let user_page_sets_no_limit = held_as_user_page(&page).await;
-            if user_page_sets_no_limit || page.carried {
+            if !crate::talk_limit::page_may_move(held_as_user_page(&page).await, page.carried) {
                 return refuse(
                     StatusCode::FORBIDDEN,
                     "page_only",
