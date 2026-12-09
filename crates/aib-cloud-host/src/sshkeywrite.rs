@@ -213,7 +213,7 @@ fn swap_in(path: &Path, bytes: &[u8], owner: Owner) -> Result<(), &'static str> 
     {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err("temp_exists"),
-        Err(_) => return Err("cannot_write"),
+        Err(_) => return Err("stage_failed"),
     };
     let written = f
         .write_all(bytes)
@@ -224,16 +224,16 @@ fn swap_in(path: &Path, bytes: &[u8], owner: Owner) -> Result<(), &'static str> 
     drop(f);
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
-        return Err("cannot_write");
+        return Err("stage_failed");
     }
     if fs::rename(&tmp, path).is_err() {
         let _ = fs::remove_file(&tmp);
-        return Err("cannot_write");
+        return Err("swap_failed");
     }
     let dir = path.parent().unwrap_or(Path::new("."));
     File::open(dir)
         .and_then(|d| d.sync_all())
-        .map_err(|_| "cannot_write")
+        .map_err(|_| "swap_failed")
 }
 
 /// Puts back what [`read_before`] kept, by the same steps, and reads it back: the kept bytes
@@ -299,14 +299,15 @@ fn write_key_file_then(
         return Err(WriteBad::Refused("key_text_unended"));
     }
     if text.lines().any(|l| !lines.reads(l)) {
-        return Err(WriteBad::Refused("key_line_unread"));
+        return Err(WriteBad::Refused("keygen_rejects_line"));
     }
     match swap_in(path, text.as_bytes(), owner) {
         Ok(()) => {}
         // the temporary file was there before us: not ours, nothing touched
         Err("temp_exists") => return Err(WriteBad::Refused("temp_exists")),
-        // the rename did not happen or the directory did not sync: the file may or may not
-        // be the new one; put the old one back all the same
+        // the temporary file could not be written (`stage_failed`: the key file untouched), or
+        // the rename or the directory sync failed (`swap_failed`: the file may or may not be
+        // the new one); put the old one back all the same and read it back
         Err(w) => {
             return match put_back_unlocked(path, &before, owner) {
                 Ok(()) => Err(WriteBad::RolledBack(w)),
@@ -453,7 +454,7 @@ mod tests {
         };
         let text = format!("{LINE_A}{LINE_B}");
         let got = locked(&d, |h| write_key_file(h, &f, &text, me(&d), &lines));
-        assert_eq!(got, Err(WriteBad::Refused("key_line_unread")));
+        assert_eq!(got, Err(WriteBad::Refused("keygen_rejects_line")));
         assert_eq!(fs::read_to_string(&f).unwrap(), LINE_A);
         assert!(!temp_path(&f).exists());
         // a text whose last line is not ended is refused too: sshd would glue the next to it
