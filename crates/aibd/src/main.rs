@@ -331,6 +331,8 @@ async fn run() -> ExitCode {
     // cleared); the mirror only with "dm_mirror": true there
     aibd::bridge_cfg::set_dir(&cfg.data_dir);
     aibd::folders::prepare(&cfg.data_dir);
+    // afb95 H (5b560 VERIFY 12-09): aibd itself must not hold Screen Recording; said once here
+    let _ = aibd::screen_capture::warn_if_ticked(aib_sys::capture::allowed);
     aibd::dm_import::start(|k| std::env::var(k).ok(), cfg.data_dir.clone());
     let shutdown = platform::shutdown_signal();
     match server::run(cfg, shutdown, |s| {

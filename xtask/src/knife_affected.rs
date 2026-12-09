@@ -81,6 +81,8 @@ pub const VETTED_BUILD_RS: &[&str] = &["crates/aib-cloud-host/build.rs"];
 /// path segment, a trailing `/` a folder, `**` alone every file of the repo. `the_repo_crates_read_outside_only_what_is_listed`
 /// turns red when a crate starts reading outside and is not listed here.
 pub const EXTRA_INPUTS: &[(&str, &str)] = &[
+    // modes.rs main_reads_the_build_variable_the_script_sets: the release script that builds it
+    ("aib-capture", "scripts/release/aib-capture-mac.sh"),
     ("aib-cloud", "crates/*/Cargo.toml"),
     ("aib-dmq", "aib/tests/fixtures/dm-spec/"),
     ("aib-dmq-store", "aib/src/cockpit/dmq-route.sh"),
