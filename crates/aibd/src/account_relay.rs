@@ -2454,6 +2454,7 @@ pub fn logout_env(
     let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
         ("HOME".into(), home.as_os_str().to_owned()),
         ("TERM".into(), "dumb".into()),
+        ("NO_BROWSER".into(), "1".into()),
         ("LANG".into(), lang.unwrap_or_else(|| "en_US.UTF-8".into())),
     ];
     if let Some(d) = dir {
@@ -2482,7 +2483,8 @@ pub fn logged_out(lo: &Logout, dir: &Path) -> bool {
 }
 
 /// The provider's own logout, run in the account's folder with nothing of aibd's: fixed args,
-/// the clean environment, no input, its output not read; killed at 30 s.
+/// the clean environment, no input; its own process group, killed whole at the timer's limit
+/// (afb95 B2); what it prints is read only to be dropped, never answered (B5).
 fn run_logout(
     prog: &Path,
     lo: &Logout,
@@ -2493,29 +2495,14 @@ fn run_logout(
     c.args(lo.args)
         .current_dir(dir)
         .env_clear() // nothing of aibd's (afb95 B)
-        .envs(env.iter().map(|(k, v)| (k, v)))
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    let mut child = c.spawn().map_err(|_| "logout_not_started")?;
-    let op = crate::timers::ACCOUNT_LOGOUT.begin(Some(
-        std::time::Instant::now() + std::time::Duration::from_secs(30),
-    ));
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => return Ok(()),
-            Ok(None) => {}
-            Err(_) => return Err("logout_unconfirmed"),
-        }
-        if !op.tick() {
-            if let Ok(Some(_)) = child.try_wait() {
-                return Ok(());
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("logout_unconfirmed");
-        }
+        .envs(env.iter().map(|(k, v)| (k, v)));
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        c.process_group(0);
     }
+    let (code, _dropped) = crate::gh_view::run_timed(c, &crate::timers::ACCOUNT_LOGOUT, None);
+    code.map(|_| ()).ok_or("logout_unconfirmed")
 }
 
 fn busy(n: usize) -> Response {
@@ -2595,7 +2582,7 @@ pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
         category: aib_approve::category::Category::Command,
         operation: OP_LOGOUT,
         resource: if first {
-            format!("登出 {provider} 帳號「{label}」(終端機裡也會一起登出)")
+            format!("登出 {provider} 帳號「{label}」(這台終端機裡的 {provider} 也會一起登出)")
         } else {
             format!("登出 {provider} 帳號「{label}」")
         },
@@ -2609,7 +2596,7 @@ pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
             json!({"k": "", "v": "之後要用這一組得重新登入"}),
         ];
         if first {
-            shown.push(json!({"k": "", "v": "終端機裡也會一起登出"}));
+            shown.push(json!({"k": "", "v": format!("這台終端機裡的 {provider} 也會一起登出")}));
         }
         return asked_with_ticket(&ask, Value::Array(shown)).0;
     };
@@ -4237,7 +4224,7 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["CODEX_HOME", "HOME", "LANG", "PATH", "TERM"],
+            ["CODEX_HOME", "HOME", "LANG", "NO_BROWSER", "PATH", "TERM"],
             "reason: env_not_clean"
         );
         assert_eq!(

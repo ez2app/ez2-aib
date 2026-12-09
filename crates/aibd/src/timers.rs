@@ -439,7 +439,7 @@ pub static ACCOUNT_LOGOUT: Timer = Timer::operation(
     "account.logout",
     ms(200),
     secs(31),
-    "only while acct_logout runs the provider's own logout in one account's folder (codex logout, fixed args, a clean environment): re-check the child until it exits, kill it at 30 s and answer logout_unconfirmed (afb95 OPINION-acct-use-and-logout B)",
+    "only while acct_logout runs the provider's own logout in one account's folder (codex logout, fixed args, a clean environment): re-check the child until it exits, kill its group at 31 s and answer logout_unconfirmed (afb95 OPINION-acct-use-and-logout B)",
 );
 
 /// N-webonly 第 4 件 (7ebca 11-20): a receipt ends without a page open.
