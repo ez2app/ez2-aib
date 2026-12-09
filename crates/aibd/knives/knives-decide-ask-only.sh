@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# DA1–DA6 (12-09): the 「等你決定」 card splits a seat's line into option buttons only when it is a question (ends in ?)
+# DA1–DA8 (12-09): the 「等你決定」 card splits a seat's line into option buttons only when it is a question (ends in ?)
 # or numbered (1. 2.); a status line cut by 「 / 」 is not a set of options. A card that just changed takes no option click
-# for 1 s, and a line under the buttons says which seat the button's words go to.
+# for 1 s, and a line under the buttons says which seat the button's words go to. A seat window, which has the
+# 「待決 N」 button, draws no decide cards above the input (the button floats them); other pages keep the stack.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -21,3 +22,7 @@ k apps/web/dist/ws.js "    if (pk) return pickTooSoon(pk) ? undefined : answer(p
 k apps/web/dist/ws.js "  function pickAt(k) { if (!PICK_SEEN.has(k)) {" "  function pickAt(k) { if (true) {"
 # DA6 the line saying where the words go is gone (red on dq_box_not_wired)
 k apps/web/dist/ws.js '<div class="dsend">按一個鈕 = 把鈕上的字送給 @${esc(seatName(s))}</div>' ''
+# DA7 the seat window draws the cards above the input again (red on needs_drawn_in_seat_window)
+k apps/web/dist/ws.js "    if (!L.length || tab || S.needsFold || S.tabPop === 'need') return msg ?" "    if (!L.length || S.needsFold || S.tabPop === 'need') return msg ?"
+# DA8 the seat window asks for the full stack (red on cinb_not_above_composer)
+k apps/web/dist/ws.js '${cinbCtx(s)}${needsHtml(true)}' '${cinbCtx(s)}${needsHtml()}'

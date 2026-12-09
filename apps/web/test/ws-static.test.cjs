@@ -1589,7 +1589,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // r9-2(MOCK-cmdbar):按鈕列只留三顆 ——「等你決定 (n)」「待審訊息 (n)」「常用指令 ▴」;回報 / 交接 / 停手 / 總結收進常用指令
   // r10(DECISION-onerow ①):併成一行 ——「📸 截圖 | 待決 | 訊息 | 指令」
   ok(ws.includes('      <div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}\n'), 'reason: inbox_tab_not_in_row');
-  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
+  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(true\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.cpill\.curg\{background:var\(--red\)/.test(css) && /\.cpill\.cask\{background:var\(--orange\)/.test(css) && /\.ck\.csay\{background:var\(--gold2\)\}/.test(css) && /\.ck\.cblk\{background:#77777f\}/.test(css), 'reason: cinb_colors');
@@ -8231,7 +8231,7 @@ const shortcutChecks = (async () => {
 {
   // 四個輸入框(單席 / 舊席寄信 / 共同對話 / 樹項目)上面都有那一疊,緊貼在附圖列之前
   for (const k of ['seat', 'legacy', 'shared', 'node']) {
-    const at = ws.indexOf('data-send="' + k + '"'), ta = ws.lastIndexOf('<textarea', at), nd = ws.lastIndexOf('${needsHtml()}', ta);
+    const at = ws.indexOf('data-send="' + k + '"'), ta = ws.lastIndexOf('<textarea', at), nd = ws.lastIndexOf(k === 'seat' ? '${needsHtml(true)}' : '${needsHtml()}', ta);
     ok(at > 0 && nd > 0 && ta - nd < 120 && ws.slice(nd, ta).includes(k === 'seat' ? '${chatTools(true)}<div class="send">' : '${chatTools()}<div class="send">'), 'reason: needs_not_above_input ' + k);
   }
   // 等你決定不再浮在席窗最上方;人格提案卡不再畫在右欄「等你決定」頂端;樹項目不再單獨畫 askBar
@@ -8274,7 +8274,10 @@ const shortcutChecks = (async () => {
   { const pp0 = nb.S.pp; nb.S.tabPop = 'need'; ok(!nb.needsHtml().includes('class="ncard'), 'reason: needs_drawn_twice_with_tab_open');
     nb.S.pp = Object.assign({}, pp0, { msg: { text: '提案已送出' }, msgAt: Date.now() }); const hm = nb.needsHtml(); ok(hm.includes('提案已送出') && !hm.includes('class="ncard'), 'reason: needs_msg_lost_with_tab_open');
     nb.S.pp = pp0; nb.S.tabPop = 'inb'; ok((nb.needsHtml().match(/class="ncard /g) || []).length === 3, 'reason: needs_gone_with_other_tab');
-    nb.S.tabPop = null; ok((nb.needsHtml().match(/class="ncard /g) || []).length === 3, 'reason: needs_gone_with_tab_closed'); }
+    nb.S.tabPop = null; ok((nb.needsHtml().match(/class="ncard /g) || []).length === 3, 'reason: needs_gone_with_tab_closed');
+    // 5b560 12-09 (a):有「待決 N」鈕的單席窗,關著也不畫卡;人格提案的結果一句照留
+    ok(!nb.needsHtml(true).includes('class="ncard'), 'reason: needs_drawn_in_seat_window');
+    nb.S.pp = Object.assign({}, pp0, { msg: { text: '提案已送出' }, msgAt: Date.now() }); const ht = nb.needsHtml(true); ok(ht.includes('提案已送出') && !ht.includes('class="ncard'), 'reason: needs_msg_lost_in_seat_window'); nb.S.pp = pp0; }
   nb.S.needsOpen = true; h = nb.needsHtml(); ok((h.match(/class="ncard /g) || []).length === 5 && h.includes('收回'), 'reason: needs_open_all');
   nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; ok(nb.needsHtml() === '', 'reason: needs_empty_draws');
   nb.NT.need.push({ nid: 8, seat: 'sd', res: 'person', next: 'x' }); nb.ntStayGone = () => true; nb.needSweep(true); ok(nb.needsHtml() === '' && !nb.NT.need.length && nb.NT.slot === true, 'reason: needs_gone_kept');
@@ -8364,7 +8367,7 @@ const shortcutChecks = (async () => {
     // afb95 #986 N1:同一張卡在清單和那一疊各一份 ⇒ 重畫後游標回到原本那一份
     ok(ws.includes("x.dataset.ansfor === ansF.card && !!x.closest('.tabpop') === ansF.pop);") && ws.includes("pop: !!(ae.closest && ae.closest('.tabpop')) }"), 'reason: ans_focus_other_copy');
     ok(ws.includes("    if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false;"), 'reason: needs_fold_kept_after_cards_drop'); // 9ad07 #986 N2
-    ok(ws.includes("    if (!L.length || S.needsFold || S.tabPop === 'need') return msg ?"), 'reason: needs_fold_ignored');
+    ok(ws.includes("    if (!L.length || tab || S.needsFold || S.tabPop === 'need') return msg ?"), 'reason: needs_fold_ignored');
     const css9 = read('apps/web/dist/ws.css');
     ok(/\.tabpop\{position:absolute;bottom:calc\(100% \+ 6px\)/.test(css9) && css9.includes('.tabpop.dn{bottom:auto;top:calc(100% + 6px)}') && css9.includes('.rowb .tab.zero .tbn{background:var(--line2);color:var(--dim)}') && /\.rowb \.tab\.fl\{animation:tabfl/.test(css9), 'reason: tab_css_missing');
   }

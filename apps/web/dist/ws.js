@@ -5786,7 +5786,7 @@
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
       ${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
       <div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}
-      ${slPopHtml()}${chatSavedHtml()}${cinbCtx(s)}${needsHtml()}${cmdFromHtml()}${chatTools(true)}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendHint('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
+      ${slPopHtml()}${chatSavedHtml()}${cinbCtx(s)}${needsHtml(true)}${cmdFromHtml()}${chatTools(true)}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendHint('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
   // 舊式席的信件串:7ebca 會加 GET threads?seat=<碼>;沒有就讀整份清單,挑標題含這個碼的匯入對話
@@ -7736,12 +7736,13 @@
     if (over > 0) return needsFoldNow(back, cards.length + (Number(more && more.dataset.rest) || 0)); // 收到只剩第一張還放不下 ⇒ 同上
     needMore(more, hid); back();
   }
-  function needsHtml() {
+  function needsHtml(tab) {
     const L = needCards(), P = S.pp || {};
     const msg = P.msg && P.msgAt && (P.ans || Date.now() - P.msgAt < 60000) ? `<div class="${P.msg.bad ? 'aerr' : 'aok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</div>` : ''; // 人格提案按了之後的結果一句
     if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false; // 9ad07 #986 N2:卡變少就放回來重量一次(放不下 needsFit 會再收)
     // Andy 12-09(r17 截圖):按「待決」之後浮出框和這一疊是同一批卡,畫了兩份 ⇒ 浮出框開著時這一疊不畫卡(浮出的方式留著、下方的取消);人格提案的結果一句照留
-    if (!L.length || S.needsFold || S.tabPop === 'need') return msg ? `<div class="needs" role="region" aria-label="要你按的">${msg}</div>` : ''; // r9-1:這一疊放不下(needsFit 量的)⇒ 卡只在「待決」分頁裡,不塞在按鈕列和輸入框中間
+    // 5b560 12-09(Andy 看 r17:「浮出的方式不錯,下方的取消」):有「待決 N」鈕的單席窗,輸入框上方一律不畫卡,按鈕才浮出;沒有那顆鈕的頁(共同對話、單項、舊信件)照畫
+    if (!L.length || tab || S.needsFold || S.tabPop === 'need') return msg ? `<div class="needs" role="region" aria-label="要你按的">${msg}</div>` : ''; // r9-1:這一疊放不下(needsFit 量的)⇒ 卡只在「待決」分頁裡,不塞在按鈕列和輸入框中間
     const open = !!S.needsOpen, shown = open ? L : L.slice(0, NEED_SHOW), rest = L.length - shown.length;
     // 「還有 N 則」一律畫出來(needsFit 收卡時要用);沒有多的就先藏著
     const more = L.length > 1 ? `<button type="button" class="k more" data-needsmore="1" data-rest="${rest}" aria-expanded="${open}"${!open && !rest ? ' hidden' : ''}>${open ? '收回' : needMoreWord(rest)}</button>` : '';
