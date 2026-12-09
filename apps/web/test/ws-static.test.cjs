@@ -5818,7 +5818,7 @@ lateChecks.push((async () => {
     ok(r.includes('5 小時<span class="acsq hi"') && r.includes('<b>62%</b>') && r.includes('5 小時<span class="acsq full"') && r.includes('<b>100%</b>') && r.includes('卡片上的大條 = 使用中那個帳號的用量') && !r.includes('沒裝多帳號接力'), 'reason: ah_relay_numbers');
     box.S.acuOpen.codex = true; { const hx = X.aiLoginHtml(), cx = hx.slice(hx.indexOf('data-achov="codex"'), hx.indexOf('data-achov="gemini"'));
       ok(X.achRelayWord('codex') === '3 個帳號 · 使用中 ①' && cx.includes('<span class="acs">3 個帳號 · 使用中 ①</span>') && (cx.match(/<div class="armini"><div class="acmini"><span class="acmi">5 小時<span class="acsq /g) || []).length === 3 && cx.includes('<span class="acsq full"'), 'reason: ah_open_relay_rows ' + (cx.match(/armini/g) || []).length + cx.slice(cx.indexOf('armini') - 50, cx.indexOf('armini') + 400)); }
-    ok(X.aiLoginHtml().includes('<b class="arnm" title="工作">工作</b>'), 'reason: ah_relay_name_no_title');
+    { const hn = X.aiLoginHtml(), mn = hn.match(/<span class="arline" title="([^"]*)">(?:(?!<\/span><\/span>)[\s\S])*?<b class="arnm" title="([^"]*)">工作<\/b>/); ok(!!mn && mn[1] === mn[2] && mn[2].startsWith('工作 · '), 'reason: ah_relay_name_no_title ' + (mn ? mn[2] : 'none')); }
     box.S.acuOpen.codex = false;
     box.S.acuOpen.claude = true; { const hc = X.aiLoginHtml(); ok(hc.includes('<span class="acn">每週</span>') && !hc.includes('每1週'), 'reason: ah_week_word'); } box.S.acuOpen.claude = false;
     // 「全部同步」:有 refresh 才出;只叫會回報額度的兩家(分不出帳號,不假裝每組各自同步)

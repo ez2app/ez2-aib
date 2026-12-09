@@ -55,7 +55,7 @@ kc '.acc .acq .acmb u.on{background:var(--green)}' '.acc .acq .acmb u.on{backgro
 # AH22 名字的虛線底拉滿整欄
 kc 'min-width:0;justify-self:start;max-width:100%;width:auto}' 'min-width:0}'
 # AH33 接力列名字被截時看不到全名
-k '<b class="arnm" title="${esc(name)}">' '<b class="arnm">'
+k '<b class="arnm" title="${esc(lineTip)}">' '<b class="arnm">'
 # AH34 展開後又寫「每1週」
 k ': '\''每週'\'') + (ACU_TIER' ': '\''每1週'\'') + (ACU_TIER'
 # AH35 窄欄瀏覽器選單不換行(名字狀態被切)

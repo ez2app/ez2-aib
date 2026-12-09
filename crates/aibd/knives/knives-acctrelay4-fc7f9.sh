@@ -71,4 +71,4 @@ k '${m.length && typeof chvSpan === '\''function'\'' ? chvSpan(A.menu === key, '
 # AR91 收起的列沒包成一行(下拉掉到第二行)
 kc '.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;' '.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:wrap;'
 # AR92 被 … 切掉的字滑過看不到
-k '<span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join('\'' · '\''))}">' '<span class="arline">'
+k '<span class="arline" title="${esc(lineTip)}">' '<span class="arline">'
