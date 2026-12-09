@@ -543,6 +543,8 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             "--tenant" => tenant = Some(it.next().ok_or("--tenant needs a tenant id")?.as_str()),
             "--sites" => scope = Some(it.next().ok_or("--sites needs a list")?.as_str()),
             "--roles" => roles = Some(it.next().ok_or("--roles needs a list")?.as_str()),
+            // given twice, neither is taken (aeb5c N1 on #1010: not the last one silently)
+            "--member" if member.is_some() => return Err("--member given twice".to_owned()),
             "--member" => member = Some(it.next().ok_or("--member needs an id")?.as_str()),
             "--records" => records = it.next().ok_or("--records needs a dir")?.clone(),
             // anything else on our side of the entry is a mistake in the entry itself
@@ -1150,6 +1152,12 @@ mod tests {
         assert_eq!(
             cmd(&args(&["--site", "site2", "--roles", "owner", "--member"])),
             Err("--member needs an id".to_owned())
+        );
+        assert_eq!(
+            cmd(&args(&[
+                "--site", "site2", "--roles", "owner", "--member", "m-01", "--member", "m-02"
+            ])),
+            Err("--member given twice".to_owned())
         );
         assert!(cmd(&args(&[
             "--tenant", "t-1", "--site", "site2", "--roles", "owner"
