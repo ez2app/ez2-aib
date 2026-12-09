@@ -11,7 +11,7 @@ k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # SB1 the hint line comes back above the input while picking (red on shot_hint_line_in_picture)
 k apps/web/dist/ws.js "    CT.note = ''; CT.shooting = true; render();" "    CT.note = '在螢幕上拖框選一塊…'; CT.shooting = true; render();"
-# SB2 the button stays on 「選取中…」 after the pick ends (red on shot_hint_line_in_picture)
+# SB2 the button stays on 「選取中…」 after the pick ends (red on restart_word, the earlier perm test's second 📸 refused while still picking, before shot_hint_line_in_picture)
 k apps/web/dist/ws.js "await act('screen_capture', {}); } finally { CT.shooting = false; }" "await act('screen_capture', {}); } finally { }"
 # SB3 a second press while picking asks aibd again (red on shot_twice_while_picking)
 k apps/web/dist/ws.js '    if (CT.shooting) return; // 選取中再按一次' '    // 選取中再按一次'
