@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SC1-SC28 (18992 12-10, customer ssh P2a-2, P2a-0 r1 §7a, r2 §A / §B, r4 §J / §K, r5 A; afb95 N2 on 2263720e24,
+# SC1-SC30 (18992 12-10, customer ssh P2a-2, P2a-0 r1 §7a, r2 §A / §B, r4 §J / §K, r5 A; afb95 N2 on 2263720e24,
 # afb95 L1 on 9d522cf7a8): site ssh-key add checks the host (jump block, OpenSSH 9.1+, the site's jump account made
 # before any sshd -T, every jump account's and the host's sshd -T, lines not written by the tool) before writing,
 # then writes roster -> container -> jump -> hop and puts back last first; remove revokes, narrows both files,
@@ -122,3 +122,11 @@ sc '        Ok(None) => done.ct_skipped += 1,' \
 sc '    match host.read_ct_keys(site.vmid, code) {' \
    '    match if jump_failed { Ok(None) } else { host.read_ct_keys(site.vmid, code) } { // knife' \
    a_remove_that_cannot_write_the_jump_file_still_disconnects_and_turns_the_hop_off
+# SC29 a site whose record names another tenant is judged with this roster
+sc '        Ok(Some(s)) if s.tenant == tenant => s,' \
+   '        Ok(Some(s)) if s.tenant == tenant || !s.tenant.is_empty() => s, // knife' \
+   a_remove_leaves_a_site_of_another_tenant_to_a_person
+# SC30 a fingerprint not in its shape goes into the log as it is
+sc '        shaped(fp, fp_shaped(fp)),' \
+   '        shaped(fp, fp_shaped(fp) || true), // knife' \
+   a_log_line_writes_only_words_in_their_shape
