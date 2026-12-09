@@ -2,8 +2,8 @@
 # aib-knives: os=any
 # SW1–SW5 (aeb5c 12-09, r9; 5b560 「螢幕錄製」字與鈕, second wording after afb95): 「打開螢幕錄製設定」 sits next to 📸
 # whenever this aibd has screen_permission_open (macOS), not only after a refusal (Andy could not find it to switch the
-# permission off). First time: that button → the system asks → tick. Still refused although ticked: reinstall AIB with an
-# update sheet — never 「結束 AIB 再打開」, and the page never teaches − / + / a path / ⌘⇧G (afb95: that teaches giving the
+# permission off). First time: that button → the system asks → tick. Still refused although ticked: reinstall AIB by the
+# release page's Install section (12-09 aeb5c M1) — never 「結束 AIB 再打開」, and the page never teaches − / + / a path / ⌘⇧G (afb95: that teaches giving the
 # permission to a program swapped in by the same account). Until B the page says AIB does not check the ticked program is its own.
 # The name to tick is one function (scrApp): aib-capture since H, whose settings press opens the pane when allowed too.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
