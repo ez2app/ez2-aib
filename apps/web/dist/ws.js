@@ -6505,7 +6505,7 @@
     const a = String(v || '').trim();
     if (!a) return '';
     if ([...a].length > CMD_ABBR_MAX) return '縮寫最多 ' + CMD_ABBR_MAX + ' 個字';
-    if (/[\u0000-\u001f\u007f]/.test(a)) return '縮寫不能有換行';
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(a)) return '縮寫不能有換行'; // 9ad07 #988 L2:跟 aibd 的 is_control 一樣含 C1
     const lo = a.toLowerCase();
     if (CMD_BUILT.some((x) => x.abbr.toLowerCase() === lo) || (CT.favs || []).some((o) => o !== f && String(o.abbr || '').toLowerCase() === lo)) return '「' + a + '」這個縮寫已經用過了';
     return '';
@@ -6523,11 +6523,15 @@
     if (!Object.keys(body).length) return true;
     if (!cmdSaves()) { say('這版 AIB 還不會保存縮寫和常用指令,重新整理這一頁就會清空'); return true; }
     if (!f.id) return true;
-    act('fav_edit', Object.assign({ fav_id: f.id }, body)).then((r) => { const g = r && (r.favorite || r); if (g && Number(g.pin_order)) f.pin_order = Number(g.pin_order); render(); }).catch((e) => {
+    act('fav_edit', Object.assign({ fav_id: f.id }, body)).then((r) => { const g = r && (r.favorite || r); if (g && Number(g.pin_order)) f.pin_order = Number(g.pin_order); else if (body.pinned !== undefined) cmdPinSync(); render(); }).catch((e) => {
       Object.assign(f, was); const c = e && (e.code || (e.body && (e.body.code || e.body.reason)));
       say(c === 'abbr_taken' ? '這個縮寫已經用過了' : c === 'pin_full' ? '常用指令掛滿了(最多 ' + CMD_PIN_MAX + ' 個),先取下一個' : c === 'abbr_bad' ? '縮寫不能有換行或特殊字元' : errText(e), 'err'); render();
     });
     return true;
+  }
+  // 9ad07 #988 L1:fav_edit 只回 {done:true},掛上 / 取下後的位置以 aibd 為準 ⇒ 重讀全部(all:true,18992 N1)只寫回 pinned / pin_order,不清空清單(不閃)
+  function cmdPinSync() {
+    return act('fav_list', { all: true }).then((r) => { for (const x of (r && Array.isArray(r.favorites) ? r.favorites : [])) { const f = (CT.favs || []).find((y) => y.id && y.id === x.fav_id); if (f) { f.pinned = x.pinned === true; f.pin_order = Number(x.pin_order) || 0; } } render(); }).catch(() => { /* 照本頁算的 */ });
   }
   // 掛上的順序上移 / 下移一格(內建四個固定在最前)
   function cmdPinMove(f, dir) {

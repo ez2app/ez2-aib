@@ -8217,7 +8217,7 @@ const shortcutChecks = (async () => {
     // 縮寫:8 字(字元數)、去頭尾空白、不分大小寫不重複(含內建)、不能有換行
     ok(m.F.cmdAbbrBad(m.c.CT.favs[2], '一二三四五六七八') === '' && /最多 8/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], '一二三四五六七八九')) && m.F.cmdAbbrBad(m.c.CT.favs[2], '😀😀😀😀😀😀😀😀') === '', 'reason: cmd_abbr_len_not_chars');
     ok(/用過/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], ' DD ')) && /用過/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], '回報')) && m.F.cmdAbbrBad(m.c.CT.favs[3], 'DD') === '', 'reason: cmd_abbr_dup_not_caught');
-    ok(/換行/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], 'a\nb')), 'reason: cmd_abbr_newline_kept');
+    ok(/換行/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], 'a\nb')) && /換行/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], 'a\u0085b')), 'reason: cmd_abbr_newline_kept');
     // 內建:直接送這一席、綠條 3 秒;席沒在跑 ⇒ 不送
     await m.F.cmdRun(L[3]); ok(JSON.stringify(m.sent) === '[["seat_a","Q4"]]' && /✓ 已送出「總結」給 統籌/.test(m.F.cmdSentHtml()), 'reason: cmd_builtin_not_sent ' + JSON.stringify(m.sent));
     m.clock.now += 3000; ok(m.F.cmdSentHtml() === '', 'reason: cmd_sent_never_fades');
@@ -8230,6 +8230,12 @@ const shortcutChecks = (async () => {
     m.F.cmdFavSet(m.c.CT.favs[2], { abbr: ' 丙 ' }); ok(m.acts.length === 0 && m.c.CT.favs[2].abbr === '丙' && /重新整理/.test(m.says.join()), 'reason: cmd_saves_without_act ' + JSON.stringify(m.acts));
     const m3 = mkC({ acts: ['fav_list', 'fav_pin_order'] }); m3.c.CT.favs = pins(m3);
     m3.F.cmdFavSet(m3.c.CT.favs[2], { abbr: '丙', pinned: true }); ok(JSON.stringify(m3.acts) === '[["fav_edit",{"fav_id":"f3","abbr":"丙","pinned":true}]]' && m3.c.CT.favs[2].pin_order === 4, 'reason: cmd_fav_edit_body ' + JSON.stringify(m3.acts));
+    // 9ad07 #988 L1:fav_edit 回 {done:true} ⇒ 掛上後重讀 fav_list(all:true),位置照 aibd 的
+    await flushC(); await flushC(); // 上一個 fav_edit 的回應(與它的重讀)先跑完
+    m3.c.act = (t, body) => { m3.acts.push([t, body]); return Promise.resolve(t === 'fav_list' ? { favorites: [{ fav_id: 'f3', pinned: true, pin_order: 9 }, { fav_id: 'f1', pinned: true, pin_order: 2 }] } : { done: true }); };
+    m3.acts.length = 0; m3.c.CT.favs[2].pinned = false; m3.F.cmdFavSet(m3.c.CT.favs[2], { pinned: true }); await flushC(); await flushC();
+    ok(JSON.stringify(m3.acts.map((x) => x[0])) === '["fav_edit","fav_list"]' && m3.acts[1][1].all === true && m3.c.CT.favs[2].pin_order === 9, 'reason: cmd_pin_order_not_resynced ' + JSON.stringify([m3.acts, m3.c.CT.favs[2].pin_order]));
+    m3.c.act = (t, body) => { m3.acts.push([t, body]); return Promise.resolve({}); };
     const m4 = mkC({ acts: ['fav_list', 'fav_pin_order'], actFail: 'abbr_taken' }); m4.c.CT.favs = pins(m4); m4.F.cmdFavSet(m4.c.CT.favs[2], { abbr: 'x' }); await flushC();
     ok(m4.c.CT.favs[2].abbr === '' && /縮寫已經用過/.test(m4.says.join()), 'reason: cmd_refused_kept ' + JSON.stringify([m4.c.CT.favs[2].abbr, m4.says]));
     // 掛滿 24 個 ⇒ 不再掛

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# CB1–CB15 (aeb5c 12-09, r9-2; Andy MOCK-cmdbar): the seat window's 「常用指令」 — four built-ins (click = send now, green 「✓ 已送出」
+# CB1–CB17 (aeb5c 12-09, r9-2; Andy MOCK-cmdbar): the seat window's 「常用指令」 — four built-ins (click = send now, green 「✓ 已送出」
 # for 3 s) plus favourites given a short name and pinned (click = put the text in the input, never sent); hovering shows the first 5
 # and ⌥1–⌥5; short names / pins / order are kept by aibd (fav_edit abbr / pinned, fav_pin_order, 18992 12-09) or, on an AIB without
 # them, only on this page with a line saying a reload clears them.
@@ -40,3 +40,7 @@ k apps/web/dist/ws.js "render(); const b = document.querySelector('[data-tabpop=
 k apps/web/dist/ws.js "/^Digit[1-5]\$/.test(e.code || '')" "/^[1-5]\$/.test(e.key || '')"
 # CB15 ⌥1 typed in the input (a ¡ on a Mac) is taken and sends 「回報進度」 mid-sentence (afb95 #988 N1; red on cmd_alt_digit_in_textbox)
 k apps/web/dist/ws.js "&& !cmdTyping(e.target) && S.mode !== 'shared'" "&& S.mode !== 'shared'"
+# CB16 after pinning the page keeps its own guess of the place, never asking aibd (9ad07 #988 L1; red on cmd_pin_order_not_resynced)
+k apps/web/dist/ws.js 'else if (body.pinned !== undefined) cmdPinSync(); render(); })' 'render(); })'
+# CB17 a C1 control character (U+0085) passes as a short name and aibd refuses it (9ad07 #988 L2; red on cmd_abbr_newline_kept)
+k apps/web/dist/ws.js '\u007f-\u009f]/.test(a)) return' '\u007f]/.test(a)) return'
