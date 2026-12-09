@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SK1–SK12 (12-09, P4-b against the draft P4 API): the site card's SSH key panel. A private key is refused in the paste,
+# SK1–SK15 (12-09 / 12-10, P4-b against the draft P4 API and the frozen P2a-0 r4): the site card's SSH key panel. A private key is refused in the paste,
 # typing and send paths; only 「kind base64」 is sent, never member or tenant; owners remove any key, admins only their own;
 # a key within 14 days is marked; the config block needs an own working key; acts are gated on version.acts.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -33,3 +33,9 @@ k apps/web/dist/ws.js "/^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]
 k apps/web/dist/ws.js "if (sshkPriv(v)) { e.preventDefault(); e.stopPropagation(); sshkRefuse(t); } }, true);" "}, true);"
 # SK12 an editor gets the panel (red on sshk_gate)
 k apps/web/dist/ws.js "(h.role === 'owner' || h.role === 'admin');" "(h.role === 'owner' || h.role === 'admin' || h.role === 'editor');"
+# SK13 the request asks for the owner check again (Q2 (b) says it does not) (red on sshk_request_asks_owner_check)
+k apps/web/dist/ws.js "      const r = await act('site_ssh_key_request', {" "      const r = await fingerAct('site_ssh_key_request', {"
+# SK14 the days left use the page's own clock, not aibd's now (red on sshk_now_from_page_clock)
+k apps/web/dist/ws.js "t = Number.isFinite(now) ? now : Date.now();" "t = Date.now();"
+# SK15 a remove that only failed to drop old connections is shown as a failure (red on sshk_disconnect_failed_as_fail)
+k apps/web/dist/ws.js "{ bad: !sshkGone(e), text: sshkErr(e) || ezWhy(e) }; if (sshkGone(e)) {" "{ bad: true, text: sshkErr(e) || ezWhy(e) }; if (false) {"

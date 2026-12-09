@@ -11967,18 +11967,17 @@
   }
   // ---- P4-b 站卡「SSH 金鑰」(DESIGN-customer-sshkey r7 §5、§10.7 N3 / N4;P4 API 草稿 r0,先對假件做,act 名照草稿、凍結後跟著改)
   // 只能加自己的(aibd 用入口身分定成員,頁面不送 member);私鑰在貼上 / 拖放 / 選檔的事件裡就擋,字不進框、不送 aibd;送出前再判一次
-  // 加 = 本人確認(指紋 / 系統密碼 / Windows Hello PIN)後送「請客服登記」單;撤 = owner 全部、admin 只有自己的;到期前 14 天標黃;有自己的鑰匙就給 config 片段
+  // 加 = 送「請客服登記」單(5b560 12-10 裁定 Q2 (b):送單不另要本人確認,身分靠已登入入口 + 寄到登記信箱的確認連結 + 客服 add 由系統帶 R- 的指紋);撤 = 本人確認,owner 全部、admin 只有自己的;到期前 14 天標黃(用 aibd 給的 now);有自己的鑰匙就給 config 片段
   const SSHK_KIND = { 'ssh-ed25519': '一般金鑰', 'sk-ssh-ed25519@openssh.com': '安全金鑰', 'sk-ecdsa-sha2-nistp256@openssh.com': '安全金鑰(Touch ID)' };
   const SSHK_DAYS = [30, 90, 180, 365], SSHK_SOON = 14, SSHK_FILE_MAX = 2048, SSHK_TEXT_MAX = 1024;
   const SSHK_W = {
     btn: 'SSH 金鑰', title: 'SSH 金鑰', loading: '讀取中…', none: '這個網站還沒有登記 SSH 金鑰', mine: '你', revoked: '已撤銷', until: '到 {x}', soon: '剩 {x} 天', expired: '已到期',
     hostKeys: '主機識別碼(第一次連線時核對用)', hostJ: '跳板主機', hostS: '網站', add: '加我的金鑰', pasteL: '貼上你的公鑰(.pub 檔的整行)', file: '選檔', check: '檢查這把',
-    checked: '這把是 {k} · {f}', daysL: '有效期', days: '{x} 天', send: '確定(確認身分)', cancel: '取消', busy: '處理中…', who: '誰的',
-    sent: '已送出申請 {x}。請到 {m} 收信,按「是這把」;客服登記好之後,這把會出現在上面。', sentNoMail: '已送出申請 {x}。請到你的信箱收信,按「是這把」;客服登記好之後,這把會出現在上面。',
+    checked: '這把是 {k} · {f}', daysL: '有效期', days: '{x} 天', send: '確定(確認身分)', ask: '送出申請', askNote: '確認信會寄到你們登記的信箱,要本人按信裡的連結;按了之後客服才會登記。', cancel: '取消', busy: '處理中…', who: '誰的',
+    sent: '已送出申請 {x}。確認信寄到 {m},要本人按信裡的「是這把」;客服登記好之後,這把會出現在上面。', sentNoMail: '已送出申請 {x}。確認信寄到你們登記的信箱,要本人按信裡的「是這把」;客服登記好之後,這把會出現在上面。',
     reqWait: '申請 {x}:等你到信箱按確認', reqOk: '申請 {x}:你已確認,等客服登記', rm: '撤銷', rmAsk: '撤銷後這把馬上不能用,連著的也會斷。', renew: '續期',
     cfgT: '連線設定(用 SSH 連進網站)', khT: '主機識別(貼進 ~/.ssh/known_hosts)', copyCfg: '複製連線設定', copyKh: '複製主機識別', copied: '已複製', copyBad: '這個瀏覽器不給複製,請自己選取',
-    keyFile: '把 IdentityFile 那一行改成你的私鑰檔名(檔案留在你自己電腦,不要給任何人)',
-    noCheck: '這台電腦叫不出本人確認的視窗(生物辨識、系統密碼或 PIN),所以不能從這台加金鑰。請換一台有設這些的電腦,或請網站擁有者幫你聯絡客服。',
+    keyFile: '把 IdentityFile 那一行改成你的私鑰檔名(檔案留在你自己電腦,不要給任何人)', ctSelf: '「網站」那一行是網站自己報的;第一次連線前,可以跟上面的網站識別碼對一下。',
   };
   const SSHK_E = {
     private_key_refused: '這是私鑰,請不要貼給任何人,包括我們',
@@ -11986,9 +11985,10 @@
     key_shape: '這不是一把完整的公鑰。請貼 .pub 檔的整行', key_other_member: '這把鑰匙已經登記在別人名下,請換一把', revoked_key: '這把鑰匙撤銷過,不能再用。請產生一把新的',
     not_admin: '只有這個網站的擁有者或管理員能登記 SSH 金鑰', not_own_key: '管理員只能撤自己的鑰匙', member_gone: '你的帳號在這個網站沒有權限了,請聯絡網站擁有者',
     host_busy: '主機正在維護,暫時不能變更 SSH 金鑰,請稍後再試', days: '到期日不對,請重選', request_limit: '送出的申請太多了,請等客服處理完再送',
-    fp_unknown: '找不到這把鑰匙,可能已經撤銷了。重新整理看看', file_big: '這個檔太大,不像公鑰(.pub 檔只有一行)', read: '讀不到 SSH 金鑰,請稍後再試',
+    fp_unknown: '找不到這把鑰匙,可能已經撤銷了。重新整理看看', key_mismatch: '這把跟申請時送的不一樣,請重新送出申請',
+    disconnect_failed: '已撤銷,這把已經連不進來;但原本連著的連線沒有全部斷開,請聯絡客服', file_big: '這個檔太大,不像公鑰(.pub 檔只有一行)', read: '讀不到 SSH 金鑰,請稍後再試',
   };
-  const SSHK_ALIAS = { key_shape: ['key_base64', 'key_not_canonical', 'key_structure', 'key_application', 'key_too_long'], member_gone: ['member_revoked', 'member_unknown'], host_busy: ['roster_not_migrated', 'jump_sshd_differ', 'user_ca_on', 'busy'], days: ['days_range', 'until_shape', 'until_past', 'until_too_far', 'days_and_until'] };
+  const SSHK_ALIAS = { key_shape: ['key_base64', 'key_not_canonical', 'key_structure', 'key_application', 'key_too_long'], member_gone: ['member_revoked', 'member_unknown'], host_busy: ['roster_not_migrated', 'jump_sshd_differ', 'user_ca_on', 'busy', 'host_sshd_too_old', 'ct_sshd_too_old', 'not_cut_over'], days: ['days_range', 'until_shape', 'until_past', 'until_too_far', 'days_and_until'] };
   const sshkW = (k, x, y) => String(SSHK_W[k] || '').replace('{x}', x == null ? '' : String(x)).replace('{m}', y == null ? '' : String(y));
   function sshkErr(e) {
     const B = (e && e.body) || {}, er = B.error || {}, cs = [e && e.code, e && e.reason, B.code, B.reason, er.code, er.reason].filter((c) => typeof c === 'string' && /^[a-z0-9_]{1,48}$/.test(c));
@@ -12003,7 +12003,7 @@
     const s = String(t || '').trim(); if (!s || s.length > SSHK_TEXT_MAX || /[\r\n]/.test(s)) return '';
     const m = /^([a-z0-9@.-]{3,64}) +([A-Za-z0-9+/]+={0,2})(?: .*)?$/.exec(s); return m ? m[1] + ' ' + m[2] : '';
   }
-  const sshkDaysLeft = (v) => { const ms = Date.parse(String(v || '')); return Number.isFinite(ms) ? Math.ceil((ms - Date.now()) / 864e5) : null; };
+  const sshkDaysLeft = (v, now) => { const ms = Date.parse(String(v || '')), t = Number.isFinite(now) ? now : Date.now(); return Number.isFinite(ms) ? Math.ceil((ms - t) / 864e5) : null; }; // now 用 aibd 給的(18992 Q3:本機時鐘錯會算錯)
   const sshkS = (id, sc) => { const R = (ezS().run[id] = ezS().run[id] || {}), M = (R.sshk = R.sshk || {}); return (M[sc] = M[sc] || { days: 90 }); };
   const sshkCan = (h, s) => hasAct('site_ssh_key_list') === true && !!ezSiteCode(s) && !!h && (h.role === 'owner' || h.role === 'admin');
   function sshkTake(r) {
@@ -12013,10 +12013,11 @@
       .map((k) => ({ fp: k.fingerprint, kind: k.kind, member: k.member, name: typeof k.member_name === 'string' ? k.member_name.slice(0, 60) : '', expires: typeof k.expires === 'string' ? k.expires : '', revoked: !!k.revoked }));
     const reqs = (Array.isArray(r.requests) ? r.requests : []).filter((q) => q && /^R-[0-9a-f]{16}$/.test(String(q.id)) && sshkFp(q.fingerprint) && !q.used_at).slice(0, 20).map((q) => ({ id: q.id, fp: q.fingerprint, ok: !!q.confirmed_at }));
     const S0 = r.ssh || {}, nm = (v) => (typeof v === 'string' && /^[A-Za-z0-9.-]{1,253}$/.test(v) ? v : '');
-    const ssh = nm(S0.jump_host) && nm(S0.jump_user) && nm(S0.site_user) && nm(S0.site_host) ? { jh: S0.jump_host, jp: Number.isInteger(S0.jump_port) && S0.jump_port > 0 && S0.jump_port < 65536 ? S0.jump_port : 22, ju: S0.jump_user, su: S0.site_user, sh: S0.site_host } : null;
+    const ssh = nm(S0.jump_host) && nm(S0.jump_user) && nm(S0.site_user) && nm(S0.site_addr) ? { jh: S0.jump_host, jp: Number.isInteger(S0.port) && S0.port > 0 && S0.port < 65536 ? S0.port : 22, ju: S0.jump_user, su: S0.site_user, sh: S0.site_addr } : null; // P2a-0 r2 §F 的欄位名
     const kl = (L) => (Array.isArray(L) ? L.filter((x) => typeof x === 'string' && /^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]+={0,2}$/.test(x)).slice(0, 4) : []);
     const hk = (L) => (Array.isArray(L) ? L.filter(sshkFp).slice(0, 4) : []);
-    return { you, keys, reqs, ssh, kh: { host: kl((r.known_hosts || {}).host), ct: kl((r.known_hosts || {}).ct) }, hk: { host: hk((r.host_keys || {}).host), ct: hk((r.host_keys || {}).ct) } };
+    const now = typeof r.now === 'string' ? Date.parse(r.now) : NaN;
+    return { you, keys, reqs, ssh, now: Number.isFinite(now) ? now : null, kh: { host: kl((r.known_hosts || {}).host), ct: kl((r.known_hosts || {}).ct), self: !!(r.known_hosts && r.known_hosts.ct_self_reported === true) }, hk: { host: hk((r.host_keys || {}).host), ct: hk((r.host_keys || {}).ct) } };
   }
   async function sshkLoad(id, sc) {
     const K = sshkS(id, sc); if (K.ld) return; K.ld = true; K.err = ''; render();
@@ -12055,13 +12056,14 @@
     const days = SSHK_DAYS.includes(Number(K.days)) ? Number(K.days) : 90;
     K.busy = true; K.msg = { text: sshkW('busy') }; render();
     try {
-      const r = await fingerAct('site_ssh_key_request', { host_id: id, site_code: sc, public_key: K.chk.pub, expect_fp: K.chk.fp, days });
+      const r = await act('site_ssh_key_request', { host_id: id, site_code: sc, public_key: K.chk.pub, expect_fp: K.chk.fp, days }); // Q2 (b):送單不另要本人確認
       if (!r || r.done !== true || !/^R-[0-9a-f]{16}$/.test(String(r.request_id))) throw Object.assign(new Error('not_done'), { body: r });
       const mail = typeof r.mail_to === 'string' && /^[^\s<>"]{1,80}@[^\s<>"]{1,120}$/.test(r.mail_to) ? r.mail_to : '';
       K.draft = ''; K.chk = null; K.form = false; K.msg = { text: mail ? sshkW('sent', r.request_id, mail) : sshkW('sentNoMail', r.request_id) }; K.busy = false; return sshkLoad(id, sc);
-    } catch (e) { const c = ezOkRaw(e); K.msg = c === 'finger_cancel' || c === 'owner_check_not_approved' ? null : { bad: true, text: c === 'owner_check_unavailable' ? SSHK_W.noCheck : sshkErr(e) || ezWhy(e) }; }
+    } catch (e) { K.msg = { bad: true, text: sshkErr(e) || ezWhy(e) }; }
     K.busy = false; render();
   }
+  const sshkGone = (e) => [e && e.code, e && e.reason, e && e.body && e.body.code].includes('disconnect_failed'); // 撤銷已生效、只有舊連線沒斷 ⇒ 不當失敗,重讀列表
   async function sshkRemove(id, sc, fp) {
     const K = sshkS(id, sc); if (K.busy || !sshkFp(fp)) return;
     K.busy = true; K.msg = { text: sshkW('busy') }; render();
@@ -12069,7 +12071,7 @@
       const r = await fingerAct('site_ssh_key_remove', { host_id: id, site_code: sc, fingerprint: fp });
       if (!r || r.done !== true) throw Object.assign(new Error('not_done'), { body: r });
       K.rm = ''; K.msg = null; K.busy = false; return sshkLoad(id, sc);
-    } catch (e) { const c = ezOkRaw(e); K.msg = c === 'finger_cancel' || c === 'owner_check_not_approved' ? null : { bad: true, text: c === 'owner_check_unavailable' ? SSHK_W.noCheck : sshkErr(e) || ezWhy(e) }; }
+    } catch (e) { const c = ezOkRaw(e); K.msg = c === 'finger_cancel' || c === 'owner_check_not_approved' ? null : { bad: !sshkGone(e), text: sshkErr(e) || ezWhy(e) }; if (sshkGone(e)) { K.rm = ''; K.busy = false; return sshkLoad(id, sc); } }
     K.busy = false; render();
   }
   function sshkCfg(G, sc) {
@@ -12087,7 +12089,7 @@
     if (!G) return `<div class="sskp" ${at}><b class="sskt">${esc(sshkW('title'))}</b><div class="apn">${esc(K.err || sshkW('loading'))}</div>${msg}</div>`;
     const me = G.you ? G.you.member : '', owner = G.you && G.you.role === 'owner';
     const row = (k) => {
-      const left = sshkDaysLeft(k.expires), soon = !k.revoked && left !== null && left >= 0 && left <= SSHK_SOON, gone = !k.revoked && left !== null && left < 0;
+      const left = sshkDaysLeft(k.expires, G.now), soon = !k.revoked && left !== null && left >= 0 && left <= SSHK_SOON, gone = !k.revoked && left !== null && left < 0;
       const when = k.revoked ? sshkW('revoked') : gone ? sshkW('expired') : soon ? sshkW('soon', left) : ezDay(k.expires) ? sshkW('until', ezDay(k.expires)) : '';
       const canRm = !k.revoked && (owner || k.member === me) && hasAct('site_ssh_key_remove') === true;
       const ask = K.rm === k.fp ? `<div class="sskask">${esc(sshkW('rmAsk'))}<button type="button" class="k danger" data-ssk="rmok" ${at} data-sskfp="${esc(k.fp)}"${K.busy ? ' disabled' : ''}>${esc(sshkW('send'))}</button><button type="button" class="k" data-ssk="rmno" ${at}>${esc(sshkW('cancel'))}</button></div>` : '';
@@ -12097,15 +12099,15 @@
     const reqs = G.reqs.filter((q) => !G.keys.some((k) => k.fp === q.fp)).map((q) => `<div class="apn">${esc(sshkW(q.ok ? 'reqOk' : 'reqWait', q.id))}</div>`).join('');
     const hk = G.hk.host.length || G.hk.ct.length ? `<div class="sskhk"><small>${esc(sshkW('hostKeys'))}</small>${G.hk.host.map((f) => `<div>${esc(sshkW('hostJ'))}:<code>${esc(f)}</code></div>`).join('')}${G.hk.ct.map((f) => `<div>${esc(sshkW('hostS'))}:<code>${esc(f)}</code></div>`).join('')}</div>` : '';
     const canAdd = hasAct('site_ssh_key_check') === true && hasAct('site_ssh_key_request') === true;
-    const chk = K.chk ? `<div class="sskchk">${esc(sshkW('checked', '', '')).replace('{k}', esc(SSHK_KIND[K.chk.kind])).replace('{f}', `<code>${esc(K.chk.fp)}</code>`)}</div><label class="sskdays">${esc(sshkW('daysL'))} <select class="sskdsel" data-ssk="days" ${at}>${SSHK_DAYS.map((d) => `<option value="${d}"${Number(K.days) === d ? ' selected' : ''}>${esc(sshkW('days', d))}</option>`).join('')}</select></label>` : '';
+    const chk = K.chk ? `<div class="sskchk">${esc(sshkW('checked', '', '')).replace('{k}', esc(SSHK_KIND[K.chk.kind])).replace('{f}', `<code>${esc(K.chk.fp)}</code>`)}</div><div class="apn">${esc(sshkW('askNote'))}</div><label class="sskdays">${esc(sshkW('daysL'))} <select class="sskdsel" data-ssk="days" ${at}>${SSHK_DAYS.map((d) => `<option value="${d}"${Number(K.days) === d ? ' selected' : ''}>${esc(sshkW('days', d))}</option>`).join('')}</select></label>` : '';
     const form = !canAdd ? '' : !K.form ? `<button type="button" class="k" data-ssk="open" ${at}>${esc(sshkW('add'))}</button>`
       : `<div class="sskform"><label><span class="hsl">${esc(sshkW('pasteL'))}</span><textarea class="sskin" data-sskf="1" rows="3" maxlength="${SSHK_TEXT_MAX}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ssh-ed25519 AAAA… / sk-ssh-ed25519@openssh.com AAAA…">${esc(K.draft || '')}</textarea></label>
         <span class="sskbtns"><label class="k sskfile">${esc(sshkW('file'))}<input type="file" class="sskfin" accept=".pub" data-sskfile="1" hidden></label>${K.chk ? '' : `<button type="button" class="k g" data-ssk="check" ${at}${K.busy ? ' disabled' : ''}>${esc(sshkW('check'))}</button>`}</span>${chk}
-        <span class="sskbtns">${K.chk ? `<button type="button" class="k g" data-ssk="send" ${at}${K.busy ? ' disabled' : ''}>${esc(sshkW('send'))}</button>` : ''}<button type="button" class="k" data-ssk="close" ${at}>${esc(sshkW('cancel'))}</button></span></div>`;
-    const mineOn = G.keys.some((k) => k.member === me && !k.revoked && (sshkDaysLeft(k.expires) || 0) >= 0), C = mineOn ? sshkCfg(G, sc) : null;
+        <span class="sskbtns">${K.chk ? `<button type="button" class="k g" data-ssk="send" ${at}${K.busy ? ' disabled' : ''}>${esc(sshkW('ask'))}</button>` : ''}<button type="button" class="k" data-ssk="close" ${at}>${esc(sshkW('cancel'))}</button></span></div>`;
+    const mineOn = G.keys.some((k) => k.member === me && !k.revoked && (sshkDaysLeft(k.expires, G.now) || 0) >= 0), C = mineOn ? sshkCfg(G, sc) : null;
     const cp = (k) => `<button type="button" class="k sm2" data-ssk="cp" data-sskcp="${k}" ${at}>${esc(K.cp === k ? sshkW('copied') : sshkW(k === 'kh' ? 'copyKh' : 'copyCfg'))}</button>`;
     // 站卡在左欄,很窄 ⇒ 片段預設收合,先給「複製」;要看再展開(複製的字跟展開看到的是同一份)
-    const cfg = C ? `<details class="sskcfg"${K.cfgOpen ? ' open' : ''}><summary class="ssksum" data-ssk="cfgt" ${at}>${esc(sshkW('cfgT'))}</summary><span class="sskbtns">${cp('cfg')}${C.kh ? cp('kh') : ''}</span><small>~/.ssh/config</small><pre>${esc(C.cfg)}</pre>${C.kh ? `<small>${esc(sshkW('khT'))}</small><pre>${esc(C.kh)}</pre>` : ''}<div class="apn">${esc(sshkW('keyFile'))}</div></details>${K.cpErr ? `<div class="trm bad">${esc(sshkW('copyBad'))}</div>` : ''}` : '';
+    const cfg = C ? `<details class="sskcfg"${K.cfgOpen ? ' open' : ''}><summary class="ssksum" data-ssk="cfgt" ${at}>${esc(sshkW('cfgT'))}</summary><span class="sskbtns">${cp('cfg')}${C.kh ? cp('kh') : ''}</span><small>~/.ssh/config</small><pre>${esc(C.cfg)}</pre>${C.kh ? `<small>${esc(sshkW('khT'))}</small><pre>${esc(C.kh)}</pre>${G.kh.self && G.kh.ct.length ? `<div class="apn">${esc(sshkW('ctSelf'))}</div>` : ''}` : ''}<div class="apn">${esc(sshkW('keyFile'))}</div></details>${K.cpErr ? `<div class="trm bad">${esc(sshkW('copyBad'))}</div>` : ''}` : '';
     return `<div class="sskp" ${at}><b class="sskt">${esc(sshkW('title'))}</b>${hk}${list}${reqs}${form}${msg}${cfg}</div>`;
   }
   async function sshkClick(x) {
