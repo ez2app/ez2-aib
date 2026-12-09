@@ -5902,7 +5902,7 @@
   function chatTools() {
     const miss = ['send_history_list', 'fav_add', 'screen_capture'].filter((t) => !ctHas(t));
     const pop = CT.histOpen ? ctHistHtml() : CT.favOpen ? ctFavHtml() : '';
-    return `<div class="ctw">${pop}<div class="ctools"><button type="button" class="ctb" data-ct="shot" title="用系統十字框選一塊螢幕(AIB);選好直接附上,點縮圖 ✎ 再標註">📸 截圖</button><button type="button" class="ctb" data-ct="pick" title="取色:吸管或在截圖上點">🎨 取色</button><button type="button" class="ctb" data-ct="file" title="選一張圖(也可以直接貼上或拖進輸入框)">📎 附圖</button><button type="button" class="ctb ${CT.favOpen ? 'on' : ''}" data-ct="fav" title="向上打開收藏清單">☆ 收藏</button><span class="cth">↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可</span></div>${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc"><img class="atimg" src="${esc(a.thumb)}" alt="" data-attedit="${k}" title="點縮圖重新編輯">圖 ${k + 1}<button type="button" class="atedit" data-attedit="${k}" aria-label="標註這張" title="標註這張">✎</button><button type="button" class="ghx" data-attx="${k}" aria-label="拿掉這張">×</button></span>`).join('')}<span class="cth">點縮圖可再編輯 · 送出時一起交給這一席(最多 4 張)</span></div>` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
+    return `<div class="ctw">${pop}<div class="ctools">${CT.shooting ? '<button type="button" class="ctb on" data-ct="shot" disabled aria-busy="true" title="在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)">📸 選取中…</button>' : '<button type="button" class="ctb" data-ct="shot" title="用系統十字框選一塊螢幕(AIB);選好直接附上,點縮圖 ✎ 再標註">📸 截圖</button>'}<button type="button" class="ctb" data-ct="pick" title="取色:吸管或在截圖上點">🎨 取色</button><button type="button" class="ctb" data-ct="file" title="選一張圖(也可以直接貼上或拖進輸入框)">📎 附圖</button><button type="button" class="ctb ${CT.favOpen ? 'on' : ''}" data-ct="fav" title="向上打開收藏清單">☆ 收藏</button><span class="cth">↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可</span></div>${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc"><img class="atimg" src="${esc(a.thumb)}" alt="" data-attedit="${k}" title="點縮圖重新編輯">圖 ${k + 1}<button type="button" class="atedit" data-attedit="${k}" aria-label="標註這張" title="標註這張">✎</button><button type="button" class="ghx" data-attx="${k}" aria-label="拿掉這張">×</button></span>`).join('')}<span class="cth">點縮圖可再編輯 · 送出時一起交給這一席(最多 4 張)</span></div>` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
   }
   // ---- 送出紀錄 100 則(↑ 叫回;同上一則不存;權杖樣字串不存)----
   async function ctHistLoad() {
@@ -6046,10 +6046,13 @@
       }
       CT.note = 'AIB 還沒有截圖:先用 ⌘⇧4(Mac)或 Win+Shift+S(Windows)截好,在輸入框貼上就會開標註窗'; return render();
     }
+    if (CT.shooting) return; // 選取中再按一次:不再叫一次(aibd 那邊也只收一張,回 capture_busy)
     if (CT.att.length + (CT.txt || []).length >= 4) { CT.note = '附件一次最多 4 個:先送出或拿掉一個再截'; return render(); }
-    CT.note = '在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)…'; render();
+    // 5b560 r8 ④(Andy 12-09):選取期間不在輸入框上方另出一行「拖框選一塊…」——那行會被截進每一張 📸 的圖裡(附圖 md_45dd / md_119a / md_7c72 都是);
+    // 只把 📸 鈕寫成「選取中…」(說明放在鈕的 title),截好 / 取消 / 失敗都放回「📸 截圖」
+    CT.note = ''; CT.shooting = true; render();
     try {
-      const r = await act('screen_capture', {});
+      let r; try { r = await act('screen_capture', {}); } finally { CT.shooting = false; }
       if (r && r.result === 'capture_cancelled') { CT.note = '已取消截圖'; return render(); }
       if (!r || !r.media_id || typeof r.data_base64 !== 'string' || !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(r.data_base64)) throw new Error('AIB 沒回圖');
       const full = 'data:image/png;base64,' + r.data_base64, thumb = await ctAttThumb(full);
