@@ -662,6 +662,13 @@ pub fn unmigrated_ssh_keys(roster: &Roster) -> usize {
         .count()
 }
 
+/// `now` (`2026-12-10T00:15:00Z`) in the form `expiry-time` takes (`202612100015Z`), to compare
+/// with a line's end as text; `None` when it is not a time. A line whose end is at or before this
+/// has ended (sshd refuses it from that minute on).
+pub(crate) fn expiry_now(now: &str) -> Option<String> {
+    is_time(now).then(|| expiry_word(now))
+}
+
 /// `2026-12-22T00:00:00Z` → `202612220000Z`: the form `expiry-time` takes, in UTC (the host's
 /// and the container's time zones may differ; r1 L4).
 fn expiry_word(expires: &str) -> String {
