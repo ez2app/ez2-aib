@@ -18,7 +18,7 @@ k apps/web/dist/ws.css '@container (max-width: 360px){.acc div.ach{' '@container
 # RC4 the card is no container, so the narrow rule never applies (red on acc_name_cut_narrow)
 k apps/web/dist/ws.css '.acc{container-type:inline-size}' '.acc{}'
 # RC5 the name keeps its ellipsis in a narrow card (red on acc_name_cut_narrow)
-k apps/web/dist/ws.css '.acc div.ach b{overflow:visible;text-overflow:clip}' '.acc div.ach b{overflow:hidden;text-overflow:ellipsis}'
+k apps/web/dist/ws.css '.acc div.ach b,.acc div.ach .achn{overflow:visible;text-overflow:clip}' '.acc div.ach b,.acc div.ach .achn{overflow:hidden;text-overflow:ellipsis}'
 # RC6 no fallback before the cqi size: a browser without container units drops the clamp and the code is 76px again (001c4 REVIEW-pr985 N1; red on relog_code_no_old_browser_floor)
 k apps/web/dist/ws.css 'letter-spacing:.06em;font-size:26px;font-size:clamp(' 'letter-spacing:.06em;font-size:clamp('
 echo "knives-relog-code-oneline: 全咬"

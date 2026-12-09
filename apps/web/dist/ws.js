@@ -2899,9 +2899,9 @@
   function acuLine(r, nowS) {
     const ft = acuAt(r), obs = ft ? Math.floor(ft / 1000) : 0, age = obs ? Math.max(0, nowS - obs) : null; // 看 observed_at(量到的時間),沒有才退回 fetched_at
     const stale = age === null || age > 6 * 3600, pct = typeof r.used_pct === 'number' ? r.used_pct : null, old = age === null || age > ACU_OLD;
-    const lab = (r.window === '5h' ? '5小時' : '每1週') + (ACU_TIER[r.tier] === undefined ? ' ' + r.tier : ACU_TIER[r.tier] ? ' ' + ACU_TIER[r.tier] : '');
+    const lab = (r.window === '5h' ? '5小時' : '每週') + (ACU_TIER[r.tier] === undefined ? ' ' + r.tier : ACU_TIER[r.tier] ? ' ' + ACU_TIER[r.tier] : '');
     const n = pct === null ? 0 : Math.min(10, Math.round(pct / 10));
-    const cls = stale ? 'st' : pct === null ? 'st' : pct >= 100 ? 'full' : pct >= 60 ? 'hi' : 'lo';
+    const cls = stale ? 'st' : pct === null ? 'st' : acuBand(pct);
     const cells = Array.from({ length: 10 }, (_, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('');
     let meta = '';
     if (r.status !== 'ok' && pct === null) meta = '量不到' + (r.reason_code ? '(' + r.reason_code + ')' : '');
@@ -2915,6 +2915,104 @@
     }
     return `<div class="acl ${cls}"><span class="acn">${esc(lab)}</span><span class="acb" role="img" aria-label="${esc(lab)} 用了 ${pct === null ? '未知' : pct + '%'}">${cells}</span><b class="acp">${pct === null ? '—' : pct + '%'}</b><span class="acm${warn ? ' warn' : old ? ' old' : ''}">${esc(meta)}</span></div>`;
   }
+  // r9-3(主人同意的帳號 hover 草圖):滑鼠停在每家的名字上約 0.12 秒,浮出小卡看登入帳號、方案、5 小時 / 每週用量;
+  // 小卡浮在上面(body 底下一個 #acpop,position:fixed)、不推擠下面的卡;離開名字和小卡約 0.25 秒收起;鍵盤 focus 名字也出、Esc 收。
+  // 展開(點名字或 ⌄)時不出小卡。email 與方案名 aibd 還沒給(aibd 那一半還在做)⇒ 帳號寫「這台的登入」、方案寫「方案未知」,不猜
+  const ACH_IN = 120, ACH_OUT = 250;
+  const AH = { k: '', t: 0, wired: false, out: false };
+  const ACH_NO = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧'];
+  function acSq(p) {
+    if (typeof p !== 'number') return '<span class="acsq none" aria-hidden="true"></span>';
+    const n = Math.min(10, Math.round(p / 10)), on = (q) => q < n || (q === 0 && p > 0);
+    return `<span class="acsq ${acuBand(p)}" aria-hidden="true">${Array.from({ length: 10 }, (_, q) => `<i class="${on(q) ? 'on' : ''}"></i>`).join('')}</span>`;
+  }
+  const achAgo = (sec) => (sec < 60 ? '剛剛' : sec < 3600 ? Math.floor(sec / 60) + ' 分鐘前' : Math.floor(sec / 3600) + ' 小時前'); // MOCK ③「117 小時前」:不換算成天
+  const achHm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  // 一組用量:先共用額度(shared),沒有才拿那個時窗的任一筆
+  const achPick = (L, w) => L.find((x) => x && x.window === w && (x.tier === 'shared' || !x.tier)) || L.find((x) => x && x.window === w) || null;
+  function achMini(L) {
+    const one = (w, lab) => { const r = achPick(L, w), p = r && typeof r.used_pct === 'number' ? r.used_pct : null; return `<span class="acmi">${lab}${acSq(p)}<b>${p === null ? '—' : p + '%'}</b></span>`; };
+    return `<div class="acmini">${one('5h', '5 小時')}${one('7d', '每週')}</div>`;
+  }
+  function achHtml(k) {
+    const nm = (typeof AR_NAME === 'object' && AR_NAME[k]) || k, nowS = Math.floor(Date.now() / 1000);
+    const mine = ((S.acu && S.acu.rows) || []).filter((r) => r && r.engine === ACU_ENGINE[k]);
+    const at = mine.reduce((m, r) => Math.max(m, acuAt(r)), 0), sec = at ? Math.max(0, nowS - Math.floor(at / 1000)) : null, old = sec === null || sec > ACU_OLD; // 同 acuSyncRow 的算法
+    const relay = typeof arOn === 'function' && arOn(k);
+    const got = at ? (old ? `<span class="acpold">上限取回 ${esc(achAgo(sec))},可能不準</span>` : `上限取回 ${esc(achHm(at))}(${esc(achAgo(sec))})`) : '<span class="acpold">還沒取回過上限</span>';
+    let head, accts;
+    if (relay) {
+      const L = arAccts(k).L, inUse = arInUse(k), i = inUse ? L.indexOf(inUse) : -1;
+      const next = L.slice(i + 1).concat(L.slice(0, Math.max(0, i))).find((a) => a !== inUse && a.state === 'ok');
+      head = `接力順序 ${L.map((_, q) => ACH_NO[q] || q + 1).join('→')} · 用到上限自動換下一個 · ${got}`;
+      accts = L.map((a, q) => {
+        const name = a.label || (a.first ? '原本的登入' : a.id), r = typeof arReset === 'function' ? arReset(a, nowS) : 0;
+        const tag = inUse && inUse.id === a.id ? '<span class="actag use">使用中</span>' : a.state === 'limit' ? `<span class="actag full">上限${r ? ' · ' + esc(arHm(r)) + ' 恢復' : ''}</span>` : a.state === 'relogin' ? '<span class="actag full">要重綁</span>' : next && next.id === a.id ? '<span class="actag next">下一個</span>' : '<span class="actag next">待命</span>';
+        return `<div class="acpa"><div class="acpl"><span class="acpe">${esc((ACH_NO[q] || q + 1 + '.') + ' ' + name)}</span><span class="acplan unk">方案未知</span>${tag}</div>${achMini(Array.isArray(a.usage) ? a.usage : [])}</div>`;
+      }).join('');
+    } else {
+      const used = (S.seats || []).some((s) => String(s.provider || '').toLowerCase() === k);
+      const full = mine.some((r) => typeof r.used_pct === 'number' && r.used_pct >= 100 && Number(r.resets_at) > nowS);
+      const tag = full ? '<span class="actag full">已達上限</span>' : used ? '<span class="actag use">使用中</span>' : mine.length ? '<span class="actag next">已登入</span>' : '<span class="actag next">還沒量到</span>';
+      head = `登入帳號 · ${got}`;
+      const w7 = achPick(mine, '7d'), rs = w7 && Number(w7.resets_at) > nowS ? new Date(Number(w7.resets_at) * 1000) : null;
+      const reset = rs ? `<div class="acpr">每週 ${rs.getMonth() + 1}/${rs.getDate()}(${ACU_WD[rs.getDay()]}) ${esc(achHm(rs.getTime()))} 重置</div>` : '';
+      accts = `<div class="acpa"><div class="acpl"><span class="acpe">這台的登入</span><span class="acplan unk">方案未知</span>${tag}</div>${achMini(mine)}${reset}</div>`;
+    }
+    const foot = [];
+    if (old) foot.push(acuCanSync() ? '⟳ 按「同步上限」重新取;還是舊的 → 按「重綁」' : '數字太舊;要新的 → 按「重綁」');
+    if (relay) foot.push('卡片上的大條 = 使用中那個帳號的用量');
+    else if (arHas('acct_list') && S.ar && S.ar.d && !S.ar.d.plugin_on) foot.push('沒裝多帳號接力 · 到「外掛」可打開');
+    return `<div class="acpt">${head}</div>${accts}${foot.length ? `<div class="acpf">${foot.map(esc).join('<br>')}</div>` : ''}<span class="acpsr">${esc(nm)}</span>`;
+  }
+  function achBox() {
+    let p = document.getElementById('acpop'); if (p) return p;
+    p = document.createElement('div'); p.id = 'acpop'; p.className = 'acpop'; p.setAttribute('role', 'tooltip'); p.hidden = true; document.body.appendChild(p); return p;
+  }
+  function achPlace(p, n) {
+    const r = n.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    const w = Math.min(390, vw - 16); p.style.width = w + 'px';
+    const left = Math.max(8, Math.min(r.left - 12, vw - w - 8)), h = p.offsetHeight;
+    const below = r.bottom + 8 + h <= vh - 8 || r.top - 8 - h < 8;
+    p.style.left = Math.round(left) + 'px'; p.style.top = Math.round(below ? r.bottom + 8 : r.top - 8 - h) + 'px';
+    p.classList.toggle('up', !below); p.style.setProperty('--ax', Math.round(Math.max(12, Math.min(w - 24, r.left + Math.min(r.width, 60) / 2 - left))) + 'px');
+  }
+  const achName = (k) => document.querySelector(`[data-achov="${k}"]`);
+  function achShow(k) {
+    const n = achName(k); if (!n || S.acuOpen[k] === true) return achHide();
+    const p = achBox(), h = achHtml(k); if (p.dataset.h !== h) { p.innerHTML = h; p.dataset.h = h; }
+    AH.k = k; AH.out = false; p.hidden = false; n.setAttribute('aria-describedby', 'acpop'); achPlace(p, n);
+  }
+  function achHide() {
+    clearTimeout(AH.t); AH.t = 0; const p = document.getElementById('acpop'); if (p) p.hidden = true;
+    if (AH.k) { const n = achName(AH.k); if (n) n.removeAttribute('aria-describedby'); } AH.k = '';
+  }
+  // 重畫後:名字換了新的元素 ⇒ 小卡內容與位置跟著新的;名字不在了或那家展開了 ⇒ 收
+  function achRefresh() { if (AH.k) achShow(AH.k); }
+  function achWire() {
+    if (AH.wired || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return; AH.wired = true;
+    const inPop = (t) => !!(t && t.closest && t.closest('#acpop')), nameOf = (t) => (t && t.closest ? t.closest('[data-achov]') : null);
+    document.addEventListener('pointerover', (e) => {
+      const n = nameOf(e.target);
+      if (n) { const k = n.dataset.achov; clearTimeout(AH.t); if (S.acuOpen[k] === true) return; if (AH.k === k) return; AH.t = setTimeout(() => achShow(k), AH.k ? 0 : ACH_IN); return; }
+      if (inPop(e.target)) clearTimeout(AH.t);
+    });
+    document.addEventListener('pointerout', (e) => {
+      if (!nameOf(e.target) && !inPop(e.target)) return;
+      const to = e.relatedTarget; if (inPop(to) || (nameOf(to) && nameOf(to).dataset.achov === AH.k)) return;
+      clearTimeout(AH.t); AH.t = setTimeout(achHide, ACH_OUT);
+    });
+    // 重畫把滑鼠底下的名字換掉時,瀏覽器不一定補發「離開」⇒ 滑鼠移到名字與小卡以外的地方也照樣 0.25 秒收(12-09 走查 420 寬抓到)
+    document.addEventListener('pointermove', (e) => { if (!AH.k) return; if (nameOf(e.target) || inPop(e.target)) { if (AH.out) { AH.out = false; clearTimeout(AH.t); } return; } if (AH.out) return; AH.out = true; clearTimeout(AH.t); AH.t = setTimeout(achHide, ACH_OUT); }, { passive: true });
+    document.addEventListener('focusin', (e) => { const n = nameOf(e.target); if (n) { clearTimeout(AH.t); achShow(n.dataset.achov); } });
+    document.addEventListener('focusout', (e) => { if (nameOf(e.target)) { clearTimeout(AH.t); AH.t = setTimeout(achHide, ACH_OUT); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && AH.k) achHide(); });
+    addEventListener('scroll', () => { if (AH.k) achHide(); }, true);
+  }
+  // 有帳號接力時卡頭寫「3 個帳號 · 使用中 ①」(MOCK ②④)
+  function achRelayWord(k) { const L = arAccts(k).L, u = arInUse(k), i = u ? L.indexOf(u) : -1; return L.length + ' 個帳號 · ' + (i >= 0 ? '使用中 ' + (ACH_NO[i] || i + 1) : '沒有可用的'); }
+  // 「全部同步」:每家各叫一次 account_usage_refresh(分不出帳號,不假裝每組各自同步;r9-3)
+  function acuSyncAll() { for (const k of Object.keys(ACU_ENGINE)) if (!ACU_NO_QUOTA.includes(k)) acuSync(k); } // 不回報額度的三家按了也只會說取不到,不按
   // Andy 11-27 23:4x 外掛「多帳號接力」(DESIGN-multi-account-plugin-ebab8-1127 r1 + 3e53b PRE-READ):每家可加第 2、3… 組帳號(OAuth / API Key),
   // 拖曳排順序,第 1 組到上限新開的席改用下一組。加 / 刪 / 改順序都走本人驗證;API Key 只送一次(拿到 202 就從送出物件刪掉),頁面不留、只顯示末 4 碼。
   // 名稱 / 標籤是使用者打的字,一律 esc / textContent。形狀照 IFACE-acctrelay-page-fc7f9-1127(6770f 定案為準)。
@@ -2941,12 +3039,14 @@
     const ord = S.ar && S.ar.ord[pv];
     return { P, L: ord ? ord.map((id) => L.find((a) => a.id === id)).filter(Boolean) : L, changed: !!ord };
   }
+  // 用量三段(MOCK 圖例):0–59 綠、60–84 金、85–100 紅;顏色之外一定寫數字
+  const acuBand = (p) => (p >= 85 ? 'full' : p >= 60 ? 'hi' : 'lo');
   function arSlot(a, w, nowS) {
     const r = (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w && (x.tier === 'shared' || !x.tier)) || (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w);
     const lab = w === '5h' ? '5小時' : '每週';
     if (!r || typeof r.used_pct !== 'number') return `<span class="acq none"><i>${lab}</i><span class="acmb">${'<u></u>'.repeat(10)}</span><b>—</b></span>`;
     const old = !r.observed_at || nowS - Date.parse(r.observed_at) / 1000 > 6 * 3600, n = Math.min(10, Math.round(r.used_pct / 10));
-    return `<span class="acq${old ? ' st' : r.used_pct >= 100 ? ' full' : r.used_pct >= 60 ? ' hi' : ''}"><i>${lab}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`;
+    return `<span class="acq${old ? ' st' : ' ' + acuBand(r.used_pct)}"><i>${lab}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`;
   }
   const arHm = (sec) => { const d = new Date(sec * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   // ebab8 09:13 派工(Andy 09:1x「保留外框、只去重複」):用量條與重綁只在上面那組(使用中);框內每組一行 順序 · 名稱 · 方式 · 狀態 · 瀏覽器 · ⋯;說明收進 ⓘ
@@ -3019,7 +3119,7 @@
       const del = A.del === key ? `<div class="arsub"><span class="skdel">確定刪除「${esc(name)}」?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button></div>` : '';
       const ren = A.ren === key ? `<div class="arsub"><input class="skin" data-arrenv="${esc(key)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="新名稱" value="${esc(typeof A.renV === 'string' ? A.renV : a.label || '')}"><button type="button" class="k g" data-arrenok="${esc(key)}"${busy}>存名稱</button><button type="button" class="k" data-arren="">取消</button></div>` : '';
       const grip = canMove ? '<span class="evdrag argrip" aria-hidden="true"></span>' : '';
-      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
+      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${typeof achMini === 'function' ? `<div class="armini">${achMini(Array.isArray(a.usage) ? a.usage : [])}</div>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
     }).join('');
     const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
     const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
@@ -3101,7 +3201,7 @@
   const arKey = (s) => { const m = /^([a-z]+):(.+)$/.exec(String(s || '')); return m && AR_NAME[m[1]] ? { pv: m[1], id: m[2] } : null; };
   const arFind = (k) => (k ? arAccts(k.pv).L.find((a) => a.id === k.id) : null);
   function aiLoginHtml() {
-    acuLoad(false); arLoad(false);
+    acuLoad(false); arLoad(false); achWire(); if (AH.k) setTimeout(achRefresh, 0); // hover 小卡跟著重畫後的名字
     const P = [['claude', 'Claude'], ['codex', 'Codex'], ['gemini', 'Antigravity'], ['copilot', 'Copilot'], ['grok', 'Grok']]; // ebab8 11-29 05:1x:同一頁只叫 Antigravity(key 照舊 gemini)
     const used = new Set((S.seats || []).map((s) => String(s.provider || '').toLowerCase()));
     const rows = (S.acu && S.acu.rows) || [], nowS = Math.floor(Date.now() / 1000);
@@ -3128,7 +3228,7 @@
         if (!r || typeof r.used_pct !== 'number') return `<span class="acq none"><i>${w === '5h' ? '5小時' : '每週'}</i><span class="acmb">${'<u></u>'.repeat(10)}</span><b>—</b></span>`;
         const old = !r.observed_at || nowS - Date.parse(r.observed_at) / 1000 > 6 * 3600;
         const n = Math.min(10, Math.round(r.used_pct / 10));
-        return `<span class="acq${old ? ' st' : r.used_pct >= 100 ? ' full' : r.used_pct >= 60 ? ' hi' : ''}" title="${old ? '過期(超過 6 小時沒量)' : ''}"><i>${w === '5h' ? '5小時' : '每週'}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`; };
+        return `<span class="acq${old ? ' st' : ' ' + acuBand(r.used_pct)}" title="${old ? '過期(超過 6 小時沒量)' : ''}"><i>${w === '5h' ? '5小時' : '每週'}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`; };
       const sum = slot('5h') + slot('7d');
       const RL = S.relog && S.relog.provider === k ? S.relog : null, no = RELOG_NAME[k] ? (typeof loginNo === 'function' ? loginNo(k) : '') : ''; // ebab8 10:27:重綁結果寫成卡片裡一行白話,不擠在標題列按鈕底下
       const note = RL && RL.msg ? `<div class="acnote${RL.bad ? ' bad' : ''}" role="${RL.bad ? 'alert' : 'status'}">${esc(RL.msg)}</div>` : no ? `<div class="acnote">OAuth 登入先不能用:${esc(no)}</div>` : '';
@@ -3145,14 +3245,14 @@
         if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${flow}${note}${lines}${acuSyncRow(k, mine, nowS)}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}${relay ? '' : `<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span></div>`}</div>`;
         return `<button type="button" class="acgt ${gst}${on ? ' on' : ''}" data-acgt="${esc(k)}" aria-expanded="${on}" aria-controls="acgx" aria-label="${esc(tip.join(';'))}"><span class="acgi">${typeof brandBox === 'function' ? brandBox(k) : ''}<span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span></span><b class="acgn">${esc(nm)}</b><span class="acgp">${esc(pc(p5))}</span><span class="acgtip" aria-hidden="true">${tip.map((t) => `<span>${esc(t)}</span>`).join('')}</span></button>`;
       }
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS)}</div>`;
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><button type="button" class="achn" data-achov="${esc(k)}" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}">${esc(nm)}</button><span class="acs">${esc(relay ? achRelayWord(k) : st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS)}</div>`;
     };
     // 一張卡畫錯只壞那一張(寫原因),其他家照常;不讓例外一路丟到 render 把整頁清空
     const cards = P.map(([k, nm]) => { try { return one([k, nm]); } catch (err) { try { console.error('aiLogin card', k, err); } catch (_) { /* 沒有 console */ } return `<div class="acc acerr" role="alert"><div class="ach"><b>${esc(nm)}</b><span class="acs">這張卡畫不出來</span></div><div class="acnote bad">${esc(String((err && err.message) || err).slice(0, 160))}</div></div>`; } });
     // 宮格:卡 = 圖示 / 狀態 / 兩格用量;打開的那張佔整排。直列照舊
     const pg = grid && typeof ivPage === 'function' ? ivPage('login', cards, 'all') : { items: cards, nav: '' };
     const bar = typeof ivHtml === 'function' ? `<div class="thh"><b>AI 登入</b>${ivHtml('login')}</div>` : '';
-    return `${bar}<div class="acwrap${grid ? ' acg acgg ' + ivGridCls('login') : ''}">${pg.items.join('')}</div>${grid ? acgDetail : ''}${pg.nav}<div class="apin">${grid ? '用量每分鐘重讀;點圖示看那一家的帳號、用量、重綁與瀏覽器,滑過看簡要' : '用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開'}</div>`;
+    return `${bar}<div class="acwrap${grid ? ' acg acgg ' + ivGridCls('login') : ''}">${pg.items.join('')}</div>${grid ? acgDetail : ''}${pg.nav}${acuCanSync() ? '<div class="acall"><button type="button" class="k acsy" data-acusyncall="1">⟳ 全部同步</button></div>' : ''}<div class="apin">${grid ? '用量每分鐘重讀;點圖示看那一家的帳號、用量、重綁與瀏覽器,滑過看簡要' : '用量每分鐘重讀;達上限或登入過期，按「重綁」重新登入。每家右上角可選重綁時用哪個瀏覽器開'}</div>`;
   }
   function apiHtml() {
     const ST = { off: '未連接', on: '已連接', error: '連線出錯' };
@@ -8503,8 +8603,7 @@
     return (typeof fpSay === 'function' ? fpSay : (t) => t)((typeof rs === 'string' && Object.prototype.hasOwnProperty.call(RELOG_WHY, rs) ? RELOG_WHY[rs] : '') || (typeof e === 'string' ? e : errText(e)));
   };
   // 08de5 新登入卡(SHOT-login-card-*-08de5-1126;DESIGN-login-card-page-fc7f9-1126):大字碼框、按了才複製、頂條寫家別 + 共幾步;
-  // Andy 01:04:登入網址已帶碼(url 含 device_code)⇒ 不顯示碼框 / 複製,只留打開登入頁;有效時間 aibd 沒給 ⇒ 照實寫
-  const RELOG_TTL_NA = '有效時間:這一版 AIB 還沒給';
+  // Andy 01:04:登入網址已帶碼(url 含 device_code)⇒ 不顯示碼框 / 複製,只留打開登入頁;有效時間 aibd 沒給 ⇒ 不寫(r9-3:「這一版 AIB 還沒給」客戶看不懂)
   const relogAuto = (R) => !!(R && R.dcode && String(R.url || '').includes(R.dcode));
   const relogKey = () => (/Mac/.test(String((globalThis.navigator && navigator.platform) || '')) ? '⌘V' : 'Ctrl+V');
   // Andy 01:2x「需要大字碼卡的全照 grok 設計」:照 08de5 LOGIN-CARD-08de5-1126 同一份樣式(家別色頂條 + 字母圖示、大字碼框、綠字已複製、兩顆大鈕、編號步驟、底條)
@@ -8532,7 +8631,7 @@
     const code = auto ? `<div class="rlcref">對照碼 <b>${esc(R.dcode)}</b>(登入頁上應該一樣)</div><div class="rlcrow">${go}</div>` : !R.dcode ? `<div class="rlcno">AIB 沒給登入碼,這一輪先取消再按一次</div><div class="rlcrow">${go}</div>` : `<div class="rlcode" aria-label="登入碼">${esc(R.dcode)}</div>${said}<div class="rlcrow"><button type="button" class="rlccp" data-relogcopy="1">${R.copied === true ? '再複製一次' : '複製碼'}</button>${go}</div>`;
     const sub = auto ? '碼已經帶在網址裡,打開登入網頁按授權就好。' : '打開登入網頁,在輸入框貼上這組碼,再按授權。';
     const steps = auto ? ['打開登入網頁,按授權(不用貼碼)', '授權完這裡會自己更新'] : ['到登入網頁的輸入框按 ' + key + ' 貼上碼', '按授權', '授權完這裡會自己更新'];
-    return `<div class="rlc rlc-${b}"><div class="rlcband">${rlcMark(b, N)}<b>${esc(N)}</b><span class="rlcstep">共 ${steps.length} 步</span></div><div class="rlcbody"><h4>登入 ${esc(N)}</h4><p class="rlcsub">${sub}</p>${code}<ol class="rlcs">${steps.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></div><div class="rlcfoot"><span>登入存在這台 ${esc(N)} 自己的登入設定(夥伴讀的同一處)</span><span class="rlct">${RELOG_TTL_NA}</span></div></div>${msg}`;
+    return `<div class="rlc rlc-${b}"><div class="rlcband">${rlcMark(b, N)}<b>${esc(N)}</b><span class="rlcstep">共 ${steps.length} 步</span></div><div class="rlcbody"><h4>登入 ${esc(N)}</h4><p class="rlcsub">${sub}</p>${code}<ol class="rlcs">${steps.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></div><div class="rlcfoot"><span>登入存在這台 ${esc(N)} 自己的登入設定(夥伴讀的同一處)</span></div></div>${msg}`;
   }
 
   async function relogCopy() {
@@ -13305,7 +13404,8 @@
     { const ps = x.closest('[data-plgsee]'); if (ps) { S.plgSee = ps.dataset.plgsee === '1'; return render(); } }
     { const gt = x.closest('[data-acgt]'); if (gt) { const k = gt.dataset.acgt; S.acuGrid = S.acuGrid === k ? null : k; render(); const b = document.querySelector(`[data-acgt="${CSS.escape(k)}"]`); if (b) b.focus(); return; } }
     { const sy = x.closest('[data-acusync]'); if (sy) { acuSync(String(sy.dataset.acusync)); return; } }
-    { const ao = x.closest('[data-acuopen]'); if (ao) { const k = ao.dataset.acuopen; S.acuOpen[k] = !S.acuOpen[k]; try { localStorage.setItem('aib.ws.acuOpen', JSON.stringify(S.acuOpen)); } catch (_) { /* 這次有效 */ } return render(); } }
+    { const sa = x.closest('[data-acusyncall]'); if (sa) { acuSyncAll(); return; } }
+    { const ao = x.closest('[data-acuopen]'); if (ao) { const k = ao.dataset.acuopen; achHide(); S.acuOpen[k] = !S.acuOpen[k]; try { localStorage.setItem('aib.ws.acuOpen', JSON.stringify(S.acuOpen)); } catch (_) { /* 這次有效 */ } return render(); } }
     if (x.closest('[data-tsset]')) { S.tsSetOpen = !S.tsSetOpen; return render(); }
     { const tz = x.closest('[data-tssee]'); if (tz) { S.tsSee = tz.dataset.tssee === '1'; return render(); } }
     if (x.closest('[data-thclose]')) { thWantSet(false); S.th = null; return render(); }
