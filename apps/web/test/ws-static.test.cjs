@@ -66,7 +66,7 @@ ok(acts.size >= 20, 'act list read');
 for (const t of acts) {
   if (NOT_YET.has(t)) { ok(false, 'reason: not_yet_list_is_empty ' + t); continue; }
   ok(!/^card_(add|note|set)$/.test(t), 'reason: card_act_instead_of_node ' + t);
-  // 7b81e feat/trust-t1(1b6ce17d10)才有;沒進全合頭前頁面收到 unknown_act_type 就收起鈕。那片合進來後拿掉這行
+  // 7b81e feat/trust-t1(1b6ce17d10)才有;沒進全合頭前頁面收到 unknown_act_type 就收起鈕。那片fav_edit 那一道由 cmd_saves_without_act 實跑守;合進來後拿掉這行
   // 7b81e feat/gh-view-7b81e-1120(1dae7efafe)才有 gh_view;card_add 跟 card_note / card_set 一樣 aibd 都還沒有(預覽才畫)。合進來後拿掉
   if (t === 'gh_view' && !rust.includes('"gh_view"')) { ok(ws.includes('7b81e 1dae7efafe'), 'branch-only act is marked: ' + t); continue; }
   // 08de5 b66f9504ef(preview.13 的 update_* 在另一支):頁面只在 version.acts 有才叫。進來後拿掉這行
@@ -139,6 +139,8 @@ for (const t of acts) {
   if (t === 'seat_next_send' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!t || !m.seat || m.next || m.res || hasAct('seat_next_send') !== true) return false;"), 'reason: branch_only_act_ungated ' + t); continue; }
   // 18992 r8 account_usage_refresh(VERIFY-ai-login-r8-facts)還沒進這條線:頁面看 version.acts 才畫「⟳ 同步上限」、才送。合進來後拿掉這行
   if (t === 'account_usage_refresh' && !rust.includes('"' + t + '"')) { ok(ws.includes("const acuCanSync = () => typeof hasAct === 'function' && hasAct('account_usage_refresh') === true;") && ws.includes("if (!ACU_ENGINE[k] || !acuCanSync()) return;") && ws.includes("const btn = can ? `<button type=\"button\" class=\"k acsy\""), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // r9-2 常用指令(18992 12-09 約定 fav_edit abbr / pinned + fav_pin_order,排在 r8 之後寫):頁面只在 version.acts 有 fav_pin_order 才送縮寫 / 掛上 / 順序,沒有就只記本頁。合進來後拿掉這行
+  if (t === 'fav_pin_order' && !rust.includes('"' + t + '"')) { ok(ws.includes("const cmdSaves = () => ctHas('fav_pin_order');") && ws.includes("if (cmdSaves() && P.every((x) => x.id)) act('fav_pin_order',"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -1159,7 +1161,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     const d = mk(() => ({ carried: true, reconfirmed: true })); await d.X.carryCheck(); ok(d.X.carryLock({ mode: 'dgrs' }) === false, 'reason: carry_reconfirmed_still_locked');
     const n = mk(() => ({ state: 'confirmed' })); await n.X.carryCheck(); ok(n.X.carryLock({ mode: 'dgrs' }) === false && n.log.length === 1, 'reason: carry_normal_pair_locked');
   })());
-  ok(ws.includes("data-send=\"seat\" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}") && ws.includes("running(s.seat_id) && !carryLock(s) ? '' : 'disabled'"), 'reason: carry_send_not_disabled');
+  ok(ws.includes("data-send=\"seat\" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}") && ws.includes("const go = running(s.seat_id) && !carryLock(s) ? '' : 'disabled';") && ws.includes("data-cmdrun=\"${i}\" ${it.k === 'f' ? '' : go}"), 'reason: carry_send_not_disabled');
   ok(ws.includes("if (x.closest('[data-repair]') && !S.pair && S.carry && S.carry.carried && S.carry.can) return carryReconfirm();") && ws.includes('async function loadCore() {\n    carryCheck();') && ws.includes("&& typeof S !== 'undefined') S.pairCarried = true; // 頂部橫幅給〔重新配對〕"), 'reason: carry_not_wired');
 }
 
@@ -1545,8 +1547,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // 5d33a L1:改寄給原收件席(m.to_seat),不是寄回這席自己
   ok(/const to = String\(m\.to_seat \|\| ''\), id = cinbId\(to\);/.test(ws) && /id !== S\.mode\) \{ S\.cinbAns = \{ seat: S\.mode, id: m\.id, re: true, to,/.test(ws), 'reason: cinb_resend_not_to_recipient');
   ok(/const to = A\.re \? A\.to : A\.from;/.test(seg) && /act\('message_send', \{ to_seat: to,/.test(seg), 'reason: cinb_resend_sent_to_sender');
-  // 掛在單席送出框正上方
-  ok(/\$\{cinbStrip\(s\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
+  // 掛在單席送出框正上方 → r9-1(MOCK-decide-tab / MOCK-cmdbar,Andy 12-09):待審條收進按鈕列的「待審訊息 (n)」分頁(原「讀信」那顆的位置),框上方只留回信的那一行
+  // r9-2(MOCK-cmdbar):按鈕列只留三顆 ——「等你決定 (n)」「待審訊息 (n)」「常用指令 ▴」;回報 / 交接 / 停手 / 總結收進常用指令
+  ok(ws.includes('      <div class="rowb">${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}\n'), 'reason: inbox_tab_not_in_row');
+  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.cpill\.curg\{background:var\(--red\)/.test(css) && /\.cpill\.cask\{background:var\(--orange\)/.test(css) && /\.ck\.csay\{background:var\(--gold2\)\}/.test(css) && /\.ck\.cblk\{background:#77777f\}/.test(css), 'reason: cinb_colors');
@@ -8179,14 +8183,17 @@ const shortcutChecks = (async () => {
       const list = { children: cards, style: st(), getBoundingClientRect: R(o.cards.reduce((a, b) => a + b, 0)) }, send = {}, tl = { style: Object.assign(st(), o.tlStyle || {}), _y: o.y == null ? 500 : o.y, w: 0, get scrollTop() { return this._y; }, set scrollTop(v) { this.w++; this._y = v; }, clientHeight: 100, scrollHeight: o.sh || 2000, getBoundingClientRect: R(o.tl) };
       const box = { querySelector: (q) => (q === '.send' ? send : null), contains: (x) => x === tl, getBoundingClientRect: R(800, o.sendBottom), parentElement: { marginBottom: '0px', paddingBottom: '5px', borderBottomWidth: '3px', parentElement: null } }, n = { querySelector: (q) => (q === '.nlist' ? list : q === '[data-needsmore]' ? more : null), closest: () => box };
       const c = vm.createContext({ S: { needsOpen: !!o.open, tlFree: !!o.free }, Array, Math, Number, String, getComputedStyle: (e) => (e.getBoundingClientRect ? { marginBottom: '0px' } : e), window: { scrollY: 0, innerHeight: 900 }, document: { querySelector: (q) => (q === '.needs' && !o.noNeeds ? n : null), getElementById: (id) => (id === 'tl' ? tl : null) } });
-      vm.runInContext(ws.slice(f0, f1) + 'this.needsFit = needsFit;', c); c.needsFit(o.keep); return { cards, more, list, tl }; };
+      vm.runInContext(ws.slice(f0, f1) + 'this.needsFit = needsFit;', c); c.needsFit(o.keep); return { cards, more, list, tl, c }; };
     let r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190] }); ok(!r.cards.some((x) => x.hidden) && r.tl.style.maxHeight === '' && r.more.hidden, 'reason: needs_fit_untouched');
     r = fit({ sendBottom: 992, tl: 280, cards: [120, 190, 190] }); ok(r.tl.style.maxHeight === '180px' && r.tl.style.minHeight === '0px' && !r.cards.some((x) => x.hidden), 'reason: needs_fit_tl_first ' + r.tl.style.maxHeight);
     r = fit({ sendBottom: 1292, tl: 280, cards: [120, 190, 190] }); ok(r.tl.style.maxHeight === '100px' && !r.cards[0].hidden && r.cards[1].hidden && r.cards[2].hidden && !r.more.hidden && r.more.textContent === '還有 2 則', 'reason: needs_fit_hide_from_end ' + r.cards.map((x) => x.hidden).join() + ' ' + r.more.textContent);
     r = fit({ sendBottom: 1100, tl: 280, cards: [120, 190, 190], rest: 2, moreHidden: false }); ok(!r.cards[1].hidden && r.cards[2].hidden && r.more.textContent === '還有 3 則', 'reason: needs_fit_more_counts ' + r.more.textContent);
-    r = fit({ sendBottom: 1400, tl: 280, cards: [400] }); ok(!r.cards[0].hidden && r.list.style.maxHeight === '80px', 'reason: needs_fit_one_card_scrolls ' + r.list.style.maxHeight);
+    r = fit({ sendBottom: 1300, tl: 280, cards: [400] }); ok(!r.cards[0].hidden && r.list.style.maxHeight === '172px' && !r.c.S.needsFold, 'reason: needs_fit_one_card_scrolls ' + r.list.style.maxHeight);
+    // r9-1(Andy 12-09 截圖 md_3e2679d2963006a2:卡被夾在按鈕列和工具列之間、蓋住截圖那一列):剩不到 80px ⇒ 不再硬塞 80px,整疊收進「等你決定」分頁,記下當時視窗高
+    r = fit({ sendBottom: 1400, tl: 280, cards: [400] }); ok(r.c.S.needsFold === true && r.c.S.needsFoldH === 900 && r.c.S.needsFoldN === 1 && r.list.style.maxHeight === '', 'reason: needs_squeezed_not_folded ' + JSON.stringify([r.c.S.needsFold, r.list.style.maxHeight]));
+    r = fit({ sendBottom: 1900, tl: 280, cards: [120, 190, 190] }); ok(r.c.S.needsFold === true, 'reason: needs_first_card_overflow_not_folded');
     // 5b560 / Andy r4:倒數 / 重畫時對話區不跳 —— 量完捲動放回:貼底到底、往上捲過留原位(每種收法都一樣)
-    for (const sb of [850, 992, 1292, 1400]) { for (const free of [false, true]) { r = fit({ sendBottom: sb, tl: 280, cards: sb === 1400 ? [400] : [120, 190, 190], free }); ok(r.tl.scrollTop === (free ? 500 : 1e9), 'reason: needs_fit_tl_jumps ' + sb + ' ' + free + ' ' + r.tl.scrollTop); } }
+    for (const sb of [850, 992, 1292, 1300]) { for (const free of [false, true]) { r = fit({ sendBottom: sb, tl: 280, cards: sb === 1300 ? [400] : [120, 190, 190], free }); ok(r.tl.scrollTop === (free ? 500 : 1e9), 'reason: needs_fit_tl_jumps ' + sb + ' ' + free + ' ' + r.tl.scrollTop); } }
     // 9ad07 / 18992 #967 L1:沒被夾到就不寫(不打斷平滑捲動);沒有那一疊又沒縮過 ⇒ 不碰
     r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], free: true }); ok(r.tl.w === 0 && r.tl.style.maxHeight === '', 'reason: needs_fit_writes_without_stack ' + r.tl.w);
     r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], y: 1900, tlStyle: { maxHeight: '100px', minHeight: '0px' } }); ok(r.tl.style.maxHeight === '' && r.tl.w === 0, 'reason: needs_fit_stack_gone_kept_short ' + r.tl.style.maxHeight + ' ' + r.tl.w);
@@ -8195,14 +8202,123 @@ const shortcutChecks = (async () => {
     r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190], y: 1900 }); ok(r.tl.w === 0, 'reason: needs_fit_writes_unclamped bottom ' + r.tl.w);
     r = fit({ sendBottom: 1292, tl: 280, cards: [120, 190, 190], free: true, keep: { top: 777, atEnd: false } }); ok(r.tl.scrollTop === 777, 'reason: needs_fit_tl_clamped_top ' + r.tl.scrollTop);
     r = fit({ sendBottom: 1200, tl: 280, cards: [120, 190, 190], open: true }); ok(!r.cards.some((x) => x.hidden) && r.list.style.maxHeight === '372px', 'reason: needs_fit_open_scrolls ' + r.list.style.maxHeight); }
+  // r9-1(MOCK-decide-tab + MOCK-cmdbar,Andy 12-09):按鈕列「等你決定 (n)」「待審訊息 (n)」分頁 —— 0 變灰不藏、變了閃一次(開頁頭幾秒不閃)、清單列出卡 / 信、
+  // 上方地方不夠就放下方;點外面 / 再點 / Esc 關;這一疊放不下就整疊收進分頁(Andy 截圖 md_3e2679d2963006a2,無頭 Chrome 實量見 PR)
+  { const t0 = ws.indexOf('  const TAB_FL = 900, TAB_QUIET = 4000;'), t1 = ws.indexOf('  const cinbFind = ');
+    ok(t0 > 0 && t1 > t0, 'reason: tabs_missing');
+    const mkT = (o) => { const clock = { now: 1e6 }; const c = vm.createContext({ S: Object.assign({}, o.S || {}), Math, Number, String, Date: { now: () => clock.now }, esc: (x) => String(x), seatName: () => 'AIB2整合統籌', needCards: () => (o.cards || []).map((h, i) => ({ k: 'decide', h })), cinbRows: () => ({ L: o.mails || [] }), cinbRowH: (m) => '<div class="cit">' + m.id + '</div>', document: o.document, window: {} });
+      vm.runInContext(ws.slice(t0, t1) + 'this.F = { tabBtn, needTab, inbTab, tabPopPlace };', c); return { c, clock }; };
+    const A = mkT({});
+    const z = A.c.F.tabBtn('need', '等你決定', 0); ok(/class="bt tab tneed zero"/.test(z) && z.includes('<i class="tbn">0</i>') && z.includes('data-tabpop="need"'), 'reason: tab_zero_hidden_or_not_gray ' + z);
+    A.clock.now += 1000; const l1 = A.c.F.tabBtn('need', '等你決定', 2); ok(!/ fl/.test(l1) && /tneed has/.test(l1), 'reason: tab_flash_on_load ' + l1);
+    A.clock.now += 9000; const c1 = A.c.F.tabBtn('need', '等你決定', 3); ok(/ fl" data-fld="\d+"/.test(c1), 'reason: tab_no_flash_on_change ' + c1);
+    A.clock.now += 400; ok(/ fl"/.test(A.c.F.tabBtn('need', '等你決定', 3)), 'reason: tab_flash_cut_short');
+    A.clock.now += 700; ok(!/ fl/.test(A.c.F.tabBtn('need', '等你決定', 3)), 'reason: tab_flash_never_ends');
+    // 9ad07 #986 N1:切到別席,「待審訊息」換成那一席的數字不算「變了」
+    A.c.S.mode = 'seat_a'; A.c.F.tabBtn('inb', '待審訊息', 3); A.clock.now += 9000; A.c.S.mode = 'seat_b'; ok(!/ fl/.test(A.c.F.tabBtn('inb', '待審訊息', 1)), 'reason: tab_flash_on_seat_switch');
+    const B = mkT({ S: { tabPop: 'need' }, cards: ['<div class="dcd">甲</div>', '<div class="dcd">乙</div>'] }), nb = B.c.F.needTab();
+    ok((nb.match(/<div class="ncard ndecide">/g) || []).length === 2 && nb.includes('等你決定 · 2 件') && nb.includes('aria-expanded="true"') && nb.includes('class="tabpop tpl"'), 'reason: need_tab_list_empty ' + nb.slice(0, 300));
+    ok(!mkT({ cards: ['x'] }).c.F.needTab().includes('class="tabpop'), 'reason: need_tab_open_by_itself');
+    const C = mkT({ S: { tabPop: 'inb', inbox: { rows: [] } }, mails: [{ id: 'm1' }, { id: 'm2' }] }), ib = C.c.F.inbTab({ seat_id: 's' });
+    ok((ib.match(/<div class="cit">/g) || []).length === 2 && ib.includes('待審訊息 · 2 封') && ib.includes('class="tabpop tpr"') && ib.includes('<i class="tbn">2</i>'), 'reason: inbox_tab_list_empty ' + ib.slice(0, 300));
+    ok(mkT({ S: { tabPop: 'inb' } }).c.F.inbTab({ seat_id: 's' }).includes('這台 AIB 還沒有待審 API'), 'reason: inbox_tab_without_api');
+    // 放上方或下方:上方 ≥ 240 或比下方大 ⇒ 上方;高度不超過那一邊
+    const place = (top, bottom, ch) => { const cls = new Set(), p = { style: {}, classList: { toggle: (k, on) => (on ? cls.add(k) : cls.delete(k)) } }, b = { getBoundingClientRect: () => ({ top, bottom }) }; p.parentElement = { querySelector: () => b };
+      mkT({ document: { querySelector: () => p, documentElement: { clientHeight: ch } } }).c.F.tabPopPlace(); return { dn: cls.has('dn'), mh: p.style.maxHeight }; };
+    let q = place(500, 530, 900); ok(!q.dn && q.mh === '486px', 'reason: tab_pop_place_above ' + JSON.stringify(q));
+    q = place(150, 180, 900); ok(q.dn && q.mh === '520px', 'reason: tab_pop_off_top ' + JSON.stringify(q));
+    q = place(250, 280, 400); ok(!q.dn && q.mh === '236px', 'reason: tab_pop_place_bigger_side ' + JSON.stringify(q));
+    // 窄視窗(420px 實量):靠右對齊的清單左邊出界 ⇒ 往右推回到離左邊 8px;右邊出界 ⇒ 往左推;放得下 ⇒ 不動
+    const hplace = (left, right, cw) => { const p = { style: { translate: 'x' }, classList: { toggle: () => {} }, getBoundingClientRect: () => ({ left, right }) }, b = { getBoundingClientRect: () => ({ top: 500, bottom: 530 }) }; p.parentElement = { querySelector: () => b };
+      mkT({ document: { querySelector: () => p, documentElement: { clientHeight: 900, clientWidth: cw } } }).c.F.tabPopPlace(); return p.style.translate; };
+    ok(hplace(-12, 376, 420) === '20px 0' && hplace(40, 430, 420) === '-18px 0' && hplace(20, 380, 420) === '', 'reason: tab_pop_off_side ' + JSON.stringify([hplace(-12, 376, 420), hplace(40, 430, 420), hplace(20, 380, 420)]));
+    // 接線:按鈕列、點了開關、點外面關、Esc(掛 document、capture)、畫完補閃與放位置;這一疊收起時不畫卡
+    ok(ws.includes("    { const tp = x.closest('[data-tabpop]'); if (tp) { const k = tp.dataset.tabpop; S.tabPop = S.tabPop === k ? null : k; return render(); } }"), 'reason: tab_click_not_wired');
+    ok(ws.includes("    if (S.tabPop && !x.closest('.tabpop')) { S.tabPop = null; render(); }"), 'reason: tab_outside_not_closing');
+    ok(/document\.addEventListener\('keydown', \(e\) => \{ if \(!S\.tabPop \|\| e\.key !== 'Escape'[^\n]*\}, true\);/.test(ws), 'reason: tab_esc_not_on_document');
+    ok(/S\.tabPop = null; e\.preventDefault\(\); e\.stopPropagation\(\); render\(\);/.test(ws), 'reason: tab_esc_falls_through'); // 9ad07 #986 L1:一下 Esc 只關清單,不再跑叫回草稿還原 / 收藏 / 下拉
+    // afb95 #986 N1:同一張卡在清單和那一疊各一份 ⇒ 重畫後游標回到原本那一份
+    ok(ws.includes("x.dataset.ansfor === ansF.card && !!x.closest('.tabpop') === ansF.pop);") && ws.includes("pop: !!(ae.closest && ae.closest('.tabpop')) }"), 'reason: ans_focus_other_copy');
+    ok(ws.includes("    if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false;"), 'reason: needs_fold_kept_after_cards_drop'); // 9ad07 #986 N2
+    ok(ws.includes("    if (!L.length || S.needsFold) return msg ?"), 'reason: needs_fold_ignored');
+    const css9 = read('apps/web/dist/ws.css');
+    ok(/\.tabpop\{position:absolute;bottom:calc\(100% \+ 6px\)/.test(css9) && css9.includes('.tabpop.dn{bottom:auto;top:calc(100% + 6px)}') && css9.includes('.rowb .tab.zero .tbn{background:var(--line2);color:var(--dim)}') && /\.rowb \.tab\.fl\{animation:tabfl/.test(css9), 'reason: tab_css_missing');
+  }
   // 5b560 / Andy r4:倒數每一格只動倒數條(transform),不碰對話區、不改任何高度
   { const a = ws.indexOf('  function ntTick(now) {'), b = ws.indexOf('  const ntStill = '), c = ws.indexOf('  function ntBar(m) {'), d = ws.indexOf('\n', c);
     const tick = ws.slice(a, b) + ws.slice(c, d); ok(a > 0 && b > a && c > 0 && !/getElementById\('tl'\)|scrollTop|paddingBottom|\.height\b|ntAnchor|ntPad|needsFit|render\(/.test(tick) && /transform = 'scaleX\(/.test(ws.slice(c, d)), 'reason: nt_tick_moves_layout'); }
   ok(ws.includes("tail += (parseFloat(c.marginBottom) || 0) + (e === box ? 0 : (parseFloat(c.paddingBottom) || 0) + (parseFloat(c.borderBottomWidth) || 0));"), 'reason: needs_fit_page_tail');
-  ok(ws.includes("    needsFit(keepScroll); // 量好再還原捲動") && ws.includes("window.addEventListener('resize', () => needsFit(), { passive: true });"), 'reason: needs_fit_not_wired');
+  ok(ws.includes("    needsFit(keepScroll); tabFlPaint(); tabPopPlace(); // 量好再還原捲動") && ws.includes("window.addEventListener('resize', () => { if (S.needsFold && window.innerHeight > (S.needsFoldH || 0) + 40) { S.needsFold = false; return render(); } needsFit(); }, { passive: true });"), 'reason: needs_fit_not_wired');
   ok(/@media \(max-width:700px\)\{\.needs\{width:100%\}\}/.test(css), 'reason: needs_narrow_not_full');
   ok(!/\.needs[^{]*\{[^}]*(animation|transition)/.test(css), 'reason: needs_animates');
   ok(ws.includes("'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]'"), 'reason: nt_avoid_needs');
+}
+// r9-2(MOCK-cmdbar,Andy 12-09):常用指令 = 內建四個(點了直接送)+ 收藏裡設了縮寫、勾了掛上的(點了只放進輸入框,不送);滑過先顯示前 5 個、⌥1–⌥5;
+// 縮寫 / 掛上 / 順序照 18992 12-09 約定存 aibd(fav_edit abbr / pinned、fav_pin_order),這台沒有 ⇒ 只記本頁並說重整會清空(無頭 Chrome 實量見 PR)
+{
+  const a = ws.indexOf('  // ---- r9-2 常用指令'), b = ws.indexOf('\n  }\n', ws.indexOf('  function cmdFromHtml() {')) + 4;
+  ok(a > 0 && b > a, 'reason: cmd_missing');
+  const mkC = (o) => { const sent = [], acts = [], says = [], clock = { now: 1e6 }, timers = [];
+    const fav = (id, text, x) => Object.assign({ id, text, abbr: '', pinned: false, pin_order: 0 }, x || {});
+    const c = vm.createContext({ S: Object.assign({ mode: 'seat_a', drafts: {} }, o.S || {}), CT: { favs: o.favs || null }, QUICK: [['回報進度', 'Q0'], ['叫他交接', 'Q1'], ['先停手', 'Q2'], ['讀信', 'Q3'], ['總結', 'Q4']], Math, Number, String, Object, Promise,
+      Date: Object.assign(function () { return new Date(clock.now); }, { now: () => clock.now }), setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: () => {},
+      esc: (x) => String(x), chvSpan: (on) => (on ? 'v' : '^'), ctHas: (t) => (o.acts || ['fav_list']).includes(t), ctFavLoad: () => {}, favWait: () => false, errText: (e) => 'err:' + (e && e.code),
+      say: (t, k) => says.push([t, k || '']), render: () => {}, tick: () => {}, seatById: (id) => (id === 'seat_a' ? { seat_id: 'seat_a' } : null), seatShort: () => '統籌',
+      running: () => o.running !== false, carryLock: () => !!o.carry, sendSeat: async (id, t) => { sent.push([id, t]); },
+      act: (t, body) => { acts.push([t, body]); return o.actFail ? Promise.reject({ code: o.actFail }) : Promise.resolve(o.actRes || {}); } });
+    vm.runInContext(ws.slice(a, b) + 'this.F = { cmdItems, cmdAbbrBad, cmdFavSet, cmdPinMove, cmdRun, cmdTab, cmdSentHtml, cmdFromHtml };', c);
+    return { c, F: c.F, sent, acts, says, clock, timers, fav }; };
+  const flushC = () => new Promise((r) => setImmediate(r));
+  lateChecks.push((async () => {
+    const pins = (m) => [m.fav('f1', '甲全文', { abbr: '甲', pinned: true, pin_order: 2 }), m.fav('f2', '乙全文', { pinned: true, pin_order: 1 }), m.fav('f3', '丙', {}), m.fav('f4', '丁全文', { abbr: 'dd', pinned: true, pin_order: 3 })];
+    let m = mkC({}); m.c.CT.favs = pins(m);
+    const L = m.F.cmdItems();
+    ok(JSON.stringify(L.map((x) => x.abbr)) === JSON.stringify(['回報', '交接', '停手', '總結', '乙全文', '甲', 'dd']) && L[3].b === 4, 'reason: cmd_items_order ' + JSON.stringify(L.map((x) => x.abbr)));
+    // 縮寫:8 字(字元數)、去頭尾空白、不分大小寫不重複(含內建)、不能有換行
+    ok(m.F.cmdAbbrBad(m.c.CT.favs[2], '一二三四五六七八') === '' && /最多 8/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], '一二三四五六七八九')) && m.F.cmdAbbrBad(m.c.CT.favs[2], '😀😀😀😀😀😀😀😀') === '', 'reason: cmd_abbr_len_not_chars');
+    ok(/用過/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], ' DD ')) && /用過/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], '回報')) && m.F.cmdAbbrBad(m.c.CT.favs[3], 'DD') === '', 'reason: cmd_abbr_dup_not_caught');
+    ok(/換行/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], 'a\nb')) && /換行/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], 'a\u0085b')), 'reason: cmd_abbr_newline_kept');
+    // 內建:直接送這一席、綠條 3 秒;席沒在跑 ⇒ 不送
+    await m.F.cmdRun(L[3]); ok(JSON.stringify(m.sent) === '[["seat_a","Q4"]]' && /✓ 已送出「總結」給 統籌/.test(m.F.cmdSentHtml()), 'reason: cmd_builtin_not_sent ' + JSON.stringify(m.sent));
+    m.clock.now += 3000; ok(m.F.cmdSentHtml() === '', 'reason: cmd_sent_never_fades');
+    const m2 = mkC({ running: false }); await m2.F.cmdRun(m2.F.cmdItems()[0]); ok(m2.sent.length === 0 && /沒在跑/.test(m2.says.join()), 'reason: cmd_builtin_sent_to_stopped');
+    // 收藏:只放進輸入框(有字就換一行接在後面)、標「來自常用指令」,不送
+    m.c.S.drafts.seat_a = '前面的字  '; await m.F.cmdRun(L[5]);
+    ok(m.sent.length === 1 && m.c.S.drafts.seat_a === '前面的字\n甲全文' && /來自常用指令 <span class="cmdc fav">甲/.test(m.F.cmdFromHtml()), 'reason: cmd_fav_sent_not_put ' + JSON.stringify([m.sent.length, m.c.S.drafts.seat_a]));
+    m.c.S.drafts.seat_a = ''; ok(m.F.cmdFromHtml() === '', 'reason: cmd_from_left_after_send');
+    // 存不存:這台沒有 fav_pin_order ⇒ 不送 fav_edit、說重整會清空;有 ⇒ fav_edit 只帶改了的欄位
+    m.F.cmdFavSet(m.c.CT.favs[2], { abbr: ' 丙 ' }); ok(m.acts.length === 0 && m.c.CT.favs[2].abbr === '丙' && /重新整理/.test(m.says.join()), 'reason: cmd_saves_without_act ' + JSON.stringify(m.acts));
+    const m3 = mkC({ acts: ['fav_list', 'fav_pin_order'] }); m3.c.CT.favs = pins(m3);
+    m3.F.cmdFavSet(m3.c.CT.favs[2], { abbr: '丙', pinned: true }); ok(JSON.stringify(m3.acts) === '[["fav_edit",{"fav_id":"f3","abbr":"丙","pinned":true}]]' && m3.c.CT.favs[2].pin_order === 4, 'reason: cmd_fav_edit_body ' + JSON.stringify(m3.acts));
+    // 9ad07 #988 L1:fav_edit 回 {done:true} ⇒ 掛上後重讀 fav_list(all:true),位置照 aibd 的
+    await flushC(); await flushC(); // 上一個 fav_edit 的回應(與它的重讀)先跑完
+    m3.c.act = (t, body) => { m3.acts.push([t, body]); return Promise.resolve(t === 'fav_list' ? { favorites: [{ fav_id: 'f3', pinned: true, pin_order: 9 }, { fav_id: 'f1', pinned: true, pin_order: 2 }] } : { done: true }); };
+    m3.acts.length = 0; m3.c.CT.favs[2].pinned = false; m3.F.cmdFavSet(m3.c.CT.favs[2], { pinned: true }); await flushC(); await flushC();
+    ok(JSON.stringify(m3.acts.map((x) => x[0])) === '["fav_edit","fav_list"]' && m3.acts[1][1].all === true && m3.c.CT.favs[2].pin_order === 9, 'reason: cmd_pin_order_not_resynced ' + JSON.stringify([m3.acts, m3.c.CT.favs[2].pin_order]));
+    m3.c.act = (t, body) => { m3.acts.push([t, body]); return Promise.resolve({}); };
+    const m4 = mkC({ acts: ['fav_list', 'fav_pin_order'], actFail: 'abbr_taken' }); m4.c.CT.favs = pins(m4); m4.F.cmdFavSet(m4.c.CT.favs[2], { abbr: 'x' }); await flushC();
+    ok(m4.c.CT.favs[2].abbr === '' && /縮寫已經用過/.test(m4.says.join()), 'reason: cmd_refused_kept ' + JSON.stringify([m4.c.CT.favs[2].abbr, m4.says]));
+    // 掛滿 24 個 ⇒ 不再掛
+    const m5 = mkC({}); m5.c.CT.favs = Array.from({ length: 25 }, (_, i) => m5.fav('g' + i, 't' + i, { pinned: i < 24, pin_order: i + 1 }));
+    ok(m5.F.cmdFavSet(m5.c.CT.favs[24], { pinned: true }) === false && !m5.c.CT.favs[24].pinned && /掛滿/.test(m5.says.join()), 'reason: cmd_pin_over_24');
+    // 上移 / 下移:fav_pin_order 送整串新順序
+    m3.acts.length = 0; m3.F.cmdPinMove(m3.c.CT.favs[0], -1); ok(JSON.stringify(m3.acts) === '[["fav_pin_order",{"order":["f1","f2","f4","f3"]}]]', 'reason: cmd_pin_order_body ' + JSON.stringify(m3.acts));
+    // 滑過:前 5 個 + 「+N」;內建在席沒跑時灰;收藏不灰;沒滑過不畫那一條
+    const m6 = mkC({ running: false, S: { cmdHov: true } }); m6.c.CT.favs = pins(m6); const t6 = m6.F.cmdTab({ seat_id: 'seat_a' });
+    ok((t6.match(/data-cmdrun="/g) || []).length === 5 && t6.includes('data-cmdall="1">+2</button>') && /data-cmdrun="0" disabled/.test(t6) && /data-cmdrun="4" +title/.test(t6), 'reason: cmd_strip_first5 ' + t6.slice(0, 400));
+    m6.c.S.cmdHov = false; ok(!m6.F.cmdTab({ seat_id: 'seat_a' }).includes('class="cmdh'), 'reason: cmd_strip_without_hover');
+    m6.c.S.cmdHov = true; m6.c.S.cmdAll = true; ok((m6.F.cmdTab({ seat_id: 'seat_a' }).match(/data-cmdrun="/g) || []).length === 7, 'reason: cmd_all_not_shown');
+  })());
+  // 接線:⌥1–5 看 e.code(Mac 的 ⌥ 把數字變符號)、← → 重畫後焦點放回按鈕(不然第二下就收不到)、點擊在 onMainClick 第一段、收藏列的縮寫 / 掛上
+  ok(ws.includes("/^Digit[1-5]$/.test(e.code || '')") && ws.includes("const it = cmdItems()[Number(e.code.slice(5)) - 1];"), 'reason: cmd_alt_digit_by_key');
+  // afb95 #988 N1:在輸入框打字時 ⌥1 本來打 ¡,不准被攔下送出固定句
+  { const c0 = ws.indexOf('  const cmdTyping = '), c1 = ws.indexOf('\n', c0), cx = vm.createContext({}); vm.runInContext(ws.slice(c0, c1) + ' this.cmdTyping = cmdTyping;', cx);
+    const el = (sel) => ({ closest: (q) => (q.split(', ').includes(sel) ? {} : null) });
+    ok(c0 > 0 && cx.cmdTyping(el('textarea')) && cx.cmdTyping(el('input')) && cx.cmdTyping(el('[contenteditable="true"]')) && !cx.cmdTyping(el('button')) && !cx.cmdTyping(null) && ws.includes("/^Digit[1-5]$/.test(e.code || '') && !cmdTyping(e.target) && S.mode !== 'shared'"), 'reason: cmd_alt_digit_in_textbox'); }
+  ok(ws.includes("render(); const b = document.querySelector('[data-tabpop=\"cmd\"]'); if (b && document.activeElement !== b) b.focus(); }"), 'reason: cmd_arrow_focus_lost');
+  ok(ws.includes("    { const r = cmdClick(x); if (r !== false) return r; } // r9-2 常用指令"), 'reason: cmd_click_not_wired');
+  ok(ws.includes("if (!cmdFavSet(f, ab !== undefined ? { abbr: e.target.value } : { pinned: e.target.checked })) { if (pn !== undefined) e.target.checked = !e.target.checked; else e.target.value = (f && f.abbr) || ''; }"), 'reason: cmd_fav_row_not_wired');
+  ok(ws.includes("document.addEventListener('pointerover', (e) => { const z = e.target && e.target.closest && e.target.closest('[data-cmdzone]'); if (z || S.cmdHov || S.cmdT) cmdHover(!!z); });"), 'reason: cmd_hover_not_wired');
 }
 // 18992 12-09(Andy 01:55 按 Claude 的「重綁」送成 codex):按下那一刻記住是哪一顆，放開時不是同一顆就不送;鍵盤(detail 0)照常
 {
