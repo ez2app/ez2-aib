@@ -22,9 +22,7 @@ k apps/web/dist/ws.js "<small>\${esc(String(x.description || '').replace(/\\s+/g
 # SL6 keys pressed while picking a character (注音 / IME) move the list (red on slash_enter_taken_while_composing)
 k apps/web/dist/ws.js "e.target.id !== 'inp' || imeBusy(e) || e.metaKey" "e.target.id !== 'inp' || e.metaKey"
 # SL7 with nothing to choose, Enter is eaten and the text is not sent (red on slash_enter_without_items)
-k apps/web/dist/ws.js "    if (!L.length) return false;
-    if (e.key === 'ArrowDown'" "    if (!L.length) return true;
-    if (e.key === 'ArrowDown'"
+k apps/web/dist/ws.js "    if (!L.length) return false;" "    if (!L.length) return true;"
 # SL8 every key asks aibd for the list again (red on slash_load_paced)
 k apps/web/dist/ws.js "if (SL.busy || (SL.at && Date.now() - SL.at < SL_TTL)) return" "if (SL.busy) return"
 # SL9 an AIB without skill_list is asked anyway (red on slash_no_act_reason)
