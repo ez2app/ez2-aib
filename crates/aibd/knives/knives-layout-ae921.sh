@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 全頁版面編輯與左右欄收合直條(ae921 11-27)
 set -eu
 umask 022

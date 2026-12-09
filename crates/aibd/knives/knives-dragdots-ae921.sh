@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 拖曳把手 2x3 點陣純 CSS 化(ae921 11-28)
 set -eu
 umask 022

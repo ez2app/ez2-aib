@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 6770f 「結束 AIB」A6 與待辦 13(c2f0b FINDINGS-andywin-nowin A6、REVIEW-quitbtn N1 / N2;ebab8 12-03 23:29 疊 #915):
 # 結束之後斷線不再同時寫「連不上 AIB(重試中)」;送出後斷線說可能已結束;page_only 說只有內建頁能結束。
 # QD:Andy 12-03 23:50 警告視窗:取消不送、確定才送、202 後換靜態卡停輪詢試關頁、其他分頁同收。

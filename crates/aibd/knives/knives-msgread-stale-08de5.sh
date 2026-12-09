@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # a message_read / message_done that meets a newer revision from the deliverer / mail_nudge writes again, not drops (#913 Pro 13, ebab8 12-03 pv15 #1)
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

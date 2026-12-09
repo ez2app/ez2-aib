@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # MF-K (DESIGN-merge-6770f-1123 r1 §2): the alike-name finder normalises -2 tails, scores same / contained names, keeps two customers apart, links at 0.70, merges by default only when every pair is ≥ 0.85, keeps built-ins and the plain name, and looks at no more than ITEMS_MAX. Each rule broken turns its test red.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

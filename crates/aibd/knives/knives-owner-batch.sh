@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 指紋批次簽 B1 (DESIGN-ownerbatch-impl-08de5-1123 r0, f163c REVIEW r0 + list r0 + wire pre): groups, signed alone, order, fit, duplicates; collecting, one window, the list taken once, child tickets bound to the collected ask, done-without-window told as done; the pairing read again before each item
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

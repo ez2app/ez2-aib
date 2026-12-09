@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 清理發版殘留 old_release 與 9 個略過白話原因(ae921 11-28)
 set -eu
 umask 022

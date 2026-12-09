@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # UBR1–UBR6 (a9136 11-23; SPEC-ai-partner-open-ebab8-1122 §7 4, CHECKLIST-aipartner-aibd-9918e-1122;
 # f163c REVIEW-s4a M1 / N1 / N2): a persona's usual second brain is the one most of its seats use,
 # a tie goes to the newest then the smaller uid, an odd stamp never looks newer, and the brain list

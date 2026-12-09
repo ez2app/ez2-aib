@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 外掛資訊與主機優化頁面(ae921 11-27;DESIGN-plugins-perf-clean §A/§D)
 set -eu
 umask 022

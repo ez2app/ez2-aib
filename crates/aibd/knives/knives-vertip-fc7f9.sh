@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # fc7f9 版本號提示片 1(Andy 11-30):左上品牌字 hover / 焦點顯示目前版本
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -u

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 席的對話窗收合(39ac5 12-07;5b560 q_7d4c4f073b44b769,Andy 同意):它說的每一段是一張卡,最新一段展開、舊的收;
 # 席在跑時全收,只留「在跑」那一列;「最新」在全部列上判(只畫最近 200 列之前);點開 / 收起記在 S.msgOpen。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, sf_*) red.

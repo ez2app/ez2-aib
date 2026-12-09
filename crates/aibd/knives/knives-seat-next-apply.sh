@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # SNA-K (6770f §8 8b-2; DESIGN-merge-6770f-1123 r1 §4a-1 §4a-3 §4b-1): an old uid opens as the kept persona, an archived one does not open, a switch archived since is not taken, a switch is applied once and only the row read is removed, a brain-only switch keeps the persona. Each rule broken turns its test red.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

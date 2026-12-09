@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=macos   # on ubuntu a knife here missed (workspace::tests::a_brand_without_a_login_under_the_seat_home_is_not_logged_in; run 48246856470)
 # Copilot safe seat (08de5 11-25, ebab8 q_cd554b24 conditions 1, 2, 4; TAKEOVER-brands-08de5-1125 §2): checked at the gate (safe flags, version read, every listed MCP server turned off by name), the prompt on the turn's stdin and never in argv, turn 2 resuming turn 1. Each rule broken turns its test red. Run from the repo root.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

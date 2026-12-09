@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # S10-3b-1 (PLAN-ap26-windows-first-c2f0b-1125 W-1a; 3e53b READ-winhello-wiring W5): on Windows
 # the desktop-session gate comes before the pairing key is read. The order is written for every
 # platform, so these knives bite on every receipt machine. Each knife, put in, must turn its own

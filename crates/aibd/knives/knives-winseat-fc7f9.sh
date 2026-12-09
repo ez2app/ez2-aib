@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Windows 開席流程頁面字(fc7f9 11-26,ebab8 12:12 / Andy 12:1x 徹查):Windows 上本人確認寫 Windows Hello、不寫指紋;persona_add / brain_add 沒接 ⇒ 照實「這一版還不能從頁面新增」。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, ebab8 12:12 block) red.
 set -eu

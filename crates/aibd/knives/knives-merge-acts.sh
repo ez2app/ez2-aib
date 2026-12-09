@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # aibd §8 8b-3 (IFACE-merge r3): built-in page only, plan_sha verified against preview,
 # a merged name loses the A13 format set and stays within NAME_MAX_CHARS; f163c REVIEW-macts
 # M1 (window words), M2 (assignments as steps), L1 (stale plan), L2 (put back midway),

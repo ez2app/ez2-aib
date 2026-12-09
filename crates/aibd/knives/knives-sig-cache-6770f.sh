@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # SC1–SC6, GO1–GO5, GO7, TK1–TK3 (6770f; 3e53b OPINION-guide M10 + GO1–GO7; ebab8 11-28 09:54:
 # GET /guide 7–15 s; DECISION-guide-nonblocking-ebab8-1128 §二 2–3, §六, §七-1): a signature is
 # checked once per file and kept only while the file is the same (size, write time, inode /

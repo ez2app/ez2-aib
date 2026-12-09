@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # PX1–PX12 (DESIGN-sandboxnet r10 §19, N42–N50): the proxy's deciding — ports from the reserved
 # range only, the address judged is the one connected, grants end, tunnels close.
 set -eu

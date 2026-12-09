@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # AI 登入用量卡 + 節省時間設定(ebab8 11-27;Andy 20:2x「用方格呈現用量、重綁可預設瀏覽器」、21:0x「設定放看板左邊」、21:3x「每個 AI 自己的瀏覽器、全部收合預設收合、整齊一致」;f163c REVIEW-evdq-3792bd21 N1)
 # k broken turns the_page_is_checked_without_a_browser (ws-static) red.
 set -eu

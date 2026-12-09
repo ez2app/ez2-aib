@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # aib-knives: job=rust
 # SW1-SW9 (6770f 12-01; G3 act wiring, CONTRACT-acmetrade-site-ops-216d5-1201): the gate's operation answer read
 # strictly, a plan asked only for its own target shape, and the owner's window signing the gate's bytes only with a

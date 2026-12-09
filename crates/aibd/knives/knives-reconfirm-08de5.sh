@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # re-confirm knives RK1–RK3 (08de5 11-29; 3e53b 56f1bb9050 L1 / L2, ebab8 11:38): the window that
 # re-confirms a carried pairing names what started it by the seat's own mode, and the page does
 # not choose those words. Each rule, broken, turns its own test red. Run from the repo root.

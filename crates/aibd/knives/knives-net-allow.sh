@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # A6c always-allow (IFACE-netallow-ticket-c2f0b-1123 r2 §5):
 # signature verified, uid checked, 30-day cap enforced, classify before list, revoked refused.
 set -euo pipefail

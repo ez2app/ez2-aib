@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # P1–P23。截圖貼上 → 輸入框上方縮圖(aeb5c 12-08,SPEC-paste-image-thumbs-5b560-1208;Andy「截圖貼回對話框，要能有縮圖在對話框上方」):
 # 四個訊息框(#inp)貼上 / 拖入圖 ⇒ attAdd 成 64×64 縮圖(≤4、只收 png/jpg/webp/gif、≤12 MB),不先跳標註大窗;送出前 attBlock 擋。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, att_* / chat_tools_row_missing) red.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # NA1–NA4 (IFACE-netcard r1 §2, choice (a); f163c 08:00): a yes that needs the owner raises the
 # window once and finishes only with that card's and that choice's approved ticket.
 set -eu

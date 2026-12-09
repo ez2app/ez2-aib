@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # loadCore 背景載入 guideLoad 不擋第 3 步(ae921 11-28)
 set -eu
 umask 022

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 對話區選字不被重畫打斷(fc7f9 12-07,Andy「我選擇對話中的幾個字,但他無法選正確,會選一大片」,Firefox;9ad07 派):
 # 拖選中、對話區(#tl)剛選好字時 render 不重畫;放開且選取收掉、點到別處、或放著超過 SEL_MAX 才補畫。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, SEL block) red.

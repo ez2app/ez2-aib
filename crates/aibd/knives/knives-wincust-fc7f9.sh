@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 客戶 Windows 工作台兩處(fc7f9 11-26,ebab8 11:56 客戶截圖):測試機區塊沒登記時收成一行、不列客戶主機名與位址、不出紅叉;輸入框上方黃字不印內部介面名、改白話四語。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, block 15) red.
 set -eu

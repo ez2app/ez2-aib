@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # AP23 網路授權那句四語(fc7f9 11-26,ebab8 02:29 定:6770f a0eb770752 回 net_allow {code, count},頁面出四語;3e53b:只寫「之後的新連線不再放行」)。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, 6770f merge block) red.
 set -eu

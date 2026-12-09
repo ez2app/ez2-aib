@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # fc7f9 網頁席的核准卡(Andy 11-29 09:08 / 09:30;08de5 DESIGN-auto-answer-2.0 r4;樣張 r4)
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -u

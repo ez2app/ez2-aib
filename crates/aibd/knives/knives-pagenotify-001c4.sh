@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 001c4 頁面系統通知 + 收件匣不給示意列(9ad07 12-07 急;OPINION-msg-001c4 第 4 題)
 # k broken turn the_page_is_checked_without_a_browser (ws-static) red. 每把後面 [ ] 是 ws-static 該紅的 reason(本機用 node 逐把核)。
 set -u

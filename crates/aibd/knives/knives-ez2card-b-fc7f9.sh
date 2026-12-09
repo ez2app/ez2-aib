@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # fc7f9 Ez2 主機:貼測試碼卡(ebab8 11-30 15:08)+ r2 網站為主(第四題定稿第 6 / 10 / 11 節,Andy 11-30 23:0x 定案)+ 三面板設計稿 r2 定稿(Andy 12-02 00:48:每站即時用量、兩分頁、免密登入、用 AI 改這個站、80 / 95):私鑰不送、四個唯讀動作、網址才畫、方案未載明不猜、不指到終端機
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
 # 2/2:EZ53 起。EZ1–EZ52 在 knives-ez2card-fc7f9.sh(同上拆法)

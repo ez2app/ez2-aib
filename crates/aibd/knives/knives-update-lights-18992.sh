@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # UL (DECISION-update-lights-5b560-1208 A; Andy 12-08 19:0x 「主版本是綠色 / 已上傳的預覽版是黃燈」): aibd works out one light, green for a
 # newer release, yellow for a newer preview on the preview channel only, green first; a candidate never lights; auto follows the build;
 # the channel file and body take three words only; a release and a preview are seen apart; the upgrade goes where the light points;

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # fc7f9 pv12 樣張五段(Andy 11-29「五段 可以」):管主機角標與席碼、停下的原因列、管主機重開卡、站容器收回、停掉的席「再啟動」
 # k broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -u

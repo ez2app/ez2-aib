@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # B1–B11。太大被截斷的一筆工具結果(aeb5c 12-08;5b560 轉 Andy 附圖 md_f6cbbd977050d0e0:席窗攤開一大片 base64):
 # 解析不了、又是被截斷(cut)或開頭 {"type": 的一行 ⇒ 收成一行灰字「一則工具結果太大(約 N KB),已截斷,不顯示」、點開最多 2 KB;
 # 抓得到 tool_use_id ⇒ 那支工具列寫「結果太大」不再「執行中」;一般不是 JSON 的短行照舊。

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Owner window words, four more (ebab8 11-25 14:01; c2f0b's order of SCAN-owner-window-words 3 1 2 5): aibd's fixed words first, a word an AI of the same account writes (a run id, a template's name, a branch) after them and cut. Each rule broken turns its test red.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

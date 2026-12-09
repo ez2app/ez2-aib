@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # The partner public key is available only to the fresh built-in page.
 set -eu
 umask 022

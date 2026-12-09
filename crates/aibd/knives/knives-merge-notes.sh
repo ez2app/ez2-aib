@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # MN-K (6770f §8 8c; DESIGN-merge-6770f-1123 r1 §4b-2 §5; ebab8 11-25 12:18 派工): a brain merge
 # copies notes whole or not at all, refuses cloud placeholders and too much, never copies into
 # itself, and undo takes back only what is unchanged. Every knife keeps the names it touches

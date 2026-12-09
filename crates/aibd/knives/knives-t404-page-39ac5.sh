@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 少打沒用的請求(39ac5 12-07,9ad07 急件 PERF-idle-cpu-39ac5-1207-r2):私訊串 404 記 5 分鐘不再讀、頁面自己寄信就清;
 # 收件匣清單 404 一次就停到重整(單封信的 404 不算)。以前每輪每席各打一次 404,不存在的 /api/v1/inbox 每分鐘約 25 次。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, t404_* / inbox_*) red.

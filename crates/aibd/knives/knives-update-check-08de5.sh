@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # UC (DESIGN-update-notice-08de5-1130 r1 slice 2; Andy 11-30 09:5x): update_check compares versions with previews below their
 # release, only strictly newer counts, drafts are passed over, curl gets no redirect, kept answers expire, and only the built-in page is told.
 # Every mutant keeps the changed name in use, so it builds under -D warnings and only an assertion can catch it.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # post-884 頁面小修(fc7f9 11-25 接 08b0e,f163c REVIEW-post884 M1):省時檔次 tier_set 回的 dropped 是數字。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs §15b) red.
 set -eu

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 訊息泡泡 @ 與 @all 選單 @ 共用 --lg-sm 且去掉外圓框(ae921 11-28)
 set -eu
 umask 022

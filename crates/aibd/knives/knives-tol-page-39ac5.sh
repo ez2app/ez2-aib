@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 打字卡(39ac5 12-07,9ad07 急件;Andy「整個打字輸入框一直很卡」):#inp 每鍵只記草稿與過濾 @ 清單,
 # 「會送給」那行與送出鈕停打 150ms 才算,內容沒變不換 #tol。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, tol_*) red.

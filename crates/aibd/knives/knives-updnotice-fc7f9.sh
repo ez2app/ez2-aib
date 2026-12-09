@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # fc7f9 新版提示與升級視窗(Andy 11-30;08de5 r3):呼吸光圈 + 標記 + 卡;比對、步驟、備份、指紋確認;不放指令
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -u
