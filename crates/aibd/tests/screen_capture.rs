@@ -200,3 +200,27 @@ async fn the_settings_button_is_the_built_in_pages_only_and_macos_only() {
     assert_eq!(r.json["code"], "page_only", "{}", r.body);
     d.shutdown().await;
 }
+
+/// 5b560 12-09: `aibd screen-preflight` only reads the permission and says it in its exit code
+/// (macOS: 0 allowed / 3 not; elsewhere 2), with no output.
+#[test]
+fn the_hidden_preflight_argument_only_answers_in_its_exit_code() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_aibd"))
+        .arg(aib_sys::capture::PREFLIGHT_ARG)
+        .env_clear()
+        .output()
+        .unwrap();
+    let code = out.status.code();
+    if cfg!(target_os = "macos") {
+        assert!(
+            code == Some(0) || code == Some(3),
+            "reason: preflight_code {code:?}"
+        );
+    } else {
+        assert_eq!(code, Some(2), "reason: preflight_code");
+    }
+    assert!(
+        out.stdout.is_empty() && out.stderr.is_empty(),
+        "reason: preflight_said_more"
+    );
+}

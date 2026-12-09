@@ -467,6 +467,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(po.calls.join() === 'screen_capture,screen_permission_open' && po.CT.perm === false && /把 AIB 打勾,再按一次 📸/.test(po.CT.note), 'reason: permopen_not_opened ' + po.calls + ' ' + po.CT.note);
     const pa = await run(() => ({ result: 'settings_opened', allowed: true })); await pa.perm();
     ok(/已經可以錄製螢幕/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note);
+    // 5b560 12-09(主人 r7 實測:打勾後 📸 仍 403):按過設定鈕、再按 📸 還是不准 ⇒ 說要結束 AIB 再打開;沒按過不說
+    const pr = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : { throwCode: 'screen_permission_needed' })); await pr.perm(); await pr.go();
+    ok(/結束 AIB 再打開/.test(pr.CT.note) && pr.CT.perm === true && !/結束 AIB/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
     const pf = await run(() => ({ throwCode: 'open_failed' })); await pf.perm();
     ok(/設定沒打開/.test(pf.CT.note) && pf.CT.perm === false, 'reason: permopen_fail_word ' + pf.CT.note);
     })());

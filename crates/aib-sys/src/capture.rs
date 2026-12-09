@@ -4,8 +4,11 @@
 //! checks who asked, how often, and waits for the child on its own timer (ADR 0005); this
 //! module only asks the permission, starts the program and reads its file back.
 //!
-//! Taking a picture never asks for the permission: without it the answer is
-//! [`CaptureError::PermissionNeeded`]. Asking is a separate call, [`ask_and_open_settings`]
+//! Taking a picture never asks for the permission. Whether it is given is read in a fresh
+//! process ([`PREFLIGHT_ARG`], [`start_preflight`]; 5b560 12-09, the owner's r7 test: ticked in
+//! System Settings, 📸 still 403): `CGPreflightScreenCaptureAccess` keeps, inside one process,
+//! the answer it had when that process started, so aibd itself would say no until it is
+//! restarted. The caller decides from that before [`start_select`]. Asking is a separate call, [`ask_and_open_settings`]
 //! (5b560 12-09, the owner: 「按一下就自動跳出 Mac 設定」): `CGRequestScreenCaptureAccess` (the system's
 //! own window; it also puts aibd in the Screen Recording list) and then the Screen Recording pane
 //! by its fixed address ([`SCREEN_RECORDING_PANE`]). Only a person pressing the page's
@@ -69,9 +72,48 @@ pub fn png_size(b: &[u8]) -> Option<(u32, u32)> {
     (w > 0 && h > 0).then_some((w, h))
 }
 
-/// Whether aibd may take a picture now (macOS: the permission; elsewhere: never).
+/// Whether this process may take a picture (macOS: the permission as this process first read
+/// it, so a permission given after it started is not seen; elsewhere: never). aibd asks a fresh
+/// process first ([`start_preflight`]) and uses this only when that could not answer.
 pub fn allowed() -> bool {
     imp::allowed()
+}
+
+/// The hidden argument aibd is re-run with to read the permission in a fresh process.
+pub const PREFLIGHT_ARG: &str = "screen-preflight";
+/// [`PREFLIGHT_ARG`]'s exit code: allowed.
+pub const PREFLIGHT_YES: u8 = 0;
+/// [`PREFLIGHT_ARG`]'s exit code: not allowed.
+pub const PREFLIGHT_NO: u8 = 3;
+/// [`PREFLIGHT_ARG`]'s exit code: no such permission on this platform.
+pub const PREFLIGHT_NONE: u8 = 2;
+
+/// In the fresh process started with [`PREFLIGHT_ARG`]: its exit code (reads only, shows no
+/// window).
+pub fn preflight_exit_code() -> u8 {
+    if !cfg!(target_os = "macos") {
+        return PREFLIGHT_NONE;
+    }
+    if imp::allowed() {
+        PREFLIGHT_YES
+    } else {
+        PREFLIGHT_NO
+    }
+}
+
+/// Start `exe` [`PREFLIGHT_ARG`] (aibd itself) with an empty environment and no input or
+/// output; the caller waits for it on its own timer and reads [`PREFLIGHT_YES`] /
+/// [`PREFLIGHT_NO`] from its exit code. Dropping it ends the child.
+pub fn start_preflight(exe: &Path) -> Result<OpenChild, CaptureError> {
+    std::process::Command::new(exe)
+        .arg(PREFLIGHT_ARG)
+        .env_clear()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(OpenChild::new)
+        .map_err(|e| CaptureError::Failed(e.to_string()))
 }
 
 /// A fresh name in the caller's folder.
@@ -211,7 +253,8 @@ pub enum Opening {
     Started(OpenChild),
 }
 
-/// The started `/usr/bin/open`: ended and reaped when dropped.
+/// A started helper (the pane's `/usr/bin/open`, or [`start_preflight`]'s fresh aibd): ended
+/// and reaped when dropped.
 #[derive(Debug)]
 pub struct OpenChild {
     child: std::process::Child,
@@ -246,8 +289,9 @@ pub fn ask_and_open_settings() -> Result<Opening, CaptureError> {
     imp::ask_and_open_settings()
 }
 
-/// Start the crosshair: the permission first, then the system's program writing a fresh name
-/// in `dir` (aibd's own 0700 folder, checked).
+/// Start the crosshair: the system's program writing a fresh name in `dir` (aibd's own 0700
+/// folder, checked). The caller has decided the permission is given (a fresh process's answer;
+/// this process's own may be older than the person's tick).
 pub fn start_select(dir: &Path) -> Result<Started, CaptureError> {
     imp::start_select(dir)
 }
@@ -298,9 +342,6 @@ mod imp {
     }
 
     pub fn start_select(dir: &Path) -> Result<Started, CaptureError> {
-        if !allowed() {
-            return Err(CaptureError::PermissionNeeded);
-        }
         private_dir(dir)?;
         let path = dir.join(fresh_name());
         if std::fs::symlink_metadata(&path).is_ok() {

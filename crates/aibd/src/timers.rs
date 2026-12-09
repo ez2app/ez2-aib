@@ -373,6 +373,14 @@ pub static SCREEN_SETTINGS_OPEN_WAIT: Timer = Timer::operation(
     "only after the page's 「打開螢幕錄製設定」 press (macOS /usr/bin/open of the Screen Recording pane, environment HOME only): re-check it until it exits, kill it at 10 s (18992 REVIEW r7 N2)",
 );
 
+/// Each 📸 press and 「打開螢幕錄製設定」: the fresh aibd that reads the permission, at most 5 s.
+pub static SCREEN_PREFLIGHT_WAIT: Timer = Timer::operation(
+    "media.screen_preflight_wait",
+    ms(20),
+    secs(5),
+    "only on a 📸 or 「打開螢幕錄製設定」 press on macOS: re-check the fresh aibd screen-preflight (empty environment; it only reads the Screen Recording permission) until it exits, kill it at 5 s (5b560 12-09: aibd's own read keeps the answer it had at start)",
+);
+
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
     "provider.login_status_wait",
     ms(200),
@@ -552,6 +560,7 @@ pub static ALL: &[&Timer] = &[
     &CODESIGN_WAIT,
     &SCREEN_CAPTURE_WAIT,
     &SCREEN_SETTINGS_OPEN_WAIT,
+    &SCREEN_PREFLIGHT_WAIT,
     &SNAPSHOT_COUNT_WAIT,
     &PROVIDER_FETCH_WAIT,
     &DM_MIRROR,
