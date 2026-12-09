@@ -70,8 +70,9 @@ uo '        if matches!(why, "pair_touch_cooling") {' '        if matches!(why, 
 up '        inner.touch_cool_until.filter(|t| now < *t).map(|t| t - now)' '        inner.touch_cool_until.filter(|t| now < *t).map(|t| t - now + TOUCH_COOL)'
 # TU18 the cap told with the shared count's time (reason: cap_not_told)
 uo '            return uncounted_refusal(self.uncounted_retry_at());' '            return uncounted_refusal(self.retry_at().or(self.uncounted_retry_at().and(None)));'
-# TU19 the act not bound: a 重開 yes passes for 換模型 / 清對話 (reason: restart_yes_for_other_act)
-ro '        "kind": "restart", "act": word, "seat_id": seat_id, "provider": provider,' '        "kind": "restart", "act": word.is_empty(), "seat_id": seat_id, "provider": provider,'
+# TU19 換模型 asks as 重開 (act and window alike): a 重開 yes passes for it (reason: restart_yes_for_other_act;
+# the act alone out of the params still differs on the object line, which approved_for holds too)
+ro '        GateAct::Model => ("model", "換模型"),' '        GateAct::Model => ("restart", "重開"),'
 # TU20 the model not bound (reason: model_not_bound)
 rp '        "model": model, "persona_uid": persona_uid,' '        "model": model.map(|_| "m"), "persona_uid": persona_uid,'
 # TU21 the window's object line says no act (reason: act_not_on_window)
