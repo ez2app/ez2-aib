@@ -4797,3 +4797,4 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-sitepush-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-pushstatus-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshkey-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-sshkeywrite-18992.sh
