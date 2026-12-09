@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# LOK1–LOK17 (18992 12-09; r9-3 per-account logout, afb95 OPINION-acct-use-and-logout-afb95-1209 B,
+# LOK1–LOK18 (18992 12-09; r9-3 per-account logout, afb95 OPINION-acct-use-and-logout-afb95-1209 B,
 # 5b560 12-09, VERIFY-b0-logout-hooks-18992-1209): codex only; refused while a seat runs on the
 # account; a keyring store never run; the provider's own logout with fixed args, in the account's
-# folder, a clean environment; claude only on Windows' first account; logged out only when the login file is gone; this page only.
+# folder, a clean environment; claude only on Windows' first account, codex only on the Mac; logged out only when the login file is gone; this page only.
 # os=unix: LO4 / LO5 use symlinks and a shell script (Windows not_yet_windows_verified).
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -38,6 +38,8 @@ lo the_logout_runs_fixed_in_the_folder_with_the_clean_env '    c.args(lo.args)' 
 lo logged_out_is_the_login_file_gone '        login_file: ".credentials.json",' '        login_file: "auth.json",'
 # LOK15 claude's first account moved to a folder variable (reason: claude_first_moved)
 lo a_logout_gets_only_the_account_s_home_and_folder '    if let Some(d) = dir {' '    if let Some(d) = dir.or(Some(home)) {'
+# LOK18 codex's logout run where it is not measured, Windows / Linux (5b560 12-09 r2; reason: codex_run_unmeasured)
+lo a_logout_gets_only_the_account_s_home_and_folder '        ("codex", _, _) => false,' '        ("codex", _, _) => !os.is_empty(),'
 # LOK16 the logout not in a group of its own: at the limit a node shell's program outlives it (afb95 M1; reason: not_own_group)
 lo the_logout_runs_fixed_in_the_folder_with_the_clean_env '    std::os::unix::process::CommandExt::process_group(&mut c, 0);' '    let _ = &mut c;'
 # LOK17 a quoted key names a keyring store (afb95 L1; reason: keyring_store_run)
