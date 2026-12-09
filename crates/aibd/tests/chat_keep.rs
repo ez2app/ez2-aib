@@ -66,6 +66,7 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
         "fav_move",
         "fav_cats_get",
         "fav_cats_set",
+        "fav_pin_order",
     ] {
         assert!(
             v.json["capabilities"]["acts"]
@@ -114,6 +115,17 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
     )
     .await;
     assert_eq!(r.code, 200, "{}", r.body);
+    // r9-2: an abbreviation and a pin, and the pinned order
+    let r = keep(
+        &d,
+        &cred,
+        json!({"type": "fav_edit", "fav_id": own, "abbr": " 常 ", "pinned": true}),
+    )
+    .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let r = keep(&d, &cred, json!({"type": "fav_pin_order", "order": [own]})).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(r.json["pinned"][0]["pin_order"], 1, "{}", r.body);
     let r = keep(&d, &cred, json!({"type": "fav_move", "fav_id": fav_id})).await;
     assert_eq!(r.code, 200, "{}", r.body);
     let r = keep(
@@ -136,6 +148,7 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
         json!({"type": "fav_move", "fav_id": fav_id}),
         json!({"type": "fav_cats_get"}),
         json!({"type": "fav_cats_set", "cats": []}),
+        json!({"type": "fav_pin_order", "order": []}),
     ] {
         let r = keep(&d, &user, body.clone()).await;
         assert_eq!(
@@ -209,6 +222,26 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
         ),
         (Some(fav_id.as_str()), Some("常用指令"), Some("工作")),
         "reason: order_lost_on_restart {}",
+        r.body
+    );
+    assert_eq!(
+        (
+            f[0]["abbr"].as_str(),
+            f[0]["pinned"].as_bool(),
+            f[0]["pin_order"].as_u64()
+        ),
+        (Some("常"), Some(true), Some(1)),
+        "reason: pin_lost_on_restart {}",
+        r.body
+    );
+    assert_eq!(
+        (
+            f[1]["abbr"].as_str(),
+            f[1]["pinned"].as_bool(),
+            f[1]["pin_order"].is_null()
+        ),
+        (Some(""), Some(false), true),
+        "reason: unpinned_shape {}",
         r.body
     );
     let r = keep(&d, &cred, json!({"type": "fav_cats_get"})).await;
