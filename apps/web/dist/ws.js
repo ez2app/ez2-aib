@@ -11982,6 +11982,7 @@
   };
   const SSHK_E = {
     private_key_refused: '這是私鑰,請不要貼給任何人,包括我們',
+    not_available_yet: '主機這邊還沒開放在這裡管理 SSH 金鑰,開放之前請聯絡客服',
     key_kind: '這種鑰匙不收。請用 ed25519,或安全金鑰(USB / Touch ID)',
     key_shape: '這不是一把完整的公鑰。請貼 .pub 檔的整行', key_other_member: '這把鑰匙已經登記在別人名下,請換一把', revoked_key: '這把鑰匙撤銷過,不能再用。請產生一把新的',
     not_admin: '只有這個網站的擁有者或管理員能登記 SSH 金鑰', not_own_key: '管理員只能撤自己的鑰匙', member_gone: '你的帳號在這個網站沒有權限了,請聯絡網站擁有者',
