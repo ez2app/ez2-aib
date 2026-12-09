@@ -175,6 +175,9 @@ mod sshkeycmd;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod sshkeywrite;
+// P2a-2 / P2b: the real host behind SshHost; the `site ssh-key` command line calls it next
+#[cfg(unix)]
+mod sshkeyhost;
 #[cfg(unix)]
 mod update;
 #[cfg(unix)]

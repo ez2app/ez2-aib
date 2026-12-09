@@ -4801,3 +4801,4 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshkey-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshkeywrite-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshkeycmd-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-sshkeyhost-001c4.sh
