@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# CB1–CB14 (aeb5c 12-09, r9-2; Andy MOCK-cmdbar): the seat window's 「常用指令」 — four built-ins (click = send now, green 「✓ 已送出」
+# CB1–CB15 (aeb5c 12-09, r9-2; Andy MOCK-cmdbar): the seat window's 「常用指令」 — four built-ins (click = send now, green 「✓ 已送出」
 # for 3 s) plus favourites given a short name and pinned (click = put the text in the input, never sent); hovering shows the first 5
 # and ⌥1–⌥5; short names / pins / order are kept by aibd (fav_edit abbr / pinned, fav_pin_order, 18992 12-09) or, on an AIB without
 # them, only on this page with a line saying a reload clears them.
@@ -38,3 +38,5 @@ k apps/web/dist/ws.js 'const show = S.cmdAll ? L : L.slice(0, CMD_SHOW),' 'const
 k apps/web/dist/ws.js "render(); const b = document.querySelector('[data-tabpop=\"cmd\"]'); if (b && document.activeElement !== b) b.focus(); }" "render(); }"
 # CB14 ⌥1 read from e.key, which a Mac turns into 「¡」 (red on cmd_alt_digit_by_key)
 k apps/web/dist/ws.js "/^Digit[1-5]\$/.test(e.code || '')" "/^[1-5]\$/.test(e.key || '')"
+# CB15 ⌥1 typed in the input (a ¡ on a Mac) is taken and sends 「回報進度」 mid-sentence (afb95 #988 N1; red on cmd_alt_digit_in_textbox)
+k apps/web/dist/ws.js "&& !cmdTyping(e.target) && S.mode !== 'shared'" "&& S.mode !== 'shared'"

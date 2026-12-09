@@ -8245,6 +8245,10 @@ const shortcutChecks = (async () => {
   })());
   // 接線:⌥1–5 看 e.code(Mac 的 ⌥ 把數字變符號)、← → 重畫後焦點放回按鈕(不然第二下就收不到)、點擊在 onMainClick 第一段、收藏列的縮寫 / 掛上
   ok(ws.includes("/^Digit[1-5]$/.test(e.code || '')") && ws.includes("const it = cmdItems()[Number(e.code.slice(5)) - 1];"), 'reason: cmd_alt_digit_by_key');
+  // afb95 #988 N1:在輸入框打字時 ⌥1 本來打 ¡,不准被攔下送出固定句
+  { const c0 = ws.indexOf('  const cmdTyping = '), c1 = ws.indexOf('\n', c0), cx = vm.createContext({}); vm.runInContext(ws.slice(c0, c1) + ' this.cmdTyping = cmdTyping;', cx);
+    const el = (sel) => ({ closest: (q) => (q.split(', ').includes(sel) ? {} : null) });
+    ok(c0 > 0 && cx.cmdTyping(el('textarea')) && cx.cmdTyping(el('input')) && cx.cmdTyping(el('[contenteditable="true"]')) && !cx.cmdTyping(el('button')) && !cx.cmdTyping(null) && ws.includes("/^Digit[1-5]$/.test(e.code || '') && !cmdTyping(e.target) && S.mode !== 'shared'"), 'reason: cmd_alt_digit_in_textbox'); }
   ok(ws.includes("render(); const b = document.querySelector('[data-tabpop=\"cmd\"]'); if (b && document.activeElement !== b) b.focus(); }"), 'reason: cmd_arrow_focus_lost');
   ok(ws.includes("    { const r = cmdClick(x); if (r !== false) return r; } // r9-2 常用指令"), 'reason: cmd_click_not_wired');
   ok(ws.includes("if (!cmdFavSet(f, ab !== undefined ? { abbr: e.target.value } : { pinned: e.target.checked })) { if (pn !== undefined) e.target.checked = !e.target.checked; else e.target.value = (f && f.abbr) || ''; }"), 'reason: cmd_fav_row_not_wired');

@@ -14352,9 +14352,11 @@
   document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ppHover(null); }); // 滑出視窗
   document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKey === 'function' && updKey(e)) e.preventDefault(); });
+  // afb95 #988 N1:焦點在打字的地方(輸入框 / 文字框 / 可編輯)⇒ ⌥ 數字照常打出 ¡™£¢∞,不攔、不送(不然打到一半誤送固定句)
+  const cmdTyping = (t) => !!(t && t.closest && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
   // r9-2:⌥1–⌥5 = 常用指令前 5 個(用 e.code,Mac 的 ⌥ 會把數字變成符號);浮層開著時 ← → 選、Enter 做、Esc 收
   document.addEventListener('keydown', (e) => {
-    if (e.altKey && !e.metaKey && !e.ctrlKey && /^Digit[1-5]$/.test(e.code || '') && S.mode !== 'shared' && seatById(S.mode) && !(typeof imeBusy === 'function' && imeBusy(e))) { const it = cmdItems()[Number(e.code.slice(5)) - 1]; if (it) { e.preventDefault(); cmdRun(it); } return; }
+    if (e.altKey && !e.metaKey && !e.ctrlKey && /^Digit[1-5]$/.test(e.code || '') && !cmdTyping(e.target) && S.mode !== 'shared' && seatById(S.mode) && !(typeof imeBusy === 'function' && imeBusy(e))) { const it = cmdItems()[Number(e.code.slice(5)) - 1]; if (it) { e.preventDefault(); cmdRun(it); } return; }
     if (!S.cmdHov || S.tabPop === 'cmd' || !(e.target && e.target.closest && e.target.closest('[data-cmdzone]')) || (typeof imeBusy === 'function' && imeBusy(e))) return;
     const L = cmdItems();
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); S.cmdSel = Math.max(0, Math.min(L.length - 1, (S.cmdSel || 0) + (e.key === 'ArrowRight' ? 1 : -1))); if (S.cmdSel >= CMD_SHOW) S.cmdAll = true; render(); const b = document.querySelector('[data-tabpop="cmd"]'); if (b && document.activeElement !== b) b.focus(); } // 重畫換掉了鈕 ⇒ 焦點放回,下一個 ← → 才收得到
