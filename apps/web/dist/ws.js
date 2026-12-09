@@ -6551,7 +6551,7 @@
       // 5b560 12-09(主人:按一下就自動跳出 Mac 設定):aibd 有 screen_permission_open ⇒ 一顆「打開螢幕錄製設定」,人按了才叫
       CT.perm = code === 'screen_permission_needed' && ctHas('screen_permission_open');
       // 5b560 12-09 r9:按過設定鈕、還是不准 ⇒ 換版後掉權限是簽章換了(不是要重開),清單裡已打勾的要 − 移除再 + 加回;不再叫人結束 AIB
-      CT.note = CT.perm ? (CT.permAsked ? 'Mac 還是說 ' + scrApp().name + ' 沒有「螢幕錄製」:系統設定的螢幕錄製清單裡,如果 ' + scrApp().name + ' 已經打勾還是不行,請按 − 移除,再按 + 加回 ' + scrApp().path + ',再按 📸' : 'Mac 還沒允許 ' + scrApp().name + '「螢幕錄製」:按 📸 旁邊的「打開螢幕錄製設定」,把 ' + scrApp().name + ' 打勾,再按一次 📸') : code === 'screen_permission_needed' ? 'Mac 要先在「系統設定 → 隱私權與安全性 → 螢幕錄製」允許 AIB(你自己按),再按一次 📸' : code === 'capture_rate' ? '截太快了:一分鐘最多 6 張' : code === 'capture_busy' ? '上一張還在選:先在螢幕上拖框或按 Esc' : (code === 'screen_capture_unsupported' || code === 'not_supported') ? '這台的 AIB 不能截圖' : '截圖失敗:' + errText(e);
+      CT.note = CT.perm ? (CT.permAsked ? 'Mac 還是說 ' + scrApp().name + ' 沒有「螢幕錄製」:系統設定的螢幕錄製清單裡,如果 ' + scrApp().name + ' 已經打勾還是不行,請按 − 移除,再按 + 加回 ' + scrApp().path + '(選檔視窗預設看不到點開頭的資料夾:按 ⌘⇧G,貼上 ' + scrApp().path + ' 再按「打開」),再按 📸' : 'Mac 還沒允許 ' + scrApp().name + '「螢幕錄製」:按 📸 旁邊的「打開螢幕錄製設定」,把 ' + scrApp().name + ' 打勾,再按一次 📸') : code === 'screen_permission_needed' ? 'Mac 要先在「系統設定 → 隱私權與安全性 → 螢幕錄製」允許 AIB(你自己按),再按一次 📸' : code === 'capture_rate' ? '截太快了:一分鐘最多 6 張' : code === 'capture_busy' ? '上一張還在選:先在螢幕上拖框或按 Esc' : (code === 'screen_capture_unsupported' || code === 'not_supported') ? '這台的 AIB 不能截圖' : '截圖失敗:' + errText(e);
       render();
     }
   }
