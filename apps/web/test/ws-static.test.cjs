@@ -133,6 +133,8 @@ for (const t of acts) {
   if (/^approval_(answer|object|grant_revoke)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('" + t + "') !== true) return;"), 'reason: branch_only_act_ungated ' + t); continue; }
   // 08de5 啟用本人驗證(Andy 21:2x):aibd 的 owner_key_status / owner_key_init 還沒進這條線(c2f0b 對名字中);頁面兩個都在 version.acts 才畫、才送。合進來後拿掉這行
   if (/^owner_key_(status|init)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const ezOkCan = () => hasAct('owner_key_status') === true && hasAct('owner_key_init') === true;") && ws.includes("if (!ezOkCan()) return '';") && ws.includes('if (K.busy || !ezOkCan() || !K.got || K.got.present) return;'), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // 18992 r8 account_usage_refresh(VERIFY-ai-login-r8-facts)還沒進這條線:頁面看 version.acts 才畫「⟳ 同步上限」、才送。合進來後拿掉這行
+  if (t === 'account_usage_refresh' && !rust.includes('"' + t + '"')) { ok(ws.includes("const acuCanSync = () => typeof hasAct === 'function' && hasAct('account_usage_refresh') === true;") && ws.includes("if (!ACU_ENGINE[k] || !acuCanSync()) return;") && ws.includes("const btn = can ? `<button type=\"button\" class=\"k acsy\""), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -5355,6 +5357,43 @@ lateChecks.push((async () => {
     const css3 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
     ok(css3.includes('.acrl{margin:6px 0 8px;min-width:0}.acrl .rlc{max-width:100%}'), 'reason: ai_relog_flow_css');
   }
+  lateChecks.push((async (box0) => { // 5b560 r8 ③:每張卡「⟳ 同步上限」+ 取回時間;超過 30 分標橘、寫按同步;沒有 act 不畫鈕;取不到 / 限流寫原因、不冒充新值
+    const box = Object.assign({}, box0, { S: { acuAt: Date.now(), rlList: box0.S.rlList, seats: [], ftab: 'x' }, loginNo: undefined, arOn: undefined }); // 自己一個 context:不動到後面同步測試用的 box
+    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = aiLoginHtml; this.acuSync = acuSync;', box);
+    const nowS = Math.floor(Date.now() / 1000), iso2 = (sec) => new Date((nowS - sec) * 1000).toISOString();
+    box.S.acu = { rows: [
+      { engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 21, observed_at: iso2(117 * 3600) },
+      { engine: 'codex', window: '5h', tier: 'shared', status: 'ok', used_pct: 1, observed_at: iso2(10 * 60), fetched_at: iso2(45 * 60) },
+      { engine: 'grok', window: '5h', tier: 'shared', status: 'ok', used_pct: 3, observed_at: iso2(5 * 60) } ] };
+    box.S.acuOpen = { claude: true, codex: true }; box.hasAct = undefined;
+    const seg = (h, k, nx) => h.slice(h.indexOf(`data-acuopen="${k}"`), nx ? h.indexOf(`data-acuopen="${nx}"`) : undefined);
+    const h0 = box.f();
+    ok(!h0.includes('data-acusync') && (h0.match(/<div class="acsync">/g) || []).length === 5, 'reason: usage_sync_btn_without_act');
+    ok(/<span class="acft old">取回 \d\d:\d\d\(117h 前\) · 太舊了<\/span>/.test(seg(h0, 'claude', 'codex')) && /<span class="acm old">過期:117h<\/span>/.test(seg(h0, 'claude', 'codex')), 'reason: usage_old_not_orange ' + seg(h0, 'claude', 'codex').slice(-400));
+    ok(/<span class="acft old">取回 \d\d:\d\d\(45m 前\) · 太舊了<\/span>/.test(seg(h0, 'codex', 'gemini')) && seg(h0, 'codex', 'gemini').includes('<span class="acm old">量於 45m 前</span>'), 'reason: usage_fetched_at_not_used ' + seg(h0, 'codex', 'gemini').slice(-300));
+    ok(/<span class="acft">取回 \d\d:\d\d\(5m 前\)<\/span>/.test(seg(h0, 'grok')) && seg(h0, 'gemini', 'copilot').includes('<span class="acft old">還沒取回過 · 太舊了</span>'), 'reason: usage_fresh_marked_old');
+    box.hasAct = (t) => t === 'account_usage_refresh';
+    const h1 = box.f();
+    ok(['claude', 'codex', 'gemini', 'copilot', 'grok'].every((k) => seg(h1, k).includes(`<button type="button" class="k acsy" data-acusync="${k}">⟳ 同步上限</button>`)) && seg(h1, 'claude', 'codex').includes('· 太舊了,按同步</span>'), 'reason: usage_sync_btn_missing');
+    const sent = []; let ans = null; const timers = []; box.setTimeout = (f, ms) => { timers.push(ms); return 1; };
+    box.act = async (t, b) => { sent.push([t, b]); if (ans instanceof Error) throw ans; return ans; };
+    ans = { state: 'ok', provider: 'claude', fetched_at: new Date().toISOString(), source: 'x', rows: [{ engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 40, observed_at: new Date().toISOString() }, { engine: 'codex', window: '5h', used_pct: 99 }] };
+    await box.acuSync('claude');
+    const cl = box.S.acu.rows.filter((r) => r.engine === 'claude'), cx = box.S.acu.rows.filter((r) => r.engine === 'codex');
+    ok(JSON.stringify(sent[0]) === '["account_usage_refresh",{"provider":"claude"}]' && cl.length === 1 && cl[0].used_pct === 40 && cl[0].fetched_at === ans.fetched_at && cx.length === 1 && cx[0].used_pct === 1 && !box.S.acuSync.claude.msg && !box.S.acuSync.claude.busy, 'reason: usage_sync_rows_not_replaced ' + JSON.stringify(box.S.acu.rows));
+    ok(/<span class="acft">取回 \d\d:\d\d\(剛剛\)<\/span>/.test(seg(box.f(), 'claude', 'codex')), 'reason: usage_sync_time_not_shown');
+    ans = { state: 'unavailable', reason_code: 'no_source' }; await box.acuSync('codex');
+    ok(box.S.acuSync.codex.bad && box.S.acuSync.codex.msg === '這次取不到(no_source):數字還是舊的' && box.S.acu.rows.find((r) => r.engine === 'codex').used_pct === 1 && seg(box.f(), 'codex', 'gemini').includes('<span class="acsym bad" role="status">這次取不到(no_source):數字還是舊的</span>'), 'reason: usage_unavailable_as_new');
+    ans = Object.assign(new Error('429'), { status: 429, body: { code: 'usage_refresh_rate', retry_after: 42 } }); await box.acuSync('grok');
+    const gy = box.S.acuSync.grok;
+    ok(gy.until > Date.now() + 40000 && gy.msg === '剛同步過,42 秒後可以再按' && timers.includes(42050) && seg(box.f(), 'grok').includes('data-acusync="grok" disabled>⟳ 同步上限</button>'), 'reason: usage_rate_not_waited ' + JSON.stringify(gy));
+    const n0 = sent.length; await box.acuSync('grok'); ok(sent.length === n0, 'reason: usage_rate_sent_again');
+    box.hasAct = undefined; await box.acuSync('copilot'); ok(sent.length === n0, 'reason: usage_sync_sent_without_act');
+    const css4 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+    ok(css4.includes('.acsync .acft.old,.acl .acm.old{color:var(--orange)}'), 'reason: usage_old_css');
+    ok(/\.rlcode\{[^}]*background:var\(--panel2\);border:2px solid var\(--rlb\);color:var\(--text\);/.test(css4), 'reason: relog_code_white_on_light'); // 9ad07 REVIEW-pr978 N1 的亮色截圖:登入碼寫死 #fff,亮色底上看不見
+    ok(ws.includes("{ const sy = x.closest('[data-acusync]'); if (sy) { acuSync(String(sy.dataset.acusync)); return; } }"), 'reason: usage_sync_click_not_wired');
+  })(box));
   box.S.acuOpen = { claude: true }; const h2 = box.f();
   ok(/class="acc open"/.test(h2) && h2.includes('class="acl '), 'reason: acu_open_not_drawn');
   { // Andy 11-29 05:04 宮格(ebab8 05:1x):一格 = 品牌圖 + 燈(色 + 字形)+ 名字 + 5 小時 %;沒有向下箭頭;點了在宮格下方展開同時一家;滑過 / focus 小卡
@@ -5372,6 +5411,22 @@ lateChecks.push((async () => {
     ok(g2.includes('data-acgt="codex" aria-expanded="true"') && det.startsWith('<div class="acgx" id="acgx" role="region" aria-label="Codex 詳情">') && det.includes('<div class="acnote">OAuth 登入先不能用:預覽版不開瀏覽器登入</div>') && !g2.slice(0, g2.indexOf('<div class="acgx"')).includes('acnote') && det.includes('<dd data-k="rlb:codex" aria-label="Codex 重綁用的瀏覽器">page,firefox*,chrome</dd>') && det.includes('>重綁</button>') && (g2.match(/id="acgx"/g) || []).length === 1, 'reason: login_grid_detail_below ' + det.slice(0, 500));
     box.S.relog = { provider: 'grok', done: true, bad: true, msg: 'x' }; box.S.acuGrid = null; const g3 = box.f(); box.S.relog = null;
     ok(g3.includes('class="acgt relog" data-acgt="grok"') && g3.slice(g3.indexOf('data-acgt="grok"')).includes('<span class="acgd relog" aria-hidden="true">↻</span>'), 'reason: login_grid_relog_shape');
+    { // 18992 REVIEW-pr978 N1:宮格詳情也把進行中的登入卡放在標題列下面整寬(${flow}),鈕只留「重綁中…」
+      const rl1 = box.relogHtml; box.relogHtml = (pv, nm) => (box.S.relog && box.S.relog.provider === pv && !box.S.relog.done ? '<div class="rlc">CARD</div>' : rl1(pv, nm));
+      box.S.relog = { provider: 'codex', id: 'lg1', url: 'https://x/', mode: 'device' }; box.S.acuGrid = 'codex';
+      const g4 = box.f(), det4 = g4.slice(g4.indexOf('<div class="acgx"'));
+      ok(/<span class="acs">[^<]*<\/span><\/div><div class="acrl"><div class="rlc">CARD<\/div><\/div>/.test(det4) && det4.includes('<span class="acbtn"><button type="button" class="k" disabled>重綁中…</button></span>') && !g4.slice(0, g4.indexOf('<div class="acgx"')).includes('acrl'), 'reason: ai_relog_grid_flow_missing ' + det4.slice(0, 300));
+      // 9ad07 / 18992 REVIEW-pr978 N2:每一家、每種模式、每家正在重綁時都畫得出來,不准出現 acerr(壞卡框只給真的例外)
+      const bad = [];
+      for (const mode of ['list', 'grid']) for (const pv of [null, 'claude', 'codex', 'gemini', 'copilot', 'grok']) {
+        box.ivGet = () => mode; box.S.relog = pv ? { provider: pv, id: 'x', url: 'https://a/', mode: pv === 'claude' ? 'paste' : 'device' } : null; box.S.acuGrid = pv || 'claude';
+        box.S.acuOpen = { claude: true, codex: true, gemini: true, copilot: true, grok: true };
+        let o = ''; try { o = box.f(); } catch (e) { o = 'THREW acerr ' + e.message; }
+        if (o.includes('acerr') || (o.match(/data-acu(open|grid)?=|data-acgt=/g) || []).length < 5) bad.push(mode + ':' + pv);
+      }
+      ok(!bad.length, 'reason: ai_card_error_in_normal_draw ' + bad.join(','));
+      box.relogHtml = rl1; box.S.relog = null; box.S.acuGrid = null; box.S.acuOpen = {}; box.ivGet = () => 'grid';
+    }
     box.ivGet = () => 'list'; ok(box.f().includes('data-acuopen="claude"'), 'reason: login_list_unchanged');
     ok(ws.includes("const gt = x.closest('[data-acgt]'); if (gt) { const k = gt.dataset.acgt; S.acuGrid = S.acuGrid === k ? null : k;") && ws.includes("if (key.startsWith('rlb:')) { const pv = key.slice(4); if (!['claude', 'codex', 'gemini', 'copilot', 'grok'].includes(pv)) return; S.rlBrowser[pv] = String(v);"), 'reason: login_grid_click_wired');
     const css2 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');

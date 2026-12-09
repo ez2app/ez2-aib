@@ -2596,10 +2596,47 @@
     if (v && L.some((x) => x.id === v)) return v;
     return L.some((x) => x.id === 'firefox') ? 'firefox' : 'page'; // 沒選過:有 Firefox 先用它(Andy 預設),沒有就用這個瀏覽器
   }
+  // 5b560 r8 ③(Andy 12-09「過期:117h」):每張卡一顆「⟳ 同步上限」叫 aibd 的 account_usage_refresh(18992 VERIFY-ai-login-r8-facts),卡上寫取回時間;
+  // 取回超過 30 分就標橘、寫「按同步」(MOCK-acct-hover ③)。沒有這個 act 的 aibd:不畫鈕,只寫取回時間和標橘。取不到 / 限流:寫原因,舊數字照舊標舊,不冒充新值
+  const ACU_OLD = 30 * 60;
+  const acuAt = (r) => { const t = Date.parse(String((r && (r.fetched_at || r.observed_at)) || '')); return Number.isFinite(t) ? t : 0; };
+  const acuCanSync = () => typeof hasAct === 'function' && hasAct('account_usage_refresh') === true;
+  async function acuSync(k) {
+    if (!ACU_ENGINE[k] || !acuCanSync()) return;
+    const Y = S.acuSync || (S.acuSync = {}), y = Y[k] || (Y[k] = {});
+    if (y.busy || (y.until && Date.now() < y.until)) return;
+    y.busy = true; y.msg = ''; y.bad = false; render();
+    try {
+      const r = await act('account_usage_refresh', { provider: k });
+      if (r && r.state === 'ok' && Array.isArray(r.rows)) {
+        const eng = ACU_ENGINE[k], keep = ((S.acu && S.acu.rows) || []).filter((x) => x.engine !== eng);
+        const got = r.rows.filter((x) => x && x.engine === eng).map((x) => Object.assign({ fetched_at: r.fetched_at }, x));
+        S.acu = Object.assign({}, S.acu || {}, { rows: keep.concat(got) });
+        if (!got.length) { y.msg = '取回了,但這家沒有用量數字'; y.bad = true; }
+      } else { y.msg = '這次取不到' + (r && r.reason_code ? '(' + String(r.reason_code) + ')' : '') + ':數字還是舊的'; y.bad = true; }
+    } catch (e) {
+      const b = (e && e.body) || {}, ra = Number(b.retry_after);
+      if ((e && e.status === 429) || b.code === 'usage_refresh_rate') {
+        const sec = ra > 0 && ra < 3600 ? Math.ceil(ra) : 60;
+        y.until = Date.now() + sec * 1000; y.msg = '剛同步過,' + sec + ' 秒後可以再按';
+        setTimeout(() => { if (y.until && Date.now() >= y.until) { y.until = 0; y.msg = ''; render(); } }, sec * 1000 + 50); // 一次性:時間到把鈕放回來
+      } else { y.msg = '同步沒成功:' + (typeof errText === 'function' ? errText(e) : String((e && e.message) || e)); y.bad = true; }
+    }
+    y.busy = false; render();
+  }
+  function acuSyncRow(k, mine, nowS) {
+    const at = mine.reduce((m, r) => Math.max(m, acuAt(r)), 0), age = at ? Math.max(0, nowS - Math.floor(at / 1000)) : null, old = age === null || age > ACU_OLD;
+    const y = (S.acuSync && S.acuSync[k]) || {}, can = acuCanSync(), wait = !!(y.busy || (y.until && Date.now() < y.until));
+    const d = at ? new Date(at) : null, hm = d ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '';
+    const when = at ? '取回 ' + hm + '(' + acuAgo(age) + ')' : '還沒取回過';
+    const hint = old ? (can ? ' · 太舊了,按同步' : ' · 太舊了') : '';
+    const btn = can ? `<button type="button" class="k acsy" data-acusync="${esc(k)}"${wait ? ' disabled' : ''}>${y.busy ? '同步中…' : '⟳ 同步上限'}</button>` : '';
+    return `<div class="acsync"><span class="acft${old ? ' old' : ''}">${esc(when + hint)}</span>${btn}${y.msg ? `<span class="acsym${y.bad ? ' bad' : ''}" role="status">${esc(y.msg)}</span>` : ''}</div>`;
+  }
   function acuAgo(sec) { return sec < 60 ? '剛剛' : sec < 3600 ? Math.floor(sec / 60) + 'm 前' : Math.floor(sec / 3600) + 'h 前'; }
   function acuLine(r, nowS) {
-    const obs = r.observed_at ? Math.floor(Date.parse(r.observed_at) / 1000) : 0, age = obs ? Math.max(0, nowS - obs) : null;
-    const stale = age === null || age > 6 * 3600, pct = typeof r.used_pct === 'number' ? r.used_pct : null;
+    const ft = acuAt(r), obs = ft ? Math.floor(ft / 1000) : 0, age = obs ? Math.max(0, nowS - obs) : null; // 18992 r8:有 fetched_at(aibd 什麼時候取的)就用它,沒有才退回 observed_at
+    const stale = age === null || age > 6 * 3600, pct = typeof r.used_pct === 'number' ? r.used_pct : null, old = age === null || age > ACU_OLD;
     const lab = (r.window === '5h' ? '5小時' : '每1週') + (ACU_TIER[r.tier] === undefined ? ' ' + r.tier : ACU_TIER[r.tier] ? ' ' + ACU_TIER[r.tier] : '');
     const n = pct === null ? 0 : Math.min(10, Math.round(pct / 10));
     const cls = stale ? 'st' : pct === null ? 'st' : pct >= 100 ? 'full' : pct >= 60 ? 'hi' : 'lo';
@@ -2614,7 +2651,7 @@
       if (pct !== null && pct >= 100) { meta += ' · 已達上限 · ' + Math.floor(left / 3600) + 'h' + String(Math.floor(left % 3600 / 60)).padStart(2, '0') + 'm 後恢復'; warn = !stale; }
       else meta += ' · ' + String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0') + '(' + ACU_WD[d.getDay()] + ') ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ' 重置';
     }
-    return `<div class="acl ${cls}"><span class="acn">${esc(lab)}</span><span class="acb" role="img" aria-label="${esc(lab)} 用了 ${pct === null ? '未知' : pct + '%'}">${cells}</span><b class="acp">${pct === null ? '—' : pct + '%'}</b><span class="acm${warn ? ' warn' : ''}">${esc(meta)}</span></div>`;
+    return `<div class="acl ${cls}"><span class="acn">${esc(lab)}</span><span class="acb" role="img" aria-label="${esc(lab)} 用了 ${pct === null ? '未知' : pct + '%'}">${cells}</span><b class="acp">${pct === null ? '—' : pct + '%'}</b><span class="acm${warn ? ' warn' : old ? ' old' : ''}">${esc(meta)}</span></div>`;
   }
   // Andy 11-27 23:4x 外掛「多帳號接力」(DESIGN-multi-account-plugin-ebab8-1127 r1 + 3e53b PRE-READ):每家可加第 2、3… 組帳號(OAuth / API Key),
   // 拖曳排順序,第 1 組到上限新開的席改用下一組。加 / 刪 / 改順序都走本人驗證;API Key 只送一次(拿到 202 就從送出物件刪掉),頁面不留、只顯示末 4 碼。
@@ -2843,10 +2880,10 @@
         const acct = typeof arInUse === 'function' ? arInUse(k) : null, an = acct ? acct.label || (acct.first ? '原本的登入' : acct.id) : '';
         const tip = [nm + (k === 'gemini' ? '(Google · Gemini 模型)' : ''), [an, GL[0]].filter(Boolean).join(' · '), '5 小時 ' + pc(p5) + at(p5), '每週 ' + pc(p7) + at(p7)];
         const on = S.acuGrid === k;
-        if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${flow}${note}${lines}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}${relay ? '' : `<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span></div>`}</div>`;
+        if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${flow}${note}${lines}${acuSyncRow(k, mine, nowS)}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}${relay ? '' : `<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span></div>`}</div>`;
         return `<button type="button" class="acgt ${gst}${on ? ' on' : ''}" data-acgt="${esc(k)}" aria-expanded="${on}" aria-controls="acgx" aria-label="${esc(tip.join(';'))}"><span class="acgi">${typeof brandBox === 'function' ? brandBox(k) : ''}<span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span></span><b class="acgn">${esc(nm)}</b><span class="acgp">${esc(pc(p5))}</span><span class="acgtip" aria-hidden="true">${tip.map((t) => `<span>${esc(t)}</span>`).join('')}</span></button>`;
       }
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS)}</div>`;
     };
     // 一張卡畫錯只壞那一張(寫原因),其他家照常;不讓例外一路丟到 render 把整頁清空
     const cards = P.map(([k, nm]) => { try { return one([k, nm]); } catch (err) { try { console.error('aiLogin card', k, err); } catch (_) { /* 沒有 console */ } return `<div class="acc acerr" role="alert"><div class="ach"><b>${esc(nm)}</b><span class="acs">這張卡畫不出來</span></div><div class="acnote bad">${esc(String((err && err.message) || err).slice(0, 160))}</div></div>`; } });
@@ -12356,6 +12393,7 @@
     { const ts = x.closest('[data-thsee]'); if (ts && S.th) { S.th.see = ts.dataset.thsee === '1'; return render(); } }
     { const ps = x.closest('[data-plgsee]'); if (ps) { S.plgSee = ps.dataset.plgsee === '1'; return render(); } }
     { const gt = x.closest('[data-acgt]'); if (gt) { const k = gt.dataset.acgt; S.acuGrid = S.acuGrid === k ? null : k; render(); const b = document.querySelector(`[data-acgt="${CSS.escape(k)}"]`); if (b) b.focus(); return; } }
+    { const sy = x.closest('[data-acusync]'); if (sy) { acuSync(String(sy.dataset.acusync)); return; } }
     { const ao = x.closest('[data-acuopen]'); if (ao) { const k = ao.dataset.acuopen; S.acuOpen[k] = !S.acuOpen[k]; try { localStorage.setItem('aib.ws.acuOpen', JSON.stringify(S.acuOpen)); } catch (_) { /* 這次有效 */ } return render(); } }
     if (x.closest('[data-tsset]')) { S.tsSetOpen = !S.tsSetOpen; return render(); }
     { const tz = x.closest('[data-tssee]'); if (tz) { S.tsSee = tz.dataset.tssee === '1'; return render(); } }
