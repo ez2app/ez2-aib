@@ -14,7 +14,7 @@ k apps/web/dist/ws.js "    if (!ask) return [];" "    if (!ask && false) return 
 # DA2 a question no longer splits (red on dq_question_slash_lost)
 k apps/web/dist/ws.js "    if (!ask) return [];" "    if (!ask || true) return [];"
 # DA3 the 1 s wait after a card changes is gone (red on dq_pick_new_card_taken)
-k apps/web/dist/ws.js "  const pickTooSoon = (el) => !!(el && el.dataset && el.dataset.pat && Date.now() - Number(el.dataset.pat) < PICK_WAIT);" "  const pickTooSoon = (el) => false;"
+k apps/web/dist/ws.js "  const pickTooSoon = (el) => !!(el && el.dataset && el.dataset.pat && Date.now() - Number(el.dataset.pat) < PICK_WAIT);" "  const pickTooSoon = (el) => !!(el && el.dataset && el.dataset.pat && Date.now() - Number(el.dataset.pat) < 0);"
 # DA4 the click no longer checks the wait (red on dq_click_not_guarded)
 k apps/web/dist/ws.js "    if (pk) return pickTooSoon(pk) ? undefined : answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);" "    if (pk) return answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);"
 # DA5 the seen time moves on every draw, so the wait never ends (red on dq_pick_seen_moves)
