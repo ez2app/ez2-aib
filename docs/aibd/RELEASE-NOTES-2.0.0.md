@@ -1,6 +1,6 @@
 # AIB 2.0.0(aibd 2.0.0,正式版)
 
-> **AIB 2.0 的第一個正式版。** 從這一版起，左上角的更新燈會用綠燈告訴你有新的正式版;預覽版只在你自己選了「預覽頻道」時才會出現。
+> **AIB 2.0 的第一個正式版。** 從這一版起，左上角的更新燈只告訴你有新的正式版(亮綠燈)。
 > Python 版 aib(1.x)已經停止開發，不再修正;AIB 2.0 是它的接替者，但還沒有涵蓋 1.x 的全部功能。安裝這一版不會移除、也不會更動你電腦上現有的 1.x。
 
 > **管理主機、管理網站仍是預覽功能：請只交給可以丟掉的測試站與測試容器，不要交正式站。** 推送只會送到標成測試站的網站，正式站一律被主機拒絕。
@@ -11,7 +11,7 @@
   - 現在權限只給 `aib-capture` 這支專門截圖的小程式，AI 席位借不到。
   - 第一次使用：按 📸 旁邊的「打開螢幕錄製設定」→ 系統跳出詢問 → 在清單裡把 `aib-capture` 打勾 → 再按一次 📸。不用按「+」,也不用自己找檔案。
   - 清單裡如果還勾著 `aibd`,📸 會先請你把那一筆拿掉(選起來按「−」),拿掉之後才會截圖。
-  - 勾了還是不行時，頁面會請你用換版單重新安裝 AIB;重新開 AIB 不會讓權限回來。
+  - 勾了還是不行時，請照本頁下面的「安裝」段重新安裝 AIB(頁面上會寫「請用換版單重裝 AIB」);只重新開 AIB 不會讓權限回來。
 - **輸入框下面的按鈕併成一行**:📸 截圖、待決、訊息、指令。
   - 滑鼠停在 📸 上會浮出更多工具(錄影、取色、附件);錄影還沒做好，標「即將開放」。
   - 收藏收進「指令」裡;「等你決定」改叫「待決」,「待審訊息」改叫「訊息」。
@@ -22,7 +22,7 @@
   - Codex 的登入碼排成一行;
   - 「⟳ 同步上限」寫出數字是幾點量到的，太舊會標橘色;
   - Claude 的新登入網址 claude.ai 不再被擋。
-- **指紋**:重新登入、關技能、效能調整、席位的重開 / 換模型 / 清對話仍要按指紋，但不再算進「每 10 分鐘 3 次」的次數。
+- **指紋**:重新登入、關掉技能、效能調整、重開管理主機 / 管理網站的席位，仍然要按指紋，但不再算進「每 10 分鐘 3 次、每小時 6 次」的次數;這幾種合起來另有上限：每 10 分鐘 6 次、每小時 12 次。
 - **席位圓圈**不再一直彈動;展開時也不會蓋住右邊的圓圈。
 - **截圖時**只在 📸 鈕上寫「選取中…」,截出來的圖不會帶到提示字。
 - 沒有資料庫格式升級:preview.19 的資料直接開。
@@ -57,17 +57,17 @@
 
 ## In English
 
-**The first published release of AIB 2.0.** From this version on, the update light at the top left turns green when a newer published release is out; previews show only if you chose the preview channel.
+**The first published release of AIB 2.0.** From this version on, the update light at the top left tells you about newer published releases (green).
 The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor but does not yet cover everything 1.x does. Installing this version does not remove or change an existing 1.x.
 
 **Host and site management are still previews: give them only test sites and test containers you can throw away, never a live site.**
 
 ### New since preview.19
-- **Mac: the Screen Recording permission goes to one small program, `aib-capture`**, not to AIB's main program (`aibd`), so AI seats can no longer borrow it. First time: press 「打開螢幕錄製設定」 next to 📸, let the system ask, tick `aib-capture`, press 📸 again (no "+", no file to find). If `aibd` is still ticked in that list, 📸 asks you to remove it first. If it is ticked and still refused, reinstall AIB with an update sheet; restarting AIB does not bring the permission back.
+- **Mac: the Screen Recording permission goes to one small program, `aib-capture`**, not to AIB's main program (`aibd`), so AI seats can no longer borrow it. First time: press 「打開螢幕錄製設定」 next to 📸, let the system ask, tick `aib-capture`, press 📸 again (no "+", no file to find). If `aibd` is still ticked in that list, 📸 asks you to remove it first. If it is ticked and still refused, reinstall AIB with the Install section below (the page says 「請用換版單重裝 AIB」); restarting AIB does not bring the permission back.
 - **The buttons under the input box are one row**: 📸, 待決 (decisions), 訊息 (messages), 指令 (commands). Hovering 📸 shows more tools (recording, colour picker, attachment; recording is not ready yet and says "coming soon"). Shortcuts: screenshot ⌃⇧S, recording ⌃⇧V, colour picker ⌃⇧C (Ctrl+Shift+the same letter on Windows), changeable in that tool row; they work while the AIB page is in front.
 - **When this version was installed**: hover 「AIB」 at the top left; a small grey line under the version says when it was put in place.
 - **AI login card**: Codex "rebind" no longer breaks the page and sends only the provider you pressed; the Codex login code fits on one line; 「⟳ 同步上限」 says when its numbers were measured and marks old ones; Claude's new login address claude.ai is no longer blocked.
-- **Fingerprint**: re-login, turning off a skill, performance changes and a seat's restart / model change / clear still ask for your fingerprint, but no longer count toward the 3-per-10-minutes limit.
+- **Fingerprint**: re-login, turning off a skill, performance changes and restarting a host or site seat still ask for your fingerprint, but no longer count toward the 3-in-10-minutes / 6-an-hour limit; together they have their own limit of 6 in 10 minutes / 12 an hour.
 - Seat circles no longer bounce; a screenshot in progress says 「選取中…」 only on the 📸 button, so the picture never carries the hint.
 - No database migration: preview.19 data opens as is.
 
