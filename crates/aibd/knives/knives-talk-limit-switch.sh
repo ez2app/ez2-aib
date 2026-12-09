@@ -39,4 +39,4 @@ kp apps/web/dist/ws.js "\${naHtml()}\${tlHtml()}\${aqHtml()}" "\${naHtml()}\${aq
 # TL12 a page that may not change it is told it could not read it (red on tl_page_only)
 kp apps/web/dist/ws.js "T.off = rgCode(e) === 'page_only'; }" "T.off = false; }"
 # TL13 a pairing carried over an update moves it (red on carried_pair_may_move)
-kl crates/aibd/src/talk_limit.rs "    !user_page && !carried" "    !user_page" talk_limit::tests::only_the_built_in_page_in_this_pairing
+kl crates/aibd/src/talk_limit.rs "    !user_page && !carried" "    !user_page && (carried || true)" talk_limit::tests::only_the_built_in_page_in_this_pairing
