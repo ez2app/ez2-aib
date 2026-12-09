@@ -320,6 +320,9 @@ pub fn open_ask_plain(
     }
 }
 
+/// The most of a model's name a dgrs restart's window shows (`claude-sonnet-5-5` whole).
+pub const MODEL_SHOWN: usize = 40;
+
 /// A11 r1 M1: the fingerprint a page's restart of a dgrs seat asks (重開, 換模型, 清對話: each
 /// starts the provider again with no sandbox), from the seat's own record; `seat_id` and
 /// `kind` bind the ticket to this seat and to a restart. afb95 REVIEW-touch-uncounted L1 (as
@@ -351,9 +354,10 @@ pub fn restart_ask(
         category: aib_approve::category::Category::Command,
         operation: OP_OPEN,
         // aibd's words first, the model (a page's word) last and cut short
-        resource: crate::owner_ok::fixed_then_name(
+        resource: crate::owner_ok::fixed_then_cut(
             &[provider, persona_uid, "完全權限的席", code.as_str(), shown],
             model.unwrap_or("-"),
+            MODEL_SHOWN,
         ),
         params: serde_json::to_vec(&params).unwrap_or_default(),
         by,

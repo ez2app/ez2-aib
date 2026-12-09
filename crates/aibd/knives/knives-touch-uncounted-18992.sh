@@ -63,7 +63,7 @@ pg "    if (rs === 'pair_touch_limited' && b.limit === 'uncounted') {" "    if (
 # TU14 S4: the count before pressing still says every kind shares it (reason: limit_left_before_pressing)
 pg " 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算;重新登入、關技能、效能調整、重開席、換版後再確認另計,不算在這裡)')" " 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算)')"
 # TU15 the cap refuses with the shared count's code: told as the shared count (reason: uncounted_cap)
-up '            return Err(UNCOUNTED_LIMITED);' '            return Err("pair_touch_limited").or(Err(UNCOUNTED_LIMITED));'
+up '            return Err(UNCOUNTED_LIMITED);' '            return Err(if UNCOUNTED_LIMITED.is_empty() { UNCOUNTED_LIMITED } else { "pair_touch_limited" });'
 # TU16 the cool-down's refusal says no time (reason: cooling_time)
 uo '        if matches!(why, "pair_touch_cooling") {' '        if matches!(why, "pair_touch_cooling") && why.is_empty() {'
 # TU17 the cool-down's time a whole cool-down late (reason: cooling_time)
