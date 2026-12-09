@@ -1083,6 +1083,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn aib_capture_is_started_answering_for_itself() {
+        crate::disclaim::assert_measurable_here();
         let c = start_capture(Path::new("/bin/sleep"), &[std::ffi::OsStr::new("30")]).unwrap();
         let pid = c.id().unwrap();
         assert_eq!(

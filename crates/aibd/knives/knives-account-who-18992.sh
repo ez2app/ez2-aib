@@ -13,7 +13,7 @@ ar() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" \
   --expect-fail the_built_in_page_gets_the_logins_masked_and_no_other_page_does \
   -- cargo test -p aibd --locked --test account_who the_built_in_page_gets_the_logins_masked_and_no_other_page_does; }
 # AWK1 an access token parsed beside the id token (C3; reason: more_than_id_token)
-aw only_the_id_token_is_parsed_of_codex_auth '    id_token: Option<String>,' '    id_token: Option<String>, #[allow(dead_code)] access_token: Option<String>,'
+aw only_the_id_token_is_parsed_of_codex_auth '    id_token: Option<String>,' '    #[serde(alias = "access_token")] id_token: Option<String>,'
 # AWK2 a link followed (C3; reason: link_read)
 aw a_link_or_a_file_too_big_is_not_read '    let mut f = crate::send_back::open_nofollow(p).ok()?;' '    let mut f = std::fs::File::open(p).ok()?;'
 # AWK3 a file over its size read (C3; reason: big_read)
