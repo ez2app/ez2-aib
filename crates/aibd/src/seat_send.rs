@@ -204,6 +204,16 @@ fn one_block(text: &str, marker: &str) -> Result<Vec<u8>, TextRefused> {
     ])))
 }
 
+/// What a user folder page's words carry: a person, but not this machine's owner.
+pub(crate) const USER_PAGE_MARK: &str = "[aibd] 來自 用戶頁:不是這台的主人。";
+
+/// A user folder page's words to a seat (a one-to-one row, or typed in the seat's box through
+/// [`crate::seat_input::type_to_seat`]): one block under [`USER_PAGE_MARK`], so its `/name` is
+/// never the seat's skill (afb95 REVIEW-seat-slash M1).
+pub(crate) fn user_page_line(text: &str) -> Result<Vec<u8>, TextRefused> {
+    one_block(text, USER_PAGE_MARK)
+}
+
 /// The line a seat gets when it is called (`@`) in a thread of many (0eed7 overnight 2943d806
 /// M1: with the one-to-one header the called seat read "another seat's words", not that it was
 /// called, and did not answer). The header names the thread, says the seat is called, and how to
@@ -260,7 +270,7 @@ fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8
             thread_line(text, t, from)
         }
         None if by_person(r) && !from_user_page(r) => person_line(text),
-        None if by_person(r) => one_block(text, "[aibd] 來自 用戶頁:不是這台的主人。"),
+        None if by_person(r) => user_page_line(text),
         None => from_line(text, label),
     }
 }
