@@ -1119,9 +1119,12 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // 過時(又在忙 / 等決定 / 下一步換了)不送;沒這個 act 只告知;送失敗放開鎖;雜湊用 aibd 原文、卡與鎖用修剪後的
   lateChecks.push((async () => {
     // afb95 L1(5b560 定):分頁藏起來也照倒數、照送;背景計時器被放慢時照實際經過的時間扣
+    // 送出前頁面要先算 sha256;Node 的 crypto.subtle 丟到背景執行緒算,慢機上兩次 flush 還沒算完(Windows CI 一次紅在 nt_next_hidden_not_sent 0 busy)。
+    // 這裡給同一個 sha256、但在下一個 microtask 就交回,斷言不再看機器快慢;只收 SHA-256,別的演算法照實丟錯
+    const ntCrypto = { getRandomValues: (a) => require('crypto').webcrypto.getRandomValues(a), subtle: { digest: async (alg, data) => { if (alg !== 'SHA-256') throw new Error('nt test digest: ' + alg); const h = require('crypto').createHash('sha256').update(Buffer.from(data)).digest(); return h.buffer.slice(h.byteOffset, h.byteOffset + h.length); } } };
     const mkN = (acts) => { const c = mk(); const store = {}; c.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; }, get length() { return Object.keys(store).length; }, key: (i) => Object.keys(store)[i] || null };
       c.store = store; c.hasAct = (t) => acts.includes(t); c.sent = []; c.fail = null; c.act = async (t, b) => { if (c.fail) throw c.fail; c.sent.push([t, b]); return {}; };
-      c.crypto = require('crypto').webcrypto; c.TextEncoder = TextEncoder; c.X = vm.runInContext('({ ...X, NT_AUTO, ntNextSet, ntFire, ntLive, ntLockKey, ntNextFill, ntActKind, ntTick, ntLockGc, ntStay, ntCur })', c); return c; };
+      c.crypto = ntCrypto; c.TextEncoder = TextEncoder; c.X = vm.runInContext('({ ...X, NT_AUTO, ntNextSet, ntFire, ntLive, ntLockKey, ntNextFill, ntActKind, ntTick, ntLockGc, ntStay, ntCur })', c); return c; };
     const flush = () => new Promise((r) => setImmediate(r)), sha = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
     const raw = '  把第三份資料再核一次,核完寫進收據  ';
     { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: raw };
