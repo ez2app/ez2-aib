@@ -6535,6 +6535,7 @@
   }
   // 清單開著時輸入框的鍵(在送出 / ↑ 送出紀錄之前);沒有可選的項目時 Enter 照常
   function slKey(e) {
+    if (SL.open && SL.mode !== S.mode) SL.open = false; // 換了席 / 窗(不經點別處)⇒ 舊清單作廢,鍵照常
     if (!SL.open || !e.target || e.target.id !== 'inp' || imeBusy(e) || e.metaKey || e.ctrlKey || e.altKey) return false;
     if (e.key === 'Escape') { SL.open = false; slPaint(); return true; }
     const L = document.getElementById('slpop') ? slItems() : [];
