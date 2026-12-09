@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 51] = [
+pub const ACTIONS: [(&str, &str); 53] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -202,6 +202,8 @@ pub const ACTIONS: [(&str, &str); 51] = [
         "刪除一組 AI 帳號(連登入一起刪)",
     ),
     (crate::account_relay::OP_ORDER, "改 AI 帳號的接力順序"),
+    (crate::account_relay::OP_LOGOUT, "登出一組 AI 帳號"),
+    (crate::account_relay::OP_USE, "改之後的席用的 AI 帳號"),
 ];
 
 /// An operation's name in the window; one the table does not have is shown as it is.
@@ -1001,6 +1003,10 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::account_relay::OP_REMOVE, Idle::Changes),
     // AUDIT #5
     (crate::account_relay::OP_ORDER, Idle::Unaudited),
+    // a folder already logged out is logged_out_already before the ask
+    (crate::account_relay::OP_LOGOUT, Idle::Checked),
+    // the account first already is in_use_already before the ask
+    (crate::account_relay::OP_USE, Idle::Checked),
     // every press is a new plan the gate made; a plan used once or past its time is refused
     // before the ask (site_op_plan_unknown)
     (crate::site_op_web::OP, Idle::Changes),
@@ -1120,6 +1126,10 @@ pub const WIRED: &[&str] = &[
     crate::account_relay::OP_ADD,
     crate::account_relay::OP_REMOVE,
     crate::account_relay::OP_ORDER,
+    // r9-3: one account logged out by its provider's own logout (afb95 B), counted
+    crate::account_relay::OP_LOGOUT,
+    // r9-3: the account next seats open with, the same level as the order (afb95 A), counted
+    crate::account_relay::OP_USE,
     // G3: a site opened / archived on an Ez2 host; the key signs the gate's plan bytes
     // ([`ask_signing`]), the window shows the plan's own action and domain
     crate::site_op_web::OP,
@@ -3600,6 +3610,8 @@ mod tests {
             crate::account_relay::OP_ADD,
             crate::account_relay::OP_REMOVE,
             crate::account_relay::OP_ORDER,
+            crate::account_relay::OP_LOGOUT,
+            crate::account_relay::OP_USE,
             crate::repo_push::OP,
             crate::pr_open::OP,
             crate::repos::OP_REGISTER,

@@ -38,6 +38,57 @@ pub const LABEL: &str = "acct_label";
 pub const OP_ADD: &str = "acct.add";
 pub const OP_REMOVE: &str = "acct.remove";
 pub const OP_ORDER: &str = "acct.order";
+/// One account logged out by its provider's own logout (afb95 OPINION-acct-use-and-logout B).
+pub const LOGOUT: &str = "acct_logout";
+pub const OP_LOGOUT: &str = "acct.logout";
+/// The account the next seats of a family open with (afb95 OPINION-acct-use-and-logout A): the
+/// same level as the order, its fingerprint counted.
+pub const USE: &str = "acct_use";
+pub const OP_USE: &str = "acct.use";
+/// One family's own logout (afb95 B, 5b560 12-09): its fixed args and the login file it ends.
+pub struct Logout {
+    pub family: &'static str,
+    pub args: &'static [&'static str],
+    /// The file in the account's folder that holds the login; logged out is it gone.
+    pub login_file: &'static str,
+}
+
+/// The families whose own logout aibd runs (VERIFY-b0-logout-hooks-18992-1209).
+pub const LOGOUTS: [Logout; 2] = [
+    Logout {
+        family: "codex",
+        args: &["logout"],
+        login_file: "auth.json",
+    },
+    Logout {
+        family: "claude",
+        args: &["auth", "logout"],
+        login_file: ".credentials.json",
+    },
+];
+
+pub fn logout_of(family_name: &str) -> Option<&'static Logout> {
+    LOGOUTS.iter().find(|l| l.family == family_name)
+}
+
+/// May a family's logout run on `os` (`std::env::consts::OS`) for that account? Only where it
+/// was measured in a fake home with a positive control (afb95 B0 / M3, 5b560 12-09):
+/// - claude: Windows, the first account (its home alone, andywin). The Mac keeps its login in
+///   the user's keychain, not under HOME; Linux and another account's CLAUDE_CONFIG_DIR are not
+///   measured: logout_unavailable.
+/// - codex: the Mac (logout and its control, VERIFY-b0-codex-control-18992-1209). Windows and
+///   Linux wait for their own measure (5b560 12-09 r2: only what was measured): logout_unavailable.
+pub fn logout_runs_on(family_name: &str, os: &str, first: bool) -> bool {
+    match (family_name, os, first) {
+        ("claude", "windows", true) => true,
+        ("claude", _, _) => false,
+        ("codex", "macos", _) => true,
+        ("codex", _, _) => false,
+        _ => false,
+    }
+}
+/// A codex `config.toml` is read for its login store up to this many bytes.
+pub const CONFIG_MAX: u64 = 1024 * 1024;
 /// A seat's own account order (IFACE-seat-account-order-08de5-1128 r1): the built-in page of
 /// this pairing only, no fingerprint (only accounts the owner already added are put in order).
 pub const SEAT_ORDER: &str = "seat_acct_order";
@@ -2315,6 +2366,379 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
     Json(json!({"done": true})).into_response()
 }
 
+// ---- one account logged out (afb95 OPINION-acct-use-and-logout-afb95-1209 B, path 甲) ----
+
+/// How many live seats run on account `id` of `family_name`: a seat with no account of its own
+/// runs on the first; a live seat whose record is not read counts (acct_busy errs on refusing).
+pub fn seats_on(
+    book: &Book,
+    live: &[(String, Option<String>)],
+    family_name: &str,
+    id: &str,
+) -> usize {
+    live.iter()
+        .filter(|(seat, provider)| match provider {
+            None => true,
+            Some(p) => {
+                p == family_name
+                    && book
+                        .seats
+                        .get(seat)
+                        .map_or(id == first_id(family_name), |x| x == id)
+            }
+        })
+        .count()
+}
+
+/// The live seats with their family, as their record says (none when not read).
+async fn live_with_family(st: &AppState) -> Vec<(String, Option<String>)> {
+    let live = live_seats(st);
+    let store = st.store.clone();
+    let metas = tokio::task::spawn_blocking(move || store.seat_metas())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    live.into_iter()
+        .map(|s| {
+            let p = metas
+                .iter()
+                .find(|m| m.seat_id == s)
+                .map(|m| m.provider.clone());
+            (s, p)
+        })
+        .collect()
+}
+
+/// Does a codex `config.toml` keep its login anywhere but its own file? Every line naming
+/// `cli_auth_credentials_store` must be that key alone (bare or quoted) set to `"file"`; any other
+/// line naming it (another value, a quoted or longer key, an inline table) says yes (5b560 12-09:
+/// a keyring store is refused, never run; afb95 L1).
+pub fn not_file_store(config: &str) -> bool {
+    const KEY: &str = "cli_auth_credentials_store";
+    config.lines().any(|l| {
+        let t = l.trim_start();
+        if t.starts_with('#') || !t.contains(KEY) {
+            return false;
+        }
+        let compact: String = t
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let file = ["", "\"", "'"].iter().any(|q| {
+            ["\"file\"", "'file'"]
+                .iter()
+                .any(|v| compact == format!("{q}{KEY}{q}={v}"))
+        });
+        !file
+    })
+}
+
+/// The account folder's login store, read: `Ok(true)` its own file, `Ok(false)` anything else,
+/// `Err` a config that is there and not read (a link, too big).
+fn file_store(dir: &Path) -> Result<bool, ()> {
+    let config = dir.join("config.toml");
+    if config
+        .symlink_metadata()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Ok(true);
+    }
+    let buf = crate::account_who::read_plain(&config, CONFIG_MAX).ok_or(())?;
+    let text = std::str::from_utf8(&buf).map_err(|_| ())?;
+    Ok(!not_file_store(text))
+}
+
+/// A folder as itself: a directory, not a link (afb95 B: HOME only from the book, never a link).
+pub fn plain_folder(p: &Path) -> bool {
+    p.symlink_metadata().is_ok_and(|m| m.file_type().is_dir())
+}
+
+/// The logout's whole environment (afb95 B: HOME / PATH / TERM / LANG only): HOME the
+/// account's, and the family's folder variable when the account has one (5b560 12-09: codex
+/// always; claude's first account runs with its home alone, as measured on andywin, so its
+/// `.claude.json` stays where it is); PATH and LANG aibd's own.
+pub fn logout_env(
+    f: &Family,
+    home: &Path,
+    dir: Option<&Path>,
+    path: Option<std::ffi::OsString>,
+    lang: Option<std::ffi::OsString>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
+        ("HOME".into(), home.as_os_str().to_owned()),
+        ("TERM".into(), "dumb".into()),
+        ("NO_BROWSER".into(), "1".into()),
+        ("LANG".into(), lang.unwrap_or_else(|| "en_US.UTF-8".into())),
+    ];
+    if let Some(d) = dir {
+        env.push((f.env.into(), d.as_os_str().to_owned()));
+    }
+    if let Some(p) = path {
+        env.push(("PATH".into(), p));
+    }
+    // Windows reads the home from USERPROFILE and needs SystemRoot to start a program at all
+    // (not_yet_windows_verified for codex)
+    if cfg!(windows) {
+        env.push(("USERPROFILE".into(), home.as_os_str().to_owned()));
+        if let Some(r) = std::env::var_os("SystemRoot") {
+            env.push(("SystemRoot".into(), r));
+        }
+    }
+    env
+}
+
+/// Is the account's login gone? Its login file not there, not even as a link (afb95 REVIEW-b0
+/// B5: a lock file left is no login).
+pub fn logged_out(lo: &Logout, dir: &Path) -> bool {
+    dir.join(lo.login_file)
+        .symlink_metadata()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// The provider's own logout, run in the account's folder with nothing of aibd's: fixed args,
+/// the clean environment, no input; its own process group, killed whole at the timer's limit
+/// (afb95 B2); what it prints is read only to be dropped, never answered (B5).
+fn run_logout(
+    prog: &Path,
+    lo: &Logout,
+    env: &[(std::ffi::OsString, std::ffi::OsString)],
+    dir: &Path,
+) -> Result<(), &'static str> {
+    let mut c = std::process::Command::new(prog);
+    c.args(lo.args)
+        .current_dir(dir)
+        .env_clear() // nothing of aibd's (afb95 B)
+        .envs(env.iter().map(|(k, v)| (k, v)));
+    // its own group: at the limit the whole group is killed, a node shell's program too (afb95 M1)
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
+    let (code, _dropped) = crate::gh_view::run_timed(c, &crate::timers::ACCOUNT_LOGOUT, None);
+    code.map(|_| ()).ok_or("logout_unconfirmed")
+}
+
+/// The logout's window words (afb95 B4 and r2 第 2 點): what is deleted on this machine, and for
+/// the first account that the terminal logs out too. Short enough that the longest name and
+/// family fit [`crate::owner_ok::RESOURCE_MAX`] whole: the window never cuts it (afb95 M4).
+pub fn logout_resource(provider: &str, label: &str, first: bool) -> String {
+    format!(
+        "登出 {provider}「{label}」:刪除本機登入(含 API key){}",
+        if first { ",終端機也會登出" } else { "" }
+    )
+}
+
+fn busy(n: usize) -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(
+            json!({"code": "refused", "reason": "acct_busy", "seats_using": n,
+            "request_id": crate::guard::request_id()}),
+        ),
+    )
+        .into_response()
+}
+
+/// `acct_logout {provider, id, ticket?}`: one account's login ended by its provider's own
+/// logout (path 甲 only, never by deleting its files), after the owner's fingerprint.
+pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
+    let Some((provider, id, ticket)) = asked_remove(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_logout");
+    };
+    if id != first_id(&provider) && !id_ok(&id) {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_logout");
+    }
+    let (Some(f), Some(lo)) = (family(&provider), logout_of(&provider)) else {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    };
+    let first = id == first_id(f.name);
+    if !logout_runs_on(lo.family, std::env::consts::OS, first) {
+        return refuse(StatusCode::CONFLICT, "logout_unavailable");
+    }
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let book = read_book(&home);
+    if !first && book.account(&id).filter(|a| a.family == f.name).is_none() {
+        return refuse(StatusCode::NOT_FOUND, "no_account");
+    }
+    // the folder and the HOME it runs with: the first account's are the user's own, every
+    // other is the folder aibd made for it
+    let place = if first {
+        first_folder_now(f).zip(crate::workspace::seat_login_home())
+    } else {
+        folder_of(&home, &id).map(|d| (d.clone(), d))
+    };
+    let Some((dir, run_home)) = place else {
+        return refuse(StatusCode::NOT_FOUND, "no_account");
+    };
+    if !plain_folder(&dir) || !plain_folder(&run_home) {
+        return refuse(StatusCode::CONFLICT, "folder_not_plain");
+    }
+    let n = seats_on(&book, &live_with_family(&st).await, f.name, &id);
+    if n > 0 {
+        return busy(n);
+    }
+    let d2 = dir.clone();
+    // codex may keep its login in the system store (5b560 12-09); claude's is its file off a Mac
+    let (gone, store) = tokio::task::spawn_blocking(move || {
+        let store = match lo.family {
+            "codex" => file_store(&d2),
+            "claude" => Ok(true),
+            _ => Err(()),
+        };
+        (logged_out(lo, &d2), store)
+    })
+    .await
+    .unwrap_or((false, Err(())));
+    if gone {
+        return crate::repos::nothing_to_do("logged_out_already");
+    }
+    match store {
+        Ok(true) => {}
+        Ok(false) => return refuse(StatusCode::CONFLICT, "not_file_store"),
+        Err(()) => return refuse(StatusCode::CONFLICT, "config_unread"),
+    }
+    let label = book.label(&id);
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_LOGOUT,
+        resource: logout_resource(&provider, &label, first),
+        params: serde_json::to_vec(&json!({"provider": provider, "id": id})).unwrap_or_default(),
+        by,
+    };
+    let Some(ticket) = ticket else {
+        let mut shown = vec![
+            json!({"k": "家", "v": provider}),
+            json!({"k": "名稱", "v": label}),
+            json!({"k": "", "v": "這一組在這台存的登入(含 API key)會刪掉,之後要用得重新登入"}),
+        ];
+        if first {
+            shown.push(json!({"k": "", "v": format!("這台終端機裡的 {provider} 也會一起登出")}));
+        }
+        return asked_with_ticket(&ask, Value::Array(shown)).0;
+    };
+    if !crate::owner_ok::approved_for(&ticket, &ask) {
+        return crate::repos::not_approved();
+    }
+    // checked again right before: a seat may have opened with it meanwhile (A5)
+    let n = seats_on(&read_book(&home), &live_with_family(&st).await, f.name, &id);
+    if n > 0 {
+        return busy(n);
+    }
+    let Some(prog) = crate::provider_login::program_of(&st, f.name) else {
+        return refuse(StatusCode::NOT_FOUND, "provider_not_listed");
+    };
+    // claude's first account runs with its home alone unless aibd's own environment names its
+    // folder: then claude reads ~/.claude and ~/.claude.json, as measured on andywin
+    let folder_var = match (lo.family, first) {
+        ("claude", true) if std::env::var_os(f.env).is_none() => None,
+        _ => Some(dir.as_path()),
+    };
+    let env = logout_env(
+        f,
+        &run_home,
+        folder_var,
+        std::env::var_os("PATH"),
+        std::env::var_os("LANG"),
+    );
+    let d2 = dir.clone();
+    let ran = tokio::task::spawn_blocking(move || {
+        run_logout(&prog, lo, &env, &d2).map(|()| logged_out(lo, &d2))
+    })
+    .await
+    .unwrap_or(Err("logout_unconfirmed"));
+    crate::account_who::forget();
+    match ran {
+        Ok(true) => {}
+        Ok(false) => return refuse(StatusCode::BAD_GATEWAY, "logout_unconfirmed"),
+        Err(why) => return refuse(StatusCode::BAD_GATEWAY, why),
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.logged_out",
+        json!({"provider": provider, "first": first}),
+    )
+    .await;
+    Json(json!({"done": true})).into_response()
+}
+
+// ---- the account next seats open with (afb95 OPINION-acct-use-and-logout-afb95-1209 A) ----
+
+/// `order` with `id` first and the rest as they were.
+pub fn moved_first(order: &[String], id: &str) -> Vec<String> {
+    std::iter::once(id.to_owned())
+        .chain(order.iter().filter(|x| *x != id).cloned())
+        .collect()
+}
+
+/// `acct_use {provider, id, ticket?}`: the family's next seats open with account `id`, put first
+/// in its order; one at its limit is still passed over as every relay does (afb95 A). Only an id
+/// of that family in the book; the ticket is for that family and that id.
+pub async fn use_act(st: AppState, body: Value, by: String) -> Response {
+    let Some((provider, id, ticket)) = asked_remove(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_use");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    if family(&provider).is_none() {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    let book = read_book(&home);
+    let order = book.ordered(&provider);
+    if !order.contains(&id) {
+        return refuse(StatusCode::NOT_FOUND, "no_account");
+    }
+    if order.first() == Some(&id) {
+        return crate::repos::nothing_to_do("in_use_already");
+    }
+    let label = book.label(&id);
+    // the ticket binds the family and the id (afb95 A)
+    let bound = json!({"provider": provider, "id": id});
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_USE,
+        resource: format!("之後的席改用 {provider} 的「{label}」"),
+        params: serde_json::to_vec(&bound).unwrap_or_default(),
+        by,
+    };
+    let Some(ticket) = ticket else {
+        let shown = json!([{"k": "家", "v": provider}, {"k": "改用", "v": label},
+            {"k": "", "v": "已經開著的席不換;這一組到上限時照接力順序換下一組"}]);
+        return asked_with_ticket(&ask, shown).0;
+    };
+    if !crate::owner_ok::approved_for(&ticket, &ask) {
+        return crate::repos::not_approved();
+    }
+    let done = with_book(&home, |b| {
+        let now = b.ordered(&provider);
+        if !now.contains(&id) {
+            return false;
+        }
+        b.order.insert(provider.clone(), moved_first(&now, &id));
+        true
+    });
+    match done {
+        Ok(true) => {}
+        Ok(false) => return refuse(StatusCode::CONFLICT, "order_changed"),
+        Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.used",
+        json!({"provider": provider}),
+    )
+    .await;
+    Json(json!({"done": true})).into_response()
+}
+
 /// `acct_order`'s body.
 pub fn asked_order(body: &Value) -> Option<(String, Vec<String>, Option<String>)> {
     let o = body.as_object()?;
@@ -3778,5 +4202,308 @@ mod tests {
             "reason: conversation_sets_seat_order"
         );
         assert!(crate::seat_input::PAGE_ACTS.contains(&SEAT_ORDER));
+    }
+
+    /// LO1 (afb95 B: acct_busy): a seat on the account counts; the first account is every seat
+    /// of the family with no account of its own; another family's seat does not; a seat whose
+    /// record is not read counts.
+    #[test]
+    fn a_logout_counts_the_seats_on_that_account() {
+        let mut b = Book::default();
+        b.seats.insert("s1".into(), "codex:a".into());
+        let live = |v: &[(&str, Option<&str>)]| -> Vec<(String, Option<String>)> {
+            v.iter()
+                .map(|(s, p)| ((*s).to_owned(), p.map(str::to_owned)))
+                .collect()
+        };
+        let l = live(&[
+            ("s1", Some("codex")),
+            ("s2", Some("codex")),
+            ("s3", Some("claude")),
+        ]);
+        assert_eq!(
+            seats_on(&b, &l, "codex", "codex:a"),
+            1,
+            "reason: seat_on_account_missed"
+        );
+        assert_eq!(
+            seats_on(&b, &l, "codex", "codex:first"),
+            1,
+            "reason: first_account_seats_wrong"
+        );
+        assert_eq!(
+            seats_on(&b, &l, "codex", "codex:b"),
+            0,
+            "reason: other_account_busy"
+        );
+        let l = live(&[("s3", Some("claude"))]);
+        assert_eq!(
+            seats_on(&b, &l, "codex", "codex:first"),
+            0,
+            "reason: other_family_counted"
+        );
+        let l = live(&[("s4", None)]);
+        assert_eq!(
+            seats_on(&b, &l, "codex", "codex:b"),
+            1,
+            "reason: unread_seat_not_counted"
+        );
+    }
+
+    /// LO2 (5b560 12-09): a keyring (or any not-file) store is refused; `file`, no line, and a
+    /// comment are not.
+    #[test]
+    fn a_logout_runs_only_where_the_login_is_its_own_file() {
+        for yes in [
+            "",
+            "model = \"o3\"\n",
+            "cli_auth_credentials_store = \"file\"\n",
+            "cli_auth_credentials_store='file' # kept here\n",
+            "\"cli_auth_credentials_store\" = \"file\"\n",
+            "# cli_auth_credentials_store = \"keyring\"\n",
+        ] {
+            assert!(!not_file_store(yes), "reason: file_store_refused {yes:?}");
+        }
+        for no in [
+            "cli_auth_credentials_store = \"keyring\"\n",
+            "  cli_auth_credentials_store=\"auto\"\n",
+            "cli_auth_credentials_store\n",
+            "[profiles.x]\ncli_auth_credentials_store = \"keyring\"\n",
+            "\"cli_auth_credentials_store\" = \"keyring\"\n",
+            "cli_auth_credentials_store_v2 = \"file\"\n",
+            "auth = { cli_auth_credentials_store = \"keyring\" }\n",
+        ] {
+            assert!(not_file_store(no), "reason: keyring_store_run {no:?}");
+        }
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(file_store(d.path()), Ok(true), "reason: no_config_refused");
+        std::fs::write(
+            d.path().join("config.toml"),
+            "cli_auth_credentials_store = \"keyring\"\n",
+        )
+        .unwrap();
+        assert_eq!(file_store(d.path()), Ok(false), "reason: keyring_store_run");
+    }
+
+    /// LO3 (afb95 B): HOME, the family's folder, TERM, LANG, PATH and nothing else (Windows adds
+    /// its two); the args fixed.
+    #[test]
+    fn a_logout_gets_only_the_account_s_home_and_folder() {
+        let f = family("codex").unwrap();
+        let env = logout_env(
+            f,
+            Path::new("/h"),
+            Some(Path::new("/h/.codex")),
+            Some("/usr/bin".into()),
+            None,
+        );
+        let get = |k: &str| {
+            env.iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.to_string_lossy().into_owned())
+        };
+        assert_eq!(
+            get("HOME").as_deref(),
+            Some("/h"),
+            "reason: home_not_account"
+        );
+        assert_eq!(
+            get("CODEX_HOME").as_deref(),
+            Some("/h/.codex"),
+            "reason: folder_not_account"
+        );
+        assert_eq!(get("LANG").as_deref(), Some("en_US.UTF-8"), "reason: lang");
+        let mut names: Vec<String> = env
+            .iter()
+            .map(|(k, _)| k.to_string_lossy().into_owned())
+            .filter(|k| !(cfg!(windows) && matches!(k.as_str(), "USERPROFILE" | "SystemRoot")))
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["CODEX_HOME", "HOME", "LANG", "NO_BROWSER", "PATH", "TERM"],
+            "reason: env_not_clean"
+        );
+        assert_eq!(
+            logout_of("codex").map(|l| l.args),
+            Some(&["logout"][..]),
+            "reason: args_not_fixed"
+        );
+        assert_eq!(
+            logout_of("claude").map(|l| l.args),
+            Some(&["auth", "logout"][..]),
+            "reason: args_not_fixed"
+        );
+        assert!(logout_of("agy").is_none(), "reason: family_not_measured");
+        // claude's first account: its home alone
+        let claude = family("claude").unwrap();
+        let env = logout_env(claude, Path::new("/h"), None, None, None);
+        assert!(
+            !env.iter().any(|(k, _)| k == "CLAUDE_CONFIG_DIR"),
+            "reason: claude_first_moved"
+        );
+        // 5b560 12-09 / afb95 M3: claude only where measured, Windows' first account
+        assert!(
+            logout_runs_on("claude", "windows", true),
+            "reason: claude_off_windows"
+        );
+        for (os, first) in [
+            ("macos", true),
+            ("linux", true),
+            ("windows", false),
+            ("macos", false),
+        ] {
+            assert!(
+                !logout_runs_on("claude", os, first),
+                "reason: claude_run_unmeasured {os} {first}"
+            );
+        }
+        // 5b560 12-09 r2: codex only on the Mac, where it was measured
+        assert!(
+            logout_runs_on("codex", "macos", false),
+            "reason: codex_off_macos"
+        );
+        for os in ["windows", "linux"] {
+            assert!(
+                !logout_runs_on("codex", os, true),
+                "reason: codex_run_unmeasured {os}"
+            );
+        }
+        assert!(
+            !logout_runs_on("agy", "linux", true),
+            "reason: family_not_measured"
+        );
+    }
+
+    /// LO4: logged out is the login file gone; a file still there, or a link in its place, is not.
+    #[test]
+    fn logged_out_is_the_login_file_gone() {
+        let lo = logout_of("codex").unwrap();
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("auth.json.lock"), "").unwrap();
+        assert!(logged_out(lo, d.path()), "reason: gone_not_seen");
+        std::fs::write(d.path().join("auth.json"), "{\"OPENAI_API_KEY\":\"x\"}").unwrap();
+        assert!(!logged_out(lo, d.path()), "reason: key_file_seen_as_gone");
+        let claude = logout_of("claude").unwrap();
+        assert!(logged_out(claude, d.path()), "reason: claude_file_wrong");
+        std::fs::write(d.path().join(".credentials.json"), "{}").unwrap();
+        assert!(!logged_out(claude, d.path()), "reason: claude_file_wrong");
+        assert!(plain_folder(d.path()), "reason: folder_not_plain");
+        #[cfg(unix)]
+        {
+            let l = d.path().join("link");
+            std::os::unix::fs::symlink(d.path(), &l).unwrap();
+            assert!(!plain_folder(&l), "reason: link_taken_as_folder");
+            std::fs::remove_file(d.path().join("auth.json")).unwrap();
+            std::os::unix::fs::symlink("/nonexistent-18992", d.path().join("auth.json")).unwrap();
+            assert!(!logged_out(lo, d.path()), "reason: link_seen_as_gone");
+        }
+    }
+
+    /// LO5: the logout runs as `<prog> logout` in the account's folder with only the env given,
+    /// nothing on its input; what it prints is not read.
+    #[cfg(unix)]
+    #[test]
+    fn the_logout_runs_fixed_in_the_folder_with_the_clean_env() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let prog = d.path().join("fake-codex");
+        std::fs::write(
+            &prog,
+            "#!/bin/sh\n{ echo \"args=$*\"; echo \"pwd=$(pwd -P)\"; echo \"group=$(ps -o pgid= -p $$ | tr -d ' ') pid=$$\"; env | sort; } > \"$CODEX_HOME/ran\"\nrm -f \"$CODEX_HOME/auth.json\"\necho TOKEN-OUT\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dir = d.path().join("acct");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("auth.json"), "{}").unwrap();
+        let f = family("codex").unwrap();
+        let env = logout_env(f, &dir, Some(&dir), Some("/usr/bin:/bin".into()), None);
+        let lo = logout_of("codex").unwrap();
+        assert_eq!(run_logout(&prog, lo, &env, &dir), Ok(()), "reason: not_run");
+        let ran = std::fs::read_to_string(dir.join("ran")).unwrap();
+        assert!(
+            ran.contains("args=logout\n"),
+            "reason: args_not_fixed {ran}"
+        );
+        let real = dir.canonicalize().unwrap();
+        assert!(
+            ran.contains(&format!("pwd={}\n", real.display())),
+            "reason: not_in_folder {ran}"
+        );
+        // its own group (afb95 M1): the group's number is its own pid
+        let group = ran
+            .lines()
+            .find_map(|l| l.strip_prefix("group="))
+            .unwrap_or_default();
+        let (g, p) = group.split_once(" pid=").unwrap_or_default();
+        assert!(!g.is_empty() && g == p, "reason: not_own_group {ran}");
+        // cargo hands its CARGO_* to every test: none of them gets through
+        assert!(!ran.contains("CARGO_"), "reason: env_leaked {ran}");
+        assert!(logged_out(lo, &dir), "reason: gone_not_seen");
+    }
+
+    /// LO6: a conversation cannot ask for a logout; the page can.
+    #[test]
+    fn a_conversation_cannot_ask_for_a_logout() {
+        assert!(!crate::assistant::REQUEST_ACTS.contains(&LOGOUT));
+        assert!(crate::seat_input::PAGE_ACTS.contains(&LOGOUT));
+        assert!(
+            !crate::owner_ok::UNCOUNTED.contains(&OP_LOGOUT),
+            "reason: logout_uncounted"
+        );
+        assert!(
+            crate::owner_ok::WIRED.contains(&OP_LOGOUT),
+            "reason: logout_not_wired"
+        );
+    }
+
+    /// AU1 (afb95 A): the account chosen goes first, the rest keep their order.
+    #[test]
+    fn the_account_used_goes_first_and_the_rest_keep_their_order() {
+        let o: Vec<String> = ["codex:first", "codex:a1", "codex:b2"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        assert_eq!(
+            moved_first(&o, "codex:b2"),
+            ["codex:b2", "codex:first", "codex:a1"],
+            "reason: order_not_kept"
+        );
+        assert_eq!(moved_first(&o, "codex:first"), o, "reason: first_moved");
+        assert!(!crate::assistant::REQUEST_ACTS.contains(&USE));
+        assert!(crate::seat_input::PAGE_ACTS.contains(&USE));
+        assert!(
+            !crate::owner_ok::UNCOUNTED.contains(&OP_USE),
+            "reason: use_uncounted"
+        );
+        assert!(
+            crate::owner_ok::WIRED.contains(&OP_USE),
+            "reason: use_not_wired"
+        );
+    }
+
+    /// LO7 (afb95 M4): the longest name, either family, first or not: the window words are whole.
+    #[test]
+    fn the_logout_window_words_are_never_cut() {
+        let long: String = "長".repeat(LABEL_MAX);
+        for p in ["codex", "claude"] {
+            for first in [true, false] {
+                let r = logout_resource(p, &long, first);
+                assert_eq!(
+                    crate::owner_ok::clean_resource(&r),
+                    r,
+                    "reason: window_words_cut {p} {first}"
+                );
+            }
+        }
+        assert!(
+            logout_resource("claude", "x", true).contains("終端機也會登出"),
+            "reason: first_not_said"
+        );
+        assert!(
+            logout_resource("codex", "x", false).contains("API key"),
+            "reason: key_not_said"
+        );
     }
 }

@@ -82,7 +82,7 @@ fn who(email: Option<&str>, plan: Option<&str>, tier: Option<&str>, at: &str) ->
 /// A plain file (not a link), opened without following one (a link fails to open, or opens as
 /// itself and is then not a plain file) and judged on that same handle, at most `max` bytes; its
 /// bytes in a buffer zeroed when dropped.
-fn read_plain(p: &Path, max: u64) -> Option<zeroize::Zeroizing<Vec<u8>>> {
+pub(crate) fn read_plain(p: &Path, max: u64) -> Option<zeroize::Zeroizing<Vec<u8>>> {
     let mut f = crate::send_back::open_nofollow(p).ok()?;
     let meta = f.metadata().ok()?;
     if !meta.file_type().is_file() || meta.len() > max {
@@ -218,6 +218,11 @@ pub fn answer(claude_json: &Path, auth_json: &Path, at: &str) -> Value {
 
 /// The last answer and when it was made (C7: memory only).
 static CACHE: Mutex<Option<(Instant, Value)>> = Mutex::new(None);
+
+/// The cached answer dropped: a login changed by aibd itself (acct_logout) is read again.
+pub fn forget() {
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
 
 /// A cached answer while younger than [`CACHE_SECS`].
 pub fn fresh(cached: Option<&(Instant, Value)>, now: Instant) -> Option<Value> {

@@ -433,6 +433,15 @@ pub static ACCOUNT_KEY_LOGIN: Timer = Timer::operation(
     "only while acct_add logs an API key in (codex login --with-api-key, key on stdin): re-check the child until it exits, kill it at 60 s and delete the new account folder (6770f account-relay N2)",
 );
 
+/// r9-3 per-account logout (afb95 OPINION-acct-use-and-logout B): the provider's own logout that
+/// hangs is killed.
+pub static ACCOUNT_LOGOUT: Timer = Timer::operation(
+    "account.logout",
+    ms(200),
+    secs(31),
+    "only while acct_logout runs the provider's own logout in one account's folder (codex logout, fixed args, a clean environment): re-check the child until it exits, kill its group at 31 s and answer logout_unconfirmed (afb95 OPINION-acct-use-and-logout B)",
+);
+
 /// N-webonly 第 4 件 (7ebca 11-20): a receipt ends without a page open.
 pub static RECEIPT_POLL: Timer = Timer::resident(
     "receipt.poll",
@@ -557,6 +566,7 @@ pub static ALL: &[&Timer] = &[
     &SEAT_INPUT_WRITE_WAIT,
     &HOSTS_PROBE_WAIT,
     &ACCOUNT_KEY_LOGIN,
+    &ACCOUNT_LOGOUT,
     &GH_VIEW_WAIT,
     &HOST_EXEC_WAIT,
     &REPO_PUSH_WAIT,
