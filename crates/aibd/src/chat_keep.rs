@@ -143,7 +143,11 @@ fn load(dir: &Path) -> Result<Doc, Refused> {
 /// A file that is not this format: one line in aibd.log (where it broke, never what it holds),
 /// and the refusal.
 fn not_format(e: &serde_json::Error, unreadable: Refused) -> Refused {
-    tracing::warn!(file = FILE, line = e.line(), "chat-keep not this format: left as it is");
+    tracing::warn!(
+        file = FILE,
+        line = e.line(),
+        "chat-keep not this format: left as it is"
+    );
     unreadable
 }
 
