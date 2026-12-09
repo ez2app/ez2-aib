@@ -37,7 +37,7 @@ is given Screen Recording, for 📸). If a download fails or a checksum does not
 installed and nothing is run. To type plain `aibd`, add `~/.local/bin` to your PATH; the full path `~/.local/bin/aibd` works too.
 
 Downloaded with a browser instead of `curl`? macOS marks the file; after the checksum says OK, remove the mark
-with `xattr -d com.apple.quarantine ~/.local/bin/aibd`.
+with `xattr -d com.apple.quarantine ~/.local/bin/aibd ~/.local/bin/aib-capture` (both programs).
 
 ## Windows (PowerShell)
 
