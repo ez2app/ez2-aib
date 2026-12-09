@@ -61,6 +61,10 @@ pub trait ArchiveHost {
     /// The edge configuration replaced, validated and reloaded; put back when it does not
     /// validate.
     fn write_entry(&mut self, text: &str) -> Result<(), String>;
+    /// The site's ssh keys taken away under the lock this holds ([`crate::sshkeycmd::drop_site`],
+    /// P2a-0 r3 §H): the roster, the jump file emptied, the hop off, its sessions cut, the
+    /// jump account removed.
+    fn drop_ssh(&mut self, site: &str) -> Result<(), crate::sshkeycmd::DropBad>;
 }
 
 /// `YYYY-MM-DD` of unix seconds (UTC).
@@ -164,6 +168,15 @@ fn archive_locked(host: &mut dyn ArchiveHost, tenant: &str, row: &Ct, op: &str, 
         "retain_until": retain_until,
         "before": { "ct_status": status, "caddy_block": block },
     });
+    // 1b. the site's ssh keys, before anything else changes (P2a-0 r1 §4, r3 §H): a stop
+    // here leaves the site as it was (rolled back) or its keys for a person (stuck)
+    if let Err(bad) = host.drop_ssh(&row.site) {
+        eprintln!("archive {}: ssh keys: {}", row.site, bad.word());
+        return match bad {
+            crate::sshkeycmd::DropBad::RolledBack(_) => Done::Failed("unavailable"),
+            crate::sshkeycmd::DropBad::Stuck(_) => Done::NeedsRecovery("archive_unverified"),
+        };
+    }
     // 2. the record before anything changes
     if host.write_archive_record(&row.code, &record).is_err() {
         return Done::Failed("unavailable");
@@ -286,6 +299,17 @@ impl ArchiveHost for HostArchive {
             return Err(format!("{}/{code}: not as written", dir.display()));
         }
         Ok(())
+    }
+
+    fn drop_ssh(&mut self, site: &str) -> Result<(), crate::sshkeycmd::DropBad> {
+        use crate::sshkeycmd::DropBad;
+        let (paths, op) = self
+            .held
+            .as_ref()
+            .ok_or(DropBad::RolledBack("not_locked"))?;
+        let held = crate::opstore::held_by(paths, op, std::process::id())
+            .map_err(|_| DropBad::RolledBack("not_locked"))?;
+        crate::sshkeycmd::drop_site(&held, site)
     }
 
     fn unlock(&mut self) {
@@ -414,6 +438,14 @@ mod tests {
             self.status = "stopped".into();
             Ok("shutdown")
         }
+        fn drop_ssh(&mut self, site: &str) -> Result<(), crate::sshkeycmd::DropBad> {
+            self.calls.push(format!("drop_ssh {site}"));
+            match self.fail {
+                "drop" => Err(crate::sshkeycmd::DropBad::RolledBack("hop_failed")),
+                "drop_stuck" => Err(crate::sshkeycmd::DropBad::Stuck("disconnect_failed")),
+                _ => Ok(()),
+            }
+        }
         fn page_ready(&mut self) -> Result<(), String> {
             self.calls.push("page".into());
             if self.fail == "page" {
@@ -474,6 +506,37 @@ mod tests {
     const NOW: u64 = 1_796_130_000;
 
     #[test]
+    fn archive_takes_the_site_s_ssh_keys_first_and_a_stop_there_changes_nothing() {
+        let mut h = fake("t-zz9zz9");
+        h.fail = "drop";
+        assert_eq!(
+            archive(&mut h, "t-zz9zz9", &row(), "op1", NOW),
+            Done::Failed("unavailable"),
+            "reason: archive_drop_rolled_back"
+        );
+        assert_eq!(
+            h.calls,
+            vec![
+                "lock",
+                "record s-aaaaaa",
+                "page",
+                "drop_ssh s-aaaaaa",
+                "unlock"
+            ],
+            "reason: archive_drop_before_anything"
+        );
+        assert!(h.archived.is_none(), "reason: archive_drop_no_record");
+        let mut h = fake("t-zz9zz9");
+        h.fail = "drop_stuck";
+        assert_eq!(
+            archive(&mut h, "t-zz9zz9", &row(), "op1", NOW),
+            Done::NeedsRecovery("archive_unverified"),
+            "reason: archive_drop_stuck"
+        );
+        assert!(!h.calls.iter().any(|c| c.starts_with("stop")));
+    }
+
+    #[test]
     fn archive_takes_the_site_off_the_edge_stops_it_and_keeps_it() {
         // the fixture record must be a whole record, or every other test passes for nothing
         assert!(
@@ -498,6 +561,7 @@ mod tests {
                 "lock",
                 "record s-aaaaaa",
                 "page",
+                "drop_ssh s-aaaaaa",
                 "archive_record \"archiving\"",
                 "write_entry",
                 "stop 115",

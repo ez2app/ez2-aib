@@ -454,6 +454,13 @@ pub trait RemoveHost {
     fn give_back(&mut self, plugin: &'static str) -> (bool, VendorAnswer);
     fn stop(&mut self) -> Result<(), String>;
     fn destroy(&mut self) -> Result<(), String>;
+    /// The site's ssh keys taken away while its container is still there
+    /// ([`crate::sshkeycmd::drop_site`], P2a-0 r1 §4, r3 §H): done first in the destroy step.
+    fn drop_ssh(
+        &mut self,
+        held: &opstore::Held,
+        code: &str,
+    ) -> Result<(), crate::sshkeycmd::DropBad>;
     /// The host's backup schedules as text ([`schedule_text`] of [`BACKUP_SCHEDULES`]):
     /// destroying must not change them. `None`: one could not be read.
     fn backup_schedule(&mut self) -> Option<String>;
@@ -802,6 +809,7 @@ impl Carried {
 #[allow(clippy::too_many_arguments)]
 fn do_step(
     host: &mut impl RemoveHost,
+    held: &opstore::Held,
     spec: &SiteSpec,
     step: RemoveStep,
     seen: &Seen,
@@ -840,6 +848,13 @@ fn do_step(
         }
         RemoveStep::Stop => host.stop(),
         RemoveStep::Destroy => {
+            host.drop_ssh(held, &spec.code).map_err(|b| {
+                format!(
+                    "the site's ssh keys: {} (exit {}); nothing destroyed",
+                    b.word(),
+                    b.exit_code()
+                )
+            })?;
             let before = host
                 .backup_schedule()
                 .ok_or("the backup schedule could not be read: nothing destroyed")?;
@@ -1089,6 +1104,7 @@ pub fn removed_doc(
 /// where the DNS key is (the answer then says so, with the names).
 pub fn carry_out(
     host: &mut impl RemoveHost,
+    held: &opstore::Held,
     spec: &SiteSpec,
     left: bool,
     dns_ledger: Option<&str>,
@@ -1140,6 +1156,7 @@ pub fn carry_out(
                 crate::opstop::step(step.as_str());
                 do_step(
                     host,
+                    held,
                     spec,
                     step,
                     &seen,
@@ -1233,10 +1250,13 @@ pub fn apply(
                 .map_err(|e| format!("before starting: {e}; nothing was changed"))?;
             Ok(Some((doc, base)))
         },
-        |_op, base: Vec<(String, Option<u16>)>| {
+        |op, base: Vec<(String, Option<u16>)>| {
+            // the lock run_op took for this operation, as drop_site needs it
+            let held = opstore::held_by(&place.lock, op, std::process::id())?;
             let mut h = host.borrow_mut();
             carry_out(
                 &mut **h,
+                &held,
                 spec,
                 g.left,
                 g.dns_ledger.as_deref(),
@@ -1294,6 +1314,13 @@ fn keep_copy(path: &str, label: &str, stamp: &str) -> Result<(), String> {
 }
 
 impl RemoveHost for HostRemover {
+    fn drop_ssh(
+        &mut self,
+        held: &opstore::Held,
+        code: &str,
+    ) -> Result<(), crate::sshkeycmd::DropBad> {
+        crate::sshkeycmd::drop_site(held, code)
+    }
     fn see(&mut self) -> Seen {
         see(&self.spec, &self.records)
     }
@@ -2162,6 +2189,9 @@ mod tests {
         calls: Vec<String>,
         /// The step the progress file named at each write (E11).
         steps: Vec<String>,
+        /// Every site whose ssh keys were taken away, and what that answers.
+        dropped: Vec<String>,
+        drop_fail: Option<crate::sshkeycmd::DropBad>,
     }
 
     fn fake() -> FakeHost {
@@ -2192,6 +2222,8 @@ mod tests {
             kept: None,
             calls: Vec::new(),
             steps: Vec::new(),
+            dropped: Vec::new(),
+            drop_fail: None,
         }
     }
 
@@ -2218,6 +2250,14 @@ mod tests {
     }
 
     impl RemoveHost for FakeHost {
+        fn drop_ssh(
+            &mut self,
+            _held: &opstore::Held,
+            code: &str,
+        ) -> Result<(), crate::sshkeycmd::DropBad> {
+            self.dropped.push(code.to_owned());
+            self.drop_fail.clone().map_or(Ok(()), Err)
+        }
         fn see(&mut self) -> Seen {
             Seen {
                 entry_config: Some(self.entry.clone()),
@@ -2596,6 +2636,43 @@ mod tests {
             .unwrap();
             assert_eq!(h.moved.clone().unwrap()["roster"], kept);
         }
+    }
+
+    #[test]
+    fn the_ssh_keys_go_in_the_destroy_step_and_a_stop_there_destroys_nothing() {
+        let pl = place("ssh-ok");
+        let mut h = fake();
+        let plan = sealed(&pl, &mut h, true);
+        apply(
+            &pl,
+            &plan,
+            &spec(),
+            "www.example.com",
+            &mut h,
+            "20261111T120000Z",
+        )
+        .unwrap();
+        assert_eq!(h.dropped, ["site9"], "once, for this site");
+        let pl = place("ssh-stuck");
+        let mut h = fake();
+        h.drop_fail = Some(crate::sshkeycmd::DropBad::Stuck("disconnect_failed"));
+        let plan = sealed(&pl, &mut h, true);
+        let e = apply(
+            &pl,
+            &plan,
+            &spec(),
+            "www.example.com",
+            &mut h,
+            "20261111T120000Z",
+        )
+        .unwrap_err();
+        assert!(
+            e.contains("stuck:disconnect_failed (exit 7); nothing destroyed"),
+            "{e}"
+        );
+        assert!(h.listed && h.disk, "the container is still there");
+        assert!(!writes(&h).iter().any(|c| c == "destroy"));
+        assert_eq!(writes(&h).last().map(String::as_str), Some("stop"));
     }
 
     #[test]

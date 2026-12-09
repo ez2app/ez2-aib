@@ -178,6 +178,9 @@ mod sshkeywrite;
 // P2a-2 / P2b: the real host behind SshHost; the `site ssh-key` command line calls it next
 #[cfg(unix)]
 mod sshkeyhost;
+// P2b-2: `site ssh-key sweep`
+#[cfg(unix)]
+mod sshkeysweep;
 #[cfg(unix)]
 mod update;
 #[cfg(unix)]
