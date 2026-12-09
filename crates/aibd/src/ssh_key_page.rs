@@ -39,8 +39,18 @@ pub const DAYS_MAX: u64 = aib_cloud::customer::SSH_KEY_DAYS_MAX as u64;
 /// The longest pasted text read at all: a public key line with a comment is far shorter.
 const PASTE_MAX: usize = 16 * 1024;
 
-/// How much of the host's answer is read.
+/// The longest answer of the host read at all.
 const ANSWER_MAX: usize = 256 * 1024;
+
+/// The host's answer as JSON, or `null` when it is longer than [`ANSWER_MAX`] or not JSON: an
+/// answer past the cap is refused whole, never read cut (a cut answer padded with spaces would
+/// still parse; 18992 REVIEW-pr1014 N4).
+pub fn answer_of(out: &[u8]) -> Value {
+    if out.len() > ANSWER_MAX {
+        return Value::Null;
+    }
+    serde_json::from_slice(out).unwrap_or(Value::Null)
+}
 
 /// What a private key looks like in any of the usual files.
 const PRIVATE_MARKS: [&str; 5] = [
@@ -422,8 +432,7 @@ pub async fn act(st: &crate::api::AppState, body: Value, by: String) -> axum::re
     if ran.rc != Some(0) {
         return refused(&host_word(ran.rc, &ran.err));
     }
-    let out = &ran.out[..ran.out.len().min(ANSWER_MAX)];
-    let answer: Value = serde_json::from_slice(out).unwrap_or(Value::Null);
+    let answer = answer_of(&ran.out);
     match &ask {
         Ask::List { site, .. } => {
             match list_view(&answer, site, &role, &crate::install::rfc3339(now)) {
@@ -653,6 +662,18 @@ mod tests {
         let bad =
             serde_json::to_vec(&json!({"site": "s-7jaygm", "fingerprint": "SHA256:x"})).unwrap();
         assert_eq!(crate::owner_ok::plain_words(OP_REMOVE, &bad), None);
+    }
+
+    /// The host's answer is read whole up to the cap; past it, nothing is read.
+    #[test]
+    fn an_answer_past_the_cap_is_not_read() {
+        assert_eq!(answer_of(br#"{"done":true}"#), json!({"done": true}));
+        assert_eq!(answer_of(b"not json"), Value::Null);
+        let mut long = br#"{"done":true}"#.to_vec();
+        long.resize(ANSWER_MAX + 1, b' ');
+        assert_eq!(answer_of(&long), Value::Null, "reason: an_answer_past_the_cap_read");
+        long.truncate(ANSWER_MAX);
+        assert_eq!(answer_of(&long), json!({"done": true}));
     }
 
     /// No ticket raises the window, a ticket not approved for this removal is refused, and only

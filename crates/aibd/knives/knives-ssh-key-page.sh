@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SKP1–SKP11 (12-10): a site's SSH keys on the site card (customer SSH P4 API r2). A pasted private key is refused
+# SKP1–SKP12 (12-10): a site's SSH keys on the site card (customer SSH P4 API r2). A pasted private key is refused
 # before anything; a request's key is read again and must be the fingerprint the page showed; a body takes no
 # field of another (member, tenant); only an unexpired owner / admin card asks; the host's refusal comes back as
 # one word or "refused" by the host's exit table; not_migrated never reaches the page; the removal window names the whole
-# fingerprint and its ticket the host; a removal goes only on its own approved ticket.
+# fingerprint and its ticket the host; a removal goes only on its own approved ticket; an answer past the cap is not read.
 # Each, broken, turns its ssh_key_page test red on its own reason.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -34,3 +34,5 @@ kk "        Some(t) if approved(t) => Gate::Go," "        Some(t) if approved(t)
 kk "            &json!({\"host_id\": card, \"site\": site, \"fingerprint\": fingerprint})," "            &json!({\"host_id\": card.len(), \"site\": site, \"fingerprint\": fingerprint})," ssh_key_page::tests::the_removal_window_names_the_site_and_the_whole_fingerprint
 # SKP11 "not available yet" is read on 4, a put-back's code (red on the exit table)
 kk "        Some(3) if first == \"not available yet\" => \"not_available_yet\"," "        Some(4) if first == \"not available yet\" => \"not_available_yet\"," ssh_key_page::tests::the_host_s_answers_are_a_word_the_page_knows
+# SKP12 an answer past the cap is read (red on an_answer_past_the_cap_read)
+kk "    if out.len() > ANSWER_MAX {" "    if out.len() > usize::MAX - 1 {" ssh_key_page::tests::an_answer_past_the_cap_is_not_read
