@@ -1555,17 +1555,21 @@
     L.sort((a, b) => CINB_RANK[cinbKind(a)] - CINB_RANK[cinbKind(b)] || (Number(b.age_min) || 0) - (Number(a.age_min) || 0));
     return { demo, L };
   }
+  // 一封信一列(送出框上方的待審條、按鈕列「待審訊息」浮出的清單共用)
+  function cinbRowH(m) {
+    const who = (v) => (/^human:/.test(String(v || '')) ? '你' : '@' + seatName(seatById(cinbId(v)) || { seat_id: cinbId(v) || '?' }));
+    const st = (m) => (m.blocked ? '被擋' : m.held_human ? '等你 ' + inbAge(m) : m.read_at ? '讀了沒結 ' + inbAge(m) : m.delivered_at ? '送到 · 未讀 ' + inbAge(m) : '還沒送到 ' + inbAge(m));
+    const btn = (m) => { const k = cinbKind(m); return k === 'ask' ? `<button type="button" class="go" data-cinbans="${esc(m.id)}">在下面回答</button>` : k === 'blk' ? `<button type="button" class="k" data-cinbre="${esc(m.id)}">改寄</button>` : `<button type="button" class="k" data-cinbread="${esc(m.id)}">看全文</button>`; };
+    return `<div class="cit"><span class="ck c${cinbKind(m)}"></span><span class="ct"><b>${esc(who(m.from_seat))} → ${esc(who(m.to_seat))}</b> ${esc(String(m.first_line || '').slice(0, 80))}</span><small class="ca">${esc(st(m))}</small>${btn(m)}</div>`;
+  }
   function cinbStrip(s) {
     if (!S.inbox) return '';
     const { demo, L } = cinbRows(s);
     if (!L.length) return ''; // 沒信整條收起
     const n = { urg: 0, ask: 0, say: 0, blk: 0 }; for (const m of L) n[cinbKind(m)]++;
     const open = !!(S.cinbOpen && S.cinbOpen[s.seat_id]);
-    const who = (v) => (/^human:/.test(String(v || '')) ? '你' : '@' + seatName(seatById(cinbId(v)) || { seat_id: cinbId(v) || '?' }));
-    const st = (m) => (m.blocked ? '被擋' : m.held_human ? '等你 ' + inbAge(m) : m.read_at ? '讀了沒結 ' + inbAge(m) : m.delivered_at ? '送到 · 未讀 ' + inbAge(m) : '還沒送到 ' + inbAge(m));
-    const btn = (m) => { const k = cinbKind(m); return k === 'ask' ? `<button type="button" class="go" data-cinbans="${esc(m.id)}">在下面回答</button>` : k === 'blk' ? `<button type="button" class="k" data-cinbre="${esc(m.id)}">改寄</button>` : `<button type="button" class="k" data-cinbread="${esc(m.id)}">看全文</button>`; };
     const pills = ['urg', 'ask', 'say', 'blk'].filter((k) => n[k]).map((k) => `<span class="cpill c${k}">${CINB_W[k]} ${n[k]}</span>`).join('');
-    const rows = L.slice(0, 5).map((m) => `<div class="cit"><span class="ck c${cinbKind(m)}"></span><span class="ct"><b>${esc(who(m.from_seat))} → ${esc(who(m.to_seat))}</b> ${esc(String(m.first_line || '').slice(0, 80))}</span><small class="ca">${esc(st(m))}</small>${btn(m)}</div>`).join('');
+    const rows = L.slice(0, 5).map(cinbRowH).join('');
     const more = L.length > 5 ? `<button type="button" class="cmore" data-inbox="1">還有 ${L.length - 5} 封,到待審區看全部</button>` : '';
     return `<div class="cinb${open ? ' open' : ''}"><button type="button" class="cbar" data-cinbtog="${esc(s.seat_id)}"><b>待審</b>${pills}${demo ? '<span class="pvdemo" title="這台 AIB 還沒有待審 API(GET /api/v1/inbox);這幾列是假資料,答案不會送出">示意</span>' : ''}<span class="cr">只列跟 @${esc(seatName(s))} 有關的 · ${open ? '收起' : '點開'} ${chvSpan(open)}</span></button>${open ? `<div class="clist">${rows}${more}</div>` : ''}</div>`;
   }
@@ -1573,6 +1577,40 @@
     const A = S.cinbAns;
     if (!A || A.seat !== s.seat_id) return '';
     return `<div class="cctx"><span>${A.re ? `改寄給 ${esc(A.who)}:原信「${esc(A.line.slice(0, 60))}」(只帶得到第一行,請在下面補全文)` : `正在回 ${esc(A.who)} 的題目:${esc(A.line.slice(0, 60))}`}${A.demo ? '(示意,不會送出)' : ''}</span><button type="button" class="cx" data-cinbx="1">✕ 改回對話</button></div>`;
+  }
+  // r9-1(MOCK-decide-tab + MOCK-cmdbar,Andy 12-09):按鈕列兩個分頁 ——「等你決定 (n)」「待審訊息 (n)」(原「讀信」);點了清單浮在上面、不推擠,
+  // 再點一次 / 點外面 / Esc 關。數字跟著每次重畫(串流事件、輪詢)走;變了閃一次金框(重畫時用負的 animation-delay 接著播,不從頭重播);0 變灰、不藏
+  const TAB_FL = 900, TAB_QUIET = 4000;
+  function tabFl(k, n) {
+    const F = S.tabN || (S.tabN = {}), o = F[k];
+    if (!o) { F[k] = { n, at: 0, t0: Date.now() }; return { c: '', s: '' }; }
+    if (o.n !== n) { o.n = n; o.at = Date.now() - o.t0 < TAB_QUIET ? 0 : Date.now(); } // 開頁頭幾秒資料陸續到,數字從 0 變成實數不算「變了」
+    return o.at && Date.now() - o.at < TAB_FL ? { c: ' fl', s: ` data-fld="${o.at}"` } : { c: '', s: '' };
+  }
+  // 頁面 CSP 不准 inline style 屬性 ⇒ 畫完再用 CSSOM 補負的 delay,重畫時閃到一半的接著播
+  // 清單放分頁鈕上方或下方:哪邊地方大放哪邊(上方夠 240px 就放上方),高度不超過那一邊,不跑出視窗
+  function tabPopPlace() {
+    if (typeof document === 'undefined' || !document.querySelector) return;
+    const p = document.querySelector('.tabpop'), b = p && p.parentElement && p.parentElement.querySelector('[data-tabpop]'); if (!b) return;
+    const r = b.getBoundingClientRect(), up = Math.floor(r.top - 14), dn = Math.floor(document.documentElement.clientHeight - r.bottom - 14), top = up >= TAB_POP_MIN || up >= dn;
+    p.classList.toggle('dn', !top); p.style.maxHeight = Math.max(120, Math.min(520, top ? up : dn)) + 'px';
+    const w = document.documentElement.clientWidth; // 窄視窗:靠右對齊的清單比按鈕左邊還寬 ⇒ 左邊出界被切(aeb5c r9-2 420px 實量);左右各留 8px 推回來
+    if (w && p.getBoundingClientRect) { p.style.translate = ''; const q = p.getBoundingClientRect(), dx = q.left < 8 ? 8 - q.left : q.right > w - 8 ? Math.max(8 - q.left, w - 8 - q.right) : 0; p.style.translate = dx ? Math.round(dx) + 'px 0' : ''; }
+  }
+  const TAB_POP_MIN = 240;
+  if (typeof window !== 'undefined' && window.addEventListener) { window.addEventListener('scroll', () => { if (S.tabPop) tabPopPlace(); }, { passive: true }); window.addEventListener('resize', () => { if (S.tabPop) tabPopPlace(); }, { passive: true }); } // 捲動 / 視窗變了重放
+  function tabFlPaint() { if (typeof document === 'undefined' || !document.querySelectorAll) return; for (const b of document.querySelectorAll('[data-fld]')) b.style.animationDelay = -(Date.now() - Number(b.dataset.fld)) + 'ms'; }
+  function tabBtn(k, word, n) { const f = tabFl(k + ':' + (S.mode || ''), n), on = S.tabPop === k; return `<button type="button" class="bt tab t${k} ${n ? 'has' : 'zero'}${on ? ' on' : ''}${f.c}"${f.s} data-tabpop="${k}" aria-expanded="${on}" aria-haspopup="dialog">${esc(word)}<i class="tbn">${n}</i></button>`; }
+  function needTab() {
+    const L = needCards(), n = L.length, on = S.tabPop === 'need';
+    const pop = on ? `<div class="tabpop tpl" role="dialog" aria-label="等你決定"><div class="tph"><b>等你決定 · ${n} 件</b><small>再點一次 / 點外面 / Esc 關</small></div><div class="tpb">${n ? L.map((c) => `<div class="ncard n${esc(c.k)}">${c.h}</div>`).join('') : '<div class="empty">現在沒有等你決定的</div>'}</div></div>` : '';
+    return `<span class="tabw">${tabBtn('need', '等你決定', n)}${pop}</span>`;
+  }
+  function inbTab(s) {
+    const L = S.inbox ? cinbRows(s).L : [], n = L.length, on = S.tabPop === 'inb';
+    const body = !S.inbox ? '<div class="empty">這台 AIB 還沒有待審 API</div>' : n ? L.map(cinbRowH).join('') + '<button type="button" class="cmore" data-inbox="1">到待審區看全部</button>' : '<div class="empty">沒有待審的信</div>';
+    const pop = on ? `<div class="tabpop tpr" role="dialog" aria-label="待審訊息"><div class="tph"><b>待審訊息 · ${n} 封</b><small>跟 @${esc(seatName(s))} 有關、還沒結的 · Esc 關</small></div><div class="tpb clist">${body}</div></div>` : '';
+    return `<span class="tabw tabr">${tabBtn('inb', '待審訊息', n)}${pop}</span>`;
   }
   const cinbFind = (id) => { const s = seatById(S.mode); return s ? cinbRows(s).L.find((m) => m.id === id) : null; };
   // 答案寫回那封信:回給出題的席、放在那封信的串裡(message_send,跟單席寄信同一個 act);示意列不送
@@ -4669,7 +4707,7 @@
     for (const b of document.querySelectorAll('[data-oaleft]')) if (oaExpired(b.dataset.oaleft) && document.querySelector('.cdlg[open] .oarow')) { oaRepaint(); break; }
   }, 1000);
   window.addEventListener('resize', () => oaFit());
-  window.addEventListener('resize', () => needsFit(), { passive: true }); // 視窗變矮 ⇒ 疊重算,輸入框不掉出畫面
+  window.addEventListener('resize', () => { if (S.needsFold && window.innerHeight > (S.needsFoldH || 0) + 40) { S.needsFold = false; return render(); } needsFit(); }, { passive: true }); // 視窗變矮 ⇒ 疊重算,輸入框不掉出畫面
   function mergeWhy(c) {
     const s = c.seat_id ? seatById(c.seat_id) : null, w = String((c.payload && c.payload.why) || c.why || String(c.item || '').replace(/^合回停住:作者倉設定\s*/, '') || '');
     return { text: (s ? '@' + seatShort(s) + ' 的' : '') + '合回停下:那一份的 git 設定不安全,所以不合', st: '要看的設定:' + (w ? unsafeWhy(w) + '(' + w + ')' : '作者那一份的 .git/config') + '。沒有合、什麼都沒動。下一步:請作者那一席把這項設定拿掉(或確認它本來就不該在那),拿掉後再按「合回」;不想動設定就改用「同一份檔案」開審查席' };
@@ -5627,8 +5665,8 @@
     const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
       ${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
-      <div class="rowb">${QUICK.map((q, i) => `<button type="button" class="bt" data-quick="${i}" ${running(s.seat_id) && !carryLock(s) ? '' : 'disabled'}>${esc(q[0])}</button>`).join('')}</div>
-      ${chatSavedHtml()}${cinbStrip(s)}${cinbCtx(s)}${needsHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendKey('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
+      <div class="rowb">${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}
+      ${chatSavedHtml()}${cinbCtx(s)}${needsHtml()}${cmdFromHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendKey('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
   // 舊式席的信件串:7ebca 會加 GET threads?seat=<碼>;沒有就讀整份清單,挑標題含這個碼的匯入對話
@@ -6393,7 +6431,7 @@
   async function ctFavLoad() {
     if (CT.favs) return CT.favs;
     CT.favs = [];
-    if (ctHas('fav_list')) { try { const r = await act('fav_list', { all: true }); if (r && Array.isArray(r.favorites)) CT.favs = r.favorites.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.fav_id, key: '', text: x.text, from: x.seat_id ? 'seat:' + x.seat_id : 'human:', at: x.at, tag: x.tag || '', ref: { message_id: x.message_id, seat_id: x.seat_id } })); } catch (e) { /* 本頁先記 */ } }
+    if (ctHas('fav_list')) { try { const r = await act('fav_list', { all: true }); if (r && Array.isArray(r.favorites)) CT.favs = r.favorites.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.fav_id, key: '', text: x.text, from: x.seat_id ? 'seat:' + x.seat_id : 'human:', at: x.at, tag: x.tag || '', ref: { message_id: x.message_id, seat_id: x.seat_id }, abbr: typeof x.abbr === 'string' ? x.abbr : '', pinned: x.pinned === true, pin_order: Number(x.pin_order) || 0 })); } catch (e) { /* 本頁先記 */ } }
     if (ctHas('fav_cats_get')) { try { const r = await act('fav_cats_get', {}); const L = r && Array.isArray(r.cats) ? [...new Set(r.cats.filter((c) => typeof c === 'string' && c.trim()).map((c) => c.trim()))] : []; if (L.length) CT.favCats = L; } catch (e) { /* 分類照預設 */ } } // aibd 還沒存過(空清單)⇒ 留預設兩個;刪光的人重開會看到預設兩個回來(取捨)
     render(); return CT.favs;
   }
@@ -6450,6 +6488,114 @@
     L.splice(a, 1); L.splice(L.indexOf(to), 0, mv);
     if (mv.id && to.id && ctHas('fav_move')) act('fav_move', { fav_id: mv.id, before: to.id }).catch((e) => say(errText(e), 'err'));
   }
+  // ---- r9-2 常用指令(MOCK-cmdbar,Andy 12-09)----
+  // 清單 = 內建四個(點了直接送)+ 收藏裡設了縮寫、勾了「掛到常用指令」的(點了只放進輸入框,人自己按送出);前 5 個 = hover 先顯示的、⌥1–⌥5
+  // 縮寫 / 掛上 / 順序存在 aibd(fav_edit abbr / pinned、fav_pin_order;18992 12-09 約定:縮寫最多 8 字、不分大小寫不可重複、最多掛 24 個);
+  // 這台 AIB 還沒有 ⇒ 只記在本頁,寫明重整會掉
+  const CMD_BUILT = [{ b: 0, abbr: '回報', name: '回報進度' }, { b: 1, abbr: '交接', name: '叫他交接' }, { b: 2, abbr: '停手', name: '先停手' }, { b: 4, abbr: '總結', name: '總結' }];
+  const CMD_SHOW = 5, CMD_PIN_MAX = 24, CMD_ABBR_MAX = 8;
+  const cmdSaves = () => ctHas('fav_pin_order');
+  function cmdItems() {
+    if (CT.favs == null && ctHas('fav_list') && typeof ctFavLoad === 'function') ctFavLoad(); // 掛上的收藏要先讀(ctFavLoad 會先設 [] 再補,不會重複讀;讀完自己重畫)
+    const P = (CT.favs || []).filter((f) => f.pinned).sort((a, b) => (a.pin_order || 0) - (b.pin_order || 0));
+    return CMD_BUILT.map((x) => Object.assign({ k: 'b' + x.b }, x)).concat(P.map((f) => ({ k: 'f', f, abbr: f.abbr || [...String(f.text).trim()].slice(0, 4).join(''), name: f.text })));
+  }
+  // 縮寫:去頭尾空白、最多 8 字(字元數)、不能有換行 / 控制字元、不分大小寫不重複;回錯誤字或 ''
+  function cmdAbbrBad(f, v) {
+    const a = String(v || '').trim();
+    if (!a) return '';
+    if ([...a].length > CMD_ABBR_MAX) return '縮寫最多 ' + CMD_ABBR_MAX + ' 個字';
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(a)) return '縮寫不能有換行'; // 9ad07 #988 L2:跟 aibd 的 is_control 一樣含 C1
+    const lo = a.toLowerCase();
+    if (CMD_BUILT.some((x) => x.abbr.toLowerCase() === lo) || (CT.favs || []).some((o) => o !== f && String(o.abbr || '').toLowerCase() === lo)) return '「' + a + '」這個縮寫已經用過了';
+    return '';
+  }
+  // 改縮寫 / 掛上 / 取下;aibd 拒絕(abbr_taken / pin_full / …)⇒ 放回原樣、寫原因
+  function cmdFavSet(f, o) {
+    if (!f) return false;
+    if (favWait(f)) { say('這則還在存進 AIB,稍等一下再改'); return false; }
+    const was = { abbr: f.abbr || '', pinned: !!f.pinned, pin_order: f.pin_order || 0 }, body = {};
+    if (o.abbr !== undefined) { const a = String(o.abbr).trim(), bad = cmdAbbrBad(f, a); if (bad) { say(bad, 'err'); return false; } if (a !== was.abbr) { f.abbr = a; body.abbr = a; } }
+    if (o.pinned !== undefined && !!o.pinned !== was.pinned) {
+      if (o.pinned && (CT.favs || []).filter((x) => x.pinned).length >= CMD_PIN_MAX) { say('常用指令掛滿了(最多 ' + CMD_PIN_MAX + ' 個),先取下一個', 'err'); return false; }
+      f.pinned = !!o.pinned; f.pin_order = f.pinned ? Math.max(0, ...(CT.favs || []).filter((x) => x.pinned && x !== f).map((x) => x.pin_order || 0)) + 1 : 0; body.pinned = f.pinned;
+    }
+    if (!Object.keys(body).length) return true;
+    if (!cmdSaves()) { say('這版 AIB 還不會保存縮寫和常用指令,重新整理這一頁就會清空'); return true; }
+    if (!f.id) return true;
+    act('fav_edit', Object.assign({ fav_id: f.id }, body)).then((r) => { const g = r && (r.favorite || r); if (g && Number(g.pin_order)) f.pin_order = Number(g.pin_order); else if (body.pinned !== undefined) cmdPinSync(); render(); }).catch((e) => {
+      Object.assign(f, was); const c = e && (e.code || (e.body && (e.body.code || e.body.reason)));
+      say(c === 'abbr_taken' ? '這個縮寫已經用過了' : c === 'pin_full' ? '常用指令掛滿了(最多 ' + CMD_PIN_MAX + ' 個),先取下一個' : c === 'abbr_bad' ? '縮寫不能有換行或特殊字元' : errText(e), 'err'); render();
+    });
+    return true;
+  }
+  // 9ad07 #988 L1:fav_edit 只回 {done:true},掛上 / 取下後的位置以 aibd 為準 ⇒ 重讀全部(all:true,18992 N1)只寫回 pinned / pin_order,不清空清單(不閃)
+  function cmdPinSync() {
+    return act('fav_list', { all: true }).then((r) => { for (const x of (r && Array.isArray(r.favorites) ? r.favorites : [])) { const f = (CT.favs || []).find((y) => y.id && y.id === x.fav_id); if (f) { f.pinned = x.pinned === true; f.pin_order = Number(x.pin_order) || 0; } } render(); }).catch(() => { /* 照本頁算的 */ });
+  }
+  // 掛上的順序上移 / 下移一格(內建四個固定在最前)
+  function cmdPinMove(f, dir) {
+    const P = (CT.favs || []).filter((x) => x.pinned).sort((a, b) => (a.pin_order || 0) - (b.pin_order || 0)), i = P.indexOf(f), j = i + dir;
+    if (i < 0 || j < 0 || j >= P.length) return false;
+    if (P.some(favWait)) { say('還在存進 AIB,稍等一下再移'); return false; }
+    [P[i], P[j]] = [P[j], P[i]]; P.forEach((x, n) => { x.pin_order = n + 1; });
+    if (cmdSaves() && P.every((x) => x.id)) act('fav_pin_order', { order: P.map((x) => x.id) }).then((r) => { for (const q of (r && r.pinned) || []) { const x = P.find((y) => y.id === q.fav_id); if (x) x.pin_order = Number(q.pin_order) || x.pin_order; } render(); }).catch((e) => { const c = e && (e.code || (e.body && (e.body.code || e.body.reason))); say(c === 'pin_set_changed' ? '常用指令剛被改過,重新讀一次' : errText(e), 'err'); CT.favs = null; ctFavLoad(); });
+    return true;
+  }
+  // 點一個:內建 ⇒ 直接送給這一席、綠色「✓ 已送出…」3 秒;收藏 ⇒ 整段放進輸入框(有字就接在後面換一行),框亮一下、游標在最後,上方標「來自常用指令 · 縮寫 ✕」
+  async function cmdRun(it) {
+    if (!it || S.mode === 'shared' || !seatById(S.mode)) return;
+    S.cmdHov = false; S.cmdAll = false; S.tabPop = null;
+    if (it.k !== 'f') {
+      const s = seatById(S.mode); if (!running(S.mode) || carryLock(s)) { say('這一席現在沒在跑,送不到', 'err'); return render(); }
+      if (S.sending) return; S.sending = true; render();
+      try { await sendSeat(S.mode, QUICK[it.b][1]); const d = new Date(); S.cmdSent = { seat: S.mode, text: '✓ 已送出「' + it.name + '」給 ' + seatShort(s) + ' · ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), at: Date.now() }; setTimeout(() => { if (S.cmdSent && Date.now() - S.cmdSent.at >= CMD_SENT_MS) { S.cmdSent = null; render(); } }, CMD_SENT_MS + 50); } catch (er) { say(errText(er), 'err'); }
+      S.sending = false; return tick(true);
+    }
+    const inp = typeof document !== 'undefined' && document.getElementById('inp');
+    const cur = inp ? inp.value : String(S.drafts[S.mode] || ''), txt = cur.trim() ? cur.replace(/\s+$/, '') + '\n' + it.f.text : it.f.text;
+    S.drafts[S.mode] = txt; CT.cmdFrom = { seat: S.mode, abbr: it.abbr, at: Date.now() }; render();
+    const i2 = typeof document !== 'undefined' && document.getElementById('inp'); if (i2) { i2.value = txt; i2.focus(); i2.setSelectionRange(txt.length, txt.length); }
+  }
+  const CMD_SENT_MS = 3000, CMD_IN = 120, CMD_OUT = 250;
+  // hover:進 120 ms 才開、出 250 ms 才收;開著時重畫不重播動畫(data-fld 給 tabFlPaint 補負的 delay)
+  function cmdHover(on) {
+    if (S.cmdT) { clearTimeout(S.cmdT); S.cmdT = 0; }
+    if (on === !!S.cmdHov) return;
+    S.cmdT = setTimeout(() => { S.cmdT = 0; S.cmdHov = on; if (on) { S.cmdHovAt = Date.now(); S.cmdSel = 0; } else S.cmdAll = false; render(); }, on ? CMD_IN : CMD_OUT);
+  }
+  function cmdTab(s) {
+    const L = cmdItems(), on = S.tabPop === 'cmd', hov = !!S.cmdHov && !on, sel = Math.max(0, Math.min(L.length - 1, S.cmdSel || 0));
+    const show = S.cmdAll ? L : L.slice(0, CMD_SHOW), more = L.length - show.length;
+    const go = running(s.seat_id) && !carryLock(s) ? '' : 'disabled'; // 內建四個跟原本的快捷鈕一樣:席沒在跑 / 延續的配對 ⇒ 不能按
+    const chip = (it, i) => `<button type="button" class="cmdc${it.k === 'f' ? ' fav' : ''}${i === sel ? ' sel' : ''}" data-cmdrun="${i}" ${it.k === 'f' ? '' : go} title="${esc(it.k === 'f' ? '放進輸入框:' + String(it.name).slice(0, 80) : '直接送出:' + QUICK[it.b][1])}">${esc(it.abbr)}</button>`;
+    const strip = hov ? `<div class="cmdh${S.cmdAll ? ' all' : ''}" data-fld="${S.cmdHovAt || 0}" role="toolbar" aria-label="常用指令"><button type="button" class="cmdst" data-cmdstep="-1" aria-label="上一個">‹</button>${show.map(chip).join('')}${more > 0 ? `<button type="button" class="cmdc more" data-cmdall="1">+${more}</button>` : ''}<button type="button" class="cmdst" data-cmdstep="1" aria-label="下一個">›</button></div>` : '';
+    const row = (it, i) => `<div class="cmdr"><span class="cmdc${it.k === 'f' ? ' fav' : ''}">${esc(it.abbr)}</span><span class="cmdt">${esc(it.k === 'f' ? String(it.name).replace(/\s+/g, ' ').slice(0, 120) : it.name + '(內建)')}</span>${i < CMD_SHOW ? `<kbd>⌥${i + 1}</kbd>` : ''}${it.k === 'f' ? (CT.cmdEdit === it.f ? `<input class="apq cmdab" data-cmdabin maxlength="16" value="${esc(it.f.abbr || '')}" aria-label="縮寫"><button type="button" class="k sm2" data-cmdabok="${i}">存</button>` : `<button type="button" class="k sm2" data-cmdab="${i}">改縮寫</button>`) + `<button type="button" class="k sm2" data-cmdmv="${i}:-1"${i <= CMD_BUILT.length ? ' disabled' : ''}>↑</button><button type="button" class="k sm2" data-cmdmv="${i}:1"${i >= L.length - 1 ? ' disabled' : ''}>↓</button><button type="button" class="k sm2" data-cmdoff="${i}">取下</button>` : ''}</div>`;
+    const pop = on ? `<div class="tabpop tpr cmdpop" role="dialog" aria-label="常用指令"><div class="tph"><b>常用指令 · ${L.length} 個</b><small>再點按鈕 / 點外面 / Esc 關</small></div><div class="tpb">${L.map(row).join('')}<div class="cmdft"><button type="button" class="k sm2" data-cmdpick="1">+ 從收藏挑一則掛上來</button><small>前 ${CMD_SHOW} 個 = 滑過時先顯示的那 ${CMD_SHOW} 個${cmdSaves() ? '' : ' · 這版 AIB 還不會保存,重新整理會清空'}</small></div></div></div>` : '';
+    return `<span class="tabw tabr cmdw" data-cmdzone="1"><button type="button" class="bt tab tcmd${on ? ' on' : ''}" data-tabpop="cmd" aria-expanded="${on}" aria-haspopup="dialog">常用指令 ${chvSpan(!on)}</button>${strip}${pop}</span>`;
+  }
+  // r9-2 常用指令的點擊(onMainClick 第一段;不是這些鈕回 false)
+  function cmdClick(x) {
+    { const c = x.closest('[data-cmdrun]'); if (c) return cmdRun(cmdItems()[Number(c.dataset.cmdrun)]); }
+    if (x.closest('[data-cmdall]')) { S.cmdAll = true; return render(); }
+    { const c = x.closest('[data-cmdstep]'); if (c) { const n = cmdItems().length; S.cmdSel = Math.max(0, Math.min(n - 1, (S.cmdSel || 0) + Number(c.dataset.cmdstep))); if (S.cmdSel >= CMD_SHOW) S.cmdAll = true; return render(); } }
+    { const c = x.closest('[data-cmdab]'); if (c) { const it = cmdItems()[Number(c.dataset.cmdab)]; CT.cmdEdit = it && it.f; render(); const i = document.querySelector('[data-cmdabin]'); if (i) i.focus(); return; } }
+    { const c = x.closest('[data-cmdabok]'); if (c) { const it = cmdItems()[Number(c.dataset.cmdabok)], i = document.querySelector('[data-cmdabin]'); if (it && i && cmdFavSet(it.f, { abbr: i.value })) CT.cmdEdit = null; return render(); } }
+    { const c = x.closest('[data-cmdmv]'); if (c) { const [a, d] = c.dataset.cmdmv.split(':').map(Number), it = cmdItems()[a]; if (it && it.f) cmdPinMove(it.f, d); return render(); } }
+    { const c = x.closest('[data-cmdoff]'); if (c) { const it = cmdItems()[Number(c.dataset.cmdoff)]; if (it && it.f) cmdFavSet(it.f, { pinned: false }); return render(); } }
+    if (x.closest('[data-cmdpick]')) { S.tabPop = null; CT.favOpen = true; ctFavLoad(); return render(); }
+    if (x.closest('[data-cmdfromx]')) { S.drafts[S.mode] = ''; CT.cmdFrom = null; render(); const i = document.getElementById('inp'); if (i) { i.value = ''; i.focus(); } return; }
+    return false;
+  }
+  function cmdSentHtml() {
+    const c = S.cmdSent; if (!c || c.seat !== S.mode || Date.now() - c.at >= CMD_SENT_MS) return '';
+    return `<div class="cmdok" role="status" data-fld="${c.at}">${esc(c.text)}</div>`;
+  }
+  function cmdFromHtml() {
+    const c = CT.cmdFrom; if (!c || c.seat !== S.mode) return '';
+    if (!String(S.drafts[S.mode] || '').trim()) { CT.cmdFrom = null; return ''; } // 送出 / 清空了 ⇒ 標記跟著收
+    return `<div class="cmdfrom">來自常用指令 <span class="cmdc fav">${esc(c.abbr)}<button type="button" class="cmdx" data-cmdfromx="1" aria-label="清掉放進來的字">✕</button></span> 可以先改字,再按送出</div>`;
+  }
   const favList = () => {
     const q = CT.favQ.trim().toLowerCase(), cat = CT.favCat || 'all';
     return (CT.favs || []).filter((f) => {
@@ -6473,7 +6619,7 @@
         return `<div class="fvr"><textarea class="inp fved-inp" data-fvedinp rows="3">${esc(CT.favEditTxt || '')}</textarea><select class="fvsel fved-tag" data-fvedtag>${catOpts(CT.favEditTag)}</select><div class="fvb"><button type="button" class="k sm2" data-fvedx="1">取消</button><button type="button" class="go sm2" data-fvedsave="1">儲存</button></div></div>`;
       }
       const hasJump = !!(f.ref && f.ref.message_id), w = favWait(f);
-      return `<div class="fvr"><div class="fvm"><b>${esc(f.from ? f.from.replace(/^seat:/, '@').replace(/^human:.*/, '你') : '')}</b>${tfs(f.at)}${f.tag ? ' · ' + esc(f.tag) : ''}</div><div class="fvt" title="${esc(f.text)}">${esc(String(f.text).slice(0, 160))}</div><div class="fvb"><button type="button" class="k sm2" data-fvput="${i}">貼回輸入框</button>${hasJump ? `<button type="button" class="k sm2" data-fvjump="${i}">跳到原對話</button>` : ''}<button type="button" class="k sm2" data-fvedit="${i}"${w ? ' disabled' : ''}>✏️ 編輯</button><button type="button" class="k sm2" data-fvmv="${i}:-1" ${i === 0 || w || favWait(L[i - 1]) ? 'disabled' : ''}>↑ 上移</button><button type="button" class="k sm2" data-fvmv="${i}:1" ${i >= L.length - 1 || w || favWait(L[i + 1]) ? 'disabled' : ''}>↓ 下移</button><button type="button" class="k sm2" data-fvdel="${i}"${w ? ' disabled' : ''}>☆ 取消</button>${w ? '<span class="cth">存進 AIB 中…</span>' : ''}</div></div>`;
+      return `<div class="fvr"><div class="fvm"><b>${esc(f.from ? f.from.replace(/^seat:/, '@').replace(/^human:.*/, '你') : '')}</b>${tfs(f.at)}${f.tag ? ' · ' + esc(f.tag) : ''}</div><div class="fvt" title="${esc(f.text)}">${esc(String(f.text).slice(0, 160))}</div><div class="fvb"><button type="button" class="k sm2" data-fvput="${i}">貼回輸入框</button>${hasJump ? `<button type="button" class="k sm2" data-fvjump="${i}">跳到原對話</button>` : ''}<button type="button" class="k sm2" data-fvedit="${i}"${w ? ' disabled' : ''}>✏️ 編輯</button><button type="button" class="k sm2" data-fvmv="${i}:-1" ${i === 0 || w || favWait(L[i - 1]) ? 'disabled' : ''}>↑ 上移</button><button type="button" class="k sm2" data-fvmv="${i}:1" ${i >= L.length - 1 || w || favWait(L[i + 1]) ? 'disabled' : ''}>↓ 下移</button><button type="button" class="k sm2" data-fvdel="${i}"${w ? ' disabled' : ''}>☆ 取消</button>${w ? '<span class="cth">存進 AIB 中…</span>' : ''}</div><div class="fvcmd"><label>縮寫 <input class="apq fvab" data-fvabbr="${i}" maxlength="16" placeholder="(未設)" value="${esc(f.abbr || '')}"${w ? ' disabled' : ''}></label><label class="fvpin"><input type="checkbox" class="fvpinc" data-fvpin="${i}"${f.pinned ? ' checked' : ''}${w ? ' disabled' : ''}> 掛到常用指令</label></div></div>`; // r9-2 MOCK-cmdbar ④
     }).join('');
     return `<div class="cthist ctfavpop" data-ctfavbox><div class="cthh"><b>收藏</b> ${all.length} 則 · Esc 關<button type="button" class="k sm2" data-ct="fav">收起</button></div>${tabs}${mgr}${conf}${addBox}<input class="apq fvq" data-fvq type="search" placeholder="搜尋收藏…" value="${esc(CT.favQ)}">${rows || '<div class="empty">此分類還沒有收藏;可在上方貼入指令，或點對話右上的 ☆</div>'}<div class="cthf">${['fav_add', 'fav_edit', 'fav_move', 'fav_cats_set'].every(ctHas) ? '收藏存在 AIB,換電腦、換瀏覽器、重開都在' : 'AIB 還沒有收藏:只在這一頁有效'}</div></div>`;
   }
@@ -7244,6 +7390,9 @@
     if (!more || S.needsOpen) return;
     const r = (Number(more.dataset.rest) || 0) + hid; more.hidden = !r; if (r) more.textContent = needMoreWord(r);
   }
+  // r9-1:收起時記下當時視窗高;視窗長高(> 記下的 + 40)才放回來再量,拖視窗時不會一收一放
+  const NEED_FOLD_MIN = 80;
+  function needsFoldNow(back, n) { S.needsFold = true; S.needsFoldH = window.innerHeight; S.needsFoldN = n || 0; back(); if (typeof setTimeout === 'function' && typeof render === 'function') setTimeout(render, 0); }
   function needsFit(keep) {
     if (typeof document === 'undefined' || !document.querySelector) return;
     const tl = document.getElementById('tl'), y0 = keep && Number.isFinite(keep.top) ? keep.top : tl ? tl.scrollTop : 0; // 重畫時用重畫前量的(新的 #tl 先被夾過)
@@ -7261,15 +7410,17 @@
     if (over <= 0) return back();
     if (tl && box.contains(tl)) { const h = tl.getBoundingClientRect().height, cut = Math.min(over, Math.max(0, h - NEED_TL_MIN)); if (cut > 0) { tl.style.minHeight = '0px'; tl.style.maxHeight = Math.round(h - cut) + 'px'; over -= cut; } }
     if (over <= 0) return back();
-    if (S.needsOpen || cards.length < 2) { list.style.maxHeight = Math.max(80, Math.round(list.getBoundingClientRect().height - over)) + 'px'; return back(); }
+    if (S.needsOpen || cards.length < 2) { const h = Math.round(list.getBoundingClientRect().height - over); if (h < NEED_FOLD_MIN) return needsFoldNow(back, cards.length + (more ? Number(more.dataset.rest) || 0 : 0)); list.style.maxHeight = h + 'px'; return back(); } // r9-1(Andy 12-09 截圖:卡被夾在按鈕列和工具列之間、蓋住截圖那一列)⇒ 剩不到一張卡的高就收進「等你決定」分頁
     if (more && more.hidden) { more.hidden = false; over += more.getBoundingClientRect().height + NEED_GAP; }
     let hid = 0; for (let i = cards.length - 1; i > 0 && over > 0; i--) { over -= cards[i].getBoundingClientRect().height + NEED_GAP; cards[i].hidden = true; hid++; }
+    if (over > 0) return needsFoldNow(back, cards.length + (Number(more && more.dataset.rest) || 0)); // 收到只剩第一張還放不下 ⇒ 同上
     needMore(more, hid); back();
   }
   function needsHtml() {
     const L = needCards(), P = S.pp || {};
     const msg = P.msg && P.msgAt && (P.ans || Date.now() - P.msgAt < 60000) ? `<div class="${P.msg.bad ? 'aerr' : 'aok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</div>` : ''; // 人格提案按了之後的結果一句
-    if (!L.length) return msg ? `<div class="needs" role="region" aria-label="要你按的">${msg}</div>` : '';
+    if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false; // 9ad07 #986 N2:卡變少就放回來重量一次(放不下 needsFit 會再收)
+    if (!L.length || S.needsFold) return msg ? `<div class="needs" role="region" aria-label="要你按的">${msg}</div>` : ''; // r9-1:這一疊放不下(needsFit 量的)⇒ 卡只在「等你決定」分頁裡,不塞在按鈕列和輸入框中間;分頁清單開著時這一疊照留(拿掉會讓工具列 / 輸入框跳位)
     const open = !!S.needsOpen, shown = open ? L : L.slice(0, NEED_SHOW), rest = L.length - shown.length;
     // 「還有 N 則」一律畫出來(needsFit 收卡時要用);沒有多的就先藏著
     const more = L.length > 1 ? `<button type="button" class="k more" data-needsmore="1" data-rest="${rest}" aria-expanded="${open}"${!open && !rest ? ' hidden' : ''}>${open ? '收回' : needMoreWord(rest)}</button>` : '';
@@ -9449,7 +9600,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.nlist', '.bigpeek', '.updlg', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.nlist', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
   const SC_SELF = ['.tl', '.adlg', '.nnext'];
   function scKeep(root) {
@@ -12676,7 +12827,7 @@
     const ghf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ghnum]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
     const sqe = document.getElementById('sq'), sqF = sqe && document.activeElement === sqe ? { a: sqe.selectionStart, b: sqe.selectionEnd } : null;
     const ezf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ezf]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
-    const ae = document.activeElement, ansF = ae && ae.dataset && ae.dataset.ansfor ? { card: ae.dataset.ansfor, a: ae.selectionStart } : null;
+    const ae = document.activeElement, ansF = ae && ae.dataset && ae.dataset.ansfor ? { card: ae.dataset.ansfor, a: ae.selectionStart, pop: !!(ae.closest && ae.closest('.tabpop')) } : null; // pop:同一張卡在「等你決定」清單和那一疊各一份(afb95 #986 N1)
     const seat = S.mode !== 'shared' && S.mode !== 'cat' ? seatById(S.mode) : null;
     if (S.mode === 'node' && !S.nt) S.mode = 'shared';
     if (S.mode === 'cat' && !S.cat) S.mode = 'shared';
@@ -12726,7 +12877,7 @@
     if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 換窗換了新的 #tl:剛才判到是滑鼠就直接掛上,第一格不再照原生跳(aeb5c N2)
     if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; } // 先放「回到最新」(它佔位),再捲:反過來會停在離底 29 px // 捲動節點留著又沒貼底:不寫回(寫了會打斷正在捲的平滑動畫) // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
     apRestore(el, apK); // S1b 2
-    needsFit(keepScroll); // 量好再還原捲動(那一疊的捲動在 .nlist)
+    needsFit(keepScroll); tabFlPaint(); tabPopPlace(); // 量好再還原捲動(那一疊的捲動在 .nlist)
     queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07:等 data-sty 套上(MutationObserver 那一輪)再寫回;當下寫會逼瀏覽器先排一次還沒套樣式的矮頁面，整頁被夾掉約 40px(Chrome 158 實量):加夥伴視窗停在原地
     if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); } // 開頁播一輪(不能播就算了,下次回到前景再看時間)
     heatMount(); // 即時熱度:常駐節點放回位子
@@ -12738,7 +12889,7 @@
     if (ghf) { const gi = document.querySelector('[data-ghnum]'); if (gi) { focusStay(gi); try { gi.setSelectionRange(ghf.a, ghf.b); } catch (e) { /* 數字框不給設 */ } } }
     if (focus) { const i = document.getElementById('inp'); if (i) { focusStay(i); i.setSelectionRange(focus.a, focus.b); } }
     if (sqF) { const i = document.getElementById('sq'); if (i) { focusStay(i); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
-    if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card); if (i) { focusStay(i); i.setSelectionRange(ansF.a, ansF.a); } }
+    if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card && !!x.closest('.tabpop') === ansF.pop); if (i) { focusStay(i); i.setSelectionRange(ansF.a, ansF.a); } }
     }
   }
 
@@ -13023,6 +13174,9 @@
     const x = e.target;
     if (x.closest('.gdim')) return; // 新手期暗格:畫面上不能按(不是權限,也不報錯)
     if (ddClick(x)) return;
+    { const r = cmdClick(x); if (r !== false) return r; } // r9-2 常用指令
+    { const tp = x.closest('[data-tabpop]'); if (tp) { const k = tp.dataset.tabpop; S.tabPop = S.tabPop === k ? null : k; return render(); } } // r9-1 分頁:再點一次關
+    if (S.tabPop && !x.closest('.tabpop')) { S.tabPop = null; render(); } // 點外面關(這一下照常做它原本的事)
     const tfx = x.closest('[data-tfull]'); if (tfx && !tfx.parentElement.closest(TF_ROW)) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; } // 窄欄時間點一下換完整(觸控沒有滑過)
     const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
@@ -13651,6 +13805,7 @@
     el.addEventListener('click', (e) => { if (ate && e.target.closest('[data-full]')) { ate = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   }
   el.addEventListener('change', (e) => {
+    { const ab = e.target.dataset && e.target.dataset.fvabbr, pn = e.target.dataset && e.target.dataset.fvpin; if (ab !== undefined || pn !== undefined) { const f = favList()[Number(ab !== undefined ? ab : pn)]; if (!cmdFavSet(f, ab !== undefined ? { abbr: e.target.value } : { pinned: e.target.checked })) { if (pn !== undefined) e.target.checked = !e.target.checked; else e.target.value = (f && f.abbr) || ''; } return render(); } } // r9-2 收藏的縮寫 / 掛到常用指令
     if (e.target.dataset && (e.target.dataset.apmgnm !== undefined || e.target.dataset.apmgst || e.target.dataset.apmgrb) && S.add && mgGrpChange(S.add, e.target)) return; // 合併每組可改(名稱 / 夥伴改用 / 改綁)
     const f = e.target.dataset && e.target.dataset.addf; if (f && S.add) { S.add[f] = e.target.value; if (f === 'role' || f === 'node') render(); } });
   // 貼上 / 拖入圖 ⇒ 縮圖(attAdd);字照常貼。四個訊息框都是 #inp(attBox),同一支處理
@@ -13773,6 +13928,8 @@
   });
   imeWire(document, render);
   selWire(document, render);
+  // r9-1 分頁浮出的清單:Esc 關(掛 document:點過對話區後焦點在 body,掛 #app 收不到),焦點回到那顆分頁鈕
+  document.addEventListener('keydown', (e) => { if (!S.tabPop || e.key !== 'Escape' || (typeof imeBusy === 'function' && imeBusy(e))) return; const k = S.tabPop; S.tabPop = null; e.preventDefault(); e.stopPropagation(); render(); const back = () => { const t = document.querySelector('[data-tabpop="' + k + '"]'); if (t && document.activeElement !== t) t.focus(); }; back(); setTimeout(back, 0); }, true); // 焦點在清單裡的輸入框時,重畫把它拿掉 ⇒ 畫完再放回分頁鈕 // capture:#app 裡別的 Esc 處理(收藏、紀錄…)停止傳遞時也收得到
   el.addEventListener('keydown', (e) => {
     if (e.target.dataset && e.target.dataset.sogrip && /^(ArrowUp|ArrowDown)$/.test(e.key) && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const A = soOwner(e.target), id = e.target.dataset.sogrip; if (A && A.so) { const i = soList(A, A.so.k).map((a) => a.id).indexOf(id); if (soPut(A, id, i + (e.key === 'ArrowDown' ? 1 : -1))) { render(); soGripFocus(A, id); } } return; }
     if (S.dd && e.key === 'Escape') { const k = S.dd; S.dd = null; e.preventDefault(); e.stopPropagation(); render(); return ddFocus(k, false); }
@@ -14194,7 +14351,20 @@
     ppT = setTimeout(() => { ppT = 0; ppSet(id); }, id ? PP_IN : PP_OUT);
   }
   document.addEventListener('pointerover', (e) => ppHover(e.target));
+  document.addEventListener('pointerover', (e) => { const z = e.target && e.target.closest && e.target.closest('[data-cmdzone]'); if (z || S.cmdHov || S.cmdT) cmdHover(!!z); }); // r9-2 常用指令:滑過才開、離開收一次
+  document.addEventListener('pointerout', (e) => { if (!e.relatedTarget && (S.cmdHov || S.cmdT)) cmdHover(false); });
   document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ppHover(null); }); // 滑出視窗
   document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKey === 'function' && updKey(e)) e.preventDefault(); });
+  // afb95 #988 N1:焦點在打字的地方(輸入框 / 文字框 / 可編輯)⇒ ⌥ 數字照常打出 ¡™£¢∞,不攔、不送(不然打到一半誤送固定句)
+  const cmdTyping = (t) => !!(t && t.closest && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
+  // r9-2:⌥1–⌥5 = 常用指令前 5 個(用 e.code,Mac 的 ⌥ 會把數字變成符號);浮層開著時 ← → 選、Enter 做、Esc 收
+  document.addEventListener('keydown', (e) => {
+    if (e.altKey && !e.metaKey && !e.ctrlKey && /^Digit[1-5]$/.test(e.code || '') && !cmdTyping(e.target) && S.mode !== 'shared' && seatById(S.mode) && !(typeof imeBusy === 'function' && imeBusy(e))) { const it = cmdItems()[Number(e.code.slice(5)) - 1]; if (it) { e.preventDefault(); cmdRun(it); } return; }
+    if (!S.cmdHov || S.tabPop === 'cmd' || !(e.target && e.target.closest && e.target.closest('[data-cmdzone]')) || (typeof imeBusy === 'function' && imeBusy(e))) return;
+    const L = cmdItems();
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); S.cmdSel = Math.max(0, Math.min(L.length - 1, (S.cmdSel || 0) + (e.key === 'ArrowRight' ? 1 : -1))); if (S.cmdSel >= CMD_SHOW) S.cmdAll = true; render(); const b = document.querySelector('[data-tabpop="cmd"]'); if (b && document.activeElement !== b) b.focus(); } // 重畫換掉了鈕 ⇒ 焦點放回,下一個 ← → 才收得到
+    else if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); cmdRun(L[S.cmdSel || 0]); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); S.cmdHov = false; S.cmdAll = false; render(); }
+  }, true);
 })();

@@ -39,7 +39,7 @@ k apps/web/dist/ws.js "'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs butto
 # N15 輸入框被那一疊擠出畫面時不收卡(5b560 #967 ①)(紅在 needs_fit_hide_from_end)
 k apps/web/dist/ws.js 'for (let i = cards.length - 1; i > 0 && over > 0; i--)' 'for (let i = cards.length - 1; i > 0 && over > 1e9; i--)'
 # N16 那一疊會捲卻沒登記,重畫後捲回頂(紅在 sc_css_not_listed)
-k apps/web/dist/ws.js "'.fpcbox', '.nlist', '.bigpeek'," "'.fpcbox', '.bigpeek',"
+k apps/web/dist/ws.js "'.fpcbox', '.nlist', '.tpb', '.cmdh', '.bigpeek'," "'.fpcbox', '.tpb', '.cmdh', '.bigpeek',"
 # N17 上方那一疊裡到上限的卡,上限改了 / 關掉也不回倒數(18992 #959 L1 疊上來)(紅在 need_held_not_back)
 k apps/web/dist/ws.js 'if (!here || ntHeldOff(m)) ntBack(m); else ' 'if (!here) ntBack(m); else '
 # N18 回右下時計時器沒重開(只剩上方的卡時計時器是停的)(紅在 nt_back_no_timer)
@@ -55,11 +55,11 @@ k apps/web/dist/ws.js 'const r = (Number(more.dataset.rest) || 0) + hid;' 'const
 # N23 對話區不先縮,卡先被收(紅在 needs_fit_tl_first)
 k apps/web/dist/ws.js 'if (cut > 0) { tl.style.minHeight' 'if (cut > 1e9) { tl.style.minHeight'
 # N24 展開全部 / 只有一張時沒在自己框裡捲(紅在 needs_fit_one_card_scrolls)
-k apps/web/dist/ws.js "list.style.maxHeight = Math.max(80, Math.round(list.getBoundingClientRect().height - over)) + 'px'; return back();" 'return back();'
+k apps/web/dist/ws.js "list.style.maxHeight = h + 'px'; return back(); }" 'return back(); }'
 # N25 搜尋 / 分類畫面照樣把卡搬上去(看不見)(18992 #967 L1)(紅在 need_moved_without_slot)
 k apps/web/dist/ws.js '    if (!NT.slot) return false; // 18992' '    if (false) return false; // 18992'
 # N26 視窗變矮不重算(紅在 needs_fit_not_wired)
-k apps/web/dist/ws.js "window.addEventListener('resize', () => needsFit(), { passive: true });" ''
+k apps/web/dist/ws.js "window.addEventListener('resize', () => { if (S.needsFold && window.innerHeight > (S.needsFoldH || 0) + 40) { S.needsFold = false; return render(); } needsFit(); }, { passive: true });" ''
 # N27 收掉的卡 / 藏著的「還有 N 則」照樣顯示(class 的 display 蓋過 hidden)(紅在 needs_hidden_still_shown)
 k apps/web/dist/ws.css '.needs .ncard[hidden],.needs>.more[hidden]{display:none}' ''
 # N28 只量到輸入框,沒算外面幾層的下 padding / 框線(整頁照樣超出、會捲)(紅在 needs_fit_tl_first)
