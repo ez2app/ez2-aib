@@ -32,7 +32,7 @@ wk site_operation_worker.rs '    .map_err(|_| "forbidden")?;' \
    a_signature_that_is_not_the_owners_is_refused
 # no tenant map: a tenant is made up
 wk site_operation_worker.rs '    .ok_or("no_tenant")?;' \
-   '    .unwrap_or_else(|| "t-4my9g4".to_owned()); // knife' \
+   '    .unwrap_or_else(|| "t-zz9zz9".to_owned()); // knife' \
    no_tenant_map_no_work
 # a domain another table took since the plan is opened again
 wk site_operation_worker.rs '            if taken(at.tables, rule, &s.target).ok_or("no_table")? {' \

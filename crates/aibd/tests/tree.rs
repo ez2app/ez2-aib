@@ -338,16 +338,32 @@ fn set_low_never_lowers_a_reused_pid() {
     let mut bystander = Command::new("sleep").arg("600").spawn().unwrap();
     let bpid = bystander.id();
     let before = aib_sys::prio::nice_of(bpid).unwrap();
-    let mut h = spawn_tree(&spec("tree", "s-low-reuse")).unwrap();
+    let mut h = spawn_tree(&spec_lineage("tree", "s-low-reuse")).unwrap();
     let pids = ready_pids(&first_line(&mut h));
-    // Pretend a scan once saw `bpid` with a different start time (pid reuse).
+    // Pretend a scan once saw `bpid` with a different start time (pid reuse). Since afb95's
+    // M1 (#945) the scan inside set_low already gives such a record up, so this alone never
+    // reaches set_low's own check.
     h.record_for_test(bpid, 1);
+    let l1 = h.set_low();
+    let after1 = aib_sys::prio::nice_of(bpid);
+    // A pid reused within the same second: the start time matches, only the unique id the
+    // record was taken with differs. Nothing but set_low's own check skips it (knife P1).
+    let lin = lineage();
+    let unique = lin.unique_of(bpid).expect("reason: no_unique_id_read");
+    let start = TreeHandle::start_time_for_test(bpid).unwrap();
+    h.record_for_test(bpid, start);
+    h.record_unique_for_test(bpid, unique.wrapping_add(1));
     let l = h.set_low();
     let after = aib_sys::prio::nice_of(bpid);
     let root = aib_sys::prio::nice_of(h.root_pid());
     let _ = h.cancel(Duration::from_millis(300));
     let _ = bystander.kill();
     let _ = bystander.wait();
+    assert_eq!(
+        after1,
+        Ok(before),
+        "reason: reused_pid_other_start_lowered {l1:?}"
+    );
     assert_eq!(after, Ok(before), "reason: reused_pid_lowered {l:?}");
     assert_eq!(
         root,

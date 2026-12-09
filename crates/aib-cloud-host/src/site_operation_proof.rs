@@ -389,7 +389,7 @@ mod tests {
     #[test]
     fn golive_payload_is_the_shared_fixture() {
         let plan = Plan {
-            tenant: "jiangneng",
+            tenant: "acmetrade",
             serial_code: "0123456789abcdef",
             target: Target::Golive { code: "cdefghij" },
             plan_sha256: [0x11; 32],
@@ -406,7 +406,7 @@ mod tests {
 
     fn push_plan(target: Target<'_>) -> Plan<'_> {
         Plan {
-            tenant: "jiangneng",
+            tenant: "acmetrade",
             serial_code: "0123456789abcdef",
             target,
             plan_sha256: [0x11; 32],
@@ -532,7 +532,7 @@ mod tests {
         assert_eq!(
             verify(
                 &plan,
-                "jiangneng",
+                "acmetrade",
                 "0123456789abcdef",
                 now,
                 &owner(&key),
@@ -546,7 +546,7 @@ mod tests {
         assert_eq!(
             verify(
                 &plan,
-                "jiangneng",
+                "acmetrade",
                 "0123456789abcdef",
                 now,
                 &owner(&key),
@@ -599,7 +599,7 @@ mod tests {
         assert_eq!(
             verify(
                 &plan,
-                "jiangneng",
+                "acmetrade",
                 "0123456789abcdef",
                 now,
                 &owner(&key),

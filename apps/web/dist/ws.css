@@ -2038,7 +2038,7 @@ label.rvr{cursor:pointer}
 .acpick select{background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 6px;font:inherit}
 .acc{border:1px solid var(--line2);border-radius:10px;padding:8px 10px;background:var(--panel)}
 .ach{display:flex;align-items:center;gap:8px;margin-bottom:4px}
-.ach b{font-size:14px}
+.ach b,.ach .achn{font-size:14px}
 .ach .acs{font-size:12px;color:var(--dim)}
 .ach .acbtn{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .ach .acbtn .k{padding:2px 12px;font-size:12px}
@@ -2046,12 +2046,12 @@ label.rvr{cursor:pointer}
 .acl .acn{color:var(--text)}
 .acl .acb{display:inline-grid;grid-template-columns:repeat(10,8px);gap:2px}
 .acl .acb i{width:8px;height:8px;border-radius:2px;background:var(--line2)}
-.acl.lo .acb i.on{background:var(--blue)}
+.acl.lo .acb i.on{background:var(--green)}
 .acl.hi .acb i.on{background:var(--gold)}
 .acl.full .acb i.on{background:var(--red)}
 .acl.st .acb i.on{background:var(--dim)}
 .acl .acp{text-align:right;font-variant-numeric:tabular-nums}
-.acl.lo .acp{color:var(--blue)}.acl.hi .acp{color:var(--gold)}.acl.full .acp{color:var(--red)}.acl.st .acp{color:var(--dim)}
+.acl.lo .acp{color:var(--green)}.acl.hi .acp{color:var(--gold)}.acl.full .acp{color:var(--red)}.acl.st .acp{color:var(--dim)}
 .acl .acm{grid-column:1/-1;color:var(--dim);font-size:11px;padding-left:2px}
 .acl .acm.warn{color:var(--red)}
 /* 本人確認方式設定面板(c2f0b df67611099;Andy 21:1x 改方式放設定頁、不顯眼) */
@@ -2074,23 +2074,23 @@ label.rvr{cursor:pointer}
 /* 5b560 r8(001c4 截圖 codex-list-light):AI 登入欄約 300px,碼 76px 被拆三行「ABC / D-1 / 234」⇒ 卡片裡的碼一行,字級跟欄寬走(12 字元的碼 300px 也一行);內距縮小 */
 .acrl{container-type:inline-size}.acrl .rlcode{white-space:nowrap;word-break:normal;overflow-wrap:normal;letter-spacing:.06em;font-size:26px;font-size:clamp(14px,calc((min(100cqi,620px) - 48px) / 8.2),64px);padding:14px 6px}.acrl .rlcband{padding:12px 14px;gap:10px}.acrl .rlcbody{padding:14px 14px 12px}.acrl .rlcs{margin-top:14px;font-size:15px}.acrl .rlcfoot{padding:10px 14px}
 /* 同一張截圖:家名被截成「C…」(Claude / Codex 分不出,正是「按錯家」的情境)⇒ 窄卡時名字整個寫出,瀏覽器選單換到第二列,「已登入」寧可縮 */
-.acc{container-type:inline-size}.acc .ach b{flex:none}
-@container (max-width: 360px){.acc div.ach{grid-template-columns:16px 10px max-content minmax(0,1fr) 56px;row-gap:4px}.acc div.ach b{overflow:visible;text-overflow:clip}.acc div.ach .acs{overflow:hidden;text-overflow:ellipsis}.acc div.ach .acsel{grid-column:3/5;grid-row:2}.acc div.ach .acbtn{grid-column:5;grid-row:1}} /* div. 讓它比後面 .acc .ach 的基本版型(Andy 21:3x)多一分,窄卡時蓋過 */
+.acc{container-type:inline-size}.acc .ach b,.acc .ach .achn{flex:none}
+@container (max-width: 360px){.acc div.ach{grid-template-columns:16px 10px max-content minmax(0,1fr) 56px;row-gap:4px}.acc div.ach b,.acc div.ach .achn{overflow:visible;text-overflow:clip}.acc div.ach .acs{overflow:hidden;text-overflow:ellipsis}.acc div.ach .acsel{grid-column:3/5;grid-row:2}.acc div.ach .acbtn{grid-column:5;grid-row:1}} /* div. 讓它比後面 .acc .ach 的基本版型(Andy 21:3x)多一分,窄卡時蓋過 */
 .acsync{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px;font-size:11px;color:var(--dim)}.acsync .acft.old,.acl .acm.old{color:var(--orange)}.acsync .acsy{padding:1px 8px;font-size:11px;margin-left:auto}.acsync .acsym{flex-basis:100%;color:var(--dim)}.acsync .acsym.bad{color:var(--orange)}
 :root[data-theme="light"] .acsync .acft.old,:root[data-theme="light"] .acl .acm.old,:root[data-theme="light"] .acsync .acsym.bad{color:#9a5600}
 .acc .acq.st{opacity:.6}
 /* Andy 21:3x 整齊一致:第一列 ▸ · 燈 · 名字 · 狀態 · 瀏覽器 · 鈕;收合時第二列固定 5 小時 / 每週 兩格 */
 .acc .ach{display:grid;grid-template-columns:16px 10px minmax(0,1fr) auto 96px 56px;column-gap:6px;align-items:center;margin-bottom:0}
 .acc.open .ach{margin-bottom:6px}
-.acc .ach b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc .ach b,.acc .ach .achn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .acc .ach .acs{font-size:11px;white-space:nowrap}
 .acc .acsum{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 0 0 22px}
 .acc .acq{display:grid;grid-template-columns:auto 1fr 36px;align-items:center;gap:6px;font-size:11px}
 .acc .acq i{font-style:normal;color:var(--dim);white-space:nowrap}
 .acc .acmb{display:grid;grid-template-columns:repeat(10,1fr);gap:1px;min-width:0}
 .acc .acmb u{height:6px;border-radius:1px;background:var(--line2);text-decoration:none}
-.acc .acq .acmb u.on{background:var(--blue)}.acc .acq.hi .acmb u.on{background:var(--gold)}.acc .acq.full .acmb u.on{background:var(--red)}.acc .acq.st .acmb u.on{background:var(--dim)}
-.acc .acq b{text-align:right;color:var(--blue);font-variant-numeric:tabular-nums}
+.acc .acq .acmb u.on{background:var(--green)}.acc .acq.hi .acmb u.on{background:var(--gold)}.acc .acq.full .acmb u.on{background:var(--red)}.acc .acq.st .acmb u.on{background:var(--dim)}
+.acc .acq b{text-align:right;color:var(--green);font-variant-numeric:tabular-nums}
 .acc .acq.hi b{color:var(--gold)}.acc .acq.full b{color:var(--red)}.acc .acq.st b,.acc .acq.none b{color:var(--dim)}
 .acc .ach .acsel{width:100%;max-width:none}
 .acc .ach .acbtn{margin:0;display:block}
@@ -2160,7 +2160,7 @@ label.rvr{cursor:pointer}
 .icpv{display:flex;align-items:center;gap:8px;margin-top:6px}
 .arbox .arsum{display:flex;align-items:center;gap:8px;padding:6px 4px 2px;color:var(--mute);font-size:13px}
 .arbox.fold{padding-bottom:6px}
-.acwrap.acg{display:grid;gap:8px}.acg .acc{min-width:0;display:flex;flex-direction:column;gap:6px}.acg .acc.open{grid-column:1/-1}.acg .ach{display:flex;align-items:center;gap:6px;min-width:0}.acg .ach b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.acg .acgs{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim)}.acg .acc:not(.open) .acsum{display:flex;flex-direction:column;align-items:stretch;gap:4px}.acg .acgb{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.acg .acgb .acsel{max-width:100%;min-width:0;flex:1 1 90px}
+.acwrap.acg{display:grid;gap:8px}.acg .acc{min-width:0;display:flex;flex-direction:column;gap:6px}.acg .acc.open{grid-column:1/-1}.acg .ach{display:flex;align-items:center;gap:6px;min-width:0}.acg .ach b,.acg .ach .achn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.acg .acgs{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim)}.acg .acc:not(.open) .acsum{display:flex;flex-direction:column;align-items:stretch;gap:4px}.acg .acgb{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.acg .acgb .acsel{max-width:100%;min-width:0;flex:1 1 90px}
 .hcard{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:10px;border:1px solid var(--line2);border-radius:10px;background:var(--panel)}.hcard .ics1{display:flex;align-items:center;gap:6px}.hcard .hver{color:var(--dim);font-variant-numeric:tabular-nums}.hcard .ics1,.hcard .ict1{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 /* ebab8 12:28:收起的接力列一行放完(瀏覽器下拉跟名稱同一行);名稱 / 狀態太長就 …,窄到放不下先藏 OAuth / Key,再窄才換行 */
 .arbox{container-type:inline-size}.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;align-items:center;gap:6px}.arline .arnm{flex:0 1 auto;min-width:4em}.arline .arst{min-width:2em;overflow:hidden;text-overflow:ellipsis;flex:0 3 auto}.arline .arbr{flex:0 2 auto;min-width:64px;max-width:110px}.arline .archv{margin-left:auto}
@@ -2549,6 +2549,7 @@ label.rvr{cursor:pointer}
 .ezsub{font-size:11.5px;color:var(--dim);margin-top:2px}
 
 .ezchip.bad{color:#ff6b6b;border-color:color-mix(in srgb,#ff6b6b 55%,transparent)}
+.ezms.ezmk{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.ezms.ezmk small{color:var(--dim);font-size:11px}
 .ezuse li{padding:7px 10px}.ezur{display:flex;flex-direction:column;gap:2px;min-width:0}.ezur small{font-size:11.5px;color:var(--dim)}
 .ezbox .trm.warn{color:var(--gold)}
 
@@ -2622,3 +2623,39 @@ html.calm .brandt.big.hasnew .btype{animation-play-state:paused!important}
 html.calm .brandt .bnew{animation-play-state:paused!important}
 .out.big .bigx{display:block;width:100%;text-align:left;background:none;border:1px dashed var(--line2);border-radius:6px;color:var(--dim);font-size:12px;padding:4px 8px;cursor:pointer} /* 太大被截斷的一筆工具結果:收成一行灰字(5b560 12-08) */
 .out.big .bigpeek{margin:4px 0 0;max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:var(--dim)}
+
+/* r9-3 帳號 hover 卡(主人同意的帳號 hover 草圖):名字是一顆鈕(點了展開),虛線底 = 可以 hover;小卡浮在 body 上、不推擠 */
+.achn{font:inherit;font-size:14px;font-weight:700;color:inherit;background:none;border:0;border-bottom:1px dashed var(--line2);border-radius:0;padding:0;margin:0;cursor:pointer;text-align:left;min-width:0;justify-self:start;max-width:100%;width:auto}
+.achn:hover,.achn:focus-visible,.achn[aria-describedby]{color:var(--gold);border-bottom-color:var(--gold)}
+.acc.open .achn{border-bottom-color:transparent}
+.acpop{position:fixed;z-index:60;box-sizing:border-box;background:var(--panel);color:var(--text);border:1px solid var(--gold);border-radius:10px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:12px;line-height:1.45;pointer-events:auto}
+.acpop[hidden]{display:none}
+.acpop:before{content:"";position:absolute;top:-7px;left:var(--ax,22px);width:12px;height:12px;background:var(--panel);border-left:1px solid var(--gold);border-top:1px solid var(--gold);transform:rotate(45deg)}
+.acpop.up:before{top:auto;bottom:-7px;transform:rotate(225deg)}
+.acpop .acpt{color:var(--dim);margin-bottom:6px}
+.acpop .acpold{color:var(--orange)}
+:root[data-theme="light"] .acpop .acpold{color:#9a5600}
+.acpop .acpa{border-top:1px solid var(--line2);padding:7px 0 4px}
+.acpop .acpa:first-of-type{border-top:0}
+.acpop .acpl{display:flex;align-items:center;gap:6px;min-width:0}
+.acpop .acpe{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.acpop .acplan{white-space:nowrap;font-size:11px;border:1px solid var(--line2);border-radius:999px;padding:0 7px}
+.acpop .acplan.unk{color:var(--dim);border-style:dashed}
+.acpop .actag{white-space:nowrap;font-size:11px;border-radius:999px;padding:0 7px;margin-left:auto;border:1px solid var(--line2);color:var(--dim)}
+.acpop .actag.use{color:var(--green);border-color:var(--green)}
+.acpop .actag.full{color:var(--red);border-color:var(--red)}
+.acpop .acmini{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px;color:var(--dim);font-size:11.5px}
+.acpop .acmi{display:inline-flex;align-items:center;white-space:nowrap}
+.acpop .acmi b{font-weight:500;color:var(--text);font-variant-numeric:tabular-nums}
+.acpop .acpr{color:var(--dim);font-size:11.5px;margin-top:2px}
+.acpop .acpf{border-top:1px solid var(--line2);margin-top:6px;padding-top:6px;color:var(--dim);font-size:11.5px}
+.acpop .acpsr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.acsq{display:inline-flex;gap:2px;margin:0 5px;vertical-align:middle}
+.acsq i{width:7px;height:7px;border-radius:2px;background:var(--line2)}
+.acsq.lo i.on{background:var(--green)}.acsq.hi i.on{background:var(--gold)}.acsq.full i.on{background:var(--red)}
+.acsq.none{margin:0 3px}
+.acall{display:flex;justify-content:flex-end;margin-top:8px}
+@media (prefers-reduced-motion:no-preference){.acpop{animation:acpin .12s ease-out}@keyframes acpin{from{opacity:0}to{opacity:1}}}
+.arrow .armini{flex-basis:100%;padding-left:22px}.arrow .acmini{display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--dim);font-size:11px}.arrow .acmi{display:inline-flex;align-items:center;white-space:nowrap}.arrow .acmi b{font-weight:500;color:var(--text);font-variant-numeric:tabular-nums}
+/* r9-3:左欄窄(帳號接力框 400px 以下)時,瀏覽器選單換到下一行,名字與狀態整個露出;名字被截時 title 看全名 */
+@container (max-width:400px){.arrow .arline{flex-wrap:wrap;row-gap:4px}.arline .arnm{flex:1 1 auto}.arline .arst{overflow:visible;flex:0 0 auto}.arrow .arline .arbr{order:9;flex:1 1 100%;max-width:none;margin-left:calc(1.2em + 26px)}}

@@ -98,6 +98,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::managed_host_web::CANDIDATES,
     crate::time_saved::KIND,
     crate::account_usage::KIND,
+    crate::account_who::KIND,
     crate::account_usage::REFRESH,
     crate::relogin_browser::LIST,
     crate::relogin_browser::OPEN,
@@ -118,6 +119,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::ADD,
     crate::account_relay::REMOVE,
     crate::account_relay::ORDER,
+    crate::account_relay::LOGOUT,
+    crate::account_relay::USE,
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
     crate::account_relay::SEAT_ORDER,
@@ -158,6 +161,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::chat_keep::FAV_MOVE,
     crate::chat_keep::FAV_CATS_GET,
     crate::chat_keep::FAV_CATS_SET,
+    crate::chat_keep::FAV_PIN_ORDER,
     crate::brain_note::LIST,
     crate::brain_note::DELETE,
     crate::perm_tpl::LIST,
@@ -782,14 +786,25 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::chat_keep::FAV_EDIT
             | crate::chat_keep::FAV_MOVE
             | crate::chat_keep::FAV_CATS_GET
-            | crate::chat_keep::FAV_CATS_SET,
+            | crate::chat_keep::FAV_CATS_SET
+            | crate::chat_keep::FAV_PIN_ORDER,
         ) => {
             let keep_from_user_page = held_as_user_page(&page).await;
-            if keep_from_user_page || page.carried {
+            if keep_from_user_page {
                 return refuse(
                     StatusCode::FORBIDDEN,
                     "page_only",
                     "sent history and favourites are read and kept from the built-in page in this pairing only",
+                );
+            }
+            // a pairing carried over an update reads none either, and says so (5b560 12-09 L2 b):
+            // the page asks the person to pair again instead of showing an empty list
+            let keep_from_carried = page.carried;
+            if keep_from_carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "pair_carried", // chat-keep: a carried pairing pairs again
+                    "a pairing carried over an update reads no sent history or favourites; pair again",
                 );
             }
             let dir = st.contacts.folder().to_path_buf();
@@ -1133,6 +1148,34 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return crate::account_relay::browser_act(st, body).await;
         }
+        // the account a family's next seats open with (afb95 OPINION-acct-use-and-logout A): the
+        // built-in page in this pairing only, then the owner's fingerprint, counted
+        Some(crate::account_relay::USE) => {
+            let use_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if use_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the account next seats open with is chosen from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::use_act(st, body, by).await;
+        }
+        // one account logged out by its provider's own logout (afb95 OPINION-acct-use-and-logout
+        // B): the built-in page in this pairing only, then the owner's fingerprint
+        Some(crate::account_relay::LOGOUT) => {
+            let logout_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if logout_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account is logged out from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::logout_act(st, body, by).await;
+        }
         // an account's name (fc7f9 09:44): only the owner's word, no fingerprint, this page only
         Some(crate::account_relay::LABEL) => {
             let label_not_from_this_page = held_as_user_page(&page).await || page.carried;
@@ -1166,6 +1209,27 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // the AI accounts' usage the probes wrote; read only, nothing of the caller's is used
         Some(crate::account_usage::KIND) => {
             return crate::account_usage::page_act().await;
+        }
+        // r9-3 帳號卡 (afb95 OPINION-login-hover-account-card C7): who each provider is logged in
+        // as, masked; the built-in page in this pairing only, a carried pairing refused
+        Some(crate::account_who::KIND) => {
+            let who_from_user_page = held_as_user_page(&page).await;
+            if who_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "who the AI accounts are is read from the built-in page in this pairing only",
+                );
+            }
+            let who_from_carried = page.carried;
+            if who_from_carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "pair_carried",
+                    "a pairing carried over an update reads no account; pair again",
+                );
+            }
+            return crate::account_who::page_act().await;
         }
         // 丙: a provider's newest seat-stream limits read again and kept in aibd's own store; no
         // CLI is run, no provider asked, once a minute a provider
@@ -1346,7 +1410,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 _ => crate::site_seat::end_act(body).await,
             };
         }
-        // G3 (CONTRACT-jiangneng-site-ops-216d5-1201): a site opened / archived on an Ez2 host
+        // G3 (CONTRACT-acmetrade-site-ops-216d5-1201): a site opened / archived on an Ez2 host
         // card; the built-in page in this pairing only, applying needs the owner's key
         Some(
             k @ (crate::site_op_web::CREATE_PLAN
@@ -2799,6 +2863,34 @@ mod tests {
         assert!(
             gate < arm.find("label_act(st, body)").expect("act"),
             "reason: renamed_before_the_gate"
+        );
+        let at = src
+            .find("        Some(crate::account_relay::LOGOUT) => {")
+            .expect("reason: logout_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(concat!(
+                "held_as_user_page(&page).await || page.carried;\n            if logout_not_from",
+                "_this_page {\n                return refuse("
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_logs_out");
+        assert!(
+            gate < arm.find("logout_act(st, body, by)").expect("act"),
+            "reason: logged_out_before_the_gate"
+        );
+        let at = src
+            .find("        Some(crate::account_relay::USE) => {")
+            .expect("reason: use_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(concat!(
+                "held_as_user_page(&page).await || page.carried;\n            if use_not_from",
+                "_this_page {\n                return refuse("
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_chooses_the_account");
+        assert!(
+            gate < arm.find("use_act(st, body, by)").expect("act"),
+            "reason: chosen_before_the_gate"
         );
     }
 

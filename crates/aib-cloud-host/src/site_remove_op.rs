@@ -505,7 +505,7 @@ mod tests {
             hop: false,
         };
         let mut r = aib_cloud::site::record(&spec, "2026-11-10T01:00:00Z");
-        r["tenant_id"] = Value::from("t-4my9g4");
+        r["tenant_id"] = Value::from("t-zz9zz9");
         r
     }
 
@@ -649,7 +649,7 @@ mod tests {
     }
 
     fn go(f: &mut Fake) -> Done {
-        remove(f, "jiangneng", &row(), "OP1", "2026-12-02T00:00:00Z")
+        remove(f, "acmetrade", &row(), "OP1", "2026-12-02T00:00:00Z")
     }
 
     #[test]
@@ -670,7 +670,7 @@ mod tests {
                 "seopress_word",
                 "dns_off",
                 "destroy",
-                "unlist jiangneng abcdefgh",
+                "unlist acmetrade abcdefgh",
                 "records_off abcdefgh removed=\"2026-12-02T00:00:00Z\" op=\"OP1\" lic=[\"seopress\"]",
                 "unlock",
             ],

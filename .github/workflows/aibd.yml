@@ -4765,6 +4765,7 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-site-ops-apex.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-shield-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-shieldlock-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-shieldfile-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-logingate-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-loopback-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-health-6770f.sh
@@ -4776,5 +4777,8 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-cfonly-routea-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-errpage-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-workererr-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-maskcheck-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-hostread-6770f.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-netisolate-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sitepush-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-pushstatus-18992.sh

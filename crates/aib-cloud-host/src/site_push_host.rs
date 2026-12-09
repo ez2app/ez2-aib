@@ -405,7 +405,7 @@ mod tests {
 
     fn job() -> PushJob {
         PushJob {
-            gate_tenant: "jiangneng".into(),
+            gate_tenant: "acmetrade".into(),
             tenant: "t-zz9zz9".into(),
             plan_id: "00".repeat(32),
             code: "abcdefgh".into(),

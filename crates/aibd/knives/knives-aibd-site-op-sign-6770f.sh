@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=rust
-# SO1-SO9 (6770f 12-01; G3 of FLOW-andywin-owner-key-c2f0b-1201, CONTRACT-jiangneng-site-ops-216d5-1201 line 20-21):
+# SO1-SO9 (6770f 12-01; G3 of FLOW-andywin-owner-key-c2f0b-1201, CONTRACT-acmetrade-site-ops-216d5-1201 line 20-21):
 # aibd signs only the gate's own plan, read strictly, with the gate's byte layout, in a window whose words aibd
 # makes, once, with a key that signs. Each knife, put in, must turn its test red. Run from the repo root.
 set -eu

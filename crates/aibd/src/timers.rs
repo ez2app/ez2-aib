@@ -362,7 +362,7 @@ pub static SCREEN_CAPTURE_WAIT: Timer = Timer::operation(
     "media.screen_capture_wait",
     ms(100),
     secs(121),
-    "only while the page's 📸 crosshair is up (macOS /usr/sbin/screencapture -i, empty environment): re-check it until it exits, kill it at 2 min (5b560 12-08)",
+    "only while the page's 📸 crosshair is up (macOS aib-capture select, started answering for itself, runs screencapture -i; empty environment): re-check it until it exits, kill its group at 2 min (5b560 12-08; afb95 H 12-09)",
 );
 
 /// 「打開螢幕錄製設定」: the one /usr/bin/open of the Screen Recording pane, at most 10 s.
@@ -378,7 +378,7 @@ pub static SCREEN_PREFLIGHT_WAIT: Timer = Timer::operation(
     "media.screen_preflight_wait",
     ms(20),
     secs(5),
-    "only on a 📸 or 「打開螢幕錄製設定」 press on macOS: re-check the fresh aibd screen-preflight (empty environment; it only reads the Screen Recording permission) until it exits, kill it at 5 s (5b560 12-09: aibd's own read keeps the answer it had at start)",
+    "only on a 📸 or 「打開螢幕錄製設定」 press on macOS: re-check each fresh read (aibd screen-preflight, aib-capture preflight / ask; empty environment; they only read or ask the Screen Recording permission) until it exits, kill it at 5 s (5b560 12-09: a process keeps the answer it had at start; afb95 H)",
 );
 
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
@@ -431,6 +431,15 @@ pub static ACCOUNT_KEY_LOGIN: Timer = Timer::operation(
     ms(200),
     secs(61),
     "only while acct_add logs an API key in (codex login --with-api-key, key on stdin): re-check the child until it exits, kill it at 60 s and delete the new account folder (6770f account-relay N2)",
+);
+
+/// r9-3 per-account logout (afb95 OPINION-acct-use-and-logout B): the provider's own logout that
+/// hangs is killed.
+pub static ACCOUNT_LOGOUT: Timer = Timer::operation(
+    "account.logout",
+    ms(200),
+    secs(31),
+    "only while acct_logout runs the provider's own logout in one account's folder (codex logout, fixed args, a clean environment): re-check the child until it exits, kill its group at 31 s and answer logout_unconfirmed (afb95 OPINION-acct-use-and-logout B)",
 );
 
 /// N-webonly 第 4 件 (7ebca 11-20): a receipt ends without a page open.
@@ -557,6 +566,7 @@ pub static ALL: &[&Timer] = &[
     &SEAT_INPUT_WRITE_WAIT,
     &HOSTS_PROBE_WAIT,
     &ACCOUNT_KEY_LOGIN,
+    &ACCOUNT_LOGOUT,
     &GH_VIEW_WAIT,
     &HOST_EXEC_WAIT,
     &REPO_PUSH_WAIT,
