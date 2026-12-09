@@ -7740,7 +7740,8 @@
     const L = needCards(), P = S.pp || {};
     const msg = P.msg && P.msgAt && (P.ans || Date.now() - P.msgAt < 60000) ? `<div class="${P.msg.bad ? 'aerr' : 'aok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</div>` : ''; // 人格提案按了之後的結果一句
     if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false; // 9ad07 #986 N2:卡變少就放回來重量一次(放不下 needsFit 會再收)
-    if (!L.length || S.needsFold) return msg ? `<div class="needs" role="region" aria-label="要你按的">${msg}</div>` : ''; // r9-1:這一疊放不下(needsFit 量的)⇒ 卡只在「等你決定」分頁裡,不塞在按鈕列和輸入框中間;分頁清單開著時這一疊照留(拿掉會讓工具列 / 輸入框跳位)
+    // Andy 12-09(r17 截圖):按「待決」之後浮出框和這一疊是同一批卡,畫了兩份 ⇒ 浮出框開著時這一疊不畫卡(浮出的方式留著、下方的取消);人格提案的結果一句照留
+    if (!L.length || S.needsFold || S.tabPop === 'need') return msg ? `<div class="needs" role="region" aria-label="要你按的">${msg}</div>` : ''; // r9-1:這一疊放不下(needsFit 量的)⇒ 卡只在「待決」分頁裡,不塞在按鈕列和輸入框中間
     const open = !!S.needsOpen, shown = open ? L : L.slice(0, NEED_SHOW), rest = L.length - shown.length;
     // 「還有 N 則」一律畫出來(needsFit 收卡時要用);沒有多的就先藏著
     const more = L.length > 1 ? `<button type="button" class="k more" data-needsmore="1" data-rest="${rest}" aria-expanded="${open}"${!open && !rest ? ' hidden' : ''}>${open ? '收回' : needMoreWord(rest)}</button>` : '';

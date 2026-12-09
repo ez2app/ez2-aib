@@ -8270,6 +8270,11 @@ const shortcutChecks = (async () => {
   ok(all[1].h.includes('<div class="nwho">@名sa</div>') && all[2].h.includes('@名sb') && all[4].h.includes('held:@名sd') && all[4].h.includes('data-needgo="7"') && all[4].h.includes('data-needx="7"'), 'reason: needs_card_no_seat');
   let h = nb.needsHtml();
   ok((h.match(/class="ncard /g) || []).length === 3 && h.includes('data-needsmore="1"') && h.includes('還有 2 則'), 'reason: needs_cap_3 ' + (h.match(/class="ncard /g) || []).length);
+  // Andy 12-09(r17 截圖):「待決」浮出框開著時,下方這一疊不再畫同一批卡(只留人格提案的結果一句);別的分頁開著、或關上 ⇒ 照畫
+  { const pp0 = nb.S.pp; nb.S.tabPop = 'need'; ok(!nb.needsHtml().includes('class="ncard'), 'reason: needs_drawn_twice_with_tab_open');
+    nb.S.pp = Object.assign({}, pp0, { msg: { text: '提案已送出' }, msgAt: Date.now() }); const hm = nb.needsHtml(); ok(hm.includes('提案已送出') && !hm.includes('class="ncard'), 'reason: needs_msg_lost_with_tab_open');
+    nb.S.pp = pp0; nb.S.tabPop = 'inb'; ok((nb.needsHtml().match(/class="ncard /g) || []).length === 3, 'reason: needs_gone_with_other_tab');
+    nb.S.tabPop = null; ok((nb.needsHtml().match(/class="ncard /g) || []).length === 3, 'reason: needs_gone_with_tab_closed'); }
   nb.S.needsOpen = true; h = nb.needsHtml(); ok((h.match(/class="ncard /g) || []).length === 5 && h.includes('收回'), 'reason: needs_open_all');
   nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; ok(nb.needsHtml() === '', 'reason: needs_empty_draws');
   nb.NT.need.push({ nid: 8, seat: 'sd', res: 'person', next: 'x' }); nb.ntStayGone = () => true; nb.needSweep(true); ok(nb.needsHtml() === '' && !nb.NT.need.length && nb.NT.slot === true, 'reason: needs_gone_kept');
@@ -8359,7 +8364,7 @@ const shortcutChecks = (async () => {
     // afb95 #986 N1:同一張卡在清單和那一疊各一份 ⇒ 重畫後游標回到原本那一份
     ok(ws.includes("x.dataset.ansfor === ansF.card && !!x.closest('.tabpop') === ansF.pop);") && ws.includes("pop: !!(ae.closest && ae.closest('.tabpop')) }"), 'reason: ans_focus_other_copy');
     ok(ws.includes("    if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false;"), 'reason: needs_fold_kept_after_cards_drop'); // 9ad07 #986 N2
-    ok(ws.includes("    if (!L.length || S.needsFold) return msg ?"), 'reason: needs_fold_ignored');
+    ok(ws.includes("    if (!L.length || S.needsFold || S.tabPop === 'need') return msg ?"), 'reason: needs_fold_ignored');
     const css9 = read('apps/web/dist/ws.css');
     ok(/\.tabpop\{position:absolute;bottom:calc\(100% \+ 6px\)/.test(css9) && css9.includes('.tabpop.dn{bottom:auto;top:calc(100% + 6px)}') && css9.includes('.rowb .tab.zero .tbn{background:var(--line2);color:var(--dim)}') && /\.rowb \.tab\.fl\{animation:tabfl/.test(css9), 'reason: tab_css_missing');
   }
