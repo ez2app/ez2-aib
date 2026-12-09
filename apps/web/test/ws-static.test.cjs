@@ -1256,7 +1256,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     // afb95 L1(5b560 定):分頁藏起來也照倒數、照送;背景計時器被放慢時照實際經過的時間扣
     const mkN = (acts) => { const c = mk(); const store = {}; c.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; }, get length() { return Object.keys(store).length; }, key: (i) => Object.keys(store)[i] || null };
       c.store = store; c.hasAct = (t) => acts.includes(t); c.sent = []; c.fail = null; c.act = async (t, b) => { if (c.fail) throw c.fail; c.sent.push([t, b]); return {}; };
-      c.crypto = require('crypto').webcrypto; c.TextEncoder = TextEncoder; c.X = vm.runInContext('({ ...X, NT_AUTO, ntNextSet, ntFire, ntLive, ntLockKey, ntNextFill, ntActKind, ntTick, ntLockGc, ntStay, ntCur })', c); return c; };
+      c.crypto = { subtle: { digest: async (alg, buf) => Uint8Array.from(require('crypto').createHash('sha256').update(buf).digest()).buffer } }; c.TextEncoder = TextEncoder; // 雜湊在這裡當場算:真的 webcrypto 在背景執行緒算,兩次 flush 不保證算完(Linux 試跑 x20 有 1 次紅在 nt_next_lock_without_time)
+      c.X = vm.runInContext('({ ...X, NT_AUTO, ntNextSet, ntFire, ntLive, ntLockKey, ntNextFill, ntActKind, ntTick, ntLockGc, ntStay, ntCur })', c); return c; };
     const flush = () => new Promise((r) => setImmediate(r)), sha = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
     const raw = '  把第三份資料再核一次,核完寫進收據  ';
     { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: raw };
@@ -1357,7 +1358,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     // 鎖帶寫入時間(同 aibd send_key):同一句之後再寫一次會再倒數、再送;同一次寫入只送一次
     { const c = mkN(['seat_next_send']), X = c.X, t1 = new Date(Date.now() - 60000).toISOString(), t2 = new Date().toISOString();
       c.now.s1 = { state: 'reply', next: '做 X', updated_at: t1 }; X.ntPush({ kind: 'done', seat: 's1', title: 'a', text: 'b', next: '做 X' });
-      c.run(15100); await flush(); await flush(); ok(c.sent.length === 1 && c.store[X.ntLockKey('s1', '做 X', t1)] === 'sent' && !c.store[X.ntLockKey('s1', '做 X')], 'reason: nt_next_lock_without_time ' + Object.keys(c.store).join());
+      c.run(15100); await flush(); await flush(); ok(c.sent.length === 1 && c.store[X.ntLockKey('s1', '做 X', t1)] === 'sent' && !c.store[X.ntLockKey('s1', '做 X')], 'reason: nt_next_lock_without_time ' + c.sent.length + ' ' + c.store[X.ntLockKey('s1', '做 X', t1)] + ' ' + Object.keys(c.store).join());
       X.ntPush({ kind: 'done', seat: 's1', title: 'a5', text: 'b', next: '做 X' }); ok(!X.NT.items.find((x) => x.title === 'a5').next, 'reason: nt_next_same_write_twice');
       c.now.s1.updated_at = t2; X.ntPush({ kind: 'done', seat: 's1', title: 'a6', text: 'b', next: '做 X' }); const m6 = X.NT.items.find((x) => x.title === 'a6');
       ok(m6.next === '做 X' && X.ntLive(m6), 'reason: nt_next_rewrite_not_counting');
