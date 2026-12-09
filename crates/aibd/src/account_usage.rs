@@ -787,14 +787,19 @@ mod tests {
         assert!(load_store(&p).is_empty(), "reason: other_format_read");
         std::fs::write(&p, "x".repeat(MAX_STORE_BYTES as usize + 1)).unwrap();
         assert!(load_store(&p).is_empty(), "reason: big_file_read");
+        // r9 N (001c4 VERIFY-pv19-r8): a link is refused on Windows too; making the link there
+        // needs the symlink right (the Windows test machine and the CI runner have it), so a
+        // failure to make it fails the test rather than skipping the check
+        let real = d.path().join("real.json");
+        save_store(&real, &rows).unwrap();
+        assert_eq!(load_store(&real).len(), 2, "reason: plain_file_refused");
+        let link = d.path().join("link.json");
         #[cfg(unix)]
-        {
-            let real = d.path().join("real.json");
-            save_store(&real, &rows).unwrap();
-            let link = d.path().join("link.json");
-            std::os::unix::fs::symlink(&real, &link).unwrap();
-            assert!(load_store(&link).is_empty(), "reason: link_read");
-        }
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_file(&real, &link)
+            .expect("making a file link needs the symlink right");
+        assert!(load_store(&link).is_empty(), "reason: link_read");
     }
 
     /// AU9: once a minute a provider; the wait is whole seconds, at least 1.
