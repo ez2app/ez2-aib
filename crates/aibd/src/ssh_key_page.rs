@@ -243,12 +243,7 @@ impl Ask {
 
 /// The removal's window: the site and the full fingerprint; the card is in the params, so a
 /// ticket is for that one host (afb95 REVIEW-pr1014 N1).
-pub fn remove_ask(
-    card: &str,
-    site: &str,
-    fingerprint: &str,
-    by: String,
-) -> crate::owner_ok::Ask {
+pub fn remove_ask(card: &str, site: &str, fingerprint: &str, by: String) -> crate::owner_ok::Ask {
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_REMOVE,
