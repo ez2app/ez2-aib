@@ -141,6 +141,8 @@ for (const t of acts) {
   if (t === 'account_usage_refresh' && !rust.includes('"' + t + '"')) { ok(ws.includes("const acuCanSync = () => typeof hasAct === 'function' && hasAct('account_usage_refresh') === true;") && ws.includes("if (!ACU_ENGINE[k] || !acuCanSync()) return;") && ws.includes("const btn = can ? `<button type=\"button\" class=\"k acsy\""), 'reason: branch_only_act_not_gated ' + t); continue; }
   // r9-2 常用指令(18992 12-09 約定 fav_edit abbr / pinned + fav_pin_order,排在 r8 之後寫):頁面只在 version.acts 有 fav_pin_order 才送縮寫 / 掛上 / 順序,沒有就只記本頁。合進來後拿掉這行
   if (t === 'fav_pin_order' && !rust.includes('"' + t + '"')) { ok(ws.includes("const cmdSaves = () => ctHas('fav_pin_order');") && ws.includes("if (cmdSaves() && P.every((x) => x.id)) act('fav_pin_order',"), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // r10 併一行的快捷鍵(DECISION-onerow ⑦,18992 同一輪做 hotkeys_get / hotkeys_set):頁面只在 version.acts 有它們才讀、才存,沒有就只記本頁並說重整會回預設。合進來後拿掉這行
+  if (/^hotkeys_(get|set)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!ctHas('hotkeys_get')) return;") && ws.includes("if (!ctHas('hotkeys_set')) { say('這版 AIB 還不會保存快捷鍵"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -490,7 +492,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   {
     ok(!/AIB 還沒有 \$\{esc\(miss\.join/.test(ws), 'reason: ct_miss_prints_act_names');
     ok(/\$\{miss\.some\(\(t\) => t !== 'screen_capture'\) \? `<div class="ctn ctmiss">\$\{esc\(ctMissWord\(\)\)\}<\/div>` : ''\}/.test(ws), 'reason: ct_miss_not_plain');
-    const a = ws.indexOf('  const CT_MISS = {'), b = ws.indexOf('  function chatTools() {');
+    const a = ws.indexOf('  const CT_MISS = {'), b = ws.indexOf('  // ---- r10 按鈕併成一行');
     const box = { navigator: { languages: ['ja-JP'] } }; vm.createContext(box);
     vm.runInContext('const askLang = () => { const l = String(navigator.languages[0]).toLowerCase(); return /^ja/.test(l) ? "ja" : /^en/.test(l) ? "en" : /^ko/.test(l) ? "ko" : "zh-TW"; };\n' + ws.slice(a, b) + '\nthis.w = ctMissWord;', box);
     ok(/お気に入り/.test(box.w()), 'reason: ct_miss_not_japanese');
@@ -557,7 +559,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     { const box = { calls: [], CT: { note: '', att: [], shooting: true } }; vm.createContext(box);
       vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message); const act = async (t) => { calls.push(t); return {}; };\n' + ws.slice(a, b) + '\nthis.go = ctShot;', box);
       await box.go(); ok(box.calls.length === 0 && box.CT.shooting === true, 'reason: shot_twice_while_picking'); }
-    ok(ws.includes(`\${CT.shooting ? '<button type="button" class="ctb on" data-ct="shot" disabled aria-busy="true" title="在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)">📸 選取中…</button>' :`) && !ws.includes("CT.note = '在螢幕上拖框選一塊"), 'reason: shot_button_not_busy');
+    ok(ws.includes(`const btn = CT.shooting ? '<button type="button" class="bt tab tshot on" data-ct="shot" disabled aria-busy="true" title="在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)">📸 選取中…</button>' :`) && !ws.includes("CT.note = '在螢幕上拖框選一塊"), 'reason: shot_button_not_busy');
     })());
   }
 }
@@ -849,7 +851,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     box.win = true;
     ok(box.sendKey('送出') === '(Ctrl+Enter 送出)' && box.sendKey('寄出') === '(Ctrl+Enter 寄出)', 'reason: send_key_hint_win');
     const ph = ws.match(/<textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="[^"]*"/g) || [];
-    ok(ph.length === 4 && ph.filter((x) => /\$\{sendKey\('送出'\)\}"$/.test(x)).length === 3 && ph.filter((x) => /\$\{sendKey\('寄出'\)\}"$/.test(x)).length === 1, 'reason: send_key_hint_not_on_every_composer');
+    // r10(DECISION-onerow ⑤):四個輸入框的提示字都用 sendHint(送出鍵 + 原本工具列最右那格「↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可」)
+    ok(ph.length === 4 && ph.filter((x) => /\$\{sendHint\('送出'\)\}"$/.test(x)).length === 3 && ph.filter((x) => /\$\{sendHint\('寄出'\)\}"$/.test(x)).length === 1, 'reason: send_key_hint_not_on_every_composer');
+    { const h0 = ws.indexOf('  const sendHint = '), h1 = ws.indexOf('\n', h0); vm.runInContext(ws.slice(h0, h1) + '\nthis.sendHint = sendHint;', box);
+      ok(h0 > 0 && box.sendHint('寄出') === '(Ctrl+Enter 寄出 · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)', 'reason: send_hint_lost_history_line ' + box.sendHint('寄出')); }
   }
   // 複製鈕:三種完成的訊息都有;等候列(產生中)沒有
   ok((ws.match(/\$\{copyBtn\(/g) || []).length === 5, 'reason: copy_button_not_on_replies'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」
@@ -876,7 +881,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
 // §26 對話工具:截圖 + 標註 / 取色 / 送出紀錄 / 收藏(519d0 SPEC-web-capture-history-fav r0)
 {
   const css = read('apps/web/dist/ws.css');
-  ok((ws.match(/\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp"/g) || []).length === 4, 'reason: chat_tools_row_missing');
+  // r10:單席的 📸 畫在按鈕列(chatTools(true) 不再畫一行),另外三個輸入框照舊由 chatTools() 畫「📸 截圖 | 指令」一行
+  ok((ws.match(/\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp"/g) || []).length === 3 && (ws.match(/\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp"/g) || []).length === 1, 'reason: chat_tools_row_missing');
   ok(/data-ct="shot"/.test(ws) && /data-ct="pick"/.test(ws) && /data-ct="file"/.test(ws) && /data-ct="fav"/.test(ws), 'reason: chat_tool_buttons');
   // 送出紀錄:100 則、同上一則不存、權杖樣不存、游標在第一行才吃 ↑、送成功才記
   ok(/CT\.hist\.length = Math\.min\(CT\.hist\.length, 100\)/.test(ws) && /CT\.hist\[0\]\.text === t\) return/.test(ws) && /SECRETISH\.test\(t\)\) return/.test(ws), 'reason: history_rules');
@@ -1549,8 +1555,9 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/const to = A\.re \? A\.to : A\.from;/.test(seg) && /act\('message_send', \{ to_seat: to,/.test(seg), 'reason: cinb_resend_sent_to_sender');
   // 掛在單席送出框正上方 → r9-1(MOCK-decide-tab / MOCK-cmdbar,Andy 12-09):待審條收進按鈕列的「待審訊息 (n)」分頁(原「讀信」那顆的位置),框上方只留回信的那一行
   // r9-2(MOCK-cmdbar):按鈕列只留三顆 ——「等你決定 (n)」「待審訊息 (n)」「常用指令 ▴」;回報 / 交接 / 停手 / 總結收進常用指令
-  ok(ws.includes('      <div class="rowb">${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}\n'), 'reason: inbox_tab_not_in_row');
-  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
+  // r10(DECISION-onerow ①):併成一行 ——「📸 截圖 | 待決 | 訊息 | 指令」
+  ok(ws.includes('      <div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}\n'), 'reason: inbox_tab_not_in_row');
+  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.cpill\.curg\{background:var\(--red\)/.test(css) && /\.cpill\.cask\{background:var\(--orange\)/.test(css) && /\.ck\.csay\{background:var\(--gold2\)\}/.test(css) && /\.ck\.cblk\{background:#77777f\}/.test(css), 'reason: cinb_colors');
@@ -8053,7 +8060,7 @@ const shortcutChecks = (async () => {
   // 四個輸入框(單席 / 舊席寄信 / 共同對話 / 樹項目)上面都有那一疊,緊貼在附圖列之前
   for (const k of ['seat', 'legacy', 'shared', 'node']) {
     const at = ws.indexOf('data-send="' + k + '"'), ta = ws.lastIndexOf('<textarea', at), nd = ws.lastIndexOf('${needsHtml()}', ta);
-    ok(at > 0 && nd > 0 && ta - nd < 120 && ws.slice(nd, ta).includes('${chatTools()}<div class="send">'), 'reason: needs_not_above_input ' + k);
+    ok(at > 0 && nd > 0 && ta - nd < 120 && ws.slice(nd, ta).includes(k === 'seat' ? '${chatTools(true)}<div class="send">' : '${chatTools()}<div class="send">'), 'reason: needs_not_above_input ' + k);
   }
   // 等你決定不再浮在席窗最上方;人格提案卡不再畫在右欄「等你決定」頂端;樹項目不再單獨畫 askBar
   ok(!ws.includes('${judgeRowFor(s)}${decideBox(s)}') && !/\$\{askBar\(\)\}/.test(ws), 'reason: needs_old_place_kept');
@@ -8157,10 +8164,10 @@ const shortcutChecks = (async () => {
     // 9ad07 #986 N1:切到別席,「待審訊息」換成那一席的數字不算「變了」
     A.c.S.mode = 'seat_a'; A.c.F.tabBtn('inb', '待審訊息', 3); A.clock.now += 9000; A.c.S.mode = 'seat_b'; ok(!/ fl/.test(A.c.F.tabBtn('inb', '待審訊息', 1)), 'reason: tab_flash_on_seat_switch');
     const B = mkT({ S: { tabPop: 'need' }, cards: ['<div class="dcd">甲</div>', '<div class="dcd">乙</div>'] }), nb = B.c.F.needTab();
-    ok((nb.match(/<div class="ncard ndecide">/g) || []).length === 2 && nb.includes('等你決定 · 2 件') && nb.includes('aria-expanded="true"') && nb.includes('class="tabpop tpl"'), 'reason: need_tab_list_empty ' + nb.slice(0, 300));
+    ok((nb.match(/<div class="ncard ndecide">/g) || []).length === 2 && nb.includes('待決 · 2 件') && nb.includes('>待決<i class="tbn">2</i>') && nb.includes('aria-expanded="true"') && nb.includes('class="tabpop tpl"'), 'reason: need_tab_list_empty ' + nb.slice(0, 300));
     ok(!mkT({ cards: ['x'] }).c.F.needTab().includes('class="tabpop'), 'reason: need_tab_open_by_itself');
     const C = mkT({ S: { tabPop: 'inb', inbox: { rows: [] } }, mails: [{ id: 'm1' }, { id: 'm2' }] }), ib = C.c.F.inbTab({ seat_id: 's' });
-    ok((ib.match(/<div class="cit">/g) || []).length === 2 && ib.includes('待審訊息 · 2 封') && ib.includes('class="tabpop tpr"') && ib.includes('<i class="tbn">2</i>'), 'reason: inbox_tab_list_empty ' + ib.slice(0, 300));
+    ok((ib.match(/<div class="cit">/g) || []).length === 2 && ib.includes('訊息 · 2 封') && ib.includes('>訊息<i class="tbn">') && ib.includes('class="tabpop tpr"') && ib.includes('<i class="tbn">2</i>'), 'reason: inbox_tab_list_empty ' + ib.slice(0, 300));
     ok(mkT({ S: { tabPop: 'inb' } }).c.F.inbTab({ seat_id: 's' }).includes('這台 AIB 還沒有待審 API'), 'reason: inbox_tab_without_api');
     // 放上方或下方:上方 ≥ 240 或比下方大 ⇒ 上方;高度不超過那一邊
     const place = (top, bottom, ch) => { const cls = new Set(), p = { style: {}, classList: { toggle: (k, on) => (on ? cls.add(k) : cls.delete(k)) } }, b = { getBoundingClientRect: () => ({ top, bottom }) }; p.parentElement = { querySelector: () => b };
@@ -8188,7 +8195,7 @@ const shortcutChecks = (async () => {
   { const a = ws.indexOf('  function ntTick(now) {'), b = ws.indexOf('  const ntStill = '), c = ws.indexOf('  function ntBar(m) {'), d = ws.indexOf('\n', c);
     const tick = ws.slice(a, b) + ws.slice(c, d); ok(a > 0 && b > a && c > 0 && !/getElementById\('tl'\)|scrollTop|paddingBottom|\.height\b|ntAnchor|ntPad|needsFit|render\(/.test(tick) && /transform = 'scaleX\(/.test(ws.slice(c, d)), 'reason: nt_tick_moves_layout'); }
   ok(ws.includes("tail += (parseFloat(c.marginBottom) || 0) + (e === box ? 0 : (parseFloat(c.paddingBottom) || 0) + (parseFloat(c.borderBottomWidth) || 0));"), 'reason: needs_fit_page_tail');
-  ok(ws.includes("    needsFit(keepScroll); tabFlPaint(); tabPopPlace(); // 量好再還原捲動") && ws.includes("window.addEventListener('resize', () => { if (S.needsFold && window.innerHeight > (S.needsFoldH || 0) + 40) { S.needsFold = false; return render(); } needsFit(); }, { passive: true });"), 'reason: needs_fit_not_wired');
+  ok(ws.includes("    needsFit(keepScroll); tabFlPaint(); tabPopPlace(); floatClamp(); // 量好再還原捲動") && ws.includes("window.addEventListener('resize', () => { if (S.needsFold && window.innerHeight > (S.needsFoldH || 0) + 40) { S.needsFold = false; return render(); } needsFit(); }, { passive: true });"), 'reason: needs_fit_not_wired');
   ok(/@media \(max-width:700px\)\{\.needs\{width:100%\}\}/.test(css), 'reason: needs_narrow_not_full');
   ok(!/\.needs[^{]*\{[^}]*(animation|transition)/.test(css), 'reason: needs_animates');
   ok(ws.includes("'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]'"), 'reason: nt_avoid_needs');
@@ -8259,6 +8266,107 @@ const shortcutChecks = (async () => {
   ok(ws.includes("    { const r = cmdClick(x); if (r !== false) return r; } // r9-2 常用指令"), 'reason: cmd_click_not_wired');
   ok(ws.includes("if (!cmdFavSet(f, ab !== undefined ? { abbr: e.target.value } : { pinned: e.target.checked })) { if (pn !== undefined) e.target.checked = !e.target.checked; else e.target.value = (f && f.abbr) || ''; }"), 'reason: cmd_fav_row_not_wired');
   ok(ws.includes("document.addEventListener('pointerover', (e) => { const z = e.target && e.target.closest && e.target.closest('[data-cmdzone]'); if (z || S.cmdHov || S.cmdT) cmdHover(!!z); });"), 'reason: cmd_hover_not_wired');
+}
+// r10 按鈕併成一行(DECISION-onerow,Andy 12-09):「📸 截圖 | 待決 | 訊息 | 指令」;滑過截圖浮出 ⚠ 設定(權限沒開時)/ 🎥 錄影(灰、即將開放)/ 🎨 取色 / 📎 附件;
+// 快捷鍵預設 ⌃⇧S / ⌃⇧V / ⌃⇧C,點標記改、可還原、撞鍵 / 沒修飾鍵擋;存 aibd(hotkeys_get / hotkeys_set),沒有就只記本頁;輸入框裡的 ⌃⇧V 不攔(貼上純文字)
+{
+  const a = ws.indexOf('  // ---- r10 按鈕併成一行'), b = ws.indexOf('  // inRow:單席畫面');
+  ok(a > 0 && b > a, 'reason: onerow_missing');
+  const mkH = (o) => { const acts = [], says = [], ran = [];
+    const c = vm.createContext({ S: Object.assign({}, o.S || {}), CT: Object.assign({ att: [] }, o.CT || {}), navigator: { platform: o.win ? 'Win32' : 'MacIntel' }, Object, String, Number, Set, Date, Promise,
+      esc: (x) => String(x), ctHas: (t) => (o.acts || []).includes(t), say: (t, k) => says.push([t, k || '']), render: () => {}, errText: (e) => 'err:' + (e && e.code), setTimeout: () => 1, clearTimeout: () => {},
+      act: (t, body) => { acts.push([t, body]); return o.actFail ? Promise.reject({ code: o.actFail }) : Promise.resolve(o.actRes || {}); },
+      cmdTyping: (t) => !!(t && t.typing), ctShot: () => ran.push('shot'), ctPick: () => ran.push('pick'),
+      document: { getElementById: (id) => (id === 'inp' && o.inp !== false ? {} : null) } });
+    c.globalThis = c;
+    vm.runInContext(ws.slice(a, b) + 'this.F = { HK, hkOf, hkShow, hkBad, hkSet, hkReset, hkKey, hkLoad, shotGroup, hkClick };', c);
+    return { c, F: c.F, acts, says, ran }; };
+  const ev = (code, m, x) => Object.assign({ code, key: (x && x.key) || code, ctrlKey: /C/.test(m), altKey: /A/.test(m), shiftKey: /S/.test(m), metaKey: /M/.test(m), target: (x && x.target) || {}, prevented: 0, stopped: 0, preventDefault() { this.prevented++; }, stopPropagation() { this.stopped++; } }, x || {});
+  const flushH = () => new Promise((r) => setImmediate(r));
+  lateChecks.push((async () => {
+    let m = mkH({});
+    // 組合字:看 e.code(Mac 的 ⌥ 把字母變符號);修飾鍵順序固定;認不得的鍵 → ''
+    ok(m.F.hkOf(ev('KeyS', 'CS')) === 'C-S-s' && m.F.hkOf(ev('KeyS', 'CS', { key: 'ß' })) === 'C-S-s' && m.F.hkOf(ev('Digit3', 'A')) === 'A-3' && m.F.hkOf(ev('F5', 'M')) === 'M-F5' && m.F.hkOf(ev('ShiftLeft', 'S')) === '' && m.F.hkOf(ev('Semicolon', 'C')) === '', 'reason: hotkey_from_event');
+    ok(m.F.hkShow('C-S-s') === '⌃⇧S' && m.F.hkShow('C-A-S-M-F3') === '⌃⌥⇧⌘F3', 'reason: hotkey_label_mac ' + m.F.hkShow('C-S-s'));
+    const w = mkH({ win: true }); ok(w.F.hkShow('C-S-v') === 'Ctrl+Shift+V' && w.F.hkShow('A-S-1') === 'Alt+Shift+1', 'reason: hotkey_label_windows ' + w.F.hkShow('C-S-v'));
+    // 擋:單一字母、只加 Shift、撞另一顆、撞 ⌥1–⌥5;自己原本那組可以
+    ok(/要加/.test(m.F.hkBad('shot', 's')) && /要加/.test(m.F.hkBad('shot', 'S-s')) && /「錄影」/.test(m.F.hkBad('shot', 'C-S-v')) && /指令第 2 個/.test(m.F.hkBad('pick', 'A-2')) && m.F.hkBad('shot', 'C-S-s') === '' && m.F.hkBad('shot', 'C-A-x') === '' && /不能當快捷鍵/.test(m.F.hkBad('shot', '')), 'reason: hotkey_bad_combo_allowed');
+    // 這台沒有 hotkeys_set:改得了、說重整會回預設、不送 act;撞鍵擋下不改
+    ok(m.F.hkSet('shot', 'C-A-x') === true && m.F.HK.keys.shot === 'C-A-x' && m.acts.length === 0 && /重新整理/.test(m.says.join()), 'reason: hotkey_saved_without_act ' + JSON.stringify(m.acts));
+    ok(m.F.hkSet('pick', 'C-A-x') === false && !m.F.HK.keys.pick && /「截圖」/.test(m.says.join()), 'reason: hotkey_clash_saved');
+    // 有 hotkeys_set:整份送(沒設的 '');aibd 拒絕 ⇒ 放回原樣
+    const m2 = mkH({ acts: ['hotkeys_get', 'hotkeys_set'] }); m2.F.hkSet('rec', 'C-A-r');
+    ok(JSON.stringify(m2.acts) === '[["hotkeys_set",{"keys":{"shot":"","rec":"C-A-r","pick":""}}]]', 'reason: hotkey_set_body ' + JSON.stringify(m2.acts));
+    const m3 = mkH({ acts: ['hotkeys_set'], actFail: 'hotkey_taken' }); m3.F.hkSet('rec', 'C-A-r'); await flushH(); await flushH();
+    ok(!m3.F.HK.keys.rec && /已經有別的功能/.test(m3.says.join()), 'reason: hotkey_refused_kept ' + JSON.stringify([m3.F.HK.keys, m3.says]));
+    // 改回預設那組 = 拿掉自訂;還原 = 全拿掉
+    m2.F.hkSet('rec', 'C-S-v'); ok(!('rec' in m2.F.HK.keys), 'reason: hotkey_default_kept_as_custom');
+    m2.F.hkSet('pick', 'C-A-p'); m2.acts.length = 0; m2.F.hkReset(); ok(Object.keys(m2.F.HK.keys).length === 0 && JSON.stringify(m2.acts) === '[["hotkeys_set",{"keys":{"shot":"","rec":"","pick":""}}]]', 'reason: hotkey_reset ' + JSON.stringify(m2.acts));
+    // 讀回 aibd 的:格式不對 / 沒修飾鍵的不收
+    const m4 = mkH({ acts: ['hotkeys_get'], actRes: { keys: { shot: 'C-A-q', rec: 'v', pick: 'C-S-c;x' } } }); m4.F.hkLoad(); await flushH(); await flushH();
+    ok(JSON.stringify(m4.F.HK.keys) === '{"shot":"C-A-q"}' && m4.acts.length === 1, 'reason: hotkey_load_trusts_bad ' + JSON.stringify(m4.F.HK.keys));
+    m4.F.hkLoad(); ok(m4.acts.length === 1, 'reason: hotkey_load_every_render');
+    // 按下去:⌃⇧S 截圖、⌃⇧C 取色(都 preventDefault);⌃⇧V 錄影還沒好 ⇒ 說即將開放;沒有輸入框的畫面不攔
+    const m5 = mkH({}); const e1 = ev('KeyS', 'CS'); ok(m5.F.hkKey(e1) === true && e1.prevented === 1 && m5.ran.join() === 'shot', 'reason: hotkey_shot_not_run');
+    const e2 = ev('KeyC', 'CS'); m5.F.hkKey(e2); ok(e2.prevented === 1 && m5.ran.join() === 'shot,pick', 'reason: hotkey_pick_not_run');
+    const e3 = ev('KeyV', 'CS'); m5.F.hkKey(e3); ok(e3.prevented === 1 && /錄影即將開放/.test(m5.says.join()), 'reason: hotkey_rec_silent');
+    // 游標在輸入框:⌃⇧V(Windows 貼上純文字)照常、不攔;⌃⇧S 照樣是截圖
+    const e4 = ev('KeyV', 'CS', { target: { typing: true } }); ok(m5.F.hkKey(e4) === false && e4.prevented === 0, 'reason: hotkey_paste_plain_taken');
+    const e5 = ev('KeyS', 'CS', { target: { typing: true } }); ok(m5.F.hkKey(e5) === true && e5.prevented === 1, 'reason: hotkey_shot_not_in_textbox');
+    const m6 = mkH({ inp: false }); const e6 = ev('KeyS', 'CS'); ok(m6.F.hkKey(e6) === false && e6.prevented === 0 && !m6.ran.length, 'reason: hotkey_taken_without_composer');
+    // 改鍵:點標記 → 等;先按修飾鍵不算;下一個鍵就是新的;Esc 取消;點別處取消
+    const m7 = mkH({}); const tg = (k) => ({ closest: (q) => (q === '[data-hkset]' ? { dataset: { hkset: k } } : null) }), off = { closest: () => null };
+    m7.F.hkClick(tg('pick')); ok(m7.F.HK.wait === 'pick' && /按下新的組合/.test(m7.F.shotGroup()), 'reason: hotkey_wait_not_shown');
+    ok(m7.F.hkKey(ev('ShiftLeft', 'S', { key: 'Shift' })) === true && m7.F.HK.wait === 'pick', 'reason: hotkey_wait_ends_on_modifier');
+    m7.F.hkKey(ev('KeyP', 'CA')); ok(m7.F.HK.wait === '' && m7.F.HK.keys.pick === 'C-A-p' && !m7.ran.length, 'reason: hotkey_wait_not_saved ' + JSON.stringify(m7.F.HK.keys));
+    m7.says.length = 0; m7.F.hkClick(tg('shot')); m7.F.hkKey(ev('Escape', '', { key: 'Escape' })); ok(m7.F.HK.wait === '' && !m7.F.HK.keys.shot && m7.says.length === 0, 'reason: hotkey_esc_saved ' + JSON.stringify(m7.says));
+    m7.F.hkClick(tg('shot')); ok(m7.F.hkClick(off) === false && m7.F.HK.wait === '', 'reason: hotkey_wait_kept_on_click_away');
+    // 截圖鈕:平常只有一顆;滑過才浮出 錄影(灰、即將開放)/ 取色 / 附件 + 各自快捷鍵;⚠ 只在 aibd 說過權限沒開時;有自訂才出還原
+    const m8 = mkH({ acts: ['screen_permission_open'] }); let g = m8.F.shotGroup();
+    ok(/data-shotzone="1"/.test(g) && /data-ct="shot"/.test(g) && !/shotpop/.test(g), 'reason: shot_pop_without_hover');
+    m8.c.S.shotHov = true; g = m8.F.shotGroup();
+    ok(/data-ct="rec" disabled[^>]*>🎥 錄影\(即將開放\)<\/button><button type="button" class="hkb" data-hkset="rec"[^>]*>⌃⇧V</.test(g) && /data-ct="pick"[^>]*>🎨 取色<\/button><button type="button" class="hkb" data-hkset="pick"[^>]*>⌃⇧C</.test(g) && /data-ct="file"[^>]*>📎 附件</.test(g) && /data-hkset="shot"[^>]*>⌃⇧S</.test(g), 'reason: shot_pop_items ' + g);
+    ok(!/permopen/.test(g) && !/data-hkreset/.test(g), 'reason: shot_pop_extra_buttons');
+    m8.c.CT.permNeed = true; ok(/class="shotpop"[^>]*><button type="button" class="ctb shw" data-ct="permopen">⚠ 打開螢幕錄製設定/.test(m8.F.shotGroup()), 'reason: shot_perm_warn_missing');
+    const m9 = mkH({}); m9.c.S.shotHov = true; m9.c.CT.permNeed = true; ok(!/permopen/.test(m9.F.shotGroup()), 'reason: shot_perm_warn_without_act');
+    m8.F.HK.keys.shot = 'C-A-x'; ok(/data-hkreset="1"/.test(m8.F.shotGroup()) && /⌃⌥X/.test(m8.F.shotGroup()), 'reason: shot_reset_missing');
+    m8.c.CT.shooting = true; ok(!/shotpop/.test(m8.F.shotGroup()) && /📸 選取中…/.test(m8.F.shotGroup()), 'reason: shot_pop_while_picking');
+  })());
+  // 截圖失敗(權限沒開)記住、截成功 / 設定說已允許就拿掉
+  ok(ws.includes("if (code === 'screen_permission_needed') CT.permNeed = true;") && ws.includes("      CT.permNeed = false; // 截得到 = 權限已經開了") && ws.includes("if (r && r.allowed === true) CT.permNeed = false;"), 'reason: shot_perm_flag_not_kept');
+  // 接線:快捷鍵在 capture 階段、點擊在 onMainClick 第一段、滑過 120 / 250 ms
+  ok(ws.includes("  document.addEventListener('keydown', (e) => { hkKey(e); }, true);") && ws.includes("    { const r = hkClick(x); if (r !== false) return r; } // r10 快捷鍵標記") && ws.includes("e.target.closest('[data-shotzone]'); if (z || S.shotHov || S.shotT) shotHover(!!z); });") && ws.includes('const SHOT_IN = 120, SHOT_OUT = 250;'), 'reason: onerow_not_wired');
+  // 第二行工具列拿掉:不再有「☆ 收藏」「📎 附圖」鈕、不再有最右那格提示;另外三個輸入框畫「📸 截圖 | 指令」
+  ok(!ws.includes('>☆ 收藏</button>') && !ws.includes('>📎 附圖</button>') && !ws.includes('<span class="cth">↑ 叫回送出紀錄') && !ws.includes('<div class="ctools">'), 'reason: second_row_still_there');
+  { const c0 = ws.indexOf('  function chatTools(inRow) {'), c1 = ws.indexOf('\n  }\n', c0) + 4, cx = vm.createContext({ CT: { att: [], txt: [] }, ctHas: () => true, shotGroup: () => '[📸]', chvSpan: (on) => (on ? 'v' : '^'), ctHistHtml: () => '', ctFavHtml: () => 'FAV', esc: String, ctMissWord: () => '', txtChips: () => '', txtPeek: () => '', ctPickHtml: () => '' });
+    vm.runInContext(ws.slice(c0, c1) + 'this.t = chatTools;', cx);
+    ok(cx.t(true) === '<div class="ctw"></div>' && /<div class="rowb ctrow">\[📸\]<span class="rsep" aria-hidden="true"><\/span><span class="tabw tabr"><button type="button" class="bt tab tfav" data-ct="fav" aria-expanded="false" title="向上打開收藏清單">指令 v<\/button>/.test(cx.t()), 'reason: chat_tools_row_shape ' + cx.t()); }
+  const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+  // Andy 12-09:常用指令浮出列太窄(只露 4 顆)⇒ 從鈕左緣往右開、最寬 820px;出界由 floatClamp 推回(不出橫捲)
+  ok(css.includes('.cmdh{position:absolute;bottom:calc(100% + 8px);left:0;z-index:31;display:flex;align-items:center;gap:6px;padding:6px 8px;max-width:min(820px,calc(100vw - 24px));') && css.includes('.shotpop{position:absolute;bottom:calc(100% + 8px);left:0;z-index:31;') && css.includes('.shotpop::after{content:"";position:absolute;left:0;right:0;top:100%;height:10px}'), 'reason: float_strip_css');
+  { const f0 = ws.indexOf('  function floatClamp() {'), f1 = ws.indexOf('\n  }\n', f0) + 4;
+    const mkP = (l, r) => ({ style: { translate: '' }, getBoundingClientRect: () => ({ left: l, right: r }) });
+    const P = [mkP(300, 1100), mkP(-20, 200), mkP(10, 400)], cx = vm.createContext({ Math, document: { documentElement: { clientWidth: 1000 }, querySelectorAll: () => P } });
+    vm.runInContext(ws.slice(f0, f1) + 'this.f = floatClamp;', cx); cx.f();
+    ok(P[0].style.translate === '-108px 0' && P[1].style.translate === '28px 0' && P[2].style.translate === '', 'reason: float_clamp ' + P.map((p) => p.style.translate).join('|')); }
+}
+// r10(DECISION-onerow ③):收藏收進「指令」—— 清單兩段:常用(內建 + 掛上的)、☆ 收藏(還沒掛上的,點了放進輸入框 / 掛到常用);「+ 把剛剛送出的這則加到收藏」
+{
+  const a = ws.indexOf('  // ---- r9-2 常用指令'), b = ws.indexOf('\n  }\n', ws.indexOf('  function cmdFromHtml() {')) + 4;
+  const sent = [], c = vm.createContext({ S: { mode: 'seat_a', drafts: {}, tabPop: 'cmd' }, CT: { favs: [{ id: 'f1', text: '掛上的', abbr: '甲', pinned: true, pin_order: 1 }, { id: 'f2', text: '沒掛的 一則\n第二行', abbr: '', pinned: false }, { id: 'f3', text: '第三', abbr: 'cc', pinned: false }], hist: [{ text: '剛剛送的' }] },
+    QUICK: [['回報進度', 'Q0'], ['叫他交接', 'Q1'], ['先停手', 'Q2'], ['讀信', 'Q3'], ['總結', 'Q4']], Math, Number, String, Object, Promise, Date,
+    esc: (x) => String(x), chvSpan: (on) => (on ? 'v' : '^'), ctHas: () => false, ctFavLoad: () => {}, favWait: () => false, errText: () => '', say: () => {}, render: () => {}, tick: () => {},
+    seatById: (id) => (id === 'seat_a' ? { seat_id: 'seat_a' } : null), seatShort: () => '統籌', running: () => true, carryLock: () => false, sendSeat: async (id, t) => { sent.push(t); }, setTimeout: () => 1, clearTimeout: () => {}, act: () => Promise.resolve({}),
+    document: { getElementById: () => null, querySelector: () => null } });
+  vm.runInContext(ws.slice(a, b) + 'this.F = { cmdTab, cmdClick };', c);
+  const t = c.F.cmdTab({ seat_id: 'seat_a' });
+  ok(/>指令 \^<\/button>/.test(t) && t.includes('<b>指令 · 5 個常用</b>') && t.indexOf('常用(滑過時先顯示前 5 個)') < t.indexOf('☆ 收藏 · 2 則'), 'reason: cmd_list_two_sections ' + t.slice(0, 300));
+  ok((t.match(/class="cmdr cmdfv"/g) || []).length === 2 && t.includes('沒掛的 一則 第二行') && t.includes('data-cmdfput="1"') && t.includes('data-cmdfpin="2"') && !t.includes('data-cmdfput="0"'), 'reason: cmd_fav_rows ' + t);
+  ok(t.includes('<button type="button" class="k sm2" data-cthfav="0">+ 把剛剛送出的這則加到收藏</button>') && t.includes('data-cmdpick="1">管理收藏</button>'), 'reason: cmd_fav_add_last_missing');
+  c.CT.hist = [{ text: '第三' }]; ok(!c.F.cmdTab({ seat_id: 'seat_a' }).includes('data-cthfav'), 'reason: cmd_fav_add_last_dup');
+  const btn = (attr, v) => ({ closest: (q) => (q === '[' + attr + ']' ? { dataset: { [attr.replace('data-', '').replace(/-(\w)/g, (m, x) => x.toUpperCase())]: v } } : null) });
+  c.F.cmdClick(btn('data-cmdfput', '1')); ok(c.S.drafts.seat_a === '沒掛的 一則\n第二行' && sent.length === 0, 'reason: cmd_fav_put_sent ' + JSON.stringify(c.S.drafts));
+  c.F.cmdClick(btn('data-cmdfpin', '2')); ok(c.CT.favs[2].pinned === true, 'reason: cmd_fav_pin_lost');
 }
 // 18992 12-09(Andy 01:55 按 Claude 的「重綁」送成 codex):按下那一刻記住是哪一顆，放開時不是同一顆就不送;鍵盤(detail 0)照常
 {
