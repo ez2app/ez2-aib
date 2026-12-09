@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Trial (not to be merged): on ubuntu-latest the page check (page_static the_page_is_checked_without_a_browser)
 # was red once with no knife in (run 48283183967, rc 101, cause not found), so the ime-keep knives stay on macOS.
+# Second run (48325833992): 19/20, red on nt_next_lock_without_time. Likely cause: the test's webcrypto digest
+# outlasting two setImmediate turns; the test now hashes on the spot. This run checks that fix (want 20/20).
 # Cell "page check x20" runs that test 20 times with no knife and keeps every full output; cell "ime-keep" runs
 # knives-ime-keep-node on Linux (its os=macos line becomes os=unix in this checkout only). Ubuntu only.
 name: knives-linux-trial
