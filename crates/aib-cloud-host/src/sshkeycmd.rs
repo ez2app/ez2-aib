@@ -970,33 +970,108 @@ pub fn cmd_with(args: &[String], host: &mut dyn SshHost) -> u8 {
             return 3;
         }
     };
-    let Some(now) = time_of_op(&op) else {
-        eprintln!("unread:clock");
-        return 3;
-    };
     let internal = std::fs::read_to_string(INTERNAL_TENANTS)
         .ok()
         .map(|t| internal_of(&t));
-    let internal: Option<Vec<&str>> = internal
+    // ADR 0005: no sleep in this command; a child `sleep 1` is the one wait
+    let wait = || {
+        let _ = std::process::Command::new("/bin/sleep")
+            .arg("1")
+            .env_clear()
+            .status();
+    };
+    let at = Place {
+        lock: &paths,
+        op: &op,
+        pid: std::process::id(),
+        internal,
+        requests: std::path::Path::new(REQUESTS_DIR),
+        read_key: &read_key_file,
+        wait: &wait,
+    };
+    let out = cmd_in(&asked, host, &at);
+    if !out.out.is_empty() {
+        println!("{}", out.out);
+    }
+    if !out.err.is_empty() {
+        eprintln!("{}", out.err);
+    }
+    out.rc
+}
+
+/// How many one-second waits a remove gives a host lock another live operation holds before it
+/// is `refused:busy` (aeb5c #1012 N1: a revoke must not lose to another tenant's add). An add
+/// does not wait.
+pub const REMOVE_LOCK_TRIES: u32 = 60;
+
+/// Where the command reads and waits: the host's files in [`cmd_with`], a scratch folder in
+/// tests.
+pub struct Place<'a> {
+    pub lock: &'a crate::opstore::LockPaths,
+    /// This run's operation id; its clock ([`time_of_op`]).
+    pub op: &'a str,
+    pub pid: u32,
+    /// [`INTERNAL_TENANTS`] read; `None` when it could not be.
+    pub internal: Option<Vec<String>>,
+    /// [`REQUESTS_DIR`].
+    pub requests: &'a std::path::Path,
+    /// `--key-file`'s text ([`read_key_file`]).
+    pub read_key: &'a dyn Fn(&str) -> Result<String, &'static str>,
+    /// One wait between two tries for the host lock.
+    pub wait: &'a dyn Fn(),
+}
+
+/// What the command prints: stdout's JSON (when done), stderr's word, and the exit code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub rc: u8,
+    pub out: String,
+    pub err: String,
+}
+
+impl Said {
+    fn of(rc: u8, text: String) -> Said {
+        if rc == 0 {
+            Said {
+                rc,
+                out: text,
+                err: String::new(),
+            }
+        } else {
+            Said {
+                rc,
+                out: String::new(),
+                err: text,
+            }
+        }
+    }
+}
+
+/// The command once its words are read: the key file first (never under the host lock, afb95
+/// #1012 L1), then the host lock (a remove waits for a live holder, [`REMOVE_LOCK_TRIES`]; a
+/// holder cut off or a lock file that cannot be read is `unread:host_lock`), then [`run`]. A
+/// lock not given back after the run is `stuck:host_lock_kept` (7), the run's JSON still said.
+pub fn cmd_in(asked: &Asked, host: &mut dyn SshHost, at: &Place) -> Said {
+    let Some(now) = time_of_op(at.op) else {
+        return Said::of(3, "unread:clock".to_owned());
+    };
+    let internal: Option<Vec<&str>> = at
+        .internal
         .as_ref()
         .map(|i| i.iter().map(String::as_str).collect());
-    // the key is read before the host lock is taken: a stdin left open must not hold every
-    // tenant's writes on this host (afb95 #1012 L1)
-    let key_read = match &asked {
-        Asked::Add { key_file, .. } => Some(read_key_file(key_file)),
+    let key_read = match asked {
+        Asked::Add { key_file, .. } => Some((at.read_key)(key_file)),
         Asked::Remove { .. } => None,
     };
-    let read_key = |_: &str| -> Result<String, &'static str> {
-        key_read.clone().unwrap_or(Err("key_file_unread"))
+    let read_key = |p: &str| -> Result<String, &'static str> {
+        key_read.clone().unwrap_or_else(|| (at.read_key)(p))
     };
     let request = |tenant: &str, id: &str| -> Option<serde_json::Value> {
         if !aib_cloud::site::valid_code(tenant) || aib_cloud::sshkeyplan::Ticket::parse(id).is_err()
         {
             return None;
         }
-        let path = std::path::Path::new(REQUESTS_DIR)
-            .join(tenant)
-            .join(format!("{id}.json"));
+        let path = at.requests.join(tenant).join(format!("{id}.json"));
         let f = std::fs::File::open(path).ok()?;
         let text = read_capped(f, REQUEST_READ_MAX).ok()?;
         serde_json::from_str(&text).ok()
@@ -1007,19 +1082,38 @@ pub fn cmd_with(args: &[String], host: &mut dyn SshHost) -> u8 {
         read_key: &read_key,
         request: &request,
     };
-    let out = crate::opstore::with_held(&paths, &op, std::process::id(), |held| {
-        Ok(run(host, held, &asked, &env))
-    });
-    let (rc, text) = match out {
-        Ok(r) => r,
-        Err(_) => (2, "refused:busy".to_owned()),
+    let tries = match asked {
+        Asked::Remove { .. } => REMOVE_LOCK_TRIES,
+        Asked::Add { .. } => 0,
     };
-    if rc == 0 {
-        println!("{text}");
-    } else {
-        eprintln!("{text}");
+    let mut waited = 0;
+    loop {
+        let mut done = None;
+        let held = crate::opstore::with_held(at.lock, at.op, at.pid, |h| {
+            done = Some(run(host, h, asked, &env));
+            Ok(())
+        });
+        match (held, done) {
+            (Ok(()), Some((rc, text))) => return Said::of(rc, text),
+            (Err(_), Some((rc, text))) => {
+                let (out, err) = if rc == 0 {
+                    (text, "stuck:host_lock_kept".to_owned())
+                } else {
+                    (String::new(), format!("{text}\nstuck:host_lock_kept"))
+                };
+                return Said { rc: 7, out, err };
+            }
+            (Err(e), None) if crate::opstore::busy(&e) && waited < tries => {
+                waited += 1;
+                (at.wait)();
+            }
+            (Err(e), None) if crate::opstore::busy(&e) => {
+                return Said::of(2, "refused:busy".to_owned())
+            }
+            (Err(_), None) => return Said::of(3, "unread:host_lock".to_owned()),
+            (Ok(()), None) => return Said::of(7, "stuck:not_run".to_owned()),
+        }
     }
-    rc
 }
 
 #[cfg(test)]
@@ -2050,6 +2144,115 @@ mod tests {
             env_run(&mut s, "cli-add-shape", &asked_add("R-1", &fp), None),
             (2, "refused:ticket_shape".to_owned())
         );
+    }
+
+    /// A host lock under `d` with a fake `/proc` entry for each pid.
+    fn lock_paths(d: &Path, pids: &[u32]) -> LockPaths {
+        let p = LockPaths {
+            lock: d.join("host.lock"),
+            proc_root: d.join("proc"),
+            boot_id: d.join("boot_id"),
+        };
+        fs::write(&p.boot_id, format!("{BOOT}\n")).unwrap();
+        for pid in pids {
+            let pd = p.proc_root.join(pid.to_string());
+            fs::create_dir_all(&pd).unwrap();
+            let mut stat = format!("{pid} (aib-cloud-host) S");
+            for _ in 0..18 {
+                stat.push_str(" 0");
+            }
+            stat.push_str(" 77 0 0\n");
+            fs::write(pd.join("stat"), stat).unwrap();
+        }
+        p
+    }
+
+    /// The whole command on a scratch host: the key file is read while the host lock is free;
+    /// an add refuses a busy lock at once, a remove waits it out (and gives up after
+    /// REMOVE_LOCK_TRIES waits); a holder cut off is unread, not waited for (afb95 / aeb5c
+    /// #1012: the integration test with the wiring).
+    #[test]
+    fn the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one() {
+        const ME: &str = "20261210T083015Z-5a5b5c5d";
+        const OTHER: &str = "20261210T083000Z-01020304";
+        let d = scratch("cli-lock");
+        let p = lock_paths(&d, &[4321, 5555, 6666]);
+        let fp = crate::gate::fingerprint(&key_d().blob);
+        let seen = std::cell::Cell::new(None);
+        let lock_file = p.lock.clone();
+        let read_key = |_: &str| -> Result<String, &'static str> {
+            seen.set(Some(lock_file.exists()));
+            Ok(format!("{KEY_D}\n"))
+        };
+        let waits = std::cell::Cell::new(0u32);
+        let count = || waits.set(waits.get() + 1);
+        macro_rules! mk {
+            ($wait:expr) => {
+                Place {
+                    lock: &p,
+                    op: ME,
+                    pid: 4321,
+                    internal: Some(vec!["t1".to_owned()]),
+                    requests: &d,
+                    read_key: &read_key,
+                    wait: $wait,
+                }
+            };
+        }
+        // free: the key is read with no lock file, the add is done, the lock given back
+        let mut f = Fake::new(&roster(false), &[], &[], false);
+        let said = cmd_in(&asked_add(SHEET, &fp), &mut f, &mk!(&count));
+        assert_eq!(said.rc, 0, "{said:?}");
+        assert_eq!(seen.get(), Some(false), "reason: key_read_under_the_lock");
+        assert!(!p.lock.exists());
+        // another live operation holds it: an add does not wait
+        crate::opstore::acquire_with(&p, OTHER, 5555, crate::opstore::TakeOver::Never).unwrap();
+        let mut g = Fake::new(&roster(false), &[], &[], false);
+        assert_eq!(
+            cmd_in(&asked_add(SHEET, &fp), &mut g, &mk!(&count)).err,
+            "refused:busy"
+        );
+        assert_eq!(waits.get(), 0);
+        assert!(!g.calls.iter().any(|c| c == "write_roster"));
+        // a remove waits; the holder lets go on the third wait
+        let rm = Asked::Remove {
+            code: "site1".into(),
+            fp: FP_A.into(),
+            by: "o1".into(),
+        };
+        let let_go = || {
+            count();
+            if waits.get() == 3 {
+                crate::opstore::release(&p, OTHER, 5555).unwrap();
+            }
+        };
+        let mut h = Fake::new(&roster(false), &[jump_line(KEY_A)], &[ct_line(KEY_A)], true);
+        let said = cmd_in(&rm, &mut h, &mk!(&let_go));
+        assert_eq!(said.rc, 0, "reason: remove_did_not_wait {said:?}");
+        assert_eq!(waits.get(), 3);
+        // a holder that never lets go: busy after every wait
+        waits.set(0);
+        crate::opstore::acquire_with(&p, OTHER, 5555, crate::opstore::TakeOver::Never).unwrap();
+        let mut i = Fake::new(&roster(false), &[jump_line(KEY_A)], &[ct_line(KEY_A)], true);
+        assert_eq!(cmd_in(&rm, &mut i, &mk!(&count)).err, "refused:busy");
+        assert_eq!(waits.get(), REMOVE_LOCK_TRIES);
+        assert!(!i.calls.iter().any(|c| c == "write_roster"));
+        crate::opstore::release(&p, OTHER, 5555).unwrap();
+        // a holder cut off (its process gone): unread at once, nothing waited for
+        waits.set(0);
+        crate::opstore::acquire_with(&p, OTHER, 6666, crate::opstore::TakeOver::Never).unwrap();
+        fs::remove_dir_all(p.proc_root.join("6666")).unwrap();
+        let mut j = Fake::new(&roster(false), &[jump_line(KEY_A)], &[ct_line(KEY_A)], true);
+        assert_eq!(
+            cmd_in(&rm, &mut j, &mk!(&count)),
+            Said {
+                rc: 3,
+                out: String::new(),
+                err: "unread:host_lock".to_owned()
+            },
+            "reason: a_cut_off_holder_was_waited_for"
+        );
+        assert_eq!(waits.get(), 0);
     }
 
     /// remove answers its counts as JSON; a stuck remove gives 7 and its word.
