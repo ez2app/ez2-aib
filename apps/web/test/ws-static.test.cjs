@@ -926,8 +926,13 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
 {
   const dist = path.join(root, 'apps/web/dist');
   const bad = [];
-  // 5b560 12-09 唯一例外:aibd 自己在「螢幕錄製」清單被勾,那一句寫清單上顯示的名字 aibd。只放 ws.js 裡一字不差的這一整行,別處照擋
-  const AIBD_OK = '  const SCR_AIBD_TICKED = \'「螢幕錄製」清單裡的 aibd(AIB 的主程式)被打勾了:這樣每一席都看得到螢幕。請在清單裡選 aibd 那一筆,按清單下方的「−」把它拿掉(只拿掉 aibd,不要動 aib-capture);截圖改由 aib-capture 負責\';';
+  // 5b560 12-09 唯一例外(DECISION af9bcab0 第 2 題;aeb5c 判準:鍵名白名單,長度 1):aibd 自己在「螢幕錄製」清單被勾,那一句寫清單上顯示的名字 aibd。
+  // 以鍵名定位:ws.js 裡 'aibd_has_screen_permission' 那個分支用的常數,只放它的那一行定義;別處照擋(不以行號、不以整行字面)
+  const AIBD_KEYS = ['aibd_has_screen_permission'];
+  const wsText = fs.readFileSync(path.join(dist, 'ws.js'), 'utf8');
+  const keyUse = AIBD_KEYS.map((k) => [...wsText.matchAll(new RegExp("code === '" + k + "' \\? ([A-Z][A-Z0-9_]*) :", 'g'))]);
+  const okNames = keyUse.map((m) => (m.length === 1 ? m[0][1] : null));
+  const okDef = (l) => okNames.some((n) => n && l.startsWith('  const ' + n + " = '") && l.endsWith("';"));
   let aibdOk = 0;
   const pat2 = /['`](aibd|AIBD)(?=[ \u3000-\u9fff\uff00-\uffef])|(?<=[ \u3000-\u9fff\uff00-\uffef])(aibd|AIBD)['`]/g;
   const pat = /(?<![A-Za-z0-9_:.'\\-])(?<!叫 )(aibd|AIBD)(?![A-Za-z0-9_:.'-]| ctl| 的工具伺服器)/g;
@@ -935,7 +940,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     fs.readFileSync(path.join(dist, f), 'utf8').split('\n').forEach((l, i) => {
       const t = l.trimStart();
       if (/^(\/\/|\*|\/\*|<!--)/.test(t)) return;
-      if (f === 'ws.js' && l === AIBD_OK) { aibdOk += 1; return; }
+      if (f === 'ws.js' && okDef(l)) { aibdOk += 1; return; }
       const cut = l.indexOf(' // ');
       const code = cut < 0 ? l : l.slice(0, cut);
       // 字串開頭或結尾的 aibd('aibd 回了'、'連不上 aibd'):上面為了放過 'aibd' 程式比對,前後是引號就不看,這裡補(1a93b 合併時抓到 34 處)
@@ -944,7 +949,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     });
   }
   ok(bad.length === 0, 'reason: page_says_aibd (對外要寫 AIB)\n' + bad.slice(0, 20).join('\n'));
-  ok(aibdOk === 1, 'reason: aibd_exception_not_one_line ' + aibdOk);
+  ok(AIBD_KEYS.length === 1 && okNames.every(Boolean) && aibdOk === 1, 'reason: aibd_exception_not_one_key ' + okNames + ' ' + aibdOk);
   // 規則本身:擋得到、放得過
   const probe = (s) => s.match(pat) !== null;
   ok(probe("'連不上 aibd(重試中)'") && probe('Cannot reach aibd') && probe('<small>aibd</small>'), 'reason: brand_rule_misses');
