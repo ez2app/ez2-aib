@@ -55,7 +55,7 @@ sc '            return Fresh::Unknown;' '            return Fresh::Yes;' the_fre
 # PO14 📸 back on aibd's own read (reason: shot_reads_its_own_permission)
 sc '            may_shoot(fresh_here(), aib_sys::capture::allowed, capture_fresh)' '            may_shoot(Fresh::Unknown, aib_sys::capture::allowed, capture_fresh)' both_presses_read_the_permission_in_a_fresh_aibd
 # PO15 the settings press never sees a tick made since aibd started (reason: open_reads_its_own_permission)
-sc '            if capture_fresh() == Fresh::Yes {' '            if false && capture_fresh() == Fresh::Yes {' both_presses_read_the_permission_in_a_fresh_aibd
+sc '            let allowed = capture_fresh() == Fresh::Yes;' '            let allowed = false && capture_fresh() == Fresh::Yes;' both_presses_read_the_permission_in_a_fresh_aibd
 # PO16 the fresh aibd started with another argument (reason: yes_not_read)
 sysd '        .arg(PREFLIGHT_ARG)' '        .arg(PREFLIGHT_ARG).arg("--")' the_fresh_reads_exit_code_is_read_and_a_stuck_one_is_killed
 # PO17 the hidden argument answers another code (reason: preflight_code)

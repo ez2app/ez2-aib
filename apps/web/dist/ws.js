@@ -6562,7 +6562,7 @@
     try {
       const r = await act('screen_permission_open', {});
       CT.permAsked = !(r && r.allowed === true);
-      CT.note = r && r.allowed === true ? 'aib-capture 已經可以錄製螢幕:再按一次 📸' : '已打開「螢幕錄製」設定:把 aib-capture 打勾,再按一次 📸(AIB 換版後可能要再允許一次)';
+      CT.note = r && r.allowed === true ? '已打開「螢幕錄製」設定:aib-capture 已經可以錄製螢幕(要關掉就在那裡取消打勾);再按一次 📸 截圖' : '已打開「螢幕錄製」設定:把 aib-capture 打勾,再按一次 📸(AIB 換版後可能要再允許一次)';
     } catch (e) {
       const code = e && (e.code || e.reason);
       CT.note = code === 'not_supported' ? '這台不是 Mac,沒有這個設定' : (code === 'capture_rate' || code === 'capture_busy') ? '按太快了:等一下再按' : '設定沒打開:請自己到「系統設定 → 隱私權與安全性 → 螢幕錄製」把 aib-capture 打勾';

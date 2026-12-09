@@ -5,8 +5,9 @@
 # Recording; it starts aib-capture answering for itself (posix_spawn + responsibility disclaim, one
 # place), refuses 📸 while aibd itself is ticked, and never runs the crosshair or asks the system
 # itself. No disclaim call ⇒ nothing started, never a plain spawn. Each, broken, turns its test red.
-# Run from the repo root; -eo pipefail like GitHub's `shell: bash`. SI5 (signing flags) and SI6 (the
-# one-time ticket) are not in this file yet.
+# SI6: aib-capture asks the system or runs the crosshair only for the aibd whose cdhash it was built
+# with (not launchd, valid code, exactly that cdhash). Run from the repo root; -eo pipefail like
+# GitHub's `shell: bash`. SI5 (signing flags) is not in this file yet.
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 ds() { python3 -I scripts/knife.py crates/aib-sys/src/disclaim.rs "$1" "$2" \
@@ -64,4 +65,25 @@ sc '    let ticked = listed_here() && own();' \
 # SI4d aibd's start no longer checks itself (reason: not_said_at_start)
 mn '    let _ = aibd::screen_capture::warn_if_ticked(aib_sys::capture::allowed);' \
    '    let _ = aib_sys::capture::allowed();'
-echo "knives-screen-split-18992: SI1–SI4 all bit"
+# SI6 (afb95 12-09: the parent must be the aibd built in, its cdhash; no loopback ticket)
+# SI6 select (and ask) without the parent check (reason: select_without_aibd)
+cs '    if needs_aibd && !parent() {' \
+   '    if needs_aibd && !parent() && false {' \
+   select_is_refused_unless_the_parent_is_the_aibd_built_in
+# SI6b any readable parent is aibd (reason: other_parent_let_through)
+cs '    same_bytes(got.as_bytes(), want.as_bytes())' \
+   '    same_bytes(got.as_bytes(), want.as_bytes()) || !got.is_empty()' \
+   the_parent_must_be_the_aibd_built_in
+# SI6c started by launchd (open -a / launchctl) counts (reason: launchd_parent_let_through)
+cs '    if ppid <= 1 {' \
+   '    if ppid < 1 {' \
+   the_parent_must_be_the_aibd_built_in
+# SI6d a short built-in cdhash counts (reason: short_let_through)
+cs '        w.len() == 40 && w.bytes().all(|b| b.is_ascii_digit() || (b'"'"'a'"'"'..=b'"'"'f'"'"').contains(&b))' \
+   '        w.len() >= 39 && w.bytes().all(|b| b.is_ascii_digit() || (b'"'"'a'"'"'..=b'"'"'f'"'"').contains(&b))' \
+   the_parent_must_be_the_aibd_built_in
+# SI6e an upper-case built-in cdhash counts (reason: malformed_built_in_let_through)
+cs '        w.len() == 40 && w.bytes().all(|b| b.is_ascii_digit() || (b'"'"'a'"'"'..=b'"'"'f'"'"').contains(&b))' \
+   '        w.len() == 40 && w.bytes().all(|b| b.is_ascii_hexdigit())' \
+   the_parent_must_be_the_aibd_built_in
+echo "knives-screen-split-18992: SI1–SI4, SI6 all bit"

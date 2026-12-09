@@ -33,7 +33,9 @@
 //! list; aibd never asks itself) and opens the Screen Recording pane by its fixed address
 //! ([`aib_sys::capture::open_pane`]); the person ticks `aib-capture` there. Nothing else calls
 //! it: taking a picture without the permission is still only `screen_permission_needed`.
-//! - 200 `{result: "settings_opened", allowed}`: `allowed: true` = already allowed (no pane).
+//! - 200 `{result: "settings_opened", allowed}`: the pane opened; `allowed: true` = `aib-capture`
+//!   was already allowed (5b560 12-09, aeb5c #990: the pane opens then too, so the person can
+//!   untick it there).
 //! - 501 `not_supported`; 409 `capture_busy` / 429 `capture_rate` (its own gate); 500 `open_failed`.
 //! - [`DENY_ENV`] set: answered `allowed: false` without asking the system (test machines).
 //!
@@ -331,16 +333,19 @@ pub async fn permission_open_act(_st: AppState, body: Value) -> Response {
             if test {
                 return Ok(false);
             }
-            // already ticked (a process keeps its first answer: read in a fresh aib-capture)
-            if capture_fresh() == Fresh::Yes {
-                return Ok(true);
+            // already ticked? (a process keeps its first answer: read in a fresh aib-capture)
+            let allowed = capture_fresh() == Fresh::Yes;
+            if !allowed {
+                // aib-capture asks the system (its window; aib-capture lands in the list, never
+                // aibd); whatever it answers, the pane opens
+                let _ = wait_preflight(capture_start(aib_sys::capture::MODE_ASK), PREFLIGHT_LIMIT);
             }
-            // aib-capture asks the system (its window; aib-capture lands in the list, never
-            // aibd); whatever it answers, the pane opens
-            let _ = wait_preflight(capture_start(aib_sys::capture::MODE_ASK), PREFLIGHT_LIMIT);
+            // 5b560 12-09 (aeb5c #990, A): the pane opens when already allowed too, so the person
+            // can also untick it there; opening a fixed address gives nothing
             aib_sys::capture::open_pane()
                 .map_err(|_| ())
                 .and_then(|c| wait_open(c, OPEN_LIMIT))
+                .map(|_| allowed)
         })
     })
     .await
@@ -930,7 +935,7 @@ mod tests {
         );
         let open = body("pub async fn permission_open_act(");
         assert!(
-            open.contains("if capture_fresh() == Fresh::Yes {"),
+            open.contains("let allowed = capture_fresh() == Fresh::Yes;"),
             "reason: open_reads_its_own_permission"
         );
     }

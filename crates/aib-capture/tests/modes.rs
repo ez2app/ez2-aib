@@ -20,7 +20,13 @@ fn the_built_program_takes_its_modes_only() {
     let pre = run(&["preflight"]);
     if cfg!(target_os = "macos") {
         assert!(matches!(pre, Some(0 | 3)), "reason: preflight_code {pre:?}");
-        assert_eq!(run(&["select", "rel.png"]), Some(4), "reason: select_relative");
+        assert_eq!(run(&["select", "rel.png"]), Some(5), "reason: select_without_aibd");
+        let built_in = option_env!("AIB_CAPTURE_PARENT_CDHASH").is_some();
+        assert_eq!(
+            run(&["expect"]),
+            Some(if built_in { 0 } else { 3 }),
+            "reason: expect_code"
+        );
     } else {
         assert_eq!(pre, Some(2), "reason: preflight_code");
     }

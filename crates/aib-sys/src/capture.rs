@@ -118,13 +118,89 @@ pub const EXIT_USAGE: u8 = 64;
 pub const EXIT_REFUSED: u8 = 4;
 /// [`capture_main`] select: the crosshair program did not end well (Esc may be this too).
 pub const EXIT_FAILED: u8 = 1;
+/// `aib-capture expect`: prints the aibd cdhash it was built for ([`PARENT_CDHASH`]) and exits 0,
+/// or prints `none` and exits [`PREFLIGHT_NO`]. Read back by the swap sheet against the aibd it
+/// puts in place (afb95 12-09).
+pub const MODE_EXPECT: &str = "expect";
+/// [`capture_main`] ask / select: the parent is not the aibd this was built for (or it cannot be
+/// read): nothing asked, no crosshair.
+pub const EXIT_NOT_AIBD: u8 = 5;
+
+/// The cdhash (40 lowercase hex) of the signed aibd this `aib-capture` was built for, from the
+/// build's `AIB_CAPTURE_PARENT_CDHASH` (afb95 12-09: aibd is signed first, its cdhash read, then
+/// aib-capture built with it). A build without it refuses `ask` and `select` always.
+pub const PARENT_CDHASH: Option<&str> = option_env!("AIB_CAPTURE_PARENT_CDHASH");
+
+/// Whether `ppid` is the aibd `expect` names (afb95 12-09, SI6): a well-formed cdhash was built
+/// in, the parent is not launchd (1: started by `open -a` / `launchctl`, not by aibd), and its
+/// running code (validity checked) has exactly that cdhash. Anything unread ⇒ no.
+pub fn parent_ok(
+    expect: Option<&str>,
+    ppid: u32,
+    cdhash_of: impl FnOnce(u32) -> Option<String>,
+) -> bool {
+    let Some(want) = expect.filter(|w| {
+        w.len() == 40 && w.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }) else {
+        return false;
+    };
+    if ppid <= 1 {
+        return false;
+    }
+    let Some(got) = cdhash_of(ppid) else {
+        return false;
+    };
+    same_bytes(got.as_bytes(), want.as_bytes())
+}
+
+/// Equal, in time that does not depend on where they differ.
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
 
 /// All of `aib-capture` (its `main` passes its arguments, less the program name). Reads no
-/// environment; the argument list is the whole contract (module docs).
+/// environment; the argument list is the whole contract (module docs). `ask` and `select` only
+/// for the aibd it was built for ([`parent_ok`]).
 pub fn capture_main(args: &[std::ffi::OsString]) -> u8 {
+    capture_main_with(args, || {
+        parent_ok(
+            PARENT_CDHASH,
+            parent_pid(),
+            imp::cdhash_of,
+        )
+    })
+}
+
+#[cfg(unix)]
+fn parent_pid() -> u32 {
+    std::os::unix::process::parent_id()
+}
+
+#[cfg(not(unix))]
+fn parent_pid() -> u32 {
+    0
+}
+
+/// [`capture_main`] with the parent check given (tests).
+pub fn capture_main_with(args: &[std::ffi::OsString], parent: impl FnOnce() -> bool) -> u8 {
     let a: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
+    let needs_aibd = matches!(a.as_slice(), [m] if *m == MODE_ASK)
+        || matches!(a.as_slice(), [m, _] if *m == MODE_SELECT);
+    if needs_aibd && !parent() {
+        return EXIT_NOT_AIBD;
+    }
     match a.as_slice() {
         [m] if *m == MODE_PREFLIGHT => preflight_exit_code(),
+        [m] if *m == MODE_EXPECT => {
+            use std::io::Write;
+            let said = PARENT_CDHASH.unwrap_or("none");
+            let _ = writeln!(std::io::stdout(), "{said}");
+            if PARENT_CDHASH.is_some() {
+                0
+            } else {
+                PREFLIGHT_NO
+            }
+        }
         [m] if *m == MODE_ASK => {
             if !cfg!(target_os = "macos") {
                 PREFLIGHT_NONE
@@ -435,6 +511,138 @@ mod imp {
     /// The system's own opener for the settings address; never looked up on PATH.
     const OPEN: &str = "/usr/bin/open";
 
+    type CFRef = *const std::ffi::c_void;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFTypeDictionaryKeyCallBacks: u8;
+        static kCFTypeDictionaryValueCallBacks: u8;
+        fn CFNumberCreate(alloc: CFRef, kind: isize, value: *const std::ffi::c_void) -> CFRef;
+        fn CFDictionaryCreate(
+            alloc: CFRef,
+            keys: *const CFRef,
+            values: *const CFRef,
+            n: isize,
+            key_cb: *const u8,
+            value_cb: *const u8,
+        ) -> CFRef;
+        fn CFDictionaryGetValue(d: CFRef, key: CFRef) -> CFRef;
+        fn CFGetTypeID(x: CFRef) -> usize;
+        fn CFDataGetTypeID() -> usize;
+        fn CFDataGetLength(d: CFRef) -> isize;
+        fn CFDataGetBytePtr(d: CFRef) -> *const u8;
+        fn CFRelease(x: CFRef);
+    }
+
+    #[link(name = "Security", kind = "framework")]
+    extern "C" {
+        static kSecGuestAttributePid: CFRef;
+        static kSecCodeInfoUnique: CFRef;
+        fn SecCodeCopyGuestWithAttributes(
+            host: CFRef,
+            attrs: CFRef,
+            flags: u32,
+            guest: *mut CFRef,
+        ) -> i32;
+        fn SecCodeCheckValidity(code: CFRef, flags: u32, requirement: CFRef) -> i32;
+        fn SecCodeCopySigningInformation(code: CFRef, flags: u32, info: *mut CFRef) -> i32;
+    }
+
+    /// kCFNumberSInt32Type
+    const CF_SINT32: isize = 3;
+    /// kSecCSSigningInformation
+    const SIGNING_INFORMATION: u32 = 1 << 1;
+
+    /// Released when dropped (a +1 reference from a Create / Copy call; null is nothing).
+    struct Owned(CFRef);
+
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: a +1 reference this code got from a Create / Copy call.
+                unsafe { CFRelease(self.0) };
+            }
+        }
+    }
+
+    /// The cdhash (40 lowercase hex) of the running process `pid`, after the system checked that
+    /// its code is still valid; `None` when anything cannot be read.
+    pub fn cdhash_of(pid: u32) -> Option<String> {
+        let pid = i32::try_from(pid).ok()?;
+        // SAFETY: `pid` is a live i32 for the length of the call.
+        let num = Owned(unsafe {
+            CFNumberCreate(std::ptr::null(), CF_SINT32, (&raw const pid).cast())
+        });
+        if num.0.is_null() {
+            return None;
+        }
+        // SAFETY: an exported CFStringRef constant of Security.framework.
+        let key = unsafe { kSecGuestAttributePid };
+        let keys = [key];
+        let values = [num.0];
+        // SAFETY: one key and one value, both CF objects; the system's CFType callbacks.
+        let attrs = Owned(unsafe {
+            CFDictionaryCreate(
+                std::ptr::null(),
+                keys.as_ptr(),
+                values.as_ptr(),
+                1,
+                &raw const kCFTypeDictionaryKeyCallBacks,
+                &raw const kCFTypeDictionaryValueCallBacks,
+            )
+        });
+        if attrs.0.is_null() {
+            return None;
+        }
+        let mut code: CFRef = std::ptr::null();
+        // SAFETY: a null host (the system), a valid dictionary, an out pointer.
+        let rc = unsafe { SecCodeCopyGuestWithAttributes(std::ptr::null(), attrs.0, 0, &mut code) };
+        let code = Owned(code);
+        if rc != 0 || code.0.is_null() {
+            return None;
+        }
+        // SAFETY: a code object from the call above; no requirement.
+        if unsafe { SecCodeCheckValidity(code.0, 0, std::ptr::null()) } != 0 {
+            return None;
+        }
+        let mut info: CFRef = std::ptr::null();
+        // SAFETY: a valid code object and an out pointer.
+        let rc = unsafe { SecCodeCopySigningInformation(code.0, SIGNING_INFORMATION, &mut info) };
+        let info = Owned(info);
+        if rc != 0 || info.0.is_null() {
+            return None;
+        }
+        // SAFETY: an exported CFStringRef constant of Security.framework.
+        let unique_key = unsafe { kSecCodeInfoUnique };
+        // SAFETY: a valid dictionary and key; the value is not owned (get rule).
+        let unique = unsafe { CFDictionaryGetValue(info.0, unique_key) };
+        if unique.is_null() {
+            return None;
+        }
+        // SAFETY: a valid CF object.
+        let kind = unsafe { CFGetTypeID(unique) };
+        // SAFETY: no arguments.
+        let data_kind = unsafe { CFDataGetTypeID() };
+        if kind != data_kind {
+            return None;
+        }
+        // SAFETY: a valid CFData.
+        let n = usize::try_from(unsafe { CFDataGetLength(unique) }).ok()?;
+        // SAFETY: a valid CFData.
+        let p = unsafe { CFDataGetBytePtr(unique) };
+        if p.is_null() || n == 0 {
+            return None;
+        }
+        // SAFETY: `n` bytes at `p`, owned by `info`, which lives past this read.
+        let bytes = unsafe { std::slice::from_raw_parts(p, n) };
+        let mut hex = String::with_capacity(n * 2);
+        for b in bytes {
+            use std::fmt::Write;
+            let _ = write!(hex, "{b:02x}");
+        }
+        Some(hex)
+    }
+
     /// `aib-capture ask` only (`capture_main`).
     pub fn request_here() -> bool {
         // SAFETY: a documented CoreGraphics call with no arguments; it shows the system's own
@@ -515,6 +723,10 @@ mod imp {
 
     pub fn request_here() -> bool {
         false
+    }
+
+    pub fn cdhash_of(_pid: u32) -> Option<String> {
+        None
     }
 
     pub fn open_pane() -> Result<OpenChild, CaptureError> {
@@ -717,7 +929,7 @@ mod tests {
             (open.join("a.png").display().to_string(), "open_folder"),
         ] {
             assert_eq!(
-                capture_main(&os(&["select", &path])),
+                capture_main_with(&os(&["select", &path]), || true),
                 EXIT_REFUSED,
                 "reason: select_{why}"
             );
@@ -737,5 +949,84 @@ mod tests {
             Some(pid),
             "reason: not_disclaimed"
         );
+    }
+
+    /// afb95 SI6: `select` only for the aibd it was built for; checked before anything else
+    /// (here a relative name, refused later, shows the order). `preflight` / `expect` need no
+    /// parent. `ask` is checked the same way (`needs_aibd`), but never run here: it would show
+    /// the system's window.
+    #[test]
+    fn select_is_refused_unless_the_parent_is_the_aibd_built_in() {
+        let os = |v: &[&str]| -> Vec<std::ffi::OsString> { v.iter().map(Into::into).collect() };
+        let mut asked = 0;
+        assert_eq!(
+            capture_main_with(&os(&["select", "rel.png"]), || {
+                asked += 1;
+                false
+            }),
+            EXIT_NOT_AIBD,
+            "reason: select_without_aibd"
+        );
+        assert_eq!(asked, 1, "reason: parent_not_asked");
+        if cfg!(target_os = "macos") {
+            assert_eq!(
+                capture_main_with(&os(&["select", "rel.png"]), || true),
+                EXIT_REFUSED,
+                "reason: aibd_refused"
+            );
+        }
+        let no_parent = || -> bool { panic!("reason: parent_asked_for_a_read") };
+        let pre = capture_main_with(&os(&["preflight"]), no_parent);
+        assert!(
+            [PREFLIGHT_YES, PREFLIGHT_NO, PREFLIGHT_NONE].contains(&pre),
+            "reason: preflight_code {pre}"
+        );
+        let exp = capture_main_with(&os(&["expect"]), no_parent);
+        assert_eq!(exp, if PARENT_CDHASH.is_some() { 0 } else { PREFLIGHT_NO });
+    }
+
+    /// The parent check: a well-formed cdhash built in, not launchd, and exactly that cdhash.
+    #[test]
+    fn the_parent_must_be_the_aibd_built_in() {
+        let h = "0123456789abcdef0123456789abcdef01234567";
+        let same = |_: u32| Some(h.to_owned());
+        assert!(parent_ok(Some(h), 4242, same), "reason: aibd_refused");
+        assert!(!parent_ok(None, 4242, same), "reason: no_cdhash_built_in_let_through");
+        let up = h.to_uppercase();
+        assert!(
+            !parent_ok(Some(&up), 4242, |_| Some(up.clone())),
+            "reason: malformed_built_in_let_through"
+        );
+        let short = &h[..39];
+        assert!(
+            !parent_ok(Some(short), 4242, |_| Some(short.to_owned())),
+            "reason: short_let_through"
+        );
+        assert!(!parent_ok(Some(h), 1, same), "reason: launchd_parent_let_through");
+        assert!(!parent_ok(Some(h), 0, same), "reason: no_parent_let_through");
+        assert!(
+            !parent_ok(Some(h), 4242, |_| None),
+            "reason: unread_parent_let_through"
+        );
+        let other = "f123456789abcdef0123456789abcdef01234567";
+        assert!(
+            !parent_ok(Some(h), 4242, |_| Some(other.to_owned())),
+            "reason: other_parent_let_through"
+        );
+        assert!(
+            !parent_ok(Some(h), 4242, |_| Some(format!("{h}00"))),
+            "reason: longer_parent_let_through"
+        );
+    }
+
+    /// This test process's own parent: the cdhash is read as 40 hex, or not at all.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_running_parents_cdhash_reads_as_40_hex_or_none() {
+        if let Some(h) = imp::cdhash_of(std::os::unix::process::parent_id()) {
+            assert_eq!(h.len(), 40, "reason: cdhash_length {h}");
+            assert!(h.bytes().all(|b| b.is_ascii_hexdigit()), "reason: cdhash_hex {h}");
+        }
+        assert_eq!(imp::cdhash_of(u32::MAX), None, "reason: no_such_pid_read");
     }
 }
