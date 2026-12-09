@@ -78,6 +78,14 @@ fn lacks(s: &str, what: &str, why: &str) -> Res {
     Ok(())
 }
 
+/// Checks that could not run here (a tool missing): counted and printed, never silent (afb95
+/// REVIEW-PR996 port N1).
+static SKIPPED: AtomicUsize = AtomicUsize::new(0);
+
+fn skipped() {
+    SKIPPED.fetch_add(1, Ordering::Relaxed);
+}
+
 /// A temporary folder, removed on drop.
 struct Tmp(PathBuf);
 
@@ -382,7 +390,7 @@ fn r2_permissions(cx: &Ctx) -> Res {
         let mut it = t[i + key.len()..].lines();
         if it.next().is_some_and(|l| l.trim() == "with:") {
             block.extend(
-                it.take_while(|l| l.len() >= 10 && l[..10].trim().is_empty())
+                it.take_while(|l| l.get(..10).is_some_and(|h| h.trim().is_empty()))
                     .map(|l| format!("{l}\n")),
             );
         }
@@ -1073,6 +1081,7 @@ fn has_tomllib() -> bool {
 
 fn r5_meta(cx: &Ctx) -> Res {
     if !has_tomllib() {
+        skipped();
         println!("skip R5: python3 has no tomllib here (the meta step needs 3.11+)");
         return Ok(());
     }
@@ -1325,6 +1334,7 @@ fn tools_for_blocks() -> bool {
 
 fn d2_install_blocks(cx: &Ctx) -> Res {
     if !tools_for_blocks() {
+        skipped();
         println!("skip D2: needs shasum + bash");
         return Ok(());
     }
@@ -1376,6 +1386,7 @@ fn d2_install_blocks(cx: &Ctx) -> Res {
 
 fn d2_notes_blocks(cx: &Ctx) -> Res {
     if !tools_for_blocks() {
+        skipped();
         println!("skip D2 notes: needs shasum + bash");
         return Ok(());
     }
@@ -1436,6 +1447,7 @@ fn d4_no_comments(cx: &Ctx) -> Res {
 /// D5: an interactive zsh (-f, interactivecomments off) pasting the setting lines gets V and F.
 fn d5_zsh_paste(cx: &Ctx) -> Res {
     if !on_path("zsh") {
+        skipped();
         println!("skip D5: needs zsh (macOS Terminal's default shell)");
         return Ok(());
     }
@@ -1622,7 +1634,11 @@ pub fn run(args: &[String]) -> u8 {
             }
         }
     }
-    println!("release-wf: {} checks, {bad} failed", all.len());
+    let skip = SKIPPED.load(Ordering::Relaxed);
+    println!(
+        "release-wf: {} checks, {bad} failed, {skip} skipped (a tool missing here)",
+        all.len()
+    );
     u8::from(bad > 0)
 }
 
