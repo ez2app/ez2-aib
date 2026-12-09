@@ -671,7 +671,11 @@ mod tests {
         assert_eq!(answer_of(b"not json"), Value::Null);
         let mut long = br#"{"done":true}"#.to_vec();
         long.resize(ANSWER_MAX + 1, b' ');
-        assert_eq!(answer_of(&long), Value::Null, "reason: an_answer_past_the_cap_read");
+        assert_eq!(
+            answer_of(&long),
+            Value::Null,
+            "reason: an_answer_past_the_cap_read"
+        );
         long.truncate(ANSWER_MAX);
         assert_eq!(answer_of(&long), json!({"done": true}));
     }
