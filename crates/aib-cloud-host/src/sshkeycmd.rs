@@ -1549,6 +1549,34 @@ mod tests {
         assert!(f.hop);
     }
 
+    /// aeb5c M1 on 53e8aeca1d: another site the key opens whose record names another tenant:
+    /// its jump file is still narrowed (only taking away), but its container, sessions and hop
+    /// are not this roster's to judge; the command ends stuck on `site_record`.
+    #[test]
+    fn a_remove_leaves_a_site_of_another_tenant_to_a_person() {
+        let mut r = roster(false);
+        r["members"][0]["keys"][0]["sites"] = json!(["site1", "site2"]);
+        let j2 = |k: &str| jump_line(k).replace(CT, "10.77.0.13");
+        let mut f = Fake::new(&r, &[jump_line(KEY_A)], &[ct_line(KEY_A)], true)
+            .with_site2(&[j2(KEY_A)], &[ct_line(KEY_A)]);
+        f.others.get_mut("site2").unwrap().site.tenant = "t2".into();
+        assert_eq!(
+            run_remove(&mut f, "rm-other-tenant", FP_A),
+            Err(CmdBad::Stuck("site_record".into()))
+        );
+        // site2: the jump file narrowed, the rest untouched
+        assert_eq!(f.other("site2").jump, Before::Was(Vec::new()));
+        assert_eq!(f.other("site2").ct, Some(vec![ct_line(KEY_A)]));
+        assert!(f.other("site2").hop);
+        assert!(!f
+            .calls
+            .iter()
+            .any(|c| c.ends_with("@site2") && c != "write_jump@site2"));
+        // site1 done as ever
+        assert_eq!(f.jump_text(), "");
+        assert!(!f.hop);
+    }
+
     /// afb95 N2 on bc543f24ed: a stopped container is skipped (the jump file already shuts the
     /// key out), not failed, and said in the result.
     #[test]
