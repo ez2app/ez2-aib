@@ -120,12 +120,31 @@ fn load(dir: &Path) -> Result<Doc, Refused> {
                 ..Doc::default()
             })
         }
-        Err(_) => return Err(unreadable),
+        Err(e) => {
+            // one line, the file's name and why only, never what it holds (9ad07 REVIEW-pr976 N3)
+            tracing::warn!(file = FILE, error = %e.kind(), "chat-keep unreadable: left as it is");
+            return Err(unreadable);
+        }
     };
     match serde_json::from_slice::<Doc>(&bytes) {
         Ok(d) if d.version == 1 => Ok(d),
-        _ => Err(unreadable),
+        Ok(d) => {
+            tracing::warn!(
+                file = FILE,
+                version = d.version,
+                "chat-keep of another version: left as it is"
+            );
+            Err(unreadable)
+        }
+        Err(e) => Err(not_format(&e, unreadable)),
     }
+}
+
+/// A file that is not this format: one line in aibd.log (where it broke, never what it holds),
+/// and the refusal.
+fn not_format(e: &serde_json::Error, unreadable: Refused) -> Refused {
+    tracing::warn!(file = FILE, line = e.line(), "chat-keep not this format: left as it is");
+    unreadable
 }
 
 fn save(dir: &Path, d: &Doc) -> Result<(), Refused> {

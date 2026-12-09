@@ -746,7 +746,7 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
 
 /// What a work seat's sandbox is read-denied under aibd's data folder whether or not it is
 /// there yet (the listing below covers what is there when the seat starts).
-pub const WORK_DENY_NAMES: [&str; 15] = [
+pub const WORK_DENY_NAMES: [&str; 16] = [
     "trusted",
     // 管理網站 seats' site lists (site_seat::DIR; 3e53b 12-02 00:49)
     "sitedev",
@@ -765,6 +765,9 @@ pub const WORK_DENY_NAMES: [&str; 15] = [
     "messages.sqlite",
     crate::contacts::CONTACTS_FILE,
     crate::person::PERSON_FILE,
+    // the person's sent history and favourites (#976, 9ad07 REVIEW-pr976-f8946ab41e L1): a work
+    // seat opened before the file was first written would read it once it is there
+    crate::chat_keep::FILE,
 ];
 
 /// The most paths one work seat is read-denied by name; more and the seat is not opened.
@@ -4295,6 +4298,7 @@ mod tests {
             "contacts.json",
             "person.id",
             "messages.sqlite",
+            "chat-keep.json",
         ] {
             assert!(has(&format!("/d/{n}")), "reason: named_not_denied {n}");
         }
