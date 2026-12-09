@@ -38,7 +38,8 @@ ExecStart=/usr/local/sbin/aib-cloud-host site ssh-key sweep
 ";
 
 /// The sweep's systemd timer, word for word: every day at 00:15 UTC (most ends fall on the
-/// hour; a quarter past, they have passed), caught up after a stop, never moved at random.
+/// hour; a quarter past, they have passed) and 5 minutes after a boot (5b560 12-10), caught up
+/// after a stop, never moved at random.
 pub const SWEEP_TIMER: &str = "\
 # Ez2 site ssh-key sweep, daily. Generated; do not edit by hand.
 [Unit]
@@ -46,16 +47,17 @@ Description=Ez2 site ssh-key sweep, daily
 
 [Timer]
 OnCalendar=*-*-* 00:15:00 UTC
+OnBootSec=5min
 Persistent=true
 RandomizedDelaySec=0
-Unit=aib-cloud-sshkey-sweep.service
+Unit=ez2-sshkey-sweep.service
 
 [Install]
 WantedBy=timers.target
 ";
 
 /// The unit name the two texts above are installed as (`<name>.service`, `<name>.timer`).
-pub const SWEEP_UNIT: &str = "aib-cloud-sshkey-sweep";
+pub const SWEEP_UNIT: &str = "ez2-sshkey-sweep";
 
 /// Whether the host has been cut over to jump accounts (r2 §C, afb95 L1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -955,6 +957,9 @@ mod tests {
     fn the_timer_runs_daily_at_a_quarter_past_midnight_utc_without_arguments() {
         assert!(SWEEP_TIMER.contains("\nOnCalendar=*-*-* 00:15:00 UTC\n"));
         assert_eq!(SWEEP_TIMER.matches("OnCalendar=").count(), 1);
+        assert!(SWEEP_TIMER.contains("\nOnBootSec=5min\n"));
+        assert_eq!(SWEEP_TIMER.matches("OnBootSec=").count(), 1);
+        assert_eq!(SWEEP_UNIT, "ez2-sshkey-sweep");
         assert!(SWEEP_TIMER.contains("\nPersistent=true\n"));
         assert!(SWEEP_TIMER.contains("\nRandomizedDelaySec=0\n"));
         assert!(SWEEP_TIMER.contains(&format!("\nUnit={SWEEP_UNIT}.service\n")));

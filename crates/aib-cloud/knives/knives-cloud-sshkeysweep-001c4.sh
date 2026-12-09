@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-knives
-# SWP1-SWP26 (001c4 12-10, customer ssh P2b-1: DESIGN-p2b-sshkey-sweep r1-r3): the daily sweep only narrows. A line
+# SWP1-SWP27 (001c4 12-10, customer ssh P2b-1: DESIGN-p2b-sshkey-sweep r1-r3): the daily sweep only narrows. A line
 # in a shape it did not write leaves the whole site as it is when it is in the jump file, and only the container's
 # file and the hop when it is there (r2 §A, r3); without a roster to judge by only ended lines
 # go; a stale line stays only if it is the roster's but for an earlier end; an orphan account is emptied, closed and
 # cut; the hop is closed only when the roster opens nothing; only a missing jump block stops the run; exit codes take
-# the worst in the order 7 > 4 > 3 > 0, findings go to the summary; the timer runs daily at 00:15 UTC.
+# the worst in the order 7 > 4 > 3 > 0, findings go to the summary; the timer runs daily at 00:15 UTC and after a boot.
 # Each knife, put in, must turn its test red. Run from the repo root.
 set -eo pipefail
 set -eu
@@ -78,6 +78,10 @@ sw '        7 => 3,' \
 # SWP17 a second calendar line in the timer (at midnight) is not seen
 sw $'Persistent=true\nRandomizedDelaySec=0\nUnit=' \
    $'Persistent=true\nRandomizedDelaySec=0\nOnCalendar=*-*-* 00:00:00 UTC\nUnit=' \
+   the_timer_runs_daily_at_a_quarter_past_midnight_utc_without_arguments
+# SWP27 no run after a boot (5b560 12-10: daily and 5 minutes after a boot)
+sw $'OnBootSec=5min\nPersistent=true' \
+   $'OnStartupSec=5min\nPersistent=true' \
    the_timer_runs_daily_at_a_quarter_past_midnight_utc_without_arguments
 # SWP18 a roster that cannot be used does not fail the run (5b560 §H)
 sw '    if plan.skip.is_some() {' \
