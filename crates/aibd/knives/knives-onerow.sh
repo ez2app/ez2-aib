@@ -36,7 +36,7 @@ k apps/web/dist/ws.js "    if (HK.wait) { HK.wait = ''; render(); }" "    if (fa
 k apps/web/dist/ws.js "else { say('錄影即將開放'); render(); }" "else { render(); }"
 # OR13 keys read back from aibd taken without a check (red on hotkey_load_trusts_bad)
 k apps/web/dist/ws.js "typeof K[k] === 'string' && HK_RE.test(K[k]) && /(^|-)[CAM]-/.test(K[k]) && !hkSysBad(K[k])) HK.keys[k]" "typeof K[k] === 'string') HK.keys[k]"
-# OR14 the ⚠ settings button stays in the menu though aibd never said the permission is off (red on shot_pop_extra_buttons)
+# OR14 the ⚠ settings button stays in the menu though aibd never said the permission is off (red on perm_button_not_always, the source pin before shot_pop_extra_buttons)
 k apps/web/dist/ws.js "const perm = CT.permNeed && ctHas('screen_permission_open')" "const perm = ctHas('screen_permission_open')"
 # OR15 錄影 can be clicked before it is made (red on shot_pop_items)
 k apps/web/dist/ws.js 'data-ct="rec" disabled title' 'data-ct="rec" title'
