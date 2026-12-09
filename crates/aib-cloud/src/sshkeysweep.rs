@@ -768,7 +768,16 @@ mod tests {
         // in the jump file: the whole site is left as it is, orphan or not
         let shell = j2.replace("/usr/sbin/nologin", "/bin/sh");
         let no_forward = format!("restrict,port-forwarding,expiry-time=\"202702010000Z\",command=\"/usr/sbin/nologin\" {}", key(2));
-        for bad in [shell.as_str(), no_forward.as_str(), old.as_str()] {
+        // an end one character longer, a forward to a name (aeb5c #1007 L1)
+        let long_end = j2.replace("202702010000Z", "202702010000ZZ");
+        let to_name = j2.replace(CT, "db.example");
+        for bad in [
+            shell.as_str(),
+            no_forward.as_str(),
+            old.as_str(),
+            long_end.as_str(),
+            to_name.as_str(),
+        ] {
             let jump = [j2.as_str(), bad];
             let ct = [ok.as_str(), old.as_str()];
             for roster in [RosterIn::Read(&r), RosterIn::Orphan] {

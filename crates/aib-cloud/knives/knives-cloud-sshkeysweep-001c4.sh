@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-knives
-# SWP1-SWP23 (001c4 12-10, customer ssh P2b-1: DESIGN-p2b-sshkey-sweep r1-r3): the daily sweep only narrows. A line
+# SWP1-SWP26 (001c4 12-10, customer ssh P2b-1: DESIGN-p2b-sshkey-sweep r1-r3): the daily sweep only narrows. A line
 # in a shape it did not write leaves the whole site as it is when it is in the jump file, and only the container's
 # file and the hop when it is there (r2 §A, r3); without a roster to judge by only ended lines
 # go; a stale line stays only if it is the roster's but for an earlier end; an orphan account is emptied, closed and
@@ -64,8 +64,8 @@ sw '    plan.disconnect = jump_changes || ct_changes || orphan;' \
    '    plan.disconnect = jump_changes || ct_changes || (orphan && false); // knife' \
    an_orphan_account_is_emptied_closed_and_cut
 # SWP14 the hop is closed whenever the roster opens nothing, even when it is already closed
-sw '        plan.hop_off = site.hop_on && want_jump.is_empty();' \
-   '        plan.hop_off = site.hop_on || want_jump.is_empty(); // knife' \
+sw '        plan.hop_off = site.hop_on && want_jump.is_empty() && !ct_held;' \
+   '        plan.hop_off = site.hop_on || want_jump.is_empty() && !ct_held; // knife' \
    the_hop_closes_when_the_roster_opens_nothing_and_never_opens
 # SWP15 a jump block with more in it passes as the same
 sw '        Some(text) if text == JUMP_DROPIN => CutOver::Same,' \
@@ -76,13 +76,8 @@ sw '        7 => 3,' \
    '        7 => 1, // knife' \
    exit_codes_take_the_worst_in_their_order
 # SWP17 a second calendar line in the timer (at midnight) is not seen
-sw 'Persistent=true
-RandomizedDelaySec=0
-Unit=' \
-   'Persistent=true
-RandomizedDelaySec=0
-OnCalendar=*-*-* 00:00:00 UTC
-Unit=' \
+sw $'Persistent=true\nRandomizedDelaySec=0\nUnit=' \
+   $'Persistent=true\nRandomizedDelaySec=0\nOnCalendar=*-*-* 00:00:00 UTC\nUnit=' \
    the_timer_runs_daily_at_a_quarter_past_midnight_utc_without_arguments
 # SWP18 a roster that cannot be used does not fail the run (5b560 §H)
 sw '    if plan.skip.is_some() {' \
@@ -107,4 +102,16 @@ sw '        self.foreign > 0 || self.drift > 0' \
 # SWP23 a stale line taken out is not counted as stale
 sw '            stale: count(&[What::StaleKept, What::StaleRemoved]),' \
    '            stale: count(&[What::StaleKept]), // knife' \
+   a_stale_line_stays_only_if_it_is_the_roster_s_but_for_an_earlier_end
+# SWP24 an end longer than the tool's 12 digits and Z passes as the tool's (aeb5c #1007 L1)
+sw '    b.len() == 13 && b[..12].iter().all(u8::is_ascii_digit) && b[12] == b'"'"'Z'"'"'' \
+   '    b.len() >= 13 && b[..12].iter().all(u8::is_ascii_digit) && b[12] == b'"'"'Z'"'"' // knife' \
+   a_line_the_sweep_did_not_write_leaves_its_file_and_a_jump_one_the_site
+# SWP25 a forward to a name, not an address, passes as the tool's (aeb5c #1007 L1)
+sw "    !s.is_empty() && s.len() <= 15 && s.bytes().all(|c| c.is_ascii_digit() || c == b'.')" \
+   "    !s.is_empty() && s.len() <= 15 && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'.') // knife" \
+   a_line_the_sweep_did_not_write_leaves_its_file_and_a_jump_one_the_site
+# SWP26 a stale line kept also brings the roster's line in: the sweep adds a line (aeb5c #1007 L1)
+sw '                    out.notes.push(note(What::StaleKept));' \
+   '                    out.notes.push(note(What::StaleKept)); out.kept.push(String::from(w.as_str())); // knife' \
    a_stale_line_stays_only_if_it_is_the_roster_s_but_for_an_earlier_end
