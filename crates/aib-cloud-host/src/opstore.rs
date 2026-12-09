@@ -748,6 +748,49 @@ pub fn under_lock<T>(
     pid: u32,
     f: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
+    with_held(p, op, pid, |_| f())
+}
+
+/// Proof that the host lock is held as one operation. Its fields are private, so nothing
+/// outside this module can make one: the only way to get a `Held` is [`with_held`] after it
+/// took the lock, and it lives only while `with_held` still holds it. A function that writes
+/// what the lock guards (the jump accounts' key files, a site's key file) takes `&Held`, so
+/// calling it without the lock does not compile (P2a-0 r1).
+pub struct Held<'a> {
+    paths: &'a LockPaths,
+    op: &'a str,
+    pid: u32,
+}
+
+// P2a-2's `ssh-key` command is the first to read these
+#[allow(dead_code)]
+impl Held<'_> {
+    /// The operation holding the lock, for what it writes in its log.
+    pub fn op(&self) -> &str {
+        self.op
+    }
+
+    /// The lock's files: a function holding `Held` that starts a child process hands it the
+    /// same place.
+    pub fn paths(&self) -> &LockPaths {
+        self.paths
+    }
+
+    /// The process holding the lock.
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+}
+
+/// [`under_lock`], handing `f` the [`Held`] it needs to call what may only run under the
+/// lock. Same rules: refused at once without running `f` when another operation holds the
+/// lock or was cut off holding it; the lock is given back however `f` ends.
+pub fn with_held<T>(
+    p: &LockPaths,
+    op: &str,
+    pid: u32,
+    f: impl FnOnce(&Held) -> Result<T, String>,
+) -> Result<T, String> {
     match acquire_with(p, op, pid, TakeOver::Never) {
         Ok(Got::Taken) => {}
         // never with take_over false; refused all the same, nothing touched
@@ -759,7 +802,7 @@ pub fn under_lock<T>(
         }
         Err(e) => return Err(format!("{e}; nothing was changed")),
     }
-    let r = f();
+    let r = f(&Held { paths: p, op, pid });
     match (r, release(p, op, pid)) {
         (r, Ok(())) => r,
         (Ok(_), Err(e)) => Err(format!("done, but the host lock was not given back: {e}")),
@@ -1431,6 +1474,50 @@ mod tests {
             proc_root: d.join("proc"),
             boot_id: d.join("boot_id"),
         }
+    }
+
+    /// `with_held` (P2a-0 r1): `f` gets a `Held` naming the operation and process that hold
+    /// the lock, and the lock file says the same while `f` runs; refused without running `f`
+    /// while another live operation holds it; given back afterwards, also when `f` fails.
+    #[test]
+    fn with_held_hands_out_held_only_while_holding_the_lock() {
+        let d = scratch("withheld");
+        let p = paths(&d, BOOT_A);
+        fake_proc(&p.proc_root, 4242, 77);
+        fake_proc(&p.proc_root, 5151, 88);
+        let seen = with_held(&p, OP2, 5151, |h| {
+            let file = fs::read_to_string(&h.paths().lock)
+                .map(|t| holder_from_text(&t))
+                .ok()
+                .flatten();
+            Ok((h.op().to_owned(), h.pid(), file))
+        })
+        .expect("reason: with_held_free_runs");
+        assert_eq!((seen.0.as_str(), seen.1), (OP2, 5151));
+        assert!(
+            seen.2.is_some_and(|f| f.op == OP2 && f.pid == 5151),
+            "reason: with_held_f_runs_holding_the_lock"
+        );
+        assert!(!p.lock.exists(), "reason: with_held_given_back");
+        let failed: Result<(), String> = with_held(&p, OP2, 5151, |_| Err("no".to_owned()));
+        assert_eq!(failed, Err("no".to_owned()));
+        assert!(!p.lock.exists(), "reason: with_held_given_back_on_err");
+        let other = Holder {
+            op: OP1.to_owned(),
+            pid: 4242,
+            start_time: 77,
+            boot_id: BOOT_A.to_owned(),
+        };
+        fs::write(&p.lock, format!("{}\n", holder_json(&other))).unwrap();
+        let mut ran = false;
+        let busy = with_held(&p, OP2, 5151, |_| {
+            ran = true;
+            Ok(())
+        });
+        assert!(
+            !ran && busy.is_err_and(|e| e.contains("nothing was changed")),
+            "reason: with_held_ran_while_held"
+        );
     }
 
     /// `under_lock` (3e53b M4): another live operation holds the lock ⇒ refused, `f` never
