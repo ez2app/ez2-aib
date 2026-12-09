@@ -391,7 +391,7 @@ fn usage() -> ExitCode {
          | ci-scope [--json] [--root R] EVENT BASE HEAD \
          | no-new-python --base <ref> [--head <ref>] [--exceptions-from <ref>] \
          | aibd-spawn [--root DIR] (--base REF [--bootstrap] | --counts) \
-         | ui-words --base <ref> [--head <ref>] [--list-from <ref>] [--all] | docs-only-ci [ROOT] | release-wf [ROOT]"
+         | ui-words --base <ref> [--head <ref>] [--list-from <ref>] [--all] | docs-only-ci [ROOT] | release-wf [--no-skip] [ROOT]"
     );
     eprintln!("       {KNIFE_AFFECTED_USAGE}");
     eprintln!("       aib-xtask knife-shards plan --shards N --secs FILE --list FILE | knife-shards secs LOG...");

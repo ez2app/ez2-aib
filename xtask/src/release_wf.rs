@@ -29,8 +29,8 @@
 //! exit: 0 every check passed, 1 a check failed, 2 bad usage.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 pub const RELEASE_YML: &str = ".github/workflows/aibd-release.yml";
 pub const CLOUD_HOST_YML: &str = ".github/workflows/cloud-host.yml";
@@ -82,8 +82,75 @@ fn lacks(s: &str, what: &str, why: &str) -> Res {
 /// REVIEW-PR996 port N1).
 static SKIPPED: AtomicUsize = AtomicUsize::new(0);
 
-fn skipped() {
+/// `--no-skip` (ci.yml's docs job): a check that cannot run is red, not a quiet ok; the runner
+/// installs what the checks need (zsh) first (9ad07 REVIEW-pr996-rust M1). `cargo test` keeps
+/// skipping: a developer machine may lack a tool.
+static NO_SKIP: AtomicBool = AtomicBool::new(false);
+
+fn skipped(why: &str) -> Res {
     SKIPPED.fetch_add(1, Ordering::Relaxed);
+    println!("skip {why}");
+    ensure!(
+        !NO_SKIP.load(Ordering::Relaxed),
+        "{why} (--no-skip: a check that cannot run here is red)"
+    );
+    Ok(())
+}
+
+/// Longest any outside program here may run (9ad07 REVIEW-pr996-rust L2; the Python test gave
+/// 30 / 60 s): a stuck one is killed and the check is red, not a job held to its time limit.
+const RUN_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// `cmd` (stdout / stderr piped here) run with `input` on stdin, killed after RUN_LIMIT.
+fn output_within(cmd: &mut Command, what: &str, input: Option<&[u8]>) -> Result<Output, String> {
+    use std::io::{Read, Write};
+    let mut c = cmd
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{what}: {e}"))?;
+    let drain = |p: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            if let Some(mut p) = p {
+                let _ = p.read_to_end(&mut b);
+            }
+            b
+        })
+    };
+    let out = drain(c.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let err = drain(c.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    if let (Some(data), Some(mut i)) = (input, c.stdin.take()) {
+        // a child that exits without reading closes the pipe: its rc tells, not this write
+        let _ = i.write_all(data);
+    }
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(s) = c.try_wait().map_err(|e| format!("{what}: {e}"))? {
+            break s;
+        }
+        if start.elapsed() > RUN_LIMIT {
+            let _ = c.kill();
+            let _ = c.wait();
+            return Err(format!(
+                "{what}: still running after {}s, killed",
+                RUN_LIMIT.as_secs()
+            ));
+        }
+        // ADR 0005 names aibd's own waits; this is a build-tool check polling a child it started
+        #[allow(clippy::disallowed_methods)]
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    Ok(Output {
+        status,
+        stdout: out.join().unwrap_or_default(),
+        stderr: err.join().unwrap_or_default(),
+    })
 }
 
 /// A temporary folder, removed on drop.
@@ -147,19 +214,11 @@ fn on_path(name: &str) -> bool {
 
 /// SHA-256 (lowercase hex) by `shasum -a 256`, as the macOS install block checks it.
 fn sha256_hex(data: &[u8]) -> Result<String, String> {
-    use std::io::Write;
-    let mut c = Command::new("shasum")
-        .args(["-a", "256"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("shasum: {e}"))?;
-    c.stdin
-        .take()
-        .ok_or("shasum: no stdin")?
-        .write_all(data)
-        .map_err(|e| format!("shasum: {e}"))?;
-    let o = c.wait_with_output().map_err(|e| format!("shasum: {e}"))?;
+    let o = output_within(
+        Command::new("shasum").args(["-a", "256"]),
+        "shasum",
+        Some(data),
+    )?;
     let s = String::from_utf8_lossy(&o.stdout);
     let h = s.split_whitespace().next().unwrap_or_default();
     ensure!(
@@ -170,9 +229,27 @@ fn sha256_hex(data: &[u8]) -> Result<String, String> {
     Ok(h.to_owned())
 }
 
-/// One job of a workflow: after `  NAME:` up to the next `  job-name:` line.
+/// One job of a workflow: after `  NAME:` up to the next `  job_name-2:` line, the Python test's
+/// `^  [a-z][\w-]*:` (docs-only-ci's `[a-z][a-z-]*` is narrower: 9ad07 REVIEW-pr996-rust L3).
 fn job(yml: &str, name: &str) -> Result<String, String> {
-    crate::docs_only_ci::job(yml, name).ok_or_else(|| format!("no job {name}"))
+    let head = format!("  {name}:\n");
+    let mut lines = yml.split_inclusive('\n');
+    lines
+        .by_ref()
+        .find(|l| *l == head)
+        .ok_or_else(|| format!("no job {name}"))?;
+    Ok(lines.take_while(|l| !is_job_line(l)).collect())
+}
+
+/// `^  [a-z][\w-]*:\n`
+fn is_job_line(l: &str) -> bool {
+    l.strip_prefix("  ")
+        .and_then(|r| r.strip_suffix(":\n"))
+        .is_some_and(|n| {
+            let mut ch = n.chars();
+            ch.next().is_some_and(|c| c.is_ascii_lowercase())
+                && ch.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        })
 }
 
 /// The `run: |` script of the step with `id: <id>` in `job`, its indentation removed.
@@ -863,21 +940,22 @@ fn run_draft(
         fake.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let p = Command::new("bash")
-        .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", script])
-        .current_dir(&work)
-        .env("FAKE", &fake)
-        .env("PATH", path)
-        .env("TAG", TAG9)
-        .env("VERSION", "0.2.0-preview.9")
-        .env("GH_REPO", "o/r")
-        .env("EXPECTED_FILES", "2")
-        .env("GITHUB_OUTPUT", &out)
-        .env("RUNNER_TEMP", &rt)
-        .env("CAPTURE_FILES", if cap.is_some() { "1" } else { "0" })
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("bash: {e}"))?;
+    let p = output_within(
+        Command::new("bash")
+            .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", script])
+            .current_dir(&work)
+            .env("FAKE", &fake)
+            .env("PATH", path)
+            .env("TAG", TAG9)
+            .env("VERSION", "0.2.0-preview.9")
+            .env("GH_REPO", "o/r")
+            .env("EXPECTED_FILES", "2")
+            .env("GITHUB_OUTPUT", &out)
+            .env("RUNNER_TEMP", &rt)
+            .env("CAPTURE_FILES", if cap.is_some() { "1" } else { "0" }),
+        "bash",
+        None,
+    )?;
     let sleeps = std::fs::read_to_string(fake.join("sleeps"))
         .map(|s| s.split_whitespace().count())
         .unwrap_or(0);
@@ -1048,15 +1126,16 @@ fn run_meta(
         format!("[workspace.package]\nversion = \"{version}\"\n").as_bytes(),
     )?;
     let out = d.0.join("out");
-    let p = Command::new("bash")
-        .args(["-e", "-c", script])
-        .current_dir(&d.0)
-        .env("REF_TYPE", ref_type)
-        .env("REF_NAME", ref_name)
-        .env("GITHUB_OUTPUT", &out)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("bash: {e}"))?;
+    let p = output_within(
+        Command::new("bash")
+            .args(["-e", "-c", script])
+            .current_dir(&d.0)
+            .env("REF_TYPE", ref_type)
+            .env("REF_NAME", ref_name)
+            .env("GITHUB_OUTPUT", &out),
+        "bash",
+        None,
+    )?;
     Ok((
         p.status.code().unwrap_or(-1),
         std::fs::read_to_string(&out).unwrap_or_default(),
@@ -1070,20 +1149,17 @@ fn run_meta(
 
 /// The meta step reads Cargo.toml with python3's tomllib (3.11+, as on ubuntu-latest).
 fn has_tomllib() -> bool {
-    Command::new("python3")
-        .args(["-I", "-c", "import tomllib"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    output_within(
+        Command::new("python3").args(["-I", "-c", "import tomllib"]),
+        "python3",
+        None,
+    )
+    .is_ok_and(|o| o.status.success())
 }
 
 fn r5_meta(cx: &Ctx) -> Res {
     if !has_tomllib() {
-        skipped();
-        println!("skip R5: python3 has no tomllib here (the meta step needs 3.11+)");
-        return Ok(());
+        return skipped("R5: python3 has no tomllib here (the meta step needs 3.11+)");
     }
     let s = step_script(&cx.wf()?, "meta", "v")?;
     let (rc, got, log) = run_meta(&s, "0.2.0-preview.1", "tag", "aibd-v0.2.0-preview.1")?;
@@ -1270,15 +1346,16 @@ fn run_block(cx: &Ctx, f: &str, sums: Sums, stale: bool) -> Result<BlockRun, Str
         std::env::var("PATH").unwrap_or_default()
     );
     // run where a user pastes it (~/Downloads holds the stale files); never in the repo / cwd
-    let p = Command::new("bash")
-        .args(["-c", &sh])
-        .current_dir(home.join("Downloads"))
-        .env("HOME", &home)
-        .env("SRC", &src)
-        .env("PATH", path)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("bash: {e}"))?;
+    let p = output_within(
+        Command::new("bash")
+            .args(["-c", &sh])
+            .current_dir(home.join("Downloads"))
+            .env("HOME", &home)
+            .env("SRC", &src)
+            .env("PATH", path),
+        "bash",
+        None,
+    )?;
     let leaked: Vec<String> = list_dir(Path::new("."))
         .into_iter()
         .filter(|n| !here.contains(n))
@@ -1334,9 +1411,7 @@ fn tools_for_blocks() -> bool {
 
 fn d2_install_blocks(cx: &Ctx) -> Res {
     if !tools_for_blocks() {
-        skipped();
-        println!("skip D2: needs shasum + bash");
-        return Ok(());
+        return skipped("D2: needs shasum + bash");
     }
     for f in INSTALLS {
         let r = run_block(cx, f, Sums::Ok, false)?;
@@ -1386,9 +1461,7 @@ fn d2_install_blocks(cx: &Ctx) -> Res {
 
 fn d2_notes_blocks(cx: &Ctx) -> Res {
     if !tools_for_blocks() {
-        skipped();
-        println!("skip D2 notes: needs shasum + bash");
-        return Ok(());
+        return skipped("D2 notes: needs shasum + bash");
     }
     for f in cx.notes()? {
         let r = run_block(cx, &f, Sums::Ok, false)?;
@@ -1419,21 +1492,29 @@ fn d2_notes_blocks(cx: &Ctx) -> Res {
     Ok(())
 }
 
+/// A line with each closed `"…"` pair emptied, as the Python test's `re.sub(r'"[^"]*"', '""', ln)`:
+/// a # inside double quotes does not count (e.g. a URL fragment); an unclosed `"` keeps the rest,
+/// so a # after it still counts (9ad07 REVIEW-pr996-rust L1).
+fn drop_quoted(ln: &str) -> String {
+    let mut code = String::new();
+    let mut rest = ln;
+    while let Some(i) = rest.find('"') {
+        let Some(j) = rest[i + 1..].find('"') else {
+            break;
+        };
+        code.push_str(&rest[..i]);
+        code.push_str("\"\"");
+        rest = &rest[i + 1 + j + 1..];
+    }
+    code.push_str(rest);
+    code
+}
+
 /// D4: macOS Terminal is an interactive zsh with interactivecomments off: `V=… # x` empties V.
 fn d4_no_comments(cx: &Ctx) -> Res {
     for f in cx.pasted()? {
         for (n, ln) in cx.block(&f, "sh")?.lines().enumerate() {
-            // a # inside double quotes does not count (e.g. a URL fragment)
-            let mut code = String::new();
-            let mut quoted = false;
-            for c in ln.chars() {
-                if c == '"' {
-                    quoted = !quoted;
-                    code.push(c);
-                } else if !quoted {
-                    code.push(c);
-                }
-            }
+            let code = drop_quoted(ln);
             ensure!(
                 !code.contains('#'),
                 "D4 {f} line {}: a # comment breaks an interactive zsh paste (V becomes empty)",
@@ -1447,9 +1528,7 @@ fn d4_no_comments(cx: &Ctx) -> Res {
 /// D5: an interactive zsh (-f, interactivecomments off) pasting the setting lines gets V and F.
 fn d5_zsh_paste(cx: &Ctx) -> Res {
     if !on_path("zsh") {
-        skipped();
-        println!("skip D5: needs zsh (macOS Terminal's default shell)");
-        return Ok(());
+        return skipped("D5: needs zsh (macOS Terminal's default shell)");
     }
     for f in cx.pasted()? {
         let sh = cx.block(&f, "sh")?;
@@ -1473,22 +1552,14 @@ fn d5_zsh_paste(cx: &Ctx) -> Res {
             setup.join("\n")
         );
         let home = Tmp::new("zsh")?;
-        let mut c = Command::new("zsh")
-            .args(["-f", "-i"])
-            .env("HOME", &home.0)
-            .env("ZDOTDIR", &home.0)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("zsh: {e}"))?;
-        {
-            use std::io::Write;
-            let mut i = c.stdin.take().ok_or("zsh: no stdin")?;
-            i.write_all(paste.as_bytes())
-                .map_err(|e| format!("zsh: {e}"))?;
-        }
-        let o = c.wait_with_output().map_err(|e| format!("zsh: {e}"))?;
+        let o = output_within(
+            Command::new("zsh")
+                .args(["-f", "-i"])
+                .env("HOME", &home.0)
+                .env("ZDOTDIR", &home.0),
+            "zsh",
+            Some(paste.as_bytes()),
+        )?;
         let out = format!(
             "{}{}",
             String::from_utf8_lossy(&o.stdout),
@@ -1568,8 +1639,13 @@ fn ci_runs_release_wf(cx: &Ctx) -> Res {
     let docs = job(&ci, "docs")?;
     has(
         &docs,
-        "        run: cargo run -q --locked -p aib-xtask -- release-wf\n",
-        "ci.yml docs job runs aib-xtask release-wf",
+        "\n          cargo run -q --locked -p aib-xtask -- release-wf --no-skip\n",
+        "ci.yml docs job runs aib-xtask release-wf --no-skip (a check that cannot run is red)",
+    )?;
+    has(
+        &docs,
+        "command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }\n",
+        "ci.yml docs job installs zsh before release-wf (D5 runs, not skipped)",
     )?;
     ensure!(
         !cx.root.join(RETIRED).exists(),
@@ -1614,14 +1690,19 @@ pub fn checks() -> Vec<Check> {
 }
 
 pub fn run(args: &[String]) -> u8 {
+    let (no_skip, args) = match args {
+        [f, rest @ ..] if f == "--no-skip" => (true, rest),
+        _ => (false, args),
+    };
     let root = match args {
         [] => ".",
         [r] if !r.starts_with('-') => r.as_str(),
         _ => {
-            eprintln!("usage: aib-xtask release-wf [ROOT]");
+            eprintln!("usage: aib-xtask release-wf [--no-skip] [ROOT]");
             return 2;
         }
     };
+    NO_SKIP.store(no_skip, Ordering::Relaxed);
     let cx = Ctx::new(Path::new(root));
     let mut bad = 0usize;
     let all = checks();
@@ -1646,6 +1727,7 @@ pub fn run(args: &[String]) -> u8 {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -1663,6 +1745,42 @@ mod tests {
             .filter_map(|(name, f)| f(&cx).err().map(|e| format!("{name}: {e}")))
             .collect();
         assert!(bad.is_empty(), "reason: release_wf_red\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn only_closed_quotes_hide_a_hash() {
+        assert_eq!(
+            drop_quoted(r#"U="https://x/#a" V=1"#),
+            r#"U="" V=1"#,
+            "reason: drop_quoted pair"
+        );
+        assert!(
+            drop_quoted(r#"V="1 # x"#).contains('#'),
+            "reason: drop_quoted unclosed"
+        );
+        assert!(
+            drop_quoted(r#"A="" B="c" # x"#).contains('#'),
+            "reason: drop_quoted after pairs"
+        );
+    }
+
+    #[test]
+    fn a_job_ends_at_a_name_with_digits_or_underscores() {
+        let y = "jobs:\n  one:\n    a: 1\n  two_2:\n    b: 2\n  three-x:\n    c: 3\n";
+        assert_eq!(
+            job(y, "one").unwrap(),
+            "    a: 1\n",
+            "reason: job_end_underscore"
+        );
+        assert_eq!(
+            job(y, "two_2").unwrap(),
+            "    b: 2\n",
+            "reason: job_end_hyphen"
+        );
+        assert!(
+            !is_job_line("  Two:\n") && !is_job_line("    two:\n"),
+            "reason: job_line_shape"
+        );
     }
 
     #[test]

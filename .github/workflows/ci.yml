@@ -172,7 +172,11 @@ jobs:
       #   Python suite and, on a Rust-only change, in the step below; this step runs it on every pull request and
       #   every main push
       - name: release workflow and install docs (aib-xtask release-wf; was aib/tests/test-aibd-release-1ced7-1108.py)
-        run: cargo run -q --locked -p aib-xtask -- release-wf
+        # --no-skip: a check that cannot run on the runner is red, not a quiet ok; D5 needs zsh, which
+        #   ubuntu-latest may lack (9ad07 REVIEW-pr996-rust M1)
+        run: |
+          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          cargo run -q --locked -p aib-xtask -- release-wf --no-skip
       - name: docs check (only when the change is docs-only or Rust-only; checks the changed docs)
         if: steps.d.outputs.light == 'true'
         env:
