@@ -41,11 +41,43 @@ pub const OP_ORDER: &str = "acct.order";
 /// One account logged out by its provider's own logout (afb95 OPINION-acct-use-and-logout B).
 pub const LOGOUT: &str = "acct_logout";
 pub const OP_LOGOUT: &str = "acct.logout";
-/// The families whose own logout aibd runs: codex, measured in a fake home with marker hooks
-/// and MCP (VERIFY-b0-logout-hooks-18992-1209; 5b560 12-09). Claude's waits for its own check.
-pub const LOGOUT_FAMILIES: [&str; 1] = ["codex"];
-/// The logout's arguments, fixed (afb95 B).
-pub const LOGOUT_ARGS: [&str; 1] = ["logout"];
+/// One family's own logout (afb95 B, 5b560 12-09): its fixed args and the login file it ends.
+pub struct Logout {
+    pub family: &'static str,
+    pub args: &'static [&'static str],
+    /// The file in the account's folder that holds the login; logged out is it gone.
+    pub login_file: &'static str,
+}
+
+/// The families whose own logout aibd runs (VERIFY-b0-logout-hooks-18992-1209).
+pub const LOGOUTS: [Logout; 2] = [
+    Logout {
+        family: "codex",
+        args: &["logout"],
+        login_file: "auth.json",
+    },
+    Logout {
+        family: "claude",
+        args: &["auth", "logout"],
+        login_file: ".credentials.json",
+    },
+];
+
+pub fn logout_of(family_name: &str) -> Option<&'static Logout> {
+    LOGOUTS.iter().find(|l| l.family == family_name)
+}
+
+/// May a family's logout run on `os` (`std::env::consts::OS`)? Claude keeps its Mac login in
+/// the keychain, which goes with the user and not with HOME: a logout there may end the real
+/// one, so it never runs on a Mac (5b560 12-09: logout_unavailable). Linux not measured yet.
+pub fn logout_runs_on(family_name: &str, os: &str) -> bool {
+    match (family_name, os) {
+        ("claude", "macos") => false,
+        ("claude", _) => true,
+        ("codex", _) => true,
+        _ => false,
+    }
+}
 /// A codex `config.toml` is read for its login store up to this many bytes.
 pub const CONFIG_MAX: u64 = 1024 * 1024;
 /// A seat's own account order (IFACE-seat-account-order-08de5-1128 r1): the built-in page of
@@ -2408,21 +2440,25 @@ pub fn plain_folder(p: &Path) -> bool {
     p.symlink_metadata().is_ok_and(|m| m.file_type().is_dir())
 }
 
-/// The logout's whole environment (afb95 B: HOME / PATH / TERM / LANG only): HOME and the
-/// family's folder variable both the account's (5b560 12-09); PATH and LANG aibd's own.
+/// The logout's whole environment (afb95 B: HOME / PATH / TERM / LANG only): HOME the
+/// account's, and the family's folder variable when the account has one (5b560 12-09: codex
+/// always; claude's first account runs with its home alone, as measured on andywin, so its
+/// `.claude.json` stays where it is); PATH and LANG aibd's own.
 pub fn logout_env(
     f: &Family,
     home: &Path,
-    dir: &Path,
+    dir: Option<&Path>,
     path: Option<std::ffi::OsString>,
     lang: Option<std::ffi::OsString>,
 ) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
     let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
         ("HOME".into(), home.as_os_str().to_owned()),
-        (f.env.into(), dir.as_os_str().to_owned()),
         ("TERM".into(), "dumb".into()),
         ("LANG".into(), lang.unwrap_or_else(|| "en_US.UTF-8".into())),
     ];
+    if let Some(d) = dir {
+        env.push((f.env.into(), d.as_os_str().to_owned()));
+    }
     if let Some(p) = path {
         env.push(("PATH".into(), p));
     }
@@ -2437,23 +2473,24 @@ pub fn logout_env(
     env
 }
 
-/// Is the account's login file gone? Its file absent, and account_who reads nobody there.
-pub fn logged_out(dir: &Path) -> bool {
-    let auth = dir.join("auth.json");
-    auth.symlink_metadata()
+/// Is the account's login gone? Its login file not there, not even as a link (afb95 REVIEW-b0
+/// B5: a lock file left is no login).
+pub fn logged_out(lo: &Logout, dir: &Path) -> bool {
+    dir.join(lo.login_file)
+        .symlink_metadata()
         .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-        && crate::account_who::codex_who(&auth, "").is_null()
 }
 
 /// The provider's own logout, run in the account's folder with nothing of aibd's: fixed args,
 /// the clean environment, no input, its output not read; killed at 30 s.
 fn run_logout(
     prog: &Path,
+    lo: &Logout,
     env: &[(std::ffi::OsString, std::ffi::OsString)],
     dir: &Path,
 ) -> Result<(), &'static str> {
     let mut c = std::process::Command::new(prog);
-    c.args(LOGOUT_ARGS)
+    c.args(lo.args)
         .current_dir(dir)
         .env_clear() // nothing of aibd's (afb95 B)
         .envs(env.iter().map(|(k, v)| (k, v)))
@@ -2501,9 +2538,12 @@ pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
     if id != first_id(&provider) && !id_ok(&id) {
         return refuse(StatusCode::BAD_REQUEST, "bad_acct_logout");
     }
-    let Some(f) = family(&provider).filter(|f| LOGOUT_FAMILIES.contains(&f.name)) else {
+    let (Some(f), Some(lo)) = (family(&provider), logout_of(&provider)) else {
         return refuse(StatusCode::CONFLICT, "not_supported");
     };
+    if !logout_runs_on(lo.family, std::env::consts::OS) {
+        return refuse(StatusCode::CONFLICT, "logout_unavailable");
+    }
     let home = match home_or_refuse() {
         Ok(h) => h,
         Err(r) => return *r,
@@ -2531,9 +2571,17 @@ pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
         return busy(n);
     }
     let d2 = dir.clone();
-    let (gone, store) = tokio::task::spawn_blocking(move || (logged_out(&d2), file_store(&d2)))
-        .await
-        .unwrap_or((false, Err(())));
+    // codex may keep its login in the system store (5b560 12-09); claude's is its file off a Mac
+    let (gone, store) = tokio::task::spawn_blocking(move || {
+        let store = match lo.family {
+            "codex" => file_store(&d2),
+            "claude" => Ok(true),
+            _ => Err(()),
+        };
+        (logged_out(lo, &d2), store)
+    })
+    .await
+    .unwrap_or((false, Err(())));
     if gone {
         return crate::repos::nothing_to_do("logged_out_already");
     }
@@ -2576,18 +2624,25 @@ pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
     let Some(prog) = crate::provider_login::program_of(&st, f.name) else {
         return refuse(StatusCode::NOT_FOUND, "provider_not_listed");
     };
+    // claude's first account runs with its home alone unless aibd's own environment names its
+    // folder: then claude reads ~/.claude and ~/.claude.json, as measured on andywin
+    let folder_var = match (lo.family, first) {
+        ("claude", true) if std::env::var_os(f.env).is_none() => None,
+        _ => Some(dir.as_path()),
+    };
     let env = logout_env(
         f,
         &run_home,
-        &dir,
+        folder_var,
         std::env::var_os("PATH"),
         std::env::var_os("LANG"),
     );
     let d2 = dir.clone();
-    let ran =
-        tokio::task::spawn_blocking(move || run_logout(&prog, &env, &d2).map(|()| logged_out(&d2)))
-            .await
-            .unwrap_or(Err("logout_unconfirmed"));
+    let ran = tokio::task::spawn_blocking(move || {
+        run_logout(&prog, lo, &env, &d2).map(|()| logged_out(lo, &d2))
+    })
+    .await
+    .unwrap_or(Err("logout_unconfirmed"));
     crate::account_who::forget();
     match ran {
         Ok(true) => {}
@@ -4154,7 +4209,7 @@ mod tests {
         let env = logout_env(
             f,
             Path::new("/h"),
-            Path::new("/h/.codex"),
+            Some(Path::new("/h/.codex")),
             Some("/usr/bin".into()),
             None,
         );
@@ -4185,18 +4240,51 @@ mod tests {
             ["CODEX_HOME", "HOME", "LANG", "PATH", "TERM"],
             "reason: env_not_clean"
         );
-        assert_eq!(LOGOUT_ARGS, ["logout"], "reason: args_not_fixed");
-        // claude's logout waits for its own check (VERIFY-b0 Mac: not measured)
-        assert_eq!(LOGOUT_FAMILIES, ["codex"], "reason: family_not_measured");
+        assert_eq!(
+            logout_of("codex").map(|l| l.args),
+            Some(&["logout"][..]),
+            "reason: args_not_fixed"
+        );
+        assert_eq!(
+            logout_of("claude").map(|l| l.args),
+            Some(&["auth", "logout"][..]),
+            "reason: args_not_fixed"
+        );
+        assert!(logout_of("agy").is_none(), "reason: family_not_measured");
+        // claude's first account: its home alone
+        let claude = family("claude").unwrap();
+        let env = logout_env(claude, Path::new("/h"), None, None, None);
+        assert!(
+            !env.iter().any(|(k, _)| k == "CLAUDE_CONFIG_DIR"),
+            "reason: claude_first_moved"
+        );
+        // 5b560 12-09: claude's logout never on a Mac (its login is the user's keychain)
+        assert!(!logout_runs_on("claude", "macos"), "reason: claude_mac_run");
+        for os in ["windows", "linux"] {
+            assert!(logout_runs_on("claude", os), "reason: claude_off_{os}");
+        }
+        for os in ["macos", "windows", "linux"] {
+            assert!(logout_runs_on("codex", os), "reason: codex_off_{os}");
+        }
+        assert!(
+            !logout_runs_on("agy", "linux"),
+            "reason: family_not_measured"
+        );
     }
 
     /// LO4: logged out is the login file gone; a file still there, or a link in its place, is not.
     #[test]
     fn logged_out_is_the_login_file_gone() {
+        let lo = logout_of("codex").unwrap();
         let d = tempfile::tempdir().unwrap();
-        assert!(logged_out(d.path()), "reason: gone_not_seen");
+        std::fs::write(d.path().join("auth.json.lock"), "").unwrap();
+        assert!(logged_out(lo, d.path()), "reason: gone_not_seen");
         std::fs::write(d.path().join("auth.json"), "{\"OPENAI_API_KEY\":\"x\"}").unwrap();
-        assert!(!logged_out(d.path()), "reason: key_file_seen_as_gone");
+        assert!(!logged_out(lo, d.path()), "reason: key_file_seen_as_gone");
+        let claude = logout_of("claude").unwrap();
+        assert!(logged_out(claude, d.path()), "reason: claude_file_wrong");
+        std::fs::write(d.path().join(".credentials.json"), "{}").unwrap();
+        assert!(!logged_out(claude, d.path()), "reason: claude_file_wrong");
         assert!(plain_folder(d.path()), "reason: folder_not_plain");
         #[cfg(unix)]
         {
@@ -4205,7 +4293,7 @@ mod tests {
             assert!(!plain_folder(&l), "reason: link_taken_as_folder");
             std::fs::remove_file(d.path().join("auth.json")).unwrap();
             std::os::unix::fs::symlink("/nonexistent-18992", d.path().join("auth.json")).unwrap();
-            assert!(!logged_out(d.path()), "reason: link_seen_as_gone");
+            assert!(!logged_out(lo, d.path()), "reason: link_seen_as_gone");
         }
     }
 
@@ -4227,8 +4315,9 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("auth.json"), "{}").unwrap();
         let f = family("codex").unwrap();
-        let env = logout_env(f, &dir, &dir, Some("/usr/bin:/bin".into()), None);
-        assert_eq!(run_logout(&prog, &env, &dir), Ok(()), "reason: not_run");
+        let env = logout_env(f, &dir, Some(&dir), Some("/usr/bin:/bin".into()), None);
+        let lo = logout_of("codex").unwrap();
+        assert_eq!(run_logout(&prog, lo, &env, &dir), Ok(()), "reason: not_run");
         let ran = std::fs::read_to_string(dir.join("ran")).unwrap();
         assert!(
             ran.contains("args=logout\n"),
@@ -4241,7 +4330,7 @@ mod tests {
         );
         // cargo hands its CARGO_* to every test: none of them gets through
         assert!(!ran.contains("CARGO_"), "reason: env_leaked {ran}");
-        assert!(logged_out(&dir), "reason: gone_not_seen");
+        assert!(logged_out(lo, &dir), "reason: gone_not_seen");
     }
 
     /// LO6: a conversation cannot ask for a logout; the page can.
