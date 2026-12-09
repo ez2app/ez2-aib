@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=macos   # on ubuntu a knife here missed (a_copilot_seat_runs_in_the_home_aibd_made_for_it; run 48246856470)
+# aib-knives: os=macos   # its test file is #![cfg(target_os = "macos")], so on ubuntu a knife missed (a_copilot_seat_runs_in_the_home_aibd_made_for_it; run 48246856470)
 # Copilot pinned to the measured version (3e53b 11-26, REVIEW-copilot-08de5-3e53b-be535949 end): aibd writes COPILOT_AUTO_UPDATE=false and COPILOT_CLI_DIST_DIR=<the pinned package in copilot's cache> into the seat's env; only those two exact names and COPILOT_HOME pass; the gate runs --version with that env and refuses another version or a package gone. Each rule broken turns its test red. Run from the repo root.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
