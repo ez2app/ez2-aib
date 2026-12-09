@@ -190,11 +190,18 @@ fn step_script(yml: &str, job_name: &str, id: &str) -> Result<String, String> {
     Ok(out.join("\n") + "\n")
 }
 
-/// The values of lines `<prefix><value>` (value without whitespace), in order.
+/// The values of lines `<prefix><value>` (the whole rest of the line, no whitespace), in order.
 fn line_values<'a>(s: &'a str, prefix: &str) -> Vec<&'a str> {
     s.lines()
         .filter_map(|l| l.strip_prefix(prefix))
         .filter(|v| !v.is_empty() && !v.contains(char::is_whitespace))
+        .collect()
+}
+
+/// The first token after `<prefix>` on each line that starts with it (a comment may follow).
+fn line_firsts<'a>(s: &'a str, prefix: &str) -> Vec<&'a str> {
+    s.lines()
+        .filter_map(|l| l.strip_prefix(prefix)?.split_whitespace().next())
         .collect()
 }
 
@@ -420,11 +427,11 @@ fn r3_build(cx: &Ctx) -> Res {
         "R3",
     )?;
     ensure!(
-        line_values(&b, "            plat: ") == ["macos-aarch64", "windows-x86_64"],
+        line_firsts(&b, "            plat: ") == ["macos-aarch64", "windows-x86_64"],
         "R3: plat"
     );
     ensure!(
-        line_values(&b, "            arch: ") == ["arm64", "x86_64"],
+        line_firsts(&b, "            arch: ") == ["arm64", "x86_64"],
         "R3: arch"
     );
     has(
@@ -1594,15 +1601,6 @@ pub fn checks() -> Vec<Check> {
     ]
 }
 
-/// Every check's failure, `name: why` (empty: all passed).
-pub fn failures(root: &Path) -> Vec<String> {
-    let cx = Ctx::new(root);
-    checks()
-        .into_iter()
-        .filter_map(|(name, f)| f(&cx).err().map(|e| format!("{name}: {e}")))
-        .collect()
-}
-
 pub fn run(args: &[String]) -> u8 {
     let root = match args {
         [] => ".",
@@ -1643,7 +1641,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_repo_passes_release_wf() {
-        let bad = failures(&root());
+        let cx = Ctx::new(&root());
+        let bad: Vec<String> = checks()
+            .into_iter()
+            .filter_map(|(name, f)| f(&cx).err().map(|e| format!("{name}: {e}")))
+            .collect();
         assert!(bad.is_empty(), "reason: release_wf_red\n{}", bad.join("\n"));
     }
 
