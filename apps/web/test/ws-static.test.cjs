@@ -8462,7 +8462,7 @@ const shortcutChecks = (async () => {
     ok(m.F.hkShow('C-S-s') === '⌃⇧S' && m.F.hkShow('C-A-S-M-F3') === '⌃⌥⇧⌘F3', 'reason: hotkey_label_mac ' + m.F.hkShow('C-S-s'));
     const w = mkH({ win: true }); ok(w.F.hkShow('C-S-v') === 'Ctrl+Shift+V' && w.F.hkShow('A-S-1') === 'Alt+Shift+1', 'reason: hotkey_label_windows ' + w.F.hkShow('C-S-v'));
     // 系統 / 瀏覽器保留的(複製、貼上、關分頁…)擋;Windows 鍵擋;Mac 只按 ⌥(打特殊字)擋;預設三組不在保留表裡
-    { const sys = ['M-c', 'C-c', 'M-v', 'C-v', 'M-x', 'M-z', 'S-M-z', 'M-a', 'M-s', 'M-w', 'C-w', 'M-q', 'M-r', 'M-t', 'C-S-t', 'S-M-n', 'C-S-i'];
+    { const sys = ['M-c', 'C-c', 'M-v', 'C-v', 'M-x', 'M-z', 'S-M-z', 'M-a', 'M-s', 'M-w', 'C-w', 'M-q', 'M-r', 'M-t', 'C-S-t', 'S-M-n', 'C-S-i', 'M-h', 'M-m'];
       const bad = sys.filter((v) => !/系統 \/ 瀏覽器的快捷鍵/.test(m.F.hkBad('shot', v)));
       ok(!bad.length && /系統 \/ 瀏覽器/.test(w.F.hkBad('shot', 'C-v')), 'reason: hotkey_system_key_allowed ' + bad.join());
       ok(/Windows 鍵/.test(w.F.hkBad('shot', 'S-M-k')) && w.F.hkBad('shot', 'C-A-k') === '' && /打特殊字/.test(m.F.hkBad('shot', 'A-k')) && /打特殊字/.test(m.F.hkBad('shot', 'A-S-k')) && m.F.hkBad('shot', 'C-A-k') === '' && w.F.hkBad('shot', 'A-k') === '', 'reason: hotkey_os_key_allowed');

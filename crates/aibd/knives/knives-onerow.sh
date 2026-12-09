@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# OR1–OR30 (12-09, r10; DECISION-onerow): one row 「📸 截圖 | 待決 | 訊息 | 指令」. Hovering 📸 shows 打開螢幕錄製設定 (Mac, always;
+# OR1–OR31 (12-09, r10; DECISION-onerow): one row 「📸 截圖 | 待決 | 訊息 | 指令」. Hovering 📸 shows 打開螢幕錄製設定 (Mac, always;
 # orange with ⚠ only once aibd said the permission is off) / 🎥 錄影 (grey, coming soon) / 🎨 取色 / 📎 附件, each with its shortcut (⌃⇧S / ⌃⇧V / ⌃⇧C by default):
 # click the label, press the new keys; a clash or a key with no ⌃ ⌥ ⌘ is refused; kept by aibd (hotkeys_get / hotkeys_set) or, without
 # them, only on this page. ⌃⇧V in a text box is left to the browser (paste as plain text). Favourites moved into the 「指令」 list.
@@ -70,3 +70,5 @@ k apps/web/dist/ws.js "    if (!hkMac() && /(^|-)M-/.test(v)) return 'Windows �
 k apps/web/dist/ws.js "    if (hkMac() && !/(^|-)[CM]-/.test(v)) return '⌥ 加字母" "    if (false) return '⌥ 加字母"
 # OR30 the settings button wears ⚠ though aibd never said the permission is off (red on perm_button_not_always, the source pin before shot_pop_extra_buttons)
 k apps/web/dist/ws.js "\${CT.permNeed ? '⚠ ' : ''}打開螢幕錄製設定</button>" "⚠ 打開螢幕錄製設定</button>"
+# OR31 ⌘H / ⌘M (hide / minimize on a Mac, the page never sees them) can be set (red on hotkey_system_key_allowed)
+k apps/web/dist/ws.js ".concat(['M-h', 'M-m'], [...'tnwqzij']" ".concat([], [...'tnwqzij']"
