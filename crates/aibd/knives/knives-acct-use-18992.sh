@@ -7,9 +7,10 @@
 # os=unix: the route test is unix (Windows not_yet_windows_verified).
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-T=the_next_seats_account_changes_only_with_the_owners_ticket_for_it
+# the test name written out: the knife contract reads only $1..$9 (001c4 r9 mini)
 au() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
-  --expect-fail "$T" -- cargo test -p aibd --locked --test acct_use_owner "$T"; }
+  --expect-fail the_next_seats_account_changes_only_with_the_owners_ticket_for_it \
+  -- cargo test -p aibd --locked --test acct_use_owner the_next_seats_account_changes_only_with_the_owners_ticket_for_it; }
 # AUK1 the rest not kept as they were (reason: order_not_kept)
 python3 -I scripts/knife.py crates/aibd/src/account_relay.rs '        .chain(order.iter().filter(|x| *x != id).cloned())' '        .chain(order.iter().filter(|x| !x.is_empty() || *x != id).cloned())' \
   --expect-fail account_relay::tests::the_account_used_goes_first_and_the_rest_keep_their_order \
