@@ -40,6 +40,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
+      stable: ${{ steps.v.outputs.stable }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,14 +57,17 @@ jobs:
             if [ "$want" != "$ver" ]; then
               echo "::error::tag $REF_NAME says $want but Cargo.toml [workspace.package] version is $ver — not releasing"; exit 1
             fi
-            if ! printf '%s\n' "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$'; then
-              echo "::error::$ver is not X.Y.Z-preview.N (e.g. 0.2.0-preview.1); this workflow only makes previews"; exit 1
+            if ! printf '%s\n' "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$'; then
+              echo "::error::$ver is not X.Y.Z or X.Y.Z-preview.N (e.g. 2.0.0, 0.2.0-preview.1)"; exit 1
             fi
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
           echo "version=$ver" >> "$GITHUB_OUTPUT"
+          # 2.0.0 (Andy 12-09, DECISION-v2-release): X.Y.Z is a release (not pre-release, the repo's latest);
+          # X.Y.Z-preview.N stays a pre-release, never latest
+          case "$ver" in *-preview.*) echo "stable=false" >> "$GITHUB_OUTPUT" ;; *) echo "stable=true" >> "$GITHUB_OUTPUT" ;; esac
 
   build:
     needs: meta
@@ -150,6 +154,36 @@ jobs:
             echo "STARTER=${sname}" >> "$GITHUB_ENV"
           fi
           ls -l dist
+      - name: aib-capture (macOS) — sign aibd with the hardened runtime, then build aib-capture for that aibd
+        if: runner.os == 'macOS'
+        shell: bash
+        # 2.0.0 (DECISION-v2-release 3): without aib-capture beside aibd a Mac's 📸 is capture_unavailable.
+        # aibd: ad hoc (no Apple identity yet, DECISION-v2-release 6), hardened runtime, no entitlement (aib-signlint C1).
+        # aib-capture is built for that file's CDHash: the shipped aibd is this signed file, and nothing may sign it again.
+        run: |
+          h="$HOME"; c="${CARGO_HOME:-$h/.cargo}"
+          export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$h=/home --remap-path-prefix=$c=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+          /usr/bin/codesign -s - -f --options runtime --identifier app.Ez2.AIB.aibd "dist/${NAME}"
+          cname="aib-capture-${VERSION}-${TARGET}"
+          AIB_CAPTURE_TARGET="$TARGET" bash scripts/release/aib-capture-mac.sh "dist/${NAME}" "dist/${cname}" > "$RUNNER_TEMP/capture.out"
+          cat "$RUNNER_TEMP/capture.out"
+          # its last line goes into the release notes (afb95 CHECKLIST-aibcapture-release-wf 6; receipts compare it)
+          mkdir -p "$RUNNER_TEMP/capture-line"
+          tail -n 1 "$RUNNER_TEMP/capture.out" > "$RUNNER_TEMP/capture-line/${cname}.line"
+          grep -Eq "^aib-capture [0-9a-f]{64} for aibd [0-9a-f]{40}\$" "$RUNNER_TEMP/capture-line/${cname}.line" \
+            || { echo "::error::aib-capture-mac.sh did not end with 'aib-capture <sha256> for aibd <cdhash>'"; exit 1; }
+          chmod 555 "dist/${cname}"
+          r=0; grep -a -q -F -e "$h" -e "$c" -e "$GITHUB_WORKSPACE" "dist/${cname}" || r=$?
+          case $r in
+            1) ;;
+            0) echo "::error::a build machine path is in ${cname}"; exit 1 ;;
+            *) echo "::error::grep could not read ${cname} (rc $r)"; exit 1 ;;
+          esac
+          # started from a shell (not the aibd it was built for): select is refused before anything, exit 5
+          rc=0; "dist/${cname}" select "$RUNNER_TEMP/never.png" || rc=$?
+          [ "$rc" = 5 ] || { echo "::error::${cname} select from a shell exited $rc, want 5"; exit 1; }
+          echo "CAPTURE=${cname}" >> "$GITHUB_ENV"
+          ls -l dist
       - name: smoke (--version, selfcheck)
         shell: bash
         run: |
@@ -188,6 +222,20 @@ jobs:
         with:
           name: ${{ env.NAME }}
           path: dist/${{ env.NAME }}
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4   # macOS: aib-capture, built for this aibd
+        if: runner.os == 'macOS'
+        with:
+          name: ${{ env.CAPTURE }}
+          path: dist/${{ env.CAPTURE }}
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4   # macOS: the build script's last line, for the release notes
+        if: runner.os == 'macOS'
+        with:
+          name: capture-line-${{ matrix.target }}
+          path: ${{ runner.temp }}/capture-line/${{ env.CAPTURE }}.line
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4   # Windows: the starter, an aibd-* file of the draft too
@@ -319,6 +367,7 @@ jobs:
     permissions:
       contents: write          # create the draft release and upload files; nothing else
     env:
+      STABLE: ${{ needs.meta.outputs.stable }}
       VERSION: ${{ needs.meta.outputs.version }}
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -326,6 +375,7 @@ jobs:
       EXPECTED_FILES: "2"      # = build 矩陣的目標數;加 Intel / universal 時一起改
       STARTER_FILES: "1"       # Windows 格另附的 aibd-starter(12-03 無終端機);不併進 EXPECTED_FILES,那是矩陣數
       TOOL_FILES: "4"          # preview.7:aib-drive + aib-slice × tools 矩陣的兩個目標
+      CAPTURE_FILES: "1"       # 2.0.0:aib-capture,macOS 格(aarch64)一個;加 Mac 目標時一起改
     steps:
       - uses: actions/checkout@v4
         with:
@@ -335,6 +385,16 @@ jobs:
           path: dist
           pattern: aibd-*
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: aib-capture-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          path: capture-lines
+          pattern: capture-line-*
+          merge-multiple: true
       - name: SHA256SUMS
         run: |
           cd dist
@@ -343,7 +403,9 @@ jobs:
           [ "$n" -eq "$EXPECTED_FILES" ] || { echo "::error::expected $EXPECTED_FILES files, got $n"; ls -l; exit 1; }
           s=$(find . -maxdepth 1 -name 'aibd-starter-*' | wc -l)
           [ "$s" -eq "$STARTER_FILES" ] || { echo "::error::expected $STARTER_FILES aibd-starter file, got $s"; ls -l; exit 1; }
-          sha256sum aibd-* > SHA256SUMS
+          k=$(find . -maxdepth 1 -name 'aib-capture-*' | wc -l)
+          [ "$k" -eq "$CAPTURE_FILES" ] || { echo "::error::expected $CAPTURE_FILES aib-capture file, got $k"; ls -l; exit 1; }
+          sha256sum aibd-* aib-capture-* > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/download-artifact@v4
         with:
@@ -371,8 +433,24 @@ jobs:
           fi
           notes=docs/aibd/RELEASE-NOTES-${VERSION}.md
           [ -f "$notes" ] || { echo "::error::$notes is missing (release notes are reviewed by a human before tagging)"; exit 1; }
-          gh release create "$TAG" --draft --prerelease --latest=false --verify-tag \
-            --title "aibd $VERSION (preview)" --notes-file "$notes" dist/aibd-* dist/SHA256SUMS
+          # each aib-capture's build line (its SHA-256 and the aibd CDHash it is built for) is appended to the notes;
+          # the SHA-256 must be the one SHA256SUMS lists for that file
+          cp "$notes" "$RUNNER_TEMP/notes.md"
+          printf '\n```\n' >> "$RUNNER_TEMP/notes.md"
+          k=0
+          for c in $(find dist -maxdepth 1 -name 'aib-capture-*' -exec basename {} \; | sort); do
+            l=$(cat "capture-lines/${c}.line") || { echo "::error::no build line for $c"; exit 1; }
+            s=$(grep " ${c}\$" dist/SHA256SUMS | cut -d' ' -f1)
+            [ "$l" = "aib-capture $s for aibd ${l##* }" ] && [ "${#s}" = 64 ] || { echo "::error::$c: build line '$l' does not name its SHA256SUMS sha '$s'"; exit 1; }
+            printf '%s  (%s)\n' "$l" "$c" >> "$RUNNER_TEMP/notes.md"; k=$((k + 1))
+          done
+          [ "$k" -eq "$CAPTURE_FILES" ] || { echo "::error::expected $CAPTURE_FILES aib-capture build lines, got $k"; exit 1; }
+          printf '```\n' >> "$RUNNER_TEMP/notes.md"
+          # a draft is never latest; publish decides (stable: latest, preview: pre-release)
+          if [ "$STABLE" = true ]; then kind=(); title="aibd $VERSION"
+          else kind=(--prerelease); title="aibd $VERSION (preview)"; fi
+          gh release create "$TAG" --draft "${kind[@]}" --latest=false --verify-tag \
+            --title "$title" --notes-file "$RUNNER_TEMP/notes.md" dist/aibd-* dist/aib-capture-* dist/SHA256SUMS
           # 11-09 14:32 run 42573353508:create 印出草稿網址 0.6 秒後,列表還是空的(GitHub 列表最終一致)⇒ 整步紅。
           #   只在「一筆都沒有」時重試(最多 6 次、每次等 3 秒);多於一筆立刻停;列表讀失敗照樣整步停(pipefail + -e)。
           #   找到後用 id 讀回單筆:要 draft=true、tag 對、附檔數 = 執行檔 + SHA256SUMS,才往下傳。
@@ -386,7 +464,7 @@ jobs:
           done
           [ "$(printf '%s\n' "$ids" | grep -c .)" = 1 ] || { echo "::error::expected exactly one draft for $TAG, got: '$ids'"; exit 1; }
           got=$(gh api "repos/$GH_REPO/releases/$ids" --jq '"draft=\(.draft) tag=\(.tag_name) assets=\(.assets | length)"')
-          want="draft=true tag=$TAG assets=$((EXPECTED_FILES + STARTER_FILES + 1))"
+          want="draft=true tag=$TAG assets=$((EXPECTED_FILES + STARTER_FILES + CAPTURE_FILES + 1))"
           [ "$got" = "$want" ] || { echo "::error::release $ids reads back as '$got', want '$want'"; exit 1; }
           echo "draft release id: $ids ($got)"
           echo "release_id=$ids" >> "$GITHUB_OUTPUT"
@@ -408,7 +486,7 @@ jobs:
             printf '%s\n' "$names" | grep -qxF "$f" || { echo "::error::$f is not on draft $RID after upload"; exit 1; }
           done
           got=$(gh api "repos/$GH_REPO/releases/$RID" --jq '"draft=\(.draft) assets=\(.assets | length)"')
-          want="draft=true assets=$((EXPECTED_FILES + STARTER_FILES + 1 + TOOL_FILES))"
+          want="draft=true assets=$((EXPECTED_FILES + STARTER_FILES + CAPTURE_FILES + 1 + TOOL_FILES))"
           [ "$got" = "$want" ] || { echo "::error::draft $RID reads back as '$got', want '$want'"; exit 1; }
           echo "$got"
 
@@ -430,6 +508,7 @@ jobs:
       RID: ${{ needs.draft.outputs.release_id }}
       NAME: aibd-${{ needs.meta.outputs.version }}-${{ matrix.target }}${{ matrix.exe }}
       STARTER: aibd-starter-${{ needs.meta.outputs.version }}-${{ matrix.target }}.exe
+      CAPTURE: aib-capture-${{ needs.meta.outputs.version }}-${{ matrix.target }}
       EXE: ${{ matrix.exe }}
       PLAT: ${{ matrix.plat }}
       ARCH: ${{ matrix.arch }}
@@ -449,6 +528,7 @@ jobs:
           gh api "repos/$GH_REPO/releases/$RID" --jq '"draft=\(.draft) assets=\(.assets | length)"'
           wants="$NAME SHA256SUMS"
           [ "$RUNNER_OS" = Windows ] && wants="$wants $STARTER"
+          [ "$RUNNER_OS" = macOS ] && wants="$wants $CAPTURE"
           for want in $wants; do
             aid=$(gh api "repos/$GH_REPO/releases/$RID/assets?per_page=100" --jq '.[] | [.id, .name] | @tsv' \
                     | awk -F'\t' -v n="$want" '$2 == n {print $1}')
@@ -460,6 +540,9 @@ jobs:
           [ -s mine.sha ] || { echo "::error::$NAME is not in SHA256SUMS"; exit 1; }
           if [ "$RUNNER_OS" = Windows ]; then
             grep " ${STARTER}\$" SHA256SUMS >> mine.sha || { echo "::error::$STARTER is not in SHA256SUMS"; exit 1; }
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            grep " ${CAPTURE}\$" SHA256SUMS >> mine.sha || { echo "::error::$CAPTURE is not in SHA256SUMS"; exit 1; }
           fi
           if command -v sha256sum >/dev/null; then sha256sum -c mine.sha; else shasum -a 256 -c mine.sha; fi
       - name: download aib-drive and aib-slice from the draft and check SHA256SUMS
@@ -516,6 +599,23 @@ jobs:
         run: |
           bash scripts/release/exe-usage-smoke.sh "v/aib-drive-${VERSION}-${TARGET}${EXE}" aib-drive 2
           bash scripts/release/exe-usage-smoke.sh "v/aib-slice-${VERSION}-${TARGET}${EXE}" aib-slice 64
+      - name: the aib-capture that was uploaded is the one for the uploaded aibd (macOS; no token in this step)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cd v
+          chmod 555 "$CAPTURE"
+          info() { /usr/bin/codesign -dvvv "$1" 2>&1; }
+          cd_of() { info "$1" | sed -n 's/^CDHash=\([0-9a-f]\{40\}\)$/\1/p'; }
+          for f in "$NAME" "$CAPTURE"; do
+            info "$f" | grep -Eq '^CodeDirectory .* flags=0x[0-9a-f]*\(.*runtime.*\)' || { echo "::error::$f is not signed with the hardened runtime"; exit 1; }
+            /usr/bin/codesign -v --strict "$f" || { echo "::error::$f signature does not verify"; exit 1; }
+          done
+          want=$(cd_of "$NAME"); got=$("./$CAPTURE" expect) || { echo "::error::$CAPTURE expect failed"; exit 1; }
+          echo "aibd CDHash $want; $CAPTURE is built for $got"
+          [ "${#want}" = 40 ] && [ "$got" = "$want" ] || { echo "::error::$CAPTURE is built for '$got', not the uploaded aibd '$want'"; exit 1; }
+          rc=0; "./$CAPTURE" select "$RUNNER_TEMP/never.png" || rc=$?
+          [ "$rc" = 5 ] || { echo "::error::$CAPTURE select from a shell exited $rc, want 5"; exit 1; }
 
   publish:
     needs: [meta, draft, verify]      # every verify cell green, or this never runs and the draft stays private
@@ -525,23 +625,30 @@ jobs:
     permissions:
       contents: write          # flip the draft to public; nothing else
     env:
+      STABLE: ${{ needs.meta.outputs.stable }}
       TAG: ${{ github.ref_name }}
       RID: ${{ needs.draft.outputs.release_id }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: publish the verified draft as a pre-release (not latest)
+      - name: publish the verified draft (X.Y.Z a release and the latest; X.Y.Z-preview.N a pre-release, not latest)
         run: |
           [ -n "$RID" ] || { echo "::error::draft job gave no release id"; exit 1; }
-          gh api -X PATCH "repos/$GH_REPO/releases/$RID" -F draft=false -F prerelease=true -f make_latest=false \
+          if [ "$STABLE" = true ]; then pre=false; latest=true; else pre=true; latest=false; fi
+          gh api -X PATCH "repos/$GH_REPO/releases/$RID" -F draft=false -F prerelease=$pre -f make_latest=$latest \
             --jq '"patched id=\(.id) tag=\(.tag_name)"'
       - name: read it back through the API
         run: |
+          if [ "$STABLE" = true ]; then pre=false; else pre=true; fi
           got=$(gh api "repos/$GH_REPO/releases/$RID" --jq '"draft=\(.draft) prerelease=\(.prerelease) tag=\(.tag_name)"')
           echo "$got"
-          [ "$got" = "draft=false prerelease=true tag=$TAG" ] || { echo "::error::release $RID reads back as '$got', want draft=false prerelease=true tag=$TAG"; exit 1; }
+          [ "$got" = "draft=false prerelease=$pre tag=$TAG" ] || { echo "::error::release $RID reads back as '$got', want draft=false prerelease=$pre tag=$TAG"; exit 1; }
           # "no latest release at all" (HTTP 404) is fine; any other failure is not a confirmation
           if out=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>&1); then latest=$out
           else case "$out" in *"HTTP 404"*) latest="" ;; *) echo "::error::could not read the latest release: $out"; exit 1 ;; esac; fi
           echo "latest release: ${latest:-<none>}"
-          [ "$latest" != "$TAG" ] || { echo "::error::$TAG became the repo's latest release"; exit 1; }
+          if [ "$STABLE" = true ]; then
+            [ "$latest" = "$TAG" ] || { echo "::error::$TAG is a release but the repo's latest is '${latest:-<none>}'"; exit 1; }
+          else
+            [ "$latest" != "$TAG" ] || { echo "::error::$TAG became the repo's latest release"; exit 1; }
+          fi

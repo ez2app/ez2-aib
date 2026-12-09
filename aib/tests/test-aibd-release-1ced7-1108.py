@@ -8,7 +8,7 @@ R2 權限:頂層 contents: read;只有 draft / verify / publish 有 contents: wr
 R3 兩目標(macOS Apple Silicon、Windows x64;Intel 先不發)原生 build + smoke(--locked、release、-p aibd;
    --version 精確等於「aibd <版號> <os>-<arch>」、selfcheck rc 0,用 if 判,不靠 -e 中止;uname -m 要是該格的 CPU)
 R4 draft / verify / publish 只在 meta 說 publish=true;draft 拒絕碰已存在的 release、建 draft + pre-release + 不當 latest、發版說明檔不在就停
-R5 跑 meta 那段 bash(假 Cargo.toml):tag 版號對得上 + 嚴格 X.Y.Z-preview.N ⇒ publish=true;對不上 / 其他 pre-release 寫法 ⇒ rc 1;
+R5 跑 meta 那段 bash(假 Cargo.toml):tag 版號對得上 + X.Y.Z 或 X.Y.Z-preview.N ⇒ publish=true(X.Y.Z ⇒ stable=true,2.0.0 起);對不上 / 其他 pre-release 寫法 ⇒ rc 1;
    不是 tag ⇒ publish=false
 R6 verify 從 draft 下載、對 SHA256SUMS、再跑一次(--version 精確、uname -m);權杖只給下載那步,執行那步沒有
 R7 先 draft → verify 全綠 → 才 publish(PATCH draft=false、make_latest=false)並用 API 讀回 draft=false prerelease=true、不是 latest
@@ -106,7 +106,10 @@ class Static(unittest.TestCase):
             self.assertIn("if: needs.meta.outputs.publish == 'true'", job(n))
         d = job("draft")
         self.assertIn("already exist", d)
-        self.assertRegex(d, r'gh release create "\$TAG" --draft --prerelease --latest=false --verify-tag')
+        self.assertIn('gh release create "$TAG" --draft "${kind[@]}" --latest=false --verify-tag', d)
+        self.assertIn('if [ "$STABLE" = true ]; then kind=(); title="aibd $VERSION"', d)
+        self.assertIn('else kind=(--prerelease); title="aibd $VERSION (preview)"; fi', d)
+        self.assertIn("STABLE: ${{ needs.meta.outputs.stable }}", d)
         self.assertIn("RELEASE-NOTES-${VERSION}.md", d)
         self.assertIn('[ "$n" -eq "$EXPECTED_FILES" ]', d)
 
@@ -127,8 +130,13 @@ class Static(unittest.TestCase):
 
     def test_r7_draft_then_verify_then_publish(self):
         p = job("publish")
-        self.assertIn('-X PATCH "repos/$GH_REPO/releases/$RID" -F draft=false -F prerelease=true -f make_latest=false', p)
-        self.assertIn('[ "$got" = "draft=false prerelease=true tag=$TAG" ]', p)
+        # 2.0.0 (Andy 12-09): X.Y.Z ⇒ a release and the latest; X.Y.Z-preview.N ⇒ a pre-release, never latest
+        self.assertIn("STABLE: ${{ needs.meta.outputs.stable }}", p)
+        self.assertIn('if [ "$STABLE" = true ]; then pre=false; latest=true; else pre=true; latest=false; fi', p)
+        self.assertIn('-X PATCH "repos/$GH_REPO/releases/$RID" -F draft=false -F prerelease=$pre -f make_latest=$latest', p)
+        self.assertIn('[ "$got" = "draft=false prerelease=$pre tag=$TAG" ]', p)
+        self.assertIn('[ "$latest" = "$TAG" ] || { echo "::error::$TAG is a release but', p)
+        self.assertIn('[ "$latest" != "$TAG" ] || { echo "::error::$TAG became the repo\'s latest release"', p)
         self.assertIn('releases/latest', p)
         self.assertNotIn('|| true', p, "讀不到 latest 不准當成確認")
         self.assertIn('*"HTTP 404"*) latest=""', p)
@@ -171,6 +179,41 @@ class Static(unittest.TestCase):
             with self.subTest(script=script):
                 self.assertTrue((ROOT / "scripts" / script).is_file(), "workflow 叫的腳本要在倉裡:%s" % script)
 
+    def test_r11_aib_capture_built_signed_shipped_and_verified(self):
+        # 2.0.0 (DECISION-v2-release 3): a Mac's 📸 needs aib-capture beside aibd, built for that aibd's CDHash
+        b, d, v = job("build"), job("draft"), job("verify")
+        sign = b.index('/usr/bin/codesign -s - -f --options runtime --identifier app.Ez2.AIB.aibd "dist/${NAME}"')
+        cap = b.index('AIB_CAPTURE_TARGET="$TARGET" bash scripts/release/aib-capture-mac.sh "dist/${NAME}" "dist/${cname}"')
+        self.assertLess(sign, cap, "aibd 先簽,aib-capture 才照它的 CDHash 建")
+        self.assertLess(cap, b.index("- name: smoke (--version, selfcheck)"), "冒煙跑的是簽過的那份")
+        self.assertIn("--entitlements", (ROOT / "scripts" / "release" / "aib-capture-mac.sh").read_text(encoding="utf-8"))
+        self.assertNotIn("--entitlements", b, "aibd 不帶 entitlement(aib-signlint C1)")
+        self.assertIn('chmod 555 "dist/${cname}"', b)
+        self.assertIn('[ "$rc" = 5 ] || { echo "::error::${cname} select from a shell exited $rc, want 5"', b)
+        self.assertIn("name: ${{ env.CAPTURE }}", b)
+        self.assertIn('CAPTURE_FILES: "1"', d)
+        self.assertIn("pattern: aib-capture-*", d)
+        self.assertIn("sha256sum aibd-* aib-capture-* > SHA256SUMS", d)
+        self.assertIn("dist/aibd-* dist/aib-capture-* dist/SHA256SUMS", d)
+        self.assertEqual(d.count("CAPTURE_FILES + "), 2, "兩次讀回的附檔數都算進 aib-capture")
+        self.assertIn('[ "$RUNNER_OS" = macOS ] && wants="$wants $CAPTURE"', v)
+        self.assertIn('grep " ${CAPTURE}\\$" SHA256SUMS >> mine.sha', v)
+        self.assertIn('[ "${#want}" = 40 ] && [ "$got" = "$want" ]', v, "下載的 aib-capture 是為下載的 aibd 建的")
+        self.assertIn('/usr/bin/codesign -v --strict "$f"', v)
+
+    def test_r12_cloud_host_x_y_z_is_a_release_but_never_latest(self):
+        # 2.0.0: cloud-host X.Y.Z is not a pre-release; latest stays aibd's (only aibd-release sets it)
+        c = (WF / "cloud-host.yml").read_text(encoding="utf-8")
+        self.assertIn('case "$ver" in *-preview.*) echo "stable=false" >> "$GITHUB_OUTPUT" ;; *) echo "stable=true" >> "$GITHUB_OUTPUT" ;; esac', c)
+        self.assertEqual(c.count("STABLE: ${{ needs.meta.outputs.stable }}"), 2, "draft 與 publish 兩段")
+        self.assertIn('if [ "$STABLE" = true ]; then kind=(); else kind=(--prerelease); fi', c)
+        self.assertIn('gh release create "$TAG" --draft "${kind[@]}" --latest=false', c)
+        self.assertNotIn("--draft --prerelease", c)
+        self.assertIn('-F draft=false -F prerelease=$pre -f make_latest=false', c)
+        self.assertNotIn("make_latest=true", c)
+        self.assertIn('[ "$got" = "draft=false prerelease=$pre tag=$TAG" ]', c)
+        self.assertEqual(c.count('if [ "$STABLE" = true ]; then pre=false; else pre=true; fi'), 2, "寫與讀回用同一個判斷")
+
 
 FAKE_GH = r"""#!/bin/bash
 # 假 gh:列表第 N 次呼叫回 $FAKE/list.N(沒有就回 list.default;檔內容 = --jq 之後的 TSV,可放 'FAIL' 讓它 rc 1)
@@ -193,7 +236,8 @@ class DraftRun(unittest.TestCase):
     TAG = "aibd-v0.2.0-preview.9"
     LINE = "77\taibd-v0.2.0-preview.9\ttrue\n"
 
-    def run_step(self, lists, one="draft=true tag=aibd-v0.2.0-preview.9 assets=3", script=None):
+    def run_step(self, lists, one="draft=true tag=aibd-v0.2.0-preview.9 assets=3", script=None, capture=None):
+        # capture: None = no aib-capture (CAPTURE_FILES 0); else (file bytes, build line or None, SHA256SUMS sha)
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             fake, work = d / "fake", d / "work"
@@ -208,14 +252,46 @@ class DraftRun(unittest.TestCase):
             for n, body in lists.items():
                 (fake / ("list.%s" % n)).write_text(body, encoding="utf-8")
             (fake / "one").write_text(one + "\n", encoding="utf-8")
+            rt = d / "rt"
+            rt.mkdir()
+            (work / "dist").mkdir()
+            (work / "capture-lines").mkdir()
+            if capture:
+                body, line, sha = capture
+                c = "aib-capture-0.2.0-preview.9-aarch64-apple-darwin"
+                (work / "dist" / c).write_bytes(body)
+                (work / "dist" / "SHA256SUMS").write_text("%s  %s\n" % (sha, c), encoding="utf-8")
+                if line is not None:
+                    (work / "capture-lines" / (c + ".line")).write_text(line + "\n", encoding="utf-8")
             out = d / "out"
             env = dict(os.environ, FAKE=str(fake), PATH="%s:%s" % (fake, os.environ.get("PATH", "")), TAG=self.TAG,
-                       VERSION="0.2.0-preview.9", GH_REPO="o/r", EXPECTED_FILES="2", GITHUB_OUTPUT=str(out))
+                       VERSION="0.2.0-preview.9", GH_REPO="o/r", EXPECTED_FILES="2", GITHUB_OUTPUT=str(out),
+                       RUNNER_TEMP=str(rt), CAPTURE_FILES="1" if capture else "0")
             r = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script or step_script("draft", "mk")],
                                cwd=str(work), env=env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
             sleeps = len((fake / "sleeps").read_text().split()) if (fake / "sleeps").exists() else 0
             got = out.read_text(encoding="utf-8") if out.exists() else ""
+            self.notes = (rt / "notes.md").read_text(encoding="utf-8") if (rt / "notes.md").exists() else ""
+            self.created = (fake / "created").exists()
         return r.returncode, got, sleeps, r.stdout + r.stderr
+
+    def test_r11b_each_aib_capture_build_line_goes_into_the_notes(self):
+        sha, cd = "a" * 64, "b" * 40
+        line = "aib-capture %s for aibd %s" % (sha, cd)
+        rc, got, _, log = self.run_step({2: self.LINE}, one="draft=true tag=aibd-v0.2.0-preview.9 assets=4",
+                                        capture=(b"cap", line, sha))
+        self.assertEqual(rc, 0, log)
+        self.assertIn("release_id=77", got)
+        self.assertTrue(self.notes.startswith("notes\n"), self.notes)
+        self.assertIn(line + "  (aib-capture-0.2.0-preview.9-aarch64-apple-darwin)", self.notes)
+        for case, cap in (("另一個 sha", (b"cap", "aib-capture %s for aibd %s" % ("c" * 64, cd), sha)),
+                          ("沒有那一行", (b"cap", None, sha)),
+                          ("不在 SHA256SUMS", (b"cap", line, ""))):
+            with self.subTest(case=case):
+                rc, got, _, log = self.run_step({2: self.LINE}, one="draft=true tag=aibd-v0.2.0-preview.9 assets=4",
+                                                capture=cap)
+                self.assertEqual(rc, 1, log)
+                self.assertFalse(self.created, "%s: 草稿不准建\n%s" % (case, log))
 
     def test_r10a_listed_late_is_retried(self):
         rc, got, sleeps, log = self.run_step({2: "", 3: "", 4: self.LINE})   # 呼叫 1 = 建立前查舊的
@@ -284,15 +360,18 @@ class Meta(unittest.TestCase):
         self.assertEqual(rc, 0, log)
         self.assertIn("publish=true", got)
         self.assertIn("version=0.2.0-preview.1", got)
+        self.assertIn("stable=false", got)
         rc, got, log = self.run_meta("0.2.0-preview.1", "tag", "aibd-v0.2.0-preview.2")
         self.assertEqual(rc, 1, log)
         self.assertNotIn("publish=true", got)
-        rc, got, log = self.run_meta("0.2.0", "tag", "aibd-v0.2.0")
-        self.assertEqual(rc, 1, "正式版號不准走這支(只發 pre-release)")
+        rc, got, log = self.run_meta("2.0.0", "tag", "aibd-v2.0.0")
+        self.assertEqual(rc, 0, log)
+        self.assertIn("publish=true", got)
+        self.assertIn("stable=true", got, "2.0.0 起正式版號發成 release")
         for bad in ("0.2.0-rc.1", "0.2.0-preview", "0.2.0-preview.1-x", "0.2-preview.1", "0.2.0-preview.a"):
             with self.subTest(bad=bad):
                 rc, got, log = self.run_meta(bad, "tag", "aibd-v" + bad)
-                self.assertEqual(rc, 1, "只收 X.Y.Z-preview.N:%s" % bad)
+                self.assertEqual(rc, 1, "只收 X.Y.Z 或 X.Y.Z-preview.N:%s" % bad)
                 self.assertNotIn("publish=true", got)
         rc, got, log = self.run_meta("1.12.30-preview.12", "tag", "aibd-v1.12.30-preview.12")
         self.assertEqual(rc, 0, log)
@@ -381,12 +460,21 @@ class InstallRuns(unittest.TestCase):
                     "%s  %s\n" % (hashlib.sha256(old.encode()).hexdigest(), NAME), encoding="utf-8")
                 (home / ".local" / "bin").mkdir(parents=True)
                 (home / ".local" / "bin" / "aibd").write_text("old install\n", encoding="utf-8")
+            # 2.0.0: INSTALL also places aib-capture beside aibd, checked on its own SHA256SUMS line
+            cap = f in ("INSTALL.md", "INSTALL.zh-TW.md")
+            CNAME = "aib-capture-%s-aarch64-apple-darwin" % ver_of(f)
+            if cap:
+                (src / CNAME).write_bytes(b"capture build")
             exe = src / NAME
             if sums != "no-binary":
                 exe.write_text("#!/bin/sh\necho \"$*\" >> %s\n" % shlex.quote(str(mark)), encoding="utf-8")
             good = hashlib.sha256(exe.read_bytes()).hexdigest() if exe.exists() else "0" * 64
             lines = {"ok": "%s  %s\n" % (good, NAME), "no-binary": "%s  %s\n" % (good, NAME),
+                     "cap-bad": "%s  %s\n" % (good, NAME), "cap-missing": "%s  %s\n" % (good, NAME),
                      "bad": "%s  %s\n" % ("f" * 64, NAME), "missing": "%s  aibd-other\n" % good}[sums]
+            if cap and sums != "cap-missing":
+                csum = "f" * 64 if sums == "cap-bad" else hashlib.sha256(b"capture build").hexdigest()
+                lines += "%s  %s\n" % (csum, CNAME)
             (src / "SHA256SUMS").write_text(lines, encoding="utf-8")
             (fbin / "curl").write_text(FAKE_CURL, encoding="utf-8")
             (fbin / "curl").chmod(0o755)
@@ -399,6 +487,9 @@ class InstallRuns(unittest.TestCase):
             inst = home / ".local" / "bin" / "aibd"
             installed = inst.exists() and inst.read_text(encoding="utf-8") != "old install\n"
             ran = mark.read_text(encoding="utf-8").split("\n")[:-1] if mark.exists() else []
+            if cap:
+                c = home / ".local" / "bin" / "aib-capture"
+                self.last_capture = (c.read_bytes(), c.stat().st_mode & 0o7777) if c.exists() else None
             return r.returncode, installed, ran, r.stdout + r.stderr
 
     def test_d2_only_a_matching_checksum_installs_and_runs(self):
@@ -406,6 +497,14 @@ class InstallRuns(unittest.TestCase):
             with self.subTest(f=f, case="ok"):
                 rc, inst, ran, log = self.run_block(f, "ok")
                 self.assertEqual((rc, inst, ran), (0, True, ["--version", "selfcheck"]), log)
+                self.assertEqual(self.last_capture, (b"capture build", 0o555), "aib-capture 要放在 aibd 旁、555\n" + log)
+            for case in ("cap-bad", "cap-missing"):
+                with self.subTest(f=f, case=case):
+                    rc, inst, ran, log = self.run_block(f, case)
+                    self.assertNotEqual(rc, 0, log)
+                    self.assertFalse(inst, "%s: aib-capture 沒核過，aibd 也不准裝\n%s" % (case, log))
+                    self.assertEqual(ran, [], log)
+                    self.assertIsNone(self.last_capture, "%s: aib-capture 沒核過不准放\n%s" % (case, log))
             for case in ("bad", "missing", "no-binary"):
                 with self.subTest(f=f, case=case):
                     rc, inst, ran, log = self.run_block(f, case)

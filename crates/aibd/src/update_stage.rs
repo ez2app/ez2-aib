@@ -18,6 +18,10 @@
 //! - Where it goes: `<data>/update/staging/` ([`STAGING`]), a folder only this user can enter.
 //!   It is emptied before each try, and on any failed check it is removed, so a file is there
 //!   only once every check passed ([`stage`]).
+//! - macOS (2.0.0, afb95 CHECKLIST-aibcapture-release-wf §4): the same release's aib-capture
+//!   ([`capture_name`]) is fetched and checked the same way, against the same `SHA256SUMS`, into
+//!   the same folder, and a stage without it fails: the two are built for each other and are
+//!   swapped together (U3), never a new aibd beside the old aib-capture.
 //! - Not yet: the signed release manifest (U5, D1); until then the upgrade card says the file
 //!   matches GitHub's release and has no program signature (DESIGN r4, 3e53b).
 //! - TODO U3 (無終端機第 4 段, ebab8 21:42): on Windows the staged file is only aibd.exe, and the
@@ -40,6 +44,8 @@ pub const ASSET_HOSTS: &[&str] = &[
 ];
 /// The largest aibd file taken (preview.11: 32 MB on macOS, 34 MB on Windows).
 pub const FILE_MAX: u64 = 64 * 1024 * 1024;
+/// The largest aib-capture file taken (2.0.0: about 1 MB).
+pub const CAPTURE_MAX: u64 = 16 * 1024 * 1024;
 /// The largest `SHA256SUMS` taken (preview.11: 692 bytes).
 pub const SUMS_MAX: u64 = 64 * 1024;
 /// The checksum list every release carries.
@@ -63,6 +69,8 @@ pub struct Staged {
     pub path: PathBuf,
     pub sha256: String,
     pub size: u64,
+    /// macOS: aib-capture of the same release, checked beside it (path, SHA-256); none elsewhere.
+    pub capture: Option<(PathBuf, String)>,
 }
 
 /// The release target of this platform's aibd build; none where no aibd build is released.
@@ -81,6 +89,17 @@ pub fn asset_name(version: &str, os: &str, arch: &str) -> Option<String> {
     let target = target_of(os, arch)?;
     let exe = if os == "windows" { ".exe" } else { "" };
     Some(format!("aibd-{version}-{target}{exe}"))
+}
+
+/// The release file name of aib-capture `version` for `os` / `arch` (`aib-capture-<version>-
+/// <target>`): macOS only, as only aibd on macOS starts it.
+pub fn capture_name(version: &str, os: &str, arch: &str) -> Option<String> {
+    if os != "macos" {
+        return None;
+    }
+    update_check::parse(version)?;
+    let target = target_of(os, arch)?;
+    Some(format!("aib-capture-{version}-{target}"))
 }
 
 /// The one download address of `name` in release `tag`.
@@ -319,6 +338,13 @@ fn checked(
     let name = asset_name(version, os, arch).ok_or("no_build_for_this_platform")?;
     let tag = format!("{TAG_PREFIX}{version}");
     let size = asset_size(list, &tag, &name, FILE_MAX).ok_or("asset_not_listed")?;
+    let cap = match capture_name(version, os, arch) {
+        Some(c) => {
+            let s = asset_size(list, &tag, &c, CAPTURE_MAX).ok_or("capture_not_listed")?;
+            Some((c, s))
+        }
+        None => None,
+    };
     asset_size(list, &tag, SUMS, SUMS_MAX).ok_or("sums_not_listed")?;
 
     let sums_path = dir.join(SUMS);
@@ -333,6 +359,10 @@ fn checked(
     let sums = read_capped(&sums_path, SUMS_MAX)?;
     let sums = String::from_utf8(sums).map_err(|_| "sums_not_text".to_owned())?;
     let want = sum_for(&sums, &name).ok_or("sum_missing")?;
+    let cap_want = match &cap {
+        Some((c, _)) => Some(sum_for(&sums, c).ok_or("capture_sum_missing")?),
+        None => None,
+    };
 
     let part = dir.join(format!("{name}{PART}"));
     two_legs(get, &download_url(&tag, &name), dir, size, FILE_S, &part)?;
@@ -348,9 +378,28 @@ fn checked(
         Ok(v) if v == version => {}
         _ => return Err("version_mismatch".into()),
     }
+    let capture = match (&cap, cap_want) {
+        (Some((c, csize)), Some(cwant)) => {
+            let cpart = dir.join(format!("{c}{PART}"));
+            two_legs(get, &download_url(&tag, c), dir, *csize, FILE_S, &cpart)?;
+            let cbytes = read_capped(&cpart, *csize)?;
+            if cbytes.len() as u64 != *csize {
+                return Err("capture_size_mismatch".into());
+            }
+            let csha = hex(&Sha256::digest(&cbytes));
+            if csha != cwant {
+                return Err("capture_sha256_mismatch".into());
+            }
+            let cpath = dir.join(c);
+            std::fs::rename(&cpart, &cpath).map_err(|_| "staging_failed".to_owned())?;
+            Some((cpath, csha))
+        }
+        _ => None,
+    };
     let path = dir.join(&name);
     std::fs::rename(&part, &path).map_err(|_| "staging_failed".to_owned())?;
     Ok(Staged {
+        capture,
         version: version.to_owned(),
         tag,
         name,
@@ -405,11 +454,22 @@ mod tests {
         b
     }
 
+    /// The aib-capture of the fake release.
+    const CAP: &[u8] = b"aib-capture built for that aibd";
+
+    fn cap_name() -> String {
+        capture_name(V, "macos", "aarch64").unwrap()
+    }
+
     fn list_of(name: &str, size: u64, sums: u64) -> Value {
         json!([{
             "tag_name": format!("{TAG_PREFIX}{V}"), "draft": false, "prerelease": true,
             "published_at": "2026-12-01T00:00:00Z",
-            "assets": [{"name": name, "size": size}, {"name": SUMS, "size": sums}],
+            "assets": [
+                {"name": name, "size": size},
+                {"name": cap_name(), "size": CAP.len()},
+                {"name": SUMS, "size": sums},
+            ],
         }])
     }
 
@@ -417,6 +477,7 @@ mod tests {
     struct Fake {
         loc: String,
         file: Vec<u8>,
+        capture: Vec<u8>,
         sums: String,
         asked: RefCell<Vec<String>>,
     }
@@ -434,6 +495,8 @@ mod tests {
             self.asked.borrow_mut().push(url.to_owned());
             let body = if url.ends_with(&format!("#{SUMS}")) {
                 self.sums.as_bytes()
+            } else if url.ends_with(&format!("#{}", cap_name())) {
+                &self.capture
             } else {
                 &self.file
             };
@@ -447,13 +510,16 @@ mod tests {
     fn fake(file: Vec<u8>, sum_of: &[u8]) -> (Fake, String) {
         let name = asset_name(V, "macos", "aarch64").unwrap();
         let sums = format!(
-            "{}  {name}\n{}  aib-drive-{V}-aarch64-apple-darwin\n",
+            "{}  {name}\n{}  aib-drive-{V}-aarch64-apple-darwin\n{}  {}\n",
             hex(&Sha256::digest(sum_of)),
-            "0".repeat(64)
+            "0".repeat(64),
+            hex(&Sha256::digest(CAP)),
+            cap_name()
         );
         let f = Fake {
             loc: LOC.to_owned(),
             file,
+            capture: CAP.to_vec(),
             sums,
             asked: RefCell::new(Vec::new()),
         };
@@ -616,6 +682,15 @@ mod tests {
         let (f, name) = fake(file.clone(), &file);
         let l = list_of(&name, file.len() as u64, f.sums.len() as u64);
         let s = stage(&f, tmp.path(), &l, V, "macos", "aarch64").unwrap();
+        // 2.0.0: aib-capture of the same release, beside it, checked against the same sums
+        let (cpath, csha) = s.capture.clone().expect("reason: capture_not_staged");
+        assert_eq!(cpath, tmp.path().join(STAGING).join(cap_name()));
+        assert_eq!(
+            std::fs::read(&cpath).unwrap(),
+            CAP,
+            "reason: capture_not_staged"
+        );
+        assert_eq!(csha, hex(&Sha256::digest(CAP)));
         assert_eq!(s.path, tmp.path().join(STAGING).join(&name));
         assert_eq!(std::fs::read(&s.path).unwrap(), file);
         assert_eq!(s.sha256, hex(&Sha256::digest(&file)));
@@ -631,6 +706,64 @@ mod tests {
         assert!(asked[1].starts_with(LOC));
         assert_eq!(asked[2], download_url(&s.tag, &name));
         assert!(asked[3].starts_with(LOC));
+        assert_eq!(asked[4], download_url(&s.tag, &cap_name()));
+        assert!(asked[5].starts_with(LOC));
+    }
+
+    /// afb95 CHECKLIST-aibcapture-release-wf §4: a new aibd is never staged without the aib-capture
+    /// built for it; each way the capture fails leaves nothing.
+    #[test]
+    fn without_its_aib_capture_nothing_is_staged() {
+        let file = build(V);
+        let (mut f, name) = fake(file.clone(), &file);
+        f.capture = b"another capture".to_vec();
+        f.capture.resize(CAP.len(), b'.');
+        refused(
+            &f,
+            &list_of(&name, file.len() as u64, 300),
+            "capture_sha256_mismatch",
+        );
+        let (mut f, name) = fake(file.clone(), &file);
+        f.sums = f.sums.replace(&cap_name(), "aib-capture-other");
+        refused(
+            &f,
+            &list_of(&name, file.len() as u64, 300),
+            "capture_sum_missing",
+        );
+        let (f, name) = fake(file.clone(), &file);
+        let mut l = list_of(&name, file.len() as u64, 300);
+        l[0]["assets"].as_array_mut().unwrap().remove(1);
+        refused(&f, &l, "capture_not_listed");
+        assert!(f.asked.borrow().is_empty(), "reason: fetched_before_listed");
+        let (mut f, name) = fake(file.clone(), &file);
+        f.capture.push(b'+');
+        refused(&f, &list_of(&name, file.len() as u64, 300), "too_big");
+        let (mut f, name) = fake(file.clone(), &file);
+        f.capture.pop();
+        refused(
+            &f,
+            &list_of(&name, file.len() as u64, 300),
+            "capture_size_mismatch",
+        );
+    }
+
+    #[test]
+    fn windows_stages_no_aib_capture() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = build(V);
+        let name = asset_name(V, "windows", "x86_64").unwrap();
+        let (mut f, _) = fake(file.clone(), &file);
+        f.sums = format!("{}  {name}\n", hex(&Sha256::digest(&file)));
+        let mut l = list_of(&name, file.len() as u64, f.sums.len() as u64);
+        l[0]["assets"].as_array_mut().unwrap().remove(1);
+        let s = stage(&f, tmp.path(), &l, V, "windows", "x86_64")
+            .expect("reason: capture_fetched_on_windows");
+        assert_eq!(s.capture, None, "reason: capture_fetched_on_windows");
+        assert_eq!(
+            f.asked.borrow().len(),
+            4,
+            "reason: capture_fetched_on_windows"
+        );
     }
 
     fn refused(f: &Fake, l: &Value, why: &str) {
@@ -744,23 +877,30 @@ mod tests {
         }
     }
 
-    /// Live (run by hand, `--ignored`): stage preview.11's macOS aibd from GitHub through the
-    /// system curl, and check it against the release's own SHA256SUMS.
+    /// Live (run by hand, `--ignored`): preview.11's own asset list from GitHub has no
+    /// aib-capture, so on macOS it is refused before any download (2.0.0: never a new aibd
+    /// without the aib-capture built for it); listed but not in its SHA256SUMS, also refused.
     #[test]
-    #[ignore = "network: downloads 32 MB from GitHub"]
-    fn live_preview_11_stages() {
+    #[ignore = "network: reads SHA256SUMS from GitHub"]
+    fn live_preview_11_without_aib_capture_is_refused() {
         let v = "0.2.0-preview.11";
         let name = asset_name(v, "macos", "aarch64").unwrap();
-        let l = json!([{
+        let mut l = json!([{
             "tag_name": format!("{TAG_PREFIX}{v}"), "draft": false,
             "assets": [{"name": name, "size": 31926464}, {"name": SUMS, "size": 692}],
         }]);
         let tmp = tempfile::tempdir().unwrap();
-        let s = stage(&Curl, tmp.path(), &l, v, "macos", "aarch64").unwrap();
         assert_eq!(
-            s.sha256,
-            "9891d78fc6ac0d645d36445eeddbb0a1fb824e60cf1871d692fdbbd27f3690ea"
+            stage(&Curl, tmp.path(), &l, v, "macos", "aarch64").unwrap_err(),
+            "capture_not_listed"
         );
-        assert_eq!(s.size, 31926464);
+        l[0]["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name": capture_name(v, "macos", "aarch64").unwrap(), "size": 1}));
+        assert_eq!(
+            stage(&Curl, tmp.path(), &l, v, "macos", "aarch64").unwrap_err(),
+            "capture_sum_missing"
+        );
     }
 }
