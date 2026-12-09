@@ -24,7 +24,9 @@ use crate::roster::{self, KeyUse, LinesBad, Roster};
 use crate::sshkey::{valid_ssh_key, HOP_FROM, JUMP_DROPIN, NOLOGIN};
 
 /// The sweep's systemd service, word for word (r1 §7). Installed by sheet 2, step 4 (r2 §B), not
-/// before: it takes no arguments and reads no environment.
+/// before: it takes no arguments and reads no environment. 1 ("worth a look": a customer's own
+/// line, a stale line) is the usual day and not a failure, so systemd marks only 2 / 3 / 4 / 7
+/// failed (aeb5c L2 on r2).
 pub const SWEEP_SERVICE: &str = "\
 # Ez2 site ssh-key sweep: takes out ended, revoked and unwanted lines; never adds one. Generated; do not edit by hand.
 [Unit]
@@ -32,6 +34,7 @@ Description=Ez2 site ssh-key sweep
 
 [Service]
 Type=oneshot
+SuccessExitStatus=1
 ExecStart=/usr/local/sbin/aib-cloud-host site ssh-key sweep
 ";
 
@@ -141,7 +144,8 @@ pub enum Skip {
     TenantMismatch,
     /// The roster has ssh keys not migrated yet (P2a-0 §5, `roster_not_migrated`).
     NotMigrated,
-    /// A line in a shape the sweep did not write: how many, in each file (r2 §A).
+    /// A line in the jump file in a shape the sweep did not write: how many, in each file
+    /// (r2 §A). Lines of that kind in the container's file alone are [`SweepPlan::ct_legacy`].
     Legacy {
         /// In the jump file.
         jump: usize,
@@ -212,6 +216,9 @@ pub struct SweepPlan {
     pub skip: Option<Skip>,
     /// The container file was not read.
     pub ct_unread: bool,
+    /// Lines in the container file the sweep did not write: that file and the hop are left as
+    /// they are (`legacy_lines file=ct`), the jump file still narrows.
+    pub ct_legacy: usize,
     /// 0, or 1 when anything above is worth a look; the host raises it to 3 / 4 / 7.
     pub rc: u8,
 }
@@ -390,7 +397,10 @@ pub fn plan_site(roster: RosterIn<'_>, site: &SiteNow<'_>, now: &str) -> SweepPl
         plan.rc = 1;
         return plan;
     };
-    // a line the sweep did not write leaves the whole site as it is (r2 §A), orphan or not
+    // a line the sweep did not write (r2 §A, afb95 L1 on r2): in the jump file (the host's) it
+    // leaves the whole site as it is, orphan or not; in the container's (the customer's) only that
+    // file is left, and the hop with it, while the jump file still narrows: a customer's own line
+    // must not stop the host's boundary from narrowing
     let legacy = |lines: &[&str], shape: fn(&str) -> Option<Shaped<'_>>| {
         lines
             .iter()
@@ -399,7 +409,7 @@ pub fn plan_site(roster: RosterIn<'_>, site: &SiteNow<'_>, now: &str) -> SweepPl
     };
     let legacy_jump = legacy(site.jump_actual, shaped_jump);
     let legacy_ct = site.ct_actual.map_or(0, |c| legacy(c, shaped_ct));
-    if legacy_jump + legacy_ct > 0 {
+    if legacy_jump > 0 {
         plan.skip = Some(Skip::Legacy {
             jump: legacy_jump,
             ct: legacy_ct,
@@ -409,6 +419,8 @@ pub fn plan_site(roster: RosterIn<'_>, site: &SiteNow<'_>, now: &str) -> SweepPl
         return plan;
     }
     plan.ct_unread = site.ct_actual.is_none();
+    plan.ct_legacy = legacy_ct;
+    let ct_held = legacy_ct > 0;
     let (read, orphan) = match roster {
         RosterIn::Read(r) if roster::unmigrated_ssh_keys(r) > 0 => {
             plan.skip = Some(Skip::NotMigrated);
@@ -453,7 +465,7 @@ pub fn plan_site(roster: RosterIn<'_>, site: &SiteNow<'_>, now: &str) -> SweepPl
         &now_word,
         orphan,
     );
-    let ct = site.ct_actual.map(|actual| {
+    let ct = site.ct_actual.filter(|_| !ct_held).map(|actual| {
         judge(
             File::Ct,
             actual,
@@ -485,13 +497,14 @@ pub fn plan_site(roster: RosterIn<'_>, site: &SiteNow<'_>, now: &str) -> SweepPl
     }
     if let Some((want_jump, _)) = &want {
         plan.missing += missing(want_jump, &jump.present, shaped_jump);
-        plan.hop_off = site.hop_on && want_jump.is_empty();
+        plan.hop_off = site.hop_on && want_jump.is_empty() && !ct_held;
     }
     if orphan {
-        plan.hop_off = site.hop_on;
+        plan.hop_off = site.hop_on && !ct_held;
     }
     plan.disconnect = jump_changes || ct_changes || orphan;
     let worth_a_look = plan.skip.is_some()
+        || ct_held
         || orphan
         || plan.ct_unread
         || plan.missing > 0
@@ -646,9 +659,10 @@ mod tests {
     }
 
     #[test]
-    fn a_line_the_sweep_did_not_write_leaves_the_site_as_it_is() {
+    fn a_line_the_sweep_did_not_write_leaves_its_file_and_a_jump_one_the_site() {
         let r = read(&sample());
-        let j2 = jl(&key(2), "202702010000Z"); // would go
+        let j1 = jl(&key(1), "202702010000Z");
+        let j2 = jl(&key(2), "202702010000Z"); // revoked: would go
         let ok = cl(&key(1), "202702010000Z");
         let old = format!("restrict,pty {} m-01", key(1)); // no end
         let two = format!(
@@ -658,6 +672,7 @@ mod tests {
         let comment = format!("{ok} me@laptop");
         let wide = ok.replace("10.77.0.1", "0.0.0.0/0");
         let other_from = ok.replace("10.77.0.1", "10.77.0.9");
+        // in the container's file: that file and the hop stay, the jump file still narrows
         for bad in [
             old.as_str(),
             two.as_str(),
@@ -666,37 +681,58 @@ mod tests {
             other_from.as_str(),
             "garbage",
         ] {
-            let jump = [j2.as_str()];
+            let jump = [j1.as_str(), j2.as_str()];
             let ct = [ok.as_str(), bad];
+            let p = plan_site(RosterIn::Read(&r), &site(&jump, Some(&ct[..]), true), NOW);
+            assert_eq!(p.skip, None, "{bad}");
+            assert_eq!(p.ct_legacy, 1, "{bad}");
+            assert_eq!(p.ct, None, "{bad}");
+            assert_eq!(p.jump, Some(vec![j1.clone()]), "{bad}");
+            assert_eq!(whats(&p), [(File::Jump, What::Revoked)], "{bad}");
+            assert!(p.disconnect, "{bad}");
+            assert_eq!(p.rc, 1);
+            // an orphan: its jump file is emptied, its hop left open for the container's line
+            let p = plan_site(RosterIn::Orphan, &site(&jump, Some(&ct[..]), true), NOW);
+            assert_eq!(p.jump, Some(vec![]), "{bad}");
+            assert!(!p.hop_off, "{bad}");
+        }
+        // the roster opens nothing: the hop is still left open for the container's own line
+        let mut v = sample();
+        v["members"][0]["keys"][0]["sites"] = json!(["site2"]);
+        v["members"][1]["keys"][0]["revoked"] = json!("2026-12-01T00:00:00Z");
+        let none = read(&v);
+        let ct = [old.as_str()];
+        let p = plan_site(RosterIn::Read(&none), &site(&[], Some(&ct[..]), true), NOW);
+        assert!(!p.hop_off);
+        assert_eq!(p.ct, None);
+        // in the jump file: the whole site is left as it is, orphan or not
+        let shell = j2.replace("/usr/sbin/nologin", "/bin/sh");
+        let no_forward = format!("restrict,port-forwarding,expiry-time=\"202702010000Z\",command=\"/usr/sbin/nologin\" {}", key(2));
+        for bad in [shell.as_str(), no_forward.as_str(), old.as_str()] {
+            let jump = [j2.as_str(), bad];
+            let ct = [ok.as_str(), old.as_str()];
             for roster in [RosterIn::Read(&r), RosterIn::Orphan] {
                 let p = plan_site(roster, &site(&jump, Some(&ct[..]), true), NOW);
-                assert_eq!(p.skip, Some(Skip::Legacy { jump: 0, ct: 1 }), "{bad}");
+                assert_eq!(p.skip, Some(Skip::Legacy { jump: 1, ct: 1 }), "{bad}");
                 assert_eq!((p.jump.as_ref(), p.ct.as_ref()), (None, None), "{bad}");
                 assert!(p.notes.is_empty() && !p.hop_off && !p.disconnect, "{bad}");
                 assert_eq!(p.rc, 1);
             }
         }
-        // the jump file too: a forced command other than nologin, or no forward
-        let shell = j2.replace("/usr/sbin/nologin", "/bin/sh");
-        let no_forward = format!("restrict,port-forwarding,expiry-time=\"202702010000Z\",command=\"/usr/sbin/nologin\" {}", key(2));
-        for bad in [shell.as_str(), no_forward.as_str()] {
-            let jump = [bad];
-            let p = plan_site(RosterIn::Read(&r), &site(&jump, None, true), NOW);
-            assert_eq!(p.skip, Some(Skip::Legacy { jump: 1, ct: 0 }), "{bad}");
-            assert_eq!(p.jump, None, "{bad}");
-        }
         assert_eq!(Skip::Legacy { jump: 1, ct: 0 }.as_str(), "legacy_lines");
-        // the other side of the rule: the same files with the line in the sweep's shape narrow
-        let ct = [ok.as_str()];
+        // the other side of the rule: the same files in the sweep's shape narrow both
+        let c2 = cl(&key(2), "202702010000Z");
+        let ct = [ok.as_str(), c2.as_str()];
         let p = plan_site(
             RosterIn::Read(&r),
             &site(&[j2.as_str()], Some(&ct[..]), true),
             NOW,
         );
-        assert_eq!(p.skip, None);
+        assert_eq!((p.skip.clone(), p.ct_legacy), (None, 0));
         assert_eq!(p.jump, Some(vec![]));
+        assert_eq!(p.ct, Some(vec![ok.clone()]));
         assert!(tool_shaped_ct(&ok) && !tool_shaped_ct(&old) && !tool_shaped_ct(&two));
-        assert!(tool_shaped_jump(&j2) && !tool_shaped_jump(&ok));
+        assert!(tool_shaped_jump(&j2) && !tool_shaped_jump(&ok) && !tool_shaped_jump(&shell));
     }
 
     #[test]
@@ -810,6 +846,7 @@ mod tests {
         assert!(SWEEP_TIMER.contains(&format!("\nUnit={SWEEP_UNIT}.service\n")));
         assert!(SWEEP_SERVICE
             .contains("\nExecStart=/usr/local/sbin/aib-cloud-host site ssh-key sweep\n"));
+        assert!(SWEEP_SERVICE.contains("\nSuccessExitStatus=1\n"));
         assert!(!SWEEP_SERVICE.contains("Environment"));
         for w in [
             What::Removed,
