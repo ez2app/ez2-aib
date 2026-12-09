@@ -150,7 +150,9 @@ fn stamped_at(
 }
 
 /// The file's own put-in-place time: the ctime on Mac / Linux (a rename into place sets it),
-/// the mtime on Windows.
+/// the mtime on Windows. The ctime also moves when the file's mode, owner or extended
+/// attributes change (chmod / chown / xattr, e.g. a quarantine flag cleared): then it shows
+/// that later time, never one before the file was put in place (18992 REVIEW r7 N1).
 fn installed_at_of(p: &std::path::Path) -> Option<String> {
     let m = std::fs::metadata(p).ok()?;
     Some(crate::install::rfc3339(placed_secs(&m)?))
@@ -848,7 +850,7 @@ mod tests {
         let ver = plain.split(' ').nth(1).unwrap();
         assert_eq!(ver, env!("CARGO_PKG_VERSION"));
         let cur = crate::update_check::parse(ver).expect("the version still parses");
-        // the next public preview after this one (r9: main is at preview.19 itself, so a fixed
+        // the next public preview after this one (main is at preview.19 itself, so a fixed
         // "preview.19" no longer reads as newer)
         let (head, n) = ver.rsplit_once('.').expect("the version ends in .<n>");
         let n: u32 = n.parse().expect("the version's last part is a number");

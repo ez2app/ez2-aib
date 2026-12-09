@@ -2090,7 +2090,7 @@
   // 3e53b L(pv14):字框有 tabindex,鍵盤 Enter / 空白跟點一下一樣算看過;空白不捲頁、組字中不算(停上去 / 只是 Tab 到不算)
   function updKeyBrand(e) { const t = e && e.target; if (!e || (e.key !== 'Enter' && e.key !== ' ') || !(t && t.matches && t.matches('.brandt.hasnew')) || (typeof imeBusy === 'function' && imeBusy(e))) return false; if (e.key === ' ' && e.preventDefault) e.preventDefault(); updMarkSeen(); return true; }
   const updRow = (x) => `<div class="ul upd-${x.kind}"><i aria-hidden="true">${esc(updW(x.kind === 'yellow' ? 'tagY' : 'tagG'))}</i>${esc(updW(x.kind === 'yellow' ? 'kindY' : 'kindG'))} <b>${esc(x.latest)}</b></div>`;
-  // 5b560 12-08:燈卡裡保留原本左上滑過的第二行灰字「預覽 pv19-r4 · 安裝於 …」(本機候選 local_label / installed_at,只在 pv19 本機那幾顆有 verPre;main 沒有就不畫)
+  // 5b560 12-08:燈卡裡保留原本左上滑過的第二行灰字「預覽 pv19-r4 · 安裝於 …」(verPre:安裝時間正式版也有;「預覽 <名>」只在本機候選 / 預覽區)
   const updPre = (tag) => (typeof verPreHtml === 'function' ? verPreHtml(tag) : '');
   const updPreSay = () => { const t = typeof verPre === 'function' ? verPre() : ''; return t ? ' · ' + t : ''; };
   const updCardHtml = (n) => `<div class="ucard"><div class="uvv"><span>${esc(n.current || '?')}</span><i aria-hidden="true">→</i><b>${esc(n.latest)}</b></div>${updPre('div')}${(n.list || []).length ? `<div class="ulist">${n.list.map(updRow).join('')}</div>` : ''}${n.date ? `<div class="udt">${esc(updW('pub'))} ${esc(n.date)}</div>` : ''}<button type="button" class="go" data-updopen="1">${esc(updW('go'))}</button></div>`;
@@ -2146,16 +2146,16 @@
     return false;
   }
   const VER_NOW = { 'zh-TW': '目前版本 ', en: 'Current version ', ja: '現在のバージョン ', ko: '현재 버전 ' };
-  // Andy 12-08 18:3x:左上 AIB 滑過,主要版本之下一行小灰字「預覽 pv19-r3 · 安裝於 2026-12-08 18:23」;只在本機候選(local_label)或預覽區(preview + preview_name)時有,其他輸出一字不差
-  const VER_PRE = { 'zh-TW': ['預覽 ', ' · 安裝於 '], en: ['Preview ', ' · installed '], ja: ['プレビュー ', ' · インストール '], ko: ['미리보기 ', ' · 설치 '] };
+  // Andy 12-08 18:3x:左上 AIB 滑過,主要版本之下一行小灰字「預覽 pv19-r3 · 安裝於 2026-12-08 18:23」。
+  // 5b560 12-09(Andy 要知道何時更新):「安裝於」正式版也畫(讀得到 installed_at 就有);「預覽 <名>」只在本機候選(local_label)或預覽區(preview + preview_name)時有
+  const VER_PRE = { 'zh-TW': ['預覽 ', '安裝於 '], en: ['Preview ', 'installed '], ja: ['プレビュー ', 'インストール '], ko: ['미리보기 ', '설치 '] };
   function verPre() {
     const V = S.version; if (!V || typeof V !== 'object') return '';
     const name = typeof V.local_label === 'string' && /^[0-9A-Za-z._-]{1,24}$/.test(V.local_label) ? V.local_label : V.preview === true && typeof V.preview_name === 'string' && V.preview_name.trim() ? V.preview_name.trim().slice(0, 40) : '';
-    if (!name) return '';
     const W = VER_PRE[typeof askLang === 'function' ? askLang() : 'zh-TW'] || VER_PRE['zh-TW'];
     const ms = typeof V.installed_at === 'string' && /^\d{4}-\d\d-\d\dT/.test(V.installed_at) ? Date.parse(V.installed_at) : NaN;
     const p = Number.isFinite(ms) && typeof tparts === 'function' ? tparts(ms) : null;
-    return W[0] + name + (p ? W[1] + p.y + '-' + p.mo + '-' + p.d + ' ' + p.h + ':' + p.mi : '');
+    return [name ? W[0] + name : '', p ? W[1] + p.y + '-' + p.mo + '-' + p.d + ' ' + p.h + ':' + p.mi : ''].filter(Boolean).join(' · ');
   }
   const verPreHtml = (tag) => { const t = verPre(); return t ? `<${tag} class="vpre">${esc(t)}</${tag}>` : ''; };
   // Andy 11-30:平常只寫大字 AIB;偶爾自己打字展開 AI Basic → AI Best → 完整名稱,再收回 AIB。節奏要舒服、不像廣告:
