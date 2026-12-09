@@ -5911,7 +5911,7 @@
   const ctCarried = (e) => !!e && ['reason', 'code'].some((k) => e[k] === 'pair_carried' || (!!e.body && (e.body[k] === 'pair_carried' || (!!e.body.error && e.body.error[k] === 'pair_carried'))));
   const ctCarriedSay = (e, what) => { try { if (typeof errText === 'function') errText(e); } catch (_) { /* 橫幅打不開:這一行照寫 */ } return '更新 AIB 後,這一頁要重新配對才看得到' + what + '(上方〔重新配對〕);' + what + '都還在 AIB 裡'; };
   async function ctHistLoad() {
-    if (CT.hist) return CT.hist;
+    if (CT.hist && !CT.histErr) return CT.hist; // 9ad07 REVIEW-pr983 L1:pair_carried 那次的空清單不快取 ⇒ 重新配對後再打開會真的去讀
     CT.hist = []; CT.histErr = '';
     if (ctHas('send_history_list')) { try { const r = await act('send_history_list', {}); if (r && Array.isArray(r.history)) CT.hist = r.history.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.n, text: x.text, at: x.at, to: '' })).slice(0, 100); } catch (e) { if (ctCarried(e)) CT.histErr = ctCarriedSay(e, '送出紀錄'); /* 其他讀不到:本頁先記 */ } }
     return CT.hist;
@@ -5944,7 +5944,7 @@
   // ---- 收藏 ----
   const FAVM = new Map(); // 鍵 → {text, from, at, ref}
   async function ctFavLoad() {
-    if (CT.favs) return CT.favs;
+    if (CT.favs && !CT.favErr) return CT.favs; // 同上(收藏)
     CT.favs = []; CT.favErr = '';
     if (ctHas('fav_list')) { try { const r = await act('fav_list', { all: true }); if (r && Array.isArray(r.favorites)) CT.favs = r.favorites.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.fav_id, key: '', text: x.text, from: x.seat_id ? 'seat:' + x.seat_id : 'human:', at: x.at, tag: x.tag || '', ref: { message_id: x.message_id, seat_id: x.seat_id } })); } catch (e) { if (ctCarried(e)) CT.favErr = ctCarriedSay(e, '收藏'); /* 其他讀不到:本頁先記 */ } }
     if (ctHas('fav_cats_get')) { try { const r = await act('fav_cats_get', {}); const L = r && Array.isArray(r.cats) ? [...new Set(r.cats.filter((c) => typeof c === 'string' && c.trim()).map((c) => c.trim()))] : []; if (L.length) CT.favCats = L; } catch (e) { /* 分類照預設 */ } } // aibd 還沒存過(空清單)⇒ 留預設兩個;刪光的人重開會看到預設兩個回來(取捨)
