@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 3e53b REVIEW-winfirst M1: the Passport pairing key asks for the gesture every time (no PIN /
 # gesture cache right after an answer). The rule and the source checks run on every receipt
 # machine. Each knife, put in, must turn its own test red. Run from the repo root.

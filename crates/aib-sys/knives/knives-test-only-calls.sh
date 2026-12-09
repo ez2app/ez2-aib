@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # AP26 W-4 (PRE-READ-w4-winsys-features-c2f0b-1125; 3e53b condition 2): screen capture, synthetic
 # input and CredUI are named only by the test-only measurement file. Each knife, put in, must turn
 # its own test red. Run from the repo root.

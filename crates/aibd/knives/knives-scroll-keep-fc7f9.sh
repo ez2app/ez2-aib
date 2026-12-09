@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 重畫不跳回(fc7f9 12-07,ebab8 9ad07 急件;Andy 13:1x「我向下拉，畫面會一直向上跳回」):render 整頁重建後，區內捲軸還原、
 # 還焦點不捲整頁、ws.css 每個會捲動的區都登記。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, scroll-keep block) red.

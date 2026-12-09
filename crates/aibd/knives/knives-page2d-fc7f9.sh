@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # AR / MK17 / NL (fc7f9 11-23 r6h–r6j: 已封存區 + ↺ 還原、合併名去隱形字元、一直允許綁人格;疊上 main 11-25).
 # Own script from the start: page2 / page2a / page2b / page2c are full at 71–72 knives (one script must finish inside the per-script watchdog).
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs §37 §38 §39) red.

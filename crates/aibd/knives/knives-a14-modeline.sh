@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # A14 (DESIGN-a14-modeline-08de5-1123 r0, f163c REVIEW-a14 r0): every seat is told its mode at open, the page and the seat say the same network
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

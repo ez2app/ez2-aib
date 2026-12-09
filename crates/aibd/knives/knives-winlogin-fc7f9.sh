@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Windows 開席登入(fc7f9 11-26;Andy 02:0x「用那台既有的登入,過期或沒有一樣彈出綁定視窗」;08de5 定案 TABLE-win-login-on-open-fc7f9-1126 §F)
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, win_login_*) red.
 set -eu

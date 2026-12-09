@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # ae921 自有網域分流 + 根網域 www 確認 + DNS 複製鈕 + 上線鈕 (12-02)
 set -u
 umask 022

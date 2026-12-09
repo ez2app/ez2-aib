@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 重新整理後 partial_undo 的批次寫一行白話(fc7f9 11-26,ebab8 03:0x):打開合併面板讀 merge_log 最近幾批,這一種的 partial_undo 列出沒還原的項、說明沒有再試鈕。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, 6770f merge block) red.
 set -eu

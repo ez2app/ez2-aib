@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # ae921 左上標題打字展開時右邊計數膠囊漸隱、回 AIB 漸現 (Andy 12-01 09:36)
 set -u
 umask 022

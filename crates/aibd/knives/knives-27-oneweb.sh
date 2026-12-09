@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=macos
+# aib-knives: os=macos   # the test takes another path off macOS (cfg!(target_os = "macos")), so on ubuntu a knife missed (term_close::tests::only_a_known_terminal_with_nothing_else_in_the_tab_is_closed; run 48252237082)
 # N-ws-oneweb knives OW1–OW6 (7b81e 11-18; SPEC-workspace-multiseat §19b / §19c, Andy 20:1x / 20:3x): the box under the
 # code confirms only when ticked with "1" and only for the built-in page, the terminal's credential comes once and ends
 # with the page's, and `aibd ctl web` asks no y once the page confirmed. Each, broken, turns its own test red.

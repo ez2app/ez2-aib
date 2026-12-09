@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 跟席對話窗的複製與 ☆(fc7f9 12-07,Andy 14:2x「對話框原有的複製對話、加入最愛都不見了」;9ad07 定修法):
 # 席的輸出每段文字、你說的整段，都有複製與 ☆;key = o:<session>:<事件序號>[:第幾段] / o:<session>:said:<時刻>。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, seat copy block) red.

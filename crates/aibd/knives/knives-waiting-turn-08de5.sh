@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # aib-knives: job=rust
 # WT1-WT5 (08de5 12-03; f163c L1 / ebab8 12-02 03:4x, DEEP-1d-08de5-1203 B): an apply refused for its 1 s turn
 # (ez2_too_fast) asks the gate again after a tick of SITE_APPLY_TURN_WAIT; other answers are final, the retries

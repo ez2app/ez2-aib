@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # SL (afb95 OPINION-seat-slash-skill-afb95-1209 M; 5b560 12-09): claude runs a text block that starts with `/name` as the receiving seat's
 # own skill. Words that are not the person's (another seat, a user folder page, aibd's reminder / work order / sent-back step) go in one
 # block that starts with `[aibd]`; the person's own words (person_line, a thread post by the person) keep a block of their own (#999).

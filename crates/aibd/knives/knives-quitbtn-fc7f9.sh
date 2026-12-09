@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # fc7f9 結束 AIB 鈕與狀態列(ebab8 12-03 16:20;aibd 08de5 197f9433de act aib_quit):沒有動作不出、先說明再送、送出才畫已結束、錯了照實寫
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -u

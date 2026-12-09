@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # DC1–DC20, OD3–OD4 (6770f; DESIGN-diskclean-dev-big-6770f-1128 r1, 3e53b PRE-READ-diskclean-dev-big M1 /
 # L1–L4 / N1–N2; rules DESIGN-diskclean-release-leftovers-ebab8-1128 r3): a build cache is told by
 # cargo's marks and shape, never its name; source trees, the home folder and links are never

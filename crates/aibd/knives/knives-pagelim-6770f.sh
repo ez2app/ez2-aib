@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 6770f 頁面待辦 16 / 17(ebab8 12-03 23:09 派;fc7f9 FINDING-seatopen-settings-changed、FINDING-seatopen-403):
 # 開席被拒 project_settings_changed 給白話、變了哪些、錯誤卡直接給重新登記鈕(展開存哪裡、預填);
 # 指紋限流時開 / 登記鈕停到 aibd 給的時刻、寫下兩個時刻、按之前就寫還剩幾次。

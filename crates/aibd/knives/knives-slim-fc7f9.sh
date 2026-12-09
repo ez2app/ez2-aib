@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 工作台瘦身(fc7f9 11-27;Andy 10:25 截圖「最上方那塊太佔位 / 新加測試主機沒出現」,20:0x「設計圖可以,開始做」= MOCK-slim-fc7f9-1127):
 # 頂端等你決定一條、每件一行、按回答才出框;測試機 / 外掛 / 節省時間各一行、按看才列;樹只開目前這條路;測試機清單 30 秒重讀。
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red; ks broken turns the_page_draws_savings_and_plugins_only_from_what_it_was_told (saved-blocks) red.

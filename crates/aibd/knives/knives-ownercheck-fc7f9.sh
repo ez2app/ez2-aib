@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 開席設定卡頂端照 GET /api/v1/owner-check 的 class 寫這台是哪一種(fc7f9 11-26;c2f0b 03:31 欄位、ebab8 03:10 Windows 今天上線;W-7 §1)。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, oc_* block) red.
 set -eu

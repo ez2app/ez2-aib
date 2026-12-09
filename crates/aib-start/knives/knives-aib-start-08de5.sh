@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # AS (08de5 12-03; ebab8 15:06, 3e53b 15:05 point 3): aib-start takes --signin or nothing, starts only the
 # installed aibd.exe with no link on the way, with CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP and nothing else,
 # finds aibd's own data folder, and logs a refusal as an error. Every mutant keeps its names in use (-D warnings).

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # aib-knives: job=rust
 # MP1-MP11 (6770f 12-04, ebab8 20:43 第 3 項; MP7-MP11 f163c / 3e53b faabe75b80 M1 / N1 / L1): the page's host-information mask cell. aibd takes the gate's `mask` lines once
 # per row, codes of its own alphabet only; the page draws ✅ / ❌ reason / ⏳, red past 600 s, alerts on ❌ and stale, and

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 合併面板整段四語(fc7f9 11-26,ebab8 02:4x「不留中文段」;6770f 51384fcd78 kind / code):mgT 查表、預覽步驟 / 別台 / 沒還原的項照代碼出字、使用者資料經 esc。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, 6770f merge block) red.
 set -eu

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # aib-public-leak tree_words: private words must not be anywhere in the public tree (5b560 12-08).
 # aibd.yml runs every crates/*/knives/*.sh in name order; aib-xtask knife-anchors reads them.
 # Run from the repo root. Each knife, put in, must turn its own test red.

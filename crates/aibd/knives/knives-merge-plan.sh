@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # MP-K (DESIGN-merge-6770f-1123 r1 §3 §5 §6; f163c REVIEW-merge r0 L1 L2): the plan sha is over sorted keys, a rollback step restores only what it changed, skips what never happened or was undone, persona and brain merges ask the owner, and the owner window is never cut. Each rule broken turns its test red.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

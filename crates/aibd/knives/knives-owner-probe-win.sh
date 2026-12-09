@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # OW1–OW4 (W-3, PLAN-ap26-windows-first-c2f0b-1125 r2 §1; 3e53b READ-ap26-r2 L): the Windows class reads the desk first, a software Hello key is never the strong class, an unreadable read is never the strong class, and Hello not set up is "no Hello"
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

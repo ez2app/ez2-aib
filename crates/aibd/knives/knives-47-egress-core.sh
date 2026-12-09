@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # EG1–EG7 (3e53b 11-23; DESIGN-sandboxnet-3e53b-1123 r6 §3 step 0–5, §15.1, §15.4 N3 / N5 / N11 / N32;
 # f163c REVIEW-sandboxnet r6 passed): the shapes the egress proxy takes and the verdict it gives.
 set -eu

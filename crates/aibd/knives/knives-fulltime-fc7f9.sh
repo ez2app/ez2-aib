@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # fc7f9 對話時間年-月-日 時:分:秒(Andy 12-03 17:0x);本機時區(Andy 17:1x)、滑過 / 點開帶偏移、一律加年(ebab8 17:03 / 17:06)
 # k broken turns the_page_is_checked_without_a_browser (ws-static) red.
 set -u

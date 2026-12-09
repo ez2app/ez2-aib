@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 本人確認方式設定(fc7f9 11-27;c2f0b df67611099;PLAN-owner-method-c2f0b r2 §2 / §5 / §9;Andy 21:1x 改方式放設定頁、不顯眼):照實寫目前方式、改成密碼先看說明按兩次、Windows 不出選項。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, om_* block) red.
 set -eu

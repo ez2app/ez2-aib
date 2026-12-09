@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # PR (BUG-persona-path-symlink-5b560-1209; afb95 PREREAD-persona-root-symlink): a persona card under the vault root cards.json names, under any
 # name and whether that root is a link or not, is written; a linked folder below the root, a linked card or a `..` part is still refused;
 # the refusal's log names the card with the home folder as ~.

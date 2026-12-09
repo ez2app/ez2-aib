@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 打中文提前出英字，第二顆(fc7f9 12-07,9ad07 第 5 點):卡片 / 核准卡視窗組字中不重建、有焦點的框不換;標註框 Enter 走 imeBusy;
 # 規則「比對 Enter 沒過 imeBusy 就紅」。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, ime rule block) red.

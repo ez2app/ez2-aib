@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # A5 managed test host second slice (HM17-HM19): partner line validation, revoke snapshot diff,
 # and dedicated partner_test_ed25519 key.
 set -euo pipefail

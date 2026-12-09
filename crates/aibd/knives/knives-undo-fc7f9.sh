@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 合併還原後續頁面(fc7f9 11-26,ebab8 轉 6770f dcaa781657):undoing = 還原中(四語)、kept_changed retry:true = 寫不回去、還原中繼續讀進度、batch_state 人話。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, 6770f merge block) red.
 set -eu

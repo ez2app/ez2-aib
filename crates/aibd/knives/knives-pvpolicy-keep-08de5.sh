@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # PK1–PK3 (08de5 11-28; Andy 19:58 on n=55, a swap wrote the 補登 away): at a preview's start the parent's
 # programs come first, then the programs of the preview's own file whose names the parent has not; a name both
 # have is the parent's; a preview file that does not load is replaced by the parent's policy alone.

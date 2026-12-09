@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 閒置暫停動畫(39ac5 12-07,9ad07 急件 PERF-idle-cpu r1/r2):閒置 60 秒 / 失焦 / 分頁藏起來 ⇒ html.calm,
 # 只停 CSS 動畫與 transition;回前景、拿回焦點、有輸入 ⇒ 立刻解除;不碰 fetch、通知、tick。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, calm_*) red.

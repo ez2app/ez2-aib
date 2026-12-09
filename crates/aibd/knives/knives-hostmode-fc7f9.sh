@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # fc7f9 host 席的危險程度不能說低;不認得的模式照最高寫(3e53b M1;ebab8 11-29 10:30)
 # k broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -u

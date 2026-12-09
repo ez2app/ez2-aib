@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # fc7f9 浮動訊息堆(Andy 11-29 樣張 andy-stack;11:2x「改成嚴格最舊先走」)
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -u

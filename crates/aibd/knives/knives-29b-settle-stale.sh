@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # a settle that meets a newer revision of a still-queued row reads it again and writes, not drops (08de5 11-26, ebab8 q_6f1076bb)
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

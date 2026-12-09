@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 「能改程式」開關(fc7f9 11-26;c2f0b ef615567db;3e53b PRE-READ-dgrs-switch D6 / D7;ebab8 21:51 客戶 Windows 回報):紅字後接按這裡打開(本人確認)、開著照實寫 + 關鈕。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, dg_* block) red.
 set -eu

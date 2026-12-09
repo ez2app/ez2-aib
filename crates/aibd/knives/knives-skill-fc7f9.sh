@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Skill 管理頁(fc7f9 11-27;Andy 22:0x「SKILL 要多一個 新增,每一個 skill 要能 編輯/啟用/關閉/刪除」;DESIGN-skill-manage-ebab8-1127 r1 + 3e53b PRE-READ):
 # 讀 skill_list、每顆鈕各看各的 act、名字 / 說明純文字、存前算 sha256 前 8 跟驗證卡對照、送出那份 = 框裡鎖住那份、改寫帶版本碼、刪除頁面內再按一次。
 # k / kc broken turn the_page_is_checked_without_a_browser (ws-static) red.

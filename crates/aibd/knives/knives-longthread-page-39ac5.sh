@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 長對話(39ac5 12-07;9ad07 派,RCPT-longthread-39ac5-1207):席的對話窗只畫最近 TL_CAP(200)列,捲到頂或按「再往前」再補;
 # 往上看時新訊息進來,開頭那一列不動;重畫後貼底不先讀 scrollHeight;時間格式記住算過的。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, tlcap_* / tlmore_* / tparts_memo) red.

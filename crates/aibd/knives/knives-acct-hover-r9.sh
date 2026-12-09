@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=any
 # r9-3 帳號 hover 卡(主人同意的帳號 hover 草圖)
 # k broken turn the_page_is_checked_without_a_browser (ws-static) red.
 set -u

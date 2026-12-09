@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=macos
+# aib-knives: os=unix
 # SC1–SC12: the Windows setup's "AIB" shortcut and `ctl web` starting a stopped AIB (ebab8 11-26 12:20,
 # Andy「要最快讓用戶一鍵可用」). The rules are plain Rust in winsetup.rs, tested on every platform with
 # the stand-in Ops; os=macos like knives-winsetup-90856.sh (same tests, same cell). Each knife must turn

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=macos
+# aib-knives: os=unix
 # N-workspace-c3 + N-pv-needs knives DS1–DS3, ND1–ND2, FL1 (7b81e 11-19; 519d0 11-18 21:17 / SPEC-workspace-multiseat
 # §23-1; Andy 定版 11-19 00:0x): aibd gives the display station and its tag, a card's 「要靠誰」 ids, and aib-plan
 # writes the verify-fail record without moving the station. Each, broken, turns its own test red.

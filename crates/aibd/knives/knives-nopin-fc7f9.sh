@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 沒有 PIN 時頁面要引導(fc7f9 11-26,ebab8 03:10 Windows 今天上線;c2f0b PAGE-WORDS-ap26 §1 (b) 三步):Windows 上 no_biometry / owner_check_too_weak 後面接設 PIN 三步。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, AP26 W-7 block) red.
 set -eu

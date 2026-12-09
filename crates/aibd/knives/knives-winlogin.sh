@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Windows claude relogin + not_logged_in before the window (08de5 11-26; Andy 02:0x「用那台既有的登入,過期或沒有一樣彈出綁定視窗」; c2f0b W-10; fc7f9 f40246bf6b): on Windows only claude logs in from the page; the login runs in the user's profile (USERPROFILE, any case, empty = none); a page open of a brand with no login is 409 not_logged_in with the brand, before any fingerprint window, and opens once the login is there. Each rule broken turns its test red. Run from the repo root.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

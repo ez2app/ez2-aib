@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # 安裝 / 換版 / 登入共用卡(fc7f9 11-26,c2f0b IFACE-provider-lifecycle r1 L3;Andy 11-26 02:3x「新安裝、更新、綁定 都是走類似流程」)。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, lcChecks) red.
 set -eu

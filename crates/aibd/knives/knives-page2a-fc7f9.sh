@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # PT / RG / HS (fc7f9 11-23, 頁面第二輪 S3 權限模板 / S4 人格·大腦·角色 改與封存 / S2 管理主機;ORDER-page2-ebab8-fc7f9-1123).
 # Second half of knives-page2-fc7f9.sh (split again 11-25 by fc7f9 for ebab8: 142 knives took 695 s on CI and 1321 s on a slow runner, past the tightened per-script watchdog of #884; 71 + 71, knife lines unchanged).
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs §37 §38 §39) red.

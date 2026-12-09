@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # S10-2b-4 (DECISION-andymini-password-c2f0b-1125): a Mac that never paired a Touch ID keyboard
 # (-12) uses the login password; a paired keyboard that is away (-13) stays not-now. Pure rule,
 # bites on every receipt machine. Each knife, put in, must turn its own test red. Run from the
