@@ -202,6 +202,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .cmdpop .cmdsec{font-size:12px;color:var(--dim);margin-top:4px}
 .cmdpop .cmdfv small{color:var(--dim);font-size:11px;white-space:nowrap}
 .cmdpop .cmdmore{color:var(--dim);font-size:11px}
+@media (max-width:520px){.rowb:has(> .shotw){flex-wrap:nowrap;gap:5px}.rowb:has(> .shotw) .bt.tab{padding:5px 8px}.rowb:has(> .shotw) .rsep{display:none}} /* 420px 實量:四顆照原本的內距會把「指令」擠到第二行 */
 .fvcmd{display:flex;align-items:center;gap:12px;margin-top:4px;font-size:12px;color:var(--dim)}
 .fvcmd .fvab{width:7em;padding:2px 6px}
 .fvcmd .fvpin{display:inline-flex;align-items:center;gap:4px}

@@ -8343,6 +8343,10 @@ const shortcutChecks = (async () => {
     ok(cx.t(true) === '<div class="ctw"></div>' && /<div class="rowb ctrow">\[📸\]<span class="rsep" aria-hidden="true"><\/span><span class="tabw tabr"><button type="button" class="bt tab tfav" data-ct="fav" aria-expanded="false" title="向上打開收藏清單">指令 v<\/button>/.test(cx.t()), 'reason: chat_tools_row_shape ' + cx.t()); }
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
   // Andy 12-09:常用指令浮出列太窄(只露 4 顆)⇒ 從鈕左緣往右開、最寬 820px;出界由 floatClamp 推回(不出橫捲)
+  // 420px 實量(無頭 Chrome):四顆照原本內距會把「指令」擠到第二行 ⇒ 窄視窗不換行、內距收小、拿掉分隔線
+  ok(css.includes('@media (max-width:520px){.rowb:has(> .shotw){flex-wrap:nowrap;gap:5px}.rowb:has(> .shotw) .bt.tab{padding:5px 8px}.rowb:has(> .shotw) .rsep{display:none}}'), 'reason: onerow_wraps_narrow');
+  // 「+ 把剛剛送出的這則加到收藏」:打開指令清單時先讀送出紀錄(不然開頁後沒按過 ↑ 就永遠不出)
+  ok(ws.includes("    if (on && CT.hist == null && typeof ctHistLoad === 'function') ctHistLoad().then(() => render()).catch(() => {});"), 'reason: cmd_hist_not_loaded');
   ok(css.includes('.cmdh{position:absolute;bottom:calc(100% + 8px);left:0;z-index:31;display:flex;align-items:center;gap:6px;padding:6px 8px;max-width:min(820px,calc(100vw - 24px));') && css.includes('.shotpop{position:absolute;bottom:calc(100% + 8px);left:0;z-index:31;') && css.includes('.shotpop::after{content:"";position:absolute;left:0;right:0;top:100%;height:10px}'), 'reason: float_strip_css');
   { const f0 = ws.indexOf('  function floatClamp() {'), f1 = ws.indexOf('\n  }\n', f0) + 4;
     const mkP = (l, r) => ({ style: { translate: '' }, getBoundingClientRect: () => ({ left: l, right: r }) });
