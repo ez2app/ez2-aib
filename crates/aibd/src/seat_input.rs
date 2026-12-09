@@ -98,6 +98,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::managed_host_web::CANDIDATES,
     crate::time_saved::KIND,
     crate::account_usage::KIND,
+    crate::account_usage::REFRESH,
     crate::relogin_browser::LIST,
     crate::relogin_browser::OPEN,
     crate::plugins_page::LIST,
@@ -1165,6 +1166,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // the AI accounts' usage the probes wrote; read only, nothing of the caller's is used
         Some(crate::account_usage::KIND) => {
             return crate::account_usage::page_act().await;
+        }
+        // 丙: a provider's newest seat-stream limits read again and kept in aibd's own store; no
+        // CLI is run, no provider asked, once a minute a provider
+        Some(crate::account_usage::REFRESH) => {
+            return crate::account_usage::refresh_act(st, body).await;
         }
         // 重綁 in a chosen browser: the list is read only; opening is the relogin rule (built-in
         // page of this pairing, its own running round, the provider's own address)
