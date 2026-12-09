@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# DA1–DA9 (12-09 / 12-10): the 「等你決定」 card splits a seat's line into option buttons only when it is a question (ends in ?)
+# DA1–DA11 (12-09 / 12-10): the 「等你決定」 card splits a seat's line into option buttons only when it is a question (ends in ?)
 # or numbered (1. 2.); a status line cut by 「 / 」 is not a set of options. A card that just changed takes no option click
 # for 1 s, and a line under the buttons says which seat the button's words go to. A seat window, which has the
 # 「待決 N」 button, draws no decide cards above the input (the button floats them); other pages keep the stack.
@@ -27,4 +27,8 @@ k apps/web/dist/ws.js "    if (!L.length || tab || S.needsFold || S.tabPop === '
 # DA8 the seat window asks for the full stack (red on cinb_not_above_composer)
 k apps/web/dist/ws.js '${cinbCtx(s)}${needsHtml(true)}' '${cinbCtx(s)}${needsHtml()}'
 # DA9 the same card with a changed question keeps the old wait (red on dq_box_not_wired)
-k apps/web/dist/ws.js " + ':' + ntHash(String(q || ''))); // aeb5c L1" "); // aeb5c L1"
+k apps/web/dist/ws.js " + ':' + pickKey(q, opts, c && c.rec)); // aeb5c L1" "); // aeb5c L1"
+# DA10 the wait key is the question alone again, so options changed in place keep the old wait (red on dq_pick_key_question_only)
+k apps/web/dist/ws.js "ntHash([String(q || ''), String(rec || '')].concat(opts || []).join('\\n'));" "ntHash(String(q || ''));"
+# DA11 a full table is cleared whole, so every card waits again (red on dq_pick_seen_cleared_all)
+k apps/web/dist/ws.js "if (PICK_SEEN.size >= 200) PICK_SEEN.delete(PICK_SEEN.keys().next().value);" "if (PICK_SEEN.size >= 200) PICK_SEEN.clear();"

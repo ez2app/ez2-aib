@@ -8697,8 +8697,8 @@ const shortcutChecks = (async () => {
   const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
   const pa = ws.indexOf('  const PICK_WAIT = '), pb = ws.indexOf('  function decideBox(');
   ok(pa > 0 && pb > pa && fnSrc('optionsOf'), 'reason: dq_ask_block_found');
-  let now = 1e12; const box = vm.createContext({ Date: { now: () => now }, Map, Number });
-  vm.runInContext(fnSrc('optionsOf') + ws.slice(pa, pb) + '\nthis.X = { optionsOf, pickAt, pickTooSoon };', box);
+  let now = 1e12; const box = vm.createContext({ Date: { now: () => now }, Map, Number, String, ntHash: (t) => 'h:' + t });
+  vm.runInContext(fnSrc('optionsOf') + ws.slice(pa, pb) + '\nthis.X = { optionsOf, pickAt, pickTooSoon, pickKey, PICK_SEEN };', box);
   const O = (t, g) => JSON.stringify(box.X.optionsOf(t, g));
   ok(O('r17 換好;18992 跑 / 實測中、刀 6/41 全咬;等 Andy 試指紋 / 清單、重開') === '[]', 'reason: dq_status_line_split ' + O('r17 換好;18992 跑 / 實測中、刀 6/41 全咬;等 Andy 試指紋 / 清單、重開'));
   ok(O('先合 A / 先合 B') === '[]' && O('先做甲還是乙') === '[]' && O('要不要上線') === '[]', 'reason: dq_not_question_split ' + O('先合 A / 先合 B') + O('先做甲還是乙') + O('要不要上線'));
@@ -8710,10 +8710,15 @@ const shortcutChecks = (async () => {
   const el = (v) => ({ dataset: v == null ? {} : { pat: String(v) } });
   ok(box.X.pickTooSoon(el(at)) === true, 'reason: dq_pick_new_card_taken');
   now += 601; ok(box.X.pickTooSoon(el(at)) === false && box.X.pickTooSoon(el(null)) === false, 'reason: dq_pick_blocked_after_wait');
+  // aeb5c N1:選項或建議原地改、題目不變 ⇒ 鍵也要變
+  ok(box.X.pickKey('甲還是乙?', ['甲', '乙'], '') !== box.X.pickKey('甲還是乙?', ['甲', '丙'], '') && box.X.pickKey('q?', [], 'A') !== box.X.pickKey('q?', [], 'B'), 'reason: dq_pick_key_question_only');
+  // aeb5c N2:滿 200 只刪最舊一筆,別的卡的等待不重算
+  box.X.PICK_SEEN.clear(); for (let i = 0; i < 200; i++) box.X.pickAt('k' + i); const k5 = box.X.pickAt('k5'); now += 5000; box.X.pickAt('new');
+  ok(box.X.PICK_SEEN.size === 200 && !box.X.PICK_SEEN.has('k0') && box.X.pickAt('k5') === k5, 'reason: dq_pick_seen_cleared_all ' + box.X.PICK_SEEN.size);
   const db = fnSrc('decideBox');
-  ok(db.includes("pat = pickAt((card || 'local:' + s.seat_id + ':' + (n && n.updated_at || '')) + ':' + ntHash(String(q || '')));") && db.includes('data-pat="${pat}"') && db.includes('<div class="dsend">按一個鈕 = 把鈕上的字送給 @${esc(seatName(s))}</div>'), 'reason: dq_box_not_wired');
+  ok(db.includes("pat = pickAt((card || 'local:' + s.seat_id + ':' + (n && n.updated_at || '')) + ':' + pickKey(q, opts, c && c.rec));") && db.includes('data-pat="${pat}"') && db.includes('<div class="dsend">按一個鈕 = 把鈕上的字送給 @${esc(seatName(s))}</div>'), 'reason: dq_box_not_wired');
   ok(ws.includes("    if (pk) { if (pickTooSoon(pk)) return say('題目剛換過,看清楚再按一次'); return answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick); }"), 'reason: dq_click_not_guarded');
-  ok(fnSrc('evBody').includes("data-pat=\"${pickAt((x.card || 'local:' + (x.seat || '') + ':' + (x.t || '')) + ':' + ntHash(String(x.text || '')))}\""), 'reason: dq_event_pick_not_guarded');
+  ok(fnSrc('evBody').includes("data-pat=\"${pickAt((x.card || 'local:' + (x.seat || '') + ':' + (x.t || '')) + ':' + pickKey(x.text, opts, x.rec))}\""), 'reason: dq_event_pick_not_guarded');
   ok(fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('.dcd .dsend{font-size:11px;color:var(--dim)}'), 'reason: dq_send_line_css');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
