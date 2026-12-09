@@ -72,6 +72,12 @@ pub const DENY_ENV: &str = "AIBD_TEST_SCREEN_DENY";
 /// aibd's own folder for the program's file (under the data folder; never `media`).
 pub const TMP_DIR: &str = aib_sys::capture::CAPTURE_DIR;
 
+/// The folder aibd hands `aib-capture select`: [`TMP_DIR`] in the data folder, as it is (not
+/// [`crate::folders::folder`]: aib-capture takes one fixed name, afb95 CHECK-h-onmachine N1).
+pub fn capture_tmp(data: &Path) -> std::path::PathBuf {
+    data.join(TMP_DIR)
+}
+
 /// Whether this aibd lists [`KIND`] in its version's acts: macOS only.
 pub fn listed_here() -> bool {
     cfg!(target_os = "macos")
@@ -536,7 +542,7 @@ pub async fn act(st: AppState, body: Value) -> Response {
     }
     let data = crate::registry::data_of(&st);
     let media = crate::media::media_dir(&data);
-    let tmp = crate::folders::folder(&data, TMP_DIR);
+    let tmp = capture_tmp(&data);
     let here = listed_here();
     let got = tokio::task::spawn_blocking(move || {
         let allowed = if !here || denied_by_test(|k| std::env::var(k).ok()) {
@@ -1150,22 +1156,21 @@ mod tests {
     }
 
     /// 5b560 12-09 r9 real Mac (500 capture_failed): the folder aibd hands `aib-capture select`
-    /// is one it takes, new (`capture.noindex` on macOS) and old (`capture` already there).
+    /// is the one name it takes; an old `capture` folder (5b560's stopgap) changes nothing.
     #[test]
     fn aib_capture_takes_the_folder_aibd_uses() {
         let d = tempfile::tempdir().unwrap();
-        let new = crate::folders::folder(d.path(), TMP_DIR);
-        assert!(
-            aib_sys::capture::capture_dir_named(&new),
-            "reason: aibd_folder_refused {}",
-            new.display()
+        std::fs::create_dir(d.path().join("capture")).unwrap();
+        let tmp = capture_tmp(d.path());
+        assert_eq!(
+            tmp,
+            d.path().join(aib_sys::capture::CAPTURE_DIR),
+            "reason: aibd_folder_not_fixed"
         );
-        std::fs::create_dir(d.path().join(TMP_DIR)).unwrap();
-        let old = crate::folders::folder(d.path(), TMP_DIR);
         assert!(
-            aib_sys::capture::capture_dir_named(&old),
-            "reason: aibd_old_folder_refused {}",
-            old.display()
+            aib_sys::capture::capture_dir_named(&tmp),
+            "reason: aibd_folder_refused {}",
+            tmp.display()
         );
     }
 

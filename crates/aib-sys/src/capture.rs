@@ -106,21 +106,15 @@ pub const PREFLIGHT_NONE: u8 = 2;
 
 /// The program that holds the Screen Recording permission, next to aibd.
 pub const CAPTURE_EXE: &str = "aib-capture";
-/// The name of the folder (in aibd's data) the crosshair writes into: `select` takes no other
-/// (9ad07 #991 L2).
-pub const CAPTURE_DIR: &str = "capture";
-/// The names that folder has: [`CAPTURE_DIR`], or with the suffix aibd gives a new folder on
-/// macOS so indexers keep out (aibd `folders::folder`: `capture.noindex`). 5b560 12-09 r9 on a
-/// real Mac: `select` took only `capture`, so every 📸 there was refused (500 capture_failed).
-pub const CAPTURE_DIR_NAMES: [&str; 2] = ["capture", "capture.noindex"];
+/// The one name of the folder (in aibd's data) the crosshair writes into: `select` takes no
+/// other (9ad07 #991 L2; afb95 CHECK-h-onmachine N1: one fixed name). aibd uses it as it is, on
+/// every install, never through its folders' old-name rule: on a real Mac that rule named it
+/// `capture.noindex` while `select` took only `capture`, and every 📸 was refused (5b560 12-09 r9).
+pub const CAPTURE_DIR: &str = "capture.noindex";
 
-/// Whether `dir` is named as aibd's capture folder ([`CAPTURE_DIR_NAMES`]).
+/// Whether `dir` is named [`CAPTURE_DIR`].
 pub fn capture_dir_named(dir: &Path) -> bool {
-    dir.file_name().is_some_and(|n| {
-        CAPTURE_DIR_NAMES
-            .iter()
-            .any(|c| n == std::ffi::OsStr::new(c))
-    })
+    dir.file_name() == Some(std::ffi::OsStr::new(CAPTURE_DIR))
 }
 /// `aib-capture preflight`: [`PREFLIGHT_YES`] / [`PREFLIGHT_NO`] / [`PREFLIGHT_NONE`].
 pub const MODE_PREFLIGHT: &str = "preflight";
@@ -259,7 +253,7 @@ fn select_code_with(
 }
 
 /// Whether `select` refuses `path`: not absolute, a `..` in it (9ad07 #991 L2: `parent()` is
-/// only the text), its folder not named as aibd's ([`capture_dir_named`]), not a 0700 folder of this user, or the
+/// only the text), its folder not named [`CAPTURE_DIR`], not a 0700 folder of this user, or the
 /// name taken.
 fn select_refused(path: &Path) -> bool {
     use std::path::Component;
@@ -996,6 +990,10 @@ mod tests {
         std::fs::create_dir(&other).unwrap();
         std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o700)).unwrap();
         let alike = base.join("alike").join("capture.other");
+        // the old name (and 5b560's 12-09 stopgap folder): one fixed name only (afb95)
+        let old = base.join("old").join("capture");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::create_dir_all(&alike).unwrap();
         std::fs::set_permissions(&alike, std::fs::Permissions::from_mode(0o700)).unwrap();
         // 9ad07 #991 L2: `capture/../capture` is the same 0700 folder, refused for the `..` alone
@@ -1011,6 +1009,7 @@ mod tests {
             ),
             (up.display().to_string(), "dot_dot"),
             (alike.join("a.png").display().to_string(), "capture_alike"),
+            (old.join("a.png").display().to_string(), "old_name"),
         ] {
             // a fake crosshair: a broken check must not put a real one on the screen
             let mut shown = false;
@@ -1027,16 +1026,6 @@ mod tests {
             Ok(true)
         });
         assert!(code == 0 && shown == 1, "reason: fresh_name_refused");
-        // aibd's folder on macOS is `capture.noindex` (5b560 r9 real Mac): reached as well
-        let nx = base.join("nx").join("capture.noindex");
-        std::fs::create_dir_all(&nx).unwrap();
-        std::fs::set_permissions(&nx, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let mut shown = 0;
-        let code = select_code_with(&nx.join("a.png"), |_| {
-            shown += 1;
-            Ok(true)
-        });
-        assert!(code == 0 && shown == 1, "reason: noindex_folder_refused");
         assert!(!base.join("no").exists(), "reason: folder_made");
         let _ = std::fs::remove_dir_all(&base);
     }

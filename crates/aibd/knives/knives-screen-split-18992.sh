@@ -11,7 +11,7 @@
 # and no entitlement (scripts/release/aib-capture-mac.sh builds and reads back the pair).
 # SI7–SI7f (9ad07 #991 M1): aib-capture refusing this aibd (exit 5) is capture_unavailable, its other
 # refusals failed, never Esc; the settings press opens no pane without an aib-capture for this aibd.
-# SI8–SI8b (L2): select takes no `..` and only a folder named capture.
+# SI8–SI8b (L2): select takes no `..` and only the folder named capture.noindex (CAPTURE_DIR).
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 ds() { python3 -I scripts/knife.py crates/aib-sys/src/disclaim.rs "$1" "$2" \
@@ -135,7 +135,7 @@ sc '        if gone {' '        if gone && false {' \
 cs '            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)));' \
    '            .all(|c| matches!(c, Component::RootDir | Component::Normal(_) | Component::ParentDir));' \
    aib_capture_takes_three_modes_and_a_fresh_name_only
-# SI8b select takes a folder not named capture (reason: select_not_the_capture_folder)
+# SI8b select takes a folder not named capture.noindex (reason: select_not_the_capture_folder)
 cs '    if path.file_name().is_none() || !capture_dir_named(dir) {' \
    '    if path.file_name().is_none() || (!capture_dir_named(dir) && false) {' \
    aib_capture_takes_three_modes_and_a_fresh_name_only
@@ -151,13 +151,11 @@ python3 -I scripts/knife.py crates/aib-sys/src/capture.rs '        crate::discla
   '        let _ = crate::disclaim::assert_measurable_here;' \
   --expect-fail disclaim::tests::a_process_that_answers_for_itself_cannot_measure \
   -- cargo test -p aib-sys --locked --lib disclaim::tests::a_process_that_answers_for_itself_cannot_measure
-# SI10 aibd's capture.noindex folder refused again (5b560 12-09 r9 real Mac, 500 capture_failed; reason: aibd_folder_refused)
-python3 -I scripts/knife.py crates/aib-sys/src/capture.rs \
-  'pub const CAPTURE_DIR_NAMES: [&str; 2] = ["capture", "capture.noindex"];' \
-  'pub const CAPTURE_DIR_NAMES: [&str; 2] = ["capture", "capture"];' \
-  --expect-fail screen_capture::tests::aib_capture_takes_the_folder_aibd_uses \
-  -- cargo test -p aibd --locked --lib screen_capture::tests::aib_capture_takes_the_folder_aibd_uses
-# SI10b any folder name taken (reason: select_capture_alike)
-cs '            .any(|c| n == std::ffi::OsStr::new(c))' \
-   '            .any(|c| n == std::ffi::OsStr::new(c) || !n.is_empty())' \
+# SI10 aibd names its capture folder through folders::folder again (5b560 12-09 r9 real Mac, 500 capture_failed;
+# afb95 CHECK-h-onmachine N1; reason: aibd_folder_not_fixed)
+sc '    data.join(TMP_DIR)' '    crate::folders::folder(data, TMP_DIR)' \
+   aib_capture_takes_the_folder_aibd_uses
+# SI10b select takes the old name too (afb95: one fixed name; reason: select_old_name)
+cs '    dir.file_name() == Some(std::ffi::OsStr::new(CAPTURE_DIR))' \
+   '    dir.file_name() == Some(std::ffi::OsStr::new(CAPTURE_DIR)) || dir.file_name() == Some(std::ffi::OsStr::new("capture"))' \
    aib_capture_takes_three_modes_and_a_fresh_name_only
