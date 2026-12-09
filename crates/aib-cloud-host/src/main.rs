@@ -171,6 +171,8 @@ mod siteverify;
 mod speccmd;
 // P2a-1: what P2a-2's `ssh-key` command writes with; nothing calls it until then
 #[cfg(unix)]
+mod sshkeycmd;
+#[cfg(unix)]
 #[allow(dead_code)]
 mod sshkeywrite;
 // P2b-2: `site ssh-key sweep`; wired into the command once P2a-2's `ssh-key` command is in

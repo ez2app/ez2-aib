@@ -598,7 +598,7 @@ pub fn sudoers_file(rosters: &[Roster]) -> Result<String, SudoersBad> {
 /// Whether `m` reaches `site` and its roles may `administer` it (owner, admin). A shell as
 /// the site user can make a site administrator with wp-cli, so it goes with the login link,
 /// not with `edit` (Andy 11-12: an editor gets neither).
-fn administers(m: &Member, site: &str) -> bool {
+pub(crate) fn administers(m: &Member, site: &str) -> bool {
     let reaches = match &m.scope {
         Scope::Tenant => true,
         Scope::Sites(list) => list.iter().any(|c| c == site),
