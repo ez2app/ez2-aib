@@ -997,6 +997,41 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::site_op_web::OP, Idle::Changes),
 ];
 
+/// DECISION-touch-uncounted-andy-5b560-1209 (Andy 12-09 11:07「依你建議」; afb95
+/// NOTE-touch-uncounted-S1S4 r1): the page acts whose window does not count against the 3 in 10
+/// minutes / 6 an hour; each still raises its window, one at a time, cooled after a no, and all
+/// of them together are capped (`pairing::UNCOUNTED_SHORT_MAX`). Only as [`uncounted`] reads
+/// each: a skill turned off, not on; a dgrs or host seat started again, not opened. Re-confirm
+/// is not here: pairing never counted it (`Pairing::reconfirm`). An operation added to
+/// [`WIRED`] later counts unless it is put here.
+pub const UNCOUNTED: &[&str] = &[
+    crate::provider_login::OP, // 重新登入 (provider.login)
+    crate::skills_page::OP_TOGGLE, // skill.toggle, off only
+    crate::perf_page::OP_APPLY, // perf.apply
+    crate::repos::OP_OPEN, // seat.open_dgrs, kind restart only
+    crate::managed_host_web::OP_OPEN_HOST, // seat.open_host, kind reopen_host only
+];
+
+/// Whether `ask`'s window does not count ([`UNCOUNTED`]). Asked from a page only (S1: a hint,
+/// not the guard; the guard is the window's words and the cap): `by` is `page:…`.
+pub fn uncounted(ask: &Ask) -> bool {
+    if !UNCOUNTED.contains(&ask.operation) || !ask.by.starts_with("page:") {
+        return false;
+    }
+    let p: serde_json::Value = serde_json::from_slice(&ask.params).unwrap_or_default();
+    let kind = p.get("kind").and_then(serde_json::Value::as_str);
+    match ask.operation {
+        crate::provider_login::OP => true,
+        crate::perf_page::OP_APPLY => true,
+        // turning one on puts its text at the top of every seat's every talk (afb95 範圍 1)
+        crate::skills_page::OP_TOGGLE => p.get("on") == Some(&serde_json::Value::Bool(false)),
+        // 重開 / 換模型 / 清對話 of a dgrs seat (repos::restart_ask), not its first open
+        crate::repos::OP_OPEN => kind == Some("restart"),
+        crate::managed_host_web::OP_OPEN_HOST => kind == Some("reopen_host"),
+        _ => false,
+    }
+}
+
 pub const WIRED: &[&str] = &[
     crate::repos::OP_REGISTER,
     crate::repos::OP_OPEN,
@@ -1140,6 +1175,15 @@ pub trait WindowGate: Send + Sync {
         None
     }
     fn open(&self) -> Result<(), &'static str>;
+    /// A window that does not count against the 3 in 10 minutes / 6 an hour ([`uncounted`]); a
+    /// gate that keeps no separate count counts it as any (the safe side).
+    fn open_uncounted(&self) -> Result<(), &'static str> {
+        self.open()
+    }
+    /// How long until [`Self::open_uncounted`] stops answering `pair_touch_limited`.
+    fn wait_uncounted(&self) -> Option<std::time::Duration> {
+        None
+    }
     fn closed(&self, yes: bool);
     /// How long until [`Self::open`] stops answering `pair_touch_limited`; none when it would not.
     fn wait(&self) -> Option<std::time::Duration> {
@@ -1159,8 +1203,14 @@ impl WindowGate for crate::pairing::Pairing {
     fn open(&self) -> Result<(), &'static str> {
         self.window_open()
     }
+    fn open_uncounted(&self) -> Result<(), &'static str> {
+        self.window_open_uncounted()
+    }
     fn wait(&self) -> Option<std::time::Duration> {
         self.touch_wait()
+    }
+    fn wait_uncounted(&self) -> Option<std::time::Duration> {
+        self.uncounted_touch_wait()
     }
     fn plan(&self) -> Option<(usize, Vec<std::time::Duration>)> {
         Some(self.touch_plan())
@@ -1353,15 +1403,39 @@ pub fn retry_at() -> Option<u64> {
 /// real reason, and for `pair_touch_limited` the time to try again (0eed7 pv7 L: it said "cannot
 /// be asked on this machine yet").
 pub fn refusal(why: &'static str) -> serde_json::Value {
-    let mut v = refusal_at(why, retry_at());
-    // (matches!: knife TL5 anchors refusal_at's own limited check, kept unique); the plan is
-    // read only for this refusal, as before
-    if matches!(why, "pair_touch_limited") {
-        if let Some(plan) = touch_plan() {
-            with_plan(&mut v, &plan);
+    match OWNER.get() {
+        Some(o) => o.refusal(why),
+        None => refusal_at(why, None),
+    }
+}
+
+/// DECISION-touch-uncounted S5 / S4: a `pair_touch_limited` while the shared count still has
+/// `left` windows was the uncounted cap's: said so (`limit: uncounted`, its own numbers and its
+/// own time to try again), not the shared count's plan.
+pub(crate) fn uncounted_cap(v: &mut serde_json::Value, left: usize, at: Option<u64>) {
+    let shared_full = left == 0;
+    if shared_full {
+        return;
+    }
+    let obj = v.as_object_mut();
+    if let Some(o) = obj {
+        for k in ["remaining", "next_at", "retry_at", "retry_hms"] {
+            o.remove(k);
         }
     }
-    v
+    v["limit"] = serde_json::json!("uncounted");
+    v["message"] = serde_json::json!(format!(
+        "the windows that do not count (relogin, a skill off, performance, a seat started again, \
+         re-confirm) are at most {} in 10 minutes and {} in an hour; try again later",
+        crate::pairing::UNCOUNTED_SHORT_MAX,
+        crate::pairing::UNCOUNTED_LONG_MAX
+    ));
+    if let Some(at) = at {
+        v["retry_at"] = serde_json::json!(at);
+        if let Some(hms) = crate::touch::clock_text(at) {
+            v["retry_hms"] = serde_json::json!(hms);
+        }
+    }
 }
 
 /// [`Owner::touch_plan`] of this aibd's owner; none before it is set up.
@@ -1585,6 +1659,26 @@ impl Owner {
     }
 
     /// [`retry_at`] for this owner: its clock plus the gate's wait, rounded up to the second.
+    /// [`refusal`] for this owner.
+    pub fn refusal(&self, why: &'static str) -> serde_json::Value {
+        let mut v = refusal_at(why, self.retry_at());
+        // (matches!: knife TL5 anchors refusal_at's own limited check, kept unique); the plan is
+        // read only for this refusal, as before
+        if matches!(why, "pair_touch_limited") {
+            if let Some(plan) = self.touch_plan() {
+                with_plan(&mut v, &plan);
+                uncounted_cap(&mut v, plan.0, self.uncounted_retry_at());
+            }
+        }
+        v
+    }
+
+    /// [`Owner::retry_at`] of the uncounted cap (DECISION-touch-uncounted S5).
+    pub fn uncounted_retry_at(&self) -> Option<u64> {
+        let w = self.gate.wait_uncounted()?;
+        Some(w.as_secs() + u64::from(w.subsec_nanos() > 0) + (self.clock)())
+    }
+
     pub fn retry_at(&self) -> Option<u64> {
         let w = self.gate.wait()?;
         Some((self.clock)() + w.as_secs() + u64::from(w.subsec_nanos() > 0))
@@ -1658,7 +1752,14 @@ impl Owner {
             Some(_) => Some(TypingSlot(self.clone())),
             None => None,
         };
-        if let Err(why) = self.gate.open() {
+        // DECISION-touch-uncounted: a few page acts pass the gate without counting ([`uncounted`])
+        let counted = !uncounted(ask);
+        let opened = if counted {
+            self.gate.open()
+        } else {
+            self.gate.open_uncounted()
+        };
+        if let Err(why) = opened {
             return Asked::Unavailable(why);
         }
         {
@@ -3401,6 +3502,168 @@ mod tests {
         let t = ticket(o.ask(&reg(), inline));
         at(6000 + TICKET_SECS);
         assert!(!o.approved_for(&t, &reg()), "reason: expired_used");
+    }
+
+    /// A page's ask of `op` with `params` (DECISION-touch-uncounted tests).
+    fn page_ask(op: &'static str, params: serde_json::Value) -> Ask {
+        Ask {
+            category: Category::Command,
+            operation: op,
+            resource: format!("{op} r"),
+            params: serde_json::to_vec(&params).unwrap(),
+            by: "page:0123abcd".into(),
+        }
+    }
+
+    /// The uncounted asks of each kind, in turn (S5: the cap is over all of them together).
+    fn uncounted_asks() -> Vec<Ask> {
+        vec![
+            crate::provider_login::ask_for("claude", None, "page:0123abcd".into()),
+            page_ask(crate::skills_page::OP_TOGGLE, serde_json::json!({"name": "x", "on": false})),
+            page_ask(crate::perf_page::OP_APPLY, serde_json::json!({"kind": "lower", "n": 1})),
+            crate::repos::restart_ask("seat_abcdef", "claude", "u1", "page:0123abcd".into()),
+            page_ask(
+                crate::managed_host_web::OP_OPEN_HOST,
+                serde_json::json!({"kind": "reopen_host", "act": "restart"}),
+            ),
+        ]
+    }
+
+    /// S3 / S8 (afb95 NOTE-touch-uncounted-S1S4): UNCOUNTED is in WIRED and holds none of the
+    /// DECISION's 不放寬 list; every other WIRED operation counts, each one, whatever its
+    /// params say; of the listed ones only the kind the DECISION names goes uncounted, and only
+    /// from a page.
+    #[test]
+    fn only_the_listed_page_acts_go_uncounted_and_every_other_wired_one_counts() {
+        for op in UNCOUNTED {
+            assert!(WIRED.contains(op), "reason: uncounted_not_wired {op}");
+        }
+        let never = [
+            crate::test_host_add::OP_ADD,
+            crate::test_host_add::OP_REMOVE,
+            crate::managed_host_web::OP_ADD,
+            crate::managed_host_web::OP_REMOVE,
+            crate::managed_server::OP_ADD,
+            crate::ez2_host::OP_ADD,
+            crate::disk_clean_red::OP_APPLY_RED,
+            crate::perm_tpl::OP,
+            crate::perm_apply::OP_OPEN,
+            crate::perm_apply::OP_APPLY,
+            crate::seat_trust::OP,
+            crate::owner_key_web::OP,
+            crate::site_op_web::OP,
+            crate::site_register::OP,
+            crate::account_relay::OP_ADD,
+            crate::account_relay::OP_REMOVE,
+            crate::account_relay::OP_ORDER,
+            crate::repo_push::OP,
+            crate::pr_open::OP,
+            crate::repos::OP_REGISTER,
+        ];
+        for op in never {
+            assert!(!UNCOUNTED.contains(&op), "reason: never_list_uncounted {op}");
+        }
+        // the params that would let a listed one through, on every WIRED operation
+        let loosest = [
+            serde_json::json!({"kind": "restart", "on": false}),
+            serde_json::json!({"kind": "reopen_host", "on": false}),
+        ];
+        for op in WIRED {
+            for p in &loosest {
+                let got = uncounted(&page_ask(op, p.clone()));
+                if !UNCOUNTED.contains(op) {
+                    assert!(!got, "reason: wired_not_listed_uncounted {op}");
+                }
+            }
+        }
+        for a in uncounted_asks() {
+            assert!(uncounted(&a), "reason: listed_counted {}", a.operation);
+            let mut seat = a.clone();
+            seat.by = "seat:abc".into();
+            assert!(!uncounted(&seat), "reason: seat_ask_uncounted {}", a.operation);
+        }
+        // a skill turned on, a dgrs / host seat's first open: counted
+        let on = page_ask(crate::skills_page::OP_TOGGLE, serde_json::json!({"on": true}));
+        assert!(!uncounted(&on), "reason: skill_on_uncounted");
+        let open = page_ask(crate::repos::OP_OPEN, serde_json::json!({"kind": "open"}));
+        assert!(!uncounted(&open), "reason: dgrs_open_uncounted");
+        let host = page_ask(crate::managed_host_web::OP_OPEN_HOST, serde_json::json!({}));
+        assert!(!uncounted(&host), "reason: host_open_uncounted");
+    }
+
+    /// S5 / S6 / S7: an uncounted window leaves the 3 in 10 minutes alone; all the kinds
+    /// together stop at 6 in 10 minutes and are told so; one window at a time and the cool-down
+    /// after a no hold for them as for any; the yes is for that one act, once.
+    #[test]
+    fn uncounted_windows_have_their_own_cap_and_the_same_one_at_a_time() {
+        let _clock = clock();
+        let pairing = std::sync::Arc::new(crate::pairing::Pairing::default());
+        let o = std::sync::Arc::new(Owner::new(
+            std::sync::Arc::new(Says(Ok(()))),
+            pairing.clone(),
+            now,
+        ));
+        let kinds = uncounted_asks();
+        let mut first = None;
+        for i in 0..crate::pairing::UNCOUNTED_SHORT_MAX {
+            let a = &kinds[i % kinds.len()];
+            let t = ticket(o.ask(a, inline));
+            first.get_or_insert((t, a.clone()));
+        }
+        let seventh = &kinds[crate::pairing::UNCOUNTED_SHORT_MAX % kinds.len()];
+        assert_eq!(
+            o.ask(seventh, inline),
+            Asked::Unavailable("pair_touch_limited"),
+            "reason: uncounted_cap"
+        );
+        // told as the uncounted cap, with its own time to try again
+        let (left, next) = o.touch_plan().expect("reason: cap_no_plan");
+        assert_eq!(left, crate::pairing::RECONFIRM_SHORT_MAX, "reason: uncounted_took_shared");
+        assert_eq!(next.len(), 2, "reason: cap_no_plan");
+        let at = o.uncounted_retry_at().expect("reason: cap_no_retry");
+        assert!((1000 + 590..=1000 + 600).contains(&at), "reason: cap_retry_at {at}");
+        let v = o.refusal("pair_touch_limited");
+        assert!(
+            v["limit"] == "uncounted"
+                && v["retry_at"] == at
+                && v.get("remaining").is_none()
+                && v["message"].as_str().unwrap().contains("at most 6 in 10 minutes"),
+            "reason: cap_not_told {v}"
+        );
+        // with none of the shared count left it stays the shared count's words
+        let mut w = refusal_at("pair_touch_limited", Some(at));
+        uncounted_cap(&mut w, 0, None);
+        assert!(w.get("limit").is_none(), "reason: shared_told_as_cap {w}");
+        // the shared 3 in 10 minutes is all there still
+        for i in 0..crate::pairing::RECONFIRM_SHORT_MAX {
+            assert!(matches!(o.ask(&reg(), inline), Asked::Ticket(_)), "reason: shared_left {i}");
+        }
+        // S7: the relogin's yes is not a seat.trust's, and is taken once
+        let (t, a) = first.unwrap();
+        let mut other = page_ask(crate::seat_trust::OP, serde_json::json!({}));
+        other.params.clone_from(&a.params);
+        assert!(!o.approved_for(&t, &other), "reason: yes_for_another_act");
+        assert!(o.approved_for(&t, &a), "reason: yes_not_taken");
+        assert!(!o.approved_for(&t, &a), "reason: yes_taken_twice");
+        // S6: a window open now holds an uncounted one; a no cools it
+        let pairing = std::sync::Arc::new(crate::pairing::Pairing::default());
+        let o = std::sync::Arc::new(Owner::new(
+            std::sync::Arc::new(Says(Err("presence_cancelled"))),
+            pairing.clone(),
+            now,
+        ));
+        assert_eq!(pairing.window_open(), Ok(()));
+        assert_eq!(
+            o.ask(&kinds[0], inline),
+            Asked::Unavailable("pair_touch_busy"),
+            "reason: uncounted_while_busy"
+        );
+        pairing.window_closed(false);
+        assert_eq!(
+            o.ask(&kinds[0], inline),
+            Asked::Unavailable("pair_touch_cooling"),
+            "reason: uncounted_while_cooling"
+        );
     }
 
     #[test]

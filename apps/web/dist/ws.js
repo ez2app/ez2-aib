@@ -12661,12 +12661,14 @@
   function fpLeftHtml(A) {
     const T = S.oc && S.oc.d && S.oc.d.touch; if (!A || !T || !(A.mode === 'dgrs' || A.repoF) || !Number.isInteger(T.remaining)) return '';
     const H = fpLimHms(T), n = T.remaining;
-    return `<div class="apn apfl" role="status">${esc(n > 0 ? (typeof fpSay === 'function' ? fpSay : (t) => t)('現在還能連續按指紋 ' + n + ' 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算)') : (typeof fpSay === 'function' ? fpSay : (t) => t)('現在不能再按指紋' + (H.length ? fpLimWhen(H) : ',晚點再按') + '(配對、搬席、加權限、登記倉、開席共用)'))}</div>`;
+    return `<div class="apn apfl" role="status">${esc(n > 0 ? (typeof fpSay === 'function' ? fpSay : (t) => t)('現在還能連續按指紋 ' + n + ' 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算;重新登入、關技能、效能調整、重開席、換版後再確認另計,不算在這裡)') : (typeof fpSay === 'function' ? fpSay : (t) => t)('現在不能再按指紋' + (H.length ? fpLimWhen(H) : ',晚點再按') + '(配對、搬席、加權限、登記倉、開席共用;重新登入、關技能、效能調整、重開席、換版後再確認另計,不算在這裡)'))}</div>`;
   }
   // 0eed7 pv7 L(519d0 07:46):指紋閘擋下的三種講真正原因;滿了講幾點幾分幾秒後可以再試(鐘點是 aibd 給的 retry_hms,同指紋窗的字)
   function gateWhy(e) {
     const b = (e && e.body) || {}, rs = e && (e.reason || b.reason || e.code);
-    if (rs === 'pair_touch_limited') { const t = (typeof epHms === 'function' ? epHms(b.retry_at) : '') || String(b.retry_hms || ''), H = typeof fpLimHms === 'function' ? fpLimHms(b) : []; return (typeof fpSay === 'function' ? fpSay : (t) => t)('剛才按太多次指紋' + (H.length ? fpLimWhen(H) + ';這段時間按了也不會跳出確認' : /^\d\d:\d\d:\d\d$/.test(t) ? ',' + t.slice(0, 5) + ' 後再試' : ',晚點再試') + '(10 分鐘最多 3 次、一小時最多 6 次' + (H.length ? ';配對、搬席、加權限、登記倉、開席共用,取消或沒按也算' : '') + ')'); } // f163c 36317e8b N1:自己包,不靠呼叫端;6770f(fc7f9 FINDING-seatopen-403 5):aibd 給 next_hms 才寫下兩個時刻,沒給不猜
+    // DECISION-touch-uncounted S4/S5(Andy 12-09 11:07):不算次數的那幾種另有上限,aibd 給 limit: 'uncounted' 就講那一組的字
+    if (rs === 'pair_touch_limited' && b.limit === 'uncounted') { const t = (typeof epHms === 'function' ? epHms(b.retry_at) : '') || String(b.retry_hms || ''); return (typeof fpSay === 'function' ? fpSay : (t) => t)(`剛才按太多次指紋${/^\d\d:\d\d:\d\d$/.test(t) ? ',' + t.substring(0, 5) + ' 後再試' : ',晚點再試'}(重新登入、關技能、效能調整、重開席、換版後再確認這幾種不算一般次數,但合起來 10 分鐘最多 6 次、一小時最多 12 次;取消或沒按也算)`); }
+    if (rs === 'pair_touch_limited') { const t = (typeof epHms === 'function' ? epHms(b.retry_at) : '') || String(b.retry_hms || ''), H = typeof fpLimHms === 'function' ? fpLimHms(b) : []; return (typeof fpSay === 'function' ? fpSay : (t) => t)('剛才按太多次指紋' + (H.length ? fpLimWhen(H) + ';這段時間按了也不會跳出確認' : /^\d\d:\d\d:\d\d$/.test(t) ? ',' + t.slice(0, 5) + ' 後再試' : ',晚點再試') + '(10 分鐘最多 3 次、一小時最多 6 次' + (H.length ? ';配對、搬席、加權限、登記倉、開席共用,取消或沒按也算;重新登入、關技能、效能調整、重開席、換版後再確認另計' : '') + ')'); } // f163c 36317e8b N1:自己包,不靠呼叫端;6770f(fc7f9 FINDING-seatopen-403 5):aibd 給 next_hms 才寫下兩個時刻,沒給不猜
     return (typeof fpSay === 'function' ? fpSay : (t) => t)(rs === 'pair_touch_busy' || rs === 'pair_touch_cooling' ? REPO_WHY[rs] : '');
   }
   function errText(e) { return (typeof fpSay === 'function' ? fpSay : (t) => t)(errText0(e)); }

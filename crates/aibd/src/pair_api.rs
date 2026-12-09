@@ -792,11 +792,13 @@ pub async fn reconfirm(
         Ok(()) => no_store(StatusCode::NO_CONTENT.into_response()),
         Err(e @ "reconfirm_act_unknown") => refused(StatusCode::BAD_REQUEST, e),
         Err(e @ "pair_touch_limited") => {
-            // when a window fits again, as the owner's windows say it (0eed7 pv7 L)
-            let at = p.touch_wait().map(|w| {
+            // re-confirm counts against the uncounted cap only (DECISION-touch-uncounted S5):
+            // its own words and when a window fits it again (0eed7 pv7 L)
+            let at = p.uncounted_touch_wait().map(|w| {
                 crate::owner_ok::unix_now() + w.as_secs() + u64::from(w.subsec_nanos() > 0)
             });
-            let mut v = crate::owner_ok::refusal_at(e, at);
+            let mut v = crate::owner_ok::refusal_at(e, None);
+            crate::owner_ok::uncounted_cap(&mut v, 1, at);
             v["code"] = serde_json::json!(e);
             v["request_id"] = serde_json::json!(request_id());
             json(StatusCode::TOO_MANY_REQUESTS, v)
