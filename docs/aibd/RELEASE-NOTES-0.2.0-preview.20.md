@@ -25,6 +25,7 @@
 - **指紋**:重新登入、關掉技能、效能調整、開發席位(帶程式庫的席位)的重開 / 換模型 / 清對話、重開管理主機的席位，仍然要按指紋，但不再算進「每 10 分鐘 3 次、每小時 6 次」的次數;這幾種合起來另有上限：每 10 分鐘 6 次、每小時 12 次。
 - **席位圓圈**不再一直彈動;展開時也不會蓋住右邊的圓圈。
 - **截圖時**只在 📸 鈕上寫「選取中…」,截出來的圖不會帶到提示字。
+- **打 / 列出 skill**:在席位視窗或共同對話的輸入框，開頭打「/」會列出那一席用得到的 skill,選了放進輸入框(不會自動送出)。只有你本人送出、以「/」開頭的字才會讓席位(Claude 的席)執行那個 skill;別的席位、AIB 的提醒與派工、用戶資料夾頁傳來的「/」一律當一般字，不會執行。
 - 沒有資料庫格式升級:preview.19 的資料直接開。
 
 ## AIB 2.0 有什麼(第一次用的人看這裡)
@@ -41,6 +42,7 @@
 - 別的 AI 工具如果去操作你已經配對的頁面，AIB 分不出那不是你;開管理主機或管理網站的席位時，請不要同時讓別的 AI 操作這個瀏覽器。
 - 管理網站與管理主機的席位，在 Windows 與 Linux 上的網路規則只是提示、擋不住。
 - 更新燈讀的是 GitHub 上公開的版本清單;GitHub 連不上時燈不亮，其他功能不受影響。
+- 這台 AIB 的網頁換成用戶資料夾的頁時，你在任何一席打的「/名字」也不會執行，會當一般字送出(下一版會在 skill 清單上寫明原因)。
 
 ## 這一版還沒有
 - **檔案簽章**(Apple / Windows):程式都還沒有正式簽章;`aibd update` 還不能自己驗證並自動升級，請照下面「安裝」整段重貼。
@@ -69,11 +71,13 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 - **AI login card**: Codex "rebind" no longer breaks the page and sends only the provider you pressed; the Codex login code fits on one line; 「⟳ 同步上限」 says when its numbers were measured and marks old ones; Claude's new login address claude.ai is no longer blocked.
 - **Fingerprint**: re-login, turning off a skill, performance changes and a development seat's (one with a code repository) restart / model change / clear, and restarting a host seat still ask for your fingerprint, but no longer count toward the 3-in-10-minutes / 6-an-hour limit; together they have their own limit of 6 in 10 minutes / 12 an hour.
 - Seat circles no longer bounce; a screenshot in progress says 「選取中…」 only on the 📸 button, so the picture never carries the hint.
+- **Type / for skills**: at the start of the input box in a seat window or the shared conversation, 「/」 lists the skills that seat can use; a pick goes into the box (it is not sent). Only text you send yourself that starts with 「/」 makes the seat (a Claude seat) run that skill; a 「/」 coming from another seat, from AIB's reminders and work orders, or from a user folder page is plain text and never runs.
 - No database migration: preview.19 data opens as is.
 
 ### Known limits
 - This version does not yet check that the `aib-capture` in the system list is the one AIB installed (a later signing change will). Tick it only after pressing the button and the system asks; never add a program with "+". Another program under the same account could swap `aib-capture` before your first tick: if the system asks although you pressed neither 📸 nor 「打開螢幕錄製設定」, do not tick; reinstall with the Install section and press 📸 again.
 - `aib-capture` is re-signed with every version, so it has to be ticked again after each update until then.
+- While this machine's AIB page is served from the user folder, a 「/name」 you type to any seat does not run either; it goes as plain text (the next version will say why in the skill list).
 - **On a Mac, after updating**: the first time you move to preview.20 or later, open System Settings → Privacy & Security → Screen & System Audio Recording (Screen Recording on some Macs), select the old `aibd` row and press "−". After every update, hover over 📸, press 「打開螢幕錄製設定」 in the menu and tick `aib-capture` again in that list: AIB has no Apple signature yet, so each version's `aib-capture` looks like a new program to macOS.
 - No file signing (Apple / Windows); recording is not ready; no push to live sites; custom domains off; host and site seats use Claude only; no crosshair capture on Windows; no full import from `aib`.
 
