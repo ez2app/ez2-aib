@@ -1011,7 +1011,11 @@ mod tests {
         assert_eq!(url_ok("https://claude.com/x", "gemini"), None);
         // claude 2.1.340 signs in at claude.ai too (5b560 12-09, Andy 11:09 url_host_refused)
         let ai = "https://claude.ai/oauth/authorize?code=true&client_id=x&state=abc";
-        assert_eq!(url_ok(ai, "claude").as_deref(), Some(ai), "reason: claude_ai_refused");
+        assert_eq!(
+            url_ok(ai, "claude").as_deref(),
+            Some(ai),
+            "reason: claude_ai_refused"
+        );
         for bad in [
             "https://claude.ai.evil.example/oauth/authorize",
             "https://x.claude.ai/oauth/authorize",
@@ -1022,7 +1026,11 @@ mod tests {
             "https://claude.ai@evil.example/x",
             "http://claude.ai/oauth/authorize",
         ] {
-            assert_eq!(url_ok(bad, "claude"), None, "reason: claude_ai_like_handed_on {bad}");
+            assert_eq!(
+                url_ok(bad, "claude"),
+                None,
+                "reason: claude_ai_like_handed_on {bad}"
+            );
         }
         for other in ["codex", "grok", "copilot", "gemini"] {
             assert_eq!(
@@ -1399,7 +1407,10 @@ mod tests {
         rounds().lock().unwrap().remove("claude");
         // an address on another host is not handed on, and the program is not left running
         // (claude.ai is claude's own since 2.1.340: another host here)
-        let p = script(d.path(), "echo 'visit: https://claude.ai.evil.example/x '\nsleep 30");
+        let p = script(
+            d.path(),
+            "echo 'visit: https://claude.ai.evil.example/x '\nsleep 30",
+        );
         assert_eq!(
             start(&p, "claude", &[], &env).err(),
             Some("url_host_refused"),
