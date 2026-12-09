@@ -7933,7 +7933,7 @@ const shortcutChecks = (async () => {
     r = fit({ sendBottom: 1100, tl: 280, cards: [120, 190, 190], rest: 2, moreHidden: false }); ok(!r.cards[1].hidden && r.cards[2].hidden && r.more.textContent === '還有 3 則', 'reason: needs_fit_more_counts ' + r.more.textContent);
     r = fit({ sendBottom: 1300, tl: 280, cards: [400] }); ok(!r.cards[0].hidden && r.list.style.maxHeight === '172px' && !r.c.S.needsFold, 'reason: needs_fit_one_card_scrolls ' + r.list.style.maxHeight);
     // r9-1(Andy 12-09 截圖 md_3e2679d2963006a2:卡被夾在按鈕列和工具列之間、蓋住截圖那一列):剩不到 80px ⇒ 不再硬塞 80px,整疊收進「等你決定」分頁,記下當時視窗高
-    r = fit({ sendBottom: 1400, tl: 280, cards: [400] }); ok(r.c.S.needsFold === true && r.c.S.needsFoldH === 900 && r.list.style.maxHeight === '', 'reason: needs_squeezed_not_folded ' + JSON.stringify([r.c.S.needsFold, r.list.style.maxHeight]));
+    r = fit({ sendBottom: 1400, tl: 280, cards: [400] }); ok(r.c.S.needsFold === true && r.c.S.needsFoldH === 900 && r.c.S.needsFoldN === 1 && r.list.style.maxHeight === '', 'reason: needs_squeezed_not_folded ' + JSON.stringify([r.c.S.needsFold, r.list.style.maxHeight]));
     r = fit({ sendBottom: 1900, tl: 280, cards: [120, 190, 190] }); ok(r.c.S.needsFold === true, 'reason: needs_first_card_overflow_not_folded');
     // 5b560 / Andy r4:倒數 / 重畫時對話區不跳 —— 量完捲動放回:貼底到底、往上捲過留原位(每種收法都一樣)
     for (const sb of [850, 992, 1292, 1300]) { for (const free of [false, true]) { r = fit({ sendBottom: sb, tl: 280, cards: sb === 1300 ? [400] : [120, 190, 190], free }); ok(r.tl.scrollTop === (free ? 500 : 1e9), 'reason: needs_fit_tl_jumps ' + sb + ' ' + free + ' ' + r.tl.scrollTop); } }
@@ -7957,6 +7957,8 @@ const shortcutChecks = (async () => {
     A.clock.now += 9000; const c1 = A.c.F.tabBtn('need', '等你決定', 3); ok(/ fl" data-fld="\d+"/.test(c1), 'reason: tab_no_flash_on_change ' + c1);
     A.clock.now += 400; ok(/ fl"/.test(A.c.F.tabBtn('need', '等你決定', 3)), 'reason: tab_flash_cut_short');
     A.clock.now += 700; ok(!/ fl/.test(A.c.F.tabBtn('need', '等你決定', 3)), 'reason: tab_flash_never_ends');
+    // 9ad07 #986 N1:切到別席,「待審訊息」換成那一席的數字不算「變了」
+    A.c.S.mode = 'seat_a'; A.c.F.tabBtn('inb', '待審訊息', 3); A.clock.now += 9000; A.c.S.mode = 'seat_b'; ok(!/ fl/.test(A.c.F.tabBtn('inb', '待審訊息', 1)), 'reason: tab_flash_on_seat_switch');
     const B = mkT({ S: { tabPop: 'need' }, cards: ['<div class="dcd">甲</div>', '<div class="dcd">乙</div>'] }), nb = B.c.F.needTab();
     ok((nb.match(/<div class="ncard ndecide">/g) || []).length === 2 && nb.includes('等你決定 · 2 件') && nb.includes('aria-expanded="true"') && nb.includes('class="tabpop tpl"'), 'reason: need_tab_list_empty ' + nb.slice(0, 300));
     ok(!mkT({ cards: ['x'] }).c.F.needTab().includes('class="tabpop'), 'reason: need_tab_open_by_itself');
@@ -7973,6 +7975,10 @@ const shortcutChecks = (async () => {
     ok(ws.includes("    { const tp = x.closest('[data-tabpop]'); if (tp) { const k = tp.dataset.tabpop; S.tabPop = S.tabPop === k ? null : k; return render(); } }"), 'reason: tab_click_not_wired');
     ok(ws.includes("    if (S.tabPop && !x.closest('.tabpop')) { S.tabPop = null; render(); }"), 'reason: tab_outside_not_closing');
     ok(/document\.addEventListener\('keydown', \(e\) => \{ if \(!S\.tabPop \|\| e\.key !== 'Escape'[^\n]*\}, true\);/.test(ws), 'reason: tab_esc_not_on_document');
+    ok(/S\.tabPop = null; e\.preventDefault\(\); e\.stopPropagation\(\); render\(\);/.test(ws), 'reason: tab_esc_falls_through'); // 9ad07 #986 L1:一下 Esc 只關清單,不再跑叫回草稿還原 / 收藏 / 下拉
+    // afb95 #986 N1:同一張卡在清單和那一疊各一份 ⇒ 重畫後游標回到原本那一份
+    ok(ws.includes("x.dataset.ansfor === ansF.card && !!x.closest('.tabpop') === ansF.pop);") && ws.includes("pop: !!(ae.closest && ae.closest('.tabpop')) }"), 'reason: ans_focus_other_copy');
+    ok(ws.includes("    if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false;"), 'reason: needs_fold_kept_after_cards_drop'); // 9ad07 #986 N2
     ok(ws.includes("    if (!L.length || S.needsFold) return msg ?"), 'reason: needs_fold_ignored');
     const css9 = read('apps/web/dist/ws.css');
     ok(/\.tabpop\{position:absolute;bottom:calc\(100% \+ 6px\)/.test(css9) && css9.includes('.tabpop.dn{bottom:auto;top:calc(100% + 6px)}') && css9.includes('.rowb .tab.zero .tbn{background:var(--line2);color:var(--dim)}') && /\.rowb \.tab\.fl\{animation:tabfl/.test(css9), 'reason: tab_css_missing');
