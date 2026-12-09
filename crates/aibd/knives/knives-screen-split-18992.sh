@@ -139,3 +139,15 @@ cs '            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
 cs '    if path.file_name().is_none() || dir.file_name() != Some(std::ffi::OsStr::new(CAPTURE_DIR)) {' \
    '    if path.file_name().is_none() || (dir.file_name() != Some(std::ffi::OsStr::new(CAPTURE_DIR)) && false) {' \
    aib_capture_takes_three_modes_and_a_fresh_name_only
+# SI9 a process answering for itself taken as able to measure (5b560 12-09: a detached run never passes by default;
+# reason: self_responsible_measured)
+ds '    responsible.is_some_and(|r| r != me)' '    responsible.is_some_and(|r| r != me || r == me)' \
+   a_process_that_answers_for_itself_cannot_measure
+# SI9b the disclaim test no longer looks first (reason: disclaim_test_unguarded)
+ds '        assert_measurable_here();' '        let _ = assert_measurable_here;' \
+   a_process_that_answers_for_itself_cannot_measure
+# SI9c the capture test no longer looks first (reason: capture_test_unguarded)
+python3 -I scripts/knife.py crates/aib-sys/src/capture.rs '        crate::disclaim::assert_measurable_here();' \
+  '        let _ = crate::disclaim::assert_measurable_here;' \
+  --expect-fail disclaim::tests::a_process_that_answers_for_itself_cannot_measure \
+  -- cargo test -p aib-sys --locked --lib disclaim::tests::a_process_that_answers_for_itself_cannot_measure

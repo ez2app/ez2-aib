@@ -274,10 +274,65 @@ pub fn spawn(
     Ok(Disclaimed { pid, reaped: false })
 }
 
+/// Can this process tell a child that answers for itself from a plain one? Only while it does
+/// not answer for itself. Once the session that started it is gone (a `nohup` run whose ssh
+/// closed, now under launchd), macOS makes every process it starts answer for itself, a plain
+/// one too: `responsibility_get_pid_responsible_for_pid` gives each its own pid (18992 measured
+/// on both test Macs, 12-09). There a responsibility test proves nothing, so it says so, red on
+/// its own reason, and never passes by default (5b560 12-09).
+#[cfg(test)]
+pub(crate) fn assert_measurable_here() {
+    let me = std::process::id();
+    let r = responsible_for(me);
+    assert!(
+        measurable(me, r),
+        "reason: cannot_measure_here: this test process answers for itself ({r:?}); \
+         started detached with its session gone; run it from a live ssh or GUI session"
+    );
+}
+
+/// [`assert_measurable_here`]'s rule: some other process answers for this one.
+#[cfg(test)]
+fn measurable(me: u32, responsible: Option<u32>) -> bool {
+    responsible.is_some_and(|r| r != me)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// The rule that keeps a detached run from passing by default (5b560 12-09).
+    #[test]
+    fn a_process_that_answers_for_itself_cannot_measure() {
+        assert!(!measurable(7, Some(7)), "reason: self_responsible_measured");
+        assert!(!measurable(7, None), "reason: unknown_responsible_measured");
+        assert!(measurable(7, Some(3)), "reason: session_child_not_measured");
+        // both responsibility tests look first
+        let call = ["assert_measurable", "_here();"].concat();
+        let mine = include_str!("disclaim.rs");
+        let fn_at = mine
+            .find(
+                &[
+                    "fn a_disclaimed_child",
+                    "_answers_for_itself_and_is_ended_when_dropped(",
+                ]
+                .concat(),
+            )
+            .unwrap();
+        assert!(
+            mine[fn_at..fn_at + 200].contains(&call),
+            "reason: disclaim_test_unguarded"
+        );
+        let cap = include_str!("capture.rs");
+        let fn_at = cap
+            .find("fn aib_capture_is_started_answering_for_itself(")
+            .unwrap();
+        assert!(
+            cap[fn_at..fn_at + 200].contains(&call),
+            "reason: capture_test_unguarded"
+        );
+    }
 
     /// A missing call starts nothing (afb95 SI2: never a plain spawn instead).
     #[test]
@@ -327,6 +382,7 @@ mod tests {
     /// that never ends is killed with its group when dropped.
     #[test]
     fn a_disclaimed_child_answers_for_itself_and_is_ended_when_dropped() {
+        assert_measurable_here();
         let set = find_set_disclaim().expect("reason: no_disclaim_on_this_mac");
         let c = spawn(
             Path::new("/bin/sleep"),
