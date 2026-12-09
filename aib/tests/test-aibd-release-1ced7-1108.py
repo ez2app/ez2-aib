@@ -200,6 +200,10 @@ class Static(unittest.TestCase):
         self.assertIn('grep " ${CAPTURE}\\$" SHA256SUMS >> mine.sha', v)
         self.assertIn('[ "${#want}" = 40 ] && [ "$got" = "$want" ]', v, "下載的 aib-capture 是為下載的 aibd 建的")
         self.assertIn('/usr/bin/codesign -v --strict "$f"', v)
+        self.assertIn('rc=0; "./$CAPTURE" select "$RUNNER_TEMP/never.png" || rc=$?', v, "下載回來的 aib-capture 從 shell 叫 select 要被拒(aeb5c L2)")
+        self.assertIn('[ "$rc" = 5 ] || { echo "::error::$CAPTURE select from a shell exited $rc, want 5"', v)
+        self.assertIn('[ -z "$ent" ] || { echo "::error::$f has entitlements: $ent"', v)
+        self.assertIn('= app.Ez2.AIB.capture ] ||', v, "aib-capture 用自己的 Identifier 簽(afb95 L1)")
 
     def test_r12_cloud_host_x_y_z_is_a_release_but_never_latest(self):
         # 2.0.0: cloud-host X.Y.Z is not a pre-release; latest stays aibd's (only aibd-release sets it)
