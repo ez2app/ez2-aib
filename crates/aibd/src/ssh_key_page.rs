@@ -13,6 +13,10 @@
 //! The key and the fingerprint go to the host on stdin, never in the line. A body is never
 //! logged, journaled or echoed: a pasted private key must not land anywhere (the request log
 //! names the act only; every refusal here is a fixed word).
+//!
+//! The card checks here read this computer's card book: a hint that saves a trip. What keeps
+//! a member out is the host (its roles, its sites, and that an admin removes only their own
+//! key; afb95 REVIEW-pr1014 N2).
 
 use serde_json::{json, Map, Value};
 use sha2::Digest as _;
@@ -237,41 +241,72 @@ impl Ask {
     }
 }
 
-/// The removal's window: the site and the full fingerprint.
-pub fn remove_ask(site: &str, fingerprint: &str, by: String) -> crate::owner_ok::Ask {
+/// The removal's window: the site and the full fingerprint; the card is in the params, so a
+/// ticket is for that one host (afb95 REVIEW-pr1014 N1).
+pub fn remove_ask(
+    card: &str,
+    site: &str,
+    fingerprint: &str,
+    by: String,
+) -> crate::owner_ok::Ask {
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_REMOVE,
         resource: format!("site:{site}"),
-        params: serde_json::to_vec(&json!({"site": site, "fingerprint": fingerprint}))
-            .unwrap_or_default(),
+        params: serde_json::to_vec(
+            &json!({"host_id": card, "site": site, "fingerprint": fingerprint}),
+        )
+        .unwrap_or_default(),
         by,
     }
 }
 
-/// The host's refusal as one word: `refused: <w>` / `unread: <w>` lose their prefix and `<w>`
-/// must be a word ([`word_ok`]: a-z first, then a-z 0-9 _, at most 40), else `refused`;
-/// `rolledback:` and `stuck:` (or exit 4 / 7) are `rolled_back` / `host_stuck`; exit 4 with
-/// "not available yet" is `not_available_yet`; anything else is `unavailable`. The page has a
-/// sentence for the words it knows and a plain one for any other.
+/// Where a removal stands with the owner's fingerprint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    /// No ticket: raise the window.
+    Ask,
+    /// A ticket that is not approved for exactly this removal.
+    Refused,
+    /// Approved: the host is asked.
+    Go,
+}
+
+/// The removal's gate: no ticket asks, a ticket goes only when `approved` says it was for
+/// exactly this removal (18992 REVIEW-pr1014 L1: kept apart from the act so it is tested).
+pub fn remove_gate(ticket: Option<&str>, approved: impl Fn(&str) -> bool) -> Gate {
+    match ticket {
+        None => Gate::Ask,
+        Some(t) if approved(t) => Gate::Go,
+        Some(_) => Gate::Refused,
+    }
+}
+
+/// The host's answer as one word, by its exit code (the host's table, 18992 REVIEW-pr1014 N1):
+/// 2 `refused: <w>` (or `rolledback:` / `stuck:` → `rolled_back` / `host_stuck`), 3 `unread:
+/// <w>` or "not available yet" (→ `not_available_yet`), 4 `rolled_back`, 7 `host_stuck`.
+/// `<w>` must be a word ([`word_ok`]: a-z first, then a-z 0-9 _, at most 40), else `refused` /
+/// `unavailable`; any other exit is `unavailable`. The page has a sentence for the words it
+/// knows and a plain one for any other.
 pub fn host_word(rc: Option<i32>, err: &[u8]) -> String {
     let text = String::from_utf8_lossy(err);
     let first = text.lines().next().unwrap_or("").trim();
+    let word = |prefix: &str, other: &'static str| -> String {
+        first
+            .strip_prefix(prefix)
+            .map(str::trim)
+            .filter(|w| word_ok(w))
+            .unwrap_or(other)
+            .to_owned()
+    };
     let fixed = match rc {
-        Some(4) if first == "not available yet" => "not_available_yet",
-        Some(4) => "rolled_back",
-        Some(7) => "host_stuck",
         Some(2) if first.starts_with("rolledback:") => "rolled_back",
         Some(2) if first.starts_with("stuck:") => "host_stuck",
-        Some(2) => {
-            return first
-                .strip_prefix("refused:")
-                .or_else(|| first.strip_prefix("unread:"))
-                .map(str::trim)
-                .filter(|w| word_ok(w))
-                .unwrap_or("refused")
-                .to_owned();
-        }
+        Some(2) => return word("refused:", "refused"),
+        Some(3) if first == "not available yet" => "not_available_yet",
+        Some(3) => return word("unread:", "unavailable"),
+        Some(4) => "rolled_back",
+        Some(7) => "host_stuck",
         _ => "unavailable",
     };
     fixed.to_owned()
@@ -350,20 +385,38 @@ pub async fn act(st: &crate::api::AppState, body: Value, by: String) -> axum::re
         Ok(a) => a,
         Err(c) => return refused(c),
     };
-    if let Ask::Remove {
-        site, fingerprint, ..
-    } = &ask
-    {
-        let owner = remove_ask(site, fingerprint, by);
-        let Some(ticket) = body.get("ticket").and_then(Value::as_str) else {
-            return crate::repos::asked(&owner);
-        };
-        if !crate::owner_ok::approved_for(ticket, &owner) {
-            return crate::repos::not_approved();
-        }
-    }
     let data = crate::registry::data_of(st);
     let now = crate::site_seat::now();
+    if let Ask::Remove {
+        card,
+        site,
+        fingerprint,
+    } = &ask
+    {
+        let owner = remove_ask(card, site, fingerprint, by);
+        let ticket = body.get("ticket").and_then(Value::as_str);
+        match remove_gate(ticket, |t| crate::owner_ok::approved_for(t, &owner)) {
+            Gate::Go => {}
+            Gate::Refused => return crate::repos::not_approved(),
+            Gate::Ask => {
+                // the card and the host first: no window is raised for a removal the host
+                // would not do anyway (afb95 REVIEW-pr1014 N3: "not available yet" asked
+                // the owner for nothing)
+                let probe = Ask::List {
+                    card: card.clone(),
+                    site: site.clone(),
+                };
+                let d = data.clone();
+                let done = tokio::task::spawn_blocking(move || on_host(&d, &probe, now)).await;
+                return match done {
+                    Ok(Ok((_, ran))) if ran.rc == Some(0) => crate::repos::asked(&owner),
+                    Ok(Ok((_, ran))) => refused(&host_word(ran.rc, &ran.err)),
+                    Ok(Err(c)) => refused(c),
+                    Err(_) => refused("internal"),
+                };
+            }
+        }
+    }
     let a = ask.clone();
     let done = tokio::task::spawn_blocking(move || on_host(&data, &a, now)).await;
     let (role, ran) = match done {
@@ -395,11 +448,11 @@ pub async fn act(st: &crate::api::AppState, body: Value, by: String) -> axum::re
         }
         Ask::Remove { .. } => {
             let mut v = json!({"done": true});
-            if let Some(n) = answer["legacy_lines"].as_u64().filter(|n| *n > 0) {
-                v["legacy_lines"] = json!(n);
-            }
-            if answer["disconnect_failed"].as_bool() == Some(true) {
-                v["disconnect_failed"] = json!(true);
+            // a disconnect that failed is the host's exit 7, never a field here (18992 N3)
+            for k in ["legacy_lines", "ct_skipped"] {
+                if let Some(n) = answer[k].as_u64().filter(|n| *n > 0) {
+                    v[k] = json!(n);
+                }
             }
             axum::Json(v).into_response()
         }
@@ -565,12 +618,14 @@ mod tests {
     fn the_host_s_answers_are_a_word_the_page_knows() {
         for (rc, err, want) in [
             (Some(2), "refused: not_owner\n", "not_owner"),
-            (Some(2), "unread: key_kind", "key_kind"),
+            (Some(3), "unread: key_kind", "key_kind"),
+            (Some(3), "unread: Key Kind", "unavailable"),
             (Some(2), "rolledback:jump_keys", "rolled_back"),
             (Some(2), "stuck:roster_write", "host_stuck"),
             (Some(2), "refused: <img src=x>", "refused"),
             (Some(2), "refused: ssh-ed25519 AAAA", "refused"),
-            (Some(4), "not available yet\n", "not_available_yet"),
+            (Some(3), "not available yet\n", "not_available_yet"),
+            (Some(4), "not available yet\n", "rolled_back"),
             (Some(4), "", "rolled_back"),
             (Some(7), "", "host_stuck"),
             (Some(3), "could not", "unavailable"),
@@ -595,11 +650,27 @@ mod tests {
     #[test]
     fn the_removal_window_names_the_site_and_the_whole_fingerprint() {
         let fp = ed_fp();
-        let a = remove_ask("s-7jaygm", &fp, "page:00".into());
+        let a = remove_ask("z_a1", "s-7jaygm", &fp, "page:00".into());
+        let p: Value = serde_json::from_slice(&a.params).unwrap();
+        assert_eq!(p["host_id"], "z_a1", "reason: ticket_not_bound_to_the_host");
         let words = crate::owner_ok::plain_words(a.operation, &a.params).unwrap();
         assert!(words.contains("s-7jaygm") && words.contains(&fp), "{words}");
         let bad =
             serde_json::to_vec(&json!({"site": "s-7jaygm", "fingerprint": "SHA256:x"})).unwrap();
         assert_eq!(crate::owner_ok::plain_words(OP_REMOVE, &bad), None);
+    }
+
+    /// No ticket raises the window, a ticket not approved for this removal is refused, and only
+    /// an approved one goes to the host (18992 REVIEW-pr1014 L1).
+    #[test]
+    fn a_removal_goes_only_on_its_own_approved_ticket() {
+        let approved = |t: &str| t == "ot_good";
+        assert_eq!(remove_gate(None, approved), Gate::Ask);
+        assert_eq!(
+            remove_gate(Some("ot_other"), approved),
+            Gate::Refused,
+            "reason: another_ticket_went"
+        );
+        assert_eq!(remove_gate(Some("ot_good"), approved), Gate::Go);
     }
 }
