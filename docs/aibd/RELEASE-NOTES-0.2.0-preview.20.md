@@ -35,7 +35,7 @@
 - **管理主機 / 管理網站(預覽)**:在測試站上用 SSH 開發外掛或佈景、推上測試站、看錯誤、再推或撤回。
 
 ## 仍然擋不了的(請照實知道)
-- **這一版還不會核對清單裡的 `aib-capture` 是不是 AIB 自己裝的那一支**(之後的簽章改版會補上)。所以只在頁面請你打勾、系統跳出詢問之後才打勾;不要自己用「+」往清單裡加任何程式。
+- **這一版還不會核對清單裡的 `aib-capture` 是不是 AIB 自己裝的那一支**(之後的簽章改版會補上)。所以只在頁面請你打勾、系統跳出詢問之後才打勾;不要自己用「+」往清單裡加任何程式。同一個帳號下的其他程式，有機會在你第一次打勾之前把 `aib-capture` 換掉:如果清單裡出現兩個 `aib-capture`,或你沒有按 📸 卻跳出詢問，先不要勾，照「安裝」段重裝一次再按 📸。
 - `aib-capture` 每一版都會重新簽，所以**每次換版都要再勾一次**,一直到之後的簽章改版上線。
 - 同一台電腦、同一個帳號下的其他程式，讀得到交給席位的圖與附件(放在那一席的資料夾),也讀得到 📸 截下、還沒送出的圖。
 - 別的 AI 工具如果去操作你已經配對的頁面，AIB 分不出那不是你;開管理主機或管理網站的席位時，請不要同時讓別的 AI 操作這個瀏覽器。
@@ -72,7 +72,7 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 - No database migration: preview.19 data opens as is.
 
 ### Known limits
-- This version does not yet check that the `aib-capture` in the system list is the one AIB installed (a later signing change will). Tick it only after pressing the button and the system asks; never add a program with "+".
+- This version does not yet check that the `aib-capture` in the system list is the one AIB installed (a later signing change will). Tick it only after pressing the button and the system asks; never add a program with "+". Another program under the same account could swap `aib-capture` before your first tick: if the list shows two `aib-capture` rows, or the system asks without you pressing 📸, do not tick; reinstall with the Install section and press 📸 again.
 - `aib-capture` is re-signed with every version, so it has to be ticked again after each update until then.
 - **On a Mac, after updating**: the first time you move to preview.20 or later, open System Settings → Privacy & Security → Screen & System Audio Recording (Screen Recording on some Macs), select the old `aibd` row and press "−". After every update, press 📸 once, press the 「打開螢幕錄製設定」 that then appears, and tick `aib-capture` again in that list: AIB has no Apple signature yet, so each version's `aib-capture` looks like a new program to macOS.
 - No file signing (Apple / Windows); recording is not ready; no push to live sites; custom domains off; host and site seats use Claude only; no crosshair capture on Windows; no full import from `aib`.
