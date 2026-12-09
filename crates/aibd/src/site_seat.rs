@@ -1571,12 +1571,6 @@ fn secret_res() -> Option<&'static [(regex::Regex, &'static str)]> {
                 r#"(?i)\b([A-Za-z0-9_]*(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth(?:orization)?|cookie|salt|sess(?:ion)?id|sid|nonce)[A-Za-z0-9_]*(?:["']\s*,|["']?\s*(?:=>|[:=]))\s*)(?:(?:bearer|basic)\s+)?("[^"]*"|'[^']*'|[^\s,;&][^,;&]*)"#,
                 "${1}…",
             ),
-            // a database connect in a PHP stack trace or warning: every argument goes
-            // (`mysqli_real_connect(Object(mysqli), 'localhost', 'wpuser', 'hunter2', …)`)
-            (
-                r"(?i)\b((?:[A-Za-z0-9_]*connect|PDO->__construct|new\s+PDO)\s*\().*$",
-                "${1}…)",
-            ),
             (r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+", "${1} …"),
             // a public or private key body after its kind word
             (
@@ -1613,9 +1607,18 @@ pub fn mask_secret(line: &str) -> String {
     // a visitor can write into a log: control, bidi and zero-width characters go before anything
     // is matched (afb95 REVIEW-pr1006 L3; the page shows the rest as text only)
     let line: String = line.chars().filter(|c| !unseen(*c)).collect();
-    if key_start(&line).is_some() || line.contains("b3BlbnNzaC1rZXktdjE") {
+    // a line naming a private key, opening one or not, goes whole (only a real `-----BEGIN`
+    // opens a block in [`without_keys`]; 18992 REVIEW-pr1006 r2 L1)
+    if key_start(&line).is_some()
+        || line.contains("PRIVATE KEY")
+        || line.contains("b3BlbnNzaC1rZXktdjE")
+    {
         return "…".into();
     }
+    // a function's arguments in a stack trace or warning can be a password
+    // (`wp_authenticate('admin', 'hunter2')`): every call keeps its name, its arguments go
+    // (afb95 CHECK-pr1006 L2, 5b560 12-10)
+    let line = without_args(&line);
     // a line that is all base64, 40 or more: a key or certificate body on its own (afb95 L1)
     let bare = line.trim();
     if bare.len() >= 40
@@ -1657,10 +1660,63 @@ fn unseen(c: char) -> bool {
         || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{061c}' | '\u{feff}')
 }
 
+/// Every call's arguments as `…`: after a name (or `}` of `{closure}`) an opening bracket, to
+/// its matching close (quotes kept apart), or to the end of the line when it has none. A
+/// number alone stays (`class-wpdb.php(1982)`: the file and its line), and so does `()`.
+pub fn without_args(line: &str) -> String {
+    let c: Vec<char> = line.chars().collect();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < c.len() {
+        let named = i > 0 && (c[i - 1].is_alphanumeric() || matches!(c[i - 1], '_' | '}'));
+        if c[i] != '(' || !named {
+            out.push(c[i]);
+            i += 1;
+            continue;
+        }
+        let (mut depth, mut quote, mut j) = (0usize, None::<char>, i);
+        let mut close = None;
+        while j < c.len() {
+            let ch = c[j];
+            match quote {
+                Some(_) if ch == '\\' => j += 1,
+                Some(q) if ch == q => quote = None,
+                Some(_) => {}
+                None if ch == '\'' || ch == '"' => quote = Some(ch),
+                None if ch == '(' => depth += 1,
+                None if ch == ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(j);
+                        break;
+                    }
+                }
+                None => {}
+            }
+            j += 1;
+        }
+        let end = close.unwrap_or(c.len());
+        let inside: String = c[i + 1..end].iter().collect();
+        out.push('(');
+        if inside.is_empty() || inside.bytes().all(|b| b.is_ascii_digit()) {
+            out.push_str(&inside);
+        } else {
+            out.push('…');
+        }
+        if close.is_some() {
+            out.push(')');
+        }
+        i = end + 1;
+    }
+    out
+}
+
 /// Where a private key starts in a line, and the word its last line carries: a PEM / OpenSSH
-/// `-----BEGIN … PRIVATE KEY-----` ends at `-----END`, a PuTTY file at `Private-MAC:`.
+/// `-----BEGIN … PRIVATE KEY-----` ends at `-----END`, a PuTTY file at `Private-MAC:`. A line
+/// only mentioning `PRIVATE KEY` opens nothing (18992 REVIEW-pr1006 r2 L1: a visitor's words
+/// would hide the rest of the log).
 fn key_start(line: &str) -> Option<&'static str> {
-    if line.contains("PRIVATE KEY") {
+    if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
         Some("-----END")
     } else if line.contains("PuTTY-User-Key-File") {
         Some("Private-MAC:")
@@ -1669,9 +1725,23 @@ fn key_start(line: &str) -> Option<&'static str> {
     }
 }
 
+/// A line a key's body can hold: base64, a `Name: value` header (`Proc-Type:`, `Encryption:`,
+/// `Private-Lines:`) or nothing.
+fn key_body(line: &str) -> bool {
+    let t = line.trim();
+    let b64 = t
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='));
+    let header = t.split_once(": ").is_some_and(|(name, _)| {
+        !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    });
+    b64 || header
+}
+
 /// The log's lines with each private key, from its first line to its last, as one `…`; a key
-/// with no last line takes every line after it (18992 REVIEW-pr1006 M1: the base64 lines
-/// between were shown in pieces).
+/// with no last line ends at the first line no key holds ([`key_body`]; 18992 REVIEW-pr1006 M1:
+/// the base64 lines between were shown in pieces; afb95 CHECK N1: a visitor's BEGIN with no END
+/// hid the rest).
 fn without_keys<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut out = Vec::new();
     let mut until: Option<&'static str> = None;
@@ -1679,8 +1749,12 @@ fn without_keys<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
         if let Some(end) = until {
             if l.contains(end) {
                 until = None;
+                continue;
             }
-            continue;
+            if key_body(l) {
+                continue;
+            }
+            until = None;
         }
         if let Some(end) = key_start(l) {
             out.push("…".to_owned());
@@ -2405,7 +2479,20 @@ mod tests {
     #[test]
     fn page_logs_mask() {
         for (line, want) in [
-            ("define('DB_PASSWORD', 'hunter2');", "define('DB_PASSWORD', …);"),
+            ("define('DB_PASSWORD', 'hunter2');", "define(…);"),
+            // a stack trace's arguments go whatever the function (afb95 CHECK-pr1006 L2)
+            (
+                "#0 /var/www/html/wp-includes/pluggable.php(626): wp_authenticate('admin', 'hunter2')",
+                "#0 /var/www/html/wp-includes/pluggable.php(626): wp_authenticate(…)",
+            ),
+            (
+                "#1 /var/www/html/wp-includes/class-wp-hook.php(324): wp_authenticate_username_password(NULL, 'admin', 'hunter2')",
+                "#1 /var/www/html/wp-includes/class-wp-hook.php(324): wp_authenticate_username_password(…)",
+            ),
+            ("wp_check_password('hunter2', '$P$Bxyz', 1)", "wp_check_password(…)"),
+            ("#2 [internal function]: {closure}('a)b', 'hunter2')", "#2 [internal function]: {closure}(…)"),
+            ("cut short: wp_authenticate('admin', 'hunt", "cut short: wp_authenticate(…"),
+            ("openssl: unable to load PRIVATE KEY", "…"),
             ("password=hunter2 user=bob", "password=…"),
             ("dbpass=hunter2", "dbpass=…"),
             ("passphrase: my secret words", "passphrase: …"),
@@ -2484,14 +2571,25 @@ mod tests {
             "between",
             "-----BEGIN OPENSSH PRIVATE KEY-----",
             "QyNTUxOQAAACD/abcdefghijklmnopqrstuvwxyz/0123456789ABCDEFGHIJKLMNOP",
-            "no end, all of it goes",
+            "[10-Dec-2026 01:00:00 UTC] no END: a line no key holds is shown",
         ];
         let v = page_logs_view(&json!({"done": true, "lines": pem}));
         assert_eq!(
             v["lines"],
-            json!(["before", "…", "after", "…", "between", "…"]),
+            json!([
+                "before",
+                "…",
+                "after",
+                "…",
+                "between",
+                "…",
+                "[10-Dec-2026 01:00:00 UTC] no END: a line no key holds is shown"
+            ]),
             "reason: key_body_shown"
         );
+        // only naming a private key opens nothing: that line goes, the next is shown (18992 r2 L1)
+        let v = page_logs_view(&json!({"done": true, "lines": ["openssl: unable to load PRIVATE KEY", "Done"]}));
+        assert_eq!(v["lines"], json!(["…", "Done"]), "reason: a_mention_hid_the_log");
         let v = page_logs_view(&json!({"done": false, "code": "site_unknown"}));
         assert_eq!(
             v,
