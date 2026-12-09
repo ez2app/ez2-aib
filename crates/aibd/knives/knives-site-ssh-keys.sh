@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SK1–SK25 (12-09 / 12-10, P4-b against the draft P4 API and the frozen P2a-0 r4): the site card's SSH key panel. A private key is refused in the paste,
+# SK1–SK26 (12-09 / 12-10, P4-b against the draft P4 API and the frozen P2a-0 r4): the site card's SSH key panel. A private key is refused in the paste,
 # typing and send paths; only 「kind base64」 is sent, never member or tenant; owners remove any key, admins only their own;
 # a key within 14 days is marked; the config block needs an own working key; acts are gated on version.acts.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -59,3 +59,5 @@ k apps/web/dist/ws.js ", host_stuck: ['jump_keys', 'ct_keys', 'roster_write', 'h
 k apps/web/dist/ws.js "\${mine && !C && G.noJump ? " "\${false && G.noJump ? "
 # SK25 the host's "not available yet" has no sentence of its own (red on sshk_not_yet_word)
 k apps/web/dist/ws.js "    not_available_yet: '主機這邊還沒開放在這裡管理 SSH 金鑰,開放之前請聯絡客服'," "    not_available_yet_: '',"
+# SK26 the owner's confirm card for a key removal shows the act's inner name (red on fpc_sshk_remove_words)
+k apps/web/dist/ws.js "    site_ssh_key_remove: (b) => ['撤銷網站 ' + String(b.site_code || '') + ' 的一把 SSH 金鑰'," "    site_ssh_key_remove_: (b) => ['撤銷網站 ' + String(b.site_code || '') + ' 的一把 SSH 金鑰',"

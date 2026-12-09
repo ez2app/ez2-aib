@@ -9293,6 +9293,8 @@
     // S2(fc7f9):加主機;開 host 席那張在 seat_open 多一行主機
     // 08de5 DESIGN-jn-siteseat r2:管理網站席的推送窗(綁這一席 + 這個站;窗字以系統窗為準)
     site_window_open: (b) => { const c = ((typeof S !== 'undefined' && S.sw && S.sw.d && S.sw.d.waiting) || []).find((x) => x && String(x.id) === String(b.id)) || {}; return ['讓管理網站席在一段時間內推程式到網站', [['夥伴', c.seat ? fpAt(c.seat) : ''], ['網站', String(c.site || ''), true], ['到', new Date(Number(b.until) * 1000).toLocaleString(), true]]]; },
+    // 站卡撤銷 SSH 金鑰:卡上寫哪個網站、哪一把(完整指紋,跟系統視窗對),不寫內部動作名(39ac5 12-10 走查)
+    site_ssh_key_remove: (b) => ['撤銷網站 ' + String(b.site_code || '') + ' 的一把 SSH 金鑰', [['網站', String(b.site_code || ''), true], ['鑰匙', String(b.fingerprint || ''), true], ['撤銷後', '這把馬上不能用,連著的也會斷', true]]],
     ez2_host_add: () => ['加入 Ez2 主機', [['內容', '以系統確認視窗為準'], ['加入後', '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', true]]],
     // 啟用本人驗證(Andy 21:2x):頁面叫 aibd 建擁有者鑰匙(背後 pair-key init),系統跳 Windows Hello / Touch ID
     owner_key_init: () => ['建立這台電腦的擁有者鑰匙（本人驗證金鑰）', [['用途', '開站與封存時用 Windows Hello / Touch ID 確認是本人'], ['之後', '金鑰的雜湊碼(SHA256)顯示在主機卡上，給維運核對']]],
