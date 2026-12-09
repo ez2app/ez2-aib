@@ -777,7 +777,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             if keep_from_carried {
                 return refuse(
                     StatusCode::FORBIDDEN,
-                    "pair_carried",
+                    "pair_carried", // chat-keep: a carried pairing pairs again
                     "a pairing carried over an update reads no sent history or favourites; pair again",
                 );
             }

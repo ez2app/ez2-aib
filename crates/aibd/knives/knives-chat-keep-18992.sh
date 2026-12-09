@@ -48,7 +48,7 @@ ck '    if list.len() > CATS_MAX {' '    if list.len() > CATS_MAX + 1 {' edits_m
 # CK18 a pairing carried over an update reads the favourites (9ad07 REVIEW-pr976-f8946ab41e N; 5b560 L2 b)
 ci '            if keep_from_carried {' '            if keep_from_carried && false {' sent_history_and_favourites_are_there_after_aibd_starts_again
 # CK19 a carried pairing is told page_only, not pair_carried (the page cannot say 「請重新配對」)
-ci '                    "pair_carried",' '                    "page_only",' sent_history_and_favourites_are_there_after_aibd_starts_again
+ci '                    "pair_carried", // chat-keep: a carried pairing pairs again' '                    "page_only", // chat-keep: a carried pairing pairs again' sent_history_and_favourites_are_there_after_aibd_starts_again
 # CK20 a work seat may read chat-keep.json (9ad07 REVIEW-pr976-f8946ab41e L1)
 python3 -I scripts/knife.py crates/aibd/src/seats.rs '    crate::chat_keep::FILE,' '    crate::person::PERSON_FILE,' \
   --expect-fail seats::tests::a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder \
