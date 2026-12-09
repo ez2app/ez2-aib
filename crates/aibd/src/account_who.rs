@@ -63,7 +63,7 @@ pub fn mask_email(e: &str) -> Option<String> {
     if !local_ok || !domain_ok {
         return None;
     }
-    let shown = if n < 4 { 1 } else { 2 };
+    let shown = usize::from(n >= 2) + usize::from(n >= 4);
     let head: String = local.chars().take(shown).collect();
     Some(format!("{head}***@{}", domain.to_ascii_lowercase()))
 }
@@ -256,7 +256,7 @@ mod tests {
     use super::*;
 
     const AT: &str = "2026-12-09T05:00:00Z";
-    const EMAIL: &str = "andrew.example@gmail.com";
+    const EMAIL: &str = "pat.sample@example.com";
 
     fn b64(v: &Value) -> String {
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())
@@ -287,19 +287,25 @@ mod tests {
         p
     }
 
-    /// AW1 (C6): the first 2 characters, `***`, the domain; 1 when the name is shorter than 4;
+    /// AW1 (C6): the first 2 characters, `***`, the domain; 1 when the name is shorter than 4, none
+    /// when it is one character (9ad07 N1);
     /// the last character before `@` never shown; not an address ⇒ none.
     #[test]
     fn an_email_is_masked_to_two_characters_and_the_domain() {
         assert_eq!(
             mask_email(EMAIL).as_deref(),
-            Some("an***@gmail.com"),
+            Some("pa***@example.com"),
             "reason: mask_shape"
         );
         assert_eq!(
             mask_email("abc@x.io").as_deref(),
             Some("a***@x.io"),
             "reason: short_name_two"
+        );
+        assert_eq!(
+            mask_email("a@x.io").as_deref(),
+            Some("***@x.io"),
+            "reason: one_letter_shown"
         );
         assert_eq!(
             mask_email("abcd@x.io").as_deref(),
@@ -329,16 +335,16 @@ mod tests {
             d.path(),
             &json!({"emailAddress": EMAIL, "organizationType": "claude_max",
                 "organizationRateLimitTier": "default_claude_max_20x",
-                "planDisplayName": "Claude Max 20x", "fullName": "Andrew Example",
+                "planDisplayName": "Claude Max 20x", "fullName": "Pat Sample",
                 "organizationName": "Example Org"}),
         );
         let w = claude_who(&p, AT);
-        assert_eq!(w["email_masked"], "an***@gmail.com");
+        assert_eq!(w["email_masked"], "pa***@example.com");
         assert_eq!(w["plan"], "claude_max", "reason: plan_not_read");
         assert_eq!(w["tier"], "default_claude_max_20x", "reason: tier_not_read");
         assert_eq!(w["observed_at"], AT);
         let s = w.to_string();
-        for leaked in [EMAIL, "Andrew", "Example Org", "Claude Max 20x"] {
+        for leaked in [EMAIL, "Pat Sample", "Example Org", "Claude Max 20x"] {
             assert!(!s.contains(leaked), "reason: claude_leaked {leaked} {s}");
         }
         let p = claude_file(
@@ -358,12 +364,12 @@ mod tests {
     #[test]
     fn codex_is_read_from_its_id_token_payload_only() {
         let d = tempfile::tempdir().unwrap();
-        let payload = json!({"email": EMAIL, "name": "Andrew Example",
+        let payload = json!({"email": EMAIL, "name": "Pat Sample",
             "https://api.openai.com/auth": {"chatgpt_plan_type": "plus", "user_id": "user-9"}});
         let p = codex_file(d.path(), &payload);
         let w = codex_who(&p, AT);
         assert_eq!(
-            w["email_masked"], "an***@gmail.com",
+            w["email_masked"], "pa***@example.com",
             "reason: email_not_read"
         );
         assert_eq!(w["plan"], "plus", "reason: plan_not_read");
@@ -374,7 +380,7 @@ mod tests {
             EMAIL,
             "ACCESS-SECRET-1",
             "REFRESH-SECRET-2",
-            "Andrew",
+            "Pat Sample",
             "user-9",
             tok.as_str(),
             tok.split('.').nth(1).unwrap(),

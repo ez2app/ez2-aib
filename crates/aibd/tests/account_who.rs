@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-const EMAIL: &str = "andrew.example@gmail.com";
+const EMAIL: &str = "pat.sample@example.com";
 
 async fn who(d: &Daemon, cred: &str) -> harness::Reply {
     let body = json!({"type": "account_who"}).to_string();
@@ -86,9 +86,9 @@ async fn the_built_in_page_gets_the_logins_masked_and_no_other_page_does() {
             p["codex"]["who"]["plan"].as_str()
         ),
         (
-            Some("an***@gmail.com"),
+            Some("pa***@example.com"),
             Some("claude_max"),
-            Some("an***@gmail.com"),
+            Some("pa***@example.com"),
             Some("pro")
         ),
         "reason: who_not_answered {}",
