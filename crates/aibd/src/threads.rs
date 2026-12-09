@@ -94,6 +94,9 @@ pub struct Sender {
     pub with_body: bool,
     /// A user folder page (its words are not the person's: shown as 用戶頁, 5d33a M1).
     pub user_page: bool,
+    /// A pairing carried over an update and not confirmed again: its words are not the owner's
+    /// (5b560 12-09 final ruling on afb95 REVIEW-seat-slash-2c52fbe959 M1).
+    pub carried: bool,
     /// A host seat: it reads the owner's words only ([`host_reads`]).
     pub host: bool,
     /// G13: aibd brings this seat's turn answer back; the post that called it.
@@ -841,6 +844,7 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     // are not the person's
     post_item.insert("sender_safe".into(), json!(s.safe));
     post_item.insert("user_page".into(), json!(s.user_page));
+    post_item.insert("not_owner".into(), json!(s.user_page || s.carried));
     if let Some(origin) = &s.auto_reply_to {
         let auto = if s.auto_failed.is_some() {
             "turn_failed"
@@ -872,6 +876,8 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         item.insert("delivery".into(), json!("pending"));
         // the called seat's header names a user folder page as 用戶頁 (5d33a 761b8e22 L1)
         item.insert("user_page".into(), json!(s.user_page));
+        // a carried pairing's call is not the owner's: one block, its `/name` not a skill
+        item.insert("not_owner".into(), json!(s.user_page || s.carried));
         // fc7f9 11-29 12:04 / 3e53b REVIEW-thread-send-carried M: a page held to safe seats (a
         // user folder page, a pairing carried over an update) reaches safe seats only here
         // too, by the same rule and codes as a seat's own box; a dgrs seat keeps its older code
@@ -1353,6 +1359,7 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
         cabin: meta.and_then(|m| m.cabin),
         with_body: true,
         user_page: false,
+        carried: false,
         auto_reply_to: None,
         auto_failed: None,
     };
@@ -1417,6 +1424,7 @@ pub async fn seat_act_auto(
         cabin: meta.and_then(|m| m.cabin),
         with_body: true,
         user_page: false,
+        carried: false,
         auto_reply_to: Some(reply_to.to_owned()),
         auto_failed: failed,
     };
@@ -1463,6 +1471,7 @@ pub async fn page_sender(page: &crate::pairing::PageAccess) -> Sender {
         cabin: None,
         with_body: !user,
         user_page: user,
+        carried: page.carried,
         host: false,
         auto_reply_to: None,
         auto_failed: None,
