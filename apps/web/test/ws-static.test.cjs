@@ -4742,6 +4742,14 @@ lateChecks.push((async () => {
     [n, hh] = L({ light: 'yellow', light_version: '0.2.0-preview.13', preview: { latest: '0.2.0-preview.13', newer: true } });
     ok(hh.includes('<b>0.2.0-preview.13</b></div><div class="vpre">預覽 pv19-r4 · 安裝於 2026-12-08 18:23</div><div class="ulist">') && hh.includes('目前版本 0.2.0-preview.12 · 預覽 pv19-r4 · 安裝於 2026-12-08 18:23 · 有預覽版'), 'reason: upd_card_local_label_lost ' + hh.slice(0, 400));
     delete u.box.verPre; delete u.box.verPreHtml; }
+  // aeb5c #994 L1:燈卡用真的 verPre(不是替身):正式版只帶 installed_at ⇒ 燈卡與 aria-label 出「安裝於」、不出「預覽」;帶 local_label 才多「預覽 <名>」
+  { const r = mk({ upd: { info: Object.assign({}, INFO, { light: 'green' }) } }); ok(typeof r.box.verPre === 'function' && vm.runInContext('typeof verPreHtml', r.box) === 'function', 'reason: upd_card_real_verpre_in_slice');
+    r.box.Date.parse = Date.parse; r.box.tparts = (ms) => { const d = new Date(ms + 8 * 3600e3), z = (x) => String(x).padStart(2, '0'); return { y: String(d.getUTCFullYear()), mo: z(d.getUTCMonth() + 1), d: z(d.getUTCDate()), h: z(d.getUTCHours()), mi: z(d.getUTCMinutes()) }; };
+    r.S.version = { version: '0.2.0-preview.12', local_label: null, installed_at: '2026-12-08T10:23:45Z' }; let hh = r.F.brandHtml();
+    ok(hh.includes('<b>0.2.0-preview.13</b></div><div class="vpre">安裝於 2026-12-08 18:23</div>') && hh.includes('目前版本 0.2.0-preview.12 · 安裝於 2026-12-08 18:23 · 有新版本') && !hh.includes('預覽'), 'reason: upd_card_published_time_only ' + hh.slice(0, 400));
+    r.S.version = { version: '0.2.0-preview.12', local_label: 'pv19-r9', installed_at: '2026-12-08T10:23:45Z' }; hh = r.F.brandHtml();
+    ok(hh.includes('<div class="vpre">預覽 pv19-r9 · 安裝於 2026-12-08 18:23</div>'), 'reason: upd_card_local_label_and_time');
+    r.S.version = { version: '0.2.0-preview.12', local_label: null }; ok(!r.F.brandHtml().includes('vpre'), 'reason: upd_card_nothing_without_time_or_label'); }
   { const css = read('apps/web/dist/ws.css'), kf = (css.match(/@keyframes brbreath\{[^\n]*\}\}/) || [''])[0], dot = (css.match(/@keyframes brdot\{[^\n]*\}\}/) || [''])[0];
     ok(/--upd-green:#[0-9a-f]{6}; --upd-green-rgb:[\d,]+; --upd-yellow:#[0-9a-f]{6}; --upd-yellow-rgb:[\d,]+;/.test(css) && css.includes('.brandt.hasnew{--upd-c:var(--upd-green);--upd-rgb:var(--upd-green-rgb)}.brandt.hasnew.upd-yellow{--upd-c:var(--upd-yellow);--upd-rgb:var(--upd-yellow-rgb)}'), 'reason: upd_light_tokens');
     ok(kf.includes('rgba(var(--upd-rgb),') && !/rgba\(\d/.test(kf) && dot.includes('rgba(var(--upd-rgb),') && !/rgba\(\d/.test(dot), 'reason: upd_glow_not_light_colour');
