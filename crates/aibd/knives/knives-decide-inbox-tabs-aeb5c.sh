@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# TB1–TB12 (aeb5c 12-09, r9-1; 5b560 MOCK-decide-tab + MOCK-cmdbar, Andy 截圖 md_3e2679d2963006a2): the seat window's button row has
+# TB1–TB16 (aeb5c 12-09, r9-1; 5b560 MOCK-decide-tab + MOCK-cmdbar, Andy 截圖 md_3e2679d2963006a2): the seat window's button row has
 # 「等你決定 (n)」 and 「待審訊息 (n)」 (was 「讀信」); a tab opens its list floating above (or below when there is no room), closed by
 # clicking it again, clicking outside or Esc; 0 is grey, a change flashes once (not while the page is still loading); when the stack
 # of cards above the input does not fit it folds into the tab instead of being squeezed over the toolbar.
@@ -29,9 +29,17 @@ k apps/web/dist/ws.js 'S.tabPop = S.tabPop === k ? null : k; return render();' '
 # TB9 clicking outside leaves it open (red on tab_outside_not_closing)
 k apps/web/dist/ws.js "    if (S.tabPop && !x.closest('.tabpop')) { S.tabPop = null; render(); }" "    if (S.tabPop && false) { S.tabPop = null; render(); }"
 # TB10 Esc only works while the focus is inside #app (red on tab_esc_not_on_document)
-k apps/web/dist/ws.js "if (t) t.focus(); }, true); // capture" "if (t) t.focus(); }, false); // capture"
+k apps/web/dist/ws.js 'setTimeout(back, 0); }, true); //' 'setTimeout(back, 0); }, false); //'
 # TB11 a folded stack is drawn anyway, squeezed over the toolbar (red on needs_fold_ignored)
 k apps/web/dist/ws.js '    if (!L.length || S.needsFold) return msg ?' '    if (!L.length) return msg ?'
 # TB12 a lone card is squeezed into whatever is left instead of folding (red on needs_squeezed_not_folded)
-k apps/web/dist/ws.js 'if (h < NEED_FOLD_MIN) return needsFoldNow(back);' 'if (h < -1e9) return needsFoldNow(back);'
+k apps/web/dist/ws.js 'if (h < NEED_FOLD_MIN) return needsFoldNow(back,' 'if (h < -1e9) return needsFoldNow(back,'
+# TB13 one Esc also restores the recalled draft / closes favourites (9ad07 #986 L1; red on tab_esc_falls_through)
+k apps/web/dist/ws.js 'S.tabPop = null; e.preventDefault(); e.stopPropagation(); render();' 'S.tabPop = null; e.preventDefault(); render();'
+# TB14 switching seats flashes the count (9ad07 #986 N1; red on tab_flash_on_seat_switch)
+k apps/web/dist/ws.js "const f = tabFl(k + ':' + (S.mode || ''), n)," 'const f = tabFl(k, n),'
+# TB15 the caret jumps to the other copy of the card on a redraw (afb95 #986 N1; red on ans_focus_other_copy)
+k apps/web/dist/ws.js " && !!x.closest('.tabpop') === ansF.pop);" ');'
+# TB16 the stack stays folded after cards go away (9ad07 #986 N2; red on needs_fold_kept_after_cards_drop)
+k apps/web/dist/ws.js '    if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false;' ''
 echo "knives-decide-inbox-tabs: 全咬"

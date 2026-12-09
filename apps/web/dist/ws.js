@@ -1598,7 +1598,7 @@
   const TAB_POP_MIN = 240;
   if (typeof window !== 'undefined' && window.addEventListener) { window.addEventListener('scroll', () => { if (S.tabPop) tabPopPlace(); }, { passive: true }); window.addEventListener('resize', () => { if (S.tabPop) tabPopPlace(); }, { passive: true }); } // 捲動 / 視窗變了重放
   function tabFlPaint() { if (typeof document === 'undefined' || !document.querySelectorAll) return; for (const b of document.querySelectorAll('[data-fld]')) b.style.animationDelay = -(Date.now() - Number(b.dataset.fld)) + 'ms'; }
-  function tabBtn(k, word, n) { const f = tabFl(k, n), on = S.tabPop === k; return `<button type="button" class="bt tab t${k} ${n ? 'has' : 'zero'}${on ? ' on' : ''}${f.c}"${f.s} data-tabpop="${k}" aria-expanded="${on}" aria-haspopup="dialog">${esc(word)}<i class="tbn">${n}</i></button>`; }
+  function tabBtn(k, word, n) { const f = tabFl(k + ':' + (S.mode || ''), n), on = S.tabPop === k; return `<button type="button" class="bt tab t${k} ${n ? 'has' : 'zero'}${on ? ' on' : ''}${f.c}"${f.s} data-tabpop="${k}" aria-expanded="${on}" aria-haspopup="dialog">${esc(word)}<i class="tbn">${n}</i></button>`; }
   function needTab() {
     const L = needCards(), n = L.length, on = S.tabPop === 'need';
     const pop = on ? `<div class="tabpop tpl" role="dialog" aria-label="等你決定"><div class="tph"><b>等你決定 · ${n} 件</b><small>再點一次 / 點外面 / Esc 關</small></div><div class="tpb">${n ? L.map((c) => `<div class="ncard n${esc(c.k)}">${c.h}</div>`).join('') : '<div class="empty">現在沒有等你決定的</div>'}</div></div>` : '';
@@ -7282,7 +7282,7 @@
   }
   // r9-1:收起時記下當時視窗高;視窗長高(> 記下的 + 40)才放回來再量,拖視窗時不會一收一放
   const NEED_FOLD_MIN = 80;
-  function needsFoldNow(back) { S.needsFold = true; S.needsFoldH = window.innerHeight; back(); if (typeof setTimeout === 'function' && typeof render === 'function') setTimeout(render, 0); }
+  function needsFoldNow(back, n) { S.needsFold = true; S.needsFoldH = window.innerHeight; S.needsFoldN = n || 0; back(); if (typeof setTimeout === 'function' && typeof render === 'function') setTimeout(render, 0); }
   function needsFit(keep) {
     if (typeof document === 'undefined' || !document.querySelector) return;
     const tl = document.getElementById('tl'), y0 = keep && Number.isFinite(keep.top) ? keep.top : tl ? tl.scrollTop : 0; // 重畫時用重畫前量的(新的 #tl 先被夾過)
@@ -7300,15 +7300,16 @@
     if (over <= 0) return back();
     if (tl && box.contains(tl)) { const h = tl.getBoundingClientRect().height, cut = Math.min(over, Math.max(0, h - NEED_TL_MIN)); if (cut > 0) { tl.style.minHeight = '0px'; tl.style.maxHeight = Math.round(h - cut) + 'px'; over -= cut; } }
     if (over <= 0) return back();
-    if (S.needsOpen || cards.length < 2) { const h = Math.round(list.getBoundingClientRect().height - over); if (h < NEED_FOLD_MIN) return needsFoldNow(back); list.style.maxHeight = h + 'px'; return back(); } // r9-1(Andy 12-09 截圖:卡被夾在按鈕列和工具列之間、蓋住截圖那一列)⇒ 剩不到一張卡的高就收進「等你決定」分頁
+    if (S.needsOpen || cards.length < 2) { const h = Math.round(list.getBoundingClientRect().height - over); if (h < NEED_FOLD_MIN) return needsFoldNow(back, cards.length + (more ? Number(more.dataset.rest) || 0 : 0)); list.style.maxHeight = h + 'px'; return back(); } // r9-1(Andy 12-09 截圖:卡被夾在按鈕列和工具列之間、蓋住截圖那一列)⇒ 剩不到一張卡的高就收進「等你決定」分頁
     if (more && more.hidden) { more.hidden = false; over += more.getBoundingClientRect().height + NEED_GAP; }
     let hid = 0; for (let i = cards.length - 1; i > 0 && over > 0; i--) { over -= cards[i].getBoundingClientRect().height + NEED_GAP; cards[i].hidden = true; hid++; }
-    if (over > 0) return needsFoldNow(back); // 收到只剩第一張還放不下 ⇒ 同上
+    if (over > 0) return needsFoldNow(back, cards.length + (Number(more && more.dataset.rest) || 0)); // 收到只剩第一張還放不下 ⇒ 同上
     needMore(more, hid); back();
   }
   function needsHtml() {
     const L = needCards(), P = S.pp || {};
     const msg = P.msg && P.msgAt && (P.ans || Date.now() - P.msgAt < 60000) ? `<div class="${P.msg.bad ? 'aerr' : 'aok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</div>` : ''; // 人格提案按了之後的結果一句
+    if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false; // 9ad07 #986 N2:卡變少就放回來重量一次(放不下 needsFit 會再收)
     if (!L.length || S.needsFold) return msg ? `<div class="needs" role="region" aria-label="要你按的">${msg}</div>` : ''; // r9-1:這一疊放不下(needsFit 量的)⇒ 卡只在「等你決定」分頁裡,不塞在按鈕列和輸入框中間;分頁清單開著時這一疊照留(拿掉會讓工具列 / 輸入框跳位)
     const open = !!S.needsOpen, shown = open ? L : L.slice(0, NEED_SHOW), rest = L.length - shown.length;
     // 「還有 N 則」一律畫出來(needsFit 收卡時要用);沒有多的就先藏著
@@ -12716,7 +12717,7 @@
     const ghf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ghnum]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
     const sqe = document.getElementById('sq'), sqF = sqe && document.activeElement === sqe ? { a: sqe.selectionStart, b: sqe.selectionEnd } : null;
     const ezf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ezf]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
-    const ae = document.activeElement, ansF = ae && ae.dataset && ae.dataset.ansfor ? { card: ae.dataset.ansfor, a: ae.selectionStart } : null;
+    const ae = document.activeElement, ansF = ae && ae.dataset && ae.dataset.ansfor ? { card: ae.dataset.ansfor, a: ae.selectionStart, pop: !!(ae.closest && ae.closest('.tabpop')) } : null; // pop:同一張卡在「等你決定」清單和那一疊各一份(afb95 #986 N1)
     const seat = S.mode !== 'shared' && S.mode !== 'cat' ? seatById(S.mode) : null;
     if (S.mode === 'node' && !S.nt) S.mode = 'shared';
     if (S.mode === 'cat' && !S.cat) S.mode = 'shared';
@@ -12778,7 +12779,7 @@
     if (ghf) { const gi = document.querySelector('[data-ghnum]'); if (gi) { focusStay(gi); try { gi.setSelectionRange(ghf.a, ghf.b); } catch (e) { /* 數字框不給設 */ } } }
     if (focus) { const i = document.getElementById('inp'); if (i) { focusStay(i); i.setSelectionRange(focus.a, focus.b); } }
     if (sqF) { const i = document.getElementById('sq'); if (i) { focusStay(i); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
-    if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card); if (i) { focusStay(i); i.setSelectionRange(ansF.a, ansF.a); } }
+    if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card && !!x.closest('.tabpop') === ansF.pop); if (i) { focusStay(i); i.setSelectionRange(ansF.a, ansF.a); } }
     }
   }
 
@@ -13816,7 +13817,7 @@
   imeWire(document, render);
   selWire(document, render);
   // r9-1 分頁浮出的清單:Esc 關(掛 document:點過對話區後焦點在 body,掛 #app 收不到),焦點回到那顆分頁鈕
-  document.addEventListener('keydown', (e) => { if (!S.tabPop || e.key !== 'Escape' || (typeof imeBusy === 'function' && imeBusy(e))) return; const k = S.tabPop; S.tabPop = null; e.preventDefault(); render(); const t = document.querySelector('[data-tabpop="' + k + '"]'); if (t) t.focus(); }, true); // capture:#app 裡別的 Esc 處理(收藏、紀錄…)停止傳遞時也收得到
+  document.addEventListener('keydown', (e) => { if (!S.tabPop || e.key !== 'Escape' || (typeof imeBusy === 'function' && imeBusy(e))) return; const k = S.tabPop; S.tabPop = null; e.preventDefault(); e.stopPropagation(); render(); const back = () => { const t = document.querySelector('[data-tabpop="' + k + '"]'); if (t && document.activeElement !== t) t.focus(); }; back(); setTimeout(back, 0); }, true); // 焦點在清單裡的輸入框時,重畫把它拿掉 ⇒ 畫完再放回分頁鈕 // capture:#app 裡別的 Esc 處理(收藏、紀錄…)停止傳遞時也收得到
   el.addEventListener('keydown', (e) => {
     if (e.target.dataset && e.target.dataset.sogrip && /^(ArrowUp|ArrowDown)$/.test(e.key) && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const A = soOwner(e.target), id = e.target.dataset.sogrip; if (A && A.so) { const i = soList(A, A.so.k).map((a) => a.id).indexOf(id); if (soPut(A, id, i + (e.key === 'ArrowDown' ? 1 : -1))) { render(); soGripFocus(A, id); } } return; }
     if (S.dd && e.key === 'Escape') { const k = S.dd; S.dd = null; e.preventDefault(); e.stopPropagation(); render(); return ddFocus(k, false); }
