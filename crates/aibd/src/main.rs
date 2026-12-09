@@ -40,6 +40,11 @@ fn main() -> ExitCode {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // 5b560 12-09 (the owner's r7 test: ticked in System Settings, 📸 still 403): aibd re-runs
+    // itself to read the Screen Recording permission in a fresh process; it only reads
+    if args.as_slice() == [aib_sys::capture::PREFLIGHT_ARG] {
+        return ExitCode::from(aib_sys::capture::preflight_exit_code());
+    }
     // Windows setup (PLAN-win-customer-today-c2f0b-1126): the same program renamed
     // AIB-Setup.exe and double-clicked installs itself instead of starting the server
     if args.is_empty() && std::env::current_exe().is_ok_and(|e| aibd::winsetup::is_setup_exe(&e)) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# PO1–PO8 (001c4 12-09; 5b560: the owner 「按一下就自動跳出 Mac 設定」): 「打開螢幕錄製設定」 asks the system
+# PO1–PO18 (001c4 12-09; 5b560: the owner 「按一下就自動跳出 Mac 設定」): 「打開螢幕錄製設定」 asks the system
 # (CGRequestScreenCaptureAccess) and opens the Screen Recording pane only when a person presses it on the
 # built-in page in this pairing: never when a picture is taken, never on its own, never for a seat token or
 # a carried pairing; listed on macOS only. Each, broken, turns its test red on its own reason.
@@ -15,6 +15,12 @@ sc() { python3 -I scripts/knife.py crates/aibd/src/screen_capture.rs "$1" "$2" \
 si() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" \
   --expect-fail the_settings_button_is_the_built_in_pages_only_and_macos_only \
   -- cargo test -p aibd --locked --test screen_capture the_settings_button_is_the_built_in_pages_only_and_macos_only; }
+sysd() { python3 -I scripts/knife.py crates/aib-sys/src/capture.rs "$1" "$2" \
+  --expect-fail "$3" \
+  -- cargo test -p aibd --locked --lib "screen_capture::tests::$3"; }
+mn() { python3 -I scripts/knife.py crates/aibd/src/main.rs "$1" "$2" \
+  --expect-fail the_hidden_preflight_argument_only_answers_in_its_exit_code \
+  -- cargo test -p aibd --locked --test screen_capture the_hidden_preflight_argument_only_answers_in_its_exit_code; }
 pg() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
@@ -34,3 +40,25 @@ pg "if (k === 'permopen') return ctPermOpen();" "if (k === 'permopen') return ct
 pg "    CT.perm = false; CT.note = '在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)…'; render();" "    CT.perm = false; CT.note = '在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)…'; render(); act('screen_permission_open', {}).catch(() => {});"
 # PO8 no button when the permission is missing (reason: perm_word)
 pg "      CT.perm = code === 'screen_permission_needed' && ctHas('screen_permission_open');" "      CT.perm = code === 'screen_permission_needed' && false && ctHas('screen_permission_open');"
+# PO9 an opener that ended badly is told as opened (reason: failed_said_opened; 18992 REVIEW r7 N2)
+sc '            Ok(Some(st)) if st.success() => return Ok(false),' '            Ok(Some(st)) if st.success() || true => return Ok(false),' a_stuck_opener_is_killed_at_its_limit_and_the_press_ends
+# PO10–PO17 (5b560 12-09, the owner's r7 test: ticked AIB, 📸 still 403; aibd's own read keeps its start-time answer):
+# the permission is read in a fresh aibd each press; aibd's own read only when that cannot answer
+# PO10 a fresh "not allowed" let through (reason: fresh_no_let_through)
+sc '        Fresh::No => false,' '        Fresh::No => true,' a_fresh_read_decides_and_its_own_read_only_when_it_cannot
+# PO11 aibd's own (old) read used over the fresh "allowed" (reason: own_read_used_over_the_fresh_one)
+sc '        Fresh::Yes => true,' '        Fresh::Yes => own(),' a_fresh_read_decides_and_its_own_read_only_when_it_cannot
+# PO12 any other exit code taken as "not allowed" (reason: other_code_taken_as_an_answer)
+sc '                } else if code == Some(i32::from(aib_sys::capture::PREFLIGHT_NO)) {' '                } else if code != Some(i32::from(aib_sys::capture::PREFLIGHT_YES)) {' the_fresh_reads_exit_code_is_read_and_a_stuck_one_is_killed
+# PO13 a read that never ends taken as "allowed" at its limit (reason: stuck_read_taken_as_an_answer)
+sc '            return Fresh::Unknown;' '            return Fresh::Yes;' the_fresh_reads_exit_code_is_read_and_a_stuck_one_is_killed
+# PO14 📸 back on aibd's own read (reason: shot_reads_its_own_permission)
+sc '            && allowed_now(fresh_here(), aib_sys::capture::allowed);' '            && allowed_now(Fresh::Unknown, aib_sys::capture::allowed);' both_presses_read_the_permission_in_a_fresh_aibd
+# PO15 the settings press never sees a tick made since aibd started (reason: open_reads_its_own_permission)
+sc '            if fresh_here() == Fresh::Yes {' '            if false && fresh_here() == Fresh::Yes {' both_presses_read_the_permission_in_a_fresh_aibd
+# PO16 the fresh aibd started with another argument (reason: yes_not_read)
+sysd '        .arg(PREFLIGHT_ARG)' '        .arg(PREFLIGHT_ARG).arg("--")' the_fresh_reads_exit_code_is_read_and_a_stuck_one_is_killed
+# PO17 the hidden argument answers another code (reason: preflight_code)
+mn '        return ExitCode::from(aib_sys::capture::preflight_exit_code());' '        return ExitCode::from(aib_sys::capture::preflight_exit_code() + 1);'
+# PO18 pressed the settings button and still refused: no 「結束 AIB 再打開」 (reason: restart_word)
+pg "      CT.permAsked = !(r && r.allowed === true);" "      CT.permAsked = false && !(r && r.allowed === true);"

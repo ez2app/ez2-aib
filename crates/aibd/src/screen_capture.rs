@@ -9,7 +9,10 @@
 //! - 200 `{result: "capture_cancelled", after: "esc" | "limit"}`: Esc (no file) or no pick in
 //!   [`LIMIT`] (the program is killed). Not an error.
 //! - 403 `screen_permission_needed`: macOS Screen Recording is not allowed for aibd; the person
-//!   allows it in System Settings (aibd never asks the system window itself).
+//!   allows it in System Settings (aibd never asks the system window itself). Read each press in a
+//!   fresh aibd ([`fresh_here`], 5b560 12-09: the owner ticked AIB and 📸 still said 403, since
+//!   aibd's own read keeps the answer it had when it started); only when that cannot answer in
+//!   [`PREFLIGHT_LIMIT`] is aibd's own read used.
 //! - 501 `not_supported`: not macOS. The version's act list leaves `screen_capture` out there
 //!   ([`listed_here`]), so the page keeps getDisplayMedia.
 //! - 409 `capture_busy`: one crosshair at a time. 429 `capture_rate`: at most [`PER_MINUTE`]
@@ -141,6 +144,91 @@ impl Default for Gate {
 }
 
 static GATE: Gate = Gate::new();
+
+/// How long the pane's `/usr/bin/open` may take before it is killed (18992 REVIEW r7 N2).
+pub const OPEN_LIMIT: Duration = Duration::from_secs(10);
+
+/// What the press started: already allowed (`Ok(true)`), or the pane's `/usr/bin/open`
+/// re-checked on [`crate::timers::SCREEN_SETTINGS_OPEN_WAIT`] until it exits, killed at
+/// `limit` (dropping it kills and reaps). `Ok(false)`: the pane was opened.
+pub(crate) fn wait_open(o: aib_sys::capture::Opening, limit: Duration) -> Result<bool, ()> {
+    let mut c = match o {
+        aib_sys::capture::Opening::Allowed => return Ok(true),
+        aib_sys::capture::Opening::Started(c) => c,
+    };
+    let op = crate::timers::SCREEN_SETTINGS_OPEN_WAIT.begin(Some(Instant::now() + limit));
+    loop {
+        match c.child().try_wait() {
+            Ok(Some(st)) if st.success() => return Ok(false),
+            Ok(Some(_)) | Err(_) => return Err(()),
+            Ok(None) => {}
+        }
+        if !op.tick() {
+            return Err(());
+        }
+    }
+}
+/// How long the fresh aibd that reads the permission may take before it is killed.
+pub const PREFLIGHT_LIMIT: Duration = Duration::from_secs(5);
+
+/// The permission as a fresh aibd read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fresh {
+    Yes,
+    No,
+    /// It did not start, ended another way, or was killed at its limit.
+    Unknown,
+}
+
+/// The fresh aibd ([`aib_sys::capture::start_preflight`]) re-checked on
+/// [`crate::timers::SCREEN_PREFLIGHT_WAIT`] until it exits, killed at `limit`.
+pub fn wait_preflight(
+    c: Result<aib_sys::capture::OpenChild, aib_sys::capture::CaptureError>,
+    limit: Duration,
+) -> Fresh {
+    let Ok(mut c) = c else {
+        return Fresh::Unknown;
+    };
+    let op = crate::timers::SCREEN_PREFLIGHT_WAIT.begin(Some(Instant::now() + limit));
+    loop {
+        match c.child().try_wait() {
+            Ok(Some(st)) => {
+                let code = st.code();
+                return if code == Some(i32::from(aib_sys::capture::PREFLIGHT_YES)) {
+                    Fresh::Yes
+                } else if code == Some(i32::from(aib_sys::capture::PREFLIGHT_NO)) {
+                    Fresh::No
+                } else {
+                    Fresh::Unknown
+                };
+            }
+            Err(_) => return Fresh::Unknown,
+            Ok(None) => {}
+        }
+        if !op.tick() {
+            return Fresh::Unknown;
+        }
+    }
+}
+
+/// Allowed now: the fresh aibd's answer; aibd's own read (`own`, as it was when aibd started)
+/// only when the fresh one could not answer.
+pub fn allowed_now(fresh: Fresh, own: impl FnOnce() -> bool) -> bool {
+    match fresh {
+        Fresh::Yes => true,
+        Fresh::No => false,
+        Fresh::Unknown => own(),
+    }
+}
+
+/// The permission read by a fresh aibd (this program, [`aib_sys::capture::PREFLIGHT_ARG`]).
+pub fn fresh_here() -> Fresh {
+    match std::env::current_exe() {
+        Ok(exe) => wait_preflight(aib_sys::capture::start_preflight(&exe), PREFLIGHT_LIMIT),
+        Err(_) => Fresh::Unknown,
+    }
+}
+
 /// Its own gate for [`PERMISSION_OPEN`]: one at a time, at most [`PER_MINUTE`] a minute.
 static OPEN_GATE: Gate = Gate::new();
 
@@ -179,7 +267,13 @@ pub async fn permission_open_act(_st: AppState, body: Value) -> Response {
             if test {
                 return Ok(false);
             }
-            aib_sys::capture::ask_and_open_settings().map_err(|_| ())
+            // already ticked (aibd's own request would still say no until it restarts)
+            if fresh_here() == Fresh::Yes {
+                return Ok(true);
+            }
+            aib_sys::capture::ask_and_open_settings()
+                .map_err(|_| ())
+                .and_then(|o| wait_open(o, OPEN_LIMIT))
         })
     })
     .await
@@ -325,8 +419,9 @@ pub async fn act(st: AppState, body: Value) -> Response {
     let tmp = crate::folders::folder(&data, TMP_DIR);
     let here = listed_here();
     let got = tokio::task::spawn_blocking(move || {
-        let allowed =
-            here && !denied_by_test(|k| std::env::var(k).ok()) && aib_sys::capture::allowed();
+        let allowed = here
+            && !denied_by_test(|k| std::env::var(k).ok())
+            && allowed_now(fresh_here(), aib_sys::capture::allowed);
         press(&GATE, here, allowed, &media, || shoot(&tmp))
     })
     .await
@@ -363,7 +458,7 @@ pub async fn act(st: AppState, body: Value) -> Response {
         Err("screen_permission_needed") => refuse(
             StatusCode::FORBIDDEN,
             "screen_permission_needed",
-            "allow AIB in System Settings → Privacy & Security → Screen Recording, then press again",
+            "allow AIB in System Settings → Privacy & Security → Screen Recording, then press again; if AIB is already ticked there, quit AIB and open it again",
         ),
         Err("capture_busy") => refuse(
             StatusCode::CONFLICT,
@@ -575,7 +670,11 @@ mod tests {
             Ok(true)
         });
         assert_eq!(r, Ok(true), "reason: already_allowed_lost");
-        assert_eq!(open_settings(&g, true, || Err(())), Err("open_failed"));
+        assert_eq!(
+            open_settings(&g, true, || Err(())),
+            Err("open_failed"),
+            "reason: open_failed_hidden"
+        );
         assert_eq!(asked, 2);
         for _ in 0..3 {
             let _ = open_settings(&g, true, || Ok(false));
@@ -601,6 +700,167 @@ mod tests {
 
     /// The system is asked only by the 「打開螢幕錄製設定」 act: one call in aibd, inside
     /// `permission_open_act` (never on a picture, never on its own).
+    /// 18992 REVIEW r7 N2: an opener that never ends is killed at the limit and reaped, so the
+    /// press's gate is not held; one that ends says opened or failed.
+    #[cfg(unix)]
+    #[test]
+    fn a_stuck_opener_is_killed_at_its_limit_and_the_press_ends() {
+        use aib_sys::capture::{OpenChild, Opening};
+        use std::process::Command;
+        let started = |p: &str, a: &[&str]| {
+            Opening::Started(OpenChild::new(Command::new(p).args(a).spawn().unwrap()))
+        };
+        assert_eq!(
+            wait_open(Opening::Allowed, OPEN_LIMIT),
+            Ok(true),
+            "reason: allowed_lost"
+        );
+        assert_eq!(
+            wait_open(started("/usr/bin/true", &[]), OPEN_LIMIT),
+            Ok(false),
+            "reason: opened_not_said"
+        );
+        assert_eq!(
+            wait_open(started("/usr/bin/false", &[]), OPEN_LIMIT),
+            Err(()),
+            "reason: failed_said_opened"
+        );
+        let child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let pid = child.id().to_string();
+        let t0 = Instant::now();
+        assert_eq!(
+            wait_open(
+                Opening::Started(OpenChild::new(child)),
+                Duration::from_millis(300)
+            ),
+            Err(()),
+            "reason: stuck_opener_waited"
+        );
+        assert!(
+            t0.elapsed() < Duration::from_secs(5),
+            "reason: limit_not_kept"
+        );
+        // killed and reaped: the pid names no process any more
+        let alive = Command::new("/bin/kill")
+            .args(["-0", &pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(!alive, "reason: stuck_opener_left_running");
+    }
+
+    /// 5b560 12-09 (the owner's r7 test: ticked AIB, 📸 still 403): the fresh aibd decides;
+    /// aibd's own read only when the fresh one cannot answer.
+    #[test]
+    fn a_fresh_read_decides_and_its_own_read_only_when_it_cannot() {
+        let own_unused = || -> bool { panic!("reason: own_read_used_over_the_fresh_one") };
+        assert!(
+            allowed_now(Fresh::Yes, own_unused),
+            "reason: fresh_yes_refused"
+        );
+        assert!(
+            !allowed_now(Fresh::No, || true),
+            "reason: fresh_no_let_through"
+        );
+        assert!(allowed_now(Fresh::Unknown, || true), "reason: own_yes_lost");
+        assert!(
+            !allowed_now(Fresh::Unknown, || false),
+            "reason: own_no_let_through"
+        );
+    }
+
+    /// The fresh aibd's exit code: 0 allowed, 3 not, anything else (or killed at its limit,
+    /// or not started) unknown; it is started with the one hidden argument and nothing else.
+    #[cfg(unix)]
+    #[test]
+    fn the_fresh_reads_exit_code_is_read_and_a_stuck_one_is_killed() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let dir = std::env::temp_dir().join(format!(
+            "aibd-preflight-{}-{}",
+            std::process::id(),
+            aib_sys::capture::fresh_name()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = |name: &str, body: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).unwrap();
+            p
+        };
+        let read = |p: &Path| wait_preflight(aib_sys::capture::start_preflight(p), PREFLIGHT_LIMIT);
+        // the argument and an empty environment, or it says something else
+        let yes = script(
+            "yes",
+            "[ \"$*\" = screen-preflight ] && [ -z \"$HOME\" ] && exit 0; exit 9",
+        );
+        assert_eq!(read(&yes), Fresh::Yes, "reason: yes_not_read");
+        let no = script("no", "[ \"$*\" = screen-preflight ] && exit 3; exit 9");
+        assert_eq!(read(&no), Fresh::No, "reason: no_not_read");
+        let other = script("other", "exit 1");
+        assert_eq!(
+            read(&other),
+            Fresh::Unknown,
+            "reason: other_code_taken_as_an_answer"
+        );
+        assert_eq!(
+            read(&dir.join("missing")),
+            Fresh::Unknown,
+            "reason: not_started_taken_as_an_answer"
+        );
+        let child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let pid = child.id().to_string();
+        let t0 = Instant::now();
+        assert_eq!(
+            wait_preflight(
+                Ok(aib_sys::capture::OpenChild::new(child)),
+                Duration::from_millis(300)
+            ),
+            Fresh::Unknown,
+            "reason: stuck_read_taken_as_an_answer"
+        );
+        assert!(
+            t0.elapsed() < Duration::from_secs(5),
+            "reason: limit_not_kept"
+        );
+        let alive = Command::new("/bin/kill")
+            .args(["-0", &pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(!alive, "reason: stuck_read_left_running");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Both presses read the permission in a fresh aibd (aibd's own read is older than the
+    /// person's tick).
+    #[test]
+    fn both_presses_read_the_permission_in_a_fresh_aibd() {
+        let me = include_str!("screen_capture.rs");
+        let body = |name: &str| {
+            let at = me.find(name).unwrap();
+            let rest = &me[at + 1..];
+            let end = ["\npub ", "\n#[cfg(test)]"]
+                .iter()
+                .filter_map(|m| rest.find(m))
+                .min()
+                .unwrap();
+            &me[at..at + 1 + end]
+        };
+        let shot = body("pub async fn act(");
+        assert!(
+            shot.contains("allowed_now(fresh_here(), aib_sys::capture::allowed)"),
+            "reason: shot_reads_its_own_permission"
+        );
+        let open = body("pub async fn permission_open_act(");
+        assert!(
+            open.contains("if fresh_here() == Fresh::Yes {"),
+            "reason: open_reads_its_own_permission"
+        );
+    }
+
     #[test]
     fn only_the_settings_press_asks_the_system() {
         let name = ["ask_and_open", "_settings("].concat();

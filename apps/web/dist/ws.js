@@ -6499,7 +6499,8 @@
       const code = e && (e.code || e.reason);
       // 5b560 12-09(主人:按一下就自動跳出 Mac 設定):aibd 有 screen_permission_open ⇒ 一顆「打開螢幕錄製設定」,人按了才叫
       CT.perm = code === 'screen_permission_needed' && ctHas('screen_permission_open');
-      CT.note = CT.perm ? 'Mac 還沒允許 AIB「螢幕錄製」' : code === 'screen_permission_needed' ? 'Mac 要先在「系統設定 → 隱私權與安全性 → 螢幕錄製」允許 AIB(你自己按),再按一次 📸' : code === 'capture_rate' ? '截太快了:一分鐘最多 6 張' : code === 'capture_busy' ? '上一張還在選:先在螢幕上拖框或按 Esc' : (code === 'screen_capture_unsupported' || code === 'not_supported') ? '這台的 AIB 不能截圖' : '截圖失敗:' + errText(e);
+      // 5b560 12-09(主人 r7 實測:打勾後 📸 仍 403):按過設定鈕、還是不准 ⇒ 說要結束 AIB 再打開
+      CT.note = CT.perm ? (CT.permAsked ? 'Mac 還是說 AIB 沒有「螢幕錄製」:如果「系統設定 → 螢幕錄製」裡 AIB 已經打勾,請結束 AIB 再打開,再按 📸' : 'Mac 還沒允許 AIB「螢幕錄製」') : code === 'screen_permission_needed' ? 'Mac 要先在「系統設定 → 隱私權與安全性 → 螢幕錄製」允許 AIB(你自己按),再按一次 📸' : code === 'capture_rate' ? '截太快了:一分鐘最多 6 張' : code === 'capture_busy' ? '上一張還在選:先在螢幕上拖框或按 Esc' : (code === 'screen_capture_unsupported' || code === 'not_supported') ? '這台的 AIB 不能截圖' : '截圖失敗:' + errText(e);
       render();
     }
   }
@@ -6508,6 +6509,7 @@
     CT.perm = false; CT.note = '正在打開「螢幕錄製」設定…'; render();
     try {
       const r = await act('screen_permission_open', {});
+      CT.permAsked = !(r && r.allowed === true);
       CT.note = r && r.allowed === true ? 'AIB 已經可以錄製螢幕:再按一次 📸' : '已打開「螢幕錄製」設定:把 AIB 打勾,再按一次 📸(AIB 換版後可能要再允許一次)';
     } catch (e) {
       const code = e && (e.code || e.reason);
