@@ -2599,7 +2599,8 @@
   // 5b560 r8 ③(Andy 12-09「過期:117h」):每張卡一顆「⟳ 同步上限」叫 aibd 的 account_usage_refresh(18992 VERIFY-ai-login-r8-facts),卡上寫取回時間;
   // 取回超過 30 分就標橘、寫「按同步」(MOCK-acct-hover ③)。沒有這個 act 的 aibd:不畫鈕,只寫取回時間和標橘。取不到 / 限流:寫原因,舊數字照舊標舊,不冒充新值
   const ACU_OLD = 30 * 60;
-  const acuAt = (r) => { const t = Date.parse(String((r && (r.fetched_at || r.observed_at)) || '')); return Number.isFinite(t) ? t : 0; };
+  // 新舊 / 標橘看數字是什麼時候量到的(observed_at);aibd 存下的時間(fetched_at)只在沒有 observed_at 時退用(9ad07 REVIEW-usage-refresh-ed7e85188d M1 / 5b560:按同步時舊串流行的 fetched_at 會被蓋成現在,幾小時前的數字變「剛剛」、橘色被洗掉)
+  const acuAt = (r) => { const t = Date.parse(String((r && (r.observed_at || r.fetched_at)) || '')); return Number.isFinite(t) ? t : 0; };
   const acuCanSync = () => typeof hasAct === 'function' && hasAct('account_usage_refresh') === true;
   const ACU_NO_QUOTA = ['gemini', 'copilot', 'grok']; // 席串流不講額度的(18992 12-09):按同步一律 no_open_seat
   async function acuSync(k) {
@@ -2615,7 +2616,7 @@
         const got = r.rows.filter((x) => x && x.engine === eng).map((x) => Object.assign({}, stamp, x));
         S.acu = Object.assign({}, S.acu || {}, { rows: keep.concat(got) });
         if (!got.length) { y.msg = '取回了,但這家沒有用量數字'; y.bad = true; }
-      } else if (r && r.state === 'no_open_seat') { y.msg = ACU_NO_QUOTA.includes(k) ? '這家的席不回報額度,沒辦法同步;數字是 AI 登入時讀到的' : '這家現在沒開著的席,取不到新數字;數字還是舊的'; y.bad = true; } // 18992 ed7e85188d:只有 claude / codex 的席串流講額度
+      } else if (r && r.state === 'no_open_seat') { y.msg = ACU_NO_QUOTA.includes(k) ? '這家的席不回報額度,沒辦法同步;數字還是舊的' : '這家現在沒開著的席,取不到新數字;數字還是舊的'; y.bad = true; } // 18992 ed7e85188d:只有 claude / codex 的席串流講額度
       else { y.msg = '這次取不到' + (r && r.reason_code ? '(' + String(r.reason_code) + ')' : '') + ':數字還是舊的'; y.bad = true; }
     } catch (e) {
       const b = (e && e.body) || {}, ra = Number(b.retry_after);
@@ -2631,14 +2632,14 @@
     const at = mine.reduce((m, r) => Math.max(m, acuAt(r)), 0), age = at ? Math.max(0, nowS - Math.floor(at / 1000)) : null, old = age === null || age > ACU_OLD;
     const y = (S.acuSync && S.acuSync[k]) || {}, can = acuCanSync(), wait = !!(y.busy || (y.until && Date.now() < y.until));
     const d = at ? new Date(at) : null, hm = d ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '';
-    const when = at ? '取回 ' + hm + '(' + acuAgo(age) + ')' : '還沒取回過';
+    const when = at ? '量到 ' + hm + '(' + acuAgo(age) + ')' : '還沒量到過';
     const hint = old ? (can ? ' · 太舊了,按同步' : ' · 太舊了') : '';
     const btn = can ? `<button type="button" class="k acsy" data-acusync="${esc(k)}"${wait ? ' disabled' : ''}>${y.busy ? '同步中…' : '⟳ 同步上限'}</button>` : '';
     return `<div class="acsync"><span class="acft${old ? ' old' : ''}">${esc(when + hint)}</span>${btn}${y.msg ? `<span class="acsym${y.bad ? ' bad' : ''}" role="status">${esc(y.msg)}</span>` : ''}</div>`;
   }
   function acuAgo(sec) { return sec < 60 ? '剛剛' : sec < 3600 ? Math.floor(sec / 60) + 'm 前' : Math.floor(sec / 3600) + 'h 前'; }
   function acuLine(r, nowS) {
-    const ft = acuAt(r), obs = ft ? Math.floor(ft / 1000) : 0, age = obs ? Math.max(0, nowS - obs) : null; // 18992 r8:有 fetched_at(aibd 什麼時候取的)就用它,沒有才退回 observed_at
+    const ft = acuAt(r), obs = ft ? Math.floor(ft / 1000) : 0, age = obs ? Math.max(0, nowS - obs) : null; // 看 observed_at(量到的時間),沒有才退回 fetched_at
     const stale = age === null || age > 6 * 3600, pct = typeof r.used_pct === 'number' ? r.used_pct : null, old = age === null || age > ACU_OLD;
     const lab = (r.window === '5h' ? '5小時' : '每1週') + (ACU_TIER[r.tier] === undefined ? ' ' + r.tier : ACU_TIER[r.tier] ? ' ' + ACU_TIER[r.tier] : '');
     const n = pct === null ? 0 : Math.min(10, Math.round(pct / 10));
