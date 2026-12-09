@@ -1561,12 +1561,14 @@ fn secret_res() -> Option<&'static [(regex::Regex, &'static str)]> {
         std::sync::OnceLock::new();
     R.get_or_init(|| {
         [
+            // a cookie header: every cookie in it goes (afb95 REVIEW-pr1006 L2)
+            (r"(?i)\b((?:set-)?cookie\s*:\s*).*$", "${1}…"),
             // `password=…`, `dbpass: …`, `define('DB_PASSWORD', '…')`, `Authorization: Bearer …`:
             // the name stays, the value goes, to the end of the line or the next `,` `;` `&`
             // (`password: two words` goes whole). A comma separates only after a quoted name
             // (`Invalid token, please retry` stays; 18992 L3 / N3)
             (
-                r#"(?i)\b([A-Za-z0-9_]*(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth(?:orization)?|cookie|salt)[A-Za-z0-9_]*(?:["']\s*,|["']?\s*(?:=>|[:=]))\s*)(?:(?:bearer|basic)\s+)?("[^"]*"|'[^']*'|[^\s,;&][^,;&]*)"#,
+                r#"(?i)\b([A-Za-z0-9_]*(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth(?:orization)?|cookie|salt|sess(?:ion)?id|sid|nonce)[A-Za-z0-9_]*(?:["']\s*,|["']?\s*(?:=>|[:=]))\s*)(?:(?:bearer|basic)\s+)?("[^"]*"|'[^']*'|[^\s,;&][^,;&]*)"#,
                 "${1}…",
             ),
             // a database connect in a PHP stack trace or warning: every argument goes
@@ -1608,10 +1610,22 @@ pub fn mask_secret(line: &str) -> String {
     let Some(res) = secret_res() else {
         return "…".into();
     };
-    if key_start(line).is_some() || line.contains("b3BlbnNzaC1rZXktdjE") {
+    // a visitor can write into a log: control, bidi and zero-width characters go before anything
+    // is matched (afb95 REVIEW-pr1006 L3; the page shows the rest as text only)
+    let line: String = line.chars().filter(|c| !unseen(*c)).collect();
+    if key_start(&line).is_some() || line.contains("b3BlbnNzaC1rZXktdjE") {
         return "…".into();
     }
-    let mut t = line.to_owned();
+    // a line that is all base64, 40 or more: a key or certificate body on its own (afb95 L1)
+    let bare = line.trim();
+    if bare.len() >= 40
+        && bare
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    {
+        return "…".into();
+    }
+    let mut t = line.clone();
     for (re, to) in res {
         t = re.replace_all(&t, *to).into_owned();
     }
@@ -1635,6 +1649,12 @@ pub fn mask_secret(line: &str) -> String {
     }
     flush(&mut run, &mut out);
     out
+}
+
+/// C0 (but tab), DEL, C1, bidi controls and zero-width characters.
+fn unseen(c: char) -> bool {
+    (c.is_control() && c != '\t')
+        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{061c}' | '\u{feff}')
 }
 
 /// Where a private key starts in a line, and the word its last line carries: a PEM / OpenSSH
@@ -2391,6 +2411,11 @@ mod tests {
             ("passphrase: my secret words", "passphrase: …"),
             ("password: two words; next", "password: …; next"),
             ("Invalid token, please retry", "Invalid token, please retry"),
+            ("Cookie: PHPSESSID=abc123; wp_lang=en", "Cookie: …"),
+            ("sid=8f7e6d nonce=a1b2c3", "sid=…"),
+            ("PHPSESSID=abc123", "PHPSESSID=…"),
+            ("ok \u{1b}[31mred\u{202e}txt\u{200b}", "ok [31mredtxt"),
+            ("MIIEpAIBAAKCAQEA1/2+abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN", "…"),
             (
                 "#0 /var/www/html/wp-includes/class-wpdb.php(1982): mysqli_real_connect(Object(mysqli), 'localhost', 'wpuser', 'hunter2', NULL, 0, 0)",
                 "#0 /var/www/html/wp-includes/class-wpdb.php(1982): mysqli_real_connect(…)",

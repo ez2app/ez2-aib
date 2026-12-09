@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LG1–LG5 (12-10): site_logs_read, the page's read-only error log. The gate refuses before any host is asked
+# LG1–LG7 (12-10): site_logs_read, the page's read-only error log. The gate refuses before any host is asked
 # when this AIB holds no owner / admin card or holds one beside a lesser card; a private key's lines go as one
 # "…"; database connect arguments are masked; the page gets at most 500 lines.
 # Each, broken, turns its site_seat test red on its own reason.
@@ -18,3 +18,7 @@ kl "        if let Some(end) = key_start(l) {" "        if let Some(end) = key_s
 kl "                \"\${1}…)\"," "                \"\${0}\"," site_seat::tests::page_logs_mask
 # LG5 more than 500 lines reach the page (red on page_logs_view_caps)
 kl "        if keep.len() >= PAGE_LOG_LINES as usize || bytes + r.len() > PAGE_LOG_BYTES {" "        if bytes + r.len() > PAGE_LOG_BYTES {" site_seat::tests::page_logs_view_caps
+# LG6 control, bidi and zero-width characters reach the page (red on page_logs_mask)
+kl "    let line: String = line.chars().filter(|c| !unseen(*c)).collect();" "    let line: String = line.to_owned();" site_seat::tests::page_logs_mask
+# LG7 a bare base64 line of a key body is shown in pieces (red on page_logs_mask)
+kl "    if bare.len() >= 40" "    if bare.len() >= 4000" site_seat::tests::page_logs_mask
