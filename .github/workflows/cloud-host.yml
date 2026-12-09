@@ -50,6 +50,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
+      stable: ${{ steps.v.outputs.stable }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,6 +76,9 @@ jobs:
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
           echo "version=$ver" >> "$GITHUB_OUTPUT"
+          # 2.0.0 (Andy 12-09, DECISION-v2-release): X.Y.Z is a release (not pre-release); never the repo's latest
+          # (that is aibd's). X.Y.Z-preview.N stays a pre-release.
+          case "$ver" in *-preview.*) echo "stable=false" >> "$GITHUB_OUTPUT" ;; *) echo "stable=true" >> "$GITHUB_OUTPUT" ;; esac
 
   linux-musl:
     needs: meta
@@ -268,6 +272,7 @@ jobs:
     permissions:
       contents: write          # create the draft release and upload files; nothing else
     env:
+      STABLE: ${{ needs.meta.outputs.stable }}
       VERSION: ${{ needs.meta.outputs.version }}
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -312,7 +317,8 @@ jobs:
           fi
           notes="docs/cloud-host/CLOUD-HOST-RELEASE-NOTES-${VERSION}.md"
           [ -f "$notes" ] || { echo "::error::$notes is missing"; exit 1; }
-          gh release create "$TAG" --draft --prerelease --latest=false --verify-tag \
+          if [ "$STABLE" = true ]; then kind=(); else kind=(--prerelease); fi
+          gh release create "$TAG" --draft "${kind[@]}" --latest=false --verify-tag \
             --title "aib-cloud-host $VERSION" --notes-file "$notes" dist/aib-cloud-host-* dist/ez2-login-gate-* dist/SHA256SUMS
           # the releases list is eventually consistent (aibd-release 11-09 run 42573353508):retry only while empty
           ids=""
@@ -393,21 +399,24 @@ jobs:
     permissions:
       contents: write          # flip the draft to public; nothing else
     env:
+      STABLE: ${{ needs.meta.outputs.stable }}
       TAG: ${{ github.ref_name }}
       RID: ${{ needs.draft.outputs.release_id }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: publish the verified draft as a pre-release (not latest)
+      - name: publish the verified draft (X.Y.Z a release, X.Y.Z-preview.N a pre-release; never latest)
         run: |
           [ -n "$RID" ] || { echo "::error::draft job gave no release id"; exit 1; }
-          gh api -X PATCH "repos/$GH_REPO/releases/$RID" -F draft=false -F prerelease=true -f make_latest=false \
+          if [ "$STABLE" = true ]; then pre=false; else pre=true; fi
+          gh api -X PATCH "repos/$GH_REPO/releases/$RID" -F draft=false -F prerelease=$pre -f make_latest=false \
             --jq '"patched id=\(.id) tag=\(.tag_name)"'
       - name: read it back through the API
         run: |
           got=$(gh api "repos/$GH_REPO/releases/$RID" --jq '"draft=\(.draft) prerelease=\(.prerelease) tag=\(.tag_name)"')
           echo "$got"
-          [ "$got" = "draft=false prerelease=true tag=$TAG" ] || { echo "::error::release $RID reads back as '$got'"; exit 1; }
+          if [ "$STABLE" = true ]; then pre=false; else pre=true; fi
+          [ "$got" = "draft=false prerelease=$pre tag=$TAG" ] || { echo "::error::release $RID reads back as '$got', want prerelease=$pre"; exit 1; }
           if out=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>&1); then latest=$out
           else case "$out" in *"HTTP 404"*) latest="" ;; *) echo "::error::could not read the latest release: $out"; exit 1 ;; esac; fi
           echo "latest release: ${latest:-<none>}"

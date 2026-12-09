@@ -1646,6 +1646,9 @@ fn install_steps(
         })?;
         out.say(format!("COPIED {target_s}"));
     }
+    if h.os == "macos" {
+        out.say(place_capture(&h.exe, &dir));
+    }
 
     env.entry("PATH".into())
         .or_insert_with(|| format!("{}:{PATH_TAIL}", dir.display()));
@@ -1718,6 +1721,92 @@ fn install_steps(
     }
     let res = register(&pl.plist, &data, svc, &mut out);
     Ok(keep_lines(out, res))
+}
+
+/// macOS (2.0.0, DECISION-v2-release §3): aib-capture, the only program that holds Screen
+/// Recording, goes beside the installed aibd (aibd looks for it only there, never on PATH). It is
+/// taken from beside the running aibd (the release ships both files, built for each other), copied
+/// as a plain file, checked to hash like its source, mode 555. Never fails the install: without it
+/// 📸 / 🎥 answer capture_unavailable, and an aib-capture already beside aibd is taken away, as it
+/// was built for another aibd (afb95 CHECKLIST-aibcapture-release-wf §4). One line for the output.
+fn place_capture(exe: &Path, dir: &Path) -> String {
+    use aib_sys::capture::CAPTURE_EXE;
+    let to = dir.join(CAPTURE_EXE);
+    let to_s = to.display().to_string();
+    let from = match exe.parent() {
+        Some(p) => p.join(CAPTURE_EXE),
+        None => return format!("WARN-CAPTURE no folder of {}", exe.display()),
+    };
+    if std::fs::canonicalize(&from)
+        .ok()
+        .is_some_and(|f| Some(f) == std::fs::canonicalize(&to).ok())
+    {
+        return format!("CAPTURE-IN-PLACE {to_s}");
+    }
+    let stale = |why: String| -> String {
+        match std::fs::symlink_metadata(&to) {
+            Err(_) => format!("WARN-CAPTURE {why}: screenshots stay unavailable"),
+            Ok(_) => match std::fs::remove_file(&to) {
+                Ok(()) => format!("WARN-CAPTURE {why}: screenshots stay unavailable; REMOVED-OLD {to_s}"),
+                Err(e) => format!("WARN-CAPTURE {why}; the old {to_s} could not be removed ({e}): remove it by hand"),
+            },
+        }
+    };
+    match std::fs::symlink_metadata(&from) {
+        Ok(m) if m.file_type().is_file() => {}
+        Ok(_) => return stale(format!("{} is not a plain file", from.display())),
+        Err(_) => return stale(format!("no {CAPTURE_EXE} beside this aibd")),
+    }
+    if let Err(why) = dir_private(dir) {
+        return stale(why);
+    }
+    let want = match sha256_file(&from) {
+        Ok(s) => s,
+        Err(e) => return stale(format!("{}: {e}", from.display())),
+    };
+    let tmp = dir.join(format!(".{CAPTURE_EXE}.tmp-{}", std::process::id()));
+    let placed = (|| -> Result<(), String> {
+        std::fs::copy(&from, &tmp).map_err(|e| format!("copy to {}: {e}", tmp.display()))?;
+        crate::platform::sync_file(&tmp).map_err(|e| format!("flush {}: {e}", tmp.display()))?;
+        if sha256_file(&tmp).map_err(|e| e.to_string())? != want {
+            return Err(format!("the copy does not hash like {}", from.display()));
+        }
+        read_only_executable(&tmp).map_err(|e| e.to_string())?;
+        crate::platform::replace_file(&tmp, &to).map_err(|e| format!("rename into {to_s}: {e}"))
+    })();
+    match placed {
+        Ok(()) => format!("CAPTURE {to_s}"),
+        Err(why) => {
+            let _ = std::fs::remove_file(&tmp);
+            stale(why)
+        }
+    }
+}
+
+/// The install folder may not be writable by the group or others (else another user could swap
+/// aib-capture for a program the owner's Screen Recording tick would then cover).
+#[cfg(unix)]
+fn dir_private(dir: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let m = std::fs::metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    match m.permissions().mode() & 0o022 {
+        0 => Ok(()),
+        _ => Err(format!("{} is writable by others", dir.display())),
+    }
+}
+#[cfg(not(unix))]
+fn dir_private(_: &Path) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn read_only_executable(p: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o555))
+}
+#[cfg(not(unix))]
+fn read_only_executable(_: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 /// The installed program's file name.
@@ -2136,6 +2225,100 @@ mod tests {
         assert!(
             text.contains("<key>ExitTimeOut</key>\n\t<integer>20</integer>"),
             "{text}"
+        );
+    }
+
+    /// 2.0.0: aib-capture goes beside the installed aibd, a checked plain copy, mode 555; without
+    /// one beside the running aibd the install still passes, and an old one is taken away.
+    #[cfg(unix)]
+    #[test]
+    fn install_places_aib_capture_beside_aibd() {
+        use std::os::unix::fs::PermissionsExt;
+        let m = Mac::new();
+        let f = FakeLd::default();
+        let hl = FakeHealth::answering(&[]);
+        std::fs::write(m.p("src/aib-capture"), b"capture for this build").unwrap();
+        let o = m.run("install", &["--no-start"], &f.svc(&hl));
+        assert_eq!(o.code, RC_OK, "{o:?}");
+        let to = m.p("bin/aib-capture");
+        assert!(
+            o.stdout.contains(&format!("CAPTURE {}", to.display())),
+            "reason: capture_not_placed {}",
+            o.stdout
+        );
+        assert_eq!(
+            std::fs::read(&to).unwrap(),
+            b"capture for this build",
+            "reason: capture_not_copied"
+        );
+        let mode = std::fs::symlink_metadata(&to).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o555, "reason: capture_mode {mode:o}");
+        let left: Vec<_> = std::fs::read_dir(m.p("bin"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".tmp-"))
+            .collect();
+        assert!(left.is_empty(), "reason: capture_tmp_left {left:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn without_aib_capture_the_install_passes_and_an_old_one_goes() {
+        let m = Mac::new();
+        let f = FakeLd::default();
+        let hl = FakeHealth::answering(&[]);
+        std::fs::create_dir_all(m.p("bin")).unwrap();
+        std::fs::write(m.p("bin/aib-capture"), b"built for another aibd").unwrap();
+        let o = m.run("install", &["--no-start"], &f.svc(&hl));
+        assert_eq!(
+            o.code, RC_OK,
+            "reason: install_failed_without_capture {o:?}"
+        );
+        assert!(
+            o.stdout
+                .contains("WARN-CAPTURE no aib-capture beside this aibd"),
+            "reason: no_warning {}",
+            o.stdout
+        );
+        assert!(
+            !m.p("bin/aib-capture").exists(),
+            "reason: old_capture_left {}",
+            o.stdout
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_aib_capture_or_an_open_folder_is_not_placed() {
+        use std::os::unix::fs::PermissionsExt;
+        let m = Mac::new();
+        let f = FakeLd::default();
+        let hl = FakeHealth::answering(&[]);
+        std::fs::write(m.p("elsewhere"), b"some program").unwrap();
+        std::os::unix::fs::symlink(m.p("elsewhere"), m.p("src/aib-capture")).unwrap();
+        let o = m.run("install", &["--no-start"], &f.svc(&hl));
+        assert_eq!(o.code, RC_OK, "{o:?}");
+        assert!(
+            o.stdout.contains("is not a plain file"),
+            "reason: link_taken {}",
+            o.stdout
+        );
+        assert!(!m.p("bin/aib-capture").exists(), "reason: link_taken");
+
+        let m = Mac::new();
+        std::fs::write(m.p("src/aib-capture"), b"capture").unwrap();
+        std::fs::create_dir_all(m.p("bin")).unwrap();
+        std::fs::set_permissions(m.p("bin"), std::fs::Permissions::from_mode(0o775)).unwrap();
+        let o = m.run("install", &["--no-start"], &f.svc(&hl));
+        assert_eq!(o.code, RC_OK, "{o:?}");
+        assert!(
+            o.stdout.contains("is writable by others"),
+            "reason: open_folder_taken {}",
+            o.stdout
+        );
+        assert!(
+            !m.p("bin/aib-capture").exists(),
+            "reason: open_folder_taken"
         );
     }
 

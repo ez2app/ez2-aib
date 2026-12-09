@@ -22,18 +22,26 @@ you; the steps below check the file against `SHA256SUMS` before you run it.
 ```sh
 V=0.2.0-preview.18
 F=aibd-$V-aarch64-apple-darwin
+C=aib-capture-$V-aarch64-apple-darwin
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
 cd ~/Downloads \
-  && curl -fLO "$B/$F" && curl -fLO "$B/SHA256SUMS" \
+  && curl -fLO "$B/$F" && curl -fLO "$B/$C" && curl -fLO "$B/SHA256SUMS" \
   && grep " $F\$" SHA256SUMS | shasum -a 256 -c - \
-  && chmod +x "$F" && mkdir -p ~/.local/bin && mv "$F" ~/.local/bin/aibd \
+  && grep " $C\$" SHA256SUMS | shasum -a 256 -c - \
+  && chmod +x "$F" && chmod 555 "$C" && mkdir -p ~/.local/bin \
+  && mv "$C" ~/.local/bin/aib-capture && mv "$F" ~/.local/bin/aibd \
   && ~/.local/bin/aibd --version && ~/.local/bin/aibd selfcheck
 ```
 Paste it as one block. If a download fails or the checksum does not match, it stops there: nothing is installed
-and nothing is run. To type plain `aibd`, add `~/.local/bin` to your PATH; the full path `~/.local/bin/aibd` works too.
+and nothing is run.
+
+`aib-capture` is the small program that takes screenshots (📸 / 🎥) for aibd. It is built for this exact aibd and
+must sit next to it, in the same folder; it is the only one you allow under System Settings → Privacy & Security →
+Screen Recording, and you tick it yourself (AIB never does). After each update macOS sees a new aib-capture, so you
+tick it again. Without it aibd works, but screenshots are unavailable. To type plain `aibd`, add `~/.local/bin` to your PATH; the full path `~/.local/bin/aibd` works too.
 
 Downloaded with a browser instead of `curl`? macOS marks the file; after the checksum says OK, remove the mark
-with `xattr -d com.apple.quarantine ~/.local/bin/aibd`.
+with `xattr -d com.apple.quarantine ~/.local/bin/aibd ~/.local/bin/aib-capture`.
 
 ## Windows (PowerShell)
 

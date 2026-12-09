@@ -33,8 +33,15 @@ CD=$(cdhash_of "$AIBD")
 [ "${#CD}" -eq 40 ] || { echo "aibd CDHash not read" >&2; exit 5; }
 
 # 2
-AIB_CAPTURE_PARENT_CDHASH="$CD" cargo build --release --locked -p aib-capture
-BUILT="${CARGO_TARGET_DIR:-target}/release/aib-capture"
+# AIB_CAPTURE_TARGET (optional, e.g. aarch64-apple-darwin): built for that target, as the release
+# workflow builds aibd; without it, for this Mac
+if [ -n "${AIB_CAPTURE_TARGET:-}" ]; then
+  AIB_CAPTURE_PARENT_CDHASH="$CD" cargo build --release --locked -p aib-capture --target "$AIB_CAPTURE_TARGET"
+  BUILT="${CARGO_TARGET_DIR:-target}/$AIB_CAPTURE_TARGET/release/aib-capture"
+else
+  AIB_CAPTURE_PARENT_CDHASH="$CD" cargo build --release --locked -p aib-capture
+  BUILT="${CARGO_TARGET_DIR:-target}/release/aib-capture"
+fi
 [ -f "$BUILT" ] || { echo "no $BUILT" >&2; exit 6; }
 /bin/cp "$BUILT" "$OUT"
 

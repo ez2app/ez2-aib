@@ -168,6 +168,15 @@ jobs:
       #   request and every main push (this job red ⇒ the 6 cells red, as before)
       - name: docs-only CI rules (aib-xtask docs-only-ci; was aib/tests/test-docs-only-ci-1ced7-1108.py)
         run: cargo run -q --locked -p aib-xtask -- docs-only-ci
+      # 18992 12-09 (#996): aib/tests/test-aibd-release-1ced7-1108.py is now Rust too; it ran in the smoke cells'
+      #   Python suite and, on a Rust-only change, in the step below; this step runs it on every pull request and
+      #   every main push
+      - name: release workflow and install docs (aib-xtask release-wf; was aib/tests/test-aibd-release-1ced7-1108.py)
+        # --no-skip: a check that cannot run on the runner is red, not a quiet ok; D5 needs zsh, which
+        #   ubuntu-latest may lack (9ad07 REVIEW-pr996-rust M1)
+        run: |
+          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          cargo run -q --locked -p aib-xtask -- release-wf --no-skip
       - name: docs check (only when the change is docs-only or Rust-only; checks the changed docs)
         if: steps.d.outputs.light == 'true'
         env:
@@ -204,6 +213,7 @@ jobs:
           for t in $list; do
             # frozen docs_only.py still lists the 1.x test that became aib-xtask docs-only-ci (run above): skip it while gone
             if [ "$t" = aib/tests/test-docs-only-ci-1ced7-1108.py ] && [ ! -e "$t" ]; then echo "::notice::$t is aib-xtask docs-only-ci now (ran in this job)"; continue; fi
+            if [ "$t" = aib/tests/test-aibd-release-1ced7-1108.py ] && [ ! -e "$t" ]; then echo "::notice::$t is aib-xtask release-wf now (ran in this job)"; continue; fi
             [ -f "$t" ] || { echo "::error::$t is listed but missing"; rc=1; continue; }
             echo "::group::$t"; python3 "$t" || { echo "::error::$t failed"; rc=1; }; echo "::endgroup::"
             n=$((n + 1))
