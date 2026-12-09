@@ -465,6 +465,17 @@ fn answer_tenant_with(
         eprintln!("could not read the site records");
         return 3;
     };
+    // customer SSH keys (P4-a): the role came first, then whose the site is (the same
+    // refusal as any other site); what the host does with them comes with the request
+    // store and the asking member (DESIGN-p4a-entry r0), until then nothing is done
+    if let OwnerRequest::SshKey { site, .. } = request {
+        if !sites.iter().any(|(code, _)| code == site) {
+            eprintln!("refused: tenant_mismatch");
+            return 2;
+        }
+        eprintln!("not available yet");
+        return 4;
+    }
     match request {
         OwnerRequest::Sites => {
             let list: Vec<Value> = sites
@@ -499,7 +510,10 @@ fn answer_tenant_with(
             );
             0
         }
-        OwnerRequest::Site { .. } | OwnerRequest::Create { .. } | OwnerRequest::Domain { .. } => 3,
+        OwnerRequest::Site { .. }
+        | OwnerRequest::Create { .. }
+        | OwnerRequest::Domain { .. }
+        | OwnerRequest::SshKey { .. } => 3,
     }
 }
 
@@ -844,6 +858,39 @@ mod tests {
     /// E1: a site of the customer's still opening has no record yet; its status is how far
     /// the opening got, asked with the key's customer. Only `status`, only within the key's
     /// sites, and no opening of theirs is the same refusal as any code not theirs.
+    /// Customer SSH keys (P4-a, before the request store): a role that may not is refused
+    /// first, a site not theirs as any other, and theirs answers "not available yet".
+    #[test]
+    fn a_site_s_ssh_keys_are_checked_then_not_available_yet() {
+        let dir = std::env::temp_dir().join(format!("aib-sshkey-entry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        record(&dir, "site2", 112, Some("t-aaa"));
+        record(&dir, "site3", 113, Some("t-bbb"));
+        let d = dir.to_str().unwrap();
+        let mut opener = Recorder::new(Asked::Unavailable);
+        for line in ["site site2 ssh-key list", "site site2 ssh-key request 90", "site site2 ssh-key remove"] {
+            for role in [Role::Editor, Role::Publisher, Role::Analyst, Role::Viewer] {
+                assert_eq!(
+                    answer_tenant_with("t-aaa", None, d, line, &[role], &mut opener),
+                    2,
+                    "reason: ssh_key_role_taken {line} {role:?}"
+                );
+            }
+            assert_eq!(
+                answer_tenant_with("t-aaa", None, d, line, &[Role::Admin], &mut opener),
+                4,
+                "{line}"
+            );
+        }
+        assert_eq!(
+            answer_tenant_with("t-aaa", None, d, "site site3 ssh-key list", &[Role::Owner], &mut opener),
+            2,
+            "reason: ssh_key_other_tenant_taken"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_site_still_opening_answers_how_far_it_got() {
         let dir = std::env::temp_dir().join(format!("aib-opening-{}", std::process::id()));
