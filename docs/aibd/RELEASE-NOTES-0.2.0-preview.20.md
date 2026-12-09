@@ -1,6 +1,6 @@
 # aibd 0.2.0-preview.20(預覽版)
 
-> AIB 2.0 Rust 核心的第二十個預覽版。**2.0 正式版要等這一版確認穩定之後才發。** 已裝預覽版的人，左上角的更新燈會亮黃燈(標「預覽」)告訴你有這一版。
+> AIB 2.0 Rust 核心的預覽版 preview.20。**2.0 正式版要等這一版確認穩定之後才發。** 已裝預覽版的人，左上角的更新燈會亮黃燈(標「預覽」)告訴你有這一版。
 > Python 版 aib(1.x)已經停止開發，不再修正;AIB 2.0 是它的接替者，但還沒有涵蓋 1.x 的全部功能。安裝這一版不會移除、也不會更動你電腦上現有的 1.x。
 
 > **管理主機、管理網站仍是預覽功能：請只交給可以丟掉的測試站與測試容器，不要交正式站。** 推送只會送到標成測試站的網站，正式站一律被主機拒絕。
@@ -57,7 +57,7 @@
 
 ## In English
 
-The twentieth preview of the AIB 2.0 Rust core. **AIB 2.0 itself is released once this preview has proved stable.** If you run a preview, the update light at the top left turns yellow (「預覽」) for this version.
+Preview 20 of the AIB 2.0 Rust core. **AIB 2.0 itself is released once this preview has proved stable.** If you run a preview, the update light at the top left turns yellow (「預覽」) for this version.
 The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor but does not yet cover everything 1.x does. Installing this version does not remove or change an existing 1.x.
 
 **Host and site management are still previews: give them only test sites and test containers you can throw away, never a live site.**
@@ -84,8 +84,8 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 | Windows x64 | `aibd-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`、`aib-drive-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`、`aib-slice-0.2.0-preview.20-x86_64-pc-windows-msvc.exe`;另附 `aibd-starter-0.2.0-preview.20-x86_64-pc-windows-msvc.exe` 只供比對(它已內含在 aibd 裡，由 `aibd setup` 放好，不用另外下載) |
 
 ## 更新前先知道
-- **從 preview.14 到 preview.19 換**:資料庫格式不變;關掉 aibd → 裝新版 → 再開。Windows 請先在頁面按「結束 AIB」(舊版沒有就關掉那個黑色視窗)再貼下面的安裝段。
-- **從 preview.13 或更早換**:第一次啟動會套用格式升級 0008(`0008_seat_site`),之後 preview.13 及更早的版本都開不起來;**換版前請先關掉 aibd,把整個資料夾備份起來**:
+- **已裝 preview.14 到 preview.19 之間任一版，要換到這一版**:資料庫格式不變;關掉 aibd → 裝新版 → 再開。Windows 請先在頁面按「結束 AIB」(舊版沒有就關掉那個黑色視窗)再貼下面的安裝段。
+- **已裝 preview.13 或更早的版本，要換到這一版**:第一次啟動會套用格式升級 0008(`0008_seat_site`),之後 preview.13 及更早的版本都開不起來;**換版前請先關掉 aibd,把整個資料夾備份起來**:
   - macOS:`~/Library/Application Support/app.Ez2.AIB`(內有 `aibd.sqlite`)
   - Windows:`%LOCALAPPDATA%\Ez2\AIB\data`(若舊裝已有 `%APPDATA%\Ez2\AIB\data` 則為該資料夾——兩個都看、有哪個備哪個;若有設 `AIBD_DATA_DIR` 則以該路徑為準)
 - 關掉 aibd 時，正在跑的 AI 席位會一起停掉(資料留著)。

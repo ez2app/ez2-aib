@@ -34,7 +34,7 @@ cd ~/Downloads \
 加進 PATH;不加也可以用完整路徑 `~/.local/bin/aibd`。
 
 用瀏覽器下載(不是 curl)的話,macOS 會在檔案上做記號;核對 OK 之後用
-`xattr -d com.apple.quarantine ~/.local/bin/aibd` 拿掉。
+`xattr -d com.apple.quarantine ~/.local/bin/aibd ~/.local/bin/aib-capture` 拿掉(兩支都要)。
 
 ## Windows(PowerShell)
 
