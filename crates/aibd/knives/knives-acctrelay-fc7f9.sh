@@ -13,7 +13,7 @@ kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 
 # AR1 帳號名稱當 HTML 畫
-k '<b class="arnm">${esc(name)}</b>' '<b class="arnm">${name}</b>'
+k '<b class="arnm" title="${esc(lineTip)}">${esc(name)}</b>' '<b class="arnm" title="${esc(lineTip)}">${name}</b>'
 # AR2 帶票重送仍帶 API Key(3e53b M2:Key 只送一次)
 k 'fingerAct('\''acct_add'\'', body, undefined, () => { delete body.key; return {}; })' 'fingerAct('\''acct_add'\'', body, undefined, () => ({}))'
 # AR3 Key 框送出後沒清

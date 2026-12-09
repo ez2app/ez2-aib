@@ -1793,7 +1793,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       idem: () => 'k' + Math.random(), render: () => { c.renders++; }, arLoad: () => { c.loads++; }, arInUse: () => null, arState: (a) => ({ w: a.state === 'limit' ? '到上限' : '待命', dot: '' }), arHm: (sec) => (sec === 4102455600 ? '03:00' : 'x'),
       CSS: { escape: (x) => x }, document: { querySelector: () => ({ focus: () => c.focus.push(1) }) } };
     c.arHas = (t) => c.acts.includes(t);
-    vm.createContext(c); { const r0 = ws.indexOf('  const rgCode = '); vm.runInContext(ws.slice(r0, ws.indexOf('\n', r0)), c); } { const s0 = ws.indexOf('  function arSlot('); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4), c); } // 用頁面真的十格條 // 用頁面真的 rgCode(IFACE r2:開席拒 = 400 invalid_request + reason)
+    vm.createContext(c); { const r0 = ws.indexOf('  const rgCode = '); vm.runInContext(ws.slice(r0, ws.indexOf('\n', r0)), c); } { const b0 = ws.indexOf('  const acuBand = '); vm.runInContext(ws.slice(b0, ws.indexOf('\n', b0)), c); } { const s0 = ws.indexOf('  function arSlot('); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4), c); } // 用頁面真的十格條 // 用頁面真的 rgCode(IFACE r2:開席拒 = 400 invalid_request + reason)
     vm.runInContext(ws.slice(a0, a1) + '\nthis.X = { SO_FAM, SO_ERR, soCan, soErr, soList, soHtml, soSet, soMove, soPut, soOwner, soSeatHtml, soSeatClick, soSaved };', c);
     const X = c.X, ids = (L) => L.map((a) => a.id);
     // 夾具的 ordered_with:沒排 = 預設;排了 = 排到且還在的先,其餘接後;刪掉的不算
@@ -3946,7 +3946,8 @@ const relogChecks = (async () => {
   ok(mac.card(dev({ provider: 'grok' }), 'Grok', '').includes('<span class="rlcmark rlclogo rlclogo-light"><img') && !mac.card(dev({ provider: 'codex' }), 'Codex', '').includes('rlclogo-light') && /\.rlclogo-light\{background:#fff;/.test(css), 'reason: relogcard_logo_grok_light_square');
   ok(/\.rlclogo\{background:#0c0d10;/.test(css) && !/\.rlclogo\{[^}]*var\(--rl[bi]\)/.test(css), 'reason: relogcard_logo_neutral_square');
   const hb = mac.card(dev({ provider: 'x" onclick="y' }), 'N', ''); ok(hb.includes('<span class="rlcmark">N</span>') && hb.startsWith('<div class="rlc rlc-other">') && !hb.includes('onclick="y'), 'reason: relogcard_brand_class_from_list ' + hb.slice(0, 60));
-  ok(h.includes('<div class="rlcfoot"><span>登入存在這台 Codex 自己的登入設定(夥伴讀的同一處)</span><span class="rlct">有效時間:這一版 AIB 還沒給</span></div>') && !h.includes('已複製'), 'reason: relogcard_ttl_not_given_and_not_copied_unasked');
+  // r9-3:「有效時間:這一版 AIB 還沒給」客戶看不懂 ⇒ 不寫
+  ok(h.includes('<div class="rlcfoot"><span>登入存在這台 Codex 自己的登入設定(夥伴讀的同一處)</span></div>') && !h.includes('有效時間') && !h.includes('還沒給') && !h.includes('已複製'), 'reason: relogcard_ttl_shown_or_copied_unasked');
   win.S.relog = dev(); ok(win.html('codex').includes('<li>到登入網頁的輸入框按 Ctrl+V 貼上碼</li>'), 'reason: relogcard_windows_says_ctrl_v');
   mac.S.relog = dev({ url: 'https://auth.example.test/device?user_code=WXYZ-1234' }); const ha = mac.html('codex');
   ok(mac.auto(mac.S.relog) === true && !ha.includes('rlcode') && !ha.includes('data-relogcopy') && ha.includes('碼已經帶在網址裡') && ha.includes('<div class="rlcref">對照碼 <b>WXYZ-1234</b>(登入頁上應該一樣)</div><div class="rlcrow"><a class="rlcgo" href="https://auth.example.test/device?user_code=WXYZ-1234"') && ha.includes('共 2 步'), 'reason: relogcard_code_in_url_no_paste_step ' + ha.slice(0, 200));
@@ -5491,7 +5492,7 @@ lateChecks.push((async () => {
     ok(/<span class="arhow">Key…WXYZ<\/span>/.test(h) && /<span class="arhow">OAuth<\/span>/.test(h) && /title="這台原本的登入 · 2 席在用"/.test(h), 'reason: ar_rows ' + h.slice(0, 600));
     ok(!/data-ardel=|data-armv=|data-arrelog=/.test(h) && /data-armenu="claude:a1"/.test(h) && /data-armenu="claude:a2"/.test(h), 'reason: ar_actions_not_in_menu');
     // Andy 11-28 11:53「不需要 ... 直接點擊展開即可」:沒有 … 鈕;整列可點、可用鍵盤、標 aria-expanded、列尾小箭頭
-    ok(!/armore|⋯/.test(h) && /<div class="arrow[^"]*" draggable="[a-z]+" data-arrow="claude:a1" data-armenu="claude:a1" tabindex="0" aria-expanded="false" aria-label="[^"]*點一下展開動作"/.test(h) && ws.includes("${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${menu}") && /data-arrow="claude:a1"[^>]*><span class="arline" title="[^"]*"><span class="evdrag argrip"/.test(h), 'reason: ar_row_not_clickable ' + h.slice(h.indexOf('data-arrow'), h.indexOf('data-arrow') + 400));
+    ok(!/armore|⋯/.test(h) && /<div class="arrow[^"]*" draggable="[a-z]+" data-arrow="claude:a1" data-armenu="claude:a1" tabindex="0" aria-expanded="false" aria-label="[^"]*點一下展開動作"/.test(h) && ws.includes("${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${typeof achMini === 'function' ? `<div class=\"armini\">${achMini(Array.isArray(a.usage) ? a.usage : [])}</div>` : ''}${menu}") && /data-arrow="claude:a1"[^>]*><span class="arline" title="[^"]*"><span class="evdrag argrip"/.test(h), 'reason: ar_row_not_clickable ' + h.slice(h.indexOf('data-arrow'), h.indexOf('data-arrow') + 400));
     { const m0 = c.S.ar.menu; c.S.ar.menu = 'claude:a1'; const ho = c.arHtml('claude'); c.S.ar.menu = m0; ok(/data-armenu="claude:a1" tabindex="0" aria-expanded="true" aria-label="[^"]*點一下收起動作"/.test(ho) && /data-armenu="claude:a2" tabindex="0" aria-expanded="false"/.test(ho), 'reason: ar_row_expanded_not_said'); }
     { const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(css.includes('.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;') && css.includes('.arline .arnm{flex:0 1 auto;min-width:4em}') && css.includes('.arline .arbr{flex:0 2 auto;min-width:64px;max-width:110px}') && css.includes('@container (max-width:340px){.arrow .arline .arhow{display:none}}') && css.includes('.arbox{container-type:inline-size}'), 'reason: ar_row_browser_drops_to_second_line'); }
     ok(/<span class="arline" title="原本的登入 · OAuth · 使用中 · 這台原本的登入 · 2 席在用">/.test(h), 'reason: ar_row_cut_text_no_hover ' + (h.match(/<span class="arline"[^>]*>/) || [''])[0]);
@@ -5596,7 +5597,7 @@ lateChecks.push((async () => {
   ok(ws.includes("const C = S.relogCall || null; S.relogCall = null;") && ws.includes("const r = await fingerAct(C ? C.type : 'provider_relogin', C ? C.body : { provider: pv }, ") && ws.includes("if (acct) { arLoad(true); return render(); }"), 'reason: ar_relogin_wiring');
   ok(ws.includes("S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv);") && ws.includes("if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }") && ws.includes("if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序');"), 'reason: ar_clicks_not_wired');
   ok(ws.includes("{ const b = x.closest('[data-armenu]'); if (b && !x.closest('button, select, option, input, label, .armenu, .arsub, .argrip, .arbr')) { arMenuTog(b.dataset.armenu); return; } }") && ws.includes("function arMenuTog(key) { if (!S.ar) return; S.ar.menu = S.ar.menu === key ? '' : key; render(); }") && ws.includes("if (e.target.dataset && e.target.dataset.armenu && (e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const k = e.target.dataset.armenu; arMenuTog(k);") && ws.includes("{ const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }") && ws.includes("if (a && inp) arRename(k.pv, a, inp.value); return; } }"), 'reason: ar_menu_info_rename_clicks');
-  ok(ws.includes("<span class=\"acs\">${esc(st)}</span>${relay ? '' : pick + `<span class=\"acbtn\">${btn}</span>`}</div>") && ws.includes("const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k);"), 'reason: ar_header_still_has_browser_and_relogin');
+  ok(ws.includes("<span class=\"acs\">${esc(relay ? achRelayWord(k) : st)}</span>${relay ? '' : pick + `<span class=\"acbtn\">${btn}</span>`}</div>") && ws.includes("const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k);"), 'reason: ar_header_still_has_browser_and_relogin');
   ok(ws.includes("if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; }") && ws.includes("if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { focusStay(ri);") && ws.includes("matches('[data-arrenv]') ? { a: document.activeElement.selectionStart"), 'reason: ar_rename_typing_not_kept');
   ok(ws.includes("const brw = C && C.browser ? C.browser : rlBrowserNow(pv); let opened = false;") && ws.includes("if (t && t.dataset && t.dataset.arbrowser) { const k = arKey(t.dataset.arbrowser), a = arFind(k); if (a) arBrowserSet(k.pv, a, t.value); }"), 'reason: ar_browser_relogin_wiring');
   ok(ws.includes("el.addEventListener('drop', (e) => {") && ws.includes("if (f && t && f.pv === t.pv) e.preventDefault();") && ws.includes('${open ? lines + arHtml(k) :'), 'reason: ar_drag_or_card_not_wired');
@@ -5776,6 +5777,73 @@ lateChecks.push((async () => {
     const css3 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
     ok(css3.includes('.acrl{margin:6px 0 8px;min-width:0}.acrl .rlc{max-width:100%}'), 'reason: ai_relog_flow_css');
   }
+  lateChecks.push((async () => {
+  { // r9-3 帳號 hover 卡(主人同意的帳號 hover 草圖):名字是鈕;小卡 = 登入帳號 / 方案未知 / 兩條 10 格 + 數字;三段色;太舊標橘;接力列全部帳號;沒資料不出假的
+    const L0 = {}, T = [], H = {}, mkEl = () => { const e = { style: { setProperty: (k, v) => { e.style[k] = v; } }, dataset: {}, attrs: {}, hidden: false, innerHTML: '', offsetHeight: 120, cls: new Set(), classList: { toggle: (n, v) => { if (v) e.cls.add(n); else e.cls.delete(n); } }, setAttribute: (k, v) => { e.attrs[k] = v; }, removeAttribute: (k) => { delete e.attrs[k]; } }; return e; };
+    const name = Object.assign(mkEl(), { dataset: { achov: 'claude' }, getBoundingClientRect: () => ({ left: 100, top: 200, bottom: 220, width: 50 }), closest: (q) => (q === '[data-achov]' ? name : null) });
+    let pop = null;
+    const box = Object.assign({}, { esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), localStorage: { getItem: (k) => (k in L0 ? L0[k] : null), setItem: (k, v) => { L0[k] = v; } }, act: async () => null, render: () => 0,
+      RELOG_NAME: { claude: 'Claude', codex: 'Codex' }, evFoldBtn: (attr, id, fold, cls) => `<button type="button" class="${cls}" ${attr}="${id}"></button>`, relogHtml: () => '<button type="button" class="k">登入 X</button>',
+      setTimeout: (f, ms) => { T.push([f, ms]); return T.length; }, clearTimeout: () => 0, addEventListener: (t, f) => { H['win:' + t] = f; },
+      document: { addEventListener: (t, f) => { H[t] = f; }, querySelector: (q) => (q === '[data-achov="claude"]' ? name : null), getElementById: (id) => (id === 'acpop' ? pop : null), createElement: () => mkEl(), body: { appendChild: (e) => { pop = e; } }, documentElement: { clientWidth: 1280, clientHeight: 800 } } });
+    const nowS = Math.floor(Date.now() / 1000), iso = (sec) => new Date((nowS - sec) * 1000).toISOString();
+    box.S = { acuAt: Date.now(), rlList: [], seats: [{ seat_id: 's1', provider: 'claude' }], ftab: 'login', acuOpen: {}, acu: { rows: [
+      { engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 21, observed_at: iso(60) },
+      { engine: 'claude', window: '7d', tier: 'shared', status: 'ok', used_pct: 34, resets_at: nowS + 3 * 86400, observed_at: iso(60) },
+      { engine: 'grok', window: '7d', tier: 'shared', status: 'ok', used_pct: 1, observed_at: iso(117 * 3600 + 30) } ] } };
+    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.X = { aiLoginHtml, achHtml, acSq, acuBand, achShow, achHide, acuSyncAll, achRelayWord, AH, ACH_IN, ACH_OUT };', box);
+    const X = box.X, h = X.aiLoginHtml();
+    ok(h.includes('<button type="button" class="achn" data-achov="claude" data-acuopen="claude" aria-expanded="false">Claude</button>') && (h.match(/class="achn"/g) || []).length === 5, 'reason: ah_name_not_button');
+    ok(X.ACH_IN === 120 && X.ACH_OUT === 250, 'reason: ah_timing');
+    ok(['lo', 'lo', 'hi', 'hi', 'full', 'full'].join() === [0, 59, 60, 84, 85, 100].map(X.acuBand).join(), 'reason: ah_bands');
+    const on = (p) => (X.acSq(p).match(/class="on"/g) || []).length;
+    ok(on(0) === 0 && on(4) === 1 && on(5) === 1 && on(62) === 6 && on(100) === 10 && X.acSq(null).includes('acsq none'), 'reason: ah_squares');
+    const c = X.achHtml('claude');
+    ok(/^<div class="acpt">登入帳號 · 上限取回 \d\d:\d\d\(1 分鐘前\)<\/div>/.test(c) && c.includes('<span class="acpe">這台的登入</span><span class="acplan unk">方案未知</span><span class="actag use">使用中</span>'), 'reason: ah_single_head ' + c.slice(0, 300));
+    ok(c.includes('5 小時<span class="acsq lo"') && c.includes('<b>21%</b>') && c.includes('每週<span class="acsq lo"') && c.includes('<b>34%</b>') && /每週 \d+\/\d+\([日一二三四五六]\) \d\d:\d\d 重置/.test(c), 'reason: ah_single_numbers');
+    ok(!c.includes('<button') && !c.includes('改用這個') && !c.includes('登出') && !c.includes('@') && !c.includes('Max') && !c.includes('Pro'), 'reason: ah_fake_data_or_buttons');
+    const g = X.achHtml('grok');
+    ok(g.includes('<span class="acpold">上限取回 117 小時前,可能不準</span>') && g.includes('5 小時<span class="acsq none" aria-hidden="true"></span><b>—</b>') && g.includes('<b>1%</b>') && g.includes('<div class="acpf">數字太舊;要新的 → 按「重綁」</div>') && g.includes('<span class="actag next">已登入</span>'), 'reason: ah_old ' + g);
+    ok(X.achHtml('copilot').includes('<span class="acpold">還沒取回過上限</span>') && X.achHtml('copilot').includes('還沒量到'), 'reason: ah_never');
+    box.hasAct = (t) => t === 'account_usage_refresh' || t === 'acct_list';
+    ok(X.achHtml('grok').includes('⟳ 按「同步上限」重新取;還是舊的 → 按「重綁」'), 'reason: ah_old_sync_word');
+    box.S.ar = { ord: {}, msg: {}, del: '', at: Date.now(), d: { plugin_on: false, providers: [], seat_orders: {} } };
+    ok(X.achHtml('claude').includes('沒裝多帳號接力 · 到「外掛」可打開'), 'reason: ah_plugin_off_foot');
+    box.S.ar.d = { plugin_on: true, seat_orders: {}, providers: [{ provider: 'codex', accounts: [
+      { id: 'codex:first', first: true, state: 'ok', usage: [{ window: '5h', tier: 'shared', used_pct: 62 }, { window: '7d', tier: 'shared', used_pct: 40 }] },
+      { id: 'codex:b', label: '工作', state: 'ok', usage: [{ window: '5h', tier: 'shared', used_pct: 5 }] },
+      { id: 'codex:c', label: '備用<x>', state: 'limit', usage: [{ window: '5h', tier: 'shared', used_pct: 100, resets_at: nowS + 3600 }] }] }] };
+    const r = X.achHtml('codex');
+    ok(r.startsWith('<div class="acpt">接力順序 ①→②→③ · 用到上限自動換下一個 · ') && r.includes('① 原本的登入</span><span class="acplan unk">方案未知</span><span class="actag use">使用中</span>') && r.includes('② 工作</span><span class="acplan unk">方案未知</span><span class="actag next">下一個</span>') && /③ 備用&lt;x&gt;<\/span><span class="acplan unk">方案未知<\/span><span class="actag full">上限 · \d\d:\d\d 恢復<\/span>/.test(r), 'reason: ah_relay ' + r.slice(0, 600));
+    ok(r.includes('5 小時<span class="acsq hi"') && r.includes('<b>62%</b>') && r.includes('5 小時<span class="acsq full"') && r.includes('<b>100%</b>') && r.includes('卡片上的大條 = 使用中那個帳號的用量') && !r.includes('沒裝多帳號接力'), 'reason: ah_relay_numbers');
+    box.S.acuOpen.codex = true; { const hx = X.aiLoginHtml(), cx = hx.slice(hx.indexOf('data-achov="codex"'), hx.indexOf('data-achov="gemini"'));
+      ok(X.achRelayWord('codex') === '3 個帳號 · 使用中 ①' && cx.includes('<span class="acs">3 個帳號 · 使用中 ①</span>') && (cx.match(/<div class="armini"><div class="acmini"><span class="acmi">5 小時<span class="acsq /g) || []).length === 3 && cx.includes('<span class="acsq full"'), 'reason: ah_open_relay_rows ' + (cx.match(/armini/g) || []).length + cx.slice(cx.indexOf('armini') - 50, cx.indexOf('armini') + 400)); }
+    { const hn = X.aiLoginHtml(), mn = hn.match(/<span class="arline" title="([^"]*)">(?:(?!<\/span><\/span>)[\s\S])*?<b class="arnm" title="([^"]*)">工作<\/b>/); ok(!!mn && mn[1] === mn[2] && mn[2].startsWith('工作 · '), 'reason: ah_relay_name_no_title ' + (mn ? mn[2] : 'none')); }
+    box.S.acuOpen.codex = false;
+    box.S.acuOpen.claude = true; { const hc = X.aiLoginHtml(); ok(hc.includes('<span class="acn">每週</span>') && !hc.includes('每1週'), 'reason: ah_week_word'); } box.S.acuOpen.claude = false;
+    // 「全部同步」:有 refresh 才出;只叫會回報額度的兩家(分不出帳號,不假裝每組各自同步)
+    const h2 = X.aiLoginHtml(); ok(h2.includes('<div class="acall"><button type="button" class="k acsy" data-acusyncall="1">⟳ 全部同步</button></div>') && !/data-acusync="[a-z]+:/.test(h2), 'reason: ah_sync_all_button');
+    const asked = []; box.act = async (t, bd) => { asked.push(t + ':' + bd.provider); return { state: 'ok', rows: [] }; }; X.acuSyncAll(); await new Promise((rs) => setImmediate(rs));
+    ok(asked.sort().join() === 'account_usage_refresh:claude,account_usage_refresh:codex', 'reason: ah_sync_all_calls ' + asked.join());
+    box.hasAct = undefined; ok(!X.aiLoginHtml().includes('data-acusyncall'), 'reason: ah_sync_all_without_act');
+    // 滑過:0.12 秒才出、離開 0.25 秒收;進到小卡不收;展開中不出;Esc 收;小卡在 body 上、fixed 定位
+    ok(typeof H.pointerover === 'function' && typeof H.pointerout === 'function' && typeof H.focusin === 'function' && typeof H.keydown === 'function' && typeof H['win:scroll'] === 'function', 'reason: ah_not_wired');
+    T.length = 0; H.pointerover({ target: name }); ok(T.length === 1 && T[0][1] === 120 && !X.AH.k, 'reason: ah_shows_at_once'); T[0][0]();
+    ok(pop && !pop.hidden && X.AH.k === 'claude' && pop.innerHTML.includes('這台的登入') && pop.attrs.role === 'tooltip' && name.attrs['aria-describedby'] === 'acpop' && pop.style.left === '88px' && pop.style.top === '228px' && pop.style.width === '390px', 'reason: ah_show_place ' + JSON.stringify(pop && pop.style));
+    const inPop = { closest: (q) => (q === '#acpop' ? pop : null) };
+    T.length = 0; H.pointerout({ target: name, relatedTarget: inPop }); ok(T.length === 0 && !pop.hidden, 'reason: ah_hides_on_way_to_card');
+    H.pointerout({ target: inPop, relatedTarget: { closest: () => null } }); ok(T.length === 1 && T[0][1] === 250 && !pop.hidden, 'reason: ah_hide_timing'); T[0][0]();
+    ok(pop.hidden && !X.AH.k && !name.attrs['aria-describedby'], 'reason: ah_not_hidden');
+    X.achShow('claude'); H.keydown({ key: 'Escape' }); ok(pop.hidden, 'reason: ah_esc');
+    X.achShow('claude'); T.length = 0; H.pointermove({ target: name }); ok(T.length === 0, 'reason: ah_move_on_name_hides'); H.pointermove({ target: { closest: () => null } }); H.pointermove({ target: { closest: () => null } });
+    ok(T.length === 1 && T[0][1] === 250 && !pop.hidden, 'reason: ah_move_away_timer ' + T.length); T[0][0](); ok(pop.hidden, 'reason: ah_move_away_not_hidden');
+    box.S.acuOpen.claude = true; T.length = 0; H.pointerover({ target: name }); ok(T.length === 0, 'reason: ah_shows_when_open'); X.achShow('claude'); ok(pop.hidden, 'reason: ah_show_open_card');
+    box.S.acuOpen.claude = false; name.getBoundingClientRect = () => ({ left: 1250, top: 700, bottom: 720, width: 40 }); X.achShow('claude');
+    ok(pop.style.left === '882px' && pop.style.top === '572px' && pop.cls.has('up'), 'reason: ah_place_edges ' + JSON.stringify(pop.style));
+    const css5 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+    ok(css5.includes('@container (max-width:400px){.arrow .arline{flex-wrap:wrap;row-gap:4px}.arline .arnm{flex:1 1 auto}.arline .arst{overflow:visible;flex:0 0 auto}.arrow .arline .arbr{order:9;flex:1 1 100%;max-width:none;') && css5.includes('cursor:pointer;text-align:left;min-width:0;justify-self:start;max-width:100%;width:auto}') && css5.includes('.acpop{position:fixed;z-index:60;') && css5.includes('.acsq.lo i.on{background:var(--green)}.acsq.hi i.on{background:var(--gold)}.acsq.full i.on{background:var(--red)}') && css5.includes('.acc .acq .acmb u.on{background:var(--green)}') && css5.includes('.acl.lo .acb i.on{background:var(--green)}'), 'reason: ah_css');
+  }
+  })());
   lateChecks.push((async (box0) => { // 5b560 r8 ③:每張卡「⟳ 同步上限」+ 取回時間;超過 30 分標橘、寫按同步;沒有 act 不畫鈕;取不到 / 限流寫原因、不冒充新值
     const box = Object.assign({}, box0, { S: { acuAt: Date.now(), rlList: box0.S.rlList, seats: [], ftab: 'x' }, loginNo: undefined, arOn: undefined }); // 自己一個 context:不動到後面同步測試用的 box
     vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = aiLoginHtml; this.acuSync = acuSync;', box);
@@ -5840,7 +5908,7 @@ lateChecks.push((async () => {
       ok(css4.includes('.acrl{container-type:inline-size}') && /font-size:clamp\(14px,calc\(\(min\(100cqi,620px\) - 48px\) \/ 8\.2\),64px\)/.test(rc), 'reason: relog_code_font_not_by_width ' + rc);
       ok(/font-size:26px;font-size:clamp\(14px,calc\(\(min\(100cqi/.test(rc), 'reason: relog_code_no_old_browser_floor ' + rc); // 001c4 REVIEW-pr985 N1 / 5b560:不認 cqi 的瀏覽器(Firefox < 110、Safari < 16)整條 clamp 作廢 ⇒ 先寫 26px 保底,不退回 76px
       const cq = (css4.match(/@container \(max-width: 360px\)\{(\.acc div\.ach\{[^@]*?\}\})/) || [])[1] || '';
-      ok(css4.includes('.acc{container-type:inline-size}') && cq.includes('.acc div.ach{grid-template-columns:16px 10px max-content minmax(0,1fr) 56px;') && cq.includes('.acc div.ach b{overflow:visible;text-overflow:clip}') && cq.includes('.acc div.ach .acsel{grid-column:3/5;grid-row:2}'), 'reason: acc_name_cut_narrow ' + cq.slice(0, 200));
+      ok(css4.includes('.acc{container-type:inline-size}') && cq.includes('.acc div.ach{grid-template-columns:16px 10px max-content minmax(0,1fr) 56px;') && cq.includes('.acc div.ach b,.acc div.ach .achn{overflow:visible;text-overflow:clip}') && cq.includes('.acc div.ach .acsel{grid-column:3/5;grid-row:2}'), 'reason: acc_name_cut_narrow ' + cq.slice(0, 200));
     }
     ok(/\.rlcode\{[^}]*background:var\(--panel2\);border:2px solid var\(--rlb\);color:var\(--text\);/.test(css4), 'reason: relog_code_white_on_light'); // 9ad07 REVIEW-pr978 N1 的亮色截圖:登入碼寫死 #fff,亮色底上看不見
     ok(ws.includes("{ const sy = x.closest('[data-acusync]'); if (sy) { acuSync(String(sy.dataset.acusync)); return; } }"), 'reason: usage_sync_click_not_wired');
