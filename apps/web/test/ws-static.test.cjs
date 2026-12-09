@@ -6944,4 +6944,21 @@ const shortcutChecks = (async () => {
   ok(ws.includes("const b = x.closest('[data-arrelog]'); if (b && !pressSame(e, b, 'data-arrelog')) return;"), 'reason: press_lock_not_on_relay');
   ok(ws.includes("el.addEventListener('pointerdown', (e) => { S.pressDown = (e.pointerType === 'mouse' && e.button !== 0) ? '' : pressKeyOf(e.target); }, true);"), 'reason: press_down_not_recorded');
 }
+// 18992 12-09(Andy:Codex 的重綁讓整頁壞掉):裝置碼登入卡不放進標題列的鈕位,另起一列(列表、格狀都是)
+{
+  const L = ws.split('\n').find((l) => l.startsWith('      const rlBig = ')) || '';
+  ok(!!L, 'reason: login_card_row_missing');
+  const bx = vm.createContext({ RELOG_NAME: { claude: 'Claude', codex: 'Codex' }, S: {} });
+  const big = (k, relog) => { bx.S.relog = relog; bx.k = k; return vm.runInContext('(() => { const k = this.k; ' + L.trim() + ' return rlBig; })()', bx); };
+  const R = { provider: 'codex', url: 'https://auth.openai.com/codex/device', mode: 'device' };
+  ok(big('codex', R) === true, 'reason: device_card_in_header');
+  ok(big('claude', R) === false, 'reason: login_card_on_other_provider');
+  ok(big('codex', Object.assign({}, R, { mode: 'paste' })) === false, 'reason: paste_link_moved_out');
+  ok(big('codex', Object.assign({}, R, { done: true })) === false, 'reason: done_card_kept');
+  ok(big('codex', Object.assign({}, R, { url: '' })) === false, 'reason: waiting_card_moved_out');
+  const bl = ws.split('\n').find((l) => l.startsWith('      const btn = rlBig ? ')) || '';
+  ok(bl.startsWith("      const btn = rlBig ? '<span class=\"trs\">登入中…</span>' : "), 'reason: header_keeps_device_card');
+  ok(ws.includes('<span class="acbtn">${btn}</span>`}</div>${rlRow}${note}'), 'reason: login_card_row_not_in_list');
+  ok(ws.includes('<span class="acbtn">${btn}</span></div>`}${rlRow}</div>`;'), 'reason: login_card_row_not_in_grid');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
