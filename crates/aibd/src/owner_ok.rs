@@ -3787,6 +3787,36 @@ mod tests {
         );
     }
 
+    /// afb95 REVIEW-touch-uncounted-L1 N2 (5b560 12-09): a dgrs seat's 換模型 yes is for the
+    /// model asked for only; another model is another ask.
+    #[test]
+    fn a_model_change_yes_is_for_that_model_only() {
+        let _clock = clock();
+        let o = std::sync::Arc::new(Owner::new(
+            std::sync::Arc::new(Says(Ok(()))),
+            std::sync::Arc::new(crate::pairing::Pairing::default()),
+            now,
+        ));
+        let to = |m: &str| {
+            crate::repos::restart_ask(
+                ("seat_abcdef", crate::repos::GateAct::Model),
+                "claude",
+                Some(m),
+                "u1",
+                "page:0123abcd".into(),
+            )
+        };
+        let t = ticket(o.ask(&to("model-y"), inline));
+        assert!(
+            !o.approved_for(&t, &to("model-x")),
+            "reason: model_y_yes_for_model_x"
+        );
+        assert!(
+            o.approved_for(&t, &to("model-y")),
+            "reason: model_y_yes_lost"
+        );
+    }
+
     #[test]
     fn a_no_cools_the_window_and_an_hour_holds_six() {
         let _clock = clock();
