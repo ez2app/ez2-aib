@@ -22,7 +22,7 @@
   - Codex 的登入碼排成一行;
   - 「⟳ 同步上限」寫出數字是幾點量到的，太舊會標橘色;
   - Claude 的新登入網址 claude.ai 不再被擋。
-- **指紋**:重新登入、關掉技能、效能調整、重開開發席位(帶程式庫的席位)或管理主機的席位，仍然要按指紋，但不再算進「每 10 分鐘 3 次、每小時 6 次」的次數;這幾種合起來另有上限：每 10 分鐘 6 次、每小時 12 次。
+- **指紋**:重新登入、關掉技能、效能調整、開發席位(帶程式庫的席位)的重開 / 換模型 / 清對話、重開管理主機的席位，仍然要按指紋，但不再算進「每 10 分鐘 3 次、每小時 6 次」的次數;這幾種合起來另有上限：每 10 分鐘 6 次、每小時 12 次。
 - **席位圓圈**不再一直彈動;展開時也不會蓋住右邊的圓圈。
 - **截圖時**只在 📸 鈕上寫「選取中…」,截出來的圖不會帶到提示字。
 - 沒有資料庫格式升級:preview.19 的資料直接開。
@@ -67,7 +67,7 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 - **The buttons under the input box are one row**: 📸, 待決 (decisions), 訊息 (messages), 指令 (commands). Hovering 📸 shows more tools (recording, colour picker, attachment; recording is not ready yet and says "coming soon"). Shortcuts: screenshot ⌃⇧S, recording ⌃⇧V, colour picker ⌃⇧C (Ctrl+Shift+the same letter on Windows), changeable in that tool row; they work while the AIB page is in front.
 - **When this version was installed**: hover 「AIB」 at the top left; a small grey line under the version says when it was put in place.
 - **AI login card**: Codex "rebind" no longer breaks the page and sends only the provider you pressed; the Codex login code fits on one line; 「⟳ 同步上限」 says when its numbers were measured and marks old ones; Claude's new login address claude.ai is no longer blocked.
-- **Fingerprint**: re-login, turning off a skill, performance changes and restarting a development seat (one with a code repository) or a host seat still ask for your fingerprint, but no longer count toward the 3-in-10-minutes / 6-an-hour limit; together they have their own limit of 6 in 10 minutes / 12 an hour.
+- **Fingerprint**: re-login, turning off a skill, performance changes and a development seat's (one with a code repository) restart / model change / clear, and restarting a host seat still ask for your fingerprint, but no longer count toward the 3-in-10-minutes / 6-an-hour limit; together they have their own limit of 6 in 10 minutes / 12 an hour.
 - Seat circles no longer bounce; a screenshot in progress says 「選取中…」 only on the 📸 button, so the picture never carries the hint.
 - No database migration: preview.19 data opens as is.
 
