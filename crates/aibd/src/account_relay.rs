@@ -71,14 +71,18 @@ pub fn logout_of(family_name: &str) -> Option<&'static Logout> {
     LOGOUTS.iter().find(|l| l.family == family_name)
 }
 
-/// May a family's logout run on `os` (`std::env::consts::OS`)? Claude keeps its Mac login in
-/// the keychain, which goes with the user and not with HOME: a logout there may end the real
-/// one, so it never runs on a Mac (5b560 12-09: logout_unavailable). Linux not measured yet.
-pub fn logout_runs_on(family_name: &str, os: &str) -> bool {
-    match (family_name, os) {
-        ("claude", "macos") => false,
-        ("claude", _) => true,
-        ("codex", _) => true,
+/// May a family's logout run on `os` (`std::env::consts::OS`) for that account? Only where it
+/// was measured in a fake home with a positive control (afb95 B0 / M3, 5b560 12-09):
+/// - claude: Windows, the first account (its home alone, andywin). The Mac keeps its login in
+///   the user's keychain, not under HOME; Linux and another account's CLAUDE_CONFIG_DIR are not
+///   measured: logout_unavailable.
+/// - codex: measured on the Mac (logout and its control); Windows / Linux
+///   not_yet_windows_verified / not_yet_linux_verified, taken by 5b560 12-09 (codex 三個平台).
+pub fn logout_runs_on(family_name: &str, os: &str, first: bool) -> bool {
+    match (family_name, os, first) {
+        ("claude", "windows", true) => true,
+        ("claude", _, _) => false,
+        ("codex", _, _) => true,
         _ => false,
     }
 }
@@ -2405,22 +2409,30 @@ async fn live_with_family(st: &AppState) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// Does a codex `config.toml` keep its login anywhere but its own file? Any line naming
-/// `cli_auth_credentials_store` with another value (or none read) says yes (5b560 12-09: a
-/// keyring store is refused, never run).
+/// Does a codex `config.toml` keep its login anywhere but its own file? Every line naming
+/// `cli_auth_credentials_store` must be that key alone (bare or quoted) set to `"file"`; any other
+/// line naming it (another value, a quoted or longer key, an inline table) says yes (5b560 12-09:
+/// a keyring store is refused, never run; afb95 L1).
 pub fn not_file_store(config: &str) -> bool {
+    const KEY: &str = "cli_auth_credentials_store";
     config.lines().any(|l| {
-        let Some(rest) = l.trim_start().strip_prefix("cli_auth_credentials_store") else {
+        let t = l.trim_start();
+        if t.starts_with('#') || !t.contains(KEY) {
             return false;
-        };
-        let value = rest.trim_start().strip_prefix('=').map(|v| {
-            v.split('#')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .trim_matches(|c| c == '"' || c == '\'')
+        }
+        let compact: String = t
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let file = ["", "\"", "'"].iter().any(|q| {
+            ["\"file\"", "'file'"]
+                .iter()
+                .any(|v| compact == format!("{q}{KEY}{q}={v}"))
         });
-        value != Some("file")
+        !file
     })
 }
 
@@ -2500,11 +2512,9 @@ fn run_logout(
         .current_dir(dir)
         .env_clear() // nothing of aibd's (afb95 B)
         .envs(env.iter().map(|(k, v)| (k, v)));
+    // its own group: at the limit the whole group is killed, a node shell's program too (afb95 M1)
     #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        c.process_group(0);
-    }
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
     let (code, _dropped) = crate::gh_view::run_timed(c, &crate::timers::ACCOUNT_LOGOUT, None);
     code.map(|_| ()).ok_or("logout_unconfirmed")
 }
@@ -2532,7 +2542,8 @@ pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
     let (Some(f), Some(lo)) = (family(&provider), logout_of(&provider)) else {
         return refuse(StatusCode::CONFLICT, "not_supported");
     };
-    if !logout_runs_on(lo.family, std::env::consts::OS) {
+    let first = id == first_id(f.name);
+    if !logout_runs_on(lo.family, std::env::consts::OS, first) {
         return refuse(StatusCode::CONFLICT, "logout_unavailable");
     }
     let home = match home_or_refuse() {
@@ -2540,7 +2551,6 @@ pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
         Err(r) => return *r,
     };
     let book = read_book(&home);
-    let first = id == first_id(f.name);
     if !first && book.account(&id).filter(|a| a.family == f.name).is_none() {
         return refuse(StatusCode::NOT_FOUND, "no_account");
     }
@@ -2585,11 +2595,15 @@ pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
     let ask = crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_LOGOUT,
-        resource: if first {
-            format!("登出 {provider} 帳號「{label}」(這台終端機裡的 {provider} 也會一起登出)")
-        } else {
-            format!("登出 {provider} 帳號「{label}」")
-        },
+        // the warnings at the end: a long name is cut in the middle, the end is kept
+        resource: format!(
+            "登出 {provider} 帳號「{label}」。這台存的登入(含 API key)會刪掉{}",
+            if first {
+                format!(",這台終端機裡的 {provider} 也會一起登出")
+            } else {
+                String::new()
+            }
+        ),
         params: serde_json::to_vec(&json!({"provider": provider, "id": id})).unwrap_or_default(),
         by,
     };
@@ -2597,7 +2611,7 @@ pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
         let mut shown = vec![
             json!({"k": "家", "v": provider}),
             json!({"k": "名稱", "v": label}),
-            json!({"k": "", "v": "之後要用這一組得重新登入"}),
+            json!({"k": "", "v": "這一組在這台存的登入(含 API key)會刪掉,之後要用得重新登入"}),
         ];
         if first {
             shown.push(json!({"k": "", "v": format!("這台終端機裡的 {provider} 也會一起登出")}));
@@ -4242,6 +4256,7 @@ mod tests {
             "model = \"o3\"\n",
             "cli_auth_credentials_store = \"file\"\n",
             "cli_auth_credentials_store='file' # kept here\n",
+            "\"cli_auth_credentials_store\" = \"file\"\n",
             "# cli_auth_credentials_store = \"keyring\"\n",
         ] {
             assert!(!not_file_store(yes), "reason: file_store_refused {yes:?}");
@@ -4251,6 +4266,9 @@ mod tests {
             "  cli_auth_credentials_store=\"auto\"\n",
             "cli_auth_credentials_store\n",
             "[profiles.x]\ncli_auth_credentials_store = \"keyring\"\n",
+            "\"cli_auth_credentials_store\" = \"keyring\"\n",
+            "cli_auth_credentials_store_v2 = \"file\"\n",
+            "auth = { cli_auth_credentials_store = \"keyring\" }\n",
         ] {
             assert!(not_file_store(no), "reason: keyring_store_run {no:?}");
         }
@@ -4321,16 +4339,27 @@ mod tests {
             !env.iter().any(|(k, _)| k == "CLAUDE_CONFIG_DIR"),
             "reason: claude_first_moved"
         );
-        // 5b560 12-09: claude's logout never on a Mac (its login is the user's keychain)
-        assert!(!logout_runs_on("claude", "macos"), "reason: claude_mac_run");
-        for os in ["windows", "linux"] {
-            assert!(logout_runs_on("claude", os), "reason: claude_off_{os}");
+        // 5b560 12-09 / afb95 M3: claude only where measured, Windows' first account
+        assert!(
+            logout_runs_on("claude", "windows", true),
+            "reason: claude_off_windows"
+        );
+        for (os, first) in [
+            ("macos", true),
+            ("linux", true),
+            ("windows", false),
+            ("macos", false),
+        ] {
+            assert!(
+                !logout_runs_on("claude", os, first),
+                "reason: claude_run_unmeasured {os} {first}"
+            );
         }
         for os in ["macos", "windows", "linux"] {
-            assert!(logout_runs_on("codex", os), "reason: codex_off_{os}");
+            assert!(logout_runs_on("codex", os, false), "reason: codex_off_{os}");
         }
         assert!(
-            !logout_runs_on("agy", "linux"),
+            !logout_runs_on("agy", "linux", true),
             "reason: family_not_measured"
         );
     }
@@ -4370,7 +4399,7 @@ mod tests {
         let prog = d.path().join("fake-codex");
         std::fs::write(
             &prog,
-            "#!/bin/sh\n{ echo \"args=$*\"; echo \"pwd=$(pwd -P)\"; env | sort; } > \"$CODEX_HOME/ran\"\nrm -f \"$CODEX_HOME/auth.json\"\necho TOKEN-OUT\n",
+            "#!/bin/sh\n{ echo \"args=$*\"; echo \"pwd=$(pwd -P)\"; echo \"group=$(ps -o pgid= -p $$ | tr -d ' ') pid=$$\"; env | sort; } > \"$CODEX_HOME/ran\"\nrm -f \"$CODEX_HOME/auth.json\"\necho TOKEN-OUT\n",
         )
         .unwrap();
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -4391,6 +4420,13 @@ mod tests {
             ran.contains(&format!("pwd={}\n", real.display())),
             "reason: not_in_folder {ran}"
         );
+        // its own group (afb95 M1): the group's number is its own pid
+        let group = ran
+            .lines()
+            .find_map(|l| l.strip_prefix("group="))
+            .unwrap_or_default();
+        let (g, p) = group.split_once(" pid=").unwrap_or_default();
+        assert!(!g.is_empty() && g == p, "reason: not_own_group {ran}");
         // cargo hands its CARGO_* to every test: none of them gets through
         assert!(!ran.contains("CARGO_"), "reason: env_leaked {ran}");
         assert!(logged_out(lo, &dir), "reason: gone_not_seen");
