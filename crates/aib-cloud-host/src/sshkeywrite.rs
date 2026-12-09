@@ -5,10 +5,18 @@
 //! shuts every member out or lets a key in that should not be. It is therefore only ever
 //! changed whole, under the host lock, in this order:
 //!
+//! 0. the folder it is in must be a folder (not a link to one), owned by the file's owner and
+//!    writable by nobody else: root does not write where another user could swap a name
+//!    under it (001c4 L1, afb95 N1 on 9d522cf7a8);
 //! 1. the file as it is now is read without following a link (a link, or anything but a
 //!    regular file, is refused and nothing is written) and kept, or "it was not there";
 //! 2. every line of the new text is read by `ssh-keygen -l` on its own: one it cannot read
-//!    refuses the write before anything is on disk;
+//!    refuses the write before anything is on disk. `ssh-keygen -l` reads the key and skips
+//!    the options in front of it without judging them (afb95 N3): the options are right
+//!    because `aib_cloud::roster::jump_lines` / `ct_lines` wrote them, and an `expiry-time`
+//!    ending in `Z` is right only on OpenSSH 9.1 or later, which `add` checks first. A text
+//!    holding a carriage return or a NUL is refused before that (`lines` would drop a `\r`,
+//!    so the line asked about would not be the line written: 001c4 N3, afb95 N2);
 //! 3. the new text goes to a temporary file in the same directory, created only if it is
 //!    not there yet (`O_CREAT | O_EXCL`: one left behind is somebody's, not ours to write
 //!    over), owned root:root, mode 0644, synced;
@@ -20,6 +28,11 @@
 //! What can go wrong ends in one of three ways, each with its word for the log:
 //! refused (nothing was changed, exit 2), rolled back (the file is what it was, exit 4) or
 //! stuck (neither the new nor the old file could be read back, exit 7: a person looks).
+//! The words are P2a-0 r1 §6's (`keygen_rejects_line`, `stage_failed`, `swap_failed`,
+//! `readback_differs`) and the r5b addendum's (`temp_exists`, `key_text_unended`,
+//! `key_file_is_link`, `key_file_not_regular`, `key_file_too_big`, `key_file_unreadable`),
+//! with `key_dir_unsafe` and `key_text_bad_char`. `stage_failed` is a refusal: the key file
+//! was not touched (001c4 N2).
 //!
 //! The site's own file inside the container is written by the container itself (`pct exec`),
 //! never by the host through the container's root path (P2a-0 r1 §7b, 5b560 ②); that is
@@ -148,6 +161,18 @@ fn open_nofollow(path: &Path) -> std::io::Result<Option<File>> {
     }
 }
 
+/// Whether the folder of `path` is safe to write in as root: a folder (its own name not a
+/// link), owned by `owner`'s user, with no write for group or others; `key_dir_unsafe`
+/// otherwise, also when it cannot be read.
+pub fn dir_safe(path: &Path, owner: Owner) -> Result<(), &'static str> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let m = fs::symlink_metadata(dir).map_err(|_| "key_dir_unsafe")?;
+    if !m.file_type().is_dir() || m.uid() != owner.uid || m.mode() & 0o022 != 0 {
+        return Err("key_dir_unsafe");
+    }
+    Ok(())
+}
+
 /// What `path` holds now, as a regular file read without following a link; `Err` with the
 /// word when it is a link, not a regular file, too big or unreadable.
 pub fn read_before(path: &Path) -> Result<Before, &'static str> {
@@ -169,6 +194,10 @@ pub fn read_before(path: &Path) -> Result<Before, &'static str> {
     f.take(KEY_FILE_MAX + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| "key_file_unreadable")?;
+    // it may have grown between the stat and the read (001c4 N1): never keep a cut copy
+    if bytes.len() as u64 > KEY_FILE_MAX {
+        return Err("key_file_too_big");
+    }
     Ok(Before::Was(bytes))
 }
 
@@ -239,6 +268,7 @@ fn swap_in(path: &Path, bytes: &[u8], owner: Owner) -> Result<(), &'static str> 
 /// Puts back what [`read_before`] kept, by the same steps, and reads it back: the kept bytes
 /// written whole, or the file removed when there was none. `Ok` only when it reads back.
 pub fn put_back(_held: &Held, path: &Path, before: &Before, owner: Owner) -> Result<(), ()> {
+    dir_safe(path, owner).map_err(|_| ())?;
     put_back_unlocked(path, before, owner)
 }
 
@@ -294,7 +324,11 @@ fn write_key_file_then(
     lines: &dyn KeyLines,
     between: impl FnOnce(&Path),
 ) -> Result<Before, WriteBad> {
+    dir_safe(path, owner).map_err(WriteBad::Refused)?;
     let before = read_before(path).map_err(WriteBad::Refused)?;
+    if text.contains(['\r', '\0']) {
+        return Err(WriteBad::Refused("key_text_bad_char"));
+    }
     if !text.is_empty() && !text.ends_with('\n') {
         return Err(WriteBad::Refused("key_text_unended"));
     }
@@ -303,9 +337,12 @@ fn write_key_file_then(
     }
     match swap_in(path, text.as_bytes(), owner) {
         Ok(()) => {}
-        // the temporary file was there before us: not ours, nothing touched
+        // the temporary file was there before us: not ours, nothing touched (the caller's log
+        // line names [`temp_path`], 001c4 N4)
         Err("temp_exists") => return Err(WriteBad::Refused("temp_exists")),
-        // the temporary file could not be written (`stage_failed`: the key file untouched), or
+        // the temporary file could not be written: the key file was never touched, so this
+        // is a refusal, not a roll-back (001c4 N2)
+        Err("stage_failed") => return Err(WriteBad::Refused("stage_failed")),
         // the rename or the directory sync failed (`swap_failed`: the file may or may not be
         // the new one); put the old one back all the same and read it back
         Err(w) => {
@@ -545,6 +582,68 @@ mod tests {
         // the directory is gone: nothing can be put back, and that is said
         let gone = d.join("nodir/ez2j-site1");
         assert_eq!(locked(&d, |h| put_back(h, &gone, &before, me(&d))), Err(()));
+    }
+
+    /// The folder: one others may write in, a link to a folder, or one another user owns is
+    /// refused before anything is read or written (001c4 L1, afb95 N1); a text with a
+    /// carriage return or a NUL is refused (001c4 N3, afb95 N2).
+    #[test]
+    fn a_key_folder_others_could_change_is_refused() {
+        let d = scratch("dir");
+        let keys = d.join("keys");
+        let f = keys.join("ez2j-site1");
+        put(&f, LINE_A.as_bytes(), 0o644);
+        fs::set_permissions(&keys, fs::Permissions::from_mode(0o777)).unwrap();
+        let got = locked(&d, |h| write_key_file(h, &f, LINE_B, me(&d), &all()));
+        assert_eq!(got, Err(WriteBad::Refused("key_dir_unsafe")));
+        assert_eq!(
+            locked(&d, |h| put_back(h, &f, &Before::Absent, me(&d))),
+            Err(())
+        );
+        assert_eq!(
+            fs::read_to_string(&f).unwrap(),
+            LINE_A,
+            "reason: dir_unsafe_untouched"
+        );
+        fs::set_permissions(&keys, fs::Permissions::from_mode(0o775)).unwrap();
+        assert_eq!(
+            locked(&d, |h| write_key_file(h, &f, LINE_B, me(&d), &all())),
+            Err(WriteBad::Refused("key_dir_unsafe"))
+        );
+        fs::set_permissions(&keys, fs::Permissions::from_mode(0o755)).unwrap();
+        let not_me = Owner {
+            uid: me(&d).uid.wrapping_add(1),
+            gid: me(&d).gid,
+        };
+        assert_eq!(
+            locked(&d, |h| write_key_file(h, &f, LINE_B, not_me, &all())),
+            Err(WriteBad::Refused("key_dir_unsafe"))
+        );
+        let link = d.join("linkdir");
+        std::os::unix::fs::symlink(&keys, &link).unwrap();
+        assert_eq!(
+            locked(&d, |h| write_key_file(
+                h,
+                &link.join("ez2j-site1"),
+                LINE_B,
+                me(&d),
+                &all()
+            )),
+            Err(WriteBad::Refused("key_dir_unsafe"))
+        );
+        assert_eq!(fs::read_to_string(&f).unwrap(), LINE_A);
+        // the safe folder takes the write
+        assert!(locked(&d, |h| write_key_file(h, &f, LINE_B, me(&d), &all())).is_ok());
+        for bad in [
+            format!("{}\r\n", LINE_A.trim_end()),
+            format!("{}\0\n", LINE_A.trim_end()),
+        ] {
+            assert_eq!(
+                locked(&d, |h| write_key_file(h, &f, &bad, me(&d), &all())),
+                Err(WriteBad::Refused("key_text_bad_char"))
+            );
+        }
+        assert_eq!(fs::read_to_string(&f).unwrap(), LINE_B);
     }
 
     /// The words and the exit codes the command prints (P2a-0 r2 §C).
