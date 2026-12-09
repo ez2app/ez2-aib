@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SC1-SC28 (18992 12-10, customer ssh P2a-2, P2a-0 r1 §7a, r2 §A / §B, r4 §J / §K, r5 A; afb95 N2 on 2263720e24,
+# SC1-SC28, CL1-CL6 (18992 12-10, customer ssh P2a-2, P2a-0 r1 §7a, r2 §A / §B, r4 §J / §K, r5 A; afb95 N2 on 2263720e24,
 # afb95 L1 on 9d522cf7a8): site ssh-key add checks the host (jump block, OpenSSH 9.1+, the site's jump account made
 # before any sshd -T, every jump account's and the host's sshd -T, lines not written by the tool) before writing,
 # then writes roster -> container -> jump -> hop and puts back last first; remove revokes, narrows both files,
@@ -122,3 +122,27 @@ sc '        Ok(None) => done.ct_skipped += 1,' \
 sc '    match host.read_ct_keys(site.vmid, code) {' \
    '    match if jump_failed { Ok(None) } else { host.read_ct_keys(site.vmid, code) } { // knife' \
    a_remove_that_cannot_write_the_jump_file_still_disconnects_and_turns_the_hop_off
+# CL1 add without --ticket goes on with a ticket of its own
+sc '                ticket: take("ticket").ok_or("ticket_missing")?.to_owned(),' \
+   '                ticket: take("ticket").unwrap_or("R-0123456789abcdef").to_owned(), // knife' \
+   the_command_line_takes_only_its_own_words
+# CL2 a word add does not take is taken
+sc '            if !only(&all) {' \
+   '            if !only(&all) && false { // knife' \
+   the_command_line_takes_only_its_own_words
+# CL3 a flag given twice: the first one wins
+sc '            if flags.iter().any(|(n, _)| *n == name) {' \
+   '            if flags.iter().any(|(n, _)| *n == name) && false { // knife' \
+   the_command_line_takes_only_its_own_words
+# CL4 remove takes another flag
+sc '            if !only(&["by"]) {' \
+   '            if !only(&["by"]) && false { // knife' \
+   the_command_line_takes_only_its_own_words
+# CL5 a private key file is read as a key
+sc '    if private.iter().any(|p| text.contains(p)) {' \
+   '    if private.iter().any(|p| text.contains(p)) && false { // knife' \
+   a_key_file_holds_one_public_key
+# CL6 the fingerprint is taken from --expect-fp, not from the key
+sc '    let fingerprint = crate::gate::fingerprint(&key.blob);' \
+   '    let fingerprint = if key.blob.is_empty() { String::new() } else { expect_fp.to_owned() }; // knife' \
+   the_command_line_adds_with_the_hosts_own_fingerprint
