@@ -154,7 +154,11 @@ mod tests {
     #[test]
     fn os_windows_is_not_a_job_rust_cell() {
         let w = Some("windows_in_job_rust");
-        assert_eq!(h("# aib-knives: os=windows\n"), w, "reason: windows_in_job_rust");
+        assert_eq!(
+            h("# aib-knives: os=windows\n"),
+            w,
+            "reason: windows_in_job_rust"
+        );
         assert_eq!(h("# aib-knives: job=rust\n# aib-knives: os=windows\n"), w);
         // a reason does not make it run anywhere
         assert_eq!(h("# aib-knives: os=windows   # why\n"), w);
