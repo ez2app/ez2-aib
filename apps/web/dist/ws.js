@@ -6553,11 +6553,13 @@
       // afb95 H(5b560 12-09 實量:aibd 打勾 ⇒ 每一席都借得到):螢幕錄製只給 aib-capture;aibd 自己被勾 ⇒ 請人把那一筆拿掉(拿掉不是加程式)
       // 5b560 12-09 r9 第二版(afb95:教人「+ 加回路徑」等於教人把權限給同帳號換過的假程式):不提 −、+、路徑、⌘⇧G;
       // 第一次 = 按「打開螢幕錄製設定」→ 系統自己詢問 → 勾;已打勾還不行 ⇒ 用換版單重裝 AIB(重開不會讓權限回來,不寫那一句)
-      CT.note = code === 'aibd_has_screen_permission' ? 'AIB 主程式在「螢幕錄製」清單裡被打勾了:這樣每一席都看得到螢幕。請在清單裡選 AIB 主程式那一筆(不是 ' + scrApp().name + '),按清單下方的「−」把它拿掉;截圖改由 ' + scrApp().name + ' 負責' : code === 'capture_unavailable' ? 'AIB 現在沒辦法用 ' + scrApp().name + ' 截圖(它不在、不是這一版 AIB 的,或讀不到螢幕錄製的狀態),截圖先停用' : CT.perm ? (CT.permAsked ? 'Mac 還是說 ' + scrApp().name + ' 沒有「螢幕錄製」。如果清單裡 ' + scrApp().name + ' 已經打勾還是不行,請用換版單重裝 AIB' : 'Mac 還沒允許 ' + scrApp().name + '「螢幕錄製」:按 📸 旁邊的「打開螢幕錄製設定」,系統會跳出詢問;允許後在清單裡把 ' + scrApp().name + ' 打勾,再按一次 📸') : code === 'screen_permission_needed' ? 'Mac 要先在「系統設定 → 隱私權與安全性 → 螢幕錄製」允許 ' + scrApp().name + '(你自己按),再按一次 📸' : code === 'capture_rate' ? '截太快了:一分鐘最多 6 張' : code === 'capture_busy' ? '上一張還在選:先在螢幕上拖框或按 Esc' : (code === 'screen_capture_unsupported' || code === 'not_supported') ? '這台的 AIB 不能截圖' : '截圖失敗:' + errText(e);
+      CT.note = code === 'aibd_has_screen_permission' ? SCR_AIBD_TICKED : code === 'capture_unavailable' ? 'AIB 現在沒辦法用 ' + scrApp().name + ' 截圖(它不在、不是這一版 AIB 的,或讀不到螢幕錄製的狀態),截圖先停用' : CT.perm ? (CT.permAsked ? 'Mac 還是說 ' + scrApp().name + ' 沒有「螢幕錄製」。如果清單裡 ' + scrApp().name + ' 已經打勾還是不行,請用換版單重裝 AIB' : 'Mac 還沒允許 ' + scrApp().name + '「螢幕錄製」:按 📸 旁邊的「打開螢幕錄製設定」,系統會跳出詢問;允許後在清單裡把 ' + scrApp().name + ' 打勾,再按一次 📸') : code === 'screen_permission_needed' ? 'Mac 要先在「系統設定 → 隱私權與安全性 → 螢幕錄製」允許 ' + scrApp().name + '(你自己按),再按一次 📸' : code === 'capture_rate' ? '截太快了:一分鐘最多 6 張' : code === 'capture_busy' ? '上一張還在選:先在螢幕上拖框或按 Esc' : (code === 'screen_capture_unsupported' || code === 'not_supported') ? '這台的 AIB 不能截圖' : '截圖失敗:' + errText(e);
       render();
     }
   }
   // 9ad07 / 5b560 12-09:照實寫殘留風險 —— B 之前 AIB 不核對清單裡那一支是不是 AIB 自己裝的
+  // 5b560 12-09:aibd 自己被勾那一句寫系統清單上顯示的名字 aibd(人照字在清單裡找得到);頁面上只有這一行可以,ws-static 的 Andy 11-21 規則只放這一整行
+  const SCR_AIBD_TICKED = '「螢幕錄製」清單裡的 aibd(AIB 的主程式)被打勾了:這樣每一席都看得到螢幕。請在清單裡選 aibd 那一筆,按清單下方的「−」把它拿掉(只拿掉 aibd,不要動 aib-capture);截圖改由 aib-capture 負責';
   const SCR_RISK = '注意:這版 AIB 還不會核對清單裡的那一支是不是 AIB 自己裝的,只在這台是你自己在用的電腦時打勾';
   // 5b560 12-09 r9:螢幕錄製清單裡要勾的那一個:H 之後是 aib-capture(aibd 旁邊那一支,aibd 每次 📸 新起它)
   function scrApp() { return { name: 'aib-capture' }; } // function:工具列在它上面就會畫,要先有

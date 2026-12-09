@@ -22,3 +22,5 @@ k apps/web/dist/ws.js "' 已經可以錄製螢幕;要關掉,在那一頁取消 '
 k apps/web/dist/ws.js "' 打勾,再按一次 📸')" "' 打勾,再按一次 📸(找不到就按 + 加回,選檔時按 ⌘⇧G)')"
 # SW5 the leftover risk is not said (9ad07 / 5b560; red on perm_risk_unsaid)
 k apps/web/dist/ws.js "再按一次 📸。' + SCR_RISK;" "再按一次 📸';"
+# SW6 the one line allowed to say aibd (5b560 12-09) says more than the list's name (red on aibd_exception_not_one_line / page_says_aibd)
+k apps/web/dist/ws.js "(只拿掉 aibd,不要動 aib-capture)" "(只拿掉 aibd,aibd 會自己重開)"

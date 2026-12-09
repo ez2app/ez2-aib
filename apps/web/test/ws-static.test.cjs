@@ -557,7 +557,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(po.CT.note.endsWith('只在這台是你自己在用的電腦時打勾') && /還不會核對清單裡的那一支是不是 AIB 自己裝的/.test(po.CT.note), 'reason: perm_risk_unsaid ' + po.CT.note); // 9ad07 / 5b560:B 之前照實寫殘留風險
     // afb95 H:aibd 自己被勾 ⇒ 請人移除 aibd 那筆(按鈕照給);aib-capture 起不來 ⇒ 說停用,不給按鈕
     const ah = await run(() => ({ throwCode: 'aibd_has_screen_permission' }));
-    ok(/AIB 主程式那一筆.*按清單下方的「−」把它拿掉/.test(ah.CT.note) && ah.CT.perm === true, 'reason: aibd_ticked_word ' + ah.CT.note + ' ' + ah.CT.perm);
+    ok(/^「螢幕錄製」清單裡的 aibd\(AIB 的主程式\)被打勾了.*請在清單裡選 aibd 那一筆,按清單下方的「−」把它拿掉/.test(ah.CT.note) && ah.CT.perm === true, 'reason: aibd_ticked_word ' + ah.CT.note + ' ' + ah.CT.perm);
     const cu = await run(() => ({ throwCode: 'capture_unavailable' }));
     ok(/截圖先停用/.test(cu.CT.note) && cu.CT.perm === false, 'reason: unavailable_word ' + cu.CT.note + ' ' + cu.CT.perm);
     // 9ad07 #991 M1:設定鈕那邊 aib-capture 不在 / 不是這一版的 ⇒ 不叫人去勾(清單裡不會有它)
@@ -926,12 +926,16 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
 {
   const dist = path.join(root, 'apps/web/dist');
   const bad = [];
+  // 5b560 12-09 唯一例外:aibd 自己在「螢幕錄製」清單被勾,那一句寫清單上顯示的名字 aibd。只放 ws.js 裡一字不差的這一整行,別處照擋
+  const AIBD_OK = '  const SCR_AIBD_TICKED = \'「螢幕錄製」清單裡的 aibd(AIB 的主程式)被打勾了:這樣每一席都看得到螢幕。請在清單裡選 aibd 那一筆,按清單下方的「−」把它拿掉(只拿掉 aibd,不要動 aib-capture);截圖改由 aib-capture 負責\';';
+  let aibdOk = 0;
   const pat2 = /['`](aibd|AIBD)(?=[ \u3000-\u9fff\uff00-\uffef])|(?<=[ \u3000-\u9fff\uff00-\uffef])(aibd|AIBD)['`]/g;
   const pat = /(?<![A-Za-z0-9_:.'\\-])(?<!叫 )(aibd|AIBD)(?![A-Za-z0-9_:.'-]| ctl| 的工具伺服器)/g;
   for (const f of fs.readdirSync(dist).filter((x) => /\.(js|html|css)$/.test(x))) {
     fs.readFileSync(path.join(dist, f), 'utf8').split('\n').forEach((l, i) => {
       const t = l.trimStart();
       if (/^(\/\/|\*|\/\*|<!--)/.test(t)) return;
+      if (f === 'ws.js' && l === AIBD_OK) { aibdOk += 1; return; }
       const cut = l.indexOf(' // ');
       const code = cut < 0 ? l : l.slice(0, cut);
       // 字串開頭或結尾的 aibd('aibd 回了'、'連不上 aibd'):上面為了放過 'aibd' 程式比對,前後是引號就不看,這裡補(1a93b 合併時抓到 34 處)
@@ -940,6 +944,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     });
   }
   ok(bad.length === 0, 'reason: page_says_aibd (對外要寫 AIB)\n' + bad.slice(0, 20).join('\n'));
+  ok(aibdOk === 1, 'reason: aibd_exception_not_one_line ' + aibdOk);
   // 規則本身:擋得到、放得過
   const probe = (s) => s.match(pat) !== null;
   ok(probe("'連不上 aibd(重試中)'") && probe('Cannot reach aibd') && probe('<small>aibd</small>'), 'reason: brand_rule_misses');
