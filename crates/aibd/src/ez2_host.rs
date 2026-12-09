@@ -36,7 +36,7 @@ pub const KEY: &str = "ez2host_ed25519";
 pub const COMMENT: &str = "aib-ez2host";
 const KNOWN: &str = "ez2host_known_hosts";
 pub const DIR: &str = "ez2host";
-const BOOK: &str = "hosts.json";
+pub(crate) const BOOK: &str = "hosts.json";
 const ENDPOINT: &str = "endpoint";
 /// The account the host's gate runs as.
 const USER: &str = "ez2host";

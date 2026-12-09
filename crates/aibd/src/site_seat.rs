@@ -1535,21 +1535,45 @@ pub fn page_logs_ask(body: &Value) -> Result<Ask, &'static str> {
 }
 
 /// Whether this AIB shows site logs on its page: it holds an unexpired Ez2 card whose role is
-/// `owner` or `admin` (5b560 12-10; the host's own table also lets an analyst read logs, the page
-/// does not).
+/// `owner` or `admin`, and no unexpired card of another role (5b560 12-10; the host's own table
+/// also lets an analyst read logs, the page does not). The card book does not say which site is
+/// whose: the customer entry scopes the sites by this AIB's key, so with an owner card for one
+/// customer and a lesser card for another the page could not tell a site of the second apart.
+/// Such a book is refused whole rather than guessed (18992 REVIEW-pr1006 L1).
 pub fn page_logs_may(rows: &[crate::ez2_host::Row], now: u64) -> bool {
-    rows.iter()
-        .any(|r| r.expires_at > now && (r.role == "owner" || r.role == "admin"))
+    let live: Vec<_> = rows.iter().filter(|r| r.expires_at > now).collect();
+    !live.is_empty() && live.iter().all(|r| r.role == "owner" || r.role == "admin")
 }
 
-fn secret_res() -> &'static [(regex::Regex, &'static str)] {
-    static R: std::sync::OnceLock<Vec<(regex::Regex, &'static str)>> = std::sync::OnceLock::new();
+/// The gate of [`logs_act`] before the host is asked: the card book ([`page_logs_may`]), then
+/// the entry's endpoint.
+fn page_logs_gate(data: &Path, now: u64) -> Result<crate::ez2_host::Endpoint, &'static str> {
+    if !page_logs_may(&crate::ez2_host::load(data), now) {
+        return Err("not_admin");
+    }
+    crate::ez2_host::endpoint_of(data).ok_or("ez2_no_endpoint")
+}
+
+/// The masks, or none when one does not compile: then no line is shown ([`mask_secret`]; 18992
+/// REVIEW-pr1006 N1).
+fn secret_res() -> Option<&'static [(regex::Regex, &'static str)]> {
+    static R: std::sync::OnceLock<Option<Vec<(regex::Regex, &'static str)>>> =
+        std::sync::OnceLock::new();
     R.get_or_init(|| {
         [
-            // `password=…`, `define('DB_PASSWORD', '…')`, `Authorization: Bearer …`: the name stays, the value goes
+            // `password=…`, `dbpass: …`, `define('DB_PASSWORD', '…')`, `Authorization: Bearer …`:
+            // the name stays, the value goes, to the end of the line or the next `,` `;` `&`
+            // (`password: two words` goes whole). A comma separates only after a quoted name
+            // (`Invalid token, please retry` stays; 18992 L3 / N3)
             (
-                r#"(?i)\b((?:[A-Za-z0-9]+_)*(?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth(?:orization)?|cookie|salt)(?:_[A-Za-z0-9]+)*["']?\s*(?:=>|[:=,])\s*)(?:(?:bearer|basic)\s+)?("[^"]*"|'[^']*'|\S+)"#,
+                r#"(?i)\b([A-Za-z0-9_]*(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth(?:orization)?|cookie|salt)[A-Za-z0-9_]*(?:["']\s*,|["']?\s*(?:=>|[:=]))\s*)(?:(?:bearer|basic)\s+)?("[^"]*"|'[^']*'|[^\s,;&][^,;&]*)"#,
                 "${1}…",
+            ),
+            // a database connect in a PHP stack trace or warning: every argument goes
+            // (`mysqli_real_connect(Object(mysqli), 'localhost', 'wpuser', 'hunter2', …)`)
+            (
+                r"(?i)\b((?:[A-Za-z0-9_]*connect|PDO->__construct|new\s+PDO)\s*\().*$",
+                "${1}…)",
             ),
             (r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+", "${1} …"),
             // a public or private key body after its kind word
@@ -1561,9 +1585,10 @@ fn secret_res() -> &'static [(regex::Regex, &'static str)] {
             (r"(://[^/\s:@]+:)[^@\s/]+@", "${1}…@"),
         ]
         .into_iter()
-        .filter_map(|(re, to)| regex::Regex::new(re).ok().map(|r| (r, to)))
+        .map(|(re, to)| regex::Regex::new(re).ok().map(|r| (r, to)))
         .collect()
     })
+    .as_deref()
 }
 
 /// A long run of letters, digits and `+=_-` (no `/`, so file paths stay) with upper, lower and
@@ -1577,17 +1602,17 @@ fn tokenish(run: &str) -> bool {
     hex || mixed
 }
 
-/// Password- and key-shaped text in one log line becomes `…`; a line inside a private key block
-/// (or naming one) is dropped whole.
+/// Password- and key-shaped text in one log line becomes `…`; a line naming a private key is
+/// dropped whole (the lines between a key's first and last are [`page_logs_view`]'s).
 pub fn mask_secret(line: &str) -> String {
-    if line.contains("PRIVATE KEY")
-        || line.contains("PuTTY-User-Key-File")
-        || line.contains("b3BlbnNzaC1rZXktdjE")
-    {
+    let Some(res) = secret_res() else {
+        return "…".into();
+    };
+    if key_start(line).is_some() || line.contains("b3BlbnNzaC1rZXktdjE") {
         return "…".into();
     }
     let mut t = line.to_owned();
-    for (re, to) in secret_res() {
+    for (re, to) in res {
         t = re.replace_all(&t, *to).into_owned();
     }
     let mut out = String::with_capacity(t.len());
@@ -1612,17 +1637,56 @@ pub fn mask_secret(line: &str) -> String {
     out
 }
 
+/// Where a private key starts in a line, and the word its last line carries: a PEM / OpenSSH
+/// `-----BEGIN … PRIVATE KEY-----` ends at `-----END`, a PuTTY file at `Private-MAC:`.
+fn key_start(line: &str) -> Option<&'static str> {
+    if line.contains("PRIVATE KEY") {
+        Some("-----END")
+    } else if line.contains("PuTTY-User-Key-File") {
+        Some("Private-MAC:")
+    } else {
+        None
+    }
+}
+
+/// The log's lines with each private key, from its first line to its last, as one `…`; a key
+/// with no last line takes every line after it (18992 REVIEW-pr1006 M1: the base64 lines
+/// between were shown in pieces).
+fn without_keys<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut until: Option<&'static str> = None;
+    for l in lines {
+        if let Some(end) = until {
+            if l.contains(end) {
+                until = None;
+            }
+            continue;
+        }
+        if let Some(end) = key_start(l) {
+            out.push("…".to_owned());
+            // a one-line key (BEGIN and END on the same line) closes itself
+            if !(end == "-----END" && l.contains(end)) {
+                until = Some(end);
+            }
+            continue;
+        }
+        out.push(mask_secret(l));
+    }
+    out
+}
+
 /// What of [`shown`]'s logs answer reaches the page: `done`, `code`, `site`, the newest lines
-/// within [`PAGE_LOG_LINES`] / [`PAGE_LOG_BYTES`], each through [`mask_secret`], and `cut`.
+/// within [`PAGE_LOG_LINES`] / [`PAGE_LOG_BYTES`], each through [`mask_secret`] (a private key
+/// as one `…`), and `cut`.
 pub fn page_logs_view(v: &Value) -> Value {
-    let rows: Vec<String> = v["lines"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
-        .iter()
-        .filter_map(Value::as_str)
-        .map(mask_secret)
-        .collect();
+    let rows: Vec<String> = without_keys(
+        v["lines"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(Value::as_str),
+    );
     let mut keep: Vec<String> = Vec::new();
     let mut bytes = 0usize;
     for r in rows.iter().rev() {
@@ -1656,10 +1720,7 @@ pub async fn logs_act(st: &crate::api::AppState, body: Value) -> axum::response:
     };
     let data = crate::registry::data_of(st);
     let done = tokio::task::spawn_blocking(move || {
-        if !page_logs_may(&crate::ez2_host::load(&data), now()) {
-            return Err("not_admin");
-        }
-        let endpoint = crate::ez2_host::endpoint_of(&data).ok_or("ez2_no_endpoint")?;
+        let endpoint = page_logs_gate(&data, now())?;
         entry_read(&data, &ask, &endpoint)
     })
     .await;
@@ -2274,12 +2335,17 @@ mod tests {
         }
     }
 
-    /// Only an unexpired owner or admin card shows logs on the page.
+    /// Only an unexpired owner or admin card shows logs on the page, and no unexpired card of
+    /// another role beside it (the book does not say whose site is whose; 18992 L1).
     #[test]
     fn page_logs_who() {
         assert!(page_logs_may(&[card("owner", 200)], 100));
-        assert!(page_logs_may(
+        assert!(!page_logs_may(
             &[card("viewer", 200), card("admin", 200)],
+            100
+        ));
+        assert!(page_logs_may(
+            &[card("viewer", 100), card("admin", 200)],
             100
         ));
         assert!(!page_logs_may(&[card("owner", 100)], 100));
@@ -2290,12 +2356,49 @@ mod tests {
         assert!(!page_logs_may(&[], 100));
     }
 
+    /// The act's own gate, before any host is asked: no owner / admin card ⇒ `not_admin` (not
+    /// the endpoint's word); with one it goes on to the endpoint (18992 L2).
+    #[test]
+    fn page_logs_gate_refuses_before_the_host() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(page_logs_gate(d.path(), 100).err(), Some("not_admin"));
+        let book = d.path().join(crate::ez2_host::DIR);
+        std::fs::create_dir_all(&book).unwrap();
+        let write = |rows: Vec<crate::ez2_host::Row>| {
+            std::fs::write(
+                book.join(crate::ez2_host::BOOK),
+                serde_json::to_string(&rows).unwrap(),
+            )
+            .unwrap();
+        };
+        write(vec![card("analyst", 200)]);
+        assert_eq!(
+            page_logs_gate(d.path(), 100).err(),
+            Some("not_admin"),
+            "reason: analyst_reads_logs"
+        );
+        write(vec![card("owner", 200)]);
+        assert_eq!(page_logs_gate(d.path(), 100).err(), Some("ez2_no_endpoint"));
+    }
+
     /// Password- and key-shaped text goes; file paths, messages and plain numbers stay.
     #[test]
     fn page_logs_mask() {
         for (line, want) in [
             ("define('DB_PASSWORD', 'hunter2');", "define('DB_PASSWORD', …);"),
-            ("password=hunter2 user=bob", "password=… user=bob"),
+            ("password=hunter2 user=bob", "password=…"),
+            ("dbpass=hunter2", "dbpass=…"),
+            ("passphrase: my secret words", "passphrase: …"),
+            ("password: two words; next", "password: …; next"),
+            ("Invalid token, please retry", "Invalid token, please retry"),
+            (
+                "#0 /var/www/html/wp-includes/class-wpdb.php(1982): mysqli_real_connect(Object(mysqli), 'localhost', 'wpuser', 'hunter2', NULL, 0, 0)",
+                "#0 /var/www/html/wp-includes/class-wpdb.php(1982): mysqli_real_connect(…)",
+            ),
+            (
+                "PDO->__construct('mysql:host=localhost;dbname=wp', 'wpuser', 'hunter2')",
+                "PDO->__construct(…)",
+            ),
             ("Authorization: Bearer abc.def-ghi", "Authorization: …"),
             ("got Bearer abc.def-ghi from x", "got Bearer … from x"),
             ("mysql://bob:hunter2@db/x", "mysql://bob:…@db/x"),
@@ -2339,6 +2442,30 @@ mod tests {
         assert_eq!(
             v,
             json!({"done": true, "lines": ["password=…"], "cut": false})
+        );
+        // a private key, first line to last, is one `…`; nothing of its body is left (18992 M1)
+        let pem = [
+            "before",
+            "PHP Notice: key -----BEGIN RSA PRIVATE KEY-----",
+            "MIIEpAIBAAKCAQEA1/2+abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUV/xyz0123456789ab",
+            "cd/ef+gh/ijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/abcdefghijklmnop==",
+            "-----END RSA PRIVATE KEY-----",
+            "after",
+            "PuTTY-User-Key-File-3: ssh-ed25519",
+            "Encryption: none",
+            "Private-Lines: 1",
+            "AAAAIBxyz/abcdefghijklmnopqrstuv/wxyz+0123456789",
+            "Private-MAC: 0123456789abcdef",
+            "between",
+            "-----BEGIN OPENSSH PRIVATE KEY-----",
+            "QyNTUxOQAAACD/abcdefghijklmnopqrstuvwxyz/0123456789ABCDEFGHIJKLMNOP",
+            "no end, all of it goes",
+        ];
+        let v = page_logs_view(&json!({"done": true, "lines": pem}));
+        assert_eq!(
+            v["lines"],
+            json!(["before", "…", "after", "…", "between", "…"]),
+            "reason: key_body_shown"
         );
         let v = page_logs_view(&json!({"done": false, "code": "site_unknown"}));
         assert_eq!(
