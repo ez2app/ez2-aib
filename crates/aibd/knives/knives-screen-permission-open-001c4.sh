@@ -37,7 +37,7 @@ si '            if page.carried || user_page_takes_none {' '            if false
 # PO6 the button runs the crosshair instead (reason: permopen_button)
 pg "if (k === 'permopen') return ctPermOpen();" "if (k === 'permopen') return ctShot();"
 # PO7 pressing 📸 also opens the settings by itself (reason: permopen_called_elsewhere)
-pg "    CT.perm = false; CT.note = '在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)…'; render();" "    CT.perm = false; CT.note = '在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)…'; render(); act('screen_permission_open', {}).catch(() => {});"
+pg "    CT.note = ''; CT.shooting = true; render();" "    CT.note = ''; CT.shooting = true; render(); act('screen_permission_open', {}).catch(() => {});"
 # PO8 no button when the permission is missing (reason: perm_word)
 pg "      CT.perm = code === 'screen_permission_needed' && ctHas('screen_permission_open');" "      CT.perm = code === 'screen_permission_needed' && false && ctHas('screen_permission_open');"
 # PO9 an opener that ended badly is told as opened (reason: failed_said_opened; 18992 REVIEW r7 N2)
