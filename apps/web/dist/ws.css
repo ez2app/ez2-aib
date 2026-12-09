@@ -2601,3 +2601,5 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .acall{display:flex;justify-content:flex-end;margin-top:8px}
 @media (prefers-reduced-motion:no-preference){.acpop{animation:acpin .12s ease-out}@keyframes acpin{from{opacity:0}to{opacity:1}}}
 .arrow .armini{flex-basis:100%;padding-left:22px}.arrow .acmini{display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--dim);font-size:11px}.arrow .acmi{display:inline-flex;align-items:center;white-space:nowrap}.arrow .acmi b{font-weight:500;color:var(--text);font-variant-numeric:tabular-nums}
+/* r9-3:左欄窄(帳號接力框 400px 以下)時,瀏覽器選單換到下一行,名字與狀態整個露出;名字被截時 title 看全名 */
+@container (max-width:400px){.arrow .arline{flex-wrap:wrap;row-gap:4px}.arline .arnm{flex:1 1 auto}.arline .arst{overflow:visible;flex:0 0 auto}.arrow .arline .arbr{order:9;flex:1 1 100%;max-width:none;margin-left:calc(1.2em + 26px)}}

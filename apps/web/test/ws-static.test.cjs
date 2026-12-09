@@ -5818,7 +5818,9 @@ lateChecks.push((async () => {
     ok(r.includes('5 小時<span class="acsq hi"') && r.includes('<b>62%</b>') && r.includes('5 小時<span class="acsq full"') && r.includes('<b>100%</b>') && r.includes('卡片上的大條 = 使用中那個帳號的用量') && !r.includes('沒裝多帳號接力'), 'reason: ah_relay_numbers');
     box.S.acuOpen.codex = true; { const hx = X.aiLoginHtml(), cx = hx.slice(hx.indexOf('data-achov="codex"'), hx.indexOf('data-achov="gemini"'));
       ok(X.achRelayWord('codex') === '3 個帳號 · 使用中 ①' && cx.includes('<span class="acs">3 個帳號 · 使用中 ①</span>') && (cx.match(/<div class="armini"><div class="acmini"><span class="acmi">5 小時<span class="acsq /g) || []).length === 3 && cx.includes('<span class="acsq full"'), 'reason: ah_open_relay_rows ' + (cx.match(/armini/g) || []).length + cx.slice(cx.indexOf('armini') - 50, cx.indexOf('armini') + 400)); }
+    ok(X.aiLoginHtml().includes('<b class="arnm" title="工作">工作</b>'), 'reason: ah_relay_name_no_title');
     box.S.acuOpen.codex = false;
+    box.S.acuOpen.claude = true; { const hc = X.aiLoginHtml(); ok(hc.includes('<span class="acn">每週</span>') && !hc.includes('每1週'), 'reason: ah_week_word'); } box.S.acuOpen.claude = false;
     // 「全部同步」:有 refresh 才出;只叫會回報額度的兩家(分不出帳號,不假裝每組各自同步)
     const h2 = X.aiLoginHtml(); ok(h2.includes('<div class="acall"><button type="button" class="k acsy" data-acusyncall="1">⟳ 全部同步</button></div>') && !/data-acusync="[a-z]+:/.test(h2), 'reason: ah_sync_all_button');
     const asked = []; box.act = async (t, bd) => { asked.push(t + ':' + bd.provider); return { state: 'ok', rows: [] }; }; X.acuSyncAll(); await new Promise((rs) => setImmediate(rs));
@@ -5839,7 +5841,7 @@ lateChecks.push((async () => {
     box.S.acuOpen.claude = false; name.getBoundingClientRect = () => ({ left: 1250, top: 700, bottom: 720, width: 40 }); X.achShow('claude');
     ok(pop.style.left === '882px' && pop.style.top === '572px' && pop.cls.has('up'), 'reason: ah_place_edges ' + JSON.stringify(pop.style));
     const css5 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
-    ok(css5.includes('cursor:pointer;text-align:left;min-width:0;justify-self:start;max-width:100%;width:auto}') && css5.includes('.acpop{position:fixed;z-index:60;') && css5.includes('.acsq.lo i.on{background:var(--green)}.acsq.hi i.on{background:var(--gold)}.acsq.full i.on{background:var(--red)}') && css5.includes('.acc .acq .acmb u.on{background:var(--green)}') && css5.includes('.acl.lo .acb i.on{background:var(--green)}'), 'reason: ah_css');
+    ok(css5.includes('@container (max-width:400px){.arrow .arline{flex-wrap:wrap;row-gap:4px}.arline .arnm{flex:1 1 auto}.arline .arst{overflow:visible;flex:0 0 auto}.arrow .arline .arbr{order:9;flex:1 1 100%;max-width:none;') && css5.includes('cursor:pointer;text-align:left;min-width:0;justify-self:start;max-width:100%;width:auto}') && css5.includes('.acpop{position:fixed;z-index:60;') && css5.includes('.acsq.lo i.on{background:var(--green)}.acsq.hi i.on{background:var(--gold)}.acsq.full i.on{background:var(--red)}') && css5.includes('.acc .acq .acmb u.on{background:var(--green)}') && css5.includes('.acl.lo .acb i.on{background:var(--green)}'), 'reason: ah_css');
   }
   })());
   lateChecks.push((async (box0) => { // 5b560 r8 ③:每張卡「⟳ 同步上限」+ 取回時間;超過 30 分標橘、寫按同步;沒有 act 不畫鈕;取不到 / 限流寫原因、不冒充新值

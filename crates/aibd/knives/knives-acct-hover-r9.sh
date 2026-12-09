@@ -54,6 +54,12 @@ kc '.acsq.lo i.on{background:var(--green)}' '.acsq.lo i.on{background:var(--blue
 kc '.acc .acq .acmb u.on{background:var(--green)}' '.acc .acq .acmb u.on{background:var(--blue)}'
 # AH22 名字的虛線底拉滿整欄
 kc 'min-width:0;justify-self:start;max-width:100%;width:auto}' 'min-width:0}'
+# AH33 接力列名字被截時看不到全名
+k '<b class="arnm" title="${esc(name)}">' '<b class="arnm">'
+# AH34 展開後又寫「每1週」
+k ': '\''每週'\'') + (ACU_TIER' ': '\''每1週'\'') + (ACU_TIER'
+# AH35 窄欄瀏覽器選單不換行(名字狀態被切)
+kc '.arrow .arline .arbr{order:9;flex:1 1 100%;' '.arrow .arline .arbr{order:0;flex:0 1 auto;'
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-acct-hover-r9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
