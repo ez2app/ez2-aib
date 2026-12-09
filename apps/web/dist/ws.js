@@ -1611,7 +1611,7 @@
   function needTab() {
     const L = needCards(), n = L.length, on = S.tabPop === 'need';
     const pop = on ? `<div class="tabpop tpl" role="dialog" aria-label="待決"><div class="tph"><b>待決 · ${n} 件</b><small>再點一次 / 點外面 / Esc 關</small></div><div class="tpb">${n ? L.map((c) => `<div class="ncard n${esc(c.k)}">${c.h}</div>`).join('') : '<div class="empty">現在沒有等你決定的</div>'}</div></div>` : '';
-    return `<span class="tabw">${tabBtn('need', '待決', n)}${pop}</span>`; // r10 改名(Andy 12-09:等你決定 → 待決)
+    return `<span class="tabw">${tabBtn('need', '待決', n)}${pop}</span>`; // r10 改名(12-09:等你決定 → 待決)
   }
   function inbTab(s) {
     const L = S.inbox ? cinbRows(s).L : [], n = L.length, on = S.tabPop === 'inb';
@@ -6359,7 +6359,7 @@
   // ebab8 11:56(客戶 Windows 截圖):黃字印了內部介面名 ⇒ 白話、灰字、四語;截圖那件不寫在這裡(按了會說怎麼用系統截圖貼上)
   const CT_MISS = { 'zh-TW': '這一版 AIB 還不會保存送出紀錄和收藏,重新整理這一頁就會清空。', en: "This version of AIB doesn't save sent messages or favourites yet; reloading this page clears them.", ja: 'この版の AIB は送信履歴とお気に入りをまだ保存しません。このページを再読み込みすると消えます。', ko: '이번 버전의 AIB는 보낸 기록과 즐겨찾기를 아직 저장하지 않습니다. 이 페이지를 새로 고치면 지워집니다.' };
   const ctMissWord = () => CT_MISS[typeof askLang === 'function' ? askLang() : 'zh-TW'] || CT_MISS['zh-TW'];
-  // ---- r10 按鈕併成一行(DECISION-onerow,Andy 12-09):「📸 截圖 | 待決 | 訊息 | 指令」,原本第二行工具列拿掉 ----
+  // ---- r10 按鈕併成一行(DECISION-onerow,12-09):「📸 截圖 | 待決 | 訊息 | 指令」,原本第二行工具列拿掉 ----
   // 滑過「📸 截圖」浮出:⚠ 打開螢幕錄製設定(只在 aibd 說過權限沒開時)/ 🎥 錄影(還沒做好,灰、即將開放)/ 🎨 取色 / 📎 附件(原「附圖」);點截圖本身 = 截圖。
   // 每顆旁標快捷鍵(預設 ⌃⇧S / ⌃⇧V / ⌃⇧C,Windows 是 Ctrl+Shift+同字母);點標記 → 按下新的組合 → 存:aibd 有 hotkeys_set 就存 aibd,沒有只記本頁並寫明;
   // 可還原;撞到另一顆或頁面已用的(⌥1–⌥5)、沒有 ⌃ ⌥ ⌘ 的擋下並說原因。只在 AIB 頁面在最前面時有效(瀏覽器頁面做不到全系統快捷鍵)。

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# OR1–OR25 (39ac5 12-09, r10; Andy DECISION-onerow): one row 「📸 截圖 | 待決 | 訊息 | 指令」. Hovering 📸 shows ⚠ settings (only once
+# OR1–OR25 (12-09, r10; DECISION-onerow): one row 「📸 截圖 | 待決 | 訊息 | 指令」. Hovering 📸 shows ⚠ settings (only once
 # aibd said the permission is off) / 🎥 錄影 (grey, coming soon) / 🎨 取色 / 📎 附件, each with its shortcut (⌃⇧S / ⌃⇧V / ⌃⇧C by default):
 # click the label, press the new keys; a clash or a key with no ⌃ ⌥ ⌘ is refused; kept by aibd (hotkeys_get / hotkeys_set) or, without
 # them, only on this page. ⌃⇧V in a text box is left to the browser (paste as plain text). Favourites moved into the 「指令」 list.

@@ -141,7 +141,7 @@ for (const t of acts) {
   if (t === 'account_usage_refresh' && !rust.includes('"' + t + '"')) { ok(ws.includes("const acuCanSync = () => typeof hasAct === 'function' && hasAct('account_usage_refresh') === true;") && ws.includes("if (!ACU_ENGINE[k] || !acuCanSync()) return;") && ws.includes("const btn = can ? `<button type=\"button\" class=\"k acsy\""), 'reason: branch_only_act_not_gated ' + t); continue; }
   // r9-2 常用指令(18992 12-09 約定 fav_edit abbr / pinned + fav_pin_order,排在 r8 之後寫):頁面只在 version.acts 有 fav_pin_order 才送縮寫 / 掛上 / 順序,沒有就只記本頁。合進來後拿掉這行
   if (t === 'fav_pin_order' && !rust.includes('"' + t + '"')) { ok(ws.includes("const cmdSaves = () => ctHas('fav_pin_order');") && ws.includes("if (cmdSaves() && P.every((x) => x.id)) act('fav_pin_order',"), 'reason: branch_only_act_not_gated ' + t); continue; }
-  // r10 併一行的快捷鍵(DECISION-onerow ⑦,18992 同一輪做 hotkeys_get / hotkeys_set):頁面只在 version.acts 有它們才讀、才存,沒有就只記本頁並說重整會回預設。合進來後拿掉這行
+  // r10 併一行的快捷鍵(DECISION-onerow ⑦,aibd 同一輪做 hotkeys_get / hotkeys_set):頁面只在 version.acts 有它們才讀、才存,沒有就只記本頁並說重整會回預設。合進來後拿掉這行
   if (/^hotkeys_(get|set)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!ctHas('hotkeys_get')) return;") && ws.includes("if (!ctHas('hotkeys_set')) { say('這版 AIB 還不會保存快捷鍵"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
@@ -8267,7 +8267,7 @@ const shortcutChecks = (async () => {
   ok(ws.includes("if (!cmdFavSet(f, ab !== undefined ? { abbr: e.target.value } : { pinned: e.target.checked })) { if (pn !== undefined) e.target.checked = !e.target.checked; else e.target.value = (f && f.abbr) || ''; }"), 'reason: cmd_fav_row_not_wired');
   ok(ws.includes("document.addEventListener('pointerover', (e) => { const z = e.target && e.target.closest && e.target.closest('[data-cmdzone]'); if (z || S.cmdHov || S.cmdT) cmdHover(!!z); });"), 'reason: cmd_hover_not_wired');
 }
-// r10 按鈕併成一行(DECISION-onerow,Andy 12-09):「📸 截圖 | 待決 | 訊息 | 指令」;滑過截圖浮出 ⚠ 設定(權限沒開時)/ 🎥 錄影(灰、即將開放)/ 🎨 取色 / 📎 附件;
+// r10 按鈕併成一行(DECISION-onerow,12-09):「📸 截圖 | 待決 | 訊息 | 指令」;滑過截圖浮出 ⚠ 設定(權限沒開時)/ 🎥 錄影(灰、即將開放)/ 🎨 取色 / 📎 附件;
 // 快捷鍵預設 ⌃⇧S / ⌃⇧V / ⌃⇧C,點標記改、可還原、撞鍵 / 沒修飾鍵擋;存 aibd(hotkeys_get / hotkeys_set),沒有就只記本頁;輸入框裡的 ⌃⇧V 不攔(貼上純文字)
 {
   const a = ws.indexOf('  // ---- r10 按鈕併成一行'), b = ws.indexOf('  // inRow:單席畫面');
@@ -8342,7 +8342,7 @@ const shortcutChecks = (async () => {
     vm.runInContext(ws.slice(c0, c1) + 'this.t = chatTools;', cx);
     ok(cx.t(true) === '<div class="ctw"></div>' && /<div class="rowb ctrow">\[📸\]<span class="rsep" aria-hidden="true"><\/span><span class="tabw tabr"><button type="button" class="bt tab tfav" data-ct="fav" aria-expanded="false" title="向上打開收藏清單">指令 v<\/button>/.test(cx.t()), 'reason: chat_tools_row_shape ' + cx.t()); }
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
-  // Andy 12-09:常用指令浮出列太窄(只露 4 顆)⇒ 從鈕左緣往右開、最寬 820px;出界由 floatClamp 推回(不出橫捲)
+  // 12-09:常用指令浮出列太窄(只露 4 顆)⇒ 從鈕左緣往右開、最寬 820px;出界由 floatClamp 推回(不出橫捲)
   // 420px 實量(無頭 Chrome):四顆照原本內距會把「指令」擠到第二行 ⇒ 窄視窗不換行、內距收小、拿掉分隔線
   ok(css.includes('@media (max-width:520px){.rowb:has(> .shotw){flex-wrap:nowrap;gap:5px}.rowb:has(> .shotw) .bt.tab{padding:5px 8px}.rowb:has(> .shotw) .rsep{display:none}}'), 'reason: onerow_wraps_narrow');
   // 「+ 把剛剛送出的這則加到收藏」:打開指令清單時先讀送出紀錄(不然開頁後沒按過 ↑ 就永遠不出)
