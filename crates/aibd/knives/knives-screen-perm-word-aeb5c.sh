@@ -3,8 +3,8 @@
 # SW1–SW5 (aeb5c 12-09, r9; 5b560 「螢幕錄製」字與鈕): 「打開螢幕錄製設定」 sits next to 📸 whenever this aibd has
 # screen_permission_open (macOS), not only after a refusal (Andy could not find it to switch the permission off); still refused
 # after the settings: the entry already ticked is removed with − and added back with + (the signature changed with the update),
-# never 「結束 AIB 再打開」; already allowed: where to switch it off (aibd opens no pane then). The name / path to tick is one
-# function (scrApp) so 18992's H can change it to aib-capture in one line.
+# never 「結束 AIB 再打開」; already allowed: where to switch it off (with H the pane opens then too). The name / path to tick is one
+# function (scrApp) (aib-capture since H).
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
