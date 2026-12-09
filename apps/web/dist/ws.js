@@ -6551,24 +6551,25 @@
       // 5b560 12-09(主人:按一下就自動跳出 Mac 設定):aibd 有 screen_permission_open ⇒ 一顆「打開螢幕錄製設定」,人按了才叫
       CT.perm = (code === 'screen_permission_needed' || code === 'aibd_has_screen_permission') && ctHas('screen_permission_open');
       // afb95 H(5b560 12-09 實量:aibd 打勾 ⇒ 每一席都借得到):螢幕錄製只給 aib-capture;aibd 自己被勾 ⇒ 請人把 aibd 那筆移除
-      // 5b560 12-09 r9:按過設定鈕、還是不准 ⇒ 換版後掉權限是簽章換了(不是要重開),清單裡已打勾的要 − 移除再 + 加回;不再叫人結束 AIB
-      CT.note = code === 'aibd_has_screen_permission' ? 'AIB 主程式在「螢幕錄製」裡被打勾了:這樣每一席都看得到螢幕。請到「系統設定 → 隱私權與安全性 → 螢幕錄製」選 AIB 主程式那一筆(在 ~/.ez2-aib/bin 裡、不是 ' + scrApp().name + ')按 − 移除;截圖改由 ' + scrApp().name + ' 負責' : code === 'capture_unavailable' ? '這台 Mac 沒辦法讓 ' + scrApp().name + ' 自己執行,截圖先停用' : CT.perm ? (CT.permAsked ? 'Mac 還是說 ' + scrApp().name + ' 沒有「螢幕錄製」:系統設定的螢幕錄製清單裡,如果 ' + scrApp().name + ' 已經打勾還是不行,請按 − 移除,再按 + 加回 ' + scrApp().path + '(選檔視窗預設看不到點開頭的資料夾:按 ⌘⇧G,貼上 ' + scrApp().path + ' 再按「打開」),再按 📸' : 'Mac 還沒允許 ' + scrApp().name + '「螢幕錄製」:按 📸 旁邊的「打開螢幕錄製設定」,把 ' + scrApp().name + ' 打勾,再按一次 📸') : code === 'screen_permission_needed' ? 'Mac 要先在「系統設定 → 隱私權與安全性 → 螢幕錄製」允許 ' + scrApp().name + '(你自己按),再按一次 📸' : code === 'capture_rate' ? '截太快了:一分鐘最多 6 張' : code === 'capture_busy' ? '上一張還在選:先在螢幕上拖框或按 Esc' : (code === 'screen_capture_unsupported' || code === 'not_supported') ? '這台的 AIB 不能截圖' : '截圖失敗:' + errText(e);
+      // 5b560 12-09 #991 定案:按過設定鈕、還是不准 ⇒ 請用換版單重裝 AIB(重開不會讓權限回來;不再叫人結束 AIB)
+      CT.note = code === 'aibd_has_screen_permission' ? 'AIB 主程式在「螢幕錄製」裡被打勾了:這樣每一席都看得到螢幕。請到「系統設定 → 隱私權與安全性 → 螢幕錄製」選 AIB 主程式那一筆(在 ~/.ez2-aib/bin 裡、不是 ' + scrApp().name + ')按 − 移除;截圖改由 ' + scrApp().name + ' 負責' : code === 'capture_unavailable' ? 'AIB 現在沒辦法用 ' + scrApp().name + ' 截圖(它不在、不是這一版 AIB 的,或讀不到螢幕錄製的狀態),截圖先停用' : CT.perm ? (CT.permAsked ? 'Mac 還是說 ' + scrApp().name + ' 沒有「螢幕錄製」:如果清單裡 ' + scrApp().name + ' 已經打勾還是不行,請用換版單重裝 AIB,再按 📸' : 'Mac 還沒允許 ' + scrApp().name + '「螢幕錄製」:按 📸 旁邊的「打開螢幕錄製設定」,系統會跳出詢問、清單裡會出現 ' + scrApp().name + ',把它打勾,再按一次 📸(這一版 AIB 還不會核對清單裡的 ' + scrApp().name + ' 是不是自己那一支:只勾你按了設定鈕、系統跳出詢問後出現的那一筆)') : code === 'screen_permission_needed' ? 'Mac 要先在「系統設定 → 隱私權與安全性 → 螢幕錄製」允許 ' + scrApp().name + '(你自己按),再按一次 📸' : code === 'capture_rate' ? '截太快了:一分鐘最多 6 張' : code === 'capture_busy' ? '上一張還在選:先在螢幕上拖框或按 Esc' : (code === 'screen_capture_unsupported' || code === 'not_supported') ? '這台的 AIB 不能截圖' : '截圖失敗:' + errText(e);
       render();
     }
   }
-  // 5b560 12-09 r9:螢幕錄製清單裡要勾的那一個:H 之後是 aib-capture(跟 aibd 同一個資料夾,aibd 每次 📸 新起它)
-  function scrApp() { return { name: 'aib-capture', path: '~/.ez2-aib/bin/aib-capture' }; } // function:工具列在它上面就會畫,要先有
+  // 5b560 12-09 r9:螢幕錄製清單裡要勾的那一個:H 之後是 aib-capture(跟 aibd 同一個資料夾,aibd 每次 📸 新起它)。
+  // 5b560 12-09 #991 定案(B 之前):不教人自己把程式加進清單、不給路徑(AI 換得掉那支檔,教人加就是教人勾 AI 的程式);勾了還不行 ⇒ 換版單重裝
+  function scrApp() { return { name: 'aib-capture' }; } // function:工具列在它上面就會畫,要先有
   // 人按「打開螢幕錄製設定」才走這裡(開頁、截圖都不會自己叫):aib-capture 叫系統的同意窗(清單裡出現的是 aib-capture),aibd 再開「螢幕錄製」那一頁
   async function ctPermOpen() {
     CT.perm = false; CT.note = '正在打開「螢幕錄製」設定…'; render();
     try {
       const r = await act('screen_permission_open', {});
       CT.permAsked = !(r && r.allowed === true);
-      // H:已允許時也開那一頁(permission_open_act 一律開)⇒ 字說要關掉就在那裡取消打勾
-      CT.note = r && r.allowed === true ? scrApp().name + ' 已經可以錄製螢幕。要關掉:系統設定 → 隱私權與安全性 → 螢幕錄製,取消 ' + scrApp().name + ' 的勾' : '已打開「螢幕錄製」設定:把 ' + scrApp().name + ' 打勾,再按一次 📸';
+      // H:已允許時也開那一頁(permission_open_act 一律開)⇒ 字說頁開了、要關掉就在那一頁取消打勾(aeb5c L1)
+      CT.note = r && r.allowed === true ? '已打開「螢幕錄製」設定:' + scrApp().name + ' 已經可以錄製螢幕;要關掉,在那一頁取消 ' + scrApp().name + ' 的勾即可' : '已打開「螢幕錄製」設定:系統跳出詢問就按允許,或在清單裡把 ' + scrApp().name + ' 打勾,再按一次 📸';
     } catch (e) {
       const code = e && (e.code || e.reason);
-      CT.note = code === 'not_supported' ? '這台不是 Mac,沒有這個設定' : (code === 'capture_rate' || code === 'capture_busy') ? '按太快了:等一下再按' : '設定沒打開:請自己到「系統設定 → 隱私權與安全性 → 螢幕錄製」把 ' + scrApp().name + ' 打勾';
+      CT.note = code === 'not_supported' ? '這台不是 Mac,沒有這個設定' : (code === 'capture_rate' || code === 'capture_busy') ? '按太快了:等一下再按' : code === 'capture_unavailable' ? 'AIB 現在沒辦法用 ' + scrApp().name + ' 截圖(它不在,或不是這一版 AIB 的),所以沒有要勾的;截圖先停用' : '設定沒打開:請自己到「系統設定 → 隱私權與安全性 → 螢幕錄製」把 ' + scrApp().name + ' 打勾';
     }
     render();
   }

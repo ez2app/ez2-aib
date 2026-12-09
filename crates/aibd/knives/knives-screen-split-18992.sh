@@ -9,6 +9,9 @@
 # with (not launchd, valid code, exactly that cdhash). Run from the repo root; -eo pipefail like
 # GitHub's `shell: bash`. SI5: aib-signlint C1, every codesign that signs passes the hardened runtime
 # and no entitlement (scripts/release/aib-capture-mac.sh builds and reads back the pair).
+# SI7–SI7f (9ad07 #991 M1): aib-capture refusing this aibd (exit 5) is capture_unavailable, its other
+# refusals failed, never Esc; the settings press opens no pane without an aib-capture for this aibd.
+# SI8–SI8b (L2): select takes no `..` and only a folder named capture.
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 ds() { python3 -I scripts/knife.py crates/aib-sys/src/disclaim.rs "$1" "$2" \
@@ -107,3 +110,32 @@ sl '    vars.iter().any(|n| n == v)' \
 sl "            && run.contains('s')" \
    "            && run == \"s\""
 echo "knives-screen-split-18992: SI1–SI6 all bit"
+# SI7 (9ad07 #991 M1) aib-capture refusing this aibd (exit 5) read as Esc (reason: not_aibd_as_esc)
+cs '    if is(EXIT_NOT_AIBD) {' '    if is(EXIT_NOT_AIBD) && false {' \
+   a_refusal_by_aib_capture_is_never_read_as_esc
+# SI7b its other refusals (4, 64) read as Esc (reason: refused_as_esc)
+cs '    if is(EXIT_REFUSED) || is(EXIT_USAGE) {' '    if (is(EXIT_REFUSED) || is(EXIT_USAGE)) && false {' \
+   a_refusal_by_aib_capture_is_never_read_as_esc
+# SI7c the 📸 tells that refusal as a cancel (reason: shot_refusal_as_esc)
+sc '        Err(CaptureError::Unavailable) => Outcome::Unavailable,' \
+   '        Err(CaptureError::Unavailable) => Outcome::Cancelled,' \
+   an_aib_capture_that_refuses_this_aibd_is_unavailable
+# SI7d the settings press: ask refusing this aibd is not unavailable (reason: not_aibd_not_unavailable)
+sc '            Ok(Some(st)) => return st.code() == Some(i32::from(aib_sys::capture::EXIT_NOT_AIBD)),' \
+   '            Ok(Some(st)) => return st.code() == Some(i32::from(aib_sys::capture::EXIT_NOT_AIBD)) && false,' \
+   an_aib_capture_that_refuses_this_aibd_is_unavailable
+# SI7e the settings press: no aib-capture is not unavailable (reason: missing_not_unavailable)
+sc '        Err(aib_sys::capture::CaptureError::Unavailable) => return true,' \
+   '        Err(aib_sys::capture::CaptureError::Unavailable) => return false,' \
+   an_aib_capture_that_refuses_this_aibd_is_unavailable
+# SI7f the settings press opens the pane anyway (reason: open_without_capture)
+sc '        if gone {' '        if gone && false {' \
+   an_aib_capture_that_refuses_this_aibd_is_unavailable
+# SI8 (9ad07 #991 L2) select takes a `..` (reason: select_dot_dot)
+cs '            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)));' \
+   '            .all(|c| matches!(c, Component::RootDir | Component::Normal(_) | Component::ParentDir));' \
+   aib_capture_takes_three_modes_and_a_fresh_name_only
+# SI8b select takes a folder not named capture (reason: select_not_the_capture_folder)
+cs '    if path.file_name().is_none() || dir.file_name() != Some(std::ffi::OsStr::new(CAPTURE_DIR)) {' \
+   '    if path.file_name().is_none() || (dir.file_name() != Some(std::ffi::OsStr::new(CAPTURE_DIR)) && false) {' \
+   aib_capture_takes_three_modes_and_a_fresh_name_only

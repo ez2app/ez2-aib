@@ -106,6 +106,9 @@ pub const PREFLIGHT_NONE: u8 = 2;
 
 /// The program that holds the Screen Recording permission, next to aibd.
 pub const CAPTURE_EXE: &str = "aib-capture";
+/// The name of the folder (in aibd's data) the crosshair writes into: `select` takes no other
+/// (9ad07 #991 L2).
+pub const CAPTURE_DIR: &str = "capture";
 /// `aib-capture preflight`: [`PREFLIGHT_YES`] / [`PREFLIGHT_NO`] / [`PREFLIGHT_NONE`].
 pub const MODE_PREFLIGHT: &str = "preflight";
 /// `aib-capture ask`: the system's own window (once per program); the same codes.
@@ -224,19 +227,31 @@ fn select_code(path: &Path) -> u8 {
     if !cfg!(target_os = "macos") {
         return PREFLIGHT_NONE;
     }
-    let Some(dir) = path.parent().filter(|_| path.is_absolute()) else {
-        return EXIT_REFUSED;
-    };
-    if path.file_name().is_none() || private_dir_exists(dir).is_err() {
-        return EXIT_REFUSED;
-    }
-    if std::fs::symlink_metadata(path).is_ok() {
+    if select_refused(path) {
         return EXIT_REFUSED;
     }
     match imp::select_here(path) {
         Ok(true) => 0,
         Ok(false) | Err(_) => EXIT_FAILED,
     }
+}
+
+/// Whether `select` refuses `path`: not absolute, a `..` in it (9ad07 #991 L2: `parent()` is
+/// only the text), its folder not named [`CAPTURE_DIR`], not a 0700 folder of this user, or the
+/// name taken.
+fn select_refused(path: &Path) -> bool {
+    use std::path::Component;
+    let plain = path.is_absolute()
+        && path
+            .components()
+            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
+    let Some(dir) = path.parent().filter(|_| plain) else {
+        return true;
+    };
+    if path.file_name().is_none() || dir.file_name() != Some(std::ffi::OsStr::new(CAPTURE_DIR)) {
+        return true;
+    }
+    private_dir_exists(dir).is_err() || std::fs::symlink_metadata(path).is_ok()
 }
 
 /// [`private_dir`] without making it: `aib-capture` never creates folders.
@@ -383,19 +398,37 @@ impl Started {
         self.child.try_wait()
     }
 
-    /// After the child exited with `ok` (its exit status): read the file back. An exit that
-    /// is not 0 with no file is Esc (unverified which code Esc gives); with a file, failed.
+    /// After the child exited with `code` (`None`: by a signal): read the file back, then
+    /// [`select_end`].
     #[cfg(unix)]
-    pub fn finish(mut self, ok: bool) -> Result<Taken, CaptureError> {
+    pub fn finish(mut self, code: Option<i32>) -> Result<Taken, CaptureError> {
         // the child is gone (the caller saw it end): nothing left for Drop to end
         self.child.end();
         let got = read_back(&self.path);
-        match got {
-            Ok(Taken::Png(_)) if !ok => Err(CaptureError::Failed(
-                "screencapture did not end well".into(),
-            )),
-            g => g,
-        }
+        select_end(code, got)
+    }
+}
+
+/// How `aib-capture select` ended (9ad07 #991 M1): its own refusals are never Esc —
+/// [`EXIT_NOT_AIBD`] ⇒ [`CaptureError::Unavailable`] (this aibd is not the one it was built
+/// for), [`EXIT_REFUSED`] / [`EXIT_USAGE`] ⇒ failed. Any other end that is not 0 with no file is
+/// Esc (unverified which code Esc gives); with a file, failed.
+pub fn select_end(
+    code: Option<i32>,
+    got: Result<Taken, CaptureError>,
+) -> Result<Taken, CaptureError> {
+    let is = |c: u8| code == Some(i32::from(c));
+    if is(EXIT_NOT_AIBD) {
+        return Err(CaptureError::Unavailable);
+    }
+    if is(EXIT_REFUSED) || is(EXIT_USAGE) {
+        return Err(CaptureError::Failed("aib-capture refused the name".into()));
+    }
+    match got {
+        Ok(Taken::Png(_)) if code != Some(0) => Err(CaptureError::Failed(
+            "screencapture did not end well".into(),
+        )),
+        g => g,
     }
 }
 
@@ -921,18 +954,31 @@ mod tests {
         if !cfg!(target_os = "macos") {
             return;
         }
-        let d = tmp("sel");
+        let base = tmp("sel");
+        let d = base.join(CAPTURE_DIR);
+        std::fs::create_dir(&d).unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
         let taken = d.join("taken.png");
         std::fs::write(&taken, b"x").unwrap();
-        let missing = d.join("no").join("a.png");
-        let open = d.join("open");
-        std::fs::create_dir(&open).unwrap();
+        let missing = base.join("no").join(CAPTURE_DIR).join("a.png");
+        let open = base.join("open").join(CAPTURE_DIR);
+        std::fs::create_dir_all(&open).unwrap();
         std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let other = base.join("other");
+        std::fs::create_dir(&other).unwrap();
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // 9ad07 #991 L2: `capture/../capture` is the same 0700 folder, refused for the `..` alone
+        let up = d.join("..").join(CAPTURE_DIR).join("a.png");
         for (path, why) in [
             ("rel.png".to_owned(), "relative"),
             (taken.display().to_string(), "taken"),
             (missing.display().to_string(), "folder_made"),
             (open.join("a.png").display().to_string(), "open_folder"),
+            (
+                other.join("a.png").display().to_string(),
+                "not_the_capture_folder",
+            ),
+            (up.display().to_string(), "dot_dot"),
         ] {
             assert_eq!(
                 capture_main_with(&os(&["select", &path]), None, || true),
@@ -940,8 +986,61 @@ mod tests {
                 "reason: select_{why}"
             );
         }
-        assert!(!d.join("no").exists(), "reason: folder_made");
-        let _ = std::fs::remove_dir_all(&d);
+        // the other side: a fresh name in the capture folder passes every check
+        assert!(
+            !select_refused(&d.join("a.png")),
+            "reason: fresh_name_refused"
+        );
+        assert!(!base.join("no").exists(), "reason: folder_made");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// 9ad07 #991 M1: aib-capture refusing this aibd is unavailable, its other refusals failed,
+    /// never Esc; any other end with no file is Esc, a file after a bad end is failed.
+    #[test]
+    fn a_refusal_by_aib_capture_is_never_read_as_esc() {
+        let esc = || Ok(Taken::Cancelled);
+        assert!(
+            matches!(
+                select_end(Some(i32::from(EXIT_NOT_AIBD)), esc()),
+                Err(CaptureError::Unavailable)
+            ),
+            "reason: not_aibd_as_esc"
+        );
+        for c in [EXIT_REFUSED, EXIT_USAGE] {
+            assert!(
+                matches!(
+                    select_end(Some(i32::from(c)), esc()),
+                    Err(CaptureError::Failed(_))
+                ),
+                "reason: refused_as_esc {c}"
+            );
+        }
+        assert!(
+            matches!(
+                select_end(Some(i32::from(EXIT_FAILED)), esc()),
+                Ok(Taken::Cancelled)
+            ),
+            "reason: esc_lost"
+        );
+        assert!(
+            matches!(select_end(None, esc()), Ok(Taken::Cancelled)),
+            "reason: esc_lost_signal"
+        );
+        assert!(
+            matches!(
+                select_end(Some(0), Ok(Taken::Png(png()))),
+                Ok(Taken::Png(_))
+            ),
+            "reason: picture_lost"
+        );
+        assert!(
+            matches!(
+                select_end(Some(i32::from(EXIT_FAILED)), Ok(Taken::Png(png()))),
+                Err(CaptureError::Failed(_))
+            ),
+            "reason: bad_end_kept"
+        );
     }
 
     /// afb95 SI1: every `aib-capture` start answers for itself (not for aibd).

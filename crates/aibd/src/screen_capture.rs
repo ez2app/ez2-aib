@@ -70,7 +70,7 @@ pub const LIMIT: Duration = Duration::from_secs(120);
 /// make aibd refuse (so a test machine with the permission never shows a crosshair).
 pub const DENY_ENV: &str = "AIBD_TEST_SCREEN_DENY";
 /// aibd's own folder for the program's file (under the data folder; never `media`).
-pub const TMP_DIR: &str = "capture";
+pub const TMP_DIR: &str = aib_sys::capture::CAPTURE_DIR;
 
 /// Whether this aibd lists [`KIND`] in its version's acts: macOS only.
 pub fn listed_here() -> bool {
@@ -219,6 +219,31 @@ pub fn wait_preflight(
     }
 }
 
+/// Whether `aib-capture ask` could not be had (9ad07 #991 M1): it is not here or not started
+/// disclaimed, or it refused this aibd ([`aib_sys::capture::EXIT_NOT_AIBD`]) — then the system
+/// list never shows it and there is nothing to tick. Waited on like [`wait_preflight`].
+pub fn asked_unavailable(
+    c: Result<aib_sys::capture::OpenChild, aib_sys::capture::CaptureError>,
+    limit: Duration,
+) -> bool {
+    let mut c = match c {
+        Ok(c) => c,
+        Err(aib_sys::capture::CaptureError::Unavailable) => return true,
+        Err(_) => return false,
+    };
+    let op = crate::timers::SCREEN_PREFLIGHT_WAIT.begin(Some(Instant::now() + limit));
+    loop {
+        match c.try_wait() {
+            Ok(Some(st)) => return st.code() == Some(i32::from(aib_sys::capture::EXIT_NOT_AIBD)),
+            Err(_) => return false,
+            Ok(None) => {}
+        }
+        if !op.tick() {
+            return false;
+        }
+    }
+}
+
 /// aibd's own permission read by a fresh aibd (this program, [`aib_sys::capture::PREFLIGHT_ARG`],
 /// started the plain way so it answers for aibd).
 pub fn fresh_here() -> Fresh {
@@ -317,16 +342,21 @@ pub async fn permission_open_act(_st: AppState, body: Value) -> Response {
     let here = listed_here();
     let got = tokio::task::spawn_blocking(move || {
         let test = denied_by_test(|k| std::env::var(k).ok());
-        open_settings(&OPEN_GATE, here, || {
+        let mut gone = false;
+        let r = open_settings(&OPEN_GATE, here, || {
             if test {
                 return Ok(false);
             }
             // already ticked? (a process keeps its first answer: read in a fresh aib-capture)
             let allowed = capture_fresh() == Fresh::Yes;
-            if !allowed {
-                // aib-capture asks the system (its window; aib-capture lands in the list, never
-                // aibd); whatever it answers, the pane opens
-                let _ = wait_preflight(capture_start(aib_sys::capture::MODE_ASK), PREFLIGHT_LIMIT);
+            // aib-capture asks the system (its window; aib-capture lands in the list, never
+            // aibd); whatever it answers, the pane opens — unless there is no aib-capture for
+            // this aibd to ask with (9ad07 #991 M1): then no pane, capture_unavailable
+            if !allowed
+                && asked_unavailable(capture_start(aib_sys::capture::MODE_ASK), PREFLIGHT_LIMIT)
+            {
+                gone = true;
+                return Err(());
             }
             // 5b560 12-09 (aeb5c #990, A): the pane opens when already allowed too, so the person
             // can also untick it there; opening a fixed address gives nothing
@@ -334,7 +364,12 @@ pub async fn permission_open_act(_st: AppState, body: Value) -> Response {
                 .map_err(|_| ())
                 .and_then(|c| wait_open(c, OPEN_LIMIT))
                 .map(|_| allowed)
-        })
+        });
+        if gone {
+            Err("capture_unavailable")
+        } else {
+            r
+        }
     })
     .await
     .unwrap_or(Err("internal"));
@@ -354,6 +389,11 @@ pub async fn permission_open_act(_st: AppState, body: Value) -> Response {
             StatusCode::TOO_MANY_REQUESTS,
             "capture_rate",
             "at most 6 a minute",
+        ),
+        Err("capture_unavailable") => refuse(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "capture_unavailable",
+            "aib-capture is missing or was not built for this AIB",
         ),
         Err(_) => refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -401,9 +441,11 @@ pub fn shoot(tmp: &Path) -> Outcome {
             }
         }
     };
-    match s.finish(status.success()) {
+    // 9ad07 #991 M1: aib-capture refusing this aibd is unavailable, never Esc
+    match s.finish(status.code()) {
         Ok(Taken::Png(b)) => Outcome::Png(b),
         Ok(Taken::Cancelled) => Outcome::Cancelled,
+        Err(CaptureError::Unavailable) => Outcome::Unavailable,
         Err(_) => Outcome::Failed,
     }
 }
@@ -760,6 +802,68 @@ mod tests {
         });
         assert_eq!(r, Err("capture_rate"), "reason: no_rate");
         assert_eq!(asked, 2, "reason: asked_past_the_rate");
+    }
+
+    /// 9ad07 #991 M1: no aib-capture, or one that refuses this aibd (exit 5), is unavailable;
+    /// any other answer of `ask` is not (the pane opens as before).
+    #[cfg(unix)]
+    #[test]
+    fn an_aib_capture_that_refuses_this_aibd_is_unavailable() {
+        use aib_sys::capture::{CaptureError, OpenChild};
+        let lim = Duration::from_secs(10);
+        assert!(
+            asked_unavailable(Err(CaptureError::Unavailable), lim),
+            "reason: missing_not_unavailable"
+        );
+        assert!(
+            !asked_unavailable(Err(CaptureError::Failed("x".into())), lim),
+            "reason: failed_as_unavailable"
+        );
+        let ends = |code: &str| {
+            let c = std::process::Command::new("/bin/sh")
+                .args(["-c", &format!("exit {code}")])
+                .spawn()
+                .map(OpenChild::new)
+                .map_err(|e| CaptureError::Failed(e.to_string()));
+            asked_unavailable(c, lim)
+        };
+        assert!(ends("5"), "reason: not_aibd_not_unavailable");
+        assert!(!ends("3"), "reason: not_allowed_as_unavailable");
+        assert!(!ends("0"), "reason: allowed_as_unavailable");
+        // the 📸 reads the same end as unavailable (aib-sys select_end), never as Esc
+        let me = include_str!("screen_capture.rs");
+        let at = me.find("pub fn shoot(").unwrap();
+        let shoot = &me[at..at + me[at..].find("\n}\n").unwrap()];
+        assert!(
+            shoot.contains(&["match s.finish(", "status.code()) {"].concat())
+                && shoot.contains(
+                    &[
+                        "        Err(CaptureError::Unavailable) =>",
+                        " Outcome::Unavailable,"
+                    ]
+                    .concat()
+                ),
+            "reason: shot_refusal_as_esc"
+        );
+        // the settings press: no aib-capture for this aibd ⇒ capture_unavailable, no pane
+        let at = me.find("pub async fn permission_open_act(").unwrap();
+        let open = &me[at..at + me[at..].find("\n}\n").unwrap()];
+        assert!(
+            open.contains(
+                &[
+                    "&& asked_unavailable(capture_start(aib_sys::capture::",
+                    "MODE_ASK), PREFLIGHT_LIMIT)"
+                ]
+                .concat()
+            ) && open.contains(
+                &[
+                    "        if gone",
+                    " {\n            Err(\"capture_unavailable\")"
+                ]
+                .concat()
+            ),
+            "reason: open_without_capture"
+        );
     }
 
     fn rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
