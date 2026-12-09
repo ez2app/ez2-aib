@@ -332,7 +332,7 @@ mod tests {
         let entry = answer(&["entry-lines", &file], r).unwrap();
         assert_eq!(entry.len(), 1);
         assert!(entry[0].starts_with(
-            "command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner\",restrict ssh-ed25519 "
+            "command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01\",restrict ssh-ed25519 "
         ));
         assert_eq!(
             answer(&["ssh-lines", &file, "site3"], r).unwrap(),
@@ -572,7 +572,9 @@ mod tests {
             &lines[2..],
             [
                 "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner",
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01",
                 "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner",
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner --member m-01",
             ]
         );
         // one roster unreadable, refused, or the same tenant twice: no file at all
