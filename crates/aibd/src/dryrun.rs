@@ -758,6 +758,8 @@ mod tests {
         }
         for k in [
             crate::messages::READ,
+            // 丙: a refresh writes aibd's usage store
+            crate::account_usage::REFRESH,
             crate::threads::READ,
             crate::receipt_run::READ,
             crate::gh_view::KIND,
