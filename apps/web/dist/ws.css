@@ -535,6 +535,7 @@ progress.usep::-moz-progress-bar{background:var(--green)}
 .dcd .dq{font-size:15px;white-space:pre-wrap}
 .dcd .dw{font-size:12px;color:var(--dim)}
 .dcd .dopt{display:flex;gap:6px;flex-wrap:wrap}
+.dcd .dsend{font-size:11px;color:var(--dim)}
 .dcd .chip{font:inherit;font-size:13px;padding:4px 12px;border-radius:999px;border:1px solid var(--gold);background:transparent;color:var(--text);cursor:pointer}
 .dcd .chip:hover{background:var(--gold);color:#000}
 /* 事件卡照流程表「待人決策」(SPEC §14 / mock v9) */

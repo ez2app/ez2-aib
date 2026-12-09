@@ -4913,7 +4913,7 @@
     const b = [];
     const A = x.actions || [];
     if ((A.includes('follow_rec') || x.answer) && x.rec) b.push(`<button type="button" class="k g" data-pick="照建議" data-pcard="${esc(x.card || 'local:' + (x.seat || ''))}" data-pseat="${esc(x.seat || '')}">照建議</button>`);
-    for (const o of opts) b.push(`<button type="button" class="k" data-pick="${esc(o)}" data-pcard="${esc(x.card || 'local:' + (x.seat || ''))}" data-pseat="${esc(x.seat || '')}">${esc(o)}</button>`);
+    for (const o of opts) b.push(`<button type="button" class="k" data-pick="${esc(o)}" data-pcard="${esc(x.card || 'local:' + (x.seat || ''))}" data-pseat="${esc(x.seat || '')}" data-pat="${pickAt(x.card || 'local:' + (x.seat || '') + ':' + (x.at || ''))}"${x.seat ? ` title="${esc('送給 @' + seatName(seatById(x.seat) || { seat_id: x.seat }) + ':' + o)}"` : ''}>${esc(o)}</button>`);
     if (x.seat && A.includes('relogin')) b.push(relogHtml((seatById(x.seat) || {}).provider));
     if (x.seat && (A.includes('handoff') || (!A.length && x.lv >= 2 && x.lv <= 4))) b.push(`<button type="button" class="k" data-handoff="${esc(x.seat)}">叫他交接</button>`);
     // 7ebca PAGE-talk-stopped:全艙停發卡(talk.stopped)actions 有 resume ⇒「繼續」送 talk_resume {card_id};不用指紋、不用確認
@@ -5635,20 +5635,26 @@
   // (「A 還是 B」、1. 2. 編號、A / B、要不要 → 要 / 不要),拆不出來只給輸入框
   function optionsOf(item, given) {
     if (Array.isArray(given) && given.length) return given.filter((x) => typeof x === 'string' && x.trim()).slice(0, 6);
-    const full = String(item || '').replace(/[??]\s*$/, '').trim();
+    const full = String(item || '').replace(/[??]\s*$/, '').trim(), ask = /[??]\s*$/.test(String(item || '').trim());
     if (!full) return [];
+    // 18992 OPINION-status-echo 建議 2(Andy r17 按到「被截斷的狀態列」):狀態列常用「 / 」分段,不是選項 ⇒ 沒有 1. 2. 編號時,只有結尾是「?」的問句才拆
     // 「題目:A / B」⇒ 只拆冒號後面
     const tail = full.split(/[::]/).pop().trim();
     const t = tail && tail !== full ? tail : full;
     const num = t.split(/\s*(?:^|\s)(?:[1-9][.、)]|[(（][1-9][)）])\s*/).map((x) => x.trim()).filter(Boolean);
     const lead = /^(?:[1-9][.、)]|[(（][1-9][)）])/.test(t) ? 0 : 1; // 開頭就是 1. ⇒ 沒有前言
     if (/(?:^|\s)(?:[1-9][.、)])/.test(t) && num.length - lead >= 2) return num.slice(lead, lead + 6).map((x) => x.replace(/[,,;;]$/, ''));
+    if (!ask) return [];
     if (t.includes('還是')) { const P = t.split('還是').map((x) => x.replace(/^(要|是|該|先)?/, (m) => (m === '先' ? m : '')).trim()).filter(Boolean); if (P.length >= 2 && P.length <= 4) return P.map((x, i) => (i === 0 ? x.replace(/^.*?(?:要|是)(?=\S)/, '') : x)); }
     const sl = t.split(/\s+\/\s+|\s*／\s*/).map((x) => x.trim()).filter(Boolean);
     if (sl.length >= 2 && sl.length <= 4 && sl.every((x) => x.length <= 30)) return sl;
     if (/^要不要/.test(t)) return ['要', '不要'];
     return [];
   }
+  // 卡剛換成新的一張,1 秒內不接受選項鈕(18992 建議 2:那一席 10–40 秒就重寫一次,同一個位置連點會點到新卡的第一個鈕)
+  const PICK_WAIT = 1000, PICK_SEEN = new Map();
+  function pickAt(k) { if (!PICK_SEEN.has(k)) { if (PICK_SEEN.size > 200) PICK_SEEN.clear(); PICK_SEEN.set(k, Date.now()); } return PICK_SEEN.get(k); }
+  const pickTooSoon = (el) => !!(el && el.dataset && el.dataset.pat && Date.now() - Number(el.dataset.pat) < PICK_WAIT);
   function decideBox(s) {
     const c = (S.aslots || []).find((x) => (x.level || x.slot) === 1 && x.seat_id === s.seat_id && !oaKind(x) && !S.dismissed.has(x.card_id));
     const n = nowOf(s.seat_id);
@@ -5658,10 +5664,10 @@
     const why = c ? c.rec ? '我們的建議:' + c.rec : c.why : n && n.why;
     const card = c ? c.card_id : '';
     const opts = (c && c.rec ? ['照建議'] : []).concat(optionsOf(q, c && c.options));
-    const key = card || 'local:' + s.seat_id;
+    const key = card || 'local:' + s.seat_id, pat = pickAt(card || 'local:' + s.seat_id + ':' + (n && n.updated_at || ''));
     return `<div class="dcd"><div class="dh"><b>等你決定</b>${c && c.at ? `<span>${esc(ago(c.at))}</span>` : ''}</div>
       <div class="dq">${typeof q === 'string' && q ? esc(q) : '(這一席沒寫題目)'}</div>${typeof why === 'string' && why ? `<div class="dw">${esc(why)}</div>` : ''}
-      ${opts.length ? `<div class="dopt">${opts.map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>` : ''}
+      ${opts.length ? `<div class="dopt">${opts.map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}" data-pat="${pat}" ${S.sending ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div><div class="dsend">按一個鈕 = 把鈕上的字送給 @${esc(seatName(s))}</div>` : ''}
       <div class="ans"><input class="ansi" data-ansfor="${esc(key)}" maxlength="2000" placeholder="${opts.length ? '或自己寫' : '回答'}" value="${esc(S.ansDraft[key] || '')}"><button type="button" class="k g" data-answer="${esc(key)}" data-aseat="${esc(s.seat_id)}">回答</button>${card ? `<button type="button" class="k" data-later="${esc(card)}" title="移到「暫不處理」;之後可以在事件框底下移回">移至暫不處理</button>` : ''}</div></div>`;
   }
   // 答一題:有卡走 decision_answer(7ebca),沒卡(這版 aibd 沒有卡槽)就當一句話送進那一席
@@ -13855,7 +13861,7 @@
     const aq = x.closest('[data-askq]'); if (aq) return askQuick(aq.dataset.acard, aq.dataset.askq);
     const ao = x.closest('[data-askopen]'); if (ao && !x.closest('dialog')) return openAt(ao.dataset.askopen, ao.dataset.amid, '');
     const pk = x.closest('[data-pick]');
-    if (pk) return answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);
+    if (pk) return pickTooSoon(pk) ? undefined : answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);
     const rsm = x.closest('[data-resume]');
     if (rsm && !S.sending) {
       S.sending = true; render();

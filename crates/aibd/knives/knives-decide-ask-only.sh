@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# DA1–DA6 (12-09): the 「等你決定」 card splits a seat's line into option buttons only when it is a question (ends in ?)
+# or numbered (1. 2.); a status line cut by 「 / 」 is not a set of options. A card that just changed takes no option click
+# for 1 s, and a line under the buttons says which seat the button's words go to.
+# Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+# DA1 a status line with 「 / 」 is split into buttons again (red on dq_status_line_split)
+k apps/web/dist/ws.js "    if (!ask) return [];" "    if (!ask && false) return [];"
+# DA2 a question no longer splits (red on dq_question_slash_lost)
+k apps/web/dist/ws.js "    if (!ask) return [];" "    if (!ask || true) return [];"
+# DA3 the 1 s wait after a card changes is gone (red on dq_pick_new_card_taken)
+k apps/web/dist/ws.js "  const pickTooSoon = (el) => !!(el && el.dataset && el.dataset.pat && Date.now() - Number(el.dataset.pat) < PICK_WAIT);" "  const pickTooSoon = (el) => false;"
+# DA4 the click no longer checks the wait (red on dq_click_not_guarded)
+k apps/web/dist/ws.js "    if (pk) return pickTooSoon(pk) ? undefined : answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);" "    if (pk) return answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);"
+# DA5 the seen time moves on every draw, so the wait never ends (red on dq_pick_seen_moves)
+k apps/web/dist/ws.js "  function pickAt(k) { if (!PICK_SEEN.has(k)) {" "  function pickAt(k) { if (true) {"
+# DA6 the line saying where the words go is gone (red on dq_box_not_wired)
+k apps/web/dist/ws.js '<div class="dsend">按一個鈕 = 把鈕上的字送給 @${esc(seatName(s))}</div>' ''

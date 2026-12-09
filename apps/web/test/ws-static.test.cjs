@@ -8684,4 +8684,28 @@ const shortcutChecks = (async () => {
   ok(!/\.ppi:hover/.test(css) && css.includes('.pp .ppi:not(.hov):not(:focus-within){width:30px;'), 'reason: pp_css_hover_back');
   ok(css.includes('.pp .ppi .lg .tip{display:none}'), 'reason: pp_tip_under_capsule');
 }
+// 18992 OPINION-status-echo 建議 2(Andy r17 按到「被截斷的狀態列」):選項只拆明確問句(結尾「?」或 1. 2. 編號,卡給的 options 照用);卡換新的 1 秒內不接受選項鈕;鈕下一行寫會送給誰
+{
+  const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
+  const pa = ws.indexOf('  const PICK_WAIT = '), pb = ws.indexOf('  function decideBox(');
+  ok(pa > 0 && pb > pa && fnSrc('optionsOf'), 'reason: dq_ask_block_found');
+  let now = 1e12; const box = vm.createContext({ Date: { now: () => now }, Map, Number });
+  vm.runInContext(fnSrc('optionsOf') + ws.slice(pa, pb) + '\nthis.X = { optionsOf, pickAt, pickTooSoon };', box);
+  const O = (t, g) => JSON.stringify(box.X.optionsOf(t, g));
+  ok(O('r17 換好;18992 跑 / 實測中、刀 6/41 全咬;等 Andy 試指紋 / 清單、重開') === '[]', 'reason: dq_status_line_split ' + O('r17 換好;18992 跑 / 實測中、刀 6/41 全咬;等 Andy 試指紋 / 清單、重開'));
+  ok(O('先合 A / 先合 B') === '[]' && O('先做甲還是乙') === '[]' && O('要不要上線') === '[]', 'reason: dq_not_question_split ' + O('先合 A / 先合 B') + O('先做甲還是乙') + O('要不要上線'));
+  ok(O('先合 A / 先合 B?') === '["先合 A","先合 B"]' && O('哪個先:甲 / 乙?') === '["甲","乙"]', 'reason: dq_question_slash_lost ' + O('先合 A / 先合 B?'));
+  ok(O('先做甲還是乙?') === '["先做甲","乙"]' && O('要不要上線?') === '["要","不要"]', 'reason: dq_question_other_lost ' + O('先做甲還是乙?') + O('要不要上線?'));
+  ok(O('選一個:1. 甲 2. 乙') === '["甲","乙"]', 'reason: dq_numbered_lost ' + O('選一個:1. 甲 2. 乙'));
+  ok(O('隨便 / 什麼', ['照 A', '照 B']) === '["照 A","照 B"]', 'reason: dq_given_options_lost');
+  const at = box.X.pickAt('c1'); now += 400; ok(box.X.pickAt('c1') === at, 'reason: dq_pick_seen_moves');
+  const el = (v) => ({ dataset: v == null ? {} : { pat: String(v) } });
+  ok(box.X.pickTooSoon(el(at)) === true, 'reason: dq_pick_new_card_taken');
+  now += 601; ok(box.X.pickTooSoon(el(at)) === false && box.X.pickTooSoon(el(null)) === false, 'reason: dq_pick_blocked_after_wait');
+  const db = fnSrc('decideBox');
+  ok(db.includes("pat = pickAt(card || 'local:' + s.seat_id + ':' + (n && n.updated_at || ''))") && db.includes('data-pat="${pat}"') && db.includes('<div class="dsend">按一個鈕 = 把鈕上的字送給 @${esc(seatName(s))}</div>'), 'reason: dq_box_not_wired');
+  ok(ws.includes("    if (pk) return pickTooSoon(pk) ? undefined : answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);"), 'reason: dq_click_not_guarded');
+  ok(fnSrc('evBody').includes("data-pat=\"${pickAt(x.card || 'local:' + (x.seat || '') + ':' + (x.at || ''))}\""), 'reason: dq_event_pick_not_guarded');
+  ok(fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('.dcd .dsend{font-size:11px;color:var(--dim)}'), 'reason: dq_send_line_css');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
