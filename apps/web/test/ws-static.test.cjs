@@ -508,10 +508,11 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(n === 1 && at > f && at < g, 'reason: permopen_called_elsewhere ' + n);
       ok(ws.includes("if (k === 'permopen') return ctPermOpen();") && ws.includes('data-ct="permopen" title="打開 Mac 的「螢幕錄製」設定'), 'reason: permopen_button');
       // 5b560 12-09 r9(找不到關權限的鈕)→ r10 併一行(DECISION-onerow ②,新決定):鈕不常駐,收進滑過 📸 的選單、排第一顆,只在 aibd 說過沒允許 / 勾錯(CT.permNeed)時出;
+      // → 9ad07 #995(a):鈕一直在選單第一顆(要關權限也找得到、重新整理後也在),只有 aibd 說過沒允許 / 勾錯才變橘加 ⚠;
       // 被拒時不另出一列;全檔只有這一顆 data-ct="permopen"
       const sg = ws.slice(ws.indexOf('  function shotGroup() {'), ws.indexOf('  function hkClick(x) {')), pb = sg.indexOf('data-ct="permopen"'), pp = sg.indexOf('class="shotpop"'), rc = sg.indexOf('data-ct="rec"');
       const ct = ws.slice(ws.indexOf('  function chatTools(inRow) {'), ws.indexOf('\n  }\n', ws.indexOf('  function chatTools(inRow) {')));
-      ok(pb > 0 && pp > 0 && pb < rc && sg.includes("const perm = CT.permNeed && ctHas('screen_permission_open') ? `<button type=\"button\" class=\"ctb shw\" data-ct=\"permopen\"") && !ct.includes('permopen') && !/CT\.perm \?[^:]*data-ct="permopen"/.test(ws) && ws.split('data-ct="permopen"').length === 2, 'reason: perm_button_not_always ' + [pb, pp, rc]); }
+      ok(pb > 0 && pp > 0 && pb < rc && sg.includes("const perm = ctHas('screen_permission_open') ? `<button type=\"button\" class=\"ctb${CT.permNeed ? ' shw' : ''}\" data-ct=\"permopen\"") && sg.includes("${CT.permNeed ? '⚠ ' : ''}打開螢幕錄製設定</button>") && !ct.includes('permopen') && !/CT\.perm \?[^:]*data-ct="permopen"/.test(ws) && ws.split('data-ct="permopen"').length === 2, 'reason: perm_button_not_always ' + [pb, pp, rc]); }
     ok(a > 0 && b > a, 'reason: ctshot_moved');
     const run = async (reply, att, txt) => {
       const box = { calls: [], opened: [], seen: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
@@ -8497,12 +8498,13 @@ const shortcutChecks = (async () => {
     m7.F.hkKey(ev('KeyP', 'CA')); ok(m7.F.HK.wait === '' && m7.F.HK.keys.pick === 'C-A-p' && !m7.ran.length, 'reason: hotkey_wait_not_saved ' + JSON.stringify(m7.F.HK.keys));
     m7.says.length = 0; m7.F.hkClick(tg('shot')); m7.F.hkKey(ev('Escape', '', { key: 'Escape' })); ok(m7.F.HK.wait === '' && !m7.F.HK.keys.shot && m7.says.length === 0, 'reason: hotkey_esc_saved ' + JSON.stringify(m7.says));
     m7.F.hkClick(tg('shot')); ok(m7.F.hkClick(off) === false && m7.F.HK.wait === '', 'reason: hotkey_wait_kept_on_click_away');
-    // 截圖鈕:平常只有一顆;滑過才浮出 錄影(灰、即將開放)/ 取色 / 附件 + 各自快捷鍵;⚠ 只在 aibd 說過權限沒開時;有自訂才出還原
+    // 截圖鈕:平常只有一顆;滑過才浮出 打開螢幕錄製設定(Mac,一直在;⚠ 只在 aibd 說過權限沒開時)/ 錄影(灰、即將開放)/ 取色 / 附件 + 各自快捷鍵;有自訂才出還原
     const m8 = mkH({ acts: ['screen_permission_open'] }); let g = m8.F.shotGroup();
     ok(/data-shotzone="1"/.test(g) && /data-ct="shot"/.test(g) && !/shotpop/.test(g), 'reason: shot_pop_without_hover');
     m8.c.S.shotHov = true; g = m8.F.shotGroup();
     ok(/data-ct="rec" disabled[^>]*>🎥 錄影\(即將開放\)<\/button><button type="button" class="hkb" data-hkset="rec"[^>]*>⌃⇧V</.test(g) && /data-ct="pick"[^>]*>🎨 取色<\/button><button type="button" class="hkb" data-hkset="pick"[^>]*>⌃⇧C</.test(g) && /data-ct="file"[^>]*>📎 附件</.test(g) && /data-hkset="shot"[^>]*>⌃⇧S</.test(g), 'reason: shot_pop_items ' + g);
-    ok(!/permopen/.test(g) && !/data-hkreset/.test(g), 'reason: shot_pop_extra_buttons');
+    ok(/class="shotpop"[^>]*><button type="button" class="ctb" data-ct="permopen" title="打開 Mac 的「螢幕錄製」設定:允許或關掉 aib-capture 錄螢幕">打開螢幕錄製設定<\/button>/.test(g), 'reason: shot_perm_button_not_kept ' + g);
+    ok(!/⚠/.test(g) && !/shw/.test(g) && !/data-hkreset/.test(g), 'reason: shot_pop_extra_buttons');
     m8.c.CT.permNeed = true; ok(/class="shotpop"[^>]*><button type="button" class="ctb shw" data-ct="permopen" title="打開 Mac 的「螢幕錄製」設定:允許或關掉 aib-capture 錄螢幕">⚠ 打開螢幕錄製設定/.test(m8.F.shotGroup()), 'reason: shot_perm_warn_missing');
     const m9 = mkH({}); m9.c.S.shotHov = true; m9.c.CT.permNeed = true; ok(!/permopen/.test(m9.F.shotGroup()), 'reason: shot_perm_warn_without_act');
     m8.F.HK.keys.shot = 'C-A-x'; ok(/data-hkreset="1"/.test(m8.F.shotGroup()) && /⌃⌥X/.test(m8.F.shotGroup()), 'reason: shot_reset_missing');
