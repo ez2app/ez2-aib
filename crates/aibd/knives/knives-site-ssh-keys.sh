@@ -60,7 +60,7 @@ k apps/web/dist/ws.js "\${mine && !C && G.noJump ? " "\${false && G.noJump ? "
 # SK25 the host's "not available yet" has no sentence of its own (red on sshk_not_yet_word)
 k apps/web/dist/ws.js "    not_available_yet: '主機這邊還沒開放在這裡管理 SSH 金鑰,開放之前請聯絡客服'," "    not_available_yet_: '',"
 # SK26 the owner's confirm card for a key removal shows the act's inner name (red on fpc_sshk_remove_words)
-k apps/web/dist/ws.js "    site_ssh_key_remove: (b) => ['撤銷網站 ' + String(b.site_code || '') + ' 的一把 SSH 金鑰'," "    site_ssh_key_remove_: (b) => ['撤銷網站 ' + String(b.site_code || '') + ' 的一把 SSH 金鑰',"
+k apps/web/dist/ws.js "    site_ssh_key_remove: (b) => { const sc = String(b.site_code || ''), K =" "    site_ssh_key_remove_: (b) => { const sc = String(b.site_code || ''), K ="
 # SK27 the removal card names the site by its code alone, not the domain the customer knows (red on fpc_sshk_remove_domain)
 k apps/web/dist/ws.js "nm = K && K.dom ? K.dom + '(' + sc + ')' : sc;" "nm = sc;"
 # SK28 the panel no longer keeps the site's domain for the card (red on sshk_domain_not_kept)
