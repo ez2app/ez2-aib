@@ -357,11 +357,20 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                     name.map_or_else(|| uid.clone(), |n| format!("{n}({uid})"))
                 )
             }
-            Some("restart") => format!(
-                "重開完全權限的席 @{}({})",
-                seat_code(&v)?,
-                piece(&v, "provider")?
-            ),
+            // afb95 REVIEW-touch-uncounted L1: each act its own sentence, the model it starts on
+            // for 換模型; an act not listed has no sentence
+            Some("restart") => {
+                let (code, provider) = (seat_code(&v)?, piece(&v, "provider")?);
+                match v["act"].as_str() {
+                    Some("restart") => format!("重開完全權限的席 @{code}({provider})"),
+                    Some("model") => format!(
+                        "把完全權限的席 @{code}({provider})換成模型 {} 再重開",
+                        piece(&v, "model")?
+                    ),
+                    Some("clear") => format!("清掉完全權限的席 @{code}({provider})的對話再重開"),
+                    _ => return None,
+                }
+            }
             _ => format!(
                 "開一個能改程式的席,帶倉 {}({})",
                 piece(&v, "repo")?,
@@ -1180,8 +1189,13 @@ pub trait WindowGate: Send + Sync {
     fn open_uncounted(&self) -> Result<(), &'static str> {
         self.open()
     }
-    /// How long until [`Self::open_uncounted`] stops answering `pair_touch_limited`.
+    /// How long until [`Self::open_uncounted`] stops answering
+    /// [`crate::pairing::UNCOUNTED_LIMITED`].
     fn wait_uncounted(&self) -> Option<std::time::Duration> {
+        None
+    }
+    /// How long until the cool-down after a no stops answering `pair_touch_cooling`.
+    fn wait_cooling(&self) -> Option<std::time::Duration> {
         None
     }
     fn closed(&self, yes: bool);
@@ -1211,6 +1225,9 @@ impl WindowGate for crate::pairing::Pairing {
     }
     fn wait_uncounted(&self) -> Option<std::time::Duration> {
         self.uncounted_touch_wait()
+    }
+    fn wait_cooling(&self) -> Option<std::time::Duration> {
+        self.cool_wait()
     }
     fn plan(&self) -> Option<(usize, Vec<std::time::Duration>)> {
         Some(self.touch_plan())
@@ -1405,24 +1422,17 @@ pub fn retry_at() -> Option<u64> {
 pub fn refusal(why: &'static str) -> serde_json::Value {
     match OWNER.get() {
         Some(o) => o.refusal(why),
+        None if why == crate::pairing::UNCOUNTED_LIMITED => uncounted_refusal(None),
         None => refusal_at(why, None),
     }
 }
 
-/// DECISION-touch-uncounted S5 / S4: a `pair_touch_limited` while the shared count still has
-/// `left` windows was the uncounted cap's: said so (`limit: uncounted`, its own numbers and its
-/// own time to try again), not the shared count's plan.
-pub(crate) fn uncounted_cap(v: &mut serde_json::Value, left: usize, at: Option<u64>) {
-    let shared_full = left == 0;
-    if shared_full {
-        return;
-    }
-    let obj = v.as_object_mut();
-    if let Some(o) = obj {
-        for k in ["remaining", "next_at", "retry_at", "retry_hms"] {
-            o.remove(k);
-        }
-    }
+/// DECISION-touch-uncounted S5 / S4: the uncounted cap held ([`crate::pairing::UNCOUNTED_LIMITED`],
+/// told by the gate itself, 9ad07 REVIEW-r8 L1): the code the page knows, `pair_touch_limited`,
+/// with `limit: uncounted`, the cap's own numbers and its own time to try again (`at`); never
+/// the shared count's plan.
+pub(crate) fn uncounted_refusal(at: Option<u64>) -> serde_json::Value {
+    let mut v = refusal_at("pair_touch_limited", None);
     v["limit"] = serde_json::json!("uncounted");
     v["message"] = serde_json::json!(format!(
         "the windows that do not count (relogin, a skill off, performance, a seat started again, \
@@ -1430,11 +1440,19 @@ pub(crate) fn uncounted_cap(v: &mut serde_json::Value, left: usize, at: Option<u
         crate::pairing::UNCOUNTED_SHORT_MAX,
         crate::pairing::UNCOUNTED_LONG_MAX
     ));
-    if let Some(at) = at {
-        v["retry_at"] = serde_json::json!(at);
-        if let Some(hms) = crate::touch::clock_text(at) {
-            v["retry_hms"] = serde_json::json!(hms);
-        }
+    with_retry(&mut v, at);
+    v
+}
+
+/// `retry_at` (unix seconds) and `retry_hms` (this computer's clock) on a refusal; nothing
+/// when the time is not known.
+pub(crate) fn with_retry(v: &mut serde_json::Value, at: Option<u64>) {
+    let Some(when) = at else {
+        return;
+    };
+    v["retry_at"] = serde_json::json!(when);
+    if let Some(t) = crate::touch::clock_text(when) {
+        v["retry_hms"] = serde_json::json!(t);
     }
 }
 
@@ -1660,15 +1678,23 @@ impl Owner {
 
     /// [`retry_at`] for this owner: its clock plus the gate's wait, rounded up to the second.
     /// [`refusal`] for this owner.
+    /// Each gate that holds says its own why and when (9ad07 REVIEW-r8 L1, 5b560 12-09): the
+    /// uncounted cap, a window open (no time: it ends when answered), the cool-down after a no,
+    /// the shared 3 in 10 minutes / 6 an hour; none is guessed from another's numbers.
     pub fn refusal(&self, why: &'static str) -> serde_json::Value {
+        if why == crate::pairing::UNCOUNTED_LIMITED {
+            return uncounted_refusal(self.uncounted_retry_at());
+        }
         let mut v = refusal_at(why, self.retry_at());
         // (matches!: knife TL5 anchors refusal_at's own limited check, kept unique); the plan is
         // read only for this refusal, as before
         if matches!(why, "pair_touch_limited") {
             if let Some(plan) = self.touch_plan() {
                 with_plan(&mut v, &plan);
-                uncounted_cap(&mut v, plan.0, self.uncounted_retry_at());
             }
+        }
+        if matches!(why, "pair_touch_cooling") {
+            with_retry(&mut v, self.cooling_retry_at());
         }
         v
     }
@@ -1677,6 +1703,12 @@ impl Owner {
     pub fn uncounted_retry_at(&self) -> Option<u64> {
         let w = self.gate.wait_uncounted()?;
         Some(w.as_secs() + u64::from(w.subsec_nanos() > 0) + (self.clock)())
+    }
+
+    /// [`Owner::retry_at`] of the cool-down after a no.
+    pub fn cooling_retry_at(&self) -> Option<u64> {
+        let w = self.gate.wait_cooling()?;
+        Some((self.clock)() + u64::from(w.subsec_nanos() > 0) + w.as_secs())
     }
 
     pub fn retry_at(&self) -> Option<u64> {
@@ -3527,7 +3559,13 @@ mod tests {
                 crate::perf_page::OP_APPLY,
                 serde_json::json!({"kind": "lower", "n": 1}),
             ),
-            crate::repos::restart_ask("seat_abcdef", "claude", "u1", "page:0123abcd".into()),
+            crate::repos::restart_ask(
+                ("seat_abcdef", crate::repos::GateAct::Restart),
+                "claude",
+                None,
+                "u1",
+                "page:0123abcd".into(),
+            ),
             page_ask(
                 crate::managed_host_web::OP_OPEN_HOST,
                 serde_json::json!({"kind": "reopen_host", "act": "restart"}),
@@ -3621,15 +3659,19 @@ mod tests {
         ));
         let kinds = uncounted_asks();
         let mut first = None;
+        let mut restart_yes = None;
         for i in 0..crate::pairing::UNCOUNTED_SHORT_MAX {
             let a = &kinds[i % kinds.len()];
             let t = ticket(o.ask(a, inline));
+            if a.operation == crate::repos::OP_OPEN {
+                restart_yes = Some(t.clone());
+            }
             first.get_or_insert((t, a.clone()));
         }
         let seventh = &kinds[crate::pairing::UNCOUNTED_SHORT_MAX % kinds.len()];
         assert_eq!(
             o.ask(seventh, inline),
-            Asked::Unavailable("pair_touch_limited"),
+            Asked::Unavailable(crate::pairing::UNCOUNTED_LIMITED),
             "reason: uncounted_cap"
         );
         // told as the uncounted cap, with its own time to try again
@@ -3645,9 +3687,10 @@ mod tests {
             (1000 + 590..=1000 + 600).contains(&at),
             "reason: cap_retry_at {at}"
         );
-        let v = o.refusal("pair_touch_limited");
+        let v = o.refusal(crate::pairing::UNCOUNTED_LIMITED);
         assert!(
             v["limit"] == "uncounted"
+                && v["reason"] == "pair_touch_limited"
                 && v["retry_at"] == at
                 && v.get("remaining").is_none()
                 && v["message"]
@@ -3656,12 +3699,26 @@ mod tests {
                     .contains("at most 6 in 10 minutes"),
             "reason: cap_not_told {v}"
         );
-        // with none of the shared count left it stays the shared count's words
-        let mut w = refusal_at("pair_touch_limited", Some(at));
-        uncounted_cap(&mut w, 0, None);
+        // 9ad07 REVIEW-r8 L1: a window open now while the cap is full is still the cap's, with
+        // the cap's time (not the shared count's words, though the shared plan says 0 left)
+        assert_eq!(pairing.window_open(), Ok(()));
+        let busy_cap = o.ask(seventh, inline);
+        assert_eq!(
+            busy_cap,
+            Asked::Unavailable(crate::pairing::UNCOUNTED_LIMITED),
+            "reason: busy_cap_why"
+        );
+        let v = o.refusal(crate::pairing::UNCOUNTED_LIMITED);
+        assert!(
+            v["limit"] == "uncounted" && v["retry_at"] == at,
+            "reason: busy_cap_told_shared {v}"
+        );
+        pairing.window_closed(true);
+        // the shared count's own refusal is told as the shared count, never as the cap
+        let w = o.refusal("pair_touch_limited");
         assert!(w.get("limit").is_none(), "reason: shared_told_as_cap {w}");
-        // the shared 3 in 10 minutes is all there still
-        for i in 0..crate::pairing::RECONFIRM_SHORT_MAX {
+        // the shared 3 in 10 minutes is all there still, but the one the window above took
+        for i in 0..crate::pairing::RECONFIRM_SHORT_MAX - 1 {
             assert!(
                 matches!(o.ask(&reg(), inline), Asked::Ticket(_)),
                 "reason: shared_left {i}"
@@ -3674,6 +3731,21 @@ mod tests {
         assert!(!o.approved_for(&t, &other), "reason: yes_for_another_act");
         assert!(o.approved_for(&t, &a), "reason: yes_not_taken");
         assert!(!o.approved_for(&t, &a), "reason: yes_taken_twice");
+        // afb95 REVIEW-touch-uncounted L1: a dgrs seat's 重開 yes is not its 換模型's (nor 清對話's)
+        let restart_yes = restart_yes.expect("reason: no_restart_ask");
+        for act in [crate::repos::GateAct::Model, crate::repos::GateAct::Clear] {
+            let other = crate::repos::restart_ask(
+                ("seat_abcdef", act),
+                "claude",
+                None,
+                "u1",
+                "page:0123abcd".into(),
+            );
+            assert!(
+                !o.approved_for(&restart_yes, &other),
+                "reason: restart_yes_for_other_act {act:?}"
+            );
+        }
         // S6: a window open now holds an uncounted one; a no cools it
         let pairing = std::sync::Arc::new(crate::pairing::Pairing::default());
         let o = std::sync::Arc::new(Owner::new(
@@ -3687,11 +3759,31 @@ mod tests {
             Asked::Unavailable("pair_touch_busy"),
             "reason: uncounted_while_busy"
         );
+        // a window open: its own words and no time (it ends when answered)
+        let v = o.refusal("pair_touch_busy");
+        assert!(
+            v["reason"] == "pair_touch_busy"
+                && v.get("retry_at").is_none()
+                && v.get("limit").is_none()
+                && v["message"].as_str().unwrap().contains("open already"),
+            "reason: busy_told {v}"
+        );
         pairing.window_closed(false);
         assert_eq!(
             o.ask(&kinds[0], inline),
             Asked::Unavailable("pair_touch_cooling"),
             "reason: uncounted_while_cooling"
+        );
+        // the cool-down: its own words and when it ends (at most TOUCH_COOL on)
+        let v = o.refusal("pair_touch_cooling");
+        let cool = crate::pairing::TOUCH_COOL.as_secs();
+        assert!(
+            v["reason"] == "pair_touch_cooling"
+                && v.get("limit").is_none()
+                && v["retry_at"]
+                    .as_u64()
+                    .is_some_and(|t| (1000 + cool - 1..=1000 + cool).contains(&t)),
+            "reason: cooling_time {v}"
         );
     }
 

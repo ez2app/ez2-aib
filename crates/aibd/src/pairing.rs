@@ -423,6 +423,10 @@ const RECONFIRM_LONG: Duration = Duration::from_secs(3600);
 /// most this many in [`RECONFIRM_SHORT`] and [`UNCOUNTED_LONG_MAX`] in an hour.
 pub const UNCOUNTED_SHORT_MAX: usize = 6;
 pub const UNCOUNTED_LONG_MAX: usize = 12;
+/// The uncounted cap's own refusal (9ad07 REVIEW-r8 L1; 5b560 12-09: the gate that held says
+/// why and when): never told by what is left of the shared count. The page still reads
+/// `pair_touch_limited` with `limit: "uncounted"` (`owner_ok::uncounted_refusal`).
+pub const UNCOUNTED_LIMITED: &str = "pair_touch_uncounted_limited";
 
 /// The wait before `asks` holds fewer than [`UNCOUNTED_SHORT_MAX`] in the last
 /// [`RECONFIRM_SHORT`] and fewer than [`UNCOUNTED_LONG_MAX`] in the last hour; none when it does.
@@ -789,7 +793,8 @@ impl Pairing {
 
     /// [`Self::touch_gate`] for a window that does not count against the 3 in 10 minutes / 6 an
     /// hour (S6: one window at a time and the cool-down after a no hold as for any): refused
-    /// `pair_touch_limited` past [`UNCOUNTED_SHORT_MAX`] / [`UNCOUNTED_LONG_MAX`] (S5).
+    /// [`UNCOUNTED_LIMITED`] past [`UNCOUNTED_SHORT_MAX`] / [`UNCOUNTED_LONG_MAX`] (S5), checked
+    /// first (its wait is the longest; a window open or the cool-down is told only below it).
     fn uncounted_gate(inner: &mut Inner, now: Instant) -> Result<(), &'static str> {
         let asks = &mut inner.uncounted_asks;
         while asks.front().is_some_and(|t| now >= *t + RECONFIRM_LONG) {
@@ -798,7 +803,7 @@ impl Pairing {
         let short = asks.iter().filter(|t| now < **t + RECONFIRM_SHORT).count();
         let capped = short >= UNCOUNTED_SHORT_MAX || asks.len() >= UNCOUNTED_LONG_MAX;
         if capped {
-            return Err("pair_touch_limited");
+            return Err(UNCOUNTED_LIMITED);
         }
         Self::touch_gate(inner, now, false)?;
         inner.uncounted_asks.push_back(now);
@@ -809,6 +814,14 @@ impl Pairing {
     pub fn uncounted_touch_wait(&self) -> Option<Duration> {
         let inner = self.lock();
         uncounted_wait(&inner.uncounted_asks, (self.clock)())
+    }
+
+    /// How long the cool-down after a no still holds every window (5b560 12-09: a refusal for
+    /// it says when); none when it does not.
+    pub fn cool_wait(&self) -> Option<Duration> {
+        let inner = self.lock();
+        let now = (self.clock)();
+        inner.touch_cool_until.filter(|t| now < *t).map(|t| t - now)
     }
 
     /// How long until [`Self::touch_gate`] lets a window past the 3 in 10 minutes / 6 an hour
@@ -2522,7 +2535,7 @@ mod tests {
         }
         assert_eq!(
             p.reconfirm(&d, "assign"),
-            Err("pair_touch_limited"),
+            Err(UNCOUNTED_LIMITED),
             "reason: reconfirm_past_cap"
         );
         assert!(
@@ -2546,7 +2559,7 @@ mod tests {
         advance(&o, RECONFIRM_SHORT);
         assert_eq!(
             p.window_open_uncounted(),
-            Err("pair_touch_limited"),
+            Err(UNCOUNTED_LIMITED),
             "reason: long_cap"
         );
     }
