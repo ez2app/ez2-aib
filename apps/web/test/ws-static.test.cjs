@@ -8487,7 +8487,7 @@ const shortcutChecks = (async () => {
     ok(m.F.slKey(kev('Enter')) === true && m.inp.value === '請 /review-pr ' && m.inp.selectionStart === m.inp.value.length && m.inputs.includes('input') && m.F.SL.open === false, 'reason: slash_enter_inserts ' + JSON.stringify(m.inp.value));
     m.type('/ref'); m.inp.value = '/ref 後面'; m.inp.selectionStart = 4; m.F.slTyped(m.inp); ok(m.F.slKey(kev('Tab')) === true && m.inp.value === '/refactor  後面', 'reason: slash_tab_inserts ' + JSON.stringify(m.inp.value));
     // 注音選字中的 Enter 不搶;Shift+Enter、Cmd+Enter 不搶;Esc 關
-    m.type('/r'); ok(m.F.slKey(kev('Enter', { isComposing: true })) === false && m.F.slKey(kev('Enter', { shiftKey: true })) === false && m.F.slKey(kev('Enter', { metaKey: true })) === false, 'reason: slash_enter_taken_while_composing');
+    m.type('/r'); ok(m.F.slKey(kev('Enter', { isComposing: true })) === false && m.F.slKey(kev('ArrowDown', { isComposing: true })) === false && m.F.slKey(kev('Enter', { shiftKey: true })) === false && m.F.slKey(kev('Enter', { metaKey: true })) === false, 'reason: slash_enter_taken_while_composing');
     ok(m.F.slKey(kev('Escape')) === true && m.F.SL.open === false && /hidden/.test(m.pop.outerHTML), 'reason: slash_escape');
     // 沒有可選的項目時 Enter 照常(送出不被吃)
     m.type('/zzz'); ok(m.F.slKey(kev('Enter')) === false, 'reason: slash_enter_without_items');

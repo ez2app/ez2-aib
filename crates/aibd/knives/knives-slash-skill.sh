@@ -14,13 +14,13 @@ k apps/web/dist/ws.js "SL_RE = /(^|\\s)\\/([^\\s/]*)\$/;" "SL_RE = /()\\/([^\\s/
 # SL2 skills that are off, or for another AI, are listed (red on slash_seat_filter)
 k apps/web/dist/ws.js "return P ? P.some(on) : en.length > 0 || x.kind === 'linked'; };" "return true; };"
 # SL3 the description is not searched (red on slash_filter_description)
-k apps/web/dist/ws.js " || String(x.description || '').toLowerCase().includes(q), pre" ", pre"
+k apps/web/dist/ws.js "x.name.toLowerCase().includes(q) || String(x.description || '').toLowerCase().includes(q);" "x.name.toLowerCase().includes(q);"
 # SL4 typing with nothing matching still shows an empty box (red on slash_no_match_shown)
 k apps/web/dist/ws.js "return SL.q && SL.list && !SL.err ? SL_NONE :" "return false ? SL_NONE :"
 # SL5 a description is put in as markup (red on slash_plain_text)
 k apps/web/dist/ws.js "<small>\${esc(String(x.description || '').replace(/\\s+/g, ' ').slice(0, 160))}</small>" "<small>\${String(x.description || '').replace(/\\s+/g, ' ').slice(0, 160)}</small>"
-# SL6 Enter while picking a character (注音 / IME) puts a skill in (red on slash_enter_taken_while_composing)
-k apps/web/dist/ws.js "if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && !imeBusy(e)) { slPut(" "if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && !imeBusy({})) { slPut("
+# SL6 keys pressed while picking a character (注音 / IME) move the list (red on slash_enter_taken_while_composing)
+k apps/web/dist/ws.js "e.target.id !== 'inp' || imeBusy(e) || e.metaKey" "e.target.id !== 'inp' || e.metaKey"
 # SL7 with nothing to choose, Enter is eaten and the text is not sent (red on slash_enter_without_items)
 k apps/web/dist/ws.js "    if (!L.length) return false;
     if (e.key === 'ArrowDown'" "    if (!L.length) return true;
