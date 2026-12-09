@@ -786,6 +786,9 @@ impl Held<'_> {
 /// now (site archive, the owner's removal, `site remove --apply`; P2b-2 `drop_site`): the
 /// lock file must name `op` and `pid`, and that holder must be alive. Refused otherwise; the
 /// lock is never taken or changed here.
+// its callers (archive, owner removal, site remove) come with P2b-2 (pv21); until then only
+// the tests call it
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn held_by<'a>(p: &'a LockPaths, op: &'a str, pid: u32) -> Result<Held<'a>, String> {
     let text = fs::read_to_string(&p.lock).map_err(|e| format!("{}: {e}", p.lock.display()))?;
     let h = holder_from_text(&text).ok_or("the host lock names no holder")?;
