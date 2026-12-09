@@ -693,8 +693,9 @@ mod imp {
     /// `aib-capture ask` only (`capture_main`).
     pub fn request_here() -> bool {
         // SAFETY: a documented CoreGraphics call with no arguments; it shows the system's own
-        // window (once per program) and puts this program in the Screen Recording list.
-        unsafe { CGRequestScreenCaptureAccess() }
+        // window (once per program) and puts this program in the Screen Recording list. Never in
+        // this crate's tests (5b560 12-09: no test waits on a system window for a click).
+        !cfg!(test) && unsafe { CGRequestScreenCaptureAccess() }
     }
 
     pub fn open_pane() -> Result<OpenChild, CaptureError> {
@@ -723,6 +724,11 @@ mod imp {
     /// `aib-capture select` only (`capture_main`): the crosshair into `path`, waited for here
     /// (aibd kills this program's group at its own limit). `Ok(true)`: it ended well.
     pub fn select_here(path: &Path) -> Result<bool, CaptureError> {
+        // never in this crate's tests (5b560 12-09: a knife that broke a check left a real
+        // crosshair waiting for a click on the test machine): refused at once instead
+        if cfg!(test) {
+            return Err(CaptureError::Failed("no real crosshair in tests".into()));
+        }
         // -i: the crosshair (Space switches to a window); -x: no sound; -t png
         std::process::Command::new(SCREENCAPTURE)
             .args(SCREENCAPTURE_ARGS)
@@ -1006,6 +1012,23 @@ mod tests {
         assert!(code == 0 && shown == 1, "reason: fresh_name_refused");
         assert!(!base.join("no").exists(), "reason: folder_made");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// 5b560 12-09: in tests neither the system's window nor the crosshair can come up and wait
+    /// for a click (refused at once).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn no_test_waits_on_a_system_window() {
+        let d = tmp("nowin");
+        assert!(
+            matches!(
+                imp::select_here(&d.join("a.png")),
+                Err(CaptureError::Failed(_))
+            ),
+            "reason: real_crosshair_in_test"
+        );
+        assert!(!imp::request_here(), "reason: real_request_in_test");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// 9ad07 #991 M1: aib-capture refusing this aibd is unavailable, its other refusals failed,
