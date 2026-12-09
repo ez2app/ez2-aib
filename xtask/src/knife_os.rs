@@ -9,7 +9,10 @@
 //! - a script with no `os=` line is refused (`no_os_line`): write `os=unix` / `os=any` when it
 //!   runs on Linux, or `os=macos` with a reason;
 //! - `os=macos` must say why on the same line, after a `#`
-//!   (`# aib-knives: os=macos   # <why>`; `macos_without_reason`).
+//!   (`# aib-knives: os=macos   # <why>`; `macos_without_reason`);
+//! - `os=windows` is refused (`windows_in_job_rust`): the job-rust cells take only `unix,any`
+//!   (Linux) and `macos`, so such a script would be skipped in every cell without going red; a
+//!   Windows script is `job=rust-windows`.
 //!
 //! Scripts of another job (`rust-windows`, `cloud-knives`, `cloud-host-knives`, ...) are placed
 //! by the workflow job that runs them, not by `os=`, and are not checked here. Whether a value is
@@ -46,6 +49,7 @@ pub fn header_problem(text: &str) -> Option<&'static str> {
     match os {
         None => Some("no_os_line"),
         Some(("macos", false)) => Some("macos_without_reason"),
+        Some(("windows", _)) => Some("windows_in_job_rust"),
         Some(_) => None,
     }
 }
@@ -53,6 +57,7 @@ pub fn header_problem(text: &str) -> Option<&'static str> {
 fn advice(why: &str) -> &'static str {
     match why {
         "no_os_line" => "write os=unix (or any) if it runs on Linux, else os=macos and why",
+        "windows_in_job_rust" => "no job-rust cell runs os=windows; write job=rust-windows",
         _ => "say why on the same line: `# aib-knives: os=macos   # <why>`",
     }
 }
@@ -139,9 +144,23 @@ mod tests {
         assert_eq!(h("# aib-knives: timeout=60m\n"), Some("no_os_line"));
         // job rust written out is the same as not written
         assert_eq!(h("# aib-knives: job=rust\n"), Some("no_os_line"));
-        for ok in ["unix", "any", "windows"] {
+        for ok in ["unix", "any"] {
             assert_eq!(h(&format!("# aib-knives: os={ok}\n")), None, "{ok}");
         }
+        // a CR before the newline is cut as run-knives.sh cuts it (`%%[[:space:]]*`)
+        assert_eq!(h("# aib-knives: os=unix\r\n"), None, "CRLF");
+    }
+
+    #[test]
+    fn os_windows_is_not_a_job_rust_cell() {
+        let w = Some("windows_in_job_rust");
+        assert_eq!(h("# aib-knives: os=windows\n"), w, "reason: windows_in_job_rust");
+        assert_eq!(h("# aib-knives: job=rust\n# aib-knives: os=windows\n"), w);
+        // a reason does not make it run anywhere
+        assert_eq!(h("# aib-knives: os=windows   # why\n"), w);
+        // the Windows job is where it belongs
+        let ok = "# aib-knives: job=rust-windows\n# aib-knives: os=windows\n";
+        assert_eq!(h(ok), None);
     }
 
     #[test]
