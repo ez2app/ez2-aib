@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SC1-SC30, CL1-CL6 (18992 12-10, customer ssh P2a-2, P2a-0 r1 §7a, r2 §A / §B, r4 §J / §K, r5 A; afb95 N2 on 2263720e24,
+# SC1-SC30, CL1-CL9 (18992 12-10, customer ssh P2a-2, P2a-0 r1 §7a, r2 §A / §B, r4 §J / §K, r5 A; afb95 N2 on 2263720e24,
 # afb95 L1 on 9d522cf7a8): site ssh-key add checks the host (jump block, OpenSSH 9.1+, the site's jump account made
 # before any sshd -T, every jump account's and the host's sshd -T, lines not written by the tool) before writing,
 # then writes roster -> container -> jump -> hop and puts back last first; remove revokes, narrows both files,
@@ -154,3 +154,15 @@ sc '    if private.iter().any(|p| text.contains(p)) {' \
 sc '    let fingerprint = crate::gate::fingerprint(&key.blob);' \
    '    let fingerprint = if key.blob.is_empty() { String::new() } else { expect_fp.to_owned() }; // knife' \
    the_command_line_adds_with_the_hosts_own_fingerprint
+# CL7 an operation id of another shape is read as a time
+sc '        digits(0..8) && b.get(8) == Some(&b'"'"'T'"'"') && digits(9..15) && b.get(15) == Some(&b'"'"'Z'"'"');' \
+   '        (digits(0..8) && b.get(8) == Some(&b'"'"'T'"'"') && digits(9..15) && b.get(15) == Some(&b'"'"'Z'"'"')) || !b.is_empty(); // knife' \
+   the_command_reads_its_clock_tenants_and_files_in_their_shape
+# CL8 any line of the internal tenants file counts as a tenant
+sc '        .filter(|l| aib_cloud::site::valid_code(l))' \
+   '        .filter(|l| !l.is_empty() || aib_cloud::site::valid_code(l)) // knife' \
+   the_command_reads_its_clock_tenants_and_files_in_their_shape
+# CL9 a key file one byte over its cap is read
+sc '    if s.len() as u64 > max {' \
+   '    if s.len() as u64 > max + 1 { // knife' \
+   the_command_reads_its_clock_tenants_and_files_in_their_shape

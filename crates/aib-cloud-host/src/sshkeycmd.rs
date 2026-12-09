@@ -843,6 +843,132 @@ fn run_add(
     }))
 }
 
+/// Our own tenants: a signed sheet's ticket is only for them (r1 §1).
+pub const INTERNAL_TENANTS: &str = "/etc/ez2-cloud/ssh-key-internal-tenants";
+/// The requests P4-a writes: `<dir>/<tenant>/R-<id>.json` (r1 §1).
+pub const REQUESTS_DIR: &str = "/var/lib/ez2-cloud/ssh-key-requests";
+/// The largest request file read.
+const REQUEST_READ_MAX: u64 = 64 * 1024;
+
+/// `2026-12-10T08:30:15Z` out of an operation id (`20261210T083015Z-…`): the command's one
+/// clock, the same instant its journal names.
+pub fn time_of_op(op: &str) -> Option<String> {
+    let b = op.as_bytes();
+    let digits =
+        |r: std::ops::Range<usize>| b.get(r).is_some_and(|d| d.iter().all(u8::is_ascii_digit));
+    let shaped =
+        digits(0..8) && b.get(8) == Some(&b'T') && digits(9..15) && b.get(15) == Some(&b'Z');
+    shaped.then(|| {
+        format!(
+            "{}-{}-{}T{}:{}:{}Z",
+            &op[0..4],
+            &op[4..6],
+            &op[6..8],
+            &op[9..11],
+            &op[11..13],
+            &op[13..15]
+        )
+    })
+}
+
+/// The tenant codes of [`INTERNAL_TENANTS`]' text, one a line; anything else is not one.
+pub fn internal_of(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| aib_cloud::site::valid_code(l))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// At most `max` bytes of `r`; more is `too_big`.
+fn read_capped(r: impl std::io::Read, max: u64) -> Result<String, &'static str> {
+    use std::io::Read as _;
+    let mut s = String::new();
+    r.take(max + 1)
+        .read_to_string(&mut s)
+        .map_err(|_| "key_file_unread")?;
+    if s.len() as u64 > max {
+        return Err("key_file_too_big");
+    }
+    Ok(s)
+}
+
+/// `site ssh-key add | remove …` on the host, with `host` the real one (the caller hands in
+/// `RealHost::host()`; P2b-2): the words read, then under the host lock (taken at once; held
+/// by another operation ⇒ `refused:busy`) the command run with this host's clock, our own
+/// tenants, the key file (`-` = stdin) and the request files. Prints stdout's JSON or
+/// stderr's word; gives the exit code.
+pub fn cmd_with(args: &[String], host: &mut dyn SshHost) -> u8 {
+    let asked = match parse_args(args) {
+        Ok(a) => a,
+        Err(w) => {
+            eprintln!("refused:{w}");
+            return 2;
+        }
+    };
+    let paths = match crate::opstore::LockPaths::host() {
+        Ok(p) => p,
+        Err(_) => {
+            eprintln!("unread:host_lock");
+            return 3;
+        }
+    };
+    let op = match crate::opstore::random4() {
+        Ok(r) => crate::opstore::op_id(crate::probe::unix_now(), r),
+        Err(_) => {
+            eprintln!("unread:random");
+            return 3;
+        }
+    };
+    let Some(now) = time_of_op(&op) else {
+        eprintln!("unread:clock");
+        return 3;
+    };
+    let internal = std::fs::read_to_string(INTERNAL_TENANTS)
+        .map(|t| internal_of(&t))
+        .unwrap_or_default();
+    let internal: Vec<&str> = internal.iter().map(String::as_str).collect();
+    let read_key = |p: &str| -> Result<String, &'static str> {
+        if p == "-" {
+            read_capped(std::io::stdin().lock(), KEY_FILE_READ_MAX as u64)
+        } else {
+            let f = std::fs::File::open(p).map_err(|_| "key_file_unread")?;
+            read_capped(f, KEY_FILE_READ_MAX as u64)
+        }
+    };
+    let request = |tenant: &str, id: &str| -> Option<serde_json::Value> {
+        if !aib_cloud::site::valid_code(tenant) || aib_cloud::sshkeyplan::Ticket::parse(id).is_err()
+        {
+            return None;
+        }
+        let path = std::path::Path::new(REQUESTS_DIR)
+            .join(tenant)
+            .join(format!("{id}.json"));
+        let f = std::fs::File::open(path).ok()?;
+        let text = read_capped(f, REQUEST_READ_MAX).ok()?;
+        serde_json::from_str(&text).ok()
+    };
+    let env = Env {
+        now: &now,
+        internal: &internal,
+        read_key: &read_key,
+        request: &request,
+    };
+    let out = crate::opstore::with_held(&paths, &op, std::process::id(), |held| {
+        Ok(run(host, held, &asked, &env))
+    });
+    let (rc, text) = match out {
+        Ok(r) => r,
+        Err(_) => (2, "refused:busy".to_owned()),
+    };
+    if rc == 0 {
+        println!("{text}");
+    } else {
+        eprintln!("{text}");
+    }
+    rc
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -1847,6 +1973,38 @@ mod tests {
         assert_eq!(
             env_run(&mut g, "cli-rm-stuck", &rm, None),
             (7, "stuck:disconnect_failed".to_owned())
+        );
+    }
+
+    /// The command's clock is its operation id's; our own tenants one a line, codes only; a
+    /// key file over its cap is refused, not cut.
+    #[test]
+    fn the_command_reads_its_clock_tenants_and_files_in_their_shape() {
+        assert_eq!(
+            time_of_op("20261210T083015Z-5a5b5c5d").as_deref(),
+            Some("2026-12-10T08:30:15Z")
+        );
+        assert_eq!(time_of_op("2026121T083015Z-5a5b5c5d"), None);
+        assert_eq!(time_of_op("20261210 083015Z-5a5b5c5d"), None);
+        assert_eq!(time_of_op(""), None);
+        assert_eq!(
+            internal_of("t1\n  ez2-own \nBad Tenant\n\n../x\n"),
+            ["t1", "ez2-own"]
+        );
+        assert_eq!(
+            read_capped(
+                "x".repeat(KEY_FILE_READ_MAX).as_bytes(),
+                KEY_FILE_READ_MAX as u64
+            )
+            .map(|s| s.len()),
+            Ok(KEY_FILE_READ_MAX)
+        );
+        assert_eq!(
+            read_capped(
+                "x".repeat(KEY_FILE_READ_MAX + 1).as_bytes(),
+                KEY_FILE_READ_MAX as u64
+            ),
+            Err("key_file_too_big")
         );
     }
 }
