@@ -422,10 +422,10 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const a = ws.indexOf('  async function ctShot() {'), b = ws.indexOf('  function ctFile() {');
     ok(a > 0 && b > a, 'reason: ctshot_moved');
     const run = async (reply, att, txt) => {
-      const box = { calls: [], opened: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
+      const box = { calls: [], opened: [], seen: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
       vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message);\n' +
         'const b64Blob = (d, m) => ({ d, m }); const annOpen = (blob, shot) => opened.push([blob, shot]); const ctAttThumb = async (src) => "T:" + src.length;\n' +
-        'const act = async (t, f) => { calls.push(t); const r = reply(t); if (r && r.throwCode) { const e = new Error("x"); e.code = r.throwCode; throw e; } return r; };\n' +
+        'const act = async (t, f) => { calls.push(t); seen.push([CT.note, CT.shooting]); const r = reply(t); if (r && r.throwCode) { const e = new Error("x"); e.code = r.throwCode; throw e; } return r; };\n' +
         ws.slice(a, b) + '\nthis.go = ctShot;', box);
       await box.go();
       return box;
@@ -457,6 +457,12 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(/上一張還在選/.test(busy.CT.note) && busy.opened.length === 0 && busy.CT.att.length === 0, 'reason: busy_word ' + busy.CT.note);
     const perm = await run(() => ({ throwCode: 'screen_permission_needed' }));
     ok(/螢幕錄製/.test(perm.CT.note), 'reason: perm_word ' + perm.CT.note);
+    // 5b560 r8 ④:選取期間輸入框上方不出字(會被截進圖裡),只有鈕寫「選取中…」;截好 / 取消 / 失敗 / 回的不是圖,都放回「📸 截圖」
+    for (const [nm, bx] of [['ok', p2], ['cancel', c], ['busy', busy], ['perm', perm], ['nopng', n]]) ok(JSON.stringify(bx.seen) === '[["",true]]' && bx.CT.shooting === false, 'reason: shot_hint_line_in_picture ' + nm + ' ' + JSON.stringify(bx.seen) + ' ' + bx.CT.shooting);
+    { const box = { calls: [], CT: { note: '', att: [], shooting: true } }; vm.createContext(box);
+      vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message); const act = async (t) => { calls.push(t); return {}; };\n' + ws.slice(a, b) + '\nthis.go = ctShot;', box);
+      await box.go(); ok(box.calls.length === 0 && box.CT.shooting === true, 'reason: shot_twice_while_picking'); }
+    ok(ws.includes(`\${CT.shooting ? '<button type="button" class="ctb on" data-ct="shot" disabled aria-busy="true" title="在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)">📸 選取中…</button>' :`) && !ws.includes("CT.note = '在螢幕上拖框選一塊"), 'reason: shot_button_not_busy');
     })());
   }
 }
