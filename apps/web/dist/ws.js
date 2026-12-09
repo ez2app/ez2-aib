@@ -2808,14 +2808,18 @@
     const rows = (S.acu && S.acu.rows) || [], nowS = Math.floor(Date.now() / 1000);
     const L = S.rlList || [], grid = typeof ivGet === 'function' && ivGet('login') === 'grid';
     let acgDetail = '';
-    const cards = P.map(([k, nm]) => {
+    const one = ([k, nm]) => {
       const mine = rows.filter((r) => r.engine === ACU_ENGINE[k]);
       const fresh = mine.filter((r) => r.tier === 'shared' || (r.observed_at && nowS - Date.parse(r.observed_at) / 1000 < 7 * 86400));
       fresh.sort((x, y) => (x.window === y.window ? 0 : x.window === '5h' ? -1 : 1) || ((x.tier === 'shared' ? 0 : 1) - (y.tier === 'shared' ? 0 : 1)));
       const full = fresh.some((r) => typeof r.used_pct === 'number' && r.used_pct >= 100 && !(r.resets_at && r.resets_at <= nowS) && nowS - Date.parse(r.observed_at) / 1000 <= 6 * 3600);
       const st = full ? '已達上限' : used.has(k) ? '使用中' : mine.length ? '已登入' : '未量到';
       const dot = full ? 'hr' : used.has(k) || mine.length ? 'hg' : '';
-      const btn = RELOG_NAME[k] ? relogHtml(k, true).replace('>登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>') : '<button type="button" class="k apic" data-add="1" title="開席 / 檢查">開席</button>';
+      // Andy 12-09 r7「Codex 按重綁整個畫面暴掉」:重綁進行中 relogHtml 回的是整張登入卡(device 模式)或貼碼列,原本塞進標題列右邊的 .acbtn 小格 ⇒ 左欄被撐爛。
+      // 進行中:標題列只留一顆停用的「重綁中…」,登入卡 / 貼碼列放到標題列下面整寬的 .acrl(多帳號接力時標題列沒有鈕,也照樣看得到)
+      const RLx = RELOG_NAME[k] && S.relog && S.relog.provider === k && !S.relog.done ? S.relog : null;
+      const btn = RELOG_NAME[k] ? (RLx ? '<button type="button" class="k" disabled>重綁中…</button>' : relogHtml(k, true).replace('>登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>')) : '<button type="button" class="k apic" data-add="1" title="開席 / 檢查">開席</button>';
+      const flow = RLx ? `<div class="acrl">${relogHtml(k, true)}</div>` : '';
       const lines = fresh.length ? fresh.map((r) => acuLine(r, nowS)).join('') : `<div class="acl st"><span class="acm">${S.acu ? '還沒有用量紀錄' : '讀取中…'}</span></div>`;
       const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k); // ebab8 09:45:有帳號接力時標題列只留狀態字,瀏覽器與重綁只在每組那一列
       const pick = `<select class="acsel" data-rlbrowser="${esc(k)}" title="${RELOG_NAME[k] ? '重綁時用哪個瀏覽器開 ' + esc(nm) + ' 登入頁' : esc(nm) + ' 目前用「開席」登入,這個選擇先記著,等 ' + esc(nm) + ' 能從這裡重綁時就用它(Andy 21:3x 每家都要能選)'}" aria-label="${esc(nm)} 重綁用的瀏覽器"><option value="page"${cur === 'page' ? ' selected' : ''}>這個瀏覽器</option>${L.map((b) => `<option value="${esc(b.id)}"${cur === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
@@ -2839,11 +2843,13 @@
         const acct = typeof arInUse === 'function' ? arInUse(k) : null, an = acct ? acct.label || (acct.first ? '原本的登入' : acct.id) : '';
         const tip = [nm + (k === 'gemini' ? '(Google · Gemini 模型)' : ''), [an, GL[0]].filter(Boolean).join(' · '), '5 小時 ' + pc(p5) + at(p5), '每週 ' + pc(p7) + at(p7)];
         const on = S.acuGrid === k;
-        if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${note}${lines}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}${relay ? '' : `<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span></div>`}</div>`;
+        if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${flow}${note}${lines}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}${relay ? '' : `<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span></div>`}</div>`;
         return `<button type="button" class="acgt ${gst}${on ? ' on' : ''}" data-acgt="${esc(k)}" aria-expanded="${on}" aria-controls="acgx" aria-label="${esc(tip.join(';'))}"><span class="acgi">${typeof brandBox === 'function' ? brandBox(k) : ''}<span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span></span><b class="acgn">${esc(nm)}</b><span class="acgp">${esc(pc(p5))}</span><span class="acgtip" aria-hidden="true">${tip.map((t) => `<span>${esc(t)}</span>`).join('')}</span></button>`;
       }
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
-    });
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><b>${esc(nm)}</b><span class="acs">${esc(st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;
+    };
+    // 一張卡畫錯只壞那一張(寫原因),其他家照常;不讓例外一路丟到 render 把整頁清空
+    const cards = P.map(([k, nm]) => { try { return one([k, nm]); } catch (err) { try { console.error('aiLogin card', k, err); } catch (_) { /* 沒有 console */ } return `<div class="acc acerr" role="alert"><div class="ach"><b>${esc(nm)}</b><span class="acs">這張卡畫不出來</span></div><div class="acnote bad">${esc(String((err && err.message) || err).slice(0, 160))}</div></div>`; } });
     // 宮格:卡 = 圖示 / 狀態 / 兩格用量;打開的那張佔整排。直列照舊
     const pg = grid && typeof ivPage === 'function' ? ivPage('login', cards, 'all') : { items: cards, nav: '' };
     const bar = typeof ivHtml === 'function' ? `<div class="thh"><b>AI 登入</b>${ivHtml('login')}</div>` : '';

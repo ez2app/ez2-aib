@@ -5335,6 +5335,26 @@ lateChecks.push((async () => {
     ok(/<\/div><div class="acnote bad" role="alert">沒送出:409<\/div><div class="acsum">/.test(c0) && !/acbtn">[^]*?沒送出/.test(c0.split('class="acnote')[0]), 'reason: acu_relog_msg_not_card_line ' + c0.slice(-300)); }
   box.S.relog = null; box.loginNo = (pv) => (pv === 'codex' ? '預覽版不開瀏覽器登入' : ''); { const hn = box.f(); ok(/data-acuopen="codex"[^]*?<div class="acnote">OAuth 登入先不能用:預覽版不開瀏覽器登入<\/div>/.test(hn) && (hn.match(/class="acnote/g) || []).length === 1, 'reason: acu_login_not_allowed_no_note'); }
   box.loginNo = undefined;
+  { // Andy 12-09 r7「Codex 按重綁整個畫面暴掉」:進行中的登入卡不准塞進標題列 .acbtn;放在標題列下面整寬的 .acrl;標題列只留停用的「重綁中…」
+    const rl0 = box.relogHtml; box.relogHtml = (pv, noMsg) => (box.S.relog && box.S.relog.provider === pv && !box.S.relog.done ? `<div class="rlc rlc-${pv}">CARD:${pv}</div>` : rl0(pv, noMsg));
+    box.S.relog = { provider: 'codex', id: 'lg1', url: 'https://auth.openai.com/x', mode: 'device', left: 100 };
+    const hr = box.f(), cx = hr.slice(hr.indexOf('data-acuopen="codex"'), hr.indexOf('data-acuopen="gemini"')), head = cx.slice(0, cx.indexOf('</div>'));
+    ok(!head.includes('rlc') && head.includes('<span class="acbtn"><button type="button" class="k" disabled>重綁中…</button></span>') && cx.includes('</div><div class="acrl"><div class="rlc rlc-codex">CARD:codex</div></div>'), 'reason: ai_relog_card_in_header ' + cx.slice(0, 600));
+    const cl = hr.slice(hr.indexOf('data-acuopen="claude"'), hr.indexOf('data-acuopen="codex"'));
+    ok(!cl.includes('acrl') && cl.includes('>重綁</button>') && (hr.match(/class="acrl"/g) || []).length === 1, 'reason: ai_relog_card_other_provider');
+    box.hasAct = (t) => t === 'acct_list'; box.S.ar = { ord: {}, msg: {}, del: '', at: Date.now(), d: { plugin_on: true, providers: [{ provider: 'codex', accounts: [{ id: 'a1', label: 'x', state: 'ok' }] }], seat_orders: {} } }; const hy = box.f(); box.hasAct = undefined; delete box.S.ar;
+    const cy = hy.slice(hy.indexOf('data-acuopen="codex"'), hy.indexOf('data-acuopen="gemini"'));
+    ok(!cy.slice(0, cy.indexOf('</div>')).includes('acbtn') && cy.includes('<div class="acrl"><div class="rlc rlc-codex">CARD:codex</div></div>'), 'reason: ai_relog_card_hidden_in_relay');
+    box.S.relog = null;
+    // 一張卡丟例外只壞那一張:其他四家照常畫、整個面板不清空
+    box.relogHtml = (pv, noMsg) => { if (pv === 'codex') throw new Error('boom<x>'); return rl0(pv, noMsg); };
+    let he = ''; try { he = box.f(); } catch (e) { he = 'THREW ' + e.message; }
+    const errs = he.match(/<div class="acc acerr" role="alert">/g) || [];
+    ok(errs.length === 1 && he.includes('<b>Codex</b><span class="acs">這張卡畫不出來</span>') && he.includes('<div class="acnote bad">boom<x></div>') && ['claude', 'gemini', 'copilot', 'grok'].every((k) => he.includes(`data-acuopen="${k}"`)), 'reason: ai_card_error_takes_panel ' + he.slice(0, 200));
+    box.relogHtml = rl0;
+    const css3 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+    ok(css3.includes('.acrl{margin:6px 0 8px;min-width:0}.acrl .rlc{max-width:100%}'), 'reason: ai_relog_flow_css');
+  }
   box.S.acuOpen = { claude: true }; const h2 = box.f();
   ok(/class="acc open"/.test(h2) && h2.includes('class="acl '), 'reason: acu_open_not_drawn');
   { // Andy 11-29 05:04 宮格(ebab8 05:1x):一格 = 品牌圖 + 燈(色 + 字形)+ 名字 + 5 小時 %;沒有向下箭頭;點了在宮格下方展開同時一家;滑過 / focus 小卡
