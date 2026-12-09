@@ -850,8 +850,13 @@ mod tests {
         let ver = plain.split(' ').nth(1).unwrap();
         assert_eq!(ver, env!("CARGO_PKG_VERSION"));
         let cur = crate::update_check::parse(ver).expect("the version still parses");
-        let next = crate::update_check::parse("0.2.0-preview.19").unwrap();
-        assert!(next > cur, "0.2.0-preview.19 must read as newer than {ver}");
+        // the next public preview after this one (main is at preview.19 itself, so a fixed
+        // "preview.19" no longer reads as newer)
+        let (head, n) = ver.rsplit_once('.').expect("the version ends in .<n>");
+        let n: u32 = n.parse().expect("the version's last part is a number");
+        let later = format!("{head}.{}", n + 1);
+        let next = crate::update_check::parse(&later).unwrap();
+        assert!(next > cur, "{later} must read as newer than {ver}");
     }
 
     /// 「安裝於」 is when the file was put in place: on Mac / Linux its ctime, which a rename into
