@@ -548,11 +548,13 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(po.calls.join() === 'screen_capture,screen_permission_open' && po.CT.perm === false && /把 aibd 打勾,再按一次 📸/.test(po.CT.note), 'reason: permopen_not_opened ' + po.calls + ' ' + po.CT.note);
     const pa = await run(() => ({ result: 'settings_opened', allowed: true })); await pa.perm();
     ok(/aibd 已經可以錄製螢幕。要關掉:系統設定 → 隱私權與安全性 → 螢幕錄製,取消 aibd 的勾/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note); // 已允許時 aibd 不開那一頁 ⇒ 要關的人照字去
-    // 5b560 12-09 r9:按過設定鈕、再按 📸 還是不准 ⇒ 換版後掉權限是簽章換了,不是要重開:清單裡已打勾就 − 移除、+ 加回 aibd 的路徑;不准再叫人結束 AIB;沒按過不說
+    // 5b560 12-09 r9 第二版(afb95):按過設定鈕、再按 📸 還是不准 ⇒ 用換版單重裝 AIB;頁面不教 − 移除 / + 加回路徑 / ⌘⇧G(那等於教人把權限給同帳號換過的假程式);沒按過只說按設定鈕
     const pr = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : { throwCode: 'screen_permission_needed' })); await pr.perm(); await pr.go();
-    ok(/如果 aibd 已經打勾還是不行,請按 − 移除,再按 \+ 加回 ~\/\.ez2-aib\/bin\/aibd(\(.*\))?,再按 📸$/.test(pr.CT.note) && pr.CT.perm === true && !/− 移除/.test(perm.CT.note) && /按 📸 旁邊的「打開螢幕錄製設定」/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
-    ok(!/結束 AIB 再打開|請結束 AIB/.test(ws), 'reason: restart_word_misleads');
-    ok(/選檔視窗預設看不到點開頭的資料夾:按 ⌘⇧G,貼上 ~\/\.ez2-aib\/bin\/aibd 再按「打開」/.test(pr.CT.note), 'reason: perm_hidden_folder_no_way'); // 9ad07 #990 L1:按 + 的選檔窗看不到 .ez2-aib // 會誤導:重開不會讓權限回來
+    ok(/如果清單裡 aibd 已經打勾還是不行,請用換版單重裝 AIB$/.test(pr.CT.note) && pr.CT.perm === true && !/重裝/.test(perm.CT.note) && /按 📸 旁邊的「打開螢幕錄製設定」,系統會跳出詢問/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
+    ok(!/結束 AIB 再打開|請結束 AIB/.test(ws), 'reason: restart_word_misleads'); // 會誤導:重開不會讓權限回來
+    { const z = ws.slice(ws.indexOf('  async function ctShot() {'), ws.indexOf('  function ctFile() {')).split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+      ok(z.length > 1000 && !/加回|⌘⇧G|− 移除|\.ez2-aib\/bin|path:/.test(z), 'reason: perm_path_taught'); } // afb95:頁面不准教人把哪一個路徑加進清單
+    ok(po.CT.note.endsWith('只在這台是你自己在用的電腦時打勾') && /還不會核對清單裡的那一支是不是 AIB 自己裝的/.test(po.CT.note), 'reason: perm_risk_unsaid ' + po.CT.note); // 9ad07 / 5b560:B 之前照實寫殘留風險
     const pf = await run(() => ({ throwCode: 'open_failed' })); await pf.perm();
     ok(/設定沒打開/.test(pf.CT.note) && pf.CT.perm === false, 'reason: permopen_fail_word ' + pf.CT.note);
     // 5b560 r8 ④:選取期間輸入框上方不出字(會被截進圖裡),只有鈕寫「選取中…」;截好 / 取消 / 失敗 / 回的不是圖,都放回「📸 截圖」
