@@ -31,6 +31,9 @@ pub const MAX_BYTES: u64 = 16 * 1024;
 /// container itself is named the code: aib-cloud-host's hostname, never changed here).
 pub const PREFIX: &str = "aibtest-";
 /// The one tenant a test site is opened for (3e53b 22:58; the receipt says so: a hint too).
+/// `aibtest` is a public, made-up product name on purpose (not a person or a customer): the
+/// rows already registered on a machine are `aibtest-<code>`, so it is not renamed
+/// (5b560 12-08 private-word sweep; tree_words in aib-public-leak blocks the private ones).
 pub const TENANT: &str = "aibtest";
 /// The jump's user on the server (a constant: 3e53b L2).
 pub const HOP_USER: &str = "aibhop";

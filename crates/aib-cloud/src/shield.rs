@@ -230,6 +230,47 @@ fn health_unguarded(body: &[&str]) -> bool {
 /// The line before go-live's one-time block, the site's code after it.
 pub const REACH_MARK: &str = "# ez2 reach:";
 
+/// (ebab8 21:45 / 21:47, ANS-s6-platform-block) The line above a block of the platform's own,
+/// its name after it (`# ez2:own ez2page`): no customer's site, so not `# site:` (every
+/// by-code path leaves it alone) and never unmarked. It must be in the guarded shape, and
+/// every name on it one of the platform's own domains ([`own_block_names`]).
+pub const OWN_MARK: &str = "# ez2:own ";
+
+/// The name after [`OWN_MARK`]: lowercase letters, digits and `-`, 1 to 32.
+fn own_name(l: &str) -> Option<&str> {
+    let n = l.strip_prefix(OWN_MARK)?.trim_end();
+    let ok = (1..=32).contains(&n.len())
+        && n.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    ok.then_some(n)
+}
+
+/// The words on a [`OWN_MARK`] block's first line as written (no scheme or port taken off).
+fn own_words(head: &str) -> Vec<&str> {
+    head.trim_end_matches('{')
+        .split([' ', ','])
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// Are all the names on a [`OWN_MARK`] block's first line the platform's own (`platform`:
+/// the host's platform-domains, read whole; empty = none, and the block is refused)? A plain
+/// name is on the list word for word (ebab8 23:2x on 3e53b N1: a name under a listed domain,
+/// `shop0123.ez2.page`, would take a tenant's traffic; the whole subdomain is only `*.`); a
+/// wildcard only `*.` right before a listed name exactly (3e53b 21:46: `*.ez2.page`, never
+/// `*.*.ez2.page`, `*`, or a wildcard under a domain not on the list).
+fn own_block_names(head: &str, platform: &[String]) -> bool {
+    // the words as written, nothing taken off (ebab8 23:2x on f163c N2): with a scheme or a port
+    // (`http://ez2.page` opens a site without TLS, `ez2.page:8443` another listener) a word is
+    // no listed name word for word, so the block is refused
+    let names: Vec<&str> = own_words(head);
+    !names.is_empty()
+        && names.iter().all(|n| match n.strip_prefix("*.") {
+            Some(rest) => !rest.contains('*') && platform.iter().any(|p| p == rest),
+            None => !n.contains('*') && platform.iter().any(|p| p == n),
+        })
+}
+
 /// One thing that keeps the entry from being guarded: `at` is the site code, the line or
 /// the snippet it was found in; `what` a fixed word.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,6 +338,8 @@ fn is_log_line(l: &str) -> bool {
 /// The lines of one top-level block, from its first line to the `}` at column 0.
 struct Block<'a> {
     marker: Option<&'a str>,
+    /// the comment line right above is [`OWN_MARK`] with a name
+    own: Option<&'a str>,
     /// the comment line right above is [`KEEP_MARKER`]: counts only with the policy's name
     /// and the exact shape, never by itself
     keep: bool,
@@ -309,6 +352,7 @@ struct Block<'a> {
 fn blocks(caddyfile: &str) -> Option<Vec<Block<'_>>> {
     let mut out = Vec::new();
     let mut marker = None;
+    let mut own = None;
     let mut keep = false;
     let mut reach = None;
     let mut it = caddyfile.lines();
@@ -318,6 +362,7 @@ fn blocks(caddyfile: &str) -> Option<Vec<Block<'_>>> {
         }
         if l.starts_with('#') {
             marker = l.strip_prefix("# site:").map(str::trim_end);
+            own = own_name(l);
             keep = l.trim_end() == KEEP_MARKER;
             reach = l.strip_prefix(REACH_MARK).map(str::trim_end);
             continue;
@@ -338,12 +383,14 @@ fn blocks(caddyfile: &str) -> Option<Vec<Block<'_>>> {
         }
         out.push(Block {
             marker,
+            own,
             keep,
             reach,
             head,
             body,
         });
         marker = None;
+        own = None;
         keep = false;
         reach = None;
     }
@@ -391,8 +438,25 @@ fn own_exempt(caddyfile: &str, own_live: &[OwnLive<'_>], code: &str, head: &str)
         return false;
     };
     let www = alloc::format!("www.{domain}");
-    let names = head_names(head);
+    let Some(names) = own_site_names(head) else {
+        return false;
+    };
     names == [*domain] || names == [*domain, www.as_str()]
+}
+
+/// The names on an own site's first line, written as the site serves them: a bare name, or
+/// with `https://` and / or `:443` (3e53b M1). Any other scheme or port (f163c r3 N2:
+/// `http://<domain>` serves it without TLS, `<domain>:8443` is another site) ⇒ `None`, so the
+/// block is not left out as the own site's.
+fn own_site_names(head: &str) -> Option<Vec<&str>> {
+    own_words(head)
+        .into_iter()
+        .map(|w| {
+            let w = w.strip_prefix("https://").unwrap_or(w);
+            let w = w.strip_suffix(":443").unwrap_or(w);
+            (!w.contains(':') && !w.contains('/')).then_some(w)
+        })
+        .collect()
 }
 
 /// The names the tables give the live own sites (domain and `www.` name each): the routes
@@ -421,6 +485,33 @@ fn guarded(body: &[&str]) -> bool {
         if *g == guard && inner.iter().all(|l| l.starts_with("\t\t") || l.is_empty()));
     // the route's lines: the guard line and what follows it, to the route's own `}`
     shape && braces_hold(&body[2..body.len() - 1])
+}
+
+/// (ebab8 12-05 13:05 甲, RULINGS-ebab8-1205-1305-shield) A `# ez2:own` block's body: the
+/// guarded shape ([`guarded`]), or exactly one line before it, the block's own certificate
+/// given by hand ([`own_tls_line`]). Never a block under `# site:` or the health block.
+fn own_guarded(body: &[&str]) -> bool {
+    match body {
+        [first, rest @ ..] if own_tls_line(first) => guarded(rest),
+        _ => guarded(body),
+    }
+}
+
+/// Is `l` exactly `\ttls /etc/caddy/<dir>/origin.crt /etc/caddy/<dir>/origin.key`, `<dir>`
+/// 1 to 32 of lowercase letters, digits and `-` and the same in both paths? No other
+/// argument, no `{` block, no other spacing, no other folder or file name.
+fn own_tls_line(l: &str) -> bool {
+    let Some(rest) = l.strip_prefix("\ttls /etc/caddy/") else {
+        return false;
+    };
+    let Some((dir, key)) = rest.split_once("/origin.crt /etc/caddy/") else {
+        return false;
+    };
+    let dir_ok = (1..=32).contains(&dir.len())
+        && dir
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    dir_ok && key.strip_suffix("/origin.key") == Some(dir)
 }
 
 /// The lines' braces, counted outside quotes, never go below zero and end at zero.
@@ -461,6 +552,20 @@ pub fn findings_with(
     caddyfile: &str,
     own_live: &[OwnLive<'_>],
     health: Option<&HealthPolicy>,
+) -> Vec<Finding> {
+    findings_full(caddyfile, own_live, health, &[])
+}
+
+/// [`findings_with`] with the host's platform domains (`/etc/ez2-cloud/platform-domains`,
+/// read whole; empty when not read): a block under [`OWN_MARK`] is the platform's own, not
+/// unmarked, when it is in the guarded shape, one hand-given `tls` line before it allowed
+/// ([`own_guarded`]; else `own_block_not_guarded`), and every name
+/// on it is on that list (else `own_names_not_platform`; a wildcard only `*.<listed>`).
+pub fn findings_full(
+    caddyfile: &str,
+    own_live: &[OwnLive<'_>],
+    health: Option<&HealthPolicy>,
+    platform: &[String],
 ) -> Vec<Finding> {
     let mut out = Vec::new();
     for (word, what) in REFUSED_WORDS {
@@ -515,11 +620,24 @@ pub fn findings_with(
             continue;
         }
         let names = b.head.trim_end_matches('{').trim_end();
-        if names.contains('*') {
+        let own_ok = b.own.is_some() && own_block_names(b.head, platform);
+        if names.contains('*') && !own_ok {
             out.push(found(names, "wildcard_site"));
         }
         if let Some(code) = b.reach {
             out.push(found(code, "reach_left"));
+            continue;
+        }
+        if let Some(name) = b.own {
+            if !own_ok {
+                out.push(found(name, "own_names_not_platform"));
+            }
+            if !own_guarded(&b.body) {
+                out.push(found(name, "own_block_not_guarded"));
+            }
+            if snippet_at.is_some_and(|at| at > i) {
+                out.push(found(name, "snippet_after_site"));
+            }
             continue;
         }
         if b.marker.is_none() && b.keep {
@@ -999,6 +1117,275 @@ mod tests {
         );
     }
 
+    const OWN: &str = "# ez2:own ez2page\nez2.page, *.ez2.page {\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_cf_only\n\t\treverse_proxy 10.77.0.124:80\n\t}\n}\n";
+
+    fn ours() -> Vec<String> {
+        alloc::vec!["ez2.page".to_owned()]
+    }
+
+    /// (ebab8 12-05 13:05 甲, 3e53b CHECKLIST-shield-own-tls-file) An own block may have one
+    /// line before the white-label import, its certificate given by hand in one fixed shape;
+    /// a customer's block may not, and no other tls line, place or shape counts.
+    #[test]
+    fn an_own_block_may_name_its_own_certificate_in_one_line() {
+        let a = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let tls = "\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n";
+        let with = |line: &str| {
+            file(&[
+                a.clone(),
+                OWN.replace(
+                    "\timport ez2_whitelabel\n",
+                    &alloc::format!("{line}\timport ez2_whitelabel\n"),
+                ),
+            ])
+        };
+        // positive control: the line read as before (only the guarded shape) is refused
+        let f = with(tls);
+        let own_tls = OWN.replace(
+            "\timport ez2_whitelabel\n",
+            &alloc::format!("{tls}\timport ez2_whitelabel\n"),
+        );
+        let body: Vec<&str> = own_tls.lines().skip(2).take_while(|l| *l != "}").collect();
+        assert!(!guarded(&body), "reason: owntls_positive_control");
+        assert!(own_guarded(&body), "reason: owntls_body_ok");
+        assert_eq!(
+            whats(&findings_full(&f, &[], None, &ours())),
+            [],
+            "reason: owntls_ok"
+        );
+        // the S6 shape (fc7f9 shieldchk cand.caddy): two own blocks, each its own folder
+        let list: Vec<String> = [
+            "ez2.page",
+            "www.ez2.page",
+            "ownsite.example",
+            "www.ownsite.example",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let two = file(&[a.clone(), S6_OWN.to_owned()]);
+        assert_eq!(
+            whats(&findings_full(&two, &[], None, &list)),
+            [],
+            "reason: owntls_s6_candidate"
+        );
+        // every other shape, place or count of a tls line is refused
+        let not = |g: &str, why: &str| {
+            assert!(
+                whats(&findings_full(g, &[], None, &ours()))
+                    .contains(&("ez2page", "own_block_not_guarded")),
+                "reason: {why}"
+            );
+        };
+        for (line, why) in [
+            (
+                "\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/other/origin.key\n",
+                "owntls_two_dirs",
+            ),
+            (
+                "\ttls /etc/caddy/../origin.crt /etc/caddy/../origin.key\n",
+                "owntls_dotdot",
+            ),
+            (
+                "\ttls /etc/caddy/ez2.page/origin.crt /etc/caddy/ez2.page/origin.key\n",
+                "owntls_dot_dir",
+            ),
+            (
+                "\ttls /etc/caddy/EZ2/origin.crt /etc/caddy/EZ2/origin.key\n",
+                "owntls_upper_dir",
+            ),
+            (
+                "\ttls /etc/caddy//origin.crt /etc/caddy//origin.key\n",
+                "owntls_empty_dir",
+            ),
+            (
+                "\ttls /etc/caddy/a/b/origin.crt /etc/caddy/a/b/origin.key\n",
+                "owntls_nested_dir",
+            ),
+            (
+                "\ttls /etc/ssl/ez2page/origin.crt /etc/ssl/ez2page/origin.key\n",
+                "owntls_other_root",
+            ),
+            (
+                "\ttls /etc/ssl/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n",
+                "owntls_cert_other_root",
+            ),
+            (
+                "\ttls /etc/caddy/ez2page/cert.pem /etc/caddy/ez2page/origin.key\n",
+                "owntls_other_file",
+            ),
+            (
+                "\ttls  /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n",
+                "owntls_two_spaces",
+            ),
+            (
+                "\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key \n",
+                "owntls_trailing_space",
+            ),
+            (
+                "\ttls\t/etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n",
+                "owntls_tab",
+            ),
+            (
+                "    tls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n",
+                "owntls_spaces_indent",
+            ),
+            (
+                "\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key x\n",
+                "owntls_third_arg",
+            ),
+            (
+                "\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key {\n\t}\n",
+                "owntls_block",
+            ),
+            ("\ttls {\n\t}\n", "owntls_bare_block"),
+            ("\ttls ops@example.test\n", "owntls_email"),
+            ("\ttls /etc/caddy/ez2page/origin.crt\n", "owntls_one_path"),
+            (&alloc::format!("{tls}{tls}"), "owntls_twice"),
+            (
+                &alloc::format!("{tls}\theader -Server\n"),
+                "owntls_and_another_line",
+            ),
+        ] {
+            not(&with(line), why);
+        }
+        // the right line in the wrong place: after the import, or after the route (inside the route
+        // any `\t\t` line is the route's, as before: Caddy's adapt refuses a tls there)
+        not(
+            &file(&[
+                a.clone(),
+                OWN.replace("\troute {\n", &alloc::format!("{tls}\troute {{\n")),
+            ]),
+            "owntls_after_import",
+        );
+        not(
+            &file(&[
+                a.clone(),
+                OWN.replace("\t}\n}\n", &alloc::format!("\t}}\n{tls}}}\n")),
+            ]),
+            "owntls_after_route",
+        );
+        // a customer's block with the very same line stays refused
+        let site = a.replace(
+            "\timport ez2_whitelabel\n",
+            "\ttls /etc/caddy/site2/origin.crt /etc/caddy/site2/origin.key\n\timport ez2_whitelabel\n",
+        );
+        assert_ne!(site, a, "reason: owntls_site_fixture_changed");
+        assert!(
+            whats(&findings_full(&file(&[site]), &[], None, &ours()))
+                .contains(&("site2", "block_not_guarded")),
+            "reason: owntls_site_refused"
+        );
+    }
+
+    /// fc7f9 shieldchk-fc7f9-1205 own.txt (S6 r7's two own blocks, sha da0442afc8a6b09f).
+    /// (inline: the crate's sources read no file, not even in tests; boundary.rs, #532 M4)
+    const S6_OWN: &str = "# ez2:own ez2page\nez2.page, www.ez2.page, *.ez2.page {\n\ttls /etc/caddy/ez2page/origin.crt /etc/caddy/ez2page/origin.key\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_cf_only\n\t\theader {\n\t\t\t-Server\n\t\t\t-Via\n\t\t\t-X-Powered-By\n\t\t\tStrict-Transport-Security \"max-age=31536000\"\n\t\t\tX-Content-Type-Options nosniff\n\t\t\tReferrer-Policy strict-origin-when-cross-origin\n\t\t}\n\t\t@wwwpage host www.ez2.page\n\t\tredir @wwwpage https://ez2.page{uri} permanent\n\t\t@landing {\n\t\t\thost ez2.page\n\t\t\tpath / /privacy /consent /terms /pricing /demo /themes /admin-preview /robots.txt\n\t\t}\n\t\treverse_proxy @landing 10.77.0.24:4318\n\t\treverse_proxy 10.77.0.24:4317\n\t}\n}\n\n# ez2:own ownsite\nownsite.example, www.ownsite.example {\n\ttls /etc/caddy/ownsite/origin.crt /etc/caddy/ownsite/origin.key\n\timport ez2_whitelabel\n\troute {\n\t\timport ez2_cf_only\n\t\theader {\n\t\t\t-Server\n\t\t\t-Via\n\t\t\t-X-Powered-By\n\t\t\tStrict-Transport-Security \"max-age=31536000\"\n\t\t\tX-Content-Type-Options nosniff\n\t\t\tReferrer-Policy strict-origin-when-cross-origin\n\t\t}\n\t\t@www host www.ownsite.example\n\t\tredir @www https://ownsite.example{uri} permanent\n\t\treverse_proxy 10.77.0.24:4317\n\t}\n}\n";
+
+    #[test]
+    fn a_platform_block_of_our_own_is_read_with_its_mark() {
+        let a = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
+        let f = file(&[a.clone(), OWN.to_owned()]);
+        // positive control (ebab8 21:45): read as before this mark, the block is unmarked and
+        // the whole entry refused, so every own-domain go-live and edge shield stops
+        let before = f.replace("# ez2:own ez2page\n", "# platform:ez2page\n");
+        assert_eq!(
+            whats(&findings_full(&before, &[], None, &ours())),
+            [
+                ("ez2.page, *.ez2.page", "wildcard_site"),
+                ("ez2.page, *.ez2.page", "unmarked_site")
+            ],
+            "reason: own_positive_control"
+        );
+        assert_eq!(
+            whats(&findings_full(&f, &[], None, &ours())),
+            [],
+            "reason: own_block_clean"
+        );
+        // a mark whose name is out of shape is no mark
+        let bad = f.replace("# ez2:own ez2page\n", "# ez2:own EZ2 page\n");
+        assert!(
+            whats(&findings_full(&bad, &[], None, &ours()))
+                .contains(&("ez2.page, *.ez2.page", "unmarked_site")),
+            "reason: own_name_shape"
+        );
+        // not in the guarded shape
+        let open = f.replace(
+            "\t\timport ez2_cf_only\n\t\treverse_proxy 10.77.0.124",
+            "\t\treverse_proxy 10.77.0.124",
+        );
+        assert!(
+            whats(&findings_full(&open, &[], None, &ours()))
+                .contains(&("ez2page", "own_block_not_guarded")),
+            "reason: own_not_guarded"
+        );
+        // names: a wildcard only right under a listed domain; a plain name on the list word for
+        // word (ebab8 23:2x), never one under a listed domain; a list not read refuses all
+        for (head, why) in [
+            ("ez2.page, *.other.example {", "own_wild_unlisted"),
+            ("ez2.page, *.*.ez2.page {", "own_wild_two_levels"),
+            ("* {", "own_wild_bare"),
+            ("ez2.page, shop.example {", "own_plain_unlisted"),
+            ("ez2.page, shop0123.ez2.page {", "own_plain_under_listed"),
+            ("www.ez2.page {", "own_www_unlisted"),
+            ("http://ez2.page {", "own_scheme"),
+            ("ez2.page:8443 {", "own_port"),
+            ("https://ez2.page, *.ez2.page {", "own_scheme_https"),
+        ] {
+            let g = f.replace("ez2.page, *.ez2.page {", head);
+            assert!(
+                whats(&findings_full(&g, &[], None, &ours()))
+                    .contains(&("ez2page", "own_names_not_platform")),
+                "reason: {why}"
+            );
+        }
+        // the list ebab8 23:2x set: both domains and their www names, each word for word
+        let list: Vec<String> = [
+            "ez2.page",
+            "www.ez2.page",
+            "ownsite.example",
+            "www.ownsite.example",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let two = f.replace(
+            "ez2.page, *.ez2.page {",
+            "ez2.page, www.ez2.page, *.ez2.page, ownsite.example, www.ownsite.example {",
+        );
+        assert_eq!(
+            whats(&findings_full(&two, &[], None, &list)),
+            [],
+            "reason: own_listed_names_ok"
+        );
+        let sub = f.replace(
+            "ez2.page, *.ez2.page {",
+            "ownsite.example, shop.ownsite.example {",
+        );
+        assert!(
+            whats(&findings_full(&sub, &[], None, &list))
+                .contains(&("ez2page", "own_names_not_platform")),
+            "reason: own_plain_under_listed_ownsite"
+        );
+        let unread = findings_full(&f, &[], None, &[]);
+        let w = whats(&unread);
+        assert!(
+            w.contains(&("ez2page", "own_names_not_platform"))
+                && w.contains(&("ez2.page, *.ez2.page", "wildcard_site")),
+            "reason: own_list_unread {w:?}"
+        );
+        // a customer's block with a wildcard stays refused, the platform list or not
+        let wild = a.replace("a.example.test {", "*.ez2.page {");
+        assert!(
+            whats(&findings_full(&file(&[wild]), &[], None, &ours()))
+                .contains(&("*.ez2.page", "wildcard_site")),
+            "reason: site_wildcard_still_refused"
+        );
+        // the shield's own apply and every by-code writer leave it byte for byte
+        let g = guard_blocks_with(&f, &[], None).unwrap();
+        assert!(g.contains(OWN), "reason: own_kept_by_guard");
+    }
+
     #[test]
     fn names_the_guard_cannot_cover_are_refused() {
         let a = caddy_block_upstream(&spec("site2", "a.example.test"), "10.77.0.12");
@@ -1200,6 +1587,7 @@ mod tests {
             "own.example",
             "own.example, www.own.example",
             "https://own.example:443",
+            "https://own.example, www.own.example:443",
         ] {
             assert_eq!(
                 whats(&findings(&file(&[own_block(names)]), &own)),
@@ -1213,6 +1601,11 @@ mod tests {
             "www.own.example",
             "own.example, www.own.example, www.own.example",
             "own.example, shop.own.example",
+            // f163c r3 N2: plain HTTP or another port is not the own site
+            "http://own.example",
+            "own.example:8443",
+            "own.example, http://www.own.example",
+            "https://own.example:8443",
         ] {
             assert_eq!(
                 whats(&findings(&file(&[own_block(names)]), &own)),

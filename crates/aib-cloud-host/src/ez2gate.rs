@@ -10,6 +10,13 @@ mod dns_check;
 mod gate;
 #[cfg(unix)]
 mod site_operation_dispatch;
+// the stage's reading side (`staged`) is root's worker's, in aib-cloud-host
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_push_plan;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_push_stage;
 
 #[cfg(unix)]
 fn main() -> ExitCode {
@@ -55,6 +62,7 @@ fn main() -> ExitCode {
         std::fs::metadata("/proc/self").map_or(u32::MAX, |m| m.uid())
     };
     // the gate's own account owns its operation store; root owns the switch, owners, zones, results
+    let stdin = std::cell::RefCell::new(std::io::stdin());
     let op_place = site_operation_dispatch::OpPlace {
         store: std::path::Path::new(site_operation_dispatch::STORE),
         results: std::path::Path::new(site_operation_dispatch::RESULTS),
@@ -72,6 +80,16 @@ fn main() -> ExitCode {
         rule: gate::TableRule::host(0),
         // only codes the signed sheet bound (3e53b): a first login binds nothing
         serials: gate::Serials::live(me),
+        // IFACE-site-push r1: the package follows the command on the SSH channel; the stage is
+        // the gate account's own (0700), root's v2 switch opens it
+        push: Some(gate::Push {
+            stage: site_push_stage::Stage {
+                dir: std::path::Path::new(site_push_stage::STAGE),
+                uid: me,
+            },
+            enabled: std::path::Path::new(site_push_stage::ENABLED_FILE),
+            input: &stdin,
+        }),
     };
     let (out, rc) = gate::serve(
         customer,

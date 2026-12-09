@@ -103,7 +103,7 @@ fn ev(goal: &str, text: &str, at: u64, rc: i64) -> Value {
 /// `aib newproj --approve` appends.
 fn approval(uid: &str, sha: &str) -> Value {
     json!({"kind": "decision.resolved", "body": {"subject": {"id": uid, "kind": "decision"},
-        "summary": {"en": format!("project {uid} goals and red lines approved by human andyimkt (touchid); constitution sha256={sha}")}}})
+        "summary": {"en": format!("project {uid} goals and red lines approved by human someone (touchid); constitution sha256={sha}")}}})
 }
 
 fn heads(pairs: &[(u64, Option<&str>)]) -> Snapshot {

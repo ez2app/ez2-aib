@@ -8,7 +8,7 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # CF1 席的輸出沒有複製與 ☆
-k "<span class=\"oact\">\${copyBtn(ok, c.text)}\${favBtn(ok, c.text, 'seat:' + seatId, it.occurred_at, { seat_id: seatId })}</span>" "<span class=\"oact\"></span>"
+k "open ? \`\${copyBtn(ok, tx)}\${favBtn(ok, tx, 'seat:' + seatId, at, { seat_id: seatId })}\` : ''" "open ? '' : ''"
 # CF2 你說的只複製畫出來的第一行
 k "<span class=\"oact\">\${copyBtn(ok, m.text)}" "<span class=\"oact\">\${copyBtn(ok, m.text.split('\\n')[0])}"
 # CF3 一個事件裡兩段文字用同一個 key(第二段的複製拿到第一段)

@@ -83,12 +83,15 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_move::MOVE,
     crate::seat_move::UNMOVE,
     crate::media::PUT,
+    crate::media::TEXT_PUT,
     crate::screen_capture::KIND,
     crate::screen_capture::PERMISSION_OPEN,
     crate::handoff_latest::KIND,
     crate::update_check::KIND,
     crate::update_check::COMPARE,
     crate::update_check::SEEN,
+    crate::update_check::CHANNEL,
+    crate::update_check::CHANNEL_SET,
     crate::test_host_web::LIST,
     crate::managed_host_web::LIST,
     crate::managed_host_web::PARTNER_PUBLIC,
@@ -173,6 +176,9 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::default_model::KIND,
     crate::seat_model::KIND,
     crate::seat_clear::KIND,
+    crate::seat_next_send::KIND,
+    crate::seat_next_send::LIMIT_SET,
+    crate::seat_next_send::LIMIT_STATUS,
     ARCHIVE,
     MERGE_BACK,
     crate::preview::START,
@@ -1286,7 +1292,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 _ => crate::site_seat::end_act(body).await,
             };
         }
-        // G3 (CONTRACT-jiangneng-site-ops-216d5-1201): a site opened / archived on an Ez2 host
+        // G3 (CONTRACT-acmetrade-site-ops-216d5-1201): a site opened / archived on an Ez2 host
         // card; the built-in page in this pairing only, applying needs the owner's key
         Some(
             k @ (crate::site_op_web::CREATE_PLAN
@@ -1502,6 +1508,33 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return crate::update_check::seen_act(body).await;
         }
+        // DECISION-update-lights-5b560-1208 A: which versions light the mark (auto / stable /
+        // preview); read and set from the built-in page in this pairing only
+        Some(crate::update_check::CHANNEL) => {
+            let channel_from_user_page = held_as_user_page(&page).await;
+            if channel_from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the update channel is the built-in page's in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::update_check::channel_act(crate::update_check::CHANNEL, body, by).await;
+        }
+        Some(crate::update_check::CHANNEL_SET) => {
+            let channel_set_from_user_page = held_as_user_page(&page).await;
+            if channel_set_from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the update channel is set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::update_check::channel_act(crate::update_check::CHANNEL_SET, body, by)
+                .await;
+        }
         // S6 (DESIGN-s6-handofflatest-08de5-1123): the newest handoff and memory pack of a seat
         // code, names and times only; the built-in page (a carried pairing too: it only reads)
         Some(crate::handoff_latest::KIND) => {
@@ -1534,8 +1567,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             };
         }
         // 5b560 12-08 (Andy 截圖貼上): a picture is kept from the built-in page in this pairing
-        // only; a seat token never reaches this match
-        Some(crate::media::PUT) => {
+        // only; a seat token never reaches this match. B42: a long text the same way (afb95
+        // REVIEW-b42 Q4: no AI scope keeps one)
+        Some(k @ (crate::media::PUT | crate::media::TEXT_PUT)) => {
             let user_page_keeps_none = held_as_user_page(&page).await;
             if user_page_keeps_none || page.carried {
                 return refuse(
@@ -1544,7 +1578,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     "pictures are kept from the built-in page in this pairing only",
                 );
             }
-            return crate::media::put_act(st, body).await;
+            return if k == crate::media::PUT {
+                crate::media::put_act(st, body).await
+            } else {
+                crate::media::text_put_act(st, body).await
+            };
         }
         // 5b560 12-08 (📸 先出十字框): the system crosshair, from the built-in page in this
         // pairing only (a seat token never reaches this match)
@@ -1705,6 +1743,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::seat_model::KIND) => return crate::seat_model::act(st, page, body).await,
         // 1a93b DESIGN-seat-clear r1: stop the seat and open it on a new conversation that reads its handoff
         Some(crate::seat_clear::KIND) => return crate::seat_clear::act(st, page, body).await,
+        // 5b560 12-08 浮動訊息: the notice card sends a seat's own next step back to it after 15 s
+        Some(crate::seat_next_send::KIND) => return crate::seat_next_send::act(st, page, body).await,
+        // Andy 12-08 16:5x: the whole machine's next_auto_limit, from the built-in page in this
+        // pairing only (0 = off)
+        Some(crate::seat_next_send::LIMIT_SET) => {
+            let k = crate::seat_next_send::LIMIT_SET;
+            return crate::seat_next_send::limit_act(st, page, k, body).await;
+        }
+        Some(crate::seat_next_send::LIMIT_STATUS) => {
+            let k = crate::seat_next_send::LIMIT_STATUS;
+            return crate::seat_next_send::limit_act(st, page, k, body).await;
+        }
         // 043dd 11-20 (0eed7 VERIFY-tree L1): the page's 封存 on a stopped seat
         Some(ARCHIVE) => return seat_archive(st, page, body).await,
         // 043dd 11-20 round 2: the page's 合回 of a seat's own tree
@@ -1903,8 +1953,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         if !crate::seat_trust::seat_id_ok(seat_id) {
             return refuse(StatusCode::BAD_REQUEST, "invalid_request", "bad seat_id");
         }
-        match crate::media::attach_to(&st, seat_id, &ids).await {
-            Ok(paths) => with_pictures = crate::media::with_pictures(text, &paths),
+        match crate::media::attach_all_to(&st, seat_id, &ids).await {
+            Ok(handed) => with_pictures = crate::media::with_attachments(text, &handed),
             Err(code) => return crate::media::attach_refused(code),
         }
         with_pictures.as_str()

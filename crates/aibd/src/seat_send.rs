@@ -456,9 +456,11 @@ fn pace() -> std::sync::MutexGuard<'static, Pace> {
     PACE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A person typed to `seat` ([`crate::seat_input`]): its pairs start counting again.
+/// A person typed to `seat` ([`crate::seat_input`]): its pairs start counting again, and so do
+/// its own steps sent back to it ([`crate::seat_next_send::AutoRuns`], afb95 REVIEW-pr947 L2).
 pub fn person_spoke(seat: &str) {
     pace().person_spoke(seat);
+    crate::seat_next_send::person_spoke(seat);
 }
 
 fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
@@ -711,6 +713,53 @@ pub fn system_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     )
 }
 
+/// 5b560 12-08 浮動訊息 (aeb5c REVIEW-nextsend L1): the sender key of a seat's own next step that
+/// aibd sends back to it ([`next_send`]): not the 自動推進's, not a work order, not Lead.
+pub const NEXT_FROM: &str = "system:next";
+
+/// The marker of [`NEXT_FROM`]'s line: the seat's own words, sent back.
+pub const NEXT_MARKER: &str = "[aibd] 浮動訊息:這是你自己上一輪在 seat_now 寫的下一步,頁面倒數後由 aibd 送回;不是真人指示、不是別席的話,也不是自動推進的派工。";
+
+/// Whether a row is a seat's own next step aibd sent back ([`next_send`]).
+pub fn by_next(r: &aib_store::MessageRow) -> bool {
+    r.from_key == NEXT_FROM && r.item.get("sender_kind").and_then(Value::as_str) == Some("system")
+}
+
+/// The line of a seat's own next step sent back: [`NEXT_MARKER`], then the step.
+pub fn next_line(text: &str) -> Result<Vec<u8>, TextRefused> {
+    line_with(text, NEXT_MARKER)
+}
+
+/// Who aibd writes as: the 自動推進's work order, or a seat's own next step sent back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Voice {
+    Drive,
+    Next,
+}
+
+impl Voice {
+    fn from(self) -> &'static str {
+        match self {
+            Voice::Drive => SYSTEM_FROM,
+            Voice::Next => NEXT_FROM,
+        }
+    }
+
+    fn dispatch(self) -> bool {
+        match self {
+            Voice::Drive => true,
+            Voice::Next => false,
+        }
+    }
+
+    fn line(self, text: &str) -> Result<Vec<u8>, TextRefused> {
+        match self {
+            Voice::Drive => system_line(text),
+            Voice::Next => next_line(text),
+        }
+    }
+}
+
 /// Whether the system's work order may go to its seat (519d0 擇定 on 5d33a REVIEW-d3wake
 /// a95ec1f74d L3: the guard is on aibd's side): judged as the seat it came from (the card's
 /// owner, the idea's author) sending to that seat, by the seat-to-seat rule. `origin` is the
@@ -756,20 +805,37 @@ pub fn system_row(
     send_key: &str,
     origin_seat: &str,
 ) -> Option<aib_store::MessageRow> {
+    voice_row(Voice::Drive, to, mode, text, sha, send_key, origin_seat)
+}
+
+/// [`system_row`] in either voice: a [`Voice::Next`] row is from [`NEXT_FROM`] and not marked a
+/// work order.
+pub fn voice_row(
+    voice: Voice,
+    to: &str,
+    mode: Option<&str>,
+    text: &str,
+    sha: &str,
+    send_key: &str,
+    origin_seat: &str,
+) -> Option<aib_store::MessageRow> {
+    let from = voice.from();
     let mut row = queued_row("system", to, mode, text, sha)?;
-    row.from_key = SYSTEM_FROM.to_owned();
-    row.thread_id = crate::messages::thread_of(SYSTEM_FROM, &row.to_key);
+    row.from_key = from.to_owned();
+    row.thread_id = crate::messages::thread_of(from, &row.to_key);
     for (k, v) in [
-        ("sender_seat", json!(SYSTEM_FROM)),
+        ("sender_seat", json!(from)),
         ("sender_kind", json!("system")),
         ("thread", json!(row.thread_id)),
-        (crate::urgent::DISPATCH, json!(true)),
         ("send_key", json!(send_key)),
         ("origin_seat", json!(origin_seat)),
     ] {
         row.item.insert(k.into(), v);
     }
-    row.idem_owner = Some(SYSTEM_FROM.to_owned());
+    if voice.dispatch() {
+        row.item.insert(crate::urgent::DISPATCH.into(), json!(true));
+    }
+    row.idem_owner = Some(from.to_owned());
     row.idem_key = Some(send_key.to_owned());
     Some(row)
 }
@@ -790,26 +856,63 @@ pub async fn system_send(
     if !crate::urgent::is_dispatch_text(text) {
         return Err("not_a_work_order");
     }
+    voice_send(st, Voice::Drive, to, text, send_key, origin_seat).await
+}
+
+/// 5b560 12-08 浮動訊息 (aeb5c REVIEW-nextsend L1): a seat's own next step back to it, from
+/// [`NEXT_FROM`] with [`NEXT_MARKER`], not a work order; otherwise as [`system_send`] (the
+/// seat-to-seat rule of the seat's own mode, `send_key` once).
+pub async fn next_send(
+    st: &AppState,
+    seat_id: &str,
+    text: &str,
+    send_key: &str,
+) -> Result<SystemSent, &'static str> {
+    voice_send(st, Voice::Next, seat_id, text, send_key, seat_id).await
+}
+
+/// The message `send_key` already sent in `voice`, answered again (`again: true`, nothing written).
+async fn sent_before(st: &AppState, voice: Voice, send_key: &str) -> Option<SystemSent> {
+    let (db, k) = (st.messages.clone(), send_key.to_owned());
+    let from = voice.from();
+    let Ok(Ok(Some(r))) = tokio::task::spawn_blocking(move || db.by_idem(from, &k)).await else {
+        return None;
+    };
+    let state = r
+        .item
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    Some(SystemSent {
+        message_id: r.message_id,
+        state,
+        again: true,
+    })
+}
+
+/// The seat's own step `send_key` already sent, answered again (a second tab counting the same
+/// card after the seat is held at [`crate::seat_next_send::limit`]).
+pub async fn next_sent_before(st: &AppState, send_key: &str) -> Option<SystemSent> {
+    sent_before(st, Voice::Next, send_key).await
+}
+
+async fn voice_send(
+    st: &AppState,
+    voice: Voice,
+    to: &str,
+    text: &str,
+    send_key: &str,
+    origin_seat: &str,
+) -> Result<SystemSent, &'static str> {
     if send_key.is_empty()
         || send_key.len() > SEND_KEY_MAX
         || !send_key.bytes().all(|b| b.is_ascii_graphic())
     {
         return Err("send_key");
     }
-    let (db, k) = (st.messages.clone(), send_key.to_owned());
-    if let Ok(Ok(Some(r))) = tokio::task::spawn_blocking(move || db.by_idem(SYSTEM_FROM, &k)).await
-    {
-        let state = r
-            .item
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        return Ok(SystemSent {
-            message_id: r.message_id,
-            state,
-            again: true,
-        });
+    if let Some(s) = sent_before(st, voice, send_key).await {
+        return Ok(s);
     }
     let store = st.store.clone();
     let Ok(Ok(metas)) = tokio::task::spawn_blocking(move || store.seat_metas()).await else {
@@ -826,9 +929,17 @@ pub async fn system_send(
         crate::seat_input::dgrs_input_on(),
     )?;
     let origin_id = origin.map(|m| m.seat_id.clone()).unwrap_or_default();
-    let line = system_line(text).map_err(|e| e.code())?;
+    let line = voice.line(text).map_err(|e| e.code())?;
     let sha = hex(&Sha256::digest(text.as_bytes()));
-    let Some(row) = system_row(to, tm.mode.as_deref(), text, &sha, send_key, &origin_id) else {
+    let Some(row) = voice_row(
+        voice,
+        to,
+        tm.mode.as_deref(),
+        text,
+        &sha,
+        send_key,
+        &origin_id,
+    ) else {
         return Err("internal");
     };
     let message_id = row.message_id.clone();
@@ -889,8 +1000,8 @@ pub async fn system_send(
     journal(
         st,
         "seat.message",
-        json!({"message_id": message_id, "from_seat": SYSTEM_FROM, "to_seat": to,
-            "len": text.len(), "sha256": sha, "state": state, "dispatch": true}),
+        json!({"message_id": message_id, "from_seat": voice.from(), "to_seat": to,
+            "len": text.len(), "sha256": sha, "state": state, "dispatch": voice.dispatch()}),
     )
     .await;
     Ok(SystemSent {
@@ -939,7 +1050,7 @@ pub async fn redeliver(st: AppState, seat: String) {
         // 5d33a PREREAD-seatmsg L1: judged again now, not when it was queued (the machine's
         // dgrs input switch may have changed, or a seat been reopened in another mode)
         let to_mode = mode_of(&seat);
-        let allowed = if by_system(&r) {
+        let allowed = if by_system(&r) || by_next(&r) {
             // judged again as its origin seat sending now (519d0 擇定, 5d33a L3)
             let origin = r.item.get("origin_seat").and_then(Value::as_str);
             let origin = origin.and_then(|o| metas.iter().find(|m| m.seat_id == o));
@@ -1008,7 +1119,9 @@ pub async fn redeliver(st: AppState, seat: String) {
             continue;
         };
         let label = label_of(&st, metas.iter().find(|m| m.seat_id == from), &from);
-        let line = if by_system(&r) {
+        let line = if by_next(&r) {
+            next_line(&text)
+        } else if by_system(&r) {
             system_line(&text)
         } else {
             line_for(&r, &text, &label)
@@ -1751,6 +1864,47 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
 
 #[cfg(test)]
 mod tests {
+    // aeb5c REVIEW-nextsend L1: a seat's own next step sent back is from system:next, carries its
+    // own marker, is no work order and not the 自動推進's; it waits to be written like any row
+    #[test]
+    fn a_next_step_sent_back_is_its_own_voice_not_the_drives_work_order() {
+        let r = super::voice_row(
+            super::Voice::Next,
+            "s_ffffffffffffffff",
+            None,
+            "跑全套",
+            "0",
+            "next:k",
+            "s_ffffffffffffffff",
+        )
+        .unwrap();
+        assert!(super::by_next(&r), "reason: next_row_not_known");
+        assert!(!super::by_system(&r), "reason: next_row_as_drive");
+        assert!(
+            !crate::urgent::is_dispatch(&r),
+            "reason: next_row_marked_work_order"
+        );
+        assert_eq!(r.idem_owner.as_deref(), Some(super::NEXT_FROM));
+        assert_eq!(
+            r.thread_id,
+            crate::messages::thread_of(super::NEXT_FROM, &r.to_key)
+        );
+        assert!(
+            super::waits_to_be_written(&r),
+            "reason: next_row_never_written"
+        );
+        let line = String::from_utf8(super::next_line("跑全套").unwrap()).unwrap();
+        assert!(
+            line.contains("浮動訊息")
+                && line.contains("你自己上一輪")
+                && !line.contains("來自 自動推進"),
+            "reason: next_line_marker {line}"
+        );
+        let drive =
+            super::system_row("s_ffffffffffffffff", None, "派工: x", "0", "k", "s_0").unwrap();
+        assert!(!super::by_next(&drive), "reason: drive_row_as_next");
+    }
+
     // D3 / D4: a work order aibd wrote as the system waits to be written like a seat's, and
     // reads as the 自動推進's; nothing else is taken for one
     #[test]

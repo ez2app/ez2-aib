@@ -1226,9 +1226,10 @@ pub async fn list(
     let counted = move || -> aib_store::Result<Vec<serde_json::Value>> {
         let mut v = read_all(&st)?;
         if let Some(page) = page {
-            // unreadable ⇒ no counts, the list still shows (as contacts)
-            let msgs = st.messages.facts(None).unwrap_or_default();
-            with_unread(&mut v, &msgs, &page);
+            // unreadable ⇒ no counts, the list still shows (as contacts); read again only when
+            // the library changed (5b560 FINDING-aibd-cpu-message-counts)
+            let facts = crate::contacts::count_facts(&st.messages);
+            with_unread(&mut v, &facts, &page);
         }
         Ok(v)
     };
@@ -1254,12 +1255,20 @@ pub async fn list(
 }
 
 /// Each seat's `unread`: its messages to `page` (the person) not read yet; `0` when none.
-pub fn with_unread(seats: &mut [serde_json::Value], msgs: &[aib_store::MessageFact], page: &str) {
+pub fn with_unread(
+    seats: &mut [serde_json::Value],
+    facts: &[crate::contacts::CountFact],
+    page: &str,
+) {
+    let counts = crate::contacts::counts_all(facts, Some(page));
     for v in seats {
         let Some(id) = v["seat_id"].as_str().map(str::to_owned) else {
             continue;
         };
-        let m = crate::contacts::message_counts(msgs, &format!("seat:{id}"), Some(page));
+        let m = counts
+            .get(&format!("seat:{id}"))
+            .cloned()
+            .unwrap_or_default();
         if let Some(o) = v.as_object_mut() {
             o.insert("unread".into(), serde_json::json!(m.unread));
         }
@@ -5338,7 +5347,7 @@ mod tests {
             }
         };
         let me = "human:00000000000000aa";
-        let msgs = vec![
+        let msgs = [
             fact("seat:s1", me, "delivered"),
             fact("seat:s1", me, "queued"),
             fact("seat:s1", me, "read"),
@@ -5349,7 +5358,8 @@ mod tests {
             serde_json::json!({"seat_id": "s1"}),
             serde_json::json!({"seat_id": "s2"}),
         ];
-        with_unread(&mut v, &msgs, me);
+        let facts: Vec<_> = msgs.iter().map(crate::contacts::CountFact::of).collect();
+        with_unread(&mut v, &facts, me);
         assert_eq!(v[0]["unread"], 2, "reason: unread_not_counted");
         assert_eq!(v[1]["unread"], 0);
     }

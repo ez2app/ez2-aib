@@ -25,11 +25,11 @@ k "const OM_WHY = { owner_key_not_as_paired: 'omReset', " "const OM_WHY = { "
 # OM9 取消的錯誤碼沒照表
 k "user_cancel: 'cancel', " ""
 # OM10 舊 aibd 也出設定鈕
-k "const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true;" "const setCan = () => true;"
+k "const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true;" "const setCan = () => true;"
 # OM11 設定鈕沒接上
 k '${inboxBtn()}${typeof setBtn === '\''function'\'' ? setBtn() : '\'''\''}' '${inboxBtn()}'
 # OM12 打開設定不重讀狀態
-k "if (S.setOpen) { S.om = null; omLoad(); }" "if (S.setOpen) { }"
+k "if (S.setOpen) { S.om = null; omLoad(); S.na = {}; naLoad(); }" "if (S.setOpen) { S.na = {}; naLoad(); }"
 # OM13 一次一個
 k "if (!O || O.busy || !O.d ||" "if (!O || !O.d ||"
 # OM14 改回指紋要先問(變成兩段)

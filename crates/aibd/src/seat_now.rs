@@ -1,6 +1,6 @@
 //! N-now slice 1 (519d0 05:24, QUEUE-need-519d0-1118 #2): each seat says what it is doing now,
 //! the way 1.x `aib now` fills the status line. A seat writes its own line with its seat token:
-//! `POST /api/v1/act {"type":"seat_now","item":…,"done":n,"total":m,"state":…,"track"?,"why"?,"idea"?}`.
+//! `POST /api/v1/act {"type":"seat_now","item":…,"done":n,"total":m,"state":…,"track"?,"why"?,"idea"?,"next"?}`.
 //!
 //! - **Only its own seat**: the seat is the one the token was made for
 //!   ([`crate::seat_token::SeatTokens::seat`]); the body has no seat field, and one is refused.
@@ -8,6 +8,9 @@
 //!   control characters; `done` ≤ `total` ≤ 99; `track` 0–100. `state`: `busy` (working),
 //!   `reply` (waiting for another seat), `decide` (waiting for a person), `clear` (nothing on
 //!   hand: the line is removed). Not an approval of anything: no field here is read as one.
+//! - **`next`** (5b560 12-08, 浮動訊息): the seat's own next step, ≤ [`MAX_NOTE`] on one line, for
+//!   when it hands the turn back. The built-in page's notice card may ask aibd to send it back to
+//!   the seat ([`crate::seat_next_send`]); `idea` is for the person and is never sent.
 //! - **Kept in memory** (gone on restart, like the seat tokens and sessions) and journaled as
 //!   `seat.now` with the numbers, the state and the lengths + SHA-256 of the three texts, never
 //!   the texts (a seat's words stay out of the journal, as for `seat.message`).
@@ -55,6 +58,8 @@ pub struct Now {
     pub track: Option<u8>,
     pub why: Option<String>,
     pub idea: Option<String>,
+    /// The seat's own next step ([`crate::seat_next_send`] may send it back to it).
+    pub next: Option<String>,
     pub updated_at: String,
 }
 
@@ -312,7 +317,7 @@ pub fn parse(body: &Value, updated_at: &str) -> Result<Option<Now>, Refused> {
     for k in obj.keys() {
         if !matches!(
             k.as_str(),
-            "type" | "item" | "done" | "total" | "state" | "track" | "why" | "idea"
+            "type" | "item" | "done" | "total" | "state" | "track" | "why" | "idea" | "next"
         ) {
             return Err(Refused("unknown_field"));
         }
@@ -341,11 +346,12 @@ pub fn parse(body: &Value, updated_at: &str) -> Result<Option<Now>, Refused> {
         track: track.and_then(|t| u8::try_from(t).ok()),
         why: one_line(obj.get("why"), "why", MAX_NOTE)?,
         idea: one_line(obj.get("idea"), "idea", MAX_NOTE)?,
+        next: one_line(obj.get("next"), "next", MAX_NOTE)?,
         updated_at: updated_at.to_owned(),
     }))
 }
 
-fn sha(s: &str) -> String {
+pub(crate) fn sha(s: &str) -> String {
     Sha256::digest(s.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -366,6 +372,7 @@ pub fn event_payload(seat_id: &str, now: Option<&Now>) -> Value {
             "item": text(Some(&n.item)),
             "why": text(n.why.as_deref()),
             "idea": text(n.idea.as_deref()),
+            "next": text(n.next.as_deref()),
         }),
     }
 }
@@ -425,7 +432,7 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
                 StatusCode::BAD_REQUEST,
                 "invalid_request",
                 &format!(
-                "{field}: item ≤ {MAX_ITEM} and why / idea ≤ {MAX_NOTE} characters on one line, \
+                "{field}: item ≤ {MAX_ITEM} and why / idea / next ≤ {MAX_NOTE} characters on one line, \
                      done ≤ total ≤ {MAX_STEPS}, track 0-100, state busy|reply|decide|clear, \
                      no other field (the seat is the token's own)"
             ),
@@ -456,11 +463,21 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
 
 /// One seat's line as a page sees it. A user folder page (0eed7 PRECHECK-chain4 N1; a9136 07:02,
 /// the same rule as the 2a message body) gets the numbers, state and track, and `item` / `why` /
-/// `idea` only as `{len, sha256}`: the words are read on the built-in page only.
+/// `idea` / `next` only as `{len, sha256}`: the words are read on the built-in page only. With a
+/// `next`, `next_person` says whether it asks a person for something (never sent), and
+/// `next_auto_held` whether aibd sent that seat its steps `next_auto_limit` times in a row with
+/// no person typing to it (it sends no more until a person does; never when the limit is off).
 pub fn view(seat_id: &str, n: &Now, user_page: bool) -> Value {
     let mut now = json!(n);
+    // 39ac5 12-08: a next step for the person is never sent (seat_next_send 422): the page shows
+    // it without counting down
+    if let Some(t) = n.next.as_deref() {
+        now["next_person"] = json!(crate::seat_next_send::needs_person(t));
+        // afb95 REVIEW-pr947 L2: the limit sent in a row with no person: the card stays, no count down
+        now["next_auto_held"] = json!(crate::seat_next_send::auto_held(seat_id));
+    }
     if user_page {
-        for k in ["item", "why", "idea"] {
+        for k in ["item", "why", "idea", "next"] {
             if let Some(s) = now[k].as_str() {
                 let hidden = json!({"len": s.chars().count(), "sha256": sha(s)});
                 now[k] = hidden;

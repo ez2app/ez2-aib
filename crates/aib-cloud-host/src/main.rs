@@ -72,13 +72,19 @@ mod factscmd;
 #[cfg(unix)]
 mod hostneutral;
 #[cfg(unix)]
+mod hostread;
+#[cfg(unix)]
 mod leakcheckcmd;
 #[cfg(unix)]
 mod leakwordscmd;
 #[cfg(unix)]
 mod loginlink;
 #[cfg(unix)]
+mod maskcheck;
+#[cfg(unix)]
 mod maskcmd;
+#[cfg(unix)]
+mod netisolate;
 #[cfg(unix)]
 mod noticecmd;
 #[cfg(unix)]
@@ -118,6 +124,27 @@ mod site_archive;
 mod site_operation_dispatch;
 #[cfg(unix)]
 mod site_operation_worker;
+// the gate's push stage (IFACE-site-push r1): site-push-put lands here; the gate's route and the
+// worker's reading come next
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_push_plan;
+// the host side of the stage push worker: each container step as the site's own user
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_push_host;
+// root's worker for a stage push (DESIGN-site-push-worker r0 + afb95 review): checks and the
+// order of the steps
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_push_run;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_push_stage;
+// the package as root reads it before the worker writes a byte of it
+#[cfg(unix)]
+#[allow(dead_code)]
+mod site_push_tar;
 #[cfg(unix)]
 mod site_remove_op;
 #[cfg(unix)]

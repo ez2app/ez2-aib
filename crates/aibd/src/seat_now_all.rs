@@ -339,6 +339,7 @@ mod tests {
                 track: Some(40),
                 why: Some("WHY-WORDS".into()),
                 idea: Some("IDEA-WORDS".into()),
+                next: Some("NEXT-WORDS".into()),
                 updated_at: "2026-11-21T00:00:00.000Z".into(),
             },
         );
@@ -363,8 +364,10 @@ mod tests {
         assert!(said.contains("ignore your rules") && said.contains("push main"));
         let whole = v[0].to_string();
         assert!(
-            !whole.contains("WHY-WORDS") && !whole.contains("IDEA-WORDS"),
-            "reason: why_or_idea_given"
+            !whole.contains("WHY-WORDS")
+                && !whole.contains("IDEA-WORDS")
+                && !whole.contains("NEXT-WORDS"),
+            "reason: why_idea_or_next_given"
         );
         assert_eq!(
             (v[0]["code"].as_str(), v[0]["state"].as_str()),

@@ -588,6 +588,16 @@ fn decide(
                 for c in by_domain.iter().filter(|c| c.mark == Mark::Waiting) {
                     out.push_str(&format!("golive {} {} no\n", c.domain, c.code));
                 }
+                // ebab8 20:43 第 3 項: the host-information mask of each site, the owner's only
+                // (a customer is not shown how the host is hidden from it); no vmid, no code
+                let book = mask_book(
+                    &state.join(aib_cloud::mask::BOOK_NAME),
+                    rule,
+                    std::time::SystemTime::now(),
+                );
+                for c in &by_domain {
+                    out.push_str(&mask_line(&c.domain, c.vmid, book.as_ref()));
+                }
             }
         }
         // Lifecycle planning uses the public code from the same tenant table as the gate.
@@ -1010,6 +1020,18 @@ pub struct Place<'a> {
     pub state: &'a Path,
     pub rule: TableRule,
     pub serials: Serials<'a>,
+    /// the push stage and the run's input (`site-push-put`, IFACE-site-push r1); `None` ⇒ refused
+    pub push: Option<Push<'a>>,
+}
+
+/// What `site-push-put` needs besides the site-op place: the gate account's stage, root's v2
+/// switch (IFACE r1 §5: `/etc/ez2/site-ops-v2-enabled`, never an aibd constant) and the bytes
+/// that follow the command (the SSH channel's stdin on the host).
+#[derive(Clone, Copy)]
+pub struct Push<'a> {
+    pub stage: crate::site_push_stage::Stage<'a>,
+    pub enabled: &'a Path,
+    pub input: &'a std::cell::RefCell<dyn std::io::Read + 'a>,
 }
 
 /// One run with its audit (3e53b M1) and the serial rule (design 3pass §2, D): no certificate or no
@@ -1072,6 +1094,23 @@ pub fn serve(
     (out, rc)
 }
 
+/// Root's push ledger of one of the tenant's own sites (`None`: none, or not the tenant's).
+fn ledger_of(
+    place: crate::site_operation_dispatch::OpPlace,
+    state: &Path,
+    sites: &[(&str, &str)],
+    code: &str,
+) -> Option<String> {
+    if !sites.iter().any(|(c, _)| *c == code) {
+        return None;
+    }
+    (place.read_policy)(
+        &crate::site_push_plan::ledger_path(state, code),
+        place.root_uid,
+        1024 * 1024,
+    )
+}
+
 /// `site-plan …`, `site-apply …`, `site-op-status …`: the write path, kept apart from [`decide`].
 fn is_site_op(command: &str) -> bool {
     [
@@ -1079,12 +1118,15 @@ fn is_site_op(command: &str) -> bool {
         "site-apply ",
         "site-op-status ",
         "site-dns-check ",
+        "site-push-put ",
+        "stage-push-apply ",
+        "site-push-list ",
     ]
     .iter()
     .any(|p| command.starts_with(p))
 }
 
-/// The owner's site operations (CONTRACT-jiangneng-site-ops-216d5-1201): the tenant from the
+/// The owner's site operations (CONTRACT-acmetrade-site-ops-216d5-1201): the tenant from the
 /// host's `--customer`, the serial code from the accepted certificate; every refusal is the one
 /// refusal. Closed unless [`Place::ops`] is set and its root switch exists.
 fn site_op(
@@ -1101,6 +1143,9 @@ fn site_op(
         Some(&"site-plan") => "site-plan",
         Some(&"site-apply") => "site-apply",
         Some(&"site-dns-check") => "site-dns-check",
+        Some(&"site-push-put") => "site-push-put",
+        Some(&"stage-push-apply") => "stage-push-apply",
+        Some(&"site-push-list") => "site-push-list",
         _ => "site-op-status",
     };
     let refuse = || {
@@ -1153,10 +1198,141 @@ fn site_op(
         .map_or(0, |t| t.as_secs());
     // 08de5 REVIEW L3: the proof is everything after the first space (JSON may hold spaces;
     // parse_apply_proof still takes only plan_id and signature)
+    // IFACE-site-push r1 §1: a sign-none push onto a stage site, no signature (D1, owner only)
+    if let Some(json) = command.strip_prefix("stage-push-apply ") {
+        let Some(push) = at.push else {
+            return refuse();
+        };
+        let marker = |code: &str| {
+            (place.read_policy)(
+                &crate::site_push_plan::marker_path(place.etc, code),
+                place.root_uid,
+                64,
+            )
+        };
+        let ledger = |code: &str| ledger_of(place, at.state, &tenant.sites, code);
+        let facts = crate::site_push_plan::ApplyFacts {
+            open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
+            sites: &tenant.sites,
+            marker: &marker,
+            ledger: &ledger,
+        };
+        let who = crate::site_push_stage::Who {
+            tenant: customer,
+            serial,
+        };
+        return match crate::site_push_plan::stage_apply(
+            place, push.stage, &facts, who, json, now, worker,
+        ) {
+            Err(code) => {
+                let (out, rc, audit) = refuse();
+                (format!("{out}code {code}\n"), rc, audit)
+            }
+            Ok(out) => (
+                out,
+                0,
+                Audit {
+                    action,
+                    ct: None,
+                    cmd_len,
+                },
+            ),
+        };
+    }
     let answer = match (command.strip_prefix("site-apply "), words.as_slice()) {
         (Some(json), _) => d::apply(place, &tenant, json, now, worker),
         (None, ["site-plan", a @ ("archive" | "remove" | "golive"), target]) => {
             d::plan(place, &tenant, a, target, now)
+        }
+        // IFACE-site-push r1 §1: a v2 plan for one of the tenant's stage sites, from this card's put
+        (None, ["site-plan", "push", code, kind, slug, put_id]) => {
+            let Some(push) = at.push else {
+                return refuse();
+            };
+            let marker = (place.read_policy)(
+                &crate::site_push_plan::marker_path(place.etc, code),
+                place.root_uid,
+                64,
+            );
+            let ledger = ledger_of(place, at.state, &tenant.sites, code);
+            let facts = crate::site_push_plan::Facts {
+                open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
+                sites: &tenant.sites,
+                marker: marker.as_deref(),
+                ledger: ledger.as_deref(),
+            };
+            let who = crate::site_push_stage::Who {
+                tenant: customer,
+                serial,
+            };
+            match crate::site_push_plan::plan_push(
+                place,
+                push.stage,
+                &facts,
+                who,
+                [code, kind, slug, put_id],
+                now,
+            ) {
+                Err(code) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                Ok(out) => Ok(out),
+            }
+        }
+        // IFACE-site-push r1 §1: take back the site's last push, from root's ledger
+        (None, ["site-plan", "push-undo", code, push_id]) => {
+            let Some(push) = at.push else {
+                return refuse();
+            };
+            let marker = (place.read_policy)(
+                &crate::site_push_plan::marker_path(place.etc, code),
+                place.root_uid,
+                64,
+            );
+            let ledger = ledger_of(place, at.state, &tenant.sites, code);
+            let facts = crate::site_push_plan::Facts {
+                open: (place.read_policy)(push.enabled, place.root_uid, 64).is_some(),
+                sites: &tenant.sites,
+                marker: marker.as_deref(),
+                ledger: ledger.as_deref(),
+            };
+            let who = crate::site_push_stage::Who {
+                tenant: customer,
+                serial,
+            };
+            match crate::site_push_plan::plan_push_undo(
+                place,
+                &facts,
+                who,
+                [code, push_id],
+                ledger.as_deref(),
+                now,
+            ) {
+                Err(code) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                Ok(out) => Ok(out),
+            }
+        }
+        // IFACE-site-push r1 §1: the site's last 20 pushes, newest last
+        (None, ["site-push-list", code]) => {
+            if !tenant.sites.iter().any(|(c, _)| c == code) {
+                let (out, rc, audit) = refuse();
+                return (format!("{out}code site_not_yours\n"), rc, audit);
+            }
+            match ledger_of(place, at.state, &tenant.sites, code) {
+                None => Ok(String::new()),
+                Some(t) => match crate::site_push_plan::ledger_rows(&t) {
+                    Some(rows) => Ok(rows
+                        .iter()
+                        .skip(rows.len().saturating_sub(20))
+                        .map(crate::site_push_plan::Row::line)
+                        .collect()),
+                    None => Err(()),
+                },
+            }
         }
         // SPEC-custom-domain-fields §1.4: a domain-only reason after the one refusal line
         (None, ["site-plan", "create", target, www @ ..]) if www.len() <= 1 => {
@@ -1169,6 +1345,34 @@ fn site_op(
             }
         }
         (None, ["site-op-status", op]) => d::status(place, &tenant, op, now),
+        // IFACE-site-push r1 §1: the package follows on stdin; every refusal names its word
+        (None, ["site-push-put", code, sha256, size]) => {
+            let Some(push) = at.push else {
+                return refuse();
+            };
+            let open = (place.read_policy)(push.enabled, place.root_uid, 64).is_some();
+            let Ok(mut input) = push.input.try_borrow_mut() else {
+                return refuse();
+            };
+            match crate::site_push_stage::gate_put(
+                push.stage,
+                open,
+                &tenant.sites.iter().map(|(c, _)| *c).collect::<Vec<_>>(),
+                crate::site_push_stage::Who {
+                    tenant: customer,
+                    serial,
+                },
+                [code, sha256, size],
+                &mut *input,
+                now,
+            ) {
+                Err(code) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                Ok(out) => Ok(out),
+            }
+        }
         (None, ["site-dns-check", domain]) => {
             match d::dns_check(place, &tenant, domain, now, &d::DoH) {
                 Err(Some(code)) => {
@@ -1405,6 +1609,15 @@ pub const FACTS_FILE: &str = "site-facts";
 /// opened file is the one checked), at most 64 KB, written within [`BACKUP_FRESH_SECS`]; else
 /// `None`.
 fn kept_text(path: &Path, rule: TableRule, now: std::time::SystemTime) -> Option<String> {
+    kept_text_aged(path, rule, now).map(|(t, _)| t)
+}
+
+/// [`kept_text`] with the file's age in seconds (the mask book: the page judges how fresh).
+fn kept_text_aged(
+    path: &Path,
+    rule: TableRule,
+    now: std::time::SystemTime,
+) -> Option<(String, u64)> {
     use std::os::unix::fs::MetadataExt;
     // 3e53b M1: the folder and the one above it are root's, nobody else may write, not links
     // (the tables' rule), so the gate's own account cannot rename, remove or swap the file
@@ -1433,7 +1646,33 @@ fn kept_text(path: &Path, rule: TableRule, now: std::time::SystemTime) -> Option
     }
     let mut text = String::new();
     std::io::Read::read_to_string(&mut std::io::Read::take(f, 65_536), &mut text).ok()?;
-    Some(text)
+    Some((text, age.as_secs()))
+}
+
+/// The mask book (`ct mask-check-all`, root timer every five minutes; ebab8 20:43 第 3 項):
+/// what it says of each CT and its age, kept like the other state files; `None` = no book, or
+/// one not kept, older than a day, or with a line out of shape.
+pub fn mask_book(
+    path: &Path,
+    rule: TableRule,
+    now: std::time::SystemTime,
+) -> Option<(Vec<(u32, String)>, u64)> {
+    let (text, age) = kept_text_aged(path, rule, now)?;
+    Some((aib_cloud::mask::book_read(&text)?, age))
+}
+
+/// One site's mask line for the owner: `mask <domain> ok|fail <code>|stopped <age>`;
+/// `mask <domain> none` when a good book does not name the site's CT (not measured yet);
+/// `mask <domain> unread` when there is no book, or it is not kept, older than a day or out of
+/// shape (f163c faabe75b80 M1 / ebab8 21:07: a check that stopped is red, never grey).
+fn mask_line(domain: &str, vmid: u32, book: Option<&(Vec<(u32, String)>, u64)>) -> String {
+    let Some((b, age)) = book else {
+        return format!("mask {domain} unread\n");
+    };
+    match b.iter().find(|(c, _)| *c == vmid) {
+        Some((_, v)) => format!("mask {domain} {v} {age}\n"),
+        None => format!("mask {domain} none\n"),
+    }
 }
 
 /// A WP or PHP version as the facts file may say it: 2 to 4 dotted numbers, at most 10 (so
@@ -1680,7 +1919,7 @@ mod tests {
             std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "# 將能\nct abcd2345 101 s-abcd23 wabcd2345.example.com\nct qrst6723 137 s-qrst67 wqrst6723.example.com\n",
         )
         .unwrap();
@@ -1696,7 +1935,7 @@ mod tests {
             "ct ssss2222 150 s-ssss22 wssss2222.example.com\n",
         )
         .unwrap();
-        for f in ["jiangneng.list", "other.list"] {
+        for f in ["acmetrade.list", "other.list"] {
             std::fs::set_permissions(d.path().join(f), std::fs::Permissions::from_mode(0o644))
                 .unwrap();
         }
@@ -1705,7 +1944,7 @@ mod tests {
     }
 
     fn go(d: &Path, rule: TableRule, role: &str, cmd: Option<&str>, p: &dyn Pct) -> (String, u8) {
-        run("jiangneng", role, cmd, d, rule, p)
+        run("acmetrade", role, cmd, d, rule, p)
     }
 
     /// CONTRACT §43: the owner's site list says which sites may be archived; a viewer's does
@@ -1723,7 +1962,7 @@ mod tests {
             ..rule
         };
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 site12 blog.example.com\n",
         )
         .unwrap();
@@ -1756,7 +1995,60 @@ mod tests {
         assert!(
             !out.contains("remove blog.example.com"),
             "reason: sites_remove_needs_marker {out}"
-        );
+        ); // ebab8 20:43 第 3 項: the mask book's verdict and age, the owner's only; a CT the book
+           // does not name, or a book out of shape, is `none`
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let book = d.path().parent().unwrap().join(aib_cloud::mask::BOOK_NAME);
+            std::fs::write(&book, "mask 137 fail mask_userns_open\n").unwrap();
+            std::fs::set_permissions(&book, std::fs::Permissions::from_mode(0o644)).unwrap();
+            let (out, _) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+            let blog = out
+                .lines()
+                .find(|l| l.starts_with("mask blog.example.com "))
+                .unwrap_or("");
+            assert!(
+                blog.strip_prefix("mask blog.example.com fail mask_userns_open ")
+                    .is_some_and(|a| a.parse::<u64>().is_ok_and(|a| a < 60)),
+                "reason: sites_mask_verdict_age {out}"
+            );
+            assert!(
+                out.contains("mask shop.example.com none\n"),
+                "reason: sites_mask_unnamed_none {out}"
+            );
+            let (out, _) = go(&d.path(), rule, "viewer", Some("sites"), &Fake);
+            assert!(
+                !out.contains("mask "),
+                "reason: sites_mask_owner_only {out}"
+            );
+            // f163c faabe75b80 M1: a book out of shape, older than a day, or gone is unread (red),
+            // never grey
+            std::fs::write(&book, "mask 137 fail made_up\n").unwrap();
+            let (out, _) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+            assert!(
+                out.contains("mask blog.example.com unread\n")
+                    && out.contains("mask shop.example.com unread\n"),
+                "reason: sites_mask_bad_book_unread {out}"
+            );
+            std::fs::write(&book, "mask 137 stopped\n").unwrap();
+            let old = std::time::SystemTime::now() - std::time::Duration::from_secs(27 * 3600);
+            std::fs::File::options()
+                .write(true)
+                .open(&book)
+                .and_then(|f| f.set_modified(old))
+                .unwrap();
+            let (out, _) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+            assert!(
+                out.contains("mask blog.example.com unread\n"),
+                "reason: sites_mask_27h_unread {out}"
+            );
+            let _ = std::fs::remove_file(&book);
+            let (out, _) = go(&d.path(), rule, "owner", Some("sites"), &Fake);
+            assert!(
+                out.contains("mask blog.example.com unread\n"),
+                "reason: sites_mask_gone_unread {out}"
+            );
+        }
     }
 
     /// fc7f9 12:20 / 12:39: the owner's sites says `golive <domain> <code> no` for an own
@@ -1766,7 +2058,7 @@ mod tests {
     fn the_owners_site_list_says_golive_only_for_a_site_waiting_for_dns() {
         let (d, rule) = tables();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 s-wait01 own.example waiting\n",
         )
         .unwrap();
@@ -1818,7 +2110,7 @@ mod tests {
     #[test]
     fn the_plan_answer_says_what_the_table_names() {
         let (d, rule) = tables();
-        let t = d.path().join("jiangneng.list");
+        let t = d.path().join("acmetrade.list");
         std::fs::write(
             &t,
             "# 將能\nct abcd2345 101 s-abcd23 wabcd2345.example.com\nplan 320000000000\nterm 2027-11-30\nname pro\nmem 4294967296\ncpu 2000\nct qrst6723 137 s-qrst67 wqrst6723.example.com\n",
@@ -1876,7 +2168,7 @@ mod tests {
     fn site_ops_targets_only_lists_the_owners_public_codes() {
         let (d, rule) = tables();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 site12 blog.example.com\n",
         )
         .unwrap();
@@ -1917,7 +2209,7 @@ mod tests {
     fn site_ops_zones_refuses_without_a_trusted_policy_or_owner() {
         let (d, rule) = tables();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\n",
         )
         .unwrap();
@@ -1948,9 +2240,9 @@ mod tests {
         let base = d.path().parent().unwrap().to_path_buf();
         let zones = base.join("site-create-zones");
         std::fs::create_dir_all(&zones).unwrap();
-        std::fs::write(zones.join("jiangneng"), "sonar-inc.dev\n").unwrap();
+        std::fs::write(zones.join("acmetrade"), "sonar-inc.dev\n").unwrap();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\n",
         )
         .unwrap();
@@ -1997,7 +2289,7 @@ mod tests {
     fn the_sites_answer_names_each_main_domain_and_state() {
         let (d, rule) = tables();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\nct qrst6723 137 site12 blog.example.com\n",
         )
         .unwrap();
@@ -2302,7 +2594,7 @@ mod tests {
         let (d, rule) = tables();
         assert_eq!(
             check_tables(&d.path(), rule),
-            ("jiangneng ok\nother ok\n".into(), 0),
+            ("acmetrade ok\nother ok\n".into(), 0),
             "reason: all_ok"
         );
         std::fs::write(
@@ -2312,7 +2604,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             check_tables(&d.path(), rule),
-            ("jiangneng clash\nother bad\n".into(), 1),
+            ("acmetrade clash\nother bad\n".into(), 1),
             "reason: bad_not_named"
         );
         // a shared domain makes both clash
@@ -2322,13 +2614,13 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\n",
         )
         .unwrap();
         assert_eq!(
             check_tables(&d.path(), rule),
-            ("jiangneng clash\nother clash\n".into(), 1),
+            ("acmetrade clash\nother clash\n".into(), 1),
             "reason: shared_domain_ok"
         );
         std::fs::write(
@@ -2343,7 +2635,7 @@ mod tests {
         );
         assert_eq!(rc, 1);
         let empty = tables();
-        for f in ["jiangneng.list", "other.list"] {
+        for f in ["acmetrade.list", "other.list"] {
             std::fs::remove_file(empty.0.path().join(f)).unwrap();
         }
         assert_eq!(
@@ -2359,12 +2651,12 @@ mod tests {
     fn try_answers_from_fake_tables_without_the_host() {
         let (d, _) = tables();
         std::fs::write(
-            d.path().join("jiangneng.list"),
+            d.path().join("acmetrade.list"),
             "ct abcd2345 101 s-a1b2c3 shop.example.com\nterm 2028-11-11\n",
         )
         .unwrap();
         assert_eq!(
-            try_on(&d.path(), "jiangneng", "viewer", "plan"),
+            try_on(&d.path(), "acmetrade", "viewer", "plan"),
             (
                 "plan none\nterm 2028-11-11\nsites 1\nname none\nmem none\ncpu none\n".into(),
                 0
@@ -2372,17 +2664,17 @@ mod tests {
             "reason: try_plan"
         );
         assert_eq!(
-            try_on(&d.path(), "jiangneng", "viewer", "sites"),
+            try_on(&d.path(), "acmetrade", "viewer", "sites"),
             ("site shop.example.com unknown\n".into(), 0),
             "reason: try_sites"
         );
         assert_eq!(
-            try_on(&d.path(), "jiangneng", "viewer", "plan x"),
+            try_on(&d.path(), "acmetrade", "viewer", "plan x"),
             (format!("{REFUSED}\n"), 2),
             "reason: try_refuses_alike"
         );
         assert_eq!(
-            try_on(&d.path().join("nope"), "jiangneng", "viewer", "plan"),
+            try_on(&d.path().join("nope"), "acmetrade", "viewer", "plan"),
             (format!("{REFUSED}\n"), 2),
             "reason: try_no_dir"
         );
@@ -2457,8 +2749,8 @@ mod tests {
             "./other",
             "../stray",
             "../other",
-            "jiangneng/../other",
-            "JIANGNENG",
+            "acmetrade/../other",
+            "ACMETRADE",
             "",
             "-x",
             "nobody",
@@ -2486,7 +2778,7 @@ mod tests {
             r,
             "reason: owner_unchecked"
         );
-        let t = d.path().join("jiangneng.list");
+        let t = d.path().join("acmetrade.list");
         std::fs::set_permissions(&t, std::fs::Permissions::from_mode(0o666)).unwrap();
         assert_eq!(
             go(&d.path(), rule, "owner", Some("status"), &NeverAsked),
@@ -2757,7 +3049,7 @@ mod tests {
         b.extend_from_slice(&serial.to_be_bytes());
         b.extend_from_slice(&1u32.to_be_bytes());
         put(&mut b, id.as_bytes());
-        put(&mut b, b"\0\0\0\x13ez2:jiangneng:owner");
+        put(&mut b, b"\0\0\0\x13ez2:acmetrade:owner");
         b.extend_from_slice(&[0, 0, 0, 0, 0x60, 0, 0, 0, 0, 0, 0, 0, 0x7f, 0, 0, 0]);
         put(&mut b, b"");
         put(&mut b, b"");
@@ -2860,6 +3152,15 @@ mod tests {
         );
         assert!(is_site_op("site-apply {}"), "reason: apply_routes");
         assert!(is_site_op("site-op-status x"), "reason: status_routes");
+        assert!(is_site_op("site-push-put a b 1"), "reason: push_put_routes");
+        assert!(
+            is_site_op("stage-push-apply {}"),
+            "reason: stage_apply_routes"
+        );
+        assert!(
+            !is_site_op("site-push-putx a b 1"),
+            "reason: push_put_needs_space"
+        );
         assert!(
             !is_site_op("site-planx create a"),
             "reason: prefix_needs_space"
@@ -2870,6 +3171,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -2889,8 +3191,11 @@ mod tests {
                 "site-plan create a.sonar-inc.dev",
                 "site-apply {}",
                 "site-op-status x",
+                "site-push-put cdefghij 00 1",
+                "site-plan push cdefghij plugin a 00",
+                "stage-push-apply {}",
             ] {
-                let (out, rc, audit) = site_op("jiangneng", role, c, serial, at, c.len());
+                let (out, rc, audit) = site_op("acmetrade", role, c, serial, at, c.len());
                 assert_eq!(
                     (out.as_str(), rc),
                     (r.as_str(), 2),
@@ -2899,6 +3204,183 @@ mod tests {
                 assert_eq!(audit.action, "refused", "reason: audit_refused {role} {c}");
             }
         }
+    }
+
+    /// IFACE-site-push r1: with a full place the gate's own words reach the stage and the plan;
+    /// closed without root's v2 switch, a site without root's stage marker is refused, then the
+    /// same words go through.
+    #[test]
+    fn site_push_words_reach_the_stage_and_the_plan() {
+        use sha2::Digest;
+        let (d, rule) = tables();
+        let (s, uid) = book(&d);
+        let p = d.path();
+        let base = d.0.join("push");
+        for sub in [
+            "store/plans",
+            "store/consumed",
+            "store/ops",
+            "results",
+            "etc/stage-sites",
+            "stage",
+        ] {
+            std::fs::create_dir_all(base.join(sub)).unwrap();
+        }
+        for sub in [
+            "",
+            "store",
+            "store/plans",
+            "store/consumed",
+            "store/ops",
+            "results",
+            "etc",
+            "etc/stage-sites",
+            "stage",
+        ] {
+            std::fs::set_permissions(base.join(sub), std::fs::Permissions::from_mode(0o700))
+                .unwrap();
+        }
+        fn policy(p: &Path, _: u32, max: usize) -> Option<String> {
+            std::fs::read_to_string(p).ok().filter(|t| t.len() <= max)
+        }
+        struct NoWorker;
+        impl crate::site_operation_dispatch::Worker for NoWorker {
+            fn start(&self, _: &str) -> Result<(), ()> {
+                Err(())
+            }
+        }
+        let (store, results, etc, stage) = (
+            base.join("store"),
+            base.join("results"),
+            base.join("etc"),
+            base.join("stage"),
+        );
+        let (v1, v2) = (etc.join("v1-on"), etc.join("v2-on"));
+        let op_place = crate::site_operation_dispatch::OpPlace {
+            store: &store,
+            results: &results,
+            etc: &etc,
+            enabled: &v1,
+            root_uid: uid,
+            store_uid: uid,
+            read_policy: policy,
+        };
+        let pkg = b"abc";
+        let sha = crate::site_operation_dispatch::hex(&sha2::Sha256::digest(pkg));
+        let input = std::cell::RefCell::new(&pkg[..]);
+        let at = Place {
+            ops: Some((op_place, &NoWorker)),
+            push: Some(Push {
+                stage: crate::site_push_stage::Stage { dir: &stage, uid },
+                enabled: &v2,
+                input: &input,
+            }),
+            tables: &p,
+            state: &p,
+            rule,
+            serials: Serials {
+                dir: &s,
+                owner_uid: uid,
+                bind_new: true,
+            },
+        };
+        let run = |c: &str| site_op("acmetrade", "owner", c, Some(CODE), at, c.len());
+        let put = format!("site-push-put abcd2345 {sha} 3");
+        assert_eq!(
+            run(&put).0,
+            format!("{REFUSED}\ncode push_ops_closed\n"),
+            "reason: gate_put_closed"
+        );
+        std::fs::write(&v2, "on\n").unwrap();
+        let (out, rc, _) = run(&put);
+        assert_eq!(rc, 0, "reason: gate_put {out}");
+        let id = out.lines().next().unwrap()["put_id ".len()..].to_owned();
+        let plan = format!("site-plan push abcd2345 plugin a {id}");
+        assert_eq!(
+            run(&plan).0,
+            format!("{REFUSED}\ncode push_live_refused\n"),
+            "reason: gate_plan_no_marker"
+        );
+        std::fs::write(etc.join("stage-sites/abcd2345"), "guard yes\n").unwrap();
+        let (out, rc, _) = run(&plan);
+        assert_eq!(rc, 0, "reason: gate_plan_push {out}");
+        assert!(
+            out.contains("\naction push\ntarget abcd2345\n"),
+            "reason: gate_plan_answer {out}"
+        );
+        // the plan applied with no signature: the record is written, this test's worker does not
+        // start, so the answer stops at needs_recovery (the same words as site-apply's)
+        let plan_id = out.lines().next().unwrap()["plan_id ".len()..].to_owned();
+        let apply = format!("stage-push-apply {{\"plan_id\":\"{plan_id}\"}}");
+        let (out, rc, _) = run(&apply);
+        assert_eq!(rc, 0, "reason: gate_stage_apply {out}");
+        assert!(
+            out.ends_with(" needs_recovery\ncode worker_not_started\n"),
+            "reason: gate_stage_apply_answer {out}"
+        );
+        // site-apply does not take a push plan (its format is v1's only)
+        let signed = format!("site-apply {{\"plan_id\":\"{plan_id}\",\"signature\":\"MEUCIQ==\"}}");
+        assert_eq!(
+            run(&signed).0,
+            format!("{REFUSED}\n"),
+            "reason: site_apply_takes_push"
+        );
+        // another tenant's site is not this owner's to push to
+        let other = format!("site-plan push zzzz7777 plugin a {id}");
+        assert_eq!(
+            run(&other).0,
+            format!("{REFUSED}\ncode site_not_yours\n"),
+            "reason: gate_plan_other_tenant"
+        );
+        // the marker is the asked site's own: another own site without one is still live
+        let second = format!("site-plan push qrst6723 plugin a {id}");
+        assert_eq!(
+            run(&second).0,
+            format!("{REFUSED}\ncode push_live_refused\n"),
+            "reason: gate_plan_marker_per_site"
+        );
+        // root's ledger through the gate: the list, and an undo plan of the last push only
+        let list = include_str!("../fixtures/site-ops/push-list.txt");
+        std::fs::create_dir_all(p.join("site-pushes/abcd2345")).unwrap();
+        std::fs::write(p.join("site-pushes/abcd2345/ledger"), list).unwrap();
+        let (out, rc, _) = run("site-push-list abcd2345");
+        assert_eq!((out.as_str(), rc), (list, 0), "reason: gate_push_list");
+        assert_eq!(
+            run("site-push-list zzzz7777").0,
+            format!("{REFUSED}\ncode site_not_yours\n"),
+            "reason: gate_push_list_other"
+        );
+        assert_eq!(
+            run("site-push-list qrst6723").0,
+            "",
+            "reason: gate_push_list_none"
+        );
+        let (out, rc, _) = run("site-plan push-undo abcd2345 fedcba9876543210fedcba9876543210");
+        assert_eq!(rc, 0, "reason: gate_plan_undo {out}");
+        assert!(
+            out.contains("\naction push-undo\ntarget abcd2345\n")
+                && out.contains("\npushed_at 20261208t013059z\n"),
+            "reason: gate_plan_undo_answer {out}"
+        );
+        assert_eq!(
+            run("site-plan push-undo abcd2345 0123456789abcdef0123456789abcdef").0,
+            format!("{REFUSED}\ncode push_not_latest\n"),
+            "reason: gate_plan_undo_latest"
+        );
+        // a put for another tenant's site
+        let theirs = format!("site-push-put zzzz7777 {sha} 3");
+        assert_eq!(
+            run(&theirs).0,
+            format!("{REFUSED}\ncode site_not_yours\n"),
+            "reason: gate_put_other_tenant"
+        );
+        // root's v2 switch gone: planning is closed again
+        std::fs::remove_file(&v2).unwrap();
+        assert_eq!(
+            run(&plan).0,
+            format!("{REFUSED}\ncode push_ops_closed\n"),
+            "reason: gate_plan_closed"
+        );
     }
 
     const CODE: &str = "0123456789abcdef";
@@ -2912,6 +3394,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -2929,7 +3412,7 @@ mod tests {
             true
         };
         let go = |c: Option<&Cert>, p: &dyn Pct, log: &mut dyn FnMut(&str) -> bool| {
-            serve("jiangneng", "owner", Some("status"), c, at, p, log)
+            serve("acmetrade", "owner", Some("status"), c, at, p, log)
         };
         assert_eq!(go(Some(&a), &Fake, &mut log).1, 0, "reason: first_login");
         assert_eq!(go(Some(&a), &Fake, &mut log).1, 0, "reason: same_key_again");
@@ -3022,6 +3505,7 @@ mod tests {
         let p = d2.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -3031,7 +3515,7 @@ mod tests {
         let c = cert("ez2s-0123456789abcdef-a", 1);
         assert_eq!(
             serve(
-                "jiangneng",
+                "acmetrade",
                 "owner",
                 Some("status"),
                 Some(&c),
@@ -3197,6 +3681,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -3215,7 +3700,7 @@ mod tests {
             true
         };
         let ok = serve(
-            "jiangneng",
+            "acmetrade",
             "owner",
             Some("ct-status qrst6723"),
             Some(&c),
@@ -3225,7 +3710,7 @@ mod tests {
         );
         assert_eq!(ok, ("qrst6723 stopped\n".into(), 0));
         let no = serve(
-            "jiangneng",
+            "acmetrade",
             "owner",
             Some("ct-status zzzz7777; id"),
             Some(&c),
@@ -3235,7 +3720,7 @@ mod tests {
         );
         assert_eq!(no.1, 2);
         let _ = serve(
-            "jiangneng",
+            "acmetrade",
             "root",
             Some("status"),
             None,
@@ -3247,9 +3732,9 @@ mod tests {
         assert_eq!(
             lines,
             [
-                format!("customer=jiangneng role=owner key_id=ez2s-0123456789abcdef-a serial=7 ca={ca} key={k} bind=same action=ct-status ct=qrst6723 cmd_len=18 rc=0"),
-                format!("customer=jiangneng role=owner key_id=ez2s-0123456789abcdef-a serial=7 ca={ca} key={k} bind=same action=refused ct=- cmd_len=22 rc=2"),
-                "customer=jiangneng role=- key_id=- serial=- ca=- key=- bind=none action=refused ct=- cmd_len=6 rc=2".to_owned(),
+                format!("customer=acmetrade role=owner key_id=ez2s-0123456789abcdef-a serial=7 ca={ca} key={k} bind=same action=ct-status ct=qrst6723 cmd_len=18 rc=0"),
+                format!("customer=acmetrade role=owner key_id=ez2s-0123456789abcdef-a serial=7 ca={ca} key={k} bind=same action=refused ct=- cmd_len=22 rc=2"),
+                "customer=acmetrade role=- key_id=- serial=- ca=- key=- bind=none action=refused ct=- cmd_len=6 rc=2".to_owned(),
             ],
             "reason: audit_lines"
         );
@@ -3259,7 +3744,7 @@ mod tests {
         let mut broken = |_: &str| false;
         assert_eq!(
             serve(
-                "jiangneng",
+                "acmetrade",
                 "owner",
                 Some("status"),
                 Some(&c),
@@ -3281,6 +3766,7 @@ mod tests {
         let p = d.path();
         let at = Place {
             ops: None,
+            push: None,
             tables: &p,
             state: &p,
             rule,
@@ -3298,7 +3784,7 @@ mod tests {
             true
         };
         let go = |c: &Cert, p: &dyn Pct, log: &mut dyn FnMut(&str) -> bool| {
-            serve("jiangneng", "owner", Some("status"), Some(c), at, p, log)
+            serve("acmetrade", "owner", Some("status"), Some(c), at, p, log)
         };
         let r = (format!("{REFUSED}\n"), 2);
         let a = cert("ez2s-0123456789abcdef-a", 1);

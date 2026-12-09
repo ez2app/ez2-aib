@@ -106,12 +106,29 @@ pub fn preflight(name: &str, dns: &Dns, our_ipv4: &str, ca: &str) -> Vec<NotRead
     out
 }
 
+/// The code [`names_by_site`] gives the names of a platform block of our own
+/// ([`crate::shield::OWN_MARK`]): no site's code can be it (a site code has no `:`).
+pub const OWN_CODE: &str = "ez2:own";
+
 /// Every name on the site line of every block in the edge configuration, with the site
-/// code of its block: the line right after a `# site:<code>` marker, up to its `{`.
+/// code of its block: the line right after a `# site:<code>` marker, up to its `{`. A block
+/// under [`crate::shield::OWN_MARK`] is the platform's (ANS-s6-platform-block): its names
+/// come with [`OWN_CODE`], read with Caddy's commas too, so no site gets one of them.
 fn names_by_site(caddyfile: &str) -> Vec<(&str, &str)> {
     let mut out = Vec::new();
     let mut lines = caddyfile.lines();
     while let Some(line) = lines.next() {
+        if line.starts_with(crate::shield::OWN_MARK) {
+            if let Some(names) = lines.next().and_then(|l| l.trim_end().strip_suffix('{')) {
+                out.extend(
+                    names
+                        .split([' ', ','])
+                        .filter(|n| !n.is_empty())
+                        .map(|n| (OWN_CODE, n)),
+                );
+            }
+            continue;
+        }
         let Some(code) = line.trim_end().strip_prefix("# site:") else {
             continue;
         };
@@ -427,6 +444,16 @@ mod tests {
         assert!(add("new.example.test {\n\trespond 200\n}", &[], &fw()).is_err());
         // a quarantined site gets no domain
         assert!(add("new.example.test", &[], &quarantine::firewall()).is_err());
+        // (ANS-s6-platform-block) a name on the platform's own block is taken, commas or not
+        let own = alloc::format!(
+            "{file}\n# ez2:own ez2page\nez2.page, *.ez2.page {{\n\timport ez2_whitelabel\n}}\n"
+        );
+        assert_eq!(
+            add_plan(&spec(), "ez2.page", &[], &own, &fw(), None),
+            refuse("already on another site", "ez2.page"),
+            "reason: own_name_taken"
+        );
+        assert!(names_by_site(&own).contains(&(OWN_CODE, "*.ez2.page")));
     }
 
     #[test]

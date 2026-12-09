@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SM1-SM10 (6770f 12-01; SM9 f163c 40349f2dca M1, SM10 N1; DISPATCH-jiangneng-subsites-parallel-216d5-1201, ct-mask2 in site create): the limits step
+# SM1-SM10 (6770f 12-01; SM9 f163c 40349f2dca M1, SM10 N1; DISPATCH-acmetrade-subsites-parallel-216d5-1201, ct-mask2 in site create): the limits step
 # writes the mask's hook line only with the wrapper in place and reads every mask setting back; the first start is
 # followed by the hook's verdict, the files inside read back and the namespace limit; nothing is made reachable (DNS,
 # entry) from a CT that is not masked. Each knife, put in, must turn its test red. Run from the repo root.
