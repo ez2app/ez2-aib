@@ -19,7 +19,7 @@ lo a_logout_counts_the_seats_on_that_account '                        .map_or(id
 # LOK4 a keyring store run (5b560; reason: keyring_store_run)
 lo a_logout_runs_only_where_the_login_is_its_own_file '        !file' '        !file && compact.contains("keyring")'
 # LOK5 HOME not the account's (reason: home_not_account)
-lo a_logout_gets_only_the_account_s_home_and_folder '        ("HOME".into(), home.as_os_str().to_owned()),' '        ("HOME".into(), dir.as_os_str().to_owned()),'
+lo a_logout_gets_only_the_account_s_home_and_folder '        ("HOME".into(), home.as_os_str().to_owned()),' '        ("HOME".into(), dir.unwrap_or(home).as_os_str().to_owned()),'
 # LOK6 one more variable handed over (reason: env_not_clean)
 lo a_logout_gets_only_the_account_s_home_and_folder '        ("TERM".into(), "dumb".into()),' '        ("TERM".into(), "dumb".into()), ("USER".into(), "x".into()),'
 # LOK7 claude's logout run where it is not measured: a Mac's keychain, Linux, another account (5b560, afb95 M3; reason: claude_run_unmeasured)

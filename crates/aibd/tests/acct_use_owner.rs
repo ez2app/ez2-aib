@@ -66,8 +66,12 @@ async fn the_next_seats_account_changes_only_with_the_owners_ticket_for_it() {
     std::fs::create_dir_all(home.join("state").join("accounts")).unwrap();
     std::env::set_var("EZ2_AIB_HOME", &home);
     aib_plugin::set_switch(&aib_plugin::switches_file(&home), "account-relay", true).unwrap();
-    let fixture: Value =
+    let mut fixture: Value =
         serde_json::from_str(include_str!("fixtures/seat_acct_order.json")).unwrap();
+    // b2 named like a1 here (the page refuses it, a hand-edited book may not): the window's words
+    // are then the same for both, so only the ticket's bound id tells them apart (001c4 r9 AUK3)
+    assert_eq!(fixture["book"]["accounts"][1]["id"], "codex:b2");
+    fixture["book"]["accounts"][1]["label"] = fixture["book"]["accounts"][0]["label"].clone();
     std::fs::write(
         home.join("state").join("accounts").join("book.json"),
         serde_json::to_vec(&fixture["book"]).unwrap(),
