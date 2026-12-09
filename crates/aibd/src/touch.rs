@@ -455,6 +455,14 @@ pub fn routed_chosen<T>(
     routed(now, finger_only, as_the_key_allows)
 }
 
+/// Whether the Mac's owner check can show its window with the owner check reading `now`: the
+/// same reading [`routed`] signs by. Not now, not enrolled, none ⇒ that refusal, before the gate;
+/// Touch ID or the login password (a chosen password with Touch ID working is routed too) ⇒
+/// ready (afb95 REVIEW-presence-first L1).
+pub fn ready_of(now: crate::owner_probe::Class) -> Result<(), &'static str> {
+    crate::owner_probe::route(now).map(|_| ())
+}
+
 /// A [`KeyPresence`] whose key the owner may swap (owner_method_set): a signature holds the
 /// read lock, a swap the write lock, so no swap happens while signing (r2b). `dev` makes the
 /// device for each key.
@@ -662,12 +670,9 @@ impl KeyDevice for MacSe {
     fn verify(&self, public: &[u8; PUBLIC_KEY_LEN], msg: &[u8], sig: &[u8]) -> bool {
         aib_sys::presence_macos::verify(public, msg, sig) == Ok(true)
     }
-    /// The owner check as it reads now, the same reading [`routed`] signs by: not now, not
-    /// enrolled, none ⇒ refused before the gate (a chosen password with Touch ID working is
-    /// routed, so it is ready too).
     fn ready_now(&self, blob: &[u8]) -> Result<(), &'static str> {
         let _ = blob;
-        crate::owner_probe::route(class_now()).map(|_| ())
+        ready_of(class_now())
     }
 }
 
@@ -1257,6 +1262,23 @@ pub mod tests {
             Ok(()),
             "reason: default_not_ready"
         );
+    }
+
+    /// PF4 (afb95 REVIEW-presence-first L1): the Mac's reading, both ways: Touch ID and the
+    /// login password are ready; not now, not enrolled, none are refused with their own word.
+    #[test]
+    fn the_mac_reading_says_ready_only_where_it_can_sign() {
+        use crate::owner_probe::Class;
+        for c in [Class::Fingerprint, Class::PasswordOnly] {
+            assert_eq!(ready_of(c), Ok(()), "reason: ready_mac_refused {c:?}");
+        }
+        for (c, word) in [
+            (Class::NotNow, "owner_check_finger_not_now"),
+            (Class::NotEnrolled, "owner_check_finger_not_enrolled"),
+            (Class::None, "owner_check_none"),
+        ] {
+            assert_eq!(ready_of(c), Err(word), "reason: unready_mac_passed {c:?}");
+        }
     }
 
     /// B2 (3e53b REVIEW-b2consent L1): only the window's yes is a yes, and it comes from the

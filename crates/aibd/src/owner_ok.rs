@@ -3341,6 +3341,10 @@ mod tests {
         fn ready_now(&self) -> Result<(), &'static str> {
             Err("no_biometry")
         }
+        // a key that signs, so a batch is not refused for having none (afb95 L2)
+        fn signs(&self) -> bool {
+            true
+        }
     }
     /// Counts what the gate was asked.
     #[derive(Default)]
@@ -3384,6 +3388,37 @@ mod tests {
         assert_eq!(g.opened.load(SeqCst), 0, "reason: not_ready_counted");
         assert_eq!(g.closed.load(SeqCst), 0, "reason: not_ready_cooled");
         assert_eq!(p.0.load(SeqCst), 0, "reason: not_ready_window_shown");
+    }
+
+    /// PF3 (afb95 REVIEW-presence-first L2): a list is refused the same way, before the gate.
+    #[test]
+    fn a_batch_that_cannot_ask_now_is_refused_before_the_gate() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let _clock = clock();
+        let p = std::sync::Arc::new(NotReady(std::sync::atomic::AtomicUsize::new(0)));
+        let g = std::sync::Arc::new(Counted::default());
+        let o = std::sync::Arc::new(Owner::new(p.clone(), g.clone(), now));
+        let items = [push_ask("web/a"), push_ask("web/b")];
+        for i in 0..5 {
+            let got = o.ask_batch(
+                BatchAsk {
+                    ticket: format!("ot_batch_notready_{i}"),
+                    batch_sha: crate::owner_batch::batch_sha(&items),
+                    lines: crate::owner_batch::window_lines(&items),
+                    by: "page:0123abcd".into(),
+                    answered: Box::new(|_, _| {}),
+                },
+                inline,
+            );
+            assert_eq!(
+                got,
+                Asked::Unavailable("no_biometry"),
+                "reason: not_ready_batch_asked"
+            );
+        }
+        assert_eq!(g.opened.load(SeqCst), 0, "reason: not_ready_batch_counted");
+        assert_eq!(g.closed.load(SeqCst), 0, "reason: not_ready_batch_cooled");
+        assert_eq!(p.0.load(SeqCst), 0, "reason: not_ready_batch_window_shown");
     }
 
     #[test]
