@@ -10,7 +10,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 fp() { python3 -I scripts/knife.py crates/aibd/src/chat_keep.rs "$1" "$2" \
   --expect-fail chat_keep::tests::abbreviations_and_pins_are_kept_in_the_file \
   -- cargo test -p aibd --locked --lib chat_keep::tests::abbreviations_and_pins_are_kept_in_the_file; }
-fi() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" \
+fs() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" \
   --expect-fail sent_history_and_favourites_are_there_after_aibd_starts_again \
   -- cargo test -p aibd --locked --test chat_keep sent_history_and_favourites_are_there_after_aibd_starts_again; }
 # FP1 an abbreviation kept with its spaces (reason: abbr_not_trimmed)
@@ -36,5 +36,5 @@ fp '        f.pin_order = at.map(|n| n as u64 + 1);' '        f.pin_order = at.m
 # FP11 fav_pin_order goes to another act (reason: order_answer)
 fp '        FAV_PIN_ORDER => pin_order(dir, body),' '        FAV_PIN_ORDER => cats_set(dir, body),'
 # FP12 fav_pin_order not listed for the page (reason: act_not_listed fav_pin_order)
-fi '    crate::chat_keep::FAV_PIN_ORDER,' '    // crate::chat_keep::FAV_PIN_ORDER,'
+fs '    crate::chat_keep::FAV_PIN_ORDER,' '    // crate::chat_keep::FAV_PIN_ORDER,'
 echo "knives-fav-pin: 全咬"
