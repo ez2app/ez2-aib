@@ -8439,7 +8439,7 @@ const shortcutChecks = (async () => {
   ok(ws.includes("if (!cmdFavSet(f, ab !== undefined ? { abbr: e.target.value } : { pinned: e.target.checked })) { if (pn !== undefined) e.target.checked = !e.target.checked; else e.target.value = (f && f.abbr) || ''; }"), 'reason: cmd_fav_row_not_wired');
   ok(ws.includes("document.addEventListener('pointerover', (e) => { const z = e.target && e.target.closest && e.target.closest('[data-cmdzone]'); if (z || S.cmdHov || S.cmdT) cmdHover(!!z); });"), 'reason: cmd_hover_not_wired');
 }
-// r10 輸入框打「/」叫出 skill 清單(12-09 pv20,照 @ 清單):開頭或空白後的 / 才叫;打字篩選名字 / 說明;↑↓ / Enter / Tab / Esc;
+// r10 輸入框打「/」叫出 skill 清單(12-09 pv20,照 @ 清單):整段開頭的 / 才叫(共同對話前面可以先有 @ 席,選了 / 移到最前面);打字篩選名字 / 說明;↑↓ / Enter / Tab / Esc;
 // 席位視窗只列這一席 AI 用得到的,共同對話照 @ 到的席(沒 @ 列全部);沒有 skill_list / no_folder / 讀不到 ⇒ 一行原因;名字說明當純文字
 {
   const a = ws.indexOf('  // ---- r10 打「/」叫出 skill 清單'), b = ws.indexOf('  // ---- r10 按鈕併成一行');
@@ -8470,11 +8470,12 @@ const shortcutChecks = (async () => {
     // 這版沒有 skill_list:不叫 act,清單寫一行原因
     let m = mkS({}); m.type('/'); await flushS();
     ok(m.acts.length === 0 && /這一版 AIB 還沒有 skill 清單/.test(m.pop.outerHTML) && !/hidden/.test(m.pop.outerHTML), 'reason: slash_no_act_reason ' + m.pop.outerHTML);
-    // 叫的時機:開頭或空白後的 /;路徑中間的 / 不叫
+    // 叫的時機:只有整段開頭的 /(AI 只把開頭的當 skill);句子中間、空白後、路徑都不叫
     m = mkS({ acts: ['skill_list'] });
     m.type('abc/'); ok(m.F.SL.open === false, 'reason: slash_trigger_mid_word');
-    m.type('abc /'); ok(m.F.SL.open === true, 'reason: slash_trigger_after_space');
+    m.type('abc /'); ok(m.F.SL.open === false, 'reason: slash_trigger_not_at_start');
     m.type('/a/b'); ok(m.F.SL.open === false, 'reason: slash_trigger_path');
+    m.type('/'); ok(m.F.SL.open === true, 'reason: slash_trigger_at_start');
     // 席位視窗(Claude 的席):只列 enabled_for 含 claude 的;關著的、別家的不列;一分鐘內只讀一次
     m.type('/'); await flushS(); m.type('/r'); await flushS();
     ok(JSON.stringify(names(m.pop.outerHTML)) === '["refactor","review-pr"]', 'reason: slash_seat_filter ' + names(m.pop.outerHTML));
@@ -8483,8 +8484,8 @@ const shortcutChecks = (async () => {
     m.type('/審'); ok(JSON.stringify(names(m.pop.outerHTML)) === '["review-pr"]', 'reason: slash_filter_description ' + m.pop.outerHTML);
     m.type('/zzz'); ok(/hidden/.test(m.pop.outerHTML), 'reason: slash_no_match_shown');
     // ↑↓ 選、Enter 放進「/<名字> 」(換掉打到一半的字、游標在後面、記草稿),不送出
-    m.type('請 /re'); ok(m.F.slKey(kev('ArrowDown')) === true && /class="slr on"[^>]*data-slpick="review-pr"/.test(m.pop.outerHTML), 'reason: slash_arrow_select ' + m.pop.outerHTML);
-    ok(m.F.slKey(kev('Enter')) === true && m.inp.value === '請 /review-pr ' && m.inp.selectionStart === m.inp.value.length && m.inputs.includes('input') && m.F.SL.open === false, 'reason: slash_enter_inserts ' + JSON.stringify(m.inp.value));
+    m.type('/re'); ok(m.F.slKey(kev('ArrowDown')) === true && /class="slr on"[^>]*data-slpick="review-pr"/.test(m.pop.outerHTML), 'reason: slash_arrow_select ' + m.pop.outerHTML);
+    ok(m.F.slKey(kev('Enter')) === true && m.inp.value === '/review-pr ' && m.inp.selectionStart === m.inp.value.length && m.inputs.includes('input') && m.F.SL.open === false, 'reason: slash_enter_inserts ' + JSON.stringify(m.inp.value));
     m.type('/ref'); m.inp.value = '/ref 後面'; m.inp.selectionStart = 4; m.F.slTyped(m.inp); ok(m.F.slKey(kev('Tab')) === true && m.inp.value === '/refactor  後面', 'reason: slash_tab_inserts ' + JSON.stringify(m.inp.value));
     // 注音選字中的 Enter 不搶;Shift+Enter、Cmd+Enter 不搶;Esc 關
     m.type('/r'); ok(m.F.slKey(kev('Enter', { isComposing: true })) === false && m.F.slKey(kev('ArrowDown', { isComposing: true })) === false && m.F.slKey(kev('Enter', { shiftKey: true })) === false && m.F.slKey(kev('Enter', { metaKey: true })) === false, 'reason: slash_enter_taken_while_composing');
@@ -8499,6 +8500,9 @@ const shortcutChecks = (async () => {
     ok(JSON.stringify(names(sh.pop.outerHTML)) === '["codex-only","refactor","review-pr"]', 'reason: slash_shared_all ' + names(sh.pop.outerHTML));
     const sh2 = mkS({ acts: ['skill_list'], S: { mode: 'shared' }, targets: ['s2'] }); sh2.type('@乙 /'); await flushS();
     ok(JSON.stringify(names(sh2.pop.outerHTML)) === '["codex-only"]', 'reason: slash_shared_targets ' + names(sh2.pop.outerHTML));
+    // 前面有「@乙 」:選了 / 放到最前面、@ 移到後面(在 @ 後面的 / 不會執行)
+    sh2.type('@乙 /co'); ok(sh2.F.slKey(kev('Enter')) === true && sh2.inp.value === '/codex-only @乙 ' && sh2.inp.selectionStart === sh2.inp.value.length, 'reason: slash_shared_moves_to_front ' + JSON.stringify(sh2.inp.value));
+    sh2.type('看 @乙 /'); ok(sh2.F.SL.open === false, 'reason: slash_shared_text_before');
     // 不是席位視窗也不是共同對話(例:樹項目)不叫
     const nd = mkS({ acts: ['skill_list'], S: { mode: 'node' } }); nd.type('/'); ok(nd.F.SL.open === false, 'reason: slash_outside_scope');
     // 沒有資料夾 / 讀不到 / 這一席的 AI 用不到:一行原因

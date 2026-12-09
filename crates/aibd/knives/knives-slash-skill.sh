@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SL1–SL14 (12-09, r10): typing / at the start of the input (or after a space) in a seat window or the shared conversation
+# SL1–SL15 (12-09, r10): typing / at the start of the text (after only @ seats in the shared conversation) in a seat window or the shared conversation
 # shows the skill list from skill_list: filtered by name and description as you type, ↑↓ / Enter / Tab / Esc, the pick put in
 # as 「/<name> 」 and never sent. A seat window lists what that seat's AI can use; the shared conversation follows the @ seats.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -9,8 +9,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
-# SL1 a / in the middle of a word (a path, a fraction) opens the list (red on slash_trigger_mid_word)
-k apps/web/dist/ws.js "SL_RE = /(^|\\s)\\/([^\\s/]*)\$/;" "SL_RE = /()\\/([^\\s/]*)\$/;"
+# SL1 a / after a space opens the list, though the AI runs only a / that starts the text (red on slash_trigger_not_at_start)
+k apps/web/dist/ws.js "SL_RE = /^((?:@[^\\s@]+\\s+)*)\\/" "SL_RE = /^((?:@[^\\s@]+\\s+)*|.*\\s)\\/"
 # SL2 skills that are off, or for another AI, are listed (red on slash_seat_filter)
 k apps/web/dist/ws.js "return P ? P.some(on) : en.length > 0 || x.kind === 'linked'; };" "return true; };"
 # SL3 the description is not searched (red on slash_filter_description)
@@ -39,3 +39,5 @@ k apps/web/dist/ws.js "    slTyped(e.target); // r10" "    // r10"
 k apps/web/dist/ws.js "typeof seatById === 'function' && seatById(S.mode) ? 'seat' : '');" "'seat');"
 # SL14 Esc does not close the list (red on slash_escape)
 k apps/web/dist/ws.js "    if (e.key === 'Escape') { SL.open = false; slPaint(); return true; }" "    if (false) { SL.open = false; slPaint(); return true; }"
+# SL15 after 「@乙 」 the pick stays behind the @, where the AI does not run it (red on slash_shared_moves_to_front)
+k apps/web/dist/ws.js "    const head = '/' + name + ' ' + m[1];" "    const head = m[1] + '/' + name + ' ';"

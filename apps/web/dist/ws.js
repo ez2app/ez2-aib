@@ -6467,11 +6467,12 @@
   const CT_MISS = { 'zh-TW': '這一版 AIB 還不會保存送出紀錄和收藏,重新整理這一頁就會清空。', en: "This version of AIB doesn't save sent messages or favourites yet; reloading this page clears them.", ja: 'この版の AIB は送信履歴とお気に入りをまだ保存しません。このページを再読み込みすると消えます。', ko: '이번 버전의 AIB는 보낸 기록과 즐겨찾기를 아직 저장하지 않습니다. 이 페이지를 새로 고치면 지워집니다.' };
   const ctMissWord = () => CT_MISS[typeof askLang === 'function' ? askLang() : 'zh-TW'] || CT_MISS['zh-TW'];
   // ---- r10 打「/」叫出 skill 清單(12-09 pv20,照 #atpop 的 @ 清單)----
-  // 輸入框開頭或空白後打 /,往上面浮出 skill 清單;接著打字 = 篩選(名字、說明都比對);↑↓ 選、Enter / Tab 放進「/<名字> 」、Esc 關。只插字,不送出。
+  // 整段字的開頭打 / 才浮出 skill 清單(AI 只把開頭的 / 當 skill 執行:會執行的才給選);接著打字 = 篩選(名字、說明都比對);
+  // ↑↓ 選、Enter / Tab 放進「/<名字> 」、Esc 關。只插字,不送出。共同對話前面已經有「@甲 」⇒ 一樣叫得出來,選了把「/<名字> 」放到最前面、@ 移到後面。
   // 席位視窗:只列這一席的 AI 用得到的(enabled_for 含它的 provider;Claude 另認 kind=linked);共同對話:有 @ 席就照那幾席,沒 @ 列全部。
   // 名字 / 說明是本帳號誰都能寫的字 ⇒ 一律 esc 當純文字。沒有 skill_list / no_folder / 讀不到:清單只寫一行原因,輸入照常。
   const SL = { list: null, state: '', err: '', at: 0, busy: false, open: false, q: '', sel: 0, ctx: '', mode: '' };
-  const SL_TTL = 60000, SL_MAX = 50, SL_RE = /(^|\s)\/([^\s/]*)$/;
+  const SL_TTL = 60000, SL_MAX = 50, SL_RE = /^((?:@[^\s@]+\s+)*)\/([^\s/]*)$/; // 開頭(或只有 @ 席在前面)的 /
   const slWhere = () => (S.mode === 'shared' ? 'shared' : typeof seatById === 'function' && seatById(S.mode) ? 'seat' : '');
   function slLoad() {
     if (hasAct('skill_list') !== true) { SL.state = 'no_act'; return Promise.resolve(); }
@@ -6523,11 +6524,11 @@
     SL.q = m[2]; SL.ctx = before; SL.mode = S.mode; SL.open = true;
     slPaint(); slLoad().then(() => { if (SL.open) slPaint(); });
   }
-  // 把游標前的「/字」換成「/<名字> 」,游標放在後面;草稿照輸入框的 input 事件記
+  // 把游標前的「(@甲 )/字」換成「/<名字> (@甲 )」:/ 一定在最前面(在 @ 後面的不會執行);游標放在後面;草稿照輸入框的 input 事件記
   function slPut(name) {
     const i = document.getElementById('inp'); if (!i) return;
     const pos = i.selectionStart, before = i.value.slice(0, pos), m = SL_RE.exec(before); if (!m) return;
-    const head = before.slice(0, before.length - m[2].length - 1) + '/' + name + ' ';
+    const head = '/' + name + ' ' + m[1];
     i.value = head + i.value.slice(pos); SL.open = false;
     i.focus(); i.setSelectionRange(head.length, head.length);
     i.dispatchEvent(new Event('input', { bubbles: true })); slPaint();
