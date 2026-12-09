@@ -151,6 +151,19 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .nx{border:1px dashed var(--gold);border-radius:10px;padding:8px 12px;background:#17150d;margin-top:9px}
 .nx b{color:var(--gold2)}
 .rowb{display:flex;gap:8px;flex-wrap:wrap;margin-top:7px}
+/* r9-1(MOCK-decide-tab / MOCK-cmdbar):按鈕列的兩個分頁;數字 0 變灰不藏、變了閃一次金框;清單浮在按鈕上方(不推擠對話區、工具列、輸入框) */
+.rowb .tabw{position:relative;display:inline-flex}
+.rowb .tab .tbn{font-style:normal;display:inline-block;min-width:18px;margin-left:6px;padding:0 5px;border-radius:999px;background:var(--red);color:#fff;font-size:11px;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}
+.rowb .tab.zero .tbn{background:var(--line2);color:var(--dim)}
+.rowb .tab.tneed.has{border-color:var(--gold);color:var(--gold2)}
+.rowb .tab.on{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}
+.rowb .tab.fl{animation:tabfl .9s ease-out both}
+@keyframes tabfl{0%{box-shadow:0 0 0 3px var(--gold)}100%{box-shadow:0 0 0 0 transparent}}
+.tabpop{position:absolute;bottom:calc(100% + 6px);z-index:30;width:min(460px,calc(100vw - 32px));max-height:min(60vh,520px);display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--gold);border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.45);text-align:left}
+.tabpop.tpl{left:0}.tabpop.tpr{right:0}.tabpop.dn{bottom:auto;top:calc(100% + 6px)}
+.tabpop .tph{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line)}
+.tabpop .tph small{color:var(--dim);font-size:11px}
+.tabpop .tpb{overflow:auto;padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-height:0}
 .bt{border:2px solid #000;border-radius:8px;padding:5px 13px;font-size:13px;background:var(--panel2);box-shadow:0 0 0 1px var(--line2);white-space:nowrap}
 .bt.g{background:var(--gold);color:var(--gold-ink);font-weight:700}.bt.n{background:#4a2221;color:#ffd0cc}
 .rc{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--dim);margin-top:9px}
