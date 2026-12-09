@@ -6798,8 +6798,8 @@
       CT.perm = (code === 'screen_permission_needed' || code === 'aibd_has_screen_permission') && ctHas('screen_permission_open');
       // afb95 H(5b560 12-09 實量:aibd 打勾 ⇒ 每一席都借得到):螢幕錄製只給 aib-capture;aibd 自己被勾 ⇒ 請人把那一筆拿掉(拿掉不是加程式)
       // 5b560 12-09 r9 第二版(afb95:教人「+ 加回路徑」等於教人把權限給同帳號換過的假程式):不提 −、+、路徑、⌘⇧G;
-      // 第一次 = 按「打開螢幕錄製設定」→ 系統自己詢問 → 勾;已打勾還不行 ⇒ 用換版單重裝 AIB(重開不會讓權限回來,不寫那一句)
-      CT.note = code === 'aibd_has_screen_permission' ? SCR_AIBD_TICKED : code === 'capture_unavailable' ? 'AIB 現在沒辦法用 ' + scrApp().name + ' 截圖(它不在、不是這一版 AIB 的,或讀不到螢幕錄製的狀態),截圖先停用' : CT.perm ? (CT.permAsked ? 'Mac 還是說 ' + scrApp().name + ' 沒有「螢幕錄製」。如果清單裡 ' + scrApp().name + ' 已經打勾還是不行,請用換版單重裝 AIB' : 'Mac 還沒允許 ' + scrApp().name + '「螢幕錄製」:按 📸 旁邊的「打開螢幕錄製設定」,系統會跳出詢問;允許後在清單裡把 ' + scrApp().name + ' 打勾,再按一次 📸') : code === 'screen_permission_needed' ? 'Mac 要先在「系統設定 → 隱私權與安全性 → 螢幕錄製」允許 ' + scrApp().name + '(你自己按),再按一次 📸' : code === 'capture_rate' ? '截太快了:一分鐘最多 6 張' : code === 'capture_busy' ? '上一張還在選:先在螢幕上拖框或按 Esc' : (code === 'screen_capture_unsupported' || code === 'not_supported') ? '這台的 AIB 不能截圖' : '截圖失敗:' + errText(e);
+      // 第一次 = 按「打開螢幕錄製設定」→ 系統自己詢問 → 勾;已打勾還不行 ⇒ 照 release 頁的「安裝」段重新安裝 AIB(客人手上沒有內部單子,aeb5c M1)(重開不會讓權限回來,不寫那一句)
+      CT.note = code === 'aibd_has_screen_permission' ? SCR_AIBD_TICKED : code === 'capture_unavailable' ? 'AIB 現在沒辦法用 ' + scrApp().name + ' 截圖(它不在、不是這一版 AIB 的,或讀不到螢幕錄製的狀態),截圖先停用' : CT.perm ? (CT.permAsked ? 'Mac 還是說 ' + scrApp().name + ' 沒有「螢幕錄製」。如果清單裡 ' + scrApp().name + ' 已經打勾還是不行,請照 release 頁的「安裝」段重新安裝 AIB' : 'Mac 還沒允許 ' + scrApp().name + '「螢幕錄製」:按 📸 旁邊的「打開螢幕錄製設定」,系統會跳出詢問;允許後在清單裡把 ' + scrApp().name + ' 打勾,再按一次 📸') : code === 'screen_permission_needed' ? 'Mac 要先在「系統設定 → 隱私權與安全性 → 螢幕錄製」允許 ' + scrApp().name + '(你自己按),再按一次 📸' : code === 'capture_rate' ? '截太快了:一分鐘最多 6 張' : code === 'capture_busy' ? '上一張還在選:先在螢幕上拖框或按 Esc' : (code === 'screen_capture_unsupported' || code === 'not_supported') ? '這台的 AIB 不能截圖' : '截圖失敗:' + errText(e);
       render();
     }
   }
