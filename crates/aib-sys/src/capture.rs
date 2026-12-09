@@ -407,10 +407,6 @@ impl Drop for Started {
     }
 }
 
-/// The Screen Recording pane of System Settings: a fixed address, nothing from outside in it.
-pub const SCREEN_RECORDING_PANE: &str =
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
-
 /// A started helper (`aib-capture` disclaimed, the pane's `/usr/bin/open`, or
 /// [`start_preflight`]'s fresh aibd): ended and reaped when dropped.
 #[derive(Debug)]
