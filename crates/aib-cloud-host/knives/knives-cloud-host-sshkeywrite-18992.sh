@@ -58,3 +58,19 @@ sw '            match fs::remove_file(path) {' \
 os '        Err(e) => return Err(format!("{e}; nothing was changed")),' \
    '        Err(e) => if e.is_empty() { return Err(format!("{e}; nothing was changed")) }, // knife' \
    with_held_hands_out_held_only_while_holding_the_lock
+# SW13 a folder others may write in is written in (001c4 L1)
+sw '    if !m.file_type().is_dir() || m.uid() != owner.uid || m.mode() & 0o022 != 0 {' \
+   '    if !m.file_type().is_dir() || m.uid() != owner.uid || m.mode() & 0o002 != 0 { // knife' \
+   a_key_folder_others_could_change_is_refused
+# SW14 a folder another user owns is written in
+sw '    if !m.file_type().is_dir() || m.uid() != owner.uid || m.mode() & 0o022 != 0 {' \
+   '    if !m.file_type().is_dir() || (m.uid() != owner.uid && owner.uid == u32::MAX) || m.mode() & 0o022 != 0 { // knife' \
+   a_key_folder_others_could_change_is_refused
+# SW15 a text with a carriage return is written
+sw "    if text.contains(['\\r', '\\0']) {" \
+   "    if text.contains(['\\0']) { // knife" \
+   a_key_folder_others_could_change_is_refused
+# SW16 put_back writes in an unsafe folder
+sw '    dir_safe(path, owner).map_err(|_| ())?;' \
+   '    let _ = dir_safe(path, owner).map_err(|_| ()); // knife' \
+   a_key_folder_others_could_change_is_refused
