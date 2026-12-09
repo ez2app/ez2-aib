@@ -53,6 +53,19 @@ python3 scripts/knife.py crates/aibd/src/seats.rs '        if !CLAUDE_OWN_TRAIL.
 python3 scripts/knife.py crates/aibd/src/seats.rs '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {' '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) && name.is_empty() {' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
   -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
 
+# WT3 claude's own worktrees folder refuses the folder (afb95 OPINION-claude-worktrees-trail 1209)
+python3 scripts/knife.py crates/aibd/src/seats.rs '        if claude_own_dir(&e) {' '        if claude_own_dir(&e) && false {' --expect-fail a_claude_folder_holding_claudes_own_worktrees_is_no_project_settings \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_claudes_own_worktrees_is_no_project_settings
+# WT4 a link or junction named worktrees is followed and taken as the real folder
+python3 scripts/knife.py crates/aibd/src/seats.rs '        && std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_dir())' '        && std::fs::metadata(e.path()).is_ok_and(|m| m.is_dir())' --expect-fail a_claude_folder_holding_claudes_own_worktrees_is_no_project_settings \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_claudes_own_worktrees_is_no_project_settings
+# WT5 a file named worktrees is taken as the folder
+python3 scripts/knife.py crates/aibd/src/seats.rs '        && std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_dir())' '        && std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_dir() || m.is_file())' --expect-fail a_claude_folder_holding_claudes_own_worktrees_is_no_project_settings \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_claudes_own_worktrees_is_no_project_settings
+# WT6 a name that only starts with worktrees is taken (worktrees2)
+python3 scripts/knife.py crates/aibd/src/seats.rs '    CLAUDE_OWN_DIRS.iter().any(|t| name == *t)' '    CLAUDE_OWN_DIRS.iter().any(|t| name.to_string_lossy().starts_with(t))' --expect-fail a_claude_folder_holding_claudes_own_worktrees_is_no_project_settings \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_claudes_own_worktrees_is_no_project_settings
+
 # WF1 a third work seat is let into a shared folder (DECISION-workseat-3plus-a9136-1120 3)
 python3 -I scripts/knife.py crates/aibd/src/seats.rs '            Some((c, _)) if work_seats_in(&st, &c).await >= MAX_WORK_SEATS_PER_FOLDER => {' '            Some((c, _)) if work_seats_in(&st, &c).await > MAX_WORK_SEATS_PER_FOLDER => { // knife' --expect-fail a_work_seat_opens_in_another_work_seats_own_folder_and_no_other \
   -- cargo test -p aibd --locked --test seats_page_open_dgrs a_work_seat_opens_in_another_work_seats_own_folder_and_no_other

@@ -2076,7 +2076,26 @@ pub const PROJECT_DIR: &str = ".claude";
 /// that cannot be listed, still refuses.
 pub const CLAUDE_OWN_TRAIL: [&str; 1] = [".cc-writes"];
 
-/// `dir/.claude` is there and holds something claude would load (see [`CLAUDE_OWN_TRAIL`]).
+/// Folders claude makes in a project's `.claude` and loads nothing from while the project is
+/// the folder it opens in: `worktrees` (its `--worktree` copies). Measured on claude 2.1.339 in
+/// a fresh home (FACTS-claude-worktrees-trail-18992-1208 e24bc94f): `.mcp.json`,
+/// `.claude/settings.json` and `settings.local.json` under `.claude/worktrees/<x>/` were not
+/// read; agents / commands / skills there were not measured. Taken only as a real folder of
+/// exactly this name right in `.claude` (a link, a junction, a file or an unreadable entry still
+/// refuses; afb95 OPINION-claude-worktrees-trail 1209). Measure again when claude is updated:
+/// a version that reads it turns this into a hole.
+pub const CLAUDE_OWN_DIRS: [&str; 1] = ["worktrees"];
+
+/// `e` is one of [`CLAUDE_OWN_DIRS`] by its exact name and a real folder: its own entry, not
+/// what a link or junction leads to (`is_dir` is false for both on std's file type).
+fn claude_own_dir(e: &std::fs::DirEntry) -> bool {
+    let name = e.file_name();
+    CLAUDE_OWN_DIRS.iter().any(|t| name == *t)
+        && std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_dir())
+}
+
+/// `dir/.claude` is there and holds something claude would load (see [`CLAUDE_OWN_TRAIL`],
+/// [`CLAUDE_OWN_DIRS`]).
 fn project_dir_loads(d: &std::path::Path) -> bool {
     let p = d.join(PROJECT_DIR);
     if std::fs::symlink_metadata(&p).is_err() {
@@ -2088,6 +2107,10 @@ fn project_dir_loads(d: &std::path::Path) -> bool {
     let mut any = false;
     for e in entries {
         let Ok(e) = e else { return true };
+        if claude_own_dir(&e) {
+            any = true;
+            continue;
+        }
         let name = e.file_name();
         if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {
             return true;
@@ -5216,6 +5239,58 @@ mod tests {
             project_settings_in(&work, Some(home.path())).is_some(),
             "file"
         );
+    }
+
+    #[test]
+    fn a_claude_folder_holding_claudes_own_worktrees_is_no_project_settings() {
+        let home = tempfile::tempdir().unwrap();
+        let work = home.path().join("seat-work").join("seat_a");
+        let dot = work.join(".claude");
+        let found = || project_settings_in(&work, Some(home.path()));
+        // a --worktree copy with its own settings and servers: claude loads none of it
+        let wt = dot.join("worktrees").join("agent-x");
+        std::fs::create_dir_all(wt.join(".claude")).unwrap();
+        let refused = Some(std::fs::canonicalize(&work).unwrap().join(".claude"));
+        std::fs::write(wt.join(".claude").join("settings.json"), "{}").unwrap();
+        std::fs::write(wt.join(".mcp.json"), "{}").unwrap();
+        assert_eq!(found(), None, "reason: worktrees_refused");
+        std::fs::create_dir_all(dot.join(".cc-writes")).unwrap();
+        assert_eq!(found(), None, "reason: worktrees_with_trail_refused");
+        // a settings.json next to it still refuses
+        std::fs::write(dot.join("settings.json"), "{}").unwrap();
+        assert_eq!(found(), refused, "reason: settings_next_to_worktrees_taken");
+        std::fs::remove_file(dot.join("settings.json")).unwrap();
+        // only the exact name: worktrees2 / worktree are not it
+        for other in ["worktrees2", "worktree"] {
+            std::fs::create_dir_all(dot.join(other)).unwrap();
+            assert_eq!(found(), refused, "reason: {other}_taken_as_worktrees");
+            std::fs::remove_dir_all(dot.join(other)).unwrap();
+        }
+        // a file named worktrees is not it
+        std::fs::remove_dir_all(dot.join("worktrees")).unwrap();
+        std::fs::write(dot.join("worktrees"), "x").unwrap();
+        assert_eq!(found(), refused, "reason: worktrees_file_taken");
+        std::fs::remove_file(dot.join("worktrees")).unwrap();
+        assert_eq!(found(), None, "reason: trail_alone_refused");
+        // a link to a folder named worktrees is not it (a junction on Windows)
+        let away = home.path().join("away");
+        std::fs::create_dir_all(away.join("agent-x")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&away, dot.join("worktrees")).unwrap();
+        #[cfg(windows)]
+        {
+            let ok = std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(dot.join("worktrees"))
+                .arg(&away)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "mklink /J failed");
+        }
+        assert_eq!(found(), refused, "reason: linked_worktrees_taken");
     }
 
     #[test]
