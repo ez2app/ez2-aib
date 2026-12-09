@@ -151,7 +151,7 @@ pub const OPEN_LIMIT: Duration = Duration::from_secs(10);
 /// What the press started: already allowed (`Ok(true)`), or the pane's `/usr/bin/open`
 /// re-checked on [`crate::timers::SCREEN_SETTINGS_OPEN_WAIT`] until it exits, killed at
 /// `limit` (dropping it kills and reaps). `Ok(false)`: the pane was opened.
-pub fn wait_open(o: aib_sys::capture::Opening, limit: Duration) -> Result<bool, ()> {
+pub(crate) fn wait_open(o: aib_sys::capture::Opening, limit: Duration) -> Result<bool, ()> {
     let mut c = match o {
         aib_sys::capture::Opening::Allowed => return Ok(true),
         aib_sys::capture::Opening::Started(c) => c,
