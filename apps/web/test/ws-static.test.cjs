@@ -5296,7 +5296,7 @@ lateChecks.push((async () => {
     ok(['saved.html', 'saved.js', 'ws.js', 'index.html'].every((n) => !vis(n).includes('工作台')) && vis('saved.html').includes('回工作區') && vis('ws.js').includes("progStart('打開工作區'"), 'reason: workspace_short_name'); } // Andy 05:54「名稱同意一起修正」
   // Andy 06:12「整個對話與設定的 AI logo 都跑掉了」(ebab8 MEASURE-logo-n61b:codex 圖 28.2×36、偏 3px、外環 30×34.8):圖一律框內全幅絕對置中(寬 = 高、不超過框),各家只差內距;品牌框與頭像外環固定正方
   ok(css.includes('.lg .lgi{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;box-sizing:border-box;padding:18%;object-fit:contain;display:block;pointer-events:none}') && !/\.lgi[^{}]*\{[^}]*(width|height):(?!100%)[^;}]*[;}]/.test(css.replace(/max-(width|height):100%/g, '')) && !/\.lgi[^{}]*\{[^}]*max-width:none/.test(css), 'reason: brand_img_fills_box_square');
-  ok(css.includes('border-radius:50%;aspect-ratio:1 / 1;box-sizing:border-box}') && css.includes('.pp .ppi:not(:hover):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}') && css.includes('.pp .ppi .lg.bc,.pp .ppi .lg.bx,.pp .ppi .lg.bg,.pp .ppi .lg.bp,.pp .ppi .lg.bn{border-color:transparent}'), 'reason: avatar_ring_square_single');
+  ok(css.includes('border-radius:50%;aspect-ratio:1 / 1;box-sizing:border-box}') && css.includes('.pp .ppi:not(.hov):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}') && css.includes('.pp .ppi .lg.bc,.pp .ppi .lg.bx,.pp .ppi .lg.bg,.pp .ppi .lg.bp,.pp .ppi .lg.bn{border-color:transparent}'), 'reason: avatar_ring_square_single');
   ok(last('.adlg .aptabs button').includes('display:inline-flex;align-items:center;justify-content:center;gap:6px') && last('.adlg .aptabs button.off::before').includes('content:"⊘";') && last('.aptabs .lg.sm,.seg .lg').includes('width:20px;height:20px;margin:0;padding:0;vertical-align:middle;border:1px solid rgba(255,255,255,.18)'), 'reason: brand_tab_logo_centered');
 }
 
@@ -6922,5 +6922,30 @@ const shortcutChecks = (async () => {
   const i1 = L.indexOf('refreshTo(S.mode)'), i2 = L.indexOf('b.disabled');
   ok(i1 > 0 && i2 > i1 && L.includes('clearTimeout(TOL.t); TOL.t = 0;'), 'reason: tol_send_key_uses_stale_button');
   ok(ws.includes('TOL.t = setTimeout(() => { TOL.t = 0; if (S.mode === kind) refreshTo(kind); }, TOL_MS);'), 'reason: tol_timer_not_reset');
+}
+// Andy 12-09 r7「席位圈滑上去一直彈」(5b560):移入 120ms 才展開、移出 250ms 才收;停在膠囊裡不重播;重畫帶 .hov;膠囊浮在上面不推擠;不放原生 title / .tip
+{
+  const a = ws.indexOf('  const PP_IN = '), b = ws.indexOf("  document.addEventListener('pointerover', (e) => ppHover(e.target));");
+  ok(a > 0 && b > a, 'reason: pp_hover_block_found');
+  const timers = []; let tid = 0;
+  const mk = (id) => { const e = { dataset: { pph: id }, cls: new Set(), classList: { toggle: (c, on) => (on ? e.cls.add(c) : e.cls.delete(c)) } }; e.closest = () => e; return e; };
+  const A = mk('seat_a'), B = mk('seat_b'), kid = { closest: () => A }, off = { closest: () => null };
+  const box = vm.createContext({ S: {}, document: { querySelectorAll: () => [A, B] }, setTimeout: (f, ms) => { timers.push({ f, ms, id: ++tid }); return tid; }, clearTimeout: (i) => { const k = timers.findIndex((t) => t.id === i); if (k >= 0) timers.splice(k, 1); } });
+  vm.runInContext(ws.slice(a, b) + '\nthis.hov = ppHover;', box);
+  const fire = () => { const t = timers.shift(); if (t) t.f(); return t; };
+  box.hov(A); ok(timers.length === 1 && timers[0].ms === 120 && !box.S.ppHov, 'reason: pp_hover_no_enter_delay ' + JSON.stringify(timers.map((t) => t.ms)));
+  fire(); ok(box.S.ppHov === 'seat_a' && A.cls.has('hov') && !B.cls.has('hov'), 'reason: pp_hover_not_set');
+  box.hov(kid); box.hov(A); ok(timers.length === 0 && box.S.ppHov === 'seat_a', 'reason: pp_hover_retriggers_inside');
+  box.hov(off); ok(timers.length === 1 && timers[0].ms === 250 && box.S.ppHov === 'seat_a', 'reason: pp_hover_no_leave_delay');
+  box.hov(kid); ok(timers.length === 0 && box.S.ppHov === 'seat_a' && A.cls.has('hov'), 'reason: pp_hover_back_in_still_collapses');
+  box.hov(off); fire(); ok(box.S.ppHov === '' && !A.cls.has('hov'), 'reason: pp_hover_not_collapsed');
+  box.hov(A); box.hov(off); ok(timers.length === 0 && !box.S.ppHov && !A.cls.has('hov'), 'reason: pp_hover_pass_through_opened'); // 掠過不到 120ms:不展開
+  ok(ws.includes("<span class=\"ppi${S.ppHov === s.seat_id ? ' hov' : ''}\" data-pph=\"${esc(s.seat_id)}\">") && ws.includes("<span class=\"ppi off${S.ppHov === s.seat_id ? ' hov' : ''}\" data-pph=\"${esc(s.seat_id)}\">"), 'reason: pp_render_drops_hov');
+  ok(!ws.includes('<em class="ppn" title=') && !ws.includes('<span class="ppi off" title='), 'reason: pp_native_title_back');
+  ok(ws.includes("document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ppHover(null); });"), 'reason: pp_leave_window_not_wired');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+  ok(css.includes('.pp .ppw{flex:none;width:30px}') && css.includes('.pp .ppi.hov,.pp .ppi:focus-within{z-index:6;width:max-content;') && css.includes('.pp .ppi{position:relative;'), 'reason: pp_capsule_pushes_row');
+  ok(!/\.ppi:hover/.test(css) && css.includes('.pp .ppi:not(.hov):not(:focus-within){width:30px;'), 'reason: pp_css_hover_back');
+  ok(css.includes('.pp .ppi .lg .tip{display:none}'), 'reason: pp_tip_under_capsule');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
