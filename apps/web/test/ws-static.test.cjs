@@ -932,7 +932,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   const wsText = fs.readFileSync(path.join(dist, 'ws.js'), 'utf8');
   const keyUse = AIBD_KEYS.map((k) => [...wsText.matchAll(new RegExp("code === '" + k + "' \\? ([A-Z][A-Z0-9_]*) :", 'g'))]);
   const okNames = keyUse.map((m) => (m.length === 1 ? m[0][1] : null));
-  const okDef = (l) => okNames.some((n) => n && l.startsWith('  const ' + n + " = '") && l.endsWith("';"));
+  const okDef = (l) => okNames.some((n) => n && new RegExp('^  const ' + n + " = '[^'\\\\]*';$").test(l));
+  const okUses = okNames.map((n) => (n ? (wsText.match(new RegExp('\\b' + n + '\\b', 'g')) || []).length : 0));
   let aibdOk = 0;
   const pat2 = /['`](aibd|AIBD)(?=[ \u3000-\u9fff\uff00-\uffef])|(?<=[ \u3000-\u9fff\uff00-\uffef])(aibd|AIBD)['`]/g;
   const pat = /(?<![A-Za-z0-9_:.'\\-])(?<!叫 )(aibd|AIBD)(?![A-Za-z0-9_:.'-]| ctl| 的工具伺服器)/g;
@@ -949,7 +950,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     });
   }
   ok(bad.length === 0, 'reason: page_says_aibd (對外要寫 AIB)\n' + bad.slice(0, 20).join('\n'));
-  ok(AIBD_KEYS.length === 1 && okNames.every(Boolean) && aibdOk === 1, 'reason: aibd_exception_not_one_key ' + okNames + ' ' + aibdOk);
+  ok(AIBD_KEYS.length === 1 && okNames.every(Boolean) && aibdOk === 1 && okUses.every((c) => c === 2), 'reason: aibd_exception_not_one_key ' + okNames + ' ' + aibdOk);
   // 規則本身:擋得到、放得過
   const probe = (s) => s.match(pat) !== null;
   ok(probe("'連不上 aibd(重試中)'") && probe('Cannot reach aibd') && probe('<small>aibd</small>'), 'reason: brand_rule_misses');

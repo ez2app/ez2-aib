@@ -27,3 +27,9 @@ k apps/web/dist/ws.js "再按一次 📸。' + SCR_RISK;" "再按一次 📸';"
 k apps/web/dist/ws.js "code === 'aibd_has_screen_permission' ? SCR_AIBD_TICKED :" "code === 'aibd_has_screen_permission' ? SCR_AIBD_TICKED + '(aibd)' :"
 # SW7 another key's word says aibd (only aibd_has_screen_permission's may; red on page_says_aibd)
 k apps/web/dist/ws.js "code === 'capture_unavailable' ? 'AIB 現在沒辦法用 ' + scrApp().name + ' 截圖(它不在、不是" "code === 'capture_unavailable' ? 'aibd 現在沒辦法用 ' + scrApp().name + ' 截圖(它不在、不是"
+# SW8 the allowed constant used on another path (aeb5c REVIEW 986d2f71 M1: the exception is bound to the key, so the constant
+# appears exactly twice; red on aibd_exception_not_one_key)
+k apps/web/dist/ws.js "CT.note = '正在打開「螢幕錄製」設定…';" "CT.note = SCR_AIBD_TICKED;"
+# SW9 a second sentence after the allowed definition on the same line (aeb5c REVIEW 986d2f71 M2: the whole line must be one
+# plain string; red on page_says_aibd)
+k apps/web/dist/ws.js "截圖改由 aib-capture 負責';" "截圖改由 aib-capture 負責'; const ZZ = 'aibd 壞了';"
