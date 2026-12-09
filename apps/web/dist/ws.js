@@ -9913,7 +9913,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.nlist', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.nlist', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.slgpre', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
   const SC_SELF = ['.tl', '.adlg', '.nnext'];
   function scKeep(root) {
@@ -11965,6 +11965,55 @@
     const one = (k, txt, pct) => `<div class="ezm"><span class="ezmt"><span>${esc(ezW(k))}</span><b>${esc(txt)}</b></span>${ezBar(pct)}</div>`;
     return `<div class="ezms">${one('uCpu', ezCpu(u), ezPct(u.cpu_used, u.cpu_cap))}${one('uMem', ezPair(u.mem_used, u.mem_cap, ezMemGB), ezPct(u.mem_used, u.mem_cap))}${one('uDisk', ezPair(u.disk_used, u.disk_size), ezPct(u.disk_used, u.disk_size))}</div>`;
   }
+  // ---- 站卡「看錯誤」(5b560 PLAN-ssh-allhands ③;aibd act site_logs_read,唯讀、不跳本人確認)
+  // 只給這一站的擁有者 / 管理員(aibd 也照卡冊再判一次);aibd 已遮密碼與金鑰、最多 500 行 / 64 KiB。紀錄裡的字可能是網站訪客寫進去的 ⇒ 一律 esc 成字面
+  const SLG_SRC = ['php', 'wp', 'nginx', 'db'], SLG_LINES = [100, 200, 500], SLG_MIN = [60, 1440, 10080];
+  const SLG_W = {
+    btn: '看錯誤', title: '錯誤記錄', src: '來源', php: 'PHP', wp: 'WordPress', nginx: '網頁伺服器', db: '資料庫', lines: '最多', linesN: '{x} 行', since: '時間', min60: '最近 1 小時', min1440: '最近 1 天', min10080: '最近 7 天',
+    read: '讀取', busy: '讀取中…', none: '這段時間沒有記錄', cut: '只顯示最新的一段', note: '密碼與金鑰已盡量遮住,不保證完整;記錄裡的字可能來自網站訪客。', close: '關閉',
+  };
+  const SLG_E = {
+    not_admin: '只有這個網站的擁有者或管理員能看錯誤記錄', ez2_no_endpoint: '還沒連上主機,請先在主機卡完成設定', ez2_unreachable: '連不到主機,請稍後再試', ez2_timeout: '主機太久沒回應,請稍後再試',
+    site_unknown: '主機找不到這個網站', range: '行數太多,請選少一點', source: '這個來源不能讀', read: '讀不到錯誤記錄,請稍後再試',
+  };
+  const slgW = (k, x) => String(SLG_W[k] || '').replace('{x}', x == null ? '' : String(x));
+  const slgS = (id, sc) => { const R = (ezS().run[id] = ezS().run[id] || {}), M = (R.slg = R.slg || {}); return (M[sc] = M[sc] || { src: 'php', lines: 200, min: 60 }); };
+  const slgCan = (h, s) => hasAct('site_logs_read') === true && !!ezSiteCode(s) && !!h && (h.role === 'owner' || h.role === 'admin');
+  function slgErr(e) {
+    const B = (e && e.body) || {}, er = B.error || {}, cs = [e && e.code, e && e.reason, B.code, B.reason, er.code, er.reason].filter((c) => typeof c === 'string' && /^[a-z0-9_]{1,48}$/.test(c));
+    for (const c of cs) if (Object.prototype.hasOwnProperty.call(SLG_E, c)) return SLG_E[c];
+    return SLG_E.read;
+  }
+  // 只收 aibd 說的五欄;行只收字串、最多 500 行
+  function slgTake(r) {
+    if (!r || typeof r !== 'object' || r.done !== true || !Array.isArray(r.lines)) return null;
+    return { lines: r.lines.filter((l) => typeof l === 'string').slice(-500).map((l) => l.slice(0, 2000)), cut: r.cut === true };
+  }
+  async function slgRead(id, sc) {
+    const K = slgS(id, sc); if (K.busy) return;
+    const body = { site: sc, source: SLG_SRC.includes(K.src) ? K.src : 'php', lines: SLG_LINES.includes(Number(K.lines)) ? Number(K.lines) : 200, minutes: SLG_MIN.includes(Number(K.min)) ? Number(K.min) : 60 };
+    K.busy = true; K.err = ''; render();
+    try { const r = await act('site_logs_read', body); if (r && r.done === false) throw Object.assign(new Error('not_done'), { body: r }); K.got = slgTake(r); if (!K.got) K.err = SLG_E.read; }
+    catch (e) { K.got = null; K.err = slgErr(e); }
+    K.busy = false; render();
+  }
+  function slgHtml(h, s) {
+    const sc = ezSiteCode(s), K = slgS(h.id, sc), at = `data-slgid="${esc(h.id)}" data-slgsc="${esc(sc)}"`;
+    const sel = (k, L, f) => `<select class="slgsel" data-slg="${k}" ${at}>${L.map((v) => `<option value="${v}"${String(K[k]) === String(v) ? ' selected' : ''}>${esc(f(v))}</option>`).join('')}</select>`;
+    const pick = `<div class="slgpick"><label>${esc(slgW('src'))} ${sel('src', SLG_SRC, (v) => slgW(v))}</label><label>${esc(slgW('since'))} ${sel('min', SLG_MIN, (v) => slgW('min' + v))}</label><label>${esc(slgW('lines'))} ${sel('lines', SLG_LINES, (v) => slgW('linesN', v))}</label><button type="button" class="k g" data-slg="read" ${at}${K.busy ? ' disabled' : ''}>${esc(K.busy ? slgW('busy') : slgW('read'))}</button></div>`;
+    const G = K.got, err = K.err ? `<div class="trm bad" role="alert">${esc(K.err)}</div>` : '';
+    const out = G ? (G.lines.length ? `${G.cut ? `<div class="apn">${esc(slgW('cut'))}</div>` : ''}<pre class="slgpre">${esc(G.lines.join('\n'))}</pre>` : `<div class="apn">${esc(slgW('none'))}</div>`) : '';
+    return `<div class="slgp" ${at}><b class="slgt">${esc(slgW('title'))}</b>${pick}${err}${out}<div class="apn">${esc(slgW('note'))}</div></div>`;
+  }
+  async function slgClick(x) {
+    const b = x.closest('[data-slg]'); if (!b || b.tagName === 'SELECT') return false;
+    const id = b.dataset.slgid, sc = b.dataset.slgsc; if (!id || !sc) return true;
+    const K = slgS(id, sc);
+    if (b.dataset.slg === 'panel') { K.open = !K.open; render(); if (K.open && !K.got && !K.busy && !K.err) slgRead(id, sc); }
+    else if (b.dataset.slg === 'read') await slgRead(id, sc);
+    return true;
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('change', (e) => { const t = e.target; if (!(t && t.matches && t.matches('select[data-slg]'))) return; const K = slgS(t.dataset.slgid, t.dataset.slgsc); K[t.dataset.slg] = t.dataset.slg === 'src' ? t.value : Number(t.value); });
   function ezSiteHtml(h, R, s, dead) {
     // ebab8 12:48:主機回的這一列讀不出來(網域太長或格式不對):不展開、沒有任何按鈕,只顯示站碼與找維運一句
     if (s.unreadable) return `<li class="ezbad"><div class="ezli"><span class="ezd warn"></span><span class="ezln">${esc(ezW('siteUnread', s.site_code ? '(' + s.site_code + ')' : ''))}</span></div></li>`;
@@ -11977,8 +12026,9 @@
     // ebab8 05:36 A:已停止 / 已封存的站不能開管理網站席(aibd 也拒 site_stopped);鈕形狀位置不動、不可按,寫站已停止(沒有還原功能,不寫先還原)
     const ai = s.health === 'stopped' ? `<button type="button" class="k ezsoon" disabled title="${esc(ezW('siteAiOff'))}">${esc(ezW('aiEdit'))}<small>${esc(ezW('siteAiOffS'))}</small></button>`
       : !dead && typeof ssCode === 'function' && ssCode(s.site_code) ? `<button type="button" class="k" data-ssopen="${esc(s.site_code)}">${esc(ezW('aiEdit'))}</button>` : soon('aiEdit');
-    const acts = `<div class="ezacts">${soon('login')}${ai}${soon('cache')}${ezCanArchive(h, s) ? `<button type="button" class="k danger" data-ez="arch" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteArch'))}</button>` : ''}${s.health === 'stopped' ? (ezCanRemove(h, s) ? `<button type="button" class="k danger" data-ez="rm" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteRm'))}</button>` : soon('siteDelSoon')) : ''}</div>`; // 永久刪除(Andy 02:09 / 02:10 / 04:46):只在已停止的站列;主機給 can_remove 才可按,否則即將開放
-    return `<li class="on">${row}${meters}${ezMaskHtml(s)}<div class="ezsp">${acts}<div class="ezhelp">${esc(ezW(s.health === 'stopped' ? 'siteAiOff' : 'aiEditH'))}</div></div></li>`;
+    const slgOn = !dead && slgCan(h, s), slgK = slgOn ? slgS(h.id, ezSiteCode(s)) : null;
+    const acts = `<div class="ezacts">${soon('login')}${ai}${slgOn ? `<button type="button" class="k${slgK.open ? ' on' : ''}" data-slg="panel" data-slgid="${esc(h.id)}" data-slgsc="${esc(ezSiteCode(s))}" aria-expanded="${!!slgK.open}">${esc(slgW('btn'))}</button>` : ''}${soon('cache')}${ezCanArchive(h, s) ? `<button type="button" class="k danger" data-ez="arch" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteArch'))}</button>` : ''}${s.health === 'stopped' ? (ezCanRemove(h, s) ? `<button type="button" class="k danger" data-ez="rm" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteRm'))}</button>` : soon('siteDelSoon')) : ''}</div>`; // 永久刪除(Andy 02:09 / 02:10 / 04:46):只在已停止的站列;主機給 can_remove 才可按,否則即將開放
+    return `<li class="on">${row}${meters}${ezMaskHtml(s)}<div class="ezsp">${acts}${slgOn && slgK.open ? slgHtml(h, s) : ''}<div class="ezhelp">${esc(ezW(s.health === 'stopped' ? 'siteAiOff' : 'aiEditH'))}</div></div></li>`;
   }
 
   const ezSiteCode = (s) => (s && typeof s.site_code === 'string' && s.site_code && s.site_code.length <= 64 ? s.site_code : '');
@@ -13536,6 +13586,7 @@
     if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; } // ebab8 22:39:換版補登卡
     if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return; // ebab8 22:39:已開席的帳號順序
     if (x.closest('[data-ptnew],[data-ptfine],[data-ptedit],[data-ptdel],[data-ptdelno],[data-ptdelok],[data-ptbase],[data-ptit],[data-ptno],[data-ptok],[data-ptpick],[data-ptsa],[data-ptap],[data-ptrv]') && await ptClick(x)) return; // S3 權限模板
+    if (x.closest('[data-slg]') && await slgClick(x)) return; // 站卡看錯誤
     if (x.closest('[data-ez]') && await ezClick(x)) return; // Ez2 主機:貼測試碼
     if (typeof updClick === 'function' && updClick(x)) return; // 新版提示 / 升級視窗
     // c44:這一輪模型沒有回應 ⇒ 把你最後一句 @ 它的話再送一次(同一串、只送它)

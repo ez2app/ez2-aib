@@ -2668,3 +2668,9 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .slpop[hidden]{display:none}
 .slpop .slwhy{padding:6px 10px;color:var(--dim);font-size:12px}
 .slpop .slft{position:sticky;bottom:0;padding:4px 10px 2px;margin-top:4px;border-top:1px solid var(--line2);background:var(--panel);color:var(--dim);font-size:11px}
+
+/* 站卡「看錯誤」 */
+.slgp{margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;gap:6px}
+.slgpick{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.slgpick label{font-size:12px;color:var(--dim)}
+.slgpre{max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:11px;margin:0;padding:6px;background:var(--bg2,rgba(0,0,0,.04));border-radius:6px}

@@ -143,6 +143,8 @@ for (const t of acts) {
   if (t === 'fav_pin_order' && !rust.includes('"' + t + '"')) { ok(ws.includes("const cmdSaves = () => ctHas('fav_pin_order');") && ws.includes("if (cmdSaves() && P.every((x) => x.id)) act('fav_pin_order',"), 'reason: branch_only_act_not_gated ' + t); continue; }
   // r10 併一行的快捷鍵(DECISION-onerow ⑦,aibd 同一輪做 hotkeys_get / hotkeys_set):頁面只在 version.acts 有它們才讀、才存,沒有就只記本頁並說重整會回預設。合進來後拿掉這行
   if (/^hotkeys_(get|set)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!ctHas('hotkeys_get')) return;") && ws.includes("if (!ctHas('hotkeys_set')) { say('這版 AIB 還不會保存快捷鍵"), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // 站卡「看錯誤」:aibd 的 site_logs_read 在另一顆 PR(#1006)還沒進這條線;頁面看 version.acts 才畫鈕、才送。合進來後拿掉這行
+  if (t === 'site_logs_read' && !rust.includes('"' + t + '"')) { ok(ws.includes("const slgCan = (h, s) => hasAct('site_logs_read') === true &&"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -6950,6 +6952,34 @@ lateChecks.push((async () => {
   })());
   ok(ws.includes("    const nao = x.closest('[data-naon]'); if (nao) { const N = S.na || {}; naSet(nao.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0); return; }") && ws.includes("    if (x.closest('[data-naset]')) { const i = document.querySelector('[data-nanum]'), v = i ? Number(i.value) : NaN; naSet(Number.isInteger(v) && v >= 1 ? v : -1); return; }"), 'reason: na_click_wired');
   ok(ws.includes("const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true;") && ws.includes("${hasAct(OM_ST) === true ? omHtml() : ''}${naHtml()}${aqHtml()}"), 'reason: na_in_settings');
+}
+// 站卡「看錯誤」(site_logs_read):只給擁有者 / 管理員、只送工具的四欄、紀錄的字一律當字面(訪客寫得進去)、錯誤字白話
+{
+  const a = ws.indexOf('  // ---- 站卡「看錯誤」'), b = ws.indexOf('  function ezSiteHtml(', a);
+  ok(a > 0 && b > a, 'reason: slg_block_found');
+  const mkL = (acts) => { const calls = [], E = { run: {} }; let fail = null, reply = null;
+    const box = vm.createContext({ Object, Number, String, Array, JSON, Error, Promise, ezS: () => E, ezSiteCode: (s) => (s && typeof s.site_code === 'string' ? s.site_code : ''), hasAct: (t) => acts.includes(t), render: () => {},
+      esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), act: async (t, body) => { calls.push([t, body]); if (fail) throw fail; return reply; } });
+    vm.runInContext(ws.slice(a, b) + '\nthis.X = { slgCan, slgRead, slgHtml, slgS, slgTake, SLG_E };', box);
+    return { X: box.X, calls, set fail(v) { fail = v; }, set reply(v) { reply = v; } }; };
+  const site = { site_code: 's1' }, H = (role) => ({ id: 'h1', role });
+  { const { X } = mkL(['site_logs_read']); ok(X.slgCan(H('owner'), site) && X.slgCan(H('admin'), site) && !X.slgCan(H('analyst'), site) && !X.slgCan(H('owner'), {}) && !mkL([]).X.slgCan(H('owner'), site), 'reason: slg_gate'); }
+  lateChecks.push((async () => {
+    const T = mkL(['site_logs_read']), K = T.X.slgS('h1', 's1');
+    K.src = 'nginx'; K.lines = 999; K.min = 1440; T.reply = { done: true, site: 's1', lines: ['a', '<img src=x onerror=alert(1)>', 7], cut: true };
+    await T.X.slgRead('h1', 's1');
+    ok(JSON.stringify(T.calls[0]) === JSON.stringify(['site_logs_read', { site: 's1', source: 'nginx', lines: 200, minutes: 1440 }]), 'reason: slg_body ' + JSON.stringify(T.calls[0]));
+    const h = T.X.slgHtml(H('owner'), site);
+    ok(h.includes('&lt;img src=x onerror=alert(1)&gt;') && !h.includes('<img'), 'reason: slg_line_as_html');
+    ok(K.got.lines.length === 2 && h.includes('只顯示最新的一段') && h.includes('記錄裡的字可能來自網站訪客'), 'reason: slg_cut_or_note ' + JSON.stringify(K.got));
+    T.fail = { code: 'not_admin' }; await T.X.slgRead('h1', 's1'); T.fail = null;
+    ok(K.got === null && K.err === T.X.SLG_E.not_admin && T.X.slgHtml(H('owner'), site).includes('role="alert"'), 'reason: slg_error_word ' + K.err);
+    T.reply = { done: false, code: 'site_unknown' }; await T.X.slgRead('h1', 's1');
+    ok(K.err === T.X.SLG_E.site_unknown, 'reason: slg_not_done_word ' + K.err);
+    T.reply = { done: true, lines: [], cut: false }; await T.X.slgRead('h1', 's1');
+    ok(T.X.slgHtml(H('owner'), site).includes('這段時間沒有記錄'), 'reason: slg_empty_word');
+  })());
+  ok(ws.includes("${slgOn && slgK.open ? slgHtml(h, s) : ''}") && ws.includes("    if (x.closest('[data-slg]') && await slgClick(x)) return;") && ws.includes('const slgOn = !dead && slgCan(h, s)'), 'reason: slg_panel_not_wired');
 }
 // 結束 AIB(ebab8 12-03 16:20;aibd act aib_quit 回 202 {quitting:true}):沒有 aib_quit 不出、先說明再送、送出才畫「已結束」、錯了照實寫
 const aqChecks = (async () => {
