@@ -1599,11 +1599,18 @@
   }
   const TAB_POP_MIN = 240;
   if (typeof window !== 'undefined' && window.addEventListener) { window.addEventListener('scroll', () => { if (S.tabPop) tabPopPlace(); }, { passive: true }); window.addEventListener('resize', () => { if (S.tabPop) tabPopPlace(); }, { passive: true }); } // 捲動 / 視窗變了重放
-  // r10:浮在按鈕上的兩條(常用指令的滑過列、截圖的滑過列)不准出視窗 —— 出界就左右推回、各留 8px(整頁不出橫捲)
+  // r10:浮在按鈕上的兩條(常用指令的滑過列、截圖的滑過列)不准出所在的面板(中間那一框 .box;沒有就視窗)—— 寬不超過面板、出界就推回、各留 8px;
+  // 放不下時往左長,右緣對齊面板右緣 − 8px(12-09 看 1280 截圖:從「指令」往右長,蓋到右邊事件欄)。整頁也就不出橫捲
   function floatClamp() {
     if (typeof document === 'undefined' || !document.querySelectorAll) return;
     const w = document.documentElement.clientWidth;
-    for (const p of document.querySelectorAll('.cmdh, .shotpop')) { p.style.translate = ''; const q = p.getBoundingClientRect(), dx = q.right > w - 8 ? Math.max(8 - q.left, w - 8 - q.right) : q.left < 8 ? 8 - q.left : 0; p.style.translate = dx ? Math.round(dx) + 'px 0' : ''; }
+    for (const p of document.querySelectorAll('.cmdh, .shotpop')) {
+      p.style.translate = ''; p.style.maxWidth = '';
+      const box = p.closest && p.closest('.box'), b = box ? box.getBoundingClientRect() : null, lo = Math.max(8, b ? b.left + 8 : 8), hi = Math.min(w - 8, b ? b.right - 8 : w - 8);
+      if (hi - lo >= 120) p.style.maxWidth = Math.floor(hi - lo) + 'px';
+      const q = p.getBoundingClientRect(), dx = q.right > hi ? Math.max(lo - q.left, hi - q.right) : q.left < lo ? lo - q.left : 0;
+      p.style.translate = dx ? Math.round(dx) + 'px 0' : '';
+    }
   }
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', () => { if (S.cmdHov || S.shotHov) floatClamp(); }, { passive: true });
   function tabFlPaint() { if (typeof document === 'undefined' || !document.querySelectorAll) return; for (const b of document.querySelectorAll('[data-fld]')) b.style.animationDelay = -(Date.now() - Number(b.dataset.fld)) + 'ms'; }

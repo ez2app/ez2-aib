@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# OR1–OR25 (12-09, r10; DECISION-onerow): one row 「📸 截圖 | 待決 | 訊息 | 指令」. Hovering 📸 shows ⚠ settings (only once
+# OR1–OR26 (12-09, r10; DECISION-onerow): one row 「📸 截圖 | 待決 | 訊息 | 指令」. Hovering 📸 shows ⚠ settings (only once
 # aibd said the permission is off) / 🎥 錄影 (grey, coming soon) / 🎨 取色 / 📎 附件, each with its shortcut (⌃⇧S / ⌃⇧V / ⌃⇧C by default):
 # click the label, press the new keys; a clash or a key with no ⌃ ⌥ ⌘ is refused; kept by aibd (hotkeys_get / hotkeys_set) or, without
 # them, only on this page. ⌃⇧V in a text box is left to the browser (paste as plain text). Favourites moved into the 「指令」 list.
@@ -51,7 +51,7 @@ k apps/web/dist/ws.js "const FV = (CT.favs || []).map((f, i) => ({ f, i })).filt
 # OR20 「+ 把剛剛送出的這則加到收藏」 offered for a line already kept (red on cmd_fav_add_last_dup)
 k apps/web/dist/ws.js "!(CT.favs || []).some((f) => f.text === CT.hist[0].text)" "true"
 # OR21 the hover strips run off the window, the page scrolls sideways (red on float_clamp)
-k apps/web/dist/ws.js "dx = q.right > w - 8 ? Math.max(8 - q.left, w - 8 - q.right) : q.left < 8 ? 8 - q.left : 0;" "dx = 0;"
+k apps/web/dist/ws.js "dx = q.right > hi ? Math.max(lo - q.left, hi - q.right) : q.left < lo ? lo - q.left : 0;" "dx = 0;"
 # OR22 the 常用指令 strip back to 560px, only 4 short names show (red on float_strip_css)
 k apps/web/dist/ws.css "max-width:min(820px,calc(100vw - 24px));overflow-x:auto;" "max-width:min(560px,calc(100vw - 32px));overflow-x:auto;"
 # OR23 「↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可」 lost with the second row (red on send_hint_lost_history_line)
@@ -60,3 +60,5 @@ k apps/web/dist/ws.js "  const sendHint = (w) => sendKey(w).replace(" "  const s
 k apps/web/dist/ws.css "@media (max-width:520px){.rowb:has(> .shotw){flex-wrap:nowrap;gap:5px}" "@media (max-width:1px){.rowb:has(> .shotw){flex-wrap:nowrap;gap:5px}"
 # OR25 the 指令 list never reads the sent history, 「+ 把剛剛送出的這則加到收藏」 never shows after a reload (red on cmd_hist_not_loaded)
 k apps/web/dist/ws.js "    if (on && CT.hist == null && typeof ctHistLoad === 'function') ctHistLoad()" "    if (false && CT.hist == null && typeof ctHistLoad === 'function') ctHistLoad()"
+# OR26 the strips are kept inside the window but not inside the middle panel, the 1280 strip covers the 事件 column (red on float_clamp)
+k apps/web/dist/ws.js "const box = p.closest && p.closest('.box')," "const box = null,"

@@ -8349,10 +8349,12 @@ const shortcutChecks = (async () => {
   ok(ws.includes("    if (on && CT.hist == null && typeof ctHistLoad === 'function') ctHistLoad().then(() => render()).catch(() => {});"), 'reason: cmd_hist_not_loaded');
   ok(css.includes('.cmdh{position:absolute;bottom:calc(100% + 8px);left:0;z-index:31;display:flex;align-items:center;gap:6px;padding:6px 8px;max-width:min(820px,calc(100vw - 24px));') && css.includes('.shotpop{position:absolute;bottom:calc(100% + 8px);left:0;z-index:31;') && css.includes('.shotpop::after{content:"";position:absolute;left:0;right:0;top:100%;height:10px}'), 'reason: float_strip_css');
   { const f0 = ws.indexOf('  function floatClamp() {'), f1 = ws.indexOf('\n  }\n', f0) + 4;
-    const mkP = (l, r) => ({ style: { translate: '' }, getBoundingClientRect: () => ({ left: l, right: r }) });
-    const P = [mkP(300, 1100), mkP(-20, 200), mkP(10, 400)], cx = vm.createContext({ Math, document: { documentElement: { clientWidth: 1000 }, querySelectorAll: () => P } });
+    const mkP = (l, r, box) => ({ style: { translate: '', maxWidth: '' }, getBoundingClientRect: () => ({ left: l, right: r }), closest: (q) => (q === '.box' && box ? { getBoundingClientRect: () => box } : null) });
+    // 沒有面板 ⇒ 視窗(1000):右出界推左、左出界推右、在內不動;中間那一框 354–932(1280 實量)⇒ 640–1003 的那條推回 −79px,右緣 = 924 = 932 − 8,寬上限 562
+    const P = [mkP(300, 1100), mkP(-20, 200), mkP(10, 400), mkP(640, 1003, { left: 354, right: 932 })], cx = vm.createContext({ Math, document: { documentElement: { clientWidth: 1280 }, querySelectorAll: () => P } });
     vm.runInContext(ws.slice(f0, f1) + 'this.f = floatClamp;', cx); cx.f();
-    ok(P[0].style.translate === '-108px 0' && P[1].style.translate === '28px 0' && P[2].style.translate === '', 'reason: float_clamp ' + P.map((p) => p.style.translate).join('|')); }
+    ok(P[0].style.translate === '' && P[1].style.translate === '28px 0' && P[2].style.translate === '' && P[3].style.translate === '-79px 0' && P[3].style.maxWidth === '562px', 'reason: float_clamp ' + P.map((p) => p.style.translate + '/' + p.style.maxWidth).join('|'));
+    cx.document.documentElement.clientWidth = 1000; cx.f(); ok(P[0].style.translate === '-108px 0', 'reason: float_clamp_viewport ' + P[0].style.translate); }
 }
 // r10(DECISION-onerow ③):收藏收進「指令」—— 清單兩段:常用(內建 + 掛上的)、☆ 收藏(還沒掛上的,點了放進輸入框 / 掛到常用);「+ 把剛剛送出的這則加到收藏」
 {
