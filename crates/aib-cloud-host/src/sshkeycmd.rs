@@ -644,6 +644,331 @@ fn log_line(
     )
 }
 
+// --------------------------------------------------------------- the command line
+
+/// The longest key file `--key-file` reads: a `.pub` file is one line.
+pub const KEY_FILE_READ_MAX: usize = 8 * 1024;
+
+/// What `site ssh-key add | remove` was asked (P2a-0 r1 §4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    /// `add <code> --member <id> --key-file <path|-> (--days <n> | --until <YYYYMMDDhhmmZ>)
+    /// --ticket <R-…|sheet> --expect-fp <SHA256:…>`
+    Add {
+        code: String,
+        member: String,
+        key_file: String,
+        days: Option<u16>,
+        until: Option<String>,
+        ticket: String,
+        expect_fp: String,
+    },
+    /// `remove <code> <SHA256:…> --by <id>`
+    Remove {
+        code: String,
+        fp: String,
+        by: String,
+    },
+}
+
+/// Reads the words after `site ssh-key`. A word the command does not take, a flag given
+/// twice or without its value, is refused `bad_args`; a missing `--ticket` / `--expect-fp`
+/// is `ticket_missing` / `expect_fp_missing` (r1 §4: neither has a default).
+pub fn parse_args(args: &[String]) -> Result<Asked, &'static str> {
+    let (verb, rest) = args.split_first().ok_or("bad_args")?;
+    let (code, rest) = rest.split_first().ok_or("bad_args")?;
+    if !aib_cloud::site::valid_code(code) {
+        return Err("bad_site");
+    }
+    let mut flags: Vec<(&str, &str)> = Vec::new();
+    let mut words: Vec<&str> = Vec::new();
+    let mut it = rest.iter();
+    while let Some(a) = it.next() {
+        if let Some(name) = a.strip_prefix("--") {
+            let v = it.next().ok_or("bad_args")?;
+            if flags.iter().any(|(n, _)| *n == name) {
+                return Err("bad_args");
+            }
+            flags.push((name, v.as_str()));
+        } else {
+            words.push(a.as_str());
+        }
+    }
+    let take = |name: &str| flags.iter().find(|(n, _)| *n == name).map(|(_, v)| *v);
+    let only = |names: &[&str]| flags.iter().all(|(n, _)| names.contains(n));
+    match verb.as_str() {
+        "add" => {
+            if !words.is_empty() {
+                return Err("bad_args");
+            }
+            let all = ["member", "key-file", "days", "until", "ticket", "expect-fp"];
+            if !only(&all) {
+                return Err("bad_args");
+            }
+            let days = match take("days") {
+                None => None,
+                Some(d) => Some(d.parse::<u16>().map_err(|_| "days_range")?),
+            };
+            Ok(Asked::Add {
+                code: code.clone(),
+                member: take("member").ok_or("bad_args")?.to_owned(),
+                key_file: take("key-file").ok_or("bad_args")?.to_owned(),
+                days,
+                until: take("until").map(str::to_owned),
+                ticket: take("ticket").ok_or("ticket_missing")?.to_owned(),
+                expect_fp: take("expect-fp").ok_or("expect_fp_missing")?.to_owned(),
+            })
+        }
+        "remove" => {
+            let [fp] = words.as_slice() else {
+                return Err("bad_args");
+            };
+            if !only(&["by"]) {
+                return Err("bad_args");
+            }
+            Ok(Asked::Remove {
+                code: code.clone(),
+                fp: (*fp).to_owned(),
+                by: take("by").ok_or("bad_args")?.to_owned(),
+            })
+        }
+        _ => Err("bad_args"),
+    }
+}
+
+/// The key in a `.pub` file's text: one line, `<kind> <base64>` and an optional comment,
+/// encoded again by [`aib_cloud::sshkey::valid_ssh_key`]. A private key is refused without
+/// a word of it shown (`private_key_refused`).
+pub fn key_of_file(text: &str) -> Result<aib_cloud::sshkey::SshKey, &'static str> {
+    let private = ["PRIVATE KEY", "PuTTY-User-Key-File", "b3BlbnNzaC1rZXktdjE"];
+    if private.iter().any(|p| text.contains(p)) {
+        return Err("private_key_refused");
+    }
+    let body = text.strip_suffix('\n').unwrap_or(text);
+    let body = body.strip_suffix('\r').unwrap_or(body);
+    if body.contains(['\n', '\r']) {
+        return Err(aib_cloud::sshkey::KeyBad::TooLong.as_str());
+    }
+    let mut w = body.split(' ');
+    let line = match (w.next(), w.next()) {
+        (Some(kind), Some(b64)) => format!("{kind} {b64}"),
+        _ => body.to_owned(),
+    };
+    aib_cloud::sshkey::valid_ssh_key(&line).map_err(|b| b.as_str())
+}
+
+/// What the command reads besides the host: the clock, our own tenants, the key file and a
+/// request file. The real ones read the host's files; tests give their own.
+pub struct Env<'a> {
+    /// Now, `YYYY-MM-DDThh:mm:ssZ`.
+    pub now: &'a str,
+    /// `INTERNAL_TENANTS`.
+    pub internal: &'a [&'a str],
+    /// `--key-file`'s text (`-` = stdin), at most [`KEY_FILE_READ_MAX`].
+    pub read_key: &'a dyn Fn(&str) -> Result<String, &'static str>,
+    /// The request `R-…` of a tenant, as JSON; `None` when there is none.
+    pub request: &'a dyn Fn(&str, &str) -> Option<serde_json::Value>,
+}
+
+/// Runs what was asked; the exit code and what goes out: stdout's JSON when it is done,
+/// stderr's word otherwise (r1 §5, r5b).
+pub fn run(host: &mut dyn SshHost, held: &Held, asked: &Asked, env: &Env) -> (u8, String) {
+    let out = match asked {
+        Asked::Add {
+            code,
+            member,
+            key_file,
+            days,
+            until,
+            ticket,
+            expect_fp,
+        } => run_add(
+            host, held, env, code, member, key_file, *days, until, ticket, expect_fp,
+        ),
+        Asked::Remove { code, fp, by } => remove(host, held, code, fp, by, env.now).map(|d| {
+            serde_json::json!({"done": true, "legacy_lines": d.legacy_lines, "ct_skipped": d.ct_skipped})
+        }),
+    };
+    match out {
+        Ok(v) => (0, v.to_string()),
+        Err(e) => (u8::try_from(e.exit_code()).unwrap_or(7), e.word()),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_add(
+    host: &mut dyn SshHost,
+    held: &Held,
+    env: &Env,
+    code: &str,
+    member: &str,
+    key_file: &str,
+    days: Option<u16>,
+    until: &Option<String>,
+    ticket: &str,
+    expect_fp: &str,
+) -> Result<serde_json::Value, CmdBad> {
+    let ticket = aib_cloud::sshkeyplan::Ticket::parse(ticket).map_err(|b| refused(b.as_str()))?;
+    let text = (env.read_key)(key_file).map_err(|w| CmdBad::Unread(w.to_owned()))?;
+    let key = key_of_file(&text).map_err(refused)?;
+    let fingerprint = crate::gate::fingerprint(&key.blob);
+    let request = match ticket {
+        aib_cloud::sshkeyplan::Ticket::Request(id) => {
+            let site = site_of(host, code)?;
+            (env.request)(&site.tenant, id)
+        }
+        aib_cloud::sshkeyplan::Ticket::Sign(_) => None,
+    };
+    let args = AddArgs {
+        ask: aib_cloud::sshkeyplan::AddAsk {
+            code,
+            member,
+            key: &key,
+            fingerprint: &fingerprint,
+            days,
+            until: until.as_deref(),
+            ticket,
+            expect_fp: Some(expect_fp),
+            now: env.now,
+            request: request.as_ref(),
+        },
+        internal: env.internal,
+    };
+    let done = add(host, held, &args)?;
+    Ok(serde_json::json!({
+        "done": true,
+        "kind": kind_word(done.kind),
+        "until": done.end,
+        "fingerprint": fingerprint,
+    }))
+}
+
+/// Our own tenants: a signed sheet's ticket is only for them (r1 §1).
+pub const INTERNAL_TENANTS: &str = "/etc/ez2-cloud/ssh-key-internal-tenants";
+/// The requests P4-a writes: `<dir>/<tenant>/R-<id>.json` (r1 §1).
+pub const REQUESTS_DIR: &str = "/var/lib/ez2-cloud/ssh-key-requests";
+/// The largest request file read.
+const REQUEST_READ_MAX: u64 = 64 * 1024;
+
+/// `2026-12-10T08:30:15Z` out of an operation id (`20261210T083015Z-…`): the command's one
+/// clock, the same instant its journal names.
+pub fn time_of_op(op: &str) -> Option<String> {
+    let b = op.as_bytes();
+    let digits =
+        |r: std::ops::Range<usize>| b.get(r).is_some_and(|d| d.iter().all(u8::is_ascii_digit));
+    let shaped =
+        digits(0..8) && b.get(8) == Some(&b'T') && digits(9..15) && b.get(15) == Some(&b'Z');
+    shaped.then(|| {
+        format!(
+            "{}-{}-{}T{}:{}:{}Z",
+            &op[0..4],
+            &op[4..6],
+            &op[6..8],
+            &op[9..11],
+            &op[11..13],
+            &op[13..15]
+        )
+    })
+}
+
+/// The tenant codes of [`INTERNAL_TENANTS`]' text, one a line; anything else is not one.
+pub fn internal_of(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| aib_cloud::site::valid_code(l))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// At most `max` bytes of `r`; more is `too_big`.
+fn read_capped(r: impl std::io::Read, max: u64) -> Result<String, &'static str> {
+    use std::io::Read as _;
+    let mut s = String::new();
+    r.take(max + 1)
+        .read_to_string(&mut s)
+        .map_err(|_| "key_file_unread")?;
+    if s.len() as u64 > max {
+        return Err("key_file_too_big");
+    }
+    Ok(s)
+}
+
+/// `site ssh-key add | remove …` on the host, with `host` the real one (the caller hands in
+/// `RealHost::host()`; P2b-2): the words read, then under the host lock (taken at once; held
+/// by another operation ⇒ `refused:busy`) the command run with this host's clock, our own
+/// tenants, the key file (`-` = stdin) and the request files. Prints stdout's JSON or
+/// stderr's word; gives the exit code.
+pub fn cmd_with(args: &[String], host: &mut dyn SshHost) -> u8 {
+    let asked = match parse_args(args) {
+        Ok(a) => a,
+        Err(w) => {
+            eprintln!("refused:{w}");
+            return 2;
+        }
+    };
+    let paths = match crate::opstore::LockPaths::host() {
+        Ok(p) => p,
+        Err(_) => {
+            eprintln!("unread:host_lock");
+            return 3;
+        }
+    };
+    let op = match crate::opstore::random4() {
+        Ok(r) => crate::opstore::op_id(crate::probe::unix_now(), r),
+        Err(_) => {
+            eprintln!("unread:random");
+            return 3;
+        }
+    };
+    let Some(now) = time_of_op(&op) else {
+        eprintln!("unread:clock");
+        return 3;
+    };
+    let internal = std::fs::read_to_string(INTERNAL_TENANTS)
+        .map(|t| internal_of(&t))
+        .unwrap_or_default();
+    let internal: Vec<&str> = internal.iter().map(String::as_str).collect();
+    let read_key = |p: &str| -> Result<String, &'static str> {
+        if p == "-" {
+            read_capped(std::io::stdin().lock(), KEY_FILE_READ_MAX as u64)
+        } else {
+            let f = std::fs::File::open(p).map_err(|_| "key_file_unread")?;
+            read_capped(f, KEY_FILE_READ_MAX as u64)
+        }
+    };
+    let request = |tenant: &str, id: &str| -> Option<serde_json::Value> {
+        if !aib_cloud::site::valid_code(tenant) || aib_cloud::sshkeyplan::Ticket::parse(id).is_err()
+        {
+            return None;
+        }
+        let path = std::path::Path::new(REQUESTS_DIR)
+            .join(tenant)
+            .join(format!("{id}.json"));
+        let f = std::fs::File::open(path).ok()?;
+        let text = read_capped(f, REQUEST_READ_MAX).ok()?;
+        serde_json::from_str(&text).ok()
+    };
+    let env = Env {
+        now: &now,
+        internal: &internal,
+        read_key: &read_key,
+        request: &request,
+    };
+    let out = crate::opstore::with_held(&paths, &op, std::process::id(), |held| {
+        Ok(run(host, held, &asked, &env))
+    });
+    let (rc, text) = match out {
+        Ok(r) => r,
+        Err(_) => (2, "refused:busy".to_owned()),
+    };
+    if rc == 0 {
+        println!("{text}");
+    } else {
+        eprintln!("{text}");
+    }
+    rc
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -1455,5 +1780,231 @@ mod tests {
         assert_eq!(CmdBad::RolledBack("x".into()).exit_code(), 4);
         assert_eq!(CmdBad::Stuck("x".into()).exit_code(), 7);
         assert_eq!(CmdBad::Unread("x".into()).word(), "unread:x");
+    }
+
+    // ------------------------------------------------------------- the command line
+
+    fn words(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// The words of add and remove; each refusal before anything is read.
+    #[test]
+    fn the_command_line_takes_only_its_own_words() {
+        let add = [
+            "add",
+            "site1",
+            "--member",
+            "o1",
+            "--key-file",
+            "-",
+            "--until",
+            "202612220000Z",
+            "--ticket",
+            SHEET,
+            "--expect-fp",
+            FP_D,
+        ];
+        assert_eq!(
+            parse_args(&words(&add)),
+            Ok(Asked::Add {
+                code: "site1".into(),
+                member: "o1".into(),
+                key_file: "-".into(),
+                days: None,
+                until: Some("202612220000Z".into()),
+                ticket: SHEET.into(),
+                expect_fp: FP_D.into(),
+            })
+        );
+        let without = |name: &str| {
+            let i = add.iter().position(|w| *w == name).unwrap();
+            let mut v = add.to_vec();
+            v.drain(i..i + 2);
+            parse_args(&words(&v))
+        };
+        assert_eq!(without("--ticket"), Err("ticket_missing"));
+        assert_eq!(without("--expect-fp"), Err("expect_fp_missing"));
+        assert_eq!(without("--member"), Err("bad_args"));
+        let with = |extra: &[&str]| {
+            let mut v = add.to_vec();
+            v.extend_from_slice(extra);
+            parse_args(&words(&v))
+        };
+        assert_eq!(with(&["--by", "o1"]), Err("bad_args"));
+        assert_eq!(with(&["--member", "a1"]), Err("bad_args"));
+        assert_eq!(with(&["stray"]), Err("bad_args"));
+        assert_eq!(with(&["--days"]), Err("bad_args"));
+        assert_eq!(with(&["--days", "x"]), Err("days_range"));
+        let mut bad_site = add.to_vec();
+        bad_site[1] = "Site 1";
+        assert_eq!(parse_args(&words(&bad_site)), Err("bad_site"));
+        assert_eq!(
+            parse_args(&words(&["remove", "site1", FP_A, "--by", "o1"])),
+            Ok(Asked::Remove {
+                code: "site1".into(),
+                fp: FP_A.into(),
+                by: "o1".into(),
+            })
+        );
+        assert_eq!(
+            parse_args(&words(&["remove", "site1", FP_A, FP_B, "--by", "o1"])),
+            Err("bad_args")
+        );
+        assert_eq!(
+            parse_args(&words(&[
+                "remove", "site1", FP_A, "--by", "o1", "--member", "o1"
+            ])),
+            Err("bad_args")
+        );
+        assert_eq!(parse_args(&words(&["list", "site1"])), Err("bad_args"));
+        assert_eq!(parse_args(&words(&[])), Err("bad_args"));
+    }
+
+    /// A `.pub` file: one line, its comment dropped, the key encoded again; a private key is
+    /// refused without a word of it.
+    #[test]
+    fn a_key_file_holds_one_public_key() {
+        let k = key_of_file(&format!("{KEY_D} me@laptop\n")).unwrap();
+        assert_eq!(k.line, KEY_D);
+        assert_eq!(key_of_file(&format!("{KEY_D}\r\n")).unwrap().line, KEY_D);
+        assert!(key_of_file(&format!("{KEY_D}\n{KEY_A}\n")).is_err());
+        for private in [
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAA\n",
+            "PuTTY-User-Key-File-3: ssh-ed25519\n",
+            "b3BlbnNzaC1rZXktdjEAAAAABG5vbmU",
+        ] {
+            assert_eq!(key_of_file(private).err(), Some("private_key_refused"));
+        }
+    }
+
+    fn env_run(f: &mut Fake, name: &str, asked: &Asked, req: Option<Value>) -> (u8, String) {
+        let key = format!("{KEY_D} me@laptop\n");
+        let read_key = move |p: &str| {
+            if p == "-" {
+                Ok(key.clone())
+            } else {
+                Err("key_file_unread")
+            }
+        };
+        let request =
+            move |t: &str, id: &str| req.clone().filter(|_| t == "t1" && id.starts_with("R-"));
+        let env = Env {
+            now: NOW,
+            internal: &["t1"],
+            read_key: &read_key,
+            request: &request,
+        };
+        let d = scratch(name);
+        locked(&d, |h| run(f, h, asked, &env))
+    }
+
+    fn asked_add(ticket: &str, expect_fp: &str) -> Asked {
+        Asked::Add {
+            code: "site1".into(),
+            member: "o1".into(),
+            key_file: "-".into(),
+            days: None,
+            until: Some("202612220000Z".into()),
+            ticket: ticket.into(),
+            expect_fp: expect_fp.into(),
+        }
+    }
+
+    /// add takes the fingerprint on the host from the key it read, never from `--expect-fp`;
+    /// a request ticket is read for the site's tenant; the answer is one line of JSON.
+    #[test]
+    fn the_command_line_adds_with_the_hosts_own_fingerprint() {
+        let fp = crate::gate::fingerprint(&key_d().blob);
+        let mut f = Fake::new(&roster(false), &[], &[], false);
+        let (rc, out) = env_run(&mut f, "cli-add", &asked_add(SHEET, &fp), None);
+        assert_eq!(rc, 0, "{out}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(
+            v,
+            json!({"done": true, "kind": "new", "until": "2026-12-22T00:00:00Z", "fingerprint": fp})
+        );
+        assert!(f.roster.contains(&fp));
+        // the --expect-fp of another key: refused, nothing written
+        let mut g = Fake::new(&roster(false), &[], &[], false);
+        assert_eq!(
+            env_run(&mut g, "cli-add-fp", &asked_add(SHEET, FP_D), None),
+            (2, "refused:expect_fp_mismatch".to_owned())
+        );
+        assert!(!g.calls.iter().any(|c| c == "write_roster"));
+        // a request: read for tenant t1; none there ⇒ ticket_unknown
+        let id = "R-0123456789abcdef";
+        let req = json!({"id": id, "tenant": "t1", "site": "site1", "member": "o1",
+            "public_key": KEY_D, "fingerprint": fp, "confirmed_at": NOW, "used_at": null});
+        let mut r = Fake::new(&roster(false), &[], &[], false);
+        assert_eq!(
+            env_run(&mut r, "cli-add-req", &asked_add(id, &fp), Some(req)).0,
+            0
+        );
+        let mut n = Fake::new(&roster(false), &[], &[], false);
+        assert_eq!(
+            env_run(&mut n, "cli-add-noreq", &asked_add(id, &fp), None),
+            (2, "refused:ticket_unknown".to_owned())
+        );
+        let mut s = Fake::new(&roster(false), &[], &[], false);
+        assert_eq!(
+            env_run(&mut s, "cli-add-shape", &asked_add("R-1", &fp), None),
+            (2, "refused:ticket_shape".to_owned())
+        );
+    }
+
+    /// remove answers its counts as JSON; a stuck remove gives 7 and its word.
+    #[test]
+    fn the_command_line_removes_and_says_how_it_ended() {
+        let rm = Asked::Remove {
+            code: "site1".into(),
+            fp: FP_A.into(),
+            by: "o1".into(),
+        };
+        let mut f = Fake::new(&roster(false), &[jump_line(KEY_A)], &[ct_line(KEY_A)], true);
+        let (rc, out) = env_run(&mut f, "cli-rm", &rm, None);
+        assert_eq!(rc, 0);
+        assert_eq!(
+            serde_json::from_str::<Value>(&out).unwrap(),
+            json!({"done": true, "legacy_lines": 0, "ct_skipped": 0})
+        );
+        let mut g = Fake::new(&roster(false), &[jump_line(KEY_A)], &[ct_line(KEY_A)], true);
+        g.fail = vec!["disconnect"];
+        assert_eq!(
+            env_run(&mut g, "cli-rm-stuck", &rm, None),
+            (7, "stuck:disconnect_failed".to_owned())
+        );
+    }
+
+    /// The command's clock is its operation id's; our own tenants one a line, codes only; a
+    /// key file over its cap is refused, not cut.
+    #[test]
+    fn the_command_reads_its_clock_tenants_and_files_in_their_shape() {
+        assert_eq!(
+            time_of_op("20261210T083015Z-5a5b5c5d").as_deref(),
+            Some("2026-12-10T08:30:15Z")
+        );
+        assert_eq!(time_of_op("2026121T083015Z-5a5b5c5d"), None);
+        assert_eq!(time_of_op("20261210 083015Z-5a5b5c5d"), None);
+        assert_eq!(time_of_op(""), None);
+        assert_eq!(
+            internal_of("t1\n  ez2-own \nBad Tenant\n\n../x\n"),
+            ["t1", "ez2-own"]
+        );
+        assert_eq!(
+            read_capped(
+                "x".repeat(KEY_FILE_READ_MAX).as_bytes(),
+                KEY_FILE_READ_MAX as u64
+            )
+            .map(|s| s.len()),
+            Ok(KEY_FILE_READ_MAX)
+        );
+        assert_eq!(
+            read_capped(
+                "x".repeat(KEY_FILE_READ_MAX + 1).as_bytes(),
+                KEY_FILE_READ_MAX as u64
+            ),
+            Err("key_file_too_big")
+        );
     }
 }
