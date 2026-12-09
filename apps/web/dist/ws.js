@@ -5780,7 +5780,7 @@
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
       ${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
       <div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}
-      ${chatSavedHtml()}${cinbCtx(s)}${needsHtml()}${cmdFromHtml()}${chatTools(true)}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendHint('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
+      ${slPopHtml()}${chatSavedHtml()}${cinbCtx(s)}${needsHtml()}${cmdFromHtml()}${chatTools(true)}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendHint('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
   // 舊式席的信件串:7ebca 會加 GET threads?seat=<碼>;沒有就讀整份清單,挑標題含這個碼的匯入對話
@@ -6206,7 +6206,7 @@
     const atpop = `<div class="atpop" id="atpop" ${S.atOpen ? '' : 'hidden'}>${P.map((s) => `<span data-at="${esc(s.seat_id)}">${logo(s, 'sm')}<span class="atmeta"><em class="atn">${esc(atName(s))}</em>${s.mode === 'dgrs' ? '<em class="dg">不擋工具</em>' : ''}</span></span>`).join('')}${P.length ? `<span class="all" data-at="all"><span class="lg sm allg">@</span><span class="atmeta"><em class="atn">@all · 全部</em>${P.some((s) => s.mode === 'dgrs') ? '<em class="dg">含不擋工具的席</em>' : ''}</span></span>` : '<span class="st">沒有在跑的席</span>'}</div>`;
     return `${headHtml()}
       <div class="tl" id="tl">${rows || `<div class="empty">${soleSeat() ? '還沒有對話。寫一句送出,就交給 @' + esc(seatName(soleSeat())) + ';有兩席以上再用 @ 選。' : '還沒有對話。打 @ 選一席,寫一句送出。'}</div>`}</div>
-      ${atpop}
+      ${atpop}${slPopHtml()}
       ${needsHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="寫給大家;要誰接手就 @ 誰${sendHint('送出')}">${esc(S.drafts.shared || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="shared" ${S.sending || (typeof carryBlocked === 'function' && carryBlocked('shared').length) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${toLine('shared')}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
   }
@@ -6466,6 +6466,82 @@
   // ebab8 11:56(客戶 Windows 截圖):黃字印了內部介面名 ⇒ 白話、灰字、四語;截圖那件不寫在這裡(按了會說怎麼用系統截圖貼上)
   const CT_MISS = { 'zh-TW': '這一版 AIB 還不會保存送出紀錄和收藏,重新整理這一頁就會清空。', en: "This version of AIB doesn't save sent messages or favourites yet; reloading this page clears them.", ja: 'この版の AIB は送信履歴とお気に入りをまだ保存しません。このページを再読み込みすると消えます。', ko: '이번 버전의 AIB는 보낸 기록과 즐겨찾기를 아직 저장하지 않습니다. 이 페이지를 새로 고치면 지워집니다.' };
   const ctMissWord = () => CT_MISS[typeof askLang === 'function' ? askLang() : 'zh-TW'] || CT_MISS['zh-TW'];
+  // ---- r10 打「/」叫出 skill 清單(12-09 pv20,照 #atpop 的 @ 清單)----
+  // 輸入框開頭或空白後打 /,往上面浮出 skill 清單;接著打字 = 篩選(名字、說明都比對);↑↓ 選、Enter / Tab 放進「/<名字> 」、Esc 關。只插字,不送出。
+  // 席位視窗:只列這一席的 AI 用得到的(enabled_for 含它的 provider;Claude 另認 kind=linked);共同對話:有 @ 席就照那幾席,沒 @ 列全部。
+  // 名字 / 說明是本帳號誰都能寫的字 ⇒ 一律 esc 當純文字。沒有 skill_list / no_folder / 讀不到:清單只寫一行原因,輸入照常。
+  const SL = { list: null, state: '', err: '', at: 0, busy: false, open: false, q: '', sel: 0, ctx: '', mode: '' };
+  const SL_TTL = 60000, SL_MAX = 50, SL_RE = /(^|\s)\/([^\s/]*)$/;
+  const slWhere = () => (S.mode === 'shared' ? 'shared' : typeof seatById === 'function' && seatById(S.mode) ? 'seat' : '');
+  function slLoad() {
+    if (hasAct('skill_list') !== true) { SL.state = 'no_act'; return Promise.resolve(); }
+    if (SL.busy || (SL.at && Date.now() - SL.at < SL_TTL)) return Promise.resolve(); // 一分鐘內不重讀(讀不到也一樣,不連打)
+    SL.busy = true;
+    return act('skill_list', {}).then((r) => { SL.state = String((r && r.state) || ''); SL.list = Array.isArray(r && r.skills) ? r.skills.filter((x) => x && typeof x.name === 'string') : []; SL.err = ''; }, (e) => { SL.err = errText(e); })
+      .then(() => { SL.busy = false; SL.at = Date.now(); });
+  }
+  // 要看哪幾家 AI:席位視窗 = 這一席;共同對話 = @ 到的那幾席,沒 @ 誰 = null(全部)
+  function slProvs(text) {
+    if (slWhere() === 'seat') { const s = seatById(S.mode); return [String((s && s.provider) || '').toLowerCase()]; }
+    const T = typeof targets === 'function' ? targets(text) : [];
+    return T.length ? [...new Set(T.map((s) => String(s.provider || '').toLowerCase()))] : null;
+  }
+  const slOn = (x, P) => { const en = (Array.isArray(x.enabled_for) ? x.enabled_for : []).map((p) => String(p).toLowerCase()), on = (p) => en.includes(p) || (p === 'claude' && x.kind === 'linked'); return P ? P.some(on) : en.length > 0 || x.kind === 'linked'; };
+  function slItems() {
+    const P = slProvs(SL.ctx), q = SL.q.toLowerCase(), hit = (x) => !q || x.name.toLowerCase().includes(q) || String(x.description || '').toLowerCase().includes(q);
+    const pre = (x) => (q && x.name.toLowerCase().startsWith(q) ? 0 : 1);
+    return (SL.list || []).filter((x) => slOn(x, P) && hit(x)).sort((a, b) => pre(a) - pre(b) || a.name.localeCompare(b.name)).slice(0, SL_MAX);
+  }
+  function slWhy() {
+    if (SL.state === 'no_act') return '這一版 AIB 還沒有 skill 清單(要新版 AIB)';
+    if (SL.err) return '讀不到 skill 清單:' + SL.err;
+    if (SL.list == null) return '讀 skill 清單中…';
+    if (SL.state === 'no_folder') return '這台還沒有 skill 資料夾(到「Skill 管理」新增第一個)';
+    const P = slProvs(SL.ctx);
+    if (P && !P.includes('claude')) return '這一席的 AI 沒有 AIB 管的 skill(現在只有 Claude 的席用得到)';
+    return '還沒有啟用的 skill(到「Skill 管理」打開)';
+  }
+  const SL_NONE = '<div class="slpop" id="slpop" hidden></div>'; // 關著也留一個空位:清單長在工具列上面,縮圖列照舊緊貼輸入框
+  function slPopHtml() {
+    if (!SL.open || SL.mode !== S.mode || !slWhere()) return SL_NONE;
+    const L = slItems();
+    if (!L.length) return SL.q && SL.list && !SL.err ? SL_NONE : `<div class="slpop" id="slpop" role="listbox" aria-label="skill 清單"><div class="slwhy">${esc(slWhy())}</div></div>`; // 打了字沒有符合 = 不擋眼(例:打路徑)
+    const sel = Math.min(SL.sel, L.length - 1);
+    return `<div class="slpop" id="slpop" role="listbox" aria-label="skill 清單">${L.map((x, k) => `<div class="slr${k === sel ? ' on' : ''}" role="option" aria-selected="${k === sel}" data-slpick="${esc(x.name)}"><b>/${esc(x.name)}</b><small>${esc(String(x.description || '').replace(/\s+/g, ' ').slice(0, 160))}</small></div>`).join('')}<div class="slft">↑↓ 選 · Enter / Tab 放進輸入框 · Esc 關</div></div>`;
+  }
+  // 只換清單那一塊(打字中不整頁重畫,不掉焦點、不吃注音)
+  function slPaint() {
+    const p = document.getElementById('slpop'), h = slPopHtml();
+    if (p && p.outerHTML !== h) p.outerHTML = h;
+    const on = document.querySelector('#slpop .slr.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  }
+  function slTyped(t) {
+    if (!slWhere()) return;
+    const before = t.value.slice(0, t.selectionStart), m = SL_RE.exec(before);
+    if (!m) { if (SL.open) { SL.open = false; slPaint(); } return; }
+    if (SL.q !== m[2] || !SL.open) SL.sel = 0;
+    SL.q = m[2]; SL.ctx = before; SL.mode = S.mode; SL.open = true;
+    slPaint(); slLoad().then(() => { if (SL.open) slPaint(); });
+  }
+  // 把游標前的「/字」換成「/<名字> 」,游標放在後面;草稿照輸入框的 input 事件記
+  function slPut(name) {
+    const i = document.getElementById('inp'); if (!i) return;
+    const pos = i.selectionStart, before = i.value.slice(0, pos), m = SL_RE.exec(before); if (!m) return;
+    const head = before.slice(0, before.length - m[2].length - 1) + '/' + name + ' ';
+    i.value = head + i.value.slice(pos); SL.open = false;
+    i.focus(); i.setSelectionRange(head.length, head.length);
+    i.dispatchEvent(new Event('input', { bubbles: true })); slPaint();
+  }
+  // 清單開著時輸入框的鍵(在送出 / ↑ 送出紀錄之前);沒有可選的項目時 Enter 照常
+  function slKey(e) {
+    if (!SL.open || !e.target || e.target.id !== 'inp' || imeBusy(e) || e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.key === 'Escape') { SL.open = false; slPaint(); return true; }
+    const L = document.getElementById('slpop') ? slItems() : [];
+    if (!L.length) return false;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { SL.sel = (Math.min(SL.sel, L.length - 1) + (e.key === 'ArrowDown' ? 1 : L.length - 1)) % L.length; slPaint(); return true; }
+    if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && !imeBusy(e)) { slPut(L[Math.min(SL.sel, L.length - 1)].name); return true; }
+    return false;
+  }
   // ---- r10 按鈕併成一行(DECISION-onerow,12-09):「📸 截圖 | 待決 | 訊息 | 指令」,原本第二行工具列拿掉 ----
   // 滑過「📸 截圖」浮出:⚠ 打開螢幕錄製設定(只在 aibd 說過權限沒開時)/ 🎥 錄影(還沒做好,灰、即將開放)/ 🎨 取色 / 📎 附件(原「附圖」);點截圖本身 = 截圖。
   // 每顆旁標快捷鍵(預設 ⌃⇧S / ⌃⇧V / ⌃⇧C,Windows 是 Ctrl+Shift+同字母);點標記 → 按下新的組合 → 存:aibd 有 hotkeys_set 就存 aibd,沒有只記本頁並寫明;
@@ -9835,7 +9911,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.nlist', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.nlist', '.tpb', '.cmdh', '.slpop', '.bigpeek', '.updlg', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
   const SC_SELF = ['.tl', '.adlg', '.nnext'];
   function scKeep(root) {
@@ -13614,6 +13690,7 @@
     const row = x.closest('[data-node]');
     if (row) { S.sel = row.dataset.node; S.open = treePath(S.sel); // 工作台瘦身(Andy 20:0x 准):樹只開到目前這一項,別的收起(▸ 點了照樣開)
       openNode(S.sel); render(); const r = el.querySelector('.treebox .sel, .treebox [data-node="' + CSS.escape(S.sel) + '"]'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' }); return; }
+    { const sp = x.closest('[data-slpick]'); if (sp) return slPut(sp.dataset.slpick); if (SL.open && x.id !== 'inp') { SL.open = false; slPaint(); } } // r10 skill 清單:點一項 = 放進輸入框;點別處 = 關
     const at = x.closest('[data-at]');
     if (at) { const i = document.getElementById('inp'); const v = (i ? i.value : '').replace(/@[^\s@]*$/, ''); S.drafts[S.mode === 'node' ? 'node' : 'shared'] = (v && !/\s$/.test(v) ? v + ' ' : v) + '@' + atWord(at.dataset.at) + ' '; S.atOpen = false; render(); const j = document.getElementById('inp'); if (j) { j.focus(); j.setSelectionRange(j.value.length, j.value.length); } return; }
     const os = x.closest('[data-openseat]'); if (os && seatById(os.dataset.openseat)) return setMode(os.dataset.openseat);
@@ -14186,6 +14263,7 @@
     }
     if (e.target.id !== 'inp') return;
     S.drafts[S.mode === 'shared' ? 'shared' : S.mode] = e.target.value;
+    slTyped(e.target); // r10 打「/」叫出 skill 清單
     if (S.mode === 'shared' || S.mode === 'node') refreshSoon(S.mode);
     if (S.mode === 'shared' || S.mode === 'node') {
       // 519d0 示範後 (3):打 @ 後接著打席名的一部分,清單照打的字過濾;點一下補成完整的
@@ -14202,6 +14280,7 @@
   // r9-1 分頁浮出的清單:Esc 關(掛 document:點過對話區後焦點在 body,掛 #app 收不到),焦點回到那顆分頁鈕
   document.addEventListener('keydown', (e) => { if (!S.tabPop || e.key !== 'Escape' || (typeof imeBusy === 'function' && imeBusy(e))) return; const k = S.tabPop; S.tabPop = null; e.preventDefault(); e.stopPropagation(); render(); const back = () => { const t = document.querySelector('[data-tabpop="' + k + '"]'); if (t && document.activeElement !== t) t.focus(); }; back(); setTimeout(back, 0); }, true); // 焦點在清單裡的輸入框時,重畫把它拿掉 ⇒ 畫完再放回分頁鈕 // capture:#app 裡別的 Esc 處理(收藏、紀錄…)停止傳遞時也收得到
   el.addEventListener('keydown', (e) => {
+    if (slKey(e)) { e.preventDefault(); e.stopPropagation(); return; } // r10 skill 清單開著:↑↓ / Enter / Tab / Esc 給清單
     if (e.target.dataset && e.target.dataset.sogrip && /^(ArrowUp|ArrowDown)$/.test(e.key) && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const A = soOwner(e.target), id = e.target.dataset.sogrip; if (A && A.so) { const i = soList(A, A.so.k).map((a) => a.id).indexOf(id); if (soPut(A, id, i + (e.key === 'ArrowDown' ? 1 : -1))) { render(); soGripFocus(A, id); } } return; }
     if (S.dd && e.key === 'Escape') { const k = S.dd; S.dd = null; e.preventDefault(); e.stopPropagation(); render(); return ddFocus(k, false); }
     if (e.target.dataset && e.target.dataset.ddk && /^(ArrowDown|ArrowUp)$/.test(e.key) && !e.altKey && !e.metaKey && !e.ctrlKey && !e.target.disabled) { e.preventDefault(); S.dd = e.target.dataset.ddk; render(); return ddFocus(S.dd, true); }

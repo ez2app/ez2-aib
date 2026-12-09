@@ -8439,6 +8439,78 @@ const shortcutChecks = (async () => {
   ok(ws.includes("if (!cmdFavSet(f, ab !== undefined ? { abbr: e.target.value } : { pinned: e.target.checked })) { if (pn !== undefined) e.target.checked = !e.target.checked; else e.target.value = (f && f.abbr) || ''; }"), 'reason: cmd_fav_row_not_wired');
   ok(ws.includes("document.addEventListener('pointerover', (e) => { const z = e.target && e.target.closest && e.target.closest('[data-cmdzone]'); if (z || S.cmdHov || S.cmdT) cmdHover(!!z); });"), 'reason: cmd_hover_not_wired');
 }
+// r10 輸入框打「/」叫出 skill 清單(12-09 pv20,照 @ 清單):開頭或空白後的 / 才叫;打字篩選名字 / 說明;↑↓ / Enter / Tab / Esc;
+// 席位視窗只列這一席 AI 用得到的,共同對話照 @ 到的席(沒 @ 列全部);沒有 skill_list / no_folder / 讀不到 ⇒ 一行原因;名字說明當純文字
+{
+  const a = ws.indexOf('  // ---- r10 打「/」叫出 skill 清單'), b = ws.indexOf('  // ---- r10 按鈕併成一行');
+  ok(a > 0 && b > a, 'reason: slash_block_missing');
+  const SKS = [
+    { name: 'review-pr', description: '審 PR 用的步驟', enabled_for: ['claude'], kind: 'linked' },
+    { name: 'deploy', description: '部署', enabled_for: [], kind: 'source_only' },
+    { name: 'codex-only', description: '<img src=x onerror=alert(1)>', enabled_for: ['codex'], kind: 'other' },
+    { name: 'refactor', description: '整理程式', enabled_for: ['claude'], kind: 'linked' },
+  ];
+  const mkS = (o) => { const acts = [], pop = { outerHTML: '<div class="slpop" id="slpop" hidden></div>' }, inputs = [];
+    const inp = { id: 'inp', value: '', selectionStart: 0, focused: 0, focus() { this.focused++; }, setSelectionRange(x) { this.selectionStart = x; }, dispatchEvent(ev) { inputs.push(ev.type); }, closest: () => null };
+    const seats = { s1: { seat_id: 's1', provider: 'claude' }, s2: { seat_id: 's2', provider: 'codex' } };
+    const c = vm.createContext({ S: Object.assign({ mode: 's1' }, o.S || {}), Object, String, Number, Set, Date, Promise, Array, Math, Event: function (t) { this.type = t; },
+      esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), errText: (e) => 'err:' + (e && e.code),
+      hasAct: (t) => (o.acts === undefined ? null : o.acts.includes(t)), imeBusy: (e) => !!e.isComposing, seatById: (id) => seats[id] || null,
+      targets: (t) => (o.targets || []).map((k) => seats[k]),
+      act: (t, body) => { acts.push([t, body]); return o.fail ? Promise.reject({ code: o.fail }) : Promise.resolve(o.res || { state: 'ok', skills: SKS }); },
+      document: { getElementById: (id) => (id === 'inp' ? inp : id === 'slpop' ? pop : null), querySelector: () => null } });
+    c.globalThis = c;
+    vm.runInContext(ws.slice(a, b) + 'this.F = { SL, slTyped, slKey, slPut, slPopHtml, slItems };', c);
+    const type = (v) => { inp.value = v; inp.selectionStart = v.length; c.F.slTyped(inp); };
+    return { c, F: c.F, acts, pop, inp, inputs, type }; };
+  const kev = (key, x) => Object.assign({ key, target: { id: 'inp' }, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false }, x || {});
+  const names = (h) => [...h.matchAll(/data-slpick="([^"]+)"/g)].map((m) => m[1]);
+  const flushS = () => new Promise((r) => setImmediate(r));
+  lateChecks.push((async () => {
+    // 這版沒有 skill_list:不叫 act,清單寫一行原因
+    let m = mkS({}); m.type('/'); await flushS();
+    ok(m.acts.length === 0 && /這一版 AIB 還沒有 skill 清單/.test(m.pop.outerHTML) && !/hidden/.test(m.pop.outerHTML), 'reason: slash_no_act_reason ' + m.pop.outerHTML);
+    // 叫的時機:開頭或空白後的 /;路徑中間的 / 不叫
+    m = mkS({ acts: ['skill_list'] });
+    m.type('abc/'); ok(m.F.SL.open === false, 'reason: slash_trigger_mid_word');
+    m.type('abc /'); ok(m.F.SL.open === true, 'reason: slash_trigger_after_space');
+    m.type('/a/b'); ok(m.F.SL.open === false, 'reason: slash_trigger_path');
+    // 席位視窗(Claude 的席):只列 enabled_for 含 claude 的;關著的、別家的不列;一分鐘內只讀一次
+    m.type('/'); await flushS(); m.type('/r'); await flushS();
+    ok(JSON.stringify(names(m.pop.outerHTML)) === '["refactor","review-pr"]', 'reason: slash_seat_filter ' + names(m.pop.outerHTML));
+    ok(m.acts.filter((x) => x[0] === 'skill_list').length === 1, 'reason: slash_load_paced ' + m.acts.length);
+    // 說明也比對;沒有符合 = 收起來(不擋眼)
+    m.type('/審'); ok(JSON.stringify(names(m.pop.outerHTML)) === '["review-pr"]', 'reason: slash_filter_description ' + m.pop.outerHTML);
+    m.type('/zzz'); ok(/hidden/.test(m.pop.outerHTML), 'reason: slash_no_match_shown');
+    // ↑↓ 選、Enter 放進「/<名字> 」(換掉打到一半的字、游標在後面、記草稿),不送出
+    m.type('請 /re'); ok(m.F.slKey(kev('ArrowDown')) === true && /class="slr on"[^>]*data-slpick="review-pr"/.test(m.pop.outerHTML), 'reason: slash_arrow_select ' + m.pop.outerHTML);
+    ok(m.F.slKey(kev('Enter')) === true && m.inp.value === '請 /review-pr ' && m.inp.selectionStart === m.inp.value.length && m.inputs.includes('input') && m.F.SL.open === false, 'reason: slash_enter_inserts ' + JSON.stringify(m.inp.value));
+    m.type('/ref'); m.inp.value = '/ref 後面'; m.inp.selectionStart = 4; m.F.slTyped(m.inp); ok(m.F.slKey(kev('Tab')) === true && m.inp.value === '/refactor  後面', 'reason: slash_tab_inserts ' + JSON.stringify(m.inp.value));
+    // 注音選字中的 Enter 不搶;Shift+Enter、Cmd+Enter 不搶;Esc 關
+    m.type('/r'); ok(m.F.slKey(kev('Enter', { isComposing: true })) === false && m.F.slKey(kev('Enter', { shiftKey: true })) === false && m.F.slKey(kev('Enter', { metaKey: true })) === false, 'reason: slash_enter_taken_while_composing');
+    ok(m.F.slKey(kev('Escape')) === true && m.F.SL.open === false && /hidden/.test(m.pop.outerHTML), 'reason: slash_escape');
+    // 沒有可選的項目時 Enter 照常(送出不被吃)
+    m.type('/zzz'); ok(m.F.slKey(kev('Enter')) === false, 'reason: slash_enter_without_items');
+    // 名字 / 說明當純文字
+    const cx = mkS({ acts: ['skill_list'], S: { mode: 's2' } }); cx.type('/'); await flushS();
+    ok(JSON.stringify(names(cx.pop.outerHTML)) === '["codex-only"]' && !/<img/.test(cx.pop.outerHTML) && /&lt;img/.test(cx.pop.outerHTML), 'reason: slash_plain_text ' + cx.pop.outerHTML);
+    // 共同對話:沒 @ 誰 = 全部啟用的;@ 到 Codex 的席 = 只列它用得到的
+    const sh = mkS({ acts: ['skill_list'], S: { mode: 'shared' } }); sh.type('/'); await flushS();
+    ok(JSON.stringify(names(sh.pop.outerHTML)) === '["codex-only","refactor","review-pr"]', 'reason: slash_shared_all ' + names(sh.pop.outerHTML));
+    const sh2 = mkS({ acts: ['skill_list'], S: { mode: 'shared' }, targets: ['s2'] }); sh2.type('@乙 /'); await flushS();
+    ok(JSON.stringify(names(sh2.pop.outerHTML)) === '["codex-only"]', 'reason: slash_shared_targets ' + names(sh2.pop.outerHTML));
+    // 不是席位視窗也不是共同對話(例:樹項目)不叫
+    const nd = mkS({ acts: ['skill_list'], S: { mode: 'node' } }); nd.type('/'); ok(nd.F.SL.open === false, 'reason: slash_outside_scope');
+    // 沒有資料夾 / 讀不到 / 這一席的 AI 用不到:一行原因
+    const nf = mkS({ acts: ['skill_list'], res: { state: 'no_folder' } }); nf.type('/'); await flushS(); ok(/還沒有 skill 資料夾/.test(nf.pop.outerHTML), 'reason: slash_no_folder_reason ' + nf.pop.outerHTML);
+    const fl = mkS({ acts: ['skill_list'], fail: 'boom' }); fl.type('/'); await flushS(); fl.type('/x'); await flushS();
+    ok(/讀不到 skill 清單:err:boom/.test(fl.pop.outerHTML) && fl.acts.length === 1, 'reason: slash_load_error_reason ' + fl.pop.outerHTML + ' ' + fl.acts.length);
+    const cn = mkS({ acts: ['skill_list'], S: { mode: 's2' }, res: { state: 'ok', skills: SKS.slice(0, 2) } }); cn.type('/'); await flushS(); ok(/只有 Claude 的席用得到/.test(cn.pop.outerHTML), 'reason: slash_provider_reason ' + cn.pop.outerHTML);
+  })());
+  // 接線:輸入框打字叫 slTyped;keydown 第一件就問 slKey;點清單一項 = slPut;席位視窗與共同對話都有清單的位置
+  ok(ws.includes("    slTyped(e.target); // r10 打「/」叫出 skill 清單") && ws.includes("    if (slKey(e)) { e.preventDefault(); e.stopPropagation(); return; }") && ws.includes("const sp = x.closest('[data-slpick]'); if (sp) return slPut(sp.dataset.slpick);"), 'reason: slash_not_wired');
+  ok(ws.includes('      ${slPopHtml()}${chatSavedHtml()}${cinbCtx(s)}') && ws.includes('      ${atpop}${slPopHtml()}\n'), 'reason: slash_pop_not_placed');
+}
 // r10 按鈕併成一行(DECISION-onerow,12-09):「📸 截圖 | 待決 | 訊息 | 指令」;滑過截圖浮出 ⚠ 設定(權限沒開時)/ 🎥 錄影(灰、即將開放)/ 🎨 取色 / 📎 附件;
 // 快捷鍵預設 ⌃⇧S / ⌃⇧V / ⌃⇧C,點標記改、可還原、撞鍵 / 沒修飾鍵擋;存 aibd(hotkeys_get / hotkeys_set),沒有就只記本頁;輸入框裡的 ⌃⇧V 不攔(貼上純文字)
 {
