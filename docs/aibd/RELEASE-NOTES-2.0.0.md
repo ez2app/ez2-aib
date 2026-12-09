@@ -15,7 +15,7 @@
 - **輸入框下面的按鈕併成一行**:📸 截圖、待決、訊息、指令。
   - 滑鼠停在 📸 上會浮出更多工具(錄影、取色、附件);錄影還沒做好，標「即將開放」。
   - 收藏收進「指令」裡;「等你決定」改叫「待決」,「待審訊息」改叫「訊息」。
-  - 快捷鍵:截圖 ⌃⇧S、錄影 ⌃⇧V、取色 ⌃⇧C(Windows 是 Ctrl+Shift+同一個字母)。在浮出的工具列上可以改成自己要的組合，也可以還原預設。快捷鍵只在 AIB 頁面在最前面時有效。
+  - 快捷鍵:截圖 ⌃⇧S、錄影 ⌃⇧V、取色 ⌃⇧C(Windows 是 Ctrl+Shift+同一個字母)。在浮出的工具列上可以改成自己要的組合，也可以還原預設;這一版改過的組合只記在這一頁，重新整理頁面就回到預設。快捷鍵只在 AIB 頁面在最前面時有效;Windows 上游標在輸入框裡時,Ctrl+Shift+V 仍然是「貼上純文字」。
 - **看得到這一版是什麼時候裝的**:滑鼠停在左上角「AIB」上，版本號下面多一行小灰字「安裝於 年-月-日 時:分」。
 - **AI 登入卡**:
   - Codex 按「重綁」不會再整頁出錯;重綁只送你按的那一家，事件卡跳出的視窗裡按「重綁」也會送出;
@@ -64,7 +64,7 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 
 ### New since preview.19
 - **Mac: the Screen Recording permission goes to one small program, `aib-capture`**, not to AIB's main program (`aibd`), so AI seats can no longer borrow it. First time: press 「打開螢幕錄製設定」 next to 📸, let the system ask, tick `aib-capture`, press 📸 again (no "+", no file to find). If `aibd` is still ticked in that list, 📸 asks you to remove it first. If it is ticked and still refused, reinstall AIB with the Install section below; restarting AIB does not bring the permission back.
-- **The buttons under the input box are one row**: 📸, 待決 (decisions), 訊息 (messages), 指令 (commands). Hovering 📸 shows more tools (recording, colour picker, attachment; recording is not ready yet and says "coming soon"). Shortcuts: screenshot ⌃⇧S, recording ⌃⇧V, colour picker ⌃⇧C (Ctrl+Shift+the same letter on Windows), changeable in that tool row; they work while the AIB page is in front.
+- **The buttons under the input box are one row**: 📸, 待決 (decisions), 訊息 (messages), 指令 (commands). Hovering 📸 shows more tools (recording, colour picker, attachment; recording is not ready yet and says "coming soon"). Shortcuts: screenshot ⌃⇧S, recording ⌃⇧V, colour picker ⌃⇧C (Ctrl+Shift+the same letter on Windows), changeable in that tool row (in this release a change lasts only until the page is reloaded); they work while the AIB page is in front, and on Windows Ctrl+Shift+V in the input box still pastes plain text.
 - **When this version was installed**: hover 「AIB」 at the top left; a small grey line under the version says when it was put in place.
 - **AI login card**: Codex "rebind" no longer breaks the page and sends only the provider you pressed; the Codex login code fits on one line; 「⟳ 同步上限」 says when its numbers were measured and marks old ones; Claude's new login address claude.ai is no longer blocked.
 - **Fingerprint**: re-login, turning off a skill, performance changes and a development seat's (one with a code repository) restart / model change / clear, and restarting a host seat still ask for your fingerprint, but no longer count toward the 3-in-10-minutes / 6-an-hour limit; together they have their own limit of 6 in 10 minutes / 12 an hour.
