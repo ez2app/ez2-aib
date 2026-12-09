@@ -13,7 +13,7 @@
   - 清單裡如果還勾著 `aibd`,📸 會先請你把那一筆拿掉(選起來按「−」),拿掉之後才會截圖。
   - 勾了還是不行時，頁面會請你用換版單重新安裝 AIB;重新開 AIB 不會讓權限回來。
 - **輸入框下面的按鈕併成一行**:📸 截圖、待決、訊息、指令。
-  - 滑鼠停在 📸 上會浮出更多工具(錄影、取色、附件);還沒做好的會標「即將開放」。
+  - 滑鼠停在 📸 上會浮出更多工具(錄影、取色、附件);錄影還沒做好，標「即將開放」。
   - 收藏收進「指令」裡;「等你決定」改叫「待決」,「待審訊息」改叫「訊息」。
   - 快捷鍵:截圖 ⌃⇧S、錄影 ⌃⇧V、取色 ⌃⇧C(Windows 是 Ctrl+Shift+同一個字母)。在浮出的工具列上可以改成自己要的組合，也可以還原預設。快捷鍵只在 AIB 頁面在最前面時有效。
 - **看得到這一版是什麼時候裝的**:滑鼠停在左上角「AIB」上，版本號下面多一行小灰字「安裝於 年-月-日 時:分」。
@@ -44,7 +44,7 @@
 
 ## 這一版還沒有
 - **檔案簽章**(Apple / Windows):程式都還沒有正式簽章;`aibd update` 還不能自己驗證並自動升級，請照下面「安裝」整段重貼。
-- 錄影、取色(按鈕在，標「即將開放」)。
+- 錄影(按鈕在，標「即將開放」)。
 - 推上正式站(只能推測試站);自有網域上線(開關關著)。
 - 管理主機與管理網站的席位只用 Claude(Codex 還沒有)。
 - Windows 的十字選取框截圖(Windows 用瀏覽器的分享畫面)。
@@ -64,7 +64,7 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 
 ### New since preview.19
 - **Mac: the Screen Recording permission goes to one small program, `aib-capture`**, not to AIB's main program (`aibd`), so AI seats can no longer borrow it. First time: press 「打開螢幕錄製設定」 next to 📸, let the system ask, tick `aib-capture`, press 📸 again (no "+", no file to find). If `aibd` is still ticked in that list, 📸 asks you to remove it first. If it is ticked and still refused, reinstall AIB with an update sheet; restarting AIB does not bring the permission back.
-- **The buttons under the input box are one row**: 📸, 待決 (decisions), 訊息 (messages), 指令 (commands). Hovering 📸 shows more tools (recording, colour picker, attachment; the unfinished ones say "coming soon"). Shortcuts: screenshot ⌃⇧S, recording ⌃⇧V, colour picker ⌃⇧C (Ctrl+Shift+the same letter on Windows), changeable in that tool row; they work while the AIB page is in front.
+- **The buttons under the input box are one row**: 📸, 待決 (decisions), 訊息 (messages), 指令 (commands). Hovering 📸 shows more tools (recording, colour picker, attachment; recording is not ready yet and says "coming soon"). Shortcuts: screenshot ⌃⇧S, recording ⌃⇧V, colour picker ⌃⇧C (Ctrl+Shift+the same letter on Windows), changeable in that tool row; they work while the AIB page is in front.
 - **When this version was installed**: hover 「AIB」 at the top left; a small grey line under the version says when it was put in place.
 - **AI login card**: Codex "rebind" no longer breaks the page and sends only the provider you pressed; the Codex login code fits on one line; 「⟳ 同步上限」 says when its numbers were measured and marks old ones; Claude's new login address claude.ai is no longer blocked.
 - **Fingerprint**: re-login, turning off a skill, performance changes and a seat's restart / model change / clear still ask for your fingerprint, but no longer count toward the 3-per-10-minutes limit.
@@ -75,7 +75,7 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 - This version does not yet check that the `aib-capture` in the system list is the one AIB installed (a later signing change will). Tick it only after pressing the button and the system asks; never add a program with "+".
 - `aib-capture` is re-signed with every version, so it has to be ticked again after each update until then.
 - **On a Mac, after updating**: the first time you move to 2.0, open System Settings → Privacy & Security → Screen & System Audio Recording (Screen Recording on some Macs), select the old `aibd` row and press "−". After every update, press 「打開螢幕錄製設定」 next to 📸 and tick `aib-capture` again in that list: AIB has no Apple signature yet, so each version's `aib-capture` looks like a new program to macOS.
-- No file signing (Apple / Windows); recording and colour picker are not ready; no push to live sites; custom domains off; host and site seats use Claude only; no crosshair capture on Windows; no full import from `aib`.
+- No file signing (Apple / Windows); recording is not ready; no push to live sites; custom domains off; host and site seats use Claude only; no crosshair capture on Windows; no full import from `aib`.
 
 ## 支援平台
 | 平台 | 檔案 |
