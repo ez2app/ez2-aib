@@ -262,14 +262,23 @@ fn host_ready(host: &mut dyn SshHost, held: &Held, code: &str, vmid: u32) -> Res
 pub fn add(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Added, CmdBad> {
     let r = add_steps(host, held, args);
     let a = &args.ask;
-    let how = match &r {
-        Ok(d) => format!("ok {} until={}", kind_word(d.kind), d.end),
+    let result = match &r {
+        Ok(d) => format!("ok kind={} until={}", kind_word(d.kind), d.end),
         Err(e) => e.word(),
     };
-    host.log(&format!(
-        "add {} {} {} {how}",
-        a.code, a.member, a.fingerprint
-    ));
+    let ticket = match a.ticket {
+        aib_cloud::sshkeyplan::Ticket::Request(w) | aib_cloud::sshkeyplan::Ticket::Sign(w) => w,
+    };
+    let line = log_line(
+        a.now,
+        "add",
+        a.code,
+        a.member,
+        a.fingerprint,
+        ticket,
+        &result,
+    );
+    host.log(&line);
     r
 }
 
@@ -387,17 +396,20 @@ fn undo_all(
     }
 }
 
-/// What a remove did: how many lines it left that this tool did not write (the page says
-/// support will look at them; P4 API r2 §3).
+/// What a remove did. `legacy_lines`: lines left that this tool did not write, at every site
+/// the key opened (the page says support will look at them; P4 API r2 §3). `ct_skipped`: sites
+/// whose container was not running, so its file still holds the key's line until a sweep
+/// (afb95 N2 on bc543f24ed; the jump file no longer lets it in).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Removed {
     pub legacy_lines: usize,
+    pub ct_skipped: usize,
 }
 
 /// The lines of `before` that do not hold `base64` as one of their words: what is left of a
 /// file once a key is taken out of it (r2 §A: maybe more, never less). A line this tool did
 /// not write goes too when it holds the key: a revoked key opens nothing, whoever wrote the
-/// line; other such lines are left and counted.
+/// line (5b560 12-10, interface r6); other such lines are left and counted.
 fn without_key(lines: &[String], base64: &str) -> Vec<String> {
     lines
         .iter()
@@ -406,12 +418,13 @@ fn without_key(lines: &[String], base64: &str) -> Vec<String> {
         .collect()
 }
 
-/// `site ssh-key remove` (r2 §A, §E, r4 §K): the roster writes the key revoked; then the key's
-/// lines go from the jump file (from then on it cannot come in) and from the container's
-/// file, its sessions are ended, and the hop goes off when no key of the site is left. Never
-/// stopped by keys not migrated. A step that cannot be done does not stop the ones after it
-/// (afb95 L1 on 9d522cf7a8: a jump file that cannot be written still ends the sessions and
-/// turns the hop off); the command then ends stuck (7), never as done.
+/// `site ssh-key remove` (r2 §A, §E, r4 §K; 5b560 12-10 on afb95 M1 of bc543f24ed): the
+/// roster writes the key revoked; then, at **every site the key opens**, its lines go from
+/// the jump file (from then on it cannot come in) and from the container's file, its sessions
+/// are ended, and the hop goes off when no key of that site is left, or when the jump file
+/// could not be narrowed (afb95 L1 on bc543f24ed). Never stopped by keys not migrated. A step
+/// that cannot be done does not stop the ones after it, nor the other sites (afb95 L1 on
+/// 9d522cf7a8); the command then ends stuck (7), never as done.
 pub fn remove(
     host: &mut dyn SshHost,
     held: &Held,
@@ -421,12 +434,21 @@ pub fn remove(
     now: &str,
 ) -> Result<Removed, CmdBad> {
     let r = remove_steps(host, held, code, fp, by, now);
-    let how = match &r {
-        Ok(d) => format!("ok legacy_lines={}", d.legacy_lines),
+    let result = match &r {
+        Ok(d) => format!(
+            "ok legacy_lines={} ct_skipped={}",
+            d.legacy_lines, d.ct_skipped
+        ),
         Err(e) => e.word(),
     };
-    host.log(&format!("remove {code} {fp} by={by} {how}"));
+    let line = log_line(now, "remove", code, by, fp, "-", &result);
+    host.log(&line);
     r
+}
+
+/// Notes the first step that failed; the steps after it still run.
+fn note(failed: &mut Option<String>, w: &str) {
+    failed.get_or_insert_with(|| w.to_owned());
 }
 
 fn remove_steps(
@@ -442,15 +464,18 @@ fn remove_steps(
     let new_roster =
         aib_cloud::sshkeyplan::plan_remove(&roster, Some(site.tenant.as_str()), code, fp, by, now)
             .map_err(|b| refused(b.as_str()))?;
-    let base64 = key_base64(&new_roster, fp).ok_or_else(|| refused("fp_unknown"))?;
+    let (base64, mut sites) = key_of(&new_roster, fp).ok_or_else(|| refused("fp_unknown"))?;
+    // this site first; then the others the key opens, each once
+    sites.retain(|s| s != code);
+    sites.insert(0, code.to_owned());
+    sites.dedup();
     let text = serde_json::to_string_pretty(&new_roster).map_err(|_| refused("roster_unread"))?;
-    let read = aib_cloud::roster::parse(&text, &[code]).map_err(|_| refused("roster_unread"))?;
-    let still = aib_cloud::roster::jump_lines(&read, code, &site.ct_addr, now)
-        .map_err(|b| refused(b.as_str()))?;
+    let codes: Vec<&str> = sites.iter().map(String::as_str).collect();
+    let read = aib_cloud::roster::parse(&text, &codes).map_err(|_| refused("roster_unread"))?;
     let mut failed: Option<String> = None;
-    let mut legacy_lines = 0;
-    let mut fail = |w: &str| {
-        failed.get_or_insert_with(|| w.to_owned());
+    let mut done = Removed {
+        legacy_lines: 0,
+        ct_skipped: 0,
     };
     // 1. the roster: from here on no rewrite brings the key back; when it cannot be written
     // the key's lines still go (taking access away is never held back), and the end is stuck
@@ -458,24 +483,71 @@ fn remove_steps(
         .write_roster(held, &site.tenant, &format!("{text}\n"))
         .is_err()
     {
-        fail("roster_write");
+        note(&mut failed, "roster_write");
     }
+    // 2.–5. every site the key opens
+    for s in &sites {
+        revoke_at(
+            host,
+            held,
+            &read,
+            &site.tenant,
+            s,
+            &base64,
+            now,
+            &mut failed,
+            &mut done,
+        );
+    }
+    match failed {
+        None => Ok(done),
+        Some(w) => Err(CmdBad::Stuck(w)),
+    }
+}
+
+/// One site of a remove: the jump file narrowed, the container's file narrowed, the sessions
+/// ended, the hop off when no live key of the site is left or the jump file still holds the
+/// key. A site whose record cannot be read, or names another tenant, still has its jump file
+/// narrowed; its container and hop are left to a person (stuck).
+#[allow(clippy::too_many_arguments)]
+fn revoke_at(
+    host: &mut dyn SshHost,
+    held: &Held,
+    read: &aib_cloud::roster::Roster,
+    tenant: &str,
+    code: &str,
+    base64: &str,
+    now: &str,
+    failed: &mut Option<String>,
+    done: &mut Removed,
+) {
     // 2. the jump file
+    let mut jump_failed = false;
     match host.read_jump_keys(code) {
         Ok(b) => {
-            let kept = without_key(&lines_of(&b), &base64);
-            legacy_lines += kept.iter().filter(|l| !tool_shaped_jump(l)).count();
+            let kept = without_key(&lines_of(&b), base64);
+            done.legacy_lines += kept.iter().filter(|l| !tool_shaped_jump(l)).count();
             if host.write_jump_keys(held, code, &text_of(&kept)).is_err() {
-                fail("jump_keys");
+                jump_failed = true;
             }
         }
-        Err(w) => fail(w),
+        Err(_) => jump_failed = true,
     }
+    if jump_failed {
+        note(failed, "jump_keys");
+    }
+    let site = match host.site_ssh(code) {
+        Ok(Some(s)) if s.tenant == tenant => s,
+        _ => {
+            note(failed, "site_record");
+            return;
+        }
+    };
     // 3. the container's file
     match host.read_ct_keys(site.vmid, code) {
         Ok(Some(lines)) => {
-            let kept = without_key(&lines, &base64);
-            legacy_lines += kept
+            let kept = without_key(&lines, base64);
+            done.legacy_lines += kept
                 .iter()
                 .filter(|l| !l.is_empty() && !tool_shaped_ct(l))
                 .count();
@@ -483,39 +555,93 @@ fn remove_steps(
                 .write_ct_keys(held, site.vmid, code, &text_of(&kept))
                 .is_err()
             {
-                fail("ct_keys");
+                note(failed, "ct_keys");
             }
         }
-        // a stopped container lets nobody in; its file is narrowed by the sweep
-        Ok(None) => {}
-        Err(_) => fail("ct_keys"),
+        // a stopped container lets nobody in (the jump file no longer does); said in the
+        // result, its file is narrowed by the sweep
+        Ok(None) => done.ct_skipped += 1,
+        Err(_) => note(failed, "ct_keys"),
     }
     // 4. the sessions
     if host.disconnect(code, site.vmid).is_err() {
-        fail("disconnect_failed");
+        note(failed, "disconnect_failed");
     }
-    // 5. the hop, when the site has no key left
-    if still.is_empty() && site.hop_on && host.hop_off(held, code).is_err() {
-        fail("hop_failed");
-    }
-    match failed {
-        None => Ok(Removed { legacy_lines }),
-        Some(w) => Err(CmdBad::Stuck(w)),
+    // 5. the hop: off when the site has no live key left, or when the jump file may still
+    // let the removed key through
+    let none_left = match aib_cloud::roster::jump_lines(read, code, &site.ct_addr, now) {
+        Ok(still) => still.is_empty(),
+        Err(_) => {
+            note(failed, "jump_lines");
+            false
+        }
+    };
+    if (none_left || jump_failed) && site.hop_on && host.hop_off(held, code).is_err() {
+        note(failed, "hop_failed");
     }
 }
 
-/// The `<kind> <base64>` key of the ssh key `fp` in a roster's JSON: its base64 word.
-fn key_base64(roster: &serde_json::Value, fp: &str) -> Option<String> {
-    roster
+/// The ssh key `fp` in a roster's JSON: its base64 word (of `<kind> <base64>`) and the sites
+/// it opens.
+fn key_of(roster: &serde_json::Value, fp: &str) -> Option<(String, Vec<String>)> {
+    let k = roster
         .get("members")?
         .as_array()?
         .iter()
         .filter_map(|m| m.get("keys")?.as_array())
         .flatten()
-        .find(|k| k.get("fingerprint").and_then(serde_json::Value::as_str) == Some(fp))
-        .and_then(|k| k.get("public_key")?.as_str())
-        .and_then(|l| l.split_whitespace().nth(1))
+        .find(|k| k.get("fingerprint").and_then(serde_json::Value::as_str) == Some(fp))?;
+    let base64 = k
+        .get("public_key")?
+        .as_str()?
+        .split_whitespace()
+        .nth(1)?
+        .to_owned();
+    let sites = k
+        .get("sites")?
+        .as_array()?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .filter(|s| aib_cloud::site::valid_code(s))
         .map(str::to_owned)
+        .collect();
+    Some((base64, sites))
+}
+
+/// Whether `fp` is `SHA256:` and 43 base64 characters, as `ssh-keygen -l` prints it.
+fn fp_shaped(fp: &str) -> bool {
+    fp.strip_prefix("SHA256:").is_some_and(|b| {
+        b.len() == 43
+            && b.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+    })
+}
+
+/// One `SSH_KEY_LOG` line (r1 §8): `<now> action= site= member= fp= ticket= result=`. A
+/// value from the command line is written only when it has its shape, `-` otherwise (afb95
+/// L3 on bc543f24ed: a word with a line break would write a line of its own). `now` is the
+/// host's clock; `result` is a fixed word, or `ok` and `key=number` / `key=word` pairs.
+fn log_line(
+    now: &str,
+    action: &str,
+    code: &str,
+    member: &str,
+    fp: &str,
+    ticket: &str,
+    result: &str,
+) -> String {
+    let code_ok = |w: &str| aib_cloud::site::valid_code(w);
+    let shaped = |w: &str, ok: bool| if ok { w.to_owned() } else { "-".to_owned() };
+    let plain = |w: &str| !w.is_empty() && w.bytes().all(|c| c.is_ascii_graphic() || c == b' ');
+    format!(
+        "{} action={action} site={} member={} fp={} ticket={} result={}",
+        shaped(now, plain(now) && !now.contains(' ')),
+        shaped(code, code_ok(code)),
+        shaped(member, code_ok(member)),
+        shaped(fp, fp_shaped(fp)),
+        shaped(ticket, aib_cloud::sshkeyplan::Ticket::parse(ticket).is_ok()),
+        shaped(result, plain(result)),
+    )
 }
 
 #[cfg(test)]
@@ -641,6 +767,16 @@ mod tests {
         fail: Vec<&'static str>,
         calls: Vec<String>,
         logs: Vec<String>,
+        /// Sites other than site1, for a key that opens more than one.
+        others: std::collections::BTreeMap<String, Other>,
+    }
+
+    /// Another site of the same host: its record, files and hop.
+    struct Other {
+        site: SiteSsh,
+        jump: Before,
+        ct: Option<Vec<String>>,
+        hop: bool,
     }
 
     impl Fake {
@@ -669,7 +805,29 @@ mod tests {
                 fail: Vec::new(),
                 calls: Vec::new(),
                 logs: Vec::new(),
+                others: std::collections::BTreeMap::new(),
             }
+        }
+
+        /// Another site, `site2`, holding `jump` and `ct` lines, its hop on.
+        fn with_site2(mut self, jump: &[String], ct: &[String]) -> Fake {
+            let other = Other {
+                site: SiteSsh {
+                    tenant: "t1".into(),
+                    vmid: 113,
+                    ct_addr: "10.77.0.13".into(),
+                    hop_on: true,
+                },
+                jump: Before::Was(text_of(jump).into_bytes()),
+                ct: Some(ct.to_vec()),
+                hop: true,
+            };
+            self.others.insert("site2".into(), other);
+            self
+        }
+
+        fn other(&self, code: &str) -> &Other {
+            self.others.get(code).unwrap()
         }
 
         fn fails(&self, what: &str) -> bool {
@@ -693,8 +851,11 @@ mod tests {
     }
 
     impl SshHost for Fake {
-        fn site_ssh(&self, _code: &str) -> Result<Option<SiteSsh>, String> {
-            Ok(self.site.clone())
+        fn site_ssh(&self, code: &str) -> Result<Option<SiteSsh>, String> {
+            match self.others.get(code) {
+                Some(o) => Ok(Some(o.site.clone())),
+                None => Ok(self.site.clone()),
+            }
         }
         fn roster_text(&self, _tenant: &str) -> Result<Option<String>, String> {
             Ok(Some(self.roster.clone()))
@@ -753,10 +914,18 @@ mod tests {
         fn jump_dropin(&self) -> Result<Option<String>, String> {
             Ok(self.dropin.clone())
         }
-        fn read_jump_keys(&self, _code: &str) -> Result<Before, &'static str> {
-            Ok(self.jump.clone())
+        fn read_jump_keys(&self, code: &str) -> Result<Before, &'static str> {
+            match self.others.get(code) {
+                Some(o) => Ok(o.jump.clone()),
+                None => Ok(self.jump.clone()),
+            }
         }
-        fn write_jump_keys(&mut self, _h: &Held, _c: &str, text: &str) -> Result<Before, WriteBad> {
+        fn write_jump_keys(&mut self, _h: &Held, c: &str, text: &str) -> Result<Before, WriteBad> {
+            if let Some(o) = self.others.get_mut(c) {
+                self.calls.push(format!("write_jump@{c}"));
+                let new = Before::Was(text.as_bytes().to_vec());
+                return Ok(std::mem::replace(&mut o.jump, new));
+            }
             self.calls.push("write_jump".into());
             if self.fails("write_jump") {
                 return Err(WriteBad::Refused("temp_exists"));
@@ -771,16 +940,24 @@ mod tests {
             self.jump = b.clone();
             Ok(())
         }
-        fn read_ct_keys(&self, _vmid: u32, _code: &str) -> Result<Option<Vec<String>>, String> {
-            Ok(self.ct.clone())
+        fn read_ct_keys(&self, _vmid: u32, code: &str) -> Result<Option<Vec<String>>, String> {
+            match self.others.get(code) {
+                Some(o) => Ok(o.ct.clone()),
+                None => Ok(self.ct.clone()),
+            }
         }
         fn write_ct_keys(
             &mut self,
             _h: &Held,
             _v: u32,
-            _c: &str,
+            c: &str,
             text: &str,
         ) -> Result<(), WriteBad> {
+            if let Some(o) = self.others.get_mut(c) {
+                self.calls.push(format!("write_ct@{c}"));
+                o.ct = Some(text.lines().map(str::to_owned).collect());
+                return Ok(());
+            }
             self.calls.push("write_ct".into());
             if self.fails("write_ct") {
                 return Err(WriteBad::RolledBack("readback_differs"));
@@ -796,12 +973,21 @@ mod tests {
             self.hop = true;
             Ok(())
         }
-        fn hop_off(&mut self, _h: &Held, _c: &str) -> Result<(), String> {
+        fn hop_off(&mut self, _h: &Held, c: &str) -> Result<(), String> {
+            if let Some(o) = self.others.get_mut(c) {
+                self.calls.push(format!("hop_off@{c}"));
+                o.hop = false;
+                return Ok(());
+            }
             self.calls.push("hop_off".into());
             self.hop = false;
             Ok(())
         }
-        fn disconnect(&mut self, _c: &str, _v: u32) -> Result<(), String> {
+        fn disconnect(&mut self, c: &str, _v: u32) -> Result<(), String> {
+            if self.others.contains_key(c) {
+                self.calls.push(format!("disconnect@{c}"));
+                return Ok(());
+            }
             self.calls.push("disconnect".into());
             if self.fails("disconnect") {
                 return Err("left".into());
@@ -887,7 +1073,7 @@ mod tests {
         assert_eq!(
             f.logs,
             [format!(
-                "add site1 o1 {FP_D} ok new until=2026-12-22T00:00:00Z"
+                "{NOW} action=add site=site1 member=o1 fp={FP_D} ticket={SHEET} result=ok kind=new until=2026-12-22T00:00:00Z"
             )]
         );
         // the hop already on is not turned on again
@@ -945,7 +1131,12 @@ mod tests {
                 f.calls
             );
             assert!(!f.hop);
-            assert_eq!(f.logs, [format!("add site1 o1 {FP_D} refused:{word}")]);
+            assert_eq!(
+                f.logs,
+                [format!(
+                    "{NOW} action=add site=site1 member=o1 fp={FP_D} ticket={SHEET} result=refused:{word}"
+                )]
+            );
         }
     }
 
@@ -1035,7 +1226,9 @@ mod tests {
         assert!(!f.hop);
         assert_eq!(
             f.logs,
-            [format!("remove site1 {FP_A} by=o1 ok legacy_lines=0")]
+            [format!(
+                "{NOW} action=remove site=site1 member=o1 fp={FP_A} ticket=- result=ok legacy_lines=0 ct_skipped=0"
+            )]
         );
         // key B of a1 is still live: B's lines stay and the hop stays on
         let two = roster(true);
@@ -1047,7 +1240,10 @@ mod tests {
         );
         assert_eq!(
             run_remove(&mut g, "rm-one", FP_A),
-            Ok(Removed { legacy_lines: 0 })
+            Ok(Removed {
+                legacy_lines: 0,
+                ct_skipped: 0
+            })
         );
         assert_eq!(g.jump_text(), text_of(&[jump_line(KEY_B)]));
         assert_eq!(g.ct.clone().unwrap(), [ct_line(KEY_B)]);
@@ -1069,7 +1265,10 @@ mod tests {
         );
         assert_eq!(
             run_remove(&mut f, "rm-legacy", FP_A),
-            Ok(Removed { legacy_lines: 2 })
+            Ok(Removed {
+                legacy_lines: 2,
+                ct_skipped: 0
+            })
         );
         assert_eq!(f.jump_text(), text_of(std::slice::from_ref(&hand_b)));
         assert_eq!(f.ct.clone().unwrap(), [hand_b]);
@@ -1096,8 +1295,147 @@ mod tests {
             assert_eq!(r.unwrap_err().exit_code(), 7);
             assert!(f.calls.iter().any(|c| c == "disconnect"), "case {i}");
             assert!(!f.hop, "case {i}");
-            assert_eq!(f.logs, [format!("remove site1 {FP_A} by=o1 stuck:{word}")]);
+            // afb95 N3 on bc543f24ed: the steps after the failed one really ran
+            assert_eq!(f.ct.clone().unwrap(), Vec::<String>::new(), "case {i}");
+            if *fail != "write_jump" {
+                assert_eq!(f.jump_text(), "", "case {i}");
+            }
+            assert_eq!(
+                f.logs,
+                [format!(
+                    "{NOW} action=remove site=site1 member=o1 fp={FP_A} ticket=- result=stuck:{word}"
+                )]
+            );
         }
+        // afb95 L1 on bc543f24ed: another key still live, but the jump file could not drop the
+        // removed one: the hop goes off all the same
+        let mut g = Fake::new(
+            &roster(true),
+            &[jump_line(KEY_A), jump_line(KEY_B)],
+            &[ct_line(KEY_A), ct_line(KEY_B)],
+            true,
+        );
+        g.fail = vec!["write_jump"];
+        assert_eq!(
+            run_remove(&mut g, "rm-l1-live", FP_A),
+            Err(CmdBad::Stuck("jump_keys".into()))
+        );
+        assert!(!g.hop);
+        assert_eq!(g.ct.clone().unwrap(), [ct_line(KEY_B)]);
+    }
+
+    /// 5b560 12-10 on afb95 M1 of bc543f24ed: a key that opens two sites, removed at one, is
+    /// taken out of both sites' files, both sites' sessions end, and each site's hop is
+    /// judged on its own keys.
+    #[test]
+    fn a_remove_takes_the_key_from_every_site_it_opens() {
+        let mut r = roster(true);
+        r["members"][0]["keys"][0]["sites"] = json!(["site1", "site2"]);
+        let j2 = |k: &str| jump_line(k).replace(CT, "10.77.0.13");
+        let mut f = Fake::new(&r, &[jump_line(KEY_A)], &[ct_line(KEY_A)], true)
+            .with_site2(&[j2(KEY_A)], &[ct_line(KEY_A)]);
+        assert_eq!(
+            run_remove(&mut f, "rm-two", FP_A),
+            Ok(Removed {
+                legacy_lines: 0,
+                ct_skipped: 0
+            })
+        );
+        assert_eq!(f.jump_text(), "");
+        assert_eq!(f.other("site2").jump, Before::Was(Vec::new()));
+        assert_eq!(f.other("site2").ct, Some(Vec::new()));
+        assert!(f.calls.iter().any(|c| c == "disconnect@site2"));
+        // site2 has no live key left: its hop goes off; site1 still has a1's key B
+        assert!(!f.other("site2").hop);
+        assert!(f.hop);
+    }
+
+    /// aeb5c M1 on 53e8aeca1d: another site the key opens whose record names another tenant:
+    /// its jump file is still narrowed (only taking away), but its container, sessions and hop
+    /// are not this roster's to judge; the command ends stuck on `site_record`.
+    #[test]
+    fn a_remove_leaves_a_site_of_another_tenant_to_a_person() {
+        let mut r = roster(false);
+        r["members"][0]["keys"][0]["sites"] = json!(["site1", "site2"]);
+        let j2 = |k: &str| jump_line(k).replace(CT, "10.77.0.13");
+        let mut f = Fake::new(&r, &[jump_line(KEY_A)], &[ct_line(KEY_A)], true)
+            .with_site2(&[j2(KEY_A)], &[ct_line(KEY_A)]);
+        f.others.get_mut("site2").unwrap().site.tenant = "t2".into();
+        assert_eq!(
+            run_remove(&mut f, "rm-other-tenant", FP_A),
+            Err(CmdBad::Stuck("site_record".into()))
+        );
+        // site2: the jump file narrowed, the rest untouched
+        assert_eq!(f.other("site2").jump, Before::Was(Vec::new()));
+        assert_eq!(f.other("site2").ct, Some(vec![ct_line(KEY_A)]));
+        assert!(f.other("site2").hop);
+        assert!(!f
+            .calls
+            .iter()
+            .any(|c| c.ends_with("@site2") && c != "write_jump@site2"));
+        // site1 done as ever
+        assert_eq!(f.jump_text(), "");
+        assert!(!f.hop);
+    }
+
+    /// afb95 N2 on bc543f24ed: a stopped container is skipped (the jump file already shuts the
+    /// key out), not failed, and said in the result.
+    #[test]
+    fn a_remove_says_when_a_container_was_not_running() {
+        let mut f = Fake::new(&roster(false), &[jump_line(KEY_A)], &[], true);
+        f.ct = None;
+        assert_eq!(
+            run_remove(&mut f, "rm-stopped", FP_A),
+            Ok(Removed {
+                legacy_lines: 0,
+                ct_skipped: 1
+            })
+        );
+        assert_eq!(f.jump_text(), "");
+        assert!(f.logs[0].ends_with("result=ok legacy_lines=0 ct_skipped=1"));
+    }
+
+    /// afb95 L3 on bc543f24ed: a log line is one line in the r1 §8 shape; a word from the
+    /// command line that is not in its shape is written as `-`.
+    #[test]
+    fn a_log_line_writes_only_words_in_their_shape() {
+        let mut f = Fake::new(&roster(false), &[jump_line(KEY_A)], &[ct_line(KEY_A)], true);
+        let d = scratch("rm-log");
+        let r = locked(&d, |h| {
+            remove(
+                &mut f,
+                h,
+                "site1",
+                FP_A,
+                "o1\nremove site1 SHA256:x ok",
+                NOW,
+            )
+        });
+        assert_eq!(r, Err(CmdBad::Refused("member_unknown".into())));
+        assert_eq!(
+            f.logs,
+            [format!(
+                "{NOW} action=remove site=site1 member=- fp={FP_A} ticket=- result=refused:member_unknown"
+            )]
+        );
+        assert_eq!(
+            log_line(NOW, "add", "Site 1", "o1", "SHA256:short", "R-0", "ok"),
+            format!("{NOW} action=add site=- member=o1 fp=- ticket=- result=ok")
+        );
+        assert_eq!(
+            log_line(
+                NOW,
+                "add",
+                "site1",
+                "o1",
+                FP_A,
+                "R-0123456789abcdef",
+                "a\tb"
+            ),
+            format!(
+                "{NOW} action=add site=site1 member=o1 fp={FP_A} ticket=R-0123456789abcdef result=-"
+            )
+        );
     }
 
     /// A refusal from the plan (a key the roster does not hold) writes nothing.
