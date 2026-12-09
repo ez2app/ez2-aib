@@ -866,7 +866,11 @@ mod tests {
         record(&dir, "site3", 113, Some("t-bbb"));
         let d = dir.to_str().unwrap();
         let mut opener = Recorder::new(Asked::Unavailable);
-        for line in ["site site2 ssh-key list", "site site2 ssh-key request 90", "site site2 ssh-key remove"] {
+        for line in [
+            "site site2 ssh-key list",
+            "site site2 ssh-key request 90",
+            "site site2 ssh-key remove",
+        ] {
             for role in [Role::Editor, Role::Publisher, Role::Analyst, Role::Viewer] {
                 assert_eq!(
                     answer_tenant_with("t-aaa", None, d, line, &[role], &mut opener),
@@ -881,7 +885,14 @@ mod tests {
             );
         }
         assert_eq!(
-            answer_tenant_with("t-aaa", None, d, "site site3 ssh-key list", &[Role::Owner], &mut opener),
+            answer_tenant_with(
+                "t-aaa",
+                None,
+                d,
+                "site site3 ssh-key list",
+                &[Role::Owner],
+                &mut opener
+            ),
             2,
             "reason: ssh_key_other_tenant_taken"
         );
