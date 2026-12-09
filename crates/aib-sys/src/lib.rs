@@ -23,9 +23,11 @@
 //! | R2 | `setpriority` / `getpriority(PRIO_PROCESS, pid)` ([`prio`], macOS only) and `SetInformationJobObject(JobObjectExtendedLimitInformation)` with `JOB_OBJECT_LIMIT_PRIORITY_CLASS` ([`job::Job::set_low`], Windows only): perf-thermal lowers the processes aibd started (macOS: each pid only after aibd's tree identity check; a user cannot raise it back; Windows: the held Job, given back by dropping the limit; DESIGN-plugins-perf-clean-ebab8-1127 r1 §B, 3e53b PRE-READ r1 B1 B2) | public (`sys/resource.h`, `jobapi2.h`) |
 //! | C1 | `CredWriteW` / `CredReadW` / `CredDeleteW` / `CredFree` (generic credential `<service>:<account>`, `CRED_PERSIST_LOCAL_MACHINE`) ([`credstore`], Windows only); `SecItemDelete` (`presence_macos` K4, macOS only): an API key of a second account kept in the system's store, not a plain file (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account M2). No wall against a same-user program | public (`wincred.h`, `SecItem.h`) |
 //! | F1 | `CreateFileW(FILE_READ_ATTRIBUTES, share read \| write \| delete, FILE_FLAG_BACKUP_SEMANTICS [\| FILE_FLAG_OPEN_REPARSE_POINT])`, `GetFileInformationByHandleEx(FileIdInfo, FileBasicInfo)` on that handle ([`fileid`], Windows; `lstat` / `stat` on Unix): which file or folder a path names now, by its volume and 128-bit id, never its creation time (disk-clean; 3e53b PRE-READ-fileid-3e53b-1128) | **public** (`fileapi.h`, `winbase.h`) |
+//! | F3 | `GetFinalPathNameByHandleW(FILE_NAME_NORMALIZED \| VOLUME_NAME_NT)` and `SetFileInformationByHandle(FileDispositionInfo)` on an open handle (`fileid::final_path`, `fileid::remove_open`, Windows only): where a file aibd opened under a seat's folder really is, and taking back one it made in the wrong place, by its handle (media attach; afb95 REVIEW-pr965-567822b5f2 L1) | **public** (`fileapi.h`, `winbase.h`) |
 //! | F2 | `GetCompressedFileSizeW` ([`ondisk`], Windows; `st_blocks` on Unix): how much of the disk a file takes, so a sparse disk image is not shown as terabytes (disk-clean sizes; f163c REVIEW-chain-6770f-f163c-1b78c277 L2) | **public** (`fileapi.h`) |
 //! | B1 | `setpriority(PRIO_DARWIN_PROCESS, 0, 0)` in a child before `exec` (`background`, macOS only): the child leaves the background tier aibd's launchd job puts it in | **public** (`sys/resource.h`) |
 //! | D1 | `CFUserNotificationCreate` with one text field, `CFUserNotificationReceiveResponse`, `CFUserNotificationGetResponseValue` (macOS); `CreateWindowExW` (topmost: text, edit box, OK / Cancel), `SetWindowLongPtrW(GWLP_WNDPROC)` on the edit box so paste does nothing, `SetTimer`, `IsDialogMessageW`, `CreateFontW`, `ProcessIdToSessionId` (Windows) ([`typed`]): the red-level delete's own window where the owner types a fixed phrase before the fingerprint (DECISION-cleanup-catalog r2, 3e53b PRE-READ-confirm-typed-3e53b-1128). Not a wall: a same-user program can send keys; the fingerprint after it is | public (`CFUserNotification.h`, `winuser.h`, `wingdi.h`) |
+//! | SC1 | `CGPreflightScreenCaptureAccess` (CoreGraphics), then the system's own `/usr/sbin/screencapture -i -x -t png <file>` started in aibd's own 0700 folder ([`capture`], macOS only; elsewhere `Unsupported`): the person picks a part of the screen with the system crosshair for the page's 📸 (5b560 12-08). aibd never calls a capture API itself (the W-4 source guard stays); it starts the system program, which shows the crosshair, and reads its file back | public (`CGWindow.h`, macOS 10.15+); the program by absolute path, empty environment |
 //!
 //! T1 / T2 feed thermal protection (R1); their rules are in [`thermal`]. Unlike M1, a wrong
 //! T1 reading would cause an action, so it fails closed (error, never 0 or a guess).
@@ -69,6 +71,7 @@
 
 #[cfg(target_os = "macos")]
 pub mod background;
+pub mod capture;
 pub mod credstore;
 // DESIGN-durable-replace-c2f0b-1128: flush, then rename (Windows MoveFileExW WRITE_THROUGH)
 pub mod durable;

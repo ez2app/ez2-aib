@@ -12,7 +12,7 @@ k '    const fkKept = fkSet(el, `${pvBar()}${aqGone()}' '    const fkKept = ((r,
 # FK2 留住了仍跑 7 處還焦點(重新 focus + 設選取範圍,Firefox 會把組字的字母上字)
 k '    if (!fkKept) { // 節點留著' '    if (true) { // 節點留著'
 # FK3 祖先那層把框也拿掉再放回(框離開頁面一次，焦點與組字都斷)
-k 'for (const c of [...op.childNodes]) if (c !== keep) c.remove();' 'for (const c of [...op.childNodes]) c.remove(); op.appendChild(keep);'
+k 'for (const c of [...op.childNodes]) if (!map.has(c)) c.remove();' 'for (const c of [...op.childNodes]) { c.remove(); if (map.has(c)) op.appendChild(c); }'
 # FK4 鍵不算 data-*(兩個回答框分不出來，留錯框)
 k "if (at.name.slice(0, 5) === 'data-') a.push" "if (false) a.push"
 # FK5 同鍵兩個仍硬留第一個
@@ -25,7 +25,15 @@ k "    for (const at of [...n.attributes]) if (!(isBox && at.name === 'value')" 
 k "    if (o.hasAttribute('data-sty')) applySty(o);" "    void applySty;"
 # FK9 勾選框也留(勾選狀態蓋掉新畫面的)
 k "const FK_TYPES = /^(checkbox|radio|" "const FK_TYPES = /^(radio|"
-# FK10 框已不在頁面仍照留(拿到的是舊樹裡的節點)
-k "if (!F || !F.x.isConnected || !root.contains(F.x)) {" "if (!F) {"
+# FK10 框已不在頁面仍照留(拿到的是舊樹裡的節點;跟捲動節點一起時,整塊換掉、捲動節點也沒留住)
+k '.filter((k) => k && k.x.isConnected && root.contains(k.x))' '.filter((k) => k)'
 # FK11 程式改了框裡該放的字仍硬留(送出後字不清、按 @ 插不進名字)
-k ' || hits[0].value !== F.x.value) {' ') {'
+k ' || (k === F && hits[0].value !== F.x.value)) continue;' ') continue;'
+# (FK12 不設:「兩條路對到不同的新節點」那一道拿掉後,那一層的新節點序列會出現同一個舊節點兩次,下一道「留下的順序變了」(FK14)一定擋下、一樣整塊換;
+#  兩道擋的是同一件事,拿掉其一結果不變。測試 fk_two_paths_split_rebuilds 照留。39ac5 12-08)
+# FK13 留下的節點裡面還有另一個要留的仍照留
+k "    for (const [o] of leaf) if (plans.some((P) => P.po.indexOf(o) >= 0 && P.po.indexOf(o) < P.po.length - 1)) { root.innerHTML = html; return false; }" "    void leaf;"
+# FK14 留下的順序變了仍照留(要搬節點)
+k "      if (kept.length !== now.length || kept.some((c, i) => c !== now[i])) return false;" "      void kept; void now;"
+# FK15 捲動節點沒對上也說留住了(render 不寫回位置,搬了位置的對話框停在最上面)
+k "    fkSet.t = plans.some((P) => P.k === T);" "    fkSet.t = !!T;"

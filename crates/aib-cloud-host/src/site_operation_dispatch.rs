@@ -1,5 +1,5 @@
-//! Customer site operations through the gate (CONTRACT-jiangneng-site-ops-216d5-1201; DISPATCH-
-//! jiangneng-subsites-parallel-216d5-1201 c2f0b part): `site-plan`, `site-apply`, `site-op-status`.
+//! Customer site operations through the gate (CONTRACT-acmetrade-site-ops-216d5-1201; DISPATCH-
+//! acmetrade-subsites-parallel-216d5-1201 c2f0b part): `site-plan`, `site-apply`, `site-op-status`.
 //!
 //! - Only the owner role, only after the gate accepted the certificate and the serial binding; the
 //!   tenant is the gate's `--customer` (host file), the serial code is the certificate key id's.
@@ -173,7 +173,7 @@ pub fn enabled(at: OpPlace) -> bool {
     (at.read_policy)(at.enabled, at.root_uid, 64).is_some()
 }
 
-fn store_ok(at: OpPlace) -> bool {
+pub(crate) fn store_ok(at: OpPlace) -> bool {
     kept(at.store, at.store_uid, true, 0o077)
         && ["plans", "consumed", "ops"]
             .iter()
@@ -182,7 +182,7 @@ fn store_ok(at: OpPlace) -> bool {
 
 /// Whole file in a new temporary name in the same folder, fsync, then a hard link to its name
 /// (fails when the name is taken), fsync the folder.
-fn put_new(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
+pub(crate) fn put_new(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let tmp = dir.join(format!(
         ".tmp-{}-{:08x}",
@@ -596,6 +596,27 @@ pub(crate) fn token_of(at: OpPlace, tenant: &str, domain: &str) -> Option<String
     token_ok(tok).then(|| tok.to_owned())
 }
 
+/// The platform's own domains, beside `/etc/ez2` (`/etc/ez2-cloud/platform-domains`, the list
+/// site creation reads).
+pub const PLATFORM_DOMAINS_FILE: &str = "ez2-cloud/platform-domains";
+
+/// (ANS-s6-platform-block, ebab8 21:45) Is `domain` one of the platform's own or under one
+/// (ez2.page once it is listed)? No list on the host: nothing more is checked, as before; a
+/// list there that does not read whole refuses (`Err(None)`).
+fn platform_own(at: OpPlace, domain: &str) -> Result<bool, Option<&'static str>> {
+    let Some(f) = at.etc.parent().map(|p| p.join(PLATFORM_DOMAINS_FILE)) else {
+        return Err(None);
+    };
+    if !f.exists() {
+        return Ok(false);
+    }
+    let ours = (at.read_policy)(&f, at.root_uid, 4096)
+        .as_deref()
+        .and_then(aib_cloud::sitecreate::platform_domains)
+        .ok_or(None)?;
+    Ok(aib_cloud::sitecreate::is_platform(domain, &ours))
+}
+
 /// The checks of §1.4 in order; `Err(Some(code))` names a domain-only reason.
 fn own_domain(
     at: OpPlace,
@@ -617,6 +638,9 @@ fn own_domain(
         Err(R::PlatformZone) => return Err(Some("domain_platform_zone")),
         Err(R::PublicSuffix) => return Err(Some("domain_public_suffix")),
         Err(_) => return Err(Some("domain_shape")),
+    }
+    if platform_own(at, domain)? {
+        return Err(Some("domain_platform_zone"));
     }
     let on = (at.read_policy)(&at.etc.join(CUSTOM_POLICY_DIR).join(t.name), at.root_uid, 8);
     if on.as_deref() != Some("on\n") {
@@ -944,7 +968,7 @@ fn op_text(s: &Stored, plan_id: &str, op: &str) -> String {
 }
 
 /// The operation's state: the root worker's result file when there is one, else what the gate wrote.
-fn state_of(at: OpPlace, op: &str, now: u64) -> String {
+pub(crate) fn state_of(at: OpPlace, op: &str, now: u64) -> String {
     let worker = read_small(&at.results.join(op), at.root_uid, 1024).and_then(|t| {
         let first = t.lines().next()?.to_owned();
         matches!(
@@ -992,7 +1016,7 @@ fn existing(at: OpPlace, s: &Stored, plan_id: &str, op: &str, now: u64) -> Answe
 /// page): the root worker's `code <word>` for failed / needs_recovery, `worker_not_started`
 /// when the gate itself marked the operation; empty for every other state, or a code that is
 /// not one word of `[a-z_]` (≤ 40).
-fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
+pub(crate) fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
     if st != "failed" && st != "needs_recovery" {
         return String::new();
     }
@@ -1035,7 +1059,7 @@ fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
 /// Plan actions whose target is a site code (f163c dispatch L1, ebab8 12-03 11:32 a): two of
 /// them on one site are never in flight together, whatever the actions — an archive still
 /// running and a go-live of the same site would otherwise both start.
-const CODE_ACTIONS: [&str; 3] = ["archive", "remove", "golive"];
+const CODE_ACTIONS: [&str; 5] = ["archive", "remove", "golive", "push", "push-undo"];
 
 /// One plan holds another's target: the same target, and the same action or both actions on
 /// a site code. A `create` target is a domain (it has a dot), never a site code.
@@ -1049,7 +1073,7 @@ fn same_target(a: &str, a_target: &str, b: &str, b_target: &str) -> bool {
 /// ([`same_target`]). A record or plan that cannot be read counts as busy (08de5 re-review
 /// L5): a person looks, nothing starts. So does an operations folder or entry that cannot be
 /// read, and a plan whose text is not its id (216d5 76ef669c55, f163c D-head D1).
-fn busy(at: OpPlace, action: &str, target: &str) -> bool {
+pub(crate) fn busy(at: OpPlace, action: &str, target: &str) -> bool {
     busy_except(at, action, target, None)
 }
 
@@ -1138,7 +1162,12 @@ fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
         return None;
     }
     let l: Vec<&str> = text.strip_suffix('\n')?.split('\n').collect();
-    if l.first() != Some(&"ez2-site-plan-v1") || !(8..=9).contains(&l.len()) {
+    // a v2 plan (a push) names its own target too (001c4 12-08): an unreadable one would hold every
+    // target, so one push waiting would stop every archive, remove and create on the host
+    let v1 = l.first() == Some(&"ez2-site-plan-v1") && (8..=9).contains(&l.len());
+    let v2 = l.first() == Some(&"ez2-site-plan-v2")
+        && crate::site_push_plan::PlanV2::parse(&text).is_some();
+    if !v1 && !v2 {
         return None;
     }
     Some(((*l.get(3)?).to_owned(), (*l.get(4)?).to_owned()))
@@ -1247,11 +1276,31 @@ pub fn status(at: OpPlace, t: &Tenant, op: &str, now: u64) -> Answer {
     let mut out = format!("operation {op} {st}\n");
     if st == "succeeded" || st == "waiting_dns" {
         if let Some(r) = read_small(&at.results.join(op), at.root_uid, 1024) {
+            // a v2 push / push-undo result (site_push_run) also carries its own closed lines
+            // (aeb5c #944 M: without them aibd read every push as unreadable)
+            let push = st == "succeeded"
+                && r.lines()
+                    .any(|l| matches!(l, "action push" | "action push-undo"));
             // closed result words only: action, site_code, domain, retain_until; waiting_dns
             // adds the four DNS lines (SPEC-custom-domain-fields §2), each in its own grammar
             for line in r.lines().skip(1) {
                 let w: Vec<&str> = line.split(' ').collect();
                 let ok = match w[..] {
+                    ["push_id", v] if push => {
+                        v.len() == 32
+                            && v.bytes()
+                                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                    }
+                    ["files_added" | "files_replaced" | "files_removed" | "files_kept"
+                    | "files_put_back", v]
+                        if push =>
+                    {
+                        (1..=10).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit())
+                    }
+                    ["overwrite", v] if push => matches!(v, "existing" | "new"),
+                    ["active", v] if push => matches!(v, "yes" | "no"),
+                    ["reload", v] if push => matches!(v, "ok" | "not_ready"),
+                    ["check", v] if push => matches!(v, "ok" | "restored" | "undone"),
                     ["action" | "site_code" | "domain" | "retain_until", v] => {
                         v.len() <= 64
                             && v.bytes()
@@ -1339,7 +1388,7 @@ mod tests {
         mkdir(&base.join("etc/owners"), 0o755);
         mkdir(&base.join("etc/site-create-zones"), 0o755);
         write(
-            &base.join("etc/site-create-zones/jiangneng"),
+            &base.join("etc/site-create-zones/acmetrade"),
             "sonar-inc.dev\n",
         );
         if enabled {
@@ -1423,7 +1472,7 @@ mod tests {
 
     fn tenant<'a>() -> Tenant<'a> {
         Tenant {
-            name: "jiangneng",
+            name: "acmetrade",
             serial: "0123456789abcdef",
             sites: vec![("abcdefgh", "shop.sonar-inc.dev")],
             taken_domains: vec!["shop.sonar-inc.dev"],
@@ -1484,9 +1533,9 @@ mod tests {
         let at = at!(p);
         let t = tenant();
         let (sk, line) = key();
-        write(&d.base.join("etc/owners/jiangneng"), &line);
+        write(&d.base.join("etc/owners/acmetrade"), &line);
         let out = plan(at, &t, "create", "new.sonar-inc.dev", NOW).unwrap();
-        let req = sign(&sk, &out, "jiangneng");
+        let req = sign(&sk, &out, "acmetrade");
         let w = Starts(Default::default(), true, Some(d.base.join("store")));
         let a1 = apply(at, &t, &req, NOW + 5, &w).unwrap();
         assert!(
@@ -1523,13 +1572,13 @@ mod tests {
         let at = at!(p);
         let t = tenant();
         let (sk, line) = key();
-        write(&d.base.join("etc/owners/jiangneng"), &line);
+        write(&d.base.join("etc/owners/acmetrade"), &line);
         let w = Starts(Default::default(), true, Some(d.base.join("store")));
         let first = plan(at, &t, "create", "new.sonar-inc.dev", NOW).unwrap();
-        let a = apply(at, &t, &sign(&sk, &first, "jiangneng"), NOW + 1, &w).unwrap();
+        let a = apply(at, &t, &sign(&sk, &first, "acmetrade"), NOW + 1, &w).unwrap();
         let op = a.split(' ').nth(1).unwrap().to_owned();
         let second = plan(at, &t, "create", "new.sonar-inc.dev", NOW + 2).unwrap();
-        let req2 = sign(&sk, &second, "jiangneng");
+        let req2 = sign(&sk, &second, "acmetrade");
         assert!(
             apply(at, &t, &req2, NOW + 3, &w).is_err(),
             "reason: busy_target_refused"
@@ -1537,7 +1586,7 @@ mod tests {
         // another name is not held up
         let other = plan(at, &t, "create", "two.sonar-inc.dev", NOW + 2).unwrap();
         assert!(
-            apply(at, &t, &sign(&sk, &other, "jiangneng"), NOW + 3, &w).is_ok(),
+            apply(at, &t, &sign(&sk, &other, "acmetrade"), NOW + 3, &w).is_ok(),
             "reason: other_target_free"
         );
         // the root worker says the first failed: the second plan may go
@@ -1551,7 +1600,7 @@ mod tests {
         let d2 = dirs(true);
         let p2 = place(&d2);
         let at2 = at!(p2);
-        write(&d2.base.join("etc/owners/jiangneng"), &line);
+        write(&d2.base.join("etc/owners/acmetrade"), &line);
         std::fs::write(
             d2.base.join("store/ops").join(new_op_id(NOW).unwrap()),
             "x\n",
@@ -1562,7 +1611,7 @@ mod tests {
             apply(
                 at2,
                 &t,
-                &sign(&sk, &fresh, "jiangneng"),
+                &sign(&sk, &fresh, "acmetrade"),
                 NOW + 1,
                 &Starts(Default::default(), true, Some(d2.base.join("store")))
             )
@@ -1588,7 +1637,7 @@ mod tests {
         let id = "ab".repeat(32);
         write(
             &record_path,
-            &format!("{op}\njiangneng\n0123456789abcdef\n{id}\n"),
+            &format!("{op}\nacmetrade\n0123456789abcdef\n{id}\n"),
         );
         assert!(
             busy(at, "create", "new.sonar-inc.dev"),
@@ -1605,7 +1654,7 @@ mod tests {
         let at = at!(p);
         let t = tenant();
         let (sk, line) = key();
-        write(&d.base.join("etc/owners/jiangneng"), &line);
+        write(&d.base.join("etc/owners/acmetrade"), &line);
         let out = plan(at, &t, "create", "new.sonar-inc.dev", NOW).unwrap();
         let id = out
             .lines()
@@ -1619,7 +1668,7 @@ mod tests {
             Ok(replay::Consumption::New)
         ));
         let w = Starts(Default::default(), true, None);
-        let a = apply(at, &t, &sign(&sk, &out, "jiangneng"), NOW + 1, &w).unwrap();
+        let a = apply(at, &t, &sign(&sk, &out, "acmetrade"), NOW + 1, &w).unwrap();
         assert_eq!(
             a,
             format!("operation {op} needs_recovery\ncode worker_not_started\n"),
@@ -1640,7 +1689,7 @@ mod tests {
         let at = at!(p);
         let t = tenant();
         let (sk, line) = key();
-        write(&d.base.join("etc/owners/jiangneng"), &line);
+        write(&d.base.join("etc/owners/acmetrade"), &line);
         // outside the zone, the zone itself, two levels, a taken name, an archive of a code not mine
         for (a, x) in [
             ("create", "x.example.com"),
@@ -1662,7 +1711,7 @@ mod tests {
         );
         let w = Starts(Default::default(), true, None);
         // expired
-        let req = sign(&sk, &out, "jiangneng");
+        let req = sign(&sk, &out, "acmetrade");
         assert!(
             apply(at, &t, &req, NOW + PLAN_SECS, &w).is_err(),
             "reason: expired"
@@ -1678,7 +1727,7 @@ mod tests {
             apply(
                 at,
                 &t,
-                &sign(&sk, &out2, "jiangneng").replace('}', r#","tenant":"x"}"#),
+                &sign(&sk, &out2, "acmetrade").replace('}', r#","tenant":"x"}"#),
                 NOW + 2,
                 &w
             )
@@ -1705,7 +1754,7 @@ mod tests {
             ..tenant()
         };
         assert!(
-            apply(at, &other, &sign(&sk, &out2, "jiangneng"), NOW + 2, &w).is_err(),
+            apply(at, &other, &sign(&sk, &out2, "acmetrade"), NOW + 2, &w).is_err(),
             "reason: other_serial"
         );
         // the site left the table between planning and applying
@@ -1714,7 +1763,7 @@ mod tests {
             ..tenant()
         };
         assert!(
-            apply(at, &gone, &sign(&sk, &out2, "jiangneng"), NOW + 2, &w).is_err(),
+            apply(at, &gone, &sign(&sk, &out2, "acmetrade"), NOW + 2, &w).is_err(),
             "reason: site_gone"
         );
         assert!(w.0.borrow().is_empty(), "reason: refused_no_start");
@@ -1733,7 +1782,7 @@ mod tests {
         std::fs::write(&pp, edited).unwrap();
         std::fs::set_permissions(&pp, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert!(
-            apply(at, &t, &sign(&sk, &out2, "jiangneng"), NOW + 2, &w).is_err(),
+            apply(at, &t, &sign(&sk, &out2, "acmetrade"), NOW + 2, &w).is_err(),
             "reason: edited_plan"
         );
     }
@@ -1745,9 +1794,9 @@ mod tests {
         let at = at!(p);
         let t = tenant();
         let (sk, line) = key();
-        write(&d.base.join("etc/owners/jiangneng"), &line);
+        write(&d.base.join("etc/owners/acmetrade"), &line);
         let out = plan(at, &t, "create", "new.sonar-inc.dev", NOW).unwrap();
-        let req = sign(&sk, &out, "jiangneng");
+        let req = sign(&sk, &out, "acmetrade");
         let w = Starts(Default::default(), false, None);
         let a = apply(at, &t, &req, NOW + 1, &w).unwrap();
         assert!(
@@ -1789,7 +1838,7 @@ mod tests {
         let at = at!(p);
         let t = tenant();
         let (sk, line) = key();
-        write(&d.base.join("etc/owners/jiangneng"), &line);
+        write(&d.base.join("etc/owners/acmetrade"), &line);
         let create = plan(at, &t, "create", "new.sonar-inc.dev", NOW).unwrap();
         assert_eq!(
             pinned(&create),
@@ -1817,7 +1866,7 @@ mod tests {
             "reason: fixture_plan_remove"
         );
         let w = Starts(Default::default(), true, None);
-        let a = apply(at, &t, &sign(&sk, &remove, "jiangneng"), NOW + 1, &w).unwrap();
+        let a = apply(at, &t, &sign(&sk, &remove, "acmetrade"), NOW + 1, &w).unwrap();
         assert_eq!(
             pinned(&a),
             include_str!("../fixtures/site-ops/apply-remove.txt"),
@@ -1840,10 +1889,72 @@ mod tests {
                 include_str!("../fixtures/site-ops/status-remove-failed.txt"),
                 "reason: fixture_status_remove_failed",
             ),
+            // aeb5c #944 M: the push lines pass the gate as the worker wrote them; aibd's
+            // site_push tests read these status files, not the result files
+            (
+                include_str!("../fixtures/site-ops/result-push-succeeded.txt"),
+                include_str!("../fixtures/site-ops/status-push-succeeded.txt"),
+                "reason: fixture_status_push_succeeded",
+            ),
+            (
+                include_str!("../fixtures/site-ops/result-push-undo-succeeded.txt"),
+                include_str!("../fixtures/site-ops/status-push-undo-succeeded.txt"),
+                "reason: fixture_status_push_undo_succeeded",
+            ),
         ] {
             write(&d.base.join("results").join(op), result);
             assert_eq!(pinned(&status(at, &t, op, NOW + 2).unwrap()), want, "{why}");
         }
+    }
+
+    /// The push lines pass only for a push / push-undo result: a remove result that carried
+    /// them (or anything else) keeps its four closed words (aeb5c #944 M, 18992).
+    #[test]
+    fn push_lines_pass_for_a_push_result_only() {
+        let d = dirs(true);
+        let p = place(&d);
+        let at = at!(p);
+        let t = tenant();
+        let (sk, line) = key();
+        write(&d.base.join("etc/owners/acmetrade"), &line);
+        mkdir(&d.base.join("etc").join(crate::gate::ARCHIVED_DIR), 0o755);
+        write(
+            &d.base
+                .join("etc")
+                .join(crate::gate::ARCHIVED_DIR)
+                .join("abcdefgh"),
+            "archived\n",
+        );
+        let remove = plan(at, &t, "remove", "abcdefgh", NOW).unwrap();
+        let w = Starts(Default::default(), true, None);
+        let a = apply(at, &t, &sign(&sk, &remove, "acmetrade"), NOW + 1, &w).unwrap();
+        let op = a.split(' ').nth(1).unwrap();
+        let tail = "push_id 44444444444444444444444444444444\nfiles_kept 1\nreload ok\ncheck ok\n";
+        write(
+            &d.base.join("results").join(op),
+            &format!("succeeded\naction remove\nsite_code abcdefgh\n{tail}"),
+        );
+        let s = status(at, &t, op, NOW + 2).unwrap();
+        assert!(
+            !s.contains("push_id") && !s.contains("check"),
+            "reason: push_lines_leak {s}"
+        );
+        write(
+            &d.base.join("results").join(op),
+            &format!("succeeded\naction push\nsite_code abcdefgh\n{tail}"),
+        );
+        let s = status(at, &t, op, NOW + 2).unwrap();
+        assert!(s.ends_with(tail), "reason: push_lines_kept {s}");
+        // a line out of its grammar is dropped, the rest still pass
+        write(
+            &d.base.join("results").join(op),
+            "succeeded\naction push\npush_id 4444\nfiles_kept 1x\nreload maybe\ncheck ok\n",
+        );
+        let s = status(at, &t, op, NOW + 2).unwrap();
+        assert!(
+            s.ends_with("action push\ncheck ok\n"),
+            "reason: push_line_grammar {s}"
+        );
     }
 
     #[test]
@@ -1864,7 +1975,7 @@ mod tests {
         mkdir(&d.base.join("store").join(TOKENS_DIR), 0o700);
         mkdir(&d.base.join("etc").join(CUSTOM_POLICY_DIR), 0o755);
         write(
-            &d.base.join("etc").join(CUSTOM_POLICY_DIR).join("jiangneng"),
+            &d.base.join("etc").join(CUSTOM_POLICY_DIR).join("acmetrade"),
             "on\n",
         );
         write(&d.base.join("etc").join(DNS_TARGET_FILE), "203.0.113.7\n");
@@ -2039,7 +2150,7 @@ mod tests {
         // this tenant's own live domain does not stop it
         write(
             &d.base.join("etc").join(VERIFIED_DIR).join("ours.example"),
-            "jiangneng\n",
+            "acmetrade\n",
         );
         for (dom, www, code) in [
             ("203.0.113.9", None, "domain_ip_literal"),
@@ -2069,6 +2180,32 @@ mod tests {
                 "reason: own_refused {dom} {code}"
             );
         }
+        // (ANS-s6-platform-block) the platform's own domains, once listed: never an owner's
+        assert!(
+            plan_with(at, &t, "create", "ourpage.example", Some("apex_only"), NOW).is_ok(),
+            "reason: platform_unlisted_ok"
+        );
+        let cloud = d.base.join("ez2-cloud");
+        mkdir(&cloud, 0o755);
+        write(&cloud.join("platform-domains"), "# ours\nourpage.example\n");
+        for (dom, www) in [
+            ("ourpage.example", Some("apex_only")),
+            ("shop.ourpage.example", None),
+        ] {
+            assert_eq!(
+                plan_with(at, &t, "create", dom, www, NOW),
+                Err(Some("domain_platform_zone")),
+                "reason: platform_listed {dom}"
+            );
+        }
+        // a list there that does not read whole refuses everything
+        write(&cloud.join("platform-domains"), "https://x.example\n");
+        assert_eq!(
+            plan_with(at, &t, "create", "fine.example", Some("apex_only"), NOW),
+            Err(None),
+            "reason: platform_list_bad"
+        );
+        std::fs::remove_file(cloud.join("platform-domains")).unwrap();
         // positive control beside the refusals: the tenant's own live domain's child plans
         assert!(
             plan_with(at, &t, "create", "shop.ours.example", None, NOW).is_ok(),
@@ -2118,7 +2255,7 @@ mod tests {
         let t = tenant();
         let go = || plan_with(at, &t, "create", "own.example", Some("apex_only"), NOW);
         assert!(go().is_ok(), "reason: own_control_ok");
-        let pol = d.base.join("etc").join(CUSTOM_POLICY_DIR).join("jiangneng");
+        let pol = d.base.join("etc").join(CUSTOM_POLICY_DIR).join("acmetrade");
         write(&pol, "off\n");
         assert_eq!(
             go(),
@@ -2161,14 +2298,14 @@ mod tests {
         let at = at!(p);
         let t = tenant();
         let (sk, owner) = key();
-        write(&d.base.join("etc/owners/jiangneng"), &owner);
+        write(&d.base.join("etc/owners/acmetrade"), &owner);
         let w = Starts(Default::default(), true, Some(d.base.join("store")));
         // the policy turned off between planning and applying ⇒ refused, nothing started
         let out = plan_with(at, &t, "create", "own.example", Some("apex_only"), NOW).unwrap();
-        let pol = d.base.join("etc").join(CUSTOM_POLICY_DIR).join("jiangneng");
+        let pol = d.base.join("etc").join(CUSTOM_POLICY_DIR).join("acmetrade");
         write(&pol, "off\n");
         assert!(
-            apply(at, &t, &sign(&sk, &out, "jiangneng"), NOW + 1, &w).is_err(),
+            apply(at, &t, &sign(&sk, &out, "acmetrade"), NOW + 1, &w).is_err(),
             "reason: own_apply_policy_off"
         );
         assert!(w.0.borrow().is_empty(), "reason: own_policy_off_no_worker");
@@ -2181,13 +2318,13 @@ mod tests {
             "other\n",
         );
         assert!(
-            apply(at, &t, &sign(&sk, &out, "jiangneng"), NOW + 1, &w).is_err(),
+            apply(at, &t, &sign(&sk, &out, "acmetrade"), NOW + 1, &w).is_err(),
             "reason: own_apply_parent_taken"
         );
         assert!(w.0.borrow().is_empty(), "reason: own_taken_no_worker");
         // control: a free own domain signed the same way starts the worker
         let out = plan_with(at, &t, "create", "free.example", Some("with_www"), NOW).unwrap();
-        let ans = apply(at, &t, &sign(&sk, &out, "jiangneng"), NOW + 1, &w)
+        let ans = apply(at, &t, &sign(&sk, &out, "acmetrade"), NOW + 1, &w)
             .expect("reason: own_apply_ok");
         assert_eq!(w.0.borrow().len(), 1, "reason: own_worker_started");
         let op = ans
@@ -2262,9 +2399,9 @@ mod tests {
         let at = at!(p);
         let t = tenant();
         let (sk, owner) = key();
-        write(&d.base.join("etc/owners/jiangneng"), &owner);
+        write(&d.base.join("etc/owners/acmetrade"), &owner);
         let out = plan(at, &t, "create", "new.sonar-inc.dev", NOW).unwrap();
-        let req = sign(&sk, &out, "jiangneng");
+        let req = sign(&sk, &out, "acmetrade");
         let w = Starts(Default::default(), true, None);
         let a = apply(at, &t, &req, NOW + 1, &w).unwrap();
         let op = a.split(' ').nth(1).unwrap().to_owned();
@@ -2324,9 +2461,9 @@ mod tests {
         let at = at!(p);
         let t = tenant();
         let (sk, owner) = key();
-        write(&d.base.join("etc/owners/jiangneng"), &owner);
+        write(&d.base.join("etc/owners/acmetrade"), &owner);
         let out = plan(at, &t, "create", "new.sonar-inc.dev", NOW).unwrap();
-        let req = sign(&sk, &out, "jiangneng");
+        let req = sign(&sk, &out, "acmetrade");
         let w = Starts(Default::default(), true, None);
         let a = apply(at, &t, &req, NOW + 1, &w).unwrap();
         let op = a.split(' ').nth(1).unwrap().to_owned();
@@ -2435,11 +2572,11 @@ mod tests {
         let p = place(d);
         let at = at!(p);
         let (sk, owner) = key();
-        write(&d.base.join("etc/owners/jiangneng"), &owner);
+        write(&d.base.join("etc/owners/acmetrade"), &owner);
         mkdir(&d.base.join("store").join(CHECKS_DIR), 0o700);
         let out = plan_with(at, &tenant(), "create", domain, Some(www), NOW).unwrap();
         let w = Starts(Default::default(), true, None);
-        apply(at, &tenant(), &sign(&sk, &out, "jiangneng"), NOW + 1, &w).unwrap();
+        apply(at, &tenant(), &sign(&sk, &out, "acmetrade"), NOW + 1, &w).unwrap();
         line(&out, "verify_txt_value").to_owned()
     }
 
@@ -2560,7 +2697,7 @@ mod tests {
         // the hourly limit per tenant
         let hour = NOW - NOW % 3600;
         std::fs::write(
-            d.base.join("store").join(CHECKS_DIR).join("jiangneng.hour"),
+            d.base.join("store").join(CHECKS_DIR).join("acmetrade.hour"),
             format!("{hour} {CHECKS_PER_HOUR}\n"),
         )
         .unwrap();
@@ -2578,7 +2715,7 @@ mod tests {
         mkdir(&d.base.join("etc").join(VERIFIED_DIR), 0o755);
         write(
             &d.base.join("etc").join(VERIFIED_DIR).join("own.example"),
-            "jiangneng\n",
+            "acmetrade\n",
         );
         let out = dns_check(at, &t, "own.example", hour + 3700, &fake).unwrap();
         assert!(
@@ -2644,7 +2781,7 @@ mod tests {
         mkdir(&d.base.join("etc").join(VERIFIED_DIR), 0o755);
         write(
             &d.base.join("etc").join(VERIFIED_DIR).join("own.example"),
-            "jiangneng\n",
+            "acmetrade\n",
         );
         assert!(
             plan(at, &t, "golive", "cdefghij", NOW + 5).is_err(),
@@ -2692,14 +2829,14 @@ mod tests {
         let w = Starts(Default::default(), true, None);
         let arch = plan(at, &t, "archive", "cdefghij", NOW + 5).unwrap();
         let gol = plan(at, &t, "golive", "cdefghij", NOW + 5).unwrap();
-        let a = apply(at, &t, &sign(&sk, &arch, "jiangneng"), NOW + 6, &w).unwrap();
+        let a = apply(at, &t, &sign(&sk, &arch, "acmetrade"), NOW + 6, &w).unwrap();
         let op = a
             .strip_prefix("operation ")
             .and_then(|r| r.strip_suffix(" queued\n"))
             .unwrap_or_else(|| panic!("reason: archive_queued {a}"))
             .to_owned();
         assert!(
-            apply(at, &t, &sign(&sk, &gol, "jiangneng"), NOW + 7, &w).is_err(),
+            apply(at, &t, &sign(&sk, &gol, "acmetrade"), NOW + 7, &w).is_err(),
             "reason: open_archive_refuses_golive"
         );
         assert!(
@@ -2712,7 +2849,7 @@ mod tests {
         );
         write(&d.base.join("results").join(&op), "failed\n");
         assert!(
-            apply(at, &t, &sign(&sk, &gol, "jiangneng"), NOW + 8, &w).is_ok(),
+            apply(at, &t, &sign(&sk, &gol, "acmetrade"), NOW + 8, &w).is_ok(),
             "reason: archive_over_golive_goes"
         );
         assert_eq!(w.0.borrow().len(), 2, "reason: archive_golive_started");
@@ -2728,7 +2865,7 @@ mod tests {
         let at = at!(p);
         let t = tenant();
         let (sk, owner) = key();
-        write(&d.base.join("etc/owners/jiangneng"), &owner);
+        write(&d.base.join("etc/owners/acmetrade"), &owner);
         let first = plan(at, &t, "create", "new.sonar-inc.dev", NOW).unwrap();
         let op = new_op_id(NOW).unwrap();
         assert!(matches!(
@@ -2746,10 +2883,10 @@ mod tests {
         let w = Starts(Default::default(), true, None);
         let second = plan(at, &t, "create", "new.sonar-inc.dev", NOW + 1).unwrap();
         assert!(
-            apply(at, &t, &sign(&sk, &second, "jiangneng"), NOW + 2, &w).is_err(),
+            apply(at, &t, &sign(&sk, &second, "acmetrade"), NOW + 2, &w).is_err(),
             "reason: orphan_refuses_second_plan"
         );
-        let back = apply(at, &t, &sign(&sk, &first, "jiangneng"), NOW + 3, &w).unwrap();
+        let back = apply(at, &t, &sign(&sk, &first, "acmetrade"), NOW + 3, &w).unwrap();
         assert!(
             back.contains(" needs_recovery\n") && busy(at, "create", "new.sonar-inc.dev"),
             "reason: orphan_answered_still_holds {back}"
@@ -2820,7 +2957,7 @@ mod tests {
         let at = at!(p);
         let store = d.base.join("store");
         let old = format!(
-            "ez2-site-plan-v1\njiangneng\n0123456789abcdef\narchive\nabcdefgh\n{}\n{NOW}\n{}\n",
+            "ez2-site-plan-v1\nacmetrade\n0123456789abcdef\narchive\nabcdefgh\n{}\n{NOW}\n{}\n",
             "22".repeat(32),
             NOW + 600
         );
@@ -2833,7 +2970,7 @@ mod tests {
         let op = "20261202T120000Z-000000ab";
         write(
             &store.join("ops").join(op),
-            &format!("{op}\njiangneng\n0123456789abcdef\n{id}\n"),
+            &format!("{op}\nacmetrade\n0123456789abcdef\n{id}\n"),
         );
         // not over: its own site is held, nothing else
         assert!(

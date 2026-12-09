@@ -181,11 +181,10 @@ pub async fn list(
         let facts = seat_facts(&st)?;
         let entries = st.contacts.entries().map_err(Fail::Book)?;
         let now = crate::sessions::now_rfc3339();
-        // the message library (2a) gives the counts; unreadable ⇒ zeros, the list still shows
-        let msgs = st.messages.facts(None).unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "messages unreadable; contacts show no counts");
-            Vec::new()
-        });
+        // the message library (2a) gives the counts, one pass for every row, read again only
+        // when it changed (5b560 FINDING-aibd-cpu-message-counts); unreadable ⇒ zeros
+        let counts = contacts::counts_all(&contacts::count_facts(&st.messages), me.as_deref());
+        let count_of = |key: &str| counts.get(key).cloned().unwrap_or_default();
         let rows = facts
             .iter()
             .map(|f| {
@@ -194,14 +193,14 @@ pub async fn list(
                     .cloned()
                     .unwrap_or_default();
                 let key = format!("seat:{}", f.seat_id);
-                let m = contacts::message_counts(&msgs, &key, me.as_deref());
+                let m = count_of(&key);
                 contacts::row(f, &e, &now, &m)
             })
             .collect::<Vec<_>>();
         let mut rows = rows;
         if let Some(me) = &me {
             let e = entries.get(me).cloned().unwrap_or_default();
-            let m = contacts::message_counts(&msgs, me, Some(me));
+            let m = count_of(me);
             rows.push(contacts::self_row(me, &e, &now, &m));
         }
         if user_page {

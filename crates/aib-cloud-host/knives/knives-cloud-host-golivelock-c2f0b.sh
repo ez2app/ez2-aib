@@ -43,7 +43,7 @@ t site_operation_dispatch.rs '        if matches!(state_of(at, op, 0).as_str(), 
    '        if false && matches!(state_of(at, op, 0).as_str(), "succeeded" | "failed") {' \
    site_operation_dispatch an_old_archive_record_holds_only_its_site_and_only_until_over
 # OA2 (M1 on 59edd2926a) busy reads plans strictly: an old eight-line archive not over holds every target
-t site_operation_dispatch.rs '    if l.first() != Some(&"ez2-site-plan-v1") || !(8..=9).contains(&l.len()) {' \
-   '    if l.first() != Some(&"ez2-site-plan-v1") || Stored::parse(&text).is_none() {' \
+t site_operation_dispatch.rs '    let v1 = l.first() == Some(&"ez2-site-plan-v1") && (8..=9).contains(&l.len());' \
+   '    let v1 = l.first() == Some(&"ez2-site-plan-v1") && Stored::parse(&text).is_some();' \
    site_operation_dispatch an_old_archive_record_holds_only_its_site_and_only_until_over
 echo "GL1-GL7 OA1-OA2 bit"

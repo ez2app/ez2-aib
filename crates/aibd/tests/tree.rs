@@ -338,16 +338,32 @@ fn set_low_never_lowers_a_reused_pid() {
     let mut bystander = Command::new("sleep").arg("600").spawn().unwrap();
     let bpid = bystander.id();
     let before = aib_sys::prio::nice_of(bpid).unwrap();
-    let mut h = spawn_tree(&spec("tree", "s-low-reuse")).unwrap();
+    let mut h = spawn_tree(&spec_lineage("tree", "s-low-reuse")).unwrap();
     let pids = ready_pids(&first_line(&mut h));
-    // Pretend a scan once saw `bpid` with a different start time (pid reuse).
+    // Pretend a scan once saw `bpid` with a different start time (pid reuse). Since afb95's
+    // M1 (#945) the scan inside set_low already gives such a record up, so this alone never
+    // reaches set_low's own check.
     h.record_for_test(bpid, 1);
+    let l1 = h.set_low();
+    let after1 = aib_sys::prio::nice_of(bpid);
+    // A pid reused within the same second: the start time matches, only the unique id the
+    // record was taken with differs. Nothing but set_low's own check skips it (knife P1).
+    let lin = lineage();
+    let unique = lin.unique_of(bpid).expect("reason: no_unique_id_read");
+    let start = TreeHandle::start_time_for_test(bpid).unwrap();
+    h.record_for_test(bpid, start);
+    h.record_unique_for_test(bpid, unique.wrapping_add(1));
     let l = h.set_low();
     let after = aib_sys::prio::nice_of(bpid);
     let root = aib_sys::prio::nice_of(h.root_pid());
     let _ = h.cancel(Duration::from_millis(300));
     let _ = bystander.kill();
     let _ = bystander.wait();
+    assert_eq!(
+        after1,
+        Ok(before),
+        "reason: reused_pid_other_start_lowered {l1:?}"
+    );
     assert_eq!(after, Ok(before), "reason: reused_pid_lowered {l:?}");
     assert_eq!(
         root,
@@ -739,6 +755,130 @@ fn a_process_older_than_its_recorded_parent_is_not_adopted() {
     bystander.kill().unwrap();
     bystander.wait().unwrap();
     assert!(!known.contains(&bpid), "adopted {bpid}: {known:?}");
+}
+
+/// READ-swap-kill-tree-18992-1208 (9ad07 12-08): a recorded pid that died and
+/// was reused by an unrelated, newer process (here: this test process,
+/// recorded with an old start time). Its child `bystander` is newer than the
+/// old record, so the age check alone let the scan adopt it and the stop
+/// SIGTERMed it, as 39ac5's stop did to Andy's swap script. Knife RP1
+/// (`|| true` on the parent check) turns this red.
+#[test]
+fn a_child_of_a_reused_recorded_pid_is_never_adopted_nor_signalled() {
+    let mut bystander = Command::new("sleep").arg("600").spawn().unwrap();
+    let bpid = bystander.id();
+    let mut h = spawn_tree(&spec_watch("complete", "s-reused-parent", false)).unwrap();
+    let _ = lines(&mut h);
+    h.wait_root(Duration::from_secs(10)).unwrap();
+    // a dead entry of the tree whose pid this test process holds now
+    h.record_for_test(std::process::id(), 1);
+    h.scan().unwrap();
+    let known = h.known();
+    let rep = h.cleanup(Duration::from_millis(300)).unwrap();
+    let ended = bystander.try_wait().unwrap();
+    let _ = bystander.kill();
+    let _ = bystander.wait();
+    assert!(!known.contains(&bpid), "reason: adopted {bpid}: {known:?}");
+    assert!(
+        rep.steps.iter().all(|s| !s.targets.contains(&bpid)),
+        "reason: signalled {bpid}: {:?}",
+        rep.steps
+    );
+    assert!(ended.is_none(), "reason: bystander ended {ended:?}");
+}
+
+/// The parent check where releasing cannot decide (afb95 REVIEW-pr945 N1):
+/// the recorded parent pid is held by a process with the same start second
+/// but another unique id. Its start time matches, so the record is not
+/// released; only the unique id says it is someone else, and its child must
+/// not be adopted. The lineage is a fake whose unique id for this test
+/// process changes between two scans. Knife RP1 (`|| true` on the parent
+/// check) turns this red.
+#[test]
+fn a_child_of_a_recorded_pid_with_another_unique_id_is_not_adopted() {
+    use aib_sys::fake::FakeProcessInfo;
+    let me = std::process::id();
+    let start = TreeHandle::start_time_for_test(me).expect("this test process is in the table");
+    let f = Arc::new(FakeProcessInfo::new());
+    f.add(me, 1, 1000, 1, start);
+    let l = Arc::new(Lineage::from_selfcheck(f.clone(), Ok(())));
+    let mut h = spawn_tree(&SpawnSpec {
+        lineage: Some(l),
+        inject: None,
+        ..spec_watch("complete", "s-other-unique", false)
+    })
+    .unwrap();
+    let _ = lines(&mut h);
+    h.wait_root(Duration::from_secs(10)).unwrap();
+    h.record_for_test(me, start);
+    h.scan().unwrap(); // the lineage pass reads this process's unique id: 1000
+    f.add(me, 1, 2000, 1, start); // same pid, same second, another process
+    let mut bystander = Command::new("sleep").arg("30").spawn().unwrap();
+    let bpid = bystander.id();
+    h.scan().unwrap();
+    let known = h.known();
+    bystander.kill().unwrap();
+    bystander.wait().unwrap();
+    assert!(!known.contains(&bpid), "reason: adopted {bpid}: {known:?}");
+}
+
+/// M1 (afb95 REVIEW-pr945): the other way round. A record that died keeps
+/// its pid as a key; a process of the session that later gets that pid was
+/// skipped by every layer (`known` already had the key) and, recorded with
+/// the old start time, never signalled. Here the escapee (own group, ignores
+/// SIGTERM, so only a pid signal ends it) gets a pid a dead record holds: the
+/// record gives up the key, the escapee is adopted and stopped. Knife RP3
+/// (no release) turns this red.
+#[test]
+fn a_session_process_on_a_pid_a_dead_record_holds_is_still_stopped() {
+    let mut h = spawn_tree(&spec_watch("tree", "s-dead-record", false)).unwrap();
+    let v = first_line(&mut h);
+    let _ = ready_pids(&v);
+    let main = v["pids"]["main"].as_u64().unwrap() as u32;
+    let escapee = v["pids"]["escapee"].as_u64().unwrap() as u32;
+    assert_ne!(ps_field(main, "pgid"), ps_field(escapee, "pgid"));
+    // a dead entry of the tree on the pid the escapee holds now
+    h.record_for_test(escapee, 1);
+    let rep = h.cancel(Duration::from_millis(500)).unwrap();
+    let left = still_running(&[escapee]);
+    let _ = Command::new("kill")
+        .args(["-9", &escapee.to_string()])
+        .status();
+    assert_eq!(
+        left,
+        Vec::<u32>::new(),
+        "reason: escapee left running; steps {:?}",
+        rep.steps
+    );
+    assert!(
+        rep.steps.iter().any(|s| s.targets.contains(&escapee)),
+        "reason: escapee never signalled; steps {:?}",
+        rep.steps
+    );
+}
+
+/// The other side of the reused-parent check: the same child is adopted
+/// while its parent is still the recorded process (same start time). Knife
+/// RP2 (`&& false` on the parent check) turns this red. Only `scan()` and
+/// `known()` are called, so nothing is signalled.
+#[test]
+fn a_child_of_a_recorded_parent_still_running_is_adopted() {
+    let mut bystander = Command::new("sleep").arg("30").spawn().unwrap();
+    let bpid = bystander.id();
+    let mut h = spawn_tree(&spec_watch("complete", "s-live-parent", false)).unwrap();
+    let _ = lines(&mut h);
+    h.wait_root(Duration::from_secs(10)).unwrap();
+    let me = std::process::id();
+    let start = TreeHandle::start_time_for_test(me).expect("this test process is in the table");
+    h.record_for_test(me, start);
+    h.scan().unwrap();
+    let known = h.known();
+    bystander.kill().unwrap();
+    bystander.wait().unwrap();
+    assert!(
+        known.contains(&bpid),
+        "reason: not adopted {bpid}: {known:?}"
+    );
 }
 
 /// A lineage pass that cannot list the processes is incomplete, so a cancel

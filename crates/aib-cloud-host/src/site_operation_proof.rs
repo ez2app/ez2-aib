@@ -12,6 +12,10 @@ use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 const PREFIX: &str = "ez2-site-op-v1";
+/// The pushes' bytes (PLAN-site-pv19 r26 §1, afb95 Q2): a prefix of their own, never a v1 tail,
+/// so a v1 signature never verifies a v2 action nor the other way round. The action's parameters
+/// are fixed lines between the target and the plan id.
+const PREFIX_V2: &str = "ez2-site-op-v2";
 const MAX_VALIDITY: u64 = 600;
 
 #[derive(Clone, Copy)]
@@ -36,6 +40,35 @@ pub enum Target<'a> {
     Golive {
         code: &'a str,
     },
+    /// v2 (IFACE-site-push r0 §2): one plugin or theme folder from a staged package onto a site
+    Push {
+        code: &'a str,
+        /// `plugin` / `theme` (never a must-use plugin, r26 §3)
+        kind: &'a str,
+        slug: &'a str,
+        pkg_sha256: &'a str,
+    },
+    /// v2: put back what one push changed
+    PushUndo {
+        code: &'a str,
+        push_id: &'a str,
+    },
+}
+
+/// A site code: 8 of `a-z` / `2-7`.
+fn code_ok(code: &str) -> bool {
+    code.len() == 8
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))
+}
+
+/// A plugin's or theme's folder name (r26 §1): `[a-z0-9-]{1,64}`.
+pub fn slug_ok(slug: &str) -> bool {
+    (1..=64).contains(&slug.len())
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// Loaded from host-controlled plan storage. Times are Unix seconds.
@@ -111,11 +144,29 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Fixed UTF-8 fields, each ending with LF, including the last one.
 pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
-    let (action, target) = match plan.target {
+    let mut params = String::new();
+    let (prefix, action, target) = match plan.target {
+        Target::Push {
+            code,
+            kind,
+            slug,
+            pkg_sha256,
+        } if code_ok(code)
+            && matches!(kind, "plugin" | "theme")
+            && slug_ok(slug)
+            && lower_hex(pkg_sha256, 64) =>
+        {
+            params = format!("kind {kind}\nslug {slug}\npkg_sha256 {pkg_sha256}\n");
+            (PREFIX_V2, "push", code)
+        }
+        Target::PushUndo { code, push_id } if code_ok(code) && lower_hex(push_id, 32) => {
+            params = format!("push_id {push_id}\n");
+            (PREFIX_V2, "push-undo", code)
+        }
         Target::Create { domain } | Target::CreateOwn { domain }
             if aib_cloud::edge::valid_domain(domain) =>
         {
-            ("create", domain)
+            (PREFIX, "create", domain)
         }
         Target::Archive { code }
             if code.len() == 8
@@ -123,7 +174,7 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b)) =>
         {
-            ("archive", code)
+            (PREFIX, "archive", code)
         }
         Target::Golive { code }
             if code.len() == 8
@@ -131,7 +182,7 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b)) =>
         {
-            ("golive", code)
+            (PREFIX, "golive", code)
         }
         Target::Remove { code }
             if code.len() == 8
@@ -139,7 +190,7 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b)) =>
         {
-            ("remove", code)
+            (PREFIX, "remove", code)
         }
         _ => return Err(Refusal::InvalidPlan),
     };
@@ -155,7 +206,7 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
         return Err(Refusal::InvalidPlan);
     }
     Ok(format!(
-        "{PREFIX}\n{}\n{}\n{action}\n{target}\n{}\n{}\n{}\n",
+        "{prefix}\n{}\n{}\n{action}\n{target}\n{params}{}\n{}\n{}\n",
         plan.tenant,
         plan.serial_code,
         hex(&plan.plan_sha256),
@@ -338,7 +389,7 @@ mod tests {
     #[test]
     fn golive_payload_is_the_shared_fixture() {
         let plan = Plan {
-            tenant: "jiangneng",
+            tenant: "acmetrade",
             serial_code: "0123456789abcdef",
             target: Target::Golive { code: "cdefghij" },
             plan_sha256: [0x11; 32],
@@ -350,6 +401,213 @@ mod tests {
             signing_payload(&plan).unwrap(),
             include_str!("../fixtures/site-ops/payload-golive.txt"),
             "reason: fixture_payload_golive"
+        );
+    }
+
+    fn push_plan(target: Target<'_>) -> Plan<'_> {
+        Plan {
+            tenant: "acmetrade",
+            serial_code: "0123456789abcdef",
+            target,
+            plan_sha256: [0x11; 32],
+            nonce: [0x22; 32],
+            issued_at: 1_796_130_600,
+            expires_at: 1_796_130_605,
+        }
+    }
+
+    const PKG: &str = "3333333333333333333333333333333333333333333333333333333333333333";
+
+    /// IFACE-site-push r0 §2: the push plans sign these bytes; aibd's site_op_sign signs the same
+    /// files (the gate moves first, aibd follows the fixtures).
+    #[test]
+    fn push_payloads_are_the_shared_fixtures() {
+        let push = push_plan(Target::Push {
+            code: "cdefghij",
+            kind: "plugin",
+            slug: "my-shop-tools",
+            pkg_sha256: PKG,
+        });
+        assert_eq!(
+            signing_payload(&push).unwrap(),
+            include_str!("../fixtures/site-ops/payload-push.txt"),
+            "reason: fixture_payload_push"
+        );
+        let undo = push_plan(Target::PushUndo {
+            code: "cdefghij",
+            push_id: "44444444444444444444444444444444",
+        });
+        assert_eq!(
+            signing_payload(&undo).unwrap(),
+            include_str!("../fixtures/site-ops/payload-push-undo.txt"),
+            "reason: fixture_payload_push_undo"
+        );
+    }
+
+    /// r26 §1 / §3: only `plugin` / `theme`, a `[a-z0-9-]{1,64}` slug, a 64-hex package hash and
+    /// a 32-hex push id are signable; each with its good neighbour so the rule, not any change, is
+    /// what refuses.
+    #[test]
+    fn push_fields_outside_their_shapes_are_refused() {
+        let p = |kind: &str, slug: &str, sha: &str| {
+            signing_payload(&push_plan(Target::Push {
+                code: "cdefghij",
+                kind,
+                slug,
+                pkg_sha256: sha,
+            }))
+        };
+        assert!(p("plugin", "a", PKG).is_ok());
+        assert!(p("theme", &"a".repeat(64), PKG).is_ok());
+        assert_eq!(
+            p("mu-plugin", "a", PKG),
+            Err(Refusal::InvalidPlan),
+            "reason: push_kind_mu"
+        );
+        assert_eq!(
+            p("plugin", &"a".repeat(65), PKG),
+            Err(Refusal::InvalidPlan),
+            "reason: push_slug_long"
+        );
+        for bad in ["", "A", "a_b", "a/b", "a b", "..", "a.b"] {
+            assert_eq!(
+                p("plugin", bad, PKG),
+                Err(Refusal::InvalidPlan),
+                "reason: push_slug_shape {bad:?}"
+            );
+        }
+        assert_eq!(
+            p("plugin", "a", &PKG[..63]),
+            Err(Refusal::InvalidPlan),
+            "reason: push_pkg_short"
+        );
+        assert_eq!(
+            p("plugin", "a", &PKG.to_uppercase().replace('3', "A")),
+            Err(Refusal::InvalidPlan),
+            "reason: push_pkg_upper"
+        );
+        let u = |id: &str| {
+            signing_payload(&push_plan(Target::PushUndo {
+                code: "cdefghij",
+                push_id: id,
+            }))
+        };
+        assert!(u("0123456789abcdef0123456789abcdef").is_ok());
+        assert_eq!(
+            u("0123456789abcdef0123456789abcde"),
+            Err(Refusal::InvalidPlan),
+            "reason: push_id_short"
+        );
+        assert_eq!(
+            u("0123456789abcdef0123456789abcdeG"),
+            Err(Refusal::InvalidPlan),
+            "reason: push_id_shape"
+        );
+        assert_eq!(
+            signing_payload(&push_plan(Target::Push {
+                code: "cdefghi1",
+                kind: "plugin",
+                slug: "a",
+                pkg_sha256: PKG,
+            })),
+            Err(Refusal::InvalidPlan),
+            "reason: push_code_shape"
+        );
+    }
+
+    /// afb95 Q2: v1 and v2 refuse each other. A signature over the push's lines under the v1
+    /// prefix does not verify the push; a signature over the v2 bytes does.
+    #[test]
+    fn v1_and_v2_signatures_refuse_each_other() {
+        let key = SigningKey::from_slice(&[9; 32]).unwrap();
+        let plan = push_plan(Target::Push {
+            code: "cdefghij",
+            kind: "plugin",
+            slug: "my-shop-tools",
+            pkg_sha256: PKG,
+        });
+        let v2 = signing_payload(&plan).unwrap();
+        let now = 1_796_130_601;
+        let good: Signature = key.sign(v2.as_bytes());
+        assert_eq!(
+            verify(
+                &plan,
+                "acmetrade",
+                "0123456789abcdef",
+                now,
+                &owner(&key),
+                None,
+                good.to_der().as_bytes()
+            ),
+            Ok(())
+        );
+        let v1_bytes = v2.replacen(PREFIX_V2, PREFIX, 1);
+        let as_v1: Signature = key.sign(v1_bytes.as_bytes());
+        assert_eq!(
+            verify(
+                &plan,
+                "acmetrade",
+                "0123456789abcdef",
+                now,
+                &owner(&key),
+                None,
+                as_v1.to_der().as_bytes()
+            ),
+            Err(Refusal::InvalidSignature),
+            "reason: v1_signs_v2"
+        );
+        // a v1 create signed under the v2 prefix does not verify the create
+        let create = fixture();
+        let v1 = signing_payload(&create).unwrap();
+        let as_v2: Signature = key.sign(v1.replacen(PREFIX, PREFIX_V2, 1).as_bytes());
+        let ok_v1: Signature = key.sign(v1.as_bytes());
+        let zone = Some("example.com");
+        assert_eq!(
+            verify(
+                &create,
+                "tenant-one",
+                "0123456789abcdef",
+                1001,
+                &owner(&key),
+                zone,
+                ok_v1.to_der().as_bytes()
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            verify(
+                &create,
+                "tenant-one",
+                "0123456789abcdef",
+                1001,
+                &owner(&key),
+                zone,
+                as_v2.to_der().as_bytes()
+            ),
+            Err(Refusal::InvalidSignature),
+            "reason: v2_signs_v1"
+        );
+        // a push signed over another package does not verify this one
+        let other_pkg = "34".repeat(32);
+        let other = push_plan(Target::Push {
+            code: "cdefghij",
+            kind: "plugin",
+            slug: "my-shop-tools",
+            pkg_sha256: &other_pkg,
+        });
+        let theirs: Signature = key.sign(signing_payload(&other).unwrap().as_bytes());
+        assert_eq!(
+            verify(
+                &plan,
+                "acmetrade",
+                "0123456789abcdef",
+                now,
+                &owner(&key),
+                None,
+                theirs.to_der().as_bytes()
+            ),
+            Err(Refusal::InvalidSignature),
+            "reason: push_pkg_not_signed"
         );
     }
 

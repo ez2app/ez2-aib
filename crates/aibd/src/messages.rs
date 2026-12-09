@@ -66,6 +66,18 @@ pub fn thread_of(a: &str, b: &str) -> String {
     }
 }
 
+/// Whether `thread_id` is the thread aibd writes to the reader `me` in a system voice (the
+/// 自動推進's work order, a seat's own next step sent back: [`crate::seat_send::SYSTEM_FROM`] /
+/// [`crate::seat_send::NEXT_FROM`]). Those senders are not [`key_ok`] keys, so [`ends`] does not
+/// read such a thread; only that very thread with `me` counts (5b560 12-08 19:5x: seat_done on a
+/// next step was 404 thread_not_found every time).
+pub fn system_thread_of(thread_id: &str, me: &str) -> bool {
+    key_ok(me)
+        && [crate::seat_send::SYSTEM_FROM, crate::seat_send::NEXT_FROM]
+            .iter()
+            .any(|s| thread_id == thread_of(s, me))
+}
+
 /// The two ends of a thread id, when it is one.
 pub fn ends(thread_id: &str) -> Option<(&str, &str)> {
     let (a, b) = thread_id.split_once('~')?;
@@ -666,7 +678,8 @@ pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> 
     // to it (0eed7 VERIFY-pv6 M2: seat_done on a post that named the seat was 404 every time);
     // the thread's own read mark is the timeline's (thread_read, catch-up) and is not moved here
     let shared = thread_id.starts_with("t_");
-    if !shared && !ends(thread_id).is_some_and(|(a, b)| a == me || b == me) {
+    let system = system_thread_of(thread_id, &me);
+    if !shared && !system && !ends(thread_id).is_some_and(|(a, b)| a == me || b == me) {
         return refuse(StatusCode::NOT_FOUND, "thread_not_found", "no such thread");
     }
     // a host seat reads the owner's rows only, by their ids too
@@ -1550,5 +1563,20 @@ mod tests {
         assert_eq!(st("read", false), "received");
         assert_eq!(st("done", false), "processed");
         assert_eq!(st("delivered", true), "failed");
+    }
+
+    /// The system threads a reader may read: exactly `<voice>~me` for the two system voices,
+    /// never another reader's, never another system name.
+    #[test]
+    fn a_system_thread_is_only_the_readers_own() {
+        let me = "seat:seat_a";
+        assert!(system_thread_of("seat:seat_a~system:next", me));
+        assert!(system_thread_of("seat:seat_a~system:drive", me));
+        assert!(!system_thread_of("seat:seat_b~system:next", me));
+        assert!(!system_thread_of("seat:seat_a~system:other", me));
+        assert!(!system_thread_of("system:next~seat:seat_a", me));
+        assert!(!system_thread_of("seat:seat_a~seat:seat_b", me));
+        assert!(!system_thread_of("system:next~system:next", "system:next"));
+        assert_eq!(ends("seat:seat_a~system:next"), None);
     }
 }

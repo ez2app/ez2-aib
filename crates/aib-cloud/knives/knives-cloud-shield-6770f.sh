@@ -6,11 +6,20 @@
 # guard_blocks wraps every platform block but a live own domain's and leaves guarded ones alone. SH14-SH23 (3e53b
 # e17b31fbf3 M1 / L2): a live own domain's block is left out only under the names the tables give it (domain, or
 # domain and www.domain), a code given twice is not; braces inside the route never close it early or stay open.
+# OW1-OW8, OW13-OW14 (6770f 12-04, ANS-s6-platform-block, ebab8 21:45 / 21:47 / 23:2x, 3e53b 21:46): a block under `# ez2:own <name>`
+# is the platform's own: guarded shape required, every name on the platform list (a wildcard only *.<listed>),
+# never unmarked; a customer's wildcard stays refused; edge domain add sees its names; a block never runs into it.
+# OT1-OT8 (6770f 12-05, ebab8 13:05 甲, 3e53b CHECKLIST-shield-own-tls-file): an own block may have exactly one line
+# `\ttls /etc/caddy/<dir>/origin.crt /etc/caddy/<dir>/origin.key` before the white-label import, <dir> [a-z0-9-]{1,32} and
+# the same twice; a second tls line, another shape or place, or the same line in a customer's block is refused.
 # Each knife, put in, must turn its test red. Run from the repo root.
 set -eo pipefail
 set -eu
 sh() { python3 -I scripts/knife.py crates/aib-cloud/src/shield.rs "$1" "$2" --expect-fail "shield::tests::$3" \
          -- cargo test -p aib-cloud --locked --lib "shield::tests::$3"; }
+# OW: another file of the crate ($1 = file under crates/aib-cloud/src, $4 = module::tests::name)
+cl() { python3 -I scripts/knife.py "crates/aib-cloud/src/$1" "$2" "$3" --expect-fail "$4" \
+         -- cargo test -p aib-cloud --locked --lib "$4"; }
 # SH1 the guard not the route's first line still counts as guarded
 sh '        if *g == guard && inner.iter().all(|l| l.starts_with("\t\t") || l.is_empty()));' \
    '        if (*g == guard || g.starts_with("\t\t")) && inner.iter().all(|l| l.starts_with("\t\t") || l.is_empty())); // knife' \
@@ -28,8 +37,8 @@ sh '        if snippet_at.is_some_and(|s| s > i) {' \
    '        if snippet_at.is_some_and(|s| s > i + 99) { // knife' \
    the_snippet_must_be_there_once_with_the_dated_ranges
 # SH5 a wildcard block passes
-sh "        if names.contains('*') {" \
-   '        if names.contains("**") { // knife' \
+sh "        if names.contains('*') && !own_ok {" \
+   '        if names.contains("**") && !own_ok { // knife' \
    names_the_guard_cannot_cover_are_refused
 # SH6 a site block without a marker passes
 sh '            out.push(found(names, "unmarked_site"));' \
@@ -119,3 +128,71 @@ sh '            out.push(found(code, "reach_left"));' \
 sh "    if one.len() != 1 || block.starts_with('#') || !reach_left(caddyfile).is_empty() {" \
    "    if one.len() != 1 || block.starts_with('#') { // knife" \
    a_reach_block_is_named_while_it_is_there
+# OW1 the mark is not read: the platform block is unmarked again and the whole entry refused
+sh '            own = own_name(l);' \
+   '            own = own_name(l).filter(|_| false);' a_platform_block_of_our_own_is_read_with_its_mark
+# OW2 the platform block's wildcard is refused even with its names on the list
+sh "        if names.contains('*') && !own_ok {" \
+   "        if names.contains('*') {" a_platform_block_of_our_own_is_read_with_its_mark
+# OW3 the platform block need not be guarded
+sh '            if !own_guarded(&b.body) {' \
+   '            if false && !own_guarded(&b.body) {' a_platform_block_of_our_own_is_read_with_its_mark
+# OW4 names off the platform list are let through
+sh '            if !own_ok {' \
+   '            if false && !own_ok {' a_platform_block_of_our_own_is_read_with_its_mark
+# OW5 a wildcard two levels deep under a listed domain is let through
+sh "            Some(rest) => !rest.contains('*') && platform.iter().any(|p| p == rest)," \
+   "            Some(rest) => crate::sitecreate::is_platform(rest, platform)," a_platform_block_of_our_own_is_read_with_its_mark
+# OW6 a plain name off the platform list is let through
+sh "            None => !n.contains('*') && platform.iter().any(|p| p == n)," \
+   "            None => !n.contains('*')," a_platform_block_of_our_own_is_read_with_its_mark
+# OW13 a plain name under a listed domain is let through (ebab8 23:2x: word for word only)
+sh "            None => !n.contains('*') && platform.iter().any(|p| p == n)," \
+   "            None => !n.contains('*') && crate::sitecreate::is_platform(n, platform)," a_platform_block_of_our_own_is_read_with_its_mark
+# OW7 edge domain add does not see the platform block's names
+cl edge.rs '        if line.starts_with(crate::shield::OWN_MARK) {' \
+   '        if false && line.starts_with(crate::shield::OWN_MARK) {' edge::tests::add_refusals
+# OW8 a site block whose brace is broken runs into the platform block
+cl quarantine.rs '        t.starts_with("# site:") || t.starts_with(crate::shield::OWN_MARK)' \
+   '        t.starts_with("# site:") || (false && t.starts_with(crate::shield::OWN_MARK))' quarantine::tests::block_ends_and_page_paths
+# OW14 the names are read as Caddy's host matcher holds them (scheme and port taken off): http://ez2.page passes
+sh "    let names: Vec<&str> = own_words(head);" \
+   "    let names: Vec<&str> = { let _ = own_words(head); head_names(head) };" a_platform_block_of_our_own_is_read_with_its_mark
+# OW17 an own site's block written for plain HTTP is left out as the own site (f163c r3 N2)
+sh '            let w = w.strip_prefix("https://").unwrap_or(w);' \
+   '            let w = w.split_once("://").map_or(w, |x| x.1);' an_own_block_is_left_out_only_with_the_tables_names
+# OW18 an own site's block on another port is left out as the own site (f163c r3 N2)
+sh "            (!w.contains(':') && !w.contains('/')).then_some(w)" \
+   "            Some(w.rsplit_once(':').map_or(w, |x| x.0))" an_own_block_is_left_out_only_with_the_tables_names
+# OT1 any tls line before the import counts (an e-mail, a block, a second argument)
+sh '        [first, rest @ ..] if own_tls_line(first) => guarded(rest),' \
+   '        [first, rest @ ..] if own_tls_line(first) || first.starts_with("\ttls") => guarded(rest),' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT2 a second tls line (or any line) after the first is let through
+sh '        [first, rest @ ..] if own_tls_line(first) => guarded(rest),' \
+   '        [first, rest @ ..] if own_tls_line(first) => own_guarded(rest),' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT3 the key in another folder than the certificate
+sh '    dir_ok && key.strip_suffix("/origin.key") == Some(dir)' \
+   '    dir_ok && key.ends_with("/origin.key")' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT4 an empty folder name
+sh '    let dir_ok = (1..=32).contains(&dir.len())' \
+   '    let dir_ok = (0..=32).contains(&dir.len())' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT5 any byte in the folder name (`.`, upper case, `/`)
+sh $'        && dir\n            .bytes()' \
+   $'        && dir.is_ascii() || dir\n            .bytes()' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT6 another root than /etc/caddy
+sh '    let Some(rest) = l.strip_prefix("\ttls /etc/caddy/") else {' \
+   '    let Some(rest) = l.strip_prefix("\ttls /etc/caddy/").or(l.strip_prefix("\ttls /etc/ssl/")) else {' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT7 a customer's block takes the own block's rule
+sh '        if !guarded(&b.body) && !own_exempt(caddyfile, own_live, code, b.head) {' \
+   '        if !own_guarded(&b.body) && !own_exempt(caddyfile, own_live, code, b.head) {' \
+   an_own_block_may_name_its_own_certificate_in_one_line
+# OT8 the own block read with the old rule only (the S6 candidate refused: positive control of the change)
+sh '            if !own_guarded(&b.body) {' \
+   '            if !own_guarded(&b.body) || !guarded(&b.body) {' \
+   an_own_block_may_name_its_own_certificate_in_one_line

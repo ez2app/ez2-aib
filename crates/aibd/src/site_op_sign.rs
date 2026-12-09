@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! G3 (CONTRACT-jiangneng-site-ops-216d5-1201 §managed-host gate, FLOW-andywin-owner-key-c2f0b-1201 G3):
+//! G3 (CONTRACT-acmetrade-site-ops-216d5-1201 §managed-host gate, FLOW-andywin-owner-key-c2f0b-1201 G3):
 //! the owner's Hello signature over a managed-host site-operation plan, made by aibd.
 //!
 //! - [`parse_plan`]: the gate's `site-plan` answer (`key value` lines, fixed order), read
@@ -458,7 +458,7 @@ mod tests {
         let p = parse_plan(create).unwrap();
         assert_eq!(
             (p.action, p.shown_domain(), p.tenant.as_str()),
-            (Action::Create, "new.sonar-inc.dev", "jiangneng"),
+            (Action::Create, "new.sonar-inc.dev", "acmetrade"),
             "reason: gate_plan_create"
         );
         let p = parse_plan(archive).unwrap();
@@ -547,7 +547,7 @@ mod tests {
     #[test]
     fn an_archive_plan_names_its_domain() {
         let t = format!(
-            "plan_id {ID}\nplan_sha256 {ID}\ntenant jiangneng\nserial 0123456789abcdef\naction archive\ntarget abcdefgh\nnonce {NONCE}\nexpires_at 1600\ndomain lab.sonar-inc.dev\nretention_days 30\n"
+            "plan_id {ID}\nplan_sha256 {ID}\ntenant acmetrade\nserial 0123456789abcdef\naction archive\ntarget abcdefgh\nnonce {NONCE}\nexpires_at 1600\ndomain lab.sonar-inc.dev\nretention_days 30\n"
         );
         let p = parse_plan(&t).unwrap();
         assert_eq!(p.retention_days, Some(30));
@@ -560,7 +560,7 @@ mod tests {
     #[test]
     fn a_remove_plan_is_for_an_archived_site_only() {
         let head = format!(
-            "plan_id {ID}\nplan_sha256 {ID}\ntenant jiangneng\nserial 0123456789abcdef\naction remove\ntarget abcdefgh\nnonce {NONCE}\nexpires_at 1600\n"
+            "plan_id {ID}\nplan_sha256 {ID}\ntenant acmetrade\nserial 0123456789abcdef\naction remove\ntarget abcdefgh\nnonce {NONCE}\nexpires_at 1600\n"
         );
         let p = parse_plan(&format!("{head}domain lab.sonar-inc.dev\nstate archived\n")).unwrap();
         assert_eq!(p.action, Action::Remove, "reason: remove_read");
@@ -586,7 +586,7 @@ mod tests {
         );
         assert_eq!(
             payload(&p),
-            format!("ez2-site-op-v1\njiangneng\n0123456789abcdef\nremove\nabcdefgh\n{ID}\n{NONCE}\n1600\n"),
+            format!("ez2-site-op-v1\nacmetrade\n0123456789abcdef\nremove\nabcdefgh\n{ID}\n{NONCE}\n1600\n"),
             "reason: remove_payload"
         );
         const BAD: &str = "site_op_plan_unreadable";

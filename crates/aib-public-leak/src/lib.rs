@@ -111,6 +111,7 @@ pub struct Finding {
 }
 
 pub mod local;
+pub mod tree_words;
 
 /// One denylist entry, lower-cased.
 #[derive(Debug, Clone, PartialEq, Eq)]

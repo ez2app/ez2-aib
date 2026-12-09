@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! An owner's "stop and archive" of one site (`site-op-run`, action `archive`; ebab8 21:51,
-//! CONTRACT-jiangneng-site-ops-216d5-1201 §29–30). Nothing is destroyed and nothing deleted:
+//! CONTRACT-acmetrade-site-ops-216d5-1201 §29–30). Nothing is destroyed and nothing deleted:
 //!
 //! 1. The site's table row, its site record and its archive record must agree: the record's
 //!    tenant is the operation's, its container and main domain are the row's; a site with an
@@ -477,12 +477,12 @@ mod tests {
     fn archive_takes_the_site_off_the_edge_stops_it_and_keeps_it() {
         // the fixture record must be a whole record, or every other test passes for nothing
         assert!(
-            aib_cloud::site::spec_from_record_strict(&rec("t-4my9g4")).is_ok(),
+            aib_cloud::site::spec_from_record_strict(&rec("t-zz9zz9")).is_ok(),
             "reason: archive_fixture_record_whole {:?}",
-            aib_cloud::site::spec_from_record_strict(&rec("t-4my9g4")).err()
+            aib_cloud::site::spec_from_record_strict(&rec("t-zz9zz9")).err()
         );
-        let mut h = fake("t-4my9g4");
-        let done = archive(&mut h, "t-4my9g4", &row(), "op1", NOW);
+        let mut h = fake("t-zz9zz9");
+        let done = archive(&mut h, "t-zz9zz9", &row(), "op1", NOW);
         assert_eq!(
             done,
             Done::Succeeded(vec![
@@ -543,7 +543,7 @@ mod tests {
     fn another_tenants_site_is_not_touched() {
         let mut h = fake("t-other1");
         assert_eq!(
-            archive(&mut h, "t-4my9g4", &row(), "op1", NOW),
+            archive(&mut h, "t-zz9zz9", &row(), "op1", NOW),
             Done::Failed("forbidden"),
             "reason: archive_other_tenant"
         );
@@ -556,11 +556,11 @@ mod tests {
 
     #[test]
     fn a_row_that_names_another_container_is_not_touched() {
-        let mut h = fake("t-4my9g4");
+        let mut h = fake("t-zz9zz9");
         let mut r = row();
         r.vmid = 116;
         assert_eq!(
-            archive(&mut h, "t-4my9g4", &r, "op1", NOW),
+            archive(&mut h, "t-zz9zz9", &r, "op1", NOW),
             Done::Failed("forbidden"),
             "reason: archive_row_mismatch"
         );
@@ -573,10 +573,10 @@ mod tests {
 
     #[test]
     fn an_archived_site_is_not_archived_again() {
-        let mut h = fake("t-4my9g4");
+        let mut h = fake("t-zz9zz9");
         h.archived = Some(json!({"state": "archived"}));
         assert_eq!(
-            archive(&mut h, "t-4my9g4", &row(), "op2", NOW),
+            archive(&mut h, "t-zz9zz9", &row(), "op2", NOW),
             Done::Failed("already_archived"),
             "reason: archive_twice"
         );
@@ -589,10 +589,10 @@ mod tests {
 
     #[test]
     fn a_site_left_half_archived_is_not_called_archived() {
-        let mut h = fake("t-4my9g4");
+        let mut h = fake("t-zz9zz9");
         h.archived = Some(json!({"state": "archiving"}));
         assert_eq!(
-            archive(&mut h, "t-4my9g4", &row(), "op2", NOW),
+            archive(&mut h, "t-zz9zz9", &row(), "op2", NOW),
             Done::NeedsRecovery("archive_unverified"),
             "reason: archive_half_done"
         );
@@ -602,10 +602,10 @@ mod tests {
     #[test]
     fn a_step_that_fails_after_the_record_needs_a_person() {
         for (fail, stopped) in [("entry", false), ("stop", false)] {
-            let mut h = fake("t-4my9g4");
+            let mut h = fake("t-zz9zz9");
             h.fail = fail;
             assert_eq!(
-                archive(&mut h, "t-4my9g4", &row(), "op1", NOW),
+                archive(&mut h, "t-zz9zz9", &row(), "op1", NOW),
                 Done::NeedsRecovery("archive_unverified"),
                 "reason: archive_fail_{fail}"
             );
@@ -624,9 +624,9 @@ mod tests {
 
     #[test]
     fn a_missing_suspension_page_refuses_before_anything_changes() {
-        let mut h = fake("t-4my9g4");
+        let mut h = fake("t-zz9zz9");
         h.fail = "page";
-        let done = archive(&mut h, "t-4my9g4", &row(), "op1", NOW);
+        let done = archive(&mut h, "t-zz9zz9", &row(), "op1", NOW);
         assert_eq!(
             done,
             Done::Failed("platform_not_shielded"),

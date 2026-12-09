@@ -8,10 +8,34 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
   until the file here changes too.
 - read by: aibd `site_op_sign` tests (`parse_plan`) and `site_op_web` tests (`operation_of`,
   `status_body`), unchanged: the two ends cannot each stay green while not fitting each other.
-- `sites-owner.txt`: the gate's owner `sites` answer (gate.rs `sites_can_archive` test; live sites only, so no `golive` line: that one is only for an own domain's site waiting for DNS, gate.rs `sites_golive_waiting_only`), read
+- `sites-owner.txt`: the gate's owner `sites` answer (gate.rs `sites_can_archive` test; `mask <domain> unread` lines because the test writes no mask book (ebab8 20:43 第 3 項); live sites only, so no `golive` line: that one is only for an own domain's site waiting for DNS, gate.rs `sites_golive_waiting_only`), read
   by aibd `ez2_host::sites_of` (can_archive / can_remove).
 - `status-remove-needs-recovery.txt` carries the `code` line since 6770f c7dc834d85.
 - `result-remove-failed.txt` / `status-remove-failed.txt`: a refused remove (`not_archived`), the page's most common end (f163c L1).
 - `plan-create-own.txt`: a custom domain create with `www_mode with_www` (6770f r0 1.2), TXT value
   pinned to `AbCdEf0123456789_-xyzQ`; aibd reads it through `ez2_host::clean` first.
 - `plan-golive.txt` / `payload-golive.txt`: the gate's own go-live plan (dispatch golive test) and the bytes its proof checks (site_operation_proof test); aibd parses the plan through `ez2_host::clean` and signs exactly `payload-golive.txt` (08de5 r2: one shape both ends).
+- `payload-push.txt` / `payload-push-undo.txt` (IFACE-site-push-host-aibd-001c4-1208 §2): the v2 bytes
+  (`ez2-site-op-v2`, the action's parameter lines between the target and the plan id) the push plans
+  sign, written by `site_operation_proof` tests (package hash pinned to `33`×32, push id to `44`×16);
+  aibd's `site_op_sign` v2 signs exactly these (the gate moves first).
+- `plan-push-undo.txt` (IFACE-site-push r1 §1): the gate's `site-plan push-undo` answer for the
+  last push in `push-list.txt` (site_push_plan test; plan id `11`×32, nonce `22`×32 pinned as in
+  `plan-push.txt`). `pushed_at` is the ledger's own time (`YYYYMMDDtHHMMSSz`).
+- `push-list.txt`: root's push ledger as `site-push-list <code>` answers it (one line a push, oldest
+  first, at most the last 20; state `applied` / `restored` / `undone` / `needs_recovery`); read by
+  `site_push_plan::ledger_rows` and the gate route test.
+- `result-push-succeeded.txt` / `result-push-undo-succeeded.txt`: root's result file for a v2 push
+  (`check ok`; `check restored` has the same lines) and for its undo (`files_removed` = the files
+  the push added, `files_put_back` = the old folder's files read back, `reload ok` / `not_ready`
+  (a refused reload is said, not a failed undo; afb95 N1), `check undone`), written by the
+  `site_push_run` worker tests (push id pinned to `44`×16). A failure is `failed` + `code`; a
+  read-back that does not match is `needs_recovery` + `code push_restore_failed`, or
+  `push_undo_extra_files` when every old file is back but the plugin left new files in its folder
+  (afb95 N2: a person looks).
+- `status-push-succeeded.txt` / `status-push-undo-succeeded.txt` (aeb5c #944 M, 18992): the gate's
+  `site-op-status` answer for those two result files, written by `site_operation_dispatch`
+  `answers_are_the_shared_fixtures_aibd_reads`. `status()` lets a push / push-undo result's own lines
+  through (push_id, overwrite, active, files_*, reload, check), each in its grammar, for a push result
+  only. aibd's `site_push` tests read these, never the result files: a line the gate drops turns
+  both ends red.

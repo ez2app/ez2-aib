@@ -348,6 +348,10 @@ pub struct TreeHandle {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     root_lost: bool,
     known: BTreeMap<u32, u64>,
+    /// M1 (afb95 REVIEW-pr945): records whose pid a read showed held by
+    /// another process (another start time). Kept for the count only: never
+    /// a parent, never signalled.
+    released: BTreeSet<(u32, u64)>,
     found_by_marker: Vec<u32>,
     found_by_watch: Vec<u32>,
     found_by_lineage: Vec<u32>,
@@ -764,6 +768,7 @@ pub fn start_tree(spec: &SpawnSpec) -> Result<TreeHandle, StartFailedOr> {
         own_wait: wait_err.is_some(),
         root_lost: false,
         known: BTreeMap::new(),
+        released: BTreeSet::new(),
         found_by_marker: Vec::new(),
         found_by_watch: Vec::new(),
         found_by_lineage: Vec::new(),
@@ -998,6 +1003,21 @@ impl TreeHandle {
         self.known.insert(pid, start_time);
     }
 
+    /// Test hook: the unique id a record was taken with (a pid reused within the same second
+    /// differs only here).
+    #[doc(hidden)]
+    pub fn record_unique_for_test(&mut self, pid: u32, unique: u64) {
+        self.uniques.insert(pid, unique);
+    }
+
+    /// Test hook: `pid`'s start time as the scans read it (`None` = not in the table).
+    #[doc(hidden)]
+    pub fn start_time_for_test(pid: u32) -> Option<u64> {
+        let mut sys = new_system().ok()?;
+        refresh(&mut sys, false);
+        sys.process(Pid::from_u32(pid)).map(|p| p.start_time())
+    }
+
     /// Test hook: what the fork watcher holds right now, without merging it.
     #[doc(hidden)]
     pub fn watched_for_test(&self) -> Vec<u32> {
@@ -1038,18 +1058,33 @@ impl TreeHandle {
     fn absorb(&mut self) {
         #[cfg(target_os = "macos")]
         if let Some(w) = &self.watch {
-            for (pid, start) in w.snapshot() {
-                if let std::collections::btree_map::Entry::Vacant(e) = self.known.entry(pid) {
-                    e.insert(start);
-                    self.found_by_watch.push(pid);
-                }
-            }
-            for (pid, u) in w.uniques() {
-                self.uniques.entry(pid).or_insert(u);
-            }
+            let snap: BTreeMap<u32, u64> = w.snapshot().into_iter().collect();
+            let uniques = w.uniques();
             self.gaps.extend(w.gaps());
             // never reset: once seen, the widened check holds to the stop
             self.unread_gone |= w.unread_gone();
+            for (&pid, &start) in &snap {
+                match self.known.get(&pid) {
+                    None => {}
+                    // M1 (afb95 REVIEW-pr945): the watcher saw a newer process
+                    // on a recorded pid, so the record is a dead one: it gives
+                    // up the key
+                    Some(&old) if old < start && pid != self.root => self.release(pid, old),
+                    Some(_) => continue,
+                }
+                self.known.insert(pid, start);
+                self.found_by_watch.push(pid);
+            }
+            for (pid, u) in uniques {
+                // only for the process recorded now: a released record's
+                // unique id would make the new owner fail `unique_ok`
+                if snap
+                    .get(&pid)
+                    .is_some_and(|s| self.known.get(&pid) == Some(s))
+                {
+                    self.uniques.entry(pid).or_insert(u);
+                }
+            }
         }
     }
 
@@ -1216,6 +1251,7 @@ impl TreeHandle {
 
     fn scan_with(&mut self, sys: &System) {
         self.absorb();
+        self.release_reused(sys);
         // start times from this refresh validate the M1 cache (M4)
         self.m1_cache.starts = sys
             .processes()
@@ -1228,6 +1264,36 @@ impl TreeHandle {
         }
     }
 
+    /// M1 (afb95 REVIEW-pr945): a record whose pid this read shows held by
+    /// another process (in the table, another start time) is dead for sure;
+    /// it gives up the key so the new owner is judged by the usual rules
+    /// (adopted if it is ours, left alone if not). A pid missing from the
+    /// table or with an unread start (0) is not proof: the record stays. The
+    /// root is never released (macOS keeps it unreaped, H1).
+    fn release_reused(&mut self, sys: &System) {
+        let reused: Vec<(u32, u64)> = self
+            .known
+            .iter()
+            .filter(|(pid, start)| {
+                **pid != self.root
+                    && sys.process(Pid::from_u32(**pid)).is_some_and(|p| {
+                        let now = p.start_time();
+                        now != 0 && now != **start
+                    })
+            })
+            .map(|(p, s)| (*p, *s))
+            .collect();
+        for (pid, start) in reused {
+            self.release(pid, start);
+        }
+    }
+
+    fn release(&mut self, pid: u32, start: u64) {
+        self.known.remove(&pid);
+        self.uniques.remove(&pid);
+        self.released.insert((pid, start));
+    }
+
     fn ppid_scan(&mut self, sys: &System) {
         let me = std::process::id();
         loop {
@@ -1238,10 +1304,19 @@ impl TreeHandle {
                     continue;
                 }
                 if let Some(parent) = p.parent() {
-                    if let Some(&pstart) = self.known.get(&parent.as_u32()) {
-                        // A child cannot be older than its recorded parent;
-                        // an older one means the parent pid was reused.
-                        if p.start_time() >= pstart {
+                    let ppid = parent.as_u32();
+                    if let Some(&pstart) = self.known.get(&ppid) {
+                        // A child cannot be older than its recorded parent.
+                        // That alone never catches a reused parent pid (the
+                        // new owner and its children are always newer), so
+                        // the parent must also be, in this same read, the
+                        // process recorded: 39ac5's stop SIGTERMed Andy's own
+                        // swap script, a child of a zsh that held a pid the
+                        // seat's tree (45362 entries) had once recorded
+                        // (READ-swap-kill-tree-18992-1208). A dead entry is
+                        // never anyone's parent.
+                        let parent_ours = running(sys, ppid, pstart) && self.unique_ok(ppid);
+                        if p.start_time() >= pstart && parent_ours {
                             self.known.insert(pid, p.start_time());
                             self.note_unique(pid);
                             added = true;
@@ -1269,6 +1344,7 @@ impl TreeHandle {
     }
 
     fn sweep_with(&mut self, sys: &System) {
+        self.release_reused(sys);
         let want = format!("{SESSION_ENV}={}", self.session_id);
         let me = std::process::id();
         for (pid, p) in sys.processes() {
@@ -1407,7 +1483,7 @@ impl TreeHandle {
         Ok(Report {
             steps,
             survivors,
-            tree_size: self.known.len(),
+            tree_size: self.known.len() + self.released.len(),
             found_by_marker: self.found_by_marker.clone(),
             found_by_watch: self.found_by_watch.clone(),
             forks_seen: self.forks_seen(),

@@ -1,0 +1,11 @@
+operation 20261201T130000Z-0123abcd succeeded
+action push
+site_code abcdefgh
+push_id 44444444444444444444444444444444
+overwrite existing
+active yes
+files_added 1
+files_replaced 1
+files_removed 0
+files_kept 1
+check ok

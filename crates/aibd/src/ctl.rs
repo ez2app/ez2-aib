@@ -1365,6 +1365,7 @@ fn mcp_base_tools() -> Value {
                     "track": {"type": "integer", "minimum": 0, "maximum": 100},
                     "why": {"type": "string"},
                     "idea": {"type": "string"},
+                    "next": {"type": "string", "description": "your own next step, one line, at most 300 characters: when you hand the turn back, the person's page may send it back to you after 15 s; never a step for the person (those are refused)"},
                 },
                 "required": ["item", "done", "total", "state"],
                 "additionalProperties": false,
@@ -1533,32 +1534,28 @@ fn site_tools() -> Value {
         },
         {
             "name": "site_push",
-            "description": "Replace one folder of the site with a folder from your own working folder (管理網站 seats only): wp-content/themes|plugins|mu-plugins/<slug>/. The owner opens a short push window for this seat and site on this computer (the call waits up to 120 s; without one it ends owner_window_needed); every push is shown to the owner. The host backs the old folder up first, checks every .php, and puts the old one back by itself if the site breaks. Refused: links, .htaccess, .user.ini, php.ini, wp-config.php, *.phar; at most 64 MB, 8000 files, 16 MB a file.",
+            "description": "Copy a folder from your own working folder onto one folder of a stage (test) site (管理網站 seats only): wp-content/themes|plugins/<slug>/. Files in the package are added or replaced; files on the site that are not in the package stay (files.removed is 0). The owner opens a short push window for this seat and site on this computer (the call waits up to 120 s; without one it ends owner_window_needed); every push is shown to the owner. A live site is refused (push_live_refused); while any earlier push of the site waits for a person (needs_recovery), push and undo are refused (push_needs_recovery). The host keeps the old files and puts them back by itself if the site breaks after the push (check: restored). Refused: links, .htaccess, .user.ini, php.ini, wp-config.php, *.phar; at most 64 MB, 8000 files, 16 MB a file.",
             "inputSchema": {"type": "object", "properties": {
                 "site": {"type": "string"},
-                "kind": {"type": "string", "enum": ["theme", "plugin", "mu-plugin"]},
+                "kind": {"type": "string", "enum": ["theme", "plugin"]},
                 "slug": {"type": "string", "description": "[a-z0-9][a-z0-9-]{0,62}"},
                 "dir": {"type": "string", "description": "a folder inside your working folder"},
             }, "required": ["site", "kind", "slug", "dir"], "additionalProperties": false},
         },
         {
             "name": "site_push_list",
-            "description": "The host's backups of one pushed folder, newest first (管理網站 seats only).",
+            "description": "The site's latest pushes, newest first, at most 20: push_id, at, kind, slug, state (applied / undone / restored) (管理網站 seats only).",
             "inputSchema": {"type": "object", "properties": {
                 "site": {"type": "string"},
-                "kind": {"type": "string", "enum": ["theme", "plugin", "mu-plugin"]},
-                "slug": {"type": "string"},
-            }, "required": ["site", "kind", "slug"], "additionalProperties": false},
+            }, "required": ["site"], "additionalProperties": false},
         },
         {
             "name": "site_push_undo",
-            "description": "Put a pushed folder back to a backup (the newest when none is named) (管理網站 seats only). Needs the owner's push window, as site_push.",
+            "description": "Undo the site's latest applied push: its old files back, its new files removed (管理網站 seats only). Only the latest one (push_not_latest). Needs the owner's push window, as site_push. Done: check undone, files.removed (the push's new files) and files.put_back (the old folder's files; 0 if there was none).",
             "inputSchema": {"type": "object", "properties": {
                 "site": {"type": "string"},
-                "kind": {"type": "string", "enum": ["theme", "plugin", "mu-plugin"]},
-                "slug": {"type": "string"},
-                "backup": {"type": "string", "description": "an id from site_push_list"},
-            }, "required": ["site", "kind", "slug"], "additionalProperties": false},
+                "push_id": {"type": "string", "description": "32 lowercase hex, from site_push or site_push_list"},
+            }, "required": ["site", "push_id"], "additionalProperties": false},
         },
         {
             "name": "site_php_reload",
@@ -2028,7 +2025,9 @@ fn seat_now_all(c: &Client) -> Result<String, String> {
 
 fn seat_now_set(c: &Client, args: &Value) -> Result<String, String> {
     let mut body = json!({"type": aibd::seat_now::KIND});
-    for k in ["item", "done", "total", "state", "track", "why", "idea"] {
+    for k in [
+        "item", "done", "total", "state", "track", "why", "idea", "next",
+    ] {
         if !args[k].is_null() {
             body[k] = args[k].clone();
         }
