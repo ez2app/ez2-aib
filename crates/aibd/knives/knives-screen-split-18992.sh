@@ -83,12 +83,12 @@ cs '    if ppid <= 1 {' \
    '    if ppid < 1 {' \
    the_parent_must_be_the_aibd_built_in
 # SI6d a short built-in cdhash counts (reason: short_let_through)
-cs '        w.len() == 40 && w.bytes().all(|b| b.is_ascii_digit() || (b'"'"'a'"'"'..=b'"'"'f'"'"').contains(&b))' \
-   '        w.len() >= 39 && w.bytes().all(|b| b.is_ascii_digit() || (b'"'"'a'"'"'..=b'"'"'f'"'"').contains(&b))' \
+cs '        w.len() == 40' \
+   '        w.len() >= 39' \
    the_parent_must_be_the_aibd_built_in
 # SI6e an upper-case built-in cdhash counts (reason: malformed_built_in_let_through)
-cs '        w.len() == 40 && w.bytes().all(|b| b.is_ascii_digit() || (b'"'"'a'"'"'..=b'"'"'f'"'"').contains(&b))' \
-   '        w.len() == 40 && w.bytes().all(|b| b.is_ascii_hexdigit())' \
+cs "                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))" \
+   '                .all(|b| b.is_ascii_hexdigit())' \
    the_parent_must_be_the_aibd_built_in
 # SI5 (afb95 H §4: hardened runtime, no entitlement; aib-signlint C1)
 # SI5 signing without the runtime is let through (reason: c1_lines)

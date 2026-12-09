@@ -141,7 +141,9 @@ pub fn parent_ok(
     cdhash_of: impl FnOnce(u32) -> Option<String>,
 ) -> bool {
     let Some(want) = expect.filter(|w| {
-        w.len() == 40 && w.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        w.len() == 40
+            && w.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     }) else {
         return false;
     };
@@ -571,9 +573,8 @@ mod imp {
     pub fn cdhash_of(pid: u32) -> Option<String> {
         let pid = i32::try_from(pid).ok()?;
         // SAFETY: `pid` is a live i32 for the length of the call.
-        let num = Owned(unsafe {
-            CFNumberCreate(std::ptr::null(), CF_SINT32, (&raw const pid).cast())
-        });
+        let num =
+            Owned(unsafe { CFNumberCreate(std::ptr::null(), CF_SINT32, (&raw const pid).cast()) });
         if num.0.is_null() {
             return None;
         }
@@ -690,10 +691,7 @@ mod imp {
             .map_err(|e| CaptureError::Failed(e.to_string()))
     }
 
-    pub fn start_capture(
-        exe: &Path,
-        args: &[&std::ffi::OsStr],
-    ) -> Result<OpenChild, CaptureError> {
+    pub fn start_capture(exe: &Path, args: &[&std::ffi::OsStr]) -> Result<OpenChild, CaptureError> {
         start_capture_with(exe, args, crate::disclaim::find_set_disclaim())
     }
 
@@ -911,7 +909,11 @@ mod tests {
             vec!["shoot"],
             vec!["-i"],
         ] {
-            assert_eq!(capture_main(&os(&bad), None), EXIT_USAGE, "reason: usage {bad:?}");
+            assert_eq!(
+                capture_main(&os(&bad), None),
+                EXIT_USAGE,
+                "reason: usage {bad:?}"
+            );
         }
         if !cfg!(target_os = "macos") {
             return;
@@ -997,7 +999,10 @@ mod tests {
         let h = "0123456789abcdef0123456789abcdef01234567";
         let same = |_: u32| Some(h.to_owned());
         assert!(parent_ok(Some(h), 4242, same), "reason: aibd_refused");
-        assert!(!parent_ok(None, 4242, same), "reason: no_cdhash_built_in_let_through");
+        assert!(
+            !parent_ok(None, 4242, same),
+            "reason: no_cdhash_built_in_let_through"
+        );
         let up = h.to_uppercase();
         assert!(
             !parent_ok(Some(&up), 4242, |_| Some(up.clone())),
@@ -1008,8 +1013,14 @@ mod tests {
             !parent_ok(Some(short), 4242, |_| Some(short.to_owned())),
             "reason: short_let_through"
         );
-        assert!(!parent_ok(Some(h), 1, same), "reason: launchd_parent_let_through");
-        assert!(!parent_ok(Some(h), 0, same), "reason: no_parent_let_through");
+        assert!(
+            !parent_ok(Some(h), 1, same),
+            "reason: launchd_parent_let_through"
+        );
+        assert!(
+            !parent_ok(Some(h), 0, same),
+            "reason: no_parent_let_through"
+        );
         assert!(
             !parent_ok(Some(h), 4242, |_| None),
             "reason: unread_parent_let_through"
@@ -1031,7 +1042,10 @@ mod tests {
     fn a_running_parents_cdhash_reads_as_40_hex_or_none() {
         if let Some(h) = imp::cdhash_of(std::os::unix::process::parent_id()) {
             assert_eq!(h.len(), 40, "reason: cdhash_length {h}");
-            assert!(h.bytes().all(|b| b.is_ascii_hexdigit()), "reason: cdhash_hex {h}");
+            assert!(
+                h.bytes().all(|b| b.is_ascii_hexdigit()),
+                "reason: cdhash_hex {h}"
+            );
         }
         assert_eq!(imp::cdhash_of(u32::MAX), None, "reason: no_such_pid_read");
     }

@@ -784,7 +784,8 @@ mod tests {
     fn a_stuck_opener_is_killed_at_its_limit_and_the_press_ends() {
         use aib_sys::capture::OpenChild;
         use std::process::Command;
-        let started = |p: &str, a: &[&str]| OpenChild::new(Command::new(p).args(a).spawn().unwrap());
+        let started =
+            |p: &str, a: &[&str]| OpenChild::new(Command::new(p).args(a).spawn().unwrap());
         assert_eq!(
             wait_open(started("/usr/bin/true", &[]), OPEN_LIMIT),
             Ok(false),

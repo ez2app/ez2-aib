@@ -24,7 +24,8 @@ use std::path::Path;
 use std::process::ExitStatus;
 
 /// `int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *attrs, int disclaim)`.
-pub type SetDisclaim = unsafe extern "C" fn(*mut libc::posix_spawnattr_t, libc::c_int) -> libc::c_int;
+pub type SetDisclaim =
+    unsafe extern "C" fn(*mut libc::posix_spawnattr_t, libc::c_int) -> libc::c_int;
 
 /// `pid_t responsibility_get_pid_responsible_for_pid(pid_t pid)`.
 type ResponsibleFor = unsafe extern "C" fn(libc::pid_t) -> libc::pid_t;
@@ -192,23 +193,31 @@ pub fn spawn(
 
     let mut attr = Attr(std::ptr::null_mut());
     // SAFETY: `attr.0` is a valid place for the attribute object.
-    check("attr init", unsafe { libc::posix_spawnattr_init(&mut attr.0) })?;
+    check("attr init", unsafe {
+        libc::posix_spawnattr_init(&mut attr.0)
+    })?;
     let flags = libc::POSIX_SPAWN_SETPGROUP
         | libc::POSIX_SPAWN_SETSIGDEF
         | libc::POSIX_SPAWN_SETSIGMASK
         | libc::POSIX_SPAWN_CLOEXEC_DEFAULT;
-    let flags = libc::c_short::try_from(flags)
-        .map_err(|_| DisclaimError::Failed("spawn flags".into()))?;
+    let flags =
+        libc::c_short::try_from(flags).map_err(|_| DisclaimError::Failed("spawn flags".into()))?;
     // SAFETY: an initialised attribute object.
-    check("setflags", unsafe { libc::posix_spawnattr_setflags(&mut attr.0, flags) })?;
+    check("setflags", unsafe {
+        libc::posix_spawnattr_setflags(&mut attr.0, flags)
+    })?;
     // SAFETY: an initialised attribute object; 0 = a new group led by the child.
-    check("setpgroup", unsafe { libc::posix_spawnattr_setpgroup(&mut attr.0, 0) })?;
+    check("setpgroup", unsafe {
+        libc::posix_spawnattr_setpgroup(&mut attr.0, 0)
+    })?;
     // SAFETY: an all-zero sigset_t is a valid value to fill.
     let mut none: libc::sigset_t = unsafe { std::mem::zeroed() };
     // SAFETY: `none` is a valid sigset_t.
     let _ = unsafe { libc::sigemptyset(&mut none) };
     // SAFETY: an initialised attribute object and a valid set.
-    check("setsigmask", unsafe { libc::posix_spawnattr_setsigmask(&mut attr.0, &none) })?;
+    check("setsigmask", unsafe {
+        libc::posix_spawnattr_setsigmask(&mut attr.0, &none)
+    })?;
     let mut defaults = none;
     for s in [libc::SIGPIPE, libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
         // SAFETY: `defaults` is a valid sigset_t and `s` a signal number.
@@ -280,12 +289,7 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let mark = dir.join("ran");
-        let got = spawn(
-            Path::new("/usr/bin/touch"),
-            &[mark.as_os_str()],
-            None,
-            None,
-        );
+        let got = spawn(Path::new("/usr/bin/touch"), &[mark.as_os_str()], None, None);
         assert_eq!(got.err(), Some(DisclaimError::Unavailable));
         assert!(!mark.exists(), "reason: spawned_without_disclaim");
         let _ = std::fs::remove_dir_all(&dir);
@@ -294,7 +298,10 @@ mod tests {
     /// A refused disclaim starts nothing either.
     #[test]
     fn a_refused_disclaim_starts_nothing() {
-        unsafe extern "C" fn refuse(_: *mut libc::posix_spawnattr_t, _: libc::c_int) -> libc::c_int {
+        unsafe extern "C" fn refuse(
+            _: *mut libc::posix_spawnattr_t,
+            _: libc::c_int,
+        ) -> libc::c_int {
             22
         }
         let dir = std::env::temp_dir().join(format!(
