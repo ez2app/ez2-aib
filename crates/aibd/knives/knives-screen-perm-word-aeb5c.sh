@@ -12,8 +12,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
-# SW1 the settings button only after a refusal again (red on perm_button_not_always)
-k apps/web/dist/ws.js "\${ctHas('screen_permission_open') ? \`<button type=\"button\" class=\"ctb ctperm\"" "\${CT.perm && ctHas('screen_permission_open') ? \`<button type=\"button\" class=\"ctb ctperm\""
+# SW1 (r10, new rule: the settings button sits in the 📸 hover menu only after aibd said the permission is off) a refusal no longer raises it (red on shot_perm_flag_not_kept)
+k apps/web/dist/ws.js "aibd_has_screen_permission') CT.permNeed = true;" "aibd_has_screen_permission') CT.permNeed = false;"
 # SW2 「結束 AIB 再打開」 comes back (red on restart_word_misleads)
 k apps/web/dist/ws.js "再按一次 📸。' + SCR_RISK;" "再按一次 📸。' + SCR_RISK + '(不行就請結束 AIB 再打開)';"
 # SW3 already allowed: no word on where to switch it off (red on permopen_allowed_word)

@@ -16,4 +16,4 @@ k apps/web/dist/ws.js "await act('screen_capture', {}); } finally { CT.shooting 
 # SB3 a second press while picking asks aibd again (red on shot_twice_while_picking)
 k apps/web/dist/ws.js '    if (CT.shooting) return; // 選取中再按一次' '    // 選取中再按一次'
 # SB4 the button never says it is picking (red on shot_button_not_busy)
-k apps/web/dist/ws.js "\${CT.shooting ? '<button type=\"button\" class=\"ctb on\" data-ct=\"shot\"" "\${false ? '<button type=\"button\" class=\"ctb on\" data-ct=\"shot\""
+k apps/web/dist/ws.js "const btn = CT.shooting ? '<button type=\"button\" class=\"bt tab tshot on\" data-ct=\"shot\"" "const btn = false ? '<button type=\"button\" class=\"bt tab tshot on\" data-ct=\"shot\""
