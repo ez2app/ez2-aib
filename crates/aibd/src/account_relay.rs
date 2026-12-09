@@ -2516,6 +2516,16 @@ fn run_logout(
     code.map(|_| ()).ok_or("logout_unconfirmed")
 }
 
+/// The logout's window words (afb95 B4 and r2 第 2 點): what is deleted on this machine, and for
+/// the first account that the terminal logs out too. Short enough that the longest name and
+/// family fit [`crate::owner_ok::RESOURCE_MAX`] whole: the window never cuts it (afb95 M4).
+pub fn logout_resource(provider: &str, label: &str, first: bool) -> String {
+    format!(
+        "登出 {provider}「{label}」:刪除本機登入(含 API key){}",
+        if first { ",終端機也會登出" } else { "" }
+    )
+}
+
 fn busy(n: usize) -> Response {
     (
         StatusCode::CONFLICT,
@@ -2592,15 +2602,7 @@ pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
     let ask = crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_LOGOUT,
-        // the warnings at the end: a long name is cut in the middle, the end is kept
-        resource: format!(
-            "登出 {provider} 帳號「{label}」。這台存的登入(含 API key)會刪掉{}",
-            if first {
-                format!(",這台終端機裡的 {provider} 也會一起登出")
-            } else {
-                String::new()
-            }
-        ),
+        resource: logout_resource(&provider, &label, first),
         params: serde_json::to_vec(&json!({"provider": provider, "id": id})).unwrap_or_default(),
         by,
     };
@@ -4377,6 +4379,30 @@ mod tests {
         assert!(
             crate::owner_ok::WIRED.contains(&OP_LOGOUT),
             "reason: logout_not_wired"
+        );
+    }
+
+    /// LO7 (afb95 M4): the longest name, either family, first or not: the window words are whole.
+    #[test]
+    fn the_logout_window_words_are_never_cut() {
+        let long: String = "長".repeat(LABEL_MAX);
+        for p in ["codex", "claude"] {
+            for first in [true, false] {
+                let r = logout_resource(p, &long, first);
+                assert_eq!(
+                    crate::owner_ok::clean_resource(&r),
+                    r,
+                    "reason: window_words_cut {p} {first}"
+                );
+            }
+        }
+        assert!(
+            logout_resource("claude", "x", true).contains("終端機也會登出"),
+            "reason: first_not_said"
+        );
+        assert!(
+            logout_resource("codex", "x", false).contains("API key"),
+            "reason: key_not_said"
         );
     }
 }
