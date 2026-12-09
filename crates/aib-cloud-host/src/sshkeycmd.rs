@@ -762,8 +762,9 @@ pub fn key_of_file(text: &str) -> Result<aib_cloud::sshkey::SshKey, &'static str
 pub struct Env<'a> {
     /// Now, `YYYY-MM-DDThh:mm:ssZ`.
     pub now: &'a str,
-    /// `INTERNAL_TENANTS`.
-    pub internal: &'a [&'a str],
+    /// `INTERNAL_TENANTS`; `None` when that file cannot be read (a signed sheet's ticket is
+    /// then `unread:internal_tenants`).
+    pub internal: Option<&'a [&'a str]>,
     /// `--key-file`'s text (`-` = stdin), at most [`KEY_FILE_READ_MAX`].
     pub read_key: &'a dyn Fn(&str) -> Result<String, &'static str>,
     /// The request `R-…` of a tenant, as JSON; `None` when there is none.
@@ -809,6 +810,12 @@ fn run_add(
     expect_fp: &str,
 ) -> Result<serde_json::Value, CmdBad> {
     let ticket = aib_cloud::sshkeyplan::Ticket::parse(ticket).map_err(|b| refused(b.as_str()))?;
+    let internal = match (ticket, env.internal) {
+        (aib_cloud::sshkeyplan::Ticket::Sign(_), None) => {
+            return Err(CmdBad::Unread("internal_tenants".to_owned()))
+        }
+        (_, i) => i.unwrap_or(&[]),
+    };
     let text = (env.read_key)(key_file).map_err(|w| CmdBad::Unread(w.to_owned()))?;
     let key = key_of_file(&text).map_err(refused)?;
     let fingerprint = crate::gate::fingerprint(&key.blob);
@@ -832,7 +839,7 @@ fn run_add(
             now: env.now,
             request: request.as_ref(),
         },
-        internal: env.internal,
+        internal,
     };
     let done = add(host, held, &args)?;
     Ok(serde_json::json!({
@@ -880,6 +887,49 @@ pub fn internal_of(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// How long `--key-file -` may take to come whole.
+pub const KEY_STDIN_SECS: u64 = 10;
+
+/// `--key-file`'s text: `-` is stdin, given at most [`KEY_STDIN_SECS`]; anything else must be
+/// a regular file (a FIFO, a device or a folder is `key_file_not_regular`, opened without
+/// waiting for a writer). Read before the host lock is taken.
+fn read_key_file(p: &str) -> Result<String, &'static str> {
+    if p == "-" {
+        return read_within(std::io::stdin(), KEY_FILE_READ_MAX as u64, KEY_STDIN_SECS);
+    }
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(p)
+        .map_err(|_| "key_file_unread")?;
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Err("key_file_not_regular");
+    }
+    read_capped(f, KEY_FILE_READ_MAX as u64)
+}
+
+/// [`read_capped`] on its own thread, given at most `secs`: a reader that does not end in
+/// time is `key_file_slow` (the thread is left to the process's end).
+// a named exception to ADR 0005 (recv_timeout): one bounded read of stdin before the host lock,
+// in a one-shot command with no timer loop of its own (afb95 #1012 L1)
+#[allow(clippy::disallowed_methods)]
+fn read_within(
+    r: impl std::io::Read + Send + 'static,
+    max: u64,
+    secs: u64,
+) -> Result<String, &'static str> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("ssh-key-stdin".to_owned())
+        .spawn(move || {
+            let _ = tx.send(read_capped(r, max));
+        })
+        .map_err(|_| "key_file_unread")?;
+    rx.recv_timeout(std::time::Duration::from_secs(secs))
+        .unwrap_or(Err("key_file_slow"))
+}
+
 /// At most `max` bytes of `r`; more is `too_big`.
 fn read_capped(r: impl std::io::Read, max: u64) -> Result<String, &'static str> {
     use std::io::Read as _;
@@ -925,16 +975,19 @@ pub fn cmd_with(args: &[String], host: &mut dyn SshHost) -> u8 {
         return 3;
     };
     let internal = std::fs::read_to_string(INTERNAL_TENANTS)
-        .map(|t| internal_of(&t))
-        .unwrap_or_default();
-    let internal: Vec<&str> = internal.iter().map(String::as_str).collect();
-    let read_key = |p: &str| -> Result<String, &'static str> {
-        if p == "-" {
-            read_capped(std::io::stdin().lock(), KEY_FILE_READ_MAX as u64)
-        } else {
-            let f = std::fs::File::open(p).map_err(|_| "key_file_unread")?;
-            read_capped(f, KEY_FILE_READ_MAX as u64)
-        }
+        .ok()
+        .map(|t| internal_of(&t));
+    let internal: Option<Vec<&str>> = internal
+        .as_ref()
+        .map(|i| i.iter().map(String::as_str).collect());
+    // the key is read before the host lock is taken: a stdin left open must not hold every
+    // tenant's writes on this host (afb95 #1012 L1)
+    let key_read = match &asked {
+        Asked::Add { key_file, .. } => Some(read_key_file(key_file)),
+        Asked::Remove { .. } => None,
+    };
+    let read_key = |_: &str| -> Result<String, &'static str> {
+        key_read.clone().unwrap_or(Err("key_file_unread"))
     };
     let request = |tenant: &str, id: &str| -> Option<serde_json::Value> {
         if !aib_cloud::site::valid_code(tenant) || aib_cloud::sshkeyplan::Ticket::parse(id).is_err()
@@ -950,7 +1003,7 @@ pub fn cmd_with(args: &[String], host: &mut dyn SshHost) -> u8 {
     };
     let env = Env {
         now: &now,
-        internal: &internal,
+        internal: internal.as_deref(),
         read_key: &read_key,
         request: &request,
     };
@@ -1891,12 +1944,58 @@ mod tests {
             move |t: &str, id: &str| req.clone().filter(|_| t == "t1" && id.starts_with("R-"));
         let env = Env {
             now: NOW,
-            internal: &["t1"],
+            internal: Some(&["t1"]),
             read_key: &read_key,
             request: &request,
         };
         let d = scratch(name);
         locked(&d, |h| run(f, h, asked, &env))
+    }
+
+    /// The key file is read before the host lock and in time: a stdin left open is
+    /// `key_file_slow`, a folder or a device is `key_file_not_regular`; without the internal
+    /// tenants' file a signed sheet's ticket is `unread:internal_tenants`, nothing written
+    /// (afb95 #1012 L1, N1, N3).
+    #[test]
+    fn the_key_is_read_in_time_from_a_regular_file_and_a_sheet_needs_the_internal_list() {
+        let (open, _writer) = std::os::unix::net::UnixStream::pair().unwrap();
+        assert_eq!(read_within(open, 64, 1), Err("key_file_slow"));
+        assert_eq!(
+            read_within(std::io::Cursor::new(b"ssh-ed25519 AAAA\n".to_vec()), 64, 1).as_deref(),
+            Ok("ssh-ed25519 AAAA\n")
+        );
+        let d = scratch("cli-keyfile");
+        assert_eq!(
+            read_key_file(d.to_str().unwrap()),
+            Err("key_file_not_regular")
+        );
+        assert_eq!(read_key_file("/dev/null"), Err("key_file_not_regular"));
+        let pubf = d.join("k.pub");
+        std::fs::write(&pubf, format!("{KEY_D} me\n")).unwrap();
+        assert_eq!(
+            read_key_file(pubf.to_str().unwrap()),
+            Ok(format!("{KEY_D} me\n"))
+        );
+        // no internal tenants' file: a sheet is unread, a request still goes
+        let key = format!("{KEY_D}\n");
+        let read_key = move |_: &str| Ok(key.clone());
+        let request = |_: &str, _: &str| None;
+        let env = Env {
+            now: NOW,
+            internal: None,
+            read_key: &read_key,
+            request: &request,
+        };
+        let fp = crate::gate::fingerprint(&key_d().blob);
+        let mut f = Fake::new(&roster(false), &[], &[], false);
+        let out = locked(&d, |h| run(&mut f, h, &asked_add(SHEET, &fp), &env));
+        assert_eq!(out, (3, "unread:internal_tenants".to_owned()));
+        assert!(!f.calls.iter().any(|c| c == "write_roster"));
+        let mut g = Fake::new(&roster(false), &[], &[], false);
+        let out = locked(&scratch("cli-keyfile-r"), |h| {
+            run(&mut g, h, &asked_add("R-0123456789abcdef", &fp), &env)
+        });
+        assert_eq!(out, (2, "refused:ticket_unknown".to_owned()));
     }
 
     fn asked_add(ticket: &str, expect_fp: &str) -> Asked {
