@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# LOK1–LOK15 (18992 12-09; r9-3 per-account logout, afb95 OPINION-acct-use-and-logout-afb95-1209 B,
+# LOK1–LOK17 (18992 12-09; r9-3 per-account logout, afb95 OPINION-acct-use-and-logout-afb95-1209 B,
 # 5b560 12-09, VERIFY-b0-logout-hooks-18992-1209): codex only; refused while a seat runs on the
 # account; a keyring store never run; the provider's own logout with fixed args, in the account's
-# folder, a clean environment; claude never on a Mac; logged out only when the login file is gone; this page only.
+# folder, a clean environment; claude only on Windows' first account; logged out only when the login file is gone; this page only.
 # os=unix: LO4 / LO5 use symlinks and a shell script (Windows not_yet_windows_verified).
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -17,13 +17,13 @@ lo a_logout_counts_the_seats_on_that_account '                p == family_name' 
 # LOK3 the first account's seats not counted (reason: first_account_seats_wrong)
 lo a_logout_counts_the_seats_on_that_account '                        .map_or(id == first_id(family_name), |x| x == id)' '                        .map_or(id != first_id(family_name), |x| x == id)'
 # LOK4 a keyring store run (5b560; reason: keyring_store_run)
-lo a_logout_runs_only_where_the_login_is_its_own_file '        value != Some("file")' '        value != Some("file") && value.is_none()'
+lo a_logout_runs_only_where_the_login_is_its_own_file '        !file' '        !file && compact.contains("keyring")'
 # LOK5 HOME not the account's (reason: home_not_account)
 lo a_logout_gets_only_the_account_s_home_and_folder '        ("HOME".into(), home.as_os_str().to_owned()),' '        ("HOME".into(), dir.as_os_str().to_owned()),'
 # LOK6 one more variable handed over (reason: env_not_clean)
 lo a_logout_gets_only_the_account_s_home_and_folder '        ("TERM".into(), "dumb".into()),' '        ("TERM".into(), "dumb".into()), ("USER".into(), "x".into()),'
-# LOK7 claude's logout run on a Mac, where its login is the user's keychain (5b560; reason: claude_mac_run)
-lo a_logout_gets_only_the_account_s_home_and_folder '        ("claude", "macos") => false,' '        ("claude", "macos") => !os.is_empty(),'
+# LOK7 claude's logout run where it is not measured: a Mac's keychain, Linux, another account (5b560, afb95 M3; reason: claude_run_unmeasured)
+lo a_logout_gets_only_the_account_s_home_and_folder '        ("claude", _, _) => false,' '        ("claude", _, _) => !os.is_empty(),'
 # LOK8 a link in the login file's place read as logged out (reason: link_seen_as_gone)
 lo logged_out_is_the_login_file_gone '    dir.join(lo.login_file)' '    std::fs::read_link(dir.join(lo.login_file)).unwrap_or_else(|_| dir.join(lo.login_file))'
 # LOK9 a link taken as the account's folder (afb95 B; reason: link_taken_as_folder)
@@ -38,6 +38,10 @@ lo the_logout_runs_fixed_in_the_folder_with_the_clean_env '    c.args(lo.args)' 
 lo logged_out_is_the_login_file_gone '        login_file: ".credentials.json",' '        login_file: "auth.json",'
 # LOK15 claude's first account moved to a folder variable (reason: claude_first_moved)
 lo a_logout_gets_only_the_account_s_home_and_folder '    if let Some(d) = dir {' '    if let Some(d) = dir.or(Some(home)) {'
+# LOK16 the logout not in a group of its own: at the limit a node shell's program outlives it (afb95 M1; reason: not_own_group)
+lo the_logout_runs_fixed_in_the_folder_with_the_clean_env '    std::os::unix::process::CommandExt::process_group(&mut c, 0);' '    let _ = &mut c;'
+# LOK17 a quoted key names a keyring store (afb95 L1; reason: keyring_store_run)
+lo a_logout_runs_only_where_the_login_is_its_own_file "        if t.starts_with('#') || !t.contains(KEY) {" "        if t.starts_with('#') || !t.starts_with(KEY) {"
 # LOK13 a user folder page or a carried pairing logs an account out (reason: a_user_page_or_a_carried_pairing_logs_out)
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs '            if logout_not_from_this_page {' '            if logout_not_from_this_page && false {' \
   --expect-fail seat_input::tests::accounts_change_from_the_built_in_page_in_this_pairing_only \
