@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 51] = [
+pub const ACTIONS: [(&str, &str); 53] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -202,6 +202,8 @@ pub const ACTIONS: [(&str, &str); 51] = [
         "刪除一組 AI 帳號(連登入一起刪)",
     ),
     (crate::account_relay::OP_ORDER, "改 AI 帳號的接力順序"),
+    (crate::account_relay::OP_LOGOUT, "登出一組 AI 帳號"),
+    (crate::account_relay::OP_USE, "改之後的席用的 AI 帳號"),
 ];
 
 /// An operation's name in the window; one the table does not have is shown as it is.
@@ -1001,6 +1003,10 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::account_relay::OP_REMOVE, Idle::Changes),
     // AUDIT #5
     (crate::account_relay::OP_ORDER, Idle::Unaudited),
+    // a folder already logged out is logged_out_already before the ask
+    (crate::account_relay::OP_LOGOUT, Idle::Checked),
+    // the account first already is in_use_already before the ask
+    (crate::account_relay::OP_USE, Idle::Checked),
     // every press is a new plan the gate made; a plan used once or past its time is refused
     // before the ask (site_op_plan_unknown)
     (crate::site_op_web::OP, Idle::Changes),
@@ -1120,6 +1126,10 @@ pub const WIRED: &[&str] = &[
     crate::account_relay::OP_ADD,
     crate::account_relay::OP_REMOVE,
     crate::account_relay::OP_ORDER,
+    // r9-3: one account logged out by its provider's own logout (afb95 B), counted
+    crate::account_relay::OP_LOGOUT,
+    // r9-3: the account next seats open with, the same level as the order (afb95 A), counted
+    crate::account_relay::OP_USE,
     // G3: a site opened / archived on an Ez2 host; the key signs the gate's plan bytes
     // ([`ask_signing`]), the window shows the plan's own action and domain
     crate::site_op_web::OP,
@@ -1774,6 +1784,11 @@ impl Owner {
         if let Err(why) = crate::grants::hold_in(ask.operation, &ask.params) {
             return Asked::Unavailable(why);
         }
+        // Andy 12-09 (no biometrics, 5b560 r9): a machine that cannot show the window now is
+        // refused here, before the gate counts it or a no starts the cool-down
+        if let Err(why) = self.presence.ready_now() {
+            return Asked::Unavailable(why);
+        }
         let Ok(ticket) = crate::sessions::new_id("ot_") else {
             return Asked::Unavailable(UNAVAILABLE);
         };
@@ -1935,6 +1950,10 @@ impl Owner {
         // owner check with no key (the Windows Hello gesture) answers one thing per window
         if !self.presence.signs() {
             return Asked::Unavailable(BATCH_ONE_AT_A_TIME);
+        }
+        // as one ask: not ready now ⇒ refused before the gate counts it
+        if let Err(w) = self.presence.ready_now() {
+            return Asked::Unavailable(w);
         }
         // the same gate as one ask: the whole list counts as one window
         if let Err(w) = self.gate.open() {
@@ -2832,8 +2851,8 @@ mod tests {
             ),
             (
                 crate::ez2_host::OP_ADD,
-                r#"{"code":"a761b1f2","customer":"jiangneng","role":"owner","expires_at":1795000000,"ca_fingerprint":"SHA256:v3oVkJa5zNWqDIvY6IJucwMU4Aeccdd5oQ2yGcf2xkQ"}"#,
-                "加入一台 Ez2 主機(只能看狀態、容器狀態、用量;不能改東西):客戶 jiangneng 的 Ez2 主機 #a761b1f2,角色 owner,憑證到 2026-11-18 11:06(UTC)為止,簽發 CA SHA256:v3oVkJa5zNWqDIvY6IJucwMU4Aeccdd5oQ2yGcf2xkQ",
+                r#"{"code":"a761b1f2","customer":"acmetrade","role":"owner","expires_at":1795000000,"ca_fingerprint":"SHA256:v3oVkJa5zNWqDIvY6IJucwMU4Aeccdd5oQ2yGcf2xkQ"}"#,
+                "加入一台 Ez2 主機(只能看狀態、容器狀態、用量;不能改東西):客戶 acmetrade 的 Ez2 主機 #a761b1f2,角色 owner,憑證到 2026-11-18 11:06(UTC)為止,簽發 CA SHA256:v3oVkJa5zNWqDIvY6IJucwMU4Aeccdd5oQ2yGcf2xkQ",
             ),
             (
                 crate::site_register::OP,
@@ -3322,6 +3341,96 @@ mod tests {
     }
 
     /// c2f0b L-a: an owner whose window only says yes (no key) cannot sign.
+    /// Says it cannot ask now; a window reached anyway is counted.
+    struct NotReady(std::sync::atomic::AtomicUsize);
+    impl crate::touch::Presence for NotReady {
+        fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err("no_biometry")
+        }
+        fn ready_now(&self) -> Result<(), &'static str> {
+            Err("no_biometry")
+        }
+        // a key that signs, so a batch is not refused for having none (afb95 L2)
+        fn signs(&self) -> bool {
+            true
+        }
+    }
+    /// Counts what the gate was asked.
+    #[derive(Default)]
+    struct Counted {
+        opened: std::sync::atomic::AtomicUsize,
+        closed: std::sync::atomic::AtomicUsize,
+    }
+    impl WindowGate for Counted {
+        fn open(&self) -> Result<(), &'static str> {
+            self.opened
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn open_uncounted(&self) -> Result<(), &'static str> {
+            self.open()
+        }
+        fn closed(&self, _yes: bool) {
+            self.closed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// PF2 (Andy 12-09「也要注意沒有生物辨識的用戶」, 5b560 r9): a machine that cannot show the
+    /// window now (Windows without Hello, a Mac not now / not enrolled) is refused with that
+    /// word before the gate: nothing counted, no cool-down, no window, no ticket.
+    #[test]
+    fn an_owner_check_that_cannot_ask_now_is_refused_before_the_gate() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let _clock = clock();
+        let p = std::sync::Arc::new(NotReady(std::sync::atomic::AtomicUsize::new(0)));
+        let g = std::sync::Arc::new(Counted::default());
+        let o = std::sync::Arc::new(Owner::new(p.clone(), g.clone(), now));
+        let x = reg();
+        for _ in 0..5 {
+            assert_eq!(
+                o.ask_with(&x, None, inline),
+                Asked::Unavailable("no_biometry"),
+                "reason: not_ready_asked"
+            );
+        }
+        assert_eq!(g.opened.load(SeqCst), 0, "reason: not_ready_counted");
+        assert_eq!(g.closed.load(SeqCst), 0, "reason: not_ready_cooled");
+        assert_eq!(p.0.load(SeqCst), 0, "reason: not_ready_window_shown");
+    }
+
+    /// PF3 (afb95 REVIEW-presence-first L2): a list is refused the same way, before the gate.
+    #[test]
+    fn a_batch_that_cannot_ask_now_is_refused_before_the_gate() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let _clock = clock();
+        let p = std::sync::Arc::new(NotReady(std::sync::atomic::AtomicUsize::new(0)));
+        let g = std::sync::Arc::new(Counted::default());
+        let o = std::sync::Arc::new(Owner::new(p.clone(), g.clone(), now));
+        let items = [push_ask("web/a"), push_ask("web/b")];
+        for i in 0..5 {
+            let got = o.ask_batch(
+                BatchAsk {
+                    ticket: format!("ot_batch_notready_{i}"),
+                    batch_sha: crate::owner_batch::batch_sha(&items),
+                    lines: crate::owner_batch::window_lines(&items),
+                    by: "page:0123abcd".into(),
+                    answered: Box::new(|_, _| {}),
+                },
+                inline,
+            );
+            assert_eq!(
+                got,
+                Asked::Unavailable("no_biometry"),
+                "reason: not_ready_batch_asked"
+            );
+        }
+        assert_eq!(g.opened.load(SeqCst), 0, "reason: not_ready_batch_counted");
+        assert_eq!(g.closed.load(SeqCst), 0, "reason: not_ready_batch_cooled");
+        assert_eq!(p.0.load(SeqCst), 0, "reason: not_ready_batch_window_shown");
+    }
+
     #[test]
     fn an_owner_without_a_key_cannot_sign() {
         assert!(!owner(Ok(())).can_sign(), "reason: keyless_owner_can_sign");
@@ -3600,6 +3709,8 @@ mod tests {
             crate::account_relay::OP_ADD,
             crate::account_relay::OP_REMOVE,
             crate::account_relay::OP_ORDER,
+            crate::account_relay::OP_LOGOUT,
+            crate::account_relay::OP_USE,
             crate::repo_push::OP,
             crate::pr_open::OP,
             crate::repos::OP_REGISTER,
@@ -3784,6 +3895,36 @@ mod tests {
                     .as_u64()
                     .is_some_and(|t| (1000 + cool - 1..=1000 + cool).contains(&t)),
             "reason: cooling_time {v}"
+        );
+    }
+
+    /// afb95 REVIEW-touch-uncounted-L1 N2 (5b560 12-09): a dgrs seat's 換模型 yes is for the
+    /// model asked for only; another model is another ask.
+    #[test]
+    fn a_model_change_yes_is_for_that_model_only() {
+        let _clock = clock();
+        let o = std::sync::Arc::new(Owner::new(
+            std::sync::Arc::new(Says(Ok(()))),
+            std::sync::Arc::new(crate::pairing::Pairing::default()),
+            now,
+        ));
+        let to = |m: &str| {
+            crate::repos::restart_ask(
+                ("seat_abcdef", crate::repos::GateAct::Model),
+                "claude",
+                Some(m),
+                "u1",
+                "page:0123abcd".into(),
+            )
+        };
+        let t = ticket(o.ask(&to("model-y"), inline));
+        assert!(
+            !o.approved_for(&t, &to("model-x")),
+            "reason: model_y_yes_for_model_x"
+        );
+        assert!(
+            o.approved_for(&t, &to("model-y")),
+            "reason: model_y_yes_lost"
         );
     }
 

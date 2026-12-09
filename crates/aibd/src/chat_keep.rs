@@ -19,6 +19,8 @@ pub const FAV_EDIT: &str = "fav_edit";
 pub const FAV_MOVE: &str = "fav_move";
 pub const FAV_CATS_GET: &str = "fav_cats_get";
 pub const FAV_CATS_SET: &str = "fav_cats_set";
+/// r9-2 (aeb5c MOCK-cmdbar ②④⑥, 18992 12-09): the pinned favourites' order, whole.
+pub const FAV_PIN_ORDER: &str = "fav_pin_order";
 pub const HISTORY_LIST: &str = "send_history_list";
 pub const HISTORY_DELETE: &str = "send_history_delete";
 
@@ -38,6 +40,10 @@ pub const TAG_MAX: usize = 40;
 pub const Q_MAX: usize = 100;
 /// The person's own categories at most (5b560 12-09 point 4); each name at most [`TAG_MAX`].
 pub const CATS_MAX: usize = 50;
+/// A favourite's abbreviation at most (characters, after trimming); unique, any case.
+pub const ABBR_MAX: usize = 8;
+/// Favourites pinned to the command bar at most; one more is refused (`pin_full`).
+pub const PIN_MAX: usize = 24;
 
 /// Why an act was refused: status, code, message (the message never quotes the text).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +83,15 @@ struct Fav {
     text: String,
     tag: String,
     at: String,
+    /// r9-2: the command bar's short name ("" none)
+    #[serde(default)]
+    abbr: String,
+    /// r9-2: on the command bar
+    #[serde(default)]
+    pinned: bool,
+    /// r9-2: its place there, smallest first; `None` when not pinned
+    #[serde(default)]
+    pin_order: Option<u64>,
 }
 
 /// The page's `SECRETISH` (ws.js), the same rule: an API key, a GitHub / Slack / AWS token, a
@@ -120,12 +135,35 @@ fn load(dir: &Path) -> Result<Doc, Refused> {
                 ..Doc::default()
             })
         }
-        Err(_) => return Err(unreadable),
+        Err(e) => {
+            // one line, the file's name and why only, never what it holds (9ad07 REVIEW-pr976 N3)
+            tracing::warn!(file = FILE, error = %e.kind(), "chat-keep unreadable: left as it is");
+            return Err(unreadable);
+        }
     };
     match serde_json::from_slice::<Doc>(&bytes) {
         Ok(d) if d.version == 1 => Ok(d),
-        _ => Err(unreadable),
+        Ok(d) => {
+            tracing::warn!(
+                file = FILE,
+                version = d.version,
+                "chat-keep of another version: left as it is"
+            );
+            Err(unreadable)
+        }
+        Err(e) => Err(not_format(&e, unreadable)),
     }
+}
+
+/// A file that is not this format: one line in aibd.log (where it broke, never what it holds),
+/// and the refusal.
+fn not_format(e: &serde_json::Error, unreadable: Refused) -> Refused {
+    tracing::warn!(
+        file = FILE,
+        line = e.line(),
+        "chat-keep not this format: left as it is"
+    );
+    unreadable
 }
 
 fn save(dir: &Path, d: &Doc) -> Result<(), Refused> {
@@ -231,6 +269,7 @@ pub fn act(dir: &Path, kind: &str, body: &Value) -> Result<Value, Refused> {
             Ok(json!({ "cats": load(dir)?.cats }))
         }
         FAV_CATS_SET => cats_set(dir, body),
+        FAV_PIN_ORDER => pin_order(dir, body),
         _ => Err(bad("not an act of the chat tools")),
     }
 }
@@ -301,6 +340,9 @@ fn fav_add(dir: &Path, body: &Value) -> Result<Value, Refused> {
             text,
             tag,
             at: now(),
+            abbr: String::new(),
+            pinned: false,
+            pin_order: None,
         },
     );
     save(dir, &d)?;
@@ -330,21 +372,111 @@ fn text_of(body: &Value) -> Result<Option<String>, Refused> {
     Ok(Some(text.clone()))
 }
 
-/// `fav_edit` (5b560 12-09 point 2): a new text and / or tag; the id and the time stay.
+/// r9-2: an abbreviation when given (`""` takes it off): trimmed, at most [`ABBR_MAX`]
+/// characters, no line break or control character (`abbr_bad`).
+fn abbr_of(body: &Value) -> Result<Option<String>, Refused> {
+    let a = match body.get("abbr") {
+        None => return Ok(None),
+        Some(Value::String(s)) => s.trim().to_string(),
+        Some(_) => return Err(bad("abbr must be text")),
+    };
+    let too_long = a.chars().count() > ABBR_MAX;
+    if too_long || a.chars().any(char::is_control) {
+        return Err(Refused(
+            400,
+            "abbr_bad",
+            "an abbreviation is at most 8 characters on one line",
+        ));
+    }
+    Ok(Some(a))
+}
+
+/// r9-2: `pinned` when given.
+fn pinned_of(body: &Value) -> Result<Option<bool>, Refused> {
+    match body.get("pinned") {
+        None => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(bad("pinned must be true or false")),
+    }
+}
+
+/// r9-2: `abbr` and `pinned` of `fav_edit` on the favourite at `i`: an abbreviation another
+/// favourite has (any case) is `abbr_taken`; pinning puts it last ([`PIN_MAX`] at most,
+/// `pin_full`), unpinning drops its place. Whether anything changed.
+fn abbr_and_pin(
+    d: &mut Doc,
+    i: usize,
+    abbr: Option<String>,
+    pinned: Option<bool>,
+) -> Result<bool, Refused> {
+    let mut changed = false;
+    if let Some(a) = abbr {
+        let key = a.to_lowercase();
+        let taken = !a.is_empty()
+            && d.favorites
+                .iter()
+                .enumerate()
+                .any(|(j, f)| j != i && f.abbr.to_lowercase() == key);
+        if taken {
+            return Err(Refused(
+                409,
+                "abbr_taken",
+                "another favourite has this abbreviation",
+            ));
+        }
+        if d.favorites[i].abbr != a {
+            d.favorites[i].abbr = a;
+            changed = true;
+        }
+    }
+    match pinned {
+        Some(true) if !d.favorites[i].pinned => {
+            let on = d.favorites.iter().filter(|f| f.pinned).count();
+            if on >= PIN_MAX {
+                return Err(Refused(
+                    409,
+                    "pin_full",
+                    "24 favourites are pinned; unpin one first",
+                ));
+            }
+            let last = d.favorites.iter().filter_map(|f| f.pin_order).max();
+            d.favorites[i].pinned = true;
+            d.favorites[i].pin_order = Some(last.map_or(1, |n| n + 1));
+            changed = true;
+        }
+        Some(false) if d.favorites[i].pinned => {
+            d.favorites[i].pinned = false;
+            d.favorites[i].pin_order = None;
+            changed = true;
+        }
+        Some(_) | None => {}
+    }
+    Ok(changed)
+}
+
+/// `fav_edit` (5b560 12-09 point 2): a new text and / or tag; r9-2 an abbreviation and / or
+/// pinned; the id and the time stay.
 fn fav_edit(dir: &Path, body: &Value) -> Result<Value, Refused> {
-    only(body, &["fav_id", "text", "tag"])?;
+    only(body, &["fav_id", "text", "tag", "abbr", "pinned"])?;
     let text = text_of(body)?;
     let tag = if body.get("tag").is_some() {
         Some(tag_of(body)?)
     } else {
         None
     };
-    if text.is_none() && tag.is_none() {
-        return Err(bad("give text, tag or both"));
+    let (abbr, pinned) = (abbr_of(body)?, pinned_of(body)?);
+    if text.is_none() && tag.is_none() && abbr.is_none() && pinned.is_none() {
+        return Err(bad("give text, tag, abbr or pinned"));
     }
     let mut d = load(dir)?;
-    let f = fav_of(&mut d, body)?;
-    let mut changed = false;
+    let id = fav_of(&mut d, body)?.fav_id.clone();
+    let i = d
+        .favorites
+        .iter()
+        .position(|f| f.fav_id == id)
+        .ok_or(Refused(404, "not_found", "no favourite has this id"))?;
+    let mut changed = abbr_and_pin(&mut d, i, abbr, pinned)?;
+    let f = &mut d.favorites[i];
     if let Some(t) = text.filter(|t| *t != f.text) {
         f.text = t;
         changed = true;
@@ -399,6 +531,54 @@ fn fav_move(dir: &Path, body: &Value) -> Result<Value, Refused> {
     d.favorites.insert(to, f);
     save(dir, &d)?;
     Ok(json!({ "done": true }))
+}
+
+/// `fav_pin_order` (r9-2): the pinned favourites in their new order, every one once; a list that
+/// is not exactly the pinned ones now (one left out, one more, one twice) is `pin_set_changed`
+/// and nothing moves (the page reads the list again).
+fn pin_order(dir: &Path, body: &Value) -> Result<Value, Refused> {
+    only(body, &["order"])?;
+    let list = body
+        .get("order")
+        .and_then(Value::as_array)
+        .ok_or(bad("order is a list of fav_id"))?;
+    let mut order: Vec<String> = Vec::with_capacity(list.len());
+    for v in list.iter().take(PIN_MAX + 1) {
+        let id = v
+            .as_str()
+            .filter(|s| id_like(s))
+            .ok_or(bad("order is a list of fav_id"))?;
+        order.push(id.to_owned());
+    }
+    let mut d = load(dir)?;
+    let mut now_on: Vec<&str> = d
+        .favorites
+        .iter()
+        .filter(|f| f.pinned)
+        .map(|f| f.fav_id.as_str())
+        .collect();
+    now_on.sort_unstable();
+    let mut asked: Vec<&str> = order.iter().map(String::as_str).collect();
+    asked.sort_unstable();
+    let same_set = list.len() == order.len() && asked == now_on;
+    if !same_set {
+        return Err(Refused(
+            409,
+            "pin_set_changed",
+            "the pinned favourites changed; read the list again",
+        ));
+    }
+    for f in d.favorites.iter_mut().filter(|f| f.pinned) {
+        let at = order.iter().position(|o| *o == f.fav_id);
+        f.pin_order = at.map(|n| n as u64 + 1);
+    }
+    save(dir, &d)?;
+    let pinned: Vec<Value> = order
+        .iter()
+        .enumerate()
+        .map(|(n, id)| json!({ "fav_id": id, "pin_order": n + 1 }))
+        .collect();
+    Ok(json!({ "pinned": pinned }))
 }
 
 /// `fav_cats_set` (5b560 12-09 point 4): the person's own categories, whole, in order.
@@ -945,5 +1125,152 @@ mod tests {
             .mode()
             & 0o777;
         assert_eq!(mode, 0o600, "reason: file_not_owner_only");
+    }
+
+    /// r9-2 (aeb5c MOCK-cmdbar ②④⑥): an abbreviation is trimmed, at most 8 characters on one
+    /// line and unique in any case; pinning puts a favourite last, at most 24; unpinning drops
+    /// its place; the pinned order is set whole, and only as the pinned ones are now.
+    #[test]
+    fn abbreviations_and_pins_are_kept_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let add = |t: &str| {
+            a(d, FAV_ADD, json!({"type": FAV_ADD, "text": t})).unwrap()["fav_id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let edit = |id: &str, more: Value| {
+            let mut b = json!({"type": FAV_EDIT, "fav_id": id});
+            for (k, v) in more.as_object().unwrap() {
+                b[k] = v.clone();
+            }
+            a(d, FAV_EDIT, b)
+        };
+        let code = |r: Result<Value, Refused>| r.err().map(|e| e.1);
+        let (x, y, z) = (add("一"), add("二"), add("三"));
+        assert!(edit(&x, json!({"abbr": "  部署  "})).is_ok());
+        let list = |d: &Path| a(d, FAV_LIST, json!({"type": FAV_LIST})).unwrap();
+        let of = |l: &Value, id: &str| {
+            l["favorites"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["fav_id"] == id)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(of(&list(d), &x)["abbr"], "部署", "reason: abbr_not_trimmed");
+        assert_eq!(
+            code(edit(&y, json!({"abbr": "123456789"}))),
+            Some("abbr_bad"),
+            "reason: abbr_too_long"
+        );
+        assert!(
+            edit(&y, json!({"abbr": "12345678"})).is_ok(),
+            "reason: abbr_8_refused"
+        );
+        assert_eq!(
+            code(edit(&z, json!({"abbr": "a\nb"}))),
+            Some("abbr_bad"),
+            "reason: abbr_line_break"
+        );
+        assert!(edit(&z, json!({"abbr": "Go"})).is_ok());
+        assert_eq!(
+            code(edit(&y, json!({"abbr": "gO"}))),
+            Some("abbr_taken"),
+            "reason: abbr_case_taken"
+        );
+        assert!(
+            edit(&z, json!({"abbr": "GO"})).is_ok(),
+            "reason: own_abbr_taken"
+        );
+        assert!(edit(&z, json!({"abbr": ""})).is_ok());
+        assert!(
+            edit(&y, json!({"abbr": "go"})).is_ok(),
+            "reason: cleared_still_taken"
+        );
+        // pinning: last each time; unpinning drops the place
+        assert!(edit(&z, json!({"pinned": true})).is_ok());
+        assert!(edit(&x, json!({"pinned": true})).is_ok());
+        let l = list(d);
+        assert_eq!(
+            (
+                of(&l, &z)["pin_order"].as_u64(),
+                of(&l, &x)["pin_order"].as_u64()
+            ),
+            (Some(1), Some(2)),
+            "reason: pin_not_last"
+        );
+        assert!(edit(&z, json!({"pinned": false})).is_ok());
+        let l = list(d);
+        assert!(
+            of(&l, &z)["pin_order"].is_null() && of(&l, &z)["pinned"] == false,
+            "reason: unpin_kept_place"
+        );
+        assert_eq!(of(&l, &y)["pinned"], false, "reason: unasked_pinned");
+        // the order: exactly the pinned ones, each once
+        assert!(edit(&y, json!({"pinned": true})).is_ok());
+        let r = a(
+            d,
+            FAV_PIN_ORDER,
+            json!({"type": FAV_PIN_ORDER, "order": [y, x]}),
+        )
+        .unwrap();
+        assert_eq!(
+            r["pinned"],
+            json!([{"fav_id": y, "pin_order": 1}, {"fav_id": x, "pin_order": 2}]),
+            "reason: order_answer"
+        );
+        let l = list(d);
+        assert_eq!(
+            (
+                of(&l, &y)["pin_order"].as_u64(),
+                of(&l, &x)["pin_order"].as_u64()
+            ),
+            (Some(1), Some(2)),
+            "reason: order_not_kept"
+        );
+        for order in [
+            json!([y]),
+            json!([y, x, z]),
+            json!([y, x, x]),
+            json!([y, y]),
+        ] {
+            let r = a(
+                d,
+                FAV_PIN_ORDER,
+                json!({"type": FAV_PIN_ORDER, "order": order}),
+            );
+            assert_eq!(
+                code(r),
+                Some("pin_set_changed"),
+                "reason: order_not_the_pinned {order}"
+            );
+        }
+        assert_eq!(
+            of(&list(d), &y)["pin_order"].as_u64(),
+            Some(1),
+            "reason: refused_order_moved"
+        );
+        // at most 24 pinned
+        let more: Vec<String> = (0..PIN_MAX).map(|i| add(&format!("p{i}"))).collect();
+        let mut n = 2;
+        for id in &more {
+            let r = edit(id, json!({"pinned": true}));
+            if n < PIN_MAX {
+                assert!(r.is_ok(), "reason: pin_refused_under_24 {n}");
+                n += 1;
+            } else {
+                assert_eq!(code(r), Some("pin_full"), "reason: pin_over_24");
+            }
+        }
+        // only the keys of the act
+        assert!(a(
+            d,
+            FAV_PIN_ORDER,
+            json!({"type": FAV_PIN_ORDER, "order": [], "x": 1})
+        )
+        .is_err());
     }
 }

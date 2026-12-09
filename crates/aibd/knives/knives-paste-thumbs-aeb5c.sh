@@ -8,7 +8,7 @@ k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # P1 共同對話的框被設成 disabled(貼上接不到)(紅在 att_box_not_inp)
-k apps/web/dist/ws.js $'placeholder="寫給大家;要誰接手就 @ 誰${sendKey(\'送出\')}">' $'placeholder="寫給大家;要誰接手就 @ 誰${sendKey(\'送出\')}" disabled>'
+k apps/web/dist/ws.js $'placeholder="寫給大家;要誰接手就 @ 誰${sendHint(\'送出\')}">' $'placeholder="寫給大家;要誰接手就 @ 誰${sendHint(\'送出\')}" disabled>'
 # P2 樹項目對話上方沒有縮圖列(既有 chat_tools_row_missing 守)(紅在 chat_tools_row_missing)
 k apps/web/dist/ws.js '${needsHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="對這一項' '${needsHtml()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="對這一項'
 # P3 貼上又先跳標註大窗(紅在 att_paste_not_to_thumbs)

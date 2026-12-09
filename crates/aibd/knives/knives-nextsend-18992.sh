@@ -38,10 +38,12 @@ un '    if needs_person(next) {' \
 un '        .chain(PERSON_EXTRA.iter())' \
    '        .chain(PERSON_EXTRA.iter().take(0))' \
    a_step_for_the_person_stays_on_the_card
-# NQ7 the key is the seat's only: a second step answers the first message
+# NQ7 the key is the seat's only: a second step answers the first message. The time goes too
+# (written.min(0): still used, always 0): with it kept, a runner slow enough that step 2 is
+# written in another second gets a new key anyway and the knife misses (#975 Linux 4/4, 9ad07)
 e2 crates/aibd/src/seat_next_send.rs \
    '    let key = format!("next:{seat_id}:{next_sha256}:{written}");' \
-   '    let key = format!("next:{seat_id}:{}:{written}", next_sha256.len());'
+   '    let key = format!("next:{seat_id}:{}:{}", next_sha256.len(), written.min(0));'
 # NQ8 a field more is taken
 e2 crates/aibd/src/seat_next_send.rs \
    '            .all(|k| matches!(k.as_str(), "type" | "seat_id" | "next_sha256"))' \

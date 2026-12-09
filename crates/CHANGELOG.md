@@ -5,6 +5,14 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+## 0.2.0-preview.20 — 2026-12-09
+
+- See [the aibd release notes](../docs/aibd/RELEASE-NOTES-0.2.0-preview.20.md) and [the cloud-host release notes](../docs/cloud-host/CLOUD-HOST-RELEASE-NOTES-0.2.0-preview.20.md).
+
+## 0.2.0-preview.19 — 2026-12-09
+
+- See [the aibd release notes](../docs/aibd/RELEASE-NOTES-0.2.0-preview.19.md) and [the cloud-host release notes](../docs/cloud-host/CLOUD-HOST-RELEASE-NOTES-0.2.0-preview.19.md).
+
 ## 0.2.0-preview.18 — 2026-12-07
 
 - Root login run ticket v2 (`aib-login-ticket` crate, shared by aibd and

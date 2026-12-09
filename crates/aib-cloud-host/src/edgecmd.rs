@@ -122,6 +122,18 @@ fn lookup(name: &str) -> Dns {
     }
 }
 
+/// (ANS-s6-platform-block) `edge domain add`: the platform's own domains are never a site's.
+/// `list`: the text of the platform-domains file; not read, or not read whole, plans nothing.
+fn platform_refuses(name: &str, list: Option<&str>) -> Result<(), String> {
+    let ours = list
+        .and_then(aib_cloud::sitecreate::platform_domains)
+        .ok_or("the platform's own domains could not be read; nothing was planned")?;
+    if aib_cloud::sitecreate::is_platform(name, &ours) {
+        return Err(format!("domain {name} is one of the platform's own"));
+    }
+    Ok(())
+}
+
 fn not_ready_code(n: NotReady) -> &'static str {
     match n {
         NotReady::Name => "not_a_domain_name",
@@ -336,10 +348,25 @@ fn cmd_cf_only(args: &[String]) -> Result<u8, String> {
 /// `--check` reads back only, rc 0 when nothing is found. The firewall is not touched: it
 /// opens only after `--check` gives rc 0, by its own sheet, and closes first on the way back.
 fn cmd_shield(args: &[String]) -> Result<u8, String> {
-    let usage = "edge shield --check | --apply";
+    let usage = "edge shield --check [--file - | /run/ez2-shield.XXXXXX] | --apply\n(--file: - for standard input, or a file on this host made by mktemp /run/ez2-shield.XXXXXX; read whole, at most 1 MiB, not empty; only read, the live entry not touched; rc 0 nothing found, 1 found, 2 usage, 3 the input not read)";
     let apply = match args {
         [a] if a == "--check" => false,
         [a] if a == "--apply" => true,
+        [a, f, p] if a == "--check" && f == "--file" => {
+            let from = shield_file_path(p).ok_or(usage)?;
+            let read = shield_input(from, &mut std::io::stdin().lock());
+            let (doc, rc) = shield_file_body(
+                from,
+                read,
+                crate::site_operation_worker::host_own_live,
+                &mut crate::sitecreatecmd::HostRunner,
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?
+            );
+            return Ok(rc);
+        }
         _ => return Err(usage.to_owned()),
     };
     let paths = crate::opstore::LockPaths::host()?;
@@ -396,8 +423,103 @@ fn shield_body(
     }
 }
 
+/// At most this many bytes are read for `edge shield --check --file` (ebab8 12:57); more is
+/// refused (`file_too_large`, rc 3), never cut.
+pub const SHIELD_FILE_MAX: u64 = 1 << 20;
+
+/// What `edge shield --check --file` takes (ebab8 12-05 12:57): `-` (standard input, fd 0,
+/// never reopened as /dev/stdin), or a file on this host named as `mktemp
+/// /run/ez2-shield.XXXXXX` names it (f163c N2 on 4013f9c2db: no other host file, so root
+/// running it cannot have any file read and pieces of it shown in the findings). Anything
+/// else is usage (rc 2). Not a path in the edge container: the gate does not go and read one.
+fn shield_file_path(p: &str) -> Option<&str> {
+    (p == "-" || crate::sitelive::shield_temp_shaped(p)).then_some(p)
+}
+
+/// The text `edge shield --check --file <from>` checks: `stdin` for `-`, else the host file
+/// (opened without waiting and without following a link, 3e53b N1; a regular file only), read whole within [`SHIELD_FILE_MAX`].
+/// `Err` is the finding: `file_unreadable`, `file_too_large`, `file_empty`, `file_not_text`.
+fn shield_input(from: &str, stdin: &mut impl std::io::Read) -> Result<Vec<u8>, &'static str> {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    let n = if from == "-" {
+        stdin
+            .take(SHIELD_FILE_MAX + 1)
+            .read_to_end(&mut buf)
+            .map_err(|_| "file_unreadable")?
+    } else {
+        use std::os::unix::fs::OpenOptionsExt;
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(nix::libc::O_NONBLOCK | nix::libc::O_NOFOLLOW)
+            .open(from)
+            .map_err(|_| "file_unreadable")?;
+        if !f.metadata().map_err(|_| "file_unreadable")?.is_file() {
+            return Err("file_unreadable");
+        }
+        f.take(SHIELD_FILE_MAX + 1)
+            .read_to_end(&mut buf)
+            .map_err(|_| "file_unreadable")?
+    };
+    if n as u64 > SHIELD_FILE_MAX {
+        return Err("file_too_large");
+    }
+    if buf.iter().all(u8::is_ascii_whitespace) {
+        return Err("file_empty");
+    }
+    Ok(buf)
+}
+
+/// `edge shield --check --file <host path> | -` (ebab8 12-05 12:57 / 13:05 甲 b, 3e53b
+/// CHECKLIST 3-4, 7): [`crate::sitelive::shield_check_text`] on what was read, the live
+/// tables, health policy and platform list beside it (`health_from: live`). Only reads the
+/// entry: no host lock, the entry's file not touched. The output names the input (`file`)
+/// and the sha256 and size of the bytes read. rc 0 nothing found, 1 found, 3 not read.
+fn shield_file_body(
+    from: &str,
+    read: Result<Vec<u8>, &'static str>,
+    own_of: impl FnOnce() -> Option<Vec<(String, String)>>,
+    runner: &mut impl crate::sitecreatecmd::Runner,
+) -> Result<(serde_json::Value, u8), String> {
+    let read = read.and_then(|b| String::from_utf8(b).map_err(|_| "file_not_text"));
+    let text = match read {
+        Ok(t) => t,
+        Err(what) => {
+            return Ok((
+                json!({ "check": "edge shield", "file": from, "ok": false, "found": [what] }),
+                3,
+            ))
+        }
+    };
+    let own =
+        own_of().ok_or("the tables or site-domains could not be read; nothing was looked at")?;
+    let left = crate::sitelive::shield_check_text(
+        runner,
+        &own,
+        crate::healthpolicy::host().as_ref(),
+        &crate::sitelive::platform_list(),
+        &text,
+    );
+    let rc = u8::from(!left.is_empty());
+    Ok((
+        json!({ "check": "edge shield", "file": from, "ok": left.is_empty(), "found": left,
+                "own_live": own, "health_from": "live",
+                "bytes": text.len(), "sha256": hex_sha256(text.as_bytes()) }),
+        rc,
+    ))
+}
+
+/// The sha256 of `b`, lowercase hex.
+fn hex_sha256(b: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(b)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
+}
+
 pub fn cmd(args: &[String]) -> Result<u8, String> {
-    let usage = format!("edge domain preflight <name> --ip <our ipv4> | edge domain add|rm <site> <name> [--ip <our ipv4>] --plan | edge cf-only --plan | --check [--builtin] [--accept-diff] [--fw <file>] | edge shield --check | --apply\n(cf-only: {ROUTE_A_NOTE})");
+    let usage = format!("edge domain preflight <name> --ip <our ipv4> | edge domain add|rm <site> <name> [--ip <our ipv4>] --plan | edge cf-only --plan | --check [--builtin] [--accept-diff] [--fw <file>] | edge shield --check [--file - | /run/ez2-shield.XXXXXX] | --apply\n(cf-only: {ROUTE_A_NOTE})");
     if args.first().map(String::as_str) == Some("cf-only") {
         return cmd_cf_only(&args[1..]);
     }
@@ -459,6 +581,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             let spec = load_spec(code, &records)?;
             let caddyfile = crate::probe::edge_caddyfile()?;
             let actions = if sub == "add" {
+                platform_refuses(name, crate::sitelive::platform_text().as_deref())?;
                 let ip = ip.ok_or("add needs --ip <the edge's public IPv4> for the preflight")?;
                 let ready = edge::preflight(name, &lookup(name), ip, CA);
                 if !ready.is_empty() {
@@ -498,6 +621,31 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
 mod tests {
     use super::*;
 
+    /// (ANS-s6-platform-block) `edge domain add` refuses the platform's own names, and plans
+    /// nothing without the list read whole.
+    #[test]
+    fn domain_add_refuses_the_platform_s_own_names() {
+        let list = Some("# ours\nez2.page\n");
+        assert!(
+            platform_refuses("shop.example", list).is_ok(),
+            "reason: add_other_ok"
+        );
+        for n in ["ez2.page", "www.ez2.page", "a.ez2.page"] {
+            assert!(
+                platform_refuses(n, list).is_err(),
+                "reason: add_platform {n}"
+            );
+        }
+        assert!(
+            platform_refuses("shop.example", None).is_err(),
+            "reason: add_list_unread"
+        );
+        assert!(
+            platform_refuses("shop.example", Some("https://x\n")).is_err(),
+            "reason: add_list_bad"
+        );
+    }
+
     /// A runner that must never be asked: the shield is refused before it looks.
     struct NoRunner;
 
@@ -505,6 +653,175 @@ mod tests {
         fn run(&mut self, argv: &[String]) -> Result<String, String> {
             panic!("reason: shield_ran_while_locked {argv:?}");
         }
+    }
+
+    /// `edge shield --check --file <host path> | -` (ebab8 12:57): what it takes, how it reads
+    /// (whole, within 1 MiB, not empty), and the result: the input named with its sha256, the
+    /// health policy the live one, rc 3 when not read, the tables not read then.
+    #[test]
+    fn shield_check_file_input_and_result() {
+        for good in ["-", "/run/ez2-shield.aB3dE9", "/run/ez2-shield.000000"] {
+            assert_eq!(
+                shield_file_path(good),
+                Some(good),
+                "reason: file_path_ok {good}"
+            );
+        }
+        for bad in [
+            "",
+            "/",
+            "--",
+            "cand.caddy",
+            "/etc/shadow",
+            "/root/s6-cand_r8.caddy",
+            "/run/ez2-shield.aB3dE",
+            "/run/ez2-shield.aB3dE9x",
+            "/run/ez2-shield.aB3d-9",
+            "/run/ez2-shield.aB3dE9/x",
+            "/run/../run/ez2-shield.aB3dE9",
+            "/tmp/../etc/caddy/Caddyfile",
+            "/tmp//cand",
+            "/tmp/cand caddy",
+            "/tmp/cand;id",
+            "/tmp/$(id)",
+            "/tmp/cand\n",
+            "-/x",
+        ] {
+            assert_eq!(
+                shield_file_path(bad),
+                None,
+                "reason: file_path_refused {bad:?}"
+            );
+        }
+        assert!(
+            shield_file_path(&format!("/{}", "a".repeat(255))).is_none(),
+            "reason: file_path_long"
+        );
+        // standard input: whole, within the bound, not empty
+        let text = "# x\n{\n}\n";
+        let mut i = std::io::Cursor::new(text.as_bytes().to_vec());
+        assert_eq!(
+            shield_input("-", &mut i),
+            Ok(text.as_bytes().to_vec()),
+            "reason: stdin_read"
+        );
+        let max = usize::try_from(SHIELD_FILE_MAX).unwrap();
+        let mut at = std::io::Cursor::new(vec![b'#'; max]);
+        assert_eq!(
+            shield_input("-", &mut at).map(|b| b.len()),
+            Ok(max),
+            "reason: stdin_at_max"
+        );
+        let mut over = std::io::Cursor::new(vec![b'#'; max + 1]);
+        assert_eq!(
+            shield_input("-", &mut over),
+            Err("file_too_large"),
+            "reason: stdin_over_max"
+        );
+        for empty in ["", "\n \t\n"] {
+            let mut e = std::io::Cursor::new(empty.as_bytes().to_vec());
+            assert_eq!(
+                shield_input("-", &mut e),
+                Err("file_empty"),
+                "reason: stdin_empty {empty:?}"
+            );
+        }
+        // a host file: read whole; a folder or nothing there is not read; stdin not touched
+        let d = std::env::temp_dir().join(format!("aib-shieldfile-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let f = d.join("cand.caddy");
+        fs::write(&f, text).unwrap();
+        let mut untouched = std::io::Cursor::new(b"stdin".to_vec());
+        assert_eq!(
+            shield_input(f.to_str().unwrap(), &mut untouched),
+            Ok(text.as_bytes().to_vec()),
+            "reason: host_file_read"
+        );
+        assert_eq!(untouched.position(), 0, "reason: host_file_not_stdin");
+        assert_eq!(
+            shield_input(d.to_str().unwrap(), &mut untouched),
+            Err("file_unreadable"),
+            "reason: host_dir"
+        );
+        // a FIFO put there is no file: not waited on, not read as empty
+        let fifo = d.join("fifo");
+        nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
+        assert_eq!(
+            shield_input(fifo.to_str().unwrap(), &mut untouched),
+            Err("file_unreadable"),
+            "reason: host_fifo"
+        );
+        // a link is not followed (3e53b N1), even to a file that reads
+        let link = d.join("link");
+        std::os::unix::fs::symlink(&f, &link).unwrap();
+        assert_eq!(
+            shield_input(link.to_str().unwrap(), &mut untouched),
+            Err("file_unreadable"),
+            "reason: host_link"
+        );
+        assert_eq!(
+            shield_input(d.join("none").to_str().unwrap(), &mut untouched),
+            Err("file_unreadable"),
+            "reason: host_missing"
+        );
+        fs::write(&f, vec![b'#'; max + 1]).unwrap();
+        assert_eq!(
+            shield_input(f.to_str().unwrap(), &mut untouched),
+            Err("file_too_large"),
+            "reason: host_over_max"
+        );
+        let _ = fs::remove_dir_all(&d);
+        // not read: rc 3, the input named, the tables and the entry not looked at
+        for (read, what) in [
+            (Err("file_too_large"), "file_too_large"),
+            (Ok(vec![0xff, 0xfe, b'\n']), "file_not_text"),
+        ] {
+            let (doc, rc) =
+                shield_file_body("-", read, || panic!("reason: tables_read"), &mut NoRunner)
+                    .unwrap();
+            assert_eq!(rc, 3, "reason: not_read_rc3 {doc}");
+            assert_eq!(doc["file"], "-", "reason: not_read_named");
+            assert_eq!(doc["ok"], false, "reason: not_read_not_ok");
+            assert_eq!(doc["found"][0], what, "reason: not_read_word");
+        }
+        // read: the text's findings, the input named with its sha256, the health policy live's
+        struct Gone;
+        impl crate::sitecreatecmd::Runner for Gone {
+            fn run(&mut self, argv: &[String]) -> Result<String, String> {
+                let a = argv.join(" ");
+                assert!(
+                    !a.contains("/etc/caddy/Caddyfile"),
+                    "reason: file_live_read {a}"
+                );
+                Err("no".to_owned())
+            }
+        }
+        let (doc, rc) = shield_file_body(
+            "-",
+            Ok(text.as_bytes().to_vec()),
+            || Some(Vec::new()),
+            &mut Gone,
+        )
+        .unwrap();
+        assert_eq!(rc, 1, "reason: read_found_rc1 {doc}");
+        assert_eq!(doc["file"], "-", "reason: read_named");
+        assert_eq!(doc["health_from"], "live", "reason: read_health_live");
+        assert_eq!(doc["bytes"], text.len(), "reason: read_bytes");
+        assert_eq!(
+            doc["sha256"], "be783a07b90863cf1df1345c8add0681bed72793cba75822d7ce0fcb824abbb7",
+            "reason: read_sha256"
+        );
+        assert!(
+            doc["found"]
+                .as_array()
+                .is_some_and(|f| f.iter().any(|x| x == "adapt unreadable")),
+            "reason: read_adapt_unreadable {doc}"
+        );
+        assert!(
+            shield_file_body("-", Ok(text.as_bytes().to_vec()), || None, &mut Gone).is_err(),
+            "reason: read_tables_unread_err"
+        );
     }
 
     /// 3e53b M4 / ebab8 12:14: `edge shield --apply` and `--check` take the host lock first;

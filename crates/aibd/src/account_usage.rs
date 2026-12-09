@@ -318,8 +318,53 @@ pub fn save_store(p: &Path, rows: &[Value]) -> std::io::Result<()> {
     crate::platform::write_private_file(p, body.as_bytes())
 }
 
+/// A seat's line rewrites the store at most this often when its numbers did not change (afb95
+/// REVIEW-usage-refresh N1, 5b560 12-09: seven or eight seats each writing every line).
+pub const SAME_WRITE_SECS: u64 = 60;
+
+/// The store in memory: its rows, what the file last got of them ([`numbers_of`]) and when.
+#[derive(Default)]
+struct Kept {
+    rows: Vec<Value>,
+    written: Option<(String, Instant)>,
+}
+
 /// The store in memory (`None`: not read from its file yet); its lock is held over a write.
-static STORE: LazyLock<Mutex<Option<Vec<Value>>>> = LazyLock::new(|| Mutex::new(None));
+static STORE: LazyLock<Mutex<Option<Kept>>> = LazyLock::new(|| Mutex::new(None));
+
+/// The rows as the file would tell them apart, the times left out: two lines with the same
+/// numbers are the same to [`should_write`].
+pub fn numbers_of(rows: &[Value]) -> String {
+    let bare: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            let mut r = r.clone();
+            if let Some(o) = r.as_object_mut() {
+                o.remove("fetched_at");
+                o.remove("observed_at");
+            }
+            r
+        })
+        .collect();
+    serde_json::to_string(&bare).unwrap_or_default()
+}
+
+/// Whether the store is written now: a refresh always; a seat's line when its numbers differ
+/// from the file's, or the file's are [`SAME_WRITE_SECS`] old (so the times it keeps lag by a
+/// minute at most); never written yet, always.
+pub fn should_write(
+    written: Option<&(String, Instant)>,
+    numbers: &str,
+    now: Instant,
+    refresh: bool,
+) -> bool {
+    let Some((was, at)) = written else {
+        return true;
+    };
+    let same = was == numbers;
+    let recent = now.saturating_duration_since(*at) < Duration::from_secs(SAME_WRITE_SECS);
+    refresh || !same || !recent
+}
 
 fn store_path() -> Option<PathBuf> {
     crate::workspace::data_file(STORE_NAME)
@@ -331,19 +376,34 @@ pub fn stored() -> Vec<Value> {
         return Vec::new();
     };
     let mut g = STORE.lock().unwrap_or_else(|e| e.into_inner());
-    g.get_or_insert_with(|| load_store(&p)).clone()
+    let kept = g.get_or_insert_with(|| Kept {
+        rows: load_store(&p),
+        written: None,
+    });
+    kept.rows.clone()
 }
 
-/// Puts `rows` in the store and writes it: the store after, or `None` with no data folder.
-fn keep(rows: Vec<Value>) -> Option<Vec<Value>> {
+/// Puts `rows` in the store (in memory always) and writes it when [`should_write`] says so
+/// (`refresh`: a page's refresh, always): the store after, or `None` with no data folder.
+fn keep(rows: Vec<Value>, refresh: bool) -> Option<Vec<Value>> {
     let p = store_path()?;
     let mut g = STORE.lock().unwrap_or_else(|e| e.into_inner());
-    let all = g.get_or_insert_with(|| load_store(&p));
-    keep_in(all, rows);
-    if let Err(e) = save_store(&p, all) {
-        tracing::warn!(file = STORE_NAME, error = %e, "account usage store not written");
+    let kept = g.get_or_insert_with(|| Kept {
+        rows: load_store(&p),
+        written: None,
+    });
+    keep_in(&mut kept.rows, rows);
+    let numbers = numbers_of(&kept.rows);
+    let now = Instant::now();
+    if should_write(kept.written.as_ref(), &numbers, now, refresh) {
+        match save_store(&p, &kept.rows) {
+            Ok(()) => kept.written = Some((numbers, now)),
+            Err(e) => {
+                tracing::warn!(file = STORE_NAME, error = %e, "account usage store not written")
+            }
+        }
     }
-    Some(all.clone())
+    Some(kept.rows.clone())
 }
 
 /// A seat's stream said a brand's limits ([`crate::usage::apply`]): kept in the store; nothing
@@ -354,7 +414,7 @@ pub fn seen(brand: &str, q: &Value) {
     }
     let rows = rows_of_quota(brand, q, &crate::sessions::now_rfc3339());
     if !rows.is_empty() {
-        let _ = keep(rows);
+        let _ = keep(rows, false);
     }
 }
 
@@ -460,7 +520,7 @@ pub async fn refresh_act(st: crate::api::AppState, body: Value) -> Response {
         let store = if fresh.is_empty() {
             stored()
         } else {
-            keep(fresh.clone()).unwrap_or_else(|| fresh.clone())
+            keep(fresh.clone(), true).unwrap_or_else(|| fresh.clone())
         };
         let dir = usage_dir(|k| std::env::var(k).ok());
         refresh_answer(&provider, dir.as_deref(), &fresh, store, &now)
@@ -727,14 +787,19 @@ mod tests {
         assert!(load_store(&p).is_empty(), "reason: other_format_read");
         std::fs::write(&p, "x".repeat(MAX_STORE_BYTES as usize + 1)).unwrap();
         assert!(load_store(&p).is_empty(), "reason: big_file_read");
+        // r9 N (001c4 VERIFY-pv19-r8): a link is refused on Windows too; making the link there
+        // needs the symlink right (the Windows test machine and the CI runner have it), so a
+        // failure to make it fails the test rather than skipping the check
+        let real = d.path().join("real.json");
+        save_store(&real, &rows).unwrap();
+        assert_eq!(load_store(&real).len(), 2, "reason: plain_file_refused");
+        let link = d.path().join("link.json");
         #[cfg(unix)]
-        {
-            let real = d.path().join("real.json");
-            save_store(&real, &rows).unwrap();
-            let link = d.path().join("link.json");
-            std::os::unix::fs::symlink(&real, &link).unwrap();
-            assert!(load_store(&link).is_empty(), "reason: link_read");
-        }
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_file(&real, &link)
+            .expect("making a file link needs the symlink right");
+        assert!(load_store(&link).is_empty(), "reason: link_read");
     }
 
     /// AU9: once a minute a provider; the wait is whole seconds, at least 1.
@@ -808,5 +873,48 @@ mod tests {
         assert_eq!(engine_of("claude"), Some("claude"));
         assert_eq!(engine_of("agy"), None);
         assert_eq!(engine_of(""), None);
+    }
+
+    /// AU13 (afb95 REVIEW-usage-refresh N1): a seat's line with the same numbers does not write
+    /// the store again within a minute; new numbers, a refresh, a minute on or a first write do.
+    #[test]
+    fn the_same_numbers_are_not_written_again_within_a_minute() {
+        let a = vec![row("claude", "5h", "shared", "2026-12-09T04:00:00Z", 41)];
+        let later = vec![row("claude", "5h", "shared", "2026-12-09T04:05:00Z", 41)];
+        let other = vec![row("claude", "5h", "shared", "2026-12-09T04:05:00Z", 42)];
+        assert_eq!(
+            numbers_of(&a),
+            numbers_of(&later),
+            "reason: times_told_apart"
+        );
+        assert_ne!(numbers_of(&a), numbers_of(&other), "reason: numbers_same");
+        let t = Instant::now();
+        let w = (numbers_of(&a), t);
+        let soon = t + Duration::from_secs(SAME_WRITE_SECS - 1);
+        assert!(
+            !should_write(Some(&w), &numbers_of(&later), soon, false),
+            "reason: same_written"
+        );
+        assert!(
+            should_write(Some(&w), &numbers_of(&other), soon, false),
+            "reason: new_numbers_not_written"
+        );
+        assert!(
+            should_write(Some(&w), &numbers_of(&later), soon, true),
+            "reason: refresh_not_written"
+        );
+        assert!(
+            should_write(
+                Some(&w),
+                &numbers_of(&later),
+                t + Duration::from_secs(SAME_WRITE_SECS),
+                false
+            ),
+            "reason: minute_not_written"
+        );
+        assert!(
+            should_write(None, &numbers_of(&a), t, false),
+            "reason: first_not_written"
+        );
     }
 }

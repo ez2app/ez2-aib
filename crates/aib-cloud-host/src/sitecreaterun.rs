@@ -128,7 +128,7 @@ impl Opener for HostOpener {
             tenant,
             domain,
             blank,
-            || sitecreatecmd::sealed_plan(domain, blank, Some(tenant.to_owned()), &records),
+            || sitecreatecmd::sealed_plan(domain, blank, Some(tenant.to_owned()), &records, true),
             opstore::random4,
             |code| launch(domain, code),
             crate::probe::unix_now(),

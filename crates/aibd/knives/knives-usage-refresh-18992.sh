@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# UR1–UR23 (18992 12-09; 5b560 丙 + account_usage_refresh, contract with aeb5c / 9ad07 REVIEW-pr981): the
+# UR1–UR28 (18992 12-09; 5b560 丙 + account_usage_refresh, contract with aeb5c / 9ad07 REVIEW-pr981): the
 # stream's limits kept in aibd's own store, merged with the probe files, and a once-a-minute refresh that
 # reads a running seat's newest line again (no CLI). Each, broken, turns its test red. os=unix: UR10 is a
 # symlink (the Windows run of the rest is not_yet_windows_verified).
@@ -61,4 +61,16 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs '    crate::account_us
 python3 -I scripts/knife.py crates/aibd/src/dryrun.rs '    crate::account_usage::KIND,' '    crate::account_usage::KIND, crate::account_usage::REFRESH,' \
   --expect-fail dryrun::tests::while_dry_only_the_listed_acts_run \
   -- cargo test -p aibd --locked --lib dryrun::tests::while_dry_only_the_listed_acts_run
+# UR24–UR28 (afb95 REVIEW-usage-refresh N1, 5b560 12-09 r9): the same numbers are not written again
+# within a minute
+# UR24 a newer observed_at alone counts as new numbers (reason: times_told_apart)
+au the_same_numbers_are_not_written_again_within_a_minute '                o.remove("observed_at");' '                let _ = o.get("observed_at");'
+# UR25 new numbers are not written (reason: new_numbers_not_written)
+au the_same_numbers_are_not_written_again_within_a_minute '    let same = was == numbers;' '    let same = was == numbers || !numbers.is_empty();'
+# UR26 a refresh does not write (reason: refresh_not_written)
+au the_same_numbers_are_not_written_again_within_a_minute '    refresh || !same || !recent' '    (refresh && was.is_empty()) || !same || !recent'
+# UR27 a minute on is still too soon (reason: minute_not_written)
+au the_same_numbers_are_not_written_again_within_a_minute '    let recent = now.saturating_duration_since(*at) < Duration::from_secs(SAME_WRITE_SECS);' '    let recent = now.saturating_duration_since(*at) <= Duration::from_secs(SAME_WRITE_SECS);'
+# UR28 the first line is not written (reason: first_not_written)
+au the_same_numbers_are_not_written_again_within_a_minute '        return true;' '        return refresh;'
 echo "knives-usage-refresh: 全咬"

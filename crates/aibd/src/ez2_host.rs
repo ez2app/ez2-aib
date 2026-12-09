@@ -617,6 +617,35 @@ pub fn sites_of(lines: &[String]) -> Value {
             }
         }
     }
+    // ebab8 20:43 第 3 項: `mask <domain> ok|stopped <age>`, `mask <domain> fail <code> <age>` or
+    // `mask <domain> none|unread` (the owner's list only) gives the row `mask: {state, code?, age?}`;
+    // once per row, a word or code out of shape left out (the page then shows not measured)
+    for l in lines {
+        let w: Vec<&str> = l.split(' ').collect();
+        let age_ok =
+            |a: &str| a.len() <= 9 && a.bytes().all(|b| b.is_ascii_digit()) && !a.is_empty();
+        let code_ok = |c: &str| {
+            (1..=24).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        };
+        let (d, m) = match w[..] {
+            ["mask", d, st @ ("ok" | "stopped"), age] if age_ok(age) => (
+                d,
+                json!({"state": st, "age": age.parse::<u64>().unwrap_or(0)}),
+            ),
+            ["mask", d, "fail", code, age] if code_ok(code) && age_ok(age) => (
+                d,
+                json!({"state": "fail", "code": code, "age": age.parse::<u64>().unwrap_or(0)}),
+            ),
+            ["mask", d, st @ ("none" | "unread")] => (d, json!({"state": st})),
+            _ => continue,
+        };
+        if let Some(r) = rows
+            .iter_mut()
+            .find(|r| r["domain"] == d && r.get("mask").is_none())
+        {
+            r["mask"] = m;
+        }
+    }
     // the unreadable rows: as many as the unreadable site lines, or as many public codes as the
     // owner's lines give for a domain that cannot be read; each carries a code when there is one
     // (the page shows it with "ask operations"), never a can_* flag, so never a button
@@ -1146,7 +1175,10 @@ pub(crate) fn refused_code(lines: &[String]) -> &'static str {
 /// Site-op answer lines that carry domains (a custom domain is up to 253, `dns_names` four),
 /// and a stage push list row (id, time, kind, slug and state pass 80; site_push::parse_list
 /// reads each row strictly after).
-const WIDE_LINES: [&str; 7] = [
+const WIDE_LINES: [&str; 8] = [
+    // f163c faabe75b80 N2: a domain the site line keeps (47) with a fail code and a 9-digit age
+    // runs past 80 (84); its mask line is kept whole like the site line
+    "mask ",
     "push ",
     "target ",
     "domain ",
@@ -1980,7 +2012,7 @@ mod tests {
         );
         assert_eq!(Some(c.key), key_of(MINE));
         assert!(!c.line.contains("ez2-test-7d"), "reason: comment_not_kept");
-        let good = blob(1, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:owner"], b"");
+        let good = blob(1, "ez2s-0123456789abcdef-t", &["ez2:acmetrade:owner"], b"");
         assert!(read_code(&good).is_ok());
         assert!(read_code(&format!("  {good}  \n")).is_ok());
         // a comment that looks like base64 is still a comment
@@ -2029,24 +2061,24 @@ mod tests {
         }
         for (bad, code) in [
             (
-                blob(2, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:owner"], b""),
+                blob(2, "ez2s-0123456789abcdef-t", &["ez2:acmetrade:owner"], b""),
                 "ez2_code_shape",
             ),
             (
-                blob(1, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:owner"], b"x"),
+                blob(1, "ez2s-0123456789abcdef-t", &["ez2:acmetrade:owner"], b"x"),
                 "ez2_code_shape",
             ),
             (
                 blob(
                     1,
                     "ez2s-0123456789abcdef-t",
-                    &["ez2:jiangneng:owner", "ez2:x:owner"],
+                    &["ez2:acmetrade:owner", "ez2:x:owner"],
                     b"",
                 ),
                 "ez2_code_principal",
             ),
             (
-                blob(1, "ez2s-0123456789abcdef-t", &["ez2:jiangneng:root"], b""),
+                blob(1, "ez2s-0123456789abcdef-t", &["ez2:acmetrade:root"], b""),
                 "ez2_code_principal",
             ),
             (
@@ -2058,11 +2090,11 @@ mod tests {
                 "ez2_code_principal",
             ),
             (
-                blob(1, "u1-test", &["ez2:jiangneng:owner"], b""),
+                blob(1, "u1-test", &["ez2:acmetrade:owner"], b""),
                 "ez2_code_key_id",
             ),
             (
-                blob(1, "ez2s-0123456789ABCDEF-t", &["ez2:jiangneng:owner"], b""),
+                blob(1, "ez2s-0123456789ABCDEF-t", &["ez2:acmetrade:owner"], b""),
                 "ez2_code_key_id",
             ),
             (format!("{good}\n{good}"), "ez2_code_shape"),
@@ -2119,7 +2151,7 @@ mod tests {
         let r = Row {
             id: "z_a761b1f2e8f7082a".into(),
             code: "a761b1f2e8f7082a".into(),
-            customer: "jiangneng".into(),
+            customer: "acmetrade".into(),
             role: "owner".into(),
             key_id: "ez2s-a761b1f2e8f7082a-test".into(),
             expires_at: TO,
@@ -2530,10 +2562,39 @@ mod tests {
         assert_eq!(
             v,
             json!([
-                {"domain": "blog.example.com", "state": "stopped", "site_code": "qrst6723", "can_archive": false, "can_remove": true},
-                {"domain": "shop.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true},
+                {"domain": "blog.example.com", "state": "stopped", "site_code": "qrst6723", "can_archive": false, "can_remove": true, "mask": {"state": "unread"}},
+                {"domain": "shop.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true, "mask": {"state": "unread"}},
             ]),
             "reason: gate_sites_can_remove"
+        );
+    }
+
+    /// ebab8 20:43 第 3 項: the gate's `mask` lines give each row its mask verdict and age;
+    /// once per row, a line out of shape or for a domain not listed left out
+    #[test]
+    fn the_mask_line_gives_each_row_its_verdict_and_age() {
+        let v = sites_of(&ls(
+            "site a.example.com running\nsite b.example.com running\nsite c.example.com stopped\n\
+             site d.example.com running\nsite e.example.com running\n\
+             mask a.example.com ok 42\nmask a.example.com fail mask_userns_open 1\n\
+             mask b.example.com fail mask_userns_open 700\nmask c.example.com stopped 9\n\
+             mask d.example.com none\nmask e.example.com fail Bad-Code 3\nmask e.example.com ok -1\n\
+             mask z.example.com ok 1\nsite f.example.com running\nmask f.example.com unread\n\
+             site g2222222222222222222222222222222222.example.com running\n\
+             mask g2222222222222222222222222222222222.example.com fail mask_userns_open 999999999\n",
+        ));
+        assert_eq!(
+            v,
+            json!([
+                {"domain": "a.example.com", "state": "running", "mask": {"state": "ok", "age": 42}},
+                {"domain": "b.example.com", "state": "running", "mask": {"state": "fail", "code": "mask_userns_open", "age": 700}},
+                {"domain": "c.example.com", "state": "stopped", "mask": {"state": "stopped", "age": 9}},
+                {"domain": "d.example.com", "state": "running", "mask": {"state": "none"}},
+                {"domain": "e.example.com", "state": "running"},
+                {"domain": "f.example.com", "state": "running", "mask": {"state": "unread"}},
+                {"domain": "g2222222222222222222222222222222222.example.com", "state": "running", "mask": {"state": "fail", "code": "mask_userns_open", "age": 999999999}},
+            ]),
+            "reason: sites_mask_rows"
         );
     }
 
@@ -3052,7 +3113,7 @@ mod tests {
         let r = Row {
             id: "z_1".into(),
             code: "0123456789abcdef".into(),
-            customer: "jiangneng".into(),
+            customer: "acmetrade".into(),
             role: "owner".into(),
             key_id: "ez2s-0123456789abcdef-t".into(),
             expires_at: TO,
@@ -3227,10 +3288,10 @@ mod tests {
     #[test]
     fn one_customer_is_asked_once_with_the_owner_code_that_expires_last() {
         let rows = vec![
-            grow("a", "jiangneng", "owner", FROM + 100),
-            grow("b", "jiangneng", "owner", FROM + 900),
+            grow("a", "acmetrade", "owner", FROM + 100),
+            grow("b", "acmetrade", "owner", FROM + 900),
             grow("c", "other", "owner", FROM + 500),
-            grow("d", "jiangneng", "viewer", FROM + 50),
+            grow("d", "acmetrade", "viewer", FROM + 50),
         ];
         let mut asked = Vec::new();
         let l = listed(&rows, FROM, true, &[], |r, cmd| {
@@ -3251,7 +3312,7 @@ mod tests {
         assert_eq!(
             l.groups,
             vec![
-                json!({"customer": "jiangneng", "actor": "b", "ids": ["b", "a", "d"]}),
+                json!({"customer": "acmetrade", "actor": "b", "ids": ["b", "a", "d"]}),
                 json!({"customer": "other", "actor": "c", "ids": ["c"]}),
             ],
             "reason: group_entries"
@@ -3266,7 +3327,7 @@ mod tests {
         );
         assert_eq!(
             l.hosts[3]["group"]["key"],
-            json!("jiangneng"),
+            json!("acmetrade"),
             "reason: group_viewer_grouped"
         );
         for h in &l.hosts[..3] {
@@ -3280,8 +3341,8 @@ mod tests {
         assert_eq!(
             l.zones,
             vec![
-                ("a".to_owned(), "jiangneng.example".to_owned()),
-                ("b".to_owned(), "jiangneng.example".to_owned()),
+                ("a".to_owned(), "acmetrade.example".to_owned()),
+                ("b".to_owned(), "acmetrade.example".to_owned()),
                 ("c".to_owned(), "other.example".to_owned()),
             ],
             "reason: group_zones_remembered_per_card"
@@ -3294,8 +3355,8 @@ mod tests {
     #[test]
     fn the_actor_is_an_owner_code_not_yet_expired() {
         let rows = vec![
-            grow("o", "jiangneng", "owner", FROM + 100),
-            grow("v", "jiangneng", "viewer", FROM + 900),
+            grow("o", "acmetrade", "owner", FROM + 100),
+            grow("v", "acmetrade", "viewer", FROM + 900),
             grow("x", "gone", "owner", FROM),
             grow("y", "gone", "viewer", FROM + 900),
         ];
@@ -3339,19 +3400,19 @@ mod tests {
     #[test]
     fn the_group_names_the_plan_the_gate_last_answered() {
         let rows = [
-            grow("a", "jiangneng", "owner", FROM + 9),
+            grow("a", "acmetrade", "owner", FROM + 9),
             grow("b", "nameless", "owner", FROM + 9),
             grow("c", "fresh", "owner", FROM + 9),
         ];
         let names = vec![
-            ("jiangneng".to_owned(), "Max".to_owned()),
+            ("acmetrade".to_owned(), "Max".to_owned()),
             ("nameless".to_owned(), "none".to_owned()),
         ];
         let l = listed(&rows, FROM, true, &names, |_, _| None);
         let g: Vec<&Value> = l.hosts.iter().map(|h| &h["group"]).collect();
         assert_eq!(
             *g[0],
-            json!({"key": "jiangneng", "name": "Max", "name_state": "ok"}),
+            json!({"key": "acmetrade", "name": "Max", "name_state": "ok"}),
             "reason: group_name_ok"
         );
         assert_eq!(

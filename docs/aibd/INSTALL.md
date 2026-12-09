@@ -20,26 +20,30 @@ you; the steps below check the file against `SHA256SUMS` before you run it.
 ## macOS
 
 ```sh
-V=0.2.0-preview.18
-F=aibd-$V-aarch64-apple-darwin
+V=0.2.0-preview.20
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
+A=aibd-$V-aarch64-apple-darwin
+C=aib-capture-$V-aarch64-apple-darwin
 cd ~/Downloads \
-  && curl -fLO "$B/$F" && curl -fLO "$B/SHA256SUMS" \
-  && grep " $F\$" SHA256SUMS | shasum -a 256 -c - \
-  && chmod +x "$F" && mkdir -p ~/.local/bin && mv "$F" ~/.local/bin/aibd \
+  && curl -fLO "$B/SHA256SUMS" && curl -fLO "$B/$A" && curl -fLO "$B/$C" \
+  && grep " $A\$" SHA256SUMS | shasum -a 256 -c - \
+  && grep " $C\$" SHA256SUMS | shasum -a 256 -c - \
+  && chmod +x "$A" "$C" && mkdir -p ~/.local/bin \
+  && mv "$C" ~/.local/bin/aib-capture && mv "$A" ~/.local/bin/aibd \
   && ~/.local/bin/aibd --version && ~/.local/bin/aibd selfcheck
 ```
-Paste it as one block. If a download fails or the checksum does not match, it stops there: nothing is installed
-and nothing is run. To type plain `aibd`, add `~/.local/bin` to your PATH; the full path `~/.local/bin/aibd` works too.
+Paste it as one block. It installs two programs into the same folder: `aibd` and `aib-capture` (the only program that
+is given Screen Recording, for 📸). If a download fails or a checksum does not match, it stops there: neither is
+installed and nothing is run. To type plain `aibd`, add `~/.local/bin` to your PATH; the full path `~/.local/bin/aibd` works too.
 
 Downloaded with a browser instead of `curl`? macOS marks the file; after the checksum says OK, remove the mark
-with `xattr -d com.apple.quarantine ~/.local/bin/aibd`.
+with `xattr -d com.apple.quarantine ~/.local/bin/aibd ~/.local/bin/aib-capture` (both programs).
 
 ## Windows (PowerShell)
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$V = "0.2.0-preview.18"
+$V = "0.2.0-preview.20"
 $F = "aibd-$V-x86_64-pc-windows-msvc.exe"
 $B = "https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V"
 $D = "$env:LOCALAPPDATA\aibd"; New-Item -ItemType Directory -Force $D | Out-Null
@@ -94,7 +98,7 @@ Run the aibd block above first, then:
 ```sh
 (
   set -e
-  V=0.2.0-preview.18
+  V=0.2.0-preview.20
   B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
   cd ~/Downloads && curl -fLO "$B/SHA256SUMS"
   for p in aib-drive aib-slice; do

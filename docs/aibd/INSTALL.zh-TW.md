@@ -18,26 +18,29 @@ aibd 是 AIB 背景服務的 Rust 版本。**這是預覽版**:跟 Python 版 `a
 ## macOS
 
 ```sh
-V=0.2.0-preview.18
-F=aibd-$V-aarch64-apple-darwin
+V=0.2.0-preview.20
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
+A=aibd-$V-aarch64-apple-darwin
+C=aib-capture-$V-aarch64-apple-darwin
 cd ~/Downloads \
-  && curl -fLO "$B/$F" && curl -fLO "$B/SHA256SUMS" \
-  && grep " $F\$" SHA256SUMS | shasum -a 256 -c - \
-  && chmod +x "$F" && mkdir -p ~/.local/bin && mv "$F" ~/.local/bin/aibd \
+  && curl -fLO "$B/SHA256SUMS" && curl -fLO "$B/$A" && curl -fLO "$B/$C" \
+  && grep " $A\$" SHA256SUMS | shasum -a 256 -c - \
+  && grep " $C\$" SHA256SUMS | shasum -a 256 -c - \
+  && chmod +x "$A" "$C" && mkdir -p ~/.local/bin \
+  && mv "$C" ~/.local/bin/aib-capture && mv "$A" ~/.local/bin/aibd \
   && ~/.local/bin/aibd --version && ~/.local/bin/aibd selfcheck
 ```
-整段一起貼上。下載失敗或檢查碼不一致時會停在那一步:不會安裝、也不會執行。想直接打 `aibd`,要把 `~/.local/bin`
+整段一起貼上。它會把兩支程式放進同一個資料夾:`aibd` 和 `aib-capture`(唯一拿「螢幕錄製」權限的程式,📸 用)。下載失敗或檢查碼不一致時會停在那一步：兩支都不會放進去，也不會執行。想直接打 `aibd`,要把 `~/.local/bin`
 加進 PATH;不加也可以用完整路徑 `~/.local/bin/aibd`。
 
 用瀏覽器下載(不是 curl)的話,macOS 會在檔案上做記號;核對 OK 之後用
-`xattr -d com.apple.quarantine ~/.local/bin/aibd` 拿掉。
+`xattr -d com.apple.quarantine ~/.local/bin/aibd ~/.local/bin/aib-capture` 拿掉(兩支都要)。
 
 ## Windows(PowerShell)
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$V = "0.2.0-preview.18"
+$V = "0.2.0-preview.20"
 $F = "aibd-$V-x86_64-pc-windows-msvc.exe"
 $B = "https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V"
 $D = "$env:LOCALAPPDATA\aibd"; New-Item -ItemType Directory -Force $D | Out-Null
@@ -87,7 +90,7 @@ AIB 已在跑時,它會先問要不要結束舊的(打 y 再按 Enter 才結束,
 ```sh
 (
   set -e
-  V=0.2.0-preview.18
+  V=0.2.0-preview.20
   B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
   cd ~/Downloads && curl -fLO "$B/SHA256SUMS"
   for p in aib-drive aib-slice; do
