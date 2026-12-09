@@ -1548,7 +1548,7 @@ fn d5_zsh_paste(cx: &Ctx) -> Res {
             "D5 {f}: the block starts with V= and F= lines: {setup:?}"
         );
         let paste = format!(
-            "unsetopt interactivecomments\nPS1=''\n{}\nprint -r -- \"@@V=[$V] F=[$F]\"\nexit\n",
+            "unsetopt interactivecomments\nPS1=''\n{}\nprint -r -- \"@@V=[$V] F=[$F] C=[${{C-@unset}}]\"\nexit\n",
             setup.join("\n")
         );
         let home = Tmp::new("zsh")?;
@@ -1568,7 +1568,11 @@ fn d5_zsh_paste(cx: &Ctx) -> Res {
         let got = out
             .split_once("@@V=[")
             .and_then(|(_, r)| r.split_once("] F=["))
-            .and_then(|(v, r)| r.split_once(']').map(|(f, _)| (v.to_owned(), f.to_owned())))
+            .and_then(|(v, r)| r.split_once("] C=[").map(|(f, r)| (v, f, r)))
+            .and_then(|(v, f, r)| {
+                r.split_once(']')
+                    .map(|(c, _)| (v.to_owned(), f.to_owned(), c.to_owned()))
+            })
             .ok_or_else(|| format!("D5 {f}: no @@ line\n{out}"))?;
         let ver = cx.ver_of(&f)?;
         ensure!(
@@ -1582,6 +1586,21 @@ fn d5_zsh_paste(cx: &Ctx) -> Res {
             "D5 {f}: F is {:?}, want {name:?}\n{out}",
             got.1
         );
+        // aeb5c REVIEW-pr996-release-capture-r1 L1: C (aib-capture) has its value too; the INSTALL
+        // pages must set it (older notes, from before aib-capture, have no C= line)
+        let want_c = format!("aib-capture-{ver}-aarch64-apple-darwin");
+        if setup.iter().any(|l| l.starts_with("C=")) {
+            ensure!(
+                got.2 == want_c,
+                "D5 {f}: C is {:?}, want {want_c:?}\n{out}",
+                got.2
+            );
+        } else {
+            ensure!(
+                !INSTALLS.contains(&f.as_str()),
+                "D5 {f}: the block sets C= (aib-capture) next to V= and F="
+            );
+        }
         lacks(&out, "command not found", &f)?;
     }
     Ok(())
