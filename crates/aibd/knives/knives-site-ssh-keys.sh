@@ -39,7 +39,7 @@ k apps/web/dist/ws.js "      const r = await act('site_ssh_key_request', {" "   
 k apps/web/dist/ws.js "const sshkNow = (now) => (Number.isFinite(now) ? now : Date.now());" "const sshkNow = (now) => Date.now();"
 # SK15 a remove that only failed to drop old connections is shown as a failure (red on sshk_disconnect_failed_as_fail)
 k apps/web/dist/ws.js "{ bad: !sshkGone(e), text: sshkErr(e) || ezWhy(e) }; if (sshkGone(e)) {" "{ bad: true, text: sshkErr(e) || ezWhy(e) }; if (false) {"
-# SK16 a key that ran out a few hours ago is judged by whole days again (red on sshk_just_expired_shown_as_left)
+# SK16 expiry is judged by whole days again, which never go below 0 (red on sshk_now_from_page_clock first, then sshk_just_expired_shown_as_left)
 k apps/web/dist/ws.js "gone = !k.revoked && sshkOver(k.expires, G.now), soon = !k.revoked && !gone && left !== null && left <= SSHK_SOON;" "gone = !k.revoked && left !== null && left < 0, soon = !k.revoked && left !== null && left >= 0 && left <= SSHK_SOON;"
 # SK17 the config names one key file whatever the key kind (red on sshk_identity_file_kind)
 k apps/web/dist/ws.js "const IDF = \`  IdentityFile \${SSHK_IDF[kind] || SSHK_IDF['sk-ssh-ed25519@openssh.com']}\`;" "const IDF = '  IdentityFile ~/.ssh/id_ed25519_sk';"
