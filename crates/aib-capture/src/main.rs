@@ -13,7 +13,12 @@
 //! Anything else exits 64. It reads no environment and opens nothing but the crosshair
 //! program; the whole contract is `aib_sys::capture::capture_main`.
 
+/// The signed aibd's cdhash this build is for (`aib_sys::capture::PARENT_CDHASH_VAR` at build
+/// time; scripts/release/aib-capture-mac.sh sets it). Read here, not in aib-sys, so building
+/// aib-capture never changes aibd.
+const PARENT_CDHASH: Option<&str> = option_env!("AIB_CAPTURE_PARENT_CDHASH");
+
 fn main() -> std::process::ExitCode {
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    std::process::ExitCode::from(aib_sys::capture::capture_main(&args))
+    std::process::ExitCode::from(aib_sys::capture::capture_main(&args, PARENT_CDHASH))
 }

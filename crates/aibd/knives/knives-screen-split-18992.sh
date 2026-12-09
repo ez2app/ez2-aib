@@ -7,7 +7,8 @@
 # itself. No disclaim call ⇒ nothing started, never a plain spawn. Each, broken, turns its test red.
 # SI6: aib-capture asks the system or runs the crosshair only for the aibd whose cdhash it was built
 # with (not launchd, valid code, exactly that cdhash). Run from the repo root; -eo pipefail like
-# GitHub's `shell: bash`. SI5 (signing flags) is not in this file yet.
+# GitHub's `shell: bash`. SI5: aib-signlint C1, every codesign that signs passes the hardened runtime
+# and no entitlement (scripts/release/aib-capture-mac.sh builds and reads back the pair).
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 ds() { python3 -I scripts/knife.py crates/aib-sys/src/disclaim.rs "$1" "$2" \
@@ -19,6 +20,9 @@ cs() { python3 -I scripts/knife.py crates/aib-sys/src/capture.rs "$1" "$2" \
 sc() { python3 -I scripts/knife.py crates/aibd/src/screen_capture.rs "$1" "$2" \
   --expect-fail "screen_capture::tests::$3" \
   -- cargo test -p aibd --locked --lib "screen_capture::tests::$3"; }
+sl() { python3 -I scripts/knife.py crates/aib-signlint/src/runtime.rs "$1" "$2" \
+  --expect-fail c1_signing_needs_the_hardened_runtime \
+  -- cargo test -p aib-signlint --locked --test signlint c1_signing_needs_the_hardened_runtime; }
 mn() { python3 -I scripts/knife.py crates/aibd/src/main.rs "$1" "$2" \
   --expect-fail screen_capture::tests::a_ticked_aibd_is_said_at_start \
   -- cargo test -p aibd --locked --lib screen_capture::tests::a_ticked_aibd_is_said_at_start; }
@@ -86,4 +90,14 @@ cs '        w.len() == 40 && w.bytes().all(|b| b.is_ascii_digit() || (b'"'"'a'"'
 cs '        w.len() == 40 && w.bytes().all(|b| b.is_ascii_digit() || (b'"'"'a'"'"'..=b'"'"'f'"'"').contains(&b))' \
    '        w.len() == 40 && w.bytes().all(|b| b.is_ascii_hexdigit())' \
    the_parent_must_be_the_aibd_built_in
-echo "knives-screen-split-18992: SI1–SI4, SI6 all bit"
+# SI5 (afb95 H §4: hardened runtime, no entitlement; aib-signlint C1)
+# SI5 signing without the runtime is let through (reason: c1_lines)
+sl '    (!runtime).then_some("codesign 簽章沒帶 --options runtime(hardened runtime)")' \
+   '    (!runtime && false).then_some("codesign 簽章沒帶 --options runtime(hardened runtime)")'
+# SI5b an entitlement is let through
+sl '    if words.iter().any(|w| bare(w).starts_with("--entitlements")) {' \
+   '    if words.iter().any(|w| bare(w).starts_with("--entitlements")) && false {'
+# SI5c `-o runtime` after a `;` is read into the next command (the second signing on the line is lost)
+sl '    matches!(w, ";" | "|" | "&&" | "||" | "&") || w.ends_with('"'"';'"'"')' \
+   '    matches!(w, ";" | "|" | "&&" | "||" | "&")'
+echo "knives-screen-split-18992: SI1–SI6 all bit"

@@ -118,7 +118,7 @@ pub const EXIT_USAGE: u8 = 64;
 pub const EXIT_REFUSED: u8 = 4;
 /// [`capture_main`] select: the crosshair program did not end well (Esc may be this too).
 pub const EXIT_FAILED: u8 = 1;
-/// `aib-capture expect`: prints the aibd cdhash it was built for ([`PARENT_CDHASH`]) and exits 0,
+/// `aib-capture expect`: prints the aibd cdhash it was built for and exits 0,
 /// or prints `none` and exits [`PREFLIGHT_NO`]. Read back by the swap sheet against the aibd it
 /// puts in place (afb95 12-09).
 pub const MODE_EXPECT: &str = "expect";
@@ -126,10 +126,11 @@ pub const MODE_EXPECT: &str = "expect";
 /// read): nothing asked, no crosshair.
 pub const EXIT_NOT_AIBD: u8 = 5;
 
-/// The cdhash (40 lowercase hex) of the signed aibd this `aib-capture` was built for, from the
-/// build's `AIB_CAPTURE_PARENT_CDHASH` (afb95 12-09: aibd is signed first, its cdhash read, then
-/// aib-capture built with it). A build without it refuses `ask` and `select` always.
-pub const PARENT_CDHASH: Option<&str> = option_env!("AIB_CAPTURE_PARENT_CDHASH");
+/// The build variable `aib-capture` reads its aibd's cdhash from (40 lowercase hex; afb95 12-09:
+/// aibd is signed first, its cdhash read, then aib-capture built with it). Read in the
+/// `aib-capture` crate, never here, so building it changes nothing in aibd. Without it, `ask` and
+/// `select` are always refused.
+pub const PARENT_CDHASH_VAR: &str = "AIB_CAPTURE_PARENT_CDHASH";
 
 /// Whether `ppid` is the aibd `expect` names (afb95 12-09, SI6): a well-formed cdhash was built
 /// in, the parent is not launchd (1: started by `open -a` / `launchctl`, not by aibd), and its
@@ -158,16 +159,12 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-/// All of `aib-capture` (its `main` passes its arguments, less the program name). Reads no
-/// environment; the argument list is the whole contract (module docs). `ask` and `select` only
-/// for the aibd it was built for ([`parent_ok`]).
-pub fn capture_main(args: &[std::ffi::OsString]) -> u8 {
-    capture_main_with(args, || {
-        parent_ok(
-            PARENT_CDHASH,
-            parent_pid(),
-            imp::cdhash_of,
-        )
+/// All of `aib-capture` (its `main` passes its arguments, less the program name, and the
+/// cdhash it was built with, [`PARENT_CDHASH_VAR`]). Reads no environment; the argument list is
+/// the whole contract (module docs). `ask` and `select` only for that aibd ([`parent_ok`]).
+pub fn capture_main(args: &[std::ffi::OsString], built_in: Option<&str>) -> u8 {
+    capture_main_with(args, built_in, || {
+        parent_ok(built_in, parent_pid(), imp::cdhash_of)
     })
 }
 
@@ -182,7 +179,11 @@ fn parent_pid() -> u32 {
 }
 
 /// [`capture_main`] with the parent check given (tests).
-pub fn capture_main_with(args: &[std::ffi::OsString], parent: impl FnOnce() -> bool) -> u8 {
+pub fn capture_main_with(
+    args: &[std::ffi::OsString],
+    built_in: Option<&str>,
+    parent: impl FnOnce() -> bool,
+) -> u8 {
     let a: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
     let needs_aibd = matches!(a.as_slice(), [m] if *m == MODE_ASK)
         || matches!(a.as_slice(), [m, _] if *m == MODE_SELECT);
@@ -193,9 +194,9 @@ pub fn capture_main_with(args: &[std::ffi::OsString], parent: impl FnOnce() -> b
         [m] if *m == MODE_PREFLIGHT => preflight_exit_code(),
         [m] if *m == MODE_EXPECT => {
             use std::io::Write;
-            let said = PARENT_CDHASH.unwrap_or("none");
+            let said = built_in.unwrap_or("none");
             let _ = writeln!(std::io::stdout(), "{said}");
-            if PARENT_CDHASH.is_some() {
+            if built_in.is_some() {
                 0
             } else {
                 PREFLIGHT_NO
@@ -910,7 +911,7 @@ mod tests {
             vec!["shoot"],
             vec!["-i"],
         ] {
-            assert_eq!(capture_main(&os(&bad)), EXIT_USAGE, "reason: usage {bad:?}");
+            assert_eq!(capture_main(&os(&bad), None), EXIT_USAGE, "reason: usage {bad:?}");
         }
         if !cfg!(target_os = "macos") {
             return;
@@ -929,7 +930,7 @@ mod tests {
             (open.join("a.png").display().to_string(), "open_folder"),
         ] {
             assert_eq!(
-                capture_main_with(&os(&["select", &path]), || true),
+                capture_main_with(&os(&["select", &path]), None, || true),
                 EXIT_REFUSED,
                 "reason: select_{why}"
             );
@@ -960,7 +961,7 @@ mod tests {
         let os = |v: &[&str]| -> Vec<std::ffi::OsString> { v.iter().map(Into::into).collect() };
         let mut asked = 0;
         assert_eq!(
-            capture_main_with(&os(&["select", "rel.png"]), || {
+            capture_main_with(&os(&["select", "rel.png"]), None, || {
                 asked += 1;
                 false
             }),
@@ -970,19 +971,24 @@ mod tests {
         assert_eq!(asked, 1, "reason: parent_not_asked");
         if cfg!(target_os = "macos") {
             assert_eq!(
-                capture_main_with(&os(&["select", "rel.png"]), || true),
+                capture_main_with(&os(&["select", "rel.png"]), None, || true),
                 EXIT_REFUSED,
                 "reason: aibd_refused"
             );
         }
         let no_parent = || -> bool { panic!("reason: parent_asked_for_a_read") };
-        let pre = capture_main_with(&os(&["preflight"]), no_parent);
+        let pre = capture_main_with(&os(&["preflight"]), None, no_parent);
         assert!(
             [PREFLIGHT_YES, PREFLIGHT_NO, PREFLIGHT_NONE].contains(&pre),
             "reason: preflight_code {pre}"
         );
-        let exp = capture_main_with(&os(&["expect"]), no_parent);
-        assert_eq!(exp, if PARENT_CDHASH.is_some() { 0 } else { PREFLIGHT_NO });
+        let h = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(capture_main_with(&os(&["expect"]), Some(h), no_parent), 0);
+        assert_eq!(
+            capture_main_with(&os(&["expect"]), None, no_parent),
+            PREFLIGHT_NO,
+            "reason: expect_without_a_build_cdhash"
+        );
     }
 
     /// The parent check: a well-formed cdhash built in, not launchd, and exactly that cdhash.

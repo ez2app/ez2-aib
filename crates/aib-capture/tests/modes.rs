@@ -31,3 +31,17 @@ fn the_built_program_takes_its_modes_only() {
         assert_eq!(pre, Some(2), "reason: preflight_code");
     }
 }
+
+/// The build variable the release script sets is the one main.rs reads.
+#[test]
+fn main_reads_the_build_variable_the_script_sets() {
+    let var = aib_sys::capture::PARENT_CDHASH_VAR;
+    assert!(
+        include_str!("../src/main.rs").contains(&format!("option_env!(\"{var}\")")),
+        "reason: main_reads_another_variable"
+    );
+    assert!(
+        include_str!("../../../scripts/release/aib-capture-mac.sh").contains(&format!("{var}=")),
+        "reason: script_sets_another_variable"
+    );
+}

@@ -463,3 +463,28 @@ fn t1_a_quoted_ssh_to_a_gate_host_is_a_plain_ssh() {
         );
     }
 }
+
+/// C1 (afb95 H §4, SI5): signing passes the hardened runtime and no entitlement; reading a
+/// signature (`-d`, `-v`) is not signing; a line ending in `\` goes on.
+#[test]
+fn c1_signing_needs_the_hardened_runtime() {
+    let t = script(
+        r#"set -euo pipefail
+/usr/bin/codesign -s - -f --identifier app.Ez2.AIB.aibd "${NEWF}"
+codesign --sign - --options runtime,library -f "$F"
+codesign -s - -o runtime "$F"; codesign -s - "$G"
+/usr/bin/codesign -s - -f --options=runtime --entitlements e.plist "$H"
+codesign -dvvv "$F" 2>&1 | grep -E '^(Identifier|CDHash)='
+# codesign -s - "$F"   (a comment)
+/usr/bin/codesign -s - -f \
+  --options runtime "$I"
+codesign --sign=- "$J"
+"#,
+    );
+    assert_eq!(
+        of(&t, "C1"),
+        vec![4, 6, 7, 12],
+        "reason: c1_lines {:?}",
+        lint(&t, "SIGN-test.sh")
+    );
+}
