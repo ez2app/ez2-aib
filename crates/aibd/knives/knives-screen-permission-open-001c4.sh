@@ -41,7 +41,7 @@ pg "    CT.perm = false; CT.note = '在螢幕上拖框選一塊(按空白鍵改�
 # PO8 no button when the permission is missing (reason: perm_word)
 pg "      CT.perm = code === 'screen_permission_needed' && ctHas('screen_permission_open');" "      CT.perm = code === 'screen_permission_needed' && false && ctHas('screen_permission_open');"
 # PO9 an opener that ended badly is told as opened (reason: failed_said_opened; 18992 REVIEW r7 N2)
-sc '            Ok(Some(st)) if st.success() => return Ok(false),' '            Ok(Some(_)) => return Ok(false),' a_stuck_opener_is_killed_at_its_limit_and_the_press_ends
+sc '            Ok(Some(st)) if st.success() => return Ok(false),' '            Ok(Some(st)) if st.success() || true => return Ok(false),' a_stuck_opener_is_killed_at_its_limit_and_the_press_ends
 # PO10–PO17 (5b560 12-09, the owner's r7 test: ticked AIB, 📸 still 403; aibd's own read keeps its start-time answer):
 # the permission is read in a fresh aibd each press; aibd's own read only when that cannot answer
 # PO10 a fresh "not allowed" let through (reason: fresh_no_let_through)
