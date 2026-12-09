@@ -2583,7 +2583,7 @@ label.rvr{cursor:pointer}
 .sskbtns{display:flex;flex-wrap:wrap;gap:6px}.sskfile{cursor:pointer}
 .sskchk{font-size:12.5px}.sskchk code{word-break:break-all}
 .sskcfg{display:flex;flex-direction:column;gap:4px;font-size:12px}.sskcfg .ssksum{cursor:pointer;color:var(--gold)}
-.sskcfg pre{margin:0;padding:6px 8px;border-radius:8px;background:var(--bg);white-space:pre-wrap;word-break:break-all;font-size:11.5px;user-select:all}
+.sskcfg pre.sskpre{margin:0;padding:6px 8px;border-radius:8px;background:var(--bg);white-space:pre;overflow-x:auto;max-width:100%;font-size:11.5px;user-select:all}
 .ezhelp{font-size:11.5px;line-height:1.45;color:var(--dim)}
 .ezpn{font-size:15px;color:var(--text);overflow-wrap:anywhere}
 .eztiers{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}.eztier{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px;border-radius:14px;border:1px solid var(--line2);color:var(--dim);font-size:13px}.eztier.on{border-color:var(--gold,#e6b84a);color:var(--text);font-weight:600}.eztier small{font-size:11px;font-weight:400}

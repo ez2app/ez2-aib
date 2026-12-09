@@ -2985,7 +2985,9 @@ const fpcChecks = (async () => {
   // 字:表裡每一種都有動作句;權杖不上卡;aibd 給了 words / shown 就照它
   for (const [t, f] of Object.entries(ctx.FP_WHAT)) { const w = f({ name: 'n', path: '/p', mode: 'dgrs', seat_id: 'seat_a', repo: 'r', branch: 'web/x', title: 't', token: 'ghp_SECRET', provider: 'claude', old_code: 'abcde', why: 'y', every_min: 5, text: 'hi', persona_uid: 'p1' }, { plan: { head: '0123456789ab', branch: 'web/a' } }); ok(typeof w[0] === 'string' && w[0].length > 1 && Array.isArray(w[1]), 'reason: fpc_words ' + t); ok(!JSON.stringify(w).includes('ghp_SECRET'), 'reason: fpc_secret_on_card ' + t); }
   { ctx.S.hs = { list: [{ id: 'h9', name: 'site-ct' }] }; const w = ctx.FP_WHAT.managed_host_remove({ id: 'h9' }); ok(w[0] === '拿掉主機「site-ct」並收回鑰匙' && w[1].some(([k, v, up]) => k === '之後' && up === true && /正在跑的會被停掉/.test(v)), 'reason: fpc_host_remove_words'); ctx.S.hs = undefined; }
-  { const f = ctx.FP_WHAT.site_ssh_key_remove, w = typeof f === 'function' ? f({ host_id: 'h1', site_code: 's1', fingerprint: 'SHA256:' + 'a'.repeat(43) }) : ['', []]; ok(w[0] === '撤銷網站 s1 的一把 SSH 金鑰' && w[1].some(([k, v]) => k === '鑰匙' && v === 'SHA256:' + 'a'.repeat(43)) && !JSON.stringify(w).includes('site_ssh_key'), 'reason: fpc_sshk_remove_words'); }
+  { const f = ctx.FP_WHAT.site_ssh_key_remove, w = typeof f === 'function' ? f({ host_id: 'h1', site_code: 's1', fingerprint: 'SHA256:' + 'a'.repeat(43) }) : ['', []]; ok(w[0] === '撤銷網站 s1 的一把 SSH 金鑰' && w[1].some(([k, v]) => k === '鑰匙' && v === 'SHA256:' + 'a'.repeat(43)) && !JSON.stringify(w).includes('site_ssh_key'), 'reason: fpc_sshk_remove_words');
+    ctx.sshkS = () => ({ dom: 'shop.example.test' }); const w2 = f ? f({ host_id: 'h1', site_code: 's1', fingerprint: 'SHA256:' + 'a'.repeat(43) }) : ['', []]; delete ctx.sshkS;
+    ok(w2[0] === '撤銷網站 shop.example.test(s1) 的一把 SSH 金鑰' && w2[1].some(([k, v]) => k === '網站' && v === 'shop.example.test(s1)'), 'reason: fpc_sshk_remove_domain ' + w2[0]); }
   { const w = ctx.FP_WHAT.site_first_register && ctx.FP_WHAT.site_first_register({ code: 's-abc123' }); ok(w && /測試站 s-abc123 的容器/.test(w[0]) && /不是宿主/.test(w[0]) && w[1].some(([k, v]) => k === '主機金鑰' && /SHA256/.test(v)), 'reason: fp_site_first_register_words'); } // 6770f IFACE-site-first §二
   ok(ctx.FP_WHAT.seat_open({ mode: 'dgrs', persona_uid: 'p1', repo: 'ez2-aib' })[1].some(([k, v, up]) => k === '權限' && up === true && /跟你本人一樣/.test(v)), 'reason: fpc_dgrs_not_marked_up');
   { const w = ctx.FP_WHAT.persona_propose_approve({ request_id: 'pq9', diff_sha: 'f'.repeat(64) }); ok(w[0] === '把提案寫回人格卡「寫手」' && w[1].some(([k, v, up]) => k === '改動' && v === '+3 −1 行' && up) && w[1].some(([k, v, up]) => k === '對照碼' && v === 'abcdef012345' && up), 'reason: pp_fp_card ' + JSON.stringify(w)); }
@@ -8695,7 +8697,7 @@ const shortcutChecks = (async () => {
   const mk = (acts, role) => {
     const calls = [], E = { run: {} }; let fail = null, reply = {};
     const box = vm.createContext({ Date, Object, Number, String, Array, Math, JSON, Error, Promise, RegExp, FileReader: function () {},
-      ezS: () => E, ezDay: (v) => (typeof v === 'string' ? v.slice(0, 10) : ''), ezSiteCode: (s) => (s && typeof s.site_code === 'string' ? s.site_code : ''),
+      ezS: () => E, ezDay: (v) => (typeof v === 'string' ? v.slice(0, 10) : ''), ezSiteCode: (s) => (s && typeof s.site_code === 'string' ? s.site_code : ''), ezDom: (v) => (typeof v === 'string' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v) ? v.toLowerCase() : ''),
       ezPriv: (t) => /PRIVATEKEY|PuTTY-User-Key-File|Private-Lines/i.test(String(t || '').replace(/\s+/g, '')), ezOkRaw: (e) => e && (e.code || e.reason), ezWhy: () => 'WHY',
       hasAct: (t) => acts.includes(t), render: () => {}, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
       act: async (t, body) => { calls.push([t, body]); if (fail) throw fail; return reply[t]; }, fingerAct: async (t, body) => { calls.push(['finger:' + t, body]); if (fail) throw fail; return reply[t]; } });
@@ -8725,7 +8727,9 @@ const shortcutChecks = (async () => {
   { const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'owner'), K = T.X.sshkS('h1', 's1'); K.got = T.X.sshkTake(LIST('m-own')); K.tried = true;
     const h = T.X.sshkHtml(T.h, site);
     ok((h.match(/data-ssk="rm"/g) || []).length === 2, 'reason: sshk_owner_cannot_remove_all ' + (h.match(/data-ssk="rm"/g) || []).length); // 撤過的不給鈕
-    ok(/class="sskk soon"[^]*?剩 5 天/.test(h) && /class="sskk off"[^]*?已撤銷/.test(h), 'reason: sshk_soon_not_marked');
+    ok(/class="sskk soon"[^]*?剩 4 天/.test(h) && /class="sskk off"[^]*?已撤銷/.test(h), 'reason: sshk_soon_not_marked'); // day(5) 比畫面的現在早一點點 ⇒ 往下取整是 4(5b560 12-10 ③)
+    ok(K.dom === 'a.example.test', 'reason: sshk_domain_not_kept ' + K.dom);
+    ok(/\.sskcfg pre\.sskpre\{[^}]*white-space:pre;overflow-x:auto/.test(read('apps/web/dist/ws.css')) && (h.match(/<pre class="sskpre">/g) || []).length === 2, 'reason: sshk_cfg_wraps'); // 連線設定不在字中間折行,可橫捲(5b560 12-10 ②)
     ok(h.includes('Host ez2-jump-s1') && h.includes('ProxyJump ez2-jump-s1') && h.includes('IdentitiesOnly yes') && h.includes('ForwardAgent no') && h.includes('StrictHostKeyChecking yes') && h.includes('ez2-site-s1 ssh-ed25519 AAAAct') && !h.includes('rm -rf'), 'reason: sshk_config_shape');
     ok(!h.includes('跳板位址尚未設定'), 'reason: sshk_no_jump_shown_with_one'); { const L0 = LIST('m-own'); L0.ssh = Object.assign({}, L0.ssh, { jump_host: '' }); K.got = T.X.sshkTake(L0); const h0 = T.X.sshkHtml(T.h, site); ok(!h0.includes('Host ez2-jump') && h0.includes('跳板位址尚未設定,請聯絡客服') && !/100\.|終端機/.test(h0), 'reason: sshk_no_jump_not_said'); K.got = T.X.sshkTake(LIST('m-own')); } // DECISION §14:跳板位址只由主機的 list 給;沒有就照實講,不猜
     ok(h.includes('R-0123456789abcdef') && !h.includes('R-ffffffffffffffff') && h.includes(FP('h')), 'reason: sshk_requests_or_hostkeys');
@@ -8733,7 +8737,7 @@ const shortcutChecks = (async () => {
     ok(h.includes('「網站」那一行是網站自己報的'), 'reason: sshk_ct_self_not_said');
     // now 用 aibd 給的:aibd 說現在是 10 天後 ⇒ 原本剩 100 天的那把剩 90、原本剩 5 天的已到期
     K.got = T.X.sshkTake(Object.assign(LIST('m-own'), { now: day(10) })); const h2 = T.X.sshkHtml(T.h, site);
-    ok(/剩 5 天/.test(h) && !/剩 5 天/.test(h2) && /已到期/.test(h2), 'reason: sshk_now_from_page_clock');
+    ok(/剩 4 天/.test(h) && !/剩 4 天/.test(h2) && /已到期/.test(h2), 'reason: sshk_now_from_page_clock');
     K.form = true; K.draft = PUB; K.chk = { pub: PUB, kind: 'sk-ssh-ed25519@openssh.com', fp: FP('k') }; const h3 = T.X.sshkHtml(T.h, site);
     ok(h3.includes('>送出申請</button>') && !h3.includes('data-ssk="send" data-sskid="h1" data-ssksc="s1">確定(確認身分)') && h3.includes('客服會先跟你們登記的聯絡人核對身分') && !/寄/.test(h3), 'reason: sshk_request_words'); K.form = false; K.chk = null; K.draft = ''; }
   { const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'admin'), K = T.X.sshkS('h1', 's1'); K.got = T.X.sshkTake(LIST('m-adm')); K.tried = true;
@@ -8745,7 +8749,11 @@ const shortcutChecks = (async () => {
     K.got = T.X.sshkTake(L6); const h = T.X.sshkHtml(T.h, site);
     ok(/class="sskk off"[^]*?已到期/.test(h) && !/剩 0 天/.test(h) && !/sskk soon/.test(h) && !h.includes('Host ez2-jump'), 'reason: sshk_just_expired_shown_as_left ' + (h.match(/sskwhen">[^<]*/) || [''])[0]);
     L6.keys = [Object.assign({}, L6.keys[0], { expires: new Date(now + 6 * 3600e3).toISOString() })]; K.got = T.X.sshkTake(L6); const h2 = T.X.sshkHtml(T.h, site);
-    ok(/class="sskk soon"[^]*?剩 1 天/.test(h2) && h2.includes('Host ez2-jump-s1'), 'reason: sshk_last_day_not_soon');
+    ok(/class="sskk soon"[^]*?剩 6 小時/.test(h2) && h2.includes('Host ez2-jump-s1'), 'reason: sshk_last_day_not_soon ' + (h2.match(/sskwhen">[^<]*/) || [''])[0]);
+    // 往下取整:5 天又 1 毫秒寫 5 天(曾寫 6 天);不到 1 小時寫「剩不到 1 小時」(5b560 12-10 ③)
+    { const L7 = Object.assign({}, L6, { keys: [Object.assign({}, L6.keys[0], { expires: new Date(now + 5 * 864e5 + 1).toISOString() })] }); K.got = T.X.sshkTake(L7); const h7 = T.X.sshkHtml(T.h, site);
+      L7.keys = [Object.assign({}, L6.keys[0], { expires: new Date(now + 30 * 60e3).toISOString() })]; K.got = T.X.sshkTake(L7); const h8 = T.X.sshkHtml(T.h, site);
+      ok(/剩 5 天/.test(h7) && !/剩 6 天/.test(h7) && /剩不到 1 小時/.test(h8), 'reason: sshk_days_rounded_up ' + [(h7.match(/sskwhen">[^<]*/) || [''])[0], (h8.match(/sskwhen">[^<]*/) || [''])[0]]); K.got = T.X.sshkTake(L6); }
     // 審 N2:私鑰檔名照種類;審 N1:站代號不是小寫英數就不給片段
     ok(h2.includes('IdentityFile ~/.ssh/id_ed25519\n') && !h2.includes('id_ed25519_sk'), 'reason: sshk_identity_file_kind');
     ok(T.X.sshkCfg(K.got, 's1', 'sk-ecdsa-sha2-nistp256@openssh.com').cfg.includes('IdentityFile ~/.ssh/id_ecdsa_sk') && T.X.sshkCfg(K.got, 'S 1\nHost *', 'ssh-ed25519') === null, 'reason: sshk_config_host_name_unchecked');

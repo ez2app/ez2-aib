@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SK1–SK26 (12-09 / 12-10, P4-b against the draft P4 API and the frozen P2a-0 r4): the site card's SSH key panel. A private key is refused in the paste,
+# SK1–SK31 (12-09 / 12-10, P4-b against the draft P4 API and the frozen P2a-0 r4): the site card's SSH key panel. A private key is refused in the paste,
 # typing and send paths; only 「kind base64」 is sent, never member or tenant; owners remove any key, admins only their own;
 # a key within 14 days is marked; the config block needs an own working key; acts are gated on version.acts.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -61,3 +61,13 @@ k apps/web/dist/ws.js "\${mine && !C && G.noJump ? " "\${false && G.noJump ? "
 k apps/web/dist/ws.js "    not_available_yet: '主機這邊還沒開放在這裡管理 SSH 金鑰,開放之前請聯絡客服'," "    not_available_yet_: '',"
 # SK26 the owner's confirm card for a key removal shows the act's inner name (red on fpc_sshk_remove_words)
 k apps/web/dist/ws.js "    site_ssh_key_remove: (b) => ['撤銷網站 ' + String(b.site_code || '') + ' 的一把 SSH 金鑰'," "    site_ssh_key_remove_: (b) => ['撤銷網站 ' + String(b.site_code || '') + ' 的一把 SSH 金鑰',"
+# SK27 the removal card names the site by its code alone, not the domain the customer knows (red on fpc_sshk_remove_domain)
+k apps/web/dist/ws.js "nm = K && K.dom ? K.dom + '(' + sc + ')' : sc;" "nm = sc;"
+# SK28 the panel no longer keeps the site's domain for the card (red on sshk_domain_not_kept)
+k apps/web/dist/ws.js "    if (s && typeof s.domain === 'string') K.dom = ezDom(s.domain);" "    if (false) K.dom = '';"
+# SK29 the config block wraps mid-word again (red on sshk_cfg_wraps)
+k apps/web/dist/ws.css "white-space:pre;overflow-x:auto;max-width:100%;" "white-space:pre-wrap;word-break:break-all;"
+# SK30 days left round up again, saying a day more than there is (red on sshk_soon_not_marked)
+k apps/web/dist/ws.js "Math.max(0, Math.floor((ms - sshkNow(now)) / 864e5))" "Math.max(0, Math.ceil((ms - sshkNow(now)) / 864e5))"
+# SK31 under a day is said in days, not hours (red on sshk_last_day_not_soon)
+k apps/web/dist/ws.js "soon ? (left >= 1 ? sshkW('soon', left) :" "soon ? (true ? sshkW('soon', left) :"
