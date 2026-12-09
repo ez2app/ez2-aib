@@ -98,6 +98,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::managed_host_web::CANDIDATES,
     crate::time_saved::KIND,
     crate::account_usage::KIND,
+    crate::account_who::KIND,
     crate::account_usage::REFRESH,
     crate::relogin_browser::LIST,
     crate::relogin_browser::OPEN,
@@ -1166,6 +1167,27 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // the AI accounts' usage the probes wrote; read only, nothing of the caller's is used
         Some(crate::account_usage::KIND) => {
             return crate::account_usage::page_act().await;
+        }
+        // r9-3 帳號卡 (afb95 OPINION-login-hover-account-card C7): who each provider is logged in
+        // as, masked; the built-in page in this pairing only, a carried pairing refused
+        Some(crate::account_who::KIND) => {
+            let who_from_user_page = held_as_user_page(&page).await;
+            if who_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "who the AI accounts are is read from the built-in page in this pairing only",
+                );
+            }
+            let who_from_carried = page.carried;
+            if who_from_carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "pair_carried",
+                    "a pairing carried over an update reads no account; pair again",
+                );
+            }
+            return crate::account_who::page_act().await;
         }
         // 丙: a provider's newest seat-stream limits read again and kept in aibd's own store; no
         // CLI is run, no provider asked, once a minute a provider
