@@ -502,7 +502,10 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     // 開頁、截圖、整頁重畫都不會自己叫:screen_permission_open 只出現在 ctPermOpen 裡一次;按鈕接到 ctPermOpen
     { const n = ws.split("act('screen_permission_open'").length - 1, at = ws.indexOf("act('screen_permission_open'"), f = ws.indexOf('  async function ctPermOpen() {'), g = ws.indexOf('  function ctFile() {');
       ok(n === 1 && at > f && at < g, 'reason: permopen_called_elsewhere ' + n);
-      ok(ws.includes("if (k === 'permopen') return ctPermOpen();") && ws.includes('${CT.perm ? \'<div class="ctn ctperm"><button type="button" class="ctb" data-ct="permopen">打開螢幕錄製設定</button>'), 'reason: permopen_button'); }
+      ok(ws.includes("if (k === 'permopen') return ctPermOpen();") && ws.includes('data-ct="permopen" title="打開 Mac 的「螢幕錄製」設定'), 'reason: permopen_button');
+      // 5b560 12-09 r9(Andy 要關權限時找不到鈕):鈕常駐在 📸 旁邊,不看 CT.perm(只要這台 aibd 有這個 act,也就是 Mac);被拒時不再另出一列
+      const tb = ws.slice(ws.indexOf('  function chatTools() {'), ws.indexOf('  function chatTools() {') + 6000), sh = tb.indexOf('📸 截圖</button>'), pb = tb.indexOf('data-ct="permopen"'), pk = tb.indexOf('data-ct="pick"');
+      ok(sh > 0 && pb > sh && pb < pk && tb.includes("${ctHas('screen_permission_open') ? `<button type=\"button\" class=\"ctb ctperm\" data-ct=\"permopen\"") && !/CT\.perm \?[^:]*data-ct="permopen"/.test(ws) && ws.split('data-ct="permopen"').length === 2, 'reason: perm_button_not_always ' + [sh, pb, pk]); }
     ok(a > 0 && b > a, 'reason: ctshot_moved');
     const run = async (reply, att, txt) => {
       const box = { calls: [], opened: [], seen: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
@@ -542,12 +545,13 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(/螢幕錄製/.test(perm.CT.note) && perm.CT.perm === true && perm.calls.join() === 'screen_capture', 'reason: perm_word ' + perm.CT.note + ' ' + perm.CT.perm + ' ' + perm.calls);
     // 5b560 12-09:「打開螢幕錄製設定」只在人按下時叫 screen_permission_open;叫了按鈕就收
     const po = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : null)); po.CT.perm = true; await po.perm();
-    ok(po.calls.join() === 'screen_capture,screen_permission_open' && po.CT.perm === false && /把 AIB 打勾,再按一次 📸/.test(po.CT.note), 'reason: permopen_not_opened ' + po.calls + ' ' + po.CT.note);
+    ok(po.calls.join() === 'screen_capture,screen_permission_open' && po.CT.perm === false && /把 aibd 打勾,再按一次 📸/.test(po.CT.note), 'reason: permopen_not_opened ' + po.calls + ' ' + po.CT.note);
     const pa = await run(() => ({ result: 'settings_opened', allowed: true })); await pa.perm();
-    ok(/已經可以錄製螢幕/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note);
-    // 5b560 12-09(主人 r7 實測:打勾後 📸 仍 403):按過設定鈕、再按 📸 還是不准 ⇒ 說要結束 AIB 再打開;沒按過不說
+    ok(/aibd 已經可以錄製螢幕。要關掉:系統設定 → 隱私權與安全性 → 螢幕錄製,取消 aibd 的勾/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note); // 已允許時 aibd 不開那一頁 ⇒ 要關的人照字去
+    // 5b560 12-09 r9:按過設定鈕、再按 📸 還是不准 ⇒ 換版後掉權限是簽章換了,不是要重開:清單裡已打勾就 − 移除、+ 加回 aibd 的路徑;不准再叫人結束 AIB;沒按過不說
     const pr = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : { throwCode: 'screen_permission_needed' })); await pr.perm(); await pr.go();
-    ok(/結束 AIB 再打開/.test(pr.CT.note) && pr.CT.perm === true && !/結束 AIB/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
+    ok(/如果 aibd 已經打勾還是不行,請按 − 移除,再按 \+ 加回 ~\/\.ez2-aib\/bin\/aibd,再按 📸/.test(pr.CT.note) && pr.CT.perm === true && !/− 移除/.test(perm.CT.note) && /按 📸 旁邊的「打開螢幕錄製設定」/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
+    ok(!/結束 AIB 再打開|請結束 AIB/.test(ws), 'reason: restart_word_misleads'); // 會誤導:重開不會讓權限回來
     const pf = await run(() => ({ throwCode: 'open_failed' })); await pf.perm();
     ok(/設定沒打開/.test(pf.CT.note) && pf.CT.perm === false, 'reason: permopen_fail_word ' + pf.CT.note);
     // 5b560 r8 ④:選取期間輸入框上方不出字(會被截進圖裡),只有鈕寫「選取中…」;截好 / 取消 / 失敗 / 回的不是圖,都放回「📸 截圖」
