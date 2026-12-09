@@ -55,3 +55,19 @@ k opstore.rs '    if holder_liveness(p, &h) != Liveness::Alive {' \
 k sshkeyhost.rs '        if matches!(r, Err(WriteBad::Refused("temp_exists"))) {' \
   '        if matches!(r, Err(WriteBad::Refused("temp_exists"))) && false { // knife' \
   sshkeyhost::tests::a_jump_write_stopped_by_a_temp_file_logs_that_file_s_path
+# RH12 the account's processes after the kill are all looked for (a member who came back is a failure)
+k sshkeyhost.rs '            let killed = format!("{name} {pids}");' \
+  '            let killed = name.clone(); // knife' \
+  sshkeyhost::tests::only_the_one_account_and_the_hop_s_connections_are_cut
+# RH13 a container write with no answer is taken as not written (18992 #1013 L1)
+k sshkeyhost.rs '                if self.read_ct_keys(vmid, code).ok().flatten().as_ref() == Some(&before) {' \
+  '                if true || self.read_ct_keys(vmid, code).ok().flatten().as_ref() == Some(&before) { // knife' \
+  sshkeyhost::tests::a_container_write_with_no_answer_is_read_to_know_whether_it_happened
+# RH14 a hop going off under a quarantine keeps its record (afb95 #1013 L1)
+k sshkeyhost.rs '            if on || rec.get("hop").is_none() {' \
+  '            if on || rec.get("hop").is_none() || true { // knife' \
+  sshkeyhost::tests::a_firewall_file_not_as_the_record_says_is_not_touched
+# RH15 a container key path that is a directory is not said to be one
+k sshkeyhost.rs '            "RC=key_file_not_regular" => Err("key_file_not_regular"),' \
+  '            "RC=key_file_not_regular" => Err("stage_failed"), // knife' \
+  sshkeyhost::tests::the_container_file_is_written_by_the_container_from_stdin_and_read_back

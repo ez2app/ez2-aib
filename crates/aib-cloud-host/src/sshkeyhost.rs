@@ -235,6 +235,8 @@ fn put_back_whole(path: &Path, before: &Before) -> Result<(), ()> {
 
 /// The firewall file as site create writes it (`sitecreatecmd::firewall_step`: a temporary
 /// file and a rename; the cluster file system keeps its own owner and mode), read back.
+/// Two writers are kept apart by the host lock every caller holds, not by the file (afb95
+/// #1013 N4).
 fn write_firewall(path: &Path, text: &str) -> Result<(), &'static str> {
     let name = path.file_name().ok_or("fw_unwritable")?.to_string_lossy();
     let tmp = path.with_file_name(format!(".{name}.tmp"));
@@ -261,6 +263,7 @@ const CT_WRITE: &str = r#"d=/etc/ssh/authorized_keys; f="$d/$1"; t="$d/.$1.ez2ne
 if [ ! -d "$d" ] || [ -L "$d" ]; then echo RC=key_dir_unsafe; exit 0; fi
 if [ -e "$t" ] || [ -L "$t" ]; then echo RC=temp_exists; exit 0; fi
 if [ -L "$f" ]; then echo RC=key_file_is_link; exit 0; fi
+if [ -e "$f" ] && [ ! -f "$f" ]; then echo RC=key_file_not_regular; exit 0; fi
 umask 022
 if ! (set -C; cat > "$t"); then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
 if ! chown 0:0 -- "$t" || ! chmod 0644 -- "$t"; then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
@@ -276,10 +279,19 @@ p=$(ss -Htnp $q 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
 sleep 1
 echo "LEFT=$(ss -Htn $q 2>/dev/null | grep -c .)""#;
 
-/// The one account's processes on the host, killed; exit 0 also when there were none.
-const HOST_KILL: &str = r#"pkill -KILL -u "$1"; r=$?; [ "$r" -le 1 ] && exit 0; exit "$r""#;
-/// Exit 0 when the account has no process left.
-const HOST_NONE_LEFT: &str = r#"pgrep -u "$1" >/dev/null; [ "$?" = 1 ]"#;
+/// The one account's processes on the host, killed; says which they were (`PIDS=` and none
+/// when there were none).
+const HOST_KILL: &str = r#"p=$(pgrep -u "$1"); r=$?
+[ "$r" -le 1 ] || exit "$r"
+p=$(echo $p)
+[ -z "$p" ] || kill -KILL $p 2>/dev/null
+echo "PIDS=$p""#;
+/// `$1` = the account and the processes HOST_KILL ended: exit 0 when none of those is still
+/// the account's. A session that came in after the kill (another member; the key files were
+/// already written) is not counted (afb95 #1013 N2).
+const HOST_NONE_LEFT: &str = r#"set -- $1; n=$1; shift
+for p; do [ -d "/proc/$p" ] && [ "$(stat -c %U "/proc/$p" 2>/dev/null)" = "$n" ] && exit 1; done
+exit 0"#;
 
 impl<E: Exec> RealHost<E> {
     fn record_path(&self, code: &str) -> PathBuf {
@@ -403,9 +415,20 @@ impl<E: Exec> RealHost<E> {
         let fw_path = self.paths.firewall.join(format!("{}.fw", old.ct));
         let fw_old = fs::read_to_string(&fw_path).map_err(|_| "fw_unread".to_owned())?;
         // a firewall file that is not what the record asks for (a quarantine, a hand edit)
-        // is not ours to rewrite
+        // is not ours to rewrite; going off, the record still loses its hop, so the hop does
+        // not come back when the quarantine ends (afb95 #1013 L1)
         if fw_old != spec_firewall(&old) {
-            return Err("fw_not_as_record".to_owned());
+            if on || rec.get("hop").is_none() {
+                return Err("fw_not_as_record".to_owned());
+            }
+            let mut new = rec.clone();
+            new.as_object_mut()
+                .ok_or("site_record_unread")?
+                .remove("hop");
+            let text = serde_json::to_string_pretty(&new).map_err(|_| "site_record_unread")? + "\n";
+            swap_whole(&self.record_path(code), text.as_bytes())
+                .map_err(|w| format!("hop_failed: fw_not_as_record, record not off: {w}"))?;
+            return Err("hop_failed: fw_not_as_record (record off)".to_owned());
         }
         let mut new = rec.clone();
         let obj = new.as_object_mut().ok_or("site_record_unread")?;
@@ -476,6 +499,7 @@ impl<E: Exec> RealHost<E> {
             "RC=key_dir_unsafe" => Err("key_dir_unsafe"),
             "RC=temp_exists" => Err("temp_exists"),
             "RC=key_file_is_link" => Err("key_file_is_link"),
+            "RC=key_file_not_regular" => Err("key_file_not_regular"),
             "RC=stage_failed" => Err("stage_failed"),
             "RC=swap_failed" => Err("swap_failed"),
             _ => Err("ct_exec_failed"),
@@ -660,7 +684,11 @@ impl<E: Exec> SshHost for RealHost<E> {
         if matches!(r, Err(WriteBad::Refused("temp_exists"))) {
             // the flow only gets the word; the path goes in the log for whoever clears it
             let temp = crate::sshkeywrite::temp_path(&path);
-            self.log(&format!("temp_exists {code} {}", temp.display()));
+            let now = crate::sshkeycmd::time_of_op(held.op()).unwrap_or_else(|| "-".to_owned());
+            self.log(&format!(
+                "{now} action=temp_exists site={code} path={}",
+                temp.display()
+            ));
         }
         r
     }
@@ -715,6 +743,14 @@ impl<E: Exec> SshHost for RealHost<E> {
         match self.ct_write_raw(vmid, code, text) {
             Ok(()) => {}
             Err(w @ "swap_failed") => return Err(WriteBad::RolledBack(w)),
+            // no answer (pct exec timed out or was killed): the swap may have happened, so
+            // only a file still as it was is "nothing written"; anything else is read back and
+            // put back below (18992 #1013 L1)
+            Err(w @ "ct_exec_failed") => {
+                if self.read_ct_keys(vmid, code).ok().flatten().as_ref() == Some(&before) {
+                    return Err(WriteBad::Refused(w));
+                }
+            }
             Err(w) => return Err(WriteBad::Refused(w)),
         }
         if self.read_ct_keys(vmid, code).ok().flatten() == Some(lines_of(text)) {
@@ -745,11 +781,25 @@ impl<E: Exec> SshHost for RealHost<E> {
         }
         let name = jump_account(code);
         if self.passwd_entry(&name)?.is_some() {
-            self.sh(HOST_KILL, &name, b"", 0, 20)
+            let out = self
+                .sh(HOST_KILL, &name, b"", 256 * 1024, 20)
                 .map_err(|_| "disconnect_failed".to_owned())?;
-            let mut gone = false;
+            let out = String::from_utf8_lossy(&out);
+            let pids = out
+                .trim_end()
+                .strip_prefix("PIDS=")
+                .ok_or("disconnect_failed")?
+                .trim();
+            if !pids.bytes().all(|b| b.is_ascii_digit() || b == b' ') {
+                return Err("disconnect_failed".to_owned());
+            }
+            let killed = format!("{name} {pids}");
+            let mut gone = pids.is_empty();
             for _ in 0..5 {
-                if self.sh(HOST_NONE_LEFT, &name, b"", 0, 20).is_ok() {
+                if gone {
+                    break;
+                }
+                if self.sh(HOST_NONE_LEFT, &killed, b"", 0, 20).is_ok() {
                     gone = true;
                     break;
                 }
@@ -1070,6 +1120,71 @@ mod tests {
             locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)),
             Err(WriteBad::Refused("temp_exists"))
         );
+        let mut h = host(
+            &d,
+            Fake::default()
+                .then("status: running\n")
+                .then("\nRC=0\n")
+                .then("RC=key_file_not_regular\n"),
+        );
+        assert_eq!(
+            locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)),
+            Err(WriteBad::Refused("key_file_not_regular"))
+        );
+    }
+
+    #[test]
+    fn a_container_write_with_no_answer_is_read_to_know_whether_it_happened() {
+        let d = scratch("ctnoanswer");
+        let k = "from=\"10.77.0.1\",restrict,pty,expiry-time=\"202701010000Z\" ssh-ed25519 AAAA";
+        let old = format!("{k} old\n");
+        let text = format!("{k}\n");
+        // no answer, the file as it was: nothing written
+        let fake = Fake::default()
+            .then("status: running\n")
+            .then(&format!("{old}\nRC=0\n"))
+            .then("")
+            .then("status: running\n")
+            .then(&format!("{old}\nRC=0\n"));
+        let mut h = host(&d, fake);
+        assert_eq!(
+            locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)),
+            Err(WriteBad::Refused("ct_exec_failed"))
+        );
+        assert_eq!(h.exec.calls().len(), 5, "nothing written back");
+        // no answer, but the new file is in: written
+        let fake = Fake::default()
+            .then("status: running\n")
+            .then(&format!("{old}\nRC=0\n"))
+            .fail()
+            .then("status: running\n")
+            .then(&format!("{text}\nRC=0\n"))
+            .then("status: running\n")
+            .then(&format!("{text}\nRC=0\n"));
+        let mut h = host(&d, fake);
+        locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)).unwrap();
+        // no answer, the file neither: the old one goes back
+        let fake = Fake::default()
+            .then("status: running\n")
+            .then(&format!("{old}\nRC=0\n"))
+            .fail()
+            .then("status: running\n")
+            .then("half\n\nRC=0\n")
+            .then("status: running\n")
+            .then("half\n\nRC=0\n")
+            .then("RC=0\n")
+            .then("status: running\n")
+            .then(&format!("{old}\nRC=0\n"));
+        let mut h = host(&d, fake);
+        assert_eq!(
+            locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)),
+            Err(WriteBad::RolledBack("readback_differs"))
+        );
+        assert_eq!(
+            h.exec.calls.borrow()[7].1,
+            old,
+            "the old text was written back"
+        );
     }
 
     #[test]
@@ -1143,6 +1258,22 @@ mod tests {
         assert_eq!(fs::read_to_string(d.join("fw/112.fw")).unwrap(), q);
         assert_eq!(fs::read(d.join("sites/site3.json")).unwrap(), rec0);
         assert!(h.exec.calls().is_empty());
+        // going off: the firewall file stays, the record loses its hop and says so
+        assert_eq!(
+            locked(&d, |held| h.hop_off(held, "site3")).unwrap_err(),
+            "hop_failed: fw_not_as_record (record off)"
+        );
+        assert_eq!(fs::read_to_string(d.join("fw/112.fw")).unwrap(), q);
+        let r: Value =
+            serde_json::from_str(&fs::read_to_string(d.join("sites/site3.json")).unwrap()).unwrap();
+        assert!(r.get("hop").is_none());
+        assert_eq!(r["tenant_id"], "t-aaa", "the rest of the record is kept");
+        assert!(h.exec.calls().is_empty());
+        // off already: nothing to do there, still not ours
+        assert_eq!(
+            locked(&d, |held| h.hop_off(held, "site3")).unwrap_err(),
+            "fw_not_as_record"
+        );
     }
 
     #[test]
@@ -1154,8 +1285,8 @@ mod tests {
         )
         .unwrap();
         let fake = Fake::default()
-            .then("") // pkill
-            .then("") // none left
+            .then("PIDS=4001 4002 \n") // the kill
+            .then("") // none of those left
             .then("status: running\n")
             .then("LEFT=0\n");
         let mut h = host(&d, fake);
@@ -1163,14 +1294,33 @@ mod tests {
         let calls = h.exec.calls();
         assert_eq!(calls[0], "/bin/sh -c <script> sh ez2j-site3");
         assert_eq!(
+            calls[1], "/bin/sh -c <script> sh ez2j-site3 4001 4002",
+            "only the processes that were killed are looked for"
+        );
+        assert_eq!(
             calls[3],
             "/usr/sbin/pct exec 112 -- /bin/sh -c <script> sh 10.77.0.1"
         );
-        assert!(HOST_KILL.contains("pkill -KILL -u \"$1\""));
+        assert!(HOST_KILL.contains("pgrep -u \"$1\""));
+        // none there: nothing to look for again
+        let mut h = host(&d, Fake::default().then("PIDS=\n"));
+        h.disconnect("site3", 0).unwrap();
+        assert_eq!(h.exec.calls().len(), 1);
+        // a kill that does not say what it ended is a failure
+        let mut h = host(&d, Fake::default().then(""));
+        assert_eq!(h.disconnect("site3", 0).unwrap_err(), "disconnect_failed");
+        let mut h = host(&d, Fake::default().then("PIDS=4001;x\n"));
+        assert_eq!(h.disconnect("site3", 0).unwrap_err(), "disconnect_failed");
         // a session that stays is a failure; no account means nothing on the host to end
         let mut h = host(
             &d,
-            Fake::default().then("").fail().fail().fail().fail().fail(),
+            Fake::default()
+                .then("PIDS=4001\n")
+                .fail()
+                .fail()
+                .fail()
+                .fail()
+                .fail(),
         );
         assert_eq!(h.disconnect("site3", 112).unwrap_err(), "disconnect_failed");
         let mut h = host(
@@ -1276,13 +1426,19 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(d.join("log/ssh-key.log")).unwrap(),
-            format!("temp_exists site3 {}\n", temp.display())
+            format!(
+                "2026-12-10T01:00:00Z action=temp_exists site=site3 path={}\n",
+                temp.display()
+            )
         );
         fs::remove_file(&temp).unwrap();
         locked(&d, |held| h.write_jump_keys(held, "site3", "")).unwrap();
         assert_eq!(
             fs::read_to_string(d.join("log/ssh-key.log")).unwrap(),
-            format!("temp_exists site3 {}\n", temp.display())
+            format!(
+                "2026-12-10T01:00:00Z action=temp_exists site=site3 path={}\n",
+                temp.display()
+            )
         );
     }
 
