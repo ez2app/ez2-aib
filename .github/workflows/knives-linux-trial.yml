@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: Apache-2.0
+# Trial (not to be merged): on ubuntu-latest the page check (page_static the_page_is_checked_without_a_browser)
+# was red once with no knife in (run 48283183967, rc 101, cause not found), so the ime-keep knives stay on macOS.
+# Cell "page check x20" runs that test 20 times with no knife and keeps every full output; cell "ime-keep" runs
+# knives-ime-keep-node on Linux (its os=macos line becomes os=unix in this checkout only). Ubuntu only.
+name: knives-linux-trial
+# Started by a push to a trial/knives-linux-* branch, not by a pull request: a pull request also starts aibd.yml,
+# whose Windows cells (and macOS ones, once it is ready for review) would join the queue this trial is meant to
+# shorten. A push to such a branch starts this workflow alone.
+on:
+  push:
+    branches: ["trial/knives-linux-*"]
+    paths: [.github/workflows/knives-linux-trial.yml]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cell:
+    name: page check on Linux (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["page check x20", "ime-keep"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Toolchain (pinned by rust-toolchain.toml)
+        shell: bash
+        run: |
+          echo "runner: ${RUNNER_OS} ${RUNNER_ARCH} (${ImageOS:-?} ${ImageVersion:-?})"
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+      # the Linux knife cells' cache (saved by a main push); restore only, never saved from here
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: aibd-ubuntu-latest-${{ runner.environment }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: aibd-ubuntu-latest-${{ runner.environment }}-
+      - name: page check, 20 times with no knife
+        if: matrix.part == 'page check x20'
+        id: twenty
+        continue-on-error: true
+        timeout-minutes: 200
+        shell: bash
+        run: |
+          umask 022
+          mkdir -p trial
+          node --version | tee trial/node-version.txt
+          red=0
+          for i in $(seq 1 20); do
+            set +e
+            cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser > "trial/run-$i.txt" 2>&1
+            rc=$?
+            set -e
+            echo "run $i rc=$rc" | tee -a trial/rc.txt
+            [ "$rc" = 0 ] || red=$((red + 1))
+          done
+          echo "page check on Linux: $red of 20 red" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -h 'reason: [a-z_0-9]*' trial/run-*.txt | sort | uniq -c | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+          [ "$red" = 0 ]
+      - name: ime-keep knives on Linux
+        if: matrix.part == 'ime-keep'
+        id: ime
+        continue-on-error: true
+        timeout-minutes: 200
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 022
+          mkdir -p trial
+          f=crates/aibd/knives/knives-ime-keep-node-fc7f9.sh
+          sed -i '2s/^# aib-knives: os=macos .*/# aib-knives: os=unix/' "$f"
+          head -n 3 "$f"
+          head -n 10 "$f" | grep -qx '# aib-knives: os=unix' || { echo "::error::$f: os=unix line not set"; exit 1; }
+          skip=","
+          for g in $(printf '%s\n' crates/*/knives/*.sh | LC_ALL=C sort); do [ "$g" = "$f" ] || skip="$skip$g,"; done
+          export AIB_KNIVES_ONLY_OS=unix AIB_SKIP_FILES="$skip"
+          set +e
+          bash crates/aib-knife/run-knives.sh rust 2>&1 | tee trial/ime-keep.out
+          rc=${PIPESTATUS[0]}
+          set -e
+          grep -E '^KNIVES-SCRIPT ' trial/ime-keep.out | tee -a "$GITHUB_STEP_SUMMARY" || true
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: page-check-linux-${{ strategy.job-index }}
+          path: trial/
+          retention-days: 14
+      - name: cell result
+        if: always()
+        shell: bash
+        run: |
+          [ "${{ steps.twenty.outcome }}" != failure ] && [ "${{ steps.ime.outcome }}" != failure ] || { echo "::warning::red on Linux; see the summary and the artifact"; exit 1; }
