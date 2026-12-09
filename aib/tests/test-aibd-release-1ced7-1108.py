@@ -460,8 +460,9 @@ class InstallRuns(unittest.TestCase):
                     "%s  %s\n" % (hashlib.sha256(old.encode()).hexdigest(), NAME), encoding="utf-8")
                 (home / ".local" / "bin").mkdir(parents=True)
                 (home / ".local" / "bin" / "aibd").write_text("old install\n", encoding="utf-8")
-            # 2.0.0: INSTALL also places aib-capture beside aibd, checked on its own SHA256SUMS line
-            cap = f in ("INSTALL.md", "INSTALL.zh-TW.md")
+            # 2.0.0: INSTALL (and every notes file whose Mac block fetches it) also places aib-capture beside
+            # aibd, checked on its own SHA256SUMS line (9ad07 REVIEW-pr996 M1)
+            cap = f in ("INSTALL.md", "INSTALL.zh-TW.md") or "aib-capture-" in block(f, "sh")
             CNAME = "aib-capture-%s-aarch64-apple-darwin" % ver_of(f)
             if cap:
                 (src / CNAME).write_bytes(b"capture build")
@@ -522,6 +523,14 @@ class InstallRuns(unittest.TestCase):
             with self.subTest(f=f, case="ok"):
                 rc, inst, ran, log = self.run_block(f, "ok")
                 self.assertEqual((rc, inst, ran), (0, True, ["--version", "selfcheck"]), log)
+            if "aib-capture-" in block(f, "sh"):
+                for case in ("cap-bad", "cap-missing"):
+                    with self.subTest(f=f, case=case):
+                        rc, inst, ran, log = self.run_block(f, case)
+                        self.assertNotEqual(rc, 0, log)
+                        self.assertFalse(inst, log)
+                        self.assertEqual(ran, [], log)
+                        self.assertIsNone(self.last_capture, log)
             with self.subTest(f=f, case="bad"):
                 rc, inst, ran, log = self.run_block(f, "bad")
                 self.assertNotEqual(rc, 0, log)
