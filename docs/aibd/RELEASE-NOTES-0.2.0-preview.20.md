@@ -101,13 +101,13 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 ```sh
 V=0.2.0-preview.20
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
-A=aibd-$V-aarch64-apple-darwin
+F=aibd-$V-aarch64-apple-darwin
 C=aib-capture-$V-aarch64-apple-darwin
-curl -fLO "$B/SHA256SUMS" && curl -fLO "$B/$A" && curl -fLO "$B/$C" \
-  && grep " $A\$" SHA256SUMS | shasum -a 256 -c - \
+curl -fLO "$B/$F" && curl -fLO "$B/$C" && curl -fLO "$B/SHA256SUMS" \
+  && grep " $F\$" SHA256SUMS | shasum -a 256 -c - \
   && grep " $C\$" SHA256SUMS | shasum -a 256 -c - \
-  && chmod +x "$A" "$C" && mkdir -p ~/.local/bin \
-  && mv "$C" ~/.local/bin/aib-capture && mv "$A" ~/.local/bin/aibd \
+  && chmod +x "$F" && chmod 555 "$C" && mkdir -p ~/.local/bin \
+  && mv "$C" ~/.local/bin/aib-capture && mv "$F" ~/.local/bin/aibd \
   && ~/.local/bin/aibd --version && ~/.local/bin/aibd selfcheck
 ```
 兩支都下載好、檢查碼都對了，才會一起放進去;任何一步不對就停下，不會只換掉其中一支。想直接打 `aibd` 執行，要把 `~/.local/bin` 加進 PATH;不加也可以用完整路徑 `~/.local/bin/aibd`。
