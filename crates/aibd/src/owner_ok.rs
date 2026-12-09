@@ -1005,10 +1005,10 @@ pub const IDLE: &[(&str, Idle)] = &[
 /// is not here: pairing never counted it (`Pairing::reconfirm`). An operation added to
 /// [`WIRED`] later counts unless it is put here.
 pub const UNCOUNTED: &[&str] = &[
-    crate::provider_login::OP, // 重新登入 (provider.login)
-    crate::skills_page::OP_TOGGLE, // skill.toggle, off only
-    crate::perf_page::OP_APPLY, // perf.apply
-    crate::repos::OP_OPEN, // seat.open_dgrs, kind restart only
+    crate::provider_login::OP,             // 重新登入 (provider.login)
+    crate::skills_page::OP_TOGGLE,         // skill.toggle, off only
+    crate::perf_page::OP_APPLY,            // perf.apply
+    crate::repos::OP_OPEN,                 // seat.open_dgrs, kind restart only
     crate::managed_host_web::OP_OPEN_HOST, // seat.open_host, kind reopen_host only
 ];
 
@@ -3519,8 +3519,14 @@ mod tests {
     fn uncounted_asks() -> Vec<Ask> {
         vec![
             crate::provider_login::ask_for("claude", None, "page:0123abcd".into()),
-            page_ask(crate::skills_page::OP_TOGGLE, serde_json::json!({"name": "x", "on": false})),
-            page_ask(crate::perf_page::OP_APPLY, serde_json::json!({"kind": "lower", "n": 1})),
+            page_ask(
+                crate::skills_page::OP_TOGGLE,
+                serde_json::json!({"name": "x", "on": false}),
+            ),
+            page_ask(
+                crate::perf_page::OP_APPLY,
+                serde_json::json!({"kind": "lower", "n": 1}),
+            ),
             crate::repos::restart_ask("seat_abcdef", "claude", "u1", "page:0123abcd".into()),
             page_ask(
                 crate::managed_host_web::OP_OPEN_HOST,
@@ -3561,7 +3567,10 @@ mod tests {
             crate::repos::OP_REGISTER,
         ];
         for op in never {
-            assert!(!UNCOUNTED.contains(&op), "reason: never_list_uncounted {op}");
+            assert!(
+                !UNCOUNTED.contains(&op),
+                "reason: never_list_uncounted {op}"
+            );
         }
         // the params that would let a listed one through, on every WIRED operation
         let loosest = [
@@ -3580,10 +3589,17 @@ mod tests {
             assert!(uncounted(&a), "reason: listed_counted {}", a.operation);
             let mut seat = a.clone();
             seat.by = "seat:abc".into();
-            assert!(!uncounted(&seat), "reason: seat_ask_uncounted {}", a.operation);
+            assert!(
+                !uncounted(&seat),
+                "reason: seat_ask_uncounted {}",
+                a.operation
+            );
         }
         // a skill turned on, a dgrs / host seat's first open: counted
-        let on = page_ask(crate::skills_page::OP_TOGGLE, serde_json::json!({"on": true}));
+        let on = page_ask(
+            crate::skills_page::OP_TOGGLE,
+            serde_json::json!({"on": true}),
+        );
         assert!(!uncounted(&on), "reason: skill_on_uncounted");
         let open = page_ask(crate::repos::OP_OPEN, serde_json::json!({"kind": "open"}));
         assert!(!uncounted(&open), "reason: dgrs_open_uncounted");
@@ -3618,16 +3634,26 @@ mod tests {
         );
         // told as the uncounted cap, with its own time to try again
         let (left, next) = o.touch_plan().expect("reason: cap_no_plan");
-        assert_eq!(left, crate::pairing::RECONFIRM_SHORT_MAX, "reason: uncounted_took_shared");
+        assert_eq!(
+            left,
+            crate::pairing::RECONFIRM_SHORT_MAX,
+            "reason: uncounted_took_shared"
+        );
         assert_eq!(next.len(), 2, "reason: cap_no_plan");
         let at = o.uncounted_retry_at().expect("reason: cap_no_retry");
-        assert!((1000 + 590..=1000 + 600).contains(&at), "reason: cap_retry_at {at}");
+        assert!(
+            (1000 + 590..=1000 + 600).contains(&at),
+            "reason: cap_retry_at {at}"
+        );
         let v = o.refusal("pair_touch_limited");
         assert!(
             v["limit"] == "uncounted"
                 && v["retry_at"] == at
                 && v.get("remaining").is_none()
-                && v["message"].as_str().unwrap().contains("at most 6 in 10 minutes"),
+                && v["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("at most 6 in 10 minutes"),
             "reason: cap_not_told {v}"
         );
         // with none of the shared count left it stays the shared count's words
@@ -3636,7 +3662,10 @@ mod tests {
         assert!(w.get("limit").is_none(), "reason: shared_told_as_cap {w}");
         // the shared 3 in 10 minutes is all there still
         for i in 0..crate::pairing::RECONFIRM_SHORT_MAX {
-            assert!(matches!(o.ask(&reg(), inline), Asked::Ticket(_)), "reason: shared_left {i}");
+            assert!(
+                matches!(o.ask(&reg(), inline), Asked::Ticket(_)),
+                "reason: shared_left {i}"
+            );
         }
         // S7: the relogin's yes is not a seat.trust's, and is taken once
         let (t, a) = first.unwrap();
