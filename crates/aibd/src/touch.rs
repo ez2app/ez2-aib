@@ -248,6 +248,13 @@ pub trait Presence: Send + Sync {
         let _ = (msg, sig);
         false
     }
+    /// Can a window be shown now, read without showing one (Andy 12-09「也要注意沒有生物辨識的
+    /// 用戶」, 5b560 r9): an `Err` is the refusal's word, given before the owner gate counts a
+    /// window or starts a cool-down. A presence that cannot tell answers `Ok`, and its window
+    /// says the rest.
+    fn ready_now(&self) -> Result<(), &'static str> {
+        Ok(())
+    }
     /// Whether a yes comes with the key's signature, which an "always" stores and checks
     /// again: a presence that only checks the person (no key, a password) does not, and then
     /// "always" is never offered (c2f0b REVIEW-netallow-incr L-a).
@@ -297,6 +304,12 @@ pub trait KeyDevice: Send + Sync {
         self.sign(blob, reason, msg)
     }
     fn verify(&self, public: &[u8; PUBLIC_KEY_LEN], msg: &[u8], sig: &[u8]) -> bool;
+    /// [`Presence::ready_now`] for this device's key `blob`: a device that cannot tell
+    /// without a window answers `Ok`.
+    fn ready_now(&self, blob: &[u8]) -> Result<(), &'static str> {
+        let _ = blob;
+        Ok(())
+    }
 }
 
 /// The key as stored.
@@ -403,6 +416,9 @@ impl Presence for KeyPresence {
         let by_the_checked_key = self.dev.verify(&self.key.public, msg, sig);
         !sig.is_empty() && by_the_checked_key
     }
+    fn ready_now(&self) -> Result<(), &'static str> {
+        self.dev.ready_now(&self.key.blob)
+    }
     fn signs(&self) -> bool {
         true // ask_until_keep keeps the signature of every yes
     }
@@ -437,6 +453,14 @@ pub fn routed_chosen<T>(
         return as_the_key_allows();
     }
     routed(now, finger_only, as_the_key_allows)
+}
+
+/// Whether the Mac's owner check can show its window with the owner check reading `now`: the
+/// same reading [`routed`] signs by. Not now, not enrolled, none ⇒ that refusal, before the gate;
+/// Touch ID or the login password (a chosen password with Touch ID working is routed too) ⇒
+/// ready (afb95 REVIEW-presence-first L1).
+pub fn ready_of(now: crate::owner_probe::Class) -> Result<(), &'static str> {
+    crate::owner_probe::route(now).map(|_| ())
 }
 
 /// A [`KeyPresence`] whose key the owner may swap (owner_method_set): a signature holds the
@@ -489,6 +513,9 @@ impl Presence for SwapPresence {
     }
     fn verify(&self, msg: &[u8], sig: &[u8]) -> bool {
         self.with(|p| p.verify(msg, sig)).unwrap_or(false)
+    }
+    fn ready_now(&self) -> Result<(), &'static str> {
+        self.with(KeyPresence::ready_now)?
     }
     fn signs(&self) -> bool {
         true
@@ -643,6 +670,10 @@ impl KeyDevice for MacSe {
     fn verify(&self, public: &[u8; PUBLIC_KEY_LEN], msg: &[u8], sig: &[u8]) -> bool {
         aib_sys::presence_macos::verify(public, msg, sig) == Ok(true)
     }
+    fn ready_now(&self, blob: &[u8]) -> Result<(), &'static str> {
+        let _ = blob;
+        ready_of(class_now())
+    }
 }
 
 /// This Windows machine's Hello key (Microsoft Passport key storage provider, aib-sys
@@ -716,6 +747,11 @@ impl GesturePresence {
 impl Presence for GesturePresence {
     fn ask(&self, reason: &str, msg: &[u8]) -> Result<(), &'static str> {
         self.ask_until(reason, msg, GESTURE_LONGEST)
+    }
+    /// The same reading every ask makes first (no Hello set up ⇒ `no_biometry`), now before
+    /// the gate.
+    fn ready_now(&self) -> Result<(), &'static str> {
+        (self.ready)().map(|()| ())
     }
     fn ask_until(
         &self,
@@ -1168,6 +1204,81 @@ pub mod tests {
             },
         );
         (p, shown)
+    }
+
+    /// PF1 (Andy 12-09 no biometrics, 5b560 r9): every presence says whether a window can be
+    /// shown now without showing one: the gesture reads its own readiness, a key presence (and
+    /// a swappable one) its device's; the default is ready.
+    #[test]
+    fn a_presence_says_it_cannot_ask_without_a_window() {
+        let (g, shown) = gesture(Err("no_biometry"), vec![]);
+        assert_eq!(
+            g.ready_now(),
+            Err("no_biometry"),
+            "reason: gesture_not_read"
+        );
+        assert!(
+            shown.lock().unwrap().is_empty(),
+            "reason: window_shown_to_tell"
+        );
+        let (g, _) = gesture(Ok(()), vec![]);
+        assert_eq!(g.ready_now(), Ok(()), "reason: ready_gesture_refused");
+        struct NotNow;
+        impl KeyDevice for NotNow {
+            fn probe(&self, _b: &[u8]) -> Result<(), &'static str> {
+                Ok(())
+            }
+            fn public_key(&self, _b: &[u8]) -> Result<[u8; PUBLIC_KEY_LEN], &'static str> {
+                Ok([4; PUBLIC_KEY_LEN])
+            }
+            fn sign(&self, _b: &[u8], _r: &str, m: &[u8]) -> Result<Vec<u8>, &'static str> {
+                Ok(m.to_vec())
+            }
+            fn verify(&self, _p: &[u8; PUBLIC_KEY_LEN], m: &[u8], s: &[u8]) -> bool {
+                s == m
+            }
+            fn ready_now(&self, _b: &[u8]) -> Result<(), &'static str> {
+                Err("owner_check_finger_not_now")
+            }
+        }
+        let key = || KeyFiles {
+            blob: vec![1],
+            public: [4; PUBLIC_KEY_LEN],
+        };
+        let p = KeyPresence::new(Box::new(NotNow), key()).unwrap();
+        assert_eq!(
+            p.ready_now(),
+            Err("owner_check_finger_not_now"),
+            "reason: key_device_not_read"
+        );
+        let sw = SwapPresence::new(Box::new(|| Box::new(NotNow)), key()).unwrap();
+        assert_eq!(
+            sw.ready_now(),
+            Err("owner_check_finger_not_now"),
+            "reason: swap_device_not_read"
+        );
+        assert_eq!(
+            Recorder::default().ready_now(),
+            Ok(()),
+            "reason: default_not_ready"
+        );
+    }
+
+    /// PF4 (afb95 REVIEW-presence-first L1): the Mac's reading, both ways: Touch ID and the
+    /// login password are ready; not now, not enrolled, none are refused with their own word.
+    #[test]
+    fn the_mac_reading_says_ready_only_where_it_can_sign() {
+        use crate::owner_probe::Class;
+        for c in [Class::Fingerprint, Class::PasswordOnly] {
+            assert_eq!(ready_of(c), Ok(()), "reason: ready_mac_refused {c:?}");
+        }
+        for (c, word) in [
+            (Class::NotNow, "owner_check_finger_not_now"),
+            (Class::NotEnrolled, "owner_check_finger_not_enrolled"),
+            (Class::None, "owner_check_none"),
+        ] {
+            assert_eq!(ready_of(c), Err(word), "reason: unready_mac_passed {c:?}");
+        }
     }
 
     /// B2 (3e53b REVIEW-b2consent L1): only the window's yes is a yes, and it comes from the
