@@ -19,7 +19,8 @@
 //! * `entry-lines` prints the entry account's lines. Each runs the customer command
 //!   through `sudo -n`: the entry account has no rights of its own, and the one thing it
 //!   may run as root is that command (see `aib_cloud::roster::ENTRY_COMMAND`).
-//! * `ssh-lines` prints the site user's lines for one site — and only for a site whose
+//! * `ssh-lines` prints the site user's lines for one site, each ending at its key's end (keys
+//!   past their end give none, the host clock is `now`) — and only for a site whose
 //!   record names this roster's tenant outright. Any other site, or one that does not
 //!   exist, is refused with the same word.
 //! * `sudoers` prints the entry account's sudoers file from **every** roster on the host
@@ -127,7 +128,13 @@ pub fn answer(words: &[&str], records: &str) -> Result<Vec<String>, u8> {
                 eprintln!("refused: tenant_mismatch");
                 return Err(2);
             }
-            Ok(roster::ssh_lines(&roster, site))
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            roster::ssh_lines(&roster, site, &aib_cloud::fresh::utc_stamp(now)).map_err(|bad| {
+                eprintln!("refused: {}", bad.as_str());
+                2
+            })
         }
         _ => {
             let keys: usize = roster.members.iter().map(|m| m.keys.len()).sum();
@@ -307,7 +314,7 @@ mod tests {
             { "identity_id": "m-01", "roles": ["owner"], "scope": "tenant", "keys": [
                 { "public_key": key(0), "use": "entry", "added": "2026-11-11T00:00:00Z" },
                 { "public_key": key(1), "use": "ssh", "added": "2026-11-11T00:00:00Z",
-                  "expires": "2027-02-01T00:00:00Z", "sites": ["site2", "site3"] }] }] });
+                  "expires": "2099-01-01T00:00:00Z", "sites": ["site2", "site3"] }] }] });
         let file = dir.join("roster.json");
         fs::write(&file, roster.to_string()).unwrap();
         (dir, file.to_str().unwrap().to_owned())
@@ -329,7 +336,10 @@ mod tests {
         ));
         assert_eq!(
             answer(&["ssh-lines", &file, "site3"], r).unwrap(),
-            [format!("restrict,pty {} m-01", key(1))]
+            [format!(
+                "restrict,pty,expiry-time=\"209901010000Z\" {} m-01",
+                key(1)
+            )]
         );
         // another tenant's site, a site of nobody, a site that does not exist, not a code:
         // one refusal, and no line

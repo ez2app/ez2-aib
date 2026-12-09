@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-knives
-# SK1-SK12, SR1-SR15 (18992 12-09, customer ssh P1: DESIGN-customer-sshkey r7 §10, PLAN split r1): a customer's ssh key
+# SK1-SK12, SR1-SR18 (18992 12-09, customer ssh P1: DESIGN-customer-sshkey r7 §10, PLAN split r1): a customer's ssh key
 # is one of three kinds, read down to its structure (inner kind, ed25519 32 bytes, nistp256 65 bytes from 0x04, an
 # "ssh:" application, nothing after), its base64 the one the host writes back; the jump block has the lines the design
 # asks for; a roster ssh key's end (on the minute) and sites (in the member's reach) are read strictly when written,
@@ -82,12 +82,12 @@ ro '            if opens(k, site) && end > now {' \
    '            if opens(k, site) && end >= now { // knife' \
    the_jump_and_site_lines_open_one_site_until_the_key_ends
 # SR6 a key opens every site of the member
-ro '    k.usage == KeyUse::Ssh && !k.revoked && k.expires.is_some() && k.sites.iter().any(|s| s == site)' \
-   '    k.usage == KeyUse::Ssh && !k.revoked && k.expires.is_some() && (k.sites.iter().any(|s| s == site) || !site.is_empty()) // knife' \
+ro '    k.usage == KeyUse::Ssh && !k.revoked && k.sites.iter().any(|s| s == site)' \
+   '    k.usage == KeyUse::Ssh && !k.revoked && (k.sites.iter().any(|s| s == site) || !site.is_empty()) // knife' \
    the_jump_and_site_lines_open_one_site_until_the_key_ends
 # SR7 a revoked key still opens
-ro '    k.usage == KeyUse::Ssh && !k.revoked && k.expires.is_some() && k.sites.iter().any(|s| s == site)' \
-   '    k.usage == KeyUse::Ssh && (!k.revoked || k.revoked) && k.expires.is_some() && k.sites.iter().any(|s| s == site) // knife' \
+ro '    k.usage == KeyUse::Ssh && !k.revoked && k.sites.iter().any(|s| s == site)' \
+   '    k.usage == KeyUse::Ssh && (!k.revoked || k.revoked) && k.sites.iter().any(|s| s == site) // knife' \
    the_jump_and_site_lines_open_one_site_until_the_key_ends
 # SR8 the host's own bridge address as the site's
 ro '    let on_bridge = Ip::parse(ct).is_ok() && ct.starts_with("10.77.") && ct != HOP_FROM;' \
@@ -114,10 +114,22 @@ ro '        None => Vec::new(),' \
    '        None => return Err(Bad::Key), // knife' \
    an_ssh_key_not_migrated_opens_nothing_and_stops_nothing_else
 # SR14 a key without sites is not counted as left to migrate
-ro '        .filter(|k| k.usage == KeyUse::Ssh && (k.expires.is_none() || k.sites.is_empty()))' \
-   '        .filter(|k| k.usage == KeyUse::Ssh && (k.expires.is_none() || k.sites.len() > 99)) // knife' \
+ro '            k.usage == KeyUse::Ssh && !k.revoked && (k.expires.is_none() || k.sites.is_empty())' \
+   '            k.usage == KeyUse::Ssh && !k.revoked && (k.expires.is_none() || k.sites.len() > 99) // knife' \
    an_ssh_key_not_migrated_opens_nothing_and_stops_nothing_else
-# SR15 the old-shape line (kept until P2) still opens a key with no end
-ro '    k.usage == KeyUse::Ssh && !k.revoked && k.expires.is_some() && k.sites.iter().any(|s| s == site)' \
-   '    k.usage == KeyUse::Ssh && !k.revoked && (k.expires.is_some() || !k.sites.is_empty()) && k.sites.iter().any(|s| s == site) // knife' \
+# SR15 a key with no end opens until a far-off one (every line, the old shape too)
+ro '            let Some(end) = k.expires.as_deref() else {' \
+   '            let Some(end) = k.expires.as_deref().or(Some("9999-12-31T23:59:00Z")) else { // knife' \
    an_ssh_key_not_migrated_opens_nothing_and_stops_nothing_else
+# SR16 a revoked key is counted as left to migrate (001c4 L2)
+ro '            k.usage == KeyUse::Ssh && !k.revoked && (k.expires.is_none() || k.sites.is_empty())' \
+   '            k.usage == KeyUse::Ssh && (!k.revoked || k.revoked) && (k.expires.is_none() || k.sites.is_empty()) // knife' \
+   an_ssh_key_not_migrated_opens_nothing_and_stops_nothing_else
+# SR17 an end that is no real day or time (001c4 N1)
+ro '    is_time(s) && s.get(17..19) == Some("00") && crate::fresh::created_secs(s).is_some()' \
+   '    is_time(s) && s.get(17..19) == Some("00") && (crate::fresh::created_secs(s).is_some() || !s.is_empty()) // knife' \
+   an_ssh_keys_end_and_sites_are_read_strictly_and_an_entry_key_has_neither
+# SR18 the old-shape line without its end (afb95 L1)
+ro '        .map(|(key, end, who)| format!("restrict,pty,expiry-time=\"{end}\" {key} {who}"))' \
+   '        .map(|(key, end, who)| format!("restrict,pty {key} {who}{}", &end[..0])) // knife' \
+   only_an_owner_or_admin_gets_a_login_into_the_site

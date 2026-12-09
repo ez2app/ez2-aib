@@ -325,9 +325,10 @@ fn emails(v: Option<&Value>) -> Result<Vec<String>, Bad> {
     Ok(out)
 }
 
-/// `2026-12-22T00:00:00Z` with no seconds: the time an `expiry-time` line can say.
+/// `2026-12-22T00:00:00Z` with no seconds, a real day and time (001c4 N1 on 37aafcd160):
+/// the time an `expiry-time` line can say.
 fn is_minute(s: &str) -> bool {
-    is_time(s) && s.get(17..19) == Some("00")
+    is_time(s) && s.get(17..19) == Some("00") && crate::fresh::created_secs(s).is_some()
 }
 
 /// What an ssh key adds to a key: its kind, its end, the sites it opens.
@@ -605,30 +606,24 @@ fn administers(m: &Member, site: &str) -> bool {
     reaches && m.roles.iter().any(|r| r.may(Operation::Administer))
 }
 
-/// Whether `k` is an ssh key that opens `site`: not revoked, migrated (it has its end and its
-/// sites), and `site` among its sites. Its end against the time is the caller's.
+/// Whether `k` is an ssh key that opens `site`: not revoked and `site` among its sites (a key
+/// not migrated lists none). Its end, and that it has one, are [`live_ssh_keys`]'s.
 fn opens(k: &Key, site: &str) -> bool {
-    k.usage == KeyUse::Ssh && !k.revoked && k.expires.is_some() && k.sites.iter().any(|s| s == site)
+    k.usage == KeyUse::Ssh && !k.revoked && k.sites.iter().any(|s| s == site)
 }
 
-/// The site user's `authorized_keys` lines inside `site`, as written before the jump account
-/// (no source, no end): the ssh keys, migrated and not revoked, that open `site`, of the members who
-/// [`administers`] it. Kept for `roster ssh-lines` until `site ssh-key` (P2) replaces it;
-/// new files are [`ct_lines`]. The caller asks only for a site whose record names this
-/// roster's tenant.
-pub fn ssh_lines(roster: &Roster, site: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for m in &roster.members {
-        if !administers(m, site) {
-            continue;
-        }
-        for k in &m.keys {
-            if opens(k, site) {
-                out.push(format!("restrict,pty {} {}", k.public_key, m.identity_id));
-            }
-        }
-    }
-    out
+/// The site user's `authorized_keys` lines inside `site` in the shape written before the jump
+/// account (no source): the ssh keys that open `site` and have not ended at `now`, of the members
+/// who [`administers`] it, each line ending at the key's end (afb95 L1 on 37aafcd160: a line
+/// with no end would outlive its key). Kept for `roster ssh-lines` until `site ssh-key` (P2)
+/// replaces it; new files are [`ct_lines`]. Like [`jump_lines`] and [`ct_lines`], it is asked
+/// only for a site whose record names this roster's tenant: the caller checks that
+/// (`roster ssh-lines` refuses any other site; P2 does the same, with its own knife).
+pub fn ssh_lines(roster: &Roster, site: &str, now: &str) -> Result<Vec<String>, LinesBad> {
+    Ok(live_ssh_keys(roster, site, now)?
+        .into_iter()
+        .map(|(key, end, who)| format!("restrict,pty,expiry-time=\"{end}\" {key} {who}"))
+        .collect())
 }
 
 /// Why [`jump_lines`] / [`ct_lines`] gave no lines.
@@ -653,14 +648,17 @@ impl LinesBad {
     }
 }
 
-/// How many ssh keys (revoked ones too) are not migrated yet: no `expires` or no `sites`.
-/// They open nothing; `roster check` says so, and the host is not changed over while any is left.
+/// How many ssh keys, not revoked, are not migrated yet: no `expires` or no `sites`. They open
+/// nothing; `roster check` says so. A revoked key opens nothing either way and is left as it is
+/// (001c4 L2 on 37aafcd160): the migration gives values only to keys still in use.
 pub fn unmigrated_ssh_keys(roster: &Roster) -> usize {
     roster
         .members
         .iter()
         .flat_map(|m| &m.keys)
-        .filter(|k| k.usage == KeyUse::Ssh && (k.expires.is_none() || k.sites.is_empty()))
+        .filter(|k| {
+            k.usage == KeyUse::Ssh && !k.revoked && (k.expires.is_none() || k.sites.is_empty())
+        })
         .count()
 }
 
@@ -676,12 +674,12 @@ fn expiry_word(expires: &str) -> String {
 }
 
 /// The ssh keys that open `site` at `now`: not revoked, not past their end, listing the site,
-/// of a member who [`administers`] it; with their end as `expiry-time` says it.
+/// of a member who [`administers`] it; with their end as `expiry-time` says it, and the member.
 fn live_ssh_keys<'a>(
     roster: &'a Roster,
     site: &str,
     now: &str,
-) -> Result<Vec<(&'a str, String)>, LinesBad> {
+) -> Result<Vec<(&'a str, String, &'a str)>, LinesBad> {
     if !valid_code(site) {
         return Err(LinesBad::Site);
     }
@@ -695,7 +693,11 @@ fn live_ssh_keys<'a>(
                 continue;
             };
             if opens(k, site) && end > now {
-                out.push((k.public_key.as_str(), expiry_word(end)));
+                out.push((
+                    k.public_key.as_str(),
+                    expiry_word(end),
+                    m.identity_id.as_str(),
+                ));
             }
         }
     }
@@ -705,6 +707,8 @@ fn live_ssh_keys<'a>(
 /// The jump account's `authorized_keys` lines on the host for `site` (§2): each live key may
 /// only forward to that site's port 22 until its end, and runs nothing. The end is in the
 /// line itself, so a key stops working even if the daily sweep does not run.
+/// `site` must be one whose record names this roster's tenant; the caller checks it (P2, with a
+/// knife), as for [`ssh_lines`].
 pub fn jump_lines(
     roster: &Roster,
     site: &str,
@@ -717,7 +721,7 @@ pub fn jump_lines(
     }
     Ok(live_ssh_keys(roster, site, now)?
         .into_iter()
-        .map(|(key, end)| {
+        .map(|(key, end, _)| {
             format!(
                 "restrict,port-forwarding,permitopen=\"{ct}:22\",expiry-time=\"{end}\",command=\"{NOLOGIN}\" {key}"
             )
@@ -727,10 +731,14 @@ pub fn jump_lines(
 
 /// The site user's `authorized_keys` lines inside the container for `site` (§2): each live
 /// key from the host's bridge address only, with a terminal, until its end.
+/// `site` must be one whose record names this roster's tenant; the caller checks it (P2, with a
+/// knife), as for [`ssh_lines`].
 pub fn ct_lines(roster: &Roster, site: &str, now: &str) -> Result<Vec<String>, LinesBad> {
     Ok(live_ssh_keys(roster, site, now)?
         .into_iter()
-        .map(|(key, end)| format!("from=\"{HOP_FROM}\",restrict,pty,expiry-time=\"{end}\" {key}"))
+        .map(|(key, end, _)| {
+            format!("from=\"{HOP_FROM}\",restrict,pty,expiry-time=\"{end}\" {key}")
+        })
         .collect())
 }
 
@@ -769,6 +777,12 @@ mod tests {
     }
 
     const SITES: &[&str] = &["site2", "site3", "site4"];
+    /// Before every key's end in [`sample`].
+    const NOW: &str = "2026-12-10T00:00:00Z";
+
+    fn old_line(k: &str, who: &str) -> String {
+        format!("restrict,pty,expiry-time=\"202702010000Z\" {k} {who}")
+    }
 
     fn read(v: &Value) -> Result<Roster, Bad> {
         parse(&v.to_string(), SITES)
@@ -814,12 +828,12 @@ mod tests {
         // into a site: who reaches it and may administer it; an editor and a viewer +
         // analyst have no login (Andy 11-12)
         assert_eq!(
-            ssh_lines(&r, "site3"),
-            [format!("restrict,pty {} m-01", key(1))]
+            ssh_lines(&r, "site3", NOW).unwrap(),
+            [old_line(&key(1), "m-01")]
         );
         assert_eq!(
-            ssh_lines(&r, "site2"),
-            [format!("restrict,pty {} m-01", key(1))]
+            ssh_lines(&r, "site2", NOW).unwrap(),
+            [old_line(&key(1), "m-01")]
         );
     }
 
@@ -829,16 +843,16 @@ mod tests {
     #[test]
     fn only_an_owner_or_admin_gets_a_login_into_the_site() {
         let r = read(&sample()).unwrap();
-        assert!(!ssh_lines(&r, "site3").iter().any(|l| l.ends_with(" m-02")));
+        assert!(!ssh_lines(&r, "site3", NOW)
+            .unwrap()
+            .iter()
+            .any(|l| l.ends_with(" m-02")));
         let mut v = sample();
         v["members"][1]["roles"] = json!(["admin"]);
         let r = read(&v).unwrap();
         assert_eq!(
-            ssh_lines(&r, "site3"),
-            [
-                format!("restrict,pty {} m-01", key(1)),
-                format!("restrict,pty {} m-02", key(4)),
-            ]
+            ssh_lines(&r, "site3", NOW).unwrap(),
+            [old_line(&key(1), "m-01"), old_line(&key(4), "m-02"),]
         );
     }
 
@@ -852,7 +866,10 @@ mod tests {
         v["members"][1]["revoked"] = json!("2026-11-11T01:00:00Z");
         let r = read(&v).unwrap();
         assert!(!entry_lines(&r).iter().any(|l| l.ends_with(" m-02")));
-        assert!(!ssh_lines(&r, "site3").iter().any(|l| l.ends_with(" m-02")));
+        assert!(!ssh_lines(&r, "site3", NOW)
+            .unwrap()
+            .iter()
+            .any(|l| l.ends_with(" m-02")));
         assert_eq!(entry_lines(&r).len(), 2);
     }
 
@@ -1102,6 +1119,11 @@ mod tests {
         for (field, value) in [
             ("expires", json!("2027-02-01T00:00:30Z")),
             ("expires", json!("2027-02-01")),
+            // a real day and time (001c4 N1)
+            ("expires", json!("2027-13-01T00:00:00Z")),
+            ("expires", json!("2027-02-29T00:00:00Z")),
+            ("expires", json!("2027-02-01T24:00:00Z")),
+            ("expires", json!("2027-02-01T00:60:00Z")),
             ("expires", json!(null)),
             ("expires", json!(1)),
             ("sites", json!([])),
@@ -1201,8 +1223,8 @@ mod tests {
             )]
         );
         assert_eq!(
-            ssh_lines(&r, "site2"),
-            [format!("restrict,pty {} m-01", key(1))]
+            ssh_lines(&r, "site2", NOW).unwrap(),
+            [old_line(&key(1), "m-01")]
         );
         // past its end a key gives no line, at the minute and after
         for later in ["2026-12-22T09:30:00Z", "2026-12-23T00:00:00Z"] {
@@ -1215,7 +1237,21 @@ mod tests {
                 jump_lines(&r, "site3", "10.77.0.12", later).unwrap().len(),
                 1
             );
+            // the old-shape line too (afb95 L1)
+            assert_eq!(
+                ssh_lines(&r, "site3", later).unwrap().len(),
+                1,
+                "reason: expired_old_line {later}"
+            );
         }
+        assert_eq!(
+            ssh_lines(&r, "site3", "2026-12-22T09:29:59Z")
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(ssh_lines(&r, "site3", "now"), Err(LinesBad::Now));
+        assert_eq!(ssh_lines(&r, "../x", now), Err(LinesBad::Site));
         assert_eq!(
             ct_lines(&r, "site3", "2026-12-22T09:29:59Z").unwrap().len(),
             2
@@ -1288,7 +1324,7 @@ mod tests {
             assert!(jump_lines(&r, "site3", "10.77.0.12", now)
                 .unwrap()
                 .is_empty());
-            assert!(ssh_lines(&r, "site3").is_empty());
+            assert!(ssh_lines(&r, "site3", NOW).unwrap().is_empty());
             // the member's other keys, and a migrated key of an admin, still open
             let mut w = v.clone();
             w["members"][1]["roles"] = json!(["admin"]);
@@ -1301,13 +1337,26 @@ mod tests {
                 )]
             );
         }
-        // a revoked key not migrated is counted too: the migration is done when the count is 0
+        // a revoked key opens nothing either way: it is not counted, the migration leaves it
+        // as it is (001c4 L2); the same key not revoked is
         let mut v = sample();
-        v["members"][1]["keys"][1]["revoked"] = json!("2026-12-01T00:00:00Z");
         v["members"][1]["keys"][1]
             .as_object_mut()
             .unwrap()
             .remove("sites");
         assert_eq!(unmigrated_ssh_keys(&read(&v).unwrap()), 1);
+        v["members"][1]["keys"][1]["revoked"] = json!("2026-12-01T00:00:00Z");
+        assert_eq!(
+            unmigrated_ssh_keys(&read(&v).unwrap()),
+            0,
+            "reason: revoked_counted"
+        );
+        v["members"][1]["keys"][1]["revoked"] = Value::Null;
+        v["members"][1]["revoked"] = json!("2026-12-01T00:00:00Z");
+        assert_eq!(
+            unmigrated_ssh_keys(&read(&v).unwrap()),
+            0,
+            "reason: revoked_member_counted"
+        );
     }
 }
