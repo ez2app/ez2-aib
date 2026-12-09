@@ -291,7 +291,9 @@ impl OwnerRequest<'_> {
             // the host opens a site in the background (E1); binding a domain is PR C
             OwnerRequest::Create { .. } => true, // E1
             OwnerRequest::Domain { .. } => false,
-            OwnerRequest::SshKey { .. } => true,
+            // the host answers "not available yet" until the request store is in (18992 / afb95
+            // REVIEW-pr1011 N2 / N3)
+            OwnerRequest::SshKey { .. } => false,
         }
     }
 }
@@ -764,6 +766,7 @@ mod tests {
             );
         }
         assert!(Role::Owner.may(r.operation()) && Role::Admin.may(r.operation()));
+        assert!(!r.offered(), "reason: ssh_key_offered_before_the_host");
     }
 
     #[test]
