@@ -1,6 +1,7 @@
 //! `screen_capture` (5b560 12-08: the page's 📸 took the whole screen first; the person wants the
 //! system crosshair first, like Cmd+Shift+4). The built-in page in this pairing asks; on macOS
-//! aibd starts `/usr/sbin/screencapture -i -x -t png` ([`aib_sys::capture`], SC1), the person
+//! aibd starts `aib-capture select` answering for itself, which runs the system's
+//! `screencapture -i -x -t png` ([`aib_sys::capture`], SC1, SC3), the person
 //! picks a part of the screen, and the picture is kept like a `media_put` one (`md_<16 hex>.png`
 //! in aibd's `media` folder).
 //!
@@ -8,11 +9,17 @@
 //!   annotation window without a second act.
 //! - 200 `{result: "capture_cancelled", after: "esc" | "limit"}`: Esc (no file) or no pick in
 //!   [`LIMIT`] (the program is killed). Not an error.
-//! - 403 `screen_permission_needed`: macOS Screen Recording is not allowed for aibd; the person
-//!   allows it in System Settings (aibd never asks the system window itself). Read each press in a
-//!   fresh aibd ([`fresh_here`], 5b560 12-09: the owner ticked AIB and 📸 still said 403, since
-//!   aibd's own read keeps the answer it had when it started); only when that cannot answer in
-//!   [`PREFLIGHT_LIMIT`] is aibd's own read used.
+//! - 403 `screen_permission_needed`: macOS Screen Recording is not allowed for `aib-capture`; the
+//!   person allows it in System Settings. Read each press in a fresh `aib-capture preflight`
+//!   ([`capture_fresh`]: a fresh process, since a process keeps the answer it had when it started,
+//!   5b560 12-09).
+//! - 403 `aibd_has_screen_permission` (afb95 DESIGN-screen-perm-seat-inherit-fix r0, 5b560 VERIFY
+//!   12-09: with aibd ticked, every seat under it could read the screen): aibd itself is ticked;
+//!   no picture until the person removes aibd's line. Read in a fresh aibd ([`fresh_here`]), and
+//!   aibd's own read when that cannot answer; also said once at start ([`warn_if_ticked`]).
+//! - 503 `capture_unavailable`: `aib-capture` cannot be started answering for itself (no disclaim
+//!   call, it refused, the program is missing, or its read did not answer): nothing is started,
+//!   never `aib-capture` the plain way.
 //! - 501 `not_supported`: not macOS. The version's act list leaves `screen_capture` out there
 //!   ([`listed_here`]), so the page keeps getDisplayMedia.
 //! - 409 `capture_busy`: one crosshair at a time. 429 `capture_rate`: at most [`PER_MINUTE`]
@@ -21,10 +28,10 @@
 //! The temporary file is in aibd's own 0700 `capture` folder, never /tmp or `media`.
 //!
 //! [`PERMISSION_OPEN`] (5b560 12-09, the owner: 「按一下就自動跳出 Mac 設定」): the page's
-//! 「打開螢幕錄製設定」 button, built-in page in this pairing only, macOS only. Pressed, aibd asks the
-//! system once (`CGRequestScreenCaptureAccess`: the system's own window, and aibd lands in the
-//! Screen Recording list) and opens the Screen Recording pane by its fixed address
-//! ([`aib_sys::capture::ask_and_open_settings`]); the person ticks AIB there. Nothing else calls
+//! 「打開螢幕錄製設定」 button, built-in page in this pairing only, macOS only. Pressed, aibd starts
+//! `aib-capture ask` (the system's own window, and `aib-capture` lands in the Screen Recording
+//! list; aibd never asks itself) and opens the Screen Recording pane by its fixed address
+//! ([`aib_sys::capture::open_pane`]); the person ticks `aib-capture` there. Nothing else calls
 //! it: taking a picture without the permission is still only `screen_permission_needed`.
 //! - 200 `{result: "settings_opened", allowed}`: `allowed: true` = already allowed (no pane).
 //! - 501 `not_supported`; 409 `capture_busy` / 429 `capture_rate` (its own gate); 500 `open_failed`.
@@ -83,6 +90,8 @@ pub enum Outcome {
     TimedOut,
     PermissionNeeded,
     NotSupported,
+    /// `aib-capture` could not be started answering for itself.
+    Unavailable,
     Failed,
 }
 
@@ -148,17 +157,13 @@ static GATE: Gate = Gate::new();
 /// How long the pane's `/usr/bin/open` may take before it is killed (18992 REVIEW r7 N2).
 pub const OPEN_LIMIT: Duration = Duration::from_secs(10);
 
-/// What the press started: already allowed (`Ok(true)`), or the pane's `/usr/bin/open`
-/// re-checked on [`crate::timers::SCREEN_SETTINGS_OPEN_WAIT`] until it exits, killed at
-/// `limit` (dropping it kills and reaps). `Ok(false)`: the pane was opened.
-pub(crate) fn wait_open(o: aib_sys::capture::Opening, limit: Duration) -> Result<bool, ()> {
-    let mut c = match o {
-        aib_sys::capture::Opening::Allowed => return Ok(true),
-        aib_sys::capture::Opening::Started(c) => c,
-    };
+/// The pane's `/usr/bin/open`, re-checked on [`crate::timers::SCREEN_SETTINGS_OPEN_WAIT`] until
+/// it exits, killed at `limit` (dropping it kills and reaps). `Ok(false)`: the pane was opened
+/// (`false` = not already allowed, as the act answers).
+pub(crate) fn wait_open(mut c: aib_sys::capture::OpenChild, limit: Duration) -> Result<bool, ()> {
     let op = crate::timers::SCREEN_SETTINGS_OPEN_WAIT.begin(Some(Instant::now() + limit));
     loop {
-        match c.child().try_wait() {
+        match c.try_wait() {
             Ok(Some(st)) if st.success() => return Ok(false),
             Ok(Some(_)) | Err(_) => return Err(()),
             Ok(None) => {}
@@ -180,8 +185,9 @@ pub enum Fresh {
     Unknown,
 }
 
-/// The fresh aibd ([`aib_sys::capture::start_preflight`]) re-checked on
-/// [`crate::timers::SCREEN_PREFLIGHT_WAIT`] until it exits, killed at `limit`.
+/// A fresh read (the fresh aibd, [`aib_sys::capture::start_preflight`], or `aib-capture
+/// preflight` / `ask`) re-checked on [`crate::timers::SCREEN_PREFLIGHT_WAIT`] until it exits,
+/// killed at `limit`.
 pub fn wait_preflight(
     c: Result<aib_sys::capture::OpenChild, aib_sys::capture::CaptureError>,
     limit: Duration,
@@ -191,7 +197,7 @@ pub fn wait_preflight(
     };
     let op = crate::timers::SCREEN_PREFLIGHT_WAIT.begin(Some(Instant::now() + limit));
     loop {
-        match c.child().try_wait() {
+        match c.try_wait() {
             Ok(Some(st)) => {
                 let code = st.code();
                 return if code == Some(i32::from(aib_sys::capture::PREFLIGHT_YES)) {
@@ -221,12 +227,70 @@ pub fn allowed_now(fresh: Fresh, own: impl FnOnce() -> bool) -> bool {
     }
 }
 
-/// The permission read by a fresh aibd (this program, [`aib_sys::capture::PREFLIGHT_ARG`]).
+/// aibd's own permission read by a fresh aibd (this program, [`aib_sys::capture::PREFLIGHT_ARG`],
+/// started the plain way so it answers for aibd).
 pub fn fresh_here() -> Fresh {
     match std::env::current_exe() {
         Ok(exe) => wait_preflight(aib_sys::capture::start_preflight(&exe), PREFLIGHT_LIMIT),
         Err(_) => Fresh::Unknown,
     }
+}
+
+/// `aib-capture` next to this aibd: a plain file (not a link), or `None`.
+fn capture_exe() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let p = exe.parent()?.join(aib_sys::capture::CAPTURE_EXE);
+    std::fs::symlink_metadata(&p)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .map(|_| p)
+}
+
+/// `aib-capture <mode>` started answering for itself ([`aib_sys::capture::start_capture`]).
+fn capture_start(
+    mode: &str,
+) -> Result<aib_sys::capture::OpenChild, aib_sys::capture::CaptureError> {
+    let exe = capture_exe().ok_or(aib_sys::capture::CaptureError::Unavailable)?;
+    aib_sys::capture::start_capture(&exe, &[std::ffi::OsStr::new(mode)])
+}
+
+/// `aib-capture`'s permission, read fresh.
+pub fn capture_fresh() -> Fresh {
+    wait_preflight(
+        capture_start(aib_sys::capture::MODE_PREFLIGHT),
+        PREFLIGHT_LIMIT,
+    )
+}
+
+/// Whether a 📸 may start (afb95 H): aibd itself must not be ticked (`aibd`, its fresh read;
+/// `aibd_own`, its read from start when the fresh one cannot answer), then `aib-capture` must be
+/// (`capture`, asked only when aibd is not).
+pub fn may_shoot(
+    aibd: Fresh,
+    aibd_own: impl FnOnce() -> bool,
+    capture: impl FnOnce() -> Fresh,
+) -> Result<(), &'static str> {
+    if allowed_now(aibd, aibd_own) {
+        return Err("aibd_has_screen_permission");
+    }
+    match capture() {
+        Fresh::Yes => Ok(()),
+        Fresh::No => Err("screen_permission_needed"),
+        Fresh::Unknown => Err("capture_unavailable"),
+    }
+}
+
+/// At start (macOS): aibd's own read; ticked ⇒ one FINDING line (afb95 H: every seat under aibd
+/// would borrow it; 📸 is refused until the person removes aibd's line).
+pub fn warn_if_ticked(own: impl FnOnce() -> bool) -> bool {
+    let ticked = listed_here() && own();
+    if ticked {
+        tracing::warn!(
+            target: "aibd::screen_capture",
+            "FINDING aibd_has_screen_permission: aibd is ticked in System Settings → Screen Recording; every seat under aibd can read the screen. 📸 is refused until aibd's line is removed (aib-capture takes the pictures)"
+        );
+    }
+    ticked
 }
 
 /// Its own gate for [`PERMISSION_OPEN`]: one at a time, at most [`PER_MINUTE`] a minute.
@@ -267,13 +331,16 @@ pub async fn permission_open_act(_st: AppState, body: Value) -> Response {
             if test {
                 return Ok(false);
             }
-            // already ticked (aibd's own request would still say no until it restarts)
-            if fresh_here() == Fresh::Yes {
+            // already ticked (a process keeps its first answer: read in a fresh aib-capture)
+            if capture_fresh() == Fresh::Yes {
                 return Ok(true);
             }
-            aib_sys::capture::ask_and_open_settings()
+            // aib-capture asks the system (its window; aib-capture lands in the list, never
+            // aibd); whatever it answers, the pane opens
+            let _ = wait_preflight(capture_start(aib_sys::capture::MODE_ASK), PREFLIGHT_LIMIT);
+            aib_sys::capture::open_pane()
                 .map_err(|_| ())
-                .and_then(|o| wait_open(o, OPEN_LIMIT))
+                .and_then(|c| wait_open(c, OPEN_LIMIT))
         })
     })
     .await
@@ -316,22 +383,26 @@ fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
 #[cfg(target_os = "macos")]
 pub fn shoot(tmp: &Path) -> Outcome {
     use aib_sys::capture::{start_select, CaptureError, Taken};
-    let mut s = match start_select(tmp) {
+    let Some(exe) = capture_exe() else {
+        return Outcome::Unavailable;
+    };
+    let mut s = match start_select(&exe, tmp) {
         Ok(s) => s,
         Err(CaptureError::PermissionNeeded) => return Outcome::PermissionNeeded,
         Err(CaptureError::Unsupported) => return Outcome::NotSupported,
+        Err(CaptureError::Unavailable) => return Outcome::Unavailable,
         Err(CaptureError::NotOurs(_) | CaptureError::Failed(_)) => return Outcome::Failed,
     };
     let op = crate::timers::SCREEN_CAPTURE_WAIT.begin(Some(Instant::now() + LIMIT));
     let status = loop {
-        match s.child().try_wait() {
+        match s.try_wait() {
             Ok(Some(st)) => break st,
             Ok(None) => {}
             Err(_) => return Outcome::Failed,
         }
         if !op.tick() {
             // one last look: a pick that ended right at the limit is kept
-            match s.child().try_wait() {
+            match s.try_wait() {
                 Ok(Some(st)) => break st,
                 _ => return Outcome::TimedOut,
             }
@@ -350,20 +421,20 @@ pub fn shoot(_tmp: &Path) -> Outcome {
     Outcome::NotSupported
 }
 
-/// One press, after the page check: the platform, the permission, the gate, then `run` (the
-/// crosshair; a fake in tests) and the picture kept in `media`.
+/// One press, after the page check: the platform, the permission ([`may_shoot`]'s answer), the
+/// gate, then `run` (the crosshair; a fake in tests) and the picture kept in `media`.
 pub fn press(
     gate: &Gate,
     here: bool,
-    allowed: bool,
+    allowed: Result<(), &'static str>,
     media: &Path,
     run: impl FnOnce() -> Outcome,
 ) -> Result<Kept, &'static str> {
     if !here {
         return Err("not_supported");
     }
-    if !allowed {
-        return Err("screen_permission_needed");
+    if let Err(why) = allowed {
+        return Err(why);
     }
     let busy = gate.admit(Instant::now())?;
     let got = run();
@@ -384,6 +455,7 @@ pub fn press(
         Outcome::TimedOut => Ok(Kept::Cancelled("limit")),
         Outcome::PermissionNeeded => Err("screen_permission_needed"),
         Outcome::NotSupported => Err("not_supported"),
+        Outcome::Unavailable => Err("capture_unavailable"),
         Outcome::Failed => Err("capture_failed"),
     }
 }
@@ -419,9 +491,11 @@ pub async fn act(st: AppState, body: Value) -> Response {
     let tmp = crate::folders::folder(&data, TMP_DIR);
     let here = listed_here();
     let got = tokio::task::spawn_blocking(move || {
-        let allowed = here
-            && !denied_by_test(|k| std::env::var(k).ok())
-            && allowed_now(fresh_here(), aib_sys::capture::allowed);
+        let allowed = if !here || denied_by_test(|k| std::env::var(k).ok()) {
+            Err("screen_permission_needed")
+        } else {
+            may_shoot(fresh_here(), aib_sys::capture::allowed, capture_fresh)
+        };
         press(&GATE, here, allowed, &media, || shoot(&tmp))
     })
     .await
@@ -458,7 +532,17 @@ pub async fn act(st: AppState, body: Value) -> Response {
         Err("screen_permission_needed") => refuse(
             StatusCode::FORBIDDEN,
             "screen_permission_needed",
-            "allow AIB in System Settings → Privacy & Security → Screen Recording, then press again; if AIB is already ticked there, quit AIB and open it again",
+            "allow aib-capture in System Settings → Privacy & Security → Screen Recording, then press again",
+        ),
+        Err("aibd_has_screen_permission") => refuse(
+            StatusCode::FORBIDDEN,
+            "aibd_has_screen_permission",
+            "aibd itself is allowed in System Settings → Privacy & Security → Screen Recording, so every seat could read the screen: remove aibd's line there (the − button); pictures are taken by aib-capture",
+        ),
+        Err("capture_unavailable") => refuse(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "capture_unavailable",
+            "aib-capture cannot be started on its own on this Mac",
         ),
         Err("capture_busy") => refuse(
             StatusCode::CONFLICT,
@@ -509,7 +593,7 @@ mod tests {
     fn a_picked_part_is_kept_as_a_png_under_aibds_name() {
         let m = media();
         let g = Gate::new();
-        let got = press(&g, true, true, &m, || Outcome::Png(png(30, 20))).unwrap();
+        let got = press(&g, true, Ok(()), &m, || Outcome::Png(png(30, 20))).unwrap();
         let Kept::Picture {
             id,
             mime,
@@ -538,15 +622,15 @@ mod tests {
         let m = media();
         let g = Gate::new();
         assert_eq!(
-            press(&g, true, true, &m, || Outcome::Cancelled),
+            press(&g, true, Ok(()), &m, || Outcome::Cancelled),
             Ok(Kept::Cancelled("esc"))
         );
         assert_eq!(
-            press(&g, true, true, &m, || Outcome::TimedOut),
+            press(&g, true, Ok(()), &m, || Outcome::TimedOut),
             Ok(Kept::Cancelled("limit"))
         );
         assert_eq!(
-            press(&g, true, true, &m, || Outcome::Failed),
+            press(&g, true, Ok(()), &m, || Outcome::Failed),
             Err("capture_failed")
         );
         assert_eq!(std::fs::read_dir(&m).unwrap().count(), 0, "reason: kept");
@@ -559,14 +643,14 @@ mod tests {
         let g = Gate::new();
         let mut ran = 0;
         assert_eq!(
-            press(&g, true, false, &m, || {
+            press(&g, true, Err("screen_permission_needed"), &m, || {
                 ran += 1;
                 Outcome::Cancelled
             }),
             Err("screen_permission_needed")
         );
         assert_eq!(
-            press(&g, false, true, &m, || {
+            press(&g, false, Ok(()), &m, || {
                 ran += 1;
                 Outcome::Cancelled
             }),
@@ -575,13 +659,13 @@ mod tests {
         assert_eq!(ran, 0, "reason: crosshair_started");
         // the program itself may still say so
         assert_eq!(
-            press(&g, true, true, &m, || Outcome::PermissionNeeded),
+            press(&g, true, Ok(()), &m, || Outcome::PermissionNeeded),
             Err("screen_permission_needed")
         );
         // a refusal before the start is not counted: six more still start
         for _ in 0..5 {
             assert_eq!(
-                press(&g, true, true, &m, || Outcome::Cancelled),
+                press(&g, true, Ok(()), &m, || Outcome::Cancelled),
                 Ok(Kept::Cancelled("esc"))
             );
         }
@@ -628,7 +712,7 @@ mod tests {
     fn a_press_holds_the_gate_while_the_crosshair_is_up() {
         let m = media();
         let g = Gate::new();
-        let inner = press(&g, true, true, &m, || {
+        let inner = press(&g, true, Ok(()), &m, || {
             match g.admit(Instant::now()) {
                 Err(c) => assert_eq!(c, "capture_busy"),
                 Ok(_) => panic!("reason: second_crosshair"),
@@ -705,16 +789,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_stuck_opener_is_killed_at_its_limit_and_the_press_ends() {
-        use aib_sys::capture::{OpenChild, Opening};
+        use aib_sys::capture::OpenChild;
         use std::process::Command;
-        let started = |p: &str, a: &[&str]| {
-            Opening::Started(OpenChild::new(Command::new(p).args(a).spawn().unwrap()))
-        };
-        assert_eq!(
-            wait_open(Opening::Allowed, OPEN_LIMIT),
-            Ok(true),
-            "reason: allowed_lost"
-        );
+        let started = |p: &str, a: &[&str]| OpenChild::new(Command::new(p).args(a).spawn().unwrap());
         assert_eq!(
             wait_open(started("/usr/bin/true", &[]), OPEN_LIMIT),
             Ok(false),
@@ -729,10 +806,7 @@ mod tests {
         let pid = child.id().to_string();
         let t0 = Instant::now();
         assert_eq!(
-            wait_open(
-                Opening::Started(OpenChild::new(child)),
-                Duration::from_millis(300)
-            ),
+            wait_open(OpenChild::new(child), Duration::from_millis(300)),
             Err(()),
             "reason: stuck_opener_waited"
         );
@@ -851,19 +925,19 @@ mod tests {
         };
         let shot = body("pub async fn act(");
         assert!(
-            shot.contains("allowed_now(fresh_here(), aib_sys::capture::allowed)"),
+            shot.contains("may_shoot(fresh_here(), aib_sys::capture::allowed, capture_fresh)"),
             "reason: shot_reads_its_own_permission"
         );
         let open = body("pub async fn permission_open_act(");
         assert!(
-            open.contains("if fresh_here() == Fresh::Yes {"),
+            open.contains("if capture_fresh() == Fresh::Yes {"),
             "reason: open_reads_its_own_permission"
         );
     }
 
     #[test]
     fn only_the_settings_press_asks_the_system() {
-        let name = ["ask_and_open", "_settings("].concat();
+        let name = ["capture_start(aib_sys::capture::", "MODE_ASK)"].concat();
         let mut files = Vec::new();
         rs_files(
             &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
@@ -892,5 +966,97 @@ mod tests {
             .find("\npub ")
             .map_or(me.len(), |i| open_fn + 1 + i);
         assert!(at > open_fn && at < next, "reason: asked_outside_the_press");
+    }
+
+    /// afb95 SI4: aibd itself ticked ⇒ no picture, and `aib-capture` is not even started; its own
+    /// read from start counts only when the fresh one cannot answer; then `aib-capture` decides.
+    #[test]
+    fn a_ticked_aibd_refuses_before_aib_capture_is_started() {
+        let mut started = 0;
+        let capture = |f: Fresh| move || f;
+        let mut count = |f: Fresh| {
+            started += 1;
+            f
+        };
+        assert_eq!(
+            may_shoot(Fresh::Yes, || false, || count(Fresh::Yes)),
+            Err("aibd_has_screen_permission"),
+            "reason: aibd_ticked_let_through"
+        );
+        assert_eq!(
+            may_shoot(Fresh::Unknown, || true, || count(Fresh::Yes)),
+            Err("aibd_has_screen_permission"),
+            "reason: aibd_own_read_ignored"
+        );
+        assert_eq!(started, 0, "reason: capture_started_while_aibd_ticked");
+        assert_eq!(may_shoot(Fresh::No, || true, capture(Fresh::Yes)), Ok(()));
+        assert_eq!(
+            may_shoot(Fresh::No, || true, capture(Fresh::No)),
+            Err("screen_permission_needed")
+        );
+        assert_eq!(
+            may_shoot(Fresh::Unknown, || false, capture(Fresh::Unknown)),
+            Err("capture_unavailable"),
+            "reason: unknown_capture_let_through"
+        );
+        let m = media();
+        let g = Gate::new();
+        let mut ran = 0;
+        for why in ["aibd_has_screen_permission", "capture_unavailable"] {
+            assert_eq!(
+                press(&g, true, Err(why), &m, || {
+                    ran += 1;
+                    Outcome::Cancelled
+                }),
+                Err(why)
+            );
+        }
+        assert_eq!(ran, 0, "reason: crosshair_started");
+        assert_eq!(
+            press(&g, true, Ok(()), &m, || Outcome::Unavailable),
+            Err("capture_unavailable")
+        );
+        let _ = std::fs::remove_dir_all(&m);
+    }
+
+    /// afb95 SI3: aibd never takes a picture or asks the system itself: no crosshair program, no
+    /// capture or request call, no `aib-capture` entry in its source; only `aib-capture` does.
+    #[test]
+    fn aibd_never_runs_the_crosshair_or_asks_the_system_itself() {
+        let mut files = Vec::new();
+        rs_files(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let banned = [
+            ["/usr/sbin/", "screencapture"].concat(),
+            ["CGRequest", "ScreenCaptureAccess"].concat(),
+            ["capture", "_main("].concat(),
+            ["select", "_here("].concat(),
+            ["request", "_here("].concat(),
+        ];
+        for f in &files {
+            let text = std::fs::read_to_string(f).unwrap_or_default();
+            for b in &banned {
+                assert!(
+                    !text.contains(b.as_str()),
+                    "reason: capture_in_aibd {} {b}",
+                    f.display()
+                );
+            }
+        }
+    }
+
+    /// At start: aibd ticked ⇒ the FINDING is said (macOS only, where the act is listed).
+    #[test]
+    fn a_ticked_aibd_is_said_at_start() {
+        assert_eq!(warn_if_ticked(|| true), listed_here(), "reason: not_said");
+        assert!(!warn_if_ticked(|| false), "reason: said_untick");
+        assert!(
+            include_str!("main.rs").contains(
+                "    let _ = aibd::screen_capture::warn_if_ticked(aib_sys::capture::allowed);"
+            ),
+            "reason: not_said_at_start"
+        );
     }
 }

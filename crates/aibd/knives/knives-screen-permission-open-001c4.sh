@@ -27,7 +27,7 @@ pg() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 # PO1 reading the permission (every 📸) also asks the system (reason: request_called_elsewhere)
 sys '        unsafe { CGPreflightScreenCaptureAccess() }' '        unsafe { CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() }'
 # PO2 a picture without the permission asks the system by itself (reason: asked_elsewhere)
-sc '        Outcome::PermissionNeeded => Err("screen_permission_needed"),' '        Outcome::PermissionNeeded => Err(aib_sys::capture::ask_and_open_settings().map_or("screen_permission_needed", |_| "screen_permission_needed")),' only_the_settings_press_asks_the_system
+sc '        Outcome::PermissionNeeded => Err("screen_permission_needed"),' '        Outcome::PermissionNeeded => Err(capture_start(aib_sys::capture::MODE_ASK).map_or("screen_permission_needed", |_| "screen_permission_needed")),' only_the_settings_press_asks_the_system
 # PO3 the pane not opening is told as opened (reason: open_failed expected)
 sc '    got.map_err(|()| "open_failed")' '    got.map_err(|()| "open_failed").or(Ok(false))' the_settings_open_only_on_a_press_on_macos_and_through_its_gate
 # PO4 listed on the wrong platform (reason: settings_listed_on_the_wrong_platform)
@@ -39,7 +39,7 @@ pg "if (k === 'permopen') return ctPermOpen();" "if (k === 'permopen') return ct
 # PO7 pressing 📸 also opens the settings by itself (reason: permopen_called_elsewhere)
 pg "    CT.note = ''; CT.shooting = true; render();" "    CT.note = ''; CT.shooting = true; render(); act('screen_permission_open', {}).catch(() => {});"
 # PO8 no button when the permission is missing (reason: perm_word)
-pg "      CT.perm = code === 'screen_permission_needed' && ctHas('screen_permission_open');" "      CT.perm = code === 'screen_permission_needed' && false && ctHas('screen_permission_open');"
+pg "      CT.perm = (code === 'screen_permission_needed' || code === 'aibd_has_screen_permission') && ctHas('screen_permission_open');" "      CT.perm = (code === 'screen_permission_needed' || code === 'aibd_has_screen_permission') && false && ctHas('screen_permission_open');"
 # PO9 an opener that ended badly is told as opened (reason: failed_said_opened; 18992 REVIEW r7 N2)
 sc '            Ok(Some(st)) if st.success() => return Ok(false),' '            Ok(Some(st)) if st.success() || true => return Ok(false),' a_stuck_opener_is_killed_at_its_limit_and_the_press_ends
 # PO10–PO17 (5b560 12-09, the owner's r7 test: ticked AIB, 📸 still 403; aibd's own read keeps its start-time answer):
@@ -53,12 +53,12 @@ sc '                } else if code == Some(i32::from(aib_sys::capture::PREFLIGHT
 # PO13 a read that never ends taken as "allowed" at its limit (reason: stuck_read_taken_as_an_answer)
 sc '            return Fresh::Unknown;' '            return Fresh::Yes;' the_fresh_reads_exit_code_is_read_and_a_stuck_one_is_killed
 # PO14 📸 back on aibd's own read (reason: shot_reads_its_own_permission)
-sc '            && allowed_now(fresh_here(), aib_sys::capture::allowed);' '            && allowed_now(Fresh::Unknown, aib_sys::capture::allowed);' both_presses_read_the_permission_in_a_fresh_aibd
+sc '            may_shoot(fresh_here(), aib_sys::capture::allowed, capture_fresh)' '            may_shoot(Fresh::Unknown, aib_sys::capture::allowed, capture_fresh)' both_presses_read_the_permission_in_a_fresh_aibd
 # PO15 the settings press never sees a tick made since aibd started (reason: open_reads_its_own_permission)
-sc '            if fresh_here() == Fresh::Yes {' '            if false && fresh_here() == Fresh::Yes {' both_presses_read_the_permission_in_a_fresh_aibd
+sc '            if capture_fresh() == Fresh::Yes {' '            if false && capture_fresh() == Fresh::Yes {' both_presses_read_the_permission_in_a_fresh_aibd
 # PO16 the fresh aibd started with another argument (reason: yes_not_read)
 sysd '        .arg(PREFLIGHT_ARG)' '        .arg(PREFLIGHT_ARG).arg("--")' the_fresh_reads_exit_code_is_read_and_a_stuck_one_is_killed
 # PO17 the hidden argument answers another code (reason: preflight_code)
 mn '        return ExitCode::from(aib_sys::capture::preflight_exit_code());' '        return ExitCode::from(aib_sys::capture::preflight_exit_code() + 1);'
-# PO18 pressed the settings button and still refused: no 「結束 AIB 再打開」 (reason: restart_word)
+# PO18 pressed the settings button and still refused: no 「確認 aib-capture 已打勾」 (reason: restart_word)
 pg "      CT.permAsked = !(r && r.allowed === true);" "      CT.permAsked = false && !(r && r.allowed === true);"
