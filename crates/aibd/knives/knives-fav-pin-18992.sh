@@ -34,7 +34,7 @@ fp '    let same_set = list.len() == order.len() && asked == now_on;' '    let s
 # FP10 the order not kept as sent (reason: order_not_kept)
 fp '        f.pin_order = at.map(|n| n as u64 + 1);' '        f.pin_order = at.map(|n| n as u64 + 2);'
 # FP11 fav_pin_order goes to another act (reason: order_answer)
-fp '        FAV_PIN_ORDER => pin_order(dir, body),' '        FAV_PIN_ORDER => cats_set(dir, body),'
+fp '        FAV_PIN_ORDER => pin_order(dir, body),' '        FAV_PIN_ORDER => cats_set(dir, body).map(|v| { let _ = pin_order; v }),'
 # FP12 fav_pin_order not listed for the page (reason: act_not_listed fav_pin_order)
 fs '    crate::chat_keep::FAV_PIN_ORDER,' '    // crate::chat_keep::FAV_PIN_ORDER,'
 echo "knives-fav-pin: 全咬"
