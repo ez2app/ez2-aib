@@ -2588,8 +2588,14 @@ mod tests {
             "reason: key_body_shown"
         );
         // only naming a private key opens nothing: that line goes, the next is shown (18992 r2 L1)
-        let v = page_logs_view(&json!({"done": true, "lines": ["openssl: unable to load PRIVATE KEY", "Done"]}));
-        assert_eq!(v["lines"], json!(["…", "Done"]), "reason: a_mention_hid_the_log");
+        let v = page_logs_view(
+            &json!({"done": true, "lines": ["openssl: unable to load PRIVATE KEY", "Done"]}),
+        );
+        assert_eq!(
+            v["lines"],
+            json!(["…", "Done"]),
+            "reason: a_mention_hid_the_log"
+        );
         let v = page_logs_view(&json!({"done": false, "code": "site_unknown"}));
         assert_eq!(
             v,
