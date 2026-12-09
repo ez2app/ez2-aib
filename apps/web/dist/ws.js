@@ -11965,6 +11965,179 @@
     const one = (k, txt, pct) => `<div class="ezm"><span class="ezmt"><span>${esc(ezW(k))}</span><b>${esc(txt)}</b></span>${ezBar(pct)}</div>`;
     return `<div class="ezms">${one('uCpu', ezCpu(u), ezPct(u.cpu_used, u.cpu_cap))}${one('uMem', ezPair(u.mem_used, u.mem_cap, ezMemGB), ezPct(u.mem_used, u.mem_cap))}${one('uDisk', ezPair(u.disk_used, u.disk_size), ezPct(u.disk_used, u.disk_size))}</div>`;
   }
+  // ---- P4-b 站卡「SSH 金鑰」(DESIGN-customer-sshkey r7 §5、§10.7 N3 / N4;P4 API 草稿 r0,先對假件做,act 名照草稿、凍結後跟著改)
+  // 只能加自己的(aibd 用入口身分定成員,頁面不送 member);私鑰在貼上 / 拖放 / 選檔的事件裡就擋,字不進框、不送 aibd;送出前再判一次
+  // 加 = 本人確認(指紋 / 系統密碼 / Windows Hello PIN)後送「請客服登記」單;撤 = owner 全部、admin 只有自己的;到期前 14 天標黃;有自己的鑰匙就給 config 片段
+  const SSHK_KIND = { 'ssh-ed25519': '一般金鑰', 'sk-ssh-ed25519@openssh.com': '安全金鑰', 'sk-ecdsa-sha2-nistp256@openssh.com': '安全金鑰(Touch ID)' };
+  const SSHK_DAYS = [30, 90, 180, 365], SSHK_SOON = 14, SSHK_FILE_MAX = 2048, SSHK_TEXT_MAX = 1024;
+  const SSHK_W = {
+    btn: 'SSH 金鑰', title: 'SSH 金鑰', loading: '讀取中…', none: '這個網站還沒有登記 SSH 金鑰', mine: '你', revoked: '已撤銷', until: '到 {x}', soon: '剩 {x} 天', expired: '已到期',
+    hostKeys: '主機識別碼(第一次連線時核對用)', hostJ: '跳板主機', hostS: '網站', add: '加我的金鑰', pasteL: '貼上你的公鑰(.pub 檔的整行)', file: '選檔', check: '檢查這把',
+    checked: '這把是 {k} · {f}', daysL: '有效期', days: '{x} 天', send: '確定(確認身分)', cancel: '取消', busy: '處理中…', who: '誰的',
+    sent: '已送出申請 {x}。請到 {m} 收信,按「是這把」;客服登記好之後,這把會出現在上面。', sentNoMail: '已送出申請 {x}。請到你的信箱收信,按「是這把」;客服登記好之後,這把會出現在上面。',
+    reqWait: '申請 {x}:等你到信箱按確認', reqOk: '申請 {x}:你已確認,等客服登記', rm: '撤銷', rmAsk: '撤銷後這把馬上不能用,連著的也會斷。', renew: '續期',
+    cfgT: '連線設定(貼進 ~/.ssh/config)', khT: '主機識別(貼進 ~/.ssh/known_hosts)', copy: '複製', copied: '已複製', copyBad: '這個瀏覽器不給複製,請自己選取',
+    keyFile: '把 IdentityFile 那一行改成你的私鑰檔名(檔案留在你自己電腦,不要給任何人)',
+    noCheck: '這台電腦叫不出本人確認的視窗(生物辨識、系統密碼或 PIN),所以不能從這台加金鑰。請換一台有設這些的電腦,或請網站擁有者幫你聯絡客服。',
+  };
+  const SSHK_E = {
+    private_key_refused: '這是私鑰,請不要貼給任何人,包括我們',
+    key_kind: '這種鑰匙不收。請用 ed25519,或安全金鑰(USB / Touch ID)',
+    key_shape: '這不是一把完整的公鑰。請貼 .pub 檔的整行', key_other_member: '這把鑰匙已經登記在別人名下,請換一把', revoked_key: '這把鑰匙撤銷過,不能再用。請產生一把新的',
+    not_admin: '只有這個網站的擁有者或管理員能登記 SSH 金鑰', not_own_key: '管理員只能撤自己的鑰匙', member_gone: '你的帳號在這個網站沒有權限了,請聯絡網站擁有者',
+    host_busy: '主機正在維護,暫時不能變更 SSH 金鑰,請稍後再試', days: '到期日不對,請重選', request_limit: '送出的申請太多了,請等客服處理完再送',
+    fp_unknown: '找不到這把鑰匙,可能已經撤銷了。重新整理看看', file_big: '這個檔太大,不像公鑰(.pub 檔只有一行)', read: '讀不到 SSH 金鑰,請稍後再試',
+  };
+  const SSHK_ALIAS = { key_shape: ['key_base64', 'key_not_canonical', 'key_structure', 'key_application', 'key_too_long'], member_gone: ['member_revoked', 'member_unknown'], host_busy: ['roster_not_migrated', 'jump_sshd_differ', 'user_ca_on', 'busy'], days: ['days_range', 'until_shape', 'until_past', 'until_too_far', 'days_and_until'] };
+  const sshkW = (k, x, y) => String(SSHK_W[k] || '').replace('{x}', x == null ? '' : String(x)).replace('{m}', y == null ? '' : String(y));
+  function sshkErr(e) {
+    const B = (e && e.body) || {}, er = B.error || {}, cs = [e && e.code, e && e.reason, B.code, B.reason, er.code, er.reason].filter((c) => typeof c === 'string' && /^[a-z0-9_]{1,48}$/.test(c));
+    for (const c of cs) { if (Object.prototype.hasOwnProperty.call(SSHK_E, c)) return SSHK_E[c]; for (const [k, L] of Object.entries(SSHK_ALIAS)) if (L.includes(c)) return SSHK_E[k]; }
+    return '';
+  }
+  const sshkFp = (v) => (typeof v === 'string' && /^SHA256:[A-Za-z0-9+/]{43}$/.test(v) ? v : '');
+  // 私鑰:OpenSSH / PEM 各型、PuTTY、只貼 base64 本體(openssh-key-v1);先去掉每行開頭與所有空白再判(r5 aeb5c N2)
+  const sshkPriv = (t) => { const s = String(t || '').replace(/\s+/g, ''); return ezPriv(s) || s.startsWith('b3BlbnNzaC1rZXktdjE'); };
+  // 只收一行「種類 空白 base64」,註解拿掉;不認得的種類照原字交 aibd 判(錯誤字由 aibd 給)
+  function sshkPub(t) {
+    const s = String(t || '').trim(); if (!s || s.length > SSHK_TEXT_MAX || /[\r\n]/.test(s)) return '';
+    const m = /^([a-z0-9@.-]{3,64}) +([A-Za-z0-9+/]+={0,2})(?: .*)?$/.exec(s); return m ? m[1] + ' ' + m[2] : '';
+  }
+  const sshkDaysLeft = (v) => { const ms = Date.parse(String(v || '')); return Number.isFinite(ms) ? Math.ceil((ms - Date.now()) / 864e5) : null; };
+  const sshkS = (id, sc) => { const R = (ezS().run[id] = ezS().run[id] || {}), M = (R.sshk = R.sshk || {}); return (M[sc] = M[sc] || { days: 90 }); };
+  const sshkCan = (h, s) => hasAct('site_ssh_key_list') === true && !!ezSiteCode(s) && !!h && (h.role === 'owner' || h.role === 'admin');
+  function sshkTake(r) {
+    if (!r || typeof r !== 'object') return null;
+    const you = r.you && typeof r.you.member === 'string' && (r.you.role === 'owner' || r.you.role === 'admin') ? { member: r.you.member, role: r.you.role } : null;
+    const keys = (Array.isArray(r.keys) ? r.keys : []).filter((k) => k && sshkFp(k.fingerprint) && Object.prototype.hasOwnProperty.call(SSHK_KIND, k.kind) && typeof k.member === 'string').slice(0, 100)
+      .map((k) => ({ fp: k.fingerprint, kind: k.kind, member: k.member, name: typeof k.member_name === 'string' ? k.member_name.slice(0, 60) : '', expires: typeof k.expires === 'string' ? k.expires : '', revoked: !!k.revoked }));
+    const reqs = (Array.isArray(r.requests) ? r.requests : []).filter((q) => q && /^R-[0-9a-f]{16}$/.test(String(q.id)) && sshkFp(q.fingerprint) && !q.used_at).slice(0, 20).map((q) => ({ id: q.id, fp: q.fingerprint, ok: !!q.confirmed_at }));
+    const S0 = r.ssh || {}, nm = (v) => (typeof v === 'string' && /^[A-Za-z0-9.-]{1,253}$/.test(v) ? v : '');
+    const ssh = nm(S0.jump_host) && nm(S0.jump_user) && nm(S0.site_user) && nm(S0.site_host) ? { jh: S0.jump_host, jp: Number.isInteger(S0.jump_port) && S0.jump_port > 0 && S0.jump_port < 65536 ? S0.jump_port : 22, ju: S0.jump_user, su: S0.site_user, sh: S0.site_host } : null;
+    const kl = (L) => (Array.isArray(L) ? L.filter((x) => typeof x === 'string' && /^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]+={0,2}$/.test(x)).slice(0, 4) : []);
+    const hk = (L) => (Array.isArray(L) ? L.filter(sshkFp).slice(0, 4) : []);
+    return { you, keys, reqs, ssh, kh: { host: kl((r.known_hosts || {}).host), ct: kl((r.known_hosts || {}).ct) }, hk: { host: hk((r.host_keys || {}).host), ct: hk((r.host_keys || {}).ct) } };
+  }
+  async function sshkLoad(id, sc) {
+    const K = sshkS(id, sc); if (K.ld) return; K.ld = true; K.err = ''; render();
+    try { K.got = sshkTake(await act('site_ssh_key_list', { host_id: id, site_code: sc })); if (!K.got) K.err = SSHK_E.read; } catch (e) { K.got = null; K.err = sshkErr(e) || SSHK_E.read; }
+    K.ld = false; render();
+  }
+  // 貼上 / 拖放 / 選檔:事件裡就判,是私鑰就不放進框、不送、不記,只寫紅字(r3 aeb5c L1)
+  function sshkRefuse(el) { const b = el && el.closest && el.closest('[data-sskid]'); if (!b) return; const K = sshkS(b.dataset.sskid, b.dataset.ssksc); K.draft = ''; K.chk = null; K.msg = { bad: true, text: SSHK_E.private_key_refused }; el.value = ''; render(); }
+  function sshkTake1(el, text) {
+    const b = el && el.closest && el.closest('[data-sskid]'); if (!b) return;
+    if (sshkPriv(text)) return sshkRefuse(el);
+    const K = sshkS(b.dataset.sskid, b.dataset.ssksc); K.draft = String(text || '').slice(0, SSHK_TEXT_MAX); K.chk = null; K.msg = null; render();
+  }
+  function sshkFile(input) {
+    const f = input && input.files && input.files[0]; if (!f) return;
+    const b = input.closest('[data-sskid]'), K = b ? sshkS(b.dataset.sskid, b.dataset.ssksc) : null; input.value = '';
+    if (!K) return;
+    if (f.size > SSHK_FILE_MAX) { K.msg = { bad: true, text: SSHK_E.file_big }; return render(); } // 看內容不看副檔名;超過 2 KiB 不讀
+    const rd = new FileReader(); rd.onload = () => sshkTake1(b.querySelector('[data-sskf]') || b, String(rd.result || '')); rd.readAsText(f);
+  }
+  async function sshkCheck(id, sc) {
+    const K = sshkS(id, sc); if (K.busy) return;
+    if (sshkPriv(K.draft)) return sshkRefuse(document.querySelector(`[data-sskid="${CSS.escape(id)}"][data-ssksc="${CSS.escape(sc)}"] [data-sskf]`));
+    const pub = sshkPub(K.draft); if (!pub) { K.msg = { bad: true, text: SSHK_E.key_shape }; return render(); }
+    K.busy = true; K.msg = null; render();
+    try {
+      const r = await act('site_ssh_key_check', { public_key: pub });
+      if (!r || r.kind !== pub.split(' ')[0] || !sshkFp(r.fingerprint) || !SSHK_KIND[r.kind]) throw Object.assign(new Error('key_shape'), { code: 'key_shape' });
+      K.chk = { pub, kind: r.kind, fp: r.fingerprint };
+    } catch (e) { K.chk = null; K.msg = { bad: true, text: sshkErr(e) || SSHK_E.key_shape }; }
+    K.busy = false; render();
+  }
+  async function sshkSend(id, sc) {
+    const K = sshkS(id, sc); if (K.busy || !K.chk) return;
+    if (sshkPriv(K.draft) || sshkPub(K.draft) !== K.chk.pub) { K.chk = null; if (sshkPriv(K.draft)) { K.draft = ''; K.msg = { bad: true, text: SSHK_E.private_key_refused }; } return render(); } // 送出時再判一次(防程式塞字)
+    const days = SSHK_DAYS.includes(Number(K.days)) ? Number(K.days) : 90;
+    K.busy = true; K.msg = { text: sshkW('busy') }; render();
+    try {
+      const r = await fingerAct('site_ssh_key_request', { host_id: id, site_code: sc, public_key: K.chk.pub, expect_fp: K.chk.fp, days });
+      if (!r || r.done !== true || !/^R-[0-9a-f]{16}$/.test(String(r.request_id))) throw Object.assign(new Error('not_done'), { body: r });
+      const mail = typeof r.mail_to === 'string' && /^[^\s<>"]{1,80}@[^\s<>"]{1,120}$/.test(r.mail_to) ? r.mail_to : '';
+      K.draft = ''; K.chk = null; K.form = false; K.msg = { text: mail ? sshkW('sent', r.request_id, mail) : sshkW('sentNoMail', r.request_id) }; K.busy = false; return sshkLoad(id, sc);
+    } catch (e) { const c = ezOkRaw(e); K.msg = c === 'finger_cancel' || c === 'owner_check_not_approved' ? null : { bad: true, text: c === 'owner_check_unavailable' ? SSHK_W.noCheck : sshkErr(e) || ezWhy(e) }; }
+    K.busy = false; render();
+  }
+  async function sshkRemove(id, sc, fp) {
+    const K = sshkS(id, sc); if (K.busy || !sshkFp(fp)) return;
+    K.busy = true; K.msg = { text: sshkW('busy') }; render();
+    try {
+      const r = await fingerAct('site_ssh_key_remove', { host_id: id, site_code: sc, fingerprint: fp });
+      if (!r || r.done !== true) throw Object.assign(new Error('not_done'), { body: r });
+      K.rm = ''; K.msg = null; K.busy = false; return sshkLoad(id, sc);
+    } catch (e) { const c = ezOkRaw(e); K.msg = c === 'finger_cancel' || c === 'owner_check_not_approved' ? null : { bad: true, text: c === 'owner_check_unavailable' ? SSHK_W.noCheck : sshkErr(e) || ezWhy(e) }; }
+    K.busy = false; render();
+  }
+  function sshkCfg(G, sc) {
+    const S1 = G.ssh; if (!S1) return null;
+    const J = 'ez2-jump-' + sc, W = 'ez2-site-' + sc;
+    const cfg = [`Host ${J}`, `  HostName ${S1.jh}`, `  Port ${S1.jp}`, `  User ${S1.ju}`, '  IdentityFile ~/.ssh/id_ed25519_sk', '  IdentitiesOnly yes', '  ForwardAgent no', '  StrictHostKeyChecking yes', `  HostKeyAlias ${J}`,
+      `Host ${W}`, `  HostName ${S1.sh}`, `  User ${S1.su}`, `  ProxyJump ${J}`, '  IdentityFile ~/.ssh/id_ed25519_sk', '  IdentitiesOnly yes', '  ForwardAgent no', '  StrictHostKeyChecking yes', `  HostKeyAlias ${W}`].join('\n');
+    const kh = G.kh.host.map((l) => J + ' ' + l).concat(G.kh.ct.map((l) => W + ' ' + l)).join('\n');
+    return { cfg, kh };
+  }
+  function sshkHtml(h, s) {
+    const sc = ezSiteCode(s), K = sshkS(h.id, sc), G = K.got, at = `data-sskid="${esc(h.id)}" data-ssksc="${esc(sc)}"`;
+    if (!G && !K.ld && !K.err && !K.tried) { K.tried = true; Promise.resolve().then(() => sshkLoad(h.id, sc)); }
+    const msg = K.msg ? `<div class="trm${K.msg.bad ? ' bad' : ''}" role="${K.msg.bad ? 'alert' : 'status'}">${esc(K.msg.text)}</div>` : '';
+    if (!G) return `<div class="sskp" ${at}><b class="sskt">${esc(sshkW('title'))}</b><div class="apn">${esc(K.err || sshkW('loading'))}</div>${msg}</div>`;
+    const me = G.you ? G.you.member : '', owner = G.you && G.you.role === 'owner';
+    const row = (k) => {
+      const left = sshkDaysLeft(k.expires), soon = !k.revoked && left !== null && left >= 0 && left <= SSHK_SOON, gone = !k.revoked && left !== null && left < 0;
+      const when = k.revoked ? sshkW('revoked') : gone ? sshkW('expired') : soon ? sshkW('soon', left) : ezDay(k.expires) ? sshkW('until', ezDay(k.expires)) : '';
+      const canRm = !k.revoked && (owner || k.member === me) && hasAct('site_ssh_key_remove') === true;
+      const ask = K.rm === k.fp ? `<div class="sskask">${esc(sshkW('rmAsk'))}<button type="button" class="k danger" data-ssk="rmok" ${at} data-sskfp="${esc(k.fp)}"${K.busy ? ' disabled' : ''}>${esc(sshkW('send'))}</button><button type="button" class="k" data-ssk="rmno" ${at}>${esc(sshkW('cancel'))}</button></div>` : '';
+      return `<li class="sskk${soon ? ' soon' : ''}${k.revoked || gone ? ' off' : ''}"><code title="${esc(k.fp)}">…${esc(k.fp.slice(-8))}</code><span>${esc(SSHK_KIND[k.kind])}</span><span>${esc(k.member === me ? sshkW('mine') : k.name || k.member.slice(-6))}</span><span class="sskwhen">${esc(when)}</span>${canRm && K.rm !== k.fp ? `<button type="button" class="k sm2" data-ssk="rm" ${at} data-sskfp="${esc(k.fp)}">${esc(sshkW('rm'))}</button>` : ''}${ask}</li>`;
+    };
+    const list = G.keys.length ? `<ul class="sskl">${G.keys.map(row).join('')}</ul>` : `<div class="apn">${esc(sshkW('none'))}</div>`;
+    const reqs = G.reqs.filter((q) => !G.keys.some((k) => k.fp === q.fp)).map((q) => `<div class="apn">${esc(sshkW(q.ok ? 'reqOk' : 'reqWait', q.id))}</div>`).join('');
+    const hk = G.hk.host.length || G.hk.ct.length ? `<div class="sskhk"><small>${esc(sshkW('hostKeys'))}</small>${G.hk.host.map((f) => `<div>${esc(sshkW('hostJ'))}:<code>${esc(f)}</code></div>`).join('')}${G.hk.ct.map((f) => `<div>${esc(sshkW('hostS'))}:<code>${esc(f)}</code></div>`).join('')}</div>` : '';
+    const canAdd = hasAct('site_ssh_key_check') === true && hasAct('site_ssh_key_request') === true;
+    const chk = K.chk ? `<div class="sskchk">${esc(sshkW('checked', '', '')).replace('{k}', esc(SSHK_KIND[K.chk.kind])).replace('{f}', `<code>${esc(K.chk.fp)}</code>`)}</div><label class="sskdays">${esc(sshkW('daysL'))} <select class="sskdsel" data-ssk="days" ${at}>${SSHK_DAYS.map((d) => `<option value="${d}"${Number(K.days) === d ? ' selected' : ''}>${esc(sshkW('days', d))}</option>`).join('')}</select></label>` : '';
+    const form = !canAdd ? '' : !K.form ? `<button type="button" class="k" data-ssk="open" ${at}>${esc(sshkW('add'))}</button>`
+      : `<div class="sskform"><label><span class="hsl">${esc(sshkW('pasteL'))}</span><textarea class="sskin" data-sskf="1" rows="3" maxlength="${SSHK_TEXT_MAX}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ssh-ed25519 AAAA… / sk-ssh-ed25519@openssh.com AAAA…">${esc(K.draft || '')}</textarea></label>
+        <span class="sskbtns"><label class="k sskfile">${esc(sshkW('file'))}<input type="file" class="sskfin" accept=".pub" data-sskfile="1" hidden></label>${K.chk ? '' : `<button type="button" class="k g" data-ssk="check" ${at}${K.busy ? ' disabled' : ''}>${esc(sshkW('check'))}</button>`}</span>${chk}
+        <span class="sskbtns">${K.chk ? `<button type="button" class="k g" data-ssk="send" ${at}${K.busy ? ' disabled' : ''}>${esc(sshkW('send'))}</button>` : ''}<button type="button" class="k" data-ssk="close" ${at}>${esc(sshkW('cancel'))}</button></span></div>`;
+    const mineOn = G.keys.some((k) => k.member === me && !k.revoked && (sshkDaysLeft(k.expires) || 0) >= 0), C = mineOn ? sshkCfg(G, sc) : null;
+    const cp = (k, v) => `<button type="button" class="k sm2" data-ssk="cp" data-sskcp="${k}" ${at}>${esc(K.cp === k ? sshkW('copied') : sshkW('copy'))}</button>`;
+    const cfg = C ? `<div class="sskcfg"><small>${esc(sshkW('cfgT'))}</small>${cp('cfg')}<pre>${esc(C.cfg)}</pre>${C.kh ? `<small>${esc(sshkW('khT'))}</small>${cp('kh')}<pre>${esc(C.kh)}</pre>` : ''}<div class="apn">${esc(sshkW('keyFile'))}</div>${K.cpErr ? `<div class="trm bad">${esc(sshkW('copyBad'))}</div>` : ''}</div>` : '';
+    return `<div class="sskp" ${at}><b class="sskt">${esc(sshkW('title'))}</b>${hk}${list}${reqs}${form}${msg}${cfg}</div>`;
+  }
+  async function sshkClick(x) {
+    const b = x.closest('[data-ssk]'); if (!b || b.tagName === 'SELECT') return false;
+    const id = b.dataset.sskid, sc = b.dataset.ssksc, k = b.dataset.ssk; if (!id || !sc) return true;
+    const K = sshkS(id, sc);
+    if (k === 'open') { K.form = true; K.msg = null; render(); const t = document.querySelector('[data-sskf]'); if (t && t.focus) t.focus(); }
+    else if (k === 'close') { K.form = false; K.draft = ''; K.chk = null; K.msg = null; render(); }
+    else if (k === 'check') await sshkCheck(id, sc);
+    else if (k === 'send') await sshkSend(id, sc);
+    else if (k === 'rm') { K.rm = b.dataset.sskfp || ''; render(); }
+    else if (k === 'rmno') { K.rm = ''; render(); }
+    else if (k === 'rmok') await sshkRemove(id, sc, b.dataset.sskfp || '');
+    else if (k === 'cp') { const C = K.got ? sshkCfg(K.got, sc) : null, v = C ? (b.dataset.sskcp === 'kh' ? C.kh : C.cfg) : ''; if (v) { try { await navigator.clipboard.writeText(v); K.cp = b.dataset.sskcp; K.cpErr = false; } catch (e) { K.cp = ''; K.cpErr = true; } render(); } }
+    else if (k === 'panel') { K.open = !K.open; render(); }
+    return true;
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('paste', (e) => { const t = e.target; if (!(t && t.matches && t.matches('[data-sskf]'))) return; const v = e.clipboardData ? e.clipboardData.getData('text/plain') : ''; if (sshkPriv(v)) { e.preventDefault(); e.stopPropagation(); sshkRefuse(t); } }, true);
+  }
+  // 拖放接在頁面根上(拖檔防護 dropguard.js 是全頁共用的一份,ws.js 不准自己掛 document 的 drop);能不能放由 dropWhy 先問 sshkDropOk
+  const sshkDropOk = (e) => !!(e && e.target && e.target.closest && e.target.closest('[data-sskid] .sskform'));
+  function sshkWire(el) {
+    el.addEventListener('drop', (e) => {
+      const t = e.target && e.target.closest ? e.target.closest('[data-sskid]') : null; if (!t || !t.querySelector('[data-sskf]')) return;
+      e.preventDefault(); e.stopPropagation();
+      const dt = e.dataTransfer, f = dt && dt.files && dt.files[0];
+      if (f) return sshkFile({ files: [f], closest: () => t, set value(v) { /* 拖進來的沒有框可清 */ } });
+      sshkTake1(t.querySelector('[data-sskf]'), dt ? dt.getData('text/plain') : '');
+    }, true);
+    document.addEventListener('change', (e) => { const t = e.target; if (t && t.matches && t.matches('[data-sskfile]')) sshkFile(t); else if (t && t.matches && t.matches('select[data-ssk="days"]')) { const K = sshkS(t.dataset.sskid, t.dataset.ssksc); K.days = Number(t.value) || 90; } }, true);
+    document.addEventListener('input', (e) => { const t = e.target; if (!(t && t.matches && t.matches('[data-sskf]'))) return; e.stopPropagation(); if (sshkPriv(t.value)) return sshkRefuse(t); const b = t.closest('[data-sskid]'); if (b) { const K = sshkS(b.dataset.sskid, b.dataset.ssksc); K.draft = t.value.slice(0, SSHK_TEXT_MAX); if (K.chk) { K.chk = null; render(); } } }, true);
+  }
   function ezSiteHtml(h, R, s, dead) {
     // ebab8 12:48:主機回的這一列讀不出來(網域太長或格式不對):不展開、沒有任何按鈕,只顯示站碼與找維運一句
     if (s.unreadable) return `<li class="ezbad"><div class="ezli"><span class="ezd warn"></span><span class="ezln">${esc(ezW('siteUnread', s.site_code ? '(' + s.site_code + ')' : ''))}</span></div></li>`;
@@ -11977,8 +12150,9 @@
     // ebab8 05:36 A:已停止 / 已封存的站不能開管理網站席(aibd 也拒 site_stopped);鈕形狀位置不動、不可按,寫站已停止(沒有還原功能,不寫先還原)
     const ai = s.health === 'stopped' ? `<button type="button" class="k ezsoon" disabled title="${esc(ezW('siteAiOff'))}">${esc(ezW('aiEdit'))}<small>${esc(ezW('siteAiOffS'))}</small></button>`
       : !dead && typeof ssCode === 'function' && ssCode(s.site_code) ? `<button type="button" class="k" data-ssopen="${esc(s.site_code)}">${esc(ezW('aiEdit'))}</button>` : soon('aiEdit');
-    const acts = `<div class="ezacts">${soon('login')}${ai}${soon('cache')}${ezCanArchive(h, s) ? `<button type="button" class="k danger" data-ez="arch" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteArch'))}</button>` : ''}${s.health === 'stopped' ? (ezCanRemove(h, s) ? `<button type="button" class="k danger" data-ez="rm" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteRm'))}</button>` : soon('siteDelSoon')) : ''}</div>`; // 永久刪除(Andy 02:09 / 02:10 / 04:46):只在已停止的站列;主機給 can_remove 才可按,否則即將開放
-    return `<li class="on">${row}${meters}${ezMaskHtml(s)}<div class="ezsp">${acts}<div class="ezhelp">${esc(ezW(s.health === 'stopped' ? 'siteAiOff' : 'aiEditH'))}</div></div></li>`;
+    const sshkOn = !dead && sshkCan(h, s), sshkK = sshkOn ? sshkS(h.id, ezSiteCode(s)) : null;
+    const acts = `<div class="ezacts">${soon('login')}${ai}${sshkOn ? `<button type="button" class="k${sshkK.open ? ' on' : ''}" data-ssk="panel" data-sskid="${esc(h.id)}" data-ssksc="${esc(ezSiteCode(s))}" aria-expanded="${!!sshkK.open}">${esc(sshkW('btn'))}</button>` : ''}${soon('cache')}${ezCanArchive(h, s) ? `<button type="button" class="k danger" data-ez="arch" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteArch'))}</button>` : ''}${s.health === 'stopped' ? (ezCanRemove(h, s) ? `<button type="button" class="k danger" data-ez="rm" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteRm'))}</button>` : soon('siteDelSoon')) : ''}</div>`; // 永久刪除(Andy 02:09 / 02:10 / 04:46):只在已停止的站列;主機給 can_remove 才可按,否則即將開放
+    return `<li class="on">${row}${meters}${ezMaskHtml(s)}<div class="ezsp">${acts}${sshkOn && sshkK.open ? sshkHtml(h, s) : ''}<div class="ezhelp">${esc(ezW(s.health === 'stopped' ? 'siteAiOff' : 'aiEditH'))}</div></div></li>`;
   }
 
   const ezSiteCode = (s) => (s && typeof s.site_code === 'string' && s.site_code && s.site_code.length <= 64 ? s.site_code : '');
@@ -13536,6 +13710,7 @@
     if (x.closest('[data-rdadd]')) { if (typeof spAdd === 'function') spAdd(); return; } // ebab8 22:39:換版補登卡
     if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return; // ebab8 22:39:已開席的帳號順序
     if (x.closest('[data-ptnew],[data-ptfine],[data-ptedit],[data-ptdel],[data-ptdelno],[data-ptdelok],[data-ptbase],[data-ptit],[data-ptno],[data-ptok],[data-ptpick],[data-ptsa],[data-ptap],[data-ptrv]') && await ptClick(x)) return; // S3 權限模板
+    if (x.closest('[data-ssk]') && await sshkClick(x)) return; // 站卡 SSH 金鑰
     if (x.closest('[data-ez]') && await ezClick(x)) return; // Ez2 主機:貼測試碼
     if (typeof updClick === 'function' && updClick(x)) return; // 新版提示 / 升級視窗
     // c44:這一輪模型沒有回應 ⇒ 把你最後一句 @ 它的話再送一次(同一串、只送它)
@@ -14166,6 +14341,7 @@
     const t = e.clipboardData.getData('text/plain'); // B42:長文不進輸入框,改成附件
     if (t && pasteBig(t) && txtOk(sendKindOf(e.target))) { e.preventDefault(); S.drafts[S.mode] = e.target.value; if (!txtAdd(t, '')) CT.note += '(剪貼簿裡的內容還在)'; render(); }
   });
+  if (typeof sshkWire === 'function') sshkWire(el);
   el.addEventListener('dragover', (e) => { if (attBox(e.target) && e.dataTransfer && [...e.dataTransfer.items].some((it) => it.kind === 'file')) e.preventDefault(); });
   el.addEventListener('drop', (e) => {
     if (!attBox(e.target) || !e.dataTransfer) return;
@@ -14178,6 +14354,7 @@
   // 拖檔防護在共用的 dropguard.js(每一頁都載,aeb5c REVIEW-dropguard N3);這一頁告訴它哪裡能放、不能放的原因(N1、N2),提示走這一頁的提示列
   const TXT_MIME = /^text\/(plain|markdown|x-markdown|html)$/;
   function dropWhy(e) {
+    if (typeof sshkDropOk === 'function' && sshkDropOk(e)) return ''; // 站卡 SSH 金鑰的貼上框:收 .pub(私鑰在 drop 裡就擋)
     const inp = e.target && e.target.id === 'inp' ? e.target : null;
     if (!inp) return '這裡不能放檔案;要附圖請拖到對話的輸入框';
     const fs1 = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length ? [...e.dataTransfer.files] : null; // 放下時才有檔名
