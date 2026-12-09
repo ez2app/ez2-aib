@@ -119,7 +119,7 @@ async fn the_next_seats_account_changes_only_with_the_owners_ticket_for_it() {
     }
     // the one already first: nothing to do, no window
     let r = post(page.clone(), use_("codex:first", None)).await;
-    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(r.code, 200, "reason: first_asked {}", r.body);
     assert_eq!(
         r.json["nothing"],
         json!(true),

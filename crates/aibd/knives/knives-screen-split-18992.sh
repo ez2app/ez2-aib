@@ -33,7 +33,7 @@ mn() { python3 -I scripts/knife.py crates/aibd/src/main.rs "$1" "$2" \
 ds '    if unsafe { set(&mut attr.0, 1) } != 0 {' \
    '    if unsafe { set(&mut attr.0, 0) } != 0 {' \
    a_disclaimed_child_answers_for_itself_and_is_ended_when_dropped
-# SI1b aib-capture started without the disclaim call (reason: not_disclaimed / no start)
+# SI1b aib-capture started without the disclaim call: nothing starts (reason: not_started_answering_for_itself)
 cs '        start_capture_with(exe, args, crate::disclaim::find_set_disclaim())' \
    '        start_capture_with(exe, args, crate::disclaim::find_set_disclaim().filter(|_| false))' \
    aib_capture_is_started_answering_for_itself
@@ -136,8 +136,8 @@ cs '            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
    '            .all(|c| matches!(c, Component::RootDir | Component::Normal(_) | Component::ParentDir));' \
    aib_capture_takes_three_modes_and_a_fresh_name_only
 # SI8b select takes a folder not named capture (reason: select_not_the_capture_folder)
-cs '    if path.file_name().is_none() || dir.file_name() != Some(std::ffi::OsStr::new(CAPTURE_DIR)) {' \
-   '    if path.file_name().is_none() || (dir.file_name() != Some(std::ffi::OsStr::new(CAPTURE_DIR)) && false) {' \
+cs '    if path.file_name().is_none() || !capture_dir_named(dir) {' \
+   '    if path.file_name().is_none() || (!capture_dir_named(dir) && false) {' \
    aib_capture_takes_three_modes_and_a_fresh_name_only
 # SI9 a process answering for itself taken as able to measure (5b560 12-09: a detached run never passes by default;
 # reason: self_responsible_measured)
@@ -151,3 +151,13 @@ python3 -I scripts/knife.py crates/aib-sys/src/capture.rs '        crate::discla
   '        let _ = crate::disclaim::assert_measurable_here;' \
   --expect-fail disclaim::tests::a_process_that_answers_for_itself_cannot_measure \
   -- cargo test -p aib-sys --locked --lib disclaim::tests::a_process_that_answers_for_itself_cannot_measure
+# SI10 aibd's capture.noindex folder refused again (5b560 12-09 r9 real Mac, 500 capture_failed; reason: aibd_folder_refused)
+python3 -I scripts/knife.py crates/aib-sys/src/capture.rs \
+  'pub const CAPTURE_DIR_NAMES: [&str; 2] = ["capture", "capture.noindex"];' \
+  'pub const CAPTURE_DIR_NAMES: [&str; 2] = ["capture", "capture"];' \
+  --expect-fail screen_capture::tests::aib_capture_takes_the_folder_aibd_uses \
+  -- cargo test -p aibd --locked --lib screen_capture::tests::aib_capture_takes_the_folder_aibd_uses
+# SI10b any folder name taken (reason: select_capture_alike)
+cs '            .any(|c| n == std::ffi::OsStr::new(c))' \
+   '            .any(|c| n == std::ffi::OsStr::new(c) || !n.is_empty())' \
+   aib_capture_takes_three_modes_and_a_fresh_name_only

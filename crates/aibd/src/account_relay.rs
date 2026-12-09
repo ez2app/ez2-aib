@@ -4216,20 +4216,18 @@ mod tests {
                 .map(|(s, p)| ((*s).to_owned(), p.map(str::to_owned)))
                 .collect()
         };
-        let l = live(&[
-            ("s1", Some("codex")),
-            ("s2", Some("codex")),
-            ("s3", Some("claude")),
-        ]);
-        assert_eq!(
-            seats_on(&b, &l, "codex", "codex:a"),
-            1,
-            "reason: seat_on_account_missed"
-        );
+        // one family here, so each break is red on its own line below (001c4 r9 reasons; the
+        // other family has its own check after)
+        let l = live(&[("s1", Some("codex")), ("s2", Some("codex"))]);
         assert_eq!(
             seats_on(&b, &l, "codex", "codex:first"),
             1,
             "reason: first_account_seats_wrong"
+        );
+        assert_eq!(
+            seats_on(&b, &l, "codex", "codex:a"),
+            1,
+            "reason: seat_on_account_missed"
         );
         assert_eq!(
             seats_on(&b, &l, "codex", "codex:b"),
