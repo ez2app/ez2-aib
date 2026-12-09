@@ -279,13 +279,16 @@ p=$(ss -Htnp $q 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
 sleep 1
 echo "LEFT=$(ss -Htn $q 2>/dev/null | grep -c .)""#;
 
-/// The one account's processes on the host, killed; says which they were (`PIDS=` and none
-/// when there were none).
+/// The one account's processes on the host, killed, and once more any that came in between
+/// the look and the kill (afb95 #1013 r2 N1); says which they were (`PIDS=` and none when there
+/// were none).
 const HOST_KILL: &str = r#"p=$(pgrep -u "$1"); r=$?
 [ "$r" -le 1 ] || exit "$r"
 p=$(echo $p)
 [ -z "$p" ] || kill -KILL $p 2>/dev/null
-echo "PIDS=$p""#;
+q=$(pgrep -u "$1"); q=$(echo $q)
+[ -z "$q" ] || kill -KILL $q 2>/dev/null
+echo "PIDS=$p $q""#;
 /// `$1` = the account and the processes HOST_KILL ended: exit 0 when none of those is still
 /// the account's. A session that came in after the kill (another member; the key files were
 /// already written) is not counted (afb95 #1013 N2).
