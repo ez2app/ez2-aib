@@ -45,7 +45,7 @@ ds '        return Err(DisclaimError::Unavailable); // no call: nothing started'
 ds '    if unsafe { set(&mut attr.0, 1) } != 0 {' \
    '    if unsafe { set(&mut attr.0, 1) } != 0 && false {' \
    a_refused_disclaim_starts_nothing
-# SI2c aib-capture that cannot start is told as a failed picture, not capture_unavailable
+# SI2c aib-capture that cannot start is told as a failed picture, not capture_unavailable (reason: unavailable_as_failed)
 sc '        Outcome::Unavailable => Err("capture_unavailable"),' \
    '        Outcome::Unavailable => Err("capture_failed"),' \
    a_ticked_aibd_refuses_before_aib_capture_is_started
@@ -97,16 +97,16 @@ cs "                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))" 
 # SI5 signing without the runtime is let through (reason: c1_lines)
 sl '    (!runtime).then_some("codesign 簽章沒帶 --options runtime(hardened runtime)")' \
    '    (!runtime && false).then_some("codesign 簽章沒帶 --options runtime(hardened runtime)")'
-# SI5b an entitlement is let through
+# SI5b an entitlement is let through (reason: c1_lines; the one table of C1 cases)
 sl '    if words.iter().any(|w| bare(w).starts_with("--entitlements")) {' \
    '    if words.iter().any(|w| bare(w).starts_with("--entitlements")) && false {'
-# SI5c `-o runtime` after a `;` is read into the next command (the second signing on the line is lost)
+# SI5c `-o runtime` after a `;` is read into the next command (the second signing on the line is lost) (reason: c1_lines; the one table of C1 cases)
 sl '    matches!(w, ";" | "|" | "&&" | "||" | "&") || w.ends_with('"'"';'"'"')' \
    '    matches!(w, ";" | "|" | "&&" | "||" | "&")'
-# SI5d codesign through a variable the file sets is not seen (afb95 REVIEW 2d691dcd3b L1)
+# SI5d codesign through a variable the file sets is not seen (afb95 REVIEW 2d691dcd3b L1) (reason: c1_lines; the one table of C1 cases)
 sl '    vars.iter().any(|n| n == v)' \
    '    vars.iter().any(|n| n == v) && false'
-# SI5e a run of short options with s (-fs) is not signing (L2)
+# SI5e a run of short options with s (-fs) is not signing (L2) (reason: c1_lines; the one table of C1 cases)
 sl "            && run.contains('s')" \
    "            && run == \"s\""
 echo "knives-screen-split-18992: SI1–SI6 all bit"
