@@ -89,10 +89,57 @@ pl '            if named && k.usage == KeyUse::Ssh && k.sites.iter().any(|s| s =
    '            if named && k.usage == KeyUse::Ssh && (k.sites.iter().any(|s| s == code) || code.len() > 1) { // knife' \
    a_remove_names_one_ssh_key_of_one_site_of_the_tenant
 # SL10 another tenant's site is taken
-pl '        Some(t) if t != read.tenant_id => return Err(SshKeyBad::TenantMismatch),' \
-   '        Some(t) if t != read.tenant_id && t.is_empty() => return Err(SshKeyBad::TenantMismatch), // knife' \
+pl '        Some(t) if t != read.tenant_id => Err(SshKeyBad::TenantMismatch),' \
+   '        Some(t) if t != read.tenant_id && t.is_empty() => Err(SshKeyBad::TenantMismatch), // knife' \
    a_remove_names_one_ssh_key_of_one_site_of_the_tenant
 # SL11 a second remove writes its own time over the first
 pl '    if key.get("revoked").is_some_and(|r| !r.is_null()) {' \
    '    if key.get("revoked").is_some_and(|r| !r.is_null()) && false { // knife' \
    a_remove_names_one_ssh_key_of_one_site_of_the_tenant
+# SA1-SA11 (18992 12-10, P2a-0 r1 §2 §3 §6, afb95 N1): add waits for the migration, needs a member who administers
+# the site and the fingerprint expected; a sheet's ticket only for our own tenants; a request only when it is this
+# tenant's, site's and member's, confirmed, unused and holds this key; never another member's or a revoked key.
+# SA1 a roster with keys not migrated takes an add
+pl '    if roster::unmigrated_ssh_keys(&read) > 0 {' \
+   '    if roster::unmigrated_ssh_keys(&read) > 99 { // knife' \
+   an_add_is_refused_for_the_wrong_site_member_key_or_fingerprint
+# SA2 a member who does not administer the site adds
+pl '    if !administers(member, ask.code) {' \
+   '    if !administers(member, ask.code) && ask.days == Some(0) { // knife' \
+   an_add_is_refused_for_the_wrong_site_member_key_or_fingerprint
+# SA3 another fingerprint than expected is taken
+pl '        Some(fp) if fp != ask.fingerprint => return Err(SshKeyBad::ExpectFpMismatch),' \
+   '        Some(fp) if fp != ask.fingerprint && fp.is_empty() => return Err(SshKeyBad::ExpectFpMismatch), // knife' \
+   an_add_is_refused_for_the_wrong_site_member_key_or_fingerprint
+# SA4 a sheet's ticket for a tenant not ours
+pl '            if internal.contains(&tenant) {' \
+   '            if internal.contains(&tenant) || internal.is_empty() { // knife' \
+   a_ticket_must_be_ours_or_the_members_confirmed_request_for_this_key
+# SA5 a request for another site
+pl '                && req_text(r, "site") == Some(ask.code)' \
+   '                && (req_text(r, "site") == Some(ask.code) || ask.code.len() > 1) // knife' \
+   a_ticket_must_be_ours_or_the_members_confirmed_request_for_this_key
+# SA6 a used request again
+pl '            if r.get("used_at").is_some_and(|v| !v.is_null()) {' \
+   '            if r.get("used_at").is_some_and(|v| !v.is_null()) && false { // knife' \
+   a_ticket_must_be_ours_or_the_members_confirmed_request_for_this_key
+# SA7 a request not confirmed
+pl '            if r.get("confirmed_at").is_none_or(Value::is_null) {' \
+   '            if r.get("confirmed_at").is_none_or(Value::is_null) && false { // knife' \
+   a_ticket_must_be_ours_or_the_members_confirmed_request_for_this_key
+# SA8 a request holding another key
+pl '            if req_text(r, "public_key") != Some(ask.key.line.as_str()) {' \
+   '            if req_text(r, "public_key") != Some(ask.key.line.as_str()) && false { // knife' \
+   a_ticket_must_be_ours_or_the_members_confirmed_request_for_this_key
+# SA9 another member's key is added
+pl '        Some((i, ..)) if i != mi => return Err(SshKeyBad::KeyOtherMember),' \
+   '        Some((i, ..)) if i != mi && i > 99 => return Err(SshKeyBad::KeyOtherMember), // knife' \
+   an_add_is_refused_for_the_wrong_site_member_key_or_fingerprint
+# SA10 a revoked key comes back
+pl '                    k.revoked,' \
+   '                    k.revoked && false, // knife' \
+   an_add_is_refused_for_the_wrong_site_member_key_or_fingerprint
+# SA11 a key added at another site does not open it
+pl '                sites.push(Value::String(String::from(ask.code)));' \
+   '                let _ = (&sites, ask.code); // knife' \
+   an_add_writes_one_key_for_one_site_until_its_end
