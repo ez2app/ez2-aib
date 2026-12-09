@@ -265,6 +265,12 @@ jobs:
         if: env.RUN == 'true'
         shell: bash
         run: cargo run -q --locked -p aib-xtask -- knife-anchors
+      # a crate knife script of job rust says its os (no os= line used to mean macOS, and 164 scripts
+      # had piled up in the macOS cells that way); os=macos says why on the same line
+      - name: knife os headers
+        if: env.RUN == 'true'
+        shell: bash
+        run: cargo run -q --locked -p aib-xtask -- knife-os
       - name: test
         if: env.RUN == 'true' && runner.os != 'macOS'
         run: cargo test --workspace --locked
