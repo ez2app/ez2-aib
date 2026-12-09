@@ -11,6 +11,25 @@
 mod harness;
 use harness::{seat_dir, Daemon};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+/// `cred` as a pairing carried over an update (as slots_guard.rs puts one): read by the next start.
+fn put_carry(dir: &std::path::Path, cred: &str) {
+    let running = aibd::pair_carry::exe().unwrap().1;
+    let list = [aibd::pairing::CarriedCred {
+        digest: Sha256::digest(cred.as_bytes()).into(),
+        user_page: false,
+        left: 3600,
+    }];
+    let doc = aibd::pair_carry::document(
+        &list,
+        &"0".repeat(64),
+        &running,
+        aibd::pair_carry::now_unix() - 5,
+    );
+    let path = aibd::pair_carry::path(&harness::data_path(dir));
+    aibd::platform::write_private_file(&path, doc.to_string().as_bytes()).unwrap();
+}
 
 async fn keep(d: &Daemon, cred: &str, body: Value) -> harness::Reply {
     d.call("POST", "/api/v1/act", Some(cred), Some(&body.to_string()))
@@ -47,6 +66,7 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
         "fav_move",
         "fav_cats_get",
         "fav_cats_set",
+        "fav_pin_order",
     ] {
         assert!(
             v.json["capabilities"]["acts"]
@@ -95,6 +115,17 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
     )
     .await;
     assert_eq!(r.code, 200, "{}", r.body);
+    // r9-2: an abbreviation and a pin, and the pinned order
+    let r = keep(
+        &d,
+        &cred,
+        json!({"type": "fav_edit", "fav_id": own, "abbr": " 常 ", "pinned": true}),
+    )
+    .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let r = keep(&d, &cred, json!({"type": "fav_pin_order", "order": [own]})).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(r.json["pinned"][0]["pin_order"], 1, "{}", r.body);
     let r = keep(&d, &cred, json!({"type": "fav_move", "fav_id": fav_id})).await;
     assert_eq!(r.code, 200, "{}", r.body);
     let r = keep(
@@ -111,11 +142,13 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
         json!({"type": "send_history_list"}),
         json!({"type": "fav_add", "message_id": "q_00000000000000a3", "seat_id": seat, "text": "x"}),
         json!({"type": "fav_delete", "fav_id": fav_id}),
+        json!({"type": "fav_tag", "fav_id": fav_id, "tag": "x"}),
         json!({"type": "send_history_delete", "all": true}),
         json!({"type": "fav_edit", "fav_id": fav_id, "tag": "x"}),
         json!({"type": "fav_move", "fav_id": fav_id}),
         json!({"type": "fav_cats_get"}),
         json!({"type": "fav_cats_set", "cats": []}),
+        json!({"type": "fav_pin_order", "order": []}),
     ] {
         let r = keep(&d, &user, body.clone()).await;
         assert_eq!(
@@ -136,11 +169,31 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
         )
         .await;
     assert_ne!(r.code, 200, "reason: startup_token_reached {}", r.body);
+    let later = d.page(true).await; // carried over the restart below
     d.shutdown().await;
+    put_carry(dir.path(), &later);
 
     // aibd again on the same data folder (an update or a restart): all still there
     let mut d = Daemon::start(dir.path()).await;
     let cred = d.page(true).await;
+    // a pairing carried over the update reads nothing and says so (5b560 12-09 L2 b): not page_only
+    for body in [
+        json!({"type": "fav_list"}),
+        json!({"type": "send_history_list"}),
+        json!({"type": "fav_add", "text": "帶過來的配對"}),
+    ] {
+        let r = keep(&d, &later, body.clone()).await;
+        assert_eq!(
+            (r.code, r.json["code"].as_str()),
+            (403, Some("pair_carried")),
+            "reason: carried_pair_reached {body} {}",
+            r.body
+        );
+    }
+    // its send to a safe seat still goes (what a carried pairing may do), and is not kept
+    let (seat2, _) = d.open("safe", &seat_dir(dir.path(), "seat2")).await;
+    let sent = d.act(Some(&later), &seat2, "帶過來的配對送的").await;
+    assert_eq!(sent.code, 200, "{}", sent.body);
     assert_eq!(
         history(&d, &cred).await,
         ["第二句", "第一句"],
@@ -171,6 +224,26 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
         "reason: order_lost_on_restart {}",
         r.body
     );
+    assert_eq!(
+        (
+            f[0]["abbr"].as_str(),
+            f[0]["pinned"].as_bool(),
+            f[0]["pin_order"].as_u64()
+        ),
+        (Some("常"), Some(true), Some(1)),
+        "reason: pin_lost_on_restart {}",
+        r.body
+    );
+    assert_eq!(
+        (
+            f[1]["abbr"].as_str(),
+            f[1]["pinned"].as_bool(),
+            f[1]["pin_order"].is_null()
+        ),
+        (Some(""), Some(false), true),
+        "reason: unpinned_shape {}",
+        r.body
+    );
     let r = keep(&d, &cred, json!({"type": "fav_cats_get"})).await;
     assert_eq!(
         r.json["cats"],
@@ -184,6 +257,10 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
     assert!(
         !file.contains("使用者頁送的"),
         "reason: user_page_send_kept"
+    );
+    assert!(
+        !file.contains("帶過來的配對送的"),
+        "reason: carried_send_kept"
     );
     d.shutdown().await;
 }

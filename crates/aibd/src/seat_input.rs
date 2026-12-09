@@ -158,6 +158,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::chat_keep::FAV_MOVE,
     crate::chat_keep::FAV_CATS_GET,
     crate::chat_keep::FAV_CATS_SET,
+    crate::chat_keep::FAV_PIN_ORDER,
     crate::brain_note::LIST,
     crate::brain_note::DELETE,
     crate::perm_tpl::LIST,
@@ -782,14 +783,25 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::chat_keep::FAV_EDIT
             | crate::chat_keep::FAV_MOVE
             | crate::chat_keep::FAV_CATS_GET
-            | crate::chat_keep::FAV_CATS_SET,
+            | crate::chat_keep::FAV_CATS_SET
+            | crate::chat_keep::FAV_PIN_ORDER,
         ) => {
             let keep_from_user_page = held_as_user_page(&page).await;
-            if keep_from_user_page || page.carried {
+            if keep_from_user_page {
                 return refuse(
                     StatusCode::FORBIDDEN,
                     "page_only",
                     "sent history and favourites are read and kept from the built-in page in this pairing only",
+                );
+            }
+            // a pairing carried over an update reads none either, and says so (5b560 12-09 L2 b):
+            // the page asks the person to pair again instead of showing an empty list
+            let keep_from_carried = page.carried;
+            if keep_from_carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "pair_carried",
+                    "a pairing carried over an update reads no sent history or favourites; pair again",
                 );
             }
             let dir = st.contacts.folder().to_path_buf();
