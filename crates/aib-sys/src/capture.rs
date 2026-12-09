@@ -224,13 +224,22 @@ pub fn capture_main_with(
 /// `select`: refuse a name that is not absolute, not in a 0700 folder of this user, or taken;
 /// else the crosshair, and its end as the exit code.
 fn select_code(path: &Path) -> u8 {
+    select_code_with(path, imp::select_here)
+}
+
+/// [`select_code`] with the crosshair given: tests pass a fake, so a check broken by a knife
+/// never puts a real crosshair on the test machine's screen (it waited there for a click).
+fn select_code_with(
+    path: &Path,
+    crosshair: impl FnOnce(&Path) -> Result<bool, CaptureError>,
+) -> u8 {
     if !cfg!(target_os = "macos") {
         return PREFLIGHT_NONE;
     }
     if select_refused(path) {
         return EXIT_REFUSED;
     }
-    match imp::select_here(path) {
+    match crosshair(path) {
         Ok(true) => 0,
         Ok(false) | Err(_) => EXIT_FAILED,
     }
@@ -980,17 +989,21 @@ mod tests {
             ),
             (up.display().to_string(), "dot_dot"),
         ] {
-            assert_eq!(
-                capture_main_with(&os(&["select", &path]), None, || true),
-                EXIT_REFUSED,
-                "reason: select_{why}"
-            );
+            // a fake crosshair: a broken check must not put a real one on the screen
+            let mut shown = false;
+            let code = select_code_with(Path::new(&path), |_| {
+                shown = true;
+                Ok(true)
+            });
+            assert!(code == EXIT_REFUSED && !shown, "reason: select_{why}");
         }
-        // the other side: a fresh name in the capture folder passes every check
-        assert!(
-            !select_refused(&d.join("a.png")),
-            "reason: fresh_name_refused"
-        );
+        // the other side: a fresh name in the capture folder reaches the crosshair (a fake)
+        let mut shown = 0;
+        let code = select_code_with(&d.join("a.png"), |_| {
+            shown += 1;
+            Ok(true)
+        });
+        assert!(code == 0 && shown == 1, "reason: fresh_name_refused");
         assert!(!base.join("no").exists(), "reason: folder_made");
         let _ = std::fs::remove_dir_all(&base);
     }
