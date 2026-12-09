@@ -287,6 +287,106 @@ fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
+// ------------------------------------------------------------------ what sshd says it does
+
+/// What `sshd -T -C user=ez2j-<code>,host=x,addr=127.0.0.1` must print for every jump
+/// account (P2a-0 r1 §3, §7a step 3): [`JUMP_DROPIN`]'s settings, each key lower case as
+/// `sshd -T` prints it and its value as written there. A test reads the two against each
+/// other line by line. 〔量〕until sheet 0 shows the host's own `sshd -T`.
+pub fn jump_sshd_expect() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("authorizedkeysfile", "/etc/ssh/authorized_keys/%u"),
+        ("authorizedkeyscommand", "none"),
+        ("authorizedprincipalsfile", "none"),
+        ("authenticationmethods", "publickey"),
+        ("passwordauthentication", "no"),
+        ("kbdinteractiveauthentication", "no"),
+        ("hostbasedauthentication", "no"),
+        ("allowtcpforwarding", "local"),
+        ("allowstreamlocalforwarding", "no"),
+        ("permittunnel", "no"),
+        ("gatewayports", "no"),
+        ("permitlisten", "none"),
+        ("permittty", "no"),
+        ("x11forwarding", "no"),
+        ("allowagentforwarding", "no"),
+        ("permituserrc", "no"),
+        ("maxsessions", "1"),
+        ("forcecommand", "/usr/sbin/nologin"),
+    ]
+}
+
+/// What `sshd -T` without `-C` must print for the host as a whole: no user CA, so no
+/// certificate opens a jump account behind its key file's back (P2a-0 r1 §3).
+pub const GLOBAL_EXPECT: &[(&str, &str)] = &[("trustedusercakeys", "none")];
+
+/// One setting `sshd -T` printed otherwise than expected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SshdDiffer {
+    /// The key, as expected.
+    pub key: &'static str,
+    /// The value it must have.
+    pub want: &'static str,
+    /// What sshd printed: `None` = the key was not there; two or more values = it was there
+    /// more than once, each value as printed, joined by ` | `.
+    pub got: Option<String>,
+}
+
+/// Reads `sshd -T`'s output against `expect`: empty = every key is there exactly once with
+/// exactly its value. A key not there, or there twice (never "the first one counts"), or
+/// with another value differs (P2a-0 r1 §3, afb95 L1). Keys `expect` does not name are not
+/// looked at; a line's key is lower cased, its value compared as printed (trailing blanks
+/// dropped; `lines` already drops the carriage return of a `\r\n` line).
+pub fn judge_sshd_t(text: &str, expect: &[(&'static str, &'static str)]) -> Vec<SshdDiffer> {
+    let mut out = Vec::new();
+    for &(key, want) in expect {
+        let mut seen: Vec<&str> = Vec::new();
+        for line in text.lines() {
+            let line = line.trim_end_matches([' ', '\t']);
+            let (k, v) = line.split_once(' ').unwrap_or((line, ""));
+            if k.eq_ignore_ascii_case(key) {
+                seen.push(v);
+            }
+        }
+        let got = match seen.as_slice() {
+            [one] if *one == want => continue,
+            [] => None,
+            many => Some(many.join(" | ")),
+        };
+        out.push(SshdDiffer { key, want, got });
+    }
+    out
+}
+
+/// Whether `sshd -V` (or, on an sshd too old to know `-V`, the usage it prints instead)
+/// names OpenSSH 9.1 or later: an `expiry-time` ending in `Z` is refused by every 8.x and
+/// 9.0, and that would shut every key of the file out (P2a-0 r2 §B). The text must name
+/// `OpenSSH_<major>.<minor>` exactly once; anything else is "too old".
+pub fn sshd_version_ok(text: &str) -> bool {
+    let mut found = text.match_indices("OpenSSH_");
+    let (Some((at, _)), None) = (found.next(), found.next()) else {
+        return false;
+    };
+    let rest = &text[at + "OpenSSH_".len()..];
+    let digits = |s: &str| -> Option<(u32, usize)> {
+        let n = s.bytes().take_while(u8::is_ascii_digit).count();
+        if n == 0 || n > 3 {
+            return None;
+        }
+        s[..n].parse().ok().map(|v| (v, n))
+    };
+    let Some((major, n)) = digits(rest) else {
+        return false;
+    };
+    let Some(after) = rest[n..].strip_prefix('.') else {
+        return false;
+    };
+    let Some((minor, _)) = digits(after) else {
+        return false;
+    };
+    (major, minor) >= (9, 1)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 pub(crate) mod tests {
@@ -545,5 +645,112 @@ pub(crate) mod tests {
         assert!(lines[2..].iter().all(|l| l.starts_with('\t')));
         assert!(JUMP_DROPIN.ends_with('\n') && !JUMP_DROPIN.contains("PermitOpen"));
         assert_eq!(jump_account("site3"), "ez2j-site3");
+    }
+    /// The expectation is JUMP_DROPIN's own settings, key for key and value for value.
+    #[test]
+    fn the_jump_expectation_is_the_dropin_word_for_word() {
+        let set: Vec<(String, &str)> = JUMP_DROPIN
+            .lines()
+            .filter_map(|l| l.strip_prefix('\t'))
+            .map(|l| {
+                let (k, v) = l.split_once(' ').unwrap();
+                (k.to_ascii_lowercase(), v)
+            })
+            .collect();
+        let want: Vec<(String, &str)> = jump_sshd_expect()
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), *v))
+            .collect();
+        assert_eq!(set, want);
+        assert_eq!(GLOBAL_EXPECT, &[("trustedusercakeys", "none")]);
+    }
+
+    fn sshd_t_all_right() -> String {
+        let mut t = String::from("port 22\nusepam yes\n");
+        for (k, v) in jump_sshd_expect() {
+            t.push_str(&format!("{k} {v}\n"));
+        }
+        t
+    }
+
+    /// Every key once with its value ⇒ nothing differs; a missing key, one there twice (the
+    /// first one right) and a wrong value each differ, with what was printed.
+    #[test]
+    fn sshd_t_differs_on_a_missing_doubled_or_wrong_setting() {
+        let ok = sshd_t_all_right();
+        assert_eq!(judge_sshd_t(&ok, jump_sshd_expect()), vec![]);
+        assert_eq!(
+            judge_sshd_t(&ok.replace('\n', "\r\n"), jump_sshd_expect()),
+            vec![]
+        );
+        let gone = ok.replace("forcecommand /usr/sbin/nologin\n", "");
+        assert_eq!(
+            judge_sshd_t(&gone, jump_sshd_expect()),
+            vec![SshdDiffer {
+                key: "forcecommand",
+                want: "/usr/sbin/nologin",
+                got: None
+            }]
+        );
+        let twice = format!("{ok}permittty yes\n");
+        assert_eq!(
+            judge_sshd_t(&twice, jump_sshd_expect()),
+            vec![SshdDiffer {
+                key: "permittty",
+                want: "no",
+                got: Some("no | yes".to_string())
+            }]
+        );
+        let wrong = ok.replace("allowtcpforwarding local", "allowtcpforwarding yes");
+        assert_eq!(
+            judge_sshd_t(&wrong, jump_sshd_expect()),
+            vec![SshdDiffer {
+                key: "allowtcpforwarding",
+                want: "local",
+                got: Some("yes".to_string())
+            }]
+        );
+        // trailing blanks are not part of the value
+        let blanks = ok.replace("maxsessions 1\n", "maxsessions 1 \t\n");
+        assert_eq!(judge_sshd_t(&blanks, jump_sshd_expect()), vec![]);
+        // a key printed in upper case is the same key; a value is compared as printed
+        let upper = ok.replace("maxsessions 1", "MaxSessions 1");
+        assert_eq!(judge_sshd_t(&upper, jump_sshd_expect()), vec![]);
+        // the host as a whole: a user CA differs
+        assert_eq!(
+            judge_sshd_t("trustedusercakeys none\n", GLOBAL_EXPECT),
+            vec![]
+        );
+        assert_eq!(
+            judge_sshd_t("trustedusercakeys /etc/ssh/ca.pub\n", GLOBAL_EXPECT)[0].got,
+            Some("/etc/ssh/ca.pub".to_string())
+        );
+        assert_eq!(judge_sshd_t("", GLOBAL_EXPECT)[0].got, None);
+    }
+
+    /// 9.1 and later pass; 8.9, 9.0, an unread text and two versions in one text do not.
+    #[test]
+    fn only_openssh_9_1_or_later_takes_an_expiry_ending_in_z() {
+        for ok in [
+            "OpenSSH_9.1p1, OpenSSL 3.0.2 15 Mar 2022",
+            "OpenSSH_9.6p1 Ubuntu-3ubuntu13.5, OpenSSL 3.0.13 30 Jan 2024",
+            "OpenSSH_10.0p2 Debian-5, OpenSSL 3.5.1 1 Jul 2025",
+            "OpenSSH_9.10",
+        ] {
+            assert!(sshd_version_ok(ok), "{ok}");
+        }
+        for bad in [
+            "OpenSSH_8.9p1 Ubuntu-3ubuntu0.10, OpenSSL 3.0.2 15 Mar 2022",
+            "OpenSSH_9.0p1, LibreSSL 3.3.6",
+            "unknown option -- V\nOpenSSH_8.2p1 Ubuntu-4ubuntu0.11, OpenSSL 1.1.1f\nusage: sshd [-46DdeiqTt]",
+            "",
+            "sshd: command not found",
+            "OpenSSH_9",
+            "OpenSSH_.1",
+            "OpenSSH_9.6p1 OpenSSH_8.9p1",
+            "OpenSSH_9999.1",
+        ] {
+            assert!(!sshd_version_ok(bad), "{bad}");
+        }
     }
 }
