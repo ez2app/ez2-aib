@@ -37,7 +37,7 @@ and nothing is run.
 
 `aib-capture` is the small program that takes screenshots (📸 / 🎥) for aibd. It is built for this exact aibd and
 must sit next to it, in the same folder; it is the only one you allow under System Settings → Privacy & Security →
-Screen Recording, and you tick it yourself (AIB never does). After each update macOS sees a new aib-capture, so you
+Screen & System Audio Recording (Screen Recording on some Macs), and you tick it yourself (AIB never does). After each update macOS sees a new aib-capture, so you
 tick it again. Without it aibd works, but screenshots are unavailable. To type plain `aibd`, add `~/.local/bin` to your PATH; the full path `~/.local/bin/aibd` works too.
 
 Downloaded with a browser instead of `curl`? macOS marks the file; after the checksum says OK, remove the mark
