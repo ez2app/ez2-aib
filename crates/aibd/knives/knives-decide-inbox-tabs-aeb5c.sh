@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# TB1–TB16 (aeb5c 12-09, r9-1; 5b560 MOCK-decide-tab + MOCK-cmdbar, Andy 截圖 md_3e2679d2963006a2): the seat window's button row has
+# TB1–TB17 (aeb5c 12-09, r9-1; 5b560 MOCK-decide-tab + MOCK-cmdbar, Andy 截圖 md_3e2679d2963006a2): the seat window's button row has
 # 「等你決定 (n)」 and 「待審訊息 (n)」 (was 「讀信」); a tab opens its list floating above (or below when there is no room), closed by
 # clicking it again, clicking outside or Esc; 0 is grey, a change flashes once (not while the page is still loading); when the stack
 # of cards above the input does not fit it folds into the tab instead of being squeezed over the toolbar.
@@ -43,3 +43,5 @@ k apps/web/dist/ws.js " && !!x.closest('.tabpop') === ansF.pop);" ');'
 # TB16 the stack stays folded after cards go away (9ad07 #986 N2; red on needs_fold_kept_after_cards_drop)
 k apps/web/dist/ws.js '    if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false;' ''
 echo "knives-decide-inbox-tabs: 全咬"
+# TB17 on a narrow window the right-aligned list runs off the left edge (aeb5c r9-2 420px; red on tab_pop_off_side)
+k apps/web/dist/ws.js 'dx = q.left < 8 ? 8 - q.left : q.right > w - 8 ?' 'dx = false ? 8 - q.left : q.right > w - 8 ?'

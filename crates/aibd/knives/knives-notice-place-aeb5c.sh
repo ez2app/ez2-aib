@@ -39,7 +39,7 @@ k apps/web/dist/ws.js "'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs butto
 # N15 輸入框被那一疊擠出畫面時不收卡(5b560 #967 ①)(紅在 needs_fit_hide_from_end)
 k apps/web/dist/ws.js 'for (let i = cards.length - 1; i > 0 && over > 0; i--)' 'for (let i = cards.length - 1; i > 0 && over > 1e9; i--)'
 # N16 那一疊會捲卻沒登記,重畫後捲回頂(紅在 sc_css_not_listed)
-k apps/web/dist/ws.js "'.fpcbox', '.nlist', '.tpb', '.bigpeek'," "'.fpcbox', '.tpb', '.bigpeek',"
+k apps/web/dist/ws.js "'.fpcbox', '.nlist', '.tpb', '.cmdh', '.bigpeek'," "'.fpcbox', '.tpb', '.cmdh', '.bigpeek',"
 # N17 上方那一疊裡到上限的卡,上限改了 / 關掉也不回倒數(18992 #959 L1 疊上來)(紅在 need_held_not_back)
 k apps/web/dist/ws.js 'if (!here || ntHeldOff(m)) ntBack(m); else ' 'if (!here) ntBack(m); else '
 # N18 回右下時計時器沒重開(只剩上方的卡時計時器是停的)(紅在 nt_back_no_timer)
