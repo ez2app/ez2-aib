@@ -120,6 +120,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::REMOVE,
     crate::account_relay::ORDER,
     crate::account_relay::LOGOUT,
+    crate::account_relay::USE,
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
     crate::account_relay::SEAT_ORDER,
@@ -1134,6 +1135,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::account_relay::browser_act(st, body).await;
+        }
+        // the account a family's next seats open with (afb95 OPINION-acct-use-and-logout A): the
+        // built-in page in this pairing only, then the owner's fingerprint, counted
+        Some(crate::account_relay::USE) => {
+            let use_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if use_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the account next seats open with is chosen from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::use_act(st, body, by).await;
         }
         // one account logged out by its provider's own logout (afb95 OPINION-acct-use-and-logout
         // B): the built-in page in this pairing only, then the owner's fingerprint
@@ -2850,6 +2865,20 @@ mod tests {
         assert!(
             gate < arm.find("logout_act(st, body, by)").expect("act"),
             "reason: logged_out_before_the_gate"
+        );
+        let at = src
+            .find("        Some(crate::account_relay::USE) => {")
+            .expect("reason: use_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(concat!(
+                "held_as_user_page(&page).await || page.carried;\n            if use_not_from",
+                "_this_page {\n                return refuse("
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_chooses_the_account");
+        assert!(
+            gate < arm.find("use_act(st, body, by)").expect("act"),
+            "reason: chosen_before_the_gate"
         );
     }
 

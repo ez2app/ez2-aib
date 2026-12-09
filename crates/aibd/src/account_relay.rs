@@ -41,6 +41,10 @@ pub const OP_ORDER: &str = "acct.order";
 /// One account logged out by its provider's own logout (afb95 OPINION-acct-use-and-logout B).
 pub const LOGOUT: &str = "acct_logout";
 pub const OP_LOGOUT: &str = "acct.logout";
+/// The account the next seats of a family open with (afb95 OPINION-acct-use-and-logout A): the
+/// same level as the order, its fingerprint counted.
+pub const USE: &str = "acct_use";
+pub const OP_USE: &str = "acct.use";
 /// One family's own logout (afb95 B, 5b560 12-09): its fixed args and the login file it ends.
 pub struct Logout {
     pub family: &'static str,
@@ -2646,6 +2650,78 @@ pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
     Json(json!({"done": true})).into_response()
 }
 
+// ---- the account next seats open with (afb95 OPINION-acct-use-and-logout-afb95-1209 A) ----
+
+/// `order` with `id` first and the rest as they were.
+pub fn moved_first(order: &[String], id: &str) -> Vec<String> {
+    std::iter::once(id.to_owned())
+        .chain(order.iter().filter(|x| *x != id).cloned())
+        .collect()
+}
+
+/// `acct_use {provider, id, ticket?}`: the family's next seats open with account `id`, put first
+/// in its order; one at its limit is still passed over as every relay does (afb95 A). Only an id
+/// of that family in the book; the ticket is for that family and that id.
+pub async fn use_act(st: AppState, body: Value, by: String) -> Response {
+    let Some((provider, id, ticket)) = asked_remove(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_use");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    if family(&provider).is_none() {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    let book = read_book(&home);
+    let order = book.ordered(&provider);
+    if !order.contains(&id) {
+        return refuse(StatusCode::NOT_FOUND, "no_account");
+    }
+    if order.first() == Some(&id) {
+        return crate::repos::nothing_to_do("in_use_already");
+    }
+    let label = book.label(&id);
+    // the ticket binds the family and the id (afb95 A)
+    let bound = json!({"provider": provider, "id": id});
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_USE,
+        resource: format!("之後的席改用 {provider} 的「{label}」"),
+        params: serde_json::to_vec(&bound).unwrap_or_default(),
+        by,
+    };
+    let Some(ticket) = ticket else {
+        let shown = json!([{"k": "家", "v": provider}, {"k": "改用", "v": label},
+            {"k": "", "v": "已經開著的席不換;這一組到上限時照接力順序換下一組"}]);
+        return asked_with_ticket(&ask, shown).0;
+    };
+    if !crate::owner_ok::approved_for(&ticket, &ask) {
+        return crate::repos::not_approved();
+    }
+    let done = with_book(&home, |b| {
+        let now = b.ordered(&provider);
+        if !now.contains(&id) {
+            return false;
+        }
+        b.order.insert(provider.clone(), moved_first(&now, &id));
+        true
+    });
+    match done {
+        Ok(true) => {}
+        Ok(false) => return refuse(StatusCode::CONFLICT, "order_changed"),
+        Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.used",
+        json!({"provider": provider}),
+    )
+    .await;
+    Json(json!({"done": true})).into_response()
+}
+
 /// `acct_order`'s body.
 pub fn asked_order(body: &Value) -> Option<(String, Vec<String>, Option<String>)> {
     let o = body.as_object()?;
@@ -4332,6 +4408,31 @@ mod tests {
         assert!(
             crate::owner_ok::WIRED.contains(&OP_LOGOUT),
             "reason: logout_not_wired"
+        );
+    }
+
+    /// AU1 (afb95 A): the account chosen goes first, the rest keep their order.
+    #[test]
+    fn the_account_used_goes_first_and_the_rest_keep_their_order() {
+        let o: Vec<String> = ["codex:first", "codex:a1", "codex:b2"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        assert_eq!(
+            moved_first(&o, "codex:b2"),
+            ["codex:b2", "codex:first", "codex:a1"],
+            "reason: order_not_kept"
+        );
+        assert_eq!(moved_first(&o, "codex:first"), o, "reason: first_moved");
+        assert!(!crate::assistant::REQUEST_ACTS.contains(&USE));
+        assert!(crate::seat_input::PAGE_ACTS.contains(&USE));
+        assert!(
+            !crate::owner_ok::UNCOUNTED.contains(&OP_USE),
+            "reason: use_uncounted"
+        );
+        assert!(
+            crate::owner_ok::WIRED.contains(&OP_USE),
+            "reason: use_not_wired"
         );
     }
 }
