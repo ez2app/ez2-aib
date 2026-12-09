@@ -8490,6 +8490,8 @@ const shortcutChecks = (async () => {
     // 注音選字中的 Enter 不搶;Shift+Enter、Cmd+Enter 不搶;Esc 關
     m.type('/r'); ok(m.F.slKey(kev('Enter', { isComposing: true })) === false && m.F.slKey(kev('ArrowDown', { isComposing: true })) === false && m.F.slKey(kev('Enter', { shiftKey: true })) === false && m.F.slKey(kev('Enter', { metaKey: true })) === false, 'reason: slash_enter_taken_while_composing');
     ok(m.F.slKey(kev('Escape')) === true && m.F.SL.open === false && /hidden/.test(m.pop.outerHTML), 'reason: slash_escape');
+    // 清單開著時換到別席(不經點別處):Enter / ↑ 不被舊清單吃
+    m.type('/r'); m.c.S.mode = 's2'; ok(m.F.slKey(kev('Enter')) === false && m.F.slKey(kev('ArrowUp')) === false && m.F.SL.open === false, 'reason: slash_kept_after_seat_change'); m.c.S.mode = 's1';
     // 沒有可選的項目時 Enter 照常(送出不被吃)
     m.type('/zzz'); ok(m.F.slKey(kev('Enter')) === false, 'reason: slash_enter_without_items');
     // 名字 / 說明當純文字

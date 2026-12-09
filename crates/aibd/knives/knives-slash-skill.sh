@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SL1–SL15 (12-09, r10): typing / at the start of the text (after only @ seats in the shared conversation) in a seat window or the shared conversation
+# SL1–SL16 (12-09, r10): typing / at the start of the text (after only @ seats in the shared conversation) in a seat window or the shared conversation
 # shows the skill list from skill_list: filtered by name and description as you type, ↑↓ / Enter / Tab / Esc, the pick put in
 # as 「/<name> 」 and never sent. A seat window lists what that seat's AI can use; the shared conversation follows the @ seats.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -41,3 +41,5 @@ k apps/web/dist/ws.js "typeof seatById === 'function' && seatById(S.mode) ? 'sea
 k apps/web/dist/ws.js "    if (e.key === 'Escape') { SL.open = false; slPaint(); return true; }" "    if (false) { SL.open = false; slPaint(); return true; }"
 # SL15 after 「@乙 」 the pick stays behind the @, where the AI does not run it (red on slash_shared_moves_to_front)
 k apps/web/dist/ws.js "    const head = '/' + name + ' ' + m[1];" "    const head = m[1] + '/' + name + ' ';"
+# SL16 after switching to another seat with the list open, Enter / ↑ there are eaten by the old list (red on slash_kept_after_seat_change)
+k apps/web/dist/ws.js "    if (SL.open && SL.mode !== S.mode) SL.open = false;" "    if (false) SL.open = false;"
