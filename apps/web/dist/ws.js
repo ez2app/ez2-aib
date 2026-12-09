@@ -12651,7 +12651,7 @@
       const ttl = pct == null ? 'CTX 尚無用量資料' : `CTX ${pct}%${u.used != null && u.window ? ' · ' + u.used + ' / ' + u.window : ''}`;
       return `<progress class="seatctx ${lv}" max="100" value="${w}" title="${esc(ttl)}"></progress>`;
     };
-    const pp = archBar + mbBar + tickBar() + `<div class="pp">${P.length ? P.map((s) => `<span class="ppw">${srMark(s)}<span class="ppi">${logo(s, 'big', S.mode === s.seat_id ? 'pick' : '')}<span class="ppx"><em class="ppn" title="${esc(seatShort(s))}">${seatTail(s)}</em>${srTag(s)}${(() => { const q = queuedOf(s); return q ? `<small class="tt qd" title="${esc(qText(q))}">排隊中${q.pos ? ' · 第 ' + q.pos + ' 位' : ''}</small>` : ''; })()}${treeTag(s)}${tickTag(s)}<button type="button" class="ppo" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗(看它在做什麼、停止)">開</button>${treeBtn(s)}</span></span>${ctxBar(s)}${srCode(s)}</span>`).join('') : '<span class="none">沒有在跑的 2.0 席</span>'}${stoppedSeats().map((s) => `<span class="ppw">${srMark(s)}<span class="ppi off" title="@${esc(seatName(s))} 停了">${logo(s, 'big', 'off')}<span class="ppx"><em class="ppn" title="${esc(seatShort(s))}">${seatTail(s)}</em>${srTag(s)}<button type="button" class="ppo g" data-restart="${esc(s.seat_id)}" title="${esc(srW('againT', seatName(s)))}" ${srStuck(s) ? 'disabled' : ''}>${esc(srW('again'))}</button>${treeBtn(s)}<button type="button" class="ppo" data-archask="${esc(s.seat_id)}" title="收掉 @${esc(seatName(s))}(不再列在這裡;它自己一棵樹裡沒合的提交會留著並出卡提醒)">收掉</button></span></span>${ctxBar(s)}${srCode(s)}</span>`).join('')}<button type="button" class="addb" data-add="1" title="新增 AI 夥伴">+ AI 夥伴${netDot()}</button></div>`;
+    const pp = archBar + mbBar + tickBar() + `<div class="pp">${P.length ? P.map((s) => `<span class="ppw">${srMark(s)}<span class="ppi${S.ppHov === s.seat_id ? ' hov' : ''}" data-pph="${esc(s.seat_id)}">${logo(s, 'big', S.mode === s.seat_id ? 'pick' : '')}<span class="ppx"><em class="ppn">${seatTail(s)}</em>${srTag(s)}${(() => { const q = queuedOf(s); return q ? `<small class="tt qd" title="${esc(qText(q))}">排隊中${q.pos ? ' · 第 ' + q.pos + ' 位' : ''}</small>` : ''; })()}${treeTag(s)}${tickTag(s)}<button type="button" class="ppo" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗(看它在做什麼、停止)">開</button>${treeBtn(s)}</span></span>${ctxBar(s)}${srCode(s)}</span>`).join('') : '<span class="none">沒有在跑的 2.0 席</span>'}${stoppedSeats().map((s) => `<span class="ppw">${srMark(s)}<span class="ppi off${S.ppHov === s.seat_id ? ' hov' : ''}" data-pph="${esc(s.seat_id)}">${logo(s, 'big', 'off')}<span class="ppx"><em class="ppn">${seatTail(s)}</em>${srTag(s)}<button type="button" class="ppo g" data-restart="${esc(s.seat_id)}" title="${esc(srW('againT', seatName(s)))}" ${srStuck(s) ? 'disabled' : ''}>${esc(srW('again'))}</button>${treeBtn(s)}<button type="button" class="ppo" data-archask="${esc(s.seat_id)}" title="收掉 @${esc(seatName(s))}(不再列在這裡;它自己一棵樹裡沒合的提交會留著並出卡提醒)">收掉</button></span></span>${ctxBar(s)}${srCode(s)}</span>`).join('')}<button type="button" class="addb" data-add="1" title="新增 AI 夥伴">+ AI 夥伴${netDot()}</button></div>`;
     const nt = S.nt ? `<button type="button" class="md ${S.mode === 'node' ? 'on' : ''}" data-mode="node">💬 ${esc(String(S.nt.title || S.nt.node || '項目').slice(0, 24))}</button>` : '';
     const tabs = `<div class="mode"><button type="button" class="md ${S.mode === 'shared' ? 'on' : ''}" data-mode="shared">共同對話</button>${nt}${seat ? `<button type="button" class="md on">${logo(seat, 'sm')} @${esc(seatName(seat))}</button>` : ''}</div>`;
     const ctrPanel = `${S.add ? guideDim(addHtml()) : ''}<div class="box ctr">${S.q.trim() ? searchWin() : `<div class="ctrhd">${tabs}${catBar()}</div>${pp}${stopLines()}${seat ? seatWin(seat) : S.mode === 'node' ? nodeWin() : S.mode === 'cat' ? catWin() : seatNowBox(P) + sharedWin()}`}</div>`;
@@ -14130,6 +14130,20 @@
   calmWake();
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
+  // Andy 12-09 r7「席位圈滑上去一直彈」(5b560):原本純 CSS :hover ⇒ 展開的膠囊把右邊的圈往右推(整列重排),頁面每秒重畫又把滑鼠底下的圈換成新的,
+  // 動畫從圓圈重播(無頭 Chrome 量到停 3 秒展開 3 次、收 2 次)。改成:移入 120ms 才展開、移出 250ms 才收;哪一席展開記在 S.ppHov,重畫時直接帶 .hov(不重播);
+  // 膠囊浮在上面(.ppw 固定寬、z-index),不推擠別的圈;膠囊上不放原生 title(兩層疊在一起、底下的席號被截)
+  const PP_IN = 120, PP_OUT = 250;
+  let ppT = 0;
+  function ppSet(id) { S.ppHov = id; for (const e of document.querySelectorAll('.pp .ppi[data-pph]')) e.classList.toggle('hov', e.dataset.pph === id); }
+  function ppHover(t) {
+    const p = t && t.closest ? t.closest('.pp .ppi[data-pph]') : null, id = p ? String(p.dataset.pph) : '';
+    clearTimeout(ppT); ppT = 0;
+    if (id === (S.ppHov || '')) return; // 還在同一顆膠囊裡(或本來就沒展開):不動、也不重播
+    ppT = setTimeout(() => { ppT = 0; ppSet(id); }, id ? PP_IN : PP_OUT);
+  }
+  document.addEventListener('pointerover', (e) => ppHover(e.target));
+  document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ppHover(null); }); // 滑出視窗
   document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKey === 'function' && updKey(e)) e.preventDefault(); });
 })();
