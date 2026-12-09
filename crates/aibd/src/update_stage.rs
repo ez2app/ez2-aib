@@ -457,8 +457,10 @@ mod tests {
     /// The aib-capture of the fake release.
     const CAP: &[u8] = b"aib-capture built for that aibd";
 
+    /// Written out, not [`capture_name`]: the release file name is pinned, and a broken
+    /// `capture_name` fails the asserts below with their reasons.
     fn cap_name() -> String {
-        capture_name(V, "macos", "aarch64").unwrap()
+        format!("aib-capture-{V}-aarch64-apple-darwin")
     }
 
     fn list_of(name: &str, size: u64, sums: u64) -> Value {
@@ -581,6 +583,21 @@ mod tests {
         );
         assert_eq!(asset_name("0.2.0-preview.11", "linux", "x86_64"), None);
         assert_eq!(asset_name("../x", "macos", "aarch64"), None);
+        assert_eq!(
+            capture_name("2.0.0", "macos", "aarch64").as_deref(),
+            Some("aib-capture-2.0.0-aarch64-apple-darwin"),
+            "reason: capture_name"
+        );
+        assert_eq!(
+            capture_name("2.0.0", "windows", "x86_64"),
+            None,
+            "reason: capture_name"
+        );
+        assert_eq!(
+            capture_name("2.0.0", "linux", "x86_64"),
+            None,
+            "reason: capture_name"
+        );
         assert_eq!(
             download_url("aibd-v0.2.0-preview.11", SUMS),
             "https://github.com/ez2app/ez2-aib/releases/download/aibd-v0.2.0-preview.11/SHA256SUMS"
