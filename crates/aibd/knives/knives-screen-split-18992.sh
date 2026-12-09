@@ -52,7 +52,7 @@ sc '        Fresh::Unknown => Err("capture_unavailable"),' \
    a_ticked_aibd_refuses_before_aib_capture_is_started
 # SI3 aibd runs aib-capture's own code itself (reason: capture_in_aibd)
 sc '        Fresh::No => Err("screen_permission_needed"),' \
-   '        Fresh::No => Err(["screen_permission_needed"][usize::from(aib_sys::capture::capture_main(&[]) == 0)]),' \
+   '        Fresh::No => Err(["screen_permission_needed"][usize::from(aib_sys::capture::capture_main(&[], None) == 0)]),' \
    aibd_never_runs_the_crosshair_or_asks_the_system_itself
 # SI4 aibd ticked lets the picture through (reason: aibd_ticked_let_through)
 sc '        Fresh::Yes => return Err("aibd_has_screen_permission"),' \

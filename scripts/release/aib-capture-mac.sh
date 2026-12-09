@@ -34,7 +34,7 @@ CD=$(cdhash_of "$AIBD")
 
 # 2
 AIB_CAPTURE_PARENT_CDHASH="$CD" cargo build --release --locked -p aib-capture
-BUILT=target/release/aib-capture
+BUILT="${CARGO_TARGET_DIR:-target}/release/aib-capture"
 [ -f "$BUILT" ] || { echo "no $BUILT" >&2; exit 6; }
 /bin/cp "$BUILT" "$OUT"
 
