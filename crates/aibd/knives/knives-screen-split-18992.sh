@@ -55,12 +55,12 @@ sc '        Fresh::No => Err("screen_permission_needed"),' \
    '        Fresh::No => Err(["screen_permission_needed"][usize::from(aib_sys::capture::capture_main(&[]) == 0)]),' \
    aibd_never_runs_the_crosshair_or_asks_the_system_itself
 # SI4 aibd ticked lets the picture through (reason: aibd_ticked_let_through)
-sc '    if allowed_now(aibd, aibd_own) {' \
-   '    if allowed_now(aibd, aibd_own) && false {' \
+sc '        Fresh::Yes => return Err("aibd_has_screen_permission"),' \
+   '        Fresh::Yes => {}' \
    a_ticked_aibd_refuses_before_aib_capture_is_started
-# SI4b aibd's own read from start ignored when the fresh one cannot answer (reason: aibd_own_read_ignored)
-sc '    if allowed_now(aibd, aibd_own) {' \
-   '    if allowed_now(aibd, || false) && aibd_own() | true {' \
+# SI4b aibd unread lets the picture through (afb95 M1; reason: aibd_unread_let_through)
+sc '        Fresh::Unknown => return Err("capture_unavailable"), // aibd itself unread' \
+   '        Fresh::Unknown => {} // aibd itself unread' \
    a_ticked_aibd_refuses_before_aib_capture_is_started
 # SI4c the FINDING at start is never said (reason: not_said)
 sc '    let ticked = listed_here() && own();' \
@@ -100,4 +100,10 @@ sl '    if words.iter().any(|w| bare(w).starts_with("--entitlements")) {' \
 # SI5c `-o runtime` after a `;` is read into the next command (the second signing on the line is lost)
 sl '    matches!(w, ";" | "|" | "&&" | "||" | "&") || w.ends_with('"'"';'"'"')' \
    '    matches!(w, ";" | "|" | "&&" | "||" | "&")'
+# SI5d codesign through a variable the file sets is not seen (afb95 REVIEW 2d691dcd3b L1)
+sl '    vars.iter().any(|n| n == v)' \
+   '    vars.iter().any(|n| n == v) && false'
+# SI5e a run of short options with s (-fs) is not signing (L2)
+sl "            && run.contains('s')" \
+   "            && run == \"s\""
 echo "knives-screen-split-18992: SI1–SI6 all bit"

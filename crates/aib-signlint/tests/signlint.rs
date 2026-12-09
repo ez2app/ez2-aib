@@ -479,11 +479,17 @@ codesign -dvvv "$F" 2>&1 | grep -E '^(Identifier|CDHash)='
 /usr/bin/codesign -s - -f \
   --options runtime "$I"
 codesign --sign=- "$J"
+CS=/usr/bin/codesign
+"$CS" -s - -f "$K"
+${CS} -fs - "$L"
+"$CS" -dvvv "$K" 2>&1
+codesign -fs - -o runtime "$M"
 "#,
     );
+    // afb95 REVIEW 2d691dcd3b L1 (a variable set to codesign) and L2 (-fs; -dvvv is not signing)
     assert_eq!(
         of(&t, "C1"),
-        vec![4, 6, 7, 12],
+        vec![4, 6, 7, 12, 14, 15],
         "reason: c1_lines {:?}",
         lint(&t, "SIGN-test.sh")
     );

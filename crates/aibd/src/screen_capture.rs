@@ -219,16 +219,6 @@ pub fn wait_preflight(
     }
 }
 
-/// Allowed now: the fresh aibd's answer; aibd's own read (`own`, as it was when aibd started)
-/// only when the fresh one could not answer.
-pub fn allowed_now(fresh: Fresh, own: impl FnOnce() -> bool) -> bool {
-    match fresh {
-        Fresh::Yes => true,
-        Fresh::No => false,
-        Fresh::Unknown => own(),
-    }
-}
-
 /// aibd's own permission read by a fresh aibd (this program, [`aib_sys::capture::PREFLIGHT_ARG`],
 /// started the plain way so it answers for aibd).
 pub fn fresh_here() -> Fresh {
@@ -264,16 +254,14 @@ pub fn capture_fresh() -> Fresh {
     )
 }
 
-/// Whether a 📸 may start (afb95 H): aibd itself must not be ticked (`aibd`, its fresh read;
-/// `aibd_own`, its read from start when the fresh one cannot answer), then `aib-capture` must be
-/// (`capture`, asked only when aibd is not).
-pub fn may_shoot(
-    aibd: Fresh,
-    aibd_own: impl FnOnce() -> bool,
-    capture: impl FnOnce() -> Fresh,
-) -> Result<(), &'static str> {
-    if allowed_now(aibd, aibd_own) {
-        return Err("aibd_has_screen_permission");
+/// Whether a 📸 may start (afb95 H): aibd itself must be read as not ticked (`aibd`, its fresh
+/// read; unread ⇒ refused, never aibd's own read from start: afb95 REVIEW 59d307cbc1 M1), then
+/// `aib-capture` must be (`capture`, asked only when aibd is not).
+pub fn may_shoot(aibd: Fresh, capture: impl FnOnce() -> Fresh) -> Result<(), &'static str> {
+    match aibd {
+        Fresh::No => {}
+        Fresh::Yes => return Err("aibd_has_screen_permission"),
+        Fresh::Unknown => return Err("capture_unavailable"), // aibd itself unread
     }
     match capture() {
         Fresh::Yes => Ok(()),
@@ -282,7 +270,7 @@ pub fn may_shoot(
     }
 }
 
-/// At start (macOS): aibd's own read; ticked ⇒ one FINDING line (afb95 H: every seat under aibd
+/// At start (macOS): aibd's own read (only said, never decides a 📸); ticked ⇒ one FINDING line (afb95 H: every seat under aibd
 /// would borrow it; 📸 is refused until the person removes aibd's line).
 pub fn warn_if_ticked(own: impl FnOnce() -> bool) -> bool {
     let ticked = listed_here() && own();
@@ -499,7 +487,7 @@ pub async fn act(st: AppState, body: Value) -> Response {
         let allowed = if !here || denied_by_test(|k| std::env::var(k).ok()) {
             Err("screen_permission_needed")
         } else {
-            may_shoot(fresh_here(), aib_sys::capture::allowed, capture_fresh)
+            may_shoot(fresh_here(), capture_fresh)
         };
         press(&GATE, here, allowed, &media, || shoot(&tmp))
     })
@@ -829,26 +817,6 @@ mod tests {
         assert!(!alive, "reason: stuck_opener_left_running");
     }
 
-    /// 5b560 12-09 (the owner's r7 test: ticked AIB, 📸 still 403): the fresh aibd decides;
-    /// aibd's own read only when the fresh one cannot answer.
-    #[test]
-    fn a_fresh_read_decides_and_its_own_read_only_when_it_cannot() {
-        let own_unused = || -> bool { panic!("reason: own_read_used_over_the_fresh_one") };
-        assert!(
-            allowed_now(Fresh::Yes, own_unused),
-            "reason: fresh_yes_refused"
-        );
-        assert!(
-            !allowed_now(Fresh::No, || true),
-            "reason: fresh_no_let_through"
-        );
-        assert!(allowed_now(Fresh::Unknown, || true), "reason: own_yes_lost");
-        assert!(
-            !allowed_now(Fresh::Unknown, || false),
-            "reason: own_no_let_through"
-        );
-    }
-
     /// The fresh aibd's exit code: 0 allowed, 3 not, anything else (or killed at its limit,
     /// or not started) unknown; it is started with the one hidden argument and nothing else.
     #[cfg(unix)]
@@ -930,7 +898,7 @@ mod tests {
         };
         let shot = body("pub async fn act(");
         assert!(
-            shot.contains("may_shoot(fresh_here(), aib_sys::capture::allowed, capture_fresh)"),
+            shot.contains("may_shoot(fresh_here(), capture_fresh)"),
             "reason: shot_reads_its_own_permission"
         );
         let open = body("pub async fn permission_open_act(");
@@ -984,23 +952,28 @@ mod tests {
             f
         };
         assert_eq!(
-            may_shoot(Fresh::Yes, || false, || count(Fresh::Yes)),
+            may_shoot(Fresh::Yes, || count(Fresh::Yes)),
             Err("aibd_has_screen_permission"),
             "reason: aibd_ticked_let_through"
         );
+        // afb95 REVIEW 59d307cbc1 M1: aibd unread is refused, never its read from start
         assert_eq!(
-            may_shoot(Fresh::Unknown, || true, || count(Fresh::Yes)),
-            Err("aibd_has_screen_permission"),
-            "reason: aibd_own_read_ignored"
+            may_shoot(Fresh::Unknown, || count(Fresh::Yes)),
+            Err("capture_unavailable"),
+            "reason: aibd_unread_let_through"
         );
         assert_eq!(started, 0, "reason: capture_started_while_aibd_ticked");
-        assert_eq!(may_shoot(Fresh::No, || true, capture(Fresh::Yes)), Ok(()));
         assert_eq!(
-            may_shoot(Fresh::No, || true, capture(Fresh::No)),
+            may_shoot(Fresh::No, capture(Fresh::Yes)),
+            Ok(()),
+            "reason: aibd_not_ticked_refused"
+        );
+        assert_eq!(
+            may_shoot(Fresh::No, capture(Fresh::No)),
             Err("screen_permission_needed")
         );
         assert_eq!(
-            may_shoot(Fresh::Unknown, || false, capture(Fresh::Unknown)),
+            may_shoot(Fresh::No, capture(Fresh::Unknown)),
             Err("capture_unavailable"),
             "reason: unknown_capture_let_through"
         );

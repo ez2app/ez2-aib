@@ -42,18 +42,15 @@ pg "    CT.note = ''; CT.shooting = true; render();" "    CT.note = ''; CT.shoot
 pg "      CT.perm = (code === 'screen_permission_needed' || code === 'aibd_has_screen_permission') && ctHas('screen_permission_open');" "      CT.perm = (code === 'screen_permission_needed' || code === 'aibd_has_screen_permission') && false && ctHas('screen_permission_open');"
 # PO9 an opener that ended badly is told as opened (reason: failed_said_opened; 18992 REVIEW r7 N2)
 sc '            Ok(Some(st)) if st.success() => return Ok(false),' '            Ok(Some(st)) if st.success() || true => return Ok(false),' a_stuck_opener_is_killed_at_its_limit_and_the_press_ends
-# PO10–PO17 (5b560 12-09, the owner's r7 test: ticked AIB, 📸 still 403; aibd's own read keeps its start-time answer):
-# the permission is read in a fresh aibd each press; aibd's own read only when that cannot answer
-# PO10 a fresh "not allowed" let through (reason: fresh_no_let_through)
-sc '        Fresh::No => false,' '        Fresh::No => true,' a_fresh_read_decides_and_its_own_read_only_when_it_cannot
-# PO11 aibd's own (old) read used over the fresh "allowed" (reason: own_read_used_over_the_fresh_one)
-sc '        Fresh::Yes => true,' '        Fresh::Yes => own(),' a_fresh_read_decides_and_its_own_read_only_when_it_cannot
+# PO10–PO17 (5b560 12-09, the owner's r7 test: ticked AIB, 📸 still 403; a process keeps its start-time answer):
+# the permission is read in a fresh process each press. PO10 / PO11 (aibd's own read from start as a fallback)
+# left with that fallback (afb95 REVIEW 59d307cbc1 M1); knives-screen-split-18992 SI4 / SI4b cover may_shoot.
 # PO12 any other exit code taken as "not allowed" (reason: other_code_taken_as_an_answer)
 sc '                } else if code == Some(i32::from(aib_sys::capture::PREFLIGHT_NO)) {' '                } else if code != Some(i32::from(aib_sys::capture::PREFLIGHT_YES)) {' the_fresh_reads_exit_code_is_read_and_a_stuck_one_is_killed
 # PO13 a read that never ends taken as "allowed" at its limit (reason: stuck_read_taken_as_an_answer)
 sc '            return Fresh::Unknown;' '            return Fresh::Yes;' the_fresh_reads_exit_code_is_read_and_a_stuck_one_is_killed
 # PO14 📸 back on aibd's own read (reason: shot_reads_its_own_permission)
-sc '            may_shoot(fresh_here(), aib_sys::capture::allowed, capture_fresh)' '            may_shoot(Fresh::Unknown, aib_sys::capture::allowed, capture_fresh)' both_presses_read_the_permission_in_a_fresh_aibd
+sc '            may_shoot(fresh_here(), capture_fresh)' '            may_shoot(Fresh::No, capture_fresh)' both_presses_read_the_permission_in_a_fresh_aibd
 # PO15 the settings press never sees a tick made since aibd started (reason: open_reads_its_own_permission)
 sc '            let allowed = capture_fresh() == Fresh::Yes;' '            let allowed = false && capture_fresh() == Fresh::Yes;' both_presses_read_the_permission_in_a_fresh_aibd
 # PO16 the fresh aibd started with another argument (reason: yes_not_read)
