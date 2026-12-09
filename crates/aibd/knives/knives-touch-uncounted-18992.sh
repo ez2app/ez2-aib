@@ -39,10 +39,10 @@ ul '        crate::repos::OP_OPEN => kind == Some("restart"),' '        crate::r
 ul '        crate::managed_host_web::OP_OPEN_HOST => kind == Some("reopen_host"),' '        crate::managed_host_web::OP_OPEN_HOST => kind.is_some() || p.is_object(),'
 # TU8 an ask not from a page goes uncounted, S1 (reason: seat_ask_uncounted)
 ul '    if !UNCOUNTED.contains(&ask.operation) || !ask.by.starts_with("page:") {' '    if !UNCOUNTED.contains(&ask.operation) || ask.by.is_empty() {'
-# TU9 a WIRED operation not on the list goes uncounted, S8 (reason: wired_not_listed_uncounted)
-ul '        _ => false,' '        _ => kind.is_some(),'
+# TU9 the list takes in one of the DECISION's 不放寬 operations, S8 (reason: never_list_uncounted)
+ul '    crate::perf_page::OP_APPLY,            // perf.apply' '    crate::perf_page::OP_APPLY, crate::seat_trust::OP,'
 # TU10 one listed kind dropped from the list counts again (reason: listed_counted)
-ul '    crate::provider_login::OP, // 重新登入 (provider.login)' '    crate::repos::OP_OPEN,'
+ul '    crate::provider_login::OP,             // 重新登入 (provider.login)' '    crate::repos::OP_OPEN,'
 # TU11 the hour's 12 are not held (reason: long_cap)
 ur '        let capped = short >= UNCOUNTED_SHORT_MAX || asks.len() >= UNCOUNTED_LONG_MAX;' '        let capped = short >= UNCOUNTED_SHORT_MAX || (asks.len() >= UNCOUNTED_LONG_MAX && false);'
 # TU12 re-confirm is outside the uncounted cap (reason: reconfirm_not_in_cap)
