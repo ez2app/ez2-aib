@@ -179,6 +179,9 @@ mod sshkeywrite;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod sshkeysweep;
+// P2a-2 / P2b-2: the real host behind SshHost
+#[cfg(unix)]
+mod sshkeyhost;
 #[cfg(unix)]
 mod update;
 #[cfg(unix)]

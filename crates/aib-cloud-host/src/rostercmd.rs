@@ -51,7 +51,7 @@ use aib_cloud::roster::{self, Roster};
 use aib_cloud::site::{record_tenant, valid_code};
 use serde_json::Value;
 
-const RECORDS: &str = "/var/lib/ez2-cloud/sites";
+pub(crate) const RECORDS: &str = "/var/lib/ez2-cloud/sites";
 
 /// The codes of every site this host has a record for. A record that cannot be read is an
 /// error: a tenant id must not slip past the "is not a site code" rule because one record

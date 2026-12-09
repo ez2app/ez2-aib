@@ -1,0 +1,1247 @@
+//! The Linux host as `site ssh-key` and the sweep see it: [`RealHost`], the one
+//! [`SshHost`] that touches the machine (customer ssh P2a-2 / P2b-2; P2a-0 interface r1 §7b /
+//! §7c, r4 §J–§N, r5, r5b; 5b560 12-10 split: 18992 the flow, 001c4 this file).
+//!
+//! What it reads and writes, and how:
+//! - the site record `RECORDS/<code>.json` and the tenant's roster `ROSTERS/<tenant>.json`:
+//!   read with a cap without following a link; written whole (a temporary file next to it,
+//!   created new, synced, renamed, the folder synced) keeping the old file's owner and mode,
+//!   then read back word for word;
+//! - the jump account's key file: P2a-1 ([`crate::sshkeywrite`]), root:root 0644;
+//! - the site user's key file **inside the container**: only through `pct exec` with the text
+//!   on standard input; the container's own shell stages, renames and reports one `RC=` word
+//!   (r1 §7b: the host never reads or writes the container's root file system by its path).
+//!   What the container answers is a consistency check, never the boundary (r7 N1): the
+//!   boundary is the host's root-owned jump file;
+//! - the hop: the record's `hop` and the container's firewall file
+//!   (`aib_cloud::site::spec_firewall`), both written, then waited for until the compiled
+//!   rules say the same (`iptables-save`, the container's `veth<ct>i0-IN` chain). A hop that
+//!   does not come on in time is put back off; one that does not go off is left off in the
+//!   files and reported (narrowing is never undone);
+//! - sessions: the one jump account's processes on the host (`pkill -u ez2j-<code>`, never a
+//!   wide pkill), and inside the container the ssh connections from the host address only.
+//!
+//! Every program is run by its full path, with an empty environment but a fixed PATH, its
+//! output capped and its time bounded ([`SysExec`]). Every wait goes through a child
+//! `sleep` (ADR 0005: this command has no timer registry).
+//!
+//! Not proven on a Proxmox host yet (no EU02 in a test): the `iptables-save` chain name and
+//! rule shape, `pct exec` exit codes and `ss` inside the site image are written from the
+//! Proxmox documentation and the existing host code; the tests run against a fake [`Exec`].
+//! On Windows nothing here is built.
+
+#![allow(dead_code)] // the command line wires this in with site ssh-key (P2a-2) and the sweep
+
+use crate::opstore::Held;
+use crate::sshkeycmd::{SiteSsh, SshHost};
+use crate::sshkeywrite::{
+    put_back, read_before, write_key_file, Before, KeyLines, Owner, SshKeygen, WriteBad,
+};
+use aib_cloud::site::{spec_firewall, spec_from_record, valid_code, HOP_RULE};
+use aib_cloud::sshkey::{jump_account, HOP_FROM, JUMP_ACCOUNT_PREFIX, JUMP_GROUP, NOLOGIN};
+use serde_json::Value;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The ssh-key log (P2a-0 r1 §8).
+pub const SSH_KEY_LOG: &str = "/var/log/ez2-cloud/ssh-key.log";
+/// The largest record, roster or firewall file read.
+pub const FILE_MAX: u64 = 1024 * 1024;
+/// The largest container key file read (as the host's, P2a-1).
+pub const CT_KEYS_MAX: usize = 256 * 1024;
+/// How long the compiled firewall may take to follow the file (pve-firewall's round is about
+/// ten seconds, sitecreatecmd's `firewall_step`).
+pub const FW_WAIT_SECS: u32 = 40;
+
+const PCT: &str = "/usr/sbin/pct";
+const SSHD: &str = "/usr/sbin/sshd";
+const USERADD: &str = "/usr/sbin/useradd";
+const IPTABLES_SAVE: &str = "/usr/sbin/iptables-save";
+const SH: &str = "/bin/sh";
+const SLEEP: &str = "/bin/sleep";
+
+/// Runs one program: `argv[0]` by its full path, `input` on its standard input, at most
+/// `cap` bytes of standard output kept. `Ok` only on exit 0 within `secs`.
+pub trait Exec {
+    fn run(&self, argv: &[&str], input: &[u8], cap: usize, secs: u64) -> Result<Vec<u8>, String>;
+}
+
+/// The host's [`Exec`]: an empty environment but a fixed PATH and `LC_ALL=C`, its own
+/// process group killed at the end ([`crate::probe::run_bytes_input`]).
+pub struct SysExec;
+
+impl Exec for SysExec {
+    fn run(&self, argv: &[&str], input: &[u8], cap: usize, secs: u64) -> Result<Vec<u8>, String> {
+        let (program, args) = argv.split_first().ok_or("no program")?;
+        let mut cmd = std::process::Command::new(program);
+        cmd.args(args)
+            .env_clear()
+            .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+            .env("LC_ALL", "C");
+        let (out, more) =
+            crate::probe::run_bytes_input(&mut cmd, Duration::from_secs(secs), cap, input)?;
+        if more {
+            return Err(format!("{program}: more than {cap} bytes"));
+        }
+        Ok(out)
+    }
+}
+
+/// Where the host keeps what this touches; tests point it at a scratch folder.
+#[derive(Debug, Clone)]
+pub struct HostPaths {
+    pub records: PathBuf,
+    pub rosters: PathBuf,
+    pub firewall: PathBuf,
+    pub keys_dir: PathBuf,
+    pub dropin: PathBuf,
+    pub passwd: PathBuf,
+    pub group: PathBuf,
+    pub log: PathBuf,
+}
+
+impl HostPaths {
+    /// The real host's files.
+    pub fn host() -> Self {
+        HostPaths {
+            records: PathBuf::from(crate::rostercmd::RECORDS),
+            rosters: PathBuf::from(crate::cfdns::ROSTERS),
+            firewall: PathBuf::from("/etc/pve/firewall"),
+            keys_dir: PathBuf::from(aib_cloud::sshkey::KEYS_DIR),
+            dropin: PathBuf::from(aib_cloud::sshkey::JUMP_DROPIN_PATH),
+            passwd: PathBuf::from("/etc/passwd"),
+            group: PathBuf::from("/etc/group"),
+            log: PathBuf::from(SSH_KEY_LOG),
+        }
+    }
+}
+
+/// The Linux host.
+pub struct RealHost<E: Exec = SysExec> {
+    pub paths: HostPaths,
+    pub exec: E,
+    /// Who owns the jump key files (root on the host).
+    pub owner: Owner,
+    /// How a key line is checked before it is written (ssh-keygen on the host).
+    pub lines: Box<dyn KeyLines>,
+    /// Seconds the compiled firewall may take.
+    pub fw_wait: u32,
+}
+
+impl RealHost<SysExec> {
+    /// The host as it is.
+    pub fn host() -> Self {
+        RealHost {
+            paths: HostPaths::host(),
+            exec: SysExec,
+            owner: Owner::ROOT,
+            lines: Box::new(SshKeygen),
+            fw_wait: FW_WAIT_SECS,
+        }
+    }
+}
+
+/// A file read whole without following a link, at most `max` bytes; `None` when absent.
+fn read_capped(path: &Path, max: u64) -> Result<Option<Vec<u8>>, &'static str> {
+    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("file_is_link");
+    }
+    let f = match OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(path)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("file_unreadable"),
+    };
+    let m = f.metadata().map_err(|_| "file_unreadable")?;
+    if !m.file_type().is_file() {
+        return Err("file_not_regular");
+    }
+    let mut bytes = Vec::new();
+    f.take(max + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "file_unreadable")?;
+    if bytes.len() as u64 > max {
+        return Err("file_too_big");
+    }
+    Ok(Some(bytes))
+}
+
+/// Writes `bytes` at `path` whole: a new temporary file next to it (refused when one is
+/// there), the old file's owner and mode (0644 root's when there was none), synced, renamed,
+/// the folder synced, read back word for word.
+fn swap_whole(path: &Path, bytes: &[u8]) -> Result<(), &'static str> {
+    let (uid, gid, mode) = match fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_file() => (m.uid(), m.gid(), m.mode() & 0o7777),
+        Ok(_) => return Err("file_not_regular"),
+        // a new file: owned as its folder (root's on the host), 0644
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let dir = fs::metadata(path.parent().unwrap_or(Path::new(".")))
+                .map_err(|_| "file_unreadable")?;
+            (dir.uid(), dir.gid(), 0o644)
+        }
+        Err(_) => return Err("file_unreadable"),
+    };
+    let name = path.file_name().ok_or("file_unreadable")?.to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.ez2new"));
+    let mut f = match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(nix::libc::O_NOFOLLOW)
+        .open(&tmp)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err("temp_exists"),
+        Err(_) => return Err("stage_failed"),
+    };
+    let staged = f
+        .write_all(bytes)
+        .and_then(|()| std::os::unix::fs::fchown(&f, Some(uid), Some(gid)))
+        .and_then(|()| f.set_permissions(fs::Permissions::from_mode(mode)))
+        .and_then(|()| f.sync_all());
+    drop(f);
+    if staged.is_err() {
+        let _ = fs::remove_file(&tmp);
+        return Err("stage_failed");
+    }
+    if fs::rename(&tmp, path).is_err() {
+        let _ = fs::remove_file(&tmp);
+        return Err("swap_failed");
+    }
+    let _ = File::open(path.parent().unwrap_or(Path::new("."))).and_then(|d| d.sync_all());
+    match read_capped(path, FILE_MAX) {
+        Ok(Some(back)) if back == bytes => Ok(()),
+        _ => Err("readback_differs"),
+    }
+}
+
+/// Puts what [`Before`] says back at `path` (removes it when it was absent), read back.
+fn put_back_whole(path: &Path, before: &Before) -> Result<(), ()> {
+    match before {
+        Before::Absent => match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(()),
+        },
+        Before::Was(bytes) => swap_whole(path, bytes).map_err(|_| ()),
+    }
+}
+
+/// The firewall file as site create writes it (`sitecreatecmd::firewall_step`: a temporary
+/// file and a rename; the cluster file system keeps its own owner and mode), read back.
+fn write_firewall(path: &Path, text: &str) -> Result<(), &'static str> {
+    let name = path.file_name().ok_or("fw_unwritable")?.to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.tmp"));
+    fs::write(&tmp, text)
+        .and_then(|()| fs::rename(&tmp, path))
+        .map_err(|_| "fw_unwritable")?;
+    match fs::read_to_string(path) {
+        Ok(back) if back == text => Ok(()),
+        _ => Err("fw_readback_differs"),
+    }
+}
+
+/// The container's key file read by its own shell: `RC=absent`, or the file's first bytes
+/// and a last line `RC=<head's exit>`.
+const CT_READ: &str = r#"f="/etc/ssh/authorized_keys/$1"
+if [ ! -e "$f" ] && [ ! -L "$f" ]; then printf 'RC=absent\n'; exit 0; fi
+head -c 262145 -- "$f"; r=$?
+printf '\nRC=%s\n' "$r""#;
+
+/// The container's key file written by its own shell from standard input: staged new (no
+/// clobber), root:root 0644, renamed; one `RC=` word back.
+const CT_WRITE: &str = r#"d=/etc/ssh/authorized_keys; f="$d/$1"; t="$d/.$1.ez2new"
+if [ ! -d "$d" ] || [ -L "$d" ]; then echo RC=key_dir_unsafe; exit 0; fi
+if [ -e "$t" ] || [ -L "$t" ]; then echo RC=temp_exists; exit 0; fi
+if [ -L "$f" ]; then echo RC=key_file_is_link; exit 0; fi
+umask 022
+if ! (set -C; cat > "$t"); then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
+if ! chown 0:0 -- "$t" || ! chmod 0644 -- "$t"; then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
+if ! mv -f -- "$t" "$f"; then rm -f -- "$t"; echo RC=swap_failed; exit 0; fi
+echo RC=0"#;
+
+/// Inside the container: end the ssh connections from the host address (the hop), then say
+/// how many are left. `NOSS` when the container has no `ss` to tell.
+const CT_DISCONNECT: &str = r#"command -v ss >/dev/null 2>&1 || { echo NOSS; exit 0; }
+q="state established ( sport = :22 ) dst $1"
+p=$(ss -Htnp $q 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
+[ -z "$p" ] || kill -KILL $p 2>/dev/null
+sleep 1
+echo "LEFT=$(ss -Htn $q 2>/dev/null | grep -c .)""#;
+
+/// The one account's processes on the host, killed; exit 0 also when there were none.
+const HOST_KILL: &str = r#"pkill -KILL -u "$1"; r=$?; [ "$r" -le 1 ] && exit 0; exit "$r""#;
+/// Exit 0 when the account has no process left.
+const HOST_NONE_LEFT: &str = r#"pgrep -u "$1" >/dev/null; [ "$?" = 1 ]"#;
+
+impl<E: Exec> RealHost<E> {
+    fn record_path(&self, code: &str) -> PathBuf {
+        self.paths.records.join(format!("{code}.json"))
+    }
+
+    fn jump_path(&self, code: &str) -> PathBuf {
+        self.paths.keys_dir.join(jump_account(code))
+    }
+
+    fn wait_a_second(&self) {
+        let _ = self.exec.run(&[SLEEP, "1"], b"", 0, 5);
+    }
+
+    fn sh(
+        &self,
+        script: &str,
+        arg: &str,
+        input: &[u8],
+        cap: usize,
+        secs: u64,
+    ) -> Result<Vec<u8>, String> {
+        self.exec
+            .run(&[SH, "-c", script, "sh", arg], input, cap, secs)
+    }
+
+    fn ct_sh(
+        &self,
+        vmid: u32,
+        script: &str,
+        arg: &str,
+        input: &[u8],
+        cap: usize,
+    ) -> Result<Vec<u8>, String> {
+        let ct = vmid.to_string();
+        self.exec.run(
+            &[PCT, "exec", &ct, "--", SH, "-c", script, "sh", arg],
+            input,
+            cap,
+            60,
+        )
+    }
+
+    fn ct_running(&self, vmid: u32) -> Result<bool, String> {
+        let out = self
+            .exec
+            .run(&[PCT, "status", &vmid.to_string()], b"", 4096, 30)?;
+        Ok(String::from_utf8_lossy(&out).trim() == "status: running")
+    }
+
+    /// The record's text and its JSON.
+    fn record(&self, code: &str) -> Result<Option<Value>, String> {
+        if !valid_code(code) {
+            return Err("site_code".to_owned());
+        }
+        let Some(bytes) = read_capped(&self.record_path(code), FILE_MAX).map_err(str::to_owned)?
+        else {
+            return Ok(None);
+        };
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|_| "site_record_unread".to_owned())
+    }
+
+    /// `ez2j-<code>`'s passwd line split, `None` when there is none.
+    fn passwd_entry(&self, name: &str) -> Result<Option<Vec<String>>, String> {
+        let text =
+            fs::read_to_string(&self.paths.passwd).map_err(|_| "passwd_unread".to_owned())?;
+        Ok(text
+            .lines()
+            .map(|l| l.split(':').map(str::to_owned).collect::<Vec<_>>())
+            .find(|f| f.len() == 7 && f[0] == name))
+    }
+
+    fn jump_gid(&self) -> Result<Option<String>, String> {
+        let text = fs::read_to_string(&self.paths.group).map_err(|_| "group_unread".to_owned())?;
+        Ok(text
+            .lines()
+            .map(|l| l.split(':').collect::<Vec<_>>())
+            .find(|f| f.len() == 4 && f[0] == JUMP_GROUP)
+            .map(|f| f[2].to_owned()))
+    }
+
+    /// Whether the account is as add makes it: group ez2jump, shell nologin.
+    fn jump_account_ok(&self, name: &str) -> Result<Option<bool>, String> {
+        let Some(e) = self.passwd_entry(name)? else {
+            return Ok(None);
+        };
+        let gid = self.jump_gid()?;
+        Ok(Some(
+            gid.as_deref() == Some(e[3].as_str()) && e[6] == NOLOGIN,
+        ))
+    }
+
+    /// Whether the compiled rules let the host into the container's 22.
+    fn hop_in_force(&self, vmid: u32) -> Result<bool, String> {
+        let out = self
+            .exec
+            .run(&[IPTABLES_SAVE, "-t", "filter"], b"", 8 << 20, 30)?;
+        let chain = format!("-A veth{vmid}i0-IN ");
+        let src = format!("-s {HOP_FROM}/32 ");
+        Ok(String::from_utf8_lossy(&out)
+            .lines()
+            .any(|l| l.starts_with(&chain) && l.contains(&src) && l.contains("--dport 22 ")))
+    }
+
+    fn wait_hop(&self, vmid: u32, on: bool) -> Result<bool, String> {
+        for _ in 0..self.fw_wait {
+            if self.hop_in_force(vmid)? == on {
+                return Ok(true);
+            }
+            self.wait_a_second();
+        }
+        Ok(self.hop_in_force(vmid)? == on)
+    }
+
+    /// Hop on or off: record, firewall file, the compiled rules.
+    fn hop(&mut self, code: &str, on: bool) -> Result<(), String> {
+        let rec = self.record(code)?.ok_or("site_unknown")?;
+        let old = spec_from_record(&rec).map_err(|_| "site_record_unread".to_owned())?;
+        let fw_path = self.paths.firewall.join(format!("{}.fw", old.ct));
+        let fw_old = fs::read_to_string(&fw_path).map_err(|_| "fw_unread".to_owned())?;
+        // a firewall file that is not what the record asks for (a quarantine, a hand edit)
+        // is not ours to rewrite
+        if fw_old != spec_firewall(&old) {
+            return Err("fw_not_as_record".to_owned());
+        }
+        let mut new = rec.clone();
+        let obj = new.as_object_mut().ok_or("site_record_unread")?;
+        if on {
+            obj.insert("hop".to_owned(), Value::Bool(true));
+        } else {
+            obj.remove("hop");
+        }
+        let spec = spec_from_record(&new).map_err(|_| "site_record_unread".to_owned())?;
+        let fw_new = spec_firewall(&spec);
+        debug_assert_eq!(fw_new.lines().any(|l| l == HOP_RULE), on);
+        let rec_path = self.record_path(code);
+        let rec_before = read_capped(&rec_path, FILE_MAX)
+            .map_err(str::to_owned)?
+            .map_or(Before::Absent, Before::Was);
+        let text = serde_json::to_string_pretty(&new).map_err(|_| "site_record_unread")? + "\n";
+        if new != rec {
+            swap_whole(&rec_path, text.as_bytes()).map_err(|w| format!("hop_failed: {w}"))?;
+        }
+        if fw_new != fw_old {
+            if let Err(w) = write_firewall(&fw_path, &fw_new) {
+                let back = write_firewall(&fw_path, &fw_old).is_ok()
+                    && put_back_whole(&rec_path, &rec_before).is_ok();
+                return Err(format!(
+                    "hop_failed: {w}{}",
+                    if back { "" } else { " (not put back)" }
+                ));
+            }
+        }
+        if self.wait_hop(old.ct, on)? {
+            return Ok(());
+        }
+        if on {
+            // not in force in time: back off, both files
+            let back = write_firewall(&fw_path, &fw_old).is_ok()
+                && put_back_whole(&rec_path, &rec_before).is_ok();
+            return Err(format!(
+                "hop_failed: not_in_force{}",
+                if back { "" } else { " (not put back)" }
+            ));
+        }
+        // off in the files and not yet in the rules: left off, said
+        Err("hop_failed: not_in_force".to_owned())
+    }
+
+    fn check_ct_text(&self, text: &str) -> Result<(), WriteBad> {
+        if text.contains(['\r', '\0']) {
+            return Err(WriteBad::Refused("key_text_bad_char"));
+        }
+        if !text.is_empty() && !text.ends_with('\n') {
+            return Err(WriteBad::Refused("key_text_unended"));
+        }
+        if text.len() > CT_KEYS_MAX {
+            return Err(WriteBad::Refused("key_file_too_big"));
+        }
+        if text.lines().any(|l| !self.lines.reads(l)) {
+            return Err(WriteBad::Refused("keygen_rejects_line"));
+        }
+        Ok(())
+    }
+
+    fn ct_write_raw(&self, vmid: u32, code: &str, text: &str) -> Result<(), &'static str> {
+        let out = self
+            .ct_sh(vmid, CT_WRITE, code, text.as_bytes(), 256)
+            .map_err(|_| "ct_exec_failed")?;
+        match String::from_utf8_lossy(&out).trim() {
+            "RC=0" => Ok(()),
+            "RC=key_dir_unsafe" => Err("key_dir_unsafe"),
+            "RC=temp_exists" => Err("temp_exists"),
+            "RC=key_file_is_link" => Err("key_file_is_link"),
+            "RC=stage_failed" => Err("stage_failed"),
+            "RC=swap_failed" => Err("swap_failed"),
+            _ => Err("ct_exec_failed"),
+        }
+    }
+}
+
+/// The lines of a file's text (none for an empty one).
+fn lines_of(text: &str) -> Vec<String> {
+    text.lines().map(str::to_owned).collect()
+}
+
+fn text_of(lines: &[String]) -> String {
+    lines.iter().map(|l| format!("{l}\n")).collect()
+}
+
+impl<E: Exec> SshHost for RealHost<E> {
+    fn site_ssh(&self, code: &str) -> Result<Option<SiteSsh>, String> {
+        let Some(rec) = self.record(code)? else {
+            return Ok(None);
+        };
+        let spec = spec_from_record(&rec).map_err(|_| "site_record_unread".to_owned())?;
+        let tenant = aib_cloud::site::record_tenant(&rec)
+            .ok_or("site_no_tenant")?
+            .to_owned();
+        Ok(Some(SiteSsh {
+            tenant,
+            vmid: spec.ct,
+            ct_addr: spec.ip(),
+            hop_on: spec.hop,
+        }))
+    }
+
+    fn roster_text(&self, tenant: &str) -> Result<Option<String>, String> {
+        if !valid_code(tenant) {
+            return Err("tenant_id".to_owned());
+        }
+        let path = self.paths.rosters.join(format!("{tenant}.json"));
+        match read_capped(&path, FILE_MAX).map_err(str::to_owned)? {
+            None => Ok(None),
+            Some(b) => String::from_utf8(b)
+                .map(Some)
+                .map_err(|_| "roster_unread".to_owned()),
+        }
+    }
+
+    fn write_roster(&mut self, _held: &Held, tenant: &str, text: &str) -> Result<Before, WriteBad> {
+        if !valid_code(tenant) {
+            return Err(WriteBad::Refused("tenant_id"));
+        }
+        let path = self.paths.rosters.join(format!("{tenant}.json"));
+        let before = read_capped(&path, FILE_MAX)
+            .map_err(WriteBad::Refused)?
+            .map_or(Before::Absent, Before::Was);
+        match swap_whole(&path, text.as_bytes()) {
+            Ok(()) => Ok(before),
+            Err(w @ ("temp_exists" | "stage_failed" | "file_not_regular" | "file_unreadable")) => {
+                Err(WriteBad::Refused(w))
+            }
+            Err(w) => match put_back_whole(&path, &before) {
+                Ok(()) => Err(WriteBad::RolledBack(w)),
+                Err(()) => Err(WriteBad::Stuck(w, path)),
+            },
+        }
+    }
+
+    fn put_back_roster(&mut self, _held: &Held, tenant: &str, before: &Before) -> Result<(), ()> {
+        if !valid_code(tenant) {
+            return Err(());
+        }
+        put_back_whole(&self.paths.rosters.join(format!("{tenant}.json")), before)
+    }
+
+    fn jump_accounts(&self) -> Result<Vec<String>, String> {
+        let text =
+            fs::read_to_string(&self.paths.passwd).map_err(|_| "passwd_unread".to_owned())?;
+        let mut codes: Vec<String> = text
+            .lines()
+            .filter_map(|l| l.split(':').next()?.strip_prefix(JUMP_ACCOUNT_PREFIX))
+            .filter(|c| valid_code(c))
+            .map(str::to_owned)
+            .collect();
+        codes.sort();
+        codes.dedup();
+        Ok(codes)
+    }
+
+    fn ensure_jump_account(&mut self, _held: &Held, code: &str) -> Result<(), String> {
+        if !valid_code(code) {
+            return Err("site_code".to_owned());
+        }
+        let name = jump_account(code);
+        match self.jump_account_ok(&name)? {
+            Some(true) => return Ok(()),
+            Some(false) => return Err("jump_account_differs".to_owned()),
+            None => {}
+        }
+        if self.jump_gid()?.is_none() {
+            return Err("no_jump_group".to_owned());
+        }
+        self.exec
+            .run(
+                &[
+                    USERADD,
+                    "--system",
+                    "--no-create-home",
+                    "--home-dir",
+                    "/nonexistent",
+                    "--shell",
+                    NOLOGIN,
+                    "--gid",
+                    JUMP_GROUP,
+                    &name,
+                ],
+                b"",
+                4096,
+                30,
+            )
+            .map_err(|_| "useradd_failed".to_owned())?;
+        match self.jump_account_ok(&name)? {
+            Some(true) => Ok(()),
+            _ => Err("jump_account_differs".to_owned()),
+        }
+    }
+
+    fn sshd_t(&self, user: Option<&str>) -> Result<String, String> {
+        let c;
+        let mut argv = vec![SSHD, "-T"];
+        if let Some(u) = user {
+            if !u
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_')
+            {
+                return Err("sshd_user".to_owned());
+            }
+            c = format!("user={u},host=x,addr=127.0.0.1");
+            argv.extend(["-C", &c]);
+        }
+        let out = self
+            .exec
+            .run(&argv, b"", 1 << 20, 30)
+            .map_err(|_| "sshd_t_failed".to_owned())?;
+        String::from_utf8(out).map_err(|_| "sshd_t_failed".to_owned())
+    }
+
+    fn sshd_v_host(&self) -> Result<String, String> {
+        let out = self
+            .sh(r#""$1" -V 2>&1; exit 0"#, SSHD, b"", 4096, 20)
+            .map_err(|_| "sshd_v_failed".to_owned())?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+
+    fn sshd_v_ct(&self, vmid: u32) -> Result<String, String> {
+        let out = self
+            .ct_sh(vmid, r#""$1" -V 2>&1; exit 0"#, SSHD, b"", 4096)
+            .map_err(|_| "ct_sshd_v_failed".to_owned())?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+
+    fn jump_dropin(&self) -> Result<Option<String>, String> {
+        match read_capped(&self.paths.dropin, 64 * 1024).map_err(str::to_owned)? {
+            None => Ok(None),
+            Some(b) => String::from_utf8(b)
+                .map(Some)
+                .map_err(|_| "dropin_unread".to_owned()),
+        }
+    }
+
+    fn read_jump_keys(&self, code: &str) -> Result<Before, &'static str> {
+        if !valid_code(code) {
+            return Err("site_code");
+        }
+        read_before(&self.jump_path(code))
+    }
+
+    fn write_jump_keys(&mut self, held: &Held, code: &str, text: &str) -> Result<Before, WriteBad> {
+        if !valid_code(code) {
+            return Err(WriteBad::Refused("site_code"));
+        }
+        write_key_file(
+            held,
+            &self.jump_path(code),
+            text,
+            self.owner,
+            self.lines.as_ref(),
+        )
+    }
+
+    fn put_back_jump_keys(&mut self, held: &Held, code: &str, before: &Before) -> Result<(), ()> {
+        if !valid_code(code) {
+            return Err(());
+        }
+        put_back(held, &self.jump_path(code), before, self.owner)
+    }
+
+    fn read_ct_keys(&self, vmid: u32, code: &str) -> Result<Option<Vec<String>>, String> {
+        if !valid_code(code) {
+            return Err("site_code".to_owned());
+        }
+        if !self.ct_running(vmid)? {
+            return Ok(None);
+        }
+        let out = self
+            .ct_sh(vmid, CT_READ, code, b"", CT_KEYS_MAX + 64)
+            .map_err(|_| "ct_keys_unread".to_owned())?;
+        if out == b"RC=absent\n" {
+            return Ok(Some(Vec::new()));
+        }
+        let body = out.strip_suffix(b"\nRC=0\n").ok_or("ct_keys_unread")?;
+        if body.len() > CT_KEYS_MAX {
+            return Err("key_file_too_big".to_owned());
+        }
+        let text = std::str::from_utf8(body).map_err(|_| "ct_keys_unread".to_owned())?;
+        Ok(Some(lines_of(text)))
+    }
+
+    fn write_ct_keys(
+        &mut self,
+        _held: &Held,
+        vmid: u32,
+        code: &str,
+        text: &str,
+    ) -> Result<(), WriteBad> {
+        if !valid_code(code) {
+            return Err(WriteBad::Refused("site_code"));
+        }
+        self.check_ct_text(text)?;
+        let before = match self.read_ct_keys(vmid, code) {
+            Ok(Some(l)) => l,
+            Ok(None) => return Err(WriteBad::Refused("ct_not_running")),
+            Err(_) => return Err(WriteBad::Refused("ct_keys_unread")),
+        };
+        match self.ct_write_raw(vmid, code, text) {
+            Ok(()) => {}
+            Err(w @ "swap_failed") => return Err(WriteBad::RolledBack(w)),
+            Err(w) => return Err(WriteBad::Refused(w)),
+        }
+        if self.read_ct_keys(vmid, code).ok().flatten() == Some(lines_of(text)) {
+            return Ok(());
+        }
+        let where_ = PathBuf::from(format!("ct{vmid}:/etc/ssh/authorized_keys/{code}"));
+        let old = text_of(&before);
+        if self.ct_write_raw(vmid, code, &old).is_ok()
+            && self.read_ct_keys(vmid, code).ok().flatten() == Some(before)
+        {
+            Err(WriteBad::RolledBack("readback_differs"))
+        } else {
+            Err(WriteBad::Stuck("readback_differs", where_))
+        }
+    }
+
+    fn hop_on(&mut self, _held: &Held, code: &str) -> Result<(), String> {
+        self.hop(code, true)
+    }
+
+    fn hop_off(&mut self, _held: &Held, code: &str) -> Result<(), String> {
+        self.hop(code, false)
+    }
+
+    fn disconnect(&mut self, code: &str, vmid: u32) -> Result<(), String> {
+        if !valid_code(code) {
+            return Err("site_code".to_owned());
+        }
+        let name = jump_account(code);
+        if self.passwd_entry(&name)?.is_some() {
+            self.sh(HOST_KILL, &name, b"", 0, 20)
+                .map_err(|_| "disconnect_failed".to_owned())?;
+            let mut gone = false;
+            for _ in 0..5 {
+                if self.sh(HOST_NONE_LEFT, &name, b"", 0, 20).is_ok() {
+                    gone = true;
+                    break;
+                }
+                self.wait_a_second();
+            }
+            if !gone {
+                return Err("disconnect_failed".to_owned());
+            }
+        }
+        if !self.ct_running(vmid)? {
+            return Ok(());
+        }
+        let out = self
+            .ct_sh(vmid, CT_DISCONNECT, HOP_FROM, b"", 256)
+            .map_err(|_| "disconnect_failed".to_owned())?;
+        match String::from_utf8_lossy(&out).trim() {
+            "LEFT=0" => Ok(()),
+            "NOSS" => Err("disconnect_failed: ct_no_ss".to_owned()),
+            _ => Err("disconnect_failed".to_owned()),
+        }
+    }
+
+    fn log(&mut self, line: &str) {
+        let dir = self.paths.log.parent().unwrap_or(Path::new("/"));
+        let _ = fs::DirBuilder::new().recursive(true).create(dir);
+        if let Ok(mut f) = OpenOptions::new()
+            .append(true)
+            .create(true)
+            .mode(0o640)
+            .custom_flags(nix::libc::O_NOFOLLOW)
+            .open(&self.paths.log)
+        {
+            let _ = f.write_all(format!("{line}\n").as_bytes());
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::opstore::{with_held, LockPaths};
+    use serde_json::json;
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+
+    /// Answers in the order given; every call is kept (argv joined by a space, then the input).
+    #[derive(Default)]
+    struct Fake {
+        answers: RefCell<VecDeque<Result<Vec<u8>, String>>>,
+        calls: RefCell<Vec<(String, String)>>,
+    }
+
+    impl Fake {
+        fn then(self, a: &str) -> Self {
+            self.answers
+                .borrow_mut()
+                .push_back(Ok(a.as_bytes().to_vec()));
+            self
+        }
+        fn fail(self) -> Self {
+            self.answers
+                .borrow_mut()
+                .push_back(Err("exit 1".to_owned()));
+            self
+        }
+        fn calls(&self) -> Vec<String> {
+            self.calls.borrow().iter().map(|c| c.0.clone()).collect()
+        }
+    }
+
+    impl Exec for Fake {
+        fn run(
+            &self,
+            argv: &[&str],
+            input: &[u8],
+            _cap: usize,
+            _secs: u64,
+        ) -> Result<Vec<u8>, String> {
+            // the scripts are long: the program and the last argument say which call it was
+            let short: Vec<&str> = argv
+                .iter()
+                .map(|a| {
+                    if a.contains('\n') || a.len() > 40 {
+                        "<script>"
+                    } else {
+                        a
+                    }
+                })
+                .collect();
+            self.calls
+                .borrow_mut()
+                .push((short.join(" "), String::from_utf8_lossy(input).into_owned()));
+            if argv == [SLEEP, "1"] {
+                return Ok(Vec::new());
+            }
+            self.answers
+                .borrow_mut()
+                .pop_front()
+                .unwrap_or_else(|| Err("no answer".to_owned()))
+        }
+    }
+
+    struct AllRead;
+    impl KeyLines for AllRead {
+        fn reads(&self, line: &str) -> bool {
+            line.contains("ssh-ed25519 ")
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "aib-sshkeyhost-{name}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = fs::remove_dir_all(&d);
+        for s in ["sites", "rosters", "fw", "keys", "log", "proc"] {
+            fs::create_dir_all(d.join(s)).unwrap();
+        }
+        fs::set_permissions(d.join("keys"), fs::Permissions::from_mode(0o755)).unwrap();
+        d
+    }
+
+    fn host(d: &Path, fake: Fake) -> RealHost<Fake> {
+        RealHost {
+            paths: HostPaths {
+                records: d.join("sites"),
+                rosters: d.join("rosters"),
+                firewall: d.join("fw"),
+                keys_dir: d.join("keys"),
+                dropin: d.join("40-ez2-jump.conf"),
+                passwd: d.join("passwd"),
+                group: d.join("group"),
+                log: d.join("log/ssh-key.log"),
+            },
+            exec: fake,
+            owner: {
+                let m = fs::metadata(d).unwrap();
+                Owner {
+                    uid: m.uid(),
+                    gid: m.gid(),
+                }
+            },
+            lines: Box::new(AllRead),
+            fw_wait: 3,
+        }
+    }
+
+    /// Run `f` holding a host lock in `d`.
+    fn locked<T>(d: &Path, f: impl FnOnce(&Held) -> T) -> T {
+        let p = LockPaths {
+            lock: d.join("host.lock"),
+            proc_root: d.join("proc"),
+            boot_id: d.join("boot_id"),
+        };
+        fs::write(&p.boot_id, "0b0b0b0b-0000-4000-8000-000000000003\n").unwrap();
+        let pid = 4323;
+        let pd = p.proc_root.join(pid.to_string());
+        fs::create_dir_all(&pd).unwrap();
+        let mut stat = format!("{pid} (aib-cloud-host) S");
+        for _ in 0..18 {
+            stat.push_str(" 0");
+        }
+        stat.push_str(" 77 0 0\n");
+        fs::write(pd.join("stat"), stat).unwrap();
+        let mut out = None;
+        with_held(&p, "20261210T010000Z-5a5b5c5f", pid, |h| {
+            out = Some(f(h));
+            Ok(())
+        })
+        .unwrap();
+        out.unwrap()
+    }
+
+    fn rec(hop: bool) -> Value {
+        let mut v = json!({"site":"site3","ct":112,"ip":"10.77.0.12","hosts":"site3.example.net","wp":1,"locale":"zh_TW","created":"2026-11-09T03:33:11Z","template":900,"fw_group":"ez2-site-v2","tenant_id":"t-aaa"});
+        if hop {
+            v["hop"] = Value::Bool(true);
+        }
+        v
+    }
+
+    fn put_site(d: &Path, hop: bool) {
+        let r = rec(hop);
+        fs::write(
+            d.join("sites/site3.json"),
+            serde_json::to_string_pretty(&r).unwrap() + "\n",
+        )
+        .unwrap();
+        let spec = spec_from_record(&r).unwrap();
+        fs::write(d.join("fw/112.fw"), spec_firewall(&spec)).unwrap();
+    }
+
+    const RULE: &str = "-A veth112i0-IN -s 10.77.0.1/32 -p tcp -m tcp --dport 22 -j ACCEPT\n";
+
+    #[test]
+    fn the_site_is_read_from_its_record_and_an_unknown_code_is_none() {
+        let d = scratch("site");
+        put_site(&d, true);
+        let h = host(&d, Fake::default());
+        assert_eq!(
+            h.site_ssh("site3").unwrap(),
+            Some(SiteSsh {
+                tenant: "t-aaa".into(),
+                vmid: 112,
+                ct_addr: "10.77.0.12".into(),
+                hop_on: true
+            })
+        );
+        assert_eq!(h.site_ssh("site9").unwrap(), None);
+        assert!(h.site_ssh("../etc").is_err());
+        let mut r = rec(false);
+        r.as_object_mut().unwrap().remove("tenant_id");
+        fs::write(d.join("sites/site4.json"), r.to_string()).unwrap();
+        assert_eq!(h.site_ssh("site4").unwrap_err(), "site_no_tenant");
+    }
+
+    #[test]
+    fn the_container_s_keys_come_only_with_their_rc_line_and_a_stopped_one_is_none() {
+        let d = scratch("ctread");
+        let k = "from=\"10.77.0.1\",restrict,pty,expiry-time=\"202701010000Z\" ssh-ed25519 AAAA";
+        let fake = Fake::default()
+            .then("status: running\n")
+            .then(&format!("{k}\n\nRC=0\n"))
+            .then("status: running\n")
+            .then("RC=absent\n")
+            .then("status: running\n")
+            .then(&format!("{k}\n")) // cut short: no RC line
+            .then("status: running\n")
+            .then(&format!("{k}\n\nRC=1\n"))
+            .then("status: stopped\n");
+        let h = host(&d, fake);
+        assert_eq!(
+            h.read_ct_keys(112, "site3").unwrap(),
+            Some(vec![k.to_owned()])
+        );
+        assert_eq!(h.read_ct_keys(112, "site3").unwrap(), Some(vec![]));
+        assert!(h.read_ct_keys(112, "site3").is_err());
+        assert!(h.read_ct_keys(112, "site3").is_err());
+        assert_eq!(h.read_ct_keys(112, "site3").unwrap(), None);
+        let calls = h.exec.calls();
+        assert_eq!(calls[0], "/usr/sbin/pct status 112");
+        assert_eq!(
+            calls[1],
+            "/usr/sbin/pct exec 112 -- /bin/sh -c <script> sh site3"
+        );
+    }
+
+    #[test]
+    fn the_container_file_is_written_by_the_container_from_stdin_and_read_back() {
+        let d = scratch("ctwrite");
+        let k = "from=\"10.77.0.1\",restrict,pty,expiry-time=\"202701010000Z\" ssh-ed25519 AAAA";
+        let old = format!("{k} old\n");
+        let fake = Fake::default()
+            .then("status: running\n")
+            .then(&format!("{old}\nRC=0\n"))
+            .then("RC=0\n")
+            .then("status: running\n")
+            .then(&format!("{k}\n\nRC=0\n"));
+        let mut h = host(&d, fake);
+        let text = format!("{k}\n");
+        locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)).unwrap();
+        let calls = h.exec.calls.borrow();
+        assert_eq!(
+            calls[2].0,
+            "/usr/sbin/pct exec 112 -- /bin/sh -c <script> sh site3"
+        );
+        assert_eq!(calls[2].1, text, "the text goes on standard input");
+        drop(calls);
+        // read back otherwise: the old file goes back, rolled back
+        let fake = Fake::default()
+            .then("status: running\n")
+            .then(&format!("{old}\nRC=0\n"))
+            .then("RC=0\n")
+            .then("status: running\n")
+            .then("something else\n\nRC=0\n")
+            .then("RC=0\n")
+            .then("status: running\n")
+            .then(&format!("{old}\nRC=0\n"));
+        let mut h = host(&d, fake);
+        assert_eq!(
+            locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)),
+            Err(WriteBad::RolledBack("readback_differs"))
+        );
+        assert_eq!(
+            h.exec.calls.borrow()[5].1,
+            old,
+            "the old text was written back"
+        );
+        // refused before anything: a line ssh-keygen does not read, a stopped container
+        let mut h = host(&d, Fake::default());
+        assert_eq!(
+            locked(&d, |held| h.write_ct_keys(held, 112, "site3", "garbage\n")),
+            Err(WriteBad::Refused("keygen_rejects_line"))
+        );
+        assert!(h.exec.calls().is_empty());
+        let mut h = host(&d, Fake::default().then("status: stopped\n"));
+        assert_eq!(
+            locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)),
+            Err(WriteBad::Refused("ct_not_running"))
+        );
+        let mut h = host(
+            &d,
+            Fake::default()
+                .then("status: running\n")
+                .then("\nRC=0\n")
+                .then("RC=temp_exists\n"),
+        );
+        assert_eq!(
+            locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)),
+            Err(WriteBad::Refused("temp_exists"))
+        );
+    }
+
+    #[test]
+    fn the_hop_goes_off_in_the_record_the_firewall_file_and_the_rules() {
+        let d = scratch("hopoff");
+        put_site(&d, true);
+        let fake = Fake::default().then(RULE).then(""); // still on, then off
+        let mut h = host(&d, fake);
+        locked(&d, |held| h.hop_off(held, "site3")).unwrap();
+        let r: Value =
+            serde_json::from_str(&fs::read_to_string(d.join("sites/site3.json")).unwrap()).unwrap();
+        assert!(r.get("hop").is_none());
+        assert_eq!(r["tenant_id"], "t-aaa", "the rest of the record is kept");
+        let fw = fs::read_to_string(d.join("fw/112.fw")).unwrap();
+        assert!(!fw.lines().any(|l| l == HOP_RULE));
+        assert_eq!(fw, spec_firewall(&spec_from_record(&rec(false)).unwrap()));
+        assert_eq!(
+            h.exec
+                .calls()
+                .iter()
+                .filter(|c| c.starts_with(IPTABLES_SAVE))
+                .count(),
+            2
+        );
+        // and on again
+        let mut h = host(&d, Fake::default().then(RULE));
+        locked(&d, |held| h.hop_on(held, "site3")).unwrap();
+        assert!(fs::read_to_string(d.join("fw/112.fw"))
+            .unwrap()
+            .lines()
+            .any(|l| l == HOP_RULE));
+    }
+
+    #[test]
+    fn a_hop_that_does_not_come_on_is_put_back_and_one_not_going_off_stays_off() {
+        let d = scratch("hopwait");
+        put_site(&d, false);
+        let rec0 = fs::read(d.join("sites/site3.json")).unwrap();
+        let fw0 = fs::read(d.join("fw/112.fw")).unwrap();
+        let mut h = host(&d, Fake::default().then("").then("").then("").then(""));
+        let e = locked(&d, |held| h.hop_on(held, "site3")).unwrap_err();
+        assert_eq!(e, "hop_failed: not_in_force");
+        assert_eq!(fs::read(d.join("sites/site3.json")).unwrap(), rec0);
+        assert_eq!(fs::read(d.join("fw/112.fw")).unwrap(), fw0);
+        put_site(&d, true);
+        let mut h = host(
+            &d,
+            Fake::default().then(RULE).then(RULE).then(RULE).then(RULE),
+        );
+        assert!(locked(&d, |held| h.hop_off(held, "site3")).is_err());
+        assert!(
+            !fs::read_to_string(d.join("fw/112.fw"))
+                .unwrap()
+                .contains(HOP_RULE),
+            "left off"
+        );
+    }
+
+    #[test]
+    fn a_firewall_file_not_as_the_record_says_is_not_touched() {
+        let d = scratch("hopquar");
+        put_site(&d, true);
+        let q = "[OPTIONS]\nenable: 1\npolicy_in: DROP\npolicy_out: DROP\n\n[RULES]\n";
+        fs::write(d.join("fw/112.fw"), q).unwrap();
+        let rec0 = fs::read(d.join("sites/site3.json")).unwrap();
+        let mut h = host(&d, Fake::default());
+        assert_eq!(
+            locked(&d, |held| h.hop_on(held, "site3")).unwrap_err(),
+            "fw_not_as_record"
+        );
+        assert_eq!(fs::read_to_string(d.join("fw/112.fw")).unwrap(), q);
+        assert_eq!(fs::read(d.join("sites/site3.json")).unwrap(), rec0);
+        assert!(h.exec.calls().is_empty());
+    }
+
+    #[test]
+    fn only_the_one_account_and_the_hop_s_connections_are_cut() {
+        let d = scratch("disc");
+        fs::write(
+            d.join("passwd"),
+            "root:x:0:0::/root:/bin/bash\nez2j-site3:x:998:997::/nonexistent:/usr/sbin/nologin\n",
+        )
+        .unwrap();
+        let fake = Fake::default()
+            .then("") // pkill
+            .then("") // none left
+            .then("status: running\n")
+            .then("LEFT=0\n");
+        let mut h = host(&d, fake);
+        h.disconnect("site3", 112).unwrap();
+        let calls = h.exec.calls();
+        assert_eq!(calls[0], "/bin/sh -c <script> sh ez2j-site3");
+        assert_eq!(
+            calls[3],
+            "/usr/sbin/pct exec 112 -- /bin/sh -c <script> sh 10.77.0.1"
+        );
+        assert!(HOST_KILL.contains("pkill -KILL -u \"$1\""));
+        // a session that stays is a failure; no account means nothing on the host to end
+        let mut h = host(
+            &d,
+            Fake::default().then("").fail().fail().fail().fail().fail(),
+        );
+        assert_eq!(h.disconnect("site3", 112).unwrap_err(), "disconnect_failed");
+        let mut h = host(
+            &d,
+            Fake::default().then("status: running\n").then("LEFT=1\n"),
+        );
+        assert_eq!(h.disconnect("site9", 113).unwrap_err(), "disconnect_failed");
+        assert_eq!(h.exec.calls()[0], "/usr/sbin/pct status 113");
+        let mut h = host(&d, Fake::default().then("status: running\n").then("NOSS\n"));
+        assert!(h.disconnect("site9", 113).unwrap_err().contains("ct_no_ss"));
+    }
+
+    #[test]
+    fn the_jump_account_is_made_once_in_the_jump_group_with_no_shell() {
+        let d = scratch("acct");
+        fs::write(d.join("group"), "root:x:0:\nez2jump:x:997:\n").unwrap();
+        fs::write(d.join("passwd"), "root:x:0:0::/root:/bin/bash\n").unwrap();
+        // useradd is faked: the test writes what it would have
+        let mut h = host(&d, Fake::default().then(""));
+        let p = d.join("passwd");
+        let e = locked(&d, |held| h.ensure_jump_account(held, "site3")).unwrap_err();
+        assert_eq!(
+            e, "jump_account_differs",
+            "useradd said 0 but nothing reads back"
+        );
+        assert_eq!(
+            h.exec.calls()[0],
+            "/usr/sbin/useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid ez2jump ez2j-site3"
+        );
+        fs::write(
+            &p,
+            "root:x:0:0::/root:/bin/bash\nez2j-site3:x:998:997::/nonexistent:/usr/sbin/nologin\n",
+        )
+        .unwrap();
+        let mut h = host(&d, Fake::default());
+        locked(&d, |held| h.ensure_jump_account(held, "site3")).unwrap();
+        assert!(h.exec.calls().is_empty(), "there already: nothing run");
+        fs::write(&p, "ez2j-site3:x:998:100::/nonexistent:/bin/bash\n").unwrap();
+        let mut h = host(&d, Fake::default());
+        assert_eq!(
+            locked(&d, |held| h.ensure_jump_account(held, "site3")).unwrap_err(),
+            "jump_account_differs"
+        );
+        assert_eq!(h.jump_accounts().unwrap(), ["site3"]);
+    }
+
+    #[test]
+    fn the_roster_is_written_whole_and_put_back() {
+        let d = scratch("roster");
+        let p = d.join("rosters/t-aaa.json");
+        fs::write(&p, "{\"old\":1}\n").unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o640)).unwrap();
+        let mut h = host(&d, Fake::default());
+        let before = locked(&d, |held| h.write_roster(held, "t-aaa", "{\"new\":2}\n")).unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "{\"new\":2}\n");
+        assert_eq!(
+            fs::metadata(&p).unwrap().mode() & 0o7777,
+            0o640,
+            "the old mode is kept"
+        );
+        locked(&d, |held| h.put_back_roster(held, "t-aaa", &before)).unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "{\"old\":1}\n");
+        assert_eq!(
+            h.roster_text("t-aaa").unwrap().as_deref(),
+            Some("{\"old\":1}\n")
+        );
+        fs::write(d.join("rosters/.t-aaa.json.ez2new"), "x").unwrap();
+        assert_eq!(
+            locked(&d, |held| h.write_roster(held, "t-aaa", "{}\n")).unwrap_err(),
+            WriteBad::Refused("temp_exists")
+        );
+        assert_eq!(fs::read_to_string(&p).unwrap(), "{\"old\":1}\n");
+    }
+
+    #[test]
+    fn the_log_gets_one_line_per_call() {
+        let d = scratch("log");
+        let mut h = host(&d, Fake::default());
+        h.log("a");
+        h.log("b");
+        assert_eq!(
+            fs::read_to_string(d.join("log/ssh-key.log")).unwrap(),
+            "a\nb\n"
+        );
+    }
+}
