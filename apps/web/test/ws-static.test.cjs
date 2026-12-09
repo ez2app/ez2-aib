@@ -475,6 +475,22 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       const add9 = store.calls.find((c) => c[0] === 'fav_add');
       ok(add9 && !('seat_id' in add9[1]) && add9[1].message_id === 'm_9' && p6.F.CT.favs.some((f) => f.text === '匯入的一則' && f.id), 'reason: fav_bad_seat_id_sent ' + JSON.stringify(add9));
     })());
+    lateChecks.push((async () => { // 9ad07 REVIEW-pr976 L2(5b560 r8):換版後延續的配對讀收藏 / 送出紀錄回 pair_carried ⇒ 寫「要重新配對,資料都還在」+ 打開〔重新配對〕橫幅,不畫成空清單
+      const mk = (code) => { const banner = []; const box = { banner, acts: ALL.concat(['send_history_list']), said: [], fake: async (t) => { box.sent.push(t); if (box.ok) return t === 'fav_list' ? { favorites: [{ fav_id: 'f1', text: '還在的收藏' }] } : t === 'send_history_list' ? { history: [{ n: 1, text: '還在的紀錄', at: '' }] } : { cats: [] }; const e = new Error(String(code)); e.status = code === 'pair_carried' ? 403 : 500; e.body = { reason: code }; throw e; }, sent: [], ok: false }; vm.createContext(box);
+        vm.runInContext('const act = (t, x) => fake(t, x); const render = () => {}; const say = (m, k) => said.push([m, k]); const errText = (e) => { banner.push(e && e.body && e.body.reason); return "x"; }; const esc = (x) => String(x); const tfs = () => ""; const askLang = () => "zh-TW"; const hasAct = (t) => acts.includes(t);\n' + ws.slice(a, b) + '\nthis.F = { CT, ctFavLoad, ctHistLoad, ctHistHtml, ctFavHtml };', box);
+        return box; };
+      const c1 = mk('pair_carried'); await c1.F.ctFavLoad(); await c1.F.ctHistLoad(); c1.F.CT.favOpen = true;
+      const fh = c1.F.ctFavHtml(), hh = c1.F.ctHistHtml();
+      ok(fh.includes('<div class="empty bad" role="status">更新 AIB 後,這一頁要重新配對才看得到收藏(上方〔重新配對〕);收藏都還在 AIB 裡</div>') && !fh.includes('此分類還沒有收藏'), 'reason: carried_favs_look_empty ' + fh.slice(-260));
+      ok(hh.includes('<div class="empty bad" role="status">更新 AIB 後,這一頁要重新配對才看得到送出紀錄(上方〔重新配對〕);送出紀錄都還在 AIB 裡</div>') && !hh.includes('還沒有送出過'), 'reason: carried_history_looks_empty ' + hh.slice(-200));
+      ok(c1.banner.length >= 2 && c1.banner.every((x) => x === 'pair_carried'), 'reason: carried_no_repair_banner ' + JSON.stringify(c1.banner));
+      // 9ad07 REVIEW-pr983 L1:重新配對成功後再打開,要真的去 act 讀,不能拿 pair_carried 那次的空清單
+      c1.sent.length = 0; c1.ok = true; await c1.F.ctFavLoad(); await c1.F.ctHistLoad();
+      ok(c1.sent.includes('fav_list') && c1.sent.includes('send_history_list') && c1.F.CT.favs.length === 1 && c1.F.CT.hist.length === 1 && !c1.F.CT.favErr && !c1.F.CT.histErr && !c1.F.ctFavHtml().includes('重新配對') && c1.F.ctHistHtml().includes('還在的紀錄'), 'reason: carried_empty_cached ' + JSON.stringify(c1.sent));
+      c1.sent.length = 0; await c1.F.ctFavLoad(); await c1.F.ctHistLoad(); ok(c1.sent.length === 0, 'reason: good_list_read_again ' + JSON.stringify(c1.sent));
+      const c2 = mk('chat_keep_unreadable'); await c2.F.ctFavLoad(); await c2.F.ctHistLoad(); c2.F.CT.favOpen = true;
+      ok(!c2.F.ctFavHtml().includes('重新配對') && c2.F.ctHistHtml().includes('還沒有送出過') && c2.banner.length === 0, 'reason: carried_word_on_other_errors');
+    })());
     ok(ws.includes("const miss = ['send_history_list', 'fav_add', 'fav_edit', 'fav_move', 'fav_cats_set', 'screen_capture'].filter((t) => !ctHas(t));"), 'reason: ct_miss_ignores_fav_acts');
     ok(ws.includes('        ctFavMove(c.f, c.t, c.dir);') && ws.includes("if (f.tag === oldN) ctFavEdit(f, f.text, newN);") && ws.includes("if (f.tag === delN) ctFavEdit(f, f.text, '');") && ws.includes("      ctFavAddText(txt, tag, 'custom:' + Date.now());") && ws.includes("      if (f) ctFavEdit(f, txt, String(CT.favEditTag || '').trim());") && ws.includes("ctFavAddText(h.text, '', 'hist:' + Date.now(), h.at);"), 'reason: fav_clicks_not_wired');
   }
