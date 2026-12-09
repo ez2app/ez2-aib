@@ -24,9 +24,9 @@ use crate::roster::{self, KeyUse, LinesBad, Roster};
 use crate::sshkey::{valid_ssh_key, HOP_FROM, JUMP_DROPIN, NOLOGIN};
 
 /// The sweep's systemd service, word for word (r1 §7). Installed by sheet 2, step 4 (r2 §B), not
-/// before: it takes no arguments and reads no environment. 1 ("worth a look": a customer's own
-/// line, a stale line) is the usual day and not a failure, so systemd marks only 2 / 3 / 4 / 7
-/// failed (aeb5c L2 on r2).
+/// before: it takes no arguments and reads no environment. A day with findings (a customer's
+/// own line, a stale line) still ends 0: they go to the [`Summary`] lines, and only a real
+/// failure (2 / 3 / 4 / 7) makes systemd mark the unit failed (5b560 §H, aeb5c L2 on r2).
 pub const SWEEP_SERVICE: &str = "\
 # Ez2 site ssh-key sweep: takes out ended, revoked and unwanted lines; never adds one. Generated; do not edit by hand.
 [Unit]
@@ -34,7 +34,6 @@ Description=Ez2 site ssh-key sweep
 
 [Service]
 Type=oneshot
-SuccessExitStatus=1
 ExecStart=/usr/local/sbin/aib-cloud-host site ssh-key sweep
 ";
 
@@ -219,24 +218,86 @@ pub struct SweepPlan {
     /// Lines in the container file the sweep did not write: that file and the hop are left as
     /// they are (`legacy_lines file=ct`), the jump file still narrows.
     pub ct_legacy: usize,
-    /// 0, or 1 when anything above is worth a look; the host raises it to 3 / 4 / 7.
+    /// 0, or 3 when the roster could not be used (unreadable, another tenant's, keys not
+    /// migrated, the site's record unusable): what was found goes to [`Summary`], not here
+    /// (5b560 §H). The host raises it to 4 / 7 when a write fails.
     pub rc: u8,
 }
 
-/// The worse of two exit codes, in the order 7 > 4 > 3 > 1 > 0 (r1 §4, r2 §E). 2 is the whole
-/// run's alone (arguments, `not_cut_over`, `busy`) and never comes from a site.
+/// The worse of two exit codes, in the order 7 > 4 > 3 > 0 (r1 §4, r2 §E, 5b560 §H). 2 is the
+/// whole run's alone (arguments, `not_cut_over`, `busy`) and never comes from a site.
 pub fn worse(a: u8, b: u8) -> u8 {
     let rank = |c: u8| match c {
-        7 => 4,
-        4 => 3,
-        3 => 2,
-        1 => 1,
+        7 => 3,
+        4 => 2,
+        3 => 1,
         _ => 0,
     };
     if rank(b) > rank(a) {
         b
     } else {
         a
+    }
+}
+
+/// After how long without a new summary line the host's health says the sweep did not run.
+pub const SUMMARY_STALE_HOURS: u32 = 26;
+
+/// What the sweep found at one site, or at all of them: the one line `site verify` and the
+/// host's health read (5b560 §H). Counts only: no key, no member, no line text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Summary {
+    /// Lines in a shape the sweep did not write (a customer's own, a hand-placed key).
+    pub foreign: usize,
+    /// Lines of a live key that differ from the roster's (kept or taken out).
+    pub stale: usize,
+    /// Lines taken out at their end.
+    pub expired: usize,
+    /// Lines taken out because no live key of the roster opens the site with them: revoked,
+    /// in no roster, or an orphan account's.
+    pub revoked: usize,
+    /// Lines the roster wants that are not there (never added).
+    pub drift: usize,
+}
+
+impl Summary {
+    /// One site's.
+    pub fn of(plan: &SweepPlan) -> Summary {
+        let count = |w: &[What]| plan.notes.iter().filter(|n| w.contains(&n.what)).count();
+        let foreign = match plan.skip {
+            Some(Skip::Legacy { jump, ct }) => jump + ct,
+            _ => plan.ct_legacy,
+        };
+        Summary {
+            foreign,
+            stale: count(&[What::StaleKept, What::StaleRemoved]),
+            expired: count(&[What::Expired]),
+            revoked: count(&[What::Revoked, What::Removed, What::Orphan]),
+            drift: plan.missing,
+        }
+    }
+
+    /// Adds another site's.
+    pub fn add(&mut self, o: Summary) {
+        self.foreign += o.foreign;
+        self.stale += o.stale;
+        self.expired += o.expired;
+        self.revoked += o.revoked;
+        self.drift += o.drift;
+    }
+
+    /// Whether the site's card shows yellow: a foreign line or drift. Expired and revoked lines
+    /// are the sweep doing its work and light nothing.
+    pub fn lights(&self) -> bool {
+        self.foreign > 0 || self.drift > 0
+    }
+
+    /// The log line: `site` is a code, or `*` for the whole run; `ts` the run's time.
+    pub fn line(&self, site: &str, ts: &str) -> String {
+        alloc::format!(
+            "action=sweep_summary site={site} foreign={} stale={} expired={} revoked={} drift={} ts={ts}",
+            self.foreign, self.stale, self.expired, self.revoked, self.drift
+        )
     }
 }
 
@@ -394,7 +455,7 @@ pub fn plan_site(roster: RosterIn<'_>, site: &SiteNow<'_>, now: &str) -> SweepPl
     let mut plan = SweepPlan::default();
     let Some(now_word) = roster::expiry_now(now) else {
         plan.skip = Some(Skip::Unreadable(LinesBad::Now.as_str()));
-        plan.rc = 1;
+        plan.rc = 3;
         return plan;
     };
     // a line the sweep did not write (r2 §A, afb95 L1 on r2): in the jump file (the host's) it
@@ -415,7 +476,6 @@ pub fn plan_site(roster: RosterIn<'_>, site: &SiteNow<'_>, now: &str) -> SweepPl
             ct: legacy_ct,
         });
         plan.ct_unread = site.ct_actual.is_none();
-        plan.rc = 1;
         return plan;
     }
     plan.ct_unread = site.ct_actual.is_none();
@@ -503,13 +563,10 @@ pub fn plan_site(roster: RosterIn<'_>, site: &SiteNow<'_>, now: &str) -> SweepPl
         plan.hop_off = site.hop_on && !ct_held;
     }
     plan.disconnect = jump_changes || ct_changes || orphan;
-    let worth_a_look = plan.skip.is_some()
-        || ct_held
-        || orphan
-        || plan.ct_unread
-        || plan.missing > 0
-        || plan.notes.iter().any(|n| n.what == What::StaleKept);
-    plan.rc = u8::from(worth_a_look);
+    // a roster that could not be used is a failure; anything found is the summary's
+    if plan.skip.is_some() {
+        plan.rc = 3;
+    }
     plan
 }
 
@@ -621,7 +678,7 @@ mod tests {
         assert_eq!(members, [Some("m-01"), None, None]);
         assert_eq!(p.missing, 2, "key 4: one line in each file");
         assert!(p.disconnect && !p.hop_off);
-        assert_eq!(p.rc, 1);
+        assert_eq!(p.rc, 0, "what was found is the summary's, not a failure");
         // the end is a minute: one minute before now the line still opens
         let j9 = jl(&key(1), "202612100016Z");
         let p = plan_site(RosterIn::Read(&r), &site(&[j9.as_str()], None, true), NOW);
@@ -634,7 +691,7 @@ mod tests {
         let check = |line: &str| {
             let jump = [line];
             let p = plan_site(RosterIn::Read(&r), &site(&jump, None, true), NOW);
-            (p.jump.clone(), whats(&p), p.rc)
+            (p.jump.clone(), whats(&p), Summary::of(&p).stale)
         };
         // earlier than the roster's end: kept, logged, 1
         let earlier = jl(&key(1), "202701010000Z");
@@ -690,7 +747,10 @@ mod tests {
             assert_eq!(p.jump, Some(vec![j1.clone()]), "{bad}");
             assert_eq!(whats(&p), [(File::Jump, What::Revoked)], "{bad}");
             assert!(p.disconnect, "{bad}");
-            assert_eq!(p.rc, 1);
+            assert_eq!(p.rc, 0);
+            let sum = Summary::of(&p);
+            assert_eq!((sum.foreign, sum.revoked), (1, 1), "{bad}");
+            assert!(sum.lights());
             // an orphan: its jump file is emptied, its hop left open for the container's line
             let p = plan_site(RosterIn::Orphan, &site(&jump, Some(&ct[..]), true), NOW);
             assert_eq!(p.jump, Some(vec![]), "{bad}");
@@ -716,7 +776,8 @@ mod tests {
                 assert_eq!(p.skip, Some(Skip::Legacy { jump: 1, ct: 1 }), "{bad}");
                 assert_eq!((p.jump.as_ref(), p.ct.as_ref()), (None, None), "{bad}");
                 assert!(p.notes.is_empty() && !p.hop_off && !p.disconnect, "{bad}");
-                assert_eq!(p.rc, 1);
+                assert_eq!(p.rc, 0);
+                assert_eq!(Summary::of(&p).foreign, 2, "{bad}");
             }
         }
         assert_eq!(Skip::Legacy { jump: 1, ct: 0 }.as_str(), "legacy_lines");
@@ -760,7 +821,7 @@ mod tests {
             assert_eq!(whats(&p), [(File::Jump, What::Expired)]);
             assert!(!p.hop_off, "the hop is never closed without a roster");
             assert!(p.ct_unread);
-            assert_eq!(p.rc, 1);
+            assert_eq!(p.rc, 3, "a roster that cannot be used is a failure");
         }
         assert_eq!(Skip::NotMigrated.as_str(), "roster_not_migrated");
         assert_eq!(Skip::TenantMismatch.as_str(), "tenant_mismatch");
@@ -781,7 +842,8 @@ mod tests {
         assert_eq!(p.jump, Some(vec![]));
         assert_eq!(whats(&p), [(File::Jump, What::Orphan)]);
         assert!(p.orphan && p.hop_off && p.disconnect);
-        assert_eq!(p.rc, 1);
+        assert_eq!(p.rc, 0);
+        assert_eq!(Summary::of(&p).revoked, 1);
         // already empty, hop closed: still cut (it may hold a session), nothing to write
         let p = plan_site(RosterIn::Orphan, &site(&[], None, false), NOW);
         assert_eq!(p.jump, None);
@@ -813,7 +875,49 @@ mod tests {
         assert_eq!(p.jump, Some(vec![]));
         assert_eq!(p.ct, None);
         assert!(p.ct_unread);
-        assert_eq!(p.rc, 1);
+        assert_eq!(p.rc, 0);
+    }
+
+    #[test]
+    fn the_summary_counts_what_was_found_and_lights_only_foreign_lines_and_drift() {
+        let r = read(&sample());
+        let j1 = jl(&key(1), "202701010000Z"); // stale, kept
+        let j2 = jl(&key(2), "202702010000Z"); // revoked
+        let j7 = jl(&key(7), "202702010000Z"); // in no roster
+        let j8 = jl(&key(8), "202612010000Z"); // ended
+        let jump = [j1.as_str(), j2.as_str(), j7.as_str(), j8.as_str()];
+        let c1 = cl(&key(1), "202702010000Z");
+        let c4 = cl(&key(4), "202612220930Z");
+        let ct = [c1.as_str(), c4.as_str()];
+        let p = plan_site(RosterIn::Read(&r), &site(&jump, Some(&ct[..]), true), NOW);
+        let one = Summary::of(&p);
+        assert_eq!(
+            one,
+            Summary {
+                foreign: 0,
+                stale: 1,
+                expired: 1,
+                revoked: 2,
+                drift: 1,
+            }
+        );
+        assert!(one.lights(), "drift lights");
+        let quiet = Summary {
+            stale: 1,
+            expired: 3,
+            revoked: 2,
+            ..Summary::default()
+        };
+        assert!(!quiet.lights(), "ended and revoked lines light nothing");
+        let mut all = Summary::default();
+        all.add(one);
+        all.add(one);
+        assert_eq!((all.revoked, all.drift), (4, 2));
+        assert_eq!(
+            all.line("*", NOW),
+            "action=sweep_summary site=* foreign=0 stale=2 expired=2 revoked=4 drift=2 ts=2026-12-10T00:15:00Z"
+        );
+        assert_eq!(SUMMARY_STALE_HOURS, 26);
     }
 
     #[test]
@@ -829,11 +933,12 @@ mod tests {
     #[test]
     fn exit_codes_take_the_worst_in_their_order() {
         let all = |codes: &[u8]| codes.iter().fold(0, |a, b| worse(a, *b));
-        assert_eq!(all(&[0, 1, 3, 4, 7, 1]), 7);
+        assert_eq!(all(&[0, 3, 4, 7, 0]), 7);
         assert_eq!(all(&[7, 4]), 7);
-        assert_eq!(all(&[1, 4, 3]), 4);
-        assert_eq!(all(&[1, 3, 0]), 3);
-        assert_eq!(all(&[0, 1, 0]), 1);
+        assert_eq!(all(&[4, 7]), 7);
+        assert_eq!(all(&[0, 4, 3]), 4);
+        assert_eq!(all(&[3, 4]), 4);
+        assert_eq!(all(&[0, 3, 0]), 3);
         assert_eq!(all(&[0, 0]), 0);
     }
 
@@ -846,7 +951,7 @@ mod tests {
         assert!(SWEEP_TIMER.contains(&format!("\nUnit={SWEEP_UNIT}.service\n")));
         assert!(SWEEP_SERVICE
             .contains("\nExecStart=/usr/local/sbin/aib-cloud-host site ssh-key sweep\n"));
-        assert!(SWEEP_SERVICE.contains("\nSuccessExitStatus=1\n"));
+        assert!(!SWEEP_SERVICE.contains("SuccessExitStatus"));
         assert!(!SWEEP_SERVICE.contains("Environment"));
         for w in [
             What::Removed,

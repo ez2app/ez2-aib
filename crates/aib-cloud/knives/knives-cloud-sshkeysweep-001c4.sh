@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-knives
-# SWP1-SWP21 (001c4 12-10, customer ssh P2b-1: DESIGN-p2b-sshkey-sweep r1-r3): the daily sweep only narrows. A line
+# SWP1-SWP23 (001c4 12-10, customer ssh P2b-1: DESIGN-p2b-sshkey-sweep r1-r3): the daily sweep only narrows. A line
 # in a shape it did not write leaves the whole site as it is when it is in the jump file, and only the container's
 # file and the hop when it is there (r2 §A, r3); without a roster to judge by only ended lines
 # go; a stale line stays only if it is the roster's but for an earlier end; an orphan account is emptied, closed and
 # cut; the hop is closed only when the roster opens nothing; only a missing jump block stops the run; exit codes take
-# the worst in the order 7 > 4 > 3 > 1 > 0; the timer runs daily at 00:15 UTC.
+# the worst in the order 7 > 4 > 3 > 0, findings go to the summary; the timer runs daily at 00:15 UTC.
 # Each knife, put in, must turn its test red. Run from the repo root.
 set -eo pipefail
 set -eu
@@ -72,8 +72,8 @@ sw '        Some(text) if text == JUMP_DROPIN => CutOver::Same,' \
    '        Some(text) if text.starts_with(JUMP_DROPIN) => CutOver::Same, // knife' \
    the_cut_over_is_read_and_only_its_absence_stops
 # SWP16 a stuck write ranks below a rolled-back one
-sw '        7 => 4,' \
-   '        7 => 2, // knife' \
+sw '        7 => 3,' \
+   '        7 => 1, // knife' \
    exit_codes_take_the_worst_in_their_order
 # SWP17 a second calendar line in the timer (at midnight) is not seen
 sw 'Persistent=true
@@ -84,10 +84,10 @@ RandomizedDelaySec=0
 OnCalendar=*-*-* 00:00:00 UTC
 Unit=' \
    the_timer_runs_daily_at_a_quarter_past_midnight_utc_without_arguments
-# SWP18 a stale line kept does not make the site worth a look
-sw '        || plan.notes.iter().any(|n| n.what == What::StaleKept);' \
-   '        || plan.notes.iter().any(|n| n.what == What::StaleKept && false); // knife' \
-   a_stale_line_stays_only_if_it_is_the_roster_s_but_for_an_earlier_end
+# SWP18 a roster that cannot be used does not fail the run (5b560 §H)
+sw '    if plan.skip.is_some() {' \
+   '    if plan.skip.is_some() && false { // knife' \
+   without_a_roster_to_judge_by_only_ended_lines_go
 # SWP19 a customer's own line in the container stops the jump file narrowing too (afb95 L1 on r2)
 sw '    let ct = site.ct_actual.filter(|_| !ct_held).map(|actual| {' \
    '    let ct = site.ct_actual.filter(|_| !ct_held || true).map(|actual| { // knife' \
@@ -96,9 +96,15 @@ sw '    let ct = site.ct_actual.filter(|_| !ct_held).map(|actual| {' \
 sw '        plan.hop_off = site.hop_on && want_jump.is_empty() && !ct_held;' \
    '        plan.hop_off = site.hop_on && want_jump.is_empty() && (!ct_held || true); // knife' \
    a_line_the_sweep_did_not_write_leaves_its_file_and_a_jump_one_the_site
-# SWP21 a day worth a look (1) is marked failed by systemd (aeb5c L2 on r2)
-sw 'SuccessExitStatus=1
-' \
-   'SuccessExitStatus=0
-' \
-   the_timer_runs_daily_at_a_quarter_past_midnight_utc_without_arguments
+# SWP21 a customer's own line in the container is not counted as foreign (5b560 §H)
+sw '            _ => plan.ct_legacy,' \
+   '            _ => plan.ct_legacy * 0, // knife' \
+   a_line_the_sweep_did_not_write_leaves_its_file_and_a_jump_one_the_site
+# SWP22 ended and revoked lines light the site's card
+sw '        self.foreign > 0 || self.drift > 0' \
+   '        self.foreign > 0 || self.drift > 0 || self.expired > 0 // knife' \
+   the_summary_counts_what_was_found_and_lights_only_foreign_lines_and_drift
+# SWP23 a stale line taken out is not counted as stale
+sw '            stale: count(&[What::StaleKept, What::StaleRemoved]),' \
+   '            stale: count(&[What::StaleKept]), // knife' \
+   a_stale_line_stays_only_if_it_is_the_roster_s_but_for_an_earlier_end
