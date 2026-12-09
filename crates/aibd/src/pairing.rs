@@ -2503,8 +2503,15 @@ mod tests {
         assert_eq!(p.reconfirm(&d, "assign"), Ok(()));
         {
             let inner = p.lock();
-            assert!(inner.touch_asks.is_empty(), "reason: reconfirm_counted_shared");
-            assert_eq!(inner.uncounted_asks.len(), 1, "reason: reconfirm_not_in_cap");
+            assert!(
+                inner.touch_asks.is_empty(),
+                "reason: reconfirm_counted_shared"
+            );
+            assert_eq!(
+                inner.uncounted_asks.len(),
+                1,
+                "reason: reconfirm_not_in_cap"
+            );
         }
         let (clock, o) = fake();
         let (p, cred, rec) = carried_touch(Some(true), Some(clock));
@@ -2518,9 +2525,13 @@ mod tests {
             Err("pair_touch_limited"),
             "reason: reconfirm_past_cap"
         );
-        assert!(rec.asked.lock().unwrap().is_empty(), "reason: reconfirm_past_cap");
         assert!(
-            p.uncounted_touch_wait().is_some_and(|w| w <= RECONFIRM_SHORT),
+            rec.asked.lock().unwrap().is_empty(),
+            "reason: reconfirm_past_cap"
+        );
+        assert!(
+            p.uncounted_touch_wait()
+                .is_some_and(|w| w <= RECONFIRM_SHORT),
             "reason: cap_wait"
         );
         // the shared count is untouched: a counted window still opens
