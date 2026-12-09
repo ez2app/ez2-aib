@@ -82,18 +82,23 @@ pub fn fingerprint(blob: &[u8]) -> String {
 pub fn fingerprint_ok(fp: &str) -> bool {
     fp.strip_prefix("SHA256:").is_some_and(|b| {
         b.len() == 43
-            && b
-                .bytes()
+            && b.bytes()
                 .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
     })
 }
 
-fn fields<'a>(body: &'a Value, kind: &str, allowed: &[&str]) -> Result<&'a Map<String, Value>, &'static str> {
+fn fields<'a>(
+    body: &'a Value,
+    kind: &str,
+    allowed: &[&str],
+) -> Result<&'a Map<String, Value>, &'static str> {
     let o = body.as_object().ok_or("invalid_request")?;
     if o.get("type").and_then(Value::as_str) != Some(kind) {
         return Err("invalid_request");
     }
-    if o.keys().any(|k| k != "type" && !allowed.contains(&k.as_str())) {
+    if o.keys()
+        .any(|k| k != "type" && !allowed.contains(&k.as_str()))
+    {
         return Err("invalid_request");
     }
     Ok(o)
@@ -115,11 +120,12 @@ fn card_site(o: &Map<String, Value>) -> Result<(String, String), &'static str> {
 }
 
 /// The card named, unexpired, `owner` or `admin`; its role.
-pub fn card_role(rows: &[crate::ez2_host::Row], id: &str, now: u64) -> Result<String, &'static str> {
-    let r = rows
-        .iter()
-        .find(|r| r.id == id)
-        .ok_or("ez2_card_unknown")?;
+pub fn card_role(
+    rows: &[crate::ez2_host::Row],
+    id: &str,
+    now: u64,
+) -> Result<String, &'static str> {
+    let r = rows.iter().find(|r| r.id == id).ok_or("ez2_card_unknown")?;
     if r.expires_at <= now {
         return Err("ez2_code_expired");
     }
@@ -132,9 +138,21 @@ pub fn card_role(rows: &[crate::ez2_host::Row], id: &str, now: u64) -> Result<St
 /// What a page body asks of the host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
-    List { card: String, site: String },
-    Request { card: String, site: String, key: String, days: u64 },
-    Remove { card: String, site: String, fingerprint: String },
+    List {
+        card: String,
+        site: String,
+    },
+    Request {
+        card: String,
+        site: String,
+        key: String,
+        days: u64,
+    },
+    Remove {
+        card: String,
+        site: String,
+        fingerprint: String,
+    },
 }
 
 /// A page body read. `request`: the key is read again here and its fingerprint must be the one
@@ -157,20 +175,36 @@ pub fn parse(body: &Value) -> Result<Ask, &'static str> {
             if fingerprint(&key.blob) != text(o, "expect_fp")? {
                 return Err("key_mismatch");
             }
-            let days = o.get("days").and_then(Value::as_u64).ok_or("invalid_request")?;
+            let days = o
+                .get("days")
+                .and_then(Value::as_u64)
+                .ok_or("invalid_request")?;
             if !(1..=DAYS_MAX).contains(&days) {
                 return Err("range");
             }
-            Ok(Ask::Request { card, site, key: key.line, days })
+            Ok(Ask::Request {
+                card,
+                site,
+                key: key.line,
+                days,
+            })
         }
         Some(REMOVE) => {
-            let o = fields(body, REMOVE, &["host_id", "site_code", "fingerprint", "ticket"])?;
+            let o = fields(
+                body,
+                REMOVE,
+                &["host_id", "site_code", "fingerprint", "ticket"],
+            )?;
             let (card, site) = card_site(o)?;
             let fingerprint = text(o, "fingerprint")?;
             if !fingerprint_ok(fingerprint) {
                 return Err("invalid_request");
             }
-            Ok(Ask::Remove { card, site, fingerprint: fingerprint.to_owned() })
+            Ok(Ask::Remove {
+                card,
+                site,
+                fingerprint: fingerprint.to_owned(),
+            })
         }
         _ => Err("invalid_request"),
     }
@@ -187,11 +221,15 @@ impl Ask {
     pub fn line(&self) -> (String, Option<Vec<u8>>) {
         match self {
             Ask::List { site, .. } => (format!("site {site} ssh-key list"), None),
-            Ask::Request { site, key, days, .. } => (
+            Ask::Request {
+                site, key, days, ..
+            } => (
                 format!("site {site} ssh-key request {days}"),
                 Some(format!("{key}\n").into_bytes()),
             ),
-            Ask::Remove { site, fingerprint, .. } => (
+            Ask::Remove {
+                site, fingerprint, ..
+            } => (
                 format!("site {site} ssh-key remove"),
                 Some(format!("{fingerprint}\n").into_bytes()),
             ),
@@ -243,7 +281,8 @@ pub fn host_word(rc: Option<i32>, err: &[u8]) -> String {
 pub fn word_ok(w: &str) -> bool {
     (1..=40).contains(&w.len())
         && w.starts_with(|c: char| c.is_ascii_lowercase())
-        && w.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+        && w.bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
 }
 
 /// The host's list, with `now` and `you.role` from here; `not_migrated` never shown.
@@ -263,7 +302,11 @@ pub fn list_view(answer: &Value, site: &str, role: &str, now: &str) -> Option<Va
 }
 
 /// One ask on the host, the card checked first.
-fn on_host(data: &Path, ask: &Ask, now: u64) -> Result<(String, crate::site_seat::Ran), &'static str> {
+fn on_host(
+    data: &Path,
+    ask: &Ask,
+    now: u64,
+) -> Result<(String, crate::site_seat::Ran), &'static str> {
     let role = card_role(&crate::ez2_host::load(data), ask.card(), now)?;
     let endpoint = crate::ez2_host::endpoint_of(data).ok_or("ez2_no_endpoint")?;
     let (line, stdin) = ask.line();
@@ -296,8 +339,10 @@ pub async fn act(st: &crate::api::AppState, body: Value, by: String) -> axum::re
             .and_then(|o| text(o, "public_key"))
             .and_then(check_key);
         return match ok {
-            Ok(k) => axum::Json(json!({"kind": k.kind.as_str(), "fingerprint": fingerprint(&k.blob)}))
-                .into_response(),
+            Ok(k) => {
+                axum::Json(json!({"kind": k.kind.as_str(), "fingerprint": fingerprint(&k.blob)}))
+                    .into_response()
+            }
             Err(c) => refused(c),
         };
     }
@@ -305,7 +350,10 @@ pub async fn act(st: &crate::api::AppState, body: Value, by: String) -> axum::re
         Ok(a) => a,
         Err(c) => return refused(c),
     };
-    if let Ask::Remove { site, fingerprint, .. } = &ask {
+    if let Ask::Remove {
+        site, fingerprint, ..
+    } = &ask
+    {
         let owner = remove_ask(site, fingerprint, by);
         let Some(ticket) = body.get("ticket").and_then(Value::as_str) else {
             return crate::repos::asked(&owner);
@@ -329,10 +377,12 @@ pub async fn act(st: &crate::api::AppState, body: Value, by: String) -> axum::re
     let out = &ran.out[..ran.out.len().min(ANSWER_MAX)];
     let answer: Value = serde_json::from_slice(out).unwrap_or(Value::Null);
     match &ask {
-        Ask::List { site, .. } => match list_view(&answer, site, &role, &crate::install::rfc3339(now)) {
-            Some(v) => axum::Json(v).into_response(),
-            None => refused("unavailable"),
-        },
+        Ask::List { site, .. } => {
+            match list_view(&answer, site, &role, &crate::install::rfc3339(now)) {
+                Some(v) => axum::Json(v).into_response(),
+                None => refused("unavailable"),
+            }
+        }
         Ask::Request { .. } => {
             let id = answer["request_id"].as_str().filter(|r| {
                 r.strip_prefix("R-")
@@ -362,7 +412,8 @@ mod tests {
     use super::*;
 
     /// A real ed25519 public key (made for this test with ssh-keygen; the private half was deleted).
-    const ED: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE11dLMDqJ8SkWAjeRG78BRavunxb1wCO5dfTp9eyOnU";
+    const ED: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE11dLMDqJ8SkWAjeRG78BRavunxb1wCO5dfTp9eyOnU";
 
     fn ed_fp() -> String {
         fingerprint(&check_key(ED).unwrap().blob)
@@ -384,13 +435,19 @@ mod tests {
         ] {
             assert_eq!(check_key(paste).err(), Some(want), "{want}");
         }
-        assert_eq!(check_key(&"a".repeat(PASTE_MAX + 1)).err(), Some("key_too_long"));
+        assert_eq!(
+            check_key(&"a".repeat(PASTE_MAX + 1)).err(),
+            Some("key_too_long")
+        );
     }
 
     #[test]
     fn the_fingerprint_is_ssh_keygen_s() {
         // what ssh-keygen -lf printed for ED
-        assert_eq!(ed_fp(), "SHA256:YpTfabagN6t+Uy8MonYmrKLFnVbJ327Mo7jzr4uczSc");
+        assert_eq!(
+            ed_fp(),
+            "SHA256:YpTfabagN6t+Uy8MonYmrKLFnVbJ327Mo7jzr4uczSc"
+        );
     }
 
     #[test]
@@ -406,20 +463,32 @@ mod tests {
         };
         assert_eq!(
             parse(&req(json!({}))),
-            Ok(Ask::Request { card: "z_a1".into(), site: "s-7jaygm".into(), key: ED.into(), days: 30 })
+            Ok(Ask::Request {
+                card: "z_a1".into(),
+                site: "s-7jaygm".into(),
+                key: ED.into(),
+                days: 30
+            })
         );
         for (extra, want) in [
-            (json!({"expect_fp": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}), "key_mismatch"),
+            (
+                json!({"expect_fp": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}),
+                "key_mismatch",
+            ),
             (json!({"days": 0}), "range"),
             (json!({"days": DAYS_MAX + 1}), "range"),
             (json!({"member": "m1"}), "invalid_request"),
             (json!({"tenant": "acme"}), "invalid_request"),
             (json!({"site_code": "S 1"}), "invalid_request"),
-            (json!({"public_key": "-----BEGIN RSA PRIVATE KEY-----"}), "private_key_refused"),
+            (
+                json!({"public_key": "-----BEGIN RSA PRIVATE KEY-----"}),
+                "private_key_refused",
+            ),
         ] {
             assert_eq!(parse(&req(extra.clone())), Err(want), "{extra}");
         }
-        let rm = json!({"type": REMOVE, "host_id": "z_a1", "site_code": "s-7jaygm", "fingerprint": fp});
+        let rm =
+            json!({"type": REMOVE, "host_id": "z_a1", "site_code": "s-7jaygm", "fingerprint": fp});
         let (line, stdin) = parse(&rm).unwrap().line();
         assert_eq!(line, "site s-7jaygm ssh-key remove");
         assert_eq!(stdin.unwrap(), format!("{fp}\n").into_bytes());
@@ -429,7 +498,9 @@ mod tests {
         assert_eq!(line, "site s-7jaygm ssh-key request 30");
         assert_eq!(stdin.unwrap(), format!("{ED}\n").into_bytes());
         assert_eq!(
-            parse(&json!({"type": LIST, "host_id": "z_a1", "site_code": "s-7jaygm"})).unwrap().line(),
+            parse(&json!({"type": LIST, "host_id": "z_a1", "site_code": "s-7jaygm"}))
+                .unwrap()
+                .line(),
             ("site s-7jaygm ssh-key list".to_owned(), None)
         );
     }
@@ -440,7 +511,10 @@ mod tests {
         use aib_cloud::customer::{parse_owner_request, OwnerRequest, SshKeyAction};
         let fp = ed_fp();
         for (body, want) in [
-            (json!({"type": LIST, "host_id": "z", "site_code": "s-7jaygm"}), SshKeyAction::List),
+            (
+                json!({"type": LIST, "host_id": "z", "site_code": "s-7jaygm"}),
+                SshKeyAction::List,
+            ),
             (
                 json!({"type": REQUEST, "host_id": "z", "site_code": "s-7jaygm", "public_key": ED, "expect_fp": fp, "days": 365}),
                 SshKeyAction::Request { days: 365 },
@@ -454,7 +528,10 @@ mod tests {
             let got = parse_owner_request(&line).unwrap();
             assert_eq!(
                 got,
-                OwnerRequest::SshKey { site: "s-7jaygm", action: want },
+                OwnerRequest::SshKey {
+                    site: "s-7jaygm",
+                    action: want
+                },
                 "{line}"
             );
         }
@@ -471,7 +548,12 @@ mod tests {
             expires_at: exp,
             ca_fp: "SHA256:x".into(),
         };
-        let rows = [card("a", "owner", 200), card("b", "admin", 200), card("c", "analyst", 200), card("d", "owner", 100)];
+        let rows = [
+            card("a", "owner", 200),
+            card("b", "admin", 200),
+            card("c", "analyst", 200),
+            card("d", "owner", 100),
+        ];
         assert_eq!(card_role(&rows, "a", 100), Ok("owner".into()));
         assert_eq!(card_role(&rows, "b", 100), Ok("admin".into()));
         assert_eq!(card_role(&rows, "c", 100), Err("not_admin"));
@@ -516,7 +598,8 @@ mod tests {
         let a = remove_ask("s-7jaygm", &fp, "page:00".into());
         let words = crate::owner_ok::plain_words(a.operation, &a.params).unwrap();
         assert!(words.contains("s-7jaygm") && words.contains(&fp), "{words}");
-        let bad = serde_json::to_vec(&json!({"site": "s-7jaygm", "fingerprint": "SHA256:x"})).unwrap();
+        let bad =
+            serde_json::to_vec(&json!({"site": "s-7jaygm", "fingerprint": "SHA256:x"})).unwrap();
         assert_eq!(crate::owner_ok::plain_words(OP_REMOVE, &bad), None);
     }
 }

@@ -623,8 +623,12 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             let fp = v["fingerprint"]
                 .as_str()
                 .filter(|f| crate::ssh_key_page::fingerprint_ok(f))?;
-            let site = v["site"].as_str().filter(|s| aib_cloud::site::valid_code(s))?;
-            format!("從網站 {site} 撤銷這把 SSH 金鑰:{fp}。撤銷後這把就連不進來,原本連著的連線也會斷開")
+            let site = v["site"]
+                .as_str()
+                .filter(|s| aib_cloud::site::valid_code(s))?;
+            format!(
+                "從網站 {site} 撤銷這把 SSH 金鑰:{fp}。撤銷後這把就連不進來,原本連著的連線也會斷開"
+            )
         }
         crate::ez2_host::OP_ADD => {
             let ca = v["ca_fingerprint"].as_str().filter(|fp| {
