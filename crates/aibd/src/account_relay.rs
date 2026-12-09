@@ -72,13 +72,14 @@ pub fn logout_of(family_name: &str) -> Option<&'static Logout> {
 /// - claude: Windows, the first account (its home alone, andywin). The Mac keeps its login in
 ///   the user's keychain, not under HOME; Linux and another account's CLAUDE_CONFIG_DIR are not
 ///   measured: logout_unavailable.
-/// - codex: measured on the Mac (logout and its control); Windows / Linux
-///   not_yet_windows_verified / not_yet_linux_verified, taken by 5b560 12-09 (codex 三個平台).
+/// - codex: the Mac (logout and its control, VERIFY-b0-codex-control-18992-1209). Windows and
+///   Linux wait for their own measure (5b560 12-09 r2: only what was measured): logout_unavailable.
 pub fn logout_runs_on(family_name: &str, os: &str, first: bool) -> bool {
     match (family_name, os, first) {
         ("claude", "windows", true) => true,
         ("claude", _, _) => false,
-        ("codex", _, _) => true,
+        ("codex", "macos", _) => true,
+        ("codex", _, _) => false,
         _ => false,
     }
 }
@@ -4279,8 +4280,16 @@ mod tests {
                 "reason: claude_run_unmeasured {os} {first}"
             );
         }
-        for os in ["macos", "windows", "linux"] {
-            assert!(logout_runs_on("codex", os, false), "reason: codex_off_{os}");
+        // 5b560 12-09 r2: codex only on the Mac, where it was measured
+        assert!(
+            logout_runs_on("codex", "macos", false),
+            "reason: codex_off_macos"
+        );
+        for os in ["windows", "linux"] {
+            assert!(
+                !logout_runs_on("codex", os, true),
+                "reason: codex_run_unmeasured {os}"
+            );
         }
         assert!(
             !logout_runs_on("agy", "linux", true),
