@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# SY1–SY8 (aeb5c 12-09, 5b560 r8 ③, Andy 「過期:117h」): every AI login card says when its limits were fetched (fetched_at,
+# else observed_at), turns orange past 30 min with 「按同步」, and has 「⟳ 同步上限」 only when aibd lists
+# account_usage_refresh; unavailable / 429 say why and keep the old numbers marked old. Each, broken, turns
+# the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+# SY1 a 117 h old number is not orange (red on usage_old_not_orange)
+k apps/web/dist/ws.js 'age = at ? Math.max(0, nowS - Math.floor(at / 1000)) : null, old = age === null || age > ACU_OLD;' 'age = at ? Math.max(0, nowS - Math.floor(at / 1000)) : null, old = age === null;'
+# SY2 fetched_at is ignored, observed_at says fresher than it is (red on usage_fetched_at_not_used)
+k apps/web/dist/ws.js 'const t = Date.parse(String((r && (r.fetched_at || r.observed_at)) ||' 'const t = Date.parse(String((r && (r.observed_at)) ||'
+# SY3 the button shows on an aibd without the act (red on usage_sync_btn_without_act)
+k apps/web/dist/ws.js 'const y = (S.acuSync && S.acuSync[k]) || {}, can = acuCanSync(),' 'const y = (S.acuSync && S.acuSync[k]) || {}, can = true,'
+# SY4 「unavailable」 is not told apart from ok (red on usage_unavailable_as_new)
+k apps/web/dist/ws.js "      if (r && r.state === 'ok' && Array.isArray(r.rows)) {" '      if (r) {'
+# SY5 a 429 does not hold the button (red on usage_rate_not_waited)
+k apps/web/dist/ws.js "        y.until = Date.now() + sec * 1000; y.msg = '剛同步過,'" "        y.until = 0; y.msg = '剛同步過,'"
+# SY6 a refresh wipes the other providers' rows (red on usage_sync_rows_not_replaced)
+k apps/web/dist/ws.js 'keep = ((S.acu && S.acu.rows) || []).filter((x) => x.engine !== eng);' 'keep = [];'
+# SY7 the button only rereads the old files instead of asking aibd to fetch (red on usage_sync_click_not_wired)
+k apps/web/dist/ws.js "if (sy) { acuSync(String(sy.dataset.acusync)); return; } }" 'if (sy) { acuLoad(true); return; } }'
+# SY8 the device code goes back to hard white and vanishes on the light theme (red on relog_code_white_on_light)
+k apps/web/dist/ws.css 'border:2px solid var(--rlb);color:var(--text);user-select:all;' 'border:2px solid var(--rlb);color:#fff;user-select:all;'
