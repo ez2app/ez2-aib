@@ -5363,15 +5363,15 @@ lateChecks.push((async () => {
     const nowS = Math.floor(Date.now() / 1000), iso2 = (sec) => new Date((nowS - sec) * 1000).toISOString();
     box.S.acu = { rows: [
       { engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 21, observed_at: iso2(117 * 3600) },
-      { engine: 'codex', window: '5h', tier: 'shared', status: 'ok', used_pct: 1, observed_at: iso2(10 * 60), fetched_at: iso2(45 * 60) },
+      { engine: 'codex', window: '5h', tier: 'shared', status: 'ok', used_pct: 1, observed_at: iso2(45 * 60), fetched_at: iso2(10 * 60) }, // 量到 45m 前、aibd 10m 前才存:仍算舊
       { engine: 'grok', window: '5h', tier: 'shared', status: 'ok', used_pct: 3, observed_at: iso2(5 * 60) } ] };
     box.S.acuOpen = { claude: true, codex: true }; box.hasAct = undefined;
     const seg = (h, k, nx) => h.slice(h.indexOf(`data-acuopen="${k}"`), nx ? h.indexOf(`data-acuopen="${nx}"`) : undefined);
     const h0 = box.f();
     ok(!h0.includes('data-acusync') && (h0.match(/<div class="acsync">/g) || []).length === 5, 'reason: usage_sync_btn_without_act');
-    ok(/<span class="acft old">取回 \d\d:\d\d\(117h 前\) · 太舊了<\/span>/.test(seg(h0, 'claude', 'codex')) && /<span class="acm old">過期:117h<\/span>/.test(seg(h0, 'claude', 'codex')), 'reason: usage_old_not_orange ' + seg(h0, 'claude', 'codex').slice(-400));
-    ok(/<span class="acft old">取回 \d\d:\d\d\(45m 前\) · 太舊了<\/span>/.test(seg(h0, 'codex', 'gemini')) && seg(h0, 'codex', 'gemini').includes('<span class="acm old">量於 45m 前</span>'), 'reason: usage_fetched_at_not_used ' + seg(h0, 'codex', 'gemini').slice(-300));
-    ok(/<span class="acft">取回 \d\d:\d\d\(5m 前\)<\/span>/.test(seg(h0, 'grok')) && seg(h0, 'gemini', 'copilot').includes('<span class="acft old">還沒取回過 · 太舊了</span>'), 'reason: usage_fresh_marked_old');
+    ok(/<span class="acft old">量到 \d\d:\d\d\(117h 前\) · 太舊了<\/span>/.test(seg(h0, 'claude', 'codex')) && /<span class="acm old">過期:117h<\/span>/.test(seg(h0, 'claude', 'codex')), 'reason: usage_old_not_orange ' + seg(h0, 'claude', 'codex').slice(-400));
+    ok(/<span class="acft old">量到 \d\d:\d\d\(45m 前\) · 太舊了<\/span>/.test(seg(h0, 'codex', 'gemini')) && seg(h0, 'codex', 'gemini').includes('<span class="acm old">量於 45m 前</span>'), 'reason: usage_old_hidden_by_fetch ' + seg(h0, 'codex', 'gemini').slice(-300));
+    ok(/<span class="acft">量到 \d\d:\d\d\(5m 前\)<\/span>/.test(seg(h0, 'grok')) && seg(h0, 'gemini', 'copilot').includes('<span class="acft old">還沒量到過 · 太舊了</span>'), 'reason: usage_fresh_marked_old');
     box.hasAct = (t) => t === 'account_usage_refresh';
     const h1 = box.f();
     ok(['claude', 'codex', 'gemini', 'copilot', 'grok'].every((k) => seg(h1, k).includes(`<button type="button" class="k acsy" data-acusync="${k}">⟳ 同步上限</button>`)) && seg(h1, 'claude', 'codex').includes('· 太舊了,按同步</span>'), 'reason: usage_sync_btn_missing');
@@ -5381,9 +5381,23 @@ lateChecks.push((async () => {
     await box.acuSync('claude');
     const cl = box.S.acu.rows.filter((r) => r.engine === 'claude'), cx = box.S.acu.rows.filter((r) => r.engine === 'codex');
     ok(JSON.stringify(sent[0]) === '["account_usage_refresh",{"provider":"claude"}]' && cl.length === 1 && cl[0].used_pct === 40 && cl[0].fetched_at === ans.fetched_at && cx.length === 1 && cx[0].used_pct === 1 && !box.S.acuSync.claude.msg && !box.S.acuSync.claude.busy, 'reason: usage_sync_rows_not_replaced ' + JSON.stringify(box.S.acu.rows));
-    ok(/<span class="acft">取回 \d\d:\d\d\(剛剛\)<\/span>/.test(seg(box.f(), 'claude', 'codex')), 'reason: usage_sync_time_not_shown');
+    ok(/<span class="acft">量到 \d\d:\d\d\(剛剛\)<\/span>/.test(seg(box.f(), 'claude', 'codex')), 'reason: usage_sync_time_not_shown');
     ans = { state: 'unavailable', reason_code: 'no_source' }; await box.acuSync('codex');
     ok(box.S.acuSync.codex.bad && box.S.acuSync.codex.msg === '這次取不到(no_source):數字還是舊的' && box.S.acu.rows.find((r) => r.engine === 'codex').used_pct === 1 && seg(box.f(), 'codex', 'gemini').includes('<span class="acsym bad" role="status">這次取不到(no_source):數字還是舊的</span>'), 'reason: usage_unavailable_as_new');
+    // 18992 ed7e85188d:沒開著的席 ⇒ state no_open_seat;gemini / copilot / grok 的席串流不講額度,一律這個 ⇒ 字分開寫,不說「沒開著」
+    ans = { state: 'no_open_seat', source: 'none', fetched_at: null, provider: 'codex', rows: [] }; await box.acuSync('codex');
+    ok(box.S.acuSync.codex.bad && box.S.acuSync.codex.msg === '這家現在沒開著的席,取不到新數字;數字還是舊的', 'reason: usage_no_open_seat_generic ' + box.S.acuSync.codex.msg);
+    ans = { state: 'no_open_seat', source: 'none', fetched_at: null, provider: 'gemini', rows: [] }; await box.acuSync('gemini');
+    ok(box.S.acuSync.gemini.msg === '這家的席不回報額度,沒辦法同步;數字還是舊的', 'reason: usage_no_quota_said_no_seat ' + box.S.acuSync.gemini.msg);
+    // source none:頂層 fetched_at 就算有值也不拿來蓋舊數字(不出假的「剛剛」);每筆自己的 fetched_at 照用
+    const old = new Date(Date.now() - 50 * 60000).toISOString();
+    ans = { state: 'ok', source: 'none', fetched_at: new Date().toISOString(), provider: 'claude', rows: [{ engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 41, observed_at: old }] }; await box.acuSync('claude');
+    const cn = box.S.acu.rows.find((r) => r.engine === 'claude');
+    ok(cn && cn.used_pct === 41 && !('fetched_at' in cn) && !/<span class="acft">量到 \d\d:\d\d\(剛剛\)<\/span>/.test(seg(box.f(), 'claude', 'codex')), 'reason: usage_source_none_stamped_now ' + JSON.stringify(cn));
+    // 9ad07 REVIEW-usage-refresh-ed7e85188d M1 / 5b560:同步時 aibd 把舊串流行的 fetched_at 蓋成現在、observed_at 還是 3 小時前 ⇒ 仍是橘色、不寫「剛剛」(Andy「過期:117h」)
+    ans = { state: 'ok', source: 'seat_stream', fetched_at: new Date().toISOString(), provider: 'codex', rows: [{ engine: 'codex', window: '5h', tier: 'shared', status: 'ok', used_pct: 7, observed_at: new Date(Date.now() - 3 * 3600e3).toISOString(), fetched_at: new Date().toISOString() }] };
+    box.S.acuSync.codex = {}; await box.acuSync('codex');
+    ok(/<span class="acft old">量到 \d\d:\d\d\(3h 前\) · 太舊了,按同步<\/span>/.test(seg(box.f(), 'codex', 'gemini')) && seg(box.f(), 'codex', 'gemini').includes('<span class="acm old">量於 3h 前</span>'), 'reason: usage_sync_washes_old ' + seg(box.f(), 'codex', 'gemini').slice(-400));
     ans = Object.assign(new Error('429'), { status: 429, body: { code: 'usage_refresh_rate', retry_after: 42 } }); await box.acuSync('grok');
     const gy = box.S.acuSync.grok;
     ok(gy.until > Date.now() + 40000 && gy.msg === '剛同步過,42 秒後可以再按' && timers.includes(42050) && seg(box.f(), 'grok').includes('data-acusync="grok" disabled>⟳ 同步上限</button>'), 'reason: usage_rate_not_waited ' + JSON.stringify(gy));
