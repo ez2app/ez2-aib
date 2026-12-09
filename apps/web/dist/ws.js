@@ -2601,6 +2601,7 @@
   const ACU_OLD = 30 * 60;
   const acuAt = (r) => { const t = Date.parse(String((r && (r.fetched_at || r.observed_at)) || '')); return Number.isFinite(t) ? t : 0; };
   const acuCanSync = () => typeof hasAct === 'function' && hasAct('account_usage_refresh') === true;
+  const ACU_NO_QUOTA = ['gemini', 'copilot', 'grok']; // 席串流不講額度的(18992 12-09):按同步一律 no_open_seat
   async function acuSync(k) {
     if (!ACU_ENGINE[k] || !acuCanSync()) return;
     const Y = S.acuSync || (S.acuSync = {}), y = Y[k] || (Y[k] = {});
@@ -2610,10 +2611,12 @@
       const r = await act('account_usage_refresh', { provider: k });
       if (r && r.state === 'ok' && Array.isArray(r.rows)) {
         const eng = ACU_ENGINE[k], keep = ((S.acu && S.acu.rows) || []).filter((x) => x.engine !== eng);
-        const got = r.rows.filter((x) => x && x.engine === eng).map((x) => Object.assign({ fetched_at: r.fetched_at }, x));
+        const stamp = r.source !== 'none' && r.fetched_at ? { fetched_at: r.fetched_at } : {}; // 18992 12-09:source none ⇒ 頂層 fetched_at 是 null;就算有也不拿它蓋舊數字(不出假的「剛剛」)
+        const got = r.rows.filter((x) => x && x.engine === eng).map((x) => Object.assign({}, stamp, x));
         S.acu = Object.assign({}, S.acu || {}, { rows: keep.concat(got) });
         if (!got.length) { y.msg = '取回了,但這家沒有用量數字'; y.bad = true; }
-      } else { y.msg = '這次取不到' + (r && r.reason_code ? '(' + String(r.reason_code) + ')' : '') + ':數字還是舊的'; y.bad = true; }
+      } else if (r && r.state === 'no_open_seat') { y.msg = ACU_NO_QUOTA.includes(k) ? '這家的席不回報額度,沒辦法同步;數字是 AI 登入時讀到的' : '這家現在沒開著的席,取不到新數字;數字還是舊的'; y.bad = true; } // 18992 ed7e85188d:只有 claude / codex 的席串流講額度
+      else { y.msg = '這次取不到' + (r && r.reason_code ? '(' + String(r.reason_code) + ')' : '') + ':數字還是舊的'; y.bad = true; }
     } catch (e) {
       const b = (e && e.body) || {}, ra = Number(b.retry_after);
       if ((e && e.status === 429) || b.code === 'usage_refresh_rate') {
