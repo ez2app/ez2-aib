@@ -1122,7 +1122,8 @@ mod tests {
         assert_eq!(ran, 0, "reason: crosshair_started");
         assert_eq!(
             press(&g, true, Ok(()), &m, || Outcome::Unavailable),
-            Err("capture_unavailable")
+            Err("capture_unavailable"),
+            "reason: unavailable_as_failed"
         );
         let _ = std::fs::remove_dir_all(&m);
     }
