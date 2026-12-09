@@ -2203,7 +2203,7 @@ mod tests {
         // free: the key is read with no lock file, the add is done, the lock given back
         let mut f = Fake::new(&roster(false), &[], &[], false);
         let said = cmd_in(&asked_add(SHEET, &fp), &mut f, &mk!(&count));
-        assert_eq!(said.rc, 0, "{said:?}");
+        assert_eq!(said.rc, 0, "reason: key_not_read_before_the_lock {said:?}");
         assert_eq!(seen.get(), Some(false), "reason: key_read_under_the_lock");
         assert!(!p.lock.exists());
         // another live operation holds it: an add does not wait
