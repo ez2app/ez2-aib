@@ -75,6 +75,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_trust::UNTRUST,
     crate::drive_switch::TOGGLE,
     crate::drive_switch::STATUS,
+    crate::talk_limit::SET,
+    crate::talk_limit::STATUS,
     crate::owner_method::SET,
     crate::owner_method::STATUS,
     crate::seat_move::MOVE,
@@ -460,6 +462,17 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): the same closed list, its site tools
             if let Some(r) = crate::site_seat::site_seat_gate(&st, &key, &body).await {
                 return r;
+            }
+            // the message-limit switch is the person's: a seat never widens its own hour
+            if matches!(
+                body.get("type").and_then(Value::as_str),
+                Some(crate::talk_limit::SET | crate::talk_limit::STATUS)
+            ) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the message limit is set from the built-in page only",
+                );
             }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
@@ -1197,6 +1210,24 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::drive_switch::toggle(st, body, by).await
             } else {
                 crate::drive_switch::status(st).await
+            };
+        }
+        // the message-limit switch (DESIGN-talk-limit-switch): the built-in page in this pairing
+        // only, as talk_resume; the cabin's hour and the rounds stay whatever it says
+        Some(k @ (crate::talk_limit::SET | crate::talk_limit::STATUS)) => {
+            let user_page_sets_no_limit = held_as_user_page(&page).await;
+            if user_page_sets_no_limit || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the message limit is set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return if k == crate::talk_limit::SET {
+                crate::talk_limit::set(st, body, by).await
+            } else {
+                crate::talk_limit::status().await
             };
         }
         // 「加一台測試機」(DESIGN-add-test-host-b4297-1121): the built-in page in this pairing
