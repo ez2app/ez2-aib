@@ -9,9 +9,9 @@
 - **📸 截圖的權限只給一支小程式 `aib-capture`(Mac)**:
   - 以前「螢幕錄製」權限是給 AIB 主程式(清單裡叫 `aibd`),每一個 AI 席位都借得到、看得到你的螢幕;
   - 現在權限只給 `aib-capture` 這支專門截圖的小程式，AI 席位借不到。
-  - 第一次使用：按 📸 旁邊的「打開螢幕錄製設定」→ 系統跳出詢問 → 在清單裡把 `aib-capture` 打勾 → 再按一次 📸。不用按「+」,也不用自己找檔案。
+  - 第一次使用：按 📸 旁邊的「打開螢幕錄製設定」→ 系統跳出詢問 → 在「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」(有些 Mac 叫「螢幕錄製」)的清單裡把 `aib-capture` 打勾 → 再按一次 📸。不用按「+」,也不用自己找檔案。
   - 清單裡如果還勾著 `aibd`,📸 會先請你把那一筆拿掉(選起來按「−」),拿掉之後才會截圖。
-  - 勾了還是不行時，請照本頁下面的「安裝」段重新安裝 AIB(頁面上會寫「請用換版單重裝 AIB」);只重新開 AIB 不會讓權限回來。
+  - 勾了還是不行時，請照本頁下面的「安裝」段重新安裝 AIB;只重新開 AIB 不會讓權限回來。
 - **輸入框下面的按鈕併成一行**:📸 截圖、待決、訊息、指令。
   - 滑鼠停在 📸 上會浮出更多工具(錄影、取色、附件);錄影還沒做好，標「即將開放」。
   - 收藏收進「指令」裡;「等你決定」改叫「待決」,「待審訊息」改叫「訊息」。
@@ -53,7 +53,7 @@
 ## 這一版的驗證(照實)
 - 實測數字與收據放在 GitHub 這一版的 release 頁(倉裡這份不放數字)。
 - Mac 的截圖權限換手(拿掉 `aibd`、勾 `aib-capture`、截圖、Esc 取消)要有人在螢幕前按;發版前實按，結果記在 release 頁。
-- Windows:整套編譯與測試在雲端 Windows CI 與一台 Windows 實機上跑過;頁面在 Windows 的實際畫面以 release 頁的紀錄為準。
+- Windows:發版前會在雲端 Windows CI 與一台 Windows 實機上跑整套編譯與測試，跑完把紀錄補在 release 頁;頁面在 Windows 的實際畫面也以 release 頁的紀錄為準。
 
 ## In English
 
@@ -63,7 +63,7 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 **Host and site management are still previews: give them only test sites and test containers you can throw away, never a live site.**
 
 ### New since preview.19
-- **Mac: the Screen Recording permission goes to one small program, `aib-capture`**, not to AIB's main program (`aibd`), so AI seats can no longer borrow it. First time: press 「打開螢幕錄製設定」 next to 📸, let the system ask, tick `aib-capture`, press 📸 again (no "+", no file to find). If `aibd` is still ticked in that list, 📸 asks you to remove it first. If it is ticked and still refused, reinstall AIB with the Install section below (the page says 「請用換版單重裝 AIB」); restarting AIB does not bring the permission back.
+- **Mac: the Screen Recording permission goes to one small program, `aib-capture`**, not to AIB's main program (`aibd`), so AI seats can no longer borrow it. First time: press 「打開螢幕錄製設定」 next to 📸, let the system ask, tick `aib-capture`, press 📸 again (no "+", no file to find). If `aibd` is still ticked in that list, 📸 asks you to remove it first. If it is ticked and still refused, reinstall AIB with the Install section below; restarting AIB does not bring the permission back.
 - **The buttons under the input box are one row**: 📸, 待決 (decisions), 訊息 (messages), 指令 (commands). Hovering 📸 shows more tools (recording, colour picker, attachment; recording is not ready yet and says "coming soon"). Shortcuts: screenshot ⌃⇧S, recording ⌃⇧V, colour picker ⌃⇧C (Ctrl+Shift+the same letter on Windows), changeable in that tool row; they work while the AIB page is in front.
 - **When this version was installed**: hover 「AIB」 at the top left; a small grey line under the version says when it was put in place.
 - **AI login card**: Codex "rebind" no longer breaks the page and sends only the provider you pressed; the Codex login code fits on one line; 「⟳ 同步上限」 says when its numbers were measured and marks old ones; Claude's new login address claude.ai is no longer blocked.
@@ -89,7 +89,7 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
   - macOS:`~/Library/Application Support/app.Ez2.AIB`(內有 `aibd.sqlite`)
   - Windows:`%LOCALAPPDATA%\Ez2\AIB\data`(若舊裝已有 `%APPDATA%\Ez2\AIB\data` 則為該資料夾——兩個都看、有哪個備哪個;若有設 `AIBD_DATA_DIR` 則以該路徑為準)
 - 關掉 aibd 時，正在跑的 AI 席位會一起停掉(資料留著)。
-- 要退回舊版：關掉 aibd → 把備份的資料夾整個放回原位 → 再裝回舊版。退回 preview.19 或更早之後，📸 會停用;**請不要把 `aibd` 加回「螢幕錄製」清單**。
+- 要退回舊版：關掉 aibd → 把備份的資料夾整個放回原位 → 再裝回舊版。退回 preview.19 或更早之後，舊版的 📸 只能靠在「螢幕錄製」清單裡勾 `aibd` 才能用，而那樣每一個 AI 席位都看得到你的螢幕;**請先不要用 📸,也不要把 `aibd` 加回清單**。
 - **Mac 升級後一定要做的兩件事**(要用 📸 才需要):
   1. **第一次升到 2.0 時**:到「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」(有些 Mac 叫「螢幕錄製」),在清單裡選起舊的 `aibd` 那一列，按清單下方的「−」把它移除。
   2. **每次升級之後**:回到 AIB 頁面按 📸 旁的「打開螢幕錄製設定」,在同一個清單裡重新把 `aib-capture` 打勾。原因是目前 AIB 還沒有 Apple 的正式簽章，每一版的 `aib-capture` 在系統看來都是一支新程式。
@@ -101,15 +101,15 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 ```sh
 V=2.0.0
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
-curl -fLO "$B/SHA256SUMS" && mkdir -p ~/.local/bin || exit 1
-for T in aibd aib-capture; do
-  F=$T-$V-aarch64-apple-darwin
-  curl -fLO "$B/$F" && grep " $F\$" SHA256SUMS | shasum -a 256 -c - \
-    && chmod +x "$F" && mv "$F" ~/.local/bin/$T || { echo "stopped at $T"; break; }
-done
-~/.local/bin/aibd --version && ~/.local/bin/aibd selfcheck
+A=aibd-$V-aarch64-apple-darwin
+C=aib-capture-$V-aarch64-apple-darwin
+curl -fLO "$B/SHA256SUMS" && curl -fLO "$B/$A" && curl -fLO "$B/$C" \
+  && grep -e " $A\$" -e " $C\$" SHA256SUMS | shasum -a 256 -c - \
+  && chmod +x "$A" "$C" && mkdir -p ~/.local/bin \
+  && mv "$C" ~/.local/bin/aib-capture && mv "$A" ~/.local/bin/aibd \
+  && ~/.local/bin/aibd --version && ~/.local/bin/aibd selfcheck
 ```
-檢查碼不一致時會停下，不會安裝。想直接打 `aibd` 執行，要把 `~/.local/bin` 加進 PATH;不加也可以用完整路徑 `~/.local/bin/aibd`。
+兩支都下載好、檢查碼都對了，才會一起放進去;任何一步不對就停下，不會只換掉其中一支。想直接打 `aibd` 執行，要把 `~/.local/bin` 加進 PATH;不加也可以用完整路徑 `~/.local/bin/aibd`。
 
 **Windows(命令提示字元 cmd,整段貼上;Windows 10 1803 以上內建 curl.exe 與 certutil)**
 ```bat
