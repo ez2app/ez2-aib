@@ -5803,6 +5803,16 @@ lateChecks.push((async () => {
     ok(/<span class="acft">取回 \d\d:\d\d\(剛剛\)<\/span>/.test(seg(box.f(), 'claude', 'codex')), 'reason: usage_sync_time_not_shown');
     ans = { state: 'unavailable', reason_code: 'no_source' }; await box.acuSync('codex');
     ok(box.S.acuSync.codex.bad && box.S.acuSync.codex.msg === '這次取不到(no_source):數字還是舊的' && box.S.acu.rows.find((r) => r.engine === 'codex').used_pct === 1 && seg(box.f(), 'codex', 'gemini').includes('<span class="acsym bad" role="status">這次取不到(no_source):數字還是舊的</span>'), 'reason: usage_unavailable_as_new');
+    // 18992 ed7e85188d:沒開著的席 ⇒ state no_open_seat;gemini / copilot / grok 的席串流不講額度,一律這個 ⇒ 字分開寫,不說「沒開著」
+    ans = { state: 'no_open_seat', source: 'none', fetched_at: null, provider: 'codex', rows: [] }; await box.acuSync('codex');
+    ok(box.S.acuSync.codex.bad && box.S.acuSync.codex.msg === '這家現在沒開著的席,取不到新數字;數字還是舊的', 'reason: usage_no_open_seat_generic ' + box.S.acuSync.codex.msg);
+    ans = { state: 'no_open_seat', source: 'none', fetched_at: null, provider: 'gemini', rows: [] }; await box.acuSync('gemini');
+    ok(box.S.acuSync.gemini.msg === '這家的席不回報額度,沒辦法同步;數字是 AI 登入時讀到的', 'reason: usage_no_quota_said_no_seat ' + box.S.acuSync.gemini.msg);
+    // source none:頂層 fetched_at 就算有值也不拿來蓋舊數字(不出假的「剛剛」);每筆自己的 fetched_at 照用
+    const old = new Date(Date.now() - 50 * 60000).toISOString();
+    ans = { state: 'ok', source: 'none', fetched_at: new Date().toISOString(), provider: 'claude', rows: [{ engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 41, observed_at: old }] }; await box.acuSync('claude');
+    const cn = box.S.acu.rows.find((r) => r.engine === 'claude');
+    ok(cn && cn.used_pct === 41 && !('fetched_at' in cn) && !/<span class="acft">取回 \d\d:\d\d\(剛剛\)<\/span>/.test(seg(box.f(), 'claude', 'codex')), 'reason: usage_source_none_stamped_now ' + JSON.stringify(cn));
     ans = Object.assign(new Error('429'), { status: 429, body: { code: 'usage_refresh_rate', retry_after: 42 } }); await box.acuSync('grok');
     const gy = box.S.acuSync.grok;
     ok(gy.until > Date.now() + 40000 && gy.msg === '剛同步過,42 秒後可以再按' && timers.includes(42050) && seg(box.f(), 'grok').includes('data-acusync="grok" disabled>⟳ 同步上限</button>'), 'reason: usage_rate_not_waited ' + JSON.stringify(gy));
