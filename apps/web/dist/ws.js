@@ -11976,7 +11976,7 @@
     checked: '這把是 {k} · {f}', daysL: '有效期', days: '{x} 天', send: '確定(確認身分)', cancel: '取消', busy: '處理中…', who: '誰的',
     sent: '已送出申請 {x}。請到 {m} 收信,按「是這把」;客服登記好之後,這把會出現在上面。', sentNoMail: '已送出申請 {x}。請到你的信箱收信,按「是這把」;客服登記好之後,這把會出現在上面。',
     reqWait: '申請 {x}:等你到信箱按確認', reqOk: '申請 {x}:你已確認,等客服登記', rm: '撤銷', rmAsk: '撤銷後這把馬上不能用,連著的也會斷。', renew: '續期',
-    cfgT: '連線設定(貼進 ~/.ssh/config)', khT: '主機識別(貼進 ~/.ssh/known_hosts)', copy: '複製', copied: '已複製', copyBad: '這個瀏覽器不給複製,請自己選取',
+    cfgT: '連線設定(用 SSH 連進網站)', khT: '主機識別(貼進 ~/.ssh/known_hosts)', copyCfg: '複製連線設定', copyKh: '複製主機識別', copied: '已複製', copyBad: '這個瀏覽器不給複製,請自己選取',
     keyFile: '把 IdentityFile 那一行改成你的私鑰檔名(檔案留在你自己電腦,不要給任何人)',
     noCheck: '這台電腦叫不出本人確認的視窗(生物辨識、系統密碼或 PIN),所以不能從這台加金鑰。請換一台有設這些的電腦,或請網站擁有者幫你聯絡客服。',
   };
@@ -12103,8 +12103,9 @@
         <span class="sskbtns"><label class="k sskfile">${esc(sshkW('file'))}<input type="file" class="sskfin" accept=".pub" data-sskfile="1" hidden></label>${K.chk ? '' : `<button type="button" class="k g" data-ssk="check" ${at}${K.busy ? ' disabled' : ''}>${esc(sshkW('check'))}</button>`}</span>${chk}
         <span class="sskbtns">${K.chk ? `<button type="button" class="k g" data-ssk="send" ${at}${K.busy ? ' disabled' : ''}>${esc(sshkW('send'))}</button>` : ''}<button type="button" class="k" data-ssk="close" ${at}>${esc(sshkW('cancel'))}</button></span></div>`;
     const mineOn = G.keys.some((k) => k.member === me && !k.revoked && (sshkDaysLeft(k.expires) || 0) >= 0), C = mineOn ? sshkCfg(G, sc) : null;
-    const cp = (k, v) => `<button type="button" class="k sm2" data-ssk="cp" data-sskcp="${k}" ${at}>${esc(K.cp === k ? sshkW('copied') : sshkW('copy'))}</button>`;
-    const cfg = C ? `<div class="sskcfg"><small>${esc(sshkW('cfgT'))}</small>${cp('cfg')}<pre>${esc(C.cfg)}</pre>${C.kh ? `<small>${esc(sshkW('khT'))}</small>${cp('kh')}<pre>${esc(C.kh)}</pre>` : ''}<div class="apn">${esc(sshkW('keyFile'))}</div>${K.cpErr ? `<div class="trm bad">${esc(sshkW('copyBad'))}</div>` : ''}</div>` : '';
+    const cp = (k) => `<button type="button" class="k sm2" data-ssk="cp" data-sskcp="${k}" ${at}>${esc(K.cp === k ? sshkW('copied') : sshkW(k === 'kh' ? 'copyKh' : 'copyCfg'))}</button>`;
+    // 站卡在左欄,很窄 ⇒ 片段預設收合,先給「複製」;要看再展開(複製的字跟展開看到的是同一份)
+    const cfg = C ? `<details class="sskcfg"${K.cfgOpen ? ' open' : ''}><summary class="ssksum" data-ssk="cfgt" ${at}>${esc(sshkW('cfgT'))}</summary><span class="sskbtns">${cp('cfg')}${C.kh ? cp('kh') : ''}</span><small>~/.ssh/config</small><pre>${esc(C.cfg)}</pre>${C.kh ? `<small>${esc(sshkW('khT'))}</small><pre>${esc(C.kh)}</pre>` : ''}<div class="apn">${esc(sshkW('keyFile'))}</div></details>${K.cpErr ? `<div class="trm bad">${esc(sshkW('copyBad'))}</div>` : ''}` : '';
     return `<div class="sskp" ${at}><b class="sskt">${esc(sshkW('title'))}</b>${hk}${list}${reqs}${form}${msg}${cfg}</div>`;
   }
   async function sshkClick(x) {
@@ -12120,6 +12121,7 @@
     else if (k === 'rmok') await sshkRemove(id, sc, b.dataset.sskfp || '');
     else if (k === 'cp') { const C = K.got ? sshkCfg(K.got, sc) : null, v = C ? (b.dataset.sskcp === 'kh' ? C.kh : C.cfg) : ''; if (v) { try { await navigator.clipboard.writeText(v); K.cp = b.dataset.sskcp; K.cpErr = false; } catch (e) { K.cp = ''; K.cpErr = true; } render(); } }
     else if (k === 'panel') { K.open = !K.open; render(); }
+    else if (k === 'cfgt') K.cfgOpen = !(b.parentElement && b.parentElement.open); // 收合框自己開關,只記住狀態給下次重畫
     return true;
   }
   if (typeof document !== 'undefined' && document.addEventListener) {
@@ -12136,7 +12138,7 @@
       sshkTake1(t.querySelector('[data-sskf]'), dt ? dt.getData('text/plain') : '');
     }, true);
     document.addEventListener('change', (e) => { const t = e.target; if (t && t.matches && t.matches('[data-sskfile]')) sshkFile(t); else if (t && t.matches && t.matches('select[data-ssk="days"]')) { const K = sshkS(t.dataset.sskid, t.dataset.ssksc); K.days = Number(t.value) || 90; } }, true);
-    document.addEventListener('input', (e) => { const t = e.target; if (!(t && t.matches && t.matches('[data-sskf]'))) return; e.stopPropagation(); if (sshkPriv(t.value)) return sshkRefuse(t); const b = t.closest('[data-sskid]'); if (b) { const K = sshkS(b.dataset.sskid, b.dataset.ssksc); K.draft = t.value.slice(0, SSHK_TEXT_MAX); if (K.chk) { K.chk = null; render(); } } }, true);
+    document.addEventListener('input', (e) => { const t = e.target; if (!(t && t.matches && t.matches('[data-sskf]'))) return; e.stopPropagation(); if (sshkPriv(t.value)) return sshkRefuse(t); const b = t.closest('[data-sskid]'); if (b) { const K = sshkS(b.dataset.sskid, b.dataset.ssksc); K.draft = t.value.slice(0, SSHK_TEXT_MAX); if (K.msg && K.msg.bad) { K.msg = null; const m = b.querySelector('.trm.bad'); if (m) m.remove(); } if (K.chk) { K.chk = null; render(); } } }, true);
   }
   function ezSiteHtml(h, R, s, dead) {
     // ebab8 12:48:主機回的這一列讀不出來(網域太長或格式不對):不展開、沒有任何按鈕,只顯示站碼與找維運一句

@@ -8753,6 +8753,9 @@ const shortcutChecks = (async () => {
   ok(ws.includes("if (sshkPriv(t.value)) return sshkRefuse(t);") && ws.includes("if (typeof sshkDropOk === 'function' && sshkDropOk(e)) return '';") && ws.includes("  if (typeof sshkWire === 'function') sshkWire(el);"), 'reason: sshk_events_not_wired');
   ok(ws.includes("if (f.size > SSHK_FILE_MAX) { K.msg = { bad: true, text: SSHK_E.file_big }; return render(); }"), 'reason: sshk_big_file_read');
   ok(!/SC_KEEP[^\n]*sskin/.test(ws), 'reason: sshk_box_kept');
+  // 走查抓到:擋過私鑰後再打正確的公鑰,紅字還留著 ⇒ 打字就拿掉那一句(不重畫,游標不跳);站卡在窄的左欄 ⇒ 設定片段預設收合,先給複製鈕
+  ok(ws.includes("if (K.msg && K.msg.bad) { K.msg = null; const m = b.querySelector('.trm.bad'); if (m) m.remove(); }"), 'reason: sshk_old_red_kept');
+  ok(ws.includes('<details class="sskcfg"${K.cfgOpen ? \' open\' : \'\'}>'), 'reason: sshk_config_not_folded');
   ok(ws.includes("${sshkOn && sshkK.open ? sshkHtml(h, s) : ''}") && ws.includes("    if (x.closest('[data-ssk]') && await sshkClick(x)) return;"), 'reason: sshk_panel_not_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
