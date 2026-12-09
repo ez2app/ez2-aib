@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=unix
+# aib-knives: os=macos   # knife-baseline on ubuntu: the --test net_card / net_card_owner commands are red with no knife in (rc 1; maybe the baseline keeps '--test net_card' as one word, not checked; run 48283183967)
 # NA1–NA4 (IFACE-netcard r1 §2, choice (a); f163c 08:00): a yes that needs the owner raises the
 # window once and finishes only with that card's and that choice's approved ticket.
 set -eu

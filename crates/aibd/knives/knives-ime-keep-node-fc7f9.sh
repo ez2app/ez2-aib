@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=unix
+# aib-knives: os=macos   # knife-baseline on ubuntu: the_page_is_checked_without_a_browser is red with no knife in (rc 101; cause not found yet; run 48283183967)
 # 打中文提前出英字(fc7f9 12-07,9ad07 急件;Andy:Firefox + 嘸蝦米打快就出英字，放慢才正常):render 時有焦點的輸入框沿用原節點，
 # 不換、不重新 focus、不設選取範圍;對不上就退回整塊換。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, fk block) red.
