@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | login-key init | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off | act <ez2_host_list|ez2_host_run> [<json>]";
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
+/// How long one answer of aibd may take.
+const ANSWER_WAIT: Duration = Duration::from_secs(40);
 
 struct Client {
     addr: SocketAddr,
@@ -71,6 +73,16 @@ impl Client {
         parse_response(&self.send_raw(method, path, &headers, &body)?)
     }
 
+    /// [`Client::request`] for an act that may take longer than [`ANSWER_WAIT`].
+    fn request_within(&self, body: &Value, wait: Duration) -> Result<Value, String> {
+        let headers = format!(
+            "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+            self.token
+        );
+        let body = serde_json::to_vec(body).map_err(|e| e.to_string())?;
+        parse_response(&self.send_raw_within("POST", "/api/v1/act", &headers, &body, wait)?)
+    }
+
     /// `DELETE /api/v1/seats/{id}` marked as asked by ctl (S89-state, IFACE r1 §8).
     fn archive(&self, seat: &str) -> Result<Value, String> {
         let headers = format!("Authorization: Bearer {}\r\nX-Aib-By: ctl\r\n", self.token);
@@ -86,10 +98,21 @@ impl Client {
         headers: &str,
         body: &[u8],
     ) -> Result<Vec<u8>, String> {
+        self.send_raw_within(method, path, headers, body, ANSWER_WAIT)
+    }
+
+    fn send_raw_within(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &str,
+        body: &[u8],
+        wait: Duration,
+    ) -> Result<Vec<u8>, String> {
         let mut stream = TcpStream::connect_timeout(&self.addr, Duration::from_secs(5))
             .map_err(|e| format!("connect: {e}"))?;
         stream
-            .set_read_timeout(Some(Duration::from_secs(40)))
+            .set_read_timeout(Some(wait))
             .map_err(|e| e.to_string())?;
         stream
             .set_write_timeout(Some(Duration::from_secs(5)))
@@ -98,7 +121,7 @@ impl Client {
         stream
             .write_all(body)
             .map_err(|e| format!("request body: {e}"))?;
-        let deadline = Instant::now() + Duration::from_secs(40);
+        let deadline = Instant::now() + wait;
         let mut raw = Vec::new();
         let mut buf = [0_u8; 8192];
         loop {
@@ -1974,12 +1997,22 @@ fn host_exec(c: &Client, args: &Value) -> Result<String, String> {
     Ok(r.to_string())
 }
 
+/// How long a site tool's answer may take. A push or an undo first waits for the person (120 s), then for the host (its steps end at
+/// 300 s, a last call may take 300 s more): an AI that stopped listening at [`ANSWER_WAIT`] was
+/// told its push failed while aibd went on with it. A reading is one call of at most 40 s.
+fn site_wait(tool: &str) -> Duration {
+    Duration::from_secs(match tool {
+        aibd::site_seat::PUSH | aibd::site_seat::PUSH_UNDO => 660,
+        _ => 60,
+    })
+}
+
 /// A 管理網站 seat's tool: the arguments go as they are (aibd checks every field); the answer is
 /// aibd's narrowed JSON.
 fn site_act(c: &Client, tool: &str, args: &Value) -> Result<String, String> {
     let mut body = args.as_object().cloned().unwrap_or_default();
     body.insert("type".into(), json!(tool));
-    let r = c.request("POST", "/api/v1/act", Some(Value::Object(body)))?;
+    let r = c.request_within(&Value::Object(body), site_wait(tool))?;
     Ok(r.to_string())
 }
 
@@ -4260,6 +4293,46 @@ mod tests {
             },
             thread,
         )
+    }
+
+    /// A site tool listens as long as aibd may work on it: a push waits for the person first.
+    #[test]
+    fn a_push_is_listened_to_until_it_ends() {
+        use aibd::site_seat::{LOGS, PUSH, PUSH_UNDO};
+        for t in [PUSH, PUSH_UNDO] {
+            assert!(
+                site_wait(t) > Duration::from_secs(120 + 300),
+                "reason: push_given_up_early {t}"
+            );
+        }
+        assert!(
+            site_wait(LOGS) > Duration::from_secs(40),
+            "reason: logs_given_up_early"
+        );
+        // the wait given is the one kept: nobody answers here
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let c = Client {
+            addr: l.local_addr().unwrap(),
+            token: "t".into(),
+        };
+        let t0 = Instant::now();
+        assert!(c
+            .request_within(&json!({"type": PUSH}), Duration::from_millis(300))
+            .is_err());
+        assert!(
+            t0.elapsed() < Duration::from_secs(20),
+            "reason: wait_not_kept"
+        );
+        let (c, server) = fake(vec![r#"{"done":true}"#]);
+        assert_eq!(
+            site_act(&c, PUSH, &json!({"site": "abcd2345"})).as_deref(),
+            Ok(r#"{"done":true}"#)
+        );
+        let sent = server.join().unwrap().remove(0);
+        assert!(
+            sent.starts_with("POST /api/v1/act ") && sent.contains(r#""type":"site_push""#),
+            "reason: push_request {sent}"
+        );
     }
 
     /// S89-live-1: pair redeems its own code, asks y, confirms, keeps the credential 0600;
