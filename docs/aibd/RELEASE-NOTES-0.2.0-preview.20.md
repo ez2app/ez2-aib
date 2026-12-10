@@ -10,11 +10,12 @@
 - 已經在用 preview.19 的也建議更新：照下面「安裝」整段重貼，再把開著的「安全」席與管主機席關掉、重新開啟。
 
 ## 這一版的驗證（照實）
-- aibd 的程式碼和 aibd-v0.2.0-preview.19 相比，只改了上面那兩項；cloud-host 的驗證在它自己的說明裡。
+- aibd 的程式碼和 aibd-v0.2.0-preview.19 相比，只改了上面寫的；cloud-host 的驗證在它自己的說明裡。
+- 在 Mac 上用各家真的程式、對測試用的服務驗過；Windows 沒有實機驗，也沒有用真帳號登入驗。
 
 ## In English
 ### What is new
-aibd 0.2.0-preview.20 changes the settings that safe seats and host seats start with, and how text is passed to the AI. Grok, Copilot and Antigravity seats answer again after they are restarted or AIB itself restarts; such a seat starts a new conversation and does not remember the earlier one. We recommend updating, then closing your open safe and host seats and opening them again. aib-drive and aib-slice only follow the version number. What else is new in this version is in the cloud host (aib-cloud-host); see the cloud-host 0.2.0-preview.20 notes. Hand the host and site features only test sites and test containers you can throw away.
+aibd 0.2.0-preview.20 changes the settings that safe seats and host seats start with, and how text is passed to the AI. Grok, Copilot and Antigravity seats answer again after they are restarted or AIB itself restarts; such a seat starts a new conversation and does not remember the earlier one. We recommend updating, then closing your open safe and host seats and opening them again. Checked on a Mac with each vendor's real program against a test service; not checked on a real Windows computer, nor signed in with a real account. aib-drive and aib-slice only follow the version number. What else is new in this version is in the cloud host (aib-cloud-host); see the cloud-host 0.2.0-preview.20 notes. Hand the host and site features only test sites and test containers you can throw away.
 
 ## 支援平台
 | 平台 | 檔案 |
