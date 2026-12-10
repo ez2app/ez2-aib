@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 53] = [
+pub const ACTIONS: [(&str, &str); 54] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -140,6 +140,7 @@ pub const ACTIONS: [(&str, &str); 53] = [
         "讓管理網站席在一段時間內推程式到網站",
     ),
     (crate::site_seat::OP_OPEN, "開一個管理網站席"),
+    (crate::ssh_key_page::OP_REMOVE, "撤銷網站的一把 SSH 金鑰"),
     (crate::owner_key_web::OP, "建立這台電腦的擁有者鑰匙"),
     (crate::site_op_web::OP, "在 Ez2 主機上開站 / 停機封存"),
     (crate::site_register::OP, "登記開站簽核單建的測試容器"),
@@ -629,6 +630,17 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 piece(&v, "site")?,
             )
         }
+        crate::ssh_key_page::OP_REMOVE => {
+            let fp = v["fingerprint"]
+                .as_str()
+                .filter(|f| crate::ssh_key_page::fingerprint_ok(f))?;
+            let site = v["site"]
+                .as_str()
+                .filter(|s| aib_cloud::site::valid_code(s))?;
+            format!(
+                "從網站 {site} 撤銷這把 SSH 金鑰:{fp}。撤銷後這把就連不進來,原本連著的連線也會斷開"
+            )
+        }
         crate::ez2_host::OP_ADD => {
             let ca = v["ca_fingerprint"].as_str().filter(|fp| {
                 fp.len() <= 60
@@ -967,6 +979,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::ez2_host::OP_ADD, Idle::Checked),
     // 管理網站 seat: every push / undo changes the site; every link is a new one
     (crate::site_seat::OP_WINDOW, Idle::Changes),
+    // the host answers key_unknown for a key it does not hold
+    (crate::ssh_key_page::OP_REMOVE, Idle::Changes),
     (crate::site_seat::OP_OPEN, Idle::Changes),
     // a key already there is owner_key_exists before the ask
     (crate::owner_key_web::OP, Idle::Checked),
@@ -1084,6 +1098,9 @@ pub const WIRED: &[&str] = &[
     // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202 r2): the owner's push window for one seat and site
     crate::site_seat::OP_WINDOW,
     crate::site_seat::OP_OPEN,
+    // one key taken off one site through the customer entry, the whole fingerprint in the window
+    // (customer SSH P4 API r2)
+    crate::ssh_key_page::OP_REMOVE,
     // this computer's owner key made from the built-in page (Andy 12-01 21:2x; ebab8 21:30)
     crate::owner_key_web::OP,
     // the signed open-a-site sheet's test container registered, every piece of its receipt and
