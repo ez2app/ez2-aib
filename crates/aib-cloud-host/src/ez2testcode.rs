@@ -1,5 +1,5 @@
-//! `ez2-testcode --pub <key.pub> --principal ez2:<customer>:<role> --out <folder>`: one Ez2 host
-//! test code (see [`testcode`]). Reads only the public key; writes `<key>-cert.pub` (7 days),
+//! `ez2-testcode --pub <key.pub> --principal ez2:<customer>:<role> --out <folder> [--days 365]`: one
+//! Ez2 host test code (see [`testcode`]). Reads only the public key; writes `<key>-cert.pub` (7 days, or 365),
 //! `<key>-10m-cert.pub` (10 minutes) and `ca.pub` into the folder, never over an existing file,
 //! and prints the CA fingerprint the host sheet compares. The CA's private half exists only in this
 //! process's memory and is wiped before anything is written.
@@ -16,11 +16,17 @@ fn fail(why: &str) -> ExitCode {
 
 fn main() -> ExitCode {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let [f1, pubp, f2, principal, f3, out] = a.as_slice() else {
-        return fail("usage: --pub <key.pub> --principal ez2:<customer>:<role> --out <folder>");
+    const USAGE: &str =
+        "usage: --pub <key.pub> --principal ez2:<customer>:<role> --out <folder> [--days 7|365]";
+    let (a, days) = match a.as_slice() {
+        [first @ .., f, days] if f == "--days" => (first, days.as_str()),
+        all => (all, "7"),
+    };
+    let ([f1, pubp, f2, principal, f3, out], Some(life)) = (a, testcode::life_of(days)) else {
+        return fail(USAGE);
     };
     if (f1.as_str(), f2.as_str(), f3.as_str()) != ("--pub", "--principal", "--out") {
-        return fail("usage: --pub <key.pub> --principal ez2:<customer>:<role> --out <folder>");
+        return fail(USAGE);
     }
     let Some(stem) = pubp.strip_suffix(".pub") else {
         return fail("public_key_path_must_end_in_.pub");
@@ -52,7 +58,7 @@ fn main() -> ExitCode {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     // the CA lives and is dropped inside make(); only public lines come back
-    let Some(t) = testcode::make(&user, principal, now, fresh) else {
+    let Some(t) = testcode::make(&user, principal, life, now, fresh) else {
         return fail("principal_must_be_ez2:<customer>:<role>");
     };
     let dir = std::path::Path::new(out);

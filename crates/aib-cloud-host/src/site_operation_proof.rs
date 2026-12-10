@@ -6,6 +6,7 @@
 
 use std::fmt::Write;
 
+use crate::site_operation_people as people;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
@@ -16,7 +17,7 @@ const PREFIX: &str = "ez2-site-op-v1";
 /// so a v1 signature never verifies a v2 action nor the other way round. The action's parameters
 /// are fixed lines between the target and the plan id.
 const PREFIX_V2: &str = "ez2-site-op-v2";
-/// The three actions on a customer's own access (DESIGN-gate-signed-ops r1 §2): again a prefix
+/// The actions on a customer's own access (DESIGN-gate-signed-ops r6 §2): again a prefix
 /// of their own. A program that does not know it refuses the plan.
 const PREFIX_V3: &str = "ez2-site-op-v3";
 const MAX_VALIDITY: u64 = 600;
@@ -72,6 +73,44 @@ pub enum Target<'a> {
         of: Access<'a>,
         token_sha256: &'a str,
     },
+    /// v3: a new person let into one site by ssh, with this key until `until`
+    SshUserAdd {
+        of: Access<'a>,
+        who: people::Person<'a>,
+        until: &'a str,
+    },
+    /// v3: a person let in by ssh, the same key until `until`
+    SshUserExtend {
+        of: Access<'a>,
+        who: people::Person<'a>,
+        until: &'a str,
+    },
+    /// v3: a person let in by ssh, out for good
+    SshUserStop {
+        of: Access<'a>,
+        who: people::Person<'a>,
+    },
+    /// v3: a person let in by ssh, kept out until they are resumed
+    SshUserPause {
+        of: Access<'a>,
+        who: people::Person<'a>,
+    },
+    /// v3: the same person, no longer paused
+    SshUserResume {
+        of: Access<'a>,
+        who: people::Person<'a>,
+    },
+    /// v3: the computer that signs answers for these people from now on
+    SshUserVouch {
+        member: &'a str,
+        people: &'a [people::Vouched<'a>],
+    },
+    /// v3: a computer of the customer, out for good; it is of no site (`-` in the site's place)
+    ComputerStop {
+        member: &'a str,
+        computer: people::Computer<'a>,
+        because: people::Because,
+    },
 }
 
 /// What every v3 action names: the site, its domain (what the person reads) and who signs.
@@ -89,8 +128,10 @@ impl Access<'_> {
             && aib_cloud::edge::valid_domain(self.domain)
     }
 
-    fn lines(&self) -> String {
-        format!("member {}\ndomain {}\n", self.member, self.domain)
+    /// `None` when one of the three is not what it must be.
+    pub(crate) fn lines(&self) -> Option<String> {
+        self.ok()
+            .then(|| format!("member {}\ndomain {}\n", self.member, self.domain))
     }
 }
 
@@ -221,17 +262,57 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
             of,
             fingerprint,
             until,
-        } if of.ok() && fingerprint_ok(fingerprint) && until_secs(until).is_some() => {
-            params = format!("{}fingerprint {fingerprint}\nuntil {until}\n", of.lines());
+        } if fingerprint_ok(fingerprint) && until_secs(until).is_some() => {
+            let of_lines = of.lines().ok_or(Refusal::InvalidPlan)?;
+            params = format!("{of_lines}fingerprint {fingerprint}\nuntil {until}\n");
             (PREFIX_V3, "ssh-key-add", of.code)
         }
-        Target::SshKeyRemove { of, fingerprint } if of.ok() && fingerprint_ok(fingerprint) => {
-            params = format!("{}fingerprint {fingerprint}\n", of.lines());
+        Target::SshKeyRemove { of, fingerprint } if fingerprint_ok(fingerprint) => {
+            let of_lines = of.lines().ok_or(Refusal::InvalidPlan)?;
+            params = format!("{of_lines}fingerprint {fingerprint}\n");
             (PREFIX_V3, "ssh-key-remove", of.code)
         }
-        Target::LoginLink { of, token_sha256 } if of.ok() && lower_hex(token_sha256, 64) => {
-            params = format!("{}token_sha256 {token_sha256}\n", of.lines());
+        Target::LoginLink { of, token_sha256 } if lower_hex(token_sha256, 64) => {
+            let of_lines = of.lines().ok_or(Refusal::InvalidPlan)?;
+            params = format!("{of_lines}token_sha256 {token_sha256}\n");
             (PREFIX_V3, "login-link", of.code)
+        }
+        Target::SshUserAdd { of, who, until } => {
+            params = people::until(&of, &who, until).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-add", of.code)
+        }
+        Target::SshUserExtend { of, who, until } => {
+            params = people::until(&of, &who, until).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-extend", of.code)
+        }
+        Target::SshUserStop { of, who } => {
+            params = people::stop(&of, &who).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-stop", of.code)
+        }
+        Target::SshUserPause { of, who } => {
+            params = people::whom(&of, &who).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-pause", of.code)
+        }
+        Target::SshUserResume { of, who } => {
+            params = people::whom(&of, &who).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-resume", of.code)
+        }
+        Target::SshUserVouch {
+            member,
+            people: list,
+        } => {
+            params = people::vouch(member, list).ok_or(Refusal::InvalidPlan)?;
+            let first = list.first().ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-vouch", first.site)
+        }
+        Target::ComputerStop {
+            member,
+            computer,
+            because,
+        } => {
+            params =
+                people::computer_stop(member, &computer, because).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "computer-stop", "-")
         }
         Target::Create { domain } | Target::CreateOwn { domain }
             if aib_cloud::edge::valid_domain(domain) =>
@@ -495,6 +576,121 @@ mod tests {
             include_str!("../fixtures/site-ops/payload-golive.txt"),
             "reason: fixture_payload_golive"
         );
+    }
+
+    /// A person let in by ssh: the bytes aibd signs are these files.
+    #[test]
+    fn ssh_user_payloads_are_the_shared_fixtures() {
+        let of = Access {
+            code: "abcd2345",
+            member: "m-01",
+            domain: "shop.example.com",
+        };
+        let who = people::Person {
+            user: "u-00000000000000aa",
+            name: "546L5bCP576O",
+            fingerprint: "SHA256:98A4H59s1QVGhU0lnG8FVnTT/b9NllrOYpX4ba0Ku2U",
+        };
+        let until = "2027-03-01T00:00:00Z";
+        for (target, want) in [
+            (
+                Target::SshUserAdd { of, who, until },
+                include_str!("../fixtures/site-ops/payload-ssh-user-add.txt"),
+            ),
+            (
+                Target::SshUserExtend { of, who, until },
+                include_str!("../fixtures/site-ops/payload-ssh-user-extend.txt"),
+            ),
+            (
+                Target::SshUserStop { of, who },
+                include_str!("../fixtures/site-ops/payload-ssh-user-stop.txt"),
+            ),
+        ] {
+            assert_eq!(signing_payload(&push_plan(target)).unwrap(), want);
+        }
+    }
+
+    /// A signature for one of them is for that one alone: another reason, another end, another
+    /// action over the same values are other bytes.
+    #[test]
+    fn people_and_computers_are_signed_each_as_itself() {
+        let of = Access {
+            code: "abcd2345",
+            member: "m-01",
+            domain: "shop.example.com",
+        };
+        let who = people::Person {
+            user: "u-00000000000000aa",
+            name: "S29iYXlhc2hp",
+            fingerprint: "SHA256:98A4H59s1QVGhU0lnG8FVnTT/b9NllrOYpX4ba0Ku2U",
+        };
+        let list = [people::Vouched {
+            site: of.code,
+            domain: of.domain,
+            person: who,
+        }];
+        let computer = people::Computer {
+            id: "c-00000000000000bb",
+            member: "m-02",
+            end: "2027-02-08T09:10:11Z",
+        };
+        let stop = |because| Target::ComputerStop {
+            member: "m-01",
+            computer,
+            because,
+        };
+        let extend = |until| Target::SshUserExtend { of, who, until };
+        let key = SigningKey::from_slice(&[9; 32]).unwrap();
+        let point = STANDARD.encode(key.verifying_key().to_encoded_point(false).as_bytes());
+        let serial = fixture().serial_code;
+        let owner = owner_row(serial, &point).unwrap();
+        let all = [
+            (stop(people::Because::Replaced), "computer-stop\n-"),
+            (stop(people::Because::Lost), "computer-stop\n-"),
+            (
+                Target::SshUserAdd {
+                    of,
+                    who,
+                    until: "2027-03-01T00:00:00Z",
+                },
+                "ssh-user-add\nabcd2345",
+            ),
+            (extend("2027-03-01T00:00:00Z"), "ssh-user-extend\nabcd2345"),
+            (extend("2027-03-02T00:00:00Z"), "ssh-user-extend\nabcd2345"),
+            (Target::SshUserStop { of, who }, "ssh-user-stop\nabcd2345"),
+            (Target::SshUserPause { of, who }, "ssh-user-pause\nabcd2345"),
+            (
+                Target::SshUserResume { of, who },
+                "ssh-user-resume\nabcd2345",
+            ),
+            (
+                Target::SshUserVouch {
+                    member: "m-01",
+                    people: &list,
+                },
+                "ssh-user-vouch\nabcd2345",
+            ),
+        ];
+        for (i, (signed, head)) in all.iter().enumerate() {
+            let payload = signing_payload(&push_plan(*signed)).unwrap();
+            let start = format!("ez2-site-op-v3\nacmetrade\n{serial}\n{head}\nmember m-01\n");
+            assert!(payload.starts_with(&start), "reason: head_{i} {payload}");
+            let der: Signature = key.sign(payload.as_bytes());
+            for (j, (shown, _)) in all.iter().enumerate() {
+                let plan = push_plan(*shown);
+                let der = der.to_der();
+                let r = verify(
+                    &plan,
+                    "acmetrade",
+                    serial,
+                    1_796_130_601,
+                    &owner,
+                    None,
+                    der.as_bytes(),
+                );
+                assert_eq!(r.is_ok(), i == j, "reason: signed_{i}_shown_{j}");
+            }
+        }
     }
 
     fn push_plan(target: Target<'_>) -> Plan<'_> {

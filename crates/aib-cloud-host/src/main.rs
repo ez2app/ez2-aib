@@ -201,10 +201,18 @@ mod siteverify;
 mod speccmd;
 // P2a-1: what P2a-2's `ssh-key` command writes with; nothing calls it until then
 #[cfg(unix)]
+mod sitehostkey;
+#[cfg(unix)]
 mod sshkeycmd;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod sshkeywrite;
+#[cfg(unix)]
+mod sshpeople;
+#[cfg(unix)]
+mod sshpeoplelog;
+#[cfg(unix)]
+mod sshpeopleread;
 // P2a-2 / P2b: the real host behind SshHost; the `site ssh-key` command line calls it next
 #[cfg(unix)]
 mod sshkeyhost;
@@ -214,9 +222,35 @@ mod sshkeyhost;
 mod revokedkeys;
 #[cfg(unix)]
 mod sshkeyopen;
+// the jump files' own lock
+#[cfg(unix)]
+mod jumpfile;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopclean;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopcmd;
+#[cfg(unix)]
+mod stopexpiry;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopkeys;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopline;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod stoplist;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopmarks;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopowed;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopwhom;
 #[cfg(unix)]
 mod update;
 #[cfg(unix)]

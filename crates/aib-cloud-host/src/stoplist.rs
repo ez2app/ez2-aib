@@ -9,6 +9,8 @@
 //! <unix seconds> key      SHA256:<connection key>  <why>
 //! <unix seconds> member   <tenant>/<member>        <why>
 //! <unix seconds> sshkey   <tenant>/SHA256:<key>    <why>
+//! <unix seconds> replaced c-<16 hex>               <why>
+//! <unix seconds> lost     c-<16 hex>               <why>
 //! ```
 //! (one space between the words.) The first line tells an empty list from a file that lost its
 //! text: a list without it is not read, and what cannot be read lets nobody in.
@@ -16,6 +18,10 @@
 //! `key` is a computer's connection key; sshd's own revocation list holds exactly these.
 //! `sshkey` is a customer's own key for a site, always with its tenant: a public key is public,
 //! and another tenant that registers yours and then has it stopped must not shut you out.
+//!
+//! `replaced` and `lost` say why a computer was stopped. This version writes neither; it reads them,
+//! so that going back to it from a later one does not shut everybody out, and takes either for a
+//! stop of that computer, with or without its `computer` line ([`Stopped::computer`]).
 //!
 //! The list has a lock of its own, never the host lock (opening a site holds that one for
 //! minutes). It is the last of the three: host lock, then the jump file's, then this one; while
@@ -53,6 +59,10 @@ pub enum Kind {
     Key,
     Member,
     SshKey,
+    /// The computer was replaced by another.
+    Replaced,
+    /// The computer is in somebody else's hands, or may be.
+    Lost,
 }
 
 impl Kind {
@@ -63,6 +73,8 @@ impl Kind {
             Kind::Key => "key",
             Kind::Member => "member",
             Kind::SshKey => "sshkey",
+            Kind::Replaced => "replaced",
+            Kind::Lost => "lost",
         }
     }
 
@@ -73,15 +85,17 @@ impl Kind {
             "key" => Kind::Key,
             "member" => Kind::Member,
             "sshkey" => Kind::SshKey,
+            "replaced" => Kind::Replaced,
+            "lost" => Kind::Lost,
             _ => return None,
         })
     }
 
     /// Whether `value` is one this kind holds.
-    fn takes(self, value: &str) -> bool {
+    pub fn takes(self, value: &str) -> bool {
         match self {
             Kind::Serial => hex_code(value),
-            Kind::Computer => computer_ok(value),
+            Kind::Computer | Kind::Replaced | Kind::Lost => computer_ok(value),
             Kind::Key => fp_ok(value),
             Kind::Member => value
                 .split_once('/')
@@ -99,7 +113,7 @@ pub fn computer_ok(s: &str) -> bool {
 }
 
 /// The word that says why, or which sheet: 1 to 64 of `a-z`, `0-9`, `-`.
-fn why_ok(s: &str) -> bool {
+pub fn why_ok(s: &str) -> bool {
     (1..=64).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -180,7 +194,7 @@ pub struct Stopped {
 }
 
 impl Stopped {
-    fn parse(text: String) -> Option<Stopped> {
+    pub(crate) fn parse(text: String) -> Option<Stopped> {
         let body = text.strip_prefix(HEAD)?;
         let rows = if body.is_empty() {
             Vec::new()
@@ -206,8 +220,10 @@ impl Stopped {
         self.has(Kind::Serial, code)
     }
 
+    /// Any of the three lines that name a computer stops it.
     pub fn computer(&self, id: &str) -> bool {
-        self.has(Kind::Computer, id)
+        let of_a_computer = [Kind::Computer, Kind::Replaced, Kind::Lost];
+        of_a_computer.iter().any(|k| self.has(*k, id))
     }
 
     /// A computer's connection key.
@@ -634,6 +650,40 @@ pub(crate) mod tests {
         let held = |_: &Stopped| Lock::take(&place(&d.0)).is_err();
         let r = add_then(&place(&d.0), 8, &other, "ref-2", held, |_| ());
         assert_eq!(r, Ok(()), "reason: asked_while_held");
+    }
+
+    /// A later version's list: the computer it names is stopped, by the reason alone too, nobody
+    /// else is, and an add here leaves those lines as they are. One of them in another shape is a
+    /// list that is not read.
+    #[test]
+    fn a_reason_stops_its_computer_and_stays_on_the_list() {
+        let other = "c-00000000000000ff";
+        for word in ["replaced", "lost"] {
+            let d = Scratch::new("stop");
+            let reason = format!("7 {word} {COMPUTER} ref-1\n");
+            for before in [
+                format!("{HEAD}7 computer {COMPUTER} ref-1\n{reason}"),
+                format!("{HEAD}{reason}"),
+            ] {
+                fs::write(d.0.join(LIST), &before).unwrap();
+                let l = read(&place(&d.0)).unwrap();
+                assert!(l.computer(COMPUTER), "reason: {word}_stops");
+                assert!(!l.computer(other), "reason: {word}_only_its_own");
+                assert!(!l.key(FP_A) && !l.serial(SERIAL) && !l.ssh_key("t-a", FP_A));
+                let what = [(Kind::Key, FP_B.to_owned())];
+                add(&place(&d.0), 9, &what, "ref-2").unwrap();
+                assert_eq!(
+                    fs::read_to_string(d.0.join(LIST)).unwrap(),
+                    format!("{before}9 key {FP_B} ref-2\n"),
+                    "reason: {word}_kept"
+                );
+            }
+            for bad in ["c-1", SERIAL, "t-a/o1", FP_A] {
+                fs::write(d.0.join(LIST), format!("{HEAD}7 {word} {bad} ref-1\n")).unwrap();
+                let l = read(&place(&d.0));
+                assert_eq!(l, Err(Bad::Unread), "reason: {word}_shape");
+            }
+        }
     }
 
     /// What was written does not read back whole: not said to be stopped.

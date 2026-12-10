@@ -1110,6 +1110,9 @@ fn let_through(said: Option<(String, u8)>) -> Option<(String, u8)> {
 fn root_answers(command: &str) -> Option<&'static str> {
     match command {
         "card" => Some("card"),
+        "ssh-users" => Some("ssh-users"),
+        "ssh-log" => Some("ssh-log"),
+        c if c.starts_with("ssh-connect ") => Some("ssh-connect"),
         c if c.starts_with("entry ") => Some("entry"),
         c if c.starts_with("site-code-list ") => Some("site-code-list"),
         c if c.starts_with("site-code-get ") => Some("site-code-get"),
@@ -1400,10 +1403,7 @@ fn site_op(
         (Some(json), _) => d::apply(place, &tenant, json, now, worker),
         // DESIGN-gate-signed-ops r1: the plan names the member root said for this card
         (None, ["site-plan", rest @ ..])
-            if matches!(
-                rest.first(),
-                Some(&(signedplan::ADD | signedplan::REMOVE | signedplan::LOGIN))
-            ) =>
+            if rest.first().is_some_and(|w| signedplan::is_action(w)) =>
         {
             match signedplan::plan(place, &tenant, signedplan::member_of(said), rest, now) {
                 Some(Err(code)) => {
@@ -2285,6 +2285,30 @@ mod tests {
                     "reason: leaked {leak} in {cmd}: {out}"
                 );
             }
+        }
+    }
+
+    /// The roster's `ssh` role is none of a host card's: a card that says it is answered nothing.
+    #[test]
+    fn a_card_with_the_ssh_role_is_refused_everything() {
+        let (d, rule) = tables();
+        std::fs::write(
+            d.path().join("acmetrade.list"),
+            "ct qrst6723 137 s-qrst67 wqrst6723.example.com\nplan 320000000000\n",
+        )
+        .unwrap();
+        for ask in [
+            "sites",
+            "status",
+            "plan",
+            "disk",
+            "ct-status qrst6723",
+            "site-ops-targets",
+        ] {
+            let (out, _) = go(&d.path(), rule, "owner", Some(ask), &Fake);
+            assert_ne!(out, "gate_refused\n", "reason: owner_may {ask}");
+            let (out, rc) = go(&d.path(), rule, "ssh", Some(ask), &NeverAsked);
+            assert_eq!((out.as_str(), rc), ("gate_refused\n", 2), "reason: {ask}");
         }
     }
 
@@ -3680,6 +3704,10 @@ mod tests {
             run(&said, "entry sites", &c).0,
             ("line 1\nline 2\n".to_owned(), 3)
         );
+        for line in ["ssh-users", "ssh-log", "ssh-connect abcd2345"] {
+            let (out, _) = run(&said, line, &c);
+            assert_eq!(out, ("line 1\nline 2\n".to_owned(), 3), "reason: {line}");
+        }
         // a key the book does not know, and a line that is two: root is not even asked
         let quiet = says(Some(("card_ok\n", 0)));
         assert_eq!(

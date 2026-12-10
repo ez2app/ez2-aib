@@ -23,6 +23,7 @@ use crate::cards::{self, Shown, Who};
 use crate::gate::{self, hex_code, name_ok, TableRule, CALL_MAX, CALL_OK};
 use crate::signedplan;
 use crate::site_code;
+use crate::sshpeopleread;
 use crate::stoplist::{self, Stopped};
 use aib_cloud::customer::Operation;
 use aib_cloud::roster::{self, KeyUse, Scope};
@@ -43,6 +44,8 @@ pub struct At<'a> {
     /// The site records, and those of sites still opening (an own domain waiting for its DNS).
     pub records: &'a Path,
     pub creating: &'a Path,
+    /// What the lines about people let in by ssh read.
+    pub ssh: sshpeopleread::Place<'a>,
     /// The gate's account: the only one that may ask.
     pub gate_uid: u32,
 }
@@ -84,6 +87,11 @@ pub enum Does<'a> {
     Code(&'a str, site_code::Ask<'a>),
     /// The ssh keys of the site with the table's code.
     SshKeys(&'a str),
+    /// How to connect to the site of this code.
+    SshConnect(&'a str),
+    /// The people let in by ssh, and what was done about them.
+    SshUsers,
+    SshLog,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +115,15 @@ fn asked(line: &str) -> Option<Asked<'_>> {
             does: Does::Gate,
         })
     };
+    let ssh = |word, of, does| {
+        let needs = Needs::Owner;
+        Some(Asked {
+            word,
+            needs,
+            of,
+            does,
+        })
+    };
     if let Some(rest) = line.strip_prefix("entry ") {
         return entry(rest);
     }
@@ -124,6 +141,9 @@ fn asked(line: &str) -> Option<Asked<'_>> {
             of: Of::Plan,
             does: Does::Card,
         }),
+        ["ssh-connect", c] => ssh("ssh-connect", Of::Code(c), Does::SshConnect(c)),
+        ["ssh-users"] => ssh("ssh-users", Of::All, Does::SshUsers),
+        ["ssh-log"] => ssh("ssh-log", Of::All, Does::SshLog),
         ["status"] => a("status", READ, Of::All),
         ["disk"] => a("disk", READ, Of::All),
         ["sites"] => a("sites", READ, Of::All),
@@ -163,6 +183,14 @@ fn asked(line: &str) -> Option<Asked<'_>> {
             word: "site-plan",
             needs: Needs::Owner,
             of: Of::Code(c),
+            does: Does::Member,
+        }),
+        // people and computers: an owner of the whole customer; which sites, the gate and the
+        // worker look at
+        ["site-plan", w, ..] if signedplan::of_all(w) => Some(Asked {
+            word: "site-plan",
+            needs: Needs::Owner,
+            of: Of::All,
             does: Does::Member,
         }),
         _ => None,
@@ -488,6 +516,9 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             print!("{CALL_OK}\n{text}");
             return Ok(rc);
         }
+        Does::SshConnect(code) => sshpeopleread::connect(&at, &who, code),
+        Does::SshUsers => sshpeopleread::users(&at, &who, crate::probe::unix_now()),
+        Does::SshLog => crate::sshpeoplelog::shown(at.ssh.log, &who.tenant),
     };
     println!("{CALL_OK}");
     let Some(said) = said else {
@@ -539,6 +570,7 @@ pub fn host(gate_uid: u32) -> At<'static> {
         rule: TableRule::host(0),
         records: Path::new(crate::sitecreatecmd::RECORDS),
         creating: Path::new(crate::sitecreatecmd::CREATING),
+        ssh: sshpeopleread::host(),
         gate_uid,
     }
 }
@@ -661,6 +693,7 @@ pub(crate) mod tests {
             let (etc, rosters, list) = (b.join("ez2"), b.join("rosters"), b.join("stopped"));
             let (tables, records, creating) =
                 (etc.join("customers"), b.join("sites"), b.join("creating"));
+            let (log, jump, hostkey) = (b.join("log"), b.join("ssh-jump"), b.join("host.pub"));
             f(&At {
                 cards: cards::Place {
                     etc: &etc,
@@ -673,6 +706,11 @@ pub(crate) mod tests {
                 rule: TableRule::host(fs::metadata(b).unwrap().uid()),
                 records: &records,
                 creating: &creating,
+                ssh: sshpeopleread::Place {
+                    log: &log,
+                    jump: &jump,
+                    hostkey: &hostkey,
+                },
                 gate_uid: GATE,
             })
         }
@@ -697,7 +735,10 @@ pub(crate) mod tests {
         line.rsplit_once("result=").unwrap().1
     }
 
-    const ALL: [&str; 30] = [
+    const ALL: [&str; 33] = [
+        "ssh-connect abcd2345",
+        "ssh-users",
+        "ssh-log",
         "status",
         "disk",
         "sites",
@@ -786,6 +827,7 @@ pub(crate) mod tests {
         let h = Host::new();
         for line in [
             "ct-status zzzz7777",
+            "ssh-connect zzzz7777",
             "ct-status aaaa2222",
             "site three.example.com",
             "site-push-put zzzz7777 00 1",
@@ -828,7 +870,29 @@ pub(crate) mod tests {
             ("ct-status qrst6723", "site_out_of_reach"),
             ("entry site qrst6723 status", "site_out_of_reach"),
             ("sites", "site_out_of_reach"),
+            ("ssh-connect abcd2345", "ok"),
+            ("ssh-connect qrst6723", "site_out_of_reach"),
+            ("ssh-users", "site_out_of_reach"),
+            ("ssh-log", "site_out_of_reach"),
             ("site-plan create new.example.com", "site_out_of_reach"),
+            ("site-plan ssh-key-remove abcd2345 x", "ok"),
+            (
+                "site-plan ssh-user-add abcd2345 u n t k b",
+                "site_out_of_reach",
+            ),
+            (
+                "site-plan ssh-user-extend abcd2345 u n f t",
+                "site_out_of_reach",
+            ),
+            (
+                "site-plan ssh-user-stop abcd2345 u n f",
+                "site_out_of_reach",
+            ),
+            (
+                "site-plan ssh-user-vouch abcd2345 u n f",
+                "site_out_of_reach",
+            ),
+            ("site-plan computer-stop c m t lost", "site_out_of_reach"),
         ] {
             assert_eq!(result(&h.ask("owner", line)), word, "reason: {line}");
         }
@@ -851,6 +915,11 @@ pub(crate) mod tests {
                 ("site-code-get abcd2345 plugin foo", "role_forbidden"),
                 ("stage-push-apply {}", "role_forbidden"),
                 ("site-ops-targets", "role_forbidden"),
+                ("ssh-connect abcd2345", "role_forbidden"),
+                ("ssh-users", "role_forbidden"),
+                ("ssh-log", "role_forbidden"),
+                ("site-plan ssh-user-stop abcd2345 u n f", "role_forbidden"),
+                ("site-plan computer-stop c m t lost", "role_forbidden"),
             ] {
                 assert_eq!(result(&h.ask(role, line)), word, "reason: {role} {line}");
             }

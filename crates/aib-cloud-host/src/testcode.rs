@@ -147,12 +147,29 @@ pub struct Fresh {
 }
 
 pub const WEEK: u64 = 7 * 86_400;
+/// What a gate with cards takes; one without them refuses it (`life_too_long`).
+pub const YEAR: u64 = 365 * 86_400;
 pub const TEN_MIN: u64 = 600;
 /// Both start 5 minutes back, for a host clock a little behind.
 pub const SKEW: u64 = 300;
 
-/// Make the CA from the seed, sign both certificates, drop the CA (it wipes itself) before returning.
-pub fn make(user: &[u8; 32], principal: &str, now: u64, fresh: Fresh) -> Option<TestCode> {
+/// How long the first certificate lasts, in the words of `--days`.
+pub fn life_of(days: &str) -> Option<u64> {
+    match days {
+        "7" => Some(WEEK),
+        "365" => Some(YEAR),
+        _ => None,
+    }
+}
+
+/// Make the CA from the seed, sign both certificates (the first for `life`), drop the CA (it wipes itself) before returning.
+pub fn make(
+    user: &[u8; 32],
+    principal: &str,
+    life: u64,
+    now: u64,
+    fresh: Fresh,
+) -> Option<TestCode> {
     if !principal_ok(principal) {
         return None;
     }
@@ -177,7 +194,8 @@ pub fn make(user: &[u8; 32], principal: &str, now: u64, fresh: Fresh) -> Option<
         };
         user_cert(&ca, user, &s)
     };
-    let week = line(&cert(0, WEEK), "test-7d");
+    let tag = format!("test-{}d", life / 86_400);
+    let week = line(&cert(0, life), &tag);
     let ten_min = line(&cert(1, TEN_MIN), "test-10m");
     let ca_blob = ed_blob(&ca.verifying_key().to_bytes());
     drop(ca);
@@ -258,7 +276,7 @@ mod tests {
     #[test]
     fn the_test_code_is_two_plain_certificates_from_one_dropped_ca() {
         let user = read_pub(PUB).unwrap();
-        let t = make(&user, "ez2:sonar:owner", NOW, fresh()).unwrap();
+        let t = make(&user, "ez2:sonar:owner", WEEK, NOW, fresh()).unwrap();
         let (id, p, a, b, ca) = read_back(&t.week, &user);
         assert_eq!(id, "ez2s-abcd0001020304ef-test");
         assert_eq!(p, "ez2:sonar:owner");
@@ -286,6 +304,20 @@ mod tests {
             "reason: fingerprint_form"
         );
         assert_ne!(t.week, t.ten_min);
+    }
+
+    #[test]
+    fn a_year_is_the_longest_and_nothing_between_is_taken() {
+        let user = read_pub(PUB).unwrap();
+        assert_eq!(life_of("7"), Some(WEEK));
+        for bad in ["", "0", "07", "30", "366", "-1"] {
+            assert_eq!(life_of(bad), None, "reason: {bad:?}");
+        }
+        let life = life_of("365").unwrap();
+        let t = make(&user, "ez2:sonar:owner", life, NOW, fresh()).unwrap();
+        let (_, _, a, b, _) = read_back(&t.week, &user);
+        assert_eq!((a, b), (NOW - 300, NOW + 365 * 86_400));
+        assert!(t.week.ends_with(" ez2-test-365d"), "{}", t.week);
     }
 
     #[test]
@@ -317,7 +349,10 @@ mod tests {
             "ez2:sonar:owner:x",
             "root",
         ] {
-            assert!(make(&user, bad, NOW, fresh()).is_none(), "reason: {bad}");
+            assert!(
+                make(&user, bad, WEEK, NOW, fresh()).is_none(),
+                "reason: {bad}"
+            );
         }
         for r in ROLES {
             assert!(principal_ok(&format!("ez2:acmetrade:{r}")));

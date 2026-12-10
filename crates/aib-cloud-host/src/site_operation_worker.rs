@@ -240,8 +240,12 @@ pub(crate) fn recorded(
     if rop != op || rec != format!("{op}\n{gate_tenant}\n{serial}\n{plan_id}\n") {
         return Err("bad_record");
     }
-    let text = d::read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)
-        .ok_or("no_plan")?;
+    let text = d::read_small(
+        &at.store.join("plans").join(plan_id),
+        at.store_uid,
+        d::PLAN_MAX,
+    )
+    .ok_or("no_plan")?;
     Ok((gate_tenant.into(), serial.into(), plan_id.into(), text))
 }
 
@@ -1153,6 +1157,10 @@ impl Does for HostDoes {
             card: self.card.clone(),
         };
         crate::site_push_run::undo(&mut host, state, u)
+    }
+
+    fn access(&mut self, signed: &crate::signedrun::Signed, _op: &str) -> Done {
+        crate::sshpeople::on_host(signed, self.card.as_ref())
     }
 
     /// Plan A's read-back on the entry ([`crate::sitelive::shield_check`]).

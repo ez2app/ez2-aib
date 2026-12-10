@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Root's side of the three actions on a customer's own access (DESIGN-gate-signed-ops-001c4-1210
-//! r1 §3): every look at a v3 plan, then one claim, then [`Does::access`].
+//! Root's side of [`signedplan`]'s actions (DESIGN-gate-signed-ops-001c4-1210 r6 §3): every look at
+//! a v3 plan, then one claim, then [`Does::access`]. Whether a person or a computer agrees with the
+//! roster, the computer's file and the stopped list is the action's own look, under its lock.
 //!
 //! [`Signed`] is what the actions take instead of a ticket. Its fields are closed and only
 //! [`check`] makes one, so no command line and no file can stand in for the owner's signature, and
@@ -11,6 +12,7 @@ use crate::cardcall::Planned;
 use crate::gate::{self, TableRule};
 use crate::signedplan::{self, PlanV3};
 use crate::site_operation_worker::{self as worker, Does, Done, WorkPlace};
+use aib_cloud_host::site_operation_people as people;
 use aib_cloud_host::site_operation_proof as proof;
 
 /// A plan whose owner signature root has checked, with what root's own files say of its site.
@@ -19,7 +21,7 @@ pub struct Signed {
     plan: PlanV3,
     plan_id: String,
     tenant: String,
-    site: String,
+    sites: Vec<String>,
 }
 
 impl Signed {
@@ -33,9 +35,19 @@ impl Signed {
     pub fn tenant(&self) -> &str {
         &self.tenant
     }
-    /// The host's code of the site.
+    /// The host's code of the site; of the first one when the plan names several, empty when it
+    /// names none.
     pub fn site(&self) -> &str {
-        &self.site
+        self.sites.first().map_or("", String::as_str)
+    }
+    /// The people vouched for, each with the host's code of their site.
+    pub fn people(&self) -> Vec<(&str, people::Vouched<'_>)> {
+        let sites = self.sites.iter().map(String::as_str);
+        sites.zip(self.plan.people()).collect()
+    }
+    /// One line of the plan, as signed; empty when its action has none.
+    pub fn line(&self, key: &str) -> &str {
+        self.plan.get(key)
     }
     pub fn domain(&self) -> &str {
         self.plan.get("domain")
@@ -61,7 +73,8 @@ impl Signed {
         Planned {
             customer: self.plan.tenant.clone(),
             serial: self.plan.serial.clone(),
-            code: Some(self.plan.target.clone()),
+            // no one site: an owner of the whole customer
+            code: (!signedplan::of_all(self.action())).then(|| self.plan.target.clone()),
             signed: true,
             member: Some(self.member().to_owned()),
         }
@@ -87,7 +100,8 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Signed, &'static str> {
         proof::OWNER_FILE_MAX,
     )
     .ok_or("no_owner")?;
-    let plan = p.proof_plan().ok_or("bad_plan")?;
+    let people = p.people();
+    let plan = p.proof_plan(&people).ok_or("bad_plan")?;
     proof::verify(&plan, &customer, &serial, when, &owner, None, &der).map_err(|_| "forbidden")?;
     if !signedplan::open_for(worker::op_place(at), &customer, &p.action) {
         return Err("not_open_yet");
@@ -98,20 +112,22 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Signed, &'static str> {
         read_policy: at.read_policy,
     };
     let (mine, _) = gate::own_table(at.tables, &customer, rule).ok_or("no_table")?;
-    let row = mine
-        .iter()
-        .find(|c| c.code == p.target)
-        .ok_or("forbidden")?;
-    // what the person read is the site the code names
-    if row.domain != p.get("domain") {
-        return Err("state_changed");
-    }
-    // a key is taken away wherever the site stands; the other two only at one that is up
-    if p.action != signedplan::REMOVE && row.mark != gate::Mark::Live {
-        return Err("state_changed");
+    let mut sites = Vec::new();
+    for (code, domain) in p.sites() {
+        let row = mine.iter().find(|c| c.code == code).ok_or("forbidden")?;
+        // what the person read is the site the code names; a person is stopped all the same, the
+        // key says who (§12.3)
+        if row.domain != domain && p.action != signedplan::USER_STOP {
+            return Err("state_changed");
+        }
+        // somebody is kept out wherever the site stands; let in only at one that is up
+        if !signedplan::closes(&p.action) && row.mark != gate::Mark::Live {
+            return Err("state_changed");
+        }
+        sites.push(row.site.clone());
     }
     Ok(Signed {
-        site: row.site.clone(),
+        sites,
         plan: p,
         plan_id,
         tenant,
@@ -144,6 +160,15 @@ mod tests {
     const NOW: u64 = crate::site_operation_worker::tests::NOW;
     const KEY: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f";
     const OTHER: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIP8BAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f";
+    /// A key of another kind, whole.
+    const SK: &str =
+        "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fAAAABHNzaDo=";
+
+    const U1: &str = "u-00000000000000aa";
+    const U2: &str = "u-00000000000000bb";
+    const C1: &str = "c-00000000000000aa";
+    /// 花店小林
+    const NAME: &str = "6Iqx5bqX5bCP5p6X";
 
     fn fp(b: &str) -> String {
         gate::fingerprint(&gate::b64_decode(b).unwrap())
@@ -157,7 +182,33 @@ mod tests {
         match action {
             signedplan::ADD => format!("ssh-key-add abcdefgh {} ssh-ed25519 {KEY}", until()),
             signedplan::REMOVE => format!("ssh-key-remove abcdefgh {}", fp(KEY)),
-            _ => format!("login-link abcdefgh {}", "ab".repeat(32)),
+            signedplan::LOGIN => format!("login-link abcdefgh {}", "ab".repeat(32)),
+            signedplan::USER_ADD => format!(
+                "ssh-user-add abcdefgh {U1} {NAME} {} ssh-ed25519 {KEY}",
+                until()
+            ),
+            signedplan::USER_EXTEND => {
+                format!(
+                    "ssh-user-extend abcdefgh {U1} {NAME} {} {}",
+                    fp(KEY),
+                    until()
+                )
+            }
+            signedplan::USER_STOP => {
+                format!("ssh-user-stop abcdefgh {U1} {NAME} {}", fp(KEY))
+            }
+            signedplan::USER_PAUSE | signedplan::USER_RESUME => {
+                format!("{action} abcdefgh {U1} {NAME} {}", fp(KEY))
+            }
+            signedplan::USER_VOUCH => format!(
+                "ssh-user-vouch abcdefgh {U1} {NAME} {} abcdefgh {U2} {NAME} {}",
+                fp(KEY),
+                fp(OTHER)
+            ),
+            signedplan::COMPUTER_STOP => {
+                format!("computer-stop {C1} m-02 {} replaced", until())
+            }
+            _ => panic!("reason: no_line_for {action}"),
         }
     }
 
@@ -214,13 +265,56 @@ mod tests {
     }
 
     const V3: &str = "ez2-site-op-v3";
-    const ALL: [&str; 3] = [signedplan::ADD, signedplan::REMOVE, signedplan::LOGIN];
+    const ALL: [&str; 10] = [
+        signedplan::ADD,
+        signedplan::REMOVE,
+        signedplan::LOGIN,
+        signedplan::USER_ADD,
+        signedplan::USER_EXTEND,
+        signedplan::USER_STOP,
+        signedplan::USER_PAUSE,
+        signedplan::USER_RESUME,
+        signedplan::USER_VOUCH,
+        signedplan::COMPUTER_STOP,
+    ];
+    /// Every word root's file may have.
+    const OPEN: &str =
+        "ssh-key-add\nlogin-link\nssh-user-add\nssh-user-extend\nssh-user-resume\nssh-user-vouch\n";
 
     fn applied(b: &Path, action: &str) -> String {
         let out = plan(b, action).unwrap();
         let a = apply(b, &out, V3).unwrap();
         assert!(a.ends_with(" queued\n"), "reason: queued {a}");
         a.split(' ').nth(1).unwrap().to_owned()
+    }
+
+    /// aibd reads these files: the same lines in the same order, the values pinned there.
+    #[test]
+    fn the_answers_have_the_lines_of_the_shared_fixtures() {
+        let b = dirs();
+        opened(&b.0, OPEN);
+        let keys = |t: &str| {
+            let first = t.lines().map(|l| l.split(' ').next().unwrap().to_owned());
+            first.collect::<Vec<_>>()
+        };
+        for (action, want) in [
+            (
+                signedplan::USER_ADD,
+                include_str!("../fixtures/site-ops/plan-ssh-user-add.txt"),
+            ),
+            (
+                signedplan::USER_EXTEND,
+                include_str!("../fixtures/site-ops/plan-ssh-user-extend.txt"),
+            ),
+            (
+                signedplan::USER_STOP,
+                include_str!("../fixtures/site-ops/plan-ssh-user-stop.txt"),
+            ),
+        ] {
+            let out = plan(&b.0, action).unwrap();
+            assert_eq!(keys(&out), keys(want), "reason: lines_of {action}");
+            assert!(want.contains(&format!("\naction {action}\n")));
+        }
     }
 
     #[derive(Default)]
@@ -249,15 +343,19 @@ mod tests {
     }
 
     #[test]
-    fn each_of_the_three_is_carried_out_once() {
+    fn each_of_them_is_carried_out_once() {
         for action in ALL {
             let b = dirs();
-            opened(&b.0, "ssh-key-add\nlogin-link\n");
+            opened(&b.0, OPEN);
             let op = applied(&b.0, action);
             let mut does = Rec::default();
             let done = worker::run(&work(&b.0), &op, &mut does).unwrap();
             assert_eq!(done, Done::Succeeded(vec![]), "reason: {action}");
-            let want = format!("{action} t-zz9zz9 s-aaaaaa m-01 shop.example.test");
+            let (site, domain) = match action {
+                signedplan::COMPUTER_STOP => ("", ""),
+                _ => ("s-aaaaaa", "shop.example.test"),
+            };
+            let want = format!("{action} t-zz9zz9 {site} m-01 {domain}");
             assert_eq!(does.0, [want], "reason: {action}");
             // the same plan under another operation id, as the gate's account could write it
             let id = std::fs::read_to_string(b.0.join("store/ops").join(&op)).unwrap();
@@ -283,7 +381,7 @@ mod tests {
     fn an_older_prefix_signs_none_of_them() {
         for action in ALL {
             let b = dirs();
-            opened(&b.0, "ssh-key-add\nlogin-link\n");
+            opened(&b.0, OPEN);
             for old in ["ez2-site-op-v1", "ez2-site-op-v2"] {
                 let out = plan(&b.0, action).unwrap();
                 assert_eq!(apply(&b.0, &out, old), Err(()), "reason: {action} {old}");
@@ -310,7 +408,12 @@ mod tests {
         let later = aib_cloud::fresh::utc_stamp(NOW / 60 * 60 + 2 * 86_400);
         let (u, f, o) = (until(), fp(KEY), fp(OTHER));
         let hash = "ab".repeat(32);
-        let changes: [(&str, &[(&str, &str)]); 8] = [
+        let z = format!("SHA256:{:043}", 0);
+        // the second person, whole
+        let second = format!(
+            "site abcdefgh\ndomain shop.example.test\nuser {U2}\nname {NAME}\nfingerprint {o}\n"
+        );
+        let changes: [(&str, &[(&str, &str)]); 32] = [
             (signedplan::ADD, &[("\nabcdefgh\n", "\nbcdefghi\n")]),
             (signedplan::ADD, &[("member m-01", "member m-02")]),
             (signedplan::ADD, &[("shop.example.test", "x.example.test")]),
@@ -319,10 +422,44 @@ mod tests {
             (signedplan::REMOVE, &[(&f, &o)]),
             (signedplan::LOGIN, &[("member m-01", "member m-02")]),
             (signedplan::LOGIN, &[(&hash, &"cd".repeat(32))]),
+            (signedplan::USER_ADD, &[(U1, U2)]),
+            (signedplan::USER_ADD, &[(NAME, "S29iYXlhc2hp")]),
+            (signedplan::USER_ADD, &[(&f, &o), (KEY, OTHER)]),
+            (signedplan::USER_ADD, &[(&u, &later)]),
+            (signedplan::USER_ADD, &[("member m-01", "member m-02")]),
+            (
+                signedplan::USER_ADD,
+                &[("shop.example.test", "x.example.test")],
+            ),
+            (signedplan::USER_EXTEND, &[(U1, U2)]),
+            (signedplan::USER_EXTEND, &[(NAME, "S29iYXlhc2hp")]),
+            (signedplan::USER_EXTEND, &[(&f, &o)]),
+            (signedplan::USER_EXTEND, &[(&u, &later)]),
+            (signedplan::USER_STOP, &[(U1, "-")]),
+            (signedplan::USER_STOP, &[(NAME, "-")]),
+            (signedplan::USER_STOP, &[(&f, &o)]),
+            (signedplan::USER_PAUSE, &[(U1, U2)]),
+            (signedplan::USER_PAUSE, &[(&f, &o)]),
+            (signedplan::USER_RESUME, &[(U1, U2)]),
+            (signedplan::USER_RESUME, &[(&f, &o)]),
+            // paused by the signature that was for stopping
+            (
+                signedplan::USER_STOP,
+                &[(signedplan::USER_STOP, signedplan::USER_PAUSE)],
+            ),
+            (signedplan::USER_VOUCH, &[(&o, &z)]),
+            (
+                signedplan::USER_VOUCH,
+                &[("count 2", "count 1"), (&second, "")],
+            ),
+            (signedplan::COMPUTER_STOP, &[(C1, "c-00000000000000bb")]),
+            (signedplan::COMPUTER_STOP, &[("member m-02", "member m-03")]),
+            (signedplan::COMPUTER_STOP, &[(&u, &later)]),
+            (signedplan::COMPUTER_STOP, &[("replaced", "lost")]),
         ];
         for (action, change) in changes {
             let b = dirs();
-            opened(&b.0, "ssh-key-add\nlogin-link\n");
+            opened(&b.0, OPEN);
             let op = applied(&b.0, action);
             let s = b.0.join("store");
             let rec = std::fs::read_to_string(s.join("ops").join(&op)).unwrap();
@@ -351,22 +488,24 @@ mod tests {
     #[test]
     fn the_key_is_the_one_its_fingerprint_names() {
         let b = dirs();
-        opened(&b.0, "ssh-key-add\n");
-        let id = id_of(&plan(&b.0, signedplan::ADD).unwrap());
-        let t = std::fs::read_to_string(b.0.join("store/plans").join(id)).unwrap();
-        assert!(PlanV3::parse(&t).is_some(), "reason: as_written");
-        assert!(
-            PlanV3::parse(&t.replace(KEY, OTHER)).is_none(),
-            "reason: other_key"
-        );
-        assert!(
-            PlanV3::parse(&format!("{t}member m-02\n")).is_none(),
-            "reason: one_line_more"
-        );
+        opened(&b.0, OPEN);
+        for action in [signedplan::ADD, signedplan::USER_ADD] {
+            let id = id_of(&plan(&b.0, action).unwrap());
+            let t = std::fs::read_to_string(b.0.join("store/plans").join(id)).unwrap();
+            assert!(PlanV3::parse(&t).is_some(), "reason: as_written {action}");
+            assert!(
+                PlanV3::parse(&t.replace(KEY, OTHER)).is_none(),
+                "reason: other_key {action}"
+            );
+            assert!(
+                PlanV3::parse(&format!("{t}member m-02\n")).is_none(),
+                "reason: one_line_more {action}"
+            );
+        }
     }
 
     #[test]
-    fn only_removing_is_open_without_the_files() {
+    fn only_keeping_out_is_open_without_the_files() {
         for (text, add, login) in [
             (None, false, false),
             (Some(""), false, false),
@@ -374,6 +513,11 @@ mod tests {
             (Some("ssh-key-add\nrestart\n"), false, false),
             (Some("ssh-key-add\n"), true, false),
             (Some("login-link\n"), false, true),
+            (Some("ssh-user-extend\nssh-user-vouch\n"), false, false),
+            (Some("ssh-user-resume\n"), false, false),
+            // what always is open is no word of the file
+            (Some("ssh-user-pause\nssh-key-add\n"), false, false),
+            (Some(OPEN), true, true),
         ] {
             let b = dirs();
             if let Some(t) = text {
@@ -387,7 +531,18 @@ mod tests {
                 want(login),
                 "reason: login {text:?}"
             );
-            assert_eq!(said(signedplan::REMOVE), None, "reason: remove {text:?}");
+            for a in [
+                signedplan::USER_ADD,
+                signedplan::USER_EXTEND,
+                signedplan::USER_RESUME,
+                signedplan::USER_VOUCH,
+            ] {
+                let on = text.is_some_and(|t| t.contains(a));
+                assert_eq!(said(a), want(on), "reason: {a} {text:?}");
+            }
+            for a in CLOSES {
+                assert_eq!(said(a), None, "reason: {a} {text:?}");
+            }
         }
         // closed between the plan and the worker
         let b = dirs();
@@ -410,9 +565,18 @@ mod tests {
             Some("ops_closed"),
             "reason: login_closed"
         );
-        let op = applied(&b.0, signedplan::REMOVE);
-        assert!(check(&work(&b.0), &op).is_ok(), "reason: remove_open");
+        for a in CLOSES {
+            let op = applied(&b.0, a);
+            assert!(check(&work(&b.0), &op).is_ok(), "reason: open {a}");
+        }
     }
+
+    const CLOSES: [&str; 4] = [
+        signedplan::REMOVE,
+        signedplan::USER_STOP,
+        signedplan::USER_PAUSE,
+        signedplan::COMPUTER_STOP,
+    ];
 
     /// The domain is for the person: it must be the one the code names now.
     #[test]
@@ -437,6 +601,122 @@ mod tests {
             Some("forbidden"),
             "reason: gone"
         );
+        // every site of the plan is looked at, and the one action the name does not hold back
+        for (action, want) in [
+            (signedplan::USER_VOUCH, Some("state_changed")),
+            (signedplan::USER_ADD, Some("state_changed")),
+            (signedplan::USER_EXTEND, Some("state_changed")),
+            (signedplan::USER_PAUSE, Some("state_changed")),
+            (signedplan::USER_RESUME, Some("state_changed")),
+            (signedplan::USER_STOP, None),
+            (signedplan::COMPUTER_STOP, None),
+        ] {
+            let b = dirs();
+            opened(&b.0, OPEN);
+            let op = applied(&b.0, action);
+            write(
+                &b.0.join("etc/customers/acmetrade.list"),
+                "ct abcdefgh 115 s-aaaaaa new.example.test\n",
+            );
+            let got = check(&work(&b.0), &op).err();
+            assert_eq!(got, want, "reason: renamed {action}");
+        }
+    }
+
+    /// The site renamed between the plan and the signature: the person is stopped all the same.
+    #[test]
+    fn a_new_domain_keeps_nobody_in() {
+        for (action, taken) in [
+            (signedplan::USER_STOP, true),
+            (signedplan::USER_PAUSE, false),
+            (signedplan::USER_EXTEND, false),
+        ] {
+            let b = dirs();
+            opened(&b.0, OPEN);
+            let out = plan(&b.0, action).unwrap();
+            let j = json(&id_of(&out), &signature(&payload(&out, V3)));
+            let mut t = tenant();
+            t.sites = vec![("abcdefgh", "new.example.test")];
+            let a = d::apply(gate_at(&b.0), &t, &j, NOW, &Starts);
+            assert_eq!(a.is_ok(), taken, "reason: {action}");
+        }
+    }
+
+    /// People and computers are an owner's of the whole customer; a key and a login, of the site.
+    #[test]
+    fn which_card_is_asked_about() {
+        for action in ALL {
+            let b = dirs();
+            opened(&b.0, OPEN);
+            let op = applied(&b.0, action);
+            let card = check(&work(&b.0), &op).unwrap().card();
+            let of_site =
+                [signedplan::ADD, signedplan::REMOVE, signedplan::LOGIN].contains(&action);
+            assert_eq!(card.code.is_some(), of_site, "reason: {action}");
+            assert!(card.signed && card.member.as_deref() == Some("m-01"));
+        }
+    }
+
+    /// Nobody knows the person's id or name any more, and the page sends what it has.
+    #[test]
+    fn somebody_is_stopped_by_the_key_alone() {
+        let b = dirs();
+        let l = format!("ssh-user-stop abcdefgh ? YQpi {}", fp(KEY));
+        let w: Vec<&str> = l.split(' ').collect();
+        let out = signedplan::plan(gate_at(&b.0), &tenant(), Some("m-01"), &w, NOW);
+        let out = out.unwrap().unwrap();
+        assert!(out.contains("\nuser -\nname -\nfingerprint SHA256:"));
+        let a = apply(&b.0, &out, V3).unwrap();
+        let s = check(&work(&b.0), a.split(' ').nth(1).unwrap()).unwrap();
+        assert_eq!((s.line("user"), s.fingerprint()), ("-", fp(KEY).as_str()));
+    }
+
+    /// Five people, each line as long as it may be, are one plan everybody reads to its end.
+    #[test]
+    fn five_people_are_one_plan() {
+        let b = dirs();
+        opened(&b.0, OPEN);
+        let name = people::name_signed(&"林".repeat(24)).unwrap();
+        let domain = format!("{}.example", "a".repeat(gate::DOMAIN_MAX - 8));
+        let mut t = tenant();
+        t.sites = vec![("abcdefgh", &domain)];
+        write(
+            &b.0.join("etc/customers/acmetrade.list"),
+            &format!("ct abcdefgh 115 s-aaaaaa {domain}\n"),
+        );
+        let each = |n: usize| format!(" abcdefgh u-{n:016} {name} SHA256:{n:043}");
+        let say = |n: usize| {
+            let l = format!("ssh-user-vouch{}", (0..n).map(each).collect::<String>());
+            let w: Vec<&str> = l.split(' ').collect();
+            signedplan::plan(gate_at(&b.0), &t, Some("m-01"), &w, NOW)
+        };
+        let out = say(5).unwrap().unwrap();
+        let j = json(&id_of(&out), &signature(&payload(&out, V3)));
+        let a = d::apply(gate_at(&b.0), &t, &j, NOW, &Starts).unwrap();
+        assert!(
+            !d::busy(gate_at(&b.0), "archive", "abcdefgh"),
+            "reason: holds_nothing"
+        );
+        let s = check(&work(&b.0), a.split(' ').nth(1).unwrap()).unwrap();
+        let who = s.people();
+        assert_eq!(who.len(), 5, "reason: everybody");
+        for (n, (site, p)) in who.iter().enumerate() {
+            assert_eq!((*site, p.domain), ("s-aaaaaa", domain.as_str()));
+            assert_eq!(p.person.user, format!("u-{n:016}"), "reason: in_order");
+            assert_eq!(p.person.fingerprint, format!("SHA256:{n:043}"));
+        }
+        for n in [0, 6] {
+            assert_eq!(say(n), None, "reason: {n}_people");
+        }
+        // a count that is not how many there are is no plan
+        let text = std::fs::read_to_string(b.0.join("store/plans").join(id_of(&out))).unwrap();
+        assert!(PlanV3::parse(&text).is_some(), "reason: as_written");
+        for count in ["4", "6", "05"] {
+            let other = text.replace("count 5", &format!("count {count}"));
+            assert!(PlanV3::parse(&other).is_none(), "reason: count_{count}");
+        }
+        let other = text.replace("\nabcdefgh\n", "\nbcdefghi\n");
+        assert!(PlanV3::parse(&other).is_none(), "reason: the_first_site");
     }
 
     /// A key is taken away whatever else runs at the site, and one of these waiting holds
@@ -470,7 +750,7 @@ mod tests {
     #[test]
     fn what_is_not_a_plan() {
         let b = dirs();
-        opened(&b.0, "ssh-key-add\nlogin-link\n");
+        opened(&b.0, OPEN);
         let say = |line: String| {
             let w: Vec<&str> = line.split(' ').collect();
             signedplan::plan(gate_at(&b.0), &tenant(), Some("m-01"), &w, NOW)
@@ -495,6 +775,58 @@ mod tests {
             ),
             ("ssh-key-remove abcdefgh SHA256:x".to_owned(), "plan_bad"),
             ("login-link abcdefgh abc".to_owned(), "plan_bad"),
+            (
+                format!("ssh-user-add abcdefgh {U1} {NAME} {past} ssh-ed25519 {KEY}"),
+                "until_past",
+            ),
+            (
+                format!(
+                    "ssh-user-add abcdefgh - {NAME} {} ssh-ed25519 {KEY}",
+                    until()
+                ),
+                "plan_bad",
+            ),
+            // another kind of key, whole
+            (
+                format!("ssh-user-add abcdefgh {U1} {NAME} {} {SK}", until()),
+                "key_bad",
+            ),
+            (
+                format!("ssh-user-extend abcdefgh {U1} {NAME} {} {past}", fp(KEY)),
+                "until_past",
+            ),
+            (
+                format!("ssh-user-extend abcdefgh - {NAME} {} {}", fp(KEY), until()),
+                "plan_bad",
+            ),
+            (
+                format!("ssh-user-pause abcdefgh - {NAME} {}", fp(KEY)),
+                "plan_bad",
+            ),
+            (
+                format!("ssh-user-resume abcdefgh {U1} - {}", fp(KEY)),
+                "plan_bad",
+            ),
+            (
+                format!("ssh-user-stop bcdefghi {U1} {NAME} {}", fp(KEY)),
+                "site_not_yours",
+            ),
+            (
+                format!("ssh-user-stop abcdefgh {U1} {NAME} SHA256:x"),
+                "plan_bad",
+            ),
+            (
+                lines(signedplan::USER_VOUCH).replace(
+                    " abcdefgh u-00000000000000bb",
+                    " bcdefghi u-00000000000000bb",
+                ),
+                "site_not_yours",
+            ),
+            (lines(signedplan::USER_VOUCH).replace(U2, U1), "plan_bad"),
+            (
+                lines(signedplan::COMPUTER_STOP).replace("replaced", "sold"),
+                "plan_bad",
+            ),
         ] {
             assert_eq!(say(line.clone()), Some(Err(code)), "reason: {line}");
         }
