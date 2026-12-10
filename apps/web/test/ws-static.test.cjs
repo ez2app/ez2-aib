@@ -6241,6 +6241,10 @@ lateChecks.push((async () => {
   ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => typeof q0.F.EZ_W[l].e.ez2_answer_too_long === 'string') && q0.F.EZ_W['zh-TW'].e.ez2_answer_too_long.includes('沒有顯示不完整的清單') && q0.F.EZ_W.en.e.ez2_answer_too_long.includes('no partial list'), 'reason: ez_answer_too_long_words'); // ebab8 12:42 item four: past the gate answer limit the page says so
   ok(['en', 'ja', 'ko'].every((l) => keys(q0.F.EZ_W[l]) === keys(q0.F.EZ_W['zh-TW']) && keys(q0.F.EZ_W[l].e) === keys(q0.F.EZ_W['zh-TW'].e)), 'reason: ez_four_languages');
   for (const [l, w] of [['zh-TW', '正式站不能直接推'], ['en', 'not for live sites'], ['ja', '公開中のサイトには直接反映できません'], ['ko', '운영 중인 사이트에는 바로 반영할 수 없습니다']]) ok(q0.F.EZ_W[l].aiEditH.includes(w), 'reason: ez_ai_edit_says_live_site_refused ' + l); // 主機對沒有測試站標記的站一律拒推
+  { // 主機鑰匙加密的三個原因:主機卡照實寫,不可以只說連不上
+    const c3 = ['ez2_key_not_sealed', 'ez2_key_closed', 'ez2_no_pq']; ok(c3.every((c) => ws.split('const EZ_CODES = [')[1].split(']')[0].includes("'" + c + "'")), 'reason: key_reason_shown_as_generic');
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) { const e = q0.F.EZ_W[l].e || {}, t = c3.map((c) => e[c]); ok(t.every((x) => typeof x === 'string' && x && x !== e.ez2_unreachable && x !== e.fail) && new Set(t).size === 3, 'reason: key_reason_without_words ' + l); }
+    ok(q0.F.EZ_W['zh-TW'].e.ez2_key_closed.includes('請重新取得授權碼') && q0.F.EZ_W['zh-TW'].e.ez2_no_pq.includes('請先更新系統'), 'reason: key_reason_without_next_step'); }
   ok(mk({ acts: [] }).F.ezHtml() === '', 'reason: ez_hidden_without_the_act');
   ok(!/(終端|指令列|ssh|terminal|command line|ターミナル|터미널)/i.test(JSON.stringify(q0.F.EZ_W)), 'reason: ez_never_points_at_a_terminal');
   const T0 = 'ssh-ed25519-cert-v01@openssh.com', CERT = T0 + '\n AAAAIHNzaC1lZDI1\n NTE5LWNlcnQt dQo=\n ez2-7d\n', ONE = T0 + ' AAAAIHNzaC1lZDI1NTE5LWNlcnQtdQo=';
