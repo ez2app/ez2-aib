@@ -172,6 +172,10 @@ mod site_push_tar;
 mod site_remove_op;
 #[cfg(unix)]
 mod sitednscmd;
+// own_host_key / ensure_own are for `site ssh-login` (aeb5c), which is not here yet
+#[cfg(unix)]
+#[allow(dead_code)]
+mod sitehostkey;
 #[cfg(unix)]
 mod siteidentity;
 #[cfg(unix)]
