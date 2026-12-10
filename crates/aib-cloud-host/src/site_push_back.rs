@@ -532,12 +532,36 @@ fn is_over(
     Ok(())
 }
 
+/// A push the worker left on the way, its files part new (afb95 L1 on f081e51685): put back as the
+/// push itself would have ([`restore`]: every file, the changed ones kept in `after.tar`), the old
+/// files read again by PHP. What it kept must read whole, and no link stands in the way.
+fn put_back(
+    host: &mut dyn PushHost,
+    job: &PushJob,
+    dir: &Path,
+    keep: &Path,
+) -> Result<(), &'static str> {
+    const NOT_BACK: &str = "the files could not be put back";
+    let kept = Kept::read(keep, &job.slug).ok_or("what the push kept is not there")?;
+    let active = host.active(job).unwrap_or(true);
+    restore(host, job, dir, keep, &kept, active).ok_or(NOT_BACK)?;
+    if host.reload(job).is_err() {
+        host.settle();
+    }
+    Ok(())
+}
+
 /// `push-recheck`: a push that needs a person, or that was cut, is looked at again, and the site
-/// takes pushes and undos again if it may. The site is only read. `Ok`: what the push is now.
-/// - `needs_recovery`: once the files are back and the home page answers, `undone` or `restored`;
-/// - cut before its ledger line: once the files are as before it, its keep folder goes (`gone`);
+/// takes pushes and undos again if it may. `Ok`: what the push is now.
+/// - a push cut on its way, before its ledger line or after `needs_recovery` without a mark or with
+///   the mark of its own way back: its files are put back ([`put_back`]) unless they are already;
+///   then `gone` or `restored`. This writes on the site;
+/// - `needs_recovery` of a person's undo: only read; once the files are back and the home page
+///   answers, `undone`;
 /// - any other: it stays as it is, and the operations left open are closed. An undo cut half way is
 ///   asked for again after this; until then the site takes no push ([`half_undone`]).
+///
+/// Nothing is said in the ledger, and nothing let go, until the files are as before the push.
 pub fn recheck(
     host: &mut dyn PushHost,
     state: &Path,
@@ -575,7 +599,10 @@ pub fn recheck(
                 .split_once(' ')
                 .ok_or("what the push kept is not there")?;
             (job.kind, job.slug) = (kind.to_owned(), slug.to_owned());
-            is_over(host, &job, &keep, true)?;
+            if is_over(host, &job, &keep, true).is_err() {
+                put_back(host, &job, &dir, &keep)?;
+                is_over(host, &job, &keep, true)?;
+            }
         } else if !there(&keep) {
             return Err("no such push on this site");
         }
@@ -594,9 +621,26 @@ pub fn recheck(
         };
     }
     (job.kind, job.slug) = (row.kind.clone(), row.slug.clone());
-    let mark = Mark::read(&keep).ok_or("no mark of an undo or a restore")?;
-    is_over(host, &job, &keep, mark.home_ok)?;
-    let to = if mark.undo { "undone" } else { "restored" };
+    // the push's own way back writes its mark after the ledger line: none yet is the push's too; one
+    // there that does not read is nobody's to say
+    let mark = match there(&keep.join(MARK)) {
+        true => Some(Mark::read(&keep).ok_or("no mark of an undo or a restore")?),
+        false => None,
+    };
+    match mark {
+        Some(m) if m.undo => is_over(host, &job, &keep, m.home_ok)?,
+        _ => {
+            if is_over(host, &job, &keep, true).is_err() {
+                put_back(host, &job, &dir, &keep)?;
+                is_over(host, &job, &keep, true)?;
+            }
+        }
+    }
+    let to = if mark.is_some_and(|m| m.undo) {
+        "undone"
+    } else {
+        "restored"
+    };
     ledger_set(&dir, push_id, to).map_err(|_| "the ledger could not be written")?;
     prune(&dir);
     close(ops, &job.code).ok_or(NOT_CLOSED)?;
@@ -1107,7 +1151,7 @@ mod tests {
     #[test]
     fn a_restore_cut_anywhere_is_found_by_recheck() {
         for when in [When::Before, When::Half, When::After] {
-            let (mut back, mut half) = (0, 0);
+            let (mut put, mut read) = (0, 0);
             for n in 1.. {
                 let dd = dirs();
                 let mut h = breaks(old_site());
@@ -1118,31 +1162,57 @@ mod tests {
                 }
                 (h.cut, h.after) = (None, Vec::new());
                 let begun = h.steps.iter().any(|s| s == "put_back");
-                let Ok(was) = std::fs::read_to_string(site_of(&dd).join(LEDGER)) else {
-                    // before its line: let go only while the site is as it was
-                    assert!(!begun, "reason: ledger_first {n} {when:?}");
-                    if site_of(&dd).join(PID).exists() {
-                        let same = h.site == old_site();
-                        let got = recheck_of(&mut h, &dd, PID);
-                        assert_eq!(got.is_ok(), same, "reason: cut_before {n} {when:?}");
-                        assert_eq!(site_of(&dd).join(PID).exists(), !same);
-                    }
+                let row = std::fs::read_to_string(site_of(&dd).join(LEDGER)).is_ok();
+                assert!(row || !begun, "reason: ledger_first {n} {when:?}");
+                if !site_of(&dd).join(PID).exists() {
                     continue;
-                };
-                let mut want = old_site().unwrap();
-                want.insert(LOG.into(), b"log".to_vec());
-                let marked = site_of(&dd).join(PID).join(MARK).exists();
-                if h.site == Some(want) && marked {
-                    assert_eq!(recheck_of(&mut h, &dd, PID), Ok("restored"), "{n} {when:?}");
-                    back += 1;
+                }
+                h.steps.clear();
+                let got = recheck_of(&mut h, &dd, PID);
+                let want = if row { "restored" } else { "gone" };
+                assert_eq!(got, Ok(want), "reason: cut_ends {n} {when:?}");
+                let mut with_log = old_site().unwrap();
+                with_log.insert(LOG.into(), b"log".to_vec());
+                let back = h.site == old_site() || h.site == Some(with_log);
+                assert!(back, "reason: back {n} {when:?}");
+                if wrote(&h) {
+                    put += 1;
                 } else {
-                    assert!(recheck_of(&mut h, &dd, PID).is_err(), "{n} {when:?}");
-                    assert_eq!(ledger(&dd.0), was, "reason: left {n} {when:?}");
-                    half += 1;
+                    read += 1;
                 }
             }
-            assert!(back > 0 && half > 0, "{when:?} {back} {half}");
+            assert!(
+                put > 0 && read > 0,
+                "reason: both_ways {when:?} {put} {read}"
+            );
         }
+    }
+
+    /// The push's way back needs all it kept: without its old files nothing is written.
+    #[test]
+    fn a_cut_push_without_its_old_files_is_left_to_a_person() {
+        let dd = dirs();
+        let mut h = breaks(old_site());
+        let mut cut = 0;
+        for n in 1.. {
+            let dd = dirs();
+            let mut h = breaks(old_site());
+            h.cut = Some((n, When::After));
+            assert!(cut_at(n, When::After, || push_as(&mut h, &dd, PID)).is_none());
+            if h.steps.iter().any(|s| s == "unpack") {
+                cut = n;
+                break;
+            }
+        }
+        h.cut = Some((cut, When::After));
+        assert!(cut_at(cut, When::After, || push_as(&mut h, &dd, PID)).is_none());
+        (h.cut, h.after) = (None, Vec::new());
+        assert_ne!(h.site, old_site(), "reason: half_new");
+        std::fs::remove_file(site_of(&dd).join(PID).join(OLD_TAR)).unwrap();
+        h.steps.clear();
+        assert!(recheck_of(&mut h, &dd, PID).is_err(), "reason: no_old_tar");
+        assert!(!wrote(&h), "reason: nothing_written");
+        assert!(site_of(&dd).join(PID).exists(), "reason: keep_left");
     }
 
     #[test]
@@ -1165,14 +1235,8 @@ mod tests {
         h.site = old_site();
         let mark = site_of(&dd).join(PID).join(MARK);
         let text = std::fs::read(&mark).unwrap();
-        for bad in [None, Some(&b"undo ok\n"[..])] {
-            std::fs::remove_file(&mark).unwrap();
-            if let Some(b) = bad {
-                std::fs::write(&mark, b).unwrap();
-            } else {
-                assert!(recheck_of(&mut h, &dd, PID).is_err(), "reason: no_mark");
-                std::fs::write(&mark, b"").unwrap();
-            }
+        for bad in [&b""[..], b"undo ok\n"] {
+            std::fs::write(&mark, bad).unwrap();
             assert!(recheck_of(&mut h, &dd, PID).is_err(), "reason: bad_mark");
         }
         std::fs::write(&mark, text).unwrap();

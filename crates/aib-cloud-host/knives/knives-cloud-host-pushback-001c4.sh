@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SB (001c4 12-11; DESIGN-host-undo-keep-001c4-1211 r2, afb95's reviews r1 / r2 of it): a stage push taken
+# SB (001c4 12-11; DESIGN-host-undo-keep-001c4-1211 r2, afb95's reviews r1 / r2 of it, its code review of f081e51685): a stage push taken
 # back, by a person or by itself, touches only the files the package brought; a push put back by itself does
 # not stand between a person and the good one before it; cut anywhere, asking again ends it. Each knife must
 # turn its own test red.
@@ -163,3 +163,19 @@ k site_push_back.rs 'matches!(action.as_str(), "push" | "push-undo")' \
 k site_push_back.rs '        if other.is_some_and(|n| !rows.iter().any(|r| r.push_id == n)) {' \
   '        if other.is_some_and(|n| !rows.iter().any(|r| r.push_id == n)) && false {' \
   site_push_back::tests::recheck_closes_the_operation_of_a_killed_worker_and_no_other
+# SB40 push-recheck leaves a cut push half new (afb95 L1 on f081e51685)
+k site_push_back.rs '    restore(host, job, dir, keep, &kept, active).ok_or(NOT_BACK)?;' \
+  '    None::<Option<bool>>.filter(|_| restore(host, job, dir, keep, &kept, active).is_some()).ok_or(NOT_BACK)?;' \
+  site_push_back::tests::a_restore_cut_anywhere_is_found_by_recheck
+# SB41 push-recheck writes over a person's undo (the other way)
+k site_push_back.rs '        Some(m) if m.undo => is_over(host, &job, &keep, m.home_ok)?,' \
+  '        Some(m) if m.undo && false => is_over(host, &job, &keep, m.home_ok)?,' \
+  site_push_back::tests::recheck_only_reads_the_site_and_needs_the_mark_the_files_and_the_row
+# SB42 what a push kept taken without its old files (the other way)
+k site_push_back.rs '        if !kept.replaced().is_empty() && !tar.is_ok_and(|m| m.is_file()) {' \
+  '        if !kept.replaced().is_empty() && !tar.is_ok_and(|m| m.is_file()) && false {' \
+  site_push_back::tests::a_cut_push_without_its_old_files_is_left_to_a_person
+# SB43 a mark that does not read taken for none (the other way)
+k site_push_back.rs '        true => Some(Mark::read(&keep).ok_or("no mark of an undo or a restore")?),' \
+  '        true => Mark::read(&keep),' \
+  site_push_back::tests::recheck_only_reads_the_site_and_needs_the_mark_the_files_and_the_row
