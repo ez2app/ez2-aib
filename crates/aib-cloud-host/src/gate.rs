@@ -711,6 +711,12 @@ pub struct Cert {
     pub ca_fp: String,
     pub valid_after: u64,
     pub valid_before: u64,
+    /// who it may come in as, and the signing key as a line of `ca.pub`: for registering a card;
+    /// in the gate sshd has looked at both
+    #[allow(dead_code)]
+    pub principals: Vec<String>,
+    #[allow(dead_code)]
+    pub ca_line: String,
 }
 
 /// The certificate in sshd's auth-info text (`publickey ssh-ed25519-cert-v01@openssh.com <b64>`),
@@ -741,13 +747,18 @@ pub fn cert_of(auth: &str) -> Option<Cert> {
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
         .take(64)
         .collect();
-    r.string()?; // principals
+    let mut names = Wire(r.string()?);
+    let mut principals = Vec::new();
+    while !names.0.is_empty() {
+        principals.push(std::str::from_utf8(names.string()?).ok()?.to_owned());
+    }
     let valid_after = u64::from_be_bytes(r.take(8)?.try_into().ok()?);
     let valid_before = u64::from_be_bytes(r.take(8)?.try_into().ok()?);
     r.string()?; // critical options
     r.string()?; // extensions
     r.string()?; // reserved
     let ca = r.string()?;
+    let ca_type = std::str::from_utf8(Wire(ca).string()?).ok()?;
     let mut key = Vec::with_capacity(51);
     for part in [&b"ssh-ed25519"[..], pk] {
         key.extend_from_slice(&(part.len() as u32).to_be_bytes());
@@ -760,7 +771,15 @@ pub fn cert_of(auth: &str) -> Option<Cert> {
         ca_fp: fingerprint(ca),
         valid_after,
         valid_before,
+        principals,
+        ca_line: format!("{ca_type} {}", b64_of(ca)),
     })
+}
+
+/// Base64 with its padding, as key files have it.
+fn b64_of(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 /// Reads SSH wire fields front to back.
@@ -3207,6 +3226,8 @@ mod tests {
                 ca_fp: PUB_FP.into(),
                 valid_after: 0x6000_0000,
                 valid_before: 0x7f00_0000,
+                principals: vec!["ez2:acmetrade:owner".into()],
+                ca_line: format!("ssh-ed25519 {PUB}"),
             },
             "reason: certificate_fields"
         );
@@ -3258,6 +3279,8 @@ mod tests {
             ca_fp: key(200),
             valid_after: 1_000,
             valid_before: 1_000 + 7 * 86_400,
+            principals: Vec::new(),
+            ca_line: String::new(),
         }
     }
 

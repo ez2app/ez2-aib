@@ -294,7 +294,7 @@ fn of_card(
 }
 
 /// The member's roles and reach, when they are in the tenant's roster and were not removed.
-fn member(at: &Place, tenant: &str, id: &str) -> Result<(Vec<Role>, Scope), &'static str> {
+pub fn member(at: &Place, tenant: &str, id: &str) -> Result<(Vec<Role>, Scope), &'static str> {
     let path = at.rosters.join(format!("{tenant}.json"));
     let text = (at.read_policy)(&path, at.owner_uid, ROSTER_MAX).ok_or("roster_unread")?;
     let read = roster::parse(&text, &[]).map_err(|_| "roster_unread")?;

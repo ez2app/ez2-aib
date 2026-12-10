@@ -217,6 +217,14 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
 
 /// Parse the owner file read from the authenticated tenant's root-owned directory.
 /// Reject an invalid record anywhere in it and duplicate serial codes.
+/// A serial's row for the owner file out of the key's uncompressed point in base64, as
+/// [`owner_hash`] and the signature check read it; `None` when it is not such a key.
+pub fn owner_row(serial: &str, point: &str) -> Option<String> {
+    let bytes = STANDARD.decode(point).ok()?;
+    let row = format!("{serial} p256 {point} sha256:{}\n", hex(&Sha256::digest(&bytes)));
+    owner_key(&row, serial).is_ok().then_some(row)
+}
+
 /// `sha256:<64 hex>` of the owner key a serial signs with, out of a whole and valid owner file.
 pub fn owner_hash(owner_file: &str, serial: &str) -> Option<String> {
     owner_key(owner_file, serial).ok().map(|k| {

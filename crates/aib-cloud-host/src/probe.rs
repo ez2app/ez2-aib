@@ -1575,6 +1575,8 @@ pub fn main(args: &[String]) -> Result<u8, String> {
         },
         Some("site-op-run") => crate::site_operation_worker::cmd(&args[1..]),
         Some("card-check") => crate::cardcheck::cmd(&args[1..]),
+        Some("card-register") => crate::cardwrite::cmd(&args[1..]),
+        Some("card-bind") => crate::cardwrite::bind_cmd(&args[1..]),
         Some("card-call") => crate::cardcall::cmd(&args[1..]),
         Some("root-password") => cmd_root_password(&args[1..]),
         Some("customer") => crate::customercmd::cmd(&args[1..]),

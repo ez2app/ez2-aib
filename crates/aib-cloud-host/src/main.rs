@@ -28,6 +28,8 @@
 //! aib-cloud-host customer --site <code> | --tenant <id> --roles <r,…>          (forced command of a customer key; request in SSH_ORIGINAL_COMMAND)
 //! aib-cloud-host card-call   (internal: root's look at one line of a host card, through sudo from the gate's account; two lines on standard input, no arguments)
 //! aib-cloud-host card-check --all   (whether every card the gate has bound would come in by root's own files; read-only)
+//! aib-cloud-host card-register --cert <file> --customer <c> --member <m> --owner <base64 point> --end <unix> [--computer c-…] [--apply]   (a host card, all five parts or none; without --apply only looked at; approved sheets only)
+//! aib-cloud-host card-bind add|remove <serial> <key>   (internal: run by card-register as the gate's account)
 //! aib-cloud-host site usage [--sample-seconds N] [--json]   (what each site really uses and what ARC advises; read-only)
 //! aib-cloud-host op status [<op id>] | op unfinished <target> | op recovered <op id> | op archive <op id> [--target <t>]   (journals and the host lock; recovered closes a checked operation; archive moves a finished journal aside, or a damaged one once the person names its target)
 //! aib-cloud-host op stop <op id> --plan | op stop <op id> --apply <plan.json>   (E11: a stuck operation's own processes, by pid and start time; --apply only from an approved sign sheet: SIGTERM, then SIGKILL, then `failed stopped_at_<step>`)
@@ -64,9 +66,13 @@ mod cachecmd;
 mod cardcall;
 #[cfg(unix)]
 mod cardcheck;
+// registering a card in one go, and a computer's end
 #[cfg(unix)]
 #[allow(dead_code)]
 mod cards;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod cardwrite;
 #[cfg(unix)]
 mod cfdns;
 #[cfg(unix)]

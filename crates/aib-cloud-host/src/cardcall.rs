@@ -490,6 +490,14 @@ pub(crate) mod tests {
     pub(crate) const NOW: u64 = 1_800_000_000;
     const GATE: u32 = 991;
 
+    /// An owner key's point as a sheet gives it.
+    pub(crate) fn owner_point(seed: u8) -> String {
+        use base64::Engine as _;
+        let k = p256::ecdsa::SigningKey::from_bytes((&[seed; 32]).into()).unwrap();
+        let p = k.verifying_key().to_encoded_point(false);
+        base64::engine::general_purpose::STANDARD.encode(p.as_bytes())
+    }
+
     /// A host with one owner's card, two sites of theirs and one of another customer's.
     pub(crate) struct Host(pub(crate) Scratch);
 
@@ -530,7 +538,7 @@ pub(crate) mod tests {
             h
         }
 
-        fn write(&self, name: &str, text: &str) {
+        pub(crate) fn write(&self, name: &str, text: &str) {
             let p = self.0 .0.join(name);
             fs::write(&p, text).unwrap();
             fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
@@ -562,24 +570,15 @@ pub(crate) mod tests {
 
         /// An owner key for the card, and the computer registered with it.
         pub(crate) fn owner_key(&self, seed: u8) {
-            use base64::Engine as _;
-            use sha2::Digest as _;
-            let k = p256::ecdsa::SigningKey::from_bytes((&[seed; 32]).into()).unwrap();
-            let p = k.verifying_key().to_encoded_point(false);
-            let hash = crate::site_operation_dispatch::hex(&sha2::Sha256::digest(p.as_bytes()));
-            let b = base64::engine::general_purpose::STANDARD.encode(p.as_bytes());
-            self.write(
-                "ez2/owners/acmetrade",
-                &format!("{SERIAL} p256 {b} sha256:{hash}\n"),
-            );
+            use aib_cloud_host::site_operation_proof as proof;
+            let row = proof::owner_row(SERIAL, &owner_point(seed)).unwrap();
+            let hash = proof::owner_hash(&row, SERIAL).unwrap();
+            self.write("ez2/owners/acmetrade", &row);
             let name = "ez2/computers/c-00000000000000aa";
             let text = fs::read_to_string(self.0 .0.join(name)).unwrap();
             self.write(
                 name,
-                &text.replace(
-                    &format!("sha256:{}", "a".repeat(64)),
-                    &format!("sha256:{hash}"),
-                ),
+                &text.replace(&format!("sha256:{}", "a".repeat(64)), &hash),
             );
         }
 
@@ -842,6 +841,8 @@ pub(crate) mod tests {
             ca_fp: FP_B.into(),
             valid_after: 0,
             valid_before: NOW + 1000,
+            principals: Vec::new(),
+            ca_line: String::new(),
         };
         let t =
             gate::call_text("acmetrade", "owner", &cert, SERIAL, "site-apply {\"a\": 1}").unwrap();
