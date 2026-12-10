@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SP1-SP18 (001c4 12-10, DESIGN-gate-signed-ops r8 12): letting a person in by ssh, and for longer, on the host; the
-# customer's log of it; a site's own host key. Each knife must turn its own test red. Run from the repo root.
+# SP1-SP31 (001c4 12-10, DESIGN-gate-signed-ops r8 12): letting a person in by ssh, and for longer, on the host; the
+# customer's log of it; a site's own host key; stopping them; what an owner reads of it. Each knife must turn its own test red. Run from the repo root.
 set -eo pipefail
 set -eu
 k() { python3 -I scripts/knife.py "crates/aib-cloud-host/src/$1" "$2" "$3" --expect-fail "$4" \
@@ -42,3 +42,29 @@ k sitehostkey.rs '    (line.starts_with("ssh-ed25519 ") && key.line == line).the
 k sitehostkey.rs '            return Err("hostkey_shared");' '            let _ = "hostkey_shared"; // knife' sitehostkey::tests::a_key_two_sites_have_is_neither_s
 # SP18 a record that cannot be read is another key's
 k sitehostkey.rs '        if other != code && recorded(&record(&path).ok_or(UNREAD)?) == Some(mine.as_str()) {' '        if other != code && recorded(&record(&path).unwrap_or_default()) == Some(mine.as_str()) { // knife' sitehostkey::tests::a_key_two_sites_have_is_neither_s
+# SP19 a line still in the file is said to be only a connection
+k sshpeople.rs '    Done::NeedsRecovery(if listed && out && !open.is_empty() {' '    Done::NeedsRecovery(if listed && (out || true) && !open.is_empty() { // knife' sshpeople::tests::a_stop_is_done_only_when_they_are_out_and_cut
+# SP20 not on the list, and said to be only a connection
+k sshpeople.rs '    Done::NeedsRecovery(if listed && out && !open.is_empty() {' '    Done::NeedsRecovery(if (listed || true) && out && !open.is_empty() { // knife' sshpeople::tests::a_stop_is_done_only_when_they_are_out_and_cut
+# SP21 done though the customer's log does not say so
+k sshpeople.rs '        return if logged {' '        return if logged || true { // knife' sshpeople::tests::a_stop_is_done_only_when_they_are_out_and_cut
+# SP22 any fingerprint fills the stopped list
+k sshpeople.rs '    if nowhere(host, at, tenant, fp) {' '    if nowhere(host, at, tenant, fp) && false { // knife' sshpeople::tests::a_key_the_customer_does_not_have_is_not_stopped
+# SP23 sent to a site whose host key another site has
+k sshpeopleread.rs '    let site_key = sitehostkey::own(at.records, &row.site, &read).ok()?;' '    let _ = sitehostkey::own(at.records, &row.site, &read); let site_key = serde_json::from_str::<Value>(&read(&at.records.join(format!("{}.json", row.site)), 262144)?).ok()?.get("ssh_hostkey")?.as_str()?.to_owned(); // knife' sshpeopleread::tests::where_to_connect_is_ten_lines
+# SP24 a jump file that is not two lines
+k sshpeopleread.rs '    (named && n > 0 && text == format!("host {host}\nport {n}\n")).then_some((host, n))' '    (named && n > 0).then_some((host, n)) // knife' sshpeopleread::tests::where_to_connect_is_ten_lines
+# SP25 any word is a host
+k sshpeopleread.rs '    (named && n > 0 && text == format!("host {host}\nport {n}\n")).then_some((host, n))' '    ((named || true) && n > 0 && text == format!("host {host}\nport {n}\n")).then_some((host, n)) // knife' sshpeopleread::tests::where_to_connect_is_ten_lines
+# SP26 somebody on the stopped list is shown as let in
+k sshpeopleread.rs '        let state = if gone || stopped.ssh_key(&who.tenant, &fp) {' '        let state = if gone || (stopped.ssh_key(&who.tenant, &fp) && false) { // knife' sshpeopleread::tests::everybody_let_in_has_a_line_that_says_how_they_stand
+# SP27 somebody whose sponsor was stopped is shown as let in
+k sshpeopleread.rs '        } else if m.held || m.paused || stopped.computer(sponsor) {' '        } else if m.held || m.paused || (stopped.computer(sponsor) && false) { // knife' sshpeopleread::tests::everybody_let_in_has_a_line_that_says_how_they_stand
+# SP28 who ended is shown as let in
+k sshpeopleread.rs '        } else if end <= now.as_str() {' '        } else if end <= now.as_str() && false { // knife' sshpeopleread::tests::everybody_let_in_has_a_line_that_says_how_they_stand
+# SP29 anybody with a card reads who is let in
+k cardcall.rs '        let needs = Needs::Owner;' '        let needs = READ; // knife' cardcall::tests::the_smaller_of_both_roles_holds
+# SP30 an owner of some sites reads the people of all
+k cardcall.rs '        ["ssh-users"] => ssh("ssh-users", Of::All, Does::SshUsers),' '        ["ssh-users"] => ssh("ssh-users", Of::Plan, Does::SshUsers), // knife' cardcall::tests::a_member_of_some_sites_reaches_those_only
+# SP31 the gate does not hand root's answer on
+k gate.rs '        "ssh-users" => Some("ssh-users"),' '        "ssh-users" => None, // knife' gate::tests::nothing_is_answered_without_roots_word

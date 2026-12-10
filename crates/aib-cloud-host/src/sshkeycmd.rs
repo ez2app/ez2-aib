@@ -2570,6 +2570,9 @@ pub(crate) mod tests {
         }
         fn cut(&mut self, _s: &str) -> Result<(), String> {
             self.jump_cuts += 1;
+            if self.fails("cut") {
+                return Err("sessions_left".to_owned());
+            }
             Ok(())
         }
         fn pause(&mut self) {}
@@ -2599,7 +2602,7 @@ pub(crate) mod tests {
     }
 
     /// A owner's, B an admin's, both at site1 in the roster and both files.
-    fn two_keys() -> (Fake, Key, Key) {
+    pub(crate) fn two_keys() -> (Fake, Key, Key) {
         let fp = |k: &str| crate::jumpfile::fingerprints(k).remove(0);
         let mut r = roster(true);
         r["members"][0]["keys"][0]["fingerprint"] = json!(fp(KEY_A));
@@ -3616,7 +3619,7 @@ pub(crate) mod tests {
     }
 
     /// A host lock under `d` with a fake `/proc` entry for each pid.
-    fn lock_paths(d: &Path, pids: &[u32]) -> LockPaths {
+    pub(crate) fn lock_paths(d: &Path, pids: &[u32]) -> LockPaths {
         let p = LockPaths {
             lock: d.join("host.lock"),
             proc_root: d.join("proc"),

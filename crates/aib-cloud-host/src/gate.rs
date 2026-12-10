@@ -1110,6 +1110,9 @@ fn let_through(said: Option<(String, u8)>) -> Option<(String, u8)> {
 fn root_answers(command: &str) -> Option<&'static str> {
     match command {
         "card" => Some("card"),
+        "ssh-users" => Some("ssh-users"),
+        "ssh-log" => Some("ssh-log"),
+        c if c.starts_with("ssh-connect ") => Some("ssh-connect"),
         c if c.starts_with("entry ") => Some("entry"),
         _ => None,
     }
@@ -3699,6 +3702,10 @@ mod tests {
             run(&said, "entry sites", &c).0,
             ("line 1\nline 2\n".to_owned(), 3)
         );
+        for line in ["ssh-users", "ssh-log", "ssh-connect abcd2345"] {
+            let (out, _) = run(&said, line, &c);
+            assert_eq!(out, ("line 1\nline 2\n".to_owned(), 3), "reason: {line}");
+        }
         // a key the book does not know, and a line that is two: root is not even asked
         let quiet = says(Some(("card_ok\n", 0)));
         assert_eq!(
