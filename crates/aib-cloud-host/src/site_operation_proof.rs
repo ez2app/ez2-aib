@@ -221,7 +221,10 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
 /// [`owner_hash`] and the signature check read it; `None` when it is not such a key.
 pub fn owner_row(serial: &str, point: &str) -> Option<String> {
     let bytes = STANDARD.decode(point).ok()?;
-    let row = format!("{serial} p256 {point} sha256:{}\n", hex(&Sha256::digest(&bytes)));
+    let row = format!(
+        "{serial} p256 {point} sha256:{}\n",
+        hex(&Sha256::digest(&bytes))
+    );
     owner_key(&row, serial).is_ok().then_some(row)
 }
 

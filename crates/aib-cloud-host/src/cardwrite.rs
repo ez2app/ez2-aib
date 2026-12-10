@@ -420,7 +420,14 @@ pub fn bind_cmd(args: &[String]) -> Result<u8, String> {
     let [word, serial, key] = words[..] else {
         return Err("card-bind add|remove <serial> <key>".to_owned());
     };
-    let book = Serials::live(nix::unistd::geteuid().as_raw());
+    // /proc/self belongs to the account this runs as (the gate finds its own the same way)
+    let me = {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata("/proc/self")
+            .map_err(|e| e.to_string())?
+            .uid()
+    };
+    let book = Serials::live(me);
     Ok(u8::from(!bind_in(&book, word, serial, key)))
 }
 
