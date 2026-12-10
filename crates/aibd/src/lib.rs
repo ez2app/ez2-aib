@@ -205,6 +205,7 @@ pub mod skills_page;
 pub mod slots;
 pub mod starter_rule;
 pub mod static_files;
+pub mod talk_limit;
 pub mod term_close;
 pub mod test_host_add;
 pub mod test_host_web;

@@ -4064,7 +4064,7 @@ lateChecks.push((async () => {
   c.S.setOpen = false; ok(F.setBtn().includes('data-setopen="1"') && F.setHtml() === '', 'reason: om_settings_closed_by_default');
   c.S.setOpen = true; c.S.om = { d: { method: 'biometry', can_change: true } }; ok(F.setHtml().includes('本人確認方式') && F.setHtml().includes('data-setopen="0"'), 'reason: om_settings_panel');
   c.lang = 'en'; ok(F.setBtn().includes('⚙️ Settings') && F.setHtml().includes('>Close settings</button>') && !/設定/.test(F.setBtn() + F.setHtml()), 'reason: om_settings_words_follow_language'); c.lang = 'zh-TW';
-  ok(ws.includes("${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}") && ws.includes("${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); S.na = {}; naLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
+  ok(ws.includes("${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}") && ws.includes("${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); S.na = {}; naLoad(); S.tl = {}; tlLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
 })());
 // f163c L1 (a9f3d474f9): clean_empty 收到 trash_changed 後整個 optOpen 重掃，O.items 與 O.picks 換成新 id
 {
@@ -6572,7 +6572,31 @@ lateChecks.push((async () => {
     { const c = mkA([], { limit: 5 }); c.S.na = {}; await c.F.naLoad(); ok(c.S.na === null && c.F.naHtml() === '' && c.sent.length === 0, 'reason: na_without_act'); }
   })());
   ok(ws.includes("    const nao = x.closest('[data-naon]'); if (nao) { const N = S.na || {}; naSet(nao.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0); return; }") && ws.includes("    if (x.closest('[data-naset]')) { const i = document.querySelector('[data-nanum]'), v = i ? Number(i.value) : NaN; naSet(Number.isInteger(v) && v >= 1 ? v : -1); return; }"), 'reason: na_click_wired');
-  ok(ws.includes("const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true;") && ws.includes("${hasAct(OM_ST) === true ? omHtml() : ''}${naHtml()}${aqHtml()}"), 'reason: na_in_settings');
+  ok(ws.includes("const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true || hasAct(TL_ST) === true;") && ws.includes("${hasAct(OM_ST) === true ? omHtml() : ''}${naHtml()}${tlHtml()}${aqHtml()}"), 'reason: na_in_settings');
+}
+// AI 互傳上限(5b560 DESIGN-talk-limit-switch r0):三檔只改一席一小時;整艙與 40 輪的字照 aibd 給的數字;只有這台內建頁能改;按一檔就送
+{
+  const a = ws.indexOf('  // AI 互傳上限(Andy 12-10'), b = ws.indexOf('  // 卡上「關掉上限」', a);
+  ok(a > 0 && b > a, 'reason: tl_block_missing');
+  const mkT = (acts, reply) => { const sent = [], c = vm.createContext({ S: {}, sent, acts, reply, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), errText: (e) => 'E:' + ((e && e.code) || ''), rgCode: (e) => (e && e.code) || '' });
+    vm.runInContext('const askLang = () => "zh-TW"; const hasAct = (t) => acts.includes(t); const render = () => {};\nconst act = async (t, b) => { sent.push([t, b]); if (this.err) throw this.err; return typeof reply === "function" ? reply(t, b) : reply; };\n' + ws.slice(a, b) + '\nthis.F = { tlLoad, tlHtml, tlSet, tlTake };', c); return c; };
+  const ST = (level) => ({ level, levels: ['standard', 'wide', 'off'], seat_per_hour: { standard: 60, wide: 240, off: null }[level], cabin_per_hour: 360, round_limit: 40 });
+  lateChecks.push((async () => {
+    const all = ['talk_limit_status', 'talk_limit_set'];
+    { const c = mkT(all, ST('standard')); c.S.tl = {}; await c.F.tlLoad(); const h = c.F.tlHtml();
+      ok(h.includes('每位夥伴一小時最多傳 60 封') && /data-tlset="standard" aria-pressed="true" disabled/.test(h) && /data-tlset="wide" aria-pressed="false">/.test(h) && /data-tlset="off" aria-pressed="false">/.test(h), 'reason: tl_standard_html ' + h.slice(0, 300));
+      ok(h.includes('整艙上限與 40 輪上限仍在') && h.includes('360 封') && h.includes('40 輪沒有人插話'), 'reason: tl_keep_words_lost'); }
+    { const c = mkT(all, (t, b) => (t === 'talk_limit_set' ? Object.assign(ST(b.level), { done: true, from: 'standard' }) : ST('standard'))); c.S.tl = {}; await c.F.tlLoad();
+      await c.F.tlSet('off'); ok(JSON.stringify(c.sent[1]) === JSON.stringify(['talk_limit_set', { level: 'off' }]) && c.S.tl.d.level === 'off' && c.F.tlHtml().includes('不限每位夥伴一小時的封數') && c.F.tlHtml().includes('整艙上限與 40 輪上限仍在'), 'reason: tl_set_off ' + JSON.stringify(c.sent));
+      await c.F.tlSet('wide'); ok(c.S.tl.d.level === 'wide' && c.F.tlHtml().includes('最多傳 240 封'), 'reason: tl_set_wide');
+      await c.F.tlSet('huge'); ok(c.sent.length === 3, 'reason: tl_bad_level_sent ' + c.sent.length); }
+    // 檔位跟數字對不上 ⇒ 當讀不到,不猜
+    { const c = mkT(all, {}); ok(c.F.tlTake(Object.assign(ST('off'), { seat_per_hour: 60 })) === null && c.F.tlTake(Object.assign(ST('standard'), { seat_per_hour: null })) === null && c.F.tlTake(Object.assign(ST('wide'), { cabin_per_hour: 0 })) === null && c.F.tlTake({ level: 'x' }) === null, 'reason: tl_take_odd'); }
+    { const c = mkT(all, {}); c.err = { code: 'page_only' }; c.S.tl = {}; await c.F.tlLoad(); ok(c.F.tlHtml().includes('只能在這台 AIB 自己的頁面改'), 'reason: tl_page_only'); }
+    { const c = mkT(['talk_limit_status'], ST('wide')); c.S.tl = {}; await c.F.tlLoad(); const h = c.F.tlHtml(); ok((h.match(/ disabled/g) || []).length === 3, 'reason: tl_no_set_act_disabled'); await c.F.tlSet('off'); ok(c.sent.length === 1, 'reason: tl_no_set_act_sent'); }
+    { const c = mkT([], ST('wide')); c.S.tl = {}; await c.F.tlLoad(); ok(c.S.tl === null && c.F.tlHtml() === '' && c.sent.length === 0, 'reason: tl_without_act'); }
+  })());
+  ok(ws.includes("    const tls = x.closest('[data-tlset]'); if (tls) { tlSet(tls.dataset.tlset); return; }"), 'reason: tl_click_wired');
 }
 // 結束 AIB(ebab8 12-03 16:20;aibd act aib_quit 回 202 {quitting:true}):沒有 aib_quit 不出、先說明再送、送出才畫「已結束」、錯了照實寫
 const aqChecks = (async () => {
@@ -6581,7 +6605,7 @@ const aqChecks = (async () => {
   const mkq = (acts, o, x) => {
     const st = Object.assign({ seats: [], version: { version: '0.2.0-preview.15' }, setOpen: true }, o || {}), sent = [];
     const c = vm.createContext(Object.assign({ S: st, lang: 'zh-TW', esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), render: () => {},
-      hasAct: (t) => acts.includes(t), OM_ST: 'owner_method_status', omHtml: () => '<i>OM</i>', omW: () => ({ set: '設定', setClose: '關閉' }), NA_ST: 'next_auto_status', naHtml: () => '',
+      hasAct: (t) => acts.includes(t), OM_ST: 'owner_method_status', omHtml: () => '<i>OM</i>', omW: () => ({ set: '設定', setClose: '關閉' }), NA_ST: 'next_auto_status', naHtml: () => '', TL_ST: 'talk_limit_status', tlHtml: () => '',
       isArch: (s) => s.state === 'archived', isLegacy: () => false, isStopped: (s) => s.run !== true, errText: (e) => 'E:' + ((e && e.code) || ''),
       act: async (t, b) => { sent.push([t, b]); if (c.actErr) throw c.actErr; return c.reply === undefined ? { quitting: true } : c.reply; } }, x || {}));
     vm.runInContext('const askLang = () => lang;\n//' + blk + '\nthis.F = { setBtn, setHtml, aqHtml, aqGone, aqGo, AQ_L };', c);

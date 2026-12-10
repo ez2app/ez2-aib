@@ -67,6 +67,7 @@ pub fn refused_kind(kind: Option<&str>, dry: bool) -> bool {
 pub const RUNS_DRY: &[&str] = &[
     crate::persona_edit::PERSONA_READ,
     crate::drive_switch::STATUS,
+    crate::talk_limit::STATUS,
     crate::handoff_latest::KIND,
     crate::test_host_web::LIST,
     crate::account_usage::KIND,
