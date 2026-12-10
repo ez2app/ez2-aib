@@ -6503,6 +6503,32 @@ lateChecks.push((async () => {
   ok(ws.includes("ez2_host_add: () => ['加入 Ez2 主機'") && !ws.includes("ez2_host_remove: (b) =>"), 'reason: ez_fingerprint_cards');
   ok(ws.includes("    { const z = document.querySelector('.ezbox'), r = z && z.getBoundingClientRect(); if (r && r.width && r.height) holes.push(gRect(r, 4)); }"), 'reason: ez_box_not_dimmed_by_the_guide');
   { const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(css.includes('.ezli{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;') && css.includes('.ezsb{flex:1 1 0;min-height:36px;') && css.includes('.ezacts .go,.ezacts .k{min-height:40px;') && css.includes('.ezmb{border:0;background:transparent;font:inherit;display:flex;align-items:center;justify-content:center;width:32px;height:32px;'), 'reason: ez_r2_touch_sizes'); }
+  { // 網站照主網域分組,組上「＋ 建子網站」;兩位客戶的卡同時有效時,建在哪一組就用哪一張卡
+    const acts = ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status'], far = Math.floor(Date.now() / 1000) + 30 * 86400;
+    const g = mk({ acts }), clk = (d) => g.F.ezClick({ closest: () => ({ dataset: d }) }), tag = (h, re) => (h.match(re) || [''])[0];
+    g.F.ezS().list = [Object.assign({}, row, { actions: ACTS, expires_at: far, site_ops: { zones: ['first.example'] } }), Object.assign({}, row, { id: 'h2', code: '1b2c3d4e', customer: 'other', actions: ACTS, expires_at: far, site_ops: { zones: ['second.example'] } })];
+    const rows = { h1: [{ domain: 'shop.abc.com.tw', state: 'running', main: 'abc.com.tw' }, { domain: 'abc.com.tw', state: 'running', main: 'abc.com.tw' }, { domain: 'own.first.example', state: 'running', main: 'first.example' }, { state: 'unknown', unreadable: true, site_code: 'abcdefgh' }], h2: [{ domain: 'second.example', state: 'running', main: 'second.example' }] };
+    g.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: rows[x.id] } : { done: true });
+    for (let i = 0; i < 6; i++) { g.F.ezHtml(); await tick(); await tick(); }
+    const secs = () => [...g.F.ezHtml().matchAll(/<section class="ezg"[^]*?<\/section>/g)].map((m) => m[0]), doms = (x) => [...x.matchAll(/data-ez="site"[^>]*data-ezs="([^"]+)"/g)].map((m) => m[1]).join();
+    const s0 = secs(), abc = s0.find((x) => x.includes('<b>abc.com.tw</b>')) || '';
+    ok(s0.length === 4 && doms(abc) === 'abc.com.tw,shop.abc.com.tw', 'reason: site_groups_by_main ' + s0.length + ' ' + s0.map(doms).join(' | '));
+    ok(s0.filter((x) => x.includes('abcdefgh')).length === 1 && !s0.find((x) => x.includes('abcdefgh')).includes('data-ez="lcsub"'), 'reason: site_groups_unreadable_kept');
+    ok(/<button[^>]* disabled[^>]*>＋ 建測試站<small>即將開放<\/small>/.test(abc), 'reason: site_groups_stage_not_open ' + abc.slice(0, 600));
+    await clk({ ez: 'lcsub', ezid: 'h2', ezm: 'second.example' });
+    const f = secs().filter((x) => x.includes('data-ezlc="name"')); ok(f.length === 1 && f[0].includes('<b>.second.example</b>') && doms(f[0]) === 'second.example', 'reason: subsite_form_in_its_group ' + f.length);
+    const plans = () => g.calls.filter(([t]) => t === 'ez2_site_create_plan').map(([, x]) => JSON.stringify(x));
+    for (const [v, w] of [['', '名字只能用'], ['a.b', '名字只能用'], ['-a', '名字只能用'], ['商店', '名字只能用'], ['www', 'www 是主站']]) { g.F.ezS().run.h2.lc.name = v; await clk({ ez: 'lcplan', ezid: 'h2' }); ok(!plans().length && g.F.ezHtml().includes(w), 'reason: subsite_name_checked ' + v); }
+    g.reply.ez2_site_create_plan = () => { throw Object.assign(new Error('x'), { body: { code: 'ez2_refused' } }); };
+    g.F.ezS().run.h2.lc.name = ' Shop.second.example '; await clk({ ez: 'lcplan', ezid: 'h2' });
+    ok(plans().join() === JSON.stringify({ host_id: 'h2', domain: 'shop.second.example' }), 'reason: subsite_uses_its_own_card ' + plans());
+    ok(tag(g.F.ezHtml(), /<input[^>]*data-ezlc="name"[^>]*>/).includes('value="shop"') && g.F.ezHtml().includes('主機沒有收這個動作'), 'reason: subsite_form_lost_on_refusal');
+    g.F.ezS().list[1].site_ops = { zones: ['sites.second.example'] }; await clk({ ez: 'lcsub', ezid: 'h2', ezm: 'second.example' }); ok(g.F.ezHtml().includes('<b>.sites.second.example</b>'), 'reason: subsite_zone_longer_than_main');
+    Object.assign(g.F.ezS().run.h2.lc, { mode: '', doneMsg: 'DONE-SUB' }); { const t = g.F.ezHtml(); ok(t.includes('data-ez="lcnew" data-ezid="h2"') && (secs().find((x) => x.includes('DONE-SUB')) || '').includes('<b>second.example</b>') && t.split('DONE-SUB').length === 2, 'reason: subsite_done_keeps_add_site'); }
+    g.F.ezS().list[1].role = 'viewer'; ok(!g.F.ezHtml().includes('data-ezid="h2" data-ezm='), 'reason: subsite_button_without_right');
+    rows.h1 = [{ domain: 'old.example', state: 'running' }]; delete g.F.ezS().run.h1; for (let i = 0; i < 4; i++) { g.F.ezHtml(); await tick(); await tick(); }
+    ok(g.F.ezHtml().includes('data-ezs="old.example"') && secs().every((x) => !x.includes('old.example')), 'reason: site_groups_old_aibd_flat');
+  }
   // 代管網站生命週期（D 契約）:能力閘門、新增規劃→Hello→輪詢、封存兩次確認→不硬編期限→Hello→needs_recovery
   {
     const lc = mk({ acts: ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_archive_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status'] });

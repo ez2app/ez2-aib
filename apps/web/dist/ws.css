@@ -2518,6 +2518,9 @@ label.rvr{cursor:pointer}
 .ezsb{flex:1 1 0;min-height:36px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:12.5px;cursor:pointer}.ezsb+.ezsb{border-left:1px solid var(--line2)}.ezsb:hover{color:var(--text)}.ezsb.on{background:color-mix(in srgb,var(--gold) 14%,transparent);color:var(--gold);font-weight:700}.ezsb:disabled{opacity:.5;cursor:default}
 .ezl{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
 .ezl li+li{border-top:1px solid var(--line)}
+/* 網站照主網域分組:組名、兩個鈕,底下是這個主網域的站 */
+.ezg{margin:10px 0 0}.ezgh{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin:0 0 6px}.ezgh>b{flex:1 1 auto;min-width:0;font-size:14px;overflow-wrap:anywhere}.ezgb{display:flex;flex-wrap:wrap;gap:6px}.ezgb .ezsoon small{margin-left:5px}
+.ezsubn{display:flex;align-items:center;gap:4px;min-width:0}.ezsubn .apq{flex:1 1 90px;min-width:0;font:inherit;font-size:13px;min-height:32px;padding:5px 9px;border:1px solid var(--line2);border-radius:8px;background:var(--bg);color:var(--text)}.ezsubn .apq:focus{outline:none;border-color:var(--gold)}.ezsubn b{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;font-size:13px}
 .ezli{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:6px 10px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}.ezli:hover{background:color-mix(in srgb,var(--gold) 6%,transparent)}
 .ezd{flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:var(--dim)}.ezd.ok{background:#3ecf8e}.ezd.warn{background:var(--gold)}
 .ezln{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
