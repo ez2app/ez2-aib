@@ -934,6 +934,63 @@ pub fn add_deny_rules(argv: &mut [String], paths: &[String]) -> bool {
     true
 }
 
+/// The modes with no file tool at all (`--tools ""`): their settings refuse `Read` too.
+pub fn no_file_tools(mode: &str) -> bool {
+    matches!(mode, "safe" | "host")
+}
+
+/// `Read` refused in the seat's one `--settings` (claude takes one: a second would stand in
+/// the first's place, and the status-line gate or the key helper is in it): added to the JSON
+/// there, a path (`read`) turned into the JSON it holds, or a new one when there is none.
+/// `false`, and the seat is not started: two of them, or one that cannot be added to.
+pub fn deny_read_in_settings(
+    argv: &mut Vec<String>,
+    read: &dyn Fn(&std::path::Path) -> Option<String>,
+) -> bool {
+    let at: Vec<usize> = (0..argv.len())
+        .filter(|i| argv[*i] == "--settings")
+        .collect();
+    let text = match at.as_slice() {
+        [] => Some("{}".to_owned()),
+        [i] => argv.get(i + 1).and_then(|v| {
+            if v.trim_start().starts_with('{') {
+                Some(v.clone())
+            } else {
+                read(std::path::Path::new(v))
+            }
+        }),
+        _more => None,
+    };
+    let Some(mut v) = text
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .filter(serde_json::Value::is_object)
+    else {
+        return false;
+    };
+    let perm = &mut v["permissions"];
+    if perm.is_null() {
+        *perm = serde_json::json!({});
+    }
+    let Some(perm) = perm.as_object_mut() else {
+        return false;
+    };
+    let Some(deny) = perm
+        .entry("deny")
+        .or_insert_with(|| serde_json::json!([]))
+        .as_array_mut()
+    else {
+        return false;
+    };
+    if !deny.iter().any(|d| d == "Read") {
+        deny.push("Read".into());
+    }
+    match at.first() {
+        Some(i) => argv[i + 1] = v.to_string(),
+        None => argv.extend(["--settings".to_owned(), v.to_string()]),
+    }
+    true
+}
+
 /// `paths` added to `sandbox.filesystem.denyRead` of the `--settings` value that holds
 /// `sandbox`, each once. `false` when there is no such value.
 pub fn add_deny_read(argv: &mut [String], paths: &[String]) -> bool {
@@ -3891,6 +3948,7 @@ pub(crate) async fn start_session(
     mode: &str,
 ) -> Result<serde_json::Value, serde_json::Value> {
     let mut argv = argv.map_err(|e| pipe_refused(&e))?;
+    let claude = argv.first().is_some_and(|p| p == "claude");
     // N-ws-codex-work: a codex work seat's profile names its folder, known only here (an open
     // and a revive both come through); without it codex refuses to start (CODEX_WORK_OFF). The
     // folder as the file system names it: the sandbox compares real paths
@@ -4009,6 +4067,17 @@ pub(crate) async fn start_session(
                 "message": "這一組 API Key 帳號的席開不了(設定不能再加取金鑰的方式)"}),
             );
         }
+    }
+    // last of what goes into `--settings`, for every start (an open and a revive both come
+    // through); not added ⇒ not started
+    if claude
+        && no_file_tools(mode)
+        && !deny_read_in_settings(&mut req.argv, &crate::account_relay::read_settings)
+    {
+        return Err(
+            serde_json::json!({"code": "seat_settings", "reason": "seat_settings",
+            "message": "這一席的設定合不起來,沒有開啟;請再開一次"}),
+        );
     }
     let mut repo_note: Option<String> = None;
     if aib_seatopen::in_folder(mode) {
@@ -5456,6 +5525,86 @@ mod tests {
                 "reason: site_seat_on {p}"
             );
         }
+    }
+
+    /// The whole argv of a safe and a host seat, as aibd builds it (new and picked up again,
+    /// the status-line gate on and off, with and without a key account): one `--settings`, with
+    /// `Read` refused and everything that was in it still there.
+    #[test]
+    fn a_seat_with_no_file_tools_has_its_rule_in_its_one_settings() {
+        const ID: &str = "11111111-2222-4333-8444-555555555555";
+        let gate = gate_settings("/opt/aibd", "/var/aibd");
+        let gate_json: serde_json::Value = serde_json::from_str(&gate).unwrap();
+        let read = |p: &std::path::Path| {
+            (p == gate_settings_path(std::path::Path::new("/v/mcp-1.json"))).then(|| gate.clone())
+        };
+        for mode in ["safe", "host"] {
+            assert!(no_file_tools(mode), "reason: mode_left_out {mode}");
+            for (resume, on, key) in (0..8).map(|n| (n & 1 > 0, n & 2 > 0, n & 4 > 0)) {
+                let at = format!("{mode} resume={resume} gate={on} key={key}");
+                let mut a = if resume {
+                    aib_seatopen::resume_argv("claude", mode, None, ID)
+                } else {
+                    aib_seatopen::pipe_argv("claude", mode, None, ID)
+                }
+                .unwrap();
+                a.extend(talk_args_with("/v/mcp-1.json", mode, on));
+                if key {
+                    assert!(crate::account_relay::fold_key_helper(&mut a, "k", &read));
+                }
+                assert!(deny_read_in_settings(&mut a, &read), "reason: refused {at}");
+                let all: Vec<&[String]> = a.windows(2).filter(|w| w[0] == "--settings").collect();
+                assert_eq!(all.len(), 1, "reason: settings_count {at}");
+                let v: serde_json::Value = serde_json::from_str(&all[0][1]).unwrap();
+                assert_eq!(
+                    v["permissions"],
+                    serde_json::json!({"deny": ["Read"]}),
+                    "reason: rule_not_there {at}"
+                );
+                // a host seat has no status line (talk_args_with)
+                let hooks = if on && mode == "safe" {
+                    gate_json["hooks"].clone()
+                } else {
+                    serde_json::Value::Null
+                };
+                assert_eq!(v["hooks"], hooks, "reason: gate_lost {at}");
+                assert_eq!(v["apiKeyHelper"] == "k", key, "reason: key_lost {at}");
+            }
+        }
+        for mode in ["dgrs", "work", "site"] {
+            assert!(!no_file_tools(mode), "reason: mode_taken {mode}");
+        }
+    }
+
+    /// What cannot be added to is said, and nothing in the argv is changed.
+    #[test]
+    fn settings_that_cannot_be_added_to_start_no_seat() {
+        let none = |_: &std::path::Path| None;
+        let args = |w: &[&str]| w.iter().map(|x| (*x).to_owned()).collect::<Vec<String>>();
+        for bad in [
+            &["claude", "--settings", "{}", "--settings", "{}"][..],
+            &["claude", "--settings"],
+            &["claude", "--settings", "/v/gone.json"],
+            &["claude", "--settings", "{not json"],
+            &["claude", "--settings", r#"{"permissions":[]}"#],
+            &["claude", "--settings", r#"{"permissions":{"deny":"Read"}}"#],
+        ] {
+            let mut a = args(bad);
+            assert!(
+                !deny_read_in_settings(&mut a, &none),
+                "reason: taken {bad:?}"
+            );
+            assert_eq!(a, args(bad), "reason: changed {bad:?}");
+        }
+        // what is refused already stays, and `Read` is there once
+        let had = r#"{"permissions":{"deny":["Edit","Read"],"allow":["x"]}}"#;
+        let mut a = args(&["claude", "--settings", had]);
+        assert!(deny_read_in_settings(&mut a, &none));
+        let (now, had): (serde_json::Value, serde_json::Value) = (
+            serde_json::from_str(&a[2]).unwrap(),
+            serde_json::from_str(had).unwrap(),
+        );
+        assert_eq!(now, had, "reason: rules_changed");
     }
 
     /// 3e53b 12-02 00:49: a Windows site seat's closed list as Read / Edit / Write deny rules
