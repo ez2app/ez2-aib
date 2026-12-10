@@ -12267,8 +12267,8 @@
   // 角色名單每次打開都重讀:剛建的角色也要選得到
   async function bndRoles() {
     const r = await soft(get('/api/v1/personas')).catch(() => null), L = r && (Array.isArray(r.personas) ? r.personas : Array.isArray(r) ? r : null); if (!L) return;
-    const P = L.filter((p) => p && p.uid); S.personaBuiltin = P.filter((p) => p.builtin === true).map((p) => String(p.uid));
-    S.personaList = P.map((p) => [String(p.uid), p.builtin === true ? pbW()[0] : String(p.display_name || p.name || p.uid)]); render();
+    const P = L.filter((p) => p && p.uid), own = (p) => p.builtin !== true; S.personaBuiltin = P.filter((p) => !own(p)).map((p) => String(p.uid));
+    S.personaList = P.map((p) => [String(p.uid), !own(p) ? pbW()[0] : String(p.display_name || p.name || p.uid)]); render();
   }
   function bndPick(F, site) {
     const here = new Set((bndS().d || []).filter((b) => b.site === site && !b.code).map((b) => b.persona)), L = personas();

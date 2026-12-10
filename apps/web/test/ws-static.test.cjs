@@ -8921,4 +8921,59 @@ const shortcutChecks = (async () => {
   ok(ws.includes('<details class="sskcfg"${K.cfgOpen ? \' open\' : \'\'}>'), 'reason: sshk_config_not_folded');
   ok(ws.includes("${sshkOn && sshkK.open ? sshkHtml(h, s) : ''}") && ws.includes("    if (x.closest('[data-ssk]') && await sshkClick(x)) return;"), 'reason: sshk_panel_not_wired');
 }
+// ---------- 管這個站的 AI:綁定、開啟前檢查、換角色、解除 ----------
+{
+  const a = ws.indexOf('  const BND_W = {'), z = ws.indexOf('  // 一站 = 兩行(網址;三條)', a); ok(a > 0 && z > a, 'reason: bnd_moved');
+  const ACTS = ['list', 'check', 'renew', 'end', 'role'].map((k) => 'site_bind_' + k);
+  const mk = (binds, lang = 'zh-TW') => {
+    const T = { calls: [], reply: {}, fail: {}, said: [] };
+    const go = (how) => async (type, b) => { T.calls.push([how + type, JSON.parse(JSON.stringify(b))]); if (T.fail[type]) throw Object.assign(new Error('x'), T.fail[type]); return type === 'site_bind_list' ? { done: true, binds } : T.reply[type] || { done: true }; };
+    const S = { seats: binds.map((b) => ({ seat_id: b.seat, name: 'N-' + b.seat, mode: 'site' })), mode: 'shared', bnd: null };
+    const bx = { S, T, act: go(''), fingerAct: go('finger:'), askLang: () => lang, hasAct: (x) => ACTS.includes(x), render() {}, say: (t) => T.said.push(t), tick: async () => {}, soft: (p) => p, get: async () => null, idem: () => 'k1', esc: (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), setTimeout() {},
+      seatById: (id) => S.seats.find((s) => s.seat_id === id), seatShort: (s) => s.name, personas: () => [['aib000', 'AIB'], ['mine01', '<我的>']], personaBuiltin: (u) => u === 'aib000', pbW: () => ['AIB'], rgOk: (r) => !!r && r.done === true, rgCode: (e) => e.code || '', errText: (e) => 'ERR ' + e.code, restartWhyOf: () => 'RESTART', openWhy: () => 'OPENWHY', ssErr: () => '', ssCode: (c) => /^[a-z0-9]{8}$/.test(c), ssWin: () => false, ezW: (k) => k, ezSiteCode: (s) => s.site_code };
+    vm.createContext(bx); vm.runInContext(ws.slice(a, z) + '\nObject.assign(this, { BND_W, bndS, bndLoad, bndGo, bndRenew, bndBind, bndDo, bndClick, bndHtml, bndTag });', bx); T.X = bx; T.S = S;
+    T.html = (h = 'running') => bx.bndHtml({ id: 'card1' }, { site_code: 'aaaa2345', domain: 'shop.example', health: h }, false); T.n = (t) => T.calls.filter((c) => c[0] === t).length;
+    T.tap = (k, v, more) => { const d = Object.assign({ bnd: k, bndv: v }, more); return bx.bndClick({ closest: () => ({ dataset: d, disabled: false }) }); };
+    return T;
+  };
+  const B = (seat, x) => Object.assign({ seat, site: 'aaaa2345', domain: 'shop.example', customer: 'c', provider: 'claude', persona: 'mine01', running: false, at: 1, code: null }, x);
+  // 四語同一組鍵;aibd 會回的每一個擋下原因都有自己的話,不印代碼
+  { const W = mk([]).X.BND_W, keys = (o) => Object.keys(o).flatMap((k) => (typeof o[k] === 'object' ? Object.keys(o[k]).map((x) => k + '.' + x) : [k])).sort().join(), L = ['zh-TW', 'en', 'ja', 'ko'];
+    ok(L.every((l) => keys(W[l]) === keys(W['zh-TW'])), 'reason: bnd_words_four_languages');
+    const rs = read('crates/aibd/src/site_bind.rs'), cut = (s, e) => rs.slice(rs.indexOf(s), rs.indexOf(e, rs.indexOf(s))), codes = [...(cut('const BLOCKED:', '];') + cut('const NOT_KNOWN:', '];') + cut('pub const NOT_BOUND', '/// The grants')).matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]).concat('site_role_file', 'site_seat_running', 'site_bind_same');
+    const miss = codes.filter((c) => !L.every((l) => W[l].e[c])); ok(codes.length >= 17 && !miss.length, 'reason: bnd_code_without_words ' + miss.join(' ')); }
+  lateChecks.push((async () => {
+    // 沒有變更:一次 seat_restart 就開始,不另外問、不要指紋,開好切到它的對話
+    let T = mk([B('seat_a')]); await T.X.bndLoad(); await T.X.bndGo('seat_a');
+    ok(T.n('finger:seat_restart') === 1 && !T.n('site_bind_check') && !T.n('finger:site_bind_renew') && T.S.mode === 'seat_a', 'reason: bnd_same_asks ' + JSON.stringify(T.calls));
+    // 有變更:寫原本與現在,出指紋鈕;按了重新確認就接著開
+    T = mk([B('seat_a')]); await T.X.bndLoad(); T.fail.seat_restart = { code: 'restart_refused', body: { message: 'site_bind_changed' } };
+    T.reply.site_bind_check = { done: true, state: 'changed', changes: [{ what: 'domain', was: 'old.example', now: '<b>new.example' }], tools: null }; await T.X.bndGo('seat_a'); let h = T.html();
+    ok(h.includes('old.example') && h.includes('&lt;b>new.example') && h.includes('data-bnd="renew"') && T.S.mode === 'shared', 'reason: bnd_changed_not_shown');
+    T.fail = {}; await T.X.bndRenew('seat_a'); ok(T.n('finger:site_bind_renew') === 1 && T.n('finger:seat_restart') === 2 && T.S.mode === 'seat_a', 'reason: bnd_renew_not_started ' + JSON.stringify(T.calls.map((c) => c[0])));
+    // 能做的事變了:工具寫人話,不印工具名;沒有變更清單 = 紀錄不能信
+    T.fail.seat_restart = { code: 'restart_refused', body: { message: 'site_bind_changed' } }; T.reply.site_bind_check = { done: true, state: 'changed', changes: [{ what: 'rights', was: '1', now: '2' }], tools: { added: ['mcp__aibd__site_push', 'mcp__aibd__new_tool'], gone: ['Write'] } };
+    await T.X.bndGo('seat_a'); h = T.html(); ok(h.includes('多了:推程式、其他工具') && h.includes('少了:寫檔') && !h.includes('mcp__') && !h.includes('new_tool'), 'reason: bnd_tools_in_code');
+    T.reply.site_bind_check = { done: true, state: 'changed', changes: [], tools: null }; await T.X.bndGo('seat_a'); ok(T.html().includes('綁定紀錄對不上'), 'reason: bnd_untrusted_not_said');
+    // 主機說不行、或沒問到:沒有指紋鈕
+    for (const c of ['site_card_expired', 'ez2_unreachable']) { T = mk([B('seat_a')]); await T.X.bndLoad(); T.fail.seat_restart = { code: 'restart_refused', body: { message: c } }; await T.X.bndGo('seat_a'); h = T.html(); ok(!h.includes('data-bnd="renew"') && h.includes(T.X.BND_W['zh-TW'].e[c]) && !T.n('site_bind_check'), 'reason: bnd_finger_where_it_does_not_help ' + c); }
+    // 綁定:自己建的角色一樣選得到;一次指紋開一席、只帶這一個站;頁面不給席號
+    T = mk([]); await T.X.bndLoad(); await T.tap('add', 'aaaa2345', { bndcard: 'card1' }); h = T.html();
+    ok(/data-bndv="mine01">/.test(h) && /data-bndv="aib000">/.test(h) && h.includes('&lt;我的>') && h.includes('我建的角色') && /data-bnd="bind" disabled/.test(h), 'reason: bnd_own_role_not_offered');
+    await T.X.bndBind(); ok(!T.n('finger:seat_open'), 'reason: bnd_bind_without_role'); await T.tap('pick', 'mine01'); T.reply.seat_open = { done: true, seat: { seat_id: 'seat_n' } }; await T.tap('bind');
+    const o = T.calls.find((c) => c[0] === 'finger:seat_open'); ok(o && JSON.stringify(o[1]) === JSON.stringify({ provider: 'claude', mode: 'site', persona_uid: 'mine01', sites: ['aaaa2345'], site_card: 'card1', idem_key: 'k1' }), 'reason: bnd_open_body ' + JSON.stringify(o));
+    // 開好了但程式沒起來:留在這裡說原因,不說已開始
+    T = mk([]); await T.X.bndLoad(); await T.tap('add', 'aaaa2345', { bndcard: 'card1' }); await T.tap('pick', 'mine01'); T.reply.seat_open = { done: true, seat: { seat_id: 'seat_n' }, session_error: { code: 'x' } }; await T.tap('bind'); ok(T.html().includes('OPENWHY') && !T.said.length, 'reason: bnd_not_started_said_started');
+    // 解除與換角色不用指紋;解除要先問一次;程式沒停要講
+    T = mk([B('seat_a', { running: true })]); await T.X.bndLoad(); await T.tap('end', 'seat_a'); ok(!T.n('site_bind_end') && T.html().includes('data-bnd="endgo"'), 'reason: bnd_end_not_asked'); T.reply.site_bind_end = { done: true, stopped: false }; await T.tap('endgo'); ok(T.n('site_bind_end') === 1 && T.html().includes('還沒停下來'), 'reason: bnd_end_half_hidden');
+    await T.tap('role', 'seat_a'); await T.tap('pick', 'aib000'); await T.tap('rolego'); const r = T.calls.find((c) => c[0] === 'site_bind_role'); ok(r && r[1].seat === 'seat_a' && r[1].persona === 'aib000', 'reason: bnd_role_body ' + JSON.stringify(r));
+    // 別的站的、已解除的不畫在這裡;停掉的網站不能開也不能綁;在跑的給看對話
+    T = mk([B('seat_a'), B('seat_b', { site: 'bbbb2345' }), B('seat_c', { code: 'site_not_bound' }), B('seat_d', { running: true })]); await T.X.bndLoad(); h = T.html();
+    ok(h.includes('N-seat_a') && !h.includes('N-seat_b') && !h.includes('N-seat_c') && h.includes('data-go="seat_d"'), 'reason: bnd_other_site_shown'); h = T.html('stopped'); ok(/data-bnd="open" data-bndv="seat_a" disabled/.test(h) && /data-bnd="add"[^>]* disabled/.test(h), 'reason: bnd_stopped_site_opens');
+    ok(T.X.bndTag(T.S.seats[0]).includes('管 shop.example') && T.X.bndTag(T.S.seats[2]) === '' && T.X.bndTag({ seat_id: 'seat_a', mode: 'safe' }) === '', 'reason: bnd_tag');
+  })());
+  // 舊的 aibd 沒有這幾個動作:照舊一顆「用 AI 改這個站」
+  ok(ws.includes("const bind = typeof bndCan === 'function' && bndCan() && !!ezSiteCode(s);") && ws.includes("const ai = bind ? '' : s.health === 'stopped' ?") && ws.includes("${bind ? bndHtml(h, s, dead) : ''}${acts}"), 'reason: bnd_not_wired');
+  ok(ws.includes("if (x.closest('[data-bnd]')) return bndClick(x);") && ws.includes("function swRead() { if (typeof bndLoad === 'function' && S.bnd && S.bnd.d) bndLoad();"), 'reason: bnd_events_not_wired');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

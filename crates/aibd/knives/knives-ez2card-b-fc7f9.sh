@@ -82,7 +82,7 @@ k '{ delete R.got.sites; delete R.got.usage; }' '{ delete R.got.sites; }'
 # EZ86 apply 直接回的 code 沒帶進結果
 k 'code: typeof r.code === '"'"'string'"'"' ? r.code : undefined, ' ''
 # EZ87 已停止的站「用 AI 改這個站」還能按(ebab8 05:36 A)
-k 'const ai = s.health === '"'"'stopped'"'"' ?' 'const ai = false ?'
+k 'const ai = bind ? '"'"''"'"' : s.health === '"'"'stopped'"'"' ?' 'const ai = bind ? '"'"''"'"' : false ?'
 # EZ88 已停止站的說明字還在教怎麼用 AI 改(ebab8 05:27)
 k 'ezW(s.health === '"'"'stopped'"'"' ? '"'"'siteAiOff'"'"' : '"'"'aiEditH'"'"')' 'ezW('"'"'aiEditH'"'"')'
 # EZ89 本人確認字不照平台(Mac 只說 Touch ID、Windows 只說 Windows Hello;ebab8 05:27)

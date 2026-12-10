@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# PC1–PC26: the card that lets a partner push to a site was only drawn in the "+ AI partner" dialog, so nobody in the chat saw it before
+# PC1–PC28: the card that lets a partner push to a site was only drawn in the "+ AI partner" dialog, so nobody in the chat saw it before
 # it timed out; and the code the AI was given for its site was not the one its tools take.
 # PC1–PC7, PC12, PC15 and PC16 turn the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red, the others the aibd test named, each on its own reason.
 set -eu
@@ -63,3 +63,7 @@ r a_yes_as_the_time_runs_out_counts crates/aibd/src/site_seat.rs "        self.w
 r the_end_of_a_turn_ends_the_seats_calls crates/aibd/src/turns.rs "        crate::site_seat::turn_ended(seat);" ""
 # PC26 the end of one seat's turn ends every seat's calls (red on ends_another_seat)
 r the_end_of_a_turn_ends_the_seats_calls crates/aibd/src/site_seat.rs "    for c in calls().iter().filter(|c| c.0 == seat) {" "    for c in calls().iter().filter(|c| !c.0.is_empty() || c.0 == seat) {"
+# PC27 the backup is asked by the code the seat holds (red on backup_by_the_seats_code)
+r the_backup_is_asked_by_the_entrys_own_code crates/aibd/src/site_seat.rs "send(&backup_line(&c))" "send(&backup_line(&held.site)).filter(|_| !c.is_empty())"
+# PC28 a reading is given up before its three calls end (red on logs_given_up_early)
+b a_push_is_listened_to_until_it_ends crates/aibd/src/ctl.rs "        _ => aibd::site_seat::READ_ANSWER_SECS + 20," "        _ => 60,"

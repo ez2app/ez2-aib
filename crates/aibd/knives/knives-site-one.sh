@@ -9,6 +9,8 @@ set -eu
 umask 022
 k() { python3 -I scripts/knife.py crates/aibd/src/site_seat.rs "$1" "$2" --expect-fail "$3" \
   -- cargo test -p aibd --locked --lib "$3"; }
+kb() { python3 -I scripts/knife.py crates/aibd/src/site_bind.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --lib "$3"; }
 kh() { python3 -I scripts/knife.py crates/aibd/src/ez2_host.rs "$1" "$2" --expect-fail "$3" \
   -- cargo test -p aibd --locked --lib "$3"; }
 ks() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
@@ -58,8 +60,8 @@ kh '        return Err("site_stopped");' \
    '        let _ = "site_stopped";' \
    a_site_is_bound_only_as_its_cards_list_names_it
 # SO12 the owner's window does not say which website
-k '&[provider, persona_uid, "管理網站", &held.domain],' \
-  '&[provider, persona_uid, "管理網站"],' \
+kb '&[&g.provider, "管理網站", &g.domain]' \
+  '&[&g.provider, "管理網站"]' \
   open_names_every_site
 # SO13 a site seat opens on Windows
 k '    windows.then_some(NOT_ON_WINDOWS)' \

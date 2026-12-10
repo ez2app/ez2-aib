@@ -643,7 +643,7 @@ const PUSH_SECS: u64 = 300;
 /// The most of stdout (and of stderr) read back.
 const OUT_CAP: u64 = 1024 * 1024;
 
-/// The most a push window's card waits for the site's backup line.
+/// The most a push window's card waits for each of the two lines about the site's backup.
 const BACKUP_SECS: u64 = 20;
 
 /// The read-only line asking how fresh `site`'s own backup is (customer grammar `backup`).
@@ -687,10 +687,13 @@ pub const PAGE_END: &str = "site_window_end";
 pub const PAGE_DENY: &str = "site_window_deny";
 /// How long a push or an undo waits for the owner; its card is worth nothing after that.
 pub const OWNER_WAIT_SECS: u64 = 300;
-/// The longest a push may take to answer: the backup line, the owner, the steps
+/// The longest a reading may take to answer: the host's yes for the seat, the entry's list of
+/// sites, the line itself.
+pub const READ_ANSWER_SECS: u64 = 3 * READ_SECS;
+/// The longest a push may take to answer: the backup's two lines, the owner, the steps
 /// ([`crate::timers::SITE_PUSH_STEP`], begun after the owner), a package sent at their end and
 /// the calls after it (40 s each).
-pub const PUSH_ANSWER_SECS: u64 = BACKUP_SECS + OWNER_WAIT_SECS + 300 + PUSH_SECS + 4 * 40;
+pub const PUSH_ANSWER_SECS: u64 = 2 * BACKUP_SECS + OWNER_WAIT_SECS + 300 + PUSH_SECS + 4 * 40;
 /// The owner did not open a window in time.
 pub const NEEDED: &str = "owner_window_needed";
 /// The owner pressed no.
@@ -1388,14 +1391,21 @@ pub(crate) fn entry_line(
     Ok(ran)
 }
 
-/// The site's own backup line ([`backup_line`]) read once on the customer entry.
-fn entry_backup(data: &Path, endpoint: &crate::ez2_host::Endpoint, site: &str) -> Option<Ran> {
+/// How fresh the seat's site's backup is, for the owner's card: the entry's code for it first
+/// ([`entry_code`]), then [`backup_line`] with that code. No code: unread, never a guess.
+fn seat_backup(held: &Held, send: impl Fn(&str) -> Option<Ran>) -> Value {
+    let code = send("sites").and_then(|r| entry_code(&r, held).ok());
+    backup_of(code.and_then(|c| send(&backup_line(&c))).as_ref())
+}
+
+/// One read-only line about the backup on the customer entry.
+fn entry_backup(data: &Path, endpoint: &crate::ez2_host::Endpoint, line: &str) -> Option<Ran> {
     let (ssh, keygen) = crate::test_host_web::programs().ok()?;
     crate::receipt_link::ensure_key_as(data, &keygen, KEY, COMMENT).ok()?;
     let trusted = data.join(crate::trusted_hosts::DIR);
     let known = trusted.join(KNOWN);
     std::fs::write(&known, format!("ez2entry {}\n", endpoint.hostkey)).ok()?;
-    let a = ssh_args(endpoint, &known, &trusted.join(KEY), &backup_line(site)).ok()?;
+    let a = ssh_args(endpoint, &known, &trusted.join(KEY), line).ok()?;
     run(&ssh, &a, None, BACKUP_SECS)
 }
 
@@ -1477,9 +1487,9 @@ fn push_call(
     shown_what["domain"] = json!(held.domain);
     let mut card = shown_what.clone();
     // S2 L4 (3e53b, ebab8 00:59): the owner's card says how fresh the site's own backup is
-    // (one read-only line on the entry, asked only when there is no window yet)
+    // (read-only lines on the entry, asked only when there is no window yet)
     if windows().until(seat, site, now()).is_none() {
-        card["site_backup"] = backup_of(entry_backup(data, endpoint, site).as_ref());
+        card["site_backup"] = seat_backup(held, |l| entry_backup(data, endpoint, l));
     }
     wait_window(seat, site, card, by)?;
     if by.gone.load(Ordering::SeqCst) {
@@ -2538,6 +2548,37 @@ mod tests {
             out: out.into(),
             err: err.into(),
         }
+    }
+
+    /// The entry does not know the code a seat holds: asked with it, the card always said "unread".
+    #[test]
+    fn the_backup_is_asked_by_the_entrys_own_code() {
+        let h = Held {
+            customer: "aibtest".into(),
+            site: "abcd2345".into(),
+            domain: "dev.example.com".into(),
+        };
+        let asked = std::cell::RefCell::new(Vec::new());
+        let of = |customer: &str| {
+            asked.borrow_mut().clear();
+            let list = json!({"tenant_id": customer, "sites": [{"site": "s-dev001", "hosts": "dev.example.com"}]}).to_string();
+            seat_backup(&h, |l| {
+                asked.borrow_mut().push(l.to_owned());
+                Some(match l {
+                    "sites" => ran(0, &list, ""),
+                    "site s-dev001 backup" => ran(0, "last 2026-12-10\n", ""),
+                    _ => ran(1, "", "no such site"),
+                })
+            })
+        };
+        assert_eq!(
+            of("aibtest"),
+            json!({"state": "day", "day": "2026-12-10"}),
+            "reason: backup_by_the_seats_code"
+        );
+        // another customer's list: no second line is sent at all
+        assert_eq!(of("other"), json!({"state": "unread"}));
+        assert_eq!(asked.borrow().len(), 1, "reason: backup_guessed");
     }
 
     /// The entry's code is taken only when its whole list reads and one site has the seat's domain,

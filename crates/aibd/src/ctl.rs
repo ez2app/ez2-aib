@@ -1999,14 +1999,14 @@ fn host_exec(c: &Client, args: &Value) -> Result<String, String> {
 
 /// How long a site tool's answer may take. A push or an undo first waits for the person, then for
 /// the host ([`aibd::site_seat::PUSH_ANSWER_SECS`]): an AI that stopped listening at
-/// [`ANSWER_WAIT`] was told its push failed while aibd went on with it. A reading is one call of
-/// at most 40 s.
+/// [`ANSWER_WAIT`] was told its push failed while aibd went on with it. A reading is up to three
+/// calls ([`aibd::site_seat::READ_ANSWER_SECS`]).
 fn site_wait(tool: &str) -> Duration {
     Duration::from_secs(match tool {
         aibd::site_seat::PUSH | aibd::site_seat::PUSH_UNDO => {
             aibd::site_seat::PUSH_ANSWER_SECS + 20
         }
-        _ => 60,
+        _ => aibd::site_seat::READ_ANSWER_SECS + 20,
     })
 }
 
@@ -4304,12 +4304,12 @@ mod tests {
         use aibd::site_seat::{LOGS, PUSH, PUSH_UNDO};
         for t in [PUSH, PUSH_UNDO] {
             assert!(
-                site_wait(t) > Duration::from_secs(20 + 300 + 300 + 300 + 160),
+                site_wait(t) > Duration::from_secs(40 + 300 + 300 + 300 + 160),
                 "reason: push_given_up_early {t}"
             );
         }
         assert!(
-            site_wait(LOGS) > Duration::from_secs(40),
+            site_wait(LOGS) > Duration::from_secs(3 * 40),
             "reason: logs_given_up_early"
         );
         // the wait given is the one kept: nobody answers here

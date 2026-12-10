@@ -28,7 +28,7 @@ k 'S.add.reveal = !!S.add.rowOpen; render();' 'render();'
 # PGSF10
 k ' — 不能選:${esc(apPvWhy(p))}" disabled>' '" disabled>'
 # PGSF11
-k '    if (!A.dflt && pv) { A.dflt = true; if (canW) A.mode = '\''work'\''; }' '    if (!A.dflt && pv) { A.dflt = true; if (canW) { A.mode = '\''work'\''; if (WSO.length) A.withSeat = WSO[0].seat_id; } }'
+k '    if (!A.dflt && pv) { A.dflt = true; if (canW) A.mode = '\''work'\''; }' '    if (!A.dflt && pv) { A.dflt = true; if (canW) { A.mode = '\''work'\''; A.withSeat = '\''seat_x'\''; } }'
 # PGSF12
 k 'hit = hits.find(([u]) => personaHasBrain(u)) || hits[0];' 'hit = hits[0];'
 # PGSF13

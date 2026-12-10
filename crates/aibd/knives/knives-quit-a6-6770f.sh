@@ -35,7 +35,7 @@ k 'if (m && (m.data === '\''quit'\'' || m.data === '\''maybe'\'')) aqHeard(m.dat
 # QD9 不試著關頁
 k 'try { window.close(); }' 'try { void 0; }'
 # QD10 202 後不收尾
-k 'render(); if (Q.done) aqEnd(false);' 'render();'
+k 'render(); if (Q.done) aqEnd(false);' 'render(); if (Q.done) {}'
 # QD11 送出後沒回答仍寫重試中(fc7f9 N1)
 k '(S.aq.done || S.aq.lost)' '(S.aq.done)'
 # QD12 送出後沒回答不換卡(兩句矛盾)
