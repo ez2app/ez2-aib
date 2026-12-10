@@ -56,7 +56,7 @@ r a_no_or_a_hang_up_ends_the_wait crates/aibd/src/site_seat.rs "            brea
 # PC22 the page is not told that the card went (red on no_not_told)
 r a_no_or_a_hang_up_ends_the_wait crates/aibd/src/site_seat.rs "    (by.tell)(); // the card went" ""
 # PC23 a yes in the wait's last moment is told as "nobody pressed" (red on last_yes_lost)
-r a_yes_as_the_time_runs_out_counts crates/aibd/src/site_seat.rs "            Err(NEEDED) if self.until(seat, site, now).is_some() => Ok(())," ""
+r a_yes_as_the_time_runs_out_counts crates/aibd/src/site_seat.rs "            Err(NEEDED) if self.until(seat, site, now).is_some() => Ok(())," "            Err(NEEDED) if self.until(seat, site, now).is_some() && false => Ok(()),"
 # PC24 the card outlives its wait (red on card_outlives_its_wait)
 r a_yes_as_the_time_runs_out_counts crates/aibd/src/site_seat.rs "        self.waiting.retain(|x| x.id != id);" "        let _ = id;"
 # PC25 the card outlives the turn (red on card_outlives_the_turn)

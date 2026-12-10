@@ -29,6 +29,23 @@ fn blocks(line: &[u8]) -> Vec<String> {
     }
 }
 
+/// Wait until aibd has read the end of `seat`'s turn: only a text that starts a turn carries a
+/// block, and the fake logs a text before it prints the result that ends its turn.
+async fn turn_over(d: &Daemon, cred: &str, seat: &str) {
+    for _ in 0..200 {
+        let r = d.call("GET", "/api/v1/usage", Some(cred), None).await;
+        let rows = r.json["usage"].as_array().cloned().unwrap_or_default();
+        if rows
+            .iter()
+            .any(|u| u["seat_id"] == seat && u["turn_started_at"].is_null())
+        {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("reason: turn_never_ended");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_seat_not_called_reads_the_conversation_at_its_next_turn() {
     let dir = tempfile::tempdir().unwrap();
@@ -69,7 +86,8 @@ async fn a_seat_not_called_reads_the_conversation_at_its_next_turn() {
     );
     assert_eq!(first.last().unwrap(), "請 @b 審這片");
 
-    // the read mark moved: the person's next text to b carries no block
+    // the read mark moved: the person's next text to b, a turn of its own, carries no block
+    turn_over(&d, &cred, &b).await;
     let r = d.act(Some(&cred), &b, "下一句").await;
     assert_eq!(r.code, 200, "{}", r.body);
     let got = log_with(&b_dir, 2);
