@@ -2053,6 +2053,8 @@ pub(crate) mod tests {
         pub(crate) jump_cuts: usize,
         /// The roster another operation has written by the second cut.
         roster_next: Option<String>,
+        /// Seconds on the clock since the moment of the operations.
+        pub(crate) later: u64,
     }
 
     /// How many of TERM, HUP and INT this thread holds back.
@@ -2118,6 +2120,7 @@ pub(crate) mod tests {
                 computers: std::collections::BTreeMap::new(),
                 jump_cuts: 0,
                 roster_next: None,
+                later: 0,
             }
         }
 
@@ -2602,7 +2605,8 @@ pub(crate) mod tests {
                 &self.owed_at().0,
                 &crate::stoplist::tests::short_wait,
             )
-            .ok();
+            .ok()
+            .filter(|_| !self.fails("jump_lock"));
             Ok(Jump { lock, word: None })
         }
         fn list_keys(&mut self, t: &str, keys: &[String], why: &str) -> Result<(), String> {
@@ -2657,7 +2661,7 @@ pub(crate) mod tests {
         }
         // the moment of the operations, before every key's end
         fn now(&self) -> u64 {
-            1_796_860_800
+            1_796_860_800 + self.later
         }
         fn owed_at(&self) -> (PathBuf, PathBuf) {
             let d = self

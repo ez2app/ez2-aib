@@ -267,6 +267,28 @@ mod tests {
         assert_eq!(f.jump_cuts, 0);
     }
 
+    /// The record of it not to be written: cut in the minute of the end, then every ten minutes, not
+    /// everybody at the site every minute; once it can be written, a last time.
+    #[test]
+    fn an_end_that_cannot_be_written_down_is_not_cut_every_minute() {
+        let (mut f, ..) = two_keys();
+        let [_, later] = times(&f);
+        set(&mut f, 0, "expires", json!(later));
+        f.fail = vec!["jump_lock"];
+        for minute in 0..=20 {
+            f.later = minute * 60;
+            let cut = matches!(minute, 1 | 10 | 20);
+            let said = if cut { site(Some(UNWRITTEN)) } else { vec![] };
+            assert_eq!(cut_ended(&mut f), said, "reason: minute {minute}");
+        }
+        assert_eq!(f.jump_cuts, 6);
+        f.fail.clear();
+        f.later += 60;
+        assert_eq!(cut_ended(&mut f), site(None));
+        f.later = 30 * 60;
+        assert_eq!(cut_ended(&mut f), []);
+    }
+
     /// A cut that failed is done again by the next run; a roster that does not read is said.
     #[test]
     fn what_may_still_be_open_is_said_and_tried_again() {

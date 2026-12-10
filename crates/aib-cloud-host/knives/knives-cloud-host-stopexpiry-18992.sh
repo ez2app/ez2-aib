@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SX1-SX8 (18992 12-10, DECISION-ssh-simple-first): a key's end cuts what is still open, once, at its own sites, though
+# SX1-SX10 (18992 12-10, DECISION-ssh-simple-first): a key's end cuts what is still open, once, at its own sites, though
 # its line is gone; what may still be open is said and tried again. Each knife, put in, must turn its test red. Run from
 # the repo root.
 set -euo pipefail
@@ -32,3 +32,11 @@ k stopexpiry '            said.push(bad(tenant, "roster_unread"));' '           
 k stopline '            return timer_said(stops, &cut_ended(host));' \
   '            return timer_said(stops.clone(), &if stops.is_ok() { cut_ended(host) } else { Vec::new() }); // knife' \
   sshkeycmd::tests::the_timer_cuts_an_end_though_the_list_does_not_read
+# SX9 what cannot be written down has everybody cut every minute
+k stopexpiry '        if debt.is_some() || its_minute || now.saturating_sub(*end) < 60 {' \
+  '        if debt.is_some() || its_minute || now.saturating_sub(*end) < 60 || true { // knife' \
+  stopexpiry::tests::an_end_that_cannot_be_written_down_is_not_cut_every_minute
+# SX10 what cannot be written down waits up to ten minutes for its first cut
+k stopexpiry '        if debt.is_some() || its_minute || now.saturating_sub(*end) < 60 {' \
+  '        if debt.is_some() || its_minute || (now.saturating_sub(*end) < 60 && false) { // knife' \
+  stopexpiry::tests::an_end_that_cannot_be_written_down_is_not_cut_every_minute
