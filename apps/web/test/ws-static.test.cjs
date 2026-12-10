@@ -3422,7 +3422,7 @@ const hsChecks = (async () => {
   ctx.fingerAct = ctx.act;
   ctx.thWant = () => true; ctx.thX = () => ({ title: '測試機', loading: '讀取中…', tap: '點一下開', given: '已交給夥伴管', give: '交給夥伴管', cantGive: '這台不能交', evid: '交給夥伴的測試機,上面的收據在那段時間不能當證據', testNo: '測試機還不能交給夥伴管:這一版 AIB 還沒有;要管就先在「伺服器」加一台主機' }); ctx.thW = () => ({ none: '開發用的功能,按了才讀這台的 ssh 設定', open: '從這台的 ssh 設定加' });
   const tloads = []; ctx.setTimeout = (f) => { tloads.push(f); }; ctx.thLoad = () => {};
-  vm.runInContext('// x' + blk + '\nthis.F = { hsModeBtn, hsCan, hsLoad, hsRow, hsRowOff, hsCheck, hsClick, HS_SHELL, hsWinWait, HS_WIN_NET, hsWhy, hsLogLoad, hsLogHtml, HS_WHY, hsTestChips, hsTestAdd, hsCandLoad, TH_EVID, srvHtml, srvOpen, hsPubHtml, hsPubRead, hsAuto, hsWhen };', ctx);
+  vm.runInContext('// x' + blk + '\nthis.F = { hsModeBtn, hsCan, hsLoad, hsRow, hsRowOff, hsCheck, hsClick, HS_SHELL, hsWinWait, HS_WIN_NET, hsWhy, hsLogLoad, hsLogHtml, HS_WHY, hsTestChips, hsTestAdd, hsCandLoad, TH_EVID, srvHtml, srvOpen, hsPubHtml, hsPubRead, hsWhen };', ctx);
   const F = ctx.F;
   const keyReply = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA aib-partner';
   ok(F.hsPubHtml(S.hs) === '', 'reason: partner_public_requires_act');
@@ -3553,14 +3553,9 @@ const hsChecks = (async () => {
       ok(/^\d\d:\d\d$/.test(F.hsWhen(sec)) && /^\d+\/\d+ \d\d:\d\d$/.test(F.hsWhen(sec - 3 * 86400)), 'reason: srv_last_day_not_said');
       // 查完之後才讀到的清單說沒有結果(這台改過)⇒ 這一頁剛才的「連得上」不算
       put(null); S.hreach = { t: 1, r: { hosts: [{ name: 'srv-a', code: 'ok' }] } }; S.hs.t = 2; ok(/class="hsc none on"/.test(F.srvHtml()), 'reason: srv_old_result_on_changed_host'); S.hreach.t = 3; ok(/class="hsc ok on"/.test(F.srvHtml()), 'reason: srv_new_result_lost');
-      // 打開主機頁:過了 10 分鐘才再查,只查那一台;沒查過的、剛查過的、不在主機頁都不連
-      const n = () => store.acts.filter((a) => a[0] === 'host_reach').length, go = async (reach, tab) => { put(reach); S.ftab = tab || 'host'; const k = n(); await F.hsAuto(); return n() - k; };
-      store.reply.host_reach = { state: 'ok', hosts: [{ name: 'srv-a', code: 'ok', at: sec, ms: 5 }] };
-      ok(await go(null) === 0 && await go({ code: 'ok', at: sec - 300 }) === 0 && await go({ code: 'ok', at: sec - 900 }, 'ext') === 0, 'reason: srv_auto_connects_too_often');
-      ok(await go({ code: 'no_answer', at: sec - 900 }) === 1 && JSON.stringify(store.acts[store.acts.length - 1]) === '["host_reach",{"name":"srv-a"}]' && F.srvHtml().includes('>連得上<') && S.hreach.busy === false, 'reason: srv_auto_not_checked');
-      store.reply.host_reach = new Error('x'); ok(await go({ code: 'ok', at: sec - 900 }) === 1 && F.srvHtml().includes('>上次連得上 · ') && S.hreach.busy === false, 'reason: srv_auto_error_forgets'); { const k = n(); await F.hsAuto(); ok(n() === k, 'reason: srv_auto_again_at_once'); }
       delete store.reply.host_reach; S.hs.list = L0; S.hs.t = t0; S.hreach = null; S.ftab = undefined; }
-    ok(ws.includes("S.hs.ld = false; return hsAuto(); }); }") && ws.includes("if (S.ftab === 'host' && S.hs.list) hsAuto(); return render(); }"), 'reason: srv_auto_not_wired');
+    // 5b560 12-11:只有按「檢查連線」才從這台連客戶的伺服器;打開頁面、換分頁都不連
+    ok(ws.includes("hsLoad().finally(() => { S.hs.ld = false; }); }") && !/hsAuto|HS_FRESH/.test(ws), 'reason: srv_connects_by_itself');
     await F.hsClick(hx('s1')); ok(S.hs.open === '' && !F.srvHtml().includes('hscx'), 'reason: srv_card_closes');
     { const HW = vm.runInContext('HS_W', ctx), ks = Object.keys(HW['zh-TW']); ok(['en', 'ja', 'ko'].every((l) => ks.every((k) => typeof HW[l][k] === 'string' && HW[l][k] && (HW[l][k] !== HW['zh-TW'][k] || /^[\x00-\x7f]*$/.test(HW[l][k])))) && ks.length >= 30, 'reason: srv_words_four_languages');
       ctx.askLang = () => 'en'; const en = F.srvHtml(); ok(/>\+ Register</.test(en) && />Not checked yet</.test(en) && !/[\u4e00-\u9fff]/.test(en.replace(/title="[^"]*"/g, '').replace(/<b>[^<]*<\/b>/, '')), 'reason: srv_card_english_has_no_chinese ' + en.replace(/title="[^"]*"/g, '').slice(0, 300)); ctx.askLang = () => 'zh-TW'; }

@@ -11832,22 +11832,10 @@
   const hsW = (k) => { const T = HS_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || HS_W['zh-TW']; return T[k] !== undefined ? T[k] : HS_W['zh-TW'][k]; };
   const hsLast = (h) => { const r = h.reach, at = r ? Number(r.at) : 0; return r && HR_CODES.includes(r.code) && Number.isFinite(at) && at > 0 ? r : null; };
   const hsStep = (h) => {
-    const G = S.hreach || {}, live = 'reach' in h && G.t < S.hs.t ? null : ((G.r && G.r.hosts) || []).find((x) => x && x.name === h.name && HR_CODES.includes(x.code)), r = live || hsLast(h), c = r ? r.code : '', at = r && !live && !r.now ? Number(r.at) : 0; // 清單比檢查晚讀到 ⇒ 以清單為準(這台可能改過)
+    const G = S.hreach || {}, live = 'reach' in h && G.t < S.hs.t ? null : ((G.r && G.r.hosts) || []).find((x) => x && x.name === h.name && HR_CODES.includes(x.code)), r = live || hsLast(h), c = r ? r.code : '', at = r && !live ? Number(r.at) : 0; // 清單比檢查晚讀到 ⇒ 以清單為準(這台可能改過)
     return c === 'ok' ? { st: 'ok', k: 'ok', c: 'ok', code: c, at } : c === 'no_key' ? { st: 'key', k: 'cur', c: '', code: c, at } : !c ? { st: 'none', k: '', c: 'cur', code: c, at } : { st: 'bad', k: '', c: 'bad', code: c, at };
   };
   const hsWhen = (at) => { const d = new Date(at * 1000), p = (n) => String(n).padStart(2, '0'); return (d.toDateString() === new Date().toDateString() ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + p(d.getHours()) + ':' + p(d.getMinutes()); };
-  // 打開主機頁:上次結果超過 10 分鐘的才再查一次(時間是 aibd 記的,一直重新整理也不會一直連);沒查過的不自己連
-  const HS_FRESH = 600;
-  async function hsAuto() {
-    const G = S.hreach || (S.hreach = {}), now = Date.now() / 1000;
-    if (S.ftab !== 'host' || hasAct('host_reach') !== true || G.busy || now - (G.auto || 0) < HS_FRESH) return;
-    const L = (S.hs.list || []).filter((h) => h.kind === 'server' && hsStep(h).at && now - hsStep(h).at >= HS_FRESH).map((h) => h.name); if (!L.length) return;
-    G.auto = now; G.busy = true; render();
-    for (const name of L) {
-      try { const r = await act('host_reach', { name }), x = ((r && r.hosts) || []).find((y) => y && y.name === name), h = (S.hs.list || []).find((y) => y.kind === 'server' && y.name === name); if (x && h && HR_CODES.includes(x.code)) h.reach = Object.assign({}, x, { now: true }); } catch (e) { /* 沒問到:留著上次的結果和時間 */ }
-    }
-    G.busy = false; render();
-  }
   // 站流程做的容器(source site / site_live):有 via 就掛在那台伺服器卡下,沒有(aibd 還沒給 via)自己一張卡
   const hsSites = () => (S.hs.list || []).filter((h) => (h.source === 'site' || h.source === 'site_live') && h.kind === 'test_container');
   const hsSiteProbe = (c) => {
@@ -12771,7 +12759,7 @@
   // 左欄 功能 › 主機:伺服器(只檢查連線)一行一台 + 「+ 登記一台伺服器」;測試機(開發用)照舊接在下面
   function srvHtml() {
     if (!hsHas('add')) return ''; // 沒有 managed_host_add 就整區不畫
-    if (S.hs.list === null && !S.hs.ld && hsHas('list')) { S.hs.ld = true; hsLoad().finally(() => { S.hs.ld = false; return hsAuto(); }); } // 剛打開頁面左欄就要看得到伺服器與站容器(原本要先開過新增夥伴視窗)
+    if (S.hs.list === null && !S.hs.ld && hsHas('list')) { S.hs.ld = true; hsLoad().finally(() => { S.hs.ld = false; }); } // 剛打開頁面左欄就要看得到伺服器與站容器(原本要先開過新增夥伴視窗)
     const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server'), T = TH_G[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_G['zh-TW'], F = H.f && H.at === 'rail';
     const loose = hsSites().filter((c) => !SV.some((h) => h.id === c.via)).map((c) => `<div class="hsc"><div class="hscx">${hsSiteHtml(c)}</div></div>`).join('');
     const ezAny = typeof ezS === 'function' && (ezS().list || []).length > 0; // 有 Ez2 主機卡時不寫「還沒有登記伺服器」(90856 整頁量測 11-30)
@@ -14001,7 +13989,7 @@
     { const b = x.closest('[data-skdelok]'); if (b) { const n = b.dataset.skdelok; skWrite('skill_delete', { name: n }, '已把 ' + n + ' 搬到垃圾桶(共用倉外,可以救回)'); return; } }
     { const b = x.closest('[data-skdel]'); if (b) { if (S.sk && !S.sk.busy) S.sk.del = b.dataset.skdel; return render(); } }
     if (x.closest('.gpwrap,.gpin') && typeof gpClick === 'function' && gpClick(x)) return; // ebab8 23:01 GITHUB 分頁;23:10 Q3 三分頁詳情同一套
-    const ft = x.closest('[data-ftab]'); if (ft) { S.ftab = ft.dataset.ftab; try { localStorage.setItem('aib.ws.ftab', S.ftab); } catch (e) { /* 存不了:這次有效就好 */ } if (S.ftab === 'host' && S.hs.list) hsAuto(); return render(); }
+    const ft = x.closest('[data-ftab]'); if (ft) { S.ftab = ft.dataset.ftab; try { localStorage.setItem('aib.ws.ftab', S.ftab); } catch (e) { /* 存不了:這次有效就好 */ } return render(); }
     const ct = x.closest('[data-cat]'); if (ct) { S.cat = ct.dataset.cat; S.catThreads = null; return setMode('cat'); }
     const th = x.closest('[data-th]'); if (th) return openThread(th.dataset.th, th.dataset.tt);
     const dc = x.closest('[data-doc]'); if (dc) return openDoc(dc.dataset.dtid, dc.dataset.doc, dc.dataset.dn, dc.dataset.lbl || dc.textContent.replace(/^📄\s*/, ''));
