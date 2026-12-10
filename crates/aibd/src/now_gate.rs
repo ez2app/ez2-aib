@@ -327,7 +327,9 @@ mod tests {
                 "reason: own_idea_without_an_order: {said}"
             );
             assert!(
-                said.contains("clear 會清掉這一行,做到一半的先把做到哪一步、下一步寫在對話或交接裡"),
+                said.contains(
+                    "clear 會清掉這一行,做到一半的先把做到哪一步、下一步寫在對話或交接裡"
+                ),
                 "reason: clear_loses_the_place: {said}"
             );
             assert!(
