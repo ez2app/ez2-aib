@@ -17,3 +17,7 @@ sr '        self.rescan_while(id, &op, pass_min, None, false);' \
 sr '            if stop.releases_slot() {' \
    '            if stop.releases_slot() || true { // knife' \
    a_slot_that_stays_unreadable_stays_held_with_the_reason
+# SR4 a slow pass that takes too long ends the looking (aeb5c L1)
+sr '                    if window.is_some() {' \
+   '                    if window.is_some() || true { // knife' \
+   a_pass_that_takes_too_long_does_not_end_the_slow_recheck

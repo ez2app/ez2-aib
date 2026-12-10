@@ -2676,10 +2676,14 @@ impl Sessions {
                 Ok(done) => done,
                 Err(why) => {
                     // timeout: still `stopping`, the pass thread hands its
-                    // late result to `late_pass`; nothing here touches `run`
-                    let mut g = lock(&self.inner);
-                    self.end_rescan(&mut g, id, None, tries, Some(why.to_owned()));
-                    return false;
+                    // late result to `late_pass`; nothing here touches `run`.
+                    // The slow re-check looks again at its next tick, once
+                    // that pass has answered (aeb5c 12-11 L1)
+                    last = Some(why.to_owned());
+                    if window.is_some() {
+                        break;
+                    }
+                    continue;
                 }
             };
             let shutting = g.shutting;
