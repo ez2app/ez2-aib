@@ -9,6 +9,8 @@ mod dns_check;
 #[cfg(unix)]
 mod gate;
 #[cfg(unix)]
+mod signedplan;
+#[cfg(unix)]
 mod site_operation_dispatch;
 // the stage's reading side (`staged`) is root's worker's, in aib-cloud-host
 #[cfg(unix)]

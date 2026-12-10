@@ -50,8 +50,8 @@ k cards.rs '    if has.is_some_and(|h| end < h) {' '    if has.is_some_and(|h| e
 k cardcall.rs '    if caller != Some(at.gate_uid) {' '    if caller != Some(at.gate_uid) && caller.is_none() { // knife' \
   cardcall::tests::exactly_two_lines_from_the_gates_account
 # CG13 the login link is let through `entry`
-k cardcall.rs '                Request::CacheFlush => "entry-cache-flush",' \
-  '                Request::CacheFlush | Request::LoginLink => "entry-cache-flush", // knife' \
+k cardcall.rs '                Request::LoginLink | Request::PhpReload | Request::Restart | Request::Backup => {' \
+  '                Request::LoginLink => "entry-login-link", Request::PhpReload | Request::Restart | Request::Backup => { // knife' \
   cardcall::tests::what_is_not_on_the_list_is_refused
 # CG14 a record of another customer's is taken
 k cardcall.rs '    if record_tenant(&rec) == Some(tenant) {' '    if record_tenant(&rec) == Some(tenant) || true { // knife' \
@@ -109,3 +109,7 @@ k cardwrite.rs '    if stopped.serial(serial) || stopped.key(&cert.key_fp) || st
 # CG28 an extension is carried out twice
 k cardwrite.rs '    if c.end != from {' '    if c.end != from && c.end < from { // knife' \
   cardwrite::tests::an_end_moves_once_from_what_it_was
+# CG29 a plan that names another member as the one who signs is carried out
+k cardcall.rs '    if p.member.as_ref().is_some_and(|m| *m != who.computer.member) {' \
+  '    if p.member.as_ref().is_some_and(|m| *m != who.computer.member) && false { // knife' \
+  cardcall::tests::a_plan_is_looked_at_as_a_line_is

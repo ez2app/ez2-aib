@@ -659,6 +659,7 @@ mod tests {
             serial: NEW.into(),
             code: None,
             signed: true,
+            member: None,
         };
         assert_eq!(h.with(|at| crate::cardcall::planned(at, &p, NOW)), Ok(()));
         assert_eq!(book.look(NEW, KEY), Bound::Same);

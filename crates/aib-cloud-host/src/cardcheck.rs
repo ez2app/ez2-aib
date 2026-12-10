@@ -57,6 +57,7 @@ fn one(at: &At, serial: &str, key: Option<&str>, now: u64) -> Result<cards::Who,
             serial: serial.to_owned(),
             code: None,
             signed: true,
+            member: None,
         };
         cardcall::planned(at, &p, now)?;
     }

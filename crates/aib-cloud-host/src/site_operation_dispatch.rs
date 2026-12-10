@@ -963,8 +963,8 @@ pub(crate) fn proof_text(plan_id: &str, der: &[u8]) -> String {
     format!("{plan_id} {}\n", hex(der))
 }
 
-fn op_text(s: &Stored, plan_id: &str, op: &str) -> String {
-    format!("{op}\n{}\n{}\n{plan_id}\n", s.tenant, s.serial)
+fn op_text(t: &Tenant, plan_id: &str, op: &str) -> String {
+    format!("{op}\n{}\n{}\n{plan_id}\n", t.name, t.serial)
 }
 
 /// The operation's state: the root worker's result file when there is one, else what the gate wrote.
@@ -1002,10 +1002,10 @@ fn silent(at: OpPlace, op: &str, now: u64) -> bool {
 /// A used plan's operation: its record, or — when the gate stopped between consuming the plan
 /// and writing the record (08de5 REVIEW L2) — the record written now and the operation marked
 /// needs_recovery, so the page and `site-op-status` stop at an answer instead of `queued`.
-fn existing(at: OpPlace, s: &Stored, plan_id: &str, op: &str, now: u64) -> Answer {
+pub(crate) fn existing(at: OpPlace, t: &Tenant, plan_id: &str, op: &str, now: u64) -> Answer {
     let ops = at.store.join("ops");
     if std::fs::symlink_metadata(ops.join(op)).is_err() {
-        let _ = put_new(&ops, op, &op_text(s, plan_id, op));
+        let _ = put_new(&ops, op, &op_text(t, plan_id, op));
         let _ = put_new(&ops, &format!("{op}.nostart"), "nostart\n");
     }
     let st = state_of(at, op, now);
@@ -1167,7 +1167,10 @@ fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
     let v1 = l.first() == Some(&"ez2-site-plan-v1") && (8..=9).contains(&l.len());
     let v2 = l.first() == Some(&"ez2-site-plan-v2")
         && crate::site_push_plan::PlanV2::parse(&text).is_some();
-    if !v1 && !v2 {
+    // so does a v3 plan; its actions hold no site ([`CODE_ACTIONS`]): a key is taken away whatever
+    // else runs there
+    let v3 = crate::signedplan::PlanV3::parse(&text).is_some();
+    if !v1 && !v2 && !v3 {
         return None;
     }
     Some(((*l.get(3)?).to_owned(), (*l.get(4)?).to_owned()))
@@ -1175,12 +1178,19 @@ fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
 
 /// `site-apply <json>`
 pub fn apply(at: OpPlace, t: &Tenant, json: &str, now: u64, worker: &dyn Worker) -> Answer {
-    if !enabled(at) || !store_ok(at) {
+    if !store_ok(at) {
         return Err(());
     }
     let p = proof::parse_apply_proof(json.as_bytes()).map_err(|_| ())?;
     let _lock = StoreLock::take(at).ok_or(())?;
     let text = read_small(&at.store.join("plans").join(&p.plan_id), at.store_uid, 1024).ok_or(())?;
+    // the three on a customer's own access have their own checks, the switch among them
+    if text.starts_with("ez2-site-plan-v3\n") {
+        return crate::signedplan::apply(at, t, &text, &p, now, worker);
+    }
+    if !enabled(at) {
+        return Err(());
+    }
     let s = Stored::parse(&text).ok_or(())?;
     if s.id() != p.plan_id || s.tenant != t.name || s.serial != t.serial {
         return Err(());
@@ -1207,7 +1217,7 @@ pub fn apply(at: OpPlace, t: &Tenant, json: &str, now: u64, worker: &dyn Worker)
             &p.plan_id,
             &new_op_id(now).ok_or(())?,
         ) {
-            Ok(replay::Consumption::Existing(op)) => existing(at, &s, &p.plan_id, &op, now),
+            Ok(replay::Consumption::Existing(op)) => existing(at, t, &p.plan_id, &op, now),
             _ => Err(()),
         };
     }
@@ -1237,29 +1247,38 @@ pub fn apply(at: OpPlace, t: &Tenant, json: &str, now: u64, worker: &dyn Worker)
     let op = new_op_id(now).ok_or(())?;
     match replay::consume(&at.store.join("consumed"), &p.plan_id, &op) {
         Ok(replay::Consumption::New) => {}
-        Ok(replay::Consumption::Existing(old)) => return existing(at, &s, &p.plan_id, &old, now),
+        Ok(replay::Consumption::Existing(old)) => return existing(at, t, &p.plan_id, &old, now),
         Err(_) => return Err(()),
     }
+    Ok(start(at, t, &p, &op, worker))
+}
+
+/// The plan `p` was just consumed by `op`: its record and the signature, then root's worker.
+pub(crate) fn start(
+    at: OpPlace,
+    t: &Tenant,
+    p: &proof::ApplyProof,
+    op: &str,
+    worker: &dyn Worker,
+) -> String {
     // consumed and fsynced: from here the answer is always this operation id
     let ops = at.store.join("ops");
     // the owner's signature beside the record, bound to this plan: the root worker reads it and
     // verifies it again against root's own owner file before it changes anything (ebab8 21:3x;
     // the store is the gate account's, so the worker does not take the gate's word for it)
-    if put_new(&ops, &op, &op_text(&s, &p.plan_id, &op)).is_err()
+    if put_new(&ops, op, &op_text(t, &p.plan_id, op)).is_err()
         || put_new(
             &ops,
             &format!("{op}.proof"),
             &proof_text(&p.plan_id, &p.signature),
         )
         .is_err()
-        || worker.start(&op).is_err()
+        || worker.start(op).is_err()
     {
         let _ = put_new(&ops, &format!("{op}.nostart"), "nostart\n");
-        return Ok(format!(
-            "operation {op} needs_recovery\ncode worker_not_started\n"
-        ));
+        return format!("operation {op} needs_recovery\ncode worker_not_started\n");
     }
-    Ok(format!("operation {op} queued\n"))
+    format!("operation {op} queued\n")
 }
 
 /// `site-op-status <operation_id>`

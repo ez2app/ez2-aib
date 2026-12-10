@@ -1212,7 +1212,7 @@ pub fn serve(
             };
             (said, root_rc, a)
         } else if is_site_op(line) {
-            site_op(customer, role, line, serial, at, len)
+            site_op(customer, role, line, serial, at, len, &said)
         } else {
             decide(customer, role, command, at.tables, at.state, at.rule, pct)
         }
@@ -1273,7 +1273,9 @@ fn site_op(
     serial: Option<&str>,
     at: Place,
     cmd_len: usize,
+    said: &str,
 ) -> (String, u8, Audit) {
+    use crate::signedplan;
     use crate::site_operation_dispatch as d;
     let words: Vec<&str> = command.split(' ').collect();
     let action: &'static str = match words.first() {
@@ -1378,6 +1380,22 @@ fn site_op(
     }
     let answer = match (command.strip_prefix("site-apply "), words.as_slice()) {
         (Some(json), _) => d::apply(place, &tenant, json, now, worker),
+        // DESIGN-gate-signed-ops r1: the plan names the member root said for this card
+        (None, ["site-plan", rest @ ..])
+            if matches!(
+                rest.first(),
+                Some(&(signedplan::ADD | signedplan::REMOVE | signedplan::LOGIN))
+            ) =>
+        {
+            match signedplan::plan(place, &tenant, signedplan::member_of(said), rest, now) {
+                Some(Err(code)) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                Some(Ok(out)) => Ok(out),
+                None => Err(()),
+            }
+        }
         (None, ["site-plan", a @ ("archive" | "remove" | "golive"), target]) => {
             d::plan(place, &tenant, a, target, now)
         }
@@ -3349,7 +3367,7 @@ mod tests {
                 "site-plan push cdefghij plugin a 00",
                 "stage-push-apply {}",
             ] {
-                let (out, rc, audit) = site_op("acmetrade", role, c, serial, at, c.len());
+                let (out, rc, audit) = site_op("acmetrade", role, c, serial, at, c.len(), "");
                 assert_eq!(
                     (out.as_str(), rc),
                     (r.as_str(), 2),
@@ -3439,7 +3457,7 @@ mod tests {
                 bind_new: true,
             },
         };
-        let run = |c: &str| site_op("acmetrade", "owner", c, Some(CODE), at, c.len());
+        let run = |c: &str| site_op("acmetrade", "owner", c, Some(CODE), at, c.len(), "");
         let put = format!("site-push-put abcd2345 {sha} 3");
         assert_eq!(
             run(&put).0,

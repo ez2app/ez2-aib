@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# aib-knives: job=cloud-host-knives
+# SO (001c4 12-10, DESIGN-gate-signed-ops r1): a key added or taken away and a login are what the
+# owner signed, line by line, with a prefix of their own; root looks at all of it again, once a plan.
+# Each knife must turn its own test red. Run from the repo root.
+set -eo pipefail
+set -eu
+k() { python3 -I scripts/knife.py "crates/aib-cloud-host/src/$1" "$2" "$3" --expect-fail "signedrun::tests::$4" \
+        -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "signedrun::tests::$4"; }
+# SO1 an older signature carries one out
+k site_operation_proof.rs 'const PREFIX_V3: &str = "ez2-site-op-v3";' 'const PREFIX_V3: &str = "ez2-site-op-v2"; // knife' \
+  an_older_prefix_signs_none_of_them
+# SO2 root does not ask for the signature
+k signedrun.rs '    proof::verify(&plan, &customer, &serial, when, &owner, None, &der).map_err(|_| "forbidden")?;' \
+  '    let _ = proof::verify(&plan, &customer, &serial, when, &owner, None, &der).map_err(|_| "forbidden"); // knife' \
+  every_line_is_what_was_signed
+# SO3 another key goes in under the signed fingerprint
+k signedplan.rs '            .filter(|k| crate::gate::fingerprint(&k.blob) == self.get("fingerprint"))' \
+  '            .filter(|k| crate::gate::fingerprint(&k.blob).len() == self.get("fingerprint").len()) // knife' \
+  the_key_is_the_one_its_fingerprint_names
+# SO4 a word that is not known opens the others
+k signedplan.rs '            && t.lines().all(|l| l == ADD || l == LOGIN)' \
+  '            && (t.lines().all(|l| l == ADD || l == LOGIN) || true) // knife' \
+  only_removing_is_open_without_the_files
+# SO5 root does not ask whether the customer has it
+k signedrun.rs '    if !signedplan::open_for(worker::op_place(at), &customer, &p.action) {' \
+  '    if !signedplan::open_for(worker::op_place(at), &customer, &p.action) && false { // knife' \
+  only_removing_is_open_without_the_files
+# SO6 taking a key away waits for the writing switch
+k signedplan.rs '    if !d::store_ok(at) || (action != REMOVE && !d::enabled(at)) {' \
+  '    if !d::store_ok(at) || (!action.is_empty() && !d::enabled(at)) { // knife' \
+  only_removing_is_open_without_the_files
+# SO7 the person read one site and signed for another
+k signedrun.rs '    if row.domain != p.get("domain") {' '    if row.domain != p.get("domain") && false { // knife' \
+  the_domain_is_the_sites
+# SO8 one signature is carried out twice
+k signedrun.rs '    let claimed = (at.card)(&card).and_then(|()| worker::claim_plan(at.results, signed.plan_id()));' \
+  '    let claimed = (at.card)(&card).and_then(|()| worker::claim_plan(at.results, signed.plan_id()).or(Ok(()))); // knife' \
+  each_of_the_three_is_carried_out_once
+# SO9 a card stopped in the queue is not asked about
+k signedrun.rs '    let claimed = (at.card)(&card).and_then(|()| worker::claim_plan(at.results, signed.plan_id()));' \
+  '    let claimed = (at.card)(&card).or(Ok(())).and_then(|()| worker::claim_plan(at.results, signed.plan_id())); // knife' \
+  a_card_stopped_in_the_queue_carries_nothing_out
+# SO10 one of these waiting holds every site on the host
+k site_operation_dispatch.rs '    let v3 = crate::signedplan::PlanV3::parse(&text).is_some();' \
+  '    let v3 = crate::signedplan::PlanV3::parse(&text).is_none(); // knife' \
+  they_hold_no_site_and_wait_for_none
+# SO11 a key is added with an end already past
+k signedplan.rs '    if action == ADD && proof::until_secs(p.get("until")).is_none_or(|u| u <= now) {' \
+  '    if action == ADD && proof::until_secs(p.get("until")).is_none() { // knife' \
+  what_is_not_a_plan
+echo "knives-cloud-host-signedops-001c4: 11 bit"

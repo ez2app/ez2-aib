@@ -596,6 +596,7 @@ pub fn run_v2(
         serial: job.serial.clone(),
         code: Some(job.code.clone()),
         signed: false,
+        member: None,
     };
     does.for_card(&card);
     let claimed = (at.card)(&card)

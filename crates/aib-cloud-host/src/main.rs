@@ -118,6 +118,13 @@ mod restorestepscmd;
 #[cfg(unix)]
 mod rostercmd;
 #[cfg(unix)]
+#[allow(dead_code)]
+mod signedplan;
+// its first users, the key and the login, come next
+#[cfg(unix)]
+#[allow(dead_code)]
+mod signedrun;
+#[cfg(unix)]
 mod siteabandon;
 #[cfg(unix)]
 mod sitecreatecmd;

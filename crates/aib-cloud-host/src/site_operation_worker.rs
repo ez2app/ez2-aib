@@ -113,6 +113,12 @@ pub trait Does {
         let _ = (state, u);
         Done::Failed("unavailable")
     }
+    /// Carry out one of the three on a customer's own access, its signature checked
+    /// ([`crate::signedrun::check`]). Not wired ⇒ nothing changed.
+    fn access(&mut self, signed: &crate::signedrun::Signed, op: &str) -> Done {
+        let _ = (signed, op);
+        Done::Failed("unavailable")
+    }
     /// Open `domain` for the records' tenant `tenant`; publish it in `gate_tenant`'s table.
     fn create(&mut self, tenant: &str, gate_tenant: &str, domain: &str, op: &str) -> Done;
     /// Stop and archive the site behind container code `code` (the container is kept).
@@ -219,8 +225,12 @@ pub fn op_time(op: &str) -> Option<u64> {
     u64::try_from(days * 86_400 + hh * 3600 + mm * 60 + ss).ok()
 }
 
-/// Steps 2–4: every check, nothing changed. `Err` is the result code.
-pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
+/// An operation's record as the gate left it and its plan's text: `(customer, serial, plan id,
+/// text)`.
+pub(crate) fn recorded(
+    at: &WorkPlace,
+    op: &str,
+) -> Result<(String, String, String, String), &'static str> {
     let rec =
         d::read_small(&at.store.join("ops").join(op), at.store_uid, 512).ok_or("no_record")?;
     let l: Vec<&str> = rec.lines().collect();
@@ -232,10 +242,18 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
     }
     let text = d::read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)
         .ok_or("no_plan")?;
-    let s = d::Stored::parse(&text).ok_or("bad_plan")?;
-    if s.id() != plan_id || s.tenant != gate_tenant || s.serial != serial {
-        return Err("plan_changed");
-    }
+    Ok((gate_tenant.into(), serial.into(), plan_id.into(), text))
+}
+
+/// The plan was consumed by this very operation and is still alive by root's clock: when its
+/// signature is checked, and the signature.
+pub(crate) fn alive(
+    at: &WorkPlace,
+    op: &str,
+    plan_id: &str,
+    issued: u64,
+    expires: u64,
+) -> Result<(u64, Vec<u8>), &'static str> {
     let marker = d::read_small(&at.store.join("consumed").join(plan_id), at.store_uid, 64)
         .ok_or("not_consumed")?;
     if marker != format!("{op}\n") {
@@ -243,12 +261,12 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
     }
     let t = op_time(op).ok_or("bad_record")?;
     let now = (at.now)();
-    if t < s.issued || t > s.expires || t > now {
+    if t < issued || t > expires || t > now {
         return Err("plan_expired");
     }
     // 3e53b M1: the operation id's time is the gate account's word; root's own clock decides
     // whether the plan is still alive, or a signed plan never applied could be run days later
-    if now < s.issued || now > s.expires.saturating_add(START_GRACE_SECS) {
+    if now < issued || now > expires.saturating_add(START_GRACE_SECS) {
         return Err("plan_expired");
     }
     let proof_line = d::read_small(
@@ -263,6 +281,32 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
         .and_then(|l| l.strip_prefix(' '))
         .and_then(unhex)
         .ok_or("bad_proof")?;
+    // root's time; inside the start grace (checked above) at the plan's last second, since the
+    // signature check itself refuses from the plan's end on
+    Ok((now.min(expires.saturating_sub(1)), der))
+}
+
+/// Root's map from the gate's customer to the records' tenant.
+pub(crate) fn records_tenant(at: &WorkPlace, gate_tenant: &str) -> Result<String, &'static str> {
+    (at.read_policy)(
+        &at.etc.join(SITE_TENANTS).join(gate_tenant),
+        at.root_uid,
+        64,
+    )
+    .and_then(|t| t.strip_suffix('\n').map(str::to_owned))
+    .filter(|t| aib_cloud::site::valid_code(t))
+    .ok_or("no_tenant")
+}
+
+/// Steps 2–4: every check, nothing changed. `Err` is the result code.
+pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
+    let (gate_tenant, serial, plan_id, text) = recorded(at, op)?;
+    let (gate_tenant, serial) = (gate_tenant.as_str(), serial.as_str());
+    let s = d::Stored::parse(&text).ok_or("bad_plan")?;
+    if s.id() != plan_id || s.tenant != gate_tenant || s.serial != serial {
+        return Err("plan_changed");
+    }
+    let (verify_at, der) = alive(at, op, &plan_id, s.issued, s.expires)?;
     // root's own files from here
     let owner = (at.read_policy)(&at.etc.join("owners").join(gate_tenant), at.root_uid, 8192)
         .ok_or("no_owner")?;
@@ -273,9 +317,6 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
     )
     .and_then(|z| proof::parse_create_zone(&z).map(str::to_owned));
     let plan = s.proof_plan().ok_or("bad_plan")?;
-    // root's time; inside the start grace (checked above) at the plan's last second, since the
-    // signature check itself refuses from the plan's end on
-    let verify_at = now.min(s.expires.saturating_sub(1));
     proof::verify(
         &plan,
         gate_tenant,
@@ -286,14 +327,7 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
         &der,
     )
     .map_err(|_| "forbidden")?;
-    let tenant = (at.read_policy)(
-        &at.etc.join(SITE_TENANTS).join(gate_tenant),
-        at.root_uid,
-        64,
-    )
-    .and_then(|t| t.strip_suffix('\n').map(str::to_owned))
-    .filter(|t| aib_cloud::site::valid_code(t))
-    .ok_or("no_tenant")?;
+    let tenant = records_tenant(at, gate_tenant)?;
     let rule = TableRule {
         owner_uid: at.root_uid,
         read_policy: at.read_policy,
@@ -407,7 +441,7 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
         tenant,
         action: s.action,
         target: s.target,
-        plan_id: plan_id.to_owned(),
+        plan_id,
         www: s.www,
         domain: s.domain,
     })
@@ -554,7 +588,7 @@ fn go_live_of(at: &WorkPlace, job: &Job) -> Option<GoLive> {
     })
 }
 
-fn op_place<'a>(at: &WorkPlace<'a>) -> d::OpPlace<'a> {
+pub(crate) fn op_place<'a>(at: &WorkPlace<'a>) -> d::OpPlace<'a> {
     d::OpPlace {
         store: at.store,
         results: at.results,
@@ -859,6 +893,8 @@ pub fn run(at: &WorkPlace, op: &str, does: &mut dyn Does) -> Result<Done, String
     // a v2 plan (a stage push) has its own checks and its own host steps
     let (done, action) = if crate::site_push_run::is_v2(at, op) {
         crate::site_push_run::run_v2(at, op, does)
+    } else if crate::signedrun::is_v3(at, op) {
+        crate::signedrun::run_v3(at, op, does)
     } else {
         match check(at, op) {
             Err(code) => (Done::Failed(code), String::new()),
@@ -870,6 +906,7 @@ pub fn run(at: &WorkPlace, op: &str, does: &mut dyn Does) -> Result<Done, String
                     serial: job.serial.clone(),
                     code: (job.action != "create").then(|| job.target.clone()),
                     signed: true,
+                    member: None,
                 };
                 does.for_card(&card);
                 let claimed = (at.card)(&card).and_then(|()| claim_plan(at.results, &job.plan_id));
@@ -1496,12 +1533,12 @@ pub(crate) fn store_uid() -> Result<u32, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
-    struct Dirs(PathBuf);
+    pub(crate) struct Dirs(pub(crate) PathBuf);
     impl Drop for Dirs {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -1518,16 +1555,16 @@ mod tests {
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
-    fn write(p: &Path, t: &str) {
+    pub(crate) fn write(p: &Path, t: &str) {
         std::fs::write(p, t).unwrap();
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o644)).unwrap();
     }
 
-    const NOW: u64 = 1_796_130_000;
+    pub(crate) const NOW: u64 = 1_796_130_000;
     const SERIAL: &str = "0123456789abcdef";
 
     /// The gate's store and root's files in one scratch folder (under target/, see dispatch).
-    fn dirs() -> Dirs {
+    pub(crate) fn dirs() -> Dirs {
         let base = std::env::current_dir()
             .unwrap()
             .join("target")
@@ -1571,7 +1608,7 @@ mod tests {
         d::read_small(p, uid, max as u64)
     }
 
-    fn work(b: &Path) -> WorkPlace<'_> {
+    pub(crate) fn work(b: &Path) -> WorkPlace<'_> {
         WorkPlace {
             store: Box::leak(b.join("store").into_boxed_path()),
             results: Box::leak(b.join("results").into_boxed_path()),
@@ -1588,7 +1625,7 @@ mod tests {
         }
     }
 
-    fn gate_at(b: &Path) -> d::OpPlace<'_> {
+    pub(crate) fn gate_at(b: &Path) -> d::OpPlace<'_> {
         d::OpPlace {
             store: Box::leak(b.join("store").into_boxed_path()),
             results: Box::leak(b.join("results").into_boxed_path()),
@@ -1600,7 +1637,7 @@ mod tests {
         }
     }
 
-    fn key() -> (p256::ecdsa::SigningKey, String) {
+    pub(crate) fn key() -> (p256::ecdsa::SigningKey, String) {
         use base64::Engine;
         use sha2::Digest;
         let sk = p256::ecdsa::SigningKey::from_slice(&[7u8; 32]).unwrap();
@@ -1637,7 +1674,7 @@ mod tests {
         format!(r#"{{"plan_id":"{}","signature":"{b}"}}"#, f("plan_id"))
     }
 
-    fn tenant<'a>() -> d::Tenant<'a> {
+    pub(crate) fn tenant<'a>() -> d::Tenant<'a> {
         d::Tenant {
             name: "acmetrade",
             serial: SERIAL,
@@ -1646,7 +1683,7 @@ mod tests {
         }
     }
 
-    struct Starts;
+    pub(crate) struct Starts;
     impl d::Worker for Starts {
         fn start(&self, _: &str) -> Result<(), ()> {
             Ok(())

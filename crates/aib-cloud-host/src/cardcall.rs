@@ -20,6 +20,7 @@
 
 use crate::cards::{self, Shown, Who};
 use crate::gate::{self, hex_code, name_ok, TableRule, CALL_MAX, CALL_OK};
+use crate::signedplan;
 use crate::stoplist::{self, Stopped};
 use aib_cloud::customer::{parse_owner_request, Operation, OwnerRequest, Request};
 use aib_cloud::roster::{self, KeyUse, Scope};
@@ -72,6 +73,8 @@ pub enum Does<'a> {
     Gate,
     /// The card's own lines.
     Card,
+    /// The gate answers; it is told the member, for a plan that names who signs.
+    Member,
     /// The customer grammar's answer to this line.
     Entry(&'a str),
     /// The ssh keys of this site.
@@ -135,6 +138,14 @@ fn asked(line: &str) -> Option<Asked<'_>> {
         ["site-plan", "archive" | "remove" | "golive", c]
         | ["site-plan", "push", c, _, _, _]
         | ["site-plan", "push-undo", c, _] => a("site-plan", Needs::Owner, Of::Code(c)),
+        // the plan names who signs: root says who that is
+        ["site-plan", signedplan::ADD, c, _, _, _]
+        | ["site-plan", signedplan::REMOVE | signedplan::LOGIN, c, _] => Some(Asked {
+            word: "site-plan",
+            needs: Needs::Owner,
+            of: Of::Code(c),
+            does: Does::Member,
+        }),
         _ => None,
     }
 }
@@ -316,6 +327,8 @@ pub struct Planned {
     pub code: Option<String>,
     /// The plan carries the owner's signature (a stage push does not).
     pub signed: bool,
+    /// The member a plan names as the one who signs: the computer's own, or it is refused.
+    pub member: Option<String>,
 }
 
 /// The word a plan ends with when its card may not any more; why is in root's own log.
@@ -327,6 +340,9 @@ pub fn planned(at: &At, p: &Planned, now: u64) -> Result<(), &'static str> {
     let who = cards::who_planned(&at.cards, &p.serial, &p.customer, now)?;
     if !who.is_owner() {
         return Err("role_forbidden");
+    }
+    if p.member.as_ref().is_some_and(|m| *m != who.computer.member) {
+        return Err("other_member");
     }
     // the key root checks the signature with is the one this computer was registered with
     if p.signed {
@@ -424,6 +440,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
     let said = match does {
         Does::Gate | Does::Entry(_) => Some(String::new()),
         Does::Card => Some(card_lines(&who)),
+        Does::Member => Some(format!("member {}\n", who.computer.member)),
         Does::SshKeys(site) => stoplist::read(&at.cards.stopped)
             .ok()
             .and_then(|s| ssh_keys(&at, &s, &who, site)),
@@ -650,6 +667,9 @@ pub(crate) mod tests {
         "site-plan golive qrst6723",
         "site-plan push abcd2345 plugin a 00",
         "site-plan push-undo abcd2345 00",
+        "site-plan ssh-key-add abcd2345 x ssh-ed25519 y",
+        "site-plan ssh-key-remove abcd2345 SHA256:x",
+        "site-plan login-link abcd2345 00",
         "site-apply {\"plan_id\": \"a b\"}",
         "stage-push-apply {}",
         "entry sites",
@@ -879,6 +899,7 @@ pub(crate) mod tests {
                 serial: SERIAL.into(),
                 code: code.map(str::to_owned),
                 signed,
+                member: None,
             };
             h.with(|at| planned(at, &p, NOW))
         };
@@ -892,6 +913,17 @@ pub(crate) mod tests {
         assert_eq!(ask(&h, Some("abcd2345"), true), Ok(()));
         assert_eq!(ask(&h, None, true), Ok(()));
         assert_eq!(ask(&h, Some("zzzz7777"), true), Err("site_not_theirs"));
+        // a plan that names who signs: the computer's own member
+        for (member, want) in [("m-01", Ok(())), ("m-02", Err("other_member"))] {
+            let p = Planned {
+                customer: "acmetrade".into(),
+                serial: SERIAL.into(),
+                code: Some("abcd2345".into()),
+                signed: true,
+                member: Some(member.into()),
+            };
+            assert_eq!(h.with(|at| planned(at, &p, NOW)), want, "reason: {member}");
+        }
         h.member(json!(["owner"]), json!(["s-abcd23"]));
         assert_eq!(ask(&h, Some("abcd2345"), true), Ok(()));
         assert_eq!(ask(&h, Some("qrst6723"), true), Err("site_out_of_reach"));
