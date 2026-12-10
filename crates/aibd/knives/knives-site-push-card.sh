@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# PC1–PC14: the card that lets a partner push to a site was only drawn in the "+ AI partner" dialog, so nobody in the chat saw it before
+# PC1–PC22: the card that lets a partner push to a site was only drawn in the "+ AI partner" dialog, so nobody in the chat saw it before
 # it timed out; and the code the AI was given for its site was not the one its tools take.
-# PC1–PC7 and PC12 turn the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red, PC8–PC11, PC13 and PC14 the aibd test named, each on its own reason.
+# PC1–PC7, PC12, PC15 and PC16 turn the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red, the others the aibd test named, each on its own reason.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 cd "$(git rev-parse --show-toplevel)"
@@ -16,10 +16,14 @@ k apps/web/dist/ws.js "for (const w of swWaiting()) L.push(" "for (const w of []
 k apps/web/dist/ws.js "NT.slot = !!here; if (typeof swWatch === 'function') swWatch();" "NT.slot = !!here;"
 # PC3 the card names the code, not the domain (red on push_card_without_domain)
 k apps/web/dist/ws.js "const swDom = (w) => String(((w || {}).what || {}).domain || (w || {}).site || '');" "const swDom = (w) => String((w || {}).site || '');"
-# PC4 every read draws the page again (red on push_poll_redraws)
+# PC4 every read draws the page again (red on push_read_redraws)
 k apps/web/dist/ws.js "if ((S.add && S.add.mine) || JSON.stringify([W.d, W.err]) !== was) render();" "render();"
-# PC5 reading stops while the dialog is closed (red on push_poll_stops)
-k apps/web/dist/ws.js "if ((S.add && S.add.mine && swHas('list')) || swOn()) { await swLoad();" "if (S.add && S.add.mine && swHas('list')) { await swLoad();"
+# PC5 the change aibd tells is not heard (red on push_change_not_heard)
+k apps/web/dist/ws.js "blk.includes('\"site_window.changed\"')" "blk.includes('\"site_window.none\"')"
+# PC15 a change during a read is lost (red on push_change_during_a_read_lost)
+k apps/web/dist/ws.js "if (W && W.busy) { W.again = true; return; } swLoad();" "if (W && W.busy) return; swLoad();"
+# PC16 the card has no "no" (red on push_card_without_a_no)
+k apps/web/dist/ws.js "const no = swHas('deny') ?" "const no = false ?"
 # PC6 an older partner fails without a word (red on push_old_seat_silent)
 k apps/web/dist/ws.js "S.sw.d.reopen.includes(S.mode) ?" "false ?"
 # PC7 the result of the press is only in the closed dialog (red on push_answer_unseen)
@@ -36,6 +40,18 @@ r the_page_is_told_the_older_seats crates/aibd/src/site_seat.rs "\"reopen\": reo
 r open_names_every_site crates/aibd/src/owner_ok.rs "可以把程式推到網站 {domain}、" "可以把程式推到網站 {domain:.0}、"
 # PC13 the AI stops listening after 40 s, before the person has pressed (red on push_given_up_early)
 b() { python3 -I scripts/knife.py "$2" "$3" "$4" --expect-fail "$1" -- cargo test -p aibd --locked --bin aibd "$1"; }
-b a_push_is_listened_to_until_it_ends crates/aibd/src/ctl.rs "aibd::site_seat::PUSH | aibd::site_seat::PUSH_UNDO => 660," "aibd::site_seat::PUSH | aibd::site_seat::PUSH_UNDO => 40,"
+b a_push_is_listened_to_until_it_ends crates/aibd/src/ctl.rs "            aibd::site_seat::PUSH_ANSWER_SECS + 20" "            40"
 # PC14 the wait given is not the one kept (red on wait_not_kept)
 b a_push_is_listened_to_until_it_ends crates/aibd/src/ctl.rs "        let deadline = Instant::now() + wait;" "        let deadline = Instant::now() + wait.max(ANSWER_WAIT);"
+# PC17 a yes after the wait's time (red on late_yes)
+r a_card_is_worth_nothing_once_its_wait_ended crates/aibd/src/site_seat.rs "&& self.at + OWNER_WAIT_SECS > now" "&& self.at > 0 * now"
+# PC18 a yes after a no (red on yes_after_no)
+r a_card_is_worth_nothing_once_its_wait_ended crates/aibd/src/site_seat.rs "                card.no = true;" "                card.no = card.id.is_empty();"
+# PC19 a yes to an AI that has hung up (red on yes_to_nobody)
+r a_card_is_worth_nothing_once_its_wait_ended crates/aibd/src/site_seat.rs "!self.no && !self.gone.load(Ordering::SeqCst)" "!self.no"
+# PC20 the AI waits on after the no (red on waits_on_after_the_end)
+r a_no_or_a_hang_up_ends_the_wait crates/aibd/src/site_seat.rs "Some(card) if card.no => break Err(SAID_NO)," "Some(card) if card.no && card.id.is_empty() => break Err(SAID_NO),"
+# PC21 aibd waits on for an AI that has hung up (red on waits_on_after_the_end)
+r a_no_or_a_hang_up_ends_the_wait crates/aibd/src/site_seat.rs "            break Err(CALLER_GONE);" "            std::thread::yield_now();"
+# PC22 the page is not told that the card went (red on no_not_told)
+r a_no_or_a_hang_up_ends_the_wait crates/aibd/src/site_seat.rs "    (by.tell)(); // the card went" ""

@@ -495,8 +495,8 @@ pub static SITE_SEAT_WAIT: Timer = Timer::operation(
 pub static SITE_SEAT_OWNER: Timer = Timer::operation(
     "site_seat.owner",
     ms(500),
-    secs(120),
-    "only while a site push / undo waits for the owner's push window: re-check aibd's window list until one is open for that seat and site, or 120 s (DESIGN-jn-siteseat r2)",
+    secs(300),
+    "only while a site push / undo waits for the owner's push window: re-check aibd's window list until one is open for that seat and site, the owner said no, the AI hung up, or 300 s",
 );
 
 /// 乙 (IFACE-site-push-host-aibd-001c4-1208): a stage push's gate calls (put, plan, apply, then

@@ -138,6 +138,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::site_seat::PAGE_LOGS,
     crate::site_seat::PAGE_OPEN,
     crate::site_seat::PAGE_END,
+    crate::site_seat::PAGE_DENY,
     crate::ssh_key_page::LIST,
     crate::ssh_key_page::CHECK,
     crate::ssh_key_page::REQUEST,
@@ -1445,6 +1446,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             k @ (crate::site_seat::PAGE_LIST
             | crate::site_seat::PAGE_LOGS
             | crate::site_seat::PAGE_OPEN
+            | crate::site_seat::PAGE_DENY
             | crate::site_seat::PAGE_END),
         ) => {
             if held_as_user_page(&page).await || page.carried {
@@ -1455,7 +1457,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::site_seat::PAGE_LIST => crate::site_seat::list_act(&st).await,
                 crate::site_seat::PAGE_LOGS => crate::site_seat::logs_act(&st, body).await,
                 crate::site_seat::PAGE_OPEN => crate::site_seat::open_act(body, by).await,
-                _ => crate::site_seat::end_act(body).await,
+                crate::site_seat::PAGE_DENY => crate::site_seat::deny_act(body).await,
+                _ => crate::site_seat::end_act(&st, body).await,
             };
         }
         // customer SSH keys on the site card (P4 API r2): the built-in page in this pairing only;

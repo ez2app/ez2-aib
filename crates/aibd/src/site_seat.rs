@@ -11,6 +11,8 @@
 //! the push package ([`pack`]: one plain ustar, regular files and folders only, our modes).
 use serde_json::{json, Map, Value};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 /// The seat mode.
 pub const MODE: &str = "site";
@@ -669,6 +671,22 @@ pub const OP_WINDOW: &str = "site.push_window";
 pub const PAGE_LIST: &str = "site_window_list";
 pub const PAGE_OPEN: &str = "site_window_open";
 pub const PAGE_END: &str = "site_window_end";
+/// The owner says no to one waiting card (no fingerprint: it only takes away).
+pub const PAGE_DENY: &str = "site_window_deny";
+/// How long a push or an undo waits for the owner; its card is worth nothing after that.
+pub const OWNER_WAIT_SECS: u64 = 300;
+/// The longest a push may take to answer: the backup line, the owner, the steps
+/// ([`crate::timers::SITE_PUSH_STEP`], begun after the owner), a package sent at their end and
+/// the calls after it (40 s each).
+pub const PUSH_ANSWER_SECS: u64 = BACKUP_SECS + OWNER_WAIT_SECS + 300 + PUSH_SECS + 4 * 40;
+/// The owner did not open a window in time.
+pub const NEEDED: &str = "owner_window_needed";
+/// The owner pressed no.
+pub const SAID_NO: &str = "owner_said_no";
+/// The AI that asked stopped listening: nothing is sent for it.
+pub const CALLER_GONE: &str = "caller_gone";
+/// What the page reads its list again on.
+pub const EVENT: &str = "site_window.changed";
 /// The owner's operation: open a 管理網站 seat on these sites (reads, cache flush, PHP reload;
 /// pushes still need a window).
 pub const OP_OPEN: &str = "seat.open_site";
@@ -968,13 +986,40 @@ pub fn now() -> u64 {
 
 /// A push or an undo the AI asked for while its seat had no window on that site: the page shows
 /// it as a card with the three lengths (DESIGN r2).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Waiting {
     pub id: String,
     pub seat: String,
     pub site: String,
     pub what: Value,
     pub at: u64,
+    /// The owner said no.
+    pub no: bool,
+    /// The AI's call ended ([`Caller`]).
+    pub gone: Arc<AtomicBool>,
+}
+
+impl Waiting {
+    /// Whether a yes to this card still means anything: somebody waits for it.
+    pub fn live(&self, now: u64) -> bool {
+        !self.no && !self.gone.load(Ordering::SeqCst) && self.at + OWNER_WAIT_SECS > now
+    }
+}
+
+/// The AI's call, seen from the thread that works on it: whether it still listens, and how the
+/// page is told that its list changed.
+pub struct Caller {
+    pub gone: Arc<AtomicBool>,
+    pub tell: Box<dyn Fn() + Send>,
+}
+
+/// Held by the request: dropped with it, also when the AI hangs up.
+struct Listening(Arc<AtomicBool>);
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 /// What a push or an undo did inside a window: the page shows it (DESIGN r2: a notice every time).
@@ -1013,6 +1058,23 @@ impl Windows {
         self.open.push((seat.into(), site.into(), until));
         self.waiting.retain(|w| !(w.seat == seat && w.site == site));
         until
+    }
+    /// The owner's yes to the card `id`: its window opens only while the card is live, looked at
+    /// and opened in one go.
+    pub fn allow(&mut self, id: &str, until: u64, now: u64) -> Option<u64> {
+        let card = self.waiting.iter().find(|x| x.id == id && x.live(now))?;
+        let (seat, site) = (card.seat.clone(), card.site.clone());
+        Some(self.open_for(&seat, &site, until, now))
+    }
+    /// The owner's no to the card `id`.
+    pub fn deny(&mut self, id: &str, now: u64) -> bool {
+        match self.waiting.iter_mut().find(|x| x.id == id && x.live(now)) {
+            Some(card) => {
+                card.no = true;
+                true
+            }
+            None => false,
+        }
     }
     pub fn end(&mut self, seat: &str, site: &str) -> bool {
         let n = self.open.len();
@@ -1065,8 +1127,9 @@ pub fn what(ask: &Ask, pkg: Option<(&Package, &str)>) -> Option<Value> {
     })
 }
 
-/// Waits (at most 120 s) until the seat has a window on the site; the page shows the card.
-fn wait_window(seat: &str, site: &str, what: Value) -> Result<(), &'static str> {
+/// Waits (at most [`OWNER_WAIT_SECS`]) until the seat has a window on the site; the page shows the
+/// card. The card ends with the wait: the owner's no, the AI gone, another card in its place.
+fn wait_window(seat: &str, site: &str, what: Value, by: &Caller) -> Result<(), &'static str> {
     let t0 = now();
     if windows().until(seat, site, t0).is_some() {
         return Ok(());
@@ -1083,19 +1146,35 @@ fn wait_window(seat: &str, site: &str, what: Value) -> Result<(), &'static str> 
             site: site.into(),
             what,
             at: t0,
+            no: false,
+            gone: by.gone.clone(),
         });
     }
-    let limit = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    (by.tell)();
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(OWNER_WAIT_SECS);
     let t = crate::timers::SITE_SEAT_OWNER.begin(Some(limit));
-    loop {
-        if windows().until(seat, site, now()).is_some() {
-            return Ok(());
+    let got = loop {
+        if by.gone.load(Ordering::SeqCst) {
+            break Err(CALLER_GONE);
+        }
+        {
+            let w = windows();
+            if w.until(seat, site, now()).is_some() {
+                break Ok(());
+            }
+            match w.waiting.iter().find(|x| x.id == id) {
+                Some(card) if card.no => break Err(SAID_NO),
+                Some(_) => {}
+                None => break Err(NEEDED),
+            }
         }
         if !t.tick() {
-            windows().waiting.retain(|x| x.id != id);
-            return Err("owner_window_needed");
+            break Err(NEEDED);
         }
-    }
+    };
+    windows().waiting.retain(|x| x.id != id);
+    (by.tell)(); // the card went
+    got
 }
 
 /// The real path of `dir` when it is inside the seat's own folder `root` (links resolved first).
@@ -1118,6 +1197,7 @@ pub fn call(
     seat: &str,
     root: Option<&Path>,
     ask: &Ask,
+    by: &Caller,
 ) -> Result<Value, &'static str> {
     let held = seat_held(data, seat)?;
     if ask.site().is_some_and(|s| s != held.site) {
@@ -1134,7 +1214,7 @@ pub fn call(
         ask,
         Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. }
     ) {
-        return push_call(data, seat, &held, root, ask, &endpoint);
+        return push_call(data, seat, &held, root, ask, &endpoint, by);
     }
     let hide = [endpoint.addr.to_string()];
     let hide: Vec<&str> = hide.iter().map(String::as_str).collect();
@@ -1307,15 +1387,16 @@ fn push_call(
     root: Option<&Path>,
     ask: &Ask,
     endpoint: &crate::ez2_host::Endpoint,
+    by: &Caller,
 ) -> Result<Value, &'static str> {
     use crate::site_push as sp;
     let site = ask.site().ok_or("site")?;
     // §15.2: only the owner pushes to a stage site unsigned: the seat's own customer's card
     let row = crate::ez2_host::card_of(data, &held.customer, now())?;
-    let op = crate::timers::SITE_PUSH_STEP.begin(None);
     let hide = [endpoint.addr.to_string()];
     let hide: Vec<&str> = hide.iter().map(String::as_str).collect();
     if let Ask::PushList { .. } = ask {
+        let op = crate::timers::SITE_PUSH_STEP.begin(None);
         let lines = push_gate(
             data,
             &row,
@@ -1352,14 +1433,19 @@ fn push_call(
     if windows().until(seat, site, now()).is_none() {
         card["site_backup"] = backup_of(entry_backup(data, endpoint, site).as_ref());
     }
-    wait_window(seat, site, card)?;
-    // the wait is up to two minutes: what the seat holds and the customer's card are read again
+    wait_window(seat, site, card, by)?;
+    if by.gone.load(Ordering::SeqCst) {
+        return Err(CALLER_GONE);
+    }
+    // the wait is up to five minutes: what the seat holds and the customer's card are read again
     // before anything is sent; from here to the last status it is this one card
     holds(data, seat, held)?;
     let row = crate::ez2_host::card_of(data, &held.customer, now())?;
     if !windows().take_turn(site, now()) {
         return Err("busy");
     }
+    // the host's time begins here: the owner's is not taken from it
+    let op = crate::timers::SITE_PUSH_STEP.begin(None);
     let plan = match (ask, &pkg) {
         (Ask::Push { kind, slug, .. }, Some((p, sha))) => {
             let size = p.tar.len() as u64;
@@ -1459,6 +1545,7 @@ fn push_call(
         },
         at: now(),
     });
+    (by.tell)();
     Ok(out)
 }
 
@@ -1519,11 +1606,23 @@ pub async fn seat_act(
     let data = crate::registry::data_of(&st);
     let root = Some(std::path::PathBuf::from(&meta.cwd)).filter(|p| !p.as_os_str().is_empty());
     let sid = seat_id.to_owned();
-    let done = tokio::task::spawn_blocking(move || call(&data, &sid, root.as_deref(), &ask)).await;
+    let gone = Arc::new(AtomicBool::new(false));
+    let _listening = Listening(gone.clone());
+    let rt = tokio::runtime::Handle::current();
+    let by = Caller {
+        gone,
+        tell: Box::new(move || {
+            let st = st.clone();
+            rt.spawn(async move { changed(&st).await });
+        }),
+    };
+    let done =
+        tokio::task::spawn_blocking(move || call(&data, &sid, root.as_deref(), &ask, &by)).await;
     match done {
         Ok(Ok(v)) => axum::Json(v).into_response(),
         Ok(Err(c @ "site_unknown")) => refuse(StatusCode::NOT_FOUND, c),
-        Ok(Err(c @ ("busy" | "owner_window_needed"))) => refuse(StatusCode::TOO_MANY_REQUESTS, c),
+        Ok(Err(c @ ("busy" | NEEDED))) => refuse(StatusCode::TOO_MANY_REQUESTS, c),
+        Ok(Err(c @ SAID_NO)) => refuse(StatusCode::FORBIDDEN, c),
         Ok(Err(c)) => refuse(StatusCode::BAD_REQUEST, c),
         Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
     }
@@ -1589,7 +1688,7 @@ pub fn page_list(data: &Path) -> Value {
     json!({
         "done": true,
         "reopen": reopen,
-        "waiting": w.waiting.iter().filter(|x| x.at + 120 > now)
+        "waiting": w.waiting.iter().filter(|x| x.live(now))
             .map(|x| json!({"id": x.id, "seat": x.seat, "site": x.site, "what": x.what, "at": x.at}))
             .collect::<Vec<_>>(),
         "open": w.open.iter().filter(|x| x.2 > now)
@@ -1638,7 +1737,7 @@ pub fn page_body(body: &Value, open: bool) -> Result<(String, String, u64), &'st
     let card = w
         .waiting
         .iter()
-        .find(|x| x.id == id)
+        .find(|x| x.id == id && x.live(now))
         .ok_or("window_card_gone")?;
     Ok((card.seat.clone(), card.site.clone(), until))
 }
@@ -1699,16 +1798,41 @@ pub async fn open_act(body: Value, by: String) -> axum::response::Response {
     if !crate::owner_ok::approved_for(ticket, &ask) {
         return crate::repos::not_approved();
     }
-    let until = windows().open_for(&seat, &site, until, now());
+    // looked at again: the card may have ended while the owner's window was up
+    let Some(until) = windows().allow(id, until, now()) else {
+        return refuse(StatusCode::BAD_REQUEST, "window_card_gone");
+    };
     axum::Json(json!({"done": true, "seat": seat, "site": site, "until": until})).into_response()
 }
 
+/// Tells every open page that the cards, the windows or the notices changed (ADR 0005: the page
+/// reads on this, never on a clock).
+async fn changed(st: &crate::api::AppState) {
+    crate::seats::side_event(st, "site_window", EVENT, json!({})).await;
+}
+
+/// `site_window_deny {id}` (page): the owner's no; the AI is told at once. No fingerprint.
+pub async fn deny_act(body: Value) -> axum::response::Response {
+    use axum::http::StatusCode;
+    let id = body.as_object().and_then(|o| {
+        o.keys()
+            .all(|k| k == "type" || k == "id")
+            .then(|| o.get("id").and_then(Value::as_str))?
+    });
+    match id {
+        None => refuse(StatusCode::BAD_REQUEST, "id"),
+        Some(id) if windows().deny(id, now()) => axum::Json(json!({"done": true})).into_response(),
+        Some(_) => refuse(StatusCode::BAD_REQUEST, "window_card_gone"),
+    }
+}
+
 /// `site_window_end` (page): ends a window early; no fingerprint (it only takes away).
-pub async fn end_act(body: Value) -> axum::response::Response {
+pub async fn end_act(st: &crate::api::AppState, body: Value) -> axum::response::Response {
     use axum::http::StatusCode;
     match page_body(&body, false) {
         Ok((seat, site, _)) => {
             let ended = windows().end(&seat, &site);
+            changed(st).await;
             axum::Json(json!({"done": true, "ended": ended})).into_response()
         }
         Err(c) => refuse(StatusCode::BAD_REQUEST, c),
@@ -2729,7 +2853,7 @@ mod tests {
             put(old);
             for a in &asks {
                 assert_eq!(
-                    call(data, "s1", None, a),
+                    call(data, "s1", None, a, &alone()),
                     Err(REOPEN),
                     "reason: {old} {a:?}"
                 );
@@ -2739,8 +2863,14 @@ mod tests {
         set_seat_held(data, "s1", &held("t-a", "s-a1")).unwrap();
         assert_eq!(seat_held(data, "s1"), Ok(held("t-a", "s-a1")));
         let st = |site: &str| parse(&json!({"type": STATUS, "site": site})).unwrap();
-        assert_eq!(call(data, "s1", None, &st("s-a1")), Err("ez2_no_endpoint"));
-        assert_eq!(call(data, "s1", None, &st("s-b2")), Err("site_unknown"));
+        assert_eq!(
+            call(data, "s1", None, &st("s-a1"), &alone()),
+            Err("ez2_no_endpoint")
+        );
+        assert_eq!(
+            call(data, "s1", None, &st("s-b2"), &alone()),
+            Err("site_unknown")
+        );
         for bad in [
             "",
             "{}",
@@ -2752,12 +2882,15 @@ mod tests {
         ] {
             put(bad);
             assert_eq!(
-                call(data, "s1", None, &st("s-a1")),
+                call(data, "s1", None, &st("s-a1"), &alone()),
                 Err("site_unknown"),
                 "reason: file_read {bad}"
             );
         }
-        assert_eq!(call(data, "s2", None, &st("s-a1")), Err("site_unknown"));
+        assert_eq!(
+            call(data, "s2", None, &st("s-a1"), &alone()),
+            Err("site_unknown")
+        );
     }
 
     /// An undo that waits for the owner's window while what its seat holds, or the customer's card,
@@ -2782,6 +2915,7 @@ mod tests {
                         site: "s-a1".into(),
                         push_id: "20261210T000000Z-0a1b2c3d".into(),
                     },
+                    &alone(),
                 )
             });
             let limit = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -2827,13 +2961,119 @@ mod tests {
         );
     }
 
+    /// A call nobody hangs up on, and no page to tell.
+    fn alone() -> Caller {
+        Caller {
+            gone: Arc::default(),
+            tell: Box::new(|| {}),
+        }
+    }
+
+    /// A yes counts only while somebody waits for it: not after the time, the owner's no or the
+    /// AI's end, and never for another card.
+    #[test]
+    fn a_card_is_worth_nothing_once_its_wait_ended() {
+        let t0 = 1_800_000_000;
+        let card = || Waiting {
+            id: "c1".into(),
+            seat: "s1".into(),
+            site: "s-a1".into(),
+            what: json!({}),
+            at: t0,
+            no: false,
+            gone: Arc::default(),
+        };
+        let with = |c: Waiting| Windows {
+            waiting: vec![c],
+            ..Windows::default()
+        };
+        let mut w = with(card());
+        assert_eq!(w.allow("c2", t0 + 900, t0), None, "reason: other_card");
+        let last = t0 + OWNER_WAIT_SECS - 1;
+        assert_eq!(w.allow("c1", t0 + 900, last), Some(t0 + 900));
+        assert!(w.until("s1", "s-a1", last).is_some() && w.waiting.is_empty());
+        let mut w = with(card());
+        assert_eq!(w.allow("c1", t0 + 900, last + 1), None, "reason: late_yes");
+        assert!(w.open.is_empty());
+        let mut w = with(card());
+        assert!(w.deny("c1", t0) && !w.deny("c1", t0));
+        assert_eq!(w.allow("c1", t0 + 900, t0), None, "reason: yes_after_no");
+        let c = card();
+        let gone = c.gone.clone();
+        let mut w = with(c);
+        drop(Listening(gone));
+        assert_eq!(w.allow("c1", t0 + 900, t0), None, "reason: yes_to_nobody");
+        assert!(w.open.is_empty());
+    }
+
+    /// The owner's no and the AI's end both end the wait long before its time, nothing is sent,
+    /// and the page is told when the card comes and when it goes.
+    #[test]
+    fn a_no_or_a_hang_up_ends_the_wait() {
+        let run = |seat: &str, end: &dyn Fn(&str, &AtomicBool)| {
+            let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let gone: Arc<AtomicBool> = Arc::default();
+            let t = {
+                let (told, gone, seat) = (told.clone(), gone.clone(), seat.to_owned());
+                std::thread::spawn(move || {
+                    let by = Caller {
+                        gone,
+                        tell: Box::new(move || {
+                            told.fetch_add(1, Ordering::SeqCst);
+                        }),
+                    };
+                    wait_window(&seat, "s-c3", json!({}), &by)
+                })
+            };
+            let t0 = std::time::Instant::now();
+            let id = loop {
+                let w = windows();
+                if let Some(c) = w.waiting.iter().find(|c| c.seat == seat) {
+                    break c.id.clone();
+                }
+                drop(w);
+                assert!(t0.elapsed().as_secs() < 60, "reason: never_waited");
+                std::thread::yield_now();
+            };
+            end(&id, &gone);
+            while !t.is_finished() {
+                assert!(
+                    t0.elapsed().as_secs() < 60,
+                    "reason: waits_on_after_the_end"
+                );
+                std::thread::yield_now();
+            }
+            let left = windows().waiting.iter().any(|c| c.id == id);
+            (t.join().unwrap(), told.load(Ordering::SeqCst), left)
+        };
+        assert_eq!(
+            run("no1", &|id, _| assert!(windows().deny(id, now()))),
+            (Err(SAID_NO), 2, false),
+            "reason: no_not_told"
+        );
+        assert_eq!(
+            run("gone1", &|_, gone| gone.store(true, Ordering::SeqCst)),
+            (Err(CALLER_GONE), 2, false),
+            "reason: waits_for_nobody"
+        );
+        assert_eq!(
+            run("yes1", &|id, _| {
+                let n = now();
+                assert!(windows().allow(id, n + 900, n).is_some());
+            }),
+            (Ok(()), 2, false),
+            "reason: yes_not_told"
+        );
+    }
+
     /// What `site_list` gives a seat is its own site and the code its other tools take, with no
     /// host asked (there is none here).
     #[test]
     fn a_seat_lists_its_own_site_by_the_code_its_tools_take() {
         let d = tempfile::tempdir().unwrap();
         set_seat_held(d.path(), "s1", &held("t-a", "abcd2345")).unwrap();
-        let v = call(d.path(), "s1", None, &Ask::List).expect("reason: list_asks_the_host");
+        let v =
+            call(d.path(), "s1", None, &Ask::List, &alone()).expect("reason: list_asks_the_host");
         assert_eq!(
             v["sites"],
             json!([{"site": "abcd2345", "domains": ["abcd2345.example"]}]),
@@ -2842,7 +3082,7 @@ mod tests {
         let code = v["sites"][0]["site"].as_str().unwrap();
         let st = parse(&json!({"type": STATUS, "site": code})).unwrap();
         assert_eq!(
-            call(d.path(), "s1", None, &st),
+            call(d.path(), "s1", None, &st, &alone()),
             Err("ez2_no_endpoint"),
             "reason: listed_code_refused"
         );

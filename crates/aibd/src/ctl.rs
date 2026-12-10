@@ -1557,7 +1557,7 @@ fn site_tools() -> Value {
         },
         {
             "name": "site_push",
-            "description": "Copy a folder from your own working folder onto one folder of a stage (test) site (管理網站 seats only): wp-content/themes|plugins/<slug>/. Files in the package are added or replaced; files on the site that are not in the package stay (files.removed is 0). The owner opens a short push window for this seat and site on this computer (the call waits up to 120 s; without one it ends owner_window_needed); every push is shown to the owner. A live site is refused (push_live_refused); while any earlier push of the site waits for a person (needs_recovery), push and undo are refused (push_needs_recovery). The host keeps the old files and puts them back by itself if the site breaks after the push (check: restored; then read site_logs with source wp and tell the person which file, line and error, or that the log could not be read). A plugin that is not active (active false) is not run by the site, so the check says nothing about it. A push never activates one: after a new plugin's first push (active false) tell the person that it is on the site but not active yet, and to activate it once under Plugins in the site's admin. Until it is active never say it was checked. A plugin must not write files into its own folder (an undo then stops and the site takes no more pushes): files it writes go in wp-content/uploads. After a push was put back (check: restored) the good push before it cannot be undone for now: do not offer that. Refused: links, .htaccess, .user.ini, php.ini, wp-config.php, *.phar; at most 64 MB, 8000 files, 16 MB a file.",
+            "description": "Copy a folder from your own working folder onto one folder of a stage (test) site (管理網站 seats only): wp-content/themes|plugins/<slug>/. Files in the package are added or replaced; files on the site that are not in the package stay (files.removed is 0). The owner opens a short push window for this seat and site on this computer (the call waits up to 300 s; without one it ends owner_window_needed; owner_said_no: the person refused, do not push again unless they ask for it); every push is shown to the owner. A live site is refused (push_live_refused); while any earlier push of the site waits for a person (needs_recovery), push and undo are refused (push_needs_recovery). The host keeps the old files and puts them back by itself if the site breaks after the push (check: restored; then read site_logs with source wp and tell the person which file, line and error, or that the log could not be read). A plugin that is not active (active false) is not run by the site, so the check says nothing about it. A push never activates one: after a new plugin's first push (active false) tell the person that it is on the site but not active yet, and to activate it once under Plugins in the site's admin. Until it is active never say it was checked. A plugin must not write files into its own folder (an undo then stops and the site takes no more pushes): files it writes go in wp-content/uploads. After a push was put back (check: restored) the good push before it cannot be undone for now: do not offer that. Refused: links, .htaccess, .user.ini, php.ini, wp-config.php, *.phar; at most 64 MB, 8000 files, 16 MB a file.",
             "inputSchema": {"type": "object", "properties": {
                 "site": {"type": "string"},
                 "kind": {"type": "string", "enum": ["theme", "plugin"]},
@@ -1997,12 +1997,15 @@ fn host_exec(c: &Client, args: &Value) -> Result<String, String> {
     Ok(r.to_string())
 }
 
-/// How long a site tool's answer may take. A push or an undo first waits for the person (120 s), then for the host (its steps end at
-/// 300 s, a last call may take 300 s more): an AI that stopped listening at [`ANSWER_WAIT`] was
-/// told its push failed while aibd went on with it. A reading is one call of at most 40 s.
+/// How long a site tool's answer may take. A push or an undo first waits for the person, then for
+/// the host ([`aibd::site_seat::PUSH_ANSWER_SECS`]): an AI that stopped listening at
+/// [`ANSWER_WAIT`] was told its push failed while aibd went on with it. A reading is one call of
+/// at most 40 s.
 fn site_wait(tool: &str) -> Duration {
     Duration::from_secs(match tool {
-        aibd::site_seat::PUSH | aibd::site_seat::PUSH_UNDO => 660,
+        aibd::site_seat::PUSH | aibd::site_seat::PUSH_UNDO => {
+            aibd::site_seat::PUSH_ANSWER_SECS + 20
+        }
         _ => 60,
     })
 }
@@ -4301,7 +4304,7 @@ mod tests {
         use aibd::site_seat::{LOGS, PUSH, PUSH_UNDO};
         for t in [PUSH, PUSH_UNDO] {
             assert!(
-                site_wait(t) > Duration::from_secs(120 + 300),
+                site_wait(t) > Duration::from_secs(20 + 300 + 300 + 300 + 160),
                 "reason: push_given_up_early {t}"
             );
         }
