@@ -9,9 +9,11 @@
 
 #![allow(dead_code)] // the command line and the real host come in the next commits
 
+use crate::jumpfile::TakenOut;
 use crate::opstore::Held;
 use crate::sshkeyopen::{Act, AddNote, Book, Found, KeyState, Open};
 use crate::sshkeywrite::{Before, WriteBad};
+use crate::stoplist::Stopped;
 use aib_cloud::sshkeysweep::{tool_shaped_ct, tool_shaped_jump};
 
 /// What the host knows of one site for its keys (001c4's P2b-2 ask).
@@ -60,9 +62,21 @@ pub trait SshHost {
     fn jump_dropin(&self) -> Result<Option<String>, String>;
     /// The jump account's key file as it is ([`crate::sshkeywrite::read_before`]).
     fn read_jump_keys(&self, code: &str) -> Result<Before, &'static str>;
-    /// Writes the jump account's key file whole ([`crate::sshkeywrite::write_key_file`]).
+    /// What may never come in again ([`crate::stoplist`]), as it is now.
+    fn stopped(&self) -> Result<Stopped, String>;
+    /// Takes the lines of the key with this body out of the jump account's key file, whatever else
+    /// it holds ([`crate::jumpfile::take_out`]).
+    fn take_out_jump_key(
+        &mut self,
+        held: &Held,
+        code: &str,
+        base64: &str,
+    ) -> Result<TakenOut, WriteBad>;
+    /// Writes the jump account's key file whole ([`crate::jumpfile::write_whole`]): refused when a
+    /// line holds a key stopped at the site's tenant.
     fn write_jump_keys(&mut self, held: &Held, code: &str, text: &str) -> Result<Before, WriteBad>;
-    /// Puts the jump account's key file back ([`crate::sshkeywrite::put_back`]).
+    /// Puts the jump account's key file back, without a key stopped meanwhile
+    /// ([`crate::jumpfile::put_back`]).
     fn put_back_jump_keys(&mut self, held: &Held, code: &str, before: &Before) -> Result<(), ()>;
     /// The site user's key file inside the container, line by line (`pct exec`, read with a
     /// cap and an RC trailer); `Ok(None)` when the container is not running.
@@ -335,6 +349,15 @@ fn add_steps(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Adde
         Ok(_) => return Err(refused("unfinished")),
         Err(()) => return Err(CmdBad::Unread("open_records".to_owned())),
     }
+    let stopped = host
+        .stopped()
+        .map_err(|_| CmdBad::Unread("stopped_list".to_owned()))?;
+    if stopped.member(&site.tenant, ask.member) {
+        return Err(refused("member_stopped"));
+    }
+    if stopped.ssh_key(&site.tenant, ask.fingerprint) {
+        return Err(refused("key_stopped"));
+    }
     let roster = roster_of(host, &site.tenant)?;
     let (new_roster, kind, end) =
         aib_cloud::sshkeyplan::plan_add(&roster, Some(site.tenant.as_str()), args.internal, ask)
@@ -355,7 +378,9 @@ fn add_steps(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Adde
         return Err(refused("legacy_lines"));
     }
     let text = serde_json::to_string_pretty(&new_roster).map_err(|_| refused("roster_unread"))?;
-    let read = aib_cloud::roster::parse(&text, &[code]).map_err(|_| refused("roster_unread"))?;
+    let mut read =
+        aib_cloud::roster::parse(&text, &[code]).map_err(|_| refused("roster_unread"))?;
+    without_stopped(&mut read, &site.tenant, &stopped);
     let jump = aib_cloud::roster::jump_lines(&read, code, &site.ct_addr, ask.now)
         .map_err(|b| refused(b.as_str()))?;
     let ct = aib_cloud::roster::ct_lines(&read, code, ask.now).map_err(|b| refused(b.as_str()))?;
@@ -389,6 +414,21 @@ fn add_steps(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Adde
         return Err(CmdBad::Stuck(format!("{how}_record_kept")));
     }
     r.map(|()| Added { kind, end })
+}
+
+/// The ssh keys of `read` that are stopped, or whose member is, as revoked: a roster put back
+/// from before the stop has them live, and the lines made out of it would bring them in again
+/// (DESIGN-stop-computer-member r3 §6).
+fn without_stopped(read: &mut aib_cloud::roster::Roster, tenant: &str, stopped: &Stopped) {
+    for m in &mut read.members {
+        let member = stopped.member(tenant, &m.identity_id);
+        for k in &mut m.keys {
+            k.revoked |= member
+                || crate::jumpfile::fingerprints(&k.public_key)
+                    .iter()
+                    .any(|f| stopped.ssh_key(tenant, f));
+        }
+    }
 }
 
 /// Add's changes, in order; a step that fails puts back what the steps before it wrote.
@@ -731,15 +771,9 @@ fn revoke_at(
     // 2. the jump file
     let removed = host.site_removed(code);
     let mut jump_failed = false;
-    match host.read_jump_keys(code) {
-        Ok(b) if removed && with_key(&lines_of(&b), base64).is_empty() => {}
-        Ok(b) => {
-            let kept = without_key(&lines_of(&b), base64);
-            done.legacy_lines += kept.iter().filter(|l| !tool_shaped_jump(l)).count();
-            if host.write_jump_keys(held, code, &text_of(&kept)).is_err() {
-                jump_failed = true;
-            }
-        }
+    match host.take_out_jump_key(held, code, base64) {
+        Ok(t) if removed && t.lines == 0 => {}
+        Ok(t) => done.legacy_lines += t.left.iter().filter(|l| !tool_shaped_jump(l)).count(),
         Err(_) => jump_failed = true,
     }
     if jump_failed {
@@ -1893,6 +1927,8 @@ mod tests {
         removed: Vec<&'static str>,
         /// Changes made while TERM, HUP or INT could still end the program.
         unheld: Vec<String>,
+        /// The stopped list's lines; `None`: it cannot be read.
+        stopped: Option<String>,
     }
 
     /// How many of TERM, HUP and INT this thread holds back.
@@ -1951,6 +1987,7 @@ mod tests {
                 cleared: Vec::new(),
                 unheld: Vec::new(),
                 removed: Vec::new(),
+                stopped: Some(String::new()),
             }
         }
 
@@ -2007,6 +2044,12 @@ mod tests {
                 Before::Was(b) => String::from_utf8(b.clone()).unwrap(),
             }
         }
+    }
+
+    /// The stopped list's line for this key's body, or for a member.
+    fn stopped_key(tenant: &str, body: &str) -> String {
+        let fp = &crate::jumpfile::fingerprints(body)[0];
+        format!("7 sshkey {tenant}/{fp} test\n")
     }
 
     impl SshHost for Fake {
@@ -2088,6 +2131,23 @@ mod tests {
                 Some(o) => Ok(o.jump.clone()),
                 None => Ok(self.jump.clone()),
             }
+        }
+        fn stopped(&self) -> Result<Stopped, String> {
+            let rows = self.stopped.as_ref().ok_or("stopped_list_unread")?;
+            Stopped::parse(format!("ez2-stopped-v1\n{rows}")).ok_or("bad test list".into())
+        }
+        fn take_out_jump_key(&mut self, h: &Held, c: &str, b: &str) -> Result<TakenOut, WriteBad> {
+            let was = lines_of(&self.read_jump_keys(c).unwrap());
+            let left = without_key(&was, b);
+            let lines = was.len() - left.len();
+            if lines > 0 || !self.removed.contains(&c) {
+                self.write_jump_keys(h, c, &text_of(&left))?;
+            }
+            Ok(TakenOut {
+                lines,
+                keys: crate::jumpfile::fingerprints(b),
+                left,
+            })
         }
         fn write_jump_keys(&mut self, h: &Held, c: &str, text: &str) -> Result<Before, WriteBad> {
             self.change(h, "write_jump");
@@ -2348,6 +2408,69 @@ mod tests {
                 )]
             );
         }
+    }
+
+    /// What is stopped is not added again: the key or its member, at this tenant only. A list
+    /// that cannot be read adds nothing. Nothing is written, not even the jump account.
+    #[test]
+    fn an_add_of_what_is_stopped_is_refused_before_anything_is_written() {
+        let key = format!("7 sshkey t1/{FP_D} test\n");
+        let member = "7 member t1/o1 test\n".to_owned();
+        for (i, (rows, want)) in [
+            (Some(key.clone()), CmdBad::Refused("key_stopped".into())),
+            (
+                Some(member.clone()),
+                CmdBad::Refused("member_stopped".into()),
+            ),
+            (None, CmdBad::Unread("stopped_list".into())),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut f = Fake::new(&roster(false), &[], &[], false);
+            f.stopped = rows;
+            let got = run_add(&mut f, &format!("add-stopped-{i}"));
+            assert_eq!(got, Err(want), "reason: stopped_added {i}");
+            assert!(f.wrote().is_empty(), "reason: written {:?}", f.calls);
+        }
+        let mut f = Fake::new(&roster(false), &[], &[], false);
+        f.stopped = Some(format!("{key}{member}").replace("t1/", "t2/"));
+        let got = run_add(&mut f, "add-stopped-other");
+        assert!(got.is_ok(), "reason: other_tenant_shut_out {got:?}");
+    }
+
+    /// A roster put back from before the stop has the key live again: adding another key to the
+    /// site writes it into neither file. Its member stopped: the same.
+    #[test]
+    fn an_add_does_not_bring_a_stopped_key_of_an_old_roster_back() {
+        for (i, rows) in [stopped_key("t1", KEY_A), "7 member t1/o1 test\n".to_owned()]
+            .into_iter()
+            .enumerate()
+        {
+            let stopped = Stopped::parse(format!("ez2-stopped-v1\n{rows}")).unwrap();
+            let text = roster(false).to_string();
+            let mut read = aib_cloud::roster::parse(&text, &["site1"]).unwrap();
+            let lines = |r: &aib_cloud::roster::Roster| {
+                let mut l = aib_cloud::roster::jump_lines(r, "site1", CT, NOW).unwrap();
+                l.extend(aib_cloud::roster::ct_lines(r, "site1", NOW).unwrap());
+                l.iter().filter(|l| l.contains(KEY_A)).count()
+            };
+            assert_eq!(lines(&read), 2, "the old roster lets it in");
+            without_stopped(&mut read, "t2", &stopped);
+            assert_eq!(lines(&read), 2, "reason: other_tenant_shut_out {i}");
+            without_stopped(&mut read, "t1", &stopped);
+            assert_eq!(lines(&read), 0, "reason: stopped_line_made {i}");
+        }
+        let mut f = Fake::new(&roster(false), &[], &[], false);
+        f.stopped = Some(stopped_key("t1", KEY_A));
+        run_add(&mut f, "add-old-roster").unwrap();
+        assert!(f.jump_text().contains(KEY_D));
+        assert!(
+            !f.jump_text().contains(KEY_A),
+            "reason: stopped_key_in_jump"
+        );
+        let ct = f.ct.clone().unwrap().concat();
+        assert!(ct.contains(KEY_D) && !ct.contains(KEY_A), "reason: in_ct");
     }
 
     /// A step that fails puts back what the steps before it wrote, last first: rolled back (4)

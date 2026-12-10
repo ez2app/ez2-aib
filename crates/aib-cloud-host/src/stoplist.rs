@@ -180,7 +180,7 @@ pub struct Stopped {
 }
 
 impl Stopped {
-    fn parse(text: String) -> Option<Stopped> {
+    pub(crate) fn parse(text: String) -> Option<Stopped> {
         let body = text.strip_prefix(HEAD)?;
         let rows = if body.is_empty() {
             Vec::new()
