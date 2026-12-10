@@ -2950,6 +2950,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(A.chat.length === 3 && A.chat[1].t === '幫家具店寫 SEO 文章' && A.props.length === 1 && h.includes('data-chdo="0|go"') && h.includes('data-chdo="0|edit"') && h.includes('不是 AI 回的') && h.includes('data-apsub="custom:0"'), 'reason: s1b_chat_send');
     cm.F.chDo(A, 0, 'go'); ok(A.chat[A.chat.length - 1].t === cm.F.CH_GO_NO && !picked.length && !A.persona, 'reason: s1b_chat_go_not_faked');
     cm.F.chDo(A, 0, 'edit'); ok(picked[0] === 'custom:0' && A.persona === 'p1' && A.brain === 'b1' && A.mode === 'safe' && A.role === 'author' && A.chReveal, 'reason: s1b_chat_edit_fills');
+    for (const t of ['修這個站的選單', '把改好的推送上去', '幫這個站寫一篇文章']) { const B = { mode: 'site', sites: ['abcd2345'] }; cm.F.chSend(B, t); ok(cm.F.chProp(B.props[0], 0).includes('管理網站'), 'reason: site_ai_proposal_other_mode ' + t); cm.F.chDo(B, 0, 'edit'); ok(B.mode === 'site', 'reason: site_ai_mode_lost_to_proposal ' + t + ' ' + B.mode); } // 從網站列進來:說什麼都不換成別的模式(「推送」原本會變完全權限)
+    { const B = { mode: 'safe' }; cm.F.chSend(B, '把改好的推送上去'); cm.F.chDo(B, 0, 'edit'); ok(B.mode === 'dgrs', 'reason: site_ai_changes_normal_proposal ' + B.mode); }
     const X = {}; cm.F.chSend(X, '<b>x</b>'); ok(cm.F.chBox(X).includes('&lt;b&gt;x&lt;/b&gt;') && !cm.F.chBox(X).includes('<b>x</b>'), 'reason: s1b_chat_escape'); }
   ok(ws.includes("const subs = C && C.id === 'custom' ? chBox(A) : C ?") && ws.includes("if (e.target.dataset && e.target.dataset.chin && S.add && e.key === 'Enter' && !e.shiftKey && !imeBusy(e))"), 'reason: s1b_chat_wired');
   // 等你驗證卡照示意 verify-card:欄名是灰字、不吃全域 .k 的按鈕框

@@ -10981,7 +10981,7 @@
   const chEnd = () => { const l = document.getElementById('chlog'); if (l) l.scrollTop = l.scrollHeight; }; // 送出後看到最新那則
   function chSend(A, text) {
     text = String(text || '').trim().slice(0, 400); if (!text) return;
-    A.chat = (A.chat || [{ who: 'ai', t: CH_HELLO }]).concat({ who: 'me', t: text }); A.props = A.props || []; A.props.push(chPropose(text));
+    A.chat = (A.chat || [{ who: 'ai', t: CH_HELLO }]).concat({ who: 'me', t: text }); A.props = A.props || []; const pr = chPropose(text); if (A.sites && A.sites.length) Object.assign(pr, { mode: 'site', host: false }); A.props.push(pr); // 從網站列進來的:不換模式
     A.chat.push({ who: 'ai', p: A.props.length - 1 }); A.chDraft = '';
   }
   function chDo(A, i, how) {

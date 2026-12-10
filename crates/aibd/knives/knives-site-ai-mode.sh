@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SM1–SM7: "edit this site with AI" opened the partner dialog in site mode, and the dialog's own defaults then changed the mode,
+# SM1–SM8: "edit this site with AI" opened the partner dialog in site mode, and the dialog's own defaults then changed the mode,
 # so the AI that opened could not push to the site.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
 set -eu
@@ -23,3 +23,5 @@ k apps/web/dist/ws.js "body.sites = ss; body.site_card = A.siteCard || ''; }" "b
 k apps/web/dist/ws.js ": typeof ssWin === 'function' && ssWin() ?" ": false ?"
 # SM7 a refusal is shown as a code (red on site_ai_refusal_not_shown)
 k apps/web/dist/ws.js "else if (body0 && body0.mode === 'site' && ssErr(rgCode(e)))" "else if (false)"
+# SM8 what the person types in the dialog's own chat replaces it, "push" even with full access (red on site_ai_proposal_other_mode)
+k apps/web/dist/ws.js "if (A.sites && A.sites.length) Object.assign(pr, { mode: 'site', host: false });" ""
