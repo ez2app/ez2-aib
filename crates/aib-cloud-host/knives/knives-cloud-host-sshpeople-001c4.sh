@@ -43,9 +43,7 @@ k sitehostkey.rs '            return Err("hostkey_shared");' '            let _ 
 # SP18 a record that cannot be read is another key's
 k sitehostkey.rs '        if other != code && recorded(&record(&path).ok_or(UNREAD)?) == Some(mine.as_str()) {' '        if other != code && recorded(&record(&path).unwrap_or_default()) == Some(mine.as_str()) { // knife' sitehostkey::tests::a_key_two_sites_have_is_neither_s
 # SP19 a line still in the file is said to be only a connection
-k sshpeople.rs '    Done::NeedsRecovery(if listed && out && !open.is_empty() {' '    Done::NeedsRecovery(if listed && (out || true) && !open.is_empty() { // knife' sshpeople::tests::a_stop_is_done_only_when_they_are_out_and_cut
-# SP20 not on the list, and said to be only a connection
-k sshpeople.rs '    Done::NeedsRecovery(if listed && out && !open.is_empty() {' '    Done::NeedsRecovery(if (listed || true) && out && !open.is_empty() { // knife' sshpeople::tests::a_stop_is_done_only_when_they_are_out_and_cut
+k sshpeople.rs '    Done::NeedsRecovery(if out && !open.is_empty() {' '    Done::NeedsRecovery(if (out || true) && !open.is_empty() { // knife' sshpeople::tests::a_stop_is_done_only_when_they_are_out_and_cut
 # SP21 done though the customer's log does not say so
 k sshpeople.rs '        return if logged {' '        return if logged || true { // knife' sshpeople::tests::a_stop_is_done_only_when_they_are_out_and_cut
 # SP22 any fingerprint fills the stopped list
