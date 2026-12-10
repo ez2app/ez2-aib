@@ -33,6 +33,7 @@ use std::path::Path;
 
 use aib_cloud_host::site_operation_proof as proof;
 
+use crate::cardcall::{self, Planned};
 use crate::gate::{self, TableRule};
 use crate::site_operation_dispatch as d;
 
@@ -63,6 +64,8 @@ pub struct WorkPlace<'a> {
     pub stage: &'a Path,
     /// root's host state folder (`site-pushes/<code>/` under it)
     pub state: &'a Path,
+    /// whether the card behind the plan may still do it: [`crate::cardcall::planned_here`]
+    pub card: fn(&Planned) -> Result<(), &'static str>,
 }
 
 /// How long after a plan's end its operation may still start (3e53b M1: the gate consumed it
@@ -86,6 +89,11 @@ pub enum Done {
 
 /// What carries an operation out. [`HostDoes`] on the host; tests record.
 pub trait Does {
+    /// The card behind the operation, told before it is carried out: the host asks about it
+    /// again once it holds its lock.
+    fn for_card(&mut self, card: &Planned) {
+        let _ = card;
+    }
     /// Carry a checked v2 push out ([`crate::site_push_run::push`] on the host's container).
     /// Not wired ⇒ nothing changed.
     fn push(
@@ -178,6 +186,7 @@ pub struct GoLive {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {
     pub gate_tenant: String,
+    pub serial: String,
     pub tenant: String,
     pub action: String,
     pub target: String,
@@ -394,6 +403,7 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
     }
     Ok(Job {
         gate_tenant: gate_tenant.to_owned(),
+        serial: serial.to_owned(),
         tenant,
         action: s.action,
         target: s.target,
@@ -855,7 +865,15 @@ pub fn run(at: &WorkPlace, op: &str, does: &mut dyn Does) -> Result<Done, String
             // 08de5 M2: the operation id is the gate account's to choose; root keeps its own
             // claim per plan, so one Hello carries one plan out once, under whatever id
             Ok(job) => {
-                let done = match claim_plan(at.results, &job.plan_id) {
+                let card = Planned {
+                    customer: job.gate_tenant.clone(),
+                    serial: job.serial.clone(),
+                    code: (job.action != "create").then(|| job.target.clone()),
+                    signed: true,
+                };
+                does.for_card(&card);
+                let claimed = (at.card)(&card).and_then(|()| claim_plan(at.results, &job.plan_id));
+                let done = match claimed {
                     Err(code) => Done::Failed(code),
                     Ok(()) => match job.action.as_str() {
                         "create" if job.www.is_some() => match own_dns(at, &job) {
@@ -1047,9 +1065,21 @@ pub(crate) fn take_lock(p: &Path) -> Option<std::fs::File> {
 }
 
 /// The host's way of carrying operations out.
-pub struct HostDoes;
+#[derive(Default)]
+pub struct HostDoes {
+    card: Option<Planned>,
+}
+
+/// The card again, under the lock; nobody told which card it is ⇒ refused.
+pub(crate) fn card_still(card: Option<&Planned>) -> Result<(), &'static str> {
+    card.ok_or(cardcall::CARD_STOPPED)
+        .and_then(cardcall::planned_here)
+}
 
 impl Does for HostDoes {
+    fn for_card(&mut self, card: &Planned) {
+        self.card = Some(card.clone());
+    }
     fn push(
         &mut self,
         state: &Path,
@@ -1059,7 +1089,9 @@ impl Does for HostDoes {
         now: u64,
     ) -> Done {
         crate::site_push_run::push(
-            &mut crate::site_push_host::HostPush,
+            &mut crate::site_push_host::HostPush {
+                card: self.card.clone(),
+            },
             state,
             job,
             pkg,
@@ -1068,7 +1100,10 @@ impl Does for HostDoes {
         )
     }
     fn push_undo(&mut self, state: &Path, u: &crate::site_push_run::UndoJob) -> Done {
-        crate::site_push_run::undo(&mut crate::site_push_host::HostPush, state, u)
+        let mut host = crate::site_push_host::HostPush {
+            card: self.card.clone(),
+        };
+        crate::site_push_run::undo(&mut host, state, u)
     }
 
     /// Plan A's read-back on the entry ([`crate::sitelive::shield_check`]).
@@ -1116,6 +1151,9 @@ impl Does for HostDoes {
         let op = crate::opstore::op_id(crate::probe::unix_now(), r4);
         // the whole of it, the way back too, holding the host lock (f163c M1, 3e53b L8)
         let end = crate::sitelive::golive_locked((&paths, &op, std::process::id()), || {
+            if let Err(code) = card_still(self.card.as_ref()) {
+                return GoLiveEnd::Failed(code, "the card may not any more".to_owned());
+            }
             golive_entry(
                 &mut crate::sitecreatecmd::HostRunner,
                 &mut crate::owndomain_entry::CurlHttp,
@@ -1189,9 +1227,12 @@ impl Does for HostDoes {
         let Ok(place) = crate::opstore::OpPlace::host() else {
             return Done::NeedsRecovery("unavailable");
         };
+        let card = self.card.clone();
         let mut steps = e1::HostSteps {
             place,
             paths: crate::sitecreatecmd::HostPaths::host(),
+            still: Some(Box::new(move || card_still(card.as_ref()))),
+            refused: None,
         };
         let end = e1::run(
             &places,
@@ -1202,6 +1243,10 @@ impl Does for HostDoes {
             &mut e1::pause,
             crate::probe::unix_now,
         );
+        // refused under the lock, before the clone: nothing was made
+        if let Some(code) = steps.refused {
+            return Done::Failed(code);
+        }
         match end {
             Ok("open") => {}
             // the opening record says how far it got; nothing published
@@ -1288,9 +1333,12 @@ impl Does for HostDoes {
         let Ok(place) = crate::opstore::OpPlace::host() else {
             return Done::NeedsRecovery("unavailable");
         };
+        let card = self.card.clone();
         let mut steps = e1::HostSteps {
             place,
             paths: crate::sitecreatecmd::HostPaths::host(),
+            still: Some(Box::new(move || card_still(card.as_ref()))),
+            refused: None,
         };
         let end = e1::run(
             &places,
@@ -1301,6 +1349,9 @@ impl Does for HostDoes {
             &mut e1::pause,
             crate::probe::unix_now,
         );
+        if let Some(code) = steps.refused {
+            return Done::Failed(code);
+        }
         if end != Ok("waiting_dns") {
             // the opening record says how far it got; nothing published
             return Done::NeedsRecovery("open_stopped");
@@ -1348,7 +1399,7 @@ impl Does for HostDoes {
             return Done::Failed("forbidden");
         };
         crate::site_archive::archive(
-            &mut crate::site_archive::HostArchive::default(),
+            &mut crate::site_archive::HostArchive::of(self.card.clone()),
             tenant,
             &row,
             op,
@@ -1369,7 +1420,7 @@ impl Does for HostDoes {
         };
         let at = crate::opstore::op_id(crate::probe::unix_now(), [0; 4]);
         crate::site_remove_op::remove(
-            &mut crate::site_remove_op::HostRemoveOp::default(),
+            &mut crate::site_remove_op::HostRemoveOp::of(self.card.clone()),
             gate_tenant,
             &row,
             op,
@@ -1394,6 +1445,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         now: crate::probe::unix_now,
         stage: Path::new(crate::site_push_stage::STAGE),
         state: Path::new(STATE),
+        card: cardcall::planned_here,
     };
     // the gate starts this with stderr on /dev/null: the worker's own words go to
     // results/<op>.err instead (pv15, ebab8 13:43), cut and masked at the end
@@ -1401,7 +1453,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
     if let Some(f) = &err {
         let _ = nix::unistd::dup2_stderr(f);
     }
-    let out = run(&at, op, &mut HostDoes);
+    let out = run(&at, op, &mut HostDoes::default());
     if err.is_some() {
         if let Err(e) = &out {
             eprintln!("site-op-run {op}: {e}");
@@ -1428,6 +1480,7 @@ pub fn host_own_live() -> Option<Vec<(String, String)>> {
         now: crate::probe::unix_now,
         stage: Path::new(crate::site_push_stage::STAGE),
         state: Path::new(STATE),
+        card: cardcall::planned_here,
     };
     own_live_codes(&at)
 }
@@ -1531,6 +1584,7 @@ mod tests {
             now: || NOW + 5,
             stage: Box::leak(b.join("stage").into_boxed_path()),
             state: Box::leak(b.join("state").into_boxed_path()),
+            card: |_| Ok(()),
         }
     }
 
@@ -2121,6 +2175,53 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_card_stopped_in_the_queue_carries_nothing_out() {
+        // asked about this card, this customer and the plan's site; the owner's key too
+        fn refuse(p: &Planned, code: Option<&str>) -> Result<(), &'static str> {
+            let asked = (
+                p.customer.as_str(),
+                p.serial.as_str(),
+                p.code.as_deref(),
+                p.signed,
+            );
+            if asked == ("acmetrade", SERIAL, code, true) {
+                Err("card_stopped")
+            } else {
+                Ok(())
+            }
+        }
+        type Card = fn(&Planned) -> Result<(), &'static str>;
+        let rows: [(&str, &str, Card); 2] = [
+            ("archive", "abcdefgh", |p| refuse(p, Some("abcdefgh"))),
+            ("create", "new.example.test", |p| refuse(p, None)),
+        ];
+        for (action, target, card) in rows {
+            let dd = dirs();
+            let (op, plan_id) = applied(&dd.0, action, target);
+            let mut w = work(&dd.0);
+            w.card = card;
+            let mut r = Rec::default();
+            assert_eq!(
+                run(&w, &op, &mut r).unwrap(),
+                Done::Failed("card_stopped"),
+                "reason: {action}"
+            );
+            assert!(r.0.is_empty(), "reason: {action} {:?}", r.0);
+            assert!(!w.results.join(format!("plan-{plan_id}")).exists());
+            assert_eq!(
+                std::fs::read_to_string(w.results.join(&op)).unwrap(),
+                "failed\ncode card_stopped\n"
+            );
+        }
+    }
+
+    #[test]
+    fn a_host_not_told_the_card_refuses() {
+        assert_eq!(card_still(None), Err("card_stopped"));
+    }
+
+    /// 08de5 M2.
     #[test]
     fn a_plan_is_carried_out_once_under_any_operation_id() {
         let dd = dirs();

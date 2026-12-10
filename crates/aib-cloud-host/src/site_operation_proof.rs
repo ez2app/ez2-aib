@@ -217,6 +217,14 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
 
 /// Parse the owner file read from the authenticated tenant's root-owned directory.
 /// Reject an invalid record anywhere in it and duplicate serial codes.
+/// `sha256:<64 hex>` of the owner key a serial signs with, out of a whole and valid owner file.
+pub fn owner_hash(owner_file: &str, serial: &str) -> Option<String> {
+    owner_key(owner_file, serial).ok().map(|k| {
+        let point = k.to_encoded_point(false);
+        format!("sha256:{}", hex(&Sha256::digest(point.as_bytes())))
+    })
+}
+
 fn owner_key(owner_file: &str, serial: &str) -> Result<VerifyingKey, Refusal> {
     let mut serials = std::collections::BTreeSet::new();
     let mut found = None;

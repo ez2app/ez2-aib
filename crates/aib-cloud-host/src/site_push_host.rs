@@ -287,7 +287,11 @@ pub fn free_of(out: &str) -> Option<u64> {
 }
 
 /// The host.
-pub struct HostPush;
+#[derive(Default)]
+pub struct HostPush {
+    /// The card that asked.
+    pub card: Option<crate::cardcall::Planned>,
+}
 
 fn command(argv: &[String]) -> Command {
     let mut c = Command::new(&argv[0]);
@@ -311,6 +315,10 @@ fn all(argv: &[String], secs: u64, max: usize, input: &[u8]) -> Result<Vec<u8>, 
 }
 
 impl PushHost for HostPush {
+    fn still(&mut self) -> Result<(), &'static str> {
+        crate::site_operation_worker::card_still(self.card.as_ref())
+    }
+
     fn health(&mut self, job: &PushJob) -> Result<Health, ()> {
         // a page over PAGE_MAX is not believed: broken, not an error of the step
         Ok(
@@ -406,6 +414,7 @@ mod tests {
     fn job() -> PushJob {
         PushJob {
             gate_tenant: "acmetrade".into(),
+            serial: "0123456789abcdef".into(),
             tenant: "t-zz9zz9".into(),
             plan_id: "00".repeat(32),
             code: "abcdefgh".into(),

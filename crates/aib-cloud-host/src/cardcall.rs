@@ -306,6 +306,57 @@ pub fn look<'t>(
     Ok((who, asked.does))
 }
 
+/// The card behind a plan the worker is about to carry out: the plan names its customer, its
+/// serial and the site (`None`: a new one) and no more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Planned {
+    pub customer: String,
+    pub serial: String,
+    /// The table's public code.
+    pub code: Option<String>,
+    /// The plan carries the owner's signature (a stage push does not).
+    pub signed: bool,
+}
+
+/// The word a plan ends with when its card may not any more; why is in root's own log.
+pub const CARD_STOPPED: &str = "card_stopped";
+
+/// Whether the card behind a plan may still do it (§3.3): asked when the worker starts and again
+/// once it holds its lock, since the card may have been stopped while it waited.
+pub fn planned(at: &At, p: &Planned, now: u64) -> Result<(), &'static str> {
+    let who = cards::who_planned(&at.cards, &p.serial, &p.customer, now)?;
+    if !who.is_owner() {
+        return Err("role_forbidden");
+    }
+    // the key root checks the signature with is the one this computer was registered with
+    if p.signed {
+        let path = at.cards.etc.join("owners").join(&p.customer);
+        let key = (at.cards.read_policy)(&path, at.cards.owner_uid, 8192)
+            .and_then(|t| aib_cloud_host::site_operation_proof::owner_hash(&t, &p.serial))
+            .ok_or("owner_unread")?;
+        if key != who.computer.owner {
+            return Err("other_owner_key");
+        }
+    }
+    let of = p.code.as_deref().map_or(Of::All, Of::Code);
+    site_of(at, &who, of).map(|_| ())
+}
+
+/// [`planned`] on this host, with root's line for a refusal.
+pub fn planned_here(p: &Planned) -> Result<(), &'static str> {
+    // the caller is the worker, already root: the gate's account is not asked here
+    planned(&host(u32::MAX), p, crate::probe::unix_now()).map_err(|why| {
+        let note = Note {
+            serial: hex_code(&p.serial).then(|| p.serial.clone()),
+            customer: name_ok(&p.customer).then(|| p.customer.clone()),
+            word: Some("site-op-run"),
+            ..Note::default()
+        };
+        let _ = journal(&note.line(why));
+        CARD_STOPPED
+    })
+}
+
 /// `card`'s three lines: until when the computer comes in (the sooner of its own end and this
 /// certificate's), as what, and which computer it is.
 fn card_lines(who: &Who) -> String {
@@ -790,6 +841,63 @@ mod tests {
                 "reason: {bad:?}"
             );
         }
+    }
+
+    /// §3.3: what the worker asks with a plan in hand: every look of the gate's line but the
+    /// certificate's, and the owner's key for a signed one.
+    #[test]
+    fn a_plan_is_looked_at_as_a_line_is() {
+        use base64::Engine as _;
+        use sha2::Digest as _;
+        let h = Host::new();
+        let owner = |h: &Host, seed: u8| {
+            let k = p256::ecdsa::SigningKey::from_bytes((&[seed; 32]).into()).unwrap();
+            let p = k.verifying_key().to_encoded_point(false);
+            let hash = crate::site_operation_dispatch::hex(&sha2::Sha256::digest(p.as_bytes()));
+            let b = base64::engine::general_purpose::STANDARD.encode(p.as_bytes());
+            h.write(
+                "ez2/owners/acmetrade",
+                &format!("{SERIAL} p256 {b} sha256:{hash}\n"),
+            );
+            format!("sha256:{hash}")
+        };
+        fs::create_dir(h.0 .0.join("ez2/owners")).unwrap();
+        let ask = |h: &Host, code: Option<&str>, signed: bool| {
+            let p = Planned {
+                customer: "acmetrade".into(),
+                serial: SERIAL.into(),
+                code: code.map(str::to_owned),
+                signed,
+            };
+            h.with(|at| planned(at, &p, NOW))
+        };
+        // a stage push has no signature: the owner file is not asked for
+        assert_eq!(ask(&h, Some("abcd2345"), false), Ok(()));
+        assert_eq!(ask(&h, Some("abcd2345"), true), Err("owner_unread"));
+        let hash = owner(&h, 1);
+        assert_eq!(ask(&h, Some("abcd2345"), true), Err("other_owner_key"));
+        let name = "ez2/computers/c-00000000000000aa";
+        let text = fs::read_to_string(h.0 .0.join(name)).unwrap();
+        h.write(
+            name,
+            &text.replace(&format!("sha256:{}", "a".repeat(64)), &hash),
+        );
+        assert_eq!(ask(&h, Some("abcd2345"), true), Ok(()));
+        assert_eq!(ask(&h, None, true), Ok(()));
+        assert_eq!(ask(&h, Some("zzzz7777"), true), Err("site_not_theirs"));
+        h.member(json!(["owner"]), json!(["s-abcd23"]));
+        assert_eq!(ask(&h, Some("abcd2345"), true), Ok(()));
+        assert_eq!(ask(&h, Some("qrst6723"), true), Err("site_out_of_reach"));
+        assert_eq!(ask(&h, None, true), Err("site_out_of_reach"));
+        h.member(json!(["admin"]), json!("tenant"));
+        assert_eq!(ask(&h, Some("abcd2345"), false), Err("role_forbidden"));
+        h.member(json!(["owner"]), json!("tenant"));
+        h.with(|at| {
+            let key = [(Kind::Key, FP_A.to_owned())];
+            stoplist::add(&at.cards.stopped, NOW, &key, "ref-1")
+        })
+        .unwrap();
+        assert_eq!(ask(&h, Some("abcd2345"), false), Err("key_stopped"));
     }
 
     #[test]

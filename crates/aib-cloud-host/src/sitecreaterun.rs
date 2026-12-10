@@ -584,19 +584,33 @@ pub trait Steps {
 pub struct HostSteps {
     pub place: opstore::OpPlace,
     pub paths: HostPaths,
+    /// Asked under the host lock before the clone: whether the card that asked for the site may
+    /// still (a word when not). `None`: the opening was not asked for on a card.
+    #[allow(clippy::type_complexity)]
+    pub still: Option<Box<dyn Fn() -> Result<(), &'static str>>>,
+    /// The word [`HostSteps::still`] refused with: nothing was made.
+    pub refused: Option<&'static str>,
 }
 
 impl Steps for HostSteps {
     fn apply(&mut self, plan: &Value, domain: &str, code: &str) -> Result<(), String> {
         let records = self.paths.records.to_string_lossy().into_owned();
         let tenant = sitecreatecmd::plan_tenant(plan);
+        let (still, refused) = (&self.still, &mut self.refused);
         sitecreatecmd::apply_by(
             &self.place,
             plan,
             domain,
             &self.paths.creating,
             || sitecreatecmd::see(domain, &records, tenant),
-            sitecreatecmd::chosen(code),
+            // picked under the lock, right before the clone
+            |taken| {
+                if let Some(Err(word)) = still.as_ref().map(|s| s()) {
+                    *refused = Some(word);
+                    return Err(format!("{word}: the card may not any more"));
+                }
+                sitecreatecmd::chosen(code)(taken)
+            },
             opstore::BY_CUSTOMER_KEY,
             &mut HostRunner,
         )
@@ -836,6 +850,8 @@ pub fn run_cmd(domain: &str, code: &str) -> Result<u8, String> {
     let mut steps = HostSteps {
         place: opstore::OpPlace::host()?,
         paths: HostPaths::host(),
+        still: None,
+        refused: None,
     };
     let state = run(
         &places,
