@@ -5793,7 +5793,7 @@
     const rows = outItems(s.seat_id).concat(sharedTo(s.seat_id), saidRows(s.seat_id), actItems(s.seat_id)).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
     const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
-    return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
+    return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${typeof bndTag === 'function' ? bndTag(s) : ''}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
       ${swOldHtml()}${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
       <div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}
       ${slPopHtml()}${chatSavedHtml()}${cinbCtx(s)}${needsHtml()}${cmdFromHtml()}${chatTools(true)}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendHint('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
@@ -9297,6 +9297,7 @@
     // S2(fc7f9):加主機;開 host 席那張在 seat_open 多一行主機
     // 08de5 DESIGN-jn-siteseat r2:管理網站席的推送窗(綁這一席 + 這個站;窗字以系統窗為準)
     site_window_open: (b) => { const c = ((typeof S !== 'undefined' && S.sw && S.sw.d && S.sw.d.waiting) || []).find((x) => x && String(x.id) === String(b.id)) || {}; return ['准許 AI 推程式到網站', [['夥伴', c.seat ? fpAt(c.seat) : ''], ['網站', String((c.what && c.what.domain) || c.site || ''), true], ['到', new Date(Number(b.until) * 1000).toLocaleString(), true]]]; },
+    site_bind_renew: (b) => { const g = typeof bndAt === 'function' ? bndAt(String(b.seat || '')) : null; return ['重新確認:讓 AI 管這個網站', [['夥伴', fpAt(b.seat), true], ['網站', g ? g.domain : ''], ['內容', '以系統確認視窗為準', true]]]; },
     // 站卡撤銷 SSH 金鑰:卡上寫哪個網站、哪一把(完整指紋,跟系統視窗對),不寫內部動作名(39ac5 12-10 走查);網站寫「網域(站碼)」,客戶認得網域(5b560 12-10 ①)
     site_ssh_key_remove: (b) => { const sc = String(b.site_code || ''), K = typeof sshkS === 'function' ? sshkS(String(b.host_id || ''), sc) : null, nm = K && K.dom ? K.dom + '(' + sc + ')' : sc; return ['撤銷網站 ' + nm + ' 的一把 SSH 金鑰', [['網站', nm, true], ['鑰匙', String(b.fingerprint || ''), true], ['撤銷後', '這把馬上不能用,連著的也會斷', true]]]; },
     ez2_host_add: () => ['加入 Ez2 主機', [['內容', '以系統確認視窗為準'], ['加入後', '這台的 AIB 可以查看那台主機的狀態、網站和用量(唯讀)', true]]],
@@ -9923,7 +9924,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
   const SC_SELF = ['.tl', '.adlg', '.nnext'];
   function scKeep(root) {
@@ -10210,7 +10211,7 @@
   // aibd 發 site_window.changed(卡來了、准許、不准、失效、推完)、推送斷線又接上、分頁回到前景,各重讀一次
   const swOn = () => swHas('list') && present().some((s) => s.mode === 'site');
   const swWaiting = () => (swOn() && S.sw && S.sw.d ? S.sw.d.waiting : []);
-  function swRead() { const W = S.sw; if (!swOn() && !(S.add && S.add.mine)) return; if (W && W.busy) { W.again = true; return; } swLoad(); }
+  function swRead() { if (typeof bndLoad === 'function' && S.bnd && S.bnd.d) bndLoad(); const W = S.sw; if (!swOn() && !(S.add && S.add.mine)) return; if (W && W.busy) { W.again = true; return; } swLoad(); }
   function swWatch() { if (swOn() && !(S.sw && S.sw.at)) { (S.sw = S.sw || {}).at = 1; setTimeout(swLoad, 0); } }
   // 舊版開的夥伴不知道自己管哪個客戶的站,工具一律不動:在它的對話裡寫一句
   const swOldHtml = () => (S.sw && S.sw.d && S.sw.d.reopen.includes(S.mode) ? `<div class="needs"><div class="apn apwarn" role="status">${esc(swW('reopen'))}</div></div>` : '');
@@ -12227,6 +12228,135 @@
     document.addEventListener('change', (e) => { const t = e.target; if (t && t.matches && t.matches('[data-sskfile]')) sshkFile(t); else if (t && t.matches && t.matches('select[data-ssk="days"]')) { const K = sshkS(t.dataset.sskid, t.dataset.ssksc); K.days = Number(t.value) || 90; } }, true);
     document.addEventListener('input', (e) => { const t = e.target; if (!(t && t.matches && t.matches('[data-sskf]'))) return; e.stopPropagation(); if (sshkPriv(t.value)) return sshkRefuse(t); const b = t.closest('[data-sskid]'); if (b) { const K = sshkS(b.dataset.sskid, b.dataset.ssksc); K.draft = t.value.slice(0, SSHK_TEXT_MAX); if (K.msg && K.msg.bad) { K.msg = null; const m = b.querySelector('.trm.bad'); if (m) m.remove(); } if (K.chk) { K.chk = null; render(); } } }, true);
   }
+  // 管這個站的 AI(Andy 12-11:綁定後專門管那個站;每次開啟前檢查有沒有變更,沒有就直接開始;不綁死角色,自己建的角色一樣可以)。
+  // aibd 給清單與檢查結果;頁面不自己判斷能不能開。開啟 = seat_restart(aibd 先檢查),被擋才問哪裡變了
+  const BND_W = {
+    'zh-TW': { title: '管這個站的 AI', none: '還沒有。綁好的 AI 才能改這個站', add: '＋ 綁定 AI', run: '在跑', off: '停著', open: '開啟', chat: '看對話', more: '更多', checking: '檢查中:授權、網址、能做的事', started: '沒有變更,已開始', who: '讓誰管 {d}?', dflt: '預設角色', mine: '我建的角色', noMine: '還沒有自己建的角色', sameHere: '已經在管這個站,可以再多一位', new1: '會開一個專管這個站的新對話,其他對話不受影響。角色之後可以換。', push: '把程式推上網站,仍要你另外准許。', bind: '按指紋,綁定', cancel: '取消', bound: '綁好了,已開始', role: '換角色', end: '解除綁定', roleQ: '{n} 換成哪個角色?', roleH: '管的網站和能做的事不變,對話也留著。', roleGo: '換角色', roleOk: '換好了,下次開啟就用新角色', endQ: '{n} 不再管 {d}?', endH: '馬上停下來,等你准許的推送也會取消。對話留著;要再管,就重新綁定。', endOk: '解除了', endHalf: '已解除,不能再改這個站;但程式還沒停下來,請到對話按停止', not: '{n} 還沒開啟', was: '綁定時', now: '現在', again: '按指紋,重新確認', later: '先不要開', retry: '再檢查一次', loading: '讀取中…', wait: '請在系統視窗按指紋', tag: '管 {d}', plus: '多了', minus: '少了', other: '其他工具',
+      c: { domain: '網址不一樣了', customer: '客戶不一樣了', rights: '它能做的事不一樣了', seat: '不是綁定時的那一位', provider: 'AI 的品牌不一樣了', none: '綁定紀錄對不上,不能當成你同意過的' },
+      e: { site_not_bound: '已經解除綁定。要再管這個站,請重新綁定', site_bind_unread: '綁定紀錄讀不到。請解除後重新綁定', site_bind_changed: '跟綁定時不一樣,要重新確認', site_bind_same: '沒有變更,不用按指紋,直接按「開啟」', site_role_file: '這個角色的內容檔不對,請換一個角色', site_seat_running: '它正在跑。請先到對話按停止', persona: '找不到這個角色,請換一個', persona_archived: '這個角色已經封存,請換一個', site_card_expired: '主機授權到期了。請先加入新的授權', ez2_no_owner_card: '這台電腦沒有這個客戶的主機授權。請先加入', site_stopped: '網站停著。請先恢復網站', site_not_yours: '主機說這個客戶不能管這個站', not_registered: '主機沒有這個站的登記', site_not_on_card: '主機授權裡沒有這個站了', ez2_refused: '主機不同意。請問主機管理員', ez2_unreachable: '連不上主機,不知道有沒有變更', ez2_timeout: '主機沒有回應,不知道有沒有變更', ez2_too_fast: '問得太快,等幾秒再檢查', ez2_no_endpoint: '還沒有主機的連線資料' },
+      t: { site_status: '看網站狀態', site_logs: '看錯誤紀錄', site_push: '推程式', site_push_undo: '復原推送', site_php_reload: '重新載入 PHP', site_cache_flush: '清快取', Read: '讀檔', Edit: '改檔', Write: '寫檔' } },
+    en: { title: 'AIs managing this site', none: 'None yet. Only an AI you bind can change this site', add: '+ Bind an AI', run: 'Running', off: 'Stopped', open: 'Open', chat: 'View chat', more: 'More', checking: 'Checking access, address and what it can do', started: 'Nothing changed. Started', who: 'Who manages {d}?', dflt: 'Built-in roles', mine: 'Roles I made', noMine: 'You have not made any roles yet', sameHere: 'Already manages this site; you can add another', new1: 'Opens a new chat just for this site. Other chats stay as they are. You can change the role later.', push: 'Pushing code to the site still needs your separate OK.', bind: 'Bind with fingerprint', cancel: 'Cancel', bound: 'Bound and started', role: 'Change role', end: 'Unbind', roleQ: 'Which role for {n}?', roleH: 'The site, what it can do and the chat stay the same.', roleGo: 'Change role', roleOk: 'Changed. The new role is used the next time it opens', endQ: 'Stop {n} managing {d}?', endH: 'It stops now, and pushes waiting for your OK are cancelled. The chat stays. To use it here again, bind again.', endOk: 'Unbound', endHalf: 'Unbound: it can no longer change this site. But it has not stopped yet. Press Stop in its chat', not: '{n} was not opened', was: 'When bound', now: 'Now', again: 'Confirm with fingerprint', later: 'Not now', retry: 'Check again', loading: 'Loading…', wait: 'Use your fingerprint in the system window', tag: 'Manages {d}', plus: 'Added', minus: 'Removed', other: 'other tools',
+      c: { domain: 'The address is different', customer: 'The customer is different', rights: 'What it can do is different', seat: 'This is not the AI you bound', provider: 'The AI brand is different', none: 'The binding record does not match, so it cannot count as your OK' },
+      e: { site_not_bound: 'It was unbound. To use it for this site again, bind again', site_bind_unread: 'The binding record cannot be read. Unbind it, then bind again', site_bind_changed: 'It is not as it was when bound. Confirm again', site_bind_same: 'Nothing changed, so no fingerprint is needed. Press Open', site_role_file: 'This role’s file is not right. Choose another role', site_seat_running: 'It is running. Press Stop in its chat first', persona: 'This role was not found. Choose another', persona_archived: 'This role is archived. Choose another', site_card_expired: 'The host access has expired. Add new access first', ez2_no_owner_card: 'This computer has no host access for this customer. Add it first', site_stopped: 'The site is stopped. Bring it back first', site_not_yours: 'The host says this customer may not manage this site', not_registered: 'The host has no record of this site', site_not_on_card: 'This site is no longer in the host access', ez2_refused: 'The host said no. Ask the host administrator', ez2_unreachable: 'The host cannot be reached, so it is not known whether anything changed', ez2_timeout: 'The host did not answer, so it is not known whether anything changed', ez2_too_fast: 'Asked too quickly. Wait a few seconds and check again', ez2_no_endpoint: 'There is no connection data for the host yet' },
+      t: { site_status: 'see site status', site_logs: 'see error logs', site_push: 'push code', site_push_undo: 'undo a push', site_php_reload: 'reload PHP', site_cache_flush: 'clear cache', Read: 'read files', Edit: 'edit files', Write: 'write files' } },
+    ja: { title: 'このサイトを管理する AI', none: 'まだありません。登録した AI だけがこのサイトを変更できます', add: '＋ AI を登録', run: '実行中', off: '停止中', open: '開く', chat: '会話を見る', more: 'その他', checking: '確認中:利用権、アドレス、できること', started: '変更なし。開始しました', who: '{d} をだれに任せますか？', dflt: '標準の役割', mine: '自分で作った役割', noMine: '自分で作った役割はまだありません', sameHere: 'すでにこのサイトを管理中です。もう一人追加できます', new1: 'このサイト専用の新しい会話を開きます。ほかの会話はそのままです。役割は後で変えられます。', push: 'サイトへの反映には、別にあなたの許可が必要です。', bind: '指紋で登録', cancel: 'キャンセル', bound: '登録して開始しました', role: '役割を変える', end: '登録を解除', roleQ: '{n} をどの役割にしますか？', roleH: '管理するサイト、できること、会話は変わりません。', roleGo: '役割を変える', roleOk: '変更しました。次に開くときから新しい役割です', endQ: '{n} による {d} の管理をやめますか？', endH: 'すぐに停止し、許可待ちの反映も取り消します。会話は残ります。また任せるときは登録し直してください。', endOk: '解除しました', endHalf: '解除したので、このサイトはもう変更できません。ただしプログラムがまだ止まっていません。会話で停止を押してください', not: '{n} は開いていません', was: '登録時', now: '現在', again: '指紋で確認し直す', later: '今は開かない', retry: 'もう一度確認', loading: '読み込み中…', wait: 'システムの画面で指紋を使ってください', tag: '{d} を管理', plus: '追加', minus: '削除', other: 'その他のツール',
+      c: { domain: 'アドレスが違います', customer: 'お客様が違います', rights: 'できることが違います', seat: '登録した AI ではありません', provider: 'AI のブランドが違います', none: '登録の記録が合わないため、あなたの許可として扱えません' },
+      e: { site_not_bound: '登録は解除されています。また任せるときは登録し直してください', site_bind_unread: '登録の記録を読めません。解除してから登録し直してください', site_bind_changed: '登録時と違います。確認し直してください', site_bind_same: '変更はありません。指紋は不要です。「開く」を押してください', site_role_file: 'この役割のファイルが正しくありません。別の役割を選んでください', site_seat_running: '実行中です。先に会話で停止を押してください', persona: 'この役割が見つかりません。別の役割を選んでください', persona_archived: 'この役割はアーカイブ済みです。別の役割を選んでください', site_card_expired: 'ホストの利用権が期限切れです。先に新しい利用権を追加してください', ez2_no_owner_card: 'このパソコンにはこのお客様の利用権がありません。先に追加してください', site_stopped: 'サイトは停止中です。先に再開してください', site_not_yours: 'このお客様はこのサイトを管理できないとホストが答えました', not_registered: 'ホストにこのサイトの登録がありません', site_not_on_card: '利用権にこのサイトがもうありません', ez2_refused: 'ホストが許可しませんでした。ホスト管理者に聞いてください', ez2_unreachable: 'ホストに接続できず、変更の有無が分かりません', ez2_timeout: 'ホストから返事がなく、変更の有無が分かりません', ez2_too_fast: '確認が速すぎます。数秒待ってからもう一度', ez2_no_endpoint: 'ホストの接続情報がまだありません' },
+      t: { site_status: 'サイトの状態を見る', site_logs: 'エラー記録を見る', site_push: '反映する', site_push_undo: '反映を元に戻す', site_php_reload: 'PHP を再読み込み', site_cache_flush: 'キャッシュを消す', Read: 'ファイルを読む', Edit: 'ファイルを直す', Write: 'ファイルを書く' } },
+    ko: { title: '이 사이트를 관리하는 AI', none: '아직 없습니다. 연결한 AI만 이 사이트를 고칠 수 있습니다', add: '+ AI 연결', run: '실행 중', off: '멈춤', open: '열기', chat: '대화 보기', more: '더 보기', checking: '확인 중: 이용 권한, 주소, 할 수 있는 일', started: '바뀐 것이 없어 시작했습니다', who: '{d}을(를) 누구에게 맡길까요?', dflt: '기본 역할', mine: '내가 만든 역할', noMine: '아직 직접 만든 역할이 없습니다', sameHere: '이미 이 사이트를 관리합니다. 한 명 더 추가할 수 있습니다', new1: '이 사이트만 맡는 새 대화를 엽니다. 다른 대화는 그대로입니다. 역할은 나중에 바꿀 수 있습니다.', push: '사이트에 올리려면 따로 허락해야 합니다.', bind: '지문으로 연결', cancel: '취소', bound: '연결하고 시작했습니다', role: '역할 바꾸기', end: '연결 해제', roleQ: '{n}을(를) 어떤 역할로 바꿀까요?', roleH: '관리하는 사이트, 할 수 있는 일, 대화는 그대로입니다.', roleGo: '역할 바꾸기', roleOk: '바꿨습니다. 다음에 열 때부터 새 역할을 씁니다', endQ: '{n}이(가) {d} 관리를 그만두게 할까요?', endH: '바로 멈추고, 허락을 기다리는 올리기도 취소합니다. 대화는 남습니다. 다시 맡기려면 새로 연결하세요.', endOk: '해제했습니다', endHalf: '해제해서 이 사이트를 더는 고칠 수 없습니다. 다만 프로그램이 아직 멈추지 않았습니다. 대화에서 중지를 누르세요', not: '{n}을(를) 열지 않았습니다', was: '연결할 때', now: '지금', again: '지문으로 다시 확인', later: '지금은 열지 않기', retry: '다시 확인', loading: '읽는 중…', wait: '시스템 창에서 지문을 쓰세요', tag: '{d} 관리', plus: '추가', minus: '빠짐', other: '다른 도구',
+      c: { domain: '주소가 다릅니다', customer: '고객이 다릅니다', rights: '할 수 있는 일이 다릅니다', seat: '연결한 그 AI가 아닙니다', provider: 'AI 브랜드가 다릅니다', none: '연결 기록이 맞지 않아 허락한 것으로 볼 수 없습니다' },
+      e: { site_not_bound: '연결이 해제되었습니다. 다시 맡기려면 새로 연결하세요', site_bind_unread: '연결 기록을 읽을 수 없습니다. 해제한 뒤 다시 연결하세요', site_bind_changed: '연결할 때와 다릅니다. 다시 확인하세요', site_bind_same: '바뀐 것이 없어 지문이 필요 없습니다. 열기를 누르세요', site_role_file: '이 역할의 파일이 올바르지 않습니다. 다른 역할을 고르세요', site_seat_running: '실행 중입니다. 먼저 대화에서 중지를 누르세요', persona: '이 역할을 찾을 수 없습니다. 다른 역할을 고르세요', persona_archived: '보관된 역할입니다. 다른 역할을 고르세요', site_card_expired: '호스트 이용 권한이 끝났습니다. 먼저 새 권한을 추가하세요', ez2_no_owner_card: '이 컴퓨터에 이 고객의 호스트 권한이 없습니다. 먼저 추가하세요', site_stopped: '사이트가 멈춰 있습니다. 먼저 다시 켜세요', site_not_yours: '이 고객은 이 사이트를 관리할 수 없다고 호스트가 답했습니다', not_registered: '호스트에 이 사이트 등록이 없습니다', site_not_on_card: '호스트 권한에 이 사이트가 더는 없습니다', ez2_refused: '호스트가 허락하지 않았습니다. 호스트 관리자에게 물어보세요', ez2_unreachable: '호스트에 연결할 수 없어 바뀌었는지 알 수 없습니다', ez2_timeout: '호스트가 답하지 않아 바뀌었는지 알 수 없습니다', ez2_too_fast: '너무 빨리 물었습니다. 몇 초 뒤 다시 확인하세요', ez2_no_endpoint: '아직 호스트 연결 정보가 없습니다' },
+      t: { site_status: '사이트 상태 보기', site_logs: '오류 기록 보기', site_push: '코드 올리기', site_push_undo: '올리기 되돌리기', site_php_reload: 'PHP 다시 불러오기', site_cache_flush: '캐시 비우기', Read: '파일 읽기', Edit: '파일 고치기', Write: '파일 쓰기' } },
+  };
+  const bndOf = (k, c) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(((T) => (c === undefined ? T[k] : Object.prototype.hasOwnProperty.call(T[k], c) ? T[k][c] : ''))(BND_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || BND_W['zh-TW'])));
+  const bndW = (k, v) => bndOf(k).replace(/\{([nd])\}/g, (_, x) => String((v || {})[x] || ''));
+  const bndCan = () => ['list', 'check', 'renew', 'end', 'role'].every((k) => hasAct('site_bind_' + k) === true);
+  const bndS = () => (S.bnd = S.bnd || { d: null, go: {} });
+  const bndCode = (e) => { const c = rgCode(e); return c === 'restart_refused' ? String((e.body && e.body.message) || e.message || '').trim() : c; };
+  const bndWhy = (c, e) => bndOf('e', c) || ssErr(c) || (!e ? bndOf('e', 'ez2_refused') : rgCode(e) === 'restart_refused' ? restartWhyOf(e) : errText(e));
+  const bndName = (b) => { const s = seatById(b.seat); return s ? seatShort(s) : bndRole(b.persona) || String(b.seat).replace(/^seat_/, '').slice(0, 5); };
+  const bndRole = (u) => (personas().find(([x]) => x === u) || [])[1] || '';
+  const bndAt = (seat) => ((bndS().d || []).find((b) => b.seat === seat));
+  async function bndLoad() {
+    const B = bndS(); if (!bndCan()) return; if (B.busy) { B.again = true; return; }
+    B.busy = true; B.again = false; const was = JSON.stringify([B.d, B.err]);
+    try { const r = await act('site_bind_list', {}); B.d = (Array.isArray(r && r.binds) ? r.binds : []).filter((b) => b && typeof b.seat === 'string' && ssCode(b.site)).slice(0, 500); B.err = ''; } catch (e) { B.err = errText(e); }
+    B.busy = false; if (JSON.stringify([B.d, B.err]) !== was) render();
+    if (B.again) return bndLoad();
+  }
+  // 角色名單每次打開都重讀:剛建的角色也要選得到
+  async function bndRoles() {
+    const r = await soft(get('/api/v1/personas')).catch(() => null), L = r && (Array.isArray(r.personas) ? r.personas : Array.isArray(r) ? r : null); if (!L) return;
+    const P = L.filter((p) => p && p.uid); S.personaBuiltin = P.filter((p) => p.builtin === true).map((p) => String(p.uid));
+    S.personaList = P.map((p) => [String(p.uid), p.builtin === true ? pbW()[0] : String(p.display_name || p.name || p.uid)]); render();
+  }
+  function bndPick(F, site) {
+    const here = new Set((bndS().d || []).filter((b) => b.site === site && !b.code).map((b) => b.persona)), L = personas();
+    const one = ([u, n]) => `<button type="button" class="bndr${F.pick === u ? ' on' : ''}" role="radio" aria-checked="${F.pick === u}" data-bnd="pick" data-bndv="${esc(u)}"${F.busy ? ' disabled' : ''}><i></i><span><b>${esc(n)}</b>${!F.seat && here.has(u) ? `<small>${esc(bndW('sameHere'))}</small>` : ''}</span></button>`;
+    const part = (w, l, empty) => (l.length || empty ? `<div class="bndg">${esc(bndW(w))}</div>${l.map(one).join('') || `<div class="bndn">${esc(empty)}</div>`}` : '');
+    return `<div class="bndl" role="radiogroup" aria-label="${esc(bndW('role'))}">${part('dflt', L.filter(([u]) => personaBuiltin(u)), '')}${part('mine', L.filter(([u]) => !personaBuiltin(u)), bndW('noMine'))}</div>`;
+  }
+  const bndMsg = (m) => (m ? `<div class="trm${m.bad ? ' bad' : ''}" role="status">${esc(m.text)}</div>` : '');
+  function bndForm(F, site, head, help, goW) {
+    return `<div class="bndf"><b>${esc(head)}</b>${bndPick(F, site)}${help.map((t) => `<div class="bndn">${esc(t)}</div>`).join('')}${bndMsg(F.msg)}<div class="bndb"><button type="button" class="k bndy" data-bnd="${F.seat ? 'rolego' : 'bind'}"${F.busy || !F.pick ? ' disabled' : ''}>${esc(goW)}</button><button type="button" class="k" data-bnd="x"${F.busy ? ' disabled' : ''}>${esc(bndW('cancel'))}</button></div></div>`;
+  }
+  // 變了什麼:一項一行,原本和現在都寫。工具換成人話,認不得的寫「其他工具」
+  function bndDiff(C) {
+    const tool = (l) => [...new Set((Array.isArray(l) ? l : []).map((t) => bndOf('t', String(t).replace(/^mcp__aibd__/, '')) || bndW('other')))].join('、');
+    const rows = (Array.isArray(C.changes) ? C.changes : []).filter((c) => c && bndOf('c', c.what)), T = C.tools || {};
+    if (!rows.length) return `<div class="bndc">${esc(bndOf('c', 'none'))}</div>`;
+    return rows.map((c) => `<div class="bndc">${esc(bndOf('c', c.what))}${c.what === 'rights' ? ['plus:added', 'minus:gone'].map((k) => k.split(':')).filter(([, f]) => tool(T[f])).map(([w, f]) => `<small>${esc(bndW(w))}:${esc(tool(T[f]))}</small>`).join('') : c.what === 'seat' ? '' : `<small>${esc(bndW('was'))}:${esc(c.was)}</small><small class="bndnow">${esc(bndW('now'))}:${esc(c.now)}</small>`}</div>`).join('');
+  }
+  // 有變更 ⇒ 指紋鈕;主機說不行 ⇒ 只寫要先做什麼;沒問到 ⇒ 再檢查一次。後兩種沒有指紋鈕
+  function bndGoHtml(b, C) {
+    if (C.st === 'checking') return `<div class="bndf" role="status">${esc(bndW('checking'))}…</div>`;
+    const y = C.st === 'changed' ? ['renew', 'again'] : ['open', 'retry'];
+    return `<div class="bndf"><b>${esc(bndW('not', { n: bndName(b) }))}</b>${C.st === 'changed' ? bndDiff(C) : `<div class="bndc">${esc(C.text)}</div>`}${bndMsg(C.msg)}<div class="bndb"><button type="button" class="k${C.st === 'changed' ? ' bndy' : ''}" data-bnd="${y[0]}" data-bndv="${esc(b.seat)}"${C.busy ? ' disabled' : ''}>${esc(bndW(y[1]))}</button><button type="button" class="k" data-bnd="later" data-bndv="${esc(b.seat)}"${C.busy ? ' disabled' : ''}>${esc(bndW('later'))}</button></div></div>`;
+  }
+  function bndRow(b, stop) {
+    const B = bndS(), C = B.go[b.seat], F = B.form && B.form.seat === b.seat ? B.form : null, n = bndName(b), r = bndRole(b.persona), st = bndW(b.running ? 'run' : 'off');
+    const btn = b.running ? `<button type="button" class="k" data-go="${esc(b.seat)}">${esc(bndW('chat'))}</button>` : `<button type="button" class="k bndy" data-bnd="open" data-bndv="${esc(b.seat)}"${stop || (C && (C.st === 'checking' || C.busy)) ? ' disabled' : ''}>${esc(bndW('open'))}</button>`;
+    const menu = B.menu === b.seat ? `<div class="bndb bndm"><button type="button" class="k" data-bnd="role" data-bndv="${esc(b.seat)}">${esc(bndW('role'))}</button><button type="button" class="k danger" data-bnd="end" data-bndv="${esc(b.seat)}">${esc(bndW('end'))}</button></div>` : '';
+    const form = !F ? '' : F.end ? `<div class="bndf"><b>${esc(bndW('endQ', { n, d: b.domain }))}</b><div class="bndn">${esc(bndW('endH'))}</div>${bndMsg(F.msg)}<div class="bndb"><button type="button" class="k danger" data-bnd="endgo"${F.busy ? ' disabled' : ''}>${esc(bndW('end'))}</button><button type="button" class="k" data-bnd="x"${F.busy ? ' disabled' : ''}>${esc(bndW('cancel'))}</button></div></div>` : bndForm(F, b.site, bndW('roleQ', { n }), [bndW('roleH')], bndW('roleGo'));
+    return `<div class="bndw"><div class="bnds"><span class="ezd${b.running ? ' ok' : ''}"></span><span class="bndt"><b>${esc(n)}</b><small>${esc([r && r !== n ? r : '', st].filter(Boolean).join(' · '))}</small></span>${btn}<button type="button" class="k bndd" data-bnd="menu" data-bndv="${esc(b.seat)}" aria-expanded="${B.menu === b.seat}" aria-label="${esc(bndW('more') + ' ' + n)}" title="${esc(bndW('more'))}">⋯</button></div>${menu}${form}${C ? bndGoHtml(b, C) : ''}</div>`;
+  }
+  function bndHtml(h, s, dead) {
+    const B = bndS(), code = ezSiteCode(s); if (!B.d && !B.busy && !B.err) setTimeout(bndLoad, 0);
+    const stop = s.health === 'stopped', off = dead ? bndOf('e', 'ez2_refused') : stop ? ezW('siteAiOff') : ssWin() ? ssErr('site_seat_windows') : '';
+    const L = (B.d || []).filter((b) => b.site === code && b.code !== 'site_not_bound'), F = B.form && !B.form.seat && B.form.site === code ? B.form : null;
+    return `<div class="bnd"><div class="bndh">${esc(bndW('title'))}</div>${L.map((b) => bndRow(b, !!off)).join('') || `<div class="bndn">${esc(B.d ? bndW('none') : B.err || bndW('loading'))}</div>`}${B.msg && B.msg.site === code ? bndMsg(B.msg) : ''}${F ? bndForm(F, code, bndW('who', { d: s.domain }), [bndW('new1'), bndW('push')], bndW('bind')) : `<button type="button" class="k bnda" data-bnd="add" data-bndv="${esc(code)}" data-bndcard="${esc(h.id)}"${off || !B.d ? ' disabled' : ''}>${esc(bndW('add'))}</button>`}${off ? `<div class="bndn">${esc(off)}</div>` : ''}</div>`;
+  }
+  async function bndGo(seat) {
+    const B = bndS(), b = bndAt(seat); if (!b || (B.go[seat] && (B.go[seat].st === 'checking' || B.go[seat].busy))) return;
+    const C = (B.go[seat] = { st: 'checking' }); B.msg = null; B.menu = ''; render();
+    try { await fingerAct('seat_restart', { seat_id: seat, idem_key: idem() }); delete B.go[seat]; say('@' + bndName(b) + ' ' + bndW('started')); await bndLoad(); await tick(true); if (seatById(seat)) { S.mode = seat; S.atOpen = false; } return render(); } catch (e) {
+      const c = bndCode(e); Object.assign(C, { st: 'no', text: bndWhy(c, e) });
+      if (c === 'site_bind_changed') try { const r = await act('site_bind_check', { seat }); if (r.state === 'changed') Object.assign(C, { st: 'changed', changes: r.changes, tools: r.tools }); else if (r.state !== 'same') C.text = bndWhy(String(r.code || '')); } catch (x) { C.text = bndWhy(bndCode(x), x); }
+    }
+    render(); bndLoad();
+  }
+  async function bndRenew(seat) {
+    const C = bndS().go[seat]; if (!C || C.st !== 'changed' || C.busy) return;
+    C.busy = true; C.msg = { text: bndW('wait') }; render();
+    try { const r = await fingerAct('site_bind_renew', { seat }); if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' }); C.busy = false; return bndGo(seat); } catch (e) { C.busy = false; C.msg = { bad: true, text: bndWhy(bndCode(e), e) }; }
+    render();
+  }
+  async function bndBind() {
+    const B = bndS(), F = B.form; if (!F || F.seat || !F.pick || F.busy) return;
+    F.busy = true; F.msg = { text: bndW('wait') }; render();
+    try {
+      const r = await fingerAct('seat_open', { provider: 'claude', mode: 'site', persona_uid: F.pick, sites: [F.site], site_card: F.card, idem_key: F.key }), id = ((r && r.seat) || {}).seat_id || '', bad = r && r.session_error;
+      B.form = null; B.msg = bad ? { site: F.site, bad: true, text: bndOf('e', String(bad.code || '')) || openWhy(bad.why, bad.message) } : null; if (!bad) say(bndW('bound'));
+      await bndLoad(); await tick(true); if (!bad && id && seatById(id)) { S.mode = id; S.atOpen = false; }
+    } catch (e) { F.busy = false; F.key = idem(); F.msg = { bad: true, text: bndWhy(bndCode(e), e) }; }
+    render();
+  }
+  // 解除與換角色不用指紋:一個只拿走,一個不改能做的事
+  async function bndDo(type, more, okW) {
+    const B = bndS(), F = B.form, b = F && bndAt(F.seat); if (!b || F.busy) return;
+    F.busy = true; F.msg = null; render();
+    try { const r = await act(type, Object.assign({ seat: F.seat }, more)); if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' }); B.form = null; delete B.go[b.seat]; B.msg = r.stopped === false ? { site: b.site, bad: true, text: bndW('endHalf') } : { site: b.site, text: bndW(okW) }; await bndLoad(); await tick(true); } catch (e) { F.busy = false; F.msg = { bad: true, text: bndWhy(bndCode(e), e) }; }
+    render();
+  }
+  async function bndClick(x) {
+    const t = x.closest('[data-bnd]'), B = bndS(), k = t.dataset.bnd, v = t.dataset.bndv || ''; if (t.disabled) return;
+    if (k === 'open') return bndGo(v);
+    if (k === 'renew') return bndRenew(v);
+    if (k === 'bind') return bndBind();
+    if (k === 'rolego') return B.form && B.form.pick ? bndDo('site_bind_role', { persona: B.form.pick }, 'roleOk') : undefined;
+    if (k === 'endgo') return bndDo('site_bind_end', {}, 'endOk');
+    if (B.form && B.form.busy) return;
+    if (k === 'pick') { if (B.form) { B.form.pick = v; B.form.msg = null; } } else if (k === 'later') delete B.go[v];
+    else if (k === 'menu') B.menu = B.menu === v ? '' : v;
+    else if (k === 'x') B.form = null;
+    else { const b = bndAt(v); B.msg = null; B.menu = ''; B.form = k === 'add' ? { site: v, card: t.dataset.bndcard, pick: '', key: idem() } : { seat: v, end: k === 'end', pick: (b && b.persona) || '' }; if (k !== 'end') bndRoles(); }
+    render();
+  }
+  // 對話最上面:這一位專門管哪個站
+  function bndTag(s) {
+    if (s.mode !== 'site' || !bndCan()) return ''; const B = bndS(); if (!B.d && !B.busy && !B.err) setTimeout(bndLoad, 0);
+    const b = bndAt(s.seat_id); return b && b.code !== 'site_not_bound' ? `<em class="bndtag">${esc(bndW('tag', { d: b.domain }))}</em>` : '';
+  }
   // 一站 = 兩行(網址;三條),整列可按;top = 主網域那一列(多數量)。回 [列, 展開的面板]
   function ezSiteParts(h, R, s, dead, top) {
     const kind = s.kind || '', tag = kind && (kind !== 'sub' || s.stage === false) ? `<i class="ezkind">${esc(ezW({ main: 'kMain', sub: 'kSub', stage: 'kStage' }[kind]))}</i>` : ''; // 主站在上、其他縮排;主機沒說是不是測試站(stage 沒給)就不寫「子網站」,不猜
@@ -12238,12 +12368,13 @@
     const soon = (w) => `<button type="button" class="k ezsoon" disabled title="${esc(ezW('later'))}">${esc(ezW(w))}<small>${esc(ezW('later'))}</small></button>`;
     // 「用 AI 改這個站」:08de5 6d60ff8bdc 接 data-ssopen="<站碼>"(開「+ AI 夥伴」、claude、mode=site、帶這個站);站碼不合就照未開放畫
     // ebab8 05:36 A:已停止 / 已封存的站不能開管理網站席(aibd 也拒 site_stopped);鈕形狀位置不動、不可按,寫站已停止(沒有還原功能,不寫先還原)
-    const ai = s.health === 'stopped' ? `<button type="button" class="k ezsoon" disabled title="${esc(ezW('siteAiOff'))}">${esc(ezW('aiEdit'))}<small>${esc(ezW('siteAiOffS'))}</small></button>`
+    const bind = typeof bndCan === 'function' && bndCan() && !!ezSiteCode(s); // aibd 會綁定 ⇒ 換成「管這個站的 AI」;舊的 aibd 照舊一顆鈕
+    const ai = bind ? '' : s.health === 'stopped' ? `<button type="button" class="k ezsoon" disabled title="${esc(ezW('siteAiOff'))}">${esc(ezW('aiEdit'))}<small>${esc(ezW('siteAiOffS'))}</small></button>`
       : typeof ssWin === 'function' && ssWin() ? `<button type="button" class="k ezsoon" disabled title="${esc(ssErr('site_seat_windows'))}">${esc(ezW('aiEdit'))}<small>${esc(ssErr('site_seat_windows'))}</small></button>` // 還沒有系統沙盒;aibd 也拒
       : !dead && typeof ssCode === 'function' && ssCode(s.site_code) ? `<button type="button" class="k" data-ssopen="${esc(s.site_code)}" data-sscard="${esc(h.id)}" data-ssdom="${esc(s.domain)}">${esc(ezW('aiEdit'))}</button>` : soon('aiEdit');
     const sshkOn = !dead && sshkCan(h, s), sshkK = sshkOn ? sshkS(h.id, ezSiteCode(s)) : null;
     const acts = `<div class="ezacts">${soon('login')}${ai}${sshkOn ? `<button type="button" class="k${sshkK.open ? ' on' : ''}" data-ssk="panel" data-sskid="${esc(h.id)}" data-ssksc="${esc(ezSiteCode(s))}" aria-expanded="${!!sshkK.open}">${esc(sshkW('btn'))}</button>` : ''}${soon('cache')}${ezCanArchive(h, s) ? `<button type="button" class="k danger" data-ez="arch" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteArch'))}</button>` : ''}${s.health === 'stopped' ? (ezCanRemove(h, s) ? `<button type="button" class="k danger" data-ez="rm" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteRm'))}</button>` : soon('siteDelSoon')) : ''}</div>`; // 永久刪除(Andy 02:09 / 02:10 / 04:46):只在已停止的站列;主機給 can_remove 才可按,否則即將開放
-    return [row, `<div class="ezsp">${acts}${sshkOn && sshkK.open ? sshkHtml(h, s) : ''}<div class="ezhelp">${esc(ezW(s.health === 'stopped' ? 'siteAiOff' : 'aiEditH'))}</div></div>`];
+    return [row, `<div class="ezsp">${bind ? bndHtml(h, s, dead) : ''}${acts}${sshkOn && sshkK.open ? sshkHtml(h, s) : ''}${bind ? '' : `<div class="ezhelp">${esc(ezW(s.health === 'stopped' ? 'siteAiOff' : 'aiEditH'))}</div>`}</div>`];
   }
   function ezSiteHtml(h, R, s, dead) {
     // ebab8 12:48:主機回的這一列讀不出來(網域太長或格式不對):不展開、沒有任何按鈕,只顯示站碼與找維運一句
@@ -13839,6 +13970,7 @@
     if (x.closest('[data-soseat]') && typeof soSeatClick === 'function' && await soSeatClick(x)) return; // ebab8 22:39:已開席的帳號順序
     if (x.closest('[data-ptnew],[data-ptfine],[data-ptedit],[data-ptdel],[data-ptdelno],[data-ptdelok],[data-ptbase],[data-ptit],[data-ptno],[data-ptok],[data-ptpick],[data-ptsa],[data-ptap],[data-ptrv]') && await ptClick(x)) return; // S3 權限模板
     if (x.closest('[data-ssk]') && await sshkClick(x)) return; // 站卡 SSH 金鑰
+    if (x.closest('[data-bnd]')) return bndClick(x); // 管這個站的 AI
     if (x.closest('[data-ez]') && await ezClick(x)) return; // Ez2 主機:貼測試碼
     if (typeof updClick === 'function' && updClick(x)) return; // 新版提示 / 升級視窗
     // c44:這一輪模型沒有回應 ⇒ 把你最後一句 @ 它的話再送一次(同一串、只送它)
