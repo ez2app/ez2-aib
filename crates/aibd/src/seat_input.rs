@@ -1452,7 +1452,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return match k {
-                crate::site_seat::PAGE_LIST => crate::site_seat::list_act().await,
+                crate::site_seat::PAGE_LIST => crate::site_seat::list_act(&st).await,
                 crate::site_seat::PAGE_LOGS => crate::site_seat::logs_act(&st, body).await,
                 crate::site_seat::PAGE_OPEN => crate::site_seat::open_act(body, by).await,
                 _ => crate::site_seat::end_act(body).await,

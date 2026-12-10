@@ -619,11 +619,13 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             if left == 0 || left > crate::site_seat::WINDOW_MAX_SECS {
                 return None;
             }
+            let domain = v["domain"]
+                .as_str()
+                .filter(|d| crate::ez2_host::domain_ok(d))?;
             format!(
-                "讓管理網站席 {} 在接下來約 {} 分鐘內，可以把程式推到網站 {}、或退回推過的版本(每次推送仍會通知你，頁面可提前結束)",
+                "讓管理網站席 {} 在接下來約 {} 分鐘內，可以把程式推到網站 {domain}、或退回推過的版本(每次推送仍會通知你，頁面可提前結束)",
                 piece(&v, "seat")?,
                 left.div_ceil(60),
-                piece(&v, "site")?,
             )
         }
         crate::ssh_key_page::OP_REMOVE => {

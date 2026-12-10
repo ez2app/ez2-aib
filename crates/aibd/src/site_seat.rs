@@ -1123,6 +1123,12 @@ pub fn call(
     if ask.site().is_some_and(|s| s != held.site) {
         return Err("site_unknown");
     }
+    // the site this seat holds, by the code its other tools take: the customer entry has its own
+    // codes and lists every site this AIB's key reaches
+    if let Ask::List = ask {
+        let own = json!({"done": true, "sites": [{"site": held.site, "hosts": [held.domain]}]});
+        return Ok(shown(ask, &own, &[]));
+    }
     let endpoint = crate::ez2_host::endpoint_of(data).ok_or("ez2_no_endpoint")?;
     if matches!(
         ask,
@@ -1215,7 +1221,6 @@ fn seat_read(
     Ok(v)
 }
 
-/// One reading line on the customer entry (no push): the answer as [`shown`] passes it on.
 fn entry_read(
     data: &Path,
     ask: &Ask,
@@ -1341,7 +1346,9 @@ fn push_call(
         let sha = sha256_hex(&p.tar);
         pkg = Some((p, sha));
     }
-    let shown_what = what(ask, pkg.as_ref().map(|(p, s)| (p, s.as_str()))).ok_or("store")?;
+    let mut shown_what = what(ask, pkg.as_ref().map(|(p, s)| (p, s.as_str()))).ok_or("store")?;
+    // the person knows a site by its domain, not by its code
+    shown_what["domain"] = json!(held.domain);
     let mut card = shown_what.clone();
     // S2 L4 (3e53b, ebab8 00:59): the owner's card says how fresh the site's own backup is
     // (one read-only line on the entry, asked only when there is no window yet)
@@ -1563,12 +1570,28 @@ pub async fn site_seat_gate(
     }
 }
 
-/// `site_window_list {}` (page): the cards waiting, the windows open, the last notices.
-pub fn page_list() -> Value {
+/// The seats whose file is from before a seat kept its customer ([`REOPEN`]): the page tells the
+/// person, or such a partner would only ever fail.
+fn older_seats(data: &Path) -> Vec<String> {
+    let Ok(files) = std::fs::read_dir(data.join(DIR).join("seats")) else {
+        return Vec::new();
+    };
+    files
+        .flatten()
+        .filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".json")?.to_owned()))
+        .filter(|s| seat_held(data, s) == Err(REOPEN))
+        .collect()
+}
+
+/// `site_window_list {}` (page): the cards waiting, the windows open, the last notices, the seats
+/// to open again.
+pub fn page_list(data: &Path) -> Value {
+    let reopen = older_seats(data);
     let now = now();
     let w = windows();
     json!({
         "done": true,
+        "reopen": reopen,
         "waiting": w.waiting.iter().filter(|x| x.at + 120 > now)
             .map(|x| json!({"id": x.id, "seat": x.seat, "site": x.site, "what": x.what, "at": x.at}))
             .collect::<Vec<_>>(),
@@ -1623,21 +1646,40 @@ pub fn page_body(body: &Value, open: bool) -> Result<(String, String, u64), &'st
     Ok((card.seat.clone(), card.site.clone(), until))
 }
 
-/// The owner's ask for one window: the same seat, site and end the card showed.
-pub fn window_ask(seat: &str, site: &str, until: u64, by: String) -> crate::owner_ok::Ask {
+/// The domain the waiting card `id` is for.
+fn waiting_domain(id: &str) -> Option<String> {
+    let w = windows();
+    let card = w.waiting.iter().find(|x| x.id == id)?;
+    card.what["domain"].as_str().map(str::to_owned)
+}
+
+/// The owner's ask for one window: the same seat, site (its domain too) and end the card showed.
+pub fn window_ask(
+    seat: &str,
+    site: &str,
+    domain: &str,
+    until: u64,
+    by: String,
+) -> crate::owner_ok::Ask {
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_WINDOW,
-        resource: format!("site:{site}"),
-        params: serde_json::to_vec(&json!({"seat": seat, "site": site, "until": until}))
-            .unwrap_or_default(),
+        resource: format!("site:{domain}"),
+        params: serde_json::to_vec(
+            &json!({"seat": seat, "site": site, "domain": domain, "until": until}),
+        )
+        .unwrap_or_default(),
         by,
     }
 }
 
 /// `site_window_list` (page): read only.
-pub async fn list_act() -> axum::response::Response {
-    axum::Json(page_list()).into_response()
+pub async fn list_act(st: &crate::api::AppState) -> axum::response::Response {
+    let data = crate::registry::data_of(st);
+    match tokio::task::spawn_blocking(move || page_list(&data)).await {
+        Ok(v) => axum::Json(v).into_response(),
+        Err(_) => refuse(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+    }
 }
 
 /// `site_window_open` (page, the owner's fingerprint): first call raises the card (202 +
@@ -1649,7 +1691,11 @@ pub async fn open_act(body: Value, by: String) -> axum::response::Response {
         Ok(t) => t,
         Err(c) => return refuse(StatusCode::BAD_REQUEST, c),
     };
-    let ask = window_ask(&seat, &site, until, by);
+    let id = body.get("id").and_then(Value::as_str).unwrap_or_default();
+    let Some(domain) = waiting_domain(id) else {
+        return refuse(StatusCode::BAD_REQUEST, "window_card_gone");
+    };
+    let ask = window_ask(&seat, &site, &domain, until, by);
     let Some(ticket) = body.get("ticket").and_then(Value::as_str) else {
         return crate::repos::asked(&ask);
     };
@@ -2645,15 +2691,18 @@ mod tests {
         let u = now() + 1800;
         let w = crate::owner_ok::plain_words(
             OP_WINDOW,
-            &serde_json::to_vec(&json!({"seat": "s1", "site": "s-a1", "until": u})).unwrap(),
+            &window_ask("s1", "s-a1", "shop.example.com", u, "page:x".into()).params,
         )
         .expect("reason: no_window_words");
-        assert!(w.contains("s-a1") && w.contains("30 分鐘"), "{w}");
+        assert!(
+            w.contains("shop.example.com") && w.contains("30 分鐘"),
+            "reason: window_without_domain {w}"
+        );
         assert!(
             crate::owner_ok::plain_words(
                 OP_WINDOW,
                 &serde_json::to_vec(
-                    &json!({"seat": "s1", "site": "s-a1", "until": now() + 2 * WINDOW_MAX_SECS})
+                    &json!({"seat": "s1", "site": "s-a1", "domain": "shop.example.com", "until": now() + 2 * WINDOW_MAX_SECS})
                 )
                 .unwrap(),
             )
@@ -2785,6 +2834,40 @@ mod tests {
                 && got != Err("ez2_no_owner_card")
                 && sent == 1,
             "reason: control_never_went_on {got:?} {sent}"
+        );
+    }
+
+    /// What `site_list` gives a seat is its own site and the code its other tools take, with no
+    /// host asked (there is none here).
+    #[test]
+    fn a_seat_lists_its_own_site_by_the_code_its_tools_take() {
+        let d = tempfile::tempdir().unwrap();
+        set_seat_held(d.path(), "s1", &held("t-a", "abcd2345")).unwrap();
+        let v = call(d.path(), "s1", None, &Ask::List).expect("reason: list_asks_the_host");
+        assert_eq!(
+            v["sites"],
+            json!([{"site": "abcd2345", "domains": ["abcd2345.example"]}]),
+            "reason: list_other_than_its_own"
+        );
+        let code = v["sites"][0]["site"].as_str().unwrap();
+        let st = parse(&json!({"type": STATUS, "site": code})).unwrap();
+        assert_eq!(
+            call(d.path(), "s1", None, &st),
+            Err("ez2_no_endpoint"),
+            "reason: listed_code_refused"
+        );
+    }
+
+    /// The page is told which seats are from before a seat kept its customer.
+    #[test]
+    fn the_page_is_told_the_older_seats() {
+        let d = tempfile::tempdir().unwrap();
+        set_seat_held(d.path(), "new1", &held("t-a", "s-a1")).unwrap();
+        std::fs::write(seat_file(d.path(), "old1").unwrap(), r#"["s-a1"]"#).unwrap();
+        assert_eq!(
+            page_list(d.path())["reopen"],
+            json!(["old1"]),
+            "reason: older_seat_not_told"
         );
     }
 
