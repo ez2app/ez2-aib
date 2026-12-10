@@ -221,6 +221,9 @@ mod stopcmd;
 mod stopkeys;
 #[cfg(unix)]
 #[allow(dead_code)]
+mod stopline;
+#[cfg(unix)]
+#[allow(dead_code)]
 mod stoplist;
 #[cfg(unix)]
 #[allow(dead_code)]

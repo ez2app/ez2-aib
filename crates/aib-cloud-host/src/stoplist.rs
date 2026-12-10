@@ -78,7 +78,7 @@ impl Kind {
     }
 
     /// Whether `value` is one this kind holds.
-    fn takes(self, value: &str) -> bool {
+    pub fn takes(self, value: &str) -> bool {
         match self {
             Kind::Serial => hex_code(value),
             Kind::Computer => computer_ok(value),
@@ -99,7 +99,7 @@ pub fn computer_ok(s: &str) -> bool {
 }
 
 /// The word that says why, or which sheet: 1 to 64 of `a-z`, `0-9`, `-`.
-fn why_ok(s: &str) -> bool {
+pub fn why_ok(s: &str) -> bool {
     (1..=64).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')

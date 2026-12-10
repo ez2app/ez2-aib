@@ -167,20 +167,55 @@ fn clean_one(host: &mut dyn StopHost, held: &Held, e: &Ended, now: &str) -> Resu
     Ok(())
 }
 
-/// The timer: every key on the stopped list without its `done` mark. `Err` when the list cannot be
-/// read, which is never "nothing to do".
+/// How long the timer cleans up every minute; after that every [`LATER_MINUTES`]th minute only.
+const AT_FIRST_SECS: u64 = 3600;
+const LATER_MINUTES: u64 = 15;
+
+/// Whether the timer takes up a key now that was listed at `at`. One that may still get in: always.
+/// One only to be cleaned up may wait for days (a container that is stopped), and each try holds the
+/// host lock other work wants.
+fn its_turn(blocked: bool, at: u64, now: u64) -> bool {
+    !blocked || now.saturating_sub(at) < AT_FIRST_SECS || (now / 60).is_multiple_of(LATER_MINUTES)
+}
+
+/// The timer: the keys on the stopped list without their `done` mark whose turn it is. `Err` when the
+/// list cannot be read, which is never "nothing to do".
 pub fn resume(host: &mut dyn StopHost, at: &At) -> Result<Vec<Ended>, String> {
+    let now = time_of_op(at.op)
+        .and_then(|t| aib_cloud::fresh::created_secs(&t))
+        .ok_or("clock")?;
     let keys: Vec<Key> = host
         .stopped()?
         .rows()
         .iter()
         .filter(|r| r.kind == Kind::SshKey)
-        .filter_map(|r| r.value.split_once('/'))
-        .filter(|(t, k)| !host.key_at(Stage::Done, t, k))
-        .map(|(t, k)| (t.to_owned(), k.to_owned()))
+        .filter_map(|r| r.value.split_once('/').map(|(t, k)| (r.at, t, k)))
+        .filter(|(_, t, k)| !host.key_at(Stage::Done, t, k))
+        .filter(|(since, t, k)| its_turn(host.key_at(Stage::Blocked, t, k), *since, now))
+        .map(|(_, t, k)| (t.to_owned(), k.to_owned()))
         .collect();
     if keys.is_empty() {
         return Ok(Vec::new());
     }
     Ok(stop_keys(host, at, &keys, "resume"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::its_turn;
+
+    /// The first hour every minute, then every 15th; a key that may still get in every minute; a
+    /// clock put back is no reason to wait.
+    #[test]
+    fn the_timer_waits_only_for_what_is_shut_out() {
+        let min = |m: u64| 1_800_000_000 + m * 60; // a 15th minute, and 7 after it …
+        assert!(its_turn(true, min(0), min(7)), "reason: slow_at_first");
+        assert!(
+            !its_turn(true, min(0), min(67)),
+            "reason: the_lock_every_minute"
+        );
+        assert!(its_turn(true, min(0), min(75)), "reason: never_again");
+        assert!(its_turn(false, min(0), min(67)), "reason: open_key_waits");
+        assert!(its_turn(true, min(90), min(7)), "reason: clock_put_back");
+    }
 }

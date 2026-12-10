@@ -2651,6 +2651,55 @@ mod tests {
         assert_eq!(f.jump_text(), text_of(&[jump_line(KEY_B)]));
     }
 
+    // ------------------------------------------------------------ stopline
+
+    fn say(f: &mut Fake, d: &Path, busy: bool, line: &str) -> Said {
+        let args: Vec<String> = line.split(' ').map(str::to_owned).collect();
+        stopping(d, busy, |at| crate::stopline::run(&args, f, at))
+    }
+
+    /// Busy is 7 and says so; the timer ends it with 0, then says nothing at all.
+    #[test]
+    fn the_stop_command_says_how_far_it_came() {
+        let (mut f, a, _) = two_keys();
+        let d = scratch("stop-say");
+        let line = format!("ssh-key t1 {} --ref sheet-1", a.1);
+        let s = say(&mut f, &d, true, &line);
+        assert_eq!(s.rc, 7, "{s:?}");
+        let v: Value = serde_json::from_str(&s.out).unwrap();
+        assert_eq!(v["keys"][0]["state"], "shut_out");
+        assert_eq!(v["keys"][0]["cleaning"], "host_busy");
+        assert!(a.1.ends_with(v["keys"][0]["key_end"].as_str().unwrap()));
+        assert!(!s.out.contains(&a.1), "reason: whole_fingerprint_said");
+        let s = say(&mut f, &d, false, "resume");
+        assert_eq!(s.rc, 0, "{s:?}");
+        assert!(s.out.contains("\"done\""));
+        let s = say(&mut f, &d, false, "resume");
+        assert_eq!((s.rc, s.out, s.err), (0, String::new(), String::new()));
+    }
+
+    /// A key the tenant does not have is refused and nothing is written; one found only in a jump
+    /// file is stopped, and so is one that cannot be looked for.
+    #[test]
+    fn a_key_nobody_has_is_not_listed() {
+        let (mut f, ..) = two_keys();
+        let d = scratch("stop-unknown");
+        let fp = crate::jumpfile::fingerprints(KEY_D).remove(0);
+        let line = format!("ssh-key t1 {fp} --ref sheet-1");
+        let list = f.stopped.clone();
+        let s = say(&mut f, &d, false, &line);
+        assert_eq!((s.rc, s.err.as_str()), (2, "refused:key_unknown"));
+        assert_eq!(f.stopped, list, "reason: listed_a_key_nobody_has");
+        f.jump = Before::Was(text_of(&[jump_line(KEY_D)]).into_bytes());
+        let s = say(&mut f, &d, false, &line);
+        assert_eq!(s.rc, 0, "reason: left_in_the_jump_file {s:?}");
+        assert_eq!(f.jump_text(), "");
+        let (mut f, ..) = two_keys();
+        f.roster = "{".to_owned();
+        let s = say(&mut f, &d, false, &line);
+        assert_eq!(s.rc, 8, "reason: unread_is_unknown {s:?}");
+    }
+
     // ------------------------------------------------------------------- add
 
     /// Checks first (the site's account made before any `sshd -T`), then roster → container

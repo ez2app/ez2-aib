@@ -17,8 +17,8 @@ k stopcmd '    if done.ct_skipped > 0 {' '    if done.ct_skipped > 9 { // knife'
 k stopcmd '        left.extend(unread);' '        left.extend(unread.filter(|_| false)); // knife' \
    what_could_not_be_seen_is_not_done
 # SE4 the timer passes over every key
-k stopcmd '        .filter(|(t, k)| !host.key_at(Stage::Done, t, k))' \
-   '        .filter(|(t, k)| !host.key_at(Stage::Done, t, k) && false) // knife' \
+k stopcmd '        .filter(|(_, t, k)| !host.key_at(Stage::Done, t, k))' \
+   '        .filter(|(_, t, k)| !host.key_at(Stage::Done, t, k) && false) // knife' \
    a_busy_host_lock_keeps_nobody_in_and_the_timer_ends_it
 # SE5 a host lock not to be had is not said: shut out reads as all done
 k stopcmd '                e.cleaning.get_or_insert_with(|| w.to_owned());' \
