@@ -8940,21 +8940,25 @@ const shortcutChecks = (async () => {
   // 四語同一組鍵;aibd 會回的每一個擋下原因都有自己的話,不印代碼
   { const W = mk([]).X.BND_W, keys = (o) => Object.keys(o).flatMap((k) => (typeof o[k] === 'object' ? Object.keys(o[k]).map((x) => k + '.' + x) : [k])).sort().join(), L = ['zh-TW', 'en', 'ja', 'ko'];
     ok(L.every((l) => keys(W[l]) === keys(W['zh-TW'])), 'reason: bnd_words_four_languages');
-    const rs = read('crates/aibd/src/site_bind.rs'), cut = (s, e) => rs.slice(rs.indexOf(s), rs.indexOf(e, rs.indexOf(s))), codes = [...(cut('const BLOCKED:', '];') + cut('const NOT_KNOWN:', '];') + cut('pub const NOT_BOUND', '/// The grants')).matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]).concat('site_role_file', 'site_seat_running', 'site_bind_same');
-    const miss = codes.filter((c) => !L.every((l) => W[l].e[c])); ok(codes.length >= 17 && !miss.length, 'reason: bnd_code_without_words ' + miss.join(' ')); }
+    const rs = read('crates/aibd/src/site_bind.rs'), cut = (s, e) => rs.slice(rs.indexOf(s), rs.indexOf(e, rs.indexOf(s))), codes = [...(cut('const BLOCKED:', '];') + cut('const NOT_KNOWN:', '];') + cut('pub const NOT_BOUND', '/// The grants')).matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]).concat('site_role_file', 'site_seat_running', 'site_bind_same', 'site_seat_folder', 'site_start_args');
+    const miss = codes.filter((c) => !L.every((l) => W[l].e[c])); ok(codes.length >= 21 && !miss.length, 'reason: bnd_code_without_words ' + miss.join(' ')); }
   lateChecks.push((async () => {
     // 沒有變更:一次 seat_restart 就開始,不另外問、不要指紋,開好切到它的對話
     let T = mk([B('seat_a')]); await T.X.bndLoad(); await T.X.bndGo('seat_a');
     ok(T.n('finger:seat_restart') === 1 && !T.n('site_bind_check') && !T.n('finger:site_bind_renew') && T.S.mode === 'seat_a', 'reason: bnd_same_asks ' + JSON.stringify(T.calls));
     // 有變更:寫原本與現在,出指紋鈕;按了重新確認就接著開
     T = mk([B('seat_a')]); await T.X.bndLoad(); T.fail.seat_restart = { code: 'restart_refused', body: { message: 'site_bind_changed' } };
-    T.reply.site_bind_check = { done: true, state: 'changed', changes: [{ what: 'domain', was: 'old.example', now: '<b>new.example' }], tools: null }; await T.X.bndGo('seat_a'); let h = T.html();
+    T.reply.site_bind_check = { done: true, state: 'changed', renew: true, changes: [{ what: 'domain', was: 'old.example', now: '<b>new.example' }], tools: null }; await T.X.bndGo('seat_a'); let h = T.html();
     ok(h.includes('old.example') && h.includes('&lt;b>new.example') && h.includes('data-bnd="renew"') && T.S.mode === 'shared', 'reason: bnd_changed_not_shown');
     T.fail = {}; await T.X.bndRenew('seat_a'); ok(T.n('finger:site_bind_renew') === 1 && T.n('finger:seat_restart') === 2 && T.S.mode === 'seat_a', 'reason: bnd_renew_not_started ' + JSON.stringify(T.calls.map((c) => c[0])));
     // 能做的事變了:工具寫人話,不印工具名;沒有變更清單 = 紀錄不能信
-    T.fail.seat_restart = { code: 'restart_refused', body: { message: 'site_bind_changed' } }; T.reply.site_bind_check = { done: true, state: 'changed', changes: [{ what: 'rights', was: '1', now: '2' }], tools: { added: ['mcp__aibd__site_push', 'mcp__aibd__new_tool'], gone: ['Write'] } };
+    T.fail.seat_restart = { code: 'restart_refused', body: { message: 'site_bind_changed' } }; T.reply.site_bind_check = { done: true, state: 'changed', renew: true, changes: [{ what: 'rights', was: '1', now: '2' }], tools: { added: ['mcp__aibd__site_push', 'mcp__aibd__new_tool'], gone: ['Write'] } };
     await T.X.bndGo('seat_a'); h = T.html(); ok(h.includes('多了:推程式、其他工具') && h.includes('少了:寫檔') && !h.includes('mcp__') && !h.includes('new_tool'), 'reason: bnd_tools_in_code');
-    T.reply.site_bind_check = { done: true, state: 'changed', changes: [], tools: null }; await T.X.bndGo('seat_a'); ok(T.html().includes('綁定紀錄對不上'), 'reason: bnd_untrusted_not_said');
+    T.reply.site_bind_check = { done: true, state: 'changed', renew: false, changes: [], tools: null }; await T.X.bndGo('seat_a'); h = T.html(); ok(h.includes('綁定紀錄對不上'), 'reason: bnd_untrusted_not_said');
+    // 紀錄不能信、換了客戶:沒有指紋鈕,只有解除(先問一次);硬叫重新確認也不送
+    ok(!h.includes('data-bnd="renew"') && h.includes('class="k danger" data-bnd="end"') && h.includes('再綁定新的一位'), 'reason: bnd_finger_on_an_untrusted_record'); { const n = T.n('finger:site_bind_renew'); await T.X.bndRenew('seat_a'); ok(T.n('finger:site_bind_renew') === n, 'reason: bnd_renew_sent_anyway'); }
+    // 資料夾裡有檔擋著:說是哪一個檔
+    T.fail.seat_restart = { code: 'restart_refused', body: { message: 'folder_refused' } }; T.reply.site_bind_check = { done: true, state: 'same', file: '<CLAUDE.md' }; await T.X.bndGo('seat_a'); h = T.html(); ok(h.includes('「&lt;CLAUDE.md」') && !h.includes('data-bnd="renew"'), 'reason: bnd_file_not_named');
     // 主機說不行、或沒問到:沒有指紋鈕
     for (const c of ['site_card_expired', 'ez2_unreachable']) { T = mk([B('seat_a')]); await T.X.bndLoad(); T.fail.seat_restart = { code: 'restart_refused', body: { message: c } }; await T.X.bndGo('seat_a'); h = T.html(); ok(!h.includes('data-bnd="renew"') && h.includes(T.X.BND_W['zh-TW'].e[c]) && !T.n('site_bind_check'), 'reason: bnd_finger_where_it_does_not_help ' + c); }
     // 綁定:自己建的角色一樣選得到;一次指紋開一席、只帶這一個站;頁面不給席號

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SP1–SP21: the page of the AIs that manage a site. Nothing changed: it opens unasked; changed: both sides and a fingerprint; the host's no
+# SP1–SP25: the page of the AIs that manage a site. Nothing changed: it opens unasked; changed: both sides and a fingerprint; the host's no
 # or no answer: no fingerprint. Any role can be bound. All turn the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -23,7 +23,7 @@ k apps/web/dist/ws.js "|| bndW('other')))].join('、');" "|| String(t)))].join('
 # SP7 a record that cannot be trusted says nothing (red on bnd_untrusted_not_said)
 k apps/web/dist/ws.js "if (!rows.length) return \`<div class=\"bndc\">\${esc(bndOf('c', 'none'))}</div>\`;" "if (!rows.length) return '';"
 # SP8 a fingerprint is offered where the host said no (red on bnd_finger_where_it_does_not_help)
-k apps/web/dist/ws.js "const y = C.st === 'changed' ? ['renew', 'again'] : ['open', 'retry'];" "const y = ['renew', 'again'];"
+k apps/web/dist/ws.js "const y = C.st !== 'changed' ? ['open', 'retry'] :" "const y = C.st !== 'changed' ? ['renew', 'again'] :"
 # SP9 a role somebody made cannot be chosen (red on bnd_own_role_not_offered)
 k apps/web/dist/ws.js "part('mine', L.filter(([u]) => !personaBuiltin(u)), bndW('noMine'))" "part('mine', [], bndW('noMine'))"
 # SP10 bound with no role chosen (red on bnd_bind_without_role)
@@ -50,3 +50,11 @@ k apps/web/dist/ws.js "site_stopped: '網站停著。請先恢復網站', " ""
 k crates/aibd/src/site_bind.rs "pub const NOT_BOUND: &str = \"site_not_bound\";" "pub const NOT_BOUND: &str = \"site_bind_none\";"
 # SP21 an AI that aibd stopped just looks stopped (red on bnd_stop_not_said)
 k apps/web/dist/ws.js "\${!b.running && b.stopped && !C ?" "\${false ?"
+# SP22 a fingerprint is offered on a record nobody signed (red on bnd_finger_on_an_untrusted_record)
+k apps/web/dist/ws.js "C.renew ? ['renew', 'again'] : ['end', 'end'];" "['renew', 'again'];"
+# SP23 and is sent when asked for all the same (red on bnd_renew_sent_anyway)
+k apps/web/dist/ws.js "C.st !== 'changed' || !C.renew || C.busy" "C.st !== 'changed' || C.busy"
+# SP24 the file in the way is not named (red on bnd_file_not_named)
+k apps/web/dist/ws.js "if (r.file) C.text = bndW('file', { f: r.file });" ""
+# SP25 aibd's yes to a new fingerprint is not read (red on bnd_changed_not_shown)
+k apps/web/dist/ws.js "renew: r.renew === true, changes" "changes"
