@@ -68,7 +68,7 @@ k signedrun.rs '            code: (!signedplan::of_all(self.action())).then(|| s
   '            code: (!signedplan::of_all(self.action()) || true).then(|| self.plan.target.clone()), // knife' \
   which_card_is_asked_about
 # SO16 a plan for five is not read to its end
-k site_operation_dispatch.rs 'pub(crate) const PLAN_MAX: usize = 4096;' 'pub(crate) const PLAN_MAX: usize = 2048; // knife' \
+k site_operation_dispatch.rs 'pub(crate) const PLAN_MAX: u64 = 4096;' 'pub(crate) const PLAN_MAX: u64 = 2048; // knife' \
   five_people_are_one_plan
 # SO17 a word that is no id keeps a person in
 k signedplan.rs '            .to_stop();' '            .clone(); // knife' somebody_is_stopped_by_the_key_alone
