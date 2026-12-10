@@ -51,7 +51,7 @@ r the_hosts_yes_is_young_or_asked_again "if need == Need::Card || (need == Need:
 r an_earlier_yes_does_not_come_back_after_a_no "Some(y) if ok && was != is =>" "Some(y) if ok || was == is =>"
 f() { python3 -I scripts/knife.py "$2" "$3" "$4" --expect-fail "$1" -- cargo test -p aibd --locked --lib "$1"; }
 # SB22 one fingerprint opens a second seat (red on offer_used_twice)
-r one_fingerprint_opens_one_seat "        all.remove(i)" "        let x = &all[i]; Offer { ticket: x.ticket.clone(), grant: x.grant.clone(), resource: x.resource.clone(), by: x.by.clone(), again: x.again.clone() }"
+r one_fingerprint_opens_one_seat "        all.remove(i)" "        let x = &mut all[i]; Offer { ticket: x.ticket.clone(), grant: x.grant.clone(), resource: x.resource.clone(), by: x.by.clone(), again: x.again.clone() }"
 # SB23 a yes for one site opens another (red on offer_other_site)
 r one_fingerprint_opens_one_seat "    let same = o.by == by" "    let same = true || o.by == by"
 # SB24 a yes without a signature is kept (red on offer_unsigned)
