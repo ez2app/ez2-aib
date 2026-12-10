@@ -12,11 +12,15 @@
 //! aib-cloud-host roster share-check <file> --rosters <dir> [--owner <address>]… [--sharer <address>] [--records dir]
 //! ```
 //!
-//! * `check` reads the roster strictly and says how many members and keys it holds.
+//! * `check` reads the roster strictly and says how many members and keys it holds. An ssh
+//!   key not migrated yet (no `expires` or no `sites`, r7 §3) does not refuse the roster: it
+//!   opens nothing, and `check` says how many there are and ends 6, so a sheet stops before
+//!   the host is changed over.
 //! * `entry-lines` prints the entry account's lines. Each runs the customer command
 //!   through `sudo -n`: the entry account has no rights of its own, and the one thing it
 //!   may run as root is that command (see `aib_cloud::roster::ENTRY_COMMAND`).
-//! * `ssh-lines` prints the site user's lines for one site — and only for a site whose
+//! * `ssh-lines` prints the site user's lines for one site, each ending at its key's end (keys
+//!   past their end give none, the host clock is `now`) — and only for a site whose
 //!   record names this roster's tenant outright. Any other site, or one that does not
 //!   exist, is refused with the same word.
 //! * `sudoers` prints the entry account's sudoers file from **every** roster on the host
@@ -38,7 +42,8 @@
 //! Exit status: 0 printed (`share-check`: allowed); 2 the words, the roster or the site
 //! were refused; 3 a file could not be read; 4 (`share-check`) cannot tell whose the
 //! backup is; 5 (`share-check`) the backup is not this tenant's. 4 and 5 both stop a
-//! restore; they are two codes so a caller can tell "ask again" from "no" (c477a N3).
+//! restore; they are two codes so a caller can tell "ask again" from "no" (c477a N3);
+//! 6 (`check`) the roster reads, but some ssh keys are not migrated (printed on stderr).
 
 use std::fs;
 
@@ -46,7 +51,7 @@ use aib_cloud::roster::{self, Roster};
 use aib_cloud::site::{record_tenant, valid_code};
 use serde_json::Value;
 
-const RECORDS: &str = "/var/lib/ez2-cloud/sites";
+pub(crate) const RECORDS: &str = "/var/lib/ez2-cloud/sites";
 
 /// The codes of every site this host has a record for. A record that cannot be read is an
 /// error: a tenant id must not slip past the "is not a site code" rule because one record
@@ -123,15 +128,29 @@ pub fn answer(words: &[&str], records: &str) -> Result<Vec<String>, u8> {
                 eprintln!("refused: tenant_mismatch");
                 return Err(2);
             }
-            Ok(roster::ssh_lines(&roster, site))
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            roster::ssh_lines(&roster, site, &aib_cloud::fresh::utc_stamp(now)).map_err(|bad| {
+                eprintln!("refused: {}", bad.as_str());
+                2
+            })
         }
         _ => {
             let keys: usize = roster.members.iter().map(|m| m.keys.len()).sum();
-            Ok(vec![format!(
+            let line = format!(
                 "ok tenant_id={} members={} keys={keys}",
                 roster.tenant_id,
                 roster.members.len()
-            )])
+            );
+            match roster::unmigrated_ssh_keys(&roster) {
+                0 => Ok(vec![line]),
+                n => {
+                    eprintln!("{line}");
+                    eprintln!("warning: ssh_keys_not_migrated={n} (no expires or no sites: they open no site)");
+                    Err(6)
+                }
+            }
         }
     }
 }
@@ -294,7 +313,8 @@ mod tests {
         let roster = json!({ "tenant_id": tenant, "members": [
             { "identity_id": "m-01", "roles": ["owner"], "scope": "tenant", "keys": [
                 { "public_key": key(0), "use": "entry", "added": "2026-11-11T00:00:00Z" },
-                { "public_key": key(1), "use": "ssh", "added": "2026-11-11T00:00:00Z" }] }] });
+                { "public_key": key(1), "use": "ssh", "added": "2026-11-11T00:00:00Z",
+                  "expires": "2099-01-01T00:00:00Z", "sites": ["site2", "site3"] }] }] });
         let file = dir.join("roster.json");
         fs::write(&file, roster.to_string()).unwrap();
         (dir, file.to_str().unwrap().to_owned())
@@ -312,11 +332,14 @@ mod tests {
         let entry = answer(&["entry-lines", &file], r).unwrap();
         assert_eq!(entry.len(), 1);
         assert!(entry[0].starts_with(
-            "command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner\",restrict ssh-ed25519 "
+            "command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01\",restrict ssh-ed25519 "
         ));
         assert_eq!(
             answer(&["ssh-lines", &file, "site3"], r).unwrap(),
-            [format!("restrict,pty {} m-01", key(1))]
+            [format!(
+                "restrict,pty,expiry-time=\"209901010000Z\" {} m-01",
+                key(1)
+            )]
         );
         // another tenant's site, a site of nobody, a site that does not exist, not a code:
         // one refusal, and no line
@@ -327,6 +350,33 @@ mod tests {
         assert_eq!(answer(&["ssh-lines", &file], r), Err(2));
         assert_eq!(answer(&["check", "/nonexistent/roster.json"], r), Err(3));
         assert_eq!(answer(&["check", &file], "/nonexistent/sites"), Err(3));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// r7 §3: a roster from before `expires` / `sites` still reads; its ssh key opens nothing,
+    /// the entry lines stay, and `check` ends 6 so a sheet stops before the host changes over.
+    #[test]
+    fn an_old_roster_keeps_its_entry_lines_and_check_says_what_is_left() {
+        let (dir, file) = world("old", "t-aaa");
+        let r = dir.join("sites");
+        let r = r.to_str().unwrap();
+        let entry = answer(&["entry-lines", &file], r).unwrap();
+        assert_eq!(answer(&["ssh-lines", &file, "site3"], r).unwrap().len(), 1);
+        let mut v: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        v["members"][0]["keys"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("sites");
+        fs::write(&file, v.to_string()).unwrap();
+        assert_eq!(
+            answer(&["check", &file], r),
+            Err(6),
+            "reason: check_passes_unmigrated"
+        );
+        assert_eq!(answer(&["entry-lines", &file], r).unwrap(), entry);
+        assert!(answer(&["ssh-lines", &file, "site3"], r)
+            .unwrap()
+            .is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -522,7 +572,9 @@ mod tests {
             &lines[2..],
             [
                 "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner",
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01",
                 "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner",
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner --member m-01",
             ]
         );
         // one roster unreadable, refused, or the same tenant twice: no file at all

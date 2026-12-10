@@ -580,14 +580,20 @@ fn grants_elsewhere(files: &[String], uid: u32, groups: &[String]) -> Result<boo
 }
 
 /// One rule line's arguments, after [`SUDOERS_RULE_HEAD`]: exactly what
-/// [`crate::roster::sudoers_file`] writes — `--tenant <code> [--sites a\,b] --roles r\,s` —
-/// and nothing else (no `*`, no second command after a bare `,`).
+/// [`crate::roster::sudoers_file`] writes — `--tenant <code> [--sites a\,b] --roles r\,s
+/// --member <id>` — and nothing else (no `*`, no second command after a bare `,`). A rule
+/// without `--member` is the shape written before P4-a, still taken until every host has
+/// rewritten its file.
 fn entry_rule_args(rest: &str) -> bool {
     let list = |w: &str| w.split("\\,").all(valid_code);
     let words: Vec<&str> = rest.split(' ').collect();
     match words.as_slice() {
         ["--tenant", t, "--roles", r] => valid_code(t) && list(r),
         ["--tenant", t, "--sites", s, "--roles", r] => valid_code(t) && list(s) && list(r),
+        ["--tenant", t, "--roles", r, "--member", m] => valid_code(t) && list(r) && valid_code(m),
+        ["--tenant", t, "--sites", s, "--roles", r, "--member", m] => {
+            valid_code(t) && list(s) && list(r) && valid_code(m)
+        }
         _ => false,
     }
 }
@@ -2092,6 +2098,12 @@ mod tests {
         let h14 = |e: EntrySudoers<'_>| h14_entry_sudoers(e).outcome;
         assert_eq!(h14(seen(&good)), Outcome::Green);
         assert_eq!(h14_entry_sudoers(seen(&good)).id, "H14");
+        // P4-a: each rule names its member; a file written before that is still taken
+        assert!(good.contains("--roles owner --member m-01\n"), "{good}");
+        let before = good
+            .replace(" --member m-01", "")
+            .replace(" --member m-02", "");
+        assert_eq!(h14(seen(&before)), Outcome::Green);
         // the hand-written rule this replaces
         let star = "Defaults:cloudgate !requiretty, env_keep += \"SSH_ORIGINAL_COMMAND SSH_CONNECTION\"\ncloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer *\n";
         assert_eq!(h14(seen(star)), Outcome::Red("sudoers_wildcard"));
@@ -2100,6 +2112,10 @@ mod tests {
             "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner, /bin/sh",
             "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --records /tmp",
             "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --site site2 --roles owner",
+            "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member M-01",
+            "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --sites site2 --roles owner --member M-01",
+            "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01 --member m-02",
+            "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --member m-01 --roles owner",
             "cloudgate ALL=(root) NOPASSWD: /bin/sh",
             "cloudgate ALL=(ALL) ALL",
         ] {
