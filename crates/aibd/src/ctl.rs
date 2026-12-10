@@ -1514,7 +1514,7 @@ fn site_tools() -> Value {
     json!([
         {
             "name": "site_list",
-            "description": "List the sites you may work on (管理網站 seats only): each site's code and its domains.",
+            "description": "The site you may work on (管理網站 seats only): its code and its domain.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
         },
         {
@@ -1524,7 +1524,7 @@ fn site_tools() -> Value {
         },
         {
             "name": "site_logs",
-            "description": "A bounded log of the site, host details masked (管理網站 seats only). source: nginx, php, db or wp (WordPress debug.log).",
+            "description": "A bounded log of the site, host details masked (管理網站 seats only). source: nginx, php, db or wp (WordPress debug.log: PHP errors of plugins and themes, with file and line). wp gives the last lines of the file, old ones too, whatever minutes says: compare each line's own time (usually UTC) with pushed_at of your push before you call it that push's error. done false or a refusal means the log could not be read: say that, never that there are no errors. note empty_or_log_off: nothing is in the log or the site does not keep it, which does not prove there was no error.",
             "inputSchema": {"type": "object", "properties": {
                 "site": {"type": "string"},
                 "source": {"type": "string", "enum": ["nginx", "php", "db", "wp"]},
@@ -1534,7 +1534,7 @@ fn site_tools() -> Value {
         },
         {
             "name": "site_push",
-            "description": "Copy a folder from your own working folder onto one folder of a stage (test) site (管理網站 seats only): wp-content/themes|plugins/<slug>/. Files in the package are added or replaced; files on the site that are not in the package stay (files.removed is 0). The owner opens a short push window for this seat and site on this computer (the call waits up to 120 s; without one it ends owner_window_needed); every push is shown to the owner. A live site is refused (push_live_refused); while any earlier push of the site waits for a person (needs_recovery), push and undo are refused (push_needs_recovery). The host keeps the old files and puts them back by itself if the site breaks after the push (check: restored). Refused: links, .htaccess, .user.ini, php.ini, wp-config.php, *.phar; at most 64 MB, 8000 files, 16 MB a file.",
+            "description": "Copy a folder from your own working folder onto one folder of a stage (test) site (管理網站 seats only): wp-content/themes|plugins/<slug>/. Files in the package are added or replaced; files on the site that are not in the package stay (files.removed is 0). The owner opens a short push window for this seat and site on this computer (the call waits up to 120 s; without one it ends owner_window_needed); every push is shown to the owner. A live site is refused (push_live_refused); while any earlier push of the site waits for a person (needs_recovery), push and undo are refused (push_needs_recovery). The host keeps the old files and puts them back by itself if the site breaks after the push (check: restored; then read site_logs with source wp and tell the person which file, line and error, or that the log could not be read). A plugin that is not active (active false) is not run by the site, so the check says nothing about it. Refused: links, .htaccess, .user.ini, php.ini, wp-config.php, *.phar; at most 64 MB, 8000 files, 16 MB a file.",
             "inputSchema": {"type": "object", "properties": {
                 "site": {"type": "string"},
                 "kind": {"type": "string", "enum": ["theme", "plugin"]},
