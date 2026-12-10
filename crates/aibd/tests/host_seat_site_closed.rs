@@ -138,9 +138,15 @@ async fn a_site_s_container_opens_no_seat_and_one_on_a_seat_starts_it_no_more() 
     // a container a person added still opens
     let h = host_seat::open_host(&d, &page, &n, "mh_ok").await;
     stop(&d, &h).await;
-    // the site's row on the seat too, as a registration before this release left it
-    db.seat_hosts_set(&h, &["mh_ok".into(), "mh_site".into()], 2, "page:00")
-        .unwrap();
+    // the row the seat is on becomes what a registration before this release left: a site's
+    // container through a server with the jump user (a seat's hosts are written once, so the row
+    // is put back under the same id)
+    let mut was = db.managed_host_get("mh_ok").unwrap().unwrap();
+    assert!(db.managed_host_remove("mh_ok").unwrap());
+    was.source = "site".into();
+    was.via = Some("mh_srv".into());
+    was.hop_user = Some("aibhop".into());
+    db.managed_host_add(&was).unwrap();
     let asked = n.load(Ordering::SeqCst);
     let r = act(
         &d,
