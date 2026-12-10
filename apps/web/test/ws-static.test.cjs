@@ -717,6 +717,8 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(!use.length, 'reason: fp_win_sink_every_use ' + use.join(' | '));
   }
 
+  // 5b560 12-11:網站的容器不交給 AI 夥伴(開席、重開、跑指令都拒)⇒ 頁面照實說,不說成「找不到這台」
+  ok(ws.includes("const HS_WHY = { host_site_container_closed: '這台是開站時建的網站容器") && ws.includes("if (e.code === 'host_site_container_closed' || (e.body && e.body.code === 'host_site_container_closed')) return '這台是開站時建的網站容器"), 'reason: site_closed_not_said');
   ok(/function errText\(e\) \{ return \(typeof fpSay === 'function' \? fpSay : \(t\) => t\)\(errText0\(e\)\); \}/.test(ws), 'reason: err_text_not_platform_words');
   { // 6770f IFACE r4:開席碰到這一組 API Key 帳號接不上取金鑰的方式 ⇒ 409 key_helper,要有白話(不是「沒送出:key_helper」)
     const i0 = ws.indexOf('  function errText0(e) {'), i1 = ws.indexOf('\n  }\n', i0); const cx = { gateWhy: () => '', ownerWhy: () => '', inPreview: () => false, PV_CARRIED: '' }; vm.createContext(cx);

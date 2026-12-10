@@ -461,8 +461,8 @@ pub async fn dgrs_restart_gate(
         // c2f0b DESIGN-host-reopen-owner r1 / 3e53b condition 1: the hosts read again and checked
         // as at the open, before anything is asked; one that is not ⇒ refused, nobody asked
         match host_reopen_ask(st, seat_id, &meta, act, model, by).await {
-            Some(a) => a,
-            None => return Some(host_rows_refused()),
+            Ok(a) => a,
+            Err(code) => return Some(host_rows_refused(code)),
         }
     } else {
         let model = bound_model(act, model, meta.model.as_deref());
@@ -492,7 +492,7 @@ async fn host_reopen_ask(
     act: GateAct,
     model: Option<&str>,
     by: String,
-) -> Option<crate::owner_ok::Ask> {
+) -> Result<crate::owner_ok::Ask, &'static str> {
     let (db, id) = (st.messages.clone(), seat_id.to_owned());
     let rows = tokio::task::spawn_blocking(move || {
         let ids = db.seat_hosts_of(&id).ok()?;
@@ -503,7 +503,11 @@ async fn host_reopen_ask(
     .await
     .ok()
     .flatten()
-    .filter(|rows| crate::managed_host_web::all_handoff_targets(rows))?;
+    .filter(|rows| crate::managed_host_web::all_handoff_targets(rows))
+    .ok_or("host_unknown")?;
+    if !rows.iter().all(crate::managed_test::partner_source) {
+        return Err(crate::managed_test::SITE_CLOSED);
+    }
     let uid = meta.persona_uid.as_deref().unwrap_or("-");
     let name = crate::seats::persona_name_or_uid(st, uid).await;
     let (word, model) = match act {
@@ -511,7 +515,7 @@ async fn host_reopen_ask(
         GateAct::Model => ("model", model),
         GateAct::Clear => ("clear", meta.model.as_deref()),
     };
-    Some(crate::managed_host_web::reopen_host_ask(
+    Ok(crate::managed_host_web::reopen_host_ask(
         (seat_id, word),
         &meta.provider,
         model,
@@ -522,13 +526,18 @@ async fn host_reopen_ask(
     ))
 }
 
-/// A host seat whose hosts are not all on the list as test containers now: refused before the
-/// owner is asked (the page has words for `host_unknown`).
-fn host_rows_refused() -> Response {
+/// A host seat whose hosts are not all on the list as test containers now (`host_unknown`), or one
+/// of them a site's container ([`crate::managed_test::SITE_CLOSED`]): refused before the owner is
+/// asked; the page has words for both.
+fn host_rows_refused(code: &'static str) -> Response {
     (
         StatusCode::CONFLICT,
-        Json(json!({"code": "host_unknown",
-            "message": "every host of this seat must still be a test container on the managed host list; open a new host seat",
+        Json(json!({"code": code,
+            "message": if code == crate::managed_test::SITE_CLOSED {
+                "a site's container is not given to a partner in this release"
+            } else {
+                "every host of this seat must still be a test container on the managed host list; open a new host seat"
+            },
             "request_id": crate::guard::request_id()})),
     )
         .into_response()
