@@ -2048,7 +2048,7 @@ pub(crate) mod tests {
         owed: std::cell::OnceCell<crate::stoplist::tests::Scratch>,
         stages: std::collections::BTreeSet<String>,
         /// Whose each computer is; nobody's name: its file does not read.
-        computers: std::collections::BTreeMap<String, String>,
+        pub(crate) computers: std::collections::BTreeMap<String, String>,
         /// How often the jump account's connections were cut without the host lock.
         jump_cuts: usize,
     }

@@ -19,6 +19,7 @@ use crate::sshkeyopen::{Act, Book};
 use crate::sshpeoplelog::Line;
 use crate::stopcmd::{self, StopHost};
 use crate::stopline::nowhere;
+use crate::stopwhom::barred;
 use aib_cloud::sshkey::SshKey;
 use aib_cloud::sshuserplan::{plan_user_add, plan_user_extend, UserBad, Who};
 use aib_cloud_host::site_operation_people as people;
@@ -101,7 +102,7 @@ pub struct At<'a> {
 }
 
 /// Lets them in, or for longer.
-pub fn let_in(host: &mut dyn SshHost, at: &At, looks: &Looks, ask: &Ask) -> Result<(), CmdBad> {
+pub fn let_in(host: &mut dyn StopHost, at: &At, looks: &Looks, ask: &Ask) -> Result<(), CmdBad> {
     let unread = |w: &str| CmdBad::Unread(w.to_owned());
     let now = time_of_op(at.op).ok_or_else(|| unread("clock"))?;
     let mut waited = 0;
@@ -141,7 +142,7 @@ pub fn let_in(host: &mut dyn SshHost, at: &At, looks: &Looks, ask: &Ask) -> Resu
 }
 
 fn steps(
-    host: &mut dyn SshHost,
+    host: &mut dyn StopHost,
     held: &Held,
     looks: &Looks,
     ask: &Ask,
@@ -178,9 +179,12 @@ fn steps(
     let new_roster = match &ask.key {
         Some(key) => plan_user_add(&roster, &who, key).map_err(bad)?,
         None => {
-            let (new, sponsor) = plan_user_extend(&roster, &who).map_err(bad)?;
-            // stopped a moment ago, and the roster does not say so yet
-            if stopped.computer(&sponsor) {
+            let (new, _) = plan_user_extend(&roster, &who).map_err(bad)?;
+            // who answered for them until now was stopped, and they go with them: another computer's
+            // signature must not take them over before that is done
+            let out = barred(host, &roster, &ask.tenant, &stopped);
+            let out = out.map_err(|w| CmdBad::Unread(w.to_owned()))?;
+            if out.contains(&ask.fingerprint) {
                 return Err(bad(UserBad::UserHeld));
             }
             new
@@ -455,7 +459,11 @@ mod tests {
 
     /// The owner's key at the site already.
     fn site() -> Fake {
-        Fake::new(&roster(false), &[jump_line(KEY_A)], &[ct_line(KEY_A)], true)
+        let mut f = Fake::new(&roster(false), &[jump_line(KEY_A)], &[ct_line(KEY_A)], true);
+        f.computers = [(C1, "o1"), (C2, "a1")]
+            .map(|(c, m)| (c.to_owned(), m.to_owned()))
+            .into();
+        f
     }
 
     struct World {
@@ -656,6 +664,11 @@ mod tests {
             ..extend()
         };
         assert_eq!(w.go(&mut f, &d, OP3, &again), Err(refused("user_held")));
+        // the member whose computer it is
+        let (d, mut f) = (scratch("people-held-member"), site());
+        w.go(&mut f, &d, OP1, &add()).unwrap();
+        f.stopped = Some("7 member t1/o1 test\n".to_owned());
+        assert_eq!(w.go(&mut f, &d, OP2, &extend()), Err(refused("user_held")));
     }
 
     /// Killed after the roster: the same person for longer writes all of it, and no record stays.

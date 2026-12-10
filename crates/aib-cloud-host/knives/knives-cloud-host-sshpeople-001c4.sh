@@ -15,7 +15,7 @@ k sshpeople.rs '        Ok(Some(s)) if s.tenant == ask.tenant => s,' '        Ok
 # SP4 a stopped key
 k sshpeople.rs '    if stopped.ssh_key(&ask.tenant, &ask.fingerprint) {' '    if stopped.ssh_key(&ask.tenant, &ask.fingerprint) && false { // knife' sshpeople::tests::what_is_not_in_order_lets_nobody_in
 # SP5 the person of a computer stopped a moment ago
-k sshpeople.rs '            if stopped.computer(&sponsor) {' '            if stopped.computer(&sponsor) && false { // knife' sshpeople::tests::a_stopped_sponsor_s_person_is_not_let_in_for_longer
+k sshpeople.rs '            if out.contains(&ask.fingerprint) {' '            if out.contains(&ask.fingerprint) && false { // knife' sshpeople::tests::a_stopped_sponsor_s_person_is_not_let_in_for_longer
 # SP6 let in though the customer's log does not say so
 k sshpeople.rs '        (looks.log)(&ask.tenant, &line).map_err(|()| refused("log_unwritten"))' '        (looks.log)(&ask.tenant, &line).or_else(|()| Ok(())) // knife' sshpeople::tests::nobody_is_let_in_unlogged
 # SP7 over anybody's half
