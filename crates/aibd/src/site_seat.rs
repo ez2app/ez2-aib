@@ -1197,16 +1197,13 @@ fn entry_code(ran: &Ran, held: &Held) -> Result<String, &'static str> {
 
 /// A seat's reading (and its cache flush / PHP reload) through `send`, one line of the entry each:
 /// the entry's code for the seat's one site first, then the request with it. The AI sees only the
-/// code its seat holds; its list is that one site and asks nobody.
+/// code its seat holds.
 fn seat_read(
     held: &Held,
     ask: &Ask,
     hide: &[&str],
     send: impl Fn(&str) -> Result<Ran, &'static str>,
 ) -> Result<Value, &'static str> {
-    if matches!(ask, Ask::List) {
-        return Ok(json!({"done": true, "sites": [{"site": held.site, "domains": [held.domain]}]}));
-    }
     let code = entry_code(&send("sites")?, held)?;
     let there = ask.at(&code);
     let ran = send(&line(&there).ok_or("invalid_request")?)?;
@@ -2458,13 +2455,6 @@ mod tests {
             (got, sent.len()),
             (Err(MAP_NONE), 1),
             "reason: read_unmatched"
-        );
-        let (got, sent) = go(&Ask::List, list, ran(0, "", ""));
-        assert!(sent.is_empty(), "reason: read_list_asked");
-        assert_eq!(
-            got.unwrap()["sites"],
-            json!([{"site": "abcd2345", "domains": ["dev.example.com"]}]),
-            "reason: read_list_others"
         );
     }
 

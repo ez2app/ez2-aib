@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LC1-LC13: a site seat's reading goes to the customer entry with the entry's own code for the seat's
+# LC1-LC12: a site seat's reading goes to the customer entry with the entry's own code for the seat's
 # one site, matched by domain and never guessed; the AI sees its seat's code; a log that is empty or
 # was not read never looks like "no errors". Broken, its test turns red. Run from the repo root.
 set -eo pipefail
@@ -44,19 +44,15 @@ k '    if matches!(ask, Ask::Logs { .. }) && v["done"] == true && empty {' \
 k '    if matches!(ask, Ask::Logs { .. }) && v["done"] == true && empty {' \
   '    if matches!(ask, Ask::Logs { .. }) && v["done"].is_boolean() && empty {' \
   a_seats_reading_uses_the_entrys_code_and_shows_its_own
-# LC10 the AI's list is the entry's: every site of this computer's key
-k '    if matches!(ask, Ask::List) {' \
-  '    if matches!(ask, Ask::List) && false {' \
-  a_seats_reading_uses_the_entrys_code_and_shows_its_own
-# LC11 the push's time does not reach the AI
+# LC10 the push's time does not reach the AI
 k '                "pushed_at",' \
   '                "pushed_at_",' \
   answers_are_narrowed_and_masked
-# LC12 another customer's list is used
+# LC11 another customer's list is used
 k '        return Err(MAP_OTHER);' \
   '        let _ = MAP_OTHER;' \
   the_entrys_code_is_the_one_site_at_the_seats_domain
-# LC13 a log line's path gives the AI the entry's code
+# LC12 a log line's path gives the AI the entry's code
 k '    let hide: Vec<&str> = hide.iter().copied().chain([code.as_str()]).collect();' \
   '    let hide: Vec<&str> = hide.iter().copied().chain([code.as_str()]).take(0).collect();' \
   a_seats_reading_uses_the_entrys_code_and_shows_its_own
