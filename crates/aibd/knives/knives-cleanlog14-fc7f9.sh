@@ -40,9 +40,9 @@ k '<details class="hshelp"><summary' '<details class="hshelp" open><summary'
 # HM2 位址沒點開就攤出來
 k 'const det = open ? `<div class="hscx">' 'const det = true ? `<div class="hscx">'
 # HM3 沒檢查過就算連得上
-k 'c === '\''no_key'\'' || !c ? { st: c ? '\''key'\'' : '\''none'\'', k: '\''cur'\'', c: '\'''\'', code: c }' 'c === '\''no_key'\'' ? { st: '\''key'\'', k: '\''cur'\'', c: '\'''\'', code: c } : !c ? { st: '\''ok'\'', k: '\''ok'\'', c: '\''ok'\'', code: c }'
-# HM4 不認得的結果碼當成連得上
-k 'c = r && HR_CODES.includes(r.code) ? r.code : '\'''\''; return c === '\''ok'\''' 'c = r ? r.code : '\'''\''; return c === '\''ok'\'' || c === '\''made_up'\'''
+k '!c ? { st: '\''none'\'', k: '\'''\'', c: '\''cur'\'', code: c, at }' '!c ? { st: '\''ok'\'', k: '\''ok'\'', c: '\''ok'\'', code: c, at }'
+# HM4 不認得的結果碼也算一個結果
+k 'x.name === h.name && HR_CODES.includes(x.code))' 'x.name === h.name)'
 # HM5 連不上不寫原因
 k '<div class="acnote bad">${esc(gW('\''reach'\'')[P.code])}</div>' '<div class="acnote bad"></div>'
 # HM6 卡上的檢查連線不是主鈕
