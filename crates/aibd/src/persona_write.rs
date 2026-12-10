@@ -623,6 +623,21 @@ fn under_real_root(cards_text: &str, card: &Path) -> Result<PathBuf, WriteError>
     Ok(real.join(rel))
 }
 
+/// Whether the text a site seat is told comes from this persona's own card, by the rules a card is
+/// written by ([`under_real_root`], [`read_checked`]): aibd reads it outside the seat's sandbox, so a
+/// list that names another file would hand that file to the AI. Every persona alike, whoever made it.
+pub fn role_is_its_card(
+    cards_text: &str,
+    card: &Path,
+    uid: &str,
+    sha: &str,
+) -> Result<(), &'static str> {
+    under_real_root(cards_text, card)
+        .and_then(|real| read_checked(&real, uid, sha))
+        .map(|_| ())
+        .map_err(|_| "site_role_file")
+}
+
 /// `p` for the log: the home folder written as `~`.
 pub(crate) fn home_as_tilde(p: &Path) -> String {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
@@ -902,6 +917,55 @@ mod tests {
             std::os::unix::fs::symlink(&vault, &root).unwrap();
         }
         (listed_under(top, &root), card)
+    }
+
+    /// The persona a person made is read like any other; a list that points at another file, a link
+    /// or a card of another persona is not.
+    #[cfg(unix)]
+    #[test]
+    fn a_site_seat_is_told_only_its_personas_own_card() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap().join("Vault");
+        std::fs::create_dir_all(&root).unwrap();
+        let text = serde_json::json!({"source": {"vault_root": root}}).to_string();
+        let put = |name: &str, body: &str| {
+            let p = root.join(name);
+            std::fs::write(&p, body).unwrap();
+            (p, sha_hex(body.as_bytes()))
+        };
+        let ok = |p: &Path, uid: &str, sha: &str| role_is_its_card(&text, p, uid, sha);
+        let mine = "---\nuid: my1abc\ntools: [Bash]\nmode: dgrs\n---\n我建的\n";
+        let (card, sha) = put("mine.md", mine);
+        assert_eq!(
+            ok(&card, "my1abc", &sha),
+            Ok(()),
+            "reason: own_persona_refused"
+        );
+        assert_eq!(
+            ok(&card, "other1", &sha),
+            Err("site_role_file"),
+            "reason: role_of_another"
+        );
+        let (keys, ksha) = put("keys.md", "a secret\n");
+        assert_eq!(
+            ok(&keys, "my1abc", &ksha),
+            Err("site_role_file"),
+            "reason: role_not_a_card"
+        );
+        let link = root.join("link.md");
+        std::os::unix::fs::symlink(&card, &link).unwrap();
+        assert_eq!(
+            ok(&link, "my1abc", &sha),
+            Err("site_role_file"),
+            "reason: role_by_link"
+        );
+        let out = d.path().canonicalize().unwrap().join("out.md");
+        std::fs::write(&out, mine).unwrap();
+        assert_eq!(
+            ok(&out, "my1abc", &sha),
+            Err("site_role_file"),
+            "reason: role_outside"
+        );
     }
 
     /// BUG-persona-path-symlink-5b560-1209 (afb95 PREREAD-persona-root-symlink 6; Andy 12-09

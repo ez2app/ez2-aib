@@ -950,6 +950,11 @@ mod tests {
             check.is_some() && check < start.find("crate::sessions::gate(st, req)"),
             "reason: site_seat_started_unchecked"
         );
+        let role = start.find("crate::persona_write::role_is_its_card(&text, &path, &uid, &sha)");
+        assert!(
+            role.is_some() && role < start.find("crate::sessions::gate(st, req)"),
+            "reason: site_role_unchecked"
+        );
     }
 
     /// c2f0b DESIGN-host-reopen-owner r1 (3e53b PREREAD-host-reopen-owner 11-29): a host seat's

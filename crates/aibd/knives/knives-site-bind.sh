@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SB1–SB26: a seat's right to work on a site, signed once by the owner and held against what is true
+# SB1–SB28: a seat's right to work on a site, signed once by the owner and held against what is true
 # now before every start. Both ways: what lets too much through, and what stops or asks for nothing.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -60,3 +60,7 @@ r one_fingerprint_opens_one_seat "o.by.clone())).filter(|s| !s.is_empty())?;" "o
 f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/repos.rs "} else if owner == PageOwner::Site {" "} else if false {"
 # SB26 a start is not checked (red on site_seat_started_unchecked)
 f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/seats.rs "move || crate::site_bind::start(&data, &id, &provider)" "move || { let _ = (&data, &id, &provider); Ok::<_, &'static str>(crate::site_bind::Verdict::Same) }"
+# SB27 any file the list names is told to the AI (red on site_role_unchecked)
+f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/seats.rs "crate::persona_write::role_is_its_card(&text, &path, &uid, &sha)" "{ let _ = (&text, &path, &uid, &sha); Ok::<(), &'static str>(()) }"
+# SB28 the card's file is not read by its rules (red on role_of_another)
+f a_site_seat_is_told_only_its_personas_own_card crates/aibd/src/persona_write.rs "        .and_then(|real| read_checked(&real, uid, sha))" "        .map(|_| { let _ = (uid, sha); })"

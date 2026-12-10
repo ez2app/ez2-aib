@@ -4021,6 +4021,23 @@ pub(crate) async fn start_session(
                 "message": "the seat's right to its site does not stand now; nothing was started",
             }));
         }
+        if let Some(path) = card.text_path.clone() {
+            let (personas, uid) = (st.personas.clone(), card.uid.clone());
+            let sha = card.persona_sha.clone();
+            let own = tokio::task::spawn_blocking(move || {
+                let list = personas.cards_json().ok_or("site_role_file")?;
+                let text = std::fs::read_to_string(list).map_err(|_| "site_role_file")?;
+                crate::persona_write::role_is_its_card(&text, &path, &uid, &sha)
+            })
+            .await
+            .unwrap_or(Err("site_role_file"));
+            if let Err(code) = own {
+                return Err(serde_json::json!({
+                    "code": code,
+                    "message": "the persona's text is not its own card in the persona folder; nothing was started",
+                }));
+            }
+        }
     }
     let claude = argv.first().is_some_and(|p| p == "claude");
     // N-ws-codex-work: a codex work seat's profile names its folder, known only here (an open

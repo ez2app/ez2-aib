@@ -464,7 +464,7 @@ pub fn start_code(code: &str) -> Option<&'static str> {
         "ez2_too_fast",
         "ez2_no_endpoint",
     ];
-    [NOT_BOUND, CHANGED, UNREAD]
+    [NOT_BOUND, CHANGED, UNREAD, "site_role_file"]
         .into_iter()
         .chain(BLOCKED)
         .chain(NOT_KNOWN)
