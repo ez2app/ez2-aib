@@ -46,10 +46,25 @@ wg '    let preview = lookup("AIBD_PREVIEW").as_deref() == Some("1");' \
    '    let preview = lookup("AIBD_PREVIEW").as_deref() == Some("never"); // knife' \
    inside_a_preview_the_handed_real_home_is_the_home
 
-# WT1 a .claude holding only claude's own .cc-writes refuses the work seat's folder (0eed7 VERIFY-realentry-f68d3048 M1)
-python3 scripts/knife.py crates/aibd/src/seats.rs '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {' '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) || any || !any {' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
+# WT1 a .claude holding only claude's own .cc-writes refuses the work seat's folder (0eed7 VERIFY-realentry-f68d3048 M1); red on the first assert_eq (.cc-writes alone gives None)
+python3 scripts/knife.py crates/aibd/src/seats.rs '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {' '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) || true {' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
   -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
-# WT2 anything else in .claude is taken as the trail too
+# WT3 an empty .claude refuses the folder again (5b560 12-11; red on empty_folder_refused). One-line anchor (aeb5c 12-11: xtask knife-anchors reads no quote across lines)
+python3 scripts/knife.py crates/aibd/src/seats.rs '    let Ok(entries) = std::fs::read_dir(&p) else {' '    if std::fs::read_dir(&p).is_ok_and(|mut d| d.next().is_none()) { return true; } let Ok(entries) = std::fs::read_dir(&p) else {' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
+# WT4 the lock of claude's timers refuses the folder (aeb5c 12-11 M1; red on timer_lock_refused)
+python3 scripts/knife.py crates/aibd/src/seats.rs '[&str; 2] = [".cc-writes", "scheduled_tasks.lock"];' '[&str; 2] = [".cc-writes", ".cc-writes"];' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
+# WT5 the tasks themselves are taken as the trail (red on timer_tasks_taken)
+python3 scripts/knife.py crates/aibd/src/seats.rs '[&str; 2] = [".cc-writes", "scheduled_tasks.lock"];' '[&str; 3] = [".cc-writes", "scheduled_tasks.lock", "scheduled_tasks.json"];' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
+# WT6 a .claude that is a link is followed (red on linked_folder_taken). One-line anchor (aeb5c 12-11)
+python3 scripts/knife.py crates/aibd/src/seats.rs '    if meta.file_type().is_symlink() {' '    if meta.file_type().is_symlink() && false {' --expect-fail a_claude_folder_that_is_a_link_or_holds_one_refuses \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_that_is_a_link_or_holds_one_refuses
+# WT7 a link under one of the trail names is taken (red on linked_trail_taken)
+python3 scripts/knife.py crates/aibd/src/seats.rs '        if !e.file_type().is_ok_and(|t| !t.is_symlink()) {' '        if !e.file_type().is_ok_and(|t| !t.is_symlink() || true) {' --expect-fail a_claude_folder_that_is_a_link_or_holds_one_refuses \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_that_is_a_link_or_holds_one_refuses
+# WT2 anything else in .claude is taken as the trail too; red on the assert_eq after settings.json is written next to .cc-writes
 python3 scripts/knife.py crates/aibd/src/seats.rs '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {' '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) && name.is_empty() {' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
   -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
 

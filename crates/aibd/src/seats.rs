@@ -2157,29 +2157,38 @@ pub const PROJECT_DIR: &str = ".claude";
 /// What claude itself writes into a project's `.claude` while it works there (it loads none of
 /// it): a `.claude` holding only these is the seat's own trail, not project settings. Without
 /// this a work seat that did any work was refused at its next restart and its folder at the
-/// next shared open (0eed7 VERIFY-realentry-f68d3048 M1). Anything else in it, or a `.claude`
-/// that cannot be listed, still refuses.
-pub const CLAUDE_OWN_TRAIL: [&str; 1] = [".cc-writes"];
+/// next shared open (0eed7 VERIFY-realentry-f68d3048 M1). An empty one holds nothing to load
+/// either: claude can leave one behind when it is stopped, and the seat was then refused at its
+/// restart (5b560 12-11). `scheduled_tasks.lock` is the lock claude holds while a session has timers
+/// (a pid and a session id, nothing to load); a seat stopped by force leaves it (aeb5c 12-11 M1).
+/// The tasks themselves (`scheduled_tasks.json`) are not on this list: claude would run them.
+/// Anything else in it, a name of these that is a link, a `.claude` that is itself a link (where
+/// it leads can be filled later) or a file, or one that cannot be listed, still refuses.
+pub const CLAUDE_OWN_TRAIL: [&str; 2] = [".cc-writes", "scheduled_tasks.lock"];
 
 /// `dir/.claude` is there and holds something claude would load (see [`CLAUDE_OWN_TRAIL`]).
 fn project_dir_loads(d: &std::path::Path) -> bool {
     let p = d.join(PROJECT_DIR);
-    if std::fs::symlink_metadata(&p).is_err() {
+    let Ok(meta) = std::fs::symlink_metadata(&p) else {
         return false;
+    };
+    if meta.file_type().is_symlink() {
+        return true;
     }
     let Ok(entries) = std::fs::read_dir(&p) else {
         return true;
     };
-    let mut any = false;
     for e in entries {
         let Ok(e) = e else { return true };
         let name = e.file_name();
         if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {
             return true;
         }
-        any = true;
+        if !e.file_type().is_ok_and(|t| !t.is_symlink()) {
+            return true;
+        }
     }
-    !any
+    false
 }
 
 /// The first project file or `.claude` folder found in `dir` or above it (see
@@ -5453,17 +5462,66 @@ mod tests {
             Some(std::fs::canonicalize(&work).unwrap().join(".claude"))
         );
         std::fs::remove_file(dot.join("settings.json")).unwrap();
-        // an empty one, or a .claude that is a file, is not taken as the trail
+        // an empty one, left when claude was stopped, holds nothing to load
         std::fs::remove_dir_all(dot.join(".cc-writes")).unwrap();
+        assert_eq!(
+            project_settings_in(&work, Some(home.path())),
+            None,
+            "reason: empty_folder_refused"
+        );
+        // the lock of claude's timers, left by a seat stopped by force, is its own trail too
+        std::fs::write(dot.join("scheduled_tasks.lock"), r#"{"pid":1}"#).unwrap();
+        assert_eq!(
+            project_settings_in(&work, Some(home.path())),
+            None,
+            "reason: timer_lock_refused"
+        );
+        // the tasks next to it would be run: refused
+        std::fs::write(dot.join("scheduled_tasks.json"), "{}").unwrap();
         assert!(
             project_settings_in(&work, Some(home.path())).is_some(),
-            "empty"
+            "reason: timer_tasks_taken"
         );
+        std::fs::remove_file(dot.join("scheduled_tasks.json")).unwrap();
+        std::fs::remove_file(dot.join("scheduled_tasks.lock")).unwrap();
+        // settings alone, without the trail, refuse
+        std::fs::write(dot.join("settings.json"), "{}").unwrap();
+        assert!(
+            project_settings_in(&work, Some(home.path())).is_some(),
+            "reason: settings_alone_taken"
+        );
+        // a .claude that is a file refuses
         std::fs::remove_dir_all(&dot).unwrap();
         std::fs::write(&dot, "x").unwrap();
         assert!(
             project_settings_in(&work, Some(home.path())).is_some(),
             "file"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_claude_folder_that_is_a_link_or_holds_one_refuses() {
+        use std::os::unix::fs::symlink;
+        let home = tempfile::tempdir().unwrap();
+        let work = home.path().join("seat-work").join("seat_a");
+        let empty = home.path().join("elsewhere");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&empty).unwrap();
+        let dot = work.join(".claude");
+        // empty where it leads now, but it can be filled after the check
+        symlink(&empty, &dot).unwrap();
+        assert!(
+            project_settings_in(&work, Some(home.path())).is_some(),
+            "reason: linked_folder_taken"
+        );
+        std::fs::remove_file(&dot).unwrap();
+        // a link under one of claude's own names is not its trail
+        std::fs::create_dir(&dot).unwrap();
+        symlink(&empty, dot.join(".cc-writes")).unwrap();
+        assert!(
+            project_settings_in(&work, Some(home.path())).is_some(),
+            "reason: linked_trail_taken"
         );
     }
 
