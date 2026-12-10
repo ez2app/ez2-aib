@@ -103,8 +103,8 @@ pub fn turn(path: &Path) -> std::io::Result<Turn> {
 /// Which state to write, in both reminders; the same rule as the `seat_now` tool's description.
 /// `clear` also covers waiting for the person's next message: it makes no card, while `reply`
 /// is reported as stuck on another seat after 30 minutes.
-const STATES_SAY: &str = "還有事能做 state=busy(一般問題照自己的建議先做,不用停下來等);等別席 state=reply;\
-    全部做完,或只是在對話裡等真人回話 state=clear;只有不回答就無法繼續,而且是花錢、刪除、對外、指紋、\
+const STATES_SAY: &str = "真人已經交代的事還在做 state=busy(小細節照自己的建議做,不用停);\
+    真人說先討論、或還在談的,不要先做,state=clear 等回話;等別席 state=reply;全部做完 state=clear;只有不回答就無法繼續,而且是花錢、刪除、對外、指紋、\
     不可逆或方向性的決定才用 state=decide,一般討論、問意見、回報進度都不用";
 
 /// The reason to block, or `None` to let the turn end. `check` is aibd's answer to
@@ -318,8 +318,12 @@ mod tests {
                 "reason: decide_for_anything: {said}"
             );
             assert!(
-                said.contains("只是在對話裡等真人回話 state=clear"),
-                "reason: no_state_for_a_chat: {said}"
+                said.contains("還在談的,不要先做,state=clear 等回話"),
+                "reason: starts_before_it_is_agreed: {said}"
+            );
+            assert!(
+                said.contains("真人已經交代的事還在做 state=busy") && !said.contains("一般問題"),
+                "reason: own_idea_without_an_order: {said}"
             );
             assert!(
                 !said.contains("  "),
