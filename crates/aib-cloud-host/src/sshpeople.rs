@@ -331,7 +331,7 @@ pub fn on_host(signed: &Signed, card: Option<&crate::cardcall::Planned>) -> Done
 mod tests {
     use super::*;
     use crate::sshkeycmd::tests::{
-        ct_line, jump_line, roster, scratch, stopping, Fake, KEY_A, KEY_D,
+        ct_line, jump_line, roster, scratch, stopping, Fake, KEY_A, KEY_B, KEY_D,
     };
     use crate::sshkeycmd::LoginBad;
     use serde_json::Value;
@@ -369,6 +369,17 @@ mod tests {
             key: None,
             until: LATER.into(),
             computer: C2.into(),
+            ..add()
+        }
+    }
+
+    /// Somebody else at the same site.
+    fn other() -> Ask {
+        Ask {
+            user: "u-00000000000000bb".into(),
+            name: "林一".into(),
+            fingerprint: fp(KEY_B),
+            key: Some(aib_cloud::sshkey::valid_ssh_key(KEY_B).unwrap()),
             ..add()
         }
     }
@@ -570,13 +581,7 @@ mod tests {
             w.killed(&mut f, &d, OP1, &add(), at);
             assert_eq!((open_records(&d), lines_with(&f, KEY_D).0), (1, 0));
             // somebody else has to wait
-            let other = Ask {
-                user: "u-00000000000000bb".into(),
-                name: "林一".into(),
-                fingerprint: "SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
-                ..add()
-            };
-            assert_eq!(w.go(&mut f, &d, OP2, &other), Err(refused("unfinished")));
+            assert_eq!(w.go(&mut f, &d, OP2, &other()), Err(refused("unfinished")));
             assert_eq!(w.go(&mut f, &d, OP3, &extend()), Ok(()), "reason: {at}");
             assert_eq!(lines_with(&f, KEY_D), (1, 1), "reason: {at}");
             assert_eq!(open_records(&d), 0, "reason: {at}");
@@ -589,8 +594,9 @@ mod tests {
         let (d, w, mut f) = (scratch("people-none"), World::default(), site());
         w.killed(&mut f, &d, OP1, &add(), "write_roster");
         assert_eq!(open_records(&d), 1);
-        assert_eq!(w.go(&mut f, &d, OP2, &add()), Ok(()));
-        assert_eq!((open_records(&d), lines_with(&f, KEY_D)), (0, (1, 1)));
+        assert_eq!(w.go(&mut f, &d, OP2, &other()), Ok(()));
+        assert_eq!((open_records(&d), lines_with(&f, KEY_B)), (0, (1, 1)));
+        assert_eq!(lines_with(&f, KEY_D), (0, 0));
     }
 
     #[test]
