@@ -1242,6 +1242,31 @@ impl<E: Exec> WhomHost for RealHost<E> {
     }
 }
 
+impl<E: Exec> crate::stopcard::CardHost for RealHost<E> {
+    fn card(&self, serial: &str) -> Result<Option<crate::cards::Card>, String> {
+        let path = self.paths.etc.join("cards").join(serial);
+        match self.cards().card(serial) {
+            Some(c) => Ok(Some(c)),
+            None => match fs::symlink_metadata(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                _ => Err("card_unread".to_owned()),
+            },
+        }
+    }
+
+    fn computer_file(&self, id: &str) -> Result<Option<crate::cards::Computer>, String> {
+        WhomHost::computer(self, id)
+    }
+
+    fn stopped_list(&self) -> Result<Stopped, String> {
+        self.read_stopped().map_err(|b| b.word().to_owned())
+    }
+
+    fn list_rows(&mut self, rows: &[(stoplist::Kind, String)], why: &str) -> Result<(), String> {
+        RealHost::list_rows(self, rows, why)
+    }
+}
+
 impl<E: Exec> KeyStopHost for RealHost<E> {
     fn listed(&self, tenant: &str, key: &str) -> bool {
         self.read_stopped().map_or(true, |l| l.ssh_key(tenant, key))

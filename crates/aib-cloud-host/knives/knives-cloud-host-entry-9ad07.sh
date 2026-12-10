@@ -29,3 +29,29 @@ t '    let adds_ssh_key = new.iter().any(|w| w.0 == Kind::SshKey);' \
 t '        self.has(Kind::SshKey, &format!("{tenant}/{fp}"))' \
   '        self.has(Kind::SshKey, &format!("{tenant}/{fp}")) || self.has(Kind::Entry, &format!("{tenant}/{fp}")) // knife' \
   what_is_added_is_found_as_itself_only
+# SC1-SC8 (DESIGN-card-revoke r4 3a, tests 1, 2, 14): `stop card` lists the serial first, takes out the binding only of
+# the sheet's card, and is never 0 for a serial the host has no card of.
+c() { python3 -I scripts/knife.py crates/aib-cloud-host/src/stopcard.rs "$1" "$2" \
+        --expect-fail "stopcard::tests::$3" \
+        -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "stopcard::tests::$3"; }
+# SC1 a card of another computer is taken for the sheet's
+c '    if card.computer != sheet.computer {' '    if false { // knife' a_serial_not_as_the_sheet_says_is_never_0
+# SC2 a computer of another customer is taken for the sheet's
+c '        Ok(Some(m)) if m.customer != sheet.customer => {' '        Ok(Some(m)) if false && m.customer != sheet.customer => { // knife' \
+  a_serial_not_as_the_sheet_says_is_never_0
+# SC3 a serial the host has no card of ends with 0
+c '            (None, Found::Unknown) => 4,' '            (None, Found::Unknown) => 0, // knife' a_serial_not_as_the_sheet_says_is_never_0
+# SC4 a card file that is not read is taken for none
+c '        Err(w) => return Found::Unread(w),' '        Err(_) => return Found::Unknown, // knife' nothing_unbound_before_the_list
+# SC5 a binding of another key is done
+c '        Bound::No => Err((Some("other"), "bound_otherwise".to_owned())),' '        Bound::No => Ok("other"), // knife' \
+  a_binding_of_another_key_or_no_gate_is_8
+# SC6 a binding is not read back after it is taken out
+c '            if b.unbind(&c.serial, &c.key) && b.look(&c.serial, &c.key) == Bound::Free {' \
+  '            if b.unbind(&c.serial, &c.key) || true { // knife' a_binding_kept_is_8_until_run_again
+# SC7 the serial is not what goes on the list
+c '    if let Err(w) = host.list_rows(&[(Kind::Serial, sheet.serial.clone())], why) {' \
+  '    if let Err(w) = host.list_rows(&[], why) { // knife' a_card_is_listed_then_unbound_and_no_other
+# SC8 a sheet out of shape is read
+c '        (hex_code(serial) && computer_ok(computer) && name_ok(customer)).then(|| Sheet {' \
+  '        (true).then(|| Sheet { // knife' show_writes_nothing

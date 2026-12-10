@@ -6,17 +6,23 @@
 //! - `stop computer <c-…> --ref <word>`, `stop member <tenant> <member> --ref <word>`: them, their own
 //!   SSH keys and everybody they let in ([`crate::stopwhom`]). With `--list` in place of `--ref <word>`
 //!   nothing is changed: who would go with them, for the sheet that asks first;
+//! - `stop card <serial> --computer <c-…> --customer <word> --ref <word>`: one host card
+//!   ([`crate::stopcard`]): its line on the list, then its binding at the gate when its files are the
+//!   sheet's. `--list` in place of `--ref <word>` only says what it found;
 //! - `stop resume`: what is not ended yet, and the connections of a key whose end came
 //!   ([`crate::stopexpiry`]: `ends`), for the timer. Prints nothing when there is nothing to do.
 //!
-//! What it did is one JSON line on stdout, whatever the exit code: 0 done, 7 shut out and still to be
+//! What it did is one JSON line on stdout, whatever the exit code: 0 done, 4 listed and the host has
+//! no such card (a serial one letter off: the real one may be open), 7 shut out and still to be
 //! cleaned up, 8 may still get in, the heaviest of them. A refusal is a word on stderr: 2 nothing of
 //! that kind, or words that are not the command's; 3 something it needs could not be read. Linux
 //! host only; nothing here is for Windows.
 
+use crate::cardwrite::Bind;
 use crate::opstore::LockPaths;
 use crate::sshkeycmd::{key_of, Said};
 use crate::sshkeyopen::Book;
+use crate::stopcard::{show, stop_card, CardEnded, CardHost, Sheet};
 use crate::stopcmd::{found, resume, stop_keys, stop_whom, At, Ended, StopHost, WhomEnded};
 use crate::stopexpiry::{cut_ended, Cut};
 use crate::stoplist::{why_ok, Kind};
@@ -67,10 +73,15 @@ enum Asked {
         whom: Whom,
         why: Option<String>,
     },
+    /// `why`: `None` only says what was found.
+    Card {
+        sheet: Sheet,
+        why: Option<String>,
+    },
     Resume,
 }
 
-const USAGE: &str = "usage: stop ssh-key <tenant> <SHA256:...> --ref <word> | stop computer <c-...> (--ref <word> | --list) | stop member <tenant> <member> (--ref <word> | --list) | stop resume";
+const USAGE: &str = "usage: stop ssh-key <tenant> <SHA256:...> --ref <word> | stop computer <c-...> (--ref <word> | --list) | stop member <tenant> <member> (--ref <word> | --list) | stop card <serial> --computer <c-...> --customer <word> (--ref <word> | --list) | stop resume";
 
 /// `--ref <word>` or `--list`.
 fn why(words: &[&str]) -> Result<Option<String>, &'static str> {
@@ -106,6 +117,11 @@ fn parse(args: &[String]) -> Result<Asked, &'static str> {
                 why: why.to_owned(),
             })
         }
+        ["card", serial, "--computer", computer, "--customer", customer, ref rest @ ..] => {
+            let why = why(rest)?;
+            let sheet = Sheet::of(serial, computer, customer).ok_or("card_shape")?;
+            Ok(Asked::Card { sheet, why })
+        }
         ["computer", id, ref rest @ ..] => whom(Kind::Computer, id, rest),
         ["member", tenant, member, ref rest @ ..] => {
             whom(Kind::Member, &format!("{tenant}/{member}"), rest)
@@ -124,7 +140,9 @@ pub fn cmd(args: &[String]) -> u8 {
                 op: &op,
                 pid: std::process::id(),
             };
-            run(args, &mut crate::sshkeyhost::RealHost::host(), &at)
+            let bind = crate::cardwrite::host_bind();
+            let bind = bind.as_deref().map_err(String::as_str);
+            run(args, &mut crate::sshkeyhost::RealHost::host(), bind, &at)
         }
         (Err(_), _) => refused(3, "unread:host_lock"),
         (_, Err(_)) => refused(3, "unread:random"),
@@ -149,9 +167,21 @@ fn refused(rc: u8, word: &str) -> Said {
 }
 
 /// The command with a host and a lock of the caller's.
-pub fn run(args: &[String], host: &mut dyn StopHost, at: &At) -> Said {
+pub fn run<H: StopHost + CardHost>(
+    args: &[String],
+    host: &mut H,
+    bind: Result<&dyn Bind, &str>,
+    at: &At,
+) -> Said {
     let (ended, whoms) = match parse(args) {
         Err(w) => return refused(2, &format!("refused:{w}")),
+        Ok(Asked::Card { sheet, why }) => {
+            let e = match why {
+                None => show(host, bind, &sheet),
+                Some(why) => stop_card(host, bind, &sheet, &why),
+            };
+            return card_said(&e);
+        }
         Ok(Asked::Resume) => {
             let stops = resume(host, at);
             // an end is cut though the stops could not be read
@@ -177,6 +207,14 @@ pub fn run(args: &[String], host: &mut dyn StopHost, at: &At) -> Said {
         }
     };
     said(&ended, &whoms, &[])
+}
+
+fn card_said(e: &CardEnded) -> Said {
+    Said {
+        rc: e.exit_code(),
+        out: json!({ "cards": [e.json()] }).to_string(),
+        err: String::new(),
+    }
 }
 
 fn timer_said(stops: Result<(Vec<Ended>, Vec<WhomEnded>), String>, ends: &[Cut]) -> Said {
@@ -303,6 +341,13 @@ mod tests {
         assert_eq!(parse(&words("resume")), Ok(Asked::Resume));
         let ok = parse(&words(&format!("ssh-key t1 {FP} --ref sheet-1")));
         assert!(matches!(ok, Ok(Asked::Key { .. })), "{ok:?}");
+        let card = parse(&words(
+            "card 00000000000000aa --computer c-00000000000000c1 --customer ez2pm --ref sheet-1",
+        ));
+        assert!(
+            matches!(&card, Ok(Asked::Card { why: Some(w), .. }) if w == "sheet-1"),
+            "{card:?}"
+        );
         for (line, word) in [
             (format!("ssh-key T/1 {FP} --ref sheet-1"), "key_shape"),
             (
@@ -310,6 +355,15 @@ mod tests {
                 "key_shape",
             ),
             (format!("ssh-key t1 {FP} --ref Sheet_1"), "ref_shape"),
+            (
+                "card 00000000000000AA --computer c-00000000000000c1 --customer ez2pm --list"
+                    .to_owned(),
+                "card_shape",
+            ),
+            (
+                "card 00000000000000aa --computer c-1 --customer ez2pm --ref s-1".to_owned(),
+                "card_shape",
+            ),
         ] {
             assert_eq!(parse(&words(&line)), Err(word), "{line}");
         }
@@ -319,6 +373,8 @@ mod tests {
             "ssh-key t1",
             "computer c-1",
             "member t1 --list",
+            "card 00000000000000aa --ref sheet-1",
+            "card 00000000000000aa --customer ez2pm --computer c-00000000000000c1 --list",
         ] {
             let e = parse(&words(line)).err().unwrap_or_default();
             assert!(e.starts_with("usage"), "{line}: {e}");
