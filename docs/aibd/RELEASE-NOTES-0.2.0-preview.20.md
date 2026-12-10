@@ -1,6 +1,6 @@
 # aibd 0.2.0-preview.20（預覽版）
 
-> AIB 2.0 Rust 核心的第二十個預覽版。**aibd 這一版調整「安全」席與管主機席的啟動設定，以及文字送給 AI 的方式；建議更新，並重新開啟這兩種席。** aib-drive、aib-slice 沒有自己的改動。其他新東西在雲端主機那一支（aib-cloud-host），見 [cloud-host 0.2.0-preview.20 說明](../cloud-host/CLOUD-HOST-RELEASE-NOTES-0.2.0-preview.20.md)。Python 版 aib（1.x）已停止開發，不再修；安裝這一版不會移除或更動現有的 1.x。
+> AIB 2.0 Rust 核心的第二十個預覽版。**aibd 這一版調整「安全」席與管主機席的啟動設定，以及文字送給 AI 的方式；建議更新，並重新開啟這兩種席。** aib-drive、aib-slice 只跟著換版本號。其他新東西在雲端主機那一支（aib-cloud-host），見 [cloud-host 0.2.0-preview.20 說明](../cloud-host/CLOUD-HOST-RELEASE-NOTES-0.2.0-preview.20.md)。Python 版 aib（1.x）已停止開發，不再修；安裝這一版不會移除或更動現有的 1.x。
 
 > **管理主機與管理網站仍是預覽功能：請只交給可以丟掉的測試站與測試容器，不要交正式站。**
 
@@ -12,7 +12,8 @@
 - aibd 的程式碼和 aibd-v0.2.0-preview.19 相比，只改了上面那一項；cloud-host 的驗證在它自己的說明裡。
 
 ## In English
-aibd 0.2.0-preview.20 changes the settings that safe seats and host seats start with, and how text is passed to the AI. We recommend updating, then closing your open safe and host seats and opening them again. aib-drive and aib-slice have no changes of their own. What else is new in this version is in the cloud host (aib-cloud-host); see the cloud-host 0.2.0-preview.20 notes. Hand the host and site features only test sites and test containers you can throw away.
+### What is new
+aibd 0.2.0-preview.20 changes the settings that safe seats and host seats start with, and how text is passed to the AI. We recommend updating, then closing your open safe and host seats and opening them again. aib-drive and aib-slice only follow the version number. What else is new in this version is in the cloud host (aib-cloud-host); see the cloud-host 0.2.0-preview.20 notes. Hand the host and site features only test sites and test containers you can throw away.
 
 ## 支援平台
 | 平台 | 檔案 |
