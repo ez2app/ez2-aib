@@ -95,6 +95,19 @@ case_knives_ran_nothing() {
   edit knives_ran_nothing jobs-7.json '(.jobs[] | select(.name == "cloud decision knives (macOS)") | .steps[0].conclusion) = "success"'
   expect knives_ran_nothing 1 "cloud decision knives (macOS):not_run"
 }
+# 9ad07 12-08 (aeb5c L1): the crate knives aggregate and its eight shards. On a stale main push (main moved
+# on, DECISION-17 tip gate) the shards run nothing on ubuntu and stay green; only the aggregate's no-op
+# step says so, because the shard names do not end in "knives (macOS)"
+crate_cells() { # crate_cells <case> <conclusion of the aggregate's no-op step: skipped = ran, success = stale>
+  edit "$1" jobs-7.json '.jobs += [{name: "crate knives (macOS)", conclusion: "success", steps: [
+      {name: "no Rust path changed, nothing else to run", conclusion: "'"$2"'"},
+      {name: "all crate knives cells passed", conclusion: "success"}]}]
+    + [range(1; 9) | {name: "crate knives (macOS, \(.)/8)", conclusion: "success", steps: [
+      {name: "no Rust path changed, nothing else to run", conclusion: (if "'"$2"'" == "success" then "success" else "skipped" end)},
+      {name: "crate knives (macOS-only)", conclusion: (if "'"$2"'" == "success" then "skipped" else "success" end)}]}]'
+}
+case_crate_ran() { green crate_ran; crate_cells crate_ran skipped; expect crate_ran 0 "pass (ok)"; }
+case_crate_stale() { green crate_stale; crate_cells crate_stale success; expect crate_stale 1 "crate knives (macOS):not_run"; }
 case_clippy_skipped() { green clippy_skipped; edit clippy_skipped jobs-7.json '(.jobs[] | select(.name == "rust (macos-latest)") | .steps[] | select(.name == "clippy") | .conclusion) = "skipped"'; expect clippy_skipped 1 "rust (macos-latest):clippy"; }
 case_tests_skipped() { green tests_skipped; edit tests_skipped jobs-7.json '(.jobs[] | select(.name == "rust (windows-latest)") | .steps[] | select(.name == "test") | .conclusion) = "skipped"'; expect tests_skipped 1 "rust (windows-latest):test"; }
 case_unreadable() { green unreadable; rm "$work/unreadable/jobs-7.json"; expect unreadable 2 "jobs_unreadable"; }
@@ -125,7 +138,7 @@ case_ledger() {
 
 all="green not_on_main ahead_of_main no_run fork_run pr_run other_branch other_sha still_running run_red
   last_run_counts rerun_green_counts windows_missing macos_missing decision_missing cloud_host_missing
-  knives_split macos_red knives_red new_knives_red nothing_ran knives_ran_nothing
+  knives_split macos_red knives_red new_knives_red nothing_ran knives_ran_nothing crate_ran crate_stale
   clippy_skipped tests_skipped unreadable bad_args ledger"
 for c in ${1:-$all}; do "case_$c"; done
 [ $fails = 0 ] && echo "mainline-green tests: all held" || { echo "mainline-green tests: $fails failed"; exit 1; }

@@ -22,6 +22,34 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # 12-08 DECISION-17 延伸(9ad07,5b560 選 B):ci.yml 的 tip 閘搬來 aibd。main 每推一次就整輪 macOS 格
+  #   (crate knives (macOS, N/8) x8、cloud decision / cloud-host command knives),main 往前走了舊那輪還佔著
+  #   GitHub macOS 名額(帳號同時 5 格;12-08 main 推送 47998092671 的 4/8、5/8 在 main 前進後還在跑)。
+  #   同 ci.yml:main 推送且已不是頭碼(stale)⇒ 這三支 macOS 刀格改在 ubuntu、只印 macos_unverified;
+  #   PR 一律 stale=false;讀不到頭碼 ⇒ 當最新照跑。最新那輪照跑全套刀格。頂層 concurrency(DECISION-8)不動。
+  #   彙總格 crate knives (macOS) 也讀 tip:stale 時跑同名的 no-op 步,mainline-green.sh 才看得出 crate 這條沒真跑。
+  #   rust (macos-latest) 這次不接:aib-xtask docs-only-ci 逐字釘住 rust 的 needs / runs-on / RUN 三行。
+  #   腳本與 ci.yml 的 tip 同一段(xtask/src/docs_only_ci.rs 的 aibd-tip-gate 比對兩邊),改一邊要一起改。
+  tip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      stale: ${{ steps.t.outputs.stale }}
+      head: ${{ steps.t.outputs.head }}
+    steps:
+      - id: t
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != push ]; then echo "stale=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha) || head=""
+          if [ -z "$head" ]; then
+            echo "::warning::could not read the head of $GITHUB_REF_NAME; treating this run as the newest (macOS runs)"
+            echo "stale=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          if [ "$head" = "$GITHUB_SHA" ]; then echo "stale=false" >> "$GITHUB_OUTPUT"
+          else echo "stale=true" >> "$GITHUB_OUTPUT"; echo "::notice::$GITHUB_REF_NAME moved on to $head; macOS cells of this run ($GITHUB_SHA) are skipped (macos_unverified)"; fi
   changes:
     runs-on: ubuntu-latest
     # 10: the no-new-python step builds aib-xtask cold (S59)
@@ -4020,7 +4048,7 @@ jobs:
 
   cloud-knives:
     name: cloud decision knives (macOS)
-    needs: changes
+    needs: [changes, tip]
     # changes red / skipped ⇒ still reach the step below that turns the cell red (else a required cell just waits)
     if: ${{ !cancelled() }}
     # 180 (ebab8 11-29 20:1x): twice the 90 below, for a macOS runner twice as slow (#906 run 46252525314).
@@ -4034,7 +4062,7 @@ jobs:
     # keeps its name. AIB_MAC_SELFHOSTED=off sends it back to GitHub's runners; AIB_KNIVES_SELFHOSTED=off sends
     # only the two knife cells back (one runner runs the three cells one after another; a9136 L1).
     # Keep this condition in step with the rust job's and the other knife cell's (three copies, a9136 N2).
-    runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.mac == 'false') && 'ubuntu-latest'
+    runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.mac == 'false' || needs.tip.outputs.stale == 'true') && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
                && github.event.pull_request.head.repo.full_name == github.repository
@@ -4044,19 +4072,29 @@ jobs:
          && fromJSON('["self-hosted","macOS","ARM64","ez2-aib-mac"]')
       || 'macos-latest' }}
     env:
-      RUN: ${{ needs.changes.outputs.run != 'false' && needs.changes.outputs.mac != 'false' }}
+      RUN: ${{ needs.changes.outputs.run != 'false' && needs.changes.outputs.mac != 'false' && needs.tip.outputs.stale != 'true' }}
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
       RUSTFLAGS: "-D warnings"
     steps:
-      - name: upstream job (changes) must have passed
-        if: needs.changes.result != 'success'
+      - name: upstream jobs (changes / tip) must have passed
+        if: needs.changes.result != 'success' || needs.tip.result != 'success'
         run: |
-          echo "::error::changes=${{ needs.changes.result }} — this cell is red because the change detection did not pass"
+          echo "::error::changes=${{ needs.changes.result }} tip=${{ needs.tip.result }} — this cell is red because an upstream job did not pass"
           exit 1
+      # 12-08 DECISION-17 延伸(9ad07):stale 也走這一步、步名不改 —— mainline-green.sh 認這個步名
+      #   「有跑 ⇒ 沒真跑」,所以 main 已前進的那輪(macos_unverified)不會被當成可發版的全綠。
       - name: no Rust path changed, nothing else to run
         if: env.RUN != 'true'
-        run: echo "::notice::no Rust path changed (see the changes job; RUST_CI_PATHS in aib/tools/release/docs_only.py); this cell is not run"
+        env:
+          STALE: ${{ needs.tip.outputs.stale }}
+          TIP_HEAD: ${{ needs.tip.outputs.head }}
+        run: |
+          if [ "$STALE" = true ]; then
+            echo "::warning::macos_unverified — main moved on to $TIP_HEAD; this commit ($GITHUB_SHA) has no macOS result of its own for this cell"
+          else
+            echo "::notice::no Rust path changed (see the changes job; RUST_CI_PATHS in aib/tools/release/docs_only.py); this cell is not run"
+          fi
       - uses: actions/checkout@v4
         if: env.RUN == 'true'
       - name: Toolchain (pinned by rust-toolchain.toml)
@@ -4364,7 +4402,7 @@ jobs:
   # would leave its third of the scripts run nowhere while the matrix result still reads success).
   crate-knives-macos:
     name: crate knives (macOS, ${{ matrix.shard }})
-    needs: changes
+    needs: [changes, tip]
     if: ${{ !cancelled() }}
     # Step 300 / job 330 minutes, and each script's own limit three times what `knife-shards limits` says (ebab8,
     # 3e53b 11-29 20:1x, #906 run 46252525314: the macOS runners ran about twice as slow as in the afternoon, four
@@ -4392,7 +4430,7 @@ jobs:
         # have run up to about twice the table). Before: 8
         shard: ["1/3", "2/3", "3/3"]
     timeout-minutes: 330
-    runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.mac == 'false') && 'ubuntu-latest'
+    runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.mac == 'false' || needs.tip.outputs.stale == 'true') && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
                && github.event.pull_request.head.repo.full_name == github.repository
@@ -4402,19 +4440,29 @@ jobs:
          && fromJSON('["self-hosted","macOS","ARM64","ez2-aib-mac"]')
       || 'macos-latest' }}
     env:
-      RUN: ${{ needs.changes.outputs.run != 'false' && needs.changes.outputs.mac != 'false' }}
+      RUN: ${{ needs.changes.outputs.run != 'false' && needs.changes.outputs.mac != 'false' && needs.tip.outputs.stale != 'true' }}
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
       RUSTFLAGS: "-D warnings"
     steps:
-      - name: upstream job (changes) must have passed
-        if: needs.changes.result != 'success'
+      - name: upstream jobs (changes / tip) must have passed
+        if: needs.changes.result != 'success' || needs.tip.result != 'success'
         run: |
-          echo "::error::changes=${{ needs.changes.result }} — this cell is red because the change detection did not pass"
+          echo "::error::changes=${{ needs.changes.result }} tip=${{ needs.tip.result }} — this cell is red because an upstream job did not pass"
           exit 1
+      # 12-08 DECISION-17 延伸(9ad07):stale 也走這一步、步名不改 —— mainline-green.sh 認這個步名
+      #   「有跑 ⇒ 沒真跑」,所以 main 已前進的那輪(macos_unverified)不會被當成可發版的全綠。
       - name: no Rust path changed, nothing else to run
         if: env.RUN != 'true'
-        run: echo "::notice::no Rust path changed (see the changes job; RUST_CI_PATHS in aib/tools/release/docs_only.py); this cell is not run"
+        env:
+          STALE: ${{ needs.tip.outputs.stale }}
+          TIP_HEAD: ${{ needs.tip.outputs.head }}
+        run: |
+          if [ "$STALE" = true ]; then
+            echo "::warning::macos_unverified — main moved on to $TIP_HEAD; this commit ($GITHUB_SHA) has no macOS result of its own for this cell"
+          else
+            echo "::notice::no Rust path changed (see the changes job; RUST_CI_PATHS in aib/tools/release/docs_only.py); this cell is not run"
+          fi
       - uses: actions/checkout@v4
         if: env.RUN == 'true'
       - name: Toolchain (pinned by rust-toolchain.toml)
@@ -4528,13 +4576,20 @@ jobs:
 
   crate-knives-gate:
     name: crate knives (macOS)
-    needs: [changes, crate-knives, crate-knives-macos]
+    needs: [changes, crate-knives, crate-knives-macos, tip]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
     steps:
+      # 12-08 DECISION-17 延伸(9ad07,aeb5c L1):8 格 crate knives (macOS, N/8) 的名字不以 "knives (macOS)" 結尾,
+      #   mainline-green.sh 只看這個彙總格;stale 時這裡跑同名的 no-op 步 ⇒ 判 not_run,stale 那輪不能發版。步名不改。
+      - name: no Rust path changed, nothing else to run
+        if: needs.tip.outputs.stale == 'true'
+        env:
+          TIP_HEAD: ${{ needs.tip.outputs.head }}
+        run: echo "::warning::macos_unverified — main moved on to $TIP_HEAD; the crate knives (macOS, N/8) cells of this commit ($GITHUB_SHA) did not run"
       - name: all crate knives cells passed
         env:
           CELLS: ${{ needs.crate-knives.result }}
@@ -4619,7 +4674,7 @@ jobs:
 
   cloud-host-knives:
     name: cloud-host command knives (macOS)
-    needs: changes
+    needs: [changes, tip]
     # changes red / skipped ⇒ still reach the step below that turns the cell red (else a required cell just waits)
     if: ${{ !cancelled() }}
     # 90: ~29 min inside the macOS rust cell (11-12), but as its own job on #732 run 43273505548 it was cancelled at
@@ -4635,7 +4690,7 @@ jobs:
     # keeps its name. AIB_MAC_SELFHOSTED=off sends it back to GitHub's runners; AIB_KNIVES_SELFHOSTED=off sends
     # only the two knife cells back (one runner runs the three cells one after another; a9136 L1).
     # Keep this condition in step with the rust job's and the other knife cell's (three copies, a9136 N2).
-    runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.cloud_host == 'false' || needs.changes.outputs.mac == 'false') && 'ubuntu-latest'
+    runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.cloud_host == 'false' || needs.changes.outputs.mac == 'false' || needs.tip.outputs.stale == 'true') && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
           && ((github.event_name == 'pull_request'
                && github.event.pull_request.head.repo.full_name == github.repository
@@ -4645,19 +4700,29 @@ jobs:
          && fromJSON('["self-hosted","macOS","ARM64","ez2-aib-mac"]')
       || 'macos-latest' }}
     env:
-      RUN: ${{ needs.changes.outputs.run != 'false' && needs.changes.outputs.cloud_host != 'false' && needs.changes.outputs.mac != 'false' }}
+      RUN: ${{ needs.changes.outputs.run != 'false' && needs.changes.outputs.cloud_host != 'false' && needs.changes.outputs.mac != 'false' && needs.tip.outputs.stale != 'true' }}
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
       RUSTFLAGS: "-D warnings"
     steps:
-      - name: upstream job (changes) must have passed
-        if: needs.changes.result != 'success'
+      - name: upstream jobs (changes / tip) must have passed
+        if: needs.changes.result != 'success' || needs.tip.result != 'success'
         run: |
-          echo "::error::changes=${{ needs.changes.result }} — this cell is red because the change detection did not pass"
+          echo "::error::changes=${{ needs.changes.result }} tip=${{ needs.tip.result }} — this cell is red because an upstream job did not pass"
           exit 1
+      # 12-08 DECISION-17 延伸(9ad07):stale 也走這一步、步名不改 —— mainline-green.sh 認這個步名
+      #   「有跑 ⇒ 沒真跑」,所以 main 已前進的那輪(macos_unverified)不會被當成可發版的全綠。
       - name: no Rust path changed, nothing else to run
-        if: needs.changes.outputs.run == 'false'
-        run: echo "::notice::no Rust path changed (see the changes job; RUST_CI_PATHS in aib/tools/release/docs_only.py); this cell is not run"
+        if: needs.changes.outputs.run == 'false' || needs.tip.outputs.stale == 'true'
+        env:
+          STALE: ${{ needs.tip.outputs.stale }}
+          TIP_HEAD: ${{ needs.tip.outputs.head }}
+        run: |
+          if [ "$STALE" = true ]; then
+            echo "::warning::macos_unverified — main moved on to $TIP_HEAD; this commit ($GITHUB_SHA) has no macOS result of its own for this cell"
+          else
+            echo "::notice::no Rust path changed (see the changes job; RUST_CI_PATHS in aib/tools/release/docs_only.py); this cell is not run"
+          fi
       # S66-0d: one notice and one summary line per skip, kind=path_skip, so each skipped pull request can be
       # checked against this cell's result on main after it merges (519d0 watches for a week)
       - name: aib-cloud-host closure untouched, nothing else to run

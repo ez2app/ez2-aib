@@ -1034,6 +1034,215 @@ pub fn ci_required_cells(ci: &str) -> Res {
     Ok(())
 }
 
+/// 12-08 DECISION-17 extended (9ad07): the aibd.yml macOS knife cells a stale main push moves to
+/// ubuntu (`tip` job, the same script as ci.yml's). rust (macos-latest) is not one of them: its
+/// needs / runs-on / RUN lines are pinned by [`aibd_cells`].
+pub const AIBD_TIP_JOBS: [&str; 3] = ["cloud-knives", "crate-knives-macos", "cloud-host-knives"];
+/// The step a stale cell runs. mainline-green.sh refuses a run where this step ran, so a stale
+/// (macos_unverified) run never reads as a releasable all-green run: the name must not change.
+const NOOP_STEP: &str = "name: no Rust path changed, nothing else to run\n";
+
+/// The top-level `concurrency:` block of a workflow (its indented lines).
+fn top_concurrency(yml: &str) -> Option<String> {
+    let mut it = yml.split_inclusive('\n');
+    it.by_ref().find(|l| *l == "concurrency:\n")?;
+    Some(it.take_while(|l| l.starts_with("  ")).collect())
+}
+
+/// The `run: |` script of a workflow's `tip` job.
+pub fn tip_script(yml: &str) -> Option<String> {
+    step_script(&job(yml, "tip")?, "      - id: t\n")
+}
+
+/// aibd.yml `tip` job and the macOS knife cells that read it; the top-level concurrency
+/// (11-08 DECISION-8 item 3) stays the same as ci.yml's.
+pub fn aibd_tip_gate(aibd: &str, ci: &str) -> Res {
+    let ca = top_concurrency(aibd).ok_or("aibd.yml: no top-level concurrency")?;
+    ensure!(
+        Some(&ca) == top_concurrency(ci).as_ref(),
+        "aibd.yml top-level concurrency differs from ci.yml's (DECISION-8: one rule for both)"
+    );
+    ensure!(
+        ca.contains("|| github.sha }}")
+            && ca.contains("  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"),
+        "aibd.yml top-level concurrency: main by github.sha, only pull requests cancel; got {ca:?}"
+    );
+    let t = job(aibd, "tip").ok_or("aibd.yml: no tip job")?;
+    for s in [
+        "    runs-on: ubuntu-latest\n",
+        "      stale: ${{ steps.t.outputs.stale }}\n",
+        "      head: ${{ steps.t.outputs.head }}\n",
+        "          GH_TOKEN: ${{ github.token }}\n",
+    ] {
+        ensure!(t.contains(s), "aibd.yml tip job lacks {s:?}");
+    }
+    let mine = tip_script(aibd).ok_or("aibd.yml tip: no `- id: t` run script")?;
+    let theirs = tip_script(ci).ok_or("ci.yml tip: no `- id: t` run script")?;
+    ensure!(
+        mine == theirs,
+        "aibd.yml tip script differs from ci.yml's (one script, change both):\n{mine}\n---\n{theirs}"
+    );
+    for name in AIBD_TIP_JOBS {
+        let j = job(aibd, name).ok_or_else(|| format!("aibd.yml: no {name} job"))?;
+        ensure!(
+            j.lines().any(|l| l == "    needs: [changes, tip]"),
+            "{name}: `    needs: [changes, tip]`"
+        );
+        ensure!(
+            j.lines().any(|l| l == "    if: ${{ !cancelled() }}"),
+            "{name}: `    if: ${{{{ !cancelled() }}}}` (reach the red step when tip / changes is red)"
+        );
+        let ro =
+            runs_on_expr(&j).ok_or_else(|| format!("{name}: no `    runs-on: ${{{{ ... }}}}`"))?;
+        let ubuntu = ro
+            .split("&& 'ubuntu-latest'")
+            .next()
+            .filter(|h| h.len() < ro.len())
+            .ok_or_else(|| format!("{name} runs-on: no `&& 'ubuntu-latest'` branch: {ro:?}"))?;
+        ensure!(
+            ubuntu.contains("|| needs.tip.outputs.stale == 'true')"),
+            "{name} runs-on: a stale main push must take the ubuntu branch first: {ro:?}"
+        );
+        let run = j
+            .lines()
+            .find_map(|l| l.strip_prefix("      RUN: "))
+            .ok_or_else(|| format!("{name}: no RUN line"))?;
+        ensure!(
+            run.ends_with(" && needs.tip.outputs.stale != 'true' }}"),
+            "{name}: RUN must end with `&& needs.tip.outputs.stale != 'true' }}}}`: {run:?}"
+        );
+        ensure!(
+            j.contains("if: needs.changes.result != 'success' || needs.tip.result != 'success'"),
+            "{name}: no red step for changes / tip"
+        );
+        let st = steps(&j).ok_or_else(|| format!("{name}: no steps"))?;
+        let noop = st
+            .iter()
+            .find(|s| s.starts_with(NOOP_STEP))
+            .ok_or_else(|| format!("{name}: no step {NOOP_STEP:?}"))?;
+        ensure!(
+            noop.contains("        if: env.RUN != 'true'\n")
+                || noop.contains("|| needs.tip.outputs.stale == 'true'\n"),
+            "{name}: the no-op step must run when stale (mainline-green.sh reads it): {noop:?}"
+        );
+        ensure!(
+            noop.contains("STALE: ${{ needs.tip.outputs.stale }}")
+                && noop.contains("::warning::macos_unverified"),
+            "{name}: a stale cell must print macos_unverified"
+        );
+    }
+    // aeb5c L1: the eight `crate knives (macOS, N/8)` names do not end in "knives (macOS)", so
+    // mainline-green.sh reads only the aggregate cell; on a stale run it must run the no-op step
+    let g = job(aibd, "crate-knives-gate").ok_or("aibd.yml: no crate-knives-gate job")?;
+    ensure!(
+        g.lines()
+            .any(|l| l == "    needs: [changes, crate-knives, crate-knives-macos, tip]"),
+        "crate-knives-gate: `    needs: [changes, crate-knives, crate-knives-macos, tip]`"
+    );
+    let st = steps(&g).ok_or("crate-knives-gate: no steps")?;
+    let noop = st
+        .iter()
+        .find(|s| s.starts_with(NOOP_STEP))
+        .ok_or_else(|| {
+            format!("crate-knives-gate: no step {NOOP_STEP:?} (mainline-green.sh reads it)")
+        })?;
+    ensure!(
+        noop.contains("        if: needs.tip.outputs.stale == 'true'\n")
+            && noop.contains("::warning::macos_unverified"),
+        "crate-knives-gate: the no-op step must run and print macos_unverified when stale: {noop:?}"
+    );
+    Ok(())
+}
+
+/// Run a `tip` script with a fake `gh` that prints `head` (empty = cannot read): (rc, GITHUB_OUTPUT).
+fn run_tip(
+    script: &str,
+    event: &str,
+    sha: &str,
+    head: &str,
+) -> Result<(i32, BTreeMap<String, String>), String> {
+    let td = Tmp::new("tip")?;
+    let fb = td.0.join("bin");
+    put(
+        &fb,
+        "gh",
+        b"#!/bin/sh\n[ -n \"$FAKE_HEAD\" ] || exit 1\nprintf '%s\\n' \"$FAKE_HEAD\"\n",
+    )?;
+    make_exec(&fb.join("gh"))?;
+    let gho = td.0.join("gho");
+    std::fs::write(&gho, "").map_err(|e| format!("{}: {e}", gho.display()))?;
+    let path = format!(
+        "{}:{}",
+        fb.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let p = Command::new("bash")
+        .args(["-eo", "pipefail", "-c", script])
+        .env("PATH", path)
+        .env("GITHUB_EVENT_NAME", event)
+        .env("GITHUB_SHA", sha)
+        .env("GITHUB_REF_NAME", "main")
+        .env("GITHUB_REPOSITORY", "o/r")
+        .env("GITHUB_OUTPUT", &gho)
+        .env("FAKE_HEAD", head)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("bash: {e}"))?;
+    let kv = std::fs::read_to_string(&gho)
+        .map_err(|e| format!("{}: {e}", gho.display()))?
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    Ok((p.status.code().unwrap_or(-1), kv))
+}
+
+/// aibd.yml `tip` script, run with bash: only an older main push is stale; a pull request and an
+/// unreadable head are not.
+pub fn aibd_tip_runs(aibd: &str) -> Res {
+    let script = tip_script(aibd).ok_or("aibd.yml tip: no `- id: t` run script")?;
+    let (a, b) = ("a".repeat(40), "b".repeat(40));
+    let kv = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    };
+    for (event, head, want, why) in [
+        (
+            "push",
+            a.as_str(),
+            kv(&[("head", &a), ("stale", "false")]),
+            "main push of the head",
+        ),
+        (
+            "push",
+            b.as_str(),
+            kv(&[("head", &b), ("stale", "true")]),
+            "main moved on",
+        ),
+        (
+            "pull_request",
+            b.as_str(),
+            kv(&[("stale", "false")]),
+            "a pull request is never stale",
+        ),
+        (
+            "push",
+            "",
+            kv(&[("stale", "false")]),
+            "head unreadable => newest, macOS runs",
+        ),
+    ] {
+        let got = run_tip(&script, event, &a, head)?;
+        ensure!(
+            got == (0, want.clone()),
+            "tip {why} (event {event}, head {head:?}): want (0, {want:?}), got {got:?}"
+        );
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------------------------
 // Checks that run the tool or read the repository
 
@@ -1907,6 +2116,12 @@ pub fn checks() -> Vec<Check> {
         ("aibd-on", |cx| text_check(cx, AIBD_YML, aibd_on)),
         ("aibd-cells", |cx| text_check(cx, AIBD_YML, aibd_cells)),
         ("aibd-snippet", |cx| text_check(cx, AIBD_YML, aibd_snippet)),
+        ("aibd-tip-gate", |cx| {
+            aibd_tip_gate(&cx.read(AIBD_YML)?, &cx.read(CI_YML)?)
+        }),
+        ("aibd-tip-runs", |cx| {
+            text_check(cx, AIBD_YML, aibd_tip_runs)
+        }),
         ("ci-decide-snippet", |cx| {
             text_check(cx, CI_YML, ci_decide_snippet)
         }),
@@ -2072,6 +2287,144 @@ mod tests {
         aibd_cells(&aibd()).unwrap();
         ci_docs_job(&ci()).unwrap();
         ci_required_cells(&ci()).unwrap();
+        aibd_tip_gate(&aibd(), &ci()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_aibd_tip_script_marks_only_an_older_main_push_stale() {
+        aibd_tip_runs(&aibd()).unwrap();
+        let s = tip_script(&aibd()).unwrap();
+        let (a, b) = ("a".repeat(40), "b".repeat(40));
+        let kv = |p: &[(&str, &str)]| -> BTreeMap<String, String> {
+            p.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect()
+        };
+        assert_eq!(
+            run_tip(&s, "push", &a, &a).unwrap(),
+            (0, kv(&[("head", &a), ("stale", "false")]))
+        );
+        assert_eq!(
+            run_tip(&s, "push", &a, &b).unwrap(),
+            (0, kv(&[("head", &b), ("stale", "true")]))
+        );
+        assert_eq!(
+            run_tip(&s, "pull_request", &a, &b).unwrap(),
+            (0, kv(&[("stale", "false")]))
+        );
+        assert_eq!(
+            run_tip(&s, "push", &a, "").unwrap(),
+            (0, kv(&[("stale", "false")]))
+        );
+    }
+
+    // Positive controls for the tip gate: each problem, written into a copy of the real text, is red.
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tip_script_that_judges_a_pull_request_is_red() {
+        let y = swap(
+            &aibd(),
+            "          if [ \"$GITHUB_EVENT_NAME\" != push ]; then echo \"stale=false\" >> \"$GITHUB_OUTPUT\"; exit 0; fi\n          head=",
+            "          head=",
+        );
+        assert!(aibd_tip_runs(&y).unwrap_err().contains("never stale"));
+        assert!(aibd_tip_gate(&y, &ci())
+            .unwrap_err()
+            .contains("differs from ci.yml"));
+        // a gh that cannot read the head must not mark the run stale
+        let y = swap(
+            &aibd(),
+            "            echo \"stale=false\" >> \"$GITHUB_OUTPUT\"; exit 0\n          fi\n          echo \"head=$head\"",
+            "            echo \"stale=true\" >> \"$GITHUB_OUTPUT\"; exit 0\n          fi\n          echo \"head=$head\"",
+        );
+        assert!(aibd_tip_runs(&y).unwrap_err().contains("unreadable"));
+    }
+
+    #[test]
+    fn an_ungated_macos_knife_cell_is_red() {
+        let y = aibd();
+        let gate = |t: &str| aibd_tip_gate(t, &ci()).unwrap_err();
+        // cloud-knives without tip in needs
+        let cut = |old: &str, new: &str, job_name: &str| {
+            let j = job(&y, job_name).unwrap();
+            let nj = swap(&j, old, new);
+            swap(&y, &j, &nj)
+        };
+        for name in AIBD_TIP_JOBS {
+            assert!(gate(&cut(
+                "    needs: [changes, tip]\n",
+                "    needs: changes\n",
+                name
+            ))
+            .contains("needs: [changes, tip]"));
+            assert!(gate(&cut(
+                " || needs.tip.outputs.stale == 'true') && 'ubuntu-latest'",
+                ") && 'ubuntu-latest'",
+                name
+            ))
+            .contains("ubuntu branch first"));
+            assert!(gate(&cut(
+                " && needs.tip.outputs.stale != 'true' }}",
+                " }}",
+                name
+            ))
+            .contains("RUN must end"));
+            assert!(gate(&cut(" || needs.tip.result != 'success'", "", name)).contains("red step"));
+            assert!(gate(&cut(
+                "::warning::macos_unverified",
+                "::notice::skipped",
+                name
+            ))
+            .contains("macos_unverified"));
+        }
+        // cloud-host's no-op step only on run=false: a stale cell would print nothing and skip
+        // the step mainline-green.sh reads
+        assert!(gate(&cut(
+            "        if: needs.changes.outputs.run == 'false' || needs.tip.outputs.stale == 'true'\n",
+            "        if: needs.changes.outputs.run == 'false'\n",
+            "cloud-host-knives"
+        ))
+        .contains("must run when stale"));
+        // the step renamed: mainline-green.sh would no longer see a stale run as not run
+        assert!(gate(&cut(
+            "      - name: no Rust path changed, nothing else to run\n",
+            "      - name: macOS cell skipped\n",
+            "cloud-knives"
+        ))
+        .contains("no step"));
+        // aeb5c L1: the crate aggregate without tip, or without the no-op step on stale ⇒ a stale
+        // run's crate line would read as really run to mainline-green.sh
+        assert!(gate(&cut(
+            "    needs: [changes, crate-knives, crate-knives-macos, tip]\n",
+            "    needs: [changes, crate-knives, crate-knives-macos]\n",
+            "crate-knives-gate"
+        ))
+        .contains("crate-knives-gate: `"));
+        assert!(gate(&cut(
+            "      - name: no Rust path changed, nothing else to run\n        if: needs.tip.outputs.stale == 'true'\n",
+            "      - name: crate cells skipped\n        if: needs.tip.outputs.stale == 'true'\n",
+            "crate-knives-gate"
+        ))
+        .contains("no step"));
+        assert!(gate(&cut(
+            "        if: needs.tip.outputs.stale == 'true'\n",
+            "        if: false\n",
+            "crate-knives-gate"
+        ))
+        .contains("must run"));
+        // DECISION-8: main must not share a group (github.ref) or cancel
+        let bad = swap(
+            &y,
+            "|| github.sha }}\n  cancel-in-progress",
+            "|| github.ref }}\n  cancel-in-progress",
+        );
+        assert!(gate(&bad).contains("concurrency"));
+        let bad = swap(
+            &y,
+            "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:",
+            "  cancel-in-progress: true\njobs:",
+        );
+        assert!(gate(&bad).contains("concurrency"));
     }
 
     // Positive controls: each guarded problem, written into a copy of the real text, is red.
