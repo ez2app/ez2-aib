@@ -416,12 +416,13 @@ fn add_steps(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Adde
     r.map(|()| Added { kind, end })
 }
 
-/// The ssh keys of `read` that are stopped, or whose member is, as revoked: a roster put back
+/// The ssh keys of `read` that are stopped, or whose member or sponsor is, as revoked: a roster put back
 /// from before the stop has them live, and the lines made out of it would bring them in again
 /// (DESIGN-stop-computer-member r3 §6).
 fn without_stopped(read: &mut aib_cloud::roster::Roster, tenant: &str, stopped: &Stopped) {
     for m in &mut read.members {
-        let member = stopped.member(tenant, &m.identity_id);
+        let member = stopped.member(tenant, &m.identity_id)
+            || m.sponsor.as_ref().is_some_and(|s| stopped.computer(s));
         for k in &mut m.keys {
             k.revoked |= member
                 || crate::jumpfile::fingerprints(&k.public_key)
@@ -1962,6 +1963,8 @@ mod tests {
         /// Where a stop writes what is owed, made when it is asked for.
         owed: std::cell::OnceCell<crate::stoplist::tests::Scratch>,
         stages: std::collections::BTreeSet<String>,
+        /// Whose each computer is; nobody's name: its file does not read.
+        computers: std::collections::BTreeMap<String, String>,
         /// How often the jump account's connections were cut without the host lock.
         jump_cuts: usize,
     }
@@ -2025,6 +2028,7 @@ mod tests {
                 stopped: Some(String::new()),
                 owed: std::cell::OnceCell::new(),
                 stages: std::collections::BTreeSet::new(),
+                computers: std::collections::BTreeMap::new(),
                 jump_cuts: 0,
             }
         }
@@ -2436,11 +2440,68 @@ mod tests {
 
     // ------------------------------------------------------------ stopcmd
 
-    use crate::stopcmd::{resume, stop_keys, At, Ended, Key};
+    use crate::stopcmd::{stop_keys, At, Ended, Key};
+    use crate::stopwhom::Whom;
+
+    /// The timer, where no computer or member is on the list.
+    fn resume(f: &mut Fake, at: &At) -> Result<Vec<Ended>, String> {
+        let (keys, whom) = crate::stopcmd::resume(f, at)?;
+        assert_eq!(whom, []);
+        Ok(keys)
+    }
     use crate::stopkeys::{Jump, KeyStopHost};
     use crate::stopmarks::Stage;
 
     /// One site, site1 of t1; the marks in memory.
+    const C1: &str = "c-00000000000000c1";
+    const C2: &str = "c-00000000000000c2";
+
+    impl crate::stopwhom::WhomHost for Fake {
+        fn list_whom(&mut self, w: &Whom, why: &str) -> Result<(), String> {
+            if self.fails("list_whom") {
+                return Err("stopped_list_unwritten".to_owned());
+            }
+            let listed = self.stopped().is_ok_and(|l| w.listed(&l));
+            let rows = self.stopped.as_mut().ok_or("stopped_list_unread")?;
+            if !listed {
+                let word = match w {
+                    Whom::Computer(_) => "computer",
+                    Whom::Member { .. } => "member",
+                };
+                rows.push_str(&format!("7 {word} {} {why}\n", w.row().1));
+            }
+            Ok(())
+        }
+        fn computers(&self) -> Result<Vec<String>, String> {
+            Ok(self.computers.keys().cloned().collect())
+        }
+        fn computer(&self, id: &str) -> Result<Option<crate::cards::Computer>, String> {
+            let Some(member) = self.computers.get(id) else {
+                return Ok(None);
+            };
+            if member.is_empty() {
+                return Err("computer_unread".to_owned());
+            }
+            Ok(Some(crate::cards::Computer {
+                id: id.to_owned(),
+                customer: "cust".to_owned(),
+                member: member.clone(),
+                role: "owner".to_owned(),
+                owner: String::new(),
+                end: 0,
+            }))
+        }
+        fn tenant_word(&self, _c: &str) -> Option<String> {
+            Some("t1".to_owned())
+        }
+        fn whom_done(&self, w: &Whom) -> bool {
+            self.stages.contains(&format!("{w:?}"))
+        }
+        fn set_whom_done(&mut self, w: &Whom) -> bool {
+            self.stages.insert(format!("{w:?}"))
+        }
+    }
+
     impl KeyStopHost for Fake {
         fn listed(&self, t: &str, k: &str) -> bool {
             self.stopped().map_or(true, |l| l.ssh_key(t, k))
@@ -2702,6 +2763,166 @@ mod tests {
         f.roster = "{".to_owned();
         let s = say(&mut f, &d, false, &line);
         assert_eq!(s.rc, 8, "reason: unread_is_unknown {s:?}");
+    }
+
+    // ------------------------------------------------------------ stopwhom
+
+    /// As [`two_keys`]; C1 is o1's and answers for a person with key D, C2 is a1's.
+    fn let_in() -> (Fake, [String; 3]) {
+        let fp = |k: &str| crate::jumpfile::fingerprints(k).remove(0);
+        let mut r = roster(true);
+        r["members"][0]["keys"][0]["fingerprint"] = json!(fp(KEY_A));
+        r["members"][1]["keys"][0]["fingerprint"] = json!(fp(KEY_B));
+        r["members"].as_array_mut().unwrap().push(
+            json!({"identity_id": "u-00000000000000d1", "name": "Kobayashi", "roles": ["ssh"],
+                   "scope": ["site1"], "sponsor": C1, "keys": [ssh(KEY_D, &fp(KEY_D), &["site1"])]}),
+        );
+        let all = [KEY_A, KEY_B, KEY_D];
+        let mut f = Fake::new(&r, &all.map(jump_line), &all.map(ct_line), true);
+        f.computers = [(C1, "o1"), (C2, "a1")]
+            .map(|(c, m)| (c.to_owned(), m.to_owned()))
+            .into();
+        (f, all.map(fp))
+    }
+
+    const O1: &str = "member t1 o1 --ref sheet-1";
+
+    fn computer(c: &str) -> String {
+        format!("computer {c} --ref sheet-1")
+    }
+
+    /// Their own key and everybody they let in, out of both files; the others keep everything. Then
+    /// it is done, and the timer has nothing to do.
+    #[test]
+    fn who_is_stopped_goes_with_everybody_they_let_in() {
+        for line in [computer(C1), O1.to_owned()] {
+            let (mut f, [a, b, d_fp]) = let_in();
+            let d = scratch("whom-whole");
+            let s = say(&mut f, &d, false, &line);
+            assert_eq!(s.rc, 0, "{line}: {s:?}");
+            assert_eq!(
+                f.jump_text(),
+                text_of(&[jump_line(KEY_B)]),
+                "reason: {line} let_in_stays"
+            );
+            assert_eq!(f.ct, Some(vec![ct_line(KEY_B)]));
+            let l = f.stopped().unwrap();
+            assert!(l.ssh_key("t1", &a) && l.ssh_key("t1", &d_fp) && !l.ssh_key("t1", &b));
+            assert!(l.computer(C1) != l.member("t1", "o1"));
+            let s = say(&mut f, &d, false, "resume");
+            assert_eq!((s.rc, s.out), (0, String::new()), "reason: never_done");
+        }
+        // a1 let nobody in
+        let (mut f, _) = let_in();
+        let s = say(&mut f, &scratch("whom-other"), false, &computer(C2));
+        assert_eq!(s.rc, 0, "{s:?}");
+        assert_eq!(f.jump_text(), text_of(&[KEY_A, KEY_D].map(jump_line)));
+    }
+
+    /// Killed right after the line on the list: the timer finds the keys. The host lock held by
+    /// another operation: out at once, 7; once it is free the timer ends it.
+    #[test]
+    fn the_timer_ends_the_stop_of_a_computer() {
+        for killed in [true, false] {
+            let (mut f, _) = let_in();
+            let d = scratch("whom-timer");
+            let line = computer(C1);
+            if killed {
+                f.stopped = Some(format!("7 computer {C1} sheet-1\n"));
+            }
+            let s = say(&mut f, &d, true, if killed { "resume" } else { &line });
+            assert_eq!(s.rc, 7, "reason: timer_passes_over {killed} {s:?}");
+            assert_eq!(f.jump_text(), text_of(&[jump_line(KEY_B)]));
+            let cuts = f.jump_cuts;
+            assert_eq!(say(&mut f, &d, true, "resume").rc, 7);
+            assert_eq!(f.jump_cuts, cuts, "reason: cut_again");
+            let s = say(&mut f, &d, false, "resume");
+            assert_eq!(s.rc, 0, "{s:?}");
+            assert_eq!(say(&mut f, &d, false, "resume").out, "");
+        }
+    }
+
+    /// Adding somebody else to the site meanwhile writes no line for who goes with a computer.
+    #[test]
+    fn an_add_makes_no_line_for_whom_a_stopped_computer_let_in() {
+        let (f, _) = let_in();
+        let rows = format!("ez2-stopped-v1\n7 computer {C1} ref-1\n");
+        let mut read = aib_cloud::roster::parse(&f.roster, &["site1"]).unwrap();
+        without_stopped(&mut read, "t1", &Stopped::parse(rows).unwrap());
+        let lines = aib_cloud::roster::jump_lines(&read, "site1", CT, NOW).unwrap();
+        assert!(
+            !lines.concat().contains(KEY_D),
+            "reason: let_in_line_made_again"
+        );
+        assert_eq!(lines.len(), 2);
+    }
+
+    /// What cannot be read may hide somebody: the rest goes, it is 8 and never done; once it reads
+    /// the timer takes them out. An entry key is another door: 8 as long as it is there.
+    #[test]
+    fn what_may_hide_somebody_is_never_done() {
+        let (mut f, _) = let_in();
+        let d = scratch("whom-unread");
+        f.computers.insert(C1.to_owned(), String::new());
+        let s = say(&mut f, &d, false, O1);
+        assert_eq!(s.rc, 8, "reason: unread_computer_not_said {s:?}");
+        assert!(s.out.contains(&format!("computer_unread:{C1}")), "{s:?}");
+        assert_eq!(f.jump_text(), text_of(&[KEY_B, KEY_D].map(jump_line)));
+        assert_eq!(say(&mut f, &d, false, "resume").rc, 8);
+        f.computers.insert(C1.to_owned(), "o1".to_owned());
+        assert_eq!(say(&mut f, &d, false, "resume").rc, 0);
+        assert_eq!(f.jump_text(), text_of(&[jump_line(KEY_B)]));
+
+        let (mut f, _) = let_in();
+        let was = std::mem::replace(&mut f.roster, "{".to_owned());
+        assert_eq!(say(&mut f, &d, false, &computer(C1)).rc, 8);
+        f.roster = was;
+        assert_eq!(say(&mut f, &d, false, "resume").rc, 0);
+        assert_eq!(f.jump_text(), text_of(&[jump_line(KEY_B)]));
+
+        let (mut f, _) = let_in();
+        f.roster = f
+            .roster
+            .replacen("\"use\": \"ssh\"", "\"use\": \"entry\"", 1);
+        let s = say(&mut f, &d, false, O1);
+        assert_eq!(s.rc, 8, "reason: other_door_not_said {s:?}");
+        assert!(s.out.contains("entry_key:o1"));
+        assert!(!f.jump_text().contains(KEY_D));
+    }
+
+    /// The list not to be written: everybody goes all the same, and it is said.
+    #[test]
+    fn an_unwritten_line_for_a_computer_is_8() {
+        let (mut f, _) = let_in();
+        f.fail = vec!["list_whom"];
+        let s = say(&mut f, &scratch("whom-unlisted"), false, &computer(C1));
+        assert_eq!(s.rc, 8, "reason: unlisted_not_said {s:?}");
+        assert_eq!(f.jump_text(), text_of(&[jump_line(KEY_B)]));
+        let w = Whom::Computer(C1.to_owned());
+        assert!(!crate::stopwhom::WhomHost::whom_done(&f, &w));
+    }
+
+    /// `--list` says who would go and changes nothing; who is not there is refused, nothing written.
+    #[test]
+    fn who_would_go_is_listed_and_nothing_is_changed() {
+        let (mut f, [a, _, d_fp]) = let_in();
+        let d = scratch("whom-list");
+        let was = (f.roster.clone(), f.jump_text(), f.stopped.clone());
+        let s = say(&mut f, &d, false, &format!("computer {C1} --list"));
+        let v: Value = serde_json::from_str(&s.out).unwrap();
+        assert_eq!((s.rc, v["people"].as_array().unwrap().len()), (0, 2));
+        assert!(a.ends_with(v["people"][0]["key_end"].as_str().unwrap()));
+        assert_eq!(v["people"][1]["name"], "Kobayashi");
+        assert!(d_fp.ends_with(v["people"][1]["key_end"].as_str().unwrap()));
+        assert_eq!(v["people"][1]["sites"], json!(["site1"]));
+        for line in [
+            "member t1 nobody --ref sheet-1".to_owned(),
+            computer("c-00000000000000ff"),
+        ] {
+            let s = say(&mut f, &d, false, &line);
+            assert_eq!((s.rc, s.err.as_str()), (2, "refused:whom_unknown"));
+        }
+        assert_eq!((f.roster.clone(), f.jump_text(), f.stopped.clone()), was);
     }
 
     // ------------------------------------------------------------------- add

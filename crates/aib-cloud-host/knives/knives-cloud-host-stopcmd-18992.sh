@@ -32,5 +32,5 @@ k stopcmd '    if e.open.is_empty() && !host.set_key(Stage::Done, tenant, fp) {'
    '    if e.open.is_empty() && !host.set_key(Stage::Blocked, tenant, fp) { // knife' \
    a_busy_host_lock_keeps_nobody_in_and_the_timer_ends_it
 # SE8 may still get in reads as shut out
-k stopcmd '            (false, _) => 8,' '            (false, _) => 7, // knife' \
+k stopcmd '        (false, _) => 8,' '        (false, _) => 7, // knife' \
    a_key_that_may_still_get_in_is_8_and_never_done

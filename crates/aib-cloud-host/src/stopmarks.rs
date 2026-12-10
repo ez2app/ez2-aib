@@ -6,11 +6,15 @@
 //! ```text
 //! blocked/sshkey/<tenant>/<key>        nothing new comes in, what was open is cut
 //! done/sshkey/<tenant>/<key>           and everything is cleaned
+//! done/computer/<c-…>                  every key that goes with the computer is done
+//! done/member/<tenant>/<member>        every key that goes with the member is done
 //! ```
 //! `<key>` is the fingerprint in hex: as `ssh-keygen` prints it, it may hold a `/`. A tenant is a
 //! folder of its own, since it may hold a `.`. Who is still to be cut is in [`crate::stopowed`].
 //! Linux host only; nothing here is for Windows.
 
+use crate::stoplist::computer_ok;
+use crate::stopwhom::Whom;
 use aib_cloud::site::valid_code;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{Read as _, Write as _};
@@ -67,6 +71,27 @@ pub fn key_at(dir: &Path, stage: Stage, tenant: &str, fp: &str) -> bool {
 /// Writes that it has; `false` when it could not be.
 pub fn set_key(dir: &Path, stage: Stage, tenant: &str, fp: &str) -> bool {
     key_mark(stage, tenant, fp).is_some_and(|p| put(dir, &p, "ok\n"))
+}
+
+fn whom_mark(whom: &Whom) -> Option<Vec<String>> {
+    let parts: &[&str] = match whom {
+        Whom::Computer(c) if computer_ok(c) => &["done", "computer", c],
+        Whom::Member { tenant, member } if valid_code(tenant) && valid_code(member) => {
+            &["done", "member", tenant, member]
+        }
+        _ => return None,
+    };
+    Some(parts.iter().map(|p| (*p).to_owned()).collect())
+}
+
+/// Whether nothing is left to do for a computer or a member.
+pub fn whom_done(dir: &Path, whom: &Whom) -> bool {
+    whom_mark(whom).is_some_and(|p| text_at(&path_of(dir, &p)).is_some())
+}
+
+/// Writes that; `false` when it could not be.
+pub fn set_whom_done(dir: &Path, whom: &Whom) -> bool {
+    whom_mark(whom).is_some_and(|p| put(dir, &p, "ok\n"))
 }
 
 fn text_at(path: &Path) -> Option<String> {

@@ -3,18 +3,22 @@
 //!
 //! - `stop ssh-key <tenant> <SHA256:…> --ref <word>`: one customer's SSH key, for a support sheet.
 //!   `<word>` (the sheet's, 1 to 64 of `a-z`, `0-9`, `-`) goes on the stopped list with it;
+//! - `stop computer <c-…> --ref <word>`, `stop member <tenant> <member> --ref <word>`: them, their own
+//!   SSH keys and everybody they let in ([`crate::stopwhom`]). With `--list` in place of `--ref <word>`
+//!   nothing is changed: who would go with them, for the sheet that asks first;
 //! - `stop resume`: what is not ended yet, for the timer. Prints nothing when there is nothing to do.
 //!
 //! What it did is one JSON line on stdout, whatever the exit code: 0 done, 7 shut out and still to be
 //! cleaned up, 8 may still get in, the heaviest of them. A refusal is a word on stderr: 2 nothing of
-//! that kind, or words that are not the command's; 3 something it needs could not be read. Computers
-//! and members come with the card files. Linux host only; nothing here is for Windows.
+//! that kind, or words that are not the command's; 3 something it needs could not be read. Linux
+//! host only; nothing here is for Windows.
 
 use crate::opstore::LockPaths;
 use crate::sshkeycmd::{key_of, Said};
 use crate::sshkeyopen::Book;
-use crate::stopcmd::{resume, stop_keys, At, Ended, StopHost};
+use crate::stopcmd::{found, resume, stop_keys, stop_whom, At, Ended, StopHost, WhomEnded};
 use crate::stoplist::{why_ok, Kind};
+use crate::stopwhom::{Found, Whom};
 use serde_json::{json, Value};
 
 /// The timer's service, word for word. 7 is no failure: the timer does the rest.
@@ -56,7 +60,31 @@ enum Asked {
         fp: String,
         why: String,
     },
+    /// `why`: `None` only lists who would go.
+    Whom {
+        whom: Whom,
+        why: Option<String>,
+    },
     Resume,
+}
+
+const USAGE: &str = "usage: stop ssh-key <tenant> <SHA256:...> --ref <word> | stop computer <c-...> (--ref <word> | --list) | stop member <tenant> <member> (--ref <word> | --list) | stop resume";
+
+/// `--ref <word>` or `--list`.
+fn why(words: &[&str]) -> Result<Option<String>, &'static str> {
+    match words {
+        ["--list"] => Ok(None),
+        ["--ref", w] if why_ok(w) => Ok(Some((*w).to_owned())),
+        ["--ref", _] => Err("ref_shape"),
+        _ => Err(USAGE),
+    }
+}
+
+fn whom(kind: Kind, value: &str, rest: &[&str]) -> Result<Asked, &'static str> {
+    let why = why(rest)?;
+    let whom = Whom::of(kind, value).filter(|_| kind.takes(value));
+    whom.map(|whom| Asked::Whom { whom, why })
+        .ok_or("whom_shape")
 }
 
 fn parse(args: &[String]) -> Result<Asked, &'static str> {
@@ -76,7 +104,11 @@ fn parse(args: &[String]) -> Result<Asked, &'static str> {
                 why: why.to_owned(),
             })
         }
-        _ => Err("usage: stop ssh-key <tenant> <SHA256:...> --ref <word> | stop resume"),
+        ["computer", id, ref rest @ ..] => whom(Kind::Computer, id, rest),
+        ["member", tenant, member, ref rest @ ..] => {
+            whom(Kind::Member, &format!("{tenant}/{member}"), rest)
+        }
+        _ => Err(USAGE),
     }
 }
 
@@ -116,27 +148,84 @@ fn refused(rc: u8, word: &str) -> Said {
 
 /// The command with a host and a lock of the caller's.
 pub fn run(args: &[String], host: &mut dyn StopHost, at: &At) -> Said {
-    let ended = match parse(args) {
+    let (ended, whoms) = match parse(args) {
         Err(w) => return refused(2, &format!("refused:{w}")),
         Ok(Asked::Resume) => match resume(host, at) {
             Ok(e) => e,
             Err(w) => return refused(3, &format!("unread:{w}")),
         },
+        Ok(Asked::Whom { whom, why }) => {
+            let found = found(host, &whom);
+            let listed = host.stopped().map_or(true, |l| whom.listed(&l));
+            match (found, why) {
+                (None, _) if !listed => return refused(2, "refused:whom_unknown"),
+                (f, None) => return who_goes(&f.unwrap_or_default()),
+                (_, Some(why)) => {
+                    let (ended, e) = stop_whom(host, at, &whom, &why);
+                    (ended, vec![e])
+                }
+            }
+        }
         Ok(Asked::Key { tenant, fp, why }) => {
             if nowhere(host, at, &tenant, &fp) {
                 return refused(2, "refused:key_unknown");
             }
-            stop_keys(host, at, &[(tenant, fp)], &why)
+            (stop_keys(host, at, &[(tenant, fp)], &why), Vec::new())
         }
     };
-    if ended.is_empty() {
+    if ended.is_empty() && whoms.is_empty() {
         return refused(0, "");
     }
+    let codes = ended.iter().map(Ended::exit_code);
     Said {
-        rc: ended.iter().map(Ended::exit_code).max().unwrap_or(0),
-        out: json!({ "keys": ended.iter().map(told).collect::<Vec<Value>>() }).to_string(),
+        rc: codes
+            .chain(whoms.iter().map(WhomEnded::exit_code))
+            .max()
+            .unwrap_or(0),
+        out: json!({
+            "keys": ended.iter().map(told).collect::<Vec<Value>>(),
+            "whom": whoms.iter().map(whom_told).collect::<Vec<Value>>(),
+        })
+        .to_string(),
         err: String::new(),
     }
+}
+
+/// Who would go with them: 0, or 3 when that could not all be read.
+fn who_goes(f: &Found) -> Said {
+    let people: Vec<Value> = f
+        .people
+        .iter()
+        .map(|p| {
+            json!({ "member": p.member, "name": p.name, "key_end": end_of(&p.fp), "sites": p.sites })
+        })
+        .collect();
+    Said {
+        rc: if f.left.is_empty() { 0 } else { 3 },
+        out: json!({ "tenant": f.tenant, "people": people, "open": f.left }).to_string(),
+        err: String::new(),
+    }
+}
+
+/// The last 12 letters: what a person compares.
+fn end_of(fp: &str) -> &str {
+    &fp[fp.len().saturating_sub(12)..]
+}
+
+fn state(code: u8) -> &'static str {
+    match code {
+        0 => "done",
+        7 => "shut_out",
+        _ => "may_get_in",
+    }
+}
+
+fn whom_told(e: &WhomEnded) -> Value {
+    let (kind, of) = match &e.whom {
+        Whom::Computer(c) => ("computer", c.clone()),
+        Whom::Member { tenant, member } => ("member", format!("{tenant}/{member}")),
+    };
+    json!({ "kind": kind, "of": of, "state": state(e.exit_code()), "open": e.open, "cleaning": e.cleaning })
 }
 
 /// Whether the tenant has no such key: not on the stopped list, not in the roster, in no add or
@@ -165,21 +254,16 @@ fn nowhere(host: &dyn StopHost, at: &At, tenant: &str, fp: &str) -> bool {
     unlisted && not_in_roster && no_record && in_no_file
 }
 
-/// One key for the JSON: its last 8 letters are what a person compares.
+/// One key for the JSON.
 fn told(e: &Ended) -> Value {
     let (tenant, fp) = &e.key;
-    let state = match e.exit_code() {
-        0 => "done",
-        7 => "shut_out",
-        _ => "may_get_in",
-    };
     let open: Vec<Value> = e
         .open
         .iter()
         .map(|l| json!({ "site": l.site, "why": l.word }))
         .collect();
     json!({
-        "tenant": tenant, "key_end": &fp[fp.len().saturating_sub(8)..], "state": state,
+        "tenant": tenant, "key_end": end_of(fp), "state": state(e.exit_code()),
         "open": open, "cleaning": e.cleaning,
     })
 }
@@ -209,7 +293,13 @@ mod tests {
         ] {
             assert_eq!(parse(&words(&line)), Err(word), "{line}");
         }
-        for line in ["", "resume now", "ssh-key t1", "computer c-1"] {
+        for line in [
+            "",
+            "resume now",
+            "ssh-key t1",
+            "computer c-1",
+            "member t1 --list",
+        ] {
             let e = parse(&words(line)).err().unwrap_or_default();
             assert!(e.starts_with("usage"), "{line}: {e}");
         }

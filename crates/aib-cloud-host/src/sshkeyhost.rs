@@ -39,6 +39,7 @@ use crate::sshkeywrite::{read_before, Before, KeyLines, Owner, SshKeygen, WriteB
 use crate::stopkeys::{Jump, KeyStopHost};
 use crate::stoplist::{self, Stopped};
 use crate::stopmarks::{self, Stage};
+use crate::stopwhom::{self, Whom, WhomHost};
 use aib_cloud::site::{spec_firewall, spec_from_record, valid_code, HOP_RULE};
 use aib_cloud::sshkey::{jump_account, HOP_FROM, JUMP_ACCOUNT_PREFIX, JUMP_GROUP, NOLOGIN};
 use serde_json::Value;
@@ -113,6 +114,8 @@ pub struct HostPaths {
     pub stopped: PathBuf,
     /// What is still to be cut, when the disk cannot be written ([`crate::stopowed::RUN_DIR`]).
     pub stop_run: PathBuf,
+    /// `/etc/ez2`: whose computer is whose ([`crate::cards`]).
+    pub etc: PathBuf,
 }
 
 impl HostPaths {
@@ -130,6 +133,7 @@ impl HostPaths {
             log: PathBuf::from(SSH_KEY_LOG),
             stopped: PathBuf::from(stoplist::DIR),
             stop_run: PathBuf::from(crate::stopowed::RUN_DIR),
+            etc: PathBuf::from("/etc/ez2"),
         }
     }
 }
@@ -405,6 +409,57 @@ impl<E: Exec> RealHost<E> {
 
     fn jump_lock(&self) -> Result<JumpLock, LockBad> {
         JumpLock::take(&self.paths.stopped, &|| self.wait_a_bit())
+    }
+
+    /// Under the jump files' lock: no line of somebody whose sponsor or member is stopped. The roster
+    /// the lines were made from is already written.
+    fn none_barred(&self, tenant: &str, text: &str) -> Result<(), &'static str> {
+        let keys: Vec<String> = text.lines().flat_map(jumpfile::fingerprints).collect();
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let list = self.read_stopped().map_err(stoplist::Bad::word)?;
+        let roster = self.roster_text(tenant).ok().flatten();
+        let roster = roster
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .ok_or("roster_unread")?;
+        let barred = stopwhom::barred(self, &roster, tenant, &list)?;
+        if keys.iter().any(|k| barred.contains(k)) {
+            return Err("sponsor_stopped");
+        }
+        Ok(())
+    }
+
+    fn cards(&self) -> crate::cards::Place<'_> {
+        crate::cards::Place {
+            etc: &self.paths.etc,
+            rosters: &self.paths.rosters,
+            stopped: stoplist::Place {
+                dir: &self.paths.stopped,
+                owner_uid: self.owner.uid,
+                read_policy: self.read_policy,
+                wait: &|| {},
+            },
+            owner_uid: self.owner.uid,
+            read_policy: self.read_policy,
+        }
+    }
+
+    /// Adds lines to the stopped list, read back.
+    fn list_rows(&self, what: &[(stoplist::Kind, String)], why: &str) -> Result<(), String> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "clock".to_owned())?
+            .as_secs();
+        let at = stoplist::Place {
+            dir: &self.paths.stopped,
+            owner_uid: self.owner.uid,
+            read_policy: self.read_policy,
+            wait: &|| self.wait_a_bit(),
+        };
+        stoplist::add(&at, now, what, why)
+            .map(|_| ())
+            .map_err(|b| b.word().to_owned())
     }
 
     fn wait_a_bit(&self) {
@@ -896,6 +951,7 @@ impl<E: Exec> SshHost for RealHost<E> {
             _ => return Err(WriteBad::Refused("site_record")),
         };
         let lock = self.jump_lock().map_err(|b| WriteBad::Refused(b.word()))?;
+        self.none_barred(&tenant, text).map_err(WriteBad::Refused)?;
         let r = jumpfile::write_whole(
             &lock,
             held,
@@ -1133,29 +1189,65 @@ impl<E: Exec> SshHost for RealHost<E> {
 /// lock one that is there was left by a stop that was killed.
 const STOP_OP: &str = "stop";
 
+impl<E: Exec> WhomHost for RealHost<E> {
+    fn list_whom(&mut self, whom: &Whom, why: &str) -> Result<(), String> {
+        self.list_rows(&[whom.row()], why)
+    }
+
+    fn computers(&self) -> Result<Vec<String>, String> {
+        let dir = self.paths.etc.join("computers");
+        let read = || -> std::io::Result<Vec<String>> {
+            fs::read_dir(&dir)?
+                .map(|n| Ok(n?.file_name().to_string_lossy().into_owned()))
+                .collect()
+        };
+        match read() {
+            // whatever else is there is nobody's: a computer's card only names one of these
+            Ok(mut n) => {
+                n.retain(|n| stoplist::computer_ok(n));
+                n.sort();
+                Ok(n)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(_) => Err("computers_unread".to_owned()),
+        }
+    }
+
+    fn computer(&self, id: &str) -> Result<Option<crate::cards::Computer>, String> {
+        let path = self.paths.etc.join("computers").join(id);
+        match self.cards().computer(id) {
+            Some(c) => Ok(Some(c)),
+            None => match fs::symlink_metadata(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                _ => Err("computer_unread".to_owned()),
+            },
+        }
+    }
+
+    fn tenant_word(&self, customer: &str) -> Option<String> {
+        self.cards().tenant(customer)
+    }
+
+    fn whom_done(&self, whom: &Whom) -> bool {
+        stopmarks::whom_done(&self.paths.stopped, whom)
+    }
+
+    fn set_whom_done(&mut self, whom: &Whom) -> bool {
+        stopmarks::set_whom_done(&self.paths.stopped, whom)
+    }
+}
+
 impl<E: Exec> KeyStopHost for RealHost<E> {
     fn listed(&self, tenant: &str, key: &str) -> bool {
         self.read_stopped().map_or(true, |l| l.ssh_key(tenant, key))
     }
 
     fn list_keys(&mut self, tenant: &str, keys: &[String], why: &str) -> Result<(), String> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|_| "clock".to_owned())?
-            .as_secs();
         let what: Vec<(stoplist::Kind, String)> = keys
             .iter()
             .map(|k| (stoplist::Kind::SshKey, format!("{tenant}/{k}")))
             .collect();
-        let at = stoplist::Place {
-            dir: &self.paths.stopped,
-            owner_uid: self.owner.uid,
-            read_policy: self.read_policy,
-            wait: &|| self.wait_a_bit(),
-        };
-        stoplist::add(&at, now, &what, why)
-            .map(|_| ())
-            .map_err(|b| b.word().to_owned())
+        self.list_rows(&what, why)
     }
 
     fn accounts(&self) -> Result<Vec<String>, String> {
@@ -1382,6 +1474,7 @@ mod tests {
                 log: d.join("log/ssh-key.log"),
                 stopped: d.join("stopped"),
                 stop_run: d.join("run"),
+                etc: d.join("etc"),
             },
             exec: fake,
             owner: {
@@ -2496,6 +2589,80 @@ mod tests {
             "# kept\n",
             "reason: stop_held_back_without_the_lock"
         );
+    }
+
+    /// Under the lock, whoever made the text: nobody's line whose sponsor, or whose sponsor's member,
+    /// was stopped meanwhile; a computer that does not read may be one. The others' lines are written.
+    #[test]
+    fn a_line_is_not_written_once_its_sponsor_is_stopped() {
+        const BODY: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB";
+        const C: &str = "c-00000000000000c1";
+        let d = scratch("barred");
+        put_site(&d, true);
+        for s in ["computers", "site-tenants"] {
+            fs::create_dir_all(d.join("etc").join(s)).unwrap();
+        }
+        fs::write(d.join("etc/site-tenants/cust"), "t-aaa\n").unwrap();
+        let file = d.join("etc/computers").join(C);
+        let computer = crate::cards::Computer {
+            id: C.to_owned(),
+            customer: "cust".to_owned(),
+            member: "o1".to_owned(),
+            role: "owner".to_owned(),
+            owner: format!("sha256:{}", "a".repeat(64)),
+            end: 1_900_000_000,
+        };
+        let roster = json!({"tenant_id": "t-aaa", "members": [
+            {"identity_id": "u-00000000000000d1", "sponsor": C,
+             "keys": [{"public_key": format!("ssh-ed25519 {BODY}")}]}]});
+        fs::write(d.join("rosters/t-aaa.json"), roster.to_string()).unwrap();
+        let text = format!("restrict ssh-ed25519 {BODY}\n");
+        let jump = d.join("keys/ez2j-site3");
+        let mut h = host(&d, Fake::default());
+        for (word, row) in [
+            (None, None),
+            (None, Some("member t-aaa/o2")),
+            (None, Some("computer c-00000000000000c2")),
+            (Some("sponsor_stopped"), Some("computer c-00000000000000c1")),
+            (Some("sponsor_stopped"), Some("member t-aaa/o1")),
+            (Some("computer_unread"), None),
+        ] {
+            let _ = fs::remove_file(&jump);
+            let unread = word == Some("computer_unread");
+            let whole = computer.text();
+            fs::write(&file, if unread { "half" } else { &whole }).unwrap();
+            let rows = row.map_or(String::new(), |r| format!("7 {r} ref-1\n"));
+            fs::write(d.join("stopped/list"), format!("ez2-stopped-v1\n{rows}")).unwrap();
+            let got = locked(&d, |held| h.write_jump_keys(held, "site3", &text));
+            match word {
+                None => assert!(got.is_ok(), "reason: others_kept_out {row:?}"),
+                Some(w) => assert_eq!(
+                    got.unwrap_err(),
+                    WriteBad::Refused(w),
+                    "reason: sponsor_not_asked {row:?}"
+                ),
+            }
+            assert_eq!(jump.exists(), word.is_none());
+        }
+        // and its marks and files as the stop reads them
+        fs::write(&file, computer.text()).unwrap();
+        fs::write(d.join("etc/computers/.new"), "x").unwrap();
+        assert_eq!(h.computers(), Ok(vec![C.to_owned()]));
+        assert_eq!(h.computer(C), Ok(Some(computer)));
+        assert_eq!(h.computer("c-00000000000000c2"), Ok(None));
+        let whom = [
+            Whom::Computer(C.to_owned()),
+            Whom::Member {
+                tenant: "t-aaa".to_owned(),
+                member: "o1".to_owned(),
+            },
+        ];
+        for w in &whom {
+            h.list_whom(w, "ref-1").unwrap();
+            assert!(w.listed(&h.read_stopped().unwrap()));
+            assert!(!h.whom_done(w));
+            assert!(h.set_whom_done(w) && h.whom_done(w));
+        }
     }
 
     #[test]
