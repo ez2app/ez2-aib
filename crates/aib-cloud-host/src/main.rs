@@ -207,9 +207,27 @@ mod sshkeyhost;
 mod revokedkeys;
 #[cfg(unix)]
 mod sshkeyopen;
+// the jump files' own lock
+#[cfg(unix)]
+mod jumpfile;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopclean;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopcmd;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopkeys;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopline;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod stoplist;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopmarks;
 #[cfg(unix)]
 mod update;
 #[cfg(unix)]

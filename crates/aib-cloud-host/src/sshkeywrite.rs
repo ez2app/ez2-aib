@@ -204,7 +204,7 @@ pub fn read_before(path: &Path) -> Result<Before, &'static str> {
 
 /// Whether `path` reads back as `want`: a regular file opened without following a link,
 /// owned by `owner`, mode 0644, word for word `want`; `None` = it is not there at all.
-fn reads_back(path: &Path, owner: Owner, want: Option<&[u8]>) -> bool {
+pub(crate) fn reads_back(path: &Path, owner: Owner, want: Option<&[u8]>) -> bool {
     let Ok(f) = open_nofollow(path) else {
         return false;
     };
@@ -232,7 +232,12 @@ fn reads_back(path: &Path, owner: Owner, want: Option<&[u8]>) -> bool {
 /// Puts `bytes` at `path` by the temporary file and a rename: the temporary file must not be
 /// there yet; it is owned by `owner`, mode 0644, synced, then renamed and the directory
 /// synced. A temporary file this wrote and could not rename is removed again.
-fn swap_in(path: &Path, bytes: &[u8], owner: Owner, op: &str) -> Result<(), &'static str> {
+pub(crate) fn swap_in(
+    path: &Path,
+    bytes: &[u8],
+    owner: Owner,
+    op: &str,
+) -> Result<(), &'static str> {
     let tmp = temp_path(path, op);
     let mut f = match OpenOptions::new()
         .write(true)
