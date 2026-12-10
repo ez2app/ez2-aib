@@ -1959,8 +1959,8 @@ mod tests {
         unheld: Vec<String>,
         /// The stopped list's lines; `None`: it cannot be read.
         stopped: Option<String>,
-        /// The marks of a stop, by their names.
-        marks: std::collections::BTreeMap<String, crate::stopmarks::Cut>,
+        /// Where a stop writes what is owed, made when it is asked for.
+        owed: std::cell::OnceCell<crate::stoplist::tests::Scratch>,
         stages: std::collections::BTreeSet<String>,
         /// How often the jump account's connections were cut without the host lock.
         jump_cuts: usize,
@@ -2023,7 +2023,7 @@ mod tests {
                 unheld: Vec::new(),
                 removed: Vec::new(),
                 stopped: Some(String::new()),
-                marks: std::collections::BTreeMap::new(),
+                owed: std::cell::OnceCell::new(),
                 stages: std::collections::BTreeSet::new(),
                 jump_cuts: 0,
             }
@@ -2437,11 +2437,22 @@ mod tests {
     // ------------------------------------------------------------ stopcmd
 
     use crate::stopcmd::{resume, stop_keys, At, Ended, Key};
-    use crate::stopkeys::KeyStopHost;
-    use crate::stopmarks::{Cut, Stage};
+    use crate::stopkeys::{Jump, KeyStopHost};
+    use crate::stopmarks::Stage;
 
     /// One site, site1 of t1; the marks in memory.
     impl KeyStopHost for Fake {
+        fn listed(&self, t: &str, k: &str) -> bool {
+            self.stopped().map_or(true, |l| l.ssh_key(t, k))
+        }
+        fn jump(&self) -> Result<Jump, String> {
+            let lock = crate::jumpfile::JumpLock::take(
+                &self.owed_at().0,
+                &crate::stoplist::tests::short_wait,
+            )
+            .ok();
+            Ok(Jump { lock, word: None })
+        }
         fn list_keys(&mut self, t: &str, keys: &[String], why: &str) -> Result<(), String> {
             let rows = self.stopped.as_mut().ok_or("stopped_list_unread")?;
             for k in keys {
@@ -2464,7 +2475,7 @@ mod tests {
                 .flat_map(crate::jumpfile::fingerprints)
                 .collect())
         }
-        fn take_out(&mut self, s: &str, keys: &[String]) -> Result<Vec<String>, String> {
+        fn take_out(&mut self, _j: &Jump, s: &str, keys: &[String]) -> Result<Vec<String>, String> {
             if self.fails("take_out") {
                 return Err("jump_busy".to_owned());
             }
@@ -2485,21 +2496,14 @@ mod tests {
             Ok(())
         }
         fn pause(&mut self) {}
-        fn cut_at(&self, t: &str, k: &str, s: &str) -> Option<Cut> {
-            self.marks.get(&format!("{t} {k} {s}")).copied()
+        fn now(&self) -> u64 {
+            1_800_000_000
         }
-        fn set_cut(&mut self, t: &str, k: &str, s: &str, cut: Cut) -> bool {
-            self.marks.insert(format!("{t} {k} {s}"), cut);
-            true
-        }
-        fn cut_sites(&self, t: &str, k: &str) -> Option<Vec<String>> {
-            let of = format!("{t} {k} ");
-            Some(
-                self.marks
-                    .keys()
-                    .filter_map(|m| m.strip_prefix(&of).map(str::to_owned))
-                    .collect(),
-            )
+        fn owed_at(&self) -> (PathBuf, PathBuf) {
+            let d = self
+                .owed
+                .get_or_init(|| crate::stoplist::tests::Scratch::new("owed-cmd"));
+            (d.0.clone(), d.0.join("run"))
         }
         fn key_at(&self, s: Stage, t: &str, k: &str) -> bool {
             self.stages.contains(&format!("{s:?} {t} {k}"))

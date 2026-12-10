@@ -42,6 +42,9 @@ const TEXT_MAX: u64 = 128;
 /// is back at once, and everybody else there is cut with them.
 pub const STUCK_SECS: u64 = 600;
 
+/// The last word of a record that says nothing was owed; no debt has it.
+const NOTHING: &str = "0000000000000000";
+
 /// The two places.
 #[derive(Debug, Clone, Copy)]
 pub struct Places<'a> {
@@ -182,6 +185,12 @@ pub struct Seen {
 }
 
 impl Seen {
+    /// Written by [`none_owed`]: there was never anything to cut, nor a line.
+    pub fn nothing(&self) -> bool {
+        let mut lines = self.disk.iter().chain(&self.run);
+        !self.due && lines.all(|l| l.tag == NOTHING)
+    }
+
     fn of(disk: Option<Line>, run: Option<Line>) -> Option<Seen> {
         let paid = |d: &Line| run.as_ref().is_some_and(|r| !r.due && r.tag == d.tag);
         let open = |l: &&Line| l.due && !(Some(*l) == disk.as_ref() && paid(l));
@@ -201,6 +210,14 @@ impl Seen {
 /// A record that could be written in neither place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unwritten;
+
+/// A debt's own word.
+fn new_tag() -> Option<String> {
+    let mut r = [0u8; 8];
+    getrandom::fill(&mut r).ok()?;
+    let tag: String = r.iter().map(|b| format!("{b:02x}")).collect();
+    (tag != NOTHING).then_some(tag)
+}
 
 fn line_at(path: &Path) -> Option<Line> {
     let read = || -> std::io::Result<String> {
@@ -283,13 +300,11 @@ pub fn owe(
             return Ok(s.clone());
         }
     }
-    let mut r = [0u8; 8];
-    getrandom::fill(&mut r).map_err(|_| Unwritten)?;
     let line = Line {
         due: true,
         wide: old.as_ref().map_or(wide, |s| s.wide.max(wide)),
         since: old.as_ref().filter(|s| s.due).map_or(now, |s| s.since),
-        tag: r.iter().map(|b| format!("{b:02x}")).collect(),
+        tag: new_tag().ok_or(Unwritten)?,
     };
     if write(at.disk, &p, &line) {
         // the older one; left behind it only has the site cut once more
@@ -313,7 +328,7 @@ pub fn none_owed(_lock: &JumpLock, at: Places, of: Of, now: u64) -> bool {
         due: false,
         wide: Wide::Unproven,
         since: now,
-        tag: "0".repeat(16),
+        tag: NOTHING.to_owned(),
     };
     write(at.disk, &p, &line)
 }
@@ -338,7 +353,9 @@ pub fn pay(_lock: &JumpLock, at: Places, of: Of, cut: &Seen) -> bool {
     };
     // one that did not read has no word of its own to answer to
     if done.tag.is_empty() {
-        let tag = "0".repeat(16);
+        let Some(tag) = new_tag() else {
+            return false;
+        };
         return write(at.disk, &p, &Line { tag, ..done }) && remove(&under(at.run, &p));
     }
     if write(at.disk, &p, &done) {
@@ -413,6 +430,27 @@ pub fn sites(at: Places) -> Option<Vec<(String, String)>> {
             out.push((t.clone(), s));
         }
     }
+    Some(out)
+}
+
+/// The sites of the tenant where this cause had a line or a connection to cut, paid or not; `None`
+/// when they cannot all be read.
+pub fn sites_of(at: Places, tenant: &str, cause: &Cause) -> Option<Vec<String>> {
+    if !valid_code(tenant) {
+        return None;
+    }
+    let mut out = both(at, &[tenant])?;
+    if !out.iter().all(|s| valid_code(s)) {
+        return None;
+    }
+    out.retain(|site| {
+        let of = Of {
+            tenant,
+            site,
+            cause,
+        };
+        seen(at, of).is_some_and(|s| !s.nothing())
+    });
     Some(out)
 }
 
@@ -529,7 +567,7 @@ mod tests {
             let (disk, run) = (d.0.join("disk"), d.0.join("run"));
             fs::create_dir(&disk).unwrap();
             empty(&disk);
-            let lock = JumpLock::take(&d.0, &|| {}).unwrap();
+            let lock = JumpLock::take(&d.0, &stoplist::tests::short_wait).unwrap();
             Host { d, disk, run, lock }
         }
         fn at(&self) -> Places<'_> {
@@ -584,6 +622,32 @@ mod tests {
             computer: C,
             member: "m-01",
         })
+    }
+
+    #[test]
+    fn the_sites_of_a_cause_are_those_where_something_was_owed() {
+        let h = Host::new();
+        let a = Cause::SshKey(FP_A.to_owned());
+        let of = |site, cause| Of {
+            tenant: "t-a",
+            site,
+            cause,
+        };
+        let b = Cause::SshKey(FP_B.to_owned());
+        assert_eq!(sites_of(h.at(), "t-a", &a), Some(vec![]));
+        let paid = owe(&h.lock, h.at(), of("s1", &a), Wide::Unproven, true, 1).unwrap();
+        assert!(pay(&h.lock, h.at(), of("s1", &a), &paid));
+        owe(&h.lock, h.at(), of("s2", &a), Wide::Unproven, true, 1).unwrap();
+        owe(&h.lock, h.at(), of("s3", &b), Wide::Unproven, true, 1).unwrap();
+        assert!(none_owed(&h.lock, h.at(), of("s4", &a), 1));
+        assert_eq!(
+            sites_of(h.at(), "t-a", &a),
+            Some(vec!["s1".to_owned(), "s2".to_owned()]),
+            "reason: wrong_sites"
+        );
+        assert_eq!(sites_of(h.at(), "t-b", &a), Some(vec![]));
+        fs::create_dir(h.disk.join("owed/t-a/No Site")).unwrap();
+        assert_eq!(sites_of(h.at(), "t-a", &a), None, "reason: unread_is_none");
     }
 
     #[test]

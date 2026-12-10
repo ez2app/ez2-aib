@@ -36,16 +36,16 @@ use crate::jumpfile::{self, JumpLock, LockBad, TakenOut};
 use crate::opstore::Held;
 use crate::sshkeycmd::{SiteSsh, SshHost};
 use crate::sshkeywrite::{read_before, Before, KeyLines, Owner, SshKeygen, WriteBad};
-use crate::stopkeys::KeyStopHost;
+use crate::stopkeys::{Jump, KeyStopHost};
 use crate::stoplist::{self, Stopped};
-use crate::stopmarks::{self, Cut, Stage};
+use crate::stopmarks::{self, Stage};
 use aib_cloud::site::{spec_firewall, spec_from_record, valid_code, HOP_RULE};
 use aib_cloud::sshkey::{jump_account, HOP_FROM, JUMP_ACCOUNT_PREFIX, JUMP_GROUP, NOLOGIN};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -111,6 +111,8 @@ pub struct HostPaths {
     pub log: PathBuf,
     /// The stopped list's folder; the jump files' lock is in it too.
     pub stopped: PathBuf,
+    /// What is still to be cut, when the disk cannot be written ([`crate::stopowed::RUN_DIR`]).
+    pub stop_run: PathBuf,
 }
 
 impl HostPaths {
@@ -127,6 +129,7 @@ impl HostPaths {
             group: PathBuf::from("/etc/group"),
             log: PathBuf::from(SSH_KEY_LOG),
             stopped: PathBuf::from(stoplist::DIR),
+            stop_run: PathBuf::from(crate::stopowed::RUN_DIR),
         }
     }
 }
@@ -1131,6 +1134,10 @@ impl<E: Exec> SshHost for RealHost<E> {
 const STOP_OP: &str = "stop";
 
 impl<E: Exec> KeyStopHost for RealHost<E> {
+    fn listed(&self, tenant: &str, key: &str) -> bool {
+        self.read_stopped().map_or(true, |l| l.ssh_key(tenant, key))
+    }
+
     fn list_keys(&mut self, tenant: &str, keys: &[String], why: &str) -> Result<(), String> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1176,7 +1183,36 @@ impl<E: Exec> KeyStopHost for RealHost<E> {
         })
     }
 
-    fn take_out(&mut self, site: &str, keys: &[String]) -> Result<Vec<String>, String> {
+    fn jump(&self) -> Result<Jump, String> {
+        match self.jump_lock() {
+            Ok(l) => Ok(Jump {
+                lock: Some(l),
+                word: None,
+            }),
+            Err(b @ LockBad::Busy) => Err(b.word().to_owned()),
+            // the one in memory keeps two stops apart, and what is owed can still be written there
+            Err(b @ LockBad::Unopened) => {
+                let _ = fs::DirBuilder::new()
+                    .mode(0o700)
+                    .create(&self.paths.stop_run);
+                let wait = || self.wait_a_bit();
+                match JumpLock::take(&self.paths.stop_run, &wait) {
+                    Err(b @ LockBad::Busy) => Err(b.word().to_owned()),
+                    l => Ok(Jump {
+                        lock: l.ok(),
+                        word: Some(b.word()),
+                    }),
+                }
+            }
+        }
+    }
+
+    fn take_out(
+        &mut self,
+        jump: &Jump,
+        site: &str,
+        keys: &[String],
+    ) -> Result<Vec<String>, String> {
         if !valid_code(site) {
             return Err("site_code".to_owned());
         }
@@ -1184,25 +1220,18 @@ impl<E: Exec> KeyStopHost for RealHost<E> {
         let word = |e: WriteBad| match e {
             WriteBad::Refused(w) | WriteBad::RolledBack(w) | WriteBad::Stuck(w, _) => w.to_owned(),
         };
-        let clear = || {
-            let tmp = crate::sshkeywrite::temp_path(&path, STOP_OP);
-            if fs::symlink_metadata(&tmp).is_ok_and(|m| m.file_type().is_file()) {
-                let _ = fs::remove_file(&tmp);
+        match &jump.lock {
+            Some(lock) => {
+                let tmp = crate::sshkeywrite::temp_path(&path, STOP_OP);
+                if fs::symlink_metadata(&tmp).is_ok_and(|m| m.file_type().is_file()) {
+                    let _ = fs::remove_file(&tmp);
+                }
+                jumpfile::take_out(lock, &path, keys, self.owner, STOP_OP)
             }
-        };
-        match self.jump_lock() {
-            Ok(lock) => {
-                clear();
-                jumpfile::take_out(&lock, &path, keys, self.owner, STOP_OP)
-                    .map(|t| t.keys)
-                    .map_err(word)
-            }
-            Err(b @ LockBad::Busy) => Err(b.word().to_owned()),
-            Err(b @ LockBad::Unopened) => {
-                jumpfile::take_out_bare(&path, keys, self.owner, STOP_OP).map_err(word)?;
-                Err(b.word().to_owned())
-            }
+            None => jumpfile::take_out_bare(&path, keys, self.owner, STOP_OP),
         }
+        .map(|t| t.keys)
+        .map_err(word)
     }
 
     fn cut(&mut self, site: &str) -> Result<(), String> {
@@ -1217,16 +1246,14 @@ impl<E: Exec> KeyStopHost for RealHost<E> {
         self.wait_a_second();
     }
 
-    fn cut_at(&self, tenant: &str, key: &str, site: &str) -> Option<Cut> {
-        stopmarks::cut_at(&self.paths.stopped, tenant, key, site)
+    fn now(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
     }
 
-    fn set_cut(&mut self, tenant: &str, key: &str, site: &str, cut: Cut) -> bool {
-        stopmarks::set_cut(&self.paths.stopped, tenant, key, site, cut)
-    }
-
-    fn cut_sites(&self, tenant: &str, key: &str) -> Option<Vec<String>> {
-        stopmarks::cut_sites(&self.paths.stopped, tenant, key)
+    fn owed_at(&self) -> (PathBuf, PathBuf) {
+        (self.paths.stopped.clone(), self.paths.stop_run.clone())
     }
 
     fn key_at(&self, stage: Stage, tenant: &str, key: &str) -> bool {
@@ -1288,6 +1315,10 @@ mod tests {
             _cap: usize,
             _secs: u64,
         ) -> Result<Vec<u8>, String> {
+            if argv == [SLEEP, "0.1"] {
+                stoplist::tests::short_wait();
+                return Ok(Vec::new());
+            }
             self.lasts
                 .borrow_mut()
                 .push(argv.last().copied().unwrap_or_default().to_owned());
@@ -1350,6 +1381,7 @@ mod tests {
                 group: d.join("group"),
                 log: d.join("log/ssh-key.log"),
                 stopped: d.join("stopped"),
+                stop_run: d.join("run"),
             },
             exec: fake,
             owner: {
@@ -2335,7 +2367,8 @@ mod tests {
         let f = d.join("keys/ez2j-site3");
         let text = format!("# kept\nrestrict ssh-ed25519 {BODY}\n");
         fs::write(&f, &text).unwrap();
-        let other = JumpLock::take(&d.join("stopped"), &|| {}).map_err(LockBad::word);
+        let other =
+            JumpLock::take(&d.join("stopped"), &stoplist::tests::short_wait).map_err(LockBad::word);
         assert_eq!(
             locked(&d, |held| h.take_out_jump_key(held, "site3", BODY)),
             Err(WriteBad::Refused("jump_busy")),
@@ -2381,9 +2414,16 @@ mod tests {
         let temp = d.join("keys/.ez2j-site3.stop.ez2new");
         std::os::unix::fs::symlink(d.join("elsewhere"), &temp).unwrap();
         let none = BTreeMap::new();
-        let mut h = host(&d, Fake::default());
+        // who is in is cut though the line stays
+        let mut h = host(
+            &d,
+            Fake::default()
+                .then("PIDS=4001 \n")
+                .then("")
+                .then("PIDS=\n"),
+        );
         let left = crate::stopkeys::block(&mut h, "t-aaa", &keys, &none, "ticket-1");
-        assert_eq!(left.len(), 1);
+        assert_eq!(left.len(), 1, "{left:?}");
         assert_eq!(left[0].word, "temp_exists", "reason: link_taken_away");
         assert!(h.read_stopped().unwrap().ssh_key("t-aaa", &key));
 
@@ -2405,7 +2445,18 @@ mod tests {
             2,
             "reason: not_cut_twice {cuts:?}"
         );
-        assert_eq!(h.cut_at("t-aaa", &key, "site3"), Some(Cut::Done));
+        let (disk, run) = h.owed_at();
+        let at = crate::stopowed::Places {
+            disk: &disk,
+            run: &run,
+        };
+        let cause = crate::stopowed::Cause::SshKey(key.clone());
+        let of = crate::stopowed::Of {
+            tenant: "t-aaa",
+            site: "site3",
+            cause: &cause,
+        };
+        assert!(!crate::stopowed::seen(at, of).unwrap().due);
         assert!(h.key_at(Stage::Blocked, "t-aaa", &key));
 
         let mut h = host(&d, Fake::default());
@@ -2419,16 +2470,27 @@ mod tests {
         // the lock held by another: not written past it; its file not to be had: taken out all the
         // same, and not said to be done
         fs::write(&f, &text).unwrap();
-        let other = JumpLock::take(&d.join("stopped"), &|| {}).map_err(LockBad::word);
-        assert_eq!(h.take_out("site3", &keys), Err("jump_busy".to_owned()));
+        let other =
+            JumpLock::take(&d.join("stopped"), &stoplist::tests::short_wait).map_err(LockBad::word);
+        assert_eq!(h.jump().err(), Some("jump_busy".to_owned()));
         assert_eq!(fs::read_to_string(&f).unwrap(), text);
         drop(other.unwrap());
         h.paths.stopped = d.join("none");
+        let jump = h.jump().unwrap();
+        assert!(jump.lock.is_some(), "reason: two_stops_at_once");
         assert_eq!(
-            h.take_out("site3", &keys),
-            Err("jump_lock".to_owned()),
+            jump.word,
+            Some("jump_lock"),
             "reason: stop_said_done_without_the_lock"
         );
+        assert_eq!(h.take_out(&jump, "site3", &keys), Ok(vec![key.clone()]));
+        assert_eq!(fs::read_to_string(&f).unwrap(), "# kept\n");
+        // neither lock
+        fs::write(&f, &text).unwrap();
+        h.paths.stop_run = d.join("none/none");
+        let jump = h.jump().unwrap();
+        assert!(jump.lock.is_none() && jump.word.is_some());
+        assert_eq!(h.take_out(&jump, "site3", &keys), Ok(vec![key.clone()]));
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
             "# kept\n",

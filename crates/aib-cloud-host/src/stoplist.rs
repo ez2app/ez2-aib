@@ -426,8 +426,15 @@ pub(crate) mod tests {
             dir,
             owner_uid: 0,
             read_policy: plain,
-            wait: &|| {},
+            wait: &short_wait,
         }
+    }
+
+    /// One wait for a lock: a child another test is starting may have its file open.
+    pub(crate) fn short_wait() {
+        let _ = std::process::Command::new("/bin/sleep")
+            .arg("0.01")
+            .status();
     }
 
     pub(crate) fn empty(dir: &Path) {

@@ -6,7 +6,7 @@
 set -euo pipefail
 k() { python3 -I scripts/knife.py "crates/aib-cloud-host/src/$1.rs" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aib-cloud-host --locked "$4"; }
-C=sshkeycmd::tests; M=stopmarks::tests
+C=sshkeycmd::tests; M=stopowed::tests
 # CS1 the roster is not written
 k stopclean '    if new_roster != roster' '    if new_roster != roster && new_roster.is_null() // knife' \
    $C::a_stopped_key_is_cleaned_once_whoever_s_it_is
@@ -30,9 +30,9 @@ k stopclean '                    .find(|w| crate::jumpfile::fingerprints(w).iter
 k stopclean '            Ok(None) => done.ct_skipped += 1,' \
    '            Ok(None) => done.ct_skipped += 0, // knife' \
    $C::a_container_not_cleaned_is_never_said_done
-# CS7 a temporary file reads as a site
-k stopmarks '        if valid_code(&name) {' '        if valid_code(&name) || true { // knife' \
-   $M::the_marked_sites_are_one_keys_due_and_done
-# CS8 marks that cannot be read are none
-k stopmarks '        Err(_) => return None,' '        Err(_) => return Some(Vec::new()), // knife' \
-   $M::the_marked_sites_are_one_keys_due_and_done
+# CS7 a site where nothing was ever owed is gone into for its key
+k stopowed '        seen(at, of).is_some_and(|s| !s.nothing())' '        seen(at, of).is_some_and(|s| !s.nothing() || true) // knife' \
+   $M::the_sites_of_a_cause_are_those_where_something_was_owed
+# CS8 a name that is no site's is passed over
+k stopowed '    if !out.iter().all(|s| valid_code(s)) {' '    if !out.iter().all(|s| valid_code(s) || true) { // knife' \
+   $M::the_sites_of_a_cause_are_those_where_something_was_owed

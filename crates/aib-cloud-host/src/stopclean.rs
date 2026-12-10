@@ -15,7 +15,7 @@ use crate::sshkeyopen::{Book, Found, Open};
 /// Cleans up after a key on the stopped list (DESIGN-stop-computer-member r3 §4 step 8, §5a): the
 /// roster writes it revoked and its lines go from the containers, as a remove does, but nobody is
 /// asked who wants it: the line on the list is what it goes by. `marked`: the sites it was shut
-/// out of ([`crate::stopmarks`]); an add killed half-way may have left its line at one the roster
+/// out of ([`crate::stopowed`]); an add killed half-way may have left its line at one the roster
 /// does not name.
 ///
 /// The timer does this again every minute until it ends well, so what is already as it should be

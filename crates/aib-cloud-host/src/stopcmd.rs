@@ -17,6 +17,7 @@ use crate::stopclean::clean_stopped;
 use crate::stopkeys::{block, KeyStopHost, Left};
 use crate::stoplist::Kind;
 use crate::stopmarks::Stage;
+use crate::stopowed::{self, Cause, Places};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The host as a stop needs it: shutting out and cleaning up.
@@ -156,7 +157,13 @@ fn clean(host: &mut dyn StopHost, at: &At, todo: &mut [&mut Ended]) -> Result<()
 /// One key cleaned up, and its `done` mark when it is shut out too.
 fn clean_one(host: &mut dyn StopHost, held: &Held, e: &Ended, now: &str) -> Result<(), String> {
     let (tenant, fp) = (&e.key.0, &e.key.1);
-    let marked = host.cut_sites(tenant, fp).ok_or("marks_unread")?;
+    let (disk, run) = host.owed_at();
+    let owed = Places {
+        disk: &disk,
+        run: &run,
+    };
+    let marked =
+        stopowed::sites_of(owed, tenant, &Cause::SshKey(fp.clone())).ok_or("marks_unread")?;
     let done = clean_stopped(host, held, tenant, fp, &marked, now).map_err(|b| b.word())?;
     if done.ct_skipped > 0 {
         return Err("container_stopped".to_owned());
