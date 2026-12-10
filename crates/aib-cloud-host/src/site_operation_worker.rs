@@ -240,8 +240,12 @@ pub(crate) fn recorded(
     if rop != op || rec != format!("{op}\n{gate_tenant}\n{serial}\n{plan_id}\n") {
         return Err("bad_record");
     }
-    let text = d::read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)
-        .ok_or("no_plan")?;
+    let text = d::read_small(
+        &at.store.join("plans").join(plan_id),
+        at.store_uid,
+        d::PLAN_MAX,
+    )
+    .ok_or("no_plan")?;
     Ok((gate_tenant.into(), serial.into(), plan_id.into(), text))
 }
 

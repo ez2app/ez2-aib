@@ -3,7 +3,8 @@
 //! value is one. Whether it agrees with the roster, the stopped list and the computer's file is
 //! root's to look at. No I/O, and nothing here carries anything out.
 //!
-//! A name is signed as unpadded base64url, so no character of it can be a line of its own.
+//! A name is stored and signed as unpadded base64url ([`name_signed`]), so no character of it can
+//! be a line of its own.
 
 use crate::site_operation_proof::{fingerprint_ok, until_secs, Access};
 use aib_cloud::sshname;
@@ -15,13 +16,14 @@ pub const VOUCH_MAX: usize = 5;
 
 /// Signed in the place of an id or a name that is not known: only when stopping somebody the
 /// roster does not (any longer) hold, who must be stopped all the same.
-const UNKNOWN: &str = "-";
+pub const UNKNOWN: &str = "-";
 
 /// One person let into one site.
 #[derive(Clone, Copy)]
 pub struct Person<'a> {
     /// `u-` and 16 lower hex
     pub user: &'a str,
+    /// as [`name_signed`] writes it
     pub name: &'a str,
     pub fingerprint: &'a str,
 }
@@ -77,8 +79,9 @@ fn id_ok(s: &str, head: &str) -> bool {
         .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
 
-fn name_line(name: &str) -> String {
-    format!("name {}\n", URL_SAFE_NO_PAD.encode(name))
+/// A name as it is stored and signed.
+pub fn name_signed(name: &str) -> Option<String> {
+    sshname::valid(name).then(|| URL_SAFE_NO_PAD.encode(name))
 }
 
 /// A signed name read back, for the window: the same rule again before it is shown.
@@ -89,12 +92,32 @@ pub fn name_of(signed: &str) -> Option<String> {
 
 impl Person<'_> {
     fn lines(&self) -> Option<String> {
-        let ok =
-            id_ok(self.user, "u-") && sshname::valid(self.name) && fingerprint_ok(self.fingerprint);
-        ok.then(|| {
-            let (user, name, fp) = (self.user, name_line(self.name), self.fingerprint);
-            format!("user {user}\n{name}fingerprint {fp}\n")
-        })
+        let named = name_of(self.name).is_some();
+        let ok = id_ok(self.user, "u-") && named && fingerprint_ok(self.fingerprint);
+        ok.then(|| self.written())
+    }
+
+    fn written(&self) -> String {
+        let (user, name, fp) = (self.user, self.name, self.fingerprint);
+        format!("user {user}\nname {name}\nfingerprint {fp}\n")
+    }
+
+    /// The same person to be stopped: an id or a name that is not one is [`UNKNOWN`], so that
+    /// neither keeps them in.
+    pub fn to_stop(self) -> Self {
+        Person {
+            user: if id_ok(self.user, "u-") {
+                self.user
+            } else {
+                UNKNOWN
+            },
+            name: if name_of(self.name).is_some() {
+                self.name
+            } else {
+                UNKNOWN
+            },
+            ..self
+        }
     }
 }
 
@@ -104,25 +127,10 @@ pub fn extend(of: &Access<'_>, who: &Person<'_>, until: &str) -> Option<String> 
     Some(format!("{}{}until {until}\n", of.lines()?, who.lines()?))
 }
 
-/// `ssh-user-stop`: the fingerprint stops them. An id or a name that is not one is signed as
-/// not known, so that neither keeps a person in.
+/// `ssh-user-stop`: the fingerprint stops them; the rest as [`Person::to_stop`] leaves it.
 pub fn stop(of: &Access<'_>, who: &Person<'_>) -> Option<String> {
-    let user = if id_ok(who.user, "u-") {
-        who.user
-    } else {
-        UNKNOWN
-    };
-    let name = if sshname::valid(who.name) {
-        name_line(who.name)
-    } else {
-        format!("name {UNKNOWN}\n")
-    };
     fingerprint_ok(who.fingerprint).then_some(())?;
-    let fp = who.fingerprint;
-    Some(format!(
-        "{}user {user}\n{name}fingerprint {fp}\n",
-        of.lines()?
-    ))
+    Some(format!("{}{}", of.lines()?, who.to_stop().written()))
 }
 
 /// `ssh-user-vouch`: one to [`VOUCH_MAX`] people, none twice; `member` signs.
@@ -182,7 +190,7 @@ mod tests {
     };
     const WHO: Person<'static> = Person {
         user: "u-00000000000000aa",
-        name: "花店小林",
+        name: "6Iqx5bqX5bCP5p6X",
         fingerprint: FP,
     };
     const UNTIL: &str = "2027-03-01T00:00:00Z";
@@ -217,7 +225,9 @@ mod tests {
                 "member m-01\ncount 1\nsite abcd2345\ndomain shop.example.com\n{who}"
             ))
         );
-        assert_eq!(name_of("6Iqx5bqX5bCP5p6X").as_deref(), Some("花店小林"));
+        assert_eq!(name_of(WHO.name).as_deref(), Some("花店小林"));
+        assert_eq!(name_signed("花店小林").as_deref(), Some(WHO.name));
+        assert_eq!(name_signed("a\nb"), None, "reason: name_looked_at");
         // "a\nb": never shown
         assert_eq!(name_of("YQpi"), None, "reason: name_looked_at_again");
     }
@@ -232,10 +242,16 @@ mod tests {
             },
             Person { user: "-", ..WHO },
             Person {
-                name: "a\nuntil x",
+                // "a\nb"
+                name: "YQpi",
                 ..WHO
             },
             Person { name: "", ..WHO },
+            Person { name: "-", ..WHO },
+            Person {
+                name: "花店小林",
+                ..WHO
+            },
             Person {
                 fingerprint: "SHA256:short",
                 ..WHO
@@ -278,7 +294,7 @@ mod tests {
     fn somebody_not_known_can_be_stopped_by_the_key_alone() {
         let nobody = Person {
             user: "",
-            name: "\u{202e}x",
+            name: "YQpi",
             fingerprint: FP,
         };
         assert_eq!(

@@ -1056,6 +1056,10 @@ pub(crate) fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
     }
 }
 
+/// The most of a stored plan anybody reads: five people vouched for, every name and domain as long
+/// as it may be, fit.
+pub(crate) const PLAN_MAX: usize = 4096;
+
 /// Plan actions whose target is a site code (f163c dispatch L1, ebab8 12-03 11:32 a): two of
 /// them on one site are never in flight together, whatever the actions — an archive still
 /// running and a go-live of the same site would otherwise both start.
@@ -1157,7 +1161,11 @@ fn busy_except(at: OpPlace, action: &str, target: &str, except: Option<&str>) ->
 /// its own target instead of holding every target (f163c / 3e53b M1 on 59edd2926a).
 fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
     use sha2::Digest;
-    let text = read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)?;
+    let text = read_small(
+        &at.store.join("plans").join(plan_id),
+        at.store_uid,
+        PLAN_MAX,
+    )?;
     if hex(&sha2::Sha256::digest(text.as_bytes())) != plan_id {
         return None;
     }
@@ -1183,7 +1191,12 @@ pub fn apply(at: OpPlace, t: &Tenant, json: &str, now: u64, worker: &dyn Worker)
     }
     let p = proof::parse_apply_proof(json.as_bytes()).map_err(|_| ())?;
     let _lock = StoreLock::take(at).ok_or(())?;
-    let text = read_small(&at.store.join("plans").join(&p.plan_id), at.store_uid, 1024).ok_or(())?;
+    let text = read_small(
+        &at.store.join("plans").join(&p.plan_id),
+        at.store_uid,
+        PLAN_MAX,
+    )
+    .ok_or(())?;
     // the three on a customer's own access have their own checks, the switch among them
     if text.starts_with("ez2-site-plan-v3\n") {
         return crate::signedplan::apply(at, t, &text, &p, now, worker);

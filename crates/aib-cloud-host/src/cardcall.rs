@@ -147,6 +147,14 @@ fn asked(line: &str) -> Option<Asked<'_>> {
             of: Of::Code(c),
             does: Does::Member,
         }),
+        // people and computers: an owner of the whole customer; which sites, the gate and the
+        // worker look at
+        ["site-plan", w, ..] if signedplan::of_all(w) => Some(Asked {
+            word: "site-plan",
+            needs: Needs::Owner,
+            of: Of::All,
+            does: Does::Member,
+        }),
         _ => None,
     }
 }
@@ -764,6 +772,20 @@ pub(crate) mod tests {
             ("entry site s-qrst67 status", "site_out_of_reach"),
             ("sites", "site_out_of_reach"),
             ("site-plan create new.example.com", "site_out_of_reach"),
+            ("site-plan ssh-key-remove abcd2345 x", "ok"),
+            (
+                "site-plan ssh-user-extend abcd2345 u n f t",
+                "site_out_of_reach",
+            ),
+            (
+                "site-plan ssh-user-stop abcd2345 u n f",
+                "site_out_of_reach",
+            ),
+            (
+                "site-plan ssh-user-vouch abcd2345 u n f",
+                "site_out_of_reach",
+            ),
+            ("site-plan computer-stop c m t lost", "site_out_of_reach"),
         ] {
             assert_eq!(result(&h.ask("owner", line)), word, "reason: {line}");
         }
@@ -784,6 +806,8 @@ pub(crate) mod tests {
                 ("site-push-put abcd2345 00 1", "role_forbidden"),
                 ("stage-push-apply {}", "role_forbidden"),
                 ("site-ops-targets", "role_forbidden"),
+                ("site-plan ssh-user-stop abcd2345 u n f", "role_forbidden"),
+                ("site-plan computer-stop c m t lost", "role_forbidden"),
             ] {
                 assert_eq!(result(&h.ask(role, line)), word, "reason: {role} {line}");
             }

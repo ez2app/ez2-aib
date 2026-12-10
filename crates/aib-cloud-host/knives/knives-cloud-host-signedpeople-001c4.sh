@@ -8,9 +8,9 @@ set -eu
 k() { python3 -I scripts/knife.py crates/aib-cloud-host/src/site_operation_people.rs "$1" "$2" --expect-fail "site_operation_people::tests::$3" \
         -- cargo test -p aib-cloud-host --locked --lib "site_operation_people::tests::$3"; }
 # SU1 a name nobody can read is signed
-k '            id_ok(self.user, "u-") && sshname::valid(self.name) && fingerprint_ok(self.fingerprint);' '            id_ok(self.user, "u-") && (sshname::valid(self.name) || true) && fingerprint_ok(self.fingerprint); // knife' a_value_that_is_not_one_is_not_signed
+k '        let ok = id_ok(self.user, "u-") && named && fingerprint_ok(self.fingerprint);' '        let ok = id_ok(self.user, "u-") && (named || true) && fingerprint_ok(self.fingerprint); // knife' a_value_that_is_not_one_is_not_signed
 # SU2 any id is a person's
-k '            id_ok(self.user, "u-") && sshname::valid(self.name) && fingerprint_ok(self.fingerprint);' '            !self.user.is_empty() && sshname::valid(self.name) && fingerprint_ok(self.fingerprint); // knife' a_value_that_is_not_one_is_not_signed
+k '        let ok = id_ok(self.user, "u-") && named && fingerprint_ok(self.fingerprint);' '        let ok = !self.user.is_empty() && named && fingerprint_ok(self.fingerprint); // knife' a_value_that_is_not_one_is_not_signed
 # SU3 an end that is no time
 k '    until_secs(until)?;' '    let _ = until_secs(until); // knife' a_value_that_is_not_one_is_not_signed
 # SU4 a name read back is shown as it is

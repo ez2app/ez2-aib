@@ -561,7 +561,7 @@ mod tests {
         };
         let who = people::Person {
             user: "u-00000000000000aa",
-            name: "Kobayashi",
+            name: "S29iYXlhc2hp",
             fingerprint: "SHA256:98A4H59s1QVGhU0lnG8FVnTT/b9NllrOYpX4ba0Ku2U",
         };
         let list = [people::Vouched {

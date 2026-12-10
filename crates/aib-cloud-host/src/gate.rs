@@ -1398,10 +1398,7 @@ fn site_op(
         (Some(json), _) => d::apply(place, &tenant, json, now, worker),
         // DESIGN-gate-signed-ops r1: the plan names the member root said for this card
         (None, ["site-plan", rest @ ..])
-            if matches!(
-                rest.first(),
-                Some(&(signedplan::ADD | signedplan::REMOVE | signedplan::LOGIN))
-            ) =>
+            if rest.first().is_some_and(|w| signedplan::is_action(w)) =>
         {
             match signedplan::plan(place, &tenant, signedplan::member_of(said), rest, now) {
                 Some(Err(code)) => {
