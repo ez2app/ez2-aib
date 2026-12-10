@@ -1143,6 +1143,8 @@ pub const MAP_UNREAD: &str = "site_match_unread";
 pub const MAP_NONE: &str = "site_match_none";
 /// The entry lists several sites at the seat's domain.
 pub const MAP_MANY: &str = "site_match_many";
+/// The entry answers this computer for another customer than the seat's.
+pub const MAP_OTHER: &str = "site_match_other_customer";
 /// Beside an empty log: the host answers the same when the site does not keep this log.
 pub const LOG_EMPTY: &str = "empty_or_log_off";
 
@@ -1158,13 +1160,18 @@ fn hosts_of(v: &Value) -> Option<Vec<&str>> {
 
 /// The code the entry knows the site at `domain` by. The gate names a site by its container code
 /// (8 letters, what a seat holds), the entry by its record's (`s-…`); the domain is what both have,
-/// and the seat's is the one its customer's card listed when the owner opened it. Never guessed: one
-/// row that cannot be read could be the second match, so it stops the whole list.
-fn entry_code(ran: &Ran, domain: &str) -> Result<String, &'static str> {
+/// and the seat's is the one its customer's card listed when the owner opened it. The list must be of
+/// the seat's customer, by the same word (a customer the host's rosters call otherwise is refused).
+/// Never guessed: one row that cannot be read could be the second match, so it stops the whole list.
+fn entry_code(ran: &Ran, held: &Held) -> Result<String, &'static str> {
     if ran.rc != Some(0) {
         return Err(MAP_UNREAD);
     }
     let v: Value = serde_json::from_slice(&ran.out).map_err(|_| MAP_UNREAD)?;
+    if v["tenant_id"].as_str().ok_or(MAP_UNREAD)? != held.customer {
+        return Err(MAP_OTHER);
+    }
+    let domain = held.domain.as_str();
     let mut found: Vec<&str> = Vec::new();
     for r in v["sites"].as_array().ok_or(MAP_UNREAD)? {
         let code = r["site"]
@@ -1194,10 +1201,12 @@ fn seat_read(
     if matches!(ask, Ask::List) {
         return Ok(json!({"done": true, "sites": [{"site": held.site, "domains": [held.domain]}]}));
     }
-    let code = entry_code(&send("sites")?, &held.domain)?;
+    let code = entry_code(&send("sites")?, held)?;
     let there = ask.at(&code);
     let ran = send(&line(&there).ok_or("invalid_request")?)?;
-    let mut v = shown(&there, &answer_of(&there, &ran), hide);
+    // the entry's code stays here, also where a log line's path names it
+    let hide: Vec<&str> = hide.iter().copied().chain([code.as_str()]).collect();
+    let mut v = shown(&there, &answer_of(&there, &ran), &hide);
     v["site"] = json!(held.site);
     let empty = v["lines"].as_array().is_some_and(Vec::is_empty);
     if matches!(ask, Ask::Logs { .. }) && v["done"] == true && empty {
@@ -2282,9 +2291,14 @@ mod tests {
     /// whole: the record's `a,b` as the host sends it.
     #[test]
     fn the_entrys_code_is_the_one_site_at_the_seats_domain() {
+        let h = Held {
+            customer: "aibtest".into(),
+            site: "abcd2345".into(),
+            domain: "dev.example.com".into(),
+        };
         let of = |rows: Value| {
             let out = json!({"tenant_id": "aibtest", "sites": rows}).to_string();
-            entry_code(&ran(0, &out, ""), "dev.example.com")
+            entry_code(&ran(0, &out, ""), &h)
         };
         let other = json!({"site": "s-other1", "hosts": "example.com,www.example.com"});
         let mine = json!({"site": "s-mine01", "hosts": "www.dev.example.com,dev.example.com"});
@@ -2314,15 +2328,24 @@ mod tests {
                 "reason: match_odd_row"
             );
         }
-        let whole = json!({"sites": [mine]}).to_string();
+        let theirs = json!({"tenant_id": "t-other", "sites": [mine]}).to_string();
+        assert_eq!(
+            entry_code(&ran(0, &theirs, ""), &h),
+            Err(MAP_OTHER),
+            "reason: match_other_customer"
+        );
+        let whole = json!({"tenant_id": "aibtest", "sites": [mine]}).to_string();
+        let nobody = json!({"sites": [mine]}).to_string();
         for r in [
             ran(2, &whole, ""),
             ran(0, "", ""),
             ran(0, "{}", ""),
+            ran(0, &nobody, ""),
+            ran(255, "", "Permission denied (publickey)."),
             ran(0, &whole[..whole.len() - 2], ""),
         ] {
             assert_eq!(
-                entry_code(&r, "dev.example.com"),
+                entry_code(&r, &h),
                 Err(MAP_UNREAD),
                 "reason: match_unread_list"
             );
@@ -2366,7 +2389,11 @@ mod tests {
         );
         let v = got.unwrap();
         assert_eq!(v["site"], "abcd2345", "reason: read_shows_the_seats_code");
-        assert_eq!(v["lines"], json!([fatal]));
+        assert_eq!(
+            v["lines"],
+            json!([fatal.replace("s-mine01", "…")]),
+            "reason: read_line_names_the_entrys_code"
+        );
         assert!(v.get("note").is_none(), "reason: read_note_with_lines");
         let (got, _) = go(&logs, list, ran(0, "", ""));
         assert_eq!(got.unwrap()["note"], LOG_EMPTY, "reason: read_empty_note");
@@ -2376,7 +2403,9 @@ mod tests {
             v["done"] == false && v.get("note").is_none(),
             "reason: read_failed_is_not_empty {v}"
         );
-        let (got, sent) = go(&logs, r#"{"sites":[]}"#, ran(0, fatal, ""));
+        let (got, sent) = go(
+            &logs,
+            r#"{"tenant_id":"aibtest","sites":[]}"#, ran(0, fatal, ""));
         assert_eq!(
             (got, sent.len()),
             (Err(MAP_NONE), 1),

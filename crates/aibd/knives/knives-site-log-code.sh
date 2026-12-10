@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LC1-LC11: a site seat's reading goes to the customer entry with the entry's own code for the seat's
+# LC1-LC13: a site seat's reading goes to the customer entry with the entry's own code for the seat's
 # one site, matched by domain and never guessed; the AI sees its seat's code; a log that is empty or
 # was not read never looks like "no errors". Broken, its test turns red. Run from the repo root.
 set -eo pipefail
@@ -52,4 +52,12 @@ k '    if matches!(ask, Ask::List) {' \
 k '                "pushed_at",' \
   '                "pushed_at_",' \
   answers_are_narrowed_and_masked
+# LC12 another customer's list is used
+k '        return Err(MAP_OTHER);' \
+  '        let _ = MAP_OTHER;' \
+  the_entrys_code_is_the_one_site_at_the_seats_domain
+# LC13 a log line's path gives the AI the entry's code
+k '    let hide: Vec<&str> = hide.iter().copied().chain([code.as_str()]).collect();' \
+  '    let hide: Vec<&str> = hide.iter().copied().chain([code.as_str()]).take(0).collect();' \
+  a_seats_reading_uses_the_entrys_code_and_shows_its_own
 echo "knives-site-log-code: all bite"
