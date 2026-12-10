@@ -659,10 +659,13 @@ pub const PAGE_END: &str = "site_window_end";
 /// The owner's operation: open a 管理網站 seat on these sites (reads, cache flush, PHP reload;
 /// pushes still need a window).
 pub const OP_OPEN: &str = "seat.open_site";
-/// The most sites one seat names.
-pub const MAX_SITES: usize = 16;
+/// The most sites one seat names: one. What a site's own people write (files, logs) is read by
+/// its seat; a seat that also held another site could be talked into changing that one.
+pub const MAX_SITES: usize = 1;
+/// A seat opened on several sites before that rule: none of its site tools run.
+pub const ONE_SITE: &str = "site_seat_one_site";
 
-/// 1–[`MAX_SITES`] distinct site codes.
+/// One site code ([`MAX_SITES`]).
 pub fn sites_ok(sites: &[String]) -> bool {
     let mut seen = std::collections::BTreeSet::new();
     !sites.is_empty()
@@ -715,21 +718,27 @@ fn seat_ok(seat: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
-/// The site codes `seat` may reach; none when the file is missing or not exactly a list of codes.
-pub fn seat_sites(data: &Path, seat: &str) -> Vec<String> {
-    let Some(f) = seat_file(data, seat) else {
-        return Vec::new();
-    };
-    let Ok(t) = std::fs::read_to_string(f) else {
-        return Vec::new();
-    };
-    let Ok(v) = serde_json::from_str::<Vec<String>>(&t) else {
-        return Vec::new();
-    };
-    if v.iter().all(|c| aib_cloud::site::valid_code(c)) && v.len() <= 16 {
-        v
+/// The one site `seat` may reach: `site_unknown` when the file is missing or not a list of codes,
+/// [`ONE_SITE`] when it names several (never one of them picked).
+pub fn seat_site(data: &Path, seat: &str) -> Result<String, &'static str> {
+    let list = seat_file(data, seat)
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
+        .filter(|v| v.iter().all(|c| aib_cloud::site::valid_code(c)))
+        .unwrap_or_default();
+    match list.as_slice() {
+        [] => Err("site_unknown"),
+        [one] => Ok(one.clone()),
+        _ => Err(ONE_SITE),
+    }
+}
+
+/// Whether `seat` holds `site` now.
+fn holds(data: &Path, seat: &str, site: &str) -> Result<(), &'static str> {
+    if seat_site(data, seat)? == site {
+        Ok(())
     } else {
-        Vec::new()
+        Err("site_unknown")
     }
 }
 
@@ -1066,11 +1075,9 @@ pub fn call(
     root: Option<&Path>,
     ask: &Ask,
 ) -> Result<Value, &'static str> {
-    let sites = seat_sites(data, seat);
-    if let Some(s) = ask.site() {
-        if !sites.iter().any(|x| x == s) {
-            return Err("site_unknown");
-        }
+    let own = seat_site(data, seat)?;
+    if ask.site().is_some_and(|s| s != own) {
+        return Err("site_unknown");
     }
     let endpoint = crate::ez2_host::endpoint_of(data).ok_or("ez2_no_endpoint")?;
     if matches!(
@@ -1228,6 +1235,8 @@ fn push_call(
         card["site_backup"] = backup_of(entry_backup(data, endpoint, site).as_ref());
     }
     wait_window(seat, site, card)?;
+    // the wait is up to two minutes: what the seat holds is read again before anything is sent
+    holds(data, seat, site)?;
     if !windows().take_turn(site, now()) {
         return Err("busy");
     }
@@ -2314,28 +2323,27 @@ mod tests {
         );
     }
 
-    /// A site seat opens on 1–16 distinct codes; the owner's window names every one.
+    /// A site seat opens on one code; the owner's window names it.
     #[test]
     fn open_names_every_site() {
         let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
-        assert!(sites_ok(&s(&["s-a1", "s-b2"])));
+        assert!(sites_ok(&s(&["s-a1"])));
+        assert!(!sites_ok(&s(&["s-a1", "s-b2"])), "reason: two_sites");
         assert!(!sites_ok(&s(&[])), "reason: no_sites");
         assert!(!sites_ok(&s(&["s-a1", "s-a1"])), "reason: twice");
         assert!(!sites_ok(&s(&["S-A1"])), "reason: bad_code");
-        let many: Vec<String> = (0..=MAX_SITES).map(|i| format!("s-a{i}")).collect();
-        assert!(!sites_ok(&many), "reason: over_max");
         let a = open_ask(
             "claude",
             None,
             "p1",
             "將能",
-            &s(&["s-a1", "s-b2"]),
+            &s(&["s-a1"]),
             "page:x".into(),
         );
         assert_eq!(a.operation, OP_OPEN);
         let w = crate::owner_ok::plain_words(OP_OPEN, &a.params).expect("reason: no_words");
         assert!(
-            w.contains("s-a1") && w.contains("s-b2") && w.contains("推送窗"),
+            w.contains("s-a1") && w.contains("推送窗"),
             "{w}"
         );
         let u = now() + 1800;
@@ -2355,6 +2363,99 @@ mod tests {
             )
             .is_none(),
             "reason: window_words_over_24h"
+        );
+    }
+
+    /// A list of several sites (a seat opened before the rule) runs no tool at all, on any of
+    /// them and for any act; nothing is asked of the host.
+    #[test]
+    fn a_seat_with_several_sites_runs_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path();
+        let dir = data.join(DIR).join("seats");
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |t: &str| std::fs::write(dir.join("s1.json"), t).unwrap();
+        let asks = [
+            json!({"type": LIST}),
+            json!({"type": STATUS, "site": "s-a1"}),
+            json!({"type": LOGS, "site": "s-b2", "source": "nginx"}),
+            json!({"type": CACHE_FLUSH, "site": "s-a1"}),
+            json!({"type": PHP_RELOAD, "site": "s-a1"}),
+            json!({"type": PUSH_LIST, "site": "s-b2"}),
+            json!({"type": PUSH, "site": "s-a1", "kind": "plugin", "slug": "x", "dir": "x"}),
+        ];
+        let mut asks: Vec<Ask> = asks.iter().map(|a| parse(a).unwrap()).collect();
+        asks.push(Ask::PushUndo {
+            site: "s-a1".into(),
+            push_id: "x".into(),
+        });
+        assert_eq!(asks.len(), SITE_SEAT_ACTS.len(), "reason: an_act_not_tried");
+        put(r#"["s-a1","s-b2"]"#);
+        for a in &asks {
+            assert_eq!(call(data, "s1", None, a), Err(ONE_SITE), "reason: {a:?}");
+        }
+        // one site: past the rule, stopped only by there being no host here
+        put(r#"["s-a1"]"#);
+        let st = |site: &str| parse(&json!({"type": STATUS, "site": site})).unwrap();
+        assert_eq!(call(data, "s1", None, &st("s-a1")), Err("ez2_no_endpoint"));
+        assert_eq!(call(data, "s1", None, &st("s-b2")), Err("site_unknown"));
+        for bad in ["", "[]", "{}", r#"["S-A1"]"#, r#"["s-a1",2]"#] {
+            put(bad);
+            assert_eq!(
+                call(data, "s1", None, &st("s-a1")),
+                Err("site_unknown"),
+                "reason: list_read {bad}"
+            );
+        }
+        assert_eq!(call(data, "s2", None, &st("s-a1")), Err("site_unknown"));
+    }
+
+    /// An undo that waits for the owner's window while its seat's list changes: the window opens
+    /// and still nothing is sent. With the list unchanged the same call goes on to the host.
+    #[test]
+    fn a_waiting_push_is_checked_again_when_the_window_opens() {
+        let run = |seat: &str, after: &str| {
+            let d = tempfile::tempdir().unwrap();
+            let data = d.path().to_path_buf();
+            crate::ez2_host::test_owner_card(&data);
+            let dir = data.join(DIR).join("seats");
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join(format!("{seat}.json"));
+            std::fs::write(&file, r#"["s-a1"]"#).unwrap();
+            let (d2, s2) = (data.clone(), seat.to_owned());
+            let t = std::thread::spawn(move || {
+                call(
+                    &d2,
+                    &s2,
+                    None,
+                    &Ask::PushUndo {
+                        site: "s-a1".into(),
+                        push_id: "20261210T000000Z-0a1b2c3d".into(),
+                    },
+                )
+            });
+            let limit = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while !windows().waiting.iter().any(|w| w.seat == seat) {
+                assert!(
+                    !t.is_finished() && std::time::Instant::now() < limit,
+                    "reason: never_waited"
+                );
+                std::thread::yield_now();
+            }
+            std::fs::write(&file, after).unwrap();
+            windows().open_for(seat, "s-a1", now() + 60, now());
+            let got = t.join().unwrap();
+            let sent = windows().sent.iter().filter(|x| x.0 == "s-a1").count();
+            (got, sent)
+        };
+        let (got, sent) = run("wait_two", r#"["s-a1","s-b2"]"#);
+        assert_eq!((got, sent), (Err(ONE_SITE), 0), "reason: sent_after_change");
+        let (got, sent) = run("wait_other", r#"["s-b2"]"#);
+        assert_eq!((got, sent), (Err("site_unknown"), 0));
+        let (got, sent) = run("wait_same", r#"["s-a1"]"#);
+        assert!(
+            got.is_err() && got != Err(ONE_SITE) && got != Err("site_unknown") && sent == 1,
+            "reason: control_never_went_on {got:?} {sent}"
         );
     }
 

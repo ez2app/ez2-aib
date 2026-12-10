@@ -2748,7 +2748,7 @@ async fn host_open_check(
     Ok(())
 }
 
-/// 管理網站 seat: `sites` 1–16 distinct codes, only with `mode: "site"`, alone (no repo,
+/// 管理網站 seat: `sites` one code, only with `mode: "site"`, alone (no repo,
 /// template, shared folder or handoff), then the owner's fingerprint bound to the brand, model,
 /// persona and every site. Which sites a tenant has is the host's to say (each call is checked
 /// there); here only their shape.
@@ -2761,8 +2761,14 @@ async fn site_open_check(
     if req.mode != crate::site_seat::MODE || !req.hosts.is_empty() {
         return Err(refuse("sites", "sites go with mode site only"));
     }
+    if req.sites.len() > crate::site_seat::MAX_SITES {
+        return Err(refuse(
+            crate::site_seat::ONE_SITE,
+            "a site seat holds one site: open one seat for each",
+        ));
+    }
     if !crate::site_seat::sites_ok(&req.sites) {
-        return Err(refuse("sites", "sites are 1-16 distinct site codes"));
+        return Err(refuse("sites", "sites is one site code"));
     }
     if req.repo.is_some()
         || req.tpl_uid.is_some()
