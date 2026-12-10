@@ -212,10 +212,11 @@ impl PlanV3 {
             return Vec::new();
         }
         let each = self.rest.get(2..).unwrap_or_default();
-        each.chunks_exact(VOUCHED.len())
-            .filter_map(|p| match p {
-                [(_, site), (_, domain), (_, user), (_, name), (_, fingerprint)] => {
-                    Some(people::Vouched {
+        let (each, _) = each.as_chunks::<{ VOUCHED.len() }>();
+        each.iter()
+            .map(
+                |[(_, site), (_, domain), (_, user), (_, name), (_, fingerprint)]| {
+                    people::Vouched {
                         site,
                         domain,
                         person: people::Person {
@@ -223,10 +224,9 @@ impl PlanV3 {
                             name,
                             fingerprint,
                         },
-                    })
-                }
-                _ => None,
-            })
+                    }
+                },
+            )
             .collect()
     }
 

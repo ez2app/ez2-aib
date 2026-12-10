@@ -601,7 +601,7 @@ mod tests {
         let b = dirs();
         opened(&b.0, OPEN);
         let name = people::name_signed(&"林".repeat(24)).unwrap();
-        let domain = format!("{0}.{0}.{0}.{1}.example", "a".repeat(63), "b".repeat(53));
+        let domain = format!("{}.example", "a".repeat(gate::DOMAIN_MAX - 8));
         let mut t = tenant();
         t.sites = vec![("abcdefgh", &domain)];
         write(
