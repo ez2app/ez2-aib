@@ -26,7 +26,7 @@ use std::path::Path;
 pub struct Place<'a> {
     /// [`sshpeoplelog::DIR`]
     pub log: &'a Path,
-    /// How this host's ssh is reached from outside, put there by a sheet: `host <name or address>`
+    /// How this host's ssh is reached from outside, put there by a sheet: `host <IPv4>`
     /// and `port <number>`.
     pub jump: &'a Path,
     /// The host's own ed25519 public key.
@@ -46,7 +46,7 @@ pub fn host() -> Place<'static> {
 fn jump_of(text: &str) -> Option<(&str, u16)> {
     let (host, port) = text.strip_prefix("host ")?.split_once("\nport ")?;
     let n: u16 = port.strip_suffix('\n')?.parse().ok()?;
-    let named = aib_cloud::edge::valid_domain(host) || host.parse::<std::net::Ipv4Addr>().is_ok();
+    let named = host.parse::<std::net::Ipv4Addr>().is_ok();
     (named && n > 0 && text == format!("host {host}\nport {n}\n")).then_some((host, n))
 }
 
@@ -169,26 +169,26 @@ mod tests {
         let h = Host::new();
         let said = |h: &Host| ask(h, |at, who| connect(at, who, "abcd2345"));
         site(&h, Some(A));
-        h.write("ssh-jump", "host ssh.example.net\nport 22\n");
+        h.write("ssh-jump", "host 192.0.2.10\nport 22\n");
         h.write("host.pub", &format!("ssh-ed25519 {B} root@host\n"));
         let want = format!(
-            "domain one.example.com\ncode abcd2345\njump_host ssh.example.net\njump_port 22\n\
+            "domain one.example.com\ncode abcd2345\njump_host 192.0.2.10\njump_port 22\n\
              jump_user ez2j-s-abcd23\njump_hostkey {B}\nsite_host 10.77.0.21\nsite_port 22\n\
              site_user s-abcd23\nsite_hostkey {A}\n"
         );
         assert_eq!(said(&h), Some(want));
         for (name, bad) in [
             ("ssh-jump", ""),
-            ("ssh-jump", "host ssh.example.net\n"),
-            ("ssh-jump", "host a b\nport 22\n"),
-            ("ssh-jump", "host ssh.example.net\nport 022\n"),
-            ("ssh-jump", "host ssh.example.net\nport 0\n"),
-            ("ssh-jump", "host ssh.example.net\nport 22\nx\n"),
+            ("ssh-jump", "host 192.0.2.10\n"),
+            ("ssh-jump", "host ssh.example.net\nport 22\n"),
+            ("ssh-jump", "host 192.0.2.10\nport 022\n"),
+            ("ssh-jump", "host 192.0.2.10\nport 0\n"),
+            ("ssh-jump", "host 192.0.2.10\nport 22\nx\n"),
             ("host.pub", "ssh-rsa AAAA root@host\n"),
         ] {
             let h = Host::new();
             site(&h, Some(A));
-            h.write("ssh-jump", "host ssh.example.net\nport 22\n");
+            h.write("ssh-jump", "host 192.0.2.10\nport 22\n");
             h.write("host.pub", &format!("ssh-ed25519 {B} root@host\n"));
             assert!(said(&h).is_some());
             h.write(name, bad);
