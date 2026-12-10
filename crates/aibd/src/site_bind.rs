@@ -156,8 +156,12 @@ pub enum Verdict {
     Unread(&'static str),
 }
 
-/// The host's words that a fingerprint cannot change. Every other word is "not known".
-const BLOCKED: [&str; 4] = [
+/// The host's own no, or no card to ask with: a fingerprint changes none of it. Every other word
+/// (not reached, too fast, cut off) is "not known".
+const BLOCKED: [&str; 7] = [
+    "ez2_refused",
+    "site_not_yours",
+    "not_registered",
     "ez2_no_owner_card",
     "site_card_expired",
     "site_stopped",
@@ -223,6 +227,109 @@ pub fn may(
         return Err(CHANGED);
     }
     crate::ez2_host::card_of(data, &g.customer, now).map(|_| ())
+}
+
+/// What a tool needs of the host before it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Need {
+    /// Nothing here: it asks no host, or goes through the customer's card itself (a push).
+    Card,
+    /// A read on the entry's own key: the host's yes of the last [`FRESH_SECS`] will do.
+    Read,
+    /// It changes the site on the entry's own key: the host is asked first, every time.
+    Act,
+}
+
+/// How long the host's yes holds for a read.
+pub const FRESH_SECS: u64 = 300;
+
+/// When the host last said yes, by grant: on the clock that only runs forward, which may stand still
+/// while the computer sleeps, and on the wall's.
+type Yes = std::collections::HashMap<String, (std::time::Instant, u64)>;
+
+static YES: std::sync::Mutex<Option<Yes>> = std::sync::Mutex::new(None);
+
+/// Whether a yes said at `said` still holds: young on both clocks, and neither went back.
+fn fresh(said: (std::time::Instant, u64), mono: std::time::Instant, wall: u64) -> bool {
+    mono.checked_duration_since(said.0)
+        .is_some_and(|d| d.as_secs() < FRESH_SECS)
+        && wall.checked_sub(said.1).is_some_and(|d| d < FRESH_SECS)
+}
+
+/// Asks the host, through the customer's card, about the grant's site now.
+pub fn host_says(data: &Path, g: &Grant, now: u64) -> Host {
+    let got = crate::ez2_host::card_of(data, &g.customer, now)
+        .and_then(|row| crate::ez2_host::site_on_card(data, &row.id, &g.site));
+    match got {
+        Ok((customer, domain)) => Host::Lists { customer, domain },
+        Err(c) => Host::No(c),
+    }
+}
+
+/// [`Need`] met, or why not. A no of the host ends its earlier yes; when it is not reached, an
+/// earlier yes that is too old is not used.
+fn host_stands(
+    yes: &mut Yes,
+    g: &Grant,
+    need: Need,
+    (mono, wall): (std::time::Instant, u64),
+    ask: &dyn Fn() -> Host,
+) -> Result<(), &'static str> {
+    let held = yes.get(&g.id).is_some_and(|y| fresh(*y, mono, wall));
+    if need == Need::Card || (need == Need::Read && held) {
+        return Ok(());
+    }
+    let why = match ask() {
+        Host::Lists { customer, domain } if customer == g.customer && domain == g.domain => {
+            yes.insert(g.id.clone(), (mono, wall));
+            return Ok(());
+        }
+        Host::Lists { .. } => CHANGED,
+        Host::No(c) if BLOCKED.contains(&c) => c,
+        Host::No(c) => return Err(c),
+    };
+    yes.remove(&g.id);
+    Err(why)
+}
+
+fn with_yes<T>(f: impl FnOnce(&mut Yes) -> T) -> T {
+    let mut all = YES.lock().unwrap_or_else(|e| e.into_inner());
+    f(all.get_or_insert_with(Yes::new))
+}
+
+/// Writes back only what this call learnt: one that lived on the earlier yes writes nothing, so it
+/// does not bring that yes back after another call of the seat was told no.
+fn keep_yes(
+    id: &str,
+    was: Option<(std::time::Instant, u64)>,
+    is: Option<(std::time::Instant, u64)>,
+    ok: bool,
+) {
+    match is {
+        None => with_yes(|all| all.remove(id)),
+        Some(y) if ok && was != is => with_yes(|all| all.insert(id.to_owned(), y)),
+        Some(_) => None,
+    };
+}
+
+/// [`may`], then what the tool needs of the host: for a seat's own call.
+pub fn may_now(
+    data: &Path,
+    seat: &str,
+    provider: &str,
+    held: &crate::site_seat::Held,
+    need: Need,
+) -> Result<(), &'static str> {
+    let wall = crate::site_seat::now();
+    may(data, seat, provider, held, wall, &owner_ok::verify)?;
+    let g = of_seat(data, seat)?.grant;
+    // a copy for the question: no other seat waits for this one's host
+    let was = with_yes(|all| all.get(&g.id).copied());
+    let mut mine: Yes = was.map(|y| (g.id.clone(), y)).into_iter().collect();
+    let at = (std::time::Instant::now(), wall);
+    let got = host_stands(&mut mine, &g, need, at, &|| host_says(data, &g, wall));
+    keep_yes(&g.id, was, mine.get(&g.id).copied(), got.is_ok());
+    got
 }
 
 fn dir(data: &Path) -> PathBuf {
@@ -541,6 +648,107 @@ mod tests {
             Err(NOT_BOUND),
             "reason: tool_after_unbind"
         );
+    }
+
+    /// A read lives on a yes of the last five minutes, a change asks every time; a no ends the yes.
+    #[test]
+    fn the_hosts_yes_is_young_or_asked_again() {
+        use std::time::{Duration, Instant};
+        let g = kept().grant;
+        let (t0, w0) = (Instant::now(), 1_000_000);
+        let at = |mono: u64, wall: u64| (t0 + Duration::from_secs(mono), w0 + wall);
+        let lists = |d: &str| Host::Lists {
+            customer: "c-1".into(),
+            domain: d.into(),
+        };
+        let yes_host = lists("shop.flower.example");
+        let asked = std::cell::Cell::new(0);
+        let run = |yes: &mut Yes, need, when, host: &Host| {
+            asked.set(0);
+            let got = host_stands(yes, &g, need, when, &|| {
+                asked.set(asked.get() + 1);
+                host.clone()
+            });
+            (got, asked.get())
+        };
+        let off = Host::No("ez2_unreachable");
+        let said = || Yes::from([(g.id.clone(), (t0, w0))]);
+        let cases = [
+            ("card_asks", Need::Card, at(9999, 9999), &off, Ok(()), 0),
+            ("young_asks", Need::Read, at(299, 299), &off, Ok(()), 0),
+            (
+                "old_yes_used",
+                Need::Read,
+                at(300, 300),
+                &off,
+                Err("ez2_unreachable"),
+                1,
+            ),
+            // the computer slept: one clock stood still
+            (
+                "slept",
+                Need::Read,
+                at(5, 600),
+                &off,
+                Err("ez2_unreachable"),
+                1,
+            ),
+            (
+                "wall_set_back",
+                Need::Read,
+                at(600, 5),
+                &off,
+                Err("ez2_unreachable"),
+                1,
+            ),
+            (
+                "act_on_old_yes",
+                Need::Act,
+                at(1, 1),
+                &off,
+                Err("ez2_unreachable"),
+                1,
+            ),
+            ("act_refused", Need::Act, at(1, 1), &yes_host, Ok(()), 1),
+        ];
+        for (why, need, when, host, want, n) in cases {
+            assert_eq!(
+                run(&mut said(), need, when, host),
+                (want, n),
+                "reason: yes_{why}"
+            );
+        }
+        // the wall clock went back behind the yes
+        assert!(
+            !fresh((t0, w0), t0 + Duration::from_secs(5), w0 - 1),
+            "reason: yes_back_in_time"
+        );
+        for (host, want) in [
+            (Host::No("ez2_refused"), "ez2_refused"),
+            (Host::No("site_stopped"), "site_stopped"),
+            (lists("store.flower.example"), CHANGED),
+        ] {
+            let mut yes = said();
+            assert_eq!(run(&mut yes, Need::Act, at(1, 1), &host), (Err(want), 1));
+            assert_eq!(
+                run(&mut yes, Need::Read, at(2, 2), &off),
+                (Err("ez2_unreachable"), 1),
+                "reason: yes_after_no {want}"
+            );
+        }
+    }
+
+    /// Two calls of one seat at once: the one that lived on the earlier yes ends after the other was
+    /// told no.
+    #[test]
+    fn an_earlier_yes_does_not_come_back_after_a_no() {
+        let y = Some((std::time::Instant::now(), 5));
+        let held = || with_yes(|all| all.get("g_race").copied());
+        keep_yes("g_race", None, y, true);
+        assert_eq!(held(), y, "reason: yes_not_kept");
+        keep_yes("g_race", y, None, false);
+        keep_yes("g_race", y, y, true);
+        assert_eq!(held(), None, "reason: yes_came_back");
     }
 
     #[test]

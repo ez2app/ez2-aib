@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SB1–SB14: a seat's right to work on a site, signed once by the owner and held against what is true
+# SB1–SB21: a seat's right to work on a site, signed once by the owner and held against what is true
 # now before every start. Both ways: what lets too much through, and what stops or asks for nothing.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -26,12 +26,26 @@ r kept_read_back_and_taken_back "Ok(true) => Err(NOT_BOUND)," "Ok(true) => Ok(ke
 r the_rights_are_the_tools_a_site_seat_gets "        \"mcp__aibd__site_logs\"," ""
 s() { python3 -I scripts/knife.py crates/aibd/src/site_seat.rs "$2" "$3" --expect-fail "$1" -- cargo test -p aibd --locked --lib "$1"; }
 # SB10 a tool runs without the right (red on tool_without_right)
-s no_site_tool_runs_without_the_right "    (by.may)(&held)?;" ""
+s no_site_tool_runs_without_the_right "    (by.may)(&held, ask.need())?;" ""
 # SB11 the right taken back while the owner is waited for, and it is sent (red on right_not_read_again)
-s no_site_tool_runs_without_the_right "    (by.may)(held)?;" ""
+s no_site_tool_runs_without_the_right "    (by.may)(held, ask.need())?;" ""
 # SB12 a grant copied to another seat works there (red on tool_copied_grant)
 r a_tool_needs_the_grant_and_the_card "        && g.seat == seat" ""
 # SB13 the customer's card has expired and the tools go on (red on tool_after_expiry)
 r a_tool_needs_the_grant_and_the_card "    crate::ez2_host::card_of(data, &g.customer, now).map(|_| ())" "    Ok(())"
-# SB14 a seat's own calls take any signature (red on right_not_wired)
-s no_site_tool_runs_without_the_right "site_bind::may(&d2, &s2, &provider, h, now(), &crate::owner_ok::verify)" "site_bind::may(&d2, &s2, &provider, h, now(), &|_, _| true)"
+# SB14 a seat's own calls are not given the check (red on right_not_wired)
+s no_site_tool_runs_without_the_right "Box::new(move |h, need| crate::site_bind::may_now(&d2, &s2, &provider, h, need))" "Box::new(move |h, need| { let _ = (&d2, &s2, &provider, h, need); Ok(()) })"
+# SB15 a cache flush lives on an older yes of the host (red on need_of_site_cache_flush)
+s no_site_tool_runs_without_the_right "Ask::PhpReload { .. } | Ask::CacheFlush { .. } => Need::Act," "Ask::PhpReload { .. } => Need::Act, Ask::CacheFlush { .. } => Need::Read,"
+# SB16 the host's yes outlives a sleep (red on yes_slept)
+r the_hosts_yes_is_young_or_asked_again "        && wall.checked_sub(said.1).is_some_and(|d| d < FRESH_SECS)" "        && wall >= said.1"
+# SB17 the wall clock set back keeps a yes alive (red on yes_wall_set_back)
+r the_hosts_yes_is_young_or_asked_again "        .is_some_and(|d| d.as_secs() < FRESH_SECS)" "        .is_some()"
+# SB18 the yes is still used after the host's no (red on yes_after_no)
+r the_hosts_yes_is_young_or_asked_again "    yes.remove(&g.id);" ""
+# SB19 a change asks no host (red on yes_act_on_old_yes)
+r the_hosts_yes_is_young_or_asked_again "(need == Need::Read && held)" "held"
+# SB20 every read asks the host (red on yes_young_asks)
+r the_hosts_yes_is_young_or_asked_again "if need == Need::Card || (need == Need::Read && held) {" "if need == Need::Card || (false && held) {"
+# SB21 a call that lived on the earlier yes brings it back after a no (red on yes_came_back)
+r an_earlier_yes_does_not_come_back_after_a_no "Some(y) if ok && was != is =>" "Some(y) if ok || was == is =>"

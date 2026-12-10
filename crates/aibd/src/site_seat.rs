@@ -103,6 +103,18 @@ impl Ask {
     pub fn asks_owner(&self) -> bool {
         matches!(self, Ask::Push { .. } | Ask::PushUndo { .. })
     }
+    /// What it needs of the host first: what goes on the entry's own key is not stopped by the
+    /// customer's card being taken back, so the card is asked for it.
+    pub fn need(&self) -> crate::site_bind::Need {
+        use crate::site_bind::Need;
+        match self {
+            Ask::Status { .. } | Ask::Logs { .. } => Need::Read,
+            Ask::PhpReload { .. } | Ask::CacheFlush { .. } => Need::Act,
+            Ask::List | Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. } => {
+                Need::Card
+            }
+        }
+    }
     pub fn site(&self) -> Option<&str> {
         match self {
             Ask::List => None,
@@ -1007,14 +1019,14 @@ impl Waiting {
 }
 
 /// [`Caller::may`].
-pub type May = Box<dyn Fn(&Held) -> Result<(), &'static str> + Send + Sync>;
+pub type May = Box<dyn Fn(&Held, crate::site_bind::Need) -> Result<(), &'static str> + Send + Sync>;
 
 /// The AI's call, seen from the thread that works on it: whether it still listens, and how the
 /// page is told that its list changed.
 pub struct Caller {
     pub gone: Arc<AtomicBool>,
     pub tell: Box<dyn Fn() + Send>,
-    /// Whether the seat's right to this site stands now ([`crate::site_bind::may`]): asked before
+    /// Whether the seat's right to this site stands now ([`crate::site_bind::may_now`]): asked before
     /// a tool runs, and again once the owner let a push go on.
     pub may: May,
 }
@@ -1251,7 +1263,7 @@ pub fn call(
     if ask.site().is_some_and(|s| s != held.site) {
         return Err("site_unknown");
     }
-    (by.may)(&held)?;
+    (by.may)(&held, ask.need())?;
     // the site this seat holds, by the code its other tools take: the customer entry has its own
     // codes and lists every site this AIB's key reaches
     if let Ask::List = ask {
@@ -1489,7 +1501,7 @@ fn push_call(
     // the wait is up to five minutes: what the seat holds and the customer's card are read again
     // before anything is sent; from here to the last status it is this one card
     holds(data, seat, held)?;
-    (by.may)(held)?;
+    (by.may)(held, ask.need())?;
     let row = crate::ez2_host::card_of(data, &held.customer, now())?;
     if !windows().take_turn(site, now()) {
         return Err("busy");
@@ -1664,9 +1676,7 @@ pub async fn seat_act(
     let (d2, s2, provider) = (data.clone(), seat_id.to_owned(), meta.provider.clone());
     let by = Caller {
         gone,
-        may: Box::new(move |h| {
-            crate::site_bind::may(&d2, &s2, &provider, h, now(), &crate::owner_ok::verify)
-        }),
+        may: Box::new(move |h, need| crate::site_bind::may_now(&d2, &s2, &provider, h, need)),
         tell: Box::new(move || {
             let st = st.clone();
             rt.spawn(async move { changed(&st).await });
@@ -3028,7 +3038,7 @@ mod tests {
         let no = |after: usize| {
             let asked = std::sync::atomic::AtomicUsize::new(0);
             Caller {
-                may: Box::new(move |_| {
+                may: Box::new(move |_, _| {
                     if asked.fetch_add(1, Ordering::SeqCst) < after {
                         Ok(())
                     } else {
@@ -3064,14 +3074,22 @@ mod tests {
             !windows().sent.iter().any(|x| x.0 == "s-e5"),
             "reason: sent_without_right"
         );
+        for (t, need) in [
+            (STATUS, crate::site_bind::Need::Read),
+            (PHP_RELOAD, crate::site_bind::Need::Act),
+            (CACHE_FLUSH, crate::site_bind::Need::Act),
+        ] {
+            let a = parse(&json!({"type": t, "site": "s-e5"})).unwrap();
+            assert_eq!(a.need(), need, "reason: need_of_{t}");
+        }
         // the closure above stands in for this one: what a seat's own call is given
         let (code, _) = include_str!("site_seat.rs")
             .split_once("\nmod tests {")
             .unwrap();
         assert!(
             code.contains(concat!(
-                "crate::site_bind::may(&d2, &s2, ",
-                "&provider, h, now(), &crate::owner_ok::verify)"
+                "crate::site_bind::may_now(&d2, &s2, ",
+                "&provider, h, need)"
             )),
             "reason: right_not_wired"
         );
@@ -3082,7 +3100,7 @@ mod tests {
         Caller {
             gone: Arc::default(),
             tell: Box::new(|| {}),
-            may: Box::new(|_| Ok(())),
+            may: Box::new(|_, _| Ok(())),
         }
     }
 
@@ -3167,7 +3185,7 @@ mod tests {
         let by = Caller {
             gone: a.0.clone(),
             tell: Box::new(|| {}),
-            may: Box::new(|_| Ok(())),
+            may: Box::new(|_, _| Ok(())),
         };
         assert_eq!(
             wait_window("turn-a", "s-d4", json!({}), &by),
@@ -3192,7 +3210,7 @@ mod tests {
                 std::thread::spawn(move || {
                     let by = Caller {
                         gone,
-                        may: Box::new(|_| Ok(())),
+                        may: Box::new(|_, _| Ok(())),
                         tell: Box::new(move || {
                             told.fetch_add(1, Ordering::SeqCst);
                         }),
