@@ -2,9 +2,10 @@
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
 #![cfg(unix)]
 
-//! A site seat opens on one site: the page's open with two is refused before the owner is asked,
-//! and makes no seat; the same open with one is asked. Its own binary: the owner is set once,
-//! before aibd starts.
+//! A site seat opens only on one site the host lists for the page's own card. Two sites, no card, or a
+//! card this computer does not have: each refused for its own reason before the owner is asked, and
+//! no seat made. (An open that goes on needs a host that answers: not tried here.) Its own binary:
+//! the owner is set once, before aibd starts.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -34,27 +35,49 @@ impl aibd::owner_ok::WindowGate for Open {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn several_sites_are_refused_before_the_owner_is_asked() {
+async fn a_site_seat_is_refused_before_the_owner_is_asked() {
     let n = Arc::new(AtomicUsize::new(0));
     aibd::owner_ok::set_presence(Arc::new(Yes(n.clone())), Arc::new(Open));
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
     let mut d = Daemon::start(dir.path()).await;
     let page = d.page(true).await;
-    let open = |key: &str, sites: Value| {
-        json!({"type": "seat_open", "provider": "claude", "mode": "site",
-               "persona_uid": "un0eba", "idem_key": key, "sites": sites})
-        .to_string()
+    let open = |key: &str, more: Value| {
+        let mut b = json!({"type": "seat_open", "provider": "claude", "mode": "site",
+                           "persona_uid": "un0eba", "idem_key": key});
+        for (k, v) in more.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b.to_string()
     };
-    let b = open("two", json!(["s-a1", "s-b2"]));
-    let r = d.call("POST", "/api/v1/act", Some(&page), Some(&b)).await;
-    assert!(
-        (400..500).contains(&r.code) && r.body.contains("site_seat_one_site"),
-        "reason: two_sites_went_on {} {}",
-        r.code,
-        r.body
-    );
-    assert!(r.json["ticket"].is_null(), "reason: refusal_asked");
+    for (key, more, why) in [
+        (
+            "two",
+            json!({"sites": ["abcd2345", "qrst6723"], "site_card": "z_a"}),
+            "site_seat_one_site",
+        ),
+        (
+            "no_card",
+            json!({"sites": ["abcd2345"]}),
+            "ez2_no_owner_card",
+        ),
+        (
+            "other_card",
+            json!({"sites": ["abcd2345"], "site_card": "z_a"}),
+            "ez2_no_owner_card",
+        ),
+        ("no_site", json!({"site_card": "z_a"}), "sites"),
+    ] {
+        let b = open(key, more);
+        let r = d.call("POST", "/api/v1/act", Some(&page), Some(&b)).await;
+        assert!(
+            (400..500).contains(&r.code) && r.json["reason"] == why,
+            "reason: {key}_went_on {} {}",
+            r.code,
+            r.body
+        );
+        assert!(r.json["ticket"].is_null(), "reason: {key}_asked");
+    }
     let s = d.call("GET", "/api/v1/seats", None, None).await;
     assert!(
         !s.json["seats"]
@@ -65,15 +88,5 @@ async fn several_sites_are_refused_before_the_owner_is_asked() {
         "reason: refused_seat_made {}",
         s.body
     );
-    // the control: one site, the same open, is asked
-    let b = open("one", json!(["s-a1"]));
-    let r = d.call("POST", "/api/v1/act", Some(&page), Some(&b)).await;
-    assert_eq!(r.code, 202, "reason: one_site_not_asked {}", r.body);
-    for _ in 0..100 {
-        if n.load(Ordering::SeqCst) > 0 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert_eq!(n.load(Ordering::SeqCst), 1, "reason: windows_asked");
+    assert_eq!(n.load(Ordering::SeqCst), 0, "reason: window_for_a_refusal");
 }

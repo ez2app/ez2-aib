@@ -490,7 +490,7 @@ pub const ACTIONS: &[Action] = &[
 /// address's shape is not a domain; 3e53b L1), at most 47 (the gate's `DOMAIN_MAX`, ez2-host-gate
 /// gate.rs: the longest `disk <domain> <u64> <u64>` line still fits [`clean`]'s 80). A line
 /// naming anything else is left out, never guessed at.
-fn domain_ok(s: &str) -> bool {
+pub(crate) fn domain_ok(s: &str) -> bool {
     let labels: Vec<&str> = s.split('.').collect();
     s.len() <= 47
         && labels.len() >= 2
@@ -683,27 +683,64 @@ pub fn stopped_in(rows: &Value, codes: &[String]) -> bool {
     })
 }
 
-/// ebab8 12-02 05:36 A (second guard): an owner card's own `sites` answer says one of `codes`
-/// is stopped. A host that cannot be read says nothing here.
-///
-/// The first guard is on the host (3e53b L1): every in-site line a site seat sends lands in
-/// `aib-cloud-host` `customercmd::serve`, whose `logs` / `login-link` / `cache flush` run inside
-/// the container (`pct exec`), which Proxmox refuses for a stopped one (the seat sees `failed`);
-/// `php-reload` / `restart` / `backup` answer `not_available`. The host has no `stopped` word
-/// for a seat, so this guard is what gives the page `site_stopped` — if `serve` ever stops
-/// going through the container, this one is open while the host cannot be read.
-pub fn any_stopped(data: &Path, codes: &[String]) -> bool {
-    let (Some(e), Some(line)) = (endpoint_of(data), command("sites", None)) else {
-        return false;
+/// The domain of site `code` in a card's own `sites` answer: `site_not_on_card` when the list does
+/// not name it with a readable domain, `site_stopped` when it is stopped (an archived site is).
+pub fn site_in(lines: &[String], code: &str) -> Result<String, &'static str> {
+    let rows = sites_of(lines);
+    if stopped_in(&rows, &[code.to_owned()]) {
+        return Err("site_stopped");
+    }
+    rows.as_array()
+        .and_then(|rs| rs.iter().find(|r| r["site_code"] == code))
+        .and_then(|r| r["domain"].as_str())
+        .map(str::to_owned)
+        .ok_or("site_not_on_card")
+}
+
+/// The customer and domain of site `code` as the host lists it for `card` now (the card the
+/// page's site row belongs to, an unexpired owner card): asked before the owner is, so a seat is
+/// never opened on a site that card does not have. No other card is tried.
+pub fn site_on_card(data: &Path, card: &str, code: &str) -> Result<(String, String), &'static str> {
+    let row = load(data)
+        .into_iter()
+        .find(|r| r.id == card && r.role == "owner")
+        .ok_or("ez2_no_owner_card")?;
+    if row.expires_at <= now_unix() {
+        return Err("site_card_expired");
+    }
+    let e = endpoint_of(data).ok_or("ez2_no_endpoint")?;
+    let line = command("sites", None).ok_or("invalid_request")?;
+    let op = crate::timers::SITE_PUSH_STEP.begin(None);
+    // the page itself may just have asked this card: a few turns, then the page is told
+    let mut turns = 5;
+    let got = loop {
+        let got = gate_read(data, &row, &e, &line);
+        if got != Err("ez2_too_fast") || turns == 0 || !op.tick() {
+            break got;
+        }
+        turns -= 1;
     };
-    let now = now_unix();
-    load(data)
-        .iter()
-        .filter(|r| r.role == "owner" && r.expires_at > now)
-        .any(|row| {
-            gate_read(data, row, &e, &line)
-                .is_ok_and(|(lines, _)| stopped_in(&sites_of(&lines), codes))
-        })
+    let (lines, rc) = got?;
+    if lines.iter().any(|l| l == "gate_refused") || rc != Some(0) {
+        return Err(refused_code(&lines));
+    }
+    Ok((row.customer, site_in(&lines, code)?))
+}
+
+/// The card calls for one customer's sites go through: that customer's unexpired owner card, the
+/// one that lasts longest when there are two (a code being renewed). Never another customer's.
+pub(crate) fn card_of(data: &Path, customer: &str, now: u64) -> Result<Row, &'static str> {
+    let mine: Vec<Row> = load(data)
+        .into_iter()
+        .filter(|r| r.role == "owner" && r.customer == customer)
+        .collect();
+    if mine.is_empty() {
+        return Err("ez2_no_owner_card");
+    }
+    mine.into_iter()
+        .filter(|r| r.expires_at > now)
+        .max_by(|a, b| (a.expires_at, &a.id).cmp(&(b.expires_at, &b.id)))
+        .ok_or("site_card_expired")
 }
 
 /// `usage`: `disk <domain> <used> <size>`, `mem <domain> <used> <cap>`, `cpu <domain> <used>
@@ -1631,24 +1668,27 @@ fn too_long(out: &[u8]) -> bool {
 #[cfg(test)]
 const REFUSED_PORT: u16 = 1;
 
-/// A data folder with one live owner card and an endpoint nobody listens on (another module's
-/// tests: a call goes as far as the host and no further).
+/// A data folder with these cards `(id, customer, role, expires_at)` and an endpoint nobody listens
+/// on (another module's tests: a call goes as far as the host and no further).
 #[cfg(test)]
-pub(crate) fn test_owner_card(data: &Path) {
-    let row = Row {
-        id: "z_test".into(),
-        code: "0a1b2c3d4e5f6071".into(),
-        customer: "t-test".into(),
-        role: "owner".into(),
-        key_id: "ez2s-0a1b2c3d4e5f6071-test".into(),
-        expires_at: now_unix() + 3600,
-        ca_fp: String::new(),
-    };
-    save(data, &[row]).expect("reason: card_not_kept");
+pub(crate) fn test_cards(data: &Path, cards: &[(&str, &str, &str, u64)]) {
+    let rows: Vec<Row> = cards
+        .iter()
+        .map(|(id, customer, role, expires_at)| Row {
+            id: (*id).into(),
+            code: "0a1b2c3d4e5f6071".into(),
+            customer: (*customer).into(),
+            role: (*role).into(),
+            key_id: "ez2s-0a1b2c3d4e5f6071-test".into(),
+            expires_at: *expires_at,
+            ca_fp: String::new(),
+        })
+        .collect();
+    save(data, &rows).expect("reason: card_not_kept");
     let hk = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPW6J+8Kcb9DzDq2/Eg9cOruVAEpknSGP4ysyp2Fw9q3";
     let text = format!("addr 127.0.0.1\nport {REFUSED_PORT}\nhostkey {hk}\n");
     std::fs::write(dir(data).join(ENDPOINT), text).expect("reason: endpoint_not_kept");
-    assert!(endpoint_of(data).is_some() && load(data).len() == 1);
+    assert!(endpoint_of(data).is_some() && load(data).len() == cards.len());
 }
 
 pub(crate) fn gate_read(
@@ -2647,6 +2687,79 @@ mod tests {
             json!([{"domain": "own.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true}]),
             "reason: golive_other_code_left_out"
         );
+    }
+
+    /// A seat is opened on a site only as the card's own list names it.
+    #[test]
+    fn a_site_is_bound_only_as_its_cards_list_names_it() {
+        let l = |t: &[&str]| t.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        let list = l(&[
+            "site a.example running",
+            "site b.example stopped",
+            "site c.example running",
+            "archive a.example abcd2345 yes",
+            "archive b.example qrst6723 no",
+        ]);
+        assert_eq!(site_in(&list, "abcd2345"), Ok("a.example".into()));
+        assert_eq!(site_in(&list, "qrst6723"), Err("site_stopped"));
+        assert_eq!(
+            site_in(&list, "zzzz2345"),
+            Err("site_not_on_card"),
+            "reason: site_of_nobody"
+        );
+        assert_eq!(site_in(&[], "abcd2345"), Err("site_not_on_card"));
+        // the card asked for must be an unexpired owner card, and no other one stands in for it
+        let d = tempfile::tempdir().unwrap();
+        let far = now_unix() + 3600;
+        test_cards(
+            d.path(),
+            &[
+                ("z_old", "t-a", "owner", 1),
+                ("z_view", "t-a", "viewer", far),
+                ("z_b", "t-b", "owner", far),
+            ],
+        );
+        let on = |card: &str| site_on_card(d.path(), card, "abcd2345");
+        assert_eq!(
+            on("z_old"),
+            Err("site_card_expired"),
+            "reason: expired_card"
+        );
+        assert_eq!(
+            on("z_view"),
+            Err("ez2_no_owner_card"),
+            "reason: viewer_card"
+        );
+        assert_eq!(on("z_none"), Err("ez2_no_owner_card"));
+        // a host that cannot be reached is never a yes
+        assert!(on("z_b").is_err(), "reason: unread_host_bound");
+    }
+
+    /// Two customers' live cards: each customer's sites go through its own, the longer one while a
+    /// code is renewed; an expired customer is told so and never served by the other's card.
+    #[test]
+    fn a_customers_calls_take_that_customers_card() {
+        let d = tempfile::tempdir().unwrap();
+        test_cards(
+            d.path(),
+            &[
+                ("z_b", "t-b", "owner", 9000),
+                ("z_a1", "t-a", "owner", 200),
+                ("z_a2", "t-a", "owner", 500),
+                ("z_a3", "t-a", "viewer", 9000),
+                ("z_c", "t-c", "owner", 100),
+            ],
+        );
+        let of = |c: &str, now: u64| card_of(d.path(), c, now).map(|r| r.id);
+        assert_eq!(of("t-a", 150), Ok("z_a2".into()), "reason: card_of_renewal");
+        assert_eq!(of("t-b", 150), Ok("z_b".into()), "reason: card_of_other");
+        assert_eq!(
+            of("t-a", 500),
+            Err("site_card_expired"),
+            "reason: lent_card"
+        );
+        assert_eq!(of("t-c", 150), Err("site_card_expired"));
+        assert_eq!(of("t-d", 150), Err("ez2_no_owner_card"));
     }
 
     /// ebab8 12-02 05:36 B: `remove <domain> <code> yes|no` gives can_remove like archive gives

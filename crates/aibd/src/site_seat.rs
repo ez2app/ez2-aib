@@ -662,8 +662,39 @@ pub const OP_OPEN: &str = "seat.open_site";
 /// The most sites one seat names: one. What a site's own people write (files, logs) is read by
 /// its seat; a seat that also held another site could be talked into changing that one.
 pub const MAX_SITES: usize = 1;
-/// A seat opened on several sites before that rule: none of its site tools run.
+/// An open that names several sites.
 pub const ONE_SITE: &str = "site_seat_one_site";
+/// A seat opened before a seat kept its customer (its file is a list of codes): none of its site
+/// tools run, whose site it is is never guessed. The person opens a new one from the site's row.
+pub const REOPEN: &str = "site_seat_reopen";
+/// Site seats are not open on Windows yet (no system sandbox holds the AI to its folder).
+pub const NOT_ON_WINDOWS: &str = "site_seat_windows";
+
+/// Why no site seat opens or works on this computer.
+pub fn closed_on(windows: bool) -> Option<&'static str> {
+    windows.then_some(NOT_ON_WINDOWS)
+}
+
+/// What a site seat was opened on: one customer's one site. The customer and not the card, so a
+/// renewed code needs no new seat.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Held {
+    pub customer: String,
+    pub site: String,
+    pub domain: String,
+}
+
+impl Held {
+    fn ok(&self) -> bool {
+        let c = self.customer.as_bytes();
+        (1..=64).contains(&c.len())
+            && c.iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            && aib_cloud::site::valid_code(&self.site)
+            && crate::ez2_host::domain_ok(&self.domain)
+    }
+}
 
 /// One site code ([`MAX_SITES`]).
 pub fn sites_ok(sites: &[String]) -> bool {
@@ -675,25 +706,25 @@ pub fn sites_ok(sites: &[String]) -> bool {
             .all(|c| aib_cloud::site::valid_code(c) && seen.insert(c.as_str()))
 }
 
-/// The owner's ask for opening a 管理網站 seat, bound to the brand, model, persona and sites.
+/// The owner's ask for opening a 管理網站 seat, bound to the brand, model, persona, customer and site.
 pub fn open_ask(
     provider: &str,
     model: Option<&str>,
     persona_uid: &str,
     persona_name: &str,
-    sites: &[String],
+    held: &Held,
     by: String,
 ) -> crate::owner_ok::Ask {
     let params = json!({
         "kind": "open_site", "provider": provider, "model": model, "persona_uid": persona_uid,
-        "persona_name": persona_name, "mode": MODE, "sites": sites,
+        "persona_name": persona_name, "mode": MODE, "site": held.site, "customer": held.customer,
+        "domain": held.domain,
     });
-    let n = sites.len().to_string();
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_OPEN,
         resource: crate::owner_ok::fixed_then_name(
-            &[provider, persona_uid, "管理網站", n.as_str(), "個站"],
+            &[provider, persona_uid, "管理網站", &held.domain],
             persona_name,
         ),
         params: serde_json::to_vec(&params).unwrap_or_default(),
@@ -718,24 +749,24 @@ fn seat_ok(seat: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
-/// The one site `seat` may reach: `site_unknown` when the file is missing or not a list of codes,
-/// [`ONE_SITE`] when it names several (never one of them picked).
-pub fn seat_site(data: &Path, seat: &str) -> Result<String, &'static str> {
-    let list = seat_file(data, seat)
+/// What `seat` was opened on: `site_unknown` when the file is missing or not readable as that,
+/// [`REOPEN`] when it is an older list of codes (one code or several).
+pub fn seat_held(data: &Path, seat: &str) -> Result<Held, &'static str> {
+    let text = seat_file(data, seat)
         .and_then(|f| std::fs::read_to_string(f).ok())
-        .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
-        .filter(|v| v.iter().all(|c| aib_cloud::site::valid_code(c)))
-        .unwrap_or_default();
-    match list.as_slice() {
-        [] => Err("site_unknown"),
-        [one] => Ok(one.clone()),
-        _ => Err(ONE_SITE),
+        .ok_or("site_unknown")?;
+    if serde_json::from_str::<Vec<Value>>(&text).is_ok() {
+        return Err(REOPEN);
     }
+    serde_json::from_str::<Held>(&text)
+        .ok()
+        .filter(Held::ok)
+        .ok_or("site_unknown")
 }
 
-/// Whether `seat` holds `site` now.
-fn holds(data: &Path, seat: &str, site: &str) -> Result<(), &'static str> {
-    if seat_site(data, seat)? == site {
+/// Whether `seat` still holds exactly `held`.
+fn holds(data: &Path, seat: &str, held: &Held) -> Result<(), &'static str> {
+    if seat_held(data, seat)? == *held {
         Ok(())
     } else {
         Err("site_unknown")
@@ -743,15 +774,15 @@ fn holds(data: &Path, seat: &str, site: &str) -> Result<(), &'static str> {
 }
 
 /// Written whole beside itself, then renamed over.
-pub fn set_seat_sites(data: &Path, seat: &str, sites: &[String]) -> Result<(), &'static str> {
-    if !sites_ok(sites) {
+pub fn set_seat_held(data: &Path, seat: &str, held: &Held) -> Result<(), &'static str> {
+    if !held.ok() {
         return Err("site");
     }
     let f = seat_file(data, seat).ok_or("seat")?;
     let d = f.parent().ok_or("store")?;
     std::fs::create_dir_all(d).map_err(|_| "store")?;
     let tmp = d.join(format!(".{seat}.{}", std::process::id()));
-    std::fs::write(&tmp, serde_json::to_vec(sites).map_err(|_| "store")?).map_err(|_| "store")?;
+    std::fs::write(&tmp, serde_json::to_vec(held).map_err(|_| "store")?).map_err(|_| "store")?;
     std::fs::rename(&tmp, &f).map_err(|_| "store")
 }
 
@@ -1075,8 +1106,8 @@ pub fn call(
     root: Option<&Path>,
     ask: &Ask,
 ) -> Result<Value, &'static str> {
-    let own = seat_site(data, seat)?;
-    if ask.site().is_some_and(|s| s != own) {
+    let held = seat_held(data, seat)?;
+    if ask.site().is_some_and(|s| s != held.site) {
         return Err("site_unknown");
     }
     let endpoint = crate::ez2_host::endpoint_of(data).ok_or("ez2_no_endpoint")?;
@@ -1084,7 +1115,7 @@ pub fn call(
         ask,
         Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. }
     ) {
-        return push_call(data, seat, root, ask, &endpoint);
+        return push_call(data, seat, &held, root, ask, &endpoint);
     }
     entry_read(data, ask, &endpoint)
 }
@@ -1143,20 +1174,6 @@ fn entry_backup(data: &Path, endpoint: &crate::ez2_host::Endpoint, site: &str) -
     run(&ssh, &a, None, BACKUP_SECS)
 }
 
-/// The one owner card a push goes through (§15.2: only the owner pushes to a stage site
-/// unsigned): the card book's single unexpired `owner` row; none or more than one is refused.
-fn owner_card(data: &Path) -> Result<crate::ez2_host::Row, &'static str> {
-    let t = now();
-    let mut rows = crate::ez2_host::load(data)
-        .into_iter()
-        .filter(|r| r.role == "owner" && r.expires_at > t);
-    match (rows.next(), rows.next()) {
-        (Some(r), None) => Ok(r),
-        (None, _) => Err("ez2_no_owner_card"),
-        (Some(_), Some(_)) => Err("ez2_owner_card_ambiguous"),
-    }
-}
-
 /// One gate call for a push, its turn waited for on [`crate::timers::SITE_PUSH_STEP`]
 /// (`ez2_too_fast`: nothing was sent); a refusal is its listed code.
 fn push_gate(
@@ -1189,13 +1206,15 @@ fn push_gate(
 fn push_call(
     data: &Path,
     seat: &str,
+    held: &Held,
     root: Option<&Path>,
     ask: &Ask,
     endpoint: &crate::ez2_host::Endpoint,
 ) -> Result<Value, &'static str> {
     use crate::site_push as sp;
     let site = ask.site().ok_or("site")?;
-    let row = owner_card(data)?;
+    // §15.2: only the owner pushes to a stage site unsigned: the seat's own customer's card
+    let row = crate::ez2_host::card_of(data, &held.customer, now())?;
     let op = crate::timers::SITE_PUSH_STEP.begin(None);
     let hide = [endpoint.addr.to_string()];
     let hide: Vec<&str> = hide.iter().map(String::as_str).collect();
@@ -1235,8 +1254,10 @@ fn push_call(
         card["site_backup"] = backup_of(entry_backup(data, endpoint, site).as_ref());
     }
     wait_window(seat, site, card)?;
-    // the wait is up to two minutes: what the seat holds is read again before anything is sent
-    holds(data, seat, site)?;
+    // the wait is up to two minutes: what the seat holds and the customer's card are read again
+    // before anything is sent; from here to the last status it is this one card
+    holds(data, seat, held)?;
+    let row = crate::ez2_host::card_of(data, &held.customer, now())?;
     if !windows().take_turn(site, now()) {
         return Err("busy");
     }
@@ -1354,7 +1375,18 @@ fn fits(done: &crate::site_push::Done, ask: &Ask) -> bool {
 
 fn refuse(status: axum::http::StatusCode, code: &str) -> axum::response::Response {
     use axum::response::IntoResponse;
-    (status, axum::Json(json!({"code": code, "message": code}))).into_response()
+    // what the AI passes on to the person, where the code alone does not say what to do
+    let message = match code {
+        REOPEN => "this partner was opened by an older AIB and does not know whose site it is: ask the person to close it and open a new one from the site's row",
+        NOT_ON_WINDOWS => "managing a site is not open on Windows yet: ask the person to use a Mac",
+        "site_card_expired" => "this customer's access has expired: ask the person to get a new code",
+        c => c,
+    };
+    (
+        status,
+        axum::Json(json!({"code": code, "message": message})),
+    )
+        .into_response()
 }
 
 /// The seat act: the seat is the token's (never the body's) and must be a 管理網站 seat.
@@ -1365,6 +1397,9 @@ pub async fn seat_act(
 ) -> axum::response::Response {
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
+    if let Some(c) = closed_on(cfg!(windows)) {
+        return refuse(StatusCode::FORBIDDEN, c);
+    }
     let (store, sid) = (st.store.clone(), seat_id.to_owned());
     let meta = tokio::task::spawn_blocking(move || store.seat_meta(&sid).ok().flatten())
         .await
@@ -2323,7 +2358,15 @@ mod tests {
         );
     }
 
-    /// A site seat opens on one code; the owner's window names it.
+    fn held(customer: &str, site: &str) -> Held {
+        Held {
+            customer: customer.into(),
+            site: site.into(),
+            domain: format!("{site}.example"),
+        }
+    }
+
+    /// A site seat opens on one code; the owner's window names its domain and its customer.
     #[test]
     fn open_names_every_site() {
         let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
@@ -2332,20 +2375,23 @@ mod tests {
         assert!(!sites_ok(&s(&[])), "reason: no_sites");
         assert!(!sites_ok(&s(&["s-a1", "s-a1"])), "reason: twice");
         assert!(!sites_ok(&s(&["S-A1"])), "reason: bad_code");
-        let a = open_ask(
-            "claude",
-            None,
-            "p1",
-            "將能",
-            &s(&["s-a1"]),
-            "page:x".into(),
-        );
+        let ask = |h: &Held| open_ask("claude", None, "p1", "將能", h, "page:x".into());
+        let a = ask(&held("t-a", "abcd2345"));
         assert_eq!(a.operation, OP_OPEN);
         let w = crate::owner_ok::plain_words(OP_OPEN, &a.params).expect("reason: no_words");
         assert!(
-            w.contains("s-a1") && w.contains("推送窗"),
-            "{w}"
+            w.contains("abcd2345.example") && w.contains("t-a") && w.contains("推送窗"),
+            "reason: window_does_not_say_which_site {w}"
         );
+        assert!(
+            a.resource.contains("abcd2345.example"),
+            "reason: resource_without_domain {}",
+            a.resource
+        );
+        // a yes for one customer's site is not a yes for another's
+        assert_ne!(a.params, ask(&held("t-b", "abcd2345")).params);
+        assert_eq!(closed_on(true), Some(NOT_ON_WINDOWS));
+        assert_eq!(closed_on(false), None);
         let u = now() + 1800;
         let w = crate::owner_ok::plain_words(
             OP_WINDOW,
@@ -2366,10 +2412,10 @@ mod tests {
         );
     }
 
-    /// A list of several sites (a seat opened before the rule) runs no tool at all, on any of
-    /// them and for any act; nothing is asked of the host.
+    /// A seat from before the customer was kept (its file is a list, of one site or several) runs
+    /// no tool at all; a seat reaches its own site and no other; nothing is asked of the host.
     #[test]
-    fn a_seat_with_several_sites_runs_nothing() {
+    fn an_older_seat_runs_nothing_and_a_seat_only_its_own_site() {
         let d = tempfile::tempdir().unwrap();
         let data = d.path();
         let dir = data.join(DIR).join("seats");
@@ -2378,10 +2424,10 @@ mod tests {
         let asks = [
             json!({"type": LIST}),
             json!({"type": STATUS, "site": "s-a1"}),
-            json!({"type": LOGS, "site": "s-b2", "source": "nginx"}),
+            json!({"type": LOGS, "site": "s-a1", "source": "nginx"}),
             json!({"type": CACHE_FLUSH, "site": "s-a1"}),
             json!({"type": PHP_RELOAD, "site": "s-a1"}),
-            json!({"type": PUSH_LIST, "site": "s-b2"}),
+            json!({"type": PUSH_LIST, "site": "s-a1"}),
             json!({"type": PUSH, "site": "s-a1", "kind": "plugin", "slug": "x", "dir": "x"}),
         ];
         let mut asks: Vec<Ask> = asks.iter().map(|a| parse(a).unwrap()).collect();
@@ -2390,38 +2436,53 @@ mod tests {
             push_id: "x".into(),
         });
         assert_eq!(asks.len(), SITE_SEAT_ACTS.len(), "reason: an_act_not_tried");
-        put(r#"["s-a1","s-b2"]"#);
-        for a in &asks {
-            assert_eq!(call(data, "s1", None, a), Err(ONE_SITE), "reason: {a:?}");
+        for old in [r#"["s-a1"]"#, r#"["s-a1","s-b2"]"#] {
+            put(old);
+            for a in &asks {
+                assert_eq!(
+                    call(data, "s1", None, a),
+                    Err(REOPEN),
+                    "reason: {old} {a:?}"
+                );
+            }
         }
-        // one site: past the rule, stopped only by there being no host here
-        put(r#"["s-a1"]"#);
+        // as it is kept now: past the rule, stopped only by there being no host here
+        set_seat_held(data, "s1", &held("t-a", "s-a1")).unwrap();
+        assert_eq!(seat_held(data, "s1"), Ok(held("t-a", "s-a1")));
         let st = |site: &str| parse(&json!({"type": STATUS, "site": site})).unwrap();
         assert_eq!(call(data, "s1", None, &st("s-a1")), Err("ez2_no_endpoint"));
         assert_eq!(call(data, "s1", None, &st("s-b2")), Err("site_unknown"));
-        for bad in ["", "[]", "{}", r#"["S-A1"]"#, r#"["s-a1",2]"#] {
+        for bad in [
+            "",
+            "{}",
+            r#"{"customer":"t-a","site":"s-a1"}"#,
+            r#"{"customer":"","site":"s-a1","domain":"a.example"}"#,
+            r#"{"customer":"t-a","site":"S-A1","domain":"a.example"}"#,
+            r#"{"customer":"t-a","site":"s-a1","domain":"a"}"#,
+            r#"{"customer":"t-a","site":"s-a1","domain":"a.example","x":1}"#,
+        ] {
             put(bad);
             assert_eq!(
                 call(data, "s1", None, &st("s-a1")),
                 Err("site_unknown"),
-                "reason: list_read {bad}"
+                "reason: file_read {bad}"
             );
         }
         assert_eq!(call(data, "s2", None, &st("s-a1")), Err("site_unknown"));
     }
 
-    /// An undo that waits for the owner's window while its seat's list changes: the window opens
-    /// and still nothing is sent. With the list unchanged the same call goes on to the host.
+    /// An undo that waits for the owner's window while what its seat holds, or the customer's card,
+    /// changes: the window opens and still nothing is sent, not even through the other customer's
+    /// live card. Unchanged, the same call goes on to the host.
     #[test]
     fn a_waiting_push_is_checked_again_when_the_window_opens() {
-        let run = |seat: &str, after: &str| {
+        let far = now() + 3600;
+        let both = [("z_a", "t-a", "owner", far), ("z_b", "t-b", "owner", far)];
+        let run = |seat: &str, after: &str, cards: &[(&str, &str, &str, u64)]| {
             let d = tempfile::tempdir().unwrap();
             let data = d.path().to_path_buf();
-            crate::ez2_host::test_owner_card(&data);
-            let dir = data.join(DIR).join("seats");
-            std::fs::create_dir_all(&dir).unwrap();
-            let file = dir.join(format!("{seat}.json"));
-            std::fs::write(&file, r#"["s-a1"]"#).unwrap();
+            crate::ez2_host::test_cards(&data, &both);
+            set_seat_held(&data, seat, &held("t-a", "s-a1")).unwrap();
             let (d2, s2) = (data.clone(), seat.to_owned());
             let t = std::thread::spawn(move || {
                 call(
@@ -2442,19 +2503,37 @@ mod tests {
                 );
                 std::thread::yield_now();
             }
-            std::fs::write(&file, after).unwrap();
+            if !after.is_empty() {
+                std::fs::write(seat_file(&data, seat).unwrap(), after).unwrap();
+            }
+            crate::ez2_host::test_cards(&data, cards);
             windows().open_for(seat, "s-a1", now() + 60, now());
             let got = t.join().unwrap();
             let sent = windows().sent.iter().filter(|x| x.0 == "s-a1").count();
             (got, sent)
         };
-        let (got, sent) = run("wait_two", r#"["s-a1","s-b2"]"#);
-        assert_eq!((got, sent), (Err(ONE_SITE), 0), "reason: sent_after_change");
-        let (got, sent) = run("wait_other", r#"["s-b2"]"#);
-        assert_eq!((got, sent), (Err("site_unknown"), 0));
-        let (got, sent) = run("wait_same", r#"["s-a1"]"#);
+        let (got, sent) = run("wait_old", r#"["s-a1"]"#, &both);
+        assert_eq!((got, sent), (Err(REOPEN), 0), "reason: sent_after_change");
+        let other = serde_json::to_string(&held("t-b", "s-a1")).unwrap();
+        let (got, sent) = run("wait_other", &other, &both);
+        assert_eq!(
+            (got, sent),
+            (Err("site_unknown"), 0),
+            "reason: other_customer"
+        );
+        let (got, sent) = run("wait_card", "", &both[1..]);
+        assert_eq!(
+            (got, sent),
+            (Err("ez2_no_owner_card"), 0),
+            "reason: card_gone_while_waiting"
+        );
+        let (got, sent) = run("wait_same", "", &both);
         assert!(
-            got.is_err() && got != Err(ONE_SITE) && got != Err("site_unknown") && sent == 1,
+            got.is_err()
+                && got != Err(REOPEN)
+                && got != Err("site_unknown")
+                && got != Err("ez2_no_owner_card")
+                && sent == 1,
             "reason: control_never_went_on {got:?} {sent}"
         );
     }

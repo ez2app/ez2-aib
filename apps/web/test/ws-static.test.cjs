@@ -1132,9 +1132,21 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(ws.includes("b.mode === 'host' ? '管理主機:危險程度高' : b.mode === 'site' ? '管理網站:危險程度高(推程式另外開窗)' : FP_MODE[b.mode] || b.mode + ':不認得的模式,當成最高危險', b.mode !== 'safe' && b.mode !== 'work']"), 'reason: fp_card_host_not_marked');
   { // 一位只管一個網址:送出前多於一站就不送,四語都有這句
     const i = ws.indexOf("if (body.mode === 'site') {"), L = ws.slice(i, ws.indexOf('\n', i)), run = new Function('A', 'body', 'ssCode', 'ssW', 'render', L + '\nreturn body;');
-    const go = (sites, provider = 'claude') => { const A = { sites, provider }, r = run(A, { mode: 'site' }, (c) => /^[a-z0-9-]+$/.test(c), (k) => k, () => 'stopped'); return r === 'stopped' ? A.msg : r.sites.join(); };
-    ok(go(['s-a1']) === 's-a1' && go(['s-a1', 's-b2']) === 'one' && go([]) === 'none' && go(['s-a1'], 'codex') === 'claudeOnly', 'reason: site_seat_one_site_page ' + go(['s-a1', 's-b2']));
+    const go = (sites, provider = 'claude') => { const A = { sites, provider, siteCard: 'z_a1' }, r = run(A, { mode: 'site' }, (c) => /^[a-z0-9-]+$/.test(c), (k) => k, () => 'stopped'); return r === 'stopped' ? A.msg : r.sites.join() + '@' + r.site_card; };
+    ok(go(['s-a1']) === 's-a1@z_a1' && go(['s-a1', 's-b2']) === 'one' && go([]) === 'none' && go(['s-a1'], 'codex') === 'claudeOnly', 'reason: site_seat_one_site_page ' + go(['s-a1', 's-b2']));
     ok((ws.slice(ws.indexOf('const SS_W = {'), ws.indexOf('const ssW =')).match(/ one: '/g) || []).length === 4, 'reason: site_seat_one_site_words'); }
+  { // aibd 開席前問主機的原因:四語各一句,畫面不露代碼;Windows 先關(列上的鈕不能按);可管的網站寫網域
+    const codes = ['site_seat_windows', 'site_not_on_card', 'site_card_expired', 'ez2_no_owner_card', 'site_stopped'], i = ws.indexOf('  const SS_W = {'), j = ws.indexOf('  function ssModeBtn(A) {', i);
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) {
+      const c = vm.createContext({ askLang: () => l, EZ_CODES: ['ez2_timeout'], ezErr: (k) => 'host:' + k, S: { version: { os: 'windows' } }, esc: String });
+      vm.runInContext(ws.slice(i, j) + ws.slice(ws.indexOf('  function ssRow(A) {'), ws.indexOf('  function seatModeTag(m) {')) + '\nthis.G = { ssErr, ssWin, ssRow };', c);
+      const said = codes.map((k) => c.G.ssErr(k)); ok(new Set(said).size === codes.length && said.every((t) => t && !/_/.test(t)), 'reason: site_ai_refusal_without_words ' + l);
+      ok(c.G.ssErr('ez2_timeout') === 'host:ez2_timeout' && c.G.ssErr('zzz') === '' && c.G.ssErr('constructor') === '', 'reason: site_ai_refusal_other_codes'); ok(c.G.ssWin() === true, 'reason: site_ai_windows_not_seen');
+      ok(c.G.ssRow({ sites: ['abcd2345'], siteDom: 'a.example' }).includes('<b>a.example</b>'), 'reason: site_ai_row_without_domain');
+    }
+    ok(ws.includes(": typeof ssWin === 'function' && ssWin() ? `<button type=\"button\" class=\"k ezsoon\" disabled"), 'reason: site_ai_open_on_windows');
+    ok(ws.includes("else if (body0 && body0.mode === 'site' && ssErr(rgCode(e))) { A.msg = ssErr(rgCode(e));"), 'reason: site_ai_refusal_not_shown');
+  }
   // 08de5 管理網站席(DESIGN-jn-siteseat r2):名字與高危險,跟管理主機同級
   ok(X.apModeOf('site').join() === '管理網站,高' && X.apDan('site') === 3 && X.seatModeTag('site').includes('smode d3'), 'reason: site_mode_level');
 }
@@ -1814,16 +1826,16 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ctx.S.personaList = [['p9', '別的']]; ok(ctx.apFirstDefaults({ node: '' }) === false, 'reason: first_open_defaults_without_builtin');
     ctx.personas = keep; ctx.S.personaList = []; }
   { // 從網站那一列按「用 AI 改這個站」:模式一直是管理網站,預設、新電腦的預設、選方案都不改它
-    const i0 = ws.indexOf('  function ssStart(A, code) {'); ok(i0 > 0, 'reason: site_ai_start_missing'); vm.runInContext(ws.slice(i0, ws.indexOf('\n', i0)) + '\nthis.ssStart = ssStart;', ctx);
+    const i0 = ws.indexOf('  function ssStart(A, code, card, dom) {'); ok(i0 > 0, 'reason: site_ai_start_missing'); vm.runInContext(ws.slice(i0, ws.indexOf('\n', i0)) + '\nthis.ssStart = ssStart;', ctx);
     const d0 = ws.indexOf('    if (!A.dflt && pv) {'), dflt = new Function('A', 'pv', 'canW', ws.slice(d0, ws.indexOf('\n', d0)));
     const keep = ctx.S.personaList, seats = ctx.S.seats; ctx.S.personaList = [['aib000', 'AIB 夥伴']]; ctx.S.seats = [];
-    const A1 = { node: '', mode: 'safe' }; ctx.ssStart(A1, 'abcd2345'); ok(A1.provider === 'claude' && A1.mode === 'site' && A1.sites.join() === 'abcd2345', 'reason: site_ai_start');
+    const A1 = { node: '', mode: 'safe' }; ctx.ssStart(A1, 'abcd2345', 'z_a1', 'a.example'); ok(A1.provider === 'claude' && A1.mode === 'site' && A1.sites.join() === 'abcd2345' && A1.siteCard === 'z_a1' && A1.siteDom === 'a.example', 'reason: site_ai_start');
     dflt(A1, {}, true); ok(A1.mode === 'site', 'reason: site_ai_mode_lost_to_default ' + A1.mode);
     ok(ctx.apFirstDefaults(A1) === false && A1.mode === 'site', 'reason: site_ai_mode_lost_on_new_computer ' + A1.mode);
     ok(A1.plan === 'custom:0' && A1.cat === 'custom', 'reason: site_ai_asks_for_a_plan_first'); // 直接到設定,不用先選分類
     ctx.apPick(A1, 'research:0'); ok(A1.mode === 'site' && A1.plan === 'research:0', 'reason: site_ai_mode_lost_to_plan ' + A1.mode);
     const B1 = { node: '', mode: 'safe' }; dflt(B1, {}, true); ok(B1.mode === 'work', 'reason: site_ai_changes_normal_default'); ctx.apPick(B1, 'research:0'); ok(B1.mode === 'safe', 'reason: site_ai_changes_normal_plan ' + B1.mode);
-    ok(ws.includes("if (so && ssCode(so.dataset.ssopen)) ssStart(S.add, so.dataset.ssopen); }"), 'reason: site_ai_start_not_wired');
+    ok(ws.includes("if (so && ssCode(so.dataset.ssopen)) ssStart(S.add, so.dataset.ssopen, so.dataset.sscard, so.dataset.ssdom); }"), 'reason: site_ai_start_not_wired');
     ctx.S.personaList = keep; ctx.S.seats = seats;
   }
   ok(/if \(x\.closest\('\[data-add\],\[data-startclaude\],\[data-ssopen\]'\)\) \{\n      S\.add = \{ provider: '', mode: 'safe', persona: '', role: '', brain: '', key: idem\(\), autoGo: !!x\.closest\('\[data-startclaude\]'\) \};/.test(ws), 'reason: start_claude_not_wired');
@@ -6228,6 +6240,7 @@ lateChecks.push((async () => {
   const q0 = mk(); ok(Object.keys(q0.F.EZ_W['zh-TW'].e).filter((k) => !['private_key', 'fail'].includes(k)).join() === (ws.split('const EZ_CODES = [')[1] || '').split(']')[0].replace(/'| /g, ''), 'reason: ez_every_backend_code_has_words');
   ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => typeof q0.F.EZ_W[l].e.ez2_answer_too_long === 'string') && q0.F.EZ_W['zh-TW'].e.ez2_answer_too_long.includes('沒有顯示不完整的清單') && q0.F.EZ_W.en.e.ez2_answer_too_long.includes('no partial list'), 'reason: ez_answer_too_long_words'); // ebab8 12:42 item four: past the gate answer limit the page says so
   ok(['en', 'ja', 'ko'].every((l) => keys(q0.F.EZ_W[l]) === keys(q0.F.EZ_W['zh-TW']) && keys(q0.F.EZ_W[l].e) === keys(q0.F.EZ_W['zh-TW'].e)), 'reason: ez_four_languages');
+  for (const [l, w] of [['zh-TW', '正式站不能直接推'], ['en', 'not for live sites'], ['ja', '公開中のサイトには直接反映できません'], ['ko', '운영 중인 사이트에는 바로 반영할 수 없습니다']]) ok(q0.F.EZ_W[l].aiEditH.includes(w), 'reason: ez_ai_edit_says_live_site_refused ' + l); // 主機對沒有測試站標記的站一律拒推
   ok(mk({ acts: [] }).F.ezHtml() === '', 'reason: ez_hidden_without_the_act');
   ok(!/(終端|指令列|ssh|terminal|command line|ターミナル|터미널)/i.test(JSON.stringify(q0.F.EZ_W)), 'reason: ez_never_points_at_a_terminal');
   const T0 = 'ssh-ed25519-cert-v01@openssh.com', CERT = T0 + '\n AAAAIHNzaC1lZDI1\n NTE5LWNlcnQt dQo=\n ez2-7d\n', ONE = T0 + ' AAAAIHNzaC1lZDI1NTE5LWNlcnQtdQo=';
@@ -6335,7 +6348,7 @@ lateChecks.push((async () => {
       const runs = () => z.calls.filter(([t]) => t === 'ez2_host_run').map(([, b]) => b.action);
       const pan = async (d) => { await z.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: d } }) }); await tick(); const x = z.F.ezHtml(), i = x.indexOf('>' + d + '<'); return x.slice(i, x.indexOf('</li>', i)); };
       let x = await pan('a.example.tw');
-      ok(!runs().includes('site') && !runs().includes('backup') && x.includes('<button type="button" class="k" data-ssopen="abcd2345">用 AI 改這個站</button>') && x.includes('<span>磁碟</span><b>9.5 / 10.0 GB</b></span><div class="ezbar bad"><i class="p10"></i></div>') && x.includes('<span>記憶體</span><b>0.8 / 1.0 GB</b></span><div class="ezbar warn"><i class="p8"></i></div>') && x.includes('<div class="ezbar"><i class="p1"></i></div>'), 'reason: ez_open_reads_usage_only_ai_button_levels ' + runs().join() + ' ' + x);
+      ok(!runs().includes('site') && !runs().includes('backup') && x.includes('<button type="button" class="k" data-ssopen="abcd2345" data-sscard="h1" data-ssdom="a.example.tw">用 AI 改這個站</button>') && x.includes('<span>磁碟</span><b>9.5 / 10.0 GB</b></span><div class="ezbar bad"><i class="p10"></i></div>') && x.includes('<span>記憶體</span><b>0.8 / 1.0 GB</b></span><div class="ezbar warn"><i class="p8"></i></div>') && x.includes('<div class="ezbar"><i class="p1"></i></div>'), 'reason: ez_open_reads_usage_only_ai_button_levels ' + runs().join() + ' ' + x);
       await z.F.ezRead('h1', 'site', { site: 'other.example.tw' }); await z.F.ezRead('h1', 'site', { site: 'a.example.tw; ls' }); await z.F.ezRead('h1', 'site'); ok(!runs().includes('site'), 'reason: ez_site_only_known_domains ' + runs().join()); // 動作表有 site,頁面不再用;名單外 / 壞網域 / 沒帶都不送
       x = await pan('b.example.tw'); ok(!x.includes('data-ssopen') && /class="k ezsoon" disabled[^>]*>用 AI 改這個站/.test(x) && x.includes('<div class="ezms ezmsw">讀不到</div>'), 'reason: ez_bad_code_no_ai_button_missing_row_unread ' + x);
       ok(['en', 'ja', 'ko'].every((l) => ['aiEdit', 'aiEditH', 'nSites', 'allRun', 'nStop', 'pUnset', 'pNameNone', 'qLeft', 'login', 'fingerNote'].every((k) => q0.F.EZ_W[l][k] && q0.F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])) && q0.F.EZ_W['zh-TW'].login === '免密登入' && q0.F.EZ_W.en.login === 'Passwordless sign-in', 'reason: ez_r2_final_words_translated');

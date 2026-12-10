@@ -603,18 +603,14 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             }
         }
         crate::site_seat::OP_OPEN => {
-            let sites = v["sites"]
-                .as_array()
-                .filter(|s| !s.is_empty() && s.len() <= crate::site_seat::MAX_SITES)?;
-            let mut each = Vec::new();
-            for s in sites {
-                each.push(s.as_str().filter(|c| aib_cloud::site::valid_code(c))?);
-            }
+            let domain = v["domain"]
+                .as_str()
+                .filter(|d| crate::ez2_host::domain_ok(d))?;
             format!(
-                "開一個管理網站席({},人格 {}):可以看這些站的狀態與紀錄、清快取、重載 PHP:{}。推程式到網站或退回，每次都要你另外開推送窗",
+                "開一個管理網站席({},人格 {}),只能管 {domain}(客戶 {}):可以看這個站的狀態與紀錄、清快取、重載 PHP。推程式到網站或退回，每次都要你另外開推送窗",
                 piece(&v, "provider")?,
                 piece(&v, "persona_uid")?,
-                each.join("、"),
+                piece(&v, "customer")?,
             )
         }
         crate::site_seat::OP_WINDOW => {
