@@ -2528,6 +2528,7 @@ pub(crate) mod tests {
 
     // ------------------------------------------------------------ stopcmd
 
+    use crate::site_operation_worker::Done;
     use crate::stopcmd::{stop_keys, At, Ended, Key};
     use crate::stopwhom::Whom;
 
@@ -2641,6 +2642,9 @@ pub(crate) mod tests {
             Ok(gone.into_iter().filter(|k| keys.contains(k)).collect())
         }
         fn cut(&mut self, _s: &str) -> Result<(), String> {
+            if self.fails("cut_jump") {
+                return Err("disconnect_failed".to_owned());
+            }
             self.jump_cuts += 1;
             Ok(())
         }
@@ -2851,6 +2855,99 @@ pub(crate) mod tests {
         f.roster = "{".to_owned();
         let s = say(&mut f, &d, false, &line);
         assert_eq!(s.rc, 8, "reason: unread_is_unknown {s:?}");
+    }
+
+    // ------------------------------------------------------- sshpeoplestop
+
+    /// Signs the stop of the person of [`let_in`]; what the customer's log got.
+    fn stop_person(f: &mut Fake, d: &Path, busy: bool, user: &str, key: &str) -> (Done, String) {
+        let ask = crate::sshpeoplestop::Ask {
+            tenant: "t1".to_owned(),
+            domain: "flower.example".to_owned(),
+            member: "a1".to_owned(),
+            computer: C2.to_owned(),
+            user: user.to_owned(),
+            name: "S29iYQ".to_owned(),
+            fingerprint: crate::jumpfile::fingerprints(key).remove(0),
+        };
+        let said = std::cell::RefCell::new(String::new());
+        let log_fails = f.fails("people_log");
+        let done = stopping(d, busy, |at| {
+            crate::sshpeoplestop::stop(f, at, &ask, &|t, l| {
+                said.borrow_mut()
+                    .push_str(&format!("{t} {} {} {}", l.action, l.computer, l.domain));
+                if log_fails {
+                    Err(())
+                } else {
+                    Ok(())
+                }
+            })
+        });
+        (done, said.into_inner())
+    }
+
+    const USER: &str = "u-00000000000000d1";
+
+    /// Out and cut while another operation holds the host lock, and the customer's log says it. Signed
+    /// again: the same answer, nobody cut again. A log that cannot be written keeps nobody in.
+    #[test]
+    fn a_signed_stop_waits_for_nothing_and_may_be_signed_again() {
+        for fail in [vec![], vec!["people_log"]] {
+            let (mut f, _) = let_in();
+            f.fail = fail;
+            let d = scratch("people-stop");
+            let (done, said) = stop_person(&mut f, &d, true, USER, KEY_D);
+            assert_eq!(done, Done::Succeeded(vec![]), "reason: waits");
+            assert_eq!(said, format!("t1 stop {C2} flower.example"));
+            assert_eq!(f.jump_text(), text_of(&[KEY_A, KEY_B].map(jump_line)));
+            assert_eq!(f.jump_cuts, 2, "reason: not_cut");
+            let again = stop_person(&mut f, &d, false, USER, KEY_D).0;
+            assert_eq!(again, Done::Succeeded(vec![]), "reason: only_once");
+            assert_eq!(f.ct, Some([KEY_A, KEY_B].map(ct_line).to_vec()));
+        }
+    }
+
+    /// The key of somebody else, and one nobody has: refused, nothing changed, no log.
+    #[test]
+    fn a_signed_stop_is_of_the_person_that_was_read() {
+        let (mut f, _) = let_in();
+        let d = scratch("people-stop-other");
+        let was = (f.roster.clone(), f.jump_text(), f.stopped.clone());
+        let got = [
+            stop_person(&mut f, &d, false, USER, KEY_A),
+            stop_person(&mut f, &d, false, "u-00000000000000d2", KEY_D),
+        ];
+        for g in got {
+            let want = (Done::Failed("user_unknown"), String::new());
+            assert_eq!(g, want, "reason: another_person_stopped");
+        }
+        assert_eq!((f.roster.clone(), f.jump_text(), f.stopped.clone()), was);
+        // a roster that does not read keeps nobody in, and it is said to be unfinished
+        f.roster = "{".to_owned();
+        let (done, _) = stop_person(&mut f, &d, false, USER, KEY_D);
+        assert_eq!(done, Done::NeedsRecovery("stop_not_finished"));
+        assert!(
+            !f.jump_text().contains(KEY_D),
+            "reason: unread_roster_keeps_in"
+        );
+    }
+
+    #[test]
+    fn a_signed_stop_says_what_is_left() {
+        for (fail, word) in [
+            ("cut_jump", "stop_not_cut"),
+            ("take_out", "stop_not_finished"),
+        ] {
+            let (mut f, _) = let_in();
+            f.fail = vec![fail];
+            let d = scratch("people-stop-left");
+            let (done, _) = stop_person(&mut f, &d, false, USER, KEY_D);
+            assert_eq!(done, Done::NeedsRecovery(word), "reason: {fail}");
+            f.fail.clear();
+            let (done, _) = stop_person(&mut f, &d, false, USER, KEY_D);
+            assert_eq!(done, Done::Succeeded(vec![]));
+            assert!(!f.jump_text().contains(KEY_D));
+        }
     }
 
     // ------------------------------------------------------------ stopwhom

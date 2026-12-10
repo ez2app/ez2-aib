@@ -231,7 +231,7 @@ fn whom_told(e: &WhomEnded) -> Value {
 /// Whether the tenant has no such key: not on the stopped list, not in the roster, in no add or
 /// remove left unfinished and in no jump file of its sites. Only when all of it could be read: a key
 /// that cannot be looked for is stopped.
-fn nowhere(host: &dyn StopHost, at: &At, tenant: &str, fp: &str) -> bool {
+pub(crate) fn nowhere(host: &dyn StopHost, at: &At, tenant: &str, fp: &str) -> bool {
     let unlisted = host.stopped().is_ok_and(|s| !s.ssh_key(tenant, fp));
     let not_in_roster = match host.roster_text(tenant) {
         Ok(None) => true,

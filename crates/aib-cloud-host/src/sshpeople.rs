@@ -294,6 +294,9 @@ pub fn on_host(signed: &Signed, card: Option<&crate::cardcall::Planned>) -> Done
     let Some(computer) = card.and_then(|c| files.cards.card(&c.serial)) else {
         return Done::Failed(crate::cardcall::CARD_STOPPED);
     };
+    if let Some(ask) = crate::sshpeoplestop::Ask::of(signed, &computer.computer) {
+        return crate::sshpeoplestop::on_host(&ask);
+    }
     let Some(ask) = Ask::of(signed, &computer.computer) else {
         return UNAVAILABLE;
     };
