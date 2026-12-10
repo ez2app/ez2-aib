@@ -46,7 +46,7 @@ impl Whom {
                 tenant: t.to_owned(),
                 member: m.to_owned(),
             }),
-            Kind::Serial | Kind::Key | Kind::SshKey => None,
+            Kind::Serial | Kind::Key | Kind::SshKey | Kind::Entry => None,
         }
     }
 
