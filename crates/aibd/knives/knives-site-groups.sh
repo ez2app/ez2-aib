@@ -65,3 +65,7 @@ k apps/web/dist/ws.js "<span class=\"ezm\${no ? ' no' : " "<span class=\"ezm\${n
 k apps/web/dist/ws.js "if (S.ez && S.ez.menu && !x.closest('.ezmenu')) { S.ez.menu = ''; render(); }" ""
 # SG27 every running site says so (red on ez_sites_rows_domain_only)
 k apps/web/dist/ws.js "\${fine ? '' : \`<i class=\"ezchip" "\${false ? '' : \`<i class=\"ezchip"
+# SG28 the box shows no percentage, so 1.8 of 2.0 GB looks red and is yellow (red on ez_site_row_meters)
+k apps/web/dist/ws.js "k !== 'uCpu' && pct !== null ? ' · '" "false ? ' · '"
+# SG29 the sign for details says nothing (red on ez_site_row_meters)
+k apps/web/dist/ws.js "<span class=\"ezcar\" title=\"\${esc(ezW('siteDots'))}\">" "<span class=\"ezcar\">"

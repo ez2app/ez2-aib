@@ -6293,7 +6293,7 @@ lateChecks.push((async () => {
     const li = (d) => { const x = p.F.ezHtml(), i = x.lastIndexOf('<li', x.indexOf('>' + d + '<')); return x.slice(i, x.indexOf('</li>', i)); };
     ok(h.includes('<div class="ezsum"><b>3 個網站</b><span>1 個已停止</span></div>') && ran().includes('{"id":"h1","action":"usage"}'), 'reason: ez_site_summary_and_usage_with_sites ' + h.slice(h.indexOf('ezsum') - 12, h.indexOf('ezsum') + 120));
     let s1 = li('b.example.tw');
-    ok(s1.includes('\nCPU 13%\n記憶體 0.9 / 1.9 GB\n空間 3.0 / 20.0 GB"') && s1.includes('<span class="ezm"><i data-sty="width:13%"></i></span>') && !/>[^<]*(CPU|記憶體|空間)/.test(s1) && !s1.includes('class="ezsp"'), 'reason: ez_site_row_meters ' + s1);
+    ok(s1.includes('\nCPU 13%\n記憶體 0.9 / 1.9 GB · 50%\n空間 3.0 / 20.0 GB · 15%"') && s1.includes('<span class="ezcar" title="看這個網站的細節">⋯</span>') && s1.includes('<span class="ezm"><i data-sty="width:13%"></i></span>') && !/>[^<]*(CPU|記憶體|空間)/.test(s1) && !s1.includes('class="ezsp"'), 'reason: ez_site_row_meters ' + s1);
     s1 = li('c.example.tw'); ok(s1.includes('\nCPU 1.50 核\n記憶體 0.0 GB\n空間 0.0 GB"') && (s1.match(/<span class="ezm"><\/span>/g) || []).length === 3, 'reason: ez_zero_is_zero_no_cap_no_fill ' + s1);
     s1 = li('shop.example.tw'); ok(s1.includes('\nCPU 讀不到\n記憶體 讀不到\n空間 2.0 GB"') && (s1.match(/<span class="ezm no"><\/span>/g) || []).length === 2, 'reason: ez_null_is_unread ' + s1);
     ok(!/整台|磁碟合計|最近備份|網站回應|憑證到期/.test(p.F.ezHtml()), 'reason: ez_no_host_totals_no_site_extras');
