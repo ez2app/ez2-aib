@@ -178,3 +178,21 @@ sc '    if !f.metadata().is_ok_and(|m| m.is_file()) {' \
 sc '        (aib_cloud::sshkeyplan::Ticket::Sign(_), None) => {' \
    '        (aib_cloud::sshkeyplan::Ticket::Sign(_), None) if false => { // knife' \
    the_key_is_read_in_time_from_a_regular_file_and_a_sheet_needs_the_internal_list
+# LW1 the key file is not read before the host lock (red on key_not_read_before_the_lock: the add is not done)
+sc '        Asked::Add { key_file, .. } => Some((at.read_key)(key_file)),' \
+   '        Asked::Add { .. } => None, // knife' \
+   the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
+# LW2 a remove does not wait for a busy lock (red on remove_did_not_wait)
+sc '        Asked::Remove { .. } => REMOVE_LOCK_TRIES,' \
+   '        Asked::Remove { .. } => REMOVE_LOCK_TRIES * 0, // knife' \
+   the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
+# LW3 any refusal of the lock is waited for (red on a_cut_off_holder_was_waited_for: 60 waits, then unread all the same)
+sc '            (Err(e), None) if crate::opstore::busy(&e) && waited < tries => {' \
+   '            (Err(e), None) if !e.is_empty() && waited < tries => { // knife' \
+   the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
+# LW4 a live holder's refusal is not told from the others (red first on busy_add_not_refused: a busy add says unread:host_lock)
+python3 -I scripts/knife.py crates/aib-cloud-host/src/opstore.rs \
+  '    refusal.starts_with(BUSY)' \
+  '    refusal.starts_with(BUSY) && refusal.is_empty() // knife' \
+  --expect-fail "sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one" \
+  -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one"
