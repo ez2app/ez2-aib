@@ -225,6 +225,8 @@ mod stopclean;
 #[allow(dead_code)]
 mod stopcmd;
 #[cfg(unix)]
+mod stopexpiry;
+#[cfg(unix)]
 #[allow(dead_code)]
 mod stopkeys;
 #[cfg(unix)]

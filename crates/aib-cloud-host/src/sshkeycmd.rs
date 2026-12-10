@@ -2050,7 +2050,7 @@ pub(crate) mod tests {
         /// Whose each computer is; nobody's name: its file does not read.
         pub(crate) computers: std::collections::BTreeMap<String, String>,
         /// How often the jump account's connections were cut without the host lock.
-        jump_cuts: usize,
+        pub(crate) jump_cuts: usize,
     }
 
     /// How many of TERM, HUP and INT this thread holds back.
@@ -2648,8 +2648,9 @@ pub(crate) mod tests {
             Ok(())
         }
         fn pause(&mut self) {}
+        // the moment of the operations, before every key's end
         fn now(&self) -> u64 {
-            1_800_000_000
+            1_796_860_800
         }
         fn owed_at(&self) -> (PathBuf, PathBuf) {
             let d = self
@@ -2812,6 +2813,24 @@ pub(crate) mod tests {
     fn say(f: &mut Fake, d: &Path, busy: bool, line: &str) -> Said {
         let args: Vec<String> = line.split(' ').map(str::to_owned).collect();
         stopping(d, busy, |at| crate::stopline::run(&args, f, at))
+    }
+
+    #[test]
+    fn the_timer_cuts_an_end_though_the_list_does_not_read() {
+        let (mut f, ..) = two_keys();
+        f.roster = f
+            .roster
+            .replace("2027-01-01T00:00:00Z", "2026-12-09T00:00:00Z");
+        let was = f.stopped.take();
+        let d = scratch("timer-ends");
+        let s = say(&mut f, &d, false, "resume");
+        assert_eq!((s.rc, f.jump_cuts), (3, 2), "{s:?}");
+        assert!(s.err.starts_with("unread:"), "{s:?}");
+        let v: Value = serde_json::from_str(&s.out).unwrap();
+        assert_eq!(v["ends"], json!([{"at": "site1", "why": null}]));
+        f.stopped = was;
+        let s = say(&mut f, &d, false, "resume");
+        assert_eq!((s.rc, s.out, f.jump_cuts), (0, String::new(), 2));
     }
 
     /// Busy is 7 and says so; the timer ends it with 0, then says nothing at all.
