@@ -64,3 +64,16 @@ python3 -I scripts/knife.py crates/aib-cloud-host/src/stopwhom.rs \
   '        Whom::Member { .. } => host.computers().unwrap_or_default(), // knife' \
   --expect-fail stopcard::tests::a_computer_takes_its_cards_with_it \
   -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host stopcard::tests::a_computer_takes_its_cards_with_it
+# EF1-EF4 (r4 3d): the entry's key file loses only that key's line at that tenant, in a safe place, read back
+e() { python3 -I scripts/knife.py crates/aib-cloud-host/src/entryfile.rs "$1" "$2" \
+        --expect-fail "entryfile::tests::$3" \
+        -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "entryfile::tests::$3"; }
+# EF1 the key goes at every tenant
+e '    tenant_of(line) == Some(tenant) && fingerprints(line).iter().any(|f| f == fp)' \
+  '    fingerprints(line).iter().any(|f| f == fp) // knife' only_that_key_at_that_tenant_goes
+# EF2 the tenant is not cut at the command's quote
+e "    let t = words.next()?.split('\"').next()?;" '    let t = words.next()?; // knife' the_tenant_is_the_commands
+# EF3 a folder others may write is written in
+e '    dir_safe(path, owner).map_err(WriteBad::Refused)?;' '    // knife' an_unsafe_place_is_refused
+# EF4 a comment is read as a line
+e "    if line.trim_start().starts_with('#') {" '    if false { // knife' the_tenant_is_the_commands

@@ -225,6 +225,10 @@ mod sshkeyopen;
 // the jump files' own lock
 #[cfg(unix)]
 mod jumpfile;
+// the entry's key file under a lock of its own
+#[cfg(unix)]
+#[allow(dead_code)]
+mod entryfile;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod stopcard;

@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The entry's key file under a small lock of its own (DESIGN-card-revoke r4 §3d).
+//!
+//! `/etc/ssh/ez2-entry/authorized_keys`, root's, 0644: one line per customer's entry key, its
+//! forced command naming the tenant (`… customer --tenant <t> …`, [`aib_cloud::roster::entry_lines`]).
+//! A stop of one entry key writes its `entry` line on the stopped list first, then takes its line
+//! out of this file here ([`take_out`]) and reads the rest back: so a host put back to a version
+//! that reads no `entry` line does not let it in either.
+//!
+//! Only the line of that key **at that tenant** goes: one key may be at two tenants, and a stop at
+//! one must not shut the other out. The lock is held for one read and one write; the order is the
+//! host lock, the jump files' lock, this one, the stopped list's, and nobody waits for an earlier
+//! one while holding a later one. A sheet that writes the file whole does not take it yet: two
+//! of them at once is a person's to keep apart. Linux host only; nothing here is for Windows.
+
+use crate::jumpfile::fingerprints;
+use crate::sshkeywrite::{dir_safe, read_before, reads_back, swap_in, Before, Owner, WriteBad};
+use std::fs::{File, OpenOptions, TryLockError};
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::path::Path;
+
+/// The entry's key file on the host.
+pub const FILE: &str = "/etc/ssh/ez2-entry/authorized_keys";
+/// The lock's name, next to the stopped list ([`crate::stoplist::DIR`]).
+const LOCK: &str = "entry.lock";
+/// How many waits a writer gives another one (a tenth of a second each on the host).
+const TRIES: u32 = 100;
+
+/// The lock on the entry's key file, held until dropped.
+pub struct EntryLock {
+    _file: File,
+}
+
+impl EntryLock {
+    /// `dir`: [`crate::stoplist::DIR`]; `wait`: one short wait between two tries.
+    pub fn take(dir: &Path, wait: &dyn Fn()) -> Result<EntryLock, &'static str> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(nix::libc::O_NOFOLLOW)
+            .open(dir.join(LOCK))
+            .map_err(|_| "entry_lock")?;
+        for _ in 0..TRIES {
+            match file.try_lock() {
+                Ok(()) => return Ok(EntryLock { _file: file }),
+                Err(TryLockError::WouldBlock) => wait(),
+                Err(TryLockError::Error(_)) => return Err("entry_lock"),
+            }
+        }
+        Err("entry_busy")
+    }
+}
+
+/// The tenant a line's forced command names; `None` for a comment, or a line without one.
+pub fn tenant_of(line: &str) -> Option<&str> {
+    if line.trim_start().starts_with('#') {
+        return None;
+    }
+    let mut words = line.split_ascii_whitespace();
+    words.find(|w| *w == "--tenant")?;
+    let t = words.next()?.split('"').next()?;
+    aib_cloud::site::valid_code(t).then_some(t)
+}
+
+/// Whether a line lets `fp` in at `tenant`.
+pub fn holds(line: &str, tenant: &str, fp: &str) -> bool {
+    tenant_of(line) == Some(tenant) && fingerprints(line).iter().any(|f| f == fp)
+}
+
+/// What [`take_out`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Taken {
+    /// How many lines went.
+    pub lines: usize,
+    /// How many lines are left, without the empty ones.
+    pub left: usize,
+}
+
+/// Takes every line of `fp` at `tenant` out of the file and reads the rest back, byte for byte as
+/// it was. A file without such a line, or no file, is left alone. Never put back: a write that does
+/// not read back is `Stuck`, since the old file would let the key in again.
+pub fn take_out(
+    _lock: &EntryLock,
+    path: &Path,
+    tenant: &str,
+    fp: &str,
+    owner: Owner,
+    op: &str,
+) -> Result<Taken, WriteBad> {
+    dir_safe(path, owner).map_err(WriteBad::Refused)?;
+    let was = match read_before(path).map_err(WriteBad::Refused)? {
+        Before::Absent => Vec::new(),
+        Before::Was(b) => b,
+    };
+    let (mut kept, mut lines, mut left) = (Vec::with_capacity(was.len()), 0, 0);
+    for raw in was.split_inclusive(|b| *b == b'\n') {
+        let line = String::from_utf8_lossy(raw);
+        if holds(&line, tenant, fp) {
+            lines += 1;
+            continue;
+        }
+        kept.extend_from_slice(raw);
+        if !line.trim().is_empty() {
+            left += 1;
+        }
+    }
+    if lines > 0 {
+        match swap_in(path, &kept, owner, op) {
+            Ok(()) => {}
+            Err(w @ "swap_failed") => return Err(WriteBad::Stuck(w, path.to_path_buf())),
+            Err(w) => return Err(WriteBad::Refused(w)),
+        }
+        if !reads_back(path, owner, Some(&kept)) {
+            return Err(WriteBad::Stuck("readback_differs", path.to_path_buf()));
+        }
+    }
+    Ok(Taken { lines, left })
+}
+
+/// Whether the file still has a line of `fp` at `tenant`; `Err` when it cannot be read.
+pub fn still_in(path: &Path, tenant: &str, fp: &str) -> Result<bool, &'static str> {
+    Ok(match read_before(path)? {
+        Before::Absent => false,
+        Before::Was(b) => String::from_utf8_lossy(&b)
+            .lines()
+            .any(|l| holds(l, tenant, fp)),
+    })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::stoplist::tests::Scratch;
+    use std::fs;
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    use std::path::PathBuf;
+
+    const OP: &str = "20261211T010000Z-5a5b5c5f";
+    const A: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB";
+    const B: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC";
+
+    fn fp(body: &str) -> String {
+        fingerprints(&format!("ssh-ed25519 {body}"))[0].clone()
+    }
+
+    fn line(tenant: &str, body: &str, member: &str) -> String {
+        format!(
+            "command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant {tenant} --roles owner --member {member}\",restrict ssh-ed25519 {body} {member}\n"
+        )
+    }
+
+    /// A folder for the lock, the entry's folder and its file holding `text`.
+    fn set(text: &str) -> (Scratch, PathBuf, Owner) {
+        let d = Scratch::new("entry");
+        let dir = d.0.join("ez2-entry");
+        fs::create_dir(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        let f = dir.join("authorized_keys");
+        fs::write(&f, text).unwrap();
+        fs::set_permissions(&f, fs::Permissions::from_mode(0o644)).unwrap();
+        let m = fs::metadata(&f).unwrap();
+        let o = Owner {
+            uid: m.uid(),
+            gid: m.gid(),
+        };
+        (d, f, o)
+    }
+
+    /// One key's line at one tenant goes; the same key at another tenant, and other keys, stay
+    /// word for word.
+    #[test]
+    fn only_that_key_at_that_tenant_goes() {
+        let others = format!(
+            "{}{}# a note\n",
+            line("t-bbb", A, "m-01"),
+            line("t-aaa", B, "m-02")
+        );
+        let text = format!("{}{others}", line("t-aaa", A, "m-01"));
+        let (d, f, o) = set(&text);
+        let lock = EntryLock::take(&d.0, &|| {}).unwrap();
+        let t = take_out(&lock, &f, "t-aaa", &fp(A), o, OP).unwrap();
+        assert_eq!(t, Taken { lines: 1, left: 3 });
+        assert_eq!(
+            fs::read_to_string(&f).unwrap(),
+            others,
+            "reason: rest_word_for_word"
+        );
+        assert!(!still_in(&f, "t-aaa", &fp(A)).unwrap());
+        assert!(
+            still_in(&f, "t-bbb", &fp(A)).unwrap(),
+            "reason: other_tenant_kept"
+        );
+        let again = take_out(&lock, &f, "t-aaa", &fp(A), o, OP).unwrap();
+        assert_eq!(again.lines, 0, "reason: nothing_twice");
+    }
+
+    /// The tenant is the forced command's, not a word somewhere else on the line.
+    #[test]
+    fn the_tenant_is_the_commands() {
+        assert_eq!(tenant_of(&line("t-aaa", A, "m-01")), Some("t-aaa"));
+        assert_eq!(tenant_of(&format!("# {}", line("t-aaa", A, "m-01"))), None);
+        assert_eq!(
+            tenant_of("command=\"x --tenant T/1\" ssh-ed25519 AAAA"),
+            None
+        );
+        let last =
+            format!("command=\"customer --roles owner --tenant t-aaa\",restrict ssh-ed25519 {A}");
+        assert_eq!(tenant_of(&last), Some("t-aaa"), "reason: quote_cut");
+        assert!(!holds(&line("t-aaa", B, "m-01"), "t-aaa", &fp(A)));
+    }
+
+    /// A file that is not root's folder's, or is a link, is not written.
+    #[test]
+    fn an_unsafe_place_is_refused() {
+        let (d, f, o) = set(&line("t-aaa", A, "m-01"));
+        let lock = EntryLock::take(&d.0, &|| {}).unwrap();
+        fs::set_permissions(f.parent().unwrap(), fs::Permissions::from_mode(0o777)).unwrap();
+        let r = take_out(&lock, &f, "t-aaa", &fp(A), o, OP);
+        assert_eq!(r, Err(WriteBad::Refused("key_dir_unsafe")));
+        assert!(
+            still_in(&f, "t-aaa", &fp(A)).unwrap(),
+            "reason: nothing_written"
+        );
+    }
+
+    /// A second writer waits, and is told when it waited too long.
+    #[test]
+    fn one_writer_at_a_time() {
+        let (d, _, _) = set("");
+        let held = EntryLock::take(&d.0, &|| {}).unwrap();
+        assert_eq!(EntryLock::take(&d.0, &|| {}).err(), Some("entry_busy"));
+        drop(held);
+        assert!(EntryLock::take(&d.0, &|| {}).is_ok());
+    }
+}
