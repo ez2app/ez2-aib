@@ -281,13 +281,13 @@ pub fn stop(
             Done::NeedsRecovery("stop_not_finished")
         };
     }
-    // listed, and its line in no file that is left to do: only the cut is
-    let listed = host.stopped().is_ok_and(|s| s.ssh_key(tenant, fp));
+    // its line in no file that is left to do: only the cut is. What is of no key of a site, the stopped
+    // list not written with it, is more than that
     let out = open.iter().all(|l| {
         let there = l.site.as_deref().map(|s| host.keys_at(s));
         l.key.is_some() && there.is_some_and(|t| t.is_ok_and(|t| !t.iter().any(|k| k == fp)))
     });
-    Done::NeedsRecovery(if listed && out && !open.is_empty() {
+    Done::NeedsRecovery(if out && !open.is_empty() {
         "stop_not_cut"
     } else {
         "stop_not_finished"
