@@ -17,6 +17,7 @@ pub mod brain_note;
 pub mod bridge_cfg;
 pub mod bridge_tier;
 pub mod catch_up;
+pub mod chat_keep;
 pub mod codex_wire;
 pub mod config;
 pub mod consent_agent;
