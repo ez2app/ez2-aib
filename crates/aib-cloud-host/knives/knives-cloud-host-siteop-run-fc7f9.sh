@@ -80,8 +80,8 @@ wk site_operation_worker.rs '    // same tenant each write the list without the 
    '    let take_lock = |_: &Path| Some(()); // knife: publish takes no lock' \
    publish_waits_for_the_table_lock
 # 08de5 M2: a plan is carried out again under a new operation id
-wk site_operation_worker.rs '            let done = match claim_plan(at.results, &job.plan_id) {' \
-   '            let done = match claim_plan(at.results, &job.plan_id).or(Ok::<(), &str>(())) { // knife' \
+wk site_operation_worker.rs '.and_then(|()| claim_plan(at.results, &job.plan_id));' \
+   '.and_then(|()| claim_plan(at.results, &job.plan_id)).or(Ok::<(), &str>(())); // knife' \
    a_plan_is_carried_out_once_under_any_operation_id
 # ebab8 21:59: archiving without the host lock
 ak site_archive.rs '    if let Err(c) = host.lock() {' \

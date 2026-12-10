@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# aib-knives: job=cloud-host-knives
+# CG (001c4 12-10, DESIGN-gate-roster r5): the stopped list only grows and is never read as empty;
+# the list of revoked keys holds exactly the stopped ones; root asks the stopped list, the card, its
+# computer, the member and the site for every line and again before a plan is carried out; the gate
+# answers nothing without root's word; a card is registered whole or not at all. Each knife must turn
+# its own test red. Run from the repo root.
+set -eo pipefail
+set -eu
+k() { python3 -I scripts/knife.py "crates/aib-cloud-host/src/$1" "$2" "$3" --expect-fail "$4" \
+        -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "$4"; }
+# ---- cards.rs: whose card it is
+# CG1 a stopped serial comes in
+k cards.rs '    if stopped.serial(shown.serial) {' '    if stopped.serial(shown.serial) && false { // knife' \
+  cards::tests::one_line_on_the_stopped_list_is_enough
+# CG2 a stopped key under another serial comes in
+k cards.rs '    if stopped.key(shown.key) {' '    if stopped.key(shown.key) && false { // knife' \
+  cards::tests::files_put_back_do_not_bring_a_stopped_one_in
+# CG3 a stopped key's plan is carried out
+k cards.rs '    if stopped.key(&card.key) {' '    if stopped.key(&card.key) && false { // knife' \
+  cards::tests::one_line_on_the_stopped_list_is_enough
+# CG4 a stopped computer comes in
+k cards.rs '    if stopped.computer(&card.computer) {' '    if stopped.computer(&card.computer) && false { // knife' \
+  cards::tests::one_line_on_the_stopped_list_is_enough
+# CG5 a stopped member comes in
+k cards.rs '    if stopped.member(&tenant, &computer.member) {' '    if stopped.member(&tenant, &computer.member) && false { // knife' \
+  cards::tests::one_line_on_the_stopped_list_is_enough
+# CG6 another signing key's certificate under the same serial comes in
+k cards.rs '    if card.ca != shown.ca {' '    if card.ca != shown.ca && false { // knife' \
+  cards::tests::anything_else_shown_is_refused
+# CG7 a certificate with another end comes in
+k cards.rs '    if card.cert_end != shown.cert_end {' '    if card.cert_end < shown.cert_end { // knife' \
+  cards::tests::anything_else_shown_is_refused
+# CG8 a computer past its end comes in while its certificate lasts
+k cards.rs '    if now >= computer.end {' '    if now >= computer.end && false { // knife' \
+  cards::tests::both_ends_hold
+# CG9 a member removed from the roster comes in
+k cards.rs '    if m_raw.get("revoked").is_some_and(|r| !r.is_null()) {' \
+  '    if m_raw.get("revoked").is_some_and(|r| r.is_boolean()) { // knife' \
+  cards::tests::the_member_is_asked_every_time
+# CG10 the member's role in the roster is not asked
+k cards.rs '            && self.roles.iter().any(|r| r.may(op))' \
+  '            && (self.roles.iter().any(|r| r.may(op)) || true) // knife' \
+  cards::tests::the_card_and_the_member_must_both_allow_it
+# CG11 an end moves sooner
+k cards.rs '    if has.is_some_and(|h| end < h) {' '    if has.is_some_and(|h| end < h) && false { // knife' \
+  cards::tests::an_end_only_moves_later_and_never_past_the_card
+# ---- cardcall.rs: root's look at a line
+# CG12 any account may ask
+k cardcall.rs '    if caller != Some(at.gate_uid) {' '    if caller != Some(at.gate_uid) && caller.is_none() { // knife' \
+  cardcall::tests::exactly_two_lines_from_the_gates_account
+# CG13 the login link is let through `entry`
+k cardcall.rs '                Request::CacheFlush => "entry-cache-flush",' \
+  '                Request::CacheFlush | Request::LoginLink => "entry-cache-flush", // knife' \
+  cardcall::tests::what_is_not_on_the_list_is_refused
+# CG14 a record of another customer's is taken
+k cardcall.rs '    if record_tenant(&rec) == Some(tenant) {' '    if record_tenant(&rec) == Some(tenant) || true { // knife' \
+  cardcall::tests::only_the_customers_own_sites
+# CG15 a member of some sites reaches the others
+k cardcall.rs '    if !who.reaches(&row.site) {' '    if !who.reaches(&row.site) && false { // knife' \
+  cardcall::tests::a_member_of_some_sites_reaches_those_only
+# CG16 the role is not asked
+k cardcall.rs '    if !may {' '    if !may && false { // knife' \
+  cardcall::tests::the_smaller_of_both_roles_holds
+# CG17 a plan signed with another key than the computer's is carried out
+k cardcall.rs '        if key != who.computer.owner {' '        if key != who.computer.owner && false { // knife' \
+  cardcall::tests::a_plan_is_looked_at_as_a_line_is
+# ---- gate.rs: nothing without root's word
+# CG18 an answer that is not root's yes is taken for one
+k gate.rs '    let rest = out.strip_prefix(CALL_OK)?.strip_prefix('"'"'\n'"'"')?;' \
+  '    let rest = out.strip_prefix(CALL_OK).unwrap_or("\n").strip_prefix('"'"'\n'"'"')?; // knife' \
+  gate::tests::nothing_is_answered_without_roots_word
+# CG19 a line that is two is told to root
+k gate.rs '    (!command.is_empty() && printable(command) && t.len() <= CALL_MAX).then_some(t)' \
+  '    (!command.is_empty() && (printable(command) || true) && t.len() <= CALL_MAX).then_some(t) // knife' \
+  gate::tests::nothing_is_answered_without_roots_word
+# ---- the worker, at its start and under its lock
+# CG20 a signed plan of a stopped card is carried out
+k site_operation_worker.rs '                let claimed = (at.card)(&card).and_then(|()| claim_plan(at.results, &job.plan_id));' \
+  '                let claimed = (at.card)(&card).or(Ok(())).and_then(|()| claim_plan(at.results, &job.plan_id)); // knife' \
+  site_operation_worker::tests::a_card_stopped_in_the_queue_carries_nothing_out
+# CG21 a stage push of a stopped card is carried out
+k site_push_run.rs '    let claimed = (at.card)(&card)' '    let claimed = (at.card)(&card).or(Ok(())) // knife' \
+  site_push_run::tests::a_v2_push_of_a_stopped_card_never_reaches_the_host
+# CG22 a host that was not told the card goes on
+k site_operation_worker.rs '    card.ok_or(cardcall::CARD_STOPPED)' \
+  '    if card.is_none() { return Ok(()); } card.ok_or(cardcall::CARD_STOPPED) // knife' \
+  site_operation_worker::tests::a_host_not_told_the_card_refuses
+# CG23 archiving goes on though the card was stopped while it waited
+k site_archive.rs '    let done = match host.still() {' '    let done = match host.still().or(Ok::<(), &str>(())) { // knife' \
+  site_archive::tests::a_card_stopped_while_it_waited_archives_nothing
+# CG24 removing goes on though the card was stopped while it waited
+k site_remove_op.rs '    let done = match host.still() {' '    let done = match host.still().or(Ok::<(), &str>(())) { // knife' \
+  site_remove_op::tests::a_card_stopped_while_it_waited_removes_nothing
+# ---- cardcheck.rs
+# CG25 a binding without a card passes
+k cardcheck.rs '    (out, u8::from(bad > 0 || found.is_empty()))' \
+  '    (out, u8::from(bad > found.len() || found.is_empty())) // knife' \
+  cardcheck::tests::every_binding_needs_its_card
+# ---- cardwrite.rs: whole or not at all
+# CG26 a key of another card is registered again
+k cardwrite.rs '    if key_on_another(at, serial, &cert.key_fp)? {' \
+  '    if key_on_another(at, serial, &cert.key_fp)? && false { // knife' \
+  cardwrite::tests::what_may_not_be_registered
+# CG27 a stopped key is registered again
+k cardwrite.rs '    if stopped.serial(serial) || stopped.key(&cert.key_fp) || stopped.computer(&id) {' \
+  '    if stopped.serial(serial) || stopped.computer(&id) { // knife' \
+  cardwrite::tests::what_may_not_be_registered
+# CG28 an extension is carried out twice
+k cardwrite.rs '    if c.end != from {' '    if c.end != from && c.end < from { // knife' \
+  cardwrite::tests::an_end_moves_once_from_what_it_was
