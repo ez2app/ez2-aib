@@ -1,0 +1,30 @@
+[package]
+name = "aib-cloud-mail"
+description = "Ez2 Managed Cloud: the owner notices. ez2-mail reads the host's ready folder and sends one plain-text mail per owner through Amazon SES; ez2-mail-done (root, no network) moves what every owner was sent."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# runs as its own account (no login, no sudo), started by a timer
+[[bin]]
+name = "ez2-mail"
+path = "src/main.rs"
+
+# runs as root, never talks to the network
+[[bin]]
+name = "ez2-mail-done"
+path = "src/done_main.rs"
+
+# no TLS or AWS crate: curl (already what aib-cloud-host calls) does both, its settings go in on stdin
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.10.9"
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31.3", features = ["fs", "user"] }
