@@ -16,4 +16,4 @@ k "Passwordless sign-in and Clear cache: Coming soon" "Passwordless sign-in and 
 # HW3 the window's top line says container again (red on words_not_plain)
 r every_wired_operation_has_words '"把測試機交給 AI 夥伴管"' '"把測試容器交給 AI 夥伴管"'
 # HW4 the window's sentence hides what the partner may do there
-r the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead() '"把測試機 {at}交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),' '"把測試機 {at}交給 AI 夥伴管:'
+r the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead '"把測試機 {at}交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),' '"把測試機 {at}交給 AI 夥伴管:'
