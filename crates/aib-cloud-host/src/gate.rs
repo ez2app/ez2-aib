@@ -2287,6 +2287,30 @@ mod tests {
     /// table only, through `plan`: the bytes, the term, how many sites; `none` for a line the table
     /// does not have (never a guess); `disk` carries no plan line any more; another customer's
     /// plan never shows.
+    /// The roster's `ssh` role is none of a host card's: a card that says it is answered nothing.
+    #[test]
+    fn a_card_with_the_ssh_role_is_refused_everything() {
+        let (d, rule) = tables();
+        std::fs::write(
+            d.path().join("acmetrade.list"),
+            "ct qrst6723 137 s-qrst67 wqrst6723.example.com\nplan 320000000000\n",
+        )
+        .unwrap();
+        for ask in [
+            "sites",
+            "status",
+            "plan",
+            "disk",
+            "ct-status qrst6723",
+            "site-ops-targets",
+        ] {
+            let (out, _) = go(&d.path(), rule, "owner", Some(ask), &Fake);
+            assert_ne!(out, "gate_refused\n", "reason: owner_may {ask}");
+            let (out, rc) = go(&d.path(), rule, "ssh", Some(ask), &NeverAsked);
+            assert_eq!((out.as_str(), rc), ("gate_refused\n", 2), "reason: {ask}");
+        }
+    }
+
     #[test]
     fn the_plan_answer_says_what_the_table_names() {
         let (d, rule) = tables();

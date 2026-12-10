@@ -2468,6 +2468,79 @@ mod tests {
         assert!(!g.calls.iter().any(|c| c == "hop_off"));
     }
 
+    /// A person let into the site by ssh: an owner's add writes their line again along with the
+    /// others' (not while they are held or paused), an owner's remove takes their key out of both files and
+    /// ends the sessions, and the owner's own key stays.
+    #[test]
+    fn an_ssh_user_stays_through_an_add_and_goes_by_a_remove() {
+        let with = |held: Value, paused: Value| {
+            let mut r = roster(true);
+            let u = &mut r["members"][1];
+            u["identity_id"] = json!("u-00000000000000aa");
+            u["roles"] = json!(["ssh"]);
+            u["sponsor"] = json!("c-0123456789abcdef");
+            u["held"] = held;
+            u["paused"] = paused;
+            r
+        };
+        let (no, since) = (Value::Null, json!("2026-12-09T00:00:00Z"));
+        for (name, r, there) in [
+            ("in", with(no.clone(), no.clone()), true),
+            ("held", with(since.clone(), no.clone()), false),
+            ("paused", with(no.clone(), since.clone()), false),
+            ("both", with(since.clone(), since.clone()), false),
+        ] {
+            let mut f = Fake::new(&r, &[jump_line(KEY_A)], &[ct_line(KEY_A)], true);
+            run_add(&mut f, &format!("ssh-user-{name}")).unwrap();
+            let ct = f.ct.clone().unwrap();
+            assert_eq!(
+                (
+                    f.jump_text().contains(&jump_line(KEY_B)),
+                    ct.contains(&ct_line(KEY_B))
+                ),
+                (there, there),
+                "reason: {name}"
+            );
+            assert!(f.jump_text().contains(&jump_line(KEY_A)));
+            let after: Value = serde_json::from_str(&f.roster).unwrap();
+            assert_eq!(
+                after["members"][1], r["members"][1],
+                "reason: add_kept_{name}"
+            );
+            // the owner's own key removed: the person stays as they were, and in or out as before
+            let own = if there {
+                vec![KEY_A, KEY_B]
+            } else {
+                vec![KEY_A]
+            };
+            let (j, c): (Vec<_>, Vec<_>) = own.iter().map(|k| (jump_line(k), ct_line(k))).unzip();
+            let mut f = Fake::new(&r, &j, &c, true);
+            run_remove(&mut f, &format!("ssh-user-own-{name}"), FP_A).unwrap();
+            let after: Value = serde_json::from_str(&f.roster).unwrap();
+            assert_eq!(
+                after["members"][1], r["members"][1],
+                "reason: remove_kept_{name}"
+            );
+            assert_eq!(
+                f.jump_text().contains(&jump_line(KEY_B)),
+                there,
+                "reason: own_{name}"
+            );
+        }
+        let mut f = Fake::new(
+            &with(no.clone(), no),
+            &[jump_line(KEY_A), jump_line(KEY_B)],
+            &[ct_line(KEY_A), ct_line(KEY_B)],
+            true,
+        );
+        run_remove(&mut f, "ssh-user-rm", FP_B).unwrap();
+        let r: Value = serde_json::from_str(&f.roster).unwrap();
+        assert_eq!(r["members"][1]["keys"][0]["revoked"], json!(NOW));
+        assert_eq!(f.jump_text(), text_of(&[jump_line(KEY_A)]));
+        assert_eq!(f.ct.clone().unwrap(), [ct_line(KEY_A)]);
+        assert!(f.hop && f.calls.iter().any(|c| c.starts_with("disconnect")));
+    }
+
     /// Lines the tool did not write: one holding the removed key goes all the same; the others
     /// stay, are counted, and do not stop the remove.
     #[test]

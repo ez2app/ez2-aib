@@ -1001,6 +1001,54 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Who may only log in to a site by ssh gets no answer to any request, not even a site's
+    /// status or the list of sites, and opens no site; an entry written with that role is none.
+    #[test]
+    fn the_ssh_role_is_answered_nothing() {
+        let dir = std::env::temp_dir().join(format!("aib-sshrole-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        record(&dir, "site2", 112, Some("t-aaa"));
+        let d = dir.to_str().unwrap();
+        let ssh = &[Role::Ssh];
+        for ask in [
+            "status",
+            "logs nginx",
+            "backup",
+            "php-reload",
+            "cache flush",
+            "login-link",
+            "restart",
+        ] {
+            assert!(parse_request(ask).is_ok(), "{ask}");
+            assert_eq!(answer("site2", d, ask, ssh), 2, "reason: site {ask}");
+            let whole = format!("site site2 {ask}");
+            assert_eq!(
+                answer_tenant("t-aaa", None, d, &whole, ssh),
+                2,
+                "reason: tenant {ask}"
+            );
+        }
+        for ask in ["sites", "usage"] {
+            assert_eq!(
+                answer_tenant("t-aaa", None, d, ask, ssh),
+                2,
+                "reason: {ask}"
+            );
+        }
+        let mut opener = Recorder::new(Asked::Opening("s-abc123".to_owned()));
+        let open = "site create www.example.com";
+        assert_eq!(
+            answer_tenant_with("t-aaa", None, d, open, ssh, &mut opener),
+            2
+        );
+        assert!(opener.asked.is_empty(), "reason: no_site_opened");
+        let line = ["--tenant", "t-aaa", "--roles", "ssh"].map(str::to_owned);
+        let no = cmd(&line).unwrap_err();
+        assert!(no.starts_with("customer needs --roles"), "{no}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// E10 7.6: `cache flush` is for the roles that may edit the site (owner, admin,
     /// editor: it touches no account); and it never runs in a CT whose state cannot be
     /// read.
