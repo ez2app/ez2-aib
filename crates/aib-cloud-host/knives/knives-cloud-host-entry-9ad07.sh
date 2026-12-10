@@ -125,3 +125,15 @@ python3 -I scripts/knife.py crates/aib-cloud/src/verify.rs \
   '            valid_code(t) && list(r) && valid_code(m) && !k.is_empty() // knife' \
   --expect-fail verify::tests::h14_the_entry_sudoers_file_is_the_generated_one \
   -- cargo test -p aib-cloud --locked --lib verify::tests::h14_the_entry_sudoers_file_is_the_generated_one
+# CU1-CU4 (r4 3f, tests 4, 5, 12, 13): every customer line asks the stopped list; member or key on it at its tenant is refused
+u() { python3 -I scripts/knife.py crates/aib-cloud-host/src/customercmd.rs "$1" "$2" \
+        --expect-fail customercmd::tests::every_line_asks_the_stopped_list \
+        -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host customercmd::tests::every_line_asks_the_stopped_list; }
+# CU1 a list that does not read lets everyone in
+u '    let list = list.map_err(|_| (3, "unavailable"))?;' '    let Ok(list) = list else { return Ok(()); }; // knife'
+# CU2 a stopped member is let in
+u '    if member.is_some_and(|m| list.member(tenant, m)) {' '    if false { // knife'
+# CU3 a stopped entry key is let in
+u '        Some(Some(fp)) if list.entry_key(tenant, &fp) => Err((2, "refused")),' '        Some(Some(_)) if false => Err((2, "refused")), // knife'
+# CU4 any word is taken for the key
+u '    if key.is_some_and(|k| !aib_cloud::roster::key_hex_ok(k)) {' '    if false { // knife'
