@@ -288,6 +288,35 @@ mod tests {
         a.split(' ').nth(1).unwrap().to_owned()
     }
 
+    /// aibd reads these files: the same lines in the same order, the values pinned there.
+    #[test]
+    fn the_answers_have_the_lines_of_the_shared_fixtures() {
+        let b = dirs();
+        opened(&b.0, OPEN);
+        let keys = |t: &str| {
+            let first = t.lines().map(|l| l.split(' ').next().unwrap().to_owned());
+            first.collect::<Vec<_>>()
+        };
+        for (action, want) in [
+            (
+                signedplan::USER_ADD,
+                include_str!("../fixtures/site-ops/plan-ssh-user-add.txt"),
+            ),
+            (
+                signedplan::USER_EXTEND,
+                include_str!("../fixtures/site-ops/plan-ssh-user-extend.txt"),
+            ),
+            (
+                signedplan::USER_STOP,
+                include_str!("../fixtures/site-ops/plan-ssh-user-stop.txt"),
+            ),
+        ] {
+            let out = plan(&b.0, action).unwrap();
+            assert_eq!(keys(&out), keys(want), "reason: lines_of {action}");
+            assert!(want.contains(&format!("\naction {action}\n")));
+        }
+    }
+
     #[derive(Default)]
     struct Rec(Vec<String>);
     impl Does for Rec {

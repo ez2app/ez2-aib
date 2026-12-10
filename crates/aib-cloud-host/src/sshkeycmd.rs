@@ -29,6 +29,30 @@ pub struct SiteSsh {
     pub hop_on: bool,
 }
 
+/// Why nobody may be let into a site now (site container design r2 §2a). What could not be
+/// read is the same as what is not so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginBad {
+    /// The site's user can become root in the container, or write what sshd reads.
+    NotConfined,
+    /// The container's sshd does not read root's key folder alone: its settings, the folder,
+    /// an unfinished `site ssh-login`, or an sshd started before the settings were written.
+    CtNotReady,
+    /// The host's limit of connections into one site is not in force as written.
+    LimitOff,
+}
+
+impl LoginBad {
+    /// The word for the answer and the log.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LoginBad::NotConfined => "site_user_not_confined",
+            LoginBad::CtNotReady => "ct_login_not_ready",
+            LoginBad::LimitOff => "login_limit_off",
+        }
+    }
+}
+
 /// The host, as `site ssh-key` and the sweep see it. Every method that changes something
 /// takes [`Held`]: it runs only under the host lock. Errors are a fixed word or a short
 /// reason for the log; nothing of a key's body or a token is put in them.
@@ -58,6 +82,9 @@ pub trait SshHost {
     fn sshd_v_host(&self) -> Result<String, String>;
     /// `sshd -V` inside the container.
     fn sshd_v_ct(&self, vmid: u32) -> Result<String, String>;
+    /// Whether somebody may be let into the site now; it only reads. Asked through
+    /// [`site_login_ready`].
+    fn site_login(&self, code: &str, site: &SiteSsh) -> Result<(), LoginBad>;
     /// Whether the host's jump block is installed: `None` = no file, else its text.
     fn jump_dropin(&self) -> Result<Option<String>, String>;
     /// The jump account's key file as it is ([`crate::sshkeywrite::read_before`]).
@@ -239,6 +266,20 @@ fn site_of(host: &dyn SshHost, code: &str) -> Result<SiteSsh, CmdBad> {
     }
 }
 
+/// Whether somebody may be let into the site now (site container design r2 §2a): refused (2)
+/// with [`LoginBad`]'s word when not. **Every action that writes a key line asks this** under
+/// the host lock, before its first write: add, extend, vouch again, resume, change of
+/// computer. What only takes away never asks: remove, stop, pause, expiry, putting back.
+/// `_held` is the proof of the lock; nothing is written.
+pub fn site_login_ready(
+    host: &dyn SshHost,
+    _held: &Held,
+    code: &str,
+    site: &SiteSsh,
+) -> Result<(), CmdBad> {
+    host.site_login(code, site).map_err(|b| refused(b.as_str()))
+}
+
 /// The tenant's roster as JSON.
 pub(crate) fn roster_of(host: &dyn SshHost, tenant: &str) -> Result<serde_json::Value, CmdBad> {
     match host.roster_text(tenant) {
@@ -362,6 +403,47 @@ fn add_steps(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Adde
     let (new_roster, kind, end) =
         aib_cloud::sshkeyplan::plan_add(&roster, Some(site.tenant.as_str()), args.internal, ask)
             .map_err(|b| refused(b.as_str()))?;
+    let change = Change {
+        site: &site,
+        code,
+        fp: ask.fingerprint,
+        by: ask.member,
+        now: ask.now,
+        ticket: ticket_word(ask.ticket),
+        kind: kind_word(kind),
+        roster: &roster,
+        new_roster: &new_roster,
+        stopped: &stopped,
+    };
+    carry_out(host, held, &change, &mut || Ok(()))?;
+    Ok(Added { kind, end })
+}
+
+/// A key let in, or for longer, once the new roster is planned.
+pub(crate) struct Change<'a> {
+    pub site: &'a SiteSsh,
+    pub code: &'a str,
+    pub fp: &'a str,
+    /// The member it is done for.
+    pub by: &'a str,
+    pub now: &'a str,
+    pub ticket: &'a str,
+    pub kind: &'a str,
+    pub roster: &'a serde_json::Value,
+    pub new_roster: &'a serde_json::Value,
+    pub stopped: &'a Stopped,
+}
+
+/// Every look at the host, the record of what is about to change, then the changes. `first` is
+/// asked when nothing but a write would refuse it any more; its `Err` leaves all as it was.
+pub(crate) fn carry_out(
+    host: &mut dyn SshHost,
+    held: &Held,
+    c: &Change,
+    first: &mut dyn FnMut() -> Result<(), CmdBad>,
+) -> Result<(), CmdBad> {
+    let (code, site) = (c.code, c.site);
+    site_login_ready(host, held, code, site)?;
     host_ready(host, held, code, site.vmid)?;
     // the files as they are: a line this tool did not write leaves the site alone (r5 A)
     let jump_before = host
@@ -377,43 +459,43 @@ fn add_steps(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Adde
     if legacy {
         return Err(refused("legacy_lines"));
     }
-    let text = serde_json::to_string_pretty(&new_roster).map_err(|_| refused("roster_unread"))?;
+    let text = serde_json::to_string_pretty(c.new_roster).map_err(|_| refused("roster_unread"))?;
     let mut read =
         aib_cloud::roster::parse(&text, &[code]).map_err(|_| refused("roster_unread"))?;
-    without_stopped(&mut read, &site.tenant, &stopped);
-    let jump = aib_cloud::roster::jump_lines(&read, code, &site.ct_addr, ask.now)
+    without_stopped(&mut read, &site.tenant, c.stopped);
+    let jump = aib_cloud::roster::jump_lines(&read, code, &site.ct_addr, c.now)
         .map_err(|b| refused(b.as_str()))?;
-    let ct = aib_cloud::roster::ct_lines(&read, code, ask.now).map_err(|b| refused(b.as_str()))?;
+    let ct = aib_cloud::roster::ct_lines(&read, code, c.now).map_err(|b| refused(b.as_str()))?;
     // 0. what is about to change, on disk before the first change
-    let (base64, _) =
-        key_of(&new_roster, ask.fingerprint).ok_or_else(|| refused("roster_unread"))?;
+    let (base64, _) = key_of(c.new_roster, c.fp).ok_or_else(|| refused("roster_unread"))?;
     let record = Open {
         op: held.op().to_owned(),
         tenant: site.tenant.clone(),
         site: code.to_owned(),
-        fp: ask.fingerprint.to_owned(),
-        by: ask.member.to_owned(),
+        fp: c.fp.to_owned(),
+        by: c.by.to_owned(),
         act: Act::Add(AddNote {
-            ticket: ticket_word(ask.ticket).to_owned(),
-            kind: kind_word(kind).to_owned(),
-            before: key_state(&roster, ask.fingerprint),
-            after: key_state(&new_roster, ask.fingerprint)
-                .ok_or_else(|| refused("roster_unread"))?,
+            ticket: c.ticket.to_owned(),
+            kind: c.kind.to_owned(),
+            before: key_state(c.roster, c.fp),
+            after: key_state(c.new_roster, c.fp).ok_or_else(|| refused("roster_unread"))?,
             jump: with_key(&lines_of(&jump_before), &base64),
             ct: with_key(&ct_before, &base64),
             hop: site.hop_on,
         }),
         base64,
     };
+    first()?;
+    let book = Book::beside(&held.paths().lock);
     book.put(held, &record)
         .map_err(|_| refused("open_record"))?;
-    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump);
+    let r = add_writes(host, held, code, site, &text, &ct_before, &ct, &jump);
     // done, or put back as it was: the record goes; stuck: it stays, and says so to the next
     if !matches!(r, Err(CmdBad::Stuck(_))) && book.close(held, &site.tenant, held.op()).is_err() {
         let how = if r.is_ok() { "done" } else { "put_back" };
         return Err(CmdBad::Stuck(format!("{how}_record_kept")));
     }
-    r.map(|()| Added { kind, end })
+    r
 }
 
 /// The ssh keys of `read` that are stopped, or whose member or sponsor is, as revoked: a roster put back
@@ -1804,7 +1886,7 @@ pub fn cmd_in(asked: &Asked, host: &mut dyn SshHost, at: &Place) -> Said {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -1843,11 +1925,11 @@ mod tests {
 
     const BOOT: &str = "0b0b0b0b-0000-4000-8000-000000000001";
     const NOW: &str = "2026-12-10T08:30:15Z";
-    const KEY_A: &str =
+    pub(crate) const KEY_A: &str =
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     const KEY_B: &str =
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB";
-    const KEY_D: &str =
+    pub(crate) const KEY_D: &str =
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD";
     const FP_A: &str = "SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const FP_B: &str = "SHA256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -1855,7 +1937,7 @@ mod tests {
     const SHEET: &str = "SIGN-devsite-2b";
     const CT: &str = "10.77.0.12";
 
-    fn scratch(name: &str) -> PathBuf {
+    pub(crate) fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!(
             "aib-sshkeycmd-{name}-{}-{:?}",
             std::process::id(),
@@ -1898,7 +1980,7 @@ mod tests {
     }
 
     /// Owner o1 with key A at site1; admin a1 (site1) with key B at site1 when `two`.
-    fn roster(two: bool) -> Value {
+    pub(crate) fn roster(two: bool) -> Value {
         let b: Vec<Value> = if two {
             vec![ssh(KEY_B, FP_B, &["site1"])]
         } else {
@@ -1910,11 +1992,11 @@ mod tests {
         ]})
     }
 
-    fn jump_line(key: &str) -> String {
+    pub(crate) fn jump_line(key: &str) -> String {
         format!("restrict,port-forwarding,permitopen=\"{CT}:22\",expiry-time=\"202701010000Z\",command=\"/usr/sbin/nologin\" {key}")
     }
 
-    fn ct_line(key: &str) -> String {
+    pub(crate) fn ct_line(key: &str) -> String {
         format!("from=\"10.77.0.1\",restrict,pty,expiry-time=\"202701010000Z\" {key}")
     }
 
@@ -1928,38 +2010,40 @@ mod tests {
 
     /// A host that does what it is told, records every call, and fails the steps named in
     /// `fail` (`write_jump` = temp file already there, `put_back_roster`, `hop_on`, …).
-    struct Fake {
+    pub(crate) struct Fake {
         site: Option<SiteSsh>,
-        roster: String,
-        jump: Before,
-        ct: Option<Vec<String>>,
+        pub(crate) roster: String,
+        pub(crate) jump: Before,
+        pub(crate) ct: Option<Vec<String>>,
         accounts: Vec<String>,
         dropin: Option<String>,
         v_host: String,
         v_ct: String,
         global_t: String,
         other_t: String,
-        hop: bool,
-        fail: Vec<&'static str>,
-        calls: Vec<String>,
-        logs: Vec<String>,
+        pub(crate) hop: bool,
+        /// What [`SshHost::site_login`] answers.
+        pub(crate) login: Result<(), LoginBad>,
+        pub(crate) fail: Vec<&'static str>,
+        pub(crate) calls: Vec<String>,
+        pub(crate) logs: Vec<String>,
         /// Sites other than site1, for a key that opens more than one.
         others: std::collections::BTreeMap<String, Other>,
         /// The sites whose container write has its turn.
         turns: std::collections::BTreeSet<String>,
         /// Changes made while the tenant had no record of an operation not finished.
-        unrecorded: Vec<String>,
+        pub(crate) unrecorded: Vec<String>,
         /// The call at which the process is killed, before it does anything; with `!` at the
         /// end, once it is done.
-        cut: Option<&'static str>,
+        pub(crate) cut: Option<&'static str>,
         /// The temporary files cleared, `<site> <operation>`.
         cleared: Vec<String>,
         /// The sites removed: no live record, their jump files still there.
         removed: Vec<&'static str>,
         /// Changes made while TERM, HUP or INT could still end the program.
-        unheld: Vec<String>,
+        pub(crate) unheld: Vec<String>,
         /// The stopped list's lines; `None`: it cannot be read.
-        stopped: Option<String>,
+        pub(crate) stopped: Option<String>,
         /// Where a stop writes what is owed, made when it is asked for.
         owed: std::cell::OnceCell<crate::stoplist::tests::Scratch>,
         stages: std::collections::BTreeSet<String>,
@@ -1993,7 +2077,7 @@ mod tests {
     }
 
     impl Fake {
-        fn new(r: &Value, jump: &[String], ct: &[String], hop: bool) -> Fake {
+        pub(crate) fn new(r: &Value, jump: &[String], ct: &[String], hop: bool) -> Fake {
             Fake {
                 site: Some(SiteSsh {
                     tenant: "t1".into(),
@@ -2015,6 +2099,7 @@ mod tests {
                 global_t: "port 22\ntrustedusercakeys none\n".into(),
                 other_t: jump_t(),
                 hop,
+                login: Ok(()),
                 fail: Vec::new(),
                 calls: Vec::new(),
                 logs: Vec::new(),
@@ -2080,7 +2165,7 @@ mod tests {
                 .collect()
         }
 
-        fn jump_text(&self) -> String {
+        pub(crate) fn jump_text(&self) -> String {
             match &self.jump {
                 Before::Absent => String::new(),
                 Before::Was(b) => String::from_utf8(b.clone()).unwrap(),
@@ -2095,6 +2180,9 @@ mod tests {
     }
 
     impl SshHost for Fake {
+        fn site_login(&self, _c: &str, _s: &SiteSsh) -> Result<(), LoginBad> {
+            self.login
+        }
         fn site_removed(&self, code: &str) -> bool {
             self.removed.contains(&code)
         }
@@ -2592,7 +2680,7 @@ mod tests {
     }
 
     /// Runs `g` with a host lock nobody holds, or one a live operation of another kind does.
-    fn stopping<T>(d: &Path, busy: bool, g: impl FnOnce(&At) -> T) -> T {
+    pub(crate) fn stopping<T>(d: &Path, busy: bool, g: impl FnOnce(&At) -> T) -> T {
         locked(d, |_| ()); // makes the fake /proc and leaves the lock free
         let p = LockPaths {
             lock: d.join("host.lock"),
@@ -3093,6 +3181,27 @@ mod tests {
         );
         let ct = f.ct.clone().unwrap().concat();
         assert!(ct.contains(KEY_D) && !ct.contains(KEY_A), "reason: in_ct");
+    }
+
+    /// Nobody is let into a site whose login is not ready: not even the jump account is made.
+    /// A key is still taken away there.
+    #[test]
+    fn a_site_whose_login_is_not_ready_takes_no_key_and_still_gives_them_up() {
+        for (bad, word) in [
+            (LoginBad::NotConfined, "site_user_not_confined"),
+            (LoginBad::CtNotReady, "ct_login_not_ready"),
+            (LoginBad::LimitOff, "login_limit_off"),
+        ] {
+            let r0 = roster(false);
+            let mut f = Fake::new(&r0, &[jump_line(KEY_A)], &[ct_line(KEY_A)], true);
+            f.login = Err(bad);
+            let r = run_add(&mut f, &format!("add-login-{word}"));
+            assert_eq!(r, Err(CmdBad::Refused(word.to_owned())));
+            assert!(f.wrote().is_empty(), "{word}: {:?}", f.calls);
+            assert_eq!(f.roster, serde_json::to_string_pretty(&r0).unwrap());
+            run_remove(&mut f, &format!("rm-login-{word}"), FP_A).unwrap();
+            assert!(!f.jump_text().contains(KEY_A), "{word}");
+        }
     }
 
     /// A step that fails puts back what the steps before it wrote, last first: rolled back (4)

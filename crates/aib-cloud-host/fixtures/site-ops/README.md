@@ -39,3 +39,7 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
   through (push_id, overwrite, active, files_*, reload, check), each in its grammar, for a push result
   only. aibd's `site_push` tests read these, never the result files: a line the gate drops turns
   both ends red.
+- `payload-ssh-user-{add,extend,stop}.txt` / `plan-ssh-user-{add,extend,stop}.txt`: the v3 bytes an owner
+  signs about a person let in by ssh (site_operation_proof test) and the gate's `site-plan` answer for the
+  same values (signedplan test; plan id `11`×32, nonce `22`×32 pinned). `name` is unpadded base64url. The
+  gate moves first, aibd follows.
