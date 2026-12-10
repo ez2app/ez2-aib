@@ -251,6 +251,8 @@ fn says(line: &[u8], cut: bool) -> bool {
 struct NoBase64 {
     /// Where in the line kept so far the value now read starts, and its bytes so far.
     run: Option<(usize, usize)>,
+    /// The byte before was a backslash, in a value already too long.
+    escaped: bool,
 }
 
 impl NoBase64 {
@@ -258,7 +260,16 @@ impl NoBase64 {
     /// [`MAX_BASE64`] bytes of a value are held past `cap` until it is known to be short.
     fn push(&mut self, out: &mut Vec<u8>, b: u8, cap: usize) -> bool {
         if let Some((at, n)) = self.run {
-            if b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=') {
+            // a value too long goes whole, to its closing quote: what is left of one could be a
+            // key without the start the mask knows it by (afb95 12-11 L1)
+            let long = n > MAX_BASE64;
+            let inside = if long {
+                b != b'\n' && (b != b'"' || self.escaped)
+            } else {
+                b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')
+            };
+            self.escaped = long && b == b'\\' && !self.escaped;
+            if inside {
                 self.run = Some((at, n.saturating_add(1)));
                 if n < MAX_BASE64 {
                     out.push(b);
@@ -808,6 +819,31 @@ mod tests {
             lines(s.as_bytes(), 100),
             [(s.as_bytes()[..100].to_vec(), s.len(), true)],
             "reason: short_value_past_the_cap"
+        );
+        // what is not base64 after a long run of it goes too, to the value's own end: a key there
+        // (its start read as base64, the mask blind to the rest), an escaped quote, a backslash
+        for rest in [
+            "/ghp_0123456789abcdefghijABCDEFGHIJ012345",
+            r#"-a\"b"#,
+            r"-\\",
+        ] {
+            let l = format!(r#"{{"type":"user","data":"{long}{rest}","z":1}}"#);
+            let got = lines(l.as_bytes(), MAX_LINE);
+            let v: serde_json::Value =
+                serde_json::from_slice(&got[0].0).expect("reason: line_not_json");
+            let d = v["data"].as_str().unwrap();
+            assert!(
+                d.starts_with("left out: ") && d.ends_with(" bytes"),
+                "reason: rest_of_the_value_kept {d}"
+            );
+            assert_eq!(v["z"], 1, "reason: more_than_the_value_lost");
+        }
+        // a line that ends inside one ends there: the next line is whole
+        let two = format!("{{\"data\":\"{long}-\nnext");
+        assert_eq!(
+            lines(two.as_bytes(), MAX_LINE)[1].0,
+            b"next",
+            "reason: next_line_lost"
         );
         // the stream ends inside a long value
         let e = format!(r#"{{"type":"user","data":"{long}"#);
