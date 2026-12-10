@@ -6356,7 +6356,7 @@ lateChecks.push((async () => {
       let x = await pan('a.example.tw');
       ok(!runs().includes('site') && !runs().includes('backup') && x.includes('<button type="button" class="k" data-ssopen="abcd2345" data-sscard="h1" data-ssdom="a.example.tw">用 AI 改這個站</button>') && x.includes('<span>磁碟</span><b>9.5 / 10.0 GB</b></span><div class="ezbar bad"><i class="p10"></i></div>') && x.includes('<span>記憶體</span><b>0.8 / 1.0 GB</b></span><div class="ezbar warn"><i class="p8"></i></div>') && x.includes('<div class="ezbar"><i class="p1"></i></div>'), 'reason: ez_open_reads_usage_only_ai_button_levels ' + runs().join() + ' ' + x);
       await z.F.ezRead('h1', 'site', { site: 'other.example.tw' }); await z.F.ezRead('h1', 'site', { site: 'a.example.tw; ls' }); await z.F.ezRead('h1', 'site'); ok(!runs().includes('site'), 'reason: ez_site_only_known_domains ' + runs().join()); // 動作表有 site,頁面不再用;名單外 / 壞網域 / 沒帶都不送
-      x = await pan('b.example.tw'); ok(!x.includes('data-ssopen') && /class="k ezsoon" disabled[^>]*>用 AI 改這個站/.test(x) && x.includes('<div class="ezms ezmsw">讀不到</div>'), 'reason: ez_bad_code_no_ai_button_missing_row_unread ' + x);
+      x = await pan('b.example.tw'); ok(!x.includes('data-ssopen') && /class="k ezsoon" disabled[^>]*>用 AI 改這個站/.test(x) && x.includes('<div class="ezms ezmsw">CPU、記憶體、磁碟：讀不到</div>'), 'reason: ez_bad_code_no_ai_button_missing_row_unread ' + x);
       ok(['en', 'ja', 'ko'].every((l) => ['aiEdit', 'aiEditH', 'nSites', 'allRun', 'nStop', 'pUnset', 'pNameNone', 'qLeft', 'login', 'fingerNote'].every((k) => q0.F.EZ_W[l][k] && q0.F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])) && q0.F.EZ_W['zh-TW'].login === '免密登入' && q0.F.EZ_W.en.login === 'Passwordless sign-in', 'reason: ez_r2_final_words_translated');
     }
     { // c2f0b 6a6e0367c3:動作表在 ez2_host_list 回應最上層,不在每台底下 —— 頁面要發給每一台
@@ -6376,7 +6376,7 @@ lateChecks.push((async () => {
       z.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, lines: [], sites: ['a', 'b', 'c'].map((d) => ({ domain: d + '.example.tw', state: 'running' })) } : x.action === 'usage' ? { done: true, lines: [], usage: [{ domain: 'a.example.tw', disk_used: 6e9 }, { domain: 'b.example.tw', disk_used: null }] } : x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 1e10, sites: 'none', term: 'none' } } : null);
       for (let i = 0; i < 4; i++) { z.F.ezHtml(); await tick(); await tick(); }
       let x = z.F.ezHtml(); const lb = x.slice(x.indexOf('>b.example.tw<'), x.indexOf('</li>', x.indexOf('>b.example.tw<'))), lc = x.slice(x.indexOf('>c.example.tw<'), x.indexOf('</li>', x.indexOf('>c.example.tw<')));
-      ok(lb.includes('<span>磁碟</span><b>讀不到</b>') && lc.includes('<div class="ezms ezmsw">讀不到</div>'), 'reason: ez_disk_unread_not_zero ' + lb + lc);
+      ok(lb.includes('<span>磁碟</span><b>讀不到</b>') && lc.includes('<div class="ezms ezmsw">CPU、記憶體、磁碟：讀不到</div>'), 'reason: ez_disk_unread_not_zero ' + lb + lc);
       await z.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'plan' } }) }); await tick(); x = z.F.ezHtml();
       ok(x.includes('至少 6.0 GB / 10.0 GB · 至少 60%(2 個站讀不到)') && !x.includes('<small>剩'), 'reason: ez_plan_sum_marks_unread ' + x.slice(x.indexOf('ezplan'), x.indexOf('ezplan') + 1200));
     }
@@ -6435,65 +6435,13 @@ lateChecks.push((async () => {
     const p2 = mk(); p2.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } }; p2.F.ezS().list = [Object.assign({}, row, { expires_at: soon })]; ok(p2.F.ezAlerts().length === 1, 'reason: ez_alert_works_without_storage');
     ok(ws.includes("const top1 = rdc + ezal ? 1 : 0;") && ws.includes("const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n;") , 'reason: ez_alert_counted_in_badge'); // rd:人格提案卡搬到輸入框上方(SPEC-notice-placement),由 needs_pp_still_in_rcol 守
   }
-  { // ebab8 20:43 第 3 項:主機資訊遮罩 —— owner 卡每站一格 ✅ / ❌ 原因 / ⏳ 還沒量,> 600 秒當紅;❌ 與沒更新進通知,分頁在背景時發桌面通知
-    const far = Math.floor(Date.now() / 1000) + 30 * 86400;
-    const run = (hidden, perm) => { const p = mk(), store = {}, pushed = [], notes = []; p.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }; p.ntPush = (o) => pushed.push(o);
-      p.document.hidden = hidden; p.Notification = function (t, o) { notes.push([t, o]); }; p.Notification.permission = perm;
-      p.F.ezS().list = [Object.assign({}, row, { id: 'h1', expires_at: far })];
-      p.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: [
-        { domain: 'a.example.tw', state: 'running', mask: { state: 'ok', age: 120 } },
-        { domain: 'b.example.tw', state: 'running', mask: { state: 'fail', code: 'mask_userns_open', age: 30 } },
-        { domain: 'c.example.tw', state: 'running', mask: { state: 'ok', age: 601 } },
-        { domain: 'd.example.tw', state: 'running', mask: { state: 'none' } },
-        { domain: 'e.example.tw', state: 'running' },
-        { domain: 'f.example.tw', state: 'stopped', mask: { state: 'stopped', age: 600 } },
-        { domain: 'g.example.tw', state: 'running', mask: { state: 'fail', code: '<b>x</b>', age: 5 } },
-        { domain: 'h.example.tw', state: 'running', mask: { state: 'unread' } },
-      ] } : x.action === 'usage' ? { done: true, usage: [] } : x.action === 'plan' ? { done: true, plan: { disk_cap: 1e10, sites: 'none', term: 'none' } } : null);
-      return { p, store, pushed, notes }; };
-    const { p, pushed, notes, store } = run(true, 'granted');
-    for (let i = 0; i < 4; i++) { p.F.ezHtml(); await tick(); await tick(); }
-    const x = p.F.ezHtml(), li = (d) => x.slice(x.indexOf('>' + d + '<'), x.indexOf('</li>', x.indexOf('>' + d + '<')));
-    ok(li('a.example.tw').includes('<div class="ezms ezmk"><span>主機資訊遮罩</span><i class="ezchip ok">✅ 有遮</i><small>2 分鐘前量</small></div>'), 'reason: ez_mask_ok ' + li('a.example.tw'));
-    ok(li('b.example.tw').includes('<i class="ezchip bad">❌ 沒遮（mask_userns_open）</i>'), 'reason: ez_mask_fail_code ' + li('b.example.tw'));
-    ok(li('c.example.tw').includes('<i class="ezchip bad">❌ 超過 10 分鐘沒更新</i>') && !li('c.example.tw').includes('<small>'), 'reason: ez_mask_stale_red ' + li('c.example.tw'));
-    ok(li('d.example.tw').includes('<i class="ezchip off">⏳ 還沒量</i>'), 'reason: ez_mask_none ' + li('d.example.tw'));
-    // f163c / 3e53b faabe75b80 M1:owner 卡缺 mask 的列與 unread 都是紅「讀不到」,不是灰
-    ok(li('e.example.tw').includes('<i class="ezchip bad">❌ 量測讀不到</i>') && !li('e.example.tw').includes('<small>'), 'reason: ez_mask_owner_row_without_mask_unread ' + li('e.example.tw'));
-    ok(li('h.example.tw').includes('<i class="ezchip bad">❌ 量測讀不到</i>'), 'reason: ez_mask_unread_red ' + li('h.example.tw'));
-    ok(li('f.example.tw').includes('<i class="ezchip off">站已停止</i>'), 'reason: ez_mask_stopped_600_not_stale ' + li('f.example.tw'));
-    ok(li('g.example.tw').includes('<i class="ezchip bad">❌ 沒遮（?）</i>') && !li('g.example.tw').includes('<b>x'), 'reason: ez_mask_bad_code_not_shown ' + li('g.example.tw'));
-    const L = p.F.ezAlerts(), ids = L.map((a) => a.id);
-    ok(ids.includes('ez:h1:mask:b.example.tw:fail') && ids.includes('ez:h1:mask:c.example.tw:stale') && ids.includes('ez:h1:mask:g.example.tw:fail') && ids.includes('ez:h1:mask:e.example.tw:unread') && ids.includes('ez:h1:mask:h.example.tw:unread') && !ids.some((i) => /mask:(a|d|f)\./.test(i)), 'reason: ez_mask_alerts ' + JSON.stringify(ids));
-    ok(L.find((a) => a.id === 'ez:h1:mask:h.example.tw:unread').text.includes('h.example.tw') && L.find((a) => a.id === 'ez:h1:mask:h.example.tw:unread').title === '主機資訊遮罩的量測讀不到', 'reason: ez_mask_unread_alert_words');
-    ok(L.find((a) => a.id === 'ez:h1:mask:b.example.tw:fail').text.includes('mask_userns_open') && pushed.filter((o) => /:mask:/.test(o.id)).length === 5, 'reason: ez_mask_alert_toast ' + JSON.stringify(pushed.map((o) => o.id)));
-    ok(notes.length === 5 && notes.every(([t, o]) => t === 'AIB' && /^ez:h1:mask:/.test(o.tag) && o.body.startsWith('主機資訊遮罩')), 'reason: ez_mask_desktop_when_hidden ' + JSON.stringify(notes));
-    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: 'ez:h1:mask:b.example.tw:fail' } }) });
-    ok(JSON.parse(store['aib.ez.alert.seen'] || '[]').includes('ez:h1:mask:b.example.tw:fail') && !p.F.ezAlerts().some((a) => a.id === 'ez:h1:mask:b.example.tw:fail'), 'reason: ez_mask_ack');
-    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: 'ez:h1:mask:h.example.tw:unread' } }) });
-    ok(JSON.parse(store['aib.ez.alert.seen'] || '[]').includes('ez:h1:mask:h.example.tw:unread'), 'reason: ez_mask_ack_unread');
-    // f163c N1 / 3e53b L1:站回到有遮,「知道了」忘掉;之後再沒遮,通知再出來、右下再跳一次
-    const R1 = p.F.ezS().run.h1.got.sites.sites, at = (d) => R1.find((x) => x.domain === d);
-    at('b.example.tw').mask = { state: 'ok', age: 10 }; at('h.example.tw').mask = { state: 'ok', age: 10 };
-    p.F.ezAlerts();
-    ok(!JSON.parse(store['aib.ez.alert.seen'] || '[]').some((v) => /mask:(b|h)\.example\.tw/.test(v)), 'reason: ez_mask_ok_forgets_ack ' + store['aib.ez.alert.seen']);
-    at('b.example.tw').mask = { state: 'fail', code: 'mask_userns_open', age: 10 };
-    const again = p.F.ezAlerts().map((a) => a.id);
-    ok(again.includes('ez:h1:mask:b.example.tw:fail'), 'reason: ez_mask_fails_again_alerts ' + JSON.stringify(again));
-    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: 'ez:h1:mask:B<x>:fail' } }) });
-    ok(!JSON.parse(store['aib.ez.alert.seen'] || '[]').some((v) => v.includes('B<x>')), 'reason: ez_mask_ack_shape');
-    for (const [hidden, perm] of [[false, 'granted'], [true, 'default']]) {
-      const q2 = run(hidden, perm); for (let i = 0; i < 4; i++) { q2.p.F.ezHtml(); await tick(); await tick(); }
-      ok(q2.notes.length === 0 && q2.pushed.filter((o) => /:mask:/.test(o.id)).length === 5, 'reason: ez_mask_desktop_only_hidden_granted ' + hidden + perm);
-    }
-    { // 客戶卡:沒有一列帶 mask 或公開站碼 ⇒ 不畫格子、不叫
-      const p3 = mk(); p3.localStorage = { getItem: () => null, setItem: () => {} }; p3.ntPush = () => {};
-      p3.F.ezS().list = [Object.assign({}, row, { id: 'h3', expires_at: far })];
-      p3.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: [{ domain: 'v.example.tw', state: 'running' }] } : x.action === 'usage' ? { done: true, usage: [] } : x.action === 'plan' ? { done: true, plan: { disk_cap: 1e10, sites: 'none', term: 'none' } } : null);
-      for (let i = 0; i < 4; i++) { p3.F.ezHtml(); await tick(); await tick(); }
-      ok(!p3.F.ezHtml().includes('ezmk') && !p3.F.ezAlerts().some((a) => /:mask:/.test(a.id)), 'reason: ez_mask_customer_card_no_cell');
-    }
-    ok(['en', 'ja', 'ko'].every((l) => ['mkHead', 'mkOk', 'mkStop', 'mkNone', 'mkFail', 'mkStale', 'mkUnread', 'mkAge', 'alMask', 'alMaskT', 'alMaskStale', 'alMaskStaleT', 'alMaskUnread', 'alMaskUnreadT'].every((k) => p.F.EZ_W[l][k] && p.F.EZ_W[l][k] !== p.F.EZ_W['zh-TW'][k])), 'reason: ez_mask_words_translated');
+  { // Andy 12-10:主機資訊遮罩不給用戶看 —— 就算舊的 aibd 還送這一欄,列表、展開、提醒、四種語言都沒有
+    const p = mk(), pushed = []; p.ntPush = (o) => pushed.push(o); p.localStorage = { getItem: () => null, setItem: () => {} }; p.F.ezS().list = [Object.assign({}, row, { id: 'h1', expires_at: Math.floor(Date.now() / 1000) + 30 * 86400 })];
+    p.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: [{ domain: 'a.example.tw', state: 'running', site_code: 'abcd2345', mask: { state: 'fail', code: 'mask_userns_open', age: 30 } }, { domain: 'b.example.tw', state: 'running', site_code: 'efgh2345' }] } : x.action === 'usage' ? { done: true, usage: [] } : { done: true, plan: {} });
+    for (let i = 0; i < 4; i++) { p.F.ezHtml(); await tick(); await tick(); } await p.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: 'a.example.tw' } }) });
+    const x = p.F.ezHtml(); ok(x.includes('a.example.tw') && !/遮|mask/i.test(x) && !p.F.ezAlerts().length && !pushed.length, 'reason: mask_shown_to_the_user ' + (x.match(/.{30}(遮|mask).{30}/i) || [''])[0]);
+    ok(!/主機資訊|有遮|沒遮|Host info|ホスト情報|호스트 정보 마스크/.test(JSON.stringify(p.F.EZ_W)) && !ws.includes('ezMask'), 'reason: mask_words_left');
+    ok(x.includes('CPU、記憶體、磁碟：讀不到'), 'reason: unread_without_what');
   }
   q.reply.ez2_host_run = ezE('ez2_refused'); delete q.F.ezS().run.h1; q.F.ezHtml(); await tick(); await tick(); ok(q.F.ezHtml().includes('主機不允許這個動作'), 'reason: ez_run_error_words');
   for (const [state, want] of [['expired', '測試碼已過期'], ['no_endpoint', '還沒準備好']]) { q.F.ezS().list[0].state = state; ok(/data-ezt="sites"[^>]* disabled/.test(q.F.ezHtml()) && q.F.ezHtml().includes(want), 'reason: ez_card_state ' + state); }
@@ -6521,16 +6469,18 @@ lateChecks.push((async () => {
     const acts = ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status'], far = Math.floor(Date.now() / 1000) + 30 * 86400;
     const g = mk({ acts }), clk = (d) => g.F.ezClick({ closest: () => ({ dataset: d }) }), tag = (h, re) => (h.match(re) || [''])[0];
     g.F.ezS().list = [Object.assign({}, row, { actions: ACTS, expires_at: far, site_ops: { zones: ['first.example'] } }), Object.assign({}, row, { id: 'h2', code: '1b2c3d4e', customer: 'other', actions: ACTS, expires_at: far, site_ops: { zones: ['second.example'] } })];
-    const rows = { h1: [{ domain: 'shop.abc.com.tw', state: 'running', main: 'abc.com.tw' }, { domain: 'abc.com.tw', state: 'running', main: 'abc.com.tw' }, { domain: 'own.first.example', state: 'running', main: 'first.example' }, { state: 'unknown', unreadable: true, site_code: 'abcdefgh' }], h2: [{ domain: 'second.example', state: 'running', main: 'second.example' }] };
+    const rows = { h1: [{ domain: 'shop.abc.com.tw', state: 'running', main: 'abc.com.tw' }, { domain: 'abc.com.tw', state: 'running', main: 'abc.com.tw' }, { domain: 'own.first.example', state: 'running', main: 'first.example' }, { state: 'unknown', unreadable: true, site_code: 'abcdefgh' }], h2: [{ domain: 'second.example', state: 'running', main: 'second.example' }, { domain: 'k7.second.example', state: 'running', main: 'second.example', stage: true }] };
     g.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: rows[x.id] } : { done: true });
     for (let i = 0; i < 6; i++) { g.F.ezHtml(); await tick(); await tick(); }
     const secs = () => [...g.F.ezHtml().matchAll(/<section class="ezg"[^]*?<\/section>/g)].map((m) => m[0]), doms = (x) => [...x.matchAll(/data-ez="site"[^>]*data-ezs="([^"]+)"/g)].map((m) => m[1]).join();
     const s0 = secs(), abc = s0.find((x) => x.includes('<b>abc.com.tw</b>')) || '';
     ok(s0.length === 4 && doms(abc) === 'abc.com.tw,shop.abc.com.tw', 'reason: site_groups_by_main ' + s0.length + ' ' + s0.map(doms).join(' | '));
     ok(s0.filter((x) => x.includes('abcdefgh')).length === 1 && !s0.find((x) => x.includes('abcdefgh')).includes('data-ez="lcsub"'), 'reason: site_groups_unreadable_kept');
+    { const li = (d) => { const e = abc.indexOf('data-ezs="' + d + '"'), b0 = abc.lastIndexOf('<li', e); return abc.slice(b0, abc.indexOf('</li>', e)); }; ok(li('abc.com.tw').startsWith('<li class="main">') && li('abc.com.tw').includes('>主站</i>') && li('shop.abc.com.tw').startsWith('<li class="sub">') && li('shop.abc.com.tw').includes('>子網站</i>'), 'reason: main_and_sub_alike'); }
+    ok(!abc.includes('這張卡看不到主站') && (s0.find((x) => x.includes('<b>first.example</b>')) || '').includes('<li class="eznm">這張卡看不到主站</li>'), 'reason: group_without_main_silent');
     ok(/<button[^>]* disabled[^>]*>＋ 建測試站<small>即將開放<\/small>/.test(abc), 'reason: site_groups_stage_not_open ' + abc.slice(0, 600));
     await clk({ ez: 'lcsub', ezid: 'h2', ezm: 'second.example' });
-    const f = secs().filter((x) => x.includes('data-ezlc="name"')); ok(f.length === 1 && f[0].includes('<b>.second.example</b>') && doms(f[0]) === 'second.example', 'reason: subsite_form_in_its_group ' + f.length);
+    const f = secs().filter((x) => x.includes('data-ezlc="name"')); ok(f.length === 1 && f[0].includes('<b>.second.example</b>') && doms(f[0]) === 'second.example,k7.second.example' && /<li class="stage">[^]*?>測試站<\/i>/.test(f[0]), 'reason: subsite_form_in_its_group ' + f.length);
     const plans = () => g.calls.filter(([t]) => t === 'ez2_site_create_plan').map(([, x]) => JSON.stringify(x));
     for (const [v, w] of [['', '名字只能用'], ['a.b', '名字只能用'], ['-a', '名字只能用'], ['商店', '名字只能用'], ['www', 'www 是主站']]) { g.F.ezS().run.h2.lc.name = v; await clk({ ez: 'lcplan', ezid: 'h2' }); ok(!plans().length && g.F.ezHtml().includes(w), 'reason: subsite_name_checked ' + v); }
     g.reply.ez2_site_create_plan = () => { throw Object.assign(new Error('x'), { body: { code: 'ez2_refused' } }); };
