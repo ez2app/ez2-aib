@@ -749,32 +749,6 @@ pub fn sites_ok(sites: &[String]) -> bool {
             .all(|c| aib_cloud::site::valid_code(c) && seen.insert(c.as_str()))
 }
 
-/// The owner's ask for opening a 管理網站 seat, bound to the brand, model, persona, customer and site.
-pub fn open_ask(
-    provider: &str,
-    model: Option<&str>,
-    persona_uid: &str,
-    persona_name: &str,
-    held: &Held,
-    by: String,
-) -> crate::owner_ok::Ask {
-    let params = json!({
-        "kind": "open_site", "provider": provider, "model": model, "persona_uid": persona_uid,
-        "persona_name": persona_name, "mode": MODE, "site": held.site, "customer": held.customer,
-        "domain": held.domain,
-    });
-    crate::owner_ok::Ask {
-        category: aib_approve::category::Category::Command,
-        operation: OP_OPEN,
-        resource: crate::owner_ok::fixed_then_name(
-            &[provider, persona_uid, "管理網站", &held.domain],
-            persona_name,
-        ),
-        params: serde_json::to_vec(&params).unwrap_or_default(),
-        by,
-    }
-}
-
 /// Pushes and undos one site takes in an hour (aibd's count; the host's is the one that holds).
 pub const RATE_PER_HOUR: usize = 20;
 /// The longest a window lasts ("today" included).
@@ -2851,12 +2825,19 @@ mod tests {
         assert!(!sites_ok(&s(&[])), "reason: no_sites");
         assert!(!sites_ok(&s(&["s-a1", "s-a1"])), "reason: twice");
         assert!(!sites_ok(&s(&["S-A1"])), "reason: bad_code");
-        let ask = |h: &Held| open_ask("claude", None, "p1", "將能", h, "page:x".into());
+        let ask = |h: &Held| {
+            crate::site_bind::offer(h, "claude", "page:x".into(), 1)
+                .unwrap()
+                .1
+        };
         let a = ask(&held("t-a", "abcd2345"));
         assert_eq!(a.operation, OP_OPEN);
         let w = crate::owner_ok::plain_words(OP_OPEN, &a.params).expect("reason: no_words");
         assert!(
-            w.contains("abcd2345.example") && w.contains("t-a") && w.contains("推送窗"),
+            w.contains("abcd2345.example")
+                && w.contains("t-a")
+                && w.contains("另外准許")
+                && !w.contains("人格"),
             "reason: window_does_not_say_which_site {w}"
         );
         assert!(

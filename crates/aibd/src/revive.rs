@@ -917,6 +917,9 @@ pub(crate) fn start_reason(message: &str) -> Option<&'static str> {
 /// [`Skip::Refused`] when the start's `session_error` message ends with one of
 /// [`START_REASONS`] as `(code)`, else [`Skip::Start`].
 fn start_skip(e: &serde_json::Value) -> Skip {
+    if let Some(c) = e["code"].as_str().and_then(crate::site_bind::start_code) {
+        return Skip::Refused(c);
+    }
     e["message"]
         .as_str()
         .and_then(start_reason)

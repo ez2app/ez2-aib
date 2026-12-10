@@ -544,6 +544,9 @@ pub enum PageOwner {
     Free,
     Dgrs,
     Host,
+    /// a site seat: the owner signed its right once, held against what is true now where the seat
+    /// starts ([`crate::site_bind::start`]); nobody is asked again while nothing changed
+    Site,
     Unknown,
 }
 
@@ -552,6 +555,7 @@ pub fn page_owner(mode: Option<&str>) -> PageOwner {
         Some("safe" | "work") => PageOwner::Free,
         Some("dgrs") => PageOwner::Dgrs,
         Some("host") => PageOwner::Host,
+        Some(crate::site_seat::MODE) => PageOwner::Site,
         _ => PageOwner::Unknown,
     }
 }
@@ -600,6 +604,8 @@ fn gate_step(act: GateAct, mode: Option<&str>, archived: bool, runs: bool) -> St
         Step::Refuse("seat_archived", "the seat is archived")
     } else if runs && act == GateAct::Restart {
         Step::Refuse("seat_running", "the seat runs now")
+    } else if owner == PageOwner::Site {
+        Step::Act
     } else {
         Step::Ask
     }
@@ -608,7 +614,12 @@ fn gate_step(act: GateAct, mode: Option<&str>, archived: bool, runs: bool) -> St
 /// `202 {ticket}` while the owner has not answered, `403 owner_check_unavailable` when no
 /// fingerprint can be asked.
 pub fn asked(ask: &crate::owner_ok::Ask) -> Response {
-    match crate::owner_ok::ask(ask) {
+    asked_as(crate::owner_ok::ask(ask))
+}
+
+/// [`asked`] for a caller that asked itself (it keeps the ticket).
+pub fn asked_as(got: crate::owner_ok::Asked) -> Response {
+    match got {
         crate::owner_ok::Asked::Ticket(t) => (
             StatusCode::ACCEPTED,
             Json(json!({"done": false, "ticket": t, "reason": "owner_check_pending"})),
@@ -908,6 +919,37 @@ mod tests {
                 "reason: running_refused_for_a_stop_and_start {act:?}"
             );
         }
+    }
+
+    /// A site seat stopped, cleared or given another model starts again with no fingerprint; what
+    /// the owner signed is held against now at the start itself, which every one of them reaches.
+    #[test]
+    fn a_site_seat_starts_again_unasked_and_checked() {
+        use GateAct::{Clear, Model, Restart};
+        for act in [Restart, Model, Clear] {
+            assert_eq!(
+                gate_step(act, Some("site"), false, false),
+                Step::Act,
+                "reason: site_seat_asked_again {act:?}"
+            );
+            assert_eq!(
+                gate_step(act, Some("site"), true, false),
+                Step::Refuse("seat_archived", "the seat is archived"),
+                "reason: archived_site_seat {act:?}"
+            );
+        }
+        assert!(
+            crate::perm_apply::restart_waits_for_owner("site"),
+            "reason: site_seat_lowered_by_itself"
+        );
+        let src = include_str!("seats.rs");
+        let at = src.find("pub(crate) async fn start_session(").unwrap();
+        let start = &src[at..];
+        let check = start.find("crate::site_bind::start(&data, &id, &provider)");
+        assert!(
+            check.is_some() && check < start.find("crate::sessions::gate(st, req)"),
+            "reason: site_seat_started_unchecked"
+        );
     }
 
     /// c2f0b DESIGN-host-reopen-owner r1 (3e53b PREREAD-host-reopen-owner 11-29): a host seat's

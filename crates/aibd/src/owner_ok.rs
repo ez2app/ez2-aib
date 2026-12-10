@@ -139,7 +139,7 @@ pub const ACTIONS: [(&str, &str); 54] = [
         crate::site_seat::OP_WINDOW,
         "讓管理網站席在一段時間內推程式到網站",
     ),
-    (crate::site_seat::OP_OPEN, "開一個管理網站席"),
+    (crate::site_seat::OP_OPEN, "讓一位 AI 管理一個網站"),
     (crate::ssh_key_page::OP_REMOVE, "撤銷網站的一把 SSH 金鑰"),
     (crate::owner_key_web::OP, "建立這台電腦的擁有者鑰匙"),
     (crate::site_op_web::OP, "在 Ez2 主機上開站 / 停機封存"),
@@ -607,9 +607,8 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 .as_str()
                 .filter(|d| crate::ez2_host::domain_ok(d))?;
             format!(
-                "開一個管理網站席({},人格 {}),只能管 {domain}(客戶 {}):可以看這個站的狀態與紀錄、清快取、重載 PHP。推程式到網站或退回，每次都要你另外開推送窗",
+                "讓一位 AI({})管理 {domain}(客戶 {}):可以看這個站的狀態與紀錄、清快取、重載 PHP。之後沒有變更就不用再按;換角色也不用。把程式推上網站或復原，每次都要你另外准許",
                 piece(&v, "provider")?,
-                piece(&v, "persona_uid")?,
                 piece(&v, "customer")?,
             )
         }

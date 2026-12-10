@@ -291,10 +291,20 @@ fn state_str(s: SeatState) -> String {
         .unwrap_or_default()
 }
 
+/// The owner's yes for a site seat that was not opened after all is not left for a later one.
+async fn unbind_unstarted(st: &AppState, seat_id: &str) {
+    let (data, id) = (crate::registry::data_of(st), seat_id.to_owned());
+    let got = tokio::task::spawn_blocking(move || crate::site_bind::unbind(&data, &id)).await;
+    if !matches!(got, Ok(Ok(()) | Err(crate::site_bind::NOT_BOUND))) {
+        tracing::warn!(seat_id = %seat_id, ?got, "the grant of a seat not opened was not taken back");
+    }
+}
+
 /// A seat made but not started (its persona or its account could not be settled) is archived as
 /// a failed template is (3e53b REVIEW-seatacct-a L1, 08de5 11-28): no seat row left that never
 /// ran. An archive that fails is logged and said as an event.
 async fn archive_unstarted(st: &AppState, seat_id: &str, why: &'static str, by: &'static str) {
+    unbind_unstarted(st, seat_id).await;
     // its own account order (if the book kept one) goes with it, as at any archive
     let sid = seat_id.to_owned();
     let _ =
@@ -1733,10 +1743,10 @@ struct RawOpen {
     /// (closed comparison `test_container`); never from a body, so the token path opens none.
     #[serde(skip)]
     hosts: Vec<String>,
-    /// 管理網站 seat (DESIGN-jn-siteseat r2): its customer and site, read from the host and
-    /// fingerprinted by [`page_open`]; never from a body.
+    /// 管理網站 seat (DESIGN-jn-siteseat r2): its right to one site, read from the host and signed
+    /// by the owner in [`page_open`], with the id this seat gets; never from a body.
     #[serde(skip)]
-    site: Option<crate::site_seat::Held>,
+    site: Option<crate::site_bind::Kept>,
 }
 
 /// A refused open: `invalid_request` with a stable `reason` a screen picks its words by
@@ -2755,13 +2765,14 @@ async fn host_open_check(
 
 /// 管理網站 seat: `sites` one code, only with `mode: "site"`, alone (no repo,
 /// template, shared folder or handoff) and not on Windows yet; the host says through the page's
-/// card whose site it is; then the owner's fingerprint bound to the brand, model, persona,
-/// customer and site. What comes back is what the seat keeps.
+/// card whose site it is; then the owner's fingerprint on the seat's grant ([`crate::site_bind`]): the
+/// brand, customer, site and what such a seat can do, not the persona or model. What comes back is
+/// what the seat keeps.
 async fn site_open_check(
     st: &AppState,
     req: &PageOpen,
     opened_by: &serde_json::Value,
-) -> Result<crate::site_seat::Held, Box<Response>> {
+) -> Result<crate::site_bind::Kept, Box<Response>> {
     let refuse = |why: &'static str, msg: &'static str| Box::new(Refusal(why, msg).into_response());
     if req.mode != crate::site_seat::MODE || !req.hosts.is_empty() {
         return Err(refuse("sites", "sites go with mode site only"));
@@ -2814,23 +2825,31 @@ async fn site_open_check(
         }
         Err(_) => return Err(Box::new(internal())),
     };
-    let name = persona_name_or_uid(st, &req.persona_uid).await;
-    let pairing = opened_by["pairing"].as_str().unwrap_or("").to_owned();
-    let a = crate::site_seat::open_ask(
-        &req.provider,
-        req.model.as_deref(),
-        &req.persona_uid,
-        &name,
-        &held,
-        format!("page:{pairing}"),
-    );
-    let Some(t) = req.ticket.as_deref() else {
-        return Err(Box::new(crate::repos::asked(&a)));
-    };
-    if !crate::owner_ok::approved_for(t, &a) {
-        return Err(Box::new(crate::repos::not_approved()));
+    let by = format!("page:{}", opened_by["pairing"].as_str().unwrap_or(""));
+    if let Some(t) = req.ticket.as_deref() {
+        return crate::site_bind::taken(
+            t,
+            &held,
+            &req.provider,
+            &by,
+            &crate::owner_ok::approved_signed_for,
+        )
+        .ok_or_else(|| Box::new(crate::repos::not_approved()));
     }
-    Ok(held)
+    let now = crate::site_seat::now();
+    let Ok((grant, a)) = crate::site_bind::offer(&held, &req.provider, by, now) else {
+        return Err(Box::new(internal()));
+    };
+    // a yes that leaves no signature could not be checked at the next start: not asked for
+    let got = if crate::owner_ok::can_sign() {
+        crate::owner_ok::ask(&a)
+    } else {
+        crate::owner_ok::Asked::Unavailable("owner_key_needed")
+    };
+    if let crate::owner_ok::Asked::Ticket(t) = &got {
+        crate::site_bind::offered(t, grant, &a, now);
+    }
+    Err(Box::new(crate::repos::asked_as(got)))
 }
 
 /// B3 slice 3: whether an open of `mode` may go on: a host seat only from the built-in page
@@ -3517,9 +3536,13 @@ async fn open_checked_inner(
     if req.dry_run {
         return Json(serde_json::json!({ "plan": plan })).into_response();
     }
-    let (Ok(seat_id), Ok(event_id)) = (new_id("seat_"), new_id("ev_")) else {
+    let (Ok(mut seat_id), Ok(event_id)) = (new_id("seat_"), new_id("ev_")) else {
         return internal();
     };
+    // the id aibd made for the owner's window, signed with the grant
+    if let Some(k) = &req.site {
+        seat_id.clone_from(&k.grant.seat);
+    }
     let cwd = match req.cwd.clone() {
         Some(c) => c,
         None => {
@@ -3726,11 +3749,13 @@ async fn open_checked_inner(
                     req.site.clone(),
                 );
                 let kept = tokio::task::spawn_blocking(move || match site {
-                    Some(h) => crate::site_seat::set_seat_held(&data, &id, &h),
+                    Some(k) => crate::site_seat::set_seat_held(&data, &id, &k.grant.held())
+                        .and_then(|()| crate::site_bind::keep(&data, &k)),
                     None => Err("site"),
                 })
                 .await;
                 if !matches!(kept, Ok(Ok(()))) {
+                    unbind_unstarted(&st, &seat_id).await;
                     let store = st.store.clone();
                     let sid = seat_id.clone();
                     let _ = tokio::task::spawn_blocking(move || {
@@ -3981,6 +4006,22 @@ pub(crate) async fn start_session(
     mode: &str,
 ) -> Result<serde_json::Value, serde_json::Value> {
     let mut argv = argv.map_err(|e| pipe_refused(&e))?;
+    // a site seat: what the owner signed still stands and the host says so now. Here, where an open,
+    // 重開, 清對話, 換模型 and 換帳號 all come through
+    if mode == crate::site_seat::MODE {
+        let (data, id) = (crate::registry::data_of(st), seat_id.to_owned());
+        let provider = argv.first().cloned().unwrap_or_default();
+        let got =
+            tokio::task::spawn_blocking(move || crate::site_bind::start(&data, &id, &provider))
+                .await
+                .unwrap_or(Err(crate::site_bind::UNREAD));
+        if let Some(code) = crate::site_bind::refused(&got) {
+            return Err(serde_json::json!({
+                "code": code,
+                "message": "the seat's right to its site does not stand now; nothing was started",
+            }));
+        }
+    }
     let claude = argv.first().is_some_and(|p| p == "claude");
     // N-ws-codex-work: a codex work seat's profile names its folder, known only here (an open
     // and a revive both come through); without it codex refuses to start (CODEX_WORK_OFF). The

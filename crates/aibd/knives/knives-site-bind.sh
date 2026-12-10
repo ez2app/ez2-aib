@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SB1–SB21: a seat's right to work on a site, signed once by the owner and held against what is true
+# SB1–SB26: a seat's right to work on a site, signed once by the owner and held against what is true
 # now before every start. Both ways: what lets too much through, and what stops or asks for nothing.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -49,3 +49,14 @@ r the_hosts_yes_is_young_or_asked_again "(need == Need::Read && held)" "held"
 r the_hosts_yes_is_young_or_asked_again "if need == Need::Card || (need == Need::Read && held) {" "if need == Need::Card || (false && held) {"
 # SB21 a call that lived on the earlier yes brings it back after a no (red on yes_came_back)
 r an_earlier_yes_does_not_come_back_after_a_no "Some(y) if ok && was != is =>" "Some(y) if ok || was == is =>"
+f() { python3 -I scripts/knife.py "$2" "$3" "$4" --expect-fail "$1" -- cargo test -p aibd --locked --lib "$1"; }
+# SB22 one fingerprint opens a second seat (red on offer_used_twice)
+r one_fingerprint_opens_one_seat "        all.remove(i)" "        let x = &all[i]; Offer { ticket: x.ticket.clone(), grant: x.grant.clone(), resource: x.resource.clone(), by: x.by.clone() }"
+# SB23 a yes for one site opens another (red on offer_other_site)
+r one_fingerprint_opens_one_seat "    let same = o.by == by" "    let same = true || o.by == by"
+# SB24 a yes without a signature is kept (red on offer_unsigned)
+r one_fingerprint_opens_one_seat "o.by.clone())).filter(|s| !s.is_empty())?;" "o.by.clone()))?;"
+# SB25 a site seat asks for the fingerprint at every start (red on site_seat_asked_again)
+f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/repos.rs "} else if owner == PageOwner::Site {" "} else if false {"
+# SB26 a start is not checked (red on site_seat_started_unchecked)
+f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/seats.rs "move || crate::site_bind::start(&data, &id, &provider)" "move || { let _ = (&data, &id, &provider); Ok::<_, &'static str>(crate::site_bind::Verdict::Same) }"

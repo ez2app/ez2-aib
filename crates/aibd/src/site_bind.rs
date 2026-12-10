@@ -73,6 +73,14 @@ pub struct Grant {
 }
 
 impl Grant {
+    /// The site as the seat's tools take it.
+    pub fn held(&self) -> crate::site_seat::Held {
+        crate::site_seat::Held {
+            customer: self.customer.clone(),
+            site: self.site.clone(),
+            domain: self.domain.clone(),
+        }
+    }
     /// The ask its fingerprint answers. `resource` is the window's line for the person.
     pub fn ask(&self, resource: String, by: String) -> Ask {
         Ask {
@@ -330,6 +338,137 @@ pub fn may_now(
     let got = host_stands(&mut mine, &g, need, at, &|| host_says(data, &g, wall));
     keep_yes(&g.id, was, mine.get(&g.id).copied(), got.is_ok());
     got
+}
+
+/// A grant written for a window that is open: its seat's id was made here, and is the id of no seat
+/// until the owner said yes.
+struct Offer {
+    ticket: String,
+    grant: Grant,
+    resource: String,
+    by: String,
+}
+
+/// In memory only: a restart of aibd ends them all.
+static OFFERS: std::sync::Mutex<Vec<Offer>> = std::sync::Mutex::new(Vec::new());
+
+/// How long an offer is looked for; the ticket itself ends sooner ([`owner_ok`]).
+const OFFER_SECS: u64 = 900;
+
+fn offers() -> std::sync::MutexGuard<'static, Vec<Offer>> {
+    OFFERS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What the owner's window says of a grant: the brand, the site, the customer. No persona: it is no
+/// part of the right.
+fn resource_of(g: &Grant) -> String {
+    owner_ok::fixed_then_name(&[&g.provider, "管理網站", &g.domain], &g.customer)
+}
+
+/// The grant for a seat not made yet, with the ask its fingerprint answers.
+pub fn offer(
+    held: &crate::site_seat::Held,
+    provider: &str,
+    by: String,
+    now: u64,
+) -> Result<(Grant, Ask), &'static str> {
+    let id = |p| crate::sessions::new_id(p).map_err(|_| "internal");
+    let g = Grant {
+        v: V,
+        id: id("bind_")?,
+        at: now,
+        customer: held.customer.clone(),
+        site: held.site.clone(),
+        domain: held.domain.clone(),
+        seat: id("seat_")?,
+        provider: provider.to_owned(),
+        rights: rights_now(),
+    };
+    let ask = g.ask(resource_of(&g), by);
+    Ok((g, ask))
+}
+
+/// Remembers the offer its window was opened for.
+pub fn offered(ticket: &str, grant: Grant, ask: &Ask, now: u64) {
+    let mut all = offers();
+    all.retain(|o| now.saturating_sub(o.grant.at) < OFFER_SECS);
+    all.push(Offer {
+        ticket: ticket.to_owned(),
+        grant,
+        resource: ask.resource.clone(),
+        by: ask.by.clone(),
+    });
+}
+
+/// The grant the owner signed with this ticket, for one seat: the offer is used up whatever comes of
+/// it. `held` and `provider` are what the open asks for now.
+pub fn taken(
+    ticket: &str,
+    held: &crate::site_seat::Held,
+    provider: &str,
+    by: &str,
+    sign: &dyn Fn(&str, &Ask) -> Option<Vec<u8>>,
+) -> Option<Kept> {
+    let o = {
+        let mut all = offers();
+        let i = all.iter().position(|o| o.ticket == ticket)?;
+        all.remove(i)
+    };
+    let g = &o.grant;
+    let same = o.by == by
+        && g.provider == provider
+        && g.customer == held.customer
+        && g.site == held.site
+        && g.domain == held.domain
+        && g.rights == rights_now();
+    if !same {
+        return None;
+    }
+    let sig = sign(ticket, &g.ask(o.resource.clone(), o.by.clone())).filter(|s| !s.is_empty())?;
+    Some(Kept {
+        grant: o.grant,
+        ticket: o.ticket,
+        resource: o.resource,
+        by: o.by,
+        sig,
+    })
+}
+
+/// [`check`] for `seat` now, the host asked: what every start of a site seat goes through.
+pub fn start(data: &Path, seat: &str, provider: &str) -> Result<Verdict, &'static str> {
+    let kept = of_seat(data, seat)?;
+    let now = Now {
+        seat: seat.to_owned(),
+        provider: provider.to_owned(),
+        rights: rights_now(),
+        host: host_says(data, &kept.grant, crate::site_seat::now()),
+    };
+    Ok(check(&kept, &now, &owner_ok::verify))
+}
+
+/// The code a start is refused with; `None`: it may start.
+pub fn refused(v: &Result<Verdict, &'static str>) -> Option<&'static str> {
+    match v {
+        Ok(Verdict::Same) => None,
+        Ok(Verdict::Changed(_)) => Some(CHANGED),
+        Ok(Verdict::Blocked(c) | Verdict::Unread(c)) => Some(*c),
+        Err(c) => Some(*c),
+    }
+}
+
+/// A code of [`refused`], as its own word for the page; another start's code is not one.
+pub fn start_code(code: &str) -> Option<&'static str> {
+    const NOT_KNOWN: [&str; 4] = [
+        "ez2_unreachable",
+        "ez2_timeout",
+        "ez2_too_fast",
+        "ez2_no_endpoint",
+    ];
+    [NOT_BOUND, CHANGED, UNREAD]
+        .into_iter()
+        .chain(BLOCKED)
+        .chain(NOT_KNOWN)
+        .find(|c| *c == code)
 }
 
 fn dir(data: &Path) -> PathBuf {
@@ -749,6 +888,67 @@ mod tests {
         keep_yes("g_race", y, None, false);
         keep_yes("g_race", y, y, true);
         assert_eq!(held(), None, "reason: yes_came_back");
+    }
+
+    /// One fingerprint, one seat, the one aibd made the id for; a no leaves nothing to use.
+    #[test]
+    fn one_fingerprint_opens_one_seat() {
+        let held = crate::site_seat::Held {
+            customer: "c-1".into(),
+            site: "abcd2345".into(),
+            domain: "shop.flower.example".into(),
+        };
+        let yes = |t: &str, a: &Ask| Some(sign(&owner_ok::binding(t, a)));
+        let put = |ticket: &str| {
+            let (g, ask) = offer(&held, "claude", "page:p1".into(), 10).unwrap();
+            offered(ticket, g.clone(), &ask, 10);
+            g
+        };
+        let g = put("one_t1");
+        let k = taken("one_t1", &held, "claude", "page:p1", &yes).expect("reason: offer_refused");
+        assert_eq!(k.grant, g, "reason: offer_other_seat");
+        assert!(k.signed(&verify), "reason: offer_not_signed");
+        assert_eq!(
+            taken("one_t1", &held, "claude", "page:p1", &yes),
+            None,
+            "reason: offer_used_twice"
+        );
+        assert_ne!(put("one_t2").seat, g.seat, "reason: offer_same_seat");
+        // the owner said no, then the same ticket is tried as a yes
+        assert_eq!(
+            taken("one_t2", &held, "claude", "page:p1", &|_, _| None),
+            None
+        );
+        assert_eq!(
+            taken("one_t2", &held, "claude", "page:p1", &yes),
+            None,
+            "reason: offer_after_no"
+        );
+        // a window with no key behind it signs nothing
+        put("one_t3");
+        assert_eq!(
+            taken("one_t3", &held, "claude", "page:p1", &|_, _| Some(
+                Vec::new()
+            )),
+            None,
+            "reason: offer_unsigned"
+        );
+        put("one_t4");
+        let other = crate::site_seat::Held {
+            domain: "x.example".into(),
+            ..held.clone()
+        };
+        assert_eq!(
+            taken("one_t4", &other, "claude", "page:p1", &yes),
+            None,
+            "reason: offer_other_site"
+        );
+        put("one_t5");
+        assert_eq!(
+            taken("one_t5", &held, "claude", "page:p2", &yes),
+            None,
+            "reason: offer_other_page"
+        );
     }
 
     #[test]
