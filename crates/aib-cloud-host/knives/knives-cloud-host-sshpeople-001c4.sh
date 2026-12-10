@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SP1-SP31 (001c4 12-10, DESIGN-gate-signed-ops r8 12): letting a person in by ssh, and for longer, on the host; the
+# SP1-SP36 (001c4 12-10, DESIGN-gate-signed-ops r8 12): letting a person in by ssh, and for longer, on the host; the
 # customer's log of it; a site's own host key; stopping them; what an owner reads of it. Each knife must turn its own test red. Run from the repo root.
 set -eo pipefail
 set -eu
@@ -56,10 +56,10 @@ k sshpeopleread.rs '    let site_key = sitehostkey::own(at.records, &row.site, &
 k sshpeopleread.rs '    (named && n > 0 && text == format!("host {host}\nport {n}\n")).then_some((host, n))' '    (named && n > 0).then_some((host, n)) // knife' sshpeopleread::tests::where_to_connect_is_ten_lines
 # SP25 any word is a host
 k sshpeopleread.rs '    (named && n > 0 && text == format!("host {host}\nport {n}\n")).then_some((host, n))' '    ((named || true) && n > 0 && text == format!("host {host}\nport {n}\n")).then_some((host, n)) // knife' sshpeopleread::tests::where_to_connect_is_ten_lines
-# SP26 somebody on the stopped list is shown as let in
-k sshpeopleread.rs '        let state = if gone || stopped.ssh_key(&who.tenant, &fp) {' '        let state = if gone || (stopped.ssh_key(&who.tenant, &fp) && false) { // knife' sshpeopleread::tests::everybody_let_in_has_a_line_that_says_how_they_stand
+# SP26 on the list is said to be out, whoever is still in
+k sshpeopleread.rs '        let out_for_good = if listed { shut } else { gone };' '        let out_for_good = if listed { shut || true } else { gone }; // knife' sshpeopleread::tests::everybody_let_in_has_a_line_that_says_how_they_stand
 # SP27 somebody whose sponsor was stopped is shown as let in
-k sshpeopleread.rs '        } else if m.held || m.paused || stopped.computer(sponsor) {' '        } else if m.held || m.paused || (stopped.computer(sponsor) && false) { // knife' sshpeopleread::tests::everybody_let_in_has_a_line_that_says_how_they_stand
+k sshpeopleread.rs '        } else if listed || left {' '        } else if listed || (left && false) { // knife' sshpeopleread::tests::everybody_let_in_has_a_line_that_says_how_they_stand
 # SP28 who ended is shown as let in
 k sshpeopleread.rs '        } else if end <= now.as_str() {' '        } else if end <= now.as_str() && false { // knife' sshpeopleread::tests::everybody_let_in_has_a_line_that_says_how_they_stand
 # SP29 anybody with a card reads who is let in
@@ -68,3 +68,13 @@ k cardcall.rs '        let needs = Needs::Owner;' '        let needs = READ; // 
 k cardcall.rs '        ["ssh-users"] => ssh("ssh-users", Of::All, Does::SshUsers),' '        ["ssh-users"] => ssh("ssh-users", Of::Plan, Does::SshUsers), // knife' cardcall::tests::a_member_of_some_sites_reaches_those_only
 # SP31 the gate does not hand root's answer on
 k gate.rs '        "ssh-users" => Some("ssh-users"),' '        "ssh-users" => None, // knife' gate::tests::nothing_is_answered_without_roots_word
+# SP32 who is in by a stopped member's computer is said to be in as before
+k sshpeopleread.rs '            stopped.computer(sponsor) || member.is_some_and(|m| stopped.member(&who.tenant, &m));' '            stopped.computer(sponsor) || member.is_some_and(|m| stopped.member(&who.tenant, &m) && false); // knife' sshpeopleread::tests::everybody_let_in_has_a_line_that_says_how_they_stand
+# SP33 revoked in the roster is said to be out, before the cut
+k sshpeopleread.rs '        let out_for_good = if listed { shut } else { gone };' '        let out_for_good = (listed && shut) || gone; // knife' sshpeopleread::tests::everybody_let_in_has_a_line_that_says_how_they_stand
+# SP34 done while the firewall keeps them out
+k sshkeycmd.rs '        _ => Err(CmdBad::Stuck("hop_between".to_owned())),' '        _ => Ok(()), // knife' sshkeycmd::tests::a_failed_add_puts_back_what_it_wrote_last_first
+# SP35 a hop that is neither on nor off is said to be as it was
+k sshkeycmd.rs '            Ok(Some(false)) => WriteBad::RolledBack("hop_failed"),' '            Ok(_) => WriteBad::RolledBack("hop_failed"), // knife' sshkeycmd::tests::a_failed_add_puts_back_what_it_wrote_last_first
+# SP36 on in the record only, and written all the same
+k sshkeycmd.rs '    if site.hop_on && host.hop_state(code) != Ok(Some(true)) {' '    if site.hop_on && host.hop_state(code) != Ok(Some(true)) && false { // knife' sshkeycmd::tests::a_failed_add_puts_back_what_it_wrote_last_first

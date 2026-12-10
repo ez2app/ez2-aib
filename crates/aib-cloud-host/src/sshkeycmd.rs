@@ -445,6 +445,10 @@ pub(crate) fn carry_out(
     let (code, site) = (c.code, c.site);
     site_login_ready(host, held, code, site)?;
     host_ready(host, held, code, site.vmid)?;
+    // on in the record only (a run killed in the middle of it, a site shut off): nobody would get in
+    if site.hop_on && host.hop_state(code) != Ok(Some(true)) {
+        return Err(refused("hop_between"));
+    }
     // the files as they are: a line this tool did not write leaves the site alone (r5 A)
     let jump_before = host
         .read_jump_keys(code)
@@ -548,18 +552,19 @@ fn add_writes(
         Ok(b) => undo.push(Undo::Jump(b)),
         Err(e) => return Err(undo_all(host, held, site, code, undo, e)),
     }
-    // 4. the hop
+    // 4. the hop; one that did not come on is off again, or somebody has to look
     if !site.hop_on && host.hop_on(held, code).is_err() {
-        return Err(undo_all(
-            host,
-            held,
-            site,
-            code,
-            undo,
-            WriteBad::RolledBack("hop_failed"),
-        ));
+        let why = match host.hop_state(code) {
+            Ok(Some(false)) => WriteBad::RolledBack("hop_failed"),
+            _ => WriteBad::Stuck("hop_failed", std::path::PathBuf::new()),
+        };
+        return Err(undo_all(host, held, site, code, undo, why));
     }
-    Ok(())
+    // never done while the firewall keeps them out (afb95 L1 on 78fe03e5e7)
+    match host.hop_state(code) {
+        Ok(Some(true)) => Ok(()),
+        _ => Err(CmdBad::Stuck("hop_between".to_owned())),
+    }
 }
 
 fn ticket_word(t: aib_cloud::sshkeyplan::Ticket<'_>) -> &str {
@@ -2367,6 +2372,11 @@ pub(crate) mod tests {
             Ok(())
         }
         fn hop_state(&self, code: &str) -> Result<Option<bool>, String> {
+            if self.fails("hop_half")
+                || self.fails("hop_lost") && self.calls.iter().any(|c| c == "hop_on")
+            {
+                return Ok(None);
+            }
             Ok(Some(self.others.get(code).map_or(self.hop, |o| o.hop)))
         }
         fn clear_temps(&mut self, _h: &Held, _t: &str, c: &str, op: &str) -> Result<(), String> {
@@ -3361,6 +3371,22 @@ pub(crate) mod tests {
         );
         assert_eq!(h.jump_text(), text_of(&jump0));
         assert!(h.calls.iter().any(|c| c == "put_back_jump"));
+        // nor off again, or on and not in force: never "as it was", never done
+        for (fail, word) in [
+            (vec!["hop_on", "hop_lost"], "hop_failed"),
+            (vec!["hop_lost"], "hop_between"),
+        ] {
+            let mut h = Fake::new(&r0, &jump0, &ct0, false);
+            h.fail = fail;
+            let r = run_add(&mut h, "add-hop-lost");
+            assert_eq!(r, Err(CmdBad::Stuck(word.into())), "reason: {word}");
+        }
+        // on in the record only: nothing is written
+        let mut h = Fake::new(&r0, &jump0, &ct0, true);
+        h.fail = vec!["hop_half"];
+        let r = run_add(&mut h, "add-hop-half");
+        assert_eq!(r, Err(refused("hop_between")), "reason: hop_half");
+        assert_eq!(h.wrote(), ["ensure_jump_account"]);
         // the roster does not go back: stuck
         let mut s = Fake::new(&r0, &jump0, &ct0, false);
         s.fail = vec!["write_jump", "put_back_roster"];
