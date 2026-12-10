@@ -92,7 +92,7 @@ async fn a_site_s_container_opens_no_seat_and_one_on_a_seat_starts_it_no_more() 
     let n = host_seat::owner_says_yes();
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
-    let mut d = Daemon::start(dir.path()).await;
+    let d = Daemon::start(dir.path()).await;
     let data = dir.path().join("data");
     host_seat::managed_host(&data, "mh_ok");
     let db = site_rows(&data);
