@@ -2830,7 +2830,8 @@ pub(crate) mod tests {
             .replace("2027-01-01T00:00:00Z", "2026-12-09T00:00:00Z");
         let was = f.stopped.take();
         let d = scratch("timer-ends");
-        let s = say(&mut f, &d, false, "resume");
+        // another operation holds the host lock: an end does not wait for it
+        let s = say(&mut f, &d, true, "resume");
         assert_eq!((s.rc, f.jump_cuts), (3, 2), "{s:?}");
         assert!(s.err.starts_with("unread:"), "{s:?}");
         let v: Value = serde_json::from_str(&s.out).unwrap();
