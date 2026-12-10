@@ -52,16 +52,16 @@ c '            if b.unbind(&c.serial, &c.key) && b.look(&c.serial, &c.key) == Bo
 # SC7 the serial is not what goes on the list
 c '    if let Err(w) = host.list_rows(&[(Kind::Serial, sheet.serial.clone())], why) {' \
   '    if let Err(w) = host.list_rows(&[], why) { // knife' a_card_is_listed_then_unbound_and_no_other
-# SC8 a sheet out of shape is read
+# SC8 a sheet out of shape is read (001c4 r4: `(true)` did not compile under -D warnings; the three are still called)
 c '        (hex_code(serial) && computer_ok(computer) && name_ok(customer)).then(|| Sheet {' \
-  '        (true).then(|| Sheet { // knife' show_writes_nothing
+  '        (hex_code(serial) | computer_ok(computer) | name_ok(customer) | true).then(|| Sheet { // knife' show_writes_nothing
 # SC9-SC11 (r4 3b): a computer or a member stops every card of its computers, no other, and a card file not read is said
 c '            Ok(Some(c)) if computers.contains(&c.computer) => out.push(CardEnded {' \
-  '            Ok(Some(c)) => out.push(CardEnded { // knife' a_computer_takes_its_cards_with_it
+  '            Ok(Some(c)) if computers.contains(&c.computer) || true => out.push(CardEnded { // knife' a_computer_takes_its_cards_with_it
 c '            Err(w) => out.push(unread(&s, w)),' '            Err(_) => {} // knife' a_card_file_unread_is_named_not_skipped
 python3 -I scripts/knife.py crates/aib-cloud-host/src/stopwhom.rs \
   '        Whom::Member { tenant, member } => computers_of(host, tenant, member, &mut left),' \
-  '        Whom::Member { .. } => host.computers().unwrap_or_default(), // knife' \
+  '        Whom::Member { .. } => { left.clear(); host.computers().unwrap_or_default() } // knife' \
   --expect-fail stopcard::tests::a_computer_takes_its_cards_with_it \
   -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host stopcard::tests::a_computer_takes_its_cards_with_it
 # EF1-EF4 (r4 3d): the entry's key file loses only that key's line at that tenant, in a safe place, read back
@@ -70,7 +70,7 @@ e() { python3 -I scripts/knife.py crates/aib-cloud-host/src/entryfile.rs "$1" "$
         -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "entryfile::tests::$3"; }
 # EF1 the key goes at every tenant
 e '    tenant_of(line) == Some(tenant) && fingerprints(line).iter().any(|f| f == fp)' \
-  '    fingerprints(line).iter().any(|f| f == fp) // knife' only_that_key_at_that_tenant_goes
+  '    !tenant.is_empty() && fingerprints(line).iter().any(|f| f == fp) // knife' only_that_key_at_that_tenant_goes
 # EF2 the tenant is not cut at the command's quote
 e "    let t = words.next()?.split('\"').next()?;" '    let t = words.next()?; // knife' the_tenant_is_the_commands
 # EF3 a folder others may write is written in
@@ -90,7 +90,7 @@ k '        EntryAsk::None => theirs.iter().filter(|k| !k.revoked).cloned().colle
 # EK3 a line is taken out though the list was not written
 k '    if !listed {' '    if false { // knife' an_entry_key_is_listed_then_taken_out
 # EK4 a key nowhere ends with 0
-k '    e.unknown = e.why.is_none() && e.lines == 0 && !before;' '    e.unknown = false; // knife' an_entry_key_is_listed_then_taken_out
+k '    e.unknown = e.why.is_none() && e.lines == 0 && !before;' '    e.unknown = false && !before; // knife' an_entry_key_is_listed_then_taken_out
 # EK5 the timer takes up every entry line, there or not
 k '            Ok(false) => {}' '            Ok(false) => out.push(end_entry(host, t, k, true)), // knife' an_entry_key_is_listed_then_taken_out
 # EK6 a computer is stopped without a word of its entry keys
@@ -100,7 +100,7 @@ python3 -I scripts/knife.py crates/aib-cloud-host/src/stopline.rs \
   -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host stopline::tests::only_the_two_commands_are_read
 # LO1-LO3 (r4 3c, test 7): a lost computer's card keys, and the other customers who go with them, are said
 c '            Found::Card(c) => Some(c.key.clone()),' '            Found::Card(_) => None, // knife' a_lost_computer_says_who_goes_with_its_key
-c '            Ok(Some(c)) if c.computer != id && keys.contains(&c.key) => {' '            Ok(Some(c)) if keys.contains(&c.key) => { // knife' \
+c '            Ok(Some(c)) if c.computer != id && keys.contains(&c.key) => {' '            Ok(Some(c)) if (c.computer != id || true) && keys.contains(&c.key) => { // knife' \
   a_lost_computer_says_who_goes_with_its_key
 python3 -I scripts/knife.py crates/aib-cloud-host/src/stopline.rs \
   '        (Kind::Member, _, _) if lost => return Err("lost_is_a_computer"),' '        // knife' \
@@ -116,7 +116,7 @@ r '                    if let Some(hex) = key_of(&r.tenant_id, &k.public_key).fi
   '                    if let Some(hex) = key_of(&r.tenant_id, &k.public_key).or(Some("0".repeat(64))) // knife' \
   a_keyed_line_has_its_rule_and_a_stopped_key_neither
 # RO3 a stopped key is written back to the entry lines
-python3 -I scripts/knife.py crates/aib-cloud-host/src/rostercmd.rs '    if list.entry_key(tenant, &fp) {' '    if false { // knife' \
+python3 -I scripts/knife.py crates/aib-cloud-host/src/rostercmd.rs '    if list.entry_key(tenant, &fp) {' '    if list.entry_key(tenant, &fp) && false { // knife' \
   --expect-fail rostercmd::tests::a_stopped_entry_key_is_not_written_back \
   -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host rostercmd::tests::a_stopped_entry_key_is_not_written_back
 # RO4 H14 takes a keyed rule with any word for the key
@@ -132,7 +132,7 @@ u() { python3 -I scripts/knife.py crates/aib-cloud-host/src/customercmd.rs "$1" 
 # CU1 a list that does not read lets everyone in
 u '    let list = list.map_err(|_| (3, "unavailable"))?;' '    let Ok(list) = list else { return Ok(()); }; // knife'
 # CU2 a stopped member is let in
-u '    if member.is_some_and(|m| list.member(tenant, m)) {' '    if false { // knife'
+u '    if member.is_some_and(|m| list.member(tenant, m)) {' '    if member.is_some_and(|m| list.member(tenant, m)) && false { // knife'
 # CU3 a stopped entry key is let in
 u '        Some(Some(fp)) if list.entry_key(tenant, &fp) => Err((2, "refused")),' '        Some(Some(_)) if false => Err((2, "refused")), // knife'
 # CU4 any word is taken for the key
