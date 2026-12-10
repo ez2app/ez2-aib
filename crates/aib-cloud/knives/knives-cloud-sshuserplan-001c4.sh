@@ -39,7 +39,7 @@ k '            && fp.as_deref() == Some(who.fingerprint)' '            && (fp.as
 # UP16 nor the site
 k '            && m.keys.iter().all(|k| k.sites == [who.site])' '            && m.keys.iter().all(|k| k.sites == [who.site] || true) // knife' sshuserplan::tests::longer_is_for_exactly_the_person_who_was_signed
 # UP17 somebody out for good comes back
-k '    let found = people.iter().find(|(_, m, raw)| same(m, raw) && !gone(m, raw));' '    let found = people.iter().find(|(_, m, raw)| same(m, raw) && (!gone(m, raw) || true)); // knife' sshuserplan::tests::longer_is_for_exactly_the_person_who_was_signed
+k '        .find(|(_, m, raw)| same(m, raw) && !gone(m, raw));' '        .find(|(_, m, raw)| same(m, raw) && (!gone(m, raw) || true)); // knife' sshuserplan::tests::longer_is_for_exactly_the_person_who_was_signed
 # UP18 a held or paused person is let in for longer
 k '    if m.held || m.paused {' '    if (m.held || m.paused) && false { // knife' sshuserplan::tests::longer_is_for_exactly_the_person_who_was_signed
 # UP19 the old sponsor goes on answering
