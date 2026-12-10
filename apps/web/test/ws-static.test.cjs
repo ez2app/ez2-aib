@@ -8259,16 +8259,18 @@ const shortcutChecks = (async () => {
     X = mk(['media_put']); await X.cx.attAdd([Object.assign(F(), { broken: true })]); ok(X.CT.att.length === 0 && /讀不了/.test(X.CT.note), 'reason: att_unreadable_dropped ' + X.CT.note);
   })());
 }
-// aeb5c 12-08 SPEC-notice-placement-5b560-1208(Andy 19:5x / 20:0x,5b560 定 a–e):要人按的在輸入框正上方那一疊(.needs),一般通知右下
+// aeb5c 12-08 SPEC-notice-placement-5b560-1208(Andy 19:5x / 20:0x,5b560 定 a–e):要人按的和一般通知分開,一般通知右下。Andy 12-10:要人按的只在「待決」分頁,輸入框上方(.needs)只剩提案結果一句
 {
-  // 四個輸入框(單席 / 舊席寄信 / 共同對話 / 樹項目)上面都有那一疊,緊貼在附圖列之前
+  // 四個輸入框(單席 / 舊席寄信 / 共同對話 / 樹項目)上面都有提案結果那一句,緊貼在附圖列之前
   for (const k of ['seat', 'legacy', 'shared', 'node']) {
     const at = ws.indexOf('data-send="' + k + '"'), ta = ws.lastIndexOf('<textarea', at), nd = ws.lastIndexOf('${needsHtml()}', ta);
     ok(at > 0 && nd > 0 && ta - nd < 120 && ws.slice(nd, ta).includes(k === 'seat' ? '${chatTools(true)}<div class="send">' : '${chatTools()}<div class="send">'), 'reason: needs_not_above_input ' + k);
   }
+  // 同一顆「待決」:單席在按鈕列(inbox_tab_not_in_row 守),另外三個由 chatTools() 畫在「截圖」和「指令」中間(chat_tools_row_shape 守)
   // 等你決定不再浮在席窗最上方;人格提案卡不再畫在右欄「等你決定」頂端;樹項目不再單獨畫 askBar
   ok(!ws.includes('${judgeRowFor(s)}${decideBox(s)}') && !/\$\{askBar\(\)\}/.test(ws), 'reason: needs_old_place_kept');
   ok(!/const rd = [^;]*ppq\.h/.test(ws), 'reason: needs_pp_still_in_rcol');
+  ok(ws.includes('張:在「待決」裡</div>') && !ws.includes('張:在對話輸入框上方'), 'reason: needs_pp_points_to_old_place');
   ok(ws.includes("  function ntPaint() {\n    if (typeof document === 'undefined' || !document.body) return;\n    ntToNeed();\n"), 'reason: need_move_not_wired');
   // Andy 12-08 r5(1680×924):右下卡「AIB 會送給 @…:」標籤自成一行、內文下一行用整個寬度;卡最高 60% 視窗,超過只在「會送給」那格捲
   { const C = read('apps/web/dist/ws.css');
@@ -8289,8 +8291,8 @@ const shortcutChecks = (async () => {
   // 18992 #967 L1:這個畫面沒有那一疊(搜尋、分類)⇒ 不搬
   { cx.NT.items.length = 0; cx.NT.need.length = 0; cx.NT.slot = false; const m = { next: 'n', res: 'held', q: 1 }; cx.NT.items.push(m); cx.ntToNeed(); ok(cx.NT.items[0] === m && !cx.NT.need.length, 'reason: need_moved_without_slot'); cx.NT.slot = true; }
   ok(ws.includes("    needSweep(!S.q.trim() && S.mode !== 'cat');"), 'reason: need_sweep_not_wired');
-  // 畫:每張標出是誰在等;最多 3 張 + 還有 N 則;點開全列
-  const n0 = ws.indexOf('  const NEED_SHOW = '), n1 = ws.indexOf('\n', ws.indexOf('  const needOf = ')) + 1;
+  // 畫:每張標出是誰在等
+  const n0 = ws.indexOf('  function needCards() {'), n1 = ws.indexOf('\n', ws.indexOf('  const needOf = ')) + 1;
   const nb = vm.createContext({ S: {}, Date, Number, String, esc: (x) => String(x), ASK_WORD: { 'zh-TW': {} }, askLang: () => 'zh-TW', pendingAsks: () => [{ card: 'c1' }], askRow: (x) => '<div class="askr">@丙 問:要不要</div>',
     present: () => [{ seat_id: 'sa' }, { seat_id: 'sb' }, { seat_id: 'sc' }], decideBox: (s) => (s.seat_id === 'sc' ? '' : '<div class="dcd">題目 ' + s.seat_id + '</div>'), seatShort: (s) => '名' + s.seat_id, seatById: (id) => ({ seat_id: id }),
     ppDqCard: (p) => '<div class="rdcard ppdq">@' + p.seat_id + ' 想改人格卡</div>', NT: { need: [{ nid: 7, seat: 'sd', res: 'held', next: '下一句' }] }, ntStayGone: () => false, ntHeldOff: () => false, ntBack: () => {}, ntActKind: () => 'openSeat', hasAct: () => false,
@@ -8300,14 +8302,16 @@ const shortcutChecks = (async () => {
   const all = nb.needCards();
   ok(all.map((c) => c.k).join() === 'ask,decide,decide,pp,held', 'reason: needs_cards ' + all.map((c) => c.k).join());
   ok(all[1].h.includes('<div class="nwho">@名sa</div>') && all[2].h.includes('@名sb') && all[4].h.includes('held:@名sd') && all[4].h.includes('data-needgo="7"') && all[4].h.includes('data-needx="7"'), 'reason: needs_card_no_seat');
-  let h = nb.needsHtml();
-  ok((h.match(/class="ncard /g) || []).length === 3 && h.includes('data-needsmore="1"') && h.includes('還有 2 則'), 'reason: needs_cap_3 ' + (h.match(/class="ncard /g) || []).length);
-  // Andy 12-09(r17 截圖):「待決」浮出框開著時,下方這一疊不再畫同一批卡(只留人格提案的結果一句);別的分頁開著、或關上 ⇒ 照畫
-  { const pp0 = nb.S.pp; nb.S.tabPop = 'need'; ok(!nb.needsHtml().includes('class="ncard'), 'reason: needs_drawn_twice_with_tab_open');
-    nb.S.pp = Object.assign({}, pp0, { msg: { text: '提案已送出' }, msgAt: Date.now() }); const hm = nb.needsHtml(); ok(hm.includes('提案已送出') && !hm.includes('class="ncard'), 'reason: needs_msg_lost_with_tab_open');
-    nb.S.pp = pp0; nb.S.tabPop = 'inb'; ok((nb.needsHtml().match(/class="ncard /g) || []).length === 3, 'reason: needs_gone_with_other_tab');
-    nb.S.tabPop = null; ok((nb.needsHtml().match(/class="ncard /g) || []).length === 3, 'reason: needs_gone_with_tab_closed'); }
-  nb.S.needsOpen = true; h = nb.needsHtml(); ok((h.match(/class="ncard /g) || []).length === 5 && h.includes('收回'), 'reason: needs_open_all');
+  // Andy 12-10(第二次說;5b560):卡只在「待決」分頁裡,點了才往上浮出;按鈕列和輸入框中間一張都不畫 —— 關著、開著、開別的分頁都一樣。人格提案按了之後的結果一句照留
+  for (const tp of [null, 'need', 'inb', 'cmd']) { nb.S.tabPop = tp; ok(nb.needsHtml() === '', 'reason: needs_cards_under_the_row ' + tp); }
+  { const pp0 = nb.S.pp; for (const tp of [null, 'need']) { nb.S.tabPop = tp; nb.S.pp = Object.assign({}, pp0, { msg: { text: '提案已送出' }, msgAt: Date.now() }); const hm = nb.needsHtml(); ok(hm.includes('提案已送出') && !hm.includes('class="ncard') && !hm.includes('<button'), 'reason: needs_msg_lost ' + tp); }
+    nb.S.pp = pp0; nb.S.tabPop = null; }
+  // 五張(被問的題、兩席等你決定、人格提案、停住的下一步)全在分頁裡,數字 = 張數;關著只有數字
+  { const a0 = ws.indexOf('  const TAB_FL = 900, TAB_QUIET = 4000;'), a1 = ws.indexOf('  const cinbFind = ');
+    nb.Math = Math; nb.window = {}; vm.runInContext(ws.slice(a0, a1) + 'this.needTab = needTab;', nb);
+    const off = nb.needTab(); ok(off.includes('<i class="tbn">5</i>') && !off.includes('class="ncard') && !off.includes('class="tabpop'), 'reason: need_tab_closed_draws_cards');
+    nb.S.tabPop = 'need'; const on = nb.needTab(); ok((on.match(/class="ncard /g) || []).length === 5 && ['nask', 'ndecide', 'npp', 'nheld'].every((k) => on.includes('class="ncard ' + k + '"')) && on.includes('data-needgo="7"') && on.includes('data-needx="7"'), 'reason: need_tab_misses_a_card ' + (on.match(/class="ncard /g) || []).length);
+    nb.S.tabPop = null; }
   nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; ok(nb.needsHtml() === '', 'reason: needs_empty_draws');
   nb.NT.need.push({ nid: 8, seat: 'sd', res: 'person', next: 'x' }); nb.ntStayGone = () => true; nb.needSweep(true); ok(nb.needsHtml() === '' && !nb.NT.need.length && nb.NT.slot === true, 'reason: needs_gone_kept');
   { nb.NT.need.push({ nid: 10, seat: 'sd', res: 'held', next: 'z' }); nb.ntStayGone = () => true; const c0 = nb.needCards(); ok(c0.length === 1 && nb.NT.need.length === 1, 'reason: need_cards_change_state'); nb.NT.need.length = 0; nb.ntStayGone = () => false; }
@@ -8324,42 +8328,31 @@ const shortcutChecks = (async () => {
     bx.ntBack(h); ok(!bx.NT.need.length && bx.NT.items[0] === h && bx.NT.items.length === 3 && !parked.length, 'reason: nt_back_not_first ' + bx.NT.items.map((x) => x.q).join());
     ok(bx.NT.timer === 7 && ivs.length === 1 && tos.length === 1, 'reason: nt_back_no_timer');
     const h2 = { next: 'h2', res: '', q: 2 }; bx.NT.need.push(h2); bx.ntBack(h2); ok(bx.NT.items.length === 3 && parked.length === 1 && parked[0].q === 6 && bx.NT.items[1] === h2 && ivs.length === 1, 'reason: nt_back_over_max ' + bx.NT.items.map((x) => x.q).join()); }
-  // 點:還有 N 則 / 打開 / ✕ 接在 onMainClick
-  ok(ws.includes("const nm = x.closest('[data-needsmore]'); if (nm) { S.needsOpen = !S.needsOpen; return render(); }") && ws.includes("const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); if (m) { needDrop(m); ntGo(m); render(); } return; }") && ws.includes("const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }"), 'reason: needs_clicks_not_wired');
+  // 被問的題(seat.asked,aibd asks::cards 帶 seat_id、slot 1)已經有自己一張 ⇒ 那一席的「等你決定」不再拿它畫第二張、數字不多算;同席真的在等你決定的那張照出
+  { const d0 = ws.indexOf('  function decideBox(s) {'), d1 = ws.indexOf('\n  }\n', d0) + 4, dx = vm.createContext({ S: { aslots: [], dismissed: new Set(), answered: {}, ansDraft: {} }, oaKind: () => false, nowOf: () => null, optionsOf: () => [], esc: String, ago: String, String });
+    vm.runInContext(ws.slice(d0, d1) + 'this.decideBox = decideBox;', dx); const A1 = { card_id: 'ask:1', slot: 1, kind: 'seat.asked', seat_id: 'sa', item: '題' }, D1 = { card_id: 'dec:1', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '要刪嗎' };
+    dx.S.aslots = [A1]; ok(dx.decideBox({ seat_id: 'sa' }) === '', 'reason: need_ask_drawn_twice'); dx.S.aslots = [A1, D1]; ok(dx.decideBox({ seat_id: 'sa' }).includes('要刪嗎'), 'reason: need_decide_hidden_by_ask'); }
+  // 按住分頁鈕 / 浮出框裡的鈕時不重畫(無頭 Chrome 實量:按住 0.1 秒,60 下漏 7–8 下);放開補畫一次;收不到放開最多擋 1.5 秒;右鍵、別處不擋
+  { const h0 = ws.indexOf('  const TAB_PRESS = '), h1 = ws.indexOf('\n  }\n', ws.indexOf('  function tabPressWire(root, redraw) {')) + 4, on = {}, k = { t: 1e6, d: 0 };
+    ok(h0 > 0 && h1 > h0, 'reason: tab_press_missing');
+    const hx = vm.createContext({ Date: { now: () => k.t }, setTimeout: (f) => f() }); vm.runInContext(ws.slice(h0, h1) + 'this.tabHold = tabHold; this.tabPressWire = tabPressWire;', hx);
+    hx.tabPressWire({ addEventListener: (t, f, c) => { if (c === true) on[t] = f; } }, () => k.d++);
+    const el = (hit) => ({ closest: (q) => (hit && q === '[data-tabpop], .tabpop button' ? {} : null) });
+    on.pointerdown({ button: 0, target: el(true) }); ok(hx.tabHold() === true, 'reason: tab_press_redrawn'); on.pointerup({}); ok(hx.tabHold() === false && k.d === 1, 'reason: tab_press_no_redraw_after ' + k.d);
+    on.pointerdown({ button: 0, target: el(true) }); on.pointerup({}); ok(k.d === 1, 'reason: tab_press_redraws_for_nothing');
+    on.pointerdown({ button: 0, target: el(true) }); hx.tabHold(); k.t += 1501; ok(hx.tabHold() === false, 'reason: tab_press_holds_forever'); on.pointercancel({}); ok(hx.tabHold() === false, 'reason: tab_press_cancel');
+    on.pointerdown({ button: 2, target: el(true) }); ok(!hx.tabHold(), 'reason: tab_press_right_button'); on.pointerdown({ button: 0, target: el(false) }); ok(!hx.tabHold(), 'reason: tab_press_anywhere');
+    ok(/if \(selHold\(\)\) return;[^\n]*\n\s*if \(tabHold\(\)\) return;/.test(ws) && /\n  tabPressWire\(document, render\);/.test(ws), 'reason: tab_press_not_wired'); }
+  // 點:打開 / ✕ / 關掉上限 / 打開串 接在 onMainClick;會換畫面的先收分頁,不蓋住打開的那一窗
+  ok(ws.includes("const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); S.tabPop = null; if (m) { needDrop(m); ntGo(m); } return render(); }") && ws.includes("const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }"), 'reason: needs_clicks_not_wired');
+  ok(ws.includes("if (x.closest('.tabpop [data-nalink]')) { S.tabPop = null; return naGo(); } }"), 'reason: need_tab_limit_link_dead');
+  ok(ws.includes("const ao = x.closest('[data-askopen]'); if (ao && !x.closest('dialog')) { S.tabPop = null; return openAt(ao.dataset.askopen, ao.dataset.amid, ''); }"), 'reason: need_tab_over_the_opened_thread');
   // 版面:寬 70% 置中、窄視窗全寬、不自動消失(沒有動畫);右下那疊避開它的鈕
   const css = read('apps/web/dist/ws.css');
   ok(/\.needs\{width:70%;margin:6px auto 4px;/.test(css), 'reason: needs_not_70_centered');
-  ok(/\.needs \.nlist\{[^}]*overflow-y:auto/.test(css) && !/\.needs\{[^}]*overflow/.test(css), 'reason: needs_list_not_scroll_box');
-  ok(/\.needs>\.more\{/.test(css) && !/\.needs>\.more\{[^}]*position:(sticky|absolute|fixed)/.test(css), 'reason: needs_more_over_cards'); // 5b560 #967 ②:疊底一列,不壓在卡上
-  ok(css.includes('.needs .ncard[hidden],.needs>.more[hidden]{display:none}'), 'reason: needs_hidden_still_shown');
-  // 5b560 #967 ①:輸入框永遠在畫面內 —— needsFit 先縮對話區(最少 100),還不夠從後面收卡(留第一張),收掉的算進「還有 N 則」
-  { const f0 = ws.indexOf('  const needMoreWord = '), f1 = ws.indexOf('\n  }\n', ws.indexOf('  function needsFit(keep) {')) + 4;
-    const fit = (o) => { const st = () => ({ maxHeight: '', minHeight: '' }), R = (h, b) => () => ({ height: h, bottom: b || 0 });
-      const cards = o.cards.map((h) => ({ hidden: false, getBoundingClientRect: R(h) })), more = { hidden: o.moreHidden !== false, dataset: { rest: String(o.rest || 0) }, textContent: '', getBoundingClientRect: R(30) };
-      const list = { children: cards, style: st(), getBoundingClientRect: R(o.cards.reduce((a, b) => a + b, 0)) }, send = {}, tl = { style: Object.assign(st(), o.tlStyle || {}), _y: o.y == null ? 500 : o.y, w: 0, get scrollTop() { return this._y; }, set scrollTop(v) { this.w++; this._y = v; }, clientHeight: 100, scrollHeight: o.sh || 2000, getBoundingClientRect: R(o.tl) };
-      const box = { querySelector: (q) => (q === '.send' ? send : null), contains: (x) => x === tl, getBoundingClientRect: R(800, o.sendBottom), parentElement: { marginBottom: '0px', paddingBottom: '5px', borderBottomWidth: '3px', parentElement: null } }, n = { querySelector: (q) => (q === '.nlist' ? list : q === '[data-needsmore]' ? more : null), closest: () => box };
-      const c = vm.createContext({ S: { needsOpen: !!o.open, tlFree: !!o.free }, Array, Math, Number, String, getComputedStyle: (e) => (e.getBoundingClientRect ? { marginBottom: '0px' } : e), window: { scrollY: 0, innerHeight: 900 }, document: { querySelector: (q) => (q === '.needs' && !o.noNeeds ? n : null), getElementById: (id) => (id === 'tl' ? tl : null) } });
-      vm.runInContext(ws.slice(f0, f1) + 'this.needsFit = needsFit;', c); c.needsFit(o.keep); return { cards, more, list, tl, c }; };
-    let r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190] }); ok(!r.cards.some((x) => x.hidden) && r.tl.style.maxHeight === '' && r.more.hidden, 'reason: needs_fit_untouched');
-    r = fit({ sendBottom: 992, tl: 280, cards: [120, 190, 190] }); ok(r.tl.style.maxHeight === '180px' && r.tl.style.minHeight === '0px' && !r.cards.some((x) => x.hidden), 'reason: needs_fit_tl_first ' + r.tl.style.maxHeight);
-    r = fit({ sendBottom: 1292, tl: 280, cards: [120, 190, 190] }); ok(r.tl.style.maxHeight === '100px' && !r.cards[0].hidden && r.cards[1].hidden && r.cards[2].hidden && !r.more.hidden && r.more.textContent === '還有 2 則', 'reason: needs_fit_hide_from_end ' + r.cards.map((x) => x.hidden).join() + ' ' + r.more.textContent);
-    r = fit({ sendBottom: 1100, tl: 280, cards: [120, 190, 190], rest: 2, moreHidden: false }); ok(!r.cards[1].hidden && r.cards[2].hidden && r.more.textContent === '還有 3 則', 'reason: needs_fit_more_counts ' + r.more.textContent);
-    r = fit({ sendBottom: 1300, tl: 280, cards: [400] }); ok(!r.cards[0].hidden && r.list.style.maxHeight === '172px' && !r.c.S.needsFold, 'reason: needs_fit_one_card_scrolls ' + r.list.style.maxHeight);
-    // r9-1(Andy 12-09 截圖 md_3e2679d2963006a2:卡被夾在按鈕列和工具列之間、蓋住截圖那一列):剩不到 80px ⇒ 不再硬塞 80px,整疊收進「等你決定」分頁,記下當時視窗高
-    r = fit({ sendBottom: 1400, tl: 280, cards: [400] }); ok(r.c.S.needsFold === true && r.c.S.needsFoldH === 900 && r.c.S.needsFoldN === 1 && r.list.style.maxHeight === '', 'reason: needs_squeezed_not_folded ' + JSON.stringify([r.c.S.needsFold, r.list.style.maxHeight]));
-    r = fit({ sendBottom: 1900, tl: 280, cards: [120, 190, 190] }); ok(r.c.S.needsFold === true, 'reason: needs_first_card_overflow_not_folded');
-    // 5b560 / Andy r4:倒數 / 重畫時對話區不跳 —— 量完捲動放回:貼底到底、往上捲過留原位(每種收法都一樣)
-    for (const sb of [850, 992, 1292, 1300]) { for (const free of [false, true]) { r = fit({ sendBottom: sb, tl: 280, cards: sb === 1300 ? [400] : [120, 190, 190], free }); ok(r.tl.scrollTop === (free ? 500 : 1e9), 'reason: needs_fit_tl_jumps ' + sb + ' ' + free + ' ' + r.tl.scrollTop); } }
-    // 9ad07 / 18992 #967 L1:沒被夾到就不寫(不打斷平滑捲動);沒有那一疊又沒縮過 ⇒ 不碰
-    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], free: true }); ok(r.tl.w === 0 && r.tl.style.maxHeight === '', 'reason: needs_fit_writes_without_stack ' + r.tl.w);
-    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], y: 1900, tlStyle: { maxHeight: '100px', minHeight: '0px' } }); ok(r.tl.style.maxHeight === '' && r.tl.w === 0, 'reason: needs_fit_stack_gone_kept_short ' + r.tl.style.maxHeight + ' ' + r.tl.w);
-    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], y: 700, tlStyle: { maxHeight: '100px', minHeight: '0px' } }); ok(r.tl.style.maxHeight === '' && r.tl.w === 1 && r.tl.scrollTop === 1e9, 'reason: needs_fit_stack_gone_kept_short ' + r.tl.w);
-    r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190], free: true }); ok(r.tl.w === 0, 'reason: needs_fit_writes_unclamped ' + r.tl.w);
-    r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190], y: 1900 }); ok(r.tl.w === 0, 'reason: needs_fit_writes_unclamped bottom ' + r.tl.w);
-    r = fit({ sendBottom: 1292, tl: 280, cards: [120, 190, 190], free: true, keep: { top: 777, atEnd: false } }); ok(r.tl.scrollTop === 777, 'reason: needs_fit_tl_clamped_top ' + r.tl.scrollTop);
-    r = fit({ sendBottom: 1200, tl: 280, cards: [120, 190, 190], open: true }); ok(!r.cards.some((x) => x.hidden) && r.list.style.maxHeight === '372px', 'reason: needs_fit_open_scrolls ' + r.list.style.maxHeight); }
+  ok(!/needsFit|needsFold|needsOpen|NEED_SHOW|data-needsmore/.test(ws) && !/\.needs[ >]/.test(css), 'reason: needs_stack_code_left');
   // r9-1(MOCK-decide-tab + MOCK-cmdbar,Andy 12-09):按鈕列「等你決定 (n)」「待審訊息 (n)」分頁 —— 0 變灰不藏、變了閃一次(開頁頭幾秒不閃)、清單列出卡 / 信、
-  // 上方地方不夠就放下方;點外面 / 再點 / Esc 關;這一疊放不下就整疊收進分頁(Andy 截圖 md_3e2679d2963006a2,無頭 Chrome 實量見 PR)
+  // 上方地方不夠就放下方;點外面 / 再點 / Esc 關
   { const t0 = ws.indexOf('  const TAB_FL = 900, TAB_QUIET = 4000;'), t1 = ws.indexOf('  const cinbFind = ');
     ok(t0 > 0 && t1 > t0, 'reason: tabs_missing');
     const mkT = (o) => { const clock = { now: 1e6 }; const c = vm.createContext({ S: Object.assign({}, o.S || {}), Math, Number, String, Date: { now: () => clock.now }, esc: (x) => String(x), seatName: () => 'AIB2整合統籌', needCards: () => (o.cards || []).map((h, i) => ({ k: 'decide', h })), cinbRows: () => ({ L: o.mails || [] }), cinbRowH: (m) => '<div class="cit">' + m.id + '</div>', document: o.document, window: {} });
@@ -8370,6 +8363,10 @@ const shortcutChecks = (async () => {
     A.clock.now += 9000; const c1 = A.c.F.tabBtn('need', '等你決定', 3); ok(/ fl" data-fld="\d+"/.test(c1), 'reason: tab_no_flash_on_change ' + c1);
     A.clock.now += 400; ok(/ fl"/.test(A.c.F.tabBtn('need', '等你決定', 3)), 'reason: tab_flash_cut_short');
     A.clock.now += 700; ok(!/ fl/.test(A.c.F.tabBtn('need', '等你決定', 3)), 'reason: tab_flash_never_ends');
+    // Andy 12-10:待決只在變多時閃;答掉一張(變少)不閃,換畫面也不閃(待決是全部席的,不分畫面)
+    A.clock.now += 9000; ok(!/ fl/.test(A.c.F.tabBtn('need', '待決', 2)), 'reason: need_flash_on_fewer');
+    A.clock.now += 9000; ok(/ fl"/.test(A.c.F.tabBtn('need', '待決', 3)), 'reason: need_no_flash_on_more');
+    { const m0 = A.c.S.mode; A.clock.now += 9000; A.c.S.mode = 'seat_q'; A.c.F.tabBtn('need', '待決', 3); A.clock.now += 9000; A.c.S.mode = m0; A.c.F.tabBtn('need', '待決', 4); A.clock.now += 9000; A.c.S.mode = 'seat_q'; ok(!/ fl/.test(A.c.F.tabBtn('need', '待決', 4)), 'reason: need_flash_on_seat_switch'); A.c.S.mode = m0; }
     // 9ad07 #986 N1:切到別席,「待審訊息」換成那一席的數字不算「變了」
     A.c.S.mode = 'seat_a'; A.c.F.tabBtn('inb', '待審訊息', 3); A.clock.now += 9000; A.c.S.mode = 'seat_b'; ok(!/ fl/.test(A.c.F.tabBtn('inb', '待審訊息', 1)), 'reason: tab_flash_on_seat_switch');
     const B = mkT({ S: { tabPop: 'need' }, cards: ['<div class="dcd">甲</div>', '<div class="dcd">乙</div>'] }), nb = B.c.F.needTab();
@@ -8379,35 +8376,36 @@ const shortcutChecks = (async () => {
     ok((ib.match(/<div class="cit">/g) || []).length === 2 && ib.includes('訊息 · 2 封') && ib.includes('>訊息<i class="tbn">') && ib.includes('class="tabpop tpr"') && ib.includes('<i class="tbn">2</i>'), 'reason: inbox_tab_list_empty ' + ib.slice(0, 300));
     ok(mkT({ S: { tabPop: 'inb' } }).c.F.inbTab({ seat_id: 's' }).includes('這台 AIB 還沒有待審 API'), 'reason: inbox_tab_without_api');
     // 放上方或下方:上方 ≥ 240 或比下方大 ⇒ 上方;高度不超過那一邊
-    const place = (top, bottom, ch) => { const cls = new Set(), p = { style: {}, classList: { toggle: (k, on) => (on ? cls.add(k) : cls.delete(k)) } }, b = { getBoundingClientRect: () => ({ top, bottom }) }; p.parentElement = { querySelector: () => b };
+    const place = (top, bottom, ch, k) => { const cls = new Set(), p = { style: {}, classList: { toggle: (k, on) => (on ? cls.add(k) : cls.delete(k)) } }, b = { dataset: { tabpop: k || 'inb' }, getBoundingClientRect: () => ({ top, bottom }) }; p.parentElement = { querySelector: () => b };
       mkT({ document: { querySelector: () => p, documentElement: { clientHeight: ch } } }).c.F.tabPopPlace(); return { dn: cls.has('dn'), mh: p.style.maxHeight }; };
     let q = place(500, 530, 900); ok(!q.dn && q.mh === '486px', 'reason: tab_pop_place_above ' + JSON.stringify(q));
     q = place(150, 180, 900); ok(q.dn && q.mh === '520px', 'reason: tab_pop_off_top ' + JSON.stringify(q));
     q = place(250, 280, 400); ok(!q.dn && q.mh === '236px', 'reason: tab_pop_place_bigger_side ' + JSON.stringify(q));
+    // Andy 12-10「不是向下展開」:待決一律往上,上面連 120px 都沒有才放下方
+    q = place(150, 180, 900, 'need'); ok(!q.dn && q.mh === '136px', 'reason: need_tab_opens_down ' + JSON.stringify(q));
+    q = place(60, 90, 900, 'need'); ok(q.dn, 'reason: need_tab_off_top ' + JSON.stringify(q));
     // 窄視窗(420px 實量):靠右對齊的清單左邊出界 ⇒ 往右推回到離左邊 8px;右邊出界 ⇒ 往左推;放得下 ⇒ 不動
     const hplace = (left, right, cw) => { const p = { style: { translate: 'x' }, classList: { toggle: () => {} }, getBoundingClientRect: () => ({ left, right }) }, b = { getBoundingClientRect: () => ({ top: 500, bottom: 530 }) }; p.parentElement = { querySelector: () => b };
       mkT({ document: { querySelector: () => p, documentElement: { clientHeight: 900, clientWidth: cw } } }).c.F.tabPopPlace(); return p.style.translate; };
     ok(hplace(-12, 376, 420) === '20px 0' && hplace(40, 430, 420) === '-18px 0' && hplace(20, 380, 420) === '', 'reason: tab_pop_off_side ' + JSON.stringify([hplace(-12, 376, 420), hplace(40, 430, 420), hplace(20, 380, 420)]));
-    // 接線:按鈕列、點了開關、點外面關、Esc(掛 document、capture)、畫完補閃與放位置;這一疊收起時不畫卡
+    // 接線:按鈕列、點了開關、點外面關、Esc(掛 document、capture)、畫完補閃與放位置
     ok(ws.includes("    { const tp = x.closest('[data-tabpop]'); if (tp) { const k = tp.dataset.tabpop; S.tabPop = S.tabPop === k ? null : k; return render(); } }"), 'reason: tab_click_not_wired');
     ok(ws.includes("    if (S.tabPop && !x.closest('.tabpop')) { S.tabPop = null; render(); }"), 'reason: tab_outside_not_closing');
     ok(/document\.addEventListener\('keydown', \(e\) => \{ if \(!S\.tabPop \|\| e\.key !== 'Escape'[^\n]*\}, true\);/.test(ws), 'reason: tab_esc_not_on_document');
     ok(/S\.tabPop = null; e\.preventDefault\(\); e\.stopPropagation\(\); render\(\);/.test(ws), 'reason: tab_esc_falls_through'); // 9ad07 #986 L1:一下 Esc 只關清單,不再跑叫回草稿還原 / 收藏 / 下拉
-    // afb95 #986 N1:同一張卡在清單和那一疊各一份 ⇒ 重畫後游標回到原本那一份
+    // afb95 #986 N1:同一張卡在待決和右欄各一份 ⇒ 重畫後游標回到原本那一份
     ok(ws.includes("x.dataset.ansfor === ansF.card && !!x.closest('.tabpop') === ansF.pop);") && ws.includes("pop: !!(ae.closest && ae.closest('.tabpop')) }"), 'reason: ans_focus_other_copy');
-    ok(ws.includes("    if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false;"), 'reason: needs_fold_kept_after_cards_drop'); // 9ad07 #986 N2
-    ok(ws.includes("    if (!L.length || S.needsFold || S.tabPop === 'need') return msg ?"), 'reason: needs_fold_ignored');
     const css9 = read('apps/web/dist/ws.css');
+    ok(css9.includes('.rowb .tab.on,.rowb .tab.tneed.has.on{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}'), 'reason: need_tab_gold_on_gold'); // .tneed.has 的金字比 .on 優先,打開時金底金字看不清
     ok(/\.tabpop\{position:absolute;bottom:calc\(100% \+ 6px\)/.test(css9) && css9.includes('.tabpop.dn{bottom:auto;top:calc(100% + 6px)}') && css9.includes('.rowb .tab.zero .tbn{background:var(--line2);color:var(--dim)}') && /\.rowb \.tab\.fl\{animation:tabfl/.test(css9), 'reason: tab_css_missing');
   }
   // 5b560 / Andy r4:倒數每一格只動倒數條(transform),不碰對話區、不改任何高度
   { const a = ws.indexOf('  function ntTick(now) {'), b = ws.indexOf('  const ntStill = '), c = ws.indexOf('  function ntBar(m) {'), d = ws.indexOf('\n', c);
     const tick = ws.slice(a, b) + ws.slice(c, d); ok(a > 0 && b > a && c > 0 && !/getElementById\('tl'\)|scrollTop|paddingBottom|\.height\b|ntAnchor|ntPad|needsFit|render\(/.test(tick) && /transform = 'scaleX\(/.test(ws.slice(c, d)), 'reason: nt_tick_moves_layout'); }
-  ok(ws.includes("tail += (parseFloat(c.marginBottom) || 0) + (e === box ? 0 : (parseFloat(c.paddingBottom) || 0) + (parseFloat(c.borderBottomWidth) || 0));"), 'reason: needs_fit_page_tail');
-  ok(ws.includes("    needsFit(keepScroll); tabFlPaint(); tabPopPlace(); floatClamp(); // 量好再還原捲動") && ws.includes("window.addEventListener('resize', () => { if (S.needsFold && window.innerHeight > (S.needsFoldH || 0) + 40) { S.needsFold = false; return render(); } needsFit(); }, { passive: true });"), 'reason: needs_fit_not_wired');
+  ok(ws.includes("    tabFlPaint(); tabPopPlace(); floatClamp();"), 'reason: tab_paint_not_wired');
   ok(/@media \(max-width:700px\)\{\.needs\{width:100%\}\}/.test(css), 'reason: needs_narrow_not_full');
   ok(!/\.needs[^{]*\{[^}]*(animation|transition)/.test(css), 'reason: needs_animates');
-  ok(ws.includes("'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]'"), 'reason: nt_avoid_needs');
+  ok(ws.includes("'.rcol .ec.l1, .rcol .dqbox, .askbar button, .tabpop button, [data-send]'"), 'reason: nt_avoid_needs');
 }
 // r9-2(MOCK-cmdbar,Andy 12-09):常用指令 = 內建四個(點了直接送)+ 收藏裡設了縮寫、勾了掛上的(點了只放進輸入框,不送);滑過先顯示前 5 個、⌥1–⌥5;
 // 縮寫 / 掛上 / 順序照 18992 12-09 約定存 aibd(fav_edit abbr / pinned、fav_pin_order),這台沒有 ⇒ 只記本頁並說重整會清空(無頭 Chrome 實量見 PR)
@@ -8632,9 +8630,9 @@ const shortcutChecks = (async () => {
   ok(ws.includes("  document.addEventListener('keydown', (e) => { hkKey(e); }, true);") && ws.includes("    { const r = hkClick(x); if (r !== false) return r; } // r10 快捷鍵標記") && ws.includes("e.target.closest('[data-shotzone]'); if (z || S.shotHov || S.shotT) shotHover(!!z); });") && ws.includes('const SHOT_IN = 120, SHOT_OUT = 250;'), 'reason: onerow_not_wired');
   // 第二行工具列拿掉:不再有「☆ 收藏」「📎 附圖」鈕、不再有最右那格提示;另外三個輸入框畫「📸 截圖 | 指令」
   ok(!ws.includes('>☆ 收藏</button>') && !ws.includes('>📎 附圖</button>') && !ws.includes('<span class="cth">↑ 叫回送出紀錄') && !ws.includes('<div class="ctools">'), 'reason: second_row_still_there');
-  { const c0 = ws.indexOf('  function chatTools(inRow) {'), c1 = ws.indexOf('\n  }\n', c0) + 4, cx = vm.createContext({ CT: { att: [], txt: [] }, ctHas: () => true, shotGroup: () => '[📸]', chvSpan: (on) => (on ? 'v' : '^'), ctHistHtml: () => '', ctFavHtml: () => 'FAV', esc: String, ctMissWord: () => '', txtChips: () => '', txtPeek: () => '', ctPickHtml: () => '' });
+  { const c0 = ws.indexOf('  function chatTools(inRow) {'), c1 = ws.indexOf('\n  }\n', c0) + 4, cx = vm.createContext({ CT: { att: [], txt: [] }, ctHas: () => true, shotGroup: () => '[📸]', needTab: () => '[待決]', chvSpan: (on) => (on ? 'v' : '^'), ctHistHtml: () => '', ctFavHtml: () => 'FAV', esc: String, ctMissWord: () => '', txtChips: () => '', txtPeek: () => '', ctPickHtml: () => '' });
     vm.runInContext(ws.slice(c0, c1) + 'this.t = chatTools;', cx);
-    ok(cx.t(true) === '<div class="ctw"></div>' && /<div class="rowb ctrow">\[📸\]<span class="rsep" aria-hidden="true"><\/span><span class="tabw tabr"><button type="button" class="bt tab tfav" data-ct="fav" aria-expanded="false" title="向上打開收藏清單">指令 v<\/button>/.test(cx.t()), 'reason: chat_tools_row_shape ' + cx.t()); }
+    ok(cx.t(true) === '<div class="ctw"></div>' && /<div class="rowb ctrow">\[📸\]<span class="rsep" aria-hidden="true"><\/span>\[待決\]<span class="tabw tabr"><button type="button" class="bt tab tfav" data-ct="fav" aria-expanded="false" title="向上打開收藏清單">指令 v<\/button>/.test(cx.t()), 'reason: chat_tools_row_shape ' + cx.t()); }
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
   // 12-09:常用指令浮出列太窄(只露 4 顆)⇒ 從鈕左緣往右開、最寬 820px;出界由 floatClamp 推回(不出橫捲)
   // 420px 實量(無頭 Chrome):四顆照原本內距會把「指令」擠到第二行 ⇒ 窄視窗不換行、內距收小、拿掉分隔線

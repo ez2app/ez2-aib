@@ -1102,7 +1102,7 @@
   };
   const ntW = (k) => (NT_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NT_W['zh-TW'])[k];
   const ntWs = (k, who, n) => { if (k === 'held') { if (!(n > 0)) k = 'heldN'; else return ntW(k).replace('{n}', String(n)).replace('{s}', who); } return ntW(k).replace('{s}', who); }; // 已連續自動:N = 卡停下那一刻的上限設定(m.hn;/now 沒給次數),之後改設定不跟著改;讀不到就不寫數字(18992 #959 L1)
-  const NT = { items: [], wait: [], gone: [], need: [], log: [], seq: 0, q: 0, timer: 0, last: 0 }; // need:搬到輸入框上方那一疊的下一步卡(held / person)
+  const NT = { items: [], wait: [], gone: [], need: [], log: [], seq: 0, q: 0, timer: 0, last: 0 }; // need:搬進「待決」分頁的下一步卡(held / person)
   const NT_MAX = 3;
   const NT_AUTO = 15000; // 席的下一步:倒數 15 秒後 AIB 自己送(5b560 12-08 定)
   const NT_FRESH = 30 * 60 * 1000; // 同 aibd seat_next_send FRESH_S
@@ -1240,7 +1240,7 @@
     ntPaint();
   }
   // 絕不蓋到任何可按的決定鈕(3e53b L / ebab8 11-29 12:0x):右下蓋得到右欄的待決卡 / 中間欄的決定鈕 / 送出 ⇒ 改靠右欄左邊;還是蓋得到就整堆讓位
-  const NT_AVOID = '.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]';
+  const NT_AVOID = '.rcol .ec.l1, .rcol .dqbox, .askbar button, .tabpop button, [data-send]';
   // 5b560 12-09(#973):卡高上限 = min(60vh, 卡底往上到這一欄最低那個必避區);卡縮短、「會送給」那格捲,不再高到撞上右欄待決卡而整堆讓位
   const NT_CAP_MIN = 120;
   function ntPlace(b) {
@@ -1342,16 +1342,16 @@
     if (ntFit(box)) { more = box.querySelector('.nmore'); if (!more) { more = document.createElement('div'); more.className = 'nmore'; box.insertBefore(more, box.firstChild); } more.textContent = ntW('more').replace('{n}', NT.wait.length); ntPlace(box); }
     for (const m of NT.items) { ntFill(m); const e = m.el.querySelector('em'); e.hidden = m.n < 2; e.textContent = '×' + m.n; m.el.querySelector('s').hidden = m !== ntCur() || still; ntBar(m); }
   }
-  // 停住 / 要你做的下一步卡(ntStay)不留在右下:搬進輸入框上方那一疊(needsHtml 畫),空出的位子由等候區補
+  // 停住 / 要你做的下一步卡(ntStay)不留在右下:搬進「待決」分頁(needTab 畫),空出的位子由等候區補
   function ntToNeed() {
-    if (!NT.slot) return false; // 18992 #967 L1:這個畫面沒有那一疊(搜尋結果、分類清單)⇒ 留在右下,不搬到看不見的地方
+    if (!NT.slot) return false; // 18992 #967 L1:這個畫面沒有「待決」分頁(搜尋結果、分類清單)⇒ 留在右下,不搬到看不見的地方
     const L = NT.items.filter(ntStay); if (!L.length) return false;
     for (const m of L) { NT.items.splice(NT.items.indexOf(m), 1); if (m.el) { m.el.remove(); m.el = null; } m.nid = m.nid || ++NT.seq; if (!NT.need.includes(m)) NT.need.push(m); }
     while (NT.wait.length && NT.items.length < NT_MAX) ntSortIn(NT.items, NT.wait.splice(0, 1)[0]); // 等候區最舊的先補
     if (!NT.items.length && NT.timer) { clearInterval(NT.timer); NT.timer = 0; }
     setTimeout(() => (typeof renderSoft === 'function' ? renderSoft() : render()), 0); return true;
   }
-  // 18992 #959 L1 疊在通知位置上:上方那一疊裡停在到上限的卡,上限改了 / 關掉(ntHeldOff 已把它變回倒數)⇒ 回右下倒數;
+  // 18992 #959 L1 疊在通知位置上:「待決」裡停在到上限的卡,上限改了 / 關掉(ntHeldOff 已把它變回倒數)⇒ 回右下倒數;
   // 按年紀排回去(它最舊,先倒數),滿了照 ntPush 把原本最新那則收進等候區;只剩上方的卡時計時器是停的,這裡要重開
   function ntBack(m) {
     const i = NT.need.indexOf(m); if (i >= 0) NT.need.splice(i, 1);
@@ -1584,6 +1584,7 @@
   function tabFl(k, n) {
     const F = S.tabN || (S.tabN = {}), o = F[k];
     if (!o) { F[k] = { n, at: 0, t0: Date.now() }; return { c: '', s: '' }; }
+    if (k.startsWith('need') && n < o.n) o.n = n; // 待決只在變多時閃;答掉一張不閃
     if (o.n !== n) { o.n = n; o.at = Date.now() - o.t0 < TAB_QUIET ? 0 : Date.now(); } // 開頁頭幾秒資料陸續到,數字從 0 變成實數不算「變了」
     return o.at && Date.now() - o.at < TAB_FL ? { c: ' fl', s: ` data-fld="${o.at}"` } : { c: '', s: '' };
   }
@@ -1592,7 +1593,7 @@
   function tabPopPlace() {
     if (typeof document === 'undefined' || !document.querySelector) return;
     const p = document.querySelector('.tabpop'), b = p && p.parentElement && p.parentElement.querySelector('[data-tabpop]'); if (!b) return;
-    const r = b.getBoundingClientRect(), up = Math.floor(r.top - 14), dn = Math.floor(document.documentElement.clientHeight - r.bottom - 14), top = up >= TAB_POP_MIN || up >= dn;
+    const r = b.getBoundingClientRect(), up = Math.floor(r.top - 14), dn = Math.floor(document.documentElement.clientHeight - r.bottom - 14), top = up >= ((b.dataset || {}).tabpop === 'need' ? 120 : TAB_POP_MIN) || up >= dn; // 待決一律往上(Andy 12-10),上面連 120px 都沒有才放下方
     p.classList.toggle('dn', !top); p.style.maxHeight = Math.max(120, Math.min(520, top ? up : dn)) + 'px';
     const w = document.documentElement.clientWidth; // 窄視窗:靠右對齊的清單比按鈕左邊還寬 ⇒ 左邊出界被切(aeb5c r9-2 420px 實量);左右各留 8px 推回來
     if (w && p.getBoundingClientRect) { p.style.translate = ''; const q = p.getBoundingClientRect(), dx = q.left < 8 ? 8 - q.left : q.right > w - 8 ? Math.max(8 - q.left, w - 8 - q.right) : 0; p.style.translate = dx ? Math.round(dx) + 'px 0' : ''; }
@@ -1614,7 +1615,7 @@
   }
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', () => { if (S.cmdHov || S.shotHov) floatClamp(); }, { passive: true });
   function tabFlPaint() { if (typeof document === 'undefined' || !document.querySelectorAll) return; for (const b of document.querySelectorAll('[data-fld]')) b.style.animationDelay = -(Date.now() - Number(b.dataset.fld)) + 'ms'; }
-  function tabBtn(k, word, n) { const f = tabFl(k + ':' + (S.mode || ''), n), on = S.tabPop === k; return `<button type="button" class="bt tab t${k} ${n ? 'has' : 'zero'}${on ? ' on' : ''}${f.c}"${f.s} data-tabpop="${k}" aria-expanded="${on}" aria-haspopup="dialog">${esc(word)}<i class="tbn">${n}</i></button>`; }
+  function tabBtn(k, word, n) { const f = tabFl(k === 'need' ? k : k + ':' + (S.mode || ''), n), on = S.tabPop === k; return `<button type="button" class="bt tab t${k} ${n ? 'has' : 'zero'}${on ? ' on' : ''}${f.c}"${f.s} data-tabpop="${k}" aria-expanded="${on}" aria-haspopup="dialog">${esc(word)}<i class="tbn">${n}</i></button>`; }
   function needTab() {
     const L = needCards(), n = L.length, on = S.tabPop === 'need';
     const pop = on ? `<div class="tabpop tpl" role="dialog" aria-label="待決"><div class="tph"><b>待決 · ${n} 件</b><small>再點一次 / 點外面 / Esc 關</small></div><div class="tpb">${n ? L.map((c) => `<div class="ncard n${esc(c.k)}">${c.h}</div>`).join('') : '<div class="empty">現在沒有等你決定的</div>'}</div></div>` : '';
@@ -4821,7 +4822,7 @@
     for (const b of document.querySelectorAll('[data-oaleft]')) if (oaExpired(b.dataset.oaleft) && document.querySelector('.cdlg[open] .oarow')) { oaRepaint(); break; }
   }, 1000);
   window.addEventListener('resize', () => oaFit());
-  window.addEventListener('resize', () => { if (S.needsFold && window.innerHeight > (S.needsFoldH || 0) + 40) { S.needsFold = false; return render(); } needsFit(); }, { passive: true }); // 視窗變矮 ⇒ 疊重算,輸入框不掉出畫面
+
   function mergeWhy(c) {
     const s = c.seat_id ? seatById(c.seat_id) : null, w = String((c.payload && c.payload.why) || c.why || String(c.item || '').replace(/^合回停住:作者倉設定\s*/, '') || '');
     return { text: (s ? '@' + seatShort(s) + ' 的' : '') + '合回停下:那一份的 git 設定不安全,所以不合', st: '要看的設定:' + (w ? unsafeWhy(w) + '(' + w + ')' : '作者那一份的 .git/config') + '。沒有合、什麼都沒動。下一步:請作者那一席把這項設定拿掉(或確認它本來就不該在那),拿掉後再按「合回」;不想動設定就改用「同一份檔案」開審查席' };
@@ -5395,7 +5396,7 @@
     const ezal = typeof ezAlertHtml === 'function' ? ezAlertHtml() : ''; // 批 1 Ez2 主機提醒(定稿第 16 節)
     const ppq = typeof ppDqHtml === 'function' ? ppDqHtml() : { n: 0, h: '' }; // 9ad07 12-07:夥伴想改人格卡,一張算一件
     const top1 = rdc + ezal ? 1 : 0;
-    const rd = rdc + ezal + (ppq.n ? `<div class="apn ppwhere">夥伴想改人格卡 ${ppq.n} 張:在對話輸入框上方</div>` : ''); // 這幾張卡都畫在頂端同一處;人格提案卡本身搬到輸入框上方那一疊(SPEC-notice-placement),這裡只留一句、件數照算
+    const rd = rdc + ezal + (ppq.n ? `<div class="apn ppwhere">夥伴想改人格卡 ${ppq.n} 張:在「待決」裡</div>` : ''); // 這幾張卡都畫在頂端同一處;人格提案卡本身在「待決」分頁,這裡只留一句、件數照算
     const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n; // 頂端的卡(補登卡 / Ez2 主機提醒)整張算一件、人格提案一張一件
     if (!all && !S.dqDone.length && !prog && !present().length && !rd && !(typeof pnBtn === 'function' && pnBtn())) return ''; // 沒事也要讓「開啟通知」鈕看得到
     const open = S.dqOpen === true;
@@ -5650,7 +5651,7 @@
     return [];
   }
   function decideBox(s) {
-    const c = (S.aslots || []).find((x) => (x.level || x.slot) === 1 && x.seat_id === s.seat_id && !oaKind(x) && !S.dismissed.has(x.card_id));
+    const c = (S.aslots || []).find((x) => (x.level || x.slot) === 1 && x.seat_id === s.seat_id && !oaKind(x) && !S.dismissed.has(x.card_id) && x.kind !== 'seat.asked'); // 被問的題有自己一張(needCards 的 ask),不畫兩次
     const n = nowOf(s.seat_id);
     // 有卡槽(7ebca)只看卡;沒有就看狀態列,答過同一行就不再出(等那一席寫新的一行)
     if (S.aslots ? !c : !(n && n.state === 'decide') || S.answered[s.seat_id] === n.updated_at) return '';
@@ -6425,6 +6426,15 @@
     setInterval(free, 5000); // 放著不動的選取到 SEL_MAX 補畫
   }
   // SEL-END
+  // 12-10:整頁每秒重畫好幾次,按住到放開之間鈕被換掉 ⇒ 那一下不算數。要人按的卡只剩「待決」這個入口,所以按住分頁鈕 / 浮出框裡的鈕時先不重畫,
+  // 放開馬上解開(click 自己的重畫不受影響)並補畫;收不到放開最多擋 TAB_PRESS.max
+  const TAB_PRESS = { at: 0, held: false, max: 1500 };
+  const tabHold = () => { if (!TAB_PRESS.at || Date.now() - TAB_PRESS.at > TAB_PRESS.max) return false; TAB_PRESS.held = true; return true; };
+  function tabPressWire(root, redraw) {
+    root.addEventListener('pointerdown', (e) => { const t = e.target; TAB_PRESS.at = e.button === 0 && t && t.closest && t.closest('[data-tabpop], .tabpop button') ? Date.now() : 0; }, true);
+    const up = () => { TAB_PRESS.at = 0; if (TAB_PRESS.held) { TAB_PRESS.held = false; setTimeout(redraw, 0); } };
+    root.addEventListener('pointerup', up, true); root.addEventListener('pointercancel', up, true);
+  }
   // 原文(Markdown 原字)按訊息 id 存,按鈕只帶 id;同一則重畫沿用同一格
   const COPYT = new Map();
   function copyBtn(key, txt) {
@@ -6643,11 +6653,11 @@
     if (HK.wait) { HK.wait = ''; render(); }
     return false;
   }
-  // inRow:單席畫面的「📸 截圖」畫在按鈕列(跟待決 / 訊息 / 指令同一行),這裡不再畫;共用 / 項目 / 舊信沒有那一列 ⇒ 這裡畫一行「📸 截圖 | 指令」,指令 = 收藏清單
+  // inRow:單席畫面的「📸 截圖」畫在按鈕列(跟待決 / 訊息 / 指令同一行),這裡不再畫;共用 / 項目 / 舊信沒有那一列 ⇒ 這裡畫一行「📸 截圖 | 待決 | 指令」,指令 = 收藏清單
   function chatTools(inRow) {
     const miss = ['send_history_list', 'fav_add', 'fav_edit', 'fav_move', 'fav_cats_set', 'screen_capture'].filter((t) => !ctHas(t)); // 收藏的每一種寫法都存得進 aibd 才拿掉「還不會保存」
     const pop = CT.histOpen ? ctHistHtml() : CT.favOpen ? ctFavHtml() : '';
-    const row = inRow ? '' : `<div class="rowb ctrow">${shotGroup()}<span class="rsep" aria-hidden="true"></span><span class="tabw tabr"><button type="button" class="bt tab tfav${CT.favOpen ? ' on' : ''}" data-ct="fav" aria-expanded="${!!CT.favOpen}" title="向上打開收藏清單">指令 ${typeof chvSpan === 'function' ? chvSpan(!CT.favOpen) : ''}</button></span></div>`;
+    const row = inRow ? '' : `<div class="rowb ctrow">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}<span class="tabw tabr"><button type="button" class="bt tab tfav${CT.favOpen ? ' on' : ''}" data-ct="fav" aria-expanded="${!!CT.favOpen}" title="向上打開收藏清單">指令 ${typeof chvSpan === 'function' ? chvSpan(!CT.favOpen) : ''}</button></span></div>`;
     return `<div class="ctw">${pop}${row}${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length || CT.txt.length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc">${a.thumb ? `<img class="atimg" src="${esc(a.thumb)}" alt="圖 ${k + 1}" data-attbig="${k}" title="點開放大">` : '<span class="atimg atwait" aria-label="讀圖中">…</span>'}<button type="button" class="atann" data-attedit="${k}" title="標註這張" aria-label="標註圖 ${k + 1}" ${a.thumb ? '' : 'disabled'}>✎</button><button type="button" class="atx" data-attx="${k}" aria-label="拿掉圖 ${k + 1}">×</button></span>`).join('')}${txtChips()}<span class="cth">${CT.att.length ? '點縮圖放大 · ✎ 標註 · ' : ''}送出時一起交給這一席(${CT.txt.length ? '圖和長文合計' : ''}最多 4 個)</span></div>${txtPeek()}` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
   }
   // B42(9ad07 NOTE-long-paste 12-07,Andy「多字變成文件檔?」):貼上超過 8 KB 或 200 行、或拖進 .txt / .md / .html ⇒ 不放進輸入框,
@@ -7669,18 +7679,15 @@
     const seen = new Set();
     return L.filter((x) => { if (seen.has(x.card) || S.dismissed.has(x.card) || S.askDone[x.card]) return false; seen.add(x.card); return true; });
   }
-  // 你被問的一題(seat.asked)一列;askBar 與輸入框上方那一疊(needsHtml)共用
+  // 你被問的一題(seat.asked)一列;askBar 與「待決」分頁(needCards)共用
   const askRow = (x, W) => `<div class="askr"><span class="askt"><b>等你決定</b>${x.who ? esc(x.who) + ' · ' : ''}${esc(x.text)}</span>${askQuotes(x)}<span class="askb">${(() => { const O = askOpts(x); return O.length ? O.map(([v, t], i) => `<button type="button" class="k ${i ? '' : 'g'}" data-askq="${v}" data-acard="${esc(x.card)}">${esc(t)}</button>`).join('') : `<span class="askm">${esc(W.odd)}</span>`; })()}${x.ask ? `<button type="button" class="k" data-askopen="${esc(x.ask.tid)}" data-amid="${esc(x.ask.mid)}">${esc(W.open)}</button>` : ''}</span></div>`;
   function askBar() {
     const L = pendingAsks(); if (!L.length) return '';
     const W = ASK_WORD[askLang()];
     return `<div class="askbar">${L.slice(0, 3).map((x) => askRow(x, W)).join('')}${L.length > 3 ? `<div class="askm">還有 ${L.length - 3} 題,在右欄「待人決策」</div>` : ''}</div>`;
   }
-  // SPEC-notice-placement-5b560-1208(Andy 12-08 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、20:0x「等你決定」也比照):
-  // 要人按的(你被問的題目、每一席的「等你決定」、人格提案、下一步停住 / 要你做)一律在「現在看的輸入框」正上方這一疊:
-  // 寬 70% 置中(窄視窗全寬)、不自動消失、每張標出是哪一席在等、最多 3 張,多的收「還有 N 則」(點開逐張)。
-  // 一般通知照舊在右下(#nst),不再貼著輸入框;分不出類的一律右下
-  const NEED_SHOW = 3;
+  // 要人按的(你被問的題目、每一席的「等你決定」、人格提案、下一步停住 / 要你做)= 「待決」分頁裡的卡,每張標出是哪一席在等、不自動消失。
+  // 四個有輸入框的畫面都有這一顆(單席在按鈕列,另外三個在 chatTools 那一列)。一般通知照舊在右下(#nst);分不出類的一律右下
   function needCards() {
     const L = [], W = ASK_WORD[askLang()];
     for (const x of pendingAsks()) L.push({ k: 'ask', h: `<div class="askbar">${askRow(x, W)}</div>` });
@@ -7690,56 +7697,16 @@
     for (const m of NT.need) L.push({ k: m.res, seat: m.seat, h: needNextHtml(m) });
     return L;
   }
-  // 18992 #967 L1 / N1:那一疊的卡在畫之前整理一次(needCards 只讀、不改狀態)。這個畫面沒有那一疊(搜尋結果、分類清單)⇒ 卡回右下;
+  // 18992 #967 L1 / N1:「待決」的卡在畫之前整理一次(needCards 只讀、不改狀態)。這個畫面沒有這顆分頁(搜尋結果、分類清單)⇒ 卡回右下;
   // 有 ⇒ 上限改了 / 關掉的回右下倒數,打字給那一席了、席不在了的收掉
   function needSweep(here) {
     NT.slot = !!here;
     for (const m of NT.need.slice()) { if (!here || ntHeldOff(m)) ntBack(m); else if (ntStayGone(m)) needDrop(m); }
   }
-  const needMoreWord = (n) => '還有 ' + n + ' 則';
-  // 5b560 #967 ①②(Andy 要打字不能先捲):輸入框永遠在畫面內,那一疊只吃剩下的高度 —— 先讓對話區縮(最少 NEED_TL_MIN),
-  // 還不夠就從後面收卡(至少留第一張),收掉的算進「還有 N 則」(疊底一列,不壓在卡上);只露完整的卡。展開全部時在自己的框裡捲
-  const NEED_TL_MIN = 100, NEED_GAP = 6;
-  function needMore(more, hid) {
-    if (!more || S.needsOpen) return;
-    const r = (Number(more.dataset.rest) || 0) + hid; more.hidden = !r; if (r) more.textContent = needMoreWord(r);
-  }
-  // r9-1:收起時記下當時視窗高;視窗長高(> 記下的 + 40)才放回來再量,拖視窗時不會一收一放
-  const NEED_FOLD_MIN = 80;
-  function needsFoldNow(back, n) { S.needsFold = true; S.needsFoldH = window.innerHeight; S.needsFoldN = n || 0; back(); if (typeof setTimeout === 'function' && typeof render === 'function') setTimeout(render, 0); }
-  function needsFit(keep) {
-    if (typeof document === 'undefined' || !document.querySelector) return;
-    const tl = document.getElementById('tl'), y0 = keep && Number.isFinite(keep.top) ? keep.top : tl ? tl.scrollTop : 0; // 重畫時用重畫前量的(新的 #tl 先被夾過)
-    // 5b560 / Andy r4「對話區一直跳」:放開高度再量會把捲動夾掉 ⇒ 量完放回(貼底 ⇒ 到底,往上捲過 ⇒ 原位)。
-    // 只在真的被夾到時才寫(9ad07 / 18992 #967 L1:每次都寫會打斷 #951 / #953 的平滑捲動、多一次排版);沒有那一疊又沒縮過 ⇒ 什麼都不碰
-    const had = !!(tl && (tl.style.maxHeight || tl.style.minHeight));
-    const back = () => { if (!tl) return; if (S.tlFree) { if (tl.scrollTop !== y0) tl.scrollTop = y0; } else if (tl.scrollTop + tl.clientHeight < tl.scrollHeight - 1) tl.scrollTop = 1e9; };
-    const n = document.querySelector('.needs'), list = n && n.querySelector('.nlist'), box = n && n.closest('.box'), send = box && box.querySelector('.send'), more = n && n.querySelector('[data-needsmore]');
-    if (!list || !send) { if (had) { tl.style.maxHeight = ''; tl.style.minHeight = ''; back(); } return; }
-    if (had) { tl.style.maxHeight = ''; tl.style.minHeight = ''; }
-    const cards = Array.from(list.children); for (const c of cards) c.hidden = false; list.style.maxHeight = ''; needMore(more, 0);
-    // 量到整頁底:框下緣 + 外面每層的下 padding / 框線(5b560:單席窗原本就超出 6px 以上,頁面整個在捲)
-    let tail = 0; for (let e = box; e && e !== document.documentElement && typeof getComputedStyle === 'function'; e = e.parentElement) { const c = getComputedStyle(e); tail += (parseFloat(c.marginBottom) || 0) + (e === box ? 0 : (parseFloat(c.paddingBottom) || 0) + (parseFloat(c.borderBottomWidth) || 0)); }
-    let over = Math.ceil(box.getBoundingClientRect().bottom + tail + (window.scrollY || 0) - window.innerHeight);
-    if (over <= 0) return back();
-    if (tl && box.contains(tl)) { const h = tl.getBoundingClientRect().height, cut = Math.min(over, Math.max(0, h - NEED_TL_MIN)); if (cut > 0) { tl.style.minHeight = '0px'; tl.style.maxHeight = Math.round(h - cut) + 'px'; over -= cut; } }
-    if (over <= 0) return back();
-    if (S.needsOpen || cards.length < 2) { const h = Math.round(list.getBoundingClientRect().height - over); if (h < NEED_FOLD_MIN) return needsFoldNow(back, cards.length + (more ? Number(more.dataset.rest) || 0 : 0)); list.style.maxHeight = h + 'px'; return back(); } // r9-1(Andy 12-09 截圖:卡被夾在按鈕列和工具列之間、蓋住截圖那一列)⇒ 剩不到一張卡的高就收進「等你決定」分頁
-    if (more && more.hidden) { more.hidden = false; over += more.getBoundingClientRect().height + NEED_GAP; }
-    let hid = 0; for (let i = cards.length - 1; i > 0 && over > 0; i--) { over -= cards[i].getBoundingClientRect().height + NEED_GAP; cards[i].hidden = true; hid++; }
-    if (over > 0) return needsFoldNow(back, cards.length + (Number(more && more.dataset.rest) || 0)); // 收到只剩第一張還放不下 ⇒ 同上
-    needMore(more, hid); back();
-  }
+  // Andy 12-10:卡只在「待決」分頁裡(needTab),點了才往上浮出;按鈕列和輸入框中間不畫卡。這裡只剩人格提案按了之後的結果一句
   function needsHtml() {
-    const L = needCards(), P = S.pp || {};
-    const msg = P.msg && P.msgAt && (P.ans || Date.now() - P.msgAt < 60000) ? `<div class="${P.msg.bad ? 'aerr' : 'aok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</div>` : ''; // 人格提案按了之後的結果一句
-    if (S.needsFold && L.length < (S.needsFoldN || 0)) S.needsFold = false; // 9ad07 #986 N2:卡變少就放回來重量一次(放不下 needsFit 會再收)
-    // Andy 12-09(r17 截圖):按「待決」之後浮出框和這一疊是同一批卡,畫了兩份 ⇒ 浮出框開著時這一疊不畫卡(浮出的方式留著、下方的取消);人格提案的結果一句照留
-    if (!L.length || S.needsFold || S.tabPop === 'need') return msg ? `<div class="needs" role="region" aria-label="要你按的">${msg}</div>` : ''; // r9-1:這一疊放不下(needsFit 量的)⇒ 卡只在「待決」分頁裡,不塞在按鈕列和輸入框中間
-    const open = !!S.needsOpen, shown = open ? L : L.slice(0, NEED_SHOW), rest = L.length - shown.length;
-    // 「還有 N 則」一律畫出來(needsFit 收卡時要用);沒有多的就先藏著
-    const more = L.length > 1 ? `<button type="button" class="k more" data-needsmore="1" data-rest="${rest}" aria-expanded="${open}"${!open && !rest ? ' hidden' : ''}>${open ? '收回' : needMoreWord(rest)}</button>` : '';
-    return `<div class="needs" role="region" aria-label="要你按的"><div class="nlist">${shown.map((c) => `<div class="ncard n${esc(c.k)}">${c.h}</div>`).join('')}</div>${more}${msg}</div>`;
+    const P = S.pp || {};
+    return P.msg && P.msgAt && (P.ans || Date.now() - P.msgAt < 60000) ? `<div class="needs"><div class="${P.msg.bad ? 'aerr' : 'aok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</div></div>` : '';
   }
   // 下一步停住(held:自動接續到上限)/ 要你做(person):從右下那一疊搬過來,卡上照舊寫是哪一席、哪一句
   function needNextHtml(m) {
@@ -9916,7 +9883,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.nlist', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
   const SC_SELF = ['.tl', '.adlg', '.nnext'];
   function scKeep(root) {
@@ -13384,6 +13351,7 @@
     try { pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }
     if (imeHold(el)) return; // 組字中不換掉輸入框;組字結束後 imeWire 補畫
     if (selHold()) return; // fc7f9 12-07:對話區拖選中 / 剛選好字不重畫;放開、收掉選取後 selWire 補畫
+    if (tabHold()) return; // 按住分頁鈕時不換掉它
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
     if (S.pair) {
       if (S.gPre === undefined) { S.gPre = 1; guideLoad().then(() => { if (S.guide) render(); }); }
@@ -13407,13 +13375,13 @@
     const ghf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ghnum]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
     const sqe = document.getElementById('sq'), sqF = sqe && document.activeElement === sqe ? { a: sqe.selectionStart, b: sqe.selectionEnd } : null;
     const ezf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ezf]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
-    const ae = document.activeElement, ansF = ae && ae.dataset && ae.dataset.ansfor ? { card: ae.dataset.ansfor, a: ae.selectionStart, pop: !!(ae.closest && ae.closest('.tabpop')) } : null; // pop:同一張卡在「等你決定」清單和那一疊各一份(afb95 #986 N1)
+    const ae = document.activeElement, ansF = ae && ae.dataset && ae.dataset.ansfor ? { card: ae.dataset.ansfor, a: ae.selectionStart, pop: !!(ae.closest && ae.closest('.tabpop')) } : null; // pop:同一張卡在「待決」和右欄各一份 ⇒ 重畫後游標回到原本那一份
     const seat = S.mode !== 'shared' && S.mode !== 'cat' ? seatById(S.mode) : null;
     if (S.mode === 'node' && !S.nt) S.mode = 'shared';
     if (S.mode === 'cat' && !S.cat) S.mode = 'shared';
     if (S.mode !== 'shared' && S.mode !== 'node' && S.mode !== 'cat' && !seat && S.seats.length) S.mode = 'shared';
     const P = present();
-    needSweep(!S.q.trim() && S.mode !== 'cat'); // 那一疊只畫在有輸入框的畫面(單席 / 舊席 / 共同對話 / 樹項目)
+    needSweep(!S.q.trim() && S.mode !== 'cat'); // 「待決」只在有輸入框的畫面(單席 / 舊席 / 共同對話 / 樹項目)
     // 0eed7 VERIFY-humanpath N1:單擊頭像是插 @、雙擊才開席窗,停止鈕在席窗裡 ⇒ 頭像下多一個看得到的「開」
     // a9136 654162420:停掉的席可以收掉(act seat_archive);先在頁面上問一次,不用瀏覽器彈窗
     const aa = S.archAsk && seatById(S.archAsk);
@@ -13457,7 +13425,7 @@
     if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 換窗換了新的 #tl:剛才判到是滑鼠就直接掛上,第一格不再照原生跳(aeb5c N2)
     if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; } // 先放「回到最新」(它佔位),再捲:反過來會停在離底 29 px // 捲動節點留著又沒貼底:不寫回(寫了會打斷正在捲的平滑動畫) // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
     apRestore(el, apK); // S1b 2
-    needsFit(keepScroll); tabFlPaint(); tabPopPlace(); floatClamp(); // 量好再還原捲動(那一疊的捲動在 .nlist)
+    tabFlPaint(); tabPopPlace(); floatClamp();
     queueMicrotask(() => scRestore(el, scK)); // fc7f9 12-07:等 data-sty 套上(MutationObserver 那一輪)再寫回;當下寫會逼瀏覽器先排一次還沒套樣式的矮頁面，整頁被夾掉約 40px(Chrome 158 實量):加夥伴視窗停在原地
     if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); } // 開頁播一輪(不能播就算了,下次回到前景再看時間)
     heatMount(); // 即時熱度:常駐節點放回位子
@@ -14087,7 +14055,7 @@
       S.sending = false; return tick(true);
     }
     const aq = x.closest('[data-askq]'); if (aq) return askQuick(aq.dataset.acard, aq.dataset.askq);
-    const ao = x.closest('[data-askopen]'); if (ao && !x.closest('dialog')) return openAt(ao.dataset.askopen, ao.dataset.amid, '');
+    const ao = x.closest('[data-askopen]'); if (ao && !x.closest('dialog')) { S.tabPop = null; return openAt(ao.dataset.askopen, ao.dataset.amid, ''); }
     const pk = x.closest('[data-pick]');
     if (pk) return answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);
     const rsm = x.closest('[data-resume]');
@@ -14146,10 +14114,9 @@
     if (S.add && x.closest('[data-dgon]')) { dgSet(true); return; }
     if (S.add && x.closest('[data-dgoff]')) { dgSet(false); return; }
     // 人格提案的核准 / 不要 / 看改了什麼:「等你決定」頂端和「我的 AI 夥伴」兩處都有,不管加夥伴視窗開不開(9ad07 12-07)
-    { const nm = x.closest('[data-needsmore]'); if (nm) { S.needsOpen = !S.needsOpen; return render(); }
-      const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); if (m) { needDrop(m); ntGo(m); render(); } return; }
+    { const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); S.tabPop = null; if (m) { needDrop(m); ntGo(m); } return render(); }
       const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }
-      if (x.closest('.needs [data-nalink]')) return naGo(); }
+      if (x.closest('.tabpop [data-nalink]')) { S.tabPop = null; return naGo(); } }
     { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok); const ppn = x.closest('[data-ppno]'); if (ppn) return ppDeny(ppn.dataset.ppno);
       const pps = x.closest('[data-ppsee]'); if (pps) { (S.ppDiff = S.ppDiff || {})[pps.dataset.ppsee] = true; return render(); }
       const ppd = x.closest('[data-ppdiff]'); if (ppd) { const D = (S.ppDiff = S.ppDiff || {}), k = ppd.dataset.ppdiff; D[k] = !D[k]; return render(); } }
@@ -14515,6 +14482,7 @@
     }
   });
   imeWire(document, render);
+  tabPressWire(document, render);
   selWire(document, render);
   // r9-1 分頁浮出的清單:Esc 關(掛 document:點過對話區後焦點在 body,掛 #app 收不到),焦點回到那顆分頁鈕
   document.addEventListener('keydown', (e) => { if (!S.tabPop || e.key !== 'Escape' || (typeof imeBusy === 'function' && imeBusy(e))) return; const k = S.tabPop; S.tabPop = null; e.preventDefault(); e.stopPropagation(); render(); const back = () => { const t = document.querySelector('[data-tabpop="' + k + '"]'); if (t && document.activeElement !== t) t.focus(); }; back(); setTimeout(back, 0); }, true); // 焦點在清單裡的輸入框時,重畫把它拿掉 ⇒ 畫完再放回分頁鈕 // capture:#app 裡別的 Esc 處理(收藏、紀錄…)停止傳遞時也收得到

@@ -39,7 +39,7 @@ k 'if (oaKind(c)) { if (' 'if (false) { if ('
 # OA12 等人卡出暫不處理
 k 'if (x.card && !(x.oa && x.oa.waiting)) b.push(' 'if (x.card) b.push('
 # OA13 席面板小框接核准卡
-k '&& !oaKind(x) && !S.dismissed.has(x.card_id));' '&& !S.dismissed.has(x.card_id));'
+k '&& !oaKind(x) && !S.dismissed.has(x.card_id) && x.kind' '&& !S.dismissed.has(x.card_id) && x.kind'
 # OA14 送沒列的時效
 k '|| !a.holds.includes(choice) || !oaSeenAll(a, st)' '|| !oaSeenAll(a, st)'
 # OA15 沒看全也送
