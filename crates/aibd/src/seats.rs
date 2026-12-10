@@ -4269,7 +4269,11 @@ pub(crate) async fn start_session(
                 if let Some(code) = ended {
                     return Err(serde_json::json!({
                         "code": code,
-                        "message": "the seat's right ended while it was being started; it was stopped",
+                        "message": if code == crate::site_bind::STILL_RUNS {
+                            "the seat's right ended while it was being started; it could not be stopped"
+                        } else {
+                            "the seat's right ended while it was being started; it was stopped"
+                        },
                     }));
                 }
             }

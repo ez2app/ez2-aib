@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SP1–SP35: the page of the AIs that manage a site. Nothing changed: it opens unasked; changed: both sides and a fingerprint; the host's no
+# SP1–SP36: the page of the AIs that manage a site. Nothing changed: it opens unasked; changed: both sides and a fingerprint; the host's no
 # or no answer: no fingerprint. Any role can be bound. All turn the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -78,3 +78,5 @@ k apps/web/dist/ws.js "if (!lost) F.key = idem();" ""
 k apps/web/dist/ws.js "&& b.persona === F.pick && !had.has(b.seat))" "&& b.persona === F.pick && had.has(b.seat))"
 # SP35 one that waits for its turn can be opened again (red on bnd_queued_still_off)
 k apps/web/dist/ws.js "return s ? !isStopped(s) : b.running === true;" "return s ? (lastSession(b.seat) || {}).state === 'running' : b.running === true;"
+# SP36 it goes on after its right ended, and the page does not say so (red on bnd_still_runs_hidden)
+k apps/web/dist/ws.js "site_bind_still_runs: '這個 AI" "site_bind_still_run: '這個 AI"

@@ -45,12 +45,14 @@ pub fn ends(v: &Result<Verdict, &'static str>) -> Option<&'static str> {
 
 /// Stops `seat` because its right ended: its windows, cards and calls, then its program. Blocks for
 /// the stop.
-pub fn stop(st: &AppState, seat: &str, code: &'static str) {
+pub fn stop(st: &AppState, seat: &str, code: &'static str) -> bool {
     with_why(|w| w.insert(seat.to_owned(), code));
     tracing::info!(seat_id = %seat, code, "a site seat's right ended: stopped");
-    if !halt(st, seat) {
+    let stopped = halt(st, seat);
+    if !stopped {
         tracing::warn!(seat_id = %seat, code, "a site seat whose right ended could not be stopped");
     }
+    stopped
 }
 
 /// The seat's windows, cards and calls end, then its program; whether that was stopped.
@@ -183,8 +185,16 @@ pub fn ended_meanwhile(
     was: Option<&site_bind::Kept>,
 ) -> Option<&'static str> {
     let code = site_bind::still(&crate::registry::data_of(st), was).err()?;
-    stop(st, seat, code);
-    Some(code)
+    Some(told(code, stop(st, seat, code)))
+}
+
+/// What a start whose right ended meanwhile is answered: why, or that its program still runs.
+fn told(code: &'static str, stopped: bool) -> &'static str {
+    if stopped {
+        code
+    } else {
+        site_bind::STILL_RUNS
+    }
 }
 
 /// `seat`'s program was started: from now on its right is looked at every
@@ -305,6 +315,22 @@ mod tests {
         });
         assert!(t.join().is_err());
         assert!(!*on(), "reason: watch_stays_gone");
+    }
+
+    #[test]
+    fn a_program_that_could_not_be_stopped_is_not_called_stopped() {
+        let no = site_bind::NOT_BOUND;
+        assert_eq!(told(no, true), no, "reason: why_not_told");
+        assert_eq!(
+            told(no, false),
+            site_bind::STILL_RUNS,
+            "reason: still_runs_not_told"
+        );
+        assert_eq!(
+            site_bind::start_code(site_bind::STILL_RUNS),
+            Some(site_bind::STILL_RUNS),
+            "reason: still_runs_no_word"
+        );
     }
 
     /// Every start of a site seat begins the watch, and the host's no at a tool stops the seat.

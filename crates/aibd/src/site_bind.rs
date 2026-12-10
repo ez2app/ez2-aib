@@ -26,6 +26,8 @@ pub const REBIND: &str = "site_bind_rebind";
 pub const NOT_OFF: &str = "site_bind_not_off";
 /// The grant is there and cannot be read.
 pub const UNREAD: &str = "site_bind_unread";
+/// The right ended while the program was being started, and the program could not be stopped.
+pub const STILL_RUNS: &str = "site_bind_still_runs";
 /// The owner's operation: one AI manages one site (reads, cache flush; pushes still need a window).
 pub const OP_OPEN: &str = "seat.open_site";
 /// The grants, one file a seat, under the data folder's [`crate::site_seat::DIR`].
@@ -577,10 +579,11 @@ pub fn start_code(code: &str) -> Option<&'static str> {
         "ez2_too_fast",
         "ez2_no_endpoint",
     ];
-    const HERE: [&str; 6] = [
+    const HERE: [&str; 7] = [
         NOT_BOUND,
         CHANGED,
         UNREAD,
+        STILL_RUNS,
         "site_role_file",
         crate::site_seat::FOLDER,
         crate::site_bind_args::ARGS,

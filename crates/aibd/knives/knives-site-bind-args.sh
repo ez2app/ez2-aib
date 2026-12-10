@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# SA1–SA35: a site seat starts with the very words its right is for, in its own folder; a new
+# SA1–SA36: a site seat starts with the very words its right is for, in its own folder; a new
 # fingerprint never takes a chat to another customer; an end is an end.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -78,3 +78,5 @@ b a_right_that_ended_on_the_way_starts_nothing "    if of_seat(data, &was.grant.
 f the_watch_is_wired seats.rs "crate::site_bind::still(&data, was.as_ref())" "{ let _ = (&data, &was); Ok::<(), &'static str>(()) }"
 # SA35 nor right after the start (red on end_on_the_way_not_seen)
 f the_watch_is_wired seats.rs "crate::site_bind_watch::ended_meanwhile(&st2, &id, right.as_ref())" "{ let _ = (&st2, &id, &right); None::<&'static str> }"
+# SA36 a program that goes on is called stopped (red on still_runs_not_told)
+f a_program_that_could_not_be_stopped_is_not_called_stopped site_bind_watch.rs "    if stopped {" "    if stopped || !code.is_empty() {"

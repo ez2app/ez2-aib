@@ -8977,6 +8977,7 @@ const shortcutChecks = (async () => {
     // 紀錄不能信、換了客戶:沒有指紋鈕,只有解除(先問一次);硬叫重新確認也不送
     ok(!h.includes('data-bnd="renew"') && h.includes('class="k danger" data-bnd="end"') && h.includes('再綁定新的一位'), 'reason: bnd_finger_on_an_untrusted_record'); { const n = T.n('finger:site_bind_renew'); await T.X.bndRenew('seat_a'); ok(T.n('finger:site_bind_renew') === n, 'reason: bnd_renew_sent_anyway'); }
     // 主機說不行、或沒問到:沒有指紋鈕
+    { const U = mk([B('seat_a')]); await U.X.bndLoad(); U.fail.seat_restart = { code: 'restart_refused', body: { message: 'site_bind_still_runs' } }; await U.X.bndGo('seat_a'); ok(U.html().includes('還沒停下來'), 'reason: bnd_still_runs_hidden'); }
     for (const c of ['site_card_expired', 'ez2_unreachable']) { const U = mk([B('seat_a')]); await U.X.bndLoad(); U.fail.seat_restart = { code: 'restart_refused', body: { message: c } }; await U.X.bndGo('seat_a'); h = U.html(); ok(!h.includes('data-bnd="renew"') && h.includes(T.X.BND_W['zh-TW'].e[c]) && !U.n('site_bind_check'), 'reason: bnd_finger_where_it_does_not_help ' + c); }
     // 資料夾裡有檔擋著:說是哪一個檔
     T.fail.seat_restart = { code: 'restart_refused', body: { message: 'folder_refused' } }; T.reply.site_bind_check = { done: true, state: 'same', file: '<CLAUDE.md' }; await T.X.bndGo('seat_a'); h = T.html(); ok(h.includes('「&lt;CLAUDE.md」') && !h.includes('data-bnd="renew"'), 'reason: bnd_file_not_named');
