@@ -1321,6 +1321,53 @@ fn a_held_slot_is_rechecked_in_the_background_and_released() {
     assert!(s.start(one_req()).is_ok(), "the released slot is usable");
 }
 
+static LATER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn later_spawn(
+    _: &aibd::platform::session::Spec,
+    _: Option<std::sync::Arc<aibd::lineage::Lineage>>,
+) -> Result<Box<dyn aibd::platform::session::Running>, aibd::platform::session::SpawnFail> {
+    Ok(Box::new(Unreadable(&LATER, 2)))
+}
+
+/// Andy 12-10: what kept a stopped seat's slot was gone minutes later, and nothing looked any
+/// more. The window over with the slot still held, the slow re-check goes on and gives it back;
+/// `session.slot_held` was said first.
+#[test]
+fn a_slot_still_held_after_the_window_is_given_back_by_the_slow_recheck() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = std::sync::Arc::new(aib_store::Store::open(&tmp.path().join("db.sqlite")).unwrap());
+    let s = aibd::sessions::Sessions::new(
+        store.clone(),
+        None,
+        later_spawn,
+        1,
+        tmp.path().to_path_buf(),
+    );
+    // the stop and the one pass of the window cannot look; the slow pass, 2 s later, can
+    s.set_rescan_windows_for_test(
+        Duration::from_secs(3),
+        Duration::from_millis(500),
+        Duration::from_secs(2),
+    );
+    let rec = s.start(one_req()).unwrap();
+    assert!(s.stop(&rec.id, Duration::ZERO).unwrap().holds_slot);
+    assert!(
+        wait_until(Duration::from_secs(10), || s.slots_in_use() == 0),
+        "reason: slot_never_came_back"
+    );
+    let evs: Vec<String> = rescan_events(&store, &rec.id)
+        .into_iter()
+        .map(|(kind, _)| kind)
+        .collect();
+    assert_eq!(
+        evs,
+        ["session.slot_held", "session.slot_released"],
+        "reason: not_given_back_by_the_slow_recheck"
+    );
+    assert!(s.start(one_req()).is_ok(), "the released slot is usable");
+}
+
 /// ... and when every re-check in the window still cannot look, the slot
 /// stays held and `session.slot_held` records the reason.
 #[test]

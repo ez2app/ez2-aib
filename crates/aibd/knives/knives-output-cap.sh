@@ -53,3 +53,11 @@ oc '            && !out.starts_with(b"{\"type\":\"assistant\"")' \
 oc '        out.truncate(cap);' \
    '        out.truncate(cap.max(usize::MAX)); // knife' \
    only_a_long_base64_value_is_left_out
+# OC13 a long value ends at the first byte that is not base64: the rest of a key after it is stored (afb95 L1)
+oc '            let long = n > MAX_BASE64;' \
+   '            let long = n > MAX_BASE64 && false; // knife' \
+   only_a_long_base64_value_is_left_out
+# OC14 an escaped quote ends the value
+oc "                b != b'\\n' && (b != b'\"' || self.escaped)" \
+   "                b != b'\\n' && (b != b'\"' || (self.escaped && false)) // knife" \
+   only_a_long_base64_value_is_left_out
