@@ -73,7 +73,7 @@ fn site_seat(st: &AppState, seat: &str) -> Result<aib_store::SeatMeta, &'static 
 }
 
 /// The sessions of `seat` that have not ended.
-fn sessions_of(st: &AppState, seat: &str) -> Vec<String> {
+pub(crate) fn sessions_of(st: &AppState, seat: &str) -> Vec<String> {
     st.sessions
         .list()
         .into_iter()
@@ -130,6 +130,7 @@ pub async fn list(st: &AppState) -> Response {
                     "running": !sessions_of(&s, &m.seat_id).is_empty(),
                     "at": kept.as_ref().ok().map(|k| k.grant.at),
                     "code": kept.err(),
+                    "stopped": crate::site_bind_watch::why(&m.seat_id),
                 }))
             })
             .collect::<Vec<_>>())
@@ -243,12 +244,7 @@ pub async fn end(st: &AppState, body: Value) -> Response {
             Ok(()) | Err(site_bind::NOT_BOUND) => {}
             Err(c) => return Err(c),
         }
-        crate::site_seat::seat_ended(&seat);
-        let stopped = sessions_of(&s, &seat)
-            .iter()
-            .map(|id| s.sessions.stop(id, crate::sessions::DEFAULT_GRACE).is_ok())
-            .fold(true, |all, one| all && one);
-        Ok(stopped)
+        Ok(crate::site_bind_watch::halt(&s, &seat))
     })
     .await;
     crate::site_seat::changed(st).await;
@@ -359,12 +355,16 @@ mod tests {
         let src = include_str!("site_bind_page.rs");
         let src = &src[..src.find("mod tests").unwrap()];
         let end = &src[src.find("pub async fn end(").unwrap()..src.find("/// [`ROLE`]").unwrap()];
-        let at = |s: &str| end.find(s).expect("reason: end_step_missing");
-        let (right, cards, stop) = (
-            at("site_bind::unbind("),
-            at("site_seat::seat_ended("),
-            at("sessions.stop("),
+        let halt = include_str!("site_bind_watch.rs");
+        let halt = &halt[halt.find("pub fn halt(").unwrap()..halt.find("fn live(").unwrap()];
+        let at = |src: &str, s: &str| src.find(s).expect("reason: end_step_missing");
+        assert!(
+            at(end, "site_bind::unbind(") < at(end, "site_bind_watch::halt("),
+            "reason: end_order"
         );
-        assert!(right < cards && cards < stop, "reason: end_order");
+        assert!(
+            at(halt, "site_seat::seat_ended(") < at(halt, "sessions.stop("),
+            "reason: halt_order"
+        );
     }
 }

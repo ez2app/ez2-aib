@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SP1–SP20: the page of the AIs that manage a site. Nothing changed: it opens unasked; changed: both sides and a fingerprint; the host's no
+# SP1–SP21: the page of the AIs that manage a site. Nothing changed: it opens unasked; changed: both sides and a fingerprint; the host's no
 # or no answer: no fingerprint. Any role can be bound. All turn the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -48,3 +48,5 @@ k apps/web/dist/ws.js "const bind = typeof bndCan === 'function' && bndCan() && 
 k apps/web/dist/ws.js "site_stopped: '網站停著。請先恢復網站', " ""
 # SP20 aibd gives a reason the page has no words for (red on bnd_code_without_words)
 k crates/aibd/src/site_bind.rs "pub const NOT_BOUND: &str = \"site_not_bound\";" "pub const NOT_BOUND: &str = \"site_bind_none\";"
+# SP21 an AI that aibd stopped just looks stopped (red on bnd_stop_not_said)
+k apps/web/dist/ws.js "\${!b.running && b.stopped && !C ?" "\${false ?"

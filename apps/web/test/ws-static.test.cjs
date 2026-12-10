@@ -8967,6 +8967,8 @@ const shortcutChecks = (async () => {
     // 解除與換角色不用指紋;解除要先問一次;程式沒停要講
     T = mk([B('seat_a', { running: true })]); await T.X.bndLoad(); await T.tap('end', 'seat_a'); ok(!T.n('site_bind_end') && T.html().includes('data-bnd="endgo"'), 'reason: bnd_end_not_asked'); T.reply.site_bind_end = { done: true, stopped: false }; await T.tap('endgo'); ok(T.n('site_bind_end') === 1 && T.html().includes('還沒停下來'), 'reason: bnd_end_half_hidden');
     await T.tap('role', 'seat_a'); await T.tap('pick', 'aib000'); await T.tap('rolego'); const r = T.calls.find((c) => c[0] === 'site_bind_role'); ok(r && r[1].seat === 'seat_a' && r[1].persona === 'aib000', 'reason: bnd_role_body ' + JSON.stringify(r));
+    // aibd 讓它停下(授權到期、主機說不行):那一位底下寫原因;在跑或正在檢查就不寫舊的
+    T = mk([B('seat_a', { stopped: 'site_card_expired' }), B('seat_b', { stopped: 'site_not_yours', running: true })]); await T.X.bndLoad(); h = T.html(); ok(h.includes('AIB 已讓它停下') && h.includes(T.X.BND_W['zh-TW'].e.site_card_expired) && !h.includes(T.X.BND_W['zh-TW'].e.site_not_yours), 'reason: bnd_stop_not_said');
     // 別的站的、已解除的不畫在這裡;停掉的網站不能開也不能綁;在跑的給看對話
     T = mk([B('seat_a'), B('seat_b', { site: 'bbbb2345' }), B('seat_c', { code: 'site_not_bound' }), B('seat_d', { running: true })]); await T.X.bndLoad(); h = T.html();
     ok(h.includes('N-seat_a') && !h.includes('N-seat_b') && !h.includes('N-seat_c') && h.includes('data-go="seat_d"'), 'reason: bnd_other_site_shown'); h = T.html('stopped'); ok(/data-bnd="open" data-bndv="seat_a" disabled/.test(h) && /data-bnd="add"[^>]* disabled/.test(h), 'reason: bnd_stopped_site_opens');

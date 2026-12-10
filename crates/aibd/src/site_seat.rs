@@ -1671,9 +1671,18 @@ pub async fn seat_act(
     let gone = listening.0.clone();
     let rt = tokio::runtime::Handle::current();
     let (d2, s2, provider) = (data.clone(), seat_id.to_owned(), meta.provider.clone());
+    // the right ended, said at this very call: the seat is stopped below
+    let over: Arc<std::sync::Mutex<Option<&'static str>>> = Arc::default();
+    let (st2, sid2, said) = (st.clone(), seat_id.to_owned(), over.clone());
     let by = Caller {
         gone,
-        may: Box::new(move |h, need| crate::site_bind::may_now(&d2, &s2, &provider, h, need)),
+        may: Box::new(move |h, need| {
+            let got = crate::site_bind::may_now(&d2, &s2, &provider, h, need);
+            if let Some(c) = got.err().and_then(crate::site_bind::ended) {
+                *said.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
+            }
+            got
+        }),
         tell: Box::new(move || {
             let st = st.clone();
             rt.spawn(async move { changed(&st).await });
@@ -1681,6 +1690,18 @@ pub async fn seat_act(
     };
     let done =
         tokio::task::spawn_blocking(move || call(&data, &sid, root.as_deref(), &ask, &by)).await;
+    let over = *over.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(code) = over {
+        // beside the answer: the stop takes seconds
+        tokio::spawn(async move {
+            let st3 = st2.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::site_bind_watch::stop(&st2, &sid2, code)
+            })
+            .await;
+            changed(&st3).await;
+        });
+    }
     match done {
         Ok(Ok(v)) => axum::Json(v).into_response(),
         Ok(Err(c @ "site_unknown")) => refuse(StatusCode::NOT_FOUND, c),

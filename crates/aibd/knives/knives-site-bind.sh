@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SB1–SB38: a seat's right to work on a site, signed once by the owner and held against what is true
+# SB1–SB44: a seat's right to work on a site, signed once by the owner and held against what is true
 # now before every start. Both ways: what lets too much through, and what stops or asks for nothing.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -34,7 +34,7 @@ r a_tool_needs_the_grant_and_the_card "        && g.seat == seat" ""
 # SB13 the customer's card has expired and the tools go on (red on tool_after_expiry)
 r a_tool_needs_the_grant_and_the_card "    crate::ez2_host::card_of(data, &g.customer, now).map(|_| ())" "    Ok(())"
 # SB14 a seat's own calls are not given the check (red on right_not_wired)
-s no_site_tool_runs_without_the_right "Box::new(move |h, need| crate::site_bind::may_now(&d2, &s2, &provider, h, need))" "Box::new(move |h, need| { let _ = (&d2, &s2, &provider, h, need); Ok(()) })"
+s no_site_tool_runs_without_the_right "let got = crate::site_bind::may_now(&d2, &s2, &provider, h, need);" "let got: Result<(), &'static str> = { let _ = (&d2, &s2, &provider, h, need); Ok(()) };"
 # SB15 a cache flush lives on an older yes of the host (red on need_of_site_cache_flush)
 s no_site_tool_runs_without_the_right "Ask::PhpReload { .. } | Ask::CacheFlush { .. } => Need::Act," "Ask::PhpReload { .. } => Need::Act, Ask::CacheFlush { .. } => Need::Read,"
 # SB16 the host's yes outlives a sleep (red on yes_slept)
@@ -79,8 +79,20 @@ f the_page_is_told_what_a_fingerprint_can_mend crates/aibd/src/site_bind_page.rs
 # SB35 a field nobody reads is taken (red on field_taken)
 f a_body_names_one_seat_and_nothing_unknown crates/aibd/src/site_bind_page.rs "        .all(|k| k == \"type\" || k == \"seat\" || more.contains(&k.as_str()))" "        .all(|k| k == \"type\" || k == \"seat\" || more.contains(&k.as_str()) || k == \"ticket\")"
 # SB36 the cards of a seat with no right stay open (red on end_step_missing)
-f the_end_takes_the_right_first crates/aibd/src/site_bind_page.rs "        crate::site_seat::seat_ended(&seat);" ""
+f the_end_takes_the_right_first crates/aibd/src/site_bind_watch.rs "    crate::site_seat::seat_ended(seat);" ""
 # SB37 an ended seat keeps its windows (red on ended_window)
 f an_ended_seat_has_no_window_and_no_card crates/aibd/src/site_seat.rs "        self.open.retain(|w| w.0 != seat);" "        let _ = &self.open;"
 # SB38 a card of an ended seat can still be let go on (red on ended_card)
 f an_ended_seat_has_no_window_and_no_card crates/aibd/src/site_seat.rs "self.waiting.iter_mut().filter(|c| c.seat == seat)" "self.waiting.iter_mut().filter(|c| c.seat != c.seat)"
+# SB39 a seat goes on after the host's no (red on no_goes_on)
+f only_a_known_end_of_the_right_stops_a_seat crates/aibd/src/site_bind_watch.rs "        Ok(Verdict::Blocked(c)) => Some(*c)," "        Ok(Verdict::Blocked(_)) => None,"
+# SB40 a seat is stopped because the host was not reached (red on not_known_stopped)
+f only_a_known_end_of_the_right_stops_a_seat crates/aibd/src/site_bind_watch.rs "        Ok(Verdict::Same | Verdict::Unread(_)) | Err(_) => None," "        Ok(Verdict::Unread(c)) => Some(*c), Ok(Verdict::Same) | Err(_) => None,"
+# SB41 the look comes too seldom (red on watch_too_slow)
+f a_right_that_ended_is_seen_within_five_minutes crates/aibd/src/timers.rs "    secs(100)," "    secs(300),"
+# SB42 a start is not watched (red on start_not_watched)
+f the_watch_is_wired crates/aibd/src/seats.rs "                crate::site_bind_watch::started(st, seat_id);" ""
+# SB43 the host's no at a tool leaves the seat running (red on no_at_a_tool_goes_on)
+f the_watch_is_wired crates/aibd/src/site_seat.rs "crate::site_bind_watch::stop(&st2, &sid2, code)" "{ let _ = (&st2, &sid2, code); }"
+# SB44 a tool told no does not end the seat (red on no_not_an_end)
+r a_tool_told_no_ends_the_seat_and_not_known_does_not "    [NOT_BOUND, CHANGED]" "    [NOT_BOUND, UNREAD]"

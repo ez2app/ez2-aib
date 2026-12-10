@@ -176,6 +176,15 @@ const BLOCKED: [&str; 7] = [
     "site_not_on_card",
 ];
 
+/// Whether a code of [`may_now`] says that the right ended, so the seat is stopped; not that it is
+/// not known.
+pub fn ended(code: &str) -> Option<&'static str> {
+    [NOT_BOUND, CHANGED]
+        .into_iter()
+        .chain(BLOCKED)
+        .find(|c| *c == code)
+}
+
 /// Holds `now` against the grant. The host first: while it says no or nothing, no fingerprint is
 /// offered, whatever else changed.
 pub fn check(kept: &Kept, now: &Now, verify: &dyn Fn(&[u8], &[u8]) -> bool) -> Verdict {
@@ -1021,6 +1030,16 @@ mod tests {
             assert_eq!(g.seat, "seat_a", "reason: again_other_seat");
             offered(t, g, &ask, Some("seat_a"), 10);
             assert_eq!(again(t, seat), None, "reason: again_for_another");
+        }
+    }
+
+    #[test]
+    fn a_tool_told_no_ends_the_seat_and_not_known_does_not() {
+        for c in [NOT_BOUND, CHANGED, "site_card_expired", "site_not_yours"] {
+            assert_eq!(ended(c), Some(c), "reason: no_not_an_end");
+        }
+        for c in ["ez2_unreachable", "ez2_too_fast", UNREAD] {
+            assert_eq!(ended(c), None, "reason: not_known_an_end");
         }
     }
 

@@ -4205,6 +4205,9 @@ pub(crate) async fn start_session(
     let seat = seat_id.to_owned();
     match tokio::task::spawn_blocking(move || s.start_gated(Some(seat), req, asked)).await {
         Ok(Ok(rec)) => {
+            if mode == crate::site_seat::MODE {
+                crate::site_bind_watch::started(st, seat_id);
+            }
             // S89-live-4: a session that waits for a slot is answered with its place in the
             // queue and the slots (the open said 201 with nothing about the limit)
             let rec = if rec.state == "pending" {
