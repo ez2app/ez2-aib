@@ -16,6 +16,9 @@ const PREFIX: &str = "ez2-site-op-v1";
 /// so a v1 signature never verifies a v2 action nor the other way round. The action's parameters
 /// are fixed lines between the target and the plan id.
 const PREFIX_V2: &str = "ez2-site-op-v2";
+/// The three actions on a customer's own access (DESIGN-gate-signed-ops r1 §2): again a prefix
+/// of their own. A program that does not know it refuses the plan.
+const PREFIX_V3: &str = "ez2-site-op-v3";
 const MAX_VALIDITY: u64 = 600;
 
 #[derive(Clone, Copy)]
@@ -53,6 +56,57 @@ pub enum Target<'a> {
         code: &'a str,
         push_id: &'a str,
     },
+    /// v3: one ssh key onto one site until `until`
+    SshKeyAdd {
+        of: Access<'a>,
+        fingerprint: &'a str,
+        until: &'a str,
+    },
+    /// v3: one ssh key away from every site
+    SshKeyRemove {
+        of: Access<'a>,
+        fingerprint: &'a str,
+    },
+    /// v3: one login to the site's administration; only the token's hash leaves the page
+    LoginLink {
+        of: Access<'a>,
+        token_sha256: &'a str,
+    },
+}
+
+/// What every v3 action names: the site, its domain (what the person reads) and who signs.
+#[derive(Clone, Copy)]
+pub struct Access<'a> {
+    pub code: &'a str,
+    pub member: &'a str,
+    pub domain: &'a str,
+}
+
+impl Access<'_> {
+    fn ok(&self) -> bool {
+        code_ok(self.code)
+            && aib_cloud::site::valid_code(self.member)
+            && aib_cloud::edge::valid_domain(self.domain)
+    }
+
+    fn lines(&self) -> String {
+        format!("member {}\ndomain {}\n", self.member, self.domain)
+    }
+}
+
+/// `SHA256:` and 43 of unpadded base64, as `ssh-keygen -lf` prints it.
+pub fn fingerprint_ok(fp: &str) -> bool {
+    fp.strip_prefix("SHA256:").is_some_and(|b| {
+        b.len() == 43
+            && b.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+    })
+}
+
+/// A key's end as it is signed, `YYYY-MM-DDThh:mm:00Z`, in Unix seconds.
+pub fn until_secs(until: &str) -> Option<u64> {
+    let t = aib_cloud::fresh::created_secs(until)?;
+    (t % 60 == 0 && aib_cloud::fresh::utc_stamp(t) == until).then_some(t)
 }
 
 /// A site code: 8 of `a-z` / `2-7`.
@@ -163,6 +217,22 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
             params = format!("push_id {push_id}\n");
             (PREFIX_V2, "push-undo", code)
         }
+        Target::SshKeyAdd {
+            of,
+            fingerprint,
+            until,
+        } if of.ok() && fingerprint_ok(fingerprint) && until_secs(until).is_some() => {
+            params = format!("{}fingerprint {fingerprint}\nuntil {until}\n", of.lines());
+            (PREFIX_V3, "ssh-key-add", of.code)
+        }
+        Target::SshKeyRemove { of, fingerprint } if of.ok() && fingerprint_ok(fingerprint) => {
+            params = format!("{}fingerprint {fingerprint}\n", of.lines());
+            (PREFIX_V3, "ssh-key-remove", of.code)
+        }
+        Target::LoginLink { of, token_sha256 } if of.ok() && lower_hex(token_sha256, 64) => {
+            params = format!("{}token_sha256 {token_sha256}\n", of.lines());
+            (PREFIX_V3, "login-link", of.code)
+        }
         Target::Create { domain } | Target::CreateOwn { domain }
             if aib_cloud::edge::valid_domain(domain) =>
         {
@@ -213,6 +283,29 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
         hex(&plan.nonce),
         plan.expires_at
     ))
+}
+
+/// The longest owner file anybody reads: the gate, the worker, root's look at a card, and
+/// registering, which adds no row past it (one too many would stop the customer's every signature).
+pub const OWNER_FILE_MAX: usize = 8192;
+
+/// A serial's row for the owner file out of the key's uncompressed point in base64, as
+/// [`owner_hash`] and the signature check read it; `None` when it is not such a key.
+pub fn owner_row(serial: &str, point: &str) -> Option<String> {
+    let bytes = STANDARD.decode(point).ok()?;
+    let row = format!(
+        "{serial} p256 {point} sha256:{}\n",
+        hex(&Sha256::digest(&bytes))
+    );
+    owner_key(&row, serial).is_ok().then_some(row)
+}
+
+/// `sha256:<64 hex>` of the owner key a serial signs with, out of a whole and valid owner file.
+pub fn owner_hash(owner_file: &str, serial: &str) -> Option<String> {
+    owner_key(owner_file, serial).ok().map(|k| {
+        let point = k.to_encoded_point(false);
+        format!("sha256:{}", hex(&Sha256::digest(point.as_bytes())))
+    })
 }
 
 /// Parse the owner file read from the authenticated tenant's root-owned directory.

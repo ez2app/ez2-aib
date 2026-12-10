@@ -24,6 +24,6 @@ os '        (r, Ok(())) => r,' \
    '        (r, Ok(())) => { if r.is_err() { let _ = acquire(p, op, pid); } r } // knife' \
    under_lock_refuses_while_held_and_gives_back_however_it_ends
 # SL4 a cut-off holder is taken over (its lock file rewritten: the trace of the cut-off operation gone)
-os '            Lock::TakeOver if !may_take_over(take_over, current.as_ref(), op) => {' \
-   '            Lock::TakeOver if !may_take_over(take_over, current.as_ref(), op) && false => { // knife' \
+os '            Lock::TakeOver if !may_take_over(take_over, current.as_ref(), left.as_deref(), op) => {' \
+   '            Lock::TakeOver if !may_take_over(take_over, current.as_ref(), left.as_deref(), op) && false => { // knife' \
    under_lock_refuses_while_held_and_gives_back_however_it_ends

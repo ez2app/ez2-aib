@@ -233,7 +233,7 @@ pub fn may_append(existing: &[Entry], next: &Entry) -> Result<(), String> {
     op::replay(&all).map(|_| ()).map_err(|e| e.to_string())
 }
 
-fn sync_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn sync_dir(dir: &Path) -> Result<(), String> {
     File::open(dir)
         .and_then(|d| d.sync_all())
         .map_err(|e| format!("{}: {e}", dir.display()))
@@ -606,6 +606,19 @@ pub(crate) enum TakeOver<'a> {
     /// refused until then. A holder with no journal, or one that cannot be read, left nothing
     /// else behind, so it is refused (ebab8 12:39 三 B, 3e53b).
     WithJournal(&'a Path),
+    /// Only a holder of this kind ([`kind_from_text`]): `site ssh-key remove` and `settle` take
+    /// over what another `site ssh-key` left, whose record says what it was doing (pv21 §5c). A
+    /// lock file that names no kind is not one.
+    Kind(&'a str),
+}
+
+/// The kind `site ssh-key` writes in the lock file.
+pub const SSH_KEY_KIND: &str = "ssh-key";
+
+/// The kind of operation a lock file names; `None` for one that names none.
+pub fn kind_from_text(text: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    v.get("kind")?.as_str().map(str::to_owned)
 }
 
 /// The words every refusal over a cut-off holder carries, so a caller can tell it from busy.
@@ -620,6 +633,10 @@ pub const CUT_OFF_HELP: &str = "look at the operation named in the lock file: if
 if it has none, make sure its process is gone (`pgrep -a aib-cloud-host`) and move the lock file aside (keep it): \
 mv /var/lib/aib-cloud/host.lock /var/lib/aib-cloud/host.lock.cut-off";
 
+/// The same for a lock `site ssh-key` left ([`SSH_KEY_KIND`]).
+pub const SSH_KEY_CUT_OFF_HELP: &str = "run `aib-cloud-host site ssh-key settle <site> <that operation>`, or any `site ssh-key remove`: both take this lock over. \
+The site is in /var/lib/aib-cloud/ssh-key-open/<tenant>/<that operation>.json; with no such file it had changed nothing, and any site will do. Do not move the lock file aside";
+
 /// Does operation `op` have a journal in `dir` that can be read? No file, an invalid id, an
 /// empty or unreadable journal: no.
 fn has_journal(dir: &Path, op: &str) -> bool {
@@ -633,6 +650,17 @@ pub(crate) fn acquire_with(
     p: &LockPaths,
     op: &str,
     pid: u32,
+    take_over: TakeOver<'_>,
+) -> Result<Got, String> {
+    acquire_kind(p, op, pid, None, take_over)
+}
+
+/// [`acquire_with`], the lock file naming the kind of operation when there is one.
+fn acquire_kind(
+    p: &LockPaths,
+    op: &str,
+    pid: u32,
+    kind: Option<&str>,
     take_over: TakeOver<'_>,
 ) -> Result<Got, String> {
     if !op::valid_op_id(op) {
@@ -650,16 +678,24 @@ pub(crate) fn acquire_with(
         start_time,
         boot_id: boot_id.clone(),
     };
-    let text = format!("{}\n", holder_json(&me));
+    let mut mine = holder_json(&me);
+    if let (Some(kind), Some(o)) = (kind, mine.as_object_mut()) {
+        o.insert("kind".to_owned(), json!(kind));
+    }
+    let text = format!("{mine}\n");
     guarded(p, || {
         sweep_leftovers(&p.lock);
+        let mut left = None;
         let current = match fs::read_to_string(&p.lock) {
-            Ok(t) => Some(holder_from_text(&t).unwrap_or(Holder {
-                op: String::new(),
-                pid: 0,
-                start_time: 0,
-                boot_id: String::new(),
-            })),
+            Ok(t) => {
+                left = kind_from_text(&t);
+                Some(holder_from_text(&t).unwrap_or(Holder {
+                    op: String::new(),
+                    pid: 0,
+                    start_time: 0,
+                    boot_id: String::new(),
+                }))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(format!("{}: {e}", p.lock.display())),
         };
@@ -674,10 +710,15 @@ pub(crate) fn acquire_with(
                 put_lock(&p.lock, pid, &text, write_new)?;
                 Ok(Got::Taken)
             }
-            Lock::TakeOver if !may_take_over(take_over, current.as_ref(), op) => {
+            Lock::TakeOver if !may_take_over(take_over, current.as_ref(), left.as_deref(), op) => {
+                let help = if left.as_deref() == Some(SSH_KEY_KIND) {
+                    SSH_KEY_CUT_OFF_HELP
+                } else {
+                    CUT_OFF_HELP
+                };
                 Err(match &current {
                     Some(h) => format!(
-                        "operation {} (pid {}) {CUT_OFF}; the lock file is left as it is; not writing ({CUT_OFF_HELP})",
+                        "operation {} (pid {}) {CUT_OFF}; the lock file is left as it is; not writing ({help})",
                         h.op, h.pid
                     ),
                     None => format!("the host lock {NOT_PROVEN_FREE}; not writing"),
@@ -689,7 +730,7 @@ pub(crate) fn acquire_with(
             }
             Lock::Busy => Err(match &current {
                 Some(h) if h.pid != 0 => format!(
-                    "host is locked by operation {} (pid {}); not writing",
+                    "{BUSY} {} (pid {}); not writing",
                     h.op, h.pid
                 ),
                 _ => format!(
@@ -701,12 +742,28 @@ pub(crate) fn acquire_with(
     })
 }
 
-fn may_take_over(take_over: TakeOver<'_>, holder: Option<&Holder>, op: &str) -> bool {
+fn may_take_over(
+    take_over: TakeOver<'_>,
+    holder: Option<&Holder>,
+    left: Option<&str>,
+    op: &str,
+) -> bool {
     match (take_over, holder) {
         (TakeOver::Always, _) => true,
         (TakeOver::Never, _) | (TakeOver::WithJournal(_), None) => false,
         (TakeOver::WithJournal(dir), Some(h)) => h.op == op || has_journal(dir, &h.op),
+        (TakeOver::Kind(kind), h) => h.is_some() && left == Some(kind),
     }
+}
+
+/// How a refusal starts when a live operation holds the host lock (the one refusal worth
+/// waiting out; see [`busy`]).
+pub const BUSY: &str = "host is locked by operation";
+
+/// Whether [`with_held`] / [`acquire`] refused because a live operation holds the lock (not a
+/// holder cut off, not a lock file that cannot be read).
+pub fn busy(refusal: &str) -> bool {
+    refusal.starts_with(BUSY)
 }
 
 /// Give the lock back. Only the holder may: the file is read back and must name `op` and
@@ -827,6 +884,34 @@ pub fn with_held<T>(
         Err(e) => return Err(format!("{e}; nothing was changed")),
     }
     let r = f(&Held { paths: p, op, pid });
+    give_back(p, op, pid, r)
+}
+
+/// [`with_held`] for `site ssh-key` (pv21 §5c): the lock file names its kind, and with
+/// `take_over` a lock another `site ssh-key` was cut off holding is taken over, `f` getting that
+/// operation's id. Every other holder cut off is refused as ever.
+pub fn with_held_ssh_key<T>(
+    p: &LockPaths,
+    op: &str,
+    pid: u32,
+    take_over: bool,
+    f: impl FnOnce(&Held, Option<&str>) -> Result<T, String>,
+) -> Result<T, String> {
+    let how = if take_over {
+        TakeOver::Kind(SSH_KEY_KIND)
+    } else {
+        TakeOver::Never
+    };
+    let old = match acquire_kind(p, op, pid, Some(SSH_KEY_KIND), how) {
+        Ok(Got::Taken) => None,
+        Ok(Got::TookOver(h)) => Some(h.op),
+        Err(why) => return Err(format!("{why}; nothing was changed")),
+    };
+    let r = f(&Held { paths: p, op, pid }, old.as_deref());
+    give_back(p, op, pid, r)
+}
+
+fn give_back<T>(p: &LockPaths, op: &str, pid: u32, r: Result<T, String>) -> Result<T, String> {
     match (r, release(p, op, pid)) {
         (r, Ok(())) => r,
         (Ok(_), Err(e)) => Err(format!("done, but the host lock was not given back: {e}")),
@@ -1901,6 +1986,58 @@ mod tests {
         };
         fs::write(&p.lock, holder_json(&old).to_string()).unwrap();
         assert_eq!(acquire(&p, OP2, 200).unwrap(), Got::TookOver(old));
+    }
+
+    /// pv21 §5c: `site ssh-key` takes over only what a `site ssh-key` was cut off holding; a lock
+    /// of any other kind, one naming none, and one whose holder is alive are left as they are.
+    #[test]
+    fn an_ssh_key_lock_is_taken_over_only_from_an_ssh_key_operation_that_is_gone() {
+        let d = scratch("kind");
+        let p = paths(&d, BOOT_A);
+        fake_proc(&p.proc_root, 200, 6000);
+        let held = |kind: Option<&str>| {
+            let old = Holder {
+                op: OP1.to_owned(),
+                pid: 100,
+                start_time: 5000,
+                boot_id: BOOT_A.to_owned(),
+            };
+            let mut v = holder_json(&old);
+            if let Some(k) = kind {
+                v["kind"] = json!(k);
+            }
+            fs::write(&p.lock, v.to_string()).unwrap();
+            v.to_string()
+        };
+        let take = |may: bool| {
+            with_held_ssh_key(&p, OP2, 200, may, |_, old| {
+                let now = fs::read_to_string(&p.lock).map_err(|e| e.to_string())?;
+                Ok((old.map(str::to_owned), kind_from_text(&now)))
+            })
+        };
+        let kind = Some(SSH_KEY_KIND.to_owned());
+        for other in [None, Some("site-create")] {
+            let text = held(other);
+            let e = take(true).unwrap_err();
+            assert!(e.contains(CUT_OFF) && e.contains(CUT_OFF_HELP), "{e}");
+            assert_eq!(
+                fs::read_to_string(&p.lock).unwrap(),
+                text,
+                "reason: taken_from_another_kind"
+            );
+        }
+        // one of its own kind: an add (may = false) does not, and is told what to run
+        let text = held(Some(SSH_KEY_KIND));
+        let e = take(false).unwrap_err();
+        assert!(e.contains(CUT_OFF) && e.contains("ssh-key settle"), "{e}");
+        assert_eq!(fs::read_to_string(&p.lock).unwrap(), text);
+        assert_eq!(take(true), Ok((Some(OP1.to_owned()), kind.clone())));
+        assert!(!p.lock.exists());
+        assert_eq!(take(false), Ok((None, kind)));
+        // alive: busy
+        held(Some(SSH_KEY_KIND));
+        fake_proc(&p.proc_root, 100, 5000);
+        assert!(busy(&take(true).unwrap_err()));
     }
 
     /// A lock file that cannot be read as a holder proves nothing: busy, not free.

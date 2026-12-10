@@ -21,6 +21,8 @@ pub const LEDGER: &str = "ledger";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushJob {
     pub gate_tenant: String,
+    /// the card that asked
+    pub serial: String,
     pub tenant: String,
     pub plan_id: String,
     /// the container code (the table's 2nd word, the plan's target): root's ledger folder and stage marker
@@ -177,6 +179,7 @@ impl Head {
     fn job(&self, pkg_sha256: &str, pkg_bytes: u64) -> PushJob {
         PushJob {
             gate_tenant: self.gate_tenant.clone(),
+            serial: self.serial.clone(),
             tenant: self.tenant.clone(),
             plan_id: self.plan_id.clone(),
             code: self.p.target.clone(),
@@ -305,6 +308,9 @@ pub const OLD_MAX: u64 = 64 * 1024 * 1024;
 /// the site's own user, each with its own time limit (afb95 N1); tests record. `Err(())` = the
 /// step could not be carried out.
 pub trait PushHost {
+    /// Asked once the lock is held: whether the card that asked may still. `Err` is the result
+    /// code; nothing is changed.
+    fn still(&mut self) -> Result<(), &'static str>;
     fn health(&mut self, job: &PushJob) -> Result<Health, ()>;
     /// free KiB on the site's file system
     fn free_kib(&mut self, job: &PushJob) -> Result<u64, ()>;
@@ -581,11 +587,21 @@ pub fn run_v2(
         Ok(c) => c,
         Err(code) => return (Done::Failed(code), "push".into()),
     };
-    let (plan_id, action) = match &checked {
-        Checked::Push(j, _) => (&j.plan_id, "push"),
-        Checked::Undo(u) => (&u.job.plan_id, "push-undo"),
+    let (job, action) = match &checked {
+        Checked::Push(j, _) => (j, "push"),
+        Checked::Undo(u) => (&u.job, "push-undo"),
     };
-    if let Err(code) = crate::site_operation_worker::claim_plan(at.results, plan_id) {
+    let card = crate::cardcall::Planned {
+        customer: job.gate_tenant.clone(),
+        serial: job.serial.clone(),
+        code: Some(job.code.clone()),
+        signed: false,
+        member: None,
+    };
+    does.for_card(&card);
+    let claimed = (at.card)(&card)
+        .and_then(|()| crate::site_operation_worker::claim_plan(at.results, &job.plan_id));
+    if let Err(code) = claimed {
         return (Done::Failed(code), action.into());
     }
     let done = match checked {
@@ -616,6 +632,9 @@ pub fn undo(host: &mut dyn PushHost, state: &Path, u: &UndoJob) -> Done {
     let Some(_lock) = crate::site_operation_worker::take_lock(&dir.join(".lock")) else {
         return Done::Failed("unavailable");
     };
+    if let Err(word) = host.still() {
+        return Done::Failed(word);
+    }
     // the gate's look at the ledger was before this lock: look again
     let Ok(text) = ledger_text(&dir) else {
         return Done::Failed("unavailable");
@@ -768,6 +787,10 @@ pub fn push(
     let Some(_lock) = crate::site_operation_worker::take_lock(&dir.join(".lock")) else {
         return Done::Failed("unavailable");
     };
+    // no signature stands behind a stage push: the card is all there is, asked again here
+    if let Err(code) = host.still() {
+        return Done::Failed(code);
+    }
     // afb95 M4: root looks again under the lock: a push a person must look at stops this one
     match ledger_text(&dir).ok().and_then(|t| plan::ledger_rows(&t)) {
         Some(rows) if plan::needs_recovery(&rows) => return Done::Failed("push_needs_recovery"),
@@ -1023,6 +1046,7 @@ mod tests {
             now: || t0() + 5,
             stage: Box::leak(b.join("stage").into_boxed_path()),
             state: Box::leak(b.join("state").into_boxed_path()),
+            card: |_| Ok(()),
         }
     }
 
@@ -1266,6 +1290,8 @@ mod tests {
         no_reload: bool,
         /// free bytes on root's push folder (`None`: plenty)
         root_free: Option<u64>,
+        /// the card was stopped while this waited for the site's lock
+        stopped: bool,
     }
 
     /// What `sha256sum -z` prints for the folder.
@@ -1276,6 +1302,13 @@ mod tests {
     }
 
     impl PushHost for Fake {
+        fn still(&mut self) -> Result<(), &'static str> {
+            if self.stopped {
+                Err("card_stopped")
+            } else {
+                Ok(())
+            }
+        }
         fn health(&mut self, _: &PushJob) -> Result<Health, ()> {
             self.steps.push("health".into());
             let q = if self.writes == 0 {
@@ -1371,6 +1404,7 @@ mod tests {
     fn job(guard: bool) -> PushJob {
         PushJob {
             gate_tenant: "acmetrade".into(),
+            serial: "0123456789abcdef".into(),
             tenant: "t-zz9zz9".into(),
             plan_id: "00".repeat(32),
             code: CODE.into(),
@@ -1761,6 +1795,31 @@ mod tests {
         );
         assert_eq!(done, Done::Failed("push_disk_low"), "reason: w8_disk_low");
         assert_eq!(h.writes, 0);
+    }
+
+    /// §3.3: a card stopped while its push, or its undo, waited for the site's lock: no step of
+    /// the container's is taken.
+    #[test]
+    fn a_card_stopped_while_it_waited_changes_no_site() {
+        let dd = dirs();
+        let mut h = Fake {
+            site: old_site(),
+            free: 1 << 20,
+            stopped: true,
+            ..Fake::default()
+        };
+        let state = dd.0.join("state");
+        let done = push(&mut h, &state, &job(false), &package(), PID, t0());
+        assert_eq!(done, Done::Failed("card_stopped"), "reason: push");
+        assert!(h.steps.is_empty() && h.writes == 0, "reason: push_steps");
+        h.stopped = false;
+        let done = push(&mut h, &state, &job(false), &package(), PID, t0());
+        assert_eq!(line(&done, "check"), "ok");
+        (h.stopped, h.steps) = (true, Vec::new());
+        let site = h.site.clone();
+        let done = undo(&mut h, &state, &undo_job(PID, &ledger_time(t0())));
+        assert_eq!(done, Done::Failed("card_stopped"), "reason: undo");
+        assert!(h.steps.is_empty() && h.site == site, "reason: undo_steps");
     }
 
     /// The worker's own entry with a fake host behind `Does::push`.
@@ -2174,7 +2233,9 @@ mod tests {
         }
         // the host's own look is statvfs on root's folder: a real number here
         let dd = dirs();
-        let b = crate::site_push_host::HostPush.root_free(&dd.0).unwrap();
+        let b = crate::site_push_host::HostPush::default()
+            .root_free(&dd.0)
+            .unwrap();
         assert!(b > 0, "reason: w12_statvfs");
     }
 
@@ -2259,6 +2320,28 @@ mod tests {
             "reason: run_undo_result"
         );
         assert_eq!(doer.0.site, old_site());
+    }
+
+    /// The way without a signature asks about the card too (afb95 M2 of the roster design).
+    #[test]
+    fn a_v2_push_of_a_stopped_card_never_reaches_the_host() {
+        let dd = dirs();
+        mkdir(&dd.0.join("results"), 0o755);
+        let op = applied(&dd.0, &pkg(), |_| {});
+        let mut w = work(&dd.0);
+        w.card = |p| {
+            if p.customer == "acmetrade" && p.code.as_deref() == Some(CODE) && !p.signed {
+                Err("card_stopped")
+            } else {
+                Ok(())
+            }
+        };
+        let mut doer = Doer(Fake::default(), Vec::new());
+        assert_eq!(
+            crate::site_operation_worker::run(&w, &op, &mut doer).unwrap(),
+            Done::Failed("card_stopped")
+        );
+        assert!(doer.1.is_empty() && doer.0.steps.is_empty());
     }
 
     #[test]
