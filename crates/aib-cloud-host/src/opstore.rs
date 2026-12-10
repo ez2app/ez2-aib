@@ -689,7 +689,7 @@ pub(crate) fn acquire_with(
             }
             Lock::Busy => Err(match &current {
                 Some(h) if h.pid != 0 => format!(
-                    "host is locked by operation {} (pid {}); not writing",
+                    "{BUSY} {} (pid {}); not writing",
                     h.op, h.pid
                 ),
                 _ => format!(
@@ -707,6 +707,16 @@ fn may_take_over(take_over: TakeOver<'_>, holder: Option<&Holder>, op: &str) -> 
         (TakeOver::Never, _) | (TakeOver::WithJournal(_), None) => false,
         (TakeOver::WithJournal(dir), Some(h)) => h.op == op || has_journal(dir, &h.op),
     }
+}
+
+/// How a refusal starts when a live operation holds the host lock (the one refusal worth
+/// waiting out; see [`busy`]).
+pub const BUSY: &str = "host is locked by operation";
+
+/// Whether [`with_held`] / [`acquire`] refused because a live operation holds the lock (not a
+/// holder cut off, not a lock file that cannot be read).
+pub fn busy(refusal: &str) -> bool {
+    refusal.starts_with(BUSY)
 }
 
 /// Give the lock back. Only the holder may: the file is read back and must name `op` and
