@@ -607,7 +607,7 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 .as_str()
                 .filter(|d| crate::ez2_host::domain_ok(d))?;
             format!(
-                "讓一位 AI({})管理 {domain}(客戶 {}):可以看這個站的狀態與紀錄、清快取、重載 PHP。之後沒有變更就不用再按;換角色也不用。把程式推上網站或復原，每次都要你另外准許",
+                "讓一位 AI({})管理 {domain}(客戶 {}):可以看這個站的狀態與紀錄、清快取。之後沒有變更就不用再按;換角色也不用。把程式推上網站或復原，每次都要你另外准許",
                 piece(&v, "provider")?,
                 piece(&v, "customer")?,
             )

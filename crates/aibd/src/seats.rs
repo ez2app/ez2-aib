@@ -547,14 +547,13 @@ pub const HOST_READS: [&str; 3] = [
 pub const HOST_TOOLS: [&str; 2] = ["mcp__aibd__host_list", "mcp__aibd__host_exec"];
 
 /// 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): its site tools, and nothing of a shell.
-pub const SITE_TOOLS: [&str; 8] = [
+pub const SITE_TOOLS: [&str; 7] = [
     "mcp__aibd__site_list",
     "mcp__aibd__site_status",
     "mcp__aibd__site_logs",
     "mcp__aibd__site_push",
     "mcp__aibd__site_push_list",
     "mcp__aibd__site_push_undo",
-    "mcp__aibd__site_php_reload",
     "mcp__aibd__site_cache_flush",
 ];
 

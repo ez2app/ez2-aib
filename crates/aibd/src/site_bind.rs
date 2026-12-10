@@ -26,8 +26,7 @@ pub const REBIND: &str = "site_bind_rebind";
 pub const NOT_OFF: &str = "site_bind_not_off";
 /// The grant is there and cannot be read.
 pub const UNREAD: &str = "site_bind_unread";
-/// The owner's operation: one AI manages one site (reads, cache flush, PHP reload; pushes still need
-/// a window).
+/// The owner's operation: one AI manages one site (reads, cache flush; pushes still need a window).
 pub const OP_OPEN: &str = "seat.open_site";
 /// The grants, one file a seat, under the data folder's [`crate::site_seat::DIR`].
 const DIR: &str = "grants";
@@ -61,7 +60,6 @@ pub const RIGHTS: &[Rights] = &[Rights {
         "mcp__aibd__site_push",
         "mcp__aibd__site_push_list",
         "mcp__aibd__site_push_undo",
-        "mcp__aibd__site_php_reload",
         "mcp__aibd__site_cache_flush",
         "Read",
         "Glob",

@@ -1581,11 +1581,6 @@ fn site_tools() -> Value {
             }, "required": ["site", "push_id"], "additionalProperties": false},
         },
         {
-            "name": "site_php_reload",
-            "description": "Reload PHP on the site (管理網站 seats only).",
-            "inputSchema": {"type": "object", "properties": {"site": {"type": "string"}}, "required": ["site"], "additionalProperties": false},
-        },
-        {
             "name": "site_cache_flush",
             "description": "Flush the site's page cache (管理網站 seats only; this site's own name only).",
             "inputSchema": {"type": "object", "properties": {"site": {"type": "string"}}, "required": ["site"], "additionalProperties": false},
@@ -4515,7 +4510,6 @@ mod tests {
                 "site_push",
                 "site_push_list",
                 "site_push_undo",
-                "site_php_reload",
                 "site_cache_flush"
             ],
             "reason: extra_tool"
