@@ -1,4 +1,4 @@
-// 網站列的 CPU、記憶體、空間三格:整頁載入到無頭 Chrome / Edge,量每一格的名稱、數字、條的上緣,三格要差 0 px。
+// 網站列的 CPU、記憶體、空間三格:整頁載入到無頭 Chrome / Edge,量三格的名稱、數字、條有沒有對齊(差 0 px)、左緣和圓點、右緣和箭頭切齊、字不小於 11 px。
 // 真的 index.html + ws.js + ws.css,API 回假資料。四種語言 × 六種欄寬(視窗 320、1200、390、1400、1920、900 px 時實際的寬度);列有主站、縮排的、數字很長的、一格讀不到、整列讀不到、沒有分組的。
 // 用法:node apps/web/test/meters-measure.test.cjs [dist 夾]。找不到瀏覽器 ⇒ 結束碼 2(沒量不算通過);AIB_PAGE_BROWSER = 執行檔路徑。
 // 只用 node 內建模組;伺服器只綁 127.0.0.1、埠由系統挑;瀏覽器用完即丟的設定夾。
@@ -46,9 +46,14 @@ async function measure(LANG, WIDTHS, ROWS) {
   for (const w of WIDTHS) {
     css.replaceSync(`.ezbox{width:${w}px!important;max-width:none!important;box-sizing:border-box}`); await wait(300);
     for (const m of q('.ezms:not(.ezmsw)')) {
-      const at = (s) => [...m.querySelectorAll(s)].map((e) => e.getBoundingClientRect()), N = at('.ezmt>span'), V = at('.ezmt>b'), B = at('.ezbar'), C = at('.ezm'), gap = (L, k) => Math.max(...L.map((r) => r[k])) - Math.min(...L.map((r) => r[k]));
-      out.push({ lang: LANG, w, site: m.closest('li').querySelector('.ezln').textContent, n: [N.length, V.length, B.length], cell: B[0].width, text: m.textContent, name: gap(N, 'top'), value: gap(V, 'top'), bar: gap(B, 'top'), wide: gap(B, 'width'),
-        left: Math.max(...N.map((r, i) => Math.max(Math.abs(r.left - B[i].left), Math.abs(V[i].left - B[i].left)))), order: N.every((r, i) => r.bottom <= V[i].top + 0.01 && V[i].bottom <= B[i].top + 0.01), over: Math.max(...[...m.querySelectorAll('.ezmt>*')].map((e) => e.scrollWidth - e.clientWidth)), lines: Math.max(...[...m.querySelectorAll('.ezmt>*')].map((e) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; })) });
+      const L = (s) => [...m.querySelectorAll(s)], at = (s) => L(s).map((e) => e.getBoundingClientRect()), N = at('.ezmt>span'), V = at('.ezmt>b'), B = at('.ezbar'), li = m.closest('li'), dot = li.querySelector('.ezd').getBoundingClientRect(), car = li.querySelector('.ezcar').getBoundingClientRect();
+      const gap = (R, k) => Math.max(...R.map((r) => r[k])) - Math.min(...R.map((r) => r[k])), mid = (r) => (r.top + r.bottom) / 2, down = B[0].top < B[1].top - 1, most = (f) => Math.max(...N.map((_, i) => f(i)));
+      const lines = Math.max(...L('.ezmt>*').map((e) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; }));
+      out.push({ lang: LANG, w, site: li.querySelector('.ezln').textContent, n: [N.length, V.length, B.length], text: m.textContent, down, lines, font: Math.min(...L('.ezmt>*').map((e) => parseFloat(getComputedStyle(e).fontSize))), over: Math.max(...L('.ezmt>*').map((e) => e.scrollWidth - e.clientWidth)),
+        dot: Math.abs(N[0].left - dot.left), car: Math.abs(B[2].right - car.right), wide: gap(B, 'width'), bar: Math.min(...B.map((r) => r.width)),
+        // 橫排:名稱、數字、條各自同一個上緣,每格靠左;直排:名稱同一個左緣、數字同一個右緣、條同一個左緣;名稱和數字同一行,條在下面
+        a: down ? gap(N, 'left') : gap(N, 'top'), b: down ? gap(V, 'right') : gap(V, 'top'), c: down ? gap(B, 'left') : gap(B, 'top'), d: down ? most((i) => Math.max(Math.abs(mid(N[i]) - mid(V[i])), Math.abs(N[i].left - B[i].left), Math.abs(V[i].right - B[i].right))) : most((i) => Math.max(Math.abs(N[i].left - B[i].left), Math.abs(V[i].left - B[i].left))),
+        order: N.every((r, i) => (down ? r.right <= V[i].left && V[i].bottom <= B[i].top : r.bottom <= V[i].top + 0.01 && V[i].bottom <= B[i].top + 0.01)) });
     }
   }
   return out;
@@ -83,10 +88,15 @@ async function measure(LANG, WIDTHS, ROWS) {
   for (const r of all) {
     const id = `${r.lang} ${r.w}px ${r.site}`;
     if (r.n.join() !== '3,3,3') bad.push(id + ':不是三格 ' + r.n);
-    for (const [k, w] of [['name', '名稱上緣'], ['value', '數字上緣'], ['bar', '條上緣'], ['left', '靠左']]) if (r[k] > 0.01) bad.push(`${id}:${w}差 ${r[k]} px`);
+    for (const [k, w] of [['a', '名稱'], ['b', '數字'], ['c', '條']]) if (r[k] > 0.01) bad.push(`${id}:三格的${w}沒對齊,差 ${r[k]} px`);
+    if (r.d > 0.1) bad.push(`${id}:同一格裡沒對齊,差 ${r.d} px`);
+    if (r.dot > 0.01) bad.push(`${id}:左緣沒和圓點切齊,差 ${r.dot} px`);
+    if (r.car > 0.1) bad.push(`${id}:右緣沒和箭頭切齊,差 ${r.car} px`);
     if (r.wide > 0.1) bad.push(`${id}:三格寬度差 ${r.wide} px`);
+    if (r.bar < 20) bad.push(`${id}:條只剩 ${r.bar} px`);
+    if (r.font < 11) bad.push(`${id}:字 ${r.font} px,小於 11`);
     if (!r.order) bad.push(id + ':不是名稱、數字、條的順序');
-    if (r.lines !== 1 && r.w > 220) bad.push(`${id}:折成 ${r.lines} 行`); // 220 = 320px 寬的手機:可以折,條仍要對齊
+    if (r.lines !== 1) bad.push(`${id}:折成 ${r.lines} 行`);
     if (r.over > 0) bad.push(`${id}:字超出格子 ${r.over} px`);
   }
   if (process.env.SHOW) for (const r of all) console.log(JSON.stringify(r));

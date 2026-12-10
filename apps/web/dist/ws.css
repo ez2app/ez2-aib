@@ -2525,7 +2525,7 @@ label.rvr{cursor:pointer}
 .ezl li.sub{border-left:4px solid var(--blue)}.ezl li.stage{border-left:4px solid var(--purple);background:color-mix(in srgb,var(--purple) 12%,transparent)}.ezl li.stage .ezkind{background:var(--purple);color:#14171c}
 /* 欄窄(約 250px):網域自己一行,種類與狀態放第二行,不把網域擠成一字一行 */
 .ezg li:is(.main,.sub,.stage) .ezli{flex-wrap:wrap;gap:4px 8px}.ezg li:is(.main,.sub,.stage) .ezli .ezln{flex:1 1 calc(100% - 60px);order:1}.ezg li:is(.main,.sub,.stage) .ezli .ezcar{order:2}.ezg .ezkind{order:3;margin-left:16px}.ezg li:is(.main,.sub,.stage) .ezchip{order:4}.ezg li.sub .ezln~.ezchip:not(.ezkind~.ezchip){margin-left:16px}
-.ezg li.sub,.ezg li.stage{margin-left:12px}.ezg .ezms{padding-left:10px;gap:3px 8px}.ezg li.sub .ezmt b,.ezg li.stage .ezmt b{font-size:10.5px}
+.ezg li.sub,.ezg li.stage{margin-left:12px}
 .ezl li.eznm{padding:8px 10px;font-size:12px;color:var(--dim)}
 .ezsubn{display:flex;align-items:center;gap:4px;min-width:0}.ezsubn .apq{flex:1 1 90px;min-width:0;font:inherit;font-size:13px;min-height:32px;padding:5px 9px;border:1px solid var(--line2);border-radius:8px;background:var(--bg);color:var(--text)}.ezsubn .apq:focus{outline:none;border-color:var(--gold)}.ezsubn b{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;font-size:13px}
 .ezli{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:6px 10px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}.ezli:hover{background:color-mix(in srgb,var(--gold) 6%,transparent)}
@@ -2562,13 +2562,13 @@ label.rvr{cursor:pointer}
 /* 設計稿 r2 定稿(fc7f9 12-02):網站列帶該站即時用量、未開放鈕虛線、方案頁額度格 */
 .ezsum{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:8px 0 6px;font-size:12px;color:var(--dim)}.ezsum b{font-size:15px;color:var(--text)}
 /* 三格同一個排法:第一行名稱、第二行數字、第三行條;三行的高度三格共用,哪一格折行,條還是同一條水平線 */
-.ezms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,auto);gap:3px 10px;padding:0 10px 9px 26px}
+.ezms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,auto);gap:3px 8px;padding:0 10px 9px}
 .ezmsw{display:block;font-size:11.5px;color:var(--dim)}
 .ezm{display:grid;grid-row:span 3;grid-template-rows:subgrid;min-width:0}
 .ezmt{display:contents;font-size:11px;color:var(--dim)}.ezmt>*{min-width:0;text-align:left;line-height:1.35;overflow-wrap:anywhere}.ezmt b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
 .ezm .ezbar{height:4px;border-radius:2px}
-/* 欄窄(視窗約 1200px 或手機):字與間距收小,數字仍在一行 */
-.ezl{container-type:inline-size}@container (max-width:290px){.ezl li .ezms{padding-left:8px;padding-right:6px;column-gap:6px}.ezl li .ezmt b{font-size:10.5px;word-spacing:-1px;letter-spacing:-.1px}}@container (max-width:250px){.ezl li .ezms{padding-left:5px;padding-right:3px;column-gap:4px}.ezl li .ezmt b{font-size:9.5px;word-spacing:-2px;letter-spacing:-.4px}.ezg .ezl li:is(.sub,.stage){margin-left:6px}}
+/* 三格左緣 = 上面的圓點,右緣 = 展開箭頭(兩邊都是 .ezli 的 10px)。欄窄到放不下(視窗約 1200px 或小手機):改直排,名稱在左、數字在右、條在下面整條寬,不縮字 */
+.ezl{container-type:inline-size}@container (max-width:235px){.ezl li .ezms:not(.ezmsw){display:flex;flex-direction:column;gap:6px}.ezl li .ezm{grid-template-rows:auto auto;grid-template-columns:1fr auto;gap:2px 8px}.ezl li .ezm .ezbar{grid-column:1/-1}}
 .ezacts .k.danger{color:var(--red);border-color:var(--red)}
 .ezacts .k.ezsoon{border-style:dashed;border-color:var(--line2);background:transparent;color:var(--dim);opacity:1;cursor:default}
 /* 站卡「SSH 金鑰」(P4-b):列表一把一行、14 天內到期標黃、撤過 / 到期變灰;設定片段整段可選取、不自己捲 */
