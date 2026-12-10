@@ -918,11 +918,13 @@ mod tests {
         }
         assert!(
             refusal_hint("pending_name_secret", "REVIEW-ssh-keys-18992.md", "18992")
-                .contains("`-key`")
+                .contains("`-key`"),
+            "reason: hint_mark_missing"
         );
         assert!(
             refusal_hint("pending_owner_first", "HANDOFF-x-18992.md", "18992")
-                .contains("HANDOFF-18992-")
+                .contains("HANDOFF-18992-"),
+            "reason: hint_example_missing"
         );
     }
 
