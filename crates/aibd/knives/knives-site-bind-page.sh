@@ -79,4 +79,4 @@ k apps/web/dist/ws.js "&& b.persona === F.pick && !had.has(b.seat))" "&& b.perso
 # SP35 one that waits for its turn can be opened again (red on bnd_queued_still_off)
 k apps/web/dist/ws.js "return s ? !isStopped(s) : b.running === true;" "return s ? (lastSession(b.seat) || {}).state === 'running' : b.running === true;"
 # SP36 it goes on after its right ended, and the page does not say so (red on bnd_still_runs_hidden)
-k apps/web/dist/ws.js "site_bind_still_runs: '這個 AI" "site_bind_still_run: '這個 AI"
+k apps/web/dist/ws.js "site_bind_still_runs: '這個 AI 的權限剛才變了或已解除,不能再改這個站;但程式還沒停下來,請到對話按停止'" "site_bind_still_runs: '這個 AI 的權限剛才變了或已解除,不能再改這個站'"
