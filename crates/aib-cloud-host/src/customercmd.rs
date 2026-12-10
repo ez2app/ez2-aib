@@ -727,6 +727,30 @@ mod tests {
         std::fs::write(dir.join(format!("{site}.json")), rec.to_string()).unwrap();
     }
 
+    /// The number of the machine in front and the template's are no site's: a customer's record
+    /// with either is one that cannot be read, never a site of theirs.
+    #[test]
+    fn a_record_with_a_number_kept_for_the_host_is_not_a_site() {
+        let dir = std::env::temp_dir().join(format!("aib-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_str().unwrap();
+        for (ct, read) in [
+            (112, true),
+            (aib_cloud::site::EDGE_CT, false),
+            (aib_cloud::site::TEMPLATE_CT, false),
+        ] {
+            let rec = json!({"site": "site2", "ct": ct, "ip": "10.77.0.12",
+                "hosts": "site2.example.net", "wp": 1, "tenant_id": "t-aaa"});
+            std::fs::write(dir.join("site2.json"), rec.to_string()).unwrap();
+            let got = tenant_sites("t-aaa", None, d);
+            assert_eq!(got.is_ok(), read, "reason: ct_{ct}");
+            let rc = answer_tenant("t-aaa", None, d, "sites", ALL);
+            assert_eq!(rc, if read { 0 } else { 3 }, "reason: answer_{ct}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Andy 11-10 / 11-11: a key bound to a customer reaches all of that customer's
     /// sites and nobody else's; roles are Ez2.PAGE's.
     #[test]

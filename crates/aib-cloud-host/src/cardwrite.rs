@@ -187,6 +187,7 @@ pub fn plan(
         .cards
         .card(serial)
         .filter(|c| (&c.key, &c.ca, c.cert_end) == (&cert.key_fp, &cert.ca_fp, cert.valid_before));
+    let again = begun.is_some();
     let computer = ask.computer.clone().or(begun.map(|c| c.computer));
     let (id, has) = match &computer {
         None => (fresh().ok_or("no_random")?, None),
@@ -203,6 +204,10 @@ pub fn plan(
             // new one, with a new key
             if c.end <= now {
                 return Err("computer_ended");
+            }
+            // the same card once more moves no end: that is `extend`'s, which is told the old one
+            if again && c.end != ask.end {
+                return Err("end_differs");
             }
             (id.clone(), Some(c.end))
         }
@@ -945,6 +950,20 @@ mod tests {
         h.with(|at| apply(at, &again, &book)).unwrap();
         assert_eq!(book.look(NEW, KEY), Bound::Same);
         assert!(!h.0 .0.join("ez2/computers/c-00000000000000cc").exists());
+        // another end is another thing to ask for, whether the computer is named or not
+        let before = files(&h);
+        for computer in [None, Some(ID.to_owned())] {
+            for end in [ask().end - 60, ask().end + 60] {
+                let other = Ask {
+                    end,
+                    computer: computer.clone(),
+                    ..ask()
+                };
+                let no = planned(&h, &other, &cert()).err();
+                assert_eq!(no, Some("end_differs"), "reason: {computer:?} {end}");
+            }
+        }
+        assert_eq!(files(&h), before, "reason: nothing_written");
     }
 
     /// Run by [`what_is_written_can_be_read_by_the_gate_whatever_the_umask`] in a child started
@@ -1006,7 +1025,8 @@ mod tests {
     fn a_certificate_file_somebody_else_may_write_is_not_read() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         // every folder above must be the owner's as well, so a good one cannot be made here: the
-        // reader's own tests have it; that it is the reader is what is looked at
+        // reader's own tests have it, and the container's cells register a card from such a file.
+        // Here only the refusals (afb95 N3)
         let h = host();
         let p = h.0 .0.join("c.pub");
         fs::write(&p, "ssh-ed25519-cert-v01@openssh.com AAAA\n").unwrap();

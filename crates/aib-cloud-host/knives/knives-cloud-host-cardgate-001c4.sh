@@ -178,3 +178,6 @@ k revokedkeys.rs '        .filter(|r| r.kind == Kind::Key)' '        .filter(|r|
 k cardwrite.rs "        let there = |l: &str| !l.starts_with('#') && key(l) == key(&made.ca_line);" \
   "        let there = |l: &str| key(l.trim_start_matches('#')) == key(&made.ca_line); // knife" \
   cardwrite::tests::a_signing_key_commented_out_is_written_again
+# CG49 the same card once more moves the computer's end
+k cardwrite.rs '            if again && c.end != ask.end {' '            if again && c.end != ask.end && false { // knife' \
+  cardwrite::tests::cut_short_it_goes_on_with_the_same_computer
