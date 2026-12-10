@@ -12265,7 +12265,7 @@
     if (B.again) return bndLoad();
   }
   // 在不在跑看這一頁的即時狀態,沒有那一席才用清單的;兩邊不同 ⇒ 重讀一次清單(為什麼停下才會跟著對),同一個不同只讀一次,不輪詢
-  const bndRun = (b) => (seatById(b.seat) ? running(b.seat) : b.running === true);
+  const bndRun = (b) => { const s = seatById(b.seat); return s ? !isStopped(s) : b.running === true; };
   function bndLive(B) {
     const d = (B.d || []).filter((b) => bndRun(b) !== (b.running === true)).map((b) => b.seat + bndRun(b)).join(' ');
     if (d && d !== B.live) setTimeout(bndLoad, 0); B.live = d;

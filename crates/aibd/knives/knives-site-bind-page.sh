@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SP1–SP34: the page of the AIs that manage a site. Nothing changed: it opens unasked; changed: both sides and a fingerprint; the host's no
+# SP1–SP35: the page of the AIs that manage a site. Nothing changed: it opens unasked; changed: both sides and a fingerprint; the host's no
 # or no answer: no fingerprint. Any role can be bound. All turn the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -59,7 +59,7 @@ k apps/web/dist/ws.js "if (r.file) C.text = bndW('file', { f: r.file });" ""
 # SP25 aibd's yes to a new fingerprint is not read (red on bnd_changed_not_shown)
 k apps/web/dist/ws.js "renew: r.renew === true, changes" "changes"
 # SP26 stopped in its chat, it still runs here (red on bnd_stopped_in_chat_still_runs)
-k apps/web/dist/ws.js "const bndRun = (b) => (seatById(b.seat) ? running(b.seat) : b.running === true);" "const bndRun = (b) => b.running === true;"
+k apps/web/dist/ws.js "const bndRun = (b) => { const s = seatById(b.seat); return s ? !isStopped(s) : b.running === true; };" "const bndRun = (b) => b.running === true;"
 # SP27 why it stopped is not read (red on bnd_list_not_read_on_stop)
 k apps/web/dist/ws.js "if (d && d !== B.live) setTimeout(bndLoad, 0);" "if (d && d === B.live) setTimeout(bndLoad, 0);"
 # SP28 one difference is read over and over (red on bnd_list_read_over_and_over)
@@ -76,3 +76,5 @@ k apps/web/dist/ws.js "if (!lost) F.key = idem();" "F.key = idem();"
 k apps/web/dist/ws.js "if (!lost) F.key = idem();" ""
 # SP34 bound, and it says it is not sure (red on bnd_bound_not_seen)
 k apps/web/dist/ws.js "&& b.persona === F.pick && !had.has(b.seat))" "&& b.persona === F.pick && had.has(b.seat))"
+# SP35 one that waits for its turn can be opened again (red on bnd_queued_still_off)
+k apps/web/dist/ws.js "return s ? !isStopped(s) : b.running === true;" "return s ? (lastSession(b.seat) || {}).state === 'running' : b.running === true;"
