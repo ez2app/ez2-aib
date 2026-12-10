@@ -876,9 +876,10 @@ impl Serials<'static> {
     }
 }
 
-/// The longest certificate the gate takes: 7 days and the 5 minutes it starts back (3e53b: who
-/// keeps a CA key could sign one for years).
-pub const MAX_LIFE: u64 = 7 * 86_400 + 300;
+/// The longest certificate the gate takes: a year and the 5 minutes it starts back (3e53b: who
+/// keeps a CA key could sign one for years). How long a computer comes in is root's `end`, at
+/// most 90 days at a time ([`Root`] is asked for every line); this is only the outer bound.
+pub const MAX_LIFE: u64 = 365 * 86_400 + 300;
 
 /// What the host's book says about this serial and this key.
 #[derive(Debug, PartialEq, Eq)]
@@ -4006,7 +4007,7 @@ mod tests {
     }
 
     /// 3e53b 主機套用單審稿: on the host only a code the signed sheet bound lets
-    /// anyone in (a first login binds nothing), and no certificate longer than 7 days + 5 minutes.
+    /// anyone in (a first login binds nothing), and no certificate longer than a year + 5 minutes.
     #[test]
     fn only_a_code_the_sheet_bound_lets_anyone_in() {
         let (d, rule) = tables();

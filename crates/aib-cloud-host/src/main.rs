@@ -27,6 +27,7 @@
 //! aib-cloud-host edge cf-only --plan | --check [--builtin] [--accept-diff] [--fw <file>]   (E6 H8: the edge's firewall file with 80 / 443 only from Cloudflare's checked list, and its read-back with the cards and the cluster switch; writes nothing; plan A leaves it off on purpose, its non-zero check is expected)
 //! aib-cloud-host customer --site <code> | --tenant <id> --roles <r,…>          (forced command of a customer key; request in SSH_ORIGINAL_COMMAND)
 //! aib-cloud-host card-call   (internal: root's look at one line of a host card, through sudo from the gate's account; two lines on standard input, no arguments)
+//! aib-cloud-host card-check --all   (whether every card the gate has bound would come in by root's own files; read-only)
 //! aib-cloud-host site usage [--sample-seconds N] [--json]   (what each site really uses and what ARC advises; read-only)
 //! aib-cloud-host op status [<op id>] | op unfinished <target> | op recovered <op id> | op archive <op id> [--target <t>]   (journals and the host lock; recovered closes a checked operation; archive moves a finished journal aside, or a damaged one once the person names its target)
 //! aib-cloud-host op stop <op id> --plan | op stop <op id> --apply <plan.json>   (E11: a stuck operation's own processes, by pid and start time; --apply only from an approved sign sheet: SIGTERM, then SIGKILL, then `failed stopped_at_<step>`)
@@ -61,6 +62,8 @@ mod cachecmd;
 // root's look at every line of a host card
 #[cfg(unix)]
 mod cardcall;
+#[cfg(unix)]
+mod cardcheck;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod cards;

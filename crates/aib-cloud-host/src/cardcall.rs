@@ -477,7 +477,7 @@ pub fn host(gate_uid: u32) -> At<'static> {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::cards::{Card, Computer};
     use crate::stoplist::tests::{empty, place as list_at, plain, Scratch, FP_A, FP_B};
@@ -486,15 +486,15 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
-    const SERIAL: &str = "0123456789abcdef";
-    const NOW: u64 = 1_800_000_000;
+    pub(crate) const SERIAL: &str = "0123456789abcdef";
+    pub(crate) const NOW: u64 = 1_800_000_000;
     const GATE: u32 = 991;
 
     /// A host with one owner's card, two sites of theirs and one of another customer's.
-    struct Host(Scratch);
+    pub(crate) struct Host(pub(crate) Scratch);
 
     impl Host {
-        fn new() -> Host {
+        pub(crate) fn new() -> Host {
             let h = Host(Scratch::new("cardcall"));
             for d in [
                 "ez2",
@@ -502,6 +502,7 @@ mod tests {
                 "ez2/computers",
                 "ez2/site-tenants",
                 "ez2/customers",
+                "ez2/owners",
                 "rosters",
                 "stopped",
                 "sites",
@@ -535,11 +536,11 @@ mod tests {
             fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
         }
 
-        fn record(&self, name: &str, tenant: &str) {
+        pub(crate) fn record(&self, name: &str, tenant: &str) {
             self.write(name, &json!({ "tenant_id": tenant }).to_string());
         }
 
-        fn card(&self, role: &str) {
+        pub(crate) fn card(&self, role: &str) {
             let c = Card {
                 serial: SERIAL.into(),
                 computer: "c-00000000000000aa".into(),
@@ -559,13 +560,36 @@ mod tests {
             self.write(&format!("ez2/computers/{}", m.id), &m.text());
         }
 
-        fn member(&self, roles: serde_json::Value, scope: serde_json::Value) {
+        /// An owner key for the card, and the computer registered with it.
+        pub(crate) fn owner_key(&self, seed: u8) {
+            use base64::Engine as _;
+            use sha2::Digest as _;
+            let k = p256::ecdsa::SigningKey::from_bytes((&[seed; 32]).into()).unwrap();
+            let p = k.verifying_key().to_encoded_point(false);
+            let hash = crate::site_operation_dispatch::hex(&sha2::Sha256::digest(p.as_bytes()));
+            let b = base64::engine::general_purpose::STANDARD.encode(p.as_bytes());
+            self.write(
+                "ez2/owners/acmetrade",
+                &format!("{SERIAL} p256 {b} sha256:{hash}\n"),
+            );
+            let name = "ez2/computers/c-00000000000000aa";
+            let text = fs::read_to_string(self.0 .0.join(name)).unwrap();
+            self.write(
+                name,
+                &text.replace(
+                    &format!("sha256:{}", "a".repeat(64)),
+                    &format!("sha256:{hash}"),
+                ),
+            );
+        }
+
+        pub(crate) fn member(&self, roles: serde_json::Value, scope: serde_json::Value) {
             let r = json!({"tenant_id": "t-aaa", "members": [
                 {"identity_id": "m-01", "roles": roles, "scope": scope, "keys": []}]});
             self.write("rosters/t-aaa.json", &r.to_string());
         }
 
-        fn with<T>(&self, f: impl FnOnce(&At) -> T) -> T {
+        pub(crate) fn with<T>(&self, f: impl FnOnce(&At) -> T) -> T {
             let b = &self.0 .0;
             let (etc, rosters, list) = (b.join("ez2"), b.join("rosters"), b.join("stopped"));
             let (tables, records, creating) =
@@ -847,21 +871,7 @@ mod tests {
     /// certificate's, and the owner's key for a signed one.
     #[test]
     fn a_plan_is_looked_at_as_a_line_is() {
-        use base64::Engine as _;
-        use sha2::Digest as _;
         let h = Host::new();
-        let owner = |h: &Host, seed: u8| {
-            let k = p256::ecdsa::SigningKey::from_bytes((&[seed; 32]).into()).unwrap();
-            let p = k.verifying_key().to_encoded_point(false);
-            let hash = crate::site_operation_dispatch::hex(&sha2::Sha256::digest(p.as_bytes()));
-            let b = base64::engine::general_purpose::STANDARD.encode(p.as_bytes());
-            h.write(
-                "ez2/owners/acmetrade",
-                &format!("{SERIAL} p256 {b} sha256:{hash}\n"),
-            );
-            format!("sha256:{hash}")
-        };
-        fs::create_dir(h.0 .0.join("ez2/owners")).unwrap();
         let ask = |h: &Host, code: Option<&str>, signed: bool| {
             let p = Planned {
                 customer: "acmetrade".into(),
@@ -874,14 +884,10 @@ mod tests {
         // a stage push has no signature: the owner file is not asked for
         assert_eq!(ask(&h, Some("abcd2345"), false), Ok(()));
         assert_eq!(ask(&h, Some("abcd2345"), true), Err("owner_unread"));
-        let hash = owner(&h, 1);
+        h.owner_key(1);
+        h.card("owner");
         assert_eq!(ask(&h, Some("abcd2345"), true), Err("other_owner_key"));
-        let name = "ez2/computers/c-00000000000000aa";
-        let text = fs::read_to_string(h.0 .0.join(name)).unwrap();
-        h.write(
-            name,
-            &text.replace(&format!("sha256:{}", "a".repeat(64)), &hash),
-        );
+        h.owner_key(1);
         assert_eq!(ask(&h, Some("abcd2345"), true), Ok(()));
         assert_eq!(ask(&h, None, true), Ok(()));
         assert_eq!(ask(&h, Some("zzzz7777"), true), Err("site_not_theirs"));
