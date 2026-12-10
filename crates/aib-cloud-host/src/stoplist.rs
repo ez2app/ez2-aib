@@ -620,6 +620,21 @@ pub(crate) mod tests {
         assert!(s.computer(COMPUTER), "reason: a_stop_still_has_room");
     }
 
+    /// Entry lines take no room of the ssh keys' half: with the half one line short of full and
+    /// entry lines besides, an ssh key still goes in.
+    #[test]
+    fn entry_lines_take_no_room_of_the_ssh_keys() {
+        let d = Scratch::new("stop");
+        let line = |n: u32| format!("7 sshkey t-aaa/SHA256:{n:043} ref-1\n");
+        let fits = u32::try_from(SSH_KEYS_MAX / line(0).len()).unwrap();
+        let mut t = HEAD.to_owned();
+        t.extend((1..fits).map(line));
+        t.extend((0..3u32).map(|n| format!("7 entry t-bbb/SHA256:{n:043} ref-1\n")));
+        fs::write(d.0.join(LIST), &t).unwrap();
+        let s = add(&place(&d.0), 7, &all()[4..5], "ref-2");
+        assert!(s.is_ok(), "reason: entry_lines_counted_in_ssh_half");
+    }
+
     /// Two writers: the second waits for the first, then both lines are there; one that never
     /// gets the lock writes nothing.
     #[test]
@@ -636,6 +651,9 @@ pub(crate) mod tests {
             if let Some(l) = held.take() {
                 fs::write(d.0.join(LIST), &first).unwrap();
                 drop(l);
+            } else {
+                // a child another test is starting may have the lock file open a moment
+                short_wait();
             }
         };
         let second = Place {

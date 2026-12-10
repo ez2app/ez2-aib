@@ -21,10 +21,10 @@ t '        self.has(Kind::Entry, &format!("{tenant}/{fp}"))' \
 t "            Kind::SshKey | Kind::Entry => value" \
   "            Kind::Entry => value.split_once('/').is_none_or(|(t, k)| valid_code(t) && fp_ok(k)), Kind::SshKey => value // knife" \
   all_of_them_or_none
-# EN5 entry lines are counted in the ssh keys' half
-t '    let adds_ssh_key = new.iter().any(|w| w.0 == Kind::SshKey);' \
-  '    let adds_ssh_key = new.iter().any(|w| matches!(w.0, Kind::SshKey | Kind::Entry)); // knife' \
-  ssh_keys_never_take_the_room_of_a_stop
+# EN5 entry lines are counted in the ssh keys' half (001c4 r3: the old knife on adds_ssh_key could not bite; red on entry_lines_counted_in_ssh_half)
+t '        .filter(|r| r.kind == Kind::SshKey)' \
+  '        .filter(|r| matches!(r.kind, Kind::SshKey | Kind::Entry)) // knife' \
+  entry_lines_take_no_room_of_the_ssh_keys
 # EN6 an entry key is an ssh key
 t '        self.has(Kind::SshKey, &format!("{tenant}/{fp}"))' \
   '        self.has(Kind::SshKey, &format!("{tenant}/{fp}")) || self.has(Kind::Entry, &format!("{tenant}/{fp}")) // knife' \
