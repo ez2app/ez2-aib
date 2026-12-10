@@ -26,6 +26,9 @@ pub const REBIND: &str = "site_bind_rebind";
 pub const NOT_OFF: &str = "site_bind_not_off";
 /// The grant is there and cannot be read.
 pub const UNREAD: &str = "site_bind_unread";
+/// The owner's operation: one AI manages one site (reads, cache flush, PHP reload; pushes still need
+/// a window).
+pub const OP_OPEN: &str = "seat.open_site";
 /// The grants, one file a seat, under the data folder's [`crate::site_seat::DIR`].
 const DIR: &str = "grants";
 /// The shape of [`Grant`].
@@ -121,7 +124,7 @@ impl Grant {
     pub fn ask(&self, resource: String, by: String) -> Ask {
         Ask {
             category: aib_approve::category::Category::Command,
-            operation: crate::site_seat::OP_OPEN,
+            operation: OP_OPEN,
             resource,
             params: serde_json::to_vec(self).unwrap_or_default(),
             by,
@@ -227,8 +230,8 @@ pub fn ended(code: &str) -> Option<&'static str> {
 pub fn check(kept: &Kept, now: &Now, verify: &dyn Fn(&[u8], &[u8]) -> bool) -> Verdict {
     let (customer, domain) = match &now.host {
         Host::Lists { customer, domain } => (customer, domain),
-        Host::No(c) if BLOCKED.contains(c) => return Verdict::Blocked(*c),
-        Host::No(c) => return Verdict::Unread(*c),
+        Host::No(c) if BLOCKED.contains(c) => return Verdict::Blocked(c),
+        Host::No(c) => return Verdict::Unread(c),
     };
     if !kept.signed(verify) {
         return Verdict::Changed(Vec::new());

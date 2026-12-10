@@ -17,9 +17,9 @@ r each_change_is_named_with_both_sides "        (\"rights\", &was_rights, &now_r
 # SB5 nothing changed and it asks all the same (red on bind_same_refused)
 r nothing_changed_starts_unasked "if changes.is_empty() {" "if false && changes.is_empty() {"
 # SB6 an expired card offers a fingerprint (red on bind_blocked)
-r no_fingerprint_where_it_would_not_help "if BLOCKED.contains(c) => return Verdict::Blocked(*c)" "if BLOCKED.contains(c) => return Verdict::Changed(Vec::new())"
+r no_fingerprint_where_it_would_not_help "if BLOCKED.contains(c) => return Verdict::Blocked(c)" "if BLOCKED.contains(c) => return Verdict::Changed(Vec::new())"
 # SB7 a host that cannot be read offers a fingerprint (red on bind_unread)
-r no_fingerprint_where_it_would_not_help "Host::No(c) => return Verdict::Unread(*c)," "Host::No(_) => return Verdict::Changed(Vec::new()),"
+r no_fingerprint_where_it_would_not_help "Host::No(c) => return Verdict::Unread(c)," "Host::No(_) => return Verdict::Changed(Vec::new()),"
 # SB8 a grant taken back works again once its file is put back (red on bind_put_back)
 r kept_read_back_and_taken_back "Ok(true) => Err(NOT_BOUND)," "Ok(true) => Ok(kept),"
 # SB9 a tool more, the version the same (red on bind_rights_version)

@@ -166,6 +166,9 @@ pub fn proxy_allowed(
     .is_some()
 }
 
+/// Whose a tunnel is: the seat's mode, its persona, and whether that persona is active.
+pub type TunnelOf<'a> = (&'a str, &'a str, bool);
+
 /// Sweep open tunnels against [`proxy_allowed`] per-seat `(mode, persona_uid, persona_active)`
 /// (used on expire, merge, or archive where `persona_active` becomes `false`).
 #[allow(clippy::too_many_arguments)]
@@ -174,7 +177,7 @@ pub fn sweep_tunnels(
     now: u64,
     tunnels: &mut crate::proxy::Tunnels,
     grants: &crate::grants::Grants,
-    seat_persona: &dyn Fn(&str) -> Option<(&str, &str, bool)>,
+    seat_persona: &dyn Fn(&str) -> Option<TunnelOf<'_>>,
     own: &[IpAddr],
     verify_fn: &dyn Fn(&[u8], &[u8]) -> bool,
 ) -> Vec<u64> {
@@ -204,7 +207,7 @@ pub fn revoke_and_sweep(
     now: u64,
     tunnels: &mut crate::proxy::Tunnels,
     grants: &crate::grants::Grants,
-    seat_persona: &dyn Fn(&str) -> Option<(&str, &str, bool)>,
+    seat_persona: &dyn Fn(&str) -> Option<TunnelOf<'_>>,
     own: &[IpAddr],
     verify_fn: &dyn Fn(&[u8], &[u8]) -> bool,
 ) -> aib_store::Result<Vec<u64>> {
@@ -565,7 +568,7 @@ mod tests {
         // Open tunnel held by always-allow; revoke closes it immediately
         let mut tunnels = Tunnels::default();
         let tid = tunnels.open("seat1", addr, By::Held);
-        let seat_map: &dyn Fn(&str) -> Option<(&str, bool)> = &|s: &str| match s {
+        let seat_map: &dyn Fn(&str) -> Option<TunnelOf<'_>> = &|s: &str| match s {
             "seat1" => Some(("work", "un0eba", true)),
             "seat_b" => Some(("work", "other_p", true)),
             _ => None,
@@ -603,7 +606,7 @@ mod tests {
             vec![tid_b]
         );
         // Inactive persona (archived/merged) closes immediately
-        let seat_inactive: &dyn Fn(&str) -> Option<(&str, bool)> = &|s: &str| match s {
+        let seat_inactive: &dyn Fn(&str) -> Option<TunnelOf<'_>> = &|s: &str| match s {
             "seat1" => Some(("work", "un0eba", false)),
             _ => None,
         };
@@ -668,8 +671,8 @@ mod tests {
         });
 
         let grants = Grants::default();
-        let seat_map: &dyn Fn(&str) -> Option<(&str, bool)> =
-            &|s: &str| (s == "seat1").then_some(("un0eba", true));
+        let seat_map: &dyn Fn(&str) -> Option<TunnelOf<'_>> =
+            &|s: &str| (s == "seat1").then_some(("work", "un0eba", true));
         let closed = revoke_and_sweep(
             &db,
             "tk_live_1",

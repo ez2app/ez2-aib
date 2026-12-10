@@ -55,10 +55,11 @@ pub fn stop(st: &AppState, seat: &str, code: &'static str) {
 /// The seat's windows, cards and calls end, then its program; whether that was stopped.
 pub fn halt(st: &AppState, seat: &str) -> bool {
     crate::site_seat::seat_ended(seat);
-    crate::site_bind_page::sessions_of(st, seat)
-        .iter()
-        .map(|id| st.sessions.stop(id, crate::sessions::DEFAULT_GRACE).is_ok())
-        .fold(true, |all, one| all && one)
+    let mut all = true;
+    for id in &crate::site_bind_page::sessions_of(st, seat) {
+        all &= st.sessions.stop(id, crate::sessions::DEFAULT_GRACE).is_ok();
+    }
+    all
 }
 
 /// The seats with a program that manage a site, each with its brand. A store that cannot be read:

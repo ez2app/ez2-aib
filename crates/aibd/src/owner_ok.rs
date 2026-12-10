@@ -139,7 +139,7 @@ pub const ACTIONS: [(&str, &str); 54] = [
         crate::site_seat::OP_WINDOW,
         "讓管理網站席在一段時間內推程式到網站",
     ),
-    (crate::site_seat::OP_OPEN, "讓一位 AI 管理一個網站"),
+    (crate::site_bind::OP_OPEN, "讓一位 AI 管理一個網站"),
     (crate::ssh_key_page::OP_REMOVE, "撤銷網站的一把 SSH 金鑰"),
     (crate::owner_key_web::OP, "建立這台電腦的擁有者鑰匙"),
     (crate::site_op_web::OP, "在 Ez2 主機上開站 / 停機封存"),
@@ -602,7 +602,7 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 _ => return None,
             }
         }
-        crate::site_seat::OP_OPEN => {
+        crate::site_bind::OP_OPEN => {
             let domain = v["domain"]
                 .as_str()
                 .filter(|d| crate::ez2_host::domain_ok(d))?;
@@ -978,7 +978,7 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::site_seat::OP_WINDOW, Idle::Changes),
     // the host answers key_unknown for a key it does not hold
     (crate::ssh_key_page::OP_REMOVE, Idle::Changes),
-    (crate::site_seat::OP_OPEN, Idle::Changes),
+    (crate::site_bind::OP_OPEN, Idle::Changes),
     // a key already there is owner_key_exists before the ask
     (crate::owner_key_web::OP, Idle::Checked),
     // a container already registered is site_registered / host_name_taken before the ask
@@ -1094,7 +1094,7 @@ pub const WIRED: &[&str] = &[
     crate::ez2_host::OP_ADD,
     // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202 r2): the owner's push window for one seat and site
     crate::site_seat::OP_WINDOW,
-    crate::site_seat::OP_OPEN,
+    crate::site_bind::OP_OPEN,
     // one key taken off one site through the customer entry, the whole fingerprint in the window
     // (customer SSH P4 API r2)
     crate::ssh_key_page::OP_REMOVE,

@@ -702,9 +702,6 @@ pub const SAID_NO: &str = "owner_said_no";
 pub const CALLER_GONE: &str = "caller_gone";
 /// What the page reads its list again on.
 pub const EVENT: &str = "site_window.changed";
-/// The owner's operation: open a 管理網站 seat on these sites (reads, cache flush, PHP reload;
-/// pushes still need a window).
-pub const OP_OPEN: &str = "seat.open_site";
 /// The most sites one seat names: one. What a site's own people write (files, logs) is read by
 /// its seat; a seat that also held another site could be talked into changing that one.
 pub const MAX_SITES: usize = 1;
@@ -2966,8 +2963,9 @@ mod tests {
                 .1
         };
         let a = ask(&held("t-a", "abcd2345"));
-        assert_eq!(a.operation, OP_OPEN);
-        let w = crate::owner_ok::plain_words(OP_OPEN, &a.params).expect("reason: no_words");
+        assert_eq!(a.operation, crate::site_bind::OP_OPEN);
+        let w = crate::owner_ok::plain_words(crate::site_bind::OP_OPEN, &a.params)
+            .expect("reason: no_words");
         assert!(
             w.contains("abcd2345.example")
                 && w.contains("t-a")
