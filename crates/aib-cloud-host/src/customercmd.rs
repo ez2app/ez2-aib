@@ -673,10 +673,18 @@ fn cmd_with(args: &[String], stopped: &dyn Fn() -> Result<Stopped, String>) -> R
         Some(_) if tenant.is_none() => return Err("--sites goes with --tenant".to_owned()),
         Some(list) => Some(parse_scope(list).ok_or("--sites is not a list of site codes")?),
     };
-    if let Err((rc, word)) = stop_gate(stopped(), tenant, member, key) {
-        // the same word whatever was asked: a stop is not explained to the one stopped
-        eprintln!("{word}");
-        return Ok(rc);
+    // a mistake in the entry itself is said as one before the list is read: every way on from
+    // here with a good site or tenant code asks the list, the others all end in an error below
+    let code_ok = match (site, tenant) {
+        (Some(c), None) | (None, Some(c)) => aib_cloud::site::valid_code(c),
+        _ => false,
+    };
+    if code_ok {
+        if let Err((rc, word)) = stop_gate(stopped(), tenant, member, key) {
+            // the same word whatever was asked: a stop is not explained to the one stopped
+            eprintln!("{word}");
+            return Ok(rc);
+        }
     }
     match (site, tenant) {
         (Some(code), None) if aib_cloud::site::valid_code(code) => {

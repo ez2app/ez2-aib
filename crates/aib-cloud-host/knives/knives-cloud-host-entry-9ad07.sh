@@ -15,7 +15,7 @@ t '        self.has(Kind::Entry, &format!("{tenant}/{fp}"))' \
   '        self.has(Kind::SshKey, &format!("{tenant}/{fp}")) // knife' what_is_added_is_found_as_itself_only
 # EN3 an entry key is stopped at every tenant
 t '        self.has(Kind::Entry, &format!("{tenant}/{fp}"))' \
-  '        self.rows.iter().any(|r| r.kind == Kind::Entry && r.value.ends_with(&format!("/{fp}"))) // knife' \
+  '        self.rows.iter().any(|r| r.kind == Kind::Entry && r.value.ends_with(&format!("/{fp}")) && !tenant.is_empty()) // knife' \
   what_is_added_is_found_as_itself_only
 # EN4 an entry line without its tenant is written
 t "            Kind::SshKey | Kind::Entry => value" \
