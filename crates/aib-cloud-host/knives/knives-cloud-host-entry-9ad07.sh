@@ -77,3 +77,24 @@ e "    let t = words.next()?.split('\"').next()?;" '    let t = words.next()?; /
 e '    dir_safe(path, owner).map_err(WriteBad::Refused)?;' '    // knife' an_unsafe_place_is_refused
 # EF4 a comment is read as a line
 e "    if line.trim_start().starts_with('#') {" '    if false { // knife' the_tenant_is_the_commands
+# EK1-EK6 (r4 3d, 3e; afb95 L1, L2): an entry key is listed first, then taken out; a computer's sheet must say its keys
+k() { python3 -I scripts/knife.py crates/aib-cloud-host/src/stopentry.rs "$1" "$2" \
+        --expect-fail "stopentry::tests::$3" \
+        -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "stopentry::tests::$3"; }
+# EK1 (L1) a key that is not the member's is stopped in their name
+k '            Some(f) => Err(format!("entry_key_not_members:{}", end_of(f))),' '            Some(_) => Ok(fps.clone()), // knife' \
+  a_sheet_holds_to_the_member
+# EK2 (L2) `none` says nothing of the member's open keys
+k '        EntryAsk::None => theirs.iter().filter(|k| !k.revoked).cloned().collect(),' '        EntryAsk::None => Vec::new(), // knife' \
+  a_sheet_holds_to_the_member
+# EK3 a line is taken out though the list was not written
+k '    if !listed {' '    if false { // knife' an_entry_key_is_listed_then_taken_out
+# EK4 a key nowhere ends with 0
+k '    e.unknown = e.why.is_none() && e.lines == 0 && !before;' '    e.unknown = false; // knife' an_entry_key_is_listed_then_taken_out
+# EK5 the timer takes up every entry line, there or not
+k '            Ok(false) => {}' '            Ok(false) => out.push(end_entry(host, t, k, true)), // knife' an_entry_key_is_listed_then_taken_out
+# EK6 a computer is stopped without a word of its entry keys
+python3 -I scripts/knife.py crates/aib-cloud-host/src/stopline.rs \
+  '        (Kind::Computer, None, Some(_)) => return Err("entry_key_needed"),' '        (Kind::Computer, None, Some(_)) => {} // knife' \
+  --expect-fail stopline::tests::only_the_two_commands_are_read \
+  -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host stopline::tests::only_the_two_commands_are_read

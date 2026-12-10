@@ -116,6 +116,8 @@ pub struct HostPaths {
     pub stop_run: PathBuf,
     /// `/etc/ez2`: whose computer is whose ([`crate::cards`]).
     pub etc: PathBuf,
+    /// The entry's key file ([`crate::entryfile::FILE`]).
+    pub entry: PathBuf,
 }
 
 impl HostPaths {
@@ -134,6 +136,7 @@ impl HostPaths {
             stopped: PathBuf::from(stoplist::DIR),
             stop_run: PathBuf::from(crate::stopowed::RUN_DIR),
             etc: PathBuf::from("/etc/ez2"),
+            entry: PathBuf::from(crate::entryfile::FILE),
         }
     }
 }
@@ -1286,6 +1289,28 @@ impl<E: Exec> crate::stopcard::CardHost for RealHost<E> {
     }
 }
 
+impl<E: Exec> crate::stopentry::EntryHost for RealHost<E> {
+    fn take_entry(&mut self, tenant: &str, fp: &str) -> Result<usize, String> {
+        let lock = crate::entryfile::EntryLock::take(&self.paths.stopped, &|| self.wait_a_bit())?;
+        // under the lock a temporary file of ours was left by a stop that was killed
+        let tmp = crate::sshkeywrite::temp_path(&self.paths.entry, STOP_OP);
+        if fs::symlink_metadata(&tmp).is_ok_and(|m| m.file_type().is_file()) {
+            let _ = fs::remove_file(&tmp);
+        }
+        crate::entryfile::take_out(&lock, &self.paths.entry, tenant, fp, self.owner, STOP_OP)
+            .map(|t| t.lines)
+            .map_err(|e| match e {
+                WriteBad::Refused(w) | WriteBad::RolledBack(w) | WriteBad::Stuck(w, _) => {
+                    w.to_owned()
+                }
+            })
+    }
+
+    fn entry_in(&self, tenant: &str, fp: &str) -> Result<bool, String> {
+        crate::entryfile::still_in(&self.paths.entry, tenant, fp).map_err(str::to_owned)
+    }
+}
+
 impl<E: Exec> KeyStopHost for RealHost<E> {
     fn listed(&self, tenant: &str, key: &str) -> bool {
         self.read_stopped().map_or(true, |l| l.ssh_key(tenant, key))
@@ -1524,6 +1549,7 @@ mod tests {
                 stopped: d.join("stopped"),
                 stop_run: d.join("run"),
                 etc: d.join("etc"),
+                entry: d.join("ez2-entry/authorized_keys"),
             },
             exec: fake,
             owner: {
