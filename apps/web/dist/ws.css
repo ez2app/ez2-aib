@@ -1260,7 +1260,7 @@ label.rvr{cursor:pointer}
 .pp .ppo.g{color:var(--gold);border-color:var(--gold2)}
 /* 等你決定:對話裡的按鈕列(519d0 ORDER-autodrive 清單 1) */
 .askbar{margin:6px 0 4px;display:flex;flex-direction:column;gap:6px}
-/* 要人按的那一疊(SPEC-notice-placement-5b560-1208):輸入框正上方,寬 70% 置中、窄視窗全寬;不自動消失、沒有滑入動畫 */
+/* 人格提案按了之後的結果一句:輸入框正上方,寬 70% 置中、窄視窗全寬、沒有滑入動畫(要人按的卡在「待決」分頁) */
 .needs{width:70%;margin:6px auto 4px;display:flex;flex-direction:column;gap:6px;box-sizing:border-box}
 @media (max-width:700px){.needs{width:100%}}
 .askbar .askr{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--gold2);border-left:4px solid var(--gold);border-radius:10px;background:color-mix(in srgb,var(--gold) 10%,transparent)}

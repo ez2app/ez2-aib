@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # N1–N37。通知位置拆兩種(aeb5c 12-08,SPEC-notice-placement-5b560-1208;Andy 19:5x「只有需要人按的,才在對話框上方,框再向中心內縮 30%」、
-# 20:0x「等你決定」也比照;5b560 定 a–e):要人按的(你被問的題目、每一席的等你決定、人格提案、下一步停住 / 要你做)在輸入框正上方那一疊
-# 一般通知一律右下。12-10 Andy 改定:要人按的卡只在「待決」分頁,輸入框上方只剩提案結果一句(.needs);量高、收卡的 N6、N15、N21–N24、N26–N30、N32、N33 跟著拿掉。
+# 20:0x「等你決定」也比照;5b560 定 a–e):要人按的(你被問的題目、每一席的等你決定、人格提案、下一步停住 / 要你做)原本在輸入框正上方一疊,
+# 一般通知一律右下。12-10 改定:要人按的卡只在「待決」分頁,輸入框上方只剩提案結果一句(.needs);量高、收卡的 N6、N15、N21–N24、N26–N30、N32、N33 跟著拿掉。
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, needs_* / need_* / nt_*) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

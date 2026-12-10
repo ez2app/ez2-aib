@@ -8393,7 +8393,7 @@ const shortcutChecks = (async () => {
       mkT({ document: { querySelector: () => p, documentElement: { clientHeight: 900, clientWidth: cw } } }).c.F.tabPopPlace(); return p.style.translate; };
     ok(hplace(-12, 376, 420) === '20px 0' && hplace(40, 430, 420) === '-18px 0' && hplace(20, 380, 420) === '', 'reason: tab_pop_off_side ' + JSON.stringify([hplace(-12, 376, 420), hplace(40, 430, 420), hplace(20, 380, 420)]));
     // 接線:按鈕列、點了開關、點外面關、Esc(掛 document、capture)、畫完補閃與放位置
-    ok(ws.includes("    { const tp = x.closest('[data-tabpop]'); if (tp) { const k = tp.dataset.tabpop; S.tabPop = S.tabPop === k ? null : k; return render(); } }"), 'reason: tab_click_not_wired');
+    ok(ws.includes("    { const tp = x.closest('[data-tabpop]'); if (tp) { const k = tp.dataset.tabpop; if (k === 'need') CT.favOpen = false; S.tabPop = S.tabPop === k ? null : k; return render(); } }"), 'reason: tab_click_not_wired'); // 開待決順手收掉收藏清單,兩個框不疊
     ok(ws.includes("    if (S.tabPop && !x.closest('.tabpop')) { S.tabPop = null; render(); }"), 'reason: tab_outside_not_closing');
     ok(/document\.addEventListener\('keydown', \(e\) => \{ if \(!S\.tabPop \|\| e\.key !== 'Escape'[^\n]*\}, true\);/.test(ws), 'reason: tab_esc_not_on_document');
     ok(/S\.tabPop = null; e\.preventDefault\(\); e\.stopPropagation\(\); render\(\);/.test(ws), 'reason: tab_esc_falls_through'); // 9ad07 #986 L1:一下 Esc 只關清單,不再跑叫回草稿還原 / 收藏 / 下拉

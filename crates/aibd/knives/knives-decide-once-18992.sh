@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# DO1–DO13 (Andy 12-09 and 12-10): the cards a person must answer are only inside the 「待決」 tab, which floats up when it is pressed.
+# DO1–DO14 (Andy 12-09 and 12-10): the cards a person must answer are only inside the 「待決」 tab, which floats up when it is pressed.
 # Nothing is drawn between the button row and the input (a persona proposal's result line is the one exception), every screen with an
 # input has the tab, a new card only changes the count and flashes it once, and a press that opens another screen closes the list first.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -36,3 +36,5 @@ k apps/web/dist/ws.js "    if (tabHold()) return;" "    if (false) return;"
 k apps/web/dist/ws.js "|| Date.now() - TAB_PRESS.at > TAB_PRESS.max) return false;" ") return false;"
 # DO13 the top of a long list is cut off by the page's frame (red on tab_pop_cut_by_frame)
 k apps/web/dist/ws.js "up = Math.floor(r.top - 14 - lo)," "up = Math.floor(r.top - 14),"
+# DO14 the favourites stay open under the 待決 list (red on tab_click_not_wired)
+k apps/web/dist/ws.js "if (k === 'need') CT.favOpen = false; S.tabPop =" "S.tabPop ="
