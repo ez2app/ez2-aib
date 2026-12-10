@@ -41,9 +41,9 @@ with `xattr -d com.apple.quarantine ~/.local/bin/aibd`.
 
 ## Windows (PowerShell)
 
-> **0.2.0-preview.20 is not published yet.** Until it is, paste the block from the
-> [0.2.0-preview.19 release page](https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.19) instead,
-> or change the version in the block below to `0.2.0-preview.19`.
+> **0.2.0-preview.20 is not published yet.** Until it is, change the version in the block below to
+> `0.2.0-preview.19`. The Windows block on the [0.2.0-preview.19 release page](https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.19)
+> is for Command Prompt (cmd): do not paste it into PowerShell.
 
 ```powershell
 $ErrorActionPreference = "Stop"
@@ -97,11 +97,11 @@ each 10-minute round only writes what it *would* send to `~/.ez2-aib/drive/act-d
 
 ### Install
 
-Run the aibd block above first, then:
-
 > **0.2.0-preview.20 is not published yet.** Until it is, paste the block from the
 > [0.2.0-preview.19 release page](https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.19) instead,
 > or change the version in the block below to `0.2.0-preview.19`.
+
+Run the aibd block above first, then:
 
 ```sh
 (

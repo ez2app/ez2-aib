@@ -38,8 +38,8 @@ cd ~/Downloads \
 
 ## Windows(PowerShell)
 
-> **0.2.0-preview.20 尚未發布。** 發布之前,請改貼 [0.2.0-preview.19 發布頁](https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.19)上的指令,
-> 或把下面指令裡的版號改成 `0.2.0-preview.19`。
+> **0.2.0-preview.20 尚未發布。** 發布之前,請把下面指令裡的版號改成 `0.2.0-preview.19`。
+> [0.2.0-preview.19 發布頁](https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.19)上的 Windows 指令是給命令提示字元(cmd)用的,不要貼進 PowerShell。
 
 ```powershell
 $ErrorActionPreference = "Stop"
@@ -88,10 +88,10 @@ AIB 已在跑時,它會先問要不要結束舊的(打 y 再按 Enter 才結束,
 
 ### 安裝
 
-先跑上面 aibd 那一段,再跑:
-
 > **0.2.0-preview.20 尚未發布。** 發布之前,請改貼 [0.2.0-preview.19 發布頁](https://github.com/ez2app/ez2-aib/releases/tag/aibd-v0.2.0-preview.19)上的指令,
 > 或把下面指令裡的版號改成 `0.2.0-preview.19`。
+
+先跑上面 aibd 那一段,再跑:
 
 ```sh
 (
