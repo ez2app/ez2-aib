@@ -548,6 +548,14 @@ pub fn nothing_runs(
     Ok(())
 }
 
+/// A turn's text as it is written to copilot: a seat's words are text and nothing else, so the
+/// sign copilot has a use of its own for is followed by a space (one that can be seen, so an
+/// address the seat writes back shows it), wherever it is. The last step before the turn's
+/// stdin: the persona card, the first words and every later turn all pass here.
+fn plain_text(prompt: &str) -> String {
+    prompt.replace('@', "@ ")
+}
+
 /// copilot as a [`Brand`] of [`crate::turn_wire`]: the prompt on stdin, `--resume` with
 /// the session id its first `result` said.
 #[derive(Default)]
@@ -564,6 +572,9 @@ impl Brand for Copilot {
     }
     fn turn_args(&mut self, base: &[String], _turn: usize, _file: Option<&Path>) -> Vec<String> {
         turn_args(base, self.session_id.as_deref())
+    }
+    fn stdin_text(&self, prompt: &str) -> String {
+        plain_text(prompt)
     }
     fn lines(&mut self, raw: &str) -> Vec<String> {
         translate_line(raw, &mut self.session_id)

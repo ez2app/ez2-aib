@@ -85,6 +85,8 @@ pub const GROK_SAFE_REQUIRED: &[(&str, Option<&str>)] = &[
     ("--no-subagents", None),
     ("--sandbox", Some("readonly")),
     ("--disallowed-tools", Some(GROK_SAFE_DISALLOWED)),
+    // beside the tool list, as in a claude seat's settings
+    ("--deny", Some("Read")),
 ];
 
 /// Words that would give a grok safe seat back what [`GROK_SAFE_REQUIRED`] takes away (an
@@ -639,6 +641,8 @@ fn argv_with(
                 "readonly".to_owned(),
                 "--disallowed-tools".to_owned(),
                 GROK_SAFE_DISALLOWED.to_owned(),
+                "--deny".to_owned(),
+                "Read".to_owned(),
                 grok_id_flag.to_owned(),
                 session_id.to_owned(),
             ];
@@ -762,6 +766,8 @@ mod tests {
                 "readonly",
                 "--disallowed-tools",
                 GROK_SAFE_DISALLOWED,
+                "--deny",
+                "Read",
                 "-s",
                 ID,
                 "--model",
@@ -788,6 +794,16 @@ mod tests {
         assert_eq!(grok_safe_refusal(&a), None, "reason: built_argv_refused");
         let r = resume_argv("grok", "safe", None, ID).unwrap();
         assert_eq!(grok_safe_refusal(&r), None, "reason: resume_argv_refused");
+        // named here too: the loop below only holds what the list still names
+        for mut no_rule in [a.clone(), r] {
+            let i = no_rule.iter().position(|w| w == "--deny").unwrap();
+            no_rule.drain(i..i + 2);
+            assert_eq!(
+                grok_safe_refusal(&no_rule),
+                Some("missing:--deny".to_owned()),
+                "reason: rule_not_required"
+            );
+        }
         for (flag, value) in GROK_SAFE_REQUIRED {
             let i = a.iter().position(|w| w == flag).unwrap();
             let mut b = a.clone();

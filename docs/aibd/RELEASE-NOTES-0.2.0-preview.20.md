@@ -26,6 +26,8 @@
 - **席位圓圈**不再一直彈動;展開時也不會蓋住右邊的圓圈。
 - **截圖時**只在 📸 鈕上寫「選取中…」,截出來的圖不會帶到提示字。
 - **打 / 列出 skill**:在席位視窗或共同對話的輸入框，開頭打「/」會列出那一席用得到的 skill,選了放進輸入框(不會自動送出)。只有你本人送出、以「/」開頭的字才會讓席位(Claude 的席)執行那個 skill;別的席位、AIB 的提醒與派工、用戶資料夾頁傳來的「/」一律當一般字，不會執行。
+- **「安全」席與管主機席**:調整啟動設定，以及文字送給 AI 的方式。更新後請把開著的「安全」席與管主機席關掉、重新開啟。更新後管主機席會停著，這是正常的;請你本人按「再啟動」。
+- **修好 Grok、Copilot、Antigravity 席「再啟動」或 AIB 重開後不回話的問題**。這三家再啟動後是新的對話，不記得之前說過的話。
 - 沒有資料庫格式升級:preview.19 的資料直接開。
 
 ## AIB 2.0 有什麼(第一次用的人看這裡)
@@ -72,6 +74,8 @@ The Python `aib` (1.x) is no longer developed or fixed; AIB 2.0 is its successor
 - **Fingerprint**: re-login, turning off a skill, performance changes and a development seat's (one with a code repository) restart / model change / clear, and restarting a host seat still ask for your fingerprint, but no longer count toward the 3-in-10-minutes / 6-an-hour limit; together they have their own limit of 6 in 10 minutes / 12 an hour.
 - Seat circles no longer bounce; a screenshot in progress says 「選取中…」 only on the 📸 button, so the picture never carries the hint.
 - **Type / for skills**: at the start of the input box in a seat window or the shared conversation, 「/」 lists the skills that seat can use; a pick goes into the box (it is not sent). Only text you send yourself that starts with 「/」 makes the seat (a Claude seat) run that skill; a 「/」 coming from another seat, from AIB's reminders and work orders, or from a user folder page is plain text and never runs.
+- **Safe seats and host seats**: changed the settings they start with, and how text is passed to the AI. After the update, close your open safe and host seats and open them again. A host seat stays stopped after the update; this is normal. Press "Start again" on it yourself.
+- Grok, Copilot and Antigravity seats answer again after they are restarted or AIB itself restarts; such a seat starts a new conversation and does not remember the earlier one.
 - No database migration: preview.19 data opens as is.
 
 ### Known limits

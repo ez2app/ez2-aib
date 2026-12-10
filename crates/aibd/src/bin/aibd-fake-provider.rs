@@ -33,7 +33,9 @@
 //! like copilot 1.0.116 for aibd's checks only: `--version` prints `GitHub Copilot CLI 1.0.116`,
 //! `mcp list --json` an empty list, and every start appends to `fake-copilot-env.log` in the
 //! current folder one JSON line: its args, the `COPILOT_HOME` it was given (and the pin's two names) and the names in that
-//! folder (a test sees which home each probe and turn ran with). A turn reads stdin and ends.
+//! folder (a test sees which home each probe and turn ran with). A turn is answered as
+//! [`brand_turn`] says. Called as `agy` it acts like agy 1.5.19 the same way; called as `grok`
+//! it is a grok aibd did not measure, or 1.0.70 in a folder that has `fake-grok-measured`.
 //!
 //! Never shipped: the release copies only `aibd` (aibd-release.yml).
 
@@ -233,8 +235,106 @@ fn copilot(args: &[String]) {
         println!(r#"{{"mcpServers":{{}}}}"#);
         return;
     }
-    let mut sink = Vec::new();
-    let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut sink);
+    let text = stdin_text();
+    brand_turn(args, &text);
+    println!(
+        "{}",
+        serde_json::json!({"type": "assistant.message", "data": {"content": "REPLY-OK"}})
+    );
+    println!(
+        "{}",
+        serde_json::json!({"type": "result", "exitCode": 0, "sessionId": CONV})
+    );
+}
+
+/// The conversation the `copilot` and `agy` stand-ins name.
+const CONV: &str = "0f1e2d3c-4b5a-4968-8776-655443322110";
+
+fn stdin_text() -> String {
+    let mut all = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut all);
+    String::from_utf8_lossy(&all).into_owned()
+}
+
+/// One turn of a brand that runs one program a turn: a flag of claude's ends it (rc 2) as the
+/// real ones end on a flag they do not know; else its args and text go to `fake-turns.log`, one
+/// JSON line a turn, and the caller answers.
+fn brand_turn(args: &[String], text: &str) {
+    if let Some(w) = args
+        .iter()
+        .find(|w| ["--mcp-config", "--allowedTools"].contains(&w.as_str()))
+    {
+        eprintln!("error: unexpected argument '{w}' found");
+        std::process::exit(2);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("fake-turns.log")
+    {
+        let line = format!("{}\n", serde_json::json!({"args": args, "text": text}));
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
+/// The `agy` stand-in (see the file's head).
+fn agy(args: &[String]) {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["--version"] => println!("1.5.19"),
+        ["mcp", "list"] => println!("No MCP servers configured."),
+        ["plugin", "list", "--json"] => println!("[]"),
+        _turn => {
+            let text = stdin_text();
+            brand_turn(args, &text);
+            println!(
+                "{}",
+                serde_json::json!({"event": "init", "conversation_id": CONV,
+                    "init": {"permission_mode": "strict"}})
+            );
+            println!(
+                "{}",
+                serde_json::json!({"event": "result", "result": {"conversation_id": CONV,
+                    "status": "SUCCESS", "response": "REPLY-OK"}})
+            );
+        }
+    }
+}
+
+/// grok 1.0.70 as far as aibd's checks and a turn go: `-s` makes a conversation and ends (rc 1)
+/// on an id it has.
+fn grok_measured(args: &[String]) {
+    let after = |flag: &str| {
+        let at = args.iter().position(|w| w == flag)?;
+        args.get(at + 1).cloned()
+    };
+    if args.first().map(String::as_str) == Some("--version") {
+        println!("grok 1.0.70 (test)");
+        return;
+    }
+    if args.first().map(String::as_str) == Some("inspect") {
+        println!(r#"{{"mcpServers":[],"hooks":[],"lspServers":[],"plugins":[]}}"#);
+        return;
+    }
+    let file = after("--prompt-file").unwrap_or_default();
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    if let Some(id) = after("-s") {
+        let made = std::path::Path::new("fake-grok-conversations").join(&id);
+        if made.exists() {
+            eprintln!("Error: Session ID {id} is already in use.");
+            std::process::exit(1);
+        }
+        let _ = std::fs::create_dir_all(made);
+    }
+    brand_turn(args, &text);
+    println!(
+        "{}",
+        serde_json::json!({"type": "text", "data": "REPLY-OK"})
+    );
+    println!(
+        "{}",
+        serde_json::json!({"type": "end", "stopReason": "EndTurn"})
+    );
 }
 
 /// Called as `grok` (08de5 11-25, 3e53b REVIEW-grok 4733597f N1): a grok of a version aibd did
@@ -272,7 +372,18 @@ fn main() {
         .file_stem()
         .is_some_and(|n| n == "grok")
     {
-        grok(&args);
+        if std::path::Path::new("fake-grok-measured").exists() {
+            grok_measured(&args);
+        } else {
+            grok(&args);
+        }
+        return;
+    }
+    if std::path::Path::new(&me)
+        .file_stem()
+        .is_some_and(|n| n == "agy")
+    {
+        agy(&args);
         return;
     }
     if args.first().map(String::as_str) == Some("--version") {
