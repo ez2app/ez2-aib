@@ -292,3 +292,15 @@ python3 -I scripts/knife.py crates/aibd/src/copilot_wire.rs \
   '    if !f.is_absolute() && f.as_os_str().is_empty() {' \
   --expect-fail 'copilot_wire::tests::a_copilot_set_up_that_runs_anything_by_itself_is_refused' \
   -- cargo test -p aibd --locked --lib 'copilot_wire::tests::a_copilot_set_up_that_runs_anything_by_itself_is_refused'
+# c-text-form (only the first place in a turn's text gets its form; red on text_form)
+python3 -I scripts/knife.py crates/aibd/src/copilot_wire.rs \
+  "    prompt.replace('@', \"@ \")" \
+  "    prompt.replacen('@', \"@ \", 1)" \
+  --expect-fail 'turn_wire::tests::copilot_is_given_every_turns_text_in_one_form' \
+  -- cargo test -p aibd --locked --lib 'turn_wire::tests::copilot_is_given_every_turns_text_in_one_form'
+# c-text-exit (a turn's text is written to copilot without its form; red on text_form)
+python3 -I scripts/knife.py crates/aibd/src/copilot_wire.rs \
+  '        plain_text(prompt)' \
+  '        plain_text("") + prompt' \
+  --expect-fail 'turn_wire::tests::copilot_is_given_every_turns_text_in_one_form' \
+  -- cargo test -p aibd --locked --lib 'turn_wire::tests::copilot_is_given_every_turns_text_in_one_form'
