@@ -726,12 +726,9 @@ mod tests {
     fn what_may_not_be_registered() {
         let h = host();
         let c = cert();
-        let no = |a: &Ask, c: &Cert, word: &str| {
-            assert_eq!(planned(&h, a, c), Err(word).map_err(leak), "reason: {word}");
+        let no = |a: &Ask, c: &Cert, word: &'static str| {
+            assert_eq!(planned(&h, a, c), Err(word), "reason: {word}");
         };
-        fn leak(s: &str) -> &'static str {
-            Box::leak(s.to_owned().into_boxed_str())
-        }
         let with = |f: &dyn Fn(&mut Cert)| {
             let mut x = c.clone();
             f(&mut x);
