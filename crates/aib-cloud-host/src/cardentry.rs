@@ -18,7 +18,8 @@
 //! * **`web`** is the web server's error file, where PHP's fatal errors land; the journal of
 //!   `nginx` does not have them. It names visitors, so [`web_line`] goes before the mask every log
 //!   goes through.
-//! * A file has no index by time: a line without a time of its own belongs to the one before it.
+//! * A file has no index by time: a line without a time of its own belongs to the one before it. A
+//!   time in a zone not known here starts a line of its own, which is sent and said (`times=unread`).
 //!
 //! Linux host only; nothing here is for Windows.
 
@@ -236,6 +237,41 @@ fn offset(z: &str) -> Option<i64> {
     Some(sign * (h * 3600 + m * 60))
 }
 
+/// When a line that has a time of its own was written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum When {
+    At(u64),
+    /// In a zone that is not known here.
+    Unknown,
+}
+
+/// The offset of a zone as PHP names it. A plugin that sets its own zone changes what PHP writes
+/// into the same file (aeb5c M1); there is no table of zones here, only the one most sites have.
+fn zone_offset(zone: &str) -> Option<i64> {
+    match zone {
+        "UTC" | "GMT" | "Etc/UTC" => Some(0),
+        "Asia/Taipei" => Some(8 * 3600),
+        _ => offset(&zone.replace(':', "")),
+    }
+}
+
+/// The time at the start of a line, in the one form its writer uses: a further line of a message
+/// that happens to start with another form's date is not a line of its own. `off`: the container's.
+fn when(line: &str, source: Source, off: i64) -> Option<When> {
+    let (t, off) = if source == Source::Web {
+        // 2026/11/30 12:34:56 [error] …, local
+        let own = line.get(4..5) == Some("/") && line.get(19..21) == Some(" [");
+        (line_time(line).filter(|_| own)?, Some(off))
+    } else {
+        // [30-Nov-2026 12:34:56 UTC] …
+        let (stamp, _) = line.strip_prefix('[')?.split_once(']')?;
+        let (clock, zone) = stamp.rsplit_once(' ')?;
+        (line_time(&format!("[{clock} UTC]"))?, zone_offset(zone))
+    };
+    let at = off.and_then(|o| u64::try_from(i64::try_from(t).ok()? - o).ok());
+    Some(at.map_or(When::Unknown, When::At))
+}
+
 /// What is sent of a log.
 #[derive(Debug, PartialEq, Eq)]
 struct Picked<'t> {
@@ -269,20 +305,17 @@ fn pick(out: &str, source: Source, since: u64, want: u32, more: bool) -> Result<
     let all: Vec<&str> = body.lines().collect();
     let (from, timed) = match source {
         Source::Web | Source::Of(LogSource::Wp) => {
-            // only the web server's own times are the container's local ones
-            let off = if source == Source::Web { off } else { 0 };
-            let at = |l: &str| {
-                let t = i64::try_from(line_time(l)?).ok()?;
-                u64::try_from(t - off).ok()
-            };
-            let times: Vec<Option<u64>> = all.iter().map(|l| at(l)).collect();
+            let times: Vec<Option<When>> = all.iter().map(|l| when(l, source, off)).collect();
+            let is_old = |t: &Option<When>| matches!(t, Some(When::At(t)) if *t < since);
             // written in order: what follows the last old line is new, with its own further lines
-            let old = times.iter().rposition(|t| t.is_some_and(|t| t < since));
+            let old = times.iter().rposition(is_old);
             let from = old.map_or(0, |i| {
                 let next = times[i + 1..].iter().position(Option::is_some);
                 next.map_or(all.len(), |n| i + 1 + n)
             });
-            (from, all.is_empty() || times.iter().any(Option::is_some))
+            let known = times.iter().any(|t| matches!(t, Some(When::At(_))));
+            let unsure = times[from..].contains(&Some(When::Unknown));
+            (from, all.is_empty() || (known && !unsure))
         }
         // the journal was asked by time
         Source::Of(LogSource::Nginx | LogSource::Php | LogSource::Db) => (0, true),
@@ -299,7 +332,7 @@ fn pick(out: &str, source: Source, since: u64, want: u32, more: bool) -> Result<
 }
 
 /// A line of the web server's error file without who the visitor was: the address after
-/// `client:`, every other IPv4 address, and what follows a `?` in an address they asked for.
+/// `client:`, every other address, and what follows a `?` in an address they asked for.
 fn web_line(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut rest = line;
@@ -310,12 +343,13 @@ fn web_line(line: &str) -> String {
         rest = &after[after.find([',', ' ']).unwrap_or(after.len())..];
     }
     out.push_str(rest);
-    // asked-for addresses: `?` up to the next blank or quote
+    // asked-for addresses: `?` up to the next blank or `"`. A comma and a `'` may be in one, and the
+    // web server writes a `"` in one as `\x22` (afb95 L1)
     let text = std::mem::take(&mut out);
     let mut rest = text.as_str();
     while let Some(at) = rest.find('?') {
         let after = &rest[at + 1..];
-        let end = after.find([' ', '"', '\'', ',']).unwrap_or(after.len());
+        let end = after.find([' ', '"']).unwrap_or(after.len());
         out.push_str(&rest[..=at]);
         if end > 0 {
             out.push_str(HIDDEN);
@@ -323,7 +357,41 @@ fn web_line(line: &str) -> String {
         rest = &after[end..];
     }
     out.push_str(rest);
-    hide_v4(&out)
+    hide_v4(&hide_v6(&out))
+}
+
+/// Every word of hex digits, `:` and `.` that reads as an IPv6 address, hidden (afb95 L2). Not a
+/// part of a longer word and not without a digit: `Foo::add` and `DB::add` are code.
+fn hide_v6(text: &str) -> String {
+    let part = |c: char| c.is_ascii_hexdigit() || c == ':' || c == '.';
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let address = |w: &str| {
+        w.parse::<std::net::Ipv6Addr>().is_ok() && w.contains(|c: char| c.is_ascii_digit())
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut inside = false;
+    while let Some(c) = rest.chars().next() {
+        if inside || !part(c) {
+            out.push(c);
+            inside = word(c);
+            rest = &rest[c.len_utf8()..];
+            continue;
+        }
+        let run = &rest[..rest.find(|c| !part(c)).unwrap_or(rest.len())];
+        // a `.` or a `:` after an address is the sentence's
+        let found = [
+            run,
+            run.trim_end_matches('.'),
+            run.strip_suffix(':').unwrap_or(run),
+        ]
+        .into_iter()
+        .find(|w| address(w) && !rest[w.len()..].starts_with(word));
+        out.push_str(if found.is_some() { HIDDEN } else { run });
+        rest = &rest[found.unwrap_or(run).len()..];
+        inside = found.is_none() && run.ends_with(word);
+    }
+    out
 }
 
 /// Every run of digits and dots that reads as an IPv4 address, hidden.
@@ -654,6 +722,51 @@ mod tests {
         assert_eq!((p.lines.len(), p.timed), (0, true));
     }
 
+    /// aeb5c M1, seen in a real debug.log: WordPress writes UTC, and after a plugin set its own zone
+    /// PHP writes that one. The new error is not a further line of the old one.
+    #[test]
+    fn an_error_in_another_zone_is_a_line_of_its_own() {
+        let of = |stamp: &str, since| {
+            let out = format!(
+                "ok +0000\n[30-Nov-2026 10:59:59 UTC] PHP Warning: old\n#0 old's own\n\
+                 [30-Nov-2026 {stamp}] PHP Fatal error: new\n#0 new's own\n"
+            );
+            let p = pick(&out, WP, since, 200, false).unwrap();
+            assert!(
+                p.lines.first().is_none_or(|l| l.ends_with("new")),
+                "reason: {stamp} {p:?}"
+            );
+            (p.lines.len(), p.timed)
+        };
+        for known in ["19:00:00 Asia/Taipei", "12:00:00 +01:00", "11:00:00 GMT"] {
+            assert_eq!(of(known, AT), (2, true), "reason: {known}");
+            assert_eq!(of(known, AT + 1), (0, true), "reason: {known}");
+        }
+        // a zone that is not known: sent, and said
+        assert_eq!(of("06:00:00 America/New_York", AT), (2, false));
+        assert_eq!(of("06:00:00 America/New_York", AT + 1), (2, false));
+    }
+
+    /// aeb5c L2: what a message prints may start with a date of another form.
+    #[test]
+    fn a_further_line_that_starts_with_a_date_is_not_a_line_of_its_own() {
+        let iso = "2026-11-30T08:00:00+0000 printed";
+        let php = "[30-Nov-2026 08:00:00 UTC] printed";
+        let web = "2026/11/30 08:00:00 printed";
+        let n = |source, first: &str, more: &str| {
+            let out = format!("ok +0000\n{first}\n{more}\n");
+            pick(&out, source, AT, 9, false).unwrap().lines.len()
+        };
+        for more in [iso, web] {
+            let first = "[30-Nov-2026 11:00:00 UTC] new";
+            assert_eq!(n(WP, first, more), 2, "reason: {more}");
+        }
+        for more in [iso, php, web] {
+            let first = "2026/11/30 11:00:00 [error] 1#1: *1 new";
+            assert_eq!(n(Source::Web, first, more), 2, "reason: {more}");
+        }
+    }
+
     /// The web server writes the container's local time; WordPress says its own zone.
     #[test]
     fn the_web_servers_times_are_local() {
@@ -710,7 +823,7 @@ mod tests {
             PHP Fatal error: Uncaught Error: no such function in \
             /var/www/s-abc123/wp-content/plugins/foo/x.php:31 for 198.51.100.8, ver 8.5.12\" while \
             reading, client: 2001:db8::7, server: shop.example.test, request: \"GET \
-            /reset/?login=ann&k=Zq81 HTTP/2.0\", referrer: \"https://shop.example.test/?mail=a@b.c\" \
+            /reset/?login=ann&k=Zq81,Bea&t='0912 HTTP/2.0\", referrer: \"https://shop.example.test/?mail=a@b.c\" \
             token=abcdef on node7";
         let p = Picked {
             lines: vec![line],
@@ -723,6 +836,8 @@ mod tests {
             "2001:db8",
             "ann",
             "Zq81",
+            "Bea",
+            "0912",
             "a@b.c",
             "abcdef",
             "node7",
@@ -739,6 +854,34 @@ mod tests {
             assert!(out.contains(kept), "reason: {kept} not in {out}");
         }
         assert_eq!(hide_v4("1.2.3.4. v1.2.3 ..5 9"), "[hidden]. v1.2.3 ..5 9");
+    }
+
+    /// afb95 L2, both ways.
+    #[test]
+    fn an_ipv6_address_is_hidden_and_code_is_not() {
+        for (text, want) in [
+            ("from 2001:db8::7", "from [hidden]"),
+            ("from 2001:db8::7.", "from [hidden]."),
+            ("2001:DB8::7: refused", "[hidden]: refused"),
+            ("[::ffff:198.51.100.8]:443", "[[hidden]]:443"),
+            ("ip=2001:db8:0:1:2:3:4:5,x", "ip=[hidden],x"),
+            ("訪客2001:db8::7來過", "訪客[hidden]來過"),
+        ] {
+            assert_eq!(hide_v6(text), want, "reason: {text}");
+        }
+        for code in [
+            "Foo::add()",
+            "DB::add()",
+            "Foo2::add2()",
+            "a_1::b",
+            "1::b_x",
+            "11:00:00",
+            "x.php:31",
+            "::",
+            "",
+        ] {
+            assert_eq!(hide_v6(code), code);
+        }
     }
 
     /// A site can write anything into its log; the answer is the first line alone.
