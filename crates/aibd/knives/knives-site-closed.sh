@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# SC1–SC5: a site's container is given to no partner in this release, also one a registration left
+# SC1–SC6: a site's container is given to no partner in this release, also one a registration left
 # on a seat before: not opened, not started again, never run on (ssh never started); a container a
 # person added still is; the page says why.
 set -eu
@@ -16,9 +16,12 @@ python3 -I scripts/knife.py crates/aibd/src/seats.rs '    if !rows.iter().all(cr
 python3 -I scripts/knife.py crates/aibd/src/repos.rs '    if !rows.iter().all(crate::managed_test::partner_source) {' '    if rows.is_empty() {' \
   --expect-fail a_site_s_container_opens_no_seat_and_one_on_a_seat_starts_it_no_more -- cargo test -p aibd --locked --test host_seat_site_closed
 # SC4 a container a person added is refused too (red on added_container_refused)
-python3 -I scripts/knife.py crates/aibd/src/managed_test.rs '    PARTNER_SOURCES.contains(&h.source.as_str())' '    PARTNER_SOURCES.contains(&h.source.as_str()) && h.source != "trusted"' \
+python3 -I scripts/knife.py crates/aibd/src/managed_test.rs '    h.source == PARTNER_SOURCE' '    h.source == "manual"' \
   --expect-fail host_exec::tests::a_site_s_container_on_a_seat_is_never_run_on -- cargo test -p aibd --locked --lib host_exec::tests::a_site_s_container_on_a_seat_is_never_run_on
 # SC5 the page calls it a host that is not there (red on site_closed_not_said)
 python3 -I scripts/knife.py apps/web/dist/ws.js "    if (e.code === 'host_site_container_closed' ||" "    if (false ||" \
   --expect-fail the_page_is_checked_without_a_browser -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
-echo "KNIVES-OK site-closed 5"
+# SC6 a container no page made is given (red on manual_container_opened)
+python3 -I scripts/knife.py crates/aibd/src/managed_test.rs '    h.source == PARTNER_SOURCE' '    h.source == PARTNER_SOURCE || h.source == "manual"' \
+  --expect-fail a_site_s_container_opens_no_seat_and_one_on_a_seat_starts_it_no_more -- cargo test -p aibd --locked --test host_seat_site_closed
+echo "KNIVES-OK site-closed 6"

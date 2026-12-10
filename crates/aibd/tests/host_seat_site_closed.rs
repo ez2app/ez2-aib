@@ -80,6 +80,9 @@ fn site_rows(data: &std::path::Path) -> aib_store::MessageDb {
         .unwrap();
     db.managed_host_add(&row("mh_site", "test_container", "site", Some("mh_srv")))
         .unwrap();
+    // a container from no page: nothing makes one, so it is not given either
+    db.managed_host_add(&row("mh_manual", "test_container", "manual", None))
+        .unwrap();
     db
 }
 
@@ -117,6 +120,19 @@ async fn a_site_s_container_opens_no_seat_and_one_on_a_seat_starts_it_no_more() 
         n.load(Ordering::SeqCst),
         asked,
         "reason: window_for_a_site_container"
+    );
+    let r = act(
+        &d,
+        &page,
+        json!({"type": "seat_open", "provider": "claude", "mode": "host",
+               "persona_uid": "un0eba", "idem_key": "sc-manual", "hosts": ["mh_manual"]}),
+    )
+    .await;
+    assert!(
+        r.code >= 400 && r.body.contains(closed),
+        "reason: manual_container_opened {} {}",
+        r.code,
+        r.body
     );
 
     // a container a person added still opens
