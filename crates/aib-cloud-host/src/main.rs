@@ -229,6 +229,9 @@ mod stoplist;
 #[allow(dead_code)]
 mod stopmarks;
 #[cfg(unix)]
+#[allow(dead_code)]
+mod stopowed;
+#[cfg(unix)]
 mod update;
 #[cfg(unix)]
 mod usagecmd;

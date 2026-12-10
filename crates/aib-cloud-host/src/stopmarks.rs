@@ -55,7 +55,7 @@ impl Stage {
 }
 
 /// The fingerprint (`SHA256:…`) as 64 hex, `None` when it is not one.
-fn key_name(fp: &str) -> Option<String> {
+pub(crate) fn key_name(fp: &str) -> Option<String> {
     use base64::Engine as _;
     let raw = base64::engine::general_purpose::STANDARD_NO_PAD
         .decode(fp.strip_prefix("SHA256:")?)
@@ -150,7 +150,7 @@ fn text_at(path: &Path) -> Option<String> {
 
 /// The folders are made one by one and each is synced into the one above it: a mark that is
 /// answered for is there after a power cut. Whole text under a new name, then renamed.
-fn put(dir: &Path, parts: &[String], text: &str) -> bool {
+pub(crate) fn put(dir: &Path, parts: &[String], text: &str) -> bool {
     let write = || -> std::io::Result<()> {
         let mut at = dir.to_path_buf();
         for p in &parts[..parts.len() - 1] {
