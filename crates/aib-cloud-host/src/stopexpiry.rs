@@ -285,5 +285,13 @@ mod tests {
             assert_eq!(said[0].at, "t1");
             assert_eq!(said[0].why.as_deref(), Some("roster_unread"));
         }
+        // the end came while the roster did not read: cut by the first run that reads it
+        let mut f = one_ended();
+        let was = std::mem::replace(&mut f.roster, "{".to_owned());
+        assert_eq!(cut_ended(&mut f)[0].why.as_deref(), Some("roster_unread"));
+        assert_eq!(f.jump_cuts, 0);
+        f.roster = was;
+        assert_eq!(cut_ended(&mut f), site(None), "reason: end_passed_over");
+        assert_eq!(f.jump_cuts, 2);
     }
 }

@@ -16,6 +16,7 @@
 
 use crate::opstore::{with_held_ssh_key, Held, LockPaths};
 use crate::sshkeycmd::{finish_old, hold_signals, key_of, let_signals, time_of_op, SshHost};
+use crate::sshkeyopen::Book;
 use crate::stopclean::clean_stopped;
 use crate::stopkeys::{block, KeyStopHost, Left};
 use crate::stoplist::Kind;
@@ -135,31 +136,41 @@ fn named_sites(
     (named, None)
 }
 
-/// Everything under the host lock, taken once for all the keys; `Err` when it was not to be had, or
-/// not given back.
-fn clean(host: &mut dyn StopHost, at: &At, todo: &mut [&mut Ended]) -> Result<(), &'static str> {
+/// `f` under the host lock, then what an ssh-key command that was killed with it left. `Err` when it
+/// was not to be had, or not given back.
+fn under_lock<T>(
+    host: &mut dyn StopHost,
+    at: &At,
+    f: impl FnOnce(&mut dyn StopHost, &Held, &str) -> T,
+) -> Result<T, &'static str> {
     let now = time_of_op(at.op).ok_or("clock")?;
     if !hold_signals() {
         return Err("signals");
     }
-    let mut ran = false;
+    let (mut f, mut out) = (Some(f), None);
     let got = with_held_ssh_key(at.lock, at.op, at.pid, true, |held, took| {
-        ran = true;
-        for e in todo.iter_mut() {
-            e.cleaning = clean_one(host, held, e, &now).err();
-        }
+        out = f.take().map(|f| f(host, held, &now));
         if let Some(old) = took {
             finish_old(host, held, old, &now);
         }
         Ok(())
     });
     let_signals();
-    match got {
-        Ok(()) => Ok(()),
-        Err(_) if ran => Err("host_lock_kept"),
-        Err(e) if crate::opstore::busy(&e) => Err("host_busy"),
-        Err(_) => Err("host_lock"),
+    match (got, out) {
+        (Ok(()), Some(out)) => Ok(out),
+        (_, Some(_)) => Err("host_lock_kept"),
+        (Err(e), None) if crate::opstore::busy(&e) => Err("host_busy"),
+        (_, None) => Err("host_lock"),
     }
+}
+
+/// Everything under the host lock, taken once for all the keys.
+fn clean(host: &mut dyn StopHost, at: &At, todo: &mut [&mut Ended]) -> Result<(), &'static str> {
+    under_lock(host, at, |host, held, now| {
+        for e in todo.iter_mut() {
+            e.cleaning = clean_one(host, held, e, now).err();
+        }
+    })
 }
 
 /// One key cleaned up, and its `done` mark when it is shut out too.
@@ -227,14 +238,13 @@ pub fn stop_whom(
     let found = found(host, whom);
     let keys = found.as_ref().map(keys_in).unwrap_or_default();
     let ended = stop_keys(host, at, &keys, why);
-    let mut e = whom_end(host, whom, found);
+    let mut e = whom_end(host, at, whom, found);
     e.open.extend(unlisted);
     (ended, e)
 }
 
-/// After their keys were stopped: whether that is all. What was found before is what counts; a key
-/// let in since then is one the list kept out.
-fn whom_end(host: &mut dyn StopHost, whom: &Whom, found: Option<Found>) -> WhomEnded {
+/// After their keys were stopped: whether that is all.
+fn whom_end(host: &mut dyn StopHost, at: &At, whom: &Whom, found: Option<Found>) -> WhomEnded {
     let mut e = WhomEnded {
         whom: whom.clone(),
         open: Vec::new(),
@@ -251,13 +261,51 @@ fn whom_end(host: &mut dyn StopHost, whom: &Whom, found: Option<Found>) -> WhomE
     e.open = found.left;
     if !all {
         e.cleaning = Some("keys".to_owned());
-    } else if e.open.is_empty()
-        && host.stopped().is_ok_and(|l| whom.listed(&l))
-        && !host.set_whom_done(whom)
-    {
-        e.cleaning = Some("mark_unwritten".to_owned());
+    } else if host.stopped().is_ok_and(|l| whom.listed(&l)) {
+        match under_lock(host, at, |host, held, _| last_look(host, held, whom)) {
+            Ok(Last::Done) => {}
+            Ok(Last::Open(left)) => e.open = left,
+            Ok(Last::Cleaning(w)) | Err(w) => e.cleaning = Some(w.to_owned()),
+        }
     }
     e
+}
+
+/// What [`last_look`] found.
+enum Last {
+    Done,
+    Open(Vec<String>),
+    Cleaning(&'static str),
+}
+
+/// The roster read once more, then the `done` mark, which the timer never looks behind. An extend that
+/// was going on had made somebody another computer's, and may have put them back since: it holds the
+/// host lock from its first write to its last, so what is read under the lock stays (afb95
+/// REVIEW-stop-computer-member M1). One that was killed half-way has its record still.
+fn last_look(host: &mut dyn StopHost, held: &Held, whom: &Whom) -> Last {
+    let Some(f) = found(host, whom) else {
+        return Last::Open(vec!["whom_unknown".to_owned()]);
+    };
+    if !f.left.is_empty() {
+        return Last::Open(f.left);
+    }
+    for (t, k) in keys_in(&f) {
+        if !host.key_at(Stage::Blocked, &t, &k) {
+            return Last::Open(vec!["key_not_stopped".to_owned()]);
+        }
+        if !host.key_at(Stage::Done, &t, &k) {
+            return Last::Cleaning("keys");
+        }
+    }
+    let open = Book::beside(&held.paths().lock).of_tenant(&f.tenant);
+    if !open.is_ok_and(|o| o.is_empty()) {
+        return Last::Cleaning("unfinished");
+    }
+    if host.set_whom_done(whom) {
+        Last::Done
+    } else {
+        Last::Cleaning("mark_unwritten")
+    }
 }
 
 /// How long the timer cleans up every minute; after that every [`LATER_MINUTES`]th minute only.
@@ -306,7 +354,7 @@ pub fn resume(host: &mut dyn StopHost, at: &At) -> Result<(Vec<Ended>, Vec<WhomE
     let ended = stop_keys(host, at, &keys, "resume");
     let whoms = whoms
         .into_iter()
-        .map(|(w, f)| whom_end(host, &w, f))
+        .map(|(w, f)| whom_end(host, at, &w, f))
         .collect();
     Ok((ended, whoms))
 }

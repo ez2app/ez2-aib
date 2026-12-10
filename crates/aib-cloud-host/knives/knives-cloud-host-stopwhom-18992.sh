@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SW1-SW11 (18992 12-10, DECISION-ssh-simple-first): a computer or a member is stopped with their own keys and everybody
+# SW1-SW14 (18992 12-10, DECISION-ssh-simple-first): a computer or a member is stopped with their own keys and everybody
 # they let in, what may hide somebody is never done, and no line is written for who goes with them.
 # Each knife, put in, must turn its test red. Run from the repo root.
 set -euo pipefail
@@ -26,7 +26,7 @@ k stopwhom '            found.left.push(format!("entry_key:{id}"));' \
   '            found.left.extend(Some(format!("entry_key:{id}")).filter(|_| false)); // knife' \
   sshkeycmd::tests::what_may_hide_somebody_is_never_done
 # SW6 done, though somebody may be hidden: the timer does not look again
-k stopcmd '    } else if e.open.is_empty()' '    } else if (e.open.is_empty() || true) // knife' \
+k stopcmd '    if !f.left.is_empty() {' '    if !f.left.is_empty() && false { // knife' \
   sshkeycmd::tests::what_may_hide_somebody_is_never_done
 # SW7 killed after the line on the list, the timer does not find the keys
 k stopcmd '        if !list.ssh_key(&t, &k) && !keys.contains(&(t.clone(), k.clone())) {' \
@@ -47,3 +47,14 @@ k stopwhom '            stopped |= list.computer(c) || file.is_none_or(|f| list.
 k sshkeycmd '            || m.sponsor.as_ref().is_some_and(|s| stopped.computer(s));' \
   '            || m.sponsor.as_ref().is_some_and(|s| stopped.computer(s) && false); // knife' \
   sshkeycmd::tests::an_add_makes_no_line_for_whom_a_stopped_computer_let_in
+# SW12 done without the roster read once more: who was another computer's for a moment stays in
+k stopcmd '    let Some(f) = found(host, whom) else {' \
+  '    let Some(f) = found(host, whom).map(|f| Found { people: Vec::new(), ..f }) else { // knife' \
+  sshkeycmd::tests::who_was_anothers_for_a_moment_is_still_put_out
+# SW13 done though another operation holds the host lock
+k stopcmd '        match under_lock(host, at, |host, held, _| last_look(host, held, whom)) {' \
+  '        match under_lock(host, at, |host, held, _| last_look(host, held, whom)).or_else(|w| if host.set_whom_done(whom) { Ok(Last::Done) } else { Err(w) }) { // knife' \
+  sshkeycmd::tests::who_was_anothers_for_a_moment_is_still_put_out
+# SW14 done though an operation that was killed may still be put back
+k stopcmd '    if !open.is_ok_and(|o| o.is_empty()) {' '    if !open.is_ok_and(|o| o.is_empty() || true) { // knife' \
+  sshkeycmd::tests::who_was_anothers_for_a_moment_is_still_put_out
