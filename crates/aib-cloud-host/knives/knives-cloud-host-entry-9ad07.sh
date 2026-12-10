@@ -74,7 +74,7 @@ e '    tenant_of(line) == Some(tenant) && fingerprints(line).iter().any(|f| f ==
 # EF2 the tenant is not cut at the command's quote
 e "    let t = words.next()?.split('\"').next()?;" '    let t = words.next()?; // knife' the_tenant_is_the_commands
 # EF3 a folder others may write is written in
-e '    dir_safe(path, owner).map_err(WriteBad::Refused)?;' '    // knife' an_unsafe_place_is_refused
+e '    dir_safe(path, owner).map_err(WriteBad::Refused)?;' '    let _ = dir_safe(path, owner); // knife' an_unsafe_place_is_refused
 # EF4 a comment is read as a line
 e "    if line.trim_start().starts_with('#') {" '    if false { // knife' the_tenant_is_the_commands
 # EK1-EK6 (r4 3d, 3e; afb95 L1, L2): an entry key is listed first, then taken out; a computer's sheet must say its keys
@@ -85,7 +85,7 @@ k() { python3 -I scripts/knife.py crates/aib-cloud-host/src/stopentry.rs "$1" "$
 k '            Some(f) => Err(format!("entry_key_not_members:{}", end_of(f))),' '            Some(_) => Ok(fps.clone()), // knife' \
   a_sheet_holds_to_the_member
 # EK2 (L2) `none` says nothing of the member's open keys
-k '        EntryAsk::None => theirs.iter().filter(|k| !k.revoked).cloned().collect(),' '        EntryAsk::None => Vec::new(), // knife' \
+k '        EntryAsk::None => theirs.iter().filter(|k| !k.revoked).cloned().collect(),' '        EntryAsk::None => theirs.iter().filter(|_| false).cloned().collect(), // knife' \
   a_sheet_holds_to_the_member
 # EK3 a line is taken out though the list was not written
 k '    if !listed {' '    if false { // knife' an_entry_key_is_listed_then_taken_out
