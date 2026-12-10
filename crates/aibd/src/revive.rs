@@ -728,6 +728,11 @@ async fn rejoin_with(
     let own = crate::seats::seat_home(st.sessions.private_dir(), &seat.seat_id);
     let picked = if let Some(id) = fresh.clone() {
         Some((id, false))
+    } else if "grok" == meta.provider {
+        // grok refuses to start a conversation under an id it has ("already in use"), and the
+        // seat's first turn made it: a grok seat started again has a new conversation, as a
+        // copilot and an agy seat have
+        crate::seats::new_uuid().ok().map(|id| (id, false))
     } else {
         tokio::task::spawn_blocking(move || {
             let canon =
@@ -779,7 +784,8 @@ async fn rejoin_with(
         // N-ws-ask-codex: codex takes the server as settings; claude's --mcp-config is no
         // codex flag
         argv.extend(crate::seats::codex_talk_args(&exe, &data));
-    } else {
+    } else if "claude" == meta.provider {
+        // claude's own flags: the other programs end at once on a flag they do not know
         if aib_seatopen::sandboxed(&mode, cfg!(unix))
             && !crate::seats::deny_trusted_in_work_settings(&mut argv, &data)
         {

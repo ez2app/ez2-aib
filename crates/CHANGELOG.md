@@ -7,7 +7,7 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## 0.2.0-preview.20 — 2026-12-10
 
-- aibd: the settings that safe seats and host seats start with, and how text is passed to the AI; reopen these seats after the update. See [the aibd release notes](../docs/aibd/RELEASE-NOTES-0.2.0-preview.20.md) and [the cloud-host release notes](../docs/cloud-host/CLOUD-HOST-RELEASE-NOTES-0.2.0-preview.20.md).
+- aibd: the settings that safe seats and host seats start with, and how text is passed to the AI; reopen these seats after the update. Grok, Copilot and Antigravity seats answer after a restart (a new conversation). See [the aibd release notes](../docs/aibd/RELEASE-NOTES-0.2.0-preview.20.md) and [the cloud-host release notes](../docs/cloud-host/CLOUD-HOST-RELEASE-NOTES-0.2.0-preview.20.md).
 
 ## 0.2.0-preview.19 — 2026-12-09
 
