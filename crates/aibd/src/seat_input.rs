@@ -125,6 +125,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::ez2_host::RUN,
     crate::ez2_host::REMOVE,
     crate::site_seat::PAGE_LIST,
+    crate::site_seat::PAGE_LOGS,
     crate::site_seat::PAGE_OPEN,
     crate::site_seat::PAGE_END,
     crate::site_op_web::CREATE_PLAN,
@@ -1275,6 +1276,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // page in this pairing only; opening needs the owner's fingerprint, ending does not
         Some(
             k @ (crate::site_seat::PAGE_LIST
+            | crate::site_seat::PAGE_LOGS
             | crate::site_seat::PAGE_OPEN
             | crate::site_seat::PAGE_END),
         ) => {
@@ -1284,6 +1286,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             let by = format!("page:{}", hex(&page.digest[..8]));
             return match k {
                 crate::site_seat::PAGE_LIST => crate::site_seat::list_act().await,
+                crate::site_seat::PAGE_LOGS => crate::site_seat::logs_act(&st, body).await,
                 crate::site_seat::PAGE_OPEN => crate::site_seat::open_act(body, by).await,
                 _ => crate::site_seat::end_act(body).await,
             };
