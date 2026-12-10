@@ -10,7 +10,7 @@ a() { f "$1" site_bind_args.rs "$2" "$3"; }
 b() { f "$1" site_bind.rs "$2" "$3"; }
 # SA1 the start is not looked at (red on start_not_looked_at)
 f the_look_is_the_last_step_before_the_start seats.rs "            crate::site_bind_args::start_refusal(&sessions, &id, &words)" "            { let _ = (&sessions, &id, &words); None::<String> }"
-# SA2 a word nobody listed goes in (red on word_more)
+# SA2 a word nobody listed goes in (red on word_joined: a listed word with its value joined to it is none of the list)
 a a_word_more_less_or_twice_is_refused "            return Some(format!(\"unknown:{}\", name(w)));" "            let _ = name(w); continue;"
 # SA3 a word given twice (red on word_twice)
 a a_word_more_less_or_twice_is_refused "        if seen.iter().any(|s| s.0 == *flag) {" "        if seen.iter().any(|s| s.0 == *flag && s.0.is_empty()) {"
