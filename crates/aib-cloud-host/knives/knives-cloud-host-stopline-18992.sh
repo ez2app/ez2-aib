@@ -27,8 +27,8 @@ k stopline 'serde_json::from_str::<Value>(&t).is_ok_and(|roster| key_of(&roster,
    'serde_json::from_str::<Value>(&t).map_or(true, |roster| key_of(&roster, fp).is_none())' \
    sshkeycmd::tests::a_key_nobody_has_is_not_listed
 # SL6 shut out but not cleaned up ends 0
-k stopline '        rc: ended.iter().map(Ended::exit_code).max().unwrap_or(0),' \
-   '        rc: ended.iter().map(Ended::exit_code).max().unwrap_or(0) / 8, // knife' \
+k stopline '    let codes = ended.iter().map(Ended::exit_code);' \
+   '    let codes = ended.iter().map(|e| e.exit_code() / 8 * 8); // knife' \
    sshkeycmd::tests::the_stop_command_says_how_far_it_came
 # SL7 the timer's unit fails while a container is stopped
 k stopline 'SuccessExitStatus=7' 'SuccessExitStatus=0' stopline::tests::the_timer_runs_resume_every_minute

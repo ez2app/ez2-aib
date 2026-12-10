@@ -46,12 +46,12 @@ k sshkeycmd '    if stopped.member(&site.tenant, ask.member) {' \
    '    if stopped.member(&site.tenant, ask.member) && false { // knife' \
    an_add_of_what_is_stopped_is_refused_before_anything_is_written
 # JF11 the lines are made out of the roster as it is
-k sshkeycmd '    without_stopped(&mut read, &site.tenant, &stopped);' \
-   '    without_stopped(&mut read.clone(), &site.tenant, &stopped); read.members.reverse(); // knife' \
+k sshkeycmd '    without_stopped(&mut read, &site.tenant, c.stopped);' \
+   '    without_stopped(&mut read.clone(), &site.tenant, c.stopped); read.members.reverse(); // knife' \
    an_add_does_not_bring_a_stopped_key_of_an_old_roster_back
 # JF12 a key of a stopped member counts as live
-k sshkeycmd '        let member = stopped.member(tenant, &m.identity_id);' \
-   '        let member = stopped.member(tenant, &m.identity_id) && false; // knife' \
+k sshkeycmd '        let member = stopped.member(tenant, &m.identity_id)' \
+   '        let member = (stopped.member(tenant, &m.identity_id) && false) // knife' \
    an_add_does_not_bring_a_stopped_key_of_an_old_roster_back
 # JF13 taken out without the lock, and said to be done
 k sshkeyhost '                Err(WriteBad::Stuck(b.word(), path))' \

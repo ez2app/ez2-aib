@@ -9,7 +9,10 @@
 //!
 //! What is to do is not kept anywhere else: it is every `sshkey` line of the stopped list without
 //! its `done` mark. So a run killed at any moment after the line was written is ended by the timer.
-//! Computers and members come with the card files. Linux host only; nothing here is for Windows.
+//!
+//! A computer or a member is stopped by stopping every key that goes with them
+//! ([`crate::stopwhom`]): their line on the list without its `done` mark is what is to do, too.
+//! Linux host only; nothing here is for Windows.
 
 use crate::opstore::{with_held_ssh_key, Held, LockPaths};
 use crate::sshkeycmd::{finish_old, hold_signals, key_of, let_signals, time_of_op, SshHost};
@@ -17,11 +20,13 @@ use crate::stopclean::clean_stopped;
 use crate::stopkeys::{block, KeyStopHost, Left};
 use crate::stoplist::Kind;
 use crate::stopmarks::Stage;
+use crate::stopowed::{self, Cause, Places};
+use crate::stopwhom::{look, Found, Whom, WhomHost};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The host as a stop needs it: shutting out and cleaning up.
-pub trait StopHost: SshHost + KeyStopHost {}
-impl<T: SshHost + KeyStopHost> StopHost for T {}
+pub trait StopHost: SshHost + KeyStopHost + WhomHost {}
+impl<T: SshHost + KeyStopHost + WhomHost> StopHost for T {}
 
 /// The host lock and this run.
 pub struct At<'a> {
@@ -47,11 +52,15 @@ pub struct Ended {
 impl Ended {
     /// 0 all done, 7 shut out and still to be cleaned up, 8 may still get in.
     pub fn exit_code(&self) -> u8 {
-        match (self.open.is_empty(), &self.cleaning) {
-            (false, _) => 8,
-            (true, Some(_)) => 7,
-            (true, None) => 0,
-        }
+        code(self.open.is_empty(), self.cleaning.is_some())
+    }
+}
+
+fn code(shut_out: bool, cleaning: bool) -> u8 {
+    match (shut_out, cleaning) {
+        (false, _) => 8,
+        (true, true) => 7,
+        (true, false) => 0,
     }
 }
 
@@ -156,7 +165,13 @@ fn clean(host: &mut dyn StopHost, at: &At, todo: &mut [&mut Ended]) -> Result<()
 /// One key cleaned up, and its `done` mark when it is shut out too.
 fn clean_one(host: &mut dyn StopHost, held: &Held, e: &Ended, now: &str) -> Result<(), String> {
     let (tenant, fp) = (&e.key.0, &e.key.1);
-    let marked = host.cut_sites(tenant, fp).ok_or("marks_unread")?;
+    let (disk, run) = host.owed_at();
+    let owed = Places {
+        disk: &disk,
+        run: &run,
+    };
+    let marked =
+        stopowed::sites_of(owed, tenant, &Cause::SshKey(fp.clone())).ok_or("marks_unread")?;
     let done = clean_stopped(host, held, tenant, fp, &marked, now).map_err(|b| b.word())?;
     if done.ct_skipped > 0 {
         return Err("container_stopped".to_owned());
@@ -165,6 +180,84 @@ fn clean_one(host: &mut dyn StopHost, held: &Held, e: &Ended, now: &str) -> Resu
         return Err("mark_unwritten".to_owned());
     }
     Ok(())
+}
+
+/// How far the stop of a computer or a member came, besides the keys that go with them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WhomEnded {
+    pub whom: Whom,
+    /// Why somebody who goes with them may still get in.
+    pub open: Vec<String>,
+    /// Their keys are not all done, or the mark could not be written.
+    pub cleaning: Option<String>,
+}
+
+impl WhomEnded {
+    /// As [`Ended::exit_code`].
+    pub fn exit_code(&self) -> u8 {
+        code(self.open.is_empty(), self.cleaning.is_some())
+    }
+}
+
+/// Who goes with them, as the roster is now.
+pub fn found(host: &dyn StopHost, whom: &Whom) -> Option<Found> {
+    look(host, &|t| host.roster_text(t), whom)
+}
+
+fn keys_in(found: &Found) -> Vec<Key> {
+    let mut keys: Vec<Key> = found
+        .people
+        .iter()
+        .map(|p| (found.tenant.clone(), p.fp.clone()))
+        .collect();
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// Stops a computer or a member: their line on the list first, so that nobody is let in by them any
+/// more, then every key that goes with them.
+pub fn stop_whom(
+    host: &mut dyn StopHost,
+    at: &At,
+    whom: &Whom,
+    why: &str,
+) -> (Vec<Ended>, WhomEnded) {
+    let unlisted = host.list_whom(whom, why).err();
+    let found = found(host, whom);
+    let keys = found.as_ref().map(keys_in).unwrap_or_default();
+    let ended = stop_keys(host, at, &keys, why);
+    let mut e = whom_end(host, whom, found);
+    e.open.extend(unlisted);
+    (ended, e)
+}
+
+/// After their keys were stopped: whether that is all. What was found before is what counts; a key
+/// let in since then is one the list kept out.
+fn whom_end(host: &mut dyn StopHost, whom: &Whom, found: Option<Found>) -> WhomEnded {
+    let mut e = WhomEnded {
+        whom: whom.clone(),
+        open: Vec::new(),
+        cleaning: None,
+    };
+    // on the list and no file, no member: they were there when they were stopped
+    let Some(found) = found else {
+        e.open.push("whom_unknown".to_owned());
+        return e;
+    };
+    let all = keys_in(&found)
+        .iter()
+        .all(|(t, k)| host.key_at(Stage::Done, t, k));
+    e.open = found.left;
+    if !all {
+        e.cleaning = Some("keys".to_owned());
+    } else if e.open.is_empty()
+        && host.stopped().is_ok_and(|l| whom.listed(&l))
+        && !host.set_whom_done(whom)
+    {
+        e.cleaning = Some("mark_unwritten".to_owned());
+    }
+    e
 }
 
 /// How long the timer cleans up every minute; after that every [`LATER_MINUTES`]th minute only.
@@ -178,14 +271,25 @@ fn its_turn(blocked: bool, at: u64, now: u64) -> bool {
     !blocked || now.saturating_sub(at) < AT_FIRST_SECS || (now / 60).is_multiple_of(LATER_MINUTES)
 }
 
-/// The timer: the keys on the stopped list without their `done` mark whose turn it is. `Err` when the
-/// list cannot be read, which is never "nothing to do".
-pub fn resume(host: &mut dyn StopHost, at: &At) -> Result<Vec<Ended>, String> {
+/// The timer: the keys on the stopped list without their `done` mark whose turn it is, and those that
+/// go with a computer or a member on it and are not listed yet. `Err` when the list cannot be read,
+/// which is never "nothing to do".
+pub fn resume(host: &mut dyn StopHost, at: &At) -> Result<(Vec<Ended>, Vec<WhomEnded>), String> {
     let now = time_of_op(at.op)
         .and_then(|t| aib_cloud::fresh::created_secs(&t))
         .ok_or("clock")?;
-    let keys: Vec<Key> = host
-        .stopped()?
+    let list = host.stopped()?;
+    let mut whoms: Vec<(Whom, Option<Found>)> = Vec::new();
+    for r in list.rows() {
+        let Some(w) = Whom::of(r.kind, &r.value) else {
+            continue;
+        };
+        if !host.whom_done(&w) && !whoms.iter().any(|(x, _)| *x == w) {
+            let f = found(host, &w);
+            whoms.push((w, f));
+        }
+    }
+    let mut keys: Vec<Key> = list
         .rows()
         .iter()
         .filter(|r| r.kind == Kind::SshKey)
@@ -194,10 +298,17 @@ pub fn resume(host: &mut dyn StopHost, at: &At) -> Result<Vec<Ended>, String> {
         .filter(|(since, t, k)| its_turn(host.key_at(Stage::Blocked, t, k), *since, now))
         .map(|(_, t, k)| (t.to_owned(), k.to_owned()))
         .collect();
-    if keys.is_empty() {
-        return Ok(Vec::new());
+    for (t, k) in whoms.iter().filter_map(|w| w.1.as_ref()).flat_map(keys_in) {
+        if !list.ssh_key(&t, &k) && !keys.contains(&(t.clone(), k.clone())) {
+            keys.push((t, k));
+        }
     }
-    Ok(stop_keys(host, at, &keys, "resume"))
+    let ended = stop_keys(host, at, &keys, "resume");
+    let whoms = whoms
+        .into_iter()
+        .map(|(w, f)| whom_end(host, &w, f))
+        .collect();
+    Ok((ended, whoms))
 }
 
 #[cfg(test)]

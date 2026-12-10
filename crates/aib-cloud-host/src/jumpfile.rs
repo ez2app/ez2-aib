@@ -287,7 +287,8 @@ mod tests {
     }
 
     fn lock(d: &Scratch) -> JumpLock {
-        JumpLock::take(&d.0, &|| {}).unwrap_or_else(|e| panic!("reason: lock_not_taken {e:?}"))
+        JumpLock::take(&d.0, &crate::stoplist::tests::short_wait)
+            .unwrap_or_else(|e| panic!("reason: lock_not_taken {e:?}"))
     }
 
     fn locked<T>(d: &Path, f: impl FnOnce(&Held) -> T) -> T {
