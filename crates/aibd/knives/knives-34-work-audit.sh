@@ -60,6 +60,20 @@ python3 scripts/knife.py crates/aibd/src/seats.rs '            return true;
     std::fs::read_dir(&p).is_ok_and(|mut d| d.next().is_none())
 }' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
   -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
+# WT4 the lock of claude's timers refuses the folder (aeb5c 12-11 M1; red on timer_lock_refused)
+python3 scripts/knife.py crates/aibd/src/seats.rs '[&str; 2] = [".cc-writes", "scheduled_tasks.lock"];' '[&str; 2] = [".cc-writes", ".cc-writes"];' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
+# WT5 the tasks themselves are taken as the trail (red on timer_tasks_taken)
+python3 scripts/knife.py crates/aibd/src/seats.rs '[&str; 2] = [".cc-writes", "scheduled_tasks.lock"];' '[&str; 3] = [".cc-writes", "scheduled_tasks.lock", "scheduled_tasks.json"];' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
+# WT6 a .claude that is a link is followed (red on linked_folder_taken)
+python3 scripts/knife.py crates/aibd/src/seats.rs '    if meta.file_type().is_symlink() {
+        return true;' '    if meta.file_type().is_symlink() && false {
+        return true;' --expect-fail a_claude_folder_that_is_a_link_or_holds_one_refuses \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_that_is_a_link_or_holds_one_refuses
+# WT7 a link under one of the trail names is taken (red on linked_trail_taken)
+python3 scripts/knife.py crates/aibd/src/seats.rs '        if !e.file_type().is_ok_and(|t| !t.is_symlink()) {' '        if !e.file_type().is_ok_and(|t| !t.is_symlink() || true) {' --expect-fail a_claude_folder_that_is_a_link_or_holds_one_refuses \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_that_is_a_link_or_holds_one_refuses
 # WT2 anything else in .claude is taken as the trail too
 python3 scripts/knife.py crates/aibd/src/seats.rs '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {' '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) && name.is_empty() {' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
   -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
