@@ -11,9 +11,9 @@ r a_grant_edited_after_the_fingerprint_is_not_trusted "if !kept.signed(verify) {
 # SB2 a grant with no signature is trusted (red on bind_edit_trusted)
 r a_grant_edited_after_the_fingerprint_is_not_trusted "            && !self.sig.is_empty()" ""
 # SB3 another domain starts unasked (red on bind_change_domain)
-r each_change_is_named_with_both_sides "        (\"domain\", &g.domain, domain)," ""
+r each_change_is_named_with_both_sides "        (\"domain\", &g.domain, domain)," "        (\"domain\", domain, domain),"
 # SB4 new tools start unasked (red on bind_change_rights)
-r each_change_is_named_with_both_sides "        (\"rights\", &was_rights, &now_rights)," ""
+r each_change_is_named_with_both_sides "        (\"rights\", &was_rights, &now_rights)," "        (\"rights\", &was_rights, if now_rights.is_empty() { &now_rights } else { &was_rights }),"
 # SB5 nothing changed and it asks all the same (red on bind_same_refused)
 r nothing_changed_starts_unasked "if changes.is_empty() {" "if false && changes.is_empty() {"
 # SB6 an expired card offers a fingerprint (red on bind_blocked)
@@ -65,7 +65,7 @@ f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/seats.rs "crate::
 # SB28 the card's file is not read by its rules (red on role_of_another)
 f a_site_seat_is_told_only_its_personas_own_card crates/aibd/src/persona_write.rs "        .and_then(|real| read_checked(&real, uid, sha))" "        .map(|_| { let _ = (uid, sha); })"
 # SB29 a yes to a new seat does for one that is there (red on offer_new_as_again)
-r one_fingerprint_opens_one_seat "        && o.again.as_deref() == again" ""
+r one_fingerprint_opens_one_seat "        && o.again.as_deref() == again" "        && (o.again.as_deref() == again || !o.ticket.is_empty())"
 # SB30 a new grant leaves the old one good (red on old_grant_back)
 r a_new_grant_ends_the_old_one "    std::fs::write(off_file(data, &old.grant.id)?, b\"\").map_err(|_| \"store\")?;" "    let _ = old;"
 # SB31 a grant that cannot be read cannot be taken back
