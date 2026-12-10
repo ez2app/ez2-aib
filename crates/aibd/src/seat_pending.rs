@@ -94,15 +94,66 @@ pub fn code_for(file: &str, own: &str, moved: Option<&str>) -> String {
 /// starting with `.`, at most 120, no `..`, no secret name, and its writer ([`writer_of`]) is
 /// `code`.
 pub fn write_name_ok(file: &str, code: &str) -> bool {
-    file.len() <= 120
+    name_refusal(file, code).is_none()
+}
+
+/// Why a name is not one the seat `code` may write, the first rule it breaks, as the word the
+/// seat is answered with (DESIGN-aib-board-api r1 §11: every refusal was `pending_write_name`, so
+/// a seat could not tell a kind off the list from a secret-looking name or a code in the wrong
+/// place, and wrote into the folder by hand instead; no rule is loosened here).
+pub fn name_refusal(file: &str, code: &str) -> Option<&'static str> {
+    let chars_ok = file.len() <= 120
         && !file.starts_with('.')
         && file.ends_with(".md")
         && !file.contains("..")
         && file
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-        && !crate::docs::secret_name(file)
-        && writer_of(file) == Some(code)
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    if !chars_ok {
+        return Some("pending_name_chars");
+    }
+    let Some(kind) = WRITE_KINDS.iter().find(|k| file.starts_with(*k)) else {
+        return Some("pending_kind_unlisted");
+    };
+    if crate::docs::secret_name(file) {
+        return Some("pending_name_secret");
+    }
+    match writer_of(file) {
+        None if OWNER_FIRST.contains(kind) => Some("pending_owner_first"),
+        Some(w) if w == code => None,
+        _ => Some("pending_writer_not_you"),
+    }
+}
+
+/// What a seat is told for each refusal word: the rule, and a name that passes it, made with its
+/// own code.
+pub fn refusal_hint(why: &str, file: &str, code: &str) -> String {
+    match why {
+        "pending_name_chars" => format!(
+            "letters, digits, . _ - only, ending .md, at most 120 characters, not starting with . and no ..; e.g. OPINION-topic-{code}-1210.md"
+        ),
+        "pending_kind_unlisted" => format!(
+            "the kinds a seat writes are {}; e.g. OPINION-topic-{code}-1210.md",
+            WRITE_KINDS.join(" ")
+        ),
+        "pending_name_secret" => {
+            let low = file.to_lowercase();
+            let mark = crate::docs::SECRET_MARKS
+                .iter()
+                .find(|m| low.contains(*m))
+                .copied()
+                .unwrap_or("");
+            format!("the name holds `{mark}`, kept for secret files; say it another way, e.g. sshkeys or ssh-k")
+        }
+        "pending_owner_first" => format!(
+            "a HANDOFF- or MEMPACK- name starts with your own code and holds no other; e.g. HANDOFF-{code}-topic-1210.md"
+        ),
+        "pending_writer_not_you" => format!(
+            "the last five-hex part of the name is its writer and must be your code {code}; e.g. REVIEW-topic-<author code>-{code}-<head>.md"
+        ),
+        "pending_too_large" => "the text is at most 512 KB".to_owned(),
+        _ => "the file could not be written".to_owned(),
+    }
 }
 
 /// Where the earlier text of a kept kind goes: `.<name>.prev-<unix seconds UTC>`.
@@ -112,8 +163,8 @@ pub fn prev_name(file: &str, secs: u64) -> String {
 
 /// The name and size a write must have.
 fn check_write(code: &str, file: &str, text: &str) -> Result<(), &'static str> {
-    if !write_name_ok(file, code) {
-        return Err("pending_write_name");
+    if let Some(why) = name_refusal(file, code) {
+        return Err(why);
     }
     if text.len() > WRITE_MAX {
         return Err("pending_too_large");
@@ -151,7 +202,13 @@ pub fn write(
     if earlier.is_some() && keeps_prev(file) {
         at::rename(&dir, file, &prev_name(file, secs)).map_err(|_| "pending_refused")?;
     }
-    at::write_new(&dir, file, text.as_bytes(), at::file_mode()).map_err(|_| "pending_refused")?;
+    // a review, preread, verify or checklist is evidence: written read-only (§11 2)
+    let mode = if keeps_prev(file) {
+        at::read_only_mode()
+    } else {
+        at::file_mode()
+    };
+    at::write_new(&dir, file, text.as_bytes(), mode).map_err(|_| "pending_refused")?;
     Ok(earlier)
 }
 
@@ -176,6 +233,16 @@ pub fn write(
     let tmp = root.join(format!(".{file}.tmp"));
     let _ = std::fs::remove_file(&tmp);
     std::fs::write(&tmp, text).map_err(|_| "pending_refused")?;
+    // evidence is written read-only (§11 2; not_yet_windows_verified): the read-only attribute is
+    // set on the scratch file, which is then moved to a name that is free (a kept kind's earlier
+    // text was moved aside above)
+    if keeps_prev(file) {
+        let mut perm = std::fs::metadata(&tmp)
+            .map_err(|_| "pending_refused")?
+            .permissions();
+        perm.set_readonly(true);
+        std::fs::set_permissions(&tmp, perm).map_err(|_| "pending_refused")?;
+    }
     std::fs::rename(&tmp, &p).map_err(|_| "pending_refused")?;
     Ok(earlier)
 }
@@ -465,11 +532,7 @@ async fn write_act(
             } else {
                 StatusCode::FORBIDDEN
             };
-            return refuse(
-                status,
-                why,
-                "a seat writes <HANDOFF|MEMPACK|REVIEW|PREREAD|OPINION|DESIGN|VERIFY|CHECKLIST|MOVE|TRY>-….md whose last five-hex part is its own seat code (or the old code it moved in from), at most 512 KB",
-            );
+            return refuse(status, why, &refusal_hint(why, &file, &code));
         }
         Err(_) => {
             return refuse(
@@ -494,8 +557,17 @@ async fn write_act(
                         "prev_sha256": earlier}),
         });
     let store = st.store.clone();
-    let _ = tokio::task::spawn_blocking(move || ev.map(|ev| store.append(vec![ev]))).await;
-    Json(json!({"file": file, "bytes": text.len(), "sha256": sha})).into_response()
+    let put = tokio::task::spawn_blocking(move || ev.map(|ev| store.append(vec![ev]))).await;
+    // the file stays written either way; `journal: false` tells the seat the board will not count
+    // it (no writer on record, §5) and that writing it again records it (§11 3)
+    Json(json!({"file": file, "bytes": text.len(), "sha256": sha, "journal": journaled(&put)}))
+        .into_response()
+}
+
+/// Whether the write's event reached the journal: the task ran, an event was made, and the store
+/// took it.
+fn journaled<T, E, J>(put: &Result<Option<Result<T, E>>, J>) -> bool {
+    matches!(put, Ok(Some(Ok(_))))
 }
 
 #[cfg(test)]
@@ -759,7 +831,7 @@ mod tests {
         );
         assert_eq!(
             write(r, "a9136", "MEMPACK-6f1cb-1121.md", "x", 600),
-            Err("pending_write_name")
+            Err("pending_writer_not_you")
         );
         #[cfg(unix)]
         {
@@ -773,6 +845,137 @@ mod tests {
             );
             assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "keep");
         }
+    }
+
+    /// §11 1 (DESIGN-aib-board-api r1): each refusal has its own word, the first rule broken, and a
+    /// name one change away passes. The eight names 18992 was refused with on 12-09 / 12-10 are in
+    /// the table with the word each now gets.
+    #[test]
+    fn each_refused_name_says_which_rule_it_broke() {
+        for (good, bad, word) in [
+            (
+                "OPINION-x-18992-1210.md",
+                "OPINION-x-18992-1210.txt",
+                "pending_name_chars",
+            ),
+            (
+                "OPINION-x-18992-1210.md",
+                "OPINION-x y-18992-1210.md",
+                "pending_name_chars",
+            ),
+            (
+                "OPINION-1d-18992-1209-b.md",
+                "RECAP-1d-18992-1209-b.md",
+                "pending_kind_unlisted",
+            ),
+            (
+                "OPINION-ssh-18992-1209.md",
+                "STATUS-ssh-18992-1209.md",
+                "pending_kind_unlisted",
+            ),
+            (
+                "HANDOFF-18992-ssh-p2a-1210.md",
+                "HANDOFF-ssh-p2a-18992-1210.md",
+                "pending_owner_first",
+            ),
+            (
+                "REVIEW-page-sshkeys-cb8fccb44f-39ac5-18992.md",
+                "REVIEW-page-ssh-keys-cb8fccb44f-39ac5-18992.md",
+                "pending_name_secret",
+            ),
+            (
+                "REVIEW-page-x-39ac5-18992.md",
+                "REVIEW-page-x-18992-39ac5.md",
+                "pending_writer_not_you",
+            ),
+            (
+                "REVIEW-page-x-39ac5-18992.md",
+                "REVIEW-page-x-1210.md",
+                "pending_writer_not_you",
+            ),
+            (
+                "MEMPACK-18992-1210.md",
+                "MEMPACK-39ac5-1210.md",
+                "pending_writer_not_you",
+            ),
+        ] {
+            assert_eq!(
+                name_refusal(good, "18992"),
+                None,
+                "reason: good_refused {good}"
+            );
+            assert_eq!(
+                name_refusal(bad, "18992"),
+                Some(word),
+                "reason: word_not_the_rule {bad}"
+            );
+            // the hint names the rule and passes the seat's own code into its example
+            let hint = refusal_hint(word, bad, "18992");
+            assert!(
+                !hint.is_empty() && !hint.contains("could not be written"),
+                "reason: hint_missing {word}"
+            );
+        }
+        assert!(
+            refusal_hint("pending_name_secret", "REVIEW-ssh-keys-18992.md", "18992")
+                .contains("`-key`")
+        );
+        assert!(
+            refusal_hint("pending_owner_first", "HANDOFF-x-18992.md", "18992")
+                .contains("HANDOFF-18992-")
+        );
+    }
+
+    /// §11 2: a review, preread, verify or checklist is written read-only, its earlier text kept
+    /// read-only too; the other kinds stay writable by their owner. Writing one twice still works.
+    #[cfg(unix)]
+    #[test]
+    fn evidence_is_written_read_only_and_can_be_written_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        let mode = |f: &str| std::fs::metadata(r.join(f)).unwrap().permissions().mode();
+        for f in [
+            "REVIEW-x-a9136.md",
+            "PREREAD-x-a9136.md",
+            "VERIFY-x-a9136.md",
+            "CHECKLIST-x-a9136.md",
+        ] {
+            write(r, "a9136", f, "one", 100).unwrap();
+            assert_eq!(mode(f) & 0o222, 0, "reason: evidence_writable {f}");
+            write(r, "a9136", f, "two", 200).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(r.join(f)).unwrap(),
+                "two",
+                "reason: rewrite_failed {f}"
+            );
+            assert_eq!(mode(f) & 0o222, 0, "reason: evidence_writable {f}");
+            assert_eq!(
+                mode(&prev_name(f, 200)) & 0o222,
+                0,
+                "reason: prev_writable {f}"
+            );
+        }
+        for f in ["OPINION-x-a9136.md", "MEMPACK-a9136-x.md", "TRY-x-a9136.md"] {
+            write(r, "a9136", f, "one", 100).unwrap();
+            assert_ne!(mode(f) & 0o200, 0, "reason: other_kind_read_only {f}");
+            write(r, "a9136", f, "two", 200).unwrap();
+            assert_eq!(std::fs::read_to_string(r.join(f)).unwrap(), "two");
+        }
+    }
+
+    /// §11 3: the answer says whether the write reached the journal; only a made event the store
+    /// took counts.
+    #[test]
+    fn the_answer_says_whether_the_journal_took_the_write() {
+        let took: Result<Option<Result<(), ()>>, ()> = Ok(Some(Ok(())));
+        assert!(journaled(&took));
+        let refused: Result<Option<Result<(), ()>>, ()> = Ok(Some(Err(())));
+        assert!(!journaled(&refused), "reason: journal_refusal_hidden");
+        let no_event: Result<Option<Result<(), ()>>, ()> = Ok(None);
+        assert!(!journaled(&no_event), "reason: journal_no_event_hidden");
+        let task_failed: Result<Option<Result<(), ()>>, ()> = Err(());
+        assert!(!journaled(&task_failed), "reason: journal_task_hidden");
     }
 
     /// PR2: a link is not read, even to a listed name in the folder.
