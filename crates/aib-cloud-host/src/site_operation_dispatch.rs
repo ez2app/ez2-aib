@@ -1159,7 +1159,7 @@ fn busy_except(at: OpPlace, action: &str, target: &str, except: Option<&str>) ->
 /// What [`busy`] needs of a stored plan: its action and target, the text being its id. Lenient
 /// on the ninth line, so a plan an older gate stored (an archive of eight lines) still names
 /// its own target instead of holding every target (f163c / 3e53b M1 on 59edd2926a).
-fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
+pub(crate) fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
     use sha2::Digest;
     let text = read_small(
         &at.store.join("plans").join(plan_id),

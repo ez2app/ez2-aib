@@ -1539,6 +1539,35 @@ pub fn host_own_live() -> Option<Vec<(String, String)>> {
     own_live_codes(&at)
 }
 
+/// The site of a container code as the tables have it, for `push-recheck`: `None` unless exactly
+/// one row does. No customer, card, plan or package with it.
+pub(crate) fn push_site(code: &str) -> Option<crate::site_push_run::PushJob> {
+    let rule = TableRule {
+        owner_uid: 0,
+        read_policy: proof::read_host_policy,
+    };
+    let mut rows = all_tables(Path::new(TABLES), rule)?;
+    rows.retain(|c| c.code == code);
+    let [c] = &rows[..] else {
+        return None;
+    };
+    Some(crate::site_push_run::PushJob {
+        gate_tenant: String::new(),
+        serial: String::new(),
+        tenant: String::new(),
+        plan_id: String::new(),
+        code: c.code.clone(),
+        site: c.site.clone(),
+        vmid: c.vmid,
+        domain: c.domain.clone(),
+        kind: String::new(),
+        slug: String::new(),
+        guard: false,
+        pkg_sha256: String::new(),
+        pkg_bytes: 0,
+    })
+}
+
 /// The gate account owns its store: whoever owns the store folder.
 pub(crate) fn store_uid() -> Result<u32, String> {
     use std::os::unix::fs::MetadataExt;

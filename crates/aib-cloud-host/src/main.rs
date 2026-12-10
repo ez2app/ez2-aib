@@ -159,6 +159,9 @@ mod site_push_plan;
 mod site_code;
 #[cfg(unix)]
 mod site_code_pick;
+// taking a stage push back: what the push keeps for it, the files judged, push-recheck
+#[cfg(unix)]
+mod site_push_back;
 // the host side of the stage push worker: each container step as the site's own user
 #[cfg(unix)]
 #[allow(dead_code)]

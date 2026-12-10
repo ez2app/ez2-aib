@@ -4813,6 +4813,7 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-hostread-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-netisolate-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sitepush-001c4.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-pushback-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-pushstatus-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshkey-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshkeywrite-18992.sh

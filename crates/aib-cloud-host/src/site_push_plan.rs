@@ -165,12 +165,18 @@ pub fn needs_recovery(rows: &[Row]) -> bool {
     rows.iter().any(|r| r.state == "needs_recovery")
 }
 
-/// The push an undo may take back: only the site's last push, and only while it stands.
+/// The push whose files are on the site: the last one, not counting those put back by themselves
+/// (the site then stands as the push before left it).
+pub fn standing(rows: &[Row]) -> Option<&Row> {
+    rows.iter().rev().find(|r| r.state != "restored")
+}
+
+/// The push an undo may take back: only the site's [`standing`] one, and only while applied.
 pub fn undoable<'a>(rows: &'a [Row], push_id: &str) -> Result<&'a Row, &'static str> {
     if !rows.iter().any(|r| r.push_id == push_id) {
         return Err("push_id_unknown");
     }
-    match rows.last() {
+    match standing(rows) {
         Some(r) if r.push_id == push_id && r.state == "applied" => Ok(r),
         _ => Err("push_not_latest"),
     }
