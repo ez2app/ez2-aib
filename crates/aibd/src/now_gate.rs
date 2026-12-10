@@ -100,6 +100,13 @@ pub fn turn(path: &Path) -> std::io::Result<Turn> {
     Ok(Turn { tools, since: None })
 }
 
+/// Which state to write, in both reminders; the same rule as the `seat_now` tool's description.
+/// `clear` also covers waiting for the person's next message: it makes no card, while `reply`
+/// is reported as stuck on another seat after 30 minutes.
+const STATES_SAY: &str = "還有事能做 state=busy(一般問題照自己的建議先做,不用停下來等);等別席 state=reply;\
+    全部做完,或只是在對話裡等真人回話 state=clear;只有不回答就無法繼續,而且是花錢、刪除、對外、指紋、\
+    不可逆或方向性的決定才用 state=decide,一般討論、問意見、回報進度都不用";
+
 /// The reason to block, or `None` to let the turn end. `check` is aibd's answer to
 /// `seat_now_check` (`Err` = aibd did not answer).
 pub fn decide(hook: &Value, turn: Option<&Turn>, check: Result<&Value, &str>) -> Option<String> {
@@ -113,11 +120,10 @@ pub fn decide(hook: &Value, turn: Option<&Turn>, check: Result<&Value, &str>) ->
     turn.since.as_ref()?;
     let check = check.ok()?;
     if check["updated"] != true {
-        return Some(
+        return Some(format!(
             "這一回合做了事,但狀態列沒更新:先用 seat_now 寫這一階段的主項目與第幾步 \
-             (item、done、total;等別席 state=reply、等人決定 state=decide、全部做完 state=clear),再交回。"
-                .to_owned(),
-        );
+             (item、done、total;{STATES_SAY}),再交回。"
+        ));
     }
     if check["review_due"] == true {
         return Some(
@@ -136,12 +142,13 @@ pub fn session_start(hook: &Value, mine: Result<&Value, &str>) -> Option<String>
         return None;
     }
     let mine = mine.ok()?;
-    const FIRST: &str = "第一個動作先用 seat_now 寫這一階段的主項目與第幾步(item、done、total;\
-                         等別席 state=reply、等人決定 state=decide、全部做完 state=clear);\
-                         之後每做完一個階段、交回之前再更新一次,沒更新回合結束會被擋。";
+    let first = format!(
+        "第一個動作先用 seat_now 寫這一階段的主項目與第幾步(item、done、total;{STATES_SAY});\
+         之後每做完一個階段、交回之前再更新一次,沒更新回合結束會被擋。"
+    );
     let now = mine.get("now")?; // an answer without it is not from seat_now_mine
     if now.is_null() {
-        return Some(format!("[AIB 狀態列] 這一席還沒有狀態列。{FIRST}"));
+        return Some(format!("[AIB 狀態列] 這一席還沒有狀態列。{first}"));
     }
     let state = match now["state"].as_str() {
         Some("reply") => "等回應",
@@ -161,7 +168,7 @@ pub fn session_start(hook: &Value, mine: Result<&Value, &str>) -> Option<String>
         line.push_str(&format!(" | 更新 {at}"));
     }
     Some(format!(
-        "[AIB 狀態列] 這一席上次寫的是:{line}\n接著做這一項,或換了主項目就改寫。{FIRST}"
+        "[AIB 狀態列] 這一席上次寫的是:{line}\n接著做這一項,或換了主項目就改寫。{first}"
     ))
 }
 
@@ -290,6 +297,35 @@ mod tests {
             decide(&hook, Some(&work), Err("down")).is_none(),
             "reason: aibd_down_blocks"
         );
+    }
+
+    /// Both reminders say the same rule: `decide` only for what cannot go on without the person,
+    /// and where to put "I am just waiting for the person to write".
+    #[test]
+    fn both_reminders_keep_decide_for_what_matters_and_name_the_state_for_a_chat() {
+        let work = Turn {
+            tools: true,
+            since: Some("2026-11-18T06:00:00.000Z".into()),
+        };
+        let stale = json!({"updated": false, "review_due": false});
+        let stop = decide(&json!({}), Some(&work), Ok(&stale)).expect("reason: stale_line_let_go");
+        let start = json!({"hook_event_name":"SessionStart"});
+        let first =
+            session_start(&start, Ok(&json!({"now": null}))).expect("reason: no_first_step");
+        for said in [&stop, &first] {
+            assert!(
+                said.contains("只有不回答就無法繼續") && !said.contains("等人決定 state=decide"),
+                "reason: decide_for_anything: {said}"
+            );
+            assert!(
+                said.contains("只是在對話裡等真人回話 state=clear"),
+                "reason: no_state_for_a_chat: {said}"
+            );
+            assert!(
+                !said.contains("  "),
+                "reason: source_indent_printed: {said}"
+            );
+        }
     }
 
     #[test]

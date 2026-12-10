@@ -1354,7 +1354,7 @@ fn mcp_base_tools() -> Value {
         },
         {
             "name": "seat_now",
-            "description": "Set your own status line, as `aib now` does: what you are doing, steps done of total, and state busy / reply (waiting for another seat) / decide (waiting for the person: only when you cannot go on without the answer AND it is about spending money, deleting, anything sent outside, a fingerprint, something that cannot be undone, or the direction of the work; never for ordinary discussion, asking for an opinion or reporting progress) / clear (nothing on hand). When you hand the turn back (reply / decide / done = total) give track, why and idea too.",
+            "description": "Set your own status line, as `aib now` does: what you are doing, steps done of total, and state busy / reply (waiting for another seat) / decide (waiting for the person: only when you cannot go on without the answer AND it is about spending money, deleting, anything sent outside, a fingerprint, something that cannot be undone, or the direction of the work; never for ordinary discussion, asking for an opinion or reporting progress) / clear (nothing on hand, or only waiting for the person's next message in the conversation). When you hand the turn back (reply / decide / done = total) give track, why and idea too.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
