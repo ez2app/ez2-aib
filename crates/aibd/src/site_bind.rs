@@ -1,0 +1,467 @@
+//! 網站綁定 AI (SPEC-site-bind-check r2; the owner, 12-11: 「不能被綁死在那個角色，同樣權限的AI還是能開發的」):
+//! the right to work on one customer's one site, given to one seat by one fingerprint.
+//!
+//! The fingerprint signs a [`Grant`]. Before the seat's program starts, what is true now is held
+//! against it ([`check`]): the same ⇒ it starts and nobody is asked. What the right is: the site,
+//! the customer, the brand and what such a seat can do ([`RIGHTS`]). Not in it, so free to change:
+//! the persona, the seat's name, its model, the customer's card.
+//!
+//! A program of the same account can change or remove these files, but cannot sign a new grant: a
+//! changed one does not start. Taking a grant back here ([`unbind`]) can be undone by such a
+//! program; what holds against it is the host's own refusal.
+
+use crate::owner_ok::{self, Ask};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// The owner's operation a grant is signed as.
+pub const OP_BIND: &str = "seat.bind_site";
+/// The grants, one file a seat, under the data folder's [`crate::site_seat::DIR`].
+const DIR: &str = "grants";
+/// The shape of [`Grant`].
+const V: u8 = 1;
+/// The largest grant file read.
+const MAX_FILE: u64 = 16 * 1024;
+
+/// What a site seat can do, by version: the tools its program is let use. The last row is now's.
+/// A change of the list is a new row, never an edit of an old one: a grant names the version its
+/// owner agreed to, and the page says what was added and what went.
+pub const RIGHTS: &[(u32, &[&str])] = &[(
+    1,
+    &[
+        "mcp__aibd__seat_inbox",
+        "mcp__aibd__thread_list",
+        "mcp__aibd__thread_view",
+        "mcp__aibd__site_list",
+        "mcp__aibd__site_status",
+        "mcp__aibd__site_logs",
+        "mcp__aibd__site_push",
+        "mcp__aibd__site_push_list",
+        "mcp__aibd__site_push_undo",
+        "mcp__aibd__site_php_reload",
+        "mcp__aibd__site_cache_flush",
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+    ],
+)];
+
+/// Now's version of [`RIGHTS`].
+pub fn rights_now() -> u32 {
+    RIGHTS.last().map_or(0, |r| r.0)
+}
+
+/// What the owner signed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grant {
+    pub v: u8,
+    pub id: String,
+    pub at: u64,
+    pub customer: String,
+    pub site: String,
+    pub domain: String,
+    pub seat: String,
+    pub provider: String,
+    pub rights: u32,
+}
+
+impl Grant {
+    /// The ask its fingerprint answers. `resource` is the window's line for the person.
+    pub fn ask(&self, resource: String, by: String) -> Ask {
+        Ask {
+            category: aib_approve::category::Category::Command,
+            operation: OP_BIND,
+            resource,
+            params: serde_json::to_vec(self).unwrap_or_default(),
+            by,
+        }
+    }
+}
+
+/// A grant as kept: with what its signature is checked by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Kept {
+    pub grant: Grant,
+    pub ticket: String,
+    pub resource: String,
+    pub by: String,
+    pub sig: Vec<u8>,
+}
+
+impl Kept {
+    /// Whether the owner's key signed this very grant.
+    fn signed(&self, verify: &dyn Fn(&[u8], &[u8]) -> bool) -> bool {
+        // one line each in what is signed: a line break would let one field pass for the next
+        let one_line = |s: &str| !s.contains(['\n', '\r']);
+        self.grant.v == V
+            && !self.sig.is_empty()
+            && one_line(&self.ticket)
+            && one_line(&self.resource)
+            && one_line(&self.by)
+            && verify(
+                &owner_ok::binding(
+                    &self.ticket,
+                    &self.grant.ask(self.resource.clone(), self.by.clone()),
+                ),
+                &self.sig,
+            )
+    }
+}
+
+/// What the host says of the grant's site now, asked for this check (never an earlier answer).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Host {
+    /// An unexpired card of this customer lists the site, running, at this domain.
+    Lists { customer: String, domain: String },
+    /// It said no, or there is no card to ask with: its code.
+    No(&'static str),
+}
+
+/// What is true now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Now {
+    pub seat: String,
+    pub provider: String,
+    pub rights: u32,
+    pub host: Host,
+}
+
+/// One thing that is not as the owner agreed to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Change {
+    pub what: &'static str,
+    pub was: String,
+    pub now: String,
+}
+
+/// Whether the seat may start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// Nothing changed: it starts, nobody is asked.
+    Same,
+    /// It does not start; a new fingerprint on what is true now would do. Empty: the grant itself
+    /// cannot be trusted, so nothing it says is shown as what was agreed.
+    Changed(Vec<Change>),
+    /// It does not start and no fingerprint helps: the code says what has to be done first.
+    Blocked(&'static str),
+    /// It does not start: not known. No fingerprint goes past it.
+    Unread(&'static str),
+}
+
+/// The host's words that a fingerprint cannot change. Every other word is "not known".
+const BLOCKED: [&str; 4] = [
+    "ez2_no_owner_card",
+    "site_card_expired",
+    "site_stopped",
+    "site_not_on_card",
+];
+
+/// Holds `now` against the grant. The host first: while it says no or nothing, no fingerprint is
+/// offered, whatever else changed.
+pub fn check(kept: &Kept, now: &Now, verify: &dyn Fn(&[u8], &[u8]) -> bool) -> Verdict {
+    let (customer, domain) = match &now.host {
+        Host::Lists { customer, domain } => (customer, domain),
+        Host::No(c) if BLOCKED.contains(c) => return Verdict::Blocked(*c),
+        Host::No(c) => return Verdict::Unread(*c),
+    };
+    if !kept.signed(verify) {
+        return Verdict::Changed(Vec::new());
+    }
+    let g = &kept.grant;
+    let (was_rights, now_rights) = (g.rights.to_string(), now.rights.to_string());
+    let changes: Vec<Change> = [
+        ("customer", &g.customer, customer),
+        ("domain", &g.domain, domain),
+        ("seat", &g.seat, &now.seat),
+        ("provider", &g.provider, &now.provider),
+        ("rights", &was_rights, &now_rights),
+    ]
+    .into_iter()
+    .filter(|(_, was, is)| was != is)
+    .map(|(what, was, is)| Change {
+        what,
+        was: was.clone(),
+        now: is.clone(),
+    })
+    .collect();
+    if changes.is_empty() {
+        Verdict::Same
+    } else {
+        Verdict::Changed(changes)
+    }
+}
+
+fn dir(data: &Path) -> PathBuf {
+    data.join(crate::site_seat::DIR).join(DIR)
+}
+
+fn name_ok(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+}
+
+fn file(data: &Path, seat: &str) -> Result<PathBuf, &'static str> {
+    if name_ok(seat) {
+        Ok(dir(data).join(format!("{seat}.json")))
+    } else {
+        Err("seat")
+    }
+}
+
+fn off_file(data: &Path, id: &str) -> Result<PathBuf, &'static str> {
+    if name_ok(id) {
+        Ok(dir(data).join(format!("{id}.off")))
+    } else {
+        Err("grant")
+    }
+}
+
+/// Keeps a grant just signed: written whole beside itself, then renamed over.
+pub fn keep(data: &Path, kept: &Kept) -> Result<(), &'static str> {
+    off_file(data, &kept.grant.id)?;
+    let f = file(data, &kept.grant.seat)?;
+    let d = dir(data);
+    std::fs::create_dir_all(&d).map_err(|_| "store")?;
+    let tmp = d.join(format!(".{}.{}", kept.grant.seat, std::process::id()));
+    let text = serde_json::to_vec(kept).map_err(|_| "store")?;
+    std::fs::write(&tmp, text).map_err(|_| "store")?;
+    std::fs::rename(&tmp, &f).map_err(|_| "store")
+}
+
+/// The grant of `seat`: `site_not_bound` when it has none or it was taken back, `site_bind_unread`
+/// when the file is there and cannot be read as one.
+pub fn of_seat(data: &Path, seat: &str) -> Result<Kept, &'static str> {
+    let f = file(data, seat)?;
+    match std::fs::metadata(&f) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err("site_not_bound"),
+        Ok(m) if m.is_file() && m.len() <= MAX_FILE => {}
+        _ => return Err("site_bind_unread"),
+    }
+    let kept: Kept = std::fs::read(&f)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .ok_or("site_bind_unread")?;
+    let off = off_file(data, &kept.grant.id).map_err(|_| "site_bind_unread")?;
+    match off.try_exists() {
+        Ok(false) => Ok(kept),
+        Ok(true) => Err("site_not_bound"),
+        Err(_) => Err("site_bind_unread"),
+    }
+}
+
+/// Takes the grant of `seat` back on this computer. Its id is marked first, so a grant file put
+/// back later is still off. No fingerprint: it only takes away.
+pub fn unbind(data: &Path, seat: &str) -> Result<(), &'static str> {
+    let kept = of_seat(data, seat)?;
+    std::fs::write(off_file(data, &kept.grant.id)?, b"").map_err(|_| "store")?;
+    std::fs::remove_file(file(data, seat)?).map_err(|_| "store")
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// Stands in for the owner's key: "signs" by hashing.
+    fn sign(msg: &[u8]) -> Vec<u8> {
+        crate::site_seat::sha256_hex(msg).into_bytes()
+    }
+    fn verify(msg: &[u8], sig: &[u8]) -> bool {
+        sign(msg) == sig
+    }
+
+    fn kept() -> Kept {
+        let grant = Grant {
+            v: V,
+            id: "g_1".into(),
+            at: 1,
+            customer: "c-1".into(),
+            site: "abcd2345".into(),
+            domain: "shop.flower.example".into(),
+            seat: "seat_a".into(),
+            provider: "claude".into(),
+            rights: 1,
+        };
+        let (ticket, resource, by) = ("t1", "claude shop.flower.example", "page:p1");
+        let sig = sign(&owner_ok::binding(
+            ticket,
+            &grant.ask(resource.into(), by.into()),
+        ));
+        Kept {
+            grant,
+            ticket: ticket.into(),
+            resource: resource.into(),
+            by: by.into(),
+            sig,
+        }
+    }
+
+    fn now() -> Now {
+        Now {
+            seat: "seat_a".into(),
+            provider: "claude".into(),
+            rights: 1,
+            host: Host::Lists {
+                customer: "c-1".into(),
+                domain: "shop.flower.example".into(),
+            },
+        }
+    }
+
+    #[test]
+    fn nothing_changed_starts_unasked() {
+        assert_eq!(
+            check(&kept(), &now(), &verify),
+            Verdict::Same,
+            "reason: bind_same_refused"
+        );
+    }
+
+    #[test]
+    fn each_change_is_named_with_both_sides() {
+        let host = |c: &str, d: &str| Host::Lists {
+            customer: c.into(),
+            domain: d.into(),
+        };
+        let site = "shop.flower.example";
+        for (n, what, was, is) in [
+            (
+                Now {
+                    host: host("c-2", site),
+                    ..now()
+                },
+                "customer",
+                "c-1",
+                "c-2",
+            ),
+            (
+                Now {
+                    host: host("c-1", "store.flower.example"),
+                    ..now()
+                },
+                "domain",
+                site,
+                "store.flower.example",
+            ),
+            (
+                Now {
+                    seat: "seat_b".into(),
+                    ..now()
+                },
+                "seat",
+                "seat_a",
+                "seat_b",
+            ),
+            (
+                Now {
+                    provider: "codex".into(),
+                    ..now()
+                },
+                "provider",
+                "claude",
+                "codex",
+            ),
+            (Now { rights: 2, ..now() }, "rights", "1", "2"),
+        ] {
+            assert_eq!(
+                check(&kept(), &n, &verify),
+                Verdict::Changed(vec![Change {
+                    what,
+                    was: was.into(),
+                    now: is.into()
+                }]),
+                "reason: bind_change_{what}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_grant_edited_after_the_fingerprint_is_not_trusted() {
+        let edits: [fn(&mut Kept); 9] = [
+            |k| k.grant.customer = "c-2".into(),
+            |k| k.grant.site = "qrst6723".into(),
+            |k| k.grant.domain = "x.example".into(),
+            |k| k.grant.seat = "seat_b".into(),
+            |k| k.grant.rights = 2,
+            |k| k.grant.at = 2,
+            |k| k.ticket = "t2".into(),
+            |k| k.by = "page:p2".into(),
+            |k| k.sig.clear(),
+        ];
+        for (i, edit) in edits.iter().enumerate() {
+            let mut k = kept();
+            edit(&mut k);
+            assert_eq!(
+                check(&k, &now(), &|m, s| s.is_empty() || verify(m, s)),
+                Verdict::Changed(Vec::new()),
+                "reason: bind_edit_trusted {i}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_fingerprint_where_it_would_not_help() {
+        let at = |c| Now {
+            host: Host::No(c),
+            rights: 2,
+            ..now()
+        };
+        for c in BLOCKED {
+            assert_eq!(
+                check(&kept(), &at(c), &verify),
+                Verdict::Blocked(c),
+                "reason: bind_blocked {c}"
+            );
+        }
+        for c in ["ez2_unreachable", "ez2_timeout", "a_new_word"] {
+            assert_eq!(
+                check(&kept(), &at(c), &verify),
+                Verdict::Unread(c),
+                "reason: bind_unread {c}"
+            );
+        }
+    }
+
+    #[test]
+    fn kept_read_back_and_taken_back() {
+        let d = tempfile::tempdir().unwrap();
+        let k = kept();
+        assert_eq!(of_seat(d.path(), "seat_a"), Err("site_not_bound"));
+        keep(d.path(), &k).unwrap();
+        assert_eq!(of_seat(d.path(), "seat_a"), Ok(k.clone()));
+        assert_eq!(of_seat(d.path(), "../seat_a"), Err("seat"));
+        unbind(d.path(), "seat_a").unwrap();
+        assert_eq!(of_seat(d.path(), "seat_a"), Err("site_not_bound"));
+        // the same file put back
+        keep(d.path(), &k).unwrap();
+        assert_eq!(
+            of_seat(d.path(), "seat_a"),
+            Err("site_not_bound"),
+            "reason: bind_put_back"
+        );
+        std::fs::write(file(d.path(), "seat_b").unwrap(), b"{").unwrap();
+        assert_eq!(
+            of_seat(d.path(), "seat_b"),
+            Err("site_bind_unread"),
+            "reason: bind_broken_file"
+        );
+    }
+
+    /// The list a site seat really gets is the last row: changed without a new row ⇒ red.
+    #[test]
+    fn the_rights_are_the_tools_a_site_seat_gets() {
+        let a = crate::seats::talk_args_with("/tmp/x.json", crate::site_seat::MODE, false);
+        let i = a.iter().position(|w| w == "--allowedTools").unwrap();
+        let (_, tools) = RIGHTS.last().unwrap();
+        assert_eq!(a[i + 1], tools.join(","), "reason: bind_rights_version");
+        assert!(
+            RIGHTS.windows(2).all(|w| w[0].0 < w[1].0),
+            "reason: bind_rights_order"
+        );
+    }
+}
