@@ -6426,14 +6426,33 @@
     setInterval(free, 5000); // 放著不動的選取到 SEL_MAX 補畫
   }
   // SEL-END
-  // 12-10:整頁每秒重畫好幾次,按住到放開之間鈕被換掉 ⇒ 那一下不算數。要人按的卡只剩「待決」這個入口,所以按住分頁鈕 / 浮出框裡的鈕時先不重畫,
-  // 放開馬上解開(click 自己的重畫不受影響)並補畫;收不到放開最多擋 TAB_PRESS.max
-  const TAB_PRESS = { at: 0, held: false, max: 1500 };
-  const tabHold = () => { if (!TAB_PRESS.at || Date.now() - TAB_PRESS.at > TAB_PRESS.max) return false; TAB_PRESS.held = true; return true; };
-  function tabPressWire(root, redraw) {
-    root.addEventListener('pointerdown', (e) => { const t = e.target; TAB_PRESS.at = e.button === 0 && t && t.closest && t.closest('[data-tabpop], .tabpop button') ? Date.now() : 0; }, true);
-    const up = () => { TAB_PRESS.at = 0; if (TAB_PRESS.held) { TAB_PRESS.held = false; setTimeout(redraw, 0); } };
-    root.addEventListener('pointerup', up, true); root.addEventListener('pointercancel', up, true);
+  // 12-10:重畫會把整頁的鈕換成新的;按下到放開之間剛好重畫,瀏覽器就不給 click,那一下不見(送出、停止、事件卡各 60 下漏 8–10 下)。
+  // 按住時先不重畫,放開 / 取消 / 拖曳 / 右鍵選單 / 視窗失焦 / 分頁藏起來就解開,有欠的補畫一次;收不到放開最多擋 max。只擋重畫,不代按:click 還是瀏覽器給的那一次。
+  // 觸控的 click 比放開晚到 ⇒ 多擋 touch 毫秒或到 click 為止。空白鍵是放開才算按 ⇒ 一樣擋;Enter 按下就算,不用擋。
+  // 按太久、畫面已經重畫過(drew),或按住時換了窗(mode):放開的地方已是別席、別的動作 ⇒ 那一下不算
+  const PRESS = { at: 0, key: '', mode: '', drew: false, held: false, t: 0, max: 1500, touch: 350 };
+  const pressOf = (t) => { for (let x = t; x && x.attributes; x = x.parentElement) { if (/^(BUTTON|A|SUMMARY)$/.test(x.tagName) || [...x.attributes].some((q) => q.name.slice(0, 5) === 'data-')) return fkKey(x).replace(/\|data-fld=\d+/, ''); } return ''; };
+  const pressHold = () => {
+    if (!PRESS.at) return false;
+    if (Date.now() - PRESS.at > PRESS.max) { PRESS.drew = true; return false; }
+    PRESS.held = true; return true;
+  };
+  function pressWire(root, win, redraw) {
+    const flush = () => { if (PRESS.held) { PRESS.held = false; setTimeout(redraw, 0); } };
+    const end = () => { clearTimeout(PRESS.t); PRESS.at = 0; flush(); };
+    const begin = (t) => { clearTimeout(PRESS.t); Object.assign(PRESS, { at: Date.now(), key: pressOf(t), mode: S.mode, drew: false, t: setTimeout(flush, PRESS.max + 10) }); };
+    root.addEventListener('pointerdown', (e) => { if (e.button === 0) begin(e.target); }, true);
+    root.addEventListener('pointerup', (e) => { if (!PRESS.at) return; if (e.pointerType === 'mouse') return end(); clearTimeout(PRESS.t); PRESS.t = setTimeout(end, PRESS.touch); }, true);
+    for (const t of ['pointercancel', 'dragstart', 'contextmenu', 'visibilitychange']) root.addEventListener(t, end, true);
+    win.addEventListener('blur', end); // 不用 capture:只收視窗自己的失焦
+    root.addEventListener('keydown', (e) => { if (e.key === ' ' && !e.repeat && e.target && e.target.matches && e.target.matches('button,summary,[role="button"]')) begin(e.target); }, true);
+    root.addEventListener('keyup', (e) => { if (e.key === ' ' && PRESS.at) end(); }, true);
+    win.addEventListener('click', (e) => {
+      if (!e.detail) return; // 鍵盤、程式叫的
+      const k = PRESS.key, other = !!k && (PRESS.mode !== S.mode || (PRESS.drew && k !== pressOf(e.target)));
+      PRESS.key = ''; end();
+      if (other) { e.stopImmediatePropagation(); e.preventDefault(); }
+    }, true);
   }
   // 原文(Markdown 原字)按訊息 id 存,按鈕只帶 id;同一則重畫沿用同一格
   const COPYT = new Map();
@@ -13351,7 +13370,7 @@
     try { pnTick(); } catch (e) { /* 系統通知壞了不擋畫面 */ }
     if (imeHold(el)) return; // 組字中不換掉輸入框;組字結束後 imeWire 補畫
     if (selHold()) return; // fc7f9 12-07:對話區拖選中 / 剛選好字不重畫;放開、收掉選取後 selWire 補畫
-    if (tabHold()) return; // 按住分頁鈕時不換掉它
+    if (pressHold()) return; // 按住一顆鈕時不換掉它
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
     if (S.pair) {
       if (S.gPre === undefined) { S.gPre = 1; guideLoad().then(() => { if (S.guide) render(); }); }
@@ -14482,7 +14501,7 @@
     }
   });
   imeWire(document, render);
-  tabPressWire(document, render);
+  pressWire(document, window, render);
   selWire(document, render);
   // r9-1 分頁浮出的清單:Esc 關(掛 document:點過對話區後焦點在 body,掛 #app 收不到),焦點回到那顆分頁鈕
   document.addEventListener('keydown', (e) => { if (!S.tabPop || e.key !== 'Escape' || (typeof imeBusy === 'function' && imeBusy(e))) return; const k = S.tabPop; S.tabPop = null; e.preventDefault(); e.stopPropagation(); render(); const back = () => { const t = document.querySelector('[data-tabpop="' + k + '"]'); if (t && document.activeElement !== t) t.focus(); }; back(); setTimeout(back, 0); }, true); // 焦點在清單裡的輸入框時,重畫把它拿掉 ⇒ 畫完再放回分頁鈕 // capture:#app 裡別的 Esc 處理(收藏、紀錄…)停止傳遞時也收得到

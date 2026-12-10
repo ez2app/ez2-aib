@@ -8332,17 +8332,42 @@ const shortcutChecks = (async () => {
   { const d0 = ws.indexOf('  function decideBox(s) {'), d1 = ws.indexOf('\n  }\n', d0) + 4, dx = vm.createContext({ S: { aslots: [], dismissed: new Set(), answered: {}, ansDraft: {} }, oaKind: () => false, nowOf: () => null, optionsOf: () => [], esc: String, ago: String, String });
     vm.runInContext(ws.slice(d0, d1) + 'this.decideBox = decideBox;', dx); const A1 = { card_id: 'ask:1', slot: 1, kind: 'seat.asked', seat_id: 'sa', item: '題' }, D1 = { card_id: 'dec:1', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '要刪嗎' };
     dx.S.aslots = [A1]; ok(dx.decideBox({ seat_id: 'sa' }) === '', 'reason: need_ask_drawn_twice'); dx.S.aslots = [A1, D1]; ok(dx.decideBox({ seat_id: 'sa' }).includes('要刪嗎'), 'reason: need_decide_hidden_by_ask'); }
-  // 按住分頁鈕 / 浮出框裡的鈕時不重畫(無頭 Chrome 實量:按住 0.1 秒,60 下漏 7–8 下);放開補畫一次;收不到放開最多擋 1.5 秒;右鍵、別處不擋
-  { const h0 = ws.indexOf('  const TAB_PRESS = '), h1 = ws.indexOf('\n  }\n', ws.indexOf('  function tabPressWire(root, redraw) {')) + 4, on = {}, k = { t: 1e6, d: 0 };
-    ok(h0 > 0 && h1 > h0, 'reason: tab_press_missing');
-    const hx = vm.createContext({ Date: { now: () => k.t }, setTimeout: (f) => f() }); vm.runInContext(ws.slice(h0, h1) + 'this.tabHold = tabHold; this.tabPressWire = tabPressWire;', hx);
-    hx.tabPressWire({ addEventListener: (t, f, c) => { if (c === true) on[t] = f; } }, () => k.d++);
-    const el = (hit) => ({ closest: (q) => (hit && q === '[data-tabpop], .tabpop button' ? {} : null) });
-    on.pointerdown({ button: 0, target: el(true) }); ok(hx.tabHold() === true, 'reason: tab_press_redrawn'); on.pointerup({}); ok(hx.tabHold() === false && k.d === 1, 'reason: tab_press_no_redraw_after ' + k.d);
-    on.pointerdown({ button: 0, target: el(true) }); on.pointerup({}); ok(k.d === 1, 'reason: tab_press_redraws_for_nothing');
-    on.pointerdown({ button: 0, target: el(true) }); hx.tabHold(); k.t += 1501; ok(hx.tabHold() === false, 'reason: tab_press_holds_forever'); on.pointercancel({}); ok(hx.tabHold() === false, 'reason: tab_press_cancel');
-    on.pointerdown({ button: 2, target: el(true) }); ok(!hx.tabHold(), 'reason: tab_press_right_button'); on.pointerdown({ button: 0, target: el(false) }); ok(!hx.tabHold(), 'reason: tab_press_anywhere');
-    ok(/if \(selHold\(\)\) return;[^\n]*\n\s*if \(tabHold\(\)\) return;/.test(ws) && /\n  tabPressWire\(document, render\);/.test(ws), 'reason: tab_press_not_wired'); }
+  // 按住任何一顆鈕時不重畫(重畫會換掉它,那一下就不見:送出 / 停止 / 事件卡各漏 8–10 下 / 60);放開、取消、失焦都解開並補畫一次;最長 1.5 秒
+  { const h0 = ws.indexOf('  const PRESS = {'), h1 = ws.indexOf('\n  }\n', ws.indexOf('  function pressWire(root, win, redraw) {')) + 4, fk = ws.indexOf('  function fkKey(x) {');
+    ok(h0 > 0 && h1 > h0, 'reason: press_missing');
+    const mk = () => { const k = { t: 1e6, d: 0, on: {}, win: {}, T: [] }, S = { mode: 'seat_a' };
+      const hx = vm.createContext({ S, Date: { now: () => k.t }, setTimeout: (f, ms) => { const x = { f, at: k.t + (ms || 0) }; k.T.push(x); return x; }, clearTimeout: (x) => { k.T = k.T.filter((y) => y !== x); } });
+      vm.runInContext(ws.slice(fk, ws.indexOf('\n', fk)) + '\n' + ws.slice(h0, h1) + 'this.PRESS = PRESS; this.pressHold = pressHold; this.pressWire = pressWire;', hx);
+      const go = (ms) => { const end = k.t + ms; for (;;) { const x = k.T.filter((y) => y.at <= end).sort((p, q) => p.at - q.at)[0]; if (!x) break; k.T = k.T.filter((y) => y !== x); k.t = Math.max(k.t, x.at); x.f(); } k.t = end; };
+      hx.pressWire({ addEventListener: (t, f, c) => { ok(c === true, 'reason: press_not_capture ' + t); k.on[t] = f; } }, { addEventListener: (t, f, c) => { k.win[t] = [f, c]; } }, () => { k.d++; hx.pressHold(); });
+      return { k, S, hx, go, hold: () => hx.pressHold() }; };
+    const btn = (o, tag) => { const b = { tagName: tag || 'BUTTON', id: '', attributes: Object.keys(o).map((n) => ({ name: n, value: o[n] })), parentElement: null, matches: () => true }; return b; };
+    const stopA = () => btn({ 'data-stop': 's_a' }), down = (m, t, o) => m.k.on.pointerdown(Object.assign({ button: 0, pointerType: 'mouse', target: t }, o || {}));
+    const click = (m, t, o) => { const e = Object.assign({ target: t, detail: 1, cut: 0, stopImmediatePropagation() { this.cut++; }, preventDefault() {} }, o || {}); m.k.win.click[0](e); return e.cut; };
+    let m = mk(); ok(m.k.win.click[1] === true, 'reason: press_click_not_first'); down(m, stopA()); ok(m.hold() === true, 'reason: press_redrawn'); m.k.on.pointerup({ pointerType: 'mouse' }); ok(m.hold() === false, 'reason: press_blocks_the_click_redraw');
+    ok(click(m, stopA()) === 0, 'reason: press_eats_a_good_click'); m.go(0); ok(m.k.d === 1, 'reason: press_no_redraw_after ' + m.k.d); m.go(5000); ok(m.k.d === 1, 'reason: press_redraws_again ' + m.k.d);
+    m = mk(); down(m, stopA()); m.k.on.pointerup({ pointerType: 'mouse' }); click(m, stopA()); m.go(5000); ok(m.k.d === 0, 'reason: press_redraws_for_nothing');
+    // 收不到放開:1.5 秒後自己補畫,之後照常重畫
+    m = mk(); down(m, stopA()); m.hold(); m.go(1400); ok(m.k.d === 0 && m.hold() === true, 'reason: press_lets_go_early'); m.go(200); ok(m.k.d === 1 && m.hold() === false, 'reason: press_holds_forever ' + m.k.d);
+    // 取消、拖曳、右鍵選單、視窗失焦、分頁藏起來:馬上解開並補畫
+    for (const [t, where] of [['pointercancel', 'on'], ['dragstart', 'on'], ['contextmenu', 'on'], ['visibilitychange', 'on'], ['blur', 'win']]) { m = mk(); down(m, stopA()); m.hold(); ((where === 'on' ? m.k.on[t] : m.k.win[t] && m.k.win[t][0]) || (() => {}))({}); ok(m.hold() === false, 'reason: press_stuck_after ' + t); m.go(0); ok(m.k.d === 1, 'reason: press_no_redraw_after ' + t); }
+    ok(m.k.win.blur[1] !== true, 'reason: press_any_blur_ends'); // capture 會收到每個輸入框的 blur
+    m = mk(); down(m, stopA(), { button: 2 }); ok(!m.hold(), 'reason: press_right_button');
+    // 觸控:放開到 click 之間還要擋(click 晚一點才到);click 一到就解開;沒有 click 也會解開
+    m = mk(); down(m, stopA(), { pointerType: 'touch' }); m.k.on.pointerup({ pointerType: 'touch' }); m.go(100); ok(m.hold() === true, 'reason: press_touch_redrawn_before_click'); ok(click(m, stopA()) === 0 && m.hold() === false, 'reason: press_touch_click'); m.go(0); ok(m.k.d === 1, 'reason: press_touch_no_redraw');
+    m = mk(); down(m, stopA(), { pointerType: 'touch' }); m.k.on.pointerup({ pointerType: 'touch' }); m.hold(); m.go(400); ok(m.hold() === false && m.k.d === 1, 'reason: press_touch_stuck');
+    // 按住太久、重畫過了:同一顆照收;換成別席的停止、別的動作 ⇒ 那一下不算;只有重畫過才比(放開在別處照舊)
+    const late = (t, o) => { const q = mk(); down(q, stopA()); q.hold(); q.go(2000); if (o) Object.assign(q.S, o); q.k.on.pointerup({ pointerType: 'mouse' }); return click(q, t); };
+    ok(late(stopA()) === 0, 'reason: press_long_same_button'); ok(late(btn({ 'data-stop': 's_b' })) === 1, 'reason: press_hits_another_seat'); ok(late(btn({ 'data-send': 'seat' })) === 1, 'reason: press_hits_another_action');
+    m = mk(); down(m, stopA()); m.k.on.pointerup({ pointerType: 'mouse' }); ok(click(m, btn({ 'data-x': '1' }, 'DIV')) === 0, 'reason: press_compares_without_redraw');
+    // 按住時換了窗(data-send="seat" 兩席長一樣)⇒ 不送到別席;label 轉給勾選框的第二個 click、程式自己叫的 click 不擋
+    m = mk(); const sd = btn({ 'data-send': 'seat' }); down(m, sd); m.S.mode = 'seat_b'; m.k.on.pointerup({ pointerType: 'mouse' }); ok(click(m, sd) === 1, 'reason: press_sends_to_another_seat'); ok(click(m, sd) === 0, 'reason: press_blocks_the_next_click');
+    m = mk(); down(m, sd); m.S.mode = 'seat_b'; ok(click(m, sd, { detail: 0 }) === 0, 'reason: press_blocks_code_clicks');
+    // 鍵盤:空白鍵按下到放開之間不重畫(按住連發不延長時限);Enter 是按下就算,不擋;在輸入框打空白不擋
+    m = mk(); m.k.on.keydown({ key: ' ', target: stopA() }); ok(m.hold() === true, 'reason: press_space_redrawn'); m.k.on.keyup({ key: ' ' }); ok(m.hold() === false, 'reason: press_space_stuck'); m.go(0); ok(m.k.d === 1, 'reason: press_space_no_redraw');
+    m = mk(); m.k.on.keydown({ key: ' ', target: stopA() }); for (let i = 0; i < 20; i++) { m.go(100); m.k.on.keydown({ key: ' ', repeat: true, target: stopA() }); } ok(m.hold() === false, 'reason: press_space_repeat_holds_forever');
+    m = mk(); m.k.on.keydown({ key: 'Enter', target: stopA() }); ok(!m.hold(), 'reason: press_enter_holds'); m.k.on.keydown({ key: ' ', target: Object.assign(btn({}, 'TEXTAREA'), { matches: () => false }) }); ok(!m.hold(), 'reason: press_typing_holds');
+    ok(/if \(selHold\(\)\) return;[^\n]*\n\s*if \(pressHold\(\)\) return;/.test(ws) && /\n  pressWire\(document, window, render\);/.test(ws) && !/TAB_PRESS|tabHold/.test(ws), 'reason: press_not_wired'); }
   // 點:打開 / ✕ / 關掉上限 / 打開串 接在 onMainClick;會換畫面的先收分頁,不蓋住打開的那一窗
   ok(ws.includes("const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); S.tabPop = null; if (m) { needDrop(m); ntGo(m); } return render(); }") && ws.includes("const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }"), 'reason: needs_clicks_not_wired');
   ok(ws.includes("if (x.closest('.tabpop [data-nalink]')) { S.tabPop = null; return naGo(); } }"), 'reason: need_tab_limit_link_dead');
