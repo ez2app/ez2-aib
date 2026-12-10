@@ -1913,12 +1913,22 @@ fn pending_write(c: &Client, args: &Value) -> Result<String, String> {
         "/api/v1/act",
         Some(json!({"type": aibd::seat_pending::WRITE, "file": file, "text": text})),
     )?;
-    Ok(format!(
+    Ok(pending_written(&r, file))
+}
+
+/// What the seat reads after a `pending_write`. A write that is not on record says so (an aibd
+/// older than the `journal` field says nothing about it).
+fn pending_written(r: &Value, file: &str) -> String {
+    let mut line = format!(
         "寫好了:{}({} B,sha256 {})",
         r["file"].as_str().unwrap_or(file),
         r["bytes"].as_u64().unwrap_or(0),
         r["sha256"].as_str().unwrap_or("?")
-    ))
+    );
+    if r["journal"] == false {
+        line += ";journal false:沒記進 aibd 的紀錄,請再寫一次";
+    }
+    line
 }
 
 /// `brain_note`: aibd's answer as one line.
@@ -4099,6 +4109,22 @@ mod tests {
                 "reason: flag_shape {bad:?}"
             );
         }
+    }
+
+    /// #1019 M1: the seat is told when its write is not on record, and only then.
+    #[test]
+    fn a_pending_write_not_on_record_tells_the_seat() {
+        let mut r = json!({"file": "VERIFY-x-a9136.md", "bytes": 3, "sha256": "ab"});
+        let plain = "寫好了:VERIFY-x-a9136.md(3 B,sha256 ab)";
+        assert_eq!(pending_written(&r, "x"), plain, "an older aibd");
+        r["journal"] = json!(true);
+        assert_eq!(pending_written(&r, "x"), plain);
+        r["journal"] = json!(false);
+        let said = pending_written(&r, "x");
+        assert!(
+            said.starts_with(plain) && said.contains("請再寫一次"),
+            "reason: not_on_record_hidden {said}"
+        );
     }
 
     #[test]

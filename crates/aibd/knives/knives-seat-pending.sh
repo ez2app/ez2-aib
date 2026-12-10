@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# PR1-PR8, W1-W7, PW1-PW6 a web seat reads the pending folder read-only through aibd (PREREAD-seat-pending-read-a9136-1121; 519d0 11-21 11:21)
+# PR1-PR8, W1-W7, PW1-PW8 a web seat reads the pending folder read-only through aibd (PREREAD-seat-pending-read-a9136-1121; 519d0 11-21 11:21)
 set -euo pipefail
 pr() { python3 -I scripts/knife.py crates/aibd/src/seat_pending.rs "$1" "$2" --expect-fail "seat_pending::tests::$3" \
         -- cargo test -p aibd --locked --lib "seat_pending::tests::$3"; }
@@ -65,3 +65,9 @@ pr '        at::read_only_mode()' '        at::read_only_mode() | at::file_mode(
 # PW6 (§11 3) a write the journal refused is answered as on record
 pr '    matches!(put, Ok(Some(Ok(_))))' '    matches!(put, Ok(Some(Ok(_)))) || put.is_ok() // knife' \
    the_answer_says_whether_the_journal_took_the_write
+# PW7 (#1019 L1) the answer says on record whatever the store did
+pr '    let on_record = journaled(&put);' '    let on_record = journaled(&put) || !sha.is_empty(); // knife' \
+   a_write_the_store_refuses_is_answered_as_not_on_record
+# PW8 (#1019 M1) the seat is not told its write is not on record
+python3 -I scripts/knife.py crates/aibd/src/ctl.rs '    if r["journal"] == false {' '    if r["journal"] == false && file.is_empty() { // knife' --expect-fail ctl::tests::a_pending_write_not_on_record_tells_the_seat \
+  -- cargo test -p aibd --locked --bin aibd ctl::tests::a_pending_write_not_on_record_tells_the_seat

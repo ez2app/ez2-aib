@@ -231,20 +231,43 @@ pub fn write(
         std::fs::rename(&p, root.join(prev_name(file, secs))).map_err(|_| "pending_refused")?;
     }
     let tmp = root.join(format!(".{file}.tmp"));
-    let _ = std::fs::remove_file(&tmp);
-    std::fs::write(&tmp, text).map_err(|_| "pending_refused")?;
+    drop_scratch(&tmp);
+    let put = put_scratch(&tmp, &p, text, keeps_prev(file));
+    if put.is_err() {
+        drop_scratch(&tmp);
+    }
+    put.map_err(|_| "pending_refused")?;
+    Ok(earlier)
+}
+
+/// `text` written to `tmp`, then moved to `p`.
+#[cfg(not(unix))]
+fn put_scratch(tmp: &Path, p: &Path, text: &str, read_only: bool) -> std::io::Result<()> {
+    std::fs::write(tmp, text)?;
     // evidence is written read-only (§11 2; not_yet_windows_verified): the read-only attribute is
     // set on the scratch file, which is then moved to a name that is free (a kept kind's earlier
     // text was moved aside above)
-    if keeps_prev(file) {
-        let mut perm = std::fs::metadata(&tmp)
-            .map_err(|_| "pending_refused")?
-            .permissions();
+    if read_only {
+        let mut perm = std::fs::metadata(tmp)?.permissions();
         perm.set_readonly(true);
-        std::fs::set_permissions(&tmp, perm).map_err(|_| "pending_refused")?;
+        std::fs::set_permissions(tmp, perm)?;
     }
-    std::fs::rename(&tmp, &p).map_err(|_| "pending_refused")?;
-    Ok(earlier)
+    std::fs::rename(tmp, p)
+}
+
+/// Remove a scratch file, read-only or not: Windows does not delete a read-only file, and one left
+/// behind would refuse every later write of that name.
+#[cfg(not(unix))]
+fn drop_scratch(tmp: &Path) {
+    if let Ok(m) = std::fs::symlink_metadata(tmp) {
+        if m.file_type().is_file() {
+            let mut perm = m.permissions();
+            #[allow(clippy::permissions_set_readonly_false)] // Windows: only the read-only flag
+            perm.set_readonly(false);
+            let _ = std::fs::set_permissions(tmp, perm);
+        }
+        let _ = std::fs::remove_file(tmp);
+    }
 }
 
 fn sha_hex(bytes: &[u8]) -> String {
@@ -542,6 +565,19 @@ async fn write_act(
             )
         }
     };
+    recorded(st.store.clone(), seat_id, &file, &text, earlier).await
+}
+
+/// Record a write already made and answer it. The file stays written either way; `journal: false`
+/// tells the seat the board will not count it (no writer on record, DESIGN-aib-board-api r1 §5) and
+/// that writing it again records it (§11 3).
+async fn recorded(
+    store: std::sync::Arc<aib_store::Store>,
+    seat_id: &str,
+    file: &str,
+    text: &str,
+    earlier: Option<String>,
+) -> Response {
     let sha = sha_hex(text.as_bytes());
     let ev = crate::sessions::new_id("ev_")
         .ok()
@@ -556,11 +592,9 @@ async fn write_act(
             payload: json!({"seat_id": seat_id, "file": file, "len": text.len(), "sha256": sha,
                         "prev_sha256": earlier}),
         });
-    let store = st.store.clone();
     let put = tokio::task::spawn_blocking(move || ev.map(|ev| store.append(vec![ev]))).await;
-    // the file stays written either way; `journal: false` tells the seat the board will not count
-    // it (no writer on record, §5) and that writing it again records it (§11 3)
-    Json(json!({"file": file, "bytes": text.len(), "sha256": sha, "journal": journaled(&put)}))
+    let on_record = journaled(&put);
+    Json(json!({"file": file, "bytes": text.len(), "sha256": sha, "journal": on_record}))
         .into_response()
 }
 
@@ -848,8 +882,8 @@ mod tests {
     }
 
     /// §11 1 (DESIGN-aib-board-api r1): each refusal has its own word, the first rule broken, and a
-    /// name one change away passes. The eight names 18992 was refused with on 12-09 / 12-10 are in
-    /// the table with the word each now gets.
+    /// name one change away passes. The six names 18992 was refused with on 12-09 / 12-10 (eight
+    /// refusals) are in the table with the word each now gets.
     #[test]
     fn each_refused_name_says_which_rule_it_broke() {
         for (good, bad, word) in [
@@ -877,6 +911,16 @@ mod tests {
                 "HANDOFF-18992-ssh-p2a-1210.md",
                 "HANDOFF-ssh-p2a-18992-1210.md",
                 "pending_owner_first",
+            ),
+            (
+                "HANDOFF-18992-sshp2a-1210.md",
+                "HANDOFF-sshp2a-18992-1210.md",
+                "pending_owner_first",
+            ),
+            (
+                "REVIEW-page-sshkeys-cb8fccb44f-18992-1210.md",
+                "REVIEW-page-ssh-keys-cb8fccb44f-18992-1210.md",
+                "pending_name_secret",
             ),
             (
                 "REVIEW-page-sshkeys-cb8fccb44f-39ac5-18992.md",
@@ -978,6 +1022,45 @@ mod tests {
         assert!(!journaled(&no_event), "reason: journal_no_event_hidden");
         let task_failed: Result<Option<Result<(), ()>>, ()> = Err(());
         assert!(!journaled(&task_failed), "reason: journal_task_hidden");
+    }
+
+    /// §11 3, through the answer itself: a store that takes the event answers `journal: true` and
+    /// holds it; one that refuses it answers `journal: false`.
+    #[tokio::test]
+    async fn a_write_the_store_refuses_is_answered_as_not_on_record() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("s.db");
+        let store = std::sync::Arc::new(aib_store::Store::open(&path).unwrap());
+        let ask = |text: &'static str| {
+            let store = store.clone();
+            async move {
+                let r = recorded(store, "seat_x", "VERIFY-x-a9136.md", text, None).await;
+                assert_eq!(r.status(), StatusCode::OK);
+                let b = axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap();
+                serde_json::from_slice::<Value>(&b).unwrap()
+            }
+        };
+        assert_eq!(ask("one").await["journal"], true, "reason: record_denied");
+        let count = || {
+            store
+                .events_of_types(&["seat.pending_write"], 10)
+                .unwrap()
+                .len()
+        };
+        assert_eq!(count(), 1);
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER no_more BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'no'); END;",
+            )
+            .unwrap();
+        let v = ask("two").await;
+        assert_eq!(
+            v["journal"], false,
+            "reason: refused_write_answered_on_record"
+        );
+        assert_eq!(v["sha256"], sha_hex(b"two"));
+        assert_eq!(count(), 1);
     }
 
     /// PR2: a link is not read, even to a listed name in the folder.
