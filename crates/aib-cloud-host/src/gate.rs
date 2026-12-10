@@ -1111,6 +1111,8 @@ fn root_answers(command: &str) -> Option<&'static str> {
     match command {
         "card" => Some("card"),
         c if c.starts_with("entry ") => Some("entry"),
+        c if c.starts_with("site-code-list ") => Some("site-code-list"),
+        c if c.starts_with("site-code-get ") => Some("site-code-get"),
         _ => None,
     }
 }

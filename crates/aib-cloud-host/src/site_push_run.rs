@@ -371,7 +371,7 @@ pub fn sums(out: &[u8], slug: &str) -> Result<Vec<(String, String)>, &'static st
 }
 
 /// What [`sums`] reads: `<sum>  <name>\0` each.
-fn printed(v: &[(String, String)]) -> Vec<u8> {
+pub fn printed(v: &[(String, String)]) -> Vec<u8> {
     v.iter()
         .flat_map(|(n, s)| format!("{s}  {n}\0").into_bytes())
         .collect()

@@ -22,6 +22,7 @@ use crate::cardentry::{self, Ask};
 use crate::cards::{self, Shown, Who};
 use crate::gate::{self, hex_code, name_ok, TableRule, CALL_MAX, CALL_OK};
 use crate::signedplan;
+use crate::site_code;
 use crate::stoplist::{self, Stopped};
 use aib_cloud::customer::Operation;
 use aib_cloud::roster::{self, KeyUse, Scope};
@@ -79,6 +80,8 @@ pub enum Does<'a> {
     Sites,
     /// This of the site with the table's code.
     Site(&'a str, Ask<'a>),
+    /// The code of its plugins and themes.
+    Code(&'a str, site_code::Ask<'a>),
     /// The ssh keys of the site with the table's code.
     SshKeys(&'a str),
 }
@@ -94,6 +97,8 @@ struct Asked<'a> {
 /// The list of what a card may ask. What is not here is refused, whatever the gate would do.
 fn asked(line: &str) -> Option<Asked<'_>> {
     const READ: Needs = Needs::May(Operation::ReadPrivate);
+    // who may read a site's code is who may push it
+    const CODE: Needs = Needs::Owner;
     let a = |word, needs, of| {
         Some(Asked {
             word,
@@ -134,6 +139,18 @@ fn asked(line: &str) -> Option<Asked<'_>> {
         ["site-op-status", _] => a("site-op-status", Needs::Owner, Of::Plan),
         ["site-push-list", c] => a("site-push-list", Needs::Owner, Of::Code(c)),
         ["site-push-put", c, _, _] => a("site-push-put", Needs::Owner, Of::Code(c)),
+        ["site-code-list", c] => Some(Asked {
+            word: "site-code-list",
+            needs: CODE,
+            of: Of::Code(c),
+            does: Does::Code(c, site_code::Ask::List),
+        }),
+        ["site-code-get", c, kind, slug] => Some(Asked {
+            word: "site-code-get",
+            needs: CODE,
+            of: Of::Code(c),
+            does: Does::Code(c, site_code::Ask::get(kind, slug)?),
+        }),
         ["site-plan", "create", _] | ["site-plan", "create", _, _] => {
             a("site-plan", Needs::Owner, Of::All)
         }
@@ -367,7 +384,7 @@ pub fn planned_here(p: &Planned) -> Result<(), &'static str> {
 
 /// What this program answers on a card beyond its first version, for a page that meets hosts of
 /// several: a word is here only once its line is answered.
-const OFFERS: &str = "status logs since-push cache-flush";
+const OFFERS: &str = "status logs since-push cache-flush code-list code-get";
 
 /// `card`'s four lines: until when the computer comes in (the sooner of its own end and this
 /// certificate's), as what, which computer it is, and [`OFFERS`].
@@ -459,13 +476,17 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         Does::SshKeys(code) => stoplist::read(&at.cards.stopped)
             .ok()
             .and_then(|s| ssh_keys(&at, &s, &who, site?, code)),
-        Does::Site(code, ask) => {
-            // a site of theirs, as the host knows it: `look` found it
-            let Some(site) = site else {
-                println!("{}", gate::REFUSED);
-                return Ok(2);
-            };
-            return Ok(of_site(&who, site, code, ask));
+        // a site of theirs, as the host knows it: `look` found it
+        Does::Site(..) | Does::Code(..) if site.is_none() => {
+            println!("{}", gate::REFUSED);
+            return Ok(2);
+        }
+        Does::Site(code, ask) => return Ok(of_site(&who, site.unwrap_or(""), code, ask)),
+        Does::Code(code, ask) => {
+            let now = crate::probe::unix_now();
+            let (text, rc) = site_code::run(site.unwrap_or(""), code, ask, now);
+            print!("{CALL_OK}\n{text}");
+            return Ok(rc);
         }
     };
     println!("{CALL_OK}");
@@ -676,7 +697,7 @@ pub(crate) mod tests {
         line.rsplit_once("result=").unwrap().1
     }
 
-    const ALL: [&str; 28] = [
+    const ALL: [&str; 30] = [
         "status",
         "disk",
         "sites",
@@ -692,6 +713,8 @@ pub(crate) mod tests {
         "site-op-status 20261210T000000Z-00000000",
         "site-push-list abcd2345",
         "site-push-put abcd2345 00 1",
+        "site-code-list abcd2345",
+        "site-code-get abcd2345 plugin foo",
         "site-plan create new.example.com",
         "site-plan archive abcd2345",
         "site-plan golive qrst6723",
@@ -741,6 +764,12 @@ pub(crate) mod tests {
             "site-plan",
             "site-plan ssh-key-add abcd2345",
             "site-push-put abcd2345",
+            "site-code-list",
+            "site-code-get abcd2345 plugin",
+            "site-code-get abcd2345 mu-plugin foo",
+            "site-code-get abcd2345 plugin ../themes",
+            "site-code-get abcd2345 plugin -foo",
+            "site-code-get abcd2345 plugin foo bar",
             "sh",
         ] {
             assert_eq!(
@@ -760,6 +789,8 @@ pub(crate) mod tests {
             "ct-status aaaa2222",
             "site three.example.com",
             "site-push-put zzzz7777 00 1",
+            "site-code-list zzzz7777",
+            "site-code-get zzzz7777 plugin foo",
             "site-plan archive zzzz7777",
             "entry site zzzz7777 status",
             // the host's own code of a site of theirs is not a name here
@@ -816,6 +847,8 @@ pub(crate) mod tests {
                 ("entry site abcd2345 cache flush", "role_forbidden"),
                 ("entry site abcd2345 ssh-key list", "role_forbidden"),
                 ("site-push-put abcd2345 00 1", "role_forbidden"),
+                ("site-code-list abcd2345", "role_forbidden"),
+                ("site-code-get abcd2345 plugin foo", "role_forbidden"),
                 ("stage-push-apply {}", "role_forbidden"),
                 ("site-ops-targets", "role_forbidden"),
             ] {
@@ -1014,7 +1047,7 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(does, Does::Card);
         let says = |end| {
-            format!("end {end}\nrole owner\ncomputer c-00000000000000aa\noffers status logs since-push cache-flush\n")
+            format!("end {end}\nrole owner\ncomputer c-00000000000000aa\noffers status logs since-push cache-flush code-list code-get\n")
         };
         assert_eq!(card_lines(&who), says(NOW + 500));
         who.computer.end = NOW + 5000;

@@ -18,7 +18,7 @@ use crate::site_push_run::{Health, PushHost, PushJob, OLD_MAX};
 use std::process::Command;
 use std::time::Duration;
 
-const WP_CLI: &str = "/usr/local/bin/wp";
+pub const WP_CLI: &str = "/usr/local/bin/wp";
 /// the host's own path for `pct`
 const HOST_PATH: &str = "PATH=/usr/sbin:/usr/bin:/sbin:/bin";
 /// the site user's path inside the container
@@ -35,7 +35,7 @@ const SMALL_MAX: usize = 64 * 1024;
 
 /// `-z`-listing of the slug's folder: `ABSENT` (no NUL, never a sums line) when it is not there;
 /// a link where the folder should be, or anything else not a folder, is an error.
-const FILES_SH: &str = r#"cd "$1" || exit 4; if [ -L "$2" ]; then exit 5; fi; if [ ! -e "$2" ]; then printf ABSENT; exit 0; fi; [ -d "$2" ] || exit 6; exec find "$2" -type f -exec sha256sum -z -- {} +"#;
+pub const FILES_SH: &str = r#"cd "$1" || exit 4; if [ -L "$2" ]; then exit 5; fi; if [ ! -e "$2" ]; then printf ABSENT; exit 0; fi; [ -d "$2" ] || exit 6; exec find "$2" -type f -exec sha256sum -z -- {} +"#;
 /// remove the NUL-separated names on standard input, then the folders they leave empty
 const RM_SH: &str = r#"cd "$1" || exit 4; xargs -0r rm -f -- || exit 7; exec find "$2" -depth -mindepth 1 -type d -empty -delete"#;
 /// WordPress's own page for a fatal error (wp_die from the fatal error handler); UNVERIFIED wording
@@ -54,7 +54,12 @@ fn owned(v: &[&str]) -> Vec<String> {
 
 /// `cmd` as the site's own user in its container, both environments emptied.
 pub fn as_site(job: &PushJob, cmd: &[&str]) -> Vec<String> {
-    let ct = job.vmid.to_string();
+    in_site(job.vmid, &job.site, cmd)
+}
+
+/// [`as_site`] for a site named by its container and its code.
+pub fn in_site(vmid: u32, site: &str, cmd: &[&str]) -> Vec<String> {
+    let ct = vmid.to_string();
     let mut v = owned(&[
         "pct",
         "exec",
@@ -66,7 +71,7 @@ pub fn as_site(job: &PushJob, cmd: &[&str]) -> Vec<String> {
         "LC_ALL=C",
         "runuser",
         "-u",
-        &job.site,
+        site,
         "--",
         "env",
         "-i",
@@ -293,7 +298,7 @@ pub struct HostPush {
     pub card: Option<crate::cardcall::Planned>,
 }
 
-fn command(argv: &[String]) -> Command {
+pub fn command(argv: &[String]) -> Command {
     let mut c = Command::new(&argv[0]);
     c.args(&argv[1..])
         .env_clear()

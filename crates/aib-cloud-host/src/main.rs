@@ -154,6 +154,11 @@ mod site_operation_worker;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod site_push_plan;
+// the code of a site's plugins and themes, for the AI on the owner's computer
+#[cfg(unix)]
+mod site_code;
+#[cfg(unix)]
+mod site_code_pick;
 // the host side of the stage push worker: each container step as the site's own user
 #[cfg(unix)]
 #[allow(dead_code)]

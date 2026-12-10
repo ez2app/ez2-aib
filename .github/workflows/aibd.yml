@@ -4797,6 +4797,7 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-golivelock-c2f0b.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-cardgate-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-cardentry-001c4.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-sitecode-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-signedops-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-cfonly-routea-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-errpage-6770f.sh
