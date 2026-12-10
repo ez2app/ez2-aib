@@ -156,7 +156,7 @@ mod tests {
     }
 
     fn site(h: &Host, hostkey: Option<&str>) {
-        let mut r = json!({"tenant_id": "t-aaa", "site": "s-abcd23", "ct": 101, "ip": "10.77.0.21",
+        let mut r = json!({"tenant_id": "t-aaa", "site": "s-abcd23", "ct": 131, "ip": "10.77.0.21",
             "hosts": "one.example.com"});
         if let Some(k) = hostkey {
             r["ssh_hostkey"] = json!(format!("ssh-ed25519 {k}"));
