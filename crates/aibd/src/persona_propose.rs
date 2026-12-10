@@ -711,6 +711,8 @@ pub async fn approve(st: &AppState, page: &crate::pairing::PageAccess, body: &Va
             line["new12"] = json!(w.new_sha.get(..12).unwrap_or_default());
             // the card is written; the 1.x card list could not follow and is tried again (08de5)
             line["list_behind"] = json!(w.list_behind);
+            // afb95 PREREAD-persona-root-symlink N: where it was really written (home as ~)
+            line["card"] = json!(crate::persona_write::home_as_tilde(&w.card_path));
             crate::seats::side_event(st, "persona_propose", "persona_propose.written", line).await;
             Json(
                 json!({"request_id": p.id, "state": Stand::Written.word(), "new_sha": w.new_sha,

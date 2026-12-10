@@ -33,7 +33,7 @@ k 'L.err = L.code === '"'"'ez2_refused'"'"' ? ezW('"'"'siteRefused'"'"') : (mode
 # EZ62 封存打錯網域也送指紋(3e53b SPEC P2)
 k '&& String(L.archdom || '"'"''"'"').trim().toLowerCase() !== ' '&& false && String(L.archdom || '"'"''"'"').trim().toLowerCase() !== '
 # EZ63 開站 Hello 前沒寫要做什麼(3e53b SPEC 殘餘)
-k ': `${hello}<span class="ptact">' ': `<span class="ptact">'
+k ': `${hello}<span class="ptact ezgo">' ': `<span class="ptact ezgo">'
 # EZ64 封存沒有網域輸入框(3e53b SPEC P2)
 k 'data-ezlc="archdom"' 'data-ezlc="x"'
 # EZ65 套用時 gate 拒絕照一般錯誤寫(f163c N1)

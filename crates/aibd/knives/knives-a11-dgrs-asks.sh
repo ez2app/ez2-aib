@@ -36,14 +36,14 @@ python3 -I scripts/knife.py crates/aibd/src/repos.rs \
   -- cargo test -p aibd --locked --test seats_page_dgrs_asks 'a_dgrs_seat_starts_from_the_page_only_through_the_owner'
 # a11-kind
 python3 -I scripts/knife.py crates/aibd/src/repos.rs \
-  '"kind": "restart", "seat_id": seat_id,' \
-  '"kind": "open", "seat_id": seat_id,' \
+  '"kind": "restart", "act": word, "seat_id": seat_id,' \
+  '"kind": "open", "act": word, "seat_id": seat_id,' \
   --expect-fail 'repos::tests::a_dgrs_open_and_restart_say_what_they_are_and_do_not_pass_for_each_other' \
   -- cargo test -p aibd --locked --lib 'repos::tests::a_dgrs_open_and_restart_say_what_they_are_and_do_not_pass_for_each_other'
 # a11-seat
 python3 -I scripts/knife.py crates/aibd/src/repos.rs \
-  '"kind": "restart", "seat_id": seat_id,' \
-  '"kind": "restart",' \
+  '"kind": "restart", "act": word, "seat_id": seat_id,' \
+  '"kind": "restart", "act": word,' \
   --expect-fail 'repos::tests::a_dgrs_open_and_restart_say_what_they_are_and_do_not_pass_for_each_other' \
   -- cargo test -p aibd --locked --lib 'repos::tests::a_dgrs_open_and_restart_say_what_they_are_and_do_not_pass_for_each_other'
 # a11-unread (f163c REVIEW-a11 L1: a seat record not read stops the gate)

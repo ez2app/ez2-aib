@@ -11,6 +11,8 @@
 //! the push package ([`pack`]: one plain ustar, regular files and folders only, our modes).
 use serde_json::{json, Map, Value};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 /// The seat mode.
 pub const MODE: &str = "site";
@@ -112,6 +114,21 @@ impl Ask {
             | Ask::PhpReload { site }
             | Ask::CacheFlush { site } => Some(site),
         }
+    }
+    /// The same request naming `code` instead (a list names no site).
+    fn at(&self, code: &str) -> Ask {
+        let mut a = self.clone();
+        match &mut a {
+            Ask::List => {}
+            Ask::Status { site }
+            | Ask::Logs { site, .. }
+            | Ask::Push { site, .. }
+            | Ask::PushList { site, .. }
+            | Ask::PushUndo { site, .. }
+            | Ask::PhpReload { site }
+            | Ask::CacheFlush { site } => code.clone_into(site),
+        }
+        a
     }
 }
 
@@ -333,12 +350,9 @@ pub fn shown(ask: &Ask, answer: &Value, hide: &[&str]) -> Value {
                     let code = r["site"]
                         .as_str()
                         .filter(|c| aib_cloud::site::valid_code(c))?;
-                    let hosts: Vec<Value> = r["hosts"]
-                        .as_array()
-                        .map(Vec::as_slice)
-                        .unwrap_or(&[])
-                        .iter()
-                        .filter_map(|h| h.as_str())
+                    let hosts: Vec<Value> = hosts_of(&r["hosts"])
+                        .unwrap_or_default()
+                        .into_iter()
                         .filter(|h| aib_cloud::edge::valid_domain(h))
                         .take(16)
                         .map(|h| json!(h))
@@ -384,6 +398,7 @@ pub fn shown(ask: &Ask, answer: &Value, hide: &[&str]) -> Value {
                 "slug",
                 "push_id",
                 "check",
+                "pushed_at",
                 "existed",
                 "active",
                 "reload",
@@ -656,13 +671,63 @@ pub const OP_WINDOW: &str = "site.push_window";
 pub const PAGE_LIST: &str = "site_window_list";
 pub const PAGE_OPEN: &str = "site_window_open";
 pub const PAGE_END: &str = "site_window_end";
+/// The owner says no to one waiting card (no fingerprint: it only takes away).
+pub const PAGE_DENY: &str = "site_window_deny";
+/// How long a push or an undo waits for the owner; its card is worth nothing after that.
+pub const OWNER_WAIT_SECS: u64 = 300;
+/// The longest a push may take to answer: the backup line, the owner, the steps
+/// ([`crate::timers::SITE_PUSH_STEP`], begun after the owner), a package sent at their end and
+/// the calls after it (40 s each).
+pub const PUSH_ANSWER_SECS: u64 = BACKUP_SECS + OWNER_WAIT_SECS + 300 + PUSH_SECS + 4 * 40;
+/// The owner did not open a window in time.
+pub const NEEDED: &str = "owner_window_needed";
+/// The owner pressed no.
+pub const SAID_NO: &str = "owner_said_no";
+/// The AI that asked stopped listening: nothing is sent for it.
+pub const CALLER_GONE: &str = "caller_gone";
+/// What the page reads its list again on.
+pub const EVENT: &str = "site_window.changed";
 /// The owner's operation: open a 管理網站 seat on these sites (reads, cache flush, PHP reload;
 /// pushes still need a window).
 pub const OP_OPEN: &str = "seat.open_site";
-/// The most sites one seat names.
-pub const MAX_SITES: usize = 16;
+/// The most sites one seat names: one. What a site's own people write (files, logs) is read by
+/// its seat; a seat that also held another site could be talked into changing that one.
+pub const MAX_SITES: usize = 1;
+/// An open that names several sites.
+pub const ONE_SITE: &str = "site_seat_one_site";
+/// A seat opened before a seat kept its customer (its file is a list of codes): none of its site
+/// tools run, whose site it is is never guessed. The person opens a new one from the site's row.
+pub const REOPEN: &str = "site_seat_reopen";
+/// Site seats are not open on Windows yet (no system sandbox holds the AI to its folder).
+pub const NOT_ON_WINDOWS: &str = "site_seat_windows";
 
-/// 1–[`MAX_SITES`] distinct site codes.
+/// Why no site seat opens or works on this computer.
+pub fn closed_on(windows: bool) -> Option<&'static str> {
+    windows.then_some(NOT_ON_WINDOWS)
+}
+
+/// What a site seat was opened on: one customer's one site. The customer and not the card, so a
+/// renewed code needs no new seat.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Held {
+    pub customer: String,
+    pub site: String,
+    pub domain: String,
+}
+
+impl Held {
+    fn ok(&self) -> bool {
+        let c = self.customer.as_bytes();
+        (1..=64).contains(&c.len())
+            && c.iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            && aib_cloud::site::valid_code(&self.site)
+            && crate::ez2_host::domain_ok(&self.domain)
+    }
+}
+
+/// One site code ([`MAX_SITES`]).
 pub fn sites_ok(sites: &[String]) -> bool {
     let mut seen = std::collections::BTreeSet::new();
     !sites.is_empty()
@@ -672,25 +737,25 @@ pub fn sites_ok(sites: &[String]) -> bool {
             .all(|c| aib_cloud::site::valid_code(c) && seen.insert(c.as_str()))
 }
 
-/// The owner's ask for opening a 管理網站 seat, bound to the brand, model, persona and sites.
+/// The owner's ask for opening a 管理網站 seat, bound to the brand, model, persona, customer and site.
 pub fn open_ask(
     provider: &str,
     model: Option<&str>,
     persona_uid: &str,
     persona_name: &str,
-    sites: &[String],
+    held: &Held,
     by: String,
 ) -> crate::owner_ok::Ask {
     let params = json!({
         "kind": "open_site", "provider": provider, "model": model, "persona_uid": persona_uid,
-        "persona_name": persona_name, "mode": MODE, "sites": sites,
+        "persona_name": persona_name, "mode": MODE, "site": held.site, "customer": held.customer,
+        "domain": held.domain,
     });
-    let n = sites.len().to_string();
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_OPEN,
         resource: crate::owner_ok::fixed_then_name(
-            &[provider, persona_uid, "管理網站", n.as_str(), "個站"],
+            &[provider, persona_uid, "管理網站", &held.domain],
             persona_name,
         ),
         params: serde_json::to_vec(&params).unwrap_or_default(),
@@ -715,34 +780,40 @@ fn seat_ok(seat: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
-/// The site codes `seat` may reach; none when the file is missing or not exactly a list of codes.
-pub fn seat_sites(data: &Path, seat: &str) -> Vec<String> {
-    let Some(f) = seat_file(data, seat) else {
-        return Vec::new();
-    };
-    let Ok(t) = std::fs::read_to_string(f) else {
-        return Vec::new();
-    };
-    let Ok(v) = serde_json::from_str::<Vec<String>>(&t) else {
-        return Vec::new();
-    };
-    if v.iter().all(|c| aib_cloud::site::valid_code(c)) && v.len() <= 16 {
-        v
+/// What `seat` was opened on: `site_unknown` when the file is missing or not readable as that,
+/// [`REOPEN`] when it is an older list of codes (one code or several).
+pub fn seat_held(data: &Path, seat: &str) -> Result<Held, &'static str> {
+    let text = seat_file(data, seat)
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .ok_or("site_unknown")?;
+    if serde_json::from_str::<Vec<Value>>(&text).is_ok() {
+        return Err(REOPEN);
+    }
+    serde_json::from_str::<Held>(&text)
+        .ok()
+        .filter(Held::ok)
+        .ok_or("site_unknown")
+}
+
+/// Whether `seat` still holds exactly `held`.
+fn holds(data: &Path, seat: &str, held: &Held) -> Result<(), &'static str> {
+    if seat_held(data, seat)? == *held {
+        Ok(())
     } else {
-        Vec::new()
+        Err("site_unknown")
     }
 }
 
 /// Written whole beside itself, then renamed over.
-pub fn set_seat_sites(data: &Path, seat: &str, sites: &[String]) -> Result<(), &'static str> {
-    if !sites_ok(sites) {
+pub fn set_seat_held(data: &Path, seat: &str, held: &Held) -> Result<(), &'static str> {
+    if !held.ok() {
         return Err("site");
     }
     let f = seat_file(data, seat).ok_or("seat")?;
     let d = f.parent().ok_or("store")?;
     std::fs::create_dir_all(d).map_err(|_| "store")?;
     let tmp = d.join(format!(".{seat}.{}", std::process::id()));
-    std::fs::write(&tmp, serde_json::to_vec(sites).map_err(|_| "store")?).map_err(|_| "store")?;
+    std::fs::write(&tmp, serde_json::to_vec(held).map_err(|_| "store")?).map_err(|_| "store")?;
     std::fs::rename(&tmp, &f).map_err(|_| "store")
 }
 
@@ -915,13 +986,66 @@ pub fn now() -> u64 {
 
 /// A push or an undo the AI asked for while its seat had no window on that site: the page shows
 /// it as a card with the three lengths (DESIGN r2).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Waiting {
     pub id: String,
     pub seat: String,
     pub site: String,
     pub what: Value,
     pub at: u64,
+    /// The owner said no.
+    pub no: bool,
+    /// The AI's call ended ([`Caller`]).
+    pub gone: Arc<AtomicBool>,
+}
+
+impl Waiting {
+    /// Whether a yes to this card still means anything: somebody waits for it.
+    pub fn live(&self, now: u64) -> bool {
+        !self.no && !self.gone.load(Ordering::SeqCst) && self.at + OWNER_WAIT_SECS > now
+    }
+}
+
+/// The AI's call, seen from the thread that works on it: whether it still listens, and how the
+/// page is told that its list changed.
+pub struct Caller {
+    pub gone: Arc<AtomicBool>,
+    pub tell: Box<dyn Fn() + Send>,
+}
+
+/// The calls under way, each with its seat: the flag of [`Caller::gone`].
+static CALLS: std::sync::Mutex<Vec<(String, Arc<AtomicBool>)>> = std::sync::Mutex::new(Vec::new());
+
+fn calls() -> std::sync::MutexGuard<'static, Vec<(String, Arc<AtomicBool>)>> {
+    CALLS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Held by the request: dropped with it, also when the AI hangs up.
+struct Listening(Arc<AtomicBool>);
+
+impl Listening {
+    fn on(seat: &str) -> Self {
+        let gone: Arc<AtomicBool> = Arc::default();
+        calls().push((seat.to_owned(), gone.clone()));
+        Self(gone)
+    }
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+        calls().retain(|c| !Arc::ptr_eq(&c.1, &self.0));
+    }
+}
+
+/// `seat`'s turn ended or was interrupted: nobody reads the answers of its calls any more, though
+/// the tool's own process may still hold the line. Their cards end, those not shown yet too.
+pub fn turn_ended(seat: &str) {
+    for c in calls().iter().filter(|c| c.0 == seat) {
+        c.1.store(true, Ordering::SeqCst);
+    }
 }
 
 /// What a push or an undo did inside a window: the page shows it (DESIGN r2: a notice every time).
@@ -960,6 +1084,39 @@ impl Windows {
         self.open.push((seat.into(), site.into(), until));
         self.waiting.retain(|w| !(w.seat == seat && w.site == site));
         until
+    }
+    /// The owner's yes to the card `id`: its window opens only while the card is live, looked at
+    /// and opened in one go.
+    pub fn allow(&mut self, id: &str, until: u64, now: u64) -> Option<u64> {
+        let card = self.waiting.iter().find(|x| x.id == id && x.live(now))?;
+        let (seat, site) = (card.seat.clone(), card.site.clone());
+        Some(self.open_for(&seat, &site, until, now))
+    }
+    /// The owner's no to the card `id`.
+    pub fn deny(&mut self, id: &str, now: u64) -> bool {
+        match self.waiting.iter_mut().find(|x| x.id == id && x.live(now)) {
+            Some(card) => {
+                card.no = true;
+                true
+            }
+            None => false,
+        }
+    }
+    /// The wait for the card `id` ended with `got`: the card goes, and a yes that came in as the
+    /// time ran out still counts, looked at in one go.
+    pub fn close(
+        &mut self,
+        id: &str,
+        seat: &str,
+        site: &str,
+        now: u64,
+        got: Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        self.waiting.retain(|x| x.id != id);
+        match got {
+            Err(NEEDED) if self.until(seat, site, now).is_some() => Ok(()),
+            got => got,
+        }
     }
     pub fn end(&mut self, seat: &str, site: &str) -> bool {
         let n = self.open.len();
@@ -1012,8 +1169,9 @@ pub fn what(ask: &Ask, pkg: Option<(&Package, &str)>) -> Option<Value> {
     })
 }
 
-/// Waits (at most 120 s) until the seat has a window on the site; the page shows the card.
-fn wait_window(seat: &str, site: &str, what: Value) -> Result<(), &'static str> {
+/// Waits (at most [`OWNER_WAIT_SECS`]) until the seat has a window on the site; the page shows the
+/// card. The card ends with the wait: the owner's no, the AI gone, another card in its place.
+fn wait_window(seat: &str, site: &str, what: Value, by: &Caller) -> Result<(), &'static str> {
     let t0 = now();
     if windows().until(seat, site, t0).is_some() {
         return Ok(());
@@ -1030,19 +1188,35 @@ fn wait_window(seat: &str, site: &str, what: Value) -> Result<(), &'static str> 
             site: site.into(),
             what,
             at: t0,
+            no: false,
+            gone: by.gone.clone(),
         });
     }
-    let limit = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    (by.tell)();
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(OWNER_WAIT_SECS);
     let t = crate::timers::SITE_SEAT_OWNER.begin(Some(limit));
-    loop {
-        if windows().until(seat, site, now()).is_some() {
-            return Ok(());
+    let got = loop {
+        if by.gone.load(Ordering::SeqCst) {
+            break Err(CALLER_GONE);
+        }
+        {
+            let w = windows();
+            if w.until(seat, site, now()).is_some() {
+                break Ok(());
+            }
+            match w.waiting.iter().find(|x| x.id == id) {
+                Some(card) if card.no => break Err(SAID_NO),
+                Some(_) => {}
+                None => break Err(NEEDED),
+            }
         }
         if !t.tick() {
-            windows().waiting.retain(|x| x.id != id);
-            return Err("owner_window_needed");
+            break Err(NEEDED);
         }
-    }
+    };
+    let got = windows().close(&id, seat, site, now(), got);
+    (by.tell)(); // the card went
+    got
 }
 
 /// The real path of `dir` when it is inside the seat's own folder `root` (links resolved first).
@@ -1065,27 +1239,119 @@ pub fn call(
     seat: &str,
     root: Option<&Path>,
     ask: &Ask,
+    by: &Caller,
 ) -> Result<Value, &'static str> {
-    let sites = seat_sites(data, seat);
-    if let Some(s) = ask.site() {
-        if !sites.iter().any(|x| x == s) {
-            return Err("site_unknown");
-        }
+    let held = seat_held(data, seat)?;
+    if ask.site().is_some_and(|s| s != held.site) {
+        return Err("site_unknown");
+    }
+    // the site this seat holds, by the code its other tools take: the customer entry has its own
+    // codes and lists every site this AIB's key reaches
+    if let Ask::List = ask {
+        let own = json!({"done": true, "sites": [{"site": held.site, "hosts": [held.domain]}]});
+        return Ok(shown(ask, &own, &[]));
     }
     let endpoint = crate::ez2_host::endpoint_of(data).ok_or("ez2_no_endpoint")?;
     if matches!(
         ask,
         Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. }
     ) {
-        return push_call(data, seat, root, ask, &endpoint);
+        return push_call(data, seat, &held, root, ask, &endpoint, by);
     }
+    let hide = [endpoint.addr.to_string()];
+    let hide: Vec<&str> = hide.iter().map(String::as_str).collect();
+    seat_read(&held, ask, &hide, |line| {
+        entry_line(data, &endpoint, line, None)
+    })
+}
+
+/// The entry's list of sites could not be read whole, so no site is picked from it.
+pub const MAP_UNREAD: &str = "site_match_unread";
+/// The entry lists no site at the seat's domain for this computer.
+pub const MAP_NONE: &str = "site_match_none";
+/// The entry lists several sites at the seat's domain.
+pub const MAP_MANY: &str = "site_match_many";
+/// The entry answers this computer for another customer than the seat's.
+pub const MAP_OTHER: &str = "site_match_other_customer";
+/// Beside an empty log: the host answers the same when the site does not keep this log.
+pub const LOG_EMPTY: &str = "empty_or_log_off";
+
+/// The domains of one row of the entry's list: the host sends its record's `a,b` (a list is taken
+/// too). `None`: another shape.
+fn hosts_of(v: &Value) -> Option<Vec<&str>> {
+    match v {
+        Value::String(s) => Some(s.split(',').collect()),
+        Value::Array(a) => a.iter().map(Value::as_str).collect(),
+        _ => None,
+    }
+}
+
+/// The code the entry knows the site at `domain` by. The gate names a site by its container code
+/// (8 letters, what a seat holds), the entry by its record's (`s-…`); the domain is what both have,
+/// and the seat's is the one its customer's card listed when the owner opened it. The list must be of
+/// the seat's customer, by the same word (a customer the host's rosters call otherwise is refused).
+/// Never guessed: one row that cannot be read could be the second match, so it stops the whole list.
+fn entry_code(ran: &Ran, held: &Held) -> Result<String, &'static str> {
+    if ran.rc != Some(0) {
+        return Err(MAP_UNREAD);
+    }
+    let v: Value = serde_json::from_slice(&ran.out).map_err(|_| MAP_UNREAD)?;
+    if v["tenant_id"].as_str().ok_or(MAP_UNREAD)? != held.customer {
+        return Err(MAP_OTHER);
+    }
+    let domain = held.domain.as_str();
+    let mut found: Vec<&str> = Vec::new();
+    for r in v["sites"].as_array().ok_or(MAP_UNREAD)? {
+        let code = r["site"]
+            .as_str()
+            .filter(|c| aib_cloud::site::valid_code(c))
+            .ok_or(MAP_UNREAD)?;
+        if hosts_of(&r["hosts"]).ok_or(MAP_UNREAD)?.contains(&domain) {
+            found.push(code);
+        }
+    }
+    match found[..] {
+        [one] => Ok(one.to_owned()),
+        [] => Err(MAP_NONE),
+        _ => Err(MAP_MANY),
+    }
+}
+
+/// A seat's reading (and its cache flush / PHP reload) through `send`, one line of the entry each:
+/// the entry's code for the seat's one site first, then the request with it. The AI sees only the
+/// code its seat holds.
+fn seat_read(
+    held: &Held,
+    ask: &Ask,
+    hide: &[&str],
+    send: impl Fn(&str) -> Result<Ran, &'static str>,
+) -> Result<Value, &'static str> {
+    let code = entry_code(&send("sites")?, held)?;
+    let there = ask.at(&code);
+    let ran = send(&line(&there).ok_or("invalid_request")?)?;
+    // the entry's code stays here, also where a log line's path names it
+    let hide: Vec<&str> = hide.iter().copied().chain([code.as_str()]).collect();
+    let mut v = shown(&there, &answer_of(&there, &ran), &hide);
+    v["site"] = json!(held.site);
+    let empty = v["lines"].as_array().is_some_and(Vec::is_empty);
+    if matches!(ask, Ask::Logs { .. }) && v["done"] == true && empty {
+        v["note"] = json!(LOG_EMPTY);
+    }
+    Ok(v)
+}
+
+fn entry_read(
+    data: &Path,
+    ask: &Ask,
+    endpoint: &crate::ez2_host::Endpoint,
+) -> Result<Value, &'static str> {
     let line = line(ask).ok_or("invalid_request")?;
     let (ssh, keygen) = crate::test_host_web::programs()?;
     crate::receipt_link::ensure_key_as(data, &keygen, KEY, COMMENT)?;
     let trusted = data.join(crate::trusted_hosts::DIR);
     let known = trusted.join(KNOWN);
     std::fs::write(&known, format!("ez2entry {}\n", endpoint.hostkey)).map_err(|_| "store")?;
-    let args = ssh_args(&endpoint, &known, &trusted.join(KEY), &line)?;
+    let args = ssh_args(endpoint, &known, &trusted.join(KEY), &line)?;
     let ran = run(&ssh, &args, None, READ_SECS).ok_or("ez2_unreachable")?;
     if ran.rc.is_none() {
         return Err("ez2_timeout");
@@ -1093,6 +1359,27 @@ pub fn call(
     let hide = [endpoint.addr.to_string()];
     let hide: Vec<&str> = hide.iter().map(String::as_str).collect();
     Ok(shown(ask, &answer_of(ask, &ran), &hide))
+}
+
+/// One line on the customer entry with `stdin` (customer SSH keys: the key or fingerprint
+/// goes there, never in the line), as it ran; `ez2_unreachable` / `ez2_timeout` when it did not.
+pub(crate) fn entry_line(
+    data: &Path,
+    endpoint: &crate::ez2_host::Endpoint,
+    line: &str,
+    stdin: Option<Vec<u8>>,
+) -> Result<Ran, &'static str> {
+    let (ssh, keygen) = crate::test_host_web::programs()?;
+    crate::receipt_link::ensure_key_as(data, &keygen, KEY, COMMENT)?;
+    let trusted = data.join(crate::trusted_hosts::DIR);
+    let known = trusted.join(KNOWN);
+    std::fs::write(&known, format!("ez2entry {}\n", endpoint.hostkey)).map_err(|_| "store")?;
+    let args = ssh_args(endpoint, &known, &trusted.join(KEY), line)?;
+    let ran = run(&ssh, &args, stdin, READ_SECS).ok_or("ez2_unreachable")?;
+    if ran.rc.is_none() {
+        return Err("ez2_timeout");
+    }
+    Ok(ran)
 }
 
 /// The site's own backup line ([`backup_line`]) read once on the customer entry.
@@ -1104,20 +1391,6 @@ fn entry_backup(data: &Path, endpoint: &crate::ez2_host::Endpoint, site: &str) -
     std::fs::write(&known, format!("ez2entry {}\n", endpoint.hostkey)).ok()?;
     let a = ssh_args(endpoint, &known, &trusted.join(KEY), &backup_line(site)).ok()?;
     run(&ssh, &a, None, BACKUP_SECS)
-}
-
-/// The one owner card a push goes through (§15.2: only the owner pushes to a stage site
-/// unsigned): the card book's single unexpired `owner` row; none or more than one is refused.
-fn owner_card(data: &Path) -> Result<crate::ez2_host::Row, &'static str> {
-    let t = now();
-    let mut rows = crate::ez2_host::load(data)
-        .into_iter()
-        .filter(|r| r.role == "owner" && r.expires_at > t);
-    match (rows.next(), rows.next()) {
-        (Some(r), None) => Ok(r),
-        (None, _) => Err("ez2_no_owner_card"),
-        (Some(_), Some(_)) => Err("ez2_owner_card_ambiguous"),
-    }
 }
 
 /// One gate call for a push, its turn waited for on [`crate::timers::SITE_PUSH_STEP`]
@@ -1152,17 +1425,20 @@ fn push_gate(
 fn push_call(
     data: &Path,
     seat: &str,
+    held: &Held,
     root: Option<&Path>,
     ask: &Ask,
     endpoint: &crate::ez2_host::Endpoint,
+    by: &Caller,
 ) -> Result<Value, &'static str> {
     use crate::site_push as sp;
     let site = ask.site().ok_or("site")?;
-    let row = owner_card(data)?;
-    let op = crate::timers::SITE_PUSH_STEP.begin(None);
+    // §15.2: only the owner pushes to a stage site unsigned: the seat's own customer's card
+    let row = crate::ez2_host::card_of(data, &held.customer, now())?;
     let hide = [endpoint.addr.to_string()];
     let hide: Vec<&str> = hide.iter().map(String::as_str).collect();
     if let Ask::PushList { .. } = ask {
+        let op = crate::timers::SITE_PUSH_STEP.begin(None);
         let lines = push_gate(
             data,
             &row,
@@ -1190,17 +1466,28 @@ fn push_call(
         let sha = sha256_hex(&p.tar);
         pkg = Some((p, sha));
     }
-    let shown_what = what(ask, pkg.as_ref().map(|(p, s)| (p, s.as_str()))).ok_or("store")?;
+    let mut shown_what = what(ask, pkg.as_ref().map(|(p, s)| (p, s.as_str()))).ok_or("store")?;
+    // the person knows a site by its domain, not by its code
+    shown_what["domain"] = json!(held.domain);
     let mut card = shown_what.clone();
     // S2 L4 (3e53b, ebab8 00:59): the owner's card says how fresh the site's own backup is
     // (one read-only line on the entry, asked only when there is no window yet)
     if windows().until(seat, site, now()).is_none() {
         card["site_backup"] = backup_of(entry_backup(data, endpoint, site).as_ref());
     }
-    wait_window(seat, site, card)?;
+    wait_window(seat, site, card, by)?;
+    if by.gone.load(Ordering::SeqCst) {
+        return Err(CALLER_GONE);
+    }
+    // the wait is up to five minutes: what the seat holds and the customer's card are read again
+    // before anything is sent; from here to the last status it is this one card
+    holds(data, seat, held)?;
+    let row = crate::ez2_host::card_of(data, &held.customer, now())?;
     if !windows().take_turn(site, now()) {
         return Err("busy");
     }
+    // the host's time begins here: the owner's is not taken from it
+    let op = crate::timers::SITE_PUSH_STEP.begin(None);
     let plan = match (ask, &pkg) {
         (Ask::Push { kind, slug, .. }, Some((p, sha))) => {
             let size = p.tar.len() as u64;
@@ -1229,6 +1516,8 @@ fn push_call(
         _ => return Err("invalid_request"),
     };
     let line = sp::apply_line(&plan.plan_id).ok_or("invalid_request")?;
+    // this computer's clock: what the AI holds a log line's own time against
+    let pushed_at = crate::install::rfc3339(now());
     let lines = push_gate(data, &row, endpoint, &op, &line, None)?;
     let (op_id, state) =
         crate::site_op_web::operation_of(&lines).ok_or("push_answer_unreadable")?;
@@ -1264,7 +1553,7 @@ fn push_call(
         } => json!({
             "done": !restored, "code": if *restored { Some("restored") } else { None },
             "site": site, "kind": plan.kind.word(), "slug": plan.slug, "push_id": push_id,
-            "check": if *restored { "restored" } else { "ok" },
+            "check": if *restored { "restored" } else { "ok" }, "pushed_at": pushed_at,
             "existed": existed, "active": active,
             "files": {"added": added, "replaced": replaced, "removed": removed, "kept": kept}}),
         sp::Done::Undone {
@@ -1298,6 +1587,7 @@ fn push_call(
         },
         at: now(),
     });
+    (by.tell)();
     Ok(out)
 }
 
@@ -1315,7 +1605,18 @@ fn fits(done: &crate::site_push::Done, ask: &Ask) -> bool {
 
 fn refuse(status: axum::http::StatusCode, code: &str) -> axum::response::Response {
     use axum::response::IntoResponse;
-    (status, axum::Json(json!({"code": code, "message": code}))).into_response()
+    // what the AI passes on to the person, where the code alone does not say what to do
+    let message = match code {
+        REOPEN => "this partner was opened by an older AIB and does not know whose site it is: ask the person to close it and open a new one from the site's row",
+        NOT_ON_WINDOWS => "managing a site is not open on Windows yet: ask the person to use a Mac",
+        "site_card_expired" => "this customer's access has expired: ask the person to get a new code",
+        c => c,
+    };
+    (
+        status,
+        axum::Json(json!({"code": code, "message": message})),
+    )
+        .into_response()
 }
 
 /// The seat act: the seat is the token's (never the body's) and must be a 管理網站 seat.
@@ -1326,6 +1627,9 @@ pub async fn seat_act(
 ) -> axum::response::Response {
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
+    if let Some(c) = closed_on(cfg!(windows)) {
+        return refuse(StatusCode::FORBIDDEN, c);
+    }
     let (store, sid) = (st.store.clone(), seat_id.to_owned());
     let meta = tokio::task::spawn_blocking(move || store.seat_meta(&sid).ok().flatten())
         .await
@@ -1344,11 +1648,23 @@ pub async fn seat_act(
     let data = crate::registry::data_of(&st);
     let root = Some(std::path::PathBuf::from(&meta.cwd)).filter(|p| !p.as_os_str().is_empty());
     let sid = seat_id.to_owned();
-    let done = tokio::task::spawn_blocking(move || call(&data, &sid, root.as_deref(), &ask)).await;
+    let listening = Listening::on(seat_id);
+    let gone = listening.0.clone();
+    let rt = tokio::runtime::Handle::current();
+    let by = Caller {
+        gone,
+        tell: Box::new(move || {
+            let st = st.clone();
+            rt.spawn(async move { changed(&st).await });
+        }),
+    };
+    let done =
+        tokio::task::spawn_blocking(move || call(&data, &sid, root.as_deref(), &ask, &by)).await;
     match done {
         Ok(Ok(v)) => axum::Json(v).into_response(),
         Ok(Err(c @ "site_unknown")) => refuse(StatusCode::NOT_FOUND, c),
-        Ok(Err(c @ ("busy" | "owner_window_needed"))) => refuse(StatusCode::TOO_MANY_REQUESTS, c),
+        Ok(Err(c @ ("busy" | NEEDED))) => refuse(StatusCode::TOO_MANY_REQUESTS, c),
+        Ok(Err(c @ SAID_NO)) => refuse(StatusCode::FORBIDDEN, c),
         Ok(Err(c)) => refuse(StatusCode::BAD_REQUEST, c),
         Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
     }
@@ -1392,13 +1708,29 @@ pub async fn site_seat_gate(
     }
 }
 
-/// `site_window_list {}` (page): the cards waiting, the windows open, the last notices.
-pub fn page_list() -> Value {
+/// The seats whose file is from before a seat kept its customer ([`REOPEN`]): the page tells the
+/// person, or such a partner would only ever fail.
+fn older_seats(data: &Path) -> Vec<String> {
+    let Ok(files) = std::fs::read_dir(data.join(DIR).join("seats")) else {
+        return Vec::new();
+    };
+    files
+        .flatten()
+        .filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".json")?.to_owned()))
+        .filter(|s| seat_held(data, s) == Err(REOPEN))
+        .collect()
+}
+
+/// `site_window_list {}` (page): the cards waiting, the windows open, the last notices, the seats
+/// to open again.
+pub fn page_list(data: &Path) -> Value {
+    let reopen = older_seats(data);
     let now = now();
     let w = windows();
     json!({
         "done": true,
-        "waiting": w.waiting.iter().filter(|x| x.at + 120 > now)
+        "reopen": reopen,
+        "waiting": w.waiting.iter().filter(|x| x.live(now))
             .map(|x| json!({"id": x.id, "seat": x.seat, "site": x.site, "what": x.what, "at": x.at}))
             .collect::<Vec<_>>(),
         "open": w.open.iter().filter(|x| x.2 > now)
@@ -1447,26 +1779,45 @@ pub fn page_body(body: &Value, open: bool) -> Result<(String, String, u64), &'st
     let card = w
         .waiting
         .iter()
-        .find(|x| x.id == id)
+        .find(|x| x.id == id && x.live(now))
         .ok_or("window_card_gone")?;
     Ok((card.seat.clone(), card.site.clone(), until))
 }
 
-/// The owner's ask for one window: the same seat, site and end the card showed.
-pub fn window_ask(seat: &str, site: &str, until: u64, by: String) -> crate::owner_ok::Ask {
+/// The domain the waiting card `id` is for.
+fn waiting_domain(id: &str) -> Option<String> {
+    let w = windows();
+    let card = w.waiting.iter().find(|x| x.id == id)?;
+    card.what["domain"].as_str().map(str::to_owned)
+}
+
+/// The owner's ask for one window: the same seat, site (its domain too) and end the card showed.
+pub fn window_ask(
+    seat: &str,
+    site: &str,
+    domain: &str,
+    until: u64,
+    by: String,
+) -> crate::owner_ok::Ask {
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_WINDOW,
-        resource: format!("site:{site}"),
-        params: serde_json::to_vec(&json!({"seat": seat, "site": site, "until": until}))
-            .unwrap_or_default(),
+        resource: format!("site:{domain}"),
+        params: serde_json::to_vec(
+            &json!({"seat": seat, "site": site, "domain": domain, "until": until}),
+        )
+        .unwrap_or_default(),
         by,
     }
 }
 
 /// `site_window_list` (page): read only.
-pub async fn list_act() -> axum::response::Response {
-    axum::Json(page_list()).into_response()
+pub async fn list_act(st: &crate::api::AppState) -> axum::response::Response {
+    let data = crate::registry::data_of(st);
+    match tokio::task::spawn_blocking(move || page_list(&data)).await {
+        Ok(v) => axum::Json(v).into_response(),
+        Err(_) => refuse(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+    }
 }
 
 /// `site_window_open` (page, the owner's fingerprint): first call raises the card (202 +
@@ -1478,28 +1829,374 @@ pub async fn open_act(body: Value, by: String) -> axum::response::Response {
         Ok(t) => t,
         Err(c) => return refuse(StatusCode::BAD_REQUEST, c),
     };
-    let ask = window_ask(&seat, &site, until, by);
+    let id = body.get("id").and_then(Value::as_str).unwrap_or_default();
+    let Some(domain) = waiting_domain(id) else {
+        return refuse(StatusCode::BAD_REQUEST, "window_card_gone");
+    };
+    let ask = window_ask(&seat, &site, &domain, until, by);
     let Some(ticket) = body.get("ticket").and_then(Value::as_str) else {
         return crate::repos::asked(&ask);
     };
     if !crate::owner_ok::approved_for(ticket, &ask) {
         return crate::repos::not_approved();
     }
-    let until = windows().open_for(&seat, &site, until, now());
+    // looked at again: the card may have ended while the owner's window was up
+    let Some(until) = windows().allow(id, until, now()) else {
+        return refuse(StatusCode::BAD_REQUEST, "window_card_gone");
+    };
     axum::Json(json!({"done": true, "seat": seat, "site": site, "until": until})).into_response()
 }
 
+/// Tells every open page that the cards, the windows or the notices changed (ADR 0005: the page
+/// reads on this, never on a clock).
+async fn changed(st: &crate::api::AppState) {
+    crate::seats::side_event(st, "site_window", EVENT, json!({})).await;
+}
+
+/// `site_window_deny {id}` (page): the owner's no; the AI is told at once. No fingerprint.
+pub async fn deny_act(body: Value) -> axum::response::Response {
+    use axum::http::StatusCode;
+    let id = body.as_object().and_then(|o| {
+        o.keys()
+            .all(|k| k == "type" || k == "id")
+            .then(|| o.get("id").and_then(Value::as_str))?
+    });
+    match id {
+        None => refuse(StatusCode::BAD_REQUEST, "id"),
+        Some(id) if windows().deny(id, now()) => axum::Json(json!({"done": true})).into_response(),
+        Some(_) => refuse(StatusCode::BAD_REQUEST, "window_card_gone"),
+    }
+}
+
 /// `site_window_end` (page): ends a window early; no fingerprint (it only takes away).
-pub async fn end_act(body: Value) -> axum::response::Response {
+pub async fn end_act(st: &crate::api::AppState, body: Value) -> axum::response::Response {
     use axum::http::StatusCode;
     match page_body(&body, false) {
         Ok((seat, site, _)) => {
             let ended = windows().end(&seat, &site);
+            changed(st).await;
             axum::Json(json!({"done": true, "ended": ended})).into_response()
         }
         Err(c) => refuse(StatusCode::BAD_REQUEST, c),
     }
 }
+/// `site_logs_read {site, source, lines?, minutes?}` (page; 5b560 12-10 「客戶看錯誤」): the same
+/// `logs` line a 管理網站 seat sends, on the same customer entry, read only. The page shows it
+/// to a person, so on top of [`shown`]'s address masking each line goes through
+/// [`mask_secret`], and at most [`PAGE_LOG_LINES`] lines / [`PAGE_LOG_BYTES`] bytes come back
+/// (the newest kept; `cut` says so).
+pub const PAGE_LOGS: &str = "site_logs_read";
+pub const PAGE_LOG_LINES: u32 = 500;
+pub const PAGE_LOG_BYTES: usize = 64 * 1024;
+
+/// A page body for [`PAGE_LOGS`]: exactly the seat tool's fields ([`parse`] reads it as
+/// `site_logs`), `lines` at most [`PAGE_LOG_LINES`].
+pub fn page_logs_ask(body: &Value) -> Result<Ask, &'static str> {
+    let mut b = body.clone();
+    let o = b.as_object_mut().ok_or("invalid_request")?;
+    if o.get("type").and_then(Value::as_str) != Some(PAGE_LOGS) {
+        return Err("invalid_request");
+    }
+    o.insert("type".into(), json!(LOGS));
+    let ask = parse(&b)?;
+    match &ask {
+        Ask::Logs { lines: Some(n), .. } if *n > PAGE_LOG_LINES => Err("range"),
+        _ => Ok(ask),
+    }
+}
+
+/// Whether this AIB shows site logs on its page: it holds an unexpired Ez2 card whose role is
+/// `owner` or `admin`, and no unexpired card of another role (5b560 12-10; the host's own table
+/// also lets an analyst read logs, the page does not). The card book does not say which site is
+/// whose: the customer entry scopes the sites by this AIB's key, so with an owner card for one
+/// customer and a lesser card for another the page could not tell a site of the second apart.
+/// Such a book is refused whole rather than guessed (18992 REVIEW-pr1006 L1).
+pub fn page_logs_may(rows: &[crate::ez2_host::Row], now: u64) -> bool {
+    let live: Vec<_> = rows.iter().filter(|r| r.expires_at > now).collect();
+    !live.is_empty() && live.iter().all(|r| r.role == "owner" || r.role == "admin")
+}
+
+/// The gate of [`logs_act`] before the host is asked: the card book ([`page_logs_may`]), then
+/// the entry's endpoint.
+fn page_logs_gate(data: &Path, now: u64) -> Result<crate::ez2_host::Endpoint, &'static str> {
+    if !page_logs_may(&crate::ez2_host::load(data), now) {
+        return Err("not_admin");
+    }
+    crate::ez2_host::endpoint_of(data).ok_or("ez2_no_endpoint")
+}
+
+/// The masks, or none when one does not compile: then no line is shown ([`mask_secret`]; 18992
+/// REVIEW-pr1006 N1).
+fn secret_res() -> Option<&'static [(regex::Regex, &'static str)]> {
+    static R: std::sync::OnceLock<Option<Vec<(regex::Regex, &'static str)>>> =
+        std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        [
+            // a cookie header: every cookie in it goes (afb95 REVIEW-pr1006 L2)
+            (r"(?i)\b((?:set-)?cookie\s*:\s*).*$", "${1}…"),
+            // `password=…`, `dbpass: …`, `define('DB_PASSWORD', '…')`, `Authorization: Bearer …`:
+            // the name stays, the value goes, to the end of the line or the next `,` `;` `&`
+            // (`password: two words` goes whole). A comma separates only after a quoted name
+            // (`Invalid token, please retry` stays; 18992 L3 / N3)
+            (
+                r#"(?i)\b([A-Za-z0-9_]*(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth(?:orization)?|cookie|salt|sess(?:ion)?id|sid|nonce)[A-Za-z0-9_]*(?:["']\s*,|["']?\s*(?:=>|[:=]))\s*)(?:(?:bearer|basic)\s+)?("[^"]*"|'[^']*'|[^\s,;&][^,;&]*)"#,
+                "${1}…",
+            ),
+            (r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+", "${1} …"),
+            // a public or private key body after its kind word
+            (
+                r"\b(ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+|sk-[a-z0-9@.-]+)\s+[A-Za-z0-9+/]{16,}={0,2}",
+                "${1} …",
+            ),
+            // `user:password@` in a URL
+            (r"(://[^/\s:@]+:)[^@\s/]+@", "${1}…@"),
+        ]
+        .into_iter()
+        .map(|(re, to)| regex::Regex::new(re).ok().map(|r| (r, to)))
+        .collect()
+    })
+    .as_deref()
+}
+
+/// A long run of letters, digits and `+=_-` (no `/`, so file paths stay) with upper, lower and
+/// digits, or 32+ hex digits: a token's shape.
+fn tokenish(run: &str) -> bool {
+    let hex = run.len() >= 32 && run.bytes().all(|b| b.is_ascii_hexdigit());
+    let mixed = run.len() >= 32
+        && run.bytes().any(|b| b.is_ascii_uppercase())
+        && run.bytes().any(|b| b.is_ascii_lowercase())
+        && run.bytes().any(|b| b.is_ascii_digit());
+    hex || mixed
+}
+
+/// Password- and key-shaped text in one log line becomes `…`; a line naming a private key is
+/// dropped whole (the lines between a key's first and last are [`page_logs_view`]'s).
+pub fn mask_secret(line: &str) -> String {
+    let Some(res) = secret_res() else {
+        return "…".into();
+    };
+    // a visitor can write into a log: control, bidi and zero-width characters go before anything
+    // is matched (afb95 REVIEW-pr1006 L3; the page shows the rest as text only)
+    let line: String = line.chars().filter(|c| !unseen(*c)).collect();
+    // a line naming a private key, opening one or not, goes whole (only a real `-----BEGIN`
+    // opens a block in [`without_keys`]; 18992 REVIEW-pr1006 r2 L1)
+    if key_start(&line).is_some()
+        || line.contains("PRIVATE KEY")
+        || line.contains("b3BlbnNzaC1rZXktdjE")
+    {
+        return "…".into();
+    }
+    // a function's arguments in a stack trace or warning can be a password
+    // (`wp_authenticate('admin', 'hunter2')`): every call keeps its name, its arguments go
+    // (afb95 CHECK-pr1006 L2, 5b560 12-10)
+    let line = without_args(&line);
+    // a line that is all base64, 40 or more: a key or certificate body on its own (afb95 L1)
+    let bare = line.trim();
+    if bare.len() >= 40
+        && bare
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    {
+        return "…".into();
+    }
+    let mut t = line.clone();
+    for (re, to) in res {
+        t = re.replace_all(&t, *to).into_owned();
+    }
+    let mut out = String::with_capacity(t.len());
+    let mut run = String::new();
+    let flush = |run: &mut String, out: &mut String| {
+        if tokenish(run) {
+            out.push('…');
+        } else {
+            out.push_str(run);
+        }
+        run.clear();
+    };
+    for c in t.chars() {
+        if c.is_ascii_alphanumeric() || matches!(c, '+' | '=' | '_' | '-') {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut run, &mut out);
+    out
+}
+
+/// C0 (but tab), DEL, C1, bidi controls and zero-width characters.
+fn unseen(c: char) -> bool {
+    (c.is_control() && c != '\t')
+        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{061c}' | '\u{feff}')
+}
+
+/// Every call's arguments as `…`: after a name (or `}` of `{closure}`) an opening bracket, to
+/// its matching close (quotes kept apart), or to the end of the line when it has none. A
+/// number alone stays (`class-wpdb.php(1982)`: the file and its line), and so does `()`.
+pub fn without_args(line: &str) -> String {
+    let c: Vec<char> = line.chars().collect();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < c.len() {
+        let named = i > 0 && (c[i - 1].is_alphanumeric() || matches!(c[i - 1], '_' | '}'));
+        if c[i] != '(' || !named {
+            out.push(c[i]);
+            i += 1;
+            continue;
+        }
+        let (mut depth, mut quote, mut j) = (0usize, None::<char>, i);
+        let mut close = None;
+        while j < c.len() {
+            let ch = c[j];
+            match quote {
+                Some(_) if ch == '\\' => j += 1,
+                Some(q) if ch == q => quote = None,
+                Some(_) => {}
+                None if ch == '\'' || ch == '"' => quote = Some(ch),
+                None if ch == '(' => depth += 1,
+                None if ch == ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(j);
+                        break;
+                    }
+                }
+                None => {}
+            }
+            j += 1;
+        }
+        let end = close.unwrap_or(c.len());
+        let inside: String = c[i + 1..end].iter().collect();
+        out.push('(');
+        if inside.is_empty() || inside.bytes().all(|b| b.is_ascii_digit()) {
+            out.push_str(&inside);
+        } else {
+            out.push('…');
+        }
+        if close.is_some() {
+            out.push(')');
+        }
+        i = end + 1;
+    }
+    out
+}
+
+/// Where a private key starts in a line, and the word its last line carries: a PEM / OpenSSH
+/// `-----BEGIN … PRIVATE KEY-----` ends at `-----END`, a PuTTY file at `Private-MAC:`. A line
+/// only mentioning `PRIVATE KEY` opens nothing (18992 REVIEW-pr1006 r2 L1: a visitor's words
+/// would hide the rest of the log).
+fn key_start(line: &str) -> Option<&'static str> {
+    if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
+        Some("-----END")
+    } else if line.contains("PuTTY-User-Key-File") {
+        Some("Private-MAC:")
+    } else {
+        None
+    }
+}
+
+/// A line a key's body can hold: base64, a `Name: value` header (`Proc-Type:`, `Encryption:`,
+/// `Private-Lines:`) or nothing.
+fn key_body(line: &str) -> bool {
+    let t = line.trim();
+    let b64 = t
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='));
+    let header = t.split_once(": ").is_some_and(|(name, _)| {
+        !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    });
+    b64 || header
+}
+
+/// The log's lines with each private key, from its first line to its last, as one `…`; a key
+/// with no last line ends at the first line no key holds ([`key_body`]; 18992 REVIEW-pr1006 M1:
+/// the base64 lines between were shown in pieces; afb95 CHECK N1: a visitor's BEGIN with no END
+/// hid the rest).
+fn without_keys<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut until: Option<&'static str> = None;
+    for l in lines {
+        if let Some(end) = until {
+            if l.contains(end) {
+                until = None;
+                continue;
+            }
+            if key_body(l) {
+                continue;
+            }
+            until = None;
+        }
+        if let Some(end) = key_start(l) {
+            out.push("…".to_owned());
+            // a one-line key (BEGIN and END on the same line) closes itself
+            if !(end == "-----END" && l.contains(end)) {
+                until = Some(end);
+            }
+            continue;
+        }
+        out.push(mask_secret(l));
+    }
+    out
+}
+
+/// What of [`shown`]'s logs answer reaches the page: `done`, `code`, `site`, the newest lines
+/// within [`PAGE_LOG_LINES`] / [`PAGE_LOG_BYTES`], each through [`mask_secret`] (a private key
+/// as one `…`), and `cut`.
+pub fn page_logs_view(v: &Value) -> Value {
+    let rows: Vec<String> = without_keys(
+        v["lines"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(Value::as_str),
+    );
+    let mut keep: Vec<String> = Vec::new();
+    let mut bytes = 0usize;
+    for r in rows.iter().rev() {
+        if keep.len() >= PAGE_LOG_LINES as usize || bytes + r.len() > PAGE_LOG_BYTES {
+            break;
+        }
+        bytes += r.len();
+        keep.push(r.clone());
+    }
+    keep.reverse();
+    let cut = keep.len() < rows.len() || v["cut"].as_bool() == Some(true);
+    let mut out = Map::new();
+    for k in ["done", "code", "site"] {
+        if let Some(x) = v.get(k).filter(|x| x.is_string() || x.is_boolean()) {
+            out.insert(k.into(), x.clone());
+        }
+    }
+    out.insert("lines".into(), json!(keep));
+    out.insert("cut".into(), json!(cut));
+    Value::Object(out)
+}
+
+/// `site_logs_read` (page, read only, no fingerprint): refused before the host is asked when
+/// the body is not the tool's or this AIB holds no owner / admin card.
+pub async fn logs_act(st: &crate::api::AppState, body: Value) -> axum::response::Response {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    let ask = match page_logs_ask(&body) {
+        Ok(a) => a,
+        Err(c) => return refuse(StatusCode::BAD_REQUEST, c),
+    };
+    let data = crate::registry::data_of(st);
+    let done = tokio::task::spawn_blocking(move || {
+        let endpoint = page_logs_gate(&data, now())?;
+        entry_read(&data, &ask, &endpoint)
+    })
+    .await;
+    match done {
+        Ok(Ok(v)) => axum::Json(page_logs_view(&v)).into_response(),
+        Ok(Err(c @ "not_admin")) => refuse(StatusCode::FORBIDDEN, c),
+        Ok(Err(c)) => refuse(StatusCode::BAD_REQUEST, c),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
@@ -1770,6 +2467,16 @@ mod tests {
             "reason: flush_extra_field"
         );
         assert_eq!(s["done"], true);
+        let undo = Ask::PushUndo {
+            site: "s-a1".into(),
+            push_id: "p1".into(),
+        };
+        let at = "2026-12-10T14:33:00Z";
+        assert_eq!(
+            shown(&undo, &json!({"done": true, "pushed_at": at}), &hide)["pushed_at"],
+            at,
+            "reason: push_time_kept"
+        );
         let list = shown(
             &Ask::List,
             &json!({"sites": [{"site": "s-a1", "hosts": ["shop.example.com", "not a domain"], "ct": 119}, {"site": "BAD"}]}),
@@ -1778,6 +2485,142 @@ mod tests {
         assert_eq!(
             list["sites"],
             json!([{"site": "s-a1", "domains": ["shop.example.com"]}])
+        );
+    }
+
+    fn ran(rc: i32, out: &str, err: &str) -> Ran {
+        Ran {
+            rc: Some(rc),
+            out: out.into(),
+            err: err.into(),
+        }
+    }
+
+    /// The entry's code is taken only when its whole list reads and one site has the seat's domain,
+    /// whole: the record's `a,b` as the host sends it.
+    #[test]
+    fn the_entrys_code_is_the_one_site_at_the_seats_domain() {
+        let h = Held {
+            customer: "aibtest".into(),
+            site: "abcd2345".into(),
+            domain: "dev.example.com".into(),
+        };
+        let of = |rows: Value| {
+            let out = json!({"tenant_id": "aibtest", "sites": rows}).to_string();
+            entry_code(&ran(0, &out, ""), &h)
+        };
+        let other = json!({"site": "s-other1", "hosts": "example.com,www.example.com"});
+        let mine = json!({"site": "s-mine01", "hosts": "www.dev.example.com,dev.example.com"});
+        assert_eq!(
+            of(json!([other, mine])),
+            Ok("s-mine01".into()),
+            "reason: match_second_name"
+        );
+        assert_eq!(
+            of(json!([other, {"site": "s-near01", "hosts": "a.dev.example.com"}])),
+            Err(MAP_NONE),
+            "reason: match_part_of_a_name"
+        );
+        assert_eq!(
+            of(json!([mine, {"site": "s-mine02", "hosts": "dev.example.com"}])),
+            Err(MAP_MANY),
+            "reason: match_two"
+        );
+        for bad in [
+            json!({"site": "s-odd001", "hosts": null}),
+            json!({"site": "s-odd001", "hosts": ["dev.example.com", 1]}),
+            json!({"site": "NOT A CODE", "hosts": "x.example.com"}),
+        ] {
+            assert_eq!(
+                of(json!([mine, bad])),
+                Err(MAP_UNREAD),
+                "reason: match_odd_row"
+            );
+        }
+        let theirs = json!({"tenant_id": "t-other", "sites": [mine]}).to_string();
+        assert_eq!(
+            entry_code(&ran(0, &theirs, ""), &h),
+            Err(MAP_OTHER),
+            "reason: match_other_customer"
+        );
+        let whole = json!({"tenant_id": "aibtest", "sites": [mine]}).to_string();
+        let nobody = json!({"sites": [mine]}).to_string();
+        for r in [
+            ran(2, &whole, ""),
+            ran(0, "", ""),
+            ran(0, "{}", ""),
+            ran(0, &nobody, ""),
+            ran(255, "", "Permission denied (publickey)."),
+            ran(0, &whole[..whole.len() - 2], ""),
+        ] {
+            assert_eq!(
+                entry_code(&r, &h),
+                Err(MAP_UNREAD),
+                "reason: match_unread_list"
+            );
+        }
+    }
+
+    /// A seat's reading asks the entry with the entry's code and answers with the seat's; nothing is
+    /// asked of a site that was not matched; an empty log never reads as "no errors".
+    #[test]
+    fn a_seats_reading_uses_the_entrys_code_and_shows_its_own() {
+        let h = Held {
+            customer: "aibtest".into(),
+            site: "abcd2345".into(),
+            domain: "dev.example.com".into(),
+        };
+        let logs = Ask::Logs {
+            site: "abcd2345".into(),
+            source: "wp".into(),
+            lines: Some(50),
+            minutes: None,
+        };
+        let list = r#"{"tenant_id":"aibtest","sites":[{"site":"s-mine01","hosts":"dev.example.com"},{"site":"s-other1","hosts":"example.com"}]}"#;
+        let go = |ask: &Ask, list: &str, second: Ran| {
+            let sent = std::cell::RefCell::new(Vec::new());
+            let got = seat_read(&h, ask, &[], |l| {
+                sent.borrow_mut().push(l.to_owned());
+                Ok(if l == "sites" {
+                    ran(0, list, "")
+                } else {
+                    second.clone()
+                })
+            });
+            (got, sent.into_inner())
+        };
+        let fatal = "[10-Dec-2026 14:33:00 UTC] PHP Fatal error:  Uncaught Error: x in /var/www/s-mine01/wp-content/plugins/hello/hello.php:7";
+        let (got, sent) = go(&logs, list, ran(0, &format!("{fatal}\n"), ""));
+        assert_eq!(
+            sent,
+            ["sites", "site s-mine01 logs wp lines 50"],
+            "reason: read_with_the_entrys_code"
+        );
+        let v = got.unwrap();
+        assert_eq!(v["site"], "abcd2345", "reason: read_shows_the_seats_code");
+        assert_eq!(
+            v["lines"],
+            json!([fatal.replace("s-mine01", "…")]),
+            "reason: read_line_names_the_entrys_code"
+        );
+        assert!(v.get("note").is_none(), "reason: read_note_with_lines");
+        let (got, _) = go(&logs, list, ran(0, "", ""));
+        assert_eq!(got.unwrap()["note"], LOG_EMPTY, "reason: read_empty_note");
+        let (got, _) = go(&logs, list, ran(3, "", "could not read the log"));
+        let v = got.unwrap();
+        assert!(
+            v["done"] == false && v.get("note").is_none(),
+            "reason: read_failed_is_not_empty {v}"
+        );
+        let (got, sent) = go(
+            &logs,
+            r#"{"tenant_id":"aibtest","sites":[]}"#,
+            ran(0, fatal, ""),
+        );
+        assert_eq!(
+            (got, sent.len()),
+            (Err(MAP_NONE), 1),
+            "reason: read_unmatched"
         );
     }
 
@@ -1967,47 +2810,392 @@ mod tests {
         );
     }
 
-    /// A site seat opens on 1–16 distinct codes; the owner's window names every one.
+    fn held(customer: &str, site: &str) -> Held {
+        Held {
+            customer: customer.into(),
+            site: site.into(),
+            domain: format!("{site}.example"),
+        }
+    }
+
+    /// A site seat opens on one code; the owner's window names its domain and its customer.
     #[test]
     fn open_names_every_site() {
         let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
-        assert!(sites_ok(&s(&["s-a1", "s-b2"])));
+        assert!(sites_ok(&s(&["s-a1"])));
+        assert!(!sites_ok(&s(&["s-a1", "s-b2"])), "reason: two_sites");
         assert!(!sites_ok(&s(&[])), "reason: no_sites");
         assert!(!sites_ok(&s(&["s-a1", "s-a1"])), "reason: twice");
         assert!(!sites_ok(&s(&["S-A1"])), "reason: bad_code");
-        let many: Vec<String> = (0..=MAX_SITES).map(|i| format!("s-a{i}")).collect();
-        assert!(!sites_ok(&many), "reason: over_max");
-        let a = open_ask(
-            "claude",
-            None,
-            "p1",
-            "將能",
-            &s(&["s-a1", "s-b2"]),
-            "page:x".into(),
-        );
+        let ask = |h: &Held| open_ask("claude", None, "p1", "將能", h, "page:x".into());
+        let a = ask(&held("t-a", "abcd2345"));
         assert_eq!(a.operation, OP_OPEN);
         let w = crate::owner_ok::plain_words(OP_OPEN, &a.params).expect("reason: no_words");
         assert!(
-            w.contains("s-a1") && w.contains("s-b2") && w.contains("推送窗"),
-            "{w}"
+            w.contains("abcd2345.example") && w.contains("t-a") && w.contains("推送窗"),
+            "reason: window_does_not_say_which_site {w}"
         );
+        assert!(
+            a.resource.contains("abcd2345.example"),
+            "reason: resource_without_domain {}",
+            a.resource
+        );
+        // a yes for one customer's site is not a yes for another's
+        assert_ne!(a.params, ask(&held("t-b", "abcd2345")).params);
+        assert_eq!(closed_on(true), Some(NOT_ON_WINDOWS));
+        assert_eq!(closed_on(false), None);
         let u = now() + 1800;
         let w = crate::owner_ok::plain_words(
             OP_WINDOW,
-            &serde_json::to_vec(&json!({"seat": "s1", "site": "s-a1", "until": u})).unwrap(),
+            &window_ask("s1", "s-a1", "shop.example.com", u, "page:x".into()).params,
         )
         .expect("reason: no_window_words");
-        assert!(w.contains("s-a1") && w.contains("30 分鐘"), "{w}");
+        assert!(
+            w.contains("shop.example.com") && w.contains("30 分鐘"),
+            "reason: window_without_domain {w}"
+        );
         assert!(
             crate::owner_ok::plain_words(
                 OP_WINDOW,
                 &serde_json::to_vec(
-                    &json!({"seat": "s1", "site": "s-a1", "until": now() + 2 * WINDOW_MAX_SECS})
+                    &json!({"seat": "s1", "site": "s-a1", "domain": "shop.example.com", "until": now() + 2 * WINDOW_MAX_SECS})
                 )
                 .unwrap(),
             )
             .is_none(),
             "reason: window_words_over_24h"
+        );
+    }
+
+    /// A seat from before the customer was kept (its file is a list, of one site or several) runs
+    /// no tool at all; a seat reaches its own site and no other; nothing is asked of the host.
+    #[test]
+    fn an_older_seat_runs_nothing_and_a_seat_only_its_own_site() {
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path();
+        let dir = data.join(DIR).join("seats");
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |t: &str| std::fs::write(dir.join("s1.json"), t).unwrap();
+        let asks = [
+            json!({"type": LIST}),
+            json!({"type": STATUS, "site": "s-a1"}),
+            json!({"type": LOGS, "site": "s-a1", "source": "nginx"}),
+            json!({"type": CACHE_FLUSH, "site": "s-a1"}),
+            json!({"type": PHP_RELOAD, "site": "s-a1"}),
+            json!({"type": PUSH_LIST, "site": "s-a1"}),
+            json!({"type": PUSH, "site": "s-a1", "kind": "plugin", "slug": "x", "dir": "x"}),
+        ];
+        let mut asks: Vec<Ask> = asks.iter().map(|a| parse(a).unwrap()).collect();
+        asks.push(Ask::PushUndo {
+            site: "s-a1".into(),
+            push_id: "x".into(),
+        });
+        assert_eq!(asks.len(), SITE_SEAT_ACTS.len(), "reason: an_act_not_tried");
+        for old in [r#"["s-a1"]"#, r#"["s-a1","s-b2"]"#] {
+            put(old);
+            for a in &asks {
+                assert_eq!(
+                    call(data, "s1", None, a, &alone()),
+                    Err(REOPEN),
+                    "reason: {old} {a:?}"
+                );
+            }
+        }
+        // as it is kept now: past the rule, stopped only by there being no host here
+        set_seat_held(data, "s1", &held("t-a", "s-a1")).unwrap();
+        assert_eq!(seat_held(data, "s1"), Ok(held("t-a", "s-a1")));
+        let st = |site: &str| parse(&json!({"type": STATUS, "site": site})).unwrap();
+        assert_eq!(
+            call(data, "s1", None, &st("s-a1"), &alone()),
+            Err("ez2_no_endpoint")
+        );
+        assert_eq!(
+            call(data, "s1", None, &st("s-b2"), &alone()),
+            Err("site_unknown")
+        );
+        for bad in [
+            "",
+            "{}",
+            r#"{"customer":"t-a","site":"s-a1"}"#,
+            r#"{"customer":"","site":"s-a1","domain":"a.example"}"#,
+            r#"{"customer":"t-a","site":"S-A1","domain":"a.example"}"#,
+            r#"{"customer":"t-a","site":"s-a1","domain":"a"}"#,
+            r#"{"customer":"t-a","site":"s-a1","domain":"a.example","x":1}"#,
+        ] {
+            put(bad);
+            assert_eq!(
+                call(data, "s1", None, &st("s-a1"), &alone()),
+                Err("site_unknown"),
+                "reason: file_read {bad}"
+            );
+        }
+        assert_eq!(
+            call(data, "s2", None, &st("s-a1"), &alone()),
+            Err("site_unknown")
+        );
+    }
+
+    /// An undo that waits for the owner's window while what its seat holds, or the customer's card,
+    /// changes: the window opens and still nothing is sent, not even through the other customer's
+    /// live card. Unchanged, the same call goes on to the host.
+    #[test]
+    fn a_waiting_push_is_checked_again_when_the_window_opens() {
+        let far = now() + 3600;
+        let both = [("z_a", "t-a", "owner", far), ("z_b", "t-b", "owner", far)];
+        let run = |seat: &str, after: &str, cards: &[(&str, &str, &str, u64)]| {
+            let d = tempfile::tempdir().unwrap();
+            let data = d.path().to_path_buf();
+            crate::ez2_host::test_cards(&data, &both);
+            set_seat_held(&data, seat, &held("t-a", "s-a1")).unwrap();
+            let (d2, s2) = (data.clone(), seat.to_owned());
+            let t = std::thread::spawn(move || {
+                call(
+                    &d2,
+                    &s2,
+                    None,
+                    &Ask::PushUndo {
+                        site: "s-a1".into(),
+                        push_id: "20261210T000000Z-0a1b2c3d".into(),
+                    },
+                    &alone(),
+                )
+            });
+            let limit = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while !windows().waiting.iter().any(|w| w.seat == seat) {
+                assert!(
+                    !t.is_finished() && std::time::Instant::now() < limit,
+                    "reason: never_waited"
+                );
+                std::thread::yield_now();
+            }
+            if !after.is_empty() {
+                std::fs::write(seat_file(&data, seat).unwrap(), after).unwrap();
+            }
+            crate::ez2_host::test_cards(&data, cards);
+            windows().open_for(seat, "s-a1", now() + 60, now());
+            let got = t.join().unwrap();
+            let sent = windows().sent.iter().filter(|x| x.0 == "s-a1").count();
+            (got, sent)
+        };
+        let (got, sent) = run("wait_old", r#"["s-a1"]"#, &both);
+        assert_eq!((got, sent), (Err(REOPEN), 0), "reason: sent_after_change");
+        let other = serde_json::to_string(&held("t-b", "s-a1")).unwrap();
+        let (got, sent) = run("wait_other", &other, &both);
+        assert_eq!(
+            (got, sent),
+            (Err("site_unknown"), 0),
+            "reason: other_customer"
+        );
+        let (got, sent) = run("wait_card", "", &both[1..]);
+        assert_eq!(
+            (got, sent),
+            (Err("ez2_no_owner_card"), 0),
+            "reason: card_gone_while_waiting"
+        );
+        let (got, sent) = run("wait_same", "", &both);
+        assert!(
+            got.is_err()
+                && got != Err(REOPEN)
+                && got != Err("site_unknown")
+                && got != Err("ez2_no_owner_card")
+                && sent == 1,
+            "reason: control_never_went_on {got:?} {sent}"
+        );
+    }
+
+    /// A call nobody hangs up on, and no page to tell.
+    fn alone() -> Caller {
+        Caller {
+            gone: Arc::default(),
+            tell: Box::new(|| {}),
+        }
+    }
+
+    /// A yes counts only while somebody waits for it: not after the time, the owner's no or the
+    /// AI's end, and never for another card.
+    #[test]
+    fn a_card_is_worth_nothing_once_its_wait_ended() {
+        let t0 = 1_800_000_000;
+        let card = || Waiting {
+            id: "c1".into(),
+            seat: "s1".into(),
+            site: "s-a1".into(),
+            what: json!({}),
+            at: t0,
+            no: false,
+            gone: Arc::default(),
+        };
+        let with = |c: Waiting| Windows {
+            waiting: vec![c],
+            ..Windows::default()
+        };
+        let mut w = with(card());
+        assert_eq!(w.allow("c2", t0 + 900, t0), None, "reason: other_card");
+        let last = t0 + OWNER_WAIT_SECS - 1;
+        assert_eq!(w.allow("c1", t0 + 900, last), Some(t0 + 900));
+        assert!(w.until("s1", "s-a1", last).is_some() && w.waiting.is_empty());
+        let mut w = with(card());
+        assert_eq!(w.allow("c1", t0 + 900, last + 1), None, "reason: late_yes");
+        assert!(w.open.is_empty());
+        let mut w = with(card());
+        assert!(w.deny("c1", t0) && !w.deny("c1", t0));
+        assert_eq!(w.allow("c1", t0 + 900, t0), None, "reason: yes_after_no");
+        let c = card();
+        let gone = c.gone.clone();
+        let mut w = with(c);
+        drop(Listening(gone));
+        assert_eq!(w.allow("c1", t0 + 900, t0), None, "reason: yes_to_nobody");
+        assert!(w.open.is_empty());
+    }
+
+    /// A yes in the last moment of the wait is not told to the AI as "nobody pressed"; a no, a
+    /// hang-up and a wait without a yes stay what they were.
+    #[test]
+    fn a_yes_as_the_time_runs_out_counts() {
+        let t0 = 1_800_000_000;
+        let end = |yes: bool, got| {
+            let mut w = Windows::default();
+            w.waiting.push(Waiting {
+                id: "c1".into(),
+                seat: "s1".into(),
+                site: "s-a1".into(),
+                what: json!({}),
+                at: t0,
+                no: false,
+                gone: Arc::default(),
+            });
+            let last = t0 + OWNER_WAIT_SECS - 1;
+            if yes {
+                assert!(w.allow("c1", t0 + 900, last).is_some());
+            }
+            let got = w.close("c1", "s1", "s-a1", last + 1, got);
+            assert!(w.waiting.is_empty(), "reason: card_outlives_its_wait");
+            got
+        };
+        assert_eq!(end(true, Err(NEEDED)), Ok(()), "reason: last_yes_lost");
+        assert_eq!(end(false, Err(NEEDED)), Err(NEEDED));
+        assert_eq!(
+            end(true, Err(CALLER_GONE)),
+            Err(CALLER_GONE),
+            "reason: pushes_for_nobody"
+        );
+    }
+
+    /// The end of a seat's turn ends its calls and nobody else's, also a call whose card is not
+    /// shown yet.
+    #[test]
+    fn the_end_of_a_turn_ends_the_seats_calls() {
+        let (a, b) = (Listening::on("turn-a"), Listening::on("turn-b"));
+        crate::turns::Turns::default().ended("turn-a");
+        assert!(a.0.load(Ordering::SeqCst), "reason: card_outlives_the_turn");
+        assert!(!b.0.load(Ordering::SeqCst), "reason: ends_another_seat");
+        let by = Caller {
+            gone: a.0.clone(),
+            tell: Box::new(|| {}),
+        };
+        assert_eq!(
+            wait_window("turn-a", "s-d4", json!({}), &by),
+            Err(CALLER_GONE)
+        );
+        drop(a);
+        assert!(
+            !calls().iter().any(|c| c.0 == "turn-a"),
+            "reason: call_never_forgotten"
+        );
+    }
+
+    /// The owner's no and the AI's end both end the wait long before its time, nothing is sent,
+    /// and the page is told when the card comes and when it goes.
+    #[test]
+    fn a_no_or_a_hang_up_ends_the_wait() {
+        let run = |seat: &str, end: &dyn Fn(&str, &AtomicBool)| {
+            let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let gone: Arc<AtomicBool> = Arc::default();
+            let t = {
+                let (told, gone, seat) = (told.clone(), gone.clone(), seat.to_owned());
+                std::thread::spawn(move || {
+                    let by = Caller {
+                        gone,
+                        tell: Box::new(move || {
+                            told.fetch_add(1, Ordering::SeqCst);
+                        }),
+                    };
+                    wait_window(&seat, "s-c3", json!({}), &by)
+                })
+            };
+            let t0 = std::time::Instant::now();
+            let id = loop {
+                let w = windows();
+                if let Some(c) = w.waiting.iter().find(|c| c.seat == seat) {
+                    break c.id.clone();
+                }
+                drop(w);
+                assert!(t0.elapsed().as_secs() < 60, "reason: never_waited");
+                std::thread::yield_now();
+            };
+            end(&id, &gone);
+            while !t.is_finished() {
+                assert!(
+                    t0.elapsed().as_secs() < 60,
+                    "reason: waits_on_after_the_end"
+                );
+                std::thread::yield_now();
+            }
+            let left = windows().waiting.iter().any(|c| c.id == id);
+            (t.join().unwrap(), told.load(Ordering::SeqCst), left)
+        };
+        assert_eq!(
+            run("no1", &|id, _| assert!(windows().deny(id, now()))),
+            (Err(SAID_NO), 2, false),
+            "reason: no_not_told"
+        );
+        assert_eq!(
+            run("gone1", &|_, gone| gone.store(true, Ordering::SeqCst)),
+            (Err(CALLER_GONE), 2, false),
+            "reason: waits_for_nobody"
+        );
+        assert_eq!(
+            run("yes1", &|id, _| {
+                let n = now();
+                assert!(windows().allow(id, n + 900, n).is_some());
+            }),
+            (Ok(()), 2, false),
+            "reason: yes_not_told"
+        );
+    }
+
+    /// What `site_list` gives a seat is its own site and the code its other tools take, with no
+    /// host asked (there is none here).
+    #[test]
+    fn a_seat_lists_its_own_site_by_the_code_its_tools_take() {
+        let d = tempfile::tempdir().unwrap();
+        set_seat_held(d.path(), "s1", &held("t-a", "abcd2345")).unwrap();
+        let v =
+            call(d.path(), "s1", None, &Ask::List, &alone()).expect("reason: list_asks_the_host");
+        assert_eq!(
+            v["sites"],
+            json!([{"site": "abcd2345", "domains": ["abcd2345.example"]}]),
+            "reason: list_other_than_its_own"
+        );
+        let code = v["sites"][0]["site"].as_str().unwrap();
+        let st = parse(&json!({"type": STATUS, "site": code})).unwrap();
+        assert_eq!(
+            call(d.path(), "s1", None, &st, &alone()),
+            Err("ez2_no_endpoint"),
+            "reason: listed_code_refused"
+        );
+    }
+
+    /// The page is told which seats are from before a seat kept its customer.
+    #[test]
+    fn the_page_is_told_the_older_seats() {
+        let d = tempfile::tempdir().unwrap();
+        set_seat_held(d.path(), "new1", &held("t-a", "s-a1")).unwrap();
+        std::fs::write(seat_file(d.path(), "old1").unwrap(), r#"["s-a1"]"#).unwrap();
+        assert_eq!(
+            page_list(d.path())["reopen"],
+            json!(["old1"]),
+            "reason: older_seat_not_told"
         );
     }
 
@@ -2043,5 +3231,237 @@ mod tests {
             );
         }
         assert_eq!(backup_of(None), json!({"state": "unread"}));
+    }
+
+    /// `site_logs_read` takes exactly the seat tool's fields, its own type, and at most 500 lines.
+    #[test]
+    fn page_logs_body() {
+        let ok = page_logs_ask(
+            &json!({"type": PAGE_LOGS, "site": "s1", "source": "php", "lines": 500, "minutes": 30}),
+        );
+        assert_eq!(
+            ok,
+            Ok(Ask::Logs {
+                site: "s1".into(),
+                source: "php".into(),
+                lines: Some(500),
+                minutes: Some(30)
+            })
+        );
+        assert_eq!(
+            line(&ok.unwrap()).unwrap(),
+            "site s1 logs php lines 500 minutes 30"
+        );
+        for (b, want) in [
+            (
+                json!({"type": PAGE_LOGS, "site": "s1", "source": "php", "lines": 501}),
+                "range",
+            ),
+            (
+                json!({"type": LOGS, "site": "s1", "source": "php"}),
+                "invalid_request",
+            ),
+            (
+                json!({"type": PAGE_LOGS, "site": "s1", "source": "syslog"}),
+                "source",
+            ),
+            (
+                json!({"type": PAGE_LOGS, "site": "s1", "source": "php", "seat": "x"}),
+                "unknown_field",
+            ),
+            (
+                json!({"type": PAGE_LOGS, "site": "../x", "source": "php"}),
+                "site",
+            ),
+            (json!([PAGE_LOGS]), "invalid_request"),
+        ] {
+            assert_eq!(page_logs_ask(&b), Err(want), "{b}");
+        }
+    }
+
+    fn card(role: &str, expires_at: u64) -> crate::ez2_host::Row {
+        crate::ez2_host::Row {
+            id: "c1".into(),
+            code: "tst01".into(),
+            customer: "t".into(),
+            role: role.into(),
+            key_id: "k".into(),
+            expires_at,
+            ca_fp: "f".into(),
+        }
+    }
+
+    /// Only an unexpired owner or admin card shows logs on the page, and no unexpired card of
+    /// another role beside it (the book does not say whose site is whose; 18992 L1).
+    #[test]
+    fn page_logs_who() {
+        assert!(page_logs_may(&[card("owner", 200)], 100));
+        assert!(!page_logs_may(
+            &[card("viewer", 200), card("admin", 200)],
+            100
+        ));
+        assert!(page_logs_may(
+            &[card("viewer", 100), card("admin", 200)],
+            100
+        ));
+        assert!(!page_logs_may(&[card("owner", 100)], 100));
+        assert!(!page_logs_may(
+            &[card("viewer", 200), card("analyst", 200)],
+            100
+        ));
+        assert!(!page_logs_may(&[], 100));
+    }
+
+    /// The act's own gate, before any host is asked: no owner / admin card ⇒ `not_admin` (not
+    /// the endpoint's word); with one it goes on to the endpoint (18992 L2).
+    #[test]
+    fn page_logs_gate_refuses_before_the_host() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(page_logs_gate(d.path(), 100).err(), Some("not_admin"));
+        let book = d.path().join(crate::ez2_host::DIR);
+        std::fs::create_dir_all(&book).unwrap();
+        let write = |rows: Vec<crate::ez2_host::Row>| {
+            std::fs::write(
+                book.join(crate::ez2_host::BOOK),
+                serde_json::to_string(&rows).unwrap(),
+            )
+            .unwrap();
+        };
+        write(vec![card("analyst", 200)]);
+        assert_eq!(
+            page_logs_gate(d.path(), 100).err(),
+            Some("not_admin"),
+            "reason: analyst_reads_logs"
+        );
+        write(vec![card("owner", 200)]);
+        assert_eq!(page_logs_gate(d.path(), 100).err(), Some("ez2_no_endpoint"));
+    }
+
+    /// Password- and key-shaped text goes; file paths, messages and plain numbers stay.
+    #[test]
+    fn page_logs_mask() {
+        for (line, want) in [
+            ("define('DB_PASSWORD', 'hunter2');", "define(…);"),
+            // a stack trace's arguments go whatever the function (afb95 CHECK-pr1006 L2)
+            (
+                "#0 /var/www/html/wp-includes/pluggable.php(626): wp_authenticate('admin', 'hunter2')",
+                "#0 /var/www/html/wp-includes/pluggable.php(626): wp_authenticate(…)",
+            ),
+            (
+                "#1 /var/www/html/wp-includes/class-wp-hook.php(324): wp_authenticate_username_password(NULL, 'admin', 'hunter2')",
+                "#1 /var/www/html/wp-includes/class-wp-hook.php(324): wp_authenticate_username_password(…)",
+            ),
+            ("wp_check_password('hunter2', '$P$Bxyz', 1)", "wp_check_password(…)"),
+            ("#2 [internal function]: {closure}('a)b', 'hunter2')", "#2 [internal function]: {closure}(…)"),
+            ("cut short: wp_authenticate('admin', 'hunt", "cut short: wp_authenticate(…"),
+            ("openssl: unable to load PRIVATE KEY", "…"),
+            ("password=hunter2 user=bob", "password=…"),
+            ("dbpass=hunter2", "dbpass=…"),
+            ("passphrase: my secret words", "passphrase: …"),
+            ("password: two words; next", "password: …; next"),
+            ("Invalid token, please retry", "Invalid token, please retry"),
+            ("Cookie: PHPSESSID=abc123; wp_lang=en", "Cookie: …"),
+            ("sid=8f7e6d nonce=a1b2c3", "sid=…"),
+            ("PHPSESSID=abc123", "PHPSESSID=…"),
+            ("ok \u{1b}[31mred\u{202e}txt\u{200b}", "ok [31mredtxt"),
+            ("MIIEpAIBAAKCAQEA1/2+abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN", "…"),
+            (
+                "#0 /var/www/html/wp-includes/class-wpdb.php(1982): mysqli_real_connect(Object(mysqli), 'localhost', 'wpuser', 'hunter2', NULL, 0, 0)",
+                "#0 /var/www/html/wp-includes/class-wpdb.php(1982): mysqli_real_connect(…)",
+            ),
+            (
+                "PDO->__construct('mysql:host=localhost;dbname=wp', 'wpuser', 'hunter2')",
+                "PDO->__construct(…)",
+            ),
+            ("Authorization: Bearer abc.def-ghi", "Authorization: …"),
+            ("got Bearer abc.def-ghi from x", "got Bearer … from x"),
+            ("mysql://bob:hunter2@db/x", "mysql://bob:…@db/x"),
+            ("key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMmT1", "key ssh-ed25519 …"),
+            ("-----BEGIN OPENSSH PRIVATE KEY-----", "…"),
+            ("b3BlbnNzaC1rZXktdjEAAAAABG5vbmU", "…"),
+            ("session 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b", "session …"),
+            ("id Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z", "id …"),
+            (
+                "PHP Fatal error: Uncaught Error in /var/www/html/wp-content/plugins/woocommerce/includes/class-wc-cart.php:123",
+                "PHP Fatal error: Uncaught Error in /var/www/html/wp-content/plugins/woocommerce/includes/class-wc-cart.php:123",
+            ),
+            ("GET /index.php 200 1234567 bytes", "GET /index.php 200 1234567 bytes"),
+        ] {
+            assert_eq!(mask_secret(line), want, "{line}");
+        }
+    }
+
+    /// The page gets the newest lines within 500 lines / 64 KiB, masked, `cut` when any went;
+    /// nothing but `done`, `code`, `site`, `lines`, `cut`.
+    #[test]
+    fn page_logs_view_caps() {
+        let many: Vec<String> = (0..600).map(|i| format!("line {i}")).collect();
+        let v = page_logs_view(
+            &json!({"done": true, "site": "s1", "lines": many, "cut": false, "extra": "x"}),
+        );
+        let lines = v["lines"].as_array().unwrap();
+        assert_eq!(lines.len(), 500);
+        assert_eq!(lines[0], "line 100");
+        assert_eq!(lines[499], "line 599");
+        assert_eq!(v["cut"], true);
+        assert!(v.get("extra").is_none());
+        let big: Vec<String> = (0..100)
+            .map(|i| format!("{i:04} {}", "x".repeat(1000)))
+            .collect();
+        let v = page_logs_view(&json!({"done": true, "lines": big}));
+        let lines = v["lines"].as_array().unwrap();
+        assert!(lines.len() < 100 && lines.last().unwrap().as_str().unwrap().starts_with("0099 "));
+        assert_eq!(v["cut"], true);
+        let v = page_logs_view(&json!({"done": true, "lines": ["password=x"], "cut": false}));
+        assert_eq!(
+            v,
+            json!({"done": true, "lines": ["password=…"], "cut": false})
+        );
+        // a private key, first line to last, is one `…`; nothing of its body is left (18992 M1)
+        let pem = [
+            "before",
+            "PHP Notice: key -----BEGIN RSA PRIVATE KEY-----",
+            "MIIEpAIBAAKCAQEA1/2+abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUV/xyz0123456789ab",
+            "cd/ef+gh/ijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/abcdefghijklmnop==",
+            "-----END RSA PRIVATE KEY-----",
+            "after",
+            "PuTTY-User-Key-File-3: ssh-ed25519",
+            "Encryption: none",
+            "Private-Lines: 1",
+            "AAAAIBxyz/abcdefghijklmnopqrstuv/wxyz+0123456789",
+            "Private-MAC: 0123456789abcdef",
+            "between",
+            "-----BEGIN OPENSSH PRIVATE KEY-----",
+            "QyNTUxOQAAACD/abcdefghijklmnopqrstuvwxyz/0123456789ABCDEFGHIJKLMNOP",
+            "[10-Dec-2026 01:00:00 UTC] no END: a line no key holds is shown",
+        ];
+        let v = page_logs_view(&json!({"done": true, "lines": pem}));
+        assert_eq!(
+            v["lines"],
+            json!([
+                "before",
+                "…",
+                "after",
+                "…",
+                "between",
+                "…",
+                "[10-Dec-2026 01:00:00 UTC] no END: a line no key holds is shown"
+            ]),
+            "reason: key_body_shown"
+        );
+        // only naming a private key opens nothing: that line goes, the next is shown (18992 r2 L1)
+        let v = page_logs_view(
+            &json!({"done": true, "lines": ["openssl: unable to load PRIVATE KEY", "Done"]}),
+        );
+        assert_eq!(
+            v["lines"],
+            json!(["…", "Done"]),
+            "reason: a_mention_hid_the_log"
+        );
+        let v = page_logs_view(&json!({"done": false, "code": "site_unknown"}));
+        assert_eq!(
+            v,
+            json!({"done": false, "code": "site_unknown", "lines": [], "cut": false})
+        );
     }
 }

@@ -64,7 +64,7 @@ k '[['\''代號'\'', String(b.id || '\'''\''), true], ['\'''\'', '\''這組的�
 # LH1 409 + done:true 當失敗(卡寫什麼都沒改)
 k 'if (e && e.body && e.body.done === true) {' 'if (false) {'
 # LH2 綠卡不寫後半原因
-k '已執行。${o.why ? esc(o.why) : '\'''\''}' '已執行。'
+k '${esc(o.did || '\''已執行。'\'')}${o.why ? esc(o.why) : '\'''\''}' '${esc(o.did || '\''已執行。'\'')}'
 # LH3 加帳號只加了一半當沒加
 k 'if (r && r.__partial) {' 'if (false) {'
 # LH4 一半的字變成沒有執行

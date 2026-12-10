@@ -27,8 +27,8 @@ ow '            Some(v) if v.by == ask.by && record_matches(&v.rec, ticket, ask,
 ow '            Some(v) if v.by == by && !v.rec.used && now < v.rec.expires_at => v.state.clone(),' \
    '            Some(v) if v.by == by && now < v.rec.expires_at => v.state.clone(), // knife'
 # OW4 the owner window skips the gate (two windows at once)
-ow '        if let Err(why) = self.gate.open() {' \
-   '        if let Err(why) = Ok::<(), &'"'"'static str>(()) { // knife'
+ow '        if let Err(why) = opened {' \
+   '        if let Err(why) = Ok::<(), &'"'"'static str>(()).and(Ok(opened.is_ok()).map(|_| ())) { // knife'
 # OW5 a no does not cool
 oc '            closing.yes = crate::touch::ends_quietly(&got);' '            closing.yes = true; // knife'
 # OW6 owner windows are not counted with pairing's

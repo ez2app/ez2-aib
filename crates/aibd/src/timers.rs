@@ -176,6 +176,13 @@ pub static SESSION_SLOT_RESCAN: Timer = Timer::operation(
     "re-check a stopped session whose stop could not show the tree gone, so its slot can come back (a63ab 11-09)",
 );
 
+pub static SESSION_SLOT_RESCAN_SLOW: Timer = Timer::operation(
+    "session.slot_rescan_slow",
+    secs(15),
+    secs(30 * 60),
+    "go on re-checking a stopped session only unreadable processes keep the slot of, after session.slot_rescan (Andy 12-10)",
+);
+
 pub static SELFCHECK_CHILD_WAIT: Timer = Timer::operation(
     "selfcheck.child_wait",
     ms(20),
@@ -362,7 +369,23 @@ pub static SCREEN_CAPTURE_WAIT: Timer = Timer::operation(
     "media.screen_capture_wait",
     ms(100),
     secs(121),
-    "only while the page's 📸 crosshair is up (macOS /usr/sbin/screencapture -i, empty environment): re-check it until it exits, kill it at 2 min (5b560 12-08)",
+    "only while the page's 📸 crosshair is up (macOS aib-capture select, started answering for itself, runs screencapture -i; empty environment): re-check it until it exits, kill its group at 2 min (5b560 12-08; afb95 H 12-09)",
+);
+
+/// 「打開螢幕錄製設定」: the one /usr/bin/open of the Screen Recording pane, at most 10 s.
+pub static SCREEN_SETTINGS_OPEN_WAIT: Timer = Timer::operation(
+    "media.screen_settings_open_wait",
+    ms(100),
+    secs(10),
+    "only after the page's 「打開螢幕錄製設定」 press (macOS /usr/bin/open of the Screen Recording pane, environment HOME only): re-check it until it exits, kill it at 10 s (18992 REVIEW r7 N2)",
+);
+
+/// Each 📸 press and 「打開螢幕錄製設定」: the fresh aibd that reads the permission, at most 5 s.
+pub static SCREEN_PREFLIGHT_WAIT: Timer = Timer::operation(
+    "media.screen_preflight_wait",
+    ms(20),
+    secs(5),
+    "only on a 📸 or 「打開螢幕錄製設定」 press on macOS: re-check each fresh read (aibd screen-preflight, aib-capture preflight / ask; empty environment; they only read or ask the Screen Recording permission) until it exits, kill it at 5 s (5b560 12-09: a process keeps the answer it had at start; afb95 H)",
 );
 
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
@@ -415,6 +438,15 @@ pub static ACCOUNT_KEY_LOGIN: Timer = Timer::operation(
     ms(200),
     secs(61),
     "only while acct_add logs an API key in (codex login --with-api-key, key on stdin): re-check the child until it exits, kill it at 60 s and delete the new account folder (6770f account-relay N2)",
+);
+
+/// r9-3 per-account logout (afb95 OPINION-acct-use-and-logout B): the provider's own logout that
+/// hangs is killed.
+pub static ACCOUNT_LOGOUT: Timer = Timer::operation(
+    "account.logout",
+    ms(200),
+    secs(31),
+    "only while acct_logout runs the provider's own logout in one account's folder (codex logout, fixed args, a clean environment): re-check the child until it exits, kill its group at 31 s and answer logout_unconfirmed (afb95 OPINION-acct-use-and-logout B)",
 );
 
 /// N-webonly 第 4 件 (7ebca 11-20): a receipt ends without a page open.
@@ -470,8 +502,8 @@ pub static SITE_SEAT_WAIT: Timer = Timer::operation(
 pub static SITE_SEAT_OWNER: Timer = Timer::operation(
     "site_seat.owner",
     ms(500),
-    secs(120),
-    "only while a site push / undo waits for the owner's push window: re-check aibd's window list until one is open for that seat and site, or 120 s (DESIGN-jn-siteseat r2)",
+    secs(300),
+    "only while a site push / undo waits for the owner's push window: re-check aibd's window list until one is open for that seat and site, the owner said no, the AI hung up, or 300 s",
 );
 
 /// 乙 (IFACE-site-push-host-aibd-001c4-1208): a stage push's gate calls (put, plan, apply, then
@@ -526,6 +558,7 @@ pub static AGENTS_LOOK: Timer = Timer::resident(
 pub static ALL: &[&Timer] = &[
     &TREE_CANCEL_WAIT,
     &SESSION_SLOT_RESCAN,
+    &SESSION_SLOT_RESCAN_SLOW,
     &SELFCHECK_CHILD_WAIT,
     &SESSION_REJECT_FLUSH,
     &SELFCHECK_LEAF_LIFE,
@@ -541,6 +574,7 @@ pub static ALL: &[&Timer] = &[
     &SEAT_INPUT_WRITE_WAIT,
     &HOSTS_PROBE_WAIT,
     &ACCOUNT_KEY_LOGIN,
+    &ACCOUNT_LOGOUT,
     &GH_VIEW_WAIT,
     &HOST_EXEC_WAIT,
     &REPO_PUSH_WAIT,
@@ -552,6 +586,8 @@ pub static ALL: &[&Timer] = &[
     &PROVIDER_LOGIN_STATUS_WAIT,
     &CODESIGN_WAIT,
     &SCREEN_CAPTURE_WAIT,
+    &SCREEN_SETTINGS_OPEN_WAIT,
+    &SCREEN_PREFLIGHT_WAIT,
     &SNAPSHOT_COUNT_WAIT,
     &PROVIDER_FETCH_WAIT,
     &DM_MIRROR,

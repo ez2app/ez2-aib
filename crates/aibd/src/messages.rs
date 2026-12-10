@@ -487,6 +487,9 @@ pub async fn send(st: AppState, page: PageAccess, body: Value) -> Response {
         // r3b: confirmed by a "y" in the terminal, which a same-account AI can also type
         ("method", json!("terminal_y")),
         ("verified_person", json!(false)),
+        // afb95 REVIEW-seat-slash M2: a user folder page's row is not the owner's (its line
+        // again, a host seat's inbox, seat_send's line_for read this)
+        ("user_page", json!(typed.user_page)),
         ("mode", json!(typed.mode)),
         (
             "delivery",

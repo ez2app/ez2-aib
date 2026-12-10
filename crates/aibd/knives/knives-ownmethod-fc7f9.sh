@@ -26,11 +26,11 @@ k "const OM_WHY = { owner_key_not_as_paired: 'omReset', " "const OM_WHY = { "
 # OM9 取消的錯誤碼沒照表
 k "user_cancel: 'cancel', " ""
 # OM10 舊 aibd 也出設定鈕
-k "const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true;" "const setCan = () => true;"
+k "const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true || hasAct(TL_ST) === true;" "const setCan = () => true;"
 # OM11 設定鈕沒接上
 k '${inboxBtn()}${typeof setBtn === '\''function'\'' ? setBtn() : '\'''\''}' '${inboxBtn()}'
 # OM12 打開設定不重讀狀態
-k "if (S.setOpen) { S.om = null; omLoad(); S.na = {}; naLoad(); }" "if (S.setOpen) { S.na = {}; naLoad(); }"
+k "if (S.setOpen) { S.om = null; omLoad(); S.na = {}; naLoad(); S.tl = {}; tlLoad(); }" "if (S.setOpen) { S.na = {}; naLoad(); S.tl = {}; tlLoad(); }"
 # OM13 一次一個
 k "if (!O || O.busy || !O.d ||" "if (!O || !O.d ||"
 # OM14 改回指紋要先問(變成兩段)
@@ -66,9 +66,9 @@ k "fpWin() ? 'Ctrl' : '⌘'}+Enter" "fpWin() ? '⌘' : '⌘'}+Enter"
 # SK2 Mac 寫成 Ctrl
 k "fpWin() ? 'Ctrl' : '⌘'}+Enter" "fpWin() ? 'Ctrl' : 'Ctrl'}+Enter"
 # SK3 單席輸入框沒提示
-k '說…${sendKey(' '說…${String(' 
+k '說…${sendHint(' '說…${String(' 
 # SK4 舊席寄信寫成送出
-k '(走舊信件帳)${sendKey('"'"'寄出'"'"')}' '(走舊信件帳)${sendKey('"'"'送出'"'"')}'
+k '(走舊信件帳)${sendHint('"'"'寄出'"'"')}' '(走舊信件帳)${sendHint('"'"'送出'"'"')}'
 
 # PH1 沒碼也只丟終端機指令(ebab8 11-27 10:08 第 3 點)
 k ' : PAIR_NOCODE + pairHowHtml(P.how)}' ' : pairHowHtml(true)}'

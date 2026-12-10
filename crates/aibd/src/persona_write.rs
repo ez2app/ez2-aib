@@ -576,11 +576,83 @@ fn write_at(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let text = std::fs::read_to_string(cards_json).map_err(|_| WriteError::Unreadable)?;
     let cards = crate::personas::parse_cards(&text).map_err(|_| WriteError::Unreadable)?;
-    let card = cards
+    let listed = cards
         .iter()
         .find(|c| c.uid == uid)
-        .and_then(|c| c.text_path.clone())
-        .ok_or(WriteError::Unreadable)?;
+        .and_then(|c| c.text_path.clone());
+    let card = listed
+        .as_deref()
+        .ok_or(WriteError::Unreadable)
+        .and_then(|p| under_real_root(&text, p));
+    let r = card.and_then(|card| write_listed(cards_json, dir, uid, base_sha, new_text, by, &card));
+    if let Err(e) = &r {
+        // BUG-persona-path-symlink-5b560-1209: the log said only 409; the reason and the
+        // card's path (home as ~) now go there too
+        let card = listed.as_deref().map(home_as_tilde).unwrap_or_default();
+        tracing::warn!(persona = %uid, code = e.code(), card = %card, "persona write refused");
+    }
+    r
+}
+
+/// The card's path with the registry's vault root swapped for that root's real path
+/// (BUG-persona-path-symlink-5b560-1209: a vault root that is itself a link made every card
+/// read as behind a link, so no write ever went through). The root is only ever cards.json's
+/// `vault_root`, whatever its name (Andy 12-09: 「不要綁死」). Only the root itself may be a link
+/// (afb95 PREREAD-persona-root-symlink 1–5): whoever can write `vault_root` into cards.json can
+/// point it anywhere already. The part below the root is plain parts only, else Outside; a root
+/// that does not resolve (a broken link, a loop) is refused, never used unresolved; below the
+/// root [`read_checked`] still refuses a linked folder on the way, a linked card and a second
+/// name, as the real card's path must equal the real root joined with those parts.
+fn under_real_root(cards_text: &str, card: &Path) -> Result<PathBuf, WriteError> {
+    let doc: serde_json::Value =
+        serde_json::from_str(cards_text).map_err(|_| WriteError::Unreadable)?;
+    let root = doc["source"]["vault_root"]
+        .as_str()
+        .map(Path::new)
+        .filter(|r| r.is_absolute())
+        .ok_or(WriteError::Outside)?;
+    let rel = card.strip_prefix(root).map_err(|_| WriteError::Outside)?;
+    let plain = rel.components().next().is_some()
+        && rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+    if !plain {
+        return Err(WriteError::Outside);
+    }
+    let real = std::fs::canonicalize(root).map_err(|_| WriteError::Unreadable)?;
+    Ok(real.join(rel))
+}
+
+/// `p` for the log: the home folder written as `~`.
+pub(crate) fn home_as_tilde(p: &Path) -> String {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    tilde_under(p, home.as_deref().map(Path::new))
+}
+
+/// `p` with `home` written as `~`, whole parts only (aeb5c REVIEW-persona-root-link N1: a
+/// string prefix made `/Users/andyx` read as `~x`).
+fn tilde_under(p: &Path, home: Option<&Path>) -> String {
+    match home
+        .filter(|h| !h.as_os_str().is_empty())
+        .and_then(|h| p.strip_prefix(h).ok())
+    {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        None => p.to_string_lossy().into_owned(),
+    }
+}
+
+/// [`write_at`] once the card's real path is known.
+fn write_listed(
+    cards_json: &Path,
+    dir: &Path,
+    uid: &str,
+    base_sha: &str,
+    new_text: &[u8],
+    by: &str,
+    card: &Path,
+) -> Result<Written, WriteError> {
+    let card = card.to_path_buf();
     read_checked(&card, uid, base_sha)?;
     // a list edited by hand is found before the card is touched
     registry_clean(cards_json)?;
@@ -790,6 +862,211 @@ mod tests {
             write_card_file(Path::new("card.md"), "lvkson", &sha_hex(OLD), &new_text()),
             Err(WriteError::Outside)
         );
+    }
+
+    /// A 1.x card list (its compact text and provenance) naming `root` as the vault root and
+    /// `lib/lvkson/角色.md` (holding OLD) under it; the list's path.
+    #[cfg(unix)]
+    fn listed_under(at: &Path, root: &Path) -> PathBuf {
+        let doc = serde_json::json!({"schema_version": "aib-cards/v2",
+            "source": {"vault_root": root.to_string_lossy()},
+            "cards": {"lvkson": {"uid": "lvkson", "display_name": "x",
+                "persona_sha": sha_hex(OLD), "card_path_rel": "lib/lvkson/角色.md"}}});
+        let mut text = String::new();
+        py_compact(&doc, &mut text);
+        let prov = serde_json::json!({"cards_json_sha256": sha_hex(text.as_bytes()),
+            "cards_fingerprint": cards_fingerprint(&doc)});
+        let mut ptext = String::new();
+        py_compact(&prov, &mut ptext);
+        let cards = at.join("cards.json");
+        std::fs::write(&cards, text).unwrap();
+        std::fs::write(provenance_of(&cards), ptext).unwrap();
+        cards
+    }
+
+    /// A card holding OLD at `<vault>/lib/lvkson/角色.md`, the vault reached as `<top>/<name>`:
+    /// that name a link to the vault (`linked`) or the vault folder itself. The list names
+    /// `<top>/<name>` as the root; (list, real card).
+    #[cfg(unix)]
+    fn vault_named(top: &Path, name: &str, linked: bool) -> (PathBuf, PathBuf) {
+        let root = top.join(name);
+        let vault = if linked {
+            top.join(format!("real-{name}"))
+        } else {
+            root.clone()
+        };
+        std::fs::create_dir_all(vault.join("lib/lvkson")).unwrap();
+        let card = vault.join("lib/lvkson/角色.md");
+        std::fs::write(&card, OLD).unwrap();
+        if linked {
+            std::os::unix::fs::symlink(&vault, &root).unwrap();
+        }
+        (listed_under(top, &root), card)
+    }
+
+    /// BUG-persona-path-symlink-5b560-1209 (afb95 PREREAD-persona-root-symlink 6; Andy 12-09
+    /// 「不要綁死」): the root is whatever cards.json names, a link or not, under any name; the
+    /// card and the list are written either way, the card at its real path.
+    #[cfg(unix)]
+    #[test]
+    fn a_card_is_written_under_any_root_name_linked_or_not() {
+        for name in ["Vault", "我的庫 x"] {
+            for linked in [true, false] {
+                let d = tempfile::tempdir().unwrap();
+                let top = std::fs::canonicalize(d.path()).unwrap();
+                let (cards, real_card) = vault_named(&top, name, linked);
+                let w = write_at(
+                    &cards,
+                    &top.join("w"),
+                    "lvkson",
+                    &sha_hex(OLD),
+                    &new_text(),
+                    "t",
+                )
+                .unwrap_or_else(|e| panic!("reason: root_refused {name} linked={linked} {e:?}"));
+                assert_eq!(
+                    std::fs::read(&real_card).unwrap(),
+                    new_text(),
+                    "reason: root_card {name} linked={linked}"
+                );
+                assert_eq!(
+                    w.card_path, real_card,
+                    "reason: root_real_path {name} {linked}"
+                );
+                assert!(!w.list_behind, "reason: root_list_behind {name} {linked}");
+                assert_eq!(
+                    std::fs::symlink_metadata(top.join(name))
+                        .unwrap()
+                        .file_type()
+                        .is_symlink(),
+                    linked,
+                    "reason: root_replaced {name} {linked}"
+                );
+            }
+        }
+    }
+
+    /// The refusals stay (afb95 PREREAD 3, 4, 6): a linked folder below the root, a linked card,
+    /// a second name, a broken root link; nothing written anywhere.
+    #[cfg(unix)]
+    #[test]
+    fn below_a_linked_root_a_link_or_a_second_name_is_refused() {
+        let refused = |cards: &Path, top: &Path| {
+            write_at(
+                cards,
+                &top.join("w"),
+                "lvkson",
+                &sha_hex(OLD),
+                &new_text(),
+                "t",
+            )
+            .map(|_| ())
+        };
+        // a folder below the root is a link to a folder elsewhere
+        let d = tempfile::tempdir().unwrap();
+        let top = std::fs::canonicalize(d.path()).unwrap();
+        let (cards, _) = vault_named(&top, "Vault", true);
+        let lib = top.join("real-Vault/lib");
+        std::fs::rename(&lib, top.join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(top.join("elsewhere"), &lib).unwrap();
+        assert_eq!(
+            refused(&cards, &top),
+            Err(WriteError::Symlink),
+            "reason: link_below_root_written"
+        );
+        assert_eq!(
+            std::fs::read(top.join("elsewhere/lvkson/角色.md")).unwrap(),
+            OLD
+        );
+        // the card itself a link
+        let d = tempfile::tempdir().unwrap();
+        let top = std::fs::canonicalize(d.path()).unwrap();
+        let (cards, card) = vault_named(&top, "Vault", true);
+        let other = top.join("other.md");
+        std::fs::rename(&card, &other).unwrap();
+        std::os::unix::fs::symlink(&other, &card).unwrap();
+        assert_eq!(
+            refused(&cards, &top),
+            Err(WriteError::Symlink),
+            "reason: linked_card_written"
+        );
+        assert_eq!(std::fs::read(&other).unwrap(), OLD);
+        // a second name (hard link)
+        let d = tempfile::tempdir().unwrap();
+        let top = std::fs::canonicalize(d.path()).unwrap();
+        let (cards, card) = vault_named(&top, "Vault", true);
+        std::fs::hard_link(&card, top.join("second.md")).unwrap();
+        assert_eq!(
+            refused(&cards, &top),
+            Err(WriteError::Outside),
+            "reason: second_name_written"
+        );
+        assert_eq!(std::fs::read(&card).unwrap(), OLD);
+        // a broken root link: refused, never used unresolved
+        let d = tempfile::tempdir().unwrap();
+        let top = std::fs::canonicalize(d.path()).unwrap();
+        let (cards, _) = vault_named(&top, "Vault", true);
+        std::fs::remove_dir_all(top.join("real-Vault")).unwrap();
+        assert_eq!(
+            refused(&cards, &top),
+            Err(WriteError::Unreadable),
+            "reason: broken_root_written"
+        );
+    }
+
+    /// afb95 PREREAD 2: the part below the root is plain parts only.
+    #[test]
+    fn only_plain_parts_below_the_root() {
+        let root = if cfg!(windows) { r"C:\v" } else { "/v" };
+        let text = serde_json::json!({"source": {"vault_root": root}}).to_string();
+        for bad in ["../x.md", "a/../../x.md", "."] {
+            assert_eq!(
+                under_real_root(&text, &Path::new(root).join(bad)),
+                Err(WriteError::Outside),
+                "reason: rel_not_plain {bad}"
+            );
+        }
+        assert_eq!(
+            under_real_root(&text, Path::new(root)),
+            Err(WriteError::Outside),
+            "reason: rel_empty"
+        );
+        let other = if cfg!(windows) {
+            r"C:\w\x.md"
+        } else {
+            "/w/x.md"
+        };
+        assert_eq!(
+            under_real_root(&text, Path::new(other)),
+            Err(WriteError::Outside),
+            "reason: card_not_under_root"
+        );
+    }
+
+    #[test]
+    fn the_log_writes_home_as_tilde() {
+        let h = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .unwrap();
+        let p = Path::new(&h).join("Ez2").join("角色.md");
+        let got = home_as_tilde(&p);
+        assert!(
+            got.starts_with('~') && !got.contains(h.to_string_lossy().as_ref()),
+            "reason: home_in_log {got}"
+        );
+        // whole parts only: a folder whose name only starts like the home is not the home
+        let home = Path::new(if cfg!(windows) {
+            r"C:\Users\andy"
+        } else {
+            "/Users/andy"
+        });
+        let next = home.parent().unwrap().join("andyx").join("f.md");
+        assert_eq!(
+            tilde_under(&next, Some(home)),
+            next.to_string_lossy(),
+            "reason: home_prefix_by_text"
+        );
+        assert_eq!(tilde_under(home, Some(home)), "~", "reason: home_itself");
     }
 
     #[cfg(unix)]

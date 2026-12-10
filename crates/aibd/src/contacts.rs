@@ -132,6 +132,12 @@ impl Book {
         }
     }
 
+    /// aibd's data folder (the one this book was made with): the chat tools keep their file
+    /// beside it (crate::chat_keep).
+    pub fn folder(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new("."))
+    }
+
     fn load(&self) -> Result<Doc, BookError> {
         let bytes = match std::fs::read(&self.path) {
             Ok(b) => b,

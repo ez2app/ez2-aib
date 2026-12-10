@@ -441,6 +441,12 @@ pub fn version_body_with(
     let login_reason = crate::preview::is_preview().then_some("login_in_parent");
     json!({
         "version": env!("CARGO_PKG_VERSION"),
+        // a local candidate's label (pv19-r3; null on a published build) and when this aibd
+        // file was written: the page's top-left hint shows them as a second, grey line
+        // (Andy 12-08 18:3x). The page reads this route, not health: r1 / r2 only had the label
+        // in health, so the page never saw it (5b560 18:3x)
+        "local_label": crate::selfcheck::LOCAL_LABEL,
+        "installed_at": crate::selfcheck::installed_at(),
         "api_version": crate::api::API_VERSION,
         "login_allowed": login_reason.is_none(),
         "login_reason": login_reason,

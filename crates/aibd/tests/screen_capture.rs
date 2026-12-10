@@ -147,3 +147,80 @@ async fn a_seat_token_and_a_carried_pairing_never_capture_the_screen() {
     assert_eq!(pngs(dir.path()), Vec::<String>::new(), "reason: kept");
     d.shutdown().await;
 }
+
+/// SCI3 (5b560 12-09, the owner: 按一下就自動跳出 Mac 設定): 「打開螢幕錄製設定」 is listed on macOS
+/// only; the built-in page is answered `settings_opened` there (DENY: the system is never asked
+/// on a test machine), `not_supported` elsewhere; a body with more than `type`, a seat token and a
+/// pairing carried over an update are refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_settings_button_is_the_built_in_pages_only_and_macos_only() {
+    deny();
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let cwd = seat_dir(dir.path(), "seat");
+    let (seat, _) = d.open("dgrs", &cwd).await;
+    let cred = d.page(true).await;
+    let later = d.page(true).await; // carried over the restart below
+
+    let v = d.call("GET", "/api/v1/version", Some(&cred), None).await;
+    let acts = v.json["capabilities"]["acts"].as_array().unwrap();
+    assert_eq!(
+        acts.iter().any(|a| a == "screen_permission_open"),
+        cfg!(target_os = "macos"),
+        "reason: settings_listed_on_the_wrong_platform {}",
+        v.body
+    );
+    let r = act(&d, &cred, json!({"type": "screen_permission_open"})).await;
+    if cfg!(target_os = "macos") {
+        assert_eq!(r.code, 200, "{}", r.body);
+        assert_eq!(r.json["result"], "settings_opened", "{}", r.body);
+        assert_eq!(r.json["allowed"], false, "{}", r.body);
+    } else {
+        assert_eq!(r.code, 501, "{}", r.body);
+        assert_eq!(r.json["code"], "not_supported", "{}", r.body);
+    }
+    let r = act(
+        &d,
+        &cred,
+        json!({"type": "screen_permission_open", "url": "x-apple.systempreferences:x"}),
+    )
+    .await;
+    assert_eq!(r.code, 400, "reason: settings_took_more {}", r.body);
+
+    let tok = aibd::seat_token::tokens().issue(&seat).unwrap();
+    let r = act(&d, &tok, json!({"type": "screen_permission_open"})).await;
+    assert!(r.code >= 400, "reason: seat_token_opened {}", r.body);
+    assert_ne!(r.json["result"], "settings_opened", "{}", r.body);
+
+    d.shutdown().await;
+    put_carry(dir.path(), &later);
+    let mut d = Daemon::start(dir.path()).await;
+    let r = act(&d, &later, json!({"type": "screen_permission_open"})).await;
+    assert_eq!(r.code, 403, "reason: carried_opened {}", r.body);
+    assert_eq!(r.json["code"], "page_only", "{}", r.body);
+    d.shutdown().await;
+}
+
+/// 5b560 12-09: `aibd screen-preflight` only reads the permission and says it in its exit code
+/// (macOS: 0 allowed / 3 not; elsewhere 2), with no output.
+#[test]
+fn the_hidden_preflight_argument_only_answers_in_its_exit_code() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_aibd"))
+        .arg(aib_sys::capture::PREFLIGHT_ARG)
+        .env_clear()
+        .output()
+        .unwrap();
+    let code = out.status.code();
+    if cfg!(target_os = "macos") {
+        assert!(
+            code == Some(0) || code == Some(3),
+            "reason: preflight_code {code:?}"
+        );
+    } else {
+        assert_eq!(code, Some(2), "reason: preflight_code");
+    }
+    assert!(
+        out.stdout.is_empty() && out.stderr.is_empty(),
+        "reason: preflight_said_more"
+    );
+}

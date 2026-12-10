@@ -18,6 +18,6 @@ rp '                        let parent_ours = running(sys, ppid, pstart) && self
    '                        let parent_ours = running(sys, ppid, pstart) && self.unique_ok(ppid) && false; // knife' \
    a_child_of_a_recorded_parent_still_running_is_adopted
 # RP3 a record whose pid another process holds now keeps the key (afb95 REVIEW-pr945 M1)
-rp '                        now != 0 && now != **start' \
-   '                        now != 0 && now != **start && false // knife' \
+rp '                        .is_some_and(|p| reused(p.start_time(), **start, || start_fallback(**pid)))' \
+   '                        .is_some_and(|p| reused(p.start_time(), **start, || start_fallback(**pid)) && false) // knife' \
    a_session_process_on_a_pid_a_dead_record_holds_is_still_stopped

@@ -46,7 +46,13 @@ async fn a_seat_token_sends_through_act_to_its_cabin_only_and_is_paced() {
     assert_eq!(got.len(), 1, "reason: not_written_to_the_seat");
     let v: serde_json::Value = serde_json::from_slice(&got[0].1).unwrap();
     let blocks = v["message"]["content"].as_array().unwrap();
-    let marker = blocks[0]["text"].as_str().unwrap();
+    // another seat's words: one block, aibd's marker line first (afb95 OPINION-seat-slash-skill)
+    assert_eq!(blocks.len(), 1, "reason: seat_text_own_block {v}");
+    let (marker, said) = blocks[0]["text"]
+        .as_str()
+        .unwrap()
+        .split_once('\n')
+        .unwrap();
     assert!(
         marker.starts_with("[aibd] 來自 ") && marker.contains(&format!("@{}", code_of(&a))),
         "reason: marker_not_the_token_seat {marker}"
@@ -55,7 +61,7 @@ async fn a_seat_token_sends_through_act_to_its_cabin_only_and_is_paced() {
         !marker.contains(code_of(&c)),
         "reason: body_from_taken {marker}"
     );
-    assert_eq!(blocks[1]["text"], "你好");
+    assert_eq!(said, "你好");
 
     // another cabin's seat is no seat at all; nothing reaches it
     let other = serde_json::json!({"type": "seat_send", "to": c, "text": "越艙"});
@@ -265,7 +271,11 @@ async fn a_message_to_a_waiting_seat_arrives_when_it_starts() {
             .contains(&format!("@{}", code_of(&a))),
         "reason: redelivered_without_sender {v}"
     );
-    assert_eq!(blocks[1]["text"], "等你開");
+    assert_eq!(blocks.len(), 1, "reason: seat_text_own_block {v}");
+    assert!(
+        blocks[0]["text"].as_str().unwrap().ends_with("\n等你開"),
+        "reason: redelivered_text {v}"
+    );
     aibd::seat_token::tokens().revoke(&a);
     d.shutdown().await;
 }
@@ -312,10 +322,11 @@ async fn a_message_to_a_seat_in_a_turn_waits_for_its_end() {
     assert_eq!(got.len(), 4, "reason: not_written_after_the_turn");
     let text = |i: usize| -> String {
         let v: serde_json::Value = serde_json::from_slice(&got[i].1).unwrap();
-        v["message"]["content"][1]["text"]
+        // a seat's letter is one block: the text after aibd's marker line
+        let t = v["message"]["content"][0]["text"]
             .as_str()
-            .unwrap_or_default()
-            .to_owned()
+            .unwrap_or_default();
+        t.split_once('\n').map_or(t, |(_, said)| said).to_owned()
     };
     assert_eq!(text(2), "接手這片", "reason: order_lost");
     assert_eq!(text(3), "第二則", "reason: order_lost");

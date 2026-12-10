@@ -4123,6 +4123,7 @@ jobs:
           ./crates/aib-cloud/knives/knives-cloud-sshkey-p2a2-18992.sh
           ./crates/aib-cloud/knives/knives-cloud-sshkeysweep-001c4.sh
           ./crates/aib-cloud/knives/knives-cloud-entry-member-18992.sh
+          ./crates/aib-cloud/knives/knives-cloud-sshkey-grammar.sh
           ./crates/aib-cloud/knives/knives-cloud-sshname-001c4.sh
           ./crates/aib-cloud/knives/knives-cloud-sshuserplan-001c4.sh
           ./crates/aib-cloud/knives/knives-cloud-sshrole-001c4.sh
@@ -4140,7 +4141,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-        run: ./xtask/ci/knife-affected-shadow.sh "cloud decision knives (macOS)" --source=crates/aib-cloud/knives/knives-cloud-decision-1.sh --source=crates/aib-cloud/knives/knives-cloud-decision-2.sh --source=crates/aib-cloud/knives/knives-cloud-decision-3.sh --source=crates/aib-cloud/knives/knives-cloud-decision-4.sh --source=crates/aib-cloud/knives/knives-cloud-decision-5.sh --source=crates/aib-cloud/knives/knives-cloud-roster-open-6770f.sh --source=crates/aib-cloud/knives/knives-cloud-shield-6770f.sh --source=crates/aib-cloud/knives/knives-cloud-loopback-6770f.sh --source=crates/aib-cloud/knives/knives-cloud-health-6770f.sh --source=crates/aib-cloud/knives/knives-cloud-sshkey-18992.sh --source=crates/aib-cloud/knives/knives-cloud-sshkey-p2a2-18992.sh --source=crates/aib-cloud/knives/knives-cloud-sshkeysweep-001c4.sh --source=crates/aib-cloud/knives/knives-cloud-entry-member-18992.sh --source=crates/aib-cloud/knives/knives-cloud-sshname-001c4.sh --source=crates/aib-cloud/knives/knives-cloud-sshuserplan-001c4.sh --source=crates/aib-cloud/knives/knives-cloud-sshrole-001c4.sh
+        run: ./xtask/ci/knife-affected-shadow.sh "cloud decision knives (macOS)" --source=crates/aib-cloud/knives/knives-cloud-decision-1.sh --source=crates/aib-cloud/knives/knives-cloud-decision-2.sh --source=crates/aib-cloud/knives/knives-cloud-decision-3.sh --source=crates/aib-cloud/knives/knives-cloud-decision-4.sh --source=crates/aib-cloud/knives/knives-cloud-decision-5.sh --source=crates/aib-cloud/knives/knives-cloud-roster-open-6770f.sh --source=crates/aib-cloud/knives/knives-cloud-shield-6770f.sh --source=crates/aib-cloud/knives/knives-cloud-loopback-6770f.sh --source=crates/aib-cloud/knives/knives-cloud-health-6770f.sh --source=crates/aib-cloud/knives/knives-cloud-sshkey-18992.sh --source=crates/aib-cloud/knives/knives-cloud-sshkey-p2a2-18992.sh --source=crates/aib-cloud/knives/knives-cloud-sshkeysweep-001c4.sh --source=crates/aib-cloud/knives/knives-cloud-entry-member-18992.sh --source=crates/aib-cloud/knives/knives-cloud-sshkey-grammar.sh --source=crates/aib-cloud/knives/knives-cloud-sshname-001c4.sh --source=crates/aib-cloud/knives/knives-cloud-sshuserplan-001c4.sh --source=crates/aib-cloud/knives/knives-cloud-sshrole-001c4.sh
       - uses: actions/upload-artifact@v4
         if: env.RUN == 'true' && !cancelled() && runner.os == 'macOS' && github.event_name == 'pull_request'
         continue-on-error: true
@@ -4827,3 +4828,4 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-stopwhom-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-stopexpiry-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-entry-member-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-sshkey-entry.sh

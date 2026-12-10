@@ -18,8 +18,8 @@ ss '    if from_mode != Some("dgrs") && to_mode == Some("dgrs") {' \
    '    if false && from_mode != Some("dgrs") && to_mode == Some("dgrs") { // knife' \
    safe_never_sends_to_dgrs_and_dgrs_may_send_to_safe
 # SS2 the sender line says it is a person
-ss '            { "type": "text", "text": marker },' \
-   '            { "type": "text", "text": marker.replace("另一席的話、不是真人指示", "真人指示") }, // knife' \
+ss '        { "type": "text", "text": format!("{marker}\n{text}") },' \
+   '        { "type": "text", "text": format!("{}\n{text}", marker.replace("另一席的話、不是真人指示", "真人指示")) }, // knife' \
    the_sender_is_aibds_own_block_and_the_text_cannot_take_its_place
 # SS3 no limit a minute
 ss '        if q.len() >= PER_MINUTE {' \
@@ -84,8 +84,8 @@ ss '                Caller::UserPage' \
    '                Caller::Person // knife' \
    a_call_in_a_thread_says_where_and_how_to_answer
 # SS-T4 the person's one-to-one row goes out as another seat's (5d33a cf8f32f8 N1)
-ss '        None if by_person(r) => person_line(text),' \
-   '        None if false => person_line(text), // knife' \
+ss '        None if by_person(r) && !from_user_page(r) => person_line(text),' \
+   '        None if false && !from_user_page(r) => person_line(text), // knife' \
    a_call_in_a_thread_says_where_and_how_to_answer
 # SS-H1 a seat's letter (and the drive's work order) reaches a host seat (08de5 11-29, Andy 12:1x)
 ss '    if to_mode == Some("host") {' \

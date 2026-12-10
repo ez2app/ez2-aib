@@ -702,6 +702,7 @@ mod tests {
             aib: w(r"\AIB\aib.exe"),
             aib_new: w(r"\AIB\aib.exe.new"),
             path_note: w(r"\AIB\aib-path.txt"),
+            installed_at: w(r"\AIB\installed-at.json"),
             start: w(r"\AIB\aib-start.exe"),
             start_new: w(r"\AIB\aib-start.exe.new"),
         };

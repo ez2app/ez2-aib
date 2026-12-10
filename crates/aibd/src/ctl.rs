@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "aibd ctl seat create <name> | seat open <provider> <dgrs|safe> <persona> [cabin] [--model M] [--here] [--handoff HANDOFF-….md [--mempack MEMPACK-….md]] [--dry-run] | seat move <seat-code> [--provider P] [--model M] [--repo R] [--dry-run] | seat list | seat archive <seat-id> | seat clean [--yes] | seat open <name> -- <absolute-program> [args...] | session start <seat-id> [--timeout-s N] -- <absolute-program> [args...] | watch <session-id> | stop <session-id> | list [seat-id] | thermal | policy init | pair-key init | pair-key remove --test-dir D | login-key init | owner-check probe | web [--no-open] [--keep] | pair [--revoke] | say <seat-id> <text...> | chat <persona> [folder] | preview swap <preview-id> --sha <sha256> | preview dryrun <preview-id> on|off | act <ez2_host_list|ez2_host_run> [<json>]";
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
+/// How long one answer of aibd may take.
+const ANSWER_WAIT: Duration = Duration::from_secs(40);
 
 struct Client {
     addr: SocketAddr,
@@ -71,6 +73,16 @@ impl Client {
         parse_response(&self.send_raw(method, path, &headers, &body)?)
     }
 
+    /// [`Client::request`] for an act that may take longer than [`ANSWER_WAIT`].
+    fn request_within(&self, body: &Value, wait: Duration) -> Result<Value, String> {
+        let headers = format!(
+            "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+            self.token
+        );
+        let body = serde_json::to_vec(body).map_err(|e| e.to_string())?;
+        parse_response(&self.send_raw_within("POST", "/api/v1/act", &headers, &body, wait)?)
+    }
+
     /// `DELETE /api/v1/seats/{id}` marked as asked by ctl (S89-state, IFACE r1 §8).
     fn archive(&self, seat: &str) -> Result<Value, String> {
         let headers = format!("Authorization: Bearer {}\r\nX-Aib-By: ctl\r\n", self.token);
@@ -86,10 +98,21 @@ impl Client {
         headers: &str,
         body: &[u8],
     ) -> Result<Vec<u8>, String> {
+        self.send_raw_within(method, path, headers, body, ANSWER_WAIT)
+    }
+
+    fn send_raw_within(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &str,
+        body: &[u8],
+        wait: Duration,
+    ) -> Result<Vec<u8>, String> {
         let mut stream = TcpStream::connect_timeout(&self.addr, Duration::from_secs(5))
             .map_err(|e| format!("connect: {e}"))?;
         stream
-            .set_read_timeout(Some(Duration::from_secs(40)))
+            .set_read_timeout(Some(wait))
             .map_err(|e| e.to_string())?;
         stream
             .set_write_timeout(Some(Duration::from_secs(5)))
@@ -98,7 +121,7 @@ impl Client {
         stream
             .write_all(body)
             .map_err(|e| format!("request body: {e}"))?;
-        let deadline = Instant::now() + Duration::from_secs(40);
+        let deadline = Instant::now() + wait;
         let mut raw = Vec::new();
         let mut buf = [0_u8; 8192];
         loop {
@@ -1354,7 +1377,7 @@ fn mcp_base_tools() -> Value {
         },
         {
             "name": "seat_now",
-            "description": "Set your own status line, as `aib now` does: what you are doing, steps done of total, and state busy / reply (waiting for another seat) / decide (waiting for the person) / clear (nothing on hand). When you hand the turn back (reply / decide / done = total) give track, why and idea too.",
+            "description": "Set your own status line, as `aib now` does: what you are doing, steps done of total, and state busy / reply (waiting for another seat) / decide (waiting for the person: only when you cannot go on without the answer AND it is about spending money, deleting, anything sent outside, a fingerprint, something that cannot be undone, or the direction of the work; never for ordinary discussion, asking for an opinion or reporting progress) / clear (nothing on hand, or only waiting for the person's next message in the conversation; clear removes the line, so when you are halfway first write where you are and your next step in the conversation or a handoff). When you hand the turn back (reply / decide / done = total) give track, why and idea too.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1514,7 +1537,7 @@ fn site_tools() -> Value {
     json!([
         {
             "name": "site_list",
-            "description": "List the sites you may work on (管理網站 seats only): each site's code and its domains.",
+            "description": "The site you may work on (管理網站 seats only): its code and its domain.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
         },
         {
@@ -1524,7 +1547,7 @@ fn site_tools() -> Value {
         },
         {
             "name": "site_logs",
-            "description": "A bounded log of the site, host details masked (管理網站 seats only). source: nginx, php, db or wp (WordPress debug.log).",
+            "description": "A bounded log of the site, host details masked (管理網站 seats only). source: nginx, php, db or wp (WordPress debug.log: PHP errors of plugins and themes, with file and line). wp gives the last lines of the file, old ones too, whatever minutes says: compare each line's own time (usually UTC) with pushed_at of your push before you call it that push's error. pushed_at is this computer's clock and the line's time the host's, which may be a few minutes apart: when they are close, go by the file and line. done false or a refusal means the log could not be read: say that, never that there are no errors. note empty_or_log_off: nothing is in the log or the site does not keep it, which does not prove there was no error.",
             "inputSchema": {"type": "object", "properties": {
                 "site": {"type": "string"},
                 "source": {"type": "string", "enum": ["nginx", "php", "db", "wp"]},
@@ -1534,7 +1557,7 @@ fn site_tools() -> Value {
         },
         {
             "name": "site_push",
-            "description": "Copy a folder from your own working folder onto one folder of a stage (test) site (管理網站 seats only): wp-content/themes|plugins/<slug>/. Files in the package are added or replaced; files on the site that are not in the package stay (files.removed is 0). The owner opens a short push window for this seat and site on this computer (the call waits up to 120 s; without one it ends owner_window_needed); every push is shown to the owner. A live site is refused (push_live_refused); while any earlier push of the site waits for a person (needs_recovery), push and undo are refused (push_needs_recovery). The host keeps the old files and puts them back by itself if the site breaks after the push (check: restored). Refused: links, .htaccess, .user.ini, php.ini, wp-config.php, *.phar; at most 64 MB, 8000 files, 16 MB a file.",
+            "description": "Copy a folder from your own working folder onto one folder of a stage (test) site (管理網站 seats only): wp-content/themes|plugins/<slug>/. Files in the package are added or replaced; files on the site that are not in the package stay (files.removed is 0). The owner opens a short push window for this seat and site on this computer (the call waits up to 300 s; without one it ends owner_window_needed; owner_said_no: the person refused, do not push again unless they ask for it); every push is shown to the owner. A live site is refused (push_live_refused); while any earlier push of the site waits for a person (needs_recovery), push and undo are refused (push_needs_recovery). The host keeps the old files and puts them back by itself if the site breaks after the push (check: restored; then read site_logs with source wp and tell the person which file, line and error, or that the log could not be read). A plugin that is not active (active false) is not run by the site, so the check says nothing about it. A push never activates one: after a new plugin's first push (active false) tell the person that it is on the site but not active yet, and to activate it once under Plugins in the site's admin. Until it is active never say it was checked. A plugin must not write files into its own folder (an undo then stops and the site takes no more pushes): files it writes go in wp-content/uploads. After a push was put back (check: restored) the good push before it cannot be undone for now: do not offer that. Refused: links, .htaccess, .user.ini, php.ini, wp-config.php, *.phar; at most 64 MB, 8000 files, 16 MB a file.",
             "inputSchema": {"type": "object", "properties": {
                 "site": {"type": "string"},
                 "kind": {"type": "string", "enum": ["theme", "plugin"]},
@@ -1974,12 +1997,25 @@ fn host_exec(c: &Client, args: &Value) -> Result<String, String> {
     Ok(r.to_string())
 }
 
+/// How long a site tool's answer may take. A push or an undo first waits for the person, then for
+/// the host ([`aibd::site_seat::PUSH_ANSWER_SECS`]): an AI that stopped listening at
+/// [`ANSWER_WAIT`] was told its push failed while aibd went on with it. A reading is one call of
+/// at most 40 s.
+fn site_wait(tool: &str) -> Duration {
+    Duration::from_secs(match tool {
+        aibd::site_seat::PUSH | aibd::site_seat::PUSH_UNDO => {
+            aibd::site_seat::PUSH_ANSWER_SECS + 20
+        }
+        _ => 60,
+    })
+}
+
 /// A 管理網站 seat's tool: the arguments go as they are (aibd checks every field); the answer is
 /// aibd's narrowed JSON.
 fn site_act(c: &Client, tool: &str, args: &Value) -> Result<String, String> {
     let mut body = args.as_object().cloned().unwrap_or_default();
     body.insert("type".into(), json!(tool));
-    let r = c.request("POST", "/api/v1/act", Some(Value::Object(body)))?;
+    let r = c.request_within(&Value::Object(body), site_wait(tool))?;
     Ok(r.to_string())
 }
 
@@ -4260,6 +4296,46 @@ mod tests {
             },
             thread,
         )
+    }
+
+    /// A site tool listens as long as aibd may work on it: a push waits for the person first.
+    #[test]
+    fn a_push_is_listened_to_until_it_ends() {
+        use aibd::site_seat::{LOGS, PUSH, PUSH_UNDO};
+        for t in [PUSH, PUSH_UNDO] {
+            assert!(
+                site_wait(t) > Duration::from_secs(20 + 300 + 300 + 300 + 160),
+                "reason: push_given_up_early {t}"
+            );
+        }
+        assert!(
+            site_wait(LOGS) > Duration::from_secs(40),
+            "reason: logs_given_up_early"
+        );
+        // the wait given is the one kept: nobody answers here
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let c = Client {
+            addr: l.local_addr().unwrap(),
+            token: "t".into(),
+        };
+        let t0 = Instant::now();
+        assert!(c
+            .request_within(&json!({"type": PUSH}), Duration::from_millis(300))
+            .is_err());
+        assert!(
+            t0.elapsed() < Duration::from_secs(20),
+            "reason: wait_not_kept"
+        );
+        let (c, server) = fake(vec![r#"{"done":true}"#]);
+        assert_eq!(
+            site_act(&c, PUSH, &json!({"site": "abcd2345"})).as_deref(),
+            Ok(r#"{"done":true}"#)
+        );
+        let sent = server.join().unwrap().remove(0);
+        assert!(
+            sent.starts_with("POST /api/v1/act ") && sent.contains(r#""type":"site_push""#),
+            "reason: push_request {sent}"
+        );
     }
 
     /// S89-live-1: pair redeems its own code, asks y, confirms, keeps the credential 0600;

@@ -184,6 +184,20 @@ impl Lineage {
         r
     }
 
+    /// The unique id of the process recorded as `(pid, start)`. The start time is read after the
+    /// id: a pid that another process holds by now (a login of Andy's terminal on the pid of a
+    /// child long gone, afb95 12-11 M1) gives `Err(Gone)`, never that process's id, or everything
+    /// it starts would read as the session's and be stopped with it. A start that cannot be read
+    /// is the error it is. Lineage off is `Err(Unsupported)`.
+    pub fn unique_of_recorded(&self, pid: u32, start: u64) -> Result<u64, SysError> {
+        let info = self.info.as_ref().ok_or(SysError::Unsupported)?;
+        let unique = info.unique_ids(pid)?.unique;
+        if info.start_sec(pid)? != start {
+            return Err(SysError::Gone);
+        }
+        Ok(unique)
+    }
+
     /// Does `pid` still carry the unique id recorded for it? `false` on any
     /// doubt (gone, unreadable, lineage off).
     pub fn same_unique(&self, pid: u32, unique: u64) -> bool {
@@ -213,13 +227,13 @@ impl Lineage {
         };
         let mut complete = true;
         let mut gone_unread = 0;
-        for pid in known.keys() {
+        for (pid, start) in known {
             if uniques.contains_key(pid) {
                 continue;
             }
-            match info.unique_ids(*pid) {
+            match self.unique_of_recorded(*pid, *start) {
                 Ok(u) => {
-                    uniques.insert(*pid, u.unique);
+                    uniques.insert(*pid, u);
                 }
                 // 043dd #510 H2: a recorded process gone before its unique id
                 // was read — whatever it re-parented can never be linked back.
@@ -628,6 +642,55 @@ mod tests {
         );
         assert!(a.complete, "{a:?}");
         assert!(a.found.iter().any(|x| x.pid == 300), "{a:?}");
+    }
+
+    /// afb95 12-11 M1: a recorded child without a unique id is long gone and its pid is held by
+    /// someone else's newer process (the login of a terminal tab), which has a child of its own.
+    /// That process's id is not taken for the record's: neither its child nor anything below is
+    /// adopted, and the record counts as gone unread. While the recorded process itself is
+    /// there, its orphan is found as before; a start that cannot be read is not taken either and
+    /// the pass is not complete.
+    #[test]
+    fn a_reused_pid_never_lends_its_unique_id_to_the_dead_record() {
+        let pass = |f: FakeProcessInfo| {
+            let (l, _f) = on(f);
+            let mut u = BTreeMap::from([(ROOT, 1000)]);
+            let a = l.adopt(
+                &known(&[(ROOT, 50), (200, 50)]),
+                &mut u,
+                ME,
+                &mut M1Cache::default(),
+            );
+            let pids: Vec<u32> = a.found.iter().map(|x| x.pid).collect();
+            (pids, u.get(&200).copied(), a.gone_unread, a.complete)
+        };
+        let f = table();
+        f.add(200, 1, 7000, 1, 90); // the login, on the pid recorded with start 50
+        f.add(600, 200, 7001, 7000, 91); // its shell
+        f.add(601, 600, 7002, 7001, 92); // what runs in it
+        assert_eq!(
+            pass(f),
+            (vec![], None, 1, true),
+            "reason: a_strangers_child_adopted"
+        );
+        // the recorded process itself
+        let f = table();
+        f.add(200, ROOT, 2000, 1000, 50);
+        assert_eq!(
+            pass(f),
+            (vec![300, 301], Some(2000), 0, true),
+            "reason: our_orphan_not_found"
+        );
+        // its start cannot be read: not taken, and said
+        let f = table();
+        f.add(200, 1, 7000, 1, 90);
+        f.add(600, 200, 7001, 7000, 91);
+        f.fail(Call::BsdInfo, 200, SysError::PermissionDenied);
+        assert_eq!(
+            pass(f),
+            (vec![], None, 0, false),
+            "reason: an_unread_start_taken_as_ours_or_as_clean"
+        );
     }
 
     #[test]

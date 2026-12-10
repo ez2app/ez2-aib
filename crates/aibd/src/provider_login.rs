@@ -52,6 +52,19 @@ pub const PROVIDERS: [(&str, &str); 4] = [
     ("copilot", "github.com"),
 ];
 
+/// Other hosts a provider's sign-in address may have, each exactly as written (5b560 12-09:
+/// claude 2.1.340 `auth login --claudeai` in an empty HOME prints https://claude.ai/oauth/… first;
+/// Andy 11:09 重綁 Claude ended `url_host_refused`). The host in [`PROVIDERS`] stays.
+pub const OTHER_HOSTS: [(&str, &str); 1] = [("claude", "claude.ai")];
+
+/// `host` when it is one of `provider`'s [`OTHER_HOSTS`], exactly.
+fn other_host(provider: &str, host: &str) -> Option<&'static str> {
+    OTHER_HOSTS
+        .iter()
+        .find(|(p, h)| *p == provider && *h == host)
+        .map(|(_, h)| *h)
+}
+
 /// The words the program is run with: fixed, nothing from the caller.
 pub fn args_of(provider: &str) -> Option<&'static [&'static str]> {
     match provider {
@@ -107,7 +120,9 @@ pub fn url_ok(address: &str, provider: &str) -> Option<String> {
         return None;
     }
     let cut = rest.find(['/', '?']).unwrap_or(rest.len());
-    // the authority is the host alone: a user part (`@`) or a port (`:`) makes it differ
+    // the authority is the host alone: a user part (`@`) or a port (`:`) makes it differ; an
+    // other host of this provider is taken as itself, exactly ([`OTHER_HOSTS`])
+    let want = other_host(provider, &rest[..cut]).unwrap_or(want);
     if &rest[..cut] != want {
         return None;
     }
@@ -994,6 +1009,36 @@ mod tests {
             Some("https://auth.openai.com/codex/device")
         );
         assert_eq!(url_ok("https://claude.com/x", "gemini"), None);
+        // claude 2.1.340 signs in at claude.ai too (5b560 12-09, Andy 11:09 url_host_refused)
+        let ai = "https://claude.ai/oauth/authorize?code=true&client_id=x&state=abc";
+        assert_eq!(
+            url_ok(ai, "claude").as_deref(),
+            Some(ai),
+            "reason: claude_ai_refused"
+        );
+        for bad in [
+            "https://claude.ai.evil.example/oauth/authorize",
+            "https://x.claude.ai/oauth/authorize",
+            "https://evil-claude.ai/x",
+            "https://CLAUDE.ai/x",
+            "https://user@claude.ai/x",
+            "https://claude.ai:443/x",
+            "https://claude.ai@evil.example/x",
+            "http://claude.ai/oauth/authorize",
+        ] {
+            assert_eq!(
+                url_ok(bad, "claude"),
+                None,
+                "reason: claude_ai_like_handed_on {bad}"
+            );
+        }
+        for other in ["codex", "grok", "copilot", "gemini"] {
+            assert_eq!(
+                url_ok("https://claude.ai/oauth/authorize", other),
+                None,
+                "reason: other_provider_host {other}"
+            );
+        }
         // grok / copilot: the hosts their device logins print (measured 08de5 11-25)
         assert_eq!(
             url_ok("https://accounts.x.ai/oauth2/device?user_code=X", "grok").as_deref(),
@@ -1361,7 +1406,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&got).unwrap(), "abcdefgh123\n");
         rounds().lock().unwrap().remove("claude");
         // an address on another host is not handed on, and the program is not left running
-        let p = script(d.path(), "echo 'visit: https://claude.ai/x '\nsleep 30");
+        // (claude.ai is claude's own since 2.1.340: another host here)
+        let p = script(
+            d.path(),
+            "echo 'visit: https://claude.ai.evil.example/x '\nsleep 30",
+        );
         assert_eq!(
             start(&p, "claude", &[], &env).err(),
             Some("url_host_refused"),

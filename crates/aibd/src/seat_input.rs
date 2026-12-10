@@ -36,6 +36,9 @@ pub fn page_acts() -> Vec<&'static str> {
         .iter()
         .copied()
         .filter(|a| *a != crate::screen_capture::KIND || crate::screen_capture::listed_here())
+        .filter(|a| {
+            *a != crate::screen_capture::PERMISSION_OPEN || crate::screen_capture::listed_here()
+        })
         .collect()
 }
 
@@ -75,6 +78,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_trust::UNTRUST,
     crate::drive_switch::TOGGLE,
     crate::drive_switch::STATUS,
+    crate::talk_limit::SET,
+    crate::talk_limit::STATUS,
     crate::owner_method::SET,
     crate::owner_method::STATUS,
     crate::seat_move::MOVE,
@@ -82,6 +87,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::media::PUT,
     crate::media::TEXT_PUT,
     crate::screen_capture::KIND,
+    crate::screen_capture::PERMISSION_OPEN,
     crate::handoff_latest::KIND,
     crate::update_check::KIND,
     crate::update_check::COMPARE,
@@ -94,6 +100,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::managed_host_web::CANDIDATES,
     crate::time_saved::KIND,
     crate::account_usage::KIND,
+    crate::account_who::KIND,
+    crate::account_usage::REFRESH,
     crate::relogin_browser::LIST,
     crate::relogin_browser::OPEN,
     crate::plugins_page::LIST,
@@ -113,6 +121,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::ADD,
     crate::account_relay::REMOVE,
     crate::account_relay::ORDER,
+    crate::account_relay::LOGOUT,
+    crate::account_relay::USE,
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
     crate::account_relay::SEAT_ORDER,
@@ -125,8 +135,14 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::ez2_host::RUN,
     crate::ez2_host::REMOVE,
     crate::site_seat::PAGE_LIST,
+    crate::site_seat::PAGE_LOGS,
     crate::site_seat::PAGE_OPEN,
     crate::site_seat::PAGE_END,
+    crate::site_seat::PAGE_DENY,
+    crate::ssh_key_page::LIST,
+    crate::ssh_key_page::CHECK,
+    crate::ssh_key_page::REQUEST,
+    crate::ssh_key_page::REMOVE,
     crate::site_op_web::CREATE_PLAN,
     crate::site_op_web::ARCHIVE_PLAN,
     crate::site_op_web::REMOVE_PLAN,
@@ -143,6 +159,17 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::net_card_web::ALLOW_REVOKE,
     crate::seat_rank::SET,
     crate::seat_rank::SHOW,
+    crate::chat_keep::HISTORY_LIST,
+    crate::chat_keep::HISTORY_DELETE,
+    crate::chat_keep::FAV_ADD,
+    crate::chat_keep::FAV_LIST,
+    crate::chat_keep::FAV_TAG,
+    crate::chat_keep::FAV_DELETE,
+    crate::chat_keep::FAV_EDIT,
+    crate::chat_keep::FAV_MOVE,
+    crate::chat_keep::FAV_CATS_GET,
+    crate::chat_keep::FAV_CATS_SET,
+    crate::chat_keep::FAV_PIN_ORDER,
     crate::brain_note::LIST,
     crate::brain_note::DELETE,
     crate::perm_tpl::LIST,
@@ -314,6 +341,16 @@ pub fn user_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     Ok(line)
 }
 
+/// The line typed to a seat: the person's own text alone ([`user_line`]); a user folder page's
+/// in one block under aibd's mark ([`crate::seat_send::user_page_line`]), so its `/name` is not
+/// the seat's skill (afb95 REVIEW-seat-slash M1).
+pub fn typed_line(text: &str, user_page: bool) -> Result<Vec<u8>, TextRefused> {
+    match user_page {
+        true => crate::seat_send::user_page_line(text),
+        false => user_line(text),
+    }
+}
+
 /// [`refuse`] for the start-up token's reads (`ctl_read`): the same shape and logged code.
 pub(crate) fn refuse_code(status: StatusCode, code: &'static str, message: &str) -> Response {
     refuse(status, code, message)
@@ -460,6 +497,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): the same closed list, its site tools
             if let Some(r) = crate::site_seat::site_seat_gate(&st, &key, &body).await {
                 return r;
+            }
+            // the message-limit switch is the person's: a seat's token neither moves nor reads it
+            // (the level file in the data folder is a pace, not a guard: DESIGN-talk-limit-switch)
+            if matches!(
+                body.get("type").and_then(Value::as_str),
+                Some(crate::talk_limit::SET | crate::talk_limit::STATUS)
+            ) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the message limit is set from the built-in page only",
+                );
             }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
@@ -755,6 +804,55 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::messages::DONE) => return crate::messages::done(st, page, body).await,
         // N-workspace: the seat window's stop button
         Some(STOP) => return session_stop(st, page, body).await,
+        // 5b560 12-09 「收藏只要升級或重開就不見」(IFACE-chat-tools-aibd-a9136-1121 rows 14–20):
+        // sent history and favourites kept in a file; the built-in page in this pairing only
+        Some(
+            crate::chat_keep::HISTORY_LIST
+            | crate::chat_keep::HISTORY_DELETE
+            | crate::chat_keep::FAV_ADD
+            | crate::chat_keep::FAV_LIST
+            | crate::chat_keep::FAV_TAG
+            | crate::chat_keep::FAV_DELETE
+            | crate::chat_keep::FAV_EDIT
+            | crate::chat_keep::FAV_MOVE
+            | crate::chat_keep::FAV_CATS_GET
+            | crate::chat_keep::FAV_CATS_SET
+            | crate::chat_keep::FAV_PIN_ORDER,
+        ) => {
+            let keep_from_user_page = held_as_user_page(&page).await;
+            if keep_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "sent history and favourites are read and kept from the built-in page in this pairing only",
+                );
+            }
+            // a pairing carried over an update reads none either, and says so (5b560 12-09 L2 b):
+            // the page asks the person to pair again instead of showing an empty list
+            let keep_from_carried = page.carried;
+            if keep_from_carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "pair_carried", // chat-keep: a carried pairing pairs again
+                    "a pairing carried over an update reads no sent history or favourites; pair again",
+                );
+            }
+            let dir = st.contacts.folder().to_path_buf();
+            let act = kind.clone().unwrap_or_default();
+            return match tokio::task::spawn_blocking(move || {
+                crate::chat_keep::act(&dir, &act, &body)
+            })
+            .await
+            {
+                Ok(Ok(v)) => Json(v).into_response(),
+                Ok(Err(crate::chat_keep::Refused(code, word, why))) => refuse(
+                    StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    word,
+                    why,
+                ),
+                Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
+            };
+        }
         // 無終端機第 2 段 (3e53b M1): the page's 「結束 AIB」; AIB's own page only
         Some(crate::quit::KIND) => {
             return crate::quit::act(&page, held_as_user_page(&page).await);
@@ -1080,6 +1178,34 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return crate::account_relay::browser_act(st, body).await;
         }
+        // the account a family's next seats open with (afb95 OPINION-acct-use-and-logout A): the
+        // built-in page in this pairing only, then the owner's fingerprint, counted
+        Some(crate::account_relay::USE) => {
+            let use_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if use_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the account next seats open with is chosen from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::use_act(st, body, by).await;
+        }
+        // one account logged out by its provider's own logout (afb95 OPINION-acct-use-and-logout
+        // B): the built-in page in this pairing only, then the owner's fingerprint
+        Some(crate::account_relay::LOGOUT) => {
+            let logout_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if logout_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account is logged out from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::logout_act(st, body, by).await;
+        }
         // an account's name (fc7f9 09:44): only the owner's word, no fingerprint, this page only
         Some(crate::account_relay::LABEL) => {
             let label_not_from_this_page = held_as_user_page(&page).await || page.carried;
@@ -1113,6 +1239,32 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // the AI accounts' usage the probes wrote; read only, nothing of the caller's is used
         Some(crate::account_usage::KIND) => {
             return crate::account_usage::page_act().await;
+        }
+        // r9-3 帳號卡 (afb95 OPINION-login-hover-account-card C7): who each provider is logged in
+        // as, masked; the built-in page in this pairing only, a carried pairing refused
+        Some(crate::account_who::KIND) => {
+            let who_from_user_page = held_as_user_page(&page).await;
+            if who_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "who the AI accounts are is read from the built-in page in this pairing only",
+                );
+            }
+            let who_from_carried = page.carried;
+            if who_from_carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "pair_carried",
+                    "a pairing carried over an update reads no account; pair again",
+                );
+            }
+            return crate::account_who::page_act().await;
+        }
+        // 丙: a provider's newest seat-stream limits read again and kept in aibd's own store; no
+        // CLI is run, no provider asked, once a minute a provider
+        Some(crate::account_usage::REFRESH) => {
+            return crate::account_usage::refresh_act(st, body).await;
         }
         // 重綁 in a chosen browser: the list is read only; opening is the relogin rule (built-in
         // page of this pairing, its own running round, the provider's own address)
@@ -1199,6 +1351,23 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::drive_switch::status(st).await
             };
         }
+        // the message-limit switch (DESIGN-talk-limit-switch): the built-in page in this pairing
+        // only, as talk_resume; the cabin's hour and the rounds stay whatever it says
+        Some(k @ (crate::talk_limit::SET | crate::talk_limit::STATUS)) => {
+            if !crate::talk_limit::page_may_move(held_as_user_page(&page).await, page.carried) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the message limit is set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return if k == crate::talk_limit::SET {
+                crate::talk_limit::set(st, body, by).await
+            } else {
+                crate::talk_limit::status().await
+            };
+        }
         // 「加一台測試機」(DESIGN-add-test-host-b4297-1121): the built-in page in this pairing
         // only; adding or taking one away then needs the owner's fingerprint
         Some(
@@ -1275,7 +1444,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // page in this pairing only; opening needs the owner's fingerprint, ending does not
         Some(
             k @ (crate::site_seat::PAGE_LIST
+            | crate::site_seat::PAGE_LOGS
             | crate::site_seat::PAGE_OPEN
+            | crate::site_seat::PAGE_DENY
             | crate::site_seat::PAGE_END),
         ) => {
             if held_as_user_page(&page).await || page.carried {
@@ -1283,10 +1454,26 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return match k {
-                crate::site_seat::PAGE_LIST => crate::site_seat::list_act().await,
+                crate::site_seat::PAGE_LIST => crate::site_seat::list_act(&st).await,
+                crate::site_seat::PAGE_LOGS => crate::site_seat::logs_act(&st, body).await,
                 crate::site_seat::PAGE_OPEN => crate::site_seat::open_act(body, by).await,
-                _ => crate::site_seat::end_act(body).await,
+                crate::site_seat::PAGE_DENY => crate::site_seat::deny_act(body).await,
+                _ => crate::site_seat::end_act(&st, body).await,
             };
+        }
+        // customer SSH keys on the site card (P4 API r2): the built-in page in this pairing only;
+        // a removal needs the owner's fingerprint
+        Some(
+            crate::ssh_key_page::LIST
+            | crate::ssh_key_page::CHECK
+            | crate::ssh_key_page::REQUEST
+            | crate::ssh_key_page::REMOVE,
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::ssh_key_page::act(&st, body, by).await;
         }
         // G3 (CONTRACT-acmetrade-site-ops-216d5-1201): a site opened / archived on an Ez2 host
         // card; the built-in page in this pairing only, applying needs the owner's key
@@ -1592,6 +1779,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::screen_capture::act(st, body).await;
+        }
+        // 5b560 12-09 (the owner: 按一下就自動跳出 Mac 設定): ask the system and open the Screen
+        // Recording pane, from the built-in page in this pairing only, when the person presses
+        Some(crate::screen_capture::PERMISSION_OPEN) => {
+            let user_page_takes_none = held_as_user_page(&page).await;
+            if page.carried || user_page_takes_none {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the Screen Recording setting is opened for the built-in page in this pairing only",
+                );
+            }
+            return crate::screen_capture::permission_open_act(st, body).await;
         }
         // 誰能標急 (OPINION-role-rank-a9136-1121 r2; 5d33a PREREAD-inboxaibd F r2): ranks are
         // set and read from the built-in page in this pairing only; every change asks the
@@ -1923,6 +2123,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "media must be 1 to 4 picture ids",
         );
     };
+    // what the person typed, before any attachment lines: the sent history keeps only this
+    let typed = text;
     let with_pictures;
     let text = if let Some(ids) = media {
         let user_page_hands_none = page.carried || held_as_user_page(&page).await;
@@ -1950,6 +2152,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         mode,
         len,
         digest,
+        user_page: _,
     } = match type_to_seat(&st, &page, seat_id, text).await {
         Ok(t) => t,
         Err(r) => return *r,
@@ -1980,6 +2183,12 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "delivery": if late { "pending" } else { "written" },
         }),
     };
+    // the built-in page's send goes in its sent history (IFACE row 14: aibd keeps it, the page
+    // adds none); a user folder page's or a carried pairing's does not
+    if !page.carried && !held_as_user_page(&page).await {
+        let (dir, t) = (st.contacts.folder().to_path_buf(), typed.to_owned());
+        let _ = tokio::task::spawn_blocking(move || crate::chat_keep::history_add(&dir, &t)).await;
+    }
     let store = st.store.clone();
     // written already: a journal that fails is said, the text is not resent (§6)
     let journaled = matches!(
@@ -2212,6 +2421,8 @@ pub struct Typed {
     pub mode: Option<String>,
     pub len: usize,
     pub digest: String,
+    /// the line went as a user folder page's ([`held_as_user_page`]); the row records it
+    pub user_page: bool,
 }
 
 /// Type `text` to `seat_id` for a confirmed page: the line is built here, a user folder page
@@ -2226,7 +2437,7 @@ pub async fn type_to_seat(
     macro_rules! refuse {
         ($($a:expr),* $(,)?) => { return Err(Box::new(refuse($($a),*))) };
     }
-    let line = match user_line(text) {
+    let line = match typed_line(text, false) {
         Ok(l) => l,
         Err(e) => refuse!(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
     };
@@ -2258,6 +2469,16 @@ pub async fn type_to_seat(
             "a page from the user folder types only to safe seats",
         );
     }
+    // afb95 REVIEW-seat-slash M1: a user folder page's words are not the owner's, so its
+    // `/name` must not start a block of its own (the seat would run it as its skill)
+    let line = if user_page {
+        match typed_line(text, user_page) {
+            Ok(l) => l,
+            Err(e) => refuse!(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
+        }
+    } else {
+        line
+    };
     // S89-pair-carry (DECISION-council-pair-persist §2): a pairing carried over an update types
     // to safe seats only; a dgrs seat wants one the person confirmed in this run
     if page.carried && meta.mode.as_deref() != Some("safe") {
@@ -2303,6 +2524,7 @@ pub async fn type_to_seat(
         mode: meta.mode,
         len,
         digest,
+        user_page,
     })
 }
 
@@ -2721,6 +2943,34 @@ mod tests {
             gate < arm.find("label_act(st, body)").expect("act"),
             "reason: renamed_before_the_gate"
         );
+        let at = src
+            .find("        Some(crate::account_relay::LOGOUT) => {")
+            .expect("reason: logout_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(concat!(
+                "held_as_user_page(&page).await || page.carried;\n            if logout_not_from",
+                "_this_page {\n                return refuse("
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_logs_out");
+        assert!(
+            gate < arm.find("logout_act(st, body, by)").expect("act"),
+            "reason: logged_out_before_the_gate"
+        );
+        let at = src
+            .find("        Some(crate::account_relay::USE) => {")
+            .expect("reason: use_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(concat!(
+                "held_as_user_page(&page).await || page.carried;\n            if use_not_from",
+                "_this_page {\n                return refuse("
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_chooses_the_account");
+        assert!(
+            gate < arm.find("use_act(st, body, by)").expect("act"),
+            "reason: chosen_before_the_gate"
+        );
     }
 
     #[test]
@@ -2755,6 +3005,39 @@ mod tests {
         let v: Value = serde_json::from_slice(&line).unwrap();
         assert_eq!(v["type"], "user");
         assert_eq!(v["message"]["content"][0]["text"], forged);
+    }
+
+    /// afb95 REVIEW-seat-slash M1: the owner's `/name` is a block of its own (#999); a user
+    /// folder page's is inside aibd's block, in every shape a block could start with it.
+    #[test]
+    fn only_the_owners_typed_slash_starts_a_block() {
+        let blocks = |line: Vec<u8>| -> Vec<String> {
+            let v: Value = serde_json::from_slice(&line).unwrap();
+            v["message"]["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|b| b["text"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        for text in ["/schedule x", "/loop", " /clear", "\n/compact", "\t/x"] {
+            assert_eq!(
+                blocks(typed_line(text, false).unwrap()),
+                vec![text.to_owned()],
+                "reason: owners_text_changed {text:?}"
+            );
+            let b = blocks(typed_line(text, true).unwrap());
+            assert!(
+                b.len() == 1
+                    && b[0].starts_with("[aibd] 來自 用戶頁")
+                    && b[0].ends_with(&format!("\n{text}")),
+                "reason: user_page_slash_starts_a_block {text:?} {b:?}"
+            );
+        }
+        for user_page in [false, true] {
+            assert_eq!(typed_line("", user_page), Err(TextRefused::Empty));
+            assert_eq!(typed_line("a\0b", user_page), Err(TextRefused::Nul));
+        }
     }
 
     #[test]

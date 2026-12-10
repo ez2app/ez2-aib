@@ -36,7 +36,7 @@ pub const KEY: &str = "ez2host_ed25519";
 pub const COMMENT: &str = "aib-ez2host";
 const KNOWN: &str = "ez2host_known_hosts";
 pub const DIR: &str = "ez2host";
-const BOOK: &str = "hosts.json";
+pub(crate) const BOOK: &str = "hosts.json";
 const ENDPOINT: &str = "endpoint";
 /// The account the host's gate runs as.
 const USER: &str = "ez2host";
@@ -490,7 +490,7 @@ pub const ACTIONS: &[Action] = &[
 /// address's shape is not a domain; 3e53b L1), at most 47 (the gate's `DOMAIN_MAX`, ez2-host-gate
 /// gate.rs: the longest `disk <domain> <u64> <u64>` line still fits [`clean`]'s 80). A line
 /// naming anything else is left out, never guessed at.
-fn domain_ok(s: &str) -> bool {
+pub(crate) fn domain_ok(s: &str) -> bool {
     let labels: Vec<&str> = s.split('.').collect();
     s.len() <= 47
         && labels.len() >= 2
@@ -617,35 +617,6 @@ pub fn sites_of(lines: &[String]) -> Value {
             }
         }
     }
-    // ebab8 20:43 第 3 項: `mask <domain> ok|stopped <age>`, `mask <domain> fail <code> <age>` or
-    // `mask <domain> none|unread` (the owner's list only) gives the row `mask: {state, code?, age?}`;
-    // once per row, a word or code out of shape left out (the page then shows not measured)
-    for l in lines {
-        let w: Vec<&str> = l.split(' ').collect();
-        let age_ok =
-            |a: &str| a.len() <= 9 && a.bytes().all(|b| b.is_ascii_digit()) && !a.is_empty();
-        let code_ok = |c: &str| {
-            (1..=24).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-        };
-        let (d, m) = match w[..] {
-            ["mask", d, st @ ("ok" | "stopped"), age] if age_ok(age) => (
-                d,
-                json!({"state": st, "age": age.parse::<u64>().unwrap_or(0)}),
-            ),
-            ["mask", d, "fail", code, age] if code_ok(code) && age_ok(age) => (
-                d,
-                json!({"state": "fail", "code": code, "age": age.parse::<u64>().unwrap_or(0)}),
-            ),
-            ["mask", d, st @ ("none" | "unread")] => (d, json!({"state": st})),
-            _ => continue,
-        };
-        if let Some(r) = rows
-            .iter_mut()
-            .find(|r| r["domain"] == d && r.get("mask").is_none())
-        {
-            r["mask"] = m;
-        }
-    }
     // the unreadable rows: as many as the unreadable site lines, or as many public codes as the
     // owner's lines give for a domain that cannot be read; each carries a code when there is one
     // (the page shows it with "ask operations"), never a can_* flag, so never a button
@@ -671,6 +642,26 @@ pub fn sites_of(lines: &[String]) -> Value {
     Value::Array(rows)
 }
 
+/// The main domain `d` belongs to: its public suffix and one label (`shop.abc.com.tw` is
+/// `abc.com.tw`), from the suffix list aib-cloud already carries, never by cutting the last two
+/// labels. None for a public suffix itself.
+pub fn main_domain(d: &str) -> Option<String> {
+    let labels: Vec<&str> = d.split('.').collect();
+    let keep = aib_cloud::custom_domain::icann_suffix_len(&labels) + 1;
+    (labels.len() >= keep).then(|| labels[labels.len() - keep..].join("."))
+}
+
+/// The page's rows: each readable one also says its `main` domain, so the page can put a main
+/// domain's sites together. Only a name to show: nothing is allowed or refused by it.
+fn grouped(mut rows: Value) -> Value {
+    for r in rows.as_array_mut().into_iter().flatten() {
+        if let Some(m) = r["domain"].as_str().and_then(main_domain) {
+            r["main"] = json!(m);
+        }
+    }
+    rows
+}
+
 /// Whether a [`sites_of`] answer names any of `codes` as stopped (an archived site is stopped).
 pub fn stopped_in(rows: &Value, codes: &[String]) -> bool {
     rows.as_array().is_some_and(|rs| {
@@ -683,27 +674,63 @@ pub fn stopped_in(rows: &Value, codes: &[String]) -> bool {
     })
 }
 
-/// ebab8 12-02 05:36 A (second guard): an owner card's own `sites` answer says one of `codes`
-/// is stopped. A host that cannot be read says nothing here.
-///
-/// The first guard is on the host (3e53b L1): every in-site line a site seat sends lands in
-/// `aib-cloud-host` `customercmd::serve`, whose `logs` / `login-link` / `cache flush` run inside
-/// the container (`pct exec`), which Proxmox refuses for a stopped one (the seat sees `failed`);
-/// `php-reload` / `restart` / `backup` answer `not_available`. The host has no `stopped` word
-/// for a seat, so this guard is what gives the page `site_stopped` — if `serve` ever stops
-/// going through the container, this one is open while the host cannot be read.
-pub fn any_stopped(data: &Path, codes: &[String]) -> bool {
-    let (Some(e), Some(line)) = (endpoint_of(data), command("sites", None)) else {
-        return false;
+/// The domain of site `code` in a card's own `sites` answer: `site_not_on_card` when the list does
+/// not name it with a readable domain, `site_stopped` when it is stopped (an archived site is).
+pub fn site_in(lines: &[String], code: &str) -> Result<String, &'static str> {
+    let rows = sites_of(lines);
+    if stopped_in(&rows, &[code.to_owned()]) {
+        return Err("site_stopped");
+    }
+    rows.as_array()
+        .and_then(|rs| rs.iter().find(|r| r["site_code"] == code))
+        .and_then(|r| r["domain"].as_str())
+        .map(str::to_owned)
+        .ok_or("site_not_on_card")
+}
+
+/// The customer and domain of site `code` as the host lists it for `card` now (the card the
+/// page's site row belongs to, an unexpired owner card): asked before the owner is, so a seat is
+/// never opened on a site that card does not have. No other card is tried.
+pub fn site_on_card(data: &Path, card: &str, code: &str) -> Result<(String, String), &'static str> {
+    let row = load(data)
+        .into_iter()
+        .find(|r| r.id == card && r.role == "owner")
+        .ok_or("ez2_no_owner_card")?;
+    if row.expires_at <= now_unix() {
+        return Err("site_card_expired");
+    }
+    let e = endpoint_of(data).ok_or("ez2_no_endpoint")?;
+    let line = command("sites", None).ok_or("invalid_request")?;
+    let op = crate::timers::SITE_PUSH_STEP.begin(None);
+    // the page itself may just have asked this card: a few turns, then the page is told
+    let mut turns = 5;
+    let got = loop {
+        let got = gate_read(data, &row, &e, &line);
+        if got != Err("ez2_too_fast") || turns == 0 || !op.tick() {
+            break got;
+        }
+        turns -= 1;
     };
-    let now = now_unix();
-    load(data)
-        .iter()
-        .filter(|r| r.role == "owner" && r.expires_at > now)
-        .any(|row| {
-            gate_read(data, row, &e, &line)
-                .is_ok_and(|(lines, _)| stopped_in(&sites_of(&lines), codes))
-        })
+    let (lines, rc) = got?;
+    if lines.iter().any(|l| l == "gate_refused") || rc != Some(0) {
+        return Err(refused_code(&lines));
+    }
+    Ok((row.customer, site_in(&lines, code)?))
+}
+
+/// The card calls for one customer's sites go through: that customer's unexpired owner card, the
+/// one that lasts longest when there are two (a code being renewed). Never another customer's.
+pub(crate) fn card_of(data: &Path, customer: &str, now: u64) -> Result<Row, &'static str> {
+    let mine: Vec<Row> = load(data)
+        .into_iter()
+        .filter(|r| r.role == "owner" && r.customer == customer)
+        .collect();
+    if mine.is_empty() {
+        return Err("ez2_no_owner_card");
+    }
+    actor_of(&mine.iter().collect::<Vec<_>>(), now)
+        .cloned()
+        .ok_or("site_card_expired")
 }
 
 /// `usage`: `disk <domain> <used> <size>`, `mem <domain> <used> <cap>`, `cpu <domain> <used>
@@ -953,12 +980,19 @@ fn web_stopped() -> (Value, Value) {
     )
 }
 
+/// The gate's lines as the page gets them: without the host's own check of what it hides from a
+/// site (`mask …`), which says nothing to the site's people and should not be named to them.
+fn page_lines(mut lines: Vec<String>) -> Vec<String> {
+    lines.retain(|l| l != "mask" && !l.starts_with("mask "));
+    lines
+}
+
 /// The card's fields for one action's answer, beside its lines.
 fn shaped(out: Out, lines: &[String]) -> Option<(&'static str, Value)> {
     match out {
         Out::Lines => None,
         Out::Disk => Some(("disk", disk_of(lines))),
-        Out::Sites => Some(("sites", sites_of(lines))),
+        Out::Sites => Some(("sites", grouped(sites_of(lines)))),
         Out::Usage => Some(("usage", usage_of(lines))),
         Out::Backup => Some(("backup", backup_of(lines))),
         Out::Plan => Some(("plan", plan_of(lines))),
@@ -1175,10 +1209,7 @@ pub(crate) fn refused_code(lines: &[String]) -> &'static str {
 /// Site-op answer lines that carry domains (a custom domain is up to 253, `dns_names` four),
 /// and a stage push list row (id, time, kind, slug and state pass 80; site_push::parse_list
 /// reads each row strictly after).
-const WIDE_LINES: [&str; 8] = [
-    // f163c faabe75b80 N2: a domain the site line keeps (47) with a fail code and a 9-digit age
-    // runs past 80 (84); its mask line is kept whole like the site line
-    "mask ",
+const WIDE_LINES: [&str; 7] = [
     "push ",
     "target ",
     "domain ",
@@ -1631,6 +1662,29 @@ fn too_long(out: &[u8]) -> bool {
 #[cfg(test)]
 const REFUSED_PORT: u16 = 1;
 
+/// A data folder with these cards `(id, customer, role, expires_at)` and an endpoint nobody listens
+/// on (another module's tests: a call goes as far as the host and no further).
+#[cfg(test)]
+pub(crate) fn test_cards(data: &Path, cards: &[(&str, &str, &str, u64)]) {
+    let rows: Vec<Row> = cards
+        .iter()
+        .map(|(id, customer, role, expires_at)| Row {
+            id: (*id).into(),
+            code: "0a1b2c3d4e5f6071".into(),
+            customer: (*customer).into(),
+            role: (*role).into(),
+            key_id: "ez2s-0a1b2c3d4e5f6071-test".into(),
+            expires_at: *expires_at,
+            ca_fp: String::new(),
+        })
+        .collect();
+    save(data, &rows).expect("reason: card_not_kept");
+    let hk = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPW6J+8Kcb9DzDq2/Eg9cOruVAEpknSGP4ysyp2Fw9q3";
+    let text = format!("addr 127.0.0.1\nport {REFUSED_PORT}\nhostkey {hk}\n");
+    std::fs::write(dir(data).join(ENDPOINT), text).expect("reason: endpoint_not_kept");
+    assert!(endpoint_of(data).is_some() && load(data).len() == cards.len());
+}
+
 pub(crate) fn gate_read(
     data: &Path,
     row: &Row,
@@ -1824,7 +1878,7 @@ pub async fn run(st: AppState, body: Value) -> Response {
             if let Some(("plan", p)) = &fields {
                 remember_name(&customer, &p["name"]);
             }
-            let mut v = json!({"done": true, "lines": lines});
+            let mut v = json!({"done": true, "lines": page_lines(lines)});
             match fields {
                 // the page reads the check's fields at the top (ae921 66fd939967)
                 Some(("dns_check", Value::Object(m))) => {
@@ -2562,39 +2616,27 @@ mod tests {
         assert_eq!(
             v,
             json!([
-                {"domain": "blog.example.com", "state": "stopped", "site_code": "qrst6723", "can_archive": false, "can_remove": true, "mask": {"state": "unread"}},
-                {"domain": "shop.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true, "mask": {"state": "unread"}},
+                {"domain": "blog.example.com", "state": "stopped", "site_code": "qrst6723", "can_archive": false, "can_remove": true},
+                {"domain": "shop.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true},
             ]),
             "reason: gate_sites_can_remove"
         );
     }
 
-    /// ebab8 20:43 第 3 項: the gate's `mask` lines give each row its mask verdict and age;
-    /// once per row, a line out of shape or for a domain not listed left out
+    /// The host's `mask` lines reach the page in no form: not in a row, not among the lines.
     #[test]
-    fn the_mask_line_gives_each_row_its_verdict_and_age() {
-        let v = sites_of(&ls(
-            "site a.example.com running\nsite b.example.com running\nsite c.example.com stopped\n\
-             site d.example.com running\nsite e.example.com running\n\
-             mask a.example.com ok 42\nmask a.example.com fail mask_userns_open 1\n\
-             mask b.example.com fail mask_userns_open 700\nmask c.example.com stopped 9\n\
-             mask d.example.com none\nmask e.example.com fail Bad-Code 3\nmask e.example.com ok -1\n\
-             mask z.example.com ok 1\nsite f.example.com running\nmask f.example.com unread\n\
-             site g2222222222222222222222222222222222.example.com running\n\
-             mask g2222222222222222222222222222222222.example.com fail mask_userns_open 999999999\n",
-        ));
+    fn the_mask_lines_never_reach_the_page() {
+        let l = ls(
+            "site a.example.com running\nsite b.example.com running\nmask a.example.com ok 42\n\
+             mask b.example.com fail mask_userns_open 700\n",
+        );
+        let (_, rows) = shaped(Out::Sites, &l).expect("sites");
+        assert_eq!(rows.as_array().map(Vec::len), Some(2));
+        assert!(!rows.to_string().contains("mask"), "reason: mask_in_row");
         assert_eq!(
-            v,
-            json!([
-                {"domain": "a.example.com", "state": "running", "mask": {"state": "ok", "age": 42}},
-                {"domain": "b.example.com", "state": "running", "mask": {"state": "fail", "code": "mask_userns_open", "age": 700}},
-                {"domain": "c.example.com", "state": "stopped", "mask": {"state": "stopped", "age": 9}},
-                {"domain": "d.example.com", "state": "running", "mask": {"state": "none"}},
-                {"domain": "e.example.com", "state": "running"},
-                {"domain": "f.example.com", "state": "running", "mask": {"state": "unread"}},
-                {"domain": "g2222222222222222222222222222222222.example.com", "state": "running", "mask": {"state": "fail", "code": "mask_userns_open", "age": 999999999}},
-            ]),
-            "reason: sites_mask_rows"
+            page_lines(l),
+            ["site a.example.com running", "site b.example.com running"],
+            "reason: mask_in_lines"
         );
     }
 
@@ -2627,6 +2669,79 @@ mod tests {
             json!([{"domain": "own.example.com", "state": "running", "site_code": "abcd2345", "can_archive": true}]),
             "reason: golive_other_code_left_out"
         );
+    }
+
+    /// A seat is opened on a site only as the card's own list names it.
+    #[test]
+    fn a_site_is_bound_only_as_its_cards_list_names_it() {
+        let l = |t: &[&str]| t.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        let list = l(&[
+            "site a.example running",
+            "site b.example stopped",
+            "site c.example running",
+            "archive a.example abcd2345 yes",
+            "archive b.example qrst6723 no",
+        ]);
+        assert_eq!(site_in(&list, "abcd2345"), Ok("a.example".into()));
+        assert_eq!(site_in(&list, "qrst6723"), Err("site_stopped"));
+        assert_eq!(
+            site_in(&list, "zzzz2345"),
+            Err("site_not_on_card"),
+            "reason: site_of_nobody"
+        );
+        assert_eq!(site_in(&[], "abcd2345"), Err("site_not_on_card"));
+        // the card asked for must be an unexpired owner card, and no other one stands in for it
+        let d = tempfile::tempdir().unwrap();
+        let far = now_unix() + 3600;
+        test_cards(
+            d.path(),
+            &[
+                ("z_old", "t-a", "owner", 1),
+                ("z_view", "t-a", "viewer", far),
+                ("z_b", "t-b", "owner", far),
+            ],
+        );
+        let on = |card: &str| site_on_card(d.path(), card, "abcd2345");
+        assert_eq!(
+            on("z_old"),
+            Err("site_card_expired"),
+            "reason: expired_card"
+        );
+        assert_eq!(
+            on("z_view"),
+            Err("ez2_no_owner_card"),
+            "reason: viewer_card"
+        );
+        assert_eq!(on("z_none"), Err("ez2_no_owner_card"));
+        // a host that cannot be reached is never a yes
+        assert!(on("z_b").is_err(), "reason: unread_host_bound");
+    }
+
+    /// Two customers' live cards: each customer's sites go through its own, the longer one while a
+    /// code is renewed; an expired customer is told so and never served by the other's card.
+    #[test]
+    fn a_customers_calls_take_that_customers_card() {
+        let d = tempfile::tempdir().unwrap();
+        test_cards(
+            d.path(),
+            &[
+                ("z_b", "t-b", "owner", 9000),
+                ("z_a1", "t-a", "owner", 200),
+                ("z_a2", "t-a", "owner", 500),
+                ("z_a3", "t-a", "viewer", 9000),
+                ("z_c", "t-c", "owner", 100),
+            ],
+        );
+        let of = |c: &str, now: u64| card_of(d.path(), c, now).map(|r| r.id);
+        assert_eq!(of("t-a", 150), Ok("z_a2".into()), "reason: card_of_renewal");
+        assert_eq!(of("t-b", 150), Ok("z_b".into()), "reason: card_of_other");
+        assert_eq!(
+            of("t-a", 500),
+            Err("site_card_expired"),
+            "reason: lent_card"
+        );
+        assert_eq!(of("t-c", 150), Err("site_card_expired"));
+        assert_eq!(of("t-d", 150), Err("ez2_no_owner_card"));
     }
 
     /// ebab8 12-02 05:36 B: `remove <domain> <code> yes|no` gives can_remove like archive gives
@@ -2814,7 +2929,7 @@ mod tests {
         // and the field is that action's own reading of the lines
         let l = ls("site shop.example.com running\ndisk shop.example.com 1 2\nbackup shop.example.com none\nplan none\n");
         for (out, want) in [
-            (Out::Sites, sites_of(&l)),
+            (Out::Sites, grouped(sites_of(&l))),
             (Out::Usage, usage_of(&l)),
             (Out::Backup, backup_of(&l)),
             (Out::Plan, plan_of(&l)),
@@ -2830,6 +2945,28 @@ mod tests {
         assert_eq!(shown[6]["out"], "plan", "reason: page_out_word");
         // 83cb183212: the card's disk total stays on the disk answer
         assert_eq!(shown[1]["out"], "disk", "reason: page_disk_word");
+    }
+
+    /// The page's site rows say their main domain, by the public suffix list.
+    #[test]
+    fn the_site_rows_say_their_main_domain() {
+        for (d, want) in [
+            ("example.com", Some("example.com")),
+            ("a.b.example.com", Some("example.com")),
+            ("example.com.tw", Some("example.com.tw")),
+            ("shop.example.com.tw", Some("example.com.tw")),
+            ("com.tw", None),
+        ] {
+            assert_eq!(
+                main_domain(d).as_deref(),
+                want,
+                "reason: main_domain_by_suffix {d}"
+            );
+        }
+        let l = ls("site shop.example.com.tw running\nsite 10.0.3.5 running\n");
+        let (_, v) = shaped(Out::Sites, &l).expect("sites");
+        assert_eq!(v[0]["main"], "example.com.tw", "reason: main_domain_on_row");
+        assert!(v[1].get("main").is_none(), "reason: main_domain_unreadable");
     }
 
     /// F23–F25 (ebab8 23:27): `site <domain>` takes one main domain of the gate's shape; the

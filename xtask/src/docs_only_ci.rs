@@ -29,6 +29,9 @@ const SELF_PATH: &str = "xtask/src/docs_only_ci.rs";
 /// The 1.x test this replaces. docs_only.py (frozen) still lists it in RUST_READ_TESTS; ci.yml's
 /// Rust-only step skips it while it is gone, and this check allows that one stale entry.
 pub const RETIRED: &str = "aib/tests/test-docs-only-ci-1ced7-1108.py";
+/// Every retired 1.x test the frozen lists may still name (the second: aib-xtask release-wf,
+/// 18992 12-09 #996); ci.yml's Rust-only step skips each while it is gone.
+pub const RETIRED_ALL: [&str; 2] = [RETIRED, crate::release_wf::RETIRED];
 
 /// Where the guard looks for code / tests naming a whitelisted doc (the .md files themselves
 /// are not scanned).
@@ -844,8 +847,10 @@ fn run_list_step(
     mode: &str,
     test_rc: i32,
     shell: &[&str],
+    retired: Option<&str>,
     retired_present: bool,
 ) -> Result<(i32, Vec<String>, String), String> {
+    let retired = retired.unwrap_or(RETIRED);
     let t = job(ci, "docs").ok_or("ci.yml: no docs job")?;
     let script = step_script(&t, marker).ok_or_else(|| format!("docs: no step {marker:?}"))?;
     let td = Tmp::new("steps")?;
@@ -856,7 +861,7 @@ fn run_list_step(
     put(&td.0, "t1.py", b"")?;
     put(&td.0, "t2.py", b"")?;
     if retired_present {
-        put(&td.0, RETIRED, b"")?;
+        put(&td.0, retired, b"")?;
     }
     let ran = td.0.join("ran.log");
     let path = format!(
@@ -875,7 +880,7 @@ fn run_list_step(
         .env("RAN", &ran)
         .env("T1", "t1.py")
         .env("T2", "t2.py")
-        .env("RETIRED", RETIRED)
+        .env("RETIRED", retired)
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("{shell:?}: {e}"))?;
@@ -897,12 +902,12 @@ const RUST_STEP: &str = "name: Python tests that read crates/ or Cargo.*";
 /// step red, with or without `bash -e`; one red test still lets the others run.
 pub fn ci_list_steps(ci: &str) -> Res {
     for marker in [MD_STEP, RUST_STEP] {
-        let (rc, got, log) = run_list_step(ci, marker, "ok", 0, &["bash", "-e"], false)?;
+        let (rc, got, log) = run_list_step(ci, marker, "ok", 0, &["bash", "-e"], None, false)?;
         ensure!(
             rc == 0 && got == ["t1.py", "t2.py"],
             "{marker} ok: rc {rc}, ran {got:?}\n{log}"
         );
-        let (rc, got, log) = run_list_step(ci, marker, "ok", 1, &["bash", "-e"], false)?;
+        let (rc, got, log) = run_list_step(ci, marker, "ok", 1, &["bash", "-e"], None, false)?;
         ensure!(
             rc != 0,
             "{marker}: a red test must turn the step red\n{log}"
@@ -913,7 +918,7 @@ pub fn ci_list_steps(ci: &str) -> Res {
         );
         for shell in [&["bash", "-e"][..], &["bash"][..]] {
             for mode in ["fail", "empty", "missing", "partial", "blank"] {
-                let (rc, got, log) = run_list_step(ci, marker, mode, 0, shell, false)?;
+                let (rc, got, log) = run_list_step(ci, marker, mode, 0, shell, None, false)?;
                 ensure!(
                     rc != 0,
                     "{marker} {shell:?}: list {mode} must be red, not green with nothing run\n{log}"
@@ -922,22 +927,21 @@ pub fn ci_list_steps(ci: &str) -> Res {
             }
         }
     }
-    // the retired 1.x test: skipped only by the Rust-only step and only while it is gone
-    let (rc, got, log) = run_list_step(ci, RUST_STEP, "retired", 0, &["bash"], false)?;
-    ensure!(
-        rc == 0 && got == ["t1.py"],
-        "Rust-only step must skip the retired {RETIRED} while it is gone: rc {rc}, ran {got:?}\n{log}"
-    );
-    let (rc, got, log) = run_list_step(ci, RUST_STEP, "retired", 0, &["bash"], true)?;
-    ensure!(
-        rc == 0 && got == [RETIRED, "t1.py"],
-        "Rust-only step must run {RETIRED} when it exists: rc {rc}, ran {got:?}\n{log}"
-    );
-    let (rc, _, log) = run_list_step(ci, MD_STEP, "retired", 0, &["bash"], false)?;
-    ensure!(
-        rc != 0,
-        "the .md step must not skip a missing {RETIRED}\n{log}"
-    );
+    // each retired 1.x test: skipped only by the Rust-only step and only while it is gone
+    for r in RETIRED_ALL {
+        let (rc, got, log) = run_list_step(ci, RUST_STEP, "retired", 0, &["bash"], Some(r), false)?;
+        ensure!(
+            rc == 0 && got == ["t1.py"],
+            "Rust-only step must skip the retired {r} while it is gone: rc {rc}, ran {got:?}\n{log}"
+        );
+        let (rc, got, log) = run_list_step(ci, RUST_STEP, "retired", 0, &["bash"], Some(r), true)?;
+        ensure!(
+            rc == 0 && got == [r, "t1.py"],
+            "Rust-only step must run {r} when it exists: rc {rc}, ran {got:?}\n{log}"
+        );
+        let (rc, _, log) = run_list_step(ci, MD_STEP, "retired", 0, &["bash"], Some(r), false)?;
+        ensure!(rc != 0, "the .md step must not skip a missing {r}\n{log}");
+    }
     Ok(())
 }
 
@@ -1640,7 +1644,7 @@ fn rust_only_cli_repo(cx: &Ctx) -> Res {
 }
 
 /// Every test that reads crates/ or Cargo.* is on RUST_READ_TESTS (a Rust-only change runs them).
-/// RUST_READ_TESTS may still name the retired 1.x test while it is gone (docs_only.py is frozen;
+/// RUST_READ_TESTS may still name the retired 1.x tests while they are gone (docs_only.py is frozen;
 /// ci.yml's Rust-only step skips it, checked by ci_list_steps).
 fn rust_read_list(cx: &Ctx) -> Res {
     let found: Vec<String> = py_tests(&cx.root)?
@@ -1649,12 +1653,8 @@ fn rust_read_list(cx: &Ctx) -> Res {
         .map(|(rel, _)| rel)
         .collect();
     let raw = cx.list("RUST_READ_TESTS")?;
-    let retired_gone = !cx.root.join(RETIRED).exists();
-    let mut listed: Vec<String> = raw
-        .iter()
-        .filter(|t| !(retired_gone && t.as_str() == RETIRED))
-        .cloned()
-        .collect();
+    let gone = |t: &str| RETIRED_ALL.contains(&t) && !cx.root.join(t).exists();
+    let mut listed: Vec<String> = raw.iter().filter(|t| !gone(t.as_str())).cloned().collect();
     listed.sort();
     ensure!(
         listed == found,

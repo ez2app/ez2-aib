@@ -66,7 +66,7 @@ ok(acts.size >= 20, 'act list read');
 for (const t of acts) {
   if (NOT_YET.has(t)) { ok(false, 'reason: not_yet_list_is_empty ' + t); continue; }
   ok(!/^card_(add|note|set)$/.test(t), 'reason: card_act_instead_of_node ' + t);
-  // 7b81e feat/trust-t1(1b6ce17d10)才有;沒進全合頭前頁面收到 unknown_act_type 就收起鈕。那片合進來後拿掉這行
+  // 7b81e feat/trust-t1(1b6ce17d10)才有;沒進全合頭前頁面收到 unknown_act_type 就收起鈕。那片fav_edit 那一道由 cmd_saves_without_act 實跑守;合進來後拿掉這行
   // 7b81e feat/gh-view-7b81e-1120(1dae7efafe)才有 gh_view;card_add 跟 card_note / card_set 一樣 aibd 都還沒有(預覽才畫)。合進來後拿掉
   if (t === 'gh_view' && !rust.includes('"gh_view"')) { ok(ws.includes('7b81e 1dae7efafe'), 'branch-only act is marked: ' + t); continue; }
   // 08de5 b66f9504ef(preview.13 的 update_* 在另一支):頁面只在 version.acts 有才叫。進來後拿掉這行
@@ -93,7 +93,7 @@ for (const t of acts) {
   // 08de5 7a feat/permtpl-08de5-1123(f511716fc1 / 855a8b487d)才有 perm_template_list / _add / _set / _remove;perm_template_apply 是 7b(未開)。
   // 頁面收到 unknown_act_type 就寫「這一版還沒有」;apply 只在 version.acts 有才放。合進來後拿掉這行
   if (/^perm_template_(list|add|set|remove|apply)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('08de5 7a f511716fc1') && ws.includes("hasAct('perm_template_apply') === true"), 'branch-only act is marked: ' + t); continue; }
-  if (/^(screen_capture|media_(get|put|webp|list|delete)|send_history_(list|delete)|fav_(add|list|tag|delete)|color_(push|list))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('IFACE-chat-tools-page-1a93b-1121') && ws.includes('const ctHas = (t) => hasAct(t) === true;'), 'branch-only act is marked: ' + t); continue; }
+  if (/^(screen_capture|media_(get|put|webp|list|delete)|send_history_(list|delete)|fav_(add|list|tag|delete|edit|move|cats_get|cats_set)|color_(push|list))$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('IFACE-chat-tools-page-1a93b-1121') && ws.includes('const ctHas = (t) => hasAct(t) === true;'), 'branch-only act is marked: ' + t); continue; }
   // 08de5 S6(頭 1ff6980ce5)才有 handoff_latest;頁面看 version.acts 才呼叫。合進來後拿掉這行
   if (t === 'handoff_latest' && !rust.includes('"' + t + '"')) { ok(ws.includes('08de5 S6 handoff_latest(頭 1ff6980ce5') && ws.includes("if (hasAct('handoff_latest') !== true) return;"), 'branch-only act is marked: ' + t); continue; }
   // 08de5 §1 才有 persona_read(還沒寫碼);頁面看 version.acts 才呼叫。合進來後拿掉這行
@@ -137,6 +137,14 @@ for (const t of acts) {
   if (t === 'text_put' && !rust.includes('"' + t + '"')) { ok(ws.includes('B42(9ad07 NOTE-long-paste 12-07') && ws.includes("ctHas('text_put')"), 'reason: branch_only_act_ungated ' + t); continue; }
   // 18992 seat_next_send(5b560 12-08 派;席的下一步由 aibd 經 system_send 送)合進來前:頁面只在 version.acts 有它才讀 next、才倒數、才送。合進來後拿掉這行
   if (t === 'seat_next_send' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!t || !m.seat || m.next || m.res || hasAct('seat_next_send') !== true) return false;"), 'reason: branch_only_act_ungated ' + t); continue; }
+  // 18992 r8 account_usage_refresh(VERIFY-ai-login-r8-facts)還沒進這條線:頁面看 version.acts 才畫「⟳ 同步上限」、才送。合進來後拿掉這行
+  if (t === 'account_usage_refresh' && !rust.includes('"' + t + '"')) { ok(ws.includes("const acuCanSync = () => typeof hasAct === 'function' && hasAct('account_usage_refresh') === true;") && ws.includes("if (!ACU_ENGINE[k] || !acuCanSync()) return;") && ws.includes("const btn = can ? `<button type=\"button\" class=\"k acsy\""), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // r9-2 常用指令(18992 12-09 約定 fav_edit abbr / pinned + fav_pin_order,排在 r8 之後寫):頁面只在 version.acts 有 fav_pin_order 才送縮寫 / 掛上 / 順序,沒有就只記本頁。合進來後拿掉這行
+  if (t === 'fav_pin_order' && !rust.includes('"' + t + '"')) { ok(ws.includes("const cmdSaves = () => ctHas('fav_pin_order');") && ws.includes("if (cmdSaves() && P.every((x) => x.id)) act('fav_pin_order',"), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // r10 併一行的快捷鍵(DECISION-onerow ⑦,aibd 同一輪做 hotkeys_get / hotkeys_set):頁面只在 version.acts 有它們才讀、才存,沒有就只記本頁並說重整會回預設。合進來後拿掉這行
+  if (/^hotkeys_(get|set)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!ctHas('hotkeys_get')) return;") && ws.includes("if (!ctHas('hotkeys_set')) { say('這版 AIB 還不會保存快捷鍵"), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // P4-b 站卡 SSH 金鑰(P4 API 草稿 r0,act 名等 18992 凍結):頁面看 version.acts 才畫鈕、才送,每顆各看各的。合進來後拿掉這行
+  if (/^site_ssh_key_(list|check|request|remove)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const sshkCan = (h, s) => hasAct('site_ssh_key_list') === true &&") && ws.includes("const canAdd = hasAct('site_ssh_key_check') === true && hasAct('site_ssh_key_request') === true;") && ws.includes("(owner || k.member === me) && hasAct('site_ssh_key_remove') === true"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -410,11 +418,83 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     for (const l of ['zh-TW', 'en', 'ja', 'ko']) ok(new RegExp("^ +" + (l === 'zh-TW' ? "'zh-TW'" : l) + ": \\{ sum: .*, none: ", 'm').test(ws.slice(a, b)), 'reason: th_words_missing_lang ' + l);
     ok(/if \(x\.closest\('\[data-thopen\]'\)\) \{ thWantSet\(true\); if \(!S\.th \|\| !S\.th\.list\) await thLoad\(\);/.test(ws) && /if \(x\.closest\('\[data-thclose\]'\)\) \{ thWantSet\(false\); S\.th = null;/.test(ws), 'reason: th_open_close_not_wired');
   }
+  // 5b560 12-09(Andy「收藏升級或重開就不見」):收藏的每一種寫法都交 aibd;用假 aibd(照 18992 dfb5dbe265 的形狀)存,另開一頁(= 重新整理)讀回要一樣
+  {
+    const a = ws.indexOf('  const CT = { att:'), b = ws.indexOf("  function favBox() { return ''; }");
+    ok(a > 0 && b > a, 'reason: fav_region_moved');
+    const store = { favs: [], cats: null, n: 0, refuse: false };
+    const fake = async (t, x) => {
+      store.calls.push([t, JSON.parse(JSON.stringify(x))]);
+      if (t === 'fav_add') { if (store.hold) await store.hold; if (store.refuse) { const e = new Error('looks_like_secret'); e.code = 'looks_like_secret'; throw e; } const old = store.favs.find((f) => (x.message_id && f.message_id === x.message_id) || (!x.message_id && !f.message_id && f.text === x.text)); if (old) return { fav_id: old.fav_id }; const f = { fav_id: 'fv_' + (++store.n), message_id: x.message_id || '', seat_id: x.seat_id || '', text: x.text, tag: x.tag || '', at: '2026-12-09T00:00:0' + store.n + 'Z' }; store.favs.unshift(f); return { fav_id: f.fav_id }; }
+      if (t === 'fav_edit') { const f = store.favs.find((y) => y.fav_id === x.fav_id); if (!f) throw new Error('404'); if ('text' in x) f.text = x.text; if ('tag' in x) f.tag = x.tag; return { done: true }; }
+      if (t === 'fav_move') { const i = store.favs.findIndex((y) => y.fav_id === x.fav_id); const [f] = store.favs.splice(i, 1); const j = x.before ? store.favs.findIndex((y) => y.fav_id === x.before) : store.favs.length; store.favs.splice(j, 0, f); return { done: true }; }
+      if (t === 'fav_delete') { store.favs = store.favs.filter((y) => y.fav_id !== x.fav_id); return { done: true }; }
+      if (t === 'fav_list') return { favorites: JSON.parse(JSON.stringify(store.favs.slice(0, x.all === true ? 1000 : 50))) }; // 照 aibd 52eba261a:沒帶 all 只回 50
+      if (t === 'fav_cats_get') return { cats: store.cats ? store.cats.slice() : [] };
+      if (t === 'fav_cats_set') { store.cats = x.cats.slice(); return { done: true }; }
+      throw new Error('unknown ' + t);
+    };
+    const page = (acts) => { const box = { fake, acts, said: [] }; vm.createContext(box);
+      vm.runInContext('const act = (t, x) => fake(t, x); const render = () => {}; const say = (m, k) => said.push([m, k]); const errText = (e) => String(e && (e.code || e.message)); const esc = (x) => String(x); const tfs = () => ""; const askLang = () => "zh-TW"; const hasAct = (t) => acts.includes(t);\n' + ws.slice(a, b) + '\nthis.F = { CT, ctFavLoad, ctFavAddText, ctFavEdit, ctFavMove, ctFavToggle, favBtn, saveFavCats, allFavCats, ctFavHtml };', box);
+      return box; };
+    const flush = () => new Promise((r) => setTimeout(r, 0));
+    const ALL = ['fav_add', 'fav_list', 'fav_edit', 'fav_move', 'fav_delete', 'fav_cats_get', 'fav_cats_set'];
+    lateChecks.push((async () => {
+      store.calls = [];
+      const p1 = page(ALL), F = p1.F; await F.ctFavLoad();
+      F.ctFavAddText('常用指令 A', '常用指令', 'custom:1'); await flush();
+      F.ctFavAddText('第二則 B', '', 'hist:2'); await flush();
+      const A = F.CT.favs.find((f) => f.text === '常用指令 A'), B = F.CT.favs.find((f) => f.text === '第二則 B');
+      ok(A && A.id && B && B.id && store.favs.length === 2, 'reason: fav_paste_not_saved ' + JSON.stringify(store.favs));
+      F.ctFavMove(A, B, -1); await flush();
+      F.ctFavEdit(A, '常用指令 A2', '對話筆記'); await flush();
+      F.CT.favCats = ['常用指令', '對話筆記', '新分類']; F.saveFavCats(); await flush();
+      F.favBtn('k1', '席說的一句', 'seat:seat_0123456789abcdef', '2026-12-09T00:00:09Z', { message_id: 'm_1', seat_id: 'seat_0123456789abcdef' }); await F.ctFavToggle('k1'); await flush();
+      F.ctFavAddText('第二則 B', '', 'hist:3'); await flush();
+      ok(F.CT.favs.length === 3 && store.favs.length === 3, 'reason: fav_dup_kept ' + F.CT.favs.length + ' ' + store.favs.length);
+      const p2 = page(ALL); await p2.F.ctFavLoad();
+      const show = (L) => L.map((f) => f.text + '|' + (f.tag || '')).join(' / ');
+      const e = store.calls.filter((c) => c[0] === 'fav_edit'); ok(e.length === 1 && e[0][1].text === '常用指令 A2' && e[0][1].tag === '對話筆記', 'reason: fav_edit_lost ' + JSON.stringify(e));
+      ok(JSON.stringify(p2.F.CT.favCats) === JSON.stringify(['常用指令', '對話筆記', '新分類']), 'reason: fav_cats_lost ' + JSON.stringify(p2.F.CT.favCats));
+      ok((p2.F.CT.favs.find((f) => f.ref.message_id === 'm_1') || {}).from === 'seat:seat_0123456789abcdef' && p2.F.CT.favs.filter((f) => !f.ref.message_id).every((f) => f.from === 'human:'), 'reason: fav_msg_ids_lost ' + JSON.stringify(p2.F.CT.favs));
+      ok(show(p2.F.CT.favs) === show(F.CT.favs) && show(p2.F.CT.favs) === '席說的一句| / 常用指令 A2|對話筆記 / 第二則 B|', 'reason: fav_lost_after_reload ' + show(p2.F.CT.favs) + ' vs ' + show(F.CT.favs));
+      // 改分類名 / 刪分類:aibd 不動收藏的 tag ⇒ 頁面逐筆 fav_edit(刪 = tag "")
+      const A2 = p2.F.CT.favs[1]; p2.F.ctFavEdit(A2, A2.text, ''); await flush();
+      ok(store.favs.find((f) => f.fav_id === A2.id).tag === '', 'reason: fav_untag_lost');
+      // aibd 拒收(像權杖)⇒ 本頁也不留
+      store.refuse = true; p2.F.ctFavAddText('x', '', 'custom:9'); await flush(); store.refuse = false;
+      ok(!p2.F.CT.favs.some((f) => f.text === 'x') && p2.said.some((m) => /looks_like_secret/.test(m[0])), 'reason: fav_refused_kept ' + JSON.stringify(p2.said));
+      // 舊 aibd(沒有這些 act):一個都不呼叫、只在本頁
+      store.calls = []; const p3 = page([]); await p3.F.ctFavLoad(); p3.F.ctFavAddText('y', '', 'custom:8'); p3.F.saveFavCats(); await flush();
+      ok(store.calls.length === 0 && p3.F.CT.favs.length === 1, 'reason: fav_offline_calls ' + JSON.stringify(store.calls));
+      // 9ad07 #977 M1:超過 50 則,重新整理後一則都不能少(fav_list 要帶 all:true)
+      store.favs = []; store.cats = null; const p4 = page(ALL); await p4.F.ctFavLoad();
+      for (let i = 0; i < 60; i++) p4.F.ctFavAddText('第 ' + i + ' 則', '', 'custom:' + i);
+      await flush(); await flush();
+      const p5 = page(ALL); await p5.F.ctFavLoad();
+      ok(store.favs.length === 60 && p5.F.CT.favs.length === 60, 'reason: fav_over_50_lost ' + store.favs.length + ' ' + p5.F.CT.favs.length);
+      // 9ad07 #977 L1:aibd 還沒回 fav_id 時改字 / 移動不能只改本頁;鈕先停用,回來後照常
+      let go; store.hold = new Promise((r) => { go = r; }); const p6 = page(ALL); await p6.F.ctFavLoad();
+      const w = p6.F.ctFavAddText('等 id 的那則', '', 'custom:w'), top = p6.F.CT.favs[1];
+      const r1 = p6.F.ctFavEdit(w, '改了', ''); p6.F.ctFavMove(w, top, 1);
+      p6.F.CT.favOpen = true; const h6 = p6.F.ctFavHtml();
+      ok(r1 === false && w.text === '等 id 的那則' && p6.F.CT.favs[0] === w && p6.said.some((m) => /稍等/.test(m[0])) && /data-fvedit="0" disabled/.test(h6) && /data-fvdel="0" disabled/.test(h6) && /data-fvmv="1:-1" disabled/.test(h6), 'reason: fav_pending_edit_local ' + JSON.stringify([r1, w.text, p6.said]));
+      store.hold = null; go(); await flush(); await flush();
+      p6.F.ctFavEdit(w, '改了', ''); await flush();
+      ok(w.id && store.favs.find((f) => f.fav_id === w.id).text === '改了' && !/data-fvedit="0" disabled/.test(p6.F.ctFavHtml()), 'reason: fav_pending_never_enabled ' + w.id);
+      // from 不是 aibd 認得的 id(seat:import / human:)⇒ 不帶 seat_id,不然整則被拒
+      store.calls = []; p6.F.favBtn('k9', '匯入的一則', 'seat:import', '', { message_id: 'm_9' }); await p6.F.ctFavToggle('k9'); await flush();
+      const add9 = store.calls.find((c) => c[0] === 'fav_add');
+      ok(add9 && !('seat_id' in add9[1]) && add9[1].message_id === 'm_9' && p6.F.CT.favs.some((f) => f.text === '匯入的一則' && f.id), 'reason: fav_bad_seat_id_sent ' + JSON.stringify(add9));
+    })());
+    ok(ws.includes("const miss = ['send_history_list', 'fav_add', 'fav_edit', 'fav_move', 'fav_cats_set', 'screen_capture'].filter((t) => !ctHas(t));"), 'reason: ct_miss_ignores_fav_acts');
+    ok(ws.includes('        ctFavMove(c.f, c.t, c.dir);') && ws.includes("if (f.tag === oldN) ctFavEdit(f, f.text, newN);") && ws.includes("if (f.tag === delN) ctFavEdit(f, f.text, '');") && ws.includes("      ctFavAddText(txt, tag, 'custom:' + Date.now());") && ws.includes("      if (f) ctFavEdit(f, txt, String(CT.favEditTag || '').trim());") && ws.includes("ctFavAddText(h.text, '', 'hist:' + Date.now(), h.at);"), 'reason: fav_clicks_not_wired');
+  }
   // ebab8 11:56:輸入框上方黃字印了 send_history_list / fav_add / screen_capture ⇒ 白話四語、灰字、只缺截圖時不出
   {
     ok(!/AIB 還沒有 \$\{esc\(miss\.join/.test(ws), 'reason: ct_miss_prints_act_names');
     ok(/\$\{miss\.some\(\(t\) => t !== 'screen_capture'\) \? `<div class="ctn ctmiss">\$\{esc\(ctMissWord\(\)\)\}<\/div>` : ''\}/.test(ws), 'reason: ct_miss_not_plain');
-    const a = ws.indexOf('  const CT_MISS = {'), b = ws.indexOf('  function chatTools() {');
+    const a = ws.indexOf('  const CT_MISS = {'), b = ws.indexOf('  // ---- r10 按鈕併成一行');
     const box = { navigator: { languages: ['ja-JP'] } }; vm.createContext(box);
     vm.runInContext('const askLang = () => { const l = String(navigator.languages[0]).toLowerCase(); return /^ja/.test(l) ? "ja" : /^en/.test(l) ? "en" : /^ko/.test(l) ? "ko" : "zh-TW"; };\n' + ws.slice(a, b) + '\nthis.w = ctMissWord;', box);
     ok(/お気に入り/.test(box.w()), 'reason: ct_miss_not_japanese');
@@ -424,13 +504,24 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   // aeb5c #972 M1:選好直接變縮圖放進 CT.att(不開標註窗、不 media_put);滿 4 張不截、不放;回的不是 PNG base64 不放
   {
     const a = ws.indexOf('  async function ctShot() {'), b = ws.indexOf('  function ctFile() {');
+    ok(ws.indexOf('  async function ctPermOpen() {') > a && ws.indexOf('  async function ctPermOpen() {') < b, 'reason: permopen_moved');
+    // 開頁、截圖、整頁重畫都不會自己叫:screen_permission_open 只出現在 ctPermOpen 裡一次;按鈕接到 ctPermOpen
+    { const n = ws.split("act('screen_permission_open'").length - 1, at = ws.indexOf("act('screen_permission_open'"), f = ws.indexOf('  async function ctPermOpen() {'), g = ws.indexOf('  function ctFile() {');
+      ok(n === 1 && at > f && at < g, 'reason: permopen_called_elsewhere ' + n);
+      ok(ws.includes("if (k === 'permopen') return ctPermOpen();") && ws.includes('data-ct="permopen" title="打開 Mac 的「螢幕錄製」設定'), 'reason: permopen_button');
+      // 5b560 12-09 r9(找不到關權限的鈕)→ r10 併一行(DECISION-onerow ②,新決定):鈕不常駐,收進滑過 📸 的選單、排第一顆,只在 aibd 說過沒允許 / 勾錯(CT.permNeed)時出;
+      // → 9ad07 #995(a):鈕一直在選單第一顆(要關權限也找得到、重新整理後也在),只有 aibd 說過沒允許 / 勾錯才變橘加 ⚠;
+      // 被拒時不另出一列;全檔只有這一顆 data-ct="permopen"
+      const sg = ws.slice(ws.indexOf('  function shotGroup() {'), ws.indexOf('  function hkClick(x) {')), pb = sg.indexOf('data-ct="permopen"'), pp = sg.indexOf('class="shotpop"'), rc = sg.indexOf('data-ct="rec"');
+      const ct = ws.slice(ws.indexOf('  function chatTools(inRow) {'), ws.indexOf('\n  }\n', ws.indexOf('  function chatTools(inRow) {')));
+      ok(pb > 0 && pp > 0 && pb < rc && sg.includes("const perm = ctHas('screen_permission_open') ? `<button type=\"button\" class=\"ctb${CT.permNeed ? ' shw' : ''}\" data-ct=\"permopen\"") && sg.includes("${CT.permNeed ? '⚠ ' : ''}打開螢幕錄製設定</button>") && !ct.includes('permopen') && !/CT\.perm \?[^:]*data-ct="permopen"/.test(ws) && ws.split('data-ct="permopen"').length === 2, 'reason: perm_button_not_always ' + [pb, pp, rc]); }
     ok(a > 0 && b > a, 'reason: ctshot_moved');
     const run = async (reply, att, txt) => {
-      const box = { calls: [], opened: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
+      const box = { calls: [], opened: [], seen: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
       vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message);\n' +
         'const b64Blob = (d, m) => ({ d, m }); const annOpen = (blob, shot) => opened.push([blob, shot]); const ctAttThumb = async (src) => "T:" + src.length;\n' +
-        'const act = async (t, f) => { calls.push(t); const r = reply(t); if (r && r.throwCode) { const e = new Error("x"); e.code = r.throwCode; throw e; } return r; };\n' +
-        ws.slice(a, b) + '\nthis.go = ctShot;', box);
+        'const act = async (t, f) => { calls.push(t); seen.push([CT.note, CT.shooting]); const r = reply(t); if (r && r.throwCode) { const e = new Error("x"); e.code = r.throwCode; throw e; } return r; };\n' +
+        ws.slice(a, b) + '\nthis.go = ctShot; this.perm = ctPermOpen;', box);
       await box.go();
       return box;
     };
@@ -460,7 +551,38 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const busy = await run(() => ({ throwCode: 'capture_busy' }));
     ok(/上一張還在選/.test(busy.CT.note) && busy.opened.length === 0 && busy.CT.att.length === 0, 'reason: busy_word ' + busy.CT.note);
     const perm = await run(() => ({ throwCode: 'screen_permission_needed' }));
-    ok(/螢幕錄製/.test(perm.CT.note), 'reason: perm_word ' + perm.CT.note);
+    ok(/螢幕錄製/.test(perm.CT.note) && perm.CT.perm === true && perm.calls.join() === 'screen_capture', 'reason: perm_word ' + perm.CT.note + ' ' + perm.CT.perm + ' ' + perm.calls);
+    // 5b560 12-09:「打開螢幕錄製設定」只在人按下時叫 screen_permission_open;叫了按鈕就收
+    const po = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : null)); po.CT.perm = true; await po.perm();
+    ok(po.calls.join() === 'screen_capture,screen_permission_open' && po.CT.perm === false && /把 aib-capture 打勾,再按一次 📸/.test(po.CT.note), 'reason: permopen_not_opened ' + po.calls + ' ' + po.CT.note);
+    const pa = await run(() => ({ result: 'settings_opened', allowed: true })); await pa.perm();
+    ok(/^已打開「螢幕錄製」設定:aib-capture 已經可以錄製螢幕;要關掉,在那一頁取消 aib-capture 的勾即可$/.test(pa.CT.note), 'reason: permopen_allowed_word ' + pa.CT.note); // H:已允許時也開那一頁 ⇒ 字說頁開了、在那裡取消(aeb5c L1)
+    // afb95 REVIEW-PR993 L2:📸 上方的提示也指名要允許的是 aib-capture(不是 AIB / aibd)
+    ok(ws.includes("'Mac 第一次要在系統設定的「螢幕錄製」允許 ' + scrApp().name + '(你自己按)'"), 'reason: shot_hint_names_capture');
+    // 5b560 12-09 r9 第二版(afb95):按過設定鈕、再按 📸 還是不准 ⇒ 照 release 頁的「安裝」段重新安裝 AIB(12-09 aeb5c M1:客人沒有換版單);頁面不教 − 移除 / + 加回路徑 / ⌘⇧G(那等於教人把權限給同帳號換過的假程式);沒按過只說按設定鈕
+    const pr = await run((t) => (t === 'screen_permission_open' ? { result: 'settings_opened', allowed: false } : { throwCode: 'screen_permission_needed' })); await pr.perm(); await pr.go();
+    // r10 併一行:鈕從 📸 旁邊收進滑過 📸 的選單(⚠),字跟著說去哪裡按
+    ok(/如果清單裡 aib-capture 已經打勾還是不行,請照 release 頁的「安裝」段重新安裝 AIB$/.test(pr.CT.note) && !/換版單/.test(ws) && pr.CT.perm === true && !/重新安裝|重裝/.test(perm.CT.note) && /滑過 📸、按選單裡的「⚠ 打開螢幕錄製設定」,系統會跳出詢問/.test(perm.CT.note) && pa.CT.permAsked === false, 'reason: restart_word ' + pr.CT.note + ' | ' + perm.CT.note);
+    ok(!/結束 AIB 再打開|請結束 AIB/.test(ws), 'reason: restart_word_misleads'); // 會誤導:重開不會讓權限回來
+    { const z = ws.slice(ws.indexOf('  async function ctShot() {'), ws.indexOf('  function ctFile() {')).split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+      ok(z.length > 1000 && !/加回|⌘⇧G|− 移除|\.ez2-aib\/bin|path:/.test(z), 'reason: perm_path_taught'); } // afb95:頁面不准教人把哪一個路徑加進清單
+    ok(po.CT.note.endsWith('只在這台是你自己在用的電腦時打勾') && /還不會核對清單裡的那一支是不是 AIB 自己裝的/.test(po.CT.note), 'reason: perm_risk_unsaid ' + po.CT.note); // 9ad07 / 5b560:B 之前照實寫殘留風險
+    // afb95 H:aibd 自己被勾 ⇒ 請人移除 aibd 那筆(按鈕照給);aib-capture 起不來 ⇒ 說停用,不給按鈕
+    const ah = await run(() => ({ throwCode: 'aibd_has_screen_permission' }));
+    ok(/^「螢幕錄製」清單裡的 aibd\(AIB 的主程式\)被打勾了.*請在清單裡選 aibd 那一筆,按清單下方的「−」把它拿掉/.test(ah.CT.note) && ah.CT.perm === true, 'reason: aibd_ticked_word ' + ah.CT.note + ' ' + ah.CT.perm);
+    const cu = await run(() => ({ throwCode: 'capture_unavailable' }));
+    ok(/截圖先停用/.test(cu.CT.note) && cu.CT.perm === false, 'reason: unavailable_word ' + cu.CT.note + ' ' + cu.CT.perm);
+    // 9ad07 #991 M1:設定鈕那邊 aib-capture 不在 / 不是這一版的 ⇒ 不叫人去勾(清單裡不會有它)
+    const cpu = await run((t) => (t === 'screen_permission_open' ? { throwCode: 'capture_unavailable' } : null)); cpu.CT.perm = true; await cpu.perm();
+    ok(/沒有要勾的;截圖先停用/.test(cpu.CT.note) && !/打勾/.test(cpu.CT.note), 'reason: permopen_unavailable_word ' + cpu.CT.note);
+    const pf = await run(() => ({ throwCode: 'open_failed' })); await pf.perm();
+    ok(/設定沒打開/.test(pf.CT.note) && pf.CT.perm === false, 'reason: permopen_fail_word ' + pf.CT.note);
+    // 5b560 r8 ④:選取期間輸入框上方不出字(會被截進圖裡),只有鈕寫「選取中…」;截好 / 取消 / 失敗 / 回的不是圖,都放回「📸 截圖」
+    for (const [nm, bx] of [['ok', p2], ['cancel', c], ['busy', busy], ['perm', perm], ['nopng', n]]) ok(JSON.stringify(bx.seen) === '[["",true]]' && bx.CT.shooting === false, 'reason: shot_hint_line_in_picture ' + nm + ' ' + JSON.stringify(bx.seen) + ' ' + bx.CT.shooting);
+    { const box = { calls: [], CT: { note: '', att: [], shooting: true } }; vm.createContext(box);
+      vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message); const act = async (t) => { calls.push(t); return {}; };\n' + ws.slice(a, b) + '\nthis.go = ctShot;', box);
+      await box.go(); ok(box.calls.length === 0 && box.CT.shooting === true, 'reason: shot_twice_while_picking'); }
+    ok(ws.includes(`const btn = CT.shooting ? '<button type="button" class="bt tab tshot on" data-ct="shot" disabled aria-busy="true" title="在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)">📸 選取中…</button>' :`) && !ws.includes("CT.note = '在螢幕上拖框選一塊"), 'reason: shot_button_not_busy');
     })());
   }
 }
@@ -752,7 +874,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     box.win = true;
     ok(box.sendKey('送出') === '(Ctrl+Enter 送出)' && box.sendKey('寄出') === '(Ctrl+Enter 寄出)', 'reason: send_key_hint_win');
     const ph = ws.match(/<textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="[^"]*"/g) || [];
-    ok(ph.length === 4 && ph.filter((x) => /\$\{sendKey\('送出'\)\}"$/.test(x)).length === 3 && ph.filter((x) => /\$\{sendKey\('寄出'\)\}"$/.test(x)).length === 1, 'reason: send_key_hint_not_on_every_composer');
+    // r10(DECISION-onerow ⑤):四個輸入框的提示字都用 sendHint(送出鍵 + 原本工具列最右那格「↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可」)
+    ok(ph.length === 4 && ph.filter((x) => /\$\{sendHint\('送出'\)\}"$/.test(x)).length === 3 && ph.filter((x) => /\$\{sendHint\('寄出'\)\}"$/.test(x)).length === 1, 'reason: send_key_hint_not_on_every_composer');
+    { const h0 = ws.indexOf('  const sendHint = '), h1 = ws.indexOf('\n', h0); vm.runInContext(ws.slice(h0, h1) + '\nthis.sendHint = sendHint;', box);
+      ok(h0 > 0 && box.sendHint('寄出') === '(Ctrl+Enter 寄出 · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)', 'reason: send_hint_lost_history_line ' + box.sendHint('寄出')); }
   }
   // 複製鈕:三種完成的訊息都有;等候列(產生中)沒有
   ok((ws.match(/\$\{copyBtn\(/g) || []).length === 5, 'reason: copy_button_not_on_replies'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」
@@ -779,7 +904,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
 // §26 對話工具:截圖 + 標註 / 取色 / 送出紀錄 / 收藏(519d0 SPEC-web-capture-history-fav r0)
 {
   const css = read('apps/web/dist/ws.css');
-  ok((ws.match(/\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp"/g) || []).length === 4, 'reason: chat_tools_row_missing');
+  // r10:單席的 📸 畫在按鈕列(chatTools(true) 不再畫一行),另外三個輸入框照舊由 chatTools() 畫「📸 截圖 | 指令」一行
+  ok((ws.match(/\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp"/g) || []).length === 3 && (ws.match(/\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp"/g) || []).length === 1, 'reason: chat_tools_row_missing');
   ok(/data-ct="shot"/.test(ws) && /data-ct="pick"/.test(ws) && /data-ct="file"/.test(ws) && /data-ct="fav"/.test(ws), 'reason: chat_tool_buttons');
   // 送出紀錄:100 則、同上一則不存、權杖樣不存、游標在第一行才吃 ↑、送成功才記
   ok(/CT\.hist\.length = Math\.min\(CT\.hist\.length, 100\)/.test(ws) && /CT\.hist\[0\]\.text === t\) return/.test(ws) && /SECRETISH\.test\(t\)\) return/.test(ws), 'reason: history_rules');
@@ -816,12 +942,22 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
 {
   const dist = path.join(root, 'apps/web/dist');
   const bad = [];
+  // 5b560 12-09 唯一例外(DECISION af9bcab0 第 2 題;aeb5c 判準:鍵名白名單,長度 1):aibd 自己在「螢幕錄製」清單被勾,那一句寫清單上顯示的名字 aibd。
+  // 以鍵名定位:ws.js 裡 'aibd_has_screen_permission' 那個分支用的常數,只放它的那一行定義;別處照擋(不以行號、不以整行字面)
+  const AIBD_KEYS = ['aibd_has_screen_permission'];
+  const wsText = fs.readFileSync(path.join(dist, 'ws.js'), 'utf8');
+  const keyUse = AIBD_KEYS.map((k) => [...wsText.matchAll(new RegExp("code === '" + k + "' \\? ([A-Z][A-Z0-9_]*) :", 'g'))]);
+  const okNames = keyUse.map((m) => (m.length === 1 ? m[0][1] : null));
+  const okDef = (l) => okNames.some((n) => n && new RegExp('^  const ' + n + " = '[^'\\\\]*';$").test(l));
+  const okUses = okNames.map((n) => (n ? (wsText.match(new RegExp('\\b' + n + '\\b', 'g')) || []).length : 0));
+  let aibdOk = 0;
   const pat2 = /['`](aibd|AIBD)(?=[ \u3000-\u9fff\uff00-\uffef])|(?<=[ \u3000-\u9fff\uff00-\uffef])(aibd|AIBD)['`]/g;
   const pat = /(?<![A-Za-z0-9_:.'\\-])(?<!叫 )(aibd|AIBD)(?![A-Za-z0-9_:.'-]| ctl| 的工具伺服器)/g;
   for (const f of fs.readdirSync(dist).filter((x) => /\.(js|html|css)$/.test(x))) {
     fs.readFileSync(path.join(dist, f), 'utf8').split('\n').forEach((l, i) => {
       const t = l.trimStart();
       if (/^(\/\/|\*|\/\*|<!--)/.test(t)) return;
+      if (f === 'ws.js' && okDef(l)) { aibdOk += 1; return; }
       const cut = l.indexOf(' // ');
       const code = cut < 0 ? l : l.slice(0, cut);
       // 字串開頭或結尾的 aibd('aibd 回了'、'連不上 aibd'):上面為了放過 'aibd' 程式比對,前後是引號就不看,這裡補(1a93b 合併時抓到 34 處)
@@ -830,6 +966,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     });
   }
   ok(bad.length === 0, 'reason: page_says_aibd (對外要寫 AIB)\n' + bad.slice(0, 20).join('\n'));
+  ok(AIBD_KEYS.length === 1 && okNames.every(Boolean) && aibdOk === 1 && okUses.every((c) => c === 2), 'reason: aibd_exception_not_one_key ' + okNames + ' ' + aibdOk);
   // 規則本身:擋得到、放得過
   const probe = (s) => s.match(pat) !== null;
   ok(probe("'連不上 aibd(重試中)'") && probe('Cannot reach aibd') && probe('<small>aibd</small>'), 'reason: brand_rule_misses');
@@ -993,6 +1130,23 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(X.apModeOf('zzz').join() === 'zzz,最高' && X.apDan('zzz') === 4 && X.apDan('constructor') === 4 && X.apModeOf('constructor')[1] === '最高' && X.apModeOf('').join() === '討論研究,低' && X.apDan('') === 1 && X.seatModeTag('zzz').includes('危險程度:最高') && X.seatModeTag('') === '', 'reason: unknown_mode_shown_as_safe');
   ok(ws.includes("m = x.mode || 'safe';") && ws.includes('<em class="adang d${apDan(m)}">${esc(apModeOf(m)[0])}</em>') && ws.includes("sel = AP_LEVEL[A.mode] ? A.mode : A.mode ? 'dgrs' : 'safe'") && ws.includes('· ${apModeOf(A.mode)[0]} · ${pn}') && ws.includes('<em class="adang d${apDan(A.mode)}">危險程度:${esc(apModeOf(A.mode)[1])}</em>') && !/AP_MODE\[A\.mode\] \|\| AP_MODE\.safe/.test(ws), 'reason: mode_falls_back_to_safe');
   ok(ws.includes("b.mode === 'host' ? '管理主機:危險程度高' : b.mode === 'site' ? '管理網站:危險程度高(推程式另外開窗)' : FP_MODE[b.mode] || b.mode + ':不認得的模式,當成最高危險', b.mode !== 'safe' && b.mode !== 'work']"), 'reason: fp_card_host_not_marked');
+  { // 一位只管一個網址:送出前多於一站就不送,四語都有這句
+    const i = ws.indexOf("if (body.mode === 'site') {"), L = ws.slice(i, ws.indexOf('\n', i)), run = new Function('A', 'body', 'ssCode', 'ssW', 'render', L + '\nreturn body;');
+    const go = (sites, provider = 'claude') => { const A = { sites, provider, siteCard: 'z_a1' }, r = run(A, { mode: 'site' }, (c) => /^[a-z0-9-]+$/.test(c), (k) => k, () => 'stopped'); return r === 'stopped' ? A.msg : r.sites.join() + '@' + r.site_card; };
+    ok(go(['s-a1']) === 's-a1@z_a1' && go(['s-a1', 's-b2']) === 'one' && go([]) === 'none' && go(['s-a1'], 'codex') === 'claudeOnly', 'reason: site_seat_one_site_page ' + go(['s-a1', 's-b2']));
+    ok((ws.slice(ws.indexOf('const SS_W = {'), ws.indexOf('const ssW =')).match(/ one: '/g) || []).length === 4, 'reason: site_seat_one_site_words'); }
+  { // aibd 開席前問主機的原因:四語各一句,畫面不露代碼;Windows 先關(列上的鈕不能按);可管的網站寫網域
+    const codes = ['site_seat_windows', 'site_not_on_card', 'site_card_expired', 'ez2_no_owner_card', 'site_stopped'], i = ws.indexOf('  const SS_W = {'), j = ws.indexOf('  function ssModeBtn(A) {', i);
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) {
+      const c = vm.createContext({ askLang: () => l, EZ_CODES: ['ez2_timeout'], ezErr: (k) => 'host:' + k, S: { version: { os: 'windows' } }, esc: String });
+      vm.runInContext(ws.slice(i, j) + ws.slice(ws.indexOf('  function ssRow(A) {'), ws.indexOf('  function seatModeTag(m) {')) + '\nthis.G = { ssErr, ssWin, ssRow };', c);
+      const said = codes.map((k) => c.G.ssErr(k)); ok(new Set(said).size === codes.length && said.every((t) => t && !/_/.test(t)), 'reason: site_ai_refusal_without_words ' + l);
+      ok(c.G.ssErr('ez2_timeout') === 'host:ez2_timeout' && c.G.ssErr('zzz') === '' && c.G.ssErr('constructor') === '', 'reason: site_ai_refusal_other_codes'); ok(c.G.ssWin() === true, 'reason: site_ai_windows_not_seen');
+      ok(c.G.ssRow({ sites: ['abcd2345'], siteDom: 'a.example' }).includes('<b>a.example</b>'), 'reason: site_ai_row_without_domain');
+    }
+    ok(ws.includes(": typeof ssWin === 'function' && ssWin() ? `<button type=\"button\" class=\"k ezsoon\" disabled"), 'reason: site_ai_open_on_windows');
+    ok(ws.includes("else if (body0 && body0.mode === 'site' && ssErr(rgCode(e))) { A.msg = ssErr(rgCode(e));"), 'reason: site_ai_refusal_not_shown');
+  }
   // 08de5 管理網站席(DESIGN-jn-siteseat r2):名字與高危險,跟管理主機同級
   ok(X.apModeOf('site').join() === '管理網站,高' && X.apDan('site') === 3 && X.seatModeTag('site').includes('smode d3'), 'reason: site_mode_level');
 }
@@ -1064,7 +1218,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     const d = mk(() => ({ carried: true, reconfirmed: true })); await d.X.carryCheck(); ok(d.X.carryLock({ mode: 'dgrs' }) === false, 'reason: carry_reconfirmed_still_locked');
     const n = mk(() => ({ state: 'confirmed' })); await n.X.carryCheck(); ok(n.X.carryLock({ mode: 'dgrs' }) === false && n.log.length === 1, 'reason: carry_normal_pair_locked');
   })());
-  ok(ws.includes("data-send=\"seat\" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}") && ws.includes("running(s.seat_id) && !carryLock(s) ? '' : 'disabled'"), 'reason: carry_send_not_disabled');
+  ok(ws.includes("data-send=\"seat\" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}") && ws.includes("const go = running(s.seat_id) && !carryLock(s) ? '' : 'disabled';") && ws.includes("data-cmdrun=\"${i}\" ${it.k === 'f' ? '' : go}"), 'reason: carry_send_not_disabled');
   ok(ws.includes("if (x.closest('[data-repair]') && !S.pair && S.carry && S.carry.carried && S.carry.can) return carryReconfirm();") && ws.includes('async function loadCore() {\n    carryCheck();') && ws.includes("&& typeof S !== 'undefined') S.pairCarried = true; // 頂部橫幅給〔重新配對〕"), 'reason: carry_not_wired');
 }
 
@@ -1119,9 +1273,12 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // 過時(又在忙 / 等決定 / 下一步換了)不送;沒這個 act 只告知;送失敗放開鎖;雜湊用 aibd 原文、卡與鎖用修剪後的
   lateChecks.push((async () => {
     // afb95 L1(5b560 定):分頁藏起來也照倒數、照送;背景計時器被放慢時照實際經過的時間扣
+    // 送出前頁面要先算 sha256;Node 的 crypto.subtle 丟到背景執行緒算,慢機上兩次 flush 還沒算完(Windows CI 一次紅在 nt_next_hidden_not_sent 0 busy)。
+    // 這裡給同一個 sha256、但在下一個 microtask 就交回,斷言不再看機器快慢;只收 SHA-256,別的演算法照實丟錯
+    const ntCrypto = { getRandomValues: (a) => require('crypto').webcrypto.getRandomValues(a), subtle: { digest: async (alg, data) => { if (alg !== 'SHA-256') throw new Error('nt test digest: ' + alg); const h = require('crypto').createHash('sha256').update(Buffer.from(data)).digest(); return h.buffer.slice(h.byteOffset, h.byteOffset + h.length); } } };
     const mkN = (acts) => { const c = mk(); const store = {}; c.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; }, get length() { return Object.keys(store).length; }, key: (i) => Object.keys(store)[i] || null };
       c.store = store; c.hasAct = (t) => acts.includes(t); c.sent = []; c.fail = null; c.act = async (t, b) => { if (c.fail) throw c.fail; c.sent.push([t, b]); return {}; };
-      c.crypto = require('crypto').webcrypto; c.TextEncoder = TextEncoder; c.X = vm.runInContext('({ ...X, NT_AUTO, ntNextSet, ntFire, ntLive, ntLockKey, ntNextFill, ntActKind, ntTick, ntLockGc, ntStay, ntCur })', c); return c; };
+      c.crypto = ntCrypto; c.TextEncoder = TextEncoder; c.X = vm.runInContext('({ ...X, NT_AUTO, ntNextSet, ntFire, ntLive, ntLockKey, ntNextFill, ntActKind, ntTick, ntLockGc, ntStay, ntCur })', c); return c; };
     const flush = () => new Promise((r) => setImmediate(r)), sha = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
     const raw = '  把第三份資料再核一次,核完寫進收據  ';
     { const c = mkN(['seat_next_send']), X = c.X; c.now.s1 = { state: 'reply', next: raw };
@@ -1301,6 +1458,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(b.style.v['--ntcap'] === '872px', 'reason: nt_cap_without_cover ' + b.style.v['--ntcap']);
     avoid = [R(1078, 240, 320, 200)]; ok(X.ntPlace(b) === true && b.style.right === '18px' && b.style.v['--ntcap'] === '432px', 'reason: nt_cap_not_under_cover ' + b.style.v['--ntcap'] + ' ' + b.style.right);
     avoid = []; X.ntPlace(b);
+    // 9ad07 #973 L1:寬版量過的上限,縮成 ≤700 的窄版(上方)時要拿掉,不然卡被舊的上限限住
+    b.style.removeProperty = function (k) { delete this.v[k]; }; b.style.v['--ntcap'] = '120px'; c.document.documentElement = { clientWidth: 680, clientHeight: 900 };
+    X.ntPlace(b); ok(!('--ntcap' in b.style.v), 'reason: nt_cap_kept_when_narrow ' + b.style.v['--ntcap']);
+    c.document.documentElement = { clientWidth: 1440, clientHeight: 900 }; X.ntPlace(b);
     avoid = [R(1078, 240, 320, 600)]; ok(X.ntPlace(b) === true && b.style.right === '386px', 'reason: nt_covers_decision_column ' + b.style.right);
     ok(['.rcol .ec.l1', '.rcol .dqbox', '.askbar button', '[data-send]'].every((q) => c.q.includes(q)), 'reason: nt_avoid_list ' + c.q);
     avoid.push(R(700, 760, 140, 40)); ok(X.ntPlace(b) === false, 'reason: nt_not_yielding_when_both_sides_cover');
@@ -1446,8 +1607,11 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // 5d33a L1:改寄給原收件席(m.to_seat),不是寄回這席自己
   ok(/const to = String\(m\.to_seat \|\| ''\), id = cinbId\(to\);/.test(ws) && /id !== S\.mode\) \{ S\.cinbAns = \{ seat: S\.mode, id: m\.id, re: true, to,/.test(ws), 'reason: cinb_resend_not_to_recipient');
   ok(/const to = A\.re \? A\.to : A\.from;/.test(seg) && /act\('message_send', \{ to_seat: to,/.test(seg), 'reason: cinb_resend_sent_to_sender');
-  // 掛在單席送出框正上方
-  ok(/\$\{cinbStrip\(s\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
+  // 掛在單席送出框正上方 → r9-1(MOCK-decide-tab / MOCK-cmdbar,Andy 12-09):待審條收進按鈕列的「待審訊息 (n)」分頁(原「讀信」那顆的位置),框上方只留回信的那一行
+  // r9-2(MOCK-cmdbar):按鈕列只留三顆 ——「等你決定 (n)」「待審訊息 (n)」「常用指令 ▴」;回報 / 交接 / 停手 / 總結收進常用指令
+  // r10(DECISION-onerow ①):併成一行 ——「📸 截圖 | 待決 | 訊息 | 指令」
+  ok(ws.includes('      <div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}\n'), 'reason: inbox_tab_not_in_row');
+  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.cpill\.curg\{background:var\(--red\)/.test(css) && /\.cpill\.cask\{background:var\(--orange\)/.test(css) && /\.ck\.csay\{background:var\(--gold2\)\}/.test(css) && /\.ck\.cblk\{background:#77777f\}/.test(css), 'reason: cinb_colors');
@@ -1661,6 +1825,19 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ctx.S.seats = []; ctx.S.personaList = [['aib000', 'AIB 夥伴'], ['p2', '別的']]; ok(ctx.apFirstDefaults({ node: '' }) === false, 'reason: first_open_defaults_with_other_personas');
     ctx.S.personaList = [['p9', '別的']]; ok(ctx.apFirstDefaults({ node: '' }) === false, 'reason: first_open_defaults_without_builtin');
     ctx.personas = keep; ctx.S.personaList = []; }
+  { // 從網站那一列按「用 AI 改這個站」:模式一直是管理網站,預設、新電腦的預設、選方案都不改它
+    const i0 = ws.indexOf('  function ssStart(A, code, card, dom) {'); ok(i0 > 0, 'reason: site_ai_start_missing'); vm.runInContext(ws.slice(i0, ws.indexOf('\n', i0)) + '\nthis.ssStart = ssStart;', ctx);
+    const d0 = ws.indexOf('    if (!A.dflt && pv) {'), dflt = new Function('A', 'pv', 'canW', ws.slice(d0, ws.indexOf('\n', d0)));
+    const keep = ctx.S.personaList, seats = ctx.S.seats; ctx.S.personaList = [['aib000', 'AIB 夥伴']]; ctx.S.seats = [];
+    const A1 = { node: '', mode: 'safe' }; ctx.ssStart(A1, 'abcd2345', 'z_a1', 'a.example'); ok(A1.provider === 'claude' && A1.mode === 'site' && A1.sites.join() === 'abcd2345' && A1.siteCard === 'z_a1' && A1.siteDom === 'a.example', 'reason: site_ai_start');
+    dflt(A1, {}, true); ok(A1.mode === 'site', 'reason: site_ai_mode_lost_to_default ' + A1.mode);
+    ok(ctx.apFirstDefaults(A1) === false && A1.mode === 'site', 'reason: site_ai_mode_lost_on_new_computer ' + A1.mode);
+    ok(A1.plan === 'custom:0' && A1.cat === 'custom', 'reason: site_ai_asks_for_a_plan_first'); // 直接到設定,不用先選分類
+    ctx.apPick(A1, 'research:0'); ok(A1.mode === 'site' && A1.plan === 'research:0', 'reason: site_ai_mode_lost_to_plan ' + A1.mode);
+    const B1 = { node: '', mode: 'safe' }; dflt(B1, {}, true); ok(B1.mode === 'work', 'reason: site_ai_changes_normal_default'); ctx.apPick(B1, 'research:0'); ok(B1.mode === 'safe', 'reason: site_ai_changes_normal_plan ' + B1.mode);
+    ok(ws.includes("if (so && ssCode(so.dataset.ssopen)) ssStart(S.add, so.dataset.ssopen, so.dataset.sscard, so.dataset.ssdom); }"), 'reason: site_ai_start_not_wired');
+    ctx.S.personaList = keep; ctx.S.seats = seats;
+  }
   ok(/if \(x\.closest\('\[data-add\],\[data-startclaude\],\[data-ssopen\]'\)\) \{\n      S\.add = \{ provider: '', mode: 'safe', persona: '', role: '', brain: '', key: idem\(\), autoGo: !!x\.closest\('\[data-startclaude\]'\) \};/.test(ws), 'reason: start_claude_not_wired');
   ok(/if \(A && A\.autoGo && A\.plan && A\.persona && !A\.busy && A\.provider === 'claude'\) \{ A\.autoGo = false; doAdd\(\); \} \}/.test(ws) && /\{ const A = S\.add; if \(A && apFirstDefaults\(A\)\) render\(\);/.test(ws), 'reason: start_claude_not_auto_open');
   ok(/<span class="none">沒有在跑的 2\.0 席<\/span>/.test(ws), 'reason: start_claude_none_label_missing');
@@ -1694,7 +1871,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       idem: () => 'k' + Math.random(), render: () => { c.renders++; }, arLoad: () => { c.loads++; }, arInUse: () => null, arState: (a) => ({ w: a.state === 'limit' ? '到上限' : '待命', dot: '' }), arHm: (sec) => (sec === 4102455600 ? '03:00' : 'x'),
       CSS: { escape: (x) => x }, document: { querySelector: () => ({ focus: () => c.focus.push(1) }) } };
     c.arHas = (t) => c.acts.includes(t);
-    vm.createContext(c); { const r0 = ws.indexOf('  const rgCode = '); vm.runInContext(ws.slice(r0, ws.indexOf('\n', r0)), c); } { const s0 = ws.indexOf('  function arSlot('); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4), c); } // 用頁面真的十格條 // 用頁面真的 rgCode(IFACE r2:開席拒 = 400 invalid_request + reason)
+    vm.createContext(c); { const r0 = ws.indexOf('  const rgCode = '); vm.runInContext(ws.slice(r0, ws.indexOf('\n', r0)), c); } { const b0 = ws.indexOf('  const acuBand = '); vm.runInContext(ws.slice(b0, ws.indexOf('\n', b0)), c); } { const s0 = ws.indexOf('  function arSlot('); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4), c); } // 用頁面真的十格條 // 用頁面真的 rgCode(IFACE r2:開席拒 = 400 invalid_request + reason)
     vm.runInContext(ws.slice(a0, a1) + '\nthis.X = { SO_FAM, SO_ERR, soCan, soErr, soList, soHtml, soSet, soMove, soPut, soOwner, soSeatHtml, soSeatClick, soSaved };', c);
     const X = c.X, ids = (L) => L.map((a) => a.id);
     // 夾具的 ordered_with:沒排 = 預設;排了 = 排到且還在的先,其餘接後;刪掉的不算
@@ -1856,7 +2033,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         { id: 'hosts', lit: true, steps: [st('host_add', true, 'ok'), st('host_reach', true, 'ok'), hh, sf] }] }, extra || {});
       r.S.guide = gH(st('host_handoff', false, 'no_container', null), st('site_first', false, 'no_receipt', 'site_first_howto'));
       let h = r.X.guideHtml();
-      ok(/title="還沒有可以交出去的測試容器\(先完成「第一個網站」\)"/.test(h) && /title="還沒開過測試站"/.test(h) && /data-gsfcopy="1">複製要給 AI 的話</.test(h) && h.includes('請 AI 夥伴照「開測試站」流程產簽核單') && !/ez2\.site|testdm/.test(h), 'reason: site_first_howto_row');
+      ok(/title="還沒有可以交出去的測試站\(先完成「第一個網站」\)"/.test(h) && /title="還沒開過測試站"/.test(h) && /data-gsfcopy="1">複製要給 AI 的話</.test(h) && h.includes('請 AI 夥伴照「開測試站」流程產簽核單') && !/ez2\.site|testdm/.test(h), 'reason: site_first_howto_row');
       { // Andy 11-29 指引卡:每一步的動作都不能弄丟;只有現在那步展開;做完的收起(滑過才出)、還沒輪到的一直看得到
         const seg = (x, id) => { const a = x.indexOf('data-gstep="' + id + '"'), b = x.indexOf('<li ', a); return x.slice(x.lastIndexOf('<li ', a), b < 0 ? x.indexOf('</ol>', a) : b); };
         const g0 = r.S.guide;
@@ -1870,7 +2047,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(cp === r.X.GUIDE_W['zh-TW'].site.prompt && /ez2-cloud-site-manual/.test(cp) && !/ez2\.site|testdm|\d+\.\d+\.\d+\.\d+/.test(cp) && /data-gsfcopy="1">已複製</.test(r.X.guideHtml()), 'reason: site_first_copy_prompt');
       r.navigator = { clipboard: { writeText: async () => { throw new Error('denied'); } } }; await r.X.sfCopy(); ok(/data-gsfcopy="1">複製要給 AI 的話</.test(r.X.guideHtml()), 'reason: site_first_copy_fail_honest');
       r.S.guide = gH(st('host_handoff', false, 'no_seat', 'open_host_seat'), st('site_first', false, 'not_registered', 'site_first_register')); h = r.X.guideHtml();
-      ok(/title="測試容器有了,還沒有一位管理主機的夥伴"/.test(h) && /title="測試站開好了,它的容器還沒登記給 AIB"/.test(h) && /data-ggo="open_host_seat"[^>]*>開一位管理主機的夥伴</.test(h) && !/data-gsfcopy/.test(h), 'reason: host_handoff_no_seat_row');
+      ok(/title="測試站有了,還沒有一位管理主機的夥伴"/.test(h) && /title="測試站開好了,但還沒登記給 AIB"/.test(h) && /data-ggo="open_host_seat"[^>]*>開一位管理主機的夥伴</.test(h) && !/data-gsfcopy/.test(h), 'reason: host_handoff_no_seat_row');
       ok(r.X.GUIDE_GO.open_host_seat.to.length === 1 && r.X.GUIDE_GO.open_host_seat.to[0] === '[data-add="1"]', 'reason: host_handoff_route_stops_at_add');
       r.hsWinWait = () => true; h = r.X.guideHtml(); ok(h.includes('這版 Windows 還不能開管理主機的夥伴'), 'reason: host_handoff_windows_words'); r.hsWinWait = undefined;
       r.S.guide = gH(st('host_handoff', true, 'ok'), st('site_first', true, 'ok'), { site_url: 'https://site-a.example.test' }); h = r.X.guideHtml();
@@ -1883,17 +2060,17 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       { const nr = (sc) => gH(st('host_handoff', false, 'no_container', 'site_first_register'), st('site_first', false, 'not_registered', 'site_first_register'), { site_code: sc, site_url: 'https://site-a.example.test' });
         r.S.guide = nr('s-abc123'); ok(!/data-gsfreg/.test(r.X.guideHtml()), 'reason: site_first_reg_needs_act');
         r.acts = ['guide_done', 'site_first_register']; h = r.X.guideHtml();
-        ok((h.match(/data-gsfreg="1"/g) || []).length === 1 && /data-gsfreg="1">登記這個測試容器<\/button><span class="stn">s-abc123<\/span>/.test(h), 'reason: site_first_reg_button');
+        ok((h.match(/data-gsfreg="1"/g) || []).length === 1 && /data-gsfreg="1">登記這個測試站<\/button><span class="stn">s-abc123<\/span>/.test(h), 'reason: site_first_reg_button');
         for (const bad of [null, '', 's0007', '../s-abc123', 's-abc123/..', 'S-ABC123', 's-abc12', 's-abc1234', 's_abc123']) { r.S.guide = nr(bad); ok(!/data-gsfreg/.test(r.X.guideHtml()), 'reason: site_first_reg_code_shape ' + bad); }
         r.S.guide = nr('s-abc123'); const fa = []; r.fingerAct = async (ty, b) => { fa.push([ty, b]); return { done: true }; }; r.guideLoad = async () => null;
         await r.X.sfReg(); ok(fa.length === 1 && fa[0][0] === 'site_first_register' && JSON.stringify(fa[0][1]) === '{"code":"s-abc123"}' && !r.S.gsfReg.busy && !r.S.gsfReg.err, 'reason: site_first_reg_sends_code_only');
         for (const bad of ['s0007', '../s-abc123']) { r.S.guide = nr(bad); fa.length = 0; await r.X.sfReg(); ok(fa.length === 0, 'reason: site_first_reg_send_checks_shape ' + bad); } r.S.guide = nr('s-abc123');
         r.errText = (e) => e.message; r.fingerAct = async () => { throw Object.assign(new Error('收據不見了'), { code: 'site_receipt_missing' }); }; await r.X.sfReg();
-        ok(/<span class="trm bad">找不到這個測試站的開站收據/.test(r.X.guideHtml()), 'reason: site_first_reg_error_shown');
+        ok(/<span class="trm bad">找不到這個測試站的開站紀錄/.test(r.X.guideHtml()), 'reason: site_first_reg_error_shown');
         r.fingerAct = async () => { throw Object.assign(new Error('原文'), { reason: 'toString' }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '原文', 'reason: site_first_reg_error_no_proto');
-        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 409, body: { reason: 'site_registered' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '這個測試容器已經登記過了', 'reason: site_first_reg_error_body_reason');
-        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 400, body: { code: 'site_receipt_bad', field: 'container.addr' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '開站收據的內容不對,請 AI 夥伴重產(欄位 container.addr)', 'reason: site_first_reg_error_field ' + r.S.gsfReg.err);
-        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 400, body: { code: 'site_receipt_bad', field: '<b>x' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '開站收據的內容不對,請 AI 夥伴重產', 'reason: site_first_reg_error_field_shape');
+        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 409, body: { reason: 'site_registered' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '這個測試站已經登記過了', 'reason: site_first_reg_error_body_reason');
+        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 400, body: { code: 'site_receipt_bad', field: 'container.addr' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '開站紀錄的內容不對,請 AI 夥伴重產(欄位 container.addr)', 'reason: site_first_reg_error_field ' + r.S.gsfReg.err);
+        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 400, body: { code: 'site_receipt_bad', field: '<b>x' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '開站紀錄的內容不對,請 AI 夥伴重產', 'reason: site_first_reg_error_field_shape');
         { const i0 = ws.indexOf('  const SF_REG_WHY = '), M = vm.runInNewContext('(' + ws.slice(ws.indexOf('{', i0), ws.indexOf('};', i0) + 1) + ')');
           ok(['site_receipt_missing', 'site_registered', 'host_name_taken', 'site_host_not_server', 'site_domain_refused', 'site_receipt_bad', 'bad_site_first_register', 'page_only', 'store', 'interfaces_unreadable'].every((k) => typeof M[k] === 'string' && M[k].length > 4), 'reason: site_first_reg_every_code_words'); }
         r.fingerAct = async () => { throw Object.assign(new Error('x'), { code: 'finger_cancel' }); }; await r.X.sfReg(); ok(!r.S.gsfReg.err, 'reason: site_first_reg_cancel_quiet');
@@ -2756,10 +2933,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(["'persona'", "'brain'", "'role'"].every((k) => ws.includes('`${mgBtn(A, ' + k + ')}${mgPanel(A, ' + k + ')}')) && ws.includes('      if (mgClick(x)) return;\n'), 'reason: s1b_merge_rows');
   // ⚙️ 自訂對話框(示意 chatBox / propose / chatDo):說要做什麼 ⇒ 用現有人格 / 第二大腦 / 角色 / 專案清單比對出建議卡;帶到下面真的帶;照這樣開 = 這一版還沒有、不送
   { const st = { reg: { brains: [{ uid: 'b1', name: '家具店客製化SEO' }, { uid: 'b2', name: 'AIB 核心開發工單' }], brainsLive: true } }, picked = [];
-    const cm = vm.createContext({ S: st, esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), AP_MODE: { safe: ['討論研究', '低'], work: ['沙盒開發', '中'], dgrs: ['完全權限', '最高'] },
+    const cm = vm.createContext({ S: st, esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), AP_MODE: { safe: ['討論研究', '低'], work: ['沙盒開發', '中'], dgrs: ['完全權限', '最高'], site: ['管理網站', '高'] },
       personas: () => [['p1', '家具店SEO主管'], ['p2', 'AIB2網頁版頁面工程師'], ['p3', 'AIB2驗收審查員']], roleList: () => [{ uid: 'author', name: '作者' }, { uid: 'reviewer', name: '審查' }], nodeOpts: () => [['G3', '主線一 自動推進']],
       apPick: (A, k) => { picked.push(k); A.plan = k; }, brainPreselect: () => {} });
-    vm.runInContext((ws.match(/  const mgNorm = [^\n]*\n/) || [''])[0] + (ws.match(/  const CH_HELLO = [\s\S]*?\n  \];\n/) || [''])[0] + fnSrc('chPick') + fnSrc('chClient') + fnSrc('chPropose') + fnSrc('chProp') + fnSrc('chBox') + fnSrc('chSend') + fnSrc('chDo') + '\nthis.F = { chPropose, chClient, chBox, chSend, chDo, CH_GO_NO };', cm);
+    vm.runInContext((ws.match(/  const mgNorm = [^\n]*\n/) || [''])[0] + (ws.match(/  const CH_HELLO = [\s\S]*?\n  \];\n/) || [''])[0] + fnSrc('chPick') + fnSrc('chClient') + fnSrc('chPropose') + fnSrc('chProp') + fnSrc('chBox') + fnSrc('chSend') + fnSrc('chDo') + '\nthis.F = { chProp, chPropose, chClient, chBox, chSend, chDo, CH_GO_NO };', cm);
     const p1 = cm.F.chPropose('幫家具店寫 SEO 文章'), p2 = cm.F.chPropose('修 AIB 網頁版的 bug,改完給人審'), p3 = cm.F.chPropose('每天整理新聞');
     ok(cm.F.chClient('幫家具店寫 SEO 文章', ['家具店SEO主管', '研究員']) === '家具店' && cm.F.chClient('每天整理新聞', ['家具店SEO主管']) === '' && cm.F.chClient('修 AIB 網頁版的 bug', ['AIB2網頁版頁面工程師']) === 'AIB', 'reason: s1b_chat_client_from_own_names');
     ok(cm.F.chClient('\u0130\u0130 幫 Acme 店寫 SEO 文章', ['acme 店seo主管']) === 'Acme', 'reason: s1b_chat_client_case_offset ' + cm.F.chClient('\u0130\u0130 幫 Acme 店寫 SEO 文章', ['acme 店seo主管']));
@@ -2773,6 +2950,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(A.chat.length === 3 && A.chat[1].t === '幫家具店寫 SEO 文章' && A.props.length === 1 && h.includes('data-chdo="0|go"') && h.includes('data-chdo="0|edit"') && h.includes('不是 AI 回的') && h.includes('data-apsub="custom:0"'), 'reason: s1b_chat_send');
     cm.F.chDo(A, 0, 'go'); ok(A.chat[A.chat.length - 1].t === cm.F.CH_GO_NO && !picked.length && !A.persona, 'reason: s1b_chat_go_not_faked');
     cm.F.chDo(A, 0, 'edit'); ok(picked[0] === 'custom:0' && A.persona === 'p1' && A.brain === 'b1' && A.mode === 'safe' && A.role === 'author' && A.chReveal, 'reason: s1b_chat_edit_fills');
+    for (const t of ['修這個站的選單', '把改好的推送上去', '幫這個站寫一篇文章']) { const B = { mode: 'site', sites: ['abcd2345'] }; cm.F.chSend(B, t); ok(cm.F.chProp(B.props[0], 0).includes('管理網站'), 'reason: site_ai_proposal_other_mode ' + t); cm.F.chDo(B, 0, 'edit'); ok(B.mode === 'site', 'reason: site_ai_mode_lost_to_proposal ' + t + ' ' + B.mode); } // 從網站列進來:說什麼都不換成別的模式(「推送」原本會變完全權限)
+    { const B = { mode: 'safe' }; cm.F.chSend(B, '把改好的推送上去'); cm.F.chDo(B, 0, 'edit'); ok(B.mode === 'dgrs', 'reason: site_ai_changes_normal_proposal ' + B.mode); }
     const X = {}; cm.F.chSend(X, '<b>x</b>'); ok(cm.F.chBox(X).includes('&lt;b&gt;x&lt;/b&gt;') && !cm.F.chBox(X).includes('<b>x</b>'), 'reason: s1b_chat_escape'); }
   ok(ws.includes("const subs = C && C.id === 'custom' ? chBox(A) : C ?") && ws.includes("if (e.target.dataset && e.target.dataset.chin && S.add && e.key === 'Enter' && !e.shiftKey && !imeBusy(e))"), 'reason: s1b_chat_wired');
   // 等你驗證卡照示意 verify-card:欄名是灰字、不吃全域 .k 的按鈕框
@@ -2841,7 +3020,10 @@ const fpcChecks = (async () => {
   // 字:表裡每一種都有動作句;權杖不上卡;aibd 給了 words / shown 就照它
   for (const [t, f] of Object.entries(ctx.FP_WHAT)) { const w = f({ name: 'n', path: '/p', mode: 'dgrs', seat_id: 'seat_a', repo: 'r', branch: 'web/x', title: 't', token: 'ghp_SECRET', provider: 'claude', old_code: 'abcde', why: 'y', every_min: 5, text: 'hi', persona_uid: 'p1' }, { plan: { head: '0123456789ab', branch: 'web/a' } }); ok(typeof w[0] === 'string' && w[0].length > 1 && Array.isArray(w[1]), 'reason: fpc_words ' + t); ok(!JSON.stringify(w).includes('ghp_SECRET'), 'reason: fpc_secret_on_card ' + t); }
   { ctx.S.hs = { list: [{ id: 'h9', name: 'site-ct' }] }; const w = ctx.FP_WHAT.managed_host_remove({ id: 'h9' }); ok(w[0] === '拿掉主機「site-ct」並收回鑰匙' && w[1].some(([k, v, up]) => k === '之後' && up === true && /正在跑的會被停掉/.test(v)), 'reason: fpc_host_remove_words'); ctx.S.hs = undefined; }
-  { const w = ctx.FP_WHAT.site_first_register && ctx.FP_WHAT.site_first_register({ code: 's-abc123' }); ok(w && /測試站 s-abc123 的容器/.test(w[0]) && /不是宿主/.test(w[0]) && w[1].some(([k, v]) => k === '主機金鑰' && /SHA256/.test(v)), 'reason: fp_site_first_register_words'); } // 6770f IFACE-site-first §二
+  { const f = ctx.FP_WHAT.site_ssh_key_remove, w = typeof f === 'function' ? f({ host_id: 'h1', site_code: 's1', fingerprint: 'SHA256:' + 'a'.repeat(43) }) : ['', []]; ok(w[0] === '撤銷網站 s1 的一把 SSH 金鑰' && w[1].some(([k, v]) => k === '鑰匙' && v === 'SHA256:' + 'a'.repeat(43)) && !JSON.stringify(w).includes('site_ssh_key'), 'reason: fpc_sshk_remove_words');
+    ctx.sshkS = () => ({ dom: 'shop.example.test' }); const w2 = f ? f({ host_id: 'h1', site_code: 's1', fingerprint: 'SHA256:' + 'a'.repeat(43) }) : ['', []]; delete ctx.sshkS;
+    ok(w2[0] === '撤銷網站 shop.example.test(s1) 的一把 SSH 金鑰' && w2[1].some(([k, v]) => k === '網站' && v === 'shop.example.test(s1)'), 'reason: fpc_sshk_remove_domain ' + w2[0]); }
+  { const w = ctx.FP_WHAT.site_first_register && ctx.FP_WHAT.site_first_register({ code: 's-abc123' }); ok(w && /測試站 s-abc123 登記/.test(w[0]) && /不是整台主機/.test(w[0]) && w[1].some(([k, v]) => k === '主機金鑰' && /SHA256/.test(v)), 'reason: fp_site_first_register_words'); } // 6770f IFACE-site-first §二
   ok(ctx.FP_WHAT.seat_open({ mode: 'dgrs', persona_uid: 'p1', repo: 'ez2-aib' })[1].some(([k, v, up]) => k === '權限' && up === true && /跟你本人一樣/.test(v)), 'reason: fpc_dgrs_not_marked_up');
   { const w = ctx.FP_WHAT.persona_propose_approve({ request_id: 'pq9', diff_sha: 'f'.repeat(64) }); ok(w[0] === '把提案寫回人格卡「寫手」' && w[1].some(([k, v, up]) => k === '改動' && v === '+3 −1 行' && up) && w[1].some(([k, v, up]) => k === '對照碼' && v === 'abcdef012345' && up), 'reason: pp_fp_card ' + JSON.stringify(w)); }
   { const w = ctx.FP_WHAT.net_card_answer({ request_id: 'r9', choice: 'hour1' }); ok(w[0] === '讓 ' + w[1][0][1] + ' 連 nas.lan' && w[1].some(([k, v, up]) => k === '目的地' && v === '192.168.1.20:445' && up) && w[1].some(([k, v, up]) => k === '開放' && v === '1 小時' && up), 'reason: net_fp_card_words ' + JSON.stringify(w)); }
@@ -3389,7 +3571,7 @@ const hsChecks = (async () => {
     vm.runInContext(ws.slice(ws.indexOf('  const SR_W = {'), ws.indexOf('  const srHost = (s) =>')), ctx); // 站容器那一段用 srW
     { const keep = S.hs.list, open0 = S.hs.open, SITE = { id: 'c1', name: 'site-a', kind: 'test_container', source: 'site' }, SRV = { id: 's1', name: 'srv-a', kind: 'server', source: 'manual', addr: '192.0.2.20' };
       S.hs.list = [SRV, SITE, { id: 'c2', name: 'plain-b', kind: 'test_container', source: 'trusted' }]; S.hs.open = ''; S.hs.f = null; let h = F.srvHtml();
-      ok(h.includes('可交給夥伴的網站容器:site-a') && h.includes('data-hsrdel="c1">收回網站鑰匙<') && !h.includes('plain-b') && !h.includes('data-hsrdel="c2"'), 'reason: sr_site_card_own ' + h);
+      ok(h.includes('可交給夥伴的網站:site-a') && h.includes('data-hsrdel="c1">收回網站鑰匙<') && !h.includes('plain-b') && !h.includes('data-hsrdel="c2"'), 'reason: sr_site_card_own ' + h);
       S.hs.list = [SRV, Object.assign({ via: 's1' }, SITE)]; ok(!F.srvHtml().includes('site-a'), 'reason: sr_site_nested_closed'); S.hs.open = 's1'; h = F.srvHtml(); ok(h.indexOf('site-a') > h.indexOf('class="hscx"') && (h.match(/class="hsc /g) || []).length === 1, 'reason: sr_site_under_its_server ' + h);
       await F.hsClick(mk('[data-hsrdel]', { hsrdel: 'c1' })); h = F.srvHtml(); ok(h.includes('收回「site-a」的鑰匙?') && h.includes('按「收回」後要按指紋') && h.includes('data-hsrdelok="c1"') && !h.includes('data-hsrdel="c1"'), 'reason: sr_site_confirm_first ' + h);
       await F.hsClick(mk('[data-hsrdelno]')); ok(S.hs.rdel === '' && F.srvHtml().includes('data-hsrdel="c1"'), 'reason: sr_site_confirm_cancel');
@@ -3434,7 +3616,7 @@ const hsChecks = (async () => {
     store.reply.managed_host_list = { hosts: [{ id: 'x1', name: 'lap', kind: 'laptop', addr: '10.0.0.9', port: 22, user: 'u' }, { id: 'x2', name: 'nok', addr: '10.0.0.7', port: 22, user: 'u' }, ct, sv] }; await F.hsLoad();
     const on = F.hsRow({ mode: 'host', hosts: [] });
     ok(on.includes('data-hspick="h1"') && !on.includes('data-hspick="x1"') && !on.includes('data-hspick="x2"') && !on.includes('data-hspick="s1"'), 'reason: hs_only_test_containers_offered');
-    ok(on.includes('<div class="aplab apgold">測試容器</div>') && !on.includes('<div class="aplab apgold">伺服器</div>'), 'reason: hs_group_title ' + on.slice(0, 600));
+    ok(on.includes('<div class="aplab apgold">測試站</div>') && !on.includes('<div class="aplab apgold">伺服器</div>'), 'reason: hs_group_title ' + on.slice(0, 600));
     store.reply.managed_host_list = keepList; await F.hsLoad(); }
   ok(ws.includes("S.pt.seat = S.add.mineSeat; S.pt.seatMsg = null;") && ws.includes("<div class=\"aplab\">套用我的權限模板</div>${ptSeatBox(x) || "), 'reason: s1d_mine_wired');
   ok(ws.includes("${why}${svl}`);") && ws.includes("${rows}${svl}${rl}${form}${hsTestChips()}") && ws.includes("if (x.closest('[data-hstest]')) { S.add.hsOffMsg = thX().testNo; return render(); }") && !ws.includes('猜 managed_host_list'), 'reason: s1f_hosts_groups');
@@ -3847,7 +4029,8 @@ const relogChecks = (async () => {
   ok(mac.card(dev({ provider: 'grok' }), 'Grok', '').includes('<span class="rlcmark rlclogo rlclogo-light"><img') && !mac.card(dev({ provider: 'codex' }), 'Codex', '').includes('rlclogo-light') && /\.rlclogo-light\{background:#fff;/.test(css), 'reason: relogcard_logo_grok_light_square');
   ok(/\.rlclogo\{background:#0c0d10;/.test(css) && !/\.rlclogo\{[^}]*var\(--rl[bi]\)/.test(css), 'reason: relogcard_logo_neutral_square');
   const hb = mac.card(dev({ provider: 'x" onclick="y' }), 'N', ''); ok(hb.includes('<span class="rlcmark">N</span>') && hb.startsWith('<div class="rlc rlc-other">') && !hb.includes('onclick="y'), 'reason: relogcard_brand_class_from_list ' + hb.slice(0, 60));
-  ok(h.includes('<div class="rlcfoot"><span>登入存在這台 Codex 自己的登入設定(夥伴讀的同一處)</span><span class="rlct">有效時間:這一版 AIB 還沒給</span></div>') && !h.includes('已複製'), 'reason: relogcard_ttl_not_given_and_not_copied_unasked');
+  // r9-3:「有效時間:這一版 AIB 還沒給」客戶看不懂 ⇒ 不寫
+  ok(h.includes('<div class="rlcfoot"><span>登入存在這台 Codex 自己的登入設定(夥伴讀的同一處)</span></div>') && !h.includes('有效時間') && !h.includes('還沒給') && !h.includes('已複製'), 'reason: relogcard_ttl_shown_or_copied_unasked');
   win.S.relog = dev(); ok(win.html('codex').includes('<li>到登入網頁的輸入框按 Ctrl+V 貼上碼</li>'), 'reason: relogcard_windows_says_ctrl_v');
   mac.S.relog = dev({ url: 'https://auth.example.test/device?user_code=WXYZ-1234' }); const ha = mac.html('codex');
   ok(mac.auto(mac.S.relog) === true && !ha.includes('rlcode') && !ha.includes('data-relogcopy') && ha.includes('碼已經帶在網址裡') && ha.includes('<div class="rlcref">對照碼 <b>WXYZ-1234</b>(登入頁上應該一樣)</div><div class="rlcrow"><a class="rlcgo" href="https://auth.example.test/device?user_code=WXYZ-1234"') && ha.includes('共 2 步'), 'reason: relogcard_code_in_url_no_paste_step ' + ha.slice(0, 200));
@@ -4064,7 +4247,7 @@ lateChecks.push((async () => {
   c.S.setOpen = false; ok(F.setBtn().includes('data-setopen="1"') && F.setHtml() === '', 'reason: om_settings_closed_by_default');
   c.S.setOpen = true; c.S.om = { d: { method: 'biometry', can_change: true } }; ok(F.setHtml().includes('本人確認方式') && F.setHtml().includes('data-setopen="0"'), 'reason: om_settings_panel');
   c.lang = 'en'; ok(F.setBtn().includes('⚙️ Settings') && F.setHtml().includes('>Close settings</button>') && !/設定/.test(F.setBtn() + F.setHtml()), 'reason: om_settings_words_follow_language'); c.lang = 'zh-TW';
-  ok(ws.includes("${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}") && ws.includes("${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); S.na = {}; naLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
+  ok(ws.includes("${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}") && ws.includes("${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}") && ws.includes("if (S.setOpen) { S.om = null; omLoad(); S.na = {}; naLoad(); S.tl = {}; tlLoad(); }") && ws.includes("if (os && S.om) { omSet(os.dataset.omset); return; }") && ws.includes("if (x.closest('[data-omask]') && S.om) { S.om.ask = true;"), 'reason: om_wired');
 })());
 // f163c L1 (a9f3d474f9): clean_empty 收到 trash_changed 後整個 optOpen 重掃，O.items 與 O.picks 換成新 id
 {
@@ -4270,7 +4453,7 @@ lateChecks.push((async () => {
     const T = []; const g = vm.createContext({ REPO_WHY: {}, S: {}, esc: (x) => String(x), render: () => {}, setTimeout: (f, ms) => { T.push(ms); return 1; }, clearTimeout: () => {}, Date });
     vm.runInContext(src + '\nthis.G = gateWhy; this.see = fpLimSee; this.on = fpLimOn; this.btn = fpLimBtn; this.left = fpLeftHtml;', g);
     const two = g.G({ reason: 'pair_touch_limited', body: { retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] } }), same = g.G({ reason: 'pair_touch_limited', body: { next_hms: ['18:16:23', '18:16:23'] } });
-    ok(two === '剛才按太多次指紋,18:16 後可按 1 次,18:21 後再 1 次;這段時間按了也不會跳出確認(10 分鐘最多 3 次、一小時最多 6 次;配對、搬席、加權限、登記倉、開席共用,取消或沒按也算)' && same.includes(',18:16 後可按 2 次;') && !/指紋窗/.test(two + same), 'reason: limit_next_two_moments ' + two);
+    ok(two === '剛才按太多次指紋,18:16 後可按 1 次,18:21 後再 1 次;這段時間按了也不會跳出確認(10 分鐘最多 3 次、一小時最多 6 次;配對、搬席、加權限、登記倉、開席共用,取消或沒按也算;重新登入、關技能、效能調整、重開席、換版後再確認另計)' && same.includes(',18:16 後可按 2 次;') && !/指紋窗/.test(two + same), 'reason: limit_next_two_moments ' + two);
     const soon = Math.floor(Date.now() / 1000) + 600;
     g.see({ reason: 'pair_touch_limited', body: { retry_at: soon, retry_hms: '18:16:23', next_hms: ['18:16:23', '18:21:05'] } });
     ok(g.on() && g.btn() === '18:16 後可再按' && T.length === 1 && T[0] > 599000 && T[0] < 601000, 'reason: limit_stops_the_button ' + g.btn() + ' ' + T);
@@ -4278,7 +4461,11 @@ lateChecks.push((async () => {
     ok(!g.on() && T.length === 1, 'reason: limit_only_its_own_code_and_future');
     g.S.oc = { d: { touch: { remaining: 2, next_at: [], next_hms: ['18:00:00', '18:00:00'] } } };
     const l2 = g.left({ mode: 'dgrs' }); g.S.oc.d.touch = { remaining: 0, next_hms: ['18:16:23', '18:21:05'] }; const l0 = g.left({ mode: 'dgrs' }), lw = g.left({ mode: 'work' }); g.S.oc.d = {}; const ln = g.left({ mode: 'dgrs' });
-    ok(l2.includes('現在還能連續按指紋 2 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算)') && l0.includes('現在不能再按指紋,18:16 後可按 1 次,18:21 後再 1 次') && lw === '' && ln === '', 'reason: limit_left_before_pressing ' + l0);
+    ok(l2.includes('現在還能連續按指紋 2 次(配對、搬席、加權限、登記倉、開席共用;取消或沒按也算;重新登入、關技能、效能調整、重開席、換版後再確認另計,不算在這裡)') && l0.includes('(配對、搬席、加權限、登記倉、開席共用;重新登入、關技能、效能調整、重開席、換版後再確認另計,不算在這裡)') && l0.includes('現在不能再按指紋,18:16 後可按 1 次,18:21 後再 1 次') && lw === '' && ln === '', 'reason: limit_left_before_pressing ' + l0);
+    { // DECISION-touch-uncounted S4/S5:aibd 說 limit: uncounted ⇒ 講不算次數那一組的上限,不講 3 / 6 次
+      const u1 = g.G({ reason: 'pair_touch_limited', body: { limit: 'uncounted', retry_hms: '18:48:45' } }), u0 = g.G({ reason: 'pair_touch_limited', body: { limit: 'uncounted' } });
+      ok(u1 === '剛才按太多次指紋,18:48 後再試(重新登入、關技能、效能調整、重開席、換版後再確認這幾種不算一般次數,但合起來 10 分鐘最多 6 次、一小時最多 12 次;取消或沒按也算)' && u0.startsWith('剛才按太多次指紋,晚點再試(') && !/最多 3 次/.test(u1 + u0), 'reason: limit_uncounted_words ' + u1);
+    }
     { // c2f0b 9778bccc3f M1:aibd 只給秒數(Windows 沒 date、不給 *_hms)⇒ 頁面照本機時區寫,不是整句空
       const hm = (x) => { const d = new Date(x * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
       const a1 = Math.floor(Date.now() / 1000) + 700, a2 = a1 + 282;
@@ -4655,12 +4842,31 @@ lateChecks.push((async () => {
   const doc = { hidden: false, activeElement: null, dlg: null, querySelector: (q) => (q === 'dialog[open]' ? doc.dlg : q === '.brandt .btype' ? btype : q === '.bar0' ? bar : null) };
   const W = { 'zh-TW': 'AIB 多 AI 工作區', en: 'AIB Multi-AI Workspace', ja: 'AIB マルチAIワークスペース', ko: 'AIB 멀티 AI 워크스페이스' };
   const box = vm.createContext({ S, uiW: () => W[lang], askLang: () => lang, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), document: doc, matchMedia: () => ({ matches: still }), setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, clearTimeout: () => {}, Date: { now: () => now }, Math });
-  vm.runInContext(ws.slice(a, b) + '\n' + ws.slice(ws.indexOf('  function counts()'), ws.indexOf('\n  }\n', ws.indexOf('  function counts()')) + 5) + '\nthis.F = { brandHtml, counts, VER_NOW, BRAND_T, brandFrames, brandWords, brandPlay, brandBack, brandMayPlay };', box);
+  vm.runInContext(ws.slice(a, b) + '\n' + ws.slice(ws.indexOf('  function counts()'), ws.indexOf('\n  }\n', ws.indexOf('  function counts()')) + 5) + '\nthis.F = { brandHtml, counts, VER_NOW, VER_PRE, BRAND_T, brandFrames, brandWords, brandPlay, brandBack, brandMayPlay };', box);
   const F = box.F;
   const h = F.brandHtml();
   ok(h === '<div class="brandt big hasver" role="img" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true" hidden><span class="btx"></span><i class="bcur"></i></span><span class="tip" role="tooltip">目前版本 0.2.0-preview.12</span></div>', 'reason: ver_tip_shows_version ' + h);
   lang = 'en'; ok(F.brandHtml().includes('>Current version 0.2.0-preview.12<') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => F.VER_NOW[l]), 'reason: ver_tip_four_languages'); lang = 'zh-TW';
   for (const bad of [undefined, null, {}, { version: '' }, { version: 5 }, { version: '<img src=x>' }, { version: 'x'.repeat(41) }]) { S.version = bad; const x = F.brandHtml(); ok(!x.includes('class="tip"') && !x.includes('tabindex') && x.includes('aria-label="AIB 多 AI 工作區"') && x.includes('>AIB</span>'), 'reason: ver_tip_none_without_a_version ' + JSON.stringify(bad)); }
+  // pv19-r3(Andy 12-08 18:3x):左上 AIB 滑過,主要版本之下一行小灰字「預覽 <名> · 安裝於 <時間>」;沒有本機候選 / 預覽就一字不差(r2 接在同一行的寫法拿掉)
+  { const TPF = (ms) => { const d = new Date(ms + 8 * 3600e3), z = (n) => String(n).padStart(2, '0'); return { y: String(d.getUTCFullYear()), mo: z(d.getUTCMonth() + 1), d: z(d.getUTCDate()), h: z(d.getUTCHours()), mi: z(d.getUTCMinutes()), s: z(d.getUTCSeconds()) }; };
+    box.Date.parse = Date.parse; box.tparts = TPF; const IA = '2026-12-08T10:23:45Z', V = '0.2.0-preview.18';
+    S.version = { version: V }; const plain = F.brandHtml();
+    S.version = { version: V, local_label: 'pv19-r3', installed_at: IA }; let x = F.brandHtml();
+    ok(x === '<div class="brandt big hasver" role="img" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.18 · 預覽 pv19-r3 · 安裝於 2026-12-08 18:23"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true" hidden><span class="btx"></span><i class="bcur"></i></span><span class="tip" role="tooltip">目前版本 0.2.0-preview.18<small class="vpre">預覽 pv19-r3 · 安裝於 2026-12-08 18:23</small></span></div>', 'reason: ver_pre_second_line ' + x);
+    ok(!x.includes('0.2.0-preview.18 · pv19'), 'reason: ver_pre_not_on_the_version_line');
+    lang = 'en'; x = F.brandHtml(); lang = 'zh-TW'; ok(x.includes('>Current version 0.2.0-preview.18<small class="vpre">Preview pv19-r3 · installed 2026-12-08 18:23</small>') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => F.VER_PRE[l] && F.VER_PRE[l].length === 2), 'reason: ver_pre_four_languages ' + x);
+    for (const ia of [undefined, null, '', 'yesterday', 5, '2026-13-99Tx']) { S.version = { version: V, local_label: 'pv19-r3', installed_at: ia }; x = F.brandHtml(); ok(x.includes('<small class="vpre">預覽 pv19-r3</small>') && !x.includes('安裝於'), 'reason: ver_pre_no_time_when_unreadable ' + JSON.stringify(ia) + ' ' + x); }
+    // 5b560 12-09:正式版(local_label null)只出「安裝於」,不出「預覽」;installed_at 讀不到就一字不差
+    const onlyAt = plain.replace('目前版本 0.2.0-preview.18"', '目前版本 0.2.0-preview.18 · 安裝於 2026-12-08 18:23"').replace('目前版本 0.2.0-preview.18</span>', '目前版本 0.2.0-preview.18<small class="vpre">安裝於 2026-12-08 18:23</small></span>');
+    ok(onlyAt !== plain && !onlyAt.includes('預覽'), 'reason: ver_pre_test_setup');
+    for (const lb of [undefined, null, '', 5, ['pv19-r3'], '<b>', 'x'.repeat(25), 'a b']) { S.version = { version: V, local_label: lb, installed_at: IA }; x = F.brandHtml(); ok(x === onlyAt, 'reason: ver_pre_published_time_only ' + JSON.stringify(lb) + ' ' + x); }
+    for (const ia of [undefined, null, '', 'yesterday', 5]) { S.version = { version: V, local_label: null, installed_at: ia }; ok(F.brandHtml() === plain, 'reason: ver_pre_published_no_time_plain ' + JSON.stringify(ia)); }
+    S.version = { version: V, preview: true, preview_name: '週五 <img>', installed_at: IA }; x = F.brandHtml(); ok(x.includes('<small class="vpre">預覽 週五 &#60;img&#62; · 安裝於 2026-12-08 18:23</small>') && !x.includes('<img>'), 'reason: ver_pre_preview_area_named_and_escaped ' + x);
+    for (const pv of [{ preview: true }, { preview: true, preview_name: '  ' }, { preview: false, preview_name: '週五' }, { preview: 'yes', preview_name: '週五' }]) { S.version = Object.assign({ version: V, installed_at: IA }, pv); ok(F.brandHtml() === onlyAt, 'reason: ver_pre_none_without_a_preview_name ' + JSON.stringify(pv)); }
+    S.version = { version: V, local_label: 'pv19-r3', preview: true, preview_name: '週五', installed_at: IA }; ok(F.brandHtml().includes('>預覽 pv19-r3 · '), 'reason: ver_pre_label_before_preview_name');
+    S.version = { version: '', local_label: 'pv19-r3', installed_at: IA }; ok(!F.brandHtml().includes('vpre') && !F.brandHtml().includes('pv19'), 'reason: ver_pre_needs_a_version');
+    S.version = { version: 'x'.repeat(41) }; }
   // 畫格:(先等)→ AIB → AI Basic → AI Best → 完整名稱 → AIB 停一下才收;每一步只多或少一個字;節奏照 Andy「太快,再慢一點」
   for (const l of ['zh-TW', 'en', 'ja', 'ko']) { lang = l; const fr = F.brandFrames(F.brandWords()), holds = fr.filter((x) => x.ms === 2350).map((x) => x.t), total = fr.reduce((n2, x) => n2 + x.ms, 0);
     ok(fr[0].t === null && fr[0].ms === 1500 && fr[fr.length - 1].t === 'AIB' && fr[fr.length - 1].ms === 1000 && JSON.stringify(holds) === JSON.stringify(['AI Basic', 'AI Best', W[l]]), 'reason: brand_frames_order ' + l + ' ' + holds.join('|'));
@@ -4691,6 +4897,32 @@ lateChecks.push((async () => {
   ok(/\.brandt\.big \.btype\{position:absolute;[^}]*white-space:nowrap;/.test(css) && /\.brandt\.big \.btype\[hidden\]\{display:none\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.brandt\.big \.btype\{display:none\}\}/.test(css), 'reason: brand_overlay_does_not_push');
   ok(/\.bar0>span\.ib\{transition:opacity \.7s ease,visibility 0s linear 0s\}/.test(css) && /\.bar0\.brandon>span\.ib,\.bar0>span\.ib\.brandhide\{opacity:0;visibility:hidden;pointer-events:none;transition:opacity \.7s ease,visibility 0s linear \.7s\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.bar0>span\.ib,\.bar0\.brandon>span\.ib,\.bar0>span\.ib\.brandhide\{opacity:1;visibility:visible;pointer-events:auto;transition:none\}\}/.test(css), 'reason: brand_ib_fades_smoothly');
   ok(ws.includes('<div class="bar0">${brandHtml()}${counts()}'), 'reason: ver_tip_wired');
+  // aeb5c 12-09(Andy r5 換版不重整,滑過還寫 r4):aibd 每重開一次都換 S.version 並重畫;「重新載入」亮過之後再換一次版也要跟;
+  // 串流斷了(aibd 重開)下一輪就核;檔不同時 AIB 旁多一顆「↻ 重新載入」
+  { const a = ws.indexOf('  async function verCheck() {'), b = ws.indexOf('\n  }\n', a) + 5;
+    const box = { S: { newVer: false }, VER: { base: null, files: 'f0', at: 0, busy: false }, cur: { instance_id: 'in_4', started_at: 't4', version: '0.2.0-preview.18', local_label: 'pv19-r4' }, files: 'f0', draws: 0 };
+    vm.createContext(box);
+    vm.runInContext('const soft = (p) => p; const get = async () => JSON.parse(JSON.stringify(cur)); const fileSig = async () => files; const render = () => { draws++; };\n' + ws.slice(a, b) + '\nthis.go = async () => { VER.at = 0; await verCheck(); };', box);
+    lateChecks.push((async () => {
+      await box.go(); const d0 = box.draws;
+      box.cur = { instance_id: 'in_5', started_at: 't5', version: '0.2.0-preview.18', local_label: 'pv19-r5' }; box.files = 'f5'; await box.go();
+      ok(box.S.version && box.S.version.local_label === 'pv19-r5' && box.S.newVer === true && box.draws === d0 + 1, 'reason: ver_swap_not_redrawn ' + JSON.stringify([box.S, box.draws]));
+      box.cur = { instance_id: 'in_6', started_at: 't6', version: '0.2.0-preview.18', local_label: 'pv19-r6' }; box.files = 'f6'; await box.go();
+      ok(box.S.version.local_label === 'pv19-r6' && box.draws === d0 + 2, 'reason: ver_swap_second_stale ' + box.S.version.local_label + ' ' + box.draws);
+      const c = { S: { newVer: false }, VER: { base: null, files: 'f0', at: 0, busy: false }, cur: { instance_id: 'in_4', started_at: 't4' }, files: 'f0', draws: 0 }; vm.createContext(c);
+      vm.runInContext('const soft = (p) => p; const get = async () => JSON.parse(JSON.stringify(cur)); const fileSig = async () => files; const render = () => { draws++; };\n' + ws.slice(a, b) + '\nthis.go = async () => { VER.at = 0; await verCheck(); };', c);
+      await c.go(); c.cur = { instance_id: 'in_4b', started_at: 't4b', local_label: 'pv19-r4b' }; await c.go();
+      ok(c.S.version && c.S.version.local_label === 'pv19-r4b' && c.S.newVer === false && c.draws === 1, 'reason: ver_restart_same_files ' + JSON.stringify([c.S, c.draws]));
+    })());
+    ok(ws.includes("    S.live = false; if (typeof VER === 'object') VER.at = 0; // aibd 重開"), 'reason: ver_stream_drop_not_rechecked');
+    const r0 = ws.indexOf('  const RELOAD_W = '), r1 = ws.indexOf('  function brandHtml() {');
+    const rb = { S: { newVer: false }, lang: 'zh-TW' }; vm.createContext(rb);
+    vm.runInContext("const esc = (x) => String(x).replace(/[&<>\"]/g, (c) => '&#' + c.charCodeAt(0) + ';'); const askLang = () => lang;\n" + ws.slice(r0, r1) + '\nthis.f = brandReload; this.W = RELOAD_W;', rb);
+    ok(rb.f() === '', 'reason: brand_reload_without_new');
+    rb.S.newVer = true; const h = rb.f();
+    ok(/^<button type="button" class="k g brel" data-reload="1" title="[^"]+">↻ 重新載入<\/button>$/.test(h) && ['zh-TW', 'en', 'ja', 'ko'].every((l) => rb.W[l] && rb.W[l].length === 2), 'reason: brand_reload_missing ' + h);
+    ok((ws.match(/<\/div>` \+ brandReload\(\);/g) || []).length === 2, 'reason: brand_reload_not_wired');
+  }
   ok(ws.includes("if (!S.brandSeen && typeof brandPlay === 'function') { S.brandSeen = true; S.brandAt = Date.now(); brandPlay(); }") && ws.includes("document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });"), 'reason: brand_play_wired');
 }
 // 新版提示與升級視窗(Andy 11-30;08de5 b66f9504ef r3)
@@ -4723,11 +4955,24 @@ lateChecks.push((async () => {
     [n, hh] = L({ light: 'yellow', light_version: '0.2.0-preview.13', preview: { latest: '0.2.0-preview.13', newer: true } });
     ok(hh.includes('<b>0.2.0-preview.13</b></div><div class="vpre">預覽 pv19-r4 · 安裝於 2026-12-08 18:23</div><div class="ulist">') && hh.includes('目前版本 0.2.0-preview.12 · 預覽 pv19-r4 · 安裝於 2026-12-08 18:23 · 有預覽版'), 'reason: upd_card_local_label_lost ' + hh.slice(0, 400));
     delete u.box.verPre; delete u.box.verPreHtml; }
+  // aeb5c #994 L1:燈卡用真的 verPre(不是替身):正式版只帶 installed_at ⇒ 燈卡與 aria-label 出「安裝於」、不出「預覽」;帶 local_label 才多「預覽 <名>」
+  { const r = mk({ upd: { info: Object.assign({}, INFO, { light: 'green' }) } }); ok(typeof r.box.verPre === 'function' && vm.runInContext('typeof verPreHtml', r.box) === 'function', 'reason: upd_card_real_verpre_in_slice');
+    r.box.Date.parse = Date.parse; r.box.tparts = (ms) => { const d = new Date(ms + 8 * 3600e3), z = (x) => String(x).padStart(2, '0'); return { y: String(d.getUTCFullYear()), mo: z(d.getUTCMonth() + 1), d: z(d.getUTCDate()), h: z(d.getUTCHours()), mi: z(d.getUTCMinutes()) }; };
+    r.S.version = { version: '0.2.0-preview.12', local_label: null, installed_at: '2026-12-08T10:23:45Z' }; let hh = r.F.brandHtml();
+    ok(hh.includes('<b>0.2.0-preview.13</b></div><div class="vpre">安裝於 2026-12-08 18:23</div>') && hh.includes('目前版本 0.2.0-preview.12 · 安裝於 2026-12-08 18:23 · 有新版本') && !hh.includes('預覽'), 'reason: upd_card_published_time_only ' + hh.slice(0, 400));
+    r.S.version = { version: '0.2.0-preview.12', local_label: 'pv19-r9', installed_at: '2026-12-08T10:23:45Z' }; hh = r.F.brandHtml();
+    ok(hh.includes('<div class="vpre">預覽 pv19-r9 · 安裝於 2026-12-08 18:23</div>'), 'reason: upd_card_local_label_and_time');
+    r.S.version = { version: '0.2.0-preview.12', local_label: null }; ok(!r.F.brandHtml().includes('vpre'), 'reason: upd_card_nothing_without_time_or_label'); }
   { const css = read('apps/web/dist/ws.css'), kf = (css.match(/@keyframes brbreath\{[^\n]*\}\}/) || [''])[0], dot = (css.match(/@keyframes brdot\{[^\n]*\}\}/) || [''])[0];
     ok(/--upd-green:#[0-9a-f]{6}; --upd-green-rgb:[\d,]+; --upd-yellow:#[0-9a-f]{6}; --upd-yellow-rgb:[\d,]+;/.test(css) && css.includes('.brandt.hasnew{--upd-c:var(--upd-green);--upd-rgb:var(--upd-green-rgb)}.brandt.hasnew.upd-yellow{--upd-c:var(--upd-yellow);--upd-rgb:var(--upd-yellow-rgb)}'), 'reason: upd_light_tokens');
     ok(kf.includes('rgba(var(--upd-rgb),') && !/rgba\(\d/.test(kf) && dot.includes('rgba(var(--upd-rgb),') && !/rgba\(\d/.test(dot), 'reason: upd_glow_not_light_colour');
     ok(/\.brandt \.bnew\{[^}]*background:var\(--upd-c\)/.test(css) && css.includes('.brandt .ucard .uvv b{color:var(--upd-c);'), 'reason: upd_mark_not_light_colour');
     ok(/\.brandt \.ucard::after\{[^}]*border:1px solid var\(--upd-c,var\(--gold\)\)/.test(css), 'reason: upd_card_frame_not_light_colour'); } // 18992 #969 N1:綠燈的卡不再是金框
+  // pv19-r3:有新版時滑過出的是升級卡;第二行小灰字放在「目前 → 新版」之下,視窗的「從」不帶
+  { const TPF = (ms) => { const d = new Date(ms + 8 * 3600e3), z = (n) => String(n).padStart(2, '0'); return { y: String(d.getUTCFullYear()), mo: z(d.getUTCMonth() + 1), d: z(d.getUTCDate()), h: z(d.getUTCHours()), mi: z(d.getUTCMinutes()), s: z(d.getUTCSeconds()) }; };
+    const l = mk({ upd: { info: INFO } }); l.box.Date.parse = Date.parse; l.box.tparts = TPF; Object.assign(l.S.version, { local_label: 'pv19-r3', installed_at: '2026-12-08T10:23:45Z' }); const x = l.F.brandHtml(); l.F.updOpen(); const d = l.F.updDlgHtml();
+    ok(x.includes('aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12 · 預覽 pv19-r3 · 安裝於 2026-12-08 18:23 · 有新版本 0.2.0-preview.13">') && x.includes('<b>0.2.0-preview.13</b></div><div class="vpre">預覽 pv19-r3 · 安裝於 2026-12-08 18:23</div>') && !x.includes(' · pv19') && d.includes('<b>0.2.0-preview.12</b>') && !d.includes('pv19'), 'reason: upd_card_pre_line ' + x);
+    const n = mk({ upd: { info: INFO } }); n.F.updOpen(); ok(!n.F.brandHtml().includes('vpre') && n.F.updDlgHtml().includes('<b>0.2.0-preview.12</b>'), 'reason: upd_card_no_pre_line_unchanged'); }
   // 看過就收(Andy 挑丙):點字框 / 開視窗算看過,停上去不算;只告訴 aibd 一次;更新的版本號再亮;aibd 記得的照它
   { const q = mk({ upd: { info: INFO }, acts: ['update_seen'] }); q.reply.update_seen = {}; const brandEl = { cls: [], classList: { add: (c) => brandEl.cls.push(c) } };
     q.box.document = { querySelector: (s) => (s === '.brandt.hasnew' ? brandEl : null) };
@@ -5342,7 +5587,7 @@ lateChecks.push((async () => {
     ok(/<span class="arhow">Key…WXYZ<\/span>/.test(h) && /<span class="arhow">OAuth<\/span>/.test(h) && /title="這台原本的登入 · 2 席在用"/.test(h), 'reason: ar_rows ' + h.slice(0, 600));
     ok(!/data-ardel=|data-armv=|data-arrelog=/.test(h) && /data-armenu="claude:a1"/.test(h) && /data-armenu="claude:a2"/.test(h), 'reason: ar_actions_not_in_menu');
     // Andy 11-28 11:53「不需要 ... 直接點擊展開即可」:沒有 … 鈕;整列可點、可用鍵盤、標 aria-expanded、列尾小箭頭
-    ok(!/armore|⋯/.test(h) && /<div class="arrow[^"]*" draggable="[a-z]+" data-arrow="claude:a1" data-armenu="claude:a1" tabindex="0" aria-expanded="false" aria-label="[^"]*點一下展開動作"/.test(h) && ws.includes("${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${menu}") && /data-arrow="claude:a1"[^>]*><span class="arline" title="[^"]*"><span class="evdrag argrip"/.test(h), 'reason: ar_row_not_clickable ' + h.slice(h.indexOf('data-arrow'), h.indexOf('data-arrow') + 400));
+    ok(!/armore|⋯/.test(h) && /<div class="arrow[^"]*" draggable="[a-z]+" data-arrow="claude:a1" data-armenu="claude:a1" tabindex="0" aria-expanded="false" aria-label="[^"]*點一下展開動作"/.test(h) && ws.includes("${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${typeof achMini === 'function' ? `<div class=\"armini\">${achMini(Array.isArray(a.usage) ? a.usage : [])}</div>` : ''}${menu}") && /data-arrow="claude:a1"[^>]*><span class="arline" title="[^"]*"><span class="evdrag argrip"/.test(h), 'reason: ar_row_not_clickable ' + h.slice(h.indexOf('data-arrow'), h.indexOf('data-arrow') + 400));
     { const m0 = c.S.ar.menu; c.S.ar.menu = 'claude:a1'; const ho = c.arHtml('claude'); c.S.ar.menu = m0; ok(/data-armenu="claude:a1" tabindex="0" aria-expanded="true" aria-label="[^"]*點一下收起動作"/.test(ho) && /data-armenu="claude:a2" tabindex="0" aria-expanded="false"/.test(ho), 'reason: ar_row_expanded_not_said'); }
     { const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(css.includes('.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;') && css.includes('.arline .arnm{flex:0 1 auto;min-width:4em}') && css.includes('.arline .arbr{flex:0 2 auto;min-width:64px;max-width:110px}') && css.includes('@container (max-width:340px){.arrow .arline .arhow{display:none}}') && css.includes('.arbox{container-type:inline-size}'), 'reason: ar_row_browser_drops_to_second_line'); }
     ok(/<span class="arline" title="原本的登入 · OAuth · 使用中 · 這台原本的登入 · 2 席在用">/.test(h), 'reason: ar_row_cut_text_no_hover ' + (h.match(/<span class="arline"[^>]*>/) || [''])[0]);
@@ -5447,7 +5692,7 @@ lateChecks.push((async () => {
   ok(ws.includes("const C = S.relogCall || null; S.relogCall = null;") && ws.includes("const r = await fingerAct(C ? C.type : 'provider_relogin', C ? C.body : { provider: pv }, ") && ws.includes("if (acct) { arLoad(true); return render(); }"), 'reason: ar_relogin_wiring');
   ok(ws.includes("S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv);") && ws.includes("if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }") && ws.includes("if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序');"), 'reason: ar_clicks_not_wired');
   ok(ws.includes("{ const b = x.closest('[data-armenu]'); if (b && !x.closest('button, select, option, input, label, .armenu, .arsub, .argrip, .arbr')) { arMenuTog(b.dataset.armenu); return; } }") && ws.includes("function arMenuTog(key) { if (!S.ar) return; S.ar.menu = S.ar.menu === key ? '' : key; render(); }") && ws.includes("if (e.target.dataset && e.target.dataset.armenu && (e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const k = e.target.dataset.armenu; arMenuTog(k);") && ws.includes("{ const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }") && ws.includes("if (a && inp) arRename(k.pv, a, inp.value); return; } }"), 'reason: ar_menu_info_rename_clicks');
-  ok(ws.includes("<span class=\"acs\">${esc(st)}</span>${relay ? '' : pick + `<span class=\"acbtn\">${btn}</span>`}</div>") && ws.includes("const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k);"), 'reason: ar_header_still_has_browser_and_relogin');
+  ok(ws.includes("<span class=\"acs\">${esc(relay ? achRelayWord(k) : st)}</span>${relay ? '' : pick + `<span class=\"acbtn\">${btn}</span>`}</div>") && ws.includes("const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k);"), 'reason: ar_header_still_has_browser_and_relogin');
   ok(ws.includes("if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; }") && ws.includes("if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { focusStay(ri);") && ws.includes("matches('[data-arrenv]') ? { a: document.activeElement.selectionStart"), 'reason: ar_rename_typing_not_kept');
   ok(ws.includes("const brw = C && C.browser ? C.browser : rlBrowserNow(pv); let opened = false;") && ws.includes("if (t && t.dataset && t.dataset.arbrowser) { const k = arKey(t.dataset.arbrowser), a = arFind(k); if (a) arBrowserSet(k.pv, a, t.value); }"), 'reason: ar_browser_relogin_wiring');
   ok(ws.includes("el.addEventListener('drop', (e) => {") && ws.includes("if (f && t && f.pv === t.pv) e.preventDefault();") && ws.includes('${open ? lines + arHtml(k) :'), 'reason: ar_drag_or_card_not_wired');
@@ -5526,6 +5771,10 @@ lateChecks.push((async () => {
   const W = box.wt('seat_1', '', ''); ok(W && W.RES.get('toolu_01AbC') && W.RES.get('toolu_01AbC').big, 'reason: big_tool_result_still_running work');
   const [ho] = mk(['big:s1:2']), pk = (ho.match(/<pre class="bigpeek">([^<]*)<\/pre>/) || ['', ''])[1];
   ok(ho.includes('aria-expanded="true">一則工具結果太大(約 258 KB 以上),已截斷,不顯示</button><pre class="bigpeek">') && pk === box.esc(big.slice(0, 2048)) + '…', 'reason: big_peek_not_2k ' + pk.length);
+  { const run = (what) => { L.n = 0; const it = (id) => L(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: {} }] } })), q = mk()[1]; q.S.out.s1.items = [it('t1'), { type: 'session.output_truncated', occurred_at: '2026-12-08T15:00:05Z', payload: what ? { what } : {} }, it('t2')]; return [q.f('seat_1').map((r) => r.h).join('\n'), q.wt('seat_1', '', '')]; };
+    const [d, W2] = run('details'), [al] = run('all'), [old, W0] = run('');
+    ok(d.includes('<div class="ev">工具的細節後面沒有存，回覆照常</div>') && al.includes('<div class="ev bad">存滿了，後面的回覆也沒有存；再啟動這一席就會繼續存</div>') && old.includes('<div class="ev bad">輸出太多,後面沒有存</div>'), 'reason: full_store_words ' + d);
+    ok((d.match(/>沒有存<\/span>/g) || []).length === 2 && !d.includes('執行中') && W2.RES.get('t1').lost && old.includes('執行中') && !W0.RES.has('t1'), 'reason: full_store_tool_runs_for_ever ' + d); }
   ok(ws.includes("const bo = x.closest('[data-bigout]'); if (bo && bo.dataset.bigout) {"), 'reason: big_click_not_wired');
   { const r0 = ws.indexOf('  function runStream(id, baseMs) {'), r1 = ws.indexOf('\n  }\n', r0); const rs = ws.slice(r0, r1);
     ok(/const s = p\.line\.trim\(\), b = bigOut\(it, p\);\n\s*if \(b\) \{ pushLine\(\{ cls: '', txt: '一則工具結果太大\(' \+ bigWord\(b\) \+ '\),已截斷,不顯示', at: it\.occurred_at \}\); continue; \}/.test(rs), 'reason: big_run_card_spilled'); } // 跑中那張卡(在想…)也不攤原始 JSON
@@ -5568,7 +5817,7 @@ lateChecks.push((async () => {
     ok(['saved.html', 'saved.js', 'ws.js', 'index.html'].every((n) => !vis(n).includes('工作台')) && vis('saved.html').includes('回工作區') && vis('ws.js').includes("progStart('打開工作區'"), 'reason: workspace_short_name'); } // Andy 05:54「名稱同意一起修正」
   // Andy 06:12「整個對話與設定的 AI logo 都跑掉了」(ebab8 MEASURE-logo-n61b:codex 圖 28.2×36、偏 3px、外環 30×34.8):圖一律框內全幅絕對置中(寬 = 高、不超過框),各家只差內距;品牌框與頭像外環固定正方
   ok(css.includes('.lg .lgi{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;box-sizing:border-box;padding:18%;object-fit:contain;display:block;pointer-events:none}') && !/\.lgi[^{}]*\{[^}]*(width|height):(?!100%)[^;}]*[;}]/.test(css.replace(/max-(width|height):100%/g, '')) && !/\.lgi[^{}]*\{[^}]*max-width:none/.test(css), 'reason: brand_img_fills_box_square');
-  ok(css.includes('border-radius:50%;aspect-ratio:1 / 1;box-sizing:border-box}') && css.includes('.pp .ppi:not(:hover):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}') && css.includes('.pp .ppi .lg.bc,.pp .ppi .lg.bx,.pp .ppi .lg.bg,.pp .ppi .lg.bp,.pp .ppi .lg.bn{border-color:transparent}'), 'reason: avatar_ring_square_single');
+  ok(css.includes('border-radius:50%;aspect-ratio:1 / 1;box-sizing:border-box}') && css.includes('.pp .ppi:not(.hov):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}') && css.includes('.pp .ppi .lg.bc,.pp .ppi .lg.bx,.pp .ppi .lg.bg,.pp .ppi .lg.bp,.pp .ppi .lg.bn{border-color:transparent}'), 'reason: avatar_ring_square_single');
   ok(last('.adlg .aptabs button').includes('display:inline-flex;align-items:center;justify-content:center;gap:6px') && last('.adlg .aptabs button.off::before').includes('content:"⊘";') && last('.aptabs .lg.sm,.seg .lg').includes('width:20px;height:20px;margin:0;padding:0;vertical-align:middle;border:1px solid rgba(255,255,255,.18)'), 'reason: brand_tab_logo_centered');
 }
 
@@ -5607,6 +5856,162 @@ lateChecks.push((async () => {
     ok(/<\/div><div class="acnote bad" role="alert">沒送出:409<\/div><div class="acsum">/.test(c0) && !/acbtn">[^]*?沒送出/.test(c0.split('class="acnote')[0]), 'reason: acu_relog_msg_not_card_line ' + c0.slice(-300)); }
   box.S.relog = null; box.loginNo = (pv) => (pv === 'codex' ? '預覽版不開瀏覽器登入' : ''); { const hn = box.f(); ok(/data-acuopen="codex"[^]*?<div class="acnote">OAuth 登入先不能用:預覽版不開瀏覽器登入<\/div>/.test(hn) && (hn.match(/class="acnote/g) || []).length === 1, 'reason: acu_login_not_allowed_no_note'); }
   box.loginNo = undefined;
+  { // Andy 12-09 r7「Codex 按重綁整個畫面暴掉」:進行中的登入卡不准塞進標題列 .acbtn;放在標題列下面整寬的 .acrl;標題列只留停用的「重綁中…」
+    const rl0 = box.relogHtml; box.relogHtml = (pv, noMsg) => (box.S.relog && box.S.relog.provider === pv && !box.S.relog.done ? `<div class="rlc rlc-${pv}">CARD:${pv}</div>` : rl0(pv, noMsg));
+    box.S.relog = { provider: 'codex', id: 'lg1', url: 'https://auth.openai.com/x', mode: 'device', left: 100 };
+    const hr = box.f(), cx = hr.slice(hr.indexOf('data-acuopen="codex"'), hr.indexOf('data-acuopen="gemini"')), head = cx.slice(0, cx.indexOf('</div>'));
+    ok(!head.includes('rlc') && head.includes('<span class="acbtn"><button type="button" class="k" disabled>重綁中…</button></span>') && cx.includes('</div><div class="acrl"><div class="rlc rlc-codex">CARD:codex</div></div>'), 'reason: ai_relog_card_in_header ' + cx.slice(0, 600));
+    const cl = hr.slice(hr.indexOf('data-acuopen="claude"'), hr.indexOf('data-acuopen="codex"'));
+    ok(!cl.includes('acrl') && cl.includes('>重綁</button>') && (hr.match(/class="acrl"/g) || []).length === 1, 'reason: ai_relog_card_other_provider');
+    box.hasAct = (t) => t === 'acct_list'; box.S.ar = { ord: {}, msg: {}, del: '', at: Date.now(), d: { plugin_on: true, providers: [{ provider: 'codex', accounts: [{ id: 'a1', label: 'x', state: 'ok' }] }], seat_orders: {} } }; const hy = box.f(); box.hasAct = undefined; delete box.S.ar;
+    const cy = hy.slice(hy.indexOf('data-acuopen="codex"'), hy.indexOf('data-acuopen="gemini"'));
+    ok(!cy.slice(0, cy.indexOf('</div>')).includes('acbtn') && cy.includes('<div class="acrl"><div class="rlc rlc-codex">CARD:codex</div></div>'), 'reason: ai_relog_card_hidden_in_relay');
+    box.S.relog = null;
+    // 一張卡丟例外只壞那一張:其他四家照常畫、整個面板不清空
+    box.relogHtml = (pv, noMsg) => { if (pv === 'codex') throw new Error('boom<x>'); return rl0(pv, noMsg); };
+    let he = ''; try { he = box.f(); } catch (e) { he = 'THREW ' + e.message; }
+    const errs = he.match(/<div class="acc acerr" role="alert">/g) || [];
+    ok(errs.length === 1 && he.includes('<b>Codex</b><span class="acs">這張卡畫不出來</span>') && he.includes('<div class="acnote bad">boom<x></div>') && ['claude', 'gemini', 'copilot', 'grok'].every((k) => he.includes(`data-acuopen="${k}"`)), 'reason: ai_card_error_takes_panel ' + he.slice(0, 200));
+    box.relogHtml = rl0;
+    const css3 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+    ok(css3.includes('.acrl{margin:6px 0 8px;min-width:0}.acrl .rlc{max-width:100%}'), 'reason: ai_relog_flow_css');
+  }
+  lateChecks.push((async () => {
+  { // r9-3 帳號 hover 卡(主人同意的帳號 hover 草圖):名字是鈕;小卡 = 登入帳號 / 方案未知 / 兩條 10 格 + 數字;三段色;太舊標橘;接力列全部帳號;沒資料不出假的
+    const L0 = {}, T = [], H = {}, mkEl = () => { const e = { style: { setProperty: (k, v) => { e.style[k] = v; } }, dataset: {}, attrs: {}, hidden: false, innerHTML: '', offsetHeight: 120, cls: new Set(), classList: { toggle: (n, v) => { if (v) e.cls.add(n); else e.cls.delete(n); } }, setAttribute: (k, v) => { e.attrs[k] = v; }, removeAttribute: (k) => { delete e.attrs[k]; } }; return e; };
+    const name = Object.assign(mkEl(), { dataset: { achov: 'claude' }, getBoundingClientRect: () => ({ left: 100, top: 200, bottom: 220, width: 50 }), closest: (q) => (q === '[data-achov]' ? name : null) });
+    let pop = null;
+    const box = Object.assign({}, { esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), localStorage: { getItem: (k) => (k in L0 ? L0[k] : null), setItem: (k, v) => { L0[k] = v; } }, act: async () => null, render: () => 0,
+      RELOG_NAME: { claude: 'Claude', codex: 'Codex' }, evFoldBtn: (attr, id, fold, cls) => `<button type="button" class="${cls}" ${attr}="${id}"></button>`, relogHtml: () => '<button type="button" class="k">登入 X</button>',
+      setTimeout: (f, ms) => { T.push([f, ms]); return T.length; }, clearTimeout: () => 0, addEventListener: (t, f) => { H['win:' + t] = f; },
+      document: { addEventListener: (t, f) => { H[t] = f; }, querySelector: (q) => (q === '[data-achov="claude"]' ? name : null), getElementById: (id) => (id === 'acpop' ? pop : null), createElement: () => mkEl(), body: { appendChild: (e) => { pop = e; } }, documentElement: { clientWidth: 1280, clientHeight: 800 } } });
+    const nowS = Math.floor(Date.now() / 1000), iso = (sec) => new Date((nowS - sec) * 1000).toISOString();
+    box.S = { acuAt: Date.now(), rlList: [], seats: [{ seat_id: 's1', provider: 'claude' }], ftab: 'login', acuOpen: {}, acu: { rows: [
+      { engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 21, observed_at: iso(60) },
+      { engine: 'claude', window: '7d', tier: 'shared', status: 'ok', used_pct: 34, resets_at: nowS + 3 * 86400, observed_at: iso(60) },
+      { engine: 'grok', window: '7d', tier: 'shared', status: 'ok', used_pct: 1, observed_at: iso(117 * 3600 + 30) } ] } };
+    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.X = { aiLoginHtml, achHtml, acSq, acuBand, achShow, achHide, acuSyncAll, achRelayWord, AH, ACH_IN, ACH_OUT };', box);
+    const X = box.X, h = X.aiLoginHtml();
+    ok(h.includes('<button type="button" class="achn" data-achov="claude" data-acuopen="claude" aria-expanded="false">Claude</button>') && (h.match(/class="achn"/g) || []).length === 5, 'reason: ah_name_not_button');
+    ok(X.ACH_IN === 120 && X.ACH_OUT === 250, 'reason: ah_timing');
+    ok(['lo', 'lo', 'hi', 'hi', 'full', 'full'].join() === [0, 59, 60, 84, 85, 100].map(X.acuBand).join(), 'reason: ah_bands');
+    const on = (p) => (X.acSq(p).match(/class="on"/g) || []).length;
+    ok(on(0) === 0 && on(4) === 1 && on(5) === 1 && on(62) === 6 && on(100) === 10 && X.acSq(null).includes('acsq none'), 'reason: ah_squares');
+    const c = X.achHtml('claude');
+    ok(/^<div class="acpt">登入帳號 · 上限取回 \d\d:\d\d\(1 分鐘前\)<\/div>/.test(c) && c.includes('<span class="acpe">這台的登入</span><span class="acplan unk">方案未知</span><span class="actag use">使用中</span>'), 'reason: ah_single_head ' + c.slice(0, 300));
+    ok(c.includes('5 小時<span class="acsq lo"') && c.includes('<b>21%</b>') && c.includes('每週<span class="acsq lo"') && c.includes('<b>34%</b>') && /每週 \d+\/\d+\([日一二三四五六]\) \d\d:\d\d 重置/.test(c), 'reason: ah_single_numbers');
+    ok(!c.includes('<button') && !c.includes('改用這個') && !c.includes('登出') && !c.includes('@') && !c.includes('Max') && !c.includes('Pro'), 'reason: ah_fake_data_or_buttons');
+    const g = X.achHtml('grok');
+    ok(g.includes('<span class="acpold">上限取回 117 小時前,可能不準</span>') && g.includes('5 小時<span class="acsq none" aria-hidden="true"></span><b>—</b>') && g.includes('<b>1%</b>') && g.includes('<div class="acpf">數字太舊;要新的 → 按「重綁」</div>') && g.includes('<span class="actag next">已登入</span>'), 'reason: ah_old ' + g);
+    ok(X.achHtml('copilot').includes('<span class="acpold">還沒取回過上限</span>') && X.achHtml('copilot').includes('還沒量到'), 'reason: ah_never');
+    box.hasAct = (t) => t === 'account_usage_refresh' || t === 'acct_list';
+    ok(X.achHtml('grok').includes('⟳ 按「同步上限」重新取;還是舊的 → 按「重綁」'), 'reason: ah_old_sync_word');
+    box.S.ar = { ord: {}, msg: {}, del: '', at: Date.now(), d: { plugin_on: false, providers: [], seat_orders: {} } };
+    ok(X.achHtml('claude').includes('沒裝多帳號接力 · 到「外掛」可打開'), 'reason: ah_plugin_off_foot');
+    box.S.ar.d = { plugin_on: true, seat_orders: {}, providers: [{ provider: 'codex', accounts: [
+      { id: 'codex:first', first: true, state: 'ok', usage: [{ window: '5h', tier: 'shared', used_pct: 62 }, { window: '7d', tier: 'shared', used_pct: 40 }] },
+      { id: 'codex:b', label: '工作', state: 'ok', usage: [{ window: '5h', tier: 'shared', used_pct: 5 }] },
+      { id: 'codex:c', label: '備用<x>', state: 'limit', usage: [{ window: '5h', tier: 'shared', used_pct: 100, resets_at: nowS + 3600 }] }] }] };
+    const r = X.achHtml('codex');
+    ok(r.startsWith('<div class="acpt">接力順序 ①→②→③ · 用到上限自動換下一個 · ') && r.includes('① 原本的登入</span><span class="acplan unk">方案未知</span><span class="actag use">使用中</span>') && r.includes('② 工作</span><span class="acplan unk">方案未知</span><span class="actag next">下一個</span>') && /③ 備用&lt;x&gt;<\/span><span class="acplan unk">方案未知<\/span><span class="actag full">上限 · \d\d:\d\d 恢復<\/span>/.test(r), 'reason: ah_relay ' + r.slice(0, 600));
+    ok(r.includes('5 小時<span class="acsq hi"') && r.includes('<b>62%</b>') && r.includes('5 小時<span class="acsq full"') && r.includes('<b>100%</b>') && r.includes('卡片上的大條 = 使用中那個帳號的用量') && !r.includes('沒裝多帳號接力'), 'reason: ah_relay_numbers');
+    box.S.acuOpen.codex = true; { const hx = X.aiLoginHtml(), cx = hx.slice(hx.indexOf('data-achov="codex"'), hx.indexOf('data-achov="gemini"'));
+      ok(X.achRelayWord('codex') === '3 個帳號 · 使用中 ①' && cx.includes('<span class="acs">3 個帳號 · 使用中 ①</span>') && (cx.match(/<div class="armini"><div class="acmini"><span class="acmi">5 小時<span class="acsq /g) || []).length === 3 && cx.includes('<span class="acsq full"'), 'reason: ah_open_relay_rows ' + (cx.match(/armini/g) || []).length + cx.slice(cx.indexOf('armini') - 50, cx.indexOf('armini') + 400)); }
+    ok(X.aiLoginHtml().includes('<b class="arnm" title="工作">工作</b>'), 'reason: ah_relay_name_no_title');
+    box.S.acuOpen.codex = false;
+    box.S.acuOpen.claude = true; { const hc = X.aiLoginHtml(); ok(hc.includes('<span class="acn">每週</span>') && !hc.includes('每1週'), 'reason: ah_week_word'); } box.S.acuOpen.claude = false;
+    // 「全部同步」:有 refresh 才出;只叫會回報額度的兩家(分不出帳號,不假裝每組各自同步)
+    const h2 = X.aiLoginHtml(); ok(h2.includes('<div class="acall"><button type="button" class="k acsy" data-acusyncall="1">⟳ 全部同步</button></div>') && !/data-acusync="[a-z]+:/.test(h2), 'reason: ah_sync_all_button');
+    const asked = []; box.act = async (t, bd) => { asked.push(t + ':' + bd.provider); return { state: 'ok', rows: [] }; }; X.acuSyncAll(); await new Promise((rs) => setImmediate(rs));
+    ok(asked.sort().join() === 'account_usage_refresh:claude,account_usage_refresh:codex', 'reason: ah_sync_all_calls ' + asked.join());
+    box.hasAct = undefined; ok(!X.aiLoginHtml().includes('data-acusyncall'), 'reason: ah_sync_all_without_act');
+    // 滑過:0.12 秒才出、離開 0.25 秒收;進到小卡不收;展開中不出;Esc 收;小卡在 body 上、fixed 定位
+    ok(typeof H.pointerover === 'function' && typeof H.pointerout === 'function' && typeof H.focusin === 'function' && typeof H.keydown === 'function' && typeof H['win:scroll'] === 'function', 'reason: ah_not_wired');
+    T.length = 0; H.pointerover({ target: name }); ok(T.length === 1 && T[0][1] === 120 && !X.AH.k, 'reason: ah_shows_at_once'); T[0][0]();
+    ok(pop && !pop.hidden && X.AH.k === 'claude' && pop.innerHTML.includes('這台的登入') && pop.attrs.role === 'tooltip' && name.attrs['aria-describedby'] === 'acpop' && pop.style.left === '88px' && pop.style.top === '228px' && pop.style.width === '390px', 'reason: ah_show_place ' + JSON.stringify(pop && pop.style));
+    const inPop = { closest: (q) => (q === '#acpop' ? pop : null) };
+    T.length = 0; H.pointerout({ target: name, relatedTarget: inPop }); ok(T.length === 0 && !pop.hidden, 'reason: ah_hides_on_way_to_card');
+    H.pointerout({ target: inPop, relatedTarget: { closest: () => null } }); ok(T.length === 1 && T[0][1] === 250 && !pop.hidden, 'reason: ah_hide_timing'); T[0][0]();
+    ok(pop.hidden && !X.AH.k && !name.attrs['aria-describedby'], 'reason: ah_not_hidden');
+    X.achShow('claude'); H.keydown({ key: 'Escape' }); ok(pop.hidden, 'reason: ah_esc');
+    X.achShow('claude'); T.length = 0; H.pointermove({ target: name }); ok(T.length === 0, 'reason: ah_move_on_name_hides'); H.pointermove({ target: { closest: () => null } }); H.pointermove({ target: { closest: () => null } });
+    ok(T.length === 1 && T[0][1] === 250 && !pop.hidden, 'reason: ah_move_away_timer ' + T.length); T[0][0](); ok(pop.hidden, 'reason: ah_move_away_not_hidden');
+    box.S.acuOpen.claude = true; T.length = 0; H.pointerover({ target: name }); ok(T.length === 0, 'reason: ah_shows_when_open'); X.achShow('claude'); ok(pop.hidden, 'reason: ah_show_open_card');
+    box.S.acuOpen.claude = false; name.getBoundingClientRect = () => ({ left: 1250, top: 700, bottom: 720, width: 40 }); X.achShow('claude');
+    ok(pop.style.left === '882px' && pop.style.top === '572px' && pop.cls.has('up'), 'reason: ah_place_edges ' + JSON.stringify(pop.style));
+    const css5 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+    ok(css5.includes('@container (max-width:400px){.arrow .arline{flex-wrap:wrap;row-gap:4px}.arline .arnm{flex:1 1 auto}.arline .arst{overflow:visible;flex:0 0 auto}.arrow .arline .arbr{order:9;flex:1 1 100%;max-width:none;') && css5.includes('cursor:pointer;text-align:left;min-width:0;justify-self:start;max-width:100%;width:auto}') && css5.includes('.acpop{position:fixed;z-index:60;') && css5.includes('.acsq.lo i.on{background:var(--green)}.acsq.hi i.on{background:var(--gold)}.acsq.full i.on{background:var(--red)}') && css5.includes('.acc .acq .acmb u.on{background:var(--green)}') && css5.includes('.acl.lo .acb i.on{background:var(--green)}'), 'reason: ah_css');
+  }
+  })());
+  lateChecks.push((async (box0) => { // 5b560 r8 ③:每張卡「⟳ 同步上限」+ 取回時間;超過 30 分標橘、寫按同步;沒有 act 不畫鈕;取不到 / 限流寫原因、不冒充新值
+    const box = Object.assign({}, box0, { S: { acuAt: Date.now(), rlList: box0.S.rlList, seats: [], ftab: 'x' }, loginNo: undefined, arOn: undefined }); // 自己一個 context:不動到後面同步測試用的 box
+    vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = aiLoginHtml; this.acuSync = acuSync;', box);
+    const nowS = Math.floor(Date.now() / 1000), iso2 = (sec) => new Date((nowS - sec) * 1000).toISOString();
+    box.S.acu = { rows: [
+      { engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 21, observed_at: iso2(117 * 3600) },
+      { engine: 'codex', window: '5h', tier: 'shared', status: 'ok', used_pct: 1, observed_at: iso2(45 * 60), fetched_at: iso2(10 * 60) }, // 量到 45m 前、aibd 10m 前才存:仍算舊
+      { engine: 'grok', window: '5h', tier: 'shared', status: 'ok', used_pct: 3, observed_at: iso2(5 * 60) } ] };
+    box.S.acuOpen = { claude: true, codex: true }; box.hasAct = undefined;
+    const seg = (h, k, nx) => h.slice(h.indexOf(`data-acuopen="${k}"`), nx ? h.indexOf(`data-acuopen="${nx}"`) : undefined);
+    const h0 = box.f();
+    ok(!h0.includes('data-acusync') && (h0.match(/<div class="acsync">/g) || []).length === 5, 'reason: usage_sync_btn_without_act');
+    ok(/<span class="acft old">量到 \d\d:\d\d\(117h 前\) · 太舊了<\/span>/.test(seg(h0, 'claude', 'codex')) && /<span class="acm old">過期:117h<\/span>/.test(seg(h0, 'claude', 'codex')), 'reason: usage_old_not_orange ' + seg(h0, 'claude', 'codex').slice(-400));
+    ok(/<span class="acft old">量到 \d\d:\d\d\(45m 前\) · 太舊了<\/span>/.test(seg(h0, 'codex', 'gemini')) && seg(h0, 'codex', 'gemini').includes('<span class="acm old">量於 45m 前</span>'), 'reason: usage_old_hidden_by_fetch ' + seg(h0, 'codex', 'gemini').slice(-300));
+    ok(/<span class="acft">量到 \d\d:\d\d\(5m 前\)<\/span>/.test(seg(h0, 'grok')) && seg(h0, 'gemini', 'copilot').includes('<span class="acft old">還沒量到過 · 太舊了</span>'), 'reason: usage_fresh_marked_old');
+    box.hasAct = (t) => t === 'account_usage_refresh';
+    const h1 = box.f();
+    ok(['claude', 'codex', 'gemini', 'copilot', 'grok'].every((k) => seg(h1, k).includes(`<button type="button" class="k acsy" data-acusync="${k}">⟳ 同步上限</button>`)) && seg(h1, 'claude', 'codex').includes('· 太舊了,按同步</span>'), 'reason: usage_sync_btn_missing');
+    const sent = []; let ans = null; const timers = []; box.setTimeout = (f, ms) => { timers.push(ms); return 1; };
+    box.act = async (t, b) => { sent.push([t, b]); if (ans instanceof Error) throw ans; return ans; };
+    ans = { state: 'ok', provider: 'claude', fetched_at: new Date().toISOString(), source: 'x', rows: [{ engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 40, observed_at: new Date().toISOString() }, { engine: 'codex', window: '5h', used_pct: 99 }] };
+    await box.acuSync('claude');
+    const cl = box.S.acu.rows.filter((r) => r.engine === 'claude'), cx = box.S.acu.rows.filter((r) => r.engine === 'codex');
+    ok(JSON.stringify(sent[0]) === '["account_usage_refresh",{"provider":"claude"}]' && cl.length === 1 && cl[0].used_pct === 40 && cl[0].fetched_at === ans.fetched_at && cx.length === 1 && cx[0].used_pct === 1 && !box.S.acuSync.claude.msg && !box.S.acuSync.claude.busy, 'reason: usage_sync_rows_not_replaced ' + JSON.stringify(box.S.acu.rows));
+    ok(/<span class="acft">量到 \d\d:\d\d\(剛剛\)<\/span>/.test(seg(box.f(), 'claude', 'codex')), 'reason: usage_sync_time_not_shown');
+    ans = { state: 'unavailable', reason_code: 'no_source' }; await box.acuSync('codex');
+    ok(box.S.acuSync.codex.bad && box.S.acuSync.codex.msg === '這次取不到(no_source):數字還是舊的' && box.S.acu.rows.find((r) => r.engine === 'codex').used_pct === 1 && seg(box.f(), 'codex', 'gemini').includes('<span class="acsym bad" role="status">這次取不到(no_source):數字還是舊的</span>'), 'reason: usage_unavailable_as_new');
+    // 18992 ed7e85188d:沒開著的席 ⇒ state no_open_seat;gemini / copilot / grok 的席串流不講額度,一律這個 ⇒ 字分開寫,不說「沒開著」
+    ans = { state: 'no_open_seat', source: 'none', fetched_at: null, provider: 'codex', rows: [] }; await box.acuSync('codex');
+    ok(box.S.acuSync.codex.bad && box.S.acuSync.codex.msg === '這家現在沒開著的席,取不到新數字;數字還是舊的', 'reason: usage_no_open_seat_generic ' + box.S.acuSync.codex.msg);
+    ans = { state: 'no_open_seat', source: 'none', fetched_at: null, provider: 'gemini', rows: [] }; await box.acuSync('gemini');
+    ok(box.S.acuSync.gemini.msg === '這家的席不回報額度,沒辦法同步;數字還是舊的', 'reason: usage_no_quota_said_no_seat ' + box.S.acuSync.gemini.msg);
+    // source none:頂層 fetched_at 就算有值也不拿來蓋舊數字(不出假的「剛剛」);每筆自己的 fetched_at 照用
+    const old = new Date(Date.now() - 50 * 60000).toISOString();
+    ans = { state: 'ok', source: 'none', fetched_at: new Date().toISOString(), provider: 'claude', rows: [{ engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 41, observed_at: old }] }; await box.acuSync('claude');
+    const cn = box.S.acu.rows.find((r) => r.engine === 'claude');
+    ok(cn && cn.used_pct === 41 && !('fetched_at' in cn) && !/<span class="acft">量到 \d\d:\d\d\(剛剛\)<\/span>/.test(seg(box.f(), 'claude', 'codex')), 'reason: usage_source_none_stamped_now ' + JSON.stringify(cn));
+    // 9ad07 REVIEW-usage-refresh-ed7e85188d M1 / 5b560:同步時 aibd 把舊串流行的 fetched_at 蓋成現在、observed_at 還是 3 小時前 ⇒ 仍是橘色、不寫「剛剛」(Andy「過期:117h」)
+    ans = { state: 'ok', source: 'seat_stream', fetched_at: new Date().toISOString(), provider: 'codex', rows: [{ engine: 'codex', window: '5h', tier: 'shared', status: 'ok', used_pct: 7, observed_at: new Date(Date.now() - 3 * 3600e3).toISOString(), fetched_at: new Date().toISOString() }] };
+    box.S.acuSync.codex = {}; await box.acuSync('codex');
+    ok(/<span class="acft old">量到 \d\d:\d\d\(3h 前\) · 太舊了,按同步<\/span>/.test(seg(box.f(), 'codex', 'gemini')) && seg(box.f(), 'codex', 'gemini').includes('<span class="acm old">量於 3h 前</span>'), 'reason: usage_sync_washes_old ' + seg(box.f(), 'codex', 'gemini').slice(-400));
+    ans = Object.assign(new Error('429'), { status: 429, body: { code: 'usage_refresh_rate', retry_after: 42 } }); await box.acuSync('grok');
+    const gy = box.S.acuSync.grok;
+    ok(gy.until > Date.now() + 40000 && gy.msg === '剛同步過,42 秒後可以再按' && timers.includes(42050) && seg(box.f(), 'grok').includes('data-acusync="grok" disabled>⟳ 同步上限</button>'), 'reason: usage_rate_not_waited ' + JSON.stringify(gy));
+    const n0 = sent.length; await box.acuSync('grok'); ok(sent.length === n0, 'reason: usage_rate_sent_again');
+    box.hasAct = undefined; await box.acuSync('copilot'); ok(sent.length === n0, 'reason: usage_sync_sent_without_act');
+    const css4 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+    ok(css4.includes('.acsync .acft.old,.acl .acm.old{color:var(--orange)}'), 'reason: usage_old_css');
+    { // 001c4 REVIEW-pr981 N1:亮色主題 --orange #f0a04a 白底約 2.1:1;「太舊了」三處在亮色要深橘,對 --card / --panel / --panel2 都 ≥ 4.5:1
+      const lt = (css4.match(/:root\[data-theme="light"\]\{([^}]*)\}/) || [])[1] || '';
+      const v = (n) => ((lt.match(new RegExp('--' + n + ':(#[0-9a-f]{6})')) || [])[1]);
+      const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+      const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const want = [':root[data-theme="light"] .acsync .acft.old', ':root[data-theme="light"] .acl .acm.old', ':root[data-theme="light"] .acsync .acsym.bad'];
+      const hit = [...css4.matchAll(/([^{}]+)\{color:(#[0-9a-f]{6})\}/g)].filter((m) => want.every((w) => m[1].split(',').map((t) => t.trim()).includes(w)));
+      const bgs = ['card', 'panel', 'panel2'].map(v);
+      ok(hit.length === 1 && bgs.every(Boolean) && bgs.every((b) => cr(hit[0][2], b) >= 4.5), 'reason: usage_old_light_unreadable ' + (hit[0] ? hit[0][2] + ' ' + bgs.map((b) => b + '=' + cr(hit[0][2], b).toFixed(2)).join(' ') : 'no light rule'));
+    }
+    { // 5b560 r8(001c4 截圖 codex-list-light,1280 寬時 AI 登入欄約 300px):卡片裡的登入碼一行、字級跟欄寬走;窄卡家名整個寫出(無頭 Chrome 1280 / 1024 × 亮 / 暗 × 直列 / 宮格實量見 PR)
+      const rc = (css4.match(/\.acrl \.rlcode\{([^}]*)\}/) || [])[1] || '';
+      ok(/white-space:nowrap/.test(rc) && /word-break:normal/.test(rc), 'reason: relog_code_wraps_in_card ' + rc);
+      ok(css4.includes('.acrl{container-type:inline-size}') && /font-size:clamp\(14px,calc\(\(min\(100cqi,620px\) - 48px\) \/ 8\.2\),64px\)/.test(rc), 'reason: relog_code_font_not_by_width ' + rc);
+      ok(/font-size:26px;font-size:clamp\(14px,calc\(\(min\(100cqi/.test(rc), 'reason: relog_code_no_old_browser_floor ' + rc); // 001c4 REVIEW-pr985 N1 / 5b560:不認 cqi 的瀏覽器(Firefox < 110、Safari < 16)整條 clamp 作廢 ⇒ 先寫 26px 保底,不退回 76px
+      const cq = (css4.match(/@container \(max-width: 360px\)\{(\.acc div\.ach\{[^@]*?\}\})/) || [])[1] || '';
+      ok(css4.includes('.acc{container-type:inline-size}') && cq.includes('.acc div.ach{grid-template-columns:16px 10px max-content minmax(0,1fr) 56px;') && cq.includes('.acc div.ach b,.acc div.ach .achn{overflow:visible;text-overflow:clip}') && cq.includes('.acc div.ach .acsel{grid-column:3/5;grid-row:2}'), 'reason: acc_name_cut_narrow ' + cq.slice(0, 200));
+    }
+    ok(/\.rlcode\{[^}]*background:var\(--panel2\);border:2px solid var\(--rlb\);color:var\(--text\);/.test(css4), 'reason: relog_code_white_on_light'); // 9ad07 REVIEW-pr978 N1 的亮色截圖:登入碼寫死 #fff,亮色底上看不見
+    ok(ws.includes("{ const sy = x.closest('[data-acusync]'); if (sy) { acuSync(String(sy.dataset.acusync)); return; } }"), 'reason: usage_sync_click_not_wired');
+  })(box));
   box.S.acuOpen = { claude: true }; const h2 = box.f();
   ok(/class="acc open"/.test(h2) && h2.includes('class="acl '), 'reason: acu_open_not_drawn');
   { // Andy 11-29 05:04 宮格(ebab8 05:1x):一格 = 品牌圖 + 燈(色 + 字形)+ 名字 + 5 小時 %;沒有向下箭頭;點了在宮格下方展開同時一家;滑過 / focus 小卡
@@ -5624,6 +6029,22 @@ lateChecks.push((async () => {
     ok(g2.includes('data-acgt="codex" aria-expanded="true"') && det.startsWith('<div class="acgx" id="acgx" role="region" aria-label="Codex 詳情">') && det.includes('<div class="acnote">OAuth 登入先不能用:預覽版不開瀏覽器登入</div>') && !g2.slice(0, g2.indexOf('<div class="acgx"')).includes('acnote') && det.includes('<dd data-k="rlb:codex" aria-label="Codex 重綁用的瀏覽器">page,firefox*,chrome</dd>') && det.includes('>重綁</button>') && (g2.match(/id="acgx"/g) || []).length === 1, 'reason: login_grid_detail_below ' + det.slice(0, 500));
     box.S.relog = { provider: 'grok', done: true, bad: true, msg: 'x' }; box.S.acuGrid = null; const g3 = box.f(); box.S.relog = null;
     ok(g3.includes('class="acgt relog" data-acgt="grok"') && g3.slice(g3.indexOf('data-acgt="grok"')).includes('<span class="acgd relog" aria-hidden="true">↻</span>'), 'reason: login_grid_relog_shape');
+    { // 18992 REVIEW-pr978 N1:宮格詳情也把進行中的登入卡放在標題列下面整寬(${flow}),鈕只留「重綁中…」
+      const rl1 = box.relogHtml; box.relogHtml = (pv, nm) => (box.S.relog && box.S.relog.provider === pv && !box.S.relog.done ? '<div class="rlc">CARD</div>' : rl1(pv, nm));
+      box.S.relog = { provider: 'codex', id: 'lg1', url: 'https://x/', mode: 'device' }; box.S.acuGrid = 'codex';
+      const g4 = box.f(), det4 = g4.slice(g4.indexOf('<div class="acgx"'));
+      ok(/<span class="acs">[^<]*<\/span><\/div><div class="acrl"><div class="rlc">CARD<\/div><\/div>/.test(det4) && det4.includes('<span class="acbtn"><button type="button" class="k" disabled>重綁中…</button></span>') && !g4.slice(0, g4.indexOf('<div class="acgx"')).includes('acrl'), 'reason: ai_relog_grid_flow_missing ' + det4.slice(0, 300));
+      // 9ad07 / 18992 REVIEW-pr978 N2:每一家、每種模式、每家正在重綁時都畫得出來,不准出現 acerr(壞卡框只給真的例外)
+      const bad = [];
+      for (const mode of ['list', 'grid']) for (const pv of [null, 'claude', 'codex', 'gemini', 'copilot', 'grok']) {
+        box.ivGet = () => mode; box.S.relog = pv ? { provider: pv, id: 'x', url: 'https://a/', mode: pv === 'claude' ? 'paste' : 'device' } : null; box.S.acuGrid = pv || 'claude';
+        box.S.acuOpen = { claude: true, codex: true, gemini: true, copilot: true, grok: true };
+        let o = ''; try { o = box.f(); } catch (e) { o = 'THREW acerr ' + e.message; }
+        if (o.includes('acerr') || (o.match(/data-acu(open|grid)?=|data-acgt=/g) || []).length < 5) bad.push(mode + ':' + pv);
+      }
+      ok(!bad.length, 'reason: ai_card_error_in_normal_draw ' + bad.join(','));
+      box.relogHtml = rl1; box.S.relog = null; box.S.acuGrid = null; box.S.acuOpen = {}; box.ivGet = () => 'grid';
+    }
     box.ivGet = () => 'list'; ok(box.f().includes('data-acuopen="claude"'), 'reason: login_list_unchanged');
     ok(ws.includes("const gt = x.closest('[data-acgt]'); if (gt) { const k = gt.dataset.acgt; S.acuGrid = S.acuGrid === k ? null : k;") && ws.includes("if (key.startsWith('rlb:')) { const pv = key.slice(4); if (!['claude', 'codex', 'gemini', 'copilot', 'grok'].includes(pv)) return; S.rlBrowser[pv] = String(v);"), 'reason: login_grid_click_wired');
     const css2 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
@@ -5825,6 +6246,11 @@ lateChecks.push((async () => {
   const q0 = mk(); ok(Object.keys(q0.F.EZ_W['zh-TW'].e).filter((k) => !['private_key', 'fail'].includes(k)).join() === (ws.split('const EZ_CODES = [')[1] || '').split(']')[0].replace(/'| /g, ''), 'reason: ez_every_backend_code_has_words');
   ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => typeof q0.F.EZ_W[l].e.ez2_answer_too_long === 'string') && q0.F.EZ_W['zh-TW'].e.ez2_answer_too_long.includes('沒有顯示不完整的清單') && q0.F.EZ_W.en.e.ez2_answer_too_long.includes('no partial list'), 'reason: ez_answer_too_long_words'); // ebab8 12:42 item four: past the gate answer limit the page says so
   ok(['en', 'ja', 'ko'].every((l) => keys(q0.F.EZ_W[l]) === keys(q0.F.EZ_W['zh-TW']) && keys(q0.F.EZ_W[l].e) === keys(q0.F.EZ_W['zh-TW'].e)), 'reason: ez_four_languages');
+  for (const [l, w] of [['zh-TW', '正式站不能直接推'], ['en', 'not for live sites'], ['ja', '公開中のサイトには直接反映できません'], ['ko', '운영 중인 사이트에는 바로 반영할 수 없습니다']]) ok(q0.F.EZ_W[l].aiEditH.includes(w), 'reason: ez_ai_edit_says_live_site_refused ' + l); // 主機對沒有測試站標記的站一律拒推
+  { // 主機鑰匙加密的三個原因:主機卡照實寫,不可以只說連不上
+    const c3 = ['ez2_key_not_sealed', 'ez2_key_closed', 'ez2_no_pq']; ok(c3.every((c) => ws.split('const EZ_CODES = [')[1].split(']')[0].includes("'" + c + "'")), 'reason: key_reason_shown_as_generic');
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) { const e = q0.F.EZ_W[l].e || {}, t = c3.map((c) => e[c]); ok(t.every((x) => typeof x === 'string' && x && x !== e.ez2_unreachable && x !== e.fail) && new Set(t).size === 3, 'reason: key_reason_without_words ' + l); }
+    ok(q0.F.EZ_W['zh-TW'].e.ez2_key_closed.includes('請重新取得授權碼') && q0.F.EZ_W['zh-TW'].e.ez2_no_pq.includes('請先更新系統'), 'reason: key_reason_without_next_step'); }
   ok(mk({ acts: [] }).F.ezHtml() === '', 'reason: ez_hidden_without_the_act');
   ok(!/(終端|指令列|ssh|terminal|command line|ターミナル|터미널)/i.test(JSON.stringify(q0.F.EZ_W)), 'reason: ez_never_points_at_a_terminal');
   const T0 = 'ssh-ed25519-cert-v01@openssh.com', CERT = T0 + '\n AAAAIHNzaC1lZDI1\n NTE5LWNlcnQt dQo=\n ez2-7d\n', ONE = T0 + ' AAAAIHNzaC1lZDI1NTE5LWNlcnQtdQo=';
@@ -5862,14 +6288,14 @@ lateChecks.push((async () => {
       : x.action === 'backup' ? { done: true, lines: [], backup: [{ domain: 'b.example.tw', day: '2026-11-30' }, { domain: 'c.example.tw', day: 'none' }, { domain: 'shop.example.tw', day: null }] }
       : x.action === 'plan' ? { done: true, lines: [], plan: PLAN } : null);
     let h = p.F.ezHtml(); for (let n = 0; n < 4; n++) { await tick(); h = p.F.ezHtml(); }
-    ok(ran()[0] === '{"id":"h1","action":"sites"}' && h.includes('>shop.example.tw<') && h.includes('>b.example.tw<') && !h.includes('abcd2345') && !h.includes('&lt;b&gt;') && /ezchip ok">主機運作中/.test(h) && /ezchip off">主機已停止/.test(h) && /ezchip warn">主機狀態不明/.test(h), 'reason: ez_sites_rows_domain_only ' + h.slice(0, 900));
+    ok(ran()[0] === '{"id":"h1","action":"sites"}' && h.includes('>shop.example.tw<') && h.includes('>b.example.tw<') && !h.includes('abcd2345') && !h.includes('&lt;b&gt;') && !/ezchip ok/.test(h) && /data-eztip="shop\.example\.tw · 主機運作中\n/.test(h) && /ezchip off">主機已停止/.test(h) && /ezchip warn">主機狀態不明/.test(h), 'reason: ez_sites_rows_domain_only ' + h.slice(0, 900));
     // 設計稿 r2 定稿(Andy 12-02 00:36 / 00:39 / 00:45 / 00:48):每列 = 站名 + 狀態 + 該站即時 CPU / 記憶體 / 磁碟;不點開就有;點開只多按鈕列
-    const li = (d) => { const x = p.F.ezHtml(), i = x.indexOf('>' + d + '<'); return x.slice(i, x.indexOf('</li>', i)); };
+    const li = (d) => { const x = p.F.ezHtml(), i = x.lastIndexOf('<li', x.indexOf('>' + d + '<')); return x.slice(i, x.indexOf('</li>', i)); };
     ok(h.includes('<div class="ezsum"><b>3 個網站</b><span>1 個已停止</span></div>') && ran().includes('{"id":"h1","action":"usage"}'), 'reason: ez_site_summary_and_usage_with_sites ' + h.slice(h.indexOf('ezsum') - 12, h.indexOf('ezsum') + 120));
     let s1 = li('b.example.tw');
-    ok(s1.includes('<span>CPU</span><b>13%</b>') && s1.includes('<span>記憶體</span><b>0.9 / 1.9 GB</b>') && s1.includes('<span>磁碟</span><b>3.0 / 20.0 GB</b>') && s1.includes('<div class="ezbar"><i class="p5"></i></div>') && !s1.includes('class="ezsp"'), 'reason: ez_site_row_meters ' + s1);
-    s1 = li('c.example.tw'); ok(s1.includes('<span>磁碟</span><b>0.0 GB</b>') && s1.includes('<span>記憶體</span><b>0.0 GB</b>') && s1.includes('<span>CPU</span><b>1.50 核</b>') && (s1.match(/<div class="ezbar"><\/div>/g) || []).length === 3, 'reason: ez_zero_is_zero_no_cap_no_fill ' + s1);
-    s1 = li('shop.example.tw'); ok(s1.includes('<span>磁碟</span><b>2.0 GB</b>') && s1.includes('<span>記憶體</span><b>讀不到</b>') && s1.includes('<span>CPU</span><b>讀不到</b>'), 'reason: ez_null_is_unread ' + s1);
+    ok(s1.includes('\nCPU 13%\n記憶體 0.9 / 1.9 GB · 50%\n空間 3.0 / 20.0 GB · 15%"') && s1.includes('<span class="ezcar" title="看這個網站的細節">⋯</span>') && s1.includes('<span class="ezm"><i data-sty="width:13%"></i></span>') && !/>[^<]*(CPU|記憶體|空間)/.test(s1) && !s1.includes('class="ezsp"'), 'reason: ez_site_row_meters ' + s1);
+    s1 = li('c.example.tw'); ok(s1.includes('\nCPU 1.50 核\n記憶體 0.0 GB\n空間 0.0 GB"') && (s1.match(/<span class="ezm"><\/span>/g) || []).length === 3, 'reason: ez_zero_is_zero_no_cap_no_fill ' + s1);
+    s1 = li('shop.example.tw'); ok(s1.includes('\nCPU 讀不到\n記憶體 讀不到\n空間 2.0 GB"') && (s1.match(/<span class="ezm no"><\/span>/g) || []).length === 2, 'reason: ez_null_is_unread ' + s1);
     ok(!/整台|磁碟合計|最近備份|網站回應|憑證到期/.test(p.F.ezHtml()), 'reason: ez_no_host_totals_no_site_extras');
     const panel = async (d) => { await p.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: d } }) }); await tick(); const x = p.F.ezHtml(); return x.slice(x.indexOf('class="ezsp"'), x.indexOf('</li>', x.indexOf('class="ezsp"'))); };
     const n1 = ran().length; s1 = await panel('b.example.tw');
@@ -5884,13 +6310,13 @@ lateChecks.push((async () => {
     await p.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'plan' } }) }); h = p.F.ezHtml(); await tick(); h = p.F.ezHtml();
     const pl = () => { const x = p.F.ezHtml(); return x.slice(x.indexOf('class="ezplan"'), x.indexOf('class="ezfoot"', x.indexOf('class="ezplan"'))); };
     let P1 = pl();
-    ok(ran().includes('{"id":"h1","action":"plan"}') && P1.includes('<b class="ezpn">方案名稱尚未設定</b>') && P1.includes('<span>磁碟</span><b>5.0 GB / 10.0 GB · 50%</b><div class="ezbar"><i class="p5"></i></div><small>剩 5.0 GB</small>') && P1.includes('<span>網站數</span><b>尚未設定</b>') && /<dt>方案到期日<\/dt><dd>2028-11-11 · 還剩 \d+ 天<\/dd>/.test(P1) && P1.includes('<dt>這台電腦的授權有效到</dt><dd>2026-12-07') && P1.includes('<span>方案記憶體上限</span><b>尚未設定</b>') && P1.includes('<span>方案 CPU 上限</span><b>尚未設定</b>') && !/方案未載明|NT\$|價格:|\$\d|16 GB|8 核/.test(P1), 'reason: ez_plan_tab ' + P1);
-    p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 5.5e9, sites: 3, term: 'none', name: 'START', mem_cap: 16 * 2 ** 30, cpu_cap: 8000 } } : { done: true, lines: [], sites: [], usage: [], backup: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl();
-    ok(P1.includes('<b class="ezpn">START</b>') && P1.includes('<div class="ezq warn"><span>磁碟</span>') && P1.includes('ezbar warn') && P1.includes('<dt>方案到期日</dt><dd>尚未設定</dd>') && P1.includes('<span>網站數</span><b>3</b>') && P1.includes('<span>方案記憶體上限</span><b>16.0 GB</b>') && P1.includes('<span>方案 CPU 上限</span><b>8 核</b>'), 'reason: ez_plan_name_over_80_and_no_term ' + P1);
-    p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 5.2e9, sites: 3, term: 'none', name: '<b>x' } } : { done: true, lines: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl();
-    ok(P1.includes('<div class="ezq bad"><span>磁碟</span>') && P1.includes('ezbar bad') && P1.includes('<b class="ezpn">&lt;b&gt;x</b>'), 'reason: ez_plan_over_95_and_name_escaped ' + P1);
+    ok(ran().includes('{"id":"h1","action":"plan"}') && P1.includes('<b class="ezpn">方案名稱尚未設定</b>') && P1.includes('<span>空間</span><b>5.0 GB / 10.0 GB · 50%</b><div class="ezbar"><i class="p5"></i></div><small>剩 5.0 GB</small>') && P1.includes('<span>網站數</span><b>尚未設定</b>') && /<dt>方案到期日<\/dt><dd>2028-11-11 · 還剩 \d+ 天<\/dd>/.test(P1) && P1.includes('<dt>這台電腦的授權有效到</dt><dd>2026-12-07') && P1.includes('<span>方案記憶體上限</span><b>尚未設定</b>') && P1.includes('<span>方案 CPU 上限</span><b>尚未設定</b>') && !/方案未載明|NT\$|價格:|\$\d|16 GB|8 核/.test(P1), 'reason: ez_plan_tab ' + P1);
+    p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 6.25e9, sites: 3, term: 'none', name: 'START', mem_cap: 16 * 2 ** 30, cpu_cap: 8000 } } : { done: true, lines: [], sites: [], usage: [], backup: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl();
+    ok(P1.includes('<b class="ezpn">START</b>') && P1.includes('<div class="ezq warn"><span>空間</span>') && P1.includes('ezbar warn') && P1.includes('<dt>方案到期日</dt><dd>尚未設定</dd>') && P1.includes('<span>網站數</span><b>3</b>') && P1.includes('<span>方案記憶體上限</span><b>16.0 GB</b>') && P1.includes('<span>方案 CPU 上限</span><b>8 核</b>'), 'reason: ez_plan_name_over_80_and_no_term ' + P1);
+    p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 5.263e9, sites: 3, term: 'none', name: '<b>x' } } : { done: true, lines: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl();
+    ok(P1.includes('<div class="ezq bad"><span>空間</span>') && P1.includes('ezbar bad') && P1.includes('<b class="ezpn">&lt;b&gt;x</b>'), 'reason: ez_plan_over_95_and_name_escaped ' + P1);
     p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: null, sites: null, term: null, mem_cap: null } } : { done: true, lines: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl();
-    ok(P1.includes('<span>磁碟</span><b>5.0 GB / 讀不到</b>') && P1.includes('<span>網站數</span><b>讀不到</b>') && P1.includes('<dt>方案到期日</dt><dd>讀不到</dd>') && !P1.includes('ezbar') && P1.includes('<span>方案記憶體上限</span><b>讀不到</b>'), 'reason: ez_plan_unread_vs_not_set ' + P1);
+    ok(P1.includes('<span>空間</span><b>5.0 GB / 讀不到</b>') && P1.includes('<span>網站數</span><b>讀不到</b>') && P1.includes('<dt>方案到期日</dt><dd>讀不到</dd>') && !P1.includes('ezbar') && P1.includes('<span>方案記憶體上限</span><b>讀不到</b>'), 'reason: ez_plan_unread_vs_not_set ' + P1);
     // aibd plan_of a546ea9c33 的形狀:表有 plan / term 但沒有 name / mem / cpu 行 ⇒ null;name 寫 none ⇒ 'none';兩者都寫尚未設定,不是讀不到
     p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { name: 'none', disk_cap: 320e9, mem_cap: null, cpu_cap: null, term: '2028-11-11', sites: 3 } } : { done: true, lines: [] }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl();
     ok(P1.includes('<b class="ezpn">方案名稱尚未設定</b>') && P1.includes('<span>方案記憶體上限</span><b>尚未設定</b>') && P1.includes('<span>方案 CPU 上限</span><b>尚未設定</b>') && !P1.includes('>none<'), 'reason: ez_plan_aibd_null_lines_are_not_set ' + P1);
@@ -5907,11 +6333,11 @@ lateChecks.push((async () => {
       ok(n1 === n0 && ran().filter((x) => x.includes('"action":"plan"')).length === n0 + 1 && P1.includes('<b class="ezpn">Max</b>'), 'reason: ez_plan_rereads_when_stale ' + P1); }
     // 08de5 01:58 空狀態:用量一列都沒讀到 = 讀不到,不是 0.0 GB、不畫比例條;網站一個都沒有要說一句
     p.reply.ez2_host_run = (x) => (x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 256e9, sites: 'none', term: 'none' } } : { done: true, lines: [], sites: [], usage: [] }); Object.assign(p.F.ezS().run.h1.got, { sites: { sites: [{ domain: 'a.example.tw', state: 'running' }] }, usage: { usage: [] } }); delete p.F.ezS().run.h1.got.plan; p.F.ezHtml(); await tick(); P1 = pl(); // 有站但用量沒讀到
-    ok(P1.includes('<span>磁碟</span><b>讀不到 / 256 GB</b>') && !P1.includes('ezbar') && !P1.includes('0.0 GB') && !P1.includes('<small>剩'), 'reason: ez_plan_no_usage_is_unread_not_zero ' + P1);
+    ok(P1.includes('<span>空間</span><b>讀不到 / 256 GB</b>') && !P1.includes('ezbar') && !P1.includes('0.0 GB') && !P1.includes('<small>剩'), 'reason: ez_plan_no_usage_is_unread_not_zero ' + P1);
     p.F.ezS().run.h1.ld = Object.assign({}, p.F.ezS().run.h1.ld, { usage: true }); P1 = pl(); delete p.F.ezS().run.h1.ld.usage;
-    ok(P1.includes('<span>磁碟</span><b>讀取中… / 256 GB</b>') && !P1.includes('讀不到 / 256 GB'), 'reason: ez_plan_usage_loading_not_unread ' + P1);
+    ok(P1.includes('<span>空間</span><b>讀取中… / 256 GB</b>') && !P1.includes('讀不到 / 256 GB'), 'reason: ez_plan_usage_loading_not_unread ' + P1);
     { const G0 = p.F.ezS().run.h1.got, sv = G0.sites, uv = G0.usage; G0.sites = { done: true, sites: [] }; G0.usage = { done: true, usage: [] }; const Z = pl(); G0.sites = sv; G0.usage = uv; // ebab8 02:11:0 個站 = 0 GB
-      ok(Z.includes('<span>磁碟</span><b>0 GB / 256 GB · 0%</b>') && !Z.includes('讀不到 / 256 GB'), 'reason: ez_plan_zero_sites_is_zero_gb ' + Z); }
+      ok(Z.includes('<span>空間</span><b>0 GB / 256 GB · 0%</b>') && !Z.includes('讀不到 / 256 GB'), 'reason: ez_plan_zero_sites_is_zero_gb ' + Z); }
     p.F.ezS().run.h1.got.sites = { sites: [] };
     await p.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'sites' } }) }); h = p.F.ezHtml();
     ok(h.includes('<div class="apn ezno">這台主機上還沒有網站</div>') && !h.includes('<ul class="ezl">') && !h.includes('class="ezsum"'), 'reason: ez_no_sites_says_so ' + h.slice(h.indexOf('ezseg'), h.indexOf('ezseg') + 500));
@@ -5924,17 +6350,17 @@ lateChecks.push((async () => {
       const sent = z.calls.filter(([t]) => t === 'ez2_host_run').map(([, b]) => b.action);
       ok(sent.join() === 'sites' && x.includes('data-ezt="sites"') && !x.includes('data-ezt="use"') && !x.includes('data-ezt="plan"'), 'reason: ez_tabs_follow_action_table ' + sent.join());
     }
-    { // 點開一列只讀 usage(表上有 site 動作也不送單站 / 備份);站碼合 08de5 樣式才畫「用 AI 改這個站」data-ssopen,其他照未開放;用量 80 / 95 變色
+    { // 點開一列只讀 usage(表上有 site 動作也不送單站 / 備份);站碼合 08de5 樣式才畫「用 AI 改這個站」data-ssopen,其他照未開放;用量 70 / 90 變色
       const z = mk(); z.F.ezS().list = [Object.assign({}, row, { actions: ACTS.concat([{ name: 'site', arg: 'site', min_role: 'viewer', writes: false, finger: false, out: 'site' }]) })];
       z.ssCode = vm.runInNewContext('(' + ws.match(/\n  const ssCode = (\(c\) => [^\n]+);\n/)[1] + ')'); // 頁面上同一層的 ssCode(08de5),測試切片外 ⇒ 照原文帶進來
       z.reply.ez2_host_run = (b) => (b.action === 'sites' ? { done: true, lines: [], sites: [{ domain: 'a.example.tw', state: 'running', site_code: 'abcd2345' }, { domain: 'b.example.tw', state: 'running', site_code: 'Bad Code;' }] } : b.action === 'usage' ? { done: true, lines: [], usage: [{ domain: 'a.example.tw', disk_used: 9.5e9, disk_size: 1e10, mem_used: 0.8 * 2 ** 30, mem_cap: 2 ** 30, cpu_used: 100, cpu_cap: 1000 }] } : { done: true, lines: [], plan: {} });
       z.F.ezHtml(); for (let i = 0; i < 6; i++) await tick();
       const runs = () => z.calls.filter(([t]) => t === 'ez2_host_run').map(([, b]) => b.action);
-      const pan = async (d) => { await z.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: d } }) }); await tick(); const x = z.F.ezHtml(), i = x.indexOf('>' + d + '<'); return x.slice(i, x.indexOf('</li>', i)); };
+      const pan = async (d) => { await z.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: d } }) }); await tick(); const x = z.F.ezHtml(), i = x.lastIndexOf('<li', x.indexOf('>' + d + '<')); return x.slice(i, x.indexOf('</li>', i)); };
       let x = await pan('a.example.tw');
-      ok(!runs().includes('site') && !runs().includes('backup') && x.includes('<button type="button" class="k" data-ssopen="abcd2345">用 AI 改這個站</button>') && x.includes('<span>磁碟</span><b>9.5 / 10.0 GB</b></span><div class="ezbar bad"><i class="p10"></i></div>') && x.includes('<span>記憶體</span><b>0.8 / 1.0 GB</b></span><div class="ezbar warn"><i class="p8"></i></div>') && x.includes('<div class="ezbar"><i class="p1"></i></div>'), 'reason: ez_open_reads_usage_only_ai_button_levels ' + runs().join() + ' ' + x);
+      ok(!runs().includes('site') && !runs().includes('backup') && x.includes('<button type="button" class="k" data-ssopen="abcd2345" data-sscard="h1" data-ssdom="a.example.tw">用 AI 改這個站</button>') && x.includes('<span class="ezm"><i data-sty="width:10%"></i></span><span class="ezm mid"><i data-sty="width:80%"></i></span><span class="ezm bad"><i data-sty="width:95%"></i></span>'), 'reason: ez_open_reads_usage_only_ai_button_levels ' + runs().join() + ' ' + x);
       await z.F.ezRead('h1', 'site', { site: 'other.example.tw' }); await z.F.ezRead('h1', 'site', { site: 'a.example.tw; ls' }); await z.F.ezRead('h1', 'site'); ok(!runs().includes('site'), 'reason: ez_site_only_known_domains ' + runs().join()); // 動作表有 site,頁面不再用;名單外 / 壞網域 / 沒帶都不送
-      x = await pan('b.example.tw'); ok(!x.includes('data-ssopen') && /class="k ezsoon" disabled[^>]*>用 AI 改這個站/.test(x) && x.includes('<div class="ezms ezmsw">讀不到</div>'), 'reason: ez_bad_code_no_ai_button_missing_row_unread ' + x);
+      x = await pan('b.example.tw'); ok(!x.includes('data-ssopen') && /class="k ezsoon" disabled[^>]*>用 AI 改這個站/.test(x) && (x.match(/<span class="ezm no"><\/span>/g) || []).length === 3 && x.includes('\nCPU 讀不到\n記憶體 讀不到\n空間 讀不到"'), 'reason: ez_bad_code_no_ai_button_missing_row_unread ' + x);
       ok(['en', 'ja', 'ko'].every((l) => ['aiEdit', 'aiEditH', 'nSites', 'allRun', 'nStop', 'pUnset', 'pNameNone', 'qLeft', 'login', 'fingerNote'].every((k) => q0.F.EZ_W[l][k] && q0.F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])) && q0.F.EZ_W['zh-TW'].login === '免密登入' && q0.F.EZ_W.en.login === 'Passwordless sign-in', 'reason: ez_r2_final_words_translated');
     }
     { // c2f0b 6a6e0367c3:動作表在 ez2_host_list 回應最上層,不在每台底下 —— 頁面要發給每一台
@@ -5953,8 +6379,8 @@ lateChecks.push((async () => {
       const z = mk(); z.F.ezS().list = [row];
       z.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, lines: [], sites: ['a', 'b', 'c'].map((d) => ({ domain: d + '.example.tw', state: 'running' })) } : x.action === 'usage' ? { done: true, lines: [], usage: [{ domain: 'a.example.tw', disk_used: 6e9 }, { domain: 'b.example.tw', disk_used: null }] } : x.action === 'plan' ? { done: true, lines: [], plan: { disk_cap: 1e10, sites: 'none', term: 'none' } } : null);
       for (let i = 0; i < 4; i++) { z.F.ezHtml(); await tick(); await tick(); }
-      let x = z.F.ezHtml(); const lb = x.slice(x.indexOf('>b.example.tw<'), x.indexOf('</li>', x.indexOf('>b.example.tw<'))), lc = x.slice(x.indexOf('>c.example.tw<'), x.indexOf('</li>', x.indexOf('>c.example.tw<')));
-      ok(lb.includes('<span>磁碟</span><b>讀不到</b>') && lc.includes('<div class="ezms ezmsw">讀不到</div>'), 'reason: ez_disk_unread_not_zero ' + lb + lc);
+      let x = z.F.ezHtml(); const at = (d) => { const i = x.lastIndexOf('<li', x.indexOf('>' + d + '<')); return x.slice(i, x.indexOf('</li>', i)); }, lb = at('b.example.tw'), lc = at('c.example.tw');
+      ok(lb.includes('\n空間 讀不到"') && (lc.match(/<span class="ezm no"><\/span>/g) || []).length === 3 && !lc.includes('width:'), 'reason: ez_disk_unread_not_zero ' + lb + lc);
       await z.F.ezClick({ closest: () => ({ dataset: { ez: 'tab', ezid: 'h1', ezt: 'plan' } }) }); await tick(); x = z.F.ezHtml();
       ok(x.includes('至少 6.0 GB / 10.0 GB · 至少 60%(2 個站讀不到)') && !x.includes('<small>剩'), 'reason: ez_plan_sum_marks_unread ' + x.slice(x.indexOf('ezplan'), x.indexOf('ezplan') + 1200));
     }
@@ -6013,65 +6439,14 @@ lateChecks.push((async () => {
     const p2 = mk(); p2.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } }; p2.F.ezS().list = [Object.assign({}, row, { expires_at: soon })]; ok(p2.F.ezAlerts().length === 1, 'reason: ez_alert_works_without_storage');
     ok(ws.includes("const top1 = rdc + ezal ? 1 : 0;") && ws.includes("const all = Math.max(n, evCount(1, evByCls())) + top1 + ppq.n, rest = all - n - top1 - ppq.n;") , 'reason: ez_alert_counted_in_badge'); // rd:人格提案卡搬到輸入框上方(SPEC-notice-placement),由 needs_pp_still_in_rcol 守
   }
-  { // ebab8 20:43 第 3 項:主機資訊遮罩 —— owner 卡每站一格 ✅ / ❌ 原因 / ⏳ 還沒量,> 600 秒當紅;❌ 與沒更新進通知,分頁在背景時發桌面通知
-    const far = Math.floor(Date.now() / 1000) + 30 * 86400;
-    const run = (hidden, perm) => { const p = mk(), store = {}, pushed = [], notes = []; p.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }; p.ntPush = (o) => pushed.push(o);
-      p.document.hidden = hidden; p.Notification = function (t, o) { notes.push([t, o]); }; p.Notification.permission = perm;
-      p.F.ezS().list = [Object.assign({}, row, { id: 'h1', expires_at: far })];
-      p.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: [
-        { domain: 'a.example.tw', state: 'running', mask: { state: 'ok', age: 120 } },
-        { domain: 'b.example.tw', state: 'running', mask: { state: 'fail', code: 'mask_userns_open', age: 30 } },
-        { domain: 'c.example.tw', state: 'running', mask: { state: 'ok', age: 601 } },
-        { domain: 'd.example.tw', state: 'running', mask: { state: 'none' } },
-        { domain: 'e.example.tw', state: 'running' },
-        { domain: 'f.example.tw', state: 'stopped', mask: { state: 'stopped', age: 600 } },
-        { domain: 'g.example.tw', state: 'running', mask: { state: 'fail', code: '<b>x</b>', age: 5 } },
-        { domain: 'h.example.tw', state: 'running', mask: { state: 'unread' } },
-      ] } : x.action === 'usage' ? { done: true, usage: [] } : x.action === 'plan' ? { done: true, plan: { disk_cap: 1e10, sites: 'none', term: 'none' } } : null);
-      return { p, store, pushed, notes }; };
-    const { p, pushed, notes, store } = run(true, 'granted');
-    for (let i = 0; i < 4; i++) { p.F.ezHtml(); await tick(); await tick(); }
-    const x = p.F.ezHtml(), li = (d) => x.slice(x.indexOf('>' + d + '<'), x.indexOf('</li>', x.indexOf('>' + d + '<')));
-    ok(li('a.example.tw').includes('<div class="ezms ezmk"><span>主機資訊遮罩</span><i class="ezchip ok">✅ 有遮</i><small>2 分鐘前量</small></div>'), 'reason: ez_mask_ok ' + li('a.example.tw'));
-    ok(li('b.example.tw').includes('<i class="ezchip bad">❌ 沒遮（mask_userns_open）</i>'), 'reason: ez_mask_fail_code ' + li('b.example.tw'));
-    ok(li('c.example.tw').includes('<i class="ezchip bad">❌ 超過 10 分鐘沒更新</i>') && !li('c.example.tw').includes('<small>'), 'reason: ez_mask_stale_red ' + li('c.example.tw'));
-    ok(li('d.example.tw').includes('<i class="ezchip off">⏳ 還沒量</i>'), 'reason: ez_mask_none ' + li('d.example.tw'));
-    // f163c / 3e53b faabe75b80 M1:owner 卡缺 mask 的列與 unread 都是紅「讀不到」,不是灰
-    ok(li('e.example.tw').includes('<i class="ezchip bad">❌ 量測讀不到</i>') && !li('e.example.tw').includes('<small>'), 'reason: ez_mask_owner_row_without_mask_unread ' + li('e.example.tw'));
-    ok(li('h.example.tw').includes('<i class="ezchip bad">❌ 量測讀不到</i>'), 'reason: ez_mask_unread_red ' + li('h.example.tw'));
-    ok(li('f.example.tw').includes('<i class="ezchip off">站已停止</i>'), 'reason: ez_mask_stopped_600_not_stale ' + li('f.example.tw'));
-    ok(li('g.example.tw').includes('<i class="ezchip bad">❌ 沒遮（?）</i>') && !li('g.example.tw').includes('<b>x'), 'reason: ez_mask_bad_code_not_shown ' + li('g.example.tw'));
-    const L = p.F.ezAlerts(), ids = L.map((a) => a.id);
-    ok(ids.includes('ez:h1:mask:b.example.tw:fail') && ids.includes('ez:h1:mask:c.example.tw:stale') && ids.includes('ez:h1:mask:g.example.tw:fail') && ids.includes('ez:h1:mask:e.example.tw:unread') && ids.includes('ez:h1:mask:h.example.tw:unread') && !ids.some((i) => /mask:(a|d|f)\./.test(i)), 'reason: ez_mask_alerts ' + JSON.stringify(ids));
-    ok(L.find((a) => a.id === 'ez:h1:mask:h.example.tw:unread').text.includes('h.example.tw') && L.find((a) => a.id === 'ez:h1:mask:h.example.tw:unread').title === '主機資訊遮罩的量測讀不到', 'reason: ez_mask_unread_alert_words');
-    ok(L.find((a) => a.id === 'ez:h1:mask:b.example.tw:fail').text.includes('mask_userns_open') && pushed.filter((o) => /:mask:/.test(o.id)).length === 5, 'reason: ez_mask_alert_toast ' + JSON.stringify(pushed.map((o) => o.id)));
-    ok(notes.length === 5 && notes.every(([t, o]) => t === 'AIB' && /^ez:h1:mask:/.test(o.tag) && o.body.startsWith('主機資訊遮罩')), 'reason: ez_mask_desktop_when_hidden ' + JSON.stringify(notes));
-    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: 'ez:h1:mask:b.example.tw:fail' } }) });
-    ok(JSON.parse(store['aib.ez.alert.seen'] || '[]').includes('ez:h1:mask:b.example.tw:fail') && !p.F.ezAlerts().some((a) => a.id === 'ez:h1:mask:b.example.tw:fail'), 'reason: ez_mask_ack');
-    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: 'ez:h1:mask:h.example.tw:unread' } }) });
-    ok(JSON.parse(store['aib.ez.alert.seen'] || '[]').includes('ez:h1:mask:h.example.tw:unread'), 'reason: ez_mask_ack_unread');
-    // f163c N1 / 3e53b L1:站回到有遮,「知道了」忘掉;之後再沒遮,通知再出來、右下再跳一次
-    const R1 = p.F.ezS().run.h1.got.sites.sites, at = (d) => R1.find((x) => x.domain === d);
-    at('b.example.tw').mask = { state: 'ok', age: 10 }; at('h.example.tw').mask = { state: 'ok', age: 10 };
-    p.F.ezAlerts();
-    ok(!JSON.parse(store['aib.ez.alert.seen'] || '[]').some((v) => /mask:(b|h)\.example\.tw/.test(v)), 'reason: ez_mask_ok_forgets_ack ' + store['aib.ez.alert.seen']);
-    at('b.example.tw').mask = { state: 'fail', code: 'mask_userns_open', age: 10 };
-    const again = p.F.ezAlerts().map((a) => a.id);
-    ok(again.includes('ez:h1:mask:b.example.tw:fail'), 'reason: ez_mask_fails_again_alerts ' + JSON.stringify(again));
-    await p.F.ezClick({ closest: () => ({ dataset: { ez: 'ack', ezal: 'ez:h1:mask:B<x>:fail' } }) });
-    ok(!JSON.parse(store['aib.ez.alert.seen'] || '[]').some((v) => v.includes('B<x>')), 'reason: ez_mask_ack_shape');
-    for (const [hidden, perm] of [[false, 'granted'], [true, 'default']]) {
-      const q2 = run(hidden, perm); for (let i = 0; i < 4; i++) { q2.p.F.ezHtml(); await tick(); await tick(); }
-      ok(q2.notes.length === 0 && q2.pushed.filter((o) => /:mask:/.test(o.id)).length === 5, 'reason: ez_mask_desktop_only_hidden_granted ' + hidden + perm);
-    }
-    { // 客戶卡:沒有一列帶 mask 或公開站碼 ⇒ 不畫格子、不叫
-      const p3 = mk(); p3.localStorage = { getItem: () => null, setItem: () => {} }; p3.ntPush = () => {};
-      p3.F.ezS().list = [Object.assign({}, row, { id: 'h3', expires_at: far })];
-      p3.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: [{ domain: 'v.example.tw', state: 'running' }] } : x.action === 'usage' ? { done: true, usage: [] } : x.action === 'plan' ? { done: true, plan: { disk_cap: 1e10, sites: 'none', term: 'none' } } : null);
-      for (let i = 0; i < 4; i++) { p3.F.ezHtml(); await tick(); await tick(); }
-      ok(!p3.F.ezHtml().includes('ezmk') && !p3.F.ezAlerts().some((a) => /:mask:/.test(a.id)), 'reason: ez_mask_customer_card_no_cell');
-    }
-    ok(['en', 'ja', 'ko'].every((l) => ['mkHead', 'mkOk', 'mkStop', 'mkNone', 'mkFail', 'mkStale', 'mkUnread', 'mkAge', 'alMask', 'alMaskT', 'alMaskStale', 'alMaskStaleT', 'alMaskUnread', 'alMaskUnreadT'].every((k) => p.F.EZ_W[l][k] && p.F.EZ_W[l][k] !== p.F.EZ_W['zh-TW'][k])), 'reason: ez_mask_words_translated');
+  { // Andy 12-10:主機資訊遮罩不給用戶看 —— 就算舊的 aibd 還送這一欄,列表、展開、提醒、四種語言都沒有
+    const p = mk(), pushed = []; p.ntPush = (o) => pushed.push(o); p.localStorage = { getItem: () => null, setItem: () => {} }; p.F.ezS().list = [Object.assign({}, row, { id: 'h1', expires_at: Math.floor(Date.now() / 1000) + 30 * 86400 })];
+    p.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: [{ domain: 'a.example.tw', state: 'running', site_code: 'abcd2345', mask: { state: 'fail', code: 'mask_userns_open', age: 30 } }, { domain: 'b.example.tw', state: 'running', site_code: 'efgh2345' }] } : x.action === 'usage' ? { done: true, usage: [] } : { done: true, plan: {} });
+    for (let i = 0; i < 4; i++) { p.F.ezHtml(); await tick(); await tick(); } await p.F.ezClick({ closest: () => ({ dataset: { ez: 'site', ezid: 'h1', ezs: 'a.example.tw' } }) });
+    const x = p.F.ezHtml(); ok(x.includes('a.example.tw') && !/遮|mask/i.test(x) && !p.F.ezAlerts().length && !pushed.length, 'reason: mask_shown_to_the_user ' + (x.match(/.{30}(遮|mask).{30}/i) || [''])[0]);
+    ok(!/主機資訊|有遮|沒遮|Host info|ホスト情報|호스트 정보 마스크/.test(JSON.stringify(p.F.EZ_W)) && !ws.includes('ezMask'), 'reason: mask_words_left');
+    ok(x.includes('\nCPU 讀不到\n記憶體 讀不到\n空間 讀不到"'), 'reason: unread_without_what');
+    { const c = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'); ok(c.includes('.ezms{flex:1 0 100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;') && c.includes('.ezm.no{height:0;margin:1px 0;border-top:2px dashed var(--dim);') && c.includes('.eztip{position:fixed;z-index:60;pointer-events:none;') && c.includes('.ezln{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'), 'reason: meters_not_level'); } // 真的位置由 meters-measure.test.cjs 量
   }
   q.reply.ez2_host_run = ezE('ez2_refused'); delete q.F.ezS().run.h1; q.F.ezHtml(); await tick(); await tick(); ok(q.F.ezHtml().includes('主機不允許這個動作'), 'reason: ez_run_error_words');
   for (const [state, want] of [['expired', '測試碼已過期'], ['no_endpoint', '還沒準備好']]) { q.F.ezS().list[0].state = state; ok(/data-ezt="sites"[^>]* disabled/.test(q.F.ezHtml()) && q.F.ezHtml().includes(want), 'reason: ez_card_state ' + state); }
@@ -6081,6 +6456,63 @@ lateChecks.push((async () => {
   ok(ws.includes("ez2_host_add: () => ['加入 Ez2 主機'") && !ws.includes("ez2_host_remove: (b) =>"), 'reason: ez_fingerprint_cards');
   ok(ws.includes("    { const z = document.querySelector('.ezbox'), r = z && z.getBoundingClientRect(); if (r && r.width && r.height) holes.push(gRect(r, 4)); }"), 'reason: ez_box_not_dimmed_by_the_guide');
   { const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(css.includes('.ezli{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;') && css.includes('.ezsb{flex:1 1 0;min-height:36px;') && css.includes('.ezacts .go,.ezacts .k{min-height:40px;') && css.includes('.ezmb{border:0;background:transparent;font:inherit;display:flex;align-items:center;justify-content:center;width:32px;height:32px;'), 'reason: ez_r2_touch_sizes'); }
+  { // 准許推送的卡在「待決」,不用先打開「＋ AI 夥伴」;寫網域;舊版開的夥伴在自己的對話裡說要重開
+    const a0 = ws.indexOf('  const SW_ACTS = {'), a1 = ws.indexOf('  async function netAnswer('), b0 = ws.indexOf('  function needCards() {'), b1 = ws.indexOf('\n', ws.indexOf('  const needOf = ')) + 1;
+    const mkP = (mode) => { const log = { n: 0, acts: [], said: [], fin: [], timers: [], drawn: 0 }, reply = { done: true, reopen: ['old1'], waiting: [{ id: 'w1', seat: 'site1', site: 'abcd2345', what: { action: 'push', kind: 'plugin', slug: 'hello', files: 1, bytes: 9, sha256: 'a1', domain: 'k7.example.com' } }], open: [], notices: [] };
+      const c = vm.createContext({ S: { mode: 'site1' }, NT: { need: [] }, ASK_WORD: { 'zh-TW': {} }, askLang: () => 'zh-TW', esc: (x) => String(x), hasAct: () => true, act: async (t, b) => { log.n++; log.acts.push(t + ',' + ((b || {}).id || '')); return JSON.parse(JSON.stringify(reply)); }, fingerAct: async (t, b) => { log.fin.push([t, b.id]); return { done: true }; }, rgOk: (x) => x.done, rgCode: () => '', errText: () => 'ERR', FP_SEE: '', srW: () => '指紋', say: (t, k) => log.said.push([t, k]),
+        render: () => { log.drawn++; }, setTimeout: (f, ms) => { log.timers.push([f, ms]); return log.timers.length; }, present: () => [{ seat_id: 'site1', mode }], pendingAsks: () => [], decideBox: () => '', seatById: (id) => ({ seat_id: id }), seatShort: (x) => x.seat_id, netCard: () => null });
+      vm.runInContext(ws.slice(a0, a1) + ws.slice(b0, b1) + 'this.F = { needCards, swOldHtml, needSweep, swLoad, swOpen, swRead, swNo };', c); return { c, log, reply }; };
+    const { c, log, reply } = mkP('site'); c.F.needSweep(true); c.F.needSweep(true); ok(log.timers.length === 1 && log.timers[0][1] === 0, 'reason: push_card_never_read'); await log.timers[0][0](); ok(log.n === 1, 'reason: push_card_read_once');
+    const L = c.F.needCards(), h = L.length ? L[0].h : ''; ok(L.length === 1 && L[0].k === 'push' && (h.match(/data-swopen="w1\|/g) || []).length === 3, 'reason: push_card_not_in_needs ' + L.map((x) => x.k)); ok(h.includes('AI 想把外掛 <code>hello</code> 推到 <code>k7.example.com</code>') && !h.includes('abcd2345'), 'reason: push_card_without_domain'); ok(!/列在下面|位元組|席|窗/.test(h) && h.includes('1 個檔、0.1 KB') && h.includes('<summary class="swds">詳細</summary>SHA-256 <code>a1</code></details>') && h.includes('要准許多久？') && h.includes('可以復原的是這個外掛的檔案；資料庫和其他檔案不會一起復原'), 'reason: push_card_hard_words ' + h); ok(h.includes('data-swno="w1" >不准</button>'), 'reason: push_card_without_a_no');
+    { const at = ws.indexOf("\n    const swo = x.closest('[data-swopen]'); if (swo) {"), no = ws.indexOf("\n    const swn = x.closest('[data-swno]'); if (swn) return swNo("), dl = ws.indexOf('\n    if (S.add) {\n', at); ok(at > 0 && no > at && dl > no && dl - at < 1500, 'reason: push_card_press_only_in_dialog'); }
+    const d0 = log.drawn; await c.F.swLoad(); ok(log.drawn === d0, 'reason: push_read_redraws'); ok(log.timers.length === 1 && !/swTimer|swTick/.test(ws), 'reason: push_read_on_a_clock');
+    { const n0 = log.n; c.F.swRead(); c.F.swRead(); await new Promise((f) => setImmediate(f)); await new Promise((f) => setImmediate(f)); ok(log.n === n0 + 2, 'reason: push_change_during_a_read_lost ' + (log.n - n0)); }
+    ok(ws.includes("if (blk.includes('\"site_window.changed\"') && typeof swRead === 'function') swRead();") && ws.includes("if (PUSH.up && typeof swRead === 'function') swRead();") && ws.includes("if (!document.hidden && typeof swRead === 'function') swRead();"), 'reason: push_change_not_heard');
+    { const k = mkP('site'); await k.c.F.swLoad(); k.reply.waiting = []; await k.c.F.swNo('w1'); ok(k.log.acts.includes('site_window_deny,w1') && !k.log.fin.length && k.log.said.length === 1 && k.log.said[0][0] === '已經不准，AI 收到了' && !k.c.F.needCards().length, 'reason: push_no_not_sent ' + JSON.stringify(k.log)); }
+    { const u = mkP('site'); u.reply.waiting[0].what = { action: 'undo', push_id: 'p1', domain: 'k7.example.com' }; await u.c.F.swLoad(); const x = u.c.F.needCards()[0].h; ok(x.includes('AI 想把 <code>k7.example.com</code> 上一次推的程式復原') && !x.includes('undefined') && !x.includes('個檔'), 'reason: push_undo_words ' + x); }
+    ok(c.F.swOldHtml() === '', 'reason: push_old_seat_said_to_all'); c.S.mode = 'old1'; ok(ws.includes('${swOldHtml()}${seatInbox(s)}') && c.F.swOldHtml().includes('請關掉它，從網站那一列按「用 AI 改這個站」重開'), 'reason: push_old_seat_silent'); c.S.mode = 'site1';
+    reply.waiting = []; await c.F.swOpen('w1', 'm30'); ok(log.fin.join() === 'site_window_open,w1' && log.said.length === 1 && log.said[0][1] === 'ok' && log.said[0][0].includes('k7.example.com') && /^已准許，到 \d\d:\d\d 為止。AI 現在可以推送到 /.test(log.said[0][0]) && ws.includes("did: type === 'site_window_open' ? swW('may') : '已執行。'") && !c.F.needCards().length, 'reason: push_answer_unseen ' + JSON.stringify(log.said));
+    const o = mkP('work'); o.c.F.needSweep(true); ok(!o.log.timers.length && !o.c.F.needCards().length, 'reason: push_polls_without_site_seat');
+  }
+  { // 網站照主網域分組,組上「＋ 建子網站」;兩位客戶的卡同時有效時,建在哪一組就用哪一張卡
+    const acts = ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status'], far = Math.floor(Date.now() / 1000) + 30 * 86400;
+    const g = mk({ acts }), clk = (d) => g.F.ezClick({ closest: () => ({ dataset: d }) }), tag = (h, re) => (h.match(re) || [''])[0];
+    g.F.ezS().list = [Object.assign({}, row, { actions: ACTS, expires_at: far, site_ops: { zones: ['first.example'] } }), Object.assign({}, row, { id: 'h2', code: '1b2c3d4e', customer: 'other', actions: ACTS, expires_at: far, site_ops: { zones: ['second.example'] } })];
+    const rows = { h1: [{ domain: 'shop.abc.com.tw', state: 'running', main: 'abc.com.tw' }, { domain: 'abc.com.tw', state: 'running', main: 'abc.com.tw' }, { domain: 'own.first.example', state: 'running', main: 'first.example', stage: false }, { state: 'unknown', unreadable: true, site_code: 'abcdefgh' }], h2: [{ domain: 'second.example', state: 'running', main: 'second.example' }, { domain: 'k7.second.example', state: 'running', main: 'second.example', stage: true }] };
+    g.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, sites: rows[x.id] } : { done: true });
+    for (let i = 0; i < 6; i++) { g.F.ezHtml(); await tick(); await tick(); }
+    const secs = () => [...g.F.ezHtml().matchAll(/<section class="ezg[^]*?<\/section>/g)].map((m) => m[0]), doms = (x) => [...x.matchAll(/data-ez="site"[^>]*data-ezs="([^"]+)"/g)].map((m) => m[1]).join();
+    const s0 = secs(), of = (L, m) => L.find((x) => x.includes('aria-label="' + m + '"')) || '', abc = of(s0, 'abc.com.tw');
+    ok(s0.length === 4 && doms(abc) === 'abc.com.tw,shop.abc.com.tw', 'reason: site_groups_by_main ' + s0.length + ' ' + s0.map(doms).join(' | '));
+    ok(s0.filter((x) => x.includes('abcdefgh')).length === 1 && !s0.find((x) => x.includes('abcdefgh')).includes('data-ez="lcsub"'), 'reason: site_groups_unreadable_kept');
+    { const li = (d) => { const e = abc.indexOf('data-ezs="' + d + '"'), b0 = abc.lastIndexOf('<li', e); return abc.slice(b0, abc.indexOf('</li>', e)); }, hd = (x) => x.slice(x.indexOf('<div class="ezgr'), x.indexOf('</section>')).split('<ul class="ezl">')[0];
+      ok(hd(abc).startsWith('<div class="ezgr main">') && hd(abc).includes('data-ezs="abc.com.tw"') && hd(abc).includes('>主站</i>') && abc.split('>abc.com.tw<').length === 2 && li('shop.abc.com.tw').startsWith('<li class="sub">'), 'reason: main_and_sub_alike'); ok(!li('shop.abc.com.tw').includes('ezkind'), 'reason: subsite_guessed');
+      ok(hd(abc).includes('<span class="ezcnt">底下 1 站</span>') && !/子站|測站/.test(abc), 'reason: test_sites_counted_by_guess ' + hd(abc)); ok(hd(of(s0, 'second.example')).includes('<span class="ezcnt">測站 1</span>') && hd(of(s0, 'first.example')).includes('<span class="ezcnt">子站 1</span>'), 'reason: sub_and_test_not_counted');
+      ok(!/主機運作中<\/i>/.test(abc) && hd(abc).includes('data-eztip="abc.com.tw · 主機運作中\n'), 'reason: running_said_on_every_row'); }
+    ok(/<li class="sub">[^]*?>子站<\/i>/.test(of(s0, 'first.example')), 'reason: subsite_not_named');
+    ok(!abc.includes('這張卡看不到主站') && of(s0, 'first.example').includes('<small class="eznm">這張卡看不到主站</small>') && of(s0, 'first.example').includes('<span class="ezln" title="first.example">first.example</span>'), 'reason: group_without_main_silent');
+    ok(!abc.includes('data-ez="lcsub"') && !abc.includes('建測試站'), 'reason: group_buttons_take_a_line'); await clk({ ez: 'menu', ezid: 'g:h1:abc.com.tw' }); { const m = of(secs(), 'abc.com.tw'); ok(/<button[^>]* disabled[^>]*>＋ 建測試站<small>即將開放<\/small>/.test(m) && m.includes('data-ez="lcsub" data-ezid="h1" data-ezm="abc.com.tw"') && secs().filter((x) => x.includes('role="menu"')).length === 1, 'reason: site_groups_stage_not_open ' + m.slice(0, 900)); }
+    ok(ws.includes("if (S.ez && S.ez.menu && !x.closest('.ezmenu')) { S.ez.menu = ''; render(); }"), 'reason: group_menu_stays_open');
+    { // 收合:一組、全部;記在這台瀏覽器;收合的那列仍有數量,藏起來的站有事要看得出來
+      const store = {}; g.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }; const E = g.F.ezS(), all = () => (g.F.ezHtml().match(/data-ez="gall">([^<]+)</) || [])[1]; delete E.fold;
+      await clk({ ez: 'gfold', ezm: 'abc.com.tw' }); let m = of(secs(), 'abc.com.tw'); ok(!m.includes('shop.abc.com.tw') && m.includes('底下 1 站') && m.includes('aria-expanded="false" aria-label="收合或展開 abc.com.tw"') && doms(of(secs(), 'second.example')) === 'second.example,k7.second.example', 'reason: one_group_not_folded ' + m); ok(all() === '全部收合', 'reason: fold_all_word ' + all());
+      await clk({ ez: 'gall' }); ok(doms(secs().join('')) === 'abc.com.tw,second.example' && all() === '全部展開', 'reason: fold_all_not_all ' + doms(secs().join(''))); delete E.fold; ok(doms(secs().join('')) === 'abc.com.tw,second.example' && JSON.parse(store['aib.ez.fold']).length === 3, 'reason: fold_not_kept ' + store['aib.ez.fold']);
+      ok(!g.F.ezHtml().includes('站要看'), 'reason: fold_alarm_for_nothing'); const R = E.run.h1, was = R.got.usage; R.got.usage = { usage: [{ domain: 'shop.abc.com.tw', cpu_used: 90, cpu_cap: 100 }] }; ok(of(secs(), 'abc.com.tw').includes('<i class="ezlook">1 站要看</i>'), 'reason: fold_hides_a_red_bar'); R.got.usage = was; rows.h1[0].state = 'stopped'; ok(of(secs(), 'abc.com.tw').includes('<i class="ezlook">1 站要看</i>'), 'reason: fold_hides_a_stopped_site'); rows.h1[0].state = 'running';
+      g.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } }; delete E.fold; await clk({ ez: 'gfold', ezm: 'second.example' }); ok(doms(of(secs(), 'second.example')) === 'second.example', 'reason: fold_needs_storage'); }
+    await clk({ ez: 'lcsub', ezid: 'h2', ezm: 'second.example' }); // 收著的組:建子網站會打開它
+    const f = secs().filter((x) => x.includes('data-ezlc="name"')); ok(f.length === 1 && f[0].includes('<b>.second.example</b>') && doms(f[0]) === 'second.example,k7.second.example' && /<li class="stage">[^]*?>測站<\/i>/.test(f[0]), 'reason: subsite_form_in_its_group ' + f.length);
+    const plans = () => g.calls.filter(([t]) => t === 'ez2_site_create_plan').map(([, x]) => JSON.stringify(x));
+    for (const [v, w] of [['', '名字只能用'], ['a.b', '名字只能用'], ['-a', '名字只能用'], ['商店', '名字只能用'], ['www', 'www 是主站']]) { g.F.ezS().run.h2.lc.name = v; await clk({ ez: 'lcplan', ezid: 'h2' }); ok(!plans().length && g.F.ezHtml().includes(w), 'reason: subsite_name_checked ' + v); }
+    g.reply.ez2_site_create_plan = () => { throw Object.assign(new Error('x'), { body: { code: 'ez2_refused' } }); };
+    g.F.ezS().run.h2.lc.name = ' Shop.second.example '; await clk({ ez: 'lcplan', ezid: 'h2' });
+    ok(plans().join() === JSON.stringify({ host_id: 'h2', domain: 'shop.second.example' }), 'reason: subsite_uses_its_own_card ' + plans());
+    ok(tag(g.F.ezHtml(), /<input[^>]*data-ezlc="name"[^>]*>/).includes('value="shop"') && g.F.ezHtml().includes('主機沒有收這個動作'), 'reason: subsite_form_lost_on_refusal');
+    g.F.ezS().list[1].site_ops = { zones: ['sites.second.example'] }; await clk({ ez: 'lcsub', ezid: 'h2', ezm: 'second.example' }); ok(g.F.ezHtml().includes('<b>.sites.second.example</b>'), 'reason: subsite_zone_longer_than_main');
+    Object.assign(g.F.ezS().run.h2.lc, { mode: '', doneMsg: 'DONE-SUB' }); { const t = g.F.ezHtml(); ok(t.includes('data-ez="lcnew" data-ezid="h2"') && (secs().find((x) => x.includes('DONE-SUB')) || '').includes('aria-label="second.example"') && t.split('DONE-SUB').length === 2, 'reason: subsite_done_keeps_add_site'); }
+    g.F.ezS().list[1].role = 'viewer'; ok(!g.F.ezHtml().includes('data-ezid="h2" data-ezm='), 'reason: subsite_button_without_right');
+    rows.h1 = [{ domain: 'old.example', state: 'running' }]; delete g.F.ezS().run.h1; for (let i = 0; i < 4; i++) { g.F.ezHtml(); await tick(); await tick(); }
+    ok(g.F.ezHtml().includes('data-ezs="old.example"') && secs().every((x) => !x.includes('old.example')), 'reason: site_groups_old_aibd_flat');
+  }
   // 代管網站生命週期（D 契約）:能力閘門、新增規劃→Hello→輪詢、封存兩次確認→不硬編期限→Hello→needs_recovery
   {
     const lc = mk({ acts: ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_site_create_plan', 'ez2_site_archive_plan', 'ez2_site_lifecycle_apply', 'ez2_site_lifecycle_status'] });
@@ -6140,6 +6572,11 @@ lateChecks.push((async () => {
     lc.reply.ez2_site_create_plan = { plan_id: 'p1', plan_sha256: 'sha1', expires_at: '2026-12-01T12:00:00Z', summary: { action: 'create', domain: 'new.example.tw', preset: 'wp-std', dns_impact: 'A -> host' } };
     await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcplan', ezid: 'h1' } }) });
     ok(!lc.calls.some(([t]) => t.startsWith('fp:')) && lc.F.ezHtml().includes('wp-std') && lc.F.ezHtml().includes('A -&gt; host'), 'reason: ez_lc_create_plan_without_hello');
+    { // 5b560 12-10 走查:計畫卡講白話。自動設定只在 aibd 那一句一字不差時才說;要使用者自己設 DNS 的那句要看得到
+      const L = lc.F.ezS().run.h1.lc, S9 = L.plan.summary, keep = S9.dns_impact, auto = (read('crates/aibd/src/site_op_web.rs').match(/DNS_BY_HOST: &str = "([^"]+)"/) || [])[1];
+      let x = lc.F.ezHtml(); ok(x.includes('<b class="hsft">新增網站</b>') && x.includes('<span>網址</span><b>new.example.tw</b>') && x.includes('<span>內容</span><b>標準 WordPress</b>') && x.includes('<span>網址指向</span><b>A -&gt; host</b>') && !x.includes('會自動設定') && x.includes('>按指紋，建立</button>'), 'reason: plan_card_hard_words ' + x);
+      S9.dns_impact = auto; x = lc.F.ezHtml(); ok(!!auto && x.includes('<span>網址指向</span><b>會自動設定</b>'), 'reason: plan_dns_auto_not_said ' + auto);
+      L.base = 'example.tw'; x = lc.F.ezHtml(); ok(x.includes('<b class="hsft">建子網站</b>') && x.includes('建子網站 new.example.tw'), 'reason: plan_of_a_subsite_called_new_site'); delete L.base; S9.dns_impact = keep; }
     { // ebab8 / Andy 04:2x:有效期寫本地時刻;aibd 送 unix 秒
       const E0 = 1796152517, d = new Date(E0 * 1000), p = (n) => String(n).padStart(2, '0'), want = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
       const keepP = lc.F.ezS().run.h1.lc.plan; lc.F.ezS().run.h1.lc.plan = Object.assign({}, keepP, { expires_at: E0 }); const hx = lc.F.ezHtml();
@@ -6228,13 +6665,14 @@ lateChecks.push((async () => {
       const sent = lc.calls.slice(n0).filter(([t, x]) => t === 'ez2_host_run' && x && x.action === 'site-dns-check');
       ok(sent.length === 1 && JSON.stringify(sent[0][1]) === '{"id":"h1","action":"site-dns-check","site":"own.example"}', 'reason: ez_dns_check_sends_site ' + JSON.stringify(sent));
       h = lc.F.ezHtml();
-      ok(h.includes('own.example：已指到') && h.includes('www.own.example：還沒指到') && h.includes('DNS 還沒指過來；明天起可改用 Cloudflare 權杖自動設定') && h.includes('data-ez="lcdns"') && !h.includes('網站已上線'), 'reason: ez_dns_check_rows_not_yet');
+      ok(h.includes('own.example：已指到') && h.includes('www.own.example：還沒指到') && h.includes('DNS 還沒指過來') && h.includes('data-ez="lcdns"') && !h.includes('網站已上線'), 'reason: ez_dns_check_rows_not_yet');
       G = { done: true, dns: [{ name: 'own.example', ok: true }, { name: 'www.own.example', ok: true }], live: true };
       await lc.F.ezClick({ closest: () => ({ dataset: { ez: 'lcdns', ezid: 'h1' } }) });
       h = lc.F.ezHtml();
       ok(h.includes('網站已上線') && !h.includes('data-ez="lcdns"') && !h.includes('DNS 還沒指過來'), 'reason: ez_dns_live');
       lc.F.ezS().list[0].actions = keepActs; lc.reply.ez2_host_run = keepRun;
       ok(['domain_ip_literal', 'domain_platform_zone', 'domain_public_suffix', 'custom_domain_off', 'dns_txt_not_ready', 'dns_not_reaching', 'cert_failed', 'cert_backoff', 'health_failed', 'platform_not_shielded', 'domain_taken', 'dns_name_taken', 'siteCreatedWaitDns', 'siteDnsTodo', 'siteDnsTxt', 'siteDnsNotYet', 'siteDnsCheck', 'siteWaitDns', 'siteWwwAsk', 'siteWwwBoth', 'siteWwwBothH', 'siteWwwOnly', 'siteWwwOnlyH', 'siteWwwBack', 'siteWwwGo', 'siteWwwPending', 'siteCopyA', 'siteCopyTxtN', 'siteCopyTxtV', 'siteCopyFail', 'siteDnsAOk', 'siteDnsANo', 'siteDnsTxtOk', 'siteDnsTxtNo', 'siteDnsWhyMissing', 'siteDnsWhyWrong', 'siteDnsWhyOne', 'siteDnsWhyErr', 'siteDnsProxy', 'siteGolive', 'siteGoliveRun'].every((k) => ws.split(k + ': \'').length === 5) && /v === 'waiting_dns' \? ezW\('siteWaitDns'\)/.test(ws) && ws.split("ezW('siteDnsTodo'").length === 2, 'reason: ez_dns_words_four_langs');
+      { const r = [...ws.matchAll(/domain_platform_zone: '([^']+)'/g)].map((m) => m[1]); ok(r.length === 4 && ['這是 Ez2 保留的網域，目前不能用來開站', 'This domain is reserved by Ez2 and cannot be used for a site right now', 'Ez2 が確保しているドメインのため、現在サイトには使えません', 'Ez2가 예약한 도메인이라 지금은 사이트에 쓸 수 없습니다'].every((t, n) => r[n] === t), 'reason: reserved_domain_called_not_yours ' + r); } // 打的人可能就是那個網域的主人
       // 12-02 自有網域分流 + 根網域 www 確認 + DNS 複製鈕 + a_ok/txt_ok + 上線鈕
       {
         for (const pzDom of ['sub.zone.example', 'zone.example']) {
@@ -6546,7 +6984,7 @@ lateChecks.push((async () => {
         ok(m.F.ezHtml().includes('已停機並封存 live.example.tw') && m.calls.filter(([t, x]) => t === 'ez2_host_run' && x && x.action === 'usage').length > n0, 'reason: ez_archive_done_rereads_usage'); }
     }
     // B + C：site_live 正式站標示、個別容器可用狀態只在探測成功時顯示可用、aibreach 紅燈說明仍可登記
-    ok(ws.includes("h.source === 'site' || h.source === 'site_live'") && ws.includes("hsSiteProbe(c)") && ws.includes('不影響容器登記與管主機連線，仍可往下登記容器') && ws.includes('ez2_site_lifecycle_apply: (b) =>'), 'reason: hs_live_and_probe_wired');
+    ok(ws.includes("h.source === 'site' || h.source === 'site_live'") && ws.includes("hsSiteProbe(c)") && ws.includes('不影響網站登記與管主機連線，仍可往下登記網站') && ws.includes('ez2_site_lifecycle_apply: (b) =>'), 'reason: hs_live_and_probe_wired');
   }
 })());
 // 自動接續上限(Andy 12-08;5b560;aibd 18992 #947 next_auto_status / next_auto_set,0 = 關 = 預設):設定頁開關 + 次數;開 = 記得的次數或 5;改次數按鈕才送;1–99 之外不送;用戶資料夾頁照實寫
@@ -6572,7 +7010,31 @@ lateChecks.push((async () => {
     { const c = mkA([], { limit: 5 }); c.S.na = {}; await c.F.naLoad(); ok(c.S.na === null && c.F.naHtml() === '' && c.sent.length === 0, 'reason: na_without_act'); }
   })());
   ok(ws.includes("    const nao = x.closest('[data-naon]'); if (nao) { const N = S.na || {}; naSet(nao.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0); return; }") && ws.includes("    if (x.closest('[data-naset]')) { const i = document.querySelector('[data-nanum]'), v = i ? Number(i.value) : NaN; naSet(Number.isInteger(v) && v >= 1 ? v : -1); return; }"), 'reason: na_click_wired');
-  ok(ws.includes("const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true;") && ws.includes("${hasAct(OM_ST) === true ? omHtml() : ''}${naHtml()}${aqHtml()}"), 'reason: na_in_settings');
+  ok(ws.includes("const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true || hasAct(TL_ST) === true;") && ws.includes("${hasAct(OM_ST) === true ? omHtml() : ''}${naHtml()}${tlHtml()}${aqHtml()}"), 'reason: na_in_settings');
+}
+// AI 互傳上限(5b560 DESIGN-talk-limit-switch r0):三檔只改一席一小時;整艙與 40 輪的字照 aibd 給的數字;只有這台內建頁能改;按一檔就送
+{
+  const a = ws.indexOf('  // AI 互傳上限(Andy 12-10'), b = ws.indexOf('  // 卡上「關掉上限」', a);
+  ok(a > 0 && b > a, 'reason: tl_block_missing');
+  const mkT = (acts, reply) => { const sent = [], c = vm.createContext({ S: {}, sent, acts, reply, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), errText: (e) => 'E:' + ((e && e.code) || ''), rgCode: (e) => (e && e.code) || '' });
+    vm.runInContext('const askLang = () => "zh-TW"; const hasAct = (t) => acts.includes(t); const render = () => {};\nconst act = async (t, b) => { sent.push([t, b]); if (this.err) throw this.err; return typeof reply === "function" ? reply(t, b) : reply; };\n' + ws.slice(a, b) + '\nthis.F = { tlLoad, tlHtml, tlSet, tlTake };', c); return c; };
+  const ST = (level) => ({ level, levels: ['standard', 'wide', 'off'], seat_per_hour: { standard: 60, wide: 240, off: null }[level], cabin_per_hour: 360, round_limit: 40 });
+  lateChecks.push((async () => {
+    const all = ['talk_limit_status', 'talk_limit_set'];
+    { const c = mkT(all, ST('standard')); c.S.tl = {}; await c.F.tlLoad(); const h = c.F.tlHtml();
+      ok(h.includes('每位夥伴一小時最多傳 60 封') && /data-tlset="standard" aria-pressed="true" disabled/.test(h) && /data-tlset="wide" aria-pressed="false">/.test(h) && /data-tlset="off" aria-pressed="false">/.test(h), 'reason: tl_standard_html ' + h.slice(0, 300));
+      ok(h.includes('整艙上限與 40 輪上限仍在') && h.includes('360 封') && h.includes('40 輪沒有人插話'), 'reason: tl_keep_words_lost'); }
+    { const c = mkT(all, (t, b) => (t === 'talk_limit_set' ? Object.assign(ST(b.level), { done: true, from: 'standard' }) : ST('standard'))); c.S.tl = {}; await c.F.tlLoad();
+      await c.F.tlSet('off'); ok(JSON.stringify(c.sent[1]) === JSON.stringify(['talk_limit_set', { level: 'off' }]) && c.S.tl.d.level === 'off' && c.F.tlHtml().includes('不限每位夥伴一小時的封數') && c.F.tlHtml().includes('整艙上限與 40 輪上限仍在'), 'reason: tl_set_off ' + JSON.stringify(c.sent));
+      await c.F.tlSet('wide'); ok(c.S.tl.d.level === 'wide' && c.F.tlHtml().includes('最多傳 240 封'), 'reason: tl_set_wide');
+      await c.F.tlSet('huge'); ok(c.sent.length === 3, 'reason: tl_bad_level_sent ' + c.sent.length); }
+    // 檔位跟數字對不上 ⇒ 當讀不到,不猜
+    { const c = mkT(all, {}); ok(c.F.tlTake(Object.assign(ST('off'), { seat_per_hour: 60 })) === null && c.F.tlTake(Object.assign(ST('standard'), { seat_per_hour: null })) === null && c.F.tlTake(Object.assign(ST('wide'), { cabin_per_hour: 0 })) === null && c.F.tlTake({ level: 'x' }) === null, 'reason: tl_take_odd'); }
+    { const c = mkT(all, {}); c.err = { code: 'page_only' }; c.S.tl = {}; await c.F.tlLoad(); ok(c.F.tlHtml().includes('只能在這台 AIB 自己的頁面改'), 'reason: tl_page_only'); }
+    { const c = mkT(['talk_limit_status'], ST('wide')); c.S.tl = {}; await c.F.tlLoad(); const h = c.F.tlHtml(); ok((h.match(/ disabled/g) || []).length === 3, 'reason: tl_no_set_act_disabled'); await c.F.tlSet('off'); ok(c.sent.length === 1, 'reason: tl_no_set_act_sent'); }
+    { const c = mkT([], ST('wide')); c.S.tl = {}; await c.F.tlLoad(); ok(c.S.tl === null && c.F.tlHtml() === '' && c.sent.length === 0, 'reason: tl_without_act'); }
+  })());
+  ok(ws.includes("    const tls = x.closest('[data-tlset]'); if (tls) { tlSet(tls.dataset.tlset); return; }"), 'reason: tl_click_wired');
 }
 // 結束 AIB(ebab8 12-03 16:20;aibd act aib_quit 回 202 {quitting:true}):沒有 aib_quit 不出、先說明再送、送出才畫「已結束」、錯了照實寫
 const aqChecks = (async () => {
@@ -6581,7 +7043,7 @@ const aqChecks = (async () => {
   const mkq = (acts, o, x) => {
     const st = Object.assign({ seats: [], version: { version: '0.2.0-preview.15' }, setOpen: true }, o || {}), sent = [];
     const c = vm.createContext(Object.assign({ S: st, lang: 'zh-TW', esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), render: () => {},
-      hasAct: (t) => acts.includes(t), OM_ST: 'owner_method_status', omHtml: () => '<i>OM</i>', omW: () => ({ set: '設定', setClose: '關閉' }), NA_ST: 'next_auto_status', naHtml: () => '',
+      hasAct: (t) => acts.includes(t), OM_ST: 'owner_method_status', omHtml: () => '<i>OM</i>', omW: () => ({ set: '設定', setClose: '關閉' }), NA_ST: 'next_auto_status', naHtml: () => '', TL_ST: 'talk_limit_status', tlHtml: () => '',
       isArch: (s) => s.state === 'archived', isLegacy: () => false, isStopped: (s) => s.run !== true, errText: (e) => 'E:' + ((e && e.code) || ''),
       act: async (t, b) => { sent.push([t, b]); if (c.actErr) throw c.actErr; return c.reply === undefined ? { quitting: true } : c.reply; } }, x || {}));
     vm.runInContext('const askLang = () => lang;\n//' + blk + '\nthis.F = { setBtn, setHtml, aqHtml, aqGone, aqGo, AQ_L };', c);
@@ -6820,7 +7282,7 @@ const shortcutChecks = (async () => {
       + 'const fetch = async () => ({ ok: true, status: 200, body: { getReader: () => ({ read: async () => ({ done: true }) }) } });\n' + ws.slice(pa, pb) + '\nthis.pushLoop = pushLoop; this.PUSH = PUSH; this.S = S;', bx);
     lateChecks.push((async () => { await bx.pushLoop(); ok(bx.first === 1 && bx.read === 0 && bx.PUSH.up === true && bx.timers === 1, 'reason: pp_open_read_on_connect ' + JSON.stringify([bx.first, bx.read]));
     await bx.pushLoop(); ok(bx.first === 1 && bx.read === 1, 'reason: pp_reconnect_reload ' + JSON.stringify([bx.first, bx.read])); })()); }
-  ok(ws.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden && typeof ppRead === 'function') ppRead(); });"), 'reason: pp_visible_reload');
+  ok(ws.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden && typeof swRead === 'function') swRead(); if (!document.hidden && typeof ppRead === 'function') ppRead(); });"), 'reason: pp_visible_reload');
   const oc = ws.indexOf("    { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok);"), sa = ws.indexOf('    if (S.add) {\n      // S1:接回', oc);
   ok(oc > 0 && sa > oc && sa - oc < 600 && (ws.match(/x\.closest\('\[data-ppok\]'\)/g) || []).length === 1, 'reason: pp_click_outside_add');
   // 收著時按核准 = 攤開這一張(不送);點擊在核准那一行之後、加夥伴視窗之前
@@ -7850,16 +8312,18 @@ const shortcutChecks = (async () => {
     X = mk(['media_put']); await X.cx.attAdd([Object.assign(F(), { broken: true })]); ok(X.CT.att.length === 0 && /讀不了/.test(X.CT.note), 'reason: att_unreadable_dropped ' + X.CT.note);
   })());
 }
-// aeb5c 12-08 SPEC-notice-placement-5b560-1208(Andy 19:5x / 20:0x,5b560 定 a–e):要人按的在輸入框正上方那一疊(.needs),一般通知右下
+// aeb5c 12-08 SPEC-notice-placement-5b560-1208(Andy 19:5x / 20:0x,5b560 定 a–e):要人按的和一般通知分開,一般通知右下。Andy 12-10:要人按的只在「待決」分頁,輸入框上方(.needs)只剩提案結果一句
 {
-  // 四個輸入框(單席 / 舊席寄信 / 共同對話 / 樹項目)上面都有那一疊,緊貼在附圖列之前
+  // 四個輸入框(單席 / 舊席寄信 / 共同對話 / 樹項目)上面都有提案結果那一句,緊貼在附圖列之前
   for (const k of ['seat', 'legacy', 'shared', 'node']) {
     const at = ws.indexOf('data-send="' + k + '"'), ta = ws.lastIndexOf('<textarea', at), nd = ws.lastIndexOf('${needsHtml()}', ta);
-    ok(at > 0 && nd > 0 && ta - nd < 120 && ws.slice(nd, ta).includes('${chatTools()}<div class="send">'), 'reason: needs_not_above_input ' + k);
+    ok(at > 0 && nd > 0 && ta - nd < 120 && ws.slice(nd, ta).includes(k === 'seat' ? '${chatTools(true)}<div class="send">' : '${chatTools()}<div class="send">'), 'reason: needs_not_above_input ' + k);
   }
+  // 同一顆「待決」:單席在按鈕列(inbox_tab_not_in_row 守),另外三個由 chatTools() 畫在「截圖」和「指令」中間(chat_tools_row_shape 守)
   // 等你決定不再浮在席窗最上方;人格提案卡不再畫在右欄「等你決定」頂端;樹項目不再單獨畫 askBar
   ok(!ws.includes('${judgeRowFor(s)}${decideBox(s)}') && !/\$\{askBar\(\)\}/.test(ws), 'reason: needs_old_place_kept');
   ok(!/const rd = [^;]*ppq\.h/.test(ws), 'reason: needs_pp_still_in_rcol');
+  ok(ws.includes('張:在「待決」裡</div>') && !ws.includes('張:在對話輸入框上方'), 'reason: needs_pp_points_to_old_place');
   ok(ws.includes("  function ntPaint() {\n    if (typeof document === 'undefined' || !document.body) return;\n    ntToNeed();\n"), 'reason: need_move_not_wired');
   // Andy 12-08 r5(1680×924):右下卡「AIB 會送給 @…:」標籤自成一行、內文下一行用整個寬度;卡最高 60% 視窗,超過只在「會送給」那格捲
   { const C = read('apps/web/dist/ws.css');
@@ -7880,8 +8344,8 @@ const shortcutChecks = (async () => {
   // 18992 #967 L1:這個畫面沒有那一疊(搜尋、分類)⇒ 不搬
   { cx.NT.items.length = 0; cx.NT.need.length = 0; cx.NT.slot = false; const m = { next: 'n', res: 'held', q: 1 }; cx.NT.items.push(m); cx.ntToNeed(); ok(cx.NT.items[0] === m && !cx.NT.need.length, 'reason: need_moved_without_slot'); cx.NT.slot = true; }
   ok(ws.includes("    needSweep(!S.q.trim() && S.mode !== 'cat');"), 'reason: need_sweep_not_wired');
-  // 畫:每張標出是誰在等;最多 3 張 + 還有 N 則;點開全列
-  const n0 = ws.indexOf('  const NEED_SHOW = '), n1 = ws.indexOf('\n', ws.indexOf('  const needOf = ')) + 1;
+  // 畫:每張標出是誰在等
+  const n0 = ws.indexOf('  function needCards() {'), n1 = ws.indexOf('\n', ws.indexOf('  const needOf = ')) + 1;
   const nb = vm.createContext({ S: {}, Date, Number, String, esc: (x) => String(x), ASK_WORD: { 'zh-TW': {} }, askLang: () => 'zh-TW', pendingAsks: () => [{ card: 'c1' }], askRow: (x) => '<div class="askr">@丙 問:要不要</div>',
     present: () => [{ seat_id: 'sa' }, { seat_id: 'sb' }, { seat_id: 'sc' }], decideBox: (s) => (s.seat_id === 'sc' ? '' : '<div class="dcd">題目 ' + s.seat_id + '</div>'), seatShort: (s) => '名' + s.seat_id, seatById: (id) => ({ seat_id: id }),
     ppDqCard: (p) => '<div class="rdcard ppdq">@' + p.seat_id + ' 想改人格卡</div>', NT: { need: [{ nid: 7, seat: 'sd', res: 'held', next: '下一句' }] }, ntStayGone: () => false, ntHeldOff: () => false, ntBack: () => {}, ntActKind: () => 'openSeat', hasAct: () => false,
@@ -7891,9 +8355,16 @@ const shortcutChecks = (async () => {
   const all = nb.needCards();
   ok(all.map((c) => c.k).join() === 'ask,decide,decide,pp,held', 'reason: needs_cards ' + all.map((c) => c.k).join());
   ok(all[1].h.includes('<div class="nwho">@名sa</div>') && all[2].h.includes('@名sb') && all[4].h.includes('held:@名sd') && all[4].h.includes('data-needgo="7"') && all[4].h.includes('data-needx="7"'), 'reason: needs_card_no_seat');
-  let h = nb.needsHtml();
-  ok((h.match(/class="ncard /g) || []).length === 3 && h.includes('data-needsmore="1"') && h.includes('還有 2 則'), 'reason: needs_cap_3 ' + (h.match(/class="ncard /g) || []).length);
-  nb.S.needsOpen = true; h = nb.needsHtml(); ok((h.match(/class="ncard /g) || []).length === 5 && h.includes('收回'), 'reason: needs_open_all');
+  // Andy 12-10(第二次說;5b560):卡只在「待決」分頁裡,點了才往上浮出;按鈕列和輸入框中間一張都不畫 —— 關著、開著、開別的分頁都一樣。人格提案按了之後的結果一句照留
+  for (const tp of [null, 'need', 'inb', 'cmd']) { nb.S.tabPop = tp; ok(nb.needsHtml() === '', 'reason: needs_cards_under_the_row ' + tp); }
+  { const pp0 = nb.S.pp; for (const tp of [null, 'need']) { nb.S.tabPop = tp; nb.S.pp = Object.assign({}, pp0, { msg: { text: '提案已送出' }, msgAt: Date.now() }); const hm = nb.needsHtml(); ok(hm.includes('提案已送出') && !hm.includes('class="ncard') && !hm.includes('<button'), 'reason: needs_msg_lost ' + tp); }
+    nb.S.pp = pp0; nb.S.tabPop = null; }
+  // 五張(被問的題、兩席等你決定、人格提案、停住的下一步)全在分頁裡,數字 = 張數;關著只有數字
+  { const a0 = ws.indexOf('  const TAB_FL = 900, TAB_QUIET = 4000;'), a1 = ws.indexOf('  const cinbFind = ');
+    nb.Math = Math; nb.window = {}; vm.runInContext(ws.slice(a0, a1) + 'this.needTab = needTab;', nb);
+    const off = nb.needTab(); ok(off.includes('<i class="tbn">5</i>') && !off.includes('class="ncard') && !off.includes('class="tabpop'), 'reason: need_tab_closed_draws_cards');
+    nb.S.tabPop = 'need'; const on = nb.needTab(); ok((on.match(/class="ncard /g) || []).length === 5 && ['nask', 'ndecide', 'npp', 'nheld'].every((k) => on.includes('class="ncard ' + k + '"')) && on.includes('data-needgo="7"') && on.includes('data-needx="7"'), 'reason: need_tab_misses_a_card ' + (on.match(/class="ncard /g) || []).length);
+    nb.S.tabPop = null; }
   nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; ok(nb.needsHtml() === '', 'reason: needs_empty_draws');
   nb.NT.need.push({ nid: 8, seat: 'sd', res: 'person', next: 'x' }); nb.ntStayGone = () => true; nb.needSweep(true); ok(nb.needsHtml() === '' && !nb.NT.need.length && nb.NT.slot === true, 'reason: needs_gone_kept');
   { nb.NT.need.push({ nid: 10, seat: 'sd', res: 'held', next: 'z' }); nb.ntStayGone = () => true; const c0 = nb.needCards(); ok(c0.length === 1 && nb.NT.need.length === 1, 'reason: need_cards_change_state'); nb.NT.need.length = 0; nb.ntStayGone = () => false; }
@@ -7910,44 +8381,544 @@ const shortcutChecks = (async () => {
     bx.ntBack(h); ok(!bx.NT.need.length && bx.NT.items[0] === h && bx.NT.items.length === 3 && !parked.length, 'reason: nt_back_not_first ' + bx.NT.items.map((x) => x.q).join());
     ok(bx.NT.timer === 7 && ivs.length === 1 && tos.length === 1, 'reason: nt_back_no_timer');
     const h2 = { next: 'h2', res: '', q: 2 }; bx.NT.need.push(h2); bx.ntBack(h2); ok(bx.NT.items.length === 3 && parked.length === 1 && parked[0].q === 6 && bx.NT.items[1] === h2 && ivs.length === 1, 'reason: nt_back_over_max ' + bx.NT.items.map((x) => x.q).join()); }
-  // 點:還有 N 則 / 打開 / ✕ 接在 onMainClick
-  ok(ws.includes("const nm = x.closest('[data-needsmore]'); if (nm) { S.needsOpen = !S.needsOpen; return render(); }") && ws.includes("const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); if (m) { needDrop(m); ntGo(m); render(); } return; }") && ws.includes("const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }"), 'reason: needs_clicks_not_wired');
+  // 被問的題(seat.asked,aibd asks::cards 帶 seat_id、slot 1)已經有自己一張 ⇒ 那一席的「等你決定」不再拿它畫第二張、數字不多算;同席真的在等你決定的那張照出
+  { const d0 = ws.indexOf('  function decideBox(s) {'), d1 = ws.indexOf('\n  }\n', d0) + 4, dx = vm.createContext({ S: { aslots: [], dismissed: new Set(), answered: {}, ansDraft: {} }, oaKind: () => false, nowOf: () => null, optionsOf: () => [], esc: String, ago: String, String });
+    vm.runInContext(ws.slice(d0, d1) + 'this.decideBox = decideBox;', dx); const A1 = { card_id: 'ask:1', slot: 1, kind: 'seat.asked', seat_id: 'sa', item: '題' }, D1 = { card_id: 'dec:1', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '要刪嗎' };
+    dx.S.aslots = [A1]; ok(dx.decideBox({ seat_id: 'sa' }) === '', 'reason: need_ask_drawn_twice'); dx.S.aslots = [A1, D1]; ok(dx.decideBox({ seat_id: 'sa' }).includes('要刪嗎'), 'reason: need_decide_hidden_by_ask'); }
+  // 按住任何一顆鈕時不重畫(重畫會換掉它,那一下就不見:送出 / 停止 / 事件卡各漏 8–10 下 / 60);放開、取消、失焦都解開並補畫一次;最長 1.5 秒
+  { const h0 = ws.indexOf('  const PRESS = {'), h1 = ws.indexOf('\n  }\n', ws.indexOf('  function pressWire(root, win, redraw) {')) + 4, fk = ws.indexOf('  function fkKey(x) {');
+    ok(h0 > 0 && h1 > h0, 'reason: press_missing');
+    const mk = () => { const k = { t: 1e6, d: 0, on: {}, win: {}, T: [] }, S = { mode: 'seat_a' };
+      const hx = vm.createContext({ S, Date: { now: () => k.t }, setTimeout: (f, ms) => { const x = { f, at: k.t + (ms || 0) }; k.T.push(x); return x; }, clearTimeout: (x) => { k.T = k.T.filter((y) => y !== x); } });
+      vm.runInContext(ws.slice(fk, ws.indexOf('\n', fk)) + '\n' + ws.slice(h0, h1) + 'this.PRESS = PRESS; this.pressHold = pressHold; this.pressWire = pressWire;', hx);
+      const go = (ms) => { const end = k.t + ms; for (;;) { const x = k.T.filter((y) => y.at <= end).sort((p, q) => p.at - q.at)[0]; if (!x) break; k.T = k.T.filter((y) => y !== x); k.t = Math.max(k.t, x.at); x.f(); } k.t = end; };
+      hx.pressWire({ addEventListener: (t, f, c) => { ok(c === true, 'reason: press_not_capture ' + t); k.on[t] = f; } }, { addEventListener: (t, f, c) => { k.win[t] = [f, c]; } }, () => { k.d++; hx.pressHold(); });
+      return { k, S, hx, go, hold: () => hx.pressHold() }; };
+    const btn = (o, tag) => { const b = { tagName: tag || 'BUTTON', id: '', attributes: Object.keys(o).map((n) => ({ name: n, value: o[n] })), parentElement: null, matches: () => true }; return b; };
+    const stopA = () => btn({ 'data-stop': 's_a' }), down = (m, t, o) => m.k.on.pointerdown(Object.assign({ button: 0, pointerType: 'mouse', target: t }, o || {}));
+    const click = (m, t, o) => { const e = Object.assign({ target: t, detail: 1, cut: 0, stopImmediatePropagation() { this.cut++; }, preventDefault() {} }, o || {}); m.k.win.click[0](e); return e.cut; };
+    let m = mk(); ok(m.k.win.click[1] === true, 'reason: press_click_not_first'); down(m, stopA()); ok(m.hold() === true, 'reason: press_redrawn'); m.k.on.pointerup({ pointerType: 'mouse' }); ok(m.hold() === false, 'reason: press_blocks_the_click_redraw');
+    ok(click(m, stopA()) === 0, 'reason: press_eats_a_good_click'); m.go(0); ok(m.k.d === 1, 'reason: press_no_redraw_after ' + m.k.d); m.go(5000); ok(m.k.d === 1, 'reason: press_redraws_again ' + m.k.d);
+    m = mk(); down(m, stopA()); m.k.on.pointerup({ pointerType: 'mouse' }); click(m, stopA()); m.go(5000); ok(m.k.d === 0, 'reason: press_redraws_for_nothing');
+    // 收不到放開:1.5 秒後自己補畫,之後照常重畫
+    m = mk(); down(m, stopA()); m.hold(); m.go(1400); ok(m.k.d === 0 && m.hold() === true, 'reason: press_lets_go_early'); m.go(200); ok(m.k.d === 1 && m.hold() === false, 'reason: press_holds_forever ' + m.k.d);
+    // 取消、拖曳、右鍵選單、視窗失焦、分頁藏起來:馬上解開並補畫
+    for (const [t, where] of [['pointercancel', 'on'], ['dragstart', 'on'], ['contextmenu', 'on'], ['visibilitychange', 'on'], ['blur', 'win']]) { m = mk(); down(m, stopA()); m.hold(); ((where === 'on' ? m.k.on[t] : m.k.win[t] && m.k.win[t][0]) || (() => {}))({}); ok(m.hold() === false, 'reason: press_stuck_after ' + t); m.go(0); ok(m.k.d === 1, 'reason: press_no_redraw_after ' + t); }
+    ok(m.k.win.blur[1] !== true, 'reason: press_any_blur_ends'); // capture 會收到每個輸入框的 blur
+    m = mk(); down(m, stopA(), { button: 2 }); ok(!m.hold(), 'reason: press_right_button');
+    // 觸控:放開到 click 之間還要擋(click 晚一點才到);click 一到就解開;沒有 click 也會解開
+    m = mk(); down(m, stopA(), { pointerType: 'touch' }); m.k.on.pointerup({ pointerType: 'touch' }); m.go(100); ok(m.hold() === true, 'reason: press_touch_redrawn_before_click'); ok(click(m, stopA()) === 0 && m.hold() === false, 'reason: press_touch_click'); m.go(0); ok(m.k.d === 1, 'reason: press_touch_no_redraw');
+    m = mk(); down(m, stopA(), { pointerType: 'touch' }); m.k.on.pointerup({ pointerType: 'touch' }); m.hold(); m.go(400); ok(m.hold() === false && m.k.d === 1, 'reason: press_touch_stuck');
+    // 按住太久、重畫過了:同一顆照收;換成別席的停止、別的動作 ⇒ 那一下不算;只有重畫過才比(放開在別處照舊)
+    const late = (t, o) => { const q = mk(); down(q, stopA()); q.hold(); q.go(2000); if (o) Object.assign(q.S, o); q.k.on.pointerup({ pointerType: 'mouse' }); return click(q, t); };
+    ok(late(stopA()) === 0, 'reason: press_long_same_button'); ok(late(btn({ 'data-stop': 's_b' })) === 1, 'reason: press_hits_another_seat'); ok(late(btn({ 'data-send': 'seat' })) === 1, 'reason: press_hits_another_action');
+    m = mk(); down(m, stopA()); m.k.on.pointerup({ pointerType: 'mouse' }); ok(click(m, btn({ 'data-x': '1' }, 'DIV')) === 0, 'reason: press_compares_without_redraw');
+    // 按住時換了窗(data-send="seat" 兩席長一樣)⇒ 不送到別席;label 轉給勾選框的第二個 click、程式自己叫的 click 不擋
+    m = mk(); const sd = btn({ 'data-send': 'seat' }); down(m, sd); m.S.mode = 'seat_b'; m.k.on.pointerup({ pointerType: 'mouse' }); ok(click(m, sd) === 1, 'reason: press_sends_to_another_seat'); ok(click(m, sd) === 0, 'reason: press_blocks_the_next_click');
+    m = mk(); down(m, sd); m.S.mode = 'seat_b'; ok(click(m, sd, { detail: 0 }) === 0, 'reason: press_blocks_code_clicks');
+    // 鍵盤:空白鍵按下到放開之間不重畫(按住連發不延長時限);Enter 是按下就算,不擋;在輸入框打空白不擋
+    m = mk(); m.k.on.keydown({ key: ' ', target: stopA() }); ok(m.hold() === true, 'reason: press_space_redrawn'); m.k.on.keyup({ key: ' ' }); ok(m.hold() === false, 'reason: press_space_stuck'); m.go(0); ok(m.k.d === 1, 'reason: press_space_no_redraw');
+    m = mk(); m.k.on.keydown({ key: ' ', target: stopA() }); for (let i = 0; i < 20; i++) { m.go(100); m.k.on.keydown({ key: ' ', repeat: true, target: stopA() }); } ok(m.hold() === false, 'reason: press_space_repeat_holds_forever');
+    m = mk(); m.k.on.keydown({ key: 'Enter', target: stopA() }); ok(!m.hold(), 'reason: press_enter_holds'); m.k.on.keydown({ key: ' ', target: Object.assign(btn({}, 'TEXTAREA'), { matches: () => false }) }); ok(!m.hold(), 'reason: press_typing_holds');
+    ok(/if \(selHold\(\)\) return;[^\n]*\n\s*if \(pressHold\(\)\) return;/.test(ws) && /\n  pressWire\(document, window, render\);/.test(ws) && !/TAB_PRESS|tabHold/.test(ws), 'reason: press_not_wired'); }
+  // 點:打開 / ✕ / 關掉上限 / 打開串 接在 onMainClick;會換畫面的先收分頁,不蓋住打開的那一窗
+  ok(ws.includes("const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); S.tabPop = null; if (m) { needDrop(m); ntGo(m); } return render(); }") && ws.includes("const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }"), 'reason: needs_clicks_not_wired');
+  ok(ws.includes("if (x.closest('.tabpop [data-nalink]')) { S.tabPop = null; return naGo(); } }"), 'reason: need_tab_limit_link_dead');
+  ok(ws.includes("const ao = x.closest('[data-askopen]'); if (ao && !x.closest('dialog')) { S.tabPop = null; return openAt(ao.dataset.askopen, ao.dataset.amid, ''); }"), 'reason: need_tab_over_the_opened_thread');
   // 版面:寬 70% 置中、窄視窗全寬、不自動消失(沒有動畫);右下那疊避開它的鈕
   const css = read('apps/web/dist/ws.css');
   ok(/\.needs\{width:70%;margin:6px auto 4px;/.test(css), 'reason: needs_not_70_centered');
-  ok(/\.needs \.nlist\{[^}]*overflow-y:auto/.test(css) && !/\.needs\{[^}]*overflow/.test(css), 'reason: needs_list_not_scroll_box');
-  ok(/\.needs>\.more\{/.test(css) && !/\.needs>\.more\{[^}]*position:(sticky|absolute|fixed)/.test(css), 'reason: needs_more_over_cards'); // 5b560 #967 ②:疊底一列,不壓在卡上
-  ok(css.includes('.needs .ncard[hidden],.needs>.more[hidden]{display:none}'), 'reason: needs_hidden_still_shown');
-  // 5b560 #967 ①:輸入框永遠在畫面內 —— needsFit 先縮對話區(最少 100),還不夠從後面收卡(留第一張),收掉的算進「還有 N 則」
-  { const f0 = ws.indexOf('  const needMoreWord = '), f1 = ws.indexOf('\n  }\n', ws.indexOf('  function needsFit(keep) {')) + 4;
-    const fit = (o) => { const st = () => ({ maxHeight: '', minHeight: '' }), R = (h, b) => () => ({ height: h, bottom: b || 0 });
-      const cards = o.cards.map((h) => ({ hidden: false, getBoundingClientRect: R(h) })), more = { hidden: o.moreHidden !== false, dataset: { rest: String(o.rest || 0) }, textContent: '', getBoundingClientRect: R(30) };
-      const list = { children: cards, style: st(), getBoundingClientRect: R(o.cards.reduce((a, b) => a + b, 0)) }, send = {}, tl = { style: Object.assign(st(), o.tlStyle || {}), _y: o.y == null ? 500 : o.y, w: 0, get scrollTop() { return this._y; }, set scrollTop(v) { this.w++; this._y = v; }, clientHeight: 100, scrollHeight: o.sh || 2000, getBoundingClientRect: R(o.tl) };
-      const box = { querySelector: (q) => (q === '.send' ? send : null), contains: (x) => x === tl, getBoundingClientRect: R(800, o.sendBottom), parentElement: { marginBottom: '0px', paddingBottom: '5px', borderBottomWidth: '3px', parentElement: null } }, n = { querySelector: (q) => (q === '.nlist' ? list : q === '[data-needsmore]' ? more : null), closest: () => box };
-      const c = vm.createContext({ S: { needsOpen: !!o.open, tlFree: !!o.free }, Array, Math, Number, String, getComputedStyle: (e) => (e.getBoundingClientRect ? { marginBottom: '0px' } : e), window: { scrollY: 0, innerHeight: 900 }, document: { querySelector: (q) => (q === '.needs' && !o.noNeeds ? n : null), getElementById: (id) => (id === 'tl' ? tl : null) } });
-      vm.runInContext(ws.slice(f0, f1) + 'this.needsFit = needsFit;', c); c.needsFit(o.keep); return { cards, more, list, tl }; };
-    let r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190] }); ok(!r.cards.some((x) => x.hidden) && r.tl.style.maxHeight === '' && r.more.hidden, 'reason: needs_fit_untouched');
-    r = fit({ sendBottom: 992, tl: 280, cards: [120, 190, 190] }); ok(r.tl.style.maxHeight === '180px' && r.tl.style.minHeight === '0px' && !r.cards.some((x) => x.hidden), 'reason: needs_fit_tl_first ' + r.tl.style.maxHeight);
-    r = fit({ sendBottom: 1292, tl: 280, cards: [120, 190, 190] }); ok(r.tl.style.maxHeight === '100px' && !r.cards[0].hidden && r.cards[1].hidden && r.cards[2].hidden && !r.more.hidden && r.more.textContent === '還有 2 則', 'reason: needs_fit_hide_from_end ' + r.cards.map((x) => x.hidden).join() + ' ' + r.more.textContent);
-    r = fit({ sendBottom: 1100, tl: 280, cards: [120, 190, 190], rest: 2, moreHidden: false }); ok(!r.cards[1].hidden && r.cards[2].hidden && r.more.textContent === '還有 3 則', 'reason: needs_fit_more_counts ' + r.more.textContent);
-    r = fit({ sendBottom: 1400, tl: 280, cards: [400] }); ok(!r.cards[0].hidden && r.list.style.maxHeight === '80px', 'reason: needs_fit_one_card_scrolls ' + r.list.style.maxHeight);
-    // 5b560 / Andy r4:倒數 / 重畫時對話區不跳 —— 量完捲動放回:貼底到底、往上捲過留原位(每種收法都一樣)
-    for (const sb of [850, 992, 1292, 1400]) { for (const free of [false, true]) { r = fit({ sendBottom: sb, tl: 280, cards: sb === 1400 ? [400] : [120, 190, 190], free }); ok(r.tl.scrollTop === (free ? 500 : 1e9), 'reason: needs_fit_tl_jumps ' + sb + ' ' + free + ' ' + r.tl.scrollTop); } }
-    // 9ad07 / 18992 #967 L1:沒被夾到就不寫(不打斷平滑捲動);沒有那一疊又沒縮過 ⇒ 不碰
-    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], free: true }); ok(r.tl.w === 0 && r.tl.style.maxHeight === '', 'reason: needs_fit_writes_without_stack ' + r.tl.w);
-    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], y: 1900, tlStyle: { maxHeight: '100px', minHeight: '0px' } }); ok(r.tl.style.maxHeight === '' && r.tl.w === 0, 'reason: needs_fit_stack_gone_kept_short ' + r.tl.style.maxHeight + ' ' + r.tl.w);
-    r = fit({ noNeeds: true, sendBottom: 850, tl: 280, cards: [120], y: 700, tlStyle: { maxHeight: '100px', minHeight: '0px' } }); ok(r.tl.style.maxHeight === '' && r.tl.w === 1 && r.tl.scrollTop === 1e9, 'reason: needs_fit_stack_gone_kept_short ' + r.tl.w);
-    r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190], free: true }); ok(r.tl.w === 0, 'reason: needs_fit_writes_unclamped ' + r.tl.w);
-    r = fit({ sendBottom: 850, tl: 280, cards: [120, 190, 190], y: 1900 }); ok(r.tl.w === 0, 'reason: needs_fit_writes_unclamped bottom ' + r.tl.w);
-    r = fit({ sendBottom: 1292, tl: 280, cards: [120, 190, 190], free: true, keep: { top: 777, atEnd: false } }); ok(r.tl.scrollTop === 777, 'reason: needs_fit_tl_clamped_top ' + r.tl.scrollTop);
-    r = fit({ sendBottom: 1200, tl: 280, cards: [120, 190, 190], open: true }); ok(!r.cards.some((x) => x.hidden) && r.list.style.maxHeight === '372px', 'reason: needs_fit_open_scrolls ' + r.list.style.maxHeight); }
+  ok(!/needsFit|needsFold|needsOpen|NEED_SHOW|data-needsmore/.test(ws) && !/\.needs[ >]/.test(css), 'reason: needs_stack_code_left');
+  // r9-1(MOCK-decide-tab + MOCK-cmdbar,Andy 12-09):按鈕列「等你決定 (n)」「待審訊息 (n)」分頁 —— 0 變灰不藏、變了閃一次(開頁頭幾秒不閃)、清單列出卡 / 信、
+  // 上方地方不夠就放下方;點外面 / 再點 / Esc 關
+  { const t0 = ws.indexOf('  const TAB_FL = 900, TAB_QUIET = 4000;'), t1 = ws.indexOf('  const cinbFind = ');
+    ok(t0 > 0 && t1 > t0, 'reason: tabs_missing');
+    const mkT = (o) => { const clock = { now: 1e6 }; const c = vm.createContext({ S: Object.assign({}, o.S || {}), Math, Number, String, Date: { now: () => clock.now }, esc: (x) => String(x), seatName: () => 'AIB2整合統籌', needCards: () => (o.cards || []).map((h, i) => ({ k: 'decide', h })), cinbRows: () => ({ L: o.mails || [] }), cinbRowH: (m) => '<div class="cit">' + m.id + '</div>', document: o.document, window: {} });
+      vm.runInContext(ws.slice(t0, t1) + 'this.F = { tabBtn, needTab, inbTab, tabPopPlace };', c); return { c, clock }; };
+    const A = mkT({});
+    const z = A.c.F.tabBtn('need', '等你決定', 0); ok(/class="bt tab tneed zero"/.test(z) && z.includes('<i class="tbn">0</i>') && z.includes('data-tabpop="need"'), 'reason: tab_zero_hidden_or_not_gray ' + z);
+    A.clock.now += 1000; const l1 = A.c.F.tabBtn('need', '等你決定', 2); ok(!/ fl/.test(l1) && /tneed has/.test(l1), 'reason: tab_flash_on_load ' + l1);
+    A.clock.now += 9000; const c1 = A.c.F.tabBtn('need', '等你決定', 3); ok(/ fl" data-fld="\d+"/.test(c1), 'reason: tab_no_flash_on_change ' + c1);
+    A.clock.now += 400; ok(/ fl"/.test(A.c.F.tabBtn('need', '等你決定', 3)), 'reason: tab_flash_cut_short');
+    A.clock.now += 700; ok(!/ fl/.test(A.c.F.tabBtn('need', '等你決定', 3)), 'reason: tab_flash_never_ends');
+    // Andy 12-10:待決只在變多時閃;答掉一張(變少)不閃,換畫面也不閃(待決是全部席的,不分畫面)
+    A.clock.now += 9000; ok(!/ fl/.test(A.c.F.tabBtn('need', '待決', 2)), 'reason: need_flash_on_fewer');
+    A.clock.now += 9000; ok(/ fl"/.test(A.c.F.tabBtn('need', '待決', 3)), 'reason: need_no_flash_on_more');
+    { const m0 = A.c.S.mode; A.clock.now += 9000; A.c.S.mode = 'seat_q'; A.c.F.tabBtn('need', '待決', 3); A.clock.now += 9000; A.c.S.mode = m0; A.c.F.tabBtn('need', '待決', 4); A.clock.now += 9000; A.c.S.mode = 'seat_q'; ok(!/ fl/.test(A.c.F.tabBtn('need', '待決', 4)), 'reason: need_flash_on_seat_switch'); A.c.S.mode = m0; }
+    // 9ad07 #986 N1:切到別席,「待審訊息」換成那一席的數字不算「變了」
+    A.c.S.mode = 'seat_a'; A.c.F.tabBtn('inb', '待審訊息', 3); A.clock.now += 9000; A.c.S.mode = 'seat_b'; ok(!/ fl/.test(A.c.F.tabBtn('inb', '待審訊息', 1)), 'reason: tab_flash_on_seat_switch');
+    const B = mkT({ S: { tabPop: 'need' }, cards: ['<div class="dcd">甲</div>', '<div class="dcd">乙</div>'] }), nb = B.c.F.needTab();
+    ok((nb.match(/<div class="ncard ndecide">/g) || []).length === 2 && nb.includes('待決 · 2 件') && nb.includes('>待決<i class="tbn">2</i>') && nb.includes('aria-expanded="true"') && nb.includes('class="tabpop tpl"'), 'reason: need_tab_list_empty ' + nb.slice(0, 300));
+    ok(!mkT({ cards: ['x'] }).c.F.needTab().includes('class="tabpop'), 'reason: need_tab_open_by_itself');
+    const C = mkT({ S: { tabPop: 'inb', inbox: { rows: [] } }, mails: [{ id: 'm1' }, { id: 'm2' }] }), ib = C.c.F.inbTab({ seat_id: 's' });
+    ok((ib.match(/<div class="cit">/g) || []).length === 2 && ib.includes('訊息 · 2 封') && ib.includes('>訊息<i class="tbn">') && ib.includes('class="tabpop tpr"') && ib.includes('<i class="tbn">2</i>'), 'reason: inbox_tab_list_empty ' + ib.slice(0, 300));
+    ok(mkT({ S: { tabPop: 'inb' } }).c.F.inbTab({ seat_id: 's' }).includes('這台 AIB 還沒有待審 API'), 'reason: inbox_tab_without_api');
+    // 放上方或下方:上方 ≥ 240 或比下方大 ⇒ 上方;高度不超過那一邊
+    const place = (top, bottom, ch, k) => { const cls = new Set(), p = { style: {}, classList: { toggle: (k, on) => (on ? cls.add(k) : cls.delete(k)) } }, b = { dataset: { tabpop: k || 'inb' }, getBoundingClientRect: () => ({ top, bottom }) }; p.parentElement = { querySelector: () => b };
+      mkT({ document: { querySelector: () => p, documentElement: { clientHeight: ch } } }).c.F.tabPopPlace(); return { dn: cls.has('dn'), mh: p.style.maxHeight }; };
+    let q = place(500, 530, 900); ok(!q.dn && q.mh === '486px', 'reason: tab_pop_place_above ' + JSON.stringify(q));
+    q = place(150, 180, 900); ok(q.dn && q.mh === '520px', 'reason: tab_pop_off_top ' + JSON.stringify(q));
+    q = place(250, 280, 400); ok(!q.dn && q.mh === '236px', 'reason: tab_pop_place_bigger_side ' + JSON.stringify(q));
+    // Andy 12-10「不是向下展開」:待決一律往上,上面連 120px 都沒有才放下方
+    q = place(150, 180, 900, 'need'); ok(!q.dn && q.mh === '136px', 'reason: need_tab_opens_down ' + JSON.stringify(q));
+    q = place(60, 90, 900, 'need'); ok(q.dn, 'reason: need_tab_off_top ' + JSON.stringify(q));
+    // 5b560 12-10 看圖:外框(.frame)會切掉超出的 ⇒ 往上的高度從外框內緣算起,留 8px;外框捲出畫面時照視窗上緣
+    { const fr = (ft) => { const p = { style: {}, classList: { toggle: () => {} }, closest: (q) => (q === '.frame' ? { clientTop: 2, getBoundingClientRect: () => ({ top: ft }) } : null) }, b = { dataset: { tabpop: 'need' }, getBoundingClientRect: () => ({ top: 500, bottom: 530 }) }; p.parentElement = { querySelector: () => b };
+        mkT({ document: { querySelector: () => p, documentElement: { clientHeight: 900 } } }).c.F.tabPopPlace(); return p.style.maxHeight; };
+      ok(fr(12) === '472px' && fr(-300) === '486px', 'reason: tab_pop_cut_by_frame ' + fr(12) + ' ' + fr(-300)); }
+    // 5b560 12-10 走試看抓到的漏點:清單開著時整頁一捲,裡面的鈕不准動(清單貼著分頁鈕往上長 ⇒ 鈕離分頁鈕 = 高度 + 捲動量,要不變)
+    { const pop = (full, top) => { const X = { top, cls: new Set(), timers: [] }, L = { _s: 0, get clientHeight() { return Math.min(full, parseInt(p.style.maxHeight, 10)) - 40; }, scrollHeight: full - 40, get scrollTop() { return Math.max(0, Math.min(this._s, this.scrollHeight - this.clientHeight)); }, set scrollTop(v) { this._s = Math.max(0, Math.min(v, this.scrollHeight - this.clientHeight)); } };
+        let p; const b = { dataset: { tabpop: 'need' }, getBoundingClientRect: () => ({ top: X.top, bottom: X.top + 30 }) }, mk = () => { const keep = L.scrollTop; p = { style: { maxHeight: '520px' }, classList: { toggle: (k, on) => (on ? X.cls.add(k) : X.cls.delete(k)) }, querySelector: () => L, get offsetHeight() { return Math.min(full, parseInt(p.style.maxHeight, 10)); }, parentElement: { querySelector: () => b } }; return keep; };
+        p = { style: { maxHeight: '520px' } }; mk(); const c = mkT({ S: { tabPop: 'need' }, document: { querySelector: () => (X.shut ? null : p), documentElement: { clientHeight: 900 } } }).c; c.PRESS = { at: 0 }; c.clearTimeout = () => { X.timers.length = 0; }; c.setTimeout = (f) => { X.timers.push(f); return 1; };
+        const F = vm.runInContext('({ tabPopPlace, tabPopScroll })', c); X.c = c; X.L = L; X.h = () => p.offsetHeight; X.at = () => p.offsetHeight + L.scrollTop; X.draw = () => { const s0 = mk(); F.tabPopPlace(); L.scrollTop = s0; }; X.go = (t) => { X.top = t; F.tabPopScroll(); }; X.rest = () => X.timers.splice(0).forEach((f) => f()); X.draw(); return X; };
+      let x = pop(658, 440); const a0 = x.at(); x.go(456); ok(x.at() === a0 && x.h() === 426, 'reason: pop_button_moves_when_room_grows ' + x.at() + ' ' + a0); x.draw(); ok(x.at() === a0, 'reason: pop_button_moves_on_redraw ' + x.at()); x.rest(); ok(x.at() === a0, 'reason: pop_button_moves_after_scroll ' + x.at());
+      x.go(380); ok(x.h() === 366 && x.at() === a0, 'reason: pop_button_moves_when_room_shrinks ' + x.at() + ' ' + x.h()); x.go(420); ok(x.h() === 406 && x.at() === a0, 'reason: pop_never_grows_back ' + x.h());
+      x = pop(658, 160); const s0 = x.at(); x.go(460); ok(x.at() === s0, 'reason: small_pop_jumps_while_scrolling ' + x.at()); x.c.PRESS.at = 1; x.rest(); ok(x.at() === s0 && x.timers.length === 1, 'reason: small_pop_jumps_under_a_press ' + x.at()); x.c.PRESS.at = 0; x.rest(); ok(x.h() === 446, 'reason: small_pop_stays_small ' + x.h());
+      x = pop(658, 60); ok(x.cls.has('dn'), 'reason: pop_not_below'); x.go(300); ok(x.cls.has('dn'), 'reason: pop_changes_side_while_open'); x.shut = true; x.draw(); x.shut = false; x.draw(); ok(!x.cls.has('dn') && x.h() === 286, 'reason: pop_keeps_the_old_place_when_reopened ' + x.h());
+      ok(ws.includes("window.addEventListener('scroll', tabPopScroll, { passive: true });"), 'reason: pop_scroll_not_wired'); }
+    // 窄視窗(420px 實量):靠右對齊的清單左邊出界 ⇒ 往右推回到離左邊 8px;右邊出界 ⇒ 往左推;放得下 ⇒ 不動
+    const hplace = (left, right, cw) => { const p = { style: { translate: 'x' }, classList: { toggle: () => {} }, getBoundingClientRect: () => ({ left, right }) }, b = { getBoundingClientRect: () => ({ top: 500, bottom: 530 }) }; p.parentElement = { querySelector: () => b };
+      mkT({ document: { querySelector: () => p, documentElement: { clientHeight: 900, clientWidth: cw } } }).c.F.tabPopPlace(); return p.style.translate; };
+    ok(hplace(-12, 376, 420) === '20px 0' && hplace(40, 430, 420) === '-18px 0' && hplace(20, 380, 420) === '', 'reason: tab_pop_off_side ' + JSON.stringify([hplace(-12, 376, 420), hplace(40, 430, 420), hplace(20, 380, 420)]));
+    // 接線:按鈕列、點了開關、點外面關、Esc(掛 document、capture)、畫完補閃與放位置
+    ok(ws.includes("    { const tp = x.closest('[data-tabpop]'); if (tp) { const k = tp.dataset.tabpop; if (k === 'need') CT.favOpen = false; S.tabPop = S.tabPop === k ? null : k; return render(); } }"), 'reason: tab_click_not_wired'); // 開待決順手收掉收藏清單,兩個框不疊
+    ok(ws.includes("    if (S.tabPop && !x.closest('.tabpop')) { S.tabPop = null; render(); }"), 'reason: tab_outside_not_closing');
+    ok(/document\.addEventListener\('keydown', \(e\) => \{ if \(!S\.tabPop \|\| e\.key !== 'Escape'[^\n]*\}, true\);/.test(ws), 'reason: tab_esc_not_on_document');
+    ok(/S\.tabPop = null; e\.preventDefault\(\); e\.stopPropagation\(\); render\(\);/.test(ws), 'reason: tab_esc_falls_through'); // 9ad07 #986 L1:一下 Esc 只關清單,不再跑叫回草稿還原 / 收藏 / 下拉
+    // afb95 #986 N1:同一張卡在待決和右欄各一份 ⇒ 重畫後游標回到原本那一份
+    ok(ws.includes("x.dataset.ansfor === ansF.card && !!x.closest('.tabpop') === ansF.pop);") && ws.includes("pop: !!(ae.closest && ae.closest('.tabpop')) }"), 'reason: ans_focus_other_copy');
+    const css9 = read('apps/web/dist/ws.css');
+    ok(css9.includes('.rowb .tab.on,.rowb .tab.tneed.has.on{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}'), 'reason: need_tab_gold_on_gold'); // .tneed.has 的金字比 .on 優先,打開時金底金字看不清
+    ok(/\.tabpop\{position:absolute;bottom:calc\(100% \+ 6px\)/.test(css9) && css9.includes('.tabpop.dn{bottom:auto;top:calc(100% + 6px)}') && css9.includes('.rowb .tab.zero .tbn{background:var(--line2);color:var(--dim)}') && /\.rowb \.tab\.fl\{animation:tabfl/.test(css9), 'reason: tab_css_missing');
+  }
+  { // 停止鈕:3 秒內再按一次才送;上一次留下的計時不可以解除這一次
+    const a = ws.indexOf('      if (S.stopArm !== id) {'), line = ws.slice(a, ws.indexOf('\n', a)), T = new Map(); let t = 0, n = 0; ok(a > 0, 'reason: stop_arm_missing');
+    const S1 = { stopArm: null }, arm = new Function('S', 'id', 'render', 'setTimeout', 'clearTimeout', line + '\n return "stop";');
+    const go = (to) => { for (const [k, q] of [...T]) if (q.at <= to) { T.delete(k); q.f(); } t = to; }, tap = () => { const r = arm(S1, 's1', () => {}, (f, ms) => { T.set(++n, { f, at: t + ms }); return n; }, (k) => T.delete(k)); if (r === 'stop') S1.stopArm = null; return r; };
+    ok(tap() === undefined && tap() === 'stop', 'reason: stop_needs_two_presses'); go(2000); tap(); go(3100); ok(S1.stopArm === 's1', 'reason: stop_disarmed_by_old_timer'); go(5100); ok(S1.stopArm === null, 'reason: stop_stays_armed');
+  }
   // 5b560 / Andy r4:倒數每一格只動倒數條(transform),不碰對話區、不改任何高度
   { const a = ws.indexOf('  function ntTick(now) {'), b = ws.indexOf('  const ntStill = '), c = ws.indexOf('  function ntBar(m) {'), d = ws.indexOf('\n', c);
     const tick = ws.slice(a, b) + ws.slice(c, d); ok(a > 0 && b > a && c > 0 && !/getElementById\('tl'\)|scrollTop|paddingBottom|\.height\b|ntAnchor|ntPad|needsFit|render\(/.test(tick) && /transform = 'scaleX\(/.test(ws.slice(c, d)), 'reason: nt_tick_moves_layout'); }
-  ok(ws.includes("tail += (parseFloat(c.marginBottom) || 0) + (e === box ? 0 : (parseFloat(c.paddingBottom) || 0) + (parseFloat(c.borderBottomWidth) || 0));"), 'reason: needs_fit_page_tail');
-  ok(ws.includes("    needsFit(keepScroll); // 量好再還原捲動") && ws.includes("window.addEventListener('resize', () => needsFit(), { passive: true });"), 'reason: needs_fit_not_wired');
+  ok(ws.includes("    tabFlPaint(); tabPopPlace(); floatClamp();"), 'reason: tab_paint_not_wired');
   ok(/@media \(max-width:700px\)\{\.needs\{width:100%\}\}/.test(css), 'reason: needs_narrow_not_full');
   ok(!/\.needs[^{]*\{[^}]*(animation|transition)/.test(css), 'reason: needs_animates');
-  ok(ws.includes("'.rcol .ec.l1, .rcol .dqbox, .askbar button, .needs button, [data-send]'"), 'reason: nt_avoid_needs');
+  ok(ws.includes("'.rcol .ec.l1, .rcol .dqbox, .askbar button, .tabpop button, [data-send]'"), 'reason: nt_avoid_needs');
+}
+// r9-2(MOCK-cmdbar,Andy 12-09):常用指令 = 內建四個(點了直接送)+ 收藏裡設了縮寫、勾了掛上的(點了只放進輸入框,不送);滑過先顯示前 5 個、⌥1–⌥5;
+// 縮寫 / 掛上 / 順序照 18992 12-09 約定存 aibd(fav_edit abbr / pinned、fav_pin_order),這台沒有 ⇒ 只記本頁並說重整會清空(無頭 Chrome 實量見 PR)
+{
+  const a = ws.indexOf('  // ---- r9-2 常用指令'), b = ws.indexOf('\n  }\n', ws.indexOf('  function cmdFromHtml() {')) + 4;
+  ok(a > 0 && b > a, 'reason: cmd_missing');
+  const mkC = (o) => { const sent = [], acts = [], says = [], clock = { now: 1e6 }, timers = [];
+    const fav = (id, text, x) => Object.assign({ id, text, abbr: '', pinned: false, pin_order: 0 }, x || {});
+    const c = vm.createContext({ S: Object.assign({ mode: 'seat_a', drafts: {} }, o.S || {}), CT: { favs: o.favs || null }, QUICK: [['回報進度', 'Q0'], ['叫他交接', 'Q1'], ['先停手', 'Q2'], ['讀信', 'Q3'], ['總結', 'Q4']], Math, Number, String, Object, Promise,
+      Date: Object.assign(function () { return new Date(clock.now); }, { now: () => clock.now }), setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: () => {},
+      esc: (x) => String(x), chvSpan: (on) => (on ? 'v' : '^'), ctHas: (t) => (o.acts || ['fav_list']).includes(t), ctFavLoad: () => {}, favWait: () => false, errText: (e) => 'err:' + (e && e.code),
+      say: (t, k) => says.push([t, k || '']), render: () => {}, tick: () => {}, seatById: (id) => (id === 'seat_a' ? { seat_id: 'seat_a' } : null), seatShort: () => '統籌',
+      running: () => o.running !== false, carryLock: () => !!o.carry, sendSeat: async (id, t) => { sent.push([id, t]); },
+      act: (t, body) => { acts.push([t, body]); return o.actFail ? Promise.reject({ code: o.actFail }) : Promise.resolve(o.actRes || {}); } });
+    vm.runInContext(ws.slice(a, b) + 'this.F = { cmdItems, cmdAbbrBad, cmdFavSet, cmdPinMove, cmdRun, cmdTab, cmdSentHtml, cmdFromHtml };', c);
+    return { c, F: c.F, sent, acts, says, clock, timers, fav }; };
+  const flushC = () => new Promise((r) => setImmediate(r));
+  lateChecks.push((async () => {
+    const pins = (m) => [m.fav('f1', '甲全文', { abbr: '甲', pinned: true, pin_order: 2 }), m.fav('f2', '乙全文', { pinned: true, pin_order: 1 }), m.fav('f3', '丙', {}), m.fav('f4', '丁全文', { abbr: 'dd', pinned: true, pin_order: 3 })];
+    let m = mkC({}); m.c.CT.favs = pins(m);
+    const L = m.F.cmdItems();
+    ok(JSON.stringify(L.map((x) => x.abbr)) === JSON.stringify(['回報', '交接', '停手', '總結', '乙全文', '甲', 'dd']) && L[3].b === 4, 'reason: cmd_items_order ' + JSON.stringify(L.map((x) => x.abbr)));
+    // 縮寫:8 字(字元數)、去頭尾空白、不分大小寫不重複(含內建)、不能有換行
+    ok(m.F.cmdAbbrBad(m.c.CT.favs[2], '一二三四五六七八') === '' && /最多 8/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], '一二三四五六七八九')) && m.F.cmdAbbrBad(m.c.CT.favs[2], '😀😀😀😀😀😀😀😀') === '', 'reason: cmd_abbr_len_not_chars');
+    ok(/用過/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], ' DD ')) && /用過/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], '回報')) && m.F.cmdAbbrBad(m.c.CT.favs[3], 'DD') === '', 'reason: cmd_abbr_dup_not_caught');
+    ok(/換行/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], 'a\nb')) && /換行/.test(m.F.cmdAbbrBad(m.c.CT.favs[2], 'a\u0085b')), 'reason: cmd_abbr_newline_kept');
+    // 內建:直接送這一席、綠條 3 秒;席沒在跑 ⇒ 不送
+    await m.F.cmdRun(L[3]); ok(JSON.stringify(m.sent) === '[["seat_a","Q4"]]' && /✓ 已送出「總結」給 統籌/.test(m.F.cmdSentHtml()), 'reason: cmd_builtin_not_sent ' + JSON.stringify(m.sent));
+    m.clock.now += 3000; ok(m.F.cmdSentHtml() === '', 'reason: cmd_sent_never_fades');
+    const m2 = mkC({ running: false }); await m2.F.cmdRun(m2.F.cmdItems()[0]); ok(m2.sent.length === 0 && /沒在跑/.test(m2.says.join()), 'reason: cmd_builtin_sent_to_stopped');
+    // 收藏:只放進輸入框(有字就換一行接在後面)、標「來自常用指令」,不送
+    m.c.S.drafts.seat_a = '前面的字  '; await m.F.cmdRun(L[5]);
+    ok(m.sent.length === 1 && m.c.S.drafts.seat_a === '前面的字\n甲全文' && /來自常用指令 <span class="cmdc fav">甲/.test(m.F.cmdFromHtml()), 'reason: cmd_fav_sent_not_put ' + JSON.stringify([m.sent.length, m.c.S.drafts.seat_a]));
+    m.c.S.drafts.seat_a = ''; ok(m.F.cmdFromHtml() === '', 'reason: cmd_from_left_after_send');
+    // 存不存:這台沒有 fav_pin_order ⇒ 不送 fav_edit、說重整會清空;有 ⇒ fav_edit 只帶改了的欄位
+    m.F.cmdFavSet(m.c.CT.favs[2], { abbr: ' 丙 ' }); ok(m.acts.length === 0 && m.c.CT.favs[2].abbr === '丙' && /重新整理/.test(m.says.join()), 'reason: cmd_saves_without_act ' + JSON.stringify(m.acts));
+    const m3 = mkC({ acts: ['fav_list', 'fav_pin_order'] }); m3.c.CT.favs = pins(m3);
+    m3.F.cmdFavSet(m3.c.CT.favs[2], { abbr: '丙', pinned: true }); ok(JSON.stringify(m3.acts) === '[["fav_edit",{"fav_id":"f3","abbr":"丙","pinned":true}]]' && m3.c.CT.favs[2].pin_order === 4, 'reason: cmd_fav_edit_body ' + JSON.stringify(m3.acts));
+    // 9ad07 #988 L1:fav_edit 回 {done:true} ⇒ 掛上後重讀 fav_list(all:true),位置照 aibd 的
+    await flushC(); await flushC(); // 上一個 fav_edit 的回應(與它的重讀)先跑完
+    m3.c.act = (t, body) => { m3.acts.push([t, body]); return Promise.resolve(t === 'fav_list' ? { favorites: [{ fav_id: 'f3', pinned: true, pin_order: 9 }, { fav_id: 'f1', pinned: true, pin_order: 2 }] } : { done: true }); };
+    m3.acts.length = 0; m3.c.CT.favs[2].pinned = false; m3.F.cmdFavSet(m3.c.CT.favs[2], { pinned: true }); await flushC(); await flushC();
+    ok(JSON.stringify(m3.acts.map((x) => x[0])) === '["fav_edit","fav_list"]' && m3.acts[1][1].all === true && m3.c.CT.favs[2].pin_order === 9, 'reason: cmd_pin_order_not_resynced ' + JSON.stringify([m3.acts, m3.c.CT.favs[2].pin_order]));
+    m3.c.act = (t, body) => { m3.acts.push([t, body]); return Promise.resolve({}); };
+    const m4 = mkC({ acts: ['fav_list', 'fav_pin_order'], actFail: 'abbr_taken' }); m4.c.CT.favs = pins(m4); m4.F.cmdFavSet(m4.c.CT.favs[2], { abbr: 'x' }); await flushC();
+    ok(m4.c.CT.favs[2].abbr === '' && /縮寫已經用過/.test(m4.says.join()), 'reason: cmd_refused_kept ' + JSON.stringify([m4.c.CT.favs[2].abbr, m4.says]));
+    // 掛滿 24 個 ⇒ 不再掛
+    const m5 = mkC({}); m5.c.CT.favs = Array.from({ length: 25 }, (_, i) => m5.fav('g' + i, 't' + i, { pinned: i < 24, pin_order: i + 1 }));
+    ok(m5.F.cmdFavSet(m5.c.CT.favs[24], { pinned: true }) === false && !m5.c.CT.favs[24].pinned && /掛滿/.test(m5.says.join()), 'reason: cmd_pin_over_24');
+    // 上移 / 下移:fav_pin_order 送整串新順序
+    m3.acts.length = 0; m3.F.cmdPinMove(m3.c.CT.favs[0], -1); ok(JSON.stringify(m3.acts) === '[["fav_pin_order",{"order":["f1","f2","f4","f3"]}]]', 'reason: cmd_pin_order_body ' + JSON.stringify(m3.acts));
+    // 滑過:前 5 個 + 「+N」;內建在席沒跑時灰;收藏不灰;沒滑過不畫那一條
+    const m6 = mkC({ running: false, S: { cmdHov: true } }); m6.c.CT.favs = pins(m6); const t6 = m6.F.cmdTab({ seat_id: 'seat_a' });
+    ok((t6.match(/data-cmdrun="/g) || []).length === 5 && t6.includes('data-cmdall="1">+2</button>') && /data-cmdrun="0" disabled/.test(t6) && /data-cmdrun="4" +title/.test(t6), 'reason: cmd_strip_first5 ' + t6.slice(0, 400));
+    m6.c.S.cmdHov = false; ok(!m6.F.cmdTab({ seat_id: 'seat_a' }).includes('class="cmdh'), 'reason: cmd_strip_without_hover');
+    m6.c.S.cmdHov = true; m6.c.S.cmdAll = true; ok((m6.F.cmdTab({ seat_id: 'seat_a' }).match(/data-cmdrun="/g) || []).length === 7, 'reason: cmd_all_not_shown');
+  })());
+  // 接線:⌥1–5 看 e.code(Mac 的 ⌥ 把數字變符號)、← → 重畫後焦點放回按鈕(不然第二下就收不到)、點擊在 onMainClick 第一段、收藏列的縮寫 / 掛上
+  ok(ws.includes("/^Digit[1-5]$/.test(e.code || '')") && ws.includes("const it = cmdItems()[Number(e.code.slice(5)) - 1];"), 'reason: cmd_alt_digit_by_key');
+  // afb95 #988 N1:在輸入框打字時 ⌥1 本來打 ¡,不准被攔下送出固定句
+  { const c0 = ws.indexOf('  const cmdTyping = '), c1 = ws.indexOf('\n', c0), cx = vm.createContext({}); vm.runInContext(ws.slice(c0, c1) + ' this.cmdTyping = cmdTyping;', cx);
+    const el = (sel) => ({ closest: (q) => (q.split(', ').includes(sel) ? {} : null) });
+    ok(c0 > 0 && cx.cmdTyping(el('textarea')) && cx.cmdTyping(el('input')) && cx.cmdTyping(el('[contenteditable="true"]')) && !cx.cmdTyping(el('button')) && !cx.cmdTyping(null) && ws.includes("/^Digit[1-5]$/.test(e.code || '') && !cmdTyping(e.target) && S.mode !== 'shared'"), 'reason: cmd_alt_digit_in_textbox'); }
+  ok(ws.includes("render(); const b = document.querySelector('[data-tabpop=\"cmd\"]'); if (b && document.activeElement !== b) b.focus(); }"), 'reason: cmd_arrow_focus_lost');
+  ok(ws.includes("    { const r = cmdClick(x); if (r !== false) return r; } // r9-2 常用指令"), 'reason: cmd_click_not_wired');
+  ok(ws.includes("if (!cmdFavSet(f, ab !== undefined ? { abbr: e.target.value } : { pinned: e.target.checked })) { if (pn !== undefined) e.target.checked = !e.target.checked; else e.target.value = (f && f.abbr) || ''; }"), 'reason: cmd_fav_row_not_wired');
+  ok(ws.includes("document.addEventListener('pointerover', (e) => { const z = e.target && e.target.closest && e.target.closest('[data-cmdzone]'); if (z || S.cmdHov || S.cmdT) cmdHover(!!z); });"), 'reason: cmd_hover_not_wired');
+}
+// r10 輸入框打「/」叫出 skill 清單(12-09 pv20,照 @ 清單):整段開頭的 / 才叫(共同對話前面可以先有 @ 席,選了 / 移到最前面);打字篩選名字 / 說明;↑↓ / Enter / Tab / Esc;
+// 席位視窗只列這一席 AI 用得到的,共同對話照 @ 到的席(沒 @ 列全部);沒有 skill_list / no_folder / 讀不到 ⇒ 一行原因;名字說明當純文字
+{
+  const a = ws.indexOf('  // ---- r10 打「/」叫出 skill 清單'), b = ws.indexOf('  // ---- r10 按鈕併成一行');
+  ok(a > 0 && b > a, 'reason: slash_block_missing');
+  const SKS = [
+    { name: 'review-pr', description: '審 PR 用的步驟', enabled_for: ['claude'], kind: 'linked' },
+    { name: 'deploy', description: '部署', enabled_for: [], kind: 'source_only' },
+    { name: 'codex-only', description: '<img src=x onerror=alert(1)>', enabled_for: ['codex'], kind: 'other' },
+    { name: 'refactor', description: '整理程式', enabled_for: ['claude'], kind: 'linked' },
+  ];
+  const mkS = (o) => { const acts = [], pop = { outerHTML: '<div class="slpop" id="slpop" hidden></div>' }, inputs = [];
+    const inp = { id: 'inp', value: '', selectionStart: 0, focused: 0, focus() { this.focused++; }, setSelectionRange(x) { this.selectionStart = x; }, dispatchEvent(ev) { inputs.push(ev.type); }, closest: () => null };
+    const seats = { s1: { seat_id: 's1', provider: 'claude' }, s2: { seat_id: 's2', provider: 'codex' } };
+    const c = vm.createContext({ S: Object.assign({ mode: 's1' }, o.S || {}), Object, String, Number, Set, Date, Promise, Array, Math, Event: function (t) { this.type = t; },
+      esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), errText: (e) => 'err:' + (e && e.code),
+      hasAct: (t) => (o.acts === undefined ? null : o.acts.includes(t)), imeBusy: (e) => !!e.isComposing, seatById: (id) => seats[id] || null,
+      targets: (t) => (o.targets || []).map((k) => seats[k]),
+      act: (t, body) => { acts.push([t, body]); return o.fail ? Promise.reject({ code: o.fail }) : Promise.resolve(o.res || { state: 'ok', skills: SKS }); },
+      document: { getElementById: (id) => (id === 'inp' ? inp : id === 'slpop' ? pop : null), querySelector: () => null } });
+    c.globalThis = c;
+    vm.runInContext(ws.slice(a, b) + 'this.F = { SL, slTyped, slKey, slPut, slPopHtml, slItems };', c);
+    const type = (v) => { inp.value = v; inp.selectionStart = v.length; c.F.slTyped(inp); };
+    return { c, F: c.F, acts, pop, inp, inputs, type }; };
+  const kev = (key, x) => Object.assign({ key, target: { id: 'inp' }, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false }, x || {});
+  const names = (h) => [...h.matchAll(/data-slpick="([^"]+)"/g)].map((m) => m[1]);
+  const flushS = () => new Promise((r) => setImmediate(r));
+  lateChecks.push((async () => {
+    // 這版沒有 skill_list:不叫 act,清單寫一行原因
+    let m = mkS({}); m.type('/'); await flushS();
+    ok(m.acts.length === 0 && /這一版 AIB 還沒有 skill 清單/.test(m.pop.outerHTML) && !/hidden/.test(m.pop.outerHTML), 'reason: slash_no_act_reason ' + m.pop.outerHTML);
+    // 叫的時機:只有整段開頭的 /(AI 只把開頭的當 skill);句子中間、空白後、路徑都不叫
+    m = mkS({ acts: ['skill_list'] });
+    m.type('abc/'); ok(m.F.SL.open === false, 'reason: slash_trigger_mid_word');
+    m.type('abc /'); ok(m.F.SL.open === false, 'reason: slash_trigger_not_at_start');
+    m.type('/a/b'); ok(m.F.SL.open === false, 'reason: slash_trigger_path');
+    m.type('/'); ok(m.F.SL.open === true, 'reason: slash_trigger_at_start');
+    // 席位視窗(Claude 的席):只列 enabled_for 含 claude 的;關著的、別家的不列;一分鐘內只讀一次
+    m.type('/'); await flushS(); m.type('/r'); await flushS();
+    ok(JSON.stringify(names(m.pop.outerHTML)) === '["refactor","review-pr"]', 'reason: slash_seat_filter ' + names(m.pop.outerHTML));
+    ok(m.acts.filter((x) => x[0] === 'skill_list').length === 1, 'reason: slash_load_paced ' + m.acts.length);
+    // 說明也比對;沒有符合 = 收起來(不擋眼)
+    m.type('/審'); ok(JSON.stringify(names(m.pop.outerHTML)) === '["review-pr"]', 'reason: slash_filter_description ' + m.pop.outerHTML);
+    m.type('/zzz'); ok(/hidden/.test(m.pop.outerHTML), 'reason: slash_no_match_shown');
+    // ↑↓ 選、Enter 放進「/<名字> 」(換掉打到一半的字、游標在後面、記草稿),不送出
+    m.type('/re'); ok(m.F.slKey(kev('ArrowDown')) === true && /class="slr on"[^>]*data-slpick="review-pr"/.test(m.pop.outerHTML), 'reason: slash_arrow_select ' + m.pop.outerHTML);
+    ok(m.F.slKey(kev('Enter')) === true && m.inp.value === '/review-pr ' && m.inp.selectionStart === m.inp.value.length && m.inputs.includes('input') && m.F.SL.open === false, 'reason: slash_enter_inserts ' + JSON.stringify(m.inp.value));
+    m.type('/ref'); m.inp.value = '/ref 後面'; m.inp.selectionStart = 4; m.F.slTyped(m.inp); ok(m.F.slKey(kev('Tab')) === true && m.inp.value === '/refactor  後面', 'reason: slash_tab_inserts ' + JSON.stringify(m.inp.value));
+    // 注音選字中的 Enter 不搶;Shift+Enter、Cmd+Enter 不搶;Esc 關
+    m.type('/r'); ok(m.F.slKey(kev('Enter', { isComposing: true })) === false && m.F.slKey(kev('ArrowDown', { isComposing: true })) === false && m.F.slKey(kev('Enter', { shiftKey: true })) === false && m.F.slKey(kev('Enter', { metaKey: true })) === false, 'reason: slash_enter_taken_while_composing');
+    ok(m.F.slKey(kev('Escape')) === true && m.F.SL.open === false && /hidden/.test(m.pop.outerHTML), 'reason: slash_escape');
+    // 清單開著時換到別席(不經點別處):Enter / ↑ 不被舊清單吃
+    m.type('/r'); m.c.S.mode = 's2'; ok(m.F.slKey(kev('Enter')) === false && m.F.slKey(kev('ArrowUp')) === false && m.F.SL.open === false, 'reason: slash_kept_after_seat_change'); m.c.S.mode = 's1';
+    // 沒有可選的項目時 Enter 照常(送出不被吃)
+    m.type('/zzz'); ok(m.F.slKey(kev('Enter')) === false, 'reason: slash_enter_without_items');
+    // 名字 / 說明當純文字
+    const cx = mkS({ acts: ['skill_list'], S: { mode: 's2' } }); cx.type('/'); await flushS();
+    ok(JSON.stringify(names(cx.pop.outerHTML)) === '["codex-only"]' && !/<img/.test(cx.pop.outerHTML) && /&lt;img/.test(cx.pop.outerHTML), 'reason: slash_plain_text ' + cx.pop.outerHTML);
+    // 共同對話:沒 @ 誰 = 全部啟用的;@ 到 Codex 的席 = 只列它用得到的
+    const sh = mkS({ acts: ['skill_list'], S: { mode: 'shared' } }); sh.type('/'); await flushS();
+    ok(JSON.stringify(names(sh.pop.outerHTML)) === '["codex-only","refactor","review-pr"]', 'reason: slash_shared_all ' + names(sh.pop.outerHTML));
+    const sh2 = mkS({ acts: ['skill_list'], S: { mode: 'shared' }, targets: ['s2'] }); sh2.type('@乙 /'); await flushS();
+    ok(JSON.stringify(names(sh2.pop.outerHTML)) === '["codex-only"]', 'reason: slash_shared_targets ' + names(sh2.pop.outerHTML));
+    // 前面有「@乙 」:選了 / 放到最前面、@ 移到後面(在 @ 後面的 / 不會執行)
+    sh2.type('@乙 /co'); ok(sh2.F.slKey(kev('Enter')) === true && sh2.inp.value === '/codex-only @乙 ' && sh2.inp.selectionStart === sh2.inp.value.length, 'reason: slash_shared_moves_to_front ' + JSON.stringify(sh2.inp.value));
+    sh2.type('看 @乙 /'); ok(sh2.F.SL.open === false, 'reason: slash_shared_text_before');
+    // 不是席位視窗也不是共同對話(例:樹項目)不叫
+    const nd = mkS({ acts: ['skill_list'], S: { mode: 'node' } }); nd.type('/'); ok(nd.F.SL.open === false, 'reason: slash_outside_scope');
+    // 沒有資料夾 / 讀不到 / 這一席的 AI 用不到:一行原因
+    const nf = mkS({ acts: ['skill_list'], res: { state: 'no_folder' } }); nf.type('/'); await flushS(); ok(/還沒有 skill 資料夾/.test(nf.pop.outerHTML), 'reason: slash_no_folder_reason ' + nf.pop.outerHTML);
+    const fl = mkS({ acts: ['skill_list'], fail: 'boom' }); fl.type('/'); await flushS(); fl.type('/x'); await flushS();
+    ok(/讀不到 skill 清單:err:boom/.test(fl.pop.outerHTML) && fl.acts.length === 1, 'reason: slash_load_error_reason ' + fl.pop.outerHTML + ' ' + fl.acts.length);
+    const cn = mkS({ acts: ['skill_list'], S: { mode: 's2' }, res: { state: 'ok', skills: SKS.slice(0, 2) } }); cn.type('/'); await flushS(); ok(/只有 Claude 的席用得到/.test(cn.pop.outerHTML), 'reason: slash_provider_reason ' + cn.pop.outerHTML);
+  })());
+  // 接線:輸入框打字叫 slTyped;keydown 第一件就問 slKey;點清單一項 = slPut;席位視窗與共同對話都有清單的位置
+  ok(ws.includes("    slTyped(e.target); // r10 打「/」叫出 skill 清單") && ws.includes("    if (slKey(e)) { e.preventDefault(); e.stopPropagation(); return; }") && ws.includes("const sp = x.closest('[data-slpick]'); if (sp) return slPut(sp.dataset.slpick);"), 'reason: slash_not_wired');
+  ok(ws.includes('      ${slPopHtml()}${chatSavedHtml()}${cinbCtx(s)}') && ws.includes('      ${atpop}${slPopHtml()}\n'), 'reason: slash_pop_not_placed');
+}
+// r10 按鈕併成一行(DECISION-onerow,12-09):「📸 截圖 | 待決 | 訊息 | 指令」;滑過截圖浮出 ⚠ 設定(權限沒開時)/ 🎥 錄影(灰、即將開放)/ 🎨 取色 / 📎 附件;
+// 快捷鍵預設 ⌃⇧S / ⌃⇧V / ⌃⇧C,點標記改、可還原、撞鍵 / 沒修飾鍵擋;存 aibd(hotkeys_get / hotkeys_set),沒有就只記本頁;輸入框裡的 ⌃⇧V 不攔(貼上純文字)
+{
+  const a = ws.indexOf('  // ---- r10 按鈕併成一行'), b = ws.indexOf('  // inRow:單席畫面');
+  ok(a > 0 && b > a, 'reason: onerow_missing');
+  const mkH = (o) => { const acts = [], says = [], ran = [];
+    const c = vm.createContext({ S: Object.assign({}, o.S || {}), CT: Object.assign({ att: [] }, o.CT || {}), navigator: { platform: o.win ? 'Win32' : 'MacIntel' }, Object, String, Number, Set, Date, Promise,
+      esc: (x) => String(x), ctHas: (t) => (o.acts || []).includes(t), say: (t, k) => says.push([t, k || '']), render: () => {}, errText: (e) => 'err:' + (e && e.code), setTimeout: () => 1, clearTimeout: () => {},
+      act: (t, body) => { acts.push([t, body]); return o.actFail ? Promise.reject({ code: o.actFail }) : Promise.resolve(o.actRes || {}); },
+      cmdTyping: (t) => !!(t && t.typing), ctShot: () => ran.push('shot'), ctPick: () => ran.push('pick'), scrApp: () => ({ name: 'aib-capture' }),
+      document: { getElementById: (id) => (id === 'inp' && o.inp !== false ? {} : null) } });
+    c.globalThis = c;
+    vm.runInContext(ws.slice(a, b) + 'this.F = { HK, hkOf, hkShow, hkBad, hkSet, hkReset, hkKey, hkLoad, shotGroup, hkClick };', c);
+    return { c, F: c.F, acts, says, ran }; };
+  const ev = (code, m, x) => Object.assign({ code, key: (x && x.key) || code, ctrlKey: /C/.test(m), altKey: /A/.test(m), shiftKey: /S/.test(m), metaKey: /M/.test(m), target: (x && x.target) || {}, prevented: 0, stopped: 0, preventDefault() { this.prevented++; }, stopPropagation() { this.stopped++; } }, x || {});
+  const flushH = () => new Promise((r) => setImmediate(r));
+  lateChecks.push((async () => {
+    let m = mkH({});
+    // 組合字:看 e.code(Mac 的 ⌥ 把字母變符號);修飾鍵順序固定;認不得的鍵 → ''
+    ok(m.F.hkOf(ev('KeyS', 'CS')) === 'C-S-s' && m.F.hkOf(ev('KeyS', 'CS', { key: 'ß' })) === 'C-S-s' && m.F.hkOf(ev('Digit3', 'A')) === 'A-3' && m.F.hkOf(ev('F5', 'M')) === 'M-F5' && m.F.hkOf(ev('ShiftLeft', 'S')) === '' && m.F.hkOf(ev('Semicolon', 'C')) === '', 'reason: hotkey_from_event');
+    ok(m.F.hkShow('C-S-s') === '⌃⇧S' && m.F.hkShow('C-A-S-M-F3') === '⌃⌥⇧⌘F3', 'reason: hotkey_label_mac ' + m.F.hkShow('C-S-s'));
+    const w = mkH({ win: true }); ok(w.F.hkShow('C-S-v') === 'Ctrl+Shift+V' && w.F.hkShow('A-S-1') === 'Alt+Shift+1', 'reason: hotkey_label_windows ' + w.F.hkShow('C-S-v'));
+    // 系統 / 瀏覽器保留的(複製、貼上、關分頁…)擋;Windows 鍵擋;Mac 只按 ⌥(打特殊字)擋;預設三組不在保留表裡
+    { const sys = ['M-c', 'C-c', 'M-v', 'C-v', 'M-x', 'M-z', 'S-M-z', 'M-a', 'M-s', 'M-w', 'C-w', 'M-q', 'M-r', 'M-t', 'C-S-t', 'S-M-n', 'C-S-i', 'M-h', 'M-m'];
+      const bad = sys.filter((v) => !/系統 \/ 瀏覽器的快捷鍵/.test(m.F.hkBad('shot', v)));
+      ok(!bad.length && /系統 \/ 瀏覽器/.test(w.F.hkBad('shot', 'C-v')), 'reason: hotkey_system_key_allowed ' + bad.join());
+      ok(/Windows 鍵/.test(w.F.hkBad('shot', 'S-M-k')) && w.F.hkBad('shot', 'C-A-k') === '' && /打特殊字/.test(m.F.hkBad('shot', 'A-k')) && /打特殊字/.test(m.F.hkBad('shot', 'A-S-k')) && m.F.hkBad('shot', 'C-A-k') === '' && w.F.hkBad('shot', 'A-k') === '', 'reason: hotkey_os_key_allowed');
+      ok(['C-S-s', 'C-S-v', 'C-S-c'].every((v) => !/系統/.test(m.F.hkBad('x', v))), 'reason: hotkey_default_reserved'); }
+    // 擋:單一字母、只加 Shift、撞另一顆、撞 ⌥1–⌥5;自己原本那組可以
+    ok(/要加/.test(m.F.hkBad('shot', 's')) && /要加/.test(m.F.hkBad('shot', 'S-s')) && /「錄影」/.test(m.F.hkBad('shot', 'C-S-v')) && /指令第 2 個/.test(m.F.hkBad('pick', 'A-2')) && m.F.hkBad('shot', 'C-S-s') === '' && m.F.hkBad('shot', 'C-A-x') === '' && /不能當快捷鍵/.test(m.F.hkBad('shot', '')), 'reason: hotkey_bad_combo_allowed');
+    // 這台沒有 hotkeys_set:改得了、說重整會回預設、不送 act;撞鍵擋下不改
+    ok(m.F.hkSet('shot', 'C-A-x') === true && m.F.HK.keys.shot === 'C-A-x' && m.acts.length === 0 && /重新整理/.test(m.says.join()), 'reason: hotkey_saved_without_act ' + JSON.stringify(m.acts));
+    ok(m.F.hkSet('pick', 'C-A-x') === false && !m.F.HK.keys.pick && /「截圖」/.test(m.says.join()), 'reason: hotkey_clash_saved');
+    // 有 hotkeys_set:整份送(沒設的 '');aibd 拒絕 ⇒ 放回原樣
+    const m2 = mkH({ acts: ['hotkeys_get', 'hotkeys_set'] }); m2.F.hkSet('rec', 'C-A-r');
+    ok(JSON.stringify(m2.acts) === '[["hotkeys_set",{"keys":{"shot":"","rec":"C-A-r","pick":""}}]]', 'reason: hotkey_set_body ' + JSON.stringify(m2.acts));
+    const m3 = mkH({ acts: ['hotkeys_set'], actFail: 'hotkey_taken' }); m3.F.hkSet('rec', 'C-A-r'); await flushH(); await flushH();
+    ok(!m3.F.HK.keys.rec && /已經有別的功能/.test(m3.says.join()), 'reason: hotkey_refused_kept ' + JSON.stringify([m3.F.HK.keys, m3.says]));
+    // 改回預設那組 = 拿掉自訂;還原 = 全拿掉
+    m2.F.hkSet('rec', 'C-S-v'); ok(!('rec' in m2.F.HK.keys), 'reason: hotkey_default_kept_as_custom');
+    m2.F.hkSet('pick', 'C-A-p'); m2.acts.length = 0; m2.F.hkReset(); ok(Object.keys(m2.F.HK.keys).length === 0 && JSON.stringify(m2.acts) === '[["hotkeys_set",{"keys":{"shot":"","rec":"","pick":""}}]]', 'reason: hotkey_reset ' + JSON.stringify(m2.acts));
+    // 讀回 aibd 的:格式不對 / 沒修飾鍵的不收
+    const m4 = mkH({ acts: ['hotkeys_get'], actRes: { keys: { shot: 'C-A-q', rec: 'v', pick: 'M-c' } } }); m4.F.hkLoad(); await flushH(); await flushH();
+    ok(JSON.stringify(m4.F.HK.keys) === '{"shot":"C-A-q"}' && m4.acts.length === 1, 'reason: hotkey_load_trusts_bad ' + JSON.stringify(m4.F.HK.keys));
+    m4.F.hkLoad(); ok(m4.acts.length === 1, 'reason: hotkey_load_every_render');
+    // 按下去:⌃⇧S 截圖、⌃⇧C 取色(都 preventDefault);⌃⇧V 錄影還沒好 ⇒ 說即將開放;沒有輸入框的畫面不攔
+    const m5 = mkH({}); const e1 = ev('KeyS', 'CS'); ok(m5.F.hkKey(e1) === true && e1.prevented === 1 && m5.ran.join() === 'shot', 'reason: hotkey_shot_not_run');
+    const e2 = ev('KeyC', 'CS'); m5.F.hkKey(e2); ok(e2.prevented === 1 && m5.ran.join() === 'shot,pick', 'reason: hotkey_pick_not_run');
+    const e3 = ev('KeyV', 'CS'); m5.F.hkKey(e3); ok(e3.prevented === 1 && /錄影即將開放/.test(m5.says.join()), 'reason: hotkey_rec_silent');
+    // 游標在輸入框:⌃⇧V(Windows 貼上純文字)照常、不攔;⌃⇧S 照樣是截圖
+    const e4 = ev('KeyV', 'CS', { target: { typing: true } }); ok(m5.F.hkKey(e4) === false && e4.prevented === 0, 'reason: hotkey_paste_plain_taken');
+    const e5 = ev('KeyS', 'CS', { target: { typing: true } }); ok(m5.F.hkKey(e5) === true && e5.prevented === 1, 'reason: hotkey_shot_not_in_textbox');
+    const m6 = mkH({ inp: false }); const e6 = ev('KeyS', 'CS'); ok(m6.F.hkKey(e6) === false && e6.prevented === 0 && !m6.ran.length, 'reason: hotkey_taken_without_composer');
+    // 改鍵:點標記 → 等;先按修飾鍵不算;下一個鍵就是新的;Esc 取消;點別處取消
+    const m7 = mkH({}); const tg = (k) => ({ closest: (q) => (q === '[data-hkset]' ? { dataset: { hkset: k } } : null) }), off = { closest: () => null };
+    m7.F.hkClick(tg('pick')); ok(m7.F.HK.wait === 'pick' && /按下新的組合/.test(m7.F.shotGroup()), 'reason: hotkey_wait_not_shown');
+    ok(m7.F.hkKey(ev('ShiftLeft', 'S', { key: 'Shift' })) === true && m7.F.HK.wait === 'pick', 'reason: hotkey_wait_ends_on_modifier');
+    m7.F.hkKey(ev('KeyP', 'CA')); ok(m7.F.HK.wait === '' && m7.F.HK.keys.pick === 'C-A-p' && !m7.ran.length, 'reason: hotkey_wait_not_saved ' + JSON.stringify(m7.F.HK.keys));
+    m7.says.length = 0; m7.F.hkClick(tg('shot')); m7.F.hkKey(ev('Escape', '', { key: 'Escape' })); ok(m7.F.HK.wait === '' && !m7.F.HK.keys.shot && m7.says.length === 0, 'reason: hotkey_esc_saved ' + JSON.stringify(m7.says));
+    m7.F.hkClick(tg('shot')); ok(m7.F.hkClick(off) === false && m7.F.HK.wait === '', 'reason: hotkey_wait_kept_on_click_away');
+    // 截圖鈕:平常只有一顆;滑過才浮出 打開螢幕錄製設定(Mac,一直在;⚠ 只在 aibd 說過權限沒開時)/ 錄影(灰、即將開放)/ 取色 / 附件 + 各自快捷鍵;有自訂才出還原
+    const m8 = mkH({ acts: ['screen_permission_open'] }); let g = m8.F.shotGroup();
+    ok(/data-shotzone="1"/.test(g) && /data-ct="shot"/.test(g) && !/shotpop/.test(g), 'reason: shot_pop_without_hover');
+    m8.c.S.shotHov = true; g = m8.F.shotGroup();
+    ok(/data-ct="rec" disabled[^>]*>🎥 錄影\(即將開放\)<\/button><button type="button" class="hkb" data-hkset="rec"[^>]*>⌃⇧V</.test(g) && /data-ct="pick"[^>]*>🎨 取色<\/button><button type="button" class="hkb" data-hkset="pick"[^>]*>⌃⇧C</.test(g) && /data-ct="file"[^>]*>📎 附件</.test(g) && /data-hkset="shot"[^>]*>⌃⇧S</.test(g), 'reason: shot_pop_items ' + g);
+    ok(/class="shotpop"[^>]*><button type="button" class="ctb" data-ct="permopen" title="打開 Mac 的「螢幕錄製」設定:允許或關掉 aib-capture 錄螢幕">打開螢幕錄製設定<\/button>/.test(g), 'reason: shot_perm_button_not_kept ' + g);
+    ok(!/⚠/.test(g) && !/shw/.test(g) && !/data-hkreset/.test(g), 'reason: shot_pop_extra_buttons');
+    m8.c.CT.permNeed = true; ok(/class="shotpop"[^>]*><button type="button" class="ctb shw" data-ct="permopen" title="打開 Mac 的「螢幕錄製」設定:允許或關掉 aib-capture 錄螢幕">⚠ 打開螢幕錄製設定/.test(m8.F.shotGroup()), 'reason: shot_perm_warn_missing');
+    const m9 = mkH({}); m9.c.S.shotHov = true; m9.c.CT.permNeed = true; ok(!/permopen/.test(m9.F.shotGroup()), 'reason: shot_perm_warn_without_act');
+    m8.F.HK.keys.shot = 'C-A-x'; ok(/data-hkreset="1"/.test(m8.F.shotGroup()) && /⌃⌥X/.test(m8.F.shotGroup()), 'reason: shot_reset_missing');
+    m8.c.CT.shooting = true; ok(!/shotpop/.test(m8.F.shotGroup()) && /📸 選取中…/.test(m8.F.shotGroup()), 'reason: shot_pop_while_picking');
+  })());
+  // 截圖失敗(權限沒開,或 aibd 自己被勾)記住、截成功 / 設定說已允許就拿掉
+  ok(ws.includes("if (code === 'screen_permission_needed' || code === 'aibd_has_screen_permission') CT.permNeed = true;") && ws.includes("      CT.permNeed = false; // 截得到 = 權限已經開了") && ws.includes("if (r && r.allowed === true) CT.permNeed = false;"), 'reason: shot_perm_flag_not_kept');
+  // 接線:快捷鍵在 capture 階段、點擊在 onMainClick 第一段、滑過 120 / 250 ms
+  ok(ws.includes("  document.addEventListener('keydown', (e) => { hkKey(e); }, true);") && ws.includes("    { const r = hkClick(x); if (r !== false) return r; } // r10 快捷鍵標記") && ws.includes("e.target.closest('[data-shotzone]'); if (z || S.shotHov || S.shotT) shotHover(!!z); });") && ws.includes('const SHOT_IN = 120, SHOT_OUT = 250;'), 'reason: onerow_not_wired');
+  // 第二行工具列拿掉:不再有「☆ 收藏」「📎 附圖」鈕、不再有最右那格提示;另外三個輸入框畫「📸 截圖 | 指令」
+  ok(!ws.includes('>☆ 收藏</button>') && !ws.includes('>📎 附圖</button>') && !ws.includes('<span class="cth">↑ 叫回送出紀錄') && !ws.includes('<div class="ctools">'), 'reason: second_row_still_there');
+  { const c0 = ws.indexOf('  function chatTools(inRow) {'), c1 = ws.indexOf('\n  }\n', c0) + 4, cx = vm.createContext({ CT: { att: [], txt: [] }, ctHas: () => true, shotGroup: () => '[📸]', needTab: () => '[待決]', chvSpan: (on) => (on ? 'v' : '^'), ctHistHtml: () => '', ctFavHtml: () => 'FAV', esc: String, ctMissWord: () => '', txtChips: () => '', txtPeek: () => '', ctPickHtml: () => '' });
+    vm.runInContext(ws.slice(c0, c1) + 'this.t = chatTools;', cx);
+    ok(cx.t(true) === '<div class="ctw"></div>' && /<div class="rowb ctrow">\[📸\]<span class="rsep" aria-hidden="true"><\/span>\[待決\]<span class="tabw tabr"><button type="button" class="bt tab tfav" data-ct="fav" aria-expanded="false" title="向上打開收藏清單">指令 v<\/button>/.test(cx.t()), 'reason: chat_tools_row_shape ' + cx.t()); }
+  const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+  // 12-09:常用指令浮出列太窄(只露 4 顆)⇒ 從鈕左緣往右開、最寬 820px;出界由 floatClamp 推回(不出橫捲)
+  // 420px 實量(無頭 Chrome):四顆照原本內距會把「指令」擠到第二行 ⇒ 窄視窗不換行、內距收小、拿掉分隔線
+  ok(css.includes('@media (max-width:520px){.rowb:has(> .shotw){flex-wrap:nowrap;gap:5px}.rowb:has(> .shotw) .bt.tab{padding:5px 8px}.rowb:has(> .shotw) .rsep{display:none}}'), 'reason: onerow_wraps_narrow');
+  // 「+ 把剛剛送出的這則加到收藏」:打開指令清單時先讀送出紀錄(不然開頁後沒按過 ↑ 就永遠不出)
+  ok(ws.includes("    if (on && CT.hist == null && typeof ctHistLoad === 'function') ctHistLoad().then(() => render()).catch(() => {});"), 'reason: cmd_hist_not_loaded');
+  ok(css.includes('.cmdh{position:absolute;bottom:calc(100% + 8px);left:0;z-index:31;display:flex;align-items:center;gap:6px;padding:6px 8px;max-width:min(820px,calc(100vw - 24px));') && css.includes('.shotpop{position:absolute;bottom:calc(100% + 8px);left:0;z-index:31;') && css.includes('.shotpop::after{content:"";position:absolute;left:0;right:0;top:100%;height:10px}'), 'reason: float_strip_css');
+  { const f0 = ws.indexOf('  function floatClamp() {'), f1 = ws.indexOf('\n  }\n', f0) + 4;
+    const mkP = (l, r, box) => ({ style: { translate: '', maxWidth: '' }, getBoundingClientRect: () => ({ left: l, right: r }), closest: (q) => (q === '.box' && box ? { getBoundingClientRect: () => box } : null) });
+    // 沒有面板 ⇒ 視窗(1000):右出界推左、左出界推右、在內不動;中間那一框 354–932(1280 實量)⇒ 640–1003 的那條推回 −79px,右緣 = 924 = 932 − 8,寬上限 562
+    const P = [mkP(300, 1100), mkP(-20, 200), mkP(10, 400), mkP(640, 1003, { left: 354, right: 932 })], cx = vm.createContext({ Math, document: { documentElement: { clientWidth: 1280 }, querySelectorAll: () => P } });
+    vm.runInContext(ws.slice(f0, f1) + 'this.f = floatClamp;', cx); cx.f();
+    ok(P[0].style.translate === '' && P[1].style.translate === '28px 0' && P[2].style.translate === '' && P[3].style.translate === '-79px 0' && P[3].style.maxWidth === '562px', 'reason: float_clamp ' + P.map((p) => p.style.translate + '/' + p.style.maxWidth).join('|'));
+    cx.document.documentElement.clientWidth = 1000; cx.f(); ok(P[0].style.translate === '-108px 0', 'reason: float_clamp_viewport ' + P[0].style.translate); }
+}
+// r10(DECISION-onerow ③):收藏收進「指令」—— 清單兩段:常用(內建 + 掛上的)、☆ 收藏(還沒掛上的,點了放進輸入框 / 掛到常用);「+ 把剛剛送出的這則加到收藏」
+{
+  const a = ws.indexOf('  // ---- r9-2 常用指令'), b = ws.indexOf('\n  }\n', ws.indexOf('  function cmdFromHtml() {')) + 4;
+  const sent = [], c = vm.createContext({ S: { mode: 'seat_a', drafts: {}, tabPop: 'cmd' }, CT: { favs: [{ id: 'f1', text: '掛上的', abbr: '甲', pinned: true, pin_order: 1 }, { id: 'f2', text: '沒掛的 一則\n第二行', abbr: '', pinned: false }, { id: 'f3', text: '第三', abbr: 'cc', pinned: false }], hist: [{ text: '剛剛送的' }] },
+    QUICK: [['回報進度', 'Q0'], ['叫他交接', 'Q1'], ['先停手', 'Q2'], ['讀信', 'Q3'], ['總結', 'Q4']], Math, Number, String, Object, Promise, Date,
+    esc: (x) => String(x), chvSpan: (on) => (on ? 'v' : '^'), ctHas: () => false, ctFavLoad: () => {}, favWait: () => false, errText: () => '', say: () => {}, render: () => {}, tick: () => {},
+    seatById: (id) => (id === 'seat_a' ? { seat_id: 'seat_a' } : null), seatShort: () => '統籌', running: () => true, carryLock: () => false, sendSeat: async (id, t) => { sent.push(t); }, setTimeout: () => 1, clearTimeout: () => {}, act: () => Promise.resolve({}),
+    document: { getElementById: () => null, querySelector: () => null } });
+  vm.runInContext(ws.slice(a, b) + 'this.F = { cmdTab, cmdClick };', c);
+  const t = c.F.cmdTab({ seat_id: 'seat_a' });
+  ok(/>指令 \^<\/button>/.test(t) && t.includes('<b>指令 · 5 個常用</b>') && t.indexOf('常用(滑過時先顯示前 5 個)') < t.indexOf('☆ 收藏 · 2 則'), 'reason: cmd_list_two_sections ' + t.slice(0, 300));
+  ok((t.match(/class="cmdr cmdfv"/g) || []).length === 2 && t.includes('沒掛的 一則 第二行') && t.includes('data-cmdfput="1"') && t.includes('data-cmdfpin="2"') && !t.includes('data-cmdfput="0"'), 'reason: cmd_fav_rows ' + t);
+  ok(t.includes('<button type="button" class="k sm2" data-cthfav="0">+ 把剛剛送出的這則加到收藏</button>') && t.includes('data-cmdpick="1">管理收藏</button>'), 'reason: cmd_fav_add_last_missing');
+  c.CT.hist = [{ text: '第三' }]; ok(!c.F.cmdTab({ seat_id: 'seat_a' }).includes('data-cthfav'), 'reason: cmd_fav_add_last_dup');
+  const btn = (attr, v) => ({ closest: (q) => (q === '[' + attr + ']' ? { dataset: { [attr.replace('data-', '').replace(/-(\w)/g, (m, x) => x.toUpperCase())]: v } } : null) });
+  c.F.cmdClick(btn('data-cmdfput', '1')); ok(c.S.drafts.seat_a === '沒掛的 一則\n第二行' && sent.length === 0, 'reason: cmd_fav_put_sent ' + JSON.stringify(c.S.drafts));
+  c.F.cmdClick(btn('data-cmdfpin', '2')); ok(c.CT.favs[2].pinned === true, 'reason: cmd_fav_pin_lost');
+}
+// 18992 12-09(Andy 01:55 按 Claude 的「重綁」送成 codex):按下那一刻記住是哪一顆，放開時不是同一顆就不送;鍵盤(detail 0)照常
+{
+  const a = ws.indexOf('  const PRESS_KEYS = '), b = ws.indexOf('  async function relogin(pv) {');
+  ok(a > 0 && b > a, 'reason: press_lock_missing');
+  const px = vm.createContext({ S: { pressDown: '' } });
+  vm.runInContext(ws.slice(a, b) + 'this.pressKeyOf = pressKeyOf; this.pressSame = pressSame; this.pressDownAt = pressDownAt;', px);
+  const btn = (attr, v) => { const o = { getAttribute: (k) => (k === attr ? v : null), closest: (q) => (q === '[' + attr + ']' ? o : null) }; return o; };
+  const claude = btn('data-relogin', 'claude'), codex = btn('data-relogin', 'codex'), other = { closest: () => null };
+  const press = (downOn, upOn, detail) => { px.S.pressDown = px.pressKeyOf(downOn); return px.pressSame({ detail }, upOn, 'data-relogin'); };
+  ok(press(claude, claude, 1) === true, 'reason: press_same_refused');
+  ok(press(claude, codex, 1) === false, 'reason: pressed_a_sent_b');
+  ok(press(other, codex, 1) === false, 'reason: press_elsewhere_sent');
+  ok(press(claude, codex, 0) === true, 'reason: press_key_refused');
+  ok(press(claude, claude, 1) === true && px.S.pressDown === '', 'reason: press_down_kept');
+  const ac = btn('data-arrelog', 'claude:a1'), ax = btn('data-arrelog', 'codex:a2');
+  px.S.pressDown = px.pressKeyOf(ac); ok(px.pressSame({ detail: 1 }, ax, 'data-arrelog') === false, 'reason: pressed_a_sent_b_relay');
+  // 接線:兩處點擊先問 pressSame;按下的記錄在 capture 階段
+  ok(ws.includes("const rlb = x.closest('[data-relogin]'); if (rlb && !pressSame(e, rlb, 'data-relogin')) return;"), 'reason: press_lock_not_on_relogin');
+  ok(ws.includes("const b = x.closest('[data-arrelog]'); if (b && !pressSame(e, b, 'data-arrelog')) return;"), 'reason: press_lock_not_on_relay');
+  // 按下:左鍵 / 觸控記下那一顆,右鍵不算
+  px.pressDownAt({ pointerType: 'mouse', button: 0, target: claude }); ok(px.S.pressDown === 'data-relogin=claude', 'reason: press_down_not_recorded');
+  px.pressDownAt({ pointerType: 'mouse', button: 2, target: claude }); ok(px.S.pressDown === '', 'reason: press_right_button_recorded');
+  px.pressDownAt({ pointerType: 'touch', button: 0, target: codex }); ok(px.S.pressDown === 'data-relogin=codex', 'reason: press_touch_not_recorded');
+  // aeb5c REVIEW-pr979 M1:事件卡對話框(document.body 底下)的「重綁」也要記得到 ⇒ 掛在 document,不是 #app
+  ok(ws.includes("  document.addEventListener('pointerdown', pressDownAt, true);") && !/\bel\.addEventListener\('pointerdown', pressDownAt/.test(ws), 'reason: press_down_not_on_document');
+}
+// Andy 12-09 r7「席位圈滑上去一直彈」(5b560):移入 120ms 才展開、移出 250ms 才收;停在膠囊裡不重播;重畫帶 .hov;膠囊浮在上面不推擠;不放原生 title / .tip
+{
+  const a = ws.indexOf('  const PP_IN = '), b = ws.indexOf("  document.addEventListener('pointerover', (e) => ppHover(e.target));");
+  ok(a > 0 && b > a, 'reason: pp_hover_block_found');
+  const timers = []; let tid = 0;
+  const mk = (id) => { const e = { dataset: { pph: id }, cls: new Set(), classList: { toggle: (c, on) => (on ? e.cls.add(c) : e.cls.delete(c)) } }; e.closest = () => e; return e; };
+  const A = mk('seat_a'), B = mk('seat_b'), kid = { closest: () => A }, off = { closest: () => null };
+  const box = vm.createContext({ S: {}, document: { querySelectorAll: () => [A, B] }, setTimeout: (f, ms) => { timers.push({ f, ms, id: ++tid }); return tid; }, clearTimeout: (i) => { const k = timers.findIndex((t) => t.id === i); if (k >= 0) timers.splice(k, 1); } });
+  vm.runInContext(ws.slice(a, b) + '\nthis.hov = ppHover;', box);
+  const fire = () => { const t = timers.shift(); if (t) t.f(); return t; };
+  box.hov(A); ok(timers.length === 1 && timers[0].ms === 120 && !box.S.ppHov, 'reason: pp_hover_no_enter_delay ' + JSON.stringify(timers.map((t) => t.ms)));
+  fire(); ok(box.S.ppHov === 'seat_a' && A.cls.has('hov') && !B.cls.has('hov'), 'reason: pp_hover_not_set');
+  box.hov(kid); box.hov(A); ok(timers.length === 0 && box.S.ppHov === 'seat_a', 'reason: pp_hover_retriggers_inside');
+  box.hov(off); ok(timers.length === 1 && timers[0].ms === 250 && box.S.ppHov === 'seat_a', 'reason: pp_hover_no_leave_delay');
+  box.hov(kid); ok(timers.length === 0 && box.S.ppHov === 'seat_a' && A.cls.has('hov'), 'reason: pp_hover_back_in_still_collapses');
+  box.hov(off); fire(); ok(box.S.ppHov === '' && !A.cls.has('hov'), 'reason: pp_hover_not_collapsed');
+  box.hov(A); box.hov(off); ok(timers.length === 0 && !box.S.ppHov && !A.cls.has('hov'), 'reason: pp_hover_pass_through_opened'); // 掠過不到 120ms:不展開
+  ok(ws.includes("<span class=\"ppi${S.ppHov === s.seat_id ? ' hov' : ''}\" data-pph=\"${esc(s.seat_id)}\">") && ws.includes("<span class=\"ppi off${S.ppHov === s.seat_id ? ' hov' : ''}\" data-pph=\"${esc(s.seat_id)}\">"), 'reason: pp_render_drops_hov');
+  ok(!ws.includes('<em class="ppn" title=') && !ws.includes('<span class="ppi off" title='), 'reason: pp_native_title_back');
+  ok(ws.includes("document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ppHover(null); });"), 'reason: pp_leave_window_not_wired');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+  // 9ad07 REVIEW-pr980 L1:膠囊不准長在那一列(推擠右邊的圈,或蓋住它們讓下一席打不開);圈固定 30px,名字與鈕浮在圈的正下方
+  ok(css.includes('.pp .ppw{flex:none;width:30px}') && css.includes('.pp .ppi{position:relative;display:inline-grid;grid-template-columns:24px;') && css.includes('.pp .ppi.hov,.pp .ppi:focus-within{width:30px;height:30px;box-sizing:border-box}') && !/\.pp \.ppi\.hov[^{]*\{[^}]*(max-content|1fr)/.test(css), 'reason: pp_capsule_pushes_row');
+  ok(css.includes('.pp .ppi .ppx{position:absolute;top:calc(100% + 6px);left:-2px;z-index:6;') && css.includes('.pp .ppi .ppx::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}') && css.includes('.pp .ppi.hov .ppx,.pp .ppi:focus-within .ppx{opacity:1;visibility:visible;transform:none;pointer-events:auto;'), 'reason: pp_capsule_covers_row');
+  ok(!/\.ppi:hover/.test(css) && css.includes('.pp .ppi:not(.hov):not(:focus-within){width:30px;'), 'reason: pp_css_hover_back');
+  ok(css.includes('.pp .ppi .lg .tip{display:none}'), 'reason: pp_tip_under_capsule');
+}
+// P4-b 站卡「SSH 金鑰」(P4 API 草稿 r0;DESIGN-customer-sshkey r7 §5、§10.7):私鑰當場擋、只送公鑰兩段、不送 member、撤銷鈕照角色、14 天標黃、config 片段只在自己有可用的鑰匙時給
+{
+  const a = ws.indexOf('  // ---- P4-b 站卡「SSH 金鑰」'), b = ws.indexOf('  function ezSiteHtml(h, R, s, dead) {');
+  ok(a > 0 && b > a, 'reason: sshk_block_found');
+  const FP = (c) => 'SHA256:' + c.repeat(43), now = Date.now(), day = (n) => new Date(now + n * 864e5).toISOString();
+  const mk = (acts, role) => {
+    const calls = [], E = { run: {} }; let fail = null, reply = {};
+    const box = vm.createContext({ Date, Object, Number, String, Array, Math, JSON, Error, Promise, RegExp, FileReader: function () {},
+      ezS: () => E, ezDay: (v) => (typeof v === 'string' ? v.slice(0, 10) : ''), ezSiteCode: (s) => (s && typeof s.site_code === 'string' ? s.site_code : ''), ezDom: (v) => (typeof v === 'string' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v) ? v.toLowerCase() : ''),
+      ezPriv: (t) => /PRIVATEKEY|PuTTY-User-Key-File|Private-Lines/i.test(String(t || '').replace(/\s+/g, '')), ezOkRaw: (e) => e && (e.code || e.reason), ezWhy: () => 'WHY',
+      hasAct: (t) => acts.includes(t), render: () => {}, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      act: async (t, body) => { calls.push([t, body]); if (fail) throw fail; return reply[t]; }, fingerAct: async (t, body) => { calls.push(['finger:' + t, body]); if (fail) throw fail; return reply[t]; } });
+    vm.runInContext(ws.slice(a, b) + '\nthis.X = { sshkPriv, sshkPub, sshkTake, sshkHtml, sshkS, sshkCan, sshkSend, sshkCheck, sshkRemove, sshkRefuse, sshkTake1, sshkErr, sshkCfg, SSHK_E };', box);
+    return { X: box.X, calls, E, set fail(v) { fail = v; }, reply, h: { id: 'h1', role } };
+  };
+  const PUB = 'sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29t';
+  { const { X } = mk([], 'owner');
+    for (const t of ['-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAA\n-----END OPENSSH PRIVATE KEY-----', '-----BEGIN RSA PRIVATE KEY-----\nMIIE', '  -----BEGIN EC PRIVATE KEY-----', 'PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1', 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmU=', '  b3Blbn\n NzaC1rZXktdjEAAAA'])
+      ok(X.sshkPriv(t) === true, 'reason: sshk_private_not_caught ' + JSON.stringify(t.slice(0, 30)));
+    ok(X.sshkPriv(PUB) === false && X.sshkPriv('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA me@mac') === false, 'reason: sshk_public_called_private');
+    ok(X.sshkPub(PUB + ' andy@mac-mini') === PUB && X.sshkPub('  ' + PUB + '  ') === PUB, 'reason: sshk_comment_kept ' + X.sshkPub(PUB + ' andy@mac'));
+    ok(X.sshkPub(PUB + '\n' + PUB) === '' && X.sshkPub('from="1.2.3.4" ' + PUB) === '' && X.sshkPub('ssh-ed25519 ' + 'A'.repeat(1100)) === '', 'reason: sshk_bad_line_taken');
+    ok(X.sshkErr({ code: 'key_structure' }) === X.SSHK_E.key_shape && X.sshkErr({ body: { code: 'jump_sshd_differ' } }) === X.SSHK_E.host_busy && X.sshkErr({ code: 'zzz' }) === '', 'reason: sshk_error_words');
+  }
+  const LIST = (me) => ({ you: { member: me, role: me === 'm-own' ? 'owner' : 'admin' }, ssh: { jump_host: 'jump.example.test', port: 22, jump_user: 'ez2j-s1', site_user: 's1', site_addr: '10.0.0.5' },
+    host_keys: { host: [FP('h')], ct: [FP('c')] }, known_hosts: { host: ['ssh-ed25519 AAAAhost'], ct: ['ssh-ed25519 AAAAct', 'bad line; rm -rf'], ct_self_reported: true },
+    keys: [{ fingerprint: FP('a'), kind: 'ssh-ed25519', member: 'm-adm', member_name: '小王', expires: day(100), revoked: null },
+      { fingerprint: FP('b'), kind: 'sk-ecdsa-sha2-nistp256@openssh.com', member: 'm-own', member_name: '老闆', expires: day(5), revoked: null },
+      { fingerprint: FP('d'), kind: 'ssh-ed25519', member: 'm-adm', expires: day(200), revoked: day(-1) },
+      { fingerprint: 'SHA256:short', kind: 'ssh-ed25519', member: 'x' }, { fingerprint: FP('e'), kind: 'ssh-rsa', member: 'x' }],
+    requests: [{ id: 'R-0123456789abcdef', fingerprint: FP('f'), confirmed_at: null, used_at: null }, { id: 'R-ffffffffffffffff', fingerprint: FP('g'), used_at: day(-1) }] });
+  { const { X } = mk([], 'owner'), G = X.sshkTake(LIST('m-own'));
+    ok(G.keys.length === 3 && G.reqs.length === 1 && G.kh.ct.length === 1 && G.ssh && G.ssh.jh === 'jump.example.test', 'reason: sshk_take_filter ' + JSON.stringify([G.keys.length, G.reqs.length, G.kh.ct.length]));
+    ok(X.sshkTake(Object.assign(LIST('m-own'), { ssh: { jump_host: 'a;b', jump_user: 'u', site_user: 's', site_addr: 'h' } })).ssh === null, 'reason: sshk_ssh_host_unchecked'); }
+  const site = { site_code: 's1', domain: 'a.example.test' };
+  { const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'owner'), K = T.X.sshkS('h1', 's1'); K.got = T.X.sshkTake(LIST('m-own')); K.tried = true;
+    const h = T.X.sshkHtml(T.h, site);
+    ok((h.match(/data-ssk="rm"/g) || []).length === 2, 'reason: sshk_owner_cannot_remove_all ' + (h.match(/data-ssk="rm"/g) || []).length); // 撤過的不給鈕
+    ok(/class="sskk soon"[^]*?剩 4 天/.test(h) && /class="sskk off"[^]*?已撤銷/.test(h), 'reason: sshk_soon_not_marked'); // day(5) 比畫面的現在早一點點 ⇒ 往下取整是 4(5b560 12-10 ③)
+    ok(K.dom === 'a.example.test', 'reason: sshk_domain_not_kept ' + K.dom);
+    ok(/\.sskcfg pre\.sskpre\{[^}]*white-space:pre;overflow-x:auto/.test(read('apps/web/dist/ws.css')) && (h.match(/<pre class="sskpre">/g) || []).length === 2, 'reason: sshk_cfg_wraps'); // 連線設定不在字中間折行,可橫捲(5b560 12-10 ②)
+    ok(h.includes('Host ez2-jump-s1') && h.includes('ProxyJump ez2-jump-s1') && h.includes('IdentitiesOnly yes') && h.includes('ForwardAgent no') && h.includes('StrictHostKeyChecking yes') && h.includes('ez2-site-s1 ssh-ed25519 AAAAct') && !h.includes('rm -rf'), 'reason: sshk_config_shape');
+    ok(!h.includes('跳板位址尚未設定'), 'reason: sshk_no_jump_shown_with_one'); { const L0 = LIST('m-own'); L0.ssh = Object.assign({}, L0.ssh, { jump_host: '' }); K.got = T.X.sshkTake(L0); const h0 = T.X.sshkHtml(T.h, site); ok(!h0.includes('Host ez2-jump') && h0.includes('跳板位址尚未設定,請聯絡客服') && !/100\.|終端機/.test(h0), 'reason: sshk_no_jump_not_said'); K.got = T.X.sshkTake(LIST('m-own')); } // DECISION §14:跳板位址只由主機的 list 給;沒有就照實講,不猜
+    ok(h.includes('R-0123456789abcdef') && !h.includes('R-ffffffffffffffff') && h.includes(FP('h')), 'reason: sshk_requests_or_hostkeys');
+    ok(h.includes('data-ssk="open"') && !/<textarea/.test(h), 'reason: sshk_form_open_by_default');
+    ok(h.includes('「網站」那一行是網站自己報的'), 'reason: sshk_ct_self_not_said');
+    // now 用 aibd 給的:aibd 說現在是 10 天後 ⇒ 原本剩 100 天的那把剩 90、原本剩 5 天的已到期
+    K.got = T.X.sshkTake(Object.assign(LIST('m-own'), { now: day(10) })); const h2 = T.X.sshkHtml(T.h, site);
+    ok(/剩 4 天/.test(h) && !/剩 4 天/.test(h2) && /已到期/.test(h2), 'reason: sshk_now_from_page_clock');
+    K.form = true; K.draft = PUB; K.chk = { pub: PUB, kind: 'sk-ssh-ed25519@openssh.com', fp: FP('k') }; const h3 = T.X.sshkHtml(T.h, site);
+    ok(h3.includes('>送出申請</button>') && !h3.includes('data-ssk="send" data-sskid="h1" data-ssksc="s1">確定(確認身分)') && h3.includes('客服會先跟你們登記的聯絡人核對身分') && !/寄/.test(h3), 'reason: sshk_request_words'); K.form = false; K.chk = null; K.draft = ''; }
+  { const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'admin'), K = T.X.sshkS('h1', 's1'); K.got = T.X.sshkTake(LIST('m-adm')); K.tried = true;
+    const h = T.X.sshkHtml(T.h, site); ok((h.match(/data-ssk="rm"/g) || []).length === 1 && h.includes(`data-sskfp="${FP('a')}"`), 'reason: sshk_admin_removes_others');
+    K.got = T.X.sshkTake(Object.assign(LIST('m-adm'), { keys: [] })); ok(!T.X.sshkHtml(T.h, site).includes('Host ez2-jump'), 'reason: sshk_config_without_own_key'); }
+  // 審 L1:過期不到 24 小時曾算成「剩 0 天」、標黃、還給連線設定 ⇒ 到期直接比毫秒
+  { const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'admin'), K = T.X.sshkS('h1', 's1'); K.tried = true;
+    const L6 = Object.assign(LIST('m-adm'), { now: new Date(now).toISOString() }); L6.keys = [Object.assign({}, L6.keys[0], { expires: new Date(now - 6 * 3600e3).toISOString() })];
+    K.got = T.X.sshkTake(L6); const h = T.X.sshkHtml(T.h, site);
+    ok(/class="sskk off"[^]*?已到期/.test(h) && !/剩 0 天/.test(h) && !/sskk soon/.test(h) && !h.includes('Host ez2-jump'), 'reason: sshk_just_expired_shown_as_left ' + (h.match(/sskwhen">[^<]*/) || [''])[0]);
+    L6.keys = [Object.assign({}, L6.keys[0], { expires: new Date(now + 6 * 3600e3).toISOString() })]; K.got = T.X.sshkTake(L6); const h2 = T.X.sshkHtml(T.h, site);
+    ok(/class="sskk soon"[^]*?剩 6 小時/.test(h2) && h2.includes('Host ez2-jump-s1'), 'reason: sshk_last_day_not_soon ' + (h2.match(/sskwhen">[^<]*/) || [''])[0]);
+    // 往下取整:5 天又 1 毫秒寫 5 天(曾寫 6 天);不到 1 小時寫「剩不到 1 小時」(5b560 12-10 ③)
+    { const L7 = Object.assign({}, L6, { keys: [Object.assign({}, L6.keys[0], { expires: new Date(now + 5 * 864e5 + 1).toISOString() })] }); K.got = T.X.sshkTake(L7); const h7 = T.X.sshkHtml(T.h, site);
+      L7.keys = [Object.assign({}, L6.keys[0], { expires: new Date(now + 30 * 60e3).toISOString() })]; K.got = T.X.sshkTake(L7); const h8 = T.X.sshkHtml(T.h, site);
+      ok(/剩 5 天/.test(h7) && !/剩 6 天/.test(h7) && /剩不到 1 小時/.test(h8), 'reason: sshk_days_rounded_up ' + [(h7.match(/sskwhen">[^<]*/) || [''])[0], (h8.match(/sskwhen">[^<]*/) || [''])[0]]); K.got = T.X.sshkTake(L6); }
+    // 審 N2:私鑰檔名照種類;審 N1:站代號不是小寫英數就不給片段
+    ok(h2.includes('IdentityFile ~/.ssh/id_ed25519\n') && !h2.includes('id_ed25519_sk'), 'reason: sshk_identity_file_kind');
+    ok(T.X.sshkCfg(K.got, 's1', 'sk-ecdsa-sha2-nistp256@openssh.com').cfg.includes('IdentityFile ~/.ssh/id_ecdsa_sk') && T.X.sshkCfg(K.got, 'S 1\nHost *', 'ssh-ed25519') === null, 'reason: sshk_config_host_name_unchecked');
+    // 審 N3:讀失敗給重讀鈕
+    K.got = null; K.err = T.X.SSHK_E.read; ok(T.X.sshkHtml(T.h, site).includes('data-ssk="retry"'), 'reason: sshk_read_fail_no_retry'); }
+  ok(mk([], 'owner').X.sshkErr({ code: 'rolledback:jump_write' }) === mk([], 'owner').X.SSHK_E.rolled_back && mk([], 'owner').X.sshkErr({ code: 'host_stuck' }) === mk([], 'owner').X.SSHK_E.host_stuck && mk([], 'owner').X.sshkErr({ body: { code: 'legacy_lines' } }) === mk([], 'owner').X.SSHK_E.legacy_lines, 'reason: sshk_r2_error_words');
+  ok(mk([], 'owner').X.sshkErr({ body: { code: 'not_available_yet' } }) === mk([], 'owner').X.SSHK_E.not_available_yet && !/終端機/.test(mk([], 'owner').X.SSHK_E.not_available_yet), 'reason: sshk_not_yet_word'); // aibd 在主機還沒開放時回這個字(撤銷不先跳窗)
+  { const { X } = mk([], 'owner'); ok(X.sshkErr({ code: 'stuck:jump_keys' }) === X.SSHK_E.host_stuck && X.sshkErr({ code: 'refused:key_kind' }) === X.SSHK_E.key_kind && X.sshkErr({ code: 'unread:busy' }) === X.SSHK_E.host_busy && X.sshkErr({ code: 'hop_failed' }) === X.SSHK_E.host_stuck && X.sshkErr({ code: 'roster_write' }) === X.SSHK_E.host_stuck, 'reason: sshk_host_prefixes'); }
+  ok(ws.includes("else if (k === 'retry') { K.tried = true; sshkLoad(id, sc); }") && ws.includes("if (K.open && !K.got && K.err) { K.tried = true; sshkLoad(id, sc); }"), 'reason: sshk_retry_not_wired');
+  { const { X } = mk(['site_ssh_key_list'], 'editor'); ok(!X.sshkCan({ id: 'h1', role: 'editor' }, site) && X.sshkCan({ id: 'h1', role: 'admin' }, site) && !mk([], 'owner').X.sshkCan({ id: 'h1', role: 'owner' }, site), 'reason: sshk_gate'); }
+  const later = (async () => {
+    const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'owner'), K = T.X.sshkS('h1', 's1');
+    K.draft = PUB + ' me@mac'; T.reply.site_ssh_key_check = { kind: 'sk-ssh-ed25519@openssh.com', fingerprint: FP('k') };
+    await T.X.sshkCheck('h1', 's1'); ok(K.chk && K.chk.fp === FP('k') && T.calls[0][1].public_key === PUB, 'reason: sshk_check_sent_comment ' + JSON.stringify(T.calls[0]));
+    K.draft = '-----BEGIN OPENSSH PRIVATE KEY-----'; await T.X.sshkSend('h1', 's1');
+    ok(T.calls.length === 1 && K.draft === '' && K.chk === null && K.msg && K.msg.text === T.X.SSHK_E.private_key_refused, 'reason: sshk_send_time_private ' + T.calls.length);
+    K.draft = PUB; await T.X.sshkCheck('h1', 's1'); K.days = 999; T.reply.site_ssh_key_request = { done: true, request_id: 'R-00000000000000aa', mail_to: 'a***@example.test' }; T.reply.site_ssh_key_list = LIST('m-own'); // (3):不寄信,就算 aibd 帶了信箱也不顯示
+    await T.X.sshkSend('h1', 's1'); const rq = T.calls.find((c) => c[0] === 'site_ssh_key_request'); ok(!T.calls.some((c) => c[0] === 'finger:site_ssh_key_request'), 'reason: sshk_request_asks_owner_check'); // Q2 (b)
+    ok(rq && rq[1].public_key === PUB && rq[1].expect_fp === FP('k') && rq[1].days === 90 && !('member' in rq[1]) && !('tenant' in rq[1]) && rq[1].site_code === 's1' && rq[1].host_id === 'h1', 'reason: sshk_request_body ' + JSON.stringify(rq && rq[1]));
+    ok(K.msg && K.msg.text.includes('R-00000000000000aa') && !K.msg.text.includes('@') && !/寄/.test(K.msg.text) && K.msg.text.includes('客服核對身分') && K.draft === '', 'reason: sshk_request_done_word ' + JSON.stringify(K.msg));
+    K.draft = PUB; await T.X.sshkCheck('h1', 's1'); T.fail = { code: 'host_sshd_too_old' }; await T.X.sshkSend('h1', 's1'); T.fail = null;
+    ok(K.msg && K.msg.bad && K.msg.text === T.X.SSHK_E.host_busy, 'reason: sshk_request_error_word ' + JSON.stringify(K.msg));
+    const nL = T.calls.length; T.fail = { code: 'disconnect_failed' }; await T.X.sshkRemove('h1', 's1', FP('a')); T.fail = null;
+    ok(K.msg && !K.msg.bad && K.msg.text === T.X.SSHK_E.disconnect_failed && T.calls.slice(nL).some((c) => c[0] === 'site_ssh_key_list'), 'reason: sshk_disconnect_failed_as_fail ' + JSON.stringify(K.msg));
+    T.fail = { code: 'finger_cancel' }; await T.X.sshkRemove('h1', 's1', FP('a')); T.fail = null; ok(K.msg === null, 'reason: sshk_cancel_said');
+    T.reply.site_ssh_key_remove = { done: true }; await T.X.sshkRemove('h1', 's1', FP('a')); ok(T.calls.some((c) => c[0] === 'finger:site_ssh_key_remove' && c[1].fingerprint === FP('a')), 'reason: sshk_remove_not_finger');
+    T.reply.site_ssh_key_remove = { done: true, legacy_lines: 2 }; await T.X.sshkRemove('h1', 's1', FP('a')); ok(K.msg && !K.msg.bad && K.msg.text.includes('不是這裡加的金鑰') && !K.msg.text.includes('2'), 'reason: sshk_legacy_lines_not_said ' + JSON.stringify(K.msg));
+  })();
+  lateChecks.push(later);
+  // 事件:貼上 / 輸入在捕捉階段先判;拖放掛在頁面根(不是 document,dropguard 是共用的一份);dropWhy 先問金鑰框
+  ok(ws.includes("document.addEventListener('paste', (e) => { const t = e.target; if (!(t && t.matches && t.matches('[data-sskf]'))) return; const v = e.clipboardData ? e.clipboardData.getData('text/plain') : ''; if (sshkPriv(v)) { e.preventDefault(); e.stopPropagation(); sshkRefuse(t); } }, true);"), 'reason: sshk_paste_not_caught');
+  ok(ws.includes("if (sshkPriv(t.value)) return sshkRefuse(t);") && ws.includes("if (typeof sshkDropOk === 'function' && sshkDropOk(e)) return '';") && ws.includes("  if (typeof sshkWire === 'function') sshkWire(el);"), 'reason: sshk_events_not_wired');
+  ok(ws.includes("if (f.size > SSHK_FILE_MAX) { K.msg = { bad: true, text: SSHK_E.file_big }; return render(); }"), 'reason: sshk_big_file_read');
+  ok(!/SC_KEEP[^\n]*sskin/.test(ws), 'reason: sshk_box_kept');
+  // 走查抓到:擋過私鑰後再打正確的公鑰,紅字還留著 ⇒ 打字就拿掉那一句(不重畫,游標不跳);站卡在窄的左欄 ⇒ 設定片段預設收合,先給複製鈕
+  ok(ws.includes("if (K.msg && K.msg.bad) { K.msg = null; const m = b.querySelector('.trm.bad'); if (m) m.remove(); }"), 'reason: sshk_old_red_kept');
+  ok(ws.includes('<details class="sskcfg"${K.cfgOpen ? \' open\' : \'\'}>'), 'reason: sshk_config_not_folded');
+  ok(ws.includes("${sshkOn && sshkK.open ? sshkHtml(h, s) : ''}") && ws.includes("    if (x.closest('[data-ssk]') && await sshkClick(x)) return;"), 'reason: sshk_panel_not_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

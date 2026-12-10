@@ -746,7 +746,7 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
 
 /// What a work seat's sandbox is read-denied under aibd's data folder whether or not it is
 /// there yet (the listing below covers what is there when the seat starts).
-pub const WORK_DENY_NAMES: [&str; 15] = [
+pub const WORK_DENY_NAMES: [&str; 16] = [
     "trusted",
     // 管理網站 seats' site lists (site_seat::DIR; 3e53b 12-02 00:49)
     "sitedev",
@@ -765,6 +765,9 @@ pub const WORK_DENY_NAMES: [&str; 15] = [
     "messages.sqlite",
     crate::contacts::CONTACTS_FILE,
     crate::person::PERSON_FILE,
+    // the person's sent history and favourites (#976, 9ad07 REVIEW-pr976-f8946ab41e L1): a work
+    // seat opened before the file was first written would read it once it is there
+    crate::chat_keep::FILE,
 ];
 
 /// The most paths one work seat is read-denied by name; more and the seat is not opened.
@@ -1730,10 +1733,10 @@ struct RawOpen {
     /// (closed comparison `test_container`); never from a body, so the token path opens none.
     #[serde(skip)]
     hosts: Vec<String>,
-    /// 管理網站 seat (DESIGN-jn-siteseat r2): its site codes, checked and fingerprinted by
-    /// [`page_open`]; never from a body.
+    /// 管理網站 seat (DESIGN-jn-siteseat r2): its customer and site, read from the host and
+    /// fingerprinted by [`page_open`]; never from a body.
     #[serde(skip)]
-    sites: Vec<String>,
+    site: Option<crate::site_seat::Held>,
 }
 
 /// A refused open: `invalid_request` with a stable `reason` a screen picks its words by
@@ -2350,10 +2353,13 @@ struct PageOpen {
     /// every one (its ticket comes back in `ticket`).
     #[serde(default)]
     hosts: Vec<String>,
-    /// 管理網站 seat: with `mode: "site"`, its site codes (1–16); the owner's fingerprint names
-    /// every one.
+    /// 管理網站 seat: with `mode: "site"`, its one site code.
     #[serde(default)]
     sites: Vec<String>,
+    /// And the card whose site row the person pressed: the host is asked through that card
+    /// whether the site is its customer's. The owner's fingerprint names the domain and customer.
+    #[serde(default)]
+    site_card: Option<String>,
 }
 
 /// `POST /api/v1/act {type: "seat_open", provider, mode, persona_uid, model?, idem_key}` from a
@@ -2502,9 +2508,11 @@ pub async fn page_open(
         }
     }
     // 管理網站 seat (DESIGN-jn-siteseat r2): names its sites, nothing else, always asked
-    if req.mode == crate::site_seat::MODE || !req.sites.is_empty() {
-        if let Err(r) = site_open_check(&st, &req, &opened_by).await {
-            return *r;
+    let mut held = None;
+    if req.mode == crate::site_seat::MODE || !req.sites.is_empty() || req.site_card.is_some() {
+        match site_open_check(&st, &req, &opened_by).await {
+            Ok(h) => held = Some(h),
+            Err(r) => return *r,
         }
     }
     // A11 (SPEC-ai-partner-open r2 §3.1「完全權限:每次開都要驗證」): a dgrs seat with no repo
@@ -2660,7 +2668,7 @@ pub async fn page_open(
         mempack: None,
         account_order: req.account_order,
         hosts: req.hosts,
-        sites: req.sites,
+        site: held,
     };
     let raw = RawOpen {
         cwd: tree_cwd.or(raw.cwd),
@@ -2745,21 +2753,30 @@ async fn host_open_check(
     Ok(())
 }
 
-/// 管理網站 seat: `sites` 1–16 distinct codes, only with `mode: "site"`, alone (no repo,
-/// template, shared folder or handoff), then the owner's fingerprint bound to the brand, model,
-/// persona and every site. Which sites a tenant has is the host's to say (each call is checked
-/// there); here only their shape.
+/// 管理網站 seat: `sites` one code, only with `mode: "site"`, alone (no repo,
+/// template, shared folder or handoff) and not on Windows yet; the host says through the page's
+/// card whose site it is; then the owner's fingerprint bound to the brand, model, persona,
+/// customer and site. What comes back is what the seat keeps.
 async fn site_open_check(
     st: &AppState,
     req: &PageOpen,
     opened_by: &serde_json::Value,
-) -> Result<(), Box<Response>> {
+) -> Result<crate::site_seat::Held, Box<Response>> {
     let refuse = |why: &'static str, msg: &'static str| Box::new(Refusal(why, msg).into_response());
     if req.mode != crate::site_seat::MODE || !req.hosts.is_empty() {
         return Err(refuse("sites", "sites go with mode site only"));
     }
+    if let Some(c) = crate::site_seat::closed_on(cfg!(windows)) {
+        return Err(refuse(c, "site seats are not open on Windows yet"));
+    }
+    if req.sites.len() > crate::site_seat::MAX_SITES {
+        return Err(refuse(
+            crate::site_seat::ONE_SITE,
+            "a site seat holds one site: open one seat for each",
+        ));
+    }
     if !crate::site_seat::sites_ok(&req.sites) {
-        return Err(refuse("sites", "sites are 1-16 distinct site codes"));
+        return Err(refuse("sites", "sites is one site code"));
     }
     if req.repo.is_some()
         || req.tpl_uid.is_some()
@@ -2773,15 +2790,30 @@ async fn site_open_check(
             "a site seat opens in its own folder with no repo, template, shared folder or handoff",
         ));
     }
-    // ebab8 12-02 05:36 A: a stopped (or archived) site gets no seat, before any Hello
-    let (data, sites) = (crate::registry::data_of(st), req.sites.clone());
-    let stopped = tokio::task::spawn_blocking(move || crate::ez2_host::any_stopped(&data, &sites));
-    if stopped.await.unwrap_or(false) {
-        return Err(refuse(
-            "site_stopped",
-            "this site is stopped; a seat cannot change it",
-        ));
-    }
+    // before any window: the page's card has this site, and it is not stopped or archived
+    let (data, card) = (
+        crate::registry::data_of(st),
+        req.site_card.clone().unwrap_or_default(),
+    );
+    let site = req.sites.first().cloned().unwrap_or_default();
+    let code = site.clone();
+    let found =
+        tokio::task::spawn_blocking(move || crate::ez2_host::site_on_card(&data, &card, &code))
+            .await;
+    let held = match found {
+        Ok(Ok((customer, domain))) => crate::site_seat::Held {
+            customer,
+            site,
+            domain,
+        },
+        Ok(Err(c)) => {
+            return Err(refuse(
+                c,
+                "the host did not say that this card has this site running",
+            ))
+        }
+        Err(_) => return Err(Box::new(internal())),
+    };
     let name = persona_name_or_uid(st, &req.persona_uid).await;
     let pairing = opened_by["pairing"].as_str().unwrap_or("").to_owned();
     let a = crate::site_seat::open_ask(
@@ -2789,7 +2821,7 @@ async fn site_open_check(
         req.model.as_deref(),
         &req.persona_uid,
         &name,
-        &req.sites,
+        &held,
         format!("page:{pairing}"),
     );
     let Some(t) = req.ticket.as_deref() else {
@@ -2798,7 +2830,7 @@ async fn site_open_check(
     if !crate::owner_ok::approved_for(t, &a) {
         return Err(Box::new(crate::repos::not_approved()));
     }
-    Ok(())
+    Ok(held)
 }
 
 /// B3 slice 3: whether an open of `mode` may go on: a host seat only from the built-in page
@@ -3688,13 +3720,14 @@ async fn open_checked_inner(
             }
             // 管理網站 seat: its sites are kept before it starts; not kept ⇒ it does not start
             if req.mode == crate::site_seat::MODE {
-                let (data, id, ss) = (
+                let (data, id, site) = (
                     crate::registry::data_of(&st),
                     seat_id.clone(),
-                    req.sites.clone(),
+                    req.site.clone(),
                 );
-                let kept = tokio::task::spawn_blocking(move || {
-                    crate::site_seat::set_seat_sites(&data, &id, &ss)
+                let kept = tokio::task::spawn_blocking(move || match site {
+                    Some(h) => crate::site_seat::set_seat_held(&data, &id, &h),
+                    None => Err("site"),
                 })
                 .await;
                 if !matches!(kept, Ok(Ok(()))) {
@@ -4373,6 +4406,7 @@ mod tests {
             "contacts.json",
             "person.id",
             "messages.sqlite",
+            "chat-keep.json",
         ] {
             assert!(has(&format!("/d/{n}")), "reason: named_not_denied {n}");
         }
@@ -5006,7 +5040,7 @@ mod tests {
             mempack: None,
             account_order: None,
             hosts: Vec::new(),
-            sites: Vec::new(),
+            site: None,
         }
     }
 
