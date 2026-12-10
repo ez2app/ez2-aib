@@ -1567,7 +1567,11 @@ pub fn main(args: &[String]) -> Result<u8, String> {
             Some("resume") => cmd_site_suspend(&args[2..], false),
             Some("restore") => cmd_site_restore(&args[2..]),
             Some("brand-check") => crate::brandcheckcmd::cmd(&args[2..]),
-            _ => Err("site needs drift | verify [<code>] [--json] | scan <domain> | usage [--json] | errors <code> | facts [--write <name>] | notices --usage <file> [--state <file>] [--write] | mask <code> --plan | leakcheck <code> --out <file> | dns --adopt <code> --plan|--apply|--check | quarantine <code> --reason <r> --plan | unquarantine <code> --plan | quarantine-archive <code> --plan | remove <code> --address <main address> --plan | restore-wpress <code> --plan --from <id> | --plan --close resolved|abandoned | login-link <domain> [--login <user>] | scheduler <code> --check|--plan|--apply | suspend <code> | resume <code> | restore <code> --backup <vzdump> --ct <id> --ip <octet> [--switch --yes-<code>] | brand-check <code> [--json]".to_owned()),
+            Some("ssh-key") => Ok(crate::sshkeycmd::cmd_with(
+                &args[2..],
+                &mut crate::sshkeyhost::RealHost::host(),
+            )),
+            _ => Err("site needs drift | verify [<code>] [--json] | scan <domain> | usage [--json] | errors <code> | facts [--write <name>] | notices --usage <file> [--state <file>] [--write] | mask <code> --plan | leakcheck <code> --out <file> | dns --adopt <code> --plan|--apply|--check | quarantine <code> --reason <r> --plan | unquarantine <code> --plan | quarantine-archive <code> --plan | remove <code> --address <main address> --plan | restore-wpress <code> --plan --from <id> | --plan --close resolved|abandoned | login-link <domain> [--login <user>] | scheduler <code> --check|--plan|--apply | suspend <code> | resume <code> | restore <code> --backup <vzdump> --ct <id> --ip <octet> [--switch --yes-<code>] | brand-check <code> [--json] | ssh-key add <code> --member <m> --key-file <f|-> --days <n>|--until <YYYYMMDDhhmmZ> --ticket <t> --expect-fp <fp> | ssh-key remove <code> <fp> --by <m>".to_owned()),
         },
         Some("site-op-run") => crate::site_operation_worker::cmd(&args[1..]),
         Some("root-password") => cmd_root_password(&args[1..]),
