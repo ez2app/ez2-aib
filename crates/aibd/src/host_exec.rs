@@ -897,7 +897,7 @@ mod tests {
 
     /// A site's container left on a seat by a registration before this release (through a server,
     /// with the jump user): not listed, every run refused with one word and ssh never started;
-    /// a container a person added on the same seat runs as before.
+    /// the partner's own test machine on the same seat runs as before.
     #[cfg(unix)]
     #[test]
     fn a_site_s_container_on_a_seat_is_never_run_on() {
@@ -938,12 +938,18 @@ echo ok
         };
         for h in ["n-h_site", "h_site"] {
             assert_eq!(
-                exec(&m, &env, "seat_a", h, "uptime", None).unwrap_err(),
-                crate::managed_test::SITE_CLOSED,
+                exec(&m, &env, "seat_a", h, "uptime", None).err(),
+                Some(crate::managed_test::SITE_CLOSED),
                 "reason: site_container_run_on {h}"
             );
         }
         assert!(!ran.exists(), "reason: ssh_started_for_a_site_container");
+        let v = exec(&m, &env, "seat_a", "n-h_mine", "uptime", None);
+        assert!(
+            v.as_ref().is_ok_and(|v| v["rc"] == 0),
+            "reason: added_container_refused {v:?}"
+        );
+        assert!(ran.exists(), "reason: added_container_not_run");
         let names: Vec<String> = list(&m, "seat_a").unwrap()["hosts"]
             .as_array()
             .unwrap()
@@ -951,12 +957,6 @@ echo ok
             .map(|h| h["name"].as_str().unwrap().to_owned())
             .collect();
         assert_eq!(names, ["n-h_mine"], "reason: site_container_listed");
-        let v = exec(&m, &env, "seat_a", "n-h_mine", "uptime", None);
-        assert!(
-            v.as_ref().is_ok_and(|v| v["rc"] == 0),
-            "reason: added_container_refused {v:?}"
-        );
-        assert!(ran.exists(), "reason: added_container_not_run");
     }
 
     /// The whole run: the program gets only `-F <this run's file>`, the file is gone after,
