@@ -1013,12 +1013,38 @@ pub struct Caller {
     pub tell: Box<dyn Fn() + Send>,
 }
 
+/// The calls under way, each with its seat: the flag of [`Caller::gone`].
+static CALLS: std::sync::Mutex<Vec<(String, Arc<AtomicBool>)>> = std::sync::Mutex::new(Vec::new());
+
+fn calls() -> std::sync::MutexGuard<'static, Vec<(String, Arc<AtomicBool>)>> {
+    CALLS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Held by the request: dropped with it, also when the AI hangs up.
 struct Listening(Arc<AtomicBool>);
+
+impl Listening {
+    fn on(seat: &str) -> Self {
+        let gone: Arc<AtomicBool> = Arc::default();
+        calls().push((seat.to_owned(), gone.clone()));
+        Self(gone)
+    }
+}
 
 impl Drop for Listening {
     fn drop(&mut self) {
         self.0.store(true, Ordering::SeqCst);
+        calls().retain(|c| !Arc::ptr_eq(&c.1, &self.0));
+    }
+}
+
+/// `seat`'s turn ended or was interrupted: nobody reads the answers of its calls any more, though
+/// the tool's own process may still hold the line. Their cards end, those not shown yet too.
+pub fn turn_ended(seat: &str) {
+    for c in calls().iter().filter(|c| c.0 == seat) {
+        c.1.store(true, Ordering::SeqCst);
     }
 }
 
@@ -1074,6 +1100,22 @@ impl Windows {
                 true
             }
             None => false,
+        }
+    }
+    /// The wait for the card `id` ended with `got`: the card goes, and a yes that came in as the
+    /// time ran out still counts, looked at in one go.
+    pub fn close(
+        &mut self,
+        id: &str,
+        seat: &str,
+        site: &str,
+        now: u64,
+        got: Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        self.waiting.retain(|x| x.id != id);
+        match got {
+            Err(NEEDED) if self.until(seat, site, now).is_some() => Ok(()),
+            got => got,
         }
     }
     pub fn end(&mut self, seat: &str, site: &str) -> bool {
@@ -1172,7 +1214,7 @@ fn wait_window(seat: &str, site: &str, what: Value, by: &Caller) -> Result<(), &
             break Err(NEEDED);
         }
     };
-    windows().waiting.retain(|x| x.id != id);
+    let got = windows().close(&id, seat, site, now(), got);
     (by.tell)(); // the card went
     got
 }
@@ -1606,8 +1648,8 @@ pub async fn seat_act(
     let data = crate::registry::data_of(&st);
     let root = Some(std::path::PathBuf::from(&meta.cwd)).filter(|p| !p.as_os_str().is_empty());
     let sid = seat_id.to_owned();
-    let gone = Arc::new(AtomicBool::new(false));
-    let _listening = Listening(gone.clone());
+    let listening = Listening::on(seat_id);
+    let gone = listening.0.clone();
     let rt = tokio::runtime::Handle::current();
     let by = Caller {
         gone,
@@ -3004,6 +3046,62 @@ mod tests {
         drop(Listening(gone));
         assert_eq!(w.allow("c1", t0 + 900, t0), None, "reason: yes_to_nobody");
         assert!(w.open.is_empty());
+    }
+
+    /// A yes in the last moment of the wait is not told to the AI as "nobody pressed"; a no, a
+    /// hang-up and a wait without a yes stay what they were.
+    #[test]
+    fn a_yes_as_the_time_runs_out_counts() {
+        let t0 = 1_800_000_000;
+        let end = |yes: bool, got| {
+            let mut w = Windows::default();
+            w.waiting.push(Waiting {
+                id: "c1".into(),
+                seat: "s1".into(),
+                site: "s-a1".into(),
+                what: json!({}),
+                at: t0,
+                no: false,
+                gone: Arc::default(),
+            });
+            let last = t0 + OWNER_WAIT_SECS - 1;
+            if yes {
+                assert!(w.allow("c1", t0 + 900, last).is_some());
+            }
+            let got = w.close("c1", "s1", "s-a1", last + 1, got);
+            assert!(w.waiting.is_empty(), "reason: card_outlives_its_wait");
+            got
+        };
+        assert_eq!(end(true, Err(NEEDED)), Ok(()), "reason: last_yes_lost");
+        assert_eq!(end(false, Err(NEEDED)), Err(NEEDED));
+        assert_eq!(
+            end(true, Err(CALLER_GONE)),
+            Err(CALLER_GONE),
+            "reason: pushes_for_nobody"
+        );
+    }
+
+    /// The end of a seat's turn ends its calls and nobody else's, also a call whose card is not
+    /// shown yet.
+    #[test]
+    fn the_end_of_a_turn_ends_the_seats_calls() {
+        let (a, b) = (Listening::on("turn-a"), Listening::on("turn-b"));
+        crate::turns::Turns::default().ended("turn-a");
+        assert!(a.0.load(Ordering::SeqCst), "reason: card_outlives_the_turn");
+        assert!(!b.0.load(Ordering::SeqCst), "reason: ends_another_seat");
+        let by = Caller {
+            gone: a.0.clone(),
+            tell: Box::new(|| {}),
+        };
+        assert_eq!(
+            wait_window("turn-a", "s-d4", json!({}), &by),
+            Err(CALLER_GONE)
+        );
+        drop(a);
+        assert!(
+            !calls().iter().any(|c| c.0 == "turn-a"),
+            "reason: call_never_forgotten"
+        );
     }
 
     /// The owner's no and the AI's end both end the wait long before its time, nothing is sent,

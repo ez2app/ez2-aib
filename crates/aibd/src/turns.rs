@@ -64,8 +64,11 @@ impl Turns {
     }
 
     /// `seat`'s provider ended a turn (or its session started anew); whether it was in one.
+    /// What the seat still asked the owner for ends with it.
     pub fn ended(&self, seat: &str) -> bool {
-        self.seats().remove(seat).is_some()
+        let was = self.seats().remove(seat).is_some();
+        crate::site_seat::turn_ended(seat);
+        was
     }
 
     pub fn in_turn(&self, seat: &str) -> bool {

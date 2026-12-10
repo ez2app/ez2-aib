@@ -1590,17 +1590,27 @@
   }
   // 頁面 CSP 不准 inline style 屬性 ⇒ 畫完再用 CSSOM 補負的 delay,重畫時閃到一半的接著播
   // 清單放分頁鈕上方或下方:哪邊地方大放哪邊(上方夠 240px 就放上方),高度不超過那一邊,不跑出視窗
-  function tabPopPlace() {
+  // 12-10 漏點:清單往上長,整頁一捲高度就重算,裡面的鈕跟著上下移(實量 16px),瞄好的那一下落在旁邊 ⇒ 開著時鈕留在原地:
+  // 變矮或變高多少,裡面就捲回多少;捲不回的就不長高(重畫也不長)。清單很矮(不到 TAB_POP_MIN)時,捲動停了 TAB_POP_REST 毫秒、沒按著鈕,才照空位長一次、該換邊才換邊;關掉、改視窗大小重新算
+  function tabPopMax(p, room, live) {
+    const L = p.querySelector && p.querySelector('.tpb'), m = S.tpH && S.tpH.k === S.tabPop ? S.tpH.h : 0, s0 = L ? L.scrollTop : 0, h0 = p.offsetHeight, h = m ? Math.min(room, m + (live ? s0 : 0)) : room;
+    p.style.maxHeight = h + 'px'; if (!L) return;
+    const d = p.offsetHeight - h0; if (live && m && d) L.scrollTop = s0 - d;
+    S.tpH = { k: S.tabPop, h: L.scrollHeight > L.clientHeight ? h : room };
+  }
+  function tabPopPlace(live) {
     if (typeof document === 'undefined' || !document.querySelector) return;
-    const p = document.querySelector('.tabpop'), b = p && p.parentElement && p.parentElement.querySelector('[data-tabpop]'); if (!b) return;
+    const p = document.querySelector('.tabpop'), b = p && p.parentElement && p.parentElement.querySelector('[data-tabpop]'); if (!b) { S.tpH = null; return; }
     const fr = p.closest && p.closest('.frame'), lo = fr ? Math.max(0, fr.getBoundingClientRect().top + fr.clientTop) : 0; // 外框會切掉超出的:從它的內緣算起,留 8px
-    const r = b.getBoundingClientRect(), up = Math.floor(r.top - 14 - lo), dn = Math.floor(document.documentElement.clientHeight - r.bottom - 14), top = up >= ((b.dataset || {}).tabpop === 'need' ? 120 : TAB_POP_MIN) || up >= dn; // 待決一律往上(Andy 12-10),上面連 120px 都沒有才放下方
-    p.classList.toggle('dn', !top); p.style.maxHeight = Math.max(120, Math.min(520, top ? up : dn)) + 'px';
+    const r = b.getBoundingClientRect(), up = Math.floor(r.top - 14 - lo), dn = Math.floor(document.documentElement.clientHeight - r.bottom - 14), was = S.tpH && S.tpH.k === S.tabPop ? S.tpH : null, top = was ? !was.dn : up >= ((b.dataset || {}).tabpop === 'need' ? 120 : TAB_POP_MIN) || up >= dn; // 待決一律往上(Andy 12-10),上面連 120px 都沒有才放下方
+    p.classList.toggle('dn', !top); const room = Math.max(120, Math.min(520, top ? up : dn)); if (top) tabPopMax(p, room, live === true); else { S.tpH = { k: S.tabPop, h: room, dn: true }; p.style.maxHeight = room + 'px'; }
     const w = document.documentElement.clientWidth; // 窄視窗:靠右對齊的清單比按鈕左邊還寬 ⇒ 左邊出界被切(aeb5c r9-2 420px 實量);左右各留 8px 推回來
     if (w && p.getBoundingClientRect) { p.style.translate = ''; const q = p.getBoundingClientRect(), dx = q.left < 8 ? 8 - q.left : q.right > w - 8 ? Math.max(8 - q.left, w - 8 - q.right) : 0; p.style.translate = dx ? Math.round(dx) + 'px 0' : ''; }
   }
-  const TAB_POP_MIN = 240;
-  if (typeof window !== 'undefined' && window.addEventListener) { window.addEventListener('scroll', () => { if (S.tabPop) tabPopPlace(); }, { passive: true }); window.addEventListener('resize', () => { if (S.tabPop) tabPopPlace(); }, { passive: true }); } // 捲動 / 視窗變了重放
+  const TAB_POP_MIN = 240, TAB_POP_REST = 300;
+  function tabPopRest() { if (!S.tabPop || !S.tpH || S.tpH.h >= TAB_POP_MIN) return; if (PRESS.at) return tabPopScroll(); S.tpH = null; tabPopPlace(); }
+  function tabPopScroll() { if (!S.tabPop) return; tabPopPlace(true); clearTimeout(S.tpT); S.tpT = setTimeout(tabPopRest, TAB_POP_REST); }
+  if (typeof window !== 'undefined' && window.addEventListener) { window.addEventListener('scroll', tabPopScroll, { passive: true }); window.addEventListener('resize', () => { if (S.tabPop) { S.tpH = null; tabPopPlace(); } }, { passive: true }); } // 捲動 / 視窗變了重放
   // r10:浮在按鈕上的兩條(常用指令的滑過列、截圖的滑過列)不准出所在的面板(中間那一框 .box;沒有就視窗)—— 寬不超過面板、出界就推回、各留 8px;
   // 放不下時往左長,右緣對齊面板右緣 − 8px(12-09 看 1280 截圖:從「指令」往右長,蓋到右邊事件欄)。整頁也就不出橫捲
   function floatClamp() {
