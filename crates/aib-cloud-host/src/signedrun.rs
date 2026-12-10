@@ -10,7 +10,6 @@
 use crate::cardcall::Planned;
 use crate::gate::{self, TableRule};
 use crate::signedplan::{self, PlanV3};
-use crate::site_operation_dispatch as d;
 use crate::site_operation_worker::{self as worker, Does, Done, WorkPlace};
 use aib_cloud_host::site_operation_proof as proof;
 
@@ -134,6 +133,7 @@ pub fn run_v3(at: &WorkPlace, op: &str, does: &mut dyn Does) -> (Done, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::site_operation_dispatch as d;
     use crate::site_operation_worker::tests::{dirs, gate_at, key, tenant, work, write, Starts};
     use std::path::Path;
 
