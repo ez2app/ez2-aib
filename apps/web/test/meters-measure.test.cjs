@@ -1,7 +1,8 @@
-// 網站列的 CPU、記憶體、空間三格:整頁載入到無頭 Chrome / Edge,量三格的名稱、數字、條有沒有對齊(差 0 px)、左緣和圓點、右緣和箭頭切齊、字不小於 11 px。
-// 真的 index.html + ws.js + ws.css,API 回假資料。四種語言 × 六種欄寬(視窗 320、1200、390、1400、1920、900 px 時實際的寬度);列有主站、縮排的、數字很長的、一格讀不到、整列讀不到、沒有分組的。
+// 網站清單:整頁載入到無頭 Chrome / Edge,量每一列的高度(40 px 以內)、三條細條對齊(差 0 px)、左緣和圓點、右緣和箭頭切齊、網址不折行、沒滑到時不出用量的字;
+// 滑到那一列要出小框(四行),小框不推動版面、不蓋清單;全部收合後每組只剩一列。
+// 真的 index.html + ws.js + ws.css,API 回假資料。四種語言 × 六種欄寬(視窗 320、1200、390、1400、1920、900 px 時實際的寬度)。
 // 用法:node apps/web/test/meters-measure.test.cjs [dist 夾]。找不到瀏覽器 ⇒ 結束碼 2(沒量不算通過);AIB_PAGE_BROWSER = 執行檔路徑。
-// 只用 node 內建模組;伺服器只綁 127.0.0.1、埠由系統挑;瀏覽器用完即丟的設定夾。
+// 只用 node 內建模組;伺服器只綁 127.0.0.1、埠由系統挑;整支只開一個瀏覽器(用完即丟的設定夾),用瀏覽器自己的關閉。
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');
 const DIST = path.resolve(process.argv[2] || path.join(__dirname, '..', 'dist'));
@@ -38,68 +39,83 @@ function act(b) {
 
 // 在頁面裡跑(整段轉成字串)
 async function measure(LANG, WIDTHS, ROWS) {
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), q = (s) => [...document.querySelectorAll(s)], out = [];
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), q = (s) => [...document.querySelectorAll(s)], out = [], R = (e) => e.getBoundingClientRect(), rows = () => q('.ezli[data-ez="site"]');
   for (let i = 0; i < 100 && !q('[data-ftab]').length; i++) await wait(100);
   for (const t of q('[data-ftab]').map((e) => e.dataset.ftab)) { if (q('[data-ez="tab"]').length) break; const e = document.querySelector(`[data-ftab="${t}"]`); if (e) e.click(); await wait(400); }
-  for (let i = 0; i < 200 && q('.ezms:not(.ezmsw)').length < ROWS; i++) await wait(100);
+  for (let i = 0; i < 200 && (rows().length < ROWS || !q('.ezm i').length); i++) await wait(100);
   const css = new CSSStyleSheet(); document.adoptedStyleSheets = [css];
   for (const w of WIDTHS) {
     css.replaceSync(`.ezbox{width:${w}px!important;max-width:none!important;box-sizing:border-box}`); await wait(300);
-    for (const m of q('.ezms:not(.ezmsw)')) {
-      const L = (s) => [...m.querySelectorAll(s)], at = (s) => L(s).map((e) => e.getBoundingClientRect()), N = at('.ezmt>span'), V = at('.ezmt>b'), B = at('.ezbar'), li = m.closest('li'), dot = li.querySelector('.ezd').getBoundingClientRect(), car = li.querySelector('.ezcar').getBoundingClientRect();
-      const gap = (R, k) => Math.max(...R.map((r) => r[k])) - Math.min(...R.map((r) => r[k])), mid = (r) => (r.top + r.bottom) / 2, down = B[0].top < B[1].top - 1, most = (f) => Math.max(...N.map((_, i) => f(i)));
-      const lines = Math.max(...L('.ezmt>*').map((e) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; }));
-      out.push({ lang: LANG, w, site: li.querySelector('.ezln').textContent, n: [N.length, V.length, B.length], text: m.textContent, down, lines, font: Math.min(...L('.ezmt>*').map((e) => parseFloat(getComputedStyle(e).fontSize))), over: Math.max(...L('.ezmt>*').map((e) => e.scrollWidth - e.clientWidth)),
-        dot: Math.abs(N[0].left - dot.left), car: Math.abs(B[2].right - car.right), wide: gap(B, 'width'), bar: Math.min(...B.map((r) => r.width)),
-        // 橫排:名稱、數字、條各自同一個上緣,每格靠左;直排:名稱同一個左緣、數字同一個右緣、條同一個左緣;名稱和數字同一行,條在下面
-        a: down ? gap(N, 'left') : gap(N, 'top'), b: down ? gap(V, 'right') : gap(V, 'top'), c: down ? gap(B, 'left') : gap(B, 'top'), d: down ? most((i) => Math.max(Math.abs(mid(N[i]) - mid(V[i])), Math.abs(N[i].left - B[i].left), Math.abs(V[i].right - B[i].right))) : most((i) => Math.max(Math.abs(N[i].left - B[i].left), Math.abs(V[i].left - B[i].left))),
-        order: N.every((r, i) => (down ? r.right <= V[i].left && V[i].bottom <= B[i].top : r.bottom <= V[i].top + 0.01 && V[i].bottom <= B[i].top + 0.01)) });
+    const n = rows().length;
+    for (let i = 0; i < n; i++) {
+      const b = rows()[i], bars = [...b.querySelectorAll('.ezm')], B = bars.map((e) => { const r = R(e); return { mid: (r.top + r.bottom) / 2, left: r.left, right: r.right, width: r.width }; }), gap = (k) => Math.max(...B.map((r) => r[k])) - Math.min(...B.map((r) => r[k])), name = b.querySelector('.ezln'), car = R(b.querySelector('.ezcar')), box = R(b), top = !!b.closest('.ezgr'), cnt = b.querySelector('.ezcnt');
+      const rg = document.createRange(); rg.selectNodeContents(name); const at = rows().map((e) => R(e).top).join();
+      b.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' })); const t = document.getElementById('eztip'), tr = t && !t.hidden ? R(t) : null, col = R(b.closest('.box'));
+      out.push({ lang: LANG, w, top, site: name.textContent, n: bars.length, high: Math.max(box.height, b.parentElement.matches('.ezgr') ? R(b.parentElement).height : 0), mid: gap('mid'), wide: gap('width'), bar: Math.min(...B.map((r) => r.width)), dot: B[0].left - R(b.querySelector('.ezd')).left, car: Math.abs(B[2].right - car.right), lines: new Set([...rg.getClientRects()].map((x) => Math.round(x.top))).size, name: R(name).width,
+        text: b.innerText, over: b.scrollWidth - b.clientWidth, cnt: cnt ? cnt.scrollWidth - cnt.clientWidth + Math.max(0, R(cnt).right - box.right) : 0, plus: top && cnt ? (() => { const p = R(b.parentElement.querySelector('.ezgp')), c = R(cnt); return c.right > p.left && c.left < p.right && c.bottom > p.top + 1 && c.top < p.bottom - 1; })() : false,
+        tip: tr ? [...t.children].length : 0, tipIn: !!tr && tr.left >= 0 && tr.right <= innerWidth && tr.top >= 0 && tr.bottom <= innerHeight, cover: !!tr && tr.left < col.right && tr.right > col.left && tr.top < box.bottom && tr.bottom > box.top, moved: at !== rows().map((e) => R(e).top).join() });
+      document.body.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' })); if (t && !t.hidden) out[out.length - 1].moved = true;
     }
   }
-  return out;
+  q('[data-ez="gall"]')[0].click(); await wait(300); const shut = { groups: q('.ezgr').length, left: q('.ezg .ezl li').length, high: Math.max(...q('.ezgr').map((e) => R(e).height)), cnt: q('.ezgr .ezcnt').length, look: q('.ezlook').length }; q('[data-ez="gall"]')[0].click(); await wait(300);
+  return { out, shut };
+}
+
+// 用瀏覽器自己的關閉,等它結束;接不上(舊的 node 沒有 WebSocket)才結束行程
+async function close(ch, prof, gone) {
+  const nap = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  try { const [port, p] = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n'), w = new WebSocket(`ws://127.0.0.1:${port}${p}`); await new Promise((ok, no) => { w.onopen = ok; w.onerror = no; }); w.send(JSON.stringify({ id: 1, method: 'Browser.close' })); } catch (e) { ch.kill(); }
+  await Promise.race([gone, nap(10000).then(() => ch.kill())]);
 }
 
 (async () => {
   const bin = browser(); if (!bin || !fs.existsSync(bin)) { console.error('FAIL: 這台找不到 Chrome / Edge,三格沒有量'); process.exit(2); }
   const T = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.json': 'application/json' };
-  let lang = '', got = () => {};
+  let lang = LANGS[0], got = () => {}, next = () => {};
   const srv = http.createServer((rq, rs) => {
     let p = decodeURIComponent(new URL(rq.url, 'http://x').pathname); const J = (o) => { rs.writeHead(200, { 'content-type': T['.json'] }); rs.end(JSON.stringify(o)); }, S = (s) => { rs.writeHead(200, { 'content-type': T['.js'] }); rs.end(s); };
-    if (rq.method === 'POST') { let b = ''; rq.on('data', (c) => { b += c; }); rq.on('end', () => { const o = JSON.parse(b || '{}'); if (p === '/__result') { J({}); got(o); } else J(act(o)); }); return; }
+    if (rq.method === 'POST') { let b = ''; rq.on('data', (c) => { b += c; }); rq.on('end', () => { const o = JSON.parse(b || '{}'); if (p === '/__result') { next = () => J({}); got(o); } else J(act(o)); }); return; }
     if (p.startsWith('/api/')) return J(GET[p] || {});
     if (p === '/__pre.js') return S(`sessionStorage.setItem('aib.page_credential','t');localStorage.setItem('aib.ws.lang',${JSON.stringify(lang)})`);
-    if (p === '/__m.js') return S(`(${measure})(${JSON.stringify(lang)},${JSON.stringify(WIDTHS)},${ROWS}).catch((e)=>({err:String(e&&e.stack||e)})).then((r)=>fetch('/__result',{method:'POST',body:JSON.stringify(r)}))`);
+    if (p === '/__m.js') return S(`(${measure})(${JSON.stringify(lang)},${JSON.stringify(WIDTHS)},${ROWS}).catch((e)=>({err:String(e&&e.stack||e)})).then((r)=>fetch('/__result',{method:'POST',body:JSON.stringify(r)})).then(()=>location.reload())`);
     if (p === '/') p = '/index.html';
     const f = path.join(DIST, path.normalize(p)); if (!f.startsWith(DIST + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { rs.writeHead(404); return rs.end(); }
     let b = fs.readFileSync(f); const tag = '<script src="ws.js" defer></script>'; if (p === '/index.html') b = String(b).replace(tag, '<script src="/__pre.js"></script>' + tag + '<script src="/__m.js" defer></script>');
     rs.writeHead(200, { 'content-type': T[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' }); rs.end(b);
   });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
-  const all = [], bad = [];
-  for (lang of LANGS) {
-    const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'aib-meters-')), res = new Promise((ok) => { got = ok; });
-    const ch = spawn(bin, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--use-mock-keychain', '--user-data-dir=' + prof, '--window-size=1400,2400', `http://127.0.0.1:${srv.address().port}/`], { stdio: 'ignore', windowsHide: true });
-    const gone = new Promise((ok) => ch.on('exit', ok)); ch.on('error', (e) => got({ err: e.message }));
-    const t = setTimeout(() => got({ err: '等了 60 秒沒有結果' }), 60000), r = await res; clearTimeout(t); ch.kill(); await Promise.race([gone, new Promise((ok) => setTimeout(ok, 5000))]);
-    try { fs.rmSync(prof, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { /* Windows 上檔還被占著就留給系統清 */ }
-    if (!Array.isArray(r)) bad.push(lang + ':' + r.err); else { all.push(...r); if (r.length !== ROWS * WIDTHS.length) bad.push(`${lang}:量到 ${r.length} 列,要 ${ROWS * WIDTHS.length}`); }
+  const all = [], bad = [], prof = fs.mkdtempSync(path.join(os.tmpdir(), 'aib-meters-'));
+  const first = new Promise((ok) => { got = ok; }), ch = spawn(bin, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--use-mock-keychain', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--window-size=1400,2400', `http://127.0.0.1:${srv.address().port}/`], { stdio: 'ignore', windowsHide: true });
+  const gone = new Promise((ok) => ch.on('exit', ok)); ch.on('error', (e) => got({ err: e.message }));
+  let res = first;
+  for (let i = 0; i < LANGS.length; i++) {
+    const t = setTimeout(() => got({ err: '等了 60 秒沒有結果' }), 60000), r = await res; clearTimeout(t);
+    if (!Array.isArray(r.out)) { bad.push(LANGS[i] + ':' + r.err); break; }
+    all.push(...r.out); if (r.out.length !== ROWS * WIDTHS.length) bad.push(`${LANGS[i]}:量到 ${r.out.length} 列,要 ${ROWS * WIDTHS.length}`);
+    if (r.shut.groups !== 1 || r.shut.left || r.shut.cnt !== 1 || r.shut.look !== 1 || r.shut.high > 40.01) bad.push(LANGS[i] + ':全部收合後不對 ' + JSON.stringify(r.shut));
+    if (i + 1 < LANGS.length) { lang = LANGS[i + 1]; res = new Promise((ok) => { got = ok; }); next(); }
   }
-  srv.close();
+  next(); await close(ch, prof, gone); srv.close(); srv.closeAllConnections();
+  try { fs.rmSync(prof, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { /* Windows 上檔還被占著就留給系統清 */ }
   for (const r of all) {
     const id = `${r.lang} ${r.w}px ${r.site}`;
-    if (r.n.join() !== '3,3,3') bad.push(id + ':不是三格 ' + r.n);
-    for (const [k, w] of [['a', '名稱'], ['b', '數字'], ['c', '條']]) if (r[k] > 0.01) bad.push(`${id}:三格的${w}沒對齊,差 ${r[k]} px`);
-    if (r.d > 0.1) bad.push(`${id}:同一格裡沒對齊,差 ${r.d} px`);
-    if (r.dot > 0.01) bad.push(`${id}:左緣沒和圓點切齊,差 ${r.dot} px`);
+    if (r.n !== 3) bad.push(id + ':不是三條 ' + r.n);
+    if (r.high > 40.01) bad.push(`${id}:高 ${r.high} px,超過 40`);
+    if (r.mid > 0.01) bad.push(`${id}:三條沒在同一條水平線,差 ${r.mid} px`);
+    if (r.wide > 0.1) bad.push(`${id}:三條寬度差 ${r.wide} px`);
+    if (r.bar < 15) bad.push(`${id}:條只剩 ${r.bar} px`);
+    if (r.dot < -0.01 || (r.dot > 0.01 && !r.top)) bad.push(`${id}:左緣沒和圓點切齊,差 ${r.dot} px`);
     if (r.car > 0.1) bad.push(`${id}:右緣沒和箭頭切齊,差 ${r.car} px`);
-    if (r.wide > 0.1) bad.push(`${id}:三格寬度差 ${r.wide} px`);
-    if (r.bar < 20) bad.push(`${id}:條只剩 ${r.bar} px`);
-    if (r.font < 11) bad.push(`${id}:字 ${r.font} px,小於 11`);
-    if (!r.order) bad.push(id + ':不是名稱、數字、條的順序');
-    if (r.lines !== 1) bad.push(`${id}:折成 ${r.lines} 行`);
-    if (r.over > 0) bad.push(`${id}:字超出格子 ${r.over} px`);
+    if (r.lines !== 1) bad.push(`${id}:網址折成 ${r.lines} 行`);
+    if (r.name < 60) bad.push(`${id}:網址只剩 ${r.name} px`);
+    if (/CPU|GB|%/.test(r.text)) bad.push(`${id}:沒滑到就出字 ${r.text}`);
+    if (r.over > 0 || r.cnt > 0) bad.push(`${id}:超出那一列 ${r.over} ${r.cnt}`);
+    if (r.plus) bad.push(`${id}:數量和「＋」疊在一起`);
+    if (r.tip !== 4 || !r.tipIn) bad.push(`${id}:小框不對 ${r.tip} ${r.tipIn}`);
+    if (r.cover) bad.push(`${id}:小框蓋住那一列`);
+    if (r.moved) bad.push(`${id}:小框推動版面或收不掉`);
   }
   if (process.env.SHOW) for (const r of all) console.log(JSON.stringify(r));
-  for (const b of bad) console.error('FAIL: ' + b);
-  console.log(`${bad.length ? 'FAIL' : 'ok'} - 三格對齊:${all.length} 列、不合格 ${bad.length}`); process.exit(bad.length ? 1 : 0);
+  for (const b of bad.slice(0, 40)) console.error('FAIL: ' + b);
+  console.log(`${bad.length ? 'FAIL' : 'ok'} - 網站清單:${all.length} 列、不合格 ${bad.length}`); process.exit(bad.length ? 1 : 0);
 })().catch((e) => { console.error('FAIL: ' + (e && e.stack || e)); process.exit(1); });
