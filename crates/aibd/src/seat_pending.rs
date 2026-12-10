@@ -143,7 +143,7 @@ pub fn refusal_hint(why: &str, file: &str, code: &str) -> String {
                 .find(|m| low.contains(*m))
                 .copied()
                 .unwrap_or("");
-            format!("the name holds `{mark}`, kept for secret files; say it another way, e.g. sshkeys or ssh-k")
+            format!("the name holds `{mark}`, kept for secret files; say it another way, e.g. sshkeys or ssh-k; no key or password in the text either")
         }
         "pending_owner_first" => format!(
             "a HANDOFF- or MEMPACK- name starts with your own code and holds no other; e.g. HANDOFF-{code}-topic-1210.md"
@@ -160,6 +160,32 @@ pub fn refusal_hint(why: &str, file: &str, code: &str) -> String {
 pub fn prev_name(file: &str, secs: u64) -> String {
     format!(".{file}.prev-{secs}")
 }
+
+/// The earlier text put by `take` under the first of [`prev_name`], `…-1`, `…-2`, … that is free:
+/// `take` itself must refuse a name already there (`AlreadyExists`), so a kept text is never
+/// written over, not even by a second write in the same second (afb95 #1019 L1).
+fn keep_under_free_name(
+    file: &str,
+    secs: u64,
+    take: impl Fn(&str) -> std::io::Result<()>,
+) -> Result<String, &'static str> {
+    let first = prev_name(file, secs);
+    for n in 0..=WRITES_PER_MINUTE {
+        let name = match n {
+            0 => first.clone(),
+            n => format!("{first}-{n}"),
+        };
+        match take(&name) {
+            Ok(()) => return Ok(name),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => return Err("pending_refused"),
+        }
+    }
+    Err("pending_refused")
+}
+
+/// One write at a time: two of the same name share a scratch file.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The name and size a write must have.
 fn check_write(code: &str, file: &str, text: &str) -> Result<(), &'static str> {
@@ -188,6 +214,9 @@ pub fn write(
 ) -> Result<Option<String>, &'static str> {
     use crate::seat_carry::at;
     check_write(code, file, text)?;
+    let _one = WRITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let dir = at::open_dir(root).map_err(|_| "pending_not_found")?;
     let earlier = match at::plain_file(&dir, file).map_err(|_| "pending_refused")? {
         None => None,
@@ -199,16 +228,28 @@ pub fn write(
                 .as_bytes(),
         )),
     };
-    if earlier.is_some() && keeps_prev(file) {
-        at::rename(&dir, file, &prev_name(file, secs)).map_err(|_| "pending_refused")?;
-    }
+    // the earlier text gets a second name; its own name is then written over in one step, so it is
+    // never missing
+    let kept = if earlier.is_some() && keeps_prev(file) {
+        Some(keep_under_free_name(file, secs, |to| {
+            at::link(&dir, file, to)
+        })?)
+    } else {
+        None
+    };
     // a review, preread, verify or checklist is evidence: written read-only (§11 2)
     let mode = if keeps_prev(file) {
         at::read_only_mode()
     } else {
         at::file_mode()
     };
-    at::write_new(&dir, file, text.as_bytes(), mode).map_err(|_| "pending_refused")?;
+    if at::write_new(&dir, file, text.as_bytes(), mode).is_err() {
+        // not written: the earlier text is still under its own name
+        if let Some(k) = kept {
+            let _ = at::unlink(&dir, &k);
+        }
+        return Err("pending_refused");
+    }
     Ok(earlier)
 }
 
@@ -221,38 +262,64 @@ pub fn write(
     secs: u64,
 ) -> Result<Option<String>, &'static str> {
     check_write(code, file, text)?;
+    let _one = WRITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let p = root.join(file);
     let earlier = match std::fs::symlink_metadata(&p) {
         Err(_) => None,
         Ok(m) if !m.file_type().is_file() => return Err("pending_refused"),
         Ok(_) => Some(sha_hex(&std::fs::read(&p).map_err(|_| "pending_refused")?)),
     };
-    if earlier.is_some() && keeps_prev(file) {
-        std::fs::rename(&p, root.join(prev_name(file, secs))).map_err(|_| "pending_refused")?;
-    }
     let tmp = root.join(format!(".{file}.tmp"));
     drop_scratch(&tmp);
-    let put = put_scratch(&tmp, &p, text, keeps_prev(file));
-    if put.is_err() {
+    if write_scratch(&tmp, text, keeps_prev(file)).is_err() {
         drop_scratch(&tmp);
+        return Err("pending_refused");
     }
-    put.map_err(|_| "pending_refused")?;
+    // Windows does not replace a read-only file, so the earlier one is moved, not linked: its new
+    // name is claimed first (`create_new` refuses one already there), then moved over
+    let mut kept = None;
+    if earlier.is_some() && keeps_prev(file) {
+        let claimed = keep_under_free_name(file, secs, |to| {
+            let to = root.join(to);
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&to)?;
+            std::fs::rename(&p, &to).inspect_err(|_| drop_scratch(&to))
+        });
+        match claimed {
+            Ok(name) => kept = Some(root.join(name)),
+            Err(why) => {
+                drop_scratch(&tmp);
+                return Err(why);
+            }
+        }
+    }
+    if std::fs::rename(&tmp, &p).is_err() {
+        drop_scratch(&tmp);
+        // not written: the earlier text goes back to its own name
+        if let Some(k) = kept {
+            let _ = std::fs::rename(&k, &p);
+        }
+        return Err("pending_refused");
+    }
     Ok(earlier)
 }
 
-/// `text` written to `tmp`, then moved to `p`.
+/// `text` written to `tmp`.
 #[cfg(not(unix))]
-fn put_scratch(tmp: &Path, p: &Path, text: &str, read_only: bool) -> std::io::Result<()> {
+fn write_scratch(tmp: &Path, text: &str, read_only: bool) -> std::io::Result<()> {
     std::fs::write(tmp, text)?;
     // evidence is written read-only (§11 2; not_yet_windows_verified): the read-only attribute is
-    // set on the scratch file, which is then moved to a name that is free (a kept kind's earlier
-    // text was moved aside above)
+    // set on the scratch file, which is then moved to a name that is free
     if read_only {
         let mut perm = std::fs::metadata(tmp)?.permissions();
         perm.set_readonly(true);
         std::fs::set_permissions(tmp, perm)?;
     }
-    std::fs::rename(tmp, p)
+    Ok(())
 }
 
 /// Remove a scratch file, read-only or not: Windows does not delete a read-only file, and one left
@@ -970,6 +1037,57 @@ mod tests {
                 .contains("HANDOFF-18992-"),
             "reason: hint_example_missing"
         );
+    }
+
+    /// afb95 #1019 L1: writes in one second keep every earlier text, one after another or at once.
+    #[test]
+    fn writes_in_the_same_second_keep_every_earlier_text() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        let f = "REVIEW-x-a9136.md";
+        for t in ["v1", "v2", "v3"] {
+            write(r, "a9136", f, t, 200).unwrap();
+        }
+        let text = |n: &str| std::fs::read_to_string(r.join(n)).unwrap_or_default();
+        let first = prev_name(f, 200);
+        assert_eq!(
+            (text(&first), text(&format!("{first}-1")), text(f)),
+            ("v1".into(), "v2".into(), "v3".into()),
+            "reason: same_second_lost"
+        );
+        let g = "VERIFY-x-a9136.md";
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                s.spawn(move || write(r, "a9136", g, &format!("t{i}"), 300).unwrap());
+            }
+        });
+        let mut all: Vec<String> = std::fs::read_dir(r)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.contains(g))
+            .map(|n| text(&n))
+            .collect();
+        all.sort();
+        let want: Vec<String> = (0..8).map(|i| format!("t{i}")).collect();
+        assert_eq!(all, want, "reason: at_once_lost");
+    }
+
+    /// afb95 #1019 N1: a write that fails leaves the earlier text under its own name, and no copy.
+    #[test]
+    fn a_write_that_fails_leaves_the_earlier_text_in_place() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        let f = "REVIEW-x-a9136.md";
+        write(r, "a9136", f, "v1", 100).unwrap();
+        // a folder where the scratch file goes: it can not be made
+        std::fs::create_dir(r.join(format!(".{f}.tmp"))).unwrap();
+        assert_eq!(write(r, "a9136", f, "v2", 200), Err("pending_refused"));
+        assert_eq!(
+            std::fs::read_to_string(r.join(f)).ok().as_deref(),
+            Some("v1"),
+            "reason: name_lost"
+        );
+        assert!(!r.join(prev_name(f, 200)).exists(), "reason: copy_left");
     }
 
     /// §11 2: a review, preread, verify or checklist is written read-only, its earlier text kept

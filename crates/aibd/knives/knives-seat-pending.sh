@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# PR1-PR8, W1-W7, PW1-PW8 a web seat reads the pending folder read-only through aibd (PREREAD-seat-pending-read-a9136-1121; 519d0 11-21 11:21)
+# PR1-PR8, W1-W7, PW1-PW10 a web seat reads the pending folder read-only through aibd (PREREAD-seat-pending-read-a9136-1121; 519d0 11-21 11:21)
 set -euo pipefail
 pr() { python3 -I scripts/knife.py crates/aibd/src/seat_pending.rs "$1" "$2" --expect-fail "seat_pending::tests::$3" \
         -- cargo test -p aibd --locked --lib "seat_pending::tests::$3"; }
@@ -42,7 +42,7 @@ pr '        Some(false) => return Err("pending_refused"),' '        Some(false) 
 pr '    if text.len() > WRITE_MAX {' '    if text.len() > usize::MAX - 1 { // knife' \
    a_review_written_over_keeps_the_earlier_one
 # W6 (5d33a L1) a REVIEW- written over loses its earlier text
-pr '        at::rename(&dir, file, &prev_name(file, secs)).map_err(|_| "pending_refused")?;' '        let _ = (&dir, secs, at::rename); // knife' \
+pr '            at::link(&dir, file, to)' '            if to.is_empty() { at::link(&dir, file, to) } else { Ok(()) } // knife' \
    a_review_written_over_keeps_the_earlier_one
 # W7 (5d33a L2) any character in a written name
 pr "            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));" "            .all(|b| b != b'/'); // knife" \
@@ -71,3 +71,9 @@ pr '    let on_record = journaled(&put);' '    let on_record = journaled(&put) |
 # PW8 (#1019 M1) the seat is not told its write is not on record
 python3 -I scripts/knife.py crates/aibd/src/ctl.rs '    if r["journal"] == false {' '    if r["journal"] == false && file.is_empty() { // knife' --expect-fail ctl::tests::a_pending_write_not_on_record_tells_the_seat \
   -- cargo test -p aibd --locked --bin aibd ctl::tests::a_pending_write_not_on_record_tells_the_seat
+# PW9 (afb95 #1019 L1) a kept text is replaced by the next one of the same second (red on same_second_lost)
+python3 -I scripts/knife.py crates/aibd/src/seat_carry.rs '        Ok(linkat(dir, name, dir, to, nix::fcntl::AtFlags::empty())?)' '        let _ = unlinkat(dir, to, UnlinkatFlags::NoRemoveDir); Ok(linkat(dir, name, dir, to, nix::fcntl::AtFlags::empty())?) // knife' --expect-fail seat_pending::tests::writes_in_the_same_second_keep_every_earlier_text \
+  -- cargo test -p aibd --locked --lib seat_pending::tests::writes_in_the_same_second_keep_every_earlier_text
+# PW10 (afb95 #1019 N1) a write that failed leaves a copy (red on copy_left)
+pr '            let _ = at::unlink(&dir, &k);' '            let _ = (&k, at::unlink); // knife' \
+   a_write_that_fails_leaves_the_earlier_text_in_place
