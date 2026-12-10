@@ -1,18 +1,21 @@
 # aibd 0.2.0-preview.20（預覽版）
 
-> AIB 2.0 Rust 核心的第二十個預覽版。**aibd 本版無變更，僅跟隨 workspace 版號**：aibd、aib-drive、aib-slice 的程式和 preview.19 相同。這一版的新東西在雲端主機那一支（aib-cloud-host），見 [cloud-host 0.2.0-preview.20 說明](../cloud-host/CLOUD-HOST-RELEASE-NOTES-0.2.0-preview.20.md)。Python 版 aib（1.x）已停止開發，不再修；安裝這一版不會移除或更動現有的 1.x。
+> AIB 2.0 Rust 核心的第二十個預覽版。**aibd 這一版調整「安全」席與管主機席的啟動設定，以及文字送給 AI 的方式；建議更新，並重新開啟這兩種席。** aib-drive、aib-slice 只跟著換版本號。其他新東西在雲端主機那一支（aib-cloud-host），見 [cloud-host 0.2.0-preview.20 說明](../cloud-host/CLOUD-HOST-RELEASE-NOTES-0.2.0-preview.20.md)。Python 版 aib（1.x）已停止開發，不再修；安裝這一版不會移除或更動現有的 1.x。
 
 > **管理主機與管理網站仍是預覽功能：請只交給可以丟掉的測試站與測試容器，不要交正式站。**
 
 ## 這一版改了什麼
-- aibd 本版無變更，僅跟隨 workspace 版號（0.2.0-preview.19 → 0.2.0-preview.20）。
-- 已經在用 preview.19 的，不換也可以；要換就照下面「安裝」整段重貼。
+- 調整「安全」席與管主機席的啟動設定，以及文字送給 AI 的方式。
+- 修好 Grok、Copilot、Antigravity 席「再啟動」或 AIB 重開後不回話的問題。這三家再啟動後是新的對話，不記得之前說過的話。
+- 已經在用 preview.19 的也建議更新：照下面「安裝」整段重貼，再把開著的「安全」席與管主機席關掉、重新開啟。更新後管主機席會停著，這是正常的；請你本人按「再啟動」。
 
 ## 這一版的驗證（照實）
-- aibd 的程式碼和 aibd-v0.2.0-preview.19 相比沒有改動（只有測試用的刀檔標頭）；本版的驗證在 cloud-host 說明裡。
+- aibd 的程式碼和 aibd-v0.2.0-preview.19 相比，只改了上面寫的；cloud-host 的驗證在它自己的說明裡。
+- 在 Mac 上用各家真的程式、對測試用的服務驗過；Windows 實機只驗了 Claude 的「安全」席（開啟、回話、再啟動）。沒有用真帳號登入驗。
 
 ## In English
-aibd 0.2.0-preview.20 has no changes of its own: it only follows the workspace version. aibd, aib-drive and aib-slice are the same code as preview.19. What is new in this version is in the cloud host (aib-cloud-host); see the cloud-host 0.2.0-preview.20 notes. Hand the host and site features only test sites and test containers you can throw away.
+### What is new
+aibd 0.2.0-preview.20 changes the settings that safe seats and host seats start with, and how text is passed to the AI. Grok, Copilot and Antigravity seats answer again after they are restarted or AIB itself restarts; such a seat starts a new conversation and does not remember the earlier one. We recommend updating, then closing your open safe and host seats and opening them again. After the update a host seat stays stopped; this is normal. Press "Start again" on it yourself. Checked on a Mac with each vendor's real program against a test service; on a real Windows computer only Claude safe seats were checked (open, answer, restart). Not checked signed in with a real account. aib-drive and aib-slice only follow the version number. What else is new in this version is in the cloud host (aib-cloud-host); see the cloud-host 0.2.0-preview.20 notes. Hand the host and site features only test sites and test containers you can throw away.
 
 ## 支援平台
 | 平台 | 檔案 |

@@ -1099,6 +1099,85 @@ mod tests {
         assert_eq!(stop.survivors, vec![4243]);
     }
 
+    /// A copilot turn that answered: what was on its stdin is kept as [`fake_spawn`] keeps it.
+    fn copilot_spawn(spec: &Spec, l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
+        let mut turn = fake_spawn(spec, l)?;
+        let out = json!({"type": "result", "exitCode": 0,
+            "sessionId": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"});
+        Ok(Box::new(FakeTurn(
+            Some(Output {
+                stdout: Box::new(std::io::Cursor::new(format!("{out}\n").into_bytes())),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+            }),
+            turn.take_input(),
+        )))
+    }
+
+    /// The persona card, the first words and a later turn's (its conversation picked up) all
+    /// reach copilot in the form [`crate::copilot_wire`] writes them.
+    #[test]
+    fn copilot_is_given_every_turns_text_in_one_form() {
+        let d = tempfile::tempdir().unwrap();
+        let spec = Spec {
+            id: "s_0123456789abcd02".into(),
+            argv: vec!["/bin/copilot".into(), "--safe".into()],
+            cwd: d.path().into(),
+            env: Vec::new(),
+            pass: Vec::new(),
+            input: true,
+        };
+        let turns = Turns {
+            spawn: copilot_spawn,
+            lineage: None,
+            prompt_dir: d.path().join("turn-prompts"),
+            check: folder_check,
+            own_dir: None,
+        };
+        let brand = crate::copilot_wire::brand();
+        let mut s = spawn(&spec, Some("CARD @card".into()), turns, brand).unwrap();
+        let mut input = s.take_input().unwrap();
+        let mut out = BufReader::new(s.take_output().unwrap().stdout);
+        for (n, (words, given)) in [
+            (
+                "a@example.invalid\n@one @@two \"@three\" @",
+                "CARD @ card\n\na@ example.invalid\n@ one @ @ two \"@ three\" @ ",
+            ),
+            ("later @four", "later @ four"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let user = json!({"type":"user","message":{"role":"user","content":words}});
+            writeln!(input, "{user}").unwrap();
+            let mut seen = String::new();
+            while !seen.contains("\"result\"") {
+                let more = out.read_line(&mut seen).unwrap();
+                assert!(more > 0, "reason: no_result {seen}");
+            }
+            let all = mine(d.path());
+            assert_eq!(all.len(), n + 1, "reason: turn_not_through_spawn");
+            assert_eq!(
+                all[n].1,
+                format!("{PROMPT_OPENER}\n{given}"),
+                "reason: text_form turn {n}"
+            );
+            let resumed = all[n].0.argv.iter().any(|w| w.starts_with("--resume="));
+            assert_eq!(resumed, n > 0, "reason: conversation_not_picked_up");
+        }
+        // copilot's only: the line every seat is sent (a work seat's too) and the others' turns
+        // carry the text as it was written
+        let line = crate::seat_input::user_line("see @one").unwrap();
+        let line = String::from_utf8(line).unwrap();
+        assert!(line.contains("see @one"), "reason: seat_line_changed");
+        assert_eq!(
+            prompt_text("see @one"),
+            format!("{PROMPT_OPENER}\nsee @one"),
+            "reason: shared_prompt_changed"
+        );
+        let other = crate::agy_wire::brand().stdin_text("see @one");
+        assert!(other.contains("see @one"), "reason: other_brand_changed");
+    }
+
     /// L1's spawn: it says it is starting, waits until the test has stopped the seat, then
     /// makes the seat's own folder again with a conversation in it (as copilot may) and starts.
     fn racing_spawn(spec: &Spec, l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {

@@ -136,3 +136,15 @@ python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
   '    if !aib_seatopen::grok_version_ok(&printed) && printed.is_empty() {' \
   --expect-fail 'a_grok_of_a_version_not_measured_is_refused_and_never_run' \
   -- cargo test -p aibd --locked --test seat_grok_version 'a_grok_of_a_version_not_measured_is_refused_and_never_run'
+# g-rule (a grok seat is started without the rule; the argv test lists every word)
+python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs \
+  '                "Read".to_owned(),' \
+  '                "Edit".to_owned(),' \
+  --expect-fail 'pipe::tests::grok_safe_has_all_safety_flags_and_refuses_other_modes' \
+  -- cargo test -p aib-seatopen --locked --lib 'pipe::tests::grok_safe_has_all_safety_flags_and_refuses_other_modes'
+# g-rule-checked (the start no longer holds a seat to the rule; red on rule_not_required)
+python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs \
+  '    ("--deny", Some("Read")),' \
+  '    // ("--deny", Some("Read")),' \
+  --expect-fail 'pipe::tests::a_grok_safe_seat_missing_any_flag_is_refused' \
+  -- cargo test -p aib-seatopen --locked --lib 'pipe::tests::a_grok_safe_seat_missing_any_flag_is_refused'

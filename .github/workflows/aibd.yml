@@ -4149,7 +4149,7 @@ jobs:
           retention-days: 30
 
   # S88-split (f1fae 11-20; Andy 11-20 00:2x "刀步拆平行那條直接做"): the crates/*/knives/*.sh scripts of job rust,
-  # E3: platform-independent crate knives run on ubuntu-latest (4 shards); the os=macos scripts (2 cells)
+  # E3: platform-independent crate knives run on ubuntu-latest (14 cells); the os=macos scripts (3 cells)
   # run in crate-knives-macos below. crate-knives-gate keeps the required check name `crate knives (macOS)`.
   crate-knives:
     name: crate knives (Linux, ${{ matrix.shard }})
@@ -4163,7 +4163,11 @@ jobs:
         # on ubuntu (trial runs 48246856470 / 48252237082, about 627 minutes of scripts) and are os=unix now;
         # with them four cells would plan past the 300-minute step (the four took 146-187 minutes on main
         # run 48177742367 before), eight keep about that
-        shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
+        # 14 (12-10): the eight took 153-186 minutes on main run 48440490013, the slowest part of the run; the
+        # same 505 scripts plan 5953 s a cell over fourteen, 10418 s over eight. The account ran at most 40 hosted
+        # jobs at once on 12-09 (others waited at 40); one push takes about 35 with fourteen cells here
+        shard: ["1/14", "2/14", "3/14", "4/14", "5/14", "6/14", "7/14", "8/14", "9/14", "10/14", "11/14", "12/14",
+                "13/14", "14/14"]
     # 330 / step 300 (11-29 20:1x, as the macOS cells: #906 cells 1/4 and 3/4 took 99 and 103 of their 140 minutes,
     # 2/4 and 4/4 were past 107 and not done; the four cells plan about 130 minutes each); before 150 / 140
     timeout-minutes: 330
@@ -4535,7 +4539,7 @@ jobs:
         env:
           CELLS: ${{ needs.crate-knives.result }}
           MACOS_CELL: ${{ needs.crate-knives-macos.result }}
-          SHARDS: "8"
+          SHARDS: "14"
           MAC_SHARDS: "3"
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

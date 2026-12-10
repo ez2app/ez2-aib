@@ -159,6 +159,12 @@ impl Daemon {
         Self::start_inner(dir, 4, &["grok"]).await
     }
 
+    /// `start` with the three brands that run one program a turn listed: the same fake under
+    /// each name.
+    pub async fn start_turn_brands(dir: &Path) -> Daemon {
+        Self::start_inner(dir, 4, &["copilot", "grok", "agy"]).await
+    }
+
     async fn start_inner(dir: &Path, max: usize, also: &[&str]) -> Daemon {
         aibd::platform::reaper::use_exe(env!("CARGO_BIN_EXE_aibd").into());
         // pairing is off unless this is set (server.rs); every test here sets the same value
@@ -203,6 +209,8 @@ impl Daemon {
                 (*name).to_owned()
             };
             let path = dir.join("bin").join(file);
+            // a new file each time: macOS may end a program whose file was written over
+            let _ = std::fs::remove_file(&path);
             std::fs::copy(FAKE, &path).unwrap();
             programs.push(aibd::allowlist::Program {
                 name: (*name).into(),
