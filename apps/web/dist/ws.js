@@ -652,7 +652,7 @@
     return '';
   }
   // 6770f IFACE-site-first r1 末段 site_first_register 錯碼 ⇒ 白話(其他照 errText)
-  const SF_REG_WHY = { site_receipt_missing: '找不到這個測試站的開站紀錄,請 AI 夥伴重跑開站簽核單的最後一步', site_registered: '這個測試站已經登記過了', host_name_taken: '已經有一台同名的機器,先改掉或拿掉那一台', site_host_not_server: '紀錄寫的那台不是登記過的伺服器', site_domain_refused: '紀錄裡的網域不在設定的測試網域底下', site_receipt_bad: '開站紀錄的內容不對,請 AI 夥伴重產', bad_site_first_register: '這次送的內容不對,重新整理頁面再試', page_only: '只有這台 AIB 的內建頁能登記測試站', store: 'AIB 寫不進機器清單,稍後再試', interfaces_unreadable: 'AIB 讀不到這台的網路介面,稍後再試' };
+  const SF_REG_WHY = { site_register_closed: '這一版不讓 AI 夥伴進網站的容器跑指令,所以不能登記', site_receipt_missing: '找不到這個測試站的開站紀錄,請 AI 夥伴重跑開站簽核單的最後一步', site_registered: '這個測試站已經登記過了', host_name_taken: '已經有一台同名的機器,先改掉或拿掉那一台', site_host_not_server: '紀錄寫的那台不是登記過的伺服器', site_domain_refused: '紀錄裡的網域不在設定的測試網域底下', site_receipt_bad: '開站紀錄的內容不對,請 AI 夥伴重產', bad_site_first_register: '這次送的內容不對,重新整理頁面再試', page_only: '只有這台 AIB 的內建頁能登記測試站', store: 'AIB 寫不進機器清單,稍後再試', interfaces_unreadable: 'AIB 讀不到這台的網路介面,稍後再試' };
   // 6770f 382fd2404c:拒絕形狀 {code, field?};field 只收 [a-z_.] 才附在句尾
   async function sfReg() {
     const G = S.guide, sc = G && sfCodeOk(G.site_code, G) ? G.site_code : '', R = S.gsfReg || (S.gsfReg = {});
