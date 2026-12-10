@@ -58,6 +58,9 @@ mod brandcheckcmd;
 #[cfg(unix)]
 mod cachecmd;
 #[cfg(unix)]
+#[allow(dead_code)]
+mod cards;
+#[cfg(unix)]
 mod cfdns;
 #[cfg(unix)]
 mod customercmd;
