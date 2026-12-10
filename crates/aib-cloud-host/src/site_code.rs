@@ -122,7 +122,10 @@ impl No {
 type Step<'a> = &'a mut dyn FnMut(&[&str], &[u8], usize, u64) -> Result<Vec<u8>, ()>;
 
 fn hex(b: &[u8]) -> String {
-    Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+    Sha256::digest(b)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
 }
 
 /// One file as the container lists it.
@@ -381,8 +384,7 @@ fn counted(dir: &Path, code: &str, now: u64) -> Result<(), No> {
     if !made {
         return Err(No::Unread);
     }
-    let _lock =
-        crate::site_operation_worker::take_lock(&dir.join(".lock")).ok_or(No::Unread)?;
+    let _lock = crate::site_operation_worker::take_lock(&dir.join(".lock")).ok_or(No::Unread)?;
     let text = match std::fs::read_to_string(dir.join(code)) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -462,7 +464,10 @@ mod tests {
             let d = std::env::temp_dir().join(format!("aib-code-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&d);
             let s = Site(d);
-            s.put("foo/foo.php", "<?php\n/*\n * Plugin Name: Foo\n * Version: 1.2.3-b4\n */\n");
+            s.put(
+                "foo/foo.php",
+                "<?php\n/*\n * Plugin Name: Foo\n * Version: 1.2.3-b4\n */\n",
+            );
             s.put("foo/inc/a.js", "let a = 1;");
             s.put("foo/img/logo.png", "png");
             s
@@ -536,7 +541,10 @@ mod tests {
     fn a_file_with_a_secret_is_named_and_not_sent() {
         let s = Site::new("secret");
         let v = "q8Zr2Lm9Xc4Tn7Vb";
-        s.put("foo/inc/mail.php", &format!("<?php $smtp_password = '{v}';"));
+        s.put(
+            "foo/inc/mail.php",
+            &format!("<?php $smtp_password = '{v}';"),
+        );
         let p = s.get().unwrap();
         assert_eq!(p.withheld, ["foo/inc/mail.php"]);
         assert_eq!(names(&p), ["foo/foo.php", "foo/inc/a.js"]);
@@ -631,11 +639,18 @@ mod tests {
     fn the_folders_with_their_versions() {
         let s = Site::new("list");
         s.put("Big_Name/x.php", "<?php");
-        s.put("bar/bar.php", "<?php /* Plugin Name: Bar\nVersion: <b>9</b> */");
+        s.put(
+            "bar/bar.php",
+            "<?php /* Plugin Name: Bar\nVersion: <b>9</b> */",
+        );
         s.put("hello.php", "<?php /* Plugin Name: Hello */");
         let t = s.0.join("themes/shop");
         fs::create_dir_all(&t).unwrap();
-        fs::write(t.join("style.css"), "/*\nTheme Name: Shop\nVersion: 2.0\n*/").unwrap();
+        fs::write(
+            t.join("style.css"),
+            "/*\nTheme Name: Shop\nVersion: 2.0\n*/",
+        )
+        .unwrap();
         std::os::unix::fs::symlink(&t, s.0.join("themes/linked")).unwrap();
         let content = s.0.to_str().unwrap().to_owned();
         let mut step = |cmd: &[&str], i: &[u8], max: usize, secs: u64| {
@@ -666,13 +681,24 @@ mod tests {
     #[test]
     fn a_list_that_is_cut_or_unread_is_not_a_short_one() {
         let no = |_: &str, _: &str| false;
-        assert_eq!(list_text(b"", &no).unwrap(), "code-list ok rows=0 other=0\n");
-        for bad in [&b"plugin\0foo\0"[..], b"plugin\0foo\x001\x003 4", b"a\0b\0c\0d\0"] {
+        assert_eq!(
+            list_text(b"", &no).unwrap(),
+            "code-list ok rows=0 other=0\n"
+        );
+        for bad in [
+            &b"plugin\0foo\0"[..],
+            b"plugin\0foo\x001\x003 4",
+            b"a\0b\0c\0d\0",
+        ] {
             assert_eq!(list_text(bad, &no), None, "reason: {bad:?}");
         }
         assert_eq!(in_use(b"false", [b"a", b"b"]), None);
         let mut broken = |cmd: &[&str], _: &[u8], _: usize, _: u64| {
-            if cmd[0] == "sh" { Ok(Vec::new()) } else { Err(()) }
+            if cmd[0] == "sh" {
+                Ok(Vec::new())
+            } else {
+                Err(())
+            }
         };
         assert_eq!(list("/r", &mut broken), Err(No::Unread));
     }
@@ -685,7 +711,11 @@ mod tests {
             assert_eq!(counted(&d, "abcd2345", 1000 + i), Ok(()), "reason: {i}");
         }
         assert_eq!(counted(&d, "abcd2345", 1020), Err(No::TooOften));
-        assert_eq!(counted(&d, "qrst6723", 1020), Ok(()), "reason: another site");
+        assert_eq!(
+            counted(&d, "qrst6723", 1020),
+            Ok(()),
+            "reason: another site"
+        );
         assert_eq!(counted(&d, "abcd2345", 4600), Ok(()), "reason: an hour on");
         assert_eq!(counted(&d, "abcd2345", 4600), Err(No::TooOften));
         fs::write(d.join("abcd2345"), "junk\n").unwrap();

@@ -68,7 +68,8 @@ pub fn by_name(path: &str) -> bool {
         && !name.starts_with("wp-config")
         && !orders_an_ai(name)
         && path.split('/').all(portable)
-        && !(DATA_EXTS.contains(&ext) && dirs.iter().skip(1).any(|d| DATA_DIRS.contains(&d.as_str())))
+        && !(DATA_EXTS.contains(&ext)
+            && dirs.iter().skip(1).any(|d| DATA_DIRS.contains(&d.as_str())))
 }
 
 /// The names and folders that differ from another one by case alone: on a Mac or Windows one of
@@ -158,7 +159,9 @@ fn made_up(v: &[u8]) -> bool {
         .windows(2)
         .filter(|w| w[0].is_ascii_lowercase() != w[1].is_ascii_lowercase())
         .count();
-    (!letters.is_empty() && v.iter().any(u8::is_ascii_digit)) || turns >= 5
+    // `someLongSettingName` turns twice a word, at most once in three letters
+    let mixed = turns >= 5 && turns * 3 > letters.len();
+    (!letters.is_empty() && v.iter().any(u8::is_ascii_digit)) || mixed
 }
 
 /// The quoted text given to the name that ends at or after `at`: `name = '…'`, `'name' => "…"`,
@@ -336,7 +339,10 @@ mod tests {
             ("compare", made(&["if ($token === '", v, "')"])),
             ("letters", made(&["key: 'qZrLmXcTnVbQwErT'"])),
             ("app", made(&["'smtp_password' => 'abcd", "efghijklmnop'"])),
-            ("app_fours", made(&["'password' => 'abcd ", "efgh ijkl mnop'"])),
+            (
+                "app_fours",
+                made(&["'password' => 'abcd ", "efgh ijkl mnop'"]),
+            ),
             ("not_acf", made(&["'key' => 'field_", v, "'"])),
             ("in_json", made(&["\"{\\\"key\\\":\\\"", v, "\\\"}\""])),
         ] {
@@ -351,10 +357,19 @@ mod tests {
             ("name", "'api_key' => 'my_plugin_settings_title'".into()),
             ("short", "'token' => 'a1b2c3'".into()),
             ("fifteen", "'token' => 'a1b2c3d4e5f6a7b'".into()),
-            ("variable", "$token = get_option('my_plugin_2_option_name');".into()),
+            (
+                "variable",
+                "$token = get_option('my_plugin_2_option_name');".into(),
+            ),
             ("acf", "'key' => 'field_5f1a2b3c4d5e6',".into()),
-            ("words", "'password' => __('Enter 16 characters or more')".into()),
-            ("css", ".task-list-item-checkbox-wrapper{} .sk-folding-cube-large-item{}".into()),
+            (
+                "words",
+                "'password' => __('Enter 16 characters or more')".into(),
+            ),
+            (
+                "css",
+                ".task-list-item-checkbox-wrapper{} .sk-folding-cube-large-item{}".into(),
+            ),
             ("small", "'key' => 'fifteenletterss'".into()),
             ("fives", "'password' => 'enter your new word'".into()),
             ("camel", "key:'someLongSettingName'".into()),

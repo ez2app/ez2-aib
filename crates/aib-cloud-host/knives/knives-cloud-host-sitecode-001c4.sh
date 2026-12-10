@@ -43,11 +43,11 @@ k site_code_pick.rs '            if given(text, at).is_some_and(made_up) {' '   
 # SC11 the name is looked for in small letters only
 k site_code_pick.rs '    let low = text.to_ascii_lowercase();' '    let low = text.to_vec(); // knife' site_code_pick::tests::a_secret_is_seen
 # SC12 letters alone are never a secret
-k site_code_pick.rs '    (!letters.is_empty() && v.iter().any(u8::is_ascii_digit)) || turns >= 5' \
-  '    (!letters.is_empty() && v.iter().any(u8::is_ascii_digit)) || turns >= 500 // knife' site_code_pick::tests::a_secret_is_seen
+k site_code_pick.rs '    (!letters.is_empty() && v.iter().any(u8::is_ascii_digit)) || mixed' \
+  '    (!letters.is_empty() && v.iter().any(u8::is_ascii_digit)) || (mixed && false) // knife' site_code_pick::tests::a_secret_is_seen
 # SC13 every long name is a secret
-k site_code_pick.rs '    (!letters.is_empty() && v.iter().any(u8::is_ascii_digit)) || turns >= 5' \
-  '    (!letters.is_empty() && v.iter().any(u8::is_ascii_digit)) || turns < 500 // knife' site_code_pick::tests::ordinary_code_is_not_a_secret
+k site_code_pick.rs '    (!letters.is_empty() && v.iter().any(u8::is_ascii_digit)) || mixed' \
+  '    (!letters.is_empty() && v.iter().any(u8::is_ascii_digit)) || mixed || turns < 500 // knife' site_code_pick::tests::ordinary_code_is_not_a_secret
 # ---- site_code.rs
 # SC14 a file with a secret is in the package
 k site_code.rs '            if pick::holds_secret(body) {' '            if pick::holds_secret(body) && false { // knife' site_code::tests::a_file_with_a_secret_is_named_and_not_sent
