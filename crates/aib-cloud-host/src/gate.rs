@@ -148,7 +148,7 @@ impl TableRule {
     }
 }
 
-fn name_ok(s: &str) -> bool {
+pub(crate) fn name_ok(s: &str) -> bool {
     (1..=32).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -711,6 +711,12 @@ pub struct Cert {
     pub ca_fp: String,
     pub valid_after: u64,
     pub valid_before: u64,
+    /// who it may come in as, and the signing key as a line of `ca.pub`: for registering a card;
+    /// in the gate sshd has looked at both
+    #[allow(dead_code)]
+    pub principals: Vec<String>,
+    #[allow(dead_code)]
+    pub ca_line: String,
 }
 
 /// The certificate in sshd's auth-info text (`publickey ssh-ed25519-cert-v01@openssh.com <b64>`),
@@ -741,13 +747,18 @@ pub fn cert_of(auth: &str) -> Option<Cert> {
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
         .take(64)
         .collect();
-    r.string()?; // principals
+    let mut names = Wire(r.string()?);
+    let mut principals = Vec::new();
+    while !names.0.is_empty() {
+        principals.push(std::str::from_utf8(names.string()?).ok()?.to_owned());
+    }
     let valid_after = u64::from_be_bytes(r.take(8)?.try_into().ok()?);
     let valid_before = u64::from_be_bytes(r.take(8)?.try_into().ok()?);
     r.string()?; // critical options
     r.string()?; // extensions
     r.string()?; // reserved
     let ca = r.string()?;
+    let ca_type = std::str::from_utf8(Wire(ca).string()?).ok()?;
     let mut key = Vec::with_capacity(51);
     for part in [&b"ssh-ed25519"[..], pk] {
         key.extend_from_slice(&(part.len() as u32).to_be_bytes());
@@ -760,7 +771,15 @@ pub fn cert_of(auth: &str) -> Option<Cert> {
         ca_fp: fingerprint(ca),
         valid_after,
         valid_before,
+        principals,
+        ca_line: format!("{ca_type} {}", b64_of(ca)),
     })
+}
+
+/// Base64 with its padding, as key files have it.
+fn b64_of(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 /// Reads SSH wire fields front to back.
@@ -795,7 +814,7 @@ pub fn fingerprint(blob: &[u8]) -> String {
     o
 }
 
-fn fp_ok(s: &str) -> bool {
+pub(crate) fn fp_ok(s: &str) -> bool {
     s.strip_prefix("SHA256:").is_some_and(|b| {
         b.len() == 43
             && b.bytes()
@@ -803,7 +822,7 @@ fn fp_ok(s: &str) -> bool {
     })
 }
 
-fn b64_decode(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn b64_decode(s: &str) -> Option<Vec<u8>> {
     let mut v = 0u32;
     let mut n = 0u32;
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
@@ -832,8 +851,12 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
 pub fn serial_code(key_id: &str) -> Option<&str> {
     let rest = key_id.strip_prefix("ez2s-")?;
     let code = rest.get(..16)?;
-    let hex = code.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    (hex && rest.as_bytes().get(16) == Some(&b'-')).then_some(code)
+    (hex_code(code) && rest.as_bytes().get(16) == Some(&b'-')).then_some(code)
+}
+
+/// A card's 16 lower hex.
+pub(crate) fn hex_code(s: &str) -> bool {
+    s.len() == 16 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Where the host keeps "serial code → the first customer key that logged in with it" (design
@@ -872,9 +895,10 @@ impl Serials<'static> {
     }
 }
 
-/// The longest certificate the gate takes: 7 days and the 5 minutes it starts back (3e53b: who
-/// keeps a CA key could sign one for years).
-pub const MAX_LIFE: u64 = 7 * 86_400 + 300;
+/// The longest certificate the gate takes: a year and the 5 minutes it starts back (3e53b: who
+/// keeps a CA key could sign one for years). How long a computer comes in is root's `end`, at
+/// most 90 days at a time ([`Root`] is asked for every line); this is only the outer bound.
+pub const MAX_LIFE: u64 = 365 * 86_400 + 300;
 
 /// What the host's book says about this serial and this key.
 #[derive(Debug, PartialEq, Eq)]
@@ -913,18 +937,34 @@ impl Serials<'_> {
         match std::fs::symlink_metadata(&p) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Bound::Free,
             Err(_) => Bound::No,
-            Ok(_) if !self.kept(&p, false) => Bound::No,
-            Ok(_) => match std::fs::read_to_string(&p) {
-                Ok(t) if t.strip_suffix('\n').is_some_and(fp_ok) => {
-                    if t.trim_end() == key_fp {
-                        Bound::Same
-                    } else {
-                        Bound::No
-                    }
-                }
-                _ => Bound::No,
-            },
+            Ok(_) if self.held(code).as_deref() == Some(key_fp) => Bound::Same,
+            Ok(_) => Bound::No,
         }
+    }
+
+    /// The key the code is bound to, when its file is one this account alone writes and holds one
+    /// fingerprint. The folder is the gate account's: a link is not followed, a pipe is not waited
+    /// for and no more is read than a fingerprint's length (afb95 L5: root reads here too).
+    pub fn held(&self, code: &str) -> Option<String> {
+        use std::io::Read;
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        let p = self.dir.join(code);
+        if !self.kept(&p, false) {
+            return None;
+        }
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+            .open(&p)
+            .ok()?;
+        // what was opened, not what had the name a moment ago
+        let m = f.metadata().ok()?;
+        if !m.is_file() || m.uid() != self.owner_uid {
+            return None;
+        }
+        let mut t = String::new();
+        f.take(64).read_to_string(&mut t).ok()?;
+        t.strip_suffix('\n').filter(|k| fp_ok(k)).map(str::to_owned)
     }
 
     /// Bind the code to this key: the whole line goes into a new temporary file in the same folder,
@@ -1022,6 +1062,103 @@ pub struct Place<'a> {
     pub serials: Serials<'a>,
     /// the push stage and the run's input (`site-push-put`, IFACE-site-push r1); `None` ⇒ refused
     pub push: Option<Push<'a>>,
+    /// Root, asked about every line before it is answered. Not an `Option`: there is no way to
+    /// run the gate without it.
+    pub root: &'a dyn Root,
+}
+
+/// The first line of root's answer when it lets a line through.
+pub const CALL_OK: &str = "card_ok";
+/// The most `card-call` reads: both lines with their ends.
+pub const CALL_MAX: usize = 4096;
+
+/// Printable ASCII only: no line end, no control character.
+pub(crate) fn printable(s: &str) -> bool {
+    s.bytes().all(|b| (b' '..=b'~').contains(&b))
+}
+
+/// What root is told of one line: the certificate sshd accepted and the principal's own words,
+/// then the customer's line. `None` when the line cannot be said in one line.
+pub fn call_text(
+    customer: &str,
+    role: &str,
+    cert: &Cert,
+    serial: &str,
+    command: &str,
+) -> Option<String> {
+    let t = format!(
+        "{serial} {} {} {} {customer} {role}\n{command}\n",
+        cert.key_fp, cert.ca_fp, cert.valid_before
+    );
+    (!command.is_empty() && printable(command) && t.len() <= CALL_MAX).then_some(t)
+}
+
+/// Root's `card-call`.
+pub trait Root {
+    /// What it printed and its exit code; `None` when it could not be asked.
+    fn ask(&self, text: &str) -> Option<(String, u8)>;
+}
+
+/// Root's answer without its first line; `None` when it did not let the line through.
+fn let_through(said: Option<(String, u8)>) -> Option<(String, u8)> {
+    let (out, rc) = said?;
+    let rest = out.strip_prefix(CALL_OK)?.strip_prefix('\n')?;
+    Some((rest.to_owned(), rc))
+}
+
+/// The lines root answers itself.
+fn root_answers(command: &str) -> Option<&'static str> {
+    match command {
+        "card" => Some("card"),
+        "ssh-users" => Some("ssh-users"),
+        "ssh-log" => Some("ssh-log"),
+        c if c.starts_with("ssh-connect ") => Some("ssh-connect"),
+        c if c.starts_with("entry ") => Some("entry"),
+        c if c.starts_with("site-code-list ") => Some("site-code-list"),
+        c if c.starts_with("site-code-get ") => Some("site-code-get"),
+        _ => None,
+    }
+}
+
+/// `sudo -n <aib-cloud-host> card-call`, the two lines on an input of its own: the customer's
+/// (a package may follow on it) is never handed over.
+#[derive(Default)]
+pub struct HostRoot {
+    /// Its fixed words on standard error, for a line it let through (`provider_check`, …).
+    pub words: std::cell::RefCell<String>,
+}
+
+impl Root for HostRoot {
+    fn ask(&self, text: &str) -> Option<(String, u8)> {
+        use std::io::Write;
+        use std::process::Stdio;
+        let mut child = std::process::Command::new("/usr/bin/sudo")
+            .arg("-n")
+            .arg(crate::site_operation_dispatch::WORKER)
+            .arg("card-call")
+            .env_clear()
+            .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .ok()?;
+        // at most CALL_MAX bytes: they fit the pipe; the end dropped here ends its input
+        let told = child
+            .stdin
+            .take()
+            .is_some_and(|mut i| i.write_all(text.as_bytes()).is_ok());
+        let o = child.wait_with_output().ok()?;
+        if !told {
+            return None;
+        }
+        let out = String::from_utf8(o.stdout).ok()?;
+        // sudo's own words (it was not allowed, …) are not the customer's
+        if out.starts_with(CALL_OK) {
+            *self.words.borrow_mut() = String::from_utf8_lossy(&o.stderr).into_owned();
+        }
+        Some((out, u8::try_from(o.status.code()?).ok()?))
+    }
 }
 
 /// What `site-push-put` needs besides the site-op place: the gate account's stage, root's v2
@@ -1075,10 +1212,31 @@ pub fn serve(
         };
     }
     let serial = code.map(|(_, s)| s);
-    let (out, rc, a) = if matches!(bind, "same" | "new") && command.is_some_and(is_site_op) {
-        site_op(customer, role, command.unwrap_or(""), serial, at, len)
-    } else if matches!(bind, "same" | "new") {
-        decide(customer, role, command, at.tables, at.state, at.rule, pct)
+    // the binding was the first look; root's is the one that counts, before anything is read
+    // from the customer or said to them
+    let root = match (code, command) {
+        (Some((c, s)), Some(line)) if matches!(bind, "same" | "new") => {
+            let_through(call_text(customer, role, c, s, line).and_then(|t| at.root.ask(&t)))
+        }
+        _ => None,
+    };
+    if root.is_none() && matches!(bind, "same" | "new") {
+        bind = "card_refused";
+    }
+    let (out, rc, a) = if let Some((said, root_rc)) = root {
+        let line = command.unwrap_or("");
+        if let Some(action) = root_answers(line) {
+            let a = Audit {
+                action,
+                ct: None,
+                cmd_len: len,
+            };
+            (said, root_rc, a)
+        } else if is_site_op(line) {
+            site_op(customer, role, line, serial, at, len, &said)
+        } else {
+            decide(customer, role, command, at.tables, at.state, at.rule, pct)
+        }
     } else {
         let a = Audit {
             action: "refused",
@@ -1136,7 +1294,9 @@ fn site_op(
     serial: Option<&str>,
     at: Place,
     cmd_len: usize,
+    said: &str,
 ) -> (String, u8, Audit) {
+    use crate::signedplan;
     use crate::site_operation_dispatch as d;
     let words: Vec<&str> = command.split(' ').collect();
     let action: &'static str = match words.first() {
@@ -1241,6 +1401,19 @@ fn site_op(
     }
     let answer = match (command.strip_prefix("site-apply "), words.as_slice()) {
         (Some(json), _) => d::apply(place, &tenant, json, now, worker),
+        // DESIGN-gate-signed-ops r1: the plan names the member root said for this card
+        (None, ["site-plan", rest @ ..])
+            if rest.first().is_some_and(|w| signedplan::is_action(w)) =>
+        {
+            match signedplan::plan(place, &tenant, signedplan::member_of(said), rest, now) {
+                Some(Err(code)) => {
+                    let (out, rc, audit) = refuse();
+                    return (format!("{out}code {code}\n"), rc, audit);
+                }
+                Some(Ok(out)) => Ok(out),
+                None => Err(()),
+            }
+        }
         (None, ["site-plan", a @ ("archive" | "remove" | "golive"), target]) => {
             d::plan(place, &tenant, a, target, now)
         }
@@ -1401,10 +1574,14 @@ fn site_op(
 /// The host journal through its native socket, so the record's `_EXE` is the gate itself (90856 /
 /// 6770f 14:49; `logger` made it `logger`) and `_UID` is the gate's account; `false` when not sent.
 pub fn journal(line: &str) -> bool {
+    journal_as("ez2-host-gate", line)
+}
+
+/// The same under another program's word (root's `card-call`).
+pub(crate) fn journal_as(ident: &str, line: &str) -> bool {
     let line: String = line.chars().filter(|c| !c.is_control()).collect();
-    let msg = format!(
-        "SYSLOG_IDENTIFIER=ez2-host-gate\nSYSLOG_FACILITY=10\nPRIORITY=6\nMESSAGE={line}\n"
-    );
+    let msg =
+        format!("SYSLOG_IDENTIFIER={ident}\nSYSLOG_FACILITY=10\nPRIORITY=6\nMESSAGE={line}\n");
     std::os::unix::net::UnixDatagram::unbound()
         .and_then(|s| s.send_to(msg.as_bytes(), "/run/systemd/journal/socket"))
         .is_ok_and(|n| n == msg.len())
@@ -1905,6 +2082,14 @@ mod tests {
         }
     }
 
+    /// Root lets every line through (its own looks are tested in `cardcall`).
+    struct Yes;
+    impl Root for Yes {
+        fn ask(&self, _: &str) -> Option<(String, u8)> {
+            Some((format!("{CALL_OK}\n"), 0))
+        }
+    }
+
     fn tables() -> (Dir, TableRule) {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
@@ -2100,6 +2285,30 @@ mod tests {
                     "reason: leaked {leak} in {cmd}: {out}"
                 );
             }
+        }
+    }
+
+    /// The roster's `ssh` role is none of a host card's: a card that says it is answered nothing.
+    #[test]
+    fn a_card_with_the_ssh_role_is_refused_everything() {
+        let (d, rule) = tables();
+        std::fs::write(
+            d.path().join("acmetrade.list"),
+            "ct qrst6723 137 s-qrst67 wqrst6723.example.com\nplan 320000000000\n",
+        )
+        .unwrap();
+        for ask in [
+            "sites",
+            "status",
+            "plan",
+            "disk",
+            "ct-status qrst6723",
+            "site-ops-targets",
+        ] {
+            let (out, _) = go(&d.path(), rule, "owner", Some(ask), &Fake);
+            assert_ne!(out, "gate_refused\n", "reason: owner_may {ask}");
+            let (out, rc) = go(&d.path(), rule, "ssh", Some(ask), &NeverAsked);
+            assert_eq!((out.as_str(), rc), ("gate_refused\n", 2), "reason: {ask}");
         }
     }
 
@@ -3077,6 +3286,8 @@ mod tests {
                 ca_fp: PUB_FP.into(),
                 valid_after: 0x6000_0000,
                 valid_before: 0x7f00_0000,
+                principals: vec!["ez2:acmetrade:owner".into()],
+                ca_line: format!("ssh-ed25519 {PUB}"),
             },
             "reason: certificate_fields"
         );
@@ -3128,6 +3339,8 @@ mod tests {
             ca_fp: key(200),
             valid_after: 1_000,
             valid_before: 1_000 + 7 * 86_400,
+            principals: Vec::new(),
+            ca_line: String::new(),
         }
     }
 
@@ -3172,6 +3385,7 @@ mod tests {
         let at = Place {
             ops: None,
             push: None,
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,
@@ -3195,7 +3409,7 @@ mod tests {
                 "site-plan push cdefghij plugin a 00",
                 "stage-push-apply {}",
             ] {
-                let (out, rc, audit) = site_op("acmetrade", role, c, serial, at, c.len());
+                let (out, rc, audit) = site_op("acmetrade", role, c, serial, at, c.len(), "");
                 assert_eq!(
                     (out.as_str(), rc),
                     (r.as_str(), 2),
@@ -3275,6 +3489,7 @@ mod tests {
                 enabled: &v2,
                 input: &input,
             }),
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,
@@ -3284,7 +3499,7 @@ mod tests {
                 bind_new: true,
             },
         };
-        let run = |c: &str| site_op("acmetrade", "owner", c, Some(CODE), at, c.len());
+        let run = |c: &str| site_op("acmetrade", "owner", c, Some(CODE), at, c.len(), "");
         let put = format!("site-push-put abcd2345 {sha} 3");
         assert_eq!(
             run(&put).0,
@@ -3385,6 +3600,124 @@ mod tests {
 
     const CODE: &str = "0123456789abcdef";
 
+    /// Root's answer as told, and what it was asked.
+    struct Says(Option<(String, u8)>, std::cell::RefCell<Vec<String>>);
+    impl Root for Says {
+        fn ask(&self, text: &str) -> Option<(String, u8)> {
+            self.1.borrow_mut().push(text.to_owned());
+            self.0.clone()
+        }
+    }
+
+    /// An input nobody may read.
+    struct NoInput;
+    impl std::io::Read for NoInput {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            panic!("reason: input_read_before_root")
+        }
+    }
+
+    /// DESIGN-gate-roster r5 §3: root is asked about every line first; without its word nothing
+    /// is asked of the host, nothing of the input is read, and the answer is the one refusal.
+    #[test]
+    fn nothing_is_answered_without_roots_word() {
+        let (d, rule) = tables();
+        let (s, uid) = book(&d);
+        let p = d.path();
+        std::fs::write(s.join(CODE), format!("{}\n", key(1))).unwrap();
+        std::fs::set_permissions(s.join(CODE), std::fs::Permissions::from_mode(0o600)).unwrap();
+        let c = cert("ez2s-0123456789abcdef-a", 1);
+        let input = std::cell::RefCell::new(NoInput);
+        let run = |root: &Says, line: &str, c: &Cert| {
+            let at = Place {
+                ops: None,
+                push: Some(Push {
+                    stage: crate::site_push_stage::Stage { dir: &p, uid },
+                    enabled: &p,
+                    input: &input,
+                }),
+                root,
+                tables: &p,
+                state: &p,
+                rule,
+                serials: Serials {
+                    dir: &s,
+                    owner_uid: uid,
+                    bind_new: false,
+                },
+            };
+            let mut lines: Vec<String> = Vec::new();
+            let mut log = |l: &str| {
+                lines.push(l.to_owned());
+                true
+            };
+            let pct: &dyn Pct =
+                if line == "status" && root.0.as_ref().is_some_and(|s| s.0 == "card_ok\n") {
+                    &Fake
+                } else {
+                    &NeverAsked
+                };
+            let out = serve("acmetrade", "owner", Some(line), Some(c), at, pct, &mut log);
+            (out, lines.join("|"))
+        };
+        let says = |a: Option<(&str, u8)>| {
+            Says(
+                a.map(|(o, r)| (o.to_owned(), r)),
+                std::cell::RefCell::default(),
+            )
+        };
+        let no = (format!("{REFUSED}\n"), 2);
+        for answer in [
+            None,
+            Some(("", 1)),
+            Some(("gate_refused\n", 2)),
+            Some(("card_okay\n", 0)),
+            Some(("card_ok", 0)),
+        ] {
+            for line in [
+                "status",
+                "card",
+                "entry sites",
+                "site-push-put abcd2345 00 1",
+            ] {
+                let (out, log) = run(&says(answer), line, &c);
+                assert_eq!(out, no, "reason: {answer:?} {line}");
+                assert!(
+                    log.contains("bind=card_refused action=refused"),
+                    "reason: {log}"
+                );
+            }
+        }
+        let yes = says(Some(("card_ok\n", 0)));
+        assert_eq!(run(&yes, "status", &c).0 .1, 0, "reason: let_through");
+        assert_eq!(
+            yes.1.borrow()[..],
+            [format!(
+                "{CODE} {} {} {} acmetrade owner\nstatus\n",
+                c.key_fp, c.ca_fp, c.valid_before
+            )],
+            "reason: what_root_is_told"
+        );
+        // root's own answers come back whole, with its code
+        let said = says(Some(("card_ok\nline 1\nline 2\n", 3)));
+        assert_eq!(
+            run(&said, "entry sites", &c).0,
+            ("line 1\nline 2\n".to_owned(), 3)
+        );
+        for line in ["ssh-users", "ssh-log", "ssh-connect abcd2345"] {
+            let (out, _) = run(&said, line, &c);
+            assert_eq!(out, ("line 1\nline 2\n".to_owned(), 3), "reason: {line}");
+        }
+        // a key the book does not know, and a line that is two: root is not even asked
+        let quiet = says(Some(("card_ok\n", 0)));
+        assert_eq!(
+            run(&quiet, "status", &cert("ez2s-0123456789abcdef-a", 2)).0,
+            no
+        );
+        assert_eq!(run(&quiet, "entry sites\nstatus", &c).0, no);
+        assert!(quiet.1.borrow().is_empty(), "reason: asked_for_nothing");
+    }
+
     /// Design 3pass §2 (D): the first key to log in with a serial keeps it; another key with the same
     /// serial is refused before anything is asked; no serial code ⇒ refused.
     #[test]
@@ -3395,6 +3728,7 @@ mod tests {
         let at = Place {
             ops: None,
             push: None,
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,
@@ -3506,6 +3840,7 @@ mod tests {
         let at = Place {
             ops: None,
             push: None,
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,
@@ -3682,6 +4017,7 @@ mod tests {
         let at = Place {
             ops: None,
             push: None,
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,
@@ -3758,7 +4094,7 @@ mod tests {
     }
 
     /// 3e53b 主機套用單審稿: on the host only a code the signed sheet bound lets
-    /// anyone in (a first login binds nothing), and no certificate longer than 7 days + 5 minutes.
+    /// anyone in (a first login binds nothing), and no certificate longer than a year + 5 minutes.
     #[test]
     fn only_a_code_the_sheet_bound_lets_anyone_in() {
         let (d, rule) = tables();
@@ -3767,6 +4103,7 @@ mod tests {
         let at = Place {
             ops: None,
             push: None,
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,

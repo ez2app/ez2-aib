@@ -5,6 +5,25 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- cloud-host `site ssh-key`: ending the sessions in the container fails (`disconnect_failed`) when
+  `ss` fails, and looks again only for the connections it just cut, so a member who comes back at
+  once is no failure; the container renames a key file only when its length and SHA-256 are those
+  of the text sent (`input_cut`), so a command ended in the middle leaves the old file.
+- cloud-host `site ssh-key`: every write of a container's key file first takes a numbered turn in
+  that container (a folder only its root can open), so a write that lands late, after a later
+  command, changes nothing; temporary files carry the operation's id and one left behind no longer
+  stops the next command; TERM, HUP and INT wait until the command has finished or put back what
+  it changed. The turn and the key file are on the container's disk before they are said to be
+  (`sync_failed`), and a key file that cannot be read is said before the host lock is asked for.
+- cloud-host `site ssh-key`: each add and remove keeps a record
+  (`/var/lib/aib-cloud/ssh-key-open/<tenant>/<operation>.json`) from before its first change until it
+  is done or put back. While a tenant has one, its adds are refused (`unfinished`) and
+  `roster ssh-lines` prints nothing for it; a remove always goes on. A remove that meets the host lock
+  of an ssh-key command that was killed takes it over, and finishes the remove that was cut off.
+  New: `site ssh-key settle <site> <operation>` closes a record once nothing, or all, of that
+  operation is on the host, and otherwise says what to do first.
+  A site removed since no longer keeps a remove, or a record, from ending (`sites_removed`).
+
 ## 0.2.0-preview.20 — 2026-12-10
 
 - aibd: the settings that safe seats and host seats start with, and how text is passed to the AI; reopen these seats after the update. Grok, Copilot and Antigravity seats answer after a restart (a new conversation). See [the aibd release notes](../docs/aibd/RELEASE-NOTES-0.2.0-preview.20.md) and [the cloud-host release notes](../docs/cloud-host/CLOUD-HOST-RELEASE-NOTES-0.2.0-preview.20.md).

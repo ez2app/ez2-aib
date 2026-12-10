@@ -51,6 +51,17 @@ pub fn wait_left(lasts: &[aib_cloud::op::Entry], target: &str, now: u64) -> Opti
     next.checked_sub(now).filter(|left| *left > 0)
 }
 
+/// What a clear asked too soon ends with.
+pub fn too_soon_text(code: &str, left: u64) -> String {
+    format!("{TOO_SOON}: {code} was cleared less than {MIN_GAP_S}s ago; again in {left}s")
+}
+
+/// The seconds still to wait, out of [`too_soon_text`]; `None` for any other end.
+pub fn too_soon(end: &str) -> Option<u64> {
+    let rest = end.strip_prefix(TOO_SOON)?.strip_suffix('s')?;
+    rest.rsplit_once(" again in ")?.1.parse().ok()
+}
+
 /// What each part of a clear did, as the words the host answers with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cleared {
@@ -225,9 +236,7 @@ fn customer_clear_at<R: Runner>(
             // for one site cannot both pass the gap by looking before either wrote
             let lasts = opstore::last_entries(&ops_dir)?;
             if let Some(left) = wait_left(&lasts, &gate_on, now) {
-                return Err(format!(
-                    "{TOO_SOON}: {code} was cleared less than {MIN_GAP_S}s ago; again in {left}s"
-                ));
+                return Err(too_soon_text(code, left));
             }
             let plan = json!({ "command": COMMAND, "domain": domain, "site": spec.code });
             Ok(Some((plan, (spec, record, runner))))

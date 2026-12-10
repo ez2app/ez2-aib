@@ -130,6 +130,12 @@ fn logs_gate(ct_fw: Option<&str>) -> LogsGate {
     }
 }
 
+/// Whether a program may be run in the container for its customer ([`LogsGate::Go`]).
+pub(crate) fn may_enter(ct: u32) -> bool {
+    let fw = std::fs::read_to_string(format!("{FIREWALL_DIR}/{ct}.fw")).ok();
+    logs_gate(fw.as_deref()) == LogsGate::Go
+}
+
 /// Answer one request for one site. `line` is what the customer sent.
 pub fn answer(site: &str, records: &str, line: &str, roles: &[Role]) -> u8 {
     let request = match parse_request(line) {
@@ -748,6 +754,30 @@ mod tests {
         std::fs::write(dir.join(format!("{site}.json")), rec.to_string()).unwrap();
     }
 
+    /// The number of the machine in front and the template's are no site's: a customer's record
+    /// with either is one that cannot be read, never a site of theirs.
+    #[test]
+    fn a_record_with_a_number_kept_for_the_host_is_not_a_site() {
+        let dir = std::env::temp_dir().join(format!("aib-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_str().unwrap();
+        for (ct, read) in [
+            (112, true),
+            (aib_cloud::site::EDGE_CT, false),
+            (aib_cloud::site::TEMPLATE_CT, false),
+        ] {
+            let rec = json!({"site": "site2", "ct": ct, "ip": "10.77.0.12",
+                "hosts": "site2.example.net", "wp": 1, "tenant_id": "t-aaa"});
+            std::fs::write(dir.join("site2.json"), rec.to_string()).unwrap();
+            let got = tenant_sites("t-aaa", None, d);
+            assert_eq!(got.is_ok(), read, "reason: ct_{ct}");
+            let rc = answer_tenant("t-aaa", None, d, "sites", ALL);
+            assert_eq!(rc, if read { 0 } else { 3 }, "reason: answer_{ct}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Andy 11-10 / 11-11: a key bound to a customer reaches all of that customer's
     /// sites and nobody else's; roles are Ez2.PAGE's.
     #[test]
@@ -1068,6 +1098,54 @@ mod tests {
             2
         );
         assert_eq!(answer("site2", d, "login-link ops", ALL), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Who may only log in to a site by ssh gets no answer to any request, not even a site's
+    /// status or the list of sites, and opens no site; an entry written with that role is none.
+    #[test]
+    fn the_ssh_role_is_answered_nothing() {
+        let dir = std::env::temp_dir().join(format!("aib-sshrole-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        record(&dir, "site2", 112, Some("t-aaa"));
+        let d = dir.to_str().unwrap();
+        let ssh = &[Role::Ssh];
+        for ask in [
+            "status",
+            "logs nginx",
+            "backup",
+            "php-reload",
+            "cache flush",
+            "login-link",
+            "restart",
+        ] {
+            assert!(parse_request(ask).is_ok(), "{ask}");
+            assert_eq!(answer("site2", d, ask, ssh), 2, "reason: site {ask}");
+            let whole = format!("site site2 {ask}");
+            assert_eq!(
+                answer_tenant("t-aaa", None, d, &whole, ssh),
+                2,
+                "reason: tenant {ask}"
+            );
+        }
+        for ask in ["sites", "usage"] {
+            assert_eq!(
+                answer_tenant("t-aaa", None, d, ask, ssh),
+                2,
+                "reason: {ask}"
+            );
+        }
+        let mut opener = Recorder::new(Asked::Opening("s-abc123".to_owned()));
+        let open = "site create www.example.com";
+        assert_eq!(
+            answer_tenant_with("t-aaa", None, d, open, ssh, &mut opener),
+            2
+        );
+        assert!(opener.asked.is_empty(), "reason: no_site_opened");
+        let line = ["--tenant", "t-aaa", "--roles", "ssh"].map(str::to_owned);
+        let no = cmd(&line).unwrap_err();
+        assert!(no.starts_with("customer needs --roles"), "{no}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

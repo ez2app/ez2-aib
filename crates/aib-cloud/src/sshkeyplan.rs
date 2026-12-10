@@ -211,6 +211,29 @@ pub fn plan_remove(
     by: &str,
     now: &str,
 ) -> Result<Value, SshKeyBad> {
+    revoke(roster, site_tenant, code, fp, Some(by), now)
+}
+
+/// [`plan_remove`] of a removal that was already allowed and then cut off: who asked was judged
+/// when it began, and is not judged again (pv21 §5d; that member may be gone since).
+pub fn plan_finish_remove(
+    roster: &Value,
+    site_tenant: Option<&str>,
+    code: &str,
+    fp: &str,
+    now: &str,
+) -> Result<Value, SshKeyBad> {
+    revoke(roster, site_tenant, code, fp, None, now)
+}
+
+fn revoke(
+    roster: &Value,
+    site_tenant: Option<&str>,
+    code: &str,
+    fp: &str,
+    by: Option<&str>,
+    now: &str,
+) -> Result<Value, SshKeyBad> {
     let text = serde_json::to_string(roster).map_err(|_| SshKeyBad::RosterUnread)?;
     let read = roster::parse(&text, &[code]).map_err(|_| SshKeyBad::RosterUnread)?;
     tenant_ok(&read, site_tenant)?;
@@ -221,7 +244,7 @@ pub fn plan_remove(
         .get("members")
         .and_then(Value::as_array)
         .ok_or(SshKeyBad::RosterUnread)?;
-    let (bi, byer) = live_member(&read, raw, by)?;
+    let by = by.map(|id| live_member(&read, raw, id)).transpose()?;
     // parse keeps the order of members and keys: (mi, ki) is the same key in both
     let mut at = None;
     for (mi, m) in read.members.iter().enumerate() {
@@ -239,12 +262,14 @@ pub fn plan_remove(
         }
     }
     let (mi, ki) = at.ok_or(SshKeyBad::FpUnknown)?;
-    let own = mi == bi;
-    if own && !administers(byer, code) {
-        return Err(SshKeyBad::NotAdmin);
-    }
-    if !own && !(byer.roles.contains(&Role::Owner) && administers(byer, code)) {
-        return Err(SshKeyBad::NotOwnKey);
+    if let Some((bi, byer)) = by {
+        let own = mi == bi;
+        if own && !administers(byer, code) {
+            return Err(SshKeyBad::NotAdmin);
+        }
+        if !own && !(byer.roles.contains(&Role::Owner) && administers(byer, code)) {
+            return Err(SshKeyBad::NotOwnKey);
+        }
     }
     let mut out = roster.clone();
     let key = out
@@ -629,6 +654,46 @@ mod tests {
         );
     }
 
+    /// A person let into one site by ssh: an owner removes their key (held, paused or not), they remove
+    /// and add nothing themselves, nobody adds them a key, and an owner's add leaves them as is.
+    #[test]
+    fn an_ssh_user_is_removed_by_an_owner_and_given_no_key() {
+        const USER: &str = "u-00000000000000aa";
+        let since = || json!("2026-12-09T00:00:00Z");
+        for (held, paused) in [
+            (Value::Null, Value::Null),
+            (since(), Value::Null),
+            (Value::Null, since()),
+            (since(), since()),
+        ] {
+            let mut r = roster();
+            r["members"][1] = json!({"identity_id": USER, "roles": ["ssh"], "scope": ["site1"],
+                "sponsor": "c-0123456789abcdef", "held": held, "paused": paused, "keys": [ssh(KEY_B, FP_B, &["site1"])]});
+            let out = plan_remove(&r, Some("t1"), "site1", FP_B, "o1", NOW).unwrap();
+            assert_eq!(revoked_of(&out, 1), json!(NOW), "reason: owner_removes");
+            let mut back = out.clone();
+            back["members"][1]["keys"][0]["revoked"] = Value::Null;
+            assert_eq!(back, r, "reason: only_that_key_changed");
+            let own = plan_remove(&r, Some("t1"), "site1", FP_B, USER, NOW);
+            assert_eq!(own, Err(SshKeyBad::NotAdmin), "reason: not_their_own");
+            let other = plan_remove(&r, Some("t1"), "site1", FP_A, USER, NOW);
+            assert_eq!(other, Err(SshKeyBad::NotOwnKey), "reason: nor_another");
+            let k = key_d();
+            let add = |who| {
+                let a = ask(&k, who, Ticket::Sign(SHEET));
+                plan_add(&r, Some("t1"), &["t1"], &a).map(|x| x.0)
+            };
+            assert_eq!(add(USER), Err(SshKeyBad::NotAdmin), "reason: no_second_key");
+            assert_eq!(add("o1").unwrap()["members"][1], r["members"][1]);
+            // their own key again, with a later end
+            let b = crate::sshkey::valid_ssh_key(KEY_B).unwrap();
+            let mut again = ask(&b, USER, Ticket::Sign(SHEET));
+            (again.fingerprint, again.expect_fp) = (FP_B, Some(FP_B));
+            let longer = plan_add(&r, Some("t1"), &["t1"], &again).map(|x| x.0);
+            assert_eq!(longer, Err(SshKeyBad::NotAdmin), "reason: not_made_longer");
+        }
+    }
+
     /// The key must open the site; the site must be the roster's tenant's; a key already
     /// revoked is given back as it is.
     #[test]
@@ -653,6 +718,19 @@ mod tests {
         assert_eq!(
             plan_remove(&r, Some("t1"), "site1", FP_B, "o1", "now"),
             Err(SshKeyBad::ClockUnread)
+        );
+        // a removal cut off is finished without judging who asked again; the rest is as ever
+        assert_eq!(
+            plan_finish_remove(&r, Some("t1"), "site1", FP_B, NOW),
+            plan_remove(&r, Some("t1"), "site1", FP_B, "o1", NOW)
+        );
+        assert_eq!(
+            plan_finish_remove(&r, Some("t2"), "site1", FP_B, NOW),
+            Err(SshKeyBad::TenantMismatch)
+        );
+        assert_eq!(
+            plan_finish_remove(&r, Some("t1"), "site2", FP_B, NOW),
+            Err(SshKeyBad::FpUnknown)
         );
         let once = plan_remove(&r, Some("t1"), "site1", FP_B, "o1", NOW).unwrap();
         let twice = plan_remove(

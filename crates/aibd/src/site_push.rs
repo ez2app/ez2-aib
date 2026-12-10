@@ -670,7 +670,7 @@ mod tests {
             Ok(Some(Done::Undone {
                 push_id: id.into(),
                 removed: 1,
-                put_back: 2,
+                put_back: 1,
                 reloaded: true,
             }))
         );

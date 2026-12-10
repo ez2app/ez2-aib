@@ -27,15 +27,23 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
   `site_push_plan::ledger_rows` and the gate route test.
 - `result-push-succeeded.txt` / `result-push-undo-succeeded.txt`: root's result file for a v2 push
   (`check ok`; `check restored` has the same lines) and for its undo (`files_removed` = the files
-  the push added, `files_put_back` = the old folder's files read back, `reload ok` / `not_ready`
+  the push added, `files_put_back` = the old files it had replaced, `reload ok` / `not_ready`
   (a refused reload is said, not a failed undo; afb95 N1), `check undone`), written by the
-  `site_push_run` worker tests (push id pinned to `44`×16). A failure is `failed` + `code`; a
-  read-back that does not match is `needs_recovery` + `code push_restore_failed`, or
-  `push_undo_extra_files` when every old file is back but the plugin left new files in its folder
-  (afb95 N2: a person looks).
+  `site_push_run` worker tests (push id pinned to `44`×16). The lines after `check undone` are for a
+  person on the host and the gate passes none of them on: `files_left` (the plugin's own files),
+  `others_gone`, `home`, `active_before`, `active_after`; on a push `old_mixed yes` or `after_kept`.
+  A failure is `failed` + `code`. An undo that is refused leaves the site as it is:
+  `push_undo_changed_files`, `push_undo_folder_gone`, `push_undo_link`, `push_undo_not_kept`. Then a
+  person looks (`needs_recovery` + `code`): `push_restore_failed` when the read-back does not match,
+  `push_undo_site_broken` when the home page broke; `push-recheck` on the host ends it. A push may
+  also answer `push_undo_unfinished`, `push_path_taken`, `push_old_changed`.
 - `status-push-succeeded.txt` / `status-push-undo-succeeded.txt` (aeb5c #944 M, 18992): the gate's
   `site-op-status` answer for those two result files, written by `site_operation_dispatch`
   `answers_are_the_shared_fixtures_aibd_reads`. `status()` lets a push / push-undo result's own lines
   through (push_id, overwrite, active, files_*, reload, check), each in its grammar, for a push result
   only. aibd's `site_push` tests read these, never the result files: a line the gate drops turns
   both ends red.
+- `payload-ssh-user-{add,extend,stop}.txt` / `plan-ssh-user-{add,extend,stop}.txt`: the v3 bytes an owner
+  signs about a person let in by ssh (site_operation_proof test) and the gate's `site-plan` answer for the
+  same values (signedplan test; plan id `11`×32, nonce `22`×32 pinned). `name` is unpadded base64url. The
+  gate moves first, aibd follows.

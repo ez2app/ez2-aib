@@ -18,7 +18,7 @@ use crate::site_push_run::{Health, PushHost, PushJob, OLD_MAX};
 use std::process::Command;
 use std::time::Duration;
 
-const WP_CLI: &str = "/usr/local/bin/wp";
+pub const WP_CLI: &str = "/usr/local/bin/wp";
 /// the host's own path for `pct`
 const HOST_PATH: &str = "PATH=/usr/sbin:/usr/bin:/sbin:/bin";
 /// the site user's path inside the container
@@ -35,9 +35,14 @@ const SMALL_MAX: usize = 64 * 1024;
 
 /// `-z`-listing of the slug's folder: `ABSENT` (no NUL, never a sums line) when it is not there;
 /// a link where the folder should be, or anything else not a folder, is an error.
-const FILES_SH: &str = r#"cd "$1" || exit 4; if [ -L "$2" ]; then exit 5; fi; if [ ! -e "$2" ]; then printf ABSENT; exit 0; fi; [ -d "$2" ] || exit 6; exec find "$2" -type f -exec sha256sum -z -- {} +"#;
-/// remove the NUL-separated names on standard input, then the folders they leave empty
-const RM_SH: &str = r#"cd "$1" || exit 4; xargs -0r rm -f -- || exit 7; exec find "$2" -depth -mindepth 1 -type d -empty -delete"#;
+pub const FILES_SH: &str = r#"cd "$1" || exit 4; if [ -L "$2" ]; then exit 5; fi; if [ ! -e "$2" ]; then printf ABSENT; exit 0; fi; [ -d "$2" ] || exit 6; exec find "$2" -type f -exec sha256sum -z -- {} +"#;
+/// what in the slug's folder is no plain file: find's letter (`d`, `l`, …) and the path, NUL-ended;
+/// nothing when there is no folder
+const SHAPE_SH: &str = r#"cd "$1" || exit 4; if [ ! -e "$2" ] && [ ! -L "$2" ]; then exit 0; fi; exec find "$2" ! -type f -printf '%y%p\0'"#;
+/// remove the NUL-ended names on standard input: a file, or (`/` at its end) a folder if it is
+/// empty. Each is looked at once more: a link, itself or above it, ends the step before the file
+/// goes (a folder is left).
+const RM_SH: &str = r#"cd "$1" || exit 4; exec xargs -0r sh -c 'for f do case $f in */) d=1;; *) d=;; esac; p=${f%/}; while :; do if [ -L "$p" ]; then [ -n "$d" ] && continue 2; exit 255; fi; case $p in */*) p=${p%/*};; *) break;; esac; done; if [ -n "$d" ]; then rmdir -- "$f" 2>/dev/null; else rm -f -- "$f" || exit 255; fi; done; exit 0' sh"#;
 /// WordPress's own page for a fatal error (wp_die from the fatal error handler); UNVERIFIED wording
 pub const FATAL_MARKS: [&str; 2] = [
     "There has been a critical error on this website",
@@ -54,7 +59,12 @@ fn owned(v: &[&str]) -> Vec<String> {
 
 /// `cmd` as the site's own user in its container, both environments emptied.
 pub fn as_site(job: &PushJob, cmd: &[&str]) -> Vec<String> {
-    let ct = job.vmid.to_string();
+    in_site(job.vmid, &job.site, cmd)
+}
+
+/// [`as_site`] for a site named by its container and its code.
+pub fn in_site(vmid: u32, site: &str, cmd: &[&str]) -> Vec<String> {
+    let ct = vmid.to_string();
     let mut v = owned(&[
         "pct",
         "exec",
@@ -66,7 +76,7 @@ pub fn as_site(job: &PushJob, cmd: &[&str]) -> Vec<String> {
         "LC_ALL=C",
         "runuser",
         "-u",
-        &job.site,
+        site,
         "--",
         "env",
         "-i",
@@ -185,10 +195,48 @@ pub fn files_argv(job: &PushJob) -> Vec<String> {
     )
 }
 
+pub fn shape_argv(job: &PushJob) -> Vec<String> {
+    as_site(
+        job,
+        &["sh", "-c", SHAPE_SH, "sh", &kind_dir(job), &job.slug],
+    )
+}
+
+/// the files named on standard input (NUL-ended, taken as they are) as a tar, each with its bytes
 pub fn save_old_argv(job: &PushJob) -> Vec<String> {
     as_site(
         job,
-        &["tar", "-c", "-f", "-", "-C", &kind_dir(job), &job.slug],
+        &[
+            "tar",
+            "-c",
+            "--hard-dereference",
+            "--no-recursion",
+            "-f",
+            "-",
+            "-C",
+            &kind_dir(job),
+            "--null",
+            "--verbatim-files-from",
+            "-T",
+            "-",
+        ],
+    )
+}
+
+/// a tar on standard input compared with the site: each name on a line, an error when one differs
+pub fn same_argv(job: &PushJob) -> Vec<String> {
+    as_site(
+        job,
+        &[
+            "tar",
+            "-d",
+            "-v",
+            "--quoting-style=literal",
+            "-f",
+            "-",
+            "-C",
+            &kind_dir(job),
+        ],
     )
 }
 
@@ -209,12 +257,31 @@ pub fn unpack_argv(job: &PushJob) -> Vec<String> {
     )
 }
 
-pub fn remove_argv(job: &PushJob, whole: bool) -> Vec<String> {
-    if whole {
-        let slug = format!("{}/{}", kind_dir(job), job.slug);
-        return as_site(job, &["rm", "-rf", "--", &slug]);
+pub fn remove_argv(job: &PushJob) -> Vec<String> {
+    as_site(job, &["sh", "-c", RM_SH, "sh", &kind_dir(job)])
+}
+
+/// Names as [`save_old_argv`] and [`remove_argv`] read them.
+fn nul(names: &[String], end: &str) -> Vec<u8> {
+    let all: String = names.iter().map(|n| format!("{n}{end}\0")).collect();
+    all.into_bytes()
+}
+
+/// One of root's own tars, whole.
+fn read_tar(from: &std::path::Path) -> Result<Vec<u8>, ()> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW)
+        .open(from)
+        .map_err(|_| ())?;
+    let mut b = Vec::new();
+    f.take(OLD_MAX + 1).read_to_end(&mut b).map_err(|_| ())?;
+    if b.len() as u64 > OLD_MAX {
+        return Err(());
     }
-    as_site(job, &["sh", "-c", RM_SH, "sh", &kind_dir(job), &job.slug])
+    Ok(b)
 }
 
 /// `wp <kind> is-active <slug>` in plan §1's safe form: as the site's user first, then an empty
@@ -287,9 +354,13 @@ pub fn free_of(out: &str) -> Option<u64> {
 }
 
 /// The host.
-pub struct HostPush;
+#[derive(Default)]
+pub struct HostPush {
+    /// The card that asked.
+    pub card: Option<crate::cardcall::Planned>,
+}
 
-fn command(argv: &[String]) -> Command {
+pub fn command(argv: &[String]) -> Command {
     let mut c = Command::new(&argv[0]);
     c.args(&argv[1..])
         .env_clear()
@@ -311,6 +382,10 @@ fn all(argv: &[String], secs: u64, max: usize, input: &[u8]) -> Result<Vec<u8>, 
 }
 
 impl PushHost for HostPush {
+    fn still(&mut self) -> Result<(), &'static str> {
+        crate::site_operation_worker::card_still(self.card.as_ref())
+    }
+
     fn health(&mut self, job: &PushJob) -> Result<Health, ()> {
         // a page over PAGE_MAX is not believed: broken, not an error of the step
         Ok(
@@ -331,11 +406,30 @@ impl PushHost for HostPush {
         Ok((b != b"ABSENT").then_some(b))
     }
 
-    fn save_old(&mut self, job: &PushJob, to: &mut dyn std::io::Write) -> Result<(), ()> {
+    fn shape(&mut self, job: &PushJob) -> Result<Vec<u8>, ()> {
+        all(&shape_argv(job), STEP_SECS, LIST_MAX, b"")
+    }
+
+    fn save_old(
+        &mut self,
+        job: &PushJob,
+        names: &[String],
+        to: &mut dyn std::io::Write,
+    ) -> Result<(), ()> {
         // one byte past the limit read and handed on: the caller's own count stops it
         let cap = usize::try_from(OLD_MAX + 1).map_err(|_| ())?;
-        let (b, _) = run(&save_old_argv(job), TAR_SECS, cap, b"")?;
+        let (b, _) = run(&save_old_argv(job), TAR_SECS, cap, &nul(names, ""))?;
         to.write_all(&b).map_err(|_| ())
+    }
+
+    fn same(&mut self, job: &PushJob, from: &std::path::Path) -> Result<Vec<u8>, ()> {
+        all(&same_argv(job), TAR_SECS, LIST_MAX, &read_tar(from)?)
+    }
+
+    // opcache looks at a changed file again after 2 s (A8)
+    #[allow(clippy::disallowed_methods)]
+    fn settle(&mut self) {
+        std::thread::sleep(Duration::from_secs(3));
     }
 
     fn active(&mut self, job: &PushJob) -> Result<bool, ()> {
@@ -362,13 +456,9 @@ impl PushHost for HostPush {
         }
     }
 
-    fn remove(&mut self, job: &PushJob, files: &[String], whole: bool) -> Result<(), ()> {
-        let mut list = Vec::new();
-        for f in files {
-            list.extend_from_slice(f.as_bytes());
-            list.push(0);
-        }
-        all(&remove_argv(job, whole), STEP_SECS, SMALL_MAX, &list).map(|_| ())
+    fn remove(&mut self, job: &PushJob, files: &[String], dirs: &[String]) -> Result<(), ()> {
+        let list = [nul(files, ""), nul(dirs, "/")].concat();
+        all(&remove_argv(job), STEP_SECS, SMALL_MAX, &list).map(|_| ())
     }
 
     // statvfs field types differ by platform (fsblkcnt_t / c_ulong): a no-op on one, needed on
@@ -380,22 +470,7 @@ impl PushHost for HostPush {
     }
 
     fn put_back(&mut self, job: &PushJob, from: &std::path::Path) -> Result<(), ()> {
-        use std::io::Read;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut f = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(nix::libc::O_NOFOLLOW)
-            .open(from)
-            .map_err(|_| ())?;
-        let mut b = Vec::new();
-        f.by_ref()
-            .take(OLD_MAX + 1)
-            .read_to_end(&mut b)
-            .map_err(|_| ())?;
-        if b.len() as u64 > OLD_MAX {
-            return Err(());
-        }
-        all(&unpack_argv(job), TAR_SECS, SMALL_MAX, &b).map(|_| ())
+        all(&unpack_argv(job), TAR_SECS, SMALL_MAX, &read_tar(from)?).map(|_| ())
     }
 }
 
@@ -406,6 +481,7 @@ mod tests {
     fn job() -> PushJob {
         PushJob {
             gate_tenant: "acmetrade".into(),
+            serial: "0123456789abcdef".into(),
             tenant: "t-zz9zz9".into(),
             plan_id: "00".repeat(32),
             code: "abcdefgh".into(),
@@ -447,10 +523,11 @@ mod tests {
             health_argv(&j),
             free_argv(&j),
             files_argv(&j),
+            shape_argv(&j),
             save_old_argv(&j),
+            same_argv(&j),
             unpack_argv(&j),
-            remove_argv(&j, true),
-            remove_argv(&j, false),
+            remove_argv(&j),
             active_argv(&j),
         ];
         for a in &all {
@@ -463,11 +540,19 @@ mod tests {
         }
         // the writes land under the site's own wp-content/<kind>s, nowhere else
         assert!(unpack_argv(&j).ends_with(&owned(&["-C", "/var/www/s-ab12cd/wp-content/plugins"])));
+        // and the names come on standard input: no command line removes a folder with what is in it
         assert_eq!(
-            remove_argv(&j, true).last().unwrap(),
-            "/var/www/s-ab12cd/wp-content/plugins/shop-tools",
-            "reason: w4_whole_is_the_slug"
+            remove_argv(&j)[HEAD.len()..],
+            owned(&[
+                "sh",
+                "-c",
+                RM_SH,
+                "sh",
+                "/var/www/s-ab12cd/wp-content/plugins"
+            ]),
+            "reason: w4_remove_by_name"
         );
+        assert!(!RM_SH.contains("rm -r"), "reason: w4_no_rm_r");
         let u = unpack_argv(&j);
         assert!(
             u.contains(&"--no-same-owner".to_owned())
@@ -709,7 +794,7 @@ mod tests {
     #[test]
     fn the_scripts_take_their_paths_as_arguments_only() {
         // the folder and slug are $1 / $2 of a fixed script, never spliced into it
-        for s in [FILES_SH, RM_SH] {
+        for s in [FILES_SH, SHAPE_SH, RM_SH] {
             assert!(!s.contains("shop-tools") && !s.contains("/var/www"));
         }
         let f = files_argv(&job());
@@ -728,5 +813,150 @@ mod tests {
             "reason: files_no_link"
         );
         assert!(FILES_SH.contains("sha256sum -z"), "reason: files_nul");
+    }
+
+    /// The container's steps with this machine's own GNU tar, find and xargs, on a folder of the
+    /// test's own.
+    #[cfg(target_os = "linux")]
+    struct Real(std::path::PathBuf);
+
+    #[cfg(target_os = "linux")]
+    impl Real {
+        fn new(name: &str) -> Self {
+            let d = std::env::temp_dir().join(format!("aib-back-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(d.join("plugins")).unwrap();
+            Self(d)
+        }
+        fn put(&self, name: &str, body: &str) {
+            let p = self.0.join("plugins").join(name);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, body).unwrap();
+        }
+        fn get(&self, name: &str) -> Option<String> {
+            std::fs::read_to_string(self.0.join("plugins").join(name)).ok()
+        }
+        fn run(&self, argv: &[String], input: &[u8]) -> Result<Vec<u8>, ()> {
+            let here = self.0.join("plugins").to_str().unwrap().to_owned();
+            let a: Vec<String> = argv[HEAD.len()..]
+                .iter()
+                .map(|w| w.replace("/var/www/s-ab12cd/wp-content/plugins", &here))
+                .collect();
+            all(&a, 20, LIST_MAX, input)
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Drop for Real {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_real_tar_saves_compares_and_puts_back_only_the_named_files() {
+        let (r, j) = (Real::new("tar"), job());
+        let names = owned(&[
+            "shop-tools/- b c.php",
+            "shop-tools/--version",
+            "shop-tools/inc/中文.php",
+            "shop-tools/one.php",
+            "shop-tools/two.php",
+        ]);
+        for n in &names {
+            r.put(n, "old");
+        }
+        let two = r.0.join("plugins/shop-tools/two.php");
+        std::fs::remove_file(&two).unwrap();
+        std::fs::hard_link(r.0.join("plugins/shop-tools/one.php"), &two).unwrap();
+        r.put("shop-tools/own.log", "own");
+        let tar = r.run(&save_old_argv(&j), &nul(&names, "")).unwrap();
+        let want: String = names.iter().map(|n| format!("{n}\n")).collect();
+        assert_eq!(
+            r.run(&same_argv(&j), &tar),
+            Ok(want.into_bytes()),
+            "reason: names_as_given"
+        );
+        r.put("shop-tools/one.php", "other");
+        assert!(r.run(&same_argv(&j), &tar).is_err(), "reason: differs");
+        r.put("shop-tools/own.log", "own 2");
+        for n in &names {
+            let _ = std::fs::remove_file(r.0.join("plugins").join(n));
+        }
+        r.run(&unpack_argv(&j), &tar).unwrap();
+        for n in &names {
+            assert_eq!(r.get(n).as_deref(), Some("old"), "reason: back {n}");
+        }
+        assert_eq!(r.get("shop-tools/own.log").as_deref(), Some("own 2"));
+        // a file gone: no tar taken for whole; no names: a tar of nothing
+        let none = nul(&owned(&["shop-tools/none.php"]), "");
+        assert!(r.run(&save_old_argv(&j), &none).is_err(), "reason: gone");
+        let empty = r.run(&save_old_argv(&j), b"").unwrap();
+        assert_eq!(r.run(&same_argv(&j), &empty), Ok(Vec::new()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_real_remove_follows_no_link_and_takes_only_empty_folders() {
+        use std::os::unix::fs::symlink;
+        let (r, j) = (Real::new("rm"), job());
+        let at = |n: &str| r.0.join("plugins").join(n);
+        assert_eq!(r.run(&shape_argv(&j), b""), Ok(Vec::new()), "reason: none");
+        for n in ["- a b.php", "inc/a.php", "logs/new.php", "logs/own.log"] {
+            r.put(&format!("shop-tools/{n}"), "x");
+        }
+        r.put("other/inc/a.php", "other");
+        symlink("../other", at("shop-tools/to-other")).unwrap();
+        let shape = r.run(&shape_argv(&j), b"").unwrap();
+        let mut seen: Vec<&str> = std::str::from_utf8(&shape)
+            .unwrap()
+            .split_terminator('\0')
+            .collect();
+        seen.sort_unstable();
+        assert_eq!(
+            seen,
+            [
+                "dshop-tools",
+                "dshop-tools/inc",
+                "dshop-tools/logs",
+                "lshop-tools/to-other"
+            ]
+        );
+        let ask = |files: &[&str], dirs: &[&str]| {
+            [nul(&owned(files), ""), nul(&owned(dirs), "/")].concat()
+        };
+        // through the link: stopped, with what comes after it
+        let through = ask(
+            &["shop-tools/to-other/inc/a.php", "shop-tools/inc/a.php"],
+            &[],
+        );
+        assert!(r.run(&remove_argv(&j), &through).is_err(), "reason: link");
+        assert_eq!(r.get("other/inc/a.php").as_deref(), Some("other"));
+        assert!(at("shop-tools/inc/a.php").exists(), "reason: stopped");
+        let all = ask(
+            &[
+                "shop-tools/- a b.php",
+                "shop-tools/inc/a.php",
+                "shop-tools/logs/new.php",
+                "shop-tools/not-there.php",
+            ],
+            &[
+                "shop-tools/to-other/inc",
+                "shop-tools/to-other",
+                "shop-tools/logs",
+                "shop-tools/inc",
+                "shop-tools",
+            ],
+        );
+        r.run(&remove_argv(&j), &all).unwrap();
+        assert!(!at("shop-tools/- a b.php").exists() && !at("shop-tools/inc").exists());
+        assert_eq!(r.get("shop-tools/logs/own.log").as_deref(), Some("x"));
+        assert!(at("shop-tools/to-other").is_symlink() && at("other/inc/a.php").exists());
+        r.run(&remove_argv(&j), b"").unwrap();
+        // the folder itself a link: seen as one, and nothing behind it
+        std::fs::remove_dir_all(at("shop-tools")).unwrap();
+        symlink("other", at("shop-tools")).unwrap();
+        assert_eq!(r.run(&shape_argv(&j), b""), Ok(b"lshop-tools\0".to_vec()));
     }
 }

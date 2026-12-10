@@ -3,6 +3,11 @@ action push-undo
 site_code abcdefgh
 push_id 44444444444444444444444444444444
 files_removed 1
-files_put_back 2
+files_put_back 1
 reload ok
 check undone
+files_left 0
+others_gone 0
+home ok
+active_before yes
+active_after yes

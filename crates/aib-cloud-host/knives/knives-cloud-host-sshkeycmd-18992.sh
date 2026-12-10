@@ -59,8 +59,8 @@ sc '        stuck |= back.is_err();' \
    '        stuck |= back.is_err() && false; // knife' \
    a_failed_add_puts_back_what_it_wrote_last_first
 # SC13 the container's file is not put back
-sc '    undo.push(Undo::Ct(text_of(&ct_before)));' \
-   '    let _ = Undo::Ct(text_of(&ct_before)); // knife' \
+sc '    undo.push(ct_back);' \
+   '    let _ = ct_back; // knife' \
    a_failed_add_puts_back_what_it_wrote_last_first
 # SC14 the jump file is not put back when the hop does not come on
 sc '        Ok(b) => undo.push(Undo::Jump(b)),' \
@@ -95,16 +95,16 @@ sc '        Ok(still) => still.is_empty(),' \
    '        Ok(still) => still.is_empty() || !still.is_empty(), // knife' \
    a_remove_revokes_narrows_disconnects_and_turns_the_hop_off_when_none_is_left
 # SC22 a hand-made jump-file line left is not counted
-sc '            done.legacy_lines += kept.iter().filter(|l| !tool_shaped_jump(l)).count();' \
-   '            done.legacy_lines += kept.iter().filter(|l| !tool_shaped_jump(l) && false).count(); // knife' \
+sc '            done.legacy_lines += t.left.iter().filter(|l| !tool_shaped_jump(l)).count();' \
+   '            done.legacy_lines += t.left.iter().filter(|l| !tool_shaped_jump(l) && false).count(); // knife' \
    a_remove_takes_the_key_from_hand_made_lines_and_counts_the_others
 # SC23 a hand-made line holding the removed key is left
 sc '        .filter(|l| !l.split_whitespace().any(|w| w == base64))' \
    '        .filter(|l| !l.split_whitespace().any(|w| w == base64) || !tool_shaped_jump(l)) // knife' \
    a_remove_takes_the_key_from_hand_made_lines_and_counts_the_others
 # SC24 remove narrows only the site it was asked at
-sc '    for s in &sites {' \
-   '    for s in sites.iter().take(1) { // knife' \
+sc '    for opened in &sites {' \
+   '    for opened in sites.iter().take(1) { // knife' \
    a_remove_takes_the_key_from_every_site_it_opens
 # SC25 a jump file that still holds the removed key leaves the hop on while another key is live
 sc '    if (none_left || jump_failed) && site.hop_on && host.hop_off(held, code).is_err() {' \
@@ -119,8 +119,8 @@ sc '        Ok(None) => done.ct_skipped += 1,' \
    '        Ok(None) => done.ct_skipped += 0, // knife' \
    a_remove_says_when_a_container_was_not_running
 # SC28 after a failed jump file the container's file is skipped
-sc '    match host.read_ct_keys(site.vmid, code) {' \
-   '    match if jump_failed { Ok(None) } else { host.read_ct_keys(site.vmid, code) } { // knife' \
+sc '    match ct_in_turn(host, held, site.vmid, code) {' \
+   '    match if jump_failed { Ok(None) } else { ct_in_turn(host, held, site.vmid, code) } { // knife' \
    a_remove_that_cannot_write_the_jump_file_still_disconnects_and_turns_the_hop_off
 # SC29 a site whose record names another tenant is judged with this roster
 sc '        Ok(Some(s)) if s.tenant == tenant => s,' \
@@ -178,3 +178,21 @@ sc '    if !f.metadata().is_ok_and(|m| m.is_file()) {' \
 sc '        (aib_cloud::sshkeyplan::Ticket::Sign(_), None) => {' \
    '        (aib_cloud::sshkeyplan::Ticket::Sign(_), None) if false => { // knife' \
    the_key_is_read_in_time_from_a_regular_file_and_a_sheet_needs_the_internal_list
+# LW1 the key file is not read before the host lock (red on key_not_read_before_the_lock: the add is not done)
+sc '        Asked::Add { key_file, .. } => Some((at.read_key)(key_file)),' \
+   '        Asked::Add { .. } => None, // knife' \
+   the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
+# LW2 a remove does not wait for a busy lock (red on remove_did_not_wait)
+sc '        Asked::Remove { .. } => REMOVE_LOCK_TRIES,' \
+   '        Asked::Remove { .. } => REMOVE_LOCK_TRIES * 0, // knife' \
+   the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
+# LW3 any refusal of the lock is waited for (red on a_cut_off_holder_was_waited_for: 60 waits, then unread all the same)
+sc '            (Err(e), None) if crate::opstore::busy(&e) && waited < tries => {' \
+   '            (Err(e), None) if !e.is_empty() && waited < tries => { // knife' \
+   the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
+# LW4 a live holder's refusal is not told from the others (red first on busy_add_not_refused: a busy add says unread:host_lock)
+python3 -I scripts/knife.py crates/aib-cloud-host/src/opstore.rs \
+  '    refusal.starts_with(BUSY)' \
+  '    refusal.starts_with(BUSY) && refusal.is_empty() // knife' \
+  --expect-fail "sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one" \
+  -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one"

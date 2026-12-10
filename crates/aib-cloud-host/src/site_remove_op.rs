@@ -20,6 +20,9 @@ pub trait RemoveOpHost {
     /// The host lock, the one site openings and archives take.
     fn lock(&mut self) -> Result<(), &'static str>;
     fn unlock(&mut self);
+    /// Asked once the lock is held: whether the card that asked may still. `Err` is the result
+    /// code; nothing is changed.
+    fn still(&mut self) -> Result<(), &'static str>;
     /// The site record (`sites/<site>.json`).
     fn record(&mut self, site: &str) -> Result<Value, String>;
     /// The archive record of a container code; `Ok(None)`: none.
@@ -78,7 +81,10 @@ pub fn remove(
     if let Err(c) = host.lock() {
         return Done::Failed(c);
     }
-    let done = remove_locked(host, gate_tenant, row, op, removed_at);
+    let done = match host.still() {
+        Ok(()) => remove_locked(host, gate_tenant, row, op, removed_at),
+        Err(c) => Done::Failed(c),
+    };
     host.unlock();
     done
 }
@@ -210,6 +216,16 @@ pub struct HostRemoveOp {
     stamp: String,
 }
 
+impl HostRemoveOp {
+    /// For the card that asked.
+    pub fn of(card: Option<crate::cardcall::Planned>) -> Self {
+        HostRemoveOp {
+            archive: crate::site_archive::HostArchive::of(card),
+            stamp: String::new(),
+        }
+    }
+}
+
 /// The container's host-information mask folder (`<ct>`), put aside like the sheets did.
 const MASK_STATE: &str = "/var/lib/ez2-host-state/mask";
 
@@ -319,6 +335,10 @@ fn aside(from: &std::path::Path, stamp: &str, name: &str) -> Result<(), String> 
 }
 
 impl RemoveOpHost for HostRemoveOp {
+    fn still(&mut self) -> Result<(), &'static str> {
+        crate::site_archive::ArchiveHost::still(&mut self.archive)
+    }
+
     fn lock(&mut self) -> Result<(), &'static str> {
         use crate::site_archive::ArchiveHost;
         self.stamp = crate::opstore::op_id(crate::probe::unix_now(), [0; 4])
@@ -534,6 +554,7 @@ mod tests {
         destroyed: bool,
         unlist_ok: bool,
         named: bool,
+        stopped: bool,
     }
 
     impl Default for Fake {
@@ -553,11 +574,40 @@ mod tests {
                 destroyed: false,
                 unlist_ok: true,
                 named: false,
+                stopped: false,
             }
         }
     }
 
+    /// A card stopped while the removal waited for the lock: the lock given back, nothing else.
+    #[test]
+    fn a_card_stopped_while_it_waited_removes_nothing() {
+        let mut h = Fake {
+            stopped: true,
+            ..Fake::default()
+        };
+        let row = Ct {
+            code: CODE.into(),
+            vmid: 115,
+            site: SITE.into(),
+            domain: "shop.example.test".into(),
+            mark: crate::gate::Mark::Live,
+        };
+        assert_eq!(
+            remove(&mut h, "acmetrade", &row, "op", "20261210T000000Z"),
+            Done::Failed("card_stopped")
+        );
+        assert_eq!(h.calls, ["lock", "still", "unlock"]);
+    }
+
     impl RemoveOpHost for Fake {
+        fn still(&mut self) -> Result<(), &'static str> {
+            if self.stopped {
+                self.calls.push("still".into());
+                return Err("card_stopped");
+            }
+            Ok(())
+        }
         fn lock(&mut self) -> Result<(), &'static str> {
             self.calls.push("lock".into());
             Ok(())

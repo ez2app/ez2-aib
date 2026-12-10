@@ -73,12 +73,12 @@ k site_push_run.rs '    let landed = wrote && landed(host, job, pkg);' \
   '    let landed = wrote && (landed(host, job, pkg) || true);' \
   site_push_run::tests::w11_a_package_that_does_not_land_as_sent_is_put_back
 # SP14 a broken site after the push is kept (W5)
-k site_push_run.rs 'matches!(host.health(job), Ok(Health::Ok));' \
-  '(matches!(host.health(job), Ok(Health::Ok)) || true);' \
+k site_push_run.rs 'host.reload(job).is_ok() && matches!(host.health(job), Ok(Health::Ok));' \
+  'host.reload(job).is_ok() && (matches!(host.health(job), Ok(Health::Ok)) || true);' \
   site_push_run::tests::w5_a_push_that_breaks_the_site_is_put_back
 # SP15 a put-back that does not read back is called restored (W6)
-k site_push_run.rs '            Ok(Some(out)) => sums(&out, &job.slug).ok() == old,' \
-  '            Ok(Some(out)) => sums(&out, &job.slug).ok() == old || true,' \
+k site_push_back.rs '                Some(o) => seen.sum(n) == Some(o),' \
+  '                Some(o) => seen.sum(n) == Some(o) || true,' \
   site_push_run::tests::w6_a_put_back_that_does_not_read_back_needs_a_person
 # SP16 the old folder's cap (W10)
 k site_push_run.rs '        if self.n.saturating_add(b.len() as u64) > OLD_MAX {' \
@@ -101,8 +101,8 @@ k site_push_run.rs '    (b.len() as u64 <= OLD_MAX).then_some(b)' \
   '    (b.len() as u64 <= OLD_MAX - 1).then_some(b)' \
   site_push_run::tests::u7_a_keep_file_longer_than_root_writes_is_refused_not_cut
 # SP21 an older push's keep folder stays (afb95 M2)
-k site_push_run.rs $'        prune(&dir);\n        return Done::Succeeded(result(job, push_id, &counts, "ok"));' \
-  '        return Done::Succeeded(result(job, push_id, &counts, "ok"));' \
+k site_push_run.rs $'        prune(&dir);\n        let mut lines = result(job, push_id, &counts, "ok");' \
+  '        let mut lines = result(job, push_id, &counts, "ok");' \
   site_push_run::tests::u8_root_keeps_only_the_folders_an_undo_or_a_person_can_use
 # SP22 a needs_recovery push's keep folder goes (afb95 M2, the other way)
 k site_push_run.rs '                && (r.state == "needs_recovery" || (r.state == "applied" && Some(id) == last))' \
@@ -115,22 +115,22 @@ k site_push_run.rs '    let row = match plan::undoable(&rows, &u.push_id) {' \
   '    let row = match rows.iter().find(|r| r.push_id == u.push_id).ok_or("push_id_unknown") {' \
   site_push_run::tests::u3_only_the_last_standing_push_is_taken_back
 # SP24 an undo that does not read back is called undone
-k site_push_run.rs '                Ok(now) if Some(&now) == old.as_ref() => Back::Same,' \
-  '                Ok(now) if Some(&now) == old.as_ref() || true => Back::Same,' \
+k site_push_back.rs '            .filter(|now| self.is_back(now))' \
+  '            .filter(|now| self.is_back(now) || true)' \
   site_push_run::tests::u4_an_undo_that_does_not_read_back_needs_a_person
-# SP25 an undo goes on without what the push kept
-k site_push_run.rs '        (Some(s), None) => {' \
-  '        (Some(s), _) => {' \
+# SP25 an undo goes on without root's tar of the old files
+k site_push_back.rs '        if !kept.replaced().is_empty() && !tar.is_ok_and(|m| m.is_file()) {' \
+  '        if !kept.replaced().is_empty() && !tar.is_ok_and(|m| m.is_file()) && false {' \
   site_push_run::tests::u5_what_the_push_kept_is_needed_before_anything_is_touched
-# SP26 files the plugin wrote said as a plain restore failure (afb95 N2)
-k site_push_run.rs '            "push_undo_extra_files"' \
-  '            "push_restore_failed"' \
-  site_push_run::tests::u9_files_the_plugin_wrote_after_the_push_are_said_and_a_refused_reload_is_not_a_failure
+# SP26 the home page asked at once after a reload refused: PHP still has the pushed files
+k site_push_run.rs $'    if !reloaded {\n        host.settle();' \
+  $'    if !reloaded && false {\n        host.settle();' \
+  site_push_run::tests::u9_a_refused_reload_is_not_a_failure
 
 # ---- the host's argv (site_push_host.rs)
 # SP27 a step runs as root, not the site's user (H1, W4)
-k site_push_host.rs $'        "-u",\n        &job.site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
-  $'        "-u",\n        "root",\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
+k site_push_host.rs $'        "-u",\n        site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
+  $'        "-u",\n        [site, "root"][1],\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
   site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
 # SP28 tar keeps the package's owners (W4)
 k site_push_host.rs $'            "-x",\n            "--no-same-owner",' \
@@ -226,8 +226,8 @@ k site_push_run.rs '        site: row.site.clone(),' \
   '        site: row.code.clone(),' \
   site_push_run::tests::check_finds_the_job_and_the_package
 # SP49 every container step runs as a user named by the container code
-k site_push_host.rs $'        &job.site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);' \
-  $'        &job.code,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);' \
+k site_push_host.rs '    in_site(job.vmid, &job.site, cmd)' \
+  '    in_site(job.vmid, &job.code, cmd)' \
   site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
 # SP50 the package lands in a folder named by the container code
 k site_push_host.rs '    format!("/var/www/{}/wp-content/{}s", job.site, job.kind)' \

@@ -478,6 +478,10 @@ impl OwnerRequest<'_> {
 /// | `create` | yes | yes | — | — | — | — |
 /// | `administer` (login link) | yes | yes | — | — | — | — |
 ///
+/// `ssh` (a person the customer lets into one site by ssh) is ours, not Ez2.PAGE's, and may do
+/// none of these: it opens no request, no link and no list, only its own key's login
+/// ([`crate::roster`]). Every operation names who may, so a new one is not the `ssh` role's.
+///
 /// So, as there: an editor works on a site but changing what is live is the
 /// publisher's, and figures and logs are the analyst's. `admin` is the platform's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -494,6 +498,8 @@ pub enum Role {
     Analyst,
     /// Sees what is there.
     Viewer,
+    /// Logs in to one site by ssh, and nothing else (a roster's `ssh` member).
+    Ssh,
 }
 
 impl Role {
@@ -506,15 +512,18 @@ impl Role {
             "publisher" => Role::Publisher,
             "analyst" => Role::Analyst,
             "viewer" => Role::Viewer,
+            "ssh" => Role::Ssh,
             _ => return None,
         })
     }
 
     /// Whether this role alone may do an operation: Ez2.PAGE's policy table.
     pub fn may(self, operation: Operation) -> bool {
-        use Role::{Admin, Analyst, Editor, Owner, Publisher};
+        use Role::{Admin, Analyst, Editor, Owner, Publisher, Viewer};
         match operation {
-            Operation::ReadPrivate => true,
+            Operation::ReadPrivate => {
+                matches!(self, Owner | Admin | Editor | Publisher | Analyst | Viewer)
+            }
             Operation::Edit => matches!(self, Owner | Admin | Editor),
             Operation::Publish => matches!(self, Owner | Admin | Publisher),
             Operation::ViewAnalytics => matches!(self, Owner | Admin | Analyst),
@@ -527,11 +536,12 @@ impl Role {
 
 /// The roles of a key, out of the comma-separated word in its entry (`editor,publisher`).
 /// `None` when the word is empty, names a role twice or names something that is not a
-/// role: an entry we wrote wrongly gives no rights at all rather than some.
+/// role: an entry we wrote wrongly gives no rights at all rather than some. `ssh` is no role of
+/// an entry: who has it has no entry key.
 pub fn parse_roles(word: &str) -> Option<alloc::vec::Vec<Role>> {
     let mut roles = alloc::vec::Vec::new();
     for part in word.split(',') {
-        let role = Role::parse(part)?;
+        let role = Role::parse(part).filter(|r| *r != Role::Ssh)?;
         if roles.contains(&role) {
             return None;
         }
@@ -1148,12 +1158,17 @@ mod tests {
             Role::Publisher,
             Role::Analyst,
             Role::Viewer,
+            Role::Ssh,
         ];
         let who = |operation: Operation| -> alloc::vec::Vec<Role> {
             all.iter().copied().filter(|r| r.may(operation)).collect()
         };
         // the table, row by row, as ez2-page-tenant-authorization has it
-        assert_eq!(who(Operation::ReadPrivate), all);
+        assert_eq!(
+            who(Operation::ReadPrivate),
+            all[..6],
+            "reason: ssh_reads_nothing"
+        );
         assert_eq!(
             who(Operation::Edit),
             [Role::Owner, Role::Admin, Role::Editor]
@@ -1212,6 +1227,8 @@ mod tests {
             "Editor",
             "root",
             "editor publisher",
+            "ssh",
+            "owner,ssh",
         ] {
             assert_eq!(parse_roles(bad), None, "{bad:?}");
         }

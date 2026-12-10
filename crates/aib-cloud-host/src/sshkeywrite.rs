@@ -142,10 +142,11 @@ impl WriteBad {
 }
 
 /// The temporary file next to `path`: the same directory, so the rename never crosses a
-/// file system.
-pub fn temp_path(path: &Path) -> PathBuf {
+/// file system. Its name carries the operation: one left by an operation that was cut does not
+/// stop the next (afb95 on sheet 2b r9, L1).
+pub fn temp_path(path: &Path, op: &str) -> PathBuf {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-    path.with_file_name(format!(".{}.ez2new", name.unwrap_or_default()))
+    path.with_file_name(format!(".{}.{op}.ez2new", name.unwrap_or_default()))
 }
 
 /// Opens `path` for reading without following a link: `Ok(None)` when it is not there.
@@ -203,7 +204,7 @@ pub fn read_before(path: &Path) -> Result<Before, &'static str> {
 
 /// Whether `path` reads back as `want`: a regular file opened without following a link,
 /// owned by `owner`, mode 0644, word for word `want`; `None` = it is not there at all.
-fn reads_back(path: &Path, owner: Owner, want: Option<&[u8]>) -> bool {
+pub(crate) fn reads_back(path: &Path, owner: Owner, want: Option<&[u8]>) -> bool {
     let Ok(f) = open_nofollow(path) else {
         return false;
     };
@@ -231,8 +232,13 @@ fn reads_back(path: &Path, owner: Owner, want: Option<&[u8]>) -> bool {
 /// Puts `bytes` at `path` by the temporary file and a rename: the temporary file must not be
 /// there yet; it is owned by `owner`, mode 0644, synced, then renamed and the directory
 /// synced. A temporary file this wrote and could not rename is removed again.
-fn swap_in(path: &Path, bytes: &[u8], owner: Owner) -> Result<(), &'static str> {
-    let tmp = temp_path(path);
+pub(crate) fn swap_in(
+    path: &Path,
+    bytes: &[u8],
+    owner: Owner,
+    op: &str,
+) -> Result<(), &'static str> {
+    let tmp = temp_path(path, op);
     let mut f = match OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -267,12 +273,12 @@ fn swap_in(path: &Path, bytes: &[u8], owner: Owner) -> Result<(), &'static str> 
 
 /// Puts back what [`read_before`] kept, by the same steps, and reads it back: the kept bytes
 /// written whole, or the file removed when there was none. `Ok` only when it reads back.
-pub fn put_back(_held: &Held, path: &Path, before: &Before, owner: Owner) -> Result<(), ()> {
+pub fn put_back(held: &Held, path: &Path, before: &Before, owner: Owner) -> Result<(), ()> {
     dir_safe(path, owner).map_err(|_| ())?;
-    put_back_unlocked(path, before, owner)
+    put_back_unlocked(path, before, owner, held.op())
 }
 
-fn put_back_unlocked(path: &Path, before: &Before, owner: Owner) -> Result<(), ()> {
+fn put_back_unlocked(path: &Path, before: &Before, owner: Owner, op: &str) -> Result<(), ()> {
     match before {
         Before::Absent => {
             match fs::remove_file(path) {
@@ -290,7 +296,7 @@ fn put_back_unlocked(path: &Path, before: &Before, owner: Owner) -> Result<(), (
         }
         Before::Was(bytes) => {
             // what was there might be refused by ssh-keygen today: it goes back as it was
-            swap_in(path, bytes, owner).map_err(|_| ())?;
+            swap_in(path, bytes, owner, op).map_err(|_| ())?;
             if reads_back(path, owner, Some(bytes)) {
                 Ok(())
             } else {
@@ -317,7 +323,7 @@ pub fn write_key_file(
 /// [`write_key_file`] with `between` run after the rename and before the read-back: tests
 /// change the file there to see the read-back put the old one back.
 fn write_key_file_then(
-    _held: &Held,
+    held: &Held,
     path: &Path,
     text: &str,
     owner: Owner,
@@ -335,7 +341,7 @@ fn write_key_file_then(
     if text.lines().any(|l| !lines.reads(l)) {
         return Err(WriteBad::Refused("keygen_rejects_line"));
     }
-    match swap_in(path, text.as_bytes(), owner) {
+    match swap_in(path, text.as_bytes(), owner, held.op()) {
         Ok(()) => {}
         // the temporary file was there before us: not ours, nothing touched (the caller's log
         // line names [`temp_path`], 001c4 N4)
@@ -346,7 +352,7 @@ fn write_key_file_then(
         // the rename or the directory sync failed (`swap_failed`: the file may or may not be
         // the new one); put the old one back all the same and read it back
         Err(w) => {
-            return match put_back_unlocked(path, &before, owner) {
+            return match put_back_unlocked(path, &before, owner, held.op()) {
                 Ok(()) => Err(WriteBad::RolledBack(w)),
                 Err(()) => Err(WriteBad::Stuck(w, path.to_path_buf())),
             }
@@ -356,7 +362,7 @@ fn write_key_file_then(
     if reads_back(path, owner, Some(text.as_bytes())) {
         return Ok(before);
     }
-    match put_back_unlocked(path, &before, owner) {
+    match put_back_unlocked(path, &before, owner, held.op()) {
         Ok(()) => Err(WriteBad::RolledBack("readback_differs")),
         Err(()) => Err(WriteBad::Stuck("readback_differs", path.to_path_buf())),
     }
@@ -369,6 +375,7 @@ mod tests {
     use crate::opstore::{with_held, LockPaths};
     use std::cell::RefCell;
 
+    const OP: &str = "20261210T000000Z-5a5b5c5d";
     const BOOT: &str = "0b0b0b0b-0000-4000-8000-000000000001";
     const LINE_A: &str = "restrict,port-forwarding,permitopen=\"10.77.0.12:22\",expiry-time=\"202701010000Z\",command=\"/usr/sbin/nologin\" ssh-ed25519 AAAAa a@x\n";
     const LINE_B: &str = "restrict,port-forwarding,permitopen=\"10.77.0.12:22\",expiry-time=\"202701010000Z\",command=\"/usr/sbin/nologin\" ssh-ed25519 AAAAb b@x\n";
@@ -423,7 +430,7 @@ mod tests {
         stat.push_str(" 77 0 0\n");
         fs::write(pd.join("stat"), stat).unwrap();
         let mut out = None;
-        with_held(&p, "20261210T000000Z-5a5b5c5d", pid, |h| {
+        with_held(&p, OP, pid, |h| {
             out = Some(f(h));
             Ok(())
         })
@@ -456,7 +463,7 @@ mod tests {
         assert_eq!(got, Ok(Before::Absent));
         assert_eq!(fs::read_to_string(&f).unwrap(), text);
         assert_eq!(fs::metadata(&f).unwrap().mode() & 0o7777, 0o644);
-        assert!(!temp_path(&f).exists(), "reason: temp_gone");
+        assert!(!temp_path(&f, OP).exists(), "reason: temp_gone");
         assert_eq!(*lines.asked.borrow(), 2, "reason: every_line_asked");
         // and an empty text is an empty file: nobody comes in
         let again = locked(&d, |h| write_key_file(h, &f, "", me(&d), &all()));
@@ -471,11 +478,11 @@ mod tests {
         let d = scratch("temp");
         let f = d.join("keys/ez2j-site1");
         put(&f, LINE_A.as_bytes(), 0o644);
-        put(&temp_path(&f), b"somebody else's\n", 0o600);
+        put(&temp_path(&f, OP), b"somebody else's\n", 0o600);
         let got = locked(&d, |h| write_key_file(h, &f, LINE_B, me(&d), &all()));
         assert_eq!(got, Err(WriteBad::Refused("temp_exists")));
         assert_eq!(got.unwrap_err().exit_code(), 2);
-        assert_eq!(fs::read(temp_path(&f)).unwrap(), b"somebody else's\n");
+        assert_eq!(fs::read(temp_path(&f, OP)).unwrap(), b"somebody else's\n");
         assert_eq!(fs::read_to_string(&f).unwrap(), LINE_A);
     }
 
@@ -493,7 +500,7 @@ mod tests {
         let got = locked(&d, |h| write_key_file(h, &f, &text, me(&d), &lines));
         assert_eq!(got, Err(WriteBad::Refused("keygen_rejects_line")));
         assert_eq!(fs::read_to_string(&f).unwrap(), LINE_A);
-        assert!(!temp_path(&f).exists());
+        assert!(!temp_path(&f, OP).exists());
         // a text whose last line is not ended is refused too: sshd would glue the next to it
         let cut = locked(&d, |h| {
             write_key_file(h, &f, LINE_B.trim_end(), me(&d), &all())
@@ -537,7 +544,7 @@ mod tests {
         assert_eq!(got.unwrap_err().exit_code(), 4);
         assert_eq!(fs::read_to_string(&f).unwrap(), LINE_A);
         assert_eq!(fs::metadata(&f).unwrap().mode() & 0o7777, 0o644);
-        assert!(!temp_path(&f).exists());
+        assert!(!temp_path(&f, OP).exists());
         // the wrong mode is not reading back either
         let got = locked(&d, |h| {
             write_key_file_then(h, &f, LINE_B, me(&d), &all(), |p| {
@@ -671,8 +678,8 @@ mod tests {
             [2, 4, 7]
         );
         assert_eq!(
-            temp_path(Path::new("/etc/ssh/authorized_keys/ez2j-site1")),
-            PathBuf::from("/etc/ssh/authorized_keys/.ez2j-site1.ez2new")
+            temp_path(Path::new("/etc/ssh/authorized_keys/ez2j-site1"), OP),
+            PathBuf::from("/etc/ssh/authorized_keys/.ez2j-site1.20261210T000000Z-5a5b5c5d.ez2new")
         );
     }
 }
