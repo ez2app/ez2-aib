@@ -163,11 +163,19 @@ fn ledger(state: &Path, code: &str) -> Result<Option<String>, ()> {
 /// `$2` bytes, the newest kept. First one line: `ok` and the container's offset from UTC (the web
 /// server writes local time), `absent`, or `unread`. A folder that cannot be looked into is
 /// `unread`, and so is a link: neither says the file is not there.
+///
+/// A file just rotated is empty while the error is in the one before it, so `.1` is read in front of
+/// it. Older ones are packed and not read: ` older` after the offset says there are some.
 const FILE_SH: &str = "n=\"$1\"; b=\"$2\"; shift 2; for f in \"$@\"; do d=\"${f%/*}\"; \
 [ -d \"$d\" ] && [ -x \"$d\" ] || { echo unread; exit 0; }; \
 [ -e \"$f\" ] || [ -L \"$f\" ] || continue; \
 [ -f \"$f\" ] && [ ! -L \"$f\" ] && [ -r \"$f\" ] || { echo unread; exit 0; }; \
-echo \"ok $(date +%z)\"; tail -n \"$n\" -- \"$f\" | tail -c \"$b\"; exit 0; done; echo absent";
+p=\"$f.1\"; [ -e \"$p\" ] || [ -L \"$p\" ] || p=; \
+[ -z \"$p\" ] || { [ -f \"$p\" ] && [ ! -L \"$p\" ] && [ -r \"$p\" ]; } || { echo unread; exit 0; }; \
+m=; for g in \"$f.1.gz\" \"$f.2\" \"$f.2.gz\"; do [ ! -e \"$g\" ] || m=' older'; done; \
+echo \"ok $(date +%z)$m\"; \
+{ [ -z \"$p\" ] || tail -n \"$n\" -- \"$p\"; tail -n \"$n\" -- \"$f\"; } \
+| tail -n \"$n\" | tail -c \"$b\"; exit 0; done; echo absent";
 
 /// The same of a journal: unit `$3` since `$4`.
 const JOURNAL_SH: &str = "o=$(journalctl -q --no-pager -o short-iso -u \"$3\" --since \"$4\" \
@@ -241,6 +249,10 @@ struct Picked<'t> {
 /// beyond what is read.
 fn pick(out: &str, source: Source, since: u64, want: u32, more: bool) -> Result<Picked<'_>, No> {
     let (head, body) = out.split_once('\n').ok_or(No::Unread)?;
+    let (head, older) = match head.strip_suffix(" older") {
+        Some(h) => (h, true),
+        None => (head, false),
+    };
     let off = match head.split_once(' ') {
         None if head == "absent" => return Err(No::Absent),
         Some(("ok", z)) => offset(z).ok_or(No::Unread)?,
@@ -281,7 +293,7 @@ fn pick(out: &str, source: Source, since: u64, want: u32, more: bool) -> Result<
     Ok(Picked {
         lines: new[skip..].to_vec(),
         // the file went on before what was read, and all that was read is wanted
-        cut: more || skip > 0 || (from == 0 && full),
+        cut: more || skip > 0 || (from == 0 && (full || older)),
         timed,
     })
 }
@@ -566,6 +578,48 @@ mod tests {
             assert_eq!(sh("2", "99", &[f, "a.log"]), "unread\n", "reason: {f}");
         }
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// aeb5c B8: the error is in the file before, and the new one is empty.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_just_rotated_is_read_with_the_one_before() {
+        let d = std::env::temp_dir().join(format!("aib-cardentry-rot-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let sh = |n: &str| {
+            let o = Command::new("sh")
+                .args(["-c", FILE_SH, "sh", n, "999"])
+                .arg(d.join("e.log"))
+                .env("TZ", "UTC")
+                .output()
+                .unwrap();
+            String::from_utf8(o.stdout).unwrap()
+        };
+        fs::write(d.join("e.log"), "").unwrap();
+        assert_eq!(sh("9"), "ok +0000\n");
+        fs::write(d.join("e.log.1"), "one\ntwo\n").unwrap();
+        assert_eq!(sh("9"), "ok +0000\none\ntwo\n");
+        fs::write(d.join("e.log"), "three\n").unwrap();
+        assert_eq!(sh("9"), "ok +0000\none\ntwo\nthree\n");
+        assert_eq!(sh("2"), "ok +0000\ntwo\nthree\n");
+        fs::write(d.join("e.log.2.gz"), "packed").unwrap();
+        assert_eq!(sh("1"), "ok +0000 older\nthree\n");
+        fs::remove_file(d.join("e.log.1")).unwrap();
+        std::os::unix::fs::symlink(d.join("e.log"), d.join("e.log.1")).unwrap();
+        assert_eq!(sh("9"), "unread\n");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Packed files are not read: that is a cut, unless what was read goes back far enough.
+    #[test]
+    fn older_files_are_a_cut_when_they_could_matter() {
+        let out = "ok +0000 older\n2026/11/30 11:00:00 [error] 1#1: *1 x\n";
+        let cut = |since| pick(out, Source::Web, since, 9, false).map(|p| p.cut);
+        assert_eq!(cut(AT), Ok(true));
+        assert_eq!(cut(AT + 1), Ok(false));
+        let all = out.replace(" older", "");
+        assert!(!pick(&all, Source::Web, AT, 9, false).unwrap().cut);
     }
 
     // 2026-11-30 11:00:00 UTC

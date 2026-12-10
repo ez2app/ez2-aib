@@ -66,3 +66,12 @@ k cardcall.rs '    for row in mine.iter().filter(|r| who.reaches(&r.site)) {' \
   '    for row in mine.iter().filter(|r| who.reaches(&r.site) || true) { // knife' cardcall::tests::the_list_of_sites_names_the_tables_codes
 # CE21 the host's own code of a site is taken too
 k cardcall.rs '            Of::Code(x) => c.code == x,' '            Of::Code(x) => c.code == x || c.site == x, // knife' cardcall::tests::only_the_customers_own_sites
+# CE22 a file just rotated is an empty log
+k cardentry.rs '{ [ -z \"$p\" ] || tail -n \"$n\" -- \"$p\"; tail -n \"$n\" -- \"$f\"; } \' \
+  '{ tail -n \"$n\" -- \"$f\"; } \' cardentry::tests::a_file_just_rotated_is_read_with_the_one_before
+# CE23 a link in the place of the one before is followed
+k cardentry.rs '[ -z \"$p\" ] || { [ -f \"$p\" ] && [ ! -L \"$p\" ] && [ -r \"$p\" ]; } || { echo unread; exit 0; }; \' \
+  '[ -z \"$p\" ] || { [ -f \"$p\" ] && [ -r \"$p\" ]; } || { echo unread; exit 0; }; \' cardentry::tests::a_file_just_rotated_is_read_with_the_one_before
+# CE24 packed files that were not read are no cut
+k cardentry.rs '        cut: more || skip > 0 || (from == 0 && (full || older)),' \
+  '        cut: more || skip > 0 || (from == 0 && (full || older && false)), // knife' cardentry::tests::older_files_are_a_cut_when_they_could_matter
