@@ -737,9 +737,8 @@ pub(crate) fn card_of(data: &Path, customer: &str, now: u64) -> Result<Row, &'st
     if mine.is_empty() {
         return Err("ez2_no_owner_card");
     }
-    mine.into_iter()
-        .filter(|r| r.expires_at > now)
-        .max_by(|a, b| (a.expires_at, &a.id).cmp(&(b.expires_at, &b.id)))
+    actor_of(&mine.iter().collect::<Vec<_>>(), now)
+        .cloned()
         .ok_or("site_card_expired")
 }
 

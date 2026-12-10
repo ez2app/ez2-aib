@@ -2933,10 +2933,10 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(["'persona'", "'brain'", "'role'"].every((k) => ws.includes('`${mgBtn(A, ' + k + ')}${mgPanel(A, ' + k + ')}')) && ws.includes('      if (mgClick(x)) return;\n'), 'reason: s1b_merge_rows');
   // ⚙️ 自訂對話框(示意 chatBox / propose / chatDo):說要做什麼 ⇒ 用現有人格 / 第二大腦 / 角色 / 專案清單比對出建議卡;帶到下面真的帶;照這樣開 = 這一版還沒有、不送
   { const st = { reg: { brains: [{ uid: 'b1', name: '家具店客製化SEO' }, { uid: 'b2', name: 'AIB 核心開發工單' }], brainsLive: true } }, picked = [];
-    const cm = vm.createContext({ S: st, esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), AP_MODE: { safe: ['討論研究', '低'], work: ['沙盒開發', '中'], dgrs: ['完全權限', '最高'] },
+    const cm = vm.createContext({ S: st, esc: (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), AP_MODE: { safe: ['討論研究', '低'], work: ['沙盒開發', '中'], dgrs: ['完全權限', '最高'], site: ['管理網站', '高'] },
       personas: () => [['p1', '家具店SEO主管'], ['p2', 'AIB2網頁版頁面工程師'], ['p3', 'AIB2驗收審查員']], roleList: () => [{ uid: 'author', name: '作者' }, { uid: 'reviewer', name: '審查' }], nodeOpts: () => [['G3', '主線一 自動推進']],
       apPick: (A, k) => { picked.push(k); A.plan = k; }, brainPreselect: () => {} });
-    vm.runInContext((ws.match(/  const mgNorm = [^\n]*\n/) || [''])[0] + (ws.match(/  const CH_HELLO = [\s\S]*?\n  \];\n/) || [''])[0] + fnSrc('chPick') + fnSrc('chClient') + fnSrc('chPropose') + fnSrc('chProp') + fnSrc('chBox') + fnSrc('chSend') + fnSrc('chDo') + '\nthis.F = { chPropose, chClient, chBox, chSend, chDo, CH_GO_NO };', cm);
+    vm.runInContext((ws.match(/  const mgNorm = [^\n]*\n/) || [''])[0] + (ws.match(/  const CH_HELLO = [\s\S]*?\n  \];\n/) || [''])[0] + fnSrc('chPick') + fnSrc('chClient') + fnSrc('chPropose') + fnSrc('chProp') + fnSrc('chBox') + fnSrc('chSend') + fnSrc('chDo') + '\nthis.F = { chProp, chPropose, chClient, chBox, chSend, chDo, CH_GO_NO };', cm);
     const p1 = cm.F.chPropose('幫家具店寫 SEO 文章'), p2 = cm.F.chPropose('修 AIB 網頁版的 bug,改完給人審'), p3 = cm.F.chPropose('每天整理新聞');
     ok(cm.F.chClient('幫家具店寫 SEO 文章', ['家具店SEO主管', '研究員']) === '家具店' && cm.F.chClient('每天整理新聞', ['家具店SEO主管']) === '' && cm.F.chClient('修 AIB 網頁版的 bug', ['AIB2網頁版頁面工程師']) === 'AIB', 'reason: s1b_chat_client_from_own_names');
     ok(cm.F.chClient('\u0130\u0130 幫 Acme 店寫 SEO 文章', ['acme 店seo主管']) === 'Acme', 'reason: s1b_chat_client_case_offset ' + cm.F.chClient('\u0130\u0130 幫 Acme 店寫 SEO 文章', ['acme 店seo主管']));

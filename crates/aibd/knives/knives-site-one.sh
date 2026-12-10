@@ -41,9 +41,9 @@ ks '    if req.sites.len() > crate::site_seat::MAX_SITES {' \
 kh '        .filter(|r| r.role == "owner" && r.customer == customer)' \
    '        .filter(|r| r.role == "owner" && !customer.is_empty())' \
    a_customers_calls_take_that_customers_card
-# SO8 while a code is renewed the card about to end is taken
-kh '        .max_by(|a, b| (a.expires_at, &a.id).cmp(&(b.expires_at, &b.id)))' \
-   '        .min_by(|a, b| (a.expires_at, &a.id).cmp(&(b.expires_at, &b.id)))' \
+# SO8 while a code is renewed the first card in the book is taken
+kh '    actor_of(&mine.iter().collect::<Vec<_>>(), now)' \
+   '    actor_of(&mine.iter().take(1).collect::<Vec<_>>(), now)' \
    a_customers_calls_take_that_customers_card
 # SO9 an expired card still opens a seat
 kh '        return Err("site_card_expired");' \
