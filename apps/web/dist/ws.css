@@ -2568,6 +2568,22 @@ label.rvr{cursor:pointer}
 .ezm .ezbar{height:4px;border-radius:2px}
 .ezacts .k.danger{color:var(--red);border-color:var(--red)}
 .ezacts .k.ezsoon{border-style:dashed;border-color:var(--line2);background:transparent;color:var(--dim);opacity:1;cursor:default}
+/* 站卡「SSH 金鑰」(P4-b):列表一把一行、14 天內到期標黃、撤過 / 到期變灰;設定片段整段可選取、不自己捲 */
+.sskp{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel2)}
+.sskp .sskt{font-size:13px}
+.sskl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.sskk{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:12.5px;padding:4px 6px;border-radius:8px;border:1px solid var(--line)}
+.sskk code{font-size:12px}.sskk .sskwhen{color:var(--dim)}
+.sskk.soon{border-color:var(--warn,#e0a040)}.sskk.soon .sskwhen{color:var(--warn,#e0a040);font-weight:600}
+.sskk.off{opacity:.55}
+.sskask{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--red)}
+.sskhk{font-size:12px;color:var(--dim);display:flex;flex-direction:column;gap:2px}.sskhk code{color:var(--text);word-break:break-all}
+.sskform{display:flex;flex-direction:column;gap:6px}
+.sskform .sskin{width:100%;box-sizing:border-box;font:12px ui-monospace,monospace;resize:vertical;word-break:break-all}
+.sskbtns{display:flex;flex-wrap:wrap;gap:6px}.sskfile{cursor:pointer}
+.sskchk{font-size:12.5px}.sskchk code{word-break:break-all}
+.sskcfg{display:flex;flex-direction:column;gap:4px;font-size:12px}.sskcfg .ssksum{cursor:pointer;color:var(--gold)}
+.sskcfg pre.sskpre{margin:0;padding:6px 8px;border-radius:8px;background:var(--bg);white-space:pre;overflow-x:auto;max-width:100%;font-size:11.5px;user-select:all}
 .ezhelp{font-size:11.5px;line-height:1.45;color:var(--dim)}
 .ezpn{font-size:15px;color:var(--text);overflow-wrap:anywhere}
 .eztiers{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}.eztier{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px;border-radius:14px;border:1px solid var(--line2);color:var(--dim);font-size:13px}.eztier.on{border-color:var(--gold,#e6b84a);color:var(--text);font-weight:600}.eztier small{font-size:11px;font-weight:400}

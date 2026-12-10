@@ -143,6 +143,8 @@ for (const t of acts) {
   if (t === 'fav_pin_order' && !rust.includes('"' + t + '"')) { ok(ws.includes("const cmdSaves = () => ctHas('fav_pin_order');") && ws.includes("if (cmdSaves() && P.every((x) => x.id)) act('fav_pin_order',"), 'reason: branch_only_act_not_gated ' + t); continue; }
   // r10 併一行的快捷鍵(DECISION-onerow ⑦,aibd 同一輪做 hotkeys_get / hotkeys_set):頁面只在 version.acts 有它們才讀、才存,沒有就只記本頁並說重整會回預設。合進來後拿掉這行
   if (/^hotkeys_(get|set)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!ctHas('hotkeys_get')) return;") && ws.includes("if (!ctHas('hotkeys_set')) { say('這版 AIB 還不會保存快捷鍵"), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // P4-b 站卡 SSH 金鑰(P4 API 草稿 r0,act 名等 18992 凍結):頁面看 version.acts 才畫鈕、才送,每顆各看各的。合進來後拿掉這行
+  if (/^site_ssh_key_(list|check|request|remove)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const sshkCan = (h, s) => hasAct('site_ssh_key_list') === true &&") && ws.includes("const canAdd = hasAct('site_ssh_key_check') === true && hasAct('site_ssh_key_request') === true;") && ws.includes("(owner || k.member === me) && hasAct('site_ssh_key_remove') === true"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -2986,6 +2988,9 @@ const fpcChecks = (async () => {
   // 字:表裡每一種都有動作句;權杖不上卡;aibd 給了 words / shown 就照它
   for (const [t, f] of Object.entries(ctx.FP_WHAT)) { const w = f({ name: 'n', path: '/p', mode: 'dgrs', seat_id: 'seat_a', repo: 'r', branch: 'web/x', title: 't', token: 'ghp_SECRET', provider: 'claude', old_code: 'abcde', why: 'y', every_min: 5, text: 'hi', persona_uid: 'p1' }, { plan: { head: '0123456789ab', branch: 'web/a' } }); ok(typeof w[0] === 'string' && w[0].length > 1 && Array.isArray(w[1]), 'reason: fpc_words ' + t); ok(!JSON.stringify(w).includes('ghp_SECRET'), 'reason: fpc_secret_on_card ' + t); }
   { ctx.S.hs = { list: [{ id: 'h9', name: 'site-ct' }] }; const w = ctx.FP_WHAT.managed_host_remove({ id: 'h9' }); ok(w[0] === '拿掉主機「site-ct」並收回鑰匙' && w[1].some(([k, v, up]) => k === '之後' && up === true && /正在跑的會被停掉/.test(v)), 'reason: fpc_host_remove_words'); ctx.S.hs = undefined; }
+  { const f = ctx.FP_WHAT.site_ssh_key_remove, w = typeof f === 'function' ? f({ host_id: 'h1', site_code: 's1', fingerprint: 'SHA256:' + 'a'.repeat(43) }) : ['', []]; ok(w[0] === '撤銷網站 s1 的一把 SSH 金鑰' && w[1].some(([k, v]) => k === '鑰匙' && v === 'SHA256:' + 'a'.repeat(43)) && !JSON.stringify(w).includes('site_ssh_key'), 'reason: fpc_sshk_remove_words');
+    ctx.sshkS = () => ({ dom: 'shop.example.test' }); const w2 = f ? f({ host_id: 'h1', site_code: 's1', fingerprint: 'SHA256:' + 'a'.repeat(43) }) : ['', []]; delete ctx.sshkS;
+    ok(w2[0] === '撤銷網站 shop.example.test(s1) 的一把 SSH 金鑰' && w2[1].some(([k, v]) => k === '網站' && v === 'shop.example.test(s1)'), 'reason: fpc_sshk_remove_domain ' + w2[0]); }
   { const w = ctx.FP_WHAT.site_first_register && ctx.FP_WHAT.site_first_register({ code: 's-abc123' }); ok(w && /測試站 s-abc123 的容器/.test(w[0]) && /不是宿主/.test(w[0]) && w[1].some(([k, v]) => k === '主機金鑰' && /SHA256/.test(v)), 'reason: fp_site_first_register_words'); } // 6770f IFACE-site-first §二
   ok(ctx.FP_WHAT.seat_open({ mode: 'dgrs', persona_uid: 'p1', repo: 'ez2-aib' })[1].some(([k, v, up]) => k === '權限' && up === true && /跟你本人一樣/.test(v)), 'reason: fpc_dgrs_not_marked_up');
   { const w = ctx.FP_WHAT.persona_propose_approve({ request_id: 'pq9', diff_sha: 'f'.repeat(64) }); ok(w[0] === '把提案寫回人格卡「寫手」' && w[1].some(([k, v, up]) => k === '改動' && v === '+3 −1 行' && up) && w[1].some(([k, v, up]) => k === '對照碼' && v === 'abcdef012345' && up), 'reason: pp_fp_card ' + JSON.stringify(w)); }
@@ -8715,5 +8720,109 @@ const shortcutChecks = (async () => {
   ok(css.includes('.pp .ppi .ppx{position:absolute;top:calc(100% + 6px);left:-2px;z-index:6;') && css.includes('.pp .ppi .ppx::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}') && css.includes('.pp .ppi.hov .ppx,.pp .ppi:focus-within .ppx{opacity:1;visibility:visible;transform:none;pointer-events:auto;'), 'reason: pp_capsule_covers_row');
   ok(!/\.ppi:hover/.test(css) && css.includes('.pp .ppi:not(.hov):not(:focus-within){width:30px;'), 'reason: pp_css_hover_back');
   ok(css.includes('.pp .ppi .lg .tip{display:none}'), 'reason: pp_tip_under_capsule');
+}
+// P4-b 站卡「SSH 金鑰」(P4 API 草稿 r0;DESIGN-customer-sshkey r7 §5、§10.7):私鑰當場擋、只送公鑰兩段、不送 member、撤銷鈕照角色、14 天標黃、config 片段只在自己有可用的鑰匙時給
+{
+  const a = ws.indexOf('  // ---- P4-b 站卡「SSH 金鑰」'), b = ws.indexOf('  function ezSiteHtml(h, R, s, dead) {');
+  ok(a > 0 && b > a, 'reason: sshk_block_found');
+  const FP = (c) => 'SHA256:' + c.repeat(43), now = Date.now(), day = (n) => new Date(now + n * 864e5).toISOString();
+  const mk = (acts, role) => {
+    const calls = [], E = { run: {} }; let fail = null, reply = {};
+    const box = vm.createContext({ Date, Object, Number, String, Array, Math, JSON, Error, Promise, RegExp, FileReader: function () {},
+      ezS: () => E, ezDay: (v) => (typeof v === 'string' ? v.slice(0, 10) : ''), ezSiteCode: (s) => (s && typeof s.site_code === 'string' ? s.site_code : ''), ezDom: (v) => (typeof v === 'string' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v) ? v.toLowerCase() : ''),
+      ezPriv: (t) => /PRIVATEKEY|PuTTY-User-Key-File|Private-Lines/i.test(String(t || '').replace(/\s+/g, '')), ezOkRaw: (e) => e && (e.code || e.reason), ezWhy: () => 'WHY',
+      hasAct: (t) => acts.includes(t), render: () => {}, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      act: async (t, body) => { calls.push([t, body]); if (fail) throw fail; return reply[t]; }, fingerAct: async (t, body) => { calls.push(['finger:' + t, body]); if (fail) throw fail; return reply[t]; } });
+    vm.runInContext(ws.slice(a, b) + '\nthis.X = { sshkPriv, sshkPub, sshkTake, sshkHtml, sshkS, sshkCan, sshkSend, sshkCheck, sshkRemove, sshkRefuse, sshkTake1, sshkErr, sshkCfg, SSHK_E };', box);
+    return { X: box.X, calls, E, set fail(v) { fail = v; }, reply, h: { id: 'h1', role } };
+  };
+  const PUB = 'sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29t';
+  { const { X } = mk([], 'owner');
+    for (const t of ['-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAA\n-----END OPENSSH PRIVATE KEY-----', '-----BEGIN RSA PRIVATE KEY-----\nMIIE', '  -----BEGIN EC PRIVATE KEY-----', 'PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1', 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmU=', '  b3Blbn\n NzaC1rZXktdjEAAAA'])
+      ok(X.sshkPriv(t) === true, 'reason: sshk_private_not_caught ' + JSON.stringify(t.slice(0, 30)));
+    ok(X.sshkPriv(PUB) === false && X.sshkPriv('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA me@mac') === false, 'reason: sshk_public_called_private');
+    ok(X.sshkPub(PUB + ' andy@mac-mini') === PUB && X.sshkPub('  ' + PUB + '  ') === PUB, 'reason: sshk_comment_kept ' + X.sshkPub(PUB + ' andy@mac'));
+    ok(X.sshkPub(PUB + '\n' + PUB) === '' && X.sshkPub('from="1.2.3.4" ' + PUB) === '' && X.sshkPub('ssh-ed25519 ' + 'A'.repeat(1100)) === '', 'reason: sshk_bad_line_taken');
+    ok(X.sshkErr({ code: 'key_structure' }) === X.SSHK_E.key_shape && X.sshkErr({ body: { code: 'jump_sshd_differ' } }) === X.SSHK_E.host_busy && X.sshkErr({ code: 'zzz' }) === '', 'reason: sshk_error_words');
+  }
+  const LIST = (me) => ({ you: { member: me, role: me === 'm-own' ? 'owner' : 'admin' }, ssh: { jump_host: 'jump.example.test', port: 22, jump_user: 'ez2j-s1', site_user: 's1', site_addr: '10.0.0.5' },
+    host_keys: { host: [FP('h')], ct: [FP('c')] }, known_hosts: { host: ['ssh-ed25519 AAAAhost'], ct: ['ssh-ed25519 AAAAct', 'bad line; rm -rf'], ct_self_reported: true },
+    keys: [{ fingerprint: FP('a'), kind: 'ssh-ed25519', member: 'm-adm', member_name: '小王', expires: day(100), revoked: null },
+      { fingerprint: FP('b'), kind: 'sk-ecdsa-sha2-nistp256@openssh.com', member: 'm-own', member_name: '老闆', expires: day(5), revoked: null },
+      { fingerprint: FP('d'), kind: 'ssh-ed25519', member: 'm-adm', expires: day(200), revoked: day(-1) },
+      { fingerprint: 'SHA256:short', kind: 'ssh-ed25519', member: 'x' }, { fingerprint: FP('e'), kind: 'ssh-rsa', member: 'x' }],
+    requests: [{ id: 'R-0123456789abcdef', fingerprint: FP('f'), confirmed_at: null, used_at: null }, { id: 'R-ffffffffffffffff', fingerprint: FP('g'), used_at: day(-1) }] });
+  { const { X } = mk([], 'owner'), G = X.sshkTake(LIST('m-own'));
+    ok(G.keys.length === 3 && G.reqs.length === 1 && G.kh.ct.length === 1 && G.ssh && G.ssh.jh === 'jump.example.test', 'reason: sshk_take_filter ' + JSON.stringify([G.keys.length, G.reqs.length, G.kh.ct.length]));
+    ok(X.sshkTake(Object.assign(LIST('m-own'), { ssh: { jump_host: 'a;b', jump_user: 'u', site_user: 's', site_addr: 'h' } })).ssh === null, 'reason: sshk_ssh_host_unchecked'); }
+  const site = { site_code: 's1', domain: 'a.example.test' };
+  { const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'owner'), K = T.X.sshkS('h1', 's1'); K.got = T.X.sshkTake(LIST('m-own')); K.tried = true;
+    const h = T.X.sshkHtml(T.h, site);
+    ok((h.match(/data-ssk="rm"/g) || []).length === 2, 'reason: sshk_owner_cannot_remove_all ' + (h.match(/data-ssk="rm"/g) || []).length); // 撤過的不給鈕
+    ok(/class="sskk soon"[^]*?剩 4 天/.test(h) && /class="sskk off"[^]*?已撤銷/.test(h), 'reason: sshk_soon_not_marked'); // day(5) 比畫面的現在早一點點 ⇒ 往下取整是 4(5b560 12-10 ③)
+    ok(K.dom === 'a.example.test', 'reason: sshk_domain_not_kept ' + K.dom);
+    ok(/\.sskcfg pre\.sskpre\{[^}]*white-space:pre;overflow-x:auto/.test(read('apps/web/dist/ws.css')) && (h.match(/<pre class="sskpre">/g) || []).length === 2, 'reason: sshk_cfg_wraps'); // 連線設定不在字中間折行,可橫捲(5b560 12-10 ②)
+    ok(h.includes('Host ez2-jump-s1') && h.includes('ProxyJump ez2-jump-s1') && h.includes('IdentitiesOnly yes') && h.includes('ForwardAgent no') && h.includes('StrictHostKeyChecking yes') && h.includes('ez2-site-s1 ssh-ed25519 AAAAct') && !h.includes('rm -rf'), 'reason: sshk_config_shape');
+    ok(!h.includes('跳板位址尚未設定'), 'reason: sshk_no_jump_shown_with_one'); { const L0 = LIST('m-own'); L0.ssh = Object.assign({}, L0.ssh, { jump_host: '' }); K.got = T.X.sshkTake(L0); const h0 = T.X.sshkHtml(T.h, site); ok(!h0.includes('Host ez2-jump') && h0.includes('跳板位址尚未設定,請聯絡客服') && !/100\.|終端機/.test(h0), 'reason: sshk_no_jump_not_said'); K.got = T.X.sshkTake(LIST('m-own')); } // DECISION §14:跳板位址只由主機的 list 給;沒有就照實講,不猜
+    ok(h.includes('R-0123456789abcdef') && !h.includes('R-ffffffffffffffff') && h.includes(FP('h')), 'reason: sshk_requests_or_hostkeys');
+    ok(h.includes('data-ssk="open"') && !/<textarea/.test(h), 'reason: sshk_form_open_by_default');
+    ok(h.includes('「網站」那一行是網站自己報的'), 'reason: sshk_ct_self_not_said');
+    // now 用 aibd 給的:aibd 說現在是 10 天後 ⇒ 原本剩 100 天的那把剩 90、原本剩 5 天的已到期
+    K.got = T.X.sshkTake(Object.assign(LIST('m-own'), { now: day(10) })); const h2 = T.X.sshkHtml(T.h, site);
+    ok(/剩 4 天/.test(h) && !/剩 4 天/.test(h2) && /已到期/.test(h2), 'reason: sshk_now_from_page_clock');
+    K.form = true; K.draft = PUB; K.chk = { pub: PUB, kind: 'sk-ssh-ed25519@openssh.com', fp: FP('k') }; const h3 = T.X.sshkHtml(T.h, site);
+    ok(h3.includes('>送出申請</button>') && !h3.includes('data-ssk="send" data-sskid="h1" data-ssksc="s1">確定(確認身分)') && h3.includes('客服會先跟你們登記的聯絡人核對身分') && !/寄/.test(h3), 'reason: sshk_request_words'); K.form = false; K.chk = null; K.draft = ''; }
+  { const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'admin'), K = T.X.sshkS('h1', 's1'); K.got = T.X.sshkTake(LIST('m-adm')); K.tried = true;
+    const h = T.X.sshkHtml(T.h, site); ok((h.match(/data-ssk="rm"/g) || []).length === 1 && h.includes(`data-sskfp="${FP('a')}"`), 'reason: sshk_admin_removes_others');
+    K.got = T.X.sshkTake(Object.assign(LIST('m-adm'), { keys: [] })); ok(!T.X.sshkHtml(T.h, site).includes('Host ez2-jump'), 'reason: sshk_config_without_own_key'); }
+  // 審 L1:過期不到 24 小時曾算成「剩 0 天」、標黃、還給連線設定 ⇒ 到期直接比毫秒
+  { const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'admin'), K = T.X.sshkS('h1', 's1'); K.tried = true;
+    const L6 = Object.assign(LIST('m-adm'), { now: new Date(now).toISOString() }); L6.keys = [Object.assign({}, L6.keys[0], { expires: new Date(now - 6 * 3600e3).toISOString() })];
+    K.got = T.X.sshkTake(L6); const h = T.X.sshkHtml(T.h, site);
+    ok(/class="sskk off"[^]*?已到期/.test(h) && !/剩 0 天/.test(h) && !/sskk soon/.test(h) && !h.includes('Host ez2-jump'), 'reason: sshk_just_expired_shown_as_left ' + (h.match(/sskwhen">[^<]*/) || [''])[0]);
+    L6.keys = [Object.assign({}, L6.keys[0], { expires: new Date(now + 6 * 3600e3).toISOString() })]; K.got = T.X.sshkTake(L6); const h2 = T.X.sshkHtml(T.h, site);
+    ok(/class="sskk soon"[^]*?剩 6 小時/.test(h2) && h2.includes('Host ez2-jump-s1'), 'reason: sshk_last_day_not_soon ' + (h2.match(/sskwhen">[^<]*/) || [''])[0]);
+    // 往下取整:5 天又 1 毫秒寫 5 天(曾寫 6 天);不到 1 小時寫「剩不到 1 小時」(5b560 12-10 ③)
+    { const L7 = Object.assign({}, L6, { keys: [Object.assign({}, L6.keys[0], { expires: new Date(now + 5 * 864e5 + 1).toISOString() })] }); K.got = T.X.sshkTake(L7); const h7 = T.X.sshkHtml(T.h, site);
+      L7.keys = [Object.assign({}, L6.keys[0], { expires: new Date(now + 30 * 60e3).toISOString() })]; K.got = T.X.sshkTake(L7); const h8 = T.X.sshkHtml(T.h, site);
+      ok(/剩 5 天/.test(h7) && !/剩 6 天/.test(h7) && /剩不到 1 小時/.test(h8), 'reason: sshk_days_rounded_up ' + [(h7.match(/sskwhen">[^<]*/) || [''])[0], (h8.match(/sskwhen">[^<]*/) || [''])[0]]); K.got = T.X.sshkTake(L6); }
+    // 審 N2:私鑰檔名照種類;審 N1:站代號不是小寫英數就不給片段
+    ok(h2.includes('IdentityFile ~/.ssh/id_ed25519\n') && !h2.includes('id_ed25519_sk'), 'reason: sshk_identity_file_kind');
+    ok(T.X.sshkCfg(K.got, 's1', 'sk-ecdsa-sha2-nistp256@openssh.com').cfg.includes('IdentityFile ~/.ssh/id_ecdsa_sk') && T.X.sshkCfg(K.got, 'S 1\nHost *', 'ssh-ed25519') === null, 'reason: sshk_config_host_name_unchecked');
+    // 審 N3:讀失敗給重讀鈕
+    K.got = null; K.err = T.X.SSHK_E.read; ok(T.X.sshkHtml(T.h, site).includes('data-ssk="retry"'), 'reason: sshk_read_fail_no_retry'); }
+  ok(mk([], 'owner').X.sshkErr({ code: 'rolledback:jump_write' }) === mk([], 'owner').X.SSHK_E.rolled_back && mk([], 'owner').X.sshkErr({ code: 'host_stuck' }) === mk([], 'owner').X.SSHK_E.host_stuck && mk([], 'owner').X.sshkErr({ body: { code: 'legacy_lines' } }) === mk([], 'owner').X.SSHK_E.legacy_lines, 'reason: sshk_r2_error_words');
+  ok(mk([], 'owner').X.sshkErr({ body: { code: 'not_available_yet' } }) === mk([], 'owner').X.SSHK_E.not_available_yet && !/終端機/.test(mk([], 'owner').X.SSHK_E.not_available_yet), 'reason: sshk_not_yet_word'); // aibd 在主機還沒開放時回這個字(撤銷不先跳窗)
+  { const { X } = mk([], 'owner'); ok(X.sshkErr({ code: 'stuck:jump_keys' }) === X.SSHK_E.host_stuck && X.sshkErr({ code: 'refused:key_kind' }) === X.SSHK_E.key_kind && X.sshkErr({ code: 'unread:busy' }) === X.SSHK_E.host_busy && X.sshkErr({ code: 'hop_failed' }) === X.SSHK_E.host_stuck && X.sshkErr({ code: 'roster_write' }) === X.SSHK_E.host_stuck, 'reason: sshk_host_prefixes'); }
+  ok(ws.includes("else if (k === 'retry') { K.tried = true; sshkLoad(id, sc); }") && ws.includes("if (K.open && !K.got && K.err) { K.tried = true; sshkLoad(id, sc); }"), 'reason: sshk_retry_not_wired');
+  { const { X } = mk(['site_ssh_key_list'], 'editor'); ok(!X.sshkCan({ id: 'h1', role: 'editor' }, site) && X.sshkCan({ id: 'h1', role: 'admin' }, site) && !mk([], 'owner').X.sshkCan({ id: 'h1', role: 'owner' }, site), 'reason: sshk_gate'); }
+  const later = (async () => {
+    const T = mk(['site_ssh_key_list', 'site_ssh_key_check', 'site_ssh_key_request', 'site_ssh_key_remove'], 'owner'), K = T.X.sshkS('h1', 's1');
+    K.draft = PUB + ' me@mac'; T.reply.site_ssh_key_check = { kind: 'sk-ssh-ed25519@openssh.com', fingerprint: FP('k') };
+    await T.X.sshkCheck('h1', 's1'); ok(K.chk && K.chk.fp === FP('k') && T.calls[0][1].public_key === PUB, 'reason: sshk_check_sent_comment ' + JSON.stringify(T.calls[0]));
+    K.draft = '-----BEGIN OPENSSH PRIVATE KEY-----'; await T.X.sshkSend('h1', 's1');
+    ok(T.calls.length === 1 && K.draft === '' && K.chk === null && K.msg && K.msg.text === T.X.SSHK_E.private_key_refused, 'reason: sshk_send_time_private ' + T.calls.length);
+    K.draft = PUB; await T.X.sshkCheck('h1', 's1'); K.days = 999; T.reply.site_ssh_key_request = { done: true, request_id: 'R-00000000000000aa', mail_to: 'a***@example.test' }; T.reply.site_ssh_key_list = LIST('m-own'); // (3):不寄信,就算 aibd 帶了信箱也不顯示
+    await T.X.sshkSend('h1', 's1'); const rq = T.calls.find((c) => c[0] === 'site_ssh_key_request'); ok(!T.calls.some((c) => c[0] === 'finger:site_ssh_key_request'), 'reason: sshk_request_asks_owner_check'); // Q2 (b)
+    ok(rq && rq[1].public_key === PUB && rq[1].expect_fp === FP('k') && rq[1].days === 90 && !('member' in rq[1]) && !('tenant' in rq[1]) && rq[1].site_code === 's1' && rq[1].host_id === 'h1', 'reason: sshk_request_body ' + JSON.stringify(rq && rq[1]));
+    ok(K.msg && K.msg.text.includes('R-00000000000000aa') && !K.msg.text.includes('@') && !/寄/.test(K.msg.text) && K.msg.text.includes('客服核對身分') && K.draft === '', 'reason: sshk_request_done_word ' + JSON.stringify(K.msg));
+    K.draft = PUB; await T.X.sshkCheck('h1', 's1'); T.fail = { code: 'host_sshd_too_old' }; await T.X.sshkSend('h1', 's1'); T.fail = null;
+    ok(K.msg && K.msg.bad && K.msg.text === T.X.SSHK_E.host_busy, 'reason: sshk_request_error_word ' + JSON.stringify(K.msg));
+    const nL = T.calls.length; T.fail = { code: 'disconnect_failed' }; await T.X.sshkRemove('h1', 's1', FP('a')); T.fail = null;
+    ok(K.msg && !K.msg.bad && K.msg.text === T.X.SSHK_E.disconnect_failed && T.calls.slice(nL).some((c) => c[0] === 'site_ssh_key_list'), 'reason: sshk_disconnect_failed_as_fail ' + JSON.stringify(K.msg));
+    T.fail = { code: 'finger_cancel' }; await T.X.sshkRemove('h1', 's1', FP('a')); T.fail = null; ok(K.msg === null, 'reason: sshk_cancel_said');
+    T.reply.site_ssh_key_remove = { done: true }; await T.X.sshkRemove('h1', 's1', FP('a')); ok(T.calls.some((c) => c[0] === 'finger:site_ssh_key_remove' && c[1].fingerprint === FP('a')), 'reason: sshk_remove_not_finger');
+    T.reply.site_ssh_key_remove = { done: true, legacy_lines: 2 }; await T.X.sshkRemove('h1', 's1', FP('a')); ok(K.msg && !K.msg.bad && K.msg.text.includes('不是這裡加的金鑰') && !K.msg.text.includes('2'), 'reason: sshk_legacy_lines_not_said ' + JSON.stringify(K.msg));
+  })();
+  lateChecks.push(later);
+  // 事件:貼上 / 輸入在捕捉階段先判;拖放掛在頁面根(不是 document,dropguard 是共用的一份);dropWhy 先問金鑰框
+  ok(ws.includes("document.addEventListener('paste', (e) => { const t = e.target; if (!(t && t.matches && t.matches('[data-sskf]'))) return; const v = e.clipboardData ? e.clipboardData.getData('text/plain') : ''; if (sshkPriv(v)) { e.preventDefault(); e.stopPropagation(); sshkRefuse(t); } }, true);"), 'reason: sshk_paste_not_caught');
+  ok(ws.includes("if (sshkPriv(t.value)) return sshkRefuse(t);") && ws.includes("if (typeof sshkDropOk === 'function' && sshkDropOk(e)) return '';") && ws.includes("  if (typeof sshkWire === 'function') sshkWire(el);"), 'reason: sshk_events_not_wired');
+  ok(ws.includes("if (f.size > SSHK_FILE_MAX) { K.msg = { bad: true, text: SSHK_E.file_big }; return render(); }"), 'reason: sshk_big_file_read');
+  ok(!/SC_KEEP[^\n]*sskin/.test(ws), 'reason: sshk_box_kept');
+  // 走查抓到:擋過私鑰後再打正確的公鑰,紅字還留著 ⇒ 打字就拿掉那一句(不重畫,游標不跳);站卡在窄的左欄 ⇒ 設定片段預設收合,先給複製鈕
+  ok(ws.includes("if (K.msg && K.msg.bad) { K.msg = null; const m = b.querySelector('.trm.bad'); if (m) m.remove(); }"), 'reason: sshk_old_red_kept');
+  ok(ws.includes('<details class="sskcfg"${K.cfgOpen ? \' open\' : \'\'}>'), 'reason: sshk_config_not_folded');
+  ok(ws.includes("${sshkOn && sshkK.open ? sshkHtml(h, s) : ''}") && ws.includes("    if (x.closest('[data-ssk]') && await sshkClick(x)) return;"), 'reason: sshk_panel_not_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
