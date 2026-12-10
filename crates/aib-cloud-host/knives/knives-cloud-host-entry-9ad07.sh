@@ -106,3 +106,22 @@ python3 -I scripts/knife.py crates/aib-cloud-host/src/stopline.rs \
   '        (Kind::Member, _, _) if lost => return Err("lost_is_a_computer"),' '        // knife' \
   --expect-fail stopline::tests::only_the_two_commands_are_read \
   -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host stopline::tests::only_the_two_commands_are_read
+# RO1-RO5 (r4 3d, 3f): entry lines and rules name their key; a stopped key gets neither; H14 takes the keyed rule only in hex
+r() { python3 -I scripts/knife.py crates/aib-cloud/src/roster.rs "$1" "$2" \
+        --expect-fail "roster::tests::$3" -- cargo test -p aib-cloud --locked --lib "roster::tests::$3"; }
+# RO1 any word is taken for a key's hex
+r '    s.len() == 64 && s.bytes()' '    true || s.bytes() // knife' a_keyed_line_has_its_rule_and_a_stopped_key_neither
+# RO2 a key the host says is stopped gets a rule all the same
+r '                    if let Some(hex) = key_of(&r.tenant_id, &k.public_key).filter(|h| key_hex_ok(h))' \
+  '                    if let Some(hex) = key_of(&r.tenant_id, &k.public_key).or(Some("0".repeat(64))) // knife' \
+  a_keyed_line_has_its_rule_and_a_stopped_key_neither
+# RO3 a stopped key is written back to the entry lines
+python3 -I scripts/knife.py crates/aib-cloud-host/src/rostercmd.rs '    if list.entry_key(tenant, &fp) {' '    if false { // knife' \
+  --expect-fail rostercmd::tests::a_stopped_entry_key_is_not_written_back \
+  -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host rostercmd::tests::a_stopped_entry_key_is_not_written_back
+# RO4 H14 takes a keyed rule with any word for the key
+python3 -I scripts/knife.py crates/aib-cloud/src/verify.rs \
+  '            valid_code(t) && list(r) && valid_code(m) && crate::roster::key_hex_ok(k)' \
+  '            valid_code(t) && list(r) && valid_code(m) && !k.is_empty() // knife' \
+  --expect-fail verify::tests::h14_the_entry_sudoers_file_is_the_generated_one \
+  -- cargo test -p aib-cloud --locked --lib verify::tests::h14_the_entry_sudoers_file_is_the_generated_one
