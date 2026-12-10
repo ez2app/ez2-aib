@@ -39,10 +39,11 @@ if systemctl is-active --quiet ssh.service; then systemctl restart ssh.service |
 echo "NEW $p"
 echo RC=0"#;
 
-/// What the running sshd shows, every kind it has. Port 22 is root's: the site's user cannot answer
+/// The ed25519 key the running sshd shows. Another kind is not asked for: an update of the package may
+/// make one again, the site's own, and the connection settings take ed25519 only (design r4 §2b). Port 22 is root's: the site's user cannot answer
 /// there. A restarted sshd may need a moment.
 const CT_SHOWN: &str = r#"for i in 1 2 3 4 5; do
-o=$(ssh-keyscan -T 3 -t ed25519,rsa,ecdsa 127.0.0.1 2>/dev/null) && [ -n "$o" ] && break; o=; sleep 1; done
+o=$(ssh-keyscan -T 3 -t ed25519 127.0.0.1 2>/dev/null) && [ -n "$o" ] && break; o=; sleep 1; done
 printf '%s\n' "$o"; echo RC=0"#;
 
 /// `ssh-ed25519 <base64>` and nothing else, its base64 one real ed25519 key.
@@ -72,7 +73,7 @@ fn lines(ct: &mut InCt, script: &str) -> Result<Vec<String>, String> {
     }
 }
 
-/// The one key the running sshd shows. More than one, another kind, none: an error.
+/// The one ed25519 key the running sshd shows. More than one, none: an error.
 fn shown(ct: &mut InCt) -> Result<String, String> {
     let l = lines(ct, CT_SHOWN)?;
     let keys: Vec<&str> = l
@@ -222,8 +223,8 @@ mod tests {
         next: RefCell<String>,
         /// the restart takes: sshd shows the new file
         restarts: bool,
-        /// another kind is shown too
-        rsa: bool,
+        /// a second key is shown too
+        second: bool,
         make_rc: &'static str,
         dead: bool,
         made: Cell<u32>,
@@ -235,7 +236,7 @@ mod tests {
             shows: RefCell::new(now.to_owned()),
             next: RefCell::new(next.to_owned()),
             restarts: true,
-            rsa: false,
+            second: false,
             make_rc: "0",
             dead: false,
             made: Cell::new(0),
@@ -250,9 +251,9 @@ mod tests {
                 return Err("timed out".to_owned());
             }
             if argv[6] == CT_SHOWN {
-                let rsa = if self.rsa { "127.0.0.1 ssh-rsa AAAAB3Nz\n" } else { "" };
+                let more = if self.second { format!("127.0.0.1 {}\n", key(9)) } else { String::new() };
                 let k = self.shows.borrow();
-                return Ok(format!("# 127.0.0.1:22 SSH-2.0-OpenSSH\n127.0.0.1 {k}\n{rsa}RC=0\n"));
+                return Ok(format!("# 127.0.0.1:22 SSH-2.0-OpenSSH\n127.0.0.1 {k}\n{more}RC=0\n"));
             }
             assert_eq!(argv[6], CT_MAKE);
             self.made.set(self.made.get() + 1);
@@ -354,7 +355,7 @@ mod tests {
         c.restarts = false;
         assert_eq!(ensure_own(&c, &d, CODE, CT).unwrap_err(), "hostkey_shown_other");
         let mut c = ct(&key(1), &key(2));
-        c.rsa = true;
+        c.second = true;
         assert_eq!(ensure_own(&c, &d, CODE, CT).unwrap_err(), "hostkey_shown_other");
         let mut c = ct(&key(1), &key(2));
         c.make_rc = "restart_failed";
