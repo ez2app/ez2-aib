@@ -81,6 +81,7 @@ pub mod siteremove;
 pub mod sshkey;
 pub mod sshkeyplan;
 pub mod sshkeysweep;
+pub mod sshname;
 pub mod svc;
 pub mod usage;
 pub mod usercron;
