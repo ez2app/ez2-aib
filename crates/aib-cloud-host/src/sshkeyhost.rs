@@ -40,6 +40,7 @@ use crate::sshkeywrite::{
 use aib_cloud::site::{spec_firewall, spec_from_record, valid_code, HOP_RULE};
 use aib_cloud::sshkey::{jump_account, HOP_FROM, JUMP_ACCOUNT_PREFIX, JUMP_GROUP, NOLOGIN};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -55,6 +56,9 @@ pub const CT_KEYS_MAX: usize = 256 * 1024;
 /// How long the compiled firewall may take to follow the file (pve-firewall's round is about
 /// ten seconds, sitecreatecmd's `firewall_step`).
 pub const FW_WAIT_SECS: u32 = 40;
+
+/// How often a turn is asked for again when another claim landed in between.
+const CLAIM_TRIES: u32 = 4;
 
 const PCT: &str = "/usr/sbin/pct";
 const SSHD: &str = "/usr/sbin/sshd";
@@ -129,6 +133,8 @@ pub struct RealHost<E: Exec = SysExec> {
     pub lines: Box<dyn KeyLines>,
     /// Seconds the compiled firewall may take.
     pub fw_wait: u32,
+    /// The turn each site's next container write has ([`CT_CLAIM`]); one write uses it up.
+    pub turns: BTreeMap<String, u64>,
 }
 
 impl RealHost<SysExec> {
@@ -140,6 +146,7 @@ impl RealHost<SysExec> {
             owner: Owner::ROOT,
             lines: Box::new(SshKeygen),
             fw_wait: FW_WAIT_SECS,
+            turns: BTreeMap::new(),
         }
     }
 }
@@ -175,7 +182,7 @@ fn read_capped(path: &Path, max: u64) -> Result<Option<Vec<u8>>, &'static str> {
 /// Writes `bytes` at `path` whole: a new temporary file next to it (refused when one is
 /// there), the old file's owner and mode (0644 root's when there was none), synced, renamed,
 /// the folder synced, read back word for word.
-fn swap_whole(path: &Path, bytes: &[u8]) -> Result<(), &'static str> {
+fn swap_whole(path: &Path, bytes: &[u8], op: &str) -> Result<(), &'static str> {
     let (uid, gid, mode) = match fs::symlink_metadata(path) {
         Ok(m) if m.file_type().is_file() => (m.uid(), m.gid(), m.mode() & 0o7777),
         Ok(_) => return Err("file_not_regular"),
@@ -187,8 +194,8 @@ fn swap_whole(path: &Path, bytes: &[u8]) -> Result<(), &'static str> {
         }
         Err(_) => return Err("file_unreadable"),
     };
-    let name = path.file_name().ok_or("file_unreadable")?.to_string_lossy();
-    let tmp = path.with_file_name(format!(".{name}.ez2new"));
+    path.file_name().ok_or("file_unreadable")?;
+    let tmp = crate::sshkeywrite::temp_path(path, op);
     let mut f = match OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -222,14 +229,14 @@ fn swap_whole(path: &Path, bytes: &[u8]) -> Result<(), &'static str> {
 }
 
 /// Puts what [`Before`] says back at `path` (removes it when it was absent), read back.
-fn put_back_whole(path: &Path, before: &Before) -> Result<(), ()> {
+fn put_back_whole(path: &Path, before: &Before, op: &str) -> Result<(), ()> {
     match before {
         Before::Absent => match fs::remove_file(path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(_) => Err(()),
         },
-        Before::Was(bytes) => swap_whole(path, bytes).map_err(|_| ()),
+        Before::Was(bytes) => swap_whole(path, bytes, op).map_err(|_| ()),
     }
 }
 
@@ -257,13 +264,47 @@ if [ -L "$f" ] || [ ! -f "$f" ]; then printf 'RC=not_a_file\n'; exit 0; fi
 head -c 262145 -- "$f"; r=$?
 printf '\nRC=%s\n' "$r""#;
 
+/// The number of the container's last turn (`TURN=0` when there was none yet). A turn is one
+/// write's right to the key file: `<number> <operation>`, the number only ever going up, kept in
+/// a folder only the container's root can open (afb95 on the pv21 proposal, M1 and L4).
+const CT_TURN: &str = r#"s=/var/lib/ez2-ssh-key; f="$s/$1.turn"
+if [ ! -e "$f" ] && [ ! -L "$f" ]; then echo TURN=0; exit 0; fi
+if [ -L "$f" ] || [ ! -f "$f" ]; then echo RC=turn_unread; exit 0; fi
+n=; read -r n o < "$f"
+case "$n" in ''|*[!0-9]*) echo RC=turn_unread ;; *) echo "TURN=$n" ;; esac"#;
+
+/// Takes the next turn. `$1` = the site, the number read before, the new number, the operation.
+/// Only while the number is still the one read: a claim that lands late never takes the turn
+/// back from a later one (`turn_moved`). The folder and its lock are made here and nowhere else;
+/// one that others could open is refused, since whoever can open the lock can hold it and keep a
+/// key from being taken away. The temporary files of earlier writes go: none of them has the turn.
+const CT_CLAIM: &str = r#"set -- $1
+s=/var/lib/ez2-ssh-key; d=/etc/ssh/authorized_keys; f="$s/$1.turn"; t="$s/.$1.$3.$4"
+[ "$#" = 4 ] || { echo RC=turn_failed; exit 0; }
+command -v flock >/dev/null 2>&1 || { echo RC=no_flock; exit 0; }
+umask 077
+[ -e "$s" ] || [ -L "$s" ] || mkdir -m 700 "$s" 2>/dev/null
+o=$(ls -ldn "$s" 2>/dev/null | tr -s ' ' | cut -d ' ' -f 1,3)
+case "$o" in "drwx------ 0"|"drwx------"[.@]" 0") ;; *) echo RC=turn_dir_unsafe; exit 0 ;; esac
+(
+flock -w 10 9 || { echo RC=turn_busy; exit 0; }
+n=0
+if [ -e "$f" ] || [ -L "$f" ]; then n=; [ ! -f "$f" ] || read -r n o < "$f"; fi
+[ "$n" = "$2" ] || { echo RC=turn_moved; exit 0; }
+if ! echo "$3 $4" > "$t" || ! mv -f "$t" "$f"; then rm -f "$t"; echo RC=turn_failed; exit 0; fi
+for x in "$d/.$1.ez2new" "$d/.$1."*.ez2new; do if [ -f "$x" ] && [ ! -L "$x" ]; then rm -f "$x"; fi; done
+echo RC=0
+) 9>>"$s/$1.lock" || echo RC=turn_failed"#;
+
 /// The container's key file written by its own shell from standard input: staged new (no
-/// clobber), root:root 0644, renamed; one `RC=` word back. `$1` = the site, the text's length
-/// and its SHA-256: when this program is ended in the middle, the shell in the container goes on
-/// and reads the end of its input as any other end, so only a staged file that is the whole text
-/// is renamed (`input_cut`, afb95 on sheet 2b r9 M1).
+/// clobber), root:root 0644, renamed; one `RC=` word back. `$1` = the site, the text's length,
+/// its SHA-256, and the turn ([`CT_CLAIM`]: number, operation). When this program is ended in the
+/// middle, the shell in the container goes on and reads the end of its input as any other end, so
+/// only a staged file that is the whole text is renamed (`input_cut`, afb95 on sheet 2b r9 M1),
+/// and only while the turn is still this write's: one that lands after a later claim changes
+/// nothing (`turn_lost`).
 const CT_WRITE: &str = r#"set -- $1
-d=/etc/ssh/authorized_keys; f="$d/$1"; t="$d/.$1.ez2new"
+d=/etc/ssh/authorized_keys; f="$d/$1"; t="$d/.$1.$4.$5.ez2new"; s=/var/lib/ez2-ssh-key
 if [ ! -d "$d" ] || [ -L "$d" ]; then echo RC=key_dir_unsafe; exit 0; fi
 if [ -e "$t" ] || [ -L "$t" ]; then echo RC=temp_exists; exit 0; fi
 if [ -L "$f" ]; then echo RC=key_file_is_link; exit 0; fi
@@ -271,10 +312,15 @@ if [ -e "$f" ] && [ ! -f "$f" ]; then echo RC=key_file_not_regular; exit 0; fi
 umask 022
 if ! (set -C; cat > "$t"); then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
 n=$(wc -c < "$t"); h=$(sha256sum < "$t"); h=${h%% *}
-if [ "$#" != 3 ] || [ "$((n))" != "$2" ] || [ "$h" != "$3" ]; then rm -f -- "$t"; echo RC=input_cut; exit 0; fi
-if ! chown 0:0 -- "$t" || ! chmod 0644 -- "$t"; then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
+if [ "$#" != 5 ] || [ "$((n))" != "$2" ] || [ "$h" != "$3" ]; then rm -f -- "$t"; echo RC=input_cut; exit 0; fi
+if ! chown 0:0 "$t" || ! chmod 0644 "$t"; then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
+(
+flock -w 10 9 || { rm -f -- "$t"; echo RC=turn_busy; exit 0; }
+n=; o=; read -r n o < "$s/$1.turn"
+if [ "$n $o" != "$4 $5" ]; then rm -f -- "$t"; echo RC=turn_lost; exit 0; fi
 if ! mv -f -- "$t" "$f"; then rm -f -- "$t"; echo RC=swap_failed; exit 0; fi
-echo RC=0"#;
+echo RC=0
+) 9<"$s/$1.lock" || { rm -f -- "$t"; echo RC=turn_lost; }"#;
 
 /// Inside the container: end the ssh connections from the host address (the hop), then say how
 /// many **of those** are still there. A connection is told by the host's end of it (address and
@@ -431,7 +477,7 @@ impl<E: Exec> RealHost<E> {
     }
 
     /// Hop on or off: record, firewall file, the compiled rules.
-    fn hop(&mut self, code: &str, on: bool) -> Result<(), String> {
+    fn hop(&mut self, held: &Held, code: &str, on: bool) -> Result<(), String> {
         let rec = self.record(code)?.ok_or("site_unknown")?;
         let old = spec_from_record(&rec).map_err(|_| "site_record_unread".to_owned())?;
         let fw_path = self.paths.firewall.join(format!("{}.fw", old.ct));
@@ -448,7 +494,7 @@ impl<E: Exec> RealHost<E> {
                 .ok_or("site_record_unread")?
                 .remove("hop");
             let text = serde_json::to_string_pretty(&new).map_err(|_| "site_record_unread")? + "\n";
-            swap_whole(&self.record_path(code), text.as_bytes())
+            swap_whole(&self.record_path(code), text.as_bytes(), held.op())
                 .map_err(|w| format!("hop_failed: fw_not_as_record, record not off: {w}"))?;
             return Err("hop_failed: fw_not_as_record (record off)".to_owned());
         }
@@ -468,12 +514,13 @@ impl<E: Exec> RealHost<E> {
             .map_or(Before::Absent, Before::Was);
         let text = serde_json::to_string_pretty(&new).map_err(|_| "site_record_unread")? + "\n";
         if new != rec {
-            swap_whole(&rec_path, text.as_bytes()).map_err(|w| format!("hop_failed: {w}"))?;
+            swap_whole(&rec_path, text.as_bytes(), held.op())
+                .map_err(|w| format!("hop_failed: {w}"))?;
         }
         if fw_new != fw_old {
             if let Err(w) = write_firewall(&fw_path, &fw_new) {
                 let back = write_firewall(&fw_path, &fw_old).is_ok()
-                    && put_back_whole(&rec_path, &rec_before).is_ok();
+                    && put_back_whole(&rec_path, &rec_before, held.op()).is_ok();
                 return Err(format!(
                     "hop_failed: {w}{}",
                     if back { "" } else { " (not put back)" }
@@ -486,7 +533,7 @@ impl<E: Exec> RealHost<E> {
         if on {
             // not in force in time: back off, both files
             let back = write_firewall(&fw_path, &fw_old).is_ok()
-                && put_back_whole(&rec_path, &rec_before).is_ok();
+                && put_back_whole(&rec_path, &rec_before, held.op()).is_ok();
             return Err(format!(
                 "hop_failed: not_in_force{}",
                 if back { "" } else { " (not put back)" }
@@ -512,13 +559,21 @@ impl<E: Exec> RealHost<E> {
         Ok(())
     }
 
-    fn ct_write_raw(&self, vmid: u32, code: &str, text: &str) -> Result<(), &'static str> {
+    /// Writes with the turn taken for it; without one nothing is written (`no_turn`).
+    fn ct_write_raw(
+        &mut self,
+        held: &Held,
+        vmid: u32,
+        code: &str,
+        text: &str,
+    ) -> Result<(), &'static str> {
         use sha2::Digest;
+        let turn = self.turns.remove(code).ok_or("no_turn")?;
         let sum: String = sha2::Sha256::digest(text.as_bytes())
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        let what = format!("{code} {} {sum}", text.len());
+        let what = format!("{code} {} {sum} {turn} {}", text.len(), held.op());
         let out = self
             .ct_sh(vmid, CT_WRITE, &what, text.as_bytes(), 256)
             .map_err(|_| "ct_exec_failed")?;
@@ -530,6 +585,8 @@ impl<E: Exec> RealHost<E> {
             "RC=key_file_not_regular" => Err("key_file_not_regular"),
             "RC=stage_failed" => Err("stage_failed"),
             "RC=input_cut" => Err("input_cut"),
+            "RC=turn_busy" => Err("turn_busy"),
+            "RC=turn_lost" => Err("turn_lost"),
             "RC=swap_failed" => Err("swap_failed"),
             _ => Err("ct_exec_failed"),
         }
@@ -575,7 +632,7 @@ impl<E: Exec> SshHost for RealHost<E> {
         }
     }
 
-    fn write_roster(&mut self, _held: &Held, tenant: &str, text: &str) -> Result<Before, WriteBad> {
+    fn write_roster(&mut self, held: &Held, tenant: &str, text: &str) -> Result<Before, WriteBad> {
         if !valid_code(tenant) {
             return Err(WriteBad::Refused("tenant_id"));
         }
@@ -583,23 +640,27 @@ impl<E: Exec> SshHost for RealHost<E> {
         let before = read_capped(&path, FILE_MAX)
             .map_err(WriteBad::Refused)?
             .map_or(Before::Absent, Before::Was);
-        match swap_whole(&path, text.as_bytes()) {
+        match swap_whole(&path, text.as_bytes(), held.op()) {
             Ok(()) => Ok(before),
             Err(w @ ("temp_exists" | "stage_failed" | "file_not_regular" | "file_unreadable")) => {
                 Err(WriteBad::Refused(w))
             }
-            Err(w) => match put_back_whole(&path, &before) {
+            Err(w) => match put_back_whole(&path, &before, held.op()) {
                 Ok(()) => Err(WriteBad::RolledBack(w)),
                 Err(()) => Err(WriteBad::Stuck(w, path)),
             },
         }
     }
 
-    fn put_back_roster(&mut self, _held: &Held, tenant: &str, before: &Before) -> Result<(), ()> {
+    fn put_back_roster(&mut self, held: &Held, tenant: &str, before: &Before) -> Result<(), ()> {
         if !valid_code(tenant) {
             return Err(());
         }
-        put_back_whole(&self.paths.rosters.join(format!("{tenant}.json")), before)
+        put_back_whole(
+            &self.paths.rosters.join(format!("{tenant}.json")),
+            before,
+            held.op(),
+        )
     }
 
     fn jump_accounts(&self) -> Result<Vec<String>, String> {
@@ -712,7 +773,7 @@ impl<E: Exec> SshHost for RealHost<E> {
         let r = write_key_file(held, &path, text, self.owner, self.lines.as_ref());
         if matches!(r, Err(WriteBad::Refused("temp_exists"))) {
             // the flow only gets the word; the path goes in the log for whoever clears it
-            let temp = crate::sshkeywrite::temp_path(&path);
+            let temp = crate::sshkeywrite::temp_path(&path, held.op());
             let now = crate::sshkeycmd::time_of_op(held.op()).unwrap_or_else(|| "-".to_owned());
             self.log(&format!(
                 "{now} action=temp_exists site={code} path={}",
@@ -753,9 +814,47 @@ impl<E: Exec> SshHost for RealHost<E> {
         Ok(Some(lines_of(text)))
     }
 
+    fn claim_ct(&mut self, held: &Held, vmid: u32, code: &str) -> Result<bool, String> {
+        if !valid_code(code) {
+            return Err("site_code".to_owned());
+        }
+        self.turns.remove(code);
+        if !self.ct_running(vmid)? {
+            return Ok(false);
+        }
+        for _ in 0..CLAIM_TRIES {
+            let out = self
+                .ct_sh(vmid, CT_TURN, code, b"", 256)
+                .map_err(|_| "turn_unread".to_owned())?;
+            let last: u64 = String::from_utf8_lossy(&out)
+                .trim()
+                .strip_prefix("TURN=")
+                .and_then(|n| n.parse().ok())
+                .ok_or("turn_unread")?;
+            let next = last.checked_add(1).ok_or("turn_unread")?;
+            let what = format!("{code} {last} {next} {}", held.op());
+            let out = self
+                .ct_sh(vmid, CT_CLAIM, &what, b"", 256)
+                .map_err(|_| "turn_failed".to_owned())?;
+            match String::from_utf8_lossy(&out).trim() {
+                "RC=0" => {
+                    self.turns.insert(code.to_owned(), next);
+                    return Ok(true);
+                }
+                // a claim of an operation that was cut landed in between: read again
+                "RC=turn_moved" => {}
+                "RC=no_flock" => return Err("no_flock".to_owned()),
+                "RC=turn_dir_unsafe" => return Err("turn_dir_unsafe".to_owned()),
+                "RC=turn_busy" => return Err("turn_busy".to_owned()),
+                _ => return Err("turn_failed".to_owned()),
+            }
+        }
+        Err("turn_moved".to_owned())
+    }
+
     fn write_ct_keys(
         &mut self,
-        _held: &Held,
+        held: &Held,
         vmid: u32,
         code: &str,
         text: &str,
@@ -769,13 +868,18 @@ impl<E: Exec> SshHost for RealHost<E> {
             Ok(None) => return Err(WriteBad::Refused("ct_not_running")),
             Err(_) => return Err(WriteBad::Refused("ct_keys_unread")),
         };
-        match self.ct_write_raw(vmid, code, text) {
+        let where_ = PathBuf::from(format!("ct{vmid}:/etc/ssh/authorized_keys/{code}"));
+        match self.ct_write_raw(held, vmid, code, text) {
             Ok(()) => {}
             Err(w @ "swap_failed") => return Err(WriteBad::RolledBack(w)),
             // no answer (pct exec timed out or was killed): the swap may have happened, so
             // only a file still as it was is "nothing written"; anything else is read back and
-            // put back below (18992 #1013 L1)
+            // put back below (18992 #1013 L1). It may also still happen: the next turn is taken
+            // first, and when it cannot be, nobody knows what the file will be
             Err(w @ "ct_exec_failed") => {
+                if self.claim_ct(held, vmid, code) != Ok(true) {
+                    return Err(WriteBad::Stuck(w, where_));
+                }
                 if self.read_ct_keys(vmid, code).ok().flatten().as_ref() == Some(&before) {
                     return Err(WriteBad::Refused(w));
                 }
@@ -785,9 +889,9 @@ impl<E: Exec> SshHost for RealHost<E> {
         if self.read_ct_keys(vmid, code).ok().flatten() == Some(lines_of(text)) {
             return Ok(());
         }
-        let where_ = PathBuf::from(format!("ct{vmid}:/etc/ssh/authorized_keys/{code}"));
         let old = text_of(&before);
-        if self.ct_write_raw(vmid, code, &old).is_ok()
+        if self.claim_ct(held, vmid, code) == Ok(true)
+            && self.ct_write_raw(held, vmid, code, &old).is_ok()
             && self.read_ct_keys(vmid, code).ok().flatten() == Some(before)
         {
             Err(WriteBad::RolledBack("readback_differs"))
@@ -796,12 +900,12 @@ impl<E: Exec> SshHost for RealHost<E> {
         }
     }
 
-    fn hop_on(&mut self, _held: &Held, code: &str) -> Result<(), String> {
-        self.hop(code, true)
+    fn hop_on(&mut self, held: &Held, code: &str) -> Result<(), String> {
+        self.hop(held, code, true)
     }
 
-    fn hop_off(&mut self, _held: &Held, code: &str) -> Result<(), String> {
-        self.hop(code, false)
+    fn hop_off(&mut self, held: &Held, code: &str) -> Result<(), String> {
+        self.hop(held, code, false)
     }
 
     fn disconnect(&mut self, code: &str, vmid: u32) -> Result<(), String> {
@@ -893,6 +997,12 @@ mod tests {
                 .push_back(Ok(a.as_bytes().to_vec()));
             self
         }
+        /// The container running, its turn read as 7 and the next one taken.
+        fn claimed(self) -> Self {
+            self.then("status: running\n")
+                .then("TURN=7\n")
+                .then("RC=0\n")
+        }
         fn fail(self) -> Self {
             self.answers
                 .borrow_mut()
@@ -982,8 +1092,13 @@ mod tests {
             },
             lines: Box::new(AllRead),
             fw_wait: 3,
+            // the container writes below are asked for on their own
+            turns: BTreeMap::from([("site3".to_owned(), 7)]),
         }
     }
+
+    /// The operation [`locked`] holds the lock as.
+    const OP: &str = "20261210T010000Z-5a5b5c5f";
 
     /// Run `f` holding a host lock in `d`.
     fn locked<T>(d: &Path, f: impl FnOnce(&Held) -> T) -> T {
@@ -1003,7 +1118,7 @@ mod tests {
         stat.push_str(" 77 0 0\n");
         fs::write(pd.join("stat"), stat).unwrap();
         let mut out = None;
-        with_held(&p, "20261210T010000Z-5a5b5c5f", pid, |h| {
+        with_held(&p, OP, pid, |h| {
             out = Some(f(h));
             Ok(())
         })
@@ -1114,8 +1229,8 @@ mod tests {
         let sum = crate::opstore::sha256_hex(text.as_bytes()).unwrap();
         assert_eq!(
             h.exec.lasts.borrow()[2],
-            format!("site3 {} {sum}", text.len()),
-            "the site, the length and the SHA-256 go with it"
+            format!("site3 {} {sum} 7 {OP}", text.len()),
+            "the site, the length, the SHA-256 and the turn go with it"
         );
         // read back otherwise: the old file goes back, rolled back
         let fake = Fake::default()
@@ -1124,6 +1239,7 @@ mod tests {
             .then("RC=0\n")
             .then("status: running\n")
             .then("something else\n\nRC=0\n")
+            .claimed()
             .then("RC=0\n")
             .then("status: running\n")
             .then(&format!("{old}\nRC=0\n"));
@@ -1133,7 +1249,7 @@ mod tests {
             Err(WriteBad::RolledBack("readback_differs"))
         );
         assert_eq!(
-            h.exec.calls.borrow()[5].1,
+            h.exec.calls.borrow()[8].1,
             old,
             "the old text was written back"
         );
@@ -1184,6 +1300,7 @@ mod tests {
             .then("status: running\n")
             .then(&format!("{old}\nRC=0\n"))
             .then("")
+            .claimed()
             .then("status: running\n")
             .then(&format!("{old}\nRC=0\n"));
         let mut h = host(&d, fake);
@@ -1191,12 +1308,25 @@ mod tests {
             locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)),
             Err(WriteBad::Refused("ct_exec_failed"))
         );
-        assert_eq!(h.exec.calls().len(), 5, "nothing written back");
+        assert_eq!(h.exec.calls().len(), 8, "nothing written back");
+        // no answer, and the next turn cannot be taken: the write may still land
+        let fake = Fake::default()
+            .then("status: running\n")
+            .then(&format!("{old}\nRC=0\n"))
+            .then("")
+            .then("status: running\n")
+            .fail();
+        let mut h = host(&d, fake);
+        assert!(matches!(
+            locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)),
+            Err(WriteBad::Stuck("ct_exec_failed", _))
+        ));
         // no answer, but the new file is in: written
         let fake = Fake::default()
             .then("status: running\n")
             .then(&format!("{old}\nRC=0\n"))
             .fail()
+            .claimed()
             .then("status: running\n")
             .then(&format!("{text}\nRC=0\n"))
             .then("status: running\n")
@@ -1208,10 +1338,12 @@ mod tests {
             .then("status: running\n")
             .then(&format!("{old}\nRC=0\n"))
             .fail()
+            .claimed()
             .then("status: running\n")
             .then("half\n\nRC=0\n")
             .then("status: running\n")
             .then("half\n\nRC=0\n")
+            .claimed()
             .then("RC=0\n")
             .then("status: running\n")
             .then(&format!("{old}\nRC=0\n"));
@@ -1221,7 +1353,7 @@ mod tests {
             Err(WriteBad::RolledBack("readback_differs"))
         );
         assert_eq!(
-            h.exec.calls.borrow()[7].1,
+            h.exec.calls.borrow()[13].1,
             old,
             "the old text was written back"
         );
@@ -1452,42 +1584,212 @@ mod tests {
         assert_eq!(killed, "");
     }
 
+    /// What the container has and this machine may not: root's files are this user's, `flock`
+    /// always gets its lock; a Mac may only have `shasum`.
+    const AS_ROOT: &str = "chown() { :; }\nflock() { :; }\ncommand -v sha256sum >/dev/null 2>&1 || sha256sum() { shasum -a 256; }\nls() { command ls \"$@\" | tr -s ' ' | sed \"s/ $(id -u) / 0 /\"; }";
+
+    /// `script` as site3's container runs it, its two folders in `d`.
+    fn in_ct(d: &Path, before: &str, script: &str, arg: &str, input: &str) -> String {
+        let mine = script
+            .replace(
+                "/etc/ssh/authorized_keys",
+                &d.join("keys").display().to_string(),
+            )
+            .replace(
+                "/var/lib/ez2-ssh-key",
+                &d.join("turns").display().to_string(),
+            );
+        assert!(!mine.contains("=/etc/") && !mine.contains("=/var/lib/"));
+        run_script(
+            &format!("{AS_ROOT}\n{before}"),
+            &mine,
+            arg,
+            input.as_bytes(),
+        )
+    }
+
+    /// CT_WRITE's argument for `text` in the turn `turn`.
+    fn write_arg(text: &str, turn: &str) -> String {
+        let sum = crate::opstore::sha256_hex(text.as_bytes()).unwrap();
+        format!("site3 {} {sum} {turn}", text.len())
+    }
+
+    /// The names in the key folder.
+    fn key_names(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> = fs::read_dir(d.join("keys"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
     #[test]
     fn the_container_renames_only_the_whole_text() {
         let d = scratch("ctwhole");
-        let script = CT_WRITE.replacen(
-            "d=/etc/ssh/authorized_keys;",
-            &format!("d='{}';", d.join("keys").display()),
-            1,
-        );
-        assert_ne!(script, CT_WRITE, "the folder is the test's");
-        let (f, t) = (d.join("keys/site3"), d.join("keys/.site3.ez2new"));
-        // only root may give a file to root
-        let run = |arg: &str, input: &[u8]| run_script("chown() { :; }", &script, arg, input);
+        let f = d.join("keys/site3");
         let (old, text) = ("old line\n", "line one\nline two\n");
-        let what = |x: &str| {
-            let sum = crate::opstore::sha256_hex(x.as_bytes()).unwrap();
-            format!("site3 {} {sum}", x.len())
-        };
         fs::write(&f, old).unwrap();
+        assert_eq!(in_ct(&d, "", CT_CLAIM, "site3 0 1 op-a", ""), "RC=0");
+        let turn = "1 op-a";
         // nothing came, half came, the same length of something else, no length and sum given
         for (arg, input) in [
-            (what(text), ""),
-            (what(text), "line one\n"),
-            (what(text), "line one\nline 2wo\n"),
+            (write_arg(text, turn), ""),
+            (write_arg(text, turn), "line one\n"),
+            (write_arg(text, turn), "line one\nline 2wo\n"),
             ("site3".to_owned(), text),
         ] {
-            assert_eq!(run(&arg, input.as_bytes()), "RC=input_cut", "{input:?}");
+            assert_eq!(
+                in_ct(&d, "", CT_WRITE, &arg, input),
+                "RC=input_cut",
+                "{input:?}"
+            );
             assert_eq!(fs::read_to_string(&f).unwrap(), old, "{input:?}");
-            assert!(!t.exists(), "{input:?}: no temporary file is left");
+            assert_eq!(key_names(&d), ["site3"], "{input:?}: no temporary file");
         }
-        assert_eq!(run(&what(text), text.as_bytes()), "RC=0");
+        let write = |x: &str| in_ct(&d, "", CT_WRITE, &write_arg(x, turn), x);
+        assert_eq!(write(text), "RC=0");
         assert_eq!(fs::read_to_string(&f).unwrap(), text);
         assert_eq!(fs::metadata(&f).unwrap().mode() & 0o7777, 0o644);
         // the last key gone: an empty file that is meant to be empty
-        assert_eq!(run(&what(""), b""), "RC=0");
+        assert_eq!(write(""), "RC=0");
         assert_eq!(fs::read_to_string(&f).unwrap(), "");
-        assert!(!t.exists());
+        assert_eq!(key_names(&d), ["site3"]);
+    }
+
+    #[test]
+    fn a_container_write_that_lands_after_a_later_turn_changes_nothing() {
+        let d = scratch("ctlate");
+        let f = d.join("keys/site3");
+        fs::write(&f, "A\nB\n").unwrap();
+        let claim = |arg: &str| in_ct(&d, "", CT_CLAIM, arg, "");
+        let write = |x: &str, turn: &str| in_ct(&d, "", CT_WRITE, &write_arg(x, turn), x);
+        // no turn was ever taken: nothing is written
+        assert_eq!(write("A\n", "1 op-a"), "RC=turn_lost");
+        assert_eq!(in_ct(&d, "", CT_TURN, "site3", ""), "TURN=0");
+        assert_eq!(claim("site3 0 1 op-a"), "RC=0");
+        assert_eq!(in_ct(&d, "", CT_TURN, "site3", ""), "TURN=1");
+        // a temporary file op-a left, one of the version before, and somebody's link
+        for n in [".site3.1.op-a.ez2new", ".site3.ez2new", ".site4.ez2new"] {
+            fs::write(d.join("keys").join(n), "x").unwrap();
+        }
+        std::os::unix::fs::symlink("/nowhere", d.join("keys/.site3.l.ez2new")).unwrap();
+        // op-b takes the key A out
+        assert_eq!(claim("site3 1 2 op-b"), "RC=0");
+        assert_eq!(
+            key_names(&d),
+            [".site3.l.ez2new", ".site4.ez2new", "site3"],
+            "only this site's own plain temporary files go"
+        );
+        assert_eq!(write("B\n", "2 op-b"), "RC=0");
+        // op-a's write lands now, then its claim: neither changes anything
+        assert_eq!(write("A\nB\n", "1 op-a"), "RC=turn_lost");
+        assert_eq!(claim("site3 0 1 op-a"), "RC=turn_moved");
+        assert_eq!(claim("site3 1 2 op-a"), "RC=turn_moved");
+        // the same number under another name is not the turn either
+        assert_eq!(write("A\nB\n", "2 op-a"), "RC=turn_lost");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "B\n");
+        assert_eq!(in_ct(&d, "", CT_TURN, "site3", ""), "TURN=2");
+        assert_eq!(key_names(&d), [".site3.l.ez2new", ".site4.ez2new", "site3"]);
+        // the lock is held by another for too long: said, nothing written
+        let busy = "flock() { return 1; }";
+        let arg = write_arg("A\n", "2 op-b");
+        assert_eq!(in_ct(&d, busy, CT_WRITE, &arg, "A\n"), "RC=turn_busy");
+        assert_eq!(
+            in_ct(&d, busy, CT_CLAIM, "site3 2 3 op-c", ""),
+            "RC=turn_busy"
+        );
+        assert_eq!(fs::read_to_string(&f).unwrap(), "B\n");
+        // a turn file nobody can read gives no turn
+        fs::write(d.join("turns/site3.turn"), "x\n").unwrap();
+        assert_eq!(in_ct(&d, "", CT_TURN, "site3", ""), "RC=turn_unread");
+        assert_eq!(claim("site3 0 1 op-c"), "RC=turn_moved");
+    }
+
+    #[test]
+    fn only_root_can_open_the_container_s_turn_folder() {
+        let d = scratch("ctturndir");
+        let s = d.join("turns");
+        let claim = |before: &str| in_ct(&d, before, CT_CLAIM, "site3 0 1 op-a", "");
+        let mode = |p: &Path| fs::metadata(p).unwrap().mode() & 0o7777;
+        // one that others can open, one that is a link, one that is not root's
+        fs::create_dir(&s).unwrap();
+        fs::set_permissions(&s, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(claim(""), "RC=turn_dir_unsafe");
+        fs::set_permissions(&s, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            claim("ls() { echo 'drwx------ 2 1000 1000 64 Dec 10 12:00 x'; }"),
+            "RC=turn_dir_unsafe"
+        );
+        fs::remove_dir(&s).unwrap();
+        fs::create_dir(d.join("else")).unwrap();
+        std::os::unix::fs::symlink(d.join("else"), &s).unwrap();
+        assert_eq!(claim(""), "RC=turn_dir_unsafe");
+        assert_eq!(fs::read_dir(d.join("else")).unwrap().count(), 0);
+        fs::remove_file(&s).unwrap();
+        // made by the claim: the folder, the lock and the turn are its owner's alone
+        assert_eq!(claim(""), "RC=0");
+        assert_eq!(mode(&s), 0o700);
+        assert_eq!(mode(&s.join("site3.lock")), 0o600);
+        assert_eq!(mode(&s.join("site3.turn")), 0o600);
+    }
+
+    #[test]
+    fn a_turn_is_read_taken_and_used_up_by_one_write() {
+        let d = scratch("turn");
+        // another claim landed in between once: read again
+        let fake = Fake::default()
+            .then("status: running\n")
+            .then("TURN=3\n")
+            .then("RC=turn_moved\n")
+            .then("TURN=4\n")
+            .then("RC=0\n");
+        let mut h = host(&d, fake);
+        assert_eq!(locked(&d, |held| h.claim_ct(held, 112, "site3")), Ok(true));
+        assert_eq!(h.exec.lasts.borrow()[4], format!("site3 4 5 {OP}"));
+        assert_eq!(h.turns.get("site3"), Some(&5));
+        // a stopped container, and every answer that is not a turn: the old turn is gone too
+        let mut h = host(&d, Fake::default().then("status: stopped\n"));
+        assert_eq!(locked(&d, |held| h.claim_ct(held, 112, "site3")), Ok(false));
+        assert!(h.turns.is_empty());
+        for (turn, said, word) in [
+            ("RC=turn_unread\n", "", "turn_unread"),
+            ("TURN=18446744073709551615\n", "", "turn_unread"),
+            ("TURN=1\n", "RC=no_flock\n", "no_flock"),
+            ("TURN=1\n", "RC=turn_dir_unsafe\n", "turn_dir_unsafe"),
+            ("TURN=1\n", "RC=turn_busy\n", "turn_busy"),
+            ("TURN=1\n", "", "turn_failed"),
+        ] {
+            let fake = Fake::default()
+                .then("status: running\n")
+                .then(turn)
+                .then(said);
+            let mut h = host(&d, fake);
+            assert_eq!(
+                locked(&d, |held| h.claim_ct(held, 112, "site3")),
+                Err(word.to_owned())
+            );
+            assert!(h.turns.is_empty(), "{word}");
+        }
+        // without a turn nothing is sent to be written
+        let mut h = host(
+            &d,
+            Fake::default()
+                .then("status: running\n")
+                .then("\nRC=0\n")
+                .then("RC=0\n"),
+        );
+        h.turns.clear();
+        assert_eq!(
+            locked(&d, |held| h.write_ct_keys(
+                held,
+                112,
+                "site3",
+                "ssh-ed25519 AAAA\n"
+            )),
+            Err(WriteBad::Refused("no_turn"))
+        );
+        assert_eq!(h.exec.calls().len(), 2);
     }
 
     #[test]
@@ -1572,7 +1874,12 @@ mod tests {
             h.roster_text("t-aaa").unwrap().as_deref(),
             Some("{\"old\":1}\n")
         );
+        // a temporary file of an operation that was cut does not stop this one; one of its own does
         fs::write(d.join("rosters/.t-aaa.json.ez2new"), "x").unwrap();
+        fs::write(d.join("rosters/.t-aaa.json.op-cut.ez2new"), "x").unwrap();
+        locked(&d, |held| h.write_roster(held, "t-aaa", "{}\n")).unwrap();
+        locked(&d, |held| h.put_back_roster(held, "t-aaa", &before)).unwrap();
+        fs::write(d.join(format!("rosters/.t-aaa.json.{OP}.ez2new")), "x").unwrap();
         assert_eq!(
             locked(&d, |held| h.write_roster(held, "t-aaa", "{}\n")).unwrap_err(),
             WriteBad::Refused("temp_exists")
@@ -1596,7 +1903,7 @@ mod tests {
     fn a_jump_write_stopped_by_a_temp_file_logs_that_file_s_path() {
         let d = scratch("jumptemp");
         let mut h = host(&d, Fake::default());
-        let temp = d.join("keys/.ez2j-site3.ez2new");
+        let temp = d.join(format!("keys/.ez2j-site3.{OP}.ez2new"));
         fs::write(&temp, "x").unwrap();
         assert_eq!(
             locked(&d, |held| h.write_jump_keys(held, "site3", "")).unwrap_err(),

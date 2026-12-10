@@ -47,8 +47,8 @@ sw '        .and_then(|_| f.set_permissions(fs::Permissions::from_mode(KEY_FILE_
    '        .and_then(|_| f.set_permissions(fs::Permissions::from_mode(KEY_FILE_MODE & 0o600))) // knife' \
    a_new_key_file_is_written_whole_and_read_back
 # SW10 putting back writes something other than what was there
-sw '            swap_in(path, bytes, owner).map_err(|_| ())?;' \
-   '            swap_in(path, &bytes[..bytes.len() / 2], owner).map_err(|_| ())?; // knife' \
+sw '            swap_in(path, bytes, owner, op).map_err(|_| ())?;' \
+   '            swap_in(path, &bytes[..bytes.len() / 2], owner, op).map_err(|_| ())?; // knife' \
    putting_back_reads_back_the_file_as_it_was
 # SW11 a file that was not there is not removed again
 sw '            match fs::remove_file(path) {' \

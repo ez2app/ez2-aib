@@ -99,3 +99,35 @@ k sshkeyhost.rs ' || [ "$h" != "$3" ]; then' \
 k sshkeyhost.rs '            "RC=input_cut" => Err("input_cut"),' \
   '            "RC=input_cut" => Err("ct_exec_failed"), // knife' \
   sshkeyhost::tests::a_cut_container_write_is_refused_as_nothing_written
+# RH23 a container write is renamed whoever has the turn (afb95 on the pv21 proposal, M1)
+k sshkeyhost.rs 'if [ "$n $o" != "$4 $5" ]; then' \
+  'if false; then' \
+  sshkeyhost::tests::a_container_write_that_lands_after_a_later_turn_changes_nothing
+# RH24 a late claim takes the turn back
+k sshkeyhost.rs '[ "$n" = "$2" ] || { echo RC=turn_moved; exit 0; }' \
+  ':' \
+  sshkeyhost::tests::a_container_write_that_lands_after_a_later_turn_changes_nothing
+# RH25 a turn folder others can open is used (whoever opens the lock can hold it; afb95 L4)
+k sshkeyhost.rs 'case "$o" in "drwx------ 0"|' \
+  'case "$o" in d*|' \
+  sshkeyhost::tests::only_root_can_open_the_container_s_turn_folder
+# RH26 a container write without a turn is sent
+k sshkeyhost.rs '        let turn = self.turns.remove(code).ok_or("no_turn")?;' \
+  '        let turn = self.turns.remove(code).or(Some(1)).ok_or("no_turn")?; // knife' \
+  sshkeyhost::tests::a_turn_is_read_taken_and_used_up_by_one_write
+# RH27 a write with no answer is judged while it may still land
+k sshkeyhost.rs '                if self.claim_ct(held, vmid, code) != Ok(true) {' \
+  '                if self.claim_ct(held, vmid, code) != Ok(true) && false { // knife' \
+  sshkeyhost::tests::a_container_write_with_no_answer_is_read_to_know_whether_it_happened
+# RH28 the container's lines are read before the turn is taken
+k sshkeycmd.rs '    if !host.claim_ct(held, vmid, code)? {' \
+  '    if false && !host.claim_ct(held, vmid, code)? { // knife' \
+  sshkeycmd::tests::a_failed_add_puts_back_what_it_wrote_last_first
+# RH29 a temporary file an earlier operation left stops the next one
+k sshkeywrite.rs 'format!(".{}.{op}.ez2new", name.unwrap_or_default())' \
+  'format!(".{}.{}ez2new", name.unwrap_or_default(), &op[..0])' \
+  sshkeyhost::tests::the_roster_is_written_whole_and_put_back
+# RH30 a HUP (the ssh connection gone) ends the command half way
+k sshkeycmd.rs '    for x in [Signal::SIGTERM, Signal::SIGHUP, Signal::SIGINT] {' \
+  '    for x in [Signal::SIGTERM, Signal::SIGINT] { // knife' \
+  sshkeycmd::tests::term_hup_and_int_wait_once_the_command_holds_the_lock

@@ -62,6 +62,10 @@ pub trait SshHost {
     /// The site user's key file inside the container, line by line (`pct exec`, read with a
     /// cap and an RC trailer); `Ok(None)` when the container is not running.
     fn read_ct_keys(&self, vmid: u32, code: &str) -> Result<Option<Vec<String>>, String>;
+    /// Takes the container's next turn: from here on no write of an earlier operation, however
+    /// late it lands, changes the key file. `Ok(false)` when the container is not running. What
+    /// the file held is read **after** this; one write uses the turn up.
+    fn claim_ct(&mut self, held: &Held, vmid: u32, code: &str) -> Result<bool, String>;
     /// Writes the site user's key file inside the container, by the container itself
     /// (`pct exec … sh` with the text on stdin: temporary file, rename, read back); never
     /// through the container's root path from the host.
@@ -214,6 +218,20 @@ fn roster_of(host: &dyn SshHost, tenant: &str) -> Result<serde_json::Value, CmdB
     }
 }
 
+/// The container's key lines, read once the turn to write them is taken ([`SshHost::claim_ct`]);
+/// `Ok(None)` when the container is not running.
+fn ct_in_turn(
+    host: &mut dyn SshHost,
+    held: &Held,
+    vmid: u32,
+    code: &str,
+) -> Result<Option<Vec<String>>, String> {
+    if !host.claim_ct(held, vmid, code)? {
+        return Ok(None);
+    }
+    host.read_ct_keys(vmid, code)
+}
+
 /// Every check `add` makes on the host before anything is written (r1 §7a 1–3, r2 §B, r4
 /// §J): the jump block installed word for word; OpenSSH 9.1 or later on the host and in the
 /// container; the site's jump account there (afb95 N2 on 2263720e24: `-C user=` of an
@@ -303,8 +321,7 @@ fn add_steps(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Adde
     let jump_before = host
         .read_jump_keys(code)
         .map_err(|w| CmdBad::Unread(w.to_owned()))?;
-    let ct_before = host
-        .read_ct_keys(site.vmid, code)
+    let ct_before = ct_in_turn(host, held, site.vmid, code)
         .map_err(|_| CmdBad::Unread("ct_keys".to_owned()))?
         .ok_or_else(|| refused("ct_not_running"))?;
     let legacy = lines_of(&jump_before).iter().any(|l| !tool_shaped_jump(l))
@@ -382,9 +399,12 @@ fn undo_all(
     for u in undo.into_iter().rev() {
         let back = match u {
             Undo::Jump(b) => host.put_back_jump_keys(held, code, &b),
-            Undo::Ct(t) => host
-                .write_ct_keys(held, site.vmid, code, &t)
-                .map_err(|_| ()),
+            Undo::Ct(t) => match host.claim_ct(held, site.vmid, code) {
+                Ok(true) => host
+                    .write_ct_keys(held, site.vmid, code, &t)
+                    .map_err(|_| ()),
+                _ => Err(()),
+            },
             Undo::Roster(b) => host.put_back_roster(held, &site.tenant, &b),
         };
         stuck |= back.is_err();
@@ -544,7 +564,7 @@ fn revoke_at(
         }
     };
     // 3. the container's file
-    match host.read_ct_keys(site.vmid, code) {
+    match ct_in_turn(host, held, site.vmid, code) {
         Ok(Some(lines)) => {
             let kept = without_key(&lines, base64);
             done.legacy_lines += kept
@@ -943,6 +963,20 @@ fn read_capped(r: impl std::io::Read, max: u64) -> Result<String, &'static str> 
     Ok(s)
 }
 
+/// TERM, HUP and INT wait from here on, for this program and the programs it starts: a write cut
+/// half way leaves the host lock, half a change and perhaps a write still running in a container
+/// (afb95 on sheet 2b r9). The work done under the lock is bounded in time; the signal is not
+/// taken again before the program ends, so its exit code is still the command's own. KILL and a
+/// power cut are not covered by this.
+fn hold_signals() -> bool {
+    use nix::sys::signal::{SigSet, Signal};
+    let mut s = SigSet::empty();
+    for x in [Signal::SIGTERM, Signal::SIGHUP, Signal::SIGINT] {
+        s.add(x);
+    }
+    s.thread_block().is_ok()
+}
+
 /// `site ssh-key add | remove …` on the host, with `host` the real one (the caller hands in
 /// `RealHost::host()`; P2b-2): the words read, then under the host lock (taken at once; held
 /// by another operation ⇒ `refused:busy`) the command run with this host's clock, our own
@@ -1007,6 +1041,11 @@ pub fn cmd_with(args: &[String], host: &mut dyn SshHost) -> u8 {
         read_key: &read_key,
         request: &request,
     };
+    // before the lock: it is taken at once or not at all, so nobody waits here unheard
+    if !hold_signals() {
+        eprintln!("unread:signals");
+        return 3;
+    }
     let out = crate::opstore::with_held(&paths, &op, std::process::id(), |held| {
         Ok(run(host, held, &asked, &env))
     });
@@ -1014,11 +1053,13 @@ pub fn cmd_with(args: &[String], host: &mut dyn SshHost) -> u8 {
         Ok(r) => r,
         Err(_) => (2, "refused:busy".to_owned()),
     };
-    if rc == 0 {
-        println!("{text}");
+    // whoever asked may be gone (HUP): the exit code still says how it ended
+    use std::io::Write as _;
+    let _ = if rc == 0 {
+        writeln!(std::io::stdout(), "{text}")
     } else {
-        eprintln!("{text}");
-    }
+        writeln!(std::io::stderr(), "{text}")
+    };
     rc
 }
 
@@ -1026,6 +1067,22 @@ pub fn cmd_with(args: &[String], host: &mut dyn SshHost) -> u8 {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn term_hup_and_int_wait_once_the_command_holds_the_lock() {
+        use nix::sys::signal::{SigSet, Signal};
+        // a thread of its own: the mask is the thread's
+        std::thread::spawn(|| {
+            assert!(hold_signals());
+            let m = SigSet::thread_get_mask().unwrap();
+            for s in [Signal::SIGTERM, Signal::SIGHUP, Signal::SIGINT] {
+                assert!(m.contains(s), "{s}");
+            }
+            assert!(!m.contains(Signal::SIGALRM));
+        })
+        .join()
+        .unwrap();
+    }
 
     #[test]
     fn a_drop_that_stops_names_its_exit_code() {
@@ -1147,6 +1204,8 @@ mod tests {
         logs: Vec<String>,
         /// Sites other than site1, for a key that opens more than one.
         others: std::collections::BTreeMap<String, Other>,
+        /// The sites whose container write has its turn.
+        turns: std::collections::BTreeSet<String>,
     }
 
     /// Another site of the same host: its record, files and hop.
@@ -1184,6 +1243,7 @@ mod tests {
                 calls: Vec::new(),
                 logs: Vec::new(),
                 others: std::collections::BTreeMap::new(),
+                turns: std::collections::BTreeSet::new(),
             }
         }
 
@@ -1318,7 +1378,19 @@ mod tests {
             self.jump = b.clone();
             Ok(())
         }
+        fn claim_ct(&mut self, _h: &Held, _v: u32, code: &str) -> Result<bool, String> {
+            if self.fails("claim_ct") {
+                return Err("turn_busy".into());
+            }
+            let ct = self.others.get(code).map_or(&self.ct, |o| &o.ct);
+            if ct.is_none() {
+                return Ok(false);
+            }
+            self.turns.insert(code.to_owned());
+            Ok(true)
+        }
         fn read_ct_keys(&self, _vmid: u32, code: &str) -> Result<Option<Vec<String>>, String> {
+            assert!(self.turns.contains(code), "read before the turn was taken");
             match self.others.get(code) {
                 Some(o) => Ok(o.ct.clone()),
                 None => Ok(self.ct.clone()),
@@ -1331,6 +1403,7 @@ mod tests {
             c: &str,
             text: &str,
         ) -> Result<(), WriteBad> {
+            assert!(self.turns.remove(c), "written without a turn");
             if let Some(o) = self.others.get_mut(c) {
                 self.calls.push(format!("write_ct@{c}"));
                 o.ct = Some(text.lines().map(str::to_owned).collect());
@@ -1561,6 +1634,14 @@ mod tests {
         let r = run_add(&mut s, "add-stuck");
         assert_eq!(r, Err(CmdBad::Stuck("temp_exists".into())));
         assert_eq!(r.unwrap_err().exit_code(), 7);
+        // no turn in the container: nothing is written
+        let mut t = Fake::new(&r0, &jump0, &ct0, false);
+        t.fail = vec!["claim_ct"];
+        assert_eq!(
+            run_add(&mut t, "add-no-turn"),
+            Err(CmdBad::Unread("ct_keys".into()))
+        );
+        assert_eq!(t.wrote(), ["ensure_jump_account"]);
         // the container's file fails first: only the roster goes back
         let mut c = Fake::new(&r0, &jump0, &ct0, false);
         c.fail = vec!["write_ct"];
@@ -1662,6 +1743,7 @@ mod tests {
             ("write_jump", "jump_keys"),
             ("disconnect", "disconnect_failed"),
             ("write_roster", "roster_write"),
+            ("claim_ct", "ct_keys"),
         ]
         .iter()
         .enumerate()
@@ -1674,7 +1756,12 @@ mod tests {
             assert!(f.calls.iter().any(|c| c == "disconnect"), "case {i}");
             assert!(!f.hop, "case {i}");
             // afb95 N3 on bc543f24ed: the steps after the failed one really ran
-            assert_eq!(f.ct.clone().unwrap(), Vec::<String>::new(), "case {i}");
+            if *fail == "claim_ct" {
+                // no turn: the container's file is not written at all
+                assert_eq!(f.ct.clone().unwrap(), [ct_line(KEY_A)]);
+            } else {
+                assert_eq!(f.ct.clone().unwrap(), Vec::<String>::new(), "case {i}");
+            }
             if *fail != "write_jump" {
                 assert_eq!(f.jump_text(), "", "case {i}");
             }

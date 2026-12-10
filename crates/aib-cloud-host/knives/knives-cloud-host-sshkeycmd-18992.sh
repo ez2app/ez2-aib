@@ -119,8 +119,8 @@ sc '        Ok(None) => done.ct_skipped += 1,' \
    '        Ok(None) => done.ct_skipped += 0, // knife' \
    a_remove_says_when_a_container_was_not_running
 # SC28 after a failed jump file the container's file is skipped
-sc '    match host.read_ct_keys(site.vmid, code) {' \
-   '    match if jump_failed { Ok(None) } else { host.read_ct_keys(site.vmid, code) } { // knife' \
+sc '    match ct_in_turn(host, held, site.vmid, code) {' \
+   '    match if jump_failed { Ok(None) } else { ct_in_turn(host, held, site.vmid, code) } { // knife' \
    a_remove_that_cannot_write_the_jump_file_still_disconnects_and_turns_the_hop_off
 # SC29 a site whose record names another tenant is judged with this roster
 sc '        Ok(Some(s)) if s.tenant == tenant => s,' \

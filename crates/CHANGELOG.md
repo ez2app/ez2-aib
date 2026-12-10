@@ -9,6 +9,11 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
   `ss` fails, and looks again only for the connections it just cut, so a member who comes back at
   once is no failure; the container renames a key file only when its length and SHA-256 are those
   of the text sent (`input_cut`), so a command ended in the middle leaves the old file.
+- cloud-host `site ssh-key`: every write of a container's key file first takes a numbered turn in
+  that container (a folder only its root can open), so a write that lands late, after a later
+  command, changes nothing; temporary files carry the operation's id and one left behind no longer
+  stops the next command; TERM, HUP and INT wait until the command has finished or put back what
+  it changed.
 
 ## 0.2.0-preview.19 — 2026-12-09
 
