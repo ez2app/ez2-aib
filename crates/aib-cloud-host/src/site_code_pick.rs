@@ -133,12 +133,23 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 
 /// Whether the text after a secret's name is one somebody made up by machine: long, in one piece,
 /// letters and digits together or case that keeps changing. `my_plugin_settings_title` is a name.
+/// Small letters alone count too when nothing parts them, or as four words of four: the passwords
+/// Google gives an app (afb95).
 fn made_up(v: &[u8]) -> bool {
     // the field names Advanced Custom Fields writes under `key` in every theme that uses it
     let acf: [&[u8]; 3] = [b"field_", b"group_", b"layout_"];
+    let field = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_';
+    let small = |w: &[u8]| w.iter().all(u8::is_ascii_lowercase);
+    let fours: Vec<&[u8]> = v.split(|b| *b == b' ').collect();
+    if fours.len() == 4 && fours.iter().all(|w| w.len() == 4 && small(w)) {
+        return true;
+    }
+    if v.len() >= VALUE_MIN && small(v) {
+        return true;
+    }
     if v.len() < VALUE_MIN
         || !v.iter().all(|b| word(*b) || b"+/=.~!@#$%^&*:".contains(b))
-        || acf.iter().any(|p| v.starts_with(p))
+        || (acf.iter().any(|p| v.starts_with(p)) && v.iter().all(field))
     {
         return false;
     }
@@ -324,6 +335,9 @@ mod tests {
             ("index", made(&["$o['token'] = '", v, "';"])),
             ("compare", made(&["if ($token === '", v, "')"])),
             ("letters", made(&["key: 'qZrLmXcTnVbQwErT'"])),
+            ("app", made(&["'smtp_password' => 'abcd", "efghijklmnop'"])),
+            ("app_fours", made(&["'password' => 'abcd ", "efgh ijkl mnop'"])),
+            ("not_acf", made(&["'key' => 'field_", v, "'"])),
             ("in_json", made(&["\"{\\\"key\\\":\\\"", v, "\\\"}\""])),
         ] {
             assert!(holds_secret(&text), "reason: {what}");
@@ -341,6 +355,8 @@ mod tests {
             ("acf", "'key' => 'field_5f1a2b3c4d5e6',".into()),
             ("words", "'password' => __('Enter 16 characters or more')".into()),
             ("css", ".task-list-item-checkbox-wrapper{} .sk-folding-cube-large-item{}".into()),
+            ("small", "'key' => 'fifteenletterss'".into()),
+            ("fives", "'password' => 'enter your new word'".into()),
             ("camel", "key:'someLongSettingName'".into()),
             ("none", "echo 'q8Zr2Lm9Xc4Tn7Vb';".into()),
         ] {

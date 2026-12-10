@@ -26,6 +26,14 @@ k site_code_pick.rs "        && path.split('/').all(portable)" "        && (path
 # SC7 two names that differ by case alone are both taken
 k site_code_pick.rs '    ends.any(|end| twins.contains(&low[..end]))' '    ends.any(|end| twins.contains(&low[..end]) && false) // knife' site_code_pick::tests::only_names_both_systems_can_write
 # ---- site_code_pick.rs: secrets
+# SC24 an app's password of small letters
+k site_code_pick.rs '    if v.len() >= VALUE_MIN && small(v) {' '    if v.len() >= VALUE_MIN && small(v) && false { // knife' site_code_pick::tests::a_secret_is_seen
+# SC25 the same in four words
+k site_code_pick.rs '    if fours.len() == 4 && fours.iter().all(|w| w.len() == 4 && small(w)) {' \
+  '    if fours.len() == 4 && fours.iter().all(|w| w.len() == 4 && small(w)) && false { // knife' site_code_pick::tests::a_secret_is_seen
+# SC26 anything that starts as a field's name
+k site_code_pick.rs '        || (acf.iter().any(|p| v.starts_with(p)) && v.iter().all(field))' \
+  '        || (acf.iter().any(|p| v.starts_with(p)) && (v.iter().all(field) || true)) // knife' site_code_pick::tests::a_secret_is_seen
 # SC8 a private key is handed out
 k site_code_pick.rs '        if find(line, b"PRIVATE KEY", 0).is_some() {' '        if find(line, b"PRIVATE KEY", 0).is_some() && false { // knife' site_code_pick::tests::a_secret_is_seen
 # SC9 a known service's key is handed out
