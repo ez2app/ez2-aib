@@ -646,7 +646,7 @@ pub(crate) mod tests {
         line.rsplit_once("result=").unwrap().1
     }
 
-    const ALL: [&str; 25] = [
+    const ALL: [&str; 28] = [
         "status",
         "disk",
         "sites",
