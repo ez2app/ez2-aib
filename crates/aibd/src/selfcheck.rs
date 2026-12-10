@@ -76,14 +76,98 @@ impl Row {
     }
 }
 
-/// `aibd 0.2.0-preview.1 macos-aarch64`
+/// A local candidate's label (Andy 12-08 17:3x: 本機候選 = `pv19-r<n>`), set only when such a
+/// build is made (`AIBD_LOCAL_LABEL=pv19-r1 cargo build …`). The version itself stays the
+/// published one (`CARGO_PKG_VERSION`): the update check orders by it, so the next public
+/// preview still reads as newer; the label is shown, never compared.
+pub const LOCAL_LABEL: Option<&str> = option_env!("AIBD_LOCAL_LABEL");
+
+/// `aibd 0.2.0-preview.1 macos-aarch64`, and ` pv19-r1` after it on a labelled local build
 pub fn version_line() -> String {
-    format!(
+    version_line_with(LOCAL_LABEL)
+}
+
+fn version_line_with(label: Option<&str>) -> String {
+    let base = format!(
         "aibd {} {}-{}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH
-    )
+    );
+    match label {
+        Some(l) if !l.is_empty() => format!("{base} {l}"),
+        _ => base,
+    }
+}
+
+/// When this aibd's executable was put in place, RFC 3339 UTC; `None` when the path or its time
+/// cannot be read. The page shows it under the version as 「安裝於」 (12-08 18:3x).
+/// Mac / Linux: the file's ctime, which the swap's `mv` into place sets; the mtime is when the
+/// file was placed beside it first, and `cp -p` keeps even older (r5 showed 15:28Z: 5b560 12-09,
+/// aeb5c's ctime). Windows: the mtime.
+///
+/// On Windows the setup's stamp beside the program ([`crate::winsetup::INSTALLED_AT`]) comes
+/// first: when the setup moved this very program in (its SHA-256 is the stamp's). A copy made
+/// outside the setup keeps an older mtime there (5b560 12-08). No stamp, or a stamp of another
+/// program ⇒ the mtime. Mac / Linux: the ctime only (no stamp).
+pub fn installed_at() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    // this program's SHA-256, read once: it cannot change under a running process
+    static SHA: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    installed_at_with(&exe, cfg!(windows), &|p| {
+        SHA.get_or_init(|| crate::install::sha256_file(p).ok())
+            .clone()
+    })
+}
+
+/// [`installed_at`] for the program `exe`: the setup's stamp first when `stamp` (Windows),
+/// then the file's own time ([`installed_at_of`]); `sha_of` is the program's SHA-256.
+pub fn installed_at_with(
+    exe: &std::path::Path,
+    stamp: bool,
+    sha_of: &dyn Fn(&std::path::Path) -> Option<String>,
+) -> Option<String> {
+    if stamp {
+        if let Some(secs) = stamped_at(exe, sha_of) {
+            return Some(crate::install::rfc3339(secs));
+        }
+    }
+    installed_at_of(exe)
+}
+
+/// The setup's stamp beside `exe`: a plain file (not a link), small, ours and naming `exe`.
+fn stamped_at(
+    exe: &std::path::Path,
+    sha_of: &dyn Fn(&std::path::Path) -> Option<String>,
+) -> Option<u64> {
+    let f = exe.parent()?.join(crate::winsetup::INSTALLED_AT);
+    let m = std::fs::symlink_metadata(&f).ok()?;
+    if !m.file_type().is_file() || m.len() > crate::winsetup::INSTALLED_AT_MAX {
+        return None;
+    }
+    let text = std::fs::read_to_string(&f).ok()?;
+    crate::winsetup::stamp_read(&text, &sha_of(exe)?)
+}
+
+/// The file's own put-in-place time: the ctime on Mac / Linux (a rename into place sets it),
+/// the mtime on Windows. The ctime also moves when the file's mode, owner or extended
+/// attributes change (chmod / chown / xattr, e.g. a quarantine flag cleared): then it shows
+/// that later time, never one before the file was put in place (18992 REVIEW r7 N1).
+fn installed_at_of(p: &std::path::Path) -> Option<String> {
+    let m = std::fs::metadata(p).ok()?;
+    Some(crate::install::rfc3339(placed_secs(&m)?))
+}
+
+#[cfg(unix)]
+fn placed_secs(m: &std::fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    u64::try_from(m.ctime()).ok()
+}
+
+#[cfg(not(unix))]
+fn placed_secs(m: &std::fs::Metadata) -> Option<u64> {
+    let t = m.modified().ok()?;
+    Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs())
 }
 
 /// What [`check_process_management`] saw: the stop, and whether the tree's
@@ -753,6 +837,154 @@ pub fn render_json(rows: &[Row]) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    /// A local candidate's label is shown after the platform; the version itself is unchanged,
+    /// so the update check still reads it (and a later public preview reads as newer).
+    #[test]
+    fn a_local_label_follows_the_version_line_and_leaves_the_version_alone() {
+        let plain = super::version_line_with(None);
+        assert_eq!(super::version_line_with(Some("")), plain);
+        assert_eq!(
+            super::version_line_with(Some("pv19-r1")),
+            format!("{plain} pv19-r1")
+        );
+        let ver = plain.split(' ').nth(1).unwrap();
+        assert_eq!(ver, env!("CARGO_PKG_VERSION"));
+        let cur = crate::update_check::parse(ver).expect("the version still parses");
+        // the next public preview after this one (main is at preview.19 itself, so a fixed
+        // "preview.19" no longer reads as newer)
+        let (head, n) = ver.rsplit_once('.').expect("the version ends in .<n>");
+        let n: u32 = n.parse().expect("the version's last part is a number");
+        let later = format!("{head}.{}", n + 1);
+        let next = crate::update_check::parse(&later).unwrap();
+        assert!(next > cur, "{later} must read as newer than {ver}");
+    }
+
+    /// 「安裝於」 is when the file was put in place: on Mac / Linux its ctime, which a rename into
+    /// place sets (an older mtime kept by `cp -p` is not it: r5 showed 15:28Z, 5b560 12-09); on
+    /// Windows its mtime. A path that is not there is `None`, not a made-up time.
+    #[test]
+    fn installed_at_is_when_the_file_was_put_in_place_or_none() {
+        let d = tempfile::tempdir().unwrap();
+        let placed = d.path().join("aibd.new");
+        let f = std::fs::File::create(&placed).unwrap();
+        // placed with an older mtime: 2026-12-08T10:23:45Z
+        let t = std::time::UNIX_EPOCH + Duration::from_secs(1_796_725_425);
+        f.set_modified(t).unwrap();
+        drop(f);
+        let p = d.path().join("aibd");
+        std::fs::rename(&placed, &p).unwrap();
+        let got = super::installed_at_of(&p);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_ne!(
+                got.as_deref(),
+                Some("2026-12-08T10:23:45Z"),
+                "reason: kept_mtime_shown"
+            );
+            let c = u64::try_from(std::fs::metadata(&p).unwrap().ctime()).unwrap();
+            assert_eq!(
+                got.as_deref(),
+                Some(crate::install::rfc3339(c).as_str()),
+                "reason: not_the_ctime"
+            );
+        }
+        #[cfg(not(unix))]
+        assert_eq!(got.as_deref(), Some("2026-12-08T10:23:45Z"));
+        assert_eq!(super::installed_at_of(&d.path().join("missing")), None);
+        assert!(
+            super::installed_at().is_some(),
+            "the test binary's own time reads"
+        );
+    }
+
+    /// 5b560 12-08: on Windows the setup's stamp comes first, only when it names this very
+    /// program; Mac / Linux read the file's own time only (the ctime), stamp or not.
+    #[test]
+    fn the_setup_stamp_comes_first_on_windows_only_for_this_program() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("aibd.exe");
+        let f = std::fs::File::create(&exe).unwrap();
+        // the file's mtime: 2026-12-08T10:23:45Z
+        f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_796_725_425))
+            .unwrap();
+        drop(f);
+        let sha = "ab".repeat(32);
+        let mine = |_: &std::path::Path| Some("ab".repeat(32));
+        // the file's own time: the mtime on Windows, the ctime on Mac / Linux
+        let own = super::installed_at_of(&exe);
+        let mtime = own.as_deref();
+        let stamp = d.path().join(crate::winsetup::INSTALLED_AT);
+        // no stamp: the mtime
+        assert_eq!(
+            super::installed_at_with(&exe, true, &mine).as_deref(),
+            mtime
+        );
+        // the setup's stamp for this program (2026-12-08T11:00:00Z)
+        std::fs::write(&stamp, crate::winsetup::stamp_text(1_796_727_600, &sha)).unwrap();
+        assert_eq!(
+            super::installed_at_with(&exe, true, &mine).as_deref(),
+            Some("2026-12-08T11:00:00Z"),
+            "reason: stamp_not_first"
+        );
+        // Mac / Linux: unchanged, the mtime
+        assert_eq!(
+            super::installed_at_with(&exe, false, &mine).as_deref(),
+            mtime,
+            "reason: stamp_read_off_windows"
+        );
+        // another program's stamp, or a program that cannot be read: the mtime
+        let other = |_: &std::path::Path| Some("cd".repeat(32));
+        assert_eq!(
+            super::installed_at_with(&exe, true, &other).as_deref(),
+            mtime
+        );
+        let unread = |_: &std::path::Path| None;
+        assert_eq!(
+            super::installed_at_with(&exe, true, &unread).as_deref(),
+            mtime
+        );
+        // larger than a stamp can be: not read
+        let mut big = crate::winsetup::stamp_text(1_796_727_600, &sha);
+        big.push_str(&" ".repeat(crate::winsetup::INSTALLED_AT_MAX as usize));
+        std::fs::write(&stamp, &big).unwrap();
+        assert_eq!(
+            super::installed_at_with(&exe, true, &mine).as_deref(),
+            mtime,
+            "reason: big_stamp_read"
+        );
+        // exactly the largest size: read
+        let mut edge = crate::winsetup::stamp_text(1_796_727_600, &sha);
+        let pad = crate::winsetup::INSTALLED_AT_MAX as usize - edge.len();
+        edge.push_str(&" ".repeat(pad));
+        std::fs::write(&stamp, &edge).unwrap();
+        assert_eq!(
+            super::installed_at_with(&exe, true, &mine).as_deref(),
+            Some("2026-12-08T11:00:00Z"),
+            "reason: edge_stamp_unread"
+        );
+        // a folder where the stamp goes: the mtime
+        std::fs::remove_file(&stamp).unwrap();
+        std::fs::create_dir(&stamp).unwrap();
+        assert_eq!(
+            super::installed_at_with(&exe, true, &mine).as_deref(),
+            mtime
+        );
+        std::fs::remove_dir(&stamp).unwrap();
+        // a link to a good stamp: not read (Unix here; Windows links need a right)
+        #[cfg(unix)]
+        {
+            let real = d.path().join("real.json");
+            std::fs::write(&real, crate::winsetup::stamp_text(1_796_727_600, &sha)).unwrap();
+            std::os::unix::fs::symlink(&real, &stamp).unwrap();
+            assert_eq!(
+                super::installed_at_with(&exe, true, &mine).as_deref(),
+                mtime,
+                "reason: link_stamp_read"
+            );
+        }
+    }
+
     /// pv16 (3e53b RULING-pv16-orphans 題 2 / 3 甲): neither row ever fails the check; off
     /// and PID 1 = aibd are `unverified` with a fixed code, never a path or pid.
     #[test]

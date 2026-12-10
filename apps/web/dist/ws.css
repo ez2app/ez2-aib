@@ -2388,6 +2388,8 @@ label.rvr{cursor:pointer}
 .brandt.big .btype[hidden]{display:none}
 .brandt.big .bcur{display:inline-block;width:2px;height:18px;background:var(--gold-ink);opacity:.7}
 .brandt.big .tip{font-size:12px;letter-spacing:0;line-height:1.5}
+/* Andy 12-08 18:3x:主要版本之下一行小灰字(預覽名 · 安裝於);沿用 --dim,不加新色 */
+.brandt .tip .vpre,.brandt .ucard .vpre{display:block;color:var(--dim);font-size:11px;line-height:1.4;font-weight:400}
 @media (prefers-reduced-motion:reduce){.brandt.big .btype{display:none}}
 /* 打字展開時右邊計數膠囊(.bar0>span.ib)漸隱,退回最後一格 AIB 或中斷時漸現;不影響同列其他 .ib */
 .bar0>span.ib{transition:opacity .7s ease,visibility 0s linear 0s}

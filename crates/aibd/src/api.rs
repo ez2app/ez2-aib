@@ -235,6 +235,9 @@ async fn health() -> Json<serde_json::Value> {
         "preview_history": crate::preview::history_of(&preview_swaps),
         "preview_swaps": preview_swaps,
         "version": env!("CARGO_PKG_VERSION"),
+        // a local candidate's label (pv19-r1), shown by the page next to the version; null on a
+        // published build. Never compared: the update check reads `version` (Andy 12-08 17:3x)
+        "local_label": crate::selfcheck::LOCAL_LABEL,
         "started_at": p.map(|p| p.started_at),
         "instance_id": p.map(|p| p.instance_id.as_str()),
         // S107-userhtml: who serves `/` (user folder / built-in / none)

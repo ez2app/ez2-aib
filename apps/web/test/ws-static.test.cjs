@@ -4658,12 +4658,31 @@ lateChecks.push((async () => {
   const doc = { hidden: false, activeElement: null, dlg: null, querySelector: (q) => (q === 'dialog[open]' ? doc.dlg : q === '.brandt .btype' ? btype : q === '.bar0' ? bar : null) };
   const W = { 'zh-TW': 'AIB 多 AI 工作區', en: 'AIB Multi-AI Workspace', ja: 'AIB マルチAIワークスペース', ko: 'AIB 멀티 AI 워크스페이스' };
   const box = vm.createContext({ S, uiW: () => W[lang], askLang: () => lang, esc: (x) => String(x).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'), document: doc, matchMedia: () => ({ matches: still }), setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, clearTimeout: () => {}, Date: { now: () => now }, Math });
-  vm.runInContext(ws.slice(a, b) + '\n' + ws.slice(ws.indexOf('  function counts()'), ws.indexOf('\n  }\n', ws.indexOf('  function counts()')) + 5) + '\nthis.F = { brandHtml, counts, VER_NOW, BRAND_T, brandFrames, brandWords, brandPlay, brandBack, brandMayPlay };', box);
+  vm.runInContext(ws.slice(a, b) + '\n' + ws.slice(ws.indexOf('  function counts()'), ws.indexOf('\n  }\n', ws.indexOf('  function counts()')) + 5) + '\nthis.F = { brandHtml, counts, VER_NOW, VER_PRE, BRAND_T, brandFrames, brandWords, brandPlay, brandBack, brandMayPlay };', box);
   const F = box.F;
   const h = F.brandHtml();
   ok(h === '<div class="brandt big hasver" role="img" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.12"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true" hidden><span class="btx"></span><i class="bcur"></i></span><span class="tip" role="tooltip">目前版本 0.2.0-preview.12</span></div>', 'reason: ver_tip_shows_version ' + h);
   lang = 'en'; ok(F.brandHtml().includes('>Current version 0.2.0-preview.12<') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => F.VER_NOW[l]), 'reason: ver_tip_four_languages'); lang = 'zh-TW';
   for (const bad of [undefined, null, {}, { version: '' }, { version: 5 }, { version: '<img src=x>' }, { version: 'x'.repeat(41) }]) { S.version = bad; const x = F.brandHtml(); ok(!x.includes('class="tip"') && !x.includes('tabindex') && x.includes('aria-label="AIB 多 AI 工作區"') && x.includes('>AIB</span>'), 'reason: ver_tip_none_without_a_version ' + JSON.stringify(bad)); }
+  // pv19-r3(Andy 12-08 18:3x):左上 AIB 滑過,主要版本之下一行小灰字「預覽 <名> · 安裝於 <時間>」;沒有本機候選 / 預覽就一字不差(r2 接在同一行的寫法拿掉)
+  { const TPF = (ms) => { const d = new Date(ms + 8 * 3600e3), z = (n) => String(n).padStart(2, '0'); return { y: String(d.getUTCFullYear()), mo: z(d.getUTCMonth() + 1), d: z(d.getUTCDate()), h: z(d.getUTCHours()), mi: z(d.getUTCMinutes()), s: z(d.getUTCSeconds()) }; };
+    box.Date.parse = Date.parse; box.tparts = TPF; const IA = '2026-12-08T10:23:45Z', V = '0.2.0-preview.18';
+    S.version = { version: V }; const plain = F.brandHtml();
+    S.version = { version: V, local_label: 'pv19-r3', installed_at: IA }; let x = F.brandHtml();
+    ok(x === '<div class="brandt big hasver" role="img" tabindex="0" aria-label="AIB 多 AI 工作區 · 目前版本 0.2.0-preview.18 · 預覽 pv19-r3 · 安裝於 2026-12-08 18:23"><span class="bmark" aria-hidden="true">AIB</span><span class="btype" aria-hidden="true" hidden><span class="btx"></span><i class="bcur"></i></span><span class="tip" role="tooltip">目前版本 0.2.0-preview.18<small class="vpre">預覽 pv19-r3 · 安裝於 2026-12-08 18:23</small></span></div>', 'reason: ver_pre_second_line ' + x);
+    ok(!x.includes('0.2.0-preview.18 · pv19'), 'reason: ver_pre_not_on_the_version_line');
+    lang = 'en'; x = F.brandHtml(); lang = 'zh-TW'; ok(x.includes('>Current version 0.2.0-preview.18<small class="vpre">Preview pv19-r3 · installed 2026-12-08 18:23</small>') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => F.VER_PRE[l] && F.VER_PRE[l].length === 2), 'reason: ver_pre_four_languages ' + x);
+    for (const ia of [undefined, null, '', 'yesterday', 5, '2026-13-99Tx']) { S.version = { version: V, local_label: 'pv19-r3', installed_at: ia }; x = F.brandHtml(); ok(x.includes('<small class="vpre">預覽 pv19-r3</small>') && !x.includes('安裝於'), 'reason: ver_pre_no_time_when_unreadable ' + JSON.stringify(ia) + ' ' + x); }
+    // 5b560 12-09:正式版(local_label null)只出「安裝於」,不出「預覽」;installed_at 讀不到就一字不差
+    const onlyAt = plain.replace('目前版本 0.2.0-preview.18"', '目前版本 0.2.0-preview.18 · 安裝於 2026-12-08 18:23"').replace('目前版本 0.2.0-preview.18</span>', '目前版本 0.2.0-preview.18<small class="vpre">安裝於 2026-12-08 18:23</small></span>');
+    ok(onlyAt !== plain && !onlyAt.includes('預覽'), 'reason: ver_pre_test_setup');
+    for (const lb of [undefined, null, '', 5, ['pv19-r3'], '<b>', 'x'.repeat(25), 'a b']) { S.version = { version: V, local_label: lb, installed_at: IA }; x = F.brandHtml(); ok(x === onlyAt, 'reason: ver_pre_published_time_only ' + JSON.stringify(lb) + ' ' + x); }
+    for (const ia of [undefined, null, '', 'yesterday', 5]) { S.version = { version: V, local_label: null, installed_at: ia }; ok(F.brandHtml() === plain, 'reason: ver_pre_published_no_time_plain ' + JSON.stringify(ia)); }
+    S.version = { version: V, preview: true, preview_name: '週五 <img>', installed_at: IA }; x = F.brandHtml(); ok(x.includes('<small class="vpre">預覽 週五 &#60;img&#62; · 安裝於 2026-12-08 18:23</small>') && !x.includes('<img>'), 'reason: ver_pre_preview_area_named_and_escaped ' + x);
+    for (const pv of [{ preview: true }, { preview: true, preview_name: '  ' }, { preview: false, preview_name: '週五' }, { preview: 'yes', preview_name: '週五' }]) { S.version = Object.assign({ version: V, installed_at: IA }, pv); ok(F.brandHtml() === onlyAt, 'reason: ver_pre_none_without_a_preview_name ' + JSON.stringify(pv)); }
+    S.version = { version: V, local_label: 'pv19-r3', preview: true, preview_name: '週五', installed_at: IA }; ok(F.brandHtml().includes('>預覽 pv19-r3 · '), 'reason: ver_pre_label_before_preview_name');
+    S.version = { version: '', local_label: 'pv19-r3', installed_at: IA }; ok(!F.brandHtml().includes('vpre') && !F.brandHtml().includes('pv19'), 'reason: ver_pre_needs_a_version');
+    S.version = { version: 'x'.repeat(41) }; }
   // 畫格:(先等)→ AIB → AI Basic → AI Best → 完整名稱 → AIB 停一下才收;每一步只多或少一個字;節奏照 Andy「太快,再慢一點」
   for (const l of ['zh-TW', 'en', 'ja', 'ko']) { lang = l; const fr = F.brandFrames(F.brandWords()), holds = fr.filter((x) => x.ms === 2350).map((x) => x.t), total = fr.reduce((n2, x) => n2 + x.ms, 0);
     ok(fr[0].t === null && fr[0].ms === 1500 && fr[fr.length - 1].t === 'AIB' && fr[fr.length - 1].ms === 1000 && JSON.stringify(holds) === JSON.stringify(['AI Basic', 'AI Best', W[l]]), 'reason: brand_frames_order ' + l + ' ' + holds.join('|'));
@@ -4726,6 +4745,14 @@ lateChecks.push((async () => {
     [n, hh] = L({ light: 'yellow', light_version: '0.2.0-preview.13', preview: { latest: '0.2.0-preview.13', newer: true } });
     ok(hh.includes('<b>0.2.0-preview.13</b></div><div class="vpre">預覽 pv19-r4 · 安裝於 2026-12-08 18:23</div><div class="ulist">') && hh.includes('目前版本 0.2.0-preview.12 · 預覽 pv19-r4 · 安裝於 2026-12-08 18:23 · 有預覽版'), 'reason: upd_card_local_label_lost ' + hh.slice(0, 400));
     delete u.box.verPre; delete u.box.verPreHtml; }
+  // aeb5c #994 L1:燈卡用真的 verPre(不是替身):正式版只帶 installed_at ⇒ 燈卡與 aria-label 出「安裝於」、不出「預覽」;帶 local_label 才多「預覽 <名>」
+  { const r = mk({ upd: { info: Object.assign({}, INFO, { light: 'green' }) } }); ok(typeof r.box.verPre === 'function' && vm.runInContext('typeof verPreHtml', r.box) === 'function', 'reason: upd_card_real_verpre_in_slice');
+    r.box.Date.parse = Date.parse; r.box.tparts = (ms) => { const d = new Date(ms + 8 * 3600e3), z = (x) => String(x).padStart(2, '0'); return { y: String(d.getUTCFullYear()), mo: z(d.getUTCMonth() + 1), d: z(d.getUTCDate()), h: z(d.getUTCHours()), mi: z(d.getUTCMinutes()) }; };
+    r.S.version = { version: '0.2.0-preview.12', local_label: null, installed_at: '2026-12-08T10:23:45Z' }; let hh = r.F.brandHtml();
+    ok(hh.includes('<b>0.2.0-preview.13</b></div><div class="vpre">安裝於 2026-12-08 18:23</div>') && hh.includes('目前版本 0.2.0-preview.12 · 安裝於 2026-12-08 18:23 · 有新版本') && !hh.includes('預覽'), 'reason: upd_card_published_time_only ' + hh.slice(0, 400));
+    r.S.version = { version: '0.2.0-preview.12', local_label: 'pv19-r9', installed_at: '2026-12-08T10:23:45Z' }; hh = r.F.brandHtml();
+    ok(hh.includes('<div class="vpre">預覽 pv19-r9 · 安裝於 2026-12-08 18:23</div>'), 'reason: upd_card_local_label_and_time');
+    r.S.version = { version: '0.2.0-preview.12', local_label: null }; ok(!r.F.brandHtml().includes('vpre'), 'reason: upd_card_nothing_without_time_or_label'); }
   { const css = read('apps/web/dist/ws.css'), kf = (css.match(/@keyframes brbreath\{[^\n]*\}\}/) || [''])[0], dot = (css.match(/@keyframes brdot\{[^\n]*\}\}/) || [''])[0];
     ok(/--upd-green:#[0-9a-f]{6}; --upd-green-rgb:[\d,]+; --upd-yellow:#[0-9a-f]{6}; --upd-yellow-rgb:[\d,]+;/.test(css) && css.includes('.brandt.hasnew{--upd-c:var(--upd-green);--upd-rgb:var(--upd-green-rgb)}.brandt.hasnew.upd-yellow{--upd-c:var(--upd-yellow);--upd-rgb:var(--upd-yellow-rgb)}'), 'reason: upd_light_tokens');
     ok(kf.includes('rgba(var(--upd-rgb),') && !/rgba\(\d/.test(kf) && dot.includes('rgba(var(--upd-rgb),') && !/rgba\(\d/.test(dot), 'reason: upd_glow_not_light_colour');
