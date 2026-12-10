@@ -21,3 +21,20 @@ sr '            if stop.releases_slot() {' \
 sr '                    if window.is_some() {' \
    '                    if window.is_some() || true { // knife' \
    a_pass_that_takes_too_long_does_not_end_the_slow_recheck
+# the same stop runs for half an hour now: what it takes for its own (afb95 12-11 M1). Fakes only, no process is signalled
+li() { python3 -I scripts/knife.py crates/aibd/src/lineage.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --lib "$3"; }
+tr_() { python3 -I scripts/knife.py crates/aibd/src/platform/tree.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --lib "$3"; }
+# SR5 the id of whoever holds the pid now is taken for the dead record's
+li '        if info.start_sec(pid)? != start {' \
+   '        if info.start_sec(pid)? != start && false { // knife' \
+   a_reused_pid_never_lends_its_unique_id_to_the_dead_record
+# SR6 a start that cannot be read counts as the record's own
+li '        if info.start_sec(pid)? != start {' \
+   '        if info.start_sec(pid).unwrap_or(start) != start { // knife' \
+   a_reused_pid_never_lends_its_unique_id_to_the_dead_record
+# SR7 a start sysinfo cannot read is never asked for again
+tr_ '        0 => start != 0 && fallback().is_ok_and(|t| t != start),' \
+   '        0 => start != 0 && fallback().is_ok_and(|t| t != start) && false, // knife' \
+   a_pid_is_reused_only_when_another_start_was_read

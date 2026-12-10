@@ -262,6 +262,11 @@ pub trait ProcessInfo: Send + Sync {
     fn unique_ids(&self, pid: u32) -> Result<UniqueIds, SysError>;
     /// M2.
     fn bsd_info(&self, pid: u32) -> Result<BsdInfo, SysError>;
+    /// The start time in seconds, of a process of another account too where
+    /// the platform can read that (macOS; M2 alone is refused there).
+    fn start_sec(&self, pid: u32) -> Result<u64, SysError> {
+        self.bsd_info(pid).map(|b| b.start_sec)
+    }
     /// M3: current children of `ppid`. A gone parent gives an empty list
     /// (the OS cannot tell the two apart here).
     fn children(&self, ppid: u32) -> Result<Vec<u32>, SysError>;

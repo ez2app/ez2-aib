@@ -932,6 +932,8 @@ fn gone_unread_cancel(
     // the root's unique id: read by the next lineage pass (it was not in the table at spawn)
     if root_readable {
         f.add(root, me, 1000, 10, 50);
+        // recorded with the start the table gives it, or the id is not taken (afb95 12-11 M1)
+        h.record_for_test(root, 50);
     }
     // above Linux PID_MAX_LIMIT (4194304) and macOS PID_MAX (99999): never a real process
     let ghost = 4_194_305;

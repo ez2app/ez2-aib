@@ -119,6 +119,23 @@ impl ProcessInfo for Macos {
         })
     }
 
+    fn start_sec(&self, pid: u32) -> Result<u64, SysError> {
+        // the sysctl read counts only where it reads of ourselves what M2 does
+        static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        match self.bsd_info(pid).map(|b| b.start_sec) {
+            Err(SysError::PermissionDenied)
+                if *OK.get_or_init(|| {
+                    let me = std::process::id();
+                    matches!((self.start_sec_sysctl(me), self.bsd_info(me)),
+                        (Ok(a), Ok(b)) if a == b.start_sec)
+                }) =>
+            {
+                self.start_sec_sysctl(pid)
+            }
+            r => r,
+        }
+    }
+
     fn children(&self, ppid: u32) -> Result<Vec<u32>, SysError> {
         list(Unit::Bytes, |buf, size| {
             // SAFETY: `buf` is null with size 0 (size query) or a live,
@@ -622,6 +639,20 @@ mod tests {
         // SAFETY: geteuid has no preconditions.
         let uid = unsafe { libc::geteuid() };
         assert_eq!(Macos.euid(me), Ok(uid));
+    }
+
+    /// afb95 12-11 M1: `start_sec` also reads a process of root, which M2 refuses (launchd), and
+    /// says what M2 says of our own.
+    #[test]
+    fn the_start_of_roots_process_is_read_too() {
+        let me = me();
+        assert_eq!(Macos.start_sec(me), Macos.bsd_info(me).map(|b| b.start_sec));
+        assert_eq!(Macos.start_sec(1), Macos.start_sec_sysctl(1));
+        assert!(
+            Macos.start_sec(1).is_ok_and(|t| t > 0),
+            "reason: roots_start_not_read"
+        );
+        assert_eq!(Macos.start_sec(i32::MAX as u32), Err(SysError::Gone));
     }
 
     /// G1: a child starts in our coalition, and the id is not zero; a pid

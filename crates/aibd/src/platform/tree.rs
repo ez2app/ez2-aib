@@ -433,6 +433,16 @@ fn ident(seen_start: u64, start: u64, fallback: impl FnOnce() -> Result<u64, Sys
     }
 }
 
+/// Another process holds the pid recorded with `start`: the start read now is another one. 0 is
+/// "sysinfo could not read it" (a process of root, as a terminal's login): the fallback is asked
+/// (afb95 12-11 M1). One that cannot say, or says gone, is no proof.
+fn reused(seen_start: u64, start: u64, fallback: impl FnOnce() -> Result<u64, SysError>) -> bool {
+    match seen_start {
+        0 => start != 0 && fallback().is_ok_and(|t| t != start),
+        t => t != start,
+    }
+}
+
 /// An unreadable candidate that started strictly before the session's root cannot descend
 /// from it (5d33a 11-18, N-ws-revive-held): its pid and start time come from one read (a
 /// reused pid is read as itself), the root's from the start (`None` = not recorded = no).
@@ -1091,8 +1101,12 @@ impl TreeHandle {
     /// Read `pid`'s unique id the moment it is recorded, while it is alive
     /// (043dd #510 H2: a scan used to leave this to the next lineage pass,
     /// by which time the process could be gone).
-    fn note_unique(&mut self, pid: u32) {
-        if let Some(u) = self.lineage.as_ref().and_then(|l| l.unique_of(pid)) {
+    fn note_unique(&mut self, pid: u32, start: u64) {
+        if let Some(Ok(u)) = self
+            .lineage
+            .as_ref()
+            .map(|l| l.unique_of_recorded(pid, start))
+        {
             self.uniques.entry(pid).or_insert(u);
         }
     }
@@ -1268,22 +1282,27 @@ impl TreeHandle {
     /// another process (in the table, another start time) is dead for sure;
     /// it gives up the key so the new owner is judged by the usual rules
     /// (adopted if it is ours, left alone if not). A pid missing from the
-    /// table or with an unread start (0) is not proof: the record stays. The
-    /// root is never released (macOS keeps it unreaped, H1).
+    /// table, or whose start cannot be read at all, is not proof: the record
+    /// stays ([`reused`]). The root is never released (macOS keeps it
+    /// unreaped, H1).
     fn release_reused(&mut self, sys: &System) {
         let reused: Vec<(u32, u64)> = self
             .known
             .iter()
             .filter(|(pid, start)| {
                 **pid != self.root
-                    && sys.process(Pid::from_u32(**pid)).is_some_and(|p| {
-                        let now = p.start_time();
-                        now != 0 && now != **start
-                    })
+                    && sys
+                        .process(Pid::from_u32(**pid))
+                        .is_some_and(|p| reused(p.start_time(), **start, || start_fallback(**pid)))
             })
             .map(|(p, s)| (*p, *s))
             .collect();
         for (pid, start) in reused {
+            // gone before its unique id was read, as in `lineage_pass`: the
+            // orphan check is widened
+            if self.lineage.is_some() && !self.uniques.contains_key(&pid) {
+                self.unread_gone = true;
+            }
             self.release(pid, start);
         }
     }
@@ -1318,7 +1337,7 @@ impl TreeHandle {
                         let parent_ours = running(sys, ppid, pstart) && self.unique_ok(ppid);
                         if p.start_time() >= pstart && parent_ours {
                             self.known.insert(pid, p.start_time());
-                            self.note_unique(pid);
+                            self.note_unique(pid, p.start_time());
                             added = true;
                         }
                     }
@@ -1357,7 +1376,7 @@ impl TreeHandle {
                 .any(|e| e.to_str() == Some(want.as_str()))
             {
                 self.known.insert(pid, p.start_time());
-                self.note_unique(pid);
+                self.note_unique(pid, p.start_time());
                 self.found_by_marker.push(pid);
             }
         }
@@ -1957,6 +1976,29 @@ mod tests {
             Ident::Unverified
         );
         assert_eq!(ident(0, 100, || Err(SysError::Unknown)), Ident::Unverified);
+    }
+
+    /// afb95 12-11 M1: the login of a terminal (root's: sysinfo reads its start as 0) on the pid
+    /// of a child long gone is another process, so the record gives up the key. The recorded
+    /// process itself, and one nothing could be read of, keep it.
+    #[test]
+    fn a_pid_is_reused_only_when_another_start_was_read() {
+        let never = || -> Result<u64, SysError> { panic!("fallback asked") };
+        assert!(reused(150, 100, never), "reason: another_start_kept");
+        assert!(!reused(100, 100, never), "reason: our_own_released");
+        assert!(reused(0, 100, || Ok(150)), "reason: roots_process_kept");
+        assert!(!reused(0, 100, || Ok(100)), "reason: our_setuid_released");
+        for e in [
+            SysError::Gone,
+            SysError::PermissionDenied,
+            SysError::Unknown,
+        ] {
+            assert!(!reused(0, 100, || Err(e)), "reason: released_unread");
+        }
+        assert!(
+            !reused(0, 0, || Ok(150)),
+            "reason: an_unread_record_released"
+        );
     }
 
     /// G1 (043dd M1, 1ced7 cbfaa52f): a launchd service in a coalition of
