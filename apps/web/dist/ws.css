@@ -2520,6 +2520,13 @@ label.rvr{cursor:pointer}
 .ezl li+li{border-top:1px solid var(--line)}
 /* 網站照主網域分組:組名、兩個鈕,底下是這個主網域的站 */
 .ezg{margin:10px 0 0}.ezgh{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin:0 0 6px}.ezgh>b{flex:1 1 auto;min-width:0;font-size:14px;overflow-wrap:anywhere}.ezgb{display:flex;flex-wrap:wrap;gap:6px}.ezgb .ezsoon small{margin-left:5px}
+.ezkind{flex:0 0 auto;font-style:normal;font-size:11px;font-weight:600;line-height:18px;padding:0 7px;border-radius:5px;background:color-mix(in srgb,var(--blue) 16%,transparent);color:var(--blue)}
+.ezl li.main{border-left:4px solid var(--gold)}.ezl li.main .ezln{font-weight:700}.ezl li.main .ezkind{background:color-mix(in srgb,var(--gold) 18%,transparent);color:var(--gold)}
+.ezl li.sub{border-left:4px solid var(--blue)}.ezl li.stage{border-left:4px solid var(--purple);background:color-mix(in srgb,var(--purple) 12%,transparent)}.ezl li.stage .ezkind{background:var(--purple);color:#14171c}
+/* 欄窄(約 250px):網域自己一行,種類與狀態放第二行,不把網域擠成一字一行 */
+.ezg .ezli:has(.ezkind){flex-wrap:wrap;gap:4px 8px}.ezg .ezli:has(.ezkind) .ezln{flex:1 1 calc(100% - 60px);order:1}.ezg .ezli:has(.ezkind) .ezcar{order:2}.ezg .ezkind{order:3;margin-left:16px}.ezg .ezkind~.ezchip{order:4}
+.ezg li.sub,.ezg li.stage{margin-left:12px}.ezg .ezms{padding-left:10px;gap:4px 8px}.ezg li.sub .ezmt b,.ezg li.stage .ezmt b{font-size:10.5px}
+.ezl li.eznm{padding:8px 10px;font-size:12px;color:var(--dim)}
 .ezsubn{display:flex;align-items:center;gap:4px;min-width:0}.ezsubn .apq{flex:1 1 90px;min-width:0;font:inherit;font-size:13px;min-height:32px;padding:5px 9px;border:1px solid var(--line2);border-radius:8px;background:var(--bg);color:var(--text)}.ezsubn .apq:focus{outline:none;border-color:var(--gold)}.ezsubn b{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;font-size:13px}
 .ezli{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:6px 10px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}.ezli:hover{background:color-mix(in srgb,var(--gold) 6%,transparent)}
 .ezd{flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:var(--dim)}.ezd.ok{background:#3ecf8e}.ezd.warn{background:var(--gold)}
@@ -2543,7 +2550,6 @@ label.rvr{cursor:pointer}
 .ezsub{font-size:11.5px;color:var(--dim);margin-top:2px}
 
 .ezchip.bad{color:#ff6b6b;border-color:color-mix(in srgb,#ff6b6b 55%,transparent)}
-.ezms.ezmk{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.ezms.ezmk small{color:var(--dim);font-size:11px}
 .ezuse li{padding:7px 10px}.ezur{display:flex;flex-direction:column;gap:2px;min-width:0}.ezur small{font-size:11.5px;color:var(--dim)}
 .ezbox .trm.warn{color:var(--gold)}
 
