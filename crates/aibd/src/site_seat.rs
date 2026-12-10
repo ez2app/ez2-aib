@@ -113,6 +113,21 @@ impl Ask {
             | Ask::CacheFlush { site } => Some(site),
         }
     }
+    /// The same request naming `code` instead (a list names no site).
+    fn at(&self, code: &str) -> Ask {
+        let mut a = self.clone();
+        match &mut a {
+            Ask::List => {}
+            Ask::Status { site }
+            | Ask::Logs { site, .. }
+            | Ask::Push { site, .. }
+            | Ask::PushList { site, .. }
+            | Ask::PushUndo { site, .. }
+            | Ask::PhpReload { site }
+            | Ask::CacheFlush { site } => code.clone_into(site),
+        }
+        a
+    }
 }
 
 fn site_of(o: &Map<String, Value>) -> Result<String, &'static str> {
@@ -333,12 +348,9 @@ pub fn shown(ask: &Ask, answer: &Value, hide: &[&str]) -> Value {
                     let code = r["site"]
                         .as_str()
                         .filter(|c| aib_cloud::site::valid_code(c))?;
-                    let hosts: Vec<Value> = r["hosts"]
-                        .as_array()
-                        .map(Vec::as_slice)
-                        .unwrap_or(&[])
-                        .iter()
-                        .filter_map(|h| h.as_str())
+                    let hosts: Vec<Value> = hosts_of(&r["hosts"])
+                        .unwrap_or_default()
+                        .into_iter()
                         .filter(|h| aib_cloud::edge::valid_domain(h))
                         .take(16)
                         .map(|h| json!(h))
@@ -384,6 +396,7 @@ pub fn shown(ask: &Ask, answer: &Value, hide: &[&str]) -> Value {
                 "slug",
                 "push_id",
                 "check",
+                "pushed_at",
                 "existed",
                 "active",
                 "reload",
@@ -1123,7 +1136,86 @@ pub fn call(
     ) {
         return push_call(data, seat, &held, root, ask, &endpoint);
     }
-    entry_read(data, ask, &endpoint)
+    let hide = [endpoint.addr.to_string()];
+    let hide: Vec<&str> = hide.iter().map(String::as_str).collect();
+    seat_read(&held, ask, &hide, |line| {
+        entry_line(data, &endpoint, line, None)
+    })
+}
+
+/// The entry's list of sites could not be read whole, so no site is picked from it.
+pub const MAP_UNREAD: &str = "site_match_unread";
+/// The entry lists no site at the seat's domain for this computer.
+pub const MAP_NONE: &str = "site_match_none";
+/// The entry lists several sites at the seat's domain.
+pub const MAP_MANY: &str = "site_match_many";
+/// The entry answers this computer for another customer than the seat's.
+pub const MAP_OTHER: &str = "site_match_other_customer";
+/// Beside an empty log: the host answers the same when the site does not keep this log.
+pub const LOG_EMPTY: &str = "empty_or_log_off";
+
+/// The domains of one row of the entry's list: the host sends its record's `a,b` (a list is taken
+/// too). `None`: another shape.
+fn hosts_of(v: &Value) -> Option<Vec<&str>> {
+    match v {
+        Value::String(s) => Some(s.split(',').collect()),
+        Value::Array(a) => a.iter().map(Value::as_str).collect(),
+        _ => None,
+    }
+}
+
+/// The code the entry knows the site at `domain` by. The gate names a site by its container code
+/// (8 letters, what a seat holds), the entry by its record's (`s-…`); the domain is what both have,
+/// and the seat's is the one its customer's card listed when the owner opened it. The list must be of
+/// the seat's customer, by the same word (a customer the host's rosters call otherwise is refused).
+/// Never guessed: one row that cannot be read could be the second match, so it stops the whole list.
+fn entry_code(ran: &Ran, held: &Held) -> Result<String, &'static str> {
+    if ran.rc != Some(0) {
+        return Err(MAP_UNREAD);
+    }
+    let v: Value = serde_json::from_slice(&ran.out).map_err(|_| MAP_UNREAD)?;
+    if v["tenant_id"].as_str().ok_or(MAP_UNREAD)? != held.customer {
+        return Err(MAP_OTHER);
+    }
+    let domain = held.domain.as_str();
+    let mut found: Vec<&str> = Vec::new();
+    for r in v["sites"].as_array().ok_or(MAP_UNREAD)? {
+        let code = r["site"]
+            .as_str()
+            .filter(|c| aib_cloud::site::valid_code(c))
+            .ok_or(MAP_UNREAD)?;
+        if hosts_of(&r["hosts"]).ok_or(MAP_UNREAD)?.contains(&domain) {
+            found.push(code);
+        }
+    }
+    match found[..] {
+        [one] => Ok(one.to_owned()),
+        [] => Err(MAP_NONE),
+        _ => Err(MAP_MANY),
+    }
+}
+
+/// A seat's reading (and its cache flush / PHP reload) through `send`, one line of the entry each:
+/// the entry's code for the seat's one site first, then the request with it. The AI sees only the
+/// code its seat holds.
+fn seat_read(
+    held: &Held,
+    ask: &Ask,
+    hide: &[&str],
+    send: impl Fn(&str) -> Result<Ran, &'static str>,
+) -> Result<Value, &'static str> {
+    let code = entry_code(&send("sites")?, held)?;
+    let there = ask.at(&code);
+    let ran = send(&line(&there).ok_or("invalid_request")?)?;
+    // the entry's code stays here, also where a log line's path names it
+    let hide: Vec<&str> = hide.iter().copied().chain([code.as_str()]).collect();
+    let mut v = shown(&there, &answer_of(&there, &ran), &hide);
+    v["site"] = json!(held.site);
+    let empty = v["lines"].as_array().is_some_and(Vec::is_empty);
+    if matches!(ask, Ask::Logs { .. }) && v["done"] == true && empty {
+        v["note"] = json!(LOG_EMPTY);
+    }
+    Ok(v)
 }
 
 fn entry_read(
@@ -1296,6 +1388,8 @@ fn push_call(
         _ => return Err("invalid_request"),
     };
     let line = sp::apply_line(&plan.plan_id).ok_or("invalid_request")?;
+    // this computer's clock: what the AI holds a log line's own time against
+    let pushed_at = crate::install::rfc3339(now());
     let lines = push_gate(data, &row, endpoint, &op, &line, None)?;
     let (op_id, state) =
         crate::site_op_web::operation_of(&lines).ok_or("push_answer_unreadable")?;
@@ -1331,7 +1425,7 @@ fn push_call(
         } => json!({
             "done": !restored, "code": if *restored { Some("restored") } else { None },
             "site": site, "kind": plan.kind.word(), "slug": plan.slug, "push_id": push_id,
-            "check": if *restored { "restored" } else { "ok" },
+            "check": if *restored { "restored" } else { "ok" }, "pushed_at": pushed_at,
             "existed": existed, "active": active,
             "files": {"added": added, "replaced": replaced, "removed": removed, "kept": kept}}),
         sp::Done::Undone {
@@ -2207,6 +2301,16 @@ mod tests {
             "reason: flush_extra_field"
         );
         assert_eq!(s["done"], true);
+        let undo = Ask::PushUndo {
+            site: "s-a1".into(),
+            push_id: "p1".into(),
+        };
+        let at = "2026-12-10T14:33:00Z";
+        assert_eq!(
+            shown(&undo, &json!({"done": true, "pushed_at": at}), &hide)["pushed_at"],
+            at,
+            "reason: push_time_kept"
+        );
         let list = shown(
             &Ask::List,
             &json!({"sites": [{"site": "s-a1", "hosts": ["shop.example.com", "not a domain"], "ct": 119}, {"site": "BAD"}]}),
@@ -2215,6 +2319,142 @@ mod tests {
         assert_eq!(
             list["sites"],
             json!([{"site": "s-a1", "domains": ["shop.example.com"]}])
+        );
+    }
+
+    fn ran(rc: i32, out: &str, err: &str) -> Ran {
+        Ran {
+            rc: Some(rc),
+            out: out.into(),
+            err: err.into(),
+        }
+    }
+
+    /// The entry's code is taken only when its whole list reads and one site has the seat's domain,
+    /// whole: the record's `a,b` as the host sends it.
+    #[test]
+    fn the_entrys_code_is_the_one_site_at_the_seats_domain() {
+        let h = Held {
+            customer: "aibtest".into(),
+            site: "abcd2345".into(),
+            domain: "dev.example.com".into(),
+        };
+        let of = |rows: Value| {
+            let out = json!({"tenant_id": "aibtest", "sites": rows}).to_string();
+            entry_code(&ran(0, &out, ""), &h)
+        };
+        let other = json!({"site": "s-other1", "hosts": "example.com,www.example.com"});
+        let mine = json!({"site": "s-mine01", "hosts": "www.dev.example.com,dev.example.com"});
+        assert_eq!(
+            of(json!([other, mine])),
+            Ok("s-mine01".into()),
+            "reason: match_second_name"
+        );
+        assert_eq!(
+            of(json!([other, {"site": "s-near01", "hosts": "a.dev.example.com"}])),
+            Err(MAP_NONE),
+            "reason: match_part_of_a_name"
+        );
+        assert_eq!(
+            of(json!([mine, {"site": "s-mine02", "hosts": "dev.example.com"}])),
+            Err(MAP_MANY),
+            "reason: match_two"
+        );
+        for bad in [
+            json!({"site": "s-odd001", "hosts": null}),
+            json!({"site": "s-odd001", "hosts": ["dev.example.com", 1]}),
+            json!({"site": "NOT A CODE", "hosts": "x.example.com"}),
+        ] {
+            assert_eq!(
+                of(json!([mine, bad])),
+                Err(MAP_UNREAD),
+                "reason: match_odd_row"
+            );
+        }
+        let theirs = json!({"tenant_id": "t-other", "sites": [mine]}).to_string();
+        assert_eq!(
+            entry_code(&ran(0, &theirs, ""), &h),
+            Err(MAP_OTHER),
+            "reason: match_other_customer"
+        );
+        let whole = json!({"tenant_id": "aibtest", "sites": [mine]}).to_string();
+        let nobody = json!({"sites": [mine]}).to_string();
+        for r in [
+            ran(2, &whole, ""),
+            ran(0, "", ""),
+            ran(0, "{}", ""),
+            ran(0, &nobody, ""),
+            ran(255, "", "Permission denied (publickey)."),
+            ran(0, &whole[..whole.len() - 2], ""),
+        ] {
+            assert_eq!(
+                entry_code(&r, &h),
+                Err(MAP_UNREAD),
+                "reason: match_unread_list"
+            );
+        }
+    }
+
+    /// A seat's reading asks the entry with the entry's code and answers with the seat's; nothing is
+    /// asked of a site that was not matched; an empty log never reads as "no errors".
+    #[test]
+    fn a_seats_reading_uses_the_entrys_code_and_shows_its_own() {
+        let h = Held {
+            customer: "aibtest".into(),
+            site: "abcd2345".into(),
+            domain: "dev.example.com".into(),
+        };
+        let logs = Ask::Logs {
+            site: "abcd2345".into(),
+            source: "wp".into(),
+            lines: Some(50),
+            minutes: None,
+        };
+        let list = r#"{"tenant_id":"aibtest","sites":[{"site":"s-mine01","hosts":"dev.example.com"},{"site":"s-other1","hosts":"example.com"}]}"#;
+        let go = |ask: &Ask, list: &str, second: Ran| {
+            let sent = std::cell::RefCell::new(Vec::new());
+            let got = seat_read(&h, ask, &[], |l| {
+                sent.borrow_mut().push(l.to_owned());
+                Ok(if l == "sites" {
+                    ran(0, list, "")
+                } else {
+                    second.clone()
+                })
+            });
+            (got, sent.into_inner())
+        };
+        let fatal = "[10-Dec-2026 14:33:00 UTC] PHP Fatal error:  Uncaught Error: x in /var/www/s-mine01/wp-content/plugins/hello/hello.php:7";
+        let (got, sent) = go(&logs, list, ran(0, &format!("{fatal}\n"), ""));
+        assert_eq!(
+            sent,
+            ["sites", "site s-mine01 logs wp lines 50"],
+            "reason: read_with_the_entrys_code"
+        );
+        let v = got.unwrap();
+        assert_eq!(v["site"], "abcd2345", "reason: read_shows_the_seats_code");
+        assert_eq!(
+            v["lines"],
+            json!([fatal.replace("s-mine01", "…")]),
+            "reason: read_line_names_the_entrys_code"
+        );
+        assert!(v.get("note").is_none(), "reason: read_note_with_lines");
+        let (got, _) = go(&logs, list, ran(0, "", ""));
+        assert_eq!(got.unwrap()["note"], LOG_EMPTY, "reason: read_empty_note");
+        let (got, _) = go(&logs, list, ran(3, "", "could not read the log"));
+        let v = got.unwrap();
+        assert!(
+            v["done"] == false && v.get("note").is_none(),
+            "reason: read_failed_is_not_empty {v}"
+        );
+        let (got, sent) = go(
+            &logs,
+            r#"{"tenant_id":"aibtest","sites":[]}"#,
+            ran(0, fatal, ""),
+        );
+        assert_eq!(
+            (got, sent.len()),
+            (Err(MAP_NONE), 1),
+            "reason: read_unmatched"
         );
     }
 

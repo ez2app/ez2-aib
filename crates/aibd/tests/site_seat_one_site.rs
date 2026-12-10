@@ -40,6 +40,8 @@ async fn a_site_seat_is_refused_before_the_owner_is_asked() {
     aibd::owner_ok::set_presence(Arc::new(Yes(n.clone())), Arc::new(Open));
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
+    // a site seat is opened only where dgrs seats are on (dgrs_needs_switch otherwise)
+    std::env::set_var("AIBD_SEAT_INPUT_DGRS", "1");
     let d = Daemon::start(dir.path()).await;
     let page = d.page(true).await;
     let open = |key: &str, more: Value| {
