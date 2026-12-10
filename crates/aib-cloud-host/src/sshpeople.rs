@@ -2,7 +2,7 @@
 //! Letting a person into one site by ssh, and for longer, once their owner signed it
 //! (DESIGN-gate-signed-ops r8 §12.1, §12.4). The rules are [`aib_cloud::sshuserplan`]'s, the writes
 //! those of `site ssh-key add` ([`crate::sshkeycmd::carry_out`]): the roster, the container's file,
-//! the jump file, the hop. Stopping is [`crate::stopcmd`]'s. Linux host only.
+//! the jump file, the hop. Stopping them ([`stop`]) is [`crate::stopcmd`]'s. Linux host only.
 //!
 //! What ends it is a word for the page ([`done_of`]): `failed` when all is as it was,
 //! `needs_recovery` when some of it may be there. The same person may then be let in for longer,
@@ -17,6 +17,8 @@ use crate::sshkeycmd::{
 };
 use crate::sshkeyopen::{Act, Book};
 use crate::sshpeoplelog::Line;
+use crate::stopcmd::{self, StopHost};
+use crate::stopline::nowhere;
 use aib_cloud::sshkey::SshKey;
 use aib_cloud::sshuserplan::{plan_user_add, plan_user_extend, UserBad, Who};
 use aib_cloud_host::site_operation_people as people;
@@ -250,6 +252,48 @@ fn unfinished(
     Ok(over)
 }
 
+/// The stop of one key, as signed.
+pub struct Stop<'a> {
+    pub tenant: &'a str,
+    /// Whose it is, for the customer's log.
+    pub line: Line<'a>,
+}
+
+/// Shuts the key out of every site of the customer and cuts the connections open there. Never held
+/// back by the log, nor by what is to be cleaned up after: the timer does that.
+pub fn stop(
+    host: &mut dyn StopHost,
+    at: &stopcmd::At,
+    log: &dyn Fn(&str, &Line) -> Result<(), ()>,
+    ask: &Stop,
+) -> Done {
+    let (tenant, fp) = (ask.tenant, ask.line.fingerprint);
+    if nowhere(host, at, tenant, fp) {
+        return Done::Failed("user_unknown");
+    }
+    let ended = stopcmd::stop_keys(host, at, &[(tenant.to_owned(), fp.to_owned())], "owner");
+    let logged = log(tenant, &ask.line).is_ok();
+    let open: Vec<_> = ended.iter().flat_map(|e| &e.open).collect();
+    if open.is_empty() && !ended.is_empty() {
+        return if logged {
+            Done::Succeeded(Vec::new())
+        } else {
+            Done::NeedsRecovery("stop_not_finished")
+        };
+    }
+    // listed, and its line in no file that is left to do: only the cut is
+    let listed = host.stopped().is_ok_and(|s| s.ssh_key(tenant, fp));
+    let out = open.iter().all(|l| {
+        let there = l.site.as_deref().map(|s| host.keys_at(s));
+        l.key.is_some() && there.is_some_and(|t| t.is_ok_and(|t| !t.iter().any(|k| k == fp)))
+    });
+    Done::NeedsRecovery(if listed && out && !open.is_empty() {
+        "stop_not_cut"
+    } else {
+        "stop_not_finished"
+    })
+}
+
 /// How the page is told. A word of the host's own files is not the customer's to act on: one for
 /// them all, the rest is in root's log.
 pub fn done_of(r: Result<(), CmdBad>) -> Done {
@@ -294,13 +338,38 @@ pub fn on_host(signed: &Signed, card: Option<&crate::cardcall::Planned>) -> Done
     let Some(computer) = card.and_then(|c| files.cards.card(&c.serial)) else {
         return Done::Failed(crate::cardcall::CARD_STOPPED);
     };
-    if let Some(ask) = crate::sshpeoplestop::Ask::of(signed, &computer.computer) {
-        return crate::sshpeoplestop::on_host(&ask);
-    }
-    let Some(ask) = Ask::of(signed, &computer.computer) else {
+    let (Ok(lock), Ok(random)) = (LockPaths::host(), crate::opstore::random4()) else {
         return UNAVAILABLE;
     };
-    let (Ok(lock), Ok(random)) = (LockPaths::host(), crate::opstore::random4()) else {
+    // the plan's operation id is the gate account's to choose: never root's clock
+    let op = &crate::opstore::op_id(crate::probe::unix_now(), random);
+    let pid = std::process::id();
+    let mut host = crate::sshkeyhost::RealHost::host();
+    let log = |tenant: &str, line: &Line| crate::sshpeoplelog::add(files.ssh.log, tenant, line);
+    if signed.action() == crate::signedplan::USER_STOP {
+        let Some(now) = time_of_op(op) else {
+            return UNAVAILABLE;
+        };
+        let ask = Stop {
+            tenant: signed.tenant(),
+            line: Line {
+                at: &now,
+                member: signed.member(),
+                computer: &computer.computer,
+                action: "stop",
+                domain: signed.domain(),
+                name: signed.line("name"),
+                fingerprint: signed.fingerprint(),
+            },
+        };
+        let at = stopcmd::At {
+            lock: &lock,
+            op,
+            pid,
+        };
+        return stop(&mut host, &at, &log, &ask);
+    }
+    let Some(ask) = Ask::of(signed, &computer.computer) else {
         return UNAVAILABLE;
     };
     // ADR 0005: no sleep in this program; a child `sleep 1` is the one wait
@@ -312,20 +381,16 @@ pub fn on_host(signed: &Signed, card: Option<&crate::cardcall::Planned>) -> Done
     };
     let at = At {
         lock: &lock,
-        // the plan's operation id is the gate account's to choose: never root's clock
-        op: &crate::opstore::op_id(crate::probe::unix_now(), random),
-        pid: std::process::id(),
+        op,
+        pid,
         wait: &wait,
     };
     let read = |p: &std::path::Path, max| (files.cards.read_policy)(p, files.cards.owner_uid, max);
     let looks = Looks {
         card: &|| crate::site_operation_worker::card_still(card),
         hostkey: &|code| crate::sitehostkey::own(files.records, code, &read).map(|_| ()),
-        log: &|tenant, line| {
-            crate::sshpeoplelog::add(std::path::Path::new(crate::sshpeoplelog::DIR), tenant, line)
-        },
+        log: &log,
     };
-    let mut host = crate::sshkeyhost::RealHost::host();
     done_of(let_in(&mut host, &at, &looks, &ask))
 }
 
@@ -334,7 +399,8 @@ pub fn on_host(signed: &Signed, card: Option<&crate::cardcall::Planned>) -> Done
 mod tests {
     use super::*;
     use crate::sshkeycmd::tests::{
-        ct_line, jump_line, roster, scratch, stopping, Fake, KEY_A, KEY_B, KEY_D,
+        ct_line, jump_line, lock_paths, roster, scratch, stopping, two_keys, Fake, KEY_A, KEY_B,
+        KEY_D,
     };
     use crate::sshkeycmd::LoginBad;
     use serde_json::Value;
@@ -433,15 +499,31 @@ mod tests {
                     self.log_ok.then_some(()).ok_or(())
                 },
             };
-            stopping(d, busy, |at| {
-                let at = At {
-                    lock: at.lock,
-                    op,
-                    pid: at.pid,
-                    wait,
-                };
-                let_in(f, &at, &looks, ask)
-            })
+            if busy {
+                return stopping(d, true, |at| {
+                    let (lock, pid) = (at.lock, at.pid);
+                    let at = At {
+                        lock,
+                        op,
+                        pid,
+                        wait,
+                    };
+                    let_in(f, &at, &looks, ask)
+                });
+            }
+            // a process of its own, gone at the end
+            let pid = 7000 + u32::from(op.as_bytes()[24] - b'0');
+            let lock = &lock_paths(d, &[pid]);
+            let at = At {
+                lock,
+                op,
+                pid,
+                wait,
+            };
+            let run = std::panic::AssertUnwindSafe(|| let_in(f, &at, &looks, ask));
+            let r = std::panic::catch_unwind(run);
+            std::fs::remove_dir_all(lock.proc_root.join(pid.to_string())).unwrap();
+            r.unwrap_or_else(|e| std::panic::resume_unwind(e))
         }
 
         /// [`World::go`] killed on the way: the lock and the record stay.
@@ -630,5 +712,80 @@ mod tests {
         assert_eq!(of(refused("jump_account")), Done::Failed("ssh_not_ready"));
         let half = Done::NeedsRecovery("ssh_half_done");
         assert_eq!(of(CmdBad::Stuck("site_full".into())), half);
+    }
+
+    /// The admin's key of [`two_keys`] stopped; `logs`: the customer's log can be written.
+    fn stopped(f: &mut Fake, d: &Path, fp: &str, logs: bool) -> (Done, Vec<String>) {
+        let lines = RefCell::new(Vec::new());
+        let ask = Stop {
+            tenant: "t1",
+            line: Line {
+                at: "2026-12-10T00:00:00Z",
+                member: "o1",
+                computer: C1,
+                action: "stop",
+                domain: "shop.example.com",
+                name: "-",
+                fingerprint: fp,
+            },
+        };
+        let log = |t: &str, l: &Line| {
+            lines.borrow_mut().push(format!("{t} {}", l.action));
+            logs.then_some(()).ok_or(())
+        };
+        let done = stopping(d, false, |at| stop(f, at, &log, &ask));
+        (done, lines.into_inner())
+    }
+
+    #[test]
+    fn a_stop_is_done_only_when_they_are_out_and_cut() {
+        let d = scratch("people-stop");
+        let (mut f, _, b) = two_keys();
+        let (done, log) = stopped(&mut f, &d, &b.1, true);
+        assert_eq!(done, Done::Succeeded(vec![]));
+        assert_eq!(log, ["t1 stop"]);
+        assert_eq!(lines_with(&f, KEY_B), (0, 0));
+        assert_eq!(lines_with(&f, KEY_A), (1, 1));
+        assert!(f.stopped.as_ref().unwrap().contains(&b.1));
+        // once more: still done
+        assert_eq!(stopped(&mut f, &d, &b.1, true).0, done);
+
+        let not_finished = Done::NeedsRecovery("stop_not_finished");
+        let d = scratch("people-stop-line");
+        let (mut f, _, b) = two_keys();
+        f.fail = vec!["take_out"];
+        assert_eq!(stopped(&mut f, &d, &b.1, true).0, not_finished);
+
+        let d = scratch("people-stop-cut");
+        let (mut f, _, b) = two_keys();
+        f.fail = vec!["cut"];
+        let cut = Done::NeedsRecovery("stop_not_cut");
+        assert_eq!(stopped(&mut f, &d, &b.1, true).0, cut);
+        assert_eq!(lines_with(&f, KEY_B).0, 0);
+        f.fail.clear();
+        assert_eq!(stopped(&mut f, &d, &b.1, true).0, done, "reason: again");
+
+        let d = scratch("people-stop-list");
+        let (mut f, _, b) = two_keys();
+        f.stopped = None;
+        assert_eq!(stopped(&mut f, &d, &b.1, true).0, not_finished);
+        assert_eq!(lines_with(&f, KEY_B).0, 0, "reason: held_back_by_the_list");
+
+        let d = scratch("people-stop-log");
+        let (mut f, _, b) = two_keys();
+        assert_eq!(stopped(&mut f, &d, &b.1, false).0, not_finished);
+        assert_eq!(
+            lines_with(&f, KEY_B),
+            (0, 0),
+            "reason: held_back_by_the_log"
+        );
+    }
+
+    #[test]
+    fn a_key_the_customer_does_not_have_is_not_stopped() {
+        let (d, (mut f, ..)) = (scratch("people-stop-who"), two_keys());
+        let (done, log) = stopped(&mut f, &d, &fp(KEY_D), true);
+        assert_eq!(done, Done::Failed("user_unknown"));
+        assert!(log.is_empty() && f.stopped.unwrap().is_empty());
     }
 }

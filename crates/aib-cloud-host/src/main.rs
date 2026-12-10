@@ -205,7 +205,7 @@ mod sshpeople;
 #[cfg(unix)]
 mod sshpeoplelog;
 #[cfg(unix)]
-mod sshpeoplestop;
+mod sshpeopleread;
 // P2a-2 / P2b: the real host behind SshHost; the `site ssh-key` command line calls it next
 #[cfg(unix)]
 mod sshkeyhost;

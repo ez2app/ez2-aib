@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-knives
-# SR1-SR17 (001c4 12-10, DESIGN-gate-signed-ops r3 12.1, 12.5): the role `ssh` may do none of the table's operations
+# SR1-SR17 (001c4 12-10, DESIGN-gate-signed-ops r8 12.1, 12.5): the role `ssh` may do none of the table's operations
 # and is no role of an entry; such a member is exactly one person, one site, one key with an end, a fingerprint and a
 # sponsor, and nobody else has any of it; their key has its lines, and none while they are held or paused.
 # Each knife, put in, must turn its test red. Run from the repo root.

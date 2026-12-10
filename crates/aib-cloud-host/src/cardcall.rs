@@ -21,6 +21,7 @@
 use crate::cards::{self, Shown, Who};
 use crate::gate::{self, hex_code, name_ok, TableRule, CALL_MAX, CALL_OK};
 use crate::signedplan;
+use crate::sshpeopleread;
 use crate::stoplist::{self, Stopped};
 use aib_cloud::customer::{parse_owner_request, Operation, OwnerRequest, Request};
 use aib_cloud::roster::{self, KeyUse, Scope};
@@ -41,6 +42,8 @@ pub struct At<'a> {
     /// The site records, and those of sites still opening (an own domain waiting for its DNS).
     pub records: &'a Path,
     pub creating: &'a Path,
+    /// What the lines about people let in by ssh read.
+    pub ssh: sshpeopleread::Place<'a>,
     /// The gate's account: the only one that may ask.
     pub gate_uid: u32,
 }
@@ -80,6 +83,11 @@ pub enum Does<'a> {
     Entry(&'a str),
     /// The ssh keys of this site.
     SshKeys(&'a str),
+    /// How to connect to the site of this code.
+    SshConnect(&'a str),
+    /// The people let in by ssh, and what was done about them.
+    SshUsers,
+    SshLog,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +109,15 @@ fn asked(line: &str) -> Option<Asked<'_>> {
             does: Does::Gate,
         })
     };
+    let ssh = |word, of, does| {
+        let needs = Needs::Owner;
+        Some(Asked {
+            word,
+            needs,
+            of,
+            does,
+        })
+    };
     if let Some(rest) = line.strip_prefix("entry ") {
         return entry(rest);
     }
@@ -118,6 +135,9 @@ fn asked(line: &str) -> Option<Asked<'_>> {
             of: Of::Plan,
             does: Does::Card,
         }),
+        ["ssh-connect", c] => ssh("ssh-connect", Of::Code(c), Does::SshConnect(c)),
+        ["ssh-users"] => ssh("ssh-users", Of::All, Does::SshUsers),
+        ["ssh-log"] => ssh("ssh-log", Of::All, Does::SshLog),
         ["status"] => a("status", READ, Of::All),
         ["disk"] => a("disk", READ, Of::All),
         ["sites"] => a("sites", READ, Of::All),
@@ -453,6 +473,9 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         Does::SshKeys(site) => stoplist::read(&at.cards.stopped)
             .ok()
             .and_then(|s| ssh_keys(&at, &s, &who, site)),
+        Does::SshConnect(code) => sshpeopleread::connect(&at, &who, code),
+        Does::SshUsers => sshpeopleread::users(&at, &who, crate::probe::unix_now()),
+        Does::SshLog => crate::sshpeoplelog::shown(at.ssh.log, &who.tenant),
     };
     println!("{CALL_OK}");
     let Some(said) = said else {
@@ -497,6 +520,7 @@ pub fn host(gate_uid: u32) -> At<'static> {
         rule: TableRule::host(0),
         records: Path::new(crate::sitecreatecmd::RECORDS),
         creating: Path::new(crate::sitecreatecmd::CREATING),
+        ssh: sshpeopleread::host(),
         gate_uid,
     }
 }
@@ -619,6 +643,7 @@ pub(crate) mod tests {
             let (etc, rosters, list) = (b.join("ez2"), b.join("rosters"), b.join("stopped"));
             let (tables, records, creating) =
                 (etc.join("customers"), b.join("sites"), b.join("creating"));
+            let (log, jump, hostkey) = (b.join("log"), b.join("ssh-jump"), b.join("host.pub"));
             f(&At {
                 cards: cards::Place {
                     etc: &etc,
@@ -631,6 +656,11 @@ pub(crate) mod tests {
                 rule: TableRule::host(fs::metadata(b).unwrap().uid()),
                 records: &records,
                 creating: &creating,
+                ssh: sshpeopleread::Place {
+                    log: &log,
+                    jump: &jump,
+                    hostkey: &hostkey,
+                },
                 gate_uid: GATE,
             })
         }
@@ -655,7 +685,10 @@ pub(crate) mod tests {
         line.rsplit_once("result=").unwrap().1
     }
 
-    const ALL: [&str; 28] = [
+    const ALL: [&str; 31] = [
+        "ssh-connect abcd2345",
+        "ssh-users",
+        "ssh-log",
         "status",
         "disk",
         "sites",
@@ -734,6 +767,7 @@ pub(crate) mod tests {
         let h = Host::new();
         for line in [
             "ct-status zzzz7777",
+            "ssh-connect zzzz7777",
             "ct-status aaaa2222",
             "site three.example.com",
             "site-push-put zzzz7777 00 1",
@@ -771,6 +805,10 @@ pub(crate) mod tests {
             ("ct-status qrst6723", "site_out_of_reach"),
             ("entry site s-qrst67 status", "site_out_of_reach"),
             ("sites", "site_out_of_reach"),
+            ("ssh-connect abcd2345", "ok"),
+            ("ssh-connect qrst6723", "site_out_of_reach"),
+            ("ssh-users", "site_out_of_reach"),
+            ("ssh-log", "site_out_of_reach"),
             ("site-plan create new.example.com", "site_out_of_reach"),
             ("site-plan ssh-key-remove abcd2345 x", "ok"),
             (
@@ -810,6 +848,9 @@ pub(crate) mod tests {
                 ("site-push-put abcd2345 00 1", "role_forbidden"),
                 ("stage-push-apply {}", "role_forbidden"),
                 ("site-ops-targets", "role_forbidden"),
+                ("ssh-connect abcd2345", "role_forbidden"),
+                ("ssh-users", "role_forbidden"),
+                ("ssh-log", "role_forbidden"),
                 ("site-plan ssh-user-stop abcd2345 u n f", "role_forbidden"),
                 ("site-plan computer-stop c m t lost", "role_forbidden"),
             ] {
