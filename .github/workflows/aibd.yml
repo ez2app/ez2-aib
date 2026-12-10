@@ -4540,7 +4540,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
-          ATTEMPT: ${{ github.run_attempt }}
         run: |
           # cancelled (a newer push, a manual cancel, a lost runner) is not a knife that failed: say which
           # (ebab8 11-26, #895 run 45610010326: two macOS cells cancelled by the next push read as red knives)
@@ -4557,9 +4556,22 @@ jobs:
             exit 1
           fi
           TAB=$(printf '\t')
-          rows=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name | startswith("crate knives (Linux, ")) | "\(.name)\t\(.conclusion)"') || {
-            echo "::error::could not list this run's jobs"; exit 1; }
+          # GitHub's job list now and then answers HTTP 502: fetch the whole list again, at most 4 times,
+          # 20 s apart, so one bad answer does not throw away hours of knives (cells green, summary red)
+          # filter=latest: each job's latest attempt (the same cells a re-run of failed jobs ends with); the
+          # attempts/<n>/jobs list was the one answering 502 again and again on re-runs
+          all=''
+          for try in 1 2 3 4; do
+            if all=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+              --jq '.jobs[] | select(.name | startswith("crate knives (")) | "\(.name)\t\(.conclusion)"'); then
+              break
+            fi
+            all=''
+            if [ "$try" = 4 ]; then echo "::error::could not list this run's jobs (4 tries)"; exit 1; fi
+            echo "::warning::listing this run's jobs failed (try $try of 4); again in 20 s"
+            sleep 20
+          done
+          rows=$(printf '%s\n' "$all" | grep '^crate knives (Linux, ' || true)
           printf '%s\n' "$rows"
           total=$(printf '%s\n' "$rows" | grep -c . || true)
           ok=$(printf '%s\n' "$rows" | grep -c "${TAB}success$" || true)
@@ -4571,9 +4583,7 @@ jobs:
             echo "::error::crate knives cells: $total found, $ok success; want exactly $SHARDS, all success"
             exit 1
           fi
-          mrows=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name | startswith("crate knives (macOS, ")) | "\(.name)\t\(.conclusion)"') || {
-            echo "::error::could not list this run's jobs"; exit 1; }
+          mrows=$(printf '%s\n' "$all" | grep '^crate knives (macOS, ' || true)
           printf '%s\n' "$mrows"
           mtotal=$(printf '%s\n' "$mrows" | grep -c . || true)
           mok=$(printf '%s\n' "$mrows" | grep -c "${TAB}success$" || true)
