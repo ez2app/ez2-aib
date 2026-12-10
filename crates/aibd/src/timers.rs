@@ -176,6 +176,13 @@ pub static SESSION_SLOT_RESCAN: Timer = Timer::operation(
     "re-check a stopped session whose stop could not show the tree gone, so its slot can come back (a63ab 11-09)",
 );
 
+pub static SESSION_SLOT_RESCAN_SLOW: Timer = Timer::operation(
+    "session.slot_rescan_slow",
+    secs(15),
+    secs(30 * 60),
+    "go on re-checking a stopped session only unreadable processes keep the slot of, after session.slot_rescan (Andy 12-10)",
+);
+
 pub static SELFCHECK_CHILD_WAIT: Timer = Timer::operation(
     "selfcheck.child_wait",
     ms(20),
@@ -551,6 +558,7 @@ pub static AGENTS_LOOK: Timer = Timer::resident(
 pub static ALL: &[&Timer] = &[
     &TREE_CANCEL_WAIT,
     &SESSION_SLOT_RESCAN,
+    &SESSION_SLOT_RESCAN_SLOW,
     &SELFCHECK_CHILD_WAIT,
     &SESSION_REJECT_FLUSH,
     &SELFCHECK_LEAF_LIFE,

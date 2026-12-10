@@ -71,6 +71,11 @@ pub const SHUTDOWN_CAP: Duration = Duration::from_secs(10);
 /// Background slot re-check (a63ab 11-09): every 2 s (the
 /// `session.slot_rescan` timer), at most this long.
 pub const RESCAN_WINDOW: Duration = Duration::from_secs(30);
+/// After it, as long as nothing known is alive and only unreadable processes keep the slot: every
+/// 15 s (the `session.slot_rescan_slow` timer), at most this long (Andy 12-10: a stopped seat
+/// could not be started again for what test browsers of other seats had left; it was all gone
+/// minutes later and nothing looked any more).
+pub const RESCAN_SLOW_WINDOW: Duration = Duration::from_secs(30 * 60);
 /// What a re-check pass needs after its grace (KILL, its 2 s check, a
 /// margin). A pass starts only with at least this much of the window left;
 /// its grace is what is left beyond it, at most [`SHORT_GRACE`].
@@ -1040,8 +1045,9 @@ pub struct Sessions {
     max: usize,
     default_cwd: PathBuf,
     /// How long the background slot re-check runs (a63ab: 30 s; tests shorten it).
-    /// (window, longest pass): test hook only changes them.
-    rescan_window: Mutex<(Duration, Duration)>,
+    /// (window, longest pass, the slow re-check's window after it; zero: none): test hooks only
+    /// change them.
+    rescan_window: Mutex<(Duration, Duration, Duration)>,
     /// M1 gate rejections, folded per token + code per minute.
     rejections: allowlist::RejectLog,
     /// The M1 gate, run again when a queued session leaves the queue.
@@ -1263,7 +1269,7 @@ impl Sessions {
             spawn,
             max,
             default_cwd,
-            rescan_window: Mutex::new((RESCAN_WINDOW, RESCAN_PASS_MIN)),
+            rescan_window: Mutex::new((RESCAN_WINDOW, RESCAN_PASS_MIN, RESCAN_SLOW_WINDOW)),
             rejections: allowlist::RejectLog::default(),
             policy: Mutex::new(None),
             hooks: std::sync::OnceLock::new(),
@@ -1419,10 +1425,21 @@ impl Sessions {
     }
 
     /// Test hook: a shorter background re-check window (and, since test
-    /// stops return at once, a shorter least time a pass needs).
+    /// stops return at once, a shorter least time a pass needs), no slow one after it.
     #[doc(hidden)]
     pub fn set_rescan_window_for_test(&self, window: Duration, pass_min: Duration) {
-        *self.rescan_window.lock().unwrap_or_else(|e| e.into_inner()) = (window, pass_min);
+        self.set_rescan_windows_for_test(window, pass_min, Duration::ZERO);
+    }
+
+    /// Test hook: [`Self::set_rescan_window_for_test`] with a slow re-check of `slow` after it.
+    #[doc(hidden)]
+    pub fn set_rescan_windows_for_test(
+        &self,
+        window: Duration,
+        pass_min: Duration,
+        slow: Duration,
+    ) {
+        *self.rescan_window.lock().unwrap_or_else(|e| e.into_inner()) = (window, pass_min, slow);
     }
 
     /// Newest first: running and stop_unconfirmed, then the recent ended.
@@ -2595,28 +2612,54 @@ impl Sessions {
     /// end; a pass that has not answered by then ends the re-check with
     /// `slot_held {reason: rescan_pass_timeout}` (slot kept), and its late
     /// result is recorded by [`Self::late_pass`] without releasing the slot.
+    ///
+    /// The window over and the case still the same, the slow re-check goes on
+    /// ([`RESCAN_SLOW_WINDOW`]): the same passes by the same rule, each with a
+    /// time of its own. Nothing is released that a DELETE would not release.
     fn rescan(&self, id: &str) {
-        let (window, pass_min) = *self.rescan_window.lock().unwrap_or_else(|e| e.into_inner());
+        let (window, pass_min, slow) =
+            *self.rescan_window.lock().unwrap_or_else(|e| e.into_inner());
         let end = Instant::now() + window;
         let op = crate::timers::SESSION_SLOT_RESCAN.begin(Some(end));
+        if !self.rescan_while(id, &op, pass_min, Some(end), !slow.is_zero()) {
+            return;
+        }
+        drop(op);
+        let op = crate::timers::SESSION_SLOT_RESCAN_SLOW.begin(Some(Instant::now() + slow));
+        self.rescan_while(id, &op, pass_min, None, false);
+    }
+
+    /// The passes of one re-check, one after each tick of `op`; every pass ends by `window`, or
+    /// (`None`) has the time one needs from when it starts. `true`: it ended with the case still
+    /// the same and, with `more`, the session is left to the caller's next re-check.
+    fn rescan_while(
+        &self,
+        id: &str,
+        op: &crate::timers::Op,
+        pass_min: Duration,
+        window: Option<Instant>,
+        more: bool,
+    ) -> bool {
         let mut tries = 0u32;
         let mut last: Option<String> = None;
         while op.tick() {
+            let end = window.unwrap_or_else(|| Instant::now() + pass_min + SHORT_GRACE);
             if Instant::now() + pass_min > end {
                 break; // not enough of the window left for a pass
             }
             let run = {
                 let mut g = lock(&self.inner);
                 if g.shutting {
-                    return self.end_rescan(&mut g, id, None, tries, last);
+                    self.end_rescan(&mut g, id, None, tries, last);
+                    return false;
                 }
                 let Some(e) = g.live.get_mut(id) else {
-                    return; // released by a DELETE meanwhile
+                    return false; // released by a DELETE meanwhile
                 };
                 if !e.rec.holds_slot || !e.rec.stop.as_ref().is_some_and(|s| s.survivors.is_empty())
                 {
                     e.rescanning = false;
-                    return; // a DELETE changed it (survivors now: H2, DELETE again)
+                    return false; // a DELETE changed it (survivors now: H2, DELETE again)
                 }
                 if e.stopping {
                     continue; // a DELETE is on it right now
@@ -2635,17 +2678,19 @@ impl Sessions {
                     // timeout: still `stopping`, the pass thread hands its
                     // late result to `late_pass`; nothing here touches `run`
                     let mut g = lock(&self.inner);
-                    return self.end_rescan(&mut g, id, None, tries, Some(why.to_owned()));
+                    self.end_rescan(&mut g, id, None, tries, Some(why.to_owned()));
+                    return false;
                 }
             };
             let shutting = g.shutting;
             let Some(e) = g.live.get_mut(id) else {
-                return;
+                return false;
             };
             last = stop.status.reason().map(str::to_owned);
             if stop.releases_slot() {
                 e.stopping = false;
-                return self.end_rescan(&mut g, id, Some(stop), tries, last);
+                self.end_rescan(&mut g, id, Some(stop), tries, last);
+                return false;
             }
             if shutting {
                 // bb7dc #546 (1): the shutdown skipped this session because
@@ -2655,7 +2700,7 @@ impl Sessions {
                 e.rescanning = false;
                 drop(g);
                 self.finish(id, stop, "shutdown");
-                return;
+                return false;
             }
             e.stopping = false;
             e.rec.stop = Some(StopView::of(&stop));
@@ -2664,11 +2709,19 @@ impl Sessions {
                 // a survivor (H2: DELETE again), or a reason another pass
                 // cannot change: no longer this re-check's case
                 e.rec.holds_slot = true;
-                return self.end_rescan(&mut g, id, None, tries, last);
+                self.end_rescan(&mut g, id, None, tries, last);
+                return false;
             }
         }
         let mut g = lock(&self.inner);
         self.end_rescan(&mut g, id, None, tries, last);
+        match g.live.get_mut(id) {
+            Some(e) if more => {
+                e.rescanning = true;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// One re-check pass on its own thread, waited for until `end`.
