@@ -41,7 +41,7 @@ fn seat_in(body: &Value, more: &[&str]) -> Result<String, &'static str> {
 fn shown(got: &Result<Verdict, &'static str>) -> Value {
     let (state, code, changes): (_, _, &[Change]) = match got {
         Ok(Verdict::Same) => ("same", None, &[]),
-        Ok(Verdict::Changed(c)) => ("changed", Some(site_bind::CHANGED), c),
+        Ok(Verdict::Changed(c)) => ("changed", Some(site_bind::CHANGED), c.as_slice()),
         Ok(Verdict::Blocked(c)) => ("blocked", Some(*c), &[]),
         Ok(Verdict::Unread(c)) => ("unread", Some(*c), &[]),
         Err(c @ site_bind::NOT_BOUND) => ("none", Some(*c), &[]),
