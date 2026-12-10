@@ -182,6 +182,12 @@ mod sshkeyhost;
 #[cfg(unix)]
 mod sshkeyopen;
 #[cfg(unix)]
+#[allow(dead_code)]
+mod stoplist;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod revokedkeys;
+#[cfg(unix)]
 mod update;
 #[cfg(unix)]
 mod usagecmd;

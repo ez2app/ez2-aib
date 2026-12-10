@@ -148,7 +148,7 @@ impl TableRule {
     }
 }
 
-fn name_ok(s: &str) -> bool {
+pub(crate) fn name_ok(s: &str) -> bool {
     (1..=32).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -795,7 +795,7 @@ pub fn fingerprint(blob: &[u8]) -> String {
     o
 }
 
-fn fp_ok(s: &str) -> bool {
+pub(crate) fn fp_ok(s: &str) -> bool {
     s.strip_prefix("SHA256:").is_some_and(|b| {
         b.len() == 43
             && b.bytes()
@@ -832,8 +832,12 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
 pub fn serial_code(key_id: &str) -> Option<&str> {
     let rest = key_id.strip_prefix("ez2s-")?;
     let code = rest.get(..16)?;
-    let hex = code.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    (hex && rest.as_bytes().get(16) == Some(&b'-')).then_some(code)
+    (hex_code(code) && rest.as_bytes().get(16) == Some(&b'-')).then_some(code)
+}
+
+/// A card's 16 lower hex.
+pub(crate) fn hex_code(s: &str) -> bool {
+    s.len() == 16 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Where the host keeps "serial code → the first customer key that logged in with it" (design
