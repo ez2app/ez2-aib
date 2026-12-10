@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# HW1–HW4: the host card's last line says of the two grey buttons what they say themselves; the
+# HW1–HW5: the host card's last line says of the two grey buttons what they say themselves; the
 # system window calls a test machine what the page calls it.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -17,3 +17,5 @@ k "Passwordless sign-in and Clear cache: Coming soon" "Passwordless sign-in and 
 r every_wired_operation_has_words '"把測試機交給 AI 夥伴管"' '"把測試容器交給 AI 夥伴管"'
 # HW4 the window's sentence hides what the partner may do there
 r the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead '"把測試機 {at}交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),' '"把測試機 {at}交給 AI 夥伴管:'
+# HW5 a site a sheet made is called a test site (red on site_called_a_test_site)
+r every_wired_operation_has_words '"登記開站簽核單建的容器"' '"登記開站時建的測試站"'

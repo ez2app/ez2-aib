@@ -143,7 +143,7 @@ pub const ACTIONS: [(&str, &str); 54] = [
     (crate::ssh_key_page::OP_REMOVE, "撤銷網站的一把 SSH 金鑰"),
     (crate::owner_key_web::OP, "建立這台電腦的擁有者鑰匙"),
     (crate::site_op_web::OP, "在 Ez2 主機上開站 / 停機封存"),
-    (crate::site_register::OP, "登記開站時建的測試站"),
+    (crate::site_register::OP, "登記開站簽核單建的容器"),
     (
         crate::managed_host_web::OP_OPEN_HOST,
         "開一位管測試機的 AI 夥伴",
@@ -2623,10 +2623,17 @@ mod tests {
             let n = ACTIONS.iter().filter(|(op, _)| op == w).count();
             assert_eq!(n, 1, "reason: wired_without_words {w}");
             assert_ne!(action_words(w), *w, "reason: words_are_the_code {w}");
+            // a site's container is what its signed sheet calls it: a sheet makes live sites too
             assert!(
-                !action_words(w).contains("容器"),
+                *w == crate::site_register::OP || !action_words(w).contains("容器"),
                 "reason: words_not_plain {w}"
             );
+        }
+        for said in [
+            action_words(crate::site_register::OP),
+            crate::site_register::DOES,
+        ] {
+            assert!(!said.contains("測試站"), "reason: site_called_a_test_site");
         }
         assert_eq!(ACTIONS.len(), WIRED.len(), "reason: words_not_wired");
     }
@@ -2875,7 +2882,7 @@ mod tests {
             (
                 crate::site_register::OP,
                 r#"{"name":"aibtest-s-abc123","user":"aibpartner","addr":"10.255.0.7","port":22,"fingerprint":"SHA256:ab+/Cd","via_name":"hostbox","via_addr":"192.0.2.10","via_fingerprint":"SHA256:ef","hop_user":"aibhop","domain":"site-a.example.test","tenant":"aibtest","sign":"SIGN-site-open-s-abc123.sh","sign_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","checks":{"unprivileged":true,"no_host_mount":true,"limits":true,"isolated":true}}"#,
-                "把開站時建的測試站登記成之後可以交給 AI 夥伴管的機器(不是整台主機):容器 aibtest-s-abc123(aibpartner@10.255.0.7 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是本機收據檔寫的,AI 也改得到;請跟你按開站簽核單時畫面印出的容器主機鑰匙指紋對一次。經主機 hostbox(192.0.2.10,主機鑰匙 SHA256:ef)用 aibhop 跳過去。站 site-a.example.test(租戶 aibtest;站網址與租戶也是收據檔寫的)。簽核單 SIGN-site-open-s-abc123.sh(SHA256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef)。容器條件(非特權、無宿主掛載、資源上限、網路隔離)是簽核單收據記載",
+                "把開站簽核單建的容器登記成之後可以交給 AI 夥伴管的機器(不是整台主機):容器 aibtest-s-abc123(aibpartner@10.255.0.7 埠 22,主機鑰匙 SHA256:ab+/Cd)。這是本機收據檔寫的,AI 也改得到;請跟你按開站簽核單時畫面印出的容器主機鑰匙指紋對一次。經主機 hostbox(192.0.2.10,主機鑰匙 SHA256:ef)用 aibhop 跳過去。站 site-a.example.test(租戶 aibtest;站網址與租戶也是收據檔寫的)。簽核單 SIGN-site-open-s-abc123.sh(SHA256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef)。容器條件(非特權、無宿主掛載、資源上限、網路隔離)是簽核單收據記載",
             ),
             (
                 crate::seat_rank::OP,
