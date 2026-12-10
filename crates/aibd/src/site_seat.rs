@@ -758,7 +758,7 @@ fn seat_file(data: &Path, seat: &str) -> Option<std::path::PathBuf> {
     seat_ok(seat).then(|| data.join(DIR).join("seats").join(format!("{seat}.json")))
 }
 
-fn seat_ok(seat: &str) -> bool {
+pub(crate) fn seat_ok(seat: &str) -> bool {
     !seat.is_empty()
         && seat.len() <= 64
         && seat
@@ -1040,6 +1040,12 @@ pub fn turn_ended(seat: &str) {
     }
 }
 
+/// `seat` manages no site any more: the windows close, the waiting cards and calls end.
+pub fn seat_ended(seat: &str) {
+    turn_ended(seat);
+    windows().end_seat(seat);
+}
+
 /// What a push or an undo did inside a window: the page shows it (DESIGN r2: a notice every time).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
@@ -1114,6 +1120,13 @@ impl Windows {
         let n = self.open.len();
         self.open.retain(|w| !(w.0 == seat && w.1 == site));
         n != self.open.len()
+    }
+    /// `seat` may work on no site any more: its windows close and its waiting cards are a no.
+    pub fn end_seat(&mut self, seat: &str) {
+        self.open.retain(|w| w.0 != seat);
+        for card in self.waiting.iter_mut().filter(|c| c.seat == seat) {
+            card.no = true;
+        }
     }
     /// Whether one more push to `site` stays under [`RATE_PER_HOUR`]; counts it when it does.
     pub fn take_turn(&mut self, site: &str, now: u64) -> bool {
@@ -1597,7 +1610,7 @@ fn fits(done: &crate::site_push::Done, ask: &Ask) -> bool {
     }
 }
 
-fn refuse(status: axum::http::StatusCode, code: &str) -> axum::response::Response {
+pub(crate) fn refuse(status: axum::http::StatusCode, code: &str) -> axum::response::Response {
     use axum::response::IntoResponse;
     // what the AI passes on to the person, where the code alone does not say what to do
     let message = match code {
@@ -1847,7 +1860,7 @@ pub async fn open_act(body: Value, by: String) -> axum::response::Response {
 
 /// Tells every open page that the cards, the windows or the notices changed (ADR 0005: the page
 /// reads on this, never on a clock).
-async fn changed(st: &crate::api::AppState) {
+pub(crate) async fn changed(st: &crate::api::AppState) {
     crate::seats::side_event(st, "site_window", EVENT, json!({})).await;
 }
 
@@ -2199,6 +2212,39 @@ pub async fn logs_act(st: &crate::api::AppState, body: Value) -> axum::response:
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
     use super::*;
+
+    /// Unbound: nothing of that seat can be let go on any more; another seat's stays.
+    #[test]
+    fn an_ended_seat_has_no_window_and_no_card() {
+        let mut w = Windows::default();
+        for seat in ["seat_a", "seat_b"] {
+            w.open_for(seat, "abcd2345", 900, 100);
+            w.waiting.push(Waiting {
+                id: format!("card_{seat}"),
+                seat: seat.into(),
+                site: "abcd2345".into(),
+                what: Value::Null,
+                at: 100,
+                no: false,
+                gone: Arc::default(),
+            });
+        }
+        w.end_seat("seat_a");
+        assert_eq!(
+            w.until("seat_a", "abcd2345", 101),
+            None,
+            "reason: ended_window"
+        );
+        assert_eq!(w.allow("card_seat_a", 900, 101), None, "reason: ended_card");
+        assert!(
+            w.until("seat_b", "abcd2345", 101).is_some(),
+            "reason: other_window"
+        );
+        assert!(
+            w.allow("card_seat_b", 900, 101).is_some(),
+            "reason: other_card"
+        );
+    }
 
     /// Every line aibd sends for a request the host already knows is one the host's own parser
     /// takes, as the same request.
@@ -2826,7 +2872,7 @@ mod tests {
         assert!(!sites_ok(&s(&["s-a1", "s-a1"])), "reason: twice");
         assert!(!sites_ok(&s(&["S-A1"])), "reason: bad_code");
         let ask = |h: &Held| {
-            crate::site_bind::offer(h, "claude", "page:x".into(), 1)
+            crate::site_bind::offer(h, "claude", None, "page:x".into(), 1)
                 .unwrap()
                 .1
         };

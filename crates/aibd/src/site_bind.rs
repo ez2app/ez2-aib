@@ -347,6 +347,8 @@ struct Offer {
     grant: Grant,
     resource: String,
     by: String,
+    /// The seat that is there already and gets a new grant; none: a seat not made yet.
+    again: Option<String>,
 }
 
 /// In memory only: a restart of aibd ends them all.
@@ -365,10 +367,11 @@ fn resource_of(g: &Grant) -> String {
     owner_ok::fixed_then_name(&[&g.provider, "管理網站", &g.domain], &g.customer)
 }
 
-/// The grant for a seat not made yet, with the ask its fingerprint answers.
+/// The grant for a seat not made yet, or for the seat `again`, with the ask its fingerprint answers.
 pub fn offer(
     held: &crate::site_seat::Held,
     provider: &str,
+    again: Option<&str>,
     by: String,
     now: u64,
 ) -> Result<(Grant, Ask), &'static str> {
@@ -380,7 +383,7 @@ pub fn offer(
         customer: held.customer.clone(),
         site: held.site.clone(),
         domain: held.domain.clone(),
-        seat: id("seat_")?,
+        seat: again.map_or_else(|| id("seat_"), |s| Ok(s.to_owned()))?,
         provider: provider.to_owned(),
         rights: rights_now(),
     };
@@ -389,7 +392,7 @@ pub fn offer(
 }
 
 /// Remembers the offer its window was opened for.
-pub fn offered(ticket: &str, grant: Grant, ask: &Ask, now: u64) {
+pub fn offered(ticket: &str, grant: Grant, ask: &Ask, again: Option<&str>, now: u64) {
     let mut all = offers();
     all.retain(|o| now.saturating_sub(o.grant.at) < OFFER_SECS);
     all.push(Offer {
@@ -397,15 +400,18 @@ pub fn offered(ticket: &str, grant: Grant, ask: &Ask, now: u64) {
         grant,
         resource: ask.resource.clone(),
         by: ask.by.clone(),
+        again: again.map(str::to_owned),
     });
 }
 
 /// The grant the owner signed with this ticket, for one seat: the offer is used up whatever comes of
-/// it. `held` and `provider` are what the open asks for now.
+/// it. `held`, `provider` and `again` are what is asked for now: a yes to a new seat is none to a
+/// seat that is there, nor the other way round.
 pub fn taken(
     ticket: &str,
     held: &crate::site_seat::Held,
     provider: &str,
+    again: Option<&str>,
     by: &str,
     sign: &dyn Fn(&str, &Ask) -> Option<Vec<u8>>,
 ) -> Option<Kept> {
@@ -416,6 +422,7 @@ pub fn taken(
     };
     let g = &o.grant;
     let same = o.by == by
+        && o.again.as_deref() == again
         && g.provider == provider
         && g.customer == held.customer
         && g.site == held.site
@@ -444,6 +451,32 @@ pub fn start(data: &Path, seat: &str, provider: &str) -> Result<Verdict, &'stati
         host: host_says(data, &kept.grant, crate::site_seat::now()),
     };
     Ok(check(&kept, &now, &owner_ok::verify))
+}
+
+/// The site a new grant of `seat` would be for, as the host says it now; only where a fingerprint
+/// helps: nothing changed ⇒ `site_bind_same`, the host's no or no answer ⇒ its code.
+pub fn renewed(
+    old: &Kept,
+    seat: &str,
+    provider: &str,
+    host: Host,
+    verify: &dyn Fn(&[u8], &[u8]) -> bool,
+) -> Result<crate::site_seat::Held, &'static str> {
+    let now = Now {
+        seat: seat.to_owned(),
+        provider: provider.to_owned(),
+        rights: rights_now(),
+        host,
+    };
+    match (check(old, &now, verify), now.host) {
+        (Verdict::Changed(_), Host::Lists { customer, domain }) => Ok(crate::site_seat::Held {
+            customer,
+            site: old.grant.site.clone(),
+            domain,
+        }),
+        (Verdict::Blocked(c) | Verdict::Unread(c), _) | (_, Host::No(c)) => Err(c),
+        (Verdict::Same, _) => Err(crate::site_bind_page::SAME),
+    }
 }
 
 /// The code a start is refused with; `None`: it may start.
@@ -530,11 +563,36 @@ pub fn of_seat(data: &Path, seat: &str) -> Result<Kept, &'static str> {
     }
 }
 
+/// Puts `new` in the place of its seat's grant `old`: the old id is marked off first, so there is
+/// never a moment with two; when the rest fails the seat has none.
+pub fn keep_again(data: &Path, old: &Kept, new: &Kept) -> Result<(), &'static str> {
+    std::fs::write(off_file(data, &old.grant.id)?, b"").map_err(|_| "store")?;
+    keep(data, new)
+}
+
+/// The tools added and the tools gone between two versions; none when a version is not in `all`.
+pub fn rights_diff(
+    all: &[(u32, &'static [&'static str])],
+    was: u32,
+    now: u32,
+) -> Option<(Vec<&'static str>, Vec<&'static str>)> {
+    let of = |v| all.iter().find(|r| r.0 == v).map(|r| r.1);
+    let (was, now) = (of(was)?, of(now)?);
+    let not_in = |a: &[&'static str], b: &[&'static str]| {
+        a.iter().filter(|t| !b.contains(t)).copied().collect()
+    };
+    Some((not_in(now, was), not_in(was, now)))
+}
+
 /// Takes the grant of `seat` back on this computer. Its id is marked first, so a grant file put
 /// back later is still off. No fingerprint: it only takes away.
 pub fn unbind(data: &Path, seat: &str) -> Result<(), &'static str> {
-    let kept = of_seat(data, seat)?;
-    std::fs::write(off_file(data, &kept.grant.id)?, b"").map_err(|_| "store")?;
+    match of_seat(data, seat) {
+        Ok(kept) => std::fs::write(off_file(data, &kept.grant.id)?, b"").map_err(|_| "store")?,
+        // its id is not known: the file alone goes
+        Err(UNREAD) => {}
+        Err(c) => return Err(c),
+    }
     std::fs::remove_file(file(data, seat)?).map_err(|_| "store")
 }
 
@@ -900,34 +958,35 @@ mod tests {
         };
         let yes = |t: &str, a: &Ask| Some(sign(&owner_ok::binding(t, a)));
         let put = |ticket: &str| {
-            let (g, ask) = offer(&held, "claude", "page:p1".into(), 10).unwrap();
-            offered(ticket, g.clone(), &ask, 10);
+            let (g, ask) = offer(&held, "claude", None, "page:p1".into(), 10).unwrap();
+            offered(ticket, g.clone(), &ask, None, 10);
             g
         };
         let g = put("one_t1");
-        let k = taken("one_t1", &held, "claude", "page:p1", &yes).expect("reason: offer_refused");
+        let k =
+            taken("one_t1", &held, "claude", None, "page:p1", &yes).expect("reason: offer_refused");
         assert_eq!(k.grant, g, "reason: offer_other_seat");
         assert!(k.signed(&verify), "reason: offer_not_signed");
         assert_eq!(
-            taken("one_t1", &held, "claude", "page:p1", &yes),
+            taken("one_t1", &held, "claude", None, "page:p1", &yes),
             None,
             "reason: offer_used_twice"
         );
         assert_ne!(put("one_t2").seat, g.seat, "reason: offer_same_seat");
         // the owner said no, then the same ticket is tried as a yes
         assert_eq!(
-            taken("one_t2", &held, "claude", "page:p1", &|_, _| None),
+            taken("one_t2", &held, "claude", None, "page:p1", &|_, _| None),
             None
         );
         assert_eq!(
-            taken("one_t2", &held, "claude", "page:p1", &yes),
+            taken("one_t2", &held, "claude", None, "page:p1", &yes),
             None,
             "reason: offer_after_no"
         );
         // a window with no key behind it signs nothing
         put("one_t3");
         assert_eq!(
-            taken("one_t3", &held, "claude", "page:p1", &|_, _| Some(
+            taken("one_t3", &held, "claude", None, "page:p1", &|_, _| Some(
                 Vec::new()
             )),
             None,
@@ -939,16 +998,97 @@ mod tests {
             ..held.clone()
         };
         assert_eq!(
-            taken("one_t4", &other, "claude", "page:p1", &yes),
+            taken("one_t4", &other, "claude", None, "page:p1", &yes),
             None,
             "reason: offer_other_site"
         );
         put("one_t5");
         assert_eq!(
-            taken("one_t5", &held, "claude", "page:p2", &yes),
+            taken("one_t5", &held, "claude", None, "page:p2", &yes),
             None,
             "reason: offer_other_page"
         );
+        // a yes to a new seat is not used on one that is there, nor the other way round
+        put("one_t6");
+        let again = |t: &str, seat| taken(t, &held, "claude", seat, "page:p1", &yes);
+        assert_eq!(
+            again("one_t6", Some("seat_a")),
+            None,
+            "reason: offer_new_as_again"
+        );
+        for (t, seat) in [("one_t7", None), ("one_t8", Some("seat_b"))] {
+            let (g, ask) = offer(&held, "claude", Some("seat_a"), "page:p1".into(), 10).unwrap();
+            assert_eq!(g.seat, "seat_a", "reason: again_other_seat");
+            offered(t, g, &ask, Some("seat_a"), 10);
+            assert_eq!(again(t, seat), None, "reason: again_for_another");
+        }
+    }
+
+    #[test]
+    fn a_new_fingerprint_only_where_it_helps() {
+        let k = kept();
+        let (g, provider) = (k.grant.clone(), k.grant.provider.clone());
+        let lists = |domain: &str| Host::Lists {
+            customer: g.customer.clone(),
+            domain: domain.to_owned(),
+        };
+        let ask = |h| renewed(&k, &g.seat, &provider, h, &verify);
+        assert_eq!(
+            ask(lists(&g.domain)),
+            Err("site_bind_same"),
+            "reason: renew_same"
+        );
+        let new = ask(lists("new.example")).expect("reason: renew_refused");
+        assert_eq!(
+            (new.site, new.domain),
+            (g.site.clone(), "new.example".into())
+        );
+        for c in ["site_not_yours", "ez2_timeout"] {
+            assert_eq!(ask(Host::No(c)), Err(c), "reason: renew_past_the_host");
+        }
+    }
+
+    #[test]
+    fn a_new_grant_ends_the_old_one() {
+        let d = tempfile::tempdir().unwrap();
+        let old = kept();
+        keep(d.path(), &old).unwrap();
+        let mut new = old.clone();
+        new.grant.id = "g_2".into();
+        keep_again(d.path(), &old, &new).unwrap();
+        assert_eq!(of_seat(d.path(), "seat_a"), Ok(new));
+        // the old file put back
+        keep(d.path(), &old).unwrap();
+        assert_eq!(
+            of_seat(d.path(), "seat_a"),
+            Err(NOT_BOUND),
+            "reason: old_grant_back"
+        );
+    }
+
+    #[test]
+    fn a_grant_that_cannot_be_read_can_be_taken_back() {
+        let d = tempfile::tempdir().unwrap();
+        keep(d.path(), &kept()).unwrap();
+        std::fs::write(file(d.path(), "seat_a").unwrap(), b"{").unwrap();
+        assert_eq!(of_seat(d.path(), "seat_a"), Err(UNREAD));
+        unbind(d.path(), "seat_a").unwrap();
+        assert_eq!(
+            of_seat(d.path(), "seat_a"),
+            Err(NOT_BOUND),
+            "reason: unread_stays"
+        );
+    }
+
+    #[test]
+    fn what_was_added_and_what_went() {
+        const T: &[(u32, &[&str])] = &[(1, &["a", "b"]), (2, &["b", "c"])];
+        assert_eq!(
+            rights_diff(T, 1, 2),
+            Some((vec!["c"], vec!["a"])),
+            "reason: diff_wrong"
+        );
+        assert_eq!(rights_diff(T, 9, 2), None, "reason: diff_unknown_version");
     }
 
     #[test]

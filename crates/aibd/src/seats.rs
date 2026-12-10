@@ -2831,13 +2831,14 @@ async fn site_open_check(
             t,
             &held,
             &req.provider,
+            None,
             &by,
             &crate::owner_ok::approved_signed_for,
         )
         .ok_or_else(|| Box::new(crate::repos::not_approved()));
     }
     let now = crate::site_seat::now();
-    let Ok((grant, a)) = crate::site_bind::offer(&held, &req.provider, by, now) else {
+    let Ok((grant, a)) = crate::site_bind::offer(&held, &req.provider, None, by, now) else {
         return Err(Box::new(internal()));
     };
     // a yes that leaves no signature could not be checked at the next start: not asked for
@@ -2847,7 +2848,7 @@ async fn site_open_check(
         crate::owner_ok::Asked::Unavailable("owner_key_needed")
     };
     if let crate::owner_ok::Asked::Ticket(t) = &got {
-        crate::site_bind::offered(t, grant, &a, now);
+        crate::site_bind::offered(t, grant, &a, None, now);
     }
     Err(Box::new(crate::repos::asked_as(got)))
 }

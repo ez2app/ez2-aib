@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SB1–SB28: a seat's right to work on a site, signed once by the owner and held against what is true
+# SB1–SB38: a seat's right to work on a site, signed once by the owner and held against what is true
 # now before every start. Both ways: what lets too much through, and what stops or asks for nothing.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -64,3 +64,23 @@ f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/seats.rs "move ||
 f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/seats.rs "crate::persona_write::role_is_its_card(&text, &path, &uid, &sha)" "{ let _ = (&text, &path, &uid, &sha); Ok::<(), &'static str>(()) }"
 # SB28 the card's file is not read by its rules (red on role_of_another)
 f a_site_seat_is_told_only_its_personas_own_card crates/aibd/src/persona_write.rs "        .and_then(|real| read_checked(&real, uid, sha))" "        .map(|_| { let _ = (uid, sha); })"
+# SB29 a yes to a new seat does for one that is there (red on offer_new_as_again)
+r one_fingerprint_opens_one_seat "        && o.again.as_deref() == again" ""
+# SB30 a new grant leaves the old one good (red on old_grant_back)
+r a_new_grant_ends_the_old_one "    std::fs::write(off_file(data, &old.grant.id)?, b\"\").map_err(|_| \"store\")?;" "    let _ = old;"
+# SB31 a grant that cannot be read cannot be taken back
+r a_grant_that_cannot_be_read_can_be_taken_back "        Err(UNREAD) => {}" ""
+# SB32 the page is told the tools the wrong way round (red on diff_wrong)
+r what_was_added_and_what_went "    Some((not_in(now, was), not_in(was, now)))" "    Some((not_in(was, now), not_in(now, was)))"
+# SB33 a fingerprint is asked for though nothing changed (red on renew_same)
+r a_new_fingerprint_only_where_it_helps "        (Verdict::Same, _) => Err(crate::site_bind_page::SAME)," "        (Verdict::Same, _) => Ok(old.grant.held()),"
+# SB34 a grant that cannot be read is shown as none (red on unread_shown_as_none)
+f the_page_is_told_what_a_fingerprint_can_mend crates/aibd/src/site_bind_page.rs "        Err(c) => (\"unread\", Some(*c), &[])," "        Err(c) => (\"none\", Some(*c), &[]),"
+# SB35 a field nobody reads is taken (red on field_taken)
+f a_body_names_one_seat_and_nothing_unknown crates/aibd/src/site_bind_page.rs "        .all(|k| k == \"type\" || k == \"seat\" || more.contains(&k.as_str()))" "        .all(|k| k == \"type\" || k == \"seat\" || more.contains(&k.as_str()) || k == \"ticket\")"
+# SB36 the cards of a seat with no right stay open (red on end_step_missing)
+f the_end_takes_the_right_first crates/aibd/src/site_bind_page.rs "        crate::site_seat::seat_ended(&seat);" ""
+# SB37 an ended seat keeps its windows (red on ended_window)
+f an_ended_seat_has_no_window_and_no_card crates/aibd/src/site_seat.rs "        self.open.retain(|w| w.0 != seat);" "        let _ = &self.open;"
+# SB38 a card of an ended seat can still be let go on (red on ended_card)
+f an_ended_seat_has_no_window_and_no_card crates/aibd/src/site_seat.rs "self.waiting.iter_mut().filter(|c| c.seat == seat)" "self.waiting.iter_mut().filter(|c| c.seat != c.seat)"

@@ -121,6 +121,7 @@ pub mod plan_route;
 pub mod platform;
 pub mod plugins_page;
 pub mod site_bind;
+pub mod site_bind_page;
 pub mod site_push;
 pub mod site_seat;
 pub mod ssh_key_page;

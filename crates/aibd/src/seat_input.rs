@@ -139,6 +139,11 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::site_seat::PAGE_OPEN,
     crate::site_seat::PAGE_END,
     crate::site_seat::PAGE_DENY,
+    crate::site_bind_page::LIST,
+    crate::site_bind_page::CHECK,
+    crate::site_bind_page::RENEW,
+    crate::site_bind_page::END,
+    crate::site_bind_page::ROLE,
     crate::ssh_key_page::LIST,
     crate::ssh_key_page::CHECK,
     crate::ssh_key_page::REQUEST,
@@ -1459,6 +1464,27 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::site_seat::PAGE_OPEN => crate::site_seat::open_act(body, by).await,
                 crate::site_seat::PAGE_DENY => crate::site_seat::deny_act(body).await,
                 _ => crate::site_seat::end_act(&st, body).await,
+            };
+        }
+        // which AIs manage which site: the built-in page in this pairing only; a new right needs the
+        // owner's fingerprint, taking one away or another persona does not
+        Some(
+            k @ (crate::site_bind_page::LIST
+            | crate::site_bind_page::CHECK
+            | crate::site_bind_page::RENEW
+            | crate::site_bind_page::END
+            | crate::site_bind_page::ROLE),
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return match k {
+                crate::site_bind_page::LIST => crate::site_bind_page::list(&st).await,
+                crate::site_bind_page::CHECK => crate::site_bind_page::check(&st, body).await,
+                crate::site_bind_page::RENEW => crate::site_bind_page::renew(&st, body, by).await,
+                crate::site_bind_page::END => crate::site_bind_page::end(&st, body).await,
+                _ => crate::site_bind_page::role(&st, body).await,
             };
         }
         // customer SSH keys on the site card (P4 API r2): the built-in page in this pairing only;
