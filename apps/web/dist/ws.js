@@ -13947,7 +13947,7 @@
     if (sp) {
       const id = sp.dataset.stop;
       // 第一下只變「再按一次停止」,3 秒內再按才送(停掉正在做事的席,不讓誤觸)
-      if (S.stopArm !== id) { S.stopArm = id; render(); setTimeout(() => { if (S.stopArm === id) { S.stopArm = null; render(); } }, 3000); return; }
+      if (S.stopArm !== id) { S.stopArm = id; render(); clearTimeout(S.stopT); S.stopT = setTimeout(() => { if (S.stopArm === id) { S.stopArm = null; render(); } }, 3000); return; } // 舊的計時要清:3 秒內停第二次,會被上一次的計時解除
       S.stopArm = null; S.sending = true; render();
       try { const r = await act('session_stop', { session_id: id }); say(r.state === 'stop_unconfirmed' && !stopLooksClean(r) ? '已送停止,但行程還沒確認結束' : r.state === 'stop_unconfirmed' ? '已停止(看得到的都停了)' : '已停止'); } catch (er) { say(errText(er), 'err'); }
       S.sending = false; return tick(true);

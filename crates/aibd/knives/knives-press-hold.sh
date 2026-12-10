@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# PH1–PH14: a redraw replaces every button, so one that came between press and release swallowed the press (send, stop and event
+# PH1–PH15: a redraw replaces every button, so one that came between press and release swallowed the press (send, stop and event
 # cards: 8 to 10 of 60). While something is pressed the page waits, at most 1.5 s; it never presses by itself, never stays stopped,
 # and a press that outlived a redraw does not land on another seat or another action.
 # Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red on its own reason.
@@ -38,3 +38,5 @@ k apps/web/dist/ws.js "      if (!e.detail) return; //" "      //"
 k apps/web/dist/ws.js "if (e.key === ' ' && !e.repeat && e.target" "if (e.key === ' ' && e.target"
 # PH14 the next click is refused too (red on press_blocks_the_next_click)
 k apps/web/dist/ws.js "PRESS.key = ''; end();" "end();"
+# PH15 the timer of an earlier stop takes back the new one (red on stop_disarmed_by_old_timer)
+k apps/web/dist/ws.js "clearTimeout(S.stopT); S.stopT = setTimeout(" "setTimeout("

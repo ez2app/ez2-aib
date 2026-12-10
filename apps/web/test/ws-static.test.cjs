@@ -8428,6 +8428,12 @@ const shortcutChecks = (async () => {
     ok(css9.includes('.rowb .tab.on,.rowb .tab.tneed.has.on{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}'), 'reason: need_tab_gold_on_gold'); // .tneed.has 的金字比 .on 優先,打開時金底金字看不清
     ok(/\.tabpop\{position:absolute;bottom:calc\(100% \+ 6px\)/.test(css9) && css9.includes('.tabpop.dn{bottom:auto;top:calc(100% + 6px)}') && css9.includes('.rowb .tab.zero .tbn{background:var(--line2);color:var(--dim)}') && /\.rowb \.tab\.fl\{animation:tabfl/.test(css9), 'reason: tab_css_missing');
   }
+  { // 停止鈕:3 秒內再按一次才送;上一次留下的計時不可以解除這一次
+    const a = ws.indexOf('      if (S.stopArm !== id) {'), line = ws.slice(a, ws.indexOf('\n', a)), T = new Map(); let t = 0, n = 0; ok(a > 0, 'reason: stop_arm_missing');
+    const S1 = { stopArm: null }, arm = new Function('S', 'id', 'render', 'setTimeout', 'clearTimeout', line + '\n return "stop";');
+    const go = (to) => { for (const [k, q] of [...T]) if (q.at <= to) { T.delete(k); q.f(); } t = to; }, tap = () => { const r = arm(S1, 's1', () => {}, (f, ms) => { T.set(++n, { f, at: t + ms }); return n; }, (k) => T.delete(k)); if (r === 'stop') S1.stopArm = null; return r; };
+    ok(tap() === undefined && tap() === 'stop', 'reason: stop_needs_two_presses'); go(2000); tap(); go(3100); ok(S1.stopArm === 's1', 'reason: stop_disarmed_by_old_timer'); go(5100); ok(S1.stopArm === null, 'reason: stop_stays_armed');
+  }
   // 5b560 / Andy r4:倒數每一格只動倒數條(transform),不碰對話區、不改任何高度
   { const a = ws.indexOf('  function ntTick(now) {'), b = ws.indexOf('  const ntStill = '), c = ws.indexOf('  function ntBar(m) {'), d = ws.indexOf('\n', c);
     const tick = ws.slice(a, b) + ws.slice(c, d); ok(a > 0 && b > a && c > 0 && !/getElementById\('tl'\)|scrollTop|paddingBottom|\.height\b|ntAnchor|ntPad|needsFit|render\(/.test(tick) && /transform = 'scaleX\(/.test(ws.slice(c, d)), 'reason: nt_tick_moves_layout'); }
