@@ -160,6 +160,9 @@ mod tests {
     const NOW: u64 = crate::site_operation_worker::tests::NOW;
     const KEY: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f";
     const OTHER: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIP8BAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f";
+    /// A key of another kind, whole.
+    const SK: &str =
+        "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fAAAABHNzaDo=";
 
     const U1: &str = "u-00000000000000aa";
     const U2: &str = "u-00000000000000bb";
@@ -180,6 +183,10 @@ mod tests {
             signedplan::ADD => format!("ssh-key-add abcdefgh {} ssh-ed25519 {KEY}", until()),
             signedplan::REMOVE => format!("ssh-key-remove abcdefgh {}", fp(KEY)),
             signedplan::LOGIN => format!("login-link abcdefgh {}", "ab".repeat(32)),
+            signedplan::USER_ADD => format!(
+                "ssh-user-add abcdefgh {U1} {NAME} {} ssh-ed25519 {KEY}",
+                until()
+            ),
             signedplan::USER_EXTEND => {
                 format!(
                     "ssh-user-extend abcdefgh {U1} {NAME} {} {}",
@@ -258,10 +265,11 @@ mod tests {
     }
 
     const V3: &str = "ez2-site-op-v3";
-    const ALL: [&str; 9] = [
+    const ALL: [&str; 10] = [
         signedplan::ADD,
         signedplan::REMOVE,
         signedplan::LOGIN,
+        signedplan::USER_ADD,
         signedplan::USER_EXTEND,
         signedplan::USER_STOP,
         signedplan::USER_PAUSE,
@@ -271,7 +279,7 @@ mod tests {
     ];
     /// Every word root's file may have.
     const OPEN: &str =
-        "ssh-key-add\nlogin-link\nssh-user-extend\nssh-user-resume\nssh-user-vouch\n";
+        "ssh-key-add\nlogin-link\nssh-user-add\nssh-user-extend\nssh-user-resume\nssh-user-vouch\n";
 
     fn applied(b: &Path, action: &str) -> String {
         let out = plan(b, action).unwrap();
@@ -376,7 +384,7 @@ mod tests {
         let second = format!(
             "site abcdefgh\ndomain shop.example.test\nuser {U2}\nname {NAME}\nfingerprint {o}\n"
         );
-        let changes: [(&str, &[(&str, &str)]); 26] = [
+        let changes: [(&str, &[(&str, &str)]); 32] = [
             (signedplan::ADD, &[("\nabcdefgh\n", "\nbcdefghi\n")]),
             (signedplan::ADD, &[("member m-01", "member m-02")]),
             (signedplan::ADD, &[("shop.example.test", "x.example.test")]),
@@ -385,6 +393,15 @@ mod tests {
             (signedplan::REMOVE, &[(&f, &o)]),
             (signedplan::LOGIN, &[("member m-01", "member m-02")]),
             (signedplan::LOGIN, &[(&hash, &"cd".repeat(32))]),
+            (signedplan::USER_ADD, &[(U1, U2)]),
+            (signedplan::USER_ADD, &[(NAME, "S29iYXlhc2hp")]),
+            (signedplan::USER_ADD, &[(&f, &o), (KEY, OTHER)]),
+            (signedplan::USER_ADD, &[(&u, &later)]),
+            (signedplan::USER_ADD, &[("member m-01", "member m-02")]),
+            (
+                signedplan::USER_ADD,
+                &[("shop.example.test", "x.example.test")],
+            ),
             (signedplan::USER_EXTEND, &[(U1, U2)]),
             (signedplan::USER_EXTEND, &[(NAME, "S29iYXlhc2hp")]),
             (signedplan::USER_EXTEND, &[(&f, &o)]),
@@ -442,18 +459,20 @@ mod tests {
     #[test]
     fn the_key_is_the_one_its_fingerprint_names() {
         let b = dirs();
-        opened(&b.0, "ssh-key-add\n");
-        let id = id_of(&plan(&b.0, signedplan::ADD).unwrap());
-        let t = std::fs::read_to_string(b.0.join("store/plans").join(id)).unwrap();
-        assert!(PlanV3::parse(&t).is_some(), "reason: as_written");
-        assert!(
-            PlanV3::parse(&t.replace(KEY, OTHER)).is_none(),
-            "reason: other_key"
-        );
-        assert!(
-            PlanV3::parse(&format!("{t}member m-02\n")).is_none(),
-            "reason: one_line_more"
-        );
+        opened(&b.0, OPEN);
+        for action in [signedplan::ADD, signedplan::USER_ADD] {
+            let id = id_of(&plan(&b.0, action).unwrap());
+            let t = std::fs::read_to_string(b.0.join("store/plans").join(id)).unwrap();
+            assert!(PlanV3::parse(&t).is_some(), "reason: as_written {action}");
+            assert!(
+                PlanV3::parse(&t.replace(KEY, OTHER)).is_none(),
+                "reason: other_key {action}"
+            );
+            assert!(
+                PlanV3::parse(&format!("{t}member m-02\n")).is_none(),
+                "reason: one_line_more {action}"
+            );
+        }
     }
 
     #[test]
@@ -484,6 +503,7 @@ mod tests {
                 "reason: login {text:?}"
             );
             for a in [
+                signedplan::USER_ADD,
                 signedplan::USER_EXTEND,
                 signedplan::USER_RESUME,
                 signedplan::USER_VOUCH,
@@ -555,6 +575,7 @@ mod tests {
         // every site of the plan is looked at, and the one action the name does not hold back
         for (action, want) in [
             (signedplan::USER_VOUCH, Some("state_changed")),
+            (signedplan::USER_ADD, Some("state_changed")),
             (signedplan::USER_EXTEND, Some("state_changed")),
             (signedplan::USER_PAUSE, Some("state_changed")),
             (signedplan::USER_RESUME, Some("state_changed")),
@@ -725,6 +746,22 @@ mod tests {
             ),
             ("ssh-key-remove abcdefgh SHA256:x".to_owned(), "plan_bad"),
             ("login-link abcdefgh abc".to_owned(), "plan_bad"),
+            (
+                format!("ssh-user-add abcdefgh {U1} {NAME} {past} ssh-ed25519 {KEY}"),
+                "until_past",
+            ),
+            (
+                format!(
+                    "ssh-user-add abcdefgh - {NAME} {} ssh-ed25519 {KEY}",
+                    until()
+                ),
+                "plan_bad",
+            ),
+            // another kind of key, whole
+            (
+                format!("ssh-user-add abcdefgh {U1} {NAME} {} {SK}", until()),
+                "key_bad",
+            ),
             (
                 format!("ssh-user-extend abcdefgh {U1} {NAME} {} {past}", fp(KEY)),
                 "until_past",

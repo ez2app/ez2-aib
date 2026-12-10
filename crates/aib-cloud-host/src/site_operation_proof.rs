@@ -73,6 +73,12 @@ pub enum Target<'a> {
         of: Access<'a>,
         token_sha256: &'a str,
     },
+    /// v3: a new person let into one site by ssh, with this key until `until`
+    SshUserAdd {
+        of: Access<'a>,
+        who: people::Person<'a>,
+        until: &'a str,
+    },
     /// v3: a person let in by ssh, the same key until `until`
     SshUserExtend {
         of: Access<'a>,
@@ -271,8 +277,12 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
             params = format!("{of_lines}token_sha256 {token_sha256}\n");
             (PREFIX_V3, "login-link", of.code)
         }
+        Target::SshUserAdd { of, who, until } => {
+            params = people::until(&of, &who, until).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-add", of.code)
+        }
         Target::SshUserExtend { of, who, until } => {
-            params = people::extend(&of, &who, until).ok_or(Refusal::InvalidPlan)?;
+            params = people::until(&of, &who, until).ok_or(Refusal::InvalidPlan)?;
             (PREFIX_V3, "ssh-user-extend", of.code)
         }
         Target::SshUserStop { of, who } => {
@@ -605,6 +615,14 @@ mod tests {
         let all = [
             (stop(people::Because::Replaced), "computer-stop\n-"),
             (stop(people::Because::Lost), "computer-stop\n-"),
+            (
+                Target::SshUserAdd {
+                    of,
+                    who,
+                    until: "2027-03-01T00:00:00Z",
+                },
+                "ssh-user-add\nabcd2345",
+            ),
             (extend("2027-03-01T00:00:00Z"), "ssh-user-extend\nabcd2345"),
             (extend("2027-03-02T00:00:00Z"), "ssh-user-extend\nabcd2345"),
             (Target::SshUserStop { of, who }, "ssh-user-stop\nabcd2345"),

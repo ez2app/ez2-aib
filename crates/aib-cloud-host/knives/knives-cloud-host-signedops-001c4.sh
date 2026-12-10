@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SO1-SO20 (001c4 12-10, DESIGN-gate-signed-ops r7): a key added or taken away, a login, what is done about a person
+# SO1-SO22 (001c4 12-10, DESIGN-gate-signed-ops r7): a key added or taken away, a login, what is done about a person
 # let in by ssh and the stopping of another computer are what the
 # owner signed, line by line, with a prefix of their own; root looks at all of it again, once a plan.
 # Each knife must turn its own test red. Run from the repo root.
@@ -81,4 +81,12 @@ k signedplan.rs '    matches!(action, REMOVE | USER_STOP | USER_PAUSE | COMPUTER
 # SO20 a person is let in again without root's file
 k signedplan.rs '    matches!(action, REMOVE | USER_STOP | USER_PAUSE | COMPUTER_STOP)' \
   '    matches!(action, REMOVE | USER_STOP | USER_PAUSE | USER_RESUME | COMPUTER_STOP) // knife' only_keeping_out_is_open_without_the_files
-echo "knives-cloud-host-signedops-001c4: 20 bit"
+# SO21 a person is let in with another kind of key
+k signedplan.rs '            let Some(key) = key.ok().filter(|_| kind == PERSON_KEY) else {' \
+  '            let Some(key) = key.ok().filter(|_| kind == PERSON_KEY || kind.len() > 11) else { // knife' \
+  what_is_not_a_plan
+# SO22 another key under a person's signed fingerprint
+k signedplan.rs '        let key_is = !matches!(p.action.as_str(), ADD | USER_ADD) || p.key().is_some();' \
+  '        let key_is = p.action != ADD || p.key().is_some(); // knife' \
+  the_key_is_the_one_its_fingerprint_names
+echo "knives-cloud-host-signedops-001c4: 22 bit"

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Plans for what an owner does about who comes in (DESIGN-gate-signed-ops-001c4-1210 r7): the three
 //! on a customer's own access, the people let in by ssh, and another computer of the customer.
-//! Letting a new person in is not one of them yet.
 //!
 //! ```text
 //! site-plan ssh-key-add <code> <YYYY-MM-DDThh:mm:00Z> <type> <base64>
 //! site-plan ssh-key-remove <code> <SHA256:…>
 //! site-plan login-link <code> <sha256 of the token>
+//! site-plan ssh-user-add <code> <u-…> <name> <YYYY-MM-DDThh:mm:00Z> ssh-ed25519 <base64>
 //! site-plan ssh-user-extend <code> <u-…> <name> <SHA256:…> <YYYY-MM-DDThh:mm:00Z>
 //! site-plan ssh-user-stop <code> <u-…> <name> <SHA256:…>
 //! site-plan ssh-user-pause <code> <u-…> <name> <SHA256:…>
@@ -35,6 +35,7 @@ pub const OPEN_DIR: &str = "signed-ops";
 pub const ADD: &str = "ssh-key-add";
 pub const REMOVE: &str = "ssh-key-remove";
 pub const LOGIN: &str = "login-link";
+pub const USER_ADD: &str = "ssh-user-add";
 pub const USER_EXTEND: &str = "ssh-user-extend";
 pub const USER_STOP: &str = "ssh-user-stop";
 pub const USER_PAUSE: &str = "ssh-user-pause";
@@ -42,9 +43,12 @@ pub const USER_RESUME: &str = "ssh-user-resume";
 pub const USER_VOUCH: &str = "ssh-user-vouch";
 pub const COMPUTER_STOP: &str = "computer-stop";
 /// What root's file opens for a customer, word by word.
-const OPENS: [&str; 5] = [ADD, LOGIN, USER_EXTEND, USER_RESUME, USER_VOUCH];
+const OPENS: [&str; 6] = [ADD, LOGIN, USER_ADD, USER_EXTEND, USER_RESUME, USER_VOUCH];
 /// The target of an action that is at no site.
 const NO_SITE: &str = "-";
+
+/// The one kind of key a person is let in with.
+const PERSON_KEY: &str = "ssh-ed25519";
 
 /// One of these actions.
 pub fn is_action(word: &str) -> bool {
@@ -61,7 +65,7 @@ pub fn closes(action: &str) -> bool {
 pub fn of_all(action: &str) -> bool {
     matches!(
         action,
-        USER_EXTEND | USER_STOP | USER_PAUSE | USER_RESUME | USER_VOUCH | COMPUTER_STOP
+        USER_ADD | USER_EXTEND | USER_STOP | USER_PAUSE | USER_RESUME | USER_VOUCH | COMPUTER_STOP
     )
 }
 
@@ -82,6 +86,16 @@ fn rest_keys(action: &str, n: usize) -> Option<Vec<&'static str>> {
         ],
         REMOVE => &["member", "domain", "fingerprint"],
         LOGIN => &["member", "domain", "token_sha256"],
+        USER_ADD => &[
+            "member",
+            "domain",
+            "user",
+            "name",
+            "fingerprint",
+            "until",
+            "key_type",
+            "key_base64",
+        ],
         USER_EXTEND => &["member", "domain", "user", "name", "fingerprint", "until"],
         USER_STOP | USER_PAUSE | USER_RESUME => {
             &["member", "domain", "user", "name", "fingerprint"]
@@ -184,12 +198,16 @@ impl PlanV3 {
         };
         let people = p.people();
         let shaped = p.proof_plan(&people).is_some_and(|x| p.is_signed_as(&x));
-        let key_is = p.action != ADD || p.key().is_some();
+        let key_is = !matches!(p.action.as_str(), ADD | USER_ADD) || p.key().is_some();
         (shaped && key_is && p.text() == t).then_some(p)
     }
 
-    /// The public key of an add, when it is the one the signed fingerprint names.
+    /// The public key of an add, when it is the one the signed fingerprint names; a person's is
+    /// `ssh-ed25519`.
     pub fn key(&self) -> Option<aib_cloud::sshkey::SshKey> {
+        if self.action == USER_ADD && self.get("key_type") != PERSON_KEY {
+            return None;
+        }
         let line = format!("{} {}", self.get("key_type"), self.get("key_base64"));
         aib_cloud::sshkey::valid_ssh_key(&line)
             .ok()
@@ -267,6 +285,11 @@ impl PlanV3 {
             LOGIN => proof::Target::LoginLink {
                 of,
                 token_sha256: self.get("token_sha256"),
+            },
+            USER_ADD => proof::Target::SshUserAdd {
+                of,
+                who,
+                until: self.get("until"),
             },
             USER_EXTEND => proof::Target::SshUserExtend {
                 of,
@@ -372,6 +395,15 @@ pub fn plan(
         }
         [REMOVE, code, fp] => (REMOVE, vec![code], own(&[fp])),
         [LOGIN, code, sha256] => (LOGIN, vec![code], own(&[sha256])),
+        [USER_ADD, code, user, name, until, kind, base64] => {
+            let key = aib_cloud::sshkey::valid_ssh_key(&format!("{kind} {base64}"));
+            let Some(key) = key.ok().filter(|_| kind == PERSON_KEY) else {
+                return Some(Err("key_bad"));
+            };
+            let fp = crate::gate::fingerprint(&key.blob);
+            let rest = own(&[user, name, &fp, until, kind, base64]);
+            (USER_ADD, vec![code], rest)
+        }
         [USER_EXTEND, code, user, name, fp, until] => {
             (USER_EXTEND, vec![code], own(&[user, name, fp, until]))
         }
@@ -448,7 +480,7 @@ fn store(
     if PlanV3::parse(&p.text()).as_ref() != Some(&p) {
         return Err("plan_bad");
     }
-    let ends = matches!(action, ADD | USER_EXTEND);
+    let ends = matches!(action, ADD | USER_ADD | USER_EXTEND);
     if ends && proof::until_secs(p.get("until")).is_none_or(|u| u <= now) {
         return Err("until_past");
     }

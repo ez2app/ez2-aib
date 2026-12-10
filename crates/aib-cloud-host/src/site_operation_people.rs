@@ -121,8 +121,8 @@ impl Person<'_> {
     }
 }
 
-/// `ssh-user-extend`: the same key until `until`.
-pub fn extend(of: &Access<'_>, who: &Person<'_>, until: &str) -> Option<String> {
+/// `ssh-user-add` and `ssh-user-extend`: this person, with this key, until `until`.
+pub fn until(of: &Access<'_>, who: &Person<'_>, until: &str) -> Option<String> {
     until_secs(until)?;
     Some(format!("{}{}until {until}\n", of.lines()?, who.lines()?))
 }
@@ -220,7 +220,7 @@ mod tests {
         );
         let head = "member m-01\ndomain shop.example.com\n";
         assert_eq!(
-            extend(&OF, &WHO, UNTIL),
+            until(&OF, &WHO, UNTIL),
             Some(format!("{head}{who}until {UNTIL}\n"))
         );
         assert_eq!(stop(&OF, &WHO), Some(format!("{head}{who}")));
@@ -264,7 +264,7 @@ mod tests {
             },
         ];
         for (i, p) in bad.iter().enumerate() {
-            assert_eq!(extend(&OF, p, UNTIL), None, "reason: extend_{i}");
+            assert_eq!(until(&OF, p, UNTIL), None, "reason: extend_{i}");
             assert_eq!(whom(&OF, p), None, "reason: whom_{i}");
             let v = Vouched {
                 person: *p,
@@ -278,7 +278,7 @@ mod tests {
             "2027-03-01T00:00:30Z",
             "2027-02-30T00:00:00Z",
         ] {
-            assert_eq!(extend(&OF, &WHO, until), None, "reason: until_{until}");
+            assert_eq!(until(&OF, &WHO, until), None, "reason: until_{until}");
         }
         for of in [
             Access { code: "abcd", ..OF },
@@ -291,7 +291,7 @@ mod tests {
                 ..OF
             },
         ] {
-            assert_eq!(extend(&of, &WHO, UNTIL), None, "reason: site_of_extend");
+            assert_eq!(until(&of, &WHO, UNTIL), None, "reason: site_of_extend");
             assert_eq!(stop(&of, &WHO), None, "reason: site_of_stop");
             assert_eq!(whom(&of, &WHO), None, "reason: site_of_whom");
         }

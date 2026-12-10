@@ -774,6 +774,10 @@ pub(crate) mod tests {
             ("site-plan create new.example.com", "site_out_of_reach"),
             ("site-plan ssh-key-remove abcd2345 x", "ok"),
             (
+                "site-plan ssh-user-add abcd2345 u n t k b",
+                "site_out_of_reach",
+            ),
+            (
                 "site-plan ssh-user-extend abcd2345 u n f t",
                 "site_out_of_reach",
             ),
