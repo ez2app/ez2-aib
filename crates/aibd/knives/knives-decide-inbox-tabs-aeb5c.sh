@@ -31,7 +31,7 @@ k apps/web/dist/ws.js "    if (S.tabPop && !x.closest('.tabpop')) { S.tabPop = n
 # TB10 Esc only works while the focus is inside #app (red on tab_esc_not_on_document)
 k apps/web/dist/ws.js 'setTimeout(back, 0); }, true); //' 'setTimeout(back, 0); }, false); //'
 # TB11 a folded stack is drawn anyway, squeezed over the toolbar (red on needs_fold_ignored)
-k apps/web/dist/ws.js '    if (!L.length || S.needsFold) return msg ?' '    if (!L.length) return msg ?'
+k apps/web/dist/ws.js "    if (!L.length || S.needsFold || S.tabPop === 'need') return msg ?" "    if (!L.length || S.tabPop === 'need') return msg ?"
 # TB12 a lone card is squeezed into whatever is left instead of folding (red on needs_squeezed_not_folded)
 k apps/web/dist/ws.js 'if (h < NEED_FOLD_MIN) return needsFoldNow(back,' 'if (h < -1e9) return needsFoldNow(back,'
 # TB13 one Esc also restores the recalled draft / closes favourites (9ad07 #986 L1; red on tab_esc_falls_through)
