@@ -664,7 +664,7 @@
   async function hrCheck() {
     const H = S.hreach || (S.hreach = {}); if (H.busy) return;
     H.busy = true; H.err = ''; render();
-    try { const r = await act('host_reach', {}); H.r = r && typeof r === 'object' ? r : null; } catch (e) { H.err = errText(e); }
+    try { const r = await act('host_reach', {}); H.r = r && typeof r === 'object' ? r : null; H.t = Date.now(); } catch (e) { H.err = errText(e); }
     if (!H.err && typeof ntHosts === 'function') ntHosts(H.r);
     H.busy = false; render(); guideLoad(true).then(() => render()).catch(() => {}); // 讀回 reach_at / 打勾
   }
@@ -11732,7 +11732,7 @@
   async function hsLoad() {
     const H = S.hs;
     if (!hsHas('list')) { H.list = null; return; }
-    try { const r = await act(HS_ACTS.list, {}); H.list = Array.isArray(r && r.hosts) ? r.hosts.filter(hsOk) : []; }
+    try { const r = await act(HS_ACTS.list, {}); H.list = Array.isArray(r && r.hosts) ? r.hosts.filter(hsOk) : []; H.t = Date.now(); }
     catch (e) { H.list = []; H.msg = { bad: true, text: '讀不到主機清單:' + hsWhy(e) }; }
     render();
   }
@@ -11797,25 +11797,26 @@
   function hsReachHtml(H) { return H.reach ? `<div class="hsreach"><div class="apn">「${esc(H.reach.name)}」登記好了。下面這一行要放進那台主機的 authorized_keys,才檢查得到連線:由開站簽核單放上去(要本人驗證),AI 不會自己連過去放。放好後到指引按「檢查連線」。不用你自己貼到哪裡;「複製這一行」是給寫簽核單的 AI 夥伴用的</div>${H.reach.open ? '<div class="apn">沒填 tailnet 位址:這一行不限從哪裡連進來,但仍只准跑「檢查連線」那一個指令</div>' : ''}<code class="hsrl">${esc(H.reach.line)}</code><button type="button" class="k" data-hscopy="1">${H.reach.copied ? '已複製' : '複製這一行'}</button></div>` : ''; }
   // ---- 左欄「主機」模組(Andy 11-29 07:28「左下方的文字與畫面要依原風格重新設計」、07:38 樣張「可以」)----
   // 一台一張卡:狀態點 + 名字 + 下一步 + 三步進度(登記 → 放鑰匙 → 檢查連線);位址 / 使用者 / 指紋點開才出;authorized_keys 原文收起來;說明收合。
-  // 三步的狀態只讀既有資料:在清單 = 登記了;host_reach 的結果(S.hreach)ok = 全綠、no_key = 停在放鑰匙、其他 = 連不上。不改後端欄位與動作。
+  // 三步的狀態只讀既有資料:在清單 = 登記了;檢查結果 ok = 全綠、no_key = 停在放鑰匙、其他 = 連不上、沒查過 = 還沒檢查。
+  // 結果有兩個來源:這一頁剛查的(S.hreach),和 aibd 記住的上次(清單每台的 reach;位址、使用者、金鑰改過 aibd 就不給)。上次的只拿來顯示,不拿來放行任何動作
   const HS_W = {
     'zh-TW': { add: '+ 登記', ct: '測試站', help: '說明', h1: '這裡登記的伺服器只用來「檢查連線」:AI 不能在上面跑指令,也不能交給夥伴', h2: '登記不會連過去;本機、這台自己、link-local 的位址不能加', h3: '驗證視窗會列出主機金鑰完整的 SHA256,請跟主機商後台對過再按',
-      s1: '登記', s2: '放鑰匙', s3: '檢查連線', stOk: '連得上', stKey: '下一步:放鑰匙', stBad: '連不上', addr: '位址', user: '使用者', fp: '金鑰 SHA256',
+      s1: '登記', s2: '放鑰匙', s3: '檢查連線', stOk: '連得上', stKey: '下一步:放鑰匙', stBad: '連不上', stNone: '還沒檢查', lastOk: '上次連得上 · {t}', lastBad: '上次連不上 · {t}', nextLast: '上次檢查時連得上。要知道現在通不通,按「檢查連線」', addr: '位址', user: '使用者', fp: '金鑰 SHA256',
       next: '請 AI 夥伴用開站簽核單把這台的授權行放上去(要你驗證),AI 不會自己連過去放。放好後按「檢查連線」', nextOk: '這台連得上,可以開站了', check: '檢查連線', checking: '檢查中…', copy: '複製授權行(給 AI 夥伴)', copied: '已複製', raw: '看授權行原文', open: '沒填限定來源:這一行不限從哪裡連進來,但仍只准跑「檢查連線」那一個指令', none: '還沒有登記伺服器',
       ft: '登記一台伺服器', name: '代號', nameH: '小寫英數和 -', addrH: '只收 IP', port: '埠', userH: '小寫', adv: '進階(選填)', hk: '主機金鑰', hkH: '這台電腦沒連過它才要填;到主機商後台複製 ssh-ed25519 開頭那一行', from: '限定來源(這台的 tailnet 位址)', fromH: '填了,授權行只准從它連進來', ok: '登記', no: '取消',
       needKey: '這台電腦沒認過這台主機。請到主機商後台的「SSH 主機金鑰」複製 ssh-ed25519 開頭那一行,貼到上面「進階」裡的「主機金鑰」再按登記' },
     en: { add: '+ Register', ct: 'Test sites', help: 'About', h1: 'Servers registered here are only for “Check connection”: AI cannot run commands on them or be handed them', h2: 'Registering does not connect; this computer, loopback and link-local addresses are refused', h3: 'The confirmation window lists the host key’s full SHA256; compare it with your provider’s panel before approving',
-      s1: 'Registered', s2: 'Place key', s3: 'Check', stOk: 'Reachable', stKey: 'Next: place the key', stBad: 'Unreachable', addr: 'Address', user: 'User', fp: 'Host key SHA256',
+      s1: 'Registered', s2: 'Place key', s3: 'Check', stOk: 'Reachable', stKey: 'Next: place the key', stBad: 'Unreachable', stNone: 'Not checked yet', lastOk: 'Last reached · {t}', lastBad: 'Last check failed · {t}', nextLast: 'It was reachable at the last check. To see whether it is now, press “Check connection”', addr: 'Address', user: 'User', fp: 'Host key SHA256',
       next: 'Ask an AI partner to place this server’s authorized line with the site sign sheet (you approve it); AI will not connect to place it. Then press “Check connection”', nextOk: 'This server is reachable; you can open a site', check: 'Check connection', checking: 'Checking…', copy: 'Copy the authorized line (for the AI partner)', copied: 'Copied', raw: 'Show the authorized line', open: 'No source limit: this line may connect from anywhere, but can still only run the one “check connection” command', none: 'No server registered yet',
       ft: 'Register a server', name: 'Name', nameH: 'lowercase letters, digits, -', addrH: 'IP only', port: 'Port', userH: 'lowercase', adv: 'Advanced (optional)', hk: 'Host key', hkH: 'Only if this computer has never connected to it; copy the line starting with ssh-ed25519 from your provider’s panel', from: 'Limit source (this computer’s tailnet address)', fromH: 'If set, the authorized line only accepts connections from it', ok: 'Register', no: 'Cancel',
       needKey: 'This computer has never seen this server. Copy the line starting with ssh-ed25519 from “SSH host key” in your provider’s panel, paste it into “Host key” under “Advanced” above, then press Register' },
     ja: { ct: 'テストサイト', add: '+ 登録', help: '説明', h1: 'ここに登録するサーバーは「接続確認」専用です。AI はその上でコマンドを実行できず、パートナーにも渡せません', h2: '登録では接続しません。このパソコン自身やリンクローカルのアドレスは追加できません', h3: '確認ウィンドウにホスト鍵の SHA256 全体が表示されます。事業者の管理画面と照合してから承認してください',
-      s1: '登録', s2: '鍵を置く', s3: '接続確認', stOk: 'つながります', stKey: '次:鍵を置く', stBad: 'つながりません', addr: 'アドレス', user: 'ユーザー', fp: 'ホスト鍵 SHA256',
+      s1: '登録', s2: '鍵を置く', s3: '接続確認', stOk: 'つながります', stKey: '次:鍵を置く', stBad: 'つながりません', stNone: '未確認', lastOk: '前回は接続 · {t}', lastBad: '前回は接続不可 · {t}', nextLast: '前回の確認ではつながりました。今つながるかは「接続確認」を押してください', addr: 'アドレス', user: 'ユーザー', fp: 'ホスト鍵 SHA256',
       next: 'AI パートナーに、開設用の署名シートでこのサーバーの認可行を置いてもらってください(あなたが承認)。AI が自分で接続して置くことはありません。置いたら「接続確認」を押します', nextOk: 'このサーバーにつながります。サイトを開けます', check: '接続確認', checking: '確認中…', copy: '認可行をコピー(AI パートナー用)', copied: 'コピーしました', raw: '認可行の原文を見る', open: '接続元の制限なし:この行はどこからでも接続できますが、「接続確認」のコマンドしか実行できません', none: 'まだサーバーが登録されていません',
       ft: 'サーバーを登録', name: '名前', nameH: '小文字の英数字と -', addrH: 'IP のみ', port: 'ポート', userH: '小文字', adv: '詳細(任意)', hk: 'ホスト鍵', hkH: 'このパソコンが接続したことがない場合のみ。事業者の管理画面で ssh-ed25519 から始まる行をコピー', from: '接続元の制限(このパソコンの tailnet アドレス)', fromH: '入力すると、認可行はそこからの接続だけを許可します', ok: '登録', no: 'キャンセル',
       needKey: 'このパソコンはこのサーバーをまだ知りません。事業者の管理画面の「SSH ホスト鍵」で ssh-ed25519 から始まる行をコピーし、上の「詳細」の「ホスト鍵」に貼ってから登録を押してください' },
     ko: { ct: '테스트 사이트', add: '+ 등록', help: '설명', h1: '여기에 등록한 서버는 「연결 확인」 전용입니다. AI는 그 위에서 명령을 실행할 수 없고 파트너에게 넘길 수도 없습니다', h2: '등록은 접속하지 않습니다. 이 컴퓨터 자신과 링크 로컬 주소는 추가할 수 없습니다', h3: '확인 창에 호스트 키의 전체 SHA256이 표시됩니다. 호스팅 업체 관리 화면과 대조한 뒤 승인하세요',
-      s1: '등록', s2: '키 배치', s3: '연결 확인', stOk: '연결됨', stKey: '다음: 키 배치', stBad: '연결 안 됨', addr: '주소', user: '사용자', fp: '호스트 키 SHA256',
+      s1: '등록', s2: '키 배치', s3: '연결 확인', stOk: '연결됨', stKey: '다음: 키 배치', stBad: '연결 안 됨', stNone: '아직 확인 안 함', lastOk: '지난번 연결됨 · {t}', lastBad: '지난번 연결 안 됨 · {t}', nextLast: '지난번 확인 때는 연결되었습니다. 지금 되는지 보려면 「연결 확인」을 누르세요', addr: '주소', user: '사용자', fp: '호스트 키 SHA256',
       next: 'AI 파트너에게 개설 서명 시트로 이 서버의 인증 줄을 올려 달라고 하세요(본인 승인 필요). AI가 직접 접속해 올리지 않습니다. 올린 뒤 「연결 확인」을 누르세요', nextOk: '이 서버에 연결됩니다. 사이트를 열 수 있습니다', check: '연결 확인', checking: '확인 중…', copy: '인증 줄 복사(AI 파트너용)', copied: '복사됨', raw: '인증 줄 원문 보기', open: '출발지 제한 없음: 이 줄은 어디서든 접속할 수 있지만 「연결 확인」 명령 하나만 실행할 수 있습니다', none: '아직 등록된 서버가 없습니다',
       ft: '서버 등록', name: '이름', nameH: '소문자, 숫자, -', addrH: 'IP만', port: '포트', userH: '소문자', adv: '고급(선택)', hk: '호스트 키', hkH: '이 컴퓨터가 접속한 적이 없을 때만. 호스팅 업체 관리 화면에서 ssh-ed25519로 시작하는 줄을 복사', from: '출발지 제한(이 컴퓨터의 tailnet 주소)', fromH: '입력하면 인증 줄은 그 주소에서 오는 접속만 허용합니다', ok: '등록', no: '취소',
       needKey: '이 컴퓨터는 이 서버를 아직 모릅니다. 호스팅 업체 관리 화면의 「SSH 호스트 키」에서 ssh-ed25519로 시작하는 줄을 복사해 위 「고급」의 「호스트 키」에 붙여 넣고 등록을 누르세요' },
@@ -11829,7 +11830,24 @@
   };
   const rpW = (k) => { const T = RP_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || RP_W['zh-TW']; return T[k] || RP_W['zh-TW'][k]; };
   const hsW = (k) => { const T = HS_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || HS_W['zh-TW']; return T[k] !== undefined ? T[k] : HS_W['zh-TW'][k]; };
-  const hsStep = (h) => { const r = ((S.hreach && S.hreach.r && S.hreach.r.hosts) || []).find((x) => x && x.name === h.name), c = r && HR_CODES.includes(r.code) ? r.code : ''; return c === 'ok' ? { st: 'ok', k: 'ok', c: 'ok', code: c } : c === 'no_key' || !c ? { st: c ? 'key' : 'none', k: 'cur', c: '', code: c } : { st: 'bad', k: '', c: 'bad', code: c }; };
+  const hsLast = (h) => { const r = h.reach, at = r ? Number(r.at) : 0; return r && HR_CODES.includes(r.code) && Number.isFinite(at) && at > 0 ? r : null; };
+  const hsStep = (h) => {
+    const G = S.hreach || {}, live = 'reach' in h && G.t < S.hs.t ? null : ((G.r && G.r.hosts) || []).find((x) => x && x.name === h.name && HR_CODES.includes(x.code)), r = live || hsLast(h), c = r ? r.code : '', at = r && !live && !r.now ? Number(r.at) : 0; // 清單比檢查晚讀到 ⇒ 以清單為準(這台可能改過)
+    return c === 'ok' ? { st: 'ok', k: 'ok', c: 'ok', code: c, at } : c === 'no_key' ? { st: 'key', k: 'cur', c: '', code: c, at } : !c ? { st: 'none', k: '', c: 'cur', code: c, at } : { st: 'bad', k: '', c: 'bad', code: c, at };
+  };
+  const hsWhen = (at) => { const d = new Date(at * 1000), p = (n) => String(n).padStart(2, '0'); return (d.toDateString() === new Date().toDateString() ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + p(d.getHours()) + ':' + p(d.getMinutes()); };
+  // 打開主機頁:上次結果超過 10 分鐘的才再查一次(時間是 aibd 記的,一直重新整理也不會一直連);沒查過的不自己連
+  const HS_FRESH = 600;
+  async function hsAuto() {
+    const G = S.hreach || (S.hreach = {}), now = Date.now() / 1000;
+    if (S.ftab !== 'host' || hasAct('host_reach') !== true || G.busy || now - (G.auto || 0) < HS_FRESH) return;
+    const L = (S.hs.list || []).filter((h) => h.kind === 'server' && hsStep(h).at && now - hsStep(h).at >= HS_FRESH).map((h) => h.name); if (!L.length) return;
+    G.auto = now; G.busy = true; render();
+    for (const name of L) {
+      try { const r = await act('host_reach', { name }), x = ((r && r.hosts) || []).find((y) => y && y.name === name), h = (S.hs.list || []).find((y) => y.kind === 'server' && y.name === name); if (x && h && HR_CODES.includes(x.code)) h.reach = Object.assign({}, x, { now: true }); } catch (e) { /* 沒問到:留著上次的結果和時間 */ }
+    }
+    G.busy = false; render();
+  }
   // 站流程做的容器(source site / site_live):有 via 就掛在那台伺服器卡下,沒有(aibd 還沒給 via)自己一張卡
   const hsSites = () => (S.hs.list || []).filter((h) => (h.source === 'site' || h.source === 'site_live') && h.kind === 'test_container');
   const hsSiteProbe = (c) => {
@@ -11846,10 +11864,10 @@
   }
   function hsCardHtml(h) {
     const H = S.hs, P = hsStep(h), open = H.open === h.id, R = H.reach && H.reach.name === h.name ? H.reach : null, G = S.hreach || {};
-    const stTxt = { ok: hsW('stOk'), key: hsW('stKey'), none: hsW('stKey'), bad: hsW('stBad') }[P.st];
+    const last = P.at ? { ok: 'lastOk', bad: 'lastBad' }[P.st] : '', stTxt = last ? hsW(last).replace('{t}', hsWhen(P.at)) : { ok: hsW('stOk'), key: hsW('stKey'), none: hsW('stNone'), bad: hsW('stBad') }[P.st];
     const pill = (n, w, s) => `<i class="hsp ${s}">${s === 'ok' ? '✓' : s === 'bad' ? '✗' : n} ${esc(w)}</i>`;
     const why = P.st === 'bad' && typeof gW === 'function' && gW('reach') && gW('reach')[P.code] ? `<div class="acnote bad">${esc(gW('reach')[P.code])}</div><div class="apn">${esc((typeof askLang === 'function' ? askLang() : 'zh-TW') === 'zh-TW' ? '不影響網站登記與管主機連線，仍可往下登記網站' : 'Does not block registering or connecting to sites; you can still register a site below')}</div>` : '';
-    const det = open ? `<div class="hscx"><dl class="hsdl"><dt>${esc(hsW('addr'))}</dt><dd>${esc(String(h.addr || '') + (h.port ? ':' + Number(h.port) : ''))}</dd><dt>${esc(hsW('user'))}</dt><dd>${esc(String(h.user || ''))}</dd><dt>${esc(hsW('fp'))}</dt><dd class="hsfp">${esc(String(h.hostkey_sha256 || '').slice(0, 80))}</dd></dl>${why}<div class="apn hsnx">${esc(P.st === 'ok' ? hsW('nextOk') : hsW('next'))}</div><div class="hsact">${hasAct('host_reach') === true ? `<button type="button" class="go hsgo" data-hschk="1" ${G.busy ? 'disabled' : ''}>${esc(G.busy ? hsW('checking') : hsW('check'))}</button>` : ''}${R ? `<button type="button" class="k sm2" data-hscopy="1">${esc(R.copied ? hsW('copied') : hsW('copy'))}</button>` : ''}</div>${R ? `<details class="hsraw"><summary class="hsraws">${esc(hsW('raw'))}</summary>${R.open ? `<div class="apn">${esc(hsW('open'))}</div>` : ''}<code class="hsrl">${esc(R.line)}</code></details>` : ''}${hsSites().filter((c) => c.via === h.id).map(hsSiteHtml).join('')}</div>` : '';
+    const det = open ? `<div class="hscx"><dl class="hsdl"><dt>${esc(hsW('addr'))}</dt><dd>${esc(String(h.addr || '') + (h.port ? ':' + Number(h.port) : ''))}</dd><dt>${esc(hsW('user'))}</dt><dd>${esc(String(h.user || ''))}</dd><dt>${esc(hsW('fp'))}</dt><dd class="hsfp">${esc(String(h.hostkey_sha256 || '').slice(0, 80))}</dd></dl>${why}<div class="apn hsnx">${esc(P.st !== 'ok' ? hsW('next') : last ? hsW('nextLast') : hsW('nextOk'))}</div><div class="hsact">${hasAct('host_reach') === true ? `<button type="button" class="go hsgo" data-hschk="1" ${G.busy ? 'disabled' : ''}>${esc(G.busy ? hsW('checking') : hsW('check'))}</button>` : ''}${R ? `<button type="button" class="k sm2" data-hscopy="1">${esc(R.copied ? hsW('copied') : hsW('copy'))}</button>` : ''}</div>${R ? `<details class="hsraw"><summary class="hsraws">${esc(hsW('raw'))}</summary>${R.open ? `<div class="apn">${esc(hsW('open'))}</div>` : ''}<code class="hsrl">${esc(R.line)}</code></details>` : ''}${hsSites().filter((c) => c.via === h.id).map(hsSiteHtml).join('')}</div>` : '';
     return `<div class="hsc ${P.st}${open ? ' on' : ''}"><button type="button" class="hsct" data-hsx="${esc(h.id)}" aria-expanded="${open}" title="${esc(hsLine(h))}"><span class="hsch"><span class="hscd"></span><b class="hscn">${esc(h.name)}</b><span class="hscs">${esc(stTxt)}</span></span><span class="hscp">${pill(1, hsW('s1'), 'ok')}${pill(2, hsW('s2'), P.k)}${pill(3, hsW('s3'), P.c)}</span></button>${det}</div>`;
   }
   const srvFl = (lab, opt, inp, help, wide) => `<label class="hsfl${wide ? ' hsflw' : ''}"><span class="hsl">${esc(lab)}</span>${inp}${help ? `<small class="hsh">${esc(help)}</small>` : ''}</label>`;
@@ -12753,7 +12771,7 @@
   // 左欄 功能 › 主機:伺服器(只檢查連線)一行一台 + 「+ 登記一台伺服器」;測試機(開發用)照舊接在下面
   function srvHtml() {
     if (!hsHas('add')) return ''; // 沒有 managed_host_add 就整區不畫
-    if (S.hs.list === null && !S.hs.ld && hsHas('list')) { S.hs.ld = true; hsLoad().finally(() => { S.hs.ld = false; }); } // 剛打開頁面左欄就要看得到伺服器與站容器(原本要先開過新增夥伴視窗)
+    if (S.hs.list === null && !S.hs.ld && hsHas('list')) { S.hs.ld = true; hsLoad().finally(() => { S.hs.ld = false; return hsAuto(); }); } // 剛打開頁面左欄就要看得到伺服器與站容器(原本要先開過新增夥伴視窗)
     const H = S.hs, SV = (H.list || []).filter((h) => h.kind === 'server'), T = TH_G[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TH_G['zh-TW'], F = H.f && H.at === 'rail';
     const loose = hsSites().filter((c) => !SV.some((h) => h.id === c.via)).map((c) => `<div class="hsc"><div class="hscx">${hsSiteHtml(c)}</div></div>`).join('');
     const ezAny = typeof ezS === 'function' && (ezS().list || []).length > 0; // 有 Ez2 主機卡時不寫「還沒有登記伺服器」(90856 整頁量測 11-30)
@@ -13983,7 +14001,7 @@
     { const b = x.closest('[data-skdelok]'); if (b) { const n = b.dataset.skdelok; skWrite('skill_delete', { name: n }, '已把 ' + n + ' 搬到垃圾桶(共用倉外,可以救回)'); return; } }
     { const b = x.closest('[data-skdel]'); if (b) { if (S.sk && !S.sk.busy) S.sk.del = b.dataset.skdel; return render(); } }
     if (x.closest('.gpwrap,.gpin') && typeof gpClick === 'function' && gpClick(x)) return; // ebab8 23:01 GITHUB 分頁;23:10 Q3 三分頁詳情同一套
-    const ft = x.closest('[data-ftab]'); if (ft) { S.ftab = ft.dataset.ftab; try { localStorage.setItem('aib.ws.ftab', S.ftab); } catch (e) { /* 存不了:這次有效就好 */ } return render(); }
+    const ft = x.closest('[data-ftab]'); if (ft) { S.ftab = ft.dataset.ftab; try { localStorage.setItem('aib.ws.ftab', S.ftab); } catch (e) { /* 存不了:這次有效就好 */ } if (S.ftab === 'host' && S.hs.list) hsAuto(); return render(); }
     const ct = x.closest('[data-cat]'); if (ct) { S.cat = ct.dataset.cat; S.catThreads = null; return setMode('cat'); }
     const th = x.closest('[data-th]'); if (th) return openThread(th.dataset.th, th.dataset.tt);
     const dc = x.closest('[data-doc]'); if (dc) return openDoc(dc.dataset.dtid, dc.dataset.doc, dc.dataset.dn, dc.dataset.lbl || dc.textContent.replace(/^📄\s*/, ''));
