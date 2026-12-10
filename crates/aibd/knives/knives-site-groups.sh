@@ -43,7 +43,7 @@ r the_mask_lines_never_reach_the_page crates/aibd/src/ez2_host.rs "            r
 k apps/web/dist/ws.js "kind && (kind !== 'sub' || s.stage === false) ?" "kind ?"
 # SG16 each usage cell lays out its own lines, so the bars are not level (red on meters_not_on_shared_rows)
 k apps/web/dist/ws.css "grid-row:span 3;grid-template-rows:subgrid;" "grid-row:span 3;"
-# SG17 DNS is said to be automatic when the person must set it (red on plan_card_hard_words)
+# SG17 DNS is said to be automatic when the person must set it (red on ez_lc_create_plan_without_hello)
 k apps/web/dist/ws.js "S0.dns_impact === EZ_DNS_AUTO ? ezW('siteDnsAuto')" "S0.dns_impact ? ezW('siteDnsAuto')"
 # SG18 a subsite's plan is headed "add site" (red on plan_of_a_subsite_called_new_site)
 k apps/web/dist/ws.js "bare(L.base ? 'subAdd' : 'siteAdd')" "bare('siteAdd')"

@@ -26,7 +26,7 @@ k apps/web/dist/ws.js "if (W && W.busy) { W.again = true; return; } swLoad();" "
 k apps/web/dist/ws.js "const no = swHas('deny') ?" "const no = false ?"
 # PC6 an older partner fails without a word (red on push_old_seat_silent)
 k apps/web/dist/ws.js "S.sw.d.reopen.includes(S.mode) ?" "false ?"
-# PC7 the result of the press is only in the closed dialog (red on push_answer_unseen)
+# PC7 the result of the press is only in the closed dialog (red on push_no_not_sent)
 k apps/web/dist/ws.js "if (!(S.add && S.add.mine)) say(W.msg.text, W.msg.bad ? 'err' : 'ok');" ""
 # PC12 the card's buttons only work while the dialog is open (red on push_card_press_only_in_dialog)
 k apps/web/dist/ws.js "    const swo = x.closest('[data-swopen]'); if (swo) {" "    const swo = S.add && x.closest('[data-swopen]'); if (swo) {"

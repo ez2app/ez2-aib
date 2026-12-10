@@ -10235,6 +10235,7 @@
     return `<div class="apask"><div class="aplab">${esc(swW('title'))}</div>${cards}${open ? `<div class="aplab">${esc(swW('open'))}</div>${open}` : ''}${last ? `<div class="aplab">${esc(swW('last'))}</div>${last}` : ''}${W.err ? `<div class="trm bad">${esc(swW('bad') + W.err)}</div>` : ''}${msg}</div>`;
   }
   const swAt = (u) => { const d = new Date(u * 1000), p = (n) => String(n).padStart(2, '0'); return p(d.getHours()) + ':' + p(d.getMinutes()); };
+  const swSaid = (W) => { if (!(S.add && S.add.mine)) say(W.msg.text, W.msg.bad ? 'err' : 'ok'); }; // 從「待決」按的:面板沒開,結果要看得到
   async function swOpen(id, len) {
     const W = (S.sw = S.sw || {}); if (W.ans || !swHas('open')) return;
     const card = ((W.d && W.d.waiting) || []).find((x) => x && String(x.id) === id), until = swUntil(len);
@@ -10245,7 +10246,7 @@
       if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
       W.msg = { text: swW('opened').replace('{t}', swAt(Number(r.until) || until)).replace('{d}', () => swDom(card)) }; W.d.waiting = W.d.waiting.filter((x) => x !== card);
     } catch (e) { W.msg = { bad: true, text: rgCode(e) === 'window_card_gone' ? swW('gone') : errText(e) }; }
-    if (!(S.add && S.add.mine)) say(W.msg.text, W.msg.bad ? 'err' : 'ok'); // 從「待決」按的:面板沒開,結果要看得到
+    swSaid(W);
     W.ans = null; render(); await swLoad();
   }
   async function swNo(id) {
@@ -10253,7 +10254,7 @@
     W.ans = id; render();
     try { const r = await act(SW_ACTS.deny, { id }); if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' }); W.msg = { text: swW('noed') }; if (W.d) W.d.waiting = W.d.waiting.filter((x) => String(x.id) !== id); }
     catch (e) { W.msg = { bad: true, text: rgCode(e) === 'window_card_gone' ? swW('gone') : errText(e) }; }
-    if (!(S.add && S.add.mine)) say(W.msg.text, W.msg.bad ? 'err' : 'ok');
+    swSaid(W);
     W.ans = null; render(); await swLoad();
   }
   async function swEnd(seat, site) {
