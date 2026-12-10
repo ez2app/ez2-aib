@@ -4814,4 +4814,5 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-stopclean-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-stopcmd-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-stopline-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-stopwords-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-entry-member-18992.sh
