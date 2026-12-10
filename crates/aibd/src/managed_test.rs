@@ -186,17 +186,17 @@ pub fn handoff_target(kind: &str) -> bool {
     kind == KIND_TEST_CONTAINER
 }
 
-/// Where a row a partner is given now came from: a person added it (`trusted`, `manual`). A site's
-/// container (`site`, registered by the open-a-site flow, also before this release) and any source
-/// this aibd does not know are not given (5b560 12-11, from the owner's rule that an AI gets no
+/// Where a row a partner is given now came from: a person added it on the page (`trusted`; the page
+/// makes no `manual` container, 5b560 12-11). A site's container (`site`, registered by the
+/// open-a-site flow, also before this release) and any other source are not given (5b560 12-11, from the owner's rule that an AI gets no
 /// command line of a host or a container): not at the open, the reopen, or any run.
-pub const PARTNER_SOURCES: [&str; 2] = ["trusted", "manual"];
+pub const PARTNER_SOURCE: &str = "trusted";
 /// The one word for such a row.
 pub const SITE_CLOSED: &str = "host_site_container_closed";
 
-/// Whether `h` may be given to a partner by where it came from ([`PARTNER_SOURCES`]).
+/// Whether `h` may be given to a partner by where it came from ([`PARTNER_SOURCE`]).
 pub fn partner_source(h: &aib_store::managed_test::ManagedHost) -> bool {
-    PARTNER_SOURCES.contains(&h.source.as_str())
+    h.source == PARTNER_SOURCE
 }
 
 pub const PARTNER_KEY_FILE: &str = "partner_test_ed25519";

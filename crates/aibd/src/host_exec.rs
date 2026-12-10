@@ -895,8 +895,6 @@ mod tests {
         assert!(Registered::try_new("seat_n").is_some());
     }
 
-    /// The whole run: the program gets only `-F <this run's file>`, the file is gone after,
-    /// and the log keeps the command, not the output.
     /// A site's container left on a seat by a registration before this release (through a server,
     /// with the jump user): not listed, every run refused with one word and ssh never started;
     /// a container a person added on the same seat runs as before.
@@ -961,6 +959,8 @@ echo ok
         assert!(ran.exists(), "reason: added_container_not_run");
     }
 
+    /// The whole run: the program gets only `-F <this run's file>`, the file is gone after,
+    /// and the log keeps the command, not the output.
     #[cfg(unix)]
     #[test]
     fn a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only() {
