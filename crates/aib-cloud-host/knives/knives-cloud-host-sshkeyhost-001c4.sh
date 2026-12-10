@@ -131,3 +131,74 @@ k sshkeywrite.rs 'format!(".{}.{op}.ez2new", name.unwrap_or_default())' \
 k sshkeycmd.rs '    for x in [Signal::SIGTERM, Signal::SIGHUP, Signal::SIGINT] {' \
   '    for x in [Signal::SIGTERM, Signal::SIGINT] { // knife' \
   sshkeycmd::tests::term_hup_and_int_wait_once_the_command_holds_the_lock
+# RH31 the record is written only once the roster has the key (pv21 §5d)
+k sshkeycmd.rs '    book.put(held, &record)
+        .map_err(|_| refused("open_record"))?;
+    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump);' \
+  '    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump); // knife
+    book.put(held, &record)
+        .map_err(|_| refused("open_record"))?;' \
+  sshkeycmd::tests::a_record_is_there_from_before_the_first_change_until_the_end
+# RH32 an add goes over an operation not finished
+k sshkeycmd.rs '        Ok(_) => return Err(refused("unfinished")),' \
+  '        Ok(o) if o.len() > 99 => return Err(refused("unfinished")), // knife
+        Ok(_) => {}' \
+  sshkeycmd::tests::an_add_killed_half_way_never_comes_into_force_by_the_next_command
+# RH33 the record goes before the add is done
+k sshkeycmd.rs '    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump);' \
+  '    let _ = book.close(held, &site.tenant, held.op()); // knife
+    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump);' \
+  sshkeycmd::tests::a_record_is_there_from_before_the_first_change_until_the_end
+# RH34 a stuck add leaves no record
+k sshkeycmd.rs '    if !matches!(r, Err(CmdBad::Stuck(_))) && book.close' \
+  '    if (true || !matches!(r, Err(CmdBad::Stuck(_)))) && book.close' \
+  sshkeycmd::tests::a_record_is_there_from_before_the_first_change_until_the_end
+# RH35 a remove whose record cannot be written ends as done
+k sshkeycmd.rs '    if !recorded {' \
+  '    if !recorded && false { // knife' \
+  sshkeycmd::tests::a_record_that_cannot_be_written_or_read_stops_adds_and_never_a_revoke
+# RH36 an add takes the lock of a killed one over
+k sshkeycmd.rs '    let take_over = !matches!(asked, Asked::Add { .. });' \
+  '    let take_over = !matches!(asked, Asked::Add { .. }) || true; // knife' \
+  sshkeycmd::tests::an_add_killed_half_way_never_comes_into_force_by_the_next_command
+# RH37 a lock of any kind is taken over
+k opstore.rs '        (TakeOver::Kind(kind), h) => h.is_some() && left == Some(kind),' \
+  '        (TakeOver::Kind(kind), h) => h.is_some() && left != Some(&kind[..1]), // knife' \
+  opstore::tests::an_ssh_key_lock_is_taken_over_only_from_an_ssh_key_operation_that_is_gone
+# RH38 the remove that was cut off is not finished
+k sshkeycmd.rs '            // this revoke first, then the one that was cut off (afb95 L3 on pv21 r2)
+            if let Some(op) = env.took {' \
+  '            // knife
+            if let Some(op) = env.took.filter(|o| o.is_empty()) {' \
+  sshkeycmd::tests::a_remove_killed_half_way_is_finished_by_the_next
+# RH39 a remove closes its key's records without going where the add wrote
+k sshkeycmd.rs '            .filter(|o| o.fp == fp)
+            .flat_map(Open::sites),' \
+  '            .filter(|o| o.fp == fp && o.fp.is_empty()) // knife
+            .flat_map(Open::sites),' \
+  sshkeycmd::tests::a_remove_goes_to_the_sites_its_unfinished_adds_wrote_at
+# RH40 more lines than before are closed as nothing written
+k sshkeycmd.rs '    let within = |have: &[String], had: &[String]| have.iter().all(|l| had.contains(l));' \
+  '    let within = |have: &[String], had: &[String]| have.iter().all(|l| had.contains(l) || !l.is_empty()); // knife' \
+  sshkeycmd::tests::settle_closes_an_add_only_when_nothing_or_all_of_it_is_there
+# RH41 settle wants the hop as it was before (afb95 L1 on r3)
+k sshkeycmd.rs '    if hop == s.hop_wanted || (hop == a.hop' \
+  '    if (hop == s.hop_wanted && hop == a.hop) || (hop == a.hop' \
+  sshkeycmd::tests::an_add_killed_before_its_first_change_is_settled_though_the_hop_went_off
+# RH42 a line whose key the roster does not have is closed (afb95 L2 on r3)
+k sshkeycmd.rs '        None => return Err("sweep_first"),' \
+  '        None if s.ct.len() > 99 => return Err("sweep_first"), // knife
+        None => "nothing_written",' \
+  sshkeycmd::tests::a_line_left_with_no_key_in_the_roster_is_swept_then_settled
+# RH43 settle closes a remove whose sessions did not end
+k sshkeycmd.rs '                    if host.disconnect(s, at.vmid).is_err() {' \
+  '                    if host.disconnect(s, at.vmid).is_err() && false { // knife' \
+  sshkeycmd::tests::a_stuck_remove_is_settled_only_once_the_sessions_end
+# RH44 lines are printed from a roster that may hold half an add
+k rostercmd.rs '                Ok(open) if open.is_empty() => {}' \
+  '                Ok(open) if open.len() < 99 => {} // knife' \
+  rostercmd::tests::lines_only_for_the_rosters_own_sites
+# RH45 the hop is known though the rules say otherwise
+k sshkeyhost.rs '        let same = fw == spec_firewall(&spec) && self.hop_in_force(spec.ct)? == spec.hop;' \
+  '        let same = fw == spec_firewall(&spec) && (self.hop_in_force(spec.ct)? == spec.hop || true); // knife' \
+  sshkeyhost::tests::the_hop_is_known_only_when_the_record_the_file_and_the_rules_agree

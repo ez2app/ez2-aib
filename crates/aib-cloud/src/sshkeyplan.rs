@@ -211,6 +211,29 @@ pub fn plan_remove(
     by: &str,
     now: &str,
 ) -> Result<Value, SshKeyBad> {
+    revoke(roster, site_tenant, code, fp, Some(by), now)
+}
+
+/// [`plan_remove`] of a removal that was already allowed and then cut off: who asked was judged
+/// when it began, and is not judged again (pv21 §5d; that member may be gone since).
+pub fn plan_finish_remove(
+    roster: &Value,
+    site_tenant: Option<&str>,
+    code: &str,
+    fp: &str,
+    now: &str,
+) -> Result<Value, SshKeyBad> {
+    revoke(roster, site_tenant, code, fp, None, now)
+}
+
+fn revoke(
+    roster: &Value,
+    site_tenant: Option<&str>,
+    code: &str,
+    fp: &str,
+    by: Option<&str>,
+    now: &str,
+) -> Result<Value, SshKeyBad> {
     let text = serde_json::to_string(roster).map_err(|_| SshKeyBad::RosterUnread)?;
     let read = roster::parse(&text, &[code]).map_err(|_| SshKeyBad::RosterUnread)?;
     tenant_ok(&read, site_tenant)?;
@@ -221,7 +244,7 @@ pub fn plan_remove(
         .get("members")
         .and_then(Value::as_array)
         .ok_or(SshKeyBad::RosterUnread)?;
-    let (bi, byer) = live_member(&read, raw, by)?;
+    let by = by.map(|id| live_member(&read, raw, id)).transpose()?;
     // parse keeps the order of members and keys: (mi, ki) is the same key in both
     let mut at = None;
     for (mi, m) in read.members.iter().enumerate() {
@@ -239,12 +262,14 @@ pub fn plan_remove(
         }
     }
     let (mi, ki) = at.ok_or(SshKeyBad::FpUnknown)?;
-    let own = mi == bi;
-    if own && !administers(byer, code) {
-        return Err(SshKeyBad::NotAdmin);
-    }
-    if !own && !(byer.roles.contains(&Role::Owner) && administers(byer, code)) {
-        return Err(SshKeyBad::NotOwnKey);
+    if let Some((bi, byer)) = by {
+        let own = mi == bi;
+        if own && !administers(byer, code) {
+            return Err(SshKeyBad::NotAdmin);
+        }
+        if !own && !(byer.roles.contains(&Role::Owner) && administers(byer, code)) {
+            return Err(SshKeyBad::NotOwnKey);
+        }
     }
     let mut out = roster.clone();
     let key = out
@@ -653,6 +678,19 @@ mod tests {
         assert_eq!(
             plan_remove(&r, Some("t1"), "site1", FP_B, "o1", "now"),
             Err(SshKeyBad::ClockUnread)
+        );
+        // a removal cut off is finished without judging who asked again; the rest is as ever
+        assert_eq!(
+            plan_finish_remove(&r, Some("t1"), "site1", FP_B, NOW),
+            plan_remove(&r, Some("t1"), "site1", FP_B, "o1", NOW)
+        );
+        assert_eq!(
+            plan_finish_remove(&r, Some("t2"), "site1", FP_B, NOW),
+            Err(SshKeyBad::TenantMismatch)
+        );
+        assert_eq!(
+            plan_finish_remove(&r, Some("t1"), "site2", FP_B, NOW),
+            Err(SshKeyBad::FpUnknown)
         );
         let once = plan_remove(&r, Some("t1"), "site1", FP_B, "o1", NOW).unwrap();
         let twice = plan_remove(

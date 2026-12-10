@@ -99,6 +99,16 @@ fn site_is_of(site: &str, tenant: &str, records: &str) -> bool {
 
 /// What to print for `words` (the arguments after `roster`), or the exit status that says why not.
 pub fn answer(words: &[&str], records: &str) -> Result<Vec<String>, u8> {
+    let book = crate::sshkeyopen::Book::beside(std::path::Path::new(crate::opstore::LOCK_FILE));
+    answer_with(words, records, &book)
+}
+
+/// [`answer`], with the ssh-key operations not finished read from `book`.
+fn answer_with(
+    words: &[&str],
+    records: &str,
+    book: &crate::sshkeyopen::Book,
+) -> Result<Vec<String>, u8> {
     let (action, file, site) = match words {
         ["check", file] => ("check", *file, None),
         ["entry-lines", file] => ("entry-lines", *file, None),
@@ -127,6 +137,18 @@ pub fn answer(words: &[&str], records: &str) -> Result<Vec<String>, u8> {
             if !site_is_of(site, &roster.tenant_id, records) {
                 eprintln!("refused: tenant_mismatch");
                 return Err(2);
+            }
+            // half an add may be in the roster: lines printed from it would bring it into force
+            match book.of_tenant(&roster.tenant_id) {
+                Ok(open) if open.is_empty() => {}
+                Ok(_) => {
+                    eprintln!("refused: unfinished");
+                    return Err(2);
+                }
+                Err(()) => {
+                    eprintln!("could not read: the ssh-key operations not finished");
+                    return Err(3);
+                }
             }
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -346,6 +368,21 @@ mod tests {
         for site in ["site4", "site5", "site9", "../site3"] {
             assert_eq!(answer(&["ssh-lines", &file, site], r), Err(2), "{site}");
         }
+        // an ssh-key operation of this tenant not finished: no line; another tenant's: as ever
+        let book = crate::sshkeyopen::Book::beside(&dir.join("host.lock"));
+        let left = |t: &str| {
+            let d = dir.join("ssh-key-open").join(t);
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join("20261210T080000Z-00000001.json"), "{}").unwrap();
+        };
+        let lines = || answer_with(&["ssh-lines", &file, "site3"], r, &book);
+        left("t-bbb");
+        assert_eq!(lines().map(|l| l.len()), Ok(1));
+        left("t-aaa");
+        assert_eq!(lines(), Err(2), "reason: lines_of_half_an_add");
+        fs::remove_dir_all(dir.join("ssh-key-open")).unwrap();
+        fs::write(dir.join("ssh-key-open"), "").unwrap();
+        assert_eq!(lines(), Err(3));
         // wrong words, a roster that is not there
         assert_eq!(answer(&["ssh-lines", &file], r), Err(2));
         assert_eq!(answer(&["check", "/nonexistent/roster.json"], r), Err(3));

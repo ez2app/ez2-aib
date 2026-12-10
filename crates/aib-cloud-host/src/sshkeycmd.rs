@@ -10,6 +10,7 @@
 #![allow(dead_code)] // the command line and the real host come in the next commits
 
 use crate::opstore::Held;
+use crate::sshkeyopen::{Act, AddNote, Book, Found, KeyState, Open};
 use crate::sshkeywrite::{Before, WriteBad};
 use aib_cloud::sshkeysweep::{tool_shaped_ct, tool_shaped_jump};
 
@@ -80,6 +81,19 @@ pub trait SshHost {
     fn hop_on(&mut self, held: &Held, code: &str) -> Result<(), String>;
     /// Turns the hop off, read back.
     fn hop_off(&mut self, held: &Held, code: &str) -> Result<(), String>;
+    /// The hop as it is: on or off when the record, the firewall file and the compiled rules all
+    /// say the same, `Ok(None)` when they do not.
+    fn hop_state(&self, code: &str) -> Result<Option<bool>, String>;
+    /// Removes the temporary files operation `op` left on the host for this site: the tenant's
+    /// roster, the jump file, the site's record. Only those names, only regular files. (The
+    /// container's go when a turn is taken, [`SshHost::claim_ct`].)
+    fn clear_temps(
+        &mut self,
+        held: &Held,
+        tenant: &str,
+        code: &str,
+        op: &str,
+    ) -> Result<(), String>;
     /// Ends the jump account's sshd sessions on the host (that one account, never a wide
     /// pkill) and the site user's sessions from the host address inside the container; `Ok`
     /// once none are left.
@@ -284,9 +298,7 @@ pub fn add(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Added,
         Ok(d) => format!("ok kind={} until={}", kind_word(d.kind), d.end),
         Err(e) => e.word(),
     };
-    let ticket = match a.ticket {
-        aib_cloud::sshkeyplan::Ticket::Request(w) | aib_cloud::sshkeyplan::Ticket::Sign(w) => w,
-    };
+    let ticket = ticket_word(a.ticket);
     let line = log_line(
         a.now,
         "add",
@@ -312,6 +324,13 @@ fn add_steps(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Adde
     let ask = &args.ask;
     let code = ask.code;
     let site = site_of(host, code)?;
+    // an operation not finished may hold half of a key: nothing is added over it (pv21 §5d)
+    let book = Book::beside(&held.paths().lock);
+    match book.of_tenant(&site.tenant) {
+        Ok(open) if open.is_empty() => {}
+        Ok(_) => return Err(refused("unfinished")),
+        Err(()) => return Err(CmdBad::Unread("open_records".to_owned())),
+    }
     let roster = roster_of(host, &site.tenant)?;
     let (new_roster, kind, end) =
         aib_cloud::sshkeyplan::plan_add(&roster, Some(site.tenant.as_str()), args.internal, ask)
@@ -336,6 +355,50 @@ fn add_steps(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Adde
     let jump = aib_cloud::roster::jump_lines(&read, code, &site.ct_addr, ask.now)
         .map_err(|b| refused(b.as_str()))?;
     let ct = aib_cloud::roster::ct_lines(&read, code, ask.now).map_err(|b| refused(b.as_str()))?;
+    // 0. what is about to change, on disk before the first change
+    let (base64, _) =
+        key_of(&new_roster, ask.fingerprint).ok_or_else(|| refused("roster_unread"))?;
+    let record = Open {
+        op: held.op().to_owned(),
+        tenant: site.tenant.clone(),
+        site: code.to_owned(),
+        fp: ask.fingerprint.to_owned(),
+        by: ask.member.to_owned(),
+        act: Act::Add(AddNote {
+            ticket: ticket_word(ask.ticket).to_owned(),
+            kind: kind_word(kind).to_owned(),
+            before: key_state(&roster, ask.fingerprint),
+            after: key_state(&new_roster, ask.fingerprint)
+                .ok_or_else(|| refused("roster_unread"))?,
+            jump: with_key(&lines_of(&jump_before), &base64),
+            ct: with_key(&ct_before, &base64),
+            hop: site.hop_on,
+        }),
+        base64,
+    };
+    book.put(held, &record)
+        .map_err(|_| refused("open_record"))?;
+    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump);
+    // done, or put back as it was: the record goes; stuck: it stays, and says so to the next
+    if !matches!(r, Err(CmdBad::Stuck(_))) && book.close(held, &site.tenant, held.op()).is_err() {
+        let how = if r.is_ok() { "done" } else { "put_back" };
+        return Err(CmdBad::Stuck(format!("{how}_record_kept")));
+    }
+    r.map(|()| Added { kind, end })
+}
+
+/// Add's changes, in order; a step that fails puts back what the steps before it wrote.
+#[allow(clippy::too_many_arguments)]
+fn add_writes(
+    host: &mut dyn SshHost,
+    held: &Held,
+    code: &str,
+    site: &SiteSsh,
+    text: &str,
+    ct_before: &[String],
+    ct: &[String],
+    jump: &[String],
+) -> Result<(), CmdBad> {
     // 1. the roster
     let roster_before = match host.write_roster(held, &site.tenant, &format!("{text}\n")) {
         Ok(b) => b,
@@ -343,27 +406,33 @@ fn add_steps(host: &mut dyn SshHost, held: &Held, args: &AddArgs) -> Result<Adde
     };
     let mut undo: Vec<Undo> = vec![Undo::Roster(roster_before)];
     // 2. the container's file
-    if let Err(e) = host.write_ct_keys(held, site.vmid, code, &text_of(&ct)) {
-        return Err(undo_all(host, held, &site, code, undo, e));
+    if let Err(e) = host.write_ct_keys(held, site.vmid, code, &text_of(ct)) {
+        return Err(undo_all(host, held, site, code, undo, e));
     }
-    undo.push(Undo::Ct(text_of(&ct_before)));
+    undo.push(Undo::Ct(text_of(ct_before)));
     // 3. the jump file
-    match host.write_jump_keys(held, code, &text_of(&jump)) {
+    match host.write_jump_keys(held, code, &text_of(jump)) {
         Ok(b) => undo.push(Undo::Jump(b)),
-        Err(e) => return Err(undo_all(host, held, &site, code, undo, e)),
+        Err(e) => return Err(undo_all(host, held, site, code, undo, e)),
     }
     // 4. the hop
     if !site.hop_on && host.hop_on(held, code).is_err() {
         return Err(undo_all(
             host,
             held,
-            &site,
+            site,
             code,
             undo,
             WriteBad::RolledBack("hop_failed"),
         ));
     }
-    Ok(Added { kind, end })
+    Ok(())
+}
+
+fn ticket_word(t: aib_cloud::sshkeyplan::Ticket<'_>) -> &str {
+    match t {
+        aib_cloud::sshkeyplan::Ticket::Request(w) | aib_cloud::sshkeyplan::Ticket::Sign(w) => w,
+    }
 }
 
 /// What one step of add wrote, and how it is taken back.
@@ -420,10 +489,47 @@ fn undo_all(
 /// the key opened (the page says support will look at them; P4 API r2 §3). `ct_skipped`: sites
 /// whose container was not running, so its file still holds the key's line until a sweep
 /// (afb95 N2 on bc543f24ed; the jump file no longer lets it in).
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// `unfinished`: the tenant's operations still not finished once this is done. `hop_unfinished`:
+/// sites whose hop stayed on only for a key such an operation half added (afb95 N3 on pv21 r2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Removed {
     pub legacy_lines: usize,
     pub ct_skipped: usize,
+    pub unfinished: usize,
+    pub hop_unfinished: usize,
+}
+
+impl Removed {
+    /// The counts not always said: only those that are not 0.
+    fn more(&self) -> Vec<(&'static str, usize)> {
+        [
+            ("unfinished", self.unfinished),
+            ("hop_unfinished", self.hop_unfinished),
+        ]
+        .into_iter()
+        .filter(|(_, n)| *n > 0)
+        .collect()
+    }
+
+    fn log_word(&self) -> String {
+        let mut s = format!(
+            "ok legacy_lines={} ct_skipped={}",
+            self.legacy_lines, self.ct_skipped
+        );
+        for (k, n) in self.more() {
+            s.push_str(&format!(" {k}={n}"));
+        }
+        s
+    }
+
+    fn json(&self) -> serde_json::Value {
+        let mut v = serde_json::json!({"done": true, "legacy_lines": self.legacy_lines, "ct_skipped": self.ct_skipped});
+        for (k, n) in self.more() {
+            v[k] = serde_json::json!(n);
+        }
+        v
+    }
 }
 
 /// The lines of `before` that do not hold `base64` as one of their words: what is left of a
@@ -436,6 +542,28 @@ fn without_key(lines: &[String], base64: &str) -> Vec<String> {
         .filter(|l| !l.split_whitespace().any(|w| w == base64))
         .cloned()
         .collect()
+}
+
+/// The lines that hold the key: what [`without_key`] leaves out.
+fn with_key(lines: &[String], base64: &str) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|l| holds_key(l, base64))
+        .cloned()
+        .collect()
+}
+
+fn holds_key(line: &str, base64: &str) -> bool {
+    line.split_whitespace().any(|w| w == base64)
+}
+
+/// Who a remove is for.
+#[derive(Debug, Clone, Copy)]
+enum Who<'a> {
+    /// `--by`, judged against the roster now.
+    By(&'a str),
+    /// A remove that was cut off, finished as it was allowed when it began (afb95 L3 on pv21 r2).
+    Recorded,
 }
 
 /// `site ssh-key remove` (r2 §A, §E, r4 §K; 5b560 12-10 on afb95 M1 of bc543f24ed): the
@@ -453,12 +581,9 @@ pub fn remove(
     by: &str,
     now: &str,
 ) -> Result<Removed, CmdBad> {
-    let r = remove_steps(host, held, code, fp, by, now);
+    let r = remove_steps(host, held, code, fp, Who::By(by), now);
     let result = match &r {
-        Ok(d) => format!(
-            "ok legacy_lines={} ct_skipped={}",
-            d.legacy_lines, d.ct_skipped
-        ),
+        Ok(d) => d.log_word(),
         Err(e) => e.word(),
     };
     let line = log_line(now, "remove", code, by, fp, "-", &result);
@@ -476,26 +601,54 @@ fn remove_steps(
     held: &Held,
     code: &str,
     fp: &str,
-    by: &str,
+    who: Who,
     now: &str,
 ) -> Result<Removed, CmdBad> {
     let site = site_of(host, code)?;
     let roster = roster_of(host, &site.tenant)?;
-    let new_roster =
-        aib_cloud::sshkeyplan::plan_remove(&roster, Some(site.tenant.as_str()), code, fp, by, now)
-            .map_err(|b| refused(b.as_str()))?;
+    let tenant = Some(site.tenant.as_str());
+    let new_roster = match who {
+        Who::By(by) => aib_cloud::sshkeyplan::plan_remove(&roster, tenant, code, fp, by, now),
+        Who::Recorded => aib_cloud::sshkeyplan::plan_finish_remove(&roster, tenant, code, fp, now),
+    }
+    .map_err(|b| refused(b.as_str()))?;
     let (base64, mut sites) = key_of(&new_roster, fp).ok_or_else(|| refused("fp_unknown"))?;
+    // an add of this key put back only in part may have left its line at a site the roster does
+    // not name: those sites too, or closing its record would lose that line
+    let book = Book::beside(&held.paths().lock);
+    let open = book.of_tenant(&site.tenant).unwrap_or_default();
+    sites.extend(
+        open.iter()
+            .flatten()
+            .filter(|o| o.fp == fp)
+            .flat_map(Open::sites),
+    );
     // this site first; then the others the key opens, each once
     sites.retain(|s| s != code);
-    sites.insert(0, code.to_owned());
+    sites.sort();
     sites.dedup();
+    sites.insert(0, code.to_owned());
     let text = serde_json::to_string_pretty(&new_roster).map_err(|_| refused("roster_unread"))?;
     let codes: Vec<&str> = sites.iter().map(String::as_str).collect();
     let read = aib_cloud::roster::parse(&text, &codes).map_err(|_| refused("roster_unread"))?;
     let mut failed: Option<String> = None;
-    let mut done = Removed {
-        legacy_lines: 0,
-        ct_skipped: 0,
+    let mut done = Removed::default();
+    // 0. what is about to change; a record that cannot be written never holds a revoke back, the
+    // end is stuck
+    let recorded = match who {
+        Who::By(by) => {
+            let record = Open {
+                op: held.op().to_owned(),
+                tenant: site.tenant.clone(),
+                site: code.to_owned(),
+                fp: fp.to_owned(),
+                base64: base64.clone(),
+                by: by.to_owned(),
+                act: Act::Remove(sites.clone()),
+            };
+            book.put(held, &record).is_ok()
+        }
+        Who::Recorded => true,
     };
     // 1. the roster: from here on no rewrite brings the key back; when it cannot be written
     // the key's lines still go (taking access away is never held back), and the end is stuck
@@ -514,10 +667,28 @@ fn remove_steps(
             &site.tenant,
             s,
             &base64,
+            &open,
             now,
             &mut failed,
             &mut done,
         );
+    }
+    if !recorded {
+        note(&mut failed, "open_record");
+    }
+    // the key is gone everywhere: every record of it is closed, an add's too (afb95 N1 on r3)
+    if failed.is_none() {
+        let left = book.of_tenant(&site.tenant).unwrap_or_default();
+        for o in &left {
+            match o {
+                Ok(o) if o.fp == fp => {
+                    if book.close(held, &site.tenant, &o.op).is_err() {
+                        note(&mut failed, "done_record_kept");
+                    }
+                }
+                _ => done.unfinished += 1,
+            }
+        }
     }
     match failed {
         None => Ok(done),
@@ -537,6 +708,7 @@ fn revoke_at(
     tenant: &str,
     code: &str,
     base64: &str,
+    open: &Found,
     now: &str,
     failed: &mut Option<String>,
     done: &mut Removed,
@@ -589,7 +761,14 @@ fn revoke_at(
     }
     // 5. the hop: off when the site has no live key left, or when the jump file may still
     // let the removed key through
-    let none_left = match aib_cloud::roster::jump_lines(read, code, &site.ct_addr, now) {
+    let live = aib_cloud::roster::jump_lines(read, code, &site.ct_addr, now);
+    if live
+        .as_ref()
+        .is_ok_and(|l| !l.is_empty() && l.iter().all(|l| half_added(open, code, l)))
+    {
+        done.hop_unfinished += 1;
+    }
+    let none_left = match live {
         Ok(still) => still.is_empty(),
         Err(_) => {
             note(failed, "jump_lines");
@@ -601,16 +780,53 @@ fn revoke_at(
     }
 }
 
-/// The ssh key `fp` in a roster's JSON: its base64 word (of `<kind> <base64>`) and the sites
-/// it opens.
-fn key_of(roster: &serde_json::Value, fp: &str) -> Option<(String, Vec<String>)> {
-    let k = roster
+/// Whether the key of `line` opens `code` only by an add not finished.
+fn half_added(open: &Found, code: &str, line: &str) -> bool {
+    open.iter().flatten().any(|o| match &o.act {
+        Act::Add(a) => {
+            let had = a
+                .before
+                .as_ref()
+                .is_some_and(|b| b.sites.iter().any(|s| s == code));
+            o.site == code && !had && holds_key(line, &o.base64)
+        }
+        Act::Remove(_) => false,
+    })
+}
+
+/// How the ssh key `fp` stands in a roster's JSON; `None` when it is not there.
+fn key_state(roster: &serde_json::Value, fp: &str) -> Option<KeyState> {
+    let k = key_json(roster, fp)?;
+    let sites = k.get("sites").and_then(serde_json::Value::as_array);
+    Some(KeyState {
+        expires: k
+            .get("expires")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        sites: sites
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        revoked: k.get("revoked").is_some_and(|r| !r.is_null()),
+    })
+}
+
+fn key_json<'r>(roster: &'r serde_json::Value, fp: &str) -> Option<&'r serde_json::Value> {
+    roster
         .get("members")?
         .as_array()?
         .iter()
         .filter_map(|m| m.get("keys")?.as_array())
         .flatten()
-        .find(|k| k.get("fingerprint").and_then(serde_json::Value::as_str) == Some(fp))?;
+        .find(|k| k.get("fingerprint").and_then(serde_json::Value::as_str) == Some(fp))
+}
+
+/// The ssh key `fp` in a roster's JSON: its base64 word (of `<kind> <base64>`) and the sites
+/// it opens.
+fn key_of(roster: &serde_json::Value, fp: &str) -> Option<(String, Vec<String>)> {
+    let k = key_json(roster, fp)?;
     let base64 = k
         .get("public_key")?
         .as_str()?
@@ -664,6 +880,249 @@ fn log_line(
     )
 }
 
+// ------------------------------------------------------------------------ settle
+
+/// What `settle` finds of an add's key at its site.
+#[derive(Debug, Clone)]
+struct Seen {
+    /// The key in the roster now.
+    key: Option<KeyState>,
+    /// Its lines in the two files now.
+    jump: Vec<String>,
+    ct: Vec<String>,
+    /// The lines the roster gives it, as of the add.
+    want_jump: Vec<String>,
+    want_ct: Vec<String>,
+    /// Whether it is still in time.
+    live: bool,
+    /// The hop now ([`SshHost::hop_state`]), and whether the site has a live key.
+    hop: Option<bool>,
+    hop_wanted: bool,
+}
+
+/// Whether an add not finished may be closed: nothing of it is there (fewer lines than before is
+/// fine, more is not), all of it is there, or the key was revoked since. The other words say what
+/// to do first (pv21 §5d; afb95 L1 / L2 on r3):
+/// `sweep_first` the roster does not have the key and a file does; `remove_again` revoked, with a
+/// line left; `half_done_remove_key` half of a new key: `remove` it; `half_done_restore` half of a
+/// change to a key that was live before: a signed sheet puts it back as the record says.
+fn judge_add(a: &AddNote, s: &Seen) -> Result<&'static str, &'static str> {
+    let none = s.jump.is_empty() && s.ct.is_empty();
+    let within = |have: &[String], had: &[String]| have.iter().all(|l| had.contains(l));
+    let whole = if s.live {
+        s.jump == s.want_jump && s.ct == s.want_ct
+    } else {
+        within(&s.jump, &s.want_jump) && within(&s.ct, &s.want_ct)
+    };
+    let how = match &s.key {
+        None if none => "nothing_written",
+        None => return Err("sweep_first"),
+        Some(k) if k.revoked && none => "revoked",
+        Some(k) if k.revoked => return Err("remove_again"),
+        Some(k) if *k == a.after && whole => "done",
+        Some(k)
+            if a.before.as_ref() == Some(k) && within(&s.jump, &a.jump) && within(&s.ct, &a.ct) =>
+        {
+            "nothing_written"
+        }
+        Some(_) if a.before.is_none() => return Err("half_done_remove_key"),
+        Some(_) => return Err("half_done_restore"),
+    };
+    // the hop is the whole site's: judged by the roster as it is, not by how it was (afb95 L1);
+    // as it was is fine too, but for an add that must have turned it on
+    let hop = s.hop.ok_or("hop_between")?;
+    if hop == s.hop_wanted || (hop == a.hop && !(how == "done" && s.hop_wanted)) {
+        Ok(how)
+    } else {
+        Err("hop_differs")
+    }
+}
+
+/// `site ssh-key settle <site> <operation>`: closes the record of an operation not finished, when
+/// the host shows there is nothing left to do. It changes no key, no roster and no hop. At each
+/// site it first takes a new turn in the container, so nothing of that operation can land after
+/// the look, and clears that operation's temporary files. `took` is the operation whose lock this
+/// run took over.
+pub fn settle(
+    host: &mut dyn SshHost,
+    held: &Held,
+    code: &str,
+    op: &str,
+    now: &str,
+    took: Option<&str>,
+) -> Result<&'static str, CmdBad> {
+    let mut fp = "-".to_owned();
+    let r = settle_steps(host, held, code, op, now, took, &mut fp);
+    let result = match &r {
+        Ok(how) => format!("ok how={how} op={op}"),
+        Err(e) => format!("{} op={op}", e.word()),
+    };
+    let line = log_line(now, "settle", code, "-", &fp, "-", &result);
+    host.log(&line);
+    r
+}
+
+fn settle_steps(
+    host: &mut dyn SshHost,
+    held: &Held,
+    code: &str,
+    op: &str,
+    now: &str,
+    took: Option<&str>,
+    fp: &mut String,
+) -> Result<&'static str, CmdBad> {
+    let unread = |w: &str| CmdBad::Unread(w.to_owned());
+    let book = Book::beside(&held.paths().lock);
+    let Some(open) = book.find(op).map_err(|()| unread("open_record"))? else {
+        // its lock was all it left: cut before its first change, or finished just now
+        return if took == Some(op) {
+            Ok("lock_only")
+        } else {
+            Err(refused("no_record"))
+        };
+    };
+    let site = site_of(host, code)?;
+    if open.site != code || open.tenant != site.tenant {
+        return Err(refused("other_site"));
+    }
+    fp.clone_from(&open.fp);
+    let how = match &open.act {
+        Act::Add(a) => {
+            let (jump, ct) = look(host, held, &site, &open, code)?;
+            let roster = roster_of(host, &site.tenant)?;
+            let seen = seen_of(host, &roster, &site, &open, code, now, jump, ct)?;
+            judge_add(a, &seen).map_err(refused)?
+        }
+        Act::Remove(sites) => {
+            let roster = roster_of(host, &site.tenant)?;
+            if !key_state(&roster, &open.fp).is_some_and(|k| k.revoked) {
+                return Err(refused("remove_again"));
+            }
+            let mut sites = sites.clone();
+            sites.extend(key_of(&roster, &open.fp).into_iter().flat_map(|(_, s)| s));
+            sites.sort();
+            sites.dedup();
+            let text = roster.to_string();
+            let codes: Vec<&str> = sites.iter().map(String::as_str).collect();
+            let read =
+                aib_cloud::roster::parse(&text, &codes).map_err(|_| unread("roster_unread"))?;
+            for s in &sites {
+                let at = match host.site_ssh(s) {
+                    Ok(Some(at)) if at.tenant == site.tenant => at,
+                    _ => return Err(unread("site_record")),
+                };
+                let (jump, ct) = look(host, held, &at, &open, s)?;
+                if !jump.is_empty() || !ct.is_empty() {
+                    return Err(refused("remove_again"));
+                }
+                let live = aib_cloud::roster::jump_lines(&read, s, &at.ct_addr, now)
+                    .map_err(|b| refused(b.as_str()))?;
+                match host.hop_state(s) {
+                    Ok(Some(on)) if !on || !live.is_empty() => {}
+                    Ok(_) => return Err(refused("remove_again")),
+                    Err(_) => return Err(unread("hop")),
+                }
+            }
+            // a remove owes one thing no file shows: the sessions the key had open
+            for s in &sites {
+                if let Ok(Some(at)) = host.site_ssh(s) {
+                    if host.disconnect(s, at.vmid).is_err() {
+                        return Err(CmdBad::Stuck("disconnect_failed".to_owned()));
+                    }
+                }
+            }
+            "revoked"
+        }
+    };
+    book.close(held, &site.tenant, op)
+        .map_err(|_| CmdBad::Stuck("record_kept".to_owned()))?;
+    Ok(how)
+}
+
+/// The key's lines in the site's two files, read once no write of the operation can land any more
+/// and its temporary files are gone.
+fn look(
+    host: &mut dyn SshHost,
+    held: &Held,
+    site: &SiteSsh,
+    open: &Open,
+    code: &str,
+) -> Result<(Vec<String>, Vec<String>), CmdBad> {
+    let ct = ct_in_turn(host, held, site.vmid, code)
+        .map_err(|_| CmdBad::Unread("ct_keys".to_owned()))?
+        .ok_or_else(|| refused("settle_ct_not_running"))?;
+    host.clear_temps(held, &site.tenant, code, &open.op)
+        .map_err(|_| CmdBad::Unread("temp_files".to_owned()))?;
+    let jump = host
+        .read_jump_keys(code)
+        .map_err(|w| CmdBad::Unread(w.to_owned()))?;
+    Ok((
+        with_key(&lines_of(&jump), &open.base64),
+        with_key(&ct, &open.base64),
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn seen_of(
+    host: &dyn SshHost,
+    roster: &serde_json::Value,
+    site: &SiteSsh,
+    open: &Open,
+    code: &str,
+    now: &str,
+    jump: Vec<String>,
+    ct: Vec<String>,
+) -> Result<Seen, CmdBad> {
+    let read = aib_cloud::roster::parse(&roster.to_string(), &[code])
+        .map_err(|_| CmdBad::Unread("roster_unread".to_owned()))?;
+    let then = time_of_op(&open.op).ok_or_else(|| CmdBad::Unread("open_record".to_owned()))?;
+    let bad = |b: aib_cloud::roster::LinesBad| refused(b.as_str());
+    let at_now = aib_cloud::roster::jump_lines(&read, code, &site.ct_addr, now).map_err(bad)?;
+    let at_then = aib_cloud::roster::jump_lines(&read, code, &site.ct_addr, &then).map_err(bad)?;
+    let ct_then = aib_cloud::roster::ct_lines(&read, code, &then).map_err(bad)?;
+    Ok(Seen {
+        key: key_state(roster, &open.fp),
+        jump,
+        ct,
+        want_jump: with_key(&at_then, &open.base64),
+        want_ct: with_key(&ct_then, &open.base64),
+        live: at_now.iter().any(|l| holds_key(l, &open.base64)),
+        hop: host
+            .hop_state(code)
+            .map_err(|_| CmdBad::Unread("hop".to_owned()))?,
+        hop_wanted: !at_now.is_empty(),
+    })
+}
+
+/// After a lock taken over: the remove that was cut off holding it is finished as it was allowed
+/// then, and its record closed. An add is left to a person ([`settle`]). How it goes is only in
+/// the host's log: it may be another tenant's, and does not change how this command ends.
+fn finish_old(host: &mut dyn SshHost, held: &Held, op: &str, now: &str) {
+    let book = Book::beside(&held.paths().lock);
+    let (code, fp, result) = match book.find(op) {
+        Ok(None) => return,
+        Err(()) => (
+            "-".to_owned(),
+            "-".to_owned(),
+            "unread:open_record".to_owned(),
+        ),
+        Ok(Some(o)) => {
+            let result = match o.act {
+                Act::Add(_) => "left:add_needs_settle".to_owned(),
+                Act::Remove(_) => {
+                    match remove_steps(host, held, &o.site, &o.fp, Who::Recorded, now) {
+                        Ok(d) => d.log_word(),
+                        Err(e) => e.word(),
+                    }
+                }
+            };
+            (o.site, o.fp, result)
+        }
+    };
+    let result = format!("{result} op={op}");
+    host.log(&log_line(now, "finish", &code, "-", &fp, "-", &result));
+}
+
 // --------------------------------------------------------------- the command line
 
 /// The longest key file `--key-file` reads: a `.pub` file is one line.
@@ -689,6 +1148,8 @@ pub enum Asked {
         fp: String,
         by: String,
     },
+    /// `settle <code> <operation>`
+    Settle { code: String, op: String },
 }
 
 /// Reads the words after `site ssh-key`. A word the command does not take, a flag given
@@ -752,6 +1213,13 @@ pub fn parse_args(args: &[String]) -> Result<Asked, &'static str> {
                 by: take("by").ok_or("bad_args")?.to_owned(),
             })
         }
+        "settle" => match words.as_slice() {
+            [op] if flags.is_empty() && aib_cloud::op::valid_op_id(op) => Ok(Asked::Settle {
+                code: code.clone(),
+                op: (*op).to_owned(),
+            }),
+            _ => Err("bad_args"),
+        },
         _ => Err("bad_args"),
     }
 }
@@ -789,6 +1257,8 @@ pub struct Env<'a> {
     pub read_key: &'a dyn Fn(&str) -> Result<String, &'static str>,
     /// The request `R-…` of a tenant, as JSON; `None` when there is none.
     pub request: &'a dyn Fn(&str, &str) -> Option<serde_json::Value>,
+    /// The operation that was cut off holding the host lock, when this run took it over.
+    pub took: Option<&'a str>,
 }
 
 /// Runs what was asked; the exit code and what goes out: stdout's JSON when it is done,
@@ -806,9 +1276,21 @@ pub fn run(host: &mut dyn SshHost, held: &Held, asked: &Asked, env: &Env) -> (u8
         } => run_add(
             host, held, env, code, member, key_file, *days, until, ticket, expect_fp,
         ),
-        Asked::Remove { code, fp, by } => remove(host, held, code, fp, by, env.now).map(|d| {
-            serde_json::json!({"done": true, "legacy_lines": d.legacy_lines, "ct_skipped": d.ct_skipped})
-        }),
+        Asked::Remove { code, fp, by } => {
+            let r = remove(host, held, code, fp, by, env.now).map(|d| d.json());
+            // this revoke first, then the one that was cut off (afb95 L3 on pv21 r2)
+            if let Some(op) = env.took {
+                finish_old(host, held, op, env.now);
+            }
+            r
+        }
+        Asked::Settle { code, op } => {
+            if let Some(op) = env.took {
+                finish_old(host, held, op, env.now);
+            }
+            settle(host, held, code, op, env.now, env.took)
+                .map(|how| serde_json::json!({"settled": true, "how": how}))
+        }
     };
     match out {
         Ok(v) => (0, v.to_string()),
@@ -1094,7 +1576,9 @@ impl Said {
 
 /// The command once its words are read: the key file first (never under the host lock, afb95
 /// #1012 L1), then the host lock (a remove waits for a live holder, [`REMOVE_LOCK_TRIES`]; a
-/// holder cut off or a lock file that cannot be read is `unread:host_lock`), then [`run`]. A
+/// remove and a settle take over the lock of a `site ssh-key` that was cut off, every other holder
+/// cut off is `unread:lock_cut_off`, a lock file that cannot be read `unread:host_lock`), then
+/// [`run`]. A
 /// lock not given back after the run is `stuck:host_lock_kept` (7), the run's JSON still said.
 pub fn cmd_in(asked: &Asked, host: &mut dyn SshHost, at: &Place) -> Said {
     let Some(now) = time_of_op(at.op) else {
@@ -1106,7 +1590,7 @@ pub fn cmd_in(asked: &Asked, host: &mut dyn SshHost, at: &Place) -> Said {
         .map(|i| i.iter().map(String::as_str).collect());
     let key_read = match asked {
         Asked::Add { key_file, .. } => Some((at.read_key)(key_file)),
-        Asked::Remove { .. } => None,
+        Asked::Remove { .. } | Asked::Settle { .. } => None,
     };
     // only what was read above: nothing is read once the lock is held (afb95 #1016 N1)
     let read_key = |_: &str| -> Result<String, &'static str> {
@@ -1122,16 +1606,12 @@ pub fn cmd_in(asked: &Asked, host: &mut dyn SshHost, at: &Place) -> Said {
         let text = read_capped(f, REQUEST_READ_MAX).ok()?;
         serde_json::from_str(&text).ok()
     };
-    let env = Env {
-        now: &now,
-        internal: internal.as_deref(),
-        read_key: &read_key,
-        request: &request,
-    };
     let tries = match asked {
         Asked::Remove { .. } => REMOVE_LOCK_TRIES,
-        Asked::Add { .. } => 0,
+        Asked::Add { .. } | Asked::Settle { .. } => 0,
     };
+    // an add never takes over: whoever was cut off may have left half a change
+    let take_over = !matches!(asked, Asked::Add { .. });
     let mut waited = 0;
     loop {
         // TERM, HUP and INT wait while the lock is held, not while it is waited for
@@ -1139,10 +1619,18 @@ pub fn cmd_in(asked: &Asked, host: &mut dyn SshHost, at: &Place) -> Said {
             return Said::of(3, "unread:signals".to_owned());
         }
         let mut done = None;
-        let held = crate::opstore::with_held(at.lock, at.op, at.pid, |h| {
-            done = Some(run(host, h, asked, &env));
-            Ok(())
-        });
+        let held =
+            crate::opstore::with_held_ssh_key(at.lock, at.op, at.pid, take_over, |h, took| {
+                let env = Env {
+                    now: &now,
+                    internal: internal.as_deref(),
+                    read_key: &read_key,
+                    request: &request,
+                    took,
+                };
+                done = Some(run(host, h, asked, &env));
+                Ok(())
+            });
         match (held, done) {
             (Ok(()), Some((rc, text))) => return Said::of(rc, text),
             (Err(_), Some((rc, text))) => {
@@ -1160,6 +1648,9 @@ pub fn cmd_in(asked: &Asked, host: &mut dyn SshHost, at: &Place) -> Said {
             }
             (Err(e), None) if crate::opstore::busy(&e) => {
                 return Said::of(2, "refused:busy".to_owned())
+            }
+            (Err(e), None) if e.contains(crate::opstore::CUT_OFF) => {
+                return Said::of(3, "unread:lock_cut_off".to_owned())
             }
             (Err(_), None) => return Said::of(3, "unread:host_lock".to_owned()),
             (Ok(()), None) => return Said::of(7, "stuck:not_run".to_owned()),
@@ -1312,6 +1803,18 @@ mod tests {
         others: std::collections::BTreeMap<String, Other>,
         /// The sites whose container write has its turn.
         turns: std::collections::BTreeSet<String>,
+        /// Changes made while the tenant had no record of an operation not finished.
+        unrecorded: Vec<String>,
+        /// The call at which the process is killed, before it does anything; with `!` at the
+        /// end, once it is done.
+        cut: Option<&'static str>,
+        /// The temporary files cleared, `<site> <operation>`.
+        cleared: Vec<String>,
+    }
+
+    /// The process ends here: nothing after it runs, the host lock and the record stay.
+    fn killed() -> ! {
+        std::panic::resume_unwind(Box::new("cut"))
     }
 
     /// Another site of the same host: its record, files and hop.
@@ -1350,6 +1853,20 @@ mod tests {
                 logs: Vec::new(),
                 others: std::collections::BTreeMap::new(),
                 turns: std::collections::BTreeSet::new(),
+                unrecorded: Vec::new(),
+                cut: None,
+                cleared: Vec::new(),
+            }
+        }
+
+        /// A change begins: noted when no record is there for it; the cut, if it is here.
+        fn change(&mut self, h: &Held, what: &'static str) {
+            let book = Book::beside(&h.paths().lock);
+            if !book.of_tenant("t1").is_ok_and(|o| !o.is_empty()) {
+                self.unrecorded.push(what.to_owned());
+            }
+            if self.cut == Some(what) {
+                killed();
             }
         }
 
@@ -1404,7 +1921,8 @@ mod tests {
         fn roster_text(&self, _tenant: &str) -> Result<Option<String>, String> {
             Ok(Some(self.roster.clone()))
         }
-        fn write_roster(&mut self, _h: &Held, _t: &str, text: &str) -> Result<Before, WriteBad> {
+        fn write_roster(&mut self, h: &Held, _t: &str, text: &str) -> Result<Before, WriteBad> {
+            self.change(h, "write_roster");
             self.calls.push("write_roster".into());
             if self.fails("write_roster") {
                 return Err(WriteBad::Refused("temp_exists"));
@@ -1464,7 +1982,8 @@ mod tests {
                 None => Ok(self.jump.clone()),
             }
         }
-        fn write_jump_keys(&mut self, _h: &Held, c: &str, text: &str) -> Result<Before, WriteBad> {
+        fn write_jump_keys(&mut self, h: &Held, c: &str, text: &str) -> Result<Before, WriteBad> {
+            self.change(h, "write_jump");
             if let Some(o) = self.others.get_mut(c) {
                 self.calls.push(format!("write_jump@{c}"));
                 let new = Before::Was(text.as_bytes().to_vec());
@@ -1504,11 +2023,12 @@ mod tests {
         }
         fn write_ct_keys(
             &mut self,
-            _h: &Held,
+            h: &Held,
             _v: u32,
             c: &str,
             text: &str,
         ) -> Result<(), WriteBad> {
+            self.change(h, "write_ct");
             assert!(self.turns.remove(c), "written without a turn");
             if let Some(o) = self.others.get_mut(c) {
                 self.calls.push(format!("write_ct@{c}"));
@@ -1516,21 +2036,40 @@ mod tests {
                 return Ok(());
             }
             self.calls.push("write_ct".into());
-            if self.fails("write_ct") {
+            let again = self.calls.iter().filter(|c| *c == "write_ct").count() > 1;
+            if self.fails("write_ct") || (again && self.fails("put_back_ct")) {
                 return Err(WriteBad::RolledBack("readback_differs"));
             }
             self.ct = Some(text.lines().map(str::to_owned).collect());
             Ok(())
         }
-        fn hop_on(&mut self, _h: &Held, _c: &str) -> Result<(), String> {
+        fn hop_on(&mut self, h: &Held, _c: &str) -> Result<(), String> {
+            self.change(h, "hop_on");
             self.calls.push("hop_on".into());
             if self.fails("hop_on") {
                 return Err("fw".into());
             }
             self.hop = true;
+            self.site.as_mut().unwrap().hop_on = true;
+            if self.cut == Some("hop_on!") {
+                killed();
+            }
+            if self.fails("record_lost") {
+                let book = Book::beside(&h.paths().lock);
+                book.close(h, "t1", h.op()).unwrap();
+            }
             Ok(())
         }
-        fn hop_off(&mut self, _h: &Held, c: &str) -> Result<(), String> {
+        fn hop_state(&self, code: &str) -> Result<Option<bool>, String> {
+            Ok(Some(self.others.get(code).map_or(self.hop, |o| o.hop)))
+        }
+        fn clear_temps(&mut self, _h: &Held, _t: &str, c: &str, op: &str) -> Result<(), String> {
+            assert!(self.turns.contains(c), "cleared before the turn was taken");
+            self.cleared.push(format!("{c} {op}"));
+            Ok(())
+        }
+        fn hop_off(&mut self, h: &Held, c: &str) -> Result<(), String> {
+            self.change(h, "hop_off");
             if let Some(o) = self.others.get_mut(c) {
                 self.calls.push(format!("hop_off@{c}"));
                 o.hop = false;
@@ -1538,6 +2077,7 @@ mod tests {
             }
             self.calls.push("hop_off".into());
             self.hop = false;
+            self.site.as_mut().unwrap().hop_on = false;
             Ok(())
         }
         fn disconnect(&mut self, c: &str, _v: u32) -> Result<(), String> {
@@ -1806,8 +2346,7 @@ mod tests {
         assert_eq!(
             run_remove(&mut g, "rm-one", FP_A),
             Ok(Removed {
-                legacy_lines: 0,
-                ct_skipped: 0
+                ..Removed::default()
             })
         );
         assert_eq!(g.jump_text(), text_of(&[jump_line(KEY_B)]));
@@ -1832,7 +2371,7 @@ mod tests {
             run_remove(&mut f, "rm-legacy", FP_A),
             Ok(Removed {
                 legacy_lines: 2,
-                ct_skipped: 0
+                ..Removed::default()
             })
         );
         assert_eq!(f.jump_text(), text_of(std::slice::from_ref(&hand_b)));
@@ -1908,8 +2447,7 @@ mod tests {
         assert_eq!(
             run_remove(&mut f, "rm-two", FP_A),
             Ok(Removed {
-                legacy_lines: 0,
-                ct_skipped: 0
+                ..Removed::default()
             })
         );
         assert_eq!(f.jump_text(), "");
@@ -1958,8 +2496,8 @@ mod tests {
         assert_eq!(
             run_remove(&mut f, "rm-stopped", FP_A),
             Ok(Removed {
-                legacy_lines: 0,
-                ct_skipped: 1
+                ct_skipped: 1,
+                ..Removed::default()
             })
         );
         assert_eq!(f.jump_text(), "");
@@ -2098,6 +2636,21 @@ mod tests {
             Err("bad_args")
         );
         assert_eq!(
+            parse_args(&words(&["settle", "site1", OP_CUT])),
+            Ok(Asked::Settle {
+                code: "site1".into(),
+                op: OP_CUT.into(),
+            })
+        );
+        for bad in [
+            vec!["settle", "site1"],
+            vec!["settle", "site1", "../x"],
+            vec!["settle", "site1", OP_CUT, OP_CUT],
+            vec!["settle", "site1", OP_CUT, "--by", "o1"],
+        ] {
+            assert_eq!(parse_args(&words(&bad)), Err("bad_args"), "{bad:?}");
+        }
+        assert_eq!(
             parse_args(&words(&[
                 "remove", "site1", FP_A, "--by", "o1", "--member", "o1"
             ])),
@@ -2140,6 +2693,7 @@ mod tests {
             internal: Some(&["t1"]),
             read_key: &read_key,
             request: &request,
+            took: None,
         };
         let d = scratch(name);
         locked(&d, |h| run(f, h, asked, &env))
@@ -2348,7 +2902,7 @@ mod tests {
             Said {
                 rc: 3,
                 out: String::new(),
-                err: "unread:host_lock".to_owned()
+                err: "unread:lock_cut_off".to_owned()
             },
             "reason: cut_off_not_unread"
         );
@@ -2408,5 +2962,687 @@ mod tests {
             ),
             Err("key_file_too_big")
         );
+    }
+
+    // ------------------------------------------- operations not finished (pv21 §5c, §5d)
+
+    const OP_CUT: &str = "20261210T080000Z-00000001";
+    const OP_2: &str = "20261210T083015Z-00000002";
+    const OP_3: &str = "20261210T083016Z-00000003";
+    const OP_4: &str = "20261210T083017Z-00000004";
+
+    /// The whole command as operation `op`, a process of its own: `None` when it was killed
+    /// ([`Fake::cut`]), its process gone then.
+    fn go(d: &Path, f: &mut Fake, op: &str, asked: &Asked) -> Option<Said> {
+        let pid: u32 = 7000 + u32::from(op.as_bytes()[24] - b'0');
+        let p = lock_paths(d, &[pid]);
+        let read_key = |_: &str| -> Result<String, &'static str> { Ok(format!("{KEY_D}\n")) };
+        let at = Place {
+            lock: &p,
+            op,
+            pid,
+            internal: Some(vec!["t1".to_owned()]),
+            requests: d,
+            read_key: &read_key,
+            wait: &|| {},
+        };
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cmd_in(asked, f, &at)));
+        f.cut = None;
+        fs::remove_dir_all(p.proc_root.join(pid.to_string())).unwrap();
+        r.ok()
+    }
+
+    fn fp_d() -> String {
+        crate::gate::fingerprint(&key_d().blob)
+    }
+
+    fn add_d() -> Asked {
+        asked_add(SHEET, &fp_d())
+    }
+
+    fn rm(fp: &str, by: &str) -> Asked {
+        Asked::Remove {
+            code: "site1".into(),
+            fp: fp.into(),
+            by: by.into(),
+        }
+    }
+
+    fn settle_of(op: &str) -> Asked {
+        Asked::Settle {
+            code: "site1".into(),
+            op: op.into(),
+        }
+    }
+
+    fn word(s: Option<Said>) -> String {
+        let s = s.unwrap();
+        if s.rc == 0 {
+            s.out
+        } else {
+            s.err
+        }
+    }
+
+    fn book(d: &Path) -> Book {
+        Book::beside(&d.join("host.lock"))
+    }
+
+    /// The operations of t1 with a record.
+    fn open_ops(d: &Path) -> Vec<String> {
+        book(d)
+            .of_tenant("t1")
+            .unwrap()
+            .into_iter()
+            .map(|o| o.unwrap().op)
+            .collect()
+    }
+
+    fn held_a() -> Fake {
+        Fake::new(&roster(false), &[jump_line(KEY_A)], &[ct_line(KEY_A)], true)
+    }
+
+    fn holds(f: &Fake, key: &str) -> (bool, bool, bool) {
+        let ct = f.ct.clone().unwrap();
+        (
+            f.roster.contains(key),
+            f.jump_text().contains(key),
+            ct.iter().any(|l| l.contains(key)),
+        )
+    }
+
+    /// The record is there before the first change and until the last; done or put back, it is
+    /// gone; stuck, it stays and the next add is refused with nothing written.
+    #[test]
+    fn a_record_is_there_from_before_the_first_change_until_the_end() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let d = scratch("rec");
+        let mut f = Fake::new(
+            &roster(false),
+            &[jump_line(KEY_A)],
+            &[ct_line(KEY_A)],
+            false,
+        );
+        assert_eq!(go(&d, &mut f, OP_CUT, &add_d()).unwrap().rc, 0);
+        assert_eq!(
+            f.unrecorded,
+            Vec::<String>::new(),
+            "reason: changed_without_a_record"
+        );
+        assert_eq!(
+            open_ops(&d),
+            Vec::<String>::new(),
+            "reason: done_record_kept"
+        );
+        assert_eq!(go(&d, &mut f, OP_2, &rm(FP_A, "o1")).unwrap().rc, 0);
+        assert_eq!(
+            f.unrecorded,
+            Vec::<String>::new(),
+            "reason: changed_without_a_record"
+        );
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+        // put back as it was: the record goes too
+        let mut b = held_a();
+        b.fail = vec!["write_jump"];
+        assert_eq!(go(&d, &mut b, OP_3, &add_d()).unwrap().rc, 4);
+        assert_eq!(b.unrecorded, Vec::<String>::new());
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+        // stuck: it stays; only root may read it
+        let mut s = held_a();
+        s.fail = vec!["write_jump", "put_back_roster"];
+        assert_eq!(go(&d, &mut s, OP_3, &add_d()).unwrap().rc, 7);
+        assert_eq!(open_ops(&d), [OP_3]);
+        let mode = |p: PathBuf| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let dir = d.join("ssh-key-open/t1");
+        assert_eq!(mode(d.join("ssh-key-open")), 0o700);
+        assert_eq!(mode(dir.clone()), 0o700);
+        assert_eq!(mode(dir.join(format!("{OP_3}.json"))), 0o600);
+        s.fail.clear();
+        s.calls.clear();
+        assert_eq!(word(go(&d, &mut s, OP_4, &add_d())), "refused:unfinished");
+        assert_eq!(s.calls, Vec::<String>::new());
+    }
+
+    /// Done, but the record could not be removed: 7, and the word says it was done.
+    #[test]
+    fn an_add_done_whose_record_cannot_go_says_so() {
+        let d = scratch("rec-kept");
+        let mut f = Fake::new(&roster(false), &[], &[], false);
+        f.fail = vec!["record_lost"];
+        let said = go(&d, &mut f, OP_CUT, &add_d()).unwrap();
+        assert_eq!((said.rc, said.err.as_str()), (7, "stuck:done_record_kept"));
+        assert_eq!(holds(&f, KEY_D), (true, true, true));
+    }
+
+    /// add D killed after the roster: the next add does not take the lock over; remove A does,
+    /// and D stays out of both files; the lock gone, add is still refused; D's half is closed by
+    /// removing D.
+    #[test]
+    fn an_add_killed_half_way_never_comes_into_force_by_the_next_command() {
+        let d = scratch("cut-add");
+        let mut f = held_a();
+        f.cut = Some("write_ct");
+        assert_eq!(go(&d, &mut f, OP_CUT, &add_d()), None);
+        assert_eq!(holds(&f, KEY_D), (true, false, false));
+        let lock = fs::read_to_string(d.join("host.lock")).unwrap();
+        assert!(lock.contains("ssh-key") && lock.contains(OP_CUT));
+        let said = go(&d, &mut f, OP_2, &add_d()).unwrap();
+        assert_eq!((said.rc, said.err.as_str()), (3, "unread:lock_cut_off"));
+        assert_eq!(fs::read_to_string(d.join("host.lock")).unwrap(), lock);
+        // a person moved the lock file aside: the record still says no
+        fs::remove_file(d.join("host.lock")).unwrap();
+        assert_eq!(
+            word(go(&d, &mut f, OP_2, &add_d())),
+            "refused:unfinished",
+            "reason: add_over_an_unfinished_one"
+        );
+        fs::write(d.join("host.lock"), lock).unwrap();
+        // remove A takes the lock over; D's record stays, and the hop is on only for D
+        let v: Value = serde_json::from_str(&word(go(&d, &mut f, OP_3, &rm(FP_A, "o1")))).unwrap();
+        assert_eq!(
+            v,
+            json!({"done": true, "legacy_lines": 0, "ct_skipped": 0, "unfinished": 1, "hop_unfinished": 1})
+        );
+        assert!(!d.join("host.lock").exists());
+        assert_eq!(open_ops(&d), [OP_CUT]);
+        assert_eq!(holds(&f, KEY_D), (true, false, false));
+        assert!(f.logs.iter().any(|l| l.contains("action=finish")
+            && l.ends_with(&format!("result=left:add_needs_settle op={OP_CUT}"))));
+        assert_eq!(word(go(&d, &mut f, OP_4, &add_d())), "refused:unfinished");
+        assert_eq!(
+            word(go(&d, &mut f, OP_4, &settle_of(OP_CUT))),
+            "refused:half_done_remove_key"
+        );
+        assert_eq!(go(&d, &mut f, OP_4, &rm(&fp_d(), "o1")).unwrap().rc, 0);
+        assert_eq!(
+            open_ops(&d),
+            Vec::<String>::new(),
+            "reason: add_record_kept"
+        );
+        assert!(!f.hop);
+    }
+
+    /// afb95 L1 on r3: add D killed before the roster, then remove A turns the hop off: settle
+    /// closes it all the same. It took a turn and cleared that operation's files first.
+    #[test]
+    fn an_add_killed_before_its_first_change_is_settled_though_the_hop_went_off() {
+        let d = scratch("cut-first");
+        let mut f = held_a();
+        f.cut = Some("write_roster");
+        assert_eq!(go(&d, &mut f, OP_CUT, &add_d()), None);
+        assert_eq!(open_ops(&d), [OP_CUT]);
+        assert_eq!(go(&d, &mut f, OP_2, &rm(FP_A, "o1")).unwrap().rc, 0);
+        assert!(!f.hop);
+        assert_eq!(
+            word(go(&d, &mut f, OP_3, &rm(&fp_d(), "o1"))),
+            "refused:fp_unknown"
+        );
+        assert_eq!(open_ops(&d), [OP_CUT]);
+        // a container that is not running can still hold a write: not closed
+        let ct = f.ct.take();
+        assert_eq!(
+            word(go(&d, &mut f, OP_3, &settle_of(OP_CUT))),
+            "refused:settle_ct_not_running"
+        );
+        f.ct = ct;
+        f.turns.clear();
+        let said = word(go(&d, &mut f, OP_3, &settle_of(OP_CUT)));
+        assert_eq!(said, r#"{"how":"nothing_written","settled":true}"#);
+        assert!(f.turns.contains("site1"));
+        assert_eq!(f.cleared, [format!("site1 {OP_CUT}")]);
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+        assert_eq!(
+            word(go(&d, &mut f, OP_4, &settle_of(OP_CUT))),
+            "refused:no_record"
+        );
+    }
+
+    /// settle takes over the lock too; an add killed once all was written is closed as done.
+    #[test]
+    fn settle_takes_the_lock_over_and_closes_an_add_that_was_done() {
+        let d = scratch("cut-done");
+        let mut f = Fake::new(&roster(false), &[], &[], false);
+        f.cut = Some("hop_on!");
+        assert_eq!(go(&d, &mut f, OP_CUT, &add_d()), None);
+        let wrong = Asked::Settle {
+            code: "site2".into(),
+            op: OP_CUT.into(),
+        };
+        f = f.with_site2(&[], &[]);
+        assert_eq!(word(go(&d, &mut f, OP_2, &wrong)), "refused:other_site");
+        assert!(!d.join("host.lock").exists());
+        let said = word(go(&d, &mut f, OP_3, &settle_of(OP_CUT)));
+        assert_eq!(said, r#"{"how":"done","settled":true}"#);
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+        assert_eq!(holds(&f, KEY_D), (true, true, true));
+        // only the lock left, no record: settle gives the lock back
+        let p = lock_paths(&d, &[7009]);
+        let gone = crate::opstore::with_held_ssh_key(&p, OP_4, 7009, false, |_, _| {
+            fs::copy(&p.lock, d.join("kept")).map_err(|e| e.to_string())
+        });
+        gone.unwrap();
+        fs::remove_dir_all(p.proc_root.join("7009")).unwrap();
+        fs::rename(d.join("kept"), &p.lock).unwrap();
+        let said = word(go(&d, &mut f, OP_2, &settle_of(OP_4)));
+        assert_eq!(said, r#"{"how":"lock_only","settled":true}"#);
+        assert!(!p.lock.exists());
+    }
+
+    /// afb95 L2 on r3: the container's file not put back, the roster put back: settle says the
+    /// sweep goes first; after it, settle closes and the container has no D.
+    #[test]
+    fn a_line_left_with_no_key_in_the_roster_is_swept_then_settled() {
+        let d = scratch("sweep-first");
+        let mut f = held_a();
+        f.fail = vec!["write_jump", "put_back_ct"];
+        assert_eq!(go(&d, &mut f, OP_CUT, &add_d()).unwrap().rc, 7);
+        assert_eq!(holds(&f, KEY_D), (false, false, true));
+        f.fail.clear();
+        assert_eq!(
+            word(go(&d, &mut f, OP_2, &settle_of(OP_CUT))),
+            "refused:sweep_first"
+        );
+        let read = aib_cloud::roster::parse(&f.roster, &["site1"]).unwrap();
+        let (jump, ct) = (f.jump_text(), f.ct.clone().unwrap());
+        let plan = aib_cloud::sshkeysweep::plan_site(
+            aib_cloud::sshkeysweep::RosterIn::Read(&read),
+            &aib_cloud::sshkeysweep::SiteNow {
+                code: "site1",
+                ct: Some(CT),
+                hop_on: true,
+                jump_actual: &jump.lines().collect::<Vec<_>>(),
+                ct_actual: Some(&ct.iter().map(String::as_str).collect::<Vec<_>>()),
+            },
+            NOW,
+        );
+        f.ct = Some(plan.ct.unwrap());
+        assert_eq!(go(&d, &mut f, OP_3, &settle_of(OP_CUT)).unwrap().rc, 0);
+        assert_eq!(f.ct.clone().unwrap(), [ct_line(KEY_A)]);
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+    }
+
+    /// A key live before (a renewal killed half way) is never removed by settle: a person puts
+    /// it back as the record says, then settle closes.
+    #[test]
+    fn half_a_renewal_is_left_to_a_person_and_the_key_stays() {
+        let d = scratch("cut-renew");
+        let mut r = roster(false);
+        let mut k = ssh(KEY_D, &fp_d(), &["site1"]);
+        k["expires"] = json!("2026-12-20T00:00:00Z");
+        r["members"][0]["keys"].as_array_mut().unwrap().push(k);
+        let old = |l: String| l.replace("202701010000Z", "202612200000Z");
+        let mut f = Fake::new(&r, &[old(jump_line(KEY_D))], &[old(ct_line(KEY_D))], true);
+        let before = f.roster.clone();
+        f.cut = Some("write_ct");
+        assert_eq!(go(&d, &mut f, OP_CUT, &add_d()), None);
+        assert_eq!(
+            word(go(&d, &mut f, OP_2, &settle_of(OP_CUT))),
+            "refused:half_done_restore"
+        );
+        f.roster = before;
+        assert_eq!(go(&d, &mut f, OP_3, &settle_of(OP_CUT)).unwrap().rc, 0);
+        assert_eq!(holds(&f, KEY_D), (true, true, true));
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+    }
+
+    /// remove B killed half way, its member gone since: remove A takes over, does A first, then
+    /// finishes B as it was allowed when it began.
+    #[test]
+    fn a_remove_killed_half_way_is_finished_by_the_next() {
+        let d = scratch("cut-rm");
+        let mut f = Fake::new(
+            &roster(true),
+            &[jump_line(KEY_A), jump_line(KEY_B)],
+            &[ct_line(KEY_A), ct_line(KEY_B)],
+            true,
+        );
+        f.cut = Some("write_jump");
+        assert_eq!(go(&d, &mut f, OP_CUT, &rm(FP_B, "a1")), None);
+        assert!(f.jump_text().contains(KEY_B));
+        let mut r: Value = serde_json::from_str(&f.roster).unwrap();
+        r["members"][1]["revoked"] = json!(NOW);
+        f.roster = r.to_string();
+        f.logs.clear();
+        assert_eq!(go(&d, &mut f, OP_2, &rm(FP_A, "o1")).unwrap().rc, 0);
+        assert_eq!(f.jump_text(), "", "reason: old_remove_not_finished");
+        assert_eq!(f.ct.clone().unwrap(), Vec::<String>::new());
+        assert!(!f.hop);
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+        assert!(f.logs[0].contains("action=remove") && f.logs[0].contains(FP_A));
+        assert!(f.logs[1].contains("action=finish") && f.logs[1].contains(FP_B));
+    }
+
+    /// The remove taken over is another tenant's: this one is done first and nothing of the
+    /// other is said to whoever asked; the one that cannot be finished keeps its record.
+    #[test]
+    fn another_tenant_s_remove_is_only_in_the_host_log() {
+        let d = scratch("cut-other");
+        let mut f = held_a().with_site2(&[], &[]);
+        f.others.get_mut("site2").unwrap().site.tenant = "t2".into();
+        let p = lock_paths(&d, &[7008]);
+        let old = Open {
+            op: OP_CUT.into(),
+            tenant: "t2".into(),
+            site: "site2".into(),
+            fp: FP_B.into(),
+            base64: KEY_B.split(' ').nth(1).unwrap().into(),
+            by: "o2".into(),
+            act: Act::Remove(vec!["site2".into()]),
+        };
+        crate::opstore::with_held_ssh_key(&p, OP_CUT, 7008, false, |h, _| {
+            book(&d).put(h, &old)?;
+            fs::copy(&p.lock, d.join("kept")).map_err(|e| e.to_string())
+        })
+        .unwrap();
+        fs::remove_dir_all(p.proc_root.join("7008")).unwrap();
+        fs::rename(d.join("kept"), &p.lock).unwrap();
+        let said = go(&d, &mut f, OP_2, &rm(FP_A, "o1")).unwrap();
+        assert_eq!(
+            said,
+            Said {
+                rc: 0,
+                out: r#"{"ct_skipped":0,"done":true,"legacy_lines":0}"#.into(),
+                err: String::new()
+            }
+        );
+        assert!(f.logs[0].contains("action=remove"));
+        assert!(f.logs[1].contains("action=finish site=site2"));
+        assert_eq!(book(&d).find(OP_CUT), Ok(Some(old)));
+    }
+
+    /// No record can be written: an add writes nothing; a remove revokes all the same and ends
+    /// 7. One tenant's damaged record holds up that tenant only.
+    #[test]
+    fn a_record_that_cannot_be_written_or_read_stops_adds_and_never_a_revoke() {
+        let d = scratch("rec-bad");
+        fs::write(d.join("ssh-key-open"), "not a folder").unwrap();
+        let mut f = held_a();
+        assert_eq!(word(go(&d, &mut f, OP_2, &add_d())), "unread:open_records");
+        assert_eq!(f.calls, Vec::<String>::new());
+        let said = go(&d, &mut f, OP_2, &rm(FP_A, "o1")).unwrap();
+        assert_eq!((said.rc, said.err.as_str()), (7, "stuck:open_record"));
+        assert_eq!((f.jump_text().as_str(), f.hop), ("", false));
+        // a folder others can open: nothing is put in it
+        fs::remove_file(d.join("ssh-key-open")).unwrap();
+        fs::create_dir(d.join("ssh-key-open")).unwrap();
+        let open = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        fs::set_permissions(d.join("ssh-key-open"), open).unwrap();
+        let mut g = held_a();
+        assert_eq!(word(go(&d, &mut g, OP_2, &add_d())), "refused:open_record");
+        assert!(!g.calls.iter().any(|c| c == "write_roster"));
+        let closed = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        fs::set_permissions(d.join("ssh-key-open"), closed).unwrap();
+        // damaged: t2 is held up, t1 is not; a temporary file is no record
+        let t2 = d.join("ssh-key-open/t2");
+        fs::create_dir(&t2).unwrap();
+        fs::write(t2.join(format!("{OP_CUT}.json")), "{\"v\":1").unwrap();
+        fs::write(t2.join(format!(".{OP_3}.new")), "{").unwrap();
+        assert_eq!(
+            book(&d).of_tenant("t2"),
+            Ok(vec![Err(format!("{OP_CUT}.json"))])
+        );
+        assert_eq!(book(&d).find(OP_CUT), Err(()));
+        assert_eq!(
+            word(go(&d, &mut g, OP_2, &settle_of(OP_CUT))),
+            "unread:open_record"
+        );
+        assert_eq!(go(&d, &mut g, OP_2, &add_d()).unwrap().rc, 0);
+    }
+
+    /// An add of a live key to site2, put back only in part: its line is left at site2, which
+    /// the roster does not name. Removing the key takes that line too before its record goes.
+    #[test]
+    fn a_remove_goes_to_the_sites_its_unfinished_adds_wrote_at() {
+        let d = scratch("rm-left");
+        let mut f = held_a().with_site2(&[], &[ct_line(KEY_A)]);
+        let p = lock_paths(&d, &[7008]);
+        let state = |sites: &[&str]| KeyState {
+            expires: Some("2027-01-01T00:00:00Z".into()),
+            sites: sites.iter().map(|s| (*s).to_owned()).collect(),
+            revoked: false,
+        };
+        let left = Open {
+            op: OP_CUT.into(),
+            tenant: "t1".into(),
+            site: "site2".into(),
+            fp: FP_A.into(),
+            base64: KEY_A.split(' ').nth(1).unwrap().into(),
+            by: "o1".into(),
+            act: Act::Add(AddNote {
+                ticket: SHEET.into(),
+                kind: "new_site".into(),
+                before: Some(state(&["site1"])),
+                after: state(&["site1", "site2"]),
+                jump: Vec::new(),
+                ct: Vec::new(),
+                hop: true,
+            }),
+        };
+        with_held(&p, OP_CUT, 7008, |h| book(&d).put(h, &left)).unwrap();
+        assert_eq!(book(&d).find(OP_CUT), Ok(Some(left)));
+        assert_eq!(go(&d, &mut f, OP_2, &rm(FP_A, "o1")).unwrap().rc, 0);
+        assert_eq!(
+            f.other("site2").ct,
+            Some(Vec::new()),
+            "reason: line_left_where_the_add_wrote"
+        );
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+    }
+
+    /// A remove that ended stuck is closed by settle only once the key is gone everywhere, the
+    /// hop right and the sessions ended.
+    #[test]
+    fn a_stuck_remove_is_settled_only_once_the_sessions_end() {
+        let d = scratch("settle-rm");
+        let mut f = held_a();
+        f.fail = vec!["disconnect"];
+        assert_eq!(go(&d, &mut f, OP_CUT, &rm(FP_A, "o1")).unwrap().rc, 7);
+        let said = go(&d, &mut f, OP_2, &settle_of(OP_CUT)).unwrap();
+        assert_eq!((said.rc, said.err.as_str()), (7, "stuck:disconnect_failed"));
+        f.fail.clear();
+        f.ct = Some(vec![ct_line(KEY_A)]);
+        assert_eq!(
+            word(go(&d, &mut f, OP_2, &settle_of(OP_CUT))),
+            "refused:remove_again"
+        );
+        f.ct = Some(Vec::new());
+        f.hop = true;
+        assert_eq!(
+            word(go(&d, &mut f, OP_2, &settle_of(OP_CUT))),
+            "refused:remove_again"
+        );
+        assert_eq!(open_ops(&d), [OP_CUT]);
+        f.hop = false;
+        let said = word(go(&d, &mut f, OP_2, &settle_of(OP_CUT)));
+        assert_eq!(said, r#"{"how":"revoked","settled":true}"#);
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+    }
+
+    /// Every way an add not finished can look, and what settle says.
+    #[test]
+    fn settle_closes_an_add_only_when_nothing_or_all_of_it_is_there() {
+        let state = |end: &str, revoked: bool| KeyState {
+            expires: Some(end.into()),
+            sites: vec!["site1".into()],
+            revoked,
+        };
+        let l = |w: &str| vec![w.to_owned()];
+        let new = AddNote {
+            ticket: SHEET.into(),
+            kind: "new".into(),
+            before: None,
+            after: state("new", false),
+            jump: Vec::new(),
+            ct: Vec::new(),
+            hop: false,
+        };
+        let renew = AddNote {
+            kind: "renew".into(),
+            before: Some(state("old", false)),
+            jump: l("j-old"),
+            ct: l("c-old"),
+            hop: true,
+            ..new.clone()
+        };
+        let all = Seen {
+            key: Some(state("new", false)),
+            jump: l("j-new"),
+            ct: l("c-new"),
+            want_jump: l("j-new"),
+            want_ct: l("c-new"),
+            live: true,
+            hop: Some(true),
+            hop_wanted: true,
+        };
+        let none = Seen {
+            key: None,
+            jump: Vec::new(),
+            ct: Vec::new(),
+            live: false,
+            hop: Some(false),
+            hop_wanted: false,
+            ..all.clone()
+        };
+        let was = Seen {
+            key: Some(state("old", false)),
+            jump: l("j-old"),
+            ct: l("c-old"),
+            ..all.clone()
+        };
+        type Case<'a> = (&'a AddNote, Seen, Result<&'a str, &'a str>);
+        let cases: Vec<Case> = vec![
+            (&new, all.clone(), Ok("done")),
+            (&new, none.clone(), Ok("nothing_written")),
+            // half of it
+            (
+                &new,
+                Seen {
+                    jump: Vec::new(),
+                    ..all.clone()
+                },
+                Err("half_done_remove_key"),
+            ),
+            (
+                &new,
+                Seen {
+                    ct: Vec::new(),
+                    ..all.clone()
+                },
+                Err("half_done_remove_key"),
+            ),
+            (
+                &renew,
+                Seen {
+                    jump: l("j-old"),
+                    ..all.clone()
+                },
+                Err("half_done_restore"),
+            ),
+            (
+                &renew,
+                Seen {
+                    ct: l("c-new"),
+                    ..was.clone()
+                },
+                Err("half_done_restore"),
+            ),
+            // the roster without it, a file with it
+            (
+                &new,
+                Seen {
+                    ct: l("c-new"),
+                    ..none.clone()
+                },
+                Err("sweep_first"),
+            ),
+            // a renewal with nothing of it there; its lines gone since (ended, swept)
+            (&renew, was.clone(), Ok("nothing_written")),
+            (
+                &renew,
+                Seen {
+                    jump: Vec::new(),
+                    ct: Vec::new(),
+                    ..was.clone()
+                },
+                Ok("nothing_written"),
+            ),
+            // all there and ended since: the lines may be gone, others may not be there
+            (
+                &new,
+                Seen {
+                    live: false,
+                    jump: Vec::new(),
+                    ct: Vec::new(),
+                    ..all.clone()
+                },
+                Ok("done"),
+            ),
+            (
+                &new,
+                Seen {
+                    live: false,
+                    ct: l("c-other"),
+                    ..all.clone()
+                },
+                Err("half_done_remove_key"),
+            ),
+            // revoked since
+            (
+                &new,
+                Seen {
+                    key: Some(state("new", true)),
+                    ..none.clone()
+                },
+                Ok("revoked"),
+            ),
+            (
+                &new,
+                Seen {
+                    key: Some(state("new", true)),
+                    ..all.clone()
+                },
+                Err("remove_again"),
+            ),
+            // the hop: not yet on for an add that is done; on with no key; between
+            (
+                &new,
+                Seen {
+                    hop: Some(false),
+                    ..all.clone()
+                },
+                Err("hop_differs"),
+            ),
+            (
+                &new,
+                Seen {
+                    hop: Some(true),
+                    ..none.clone()
+                },
+                Err("hop_differs"),
+            ),
+            (
+                &new,
+                Seen {
+                    hop: None,
+                    ..none.clone()
+                },
+                Err("hop_between"),
+            ),
+            // on before, for somebody else's use, and no key now
+            (
+                &AddNote {
+                    hop: true,
+                    ..new.clone()
+                },
+                Seen {
+                    hop: Some(true),
+                    ..none.clone()
+                },
+                Ok("nothing_written"),
+            ),
+        ];
+        for (i, (a, s, want)) in cases.into_iter().enumerate() {
+            assert_eq!(judge_add(a, &s), want, "case {i}");
+        }
     }
 }

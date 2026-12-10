@@ -908,6 +908,42 @@ impl<E: Exec> SshHost for RealHost<E> {
         self.hop(held, code, false)
     }
 
+    fn hop_state(&self, code: &str) -> Result<Option<bool>, String> {
+        let rec = self.record(code)?.ok_or("site_unknown")?;
+        let spec = spec_from_record(&rec).map_err(|_| "site_record_unread".to_owned())?;
+        let fw = fs::read_to_string(self.paths.firewall.join(format!("{}.fw", spec.ct)))
+            .map_err(|_| "fw_unread".to_owned())?;
+        let same = fw == spec_firewall(&spec) && self.hop_in_force(spec.ct)? == spec.hop;
+        Ok(same.then_some(spec.hop))
+    }
+
+    fn clear_temps(
+        &mut self,
+        _held: &Held,
+        tenant: &str,
+        code: &str,
+        op: &str,
+    ) -> Result<(), String> {
+        if !valid_code(tenant) || !valid_code(code) || !aib_cloud::op::valid_op_id(op) {
+            return Err("temp_name".to_owned());
+        }
+        for path in [
+            self.paths.rosters.join(format!("{tenant}.json")),
+            self.jump_path(code),
+            self.record_path(code),
+        ] {
+            let tmp = crate::sshkeywrite::temp_path(&path, op);
+            match fs::symlink_metadata(&tmp) {
+                Ok(m) if m.file_type().is_file() => {
+                    fs::remove_file(&tmp).map_err(|_| "temp_left".to_owned())?;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                _ => return Err("temp_left".to_owned()),
+            }
+        }
+        Ok(())
+    }
+
     fn disconnect(&mut self, code: &str, vmid: u32) -> Result<(), String> {
         if !valid_code(code) {
             return Err("site_code".to_owned());
@@ -1388,6 +1424,56 @@ mod tests {
             .unwrap()
             .lines()
             .any(|l| l == HOP_RULE));
+    }
+
+    /// What settle reads: the hop only when record, firewall file and rules say the same.
+    #[test]
+    fn the_hop_is_known_only_when_the_record_the_file_and_the_rules_agree() {
+        let d = scratch("hopstate");
+        for hop in [true, false] {
+            put_site(&d, hop);
+            let on = host(&d, Fake::default().then(RULE)).hop_state("site3");
+            assert_eq!(on, Ok(hop.then_some(true)), "rules on, record {hop}");
+            let off = host(&d, Fake::default().then("")).hop_state("site3");
+            assert_eq!(off, Ok((!hop).then_some(false)), "rules off, record {hop}");
+        }
+        // record off, rules off, the file still with its rule
+        let on = spec_firewall(&spec_from_record(&rec(true)).unwrap());
+        fs::write(d.join("fw/112.fw"), on).unwrap();
+        let h = host(&d, Fake::default().then(""));
+        assert_eq!(h.hop_state("site3"), Ok(None));
+    }
+
+    /// Only that operation's three names go, and only regular files: a link is left and said.
+    #[test]
+    fn only_the_operation_s_own_temporary_files_are_cleared() {
+        const OP: &str = "20261210T080000Z-00000001";
+        const OTHER: &str = "20261210T080000Z-00000002";
+        let d = scratch("temps");
+        put_site(&d, false);
+        let mut h = host(&d, Fake::default());
+        let names = |op: &str| {
+            [
+                h.paths.rosters.join("t-aaa.json"),
+                h.jump_path("site3"),
+                h.record_path("site3"),
+            ]
+            .map(|p| crate::sshkeywrite::temp_path(&p, op))
+        };
+        let (mine, others) = (names(OP), names(OTHER));
+        for p in mine.iter().chain(&others) {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "x").unwrap();
+        }
+        locked(&d, |held| h.clear_temps(held, "t-aaa", "site3", OP)).unwrap();
+        assert!(mine.iter().all(|p| !p.exists()));
+        assert!(others.iter().all(|p| p.exists()));
+        std::os::unix::fs::symlink(&others[0], &mine[1]).unwrap();
+        let r = locked(&d, |held| h.clear_temps(held, "t-aaa", "site3", OP));
+        assert_eq!(r, Err("temp_left".to_owned()));
+        assert!(others[0].exists());
+        let r = locked(&d, |held| h.clear_temps(held, "t-aaa", "site3", "../x"));
+        assert_eq!(r, Err("temp_name".to_owned()));
     }
 
     #[test]

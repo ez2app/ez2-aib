@@ -14,6 +14,13 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
   command, changes nothing; temporary files carry the operation's id and one left behind no longer
   stops the next command; TERM, HUP and INT wait until the command has finished or put back what
   it changed.
+- cloud-host `site ssh-key`: each add and remove keeps a record
+  (`/var/lib/aib-cloud/ssh-key-open/<tenant>/<operation>.json`) from before its first change until it
+  is done or put back. While a tenant has one, its adds are refused (`unfinished`) and
+  `roster ssh-lines` prints nothing for it; a remove always goes on. A remove that meets the host lock
+  of an ssh-key command that was killed takes it over, and finishes the remove that was cut off.
+  New: `site ssh-key settle <site> <operation>` closes a record once nothing, or all, of that
+  operation is on the host, and otherwise says what to do first.
 
 ## 0.2.0-preview.19 — 2026-12-09
 

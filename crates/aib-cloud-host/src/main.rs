@@ -178,6 +178,9 @@ mod sshkeywrite;
 // P2a-2 / P2b: the real host behind SshHost; the `site ssh-key` command line calls it next
 #[cfg(unix)]
 mod sshkeyhost;
+// pv21 §5d: the ssh-key operations not finished
+#[cfg(unix)]
+mod sshkeyopen;
 #[cfg(unix)]
 mod update;
 #[cfg(unix)]
