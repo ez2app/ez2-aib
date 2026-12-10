@@ -146,7 +146,7 @@ impl PlanV3 {
     /// Only a text [`PlanV3::text`] would write again, whose values are what they must be and
     /// whose key is the one its fingerprint names.
     pub fn parse(t: &str) -> Option<PlanV3> {
-        if t.len() > d::PLAN_MAX {
+        if t.len() as u64 > d::PLAN_MAX {
             return None;
         }
         let l: Vec<&str> = t.strip_suffix('\n')?.split('\n').collect();

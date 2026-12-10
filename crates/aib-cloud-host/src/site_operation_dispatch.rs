@@ -1058,7 +1058,7 @@ pub(crate) fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
 
 /// The most of a stored plan anybody reads: five people vouched for, every name and domain as long
 /// as it may be, fit.
-pub(crate) const PLAN_MAX: usize = 4096;
+pub(crate) const PLAN_MAX: u64 = 4096;
 
 /// Plan actions whose target is a site code (f163c dispatch L1, ebab8 12-03 11:32 a): two of
 /// them on one site are never in flight together, whatever the actions — an archive still
