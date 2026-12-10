@@ -5779,7 +5779,7 @@
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
     const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
-      ${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
+      ${swOldHtml()}${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
       <div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}
       ${slPopHtml()}${chatSavedHtml()}${cinbCtx(s)}${needsHtml()}${cmdFromHtml()}${chatTools(true)}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendHint('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
@@ -7713,13 +7713,14 @@
     // 卡裡已有「等你決定」標題,這裡只標是哪一席
     for (const s of present()) { const h = decideBox(s); if (h) L.push({ k: 'decide', seat: s.seat_id, h: `<div class="nwho">@${esc(seatShort(s))}</div>${h}` }); }
     if (typeof ppDqCard === 'function') { const P = S.pp || {}; for (const p of (P.items || []).filter((q) => !(Number(q.expires_at) > 0) || Number(q.expires_at) * 1000 > Date.now())) L.push({ k: 'pp', seat: String(p.seat_id || ''), h: ppDqCard(p) }); }
+    if (typeof swWaiting === 'function') for (const w of swWaiting()) L.push({ k: 'push', seat: w.seat, h: swCardHtml(w, true) }); // 推程式到網站:對外、要指紋
     for (const m of NT.need) L.push({ k: m.res, seat: m.seat, h: needNextHtml(m) });
     return L;
   }
   // 18992 #967 L1 / N1:「待決」的卡在畫之前整理一次(needCards 只讀、不改狀態)。這個畫面沒有這顆分頁(搜尋結果、分類清單)⇒ 卡回右下;
   // 有 ⇒ 上限改了 / 關掉的回右下倒數,打字給那一席了、席不在了的收掉
   function needSweep(here) {
-    NT.slot = !!here;
+    NT.slot = !!here; if (typeof swWatch === 'function') swWatch();
     for (const m of NT.need.slice()) { if (!here || ntHeldOff(m)) ntBack(m); else if (ntStayGone(m)) needDrop(m); }
   }
   // Andy 12-10:卡只在「待決」分頁裡(needTab),點了才往上浮出;按鈕列和輸入框中間不畫卡。這裡只剩人格提案按了之後的結果一句
@@ -9279,7 +9280,7 @@
     seat_tick_pause: () => ['恢復自動送字', [['範圍', '全部夥伴的定時送字', true]]],
     // S2(fc7f9):加主機;開 host 席那張在 seat_open 多一行主機
     // 08de5 DESIGN-jn-siteseat r2:管理網站席的推送窗(綁這一席 + 這個站;窗字以系統窗為準)
-    site_window_open: (b) => { const c = ((typeof S !== 'undefined' && S.sw && S.sw.d && S.sw.d.waiting) || []).find((x) => x && String(x.id) === String(b.id)) || {}; return ['讓管理網站席在一段時間內推程式到網站', [['夥伴', c.seat ? fpAt(c.seat) : ''], ['網站', String(c.site || ''), true], ['到', new Date(Number(b.until) * 1000).toLocaleString(), true]]]; },
+    site_window_open: (b) => { const c = ((typeof S !== 'undefined' && S.sw && S.sw.d && S.sw.d.waiting) || []).find((x) => x && String(x.id) === String(b.id)) || {}; return ['讓管理網站席在一段時間內推程式到網站', [['夥伴', c.seat ? fpAt(c.seat) : ''], ['網站', String((c.what && c.what.domain) || c.site || ''), true], ['到', new Date(Number(b.until) * 1000).toLocaleString(), true]]]; },
     // 站卡撤銷 SSH 金鑰:卡上寫哪個網站、哪一把(完整指紋,跟系統視窗對),不寫內部動作名(39ac5 12-10 走查);網站寫「網域(站碼)」,客戶認得網域(5b560 12-10 ①)
     site_ssh_key_remove: (b) => { const sc = String(b.site_code || ''), K = typeof sshkS === 'function' ? sshkS(String(b.host_id || ''), sc) : null, nm = K && K.dom ? K.dom + '(' + sc + ')' : sc; return ['撤銷網站 ' + nm + ' 的一把 SSH 金鑰', [['網站', nm, true], ['鑰匙', String(b.fingerprint || ''), true], ['撤銷後', '這把馬上不能用,連著的也會斷', true]]]; },
     ez2_host_add: () => ['加入 Ez2 主機', [['內容', '以系統確認視窗為準'], ['加入後', '這台的 AIB 可以查看那台主機的狀態、容器和用量(唯讀)', true]]],
@@ -10170,10 +10171,10 @@
   // 本人選〔30 分〕〔1 小時〕〔到今天 23:59〕⇒ fingerAct 開窗(綁這一席 + 這個站、最多 24 小時、只在 aibd 記憶體);窗內每次推送仍列一則通知;〔提前結束〕不用指紋
   const SW_ACTS = { list: 'site_window_list', open: 'site_window_open', end: 'site_window_end' };
   const SW_W = {
-    'zh-TW': { title: '🌐 管理網站席要推程式', none: '現在沒有要推到網站的程式', wants: (s, a) => s + (a === 'undo' ? ' 想把網站上推過的程式退回' : ' 想把程式推到網站'), m30: '30 分鐘', h1: '1 小時', today: '到今天 23:59', why: '選一段時間：這段時間內這一席推到這個站不用再問你(每次都會列在下面)', open: '開著的推送窗', left: (m) => '還有約 ' + m + ' 分鐘', end: '提前結束', last: '最近的推送', ok: '成功', fail: '沒成功', files: (n, b) => n + ' 個檔、' + b + ' 位元組', back: '退回到', newest: '最新的備份', only: '退得回的只有推上去的那個資料夾;站的資料庫和其他檔靠每日站備份', gone: '這張卡已經逾時(120 秒),夥伴要再推一次才會出新卡', bad: '讀不到:', opened: '窗開了', ended: '窗關了', bk: '最近整站備份', bkNone: '沒有', bkUnread: '讀不到', bkOld: '超過 36 小時' },
-    en: { title: '🌐 Site seats want to push code', none: 'Nothing waiting to be pushed to a site', wants: (s, a) => s + (a === 'undo' ? ' wants to put pushed code on the site back' : ' wants to push code to the site'), m30: '30 minutes', h1: '1 hour', today: 'Until 23:59 today', why: 'Pick a length: in it this seat pushes to this site without asking you again (each push is listed below)', open: 'Open push windows', left: (m) => 'about ' + m + ' min left', end: 'End now', last: 'Recent pushes', ok: 'done', fail: 'failed', files: (n, b) => n + ' files, ' + b + ' bytes', back: 'Back to', newest: 'the newest backup', only: 'Only the pushed folder can be put back; the site\'s database and other files rely on the daily site backup', gone: 'This card timed out (120 s); the partner must push again for a new one', bad: 'Could not read: ', opened: 'Window open', ended: 'Window closed', bk: 'Last whole-site backup', bkNone: 'none', bkUnread: 'could not read', bkOld: 'over 36 hours ago' },
-    ja: { title: '🌐 サイト管理席がコードを反映したい', none: 'サイトへ反映待ちのコードはありません', wants: (s, a) => s + (a === 'undo' ? ' が反映済みのコードを戻したい' : ' がコードをサイトへ反映したい'), m30: '30 分', h1: '1 時間', today: '今日 23:59 まで', why: '時間を選ぶと、その間この席はこのサイトへ確認なしで反映できます(毎回下に表示)', open: '開いている反映ウィンドウ', left: (m) => '残り約 ' + m + ' 分', end: '今すぐ終了', last: '最近の反映', ok: '成功', fail: '失敗', files: (n, b) => n + ' ファイル、' + b + ' バイト', back: '戻す先', newest: '最新のバックアップ', only: '戻せるのは反映したフォルダだけです。サイトのデータベースや他のファイルは毎日のサイトバックアップで戻します', gone: 'このカードは時間切れです(120 秒)。もう一度反映すると新しいカードが出ます', bad: '読み込めません:', opened: 'ウィンドウを開きました', ended: 'ウィンドウを閉じました', bk: '最新のサイト全体バックアップ', bkNone: 'なし', bkUnread: '読み込めません', bkOld: '36 時間以上前' },
-    ko: { title: '🌐 사이트 관리 좌석이 코드를 올리려 합니다', none: '사이트에 올릴 코드가 없습니다', wants: (s, a) => s + (a === 'undo' ? ' 가 올린 코드를 되돌리려 합니다' : ' 가 코드를 사이트에 올리려 합니다'), m30: '30분', h1: '1시간', today: '오늘 23:59까지', why: '시간을 고르면 그동안 이 좌석은 이 사이트에 묻지 않고 올립니다(매번 아래에 표시)', open: '열린 반영 창', left: (m) => '약 ' + m + '분 남음', end: '지금 끝내기', last: '최근 반영', ok: '성공', fail: '실패', files: (n, b) => n + '개 파일, ' + b + '바이트', back: '되돌릴 곳', newest: '최신 백업', only: '되돌릴 수 있는 것은 올린 폴더뿐입니다. 사이트 데이터베이스와 다른 파일은 매일 사이트 백업에 의존합니다', gone: '이 카드는 시간이 지났습니다(120초). 다시 올리면 새 카드가 나옵니다', bad: '읽을 수 없음: ', opened: '창을 열었습니다', ended: '창을 닫았습니다', bk: '최근 사이트 전체 백업', bkNone: '없음', bkUnread: '읽을 수 없음', bkOld: '36시간 넘음' },
+    'zh-TW': { title: '🌐 管理網站席要推程式', none: '現在沒有要推到網站的程式', wants: (s, a) => s + (a === 'undo' ? ' 想把網站上推過的程式退回' : ' 想把程式推到網站'), m30: '30 分鐘', h1: '1 小時', today: '到今天 23:59', why: '選一段時間：這段時間內這一席推到這個站不用再問你(每次都會列在下面)', open: '開著的推送窗', left: (m) => '還有約 ' + m + ' 分鐘', end: '提前結束', last: '最近的推送', ok: '成功', fail: '沒成功', files: (n, b) => n + ' 個檔、' + b + ' 位元組', back: '退回到', newest: '最新的備份', only: '退得回的只有推上去的那個資料夾;站的資料庫和其他檔靠每日站備份', gone: '這張卡已經逾時(120 秒),夥伴要再推一次才會出新卡', reopen: '這位夥伴是舊版開的，不能再管網站。請關掉它，從網站那一列按「用 AI 改這個站」重開', bad: '讀不到:', opened: '窗開了', ended: '窗關了', bk: '最近整站備份', bkNone: '沒有', bkUnread: '讀不到', bkOld: '超過 36 小時' },
+    en: { title: '🌐 Site seats want to push code', none: 'Nothing waiting to be pushed to a site', wants: (s, a) => s + (a === 'undo' ? ' wants to put pushed code on the site back' : ' wants to push code to the site'), m30: '30 minutes', h1: '1 hour', today: 'Until 23:59 today', why: 'Pick a length: in it this seat pushes to this site without asking you again (each push is listed below)', open: 'Open push windows', left: (m) => 'about ' + m + ' min left', end: 'End now', last: 'Recent pushes', ok: 'done', fail: 'failed', files: (n, b) => n + ' files, ' + b + ' bytes', back: 'Back to', newest: 'the newest backup', only: 'Only the pushed folder can be put back; the site\'s database and other files rely on the daily site backup', gone: 'This card timed out (120 s); the partner must push again for a new one', reopen: 'This partner was opened by an older version and can no longer manage the site. Close it and press “Edit this site with AI” on the website’s row', bad: 'Could not read: ', opened: 'Window open', ended: 'Window closed', bk: 'Last whole-site backup', bkNone: 'none', bkUnread: 'could not read', bkOld: 'over 36 hours ago' },
+    ja: { title: '🌐 サイト管理席がコードを反映したい', none: 'サイトへ反映待ちのコードはありません', wants: (s, a) => s + (a === 'undo' ? ' が反映済みのコードを戻したい' : ' がコードをサイトへ反映したい'), m30: '30 分', h1: '1 時間', today: '今日 23:59 まで', why: '時間を選ぶと、その間この席はこのサイトへ確認なしで反映できます(毎回下に表示)', open: '開いている反映ウィンドウ', left: (m) => '残り約 ' + m + ' 分', end: '今すぐ終了', last: '最近の反映', ok: '成功', fail: '失敗', files: (n, b) => n + ' ファイル、' + b + ' バイト', back: '戻す先', newest: '最新のバックアップ', only: '戻せるのは反映したフォルダだけです。サイトのデータベースや他のファイルは毎日のサイトバックアップで戻します', gone: 'このカードは時間切れです(120 秒)。もう一度反映すると新しいカードが出ます', reopen: 'この相手は旧バージョンで開かれたため、サイトを管理できません。閉じて、サイトの行の「AIでこのサイトを編集」から開き直してください', bad: '読み込めません:', opened: 'ウィンドウを開きました', ended: 'ウィンドウを閉じました', bk: '最新のサイト全体バックアップ', bkNone: 'なし', bkUnread: '読み込めません', bkOld: '36 時間以上前' },
+    ko: { title: '🌐 사이트 관리 좌석이 코드를 올리려 합니다', none: '사이트에 올릴 코드가 없습니다', wants: (s, a) => s + (a === 'undo' ? ' 가 올린 코드를 되돌리려 합니다' : ' 가 코드를 사이트에 올리려 합니다'), m30: '30분', h1: '1시간', today: '오늘 23:59까지', why: '시간을 고르면 그동안 이 좌석은 이 사이트에 묻지 않고 올립니다(매번 아래에 표시)', open: '열린 반영 창', left: (m) => '약 ' + m + '분 남음', end: '지금 끝내기', last: '최근 반영', ok: '성공', fail: '실패', files: (n, b) => n + '개 파일, ' + b + '바이트', back: '되돌릴 곳', newest: '최신 백업', only: '되돌릴 수 있는 것은 올린 폴더뿐입니다. 사이트 데이터베이스와 다른 파일은 매일 사이트 백업에 의존합니다', gone: '이 카드는 시간이 지났습니다(120초). 다시 올리면 새 카드가 나옵니다', reopen: '이 파트너는 이전 버전에서 열려 더 이상 사이트를 관리할 수 없습니다. 닫고 사이트 줄의 「AI로 이 사이트 수정」으로 다시 여세요', bad: '읽을 수 없음: ', opened: '창을 열었습니다', ended: '창을 닫았습니다', bk: '최근 사이트 전체 백업', bkNone: '없음', bkUnread: '읽을 수 없음', bkOld: '36시간 넘음' },
   };
   const swW = (k) => { const T = SW_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || SW_W['zh-TW']; return Object.prototype.hasOwnProperty.call(T, k) ? T[k] : SW_W.en[k]; };
   const swHas = (k) => typeof hasAct === 'function' && hasAct(SW_ACTS[k]) === true;
@@ -10183,14 +10184,21 @@
   const swUntil = (len) => (len === 'm30' ? Math.floor(Date.now() / 1000) + 1800 : len === 'h1' ? Math.floor(Date.now() / 1000) + 3600 : len === 'today' ? swToday() : 0);
   async function swLoad() {
     const W = (S.sw = S.sw || {}); if (W.busy || !swHas('list')) return;
-    W.busy = true;
-    try { const r = await act(SW_ACTS.list, {}); W.d = { waiting: Array.isArray(r && r.waiting) ? r.waiting.slice(0, 20) : [], open: Array.isArray(r && r.open) ? r.open.slice(0, 20) : [], notices: Array.isArray(r && r.notices) ? r.notices.slice(0, 20) : [] }; W.err = null; }
+    W.busy = true; const was = JSON.stringify([W.d, W.err]);
+    try { const r = await act(SW_ACTS.list, {}); W.d = { reopen: Array.isArray(r && r.reopen) ? r.reopen.filter((x) => typeof x === 'string').slice(0, 200) : [], waiting: Array.isArray(r && r.waiting) ? r.waiting.slice(0, 20) : [], open: Array.isArray(r && r.open) ? r.open.slice(0, 20) : [], notices: Array.isArray(r && r.notices) ? r.notices.slice(0, 20) : [] }; W.err = null; }
     catch (e) { W.err = errText(e); }
-    W.busy = false; render();
+    W.busy = false; if ((S.add && S.add.mine) || JSON.stringify([W.d, W.err]) !== was) render(); // 沒變就不重畫(面板開著要倒數)
   }
-  function swTick() { // 面板開著每 5 秒讀一次(卡 120 秒逾時)
+  // 准許推送的卡也在「待決」:有管理網站的夥伴在工作就每 5 秒讀一次,不用先打開面板
+  const swOn = () => swHas('list') && present().some((s) => s.mode === 'site');
+  const swWaiting = () => (swOn() && S.sw && S.sw.d ? S.sw.d.waiting : []);
+  function swWatch() { if (swOn() && !S.swTimer) { if (!(S.sw && S.sw.d)) setTimeout(swLoad, 0); swTick(); } }
+  // 舊版開的夥伴不知道自己管哪個客戶的站,工具一律不動:在它的對話裡寫一句
+  const swOldHtml = () => (S.sw && S.sw.d && S.sw.d.reopen.includes(S.mode) ? `<div class="needs"><div class="apn apwarn" role="status">${esc(swW('reopen'))}</div></div>` : '');
+  const swDom = (w) => String(((w || {}).what || {}).domain || (w || {}).site || '');
+  function swTick() { // 每 5 秒讀一次(卡 120 秒逾時)
     if (S.swTimer) return;
-    S.swTimer = setTimeout(async () => { S.swTimer = null; if (S.add && S.add.mine && swHas('list')) { await swLoad(); swTick(); } }, 5000);
+    S.swTimer = setTimeout(async () => { S.swTimer = null; if ((S.add && S.add.mine && swHas('list')) || swOn()) { await swLoad(); swTick(); } }, 5000);
   }
   // 推送內容只用 aibd 給的欄位、一律 esc(log 與名稱是夥伴寫得到的字,3e53b N1)
   function swWhat(w) {
@@ -10205,10 +10213,10 @@
     const txt = b.state === 'day' && day ? day + (old ? '(' + swW('bkOld') + ')' : '') : b.state === 'none' ? swW('bkNone') : swW('bkUnread');
     return `<div class="apn${old ? ' apwarn' : ''}">${esc(swW('bk'))}:${esc(txt)}</div>`;
   }
-  function swCardHtml(w) {
-    const W = S.sw || {}, t = swToday();
+  function swCardHtml(w, need) {
+    const W = S.sw || {}, t = swToday(), why = need ? swW('why').replace(/\([^()]*\)$/, '') : swW('why'); // 最近的推送只列在視窗裡
     const b = (len, dis) => `<button type="button" class="k" data-swopen="${esc(String(w.id))}|${len}" ${W.ans || dis ? 'disabled' : ''}>${esc(swW(len))} · ${esc(srW('finger'))}</button>`;
-    return `<div class="netc"><div class="neth"><b>${esc(swW('wants')(swSeat(w.seat), (w.what || {}).action))}</b> <code>${esc(String(w.site || ''))}</code></div>${swWhat(w)}${swBackup(w)}<div class="apn">${esc(swW('why'))}</div><div class="apn">${esc(swW('only'))}</div><div>${b('m30')}${b('h1')}${b('today', !t)}</div></div>`;
+    return `<div class="netc"><div class="neth"><b>${esc(swW('wants')(swSeat(w.seat), (w.what || {}).action))}</b> <code>${esc(swDom(w))}</code></div>${swWhat(w)}${swBackup(w)}<div class="apn">${esc(why)}</div><div class="apn">${esc(swW('only'))}</div><div>${b('m30')}${b('h1')}${b('today', !t)}</div></div>`;
   }
   function swHtml() {
     if (!swHas('list')) return '';
@@ -10218,7 +10226,7 @@
     const now = Date.now() / 1000;
     const cards = W.d.waiting.length ? W.d.waiting.map(swCardHtml).join('') : `<div class="apn">${esc(swW('none'))}</div>`;
     const open = W.d.open.filter((o) => Number(o.until) > now).map((o) => `<div class="netc"><b>${esc(swSeat(o.seat))}</b> → <code>${esc(String(o.site || ''))}</code> · ${esc(swW('left')(Math.max(1, Math.ceil((Number(o.until) - now) / 60))))} <button type="button" class="k" data-swend="${esc(String(o.seat))}|${esc(String(o.site))}" ${swHas('end') ? '' : 'disabled'}>${esc(swW('end'))}</button></div>`).join('');
-    const last = W.d.notices.map((n) => `<div class="apn">${esc(swSeat(n.seat))} → <code>${esc(String(n.site || ''))}</code> · ${esc(String((n.what || {}).action || ''))} ${esc(String((n.what || {}).slug || ''))} · ${n.result === 'done' ? esc(swW('ok')) : esc(swW('fail')) + '(' + esc(String(n.result || '')) + ')'}</div>`).join('');
+    const last = W.d.notices.map((n) => `<div class="apn">${esc(swSeat(n.seat))} → <code>${esc(swDom(n))}</code> · ${esc(String((n.what || {}).action || ''))} ${esc(String((n.what || {}).slug || ''))} · ${n.result === 'done' ? esc(swW('ok')) : esc(swW('fail')) + '(' + esc(String(n.result || '')) + ')'}</div>`).join('');
     const msg = W.msg ? `<div class="trm${W.msg.bad ? ' bad' : ''}">${esc(W.msg.text)}</div>` : '';
     return `<div class="apask"><div class="aplab">${esc(swW('title'))}</div>${cards}${open ? `<div class="aplab">${esc(swW('open'))}</div>${open}` : ''}${last ? `<div class="aplab">${esc(swW('last'))}</div>${last}` : ''}${W.err ? `<div class="trm bad">${esc(swW('bad') + W.err)}</div>` : ''}${msg}</div>`;
   }
@@ -10230,9 +10238,10 @@
     try {
       const r = await fingerAct(SW_ACTS.open, { id, until });
       if (!rgOk(r)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
-      W.msg = { text: swW('opened') + ':' + swSeat(card.seat) + ' → ' + String(card.site || '') };
+      W.msg = { text: swW('opened') + ':' + swSeat(card.seat) + ' → ' + swDom(card) }; W.d.waiting = W.d.waiting.filter((x) => x !== card);
     } catch (e) { W.msg = { bad: true, text: rgCode(e) === 'window_card_gone' ? swW('gone') : errText(e) }; }
-    W.ans = null; await swLoad();
+    if (!(S.add && S.add.mine)) say(W.msg.text, W.msg.bad ? 'err' : 'ok'); // 從「待決」按的:面板沒開,結果要看得到
+    W.ans = null; render(); await swLoad();
   }
   async function swEnd(seat, site) {
     const W = (S.sw = S.sw || {}); if (!swHas('end')) return;
@@ -14167,6 +14176,8 @@
     { const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); S.tabPop = null; if (m) { needDrop(m); ntGo(m); } return render(); }
       const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }
       if (x.closest('.tabpop [data-nalink]')) { S.tabPop = null; return naGo(); } }
+    const swo = x.closest('[data-swopen]'); if (swo) { const i = swo.dataset.swopen.lastIndexOf('|'); return swOpen(swo.dataset.swopen.slice(0, i), swo.dataset.swopen.slice(i + 1)); } // 管理網站推送窗:「待決」裡也有這張卡,不能只在視窗開著時收
+    const swe = x.closest('[data-swend]'); if (swe) { const i = swe.dataset.swend.indexOf('|'); return swEnd(swe.dataset.swend.slice(0, i), swe.dataset.swend.slice(i + 1)); }
     { const ppo = x.closest('[data-ppok]'); if (ppo) return ppApprove(ppo.dataset.ppok); const ppn = x.closest('[data-ppno]'); if (ppn) return ppDeny(ppn.dataset.ppno);
       const pps = x.closest('[data-ppsee]'); if (pps) { (S.ppDiff = S.ppDiff || {})[pps.dataset.ppsee] = true; return render(); }
       const ppd = x.closest('[data-ppdiff]'); if (ppd) { const D = (S.ppDiff = S.ppDiff || {}), k = ppd.dataset.ppdiff; D[k] = !D[k]; return render(); } }
@@ -14181,8 +14192,6 @@
       if (x.closest('[data-chsend]')) { const ta = document.querySelector('[data-chin]'); chSend(S.add, ta ? ta.value : S.add.chDraft); render(); return chEnd(); }
       const cd = x.closest('[data-chdo]'); if (cd) { const [i, how] = cd.dataset.chdo.split('|'); chDo(S.add, Number(i), how); render(); if (S.add && S.add.chEnd) { S.add.chEnd = false; chEnd(); } if (S.add && S.add.chReveal) { S.add.chReveal = false; const r = document.querySelector('[data-aprow=mode]'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'start', behavior: 'smooth' }); } return; }
       if (x.closest('[data-apmine]')) { S.add.mine = !S.add.mine; return render(); }
-      const swo = x.closest('[data-swopen]'); if (swo) { const i = swo.dataset.swopen.lastIndexOf('|'); return swOpen(swo.dataset.swopen.slice(0, i), swo.dataset.swopen.slice(i + 1)); } // 08de5 管理網站推送窗
-      const swe = x.closest('[data-swend]'); if (swe) { const i = swe.dataset.swend.indexOf('|'); return swEnd(swe.dataset.swend.slice(0, i), swe.dataset.swend.slice(i + 1)); }
       const na = x.closest('[data-netans]'); if (na) { const i = na.dataset.netans.lastIndexOf('|'); return netAnswer(na.dataset.netans.slice(0, i), na.dataset.netans.slice(i + 1)); } // 3e53b 網路例外卡
       const nrv = x.closest('[data-netrv]'); if (nrv) { const p = nrv.dataset.netrv.split('|'); return netRevoke(p[0], p.slice(1, -1).join('|'), p[p.length - 1]); }
       if (x.closest('[data-hstest]')) { S.add.hsOffMsg = thX().testNo; return render(); }
