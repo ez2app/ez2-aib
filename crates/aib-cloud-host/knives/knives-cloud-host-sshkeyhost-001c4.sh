@@ -84,8 +84,8 @@ k sshkeyhost.rs 'for c in $e; do case' \
   'for c in $b; do case' \
   sshkeyhost::tests::only_the_connections_just_cut_are_looked_for_again
 # RH19 the container's ss failing is said as none left
-k sshkeyhost.rs '            "LEFT=0" => Ok(()),' \
-  '            "LEFT=0" | "SSFAIL" => Ok(()), // knife' \
+k sshkeyhost.rs '            "SSFAIL" => Err("disconnect_failed: ct_ss_failed".to_owned()),' \
+  '            "SSFAIL" => Ok(()), // knife' \
   sshkeyhost::tests::only_the_one_account_and_the_hop_s_connections_are_cut
 # RH20 a text of another length is renamed when its SHA-256 is not looked at either
 k sshkeyhost.rs '[ "$((n))" != "$2" ] || [ "$h" != "$3" ]; then' \
