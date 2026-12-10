@@ -41,6 +41,13 @@ pub trait CardHost {
     fn serials(&self) -> Result<Vec<String>, String>;
     /// Lines on the stopped list, read back.
     fn list_rows(&mut self, rows: &[(Kind, String)], why: &str) -> Result<(), String>;
+    /// The same, and sshd's list of revoked keys made again under the list's lock
+    /// ([`crate::revokedkeys::remake`]): `Ok(Err(word))` the lines are there and that list is not.
+    fn list_lost(
+        &mut self,
+        rows: &[(Kind, String)],
+        why: &str,
+    ) -> Result<Result<(), String>, String>;
 }
 
 /// What the sheet says the card is.
@@ -304,6 +311,48 @@ pub fn stop_cards_of<H: CardHost + WhomHost>(
     cards
 }
 
+/// The connection keys of the cards found, once each.
+pub fn keys_of(cards: &[CardEnded]) -> Vec<String> {
+    let mut keys: Vec<String> = cards
+        .iter()
+        .filter_map(|e| match &e.found {
+            Found::Card(c) => Some(c.key.clone()),
+            _ => None,
+        })
+        .collect();
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// Every other computer's card of one of `keys`: who is shut out with a lost computer, since a
+/// `key` line stops the key on every card (DESIGN-card-revoke r4 §2, §3c). A card's file that is
+/// not read is said too.
+pub fn shared_with<H: CardHost>(host: &H, keys: &[String], id: &str) -> Vec<serde_json::Value> {
+    let serials = match host.serials() {
+        Ok(s) => s,
+        Err(w) => return vec![serde_json::json!({ "unread": w })],
+    };
+    let mut out = Vec::new();
+    for s in serials {
+        match host.card(&s) {
+            Ok(Some(c)) if c.computer != id && keys.contains(&c.key) => {
+                let customer = host
+                    .computer_file(&c.computer)
+                    .ok()
+                    .flatten()
+                    .map(|m| m.customer);
+                out.push(serde_json::json!({
+                    "serial": s, "computer": c.computer, "customer": customer,
+                }));
+            }
+            Ok(_) => {}
+            Err(w) => out.push(serde_json::json!({ "serial": s, "unread": w })),
+        }
+    }
+    out
+}
+
 /// The binding out and read back; the word of what was there.
 #[allow(clippy::type_complexity)]
 fn unbind(
@@ -401,6 +450,15 @@ mod tests {
         }
         fn serials(&self) -> Result<Vec<String>, String> {
             Ok(self.cards.keys().cloned().collect())
+        }
+        fn list_lost(
+            &mut self,
+            rows: &[(Kind, String)],
+            why: &str,
+        ) -> Result<Result<(), String>, String> {
+            self.list_rows(rows, why)?;
+            self.done.borrow_mut().push("remake".into());
+            Ok(Ok(()))
         }
         fn list_rows(&mut self, rows: &[(Kind, String)], _: &str) -> Result<(), String> {
             if self.unlistable {
@@ -611,6 +669,21 @@ mod tests {
         assert_eq!(unread.exit_code(), 8, "reason: unread_is_said");
         let ok = e.iter().find(|e| e.serial == SERIAL).unwrap();
         assert_eq!((ok.exit_code(), ok.listed), (0, true));
+    }
+
+    /// Test 7: a lost computer's keys, and the other customers whose cards have them.
+    #[test]
+    fn a_lost_computer_says_who_goes_with_its_key() {
+        let mut f = two();
+        f.cards.insert(OFF2.into(), Ok(card(OFF2, C1, FP_B)));
+        let cards = cards_of(&f, &Whom::Computer(C1.into()));
+        let keys = keys_of(&cards);
+        assert_eq!(keys, [FP_A, FP_B], "reason: every_card_key_once");
+        let also = shared_with(&f, &keys, C1);
+        assert_eq!(also.len(), 1, "reason: not_its_own_cards");
+        assert_eq!(also[0]["serial"], OFF);
+        assert_eq!(also[0]["customer"], "jiangneng");
+        assert!(shared_with(&f, &[FP_B.to_owned()], C1).is_empty());
     }
 
     /// `--list` writes nothing and says what it found.

@@ -98,3 +98,11 @@ python3 -I scripts/knife.py crates/aib-cloud-host/src/stopline.rs \
   '        (Kind::Computer, None, Some(_)) => return Err("entry_key_needed"),' '        (Kind::Computer, None, Some(_)) => {} // knife' \
   --expect-fail stopline::tests::only_the_two_commands_are_read \
   -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host stopline::tests::only_the_two_commands_are_read
+# LO1-LO3 (r4 3c, test 7): a lost computer's card keys, and the other customers who go with them, are said
+c '            Found::Card(c) => Some(c.key.clone()),' '            Found::Card(_) => None, // knife' a_lost_computer_says_who_goes_with_its_key
+c '            Ok(Some(c)) if c.computer != id && keys.contains(&c.key) => {' '            Ok(Some(c)) if keys.contains(&c.key) => { // knife' \
+  a_lost_computer_says_who_goes_with_its_key
+python3 -I scripts/knife.py crates/aib-cloud-host/src/stopline.rs \
+  '        (Kind::Member, _, _) if lost => return Err("lost_is_a_computer"),' '        // knife' \
+  --expect-fail stopline::tests::only_the_two_commands_are_read \
+  -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host stopline::tests::only_the_two_commands_are_read

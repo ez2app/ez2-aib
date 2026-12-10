@@ -1193,6 +1193,9 @@ impl<E: Exec> SshHost for RealHost<E> {
     }
 }
 
+/// sshd's list of revoked keys, in `/etc/ez2` (`RevokedKeys /etc/ez2/revoked.krl`).
+const REVOKED_KEYS: &str = "revoked.krl";
+
 /// The name a stop's temporary files carry in the place of an operation's: under the jump files'
 /// lock one that is there was left by a stop that was killed.
 const STOP_OP: &str = "stop";
@@ -1286,6 +1289,39 @@ impl<E: Exec> crate::stopcard::CardHost for RealHost<E> {
 
     fn list_rows(&mut self, rows: &[(stoplist::Kind, String)], why: &str) -> Result<(), String> {
         RealHost::list_rows(self, rows, why)
+    }
+
+    fn list_lost(
+        &mut self,
+        rows: &[(stoplist::Kind, String)],
+        why: &str,
+    ) -> Result<Result<(), String>, String> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "clock".to_owned())?
+            .as_secs();
+        let at = stoplist::Place {
+            dir: &self.paths.stopped,
+            owner_uid: self.owner.uid,
+            read_policy: self.read_policy,
+            wait: &|| self.wait_a_bit(),
+        };
+        let krl = self.paths.etc.join(REVOKED_KEYS);
+        let keygen = |words: &[&str]| -> Option<String> {
+            let mut argv = vec![crate::sshkeywrite::SSH_KEYGEN];
+            argv.extend_from_slice(words);
+            let out = self.exec.run(&argv, b"", 4 * 1024 * 1024, 30).ok()?;
+            String::from_utf8(out).ok()
+        };
+        stoplist::add_then(
+            &at,
+            now,
+            rows,
+            why,
+            |_| true,
+            |s| crate::revokedkeys::remake(s, &krl, &keygen).map_err(str::to_owned),
+        )
+        .map_err(|b| b.word().to_owned())
     }
 }
 

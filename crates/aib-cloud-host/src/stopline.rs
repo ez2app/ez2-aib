@@ -13,7 +13,10 @@
 //! - `stop entry-key <tenant> <SHA256:…> --ref <word>`: one customer's key at the entry
 //!   ([`crate::stopentry`]). `stop computer` must say which of its member's entry keys go with it:
 //!   `--entry-key <SHA256:…>` (again for more), `--entry-key all` or `--entry-key none`, before
-//!   `--ref`; a key not that member's stops nothing. `stop member` stops all of theirs;
+//!   `--ref`; a key not that member's stops nothing. `stop member` stops all of theirs.
+//!   `stop computer … --lost` (after `--entry-key`): the connection key of each of its cards too,
+//!   on every card that has it, and sshd's list of revoked keys made again; its `--list` names the
+//!   other customers whose cards go with it (§3c);
 //! - `stop resume`: what is not ended yet, and the connections of a key whose end came
 //!   ([`crate::stopexpiry`]: `ends`), for the timer. Prints nothing when there is nothing to do.
 //!
@@ -27,6 +30,7 @@ use crate::cardwrite::Bind;
 use crate::opstore::LockPaths;
 use crate::sshkeycmd::{key_of, Said};
 use crate::sshkeyopen::Book;
+use crate::stopcard::{cards_of, keys_of, shared_with};
 use crate::stopcard::{show, show_cards_of, stop_card, stop_cards_of, CardEnded, CardHost, Sheet};
 use crate::stopcmd::{found, resume, stop_keys, stop_whom, At, Ended, StopHost, WhomEnded};
 use crate::stopentry::{
@@ -83,6 +87,8 @@ enum Asked {
         whom: Whom,
         why: Option<String>,
         entry: Option<EntryAsk>,
+        /// `--lost`: the computer's card keys too, everywhere.
+        lost: bool,
     },
     Entry {
         tenant: String,
@@ -97,7 +103,7 @@ enum Asked {
     Resume,
 }
 
-const USAGE: &str = "usage: stop ssh-key <tenant> <SHA256:...> --ref <word> | stop entry-key <tenant> <SHA256:...> --ref <word> | stop computer <c-...> (--entry-key <SHA256:...>... | --entry-key all | --entry-key none) --ref <word> | stop computer <c-...> --list | stop member <tenant> <member> (--ref <word> | --list) | stop card <serial> --computer <c-...> --customer <word> (--ref <word> | --list) | stop resume";
+const USAGE: &str = "usage: stop ssh-key <tenant> <SHA256:...> --ref <word> | stop entry-key <tenant> <SHA256:...> --ref <word> | stop computer <c-...> (--entry-key <SHA256:...>... | --entry-key all | --entry-key none) [--lost] --ref <word> | stop computer <c-...> [--lost] --list | stop member <tenant> <member> (--ref <word> | --list) | stop card <serial> --computer <c-...> --customer <word> (--ref <word> | --list) | stop resume";
 
 /// `--ref <word>` or `--list`.
 fn why(words: &[&str]) -> Result<Option<String>, &'static str> {
@@ -115,6 +121,10 @@ fn whom(kind: Kind, value: &str, rest: &[&str]) -> Result<Asked, &'static str> {
         words.push(*w);
         rest = tail;
     }
+    let lost = matches!(rest, ["--lost", ..]);
+    if lost {
+        rest = &rest[1..];
+    }
     let why = why(rest)?;
     let entry = match words[..] {
         [] => None,
@@ -122,12 +132,18 @@ fn whom(kind: Kind, value: &str, rest: &[&str]) -> Result<Asked, &'static str> {
     };
     match (kind, &entry, &why) {
         (Kind::Member, Some(_), _) => return Err("entry_key_of_member_is_all"),
+        (Kind::Member, _, _) if lost => return Err("lost_is_a_computer"),
         (Kind::Computer, None, Some(_)) => return Err("entry_key_needed"),
         _ => {}
     }
     let whom = Whom::of(kind, value).filter(|_| kind.takes(value));
-    whom.map(|whom| Asked::Whom { whom, why, entry })
-        .ok_or("whom_shape")
+    whom.map(|whom| Asked::Whom {
+        whom,
+        why,
+        entry,
+        lost,
+    })
+    .ok_or("whom_shape")
 }
 
 fn parse(args: &[String]) -> Result<Asked, &'static str> {
@@ -217,6 +233,7 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
     at: &At,
 ) -> Said {
     let mut cards = Vec::new();
+    let mut lost_said: Option<(Value, u8)> = None;
     let mut entries: Vec<EntryEnded> = Vec::new();
     let mut open: Vec<Value> = Vec::new();
     let (ended, whoms) = match parse(args) {
@@ -244,7 +261,17 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
             let e = stop_entry_key(host, before, listed, &tenant, &fp);
             return with_entries(refused(0, ""), &[e], &[]);
         }
-        Ok(Asked::Whom { whom, why, entry }) => {
+        Ok(Asked::Whom {
+            whom,
+            why,
+            entry,
+            lost,
+        }) => {
+            let lost_keys = if lost {
+                keys_of(&cards_of(host, &whom))
+            } else {
+                Vec::new()
+            };
             let found = found(host, &whom);
             let listed = host.stopped().map_or(true, |l| whom.listed(&l));
             let theirs = entry_keys(host, &whom);
@@ -256,7 +283,11 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
                         Ok((_, k)) => k.iter().map(EntryKey::json).collect(),
                         Err(w) => vec![json!({ "unread": w })],
                     };
-                    return with_part(s, "entry_keys", Value::Array(keys), 0);
+                    let s = with_part(s, "entry_keys", Value::Array(keys), 0);
+                    return match lost {
+                        true => with_part(s, "lost", lost_part(host, &whom, &lost_keys), 0),
+                        false => s,
+                    };
                 }
                 (_, Some(why)) => {
                     let ask = entry.unwrap_or(EntryAsk::All);
@@ -283,7 +314,25 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
                     // the computer's line and its entry keys' in one write
                     let mut first = vec![whom.row()];
                     first.extend(rows(&tenant, &keys));
-                    let together = host.list_rows(&first, &why).is_ok();
+                    let together = if lost {
+                        let Whom::Computer(id) = &whom else {
+                            return refused(2, "refused:lost_is_a_computer");
+                        };
+                        first.push((Kind::Lost, id.clone()));
+                        first.extend(lost_keys.iter().map(|k| (Kind::Key, k.clone())));
+                        let (listed, rc, part) = match host.list_lost(&first, &why) {
+                            Ok(Ok(())) if lost_keys.is_empty() => (true, 8, json!("no_card_keys")),
+                            Ok(Ok(())) => (true, 0, json!("made")),
+                            Ok(Err(w)) => (true, 8, json!({ "unmade": w })),
+                            Err(w) => (false, 8, json!({ "unlisted": w })),
+                        };
+                        let mut l = lost_part(host, &whom, &lost_keys);
+                        l["revoked_keys"] = part;
+                        lost_said = Some((l, rc));
+                        listed
+                    } else {
+                        host.list_rows(&first, &why).is_ok()
+                    };
                     let (ended, e) = stop_whom(host, at, &whom, &why);
                     cards = stop_cards_of(host, bind, &whom, &why);
                     entries = keys
@@ -306,7 +355,20 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
         let rc = cards.iter().map(CardEnded::exit_code).max().unwrap_or(0);
         s = with_part(s, "cards", cards.iter().map(CardEnded::json).collect(), rc);
     }
+    if let Some((l, rc)) = lost_said {
+        s = with_part(s, "lost", l, rc);
+    }
     with_entries(s, &entries, &open)
+}
+
+/// A lost computer's card keys, and who else has them.
+fn lost_part<H: CardHost>(host: &H, whom: &Whom, keys: &[String]) -> Value {
+    let id = match whom {
+        Whom::Computer(id) => id.as_str(),
+        Whom::Member { .. } => "",
+    };
+    let ends: Vec<&str> = keys.iter().map(|k| end_of(k)).collect();
+    json!({ "keys": ends, "also": shared_with(host, keys, id) })
 }
 
 /// The tenant and entry keys of a computer's member, or of a member.
@@ -503,6 +565,25 @@ mod tests {
             matches!(&c, Ok(Asked::Whom { entry: Some(EntryAsk::Keys(k)), .. }) if k.len() == 1),
             "{c:?}"
         );
+        let lost = parse(&words(
+            "computer c-00000000000000c1 --entry-key none --lost --ref sheet-1",
+        ));
+        assert!(
+            matches!(lost, Ok(Asked::Whom { lost: true, .. })),
+            "{lost:?}"
+        );
+        let ask = parse(&words("computer c-00000000000000c1 --lost --list"));
+        assert!(
+            matches!(
+                ask,
+                Ok(Asked::Whom {
+                    lost: true,
+                    why: None,
+                    ..
+                })
+            ),
+            "{ask:?}"
+        );
         let l = parse(&words("computer c-00000000000000c1 --list"));
         assert!(matches!(l, Ok(Asked::Whom { why: None, .. })), "{l:?}");
         let m = parse(&words("member t1 m-01 --ref sheet-1"));
@@ -534,6 +615,10 @@ mod tests {
                 "entry_key_shape",
             ),
             (format!("entry-key T/1 {FP} --ref sheet-1"), "key_shape"),
+            (
+                "member t1 m-01 --lost --ref sheet-1".to_owned(),
+                "lost_is_a_computer",
+            ),
             (
                 "card 00000000000000AA --computer c-00000000000000c1 --customer ez2pm --list"
                     .to_owned(),
