@@ -258,26 +258,45 @@ head -c 262145 -- "$f"; r=$?
 printf '\nRC=%s\n' "$r""#;
 
 /// The container's key file written by its own shell from standard input: staged new (no
-/// clobber), root:root 0644, renamed; one `RC=` word back.
-const CT_WRITE: &str = r#"d=/etc/ssh/authorized_keys; f="$d/$1"; t="$d/.$1.ez2new"
+/// clobber), root:root 0644, renamed; one `RC=` word back. `$1` = the site, the text's length
+/// and its SHA-256: when this program is ended in the middle, the shell in the container goes on
+/// and reads the end of its input as any other end, so only a staged file that is the whole text
+/// is renamed (`input_cut`, afb95 on sheet 2b r9 M1).
+const CT_WRITE: &str = r#"set -- $1
+d=/etc/ssh/authorized_keys; f="$d/$1"; t="$d/.$1.ez2new"
 if [ ! -d "$d" ] || [ -L "$d" ]; then echo RC=key_dir_unsafe; exit 0; fi
 if [ -e "$t" ] || [ -L "$t" ]; then echo RC=temp_exists; exit 0; fi
 if [ -L "$f" ]; then echo RC=key_file_is_link; exit 0; fi
 if [ -e "$f" ] && [ ! -f "$f" ]; then echo RC=key_file_not_regular; exit 0; fi
 umask 022
 if ! (set -C; cat > "$t"); then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
+n=$(wc -c < "$t"); h=$(sha256sum < "$t"); h=${h%% *}
+if [ "$#" != 3 ] || [ "$((n))" != "$2" ] || [ "$h" != "$3" ]; then rm -f -- "$t"; echo RC=input_cut; exit 0; fi
 if ! chown 0:0 -- "$t" || ! chmod 0644 -- "$t"; then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
 if ! mv -f -- "$t" "$f"; then rm -f -- "$t"; echo RC=swap_failed; exit 0; fi
 echo RC=0"#;
 
-/// Inside the container: end the ssh connections from the host address (the hop), then say
-/// how many are left. `NOSS` when the container has no `ss` to tell.
+/// Inside the container: end the ssh connections from the host address (the hop), then say how
+/// many **of those** are still there. A connection is told by the host's end of it (address and
+/// port). One that came in after the first look is not counted: the key files were written
+/// before, so it is another live key's (as [`HOST_NONE_LEFT`] does on the host). A connection `ss`
+/// names no process for is not killed, so it is still there and counted. `NOSS` when the
+/// container has no `ss`; `SSFAIL` when `ss` fails or a line has no host end: never "none left".
 const CT_DISCONNECT: &str = r#"command -v ss >/dev/null 2>&1 || { echo NOSS; exit 0; }
+set -f
 q="state established ( sport = :22 ) dst $1"
-p=$(ss -Htnp $q 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
+ends() { printf '%s\n' "$1" | tr -s ' \t' '\n\n' | grep -F -- "$2:"; }
+a=$(ss -Htnp $q 2>/dev/null) || { echo SSFAIL; exit 0; }
+e=$(ends "$a" "$1")
+[ "$(printf '%s\n' "$a" | grep -c .)" = "$(printf '%s\n' "$e" | grep -c .)" ] || { echo SSFAIL; exit 0; }
+p=$(printf '%s\n' "$a" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
 [ -z "$p" ] || kill -KILL $p 2>/dev/null
-sleep 1
-echo "LEFT=$(ss -Htn $q 2>/dev/null | grep -c .)""#;
+[ -z "$e" ] || sleep 1
+b=$(ss -Htn $q 2>/dev/null) || { echo SSFAIL; exit 0; }
+b=" $(echo $(ends "$b" "$1")) "
+n=0
+for c in $e; do case "$b" in *" $c "*) n=$((n + 1)) ;; esac; done
+echo "LEFT=$n""#;
 
 /// The one account's processes on the host, killed, and once more any that came in between
 /// the look and the kill (afb95 #1013 r2 N1); says which they were (`PIDS=` and none when there
@@ -494,8 +513,14 @@ impl<E: Exec> RealHost<E> {
     }
 
     fn ct_write_raw(&self, vmid: u32, code: &str, text: &str) -> Result<(), &'static str> {
+        use sha2::Digest;
+        let sum: String = sha2::Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let what = format!("{code} {} {sum}", text.len());
         let out = self
-            .ct_sh(vmid, CT_WRITE, code, text.as_bytes(), 256)
+            .ct_sh(vmid, CT_WRITE, &what, text.as_bytes(), 256)
             .map_err(|_| "ct_exec_failed")?;
         match String::from_utf8_lossy(&out).trim() {
             "RC=0" => Ok(()),
@@ -504,6 +529,7 @@ impl<E: Exec> RealHost<E> {
             "RC=key_file_is_link" => Err("key_file_is_link"),
             "RC=key_file_not_regular" => Err("key_file_not_regular"),
             "RC=stage_failed" => Err("stage_failed"),
+            "RC=input_cut" => Err("input_cut"),
             "RC=swap_failed" => Err("swap_failed"),
             _ => Err("ct_exec_failed"),
         }
@@ -822,6 +848,7 @@ impl<E: Exec> SshHost for RealHost<E> {
         match String::from_utf8_lossy(&out).trim() {
             "LEFT=0" => Ok(()),
             "NOSS" => Err("disconnect_failed: ct_no_ss".to_owned()),
+            "SSFAIL" => Err("disconnect_failed: ct_ss_failed".to_owned()),
             _ => Err("disconnect_failed".to_owned()),
         }
     }
@@ -855,6 +882,8 @@ mod tests {
     struct Fake {
         answers: RefCell<VecDeque<Result<Vec<u8>, String>>>,
         calls: RefCell<Vec<(String, String)>>,
+        /// The last argument of every call, whole.
+        lasts: RefCell<Vec<String>>,
     }
 
     impl Fake {
@@ -883,6 +912,9 @@ mod tests {
             _cap: usize,
             _secs: u64,
         ) -> Result<Vec<u8>, String> {
+            self.lasts
+                .borrow_mut()
+                .push(argv.last().copied().unwrap_or_default().to_owned());
             // the scripts are long: the program and the last argument say which call it was
             let short: Vec<&str> = argv
                 .iter()
@@ -1074,12 +1106,17 @@ mod tests {
         let text = format!("{k}\n");
         locked(&d, |held| h.write_ct_keys(held, 112, "site3", &text)).unwrap();
         let calls = h.exec.calls.borrow();
-        assert_eq!(
-            calls[2].0,
-            "/usr/sbin/pct exec 112 -- /bin/sh -c <script> sh site3"
-        );
+        assert!(calls[2]
+            .0
+            .starts_with("/usr/sbin/pct exec 112 -- /bin/sh -c <script> sh "));
         assert_eq!(calls[2].1, text, "the text goes on standard input");
         drop(calls);
+        let sum = crate::opstore::sha256_hex(text.as_bytes()).unwrap();
+        assert_eq!(
+            h.exec.lasts.borrow()[2],
+            format!("site3 {} {sum}", text.len()),
+            "the site, the length and the SHA-256 go with it"
+        );
         // read back otherwise: the old file goes back, rolled back
         let fake = Fake::default()
             .then("status: running\n")
@@ -1334,6 +1371,144 @@ mod tests {
         assert_eq!(h.exec.calls()[0], "/usr/sbin/pct status 113");
         let mut h = host(&d, Fake::default().then("status: running\n").then("NOSS\n"));
         assert!(h.disconnect("site9", 113).unwrap_err().contains("ct_no_ss"));
+        let mut h = host(
+            &d,
+            Fake::default().then("status: running\n").then("SSFAIL\n"),
+        );
+        assert_eq!(
+            h.disconnect("site9", 113).unwrap_err(),
+            "disconnect_failed: ct_ss_failed"
+        );
+    }
+
+    /// A script as the container's shell runs it, with `before` in front (shell functions in
+    /// place of programs), `arg` as `$1` and `input` on its standard input.
+    fn run_script(before: &str, script: &str, arg: &str, input: &[u8]) -> String {
+        use std::process::{Command, Stdio};
+        let mut c = Command::new("/bin/sh")
+            .args(["-c", &format!("{before}\n{script}"), "sh", arg])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // a script that ends before reading its input closes the pipe: not this test's matter
+        let _ = c.stdin.take().unwrap().write_all(input);
+        let out = c.wait_with_output().unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    /// CT_DISCONNECT with `ss` answering `first`, then `second` (each the body of a shell
+    /// function), and `kill` / `sleep` only written down: the word it says, what it killed.
+    fn cut(name: &str, first: &str, second: &str) -> (String, String) {
+        let d = scratch(name);
+        let (n, k) = (d.join("looked"), d.join("killed"));
+        let before = format!(
+            "ss() {{ if [ -e '{n}' ]; then {second}; else : > '{n}'; {first}; fi; }}\nkill() {{ echo \"$*\" >> '{k}'; }}\nsleep() {{ :; }}",
+            n = n.display(),
+            k = k.display()
+        );
+        let said = run_script(&before, CT_DISCONNECT, HOP_FROM, b"");
+        (said, fs::read_to_string(k).unwrap_or_default())
+    }
+
+    #[test]
+    fn a_container_whose_ss_fails_is_never_none_left() {
+        const ONE: &str = "echo '0 0 10.77.0.16:22 10.77.0.1:4001 users:((\"sshd\",pid=71,fd=4))'";
+        let fails = |n, a, b| cut(n, a, b).0;
+        assert_eq!(fails("ss1", "return 1", "return 1"), "SSFAIL");
+        assert_eq!(fails("ss5", "return 1", ":"), "SSFAIL", "the first look");
+        assert_eq!(fails("ss2", ONE, "return 1"), "SSFAIL", "the second look");
+        assert_eq!(
+            fails("ss3", "echo '0 0 somewhere:22 elsewhere:9'", ":"),
+            "SSFAIL",
+            "a line that does not say the host's end"
+        );
+        assert_eq!(fails("ss4", ":", ":"), "LEFT=0", "no connection at all");
+    }
+
+    #[test]
+    fn only_the_connections_just_cut_are_looked_for_again() {
+        // two connections (one with two processes); the container's own address starts like
+        // the host's
+        const TWO: &str = "echo '0 0 10.77.0.16:22 10.77.0.1:4001 users:((\"sshd\",pid=72,fd=4),(\"sshd\",pid=71,fd=4))'; echo '0 0 10.77.0.16:22 10.77.0.1:4002 users:((\"sshd\",pid=73,fd=4))'";
+        let (said, killed) = cut("cut1", TWO, ":");
+        assert_eq!(said, "LEFT=0");
+        assert_eq!(killed, "-KILL 71 72 73\n");
+        // another key's connection came in meanwhile: not a failure, not killed
+        let (said, killed) = cut("cut2", TWO, "echo '0 0 10.77.0.16:22 10.77.0.1:40021'");
+        assert_eq!(said, "LEFT=0");
+        assert_eq!(killed, "-KILL 71 72 73\n");
+        // one of those just cut is still there, next to a new one
+        let (said, _) = cut(
+            "cut3",
+            TWO,
+            "echo '0 0 10.77.0.16:22 10.77.0.1:5000'; echo '0 0 10.77.0.16:22 10.77.0.1:4002'",
+        );
+        assert_eq!(said, "LEFT=1");
+        // ss names no process: nothing to kill, still there
+        const BARE: &str = "echo '0 0 10.77.0.16:22 10.77.0.1:4001'";
+        let (said, killed) = cut("cut4", BARE, BARE);
+        assert_eq!(said, "LEFT=1");
+        assert_eq!(killed, "");
+    }
+
+    #[test]
+    fn the_container_renames_only_the_whole_text() {
+        let d = scratch("ctwhole");
+        let script = CT_WRITE.replacen(
+            "d=/etc/ssh/authorized_keys;",
+            &format!("d='{}';", d.join("keys").display()),
+            1,
+        );
+        assert_ne!(script, CT_WRITE, "the folder is the test's");
+        let (f, t) = (d.join("keys/site3"), d.join("keys/.site3.ez2new"));
+        // only root may give a file to root
+        let run = |arg: &str, input: &[u8]| run_script("chown() { :; }", &script, arg, input);
+        let (old, text) = ("old line\n", "line one\nline two\n");
+        let what = |x: &str| {
+            let sum = crate::opstore::sha256_hex(x.as_bytes()).unwrap();
+            format!("site3 {} {sum}", x.len())
+        };
+        fs::write(&f, old).unwrap();
+        // nothing came, half came, the same length of something else, no length and sum given
+        for (arg, input) in [
+            (what(text), ""),
+            (what(text), "line one\n"),
+            (what(text), "line one\nline 2wo\n"),
+            ("site3".to_owned(), text),
+        ] {
+            assert_eq!(run(&arg, input.as_bytes()), "RC=input_cut", "{input:?}");
+            assert_eq!(fs::read_to_string(&f).unwrap(), old, "{input:?}");
+            assert!(!t.exists(), "{input:?}: no temporary file is left");
+        }
+        assert_eq!(run(&what(text), text.as_bytes()), "RC=0");
+        assert_eq!(fs::read_to_string(&f).unwrap(), text);
+        assert_eq!(fs::metadata(&f).unwrap().mode() & 0o7777, 0o644);
+        // the last key gone: an empty file that is meant to be empty
+        assert_eq!(run(&what(""), b""), "RC=0");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "");
+        assert!(!t.exists());
+    }
+
+    #[test]
+    fn a_cut_container_write_is_refused_as_nothing_written() {
+        let d = scratch("ctcut");
+        let mut h = host(
+            &d,
+            Fake::default()
+                .then("status: running\n")
+                .then("\nRC=0\n")
+                .then("RC=input_cut\n"),
+        );
+        assert_eq!(
+            locked(&d, |held| h.write_ct_keys(
+                held,
+                112,
+                "site3",
+                "ssh-ed25519 AAAA\n"
+            )),
+            Err(WriteBad::Refused("input_cut"))
+        );
     }
 
     #[test]

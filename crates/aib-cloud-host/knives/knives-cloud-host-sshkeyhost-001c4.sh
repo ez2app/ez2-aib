@@ -71,3 +71,31 @@ k sshkeyhost.rs '            if on || rec.get("hop").is_none() {' \
 k sshkeyhost.rs '            "RC=key_file_not_regular" => Err("key_file_not_regular"),' \
   '            "RC=key_file_not_regular" => Err("stage_failed"), // knife' \
   sshkeyhost::tests::the_container_file_is_written_by_the_container_from_stdin_and_read_back
+# RH16 a first look ss failed is taken as no connection (5b560 12-10)
+k sshkeyhost.rs 'a=$(ss -Htnp $q 2>/dev/null) || { echo SSFAIL; exit 0; }' \
+  'a=$(ss -Htnp $q 2>/dev/null) || a=""' \
+  sshkeyhost::tests::a_container_whose_ss_fails_is_never_none_left
+# RH17 a second look ss failed is taken as none left
+k sshkeyhost.rs 'b=$(ss -Htn $q 2>/dev/null) || { echo SSFAIL; exit 0; }' \
+  'b=$(ss -Htn $q 2>/dev/null) || b=""' \
+  sshkeyhost::tests::a_container_whose_ss_fails_is_never_none_left
+# RH18 every connection there after the cut is counted (another key that came back is a failure)
+k sshkeyhost.rs 'for c in $e; do case' \
+  'for c in $b; do case' \
+  sshkeyhost::tests::only_the_connections_just_cut_are_looked_for_again
+# RH19 the container's ss failing is said as none left
+k sshkeyhost.rs '            "LEFT=0" => Ok(()),' \
+  '            "LEFT=0" | "SSFAIL" => Ok(()), // knife' \
+  sshkeyhost::tests::only_the_one_account_and_the_hop_s_connections_are_cut
+# RH20 a text of another length is renamed when its SHA-256 is not looked at either
+k sshkeyhost.rs '[ "$((n))" != "$2" ] || [ "$h" != "$3" ]; then' \
+  'false; then' \
+  sshkeyhost::tests::the_container_renames_only_the_whole_text
+# RH21 the SHA-256 is not looked at (the same length of something else is renamed)
+k sshkeyhost.rs ' || [ "$h" != "$3" ]; then' \
+  '; then' \
+  sshkeyhost::tests::the_container_renames_only_the_whole_text
+# RH22 a cut write is taken as no answer
+k sshkeyhost.rs '            "RC=input_cut" => Err("input_cut"),' \
+  '            "RC=input_cut" => Err("ct_exec_failed"), // knife' \
+  sshkeyhost::tests::a_cut_container_write_is_refused_as_nothing_written

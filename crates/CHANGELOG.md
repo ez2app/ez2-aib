@@ -5,6 +5,11 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- cloud-host `site ssh-key`: ending the sessions in the container fails (`disconnect_failed`) when
+  `ss` fails, and looks again only for the connections it just cut, so a member who comes back at
+  once is no failure; the container renames a key file only when its length and SHA-256 are those
+  of the text sent (`input_cut`), so a command ended in the middle leaves the old file.
+
 ## 0.2.0-preview.19 — 2026-12-09
 
 - See [the aibd release notes](../docs/aibd/RELEASE-NOTES-0.2.0-preview.19.md) and [the cloud-host release notes](../docs/cloud-host/CLOUD-HOST-RELEASE-NOTES-0.2.0-preview.19.md).
