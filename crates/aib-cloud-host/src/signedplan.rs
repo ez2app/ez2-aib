@@ -313,8 +313,12 @@ pub fn apply(
         return Err(());
     }
     open(at, t.name, &p.action).map_err(|_| ())?;
-    let owner =
-        (at.read_policy)(&at.etc.join("owners").join(t.name), at.root_uid, 8192).ok_or(())?;
+    let owner = (at.read_policy)(
+        &at.etc.join("owners").join(t.name),
+        at.root_uid,
+        proof::OWNER_FILE_MAX,
+    )
+    .ok_or(())?;
     let plan = p.proof_plan().ok_or(())?;
     let signed = |when| proof::verify(&plan, t.name, t.serial, when, &owner, None, &a.signature);
     let consumed = at.store.join("consumed");

@@ -285,8 +285,10 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
     ))
 }
 
-/// Parse the owner file read from the authenticated tenant's root-owned directory.
-/// Reject an invalid record anywhere in it and duplicate serial codes.
+/// The longest owner file anybody reads: the gate, the worker, root's look at a card, and
+/// registering, which adds no row past it (one too many would stop the customer's every signature).
+pub const OWNER_FILE_MAX: usize = 8192;
+
 /// A serial's row for the owner file out of the key's uncompressed point in base64, as
 /// [`owner_hash`] and the signature check read it; `None` when it is not such a key.
 pub fn owner_row(serial: &str, point: &str) -> Option<String> {
@@ -306,6 +308,8 @@ pub fn owner_hash(owner_file: &str, serial: &str) -> Option<String> {
     })
 }
 
+/// Parse the owner file read from the authenticated tenant's root-owned directory.
+/// Reject an invalid record anywhere in it and duplicate serial codes.
 fn owner_key(owner_file: &str, serial: &str) -> Result<VerifyingKey, Refusal> {
     let mut serials = std::collections::BTreeSet::new();
     let mut found = None;

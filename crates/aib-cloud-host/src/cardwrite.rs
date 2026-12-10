@@ -3,7 +3,7 @@
 //! §5). Run by an approved sheet, as root:
 //!
 //! ```text
-//! aib-cloud-host card-register --cert <file> --customer <c> --member <m> --owner <base64 point> --end <unix> [--computer c-…] [--apply]
+//! aib-cloud-host card-register --cert <file> --customer <c> --member <m> --owner <base64 point> --end <unix> --expect-key SHA256:… --expect-ca SHA256:… [--computer c-…] [--apply]
 //! ```
 //! Five things make a card: the computer's file, the card's file, the owner key's row, the gate's
 //! binding and the signing key's line in `ca.pub`. They are written in that order, what sshd
@@ -12,7 +12,12 @@
 //! written is kept; one that is there and differs stops it.
 //!
 //! Serial, connection key, signing key, end and principal are read out of the certificate, never
-//! typed. A connection key that is on another card, or was ever stopped, is not taken: a new card
+//! typed. Nothing here proves who signed it, and its signing key goes into `ca.pub`: so the sheet
+//! says both fingerprints (the connection key's is the one read out over the telephone), the file
+//! must be root's in root's folders, and a certificate with others is refused.
+//! Cut short and run again, it goes on with the computer its card's file names.
+//!
+//! A connection key that is on another card, or was ever stopped, is not taken: a new card
 //! is a new key. Without `--apply` everything is looked at and nothing is written.
 //! Held under the host lock: removing a member looks for their computers under it too.
 //! Linux host only; nothing here is for Windows.
@@ -26,7 +31,7 @@ use aib_cloud::customer::Role;
 use aib_cloud_host::site_operation_proof as proof;
 use std::path::Path;
 
-/// The largest `ca.pub` or owner file read.
+/// The largest `ca.pub`, card or computer file read.
 const LIST_MAX: usize = 256 * 1024;
 const CA_FILE: &str = "ca.pub";
 
@@ -38,6 +43,9 @@ pub struct Ask {
     /// The owner key's uncompressed point, base64.
     pub owner: String,
     pub end: u64,
+    /// The certificate's connection key and signing key, as the sheet says them.
+    pub expect_key: String,
+    pub expect_ca: String,
     /// A computer already registered gets a new card; `None`: a new computer.
     pub computer: Option<String>,
 }
@@ -68,8 +76,45 @@ impl Made {
     }
 }
 
-fn read(at: &At, name: &str) -> Option<String> {
-    (at.cards.read_policy)(&at.cards.etc.join(name), at.cards.owner_uid, LIST_MAX)
+/// The longest `folder` file anybody who needs it reads.
+fn most(folder: &str) -> usize {
+    if folder == "owners" {
+        proof::OWNER_FILE_MAX
+    } else {
+        LIST_MAX
+    }
+}
+
+fn read(at: &At, folder: &str, name: &str) -> Option<String> {
+    let path = at.cards.etc.join(folder).join(name);
+    (at.cards.read_policy)(&path, at.cards.owner_uid, most(folder))
+}
+
+/// The owner file with `row` in it: `None` when it is there already.
+fn owners_with(
+    at: &At,
+    customer: &str,
+    serial: &str,
+    row: &str,
+) -> Result<Option<String>, &'static str> {
+    let path = at.cards.etc.join("owners").join(customer);
+    let old = match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        _ => Some(read(at, "owners", customer).ok_or("owner_file_unread")?),
+    };
+    let has = old
+        .as_deref()
+        .and_then(|t| t.lines().find(|l| l.split(' ').next() == Some(serial)));
+    match has {
+        Some(l) if l == row => return Ok(None),
+        Some(_) => return Err("another_row_there"),
+        None => {}
+    }
+    let text = with_line(old, row)?;
+    if text.len() > proof::OWNER_FILE_MAX {
+        return Err("owner_file_full");
+    }
+    Ok(Some(text))
 }
 
 /// Every other card's connection key; a file that is not a card stops it (it might be the one).
@@ -97,6 +142,12 @@ pub fn plan(
     fresh: impl FnOnce() -> Option<String>,
 ) -> Result<Made, &'static str> {
     let serial = gate::serial_code(&cert.key_id).ok_or("cert_without_serial")?;
+    if cert.key_fp != ask.expect_key {
+        return Err("not_the_key_said");
+    }
+    if cert.ca_fp != ask.expect_ca {
+        return Err("not_the_ca_said");
+    }
     if cert.valid_after > now || cert.valid_before <= now {
         return Err("cert_not_valid_now");
     }
@@ -121,7 +172,15 @@ pub fn plan(
     // the row as the signature check reads it, hash and all
     let owner = proof::owner_row(serial, &ask.owner).ok_or("owner_key")?;
     let hash = proof::owner_hash(&owner, serial).ok_or("owner_key")?;
-    let (id, has) = match &ask.computer {
+    // looked at before the first file is written: a full one would stop every signature
+    owners_with(at, &ask.customer, serial, owner.trim_end())?;
+    // this very card's file is there: a run before this one was cut short, its computer goes on
+    let begun = at
+        .cards
+        .card(serial)
+        .filter(|c| (&c.key, &c.ca, c.cert_end) == (&cert.key_fp, &cert.ca_fp, cert.valid_before));
+    let computer = ask.computer.clone().or(begun.map(|c| c.computer));
+    let (id, has) = match &computer {
         None => (fresh().ok_or("no_random")?, None),
         Some(id) => {
             let c = at.cards.computer(id).ok_or("computer_unknown")?;
@@ -139,7 +198,7 @@ pub fn plan(
             (id.clone(), Some(c.end))
         }
     };
-    if ask.computer.is_none() && at.cards.etc.join("computers").join(&id).exists() {
+    if computer.is_none() && at.cards.etc.join("computers").join(&id).exists() {
         return Err("no_random");
     }
     cards::end_ok(ask.end, now, cert.valid_before, has)?;
@@ -211,7 +270,7 @@ fn put(
         at.cards.etc.join(folder)
     };
     let path = dir.join(name);
-    let get = || (at.cards.read_policy)(&path, at.cards.owner_uid, LIST_MAX);
+    let get = || read(at, folder, name);
     let before = match std::fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         // there, but not to be read: not ours to write over
@@ -262,22 +321,13 @@ pub fn apply(at: &At, made: &Made, bind: &dyn Bind) -> Result<(), Failed> {
             return Err(("card", "another_card_there"));
         }
         put(at, &mut undo, "cards", &c.serial, &c.text()).map_err(|w| ("card", w))?;
-        let owners = read(at, &format!("owners/{}", m.customer));
         let row = made.owner_row.trim_end();
-        let has = owners.as_deref().and_then(|t| {
-            t.lines()
-                .find(|l| l.split(' ').next() == Some(c.serial.as_str()))
-        });
-        match has {
-            Some(l) if l == row => {}
-            Some(_) => return Err(("owner", "another_row_there")),
-            None => {
-                let text = with_line(owners, row).map_err(|w| ("owner", w))?;
-                if proof::owner_hash(&text, &c.serial).as_ref() != Some(&m.owner) {
-                    return Err(("owner", "owner_file"));
-                }
-                put(at, &mut undo, "owners", &m.customer, &text).map_err(|w| ("owner", w))?;
+        let owners = owners_with(at, &m.customer, &c.serial, row).map_err(|w| ("owner", w))?;
+        if let Some(text) = owners {
+            if proof::owner_hash(&text, &c.serial).as_ref() != Some(&m.owner) {
+                return Err(("owner", "owner_file"));
             }
+            put(at, &mut undo, "owners", &m.customer, &text).map_err(|w| ("owner", w))?;
         }
         match bind.look(&c.serial, &c.key) {
             Bound::Same => {}
@@ -290,7 +340,7 @@ pub fn apply(at: &At, made: &Made, bind: &dyn Bind) -> Result<(), Failed> {
             }
         }
         // last: from here on sshd takes the certificate
-        let ca = read(at, CA_FILE).ok_or(("ca", "unread"))?;
+        let ca = read(at, "", CA_FILE).ok_or(("ca", "unread"))?;
         let key = |l: &str| l.split(' ').nth(1).map(str::to_owned);
         if !ca.lines().any(|l| key(l) == key(&made.ca_line)) {
             let text = with_line(Some(ca), &made.ca_line).map_err(|w| ("ca", w))?;
@@ -450,6 +500,17 @@ fn bind_in(book: &Serials, word: &str, serial: &str, key: &str) -> bool {
     }
 }
 
+const FLAGS: [&str; 8] = [
+    "cert",
+    "customer",
+    "member",
+    "owner",
+    "end",
+    "expect-key",
+    "expect-ca",
+    "computer",
+];
+
 fn parse(args: &[String]) -> Option<(String, Ask, bool)> {
     let mut flags = std::collections::BTreeMap::new();
     let mut apply = false;
@@ -459,9 +520,7 @@ fn parse(args: &[String]) -> Option<(String, Ask, bool)> {
             apply = true;
             continue;
         }
-        let name = a
-            .strip_prefix("--")
-            .filter(|n| ["cert", "customer", "member", "owner", "end", "computer"].contains(n))?;
+        let name = a.strip_prefix("--").filter(|n| FLAGS.contains(n))?;
         if flags.insert(name, it.next()?.clone()).is_some() {
             return None;
         }
@@ -472,18 +531,17 @@ fn parse(args: &[String]) -> Option<(String, Ask, bool)> {
         member: flags.remove("member")?,
         owner: flags.remove("owner")?,
         end: flags.remove("end")?.parse().ok()?,
+        expect_key: flags.remove("expect-key")?,
+        expect_ca: flags.remove("expect-ca")?,
         computer: flags.remove("computer"),
     };
     Some((cert, ask, apply))
 }
 
-/// The certificate file as `ssh-keygen` writes it: one line, type and base64 first.
-fn cert_file(path: &Path) -> Option<Cert> {
-    let m = std::fs::symlink_metadata(path).ok()?;
-    if !m.is_file() || m.len() > 16 * 1024 {
-        return None;
-    }
-    let t = std::fs::read_to_string(path).ok()?;
+/// The certificate file as `ssh-keygen` writes it: one line, type and base64 first. Only
+/// `owner_uid` may have written it, and its folders (an absolute path, so never `/tmp`).
+fn cert_file(path: &Path, owner_uid: u32) -> Option<Cert> {
+    let t = proof::read_host_policy(path, owner_uid, 16 * 1024)?;
     let line = t.strip_suffix('\n').unwrap_or(&t);
     if line.contains('\n') {
         return None;
@@ -493,8 +551,9 @@ fn cert_file(path: &Path) -> Option<Cert> {
 
 pub fn cmd(args: &[String]) -> Result<u8, String> {
     use std::os::unix::fs::MetadataExt;
-    let (path, ask, go) = parse(args).ok_or("card-register --cert <file> --customer <c> --member <m> --owner <base64 point> --end <unix> [--computer c-…] [--apply]")?;
-    let cert = cert_file(Path::new(&path)).ok_or("the certificate could not be read")?;
+    let (path, ask, go) = parse(args).ok_or("card-register --cert <file> --customer <c> --member <m> --owner <base64 point> --end <unix> --expect-key SHA256:… --expect-ca SHA256:… [--computer c-…] [--apply]")?;
+    let cert = cert_file(Path::new(&path), 0)
+        .ok_or("the certificate could not be read (an absolute path, root's alone)")?;
     let store = std::fs::symlink_metadata(crate::site_operation_dispatch::STORE)
         .map_err(|e| e.to_string())?;
     let uid = crate::site_operation_worker::store_uid()?;
@@ -574,6 +633,8 @@ mod tests {
             member: "m-01".into(),
             owner: owner_point(2),
             end: NOW + 8000,
+            expect_key: KEY.into(),
+            expect_ca: FP_B.into(),
             computer: None,
         }
     }
@@ -736,11 +797,15 @@ mod tests {
             x
         };
         // the connection key of a card that is there
-        no(
-            &ask(),
-            &with(&|x| x.key_fp = FP_A.into()),
-            "key_on_another_card",
-        );
+        let said = Ask {
+            expect_key: FP_A.into(),
+            ..ask()
+        };
+        let there = with(&|x| x.key_fp = FP_A.into());
+        no(&said, &there, "key_on_another_card");
+        // a certificate put in the place of the one the sheet is about
+        no(&ask(), &there, "not_the_key_said");
+        no(&ask(), &with(&|x| x.ca_fp = FP_A.into()), "not_the_ca_said");
         no(
             &ask(),
             &with(&|x| x.key_id = "mac".into()),
@@ -809,6 +874,124 @@ mod tests {
         no(&ask(), &c, "card_was_stopped");
     }
 
+    /// The last row that fits is taken, the next one is refused before anything is written.
+    #[test]
+    fn an_owner_file_is_never_made_too_long_to_read() {
+        let h = host();
+        let path = h.0 .0.join("ez2/owners/acmetrade");
+        let row = |n: usize| proof::owner_row(&format!("{n:016x}"), &owner_point(2)).unwrap();
+        let mut t = fs::read_to_string(&path).unwrap();
+        let mut n = 0x1000;
+        while t.len() + 2 * row(n).len() <= proof::OWNER_FILE_MAX {
+            t.push_str(&row(n));
+            n += 1;
+        }
+        h.write("ez2/owners/acmetrade", &t);
+        let made = planned(&h, &ask(), &cert()).unwrap();
+        h.with(|at| apply(at, &made, &Book::default())).unwrap();
+        let full = fs::read_to_string(&path).unwrap();
+        assert!(full.len() <= proof::OWNER_FILE_MAX && full.len() > t.len());
+        let other = Cert {
+            key_id: "ez2s-00000000000000fe-pc".into(),
+            key_fp: "SHA256:bVdmP2YHfF2JNMoysBJ3o8D1uZGg0hklmWk8erberVc".into(),
+            ..cert()
+        };
+        let a = Ask {
+            expect_key: other.key_fp.clone(),
+            ..ask()
+        };
+        let before = files(&h);
+        let id = || Some("c-00000000000000cc".to_owned());
+        let no = h.with(|at| plan(at, &a, &other, NOW, id));
+        assert_eq!(no, Err("owner_file_full"));
+        assert_eq!(files(&h), before, "reason: full");
+    }
+
+    /// Killed after the card's file: the same words again go on with the same computer.
+    #[test]
+    fn cut_short_it_goes_on_with_the_same_computer() {
+        let h = host();
+        let made = planned(&h, &ask(), &cert()).unwrap();
+        h.write(&format!("ez2/computers/{ID}"), &made.computer.text());
+        h.write(&format!("ez2/cards/{NEW}"), &made.card.text());
+        let other = || Some("c-00000000000000cc".to_owned());
+        let again = h.with(|at| plan(at, &ask(), &cert(), NOW, other)).unwrap();
+        assert_eq!(again, made);
+        let book = Book::default();
+        h.with(|at| apply(at, &again, &book)).unwrap();
+        assert_eq!(book.look(NEW, KEY), Bound::Same);
+        assert!(!h.0 .0.join("ez2/computers/c-00000000000000cc").exists());
+    }
+
+    /// Run by [`what_is_written_can_be_read_by_the_gate_whatever_the_umask`] in a child started
+    /// under `umask 077` (the umask is the whole process's: never changed here).
+    #[test]
+    #[ignore = "run only as the child of the umask test"]
+    fn umask_child_registers() {
+        use std::os::unix::fs::PermissionsExt;
+        if std::env::var_os("AIB_CARDWRITE_CHILD").is_none() {
+            return;
+        }
+        let h = host();
+        let mode = |name: &str| {
+            let m = fs::metadata(h.0 .0.join("ez2").join(name)).unwrap();
+            m.permissions().mode() & 0o777
+        };
+        let made = planned(&h, &ask(), &cert()).unwrap();
+        let all = [
+            format!("computers/{ID}"),
+            format!("cards/{NEW}"),
+            "owners/acmetrade".to_owned(),
+            CA_FILE.to_owned(),
+        ];
+        // the way back first: what it puts back is read by the gate as well
+        let broken = Book {
+            broken: true,
+            ..Book::default()
+        };
+        assert!(h.with(|at| apply(at, &made, &broken)).unwrap_err().undone);
+        assert_eq!(mode(&all[2]), 0o644, "reason: umask_cut_the_way_back");
+        h.with(|at| apply(at, &made, &Book::default())).unwrap();
+        for f in &all {
+            assert_eq!(mode(f), 0o644, "reason: umask_cut_mode {f}");
+        }
+    }
+
+    #[test]
+    fn what_is_written_can_be_read_by_the_gate_whatever_the_umask() {
+        let out = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "umask 077 && exec \"$1\" --exact cardwrite::tests::umask_child_registers --ignored --nocapture",
+                "sh",
+            ])
+            .arg(std::env::current_exe().unwrap())
+            .env("AIB_CARDWRITE_CHILD", "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success() && said.contains("1 passed"),
+            "{said}{err}"
+        );
+    }
+
+    /// The certificate file is root's alone, its folders too.
+    #[test]
+    fn a_certificate_file_somebody_else_may_write_is_not_read() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // every folder above must be the owner's as well, so a good one cannot be made here: the
+        // reader's own tests have it; that it is the reader is what is looked at
+        let h = host();
+        let p = h.0 .0.join("c.pub");
+        fs::write(&p, "ssh-ed25519-cert-v01@openssh.com AAAA\n").unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o666)).unwrap();
+        let me = fs::metadata(&p).unwrap().uid();
+        assert!(cert_file(&p, me).is_none());
+        assert!(cert_file(Path::new("c.pub"), me).is_none());
+    }
+
     #[test]
     fn an_end_moves_once_from_what_it_was() {
         let h = host();
@@ -837,7 +1020,8 @@ mod tests {
     #[test]
     fn the_command_line_is_read_whole_or_not() {
         let v = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
-        let good = "--cert /c --customer a --member m --owner o --end 5";
+        let good =
+            "--cert /c --customer a --member m --owner o --end 5 --expect-key k --expect-ca s";
         let (cert, a, go) = parse(&v(good)).unwrap();
         assert_eq!(
             (cert.as_str(), a.end, a.computer, go),
@@ -846,14 +1030,18 @@ mod tests {
         assert!(parse(&v(&format!("{good} --apply"))).unwrap().2);
         for bad in [
             "--apply",
-            "--cert /c --customer a --member m --owner o",
-            "--cert /c --customer a --member m --owner o --end x",
-            "--cert /c --cert /d --customer a --member m --owner o --end 5",
-            "--cert /c --customer a --member m --owner o --end 5 --role owner",
-            "--cert /c --customer a --member m --owner o --end 5 --apply --apply",
-            "--cert /c --customer a --member m --owner o --end 5 --computer",
+            "--cert /c --customer a --member m --owner o --expect-key k --expect-ca s",
+            "--cert /c --customer a --member m --owner o --end x --expect-key k --expect-ca s",
+            "--cert /c --customer a --member m --owner o --end 5 --expect-ca s",
+            "--cert /c --customer a --member m --owner o --end 5 --expect-key k",
         ] {
             assert!(parse(&v(bad)).is_none(), "reason: {bad}");
+        }
+        for more in ["--cert /d", "--role owner", "--apply --apply", "--computer"] {
+            assert!(
+                parse(&v(&format!("{good} {more}"))).is_none(),
+                "reason: {more}"
+            );
         }
     }
 }

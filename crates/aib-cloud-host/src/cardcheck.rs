@@ -28,11 +28,11 @@ fn bindings(book: &Serials) -> Option<Vec<(String, Option<String>)>> {
         if name.starts_with(".tmp-") {
             continue;
         }
-        let key = std::fs::read_to_string(book.dir.join(&name))
-            .ok()
-            .and_then(|t| t.strip_suffix('\n').map(str::to_owned))
-            // the gate's own reading decides: owner, mode, one line
-            .filter(|k| hex_code(&name) && book.look(&name, k) == Bound::Same);
+        // the gate's own reading decides: owner, mode, one line
+        let key = Some(&name)
+            .filter(|n| hex_code(n))
+            .and_then(|n| book.held(n))
+            .filter(|k| book.look(&name, k) == Bound::Same);
         out.push((name, key));
     }
     out.sort();
@@ -177,6 +177,35 @@ mod tests {
         fs::remove_file(dir.join("00000000000000ff")).unwrap();
         fs::remove_file(dir.join(SERIAL)).unwrap();
         assert_eq!(check(&h, NOW), ("cards 0 bad 0\n".to_owned(), 1));
+    }
+
+    /// The folder is the gate account's: what it may put there neither holds root up nor is read.
+    #[test]
+    fn a_link_or_a_pipe_in_the_gates_folder_is_only_unread() {
+        let h = Host::new();
+        h.owner_key(1);
+        bind(&h, SERIAL, FP_A);
+        let p = h.0 .0.join("gate/serials").join(SERIAL);
+        let unread = format!("bad {SERIAL} binding_unread\ncards 1 bad 1\n");
+        // a link to a file that would be taken
+        let good = h.0 .0.join("good");
+        fs::rename(&p, &good).unwrap();
+        std::os::unix::fs::symlink(&good, &p).unwrap();
+        assert_eq!(check(&h, NOW), (unread.clone(), 1), "reason: link");
+        fs::remove_file(&p).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", &p).unwrap();
+        assert_eq!(check(&h, NOW), (unread.clone(), 1), "reason: device");
+        fs::remove_file(&p).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .args(["-m", "600"])
+            .arg(&p)
+            .status();
+        assert!(made.unwrap().success());
+        assert_eq!(check(&h, NOW), (unread.clone(), 1), "reason: pipe");
+        // longer than a fingerprint, its first bytes one
+        fs::remove_file(&p).unwrap();
+        bind(&h, SERIAL, &format!("{FP_A}\n{}", "x".repeat(4096)));
+        assert_eq!(check(&h, NOW), (unread, 1), "reason: long");
     }
 
     /// Anything that would turn the card away is found here first.

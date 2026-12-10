@@ -113,3 +113,43 @@ k cardwrite.rs '    if c.end != from {' '    if c.end != from && c.end < from { 
 k cardcall.rs '    if p.member.as_ref().is_some_and(|m| *m != who.computer.member) {' \
   '    if p.member.as_ref().is_some_and(|m| *m != who.computer.member) && false { // knife' \
   cardcall::tests::a_plan_is_looked_at_as_a_line_is
+# ---- afb95's review of 80f2146b98
+# CG30 what is written is readable by root alone under a strict umask
+k site_operation_worker.rs '    f.set_permissions(std::fs::Permissions::from_mode(mode))?;' \
+  '    f.set_permissions(std::fs::Permissions::from_mode(mode & 0o600))?; // knife' \
+  cardwrite::tests::what_is_written_can_be_read_by_the_gate_whatever_the_umask
+# CG31 an owner file grows past what its readers read
+k cardwrite.rs '    if text.len() > proof::OWNER_FILE_MAX {' '    if text.len() > proof::OWNER_FILE_MAX && false { // knife' \
+  cardwrite::tests::an_owner_file_is_never_made_too_long_to_read
+# CG32 another connection key than the sheet says is registered
+k cardwrite.rs '    if cert.key_fp != ask.expect_key {' '    if cert.key_fp != ask.expect_key && false { // knife' \
+  cardwrite::tests::what_may_not_be_registered
+# CG33 another signing key than the sheet says goes into ca.pub
+k cardwrite.rs '    if cert.ca_fp != ask.expect_ca {' '    if cert.ca_fp != ask.expect_ca && false { // knife' \
+  cardwrite::tests::what_may_not_be_registered
+# CG34 a site is opened though the card was stopped while it waited
+k sitecreaterun.rs '    if let Some(Err(word)) = still.map(|s| s()) {' \
+  '    if let Some(Err(word)) = still.map(|s| s().or(Ok::<(), &str>(()))) { // knife' \
+  sitecreaterun::tests::a_card_stopped_while_it_waited_opens_no_site
+# CG35 a site goes live though the card was stopped while it waited
+k sitelive.rs '    let go = || match still() {' '    let go = || match still().or(Ok::<(), &str>(())) { // knife' \
+  sitelive::tests::golive_runs_holding_the_host_lock
+# CG36 a push goes on though the card was stopped while it waited
+k site_push_run.rs '    if let Err(code) = host.still() {' '    if let Err(code) = host.still().or(Ok::<(), &str>(())) { // knife' \
+  site_push_run::tests::a_card_stopped_while_it_waited_changes_no_site
+# CG37 a push is taken back though the card was stopped while it waited
+k site_push_run.rs '    if let Err(word) = host.still() {' '    if let Err(word) = host.still().or(Ok::<(), &str>(())) { // knife' \
+  site_push_run::tests::a_card_stopped_while_it_waited_changes_no_site
+# CG38 a binding others may read or write is taken
+k gate.rs '        if !self.kept(&p, false) {' '        if !self.kept(&p, false) && false { // knife' \
+  cardcheck::tests::what_would_turn_a_card_away_is_named
+# CG39 a run cut short leaves its card without a way on
+k cardwrite.rs '    let computer = ask.computer.clone().or(begun.map(|c| c.computer));' \
+  '    let computer = ask.computer.clone().or(begun.map(|c| c.computer).filter(|_| false)); // knife' \
+  cardwrite::tests::cut_short_it_goes_on_with_the_same_computer
+# CG40 another connection key under the same serial comes in
+k cards.rs '    if card.key != shown.key {' '    if card.key != shown.key && false { // knife' \
+  cards::tests::anything_else_shown_is_refused
+# CG41 a card of another customer's computer comes in
+k cards.rs '    if computer.customer != customer {' '    if computer.customer != customer && false { // knife' \
+  cards::tests::anything_else_shown_is_refused

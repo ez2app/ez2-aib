@@ -25,6 +25,7 @@ use crate::stoplist::{self, Stopped};
 use aib_cloud::customer::{parse_owner_request, Operation, OwnerRequest, Request};
 use aib_cloud::roster::{self, KeyUse, Scope};
 use aib_cloud::site::{record_tenant, valid_code};
+use aib_cloud_host::site_operation_proof::OWNER_FILE_MAX;
 use std::path::Path;
 
 /// The largest site record read.
@@ -347,7 +348,7 @@ pub fn planned(at: &At, p: &Planned, now: u64) -> Result<(), &'static str> {
     // the key root checks the signature with is the one this computer was registered with
     if p.signed {
         let path = at.cards.etc.join("owners").join(&p.customer);
-        let key = (at.cards.read_policy)(&path, at.cards.owner_uid, 8192)
+        let key = (at.cards.read_policy)(&path, at.cards.owner_uid, OWNER_FILE_MAX)
             .and_then(|t| aib_cloud_host::site_operation_proof::owner_hash(&t, &p.serial))
             .ok_or("owner_unread")?;
         if key != who.computer.owner {

@@ -937,18 +937,34 @@ impl Serials<'_> {
         match std::fs::symlink_metadata(&p) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Bound::Free,
             Err(_) => Bound::No,
-            Ok(_) if !self.kept(&p, false) => Bound::No,
-            Ok(_) => match std::fs::read_to_string(&p) {
-                Ok(t) if t.strip_suffix('\n').is_some_and(fp_ok) => {
-                    if t.trim_end() == key_fp {
-                        Bound::Same
-                    } else {
-                        Bound::No
-                    }
-                }
-                _ => Bound::No,
-            },
+            Ok(_) if self.held(code).as_deref() == Some(key_fp) => Bound::Same,
+            Ok(_) => Bound::No,
         }
+    }
+
+    /// The key the code is bound to, when its file is one this account alone writes and holds one
+    /// fingerprint. The folder is the gate account's: a link is not followed, a pipe is not waited
+    /// for and no more is read than a fingerprint's length (afb95 L5: root reads here too).
+    pub fn held(&self, code: &str) -> Option<String> {
+        use std::io::Read;
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        let p = self.dir.join(code);
+        if !self.kept(&p, false) {
+            return None;
+        }
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+            .open(&p)
+            .ok()?;
+        // what was opened, not what had the name a moment ago
+        let m = f.metadata().ok()?;
+        if !m.is_file() || m.uid() != self.owner_uid {
+            return None;
+        }
+        let mut t = String::new();
+        f.take(64).read_to_string(&mut t).ok()?;
+        t.strip_suffix('\n').filter(|k| fp_ok(k)).map(str::to_owned)
     }
 
     /// Bind the code to this key: the whole line goes into a new temporary file in the same folder,

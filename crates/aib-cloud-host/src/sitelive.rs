@@ -565,9 +565,15 @@ pub enum GoLiveEnd {
 /// be given back after the run is [`GoLiveEnd::Left`]: a person looks at the entry and the lock.
 pub fn golive_locked(
     lock: (&crate::opstore::LockPaths, &str, u32),
+    still: &dyn Fn() -> Result<(), &'static str>,
     go: impl FnOnce() -> GoLiveEnd,
 ) -> GoLiveEnd {
     let (p, op, pid) = lock;
+    // the card again, now that the lock is held: it may have been stopped while this waited
+    let go = || match still() {
+        Ok(()) => go(),
+        Err(code) => GoLiveEnd::Failed(code, "the card may not any more".to_owned()),
+    };
     match crate::opstore::under_lock(p, op, pid, || Ok(go())) {
         Ok(end) => end,
         Err(e) if e.starts_with("done, but") => GoLiveEnd::Left(e),
@@ -3112,7 +3118,7 @@ mod tests {
         );
         std::fs::write(&p.lock, &held).unwrap();
         let mut ran = false;
-        let end = golive_locked((&p, me, 5151), || {
+        let end = golive_locked((&p, me, 5151), &|| Ok(()), || {
             ran = true;
             GoLiveEnd::Live
         });
@@ -3126,7 +3132,7 @@ mod tests {
             "reason: golive_holder_kept"
         );
         std::fs::remove_file(&p.lock).unwrap();
-        let end = golive_locked((&p, me, 5151), || {
+        let end = golive_locked((&p, me, 5151), &|| Ok(()), || {
             if p.lock.exists() {
                 GoLiveEnd::Live
             } else {
@@ -3135,6 +3141,21 @@ mod tests {
         });
         assert_eq!(end, GoLiveEnd::Live, "reason: golive_holds_the_lock");
         assert!(!p.lock.exists(), "reason: golive_gives_the_lock_back");
+        // a card stopped while it waited for the lock: asked with the lock held, nothing is done
+        let (asked, mut ran) = (std::cell::Cell::new(false), false);
+        let still = || {
+            asked.set(p.lock.exists());
+            Err("card_stopped")
+        };
+        let end = golive_locked((&p, me, 5151), &still, || {
+            ran = true;
+            GoLiveEnd::Live
+        });
+        assert!(
+            asked.get() && !ran && matches!(end, GoLiveEnd::Failed("card_stopped", _)),
+            "reason: golive_of_a_stopped_card {end:?}"
+        );
+        assert!(!p.lock.exists(), "reason: golive_refused_gives_it_back");
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -308,8 +308,12 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
     }
     let (verify_at, der) = alive(at, op, &plan_id, s.issued, s.expires)?;
     // root's own files from here
-    let owner = (at.read_policy)(&at.etc.join("owners").join(gate_tenant), at.root_uid, 8192)
-        .ok_or("no_owner")?;
+    let owner = (at.read_policy)(
+        &at.etc.join("owners").join(gate_tenant),
+        at.root_uid,
+        proof::OWNER_FILE_MAX,
+    )
+    .ok_or("no_owner")?;
     let zone = (at.read_policy)(
         &at.etc.join("site-create-zones").join(gate_tenant),
         at.root_uid,
@@ -489,9 +493,11 @@ fn all_tables(tables: &Path, rule: TableRule) -> Option<Vec<gate::Ct>> {
     Some(all)
 }
 
-/// Write `text` to `dir/name` through a new file in the same folder, synced, then renamed.
+/// Write `text` to `dir/name` through a new file in the same folder, synced, then renamed. Its
+/// mode is `mode` whatever the umask is: a sheet run with 077 would else leave a file the gate's
+/// account cannot read, and root, who reads it back, would not notice.
 pub(crate) fn replace(dir: &Path, name: &str, text: &str, mode: u32) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let tmp = dir.join(format!(".{name}.new"));
     let _ = std::fs::remove_file(&tmp);
     let mut f = std::fs::OpenOptions::new()
@@ -500,6 +506,7 @@ pub(crate) fn replace(dir: &Path, name: &str, text: &str, mode: u32) -> std::io:
         .mode(mode)
         .custom_flags(nix::libc::O_NOFOLLOW)
         .open(&tmp)?;
+    f.set_permissions(std::fs::Permissions::from_mode(mode))?;
     f.write_all(text.as_bytes())?;
     f.sync_all()?;
     std::fs::rename(&tmp, dir.join(name))?;
@@ -1113,6 +1120,11 @@ pub(crate) fn card_still(card: Option<&Planned>) -> Result<(), &'static str> {
         .and_then(cardcall::planned_here)
 }
 
+/// What an opening asks under its lock: always the card, also when nobody told which one it is.
+fn opening_still(card: Option<Planned>) -> Option<crate::sitecreaterun::Still> {
+    Some(Box::new(move || card_still(card.as_ref())))
+}
+
 impl Does for HostDoes {
     fn for_card(&mut self, card: &Planned) {
         self.card = Some(card.clone());
@@ -1187,10 +1199,9 @@ impl Does for HostDoes {
         };
         let op = crate::opstore::op_id(crate::probe::unix_now(), r4);
         // the whole of it, the way back too, holding the host lock (f163c M1, 3e53b L8)
-        let end = crate::sitelive::golive_locked((&paths, &op, std::process::id()), || {
-            if let Err(code) = card_still(self.card.as_ref()) {
-                return GoLiveEnd::Failed(code, "the card may not any more".to_owned());
-            }
+        let lock = (&paths, op.as_str(), std::process::id());
+        let still = || card_still(self.card.as_ref());
+        let end = crate::sitelive::golive_locked(lock, &still, || {
             golive_entry(
                 &mut crate::sitecreatecmd::HostRunner,
                 &mut crate::owndomain_entry::CurlHttp,
@@ -1264,11 +1275,10 @@ impl Does for HostDoes {
         let Ok(place) = crate::opstore::OpPlace::host() else {
             return Done::NeedsRecovery("unavailable");
         };
-        let card = self.card.clone();
         let mut steps = e1::HostSteps {
             place,
             paths: crate::sitecreatecmd::HostPaths::host(),
-            still: Some(Box::new(move || card_still(card.as_ref()))),
+            still: opening_still(self.card.clone()),
             refused: None,
         };
         let end = e1::run(
@@ -1370,11 +1380,10 @@ impl Does for HostDoes {
         let Ok(place) = crate::opstore::OpPlace::host() else {
             return Done::NeedsRecovery("unavailable");
         };
-        let card = self.card.clone();
         let mut steps = e1::HostSteps {
             place,
             paths: crate::sitecreatecmd::HostPaths::host(),
-            still: Some(Box::new(move || card_still(card.as_ref()))),
+            still: opening_still(self.card.clone()),
             refused: None,
         };
         let end = e1::run(
@@ -2256,6 +2265,8 @@ pub(crate) mod tests {
     #[test]
     fn a_host_not_told_the_card_refuses() {
         assert_eq!(card_still(None), Err("card_stopped"));
+        let still = opening_still(None).map(|s| s());
+        assert_eq!(still, Some(Err("card_stopped")), "reason: opening");
     }
 
     /// 08de5 M2.

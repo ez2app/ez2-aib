@@ -581,15 +581,32 @@ pub trait Steps {
     }
 }
 
+/// Whether the card that asked may still; a word when not.
+pub type Still = Box<dyn Fn() -> Result<(), &'static str>>;
+
 pub struct HostSteps {
     pub place: opstore::OpPlace,
     pub paths: HostPaths,
     /// Asked under the host lock before the clone: whether the card that asked for the site may
-    /// still (a word when not). `None`: the opening was not asked for on a card.
-    #[allow(clippy::type_complexity)]
-    pub still: Option<Box<dyn Fn() -> Result<(), &'static str>>>,
+    /// still. `None`: the opening was not asked for on a card.
+    pub still: Option<Still>,
     /// The word [`HostSteps::still`] refused with: nothing was made.
     pub refused: Option<&'static str>,
+}
+
+/// The code of the new site, picked under the lock right before the clone; the card is asked
+/// first, and its refusal kept in `refused`.
+fn pick(
+    still: Option<&Still>,
+    refused: &mut Option<&'static str>,
+    code: &str,
+    taken: &[String],
+) -> Result<String, String> {
+    if let Some(Err(word)) = still.map(|s| s()) {
+        *refused = Some(word);
+        return Err(format!("{word}: the card may not any more"));
+    }
+    sitecreatecmd::chosen(code)(taken)
 }
 
 impl Steps for HostSteps {
@@ -603,14 +620,7 @@ impl Steps for HostSteps {
             domain,
             &self.paths.creating,
             || sitecreatecmd::see(domain, &records, tenant),
-            // picked under the lock, right before the clone
-            |taken| {
-                if let Some(Err(word)) = still.as_ref().map(|s| s()) {
-                    *refused = Some(word);
-                    return Err(format!("{word}: the card may not any more"));
-                }
-                sitecreatecmd::chosen(code)(taken)
-            },
+            |taken| pick(still.as_ref(), refused, code, taken),
             opstore::BY_CUSTOMER_KEY,
             &mut HostRunner,
         )
@@ -898,6 +908,25 @@ mod tests {
     }
 
     /// An abandoned opening's code is never given again, though nothing holds it.
+    /// Asked under the lock, before the code is picked and anything is cloned.
+    #[test]
+    fn a_card_stopped_while_it_waited_opens_no_site() {
+        let (stopped, fine): (Still, Still) =
+            (Box::new(|| Err("card_stopped")), Box::new(|| Ok(())));
+        let mut refused = None;
+        let no = pick(Some(&stopped), &mut refused, "site9", &[]);
+        assert!(
+            no.is_err_and(|e| e.starts_with("card_stopped: ")),
+            "reason: opened"
+        );
+        assert_eq!(refused, Some("card_stopped"), "reason: refused_word");
+        for still in [Some(&fine), None] {
+            let mut refused = None;
+            let code = pick(still, &mut refused, "site9", &[]);
+            assert_eq!((code.as_deref(), refused), (Ok("site9"), None));
+        }
+    }
+
     #[test]
     fn an_abandoned_openings_code_stays_given() {
         let places = scratch("abandoned");

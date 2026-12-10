@@ -81,8 +81,12 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Signed, &'static str> {
     }
     let (when, der) = worker::alive(at, op, &plan_id, p.issued, p.expires)?;
     // root's own files from here
-    let owner = (at.read_policy)(&at.etc.join("owners").join(&customer), at.root_uid, 8192)
-        .ok_or("no_owner")?;
+    let owner = (at.read_policy)(
+        &at.etc.join("owners").join(&customer),
+        at.root_uid,
+        proof::OWNER_FILE_MAX,
+    )
+    .ok_or("no_owner")?;
     let plan = p.proof_plan().ok_or("bad_plan")?;
     proof::verify(&plan, &customer, &serial, when, &owner, None, &der).map_err(|_| "forbidden")?;
     if !signedplan::open_for(worker::op_place(at), &customer, &p.action) {

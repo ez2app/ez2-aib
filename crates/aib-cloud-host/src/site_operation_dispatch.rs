@@ -1195,8 +1195,12 @@ pub fn apply(at: OpPlace, t: &Tenant, json: &str, now: u64, worker: &dyn Worker)
     if s.id() != p.plan_id || s.tenant != t.name || s.serial != t.serial {
         return Err(());
     }
-    let owner =
-        (at.read_policy)(&at.etc.join("owners").join(t.name), at.root_uid, 8192).ok_or(())?;
+    let owner = (at.read_policy)(
+        &at.etc.join("owners").join(t.name),
+        at.root_uid,
+        proof::OWNER_FILE_MAX,
+    )
+    .ok_or(())?;
     let zone = zone(at, t.name);
     let plan = s.proof_plan().ok_or(())?;
     // a plan already used: prove it is still this owner's signature, then answer the same operation

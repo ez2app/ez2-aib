@@ -632,8 +632,8 @@ pub fn undo(host: &mut dyn PushHost, state: &Path, u: &UndoJob) -> Done {
     let Some(_lock) = crate::site_operation_worker::take_lock(&dir.join(".lock")) else {
         return Done::Failed("unavailable");
     };
-    if let Err(code) = host.still() {
-        return Done::Failed(code);
+    if let Err(word) = host.still() {
+        return Done::Failed(word);
     }
     // the gate's look at the ledger was before this lock: look again
     let Ok(text) = ledger_text(&dir) else {
