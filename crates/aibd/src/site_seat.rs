@@ -716,6 +716,28 @@ pub const REOPEN: &str = "site_seat_reopen";
 /// Site seats are not open on Windows yet (no system sandbox holds the AI to its folder).
 pub const NOT_ON_WINDOWS: &str = "site_seat_windows";
 
+/// The folder in the seat's record is not the one aibd made for it.
+pub const FOLDER: &str = "site_seat_folder";
+
+/// The seat's own folder, as aibd names it, when `cwd` (its record's) is that one: neither is a link
+/// and both are the same real folder. A link higher up is the computer's own matter. The record is a
+/// file any program of this account can change, and aibd reads what is pushed from that folder.
+pub fn own_folder(
+    sessions: &Path,
+    seat: &str,
+    cwd: &str,
+) -> Result<std::path::PathBuf, &'static str> {
+    let own = crate::seats::seat_home(sessions, seat);
+    let real = |p: &Path| {
+        let m = std::fs::symlink_metadata(p).ok()?;
+        (seat_ok(seat) && m.is_dir()).then(|| p.canonicalize().ok())?
+    };
+    match (real(&own), real(Path::new(cwd))) {
+        (Some(a), Some(b)) if a == b => Ok(own),
+        _ => Err(FOLDER),
+    }
+}
+
 /// Why no site seat opens or works on this computer.
 pub fn closed_on(windows: bool) -> Option<&'static str> {
     windows.then_some(NOT_ON_WINDOWS)
@@ -1628,6 +1650,7 @@ pub(crate) fn refuse(status: axum::http::StatusCode, code: &str) -> axum::respon
         NOT_ON_WINDOWS => "managing a site is not open on Windows yet: ask the person to use a Mac",
         "site_card_expired" => "this customer's access has expired: ask the person to get a new code",
         crate::site_bind::NOT_BOUND => "this partner may not work on this site: ask the person to bind it on the site's row",
+        FOLDER => "this partner's folder is not its own any more: ask the person to end it on the site's row and bind a new one",
         crate::site_bind::CHANGED => "what this partner was allowed has changed since the person agreed: ask the person to open it again from the site's row",
         c => c,
     };
@@ -1665,7 +1688,12 @@ pub async fn seat_act(
         Err(c) => return refuse(StatusCode::BAD_REQUEST, c),
     };
     let data = crate::registry::data_of(&st);
-    let root = Some(std::path::PathBuf::from(&meta.cwd)).filter(|p| !p.as_os_str().is_empty());
+    let (sessions, own) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());
+    let root =
+        match tokio::task::spawn_blocking(move || own_folder(&sessions, &own, &meta.cwd)).await {
+            Ok(Ok(p)) => p,
+            _ => return refuse(StatusCode::FORBIDDEN, FOLDER),
+        };
     let sid = seat_id.to_owned();
     let listening = Listening::on(seat_id);
     let gone = listening.0.clone();
@@ -1688,8 +1716,7 @@ pub async fn seat_act(
             rt.spawn(async move { changed(&st).await });
         }),
     };
-    let done =
-        tokio::task::spawn_blocking(move || call(&data, &sid, root.as_deref(), &ask, &by)).await;
+    let done = tokio::task::spawn_blocking(move || call(&data, &sid, Some(&root), &ask, &by)).await;
     let over = *over.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(code) = over {
         // beside the answer: the stop takes seconds
@@ -2977,6 +3004,72 @@ mod tests {
             )
             .is_none(),
             "reason: window_words_over_24h"
+        );
+    }
+
+    /// aibd reads what is pushed from the folder in the seat's record: only its own.
+    #[cfg(unix)]
+    #[test]
+    fn a_site_seat_works_in_its_own_folder_only() {
+        use std::os::unix::fs::symlink;
+        let d = tempfile::tempdir().unwrap();
+        // as on a Mac: a name with a space, and a link higher up
+        let real = d.path().join("Application Support");
+        std::fs::create_dir_all(real.join("sessions")).unwrap();
+        symlink(&real, d.path().join("link")).unwrap();
+        let sessions = real.join("sessions");
+        let home = |s: &str| crate::seats::seat_home(&sessions, s);
+        let ask = |s: &str, cwd: &Path| own_folder(&sessions, s, cwd.to_str().unwrap());
+        assert_eq!(ask("seat_a", &home("seat_a")), Err(FOLDER));
+        for s in ["seat_a", "seat_b"] {
+            std::fs::create_dir_all(home(s)).unwrap();
+        }
+        let own = home("seat_a");
+        assert_eq!(
+            ask("seat_a", &own),
+            Ok(own.clone()),
+            "reason: own_folder_refused"
+        );
+        let by_link = d.path().join("link").join(own.strip_prefix(&real).unwrap());
+        assert_eq!(
+            ask("seat_a", &by_link),
+            Ok(own.clone()),
+            "reason: link_above_refused"
+        );
+        for other in [home("seat_b"), real.clone(), "".into()] {
+            assert_eq!(
+                ask("seat_a", &other),
+                Err(FOLDER),
+                "reason: other_folder {other:?}"
+            );
+        }
+        // the folder itself made a link to another one
+        std::fs::remove_dir(&own).unwrap();
+        symlink(home("seat_b"), &own).unwrap();
+        assert_eq!(ask("seat_a", &own), Err(FOLDER), "reason: folder_is_a_link");
+        assert_eq!(
+            ask("seat_a", &home("seat_b")),
+            Err(FOLDER),
+            "reason: link_followed"
+        );
+    }
+
+    /// Looked at before every start and at every tool.
+    #[test]
+    fn the_seats_folder_is_looked_at_at_the_start_and_at_every_tool() {
+        let seats = include_str!("seats.rs");
+        let start = &seats[seats.find("pub(crate) async fn start_session(").unwrap()..];
+        let look = start.find("crate::site_seat::own_folder(&sessions, &id, &dir)");
+        assert!(
+            look.is_some() && look < start.find("s.start_gated("),
+            "reason: start_in_any_folder"
+        );
+        let act = include_str!("site_seat.rs");
+        let act = &act[act.find("pub async fn seat_act(").unwrap()..];
+        let look = act.find("own_folder(&sessions, &own, &meta.cwd)");
+        assert!(
+            look.is_some() && look < act.find("Some(&root), &ask, &by)"),
+            "reason: tool_in_any_folder"
         );
     }
 

@@ -692,6 +692,12 @@ pub fn site_in(lines: &[String], code: &str) -> Result<String, &'static str> {
 /// page's site row belongs to, an unexpired owner card): asked before the owner is, so a seat is
 /// never opened on a site that card does not have. No other card is tried.
 pub fn site_on_card(data: &Path, card: &str, code: &str) -> Result<(String, String), &'static str> {
+    let (customer, lines) = sites_on_card(data, card)?;
+    Ok((customer, site_in(&lines, code)?))
+}
+
+/// The customer `card` is kept for and the host's lines of its sites ([`site_in`] reads them).
+pub fn sites_on_card(data: &Path, card: &str) -> Result<(String, Vec<String>), &'static str> {
     let row = load(data)
         .into_iter()
         .find(|r| r.id == card && r.role == "owner")
@@ -715,7 +721,7 @@ pub fn site_on_card(data: &Path, card: &str, code: &str) -> Result<(String, Stri
     if lines.iter().any(|l| l == "gate_refused") || rc != Some(0) {
         return Err(refused_code(&lines));
     }
-    Ok((row.customer, site_in(&lines, code)?))
+    Ok((row.customer, lines))
 }
 
 /// The card calls for one customer's sites go through: that customer's unexpired owner card, the
@@ -1937,19 +1943,29 @@ pub async fn remove(st: AppState, body: Value, by: String) -> Response {
     let id = req.id.clone();
     let gone = tokio::task::spawn_blocking(move || {
         let mut rows = load(&data);
-        let before = rows.len();
-        rows.retain(|r| r.id != id);
-        if rows.len() == before {
+        let Some(i) = rows.iter().position(|r| r.id == id) else {
             return Err("ez2_host_unknown");
-        }
+        };
+        let customer = rows.remove(i).customer;
+        rows.retain(|r| r.id != id);
         let _ = std::fs::remove_file(cert_file(&data, &id));
-        save(&data, &rows)
+        save(&data, &rows).map(|()| customer)
     })
     .await
     .unwrap_or(Err("store"));
-    if let Err(why) = gone {
-        return refuse(status_of(why), why);
-    }
+    let customer = match gone {
+        Ok(c) => c,
+        Err(why) => return refuse(status_of(why), why),
+    };
+    // beside the answer: a stop takes seconds
+    let s = st.clone();
+    tokio::spawn(async move {
+        let s2 = s.clone();
+        let _ =
+            tokio::task::spawn_blocking(move || crate::site_bind_watch::card_gone(&s2, &customer))
+                .await;
+        crate::site_seat::changed(&s).await;
+    });
     crate::seats::side_event(
         &st,
         "host",

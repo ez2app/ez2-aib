@@ -6,8 +6,8 @@
 //! themselves once the last one is too old.
 
 use crate::api::AppState;
-use crate::site_bind::{self, Verdict};
-use std::collections::HashMap;
+use crate::site_bind::{self, Grant, Host, Verdict};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Whether the thread is there: one for all seats, none while no such seat runs.
@@ -77,6 +77,69 @@ fn live(st: &AppState) -> Option<Vec<(String, String)>> {
     )
 }
 
+/// What the host said for each customer's card: its sites' lines, or a code.
+type Said = Result<(String, Vec<String>), &'static str>;
+
+/// Asks once for each customer, all at the same time: one whose host does not answer holds up no
+/// other, so a round takes as long as one answer may.
+fn ask_each<T: Send>(
+    customers: &BTreeSet<String>,
+    ask: &(dyn Fn(&str) -> T + Sync),
+) -> HashMap<String, T> {
+    std::thread::scope(|s| {
+        let all: Vec<_> = customers
+            .iter()
+            .filter_map(|c| {
+                let t = std::thread::Builder::new().name("site-bind-ask".into());
+                Some((c, t.spawn_scoped(s, move || ask(c)).ok()?))
+            })
+            .collect();
+        all.into_iter()
+            .filter_map(|(c, t)| Some((c.clone(), t.join().ok()?)))
+            .collect()
+    })
+}
+
+/// The grant's site in what was said this round; a customer nobody could ask for is not known.
+fn host_in(said: &HashMap<String, Said>, g: &Grant) -> Host {
+    let site = match said.get(&g.customer) {
+        Some(Ok((customer, lines))) => {
+            crate::ez2_host::site_in(lines, &g.site).map(|domain| (customer.clone(), domain))
+        }
+        Some(Err(c)) => Err(*c),
+        None => Err("ez2_unreachable"),
+    };
+    match site {
+        Ok((customer, domain)) => Host::Lists { customer, domain },
+        Err(c) => Host::No(c),
+    }
+}
+
+/// A card of `customer` was removed from this computer: without another one that stands, the AIs on
+/// that customer's sites are stopped now. Blocks for the stops.
+pub fn card_gone(st: &AppState, customer: &str) {
+    let data = crate::registry::data_of(st);
+    let Err(code) = crate::ez2_host::card_of(&data, customer, crate::site_seat::now()) else {
+        return;
+    };
+    for (seat, _) in live(st).unwrap_or_default() {
+        if site_bind::of_seat(&data, &seat).is_ok_and(|k| k.grant.customer == customer) {
+            stop(st, &seat, code);
+        }
+    }
+}
+
+/// The thread's end by a panic: the next start finds none there and begins another.
+struct Gone;
+
+impl Drop for Gone {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            *on() = false;
+        }
+    }
+}
+
 /// One look at every such seat; `false`: there is none any more.
 fn look(st: &AppState, rt: &tokio::runtime::Handle) -> bool {
     let seats = {
@@ -92,8 +155,17 @@ fn look(st: &AppState, rt: &tokio::runtime::Handle) -> bool {
         }
     };
     let data = crate::registry::data_of(st);
+    let customers = seats
+        .iter()
+        .filter_map(|(seat, _)| Some(site_bind::of_seat(&data, seat).ok()?.grant.customer))
+        .collect();
+    let said = ask_each(&customers, &|c| {
+        crate::ez2_host::card_of(&data, c, crate::site_seat::now())
+            .and_then(|row| crate::ez2_host::sites_on_card(&data, &row.id))
+    });
     for (seat, provider) in seats {
-        if let Some(code) = ends(&site_bind::start(&data, &seat, &provider)) {
+        let got = site_bind::start_by(&data, &seat, &provider, &|g| host_in(&said, g));
+        if let Some(code) = ends(&got) {
             stop(st, &seat, code);
             rt.block_on(crate::site_seat::changed(st));
         }
@@ -112,11 +184,14 @@ pub fn started(st: &AppState, seat: &str) {
     let (st, rt) = (st.clone(), tokio::runtime::Handle::current());
     let made = std::thread::Builder::new()
         .name("site-bind-watch".into())
-        .spawn(move || loop {
-            let op = crate::timers::SITE_BIND_WATCH.begin(None);
-            while op.tick() {
-                if !look(&st, &rt) {
-                    return;
+        .spawn(move || {
+            let _gone = Gone;
+            loop {
+                let op = crate::timers::SITE_BIND_WATCH.begin(None);
+                while op.tick() {
+                    if !look(&st, &rt) {
+                        return;
+                    }
                 }
             }
         });
@@ -157,11 +232,65 @@ mod tests {
         assert_eq!(ends(&Err(site_bind::UNREAD)), None);
     }
 
-    /// Four seats run at most; each look may ask the host once for each of them.
+    /// A round takes as long as one card's answer may (46 s), however many seats run.
     #[test]
     fn a_right_that_ended_is_seen_within_five_minutes() {
         let t = &crate::timers::SITE_BIND_WATCH;
-        assert!(t.period.as_secs() + 4 * 46 <= 300, "reason: watch_too_slow");
+        assert!(t.period.as_secs() + 2 * 46 <= 300, "reason: watch_too_slow");
+    }
+
+    /// Both are asked at the same time: each waits until it sees the other.
+    #[test]
+    fn one_customers_silence_holds_up_no_other() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let there = AtomicUsize::new(0);
+        let customers = BTreeSet::from(["c-1".to_owned(), "c-2".to_owned()]);
+        let got = ask_each(&customers, &|_| {
+            there.fetch_add(1, Ordering::SeqCst);
+            let t = std::time::Instant::now();
+            while there.load(Ordering::SeqCst) < 2 && t.elapsed().as_secs() < 5 {
+                std::thread::yield_now();
+            }
+            there.load(Ordering::SeqCst)
+        });
+        assert_eq!(got.get("c-1"), Some(&2), "reason: asked_in_turn");
+        assert_eq!(got.get("c-2"), Some(&2), "reason: asked_in_turn");
+        assert_eq!(there.load(Ordering::SeqCst), 2, "reason: asked_twice");
+    }
+
+    #[test]
+    fn a_round_reads_each_site_from_its_customers_answer() {
+        let held = crate::site_seat::Held {
+            customer: "c-1".into(),
+            site: "abcd2345".into(),
+            domain: "shop.flower.example".into(),
+        };
+        let (g, _) = site_bind::offer(&held, "claude", None, "page:p".into(), 1).unwrap();
+        let said = |s: Said| HashMap::from([("c-1".to_owned(), s)]);
+        assert_eq!(
+            host_in(&said(Err("site_card_expired")), &g),
+            Host::No("site_card_expired")
+        );
+        assert_eq!(
+            host_in(&said(Ok(("c-1".into(), vec![]))), &g),
+            Host::No("site_not_on_card"),
+            "reason: site_gone_not_seen"
+        );
+        let Host::No(c) = host_in(&HashMap::new(), &g) else {
+            panic!("reason: unasked_taken_for_yes");
+        };
+        assert_eq!(site_bind::ended(c), None, "reason: unasked_stops");
+    }
+
+    #[test]
+    fn a_watch_that_fell_over_is_begun_again() {
+        *on() = true;
+        let t: std::thread::JoinHandle<()> = std::thread::spawn(|| {
+            let _gone = Gone;
+            panic!("a watch that falls over (this test's own)");
+        });
+        assert!(t.join().is_err());
+        assert!(!*on(), "reason: watch_stays_gone");
     }
 
     /// Every start of a site seat begins the watch, and the host's no at a tool stops the seat.
@@ -178,6 +307,13 @@ mod tests {
         assert!(
             act.contains("crate::site_bind_watch::stop(&st2, &sid2, code)"),
             "reason: no_at_a_tool_goes_on"
+        );
+        let cards = include_str!("ez2_host.rs");
+        let remove = &cards[cards.find("pub async fn remove(").unwrap()..];
+        let remove = &remove[..remove.find("host.ez2_removed").unwrap()];
+        assert!(
+            remove.contains("crate::site_bind_watch::card_gone(&s2, &customer)"),
+            "reason: card_gone_goes_on"
         );
     }
 }

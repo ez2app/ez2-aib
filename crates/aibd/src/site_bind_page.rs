@@ -53,7 +53,10 @@ fn shown(got: &Result<Verdict, &'static str>) -> Value {
         .and_then(|c| Some((c.was.parse().ok()?, c.now.parse().ok()?)))
         .and_then(|(was, now)| site_bind::rights_diff(site_bind::RIGHTS, was, now))
         .map(|(added, gone)| json!({"added": added, "gone": gone}));
-    json!({"done": true, "state": state, "code": code, "changes": changes, "tools": tools})
+    json!({
+        "done": true, "state": state, "code": code, "changes": changes, "tools": tools,
+        "renew": site_bind::mended(changes),
+    })
 }
 
 /// A site seat's record; a seat of another mode, or an archived one, is none.
@@ -92,8 +95,8 @@ async fn off_runtime<T: Send + 'static>(
 
 fn no(code: &'static str) -> Response {
     let status = match code {
-        "internal" | "store" => StatusCode::INTERNAL_SERVER_ERROR,
-        BUSY | SAME => StatusCode::CONFLICT,
+        "internal" | "store" | site_bind::NOT_OFF => StatusCode::INTERNAL_SERVER_ERROR,
+        BUSY | SAME | site_bind::REBIND => StatusCode::CONFLICT,
         _ => StatusCode::BAD_REQUEST,
     };
     refuse(status, code)
@@ -142,6 +145,15 @@ pub async fn list(st: &AppState) -> Response {
     }
 }
 
+/// The file at the top of the seat's folder that keeps it from starting: a program of the AI's brand
+/// would take it for its own instructions ([`crate::seats::PROJECT_SETTINGS`]).
+fn in_the_way(dir: &std::path::Path) -> Option<String> {
+    let home = crate::seats::home_dir(|k| std::env::var(k).ok());
+    let found = crate::seats::project_settings_in(dir, home.as_deref())?;
+    let here = found.parent()? == dir.canonicalize().ok()?;
+    here.then(|| found.file_name()?.to_str().map(str::to_owned))?
+}
+
 /// [`CHECK`] `{seat}`: what a start would find now, the host asked. Read only.
 pub async fn check(st: &AppState, body: Value) -> Response {
     let s = st.clone();
@@ -149,7 +161,9 @@ pub async fn check(st: &AppState, body: Value) -> Response {
         let seat = seat_in(&body, &[])?;
         let m = site_seat(&s, &seat)?;
         let data = crate::registry::data_of(&s);
-        Ok(shown(&site_bind::start(&data, &seat, &m.provider)))
+        let mut v = shown(&site_bind::start(&data, &seat, &m.provider));
+        v["file"] = json!(in_the_way(std::path::Path::new(&m.cwd)));
+        Ok(v)
     })
     .await;
     match got {
@@ -216,7 +230,6 @@ pub async fn renew(st: &AppState, body: Value, by: String) -> Response {
             return Ok(Renewed::NotApproved);
         };
         let data = crate::registry::data_of(&s);
-        crate::site_seat::set_seat_held(&data, &seat, &held)?;
         site_bind::keep_again(&data, &old, &new)?;
         Ok(Renewed::Done)
     })
@@ -233,18 +246,19 @@ pub async fn renew(st: &AppState, body: Value, by: String) -> Response {
 }
 
 /// [`END`] `{seat}`: the seat manages no site any more. First the right, so that no tool of it runs
-/// from here on, then its cards and windows, then its program. The chat stays. No fingerprint: it
-/// only takes away.
+/// from here on, then its cards and windows, then its program: those also when the end could not be
+/// written down, which is then said. The chat stays. No fingerprint: it only takes away.
 pub async fn end(st: &AppState, body: Value) -> Response {
     let s = st.clone();
     let got = off_runtime(move || {
         let seat = seat_in(&body, &[])?;
         site_seat(&s, &seat)?;
-        match site_bind::unbind(&crate::registry::data_of(&s), &seat) {
-            Ok(()) | Err(site_bind::NOT_BOUND) => {}
-            Err(c) => return Err(c),
-        }
-        Ok(crate::site_bind_watch::halt(&s, &seat))
+        let off = match site_bind::unbind(&crate::registry::data_of(&s), &seat) {
+            Ok(()) | Err(site_bind::NOT_BOUND) => Ok(()),
+            Err(_) => Err(site_bind::NOT_OFF),
+        };
+        let stopped = crate::site_bind_watch::halt(&s, &seat);
+        off.map(|()| stopped)
     })
     .await;
     crate::site_seat::changed(st).await;
@@ -347,6 +361,24 @@ mod tests {
             json!([{"what": "domain", "was": "a.example", "now": "b.example"}])
         );
         assert_eq!(v["tools"], Value::Null);
+        assert_eq!(v["renew"], true, "reason: mend_not_offered");
+        // a grant nobody signed: ended and bound anew, no fingerprint on the old chat
+        let v = shown(&Ok(Verdict::Changed(vec![])));
+        assert_eq!(v["renew"], false, "reason: mend_offered_for_nothing");
+    }
+
+    #[test]
+    fn the_file_in_the_way_is_named() {
+        let d = tempfile::tempdir().unwrap();
+        let own = d.path().join("seat_a");
+        std::fs::create_dir(&own).unwrap();
+        assert_eq!(in_the_way(&own), None);
+        std::fs::write(own.join("CLAUDE.md"), "x").unwrap();
+        assert_eq!(
+            in_the_way(&own).as_deref(),
+            Some("CLAUDE.md"),
+            "reason: file_not_named"
+        );
     }
 
     /// The right goes before anything that can take time or fail.
@@ -361,6 +393,11 @@ mod tests {
         assert!(
             at(end, "site_bind::unbind(") < at(end, "site_bind_watch::halt("),
             "reason: end_order"
+        );
+        let between = &end[at(end, "site_bind::unbind(")..at(end, "site_bind_watch::halt(")];
+        assert!(
+            !between.contains("return") && !between.contains("?;"),
+            "reason: end_not_written_goes_on"
         );
         assert!(
             at(halt, "site_seat::seat_ended(") < at(halt, "sessions.stop("),

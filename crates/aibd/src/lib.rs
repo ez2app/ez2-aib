@@ -121,6 +121,7 @@ pub mod plan_route;
 pub mod platform;
 pub mod plugins_page;
 pub mod site_bind;
+pub mod site_bind_args;
 pub mod site_bind_page;
 pub mod site_bind_watch;
 pub mod site_push;

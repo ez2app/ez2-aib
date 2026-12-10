@@ -32,7 +32,7 @@ s no_site_tool_runs_without_the_right "    (by.may)(held, ask.need())?;" ""
 # SB12 a grant copied to another seat works there (red on tool_copied_grant)
 r a_tool_needs_the_grant_and_the_card "        && g.seat == seat" ""
 # SB13 the customer's card has expired and the tools go on (red on tool_after_expiry)
-r a_tool_needs_the_grant_and_the_card "    crate::ez2_host::card_of(data, &g.customer, now).map(|_| ())" "    Ok(())"
+r a_tool_needs_the_grant_and_the_card "    crate::ez2_host::card_of(data, &g.customer, now)?;" "    let _ = now;"
 # SB14 a seat's own calls are not given the check (red on right_not_wired)
 s no_site_tool_runs_without_the_right "let got = crate::site_bind::may_now(&d2, &s2, &provider, h, need);" "let got: Result<(), &'static str> = { let _ = (&d2, &s2, &provider, h, need); Ok(()) };"
 # SB15 a cache flush lives on an older yes of the host (red on need_of_site_cache_flush)
@@ -51,7 +51,7 @@ r the_hosts_yes_is_young_or_asked_again "if need == Need::Card || (need == Need:
 r an_earlier_yes_does_not_come_back_after_a_no "Some(y) if ok && was != is =>" "Some(y) if ok || was == is =>"
 f() { python3 -I scripts/knife.py "$2" "$3" "$4" --expect-fail "$1" -- cargo test -p aibd --locked --lib "$1"; }
 # SB22 one fingerprint opens a second seat (red on offer_used_twice)
-r one_fingerprint_opens_one_seat "        all.remove(i)" "        let x = &all[i]; Offer { ticket: x.ticket.clone(), grant: x.grant.clone(), resource: x.resource.clone(), by: x.by.clone() }"
+r one_fingerprint_opens_one_seat "        all.remove(i)" "        let x = &all[i]; Offer { ticket: x.ticket.clone(), grant: x.grant.clone(), resource: x.resource.clone(), by: x.by.clone(), again: x.again.clone() }"
 # SB23 a yes for one site opens another (red on offer_other_site)
 r one_fingerprint_opens_one_seat "    let same = o.by == by" "    let same = true || o.by == by"
 # SB24 a yes without a signature is kept (red on offer_unsigned)
@@ -69,7 +69,7 @@ r one_fingerprint_opens_one_seat "        && o.again.as_deref() == again" "     
 # SB30 a new grant leaves the old one good (red on old_grant_back)
 r a_new_grant_ends_the_old_one "    std::fs::write(off_file(data, &old.grant.id)?, b\"\").map_err(|_| \"store\")?;" "    let _ = old;"
 # SB31 a grant that cannot be read cannot be taken back
-r a_grant_that_cannot_be_read_can_be_taken_back "        Err(UNREAD) => {}" ""
+r a_grant_that_cannot_be_read_can_be_taken_back "        Err(UNREAD) => false," ""
 # SB32 the page is told the tools the wrong way round (red on diff_wrong)
 r what_was_added_and_what_went "    Some((not_in(now, was), not_in(was, now)))" "    Some((not_in(was, now), not_in(now, was)))"
 # SB33 a fingerprint is asked for though nothing changed (red on renew_same)
@@ -104,4 +104,4 @@ t the_page_manages_a_bound_ai crates/aibd/src/site_bind_page.rs "        .filter
 # SB47 a persona that is not there is given (red on unknown_persona_given)
 t the_page_manages_a_bound_ai crates/aibd/src/site_bind_page.rs "        if !cards.iter().any(|c| c.uid == uid) {" "        if cards.iter().any(|c| c.uid == uid && c.uid.is_empty()) {"
 # SB48 the end says done and the right stays (red on still_bound)
-t the_page_manages_a_bound_ai crates/aibd/src/site_bind_page.rs "        match site_bind::unbind(&crate::registry::data_of(&s), &seat) {" "        match site_bind::of_seat(&crate::registry::data_of(&s), &seat).map(|_| ()) {"
+t the_page_manages_a_bound_ai crates/aibd/src/site_bind_page.rs "        let off = match site_bind::unbind(&crate::registry::data_of(&s), &seat) {" "        let off = match site_bind::of_seat(&crate::registry::data_of(&s), &seat).map(|_| ()) {"

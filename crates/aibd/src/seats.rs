@@ -695,6 +695,13 @@ fn own_gate_only(gate: &serde_json::Value) -> serde_json::Value {
     serde_json::json!({ "hooks": { "Stop": first("Stop"), "SessionStart": first("SessionStart") } })
 }
 
+/// The hooks [`fold_gate_into_work_settings`] gives a seat started in its folder.
+pub(crate) fn own_gate_hooks(aibd_exe: &str, data_dir: &str) -> serde_json::Value {
+    serde_json::from_str(&gate_settings(aibd_exe, data_dir))
+        .map(|g| own_gate_only(&g)["hooks"].clone())
+        .unwrap_or_default()
+}
+
 /// 5d33a PREREAD 114ee0ac1 L1: a work seat's gate rides in its own sandbox `--settings` (the
 /// JSON aib-seatopen put in argv), not in a second file that could take that one's place. The
 /// hooks of [`gate_settings`] are added to the one `--settings` value that holds `sandbox`;
@@ -4010,6 +4017,17 @@ pub(crate) async fn start_session(
     // a site seat: what the owner signed still stands and the host says so now. Here, where an open,
     // 重開, 清對話, 換模型 and 換帳號 all come through
     if mode == crate::site_seat::MODE {
+        let (sessions, id) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());
+        let dir = cwd.to_owned();
+        let own =
+            tokio::task::spawn_blocking(move || crate::site_seat::own_folder(&sessions, &id, &dir))
+                .await;
+        if !matches!(own, Ok(Ok(_))) {
+            return Err(serde_json::json!({
+                "code": crate::site_seat::FOLDER,
+                "message": "the seat's folder is not its own; nothing was started",
+            }));
+        }
         let (data, id) = (crate::registry::data_of(st), seat_id.to_owned());
         let provider = argv.first().cloned().unwrap_or_default();
         let got =
@@ -4201,6 +4219,23 @@ pub(crate) async fn start_session(
         |_| serde_json::json!({"code": ErrorCode::Internal.as_str(), "message": "internal error"}),
     )?;
     req.env.push((crate::seat_token::ENV.to_owned(), token));
+    // the last step before the start, after all that joins the words on the way
+    if mode == crate::site_seat::MODE {
+        let (sessions, id) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());
+        let words = req.argv.clone();
+        let why = tokio::task::spawn_blocking(move || {
+            crate::site_bind_args::start_refusal(&sessions, &id, &words)
+        })
+        .await
+        .unwrap_or_else(|_| Some("internal".to_owned()));
+        if let Some(why) = why {
+            tracing::warn!(seat_id = %seat_id, why, "a site seat's start is not the one its right is for");
+            return Err(serde_json::json!({
+                "code": crate::site_bind_args::ARGS,
+                "message": "the program would not be started as the seat's right says; nothing was started",
+            }));
+        }
+    }
     let s = st.sessions.clone();
     let seat = seat_id.to_owned();
     match tokio::task::spawn_blocking(move || s.start_gated(Some(seat), req, asked)).await {

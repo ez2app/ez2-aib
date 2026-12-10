@@ -655,7 +655,7 @@ pub fn model_shape(s: &str) -> bool {
 }
 
 /// 8-4-4-4-12 hex digits.
-pub(crate) fn uuid_shape(s: &str) -> bool {
+pub fn uuid_shape(s: &str) -> bool {
     let parts: Vec<&str> = s.split('-').collect();
     parts.len() == 5
         && parts
