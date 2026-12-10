@@ -195,11 +195,14 @@ mod speccmd;
 // P2a-1: what P2a-2's `ssh-key` command writes with; nothing calls it until then
 #[cfg(unix)]
 mod sitehostkey;
+#[cfg(unix)]
 mod sshkeycmd;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod sshkeywrite;
+#[cfg(unix)]
 mod sshpeople;
+#[cfg(unix)]
 mod sshpeoplelog;
 #[cfg(unix)]
 mod sshpeoplestop;

@@ -53,7 +53,8 @@ k sshpeoplestop '    if others || nowhere(host, at, &ask.tenant, &ask.fingerprin
   '    if (others && false) || nowhere(host, at, &ask.tenant, &ask.fingerprint) { // knife' \
   sshkeycmd::tests::a_signed_stop_is_of_the_person_that_was_read
 # SW13 a roster that does not read keeps them in
-k sshpeoplestop '        _ => false,' '        _ => true, // knife' \
+k sshpeoplestop '            .is_ok_and(|r| owner_of(&r, &ask.fingerprint).is_some_and(|id| id != ask.user)),' \
+  '            .map_or(true, |r| owner_of(&r, &ask.fingerprint).is_some_and(|id| id != ask.user)), // knife' \
   sshkeycmd::tests::a_signed_stop_is_of_the_person_that_was_read
 # SW14 a connection that may be open reads as stopped
 k sshpeoplestop '    } else if open.peek().is_none() {' '    } else if open.peek().is_none_or(|l| l.word.starts_with("disconnect")) { // knife' \
