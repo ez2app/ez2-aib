@@ -1159,6 +1159,10 @@ impl Does for HostDoes {
         crate::site_push_run::undo(&mut host, state, u)
     }
 
+    fn access(&mut self, signed: &crate::signedrun::Signed, _op: &str) -> Done {
+        crate::sshpeople::on_host(signed, self.card.as_ref())
+    }
+
     /// Plan A's read-back on the entry ([`crate::sitelive::shield_check`]).
     fn shielded(&mut self, own_live: &[(String, String)]) -> Vec<String> {
         crate::sitelive::shield_check(&mut crate::sitecreatecmd::HostRunner, own_live)

@@ -132,16 +132,16 @@ k sshkeycmd.rs '    for x in [Signal::SIGTERM, Signal::SIGHUP, Signal::SIGINT] {
   '    for x in [Signal::SIGTERM, Signal::SIGINT] { // knife' \
   sshkeycmd::tests::term_hup_and_int_wait_once_the_command_holds_the_lock
 # RH31 the record is there only once the changes are made (pv21 §5d; red on changed_without_a_record)
-k sshkeycmd.rs '    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump);' \
-  '    let _ = book.close(held, &site.tenant, held.op()); let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump); let _ = book.put(held, &record); // knife' \
+k sshkeycmd.rs '    let r = add_writes(host, held, code, site, &text, &ct_before, &ct, &jump);' \
+  '    let _ = book.close(held, &site.tenant, held.op()); let r = add_writes(host, held, code, site, &text, &ct_before, &ct, &jump); let _ = book.put(held, &record); // knife' \
   sshkeycmd::tests::a_record_is_there_from_before_the_first_change_until_the_end
 # RH32 an add goes over an operation not finished
 k sshkeycmd.rs '        Ok(_) => return Err(refused("unfinished")),' \
   '        Ok(o) if o.len() > 99 => return Err(refused("unfinished")), Ok(_) => {} // knife' \
   sshkeycmd::tests::an_add_killed_half_way_never_comes_into_force_by_the_next_command
 # RH33 the record goes before the add is done
-k sshkeycmd.rs '    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump);' \
-  '    let _ = book.close(held, &site.tenant, held.op()); let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump); // knife' \
+k sshkeycmd.rs '    let r = add_writes(host, held, code, site, &text, &ct_before, &ct, &jump);' \
+  '    let _ = book.close(held, &site.tenant, held.op()); let r = add_writes(host, held, code, site, &text, &ct_before, &ct, &jump); // knife' \
   sshkeycmd::tests::a_record_is_there_from_before_the_first_change_until_the_end
 # RH34 a stuck add leaves no record
 k sshkeycmd.rs '    if !matches!(r, Err(CmdBad::Stuck(_))) && book.close' \
@@ -275,3 +275,7 @@ k sshkeycmd.rs '            Some((o, true)) if o == op => Ok("revoked"),' \
 k sshkeycmd.rs '                    if left_at_removed(host, held, &open, s)? {' \
   '                    if left_at_removed(host, held, &open, s)? && false { // knife' \
   sshkeycmd::tests::a_remove_ends_though_one_of_its_sites_was_removed
+# RH70 a key is added to a site whose login is not ready (site container design r2 §2a)
+k sshkeycmd.rs '    site_login_ready(host, held, code, site)?;' \
+  '    let _ = site_login_ready(host, held, code, site); // knife' \
+  sshkeycmd::tests::a_site_whose_login_is_not_ready_takes_no_key_and_still_gives_them_up

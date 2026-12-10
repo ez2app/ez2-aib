@@ -34,7 +34,7 @@
 
 use crate::jumpfile::{self, JumpLock, LockBad, TakenOut};
 use crate::opstore::Held;
-use crate::sshkeycmd::{SiteSsh, SshHost};
+use crate::sshkeycmd::{LoginBad, SiteSsh, SshHost};
 use crate::sshkeywrite::{read_before, Before, KeyLines, Owner, SshKeygen, WriteBad};
 use crate::stopkeys::KeyStopHost;
 use crate::stoplist::{self, Stopped};
@@ -834,6 +834,11 @@ impl<E: Exec> SshHost for RealHost<E> {
             .ct_sh(vmid, r#""$1" -V 2>&1; exit 0"#, SSHD, b"", 4096)
             .map_err(|_| "ct_sshd_v_failed".to_owned())?;
         Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+
+    /// Not written yet: no site is ready, so nothing is added (the next commits).
+    fn site_login(&self, _code: &str, _site: &SiteSsh) -> Result<(), LoginBad> {
+        Err(LoginBad::CtNotReady)
     }
 
     fn jump_dropin(&self) -> Result<Option<String>, String> {

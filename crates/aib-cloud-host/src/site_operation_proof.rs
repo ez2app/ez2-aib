@@ -578,6 +578,38 @@ mod tests {
         );
     }
 
+    /// A person let in by ssh: the bytes aibd signs are these files.
+    #[test]
+    fn ssh_user_payloads_are_the_shared_fixtures() {
+        let of = Access {
+            code: "abcd2345",
+            member: "m-01",
+            domain: "shop.example.com",
+        };
+        let who = people::Person {
+            user: "u-00000000000000aa",
+            name: "546L5bCP576O",
+            fingerprint: "SHA256:98A4H59s1QVGhU0lnG8FVnTT/b9NllrOYpX4ba0Ku2U",
+        };
+        let until = "2027-03-01T00:00:00Z";
+        for (target, want) in [
+            (
+                Target::SshUserAdd { of, who, until },
+                include_str!("../fixtures/site-ops/payload-ssh-user-add.txt"),
+            ),
+            (
+                Target::SshUserExtend { of, who, until },
+                include_str!("../fixtures/site-ops/payload-ssh-user-extend.txt"),
+            ),
+            (
+                Target::SshUserStop { of, who },
+                include_str!("../fixtures/site-ops/payload-ssh-user-stop.txt"),
+            ),
+        ] {
+            assert_eq!(signing_payload(&push_plan(target)).unwrap(), want);
+        }
+    }
+
     /// A signature for one of them is for that one alone: another reason, another end, another
     /// action over the same values are other bytes.
     #[test]
