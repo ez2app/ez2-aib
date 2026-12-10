@@ -78,6 +78,8 @@ mod leakcheckcmd;
 #[cfg(unix)]
 mod leakwordscmd;
 #[cfg(unix)]
+mod logingatereport;
+#[cfg(unix)]
 mod loginlink;
 #[cfg(unix)]
 mod maskcheck;
