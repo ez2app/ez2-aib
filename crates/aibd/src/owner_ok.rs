@@ -131,8 +131,14 @@ pub const ACTIONS: [(&str, &str); 54] = [
     (crate::receipt_runner::OP, "到測試機跑一份收據"),
     (crate::test_host_add::OP_ADD, "加一台測試機"),
     (crate::test_host_add::OP_REMOVE, "收回一台測試機"),
-    (crate::managed_host_web::OP_ADD, "把測試機交給 AI 夥伴管"),
-    (crate::managed_host_web::OP_REMOVE, "從 AI 夥伴收回測試機"),
+    (
+        crate::managed_host_web::OP_ADD,
+        "交一台夥伴用的測試機給 AI 夥伴管",
+    ),
+    (
+        crate::managed_host_web::OP_REMOVE,
+        "從 AI 夥伴收回夥伴用的測試機",
+    ),
     (crate::managed_server::OP_ADD, "登記一台主機只給檢查連線用"),
     (crate::ez2_host::OP_ADD, "加入一台 Ez2 主機"),
     (
@@ -146,7 +152,7 @@ pub const ACTIONS: [(&str, &str); 54] = [
     (crate::site_register::OP, "登記開站簽核單建的容器"),
     (
         crate::managed_host_web::OP_OPEN_HOST,
-        "開一位管測試機的 AI 夥伴",
+        "開一位管夥伴用測試機的 AI 夥伴",
     ),
     (crate::gh_token::OP, "存 GitHub 權杖"),
     (crate::provider_login::OP, "重新登入 AI"),
@@ -462,11 +468,11 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 }
                 let from = line.split("from=\"").nth(1)?.split('"').next()?;
                 format!(
-                    "把測試機 {at}交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 {},只收從 {from} 連進來的",
+                    "把夥伴用的測試機 {at}交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 {},只收從 {from} 連進來的",
                     fp_of("partner_fingerprint")?
                 )
             } else {
-                format!("從測試機 {at}收回 AI 夥伴的鑰匙")
+                format!("從夥伴用的測試機 {at}收回 AI 夥伴的鑰匙")
             }
         }
         // B3 slice 3: every host the seat may run on, each its address and host key; and that
@@ -498,16 +504,16 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 piece(&v, "persona_uid")?
             );
             let head = match (v["kind"].as_str(), v["act"].as_str()) {
-                (Some("open_host") | None, None) => format!("開一位管測試機的 AI 夥伴{who}"),
+                (Some("open_host") | None, None) => format!("開一位管夥伴用測試機的 AI 夥伴{who}"),
                 // c2f0b DESIGN-host-reopen-owner r1: which seat and which act, as the page said
                 (Some("reopen_host"), Some(act)) => {
                     let code = seat_code(&v)?;
                     match act {
                         "restart" => {
-                            format!("重開管測試機的 AI 夥伴 @{code}{who},接著原本的對話")
+                            format!("重開管夥伴用測試機的 AI 夥伴 @{code}{who},接著原本的對話")
                         }
                         "clear" => {
-                            format!("清掉管測試機的 AI 夥伴 @{code}{who}的對話,用新對話重開")
+                            format!("清掉管夥伴用測試機的 AI 夥伴 @{code}{who}的對話,用新對話重開")
                         }
                         "model" => {
                             let m = v["model"].as_str().filter(|m| {
@@ -517,7 +523,7 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                                             || matches!(b, b'.' | b'_' | b'-' | b'/' | b':' | b'~')
                                     })
                             })?;
-                            format!("把管測試機的 AI 夥伴 @{code}{who}換成型號 {m} 再開")
+                            format!("把管夥伴用測試機的 AI 夥伴 @{code}{who}換成型號 {m} 再開")
                         }
                         _ => return None,
                     }
@@ -2832,32 +2838,32 @@ mod tests {
             (
                 crate::managed_host_web::OP_ADD,
                 r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab+/Cd","partner_fingerprint":"SHA256:pq","line":"no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc,from=\"192.0.2.9\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 aib-partner"}"#,
-                "把測試機 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab+/Cd)交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 SHA256:pq,只收從 192.0.2.9 連進來的",
+                "把夥伴用的測試機 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab+/Cd)交給 AI 夥伴管:夥伴能在那台跑任何指令(不是唯讀),夥伴鑰匙 SHA256:pq,只收從 192.0.2.9 連進來的",
             ),
             (
                 crate::managed_host_web::OP_OPEN_HOST,
                 r#"{"provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"},{"id":"h_2","name":"box-2","addr":"192.0.2.11","port":2222,"user":"tester","fingerprint":"SHA256:cd"}]}"#,
-                "開一位管測試機的 AI 夥伴(claude,人格 abcdef):它能在這 2 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)、box-2(tester@192.0.2.11 埠 2222,主機鑰匙 SHA256:cd)",
+                "開一位管夥伴用測試機的 AI 夥伴(claude,人格 abcdef):它能在這 2 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)、box-2(tester@192.0.2.11 埠 2222,主機鑰匙 SHA256:cd)",
             ),
             (
                 crate::managed_host_web::OP_OPEN_HOST,
                 r#"{"kind":"reopen_host","act":"restart","seat_id":"seat_33ff9a0b1c2d3e4f","provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
-                "重開管測試機的 AI 夥伴 @33ff9(claude,人格 abcdef),接著原本的對話:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+                "重開管夥伴用測試機的 AI 夥伴 @33ff9(claude,人格 abcdef),接著原本的對話:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
             ),
             (
                 crate::managed_host_web::OP_OPEN_HOST,
                 r#"{"kind":"reopen_host","act":"clear","seat_id":"seat_33ff9a0b1c2d3e4f","provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
-                "清掉管測試機的 AI 夥伴 @33ff9(claude,人格 abcdef)的對話,用新對話重開:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+                "清掉管夥伴用測試機的 AI 夥伴 @33ff9(claude,人格 abcdef)的對話,用新對話重開:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
             ),
             (
                 crate::managed_host_web::OP_OPEN_HOST,
                 r#"{"kind":"reopen_host","act":"model","seat_id":"seat_33ff9a0b1c2d3e4f","model":"opus","provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
-                "把管測試機的 AI 夥伴 @33ff9(claude,人格 abcdef)換成型號 opus 再開:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+                "把管夥伴用測試機的 AI 夥伴 @33ff9(claude,人格 abcdef)換成型號 opus 再開:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
             ),
             (
                 crate::managed_host_web::OP_REMOVE,
                 r#"{"name":"box-1","hostname":"192.0.2.7","port":22,"user":"owner","fingerprint":"SHA256:ab"}"#,
-                "從測試機 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab)收回 AI 夥伴的鑰匙",
+                "從夥伴用的測試機 box-1(owner@192.0.2.7 埠 22,主機鑰匙 SHA256:ab)收回 AI 夥伴的鑰匙",
             ),
             (
                 crate::managed_server::OP_ADD,
