@@ -66,6 +66,8 @@ mod cachecmd;
 mod cardcall;
 #[cfg(unix)]
 mod cardcheck;
+#[cfg(unix)]
+mod cardentry;
 // registering a card in one go, and a computer's end
 #[cfg(unix)]
 #[allow(dead_code)]

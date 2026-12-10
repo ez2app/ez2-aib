@@ -110,6 +110,23 @@ fn ledger_time_ok(t: &str) -> bool {
         && b[..8].iter().chain(&b[9..15]).all(u8::is_ascii_digit)
 }
 
+/// A ledger line's time as unix seconds.
+pub fn ledger_secs(t: &str) -> Option<u64> {
+    if !ledger_time_ok(t) {
+        return None;
+    }
+    let iso = format!(
+        "{}-{}-{}T{}:{}:{}Z",
+        &t[..4],
+        &t[4..6],
+        &t[6..8],
+        &t[9..11],
+        &t[11..13],
+        &t[13..15]
+    );
+    aib_cloud::errsum::line_time(&iso)
+}
+
 /// Every line of a ledger, or `None` when any line is not one root writes.
 pub fn ledger_rows(t: &str) -> Option<Vec<Row>> {
     let mut v = Vec::new();

@@ -50,8 +50,8 @@ k cards.rs '    if has.is_some_and(|h| end < h) {' '    if has.is_some_and(|h| e
 k cardcall.rs '    if caller != Some(at.gate_uid) {' '    if caller != Some(at.gate_uid) && caller.is_none() { // knife' \
   cardcall::tests::exactly_two_lines_from_the_gates_account
 # CG13 the login link is let through `entry`
-k cardcall.rs '                Request::LoginLink | Request::PhpReload | Request::Restart | Request::Backup => {' \
-  '                Request::LoginLink => "entry-login-link", Request::PhpReload | Request::Restart | Request::Backup => { // knife' \
+k cardentry.rs '        ["cache", "flush"] => return Some(Ask::CacheFlush),' \
+  '        ["cache", "flush"] | ["login-link"] => return Some(Ask::CacheFlush), // knife' \
   cardcall::tests::what_is_not_on_the_list_is_refused
 # CG14 a record of another customer's is taken
 k cardcall.rs '    if record_tenant(&rec) == Some(tenant) {' '    if record_tenant(&rec) == Some(tenant) || true { // knife' \

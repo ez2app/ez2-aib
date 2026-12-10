@@ -130,6 +130,12 @@ fn logs_gate(ct_fw: Option<&str>) -> LogsGate {
     }
 }
 
+/// Whether a program may be run in the container for its customer ([`LogsGate::Go`]).
+pub(crate) fn may_enter(ct: u32) -> bool {
+    let fw = std::fs::read_to_string(format!("{FIREWALL_DIR}/{ct}.fw")).ok();
+    logs_gate(fw.as_deref()) == LogsGate::Go
+}
+
 /// Answer one request for one site. `line` is what the customer sent.
 pub fn answer(site: &str, records: &str, line: &str, roles: &[Role]) -> u8 {
     let request = match parse_request(line) {

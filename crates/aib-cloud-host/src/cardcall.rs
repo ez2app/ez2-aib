@@ -18,13 +18,14 @@
 //! lines the gate goes on to answer itself; for `card` and `entry …` the answer follows.
 //! Linux host only; nothing here is for Windows.
 
+use crate::cardentry::{self, Ask};
 use crate::cards::{self, Shown, Who};
 use crate::gate::{self, hex_code, name_ok, TableRule, CALL_MAX, CALL_OK};
 use crate::signedplan;
 use crate::stoplist::{self, Stopped};
-use aib_cloud::customer::{parse_owner_request, Operation, OwnerRequest, Request};
+use aib_cloud::customer::Operation;
 use aib_cloud::roster::{self, KeyUse, Scope};
-use aib_cloud::site::{record_tenant, valid_code};
+use aib_cloud::site::record_tenant;
 use aib_cloud_host::site_operation_proof::OWNER_FILE_MAX;
 use std::path::Path;
 
@@ -54,8 +55,6 @@ enum Of<'a> {
     Code(&'a str),
     /// The main domain.
     Domain(&'a str),
-    /// The host's site code (`entry`).
-    Site(&'a str),
     /// None, or one only the plan names: the worker asks again with the plan in hand.
     Plan,
 }
@@ -76,9 +75,11 @@ pub enum Does<'a> {
     Card,
     /// The gate answers; it is told the member, for a plan that names who signs.
     Member,
-    /// The customer grammar's answer to this line.
-    Entry(&'a str),
-    /// The ssh keys of this site.
+    /// The sites the member reaches.
+    Sites,
+    /// This of the site with the table's code.
+    Site(&'a str, Ask<'a>),
+    /// The ssh keys of the site with the table's code.
     SshKeys(&'a str),
 }
 
@@ -151,40 +152,31 @@ fn asked(line: &str) -> Option<Asked<'_>> {
     }
 }
 
-/// `entry …`: five requests of the customer grammar and no other, named one by one.
+/// `entry …`: named one by one. A site is the table's code of 8; the host's own code of a site is
+/// not taken here, and neither is what [`cardentry::parse`] does not name.
 fn entry(rest: &str) -> Option<Asked<'_>> {
-    if let ["site", code, "ssh-key", "list"] = rest.split(' ').collect::<Vec<_>>()[..] {
-        return valid_code(code).then_some(Asked {
-            word: "entry-ssh-key-list",
-            needs: Needs::May(Operation::Administer),
-            of: Of::Site(code),
-            does: Does::SshKeys(code),
-        });
-    }
-    let r = parse_owner_request(rest).ok()?;
-    let (word, of) = match r {
-        // answered from the records: the member's own sites only
-        OwnerRequest::Sites => ("entry-sites", Of::Plan),
-        OwnerRequest::Site { site, request } => (
-            match request {
-                Request::Status => "entry-status",
-                Request::Logs { .. } => "entry-logs",
-                Request::CacheFlush => "entry-cache-flush",
-                Request::LoginLink | Request::PhpReload | Request::Restart | Request::Backup => {
-                    return None
-                }
-            },
-            Of::Site(site),
+    let (word, needs, of, does) = match rest.split(' ').collect::<Vec<_>>()[..] {
+        // answered from the table: the member's own sites only
+        ["sites"] => ("entry-sites", Operation::ReadPrivate, Of::Plan, Does::Sites),
+        ["site", code, "ssh-key", "list"] => (
+            "entry-ssh-key-list",
+            Operation::Administer,
+            Of::Code(code),
+            Does::SshKeys(code),
         ),
-        OwnerRequest::Usage | OwnerRequest::Create { .. } | OwnerRequest::Domain { .. } => {
-            return None
+        ["site", code, ref words @ ..] => {
+            let ask = cardentry::parse(words)?;
+            let (word, request) = ask.needs();
+            let does = Does::Site(code, ask);
+            (word, request.operation(), Of::Code(code), does)
         }
+        _ => return None,
     };
     Some(Asked {
         word,
-        needs: Needs::May(r.operation()),
+        needs: Needs::May(needs),
         of,
-        does: Does::Entry(rest),
+        does,
     })
 }
 
@@ -234,7 +226,6 @@ fn site_of(at: &At, who: &Who, of: Of) -> Result<Option<String>, &'static str> {
         .find(|c| match of {
             Of::Code(x) => c.code == x,
             Of::Domain(x) => c.domain == x,
-            Of::Site(x) => c.site == x,
             Of::All | Of::Plan => false,
         })
         .ok_or("site_not_theirs")?;
@@ -374,19 +365,40 @@ pub fn planned_here(p: &Planned) -> Result<(), &'static str> {
     })
 }
 
-/// `card`'s three lines: until when the computer comes in (the sooner of its own end and this
-/// certificate's), as what, and which computer it is.
+/// What this program answers on a card beyond its first version, for a page that meets hosts of
+/// several: a word is here only once its line is answered.
+const OFFERS: &str = "status logs since-push cache-flush";
+
+/// `card`'s four lines: until when the computer comes in (the sooner of its own end and this
+/// certificate's), as what, which computer it is, and [`OFFERS`].
 fn card_lines(who: &Who) -> String {
     format!(
-        "end {}\nrole {}\ncomputer {}\n",
+        "end {}\nrole {}\ncomputer {}\noffers {OFFERS}\n",
         who.computer.end.min(who.card.cert_end),
         who.computer.role,
         who.computer.id
     )
 }
 
+/// The sites the member reaches, by the table's codes. `None` when the table or a record of one
+/// of them could not be read: a list that leaves a site out would hide it from its owner.
+fn sites(at: &At, who: &Who) -> Option<String> {
+    let (mine, _) = gate::own_table(at.tables, &who.computer.customer, at.rule)?;
+    let mut list = Vec::new();
+    for row in mine.iter().filter(|r| who.reaches(&r.site)) {
+        match record_is(at, row, &who.tenant) {
+            Ok(()) => {
+                list.push(serde_json::json!({ "code": row.code, "domain": row.domain }));
+            }
+            Err("record_of_another") => {}
+            Err(_) => return None,
+        }
+    }
+    Some(serde_json::json!({ "sites": list }).to_string() + "\n")
+}
+
 /// The site's ssh keys that were not revoked nor stopped: fingerprint, member, end.
-fn ssh_keys(at: &At, stopped: &Stopped, who: &Who, site: &str) -> Option<String> {
+fn ssh_keys(at: &At, stopped: &Stopped, who: &Who, site: &str, code: &str) -> Option<String> {
     let path = at.cards.rosters.join(format!("{}.json", who.tenant));
     let text = (at.cards.read_policy)(&path, at.cards.owner_uid, cards::ROSTER_MAX)?;
     let read = roster::parse(&text, &[]).ok()?;
@@ -406,7 +418,7 @@ fn ssh_keys(at: &At, stopped: &Stopped, who: &Who, site: &str) -> Option<String>
             }));
         }
     }
-    Some(serde_json::json!({ "site": site, "keys": keys }).to_string() + "\n")
+    Some(serde_json::json!({ "site": code, "keys": keys }).to_string() + "\n")
 }
 
 /// Root's own journal line.
@@ -438,13 +450,23 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         }
     };
     // what cannot be read is found out before the first word is said
+    let site = note.site.as_deref();
     let said = match does {
-        Does::Gate | Does::Entry(_) => Some(String::new()),
+        Does::Gate => Some(String::new()),
         Does::Card => Some(card_lines(&who)),
         Does::Member => Some(format!("member {}\n", who.computer.member)),
-        Does::SshKeys(site) => stoplist::read(&at.cards.stopped)
+        Does::Sites => sites(&at, &who),
+        Does::SshKeys(code) => stoplist::read(&at.cards.stopped)
             .ok()
-            .and_then(|s| ssh_keys(&at, &s, &who, site)),
+            .and_then(|s| ssh_keys(&at, &s, &who, site?, code)),
+        Does::Site(code, ask) => {
+            // a site of theirs, as the host knows it: `look` found it
+            let Some(site) = site else {
+                println!("{}", gate::REFUSED);
+                return Ok(2);
+            };
+            return Ok(of_site(&who, site, code, ask));
+        }
     };
     println!("{CALL_OK}");
     let Some(said) = said else {
@@ -452,21 +474,28 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         return Ok(3);
     };
     print!("{said}");
-    let Does::Entry(line) = does else {
-        return Ok(0);
-    };
-    let codes: Option<Vec<&str>> = match &who.scope {
+    Ok(0)
+}
+
+/// What is asked of one site, done and said.
+fn of_site(who: &Who, site: &str, code: &str, ask: Ask) -> u8 {
+    println!("{CALL_OK}");
+    if let Some((text, rc)) = cardentry::run(site, code, ask, crate::probe::unix_now()) {
+        print!("{text}");
+        return rc;
+    }
+    let reach: Option<Vec<&str>> = match &who.scope {
         Scope::Tenant => None,
         Scope::Sites(l) => Some(l.iter().map(String::as_str).collect()),
     };
     // the card's role was asked above; the member's are asked again there
-    Ok(crate::customercmd::answer_tenant(
+    crate::customercmd::answer_tenant(
         &who.tenant,
-        codes.as_deref(),
+        reach.as_deref(),
         crate::sitecreatecmd::RECORDS,
-        line,
+        &format!("site {site} status"),
         &who.roles,
-    ))
+    )
 }
 
 /// The host's own places.
@@ -674,8 +703,8 @@ pub(crate) mod tests {
         "site-apply {\"plan_id\": \"a b\"}",
         "stage-push-apply {}",
         "entry sites",
-        "entry site s-abcd23 cache flush",
-        "entry site s-abcd23 ssh-key list",
+        "entry site abcd2345 cache flush",
+        "entry site abcd2345 ssh-key list",
     ];
 
     #[test]
@@ -685,7 +714,7 @@ pub(crate) mod tests {
             assert_eq!(result(&h.ask("owner", line)), "ok", "reason: {line}");
         }
         assert_eq!(
-            h.ask("owner", "entry site s-abcd23 logs nginx"),
+            h.ask("owner", "entry site abcd2345 logs nginx"),
             format!("card-call serial={SERIAL} customer=acmetrade computer=c-00000000000000aa site=s-abcd23 action=entry-logs result=ok")
         );
     }
@@ -695,16 +724,18 @@ pub(crate) mod tests {
     fn what_is_not_on_the_list_is_refused() {
         let h = Host::new();
         for line in [
-            "entry site s-abcd23 login-link",
-            "entry site s-abcd23 restart",
-            "entry site s-abcd23 php-reload",
-            "entry site s-abcd23 backup",
+            "entry site abcd2345 login-link",
+            "entry site abcd2345 restart",
+            "entry site abcd2345 php-reload",
+            "entry site abcd2345 backup",
             "entry site create new.example.com",
-            "entry site s-abcd23 domain add new.example.com",
+            "entry site abcd2345 domain add new.example.com",
             "entry usage",
+            "entry sites ",
+            "entry site abcd2345",
             "entry status",
             "entry ",
-            "entry site s-abcd23 ssh-key list all",
+            "entry site abcd2345 ssh-key list all",
             "login-link",
             "status ",
             "site-plan",
@@ -730,7 +761,10 @@ pub(crate) mod tests {
             "site three.example.com",
             "site-push-put zzzz7777 00 1",
             "site-plan archive zzzz7777",
-            "entry site s-zzzz77 status",
+            "entry site zzzz7777 status",
+            // the host's own code of a site of theirs is not a name here
+            "entry site s-abcd23 status",
+            "entry site s-abcd23 ssh-key list",
         ] {
             assert_eq!(
                 result(&h.ask("owner", line)),
@@ -761,7 +795,7 @@ pub(crate) mod tests {
             ("ct-status abcd2345", "ok"),
             ("entry sites", "ok"),
             ("ct-status qrst6723", "site_out_of_reach"),
-            ("entry site s-qrst67 status", "site_out_of_reach"),
+            ("entry site qrst6723 status", "site_out_of_reach"),
             ("sites", "site_out_of_reach"),
             ("site-plan create new.example.com", "site_out_of_reach"),
         ] {
@@ -777,10 +811,10 @@ pub(crate) mod tests {
             for (line, word) in [
                 ("status", "ok"),
                 ("site-dns-check new.example.com", "ok"),
-                ("entry site s-abcd23 status", "ok"),
-                ("entry site s-abcd23 logs nginx", "role_forbidden"),
-                ("entry site s-abcd23 cache flush", "role_forbidden"),
-                ("entry site s-abcd23 ssh-key list", "role_forbidden"),
+                ("entry site abcd2345 status", "ok"),
+                ("entry site abcd2345 logs nginx", "role_forbidden"),
+                ("entry site abcd2345 cache flush", "role_forbidden"),
+                ("entry site abcd2345 ssh-key list", "role_forbidden"),
                 ("site-push-put abcd2345 00 1", "role_forbidden"),
                 ("stage-push-apply {}", "role_forbidden"),
                 ("site-ops-targets", "role_forbidden"),
@@ -940,6 +974,34 @@ pub(crate) mod tests {
         assert_eq!(ask(&h, Some("abcd2345"), false), Err("key_stopped"));
     }
 
+    /// The table's codes only, of the sites the member reaches and whose record is theirs.
+    #[test]
+    fn the_list_of_sites_names_the_tables_codes() {
+        let h = Host::new();
+        let list = |h: &Host| {
+            let text = format!(
+                "{SERIAL} {FP_A} {FP_B} {} acmetrade owner\nentry sites\n",
+                NOW + 1000
+            );
+            h.with(|at| {
+                let (who, does) =
+                    look(at, Some(GATE), text.as_bytes(), NOW, &mut Note::default()).unwrap();
+                assert_eq!(does, Does::Sites);
+                sites(at, &who)
+            })
+        };
+        let one = r#"{"code":"abcd2345","domain":"one.example.com"}"#;
+        let two = r#"{"code":"qrst6723","domain":"two.example.com"}"#;
+        assert_eq!(list(&h).unwrap(), format!("{{\"sites\":[{one},{two}]}}\n"));
+        h.member(json!(["owner"]), json!(["s-abcd23"]));
+        assert_eq!(list(&h).unwrap(), format!("{{\"sites\":[{one}]}}\n"));
+        h.member(json!(["owner"]), json!("tenant"));
+        h.record("sites/s-abcd23.json", "t-bbb");
+        assert_eq!(list(&h).unwrap(), format!("{{\"sites\":[{two}]}}\n"));
+        fs::remove_file(h.0 .0.join("sites/s-abcd23.json")).unwrap();
+        assert_eq!(list(&h), None);
+    }
+
     #[test]
     fn card_says_the_sooner_end() {
         let h = Host::new();
@@ -951,7 +1013,9 @@ pub(crate) mod tests {
             .with(|at| look(at, Some(GATE), text.as_bytes(), NOW, &mut Note::default()))
             .unwrap();
         assert_eq!(does, Does::Card);
-        let says = |end| format!("end {end}\nrole owner\ncomputer c-00000000000000aa\n");
+        let says = |end| {
+            format!("end {end}\nrole owner\ncomputer c-00000000000000aa\noffers status logs since-push cache-flush\n")
+        };
         assert_eq!(card_lines(&who), says(NOW + 500));
         who.computer.end = NOW + 5000;
         assert_eq!(card_lines(&who), says(NOW + 1000));
