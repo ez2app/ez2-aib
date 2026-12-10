@@ -803,7 +803,7 @@ pub(crate) fn fp_ok(s: &str) -> bool {
     })
 }
 
-fn b64_decode(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn b64_decode(s: &str) -> Option<Vec<u8>> {
     let mut v = 0u32;
     let mut n = 0u32;
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
@@ -1026,6 +1026,98 @@ pub struct Place<'a> {
     pub serials: Serials<'a>,
     /// the push stage and the run's input (`site-push-put`, IFACE-site-push r1); `None` ⇒ refused
     pub push: Option<Push<'a>>,
+    /// Root, asked about every line before it is answered. Not an `Option`: there is no way to
+    /// run the gate without it.
+    pub root: &'a dyn Root,
+}
+
+/// The first line of root's answer when it lets a line through.
+pub const CALL_OK: &str = "card_ok";
+/// The most `card-call` reads: both lines with their ends.
+pub const CALL_MAX: usize = 4096;
+
+/// Printable ASCII only: no line end, no control character.
+pub(crate) fn printable(s: &str) -> bool {
+    s.bytes().all(|b| (b' '..=b'~').contains(&b))
+}
+
+/// What root is told of one line: the certificate sshd accepted and the principal's own words,
+/// then the customer's line. `None` when the line cannot be said in one line.
+pub fn call_text(
+    customer: &str,
+    role: &str,
+    cert: &Cert,
+    serial: &str,
+    command: &str,
+) -> Option<String> {
+    let t = format!(
+        "{serial} {} {} {} {customer} {role}\n{command}\n",
+        cert.key_fp, cert.ca_fp, cert.valid_before
+    );
+    (!command.is_empty() && printable(command) && t.len() <= CALL_MAX).then_some(t)
+}
+
+/// Root's `card-call`.
+pub trait Root {
+    /// What it printed and its exit code; `None` when it could not be asked.
+    fn ask(&self, text: &str) -> Option<(String, u8)>;
+}
+
+/// Root's answer without its first line; `None` when it did not let the line through.
+fn let_through(said: Option<(String, u8)>) -> Option<(String, u8)> {
+    let (out, rc) = said?;
+    let rest = out.strip_prefix(CALL_OK)?.strip_prefix('\n')?;
+    Some((rest.to_owned(), rc))
+}
+
+/// The lines root answers itself.
+fn root_answers(command: &str) -> Option<&'static str> {
+    match command {
+        "card" => Some("card"),
+        c if c.starts_with("entry ") => Some("entry"),
+        _ => None,
+    }
+}
+
+/// `sudo -n <aib-cloud-host> card-call`, the two lines on an input of its own: the customer's
+/// (a package may follow on it) is never handed over.
+#[derive(Default)]
+pub struct HostRoot {
+    /// Its fixed words on standard error, for a line it let through (`provider_check`, …).
+    pub words: std::cell::RefCell<String>,
+}
+
+impl Root for HostRoot {
+    fn ask(&self, text: &str) -> Option<(String, u8)> {
+        use std::io::Write;
+        use std::process::Stdio;
+        let mut child = std::process::Command::new("/usr/bin/sudo")
+            .arg("-n")
+            .arg(crate::site_operation_dispatch::WORKER)
+            .arg("card-call")
+            .env_clear()
+            .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .ok()?;
+        // at most CALL_MAX bytes: they fit the pipe; the end dropped here ends its input
+        let told = child
+            .stdin
+            .take()
+            .is_some_and(|mut i| i.write_all(text.as_bytes()).is_ok());
+        let o = child.wait_with_output().ok()?;
+        if !told {
+            return None;
+        }
+        let out = String::from_utf8(o.stdout).ok()?;
+        // sudo's own words (it was not allowed, …) are not the customer's
+        if out.starts_with(CALL_OK) {
+            *self.words.borrow_mut() = String::from_utf8_lossy(&o.stderr).into_owned();
+        }
+        Some((out, u8::try_from(o.status.code()?).ok()?))
+    }
 }
 
 /// What `site-push-put` needs besides the site-op place: the gate account's stage, root's v2
@@ -1079,10 +1171,31 @@ pub fn serve(
         };
     }
     let serial = code.map(|(_, s)| s);
-    let (out, rc, a) = if matches!(bind, "same" | "new") && command.is_some_and(is_site_op) {
-        site_op(customer, role, command.unwrap_or(""), serial, at, len)
-    } else if matches!(bind, "same" | "new") {
-        decide(customer, role, command, at.tables, at.state, at.rule, pct)
+    // the binding was the first look; root's is the one that counts, before anything is read
+    // from the customer or said to them
+    let root = match (code, command) {
+        (Some((c, s)), Some(line)) if matches!(bind, "same" | "new") => {
+            let_through(call_text(customer, role, c, s, line).and_then(|t| at.root.ask(&t)))
+        }
+        _ => None,
+    };
+    if root.is_none() && matches!(bind, "same" | "new") {
+        bind = "card_refused";
+    }
+    let (out, rc, a) = if let Some((said, root_rc)) = root {
+        let line = command.unwrap_or("");
+        if let Some(action) = root_answers(line) {
+            let a = Audit {
+                action,
+                ct: None,
+                cmd_len: len,
+            };
+            (said, root_rc, a)
+        } else if is_site_op(line) {
+            site_op(customer, role, line, serial, at, len)
+        } else {
+            decide(customer, role, command, at.tables, at.state, at.rule, pct)
+        }
     } else {
         let a = Audit {
             action: "refused",
@@ -1405,10 +1518,14 @@ fn site_op(
 /// The host journal through its native socket, so the record's `_EXE` is the gate itself (90856 /
 /// 6770f 14:49; `logger` made it `logger`) and `_UID` is the gate's account; `false` when not sent.
 pub fn journal(line: &str) -> bool {
+    journal_as("ez2-host-gate", line)
+}
+
+/// The same under another program's word (root's `card-call`).
+pub(crate) fn journal_as(ident: &str, line: &str) -> bool {
     let line: String = line.chars().filter(|c| !c.is_control()).collect();
-    let msg = format!(
-        "SYSLOG_IDENTIFIER=ez2-host-gate\nSYSLOG_FACILITY=10\nPRIORITY=6\nMESSAGE={line}\n"
-    );
+    let msg =
+        format!("SYSLOG_IDENTIFIER={ident}\nSYSLOG_FACILITY=10\nPRIORITY=6\nMESSAGE={line}\n");
     std::os::unix::net::UnixDatagram::unbound()
         .and_then(|s| s.send_to(msg.as_bytes(), "/run/systemd/journal/socket"))
         .is_ok_and(|n| n == msg.len())
@@ -1906,6 +2023,14 @@ mod tests {
     impl Drop for Dir {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Root lets every line through (its own looks are tested in `cardcall`).
+    struct Yes;
+    impl Root for Yes {
+        fn ask(&self, _: &str) -> Option<(String, u8)> {
+            Some((format!("{CALL_OK}\n"), 0))
         }
     }
 
@@ -3176,6 +3301,7 @@ mod tests {
         let at = Place {
             ops: None,
             push: None,
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,
@@ -3279,6 +3405,7 @@ mod tests {
                 enabled: &v2,
                 input: &input,
             }),
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,
@@ -3389,6 +3516,120 @@ mod tests {
 
     const CODE: &str = "0123456789abcdef";
 
+    /// Root's answer as told, and what it was asked.
+    struct Says(Option<(String, u8)>, std::cell::RefCell<Vec<String>>);
+    impl Root for Says {
+        fn ask(&self, text: &str) -> Option<(String, u8)> {
+            self.1.borrow_mut().push(text.to_owned());
+            self.0.clone()
+        }
+    }
+
+    /// An input nobody may read.
+    struct NoInput;
+    impl std::io::Read for NoInput {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            panic!("reason: input_read_before_root")
+        }
+    }
+
+    /// DESIGN-gate-roster r5 §3: root is asked about every line first; without its word nothing
+    /// is asked of the host, nothing of the input is read, and the answer is the one refusal.
+    #[test]
+    fn nothing_is_answered_without_roots_word() {
+        let (d, rule) = tables();
+        let (s, uid) = book(&d);
+        let p = d.path();
+        std::fs::write(s.join(CODE), format!("{}\n", key(1))).unwrap();
+        std::fs::set_permissions(s.join(CODE), std::fs::Permissions::from_mode(0o600)).unwrap();
+        let c = cert("ez2s-0123456789abcdef-a", 1);
+        let input = std::cell::RefCell::new(NoInput);
+        let run = |root: &Says, line: &str, c: &Cert| {
+            let at = Place {
+                ops: None,
+                push: Some(Push {
+                    stage: crate::site_push_stage::Stage { dir: &p, uid },
+                    enabled: &p,
+                    input: &input,
+                }),
+                root,
+                tables: &p,
+                state: &p,
+                rule,
+                serials: Serials {
+                    dir: &s,
+                    owner_uid: uid,
+                    bind_new: false,
+                },
+            };
+            let mut lines: Vec<String> = Vec::new();
+            let mut log = |l: &str| {
+                lines.push(l.to_owned());
+                true
+            };
+            let pct: &dyn Pct =
+                if line == "status" && root.0.as_ref().is_some_and(|s| s.0 == "card_ok\n") {
+                    &Fake
+                } else {
+                    &NeverAsked
+                };
+            let out = serve("acmetrade", "owner", Some(line), Some(c), at, pct, &mut log);
+            (out, lines.join("|"))
+        };
+        let says = |a: Option<(&str, u8)>| {
+            Says(
+                a.map(|(o, r)| (o.to_owned(), r)),
+                std::cell::RefCell::default(),
+            )
+        };
+        let no = (format!("{REFUSED}\n"), 2);
+        for answer in [
+            None,
+            Some(("", 1)),
+            Some(("gate_refused\n", 2)),
+            Some(("card_okay\n", 0)),
+            Some(("card_ok", 0)),
+        ] {
+            for line in [
+                "status",
+                "card",
+                "entry sites",
+                "site-push-put abcd2345 00 1",
+            ] {
+                let (out, log) = run(&says(answer), line, &c);
+                assert_eq!(out, no, "reason: {answer:?} {line}");
+                assert!(
+                    log.contains("bind=card_refused action=refused"),
+                    "reason: {log}"
+                );
+            }
+        }
+        let yes = says(Some(("card_ok\n", 0)));
+        assert_eq!(run(&yes, "status", &c).0 .1, 0, "reason: let_through");
+        assert_eq!(
+            yes.1.borrow()[..],
+            [format!(
+                "{CODE} {} {} {} acmetrade owner\nstatus\n",
+                c.key_fp, c.ca_fp, c.valid_before
+            )],
+            "reason: what_root_is_told"
+        );
+        // root's own answers come back whole, with its code
+        let said = says(Some(("card_ok\nline 1\nline 2\n", 3)));
+        assert_eq!(
+            run(&said, "entry sites", &c).0,
+            ("line 1\nline 2\n".to_owned(), 3)
+        );
+        // a key the book does not know, and a line that is two: root is not even asked
+        let quiet = says(Some(("card_ok\n", 0)));
+        assert_eq!(
+            run(&quiet, "status", &cert("ez2s-0123456789abcdef-a", 2)).0,
+            no
+        );
+        assert_eq!(run(&quiet, "entry sites\nstatus", &c).0, no);
+        assert!(quiet.1.borrow().is_empty(), "reason: asked_for_nothing");
+    }
+
     /// Design 3pass §2 (D): the first key to log in with a serial keeps it; another key with the same
     /// serial is refused before anything is asked; no serial code ⇒ refused.
     #[test]
@@ -3399,6 +3640,7 @@ mod tests {
         let at = Place {
             ops: None,
             push: None,
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,
@@ -3510,6 +3752,7 @@ mod tests {
         let at = Place {
             ops: None,
             push: None,
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,
@@ -3686,6 +3929,7 @@ mod tests {
         let at = Place {
             ops: None,
             push: None,
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,
@@ -3771,6 +4015,7 @@ mod tests {
         let at = Place {
             ops: None,
             push: None,
+            root: &Yes,
             tables: &p,
             state: &p,
             rule,

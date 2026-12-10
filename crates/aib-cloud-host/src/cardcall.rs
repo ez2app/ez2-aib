@@ -1,0 +1,811 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `aib-cloud-host card-call`: root's look at every line that comes in on a host card, before
+//! anything is answered (DESIGN-gate-roster r5 §3).
+//!
+//! The gate (`ez2-host-gate`, its own account) runs it through `sudo` **without arguments**; what
+//! it has to say is two lines on standard input ([`crate::gate::call_text`]):
+//!
+//! ```text
+//! <serial> <connection key> <signing key> <cert end> <customer> <role>
+//! <the customer's line>
+//! ```
+//! Root takes none of it as true by itself: the stopped list, the card, its computer, the member
+//! in the roster ([`crate::cards`]), then what the line asks and of which site. Every look is one
+//! line in root's own journal, written before the answer; no line, no answer. The customer reads
+//! one refusal whatever the reason.
+//!
+//! The answer starts with [`crate::gate::CALL_OK`] on a line of its own. After it there is nothing for the
+//! lines the gate goes on to answer itself; for `card` and `entry …` the answer follows.
+//! Linux host only; nothing here is for Windows.
+
+use crate::cards::{self, Shown, Who};
+use crate::gate::{self, hex_code, name_ok, TableRule, CALL_MAX, CALL_OK};
+use crate::stoplist::{self, Stopped};
+use aib_cloud::customer::{parse_owner_request, Operation, OwnerRequest, Request};
+use aib_cloud::roster::{self, KeyUse, Scope};
+use aib_cloud::site::{record_tenant, valid_code};
+use std::path::Path;
+
+/// The largest site record read.
+const RECORD_MAX: usize = 256 * 1024;
+
+/// Where root looks.
+#[derive(Clone, Copy)]
+pub struct At<'a> {
+    pub cards: cards::Place<'a>,
+    /// `/etc/ez2/customers`
+    pub tables: &'a Path,
+    pub rule: TableRule,
+    /// The site records, and those of sites still opening (an own domain waiting for its DNS).
+    pub records: &'a Path,
+    pub creating: &'a Path,
+    /// The gate's account: the only one that may ask.
+    pub gate_uid: u32,
+}
+
+/// Which site a line is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Of<'a> {
+    /// Every site of the customer: only for a member who reaches them all.
+    All,
+    /// The table's public code.
+    Code(&'a str),
+    /// The main domain.
+    Domain(&'a str),
+    /// The host's site code (`entry`).
+    Site(&'a str),
+    /// None, or one only the plan names: the worker asks again with the plan in hand.
+    Plan,
+}
+
+/// Who may ask it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Needs {
+    May(Operation),
+    Owner,
+}
+
+/// What is done once the line is let through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Does<'a> {
+    /// The gate answers.
+    Gate,
+    /// The card's own lines.
+    Card,
+    /// The customer grammar's answer to this line.
+    Entry(&'a str),
+    /// The ssh keys of this site.
+    SshKeys(&'a str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Asked<'a> {
+    word: &'static str,
+    needs: Needs,
+    of: Of<'a>,
+    does: Does<'a>,
+}
+
+/// The list of what a card may ask. What is not here is refused, whatever the gate would do.
+fn asked(line: &str) -> Option<Asked<'_>> {
+    const READ: Needs = Needs::May(Operation::ReadPrivate);
+    let a = |word, needs, of| {
+        Some(Asked {
+            word,
+            needs,
+            of,
+            does: Does::Gate,
+        })
+    };
+    if let Some(rest) = line.strip_prefix("entry ") {
+        return entry(rest);
+    }
+    // a proof is JSON: everything after the first blank
+    if line.starts_with("site-apply ") {
+        return a("site-apply", Needs::Owner, Of::Plan);
+    }
+    if line.starts_with("stage-push-apply ") {
+        return a("stage-push-apply", Needs::Owner, Of::Plan);
+    }
+    match line.split(' ').collect::<Vec<_>>()[..] {
+        ["card"] => Some(Asked {
+            word: "card",
+            needs: READ,
+            of: Of::Plan,
+            does: Does::Card,
+        }),
+        ["status"] => a("status", READ, Of::All),
+        ["disk"] => a("disk", READ, Of::All),
+        ["sites"] => a("sites", READ, Of::All),
+        ["usage"] => a("usage", READ, Of::All),
+        ["backup"] => a("backup", READ, Of::All),
+        ["plan"] => a("plan", READ, Of::All),
+        ["site", d] => a("site", READ, Of::Domain(d)),
+        ["ct-status", c] => a("ct-status", READ, Of::Code(c)),
+        ["site-ops-targets"] => a("site-ops-targets", Needs::Owner, Of::All),
+        ["site-ops-zones"] => a("site-ops-zones", Needs::Owner, Of::All),
+        // looks at a name's DNS, at no site (a viewer may, as in the gate)
+        ["site-dns-check", _] => a("site-dns-check", READ, Of::Plan),
+        ["site-op-status", _] => a("site-op-status", Needs::Owner, Of::Plan),
+        ["site-push-list", c] => a("site-push-list", Needs::Owner, Of::Code(c)),
+        ["site-push-put", c, _, _] => a("site-push-put", Needs::Owner, Of::Code(c)),
+        ["site-plan", "create", _] | ["site-plan", "create", _, _] => {
+            a("site-plan", Needs::Owner, Of::All)
+        }
+        ["site-plan", "archive" | "remove" | "golive", c]
+        | ["site-plan", "push", c, _, _, _]
+        | ["site-plan", "push-undo", c, _] => a("site-plan", Needs::Owner, Of::Code(c)),
+        _ => None,
+    }
+}
+
+/// `entry …`: five requests of the customer grammar and no other, named one by one.
+fn entry(rest: &str) -> Option<Asked<'_>> {
+    if let ["site", code, "ssh-key", "list"] = rest.split(' ').collect::<Vec<_>>()[..] {
+        return valid_code(code).then_some(Asked {
+            word: "entry-ssh-key-list",
+            needs: Needs::May(Operation::Administer),
+            of: Of::Site(code),
+            does: Does::SshKeys(code),
+        });
+    }
+    let r = parse_owner_request(rest).ok()?;
+    let (word, of) = match r {
+        // answered from the records: the member's own sites only
+        OwnerRequest::Sites => ("entry-sites", Of::Plan),
+        OwnerRequest::Site { site, request } => (
+            match request {
+                Request::Status => "entry-status",
+                Request::Logs { .. } => "entry-logs",
+                Request::CacheFlush => "entry-cache-flush",
+                Request::LoginLink | Request::PhpReload | Request::Restart | Request::Backup => {
+                    return None
+                }
+            },
+            Of::Site(site),
+        ),
+        OwnerRequest::Usage | OwnerRequest::Create { .. } | OwnerRequest::Domain { .. } => {
+            return None
+        }
+    };
+    Some(Asked {
+        word,
+        needs: Needs::May(r.operation()),
+        of,
+        does: Does::Entry(rest),
+    })
+}
+
+/// The two lines, or `None`: exactly two, each ended, nothing but printable ASCII in them.
+fn parse(text: &[u8]) -> Option<(Shown<'_>, &str)> {
+    if text.len() > CALL_MAX {
+        return None;
+    }
+    let t = std::str::from_utf8(text).ok()?;
+    let (first, line) = t.strip_suffix('\n')?.split_once('\n')?;
+    if line.is_empty() || [first, line].iter().any(|l| !gate::printable(l)) {
+        return None;
+    }
+    let [serial, key, ca, end, customer, role] = first.split(' ').collect::<Vec<_>>()[..] else {
+        return None;
+    };
+    let cert_end: u64 = end.parse().ok()?;
+    (cert_end.to_string() == end).then_some((
+        Shown {
+            serial,
+            key,
+            ca,
+            cert_end,
+            customer,
+            role,
+        },
+        line,
+    ))
+}
+
+/// The site a line names, as the host's code, when it is in the customer's table, its record
+/// names the customer's tenant, and the member reaches it.
+fn site_of(at: &At, who: &Who, of: Of) -> Result<Option<String>, &'static str> {
+    if of == Of::Plan {
+        return Ok(None);
+    }
+    if of == Of::All {
+        return match who.scope {
+            Scope::Tenant => Ok(None),
+            Scope::Sites(_) => Err("site_out_of_reach"),
+        };
+    }
+    let (mine, _) =
+        gate::own_table(at.tables, &who.computer.customer, at.rule).ok_or("table_unread")?;
+    let row = mine
+        .iter()
+        .find(|c| match of {
+            Of::Code(x) => c.code == x,
+            Of::Domain(x) => c.domain == x,
+            Of::Site(x) => c.site == x,
+            Of::All | Of::Plan => false,
+        })
+        .ok_or("site_not_theirs")?;
+    record_is(at, row, &who.tenant)?;
+    if !who.reaches(&row.site) {
+        return Err("site_out_of_reach");
+    }
+    Ok(Some(row.site.clone()))
+}
+
+/// The record of a table's row names `tenant`. An own domain waiting for its DNS has its opening
+/// record only; every other row must have the full one.
+pub fn record_is(at: &At, row: &gate::Ct, tenant: &str) -> Result<(), &'static str> {
+    let dir = if row.mark == gate::Mark::Live {
+        at.records
+    } else {
+        at.creating
+    };
+    let path = dir.join(format!("{}.json", row.site));
+    let rec: serde_json::Value = (at.cards.read_policy)(&path, at.cards.owner_uid, RECORD_MAX)
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or("record_unread")?;
+    if record_tenant(&rec) == Some(tenant) {
+        Ok(())
+    } else {
+        Err("record_of_another")
+    }
+}
+
+/// What was looked at, for root's line: only words and codes that passed their own check.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Note {
+    serial: Option<String>,
+    customer: Option<String>,
+    computer: Option<String>,
+    site: Option<String>,
+    word: Option<&'static str>,
+}
+
+impl Note {
+    pub fn line(&self, result: &str) -> String {
+        let d = |s: &Option<String>| s.clone().unwrap_or_else(|| "-".to_owned());
+        format!(
+            "card-call serial={} customer={} computer={} site={} action={} result={result}",
+            d(&self.serial),
+            d(&self.customer),
+            d(&self.computer),
+            d(&self.site),
+            self.word.unwrap_or("-"),
+        )
+    }
+}
+
+/// Every look, in order; changes nothing. `Err` is a word for root's line only.
+pub fn look<'t>(
+    at: &At,
+    caller: Option<u32>,
+    text: &'t [u8],
+    now: u64,
+    note: &mut Note,
+) -> Result<(Who, Does<'t>), &'static str> {
+    if caller != Some(at.gate_uid) {
+        return Err("other_caller");
+    }
+    let (shown, line) = parse(text).ok_or("bad_call")?;
+    note.serial = hex_code(shown.serial).then(|| shown.serial.to_owned());
+    note.customer = name_ok(shown.customer).then(|| shown.customer.to_owned());
+    let asked = asked(line);
+    note.word = asked.map(|a| a.word);
+    let who = cards::who(&at.cards, &shown, now)?;
+    note.computer = Some(who.computer.id.clone());
+    let asked = asked.ok_or("not_offered")?;
+    let may = match asked.needs {
+        Needs::Owner => who.is_owner(),
+        Needs::May(op) => who.may(op),
+    };
+    if !may {
+        return Err("role_forbidden");
+    }
+    note.site = site_of(at, &who, asked.of)?;
+    Ok((who, asked.does))
+}
+
+/// `card`'s three lines: until when the computer comes in (the sooner of its own end and this
+/// certificate's), as what, and which computer it is.
+fn card_lines(who: &Who) -> String {
+    format!(
+        "end {}\nrole {}\ncomputer {}\n",
+        who.computer.end.min(who.card.cert_end),
+        who.computer.role,
+        who.computer.id
+    )
+}
+
+/// The site's ssh keys that were not revoked nor stopped: fingerprint, member, end.
+fn ssh_keys(at: &At, stopped: &Stopped, who: &Who, site: &str) -> Option<String> {
+    let path = at.cards.rosters.join(format!("{}.json", who.tenant));
+    let text = (at.cards.read_policy)(&path, at.cards.owner_uid, cards::ROSTER_MAX)?;
+    let read = roster::parse(&text, &[]).ok()?;
+    let mut keys = Vec::new();
+    for m in &read.members {
+        for k in &m.keys {
+            if k.usage != KeyUse::Ssh || k.revoked || !k.sites.iter().any(|s| s == site) {
+                continue;
+            }
+            let body = k.public_key.split(' ').nth(1)?;
+            let fp = gate::fingerprint(&gate::b64_decode(body)?);
+            if stopped.ssh_key(&who.tenant, &fp) || stopped.member(&who.tenant, &m.identity_id) {
+                continue;
+            }
+            keys.push(serde_json::json!({
+                "fingerprint": fp, "member": m.identity_id, "until": k.expires
+            }));
+        }
+    }
+    Some(serde_json::json!({ "site": site, "keys": keys }).to_string() + "\n")
+}
+
+/// Root's own journal line.
+fn journal(line: &str) -> bool {
+    gate::journal_as("ez2-card-call", line)
+}
+
+/// `card-call`: no arguments, only through `sudo` from the gate's account.
+pub fn cmd(args: &[String]) -> Result<u8, String> {
+    use std::io::Read;
+    if !args.is_empty() {
+        return Err("card-call takes no arguments".to_owned());
+    }
+    let mut text = Vec::new();
+    std::io::stdin()
+        .take(CALL_MAX as u64 + 1)
+        .read_to_end(&mut text)
+        .map_err(|e| e.to_string())?;
+    let caller = std::env::var("SUDO_UID").ok().and_then(|u| u.parse().ok());
+    let at = host(crate::site_operation_worker::store_uid()?);
+    let mut note = Note::default();
+    let found = look(&at, caller, &text, crate::probe::unix_now(), &mut note);
+    let wrote = journal(&note.line(found.as_ref().err().copied().unwrap_or("ok")));
+    let (who, does) = match found {
+        Ok(f) if wrote => f,
+        _ => {
+            println!("{}", gate::REFUSED);
+            return Ok(2);
+        }
+    };
+    // what cannot be read is found out before the first word is said
+    let said = match does {
+        Does::Gate | Does::Entry(_) => Some(String::new()),
+        Does::Card => Some(card_lines(&who)),
+        Does::SshKeys(site) => stoplist::read(&at.cards.stopped)
+            .ok()
+            .and_then(|s| ssh_keys(&at, &s, &who, site)),
+    };
+    println!("{CALL_OK}");
+    let Some(said) = said else {
+        eprintln!("unavailable");
+        return Ok(3);
+    };
+    print!("{said}");
+    let Does::Entry(line) = does else {
+        return Ok(0);
+    };
+    let codes: Option<Vec<&str>> = match &who.scope {
+        Scope::Tenant => None,
+        Scope::Sites(l) => Some(l.iter().map(String::as_str).collect()),
+    };
+    // the card's role was asked above; the member's are asked again there
+    Ok(crate::customercmd::answer_tenant(
+        &who.tenant,
+        codes.as_deref(),
+        crate::sitecreatecmd::RECORDS,
+        line,
+        &who.roles,
+    ))
+}
+
+/// The host's own places.
+pub fn host(gate_uid: u32) -> At<'static> {
+    let read_policy = aib_cloud_host::site_operation_proof::read_host_policy;
+    At {
+        cards: cards::Place {
+            etc: Path::new("/etc/ez2"),
+            rosters: Path::new(crate::cfdns::ROSTERS),
+            stopped: stoplist::Place {
+                dir: Path::new(stoplist::DIR),
+                owner_uid: 0,
+                read_policy,
+                wait: &|| {},
+            },
+            owner_uid: 0,
+            read_policy,
+        },
+        tables: Path::new(crate::site_operation_worker::TABLES),
+        rule: TableRule::host(0),
+        records: Path::new(crate::sitecreatecmd::RECORDS),
+        creating: Path::new(crate::sitecreatecmd::CREATING),
+        gate_uid,
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::cards::{Card, Computer};
+    use crate::stoplist::tests::{empty, place as list_at, plain, Scratch, FP_A, FP_B};
+    use crate::stoplist::Kind;
+    use serde_json::json;
+    use std::fs;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    const SERIAL: &str = "0123456789abcdef";
+    const NOW: u64 = 1_800_000_000;
+    const GATE: u32 = 991;
+
+    /// A host with one owner's card, two sites of theirs and one of another customer's.
+    struct Host(Scratch);
+
+    impl Host {
+        fn new() -> Host {
+            let h = Host(Scratch::new("cardcall"));
+            for d in [
+                "ez2",
+                "ez2/cards",
+                "ez2/computers",
+                "ez2/site-tenants",
+                "ez2/customers",
+                "rosters",
+                "stopped",
+                "sites",
+                "creating",
+            ] {
+                let p = h.0 .0.join(d);
+                fs::create_dir(&p).unwrap();
+                fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            empty(&h.0 .0.join("stopped"));
+            h.card("owner");
+            h.write("ez2/site-tenants/acmetrade", "t-aaa\n");
+            h.member(json!(["owner"]), json!("tenant"));
+            h.write(
+                "ez2/customers/acmetrade.list",
+                "ct abcd2345 101 s-abcd23 one.example.com\nct qrst6723 137 s-qrst67 two.example.com waiting\n",
+            );
+            h.write(
+                "ez2/customers/other.list",
+                "ct zzzz7777 102 s-zzzz77 three.example.com\n",
+            );
+            h.record("sites/s-abcd23.json", "t-aaa");
+            h.record("creating/s-qrst67.json", "t-aaa");
+            h.record("sites/s-zzzz77.json", "t-bbb");
+            h
+        }
+
+        fn write(&self, name: &str, text: &str) {
+            let p = self.0 .0.join(name);
+            fs::write(&p, text).unwrap();
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+        }
+
+        fn record(&self, name: &str, tenant: &str) {
+            self.write(name, &json!({ "tenant_id": tenant }).to_string());
+        }
+
+        fn card(&self, role: &str) {
+            let c = Card {
+                serial: SERIAL.into(),
+                computer: "c-00000000000000aa".into(),
+                key: FP_A.into(),
+                ca: FP_B.into(),
+                cert_end: NOW + 1000,
+            };
+            let m = Computer {
+                id: c.computer.clone(),
+                customer: "acmetrade".into(),
+                member: "m-01".into(),
+                role: role.into(),
+                owner: format!("sha256:{}", "a".repeat(64)),
+                end: NOW + 500,
+            };
+            self.write(&format!("ez2/cards/{SERIAL}"), &c.text());
+            self.write(&format!("ez2/computers/{}", m.id), &m.text());
+        }
+
+        fn member(&self, roles: serde_json::Value, scope: serde_json::Value) {
+            let r = json!({"tenant_id": "t-aaa", "members": [
+                {"identity_id": "m-01", "roles": roles, "scope": scope, "keys": []}]});
+            self.write("rosters/t-aaa.json", &r.to_string());
+        }
+
+        fn with<T>(&self, f: impl FnOnce(&At) -> T) -> T {
+            let b = &self.0 .0;
+            let (etc, rosters, list) = (b.join("ez2"), b.join("rosters"), b.join("stopped"));
+            let (tables, records, creating) =
+                (etc.join("customers"), b.join("sites"), b.join("creating"));
+            f(&At {
+                cards: cards::Place {
+                    etc: &etc,
+                    rosters: &rosters,
+                    stopped: list_at(&list),
+                    owner_uid: 0,
+                    read_policy: plain,
+                },
+                tables: &tables,
+                rule: TableRule::host(fs::metadata(b).unwrap().uid()),
+                records: &records,
+                creating: &creating,
+                gate_uid: GATE,
+            })
+        }
+
+        /// What root's line says of one line of the customer's.
+        fn ask(&self, role: &str, line: &str) -> String {
+            let text = format!(
+                "{SERIAL} {FP_A} {FP_B} {} acmetrade {role}\n{line}\n",
+                NOW + 1000
+            );
+            self.raw(Some(GATE), text.as_bytes())
+        }
+
+        fn raw(&self, caller: Option<u32>, text: &[u8]) -> String {
+            let mut n = Note::default();
+            let r = self.with(|at| look(at, caller, text, NOW, &mut n).map(|_| ()));
+            n.line(r.err().unwrap_or("ok"))
+        }
+    }
+
+    fn result(line: &str) -> &str {
+        line.rsplit_once("result=").unwrap().1
+    }
+
+    const ALL: [&str; 25] = [
+        "status",
+        "disk",
+        "sites",
+        "usage",
+        "backup",
+        "plan",
+        "card",
+        "site one.example.com",
+        "ct-status abcd2345",
+        "site-ops-targets",
+        "site-ops-zones",
+        "site-dns-check new.example.com",
+        "site-op-status 20261210T000000Z-00000000",
+        "site-push-list abcd2345",
+        "site-push-put abcd2345 00 1",
+        "site-plan create new.example.com",
+        "site-plan archive abcd2345",
+        "site-plan golive qrst6723",
+        "site-plan push abcd2345 plugin a 00",
+        "site-plan push-undo abcd2345 00",
+        "site-apply {\"plan_id\": \"a b\"}",
+        "stage-push-apply {}",
+        "entry sites",
+        "entry site s-abcd23 cache flush",
+        "entry site s-abcd23 ssh-key list",
+    ];
+
+    #[test]
+    fn an_owner_may_ask_what_is_on_the_list() {
+        let h = Host::new();
+        for line in ALL {
+            assert_eq!(result(&h.ask("owner", line)), "ok", "reason: {line}");
+        }
+        assert_eq!(
+            h.ask("owner", "entry site s-abcd23 logs nginx"),
+            format!("card-call serial={SERIAL} customer=acmetrade computer=c-00000000000000aa site=s-abcd23 action=entry-logs result=ok")
+        );
+    }
+
+    /// What the entry key could do and a card may not, and anything unknown.
+    #[test]
+    fn what_is_not_on_the_list_is_refused() {
+        let h = Host::new();
+        for line in [
+            "entry site s-abcd23 login-link",
+            "entry site s-abcd23 restart",
+            "entry site s-abcd23 php-reload",
+            "entry site s-abcd23 backup",
+            "entry site create new.example.com",
+            "entry site s-abcd23 domain add new.example.com",
+            "entry usage",
+            "entry status",
+            "entry ",
+            "entry site s-abcd23 ssh-key list all",
+            "login-link",
+            "status ",
+            "site-plan",
+            "site-plan ssh-key-add abcd2345",
+            "site-push-put abcd2345",
+            "sh",
+        ] {
+            assert_eq!(
+                result(&h.ask("owner", line)),
+                "not_offered",
+                "reason: {line:?}"
+            );
+        }
+    }
+
+    /// Another customer's site, one that does not exist, and a row whose record is another's.
+    #[test]
+    fn only_the_customers_own_sites() {
+        let h = Host::new();
+        for line in [
+            "ct-status zzzz7777",
+            "ct-status aaaa2222",
+            "site three.example.com",
+            "site-push-put zzzz7777 00 1",
+            "site-plan archive zzzz7777",
+            "entry site s-zzzz77 status",
+        ] {
+            assert_eq!(
+                result(&h.ask("owner", line)),
+                "site_not_theirs",
+                "reason: {line}"
+            );
+        }
+        h.record("sites/s-abcd23.json", "t-bbb");
+        assert_eq!(
+            result(&h.ask("owner", "ct-status abcd2345")),
+            "record_of_another"
+        );
+        fs::remove_file(h.0 .0.join("sites/s-abcd23.json")).unwrap();
+        // an opening record does not stand in for a live site's
+        h.record("creating/s-abcd23.json", "t-aaa");
+        assert_eq!(
+            result(&h.ask("owner", "ct-status abcd2345")),
+            "record_unread"
+        );
+    }
+
+    /// A member of some sites: those only, and nothing that tells of all of them.
+    #[test]
+    fn a_member_of_some_sites_reaches_those_only() {
+        let h = Host::new();
+        h.member(json!(["owner"]), json!(["s-abcd23"]));
+        for (line, word) in [
+            ("ct-status abcd2345", "ok"),
+            ("entry sites", "ok"),
+            ("ct-status qrst6723", "site_out_of_reach"),
+            ("entry site s-qrst67 status", "site_out_of_reach"),
+            ("sites", "site_out_of_reach"),
+            ("site-plan create new.example.com", "site_out_of_reach"),
+        ] {
+            assert_eq!(result(&h.ask("owner", line)), word, "reason: {line}");
+        }
+    }
+
+    /// An owner's card of a member who is a viewer now, and a viewer's card of an owner.
+    #[test]
+    fn the_smaller_of_both_roles_holds() {
+        let h = Host::new();
+        let both = |h: &Host, role: &str| {
+            for (line, word) in [
+                ("status", "ok"),
+                ("site-dns-check new.example.com", "ok"),
+                ("entry site s-abcd23 status", "ok"),
+                ("entry site s-abcd23 logs nginx", "role_forbidden"),
+                ("entry site s-abcd23 cache flush", "role_forbidden"),
+                ("entry site s-abcd23 ssh-key list", "role_forbidden"),
+                ("site-push-put abcd2345 00 1", "role_forbidden"),
+                ("stage-push-apply {}", "role_forbidden"),
+                ("site-ops-targets", "role_forbidden"),
+            ] {
+                assert_eq!(result(&h.ask(role, line)), word, "reason: {role} {line}");
+            }
+        };
+        h.member(json!(["viewer"]), json!("tenant"));
+        both(&h, "owner");
+        h.member(json!(["owner"]), json!("tenant"));
+        h.card("viewer");
+        both(&h, "viewer");
+    }
+
+    /// The card is asked before the line: a stopped one learns nothing of what is offered.
+    #[test]
+    fn a_stopped_card_is_refused_for_every_line() {
+        let h = Host::new();
+        h.with(|at| {
+            stoplist::add(
+                &at.cards.stopped,
+                NOW,
+                &[(Kind::Serial, SERIAL.into())],
+                "ref-1",
+            )
+        })
+        .unwrap();
+        for line in ALL.into_iter().chain(["sh"]) {
+            assert_eq!(
+                result(&h.ask("owner", line)),
+                "serial_stopped",
+                "reason: {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn exactly_two_lines_from_the_gates_account() {
+        let h = Host::new();
+        let first = format!("{SERIAL} {FP_A} {FP_B} {} acmetrade owner", NOW + 1000);
+        let good = format!("{first}\nstatus\n");
+        assert_eq!(result(&h.raw(Some(GATE), good.as_bytes())), "ok");
+        for caller in [None, Some(0), Some(GATE + 1)] {
+            assert_eq!(
+                result(&h.raw(caller, good.as_bytes())),
+                "other_caller",
+                "reason: {caller:?}"
+            );
+        }
+        for bad in [
+            String::new(),
+            format!("{first}\n"),
+            format!("{first}\n\n"),
+            format!("{first}\nstatus"),
+            format!("{first}\nstatus\ndisk\n"),
+            format!("{first}\nstatus\n\n"),
+            format!("{first}\nstatus\r\n"),
+            format!("{first}\nstatus\0\n"),
+            format!("{first} more\nstatus\n"),
+            format!("{first}\nsite-apply {}\n", "a".repeat(CALL_MAX)),
+            good.replacen(&(NOW + 1000).to_string(), &format!("+{}", NOW + 1000), 1),
+        ] {
+            assert_eq!(
+                result(&h.raw(Some(GATE), bad.as_bytes())),
+                "bad_call",
+                "reason: {:?}",
+                bad.get(..bad.len().min(200))
+            );
+        }
+    }
+
+    /// What the gate writes is what root reads.
+    #[test]
+    fn the_gates_words_are_read_back() {
+        let cert = gate::Cert {
+            key_id: format!("ez2s-{SERIAL}-a"),
+            serial: 7,
+            key_fp: FP_A.into(),
+            ca_fp: FP_B.into(),
+            valid_after: 0,
+            valid_before: NOW + 1000,
+        };
+        let t =
+            gate::call_text("acmetrade", "owner", &cert, SERIAL, "site-apply {\"a\": 1}").unwrap();
+        let (s, line) = parse(t.as_bytes()).unwrap();
+        assert_eq!(
+            (s.serial, s.key, s.ca, s.cert_end, s.customer, s.role, line),
+            (
+                SERIAL,
+                FP_A,
+                FP_B,
+                NOW + 1000,
+                "acmetrade",
+                "owner",
+                "site-apply {\"a\": 1}"
+            )
+        );
+        for bad in ["", "status\ndisk", "status\r", "狀態"] {
+            assert_eq!(
+                gate::call_text("acmetrade", "owner", &cert, SERIAL, bad),
+                None,
+                "reason: {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn card_says_the_sooner_end() {
+        let h = Host::new();
+        let text = format!(
+            "{SERIAL} {FP_A} {FP_B} {} acmetrade owner\ncard\n",
+            NOW + 1000
+        );
+        let (mut who, does) = h
+            .with(|at| look(at, Some(GATE), text.as_bytes(), NOW, &mut Note::default()))
+            .unwrap();
+        assert_eq!(does, Does::Card);
+        let says = |end| format!("end {end}\nrole owner\ncomputer c-00000000000000aa\n");
+        assert_eq!(card_lines(&who), says(NOW + 500));
+        who.computer.end = NOW + 5000;
+        assert_eq!(card_lines(&who), says(NOW + 1000));
+    }
+}

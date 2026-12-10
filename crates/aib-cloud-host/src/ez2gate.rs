@@ -72,7 +72,9 @@ fn main() -> ExitCode {
         store_uid: me,
         read_policy: aib_cloud_host::site_operation_proof::read_host_policy,
     };
+    let root = gate::HostRoot::default();
     let at = gate::Place {
+        root: &root,
         ops: Some((op_place, &site_operation_dispatch::HostWorker)),
         tables: std::path::Path::new("/etc/ez2/customers"),
         // root 0755, written by the root timers (6770f f4089b439a; 3e53b M1)
@@ -101,6 +103,10 @@ fn main() -> ExitCode {
         &mut gate::journal,
     );
     print!("{out}");
+    // root's fixed words for a line it answered itself; nothing when the answer is the refusal
+    if !out.starts_with(gate::REFUSED) {
+        eprint!("{}", root.words.borrow());
+    }
     ExitCode::from(rc)
 }
 

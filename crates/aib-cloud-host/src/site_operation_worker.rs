@@ -1433,7 +1433,7 @@ pub fn host_own_live() -> Option<Vec<(String, String)>> {
 }
 
 /// The gate account owns its store: whoever owns the store folder.
-fn store_uid() -> Result<u32, String> {
+pub(crate) fn store_uid() -> Result<u32, String> {
     use std::os::unix::fs::MetadataExt;
     let m = std::fs::symlink_metadata(d::STORE).map_err(|e| format!("{}: {e}", d::STORE))?;
     if !m.is_dir() || m.uid() == 0 {

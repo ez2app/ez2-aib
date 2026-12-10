@@ -29,7 +29,7 @@ use std::path::Path;
 /// The largest card or computer file read.
 const FILE_MAX: usize = 1024;
 /// The largest roster read.
-const ROSTER_MAX: usize = 4 * 1024 * 1024;
+pub const ROSTER_MAX: usize = 4 * 1024 * 1024;
 /// The furthest a computer's `end` may be from the moment it is written.
 pub const END_MAX_SECS: u64 = 90 * 86_400;
 
