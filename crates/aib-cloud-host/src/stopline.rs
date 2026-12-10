@@ -5,7 +5,8 @@
 //!   `<word>` (the sheet's, 1 to 64 of `a-z`, `0-9`, `-`) goes on the stopped list with it;
 //! - `stop computer <c-…> --ref <word>`, `stop member <tenant> <member> --ref <word>`: them, their own
 //!   SSH keys and everybody they let in ([`crate::stopwhom`]). With `--list` in place of `--ref <word>`
-//!   nothing is changed: who would go with them, for the sheet that asks first;
+//!   nothing is changed: who would go with them, for the sheet that asks first. Every card of
+//!   their computers goes too ([`crate::stopcard::stop_cards_of`]);
 //! - `stop card <serial> --computer <c-…> --customer <word> --ref <word>`: one host card
 //!   ([`crate::stopcard`]): its line on the list, then its binding at the gate when its files are the
 //!   sheet's. `--list` in place of `--ref <word>` only says what it found;
@@ -22,7 +23,7 @@ use crate::cardwrite::Bind;
 use crate::opstore::LockPaths;
 use crate::sshkeycmd::{key_of, Said};
 use crate::sshkeyopen::Book;
-use crate::stopcard::{show, stop_card, CardEnded, CardHost, Sheet};
+use crate::stopcard::{show, show_cards_of, stop_card, stop_cards_of, CardEnded, CardHost, Sheet};
 use crate::stopcmd::{found, resume, stop_keys, stop_whom, At, Ended, StopHost, WhomEnded};
 use crate::stopexpiry::{cut_ended, Cut};
 use crate::stoplist::{why_ok, Kind};
@@ -173,6 +174,7 @@ pub fn run<H: StopHost + CardHost>(
     bind: Result<&dyn Bind, &str>,
     at: &At,
 ) -> Said {
+    let mut cards = Vec::new();
     let (ended, whoms) = match parse(args) {
         Err(w) => return refused(2, &format!("refused:{w}")),
         Ok(Asked::Card { sheet, why }) => {
@@ -192,9 +194,12 @@ pub fn run<H: StopHost + CardHost>(
             let listed = host.stopped().map_or(true, |l| whom.listed(&l));
             match (found, why) {
                 (None, _) if !listed => return refused(2, "refused:whom_unknown"),
-                (f, None) => return who_goes(&f.unwrap_or_default()),
+                (f, None) => {
+                    return who_goes(&f.unwrap_or_default(), &show_cards_of(host, bind, &whom))
+                }
                 (_, Some(why)) => {
                     let (ended, e) = stop_whom(host, at, &whom, &why);
+                    cards = stop_cards_of(host, bind, &whom, &why);
                     (ended, vec![e])
                 }
             }
@@ -206,7 +211,22 @@ pub fn run<H: StopHost + CardHost>(
             (stop_keys(host, at, &[(tenant, fp)], &why), Vec::new())
         }
     };
-    said(&ended, &whoms, &[])
+    let mut s = said(&ended, &whoms, &[]);
+    if !cards.is_empty() {
+        s = with_cards(s, &cards);
+    }
+    s
+}
+
+/// The cards that went with them, in the same line, and in the exit code.
+fn with_cards(s: Said, cards: &[CardEnded]) -> Said {
+    let mut out: Value = serde_json::from_str(&s.out).unwrap_or_else(|_| json!({}));
+    out["cards"] = cards.iter().map(CardEnded::json).collect();
+    Said {
+        rc: cards.iter().map(CardEnded::exit_code).fold(s.rc, u8::max),
+        out: out.to_string(),
+        err: s.err,
+    }
 }
 
 fn card_said(e: &CardEnded) -> Said {
@@ -250,7 +270,7 @@ fn said(ended: &[Ended], whoms: &[WhomEnded], ends: &[Cut]) -> Said {
 }
 
 /// Who would go with them: 0, or 3 when that could not all be read.
-fn who_goes(f: &Found) -> Said {
+fn who_goes(f: &Found, cards: &[CardEnded]) -> Said {
     let people: Vec<Value> = f
         .people
         .iter()
@@ -259,8 +279,16 @@ fn who_goes(f: &Found) -> Said {
         })
         .collect();
     Said {
-        rc: if f.left.is_empty() { 0 } else { 3 },
-        out: json!({ "tenant": f.tenant, "people": people, "open": f.left }).to_string(),
+        rc: if f.left.is_empty() && cards.iter().all(|c| c.why.is_none()) {
+            0
+        } else {
+            3
+        },
+        out: json!({
+            "tenant": f.tenant, "people": people, "open": f.left,
+            "cards": cards.iter().map(CardEnded::json).collect::<Vec<Value>>(),
+        })
+        .to_string(),
         err: String::new(),
     }
 }

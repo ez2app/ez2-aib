@@ -1254,6 +1254,25 @@ impl<E: Exec> crate::stopcard::CardHost for RealHost<E> {
         }
     }
 
+    fn serials(&self) -> Result<Vec<String>, String> {
+        let dir = self.paths.etc.join("cards");
+        let read = || -> std::io::Result<Vec<String>> {
+            fs::read_dir(&dir)?
+                .map(|n| Ok(n?.file_name().to_string_lossy().into_owned()))
+                .collect()
+        };
+        match read() {
+            // whatever else is there is no card: a serial is only ever one of these
+            Ok(mut n) => {
+                n.retain(|n| crate::gate::hex_code(n));
+                n.sort();
+                Ok(n)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(_) => Err("cards_unread".to_owned()),
+        }
+    }
+
     fn computer_file(&self, id: &str) -> Result<Option<crate::cards::Computer>, String> {
         WhomHost::computer(self, id)
     }

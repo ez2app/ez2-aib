@@ -16,13 +16,19 @@
 //! one may still be open.
 //!
 //! Another card of the same computer, and the customer's SSH keys, are not touched. Run again with
-//! the same sheet it writes no line twice and ends what was left. Linux host only; nothing here is
-//! for Windows.
+//! the same sheet it writes no line twice and ends what was left.
+//!
+//! `stop computer` and `stop member` stop every card of the computers that go with them
+//! ([`stop_cards_of`], §3b): their serials in one write, then each binding. A card's file that is
+//! not read may be theirs: it is named and ends with 8, never taken for none. Run again, the same
+//! command ends what was left; `stop resume` does not take bindings out. Linux host only; nothing
+//! here is for Windows.
 
 use crate::cards::{Card, Computer};
 use crate::cardwrite::Bind;
 use crate::gate::{hex_code, name_ok, Bound};
 use crate::stoplist::{computer_ok, Kind, Stopped};
+use crate::stopwhom::{computers_of_whom, Whom, WhomHost};
 
 /// What a card's stop needs of the host.
 pub trait CardHost {
@@ -31,6 +37,8 @@ pub trait CardHost {
     /// The computer's file, the same way.
     fn computer_file(&self, id: &str) -> Result<Option<Computer>, String>;
     fn stopped_list(&self) -> Result<Stopped, String>;
+    /// The serial of every card there is a file of.
+    fn serials(&self) -> Result<Vec<String>, String>;
     /// Lines on the stopped list, read back.
     fn list_rows(&mut self, rows: &[(Kind, String)], why: &str) -> Result<(), String>;
 }
@@ -206,6 +214,96 @@ pub fn stop_card(
     e
 }
 
+/// The cards of the computers that go with `whom`; one whose file is not read is there as
+/// [`Found::Unread`], and so is a folder or a computer that could not be read.
+pub fn cards_of<H: CardHost + WhomHost>(host: &H, whom: &Whom) -> Vec<CardEnded> {
+    let unread = |serial: &str, w: String| CardEnded {
+        serial: serial.to_owned(),
+        found: Found::Unread(w.clone()),
+        listed: false,
+        bound: None,
+        why: Some(format!("unread:{w}")),
+    };
+    let (computers, left) = computers_of_whom(host, whom);
+    let mut out: Vec<CardEnded> = left.into_iter().map(|w| unread("", w)).collect();
+    let serials = match host.serials() {
+        Ok(s) => s,
+        Err(w) => {
+            out.push(unread("", w));
+            return out;
+        }
+    };
+    for s in serials {
+        match host.card(&s) {
+            Ok(Some(c)) if computers.contains(&c.computer) => out.push(CardEnded {
+                serial: s,
+                found: Found::Card(c),
+                listed: false,
+                bound: None,
+                why: None,
+            }),
+            Ok(_) => {}
+            Err(w) => out.push(unread(&s, w)),
+        }
+    }
+    out
+}
+
+/// `--list`: the cards that would go, and how each is bound.
+pub fn show_cards_of<H: CardHost + WhomHost>(
+    host: &H,
+    bind: Result<&dyn Bind, &str>,
+    whom: &Whom,
+) -> Vec<CardEnded> {
+    let list = host.stopped_list().ok();
+    let mut cards = cards_of(host, whom);
+    for e in &mut cards {
+        e.listed = list.as_ref().is_some_and(|l| l.serial(&e.serial));
+        if let (Found::Card(c), Ok(b)) = (&e.found, bind) {
+            e.bound = Some(bound_word(b.look(&c.serial, &c.key)));
+        }
+    }
+    cards
+}
+
+/// Every card of the computers that go with `whom`: the serials in one write, then each binding.
+pub fn stop_cards_of<H: CardHost + WhomHost>(
+    host: &mut H,
+    bind: Result<&dyn Bind, &str>,
+    whom: &Whom,
+    why: &str,
+) -> Vec<CardEnded> {
+    let mut cards = cards_of(host, whom);
+    let rows: Vec<(Kind, String)> = cards
+        .iter()
+        .filter(|e| matches!(e.found, Found::Card(_)))
+        .map(|e| (Kind::Serial, e.serial.clone()))
+        .collect();
+    if rows.is_empty() {
+        return cards;
+    }
+    if let Err(w) = host.list_rows(&rows, why) {
+        for e in cards.iter_mut().filter(|e| e.why.is_none()) {
+            e.why = Some(format!("unlisted:{w}"));
+        }
+        return cards;
+    }
+    for e in cards.iter_mut() {
+        let Found::Card(c) = &e.found else {
+            continue;
+        };
+        e.listed = true;
+        match unbind(bind, c) {
+            Ok(b) => e.bound = Some(b),
+            Err((b, w)) => {
+                e.bound = b;
+                e.why = Some(w);
+            }
+        }
+    }
+    cards
+}
+
 /// The binding out and read back; the word of what was there.
 #[allow(clippy::type_complexity)]
 fn unbind(
@@ -236,6 +334,7 @@ mod tests {
 
     const SERIAL: &str = "00000000000000aa";
     const OFF: &str = "00000000000000ab";
+    const OFF2: &str = "00000000000000ad";
     const C1: &str = "c-00000000000000c1";
     const C2: &str = "c-00000000000000c2";
 
@@ -300,6 +399,9 @@ mod tests {
                 .collect();
             Stopped::parse(format!("ez2-stopped-v1\n{text}")).ok_or_else(|| "bad".into())
         }
+        fn serials(&self) -> Result<Vec<String>, String> {
+            Ok(self.cards.keys().cloned().collect())
+        }
         fn list_rows(&mut self, rows: &[(Kind, String)], _: &str) -> Result<(), String> {
             if self.unlistable {
                 return Err("list_unwritten".into());
@@ -311,6 +413,27 @@ mod tests {
                 }
             }
             Ok(())
+        }
+    }
+
+    impl WhomHost for Fake {
+        fn list_whom(&mut self, whom: &Whom, why: &str) -> Result<(), String> {
+            self.list_rows(&[whom.row()], why)
+        }
+        fn computers(&self) -> Result<Vec<String>, String> {
+            Ok(self.computers.keys().cloned().collect())
+        }
+        fn computer(&self, id: &str) -> Result<Option<Computer>, String> {
+            Ok(self.computers.get(id).cloned())
+        }
+        fn tenant_word(&self, customer: &str) -> Option<String> {
+            Some(format!("t-{customer}"))
+        }
+        fn whom_done(&self, _: &Whom) -> bool {
+            false
+        }
+        fn set_whom_done(&mut self, _: &Whom) -> bool {
+            true
         }
     }
 
@@ -435,6 +558,59 @@ mod tests {
         );
         assert_eq!((e.exit_code(), e.listed), (8, true));
         assert_eq!(e.why.as_deref(), Some("gate_account:no_store"));
+    }
+
+    /// Test b: a computer's every card goes, in one write, and no card of another computer; a member's
+    /// cards are those of their computers at that tenant.
+    #[test]
+    fn a_computer_takes_its_cards_with_it() {
+        let mut f = two();
+        f.cards.insert(OFF2.into(), Ok(card(OFF2, C1, FP_B)));
+        f.book.borrow_mut().insert(OFF2.into(), FP_B.into());
+        let book = Fake {
+            book: RefCell::new(f.book.borrow().clone()),
+            ..Fake::default()
+        };
+        let e = stop_cards_of(
+            &mut f,
+            Ok(&book as &dyn Bind),
+            &Whom::Computer(C1.into()),
+            "ref-1",
+        );
+        let serials: Vec<&str> = e.iter().map(|e| e.serial.as_str()).collect();
+        assert_eq!(serials, [SERIAL, OFF2], "reason: its_cards_only");
+        assert!(e.iter().all(|e| e.exit_code() == 0), "{e:?}");
+        assert_eq!(f.done.borrow().len(), 1, "reason: one_write");
+        assert_eq!(f.list.len(), 2);
+        assert_eq!(
+            book.book.borrow().keys().collect::<Vec<_>>(),
+            [OFF],
+            "reason: other_kept"
+        );
+        let member = Whom::Member {
+            tenant: "t-jiangneng".into(),
+            member: "m-01".into(),
+        };
+        let e = cards_of(&f, &member);
+        assert_eq!(e.len(), 1);
+        assert_eq!(e[0].serial, OFF, "reason: member_at_its_tenant");
+    }
+
+    /// A card's file that is not read may be theirs: named, 8; the others are stopped all the same.
+    #[test]
+    fn a_card_file_unread_is_named_not_skipped() {
+        let mut f = two();
+        f.cards.insert(OFF2.into(), Err("card_unread".into()));
+        let e = stop_cards_of(
+            &mut f,
+            Ok(&two() as &dyn Bind),
+            &Whom::Computer(C1.into()),
+            "ref-1",
+        );
+        let unread = e.iter().find(|e| e.serial == OFF2).unwrap();
+        assert_eq!(unread.exit_code(), 8, "reason: unread_is_said");
+        let ok = e.iter().find(|e| e.serial == SERIAL).unwrap();
+        assert_eq!((ok.exit_code(), ok.listed), (0, true));
     }
 
     /// `--list` writes nothing and says what it found.

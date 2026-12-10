@@ -55,3 +55,12 @@ c '    if let Err(w) = host.list_rows(&[(Kind::Serial, sheet.serial.clone())], w
 # SC8 a sheet out of shape is read
 c '        (hex_code(serial) && computer_ok(computer) && name_ok(customer)).then(|| Sheet {' \
   '        (true).then(|| Sheet { // knife' show_writes_nothing
+# SC9-SC11 (r4 3b): a computer or a member stops every card of its computers, no other, and a card file not read is said
+c '            Ok(Some(c)) if computers.contains(&c.computer) => out.push(CardEnded {' \
+  '            Ok(Some(c)) => out.push(CardEnded { // knife' a_computer_takes_its_cards_with_it
+c '            Err(w) => out.push(unread(&s, w)),' '            Err(_) => {} // knife' a_card_file_unread_is_named_not_skipped
+python3 -I scripts/knife.py crates/aib-cloud-host/src/stopwhom.rs \
+  '        Whom::Member { tenant, member } => computers_of(host, tenant, member, &mut left),' \
+  '        Whom::Member { .. } => host.computers().unwrap_or_default(), // knife' \
+  --expect-fail stopcard::tests::a_computer_takes_its_cards_with_it \
+  -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host stopcard::tests::a_computer_takes_its_cards_with_it
