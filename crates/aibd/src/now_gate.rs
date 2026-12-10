@@ -103,8 +103,8 @@ pub fn turn(path: &Path) -> std::io::Result<Turn> {
 /// Which state to write, in both reminders; the same rule as the `seat_now` tool's description.
 /// `clear` also covers waiting for the person's next message: it makes no card, while `reply`
 /// is reported as stuck on another seat after 30 minutes.
-const STATES_SAY: &str = "真人已經交代的事還在做 state=busy(小細節照自己的建議做,不用停);\
-    真人說先討論、或還在談的,不要先做,state=clear 等回話;等別席 state=reply;全部做完 state=clear;\
+const STATES_SAY: &str = "真人或派工的席已經交代的事還在做 state=busy(小細節照自己的建議做,不用停);\
+    但真人說先討論、或還在談的,不要先做,state=clear 等回話,這條優先;等別席 state=reply;全部做完 state=clear;\
     clear 會清掉這一行,做到一半的先把做到哪一步、下一步寫在對話或交接裡,再寫 clear;只有不回答就無法繼續,而且是花錢、刪除、對外、指紋、\
     不可逆或方向性的決定才用 state=decide,一般討論、問意見、回報進度都不用";
 
@@ -319,11 +319,12 @@ mod tests {
                 "reason: decide_for_anything: {said}"
             );
             assert!(
-                said.contains("還在談的,不要先做,state=clear 等回話"),
+                said.contains("但真人說先討論、或還在談的,不要先做,state=clear 等回話,這條優先"),
                 "reason: starts_before_it_is_agreed: {said}"
             );
             assert!(
-                said.contains("真人已經交代的事還在做 state=busy") && !said.contains("一般問題"),
+                said.contains("真人或派工的席已經交代的事還在做 state=busy")
+                    && !said.contains("一般問題"),
                 "reason: own_idea_without_an_order: {said}"
             );
             assert!(
