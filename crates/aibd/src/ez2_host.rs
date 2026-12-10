@@ -671,6 +671,26 @@ pub fn sites_of(lines: &[String]) -> Value {
     Value::Array(rows)
 }
 
+/// The main domain `d` belongs to: its public suffix and one label (`shop.abc.com.tw` is
+/// `abc.com.tw`), from the suffix list aib-cloud already carries, never by cutting the last two
+/// labels. None for a public suffix itself.
+pub fn main_domain(d: &str) -> Option<String> {
+    let labels: Vec<&str> = d.split('.').collect();
+    let keep = aib_cloud::custom_domain::icann_suffix_len(&labels) + 1;
+    (labels.len() >= keep).then(|| labels[labels.len() - keep..].join("."))
+}
+
+/// The page's rows: each readable one also says its `main` domain, so the page can put a main
+/// domain's sites together. Only a name to show: nothing is allowed or refused by it.
+fn grouped(mut rows: Value) -> Value {
+    for r in rows.as_array_mut().into_iter().flatten() {
+        if let Some(m) = r["domain"].as_str().and_then(main_domain) {
+            r["main"] = json!(m);
+        }
+    }
+    rows
+}
+
 /// Whether a [`sites_of`] answer names any of `codes` as stopped (an archived site is stopped).
 pub fn stopped_in(rows: &Value, codes: &[String]) -> bool {
     rows.as_array().is_some_and(|rs| {
@@ -994,7 +1014,7 @@ fn shaped(out: Out, lines: &[String]) -> Option<(&'static str, Value)> {
     match out {
         Out::Lines => None,
         Out::Disk => Some(("disk", disk_of(lines))),
-        Out::Sites => Some(("sites", sites_of(lines))),
+        Out::Sites => Some(("sites", grouped(sites_of(lines)))),
         Out::Usage => Some(("usage", usage_of(lines))),
         Out::Backup => Some(("backup", backup_of(lines))),
         Out::Plan => Some(("plan", plan_of(lines))),
@@ -2946,7 +2966,7 @@ mod tests {
         // and the field is that action's own reading of the lines
         let l = ls("site shop.example.com running\ndisk shop.example.com 1 2\nbackup shop.example.com none\nplan none\n");
         for (out, want) in [
-            (Out::Sites, sites_of(&l)),
+            (Out::Sites, grouped(sites_of(&l))),
             (Out::Usage, usage_of(&l)),
             (Out::Backup, backup_of(&l)),
             (Out::Plan, plan_of(&l)),
@@ -2962,6 +2982,28 @@ mod tests {
         assert_eq!(shown[6]["out"], "plan", "reason: page_out_word");
         // 83cb183212: the card's disk total stays on the disk answer
         assert_eq!(shown[1]["out"], "disk", "reason: page_disk_word");
+    }
+
+    /// The page's site rows say their main domain, by the public suffix list.
+    #[test]
+    fn the_site_rows_say_their_main_domain() {
+        for (d, want) in [
+            ("example.com", Some("example.com")),
+            ("a.b.example.com", Some("example.com")),
+            ("example.com.tw", Some("example.com.tw")),
+            ("shop.example.com.tw", Some("example.com.tw")),
+            ("com.tw", None),
+        ] {
+            assert_eq!(
+                main_domain(d).as_deref(),
+                want,
+                "reason: main_domain_by_suffix {d}"
+            );
+        }
+        let l = ls("site shop.example.com.tw running\nsite 10.0.3.5 running\n");
+        let (_, v) = shaped(Out::Sites, &l).expect("sites");
+        assert_eq!(v[0]["main"], "example.com.tw", "reason: main_domain_on_row");
+        assert!(v[1].get("main").is_none(), "reason: main_domain_unreadable");
     }
 
     /// F23–F25 (ebab8 23:27): `site <domain>` takes one main domain of the gate's shape; the
