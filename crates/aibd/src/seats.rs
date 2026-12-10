@@ -2750,6 +2750,12 @@ async fn host_open_check(
             "every host must be a test container on the managed host list",
         ));
     };
+    if !rows.iter().all(crate::managed_test::partner_source) {
+        return Err(refuse(
+            crate::managed_test::SITE_CLOSED,
+            "a site's container is not given to a partner in this release",
+        ));
+    }
     let name = persona_name_or_uid(st, &req.persona_uid).await;
     let pairing = opened_by["pairing"].as_str().unwrap_or("").to_owned();
     let a = crate::managed_host_web::open_host_ask(

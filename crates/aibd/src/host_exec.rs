@@ -66,6 +66,9 @@ pub fn resolve(
         if !crate::managed_test::handoff_target(&row.kind) {
             return Err(UNKNOWN);
         }
+        if !crate::managed_test::partner_source(&row) {
+            return Err(crate::managed_test::SITE_CLOSED);
+        }
         let hop = match (&row.via, &row.hop_user) {
             (None, None) => None,
             (Some(v), Some(_)) => {
@@ -646,7 +649,12 @@ mod tests {
             user: "partner".into(),
             hostkey: KEY.into(),
             kind: kind.into(),
-            source: if kind == "server" { "manual" } else { "site" }.into(),
+            source: if kind == "server" {
+                "manual"
+            } else {
+                "trusted"
+            }
+            .into(),
             key_path: "/d/k".into(),
             added_at: 1,
             added_by: "page:00".into(),
@@ -889,6 +897,70 @@ mod tests {
 
     /// The whole run: the program gets only `-F <this run's file>`, the file is gone after,
     /// and the log keeps the command, not the output.
+    /// A site's container left on a seat by a registration before this release (through a server,
+    /// with the jump user): not listed, every run refused with one word and ssh never started;
+    /// a container a person added on the same seat runs as before.
+    #[cfg(unix)]
+    #[test]
+    fn a_site_s_container_on_a_seat_is_never_run_on() {
+        use std::os::unix::fs::PermissionsExt;
+        let (d, m) = db();
+        let data = d.path().join("data");
+        std::fs::create_dir_all(data.join("trusted")).unwrap();
+        m.managed_host_add(&row("h_hop", "server", "10.0.3.1"))
+            .unwrap();
+        let mut site = row("h_site", "test_container", "10.0.3.7");
+        site.source = "site".into();
+        site.via = Some("h_hop".into());
+        site.hop_user = Some("aibhop".into());
+        m.managed_host_add(&site).unwrap();
+        m.managed_host_add(&row("h_mine", "test_container", "10.0.3.8"))
+            .unwrap();
+        m.seat_hosts_set("seat_a", &["h_site".into(), "h_mine".into()], 1, "page:00")
+            .unwrap();
+        let ran = d.path().join("ssh-ran");
+        let fake = d.path().join("ssh");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh
+echo x >> '{}'
+echo ok
+",
+                ran.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let env = Env {
+            data: &data,
+            ssh: &fake,
+            own: &[],
+            now: 7,
+        };
+        for h in ["n-h_site", "h_site"] {
+            assert_eq!(
+                exec(&m, &env, "seat_a", h, "uptime", None).unwrap_err(),
+                crate::managed_test::SITE_CLOSED,
+                "reason: site_container_run_on {h}"
+            );
+        }
+        assert!(!ran.exists(), "reason: ssh_started_for_a_site_container");
+        let names: Vec<String> = list(&m, "seat_a").unwrap()["hosts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, ["n-h_mine"], "reason: site_container_listed");
+        let v = exec(&m, &env, "seat_a", "n-h_mine", "uptime", None);
+        assert!(
+            v.as_ref().is_ok_and(|v| v["rc"] == 0),
+            "reason: added_container_refused {v:?}"
+        );
+        assert!(ran.exists(), "reason: added_container_not_run");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_run_hands_ssh_one_file_removes_it_and_logs_the_command_only() {

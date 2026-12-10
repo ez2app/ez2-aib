@@ -11686,7 +11686,7 @@
   // 3e53b 06:0x(DESIGN-hostmode 13.3 + 13.6,f163c 預讀過;碼還沒寫、名字不改):managed_host_candidates {kind:test} ⇒ {hosts:[{name, os, already, refused}]}
   const TH_EVID = '交給夥伴的測試機,上面的收據在那段時間不能當證據';
   const HS_SHELL = '代連 = 把那台主機的 shell 交給這位 AI,不是唯讀。';
-  const HS_WHY = { host_not_in_list: '這台不在測試機清單裡(伺服器要用「加一台」填位址)', test_host_busy: '這台測試機正在跑收據,跑完才能交給夥伴', unknown_act_type: '這一版 AIB 還沒有管理主機', host_addr_refused: '這個位址不能加(本機、這台自己、link-local 或保留段)', host_name_taken: '這台已經交給一位夥伴了', host_unknown: '找不到這台(可能別的分頁拿掉了)', host_key_unreachable: '用你的登入連那台沒有回應', host_user: '使用者只能英數、點、底線、減號,不能 - 開頭', host_key_path: '金鑰路徑不對(要完整路徑、不能 - 開頭)', hosts_missing: '管理主機要至少勾一台', host_verify_failed: '主機驗證沒過(主機金鑰對不上,或那台拒絕登入)', host_ssh_missing: '這台 Windows 沒有內建 OpenSSH,管理主機開不了',
+  const HS_WHY = { host_site_container_closed: '這台是開站時建的網站容器,這一版不交給 AI 夥伴跑指令;席沒有開', host_not_in_list: '這台不在測試機清單裡(伺服器要用「加一台」填位址)', test_host_busy: '這台測試機正在跑收據,跑完才能交給夥伴', unknown_act_type: '這一版 AIB 還沒有管理主機', host_addr_refused: '這個位址不能加(本機、這台自己、link-local 或保留段)', host_name_taken: '這台已經交給一位夥伴了', host_unknown: '找不到這台(可能別的分頁拿掉了)', host_key_unreachable: '用你的登入連那台沒有回應', host_user: '使用者只能英數、點、底線、減號,不能 - 開頭', host_key_path: '金鑰路徑不對(要完整路徑、不能 - 開頭)', hosts_missing: '管理主機要至少勾一台', host_verify_failed: '主機驗證沒過(主機金鑰對不上,或那台拒絕登入)', host_ssh_missing: '這台 Windows 沒有內建 OpenSSH,管理主機開不了',
     // c2f0b B3 第 1–3 顆(3927a323ce):後端拒絕原因(回 {code, reason},hsCode 先讀 reason)
     page_only: '只有這台 AIB 的內建頁、這次配對,才能把主機交給夥伴', host_page_only: '管理主機的席只能從這台 AIB 的內建頁開', host_seat_alone: '管理主機的席要開在自己的資料夾:不能同時選倉、模板、跟別席同資料夾或交接單',
     handoff_target_pending: '這一版還不能交:交給夥伴的對象是這條流程建好的測試站,要等開站那一步做好', write_failed: '那台寫不進夥伴的登入行,沒有交出去', remove_failed: '那台的夥伴登入行拿不掉;這台先別再交給別人,重按一次「收回」',
@@ -13739,6 +13739,7 @@
     { const rc = e.code || e.reason || (e.body && e.body.reason); if (rc === 'registry_built_in_page_only') return inPreview() ? PV_CARRIED : '這個分頁還在用換版前的配對,只能看、不能改;請重新輸入配對碼再按'; if (rc === 'act_needs_a_paired_page') return '這個分頁的配對還沒確認完,請重新輸入配對碼、照畫面確認完再按'; }
     if (e.code === 'carried_pair_safe_seats_only') return inPreview() ? PV_CARRIED : '這個配對是換版前延續來的,只能對安全模式的席送字;要對這一席說話請重新配對';
     if (e.code === 'key_helper') return '這一組 API Key 帳號的席開不了(AIB 沒辦法幫它接上取金鑰的方式);先換另一組帳號開,或到 AI 登入卡刪掉這組重加'; // 6770f IFACE r4 開席 409
+    if (e.code === 'host_site_container_closed' || (e.body && e.body.code === 'host_site_container_closed')) return '這台是開站時建的網站容器,這一版不交給 AI 夥伴跑指令;席沒有開';
     if (e.code === 'seat_not_running') return '這一席沒在跑';
     if (e.code === 'seat_queued') return '這一席還在排隊等開,開了才收得到';
     if (e.code === 'seat_mode_takes_no_input' || e.code === 'seat_takes_no_input') return '這一席的模式不收輸入';
