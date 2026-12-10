@@ -8384,6 +8384,10 @@ const shortcutChecks = (async () => {
     // Andy 12-10「不是向下展開」:待決一律往上,上面連 120px 都沒有才放下方
     q = place(150, 180, 900, 'need'); ok(!q.dn && q.mh === '136px', 'reason: need_tab_opens_down ' + JSON.stringify(q));
     q = place(60, 90, 900, 'need'); ok(q.dn, 'reason: need_tab_off_top ' + JSON.stringify(q));
+    // 5b560 12-10 看圖:外框(.frame)會切掉超出的 ⇒ 往上的高度從外框內緣算起,留 8px;外框捲出畫面時照視窗上緣
+    { const fr = (ft) => { const p = { style: {}, classList: { toggle: () => {} }, closest: (q) => (q === '.frame' ? { clientTop: 2, getBoundingClientRect: () => ({ top: ft }) } : null) }, b = { dataset: { tabpop: 'need' }, getBoundingClientRect: () => ({ top: 500, bottom: 530 }) }; p.parentElement = { querySelector: () => b };
+        mkT({ document: { querySelector: () => p, documentElement: { clientHeight: 900 } } }).c.F.tabPopPlace(); return p.style.maxHeight; };
+      ok(fr(12) === '472px' && fr(-300) === '486px', 'reason: tab_pop_cut_by_frame ' + fr(12) + ' ' + fr(-300)); }
     // 窄視窗(420px 實量):靠右對齊的清單左邊出界 ⇒ 往右推回到離左邊 8px;右邊出界 ⇒ 往左推;放得下 ⇒ 不動
     const hplace = (left, right, cw) => { const p = { style: { translate: 'x' }, classList: { toggle: () => {} }, getBoundingClientRect: () => ({ left, right }) }, b = { getBoundingClientRect: () => ({ top: 500, bottom: 530 }) }; p.parentElement = { querySelector: () => b };
       mkT({ document: { querySelector: () => p, documentElement: { clientHeight: 900, clientWidth: cw } } }).c.F.tabPopPlace(); return p.style.translate; };

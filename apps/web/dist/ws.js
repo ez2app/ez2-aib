@@ -1593,7 +1593,8 @@
   function tabPopPlace() {
     if (typeof document === 'undefined' || !document.querySelector) return;
     const p = document.querySelector('.tabpop'), b = p && p.parentElement && p.parentElement.querySelector('[data-tabpop]'); if (!b) return;
-    const r = b.getBoundingClientRect(), up = Math.floor(r.top - 14), dn = Math.floor(document.documentElement.clientHeight - r.bottom - 14), top = up >= ((b.dataset || {}).tabpop === 'need' ? 120 : TAB_POP_MIN) || up >= dn; // 待決一律往上(Andy 12-10),上面連 120px 都沒有才放下方
+    const fr = p.closest && p.closest('.frame'), lo = fr ? Math.max(0, fr.getBoundingClientRect().top + fr.clientTop) : 0; // 外框會切掉超出的:從它的內緣算起,留 8px
+    const r = b.getBoundingClientRect(), up = Math.floor(r.top - 14 - lo), dn = Math.floor(document.documentElement.clientHeight - r.bottom - 14), top = up >= ((b.dataset || {}).tabpop === 'need' ? 120 : TAB_POP_MIN) || up >= dn; // 待決一律往上(Andy 12-10),上面連 120px 都沒有才放下方
     p.classList.toggle('dn', !top); p.style.maxHeight = Math.max(120, Math.min(520, top ? up : dn)) + 'px';
     const w = document.documentElement.clientWidth; // 窄視窗:靠右對齊的清單比按鈕左邊還寬 ⇒ 左邊出界被切(aeb5c r9-2 420px 實量);左右各留 8px 推回來
     if (w && p.getBoundingClientRect) { p.style.translate = ''; const q = p.getBoundingClientRect(), dx = q.left < 8 ? 8 - q.left : q.right > w - 8 ? Math.max(8 - q.left, w - 8 - q.right) : 0; p.style.translate = dx ? Math.round(dx) + 'px 0' : ''; }
