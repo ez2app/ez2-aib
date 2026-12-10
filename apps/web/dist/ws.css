@@ -2012,6 +2012,7 @@ label.rvr{cursor:pointer}
 .acc .acq.full{color:var(--red)}
 .ach .acs{white-space:nowrap}
 .ach .acbtn{flex-wrap:nowrap}
+.acrl{margin:6px 0 8px;min-width:0}.acrl .rlc{max-width:100%}
 .acc .acq.st{opacity:.6}
 /* Andy 21:3x 整齊一致:第一列 ▸ · 燈 · 名字 · 狀態 · 瀏覽器 · 鈕;收合時第二列固定 5 小時 / 每週 兩格 */
 .acc .ach{display:grid;grid-template-columns:16px 10px minmax(0,1fr) auto 96px 56px;column-gap:6px;align-items:center;margin-bottom:0}
