@@ -849,7 +849,7 @@ mod tests {
             "plugins/foo/x.php:31",
             "ver 8.5.12",
             "GET /reset/?[hidden] HTTP/2.0",
-            "server: shop.example.test",
+            "client: [hidden], server: shop.example.test",
         ] {
             assert!(out.contains(kept), "reason: {kept} not in {out}");
         }
