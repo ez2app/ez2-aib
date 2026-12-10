@@ -186,7 +186,7 @@ mod tests {
         Path::new(DATA).join("sessions")
     }
 
-    fn own(private: &Path, helper: Option<&str>) -> Own<'_> {
+    fn own<'a>(private: &'a Path, helper: Option<&str>) -> Own<'a> {
         Own {
             private,
             deny: vec![format!("{DATA}/trusted")],
