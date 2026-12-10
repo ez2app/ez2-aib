@@ -3422,7 +3422,7 @@ const hsChecks = (async () => {
   ctx.fingerAct = ctx.act;
   ctx.thWant = () => true; ctx.thX = () => ({ title: '測試機', loading: '讀取中…', tap: '點一下開', given: '已交給夥伴管', give: '交給夥伴管', cantGive: '這台不能交', evid: '交給夥伴的測試機,上面的收據在那段時間不能當證據', testNo: '測試機還不能交給夥伴管:這一版 AIB 還沒有;要管就先在「伺服器」加一台主機' }); ctx.thW = () => ({ none: '開發用的功能,按了才讀這台的 ssh 設定', open: '從這台的 ssh 設定加' });
   const tloads = []; ctx.setTimeout = (f) => { tloads.push(f); }; ctx.thLoad = () => {};
-  vm.runInContext('// x' + blk + '\nthis.F = { hsModeBtn, hsCan, hsLoad, hsRow, hsRowOff, hsCheck, hsClick, HS_SHELL, hsWinWait, HS_WIN_NET, hsWhy, hsLogLoad, hsLogHtml, HS_WHY, hsTestChips, hsTestAdd, hsCandLoad, TH_EVID, srvHtml, srvOpen, hsPubHtml, hsPubRead };', ctx);
+  vm.runInContext('// x' + blk + '\nthis.F = { hsModeBtn, hsCan, hsLoad, hsRow, hsRowOff, hsCheck, hsClick, HS_SHELL, hsWinWait, HS_WIN_NET, hsWhy, hsLogLoad, hsLogHtml, HS_WHY, hsTestChips, hsTestAdd, hsCandLoad, TH_EVID, srvHtml, srvOpen, hsPubHtml, hsPubRead, hsAuto, hsWhen };', ctx);
   const F = ctx.F;
   const keyReply = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA aib-partner';
   ok(F.hsPubHtml(S.hs) === '', 'reason: partner_public_requires_act');
@@ -3536,7 +3536,7 @@ const hsChecks = (async () => {
     let rv = F.srvHtml(); ok(/<b>主機<\/b>/.test(rv) && /<b class="hscn">srv-a<\/b>/.test(rv) && !rv.includes('測試機') && /class="k sm2" data-srvnew="1">\+ 登記</.test(rv) && !/data-hsf=/.test(rv), 'reason: srv_rail_block');
     ok(/<details class="hshelp"><summary class="hshelps">說明<\/summary><ul class="hsnote">(<li>[^<]+<\/li>){3}<\/ul><\/details>/.test(rv) && !/<details class="hshelp" open/.test(rv), 'reason: srv_help_collapsed');
     ok(!rv.includes('192.0.2.20</dd>') && !rv.includes('hscx') && /aria-expanded="false" title="192\.0\.2\.20:22 · 使用者 aibreach"/.test(rv), 'reason: srv_card_details_only_when_open');
-    ok(/<i class="hsp ok">✓ 登記<\/i><i class="hsp cur">2 放鑰匙<\/i><i class="hsp ">3 檢查連線<\/i>/.test(rv) && /class="hsc none"/.test(rv) && />下一步:放鑰匙</.test(rv), 'reason: srv_steps_before_any_check');
+    ok(/<i class="hsp ok">✓ 登記<\/i><i class="hsp ">2 放鑰匙<\/i><i class="hsp cur">3 檢查連線<\/i>/.test(rv) && /class="hsc none"/.test(rv) && />還沒檢查</.test(rv) && !rv.includes('下一步:放鑰匙'), 'reason: srv_steps_before_any_check');
     await F.hsClick(hx('s1')); rv = F.srvHtml(); ok(S.hs.open === 's1' && /class="hsc none on"/.test(rv) && /aria-expanded="true"/.test(rv) && rv.includes('<dt>位址</dt><dd>192.0.2.20:22</dd><dt>使用者</dt><dd>aibreach</dd><dt>金鑰 SHA256</dt>') && /class="go hsgo" data-hschk="1" >檢查連線</.test(rv) && !rv.includes('hsrl'), 'reason: srv_card_opens_with_details_and_main_check_button');
     await F.hsClick(mk('[data-hschk]')); ok(hrN === 1, 'reason: srv_card_check_calls_host_reach');
     S.hreach = { r: { hosts: [{ name: 'srv-a', code: 'ok' }] } }; rv = F.srvHtml(); ok(/class="hsc ok on"/.test(rv) && />連得上</.test(rv) && (rv.match(/class="hsp ok"/g) || []).length === 3 && rv.includes('這台連得上,可以開站了'), 'reason: srv_steps_ok');
@@ -3544,9 +3544,26 @@ const hsChecks = (async () => {
     S.hreach = { r: { hosts: [{ name: 'srv-a', code: 'no_answer' }] } }; rv = F.srvHtml(); ok(/class="hsc bad on"/.test(rv) && />連不上</.test(rv) && /<i class="hsp bad">✗ 檢查連線</.test(rv) && /<div class="acnote bad">連不到\(逾時\)<\/div>/.test(rv), 'reason: srv_steps_bad_with_reason');
     S.hreach = { r: { hosts: [{ name: 'srv-a', code: 'made_up' }, { name: 'other', code: 'ok' }] } }; ok(/class="hsc none on"/.test(F.srvHtml()), 'reason: srv_steps_unknown_code_is_not_ok');
     S.hreach = { busy: true }; ok(/data-hschk="1" disabled>檢查中…</.test(F.srvHtml()), 'reason: srv_check_busy'); S.hreach = null;
+    // Andy 12-11:檢查過,重新整理又變回「放鑰匙」⇒ aibd 記住的上次結果(清單每台的 reach)照樣畫,帶時間,不說成現在
+    { const L0 = S.hs.list, t0 = S.hs.t, sec = Math.floor(Date.now() / 1000), row = (reach) => ({ id: 's1', name: 'srv-a', addr: '192.0.2.20', port: 22, user: 'aibreach', kind: 'server', reach }), put = (reach) => { S.hs.list = [row(reach)]; S.hreach = null; };
+      put({ code: 'ok', at: sec - 60 }); rv = F.srvHtml(); ok(/class="hsc ok on"/.test(rv) && rv.includes('>上次連得上 · ' + F.hsWhen(sec - 60) + '<') && (rv.match(/class="hsp ok"/g) || []).length === 3 && !rv.includes('這台連得上,可以開站了'), 'reason: srv_last_forgotten');
+      put({ code: 'no_answer', at: sec - 60 }); ok(/class="hsc bad on"/.test(F.srvHtml()) && F.srvHtml().includes('>上次連不上 · '), 'reason: srv_last_bad_forgotten');
+      put({ code: 'no_key', at: sec - 60 }); ok(F.srvHtml().includes('>下一步:放鑰匙<'), 'reason: srv_last_no_key');
+      for (const x of [null, { code: 'made_up', at: sec }, { code: 'ok' }]) { put(x); ok(/class="hsc none on"/.test(F.srvHtml()) && F.srvHtml().includes('>還沒檢查<'), 'reason: srv_last_made_up'); }
+      ok(/^\d\d:\d\d$/.test(F.hsWhen(sec)) && /^\d+\/\d+ \d\d:\d\d$/.test(F.hsWhen(sec - 3 * 86400)), 'reason: srv_last_day_not_said');
+      // 查完之後才讀到的清單說沒有結果(這台改過)⇒ 這一頁剛才的「連得上」不算
+      put(null); S.hreach = { t: 1, r: { hosts: [{ name: 'srv-a', code: 'ok' }] } }; S.hs.t = 2; ok(/class="hsc none on"/.test(F.srvHtml()), 'reason: srv_old_result_on_changed_host'); S.hreach.t = 3; ok(/class="hsc ok on"/.test(F.srvHtml()), 'reason: srv_new_result_lost');
+      // 打開主機頁:過了 10 分鐘才再查,只查那一台;沒查過的、剛查過的、不在主機頁都不連
+      const n = () => store.acts.filter((a) => a[0] === 'host_reach').length, go = async (reach, tab) => { put(reach); S.ftab = tab || 'host'; const k = n(); await F.hsAuto(); return n() - k; };
+      store.reply.host_reach = { state: 'ok', hosts: [{ name: 'srv-a', code: 'ok', at: sec, ms: 5 }] };
+      ok(await go(null) === 0 && await go({ code: 'ok', at: sec - 300 }) === 0 && await go({ code: 'ok', at: sec - 900 }, 'ext') === 0, 'reason: srv_auto_connects_too_often');
+      ok(await go({ code: 'no_answer', at: sec - 900 }) === 1 && JSON.stringify(store.acts[store.acts.length - 1]) === '["host_reach",{"name":"srv-a"}]' && F.srvHtml().includes('>連得上<') && S.hreach.busy === false, 'reason: srv_auto_not_checked');
+      store.reply.host_reach = new Error('x'); ok(await go({ code: 'ok', at: sec - 900 }) === 1 && F.srvHtml().includes('>上次連得上 · ') && S.hreach.busy === false, 'reason: srv_auto_error_forgets'); { const k = n(); await F.hsAuto(); ok(n() === k, 'reason: srv_auto_again_at_once'); }
+      delete store.reply.host_reach; S.hs.list = L0; S.hs.t = t0; S.hreach = null; S.ftab = undefined; }
+    ok(ws.includes("S.hs.ld = false; return hsAuto(); }); }") && ws.includes("if (S.ftab === 'host' && S.hs.list) hsAuto(); return render(); }"), 'reason: srv_auto_not_wired');
     await F.hsClick(hx('s1')); ok(S.hs.open === '' && !F.srvHtml().includes('hscx'), 'reason: srv_card_closes');
     { const HW = vm.runInContext('HS_W', ctx), ks = Object.keys(HW['zh-TW']); ok(['en', 'ja', 'ko'].every((l) => ks.every((k) => typeof HW[l][k] === 'string' && HW[l][k] && (HW[l][k] !== HW['zh-TW'][k] || /^[\x00-\x7f]*$/.test(HW[l][k])))) && ks.length >= 30, 'reason: srv_words_four_languages');
-      ctx.askLang = () => 'en'; const en = F.srvHtml(); ok(/>\+ Register</.test(en) && />Next: place the key</.test(en) && !/[\u4e00-\u9fff]/.test(en.replace(/title="[^"]*"/g, '').replace(/<b>[^<]*<\/b>/, '')), 'reason: srv_card_english_has_no_chinese ' + en.replace(/title="[^"]*"/g, '').slice(0, 300)); ctx.askLang = () => 'zh-TW'; }
+      ctx.askLang = () => 'en'; const en = F.srvHtml(); ok(/>\+ Register</.test(en) && />Not checked yet</.test(en) && !/[\u4e00-\u9fff]/.test(en.replace(/title="[^"]*"/g, '').replace(/<b>[^<]*<\/b>/, '')), 'reason: srv_card_english_has_no_chinese ' + en.replace(/title="[^"]*"/g, '').slice(0, 300)); ctx.askLang = () => 'zh-TW'; }
     LM.host = true; FM.th = true; S.lMin = true; await F.hsClick(mk('[data-srvnew]'));
     ok(S.hs.at === 'rail' && S.hs.f && LM.host === false && FM.th === false && S.lMin === false && saved > 0 && /data-hsf="name"/.test(F.srvHtml()) && !/data-hsf="name"/.test(F.hsRow(S.add)), 'reason: srv_open_from_rail');
     Object.assign(S.hs.f, good); store.reply.managed_host_add = { done: true, id: 's2', reach_line: RL }; await F.hsClick(mk('[data-hsok]'));
@@ -6362,6 +6379,8 @@ lateChecks.push((async () => {
       await z.F.ezRead('h1', 'site', { site: 'other.example.tw' }); await z.F.ezRead('h1', 'site', { site: 'a.example.tw; ls' }); await z.F.ezRead('h1', 'site'); ok(!runs().includes('site'), 'reason: ez_site_only_known_domains ' + runs().join()); // 動作表有 site,頁面不再用;名單外 / 壞網域 / 沒帶都不送
       x = await pan('b.example.tw'); ok(!x.includes('data-ssopen') && /class="k ezsoon" disabled[^>]*>用 AI 改這個站/.test(x) && (x.match(/<span class="ezm no"><\/span>/g) || []).length === 3 && x.includes('\nCPU 讀不到\n記憶體 讀不到\n空間 讀不到"'), 'reason: ez_bad_code_no_ai_button_missing_row_unread ' + x);
       ok(['en', 'ja', 'ko'].every((l) => ['aiEdit', 'aiEditH', 'nSites', 'allRun', 'nStop', 'pUnset', 'pNameNone', 'qLeft', 'login', 'fingerNote'].every((k) => q0.F.EZ_W[l][k] && q0.F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])) && q0.F.EZ_W['zh-TW'].login === '免密登入' && q0.F.EZ_W.en.login === 'Passwordless sign-in', 'reason: ez_r2_final_words_translated');
+      // 兩顆灰鈕叫什麼、寫什麼,卡底那一句就照寫;不說它們按指紋就能用
+      ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { const w = q0.F.EZ_W[l]; return ['login', 'cache', 'later'].every((k) => w.fingerNote.includes(w[k])); }), 'reason: ez_foot_says_soon_as_the_buttons');
     }
     { // c2f0b 6a6e0367c3:動作表在 ez2_host_list 回應最上層,不在每台底下 —— 頁面要發給每一台
       const z = mk(); z.reply.ez2_host_list = { hosts: [Object.assign({}, row, { actions: undefined })], actions: ACTS }; z.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, lines: [], sites: [{ domain: 'a.example.tw', state: 'running' }] } : { done: true, lines: [] });

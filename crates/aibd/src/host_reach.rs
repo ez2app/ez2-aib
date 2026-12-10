@@ -443,6 +443,51 @@ pub fn guide_facts(data: &Path, servers: Result<Vec<TrustedHost>, ()>) -> Word {
     guide_word(&listed_all(&hosts, &servers), seen.as_ref())
 }
 
+/// The last check of each server in `servers`, for the page to show with its time after a reload
+/// (`{code, at, missing?}`), by name: only of the server as it is listed now (its [`pin`]) and by the
+/// reach key there now (`key_at`: when its file was written). The key gone, or made after the check:
+/// only a `no_key` of before it still says anything. A hint, as all that is kept here.
+pub fn last_of(
+    servers: &[TrustedHost],
+    seen: &BTreeMap<String, Seen>,
+    key_at: Option<u64>,
+    now: u64,
+) -> BTreeMap<String, Value> {
+    let stands = |s: &Seen| match key_at {
+        Some(k) => k <= s.at && s.at <= now,
+        None => s.code == "no_key" && s.at <= now,
+    };
+    servers
+        .iter()
+        .filter_map(|h| {
+            let s = seen
+                .get(&h.name)
+                .filter(|s| s.pin == pin_as(KIND_SERVER, h) && stands(s))?;
+            let mut v = json!({"code": s.code, "at": s.at});
+            if let Some(m) = &s.missing {
+                v["missing"] = json!(m);
+            }
+            Some((h.name.clone(), v))
+        })
+        .collect()
+}
+
+/// [`last_of`] from `<data>`; what cannot be read is not known. Connects to nothing.
+pub fn last_in(data: &Path, servers: &[TrustedHost]) -> BTreeMap<String, Value> {
+    let secs = |t: std::time::SystemTime| {
+        t.duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_secs())
+    };
+    let key = data.join(crate::trusted_hosts::DIR).join(REACH_KEY);
+    let key_at = std::fs::metadata(key)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(secs);
+    let now = secs(std::time::SystemTime::now()).unwrap_or(0);
+    last_of(servers, &read(&file(data)).unwrap_or_default(), key_at, now)
+}
+
 /// The act's answer for the machines checked (never `sha` or `pin`: those stay in the file).
 pub fn answer(rows: &[(String, Seen)]) -> Value {
     let hosts: Vec<Value> = rows
@@ -635,6 +680,64 @@ mod tests {
             Some(&hex16(&Sha256::digest(&long[..HASHED]))[..]),
             "reason: hash_not_first_4k"
         );
+    }
+
+    /// Shown again after a reload: only of the same server, user, host key and reach key.
+    #[test]
+    fn the_last_check_is_of_the_server_as_it_is_now() {
+        let h = host("web-1");
+        let kept = |code: &str, at| {
+            BTreeMap::from([(h.name.clone(), seen(code, at, &pin_as(KIND_SERVER, &h)))])
+        };
+        let of = |h: &TrustedHost, m: &BTreeMap<String, Seen>, key| {
+            last_of(std::slice::from_ref(h), m, key, 1000)
+                .remove("web-1")
+                .map(|v| (v["code"].clone(), v["at"].clone()))
+        };
+        let ok = Some((json!("ok"), json!(100)));
+        assert_eq!(of(&h, &kept("ok", 100), Some(50)), ok, "reason: last_lost");
+        for other in [
+            TrustedHost {
+                hostname: "192.0.2.11".into(),
+                ..h.clone()
+            },
+            TrustedHost {
+                user: "v".into(),
+                ..h.clone()
+            },
+            TrustedHost {
+                hostkey: "ssh-ed25519 BBBB".into(),
+                ..h.clone()
+            },
+        ] {
+            assert_eq!(
+                of(&other, &kept("ok", 100), Some(50)),
+                None,
+                "reason: last_of_another_server"
+            );
+        }
+        // a test machine of the same name
+        let test = BTreeMap::from([(h.name.clone(), seen("ok", 100, &pin(&h)))]);
+        assert_eq!(
+            of(&h, &test, Some(50)),
+            None,
+            "reason: last_of_another_kind"
+        );
+        // the reach key made after it, or gone
+        for key in [Some(101), None] {
+            assert_eq!(
+                of(&h, &kept("ok", 100), key),
+                None,
+                "reason: last_by_another_key"
+            );
+        }
+        assert!(of(&h, &kept("no_key", 100), None).is_some());
+        assert_eq!(
+            of(&h, &kept("no_key", 100), Some(101)),
+            None,
+            "reason: key_still_missing"
+        );
+        assert_eq!(of(&h, &kept("ok", 1001), Some(50)), None);
     }
 
     /// B2: each machine (or the one named) gets the one fixed line, nothing on its input; no
