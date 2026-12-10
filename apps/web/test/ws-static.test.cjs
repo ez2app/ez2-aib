@@ -6379,6 +6379,8 @@ lateChecks.push((async () => {
       await z.F.ezRead('h1', 'site', { site: 'other.example.tw' }); await z.F.ezRead('h1', 'site', { site: 'a.example.tw; ls' }); await z.F.ezRead('h1', 'site'); ok(!runs().includes('site'), 'reason: ez_site_only_known_domains ' + runs().join()); // 動作表有 site,頁面不再用;名單外 / 壞網域 / 沒帶都不送
       x = await pan('b.example.tw'); ok(!x.includes('data-ssopen') && /class="k ezsoon" disabled[^>]*>用 AI 改這個站/.test(x) && (x.match(/<span class="ezm no"><\/span>/g) || []).length === 3 && x.includes('\nCPU 讀不到\n記憶體 讀不到\n空間 讀不到"'), 'reason: ez_bad_code_no_ai_button_missing_row_unread ' + x);
       ok(['en', 'ja', 'ko'].every((l) => ['aiEdit', 'aiEditH', 'nSites', 'allRun', 'nStop', 'pUnset', 'pNameNone', 'qLeft', 'login', 'fingerNote'].every((k) => q0.F.EZ_W[l][k] && q0.F.EZ_W[l][k] !== q0.F.EZ_W['zh-TW'][k])) && q0.F.EZ_W['zh-TW'].login === '免密登入' && q0.F.EZ_W.en.login === 'Passwordless sign-in', 'reason: ez_r2_final_words_translated');
+      // 兩顆灰鈕叫什麼、寫什麼,卡底那一句就照寫;不說它們按指紋就能用
+      ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { const w = q0.F.EZ_W[l]; return ['login', 'cache', 'later'].every((k) => w.fingerNote.includes(w[k])); }), 'reason: ez_foot_says_soon_as_the_buttons');
     }
     { // c2f0b 6a6e0367c3:動作表在 ez2_host_list 回應最上層,不在每台底下 —— 頁面要發給每一台
       const z = mk(); z.reply.ez2_host_list = { hosts: [Object.assign({}, row, { actions: undefined })], actions: ACTS }; z.reply.ez2_host_run = (x) => (x.action === 'sites' ? { done: true, lines: [], sites: [{ domain: 'a.example.tw', state: 'running' }] } : { done: true, lines: [] });
