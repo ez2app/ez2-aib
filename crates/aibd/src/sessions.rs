@@ -3819,7 +3819,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_grok_seat_is_checked_at_the_gate() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("grok");
         let script = |version: &str| {
@@ -3835,8 +3834,7 @@ mod tests {
             )
             .unwrap();
         };
-        std::fs::write(&bin, script("grok 1.0.70 (test)")).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script::write(&bin, &script("grok 1.0.70 (test)"));
         listing("");
         let policy = SessionPolicy {
             programs: vec![allowlist::Program {
@@ -3920,7 +3918,7 @@ mod tests {
             "reason: unread_listing_admitted"
         );
         listing("");
-        std::fs::write(&bin, script("grok 1.0.71 (test)")).unwrap();
+        crate::test_script::write(&bin, &script("grok 1.0.71 (test)"));
         let e = ask(argv).unwrap_err();
         assert!(
             e.contains("(grok_version)") && e.contains("1.0.71"),
@@ -3935,7 +3933,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_grok_its_installer_links_is_still_checked_and_an_unknown_real_file_starts_nothing() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let listing = d.path().join("inspect.json");
         std::fs::write(
@@ -3945,15 +3942,13 @@ mod tests {
         .unwrap();
         let stand_in = |file: &str, link_dir: &str| {
             let real = d.path().join(file);
-            std::fs::write(
+            crate::test_script::write(
                 &real,
-                format!(
+                &format!(
                     "#!/bin/sh\ncase \"$1\" in --version) echo 'grok 1.0.70 (test)';; inspect) cat '{}';; esac\n",
                     listing.display()
                 ),
-            )
-            .unwrap();
-            std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+            );
             let dir = d.path().join(link_dir);
             std::fs::create_dir_all(&dir).unwrap();
             let link = dir.join("grok");
@@ -4026,7 +4021,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_copilot_seat_is_checked_at_the_gate() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("copilot");
         let home = d.path().join("h");
@@ -4053,8 +4047,7 @@ mod tests {
             )
         };
         let listing = |body: &str| std::fs::write(d.path().join("mcp.json"), body).unwrap();
-        std::fs::write(&bin, script("GitHub Copilot CLI 1.0.116.")).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script::write(&bin, &script("GitHub Copilot CLI 1.0.116."));
         listing(r#"{"mcpServers":{"computer-use":{"source":"builtin"},"mine":{"source":"user"}}}"#);
         let policy = SessionPolicy {
             programs: vec![allowlist::Program {
@@ -4199,7 +4192,7 @@ mod tests {
             "reason: unread_mcp_list_admitted"
         );
         listing(r#"{"mcpServers":{}}"#);
-        std::fs::write(&bin, script("GitHub Copilot CLI 1.0.117.")).unwrap();
+        crate::test_script::write(&bin, &script("GitHub Copilot CLI 1.0.117."));
         let e = ask(argv).unwrap_err();
         assert!(
             e.contains("(copilot_version)") && e.contains("1.0.117"),
@@ -4334,19 +4327,16 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_grok_turn_is_checked_again_before_it_starts() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("grok");
         let listing = d.path().join("inspect.json");
-        std::fs::write(
+        crate::test_script::write(
             &bin,
-            format!(
+            &format!(
                 "#!/bin/sh\ncase \"$1\" in --version) echo 'grok 1.0.70 (test)';; inspect) cat '{}';; esac\n",
                 listing.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let set_up = |hooks: &str| {
             std::fs::write(
                 &listing,
@@ -4382,7 +4372,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_copilot_turn_is_checked_again_before_it_starts() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("copilot");
         let home = d.path().join("h");
@@ -4403,15 +4392,13 @@ mod tests {
             ),
         ];
         let listing = d.path().join("mcp.json");
-        std::fs::write(
+        crate::test_script::write(
             &bin,
-            format!(
+            &format!(
                 "#!/bin/sh\ncase \"$1\" in --version) echo 'GitHub Copilot CLI 1.0.116.';; mcp) cat '{}';; esac\n",
                 listing.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let mut argv = aib_seatopen::pipe_argv(
             "copilot",
             "safe",

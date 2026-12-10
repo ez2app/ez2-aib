@@ -488,16 +488,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_act_round_aibd_reads_is_told_the_web_seats_and_its_plan_lines_come_back() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("aibd-drive-plan-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let bin = d.join("act.sh");
-        std::fs::write(
+        crate::test_script::write(
             &bin,
             "#!/bin/sh\nprintf 'x\\nAIBD-SEND %s|%s\\n' \"$AIB_DRIVE_BY_AIBD\" \"$AIB_DRIVE_WEB_SEATS\"\nexit 3\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let web = crate::drive_plan::Round {
             web: ["7ebca", "abcde"].iter().map(|s| (*s).to_owned()).collect(),
             mark: "0123456789abcdef0123456789abcdef".to_owned(),
@@ -529,21 +526,16 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_drive_wake_passes_tick_by_aibd_and_a_failing_program_is_not_ran() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("aibd-drive-wake-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let out = d.join("args");
         let ok = d.join("ok.sh");
-        std::fs::write(
+        crate::test_script::write(
             &ok,
-            format!("#!/bin/sh\nprintf '%s ' \"$@\" > '{}'\n", out.display()),
-        )
-        .unwrap();
+            &format!("#!/bin/sh\nprintf '%s ' \"$@\" > '{}'\n", out.display()),
+        );
         let bad = d.join("bad.sh");
-        std::fs::write(&bad, "#!/bin/sh\nexit 5\n").unwrap();
-        for f in [&ok, &bad] {
-            std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        crate::test_script::write(&bad, "#!/bin/sh\nexit 5\n");
         assert_eq!(wake_once(&ok, WAKE_LIMIT), Wake::Ran);
         assert_eq!(
             std::fs::read_to_string(&out).unwrap(),
@@ -567,7 +559,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_drive_refresh_passes_refresh_auto_and_has_a_scan_long_limit() {
-        use std::os::unix::fs::PermissionsExt;
         assert_eq!(refresh_args(), ["refresh", "--auto"]);
         assert!(
             REFRESH_LIMIT >= Duration::from_secs(30 * 60),
@@ -578,12 +569,10 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let out = d.join("args");
         let ok = d.join("ok.sh");
-        std::fs::write(
+        crate::test_script::write(
             &ok,
-            format!("#!/bin/sh\nprintf '%s ' \"$@\" > '{}'\n", out.display()),
-        )
-        .unwrap();
-        std::fs::set_permissions(&ok, std::fs::Permissions::from_mode(0o755)).unwrap();
+            &format!("#!/bin/sh\nprintf '%s ' \"$@\" > '{}'\n", out.display()),
+        );
         assert_eq!(refresh_once(&ok, REFRESH_LIMIT), Wake::Ran);
         assert_eq!(std::fs::read_to_string(&out).unwrap(), "refresh --auto ");
         let _ = std::fs::remove_dir_all(&d);
@@ -594,7 +583,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn each_drive_wake_period_runs_the_tick_then_one_act_round() {
-        use std::os::unix::fs::PermissionsExt;
         assert_eq!(act_args(), ["act", "--auto"]);
         assert!(ACT_LIMIT > WAKE_LIMIT && ACT_LIMIT < REFRESH_LIMIT);
         let d = std::env::temp_dir().join(format!("aibd-drive-act-{}", std::process::id()));
@@ -602,15 +590,13 @@ mod tests {
         let out = d.join("args");
         // the tick fails (exit 5), act runs anyway
         let prog = d.join("drive.sh");
-        std::fs::write(
+        crate::test_script::write(
             &prog,
-            format!(
+            &format!(
                 "#!/bin/sh\necho \"$*\" >> '{}'\n[ \"$1\" = act ] || exit 5\n",
                 out.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         assert_eq!(wake_round(&prog), (Wake::Failed, Wake::Ran));
         assert_eq!(
             std::fs::read_to_string(&out).unwrap(),
@@ -623,13 +609,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_hung_drive_wake_is_killed_at_the_limit() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("aibd-drive-hang-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let hang = d.join("hang.sh");
         // exec: the killed child is the sleep itself, nothing is left behind
-        std::fs::write(&hang, "#!/bin/sh\nexec sleep 30\n").unwrap();
-        std::fs::set_permissions(&hang, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script::write(&hang, "#!/bin/sh\nexec sleep 30\n");
         let t = Instant::now();
         assert_eq!(wake_once(&hang, Duration::from_millis(400)), Wake::TimedOut);
         assert!(
