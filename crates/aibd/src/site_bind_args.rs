@@ -142,6 +142,16 @@ fn settings_ok(text: &str, base: &str, own: &Own) -> bool {
     must.iter().chain(&own.deny).all(|d| denied.contains(d)) && now == base
 }
 
+/// What a site seat may not read, whatever else is named: aibd's own folders and files, written as
+/// each of the two steps that put them in writes them
+/// ([`crate::seats::deny_trusted_in_work_settings`], [`crate::seats::deny_rest_in_work_settings`]).
+fn must_deny(data: &Path) -> Option<Vec<String>> {
+    let real = std::fs::canonicalize(data).ok()?;
+    let mut all = vec![data.join("trusted")];
+    all.extend(crate::seats::WORK_DENY_NAMES.iter().map(|n| real.join(n)));
+    all.iter().map(|p| p.to_str().map(str::to_owned)).collect()
+}
+
 /// Why `seat`'s program is not started with `argv`; none: it may be.
 pub fn start_refusal(sessions: &Path, seat: &str, argv: &[String]) -> Option<String> {
     let exe = std::env::current_exe().ok();
@@ -154,10 +164,9 @@ pub fn start_refusal(sessions: &Path, seat: &str, argv: &[String]) -> Option<Str
     ) else {
         return Some("own_paths".to_owned());
     };
-    let Some(trusted) = data.map(|d| d.join("trusted")) else {
+    let Some(mut deny) = data.and_then(must_deny) else {
         return Some("own_paths".to_owned());
     };
-    let mut deny = vec![trusted.to_string_lossy().into_owned()];
     deny.extend(aib_seatopen::home_uid().map(|u| format!("/private/tmp/claude-{u}")));
     let own = Own {
         private: sessions,
@@ -178,79 +187,124 @@ mod tests {
     use crate::site_seat::MODE;
 
     const ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
-    const DATA: &str = "/d/app data";
     const EXE: &str = "/opt/aibd";
     const HELPER: &str = "\"/opt/aibd\" acct-key claude:two";
 
-    fn private() -> std::path::PathBuf {
-        Path::new(DATA).join("sessions")
+    /// A data folder with a seat's own folder in it, reached through a link: the two steps that name
+    /// what is not read write it differently.
+    struct Data {
+        _dir: tempfile::TempDir,
+        data: std::path::PathBuf,
+        private: std::path::PathBuf,
+        cwd: std::path::PathBuf,
     }
 
-    fn own<'a>(private: &'a Path, helper: Option<&str>) -> Own<'a> {
-        Own {
-            private,
-            deny: vec![format!("{DATA}/trusted")],
-            hooks: crate::seats::own_gate_hooks(EXE, DATA),
-            key_helper: helper.map(str::to_owned),
+    impl Data {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let data = dir.path().join("app data");
+            std::fs::create_dir_all(dir.path().join("real/seat-work/seat_a")).unwrap();
+            std::os::unix::fs::symlink(dir.path().join("real"), &data).unwrap();
+            let (private, cwd) = (data.join("sessions"), data.join("seat-work/seat_a"));
+            Self {
+                _dir: dir,
+                data,
+                private,
+                cwd,
+            }
         }
-    }
 
-    /// The words as an open (`again`: a reopen) puts them together, by the same functions.
-    fn words(again: bool, model: Option<&str>, gate: bool, helper: Option<&str>) -> Vec<String> {
-        let make = if again {
-            aib_seatopen::resume_argv
-        } else {
-            aib_seatopen::pipe_argv
-        };
-        let mut a = make("claude", MODE, model, ID).unwrap();
-        assert!(crate::seats::deny_trusted_in_work_settings(&mut a, DATA));
-        let talk = crate::seats::talk_config_path(&private(), ID);
-        a.extend(crate::seats::talk_args_with(
-            talk.to_str().unwrap(),
-            MODE,
-            gate,
-        ));
-        if gate {
-            let g = crate::seats::gate_settings(EXE, DATA);
-            assert!(crate::seats::fold_gate_into_work_settings(&mut a, &g));
+        fn s(&self) -> &str {
+            self.data.to_str().unwrap()
         }
-        let prompt = private().join("work-prompt-0011223344556677.md");
-        let prompt = prompt.to_str().unwrap();
-        assert!(aib_seatopen::add_persona_file("claude", &mut a, prompt));
-        if let Some(h) = helper {
-            assert!(crate::account_relay::fold_key_helper(&mut a, h, &|_| None));
-        }
-        a
-    }
 
-    fn look(argv: &[String], helper: Option<&str>) -> Option<String> {
-        refusal(RIGHTS.last().unwrap(), argv, &own(&private(), helper))
+        /// The words as an open (`again`: a reopen) puts them together, by the same functions; `rest`
+        /// false: the step that names the rest of the data folder is left out.
+        fn put(
+            &self,
+            (again, rest): (bool, bool),
+            model: Option<&str>,
+            gate: bool,
+            helper: Option<&str>,
+        ) -> Vec<String> {
+            let make = if again {
+                aib_seatopen::resume_argv
+            } else {
+                aib_seatopen::pipe_argv
+            };
+            let mut a = make("claude", MODE, model, ID).unwrap();
+            assert!(crate::seats::deny_trusted_in_work_settings(
+                &mut a,
+                self.s()
+            ));
+            let cwd = self.cwd.to_str().unwrap();
+            assert!(!rest || crate::seats::deny_rest_in_work_settings(&mut a, self.s(), cwd));
+            let talk = crate::seats::talk_config_path(&self.private, ID);
+            a.extend(crate::seats::talk_args_with(
+                talk.to_str().unwrap(),
+                MODE,
+                gate,
+            ));
+            if gate {
+                let g = crate::seats::gate_settings(EXE, self.s());
+                assert!(crate::seats::fold_gate_into_work_settings(&mut a, &g));
+            }
+            let prompt = self.private.join("work-prompt-0011223344556677.md");
+            let prompt = prompt.to_str().unwrap();
+            assert!(aib_seatopen::add_persona_file("claude", &mut a, prompt));
+            if let Some(h) = helper {
+                assert!(crate::account_relay::fold_key_helper(&mut a, h, &|_| None));
+            }
+            a
+        }
+
+        fn words(
+            &self,
+            again: bool,
+            model: Option<&str>,
+            gate: bool,
+            helper: Option<&str>,
+        ) -> Vec<String> {
+            self.put((again, true), model, gate, helper)
+        }
+
+        fn look(&self, argv: &[String], helper: Option<&str>) -> Option<String> {
+            let own = Own {
+                private: &self.private,
+                deny: must_deny(&self.data).unwrap(),
+                hooks: crate::seats::own_gate_hooks(EXE, self.s()),
+                key_helper: helper.map(str::to_owned),
+            };
+            refusal(RIGHTS.last().unwrap(), argv, &own)
+        }
     }
 
     #[test]
     fn every_way_a_site_seat_starts_is_let_through() {
+        let t = Data::new();
         for (what, a, helper) in [
-            ("open", words(false, None, false, None), None),
-            ("reopen", words(true, None, false, None), None),
-            ("model", words(true, Some("opus"), false, None), None),
-            ("status line", words(true, None, true, None), None),
+            ("open", t.words(false, None, false, None), None),
+            ("reopen", t.words(true, None, false, None), None),
+            ("model", t.words(true, Some("opus"), false, None), None),
+            ("status line", t.words(true, None, true, None), None),
             (
                 "account",
-                words(false, Some("opus"), true, Some(HELPER)),
+                t.words(false, Some("opus"), true, Some(HELPER)),
                 Some(HELPER),
             ),
         ] {
-            assert_eq!(look(&a, helper), None, "reason: start_refused {what}");
+            assert_eq!(t.look(&a, helper), None, "reason: start_refused {what}");
         }
         // a tool taken from the seat is less, never more
-        let mut a = words(false, None, false, None);
+        let mut a = t.words(false, None, false, None);
         crate::perm_apply::drop_tools(&mut a, &["mcp__aibd__site_push"]);
-        assert_eq!(look(&a, None), None, "reason: start_fewer_tools");
+        assert_eq!(t.look(&a, None), None, "reason: start_fewer_tools");
     }
 
     #[test]
     fn a_word_more_less_or_twice_is_refused() {
-        let good = words(false, Some("opus"), false, None);
+        let t = Data::new();
+        let good = t.words(false, Some("opus"), false, None);
         for (flag, takes) in RIGHTS.last().unwrap().start {
             let Some(i) = good.iter().position(|w| w == flag) else {
                 assert_eq!(*takes, Takes::Id, "reason: word_not_in_a_start {flag}");
@@ -260,23 +314,26 @@ mod tests {
             let mut twice = good.clone();
             twice.extend_from_slice(&good[i..i + n]);
             assert_eq!(
-                look(&twice, None),
+                t.look(&twice, None),
                 Some(format!("twice:{flag}")),
                 "reason: word_twice {flag}"
             );
             let mut joined = good.clone();
             joined[i] = format!("{flag}=x");
-            assert!(look(&joined, None).is_some(), "reason: word_joined {flag}");
+            assert!(
+                t.look(&joined, None).is_some(),
+                "reason: word_joined {flag}"
+            );
             if *takes != Takes::Model {
                 let mut less = good.clone();
                 less.drain(i..i + n);
-                assert!(look(&less, None).is_some(), "reason: word_less {flag}");
+                assert!(t.look(&less, None).is_some(), "reason: word_less {flag}");
             }
             if n == 2 {
                 let mut other = good.clone();
                 other[i + 1] = "-x".into();
                 assert_eq!(
-                    look(&other, None),
+                    t.look(&other, None),
                     Some(format!("value:{flag}")),
                     "reason: word_other_value {flag}"
                 );
@@ -286,7 +343,7 @@ mod tests {
             let mut a = good.clone();
             a.push(more.into());
             assert_eq!(
-                look(&a, None),
+                t.look(&a, None),
                 Some(format!("unknown:{more}")),
                 "reason: word_more"
             );
@@ -294,7 +351,7 @@ mod tests {
         let mut both = good;
         both.extend(["--resume".to_owned(), ID.to_owned()]);
         assert_eq!(
-            look(&both, None).as_deref(),
+            t.look(&both, None).as_deref(),
             Some("conversation"),
             "reason: two_conversations"
         );
@@ -302,11 +359,12 @@ mod tests {
 
     #[test]
     fn a_tool_outside_the_version_is_refused() {
-        let mut a = words(false, None, false, None);
+        let t = Data::new();
+        let mut a = t.words(false, None, false, None);
         let i = a.iter().position(|w| w == "--allowedTools").unwrap() + 1;
         a[i].push_str(",Bash");
         assert_eq!(
-            look(&a, None).as_deref(),
+            t.look(&a, None).as_deref(),
             Some("value:--allowedTools"),
             "reason: tool_more"
         );
@@ -314,14 +372,15 @@ mod tests {
 
     #[test]
     fn the_settings_hold_the_sandbox_and_only_aibds_own_beside_it() {
-        let good = words(false, None, true, Some(HELPER));
+        let t = Data::new();
+        let good = t.words(false, None, true, Some(HELPER));
         let i = good.iter().position(|w| w == "--settings").unwrap() + 1;
         let with = |f: &dyn Fn(&mut Value)| {
             let mut a = good.clone();
             let mut v: Value = serde_json::from_str(&a[i]).unwrap();
             f(&mut v);
             a[i] = v.to_string();
-            look(&a, Some(HELPER))
+            t.look(&a, Some(HELPER))
         };
         assert_eq!(with(&|_| {}), None);
         let more = |v: &mut Value| {
@@ -344,7 +403,7 @@ mod tests {
             ),
             (
                 "/sandbox/filesystem/denyRead",
-                serde_json::json!([format!("{DATA}/trusted")]),
+                serde_json::json!([format!("{}/trusted", t.s())]),
             ),
             ("/hooks/Stop", serde_json::json!([])),
             ("/apiKeyHelper", Value::from("cat /x")),
@@ -361,10 +420,23 @@ mod tests {
             let got = with(&|v| v.pointer_mut(within).unwrap()[key] = serde_json::json!(["x"]));
             assert_eq!(got, no, "reason: settings_more {within} {key}");
         }
-        // the helper of an account this seat is not on, and none where it is on one
-        assert_eq!(look(&good, None), no, "reason: settings_other_account");
+        // each of aibd's own folders and files, and the step that names them all
+        for d in must_deny(&t.data).unwrap() {
+            let less = |v: &mut Value| {
+                let l = v["sandbox"]["filesystem"]["denyRead"].as_array_mut();
+                l.unwrap().retain(|x| *x != *d);
+            };
+            assert_eq!(with(&less), no, "reason: own_folder_read {d}");
+        }
         assert_eq!(
-            look(&words(false, None, true, None), Some(HELPER)),
+            t.look(&t.put((false, false), None, false, None), None),
+            no,
+            "reason: rest_not_named"
+        );
+        // the helper of an account this seat is not on, and none where it is on one
+        assert_eq!(t.look(&good, None), no, "reason: settings_other_account");
+        assert_eq!(
+            t.look(&t.words(false, None, true, None), Some(HELPER)),
             no,
             "reason: settings_no_account"
         );

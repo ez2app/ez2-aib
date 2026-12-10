@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# SA1–SA31: a site seat starts with the very words its right is for, in its own folder; a new
+# SA1–SA35: a site seat starts with the very words its right is for, in its own folder; a new
 # fingerprint never takes a chat to another customer; an end is an end.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -70,3 +70,11 @@ f a_watch_that_fell_over_is_begun_again site_bind_watch.rs "        if std::thre
 f valid_signed_row_holds_and_forged_or_tampered_row_is_refused net_allow.rs "    if mode == crate::site_seat::MODE {" "    if mode.is_empty() {"
 # SA31 the file in the way is not named (red on file_not_named)
 f the_file_in_the_way_is_named site_bind_page.rs "    let here = found.parent()? == dir.canonicalize().ok()?;" "    let here = found.parent()? == dir.join(\"x\");"
+# SA32 aibd's other folders need not be named (red on rest_not_named)
+a the_settings_hold_the_sandbox_and_only_aibds_own_beside_it "crate::seats::WORK_DENY_NAMES.iter().map(|n| real.join(n))" "crate::seats::WORK_DENY_NAMES.iter().take(0).map(|n| real.join(n))"
+# SA33 another grant does for the one that was checked (red on still_by_another)
+b a_right_that_ended_on_the_way_starts_nothing "    if of_seat(data, &was.grant.seat)? == *was {" "    if of_seat(data, &was.grant.seat)?.grant.seat == was.grant.seat {"
+# SA34 the right is not looked at again at the last step (red on end_on_the_way_not_seen)
+f the_watch_is_wired seats.rs "crate::site_bind::still(&data, was.as_ref())" "{ let _ = (&data, &was); Ok::<(), &'static str>(()) }"
+# SA35 nor right after the start (red on end_on_the_way_not_seen)
+f the_watch_is_wired seats.rs "crate::site_bind_watch::ended_meanwhile(&st2, &id, right.as_ref())" "{ let _ = (&st2, &id, &right); None::<&'static str> }"

@@ -4016,6 +4016,7 @@ pub(crate) async fn start_session(
     let mut argv = argv.map_err(|e| pipe_refused(&e))?;
     // a site seat: what the owner signed still stands and the host says so now. Here, where an open,
     // 重開, 清對話, 換模型 and 換帳號 all come through
+    let mut right: Option<crate::site_bind::Kept> = None;
     if mode == crate::site_seat::MODE {
         let (sessions, id) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());
         let dir = cwd.to_owned();
@@ -4030,10 +4031,15 @@ pub(crate) async fn start_session(
         }
         let (data, id) = (crate::registry::data_of(st), seat_id.to_owned());
         let provider = argv.first().cloned().unwrap_or_default();
-        let got =
-            tokio::task::spawn_blocking(move || crate::site_bind::start(&data, &id, &provider))
-                .await
-                .unwrap_or(Err(crate::site_bind::UNREAD));
+        let (was, got) = tokio::task::spawn_blocking(move || {
+            // read first: a mark of an end is never taken off, so the same grant at the last step
+            // is the one the host was asked about
+            let was = crate::site_bind::of_seat(&data, &id).ok();
+            (was, crate::site_bind::start(&data, &id, &provider))
+        })
+        .await
+        .unwrap_or((None, Err(crate::site_bind::UNREAD)));
+        right = was;
         if let Some(code) = crate::site_bind::refused(&got) {
             return Err(serde_json::json!({
                 "code": code,
@@ -4235,6 +4241,18 @@ pub(crate) async fn start_session(
                 "message": "the program would not be started as the seat's right says; nothing was started",
             }));
         }
+        // the host may have taken its time: the right is still the one it was asked about
+        let (data, was) = (crate::registry::data_of(st), right.clone());
+        let still =
+            tokio::task::spawn_blocking(move || crate::site_bind::still(&data, was.as_ref()))
+                .await
+                .unwrap_or(Err(crate::site_bind::UNREAD));
+        if let Err(code) = still {
+            return Err(serde_json::json!({
+                "code": code,
+                "message": "the seat's right ended while it was being started; nothing was started",
+            }));
+        }
     }
     let s = st.sessions.clone();
     let seat = seat_id.to_owned();
@@ -4242,6 +4260,19 @@ pub(crate) async fn start_session(
         Ok(Ok(rec)) => {
             if mode == crate::site_seat::MODE {
                 crate::site_bind_watch::started(st, seat_id);
+                // an end between the look and the start found no program to stop
+                let (st2, id) = (st.clone(), seat_id.to_owned());
+                let ended = tokio::task::spawn_blocking(move || {
+                    crate::site_bind_watch::ended_meanwhile(&st2, &id, right.as_ref())
+                })
+                .await
+                .unwrap_or(Some(crate::site_bind::UNREAD));
+                if let Some(code) = ended {
+                    return Err(serde_json::json!({
+                        "code": code,
+                        "message": "the seat's right ended while it was being started; it was stopped",
+                    }));
+                }
             }
             // S89-live-4: a session that waits for a slot is answered with its place in the
             // queue and the slots (the open said 201 with nothing about the limit)

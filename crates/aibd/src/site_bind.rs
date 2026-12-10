@@ -550,6 +550,17 @@ pub fn renewed(
     }
 }
 
+/// Whether the grant of its seat is still the very one a start was checked against (`was`): the host
+/// may take its time to answer, and the owner may take the right back meanwhile.
+pub fn still(data: &Path, was: Option<&Kept>) -> Result<(), &'static str> {
+    let was = was.ok_or(UNREAD)?;
+    if of_seat(data, &was.grant.seat)? == *was {
+        Ok(())
+    } else {
+        Err(CHANGED)
+    }
+}
+
 /// The code a start is refused with; `None`: it may start.
 pub fn refused(v: &Result<Verdict, &'static str>) -> Option<&'static str> {
     match v {
@@ -1207,6 +1218,30 @@ mod tests {
         assert!(
             !file(d.path(), "seat_a").unwrap().exists(),
             "reason: grant_left_without_a_mark"
+        );
+    }
+
+    /// Taken back or replaced while the host was asked: the start that was checked is none any more.
+    #[test]
+    fn a_right_that_ended_on_the_way_starts_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let old = kept();
+        keep(d.path(), &old).unwrap();
+        assert_eq!(still(d.path(), Some(&old)), Ok(()), "reason: still_there");
+        assert_eq!(still(d.path(), None), Err(UNREAD), "reason: still_of_none");
+        let mut new = old.clone();
+        new.grant.id = "g_2".into();
+        keep_again(d.path(), &old, &new).unwrap();
+        assert_eq!(
+            still(d.path(), Some(&old)),
+            Err(CHANGED),
+            "reason: still_by_another"
+        );
+        unbind(d.path(), "seat_a").unwrap();
+        assert_eq!(
+            still(d.path(), Some(&new)),
+            Err(NOT_BOUND),
+            "reason: still_after_the_end"
         );
     }
 

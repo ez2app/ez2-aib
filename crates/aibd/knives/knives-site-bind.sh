@@ -59,7 +59,7 @@ r one_fingerprint_opens_one_seat "o.by.clone())).filter(|s| !s.is_empty())?;" "o
 # SB25 a site seat asks for the fingerprint at every start (red on site_seat_asked_again)
 f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/repos.rs "} else if owner == PageOwner::Site {" "} else if false {"
 # SB26 a start is not checked (red on site_seat_started_unchecked)
-f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/seats.rs "move || crate::site_bind::start(&data, &id, &provider)" "move || { let _ = (&data, &id, &provider); Ok::<_, &'static str>(crate::site_bind::Verdict::Same) }"
+f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/seats.rs "(was, crate::site_bind::start(&data, &id, &provider))" "(was, { let _ = &provider; Ok::<_, &'static str>(crate::site_bind::Verdict::Same) })"
 # SB27 any file the list names is told to the AI (red on site_role_unchecked)
 f a_site_seat_starts_again_unasked_and_checked crates/aibd/src/seats.rs "crate::persona_write::role_is_its_card(&text, &path, &uid, &sha)" "{ let _ = (&text, &path, &uid, &sha); Ok::<(), &'static str>(()) }"
 # SB28 the card's file is not read by its rules (red on role_of_another)

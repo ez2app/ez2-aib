@@ -10,7 +10,8 @@ use crate::site_bind::{self, Grant, Host, Verdict};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// Whether the thread is there: one for all seats, none while no such seat runs.
+/// Whether the thread is there: one for all seats, none while no such seat runs. One that fell over is
+/// made again by the next start; until then each tool still looks by itself.
 static ON: Mutex<bool> = Mutex::new(false);
 
 /// Why a seat was stopped here, until it starts again; gone when aibd ends.
@@ -174,6 +175,18 @@ fn look(st: &AppState, rt: &tokio::runtime::Handle) -> bool {
     true
 }
 
+/// Right after a start: a right that ended since the start was checked (`was`) stops the program
+/// again; the code.
+pub fn ended_meanwhile(
+    st: &AppState,
+    seat: &str,
+    was: Option<&site_bind::Kept>,
+) -> Option<&'static str> {
+    let code = site_bind::still(&crate::registry::data_of(st), was).err()?;
+    stop(st, seat, code);
+    Some(code)
+}
+
 /// `seat`'s program was started: from now on its right is looked at every
 /// [`crate::timers::SITE_BIND_WATCH`].
 pub fn started(st: &AppState, seat: &str) {
@@ -302,6 +315,18 @@ mod tests {
         assert!(
             seats[at..].contains("crate::site_bind_watch::started(st, seat_id);"),
             "reason: start_not_watched"
+        );
+        let find = |s: &str| {
+            seats[at..]
+                .find(s)
+                .expect("reason: end_on_the_way_not_seen")
+        };
+        let last = find("crate::site_bind::still(&data, was.as_ref())");
+        let start = find("s.start_gated(Some(seat), req, asked)");
+        let after = find("crate::site_bind_watch::ended_meanwhile(&st2, &id, right.as_ref())");
+        assert!(
+            find("crate::site_bind_args::start_refusal(") < last && last < start && start < after,
+            "reason: end_on_the_way_seen_too_early"
         );
         let act = include_str!("site_seat.rs");
         let act = &act[..act.find("mod tests").unwrap()];
