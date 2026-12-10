@@ -109,7 +109,7 @@ k 'stRun: '"'"'主機運作中'"'"'' 'stRun: '"'"'執行中'"'"''
 # EZ48 動作表在最上層時不發給每一台(c2f0b 6a6e0367c3)
 k '.map((h) => (Array.isArray(h.actions) || !A ? h : Object.assign({}, h, { actions: A }))) : [];' ' : [];'
 # EZ49 列上讀不到的用量寫成 0
-k 'const ezPair = (u, c, gb = ezGB) => (ezNum(u) === null ? ezW('"'"'unread'"'"') :' 'const ezPair = (u, c, gb = ezGB) => (ezNum(u) === null ? '"'"'0.0 GB'"'"' :'
+k 'if (ezNum(u) === null) return ['\'''\'', ezW('\''uNo'\'')];' 'if (ezNum(u) === null) return ['\''GB'\'', '\''0.0'\''];'
 # EZ50 沒上限 / 讀不到也畫填色條
 k '${no || pct === null ? ' '${no ? '
 # EZ51 點開不畫「用 AI 改這個站」的說明小字(Andy 00:45)
