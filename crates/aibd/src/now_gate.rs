@@ -104,7 +104,8 @@ pub fn turn(path: &Path) -> std::io::Result<Turn> {
 /// `clear` also covers waiting for the person's next message: it makes no card, while `reply`
 /// is reported as stuck on another seat after 30 minutes.
 const STATES_SAY: &str = "真人已經交代的事還在做 state=busy(小細節照自己的建議做,不用停);\
-    真人說先討論、或還在談的,不要先做,state=clear 等回話;等別席 state=reply;全部做完 state=clear;只有不回答就無法繼續,而且是花錢、刪除、對外、指紋、\
+    真人說先討論、或還在談的,不要先做,state=clear 等回話;等別席 state=reply;全部做完 state=clear;\
+    clear 會清掉這一行,做到一半的先把做到哪一步、下一步寫在對話或交接裡,再寫 clear;只有不回答就無法繼續,而且是花錢、刪除、對外、指紋、\
     不可逆或方向性的決定才用 state=decide,一般討論、問意見、回報進度都不用";
 
 /// The reason to block, or `None` to let the turn end. `check` is aibd's answer to
@@ -324,6 +325,10 @@ mod tests {
             assert!(
                 said.contains("真人已經交代的事還在做 state=busy") && !said.contains("一般問題"),
                 "reason: own_idea_without_an_order: {said}"
+            );
+            assert!(
+                said.contains("clear 會清掉這一行,做到一半的先把做到哪一步、下一步寫在對話或交接裡"),
+                "reason: clear_loses_the_place: {said}"
             );
             assert!(
                 !said.contains("  "),
