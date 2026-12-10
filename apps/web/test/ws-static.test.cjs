@@ -2033,7 +2033,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         { id: 'hosts', lit: true, steps: [st('host_add', true, 'ok'), st('host_reach', true, 'ok'), hh, sf] }] }, extra || {});
       r.S.guide = gH(st('host_handoff', false, 'no_container', null), st('site_first', false, 'no_receipt', 'site_first_howto'));
       let h = r.X.guideHtml();
-      ok(/title="還沒有可以交出去的測試容器\(先完成「第一個網站」\)"/.test(h) && /title="還沒開過測試站"/.test(h) && /data-gsfcopy="1">複製要給 AI 的話</.test(h) && h.includes('請 AI 夥伴照「開測試站」流程產簽核單') && !/ez2\.site|testdm/.test(h), 'reason: site_first_howto_row');
+      ok(/title="還沒有可以交出去的測試站\(先完成「第一個網站」\)"/.test(h) && /title="還沒開過測試站"/.test(h) && /data-gsfcopy="1">複製要給 AI 的話</.test(h) && h.includes('請 AI 夥伴照「開測試站」流程產簽核單') && !/ez2\.site|testdm/.test(h), 'reason: site_first_howto_row');
       { // Andy 11-29 指引卡:每一步的動作都不能弄丟;只有現在那步展開;做完的收起(滑過才出)、還沒輪到的一直看得到
         const seg = (x, id) => { const a = x.indexOf('data-gstep="' + id + '"'), b = x.indexOf('<li ', a); return x.slice(x.lastIndexOf('<li ', a), b < 0 ? x.indexOf('</ol>', a) : b); };
         const g0 = r.S.guide;
@@ -2047,7 +2047,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(cp === r.X.GUIDE_W['zh-TW'].site.prompt && /ez2-cloud-site-manual/.test(cp) && !/ez2\.site|testdm|\d+\.\d+\.\d+\.\d+/.test(cp) && /data-gsfcopy="1">已複製</.test(r.X.guideHtml()), 'reason: site_first_copy_prompt');
       r.navigator = { clipboard: { writeText: async () => { throw new Error('denied'); } } }; await r.X.sfCopy(); ok(/data-gsfcopy="1">複製要給 AI 的話</.test(r.X.guideHtml()), 'reason: site_first_copy_fail_honest');
       r.S.guide = gH(st('host_handoff', false, 'no_seat', 'open_host_seat'), st('site_first', false, 'not_registered', 'site_first_register')); h = r.X.guideHtml();
-      ok(/title="測試容器有了,還沒有一位管理主機的夥伴"/.test(h) && /title="測試站開好了,它的容器還沒登記給 AIB"/.test(h) && /data-ggo="open_host_seat"[^>]*>開一位管理主機的夥伴</.test(h) && !/data-gsfcopy/.test(h), 'reason: host_handoff_no_seat_row');
+      ok(/title="測試站有了,還沒有一位管理主機的夥伴"/.test(h) && /title="測試站開好了,但還沒登記給 AIB"/.test(h) && /data-ggo="open_host_seat"[^>]*>開一位管理主機的夥伴</.test(h) && !/data-gsfcopy/.test(h), 'reason: host_handoff_no_seat_row');
       ok(r.X.GUIDE_GO.open_host_seat.to.length === 1 && r.X.GUIDE_GO.open_host_seat.to[0] === '[data-add="1"]', 'reason: host_handoff_route_stops_at_add');
       r.hsWinWait = () => true; h = r.X.guideHtml(); ok(h.includes('這版 Windows 還不能開管理主機的夥伴'), 'reason: host_handoff_windows_words'); r.hsWinWait = undefined;
       r.S.guide = gH(st('host_handoff', true, 'ok'), st('site_first', true, 'ok'), { site_url: 'https://site-a.example.test' }); h = r.X.guideHtml();
@@ -2060,17 +2060,17 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       { const nr = (sc) => gH(st('host_handoff', false, 'no_container', 'site_first_register'), st('site_first', false, 'not_registered', 'site_first_register'), { site_code: sc, site_url: 'https://site-a.example.test' });
         r.S.guide = nr('s-abc123'); ok(!/data-gsfreg/.test(r.X.guideHtml()), 'reason: site_first_reg_needs_act');
         r.acts = ['guide_done', 'site_first_register']; h = r.X.guideHtml();
-        ok((h.match(/data-gsfreg="1"/g) || []).length === 1 && /data-gsfreg="1">登記這個測試容器<\/button><span class="stn">s-abc123<\/span>/.test(h), 'reason: site_first_reg_button');
+        ok((h.match(/data-gsfreg="1"/g) || []).length === 1 && /data-gsfreg="1">登記這個測試站<\/button><span class="stn">s-abc123<\/span>/.test(h), 'reason: site_first_reg_button');
         for (const bad of [null, '', 's0007', '../s-abc123', 's-abc123/..', 'S-ABC123', 's-abc12', 's-abc1234', 's_abc123']) { r.S.guide = nr(bad); ok(!/data-gsfreg/.test(r.X.guideHtml()), 'reason: site_first_reg_code_shape ' + bad); }
         r.S.guide = nr('s-abc123'); const fa = []; r.fingerAct = async (ty, b) => { fa.push([ty, b]); return { done: true }; }; r.guideLoad = async () => null;
         await r.X.sfReg(); ok(fa.length === 1 && fa[0][0] === 'site_first_register' && JSON.stringify(fa[0][1]) === '{"code":"s-abc123"}' && !r.S.gsfReg.busy && !r.S.gsfReg.err, 'reason: site_first_reg_sends_code_only');
         for (const bad of ['s0007', '../s-abc123']) { r.S.guide = nr(bad); fa.length = 0; await r.X.sfReg(); ok(fa.length === 0, 'reason: site_first_reg_send_checks_shape ' + bad); } r.S.guide = nr('s-abc123');
         r.errText = (e) => e.message; r.fingerAct = async () => { throw Object.assign(new Error('收據不見了'), { code: 'site_receipt_missing' }); }; await r.X.sfReg();
-        ok(/<span class="trm bad">找不到這個測試站的開站收據/.test(r.X.guideHtml()), 'reason: site_first_reg_error_shown');
+        ok(/<span class="trm bad">找不到這個測試站的開站紀錄/.test(r.X.guideHtml()), 'reason: site_first_reg_error_shown');
         r.fingerAct = async () => { throw Object.assign(new Error('原文'), { reason: 'toString' }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '原文', 'reason: site_first_reg_error_no_proto');
-        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 409, body: { reason: 'site_registered' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '這個測試容器已經登記過了', 'reason: site_first_reg_error_body_reason');
-        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 400, body: { code: 'site_receipt_bad', field: 'container.addr' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '開站收據的內容不對,請 AI 夥伴重產(欄位 container.addr)', 'reason: site_first_reg_error_field ' + r.S.gsfReg.err);
-        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 400, body: { code: 'site_receipt_bad', field: '<b>x' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '開站收據的內容不對,請 AI 夥伴重產', 'reason: site_first_reg_error_field_shape');
+        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 409, body: { reason: 'site_registered' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '這個測試站已經登記過了', 'reason: site_first_reg_error_body_reason');
+        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 400, body: { code: 'site_receipt_bad', field: 'container.addr' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '開站紀錄的內容不對,請 AI 夥伴重產(欄位 container.addr)', 'reason: site_first_reg_error_field ' + r.S.gsfReg.err);
+        r.fingerAct = async () => { throw Object.assign(new Error('x'), { status: 400, body: { code: 'site_receipt_bad', field: '<b>x' } }); }; await r.X.sfReg(); ok(r.S.gsfReg.err === '開站紀錄的內容不對,請 AI 夥伴重產', 'reason: site_first_reg_error_field_shape');
         { const i0 = ws.indexOf('  const SF_REG_WHY = '), M = vm.runInNewContext('(' + ws.slice(ws.indexOf('{', i0), ws.indexOf('};', i0) + 1) + ')');
           ok(['site_receipt_missing', 'site_registered', 'host_name_taken', 'site_host_not_server', 'site_domain_refused', 'site_receipt_bad', 'bad_site_first_register', 'page_only', 'store', 'interfaces_unreadable'].every((k) => typeof M[k] === 'string' && M[k].length > 4), 'reason: site_first_reg_every_code_words'); }
         r.fingerAct = async () => { throw Object.assign(new Error('x'), { code: 'finger_cancel' }); }; await r.X.sfReg(); ok(!r.S.gsfReg.err, 'reason: site_first_reg_cancel_quiet');
@@ -3023,7 +3023,7 @@ const fpcChecks = (async () => {
   { const f = ctx.FP_WHAT.site_ssh_key_remove, w = typeof f === 'function' ? f({ host_id: 'h1', site_code: 's1', fingerprint: 'SHA256:' + 'a'.repeat(43) }) : ['', []]; ok(w[0] === '撤銷網站 s1 的一把 SSH 金鑰' && w[1].some(([k, v]) => k === '鑰匙' && v === 'SHA256:' + 'a'.repeat(43)) && !JSON.stringify(w).includes('site_ssh_key'), 'reason: fpc_sshk_remove_words');
     ctx.sshkS = () => ({ dom: 'shop.example.test' }); const w2 = f ? f({ host_id: 'h1', site_code: 's1', fingerprint: 'SHA256:' + 'a'.repeat(43) }) : ['', []]; delete ctx.sshkS;
     ok(w2[0] === '撤銷網站 shop.example.test(s1) 的一把 SSH 金鑰' && w2[1].some(([k, v]) => k === '網站' && v === 'shop.example.test(s1)'), 'reason: fpc_sshk_remove_domain ' + w2[0]); }
-  { const w = ctx.FP_WHAT.site_first_register && ctx.FP_WHAT.site_first_register({ code: 's-abc123' }); ok(w && /測試站 s-abc123 的容器/.test(w[0]) && /不是宿主/.test(w[0]) && w[1].some(([k, v]) => k === '主機金鑰' && /SHA256/.test(v)), 'reason: fp_site_first_register_words'); } // 6770f IFACE-site-first §二
+  { const w = ctx.FP_WHAT.site_first_register && ctx.FP_WHAT.site_first_register({ code: 's-abc123' }); ok(w && /測試站 s-abc123 登記/.test(w[0]) && /不是整台主機/.test(w[0]) && w[1].some(([k, v]) => k === '主機金鑰' && /SHA256/.test(v)), 'reason: fp_site_first_register_words'); } // 6770f IFACE-site-first §二
   ok(ctx.FP_WHAT.seat_open({ mode: 'dgrs', persona_uid: 'p1', repo: 'ez2-aib' })[1].some(([k, v, up]) => k === '權限' && up === true && /跟你本人一樣/.test(v)), 'reason: fpc_dgrs_not_marked_up');
   { const w = ctx.FP_WHAT.persona_propose_approve({ request_id: 'pq9', diff_sha: 'f'.repeat(64) }); ok(w[0] === '把提案寫回人格卡「寫手」' && w[1].some(([k, v, up]) => k === '改動' && v === '+3 −1 行' && up) && w[1].some(([k, v, up]) => k === '對照碼' && v === 'abcdef012345' && up), 'reason: pp_fp_card ' + JSON.stringify(w)); }
   { const w = ctx.FP_WHAT.net_card_answer({ request_id: 'r9', choice: 'hour1' }); ok(w[0] === '讓 ' + w[1][0][1] + ' 連 nas.lan' && w[1].some(([k, v, up]) => k === '目的地' && v === '192.168.1.20:445' && up) && w[1].some(([k, v, up]) => k === '開放' && v === '1 小時' && up), 'reason: net_fp_card_words ' + JSON.stringify(w)); }
@@ -3571,7 +3571,7 @@ const hsChecks = (async () => {
     vm.runInContext(ws.slice(ws.indexOf('  const SR_W = {'), ws.indexOf('  const srHost = (s) =>')), ctx); // 站容器那一段用 srW
     { const keep = S.hs.list, open0 = S.hs.open, SITE = { id: 'c1', name: 'site-a', kind: 'test_container', source: 'site' }, SRV = { id: 's1', name: 'srv-a', kind: 'server', source: 'manual', addr: '192.0.2.20' };
       S.hs.list = [SRV, SITE, { id: 'c2', name: 'plain-b', kind: 'test_container', source: 'trusted' }]; S.hs.open = ''; S.hs.f = null; let h = F.srvHtml();
-      ok(h.includes('可交給夥伴的網站容器:site-a') && h.includes('data-hsrdel="c1">收回網站鑰匙<') && !h.includes('plain-b') && !h.includes('data-hsrdel="c2"'), 'reason: sr_site_card_own ' + h);
+      ok(h.includes('可交給夥伴的網站:site-a') && h.includes('data-hsrdel="c1">收回網站鑰匙<') && !h.includes('plain-b') && !h.includes('data-hsrdel="c2"'), 'reason: sr_site_card_own ' + h);
       S.hs.list = [SRV, Object.assign({ via: 's1' }, SITE)]; ok(!F.srvHtml().includes('site-a'), 'reason: sr_site_nested_closed'); S.hs.open = 's1'; h = F.srvHtml(); ok(h.indexOf('site-a') > h.indexOf('class="hscx"') && (h.match(/class="hsc /g) || []).length === 1, 'reason: sr_site_under_its_server ' + h);
       await F.hsClick(mk('[data-hsrdel]', { hsrdel: 'c1' })); h = F.srvHtml(); ok(h.includes('收回「site-a」的鑰匙?') && h.includes('按「收回」後要按指紋') && h.includes('data-hsrdelok="c1"') && !h.includes('data-hsrdel="c1"'), 'reason: sr_site_confirm_first ' + h);
       await F.hsClick(mk('[data-hsrdelno]')); ok(S.hs.rdel === '' && F.srvHtml().includes('data-hsrdel="c1"'), 'reason: sr_site_confirm_cancel');
@@ -3616,7 +3616,7 @@ const hsChecks = (async () => {
     store.reply.managed_host_list = { hosts: [{ id: 'x1', name: 'lap', kind: 'laptop', addr: '10.0.0.9', port: 22, user: 'u' }, { id: 'x2', name: 'nok', addr: '10.0.0.7', port: 22, user: 'u' }, ct, sv] }; await F.hsLoad();
     const on = F.hsRow({ mode: 'host', hosts: [] });
     ok(on.includes('data-hspick="h1"') && !on.includes('data-hspick="x1"') && !on.includes('data-hspick="x2"') && !on.includes('data-hspick="s1"'), 'reason: hs_only_test_containers_offered');
-    ok(on.includes('<div class="aplab apgold">測試容器</div>') && !on.includes('<div class="aplab apgold">伺服器</div>'), 'reason: hs_group_title ' + on.slice(0, 600));
+    ok(on.includes('<div class="aplab apgold">測試站</div>') && !on.includes('<div class="aplab apgold">伺服器</div>'), 'reason: hs_group_title ' + on.slice(0, 600));
     store.reply.managed_host_list = keepList; await F.hsLoad(); }
   ok(ws.includes("S.pt.seat = S.add.mineSeat; S.pt.seatMsg = null;") && ws.includes("<div class=\"aplab\">套用我的權限模板</div>${ptSeatBox(x) || "), 'reason: s1d_mine_wired');
   ok(ws.includes("${why}${svl}`);") && ws.includes("${rows}${svl}${rl}${form}${hsTestChips()}") && ws.includes("if (x.closest('[data-hstest]')) { S.add.hsOffMsg = thX().testNo; return render(); }") && !ws.includes('猜 managed_host_list'), 'reason: s1f_hosts_groups');
@@ -6970,7 +6970,7 @@ lateChecks.push((async () => {
         ok(m.F.ezHtml().includes('已停機並封存 live.example.tw') && m.calls.filter(([t, x]) => t === 'ez2_host_run' && x && x.action === 'usage').length > n0, 'reason: ez_archive_done_rereads_usage'); }
     }
     // B + C：site_live 正式站標示、個別容器可用狀態只在探測成功時顯示可用、aibreach 紅燈說明仍可登記
-    ok(ws.includes("h.source === 'site' || h.source === 'site_live'") && ws.includes("hsSiteProbe(c)") && ws.includes('不影響容器登記與管主機連線，仍可往下登記容器') && ws.includes('ez2_site_lifecycle_apply: (b) =>'), 'reason: hs_live_and_probe_wired');
+    ok(ws.includes("h.source === 'site' || h.source === 'site_live'") && ws.includes("hsSiteProbe(c)") && ws.includes('不影響網站登記與管主機連線，仍可往下登記網站') && ws.includes('ez2_site_lifecycle_apply: (b) =>'), 'reason: hs_live_and_probe_wired');
   }
 })());
 // 自動接續上限(Andy 12-08;5b560;aibd 18992 #947 next_auto_status / next_auto_set,0 = 關 = 預設):設定頁開關 + 次數;開 = 記得的次數或 5;改次數按鈕才送;1–99 之外不送;用戶資料夾頁照實寫

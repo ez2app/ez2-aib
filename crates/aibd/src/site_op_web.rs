@@ -302,7 +302,7 @@ pub fn summary(p: &SiteOpPlan, zone: Option<&str>) -> Value {
             "site_code": p.target,
             "retention_days": p.retention_days.unwrap_or(0),
             "stop_impact": format!(
-                "網站會停機,不刪除;容器與資料封存保留 {} 天",
+                "網站會停機,不刪除;網站與資料封存保留 {} 天",
                 p.retention_days.unwrap_or(0)
             ),
         }),
