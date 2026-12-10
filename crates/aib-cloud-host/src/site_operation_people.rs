@@ -1,5 +1,5 @@
 //! The lines an owner signs about the people let in by ssh, and about another computer of the
-//! customer (DESIGN-gate-signed-ops r6 §2, §12.3). Only the bytes: what is signed, and that each
+//! customer (DESIGN-gate-signed-ops r7 §2, §12.3). Only the bytes: what is signed, and that each
 //! value is one. Whether it agrees with the roster, the stopped list and the computer's file is
 //! root's to look at. No I/O, and nothing here carries anything out.
 //!
@@ -127,6 +127,11 @@ pub fn extend(of: &Access<'_>, who: &Person<'_>, until: &str) -> Option<String> 
     Some(format!("{}{}until {until}\n", of.lines()?, who.lines()?))
 }
 
+/// `ssh-user-pause` and `ssh-user-resume`: exactly this person, until the other one is signed.
+pub fn whom(of: &Access<'_>, who: &Person<'_>) -> Option<String> {
+    Some(format!("{}{}", of.lines()?, who.lines()?))
+}
+
 /// `ssh-user-stop`: the fingerprint stops them; the rest as [`Person::to_stop`] leaves it.
 pub fn stop(of: &Access<'_>, who: &Person<'_>) -> Option<String> {
     fingerprint_ok(who.fingerprint).then_some(())?;
@@ -219,6 +224,7 @@ mod tests {
             Some(format!("{head}{who}until {UNTIL}\n"))
         );
         assert_eq!(stop(&OF, &WHO), Some(format!("{head}{who}")));
+        assert_eq!(whom(&OF, &WHO), Some(format!("{head}{who}")));
         assert_eq!(
             vouch("m-01", &[one(WHO.user, FP)]),
             Some(format!(
@@ -232,7 +238,7 @@ mod tests {
         assert_eq!(name_of("YQpi"), None, "reason: name_looked_at_again");
     }
 
-    /// Extending and vouching need every value; one that is not one signs nothing.
+    /// Everything but stopping needs every value; one that is not one signs nothing.
     #[test]
     fn a_value_that_is_not_one_is_not_signed() {
         let bad = [
@@ -259,6 +265,7 @@ mod tests {
         ];
         for (i, p) in bad.iter().enumerate() {
             assert_eq!(extend(&OF, p, UNTIL), None, "reason: extend_{i}");
+            assert_eq!(whom(&OF, p), None, "reason: whom_{i}");
             let v = Vouched {
                 person: *p,
                 ..one(WHO.user, FP)
@@ -286,6 +293,7 @@ mod tests {
         ] {
             assert_eq!(extend(&of, &WHO, UNTIL), None, "reason: site_of_extend");
             assert_eq!(stop(&of, &WHO), None, "reason: site_of_stop");
+            assert_eq!(whom(&of, &WHO), None, "reason: site_of_whom");
         }
     }
 

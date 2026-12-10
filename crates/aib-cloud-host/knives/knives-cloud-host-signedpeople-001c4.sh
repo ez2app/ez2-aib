@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SU1-SU10 (001c4 12-10, DESIGN-gate-signed-ops r6 2, 12.3): what an owner signs about a person let in by ssh and about
+# SU1-SU10 (001c4 12-10, DESIGN-gate-signed-ops r7 2, 12.3): what an owner signs about a person let in by ssh and about
 # another computer is these lines with these values; stopping needs the key alone; the reason has no default.
 # Each knife must turn its own test red. Run from the repo root.
 set -eo pipefail

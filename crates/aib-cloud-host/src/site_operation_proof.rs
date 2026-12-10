@@ -84,6 +84,16 @@ pub enum Target<'a> {
         of: Access<'a>,
         who: people::Person<'a>,
     },
+    /// v3: a person let in by ssh, kept out until they are resumed
+    SshUserPause {
+        of: Access<'a>,
+        who: people::Person<'a>,
+    },
+    /// v3: the same person, no longer paused
+    SshUserResume {
+        of: Access<'a>,
+        who: people::Person<'a>,
+    },
     /// v3: the computer that signs answers for these people from now on
     SshUserVouch {
         member: &'a str,
@@ -268,6 +278,14 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
         Target::SshUserStop { of, who } => {
             params = people::stop(&of, &who).ok_or(Refusal::InvalidPlan)?;
             (PREFIX_V3, "ssh-user-stop", of.code)
+        }
+        Target::SshUserPause { of, who } => {
+            params = people::whom(&of, &who).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-pause", of.code)
+        }
+        Target::SshUserResume { of, who } => {
+            params = people::whom(&of, &who).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-resume", of.code)
         }
         Target::SshUserVouch {
             member,
@@ -590,6 +608,11 @@ mod tests {
             (extend("2027-03-01T00:00:00Z"), "ssh-user-extend\nabcd2345"),
             (extend("2027-03-02T00:00:00Z"), "ssh-user-extend\nabcd2345"),
             (Target::SshUserStop { of, who }, "ssh-user-stop\nabcd2345"),
+            (Target::SshUserPause { of, who }, "ssh-user-pause\nabcd2345"),
+            (
+                Target::SshUserResume { of, who },
+                "ssh-user-resume\nabcd2345",
+            ),
             (
                 Target::SshUserVouch {
                     member: "m-01",

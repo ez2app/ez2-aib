@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Plans for what an owner does about who comes in (DESIGN-gate-signed-ops-001c4-1210 r6): the three
+//! Plans for what an owner does about who comes in (DESIGN-gate-signed-ops-001c4-1210 r7): the three
 //! on a customer's own access, the people let in by ssh, and another computer of the customer.
 //! Letting a new person in is not one of them yet.
 //!
@@ -9,6 +9,8 @@
 //! site-plan login-link <code> <sha256 of the token>
 //! site-plan ssh-user-extend <code> <u-…> <name> <SHA256:…> <YYYY-MM-DDThh:mm:00Z>
 //! site-plan ssh-user-stop <code> <u-…> <name> <SHA256:…>
+//! site-plan ssh-user-pause <code> <u-…> <name> <SHA256:…>
+//! site-plan ssh-user-resume <code> <u-…> <name> <SHA256:…>
 //! site-plan ssh-user-vouch <code> <u-…> <name> <SHA256:…>      1 to 5 times these four
 //! site-plan computer-stop <c-…> <its member> <its end> <replaced|lost>
 //! ```
@@ -35,31 +37,32 @@ pub const REMOVE: &str = "ssh-key-remove";
 pub const LOGIN: &str = "login-link";
 pub const USER_EXTEND: &str = "ssh-user-extend";
 pub const USER_STOP: &str = "ssh-user-stop";
+pub const USER_PAUSE: &str = "ssh-user-pause";
+pub const USER_RESUME: &str = "ssh-user-resume";
 pub const USER_VOUCH: &str = "ssh-user-vouch";
 pub const COMPUTER_STOP: &str = "computer-stop";
 /// What root's file opens for a customer, word by word.
-const OPENS: [&str; 4] = [ADD, LOGIN, USER_EXTEND, USER_VOUCH];
+const OPENS: [&str; 5] = [ADD, LOGIN, USER_EXTEND, USER_RESUME, USER_VOUCH];
 /// The target of an action that is at no site.
 const NO_SITE: &str = "-";
 
 /// One of these actions.
 pub fn is_action(word: &str) -> bool {
-    matches!(
-        word,
-        ADD | REMOVE | LOGIN | USER_EXTEND | USER_STOP | USER_VOUCH | COMPUTER_STOP
-    )
+    matches!(word, ADD | REMOVE | LOGIN) || of_all(word)
 }
 
 /// The action only keeps somebody out: always open.
 pub fn closes(action: &str) -> bool {
-    matches!(action, REMOVE | USER_STOP | COMPUTER_STOP)
+    matches!(action, REMOVE | USER_STOP | USER_PAUSE | COMPUTER_STOP)
 }
 
 /// The action is about the customer's people and computers: for an owner of the whole customer,
 /// and one of some sites only may not.
-#[allow(dead_code)] // root asks it, the gate binary does not
 pub fn of_all(action: &str) -> bool {
-    matches!(action, USER_EXTEND | USER_STOP | USER_VOUCH | COMPUTER_STOP)
+    matches!(
+        action,
+        USER_EXTEND | USER_STOP | USER_PAUSE | USER_RESUME | USER_VOUCH | COMPUTER_STOP
+    )
 }
 
 /// The lines of one person vouched for; `member` and `count` stand before the first.
@@ -80,7 +83,9 @@ fn rest_keys(action: &str, n: usize) -> Option<Vec<&'static str>> {
         REMOVE => &["member", "domain", "fingerprint"],
         LOGIN => &["member", "domain", "token_sha256"],
         USER_EXTEND => &["member", "domain", "user", "name", "fingerprint", "until"],
-        USER_STOP => &["member", "domain", "user", "name", "fingerprint"],
+        USER_STOP | USER_PAUSE | USER_RESUME => {
+            &["member", "domain", "user", "name", "fingerprint"]
+        }
         COMPUTER_STOP => &[
             "member",
             "computer",
@@ -269,6 +274,8 @@ impl PlanV3 {
                 until: self.get("until"),
             },
             USER_STOP => proof::Target::SshUserStop { of, who },
+            USER_PAUSE => proof::Target::SshUserPause { of, who },
+            USER_RESUME => proof::Target::SshUserResume { of, who },
             USER_VOUCH => proof::Target::SshUserVouch {
                 member: of.member,
                 people,
@@ -377,6 +384,9 @@ pub fn plan(
             .to_stop();
             let rest = own(&[who.user, who.name, who.fingerprint]);
             (USER_STOP, vec![code], rest)
+        }
+        [action @ (USER_PAUSE | USER_RESUME), code, user, name, fp] => {
+            (action, vec![code], own(&[user, name, fp]))
         }
         [USER_VOUCH, ref each @ ..]
             if each.len() % 4 == 0 && (1..=people::VOUCH_MAX).contains(&(each.len() / 4)) =>

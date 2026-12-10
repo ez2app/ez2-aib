@@ -190,6 +190,9 @@ mod tests {
             signedplan::USER_STOP => {
                 format!("ssh-user-stop abcdefgh {U1} {NAME} {}", fp(KEY))
             }
+            signedplan::USER_PAUSE | signedplan::USER_RESUME => {
+                format!("{action} abcdefgh {U1} {NAME} {}", fp(KEY))
+            }
             signedplan::USER_VOUCH => format!(
                 "ssh-user-vouch abcdefgh {U1} {NAME} {} abcdefgh {U2} {NAME} {}",
                 fp(KEY),
@@ -255,17 +258,20 @@ mod tests {
     }
 
     const V3: &str = "ez2-site-op-v3";
-    const ALL: [&str; 7] = [
+    const ALL: [&str; 9] = [
         signedplan::ADD,
         signedplan::REMOVE,
         signedplan::LOGIN,
         signedplan::USER_EXTEND,
         signedplan::USER_STOP,
+        signedplan::USER_PAUSE,
+        signedplan::USER_RESUME,
         signedplan::USER_VOUCH,
         signedplan::COMPUTER_STOP,
     ];
     /// Every word root's file may have.
-    const OPEN: &str = "ssh-key-add\nlogin-link\nssh-user-extend\nssh-user-vouch\n";
+    const OPEN: &str =
+        "ssh-key-add\nlogin-link\nssh-user-extend\nssh-user-resume\nssh-user-vouch\n";
 
     fn applied(b: &Path, action: &str) -> String {
         let out = plan(b, action).unwrap();
@@ -370,7 +376,7 @@ mod tests {
         let second = format!(
             "site abcdefgh\ndomain shop.example.test\nuser {U2}\nname {NAME}\nfingerprint {o}\n"
         );
-        let changes: [(&str, &[(&str, &str)]); 21] = [
+        let changes: [(&str, &[(&str, &str)]); 26] = [
             (signedplan::ADD, &[("\nabcdefgh\n", "\nbcdefghi\n")]),
             (signedplan::ADD, &[("member m-01", "member m-02")]),
             (signedplan::ADD, &[("shop.example.test", "x.example.test")]),
@@ -386,6 +392,15 @@ mod tests {
             (signedplan::USER_STOP, &[(U1, "-")]),
             (signedplan::USER_STOP, &[(NAME, "-")]),
             (signedplan::USER_STOP, &[(&f, &o)]),
+            (signedplan::USER_PAUSE, &[(U1, U2)]),
+            (signedplan::USER_PAUSE, &[(&f, &o)]),
+            (signedplan::USER_RESUME, &[(U1, U2)]),
+            (signedplan::USER_RESUME, &[(&f, &o)]),
+            // paused by the signature that was for stopping
+            (
+                signedplan::USER_STOP,
+                &[(signedplan::USER_STOP, signedplan::USER_PAUSE)],
+            ),
             (signedplan::USER_VOUCH, &[(&o, &z)]),
             (
                 signedplan::USER_VOUCH,
@@ -451,6 +466,9 @@ mod tests {
             (Some("ssh-key-add\n"), true, false),
             (Some("login-link\n"), false, true),
             (Some("ssh-user-extend\nssh-user-vouch\n"), false, false),
+            (Some("ssh-user-resume\n"), false, false),
+            // what always is open is no word of the file
+            (Some("ssh-user-pause\nssh-key-add\n"), false, false),
             (Some(OPEN), true, true),
         ] {
             let b = dirs();
@@ -465,7 +483,11 @@ mod tests {
                 want(login),
                 "reason: login {text:?}"
             );
-            for a in [signedplan::USER_EXTEND, signedplan::USER_VOUCH] {
+            for a in [
+                signedplan::USER_EXTEND,
+                signedplan::USER_RESUME,
+                signedplan::USER_VOUCH,
+            ] {
                 let on = text.is_some_and(|t| t.contains(a));
                 assert_eq!(said(a), want(on), "reason: {a} {text:?}");
             }
@@ -500,9 +522,10 @@ mod tests {
         }
     }
 
-    const CLOSES: [&str; 3] = [
+    const CLOSES: [&str; 4] = [
         signedplan::REMOVE,
         signedplan::USER_STOP,
+        signedplan::USER_PAUSE,
         signedplan::COMPUTER_STOP,
     ];
 
@@ -533,6 +556,8 @@ mod tests {
         for (action, want) in [
             (signedplan::USER_VOUCH, Some("state_changed")),
             (signedplan::USER_EXTEND, Some("state_changed")),
+            (signedplan::USER_PAUSE, Some("state_changed")),
+            (signedplan::USER_RESUME, Some("state_changed")),
             (signedplan::USER_STOP, None),
             (signedplan::COMPUTER_STOP, None),
         ] {
@@ -553,6 +578,7 @@ mod tests {
     fn a_new_domain_keeps_nobody_in() {
         for (action, taken) in [
             (signedplan::USER_STOP, true),
+            (signedplan::USER_PAUSE, false),
             (signedplan::USER_EXTEND, false),
         ] {
             let b = dirs();
@@ -705,6 +731,14 @@ mod tests {
             ),
             (
                 format!("ssh-user-extend abcdefgh - {NAME} {} {}", fp(KEY), until()),
+                "plan_bad",
+            ),
+            (
+                format!("ssh-user-pause abcdefgh - {NAME} {}", fp(KEY)),
+                "plan_bad",
+            ),
+            (
+                format!("ssh-user-resume abcdefgh {U1} - {}", fp(KEY)),
                 "plan_bad",
             ),
             (

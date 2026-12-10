@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SO1-SO18 (001c4 12-10, DESIGN-gate-signed-ops r6): a key added or taken away, a login, what is done about a person
+# SO1-SO20 (001c4 12-10, DESIGN-gate-signed-ops r7): a key added or taken away, a login, what is done about a person
 # let in by ssh and the stopping of another computer are what the
 # owner signed, line by line, with a prefix of their own; root looks at all of it again, once a plan.
 # Each knife must turn its own test red. Run from the repo root.
@@ -73,6 +73,12 @@ k site_operation_dispatch.rs 'pub(crate) const PLAN_MAX: u64 = 4096;' 'pub(crate
 # SO17 a word that is no id keeps a person in
 k signedplan.rs '            .to_stop();' '            .clone(); // knife' somebody_is_stopped_by_the_key_alone
 # SO18 stopping a person waits for root's file
-k signedplan.rs '    matches!(action, REMOVE | USER_STOP | COMPUTER_STOP)' \
-  '    matches!(action, REMOVE | COMPUTER_STOP) // knife' only_keeping_out_is_open_without_the_files
-echo "knives-cloud-host-signedops-001c4: 18 bit"
+k signedplan.rs '    matches!(action, REMOVE | USER_STOP | USER_PAUSE | COMPUTER_STOP)' \
+  '    matches!(action, REMOVE | USER_PAUSE | COMPUTER_STOP) // knife' only_keeping_out_is_open_without_the_files
+# SO19 pausing a person waits for root's file
+k signedplan.rs '    matches!(action, REMOVE | USER_STOP | USER_PAUSE | COMPUTER_STOP)' \
+  '    matches!(action, REMOVE | USER_STOP | COMPUTER_STOP) // knife' only_keeping_out_is_open_without_the_files
+# SO20 a person is let in again without root's file
+k signedplan.rs '    matches!(action, REMOVE | USER_STOP | USER_PAUSE | COMPUTER_STOP)' \
+  '    matches!(action, REMOVE | USER_STOP | USER_PAUSE | USER_RESUME | COMPUTER_STOP) // knife' only_keeping_out_is_open_without_the_files
+echo "knives-cloud-host-signedops-001c4: 20 bit"
