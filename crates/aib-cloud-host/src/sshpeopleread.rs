@@ -304,7 +304,7 @@ mod tests {
         // who let them in is stopped, and their own key is not listed yet
         for kind in [Kind::Computer, Kind::Member] {
             let h = Host::new();
-            h.write(&format!("computers/{C}"), &sponsor().text());
+            h.write(&format!("ez2/computers/{C}"), &sponsor().text());
             let mut p = p.clone();
             p["held"] = json!(past);
             for (p, before) in [(p, "held"), (person(1, "s-abcd23", A, later), "active")] {
