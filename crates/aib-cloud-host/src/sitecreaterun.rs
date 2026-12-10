@@ -907,7 +907,6 @@ mod tests {
         }
     }
 
-    /// An abandoned opening's code is never given again, though nothing holds it.
     /// Asked under the lock, before the code is picked and anything is cloned.
     #[test]
     fn a_card_stopped_while_it_waited_opens_no_site() {
@@ -927,6 +926,7 @@ mod tests {
         }
     }
 
+    /// An abandoned opening's code is never given again, though nothing holds it.
     #[test]
     fn an_abandoned_openings_code_stays_given() {
         let places = scratch("abandoned");
