@@ -1808,6 +1808,19 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ctx.S.seats = []; ctx.S.personaList = [['aib000', 'AIB 夥伴'], ['p2', '別的']]; ok(ctx.apFirstDefaults({ node: '' }) === false, 'reason: first_open_defaults_with_other_personas');
     ctx.S.personaList = [['p9', '別的']]; ok(ctx.apFirstDefaults({ node: '' }) === false, 'reason: first_open_defaults_without_builtin');
     ctx.personas = keep; ctx.S.personaList = []; }
+  { // 從網站那一列按「用 AI 改這個站」:模式一直是管理網站,預設、新電腦的預設、選方案都不改它
+    const i0 = ws.indexOf('  function ssStart(A, code) {'); ok(i0 > 0, 'reason: site_ai_start_missing'); vm.runInContext(ws.slice(i0, ws.indexOf('\n', i0)) + '\nthis.ssStart = ssStart;', ctx);
+    const d0 = ws.indexOf('    if (!A.dflt && pv) {'), dflt = new Function('A', 'pv', 'canW', ws.slice(d0, ws.indexOf('\n', d0)));
+    const keep = ctx.S.personaList, seats = ctx.S.seats; ctx.S.personaList = [['aib000', 'AIB 夥伴']]; ctx.S.seats = [];
+    const A1 = { node: '', mode: 'safe' }; ctx.ssStart(A1, 'abcd2345'); ok(A1.provider === 'claude' && A1.mode === 'site' && A1.sites.join() === 'abcd2345', 'reason: site_ai_start');
+    dflt(A1, {}, true); ok(A1.mode === 'site', 'reason: site_ai_mode_lost_to_default ' + A1.mode);
+    ok(ctx.apFirstDefaults(A1) === false && A1.mode === 'site', 'reason: site_ai_mode_lost_on_new_computer ' + A1.mode);
+    ok(A1.plan === 'custom:0' && A1.cat === 'custom', 'reason: site_ai_asks_for_a_plan_first'); // 直接到設定,不用先選分類
+    ctx.apPick(A1, 'research:0'); ok(A1.mode === 'site' && A1.plan === 'research:0', 'reason: site_ai_mode_lost_to_plan ' + A1.mode);
+    const B1 = { node: '', mode: 'safe' }; dflt(B1, {}, true); ok(B1.mode === 'work', 'reason: site_ai_changes_normal_default'); ctx.apPick(B1, 'research:0'); ok(B1.mode === 'safe', 'reason: site_ai_changes_normal_plan ' + B1.mode);
+    ok(ws.includes("if (so && ssCode(so.dataset.ssopen)) ssStart(S.add, so.dataset.ssopen); }"), 'reason: site_ai_start_not_wired');
+    ctx.S.personaList = keep; ctx.S.seats = seats;
+  }
   ok(/if \(x\.closest\('\[data-add\],\[data-startclaude\],\[data-ssopen\]'\)\) \{\n      S\.add = \{ provider: '', mode: 'safe', persona: '', role: '', brain: '', key: idem\(\), autoGo: !!x\.closest\('\[data-startclaude\]'\) \};/.test(ws), 'reason: start_claude_not_wired');
   ok(/if \(A && A\.autoGo && A\.plan && A\.persona && !A\.busy && A\.provider === 'claude'\) \{ A\.autoGo = false; doAdd\(\); \} \}/.test(ws) && /\{ const A = S\.add; if \(A && apFirstDefaults\(A\)\) render\(\);/.test(ws), 'reason: start_claude_not_auto_open');
   ok(/<span class="none">沒有在跑的 2\.0 席<\/span>/.test(ws), 'reason: start_claude_none_label_missing');

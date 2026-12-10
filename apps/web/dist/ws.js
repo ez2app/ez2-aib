@@ -9853,12 +9853,14 @@
   function apPick(A, key) {
     const x = apSub(key); if (!x) return;
     const p = x.p; A.plan = key; A.cat = x.C.id; A.rowOpen = null; A.noRepoAsk = false; A.pkMiss = '';
-    if (p.mode) A.mode = p.mode;
+    if (p.mode && !(A.sites && A.sites.length)) A.mode = p.mode; // 從網站那一列進來的:方案只帶人格,模式照舊是管理網站
     apPkPick(A, p);
     if (p.sens) { A.brain = ''; A.brainTouched = true; }
     if (x.C.id !== 'custom') A.role = p.role || '';
     A.key = idem();
   }
+  // 「用 AI 改這個站」:模式先定好(dflt = 不再套「預設沙盒開發」),直接到設定那一頁,不用先選分類
+  function ssStart(A, code) { A.provider = 'claude'; A.mode = 'site'; A.sites = [code]; A.dflt = true; apPick(A, 'custom:0'); }
   // 大分類一列幾顆:量上一次畫出來的格子(minmax 130 + 間距 8,示意 drawTop 同算法);還沒畫過照視窗寬 640 算 4 顆
   // 用途分類 15 類的編號(519d0 CATEGORIES-usecase-15,示意 data 同一套)
   const AP_NUM = { research: '06', writing: '02', business: '04', video: '07', design: '07', tech: '05', work: '03', learn: '01·14', life: '08·13', sens: '09–12·15' };
@@ -14095,7 +14097,7 @@
     if (lt) { const card = lt.dataset.later; const ex = slots().find((y) => y.card === card); if (ex) (S.dmc || (S.dmc = new Map())).set(card, ex); S.dismissed.add(card); render(); try { await act('slot_dismiss', { card_id: card }); } catch (er) { S.dismissed.delete(card); say(errText(er), 'err'); } return tick(true); }
     if (x.closest('[data-add],[data-startclaude],[data-ssopen]')) {
       S.add = { provider: '', mode: 'safe', persona: '', role: '', brain: '', key: idem(), autoGo: !!x.closest('[data-startclaude]') };
-      { const so = x.closest('[data-ssopen]'); if (so && ssCode(so.dataset.ssopen)) { S.add.provider = 'claude'; S.add.mode = 'site'; S.add.sites = [so.dataset.ssopen]; } } // 08de5:網站列的「管理席」鈕(fc7f9 留位置)放 data-ssopen="<站碼>"
+      { const so = x.closest('[data-ssopen]'); if (so && ssCode(so.dataset.ssopen)) ssStart(S.add, so.dataset.ssopen); } // 08de5:網站列的「管理席」鈕(fc7f9 留位置)放 data-ssopen="<站碼>"
       if (S.netCards > 0) S.add.mine = true; // 有連線卡等你決定 ⇒ 直接展開「我的 AI 夥伴」
       S.rg = null; S.rgMsg = null;
       guideOnPanel();
