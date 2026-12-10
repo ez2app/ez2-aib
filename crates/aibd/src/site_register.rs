@@ -29,7 +29,7 @@ pub const KIND: &str = "site_first_register";
 /// The window's operation.
 pub const OP: &str = "host.site_register";
 /// What the window says is done, word for word.
-pub const DOES: &str = "把開站時建的測試站登記成之後可以交給 AI 夥伴管的機器(不是整台主機)";
+pub const DOES: &str = "把開站簽核單建的容器登記成之後可以交給 AI 夥伴管的機器(不是整台主機)";
 /// Beside the site's address and tenant (3e53b 2cb1 N1, 22:58): they come from the same file
 /// an AI can change.
 pub const SITE_NOTE: &str = "站網址與租戶也是收據檔寫的";
