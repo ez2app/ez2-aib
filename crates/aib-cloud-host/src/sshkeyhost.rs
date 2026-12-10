@@ -1225,6 +1225,10 @@ impl<E: Exec> KeyStopHost for RealHost<E> {
         stopmarks::set_cut(&self.paths.stopped, tenant, key, site, cut)
     }
 
+    fn cut_sites(&self, tenant: &str, key: &str) -> Option<Vec<String>> {
+        stopmarks::cut_sites(&self.paths.stopped, tenant, key)
+    }
+
     fn key_at(&self, stage: Stage, tenant: &str, key: &str) -> bool {
         stopmarks::key_at(&self.paths.stopped, stage, tenant, key)
     }

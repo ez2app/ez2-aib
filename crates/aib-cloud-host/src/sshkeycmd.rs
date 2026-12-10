@@ -1230,7 +1230,7 @@ fn seen_of(
 /// then, and its record closed. An add is left to a person ([`settle`]). How it goes is only in
 /// the host's log: it may be another tenant's, and does not change how this command ends. Gives
 /// whether a remove was finished.
-fn finish_old(host: &mut dyn SshHost, held: &Held, op: &str, now: &str) -> bool {
+pub(crate) fn finish_old(host: &mut dyn SshHost, held: &Held, op: &str, now: &str) -> bool {
     let mut finished = false;
     let book = Book::beside(&held.paths().lock);
     let (code, fp, result) = match book.find(op) {
@@ -1588,12 +1588,12 @@ fn read_capped(r: impl std::io::Read, max: u64) -> Result<String, &'static str> 
 /// (afb95 on sheet 2b r9). The work done under the lock is bounded in time; the signal is not
 /// taken again before the program ends, so its exit code is still the command's own. KILL and a
 /// power cut are not covered by this.
-fn hold_signals() -> bool {
+pub(crate) fn hold_signals() -> bool {
     held_signals().thread_block().is_ok()
 }
 
 /// Takes them again (no lock is held): one that came meanwhile ends the program here.
-fn let_signals() {
+pub(crate) fn let_signals() {
     let _ = held_signals().thread_unblock();
 }
 
@@ -1959,6 +1959,11 @@ mod tests {
         unheld: Vec<String>,
         /// The stopped list's lines; `None`: it cannot be read.
         stopped: Option<String>,
+        /// The marks of a stop, by their names.
+        marks: std::collections::BTreeMap<String, crate::stopmarks::Cut>,
+        stages: std::collections::BTreeSet<String>,
+        /// How often the jump account's connections were cut without the host lock.
+        jump_cuts: usize,
     }
 
     /// How many of TERM, HUP and INT this thread holds back.
@@ -2018,6 +2023,9 @@ mod tests {
                 unheld: Vec::new(),
                 removed: Vec::new(),
                 stopped: Some(String::new()),
+                marks: std::collections::BTreeMap::new(),
+                stages: std::collections::BTreeSet::new(),
+                jump_cuts: 0,
             }
         }
 
@@ -2424,6 +2432,223 @@ mod tests {
             run_clean(&mut f, &d, FP_A, &[]),
             Err(CmdBad::Stuck("ct_keys".into()))
         );
+    }
+
+    // ------------------------------------------------------------ stopcmd
+
+    use crate::stopcmd::{resume, stop_keys, At, Ended, Key};
+    use crate::stopkeys::KeyStopHost;
+    use crate::stopmarks::{Cut, Stage};
+
+    /// One site, site1 of t1; the marks in memory.
+    impl KeyStopHost for Fake {
+        fn list_keys(&mut self, t: &str, keys: &[String], why: &str) -> Result<(), String> {
+            let rows = self.stopped.as_mut().ok_or("stopped_list_unread")?;
+            for k in keys {
+                if !rows.contains(&format!("{t}/{k} ")) {
+                    rows.push_str(&format!("7 sshkey {t}/{k} {why}\n"));
+                }
+            }
+            Ok(())
+        }
+        fn accounts(&self) -> Result<Vec<String>, String> {
+            Ok(vec!["site1".to_owned()])
+        }
+        fn tenant_of(&self, _s: &str) -> Result<Option<String>, String> {
+            Ok(Some("t1".to_owned()))
+        }
+        fn keys_at(&self, _s: &str) -> Result<Vec<String>, String> {
+            let text = self.jump_text();
+            Ok(text
+                .lines()
+                .flat_map(crate::jumpfile::fingerprints)
+                .collect())
+        }
+        fn take_out(&mut self, s: &str, keys: &[String]) -> Result<Vec<String>, String> {
+            if self.fails("take_out") {
+                return Err("jump_busy".to_owned());
+            }
+            let gone = self.keys_at(s)?;
+            let left: Vec<String> = lines_of(&self.jump)
+                .into_iter()
+                .filter(|l| {
+                    !crate::jumpfile::fingerprints(l)
+                        .iter()
+                        .any(|f| keys.contains(f))
+                })
+                .collect();
+            self.jump = Before::Was(text_of(&left).into_bytes());
+            Ok(gone.into_iter().filter(|k| keys.contains(k)).collect())
+        }
+        fn cut(&mut self, _s: &str) -> Result<(), String> {
+            self.jump_cuts += 1;
+            Ok(())
+        }
+        fn pause(&mut self) {}
+        fn cut_at(&self, t: &str, k: &str, s: &str) -> Option<Cut> {
+            self.marks.get(&format!("{t} {k} {s}")).copied()
+        }
+        fn set_cut(&mut self, t: &str, k: &str, s: &str, cut: Cut) -> bool {
+            self.marks.insert(format!("{t} {k} {s}"), cut);
+            true
+        }
+        fn cut_sites(&self, t: &str, k: &str) -> Option<Vec<String>> {
+            let of = format!("{t} {k} ");
+            Some(
+                self.marks
+                    .keys()
+                    .filter_map(|m| m.strip_prefix(&of).map(str::to_owned))
+                    .collect(),
+            )
+        }
+        fn key_at(&self, s: Stage, t: &str, k: &str) -> bool {
+            self.stages.contains(&format!("{s:?} {t} {k}"))
+        }
+        fn set_key(&mut self, s: Stage, t: &str, k: &str) -> bool {
+            self.stages.insert(format!("{s:?} {t} {k}"));
+            true
+        }
+    }
+
+    /// A owner's, B an admin's, both at site1 in the roster and both files.
+    fn two_keys() -> (Fake, Key, Key) {
+        let fp = |k: &str| crate::jumpfile::fingerprints(k).remove(0);
+        let mut r = roster(true);
+        r["members"][0]["keys"][0]["fingerprint"] = json!(fp(KEY_A));
+        r["members"][1]["keys"][0]["fingerprint"] = json!(fp(KEY_B));
+        let f = Fake::new(
+            &r,
+            &[jump_line(KEY_A), jump_line(KEY_B)],
+            &[ct_line(KEY_A), ct_line(KEY_B)],
+            true,
+        );
+        let t = "t1".to_owned();
+        (f, (t.clone(), fp(KEY_A)), (t, fp(KEY_B)))
+    }
+
+    /// Runs `g` with a host lock nobody holds, or one a live operation of another kind does.
+    fn stopping<T>(d: &Path, busy: bool, g: impl FnOnce(&At) -> T) -> T {
+        locked(d, |_| ()); // makes the fake /proc and leaves the lock free
+        let p = LockPaths {
+            lock: d.join("host.lock"),
+            proc_root: d.join("proc"),
+            boot_id: d.join("boot_id"),
+        };
+        let at = At {
+            lock: &p,
+            op: "20261210T000000Z-5a5b5c5e",
+            pid: 4321,
+        };
+        if !busy {
+            return g(&at);
+        }
+        let mut out = None;
+        with_held(&p, "20261210T000000Z-5a5b5c5d", 4321, |_| {
+            out = Some(g(&at));
+            Ok(())
+        })
+        .unwrap();
+        out.unwrap()
+    }
+
+    fn codes(e: &[Ended]) -> Vec<u8> {
+        e.iter().map(Ended::exit_code).collect()
+    }
+
+    /// From the list to the `done` mark in one go; the other key keeps everything. Done again: 0,
+    /// and nothing is touched.
+    #[test]
+    fn a_key_is_stopped_from_start_to_end() {
+        let (mut f, a, b) = two_keys();
+        let d = scratch("stop-whole");
+        let keys = [a.clone()];
+        let e = stopping(&d, false, |at| stop_keys(&mut f, at, &keys, "ticket-1"));
+        assert_eq!(codes(&e), [0], "{e:?}");
+        assert!(f.stopped().unwrap().ssh_key("t1", &a.1));
+        assert_eq!(f.jump_text(), text_of(&[jump_line(KEY_B)]));
+        assert_eq!(f.ct, Some(vec![ct_line(KEY_B)]));
+        let r: Value = serde_json::from_str(&f.roster).unwrap();
+        assert!(key_state(&r, &a.1).unwrap().revoked && !key_state(&r, &b.1).unwrap().revoked);
+        assert!(f.unheld.is_empty(), "reason: killed_by_a_signal_half_way");
+        f.calls.clear();
+        let (cuts, e) = (
+            f.jump_cuts,
+            stopping(&d, false, |at| stop_keys(&mut f, at, &keys, "ticket-1")),
+        );
+        assert_eq!(codes(&e), [0]);
+        assert!(
+            f.wrote().is_empty() && f.jump_cuts == cuts,
+            "reason: done_again {:?}",
+            f.calls
+        );
+    }
+
+    /// The host lock held by another operation: shut out and cut at once, 7. The timer tries three
+    /// times, nobody is cut again; the lock free, it ends by itself, and then there is nothing to do.
+    #[test]
+    fn a_busy_host_lock_keeps_nobody_in_and_the_timer_ends_it() {
+        let (mut f, a, _) = two_keys();
+        let d = scratch("stop-busy");
+        let keys = [a.clone()];
+        let e = stopping(&d, true, |at| stop_keys(&mut f, at, &keys, "ticket-1"));
+        assert_eq!(codes(&e), [7], "reason: not_shut_out_while_busy {e:?}");
+        assert_eq!(e[0].cleaning.as_deref(), Some("host_busy"));
+        assert_eq!(f.jump_text(), text_of(&[jump_line(KEY_B)]));
+        assert_eq!(f.jump_cuts, 2);
+        for _ in 0..3 {
+            let e = stopping(&d, true, |at| resume(&mut f, at)).unwrap();
+            assert_eq!(codes(&e), [7]);
+        }
+        assert_eq!(f.jump_cuts, 2, "reason: the_timer_cuts_again");
+        let e = stopping(&d, false, |at| resume(&mut f, at)).unwrap();
+        assert_eq!(codes(&e), [0], "reason: the_timer_does_not_end_it {e:?}");
+        assert_eq!(f.ct, Some(vec![ct_line(KEY_B)]));
+        let e = stopping(&d, false, |at| resume(&mut f, at)).unwrap();
+        assert_eq!(e, [], "reason: done_is_not_done");
+    }
+
+    /// 8 while a line may still let the key in, though everything else is cleaned; then no `done`
+    /// mark, so the timer goes on.
+    #[test]
+    fn a_key_that_may_still_get_in_is_8_and_never_done() {
+        let (mut f, a, _) = two_keys();
+        let d = scratch("stop-open");
+        f.fail = vec!["take_out"];
+        let keys = [a.clone()];
+        let e = stopping(&d, false, |at| stop_keys(&mut f, at, &keys, "ticket-1"));
+        assert_eq!(codes(&e), [8], "{e:?}");
+        assert!(
+            !f.key_at(Stage::Done, "t1", &a.1),
+            "reason: done_while_it_may_get_in"
+        );
+        f.fail.clear();
+        let e = stopping(&d, false, |at| resume(&mut f, at)).unwrap();
+        assert_eq!(codes(&e), [0], "{e:?}");
+    }
+
+    /// A stopped container is 7 until it runs again; a list that cannot be read is never "nothing
+    /// to do", and a roster that cannot be read is 8.
+    #[test]
+    fn what_could_not_be_seen_is_not_done() {
+        let (mut f, a, _) = two_keys();
+        let d = scratch("stop-unseen");
+        let ct = f.ct.take();
+        let keys = [a.clone()];
+        let e = stopping(&d, false, |at| stop_keys(&mut f, at, &keys, "ticket-1"));
+        assert_eq!(codes(&e), [7], "reason: stopped_container_done {e:?}");
+        f.ct = ct;
+        let e = stopping(&d, false, |at| resume(&mut f, at)).unwrap();
+        assert_eq!(codes(&e), [0]);
+        f.stopped = None;
+        assert!(
+            stopping(&d, false, |at| resume(&mut f, at)).is_err(),
+            "reason: unread_list_is_nothing_to_do"
+        );
+        let (mut f, a, _) = two_keys();
+        f.roster = "{".to_owned();
+        let e = stopping(&d, false, |at| stop_keys(&mut f, at, &[a], "ticket-1"));
+        assert_eq!(codes(&e), [8], "reason: unread_roster_is_shut_out {e:?}");
+        assert_eq!(f.jump_text(), text_of(&[jump_line(KEY_B)]));
     }
 
     // ------------------------------------------------------------------- add

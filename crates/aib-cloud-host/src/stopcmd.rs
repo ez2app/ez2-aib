@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Stopping customers' SSH keys from start to end (DESIGN-stop-computer-member r3 §4, §5a, §7), and
+//! what the timer does with those not ended yet.
+//!
+//! 1. block ([`crate::stopkeys`]): at once, without the host lock;
+//! 2. clean ([`crate::stopclean`]): under the host lock, tried for once. Held by another operation,
+//!    the timer does it a minute later;
+//! 3. the `done` mark, only when nothing is left of either.
+//!
+//! What is to do is not kept anywhere else: it is every `sshkey` line of the stopped list without
+//! its `done` mark. So a run killed at any moment after the line was written is ended by the timer.
+//! Computers and members come with the card files. Linux host only; nothing here is for Windows.
+
+use crate::opstore::{with_held_ssh_key, Held, LockPaths};
+use crate::sshkeycmd::{finish_old, hold_signals, key_of, let_signals, time_of_op, SshHost};
+use crate::stopclean::clean_stopped;
+use crate::stopkeys::{block, KeyStopHost, Left};
+use crate::stoplist::Kind;
+use crate::stopmarks::Stage;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The host as a stop needs it: shutting out and cleaning up.
+pub trait StopHost: SshHost + KeyStopHost {}
+impl<T: SshHost + KeyStopHost> StopHost for T {}
+
+/// The host lock and this run.
+pub struct At<'a> {
+    pub lock: &'a LockPaths,
+    /// This run's operation id; its clock.
+    pub op: &'a str,
+    pub pid: u32,
+}
+
+/// One key: whose, and its fingerprint.
+pub type Key = (String, String);
+
+/// How far one key's stop came.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    pub key: Key,
+    /// Why it may still get in; none: it is shut out everywhere.
+    pub open: Vec<Left>,
+    /// What is left to clean up, the first of it.
+    pub cleaning: Option<String>,
+}
+
+impl Ended {
+    /// 0 all done, 7 shut out and still to be cleaned up, 8 may still get in.
+    pub fn exit_code(&self) -> u8 {
+        match (self.open.is_empty(), &self.cleaning) {
+            (false, _) => 8,
+            (true, Some(_)) => 7,
+            (true, None) => 0,
+        }
+    }
+}
+
+/// Stops `keys`, all of them as far as it goes: one that fails does not hold the others up. `why`
+/// goes on the stopped list with those not on it yet.
+pub fn stop_keys(host: &mut dyn StopHost, at: &At, keys: &[Key], why: &str) -> Vec<Ended> {
+    let mut by_tenant: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (tenant, fp) in keys {
+        if !host.key_at(Stage::Done, tenant, fp) {
+            by_tenant.entry(tenant).or_default().push(fp.clone());
+        }
+    }
+    let mut open: BTreeMap<&str, Vec<Left>> = BTreeMap::new();
+    for (tenant, fps) in &by_tenant {
+        let (named, unread) = named_sites(host, tenant, fps);
+        let mut left = block(host, tenant, fps, &named, why);
+        left.extend(unread);
+        open.insert(tenant, left);
+    }
+    let mut ended: Vec<Ended> = keys
+        .iter()
+        .map(|(tenant, fp)| Ended {
+            key: (tenant.clone(), fp.clone()),
+            open: open
+                .get(tenant.as_str())
+                .into_iter()
+                .flatten()
+                .filter(|l| l.key.as_ref().is_none_or(|k| k == fp))
+                .cloned()
+                .collect(),
+            cleaning: None,
+        })
+        .collect();
+    let mut todo: Vec<&mut Ended> = ended
+        .iter_mut()
+        .filter(|e| !host.key_at(Stage::Done, &e.key.0, &e.key.1))
+        .collect();
+    if !todo.is_empty() {
+        if let Err(w) = clean(host, at, &mut todo) {
+            for e in todo {
+                e.cleaning.get_or_insert_with(|| w.to_owned());
+            }
+        }
+    }
+    ended
+}
+
+/// The sites the roster says the keys are at. One that cannot be read is said: a connection may be
+/// open at a site whose file has no line of the key any more.
+fn named_sites(
+    host: &dyn StopHost,
+    tenant: &str,
+    fps: &[String],
+) -> (BTreeMap<String, BTreeSet<String>>, Option<Left>) {
+    let roster = match host.roster_text(tenant) {
+        Ok(None) => return (BTreeMap::new(), None),
+        Ok(Some(t)) => serde_json::from_str::<serde_json::Value>(&t).ok(),
+        Err(_) => None,
+    };
+    let Some(roster) = roster else {
+        let left = Left {
+            key: None,
+            site: None,
+            word: "roster_unread".to_owned(),
+        };
+        return (BTreeMap::new(), Some(left));
+    };
+    let named = fps
+        .iter()
+        .filter_map(|fp| Some((fp.clone(), key_of(&roster, fp)?.1.into_iter().collect())))
+        .collect();
+    (named, None)
+}
+
+/// Everything under the host lock, taken once for all the keys; `Err` when it was not to be had, or
+/// not given back.
+fn clean(host: &mut dyn StopHost, at: &At, todo: &mut [&mut Ended]) -> Result<(), &'static str> {
+    let now = time_of_op(at.op).ok_or("clock")?;
+    if !hold_signals() {
+        return Err("signals");
+    }
+    let mut ran = false;
+    let got = with_held_ssh_key(at.lock, at.op, at.pid, true, |held, took| {
+        ran = true;
+        for e in todo.iter_mut() {
+            e.cleaning = clean_one(host, held, e, &now).err();
+        }
+        if let Some(old) = took {
+            finish_old(host, held, old, &now);
+        }
+        Ok(())
+    });
+    let_signals();
+    match got {
+        Ok(()) => Ok(()),
+        Err(_) if ran => Err("host_lock_kept"),
+        Err(e) if crate::opstore::busy(&e) => Err("host_busy"),
+        Err(_) => Err("host_lock"),
+    }
+}
+
+/// One key cleaned up, and its `done` mark when it is shut out too.
+fn clean_one(host: &mut dyn StopHost, held: &Held, e: &Ended, now: &str) -> Result<(), String> {
+    let (tenant, fp) = (&e.key.0, &e.key.1);
+    let marked = host.cut_sites(tenant, fp).ok_or("marks_unread")?;
+    let done = clean_stopped(host, held, tenant, fp, &marked, now).map_err(|b| b.word())?;
+    if done.ct_skipped > 0 {
+        return Err("container_stopped".to_owned());
+    }
+    if e.open.is_empty() && !host.set_key(Stage::Done, tenant, fp) {
+        return Err("mark_unwritten".to_owned());
+    }
+    Ok(())
+}
+
+/// The timer: every key on the stopped list without its `done` mark. `Err` when the list cannot be
+/// read, which is never "nothing to do".
+pub fn resume(host: &mut dyn StopHost, at: &At) -> Result<Vec<Ended>, String> {
+    let keys: Vec<Key> = host
+        .stopped()?
+        .rows()
+        .iter()
+        .filter(|r| r.kind == Kind::SshKey)
+        .filter_map(|r| r.value.split_once('/'))
+        .filter(|(t, k)| !host.key_at(Stage::Done, t, k))
+        .map(|(t, k)| (t.to_owned(), k.to_owned()))
+        .collect();
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(stop_keys(host, at, &keys, "resume"))
+}

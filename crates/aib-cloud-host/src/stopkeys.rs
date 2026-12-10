@@ -40,6 +40,8 @@ pub trait KeyStopHost {
     fn pause(&mut self);
     fn cut_at(&self, tenant: &str, key: &str, site: &str) -> Option<Cut>;
     fn set_cut(&mut self, tenant: &str, key: &str, site: &str, cut: Cut) -> bool;
+    /// Every site with such a mark for the key; `None` when they cannot be read.
+    fn cut_sites(&self, tenant: &str, key: &str) -> Option<Vec<String>>;
     fn key_at(&self, stage: Stage, tenant: &str, key: &str) -> bool;
     fn set_key(&mut self, stage: Stage, tenant: &str, key: &str) -> bool;
 }
@@ -344,6 +346,9 @@ mod tests {
                 self.cuts.insert((key.to_owned(), site.to_owned()), cut);
             }
             true
+        }
+        fn cut_sites(&self, _t: &str, _key: &str) -> Option<Vec<String>> {
+            unreachable!("only cleaning up asks")
         }
         fn key_at(&self, _s: Stage, _t: &str, key: &str) -> bool {
             self.blocked.contains(key)

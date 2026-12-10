@@ -215,6 +215,9 @@ mod jumpfile;
 mod stopclean;
 #[cfg(unix)]
 #[allow(dead_code)]
+mod stopcmd;
+#[cfg(unix)]
+#[allow(dead_code)]
 mod stopkeys;
 #[cfg(unix)]
 #[allow(dead_code)]
