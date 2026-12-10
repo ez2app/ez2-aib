@@ -418,7 +418,8 @@ fn add_writes(
         }
         return Err(undo_all(host, held, site, code, undo, e));
     }
-    undo.push(Undo::Ct(text_of(ct_before)));
+    let ct_back = Undo::Ct(text_of(ct_before));
+    undo.push(ct_back);
     // 3. the jump file
     match host.write_jump_keys(held, code, &text_of(jump)) {
         Ok(b) => undo.push(Undo::Jump(b)),
@@ -671,13 +672,13 @@ fn remove_steps(
         note(&mut failed, "roster_write");
     }
     // 2.–5. every site the key opens
-    for s in &sites {
+    for opened in &sites {
         revoke_at(
             host,
             held,
             &read,
             &site.tenant,
-            s,
+            opened,
             &base64,
             &open,
             now,
@@ -964,8 +965,10 @@ fn judge_add(a: &AddNote, s: &Seen) -> Result<&'static str, &'static str> {
 /// site it first takes a new turn in the container, so nothing of that operation can land after
 /// the look, and clears that operation's temporary files. A site removed since has only its jump
 /// file to look at (`site_removed`; `removed_site_line_left` when the key is still in it: the host's
-/// root empties that file by hand). `took` is the operation whose lock this run took over, and
-/// whether it was a remove now finished ([`finish_old`]).
+/// root empties that file by hand). `site_removed` does not say the key is revoked: of a remove cut
+/// before it wrote the roster, all its sites removed since, the roster may still have the key as
+/// live, though it opens no site (18992 N2 on dc54fb3c8b). `took` is the operation whose lock this
+/// run took over, and whether it was a remove now finished ([`finish_old`]).
 pub fn settle(
     host: &mut dyn SshHost,
     held: &Held,

@@ -131,23 +131,17 @@ k sshkeywrite.rs 'format!(".{}.{op}.ez2new", name.unwrap_or_default())' \
 k sshkeycmd.rs '    for x in [Signal::SIGTERM, Signal::SIGHUP, Signal::SIGINT] {' \
   '    for x in [Signal::SIGTERM, Signal::SIGINT] { // knife' \
   sshkeycmd::tests::term_hup_and_int_wait_once_the_command_holds_the_lock
-# RH31 the record is written only once the roster has the key (pv21 §5d)
-k sshkeycmd.rs '    book.put(held, &record)
-        .map_err(|_| refused("open_record"))?;
-    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump);' \
-  '    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump); // knife
-    book.put(held, &record)
-        .map_err(|_| refused("open_record"))?;' \
+# RH31 the record is there only once the changes are made (pv21 §5d; red on changed_without_a_record)
+k sshkeycmd.rs '    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump);' \
+  '    let _ = book.close(held, &site.tenant, held.op()); let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump); let _ = book.put(held, &record); // knife' \
   sshkeycmd::tests::a_record_is_there_from_before_the_first_change_until_the_end
 # RH32 an add goes over an operation not finished
 k sshkeycmd.rs '        Ok(_) => return Err(refused("unfinished")),' \
-  '        Ok(o) if o.len() > 99 => return Err(refused("unfinished")), // knife
-        Ok(_) => {}' \
+  '        Ok(o) if o.len() > 99 => return Err(refused("unfinished")), Ok(_) => {} // knife' \
   sshkeycmd::tests::an_add_killed_half_way_never_comes_into_force_by_the_next_command
 # RH33 the record goes before the add is done
 k sshkeycmd.rs '    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump);' \
-  '    let _ = book.close(held, &site.tenant, held.op()); // knife
-    let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump);' \
+  '    let _ = book.close(held, &site.tenant, held.op()); let r = add_writes(host, held, code, &site, &text, &ct_before, &ct, &jump); // knife' \
   sshkeycmd::tests::a_record_is_there_from_before_the_first_change_until_the_end
 # RH34 a stuck add leaves no record
 k sshkeycmd.rs '    if !matches!(r, Err(CmdBad::Stuck(_))) && book.close' \
@@ -166,16 +160,12 @@ k opstore.rs '        (TakeOver::Kind(kind), h) => h.is_some() && left == Some(k
   '        (TakeOver::Kind(kind), h) => h.is_some() && left != Some(&kind[..1]), // knife' \
   opstore::tests::an_ssh_key_lock_is_taken_over_only_from_an_ssh_key_operation_that_is_gone
 # RH38 the remove that was cut off is not finished
-k sshkeycmd.rs '            // this revoke first, then the one that was cut off (afb95 L3 on pv21 r2)
-            if let Some(op) = env.took {' \
-  '            // knife
-            if let Some(op) = env.took.filter(|o| o.is_empty()) {' \
+k sshkeycmd.rs '            if let Some(op) = env.took {' \
+  '            if let Some(op) = env.took.filter(|o| o.is_empty()) { // knife' \
   sshkeycmd::tests::a_remove_killed_half_way_is_finished_by_the_next
 # RH39 a remove closes its key's records without going where the add wrote
-k sshkeycmd.rs '            .filter(|o| o.fp == fp)
-            .flat_map(Open::sites),' \
-  '            .filter(|o| o.fp == fp && o.fp.is_empty()) // knife
-            .flat_map(Open::sites),' \
+k sshkeycmd.rs '            .filter(|o| o.fp == fp)' \
+  '            .filter(|o| o.fp == fp && o.fp.is_empty()) // knife' \
   sshkeycmd::tests::a_remove_goes_to_the_sites_its_unfinished_adds_wrote_at
 # RH40 more lines than before are closed as nothing written
 k sshkeycmd.rs '    let within = |have: &[String], had: &[String]| have.iter().all(|l| had.contains(l));' \
@@ -187,8 +177,7 @@ k sshkeycmd.rs '    if hop == s.hop_wanted || (hop == a.hop' \
   sshkeycmd::tests::an_add_killed_before_its_first_change_is_settled_though_the_hop_went_off
 # RH42 a line whose key the roster does not have is closed (afb95 L2 on r3)
 k sshkeycmd.rs '        None => return Err("sweep_first"),' \
-  '        None if s.ct.len() > 99 => return Err("sweep_first"), // knife
-        None => "nothing_written",' \
+  '        None if s.ct.len() > 99 => return Err("sweep_first"), None => "nothing_written", // knife' \
   sshkeycmd::tests::a_line_left_with_no_key_in_the_roster_is_swept_then_settled
 # RH43 settle closes a remove whose sessions did not end
 k sshkeycmd.rs '                    if host.disconnect(s, at.vmid).is_err() {' \
@@ -235,23 +224,16 @@ k sshkeycmd.rs '        if !hold_signals() {' \
   '        if false && !hold_signals() { // knife' \
   sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
 # RH54 they are held while a remove waits for the lock (red on signals_held_while_waiting)
-k sshkeycmd.rs '                let_signals();
-                (at.wait)();' \
-  '                if waited > 999 { let_signals(); } // knife
-                (at.wait)();' \
+k sshkeycmd.rs '                let_signals();' \
+  '                if waited > 999 { let_signals(); } // knife' \
   sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
 # RH55 a key file not read asks for the lock first (18992 N1; red on the_lock_was_asked_for)
-k sshkeycmd.rs '    if let Some(Err(w)) = &key_read {
-        return' \
-  '    if let (Some(Err(w)), true) = (&key_read, at.pid == 0) { // knife
-        return' \
+k sshkeycmd.rs '    if let Some(Err(w)) = &key_read {' \
+  '    if let (Some(Err(w)), true) = (&key_read, at.pid == 0) { // knife' \
   sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
 # RH56 a site ssh-key runs with another operation holding the lock (red on busy_add_not_refused)
-k opstore.rs '        Err(e) => return Err(format!("{e}; nothing was changed")),
-    };' \
-  '        Err(e) if !e.is_empty() => None, // knife
-        Err(e) => return Err(format!("{e}; nothing was changed")),
-    };' \
+k opstore.rs '        Err(why) => return Err(format!("{why}; nothing was changed")),' \
+  '        Err(why) if !why.is_empty() => None, Err(why) => return Err(format!("{why}; nothing was changed")), // knife' \
   sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
 # RH57 a site whose record is nowhere is taken as removed (18992 M1 on dc990f13dd; red on absent_taken_as_removed)
 k sshkeyhost.rs '            .is_some_and(|v| v.get("site").and_then(Value::as_str) == Some(code))' \

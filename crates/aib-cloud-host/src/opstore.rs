@@ -905,7 +905,7 @@ pub fn with_held_ssh_key<T>(
     let old = match acquire_kind(p, op, pid, Some(SSH_KEY_KIND), how) {
         Ok(Got::Taken) => None,
         Ok(Got::TookOver(h)) => Some(h.op),
-        Err(e) => return Err(format!("{e}; nothing was changed")),
+        Err(why) => return Err(format!("{why}; nothing was changed")),
     };
     let r = f(&Held { paths: p, op, pid }, old.as_deref());
     give_back(p, op, pid, r)

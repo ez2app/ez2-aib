@@ -55,12 +55,8 @@ sw '            match fs::remove_file(path) {' \
    '            match fs::remove_file(path.with_extension("knife")) { // knife' \
    a_file_that_does_not_read_back_is_put_back_as_it_was
 # SW12 with_held runs f with another operation holding the lock
-os '        Err(e) => return Err(format!("{e}; nothing was changed")),
-    }
-    let r = f(&Held { paths: p, op, pid });' \
-   '        Err(e) => if e.is_empty() { return Err(format!("{e}; nothing was changed")) }, // knife
-    }
-    let r = f(&Held { paths: p, op, pid });' \
+os '        Err(e) => return Err(format!("{e}; nothing was changed")),' \
+   '        Err(e) => if e.is_empty() { return Err(format!("{e}; nothing was changed")) }, // knife' \
    with_held_hands_out_held_only_while_holding_the_lock
 # SW13 a folder others may write in is written in (001c4 L1)
 sw '    if !m.file_type().is_dir() || m.uid() != owner.uid || m.mode() & 0o022 != 0 {' \

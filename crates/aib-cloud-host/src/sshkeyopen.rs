@@ -8,6 +8,13 @@
 //! looked at by the host's root: the log's last line of that operation names the key and the
 //! site; `site ssh-key remove` takes the key away (a record never stops a remove), and once its
 //! lines are gone from both files the record is moved out of the folder by hand (18992 N3).
+//!
+//! A site taken away by hand, with no record among the removed sites, is never taken as removed: a
+//! remove that has to go there stays stuck. The host's root first makes sure the container is
+//! really gone, then puts that site's whole record among the removed sites (not its code alone:
+//! opening a site reads the same folder for the codes and numbers already used) with none left
+//! among the live ones, and asks for the remove again at another site the key opens; with no such
+//! site left, `site ssh-key settle` closes the record (18992 N1 on dc54fb3c8b).
 //! Linux host only; nothing here is for Windows.
 
 use crate::opstore::{sync_dir, Held};
