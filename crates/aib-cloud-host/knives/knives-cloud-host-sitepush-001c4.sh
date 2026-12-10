@@ -129,7 +129,7 @@ k site_push_run.rs '            "push_undo_extra_files"' \
 
 # ---- the host's argv (site_push_host.rs)
 # SP27 a step runs as root, not the site's user (H1, W4)
-k site_push_host.rs $'        "-u",\n        &job.site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
+k site_push_host.rs $'        "-u",\n        site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
   $'        "-u",\n        "root",\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);\n    v.extend' \
   site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
 # SP28 tar keeps the package's owners (W4)
@@ -226,8 +226,8 @@ k site_push_run.rs '        site: row.site.clone(),' \
   '        site: row.code.clone(),' \
   site_push_run::tests::check_finds_the_job_and_the_package
 # SP49 every container step runs as a user named by the container code
-k site_push_host.rs $'        &job.site,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);' \
-  $'        &job.code,\n        "--",\n        "env",\n        "-i",\n        SITE_PATH,\n        "LC_ALL=C",\n        "HOME=/nonexistent",\n    ]);' \
+k site_push_host.rs '    in_site(job.vmid, &job.site, cmd)' \
+  '    in_site(job.vmid, &job.code, cmd)' \
   site_push_host::tests::w4_every_step_runs_as_the_site_user_with_both_environments_emptied
 # SP50 the package lands in a folder named by the container code
 k site_push_host.rs '    format!("/var/www/{}/wp-content/{}s", job.site, job.kind)' \

@@ -459,6 +459,8 @@ mod tests {
     /// A folder of plugins of the test's own, read by the scripts themselves.
     struct Site(PathBuf);
 
+    // the tests that read a folder need GNU find and tar
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     impl Site {
         fn new(name: &str) -> Site {
             let d = std::env::temp_dir().join(format!("aib-code-{name}-{}", std::process::id()));
@@ -504,6 +506,7 @@ mod tests {
         }
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fn names(p: &Package) -> Vec<String> {
         let r = tar::read(&p.tar, "foo").unwrap();
         let files = r.entries.iter().filter(|e| !e.dir);
