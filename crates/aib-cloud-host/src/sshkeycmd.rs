@@ -2606,6 +2606,58 @@ pub(crate) mod tests {
         }
     }
 
+    /// These tests hold no cards: every card file is missing, the rows go on the list as
+    /// [`crate::stopwhom::WhomHost::list_whom`] puts them (and fail where it fails).
+    impl crate::stopcard::CardHost for Fake {
+        fn card(&self, _serial: &str) -> Result<Option<crate::cards::Card>, String> {
+            Ok(None)
+        }
+        fn computer_file(&self, id: &str) -> Result<Option<crate::cards::Computer>, String> {
+            crate::stopwhom::WhomHost::computer(self, id)
+        }
+        fn stopped_list(&self) -> Result<Stopped, String> {
+            self.stopped()
+        }
+        fn serials(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn list_rows(
+            &mut self,
+            rows: &[(crate::stoplist::Kind, String)],
+            why: &str,
+        ) -> Result<(), String> {
+            if self.fails("list_whom") {
+                return Err("stopped_list_unwritten".to_owned());
+            }
+            let list = self.stopped.as_mut().ok_or("stopped_list_unread")?;
+            for (kind, value) in rows {
+                let row = format!("{} {value} ", kind.word());
+                if !list.contains(&row) {
+                    list.push_str(&format!("7 {row}{why}\n"));
+                }
+            }
+            Ok(())
+        }
+        fn list_lost(
+            &mut self,
+            rows: &[(crate::stoplist::Kind, String)],
+            why: &str,
+        ) -> Result<Result<(), String>, String> {
+            self.list_rows(rows, why)?;
+            Ok(Ok(()))
+        }
+    }
+
+    /// No entry key file in these tests: no key has a line there.
+    impl crate::stopentry::EntryHost for Fake {
+        fn take_entry(&mut self, _tenant: &str, _fp: &str) -> Result<usize, String> {
+            Ok(0)
+        }
+        fn entry_in(&self, _tenant: &str, _fp: &str) -> Result<bool, String> {
+            Ok(false)
+        }
+    }
+
     impl KeyStopHost for Fake {
         fn listed(&self, t: &str, k: &str) -> bool {
             self.stopped().map_or(true, |l| l.ssh_key(t, k))
@@ -2833,7 +2885,9 @@ pub(crate) mod tests {
 
     fn say(f: &mut Fake, d: &Path, busy: bool, line: &str) -> Said {
         let args: Vec<String> = line.split(' ').map(str::to_owned).collect();
-        stopping(d, busy, |at| crate::stopline::run(&args, f, at))
+        stopping(d, busy, |at| {
+            crate::stopline::run(&args, f, Err("no_card_book"), at)
+        })
     }
 
     #[test]
@@ -2920,7 +2974,7 @@ pub(crate) mod tests {
     const O1: &str = "member t1 o1 --ref sheet-1";
 
     fn computer(c: &str) -> String {
-        format!("computer {c} --ref sheet-1")
+        format!("computer {c} --entry-key none --ref sheet-1")
     }
 
     /// Their own key and everybody they let in, out of both files; the others keep everything. Then

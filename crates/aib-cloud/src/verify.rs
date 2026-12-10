@@ -595,11 +595,9 @@ fn entry_rule_args(rest: &str) -> bool {
         ["--tenant", t, "--sites", s, "--roles", r, "--member", m] => {
             valid_code(t) && list(s) && list(r) && valid_code(m)
         }
-        ["--tenant", t, "--roles", r, "--member", m, "--key", k] => {
-            valid_code(t) && list(r) && valid_code(m) && crate::roster::key_hex_ok(k)
-        }
-        ["--tenant", t, "--sites", s, "--roles", r, "--member", m, "--key", k] => {
-            valid_code(t) && list(s) && list(r) && valid_code(m) && crate::roster::key_hex_ok(k)
+        [head @ .., "--member", m, "--key", k] => {
+            let unkeyed = alloc::format!("{} --member {m}", head.join(" "));
+            crate::roster::key_hex_ok(k) && entry_rule_args(&unkeyed)
         }
         _ => false,
     }

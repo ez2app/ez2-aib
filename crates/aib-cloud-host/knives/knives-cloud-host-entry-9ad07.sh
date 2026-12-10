@@ -121,8 +121,8 @@ python3 -I scripts/knife.py crates/aib-cloud-host/src/rostercmd.rs '    if list.
   -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host rostercmd::tests::a_stopped_entry_key_is_not_written_back
 # RO4 H14 takes a keyed rule with any word for the key
 python3 -I scripts/knife.py crates/aib-cloud/src/verify.rs \
-  '            valid_code(t) && list(r) && valid_code(m) && crate::roster::key_hex_ok(k)' \
-  '            valid_code(t) && list(r) && valid_code(m) && !k.is_empty() // knife' \
+  '            crate::roster::key_hex_ok(k) && entry_rule_args(&unkeyed)' \
+  '            !k.is_empty() && entry_rule_args(&unkeyed) // knife' \
   --expect-fail verify::tests::h14_the_entry_sudoers_file_is_the_generated_one \
   -- cargo test -p aib-cloud --locked --lib verify::tests::h14_the_entry_sudoers_file_is_the_generated_one
 # CU1-CU4 (r4 3f, tests 4, 5, 12, 13): every customer line asks the stopped list; member or key on it at its tenant is refused

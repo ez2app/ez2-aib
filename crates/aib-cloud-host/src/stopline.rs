@@ -251,13 +251,18 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
                 Ok(l) => resume_entries(host, &l),
                 Err(_) => Vec::new(),
             };
-            // an end is cut though the stops could not be read
+            if entries.is_empty() {
+                // an end is cut though the stops could not be read
+                return timer_said(stops, &cut_ended(host));
+            }
             let s = timer_said(stops, &cut_ended(host));
             return with_entries(s, &entries, &[]);
         }
         Ok(Asked::Entry { tenant, fp, why }) => {
             let before = host.stopped().is_ok_and(|l| l.entry_key(&tenant, &fp));
-            let listed = host.list_rows(&rows(&tenant, &[fp.clone()]), &why).is_ok();
+            let listed = host
+                .list_rows(&rows(&tenant, std::slice::from_ref(&fp)), &why)
+                .is_ok();
             let e = stop_entry_key(host, before, listed, &tenant, &fp);
             return with_entries(refused(0, ""), &[e], &[]);
         }

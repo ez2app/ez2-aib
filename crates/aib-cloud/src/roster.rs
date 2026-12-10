@@ -1223,7 +1223,7 @@ mod tests {
             "reason: stopped_has_no_line"
         );
         assert!(lines.iter().all(|l| l.contains(" --key ")));
-        let file = sudoers_file_keyed(&[r.clone()], &key_of).unwrap();
+        let file = sudoers_file_keyed(core::slice::from_ref(&r), &key_of).unwrap();
         for l in &lines {
             let cmd = l
                 .split('"')
@@ -1239,7 +1239,7 @@ mod tests {
         }
         let keyed = file.lines().filter(|x| x.contains(" --key ")).count();
         assert_eq!(keyed, lines.len(), "reason: a_rule_per_live_key_only");
-        for old in sudoers_file(&[r.clone()]).unwrap().lines() {
+        for old in sudoers_file(core::slice::from_ref(&r)).unwrap().lines() {
             assert!(
                 file.lines().any(|x| x == old),
                 "reason: old_rules_kept {old}"

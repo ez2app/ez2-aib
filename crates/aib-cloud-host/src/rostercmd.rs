@@ -149,11 +149,13 @@ fn answer_with(
     book: &crate::sshkeyopen::Book,
     stopped: &dyn Fn() -> Result<Stopped, String>,
 ) -> Result<Vec<String>, u8> {
+    // every roster's rules, each entry key asked of the stopped list
+    let sudoers = |files: &[&str], records: &str| sudoers_with(files, records, stopped);
     let (action, file, site) = match words {
         ["check", file] => ("check", *file, None),
         ["entry-lines", file] => ("entry-lines", *file, None),
         ["ssh-lines", file, site] => ("ssh-lines", *file, Some(*site)),
-        ["sudoers", files @ ..] if !files.is_empty() => return sudoers(files, records, stopped),
+        ["sudoers", files @ ..] if !files.is_empty() => return sudoers(files, records),
         ["share-check", file, rest @ ..] => return share_check(file, rest, records),
         _ => {
             eprintln!("roster needs check <file> | entry-lines <file> | ssh-lines <file> <site> | sudoers <file>… | share-check <file> [--owner a]… [--sharer a]  [--records dir]");
@@ -290,7 +292,7 @@ fn share_check(file: &str, rest: &[&str], records: &str) -> Result<Vec<String>, 
 }
 
 /// `roster sudoers <file>…`: the sudoers file of every roster named, or the status that says why not.
-fn sudoers(
+fn sudoers_with(
     files: &[&str],
     records: &str,
     stopped: &dyn Fn() -> Result<Stopped, String>,
