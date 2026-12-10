@@ -2141,8 +2141,9 @@ pub const PROJECT_DIR: &str = ".claude";
 /// What claude itself writes into a project's `.claude` while it works there (it loads none of
 /// it): a `.claude` holding only these is the seat's own trail, not project settings. Without
 /// this a work seat that did any work was refused at its next restart and its folder at the
-/// next shared open (0eed7 VERIFY-realentry-f68d3048 M1). Anything else in it, or a `.claude`
-/// that cannot be listed, still refuses.
+/// next shared open (0eed7 VERIFY-realentry-f68d3048 M1). An empty one holds nothing to load
+/// either: claude can leave one behind when it is stopped, and the seat was then refused at its
+/// restart (5b560 12-11). Anything else in it, or a `.claude` that cannot be listed, still refuses.
 pub const CLAUDE_OWN_TRAIL: [&str; 1] = [".cc-writes"];
 
 /// `dir/.claude` is there and holds something claude would load (see [`CLAUDE_OWN_TRAIL`]).
@@ -2154,16 +2155,14 @@ fn project_dir_loads(d: &std::path::Path) -> bool {
     let Ok(entries) = std::fs::read_dir(&p) else {
         return true;
     };
-    let mut any = false;
     for e in entries {
         let Ok(e) = e else { return true };
         let name = e.file_name();
         if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {
             return true;
         }
-        any = true;
     }
-    !any
+    false
 }
 
 /// The first project file or `.claude` folder found in `dir` or above it (see
@@ -5316,12 +5315,20 @@ mod tests {
             Some(std::fs::canonicalize(&work).unwrap().join(".claude"))
         );
         std::fs::remove_file(dot.join("settings.json")).unwrap();
-        // an empty one, or a .claude that is a file, is not taken as the trail
+        // an empty one, left when claude was stopped, holds nothing to load
         std::fs::remove_dir_all(dot.join(".cc-writes")).unwrap();
+        assert_eq!(
+            project_settings_in(&work, Some(home.path())),
+            None,
+            "reason: empty_folder_refused"
+        );
+        // settings alone, without the trail, refuse
+        std::fs::write(dot.join("settings.json"), "{}").unwrap();
         assert!(
             project_settings_in(&work, Some(home.path())).is_some(),
-            "empty"
+            "reason: settings_alone_taken"
         );
+        // a .claude that is a file refuses
         std::fs::remove_dir_all(&dot).unwrap();
         std::fs::write(&dot, "x").unwrap();
         assert!(

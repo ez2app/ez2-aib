@@ -47,7 +47,18 @@ wg '    let preview = lookup("AIBD_PREVIEW").as_deref() == Some("1");' \
    inside_a_preview_the_handed_real_home_is_the_home
 
 # WT1 a .claude holding only claude's own .cc-writes refuses the work seat's folder (0eed7 VERIFY-realentry-f68d3048 M1)
-python3 scripts/knife.py crates/aibd/src/seats.rs '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {' '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) || any || !any {' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
+python3 scripts/knife.py crates/aibd/src/seats.rs '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {' '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) || true {' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
+  -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
+# WT3 an empty .claude refuses the folder again (5b560 12-11; red on empty_folder_refused)
+python3 scripts/knife.py crates/aibd/src/seats.rs '            return true;
+        }
+    }
+    false
+}' '            return true;
+        }
+    }
+    std::fs::read_dir(&p).is_ok_and(|mut d| d.next().is_none())
+}' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
   -- cargo test -p aibd --locked --lib seats::tests::a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings
 # WT2 anything else in .claude is taken as the trail too
 python3 scripts/knife.py crates/aibd/src/seats.rs '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {' '        if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) && name.is_empty() {' --expect-fail a_claude_folder_holding_only_claudes_own_trail_is_no_project_settings \
