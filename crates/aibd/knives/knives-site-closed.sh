@@ -15,7 +15,7 @@ python3 -I scripts/knife.py crates/aibd/src/seats.rs '    if !rows.iter().all(cr
 # SC3 a seat with a site's container on it starts again (red on site_container_restarted)
 python3 -I scripts/knife.py crates/aibd/src/repos.rs '    if !rows.iter().all(crate::managed_test::partner_source) {' '    if rows.is_empty() {' \
   --expect-fail a_site_s_container_opens_no_seat_and_one_on_a_seat_starts_it_no_more -- cargo test -p aibd --locked --test host_seat_site_closed
-# SC4 a container a person added is refused too (red on added_container_refused)
+# SC4 the partner's own test machine is refused too (red on added_container_refused)
 python3 -I scripts/knife.py crates/aibd/src/managed_test.rs '    h.source == PARTNER_SOURCE' '    h.source == "manual"' \
   --expect-fail host_exec::tests::a_site_s_container_on_a_seat_is_never_run_on -- cargo test -p aibd --locked --lib host_exec::tests::a_site_s_container_on_a_seat_is_never_run_on
 # SC5 the page calls it a host that is not there (red on site_closed_not_said)
