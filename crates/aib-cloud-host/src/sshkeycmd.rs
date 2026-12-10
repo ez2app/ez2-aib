@@ -1592,6 +1592,11 @@ pub fn cmd_in(asked: &Asked, host: &mut dyn SshHost, at: &Place) -> Said {
         Asked::Add { key_file, .. } => Some((at.read_key)(key_file)),
         Asked::Remove { .. } | Asked::Settle { .. } => None,
     };
+    // before the lock: the thread of a stdin that is still open takes a TERM or a HUP the others
+    // hold, and the program would end with the lock held (18992 N1)
+    if let Some(Err(w)) = &key_read {
+        return Said::of(3, format!("unread:{w}"));
+    }
     // only what was read above: nothing is read once the lock is held (afb95 #1016 N1)
     let read_key = |_: &str| -> Result<String, &'static str> {
         key_read.clone().unwrap_or(Err("key_file_unread"))
@@ -1810,6 +1815,18 @@ mod tests {
         cut: Option<&'static str>,
         /// The temporary files cleared, `<site> <operation>`.
         cleared: Vec<String>,
+        /// Changes made while TERM, HUP or INT could still end the program.
+        unheld: Vec<String>,
+    }
+
+    /// How many of TERM, HUP and INT this thread holds back.
+    fn signals_held() -> usize {
+        use nix::sys::signal::{SigSet, Signal};
+        let m = SigSet::thread_get_mask().unwrap();
+        [Signal::SIGTERM, Signal::SIGHUP, Signal::SIGINT]
+            .into_iter()
+            .filter(|s| m.contains(*s))
+            .count()
     }
 
     /// The process ends here: nothing after it runs, the host lock and the record stay.
@@ -1856,6 +1873,7 @@ mod tests {
                 unrecorded: Vec::new(),
                 cut: None,
                 cleared: Vec::new(),
+                unheld: Vec::new(),
             }
         }
 
@@ -1864,6 +1882,9 @@ mod tests {
             let book = Book::beside(&h.paths().lock);
             if !book.of_tenant("t1").is_ok_and(|o| !o.is_empty()) {
                 self.unrecorded.push(what.to_owned());
+            }
+            if signals_held() != 3 {
+                self.unheld.push(what.to_owned());
             }
             if self.cut == Some(what) {
                 killed();
@@ -2732,6 +2753,7 @@ mod tests {
             internal: None,
             read_key: &read_key,
             request: &request,
+            took: None,
         };
         let fp = crate::gate::fingerprint(&key_d().blob);
         let mut f = Fake::new(&roster(false), &[], &[], false);
@@ -2857,6 +2879,12 @@ mod tests {
         let said = cmd_in(&asked_add(SHEET, &fp), &mut f, &mk!(&count));
         assert_eq!(said.rc, 0, "reason: key_not_read_before_the_lock {said:?}");
         assert_eq!(seen.get(), Some(false), "reason: key_read_under_the_lock");
+        assert!(f.calls.iter().any(|c| c == "write_roster"));
+        assert!(
+            f.unheld.is_empty(),
+            "reason: signals_not_held {:?}",
+            f.unheld
+        );
         assert!(!p.lock.exists());
         // another live operation holds it: an add does not wait
         crate::opstore::acquire_with(&p, OTHER, 5555, crate::opstore::TakeOver::Never).unwrap();
@@ -2874,8 +2902,10 @@ mod tests {
             fp: FP_A.into(),
             by: "o1".into(),
         };
+        let held_waiting = std::cell::Cell::new(0);
         let let_go = || {
             count();
+            held_waiting.set(held_waiting.get() + signals_held());
             if waits.get() == 3 {
                 crate::opstore::release(&p, OTHER, 5555).unwrap();
             }
@@ -2884,6 +2914,12 @@ mod tests {
         let said = cmd_in(&rm, &mut h, &mk!(&let_go));
         assert_eq!(said.rc, 0, "reason: remove_did_not_wait {said:?}");
         assert_eq!(waits.get(), 3);
+        assert_eq!(held_waiting.get(), 0, "reason: signals_held_while_waiting");
+        assert!(
+            h.unheld.is_empty(),
+            "reason: signals_not_held {:?}",
+            h.unheld
+        );
         // a holder that never lets go: busy after every wait
         waits.set(0);
         crate::opstore::acquire_with(&p, OTHER, 5555, crate::opstore::TakeOver::Never).unwrap();
@@ -2907,6 +2943,18 @@ mod tests {
             "reason: cut_off_not_unread"
         );
         assert_eq!(waits.get(), 0, "reason: a_cut_off_holder_was_waited_for");
+        // a key file not read in time: said without asking for the lock, held here by another
+        let slow = |_: &str| -> Result<String, &'static str> { Err("key_file_slow") };
+        let at = Place {
+            read_key: &slow,
+            ..mk!(&count)
+        };
+        let mut k = Fake::new(&roster(false), &[], &[], false);
+        assert_eq!(
+            cmd_in(&asked_add(SHEET, &fp), &mut k, &at).err,
+            "unread:key_file_slow",
+            "reason: the_lock_was_asked_for"
+        );
     }
 
     /// remove answers its counts as JSON; a stuck remove gives 7 and its word.
@@ -3510,6 +3558,10 @@ mod tests {
             ..all.clone()
         };
         type Case<'a> = (&'a AddNote, Seen, Result<&'a str, &'a str>);
+        let on_before = AddNote {
+            hop: true,
+            ..new.clone()
+        };
         let cases: Vec<Case> = vec![
             (&new, all.clone(), Ok("done")),
             (&new, none.clone(), Ok("nothing_written")),
@@ -3630,10 +3682,7 @@ mod tests {
             ),
             // on before, for somebody else's use, and no key now
             (
-                &AddNote {
-                    hop: true,
-                    ..new.clone()
-                },
+                &on_before,
                 Seen {
                     hop: Some(true),
                     ..none.clone()

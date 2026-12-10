@@ -59,8 +59,8 @@ sc '        stuck |= back.is_err();' \
    '        stuck |= back.is_err() && false; // knife' \
    a_failed_add_puts_back_what_it_wrote_last_first
 # SC13 the container's file is not put back
-sc '    undo.push(Undo::Ct(text_of(&ct_before)));' \
-   '    let _ = Undo::Ct(text_of(&ct_before)); // knife' \
+sc '    undo.push(Undo::Ct(text_of(ct_before)));' \
+   '    let _ = Undo::Ct(text_of(ct_before)); // knife' \
    a_failed_add_puts_back_what_it_wrote_last_first
 # SC14 the jump file is not put back when the hop does not come on
 sc '        Ok(b) => undo.push(Undo::Jump(b)),' \
@@ -103,8 +103,10 @@ sc '        .filter(|l| !l.split_whitespace().any(|w| w == base64))' \
    '        .filter(|l| !l.split_whitespace().any(|w| w == base64) || !tool_shaped_jump(l)) // knife' \
    a_remove_takes_the_key_from_hand_made_lines_and_counts_the_others
 # SC24 remove narrows only the site it was asked at
-sc '    for s in &sites {' \
-   '    for s in sites.iter().take(1) { // knife' \
+sc '    for s in &sites {
+        revoke_at(' \
+   '    for s in sites.iter().take(1) { // knife
+        revoke_at(' \
    a_remove_takes_the_key_from_every_site_it_opens
 # SC25 a jump file that still holds the removed key leaves the hop on while another key is live
 sc '    if (none_left || jump_failed) && site.hop_on && host.hop_off(held, code).is_err() {' \

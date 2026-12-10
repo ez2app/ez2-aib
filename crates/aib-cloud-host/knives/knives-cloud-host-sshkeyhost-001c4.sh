@@ -202,3 +202,54 @@ k rostercmd.rs '                Ok(open) if open.is_empty() => {}' \
 k sshkeyhost.rs '        let same = fw == spec_firewall(&spec) && self.hop_in_force(spec.ct)? == spec.hop;' \
   '        let same = fw == spec_firewall(&spec) && (self.hop_in_force(spec.ct)? == spec.hop || true); // knife' \
   sshkeyhost::tests::the_hop_is_known_only_when_the_record_the_file_and_the_rules_agree
+# RH46 a turn is taken before its number is on the disk (18992 L1)
+k sshkeyhost.rs 'if ! echo "$3 $4" > "$t" || ! sync "$t" || ! mv' \
+  'if ! echo "$3 $4" > "$t" || ! mv' \
+  sshkeyhost::tests::a_turn_and_a_key_file_are_on_the_disk_before_they_are_said
+# RH47 a turn is said before its rename is on the disk
+k sshkeyhost.rs 'sync "$s" || { echo RC=turn_failed; exit 0; }' \
+  ':' \
+  sshkeyhost::tests::a_turn_and_a_key_file_are_on_the_disk_before_they_are_said
+# RH48 the container's keys are renamed before they are on the disk (18992 N2)
+k sshkeyhost.rs '! chmod 0644 "$t" || ! sync "$t"; then' \
+  '! chmod 0644 "$t"; then' \
+  sshkeyhost::tests::a_turn_and_a_key_file_are_on_the_disk_before_they_are_said
+# RH49 the container's rename is said before it is on the disk
+k sshkeyhost.rs 'sync "$d" || { echo RC=sync_failed; exit 0; }' \
+  ':' \
+  sshkeyhost::tests::a_turn_and_a_key_file_are_on_the_disk_before_they_are_said
+# RH50 a rename that may not be on the disk is said to be nothing written
+k sshkeyhost.rs '            Err(w @ "sync_failed") => return Err(WriteBad::Stuck(w, where_)),' \
+  '            Err(w @ "sync_failed") => return Err(WriteBad::Refused(w)), // knife' \
+  sshkeyhost::tests::a_container_rename_not_on_the_disk_is_never_done
+# RH51 an empty turn file is taken as 0
+k sshkeyhost.rs "case \"\$n\" in ''|*[!0-9]*) echo RC=turn_unread ;;" \
+  "case \"\${n:=0}\" in *[!0-9]*) echo RC=turn_unread ;;" \
+  sshkeyhost::tests::a_container_write_that_lands_after_a_later_turn_changes_nothing
+# RH52 a host end written as [::ffff:…] is not read (18992 N4)
+k sshkeyhost.rs ' | sed '"'"'s/\[::ffff:\([0-9.]*\)\]/\1/g'"'"' | tr' \
+  ' | tr' \
+  sshkeyhost::tests::only_the_connections_just_cut_are_looked_for_again
+# RH53 TERM, HUP and INT are not held while the lock is (18992 L2; red on signals_not_held)
+k sshkeycmd.rs '        if !hold_signals() {' \
+  '        if false && !hold_signals() { // knife' \
+  sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
+# RH54 they are held while a remove waits for the lock (red on signals_held_while_waiting)
+k sshkeycmd.rs '                let_signals();
+                (at.wait)();' \
+  '                if waited > 999 { let_signals(); } // knife
+                (at.wait)();' \
+  sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
+# RH55 a key file not read asks for the lock first (18992 N1; red on the_lock_was_asked_for)
+k sshkeycmd.rs '    if let Some(Err(w)) = &key_read {
+        return' \
+  '    if let (Some(Err(w)), true) = (&key_read, at.pid == 0) { // knife
+        return' \
+  sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
+# RH56 a site ssh-key runs with another operation holding the lock (red on busy_add_not_refused)
+k opstore.rs '        Err(e) => return Err(format!("{e}; nothing was changed")),
+    };' \
+  '        Err(e) if !e.is_empty() => None, // knife
+        Err(e) => return Err(format!("{e}; nothing was changed")),
+    };' \
+  sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one

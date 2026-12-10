@@ -13,7 +13,8 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
   that container (a folder only its root can open), so a write that lands late, after a later
   command, changes nothing; temporary files carry the operation's id and one left behind no longer
   stops the next command; TERM, HUP and INT wait until the command has finished or put back what
-  it changed.
+  it changed. The turn and the key file are on the container's disk before they are said to be
+  (`sync_failed`), and a key file that cannot be read is said before the host lock is asked for.
 - cloud-host `site ssh-key`: each add and remove keeps a record
   (`/var/lib/aib-cloud/ssh-key-open/<tenant>/<operation>.json`) from before its first change until it
   is done or put back. While a tenant has one, its adds are refused (`unfinished`) and

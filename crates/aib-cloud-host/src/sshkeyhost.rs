@@ -278,6 +278,10 @@ case "$n" in ''|*[!0-9]*) echo RC=turn_unread ;; *) echo "TURN=$n" ;; esac"#;
 /// back from a later one (`turn_moved`). The folder and its lock are made here and nowhere else;
 /// one that others could open is refused, since whoever can open the lock can hold it and keep a
 /// key from being taken away. The temporary files of earlier writes go: none of them has the turn.
+/// The number is on the disk before it is the turn (18992 L1). A turn file that cannot be read
+/// all the same (`turn_unread`) is never taken as 0, or a late claim could match: the host's root
+/// repairs it by hand, with no `site ssh-key` running, by writing `<date +%s> repaired` into
+/// `/var/lib/ez2-ssh-key/<site>.turn` in the container, a number above any turn there was.
 const CT_CLAIM: &str = r#"set -- $1
 s=/var/lib/ez2-ssh-key; d=/etc/ssh/authorized_keys; f="$s/$1.turn"; t="$s/.$1.$3.$4"
 [ "$#" = 4 ] || { echo RC=turn_failed; exit 0; }
@@ -291,7 +295,8 @@ flock -w 10 9 || { echo RC=turn_busy; exit 0; }
 n=0
 if [ -e "$f" ] || [ -L "$f" ]; then n=; [ ! -f "$f" ] || read -r n o < "$f"; fi
 [ "$n" = "$2" ] || { echo RC=turn_moved; exit 0; }
-if ! echo "$3 $4" > "$t" || ! mv -f "$t" "$f"; then rm -f "$t"; echo RC=turn_failed; exit 0; fi
+if ! echo "$3 $4" > "$t" || ! sync "$t" || ! mv -f "$t" "$f"; then rm -f "$t"; echo RC=turn_failed; exit 0; fi
+sync "$s" || { echo RC=turn_failed; exit 0; }
 for x in "$d/.$1.ez2new" "$d/.$1."*.ez2new; do if [ -f "$x" ] && [ ! -L "$x" ]; then rm -f "$x"; fi; done
 echo RC=0
 ) 9>>"$s/$1.lock" || echo RC=turn_failed"#;
@@ -302,7 +307,8 @@ echo RC=0
 /// middle, the shell in the container goes on and reads the end of its input as any other end, so
 /// only a staged file that is the whole text is renamed (`input_cut`, afb95 on sheet 2b r9 M1),
 /// and only while the turn is still this write's: one that lands after a later claim changes
-/// nothing (`turn_lost`).
+/// nothing (`turn_lost`). The text is on the disk before the rename, the rename before `RC=0`; a
+/// rename that may not be there after a power cut is `sync_failed` (18992 N2).
 const CT_WRITE: &str = r#"set -- $1
 d=/etc/ssh/authorized_keys; f="$d/$1"; t="$d/.$1.$4.$5.ez2new"; s=/var/lib/ez2-ssh-key
 if [ ! -d "$d" ] || [ -L "$d" ]; then echo RC=key_dir_unsafe; exit 0; fi
@@ -313,12 +319,13 @@ umask 022
 if ! (set -C; cat > "$t"); then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
 n=$(wc -c < "$t"); h=$(sha256sum < "$t"); h=${h%% *}
 if [ "$#" != 5 ] || [ "$((n))" != "$2" ] || [ "$h" != "$3" ]; then rm -f -- "$t"; echo RC=input_cut; exit 0; fi
-if ! chown 0:0 "$t" || ! chmod 0644 "$t"; then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
+if ! chown 0:0 "$t" || ! chmod 0644 "$t" || ! sync "$t"; then rm -f -- "$t"; echo RC=stage_failed; exit 0; fi
 (
 flock -w 10 9 || { rm -f -- "$t"; echo RC=turn_busy; exit 0; }
 n=; o=; read -r n o < "$s/$1.turn"
 if [ "$n $o" != "$4 $5" ]; then rm -f -- "$t"; echo RC=turn_lost; exit 0; fi
 if ! mv -f -- "$t" "$f"; then rm -f -- "$t"; echo RC=swap_failed; exit 0; fi
+sync "$d" || { echo RC=sync_failed; exit 0; }
 echo RC=0
 ) 9<"$s/$1.lock" || { rm -f -- "$t"; echo RC=turn_lost; }"#;
 
@@ -327,11 +334,13 @@ echo RC=0
 /// port). One that came in after the first look is not counted: the key files were written
 /// before, so it is another live key's (as [`HOST_NONE_LEFT`] does on the host). A connection `ss`
 /// names no process for is not killed, so it is still there and counted. `NOSS` when the
-/// container has no `ss`; `SSFAIL` when `ss` fails or a line has no host end: never "none left".
+/// container has no `ss`. An sshd behind a socket open to both protocols has the host as
+/// `[::ffff:<address>]` (measured with ss 6.1 and 6.15: the filter finds it, the text differs;
+/// 18992 N4). `SSFAIL` when `ss` fails or a line has no host end: never "none left".
 const CT_DISCONNECT: &str = r#"command -v ss >/dev/null 2>&1 || { echo NOSS; exit 0; }
 set -f
 q="state established ( sport = :22 ) dst $1"
-ends() { printf '%s\n' "$1" | tr -s ' \t' '\n\n' | grep -F -- "$2:"; }
+ends() { printf '%s\n' "$1" | sed 's/\[::ffff:\([0-9.]*\)\]/\1/g' | tr -s ' \t' '\n\n' | grep -F -- "$2:"; }
 a=$(ss -Htnp $q 2>/dev/null) || { echo SSFAIL; exit 0; }
 e=$(ends "$a" "$1")
 [ "$(printf '%s\n' "$a" | grep -c .)" = "$(printf '%s\n' "$e" | grep -c .)" ] || { echo SSFAIL; exit 0; }
@@ -588,6 +597,7 @@ impl<E: Exec> RealHost<E> {
             "RC=turn_busy" => Err("turn_busy"),
             "RC=turn_lost" => Err("turn_lost"),
             "RC=swap_failed" => Err("swap_failed"),
+            "RC=sync_failed" => Err("sync_failed"),
             _ => Err("ct_exec_failed"),
         }
     }
@@ -872,6 +882,8 @@ impl<E: Exec> SshHost for RealHost<E> {
         match self.ct_write_raw(held, vmid, code, text) {
             Ok(()) => {}
             Err(w @ "swap_failed") => return Err(WriteBad::RolledBack(w)),
+            // renamed, but a power cut may bring the old lines back: never "done"
+            Err(w @ "sync_failed") => return Err(WriteBad::Stuck(w, where_)),
             // no answer (pct exec timed out or was killed): the swap may have happened, so
             // only a file still as it was is "nothing written"; anything else is read back and
             // put back below (18992 #1013 L1). It may also still happen: the next turn is taken
@@ -1663,6 +1675,17 @@ mod tests {
             "echo '0 0 10.77.0.16:22 10.77.0.1:5000'; echo '0 0 10.77.0.16:22 10.77.0.1:4002'",
         );
         assert_eq!(said, "LEFT=1");
+        // the same two on a socket open to both protocols, one of them still there
+        const BOTH: &str = "echo '0 0 [::ffff:10.77.0.16]:22 [::ffff:10.77.0.1]:4001 users:((\"sshd\",pid=71,fd=4))'; echo '0 0 [::ffff:10.77.0.16]:22 [::ffff:10.77.0.1]:4002 users:((\"sshd\",pid=73,fd=4))'";
+        let (said, killed) = cut("cut5", BOTH, ":");
+        assert_eq!(said, "LEFT=0");
+        assert_eq!(killed, "-KILL 71 73\n");
+        let (said, _) = cut(
+            "cut6",
+            BOTH,
+            "echo '0 0 [::ffff:10.77.0.16]:22 [::ffff:10.77.0.1]:4002'",
+        );
+        assert_eq!(said, "LEFT=1");
         // ss names no process: nothing to kill, still there
         const BARE: &str = "echo '0 0 10.77.0.16:22 10.77.0.1:4001'";
         let (said, killed) = cut("cut4", BARE, BARE);
@@ -1671,8 +1694,8 @@ mod tests {
     }
 
     /// What the container has and this machine may not: root's files are this user's, `flock`
-    /// always gets its lock; a Mac may only have `shasum`.
-    const AS_ROOT: &str = "chown() { :; }\nflock() { :; }\ncommand -v sha256sum >/dev/null 2>&1 || sha256sum() { shasum -a 256; }\nls() { command ls \"$@\" | tr -s ' ' | sed \"s/ $(id -u) / 0 /\"; }";
+    /// always gets its lock; a Mac may only have `shasum`, and its `sync` takes no file.
+    const AS_ROOT: &str = "chown() { :; }\nflock() { :; }\ncommand -v sha256sum >/dev/null 2>&1 || sha256sum() { shasum -a 256; }\n[ \"$(uname)\" = Linux ] || sync() { :; }\nls() { command ls \"$@\" | tr -s ' ' | sed \"s/ $(id -u) / 0 /\"; }";
 
     /// `script` as site3's container runs it, its two folders in `d`.
     fn in_ct(d: &Path, before: &str, script: &str, arg: &str, input: &str) -> String {
@@ -1790,6 +1813,58 @@ mod tests {
         fs::write(d.join("turns/site3.turn"), "x\n").unwrap();
         assert_eq!(in_ct(&d, "", CT_TURN, "site3", ""), "RC=turn_unread");
         assert_eq!(claim("site3 0 1 op-c"), "RC=turn_moved");
+        // an empty one neither; repaired as CT_CLAIM says, turns go on and the late claim does not
+        fs::write(d.join("turns/site3.turn"), "").unwrap();
+        assert_eq!(in_ct(&d, "", CT_TURN, "site3", ""), "RC=turn_unread");
+        assert_eq!(claim("site3 0 1 op-c"), "RC=turn_moved");
+        fs::write(d.join("turns/site3.turn"), "1765350000 repaired\n").unwrap();
+        assert_eq!(in_ct(&d, "", CT_TURN, "site3", ""), "TURN=1765350000");
+        assert_eq!(claim("site3 2 3 op-c"), "RC=turn_moved");
+        assert_eq!(claim("site3 1765350000 1765350001 op-d"), "RC=0");
+        assert_eq!(write("A\n", "1765350001 op-d"), "RC=0");
+    }
+
+    /// The text reaches the disk before the rename, the rename before `RC=0`; a `sync` that fails
+    /// is never `RC=0` (18992 L1, N2).
+    #[test]
+    fn a_turn_and_a_key_file_are_on_the_disk_before_they_are_said() {
+        let d = scratch("ctsync");
+        let (f, turn) = (d.join("keys/site3"), d.join("turns/site3.turn"));
+        fs::write(&f, "old\n").unwrap();
+        // what is synced, and the file's text at that moment; the sync of `bad` fails
+        let sync = |of: &Path, bad: &str| {
+            format!(
+                "sync() {{ echo \"${{1##*/}}|$(cat '{}' 2>/dev/null)\" >> '{}'; [ \"${{1##*/}}\" != '{bad}' ]; }}",
+                of.display(),
+                d.join("synced").display()
+            )
+        };
+        let synced = || {
+            let t = fs::read_to_string(d.join("synced")).unwrap_or_default();
+            let _ = fs::remove_file(d.join("synced"));
+            t
+        };
+        let claim = |arg: &str, bad: &str| in_ct(&d, &sync(&turn, bad), CT_CLAIM, arg, "");
+        assert_eq!(claim("site3 0 1 op-a", ""), "RC=0");
+        assert_eq!(synced(), ".site3.1.op-a|\nturns|1 op-a\n");
+        // the text is not on the disk: the turn stays, nothing is left beside it
+        assert_eq!(claim("site3 1 2 op-b", ".site3.2.op-b"), "RC=turn_failed");
+        assert_eq!(fs::read_to_string(&turn).unwrap(), "1 op-a\n");
+        assert!(!d.join("turns/.site3.2.op-b").exists());
+        // the rename is not: no turn is given, the number may have gone up
+        assert_eq!(claim("site3 1 2 op-b", "turns"), "RC=turn_failed");
+        assert_eq!(claim("site3 2 3 op-c", ""), "RC=0");
+        synced();
+        let write =
+            |x: &str, bad: &str| in_ct(&d, &sync(&f, bad), CT_WRITE, &write_arg(x, "3 op-c"), x);
+        assert_eq!(write("new\n", ".site3.3.op-c.ez2new"), "RC=stage_failed");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "old\n");
+        assert_eq!(key_names(&d), ["site3"]);
+        synced();
+        assert_eq!(write("new\n", ""), "RC=0");
+        assert_eq!(synced(), ".site3.3.op-c.ez2new|old\nkeys|new\n");
+        assert_eq!(write("newer\n", "keys"), "RC=sync_failed");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "newer\n");
     }
 
     #[test]
@@ -1896,6 +1971,28 @@ mod tests {
                 "ssh-ed25519 AAAA\n"
             )),
             Err(WriteBad::Refused("input_cut"))
+        );
+    }
+
+    #[test]
+    fn a_container_rename_not_on_the_disk_is_never_done() {
+        let d = scratch("ctunsynced");
+        let fake = Fake::default()
+            .then("status: running\n")
+            .then("\nRC=0\n")
+            .then("RC=sync_failed\n");
+        let mut h = host(&d, fake);
+        assert_eq!(
+            locked(&d, |held| h.write_ct_keys(
+                held,
+                112,
+                "site3",
+                "ssh-ed25519 AAAA\n"
+            )),
+            Err(WriteBad::Stuck(
+                "sync_failed",
+                PathBuf::from("ct112:/etc/ssh/authorized_keys/site3")
+            ))
         );
     }
 
