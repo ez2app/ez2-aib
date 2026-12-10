@@ -654,6 +654,46 @@ mod tests {
         );
     }
 
+    /// A person let into one site by ssh: an owner removes their key (held, paused or not), they remove
+    /// and add nothing themselves, nobody adds them a key, and an owner's add leaves them as is.
+    #[test]
+    fn an_ssh_user_is_removed_by_an_owner_and_given_no_key() {
+        const USER: &str = "u-00000000000000aa";
+        let since = || json!("2026-12-09T00:00:00Z");
+        for (held, paused) in [
+            (Value::Null, Value::Null),
+            (since(), Value::Null),
+            (Value::Null, since()),
+            (since(), since()),
+        ] {
+            let mut r = roster();
+            r["members"][1] = json!({"identity_id": USER, "roles": ["ssh"], "scope": ["site1"],
+                "sponsor": "c-0123456789abcdef", "held": held, "paused": paused, "keys": [ssh(KEY_B, FP_B, &["site1"])]});
+            let out = plan_remove(&r, Some("t1"), "site1", FP_B, "o1", NOW).unwrap();
+            assert_eq!(revoked_of(&out, 1), json!(NOW), "reason: owner_removes");
+            let mut back = out.clone();
+            back["members"][1]["keys"][0]["revoked"] = Value::Null;
+            assert_eq!(back, r, "reason: only_that_key_changed");
+            let own = plan_remove(&r, Some("t1"), "site1", FP_B, USER, NOW);
+            assert_eq!(own, Err(SshKeyBad::NotAdmin), "reason: not_their_own");
+            let other = plan_remove(&r, Some("t1"), "site1", FP_A, USER, NOW);
+            assert_eq!(other, Err(SshKeyBad::NotOwnKey), "reason: nor_another");
+            let k = key_d();
+            let add = |who| {
+                let a = ask(&k, who, Ticket::Sign(SHEET));
+                plan_add(&r, Some("t1"), &["t1"], &a).map(|x| x.0)
+            };
+            assert_eq!(add(USER), Err(SshKeyBad::NotAdmin), "reason: no_second_key");
+            assert_eq!(add("o1").unwrap()["members"][1], r["members"][1]);
+            // their own key again, with a later end
+            let b = crate::sshkey::valid_ssh_key(KEY_B).unwrap();
+            let mut again = ask(&b, USER, Ticket::Sign(SHEET));
+            (again.fingerprint, again.expect_fp) = (FP_B, Some(FP_B));
+            let longer = plan_add(&r, Some("t1"), &["t1"], &again).map(|x| x.0);
+            assert_eq!(longer, Err(SshKeyBad::NotAdmin), "reason: not_made_longer");
+        }
+    }
+
     /// The key must open the site; the site must be the roster's tenant's; a key already
     /// revoked is given back as it is.
     #[test]
