@@ -6,7 +6,8 @@
 //! the ended line, and the connection would be left open with nothing to tell of it. Each end is cut
 //! once at each site of the key, everybody there twice two seconds apart as a stop does it
 //! ([`crate::stopkeys`]); the record of it ([`crate::stopowed`]) is written before, paid after, and
-//! stays. Let in for longer before it is cut: their end has not come.
+//! stays. Let in for longer before it is cut: their end has not come. A record of an end that is still
+//! to come was written while the clock was ahead, and is taken away: sshd lets them in again.
 //! Linux host only; nothing here is for Windows.
 
 use crate::jumpfile::fingerprints;
@@ -26,13 +27,21 @@ pub struct Cut {
     pub why: Option<String>,
 }
 
-/// A key's end that came: its fingerprint, the end, its sites.
+/// A key's end, come or not: its fingerprint, the end, its sites.
 type End = (String, u64, Vec<String>);
 /// What is cut for, and the debt as it was seen; `None`: it could not be written down.
 type Debt = (Cause, Option<Seen>);
 
-/// The ends that came by `now`, of the keys not revoked: who takes a key away cuts it too.
-fn ends(roster: &str, now: u64) -> Option<Vec<End>> {
+/// One site in this run.
+#[derive(Default)]
+struct Due {
+    debts: Vec<Debt>,
+    /// A record could not be written or taken away: a connection may stay open, now or at its end.
+    unwritten: bool,
+}
+
+/// The ends of the keys not revoked: who takes a key away cuts it too.
+fn ends(roster: &str) -> Option<Vec<End>> {
     let roster: Value = serde_json::from_str(roster).ok()?;
     let mut out = Vec::new();
     for m in roster.get("members")?.as_array()? {
@@ -44,9 +53,6 @@ fn ends(roster: &str, now: u64) -> Option<Vec<End>> {
                 continue;
             }
             let end = created_secs(word("expires")?)?;
-            if end > now {
-                continue;
-            }
             let fp = fingerprints(word("public_key")?).into_iter().next()?;
             let sites = k.get("sites").and_then(Value::as_array);
             let sites = sites.into_iter().flatten().filter_map(Value::as_str);
@@ -84,11 +90,11 @@ pub fn cut_ended(host: &mut dyn StopHost) -> Vec<Cut> {
         disk: &disk,
         run: &run,
     };
-    let mut to_cut: Vec<(String, String, Vec<Debt>)> = Vec::new();
+    let mut to_cut: Vec<(String, String, Due)> = Vec::new();
     for (tenant, sites) in &of_tenant {
         let ends = match host.roster_text(tenant) {
             Ok(None) => continue,
-            Ok(Some(t)) => ends(&t, now),
+            Ok(Some(t)) => ends(&t),
             Err(_) => None,
         };
         let Some(ends) = ends else {
@@ -97,9 +103,11 @@ pub fn cut_ended(host: &mut dyn StopHost) -> Vec<Cut> {
         };
         // only this tenant's own sites, whatever its roster says
         for site in sites {
-            let debts = owed(host, at, (tenant, site), &ends, now);
-            if !debts.is_empty() {
-                to_cut.push((tenant.clone(), site.clone(), debts));
+            let due = owed(host, at, (tenant, site), &ends, now);
+            if !due.debts.is_empty() {
+                to_cut.push((tenant.clone(), site.clone(), due));
+            } else if due.unwritten {
+                said.push(bad(site, UNWRITTEN));
             }
         }
     }
@@ -114,10 +122,12 @@ pub fn cut_ended(host: &mut dyn StopHost) -> Vec<Cut> {
             }
         }
     }
-    for (tenant, site, debts) in &to_cut {
+    for (tenant, site, due) in &to_cut {
         let why = match failed.remove(site) {
             Some(w) => Some(w),
-            None => paid(host, at, (tenant, site), debts).err(),
+            None => paid(host, at, (tenant, site), &due.debts)
+                .err()
+                .or_else(|| due.unwritten.then(|| UNWRITTEN.to_owned())),
         };
         said.push(Cut {
             at: site.clone(),
@@ -134,8 +144,8 @@ fn owed(
     (tenant, site): (&str, &str),
     ends: &[End],
     now: u64,
-) -> Vec<Debt> {
-    let mut out = Vec::new();
+) -> Due {
+    let mut out = Due::default();
     for (fp, end, sites) in ends {
         let cause = Cause::Expiry(fp.clone(), *end);
         let of = Of {
@@ -144,7 +154,17 @@ fn owed(
             cause: &cause,
         };
         let old = stopowed::seen(at, of);
-        if !sites.iter().any(|s| s == site) || old.as_ref().is_some_and(|s| !s.due) {
+        if !sites.iter().any(|s| s == site) {
+            continue;
+        }
+        if *end > now {
+            if let Some(old) = old {
+                let jump = host.jump().ok().and_then(|j| j.lock);
+                out.unwritten |= !jump.is_some_and(|l| stopowed::forget(&l, at, of, &old));
+            }
+            continue;
+        }
+        if old.as_ref().is_some_and(|s| !s.due) {
             continue;
         }
         let debt = match (old, host.jump()) {
@@ -157,7 +177,9 @@ fn owed(
         // what cannot be written down would have everybody cut every minute
         let its_minute = (now / 60).is_multiple_of(UNWRITTEN_MINUTES);
         if debt.is_some() || its_minute || now.saturating_sub(*end) < 60 {
-            out.push((cause, debt));
+            out.debts.push((cause, debt));
+        } else {
+            out.unwritten = true;
         }
     }
     out
@@ -267,8 +289,28 @@ mod tests {
         assert_eq!(f.jump_cuts, 0);
     }
 
+    /// The clock was ahead, or goes back: sshd lets them in again until the end comes once more. The
+    /// record not to be taken away: said, and tried again.
+    #[test]
+    fn an_end_that_comes_again_is_cut_again() {
+        let (mut f, ..) = two_keys();
+        let [_, later] = times(&f);
+        set(&mut f, 0, "expires", json!(later));
+        f.later = 60;
+        assert_eq!(cut_ended(&mut f), site(None));
+        f.later = 0;
+        f.fail = vec!["jump_lock"];
+        assert_eq!(cut_ended(&mut f), site(Some(UNWRITTEN)));
+        f.fail.clear();
+        assert_eq!(cut_ended(&mut f), []);
+        assert_eq!(f.jump_cuts, 2, "reason: cut_before_the_end");
+        f.later = 60;
+        assert_eq!(cut_ended(&mut f), site(None), "reason: not_cut_again");
+        assert_eq!(f.jump_cuts, 4);
+    }
+
     /// The record of it not to be written: cut in the minute of the end, then every ten minutes, not
-    /// everybody at the site every minute; once it can be written, a last time.
+    /// everybody at the site every minute, and said all the time; once it can be written, a last time.
     #[test]
     fn an_end_that_cannot_be_written_down_is_not_cut_every_minute() {
         let (mut f, ..) = two_keys();
@@ -277,11 +319,16 @@ mod tests {
         f.fail = vec!["jump_lock"];
         for minute in 0..=20 {
             f.later = minute * 60;
-            let cut = matches!(minute, 1 | 10 | 20);
-            let said = if cut { site(Some(UNWRITTEN)) } else { vec![] };
-            assert_eq!(cut_ended(&mut f), said, "reason: minute {minute}");
+            let was = f.jump_cuts;
+            let said = if minute == 0 {
+                vec![]
+            } else {
+                site(Some(UNWRITTEN))
+            };
+            assert_eq!(cut_ended(&mut f), said, "reason: not_said {minute}");
+            let cuts = if matches!(minute, 1 | 10 | 20) { 2 } else { 0 };
+            assert_eq!(f.jump_cuts - was, cuts, "reason: cuts {minute}");
         }
-        assert_eq!(f.jump_cuts, 6);
         f.fail.clear();
         f.later += 60;
         assert_eq!(cut_ended(&mut f), site(None));
