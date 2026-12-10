@@ -110,7 +110,8 @@ python3 -I scripts/knife.py crates/aib-cloud-host/src/stopline.rs \
 r() { python3 -I scripts/knife.py crates/aib-cloud/src/roster.rs "$1" "$2" \
         --expect-fail "roster::tests::$3" -- cargo test -p aib-cloud --locked --lib "roster::tests::$3"; }
 # RO1 any word is taken for a key's hex
-r '    s.len() == 64 && s.bytes()' '    true || s.bytes() // knife' a_keyed_line_has_its_rule_and_a_stopped_key_neither
+r "    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))" \
+  "    !s.is_empty() || s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) // knife" a_keyed_line_has_its_rule_and_a_stopped_key_neither
 # RO2 a key the host says is stopped gets a rule all the same
 r '                    if let Some(hex) = key_of(&r.tenant_id, &k.public_key).filter(|h| key_hex_ok(h))' \
   '                    if let Some(hex) = key_of(&r.tenant_id, &k.public_key).or(Some("0".repeat(64))) // knife' \
