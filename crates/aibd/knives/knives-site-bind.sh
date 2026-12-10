@@ -36,7 +36,7 @@ r a_tool_needs_the_grant_and_the_card "    crate::ez2_host::card_of(data, &g.cus
 # SB14 a seat's own calls are not given the check (red on right_not_wired)
 s no_site_tool_runs_without_the_right "let got = crate::site_bind::may_now(&d2, &s2, &provider, h, need);" "let got: Result<(), &'static str> = { let _ = (&d2, &s2, &provider, h, need); Ok(()) };"
 # SB15 a cache flush lives on an older yes of the host (red on need_of_site_cache_flush)
-s no_site_tool_runs_without_the_right "Ask::PhpReload { .. } | Ask::CacheFlush { .. } => Need::Act," "Ask::PhpReload { .. } => Need::Act, Ask::CacheFlush { .. } => Need::Read,"
+s no_site_tool_runs_without_the_right "Ask::CacheFlush { .. } => Need::Act," "Ask::CacheFlush { .. } => Need::Read,"
 # SB16 the host's yes outlives a sleep (red on yes_slept)
 r the_hosts_yes_is_young_or_asked_again "        && wall.checked_sub(said.1).is_some_and(|d| d < FRESH_SECS)" "        && wall >= said.1"
 # SB17 the wall clock set back keeps a yes alive (red on yes_wall_set_back)

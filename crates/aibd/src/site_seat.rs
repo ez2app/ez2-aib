@@ -23,20 +23,10 @@ pub const LOGS: &str = "site_logs";
 pub const PUSH: &str = "site_push";
 pub const PUSH_LIST: &str = "site_push_list";
 pub const PUSH_UNDO: &str = "site_push_undo";
-pub const PHP_RELOAD: &str = "site_php_reload";
 pub const CACHE_FLUSH: &str = "site_cache_flush";
 
 /// Every act a 管理網站 seat's token makes (a closed list, as `host_exec::HOST_SEAT_ACTS`).
-pub const SITE_SEAT_ACTS: [&str; 8] = [
-    LIST,
-    STATUS,
-    LOGS,
-    PUSH,
-    PUSH_LIST,
-    PUSH_UNDO,
-    PHP_RELOAD,
-    CACHE_FLUSH,
-];
+pub const SITE_SEAT_ACTS: [&str; 7] = [LIST, STATUS, LOGS, PUSH, PUSH_LIST, PUSH_UNDO, CACHE_FLUSH];
 
 /// Whether a seat opened in `mode` has the site tools.
 pub fn mode_may_site(mode: Option<&str>) -> bool {
@@ -79,9 +69,6 @@ pub enum Ask {
         site: String,
         push_id: String,
     },
-    PhpReload {
-        site: String,
-    },
     CacheFlush {
         site: String,
     },
@@ -92,10 +79,7 @@ impl Ask {
     pub fn writes(&self) -> bool {
         matches!(
             self,
-            Ask::Push { .. }
-                | Ask::PushUndo { .. }
-                | Ask::PhpReload { .. }
-                | Ask::CacheFlush { .. }
+            Ask::Push { .. } | Ask::PushUndo { .. } | Ask::CacheFlush { .. }
         )
     }
     /// Whether it needs the owner's window for this seat and site (DESIGN r2: a push or an
@@ -109,7 +93,7 @@ impl Ask {
         use crate::site_bind::Need;
         match self {
             Ask::Status { .. } | Ask::Logs { .. } => Need::Read,
-            Ask::PhpReload { .. } | Ask::CacheFlush { .. } => Need::Act,
+            Ask::CacheFlush { .. } => Need::Act,
             Ask::List | Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. } => {
                 Need::Card
             }
@@ -123,7 +107,6 @@ impl Ask {
             | Ask::Push { site, .. }
             | Ask::PushList { site, .. }
             | Ask::PushUndo { site, .. }
-            | Ask::PhpReload { site }
             | Ask::CacheFlush { site } => Some(site),
         }
     }
@@ -137,7 +120,6 @@ impl Ask {
             | Ask::Push { site, .. }
             | Ask::PushList { site, .. }
             | Ask::PushUndo { site, .. }
-            | Ask::PhpReload { site }
             | Ask::CacheFlush { site } => code.clone_into(site),
         }
         a
@@ -188,7 +170,7 @@ pub fn parse(body: &Value) -> Result<Ask, &'static str> {
         .ok_or("invalid_request")?;
     let fields: &[&str] = match t {
         LIST => &[],
-        STATUS | PHP_RELOAD | CACHE_FLUSH => &["site"],
+        STATUS | CACHE_FLUSH => &["site"],
         LOGS => &["site", "source", "lines", "minutes"],
         PUSH => &["site", "kind", "slug", "dir"],
         PUSH_LIST => &["site"],
@@ -204,7 +186,6 @@ pub fn parse(body: &Value) -> Result<Ask, &'static str> {
     Ok(match t {
         LIST => Ask::List,
         STATUS => Ask::Status { site: site_of(o)? },
-        PHP_RELOAD => Ask::PhpReload { site: site_of(o)? },
         CACHE_FLUSH => Ask::CacheFlush { site: site_of(o)? },
         LOGS => {
             let source = o.get("source").and_then(Value::as_str).ok_or("source")?;
@@ -253,7 +234,6 @@ pub fn line(ask: &Ask) -> Option<String> {
     Some(match ask {
         Ask::List => "sites".into(),
         Ask::Status { site } => s(site, "status".into()),
-        Ask::PhpReload { site } => s(site, "php-reload".into()),
         Ask::CacheFlush { site } => s(site, "cache flush".into()),
         Ask::Logs {
             site,
@@ -450,7 +430,7 @@ pub fn shown(ask: &Ask, answer: &Value, hide: &[&str]) -> Value {
                 .collect();
             out.insert("pushes".into(), Value::Array(rows));
         }
-        Ask::PhpReload { .. } | Ask::CacheFlush { .. } => {}
+        Ask::CacheFlush { .. } => {}
     }
     Value::Object(out)
 }
@@ -1345,7 +1325,7 @@ fn entry_code(ran: &Ran, held: &Held) -> Result<String, &'static str> {
     }
 }
 
-/// A seat's reading (and its cache flush / PHP reload) through `send`, one line of the entry each:
+/// A seat's reading (and its cache flush) through `send`, one line of the entry each:
 /// the entry's code for the seat's one site first, then the request with it. The AI sees only the
 /// code its seat holds.
 fn seat_read(
@@ -2310,7 +2290,6 @@ mod tests {
             json!({"type": STATUS, "site": "s-7jaygm"}),
             json!({"type": LOGS, "site": "s-7jaygm", "source": "wp", "lines": 50, "minutes": 30}),
             json!({"type": LOGS, "site": "s-7jaygm", "source": "php"}),
-            json!({"type": PHP_RELOAD, "site": "s-7jaygm"}),
             json!({"type": CACHE_FLUSH, "site": "s-7jaygm"}),
             json!({"type": LIST}),
         ];
@@ -2327,13 +2306,6 @@ mod tests {
                         request: Request::Status,
                     },
                 ) => assert_eq!(site, "s-7jaygm"),
-                (
-                    Ask::PhpReload { .. },
-                    OwnerRequest::Site {
-                        request: Request::PhpReload,
-                        ..
-                    },
-                ) => {}
                 (
                     Ask::CacheFlush { .. },
                     OwnerRequest::Site {
@@ -2438,9 +2410,14 @@ mod tests {
         let cf = parse(&json!({"type": CACHE_FLUSH, "site": "s-a1"})).unwrap();
         assert!(cf.writes() && !cf.asks_owner());
         assert_eq!(line(&cf).unwrap(), "site s-a1 cache flush");
-        assert!(!parse(&json!({"type": PHP_RELOAD, "site": "s-a1"}))
-            .unwrap()
-            .asks_owner());
+        // the host does not do it yet: no tool, not one that always fails
+        let php = json!({"type": "site_php_reload", "site": "s-a1"});
+        assert!(!is_seat_act(&php), "reason: php_reload_listed");
+        assert_eq!(
+            parse(&php),
+            Err("invalid_request"),
+            "reason: php_reload_taken"
+        );
     }
 
     /// PLAN r26 §1: no writing act on the customer entry: a push has no entry line at all (it
@@ -3085,7 +3062,6 @@ mod tests {
             json!({"type": STATUS, "site": "s-a1"}),
             json!({"type": LOGS, "site": "s-a1", "source": "nginx"}),
             json!({"type": CACHE_FLUSH, "site": "s-a1"}),
-            json!({"type": PHP_RELOAD, "site": "s-a1"}),
             json!({"type": PUSH_LIST, "site": "s-a1"}),
             json!({"type": PUSH, "site": "s-a1", "kind": "plugin", "slug": "x", "dir": "x"}),
         ];
@@ -3256,7 +3232,6 @@ mod tests {
         );
         for (t, need) in [
             (STATUS, crate::site_bind::Need::Read),
-            (PHP_RELOAD, crate::site_bind::Need::Act),
             (CACHE_FLUSH, crate::site_bind::Need::Act),
         ] {
             let a = parse(&json!({"type": t, "site": "s-e5"})).unwrap();
