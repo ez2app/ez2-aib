@@ -2405,7 +2405,9 @@ mod tests {
         );
         let (got, sent) = go(
             &logs,
-            r#"{"tenant_id":"aibtest","sites":[]}"#, ran(0, fatal, ""));
+            r#"{"tenant_id":"aibtest","sites":[]}"#,
+            ran(0, fatal, ""),
+        );
         assert_eq!(
             (got, sent.len()),
             (Err(MAP_NONE), 1),
