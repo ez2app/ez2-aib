@@ -2286,10 +2286,6 @@ mod tests {
         }
     }
 
-    /// ebab8 11-30 甲 + Andy 23:0x (the plan tab): what the customer bought comes from the root-owned
-    /// table only, through `plan`: the bytes, the term, how many sites; `none` for a line the table
-    /// does not have (never a guess); `disk` carries no plan line any more; another customer's
-    /// plan never shows.
     /// The roster's `ssh` role is none of a host card's: a card that says it is answered nothing.
     #[test]
     fn a_card_with_the_ssh_role_is_refused_everything() {
@@ -2314,6 +2310,10 @@ mod tests {
         }
     }
 
+    /// ebab8 11-30 甲 + Andy 23:0x (the plan tab): what the customer bought comes from the root-owned
+    /// table only, through `plan`: the bytes, the term, how many sites; `none` for a line the table
+    /// does not have (never a guess); `disk` carries no plan line any more; another customer's
+    /// plan never shows.
     #[test]
     fn the_plan_answer_says_what_the_table_names() {
         let (d, rule) = tables();
