@@ -1592,12 +1592,12 @@ mod tests {
     fn in_ct(d: &Path, before: &str, script: &str, arg: &str, input: &str) -> String {
         let mine = script
             .replace(
-                "/etc/ssh/authorized_keys",
-                &d.join("keys").display().to_string(),
+                "=/etc/ssh/authorized_keys",
+                &format!("='{}'", d.join("keys").display()),
             )
             .replace(
-                "/var/lib/ez2-ssh-key",
-                &d.join("turns").display().to_string(),
+                "=/var/lib/ez2-ssh-key",
+                &format!("='{}'", d.join("turns").display()),
             );
         assert!(!mine.contains("=/etc/") && !mine.contains("=/var/lib/"));
         run_script(
