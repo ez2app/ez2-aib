@@ -87,9 +87,9 @@ mod tests {
 
     #[test]
     fn the_mail_says_what_who_where_and_when() {
-        let n = Notice::read(add("op-000001").to_string().as_bytes(), "op-000001").unwrap();
+        let n = Notice::read(add("20261210T060000Z-00000001").to_string().as_bytes(), "20261210T060000Z-00000001").unwrap();
         let b = body(&n);
-        for w in ["加了一位 SSH 使用者", "shop.example.com", "花店小林", "Ab+/1234", "2027-03-01 08:00", "測試 owner", "a1b2", "2026-12-10 17:05", "op-000001"] {
+        for w in ["加了一位 SSH 使用者", "shop.example.com", "花店小林", "Ab+/1234", "2027-03-01 08:00", "測試 owner", "a1b2", "2026-12-10 17:05", "20261210T060000Z-00000001"] {
             assert!(b.contains(w), "{w}\n{b}");
         }
         assert!(!b.contains("http") && !b.contains('<') && !b.contains('@'));
@@ -97,9 +97,9 @@ mod tests {
 
     #[test]
     fn a_name_that_is_not_known_is_said_so() {
-        let mut v = add("op-000001");
+        let mut v = add("20261210T060000Z-00000001");
         v["items"] = json!([{"event": "ssh-user-stop", "domain": "shop.example.com", "name": "-", "key8": "Ab+/1234"}]);
-        let n = Notice::read(v.to_string().as_bytes(), "op-000001").unwrap();
+        let n = Notice::read(v.to_string().as_bytes(), "20261210T060000Z-00000001").unwrap();
         assert!(body(&n).contains("使用者：（不明）"));
     }
 }

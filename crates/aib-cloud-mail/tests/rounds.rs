@@ -96,7 +96,7 @@ fn whys(r: &Report) -> Vec<&str> {
 #[test]
 fn one_mail_for_each_owner_once_then_it_moves() {
     let (_d, p, sent) = set(&[A, B]);
-    notice(&p, "op-000001");
+    notice(&p, "20261210T060000Z-00000001");
     let mut w = ok();
     assert_eq!(done(&p, &sent, T0).unwrap(), 0, "nothing was sent yet");
     let r = go(&p, &mut w);
@@ -107,14 +107,14 @@ fn one_mail_for_each_owner_once_then_it_moves() {
     }
     assert_eq!(w.mails.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), [A, B]);
     assert_eq!(done(&p, &sent, w.now).unwrap(), 1);
-    assert!(sent.join("op-000001.json").exists() && !p.ready.join("op-000001.json").exists());
+    assert!(sent.join("20261210T060000Z-00000001.json").exists() && !p.ready.join("20261210T060000Z-00000001.json").exists());
     assert!(w.log.iter().all(|l| !l.contains('@') && !l.contains("Florist")), "{:?}", w.log);
 }
 
 #[test]
 fn records_that_cannot_be_written_send_nothing_and_alert() {
     let (_d, p, _s) = set(&[A]);
-    notice(&p, "op-000001");
+    notice(&p, "20261210T060000Z-00000001");
     let t = p.own.join("tried");
     files::private_dir(&t).unwrap();
     fs::set_permissions(&t, fs::Permissions::from_mode(0o500)).unwrap();
@@ -133,7 +133,7 @@ fn records_that_cannot_be_written_send_nothing_and_alert() {
 #[test]
 fn killed_after_sending_sends_again_only_after_the_gap() {
     let (_d, p, _s) = set(&[A]);
-    notice(&p, "op-000001");
+    notice(&p, "20261210T060000Z-00000001");
     // the kill: the call went out, nothing after it ran
     let mut w = with(|_, _| panic!("killed"));
     assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| round(&p, &mut w))).is_err());
@@ -150,8 +150,8 @@ fn killed_after_sending_sends_again_only_after_the_gap() {
 fn a_record_that_does_not_read_waits_an_hour_and_alerts() {
     for how in ["text", "link", "open"] {
         let (d, p, sent) = set(&[A]);
-        notice(&p, "op-000001");
-        let f = p.own.join("tried").join(tried::name("op-000001", A));
+        notice(&p, "20261210T060000Z-00000001");
+        let f = p.own.join("tried").join(tried::name("20261210T060000Z-00000001", A));
         files::private_dir(&p.own.join("tried")).unwrap();
         let good = format!(r#"{{"v":1,"state":"sent","n":1,"at":{T0},"why":"id"}}"#);
         match how {
@@ -183,7 +183,7 @@ fn a_record_that_does_not_read_waits_an_hour_and_alerts() {
 #[test]
 fn one_owner_fails_only_that_one_is_sent_again() {
     let (_d, p, sent) = set(&[A, B]);
-    notice(&p, "op-000001");
+    notice(&p, "20261210T060000Z-00000001");
     let mut w = with(|to, n| if to == A && n == 1 { Answer::Hold { why: "message-rejected".into(), all: false } } else { Answer::Sent("id".into()) });
     assert_eq!(whys(&go(&p, &mut w)), ["message-rejected"]);
     assert_eq!(done(&p, &sent, w.now).unwrap(), 0);
@@ -197,7 +197,7 @@ fn one_owner_fails_only_that_one_is_sent_again() {
 fn a_suspended_account_is_one_call_a_round_and_goes_on_by_itself() {
     let (_d, p, _s) = set(&[A, B]);
     for i in 1..=3 {
-        notice(&p, &format!("op-00000{i}"));
+        notice(&p, &format!("20261210T060000Z-0000000{i}"));
     }
     let mut w = with(|_, n| if n <= 1 { Answer::Hold { why: "account-suspended".into(), all: true } } else { Answer::Sent("id".into()) });
     assert_eq!(whys(&go(&p, &mut w)), ["account-suspended"]);
@@ -210,7 +210,7 @@ fn a_suspended_account_is_one_call_a_round_and_goes_on_by_itself() {
 #[test]
 fn too_many_requests_ends_the_round() {
     let (_d, p, _s) = set(&[A, B]);
-    notice(&p, "op-000001");
+    notice(&p, "20261210T060000Z-00000001");
     let mut w = with(|_, _| Answer::Retry("too-many".into()));
     assert!(go(&p, &mut w).alerts.is_empty(), "passes by itself; the hour in ready is the alert");
     assert_eq!(w.mails.len(), 1);
@@ -220,7 +220,7 @@ fn too_many_requests_ends_the_round() {
 fn no_list_an_empty_one_or_a_wrong_line_sends_nothing() {
     for (text, why) in [(None, "no-owner-list"), (Some(""), "owner-list-empty"), (Some("a@example.com\nnobody\n"), "owner-list-line"), (Some("a@example.com\n\n"), "owner-list-line")] {
         let (_d, p, sent) = set(&[A]);
-        notice(&p, "op-000001");
+        notice(&p, "20261210T060000Z-00000001");
         let f = p.owners.join("c0testtest000");
         match text {
             None => fs::remove_file(&f).unwrap(),
@@ -232,7 +232,7 @@ fn no_list_an_empty_one_or_a_wrong_line_sends_nothing() {
         assert_eq!(done(&p, &sent, T0).unwrap(), 0, "{why}: nobody is not everybody");
     }
     let (_d, p, _s) = set(&[A]);
-    notice(&p, "op-000001");
+    notice(&p, "20261210T060000Z-00000001");
     fs::set_permissions(p.owners.join("c0testtest000"), fs::Permissions::from_mode(0o666)).unwrap();
     assert_eq!(whys(&go(&p, &mut ok())), ["owner-list-not-read"]);
 }
@@ -240,7 +240,7 @@ fn no_list_an_empty_one_or_a_wrong_line_sends_nothing() {
 #[test]
 fn an_owner_added_later_gets_it_too_and_one_taken_out_does_not() {
     let (_d, p, sent) = set(&[A]);
-    notice(&p, "op-000001");
+    notice(&p, "20261210T060000Z-00000001");
     let mut w = ok();
     go(&p, &mut w);
     put(&p.owners.join("c0testtest000"), &format!("{B}\n"));
@@ -253,20 +253,20 @@ fn an_owner_added_later_gets_it_too_and_one_taken_out_does_not() {
 #[test]
 fn a_bad_notice_stays_and_does_not_stop_the_others() {
     let (_d, p, sent) = set(&[A]);
-    put(&p.ready.join("op-000001.json"), r#"{"v":1,"to":"x@example.com"}"#);
+    put(&p.ready.join("20261210T060000Z-00000001.json"), r#"{"v":1,"to":"x@example.com"}"#);
     put(&p.ready.join("note.txt"), "x");
-    notice(&p, "op-000002");
+    notice(&p, "20261210T060000Z-00000002");
     let mut w = ok();
     assert_eq!(whys(&go(&p, &mut w)), ["unknown-file-in-ready", "notice-not-read"]);
     assert_eq!(w.mails.len(), 1);
     assert_eq!(done(&p, &sent, T0).unwrap(), 1);
-    assert!(p.ready.join("op-000001.json").exists());
+    assert!(p.ready.join("20261210T060000Z-00000001.json").exists());
 }
 
 #[test]
 fn two_at_once_one_does_nothing() {
     let (_d, p, _s) = set(&[A]);
-    notice(&p, "op-000001");
+    notice(&p, "20261210T060000Z-00000001");
     let f = fs::File::create(p.own.join("lock")).unwrap();
     f.lock().unwrap();
     let mut w = ok();
@@ -279,14 +279,14 @@ fn two_at_once_one_does_nothing() {
 fn a_round_is_at_most_20_mails_and_begins_none_after_40_seconds() {
     let (_d, p, _s) = set(&[A]);
     for i in 10..35 {
-        notice(&p, &format!("op-0000{i}"));
+        notice(&p, &format!("20261210T060000Z-000000{i}"));
     }
     let mut w = ok();
     go(&p, &mut w);
     assert_eq!(w.mails.len(), 20);
     let (_d, p, _s) = set(&[A]);
     for i in 10..35 {
-        notice(&p, &format!("op-0000{i}"));
+        notice(&p, &format!("20261210T060000Z-000000{i}"));
     }
     let mut w = ok();
     w.takes = 20;

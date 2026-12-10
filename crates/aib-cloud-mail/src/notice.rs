@@ -57,9 +57,16 @@ fn all(s: &str, min: usize, max: usize, ok: impl Fn(u8) -> bool) -> bool {
     (min..=max).contains(&s.len()) && s.bytes().all(ok)
 }
 
-/// The operation code is also the file name.
+/// The operation code is also the file name: `20261210T060000Z-0a1b2c3d`, exactly that shape.
 pub fn op_ok(s: &str) -> bool {
-    all(s, 8, 64, |b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !s.starts_with('-')
+    s.len() == 25
+        && s.bytes().enumerate().all(|(i, b)| match i {
+            8 => b == b'T',
+            15 => b == b'Z',
+            16 => b == b'-',
+            0..=14 => b.is_ascii_digit(),
+            _ => matches!(b, b'0'..=b'9' | b'a'..=b'f'),
+        })
 }
 
 pub fn tenant_ok(s: &str) -> bool {
@@ -207,22 +214,22 @@ pub(crate) mod tests {
     }
 
     fn read(v: &Value) -> Result<Notice, &'static str> {
-        Notice::read(v.to_string().as_bytes(), "op-000001")
+        Notice::read(v.to_string().as_bytes(), "20261210T060000Z-00000001")
     }
 
     #[test]
     fn a_whole_notice_is_read() {
-        assert!(read(&add("op-000001")).is_ok());
-        assert_eq!(read(&add("op-000002")), Err("notice-field"), "the name of the file is another operation");
+        assert!(read(&add("20261210T060000Z-00000001")).is_ok());
+        assert_eq!(read(&add("20261210T060000Z-00000002")), Err("notice-field"), "the name of the file is another operation");
     }
 
     #[test]
     fn a_mail_address_or_any_other_field_is_refused() {
         for at in ["to", "email", "subject"] {
-            let mut v = add("op-000001");
+            let mut v = add("20261210T060000Z-00000001");
             v[at] = json!("x@example.com");
             assert_eq!(read(&v), Err("notice-not-read"), "{at}");
-            let mut v = add("op-000001");
+            let mut v = add("20261210T060000Z-00000001");
             v["items"][0][at] = json!("x@example.com");
             assert_eq!(read(&v), Err("notice-not-read"), "item {at}");
         }
@@ -231,15 +238,15 @@ pub(crate) mod tests {
     #[test]
     fn control_characters_and_odd_letters_are_refused() {
         for bad in ["a\nb", "a\rb", "a\u{202E}b", "a\u{200B}b", "a@b", "a<b", " a", "a ", "a  b", "", "...", "ａ"] {
-            let mut v = add("op-000001");
+            let mut v = add("20261210T060000Z-00000001");
             v["items"][0]["name"] = json!(bad);
             assert_eq!(read(&v), Err("notice-field"), "name {bad:?}");
-            let mut v = add("op-000001");
+            let mut v = add("20261210T060000Z-00000001");
             v["by"] = json!(bad);
             assert_eq!(read(&v), Err("notice-field"), "by {bad:?}");
         }
         for bad in ["shop.example.com\nx", "Shop.example.com", "shop", "a..b", "-a.b", "a.b/"] {
-            let mut v = add("op-000001");
+            let mut v = add("20261210T060000Z-00000001");
             v["items"][0]["domain"] = json!(bad);
             assert_eq!(read(&v), Err("notice-field"), "domain {bad:?}");
         }
@@ -247,7 +254,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unknown_event_refuses_the_whole_file() {
-        let mut v = add("op-000001");
+        let mut v = add("20261210T060000Z-00000001");
         let mut two = v["items"][0].clone();
         two["event"] = json!("ssh-user-rename");
         v["items"].as_array_mut().unwrap().push(two);
@@ -256,7 +263,7 @@ pub(crate) mod tests {
 
     #[test]
     fn one_to_five_items() {
-        let mut v = add("op-000001");
+        let mut v = add("20261210T060000Z-00000001");
         let one = v["items"][0].clone();
         v["items"] = json!(vec![one.clone(); 5]);
         assert!(read(&v).is_ok());
@@ -268,17 +275,25 @@ pub(crate) mod tests {
 
     #[test]
     fn an_event_has_its_own_fields_and_no_others() {
-        let mut v = add("op-000001");
+        let mut v = add("20261210T060000Z-00000001");
         v["items"][0].as_object_mut().unwrap().remove("until");
         assert_eq!(read(&v), Err("notice-field"), "an add without its end");
-        let mut v = add("op-000001");
+        let mut v = add("20261210T060000Z-00000001");
         v["items"][0]["event"] = json!("ssh-user-stop");
         assert_eq!(read(&v), Err("notice-field"), "a stop with an end");
-        let mut v = add("op-000001");
+        let mut v = add("20261210T060000Z-00000001");
         v["items"] = json!([{"event": "computer-stop", "stopped": "c3d4", "held": 7}]);
         assert!(read(&v).is_ok());
         v["items"] = json!([{"event": "login-link-first", "domain": "shop.example.com"}]);
         assert!(read(&v).is_ok());
+    }
+
+    #[test]
+    fn the_operation_code_has_one_shape() {
+        assert!(op_ok("20261210T060000Z-0a1b2c3d"));
+        for bad in ["20261210t060000z-0a1b2c3d", "20261210T060000Z-0A1B2C3D", "20261210T060000Z-0a1b2c3", "20261210T060000Z-0a1b2c3d0", "20261210T060000Z/0a1b2c3d", "../61210T060000Z-0a1b2c3d", ""] {
+            assert!(!op_ok(bad), "{bad}");
+        }
     }
 
     #[test]
