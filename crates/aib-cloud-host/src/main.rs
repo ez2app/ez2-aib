@@ -212,6 +212,9 @@ mod sshkeyopen;
 mod jumpfile;
 #[cfg(unix)]
 #[allow(dead_code)]
+mod stopclean;
+#[cfg(unix)]
+#[allow(dead_code)]
 mod stopkeys;
 #[cfg(unix)]
 #[allow(dead_code)]

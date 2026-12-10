@@ -112,6 +112,28 @@ pub fn set_cut(dir: &Path, tenant: &str, fp: &str, site: &str, cut: Cut) -> bool
     cut_mark(tenant, fp, site).is_some_and(|p| put(dir, &p, cut.text()))
 }
 
+/// The sites that have a cut mark for this key, due or done: every one it was shut out of.
+/// `None` when they cannot be read; no mark at all is none.
+pub fn cut_sites(dir: &Path, tenant: &str, fp: &str) -> Option<Vec<String>> {
+    let mut parts = cut_mark(tenant, fp, "xx")?.to_vec();
+    parts.pop();
+    let names = match fs::read_dir(path_of(dir, &parts)) {
+        Ok(n) => n,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+        Err(_) => return None,
+    };
+    let mut sites = Vec::new();
+    for n in names {
+        let name = n.ok()?.file_name().into_string().ok()?;
+        // a temporary file a killed run left starts with a dot: no site does
+        if valid_code(&name) {
+            sites.push(name);
+        }
+    }
+    sites.sort();
+    Some(sites)
+}
+
 fn text_at(path: &Path) -> Option<String> {
     let f = OpenOptions::new()
         .read(true)
@@ -185,6 +207,25 @@ mod tests {
         ] {
             assert_eq!(cut_at(&s.0, t, k, c), None, "reason: mark_shared {t} {c}");
         }
+    }
+
+    #[test]
+    fn the_marked_sites_are_one_keys_due_and_done() {
+        let s = Scratch::new("marks-sites");
+        assert_eq!(cut_sites(&s.0, "acme", FP_A), Some(vec![]));
+        assert!(set_cut(&s.0, "acme", FP_A, "shop", Cut::Done));
+        assert!(set_cut(&s.0, "acme", FP_A, "blog", Cut::Due));
+        assert!(set_cut(&s.0, "acme", FP_B, "other", Cut::Due));
+        let mut p = path_of(&s.0, &cut_mark("acme", FP_A, "shop").unwrap());
+        p.set_file_name(".new-7");
+        fs::write(&p, "").unwrap();
+        assert_eq!(
+            cut_sites(&s.0, "acme", FP_A),
+            Some(vec!["blog".to_owned(), "shop".to_owned()]),
+            "reason: marked_sites_differ"
+        );
+        fs::write(s.0.join("plain"), "").unwrap();
+        assert_eq!(cut_sites(&s.0.join("plain"), "acme", FP_A), None);
     }
 
     #[test]

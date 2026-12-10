@@ -95,8 +95,8 @@ sc '        Ok(still) => still.is_empty(),' \
    '        Ok(still) => still.is_empty() || !still.is_empty(), // knife' \
    a_remove_revokes_narrows_disconnects_and_turns_the_hop_off_when_none_is_left
 # SC22 a hand-made jump-file line left is not counted
-sc '        Ok(t) => done.legacy_lines += t.left.iter().filter(|l| !tool_shaped_jump(l)).count(),' \
-   '        Ok(t) => done.legacy_lines += t.left.iter().filter(|l| !tool_shaped_jump(l) && false).count(), // knife' \
+sc '            done.legacy_lines += t.left.iter().filter(|l| !tool_shaped_jump(l)).count();' \
+   '            done.legacy_lines += t.left.iter().filter(|l| !tool_shaped_jump(l) && false).count(); // knife' \
    a_remove_takes_the_key_from_hand_made_lines_and_counts_the_others
 # SC23 a hand-made line holding the removed key is left
 sc '        .filter(|l| !l.split_whitespace().any(|w| w == base64))' \

@@ -195,7 +195,7 @@ impl CmdBad {
     }
 }
 
-fn refused(w: &str) -> CmdBad {
+pub(crate) fn refused(w: &str) -> CmdBad {
     CmdBad::Refused(w.to_owned())
 }
 
@@ -240,7 +240,7 @@ fn site_of(host: &dyn SshHost, code: &str) -> Result<SiteSsh, CmdBad> {
 }
 
 /// The tenant's roster as JSON.
-fn roster_of(host: &dyn SshHost, tenant: &str) -> Result<serde_json::Value, CmdBad> {
+pub(crate) fn roster_of(host: &dyn SshHost, tenant: &str) -> Result<serde_json::Value, CmdBad> {
     match host.roster_text(tenant) {
         Ok(Some(t)) => {
             serde_json::from_str(&t).map_err(|_| CmdBad::Unread("roster_unread".to_owned()))
@@ -252,7 +252,7 @@ fn roster_of(host: &dyn SshHost, tenant: &str) -> Result<serde_json::Value, CmdB
 
 /// The container's key lines, read once the turn to write them is taken ([`SshHost::claim_ct`]);
 /// `Ok(None)` when the container is not running.
-fn ct_in_turn(
+pub(crate) fn ct_in_turn(
     host: &mut dyn SshHost,
     held: &Held,
     vmid: u32,
@@ -565,7 +565,7 @@ impl Removed {
         .collect()
     }
 
-    fn log_word(&self) -> String {
+    pub(crate) fn log_word(&self) -> String {
         let mut s = format!(
             "ok legacy_lines={} ct_skipped={}",
             self.legacy_lines, self.ct_skipped
@@ -645,7 +645,7 @@ pub fn remove(
 }
 
 /// Notes the first step that failed; the steps after it still run.
-fn note(failed: &mut Option<String>, w: &str) {
+pub(crate) fn note(failed: &mut Option<String>, w: &str) {
     failed.get_or_insert_with(|| w.to_owned());
 }
 
@@ -722,6 +722,7 @@ fn remove_steps(
             &base64,
             &open,
             now,
+            Cutting::Always,
             &mut failed,
             &mut done,
         );
@@ -729,24 +730,45 @@ fn remove_steps(
     if !recorded {
         note(&mut failed, "open_record");
     }
-    // the key is gone everywhere: every record of it is closed, an add's too (afb95 N1 on r3)
-    if failed.is_none() {
-        let left = book.of_tenant(&site.tenant).unwrap_or_default();
-        for o in &left {
-            match o {
-                Ok(o) if o.fp == fp => {
-                    if book.close(held, &site.tenant, &o.op).is_err() {
-                        note(&mut failed, "done_record_kept");
-                    }
-                }
-                _ => done.unfinished += 1,
-            }
-        }
-    }
+    close_records(&book, held, &site.tenant, fp, &mut failed, &mut done);
     match failed {
         None => Ok(done),
         Some(w) => Err(CmdBad::Stuck(w)),
     }
+}
+
+/// The key is gone everywhere: every record of it is closed, an add's too (afb95 N1 on r3).
+/// Nothing is closed when a step failed.
+pub(crate) fn close_records(
+    book: &Book,
+    held: &Held,
+    tenant: &str,
+    fp: &str,
+    failed: &mut Option<String>,
+    done: &mut Removed,
+) {
+    if failed.is_some() {
+        return;
+    }
+    for o in &book.of_tenant(tenant).unwrap_or_default() {
+        match o {
+            Ok(o) if o.fp == fp => {
+                if book.close(held, tenant, &o.op).is_err() {
+                    note(failed, "done_record_kept");
+                }
+            }
+            _ => done.unfinished += 1,
+        }
+    }
+}
+
+/// When [`revoke_at`] ends a site's connections: everybody's there, not only the key's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Cutting {
+    Always,
+    /// Only when a line of the key went just now: a clean-up the timer does again must not cut the
+    /// others every minute.
+    WhenALineWent,
 }
 
 /// One site of a remove: the jump file narrowed, the container's file narrowed, the sessions
@@ -756,7 +778,7 @@ fn remove_steps(
 /// ([`SshHost::site_removed`]) has nothing but its jump file (18992 M1 on dc990f13dd: else the
 /// remove never ends, and its record stops the tenant's adds for good).
 #[allow(clippy::too_many_arguments)]
-fn revoke_at(
+pub(crate) fn revoke_at(
     host: &mut dyn SshHost,
     held: &Held,
     read: &aib_cloud::roster::Roster,
@@ -765,15 +787,20 @@ fn revoke_at(
     base64: &str,
     open: &Found,
     now: &str,
+    cutting: Cutting,
     failed: &mut Option<String>,
     done: &mut Removed,
 ) {
     // 2. the jump file
     let removed = host.site_removed(code);
     let mut jump_failed = false;
+    let mut went = false;
     match host.take_out_jump_key(held, code, base64) {
         Ok(t) if removed && t.lines == 0 => {}
-        Ok(t) => done.legacy_lines += t.left.iter().filter(|l| !tool_shaped_jump(l)).count(),
+        Ok(t) => {
+            went = t.lines > 0;
+            done.legacy_lines += t.left.iter().filter(|l| !tool_shaped_jump(l)).count();
+        }
         Err(_) => jump_failed = true,
     }
     if jump_failed {
@@ -794,13 +821,16 @@ fn revoke_at(
     match ct_in_turn(host, held, site.vmid, code) {
         Ok(Some(lines)) => {
             let kept = without_key(&lines, base64);
+            let here = kept.len() < lines.len();
+            went |= here;
             done.legacy_lines += kept
                 .iter()
                 .filter(|l| !l.is_empty() && !tool_shaped_ct(l))
                 .count();
-            if host
-                .write_ct_keys(held, site.vmid, code, &text_of(&kept))
-                .is_err()
+            if (here || cutting == Cutting::Always)
+                && host
+                    .write_ct_keys(held, site.vmid, code, &text_of(&kept))
+                    .is_err()
             {
                 note(failed, "ct_keys");
             }
@@ -811,7 +841,7 @@ fn revoke_at(
         Err(_) => note(failed, "ct_keys"),
     }
     // 4. the sessions
-    if host.disconnect(code, site.vmid).is_err() {
+    if (went || cutting == Cutting::Always) && host.disconnect(code, site.vmid).is_err() {
         note(failed, "disconnect_failed");
     }
     // 5. the hop: off when the site has no live key left, or when the jump file may still
@@ -880,7 +910,7 @@ fn key_json<'r>(roster: &'r serde_json::Value, fp: &str) -> Option<&'r serde_jso
 
 /// The ssh key `fp` in a roster's JSON: its base64 word (of `<kind> <base64>`) and the sites
 /// it opens.
-fn key_of(roster: &serde_json::Value, fp: &str) -> Option<(String, Vec<String>)> {
+pub(crate) fn key_of(roster: &serde_json::Value, fp: &str) -> Option<(String, Vec<String>)> {
     let k = key_json(roster, fp)?;
     let base64 = k
         .get("public_key")?
@@ -912,7 +942,7 @@ fn fp_shaped(fp: &str) -> bool {
 /// value from the command line is written only when it has its shape, `-` otherwise (afb95
 /// L3 on bc543f24ed: a word with a line break would write a line of its own). `now` is the
 /// host's clock; `result` is a fixed word, or `ok` and `key=number` / `key=word` pairs.
-fn log_line(
+pub(crate) fn log_line(
     now: &str,
     action: &str,
     code: &str,
@@ -2301,6 +2331,99 @@ mod tests {
     fn run_remove(f: &mut Fake, name: &str, fp: &str) -> Result<Removed, CmdBad> {
         let d = scratch(name);
         locked(&d, |h| remove(f, h, "site1", fp, "o1", NOW))
+    }
+
+    // ------------------------------------------------------------ stopclean
+
+    fn run_clean(f: &mut Fake, d: &Path, fp: &str, marked: &[&str]) -> Result<Removed, CmdBad> {
+        let marked: Vec<String> = marked.iter().map(|s| (*s).to_owned()).collect();
+        locked(d, |h| {
+            crate::stopclean::clean_stopped(f, h, "t1", fp, &marked, NOW)
+        })
+    }
+
+    /// The only owner's key, nobody asked: revoked in the roster, out of the container, the hop off
+    /// with the last key; the timer's next run changes nothing and cuts nobody.
+    #[test]
+    fn a_stopped_key_is_cleaned_once_whoever_s_it_is() {
+        // the jump line went when it was blocked
+        let mut f = Fake::new(&roster(false), &[], &[ct_line(KEY_A)], true);
+        let d = scratch("clean-once");
+        assert_eq!(
+            run_clean(&mut f, &d, FP_A, &["site1"]),
+            Ok(Removed::default())
+        );
+        let r: Value = serde_json::from_str(&f.roster).unwrap();
+        assert!(key_state(&r, FP_A).unwrap().revoked, "reason: not_revoked");
+        assert_eq!(f.ct, Some(vec![]), "reason: still_in_the_container");
+        assert!(!f.hop, "reason: hop_left_on");
+        assert_eq!(f.calls.iter().filter(|c| *c == "disconnect").count(), 1);
+        f.calls.clear();
+        assert_eq!(
+            run_clean(&mut f, &d, FP_A, &["site1"]),
+            Ok(Removed::default())
+        );
+        for c in ["write_roster", "write_ct", "disconnect"] {
+            assert!(!f.calls.iter().any(|x| x == c), "reason: again {c}");
+        }
+    }
+
+    /// Another key of the site keeps its line and the hop.
+    #[test]
+    fn cleaning_one_key_leaves_the_others_their_way_in() {
+        let mut f = Fake::new(
+            &roster(true),
+            &[jump_line(KEY_B)],
+            &[ct_line(KEY_A), ct_line(KEY_B)],
+            true,
+        );
+        let d = scratch("clean-other");
+        run_clean(&mut f, &d, FP_A, &[]).unwrap();
+        assert_eq!(f.ct, Some(vec![ct_line(KEY_B)]), "reason: other_key_gone");
+        assert_eq!(f.jump_text(), text_of(&[jump_line(KEY_B)]));
+        assert!(f.hop, "reason: hop_off_with_a_key_left");
+        let r: Value = serde_json::from_str(&f.roster).unwrap();
+        assert!(!key_state(&r, FP_B).unwrap().revoked);
+    }
+
+    /// A key no roster has, its line in the container of a site only the marks name.
+    #[test]
+    fn a_line_no_roster_knows_goes_from_the_marked_site() {
+        let fp = crate::jumpfile::fingerprints(KEY_D).remove(0);
+        let mut f = Fake::new(&roster(false), &[jump_line(KEY_A)], &[ct_line(KEY_A)], true)
+            .with_site2(&[], &[ct_line(KEY_D)]);
+        let was = f.roster.clone();
+        let d = scratch("clean-marked");
+        run_clean(&mut f, &d, &fp, &["site2"]).unwrap();
+        assert_eq!(
+            f.other("site2").ct,
+            Some(vec![]),
+            "reason: marked_site_not_cleaned"
+        );
+        assert_eq!(f.ct, Some(vec![ct_line(KEY_A)]));
+        assert_eq!(f.roster, was, "reason: roster_written_for_nothing");
+    }
+
+    /// A stopped container is said (the caller then writes no `done`), also for a key no roster
+    /// has; a container that cannot be written is stuck.
+    #[test]
+    fn a_container_not_cleaned_is_never_said_done() {
+        let d = scratch("clean-skipped");
+        let mut f = Fake::new(&roster(false), &[], &[], true);
+        f.ct = None;
+        assert_eq!(run_clean(&mut f, &d, FP_A, &[]).unwrap().ct_skipped, 1);
+        let fp = crate::jumpfile::fingerprints(KEY_D).remove(0);
+        assert_eq!(
+            run_clean(&mut f, &d, &fp, &["site1"]).unwrap().ct_skipped,
+            1,
+            "reason: stopped_container_not_said"
+        );
+        let mut f = Fake::new(&roster(false), &[], &[ct_line(KEY_A)], true);
+        f.fail = vec!["write_ct"];
+        assert_eq!(
+            run_clean(&mut f, &d, FP_A, &[]),
+            Err(CmdBad::Stuck("ct_keys".into()))
+        );
     }
 
     // ------------------------------------------------------------------- add
