@@ -658,6 +658,23 @@ mod tests {
         assert_eq!(w.go(&mut f, &d, OP3, &again), Err(refused("user_held")));
     }
 
+    /// Their computer is on the stopped list and the roster does not say so yet: somebody else let in
+    /// at the same site does not bring their line back (afb95 M1 on 78fe03e5e7).
+    #[test]
+    fn letting_one_in_does_not_bring_back_a_stopped_sponsor_s_person() {
+        let (d, w, mut f) = (scratch("people-sponsor"), World::default(), site());
+        w.go(&mut f, &d, OP1, &add()).unwrap();
+        assert_eq!(lines_with(&f, KEY_D), (1, 1));
+        f.stopped = Some(format!("7 computer {C1} test\n"));
+        let by_another = Ask {
+            computer: C2.into(),
+            ..other()
+        };
+        assert_eq!(w.go(&mut f, &d, OP2, &by_another), Ok(()));
+        assert_eq!(lines_with(&f, KEY_B), (1, 1));
+        assert_eq!(lines_with(&f, KEY_D), (0, 0), "reason: brought_back");
+    }
+
     /// Killed after the roster: the same person for longer writes all of it, and no record stays.
     #[test]
     fn half_of_it_is_ended_by_letting_them_in_for_longer() {

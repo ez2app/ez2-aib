@@ -8,10 +8,14 @@
 //! ssh-log              crate::sshpeoplelog
 //! ```
 //! `None` is always "could not be read", never "none". Linux host only.
+//!
+//! A state is `active`, `expired`, `held`, `stopping` (to be shut out, and may still be in or get in)
+//! or `stopped`.
 
 use crate::cardcall::At;
 use crate::cards::{Who, ROSTER_MAX};
 use crate::gate::{self, Ct};
+use crate::stopmarks::{key_at, Stage};
 use crate::{sitehostkey, sshpeoplelog, stoplist};
 use aib_cloud::customer::Role;
 use aib_cloud::roster;
@@ -111,9 +115,18 @@ pub fn users(at: &At, who: &Who, now: u64) -> Option<String> {
         let name = people::name_signed(raw.get("name")?.as_str()?)?;
         let end = key.expires.as_deref()?;
         let gone = raw.get("revoked").is_some_and(|r| !r.is_null()) || key.revoked;
-        let state = if gone || stopped.ssh_key(&who.tenant, &fp) {
+        let shut = key_at(at.cards.stopped.dir, Stage::Blocked, &who.tenant, &fp);
+        let listed = stopped.ssh_key(&who.tenant, &fp);
+        // who let them in is stopped: their key is listed next
+        let member = at.cards.computer(sponsor).map(|c| c.member);
+        let left =
+            stopped.computer(sponsor) || member.is_some_and(|m| stopped.member(&who.tenant, &m));
+        let out_for_good = if listed { shut } else { gone };
+        let state = if out_for_good {
             "stopped"
-        } else if m.held || m.paused || stopped.computer(sponsor) {
+        } else if listed || left {
+            "stopping"
+        } else if m.held || m.paused {
             "held"
         } else if end <= now.as_str() {
             "expired"
@@ -209,6 +222,18 @@ mod tests {
             "expires": end, "sites": [site], "revoked": null}]})
     }
 
+    /// The computer [`C`], another owner's than the one who asks.
+    fn sponsor() -> cards::Computer {
+        cards::Computer {
+            id: C.to_owned(),
+            customer: "acmetrade".to_owned(),
+            member: "m-02".to_owned(),
+            role: "owner".to_owned(),
+            owner: format!("sha256:{}", "a".repeat(64)),
+            end: NOW + 86_400,
+        }
+    }
+
     fn put(h: &Host, people: &[Value]) {
         let mut m = vec![
             json!({"identity_id": "m-01", "roles": ["owner"], "scope": "tenant",
@@ -259,10 +284,41 @@ mod tests {
             h.with(|at| stoplist::add(&at.cards.stopped, NOW, &[(kind, value)], "t"))
                 .unwrap();
         };
-        list(Kind::Computer, C.to_owned());
-        assert_eq!(with(&|_| ()), line("held", later));
         list(Kind::SshKey, format!("t-aaa/{}", fp(A)));
+        assert_eq!(with(&|_| ()), line("stopping", later), "reason: too_soon");
+        assert_eq!(
+            with(&|p| p["keys"][0]["revoked"] = json!(past)),
+            line("stopping", later),
+            "reason: the_roster_is_not_the_cut"
+        );
+        h.with(|at| {
+            let dir = at.cards.stopped.dir;
+            assert!(crate::stopmarks::set_key(
+                dir,
+                Stage::Blocked,
+                "t-aaa",
+                &fp(A)
+            ));
+        });
         assert_eq!(with(&|_| ()), line("stopped", later));
+        // who let them in is stopped, and their own key is not listed yet
+        for kind in [Kind::Computer, Kind::Member] {
+            let h = Host::new();
+            h.write(&format!("computers/{C}"), &sponsor().text());
+            let mut p = p.clone();
+            p["held"] = json!(past);
+            for (p, before) in [(p, "held"), (person(1, "s-abcd23", A, later), "active")] {
+                put(&h, &[p]);
+                assert_eq!(said(&h), Some(line(before, later)));
+            }
+            let value = match kind {
+                Kind::Computer => C,
+                _ => "t-aaa/m-02",
+            };
+            h.with(|at| stoplist::add(&at.cards.stopped, NOW, &[(kind, value.to_owned())], "t"))
+                .unwrap();
+            assert_eq!(said(&h), Some(line("stopping", later)), "reason: {value}");
+        }
         h.write("rosters/t-aaa.json", "{");
         let unread = h.with(|at| {
             let who = Who {
