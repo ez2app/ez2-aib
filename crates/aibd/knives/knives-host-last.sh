@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# HL1–HL13: a server's last check is shown after a reload, with its time; never of another server or
-# by another key, never as now, and opening the page does not connect again and again.
+# HL1–HL10: a server's last check is shown after a reload, with its time; never of another server or
+# by another key, never as now; opening the page connects to nothing.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 cd "$(git rev-parse --show-toplevel)"
@@ -27,11 +27,5 @@ k "none: hsW('stNone')," "none: hsW('stKey'),"
 k "&& Number.isFinite(at) && at > 0 ? r : null" "? r : null"
 # HL9 the old result stays on a server that was changed (red on srv_old_result_on_changed_host)
 k "'reach' in h && G.t < S.hs.t ? null :" "false ? null :"
-# HL10 every opening connects (red on srv_auto_connects_too_often)
-k "&& hsStep(h).at && now - hsStep(h).at >= HS_FRESH)" "&& hsStep(h).at)"
-# HL11 it connects with another tab open (red on srv_auto_connects_too_often)
-k "if (S.ftab !== 'host' || hasAct('host_reach') !== true || G.busy" "if (hasAct('host_reach') !== true || G.busy"
-# HL12 a check that failed is tried again at once (red on srv_auto_again_at_once)
-k "G.busy || now - (G.auto || 0) < HS_FRESH" "G.busy"
-# HL13 opening the page checks nothing (red on srv_auto_not_wired)
-k "S.hs.ld = false; return hsAuto(); }); }" "S.hs.ld = false; }); }"
+# HL10 opening the page connects by itself (red on srv_connects_by_itself)
+k "hsLoad().finally(() => { S.hs.ld = false; }); }" "hsLoad().finally(() => { S.hs.ld = false; act('host_reach', {}); }); }"
