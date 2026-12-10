@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SB1–SB44: a seat's right to work on a site, signed once by the owner and held against what is true
+# SB1–SB48: a seat's right to work on a site, signed once by the owner and held against what is true
 # now before every start. Both ways: what lets too much through, and what stops or asks for nothing.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -96,3 +96,12 @@ f the_watch_is_wired crates/aibd/src/seats.rs "                crate::site_bind_
 f the_watch_is_wired crates/aibd/src/site_seat.rs "crate::site_bind_watch::stop(&st2, &sid2, code)" "{ let _ = (&st2, &sid2, code); }"
 # SB44 a tool told no does not end the seat (red on no_not_an_end)
 r a_tool_told_no_ends_the_seat_and_not_known_does_not "    [NOT_BOUND, CHANGED]" "    [NOT_BOUND, UNREAD]"
+# SB45 a site seat gets one more built-in tool and no new version (red on bind_sandbox_version)
+f the_sandbox_is_the_one_of_the_rights_version crates/aib-seatopen/src/lib.rs "pub const SITE_BUILTINS: &str = \"Read,Glob,Grep,Edit,Write\";" "pub const SITE_BUILTINS: &str = \"Read,Glob,Grep,Edit,Write,Bash\";"
+t() { python3 -I scripts/knife.py "$2" "$3" "$4" --expect-fail "$1" -- cargo test -p aibd --locked --test site_bind_page "$1"; }
+# SB46 a seat that manages no site is taken (red on safe_seat_taken)
+t the_page_manages_a_bound_ai crates/aibd/src/site_bind_page.rs "        .filter(|m| m.mode.as_deref() == Some(MODE))" "        .filter(|m| m.mode.as_deref() != Some(\"\"))"
+# SB47 a persona that is not there is given (red on unknown_persona_given)
+t the_page_manages_a_bound_ai crates/aibd/src/site_bind_page.rs "        if !cards.iter().any(|c| c.uid == uid) {" "        if cards.iter().any(|c| c.uid == uid && c.uid.is_empty()) {"
+# SB48 the end says done and the right stays (red on still_bound)
+t the_page_manages_a_bound_ai crates/aibd/src/site_bind_page.rs "        match site_bind::unbind(&crate::registry::data_of(&s), &seat) {" "        match site_bind::of_seat(&crate::registry::data_of(&s), &seat).map(|_| ()) {"

@@ -1135,6 +1135,45 @@ mod tests {
         );
     }
 
+    /// The sandbox and the built-in tools are part of what the owner agreed to: changed here means a
+    /// new row of [`RIGHTS`] (so every grant is confirmed again) and a new line in this list.
+    #[test]
+    fn the_sandbox_is_the_one_of_the_rights_version() {
+        const BY_VERSION: &[(u32, &str)] = &[(
+            1,
+            "ba846a277328c1ad0a12d8babc61aaa1e562c653cfbd6c12296754e2200cc714",
+        )];
+        let settings =
+            aib_seatopen::pipe::folder_settings_for(crate::site_seat::MODE, Some(501), true)
+                .unwrap();
+        let now = format!("{}\n{settings}", aib_seatopen::SITE_BUILTINS);
+        let now = crate::site_seat::sha256_hex(now.as_bytes());
+        assert_eq!(
+            BY_VERSION.last(),
+            Some(&(rights_now(), now.as_str())),
+            "reason: bind_sandbox_version"
+        );
+    }
+
+    /// Two personas, one right: what the program is started with differs in the file that holds the
+    /// persona's text and in nothing else.
+    #[test]
+    fn another_persona_changes_only_the_text_it_is_told() {
+        let of = |file: &str| {
+            let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+            let mode = crate::site_seat::MODE;
+            let mut a = aib_seatopen::pipe_argv("claude", mode, None, id).unwrap();
+            a.extend(crate::seats::talk_args_with("/tmp/x.json", mode, false));
+            assert!(aib_seatopen::pipe::add_persona_file("claude", &mut a, file));
+            a
+        };
+        let (one, two) = (of("/d/persona-a.md"), of("/d/persona-b.md"));
+        let differ: Vec<_> = one.iter().zip(&two).filter(|(x, y)| x != y).collect();
+        assert_eq!(one.len(), two.len());
+        assert_eq!(differ.len(), 1, "reason: persona_changes_the_right");
+        assert_eq!(differ[0].0, "/d/persona-a.md");
+    }
+
     /// The list a site seat really gets is the last row: changed without a new row ⇒ red.
     #[test]
     fn the_rights_are_the_tools_a_site_seat_gets() {
