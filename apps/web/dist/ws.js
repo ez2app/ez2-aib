@@ -12177,7 +12177,7 @@
     document.addEventListener('input', (e) => { const t = e.target; if (!(t && t.matches && t.matches('[data-sskf]'))) return; e.stopPropagation(); if (sshkPriv(t.value)) return sshkRefuse(t); const b = t.closest('[data-sskid]'); if (b) { const K = sshkS(b.dataset.sskid, b.dataset.ssksc); K.draft = t.value.slice(0, SSHK_TEXT_MAX); if (K.msg && K.msg.bad) { K.msg = null; const m = b.querySelector('.trm.bad'); if (m) m.remove(); } if (K.chk) { K.chk = null; render(); } } }, true);
   }
   function ezSiteHtml(h, R, s, dead) {
-    const kind = s.kind || '', kc = kind ? ' ' + kind : '', tag = kind ? `<i class="ezkind">${esc(ezW({ main: 'kMain', sub: 'kSub', stage: 'kStage' }[kind]))}</i>` : ''; // 主站在上、子網站縮排、測試站紫色
+    const kind = s.kind || '', kc = kind ? ' ' + kind : '', tag = kind && (kind !== 'sub' || s.stage === false) ? `<i class="ezkind">${esc(ezW({ main: 'kMain', sub: 'kSub', stage: 'kStage' }[kind]))}</i>` : ''; // 主站在上、其他縮排;主機沒說是不是測試站(stage 沒給)就不寫「子網站」,不猜
     // ebab8 12:48:主機回的這一列讀不出來(網域太長或格式不對):不展開、沒有任何按鈕,只顯示站碼與找維運一句
     if (s.unreadable) return `<li class="ezbad"><div class="ezli"><span class="ezd warn"></span><span class="ezln">${esc(ezW('siteUnread', s.site_code ? '(' + s.site_code + ')' : ''))}</span></div></li>`;
     const G = R.got || {}, open = R.open === s.domain, use = ((G.usage || {}).usage || []).find((u) => u && ezDom(u.domain) === s.domain);
@@ -12581,7 +12581,7 @@
     if (can && !dead && ((R.got || {}).usage || tab === 'plan') && !(R.got || {}).plan && !(R.ld || {}).plan && !R.err) Promise.resolve().then(() => ezRead(h.id, 'plan'));
     const seg = (t, w) => `<button type="button" class="ezsb${tab === t ? ' on' : ''}" data-ez="tab" data-ezid="${esc(h.id)}" data-ezt="${t}"${dead ? ' disabled' : ''}>${esc(ezW(w))}</button>`;
     const ezRows = (((R.got || {}).sites || {}).sites || []);
-    const sites = ezRows.map((x) => x && { domain: ezDom(x.domain), health: String(x.state || ''), site_code: ezSiteCode(x), can_archive: x.can_archive === true, can_remove: x.can_remove === true, unreadable: x.unreadable === true, main: ezDom(x.main) || '', stage: x.stage === true }).filter((x) => x && (x.domain || x.unreadable)); // ebab8 12:42 / 12:48:不截、讀不出的列照樣列出(無按鈕、站碼 + 找維運)
+    const sites = ezRows.map((x) => x && { domain: ezDom(x.domain), health: String(x.state || ''), site_code: ezSiteCode(x), can_archive: x.can_archive === true, can_remove: x.can_remove === true, unreadable: x.unreadable === true, main: ezDom(x.main) || '', stage: typeof x.stage === 'boolean' ? x.stage : null }).filter((x) => x && (x.domain || x.unreadable)); // ebab8 12:42 / 12:48:不截、讀不出的列照樣列出(無按鈕、站碼 + 找維運)
     const use = (((R.got || {}).usage || {}).usage || []).filter((u) => u && ezDom(u.domain));
     let body = '';
     if (R.err) body = `<div class="trm bad">${esc(R.err)}</div>`;

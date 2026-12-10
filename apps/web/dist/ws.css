@@ -2524,7 +2524,7 @@ label.rvr{cursor:pointer}
 .ezl li.main{border-left:4px solid var(--gold)}.ezl li.main .ezln{font-weight:700}.ezl li.main .ezkind{background:color-mix(in srgb,var(--gold) 18%,transparent);color:var(--gold)}
 .ezl li.sub{border-left:4px solid var(--blue)}.ezl li.stage{border-left:4px solid var(--purple);background:color-mix(in srgb,var(--purple) 12%,transparent)}.ezl li.stage .ezkind{background:var(--purple);color:#14171c}
 /* 欄窄(約 250px):網域自己一行,種類與狀態放第二行,不把網域擠成一字一行 */
-.ezg .ezli:has(.ezkind){flex-wrap:wrap;gap:4px 8px}.ezg .ezli:has(.ezkind) .ezln{flex:1 1 calc(100% - 60px);order:1}.ezg .ezli:has(.ezkind) .ezcar{order:2}.ezg .ezkind{order:3;margin-left:16px}.ezg .ezkind~.ezchip{order:4}
+.ezg li:is(.main,.sub,.stage) .ezli{flex-wrap:wrap;gap:4px 8px}.ezg li:is(.main,.sub,.stage) .ezli .ezln{flex:1 1 calc(100% - 60px);order:1}.ezg li:is(.main,.sub,.stage) .ezli .ezcar{order:2}.ezg .ezkind{order:3;margin-left:16px}.ezg li:is(.main,.sub,.stage) .ezchip{order:4}.ezg li.sub .ezln~.ezchip:not(.ezkind~.ezchip){margin-left:16px}
 .ezg li.sub,.ezg li.stage{margin-left:12px}.ezg .ezms{padding-left:10px;gap:4px 8px}.ezg li.sub .ezmt b,.ezg li.stage .ezmt b{font-size:10.5px}
 .ezl li.eznm{padding:8px 10px;font-size:12px;color:var(--dim)}
 .ezsubn{display:flex;align-items:center;gap:4px;min-width:0}.ezsubn .apq{flex:1 1 90px;min-width:0;font:inherit;font-size:13px;min-height:32px;padding:5px 9px;border:1px solid var(--line2);border-radius:8px;background:var(--bg);color:var(--text)}.ezsubn .apq:focus{outline:none;border-color:var(--gold)}.ezsubn b{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;font-size:13px}

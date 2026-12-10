@@ -40,7 +40,7 @@ async fn a_site_seat_is_refused_before_the_owner_is_asked() {
     aibd::owner_ok::set_presence(Arc::new(Yes(n.clone())), Arc::new(Open));
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
-    let mut d = Daemon::start(dir.path()).await;
+    let d = Daemon::start(dir.path()).await;
     let page = d.page(true).await;
     let open = |key: &str, more: Value| {
         let mut b = json!({"type": "seat_open", "provider": "claude", "mode": "site",

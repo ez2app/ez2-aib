@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SG1–SG14: the sites of one main domain shown together, with "add subsite" on the group;
+# SG1–SG15: the sites of one main domain shown together, with "add subsite" on the group;
 # and the host's own check of what it hides, which the page no longer names.
 # SG1–SG2 turn the_site_rows_say_their_main_domain red, SG13–SG14 the_mask_lines_never_reach_the_page, the others the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs),
 # each on its own reason.
@@ -39,3 +39,5 @@ k apps/web/dist/ws.js "ezW('unreadX', ['uCpu', 'uMem', 'uDisk'].map((k) => ezW(k
 r the_mask_lines_never_reach_the_page crates/aibd/src/ez2_host.rs "lines.retain(|l| l != \"mask\" && !l.starts_with(\"mask \"));" "lines.retain(|l| l != \"mask\");"
 # SG14 the host's check goes to the page in a row (red on mask_in_row)
 r the_mask_lines_never_reach_the_page crates/aibd/src/ez2_host.rs "            r[\"main\"] = json!(m);" "            r[\"main\"] = json!(m); r[\"mask\"] = json!(true);"
+# SG15 a site the host has not said is no test site is called a subsite (red on subsite_guessed)
+k apps/web/dist/ws.js "kind && (kind !== 'sub' || s.stage === false) ?" "kind ?"
