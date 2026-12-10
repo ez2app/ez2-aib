@@ -14,8 +14,12 @@ use crate::owner_ok::{self, Ask};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// The owner's operation a grant is signed as.
-pub const OP_BIND: &str = "seat.bind_site";
+/// The seat has no grant, or it was taken back.
+pub const NOT_BOUND: &str = "site_not_bound";
+/// The grant does not stand for what is true now.
+pub const CHANGED: &str = "site_bind_changed";
+/// The grant is there and cannot be read.
+pub const UNREAD: &str = "site_bind_unread";
 /// The grants, one file a seat, under the data folder's [`crate::site_seat::DIR`].
 const DIR: &str = "grants";
 /// The shape of [`Grant`].
@@ -73,7 +77,7 @@ impl Grant {
     pub fn ask(&self, resource: String, by: String) -> Ask {
         Ask {
             category: aib_approve::category::Category::Command,
-            operation: OP_BIND,
+            operation: crate::site_seat::OP_OPEN,
             resource,
             params: serde_json::to_vec(self).unwrap_or_default(),
             by,
@@ -195,6 +199,32 @@ pub fn check(kept: &Kept, now: &Now, verify: &dyn Fn(&[u8], &[u8]) -> bool) -> V
     }
 }
 
+/// Whether `seat` may use a tool on `held` now, by what this computer knows: its grant stands, for
+/// this seat, brand, site and version, and the customer's card is here and not expired. The host is
+/// asked at every start, not at every tool.
+pub fn may(
+    data: &Path,
+    seat: &str,
+    provider: &str,
+    held: &crate::site_seat::Held,
+    now: u64,
+    verify: &dyn Fn(&[u8], &[u8]) -> bool,
+) -> Result<(), &'static str> {
+    let kept = of_seat(data, seat)?;
+    let g = &kept.grant;
+    let same = kept.signed(verify)
+        && g.seat == seat
+        && g.provider == provider
+        && g.rights == rights_now()
+        && g.customer == held.customer
+        && g.site == held.site
+        && g.domain == held.domain;
+    if !same {
+        return Err(CHANGED);
+    }
+    crate::ez2_host::card_of(data, &g.customer, now).map(|_| ())
+}
+
 fn dir(data: &Path) -> PathBuf {
     data.join(crate::site_seat::DIR).join(DIR)
 }
@@ -233,24 +263,24 @@ pub fn keep(data: &Path, kept: &Kept) -> Result<(), &'static str> {
     std::fs::rename(&tmp, &f).map_err(|_| "store")
 }
 
-/// The grant of `seat`: `site_not_bound` when it has none or it was taken back, `site_bind_unread`
+/// The grant of `seat`: [`NOT_BOUND`] when it has none or it was taken back, [`UNREAD`]
 /// when the file is there and cannot be read as one.
 pub fn of_seat(data: &Path, seat: &str) -> Result<Kept, &'static str> {
     let f = file(data, seat)?;
     match std::fs::metadata(&f) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err("site_not_bound"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(NOT_BOUND),
         Ok(m) if m.is_file() && m.len() <= MAX_FILE => {}
-        _ => return Err("site_bind_unread"),
+        _ => return Err(UNREAD),
     }
     let kept: Kept = std::fs::read(&f)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
-        .ok_or("site_bind_unread")?;
-    let off = off_file(data, &kept.grant.id).map_err(|_| "site_bind_unread")?;
+        .ok_or(UNREAD)?;
+    let off = off_file(data, &kept.grant.id).map_err(|_| UNREAD)?;
     match off.try_exists() {
         Ok(false) => Ok(kept),
-        Ok(true) => Err("site_not_bound"),
-        Err(_) => Err("site_bind_unread"),
+        Ok(true) => Err(NOT_BOUND),
+        Err(_) => Err(UNREAD),
     }
 }
 
@@ -428,26 +458,112 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_needs_the_grant_and_the_card() {
+        let d = tempfile::tempdir().unwrap();
+        let k = kept();
+        let held = crate::site_seat::Held {
+            customer: "c-1".into(),
+            site: "abcd2345".into(),
+            domain: "shop.flower.example".into(),
+        };
+        let ask = |seat: &str, provider: &str, h: &crate::site_seat::Held, now: u64| {
+            may(d.path(), seat, provider, h, now, &verify)
+        };
+        crate::ez2_host::test_cards(d.path(), &[("z_a", "c-1", "owner", 100)]);
+        assert_eq!(
+            ask("seat_a", "claude", &held, 50),
+            Err(NOT_BOUND),
+            "reason: tool_unbound"
+        );
+        keep(d.path(), &k).unwrap();
+        assert_eq!(
+            ask("seat_a", "claude", &held, 50),
+            Ok(()),
+            "reason: tool_refused"
+        );
+        assert_eq!(
+            ask("seat_a", "codex", &held, 50),
+            Err(CHANGED),
+            "reason: tool_other_brand"
+        );
+        for h in [
+            crate::site_seat::Held {
+                customer: "c-2".into(),
+                ..held.clone()
+            },
+            crate::site_seat::Held {
+                site: "qrst6723".into(),
+                ..held.clone()
+            },
+            crate::site_seat::Held {
+                domain: "x.example".into(),
+                ..held.clone()
+            },
+        ] {
+            assert_eq!(
+                ask("seat_a", "claude", &h, 50),
+                Err(CHANGED),
+                "reason: tool_other_site {h:?}"
+            );
+        }
+        // another seat's grant copied under this one's name
+        std::fs::copy(
+            file(d.path(), "seat_a").unwrap(),
+            file(d.path(), "seat_c").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            ask("seat_c", "claude", &held, 50),
+            Err(CHANGED),
+            "reason: tool_copied_grant"
+        );
+        assert_eq!(
+            ask("seat_a", "claude", &held, 100),
+            Err("site_card_expired"),
+            "reason: tool_after_expiry"
+        );
+        // a renewed card of the same customer: no new fingerprint
+        crate::ez2_host::test_cards(d.path(), &[("z_b", "c-1", "owner", 900)]);
+        assert_eq!(
+            ask("seat_a", "claude", &held, 100),
+            Ok(()),
+            "reason: tool_renewed_card"
+        );
+        crate::ez2_host::test_cards(d.path(), &[("z_c", "c-2", "owner", 900)]);
+        assert_eq!(
+            ask("seat_a", "claude", &held, 100),
+            Err("ez2_no_owner_card"),
+            "reason: tool_without_card"
+        );
+        unbind(d.path(), "seat_a").unwrap();
+        assert_eq!(
+            ask("seat_a", "claude", &held, 50),
+            Err(NOT_BOUND),
+            "reason: tool_after_unbind"
+        );
+    }
+
+    #[test]
     fn kept_read_back_and_taken_back() {
         let d = tempfile::tempdir().unwrap();
         let k = kept();
-        assert_eq!(of_seat(d.path(), "seat_a"), Err("site_not_bound"));
+        assert_eq!(of_seat(d.path(), "seat_a"), Err(NOT_BOUND));
         keep(d.path(), &k).unwrap();
         assert_eq!(of_seat(d.path(), "seat_a"), Ok(k.clone()));
         assert_eq!(of_seat(d.path(), "../seat_a"), Err("seat"));
         unbind(d.path(), "seat_a").unwrap();
-        assert_eq!(of_seat(d.path(), "seat_a"), Err("site_not_bound"));
+        assert_eq!(of_seat(d.path(), "seat_a"), Err(NOT_BOUND));
         // the same file put back
         keep(d.path(), &k).unwrap();
         assert_eq!(
             of_seat(d.path(), "seat_a"),
-            Err("site_not_bound"),
+            Err(NOT_BOUND),
             "reason: bind_put_back"
         );
         std::fs::write(file(d.path(), "seat_b").unwrap(), b"{").unwrap();
         assert_eq!(
             of_seat(d.path(), "seat_b"),
-            Err("site_bind_unread"),
+            Err(UNREAD),
             "reason: bind_broken_file"
         );
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SB1–SB9: a seat's right to work on a site, signed once by the owner and held against what is true
+# SB1–SB14: a seat's right to work on a site, signed once by the owner and held against what is true
 # now before every start. Both ways: what lets too much through, and what stops or asks for nothing.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -21,6 +21,17 @@ r no_fingerprint_where_it_would_not_help "if BLOCKED.contains(c) => return Verdi
 # SB7 a host that cannot be read offers a fingerprint (red on bind_unread)
 r no_fingerprint_where_it_would_not_help "Host::No(c) => return Verdict::Unread(*c)," "Host::No(_) => return Verdict::Changed(Vec::new()),"
 # SB8 a grant taken back works again once its file is put back (red on bind_put_back)
-r kept_read_back_and_taken_back "Ok(true) => Err(\"site_not_bound\")," "Ok(true) => Ok(kept),"
+r kept_read_back_and_taken_back "Ok(true) => Err(NOT_BOUND)," "Ok(true) => Ok(kept),"
 # SB9 a tool more, the version the same (red on bind_rights_version)
 r the_rights_are_the_tools_a_site_seat_gets "        \"mcp__aibd__site_logs\"," ""
+s() { python3 -I scripts/knife.py crates/aibd/src/site_seat.rs "$2" "$3" --expect-fail "$1" -- cargo test -p aibd --locked --lib "$1"; }
+# SB10 a tool runs without the right (red on tool_without_right)
+s no_site_tool_runs_without_the_right "    (by.may)(&held)?;" ""
+# SB11 the right taken back while the owner is waited for, and it is sent (red on right_not_read_again)
+s no_site_tool_runs_without_the_right "    (by.may)(held)?;" ""
+# SB12 a grant copied to another seat works there (red on tool_copied_grant)
+r a_tool_needs_the_grant_and_the_card "        && g.seat == seat" ""
+# SB13 the customer's card has expired and the tools go on (red on tool_after_expiry)
+r a_tool_needs_the_grant_and_the_card "    crate::ez2_host::card_of(data, &g.customer, now).map(|_| ())" "    Ok(())"
+# SB14 a seat's own calls take any signature (red on right_not_wired)
+s no_site_tool_runs_without_the_right "site_bind::may(&d2, &s2, &provider, h, now(), &crate::owner_ok::verify)" "site_bind::may(&d2, &s2, &provider, h, now(), &|_, _| true)"

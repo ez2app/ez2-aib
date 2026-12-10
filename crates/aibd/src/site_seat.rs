@@ -1006,11 +1006,17 @@ impl Waiting {
     }
 }
 
+/// [`Caller::may`].
+pub type May = Box<dyn Fn(&Held) -> Result<(), &'static str> + Send + Sync>;
+
 /// The AI's call, seen from the thread that works on it: whether it still listens, and how the
 /// page is told that its list changed.
 pub struct Caller {
     pub gone: Arc<AtomicBool>,
     pub tell: Box<dyn Fn() + Send>,
+    /// Whether the seat's right to this site stands now ([`crate::site_bind::may`]): asked before
+    /// a tool runs, and again once the owner let a push go on.
+    pub may: May,
 }
 
 /// The calls under way, each with its seat: the flag of [`Caller::gone`].
@@ -1245,6 +1251,7 @@ pub fn call(
     if ask.site().is_some_and(|s| s != held.site) {
         return Err("site_unknown");
     }
+    (by.may)(&held)?;
     // the site this seat holds, by the code its other tools take: the customer entry has its own
     // codes and lists every site this AIB's key reaches
     if let Ask::List = ask {
@@ -1482,6 +1489,7 @@ fn push_call(
     // the wait is up to five minutes: what the seat holds and the customer's card are read again
     // before anything is sent; from here to the last status it is this one card
     holds(data, seat, held)?;
+    (by.may)(held)?;
     let row = crate::ez2_host::card_of(data, &held.customer, now())?;
     if !windows().take_turn(site, now()) {
         return Err("busy");
@@ -1610,6 +1618,8 @@ fn refuse(status: axum::http::StatusCode, code: &str) -> axum::response::Respons
         REOPEN => "this partner was opened by an older AIB and does not know whose site it is: ask the person to close it and open a new one from the site's row",
         NOT_ON_WINDOWS => "managing a site is not open on Windows yet: ask the person to use a Mac",
         "site_card_expired" => "this customer's access has expired: ask the person to get a new code",
+        crate::site_bind::NOT_BOUND => "this partner may not work on this site: ask the person to bind it on the site's row",
+        crate::site_bind::CHANGED => "what this partner was allowed has changed since the person agreed: ask the person to open it again from the site's row",
         c => c,
     };
     (
@@ -1651,8 +1661,12 @@ pub async fn seat_act(
     let listening = Listening::on(seat_id);
     let gone = listening.0.clone();
     let rt = tokio::runtime::Handle::current();
+    let (d2, s2, provider) = (data.clone(), seat_id.to_owned(), meta.provider.clone());
     let by = Caller {
         gone,
+        may: Box::new(move |h| {
+            crate::site_bind::may(&d2, &s2, &provider, h, now(), &crate::owner_ok::verify)
+        }),
         tell: Box::new(move || {
             let st = st.clone();
             rt.spawn(async move { changed(&st).await });
@@ -3003,11 +3017,72 @@ mod tests {
         );
     }
 
+    /// No tool of a seat runs without its right to the site, its own list included; and a right
+    /// taken back while the owner's window is waited for stops the push.
+    #[test]
+    fn no_site_tool_runs_without_the_right() {
+        let far = now() + 3600;
+        let d = tempfile::tempdir().unwrap();
+        crate::ez2_host::test_cards(d.path(), &[("z_a", "t-a", "owner", far)]);
+        set_seat_held(d.path(), "nobind", &held("t-a", "s-e5")).unwrap();
+        let no = |after: usize| {
+            let asked = std::sync::atomic::AtomicUsize::new(0);
+            Caller {
+                may: Box::new(move |_| {
+                    if asked.fetch_add(1, Ordering::SeqCst) < after {
+                        Ok(())
+                    } else {
+                        Err(crate::site_bind::NOT_BOUND)
+                    }
+                }),
+                ..alone()
+            }
+        };
+        let undo = Ask::PushUndo {
+            site: "s-e5".into(),
+            push_id: "20261210T000000Z-0a1b2c3d".into(),
+        };
+        for a in [
+            Ask::List,
+            parse(&json!({"type": STATUS, "site": "s-e5"})).unwrap(),
+            parse(&json!({"type": CACHE_FLUSH, "site": "s-e5"})).unwrap(),
+            undo.clone(),
+        ] {
+            assert_eq!(
+                call(d.path(), "nobind", None, &a, &no(0)),
+                Err(crate::site_bind::NOT_BOUND),
+                "reason: tool_without_right {a:?}"
+            );
+        }
+        windows().open_for("nobind", "s-e5", now() + 60, now());
+        assert_eq!(
+            call(d.path(), "nobind", None, &undo, &no(1)),
+            Err(crate::site_bind::NOT_BOUND),
+            "reason: right_not_read_again"
+        );
+        assert!(
+            !windows().sent.iter().any(|x| x.0 == "s-e5"),
+            "reason: sent_without_right"
+        );
+        // the closure above stands in for this one: what a seat's own call is given
+        let (code, _) = include_str!("site_seat.rs")
+            .split_once("\nmod tests {")
+            .unwrap();
+        assert!(
+            code.contains(concat!(
+                "crate::site_bind::may(&d2, &s2, ",
+                "&provider, h, now(), &crate::owner_ok::verify)"
+            )),
+            "reason: right_not_wired"
+        );
+    }
+
     /// A call nobody hangs up on, and no page to tell.
     fn alone() -> Caller {
         Caller {
             gone: Arc::default(),
             tell: Box::new(|| {}),
+            may: Box::new(|_| Ok(())),
         }
     }
 
@@ -3092,6 +3167,7 @@ mod tests {
         let by = Caller {
             gone: a.0.clone(),
             tell: Box::new(|| {}),
+            may: Box::new(|_| Ok(())),
         };
         assert_eq!(
             wait_window("turn-a", "s-d4", json!({}), &by),
@@ -3116,6 +3192,7 @@ mod tests {
                 std::thread::spawn(move || {
                     let by = Caller {
                         gone,
+                        may: Box::new(|_| Ok(())),
                         tell: Box::new(move || {
                             told.fetch_add(1, Ordering::SeqCst);
                         }),
