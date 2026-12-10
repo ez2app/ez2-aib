@@ -33,6 +33,10 @@ pub struct SiteSsh {
 pub trait SshHost {
     /// The site's record: `Ok(None)` when there is no such site, `Err` when it cannot be read.
     fn site_ssh(&self, code: &str) -> Result<Option<SiteSsh>, String>;
+    /// Whether the site was removed: it has no live record, and its record is among those of the
+    /// removed sites, where `site remove` moves it last, once the container is destroyed. A record
+    /// that is only not there is not enough.
+    fn site_removed(&self, code: &str) -> bool;
     /// The tenant's roster text (`ROSTERS/<tenant>.json`); `Ok(None)` when there is none.
     fn roster_text(&self, tenant: &str) -> Result<Option<String>, String>;
     /// Writes the tenant's roster whole (temporary file, rename, read back), keeping what was
@@ -407,6 +411,11 @@ fn add_writes(
     let mut undo: Vec<Undo> = vec![Undo::Roster(roster_before)];
     // 2. the container's file
     if let Err(e) = host.write_ct_keys(held, site.vmid, code, &text_of(ct)) {
+        // stuck: the new lines may be there; put back as well, though the end stays stuck
+        // (18992 L1: else the container keeps a line the roster does not have)
+        if matches!(e, WriteBad::Stuck(..)) {
+            undo.push(Undo::Ct(text_of(ct_before)));
+        }
         return Err(undo_all(host, held, site, code, undo, e));
     }
     undo.push(Undo::Ct(text_of(ct_before)));
@@ -492,12 +501,14 @@ fn undo_all(
 ///
 /// `unfinished`: the tenant's operations still not finished once this is done. `hop_unfinished`:
 /// sites whose hop stayed on only for a key such an operation half added (afb95 N3 on pv21 r2).
+/// `sites_removed`: sites the roster still names that were removed since.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Removed {
     pub legacy_lines: usize,
     pub ct_skipped: usize,
     pub unfinished: usize,
     pub hop_unfinished: usize,
+    pub sites_removed: usize,
 }
 
 impl Removed {
@@ -506,6 +517,7 @@ impl Removed {
         [
             ("unfinished", self.unfinished),
             ("hop_unfinished", self.hop_unfinished),
+            ("sites_removed", self.sites_removed),
         ]
         .into_iter()
         .filter(|(_, n)| *n > 0)
@@ -699,7 +711,9 @@ fn remove_steps(
 /// One site of a remove: the jump file narrowed, the container's file narrowed, the sessions
 /// ended, the hop off when no live key of the site is left or the jump file still holds the
 /// key. A site whose record cannot be read, or names another tenant, still has its jump file
-/// narrowed; its container and hop are left to a person (stuck).
+/// narrowed; its container and hop are left to a person (stuck). A site removed since
+/// ([`SshHost::site_removed`]) has nothing but its jump file (18992 M1 on dc990f13dd: else the
+/// remove never ends, and its record stops the tenant's adds for good).
 #[allow(clippy::too_many_arguments)]
 fn revoke_at(
     host: &mut dyn SshHost,
@@ -714,8 +728,10 @@ fn revoke_at(
     done: &mut Removed,
 ) {
     // 2. the jump file
+    let removed = host.site_removed(code);
     let mut jump_failed = false;
     match host.read_jump_keys(code) {
+        Ok(b) if removed && with_key(&lines_of(&b), base64).is_empty() => {}
         Ok(b) => {
             let kept = without_key(&lines_of(&b), base64);
             done.legacy_lines += kept.iter().filter(|l| !tool_shaped_jump(l)).count();
@@ -730,6 +746,10 @@ fn revoke_at(
     }
     let site = match host.site_ssh(code) {
         Ok(Some(s)) if s.tenant == tenant => s,
+        Ok(None) if removed => {
+            done.sites_removed += 1;
+            return;
+        }
         _ => {
             note(failed, "site_record");
             return;
@@ -903,7 +923,8 @@ struct Seen {
 /// Whether an add not finished may be closed: nothing of it is there (fewer lines than before is
 /// fine, more is not), all of it is there, or the key was revoked since. The other words say what
 /// to do first (pv21 §5d; afb95 L1 / L2 on r3):
-/// `sweep_first` the roster does not have the key and a file does; `remove_again` revoked, with a
+/// `sweep_first` the roster does not have the key and a file does (until the sweep is a command,
+/// the host's root takes the line with that key out of the file by hand); `remove_again` revoked, with a
 /// line left; `half_done_remove_key` half of a new key: `remove` it; `half_done_restore` half of a
 /// change to a key that was live before: a signed sheet puts it back as the record says.
 fn judge_add(a: &AddNote, s: &Seen) -> Result<&'static str, &'static str> {
@@ -941,15 +962,17 @@ fn judge_add(a: &AddNote, s: &Seen) -> Result<&'static str, &'static str> {
 /// `site ssh-key settle <site> <operation>`: closes the record of an operation not finished, when
 /// the host shows there is nothing left to do. It changes no key, no roster and no hop. At each
 /// site it first takes a new turn in the container, so nothing of that operation can land after
-/// the look, and clears that operation's temporary files. `took` is the operation whose lock this
-/// run took over.
+/// the look, and clears that operation's temporary files. A site removed since has only its jump
+/// file to look at (`site_removed`; `removed_site_line_left` when the key is still in it: the host's
+/// root empties that file by hand). `took` is the operation whose lock this run took over, and
+/// whether it was a remove now finished ([`finish_old`]).
 pub fn settle(
     host: &mut dyn SshHost,
     held: &Held,
     code: &str,
     op: &str,
     now: &str,
-    took: Option<&str>,
+    took: Option<(&str, bool)>,
 ) -> Result<&'static str, CmdBad> {
     let mut fp = "-".to_owned();
     let r = settle_steps(host, held, code, op, now, took, &mut fp);
@@ -968,47 +991,70 @@ fn settle_steps(
     code: &str,
     op: &str,
     now: &str,
-    took: Option<&str>,
+    took: Option<(&str, bool)>,
     fp: &mut String,
 ) -> Result<&'static str, CmdBad> {
     let unread = |w: &str| CmdBad::Unread(w.to_owned());
     let book = Book::beside(&held.paths().lock);
     let Some(open) = book.find(op).map_err(|()| unread("open_record"))? else {
         // its lock was all it left: cut before its first change, or finished just now
-        return if took == Some(op) {
-            Ok("lock_only")
-        } else {
-            Err(refused("no_record"))
+        return match took {
+            Some((o, true)) if o == op => Ok("revoked"),
+            Some((o, false)) if o == op => Ok("lock_only"),
+            _ => Err(refused("no_record")),
         };
     };
-    let site = site_of(host, code)?;
-    if open.site != code || open.tenant != site.tenant {
+    let site = if host.site_removed(code) {
+        None
+    } else {
+        Some(site_of(host, code)?)
+    };
+    if open.site != code || site.as_ref().is_some_and(|s| s.tenant != open.tenant) {
         return Err(refused("other_site"));
     }
+    let tenant = open.tenant.as_str();
     fp.clone_from(&open.fp);
-    let how = match &open.act {
-        Act::Add(a) => {
-            let (jump, ct) = look(host, held, &site, &open, code)?;
-            let roster = roster_of(host, &site.tenant)?;
-            let seen = seen_of(host, &roster, &site, &open, code, now, jump, ct)?;
+    let how = match (&open.act, &site) {
+        (Act::Add(_), None) => {
+            if left_at_removed(host, held, &open, code)? {
+                return Err(refused("removed_site_line_left"));
+            }
+            "site_removed"
+        }
+        (Act::Add(a), Some(site)) => {
+            let (jump, ct) = look(host, held, site, &open, code)?;
+            let roster = roster_of(host, tenant)?;
+            let seen = seen_of(host, &roster, site, &open, code, now, jump, ct)?;
             judge_add(a, &seen).map_err(refused)?
         }
-        Act::Remove(sites) => {
-            let roster = roster_of(host, &site.tenant)?;
-            if !key_state(&roster, &open.fp).is_some_and(|k| k.revoked) {
-                return Err(refused("remove_again"));
-            }
+        (Act::Remove(sites), _) => {
+            let roster = roster_of(host, tenant)?;
             let mut sites = sites.clone();
             sites.extend(key_of(&roster, &open.fp).into_iter().flat_map(|(_, s)| s));
             sites.sort();
             sites.dedup();
+            // with no site left there is nowhere to ask for the remove again
+            let none_left = sites.iter().all(|s| host.site_removed(s));
+            if !none_left && !key_state(&roster, &open.fp).is_some_and(|k| k.revoked) {
+                return Err(refused("remove_again"));
+            }
             let text = roster.to_string();
             let codes: Vec<&str> = sites.iter().map(String::as_str).collect();
             let read =
                 aib_cloud::roster::parse(&text, &codes).map_err(|_| unread("roster_unread"))?;
             for s in &sites {
+                if host.site_removed(s) {
+                    if left_at_removed(host, held, &open, s)? {
+                        return Err(refused(if none_left {
+                            "removed_site_line_left"
+                        } else {
+                            "remove_again"
+                        }));
+                    }
+                    continue;
+                }
                 let at = match host.site_ssh(s) {
-                    Ok(Some(at)) if at.tenant == site.tenant => at,
+                    Ok(Some(at)) if at.tenant == tenant => at,
                     _ => return Err(unread("site_record")),
                 };
                 let (jump, ct) = look(host, held, &at, &open, s)?;
@@ -1031,12 +1077,31 @@ fn settle_steps(
                     }
                 }
             }
-            "revoked"
+            if none_left {
+                "site_removed"
+            } else {
+                "revoked"
+            }
         }
     };
-    book.close(held, &site.tenant, op)
+    book.close(held, tenant, op)
         .map_err(|_| CmdBad::Stuck("record_kept".to_owned()))?;
     Ok(how)
+}
+
+/// Whether a removed site's jump file still holds the key; the operation's temporary files go.
+fn left_at_removed(
+    host: &mut dyn SshHost,
+    held: &Held,
+    open: &Open,
+    code: &str,
+) -> Result<bool, CmdBad> {
+    host.clear_temps(held, &open.tenant, code, &open.op)
+        .map_err(|_| CmdBad::Unread("temp_files".to_owned()))?;
+    let jump = host
+        .read_jump_keys(code)
+        .map_err(|w| CmdBad::Unread(w.to_owned()))?;
+    Ok(!with_key(&lines_of(&jump), &open.base64).is_empty())
 }
 
 /// The key's lines in the site's two files, read once no write of the operation can land any more
@@ -1096,11 +1161,13 @@ fn seen_of(
 
 /// After a lock taken over: the remove that was cut off holding it is finished as it was allowed
 /// then, and its record closed. An add is left to a person ([`settle`]). How it goes is only in
-/// the host's log: it may be another tenant's, and does not change how this command ends.
-fn finish_old(host: &mut dyn SshHost, held: &Held, op: &str, now: &str) {
+/// the host's log: it may be another tenant's, and does not change how this command ends. Gives
+/// whether a remove was finished.
+fn finish_old(host: &mut dyn SshHost, held: &Held, op: &str, now: &str) -> bool {
+    let mut finished = false;
     let book = Book::beside(&held.paths().lock);
     let (code, fp, result) = match book.find(op) {
-        Ok(None) => return,
+        Ok(None) => return false,
         Err(()) => (
             "-".to_owned(),
             "-".to_owned(),
@@ -1111,7 +1178,10 @@ fn finish_old(host: &mut dyn SshHost, held: &Held, op: &str, now: &str) {
                 Act::Add(_) => "left:add_needs_settle".to_owned(),
                 Act::Remove(_) => {
                     match remove_steps(host, held, &o.site, &o.fp, Who::Recorded, now) {
-                        Ok(d) => d.log_word(),
+                        Ok(d) => {
+                            finished = true;
+                            d.log_word()
+                        }
                         Err(e) => e.word(),
                     }
                 }
@@ -1121,6 +1191,7 @@ fn finish_old(host: &mut dyn SshHost, held: &Held, op: &str, now: &str) {
     };
     let result = format!("{result} op={op}");
     host.log(&log_line(now, "finish", &code, "-", &fp, "-", &result));
+    finished
 }
 
 // --------------------------------------------------------------- the command line
@@ -1285,10 +1356,10 @@ pub fn run(host: &mut dyn SshHost, held: &Held, asked: &Asked, env: &Env) -> (u8
             r
         }
         Asked::Settle { code, op } => {
-            if let Some(op) = env.took {
-                finish_old(host, held, op, env.now);
-            }
-            settle(host, held, code, op, env.now, env.took)
+            let took = env
+                .took
+                .map(|old| (old, finish_old(host, held, old, env.now)));
+            settle(host, held, code, op, env.now, took)
                 .map(|how| serde_json::json!({"settled": true, "how": how}))
         }
     };
@@ -1815,6 +1886,8 @@ mod tests {
         cut: Option<&'static str>,
         /// The temporary files cleared, `<site> <operation>`.
         cleared: Vec<String>,
+        /// The sites removed: no live record, their jump files still there.
+        removed: Vec<&'static str>,
         /// Changes made while TERM, HUP or INT could still end the program.
         unheld: Vec<String>,
     }
@@ -1874,6 +1947,7 @@ mod tests {
                 cut: None,
                 cleared: Vec::new(),
                 unheld: Vec::new(),
+                removed: Vec::new(),
             }
         }
 
@@ -1933,7 +2007,16 @@ mod tests {
     }
 
     impl SshHost for Fake {
+        fn site_removed(&self, code: &str) -> bool {
+            self.removed.contains(&code)
+        }
         fn site_ssh(&self, code: &str) -> Result<Option<SiteSsh>, String> {
+            if self.fails("no_site2") && code == "site2" || self.removed.contains(&code) {
+                return Ok(None);
+            }
+            if self.fails("site2_unread") && code == "site2" {
+                return Err("file_unreadable".into());
+            }
             match self.others.get(code) {
                 Some(o) => Ok(Some(o.site.clone())),
                 None => Ok(self.site.clone()),
@@ -2062,6 +2145,9 @@ mod tests {
                 return Err(WriteBad::RolledBack("readback_differs"));
             }
             self.ct = Some(text.lines().map(str::to_owned).collect());
+            if !again && self.fails("sync_ct") {
+                return Err(WriteBad::Stuck("sync_failed", "ct112".into()));
+            }
             Ok(())
         }
         fn hop_on(&mut self, h: &Held, _c: &str) -> Result<(), String> {
@@ -2085,7 +2171,10 @@ mod tests {
             Ok(Some(self.others.get(code).map_or(self.hop, |o| o.hop)))
         }
         fn clear_temps(&mut self, _h: &Held, _t: &str, c: &str, op: &str) -> Result<(), String> {
-            assert!(self.turns.contains(c), "cleared before the turn was taken");
+            assert!(
+                self.turns.contains(c) || self.removed.contains(&c),
+                "cleared before the turn was taken"
+            );
             self.cleared.push(format!("{c} {op}"));
             Ok(())
         }
@@ -3503,6 +3592,164 @@ mod tests {
         f.hop = false;
         let said = word(go(&d, &mut f, OP_2, &settle_of(OP_CUT)));
         assert_eq!(said, r#"{"how":"revoked","settled":true}"#);
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+    }
+
+    /// Key A opens site1 and site2, site2 gone since.
+    fn two_sites() -> Fake {
+        let mut r = roster(false);
+        r["members"][0]["keys"][0]["sites"] = json!(["site1", "site2"]);
+        Fake::new(&r, &[jump_line(KEY_A)], &[ct_line(KEY_A)], true)
+            .with_site2(&[jump_line(KEY_A)], &[ct_line(KEY_A)])
+    }
+
+    /// 18992 M1 on dc990f13dd: a site removed since does not keep a remove from ending, and the
+    /// tenant's next add goes; its jump file is still narrowed, its container not asked for. A
+    /// record only not there, or not readable, is stuck as ever.
+    #[test]
+    fn a_remove_ends_though_one_of_its_sites_was_removed() {
+        let d = scratch("rm-gone");
+        let mut f = two_sites();
+        for fail in ["no_site2", "site2_unread"] {
+            f.fail = vec![fail];
+            assert_eq!(
+                word(go(&d, &mut f, OP_CUT, &rm(FP_A, "o1"))),
+                "stuck:site_record",
+                "reason: not_removed_taken_as_removed {fail}"
+            );
+            assert_eq!(
+                word(go(&d, &mut f, OP_2, &settle_of(OP_CUT))),
+                "unread:site_record",
+                "{fail}"
+            );
+        }
+        f.fail.clear();
+        f.removed = vec!["site2"];
+        f.calls.clear();
+        f.others.get_mut("site2").unwrap().jump =
+            Before::Was(text_of(&[jump_line(KEY_A)]).into_bytes());
+        assert_eq!(
+            word(go(&d, &mut f, OP_2, &settle_of(OP_CUT))),
+            "refused:remove_again",
+            "reason: line_left_at_a_removed_site"
+        );
+        let said = go(&d, &mut f, OP_2, &rm(FP_A, "o1")).unwrap();
+        assert_eq!(said.rc, 0, "reason: removed_site_is_a_failure {said:?}");
+        assert!(said.out.contains(r#""sites_removed":1"#), "{}", said.out);
+        assert_eq!(f.other("site2").jump, Before::Was(Vec::new()));
+        assert!(!f.calls.iter().any(|c| c == "write_ct@site2"));
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+        // nothing of the key there any more: the file is left as it is
+        f.calls.clear();
+        assert_eq!(go(&d, &mut f, OP_3, &rm(FP_A, "o1")).unwrap().rc, 0);
+        assert!(!f.calls.iter().any(|c| c == "write_jump@site2"));
+        assert_eq!(go(&d, &mut f, OP_4, &add_d()).unwrap().rc, 0);
+    }
+
+    /// settle closes the records of a site removed since: a remove's once the key is in no file, an
+    /// add's once the removed site's jump file does not hold it; never another site's record.
+    #[test]
+    fn settle_closes_the_records_of_a_removed_site() {
+        // a remove stuck on sessions at site1, site2 removed afterwards
+        let d = scratch("settle-gone-rm");
+        let mut f = two_sites();
+        f.fail = vec!["disconnect"];
+        assert_eq!(go(&d, &mut f, OP_CUT, &rm(FP_A, "o1")).unwrap().rc, 7);
+        f.fail.clear();
+        f.removed = vec!["site2"];
+        assert_eq!(
+            word(go(&d, &mut f, OP_2, &settle_of(OP_CUT))),
+            r#"{"how":"revoked","settled":true}"#
+        );
+        // an add killed with its jump line written, then its site removed
+        let d = scratch("settle-gone-add");
+        let mut f = held_a();
+        f.hop = false;
+        f.site.as_mut().unwrap().hop_on = false;
+        f.cut = Some("hop_on");
+        assert_eq!(go(&d, &mut f, OP_CUT, &add_d()), None);
+        f.removed = vec!["site1"];
+        assert_eq!(
+            word(go(&d, &mut f, OP_2, &settle_of(OP_CUT))),
+            "refused:removed_site_line_left"
+        );
+        assert_eq!(open_ops(&d), [OP_CUT]);
+        let other = Asked::Settle {
+            code: "site2".into(),
+            op: OP_CUT.into(),
+        };
+        f.removed = vec!["site1", "site2"];
+        assert_eq!(
+            word(go(&d, &mut f, OP_3, &other)),
+            "refused:other_site",
+            "reason: settled_by_another_removed_site"
+        );
+        f.jump = Before::Absent;
+        assert_eq!(
+            word(go(&d, &mut f, OP_4, &settle_of(OP_CUT))),
+            r#"{"how":"site_removed","settled":true}"#
+        );
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+        // a remove killed before the roster said so, its only site removed: nowhere to ask again
+        let d = scratch("settle-gone-all");
+        let mut f = held_a();
+        f.cut = Some("write_roster");
+        assert_eq!(go(&d, &mut f, OP_CUT, &rm(FP_A, "o1")), None);
+        f.removed = vec!["site1"];
+        assert_eq!(
+            word(go(&d, &mut f, OP_2, &settle_of(OP_CUT))),
+            "refused:removed_site_line_left"
+        );
+        f.jump = Before::Absent;
+        assert_eq!(
+            word(go(&d, &mut f, OP_3, &settle_of(OP_CUT))),
+            r#"{"how":"site_removed","settled":true}"#,
+            "reason: no_way_to_close"
+        );
+    }
+
+    /// 18992 L1 on dc990f13dd: a container write that ended stuck is put back too, so settle can
+    /// close the add; a remove whose write was not synced writes again when it is pressed again.
+    #[test]
+    fn a_container_write_not_synced_is_put_back_or_written_again() {
+        let d = scratch("sync-add");
+        let mut f = held_a();
+        f.fail = vec!["sync_ct"];
+        assert_eq!(word(go(&d, &mut f, OP_CUT, &add_d())), "stuck:sync_failed");
+        assert_eq!(
+            holds(&f, KEY_D),
+            (false, false, false),
+            "reason: line_left_in_the_container"
+        );
+        assert_eq!(
+            word(go(&d, &mut f, OP_2, &settle_of(OP_CUT))),
+            r#"{"how":"nothing_written","settled":true}"#
+        );
+        let d = scratch("sync-rm");
+        let mut f = held_a();
+        f.fail = vec!["sync_ct"];
+        assert_eq!(
+            word(go(&d, &mut f, OP_CUT, &rm(FP_A, "o1"))),
+            "stuck:ct_keys"
+        );
+        assert_eq!(open_ops(&d), [OP_CUT]);
+        assert_eq!(go(&d, &mut f, OP_2, &rm(FP_A, "o1")).unwrap().rc, 0);
+        assert_eq!(f.calls.iter().filter(|c| *c == "write_ct").count(), 2);
+        assert_eq!(open_ops(&d), Vec::<String>::new());
+    }
+
+    /// 18992 N1 on dc990f13dd: settle that finished the remove it took the lock from says so.
+    #[test]
+    fn settle_says_revoked_when_it_finished_the_remove() {
+        let d = scratch("settle-finish");
+        let mut f = held_a();
+        f.cut = Some("write_ct");
+        assert_eq!(go(&d, &mut f, OP_CUT, &rm(FP_A, "o1")), None);
+        assert_eq!(
+            word(go(&d, &mut f, OP_2, &settle_of(OP_CUT))),
+            r#"{"how":"revoked","settled":true}"#
+        );
+        assert!(!f.jump_text().contains(KEY_A));
         assert_eq!(open_ops(&d), Vec::<String>::new());
     }
 

@@ -253,3 +253,43 @@ k opstore.rs '        Err(e) => return Err(format!("{e}; nothing was changed")),
         Err(e) => return Err(format!("{e}; nothing was changed")),
     };' \
   sshkeycmd::tests::the_command_reads_the_key_off_the_lock_and_a_remove_waits_for_a_busy_one
+# RH57 a site whose record is nowhere is taken as removed (18992 M1 on dc990f13dd; red on absent_taken_as_removed)
+k sshkeyhost.rs '            .is_some_and(|v| v.get("site").and_then(Value::as_str) == Some(code))' \
+  '            .map_or(true, |v| v.get("site").and_then(Value::as_str) == Some(code)) // knife' \
+  sshkeyhost::tests::a_site_is_removed_only_when_its_record_says_so
+# RH58 a live record that cannot be read is taken as removed (red on live_taken_as_removed)
+k sshkeyhost.rs '        if !matches!(self.record(code), Ok(None)) {' \
+  '        if self.record(code).is_err() && !valid_code(code) { // knife' \
+  sshkeyhost::tests::a_site_is_removed_only_when_its_record_says_so
+# RH59 a removed site is a failure of the remove (red on removed_site_is_a_failure)
+k sshkeycmd.rs '        Ok(None) if removed => {' \
+  '        Ok(None) if removed && done.sites_removed > 99 => { // knife' \
+  sshkeycmd::tests::a_remove_ends_though_one_of_its_sites_was_removed
+# RH60 a site with no record is taken as removed by the remove (red on not_removed_taken_as_removed)
+k sshkeycmd.rs '        Ok(None) if removed => {' \
+  '        Ok(None) if removed || failed.is_none() => { // knife' \
+  sshkeycmd::tests::a_remove_ends_though_one_of_its_sites_was_removed
+# RH61 a container write that ended stuck is not put back (18992 L1; red on line_left_in_the_container)
+k sshkeycmd.rs '        if matches!(e, WriteBad::Stuck(..)) {' \
+  '        if matches!(e, WriteBad::Stuck(..)) && false { // knife' \
+  sshkeycmd::tests::a_container_write_not_synced_is_put_back_or_written_again
+# RH62 an add at a removed site is closed with its jump line there
+k sshkeycmd.rs '            if left_at_removed(host, held, &open, code)? {' \
+  '            if left_at_removed(host, held, &open, code)? && false { // knife' \
+  sshkeycmd::tests::settle_closes_the_records_of_a_removed_site
+# RH63 a remove whose every site was removed can only be asked for again (red on no_way_to_close)
+k sshkeycmd.rs '            if !none_left && !key_state(' \
+  '            if !key_state(' \
+  sshkeycmd::tests::settle_closes_the_records_of_a_removed_site
+# RH64 a record is settled by the name of another removed site (red on settled_by_another_removed_site)
+k sshkeycmd.rs '    if open.site != code || site' \
+  '    if site' \
+  sshkeycmd::tests::settle_closes_the_records_of_a_removed_site
+# RH65 settle says lock_only though it finished the remove (18992 N1)
+k sshkeycmd.rs '            Some((o, true)) if o == op => Ok("revoked"),' \
+  '            Some((o, true)) if o == op => Ok("lock_only"), // knife' \
+  sshkeycmd::tests::settle_says_revoked_when_it_finished_the_remove
+# RH66 a remove is settled with the key in a removed site's jump file (red on line_left_at_a_removed_site)
+k sshkeycmd.rs '                    if left_at_removed(host, held, &open, s)? {' \
+  '                    if left_at_removed(host, held, &open, s)? && false { // knife' \
+  sshkeycmd::tests::a_remove_ends_though_one_of_its_sites_was_removed

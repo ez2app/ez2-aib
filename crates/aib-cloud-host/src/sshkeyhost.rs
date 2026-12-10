@@ -98,6 +98,8 @@ impl Exec for SysExec {
 #[derive(Debug, Clone)]
 pub struct HostPaths {
     pub records: PathBuf,
+    /// The records of the sites removed.
+    pub removed: PathBuf,
     pub rosters: PathBuf,
     pub firewall: PathBuf,
     pub keys_dir: PathBuf,
@@ -112,6 +114,7 @@ impl HostPaths {
     pub fn host() -> Self {
         HostPaths {
             records: PathBuf::from(crate::rostercmd::RECORDS),
+            removed: PathBuf::from(crate::sitecreatecmd::REMOVED_RECORDS),
             rosters: PathBuf::from(crate::cfdns::ROSTERS),
             firewall: PathBuf::from("/etc/pve/firewall"),
             keys_dir: PathBuf::from(aib_cloud::sshkey::KEYS_DIR),
@@ -629,6 +632,18 @@ impl<E: Exec> SshHost for RealHost<E> {
         }))
     }
 
+    fn site_removed(&self, code: &str) -> bool {
+        if !matches!(self.record(code), Ok(None)) {
+            return false;
+        }
+        let path = self.paths.removed.join(format!("{code}.json"));
+        read_capped(&path, FILE_MAX)
+            .ok()
+            .flatten()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .is_some_and(|v| v.get("site").and_then(Value::as_str) == Some(code))
+    }
+
     fn roster_text(&self, tenant: &str) -> Result<Option<String>, String> {
         if !valid_code(tenant) {
             return Err("tenant_id".to_owned());
@@ -1122,6 +1137,7 @@ mod tests {
         RealHost {
             paths: HostPaths {
                 records: d.join("sites"),
+                removed: d.join("removed"),
                 rosters: d.join("rosters"),
                 firewall: d.join("fw"),
                 keys_dir: d.join("keys"),
@@ -1972,6 +1988,27 @@ mod tests {
             )),
             Err(WriteBad::Refused("input_cut"))
         );
+    }
+
+    /// Removed is said only by the record among the removed ones, never by a live record that is
+    /// not there (18992 M1 on dc990f13dd).
+    #[test]
+    fn a_site_is_removed_only_when_its_record_says_so() {
+        let d = scratch("removed");
+        let h = host(&d, Fake::default());
+        assert!(!h.site_removed("site9"), "reason: absent_taken_as_removed");
+        fs::create_dir(d.join("removed")).unwrap();
+        let gone = d.join("removed/site9.json");
+        for other in ["", "{}", r#"{"site": "site8"}"#] {
+            fs::write(&gone, other).unwrap();
+            assert!(!h.site_removed("site9"), "{other:?}");
+        }
+        fs::write(&gone, r#"{"site": "site9"}"#).unwrap();
+        assert!(h.site_removed("site9"));
+        assert!(!h.site_removed("../site9"));
+        // a live record, readable or not, comes first
+        fs::write(d.join("sites/site9.json"), "x").unwrap();
+        assert!(!h.site_removed("site9"), "reason: live_taken_as_removed");
     }
 
     #[test]

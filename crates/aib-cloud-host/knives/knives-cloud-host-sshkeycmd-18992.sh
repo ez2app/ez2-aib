@@ -59,8 +59,10 @@ sc '        stuck |= back.is_err();' \
    '        stuck |= back.is_err() && false; // knife' \
    a_failed_add_puts_back_what_it_wrote_last_first
 # SC13 the container's file is not put back
-sc '    undo.push(Undo::Ct(text_of(ct_before)));' \
-   '    let _ = Undo::Ct(text_of(ct_before)); // knife' \
+sc '    undo.push(Undo::Ct(text_of(ct_before)));
+    // 3. the jump file' \
+   '    let _ = Undo::Ct(text_of(ct_before)); // knife
+    // 3. the jump file' \
    a_failed_add_puts_back_what_it_wrote_last_first
 # SC14 the jump file is not put back when the hop does not come on
 sc '        Ok(b) => undo.push(Undo::Jump(b)),' \

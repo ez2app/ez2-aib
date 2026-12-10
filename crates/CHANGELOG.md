@@ -22,6 +22,7 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
   of an ssh-key command that was killed takes it over, and finishes the remove that was cut off.
   New: `site ssh-key settle <site> <operation>` closes a record once nothing, or all, of that
   operation is on the host, and otherwise says what to do first.
+  A site removed since no longer keeps a remove, or a record, from ending (`sites_removed`).
 
 ## 0.2.0-preview.19 — 2026-12-09
 

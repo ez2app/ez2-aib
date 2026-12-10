@@ -4,7 +4,11 @@
 //! synced before its first change and removed once it is done or cleanly put back. **A record
 //! there means not finished**, however the host lock went away: the tenant's next `add` is
 //! refused until it is closed. A record names one public key and how that key stood before; never
-//! the whole roster, never a private key. Linux host only; nothing here is for Windows.
+//! the whole roster, never a private key. A record that cannot be read (`unread:open_record`) is
+//! looked at by the host's root: the log's last line of that operation names the key and the
+//! site; `site ssh-key remove` takes the key away (a record never stops a remove), and once its
+//! lines are gone from both files the record is moved out of the folder by hand (18992 N3).
+//! Linux host only; nothing here is for Windows.
 
 use crate::opstore::{sync_dir, Held};
 use aib_cloud::op::valid_op_id;
