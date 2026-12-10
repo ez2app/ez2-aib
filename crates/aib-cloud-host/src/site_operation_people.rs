@@ -272,13 +272,13 @@ mod tests {
             };
             assert_eq!(vouch("m-01", &[v]), None, "reason: vouch_{i}");
         }
-        for until in [
+        for end in [
             "",
             "2027-03-01",
             "2027-03-01T00:00:30Z",
             "2027-02-30T00:00:00Z",
         ] {
-            assert_eq!(until(&OF, &WHO, until), None, "reason: until_{until}");
+            assert_eq!(until(&OF, &WHO, end), None, "reason: until_{end}");
         }
         for of in [
             Access { code: "abcd", ..OF },
