@@ -153,3 +153,28 @@ k cards.rs '    if card.key != shown.key {' '    if card.key != shown.key && fal
 # CG41 a card of another customer's computer comes in
 k cards.rs '    if computer.customer != customer {' '    if computer.customer != customer && false { // knife' \
   cards::tests::anything_else_shown_is_refused
+# ---- 18992's review: stoplist.rs, revokedkeys.rs, ca.pub
+# CG42 a list that lost its first line reads as an empty one
+k stoplist.rs '        let body = text.strip_prefix(HEAD)?;' '        let body = text.strip_prefix(HEAD).unwrap_or(""); // knife' \
+  stoplist::tests::a_list_that_cannot_be_read_is_never_an_empty_one
+# CG43 a new stop takes the old ones out
+k stoplist.rs '    let mut text = old.text.clone();' '    let mut text = HEAD.to_owned(); // knife' \
+  stoplist::tests::it_only_grows
+# CG44 ssh keys take the room of a stop
+k stoplist.rs '    if text.len() > MAX || (adds_ssh_key && of_ssh_keys > SSH_KEYS_MAX) {' \
+  '    if text.len() > MAX || (adds_ssh_key && of_ssh_keys > SSH_KEYS_MAX * 2) { // knife' \
+  stoplist::tests::ssh_keys_never_take_the_room_of_a_stop
+# CG45 a list that did not read back as written is said to be a stop
+k stoplist.rs '    if back.text != text {' '    if back.text != text && false { // knife' \
+  stoplist::tests::a_list_that_reads_back_otherwise_is_not_a_stop
+# CG46 a list of revoked keys that holds others than the stopped ones takes the name
+k revokedkeys.rs '        != want.iter().map(|k| (*k).to_owned()).collect()' \
+  '        != want.iter().map(|k| (*k).to_owned()).collect() && false // knife' \
+  revokedkeys::tests::a_wrong_one_never_takes_the_name
+# CG47 a customer's own key goes into sshd's list
+k revokedkeys.rs '        .filter(|r| r.kind == Kind::Key)' '        .filter(|r| matches!(r.kind, Kind::Key | Kind::SshKey)) // knife' \
+  revokedkeys::tests::it_holds_exactly_the_connection_keys
+# CG48 a signing key commented out counts as there
+k cardwrite.rs "        let there = |l: &str| !l.starts_with('#') && key(l) == key(&made.ca_line);" \
+  "        let there = |l: &str| key(l.trim_start_matches('#')) == key(&made.ca_line); // knife" \
+  cardwrite::tests::a_signing_key_commented_out_is_written_again

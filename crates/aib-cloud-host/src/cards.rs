@@ -312,6 +312,7 @@ pub fn member(at: &Place, tenant: &str, id: &str) -> Result<(Vec<Role>, Scope), 
     let m_raw = raw
         .get("members")
         .and_then(|l| l.get(i))
+        .filter(|r| r.get("identity_id").and_then(|v| v.as_str()) == Some(id))
         .ok_or("roster_unread")?;
     if m_raw.get("revoked").is_some_and(|r| !r.is_null()) {
         return Err("member_removed");

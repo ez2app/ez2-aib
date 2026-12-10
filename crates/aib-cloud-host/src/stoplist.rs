@@ -629,6 +629,24 @@ pub(crate) mod tests {
         assert_eq!(r, Ok(()), "reason: asked_while_held");
     }
 
+    /// What was written does not read back whole: not said to be stopped.
+    #[test]
+    fn a_list_that_reads_back_otherwise_is_not_a_stop() {
+        fn loses_the_last(p: &Path, uid: u32, max: usize) -> Option<String> {
+            let t = plain(p, uid, max)?;
+            let cut = t.trim_end().rfind('\n').map_or(t.len(), |i| i + 1);
+            t.get(..cut).map(str::to_owned)
+        }
+        let d = Scratch::new("stop");
+        empty(&d.0);
+        let at = Place {
+            read_policy: loses_the_last,
+            ..place(&d.0)
+        };
+        let r = add(&at, 7, &all(), "ref-1");
+        assert_eq!(r, Err(Bad::Unwritten), "reason: read_back");
+    }
+
     /// A temporary file a dead writer left does not stop the next stop.
     #[test]
     fn a_left_temporary_file_is_cleared() {

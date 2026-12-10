@@ -117,6 +117,14 @@ fn owners_with(
     Ok(Some(text))
 }
 
+/// The card in `cards/<name>`; one that does not read is named to root, who has to look at it.
+fn card_named(at: &At, name: &str) -> Result<Card, &'static str> {
+    at.cards.card(name).ok_or_else(|| {
+        eprintln!("not a card: {:?}", at.cards.etc.join("cards").join(name));
+        "cards_unread"
+    })
+}
+
 /// Every other card's connection key; a file that is not a card stops it (it might be the one).
 fn key_on_another(at: &At, serial: &str, key: &str) -> Result<bool, &'static str> {
     let dir = std::fs::read_dir(at.cards.etc.join("cards")).map_err(|_| "cards_unread")?;
@@ -128,7 +136,7 @@ fn key_on_another(at: &At, serial: &str, key: &str) -> Result<bool, &'static str
         if name == serial || (name.starts_with('.') && name.ends_with(".new")) {
             continue;
         }
-        found |= at.cards.card(name).ok_or("cards_unread")?.key == key;
+        found |= card_named(at, name)?.key == key;
     }
     Ok(found)
 }
@@ -191,7 +199,8 @@ pub fn plan(
             if !same {
                 return Err("computer_of_another");
             }
-            // an ended computer is a new one, with a new key; except the very same card again
+            // an ended computer does not come back, not with the very same card either: it is a
+            // new one, with a new key
             if c.end <= now {
                 return Err("computer_ended");
             }
@@ -342,7 +351,8 @@ pub fn apply(at: &At, made: &Made, bind: &dyn Bind) -> Result<(), Failed> {
         // last: from here on sshd takes the certificate
         let ca = read(at, "", CA_FILE).ok_or(("ca", "unread"))?;
         let key = |l: &str| l.split(' ').nth(1).map(str::to_owned);
-        if !ca.lines().any(|l| key(l) == key(&made.ca_line)) {
+        let there = |l: &str| !l.starts_with('#') && key(l) == key(&made.ca_line);
+        if !ca.lines().any(there) {
             let text = with_line(Some(ca), &made.ca_line).map_err(|w| ("ca", w))?;
             put(at, &mut undo, "", CA_FILE, &text).map_err(|w| ("ca", w))?;
         }
@@ -410,7 +420,7 @@ fn newest_card(at: &At, id: &str, now: u64) -> Result<u64, &'static str> {
         if name.starts_with('.') && name.ends_with(".new") {
             continue;
         }
-        let card = at.cards.card(name).ok_or("cards_unread")?;
+        let card = card_named(at, name)?;
         if card.computer != id {
             continue;
         }
@@ -733,6 +743,20 @@ mod tests {
         let made = planned(&h, &again, &cert()).unwrap();
         h.with(|at| apply(at, &made, &book)).unwrap();
         assert_eq!(files(&h), after, "reason: again");
+    }
+
+    /// sshd does not read a line that is commented out: it is not the signing key being there.
+    #[test]
+    fn a_signing_key_commented_out_is_written_again() {
+        let h = host();
+        h.write("ez2/ca.pub", "#ssh-ed25519 QkJC taken out\n");
+        let made = planned(&h, &ask(), &cert()).unwrap();
+        h.with(|at| apply(at, &made, &Book::default())).unwrap();
+        assert_eq!(
+            fs::read_to_string(h.0 .0.join("ez2/ca.pub")).unwrap(),
+            format!("#ssh-ed25519 QkJC taken out\nssh-ed25519 QkJC ez2-card-{NEW}\n"),
+            "reason: commented_out"
+        );
     }
 
     /// Whatever fails, what this run made is out again and what was there is as it was.
