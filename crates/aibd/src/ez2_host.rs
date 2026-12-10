@@ -1631,6 +1631,26 @@ fn too_long(out: &[u8]) -> bool {
 #[cfg(test)]
 const REFUSED_PORT: u16 = 1;
 
+/// A data folder with one live owner card and an endpoint nobody listens on (another module's
+/// tests: a call goes as far as the host and no further).
+#[cfg(test)]
+pub(crate) fn test_owner_card(data: &Path) {
+    let row = Row {
+        id: "z_test".into(),
+        code: "0a1b2c3d4e5f6071".into(),
+        customer: "t-test".into(),
+        role: "owner".into(),
+        key_id: "ez2s-0a1b2c3d4e5f6071-test".into(),
+        expires_at: now_unix() + 3600,
+        ca_fp: String::new(),
+    };
+    save(data, &[row]).expect("reason: card_not_kept");
+    let hk = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPW6J+8Kcb9DzDq2/Eg9cOruVAEpknSGP4ysyp2Fw9q3";
+    let text = format!("addr 127.0.0.1\nport {REFUSED_PORT}\nhostkey {hk}\n");
+    std::fs::write(dir(data).join(ENDPOINT), text).expect("reason: endpoint_not_kept");
+    assert!(endpoint_of(data).is_some() && load(data).len() == 1);
+}
+
 pub(crate) fn gate_read(
     data: &Path,
     row: &Row,

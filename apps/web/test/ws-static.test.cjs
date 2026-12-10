@@ -993,6 +993,11 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(X.apModeOf('zzz').join() === 'zzz,最高' && X.apDan('zzz') === 4 && X.apDan('constructor') === 4 && X.apModeOf('constructor')[1] === '最高' && X.apModeOf('').join() === '討論研究,低' && X.apDan('') === 1 && X.seatModeTag('zzz').includes('危險程度:最高') && X.seatModeTag('') === '', 'reason: unknown_mode_shown_as_safe');
   ok(ws.includes("m = x.mode || 'safe';") && ws.includes('<em class="adang d${apDan(m)}">${esc(apModeOf(m)[0])}</em>') && ws.includes("sel = AP_LEVEL[A.mode] ? A.mode : A.mode ? 'dgrs' : 'safe'") && ws.includes('· ${apModeOf(A.mode)[0]} · ${pn}') && ws.includes('<em class="adang d${apDan(A.mode)}">危險程度:${esc(apModeOf(A.mode)[1])}</em>') && !/AP_MODE\[A\.mode\] \|\| AP_MODE\.safe/.test(ws), 'reason: mode_falls_back_to_safe');
   ok(ws.includes("b.mode === 'host' ? '管理主機:危險程度高' : b.mode === 'site' ? '管理網站:危險程度高(推程式另外開窗)' : FP_MODE[b.mode] || b.mode + ':不認得的模式,當成最高危險', b.mode !== 'safe' && b.mode !== 'work']"), 'reason: fp_card_host_not_marked');
+  { // 一位只管一個網址:送出前多於一站就不送,四語都有這句
+    const i = ws.indexOf("if (body.mode === 'site') {"), L = ws.slice(i, ws.indexOf('\n', i)), run = new Function('A', 'body', 'ssCode', 'ssW', 'render', L + '\nreturn body;');
+    const go = (sites, provider = 'claude') => { const A = { sites, provider }, r = run(A, { mode: 'site' }, (c) => /^[a-z0-9-]+$/.test(c), (k) => k, () => 'stopped'); return r === 'stopped' ? A.msg : r.sites.join(); };
+    ok(go(['s-a1']) === 's-a1' && go(['s-a1', 's-b2']) === 'one' && go([]) === 'none' && go(['s-a1'], 'codex') === 'claudeOnly', 'reason: site_seat_one_site_page ' + go(['s-a1', 's-b2']));
+    ok((ws.slice(ws.indexOf('const SS_W = {'), ws.indexOf('const ssW =')).match(/ one: '/g) || []).length === 4, 'reason: site_seat_one_site_words'); }
   // 08de5 管理網站席(DESIGN-jn-siteseat r2):名字與高危險,跟管理主機同級
   ok(X.apModeOf('site').join() === '管理網站,高' && X.apDan('site') === 3 && X.seatModeTag('site').includes('smode d3'), 'reason: site_mode_level');
 }
