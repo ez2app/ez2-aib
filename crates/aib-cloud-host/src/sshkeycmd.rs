@@ -2053,9 +2053,11 @@ pub(crate) mod tests {
         owed: std::cell::OnceCell<crate::stoplist::tests::Scratch>,
         stages: std::collections::BTreeSet<String>,
         /// Whose each computer is; nobody's name: its file does not read.
-        computers: std::collections::BTreeMap<String, String>,
+        pub(crate) computers: std::collections::BTreeMap<String, String>,
         /// How often the jump account's connections were cut without the host lock.
-        jump_cuts: usize,
+        pub(crate) jump_cuts: usize,
+        /// The roster another operation has written by the second cut.
+        roster_next: Option<String>,
     }
 
     /// How many of TERM, HUP and INT this thread holds back.
@@ -2120,6 +2122,7 @@ pub(crate) mod tests {
                 stages: std::collections::BTreeSet::new(),
                 computers: std::collections::BTreeMap::new(),
                 jump_cuts: 0,
+                roster_next: None,
             }
         }
 
@@ -2657,9 +2660,14 @@ pub(crate) mod tests {
             }
             Ok(())
         }
-        fn pause(&mut self) {}
+        fn pause(&mut self) {
+            if let Some(r) = self.roster_next.take() {
+                self.roster = r;
+            }
+        }
+        // the moment of the operations, before every key's end
         fn now(&self) -> u64 {
-            1_800_000_000
+            1_796_860_800
         }
         fn owed_at(&self) -> (PathBuf, PathBuf) {
             let d = self
@@ -2824,6 +2832,25 @@ pub(crate) mod tests {
         stopping(d, busy, |at| crate::stopline::run(&args, f, at))
     }
 
+    #[test]
+    fn the_timer_cuts_an_end_though_the_list_does_not_read() {
+        let (mut f, ..) = two_keys();
+        f.roster = f
+            .roster
+            .replace("2027-01-01T00:00:00Z", "2026-12-09T00:00:00Z");
+        let was = f.stopped.take();
+        let d = scratch("timer-ends");
+        // another operation holds the host lock: an end does not wait for it
+        let s = say(&mut f, &d, true, "resume");
+        assert_eq!((s.rc, f.jump_cuts), (3, 2), "{s:?}");
+        assert!(s.err.starts_with("unread:"), "{s:?}");
+        let v: Value = serde_json::from_str(&s.out).unwrap();
+        assert_eq!(v["ends"], json!([{"at": "site1", "why": null}]));
+        f.stopped = was;
+        let s = say(&mut f, &d, false, "resume");
+        assert_eq!((s.rc, s.out, f.jump_cuts), (0, String::new(), 2));
+    }
+
     /// Busy is 7 and says so; the timer ends it with 0, then says nothing at all.
     #[test]
     fn the_stop_command_says_how_far_it_came() {
@@ -2941,6 +2968,92 @@ pub(crate) mod tests {
             assert_eq!(s.rc, 0, "{s:?}");
             assert_eq!(say(&mut f, &d, false, "resume").out, "");
         }
+    }
+
+    /// An extend by C2 has made the person with key D, whom C1 let in, C2's; it fails and puts the
+    /// roster back. C1 (or its member) stopped in between, whenever the roster comes back: not done
+    /// before the person is out (afb95 REVIEW-stop-computer-member M1).
+    #[test]
+    fn who_was_anothers_for_a_moment_is_still_put_out() {
+        for line in [computer(C1), O1.to_owned()] {
+            // put back while the stop is cutting
+            let (mut f, [_, _, d_fp]) = let_in();
+            let d = scratch("whom-moment");
+            let back = f.roster.clone();
+            f.roster = extended(&back);
+            f.roster_next = Some(back);
+            let s = say(&mut f, &d, false, &line);
+            assert_eq!(s.rc, 8, "reason: done_without_looking_again {line} {s:?}");
+            assert!(s.out.contains("key_not_stopped"), "{s:?}");
+            put_out_by_the_timer(&mut f, &d, &d_fp);
+
+            // the extend still going on, and C1 without a key of its own to clean up
+            let (mut f, [_, _, d_fp]) = let_in();
+            let d = scratch("whom-moment-busy");
+            let mut r: Value = serde_json::from_str(&f.roster).unwrap();
+            r["members"][0]["keys"] = json!([]);
+            let back = r.to_string();
+            f.roster = extended(&back);
+            let s = say(&mut f, &d, true, &line);
+            assert_eq!(s.rc, 7, "reason: done_without_the_lock {line} {s:?}");
+            f.roster = back.clone();
+            put_out_by_the_timer(&mut f, &d, &d_fp);
+
+            // the extend killed half-way, its record there
+            let (mut f, [_, _, d_fp]) = let_in();
+            let d = scratch("whom-moment-killed");
+            f.roster = extended(&back);
+            let op = "20261210T000000Z-5a5b5c5d";
+            let state = KeyState {
+                expires: None,
+                sites: vec!["site1".to_owned()],
+                revoked: false,
+            };
+            let record = Open {
+                op: op.to_owned(),
+                tenant: "t1".to_owned(),
+                site: "site1".to_owned(),
+                fp: d_fp.clone(),
+                base64: KEY_D.split(' ').nth(1).unwrap().to_owned(),
+                by: "a1".to_owned(),
+                act: Act::Add(AddNote {
+                    ticket: "ticket-1".to_owned(),
+                    kind: "renew".to_owned(),
+                    before: Some(state.clone()),
+                    after: state,
+                    jump: Vec::new(),
+                    ct: Vec::new(),
+                    hop: true,
+                }),
+            };
+            let book = Book::beside(&d.join("host.lock"));
+            locked(&d, |h| book.put(h, &record)).unwrap();
+            let s = say(&mut f, &d, false, &line);
+            assert_eq!(s.rc, 7, "reason: done_with_an_open_record {line} {s:?}");
+            assert!(s.out.contains("unfinished"), "{s:?}");
+            f.roster = back;
+            locked(&d, |h| book.close(h, "t1", op)).unwrap();
+            put_out_by_the_timer(&mut f, &d, &d_fp);
+        }
+    }
+
+    /// The roster as an extend by C2 writes it.
+    fn extended(roster: &str) -> String {
+        let mut r: Value = serde_json::from_str(roster).unwrap();
+        r["members"][2]["sponsor"] = json!(C2);
+        r.to_string()
+    }
+
+    fn put_out_by_the_timer(f: &mut Fake, d: &Path, fp: &str) {
+        assert!(f.jump_text().contains(KEY_D));
+        let s = say(f, d, false, "resume");
+        assert_eq!(s.rc, 0, "{s:?}");
+        assert!(
+            !f.jump_text().contains(KEY_D),
+            "reason: timer_never_returns"
+        );
+        assert!(f.stopped().unwrap().ssh_key("t1", fp));
+        assert_eq!(say(f, d, false, "resume").out, "");
     }
 
     /// Adding somebody else to the site meanwhile writes no line for who goes with a computer.

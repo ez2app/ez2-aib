@@ -97,7 +97,7 @@ struct ToCut {
 }
 
 /// A debt that can be written in neither place is cut in every tenth minute only, not by every run.
-const UNWRITTEN_MINUTES: u64 = 10;
+pub(crate) const UNWRITTEN_MINUTES: u64 = 10;
 
 /// Shuts `keys` out of every site of `tenant`. `named`: for each key, the sites its source file or
 /// the roster says it is at (cut even when the file there has no line of it any more).
@@ -197,7 +197,7 @@ pub fn block(
     left
 }
 
-const UNWRITTEN: &str = "mark_unwritten";
+pub(crate) const UNWRITTEN: &str = "mark_unwritten";
 
 fn all(site: Option<&str>, word: String) -> Left {
     Left {

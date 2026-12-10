@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# SP1-SP39 (001c4 12-10, DESIGN-gate-signed-ops r8 12): letting a person in by ssh, and for longer, on the host; the
+# SP1-SP36 (001c4 12-10, DESIGN-gate-signed-ops r8 12): letting a person in by ssh, and for longer, on the host; the
 # customer's log of it; a site's own host key; stopping them; what an owner reads of it. Each knife must turn its own test red. Run from the repo root.
 set -eo pipefail
 set -eu
@@ -15,7 +15,7 @@ k sshpeople.rs '        Ok(Some(s)) if s.tenant == ask.tenant => s,' '        Ok
 # SP4 a stopped key
 k sshpeople.rs '    if stopped.ssh_key(&ask.tenant, &ask.fingerprint) {' '    if stopped.ssh_key(&ask.tenant, &ask.fingerprint) && false { // knife' sshpeople::tests::what_is_not_in_order_lets_nobody_in
 # SP5 the person of a computer stopped a moment ago
-k sshpeople.rs '            if stopped.computer(&sponsor) {' '            if stopped.computer(&sponsor) && false { // knife' sshpeople::tests::a_stopped_sponsor_s_person_is_not_let_in_for_longer
+k sshpeople.rs '            if out.contains(&ask.fingerprint) {' '            if out.contains(&ask.fingerprint) && false { // knife' sshpeople::tests::a_stopped_sponsor_s_person_is_not_let_in_for_longer
 # SP6 let in though the customer's log does not say so
 k sshpeople.rs '        (looks.log)(&ask.tenant, &line).map_err(|()| refused("log_unwritten"))' '        (looks.log)(&ask.tenant, &line).or_else(|()| Ok(())) // knife' sshpeople::tests::nobody_is_let_in_unlogged
 # SP7 over anybody's half
@@ -78,9 +78,3 @@ k sshkeycmd.rs '        _ => Err(CmdBad::Stuck("hop_between".to_owned())),' '   
 k sshkeycmd.rs '            Ok(Some(false)) => WriteBad::RolledBack("hop_failed"),' '            Ok(_) => WriteBad::RolledBack("hop_failed"), // knife' sshkeycmd::tests::a_failed_add_puts_back_what_it_wrote_last_first
 # SP36 on in the record only, and written all the same
 k sshkeycmd.rs '    if site.hop_on && host.hop_state(code) != Ok(Some(true)) {' '    if site.hop_on && host.hop_state(code) != Ok(Some(true)) && false { // knife' sshkeycmd::tests::a_failed_add_puts_back_what_it_wrote_last_first
-# SP37 a stopped sponsor's person is written again with the next one
-k sshkeycmd.rs '            || m.sponsor.as_ref().is_some_and(|s| stopped.computer(s));' '            || m.sponsor.as_ref().is_some_and(|s| stopped.computer(s) && false); // knife' sshpeople::tests::letting_one_in_does_not_bring_back_a_stopped_sponsor_s_person
-# SP38 and put back after a write that failed
-k sshkeyhost.rs '                        !keys.iter().any(|k| out.contains(k))' '                        !keys.iter().any(|k| out.contains(k) && false) // knife' sshkeyhost::tests::a_line_is_not_written_once_its_sponsor_is_stopped
-# SP39 a sponsor that cannot be told is one that is not stopped
-k sshkeyhost.rs '                Err(_) => Err(stoplist::Bad::Unread),' '                Err(_) => self.read_stopped(), // knife' sshkeyhost::tests::a_line_is_not_written_once_its_sponsor_is_stopped

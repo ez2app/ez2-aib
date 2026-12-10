@@ -6,7 +6,8 @@
 //! - `stop computer <c-…> --ref <word>`, `stop member <tenant> <member> --ref <word>`: them, their own
 //!   SSH keys and everybody they let in ([`crate::stopwhom`]). With `--list` in place of `--ref <word>`
 //!   nothing is changed: who would go with them, for the sheet that asks first;
-//! - `stop resume`: what is not ended yet, for the timer. Prints nothing when there is nothing to do.
+//! - `stop resume`: what is not ended yet, and the connections of a key whose end came
+//!   ([`crate::stopexpiry`]: `ends`), for the timer. Prints nothing when there is nothing to do.
 //!
 //! What it did is one JSON line on stdout, whatever the exit code: 0 done, 7 shut out and still to be
 //! cleaned up, 8 may still get in, the heaviest of them. A refusal is a word on stderr: 2 nothing of
@@ -17,6 +18,7 @@ use crate::opstore::LockPaths;
 use crate::sshkeycmd::{key_of, Said};
 use crate::sshkeyopen::Book;
 use crate::stopcmd::{found, resume, stop_keys, stop_whom, At, Ended, StopHost, WhomEnded};
+use crate::stopexpiry::{cut_ended, Cut};
 use crate::stoplist::{why_ok, Kind};
 use crate::stopwhom::{Found, Whom};
 use serde_json::{json, Value};
@@ -150,10 +152,11 @@ fn refused(rc: u8, word: &str) -> Said {
 pub fn run(args: &[String], host: &mut dyn StopHost, at: &At) -> Said {
     let (ended, whoms) = match parse(args) {
         Err(w) => return refused(2, &format!("refused:{w}")),
-        Ok(Asked::Resume) => match resume(host, at) {
-            Ok(e) => e,
-            Err(w) => return refused(3, &format!("unread:{w}")),
-        },
+        Ok(Asked::Resume) => {
+            let stops = resume(host, at);
+            // an end is cut though the stops could not be read
+            return timer_said(stops, &cut_ended(host));
+        }
         Ok(Asked::Whom { whom, why }) => {
             let found = found(host, &whom);
             let listed = host.stopped().map_or(true, |l| whom.listed(&l));
@@ -173,18 +176,35 @@ pub fn run(args: &[String], host: &mut dyn StopHost, at: &At) -> Said {
             (stop_keys(host, at, &[(tenant, fp)], &why), Vec::new())
         }
     };
-    if ended.is_empty() && whoms.is_empty() {
+    said(&ended, &whoms, &[])
+}
+
+fn timer_said(stops: Result<(Vec<Ended>, Vec<WhomEnded>), String>, ends: &[Cut]) -> Said {
+    match stops {
+        Ok((ended, whoms)) => said(&ended, &whoms, ends),
+        Err(w) => Said {
+            rc: 3,
+            err: format!("unread:{w}"),
+            ..said(&[], &[], ends)
+        },
+    }
+}
+
+fn said(ended: &[Ended], whoms: &[WhomEnded], ends: &[Cut]) -> Said {
+    if ended.is_empty() && whoms.is_empty() && ends.is_empty() {
         return refused(0, "");
     }
     let codes = ended.iter().map(Ended::exit_code);
     Said {
         rc: codes
             .chain(whoms.iter().map(WhomEnded::exit_code))
+            .chain(ends.iter().map(|c| if c.why.is_some() { 8 } else { 0 }))
             .max()
             .unwrap_or(0),
         out: json!({
             "keys": ended.iter().map(told).collect::<Vec<Value>>(),
             "whom": whoms.iter().map(whom_told).collect::<Vec<Value>>(),
+            "ends": ends.iter().map(|c| json!({ "at": c.at, "why": c.why })).collect::<Vec<Value>>(),
         })
         .to_string(),
         err: String::new(),

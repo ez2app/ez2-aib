@@ -418,21 +418,16 @@ impl<E: Exec> RealHost<E> {
         if keys.is_empty() {
             return Ok(());
         }
-        let barred = self.barred(tenant)?;
-        if keys.iter().any(|k| barred.contains(k)) {
-            return Err("sponsor_stopped");
-        }
-        Ok(())
-    }
-
-    /// [`stopwhom::barred`] of the roster and the list as they are.
-    fn barred(&self, tenant: &str) -> Result<Vec<String>, &'static str> {
         let list = self.read_stopped().map_err(stoplist::Bad::word)?;
         let roster = self.roster_text(tenant).ok().flatten();
         let roster = roster
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .ok_or("roster_unread")?;
-        stopwhom::barred(self, &roster, tenant, &list)
+        let barred = stopwhom::barred(self, &roster, tenant, &list)?;
+        if keys.iter().any(|k| barred.contains(k)) {
+            return Err("sponsor_stopped");
+        }
+        Ok(())
     }
 
     fn cards(&self) -> crate::cards::Place<'_> {
@@ -993,32 +988,13 @@ impl<E: Exec> SshHost for RealHost<E> {
             return Err(());
         };
         let lock = self.jump_lock().map_err(|_| ())?;
-        // nor the line of somebody whose sponsor was stopped since; not to be told: as when the list
-        // cannot be read
-        let barred = self.barred(&site.tenant);
-        let before = match (before, &barred) {
-            (Before::Was(old), Ok(out)) => Before::Was(
-                old.split_inclusive(|b| *b == b'\n')
-                    .filter(|raw| {
-                        let keys = jumpfile::fingerprints(&String::from_utf8_lossy(raw));
-                        !keys.iter().any(|k| out.contains(k))
-                    })
-                    .flatten()
-                    .copied()
-                    .collect(),
-            ),
-            _ => before.clone(),
-        };
         jumpfile::put_back(
             &lock,
             held,
             &self.jump_path(code),
-            &before,
+            before,
             &site.tenant,
-            &|| match barred {
-                Ok(_) => self.read_stopped(),
-                Err(_) => Err(stoplist::Bad::Unread),
-            },
+            &|| self.read_stopped(),
             self.owner,
         )
     }
@@ -2672,19 +2648,6 @@ mod tests {
                 ),
             }
             assert_eq!(jump.exists(), word.is_none());
-            // nor put back, after a write that failed later
-            let other = "restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC\n";
-            fs::write(&jump, other).unwrap();
-            let was = Before::Was(format!("{other}{text}").into_bytes());
-            let back = locked(&d, |held| h.put_back_jump_keys(held, "site3", &was));
-            let now = fs::read_to_string(&jump).unwrap();
-            assert_eq!(
-                now.contains(BODY),
-                word.is_none(),
-                "reason: put_back {row:?}"
-            );
-            assert!(now.starts_with(other), "reason: others_not_back {row:?}");
-            assert_eq!(back.is_err(), unread, "reason: {row:?}");
         }
         // and its marks and files as the stop reads them
         fs::write(&file, computer.text()).unwrap();
