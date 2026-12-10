@@ -8926,10 +8926,10 @@ const shortcutChecks = (async () => {
   const a = ws.indexOf('  const BND_W = {'), z = ws.indexOf('  // 一站 = 兩行(網址;三條)', a); ok(a > 0 && z > a, 'reason: bnd_moved');
   const ACTS = ['list', 'check', 'renew', 'end', 'role'].map((k) => 'site_bind_' + k);
   const mk = (binds, lang = 'zh-TW') => {
-    const T = { calls: [], reply: {}, fail: {}, said: [] };
-    const go = (how) => async (type, b) => { T.calls.push([how + type, JSON.parse(JSON.stringify(b))]); if (T.fail[type]) throw Object.assign(new Error('x'), T.fail[type]); return type === 'site_bind_list' ? { done: true, binds } : T.reply[type] || { done: true }; };
+    const T = { calls: [], reply: {}, fail: {}, said: [], later: [], live: {}, k: 0 };
+    const go = (how) => async (type, b) => { T.calls.push([how + type, JSON.parse(JSON.stringify(b))]); if (T.fail[type]) throw Object.assign(new Error('x'), T.fail[type]); return type === 'site_bind_list' ? { done: true, binds: JSON.parse(JSON.stringify(binds)) } : T.reply[type] || { done: true }; };
     const S = { seats: binds.map((b) => ({ seat_id: b.seat, name: 'N-' + b.seat, mode: 'site' })), mode: 'shared', bnd: null };
-    const bx = { S, T, act: go(''), fingerAct: go('finger:'), askLang: () => lang, hasAct: (x) => ACTS.includes(x), render() {}, say: (t) => T.said.push(t), tick: async () => {}, soft: (p) => p, get: async () => null, idem: () => 'k1', esc: (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), setTimeout() {},
+    const bx = { S, T, act: go(''), fingerAct: go('finger:'), askLang: () => lang, hasAct: (x) => ACTS.includes(x), render() {}, say: (t) => T.said.push(t), tick: async () => {}, soft: (p) => p, get: async () => null, idem: () => 'k' + ++T.k, running: (id) => (id in T.live ? T.live[id] : !!(binds.find((b) => b.seat === id) || {}).running), esc: (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), setTimeout: (f) => T.later.push(f),
       seatById: (id) => S.seats.find((s) => s.seat_id === id), seatShort: (s) => s.name, personas: () => [['aib000', 'AIB'], ['mine01', '<我的>']], personaBuiltin: (u) => u === 'aib000', pbW: () => ['AIB'], rgOk: (r) => !!r && r.done === true, rgCode: (e) => e.code || '', errText: (e) => 'ERR ' + e.code, restartWhyOf: () => 'RESTART', openWhy: () => 'OPENWHY', ssErr: () => '', ssCode: (c) => /^[a-z0-9]{8}$/.test(c), ssWin: () => false, ezW: (k) => k, ezSiteCode: (s) => s.site_code };
     vm.createContext(bx); vm.runInContext(ws.slice(a, z) + '\nObject.assign(this, { BND_W, bndS, bndLoad, bndGo, bndRenew, bndBind, bndDo, bndClick, bndHtml, bndTag });', bx); T.X = bx; T.S = S;
     T.html = (h = 'running') => bx.bndHtml({ id: 'card1' }, { site_code: 'aaaa2345', domain: 'shop.example', health: h }, false); T.n = (t) => T.calls.filter((c) => c[0] === t).length;
@@ -8973,6 +8973,16 @@ const shortcutChecks = (async () => {
     await T.tap('role', 'seat_a'); await T.tap('pick', 'aib000'); await T.tap('rolego'); const r = T.calls.find((c) => c[0] === 'site_bind_role'); ok(r && r[1].seat === 'seat_a' && r[1].persona === 'aib000', 'reason: bnd_role_body ' + JSON.stringify(r));
     // aibd 讓它停下(授權到期、主機說不行):那一位底下寫原因;在跑或正在檢查就不寫舊的
     T = mk([B('seat_a', { stopped: 'site_card_expired' }), B('seat_b', { stopped: 'site_not_yours', running: true })]); await T.X.bndLoad(); h = T.html(); ok(h.includes('AIB 已讓它停下') && h.includes(T.X.BND_W['zh-TW'].e.site_card_expired) && !h.includes(T.X.BND_W['zh-TW'].e.site_not_yours), 'reason: bnd_stop_not_said');
+    // 在對話按了停止(清單還寫在跑):這裡馬上給「開啟」,清單重讀一次就好、不一直讀;反過來開了也一樣
+    { const b = B('seat_a', { running: true }); T = mk([b]); await T.X.bndLoad(); T.html(); ok(!T.later.length, 'reason: bnd_reads_for_nothing'); T.live.seat_a = false; h = T.html(); ok(h.includes('data-bnd="open" data-bndv="seat_a"') && h.includes('停著') && !h.includes('data-go="seat_a"'), 'reason: bnd_stopped_in_chat_still_runs');
+      ok(T.later.length === 1, 'reason: bnd_list_not_read_on_stop'); T.html(); T.html(); ok(T.later.length === 1, 'reason: bnd_list_read_over_and_over'); Object.assign(b, { running: false, stopped: 'site_card_expired' }); await T.later[0](); ok(T.n('site_bind_list') === 2 && T.html().includes('AIB 已讓它停下'), 'reason: bnd_stop_reason_not_read');
+      T.live.seat_a = true; h = T.html(); ok(h.includes('data-go="seat_a"') && !h.includes('AIB 已讓它停下') && T.later.length === 2, 'reason: bnd_started_in_chat_still_off'); T.S.seats = []; h = T.html(); ok(h.includes('data-bnd="open"'), 'reason: bnd_unknown_seat_not_by_the_list'); }
+    // 第一次沒讀到:有一顆「再讀一次」,讀到就能綁
+    T = mk([B('seat_a')]); T.fail.site_bind_list = { code: 'x' }; await T.X.bndLoad(); h = T.html(); ok(h.includes('ERR x') && h.includes('data-bnd="reread"') && /data-bnd="add"[^>]* disabled/.test(h), 'reason: bnd_no_way_to_read_again'); T.fail = {}; await T.tap('reread'); h = T.html(); ok(h.includes('N-seat_a') && !h.includes('data-bnd="reread"') && !/data-bnd="add"[^>]* disabled/.test(h), 'reason: bnd_read_again_does_nothing');
+    // 綁定時沒收到回應:名單上多了就是綁好了;沒多就留同一把鑰匙;aibd 明確拒絕才換新的
+    { const L = [], keys = () => T.calls.filter((c) => c[0] === 'finger:seat_open').map((c) => c[1].idem_key), go = async (f) => { T.fail.seat_open = f; await T.tap('bind'); return T.html(); }; T = mk(L); await T.X.bndLoad(); await T.tap('add', 'aaaa2345', { bndcard: 'card1' }); await T.tap('pick', 'mine01');
+      h = await go({ status: 0, code: 'network' }); ok(h.includes('不會多綁一位') && T.n('site_bind_list') === 2, 'reason: bnd_lost_answer_not_looked_up'); await go({ status: 503, code: 'internal' }); await go({ status: 409, code: 'idempotency_conflict' }); await go({ status: 403, code: 'site_not_yours' }); ok(new Set(keys()).size === 1, 'reason: bnd_new_key_after_a_lost_answer ' + keys());
+      h = await go({ status: 0, code: 'network' }); ok(keys()[4] !== keys()[3], 'reason: bnd_key_kept_after_a_no'); await T.tap('pick', 'aib000'); await go({ status: 403, code: 'x' }); ok(keys()[5] !== keys()[4], 'reason: bnd_key_kept_for_another_role'); await T.tap('pick', 'mine01'); T.fail.seat_open = { status: 0, code: 'network' }; L.push(B('seat_n')); await T.tap('bind'); h = T.html(); ok(h.includes('已經綁好了') && !h.includes('data-bnd="bind"'), 'reason: bnd_bound_not_seen'); }
     // 別的站的、已解除的不畫在這裡;停掉的網站不能開也不能綁;在跑的給看對話
     T = mk([B('seat_a'), B('seat_b', { site: 'bbbb2345' }), B('seat_c', { code: 'site_not_bound' }), B('seat_d', { running: true })]); await T.X.bndLoad(); h = T.html();
     ok(h.includes('N-seat_a') && !h.includes('N-seat_b') && !h.includes('N-seat_c') && h.includes('data-go="seat_d"'), 'reason: bnd_other_site_shown'); h = T.html('stopped'); ok(/data-bnd="open" data-bndv="seat_a" disabled/.test(h) && /data-bnd="add"[^>]* disabled/.test(h), 'reason: bnd_stopped_site_opens');
@@ -8980,6 +8990,6 @@ const shortcutChecks = (async () => {
   })());
   // 舊的 aibd 沒有這幾個動作:照舊一顆「用 AI 改這個站」
   ok(ws.includes("const bind = typeof bndCan === 'function' && bndCan() && !!ezSiteCode(s);") && ws.includes("const ai = bind ? '' : s.health === 'stopped' ?") && ws.includes("${bind ? bndHtml(h, s, dead) : ''}${acts}"), 'reason: bnd_not_wired');
-  ok(ws.includes("if (x.closest('[data-bnd]')) return bndClick(x);") && ws.includes("function swRead() { if (typeof bndLoad === 'function' && S.bnd && S.bnd.d) bndLoad();"), 'reason: bnd_events_not_wired');
+  ok(ws.includes("if (x.closest('[data-bnd]')) return bndClick(x);") && ws.includes("function swRead() { if (typeof bndLoad === 'function' && S.bnd && (S.bnd.d || S.bnd.err)) bndLoad();"), 'reason: bnd_events_not_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

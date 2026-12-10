@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SP1–SP25: the page of the AIs that manage a site. Nothing changed: it opens unasked; changed: both sides and a fingerprint; the host's no
+# SP1–SP34: the page of the AIs that manage a site. Nothing changed: it opens unasked; changed: both sides and a fingerprint; the host's no
 # or no answer: no fingerprint. Any role can be bound. All turn the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -49,7 +49,7 @@ k apps/web/dist/ws.js "site_stopped: '網站停著。請先恢復網站', " ""
 # SP20 aibd gives a reason the page has no words for (red on bnd_code_without_words)
 k crates/aibd/src/site_bind.rs "pub const NOT_BOUND: &str = \"site_not_bound\";" "pub const NOT_BOUND: &str = \"site_bind_none\";"
 # SP21 an AI that aibd stopped just looks stopped (red on bnd_stop_not_said)
-k apps/web/dist/ws.js "\${!b.running && b.stopped && !C ?" "\${false ?"
+k apps/web/dist/ws.js "\${!run && b.stopped && !C ?" "\${false ?"
 # SP22 a fingerprint is offered on a record nobody signed (red on bnd_finger_on_an_untrusted_record)
 k apps/web/dist/ws.js "C.renew ? ['renew', 'again'] : ['end', 'end'];" "['renew', 'again'];"
 # SP23 and is sent when asked for all the same (red on bnd_renew_sent_anyway)
@@ -58,3 +58,21 @@ k apps/web/dist/ws.js "C.st !== 'changed' || !C.renew || C.busy" "C.st !== 'chan
 k apps/web/dist/ws.js "if (r.file) C.text = bndW('file', { f: r.file });" ""
 # SP25 aibd's yes to a new fingerprint is not read (red on bnd_changed_not_shown)
 k apps/web/dist/ws.js "renew: r.renew === true, changes" "changes"
+# SP26 stopped in its chat, it still runs here (red on bnd_stopped_in_chat_still_runs)
+k apps/web/dist/ws.js "const bndRun = (b) => (seatById(b.seat) ? running(b.seat) : b.running === true);" "const bndRun = (b) => b.running === true;"
+# SP27 why it stopped is not read (red on bnd_list_not_read_on_stop)
+k apps/web/dist/ws.js "if (d && d !== B.live) setTimeout(bndLoad, 0);" "if (d && d === B.live) setTimeout(bndLoad, 0);"
+# SP28 one difference is read over and over (red on bnd_list_read_over_and_over)
+k apps/web/dist/ws.js "if (d && d !== B.live) setTimeout(bndLoad, 0);" "if (d) setTimeout(bndLoad, 0);"
+# SP29 a first read that failed is the last (red on bnd_no_way_to_read_again)
+k apps/web/dist/ws.js "\${!B.d && B.err ? \`<button" "\${false ? \`<button"
+# SP30 the button to read again does nothing (red on bnd_read_again_does_nothing)
+k apps/web/dist/ws.js "if (k === 'reread') return bndLoad();" "if (k === 'reread') return undefined;"
+# SP31 an answer that was lost is not looked up (red on bnd_lost_answer_not_looked_up)
+k apps/web/dist/ws.js "if (lost) await bndLoad();" ""
+# SP32 a lost answer gets a new key: one more AI is bound (red on bnd_new_key_after_a_lost_answer)
+k apps/web/dist/ws.js "if (!lost) F.key = idem();" "F.key = idem();"
+# SP33 a no keeps the key (red on bnd_key_kept_after_a_no)
+k apps/web/dist/ws.js "if (!lost) F.key = idem();" ""
+# SP34 bound, and it says it is not sure (red on bnd_bound_not_seen)
+k apps/web/dist/ws.js "&& b.persona === F.pick && !had.has(b.seat))" "&& b.persona === F.pick && had.has(b.seat))"
