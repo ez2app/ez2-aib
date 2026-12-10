@@ -70,6 +70,25 @@ pub fn holds(line: &str, tenant: &str, fp: &str) -> bool {
     tenant_of(line) == Some(tenant) && fingerprints(line).iter().any(|f| f == fp)
 }
 
+/// The member a line's forced command names; `None` for a comment, or a line without one.
+pub fn member_of(line: &str) -> Option<&str> {
+    if line.trim_start().starts_with('#') {
+        return None;
+    }
+    let mut words = line.split_ascii_whitespace();
+    words.find(|w| *w == "--member")?;
+    let m = words.next()?.split('"').next()?;
+    (!m.is_empty()).then_some(m)
+}
+
+/// A line of `fp` whose tenant does not read: it is never taken out, and may let the key in
+/// anywhere (afb95 REVIEW 8bacb383fd N1). The roster writes none; one there is named.
+fn untenanted(line: &str, fp: &str) -> bool {
+    !line.trim_start().starts_with('#')
+        && tenant_of(line).is_none()
+        && fingerprints(line).iter().any(|f| f == fp)
+}
+
 /// What [`take_out`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Taken {
@@ -120,14 +139,38 @@ pub fn take_out(
     Ok(Taken { lines, left })
 }
 
-/// Whether the file still has a line of `fp` at `tenant`; `Err` when it cannot be read.
+/// Whether the file still has a line of `fp` at `tenant`; `Err` when it cannot be read, or when
+/// it has a line of `fp` without a tenant that reads (N1).
 pub fn still_in(path: &Path, tenant: &str, fp: &str) -> Result<bool, &'static str> {
     Ok(match read_before(path)? {
         Before::Absent => false,
-        Before::Was(b) => String::from_utf8_lossy(&b)
-            .lines()
-            .any(|l| holds(l, tenant, fp)),
+        Before::Was(b) => {
+            let text = String::from_utf8_lossy(&b);
+            if text.lines().any(|l| untenanted(l, fp)) {
+                return Err("entry_line_without_tenant");
+            }
+            text.lines().any(|l| holds(l, tenant, fp))
+        }
     })
+}
+
+/// The keys of the lines at `tenant` whose forced command names `member`, each once: what still
+/// lets that member in, whatever the roster says (afb95 REVIEW 8bacb383fd L1).
+pub fn member_keys(path: &Path, tenant: &str, member: &str) -> Result<Vec<String>, &'static str> {
+    let mut out: Vec<String> = Vec::new();
+    if let Before::Was(b) = read_before(path)? {
+        for l in String::from_utf8_lossy(&b).lines() {
+            if tenant_of(l) != Some(tenant) || member_of(l) != Some(member) {
+                continue;
+            }
+            for f in fingerprints(l) {
+                if !out.contains(&f) {
+                    out.push(f);
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -142,6 +185,7 @@ mod tests {
     const OP: &str = "20261211T010000Z-5a5b5c5f";
     const A: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB";
     const B: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC";
+    const C: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD";
 
     fn fp(body: &str) -> String {
         fingerprints(&format!("ssh-ed25519 {body}"))[0].clone()
@@ -225,6 +269,42 @@ mod tests {
             still_in(&f, "t-aaa", &fp(A)).unwrap(),
             "reason: nothing_written"
         );
+    }
+
+    /// N1: a line of the key without a tenant that reads is named, not passed over; a comment
+    /// is not a line.
+    #[test]
+    fn a_line_without_its_tenant_is_named() {
+        let bare = format!("ssh-ed25519 {A} bare\n");
+        let (d, f, o) = set(&format!("{}{bare}", line("t-aaa", A, "m-01")));
+        let lock = EntryLock::take(&d.0, &|| {}).unwrap();
+        assert_eq!(take_out(&lock, &f, "t-aaa", &fp(A), o, OP).unwrap().lines, 1);
+        assert_eq!(still_in(&f, "t-aaa", &fp(A)), Err("entry_line_without_tenant"));
+        assert_eq!(still_in(&f, "t-aaa", &fp(B)), Ok(false), "reason: other_key");
+        let (_d, f, _) = set(&format!("# {bare}"));
+        assert_eq!(still_in(&f, "t-aaa", &fp(A)), Ok(false), "reason: comment");
+    }
+
+    /// L1: the keys a member's lines at a tenant hold, whatever the roster says; another member,
+    /// another tenant, a member whose name only begins the same and a comment are not theirs.
+    #[test]
+    fn a_members_lines_are_found() {
+        let text = [
+            line("t-aaa", A, "m-01"),
+            line("t-aaa", B, "m-01"),
+            line("t-aaa", A, "m-01"),
+            line("t-aaa", C, "m-011"),
+            line("t-bbb", C, "m-01"),
+            format!("# {}", line("t-aaa", C, "m-01")),
+        ]
+        .concat();
+        let (_d, f, _) = set(&text);
+        assert_eq!(member_keys(&f, "t-aaa", "m-01"), Ok(vec![fp(A), fp(B)]));
+        assert_eq!(member_keys(&f, "t-ccc", "m-01"), Ok(Vec::new()));
+        assert_eq!(member_of(&line("t-aaa", A, "m-01")), Some("m-01"));
+        let (_d, f, _) = set("");
+        fs::remove_file(&f).unwrap();
+        assert_eq!(member_keys(&f, "t-aaa", "m-01"), Ok(Vec::new()), "reason: no_file");
     }
 
     /// A second writer waits, and is told when it waited too long.

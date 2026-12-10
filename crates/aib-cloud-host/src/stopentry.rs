@@ -28,6 +28,8 @@ pub trait EntryHost {
     fn take_entry(&mut self, tenant: &str, fp: &str) -> Result<usize, String>;
     /// Whether the entry's key file still has a line of `fp` at `tenant`.
     fn entry_in(&self, tenant: &str, fp: &str) -> Result<bool, String>;
+    /// The keys of the entry's key file lines at `tenant` that name `member`.
+    fn member_entries(&self, tenant: &str, member: &str) -> Result<Vec<String>, String>;
 }
 
 /// What a `stop computer` sheet says of the entry keys.
@@ -139,6 +141,36 @@ pub fn left_open(ask: &EntryAsk, theirs: &[EntryKey]) -> Vec<EntryKey> {
     match ask {
         EntryAsk::None => theirs.iter().filter(|k| !k.revoked).cloned().collect(),
         _ => Vec::new(),
+    }
+}
+
+/// What still lets a member in at a tenant once a stop is written, out of the key file itself and
+/// not the roster (afb95 REVIEW 8bacb383fd L1): each line of the member whose key is not stopped
+/// there, nor the member. `list`: the stopped list read after the write. The exit code: 0 when
+/// none, 4 when one is open, 8 when the file or the list does not read.
+pub fn open_in_file(
+    host: &dyn EntryHost,
+    list: Option<&Stopped>,
+    tenant: &str,
+    member: &str,
+) -> (Vec<Value>, u8) {
+    let Some(list) = list else {
+        return (vec![json!({ "unread": "stopped_list" })], 8);
+    };
+    if list.member(tenant, member) {
+        return (Vec::new(), 0);
+    }
+    match host.member_entries(tenant, member) {
+        Err(w) => (vec![json!({ "unread": w })], 8),
+        Ok(fps) => {
+            let open: Vec<Value> = fps
+                .iter()
+                .filter(|fp| !list.entry_key(tenant, fp))
+                .map(|fp| json!({ "key_end": end_of(fp), "fp": fp, "in_file": true }))
+                .collect();
+            let rc = if open.is_empty() { 0 } else { 4 };
+            (open, rc)
+        }
     }
 }
 
@@ -278,10 +310,11 @@ mod tests {
         .to_string()
     }
 
-    /// The key file as tenant/key lines.
+    /// The key file as tenant/key lines, and whose each is.
     #[derive(Default)]
     struct File {
         lines: BTreeSet<(String, String)>,
+        members: Vec<(String, String, String)>,
         stuck: bool,
     }
 
@@ -296,6 +329,17 @@ mod tests {
         }
         fn entry_in(&self, tenant: &str, fp: &str) -> Result<bool, String> {
             Ok(self.lines.contains(&(tenant.to_owned(), fp.to_owned())))
+        }
+        fn member_entries(&self, tenant: &str, member: &str) -> Result<Vec<String>, String> {
+            if self.stuck {
+                return Err("entry_unread".to_owned());
+            }
+            Ok(self
+                .members
+                .iter()
+                .filter(|(t, m, _)| t == tenant && m == member)
+                .map(|(_, _, f)| f.clone())
+                .collect())
         }
     }
 
@@ -382,5 +426,37 @@ mod tests {
         assert_eq!(r.len(), 1, "reason: only_what_is_still_there");
         assert_eq!(r[0].exit_code(), 0);
         assert!(resume_entries(&mut f, &list_of(&rows("t-aaa", &[fp(B)]))).is_empty());
+    }
+
+    /// L1 (afb95 REVIEW 8bacb383fd): with no roster, `all` stopped no key, and the member's line
+    /// still in the key file is named, 4, not 0; a stopped key or member is not; a file that
+    /// does not read is 8.
+    #[test]
+    fn the_key_file_says_what_is_still_open() {
+        let mut f = File::default();
+        f.members.push(("t-aaa".into(), "m-01".into(), fp(A)));
+        f.members.push(("t-aaa".into(), "m-01".into(), fp(B)));
+        f.members.push(("t-aaa".into(), "m-02".into(), fp(C)));
+        f.members.push(("t-bbb".into(), "m-01".into(), fp(C)));
+        let none = Stopped::parse("ez2-stopped-v1\n".to_owned()).unwrap();
+        let (open, rc) = open_in_file(&f, Some(&none), "t-aaa", "m-01");
+        assert_eq!((open.len(), rc), (2, 4), "reason: roster_absent_not_0");
+        assert_eq!(open[0]["fp"], json!(fp(A)));
+        let a_gone = list_of(&rows("t-aaa", &[fp(A)]));
+        let (open, rc) = open_in_file(&f, Some(&a_gone), "t-aaa", "m-01");
+        assert_eq!((open.len(), rc), (1, 4));
+        assert_eq!(open[0]["fp"], json!(fp(B)), "reason: stopped_key_not_open");
+        let both = list_of(&rows("t-aaa", &[fp(A), fp(B)]));
+        assert_eq!(open_in_file(&f, Some(&both), "t-aaa", "m-01"), (Vec::new(), 0));
+        let member = "ez2-stopped-v1\n7 member t-aaa/m-01 ref-1\n".to_owned();
+        let member = Stopped::parse(member).unwrap();
+        assert_eq!(
+            open_in_file(&f, Some(&member), "t-aaa", "m-01"),
+            (Vec::new(), 0),
+            "reason: stopped_member_not_open"
+        );
+        assert_eq!(open_in_file(&f, None, "t-aaa", "m-01").1, 8);
+        f.stuck = true;
+        assert_eq!(open_in_file(&f, Some(&none), "t-aaa", "m-01").1, 8);
     }
 }

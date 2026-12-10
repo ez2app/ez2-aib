@@ -138,3 +138,20 @@ u '    if member.is_some_and(|m| list.member(tenant, m)) {' '    if member.is_so
 u '        Some(Some(fp)) if list.entry_key(tenant, &fp) => Err((2, "refused")),' '        Some(Some(_)) if false => Err((2, "refused")), // knife'
 # CU4 any word is taken for the key
 u '    if key.is_some_and(|k| !aib_cloud::roster::key_hex_ok(k)) {' '    if false { // knife'
+# OF1-OF5 (afb95 REVIEW 8bacb383fd L1, N1): a stop of a computer reads what the entry's key file still lets the member in, not only the roster
+# OF1 a line still open says 0
+k '            let rc = if open.is_empty() { 0 } else { 4 };' \
+  '            let rc = if open.is_empty() { 0 } else { 0 }; // knife' the_key_file_says_what_is_still_open
+# OF2 a stopped member's lines are said open
+k '    if list.member(tenant, member) {' '    if list.member(tenant, member) && false { // knife' the_key_file_says_what_is_still_open
+# OF3 another member's lines at the tenant are taken for theirs
+e '            if tenant_of(l) != Some(tenant) || member_of(l) != Some(member) {' \
+  '            if tenant_of(l) != Some(tenant) || member_of(l).is_none() && !member.is_empty() { // knife' \
+  a_members_lines_are_found
+# OF4 stop computer does not pass on what the key file still lets in
+python3 -I scripts/knife.py crates/aib-cloud-host/src/stopline.rs '                        open_rc = rc;' '                        open_rc = rc.min(0); // knife' \
+  --expect-fail sshkeycmd::tests::a_stopped_computer_says_what_the_key_file_still_lets_in \
+  -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host sshkeycmd::tests::a_stopped_computer_says_what_the_key_file_still_lets_in
+# OF5 (N1) a line of the key without its tenant is passed over
+e '            if text.lines().any(|l| untenanted(l, fp)) {' \
+  '            if text.lines().any(|l| untenanted(l, fp)) && false { // knife' a_line_without_its_tenant_is_named

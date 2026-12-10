@@ -1345,6 +1345,10 @@ impl<E: Exec> crate::stopentry::EntryHost for RealHost<E> {
     fn entry_in(&self, tenant: &str, fp: &str) -> Result<bool, String> {
         crate::entryfile::still_in(&self.paths.entry, tenant, fp).map_err(str::to_owned)
     }
+
+    fn member_entries(&self, tenant: &str, member: &str) -> Result<Vec<String>, String> {
+        crate::entryfile::member_keys(&self.paths.entry, tenant, member).map_err(str::to_owned)
+    }
 }
 
 impl<E: Exec> KeyStopHost for RealHost<E> {

@@ -34,8 +34,8 @@ use crate::stopcard::{cards_of, keys_of, shared_with};
 use crate::stopcard::{show, show_cards_of, stop_card, stop_cards_of, CardEnded, CardHost, Sheet};
 use crate::stopcmd::{found, resume, stop_keys, stop_whom, At, Ended, StopHost, WhomEnded};
 use crate::stopentry::{
-    asked_keys, end_entry, entry_keys_of, left_open, resume_entries, rows, stop_entry_key,
-    EntryAsk, EntryEnded, EntryHost, EntryKey,
+    asked_keys, end_entry, entry_keys_of, left_open, open_in_file, resume_entries, rows,
+    stop_entry_key, EntryAsk, EntryEnded, EntryHost, EntryKey,
 };
 use crate::stopexpiry::{cut_ended, Cut};
 use crate::stoplist::{why_ok, Kind};
@@ -217,6 +217,9 @@ pub fn cmd(args: &[String]) -> u8 {
     said.rc
 }
 
+/// What a `stop computer` refused for its keys not read says to do (afb95 REVIEW 8bacb383fd N2).
+const STOP_IT_FIRST: &str = "(stop the computer first: --entry-key none)";
+
 fn refused(rc: u8, word: &str) -> Said {
     Said {
         rc,
@@ -236,6 +239,7 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
     let mut lost_said: Option<(Value, u8)> = None;
     let mut entries: Vec<EntryEnded> = Vec::new();
     let mut open: Vec<Value> = Vec::new();
+    let mut open_rc = 0;
     let (ended, whoms) = match parse(args) {
         Err(w) => return refused(2, &format!("refused:{w}")),
         Ok(Asked::Card { sheet, why }) => {
@@ -256,7 +260,7 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
                 return timer_said(stops, &cut_ended(host));
             }
             let s = timer_said(stops, &cut_ended(host));
-            return with_entries(s, &entries, &[]);
+            return with_entries(s, &entries, &[], 0);
         }
         Ok(Asked::Entry { tenant, fp, why }) => {
             let before = host.stopped().is_ok_and(|l| l.entry_key(&tenant, &fp));
@@ -264,7 +268,7 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
                 .list_rows(&rows(&tenant, std::slice::from_ref(&fp)), &why)
                 .is_ok();
             let e = stop_entry_key(host, before, listed, &tenant, &fp);
-            return with_entries(refused(0, ""), &[e], &[]);
+            return with_entries(refused(0, ""), &[e], &[], 0);
         }
         Ok(Asked::Whom {
             whom,
@@ -285,7 +289,8 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
                 (f, None) => {
                     let s = who_goes(&f.unwrap_or_default(), &show_cards_of(host, bind, &whom));
                     let keys = match &theirs {
-                        Ok((_, k)) => k.iter().map(EntryKey::json).collect(),
+                        Ok((_, _, _, true)) => vec![json!({ "why": "roster_absent" })],
+                        Ok((_, _, k, false)) => k.iter().map(EntryKey::json).collect(),
                         Err(w) => vec![json!({ "unread": w })],
                     };
                     let s = with_part(s, "entry_keys", Value::Array(keys), 0);
@@ -297,7 +302,7 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
                 (_, Some(why)) => {
                     let ask = entry.unwrap_or(EntryAsk::All);
                     let (tenant, keys) = match (&theirs, &ask) {
-                        (Ok((t, k)), _) => match asked_keys(&ask, k) {
+                        (Ok((t, _, k, _)), _) => match asked_keys(&ask, k) {
                             Err(w) => return refused(2, &format!("refused:{w}")),
                             Ok(fps) => {
                                 open = left_open(&ask, k).iter().map(EntryKey::json).collect();
@@ -305,11 +310,12 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
                             }
                         },
                         // a key that cannot be held to the member is not stopped in its name
+                        // the computer is still open then: say how to stop it first (N2)
                         (Err(w), EntryAsk::Keys(_)) if matches!(whom, Whom::Computer(_)) => {
-                            return refused(3, &format!("unread:{w}"));
+                            return refused(3, &format!("unread:{w} {STOP_IT_FIRST}"));
                         }
                         (Err(w), EntryAsk::All) if matches!(whom, Whom::Computer(_)) => {
-                            return refused(3, &format!("unread:{w}"));
+                            return refused(3, &format!("unread:{w} {STOP_IT_FIRST}"));
                         }
                         (Err(w), _) => {
                             open.push(json!({ "unread": w }));
@@ -344,6 +350,23 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
                         .iter()
                         .map(|fp| end_entry(host, &tenant, fp, together))
                         .collect();
+                    // what still lets the member in, out of the key file and not the roster (L1)
+                    if let Ok((t, m, _, absent)) = &theirs {
+                        if *absent {
+                            open.push(json!({ "why": "roster_absent" }));
+                        }
+                        let list = host.stopped().ok();
+                        let (left, rc) = open_in_file(&*host, list.as_ref(), t, m);
+                        // a key `none` named already (L2) is not named twice
+                        let named: Vec<Value> =
+                            open.iter().filter_map(|o| o.get("fp").cloned()).collect();
+                        for l in left {
+                            if !l.get("fp").is_some_and(|f| named.contains(f)) {
+                                open.push(l);
+                            }
+                        }
+                        open_rc = rc;
+                    }
                     (ended, vec![e])
                 }
             }
@@ -363,7 +386,7 @@ pub fn run<H: StopHost + CardHost + EntryHost>(
     if let Some((l, rc)) = lost_said {
         s = with_part(s, "lost", l, rc);
     }
-    with_entries(s, &entries, &open)
+    with_entries(s, &entries, &open, open_rc)
 }
 
 /// A lost computer's card keys, and who else has them.
@@ -376,8 +399,12 @@ fn lost_part<H: CardHost>(host: &H, whom: &Whom, keys: &[String]) -> Value {
     json!({ "keys": ends, "also": shared_with(host, keys, id) })
 }
 
-/// The tenant and entry keys of a computer's member, or of a member.
-fn entry_keys<H: StopHost>(host: &H, whom: &Whom) -> Result<(String, Vec<EntryKey>), String> {
+/// The tenant, the member and its entry keys, of a computer's member or of a member; and whether
+/// the tenant has no roster (said as `roster_absent`).
+fn entry_keys<H: StopHost>(
+    host: &H,
+    whom: &Whom,
+) -> Result<(String, String, Vec<EntryKey>, bool), String> {
     let (tenant, member) = match whom {
         Whom::Member { tenant, member } => (tenant.clone(), member.clone()),
         Whom::Computer(id) => {
@@ -387,13 +414,17 @@ fn entry_keys<H: StopHost>(host: &H, whom: &Whom) -> Result<(String, Vec<EntryKe
         }
     };
     match host.roster_text(&tenant)? {
-        None => Ok((tenant, Vec::new())),
-        Some(text) => Ok((tenant, entry_keys_of(&text, &member)?)),
+        None => Ok((tenant, member, Vec::new(), true)),
+        Some(text) => {
+            let keys = entry_keys_of(&text, &member)?;
+            Ok((tenant, member, keys, false))
+        }
     }
 }
 
-/// The entry keys that went, and those left open by `none` (L2), in the same line and exit code.
-fn with_entries(s: Said, entries: &[EntryEnded], open: &[Value]) -> Said {
+/// The entry keys that went, and those left open: by `none` (L2), and what the key file still lets
+/// in (`open_rc`, L1); in the same line and exit code.
+fn with_entries(s: Said, entries: &[EntryEnded], open: &[Value], open_rc: u8) -> Said {
     let mut s = s;
     if !entries.is_empty() {
         let rc = entries.iter().map(EntryEnded::exit_code).max().unwrap_or(0);
@@ -405,7 +436,7 @@ fn with_entries(s: Said, entries: &[EntryEnded], open: &[Value]) -> Said {
         );
     }
     if !open.is_empty() {
-        s = with_part(s, "entry_open", Value::Array(open.to_vec()), 0);
+        s = with_part(s, "entry_open", Value::Array(open.to_vec()), open_rc);
     }
     s
 }
