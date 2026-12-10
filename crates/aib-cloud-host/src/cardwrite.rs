@@ -479,6 +479,18 @@ impl Bind for HostBind {
     }
 }
 
+/// The gate's account as `card-register` reaches it; `stop card` takes a binding out the same way.
+pub(crate) fn host_bind() -> Result<Box<dyn Bind>, String> {
+    use std::os::unix::fs::MetadataExt;
+    let store = std::fs::symlink_metadata(crate::site_operation_dispatch::STORE)
+        .map_err(|e| e.to_string())?;
+    let uid = crate::site_operation_worker::store_uid()?;
+    Ok(Box::new(HostBind {
+        uid,
+        gid: store.gid(),
+    }))
+}
+
 /// `card-bind add|remove <serial> <key>`: run by `card-register` as the gate's account.
 pub fn bind_cmd(args: &[String]) -> Result<u8, String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
