@@ -11321,16 +11321,56 @@
     catch (e) { N.msg = { bad: true, text: rgCode(e) === 'page_only' ? W.pageOnly : W.fail + errText(e) }; }
     N.busy = false; render(); if (typeof ntPaint === 'function') ntPaint();
   }
+  // AI 互傳上限(Andy 12-10 00:1x「發訊上限依 aib 2.0 開發規格做一個開關,不然會一直卡對話」;5b560 DESIGN-talk-limit-switch r0)
+  // talk_limit_status → {level, seat_per_hour, cabin_per_hour, round_limit};talk_limit_set {level: standard|wide|off} → 同形 + {done, from}
+  // 只動「一席一小時」;整艙一小時與兩席 40 輪不管哪一檔都在(數字照 aibd 給的寫)。只限這台內建頁的本配對(其他回 403 page_only)。按一檔就送
+  const TL_ST = 'talk_limit_status', TL_SET = 'talk_limit_set', TL_LV = ['standard', 'wide', 'off'];
+  const TL_L = {
+    'zh-TW': { title: 'AI 互傳上限', standard: '標準', wide: '放寬', off: '關閉', isStd: '目前:每位夥伴一小時最多傳 {n} 封。', isWide: '目前:放寬,每位夥伴一小時最多傳 {n} 封。', isOff: '目前:不限每位夥伴一小時的封數。', keep: '整艙上限與 40 輪上限仍在:整艙一小時合計 {c} 封會先停,兩位夥伴來回 {r} 輪沒有人插話也會停。', read: '讀不到目前的設定。', pageOnly: '只能在這台 AIB 自己的頁面改。', fail: '沒改成:', done: '已改好。' },
+    en: { title: 'AI message limit', standard: 'Standard', wide: 'Wider', off: 'Off', isStd: 'Now: each partner sends at most {n} messages an hour.', isWide: 'Now: wider, each partner sends at most {n} messages an hour.', isOff: 'Now: no hourly count per partner.', keep: 'The cabin limit and the 40-round limit stay: the cabin stops after {c} messages in an hour, and two partners stop after {r} rounds with nobody typing.', read: 'Could not read the current setting.', pageOnly: "This can only be changed on this AIB's own page.", fail: 'Not changed: ', done: 'Changed.' },
+    ja: { title: 'AI 同士の送信上限', standard: '標準', wide: '緩め', off: 'オフ', isStd: '今は:パートナー 1 人あたり 1 時間に {n} 通まで。', isWide: '今は:緩め、パートナー 1 人あたり 1 時間に {n} 通まで。', isOff: '今は:パートナーごとの 1 時間の通数は数えません。', keep: 'キャビンの上限と 40 往復の上限は残ります:キャビン全体で 1 時間に {c} 通で止まり、人が入力しないまま 2 人が {r} 往復しても止まります。', read: '今の設定を読めませんでした。', pageOnly: 'この AIB 自身のページでだけ変更できます。', fail: '変更できませんでした:', done: '変更しました。' },
+    ko: { title: 'AI 간 메시지 한도', standard: '표준', wide: '완화', off: '끄기', isStd: '지금: 파트너마다 한 시간에 최대 {n}통.', isWide: '지금: 완화, 파트너마다 한 시간에 최대 {n}통.', isOff: '지금: 파트너별 시간당 통수를 세지 않습니다.', keep: '캐빈 한도와 40회 한도는 그대로입니다: 캐빈 전체가 한 시간에 {c}통이면 멈추고, 사람이 입력하지 않은 채 두 파트너가 {r}회 주고받아도 멈춥니다.', read: '지금 설정을 읽지 못했습니다.', pageOnly: '이 AIB 자체 페이지에서만 바꿀 수 있습니다.', fail: '바꾸지 못했습니다: ', done: '바꿨습니다.' },
+  };
+  const tlW = (k) => { const T = TL_L[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TL_L['zh-TW']; return Object.prototype.hasOwnProperty.call(T, k) ? T[k] : TL_L['zh-TW'][k]; };
+  const tlN = (n) => (Number.isInteger(n) && n > 0 && n < 100000 ? n : null);
+  function tlTake(r) {
+    if (!r || typeof r !== 'object' || !TL_LV.includes(r.level)) return null;
+    const c = tlN(r.cabin_per_hour), rd = tlN(r.round_limit), n = r.seat_per_hour === null ? null : tlN(r.seat_per_hour);
+    if (!c || !rd || (r.level === 'off') !== (n === null)) return null; // 檔位跟數字對不上就當讀不到,不猜
+    return { level: r.level, n, c, r: rd };
+  }
+  async function tlLoad() {
+    if (hasAct(TL_ST) !== true) { S.tl = null; return; }
+    const T = S.tl = S.tl || {};
+    try { T.d = tlTake(await act(TL_ST, {})); T.bad = !T.d; T.off = false; } catch (e) { T.d = null; T.bad = true; T.off = rgCode(e) === 'page_only'; }
+    render();
+  }
+  function tlHtml() {
+    const T = S.tl; if (!T || hasAct(TL_ST) !== true) return '';
+    const msg = T.msg ? `<div class="${T.msg.bad ? 'aerr' : 'aok'}" role="${T.msg.bad ? 'alert' : 'status'}">${esc(T.msg.text)}</div>` : '';
+    const d = T.d; if (!d) return T.bad ? `<div class="occ tlim"><b>${esc(tlW('title'))}</b>${esc(T.off ? tlW('pageOnly') : tlW('read'))}</div>${msg}` : '';
+    const can = hasAct(TL_SET) === true && !T.busy;
+    const now = d.level === 'off' ? tlW('isOff') : tlW(d.level === 'wide' ? 'isWide' : 'isStd').replace('{n}', String(d.n));
+    const btn = (lv) => `<button type="button" class="k tlb${d.level === lv ? ' on' : ''}" data-tlset="${lv}" aria-pressed="${d.level === lv}"${can && d.level !== lv ? '' : ' disabled'}>${esc(tlW(lv))}</button>`;
+    return `<div class="occ tlim"><b>${esc(tlW('title'))}</b>${esc(now)}<div class="nact">${TL_LV.map(btn).join('')}</div><div class="apn">${esc(tlW('keep').replace('{c}', String(d.c)).replace('{r}', String(d.r)))}</div></div>${msg}`;
+  }
+  async function tlSet(level) {
+    const T = S.tl; if (!T || T.busy || hasAct(TL_SET) !== true || !TL_LV.includes(level)) return;
+    T.busy = true; T.msg = null; render();
+    try { const d = tlTake(await act(TL_SET, { level })); if (!d) throw new Error('odd'); T.d = d; T.msg = { bad: false, text: tlW('done') }; }
+    catch (e) { T.msg = { bad: true, text: rgCode(e) === 'page_only' ? tlW('pageOnly') : tlW('fail') + errText(e) }; tlLoad(); }
+    T.busy = false; render();
+  }
   // 卡上「關掉上限」:打開設定、捲到這一格(不直接關:關不關由人在設定裡按)
   function naGo() {
-    S.setOpen = true; S.om = null; if (typeof omLoad === 'function') omLoad(); S.na = S.na || {}; naLoad(); render();
+    S.setOpen = true; S.om = null; if (typeof omLoad === 'function') omLoad(); S.na = S.na || {}; naLoad(); S.tl = S.tl || {}; tlLoad(); render();
     setTimeout(() => { const el = document.getElementById('nauto'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); }, 0);
   }
   // 設定面板(⚙️ 設定):目前只有本人確認方式;aibd 沒有 owner_method_status 就不出這顆鈕
   // 08de5 12-03 無終端機第 2 段:aibd 有 aib_quit 時設定面板也出(沒有 owner_method_status 的版本只放 AIB 狀態與結束鈕)
-  const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true;
+  const setCan = () => hasAct(OM_ST) === true || hasAct(AQ_ACT) === true || hasAct(NA_ST) === true || hasAct(TL_ST) === true;
   const setBtn = () => (setCan() ? `<button type="button" class="ib${S.setOpen ? ' on' : ''}" data-setopen="1" aria-expanded="${S.setOpen ? 'true' : 'false'}" title="${esc(omW().set)}">⚙️ ${esc(omW().set)}</button>` : '');
-  const setHtml = () => (S.setOpen && setCan() ? `<div class="box setp" role="region" aria-label="${esc(omW().set)}">${hasAct(OM_ST) === true ? omHtml() : ''}${naHtml()}${aqHtml()}<button type="button" class="k" data-setopen="0">${esc(omW().setClose)}</button></div>` : '');
+  const setHtml = () => (S.setOpen && setCan() ? `<div class="box setp" role="region" aria-label="${esc(omW().set)}">${hasAct(OM_ST) === true ? omHtml() : ''}${naHtml()}${tlHtml()}${aqHtml()}<button type="button" class="k" data-setopen="0">${esc(omW().setClose)}</button></div>` : '');
   // 結束 AIB(ebab8 12-03 16:20;aibd 08de5 197f9433de act aib_quit 回 202 {quitting:true}):沒有終端機視窗時,人從這裡結束 aibd。
   // 會把所有席一起停 ⇒ 先按「結束 AIB」只出說明,再按「確定結束」才送(只防誤按;能不能按由 aibd 判:只收這台內建頁的已確認配對)。
   // 狀態只寫頁面讀得到的:aibd 答得到 = 執行中、版本、紀錄檔名;資料夾可由 AIBD_DATA_DIR 改,頁面不猜完整路徑,aibd 給 log_file 才照印
@@ -13901,7 +13941,7 @@
     if (S.add && x.closest('[data-spok]')) { spInit(); return; }
     if (S.add && x.closest('[data-spadd]')) { spAdd(); return; }
     { const sf = S.add && x.closest('[data-spfix]'); if (sf) { spFix(sf.dataset.spfix); return; } }
-    { const so = x.closest('[data-setopen]'); if (so) { S.setOpen = so.dataset.setopen === '1' ? !S.setOpen : false; if (S.setOpen) { S.om = null; omLoad(); S.na = {}; naLoad(); } if (!S.setOpen && S.aq) { S.aq.ask = false; S.aq.err = ''; } render(); return; } }
+    { const so = x.closest('[data-setopen]'); if (so) { S.setOpen = so.dataset.setopen === '1' ? !S.setOpen : false; if (S.setOpen) { S.om = null; omLoad(); S.na = {}; naLoad(); S.tl = {}; tlLoad(); } if (!S.setOpen && S.aq) { S.aq.ask = false; S.aq.err = ''; } render(); return; } }
     if (x.closest('[data-aqask]')) { const Q = S.aq || (S.aq = {}); if (!Q.busy) { Q.ask = true; Q.err = ''; } render(); const c = document.querySelector('.aqdlg [data-aqno]'); if (c) c.focus(); return; } // 結束 AIB 第一下:只出說明
     if (x.closest('[data-aqno]')) { if (S.aq) S.aq.ask = false; render(); return; }
     if (x.closest('[data-aqgo]')) { await aqGo(); return; }
@@ -14054,6 +14094,7 @@
     const pkp = x.closest('[data-pkput]'); if (pkp) { ctInsert(pkp.dataset.pkput); return; }
     if (x.closest('[data-pkx]')) { CT.pick = null; return render(); }
     const nao = x.closest('[data-naon]'); if (nao) { const N = S.na || {}; naSet(nao.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0); return; } // 自動接續上限:開 = 用記得的次數(沒有就 5);關 = 0
+    const tls = x.closest('[data-tlset]'); if (tls) { tlSet(tls.dataset.tlset); return; } // AI 互傳上限:按一檔就送
     if (x.closest('[data-naset]')) { const i = document.querySelector('[data-nanum]'), v = i ? Number(i.value) : NaN; naSet(Number.isInteger(v) && v >= 1 ? v : -1); return; }
     const e2 = x.closest('[data-enter2]'); if (e2) { try { localStorage.setItem(E2K, e2.checked ? '1' : '0'); } catch (err) { /* 存不了:這次有效 */ } E2.at = 0; return; }
     if (x.closest('[data-pairre]')) { pairReissue(); return; }
