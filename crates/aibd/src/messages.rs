@@ -706,7 +706,13 @@ pub(crate) fn read_one_now(
     match write_again(db, row, item, &now, make, |r| read_again(false, r)) {
         Ok(Updated::Done(after)) => {
             let extra = json!({ "reader": me, "read_upto": after.message_id });
-            journal_now(store, db, "message.read", extra, std::slice::from_ref(&*after));
+            journal_now(
+                store,
+                db,
+                "message.read",
+                extra,
+                std::slice::from_ref(&*after),
+            );
             Ok(*after)
         }
         Ok(Updated::Stale(cur)) if matches!(status_of(&cur), Some(Status::Read)) => Ok(*cur),
@@ -749,14 +755,23 @@ pub(crate) fn done_one_now(
         Ok(Updated::Missing) => return Err("message_not_found"),
         Err(_) => return Err("internal"),
     };
-    journal_now(store, db, "message.done", json!({ "by": me }), std::slice::from_ref(&after));
+    journal_now(
+        store,
+        db,
+        "message.done",
+        json!({ "by": me }),
+        std::slice::from_ref(&after),
+    );
     // a row the 1.x ledger brought (`dm_id`) is closed there too; no other row reads the ledger
     let imported = after.item.contains_key("dm_id");
-    let root = imported.then(crate::seat_move::ledger).flatten().and_then(|q| {
-        q.parent()
-            .and_then(std::path::Path::parent)
-            .map(std::path::Path::to_path_buf)
-    });
+    let root = imported
+        .then(crate::seat_move::ledger)
+        .flatten()
+        .and_then(|q| {
+            q.parent()
+                .and_then(std::path::Path::parent)
+                .map(std::path::Path::to_path_buf)
+        });
     if let Some(root) = root {
         if crate::dm_import::close_back(db, &root, &after) == Ok(Some(false)) {
             let id = &after.message_id;

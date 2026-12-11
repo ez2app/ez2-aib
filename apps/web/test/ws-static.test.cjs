@@ -714,7 +714,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       return { ok: false, status: 404, code: 'not_found', body: {} };
     };
     vm.createContext(sx);
-    vm.runInContext(js.slice(a, b) + '\nthis.SIDE = SIDE; this.BOARD = BOARD; this.CARD = CARD; this.ADD = ADD;', sx);
+    vm.runInContext(js.slice(a, b) + '\nthis.SIDE = SIDE; this.BOARD = BOARD; this.CARD = CARD; this.ADD = ADD; this.boardEvent = boardEvent; this.sideEvent = sideEvent;', sx);
     const texts = (x) => [x.textContent, ...(x.kids || []).map(texts)].join(' ');
     const all = (x, f, out = []) => { if (f(x)) out.push(x); for (const k of x.kids || []) all(k, f, out); return out; };
     const rowsShown = () => ids.dfSideRows.kids;

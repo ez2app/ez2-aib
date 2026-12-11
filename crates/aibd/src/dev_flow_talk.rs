@@ -429,7 +429,10 @@ fn talk_json(t: &TalkRow) -> Value {
 }
 
 fn talk_done(t: &TalkRow) -> String {
-    kept_text(StatusCode::OK, &json!({ "talk": talk_json(t), "existing": false }))
+    kept_text(
+        StatusCode::OK,
+        &json!({ "talk": talk_json(t), "existing": false }),
+    )
 }
 
 // ---- reading the person's words ----
@@ -743,7 +746,10 @@ fn talk_start_or(cx: &TalkCx<'_>, who: &str, body: &Value, now: &str) -> Result<
         seen_seats.push(m);
     }
     if b.members.is_empty() || b.members.len() > crate::threads::MEMBERS_MAX {
-        return Err(bad("members", "members are 1-32 seat ids, the collector first"));
+        return Err(bad(
+            "members",
+            "members are 1-32 seat ids, the collector first",
+        ));
     }
     let lang = match b.lang.as_deref() {
         None => LANGS[0],
@@ -915,14 +921,20 @@ fn point_shape(b: &PointBody, state: &str, source: &str, page: bool) -> Result<(
         return Err(bad("invalid_request", "project and id are ids"));
     }
     if b.id.is_some() != b.rev.is_some() {
-        return Err(bad("invalid_request", "id and rev go together: the point's next rev"));
+        return Err(bad(
+            "invalid_request",
+            "id and rev go together: the point's next rev",
+        ));
     }
     if !text_ok(&b.text, POINT_TEXT_MAX) {
         return Err(bad("text", "text is 1-2000 characters"));
     }
     let quoted = b.post_id.is_some() || b.quote.is_some();
     if source != SOURCE_HUMAN_POST && quoted {
-        return Err(bad("invalid_request", "post_id and quote go with human_post only"));
+        return Err(bad(
+            "invalid_request",
+            "post_id and quote go with human_post only",
+        ));
     }
     if source == SOURCE_HUMAN_POST {
         let quote_ok = |q: &str| text_ok(q, QUOTE_MAX) && q.trim().chars().count() >= QUOTE_MIN;
@@ -1013,7 +1025,12 @@ pub(crate) fn point_answer(cx: &TalkCx<'_>, who: &TalkWho, body: &Value, fresh: 
     let (state, source) = state_source(&b)?;
     let page = matches!(who, TalkWho::Page { .. });
     point_shape(&b, state, source, page)?;
-    let key = key_of(&who.req_who(), b.idem_key.clone(), body_sha(body), &fresh.now);
+    let key = key_of(
+        &who.req_who(),
+        b.idem_key.clone(),
+        body_sha(body),
+        &fresh.now,
+    );
     if let Some(first) = seen(&db, &key)? {
         return first;
     }
@@ -1351,10 +1368,7 @@ pub(crate) fn seat_answer(cx: &TalkCx<'_>, seat: &SeatIs, body: &Value, fresh: F
             view_answer(cx, &Reader::Seat(seat.clone()), &b.project)
         }
         Some(
-            TalkAct::TalkOpen
-            | TalkAct::CollectorSet
-            | TalkAct::DraftMake
-            | TalkAct::DraftConfirm,
+            TalkAct::TalkOpen | TalkAct::CollectorSet | TalkAct::DraftMake | TalkAct::DraftConfirm,
         ) => Err(page_only()),
         None => Err(bad("invalid_request", "not an act of the talk")),
     }
@@ -1597,7 +1611,12 @@ pub async fn talk(
         Caller::Page(page) => !crate::seat_input::held_as_user_page(page).await,
         Caller::Anonymous | Caller::StartupToken | Caller::Seat(_) => false,
     };
-    said(with_cx(&st, move |cx| view_answer(cx, &Reader::Page { words: given }, &id)).await)
+    said(
+        with_cx(&st, move |cx| {
+            view_answer(cx, &Reader::Page { words: given }, &id)
+        })
+        .await,
+    )
 }
 
 #[cfg(test)]
@@ -1705,8 +1724,8 @@ mod tests {
             answers: Mutex::new(Vec::new()),
             shown: Mutex::default(),
         });
-        let owner = Owner::new(says.clone(), Arc::new(Open), crate::owner_ok::unix_now)
-            .dry_by(|| false);
+        let owner =
+            Owner::new(says.clone(), Arc::new(Open), crate::owner_ok::unix_now).dry_by(|| false);
         Here {
             db,
             store,
@@ -1930,7 +1949,11 @@ mod tests {
 
     /// The page reads the talk.
     fn view(h: &Here, project: &str) -> Value {
-        ok(view_answer(&h.cx(true), &Reader::Page { words: true }, project))
+        ok(view_answer(
+            &h.cx(true),
+            &Reader::Page { words: true },
+            project,
+        ))
     }
 
     // DDR1 (4.1.1) a project has one thread: the first open writes it with the first seat as the
@@ -1940,7 +1963,10 @@ mod tests {
         let h = here();
         let p = h.talk(&[A, B]);
         let t = h.db.talk(&p).expect("talk").expect("reason: no_talk_row");
-        assert_eq!((t.thread_id.as_str(), t.collector.as_str()), (THREAD, "seat:seat_a1"));
+        assert_eq!(
+            (t.thread_id.as_str(), t.collector.as_str()),
+            (THREAD, "seat:seat_a1")
+        );
         match talk_start(&h.cx(true), PAGE, &open_body(&p, &[C], "o2"), AT) {
             Start::Said(s) => {
                 let v = ok(s);
@@ -1981,7 +2007,10 @@ mod tests {
             .expect("reason: intro_not_in_glossary");
         for lang in LANGS {
             assert_eq!(term[lang], intro_text(lang), "reason: intro_differs {lang}");
-            assert!(intro_text(lang).contains(POINT_PUT), "reason: act_not_named {lang}");
+            assert!(
+                intro_text(lang).contains(POINT_PUT),
+                "reason: act_not_named {lang}"
+            );
         }
         assert_eq!(intro_text("xx"), INTRO_ZH);
         assert!(INTRO_ZH.contains("本人(真人)明說定了的") && INTRO_ZH.starts_with("你是這個專案"));
@@ -2030,7 +2059,8 @@ mod tests {
             set_by: PAGE.into(),
             at: AT.into(),
         };
-        let w = h.db.set_collector(t, key_of(PAGE, "c".into(), "c".into(), AT), talk_done);
+        let w =
+            h.db.set_collector(t, key_of(PAGE, "c".into(), "c".into(), AT), talk_done);
         assert!(matches!(w.expect("set"), Put::New(_)));
         let wrong = quoted(&p, POINT_DECIDED, "q_p1", "沒有這幾個字", "k2");
         let got = code(&h.seat(C, &wrong));
@@ -2053,17 +2083,32 @@ mod tests {
         h.post("q_cr", THREAD, By::Carried, "付款要串綠界,換版帶過來的");
         h.thread(ELSEWHERE, &[A]);
         h.post("q_far", ELSEWHERE, By::Person, "付款要串綠界,別的地方");
-        let your_words = (StatusCode::BAD_REQUEST, "decided_needs_your_words".to_owned());
+        let your_words = (
+            StatusCode::BAD_REQUEST,
+            "decided_needs_your_words".to_owned(),
+        );
         for (n, post) in ["q_ai", "q_up", "q_cr", "q_far"].into_iter().enumerate() {
             let b = quoted(&p, POINT_DECIDED, post, "付款要串綠界", &format!("w{n}"));
-            assert_eq!(code(&h.seat(A, &b)), your_words, "reason: not_yours_taken {post}");
+            assert_eq!(
+                code(&h.seat(A, &b)),
+                your_words,
+                "reason: not_yours_taken {post}"
+            );
         }
         let not_in = quoted(&p, POINT_DECIDED, "q_p1", "付款要串支付寶", "k1");
-        assert_eq!(code(&h.seat(A, &not_in)), your_words, "reason: words_not_there_taken");
+        assert_eq!(
+            code(&h.seat(A, &not_in)),
+            your_words,
+            "reason: words_not_there_taken"
+        );
         // a whole sentence of three characters: refused as short, not as a piece (afb95 r1 L1)
         h.post("q_p3", THREAD, By::Person, "做搜尋。好");
         let short = quoted(&p, POINT_DECIDED, "q_p3", "做搜尋", "k2");
-        assert_eq!(code(&h.seat(A, &short)), your_words, "reason: three_characters_taken");
+        assert_eq!(
+            code(&h.seat(A, &short)),
+            your_words,
+            "reason: three_characters_taken"
+        );
         let v = ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p1", "付款要串綠界", "k3")));
         assert_eq!(v["point"]["quote"], "付款要串綠界");
         assert_eq!(v["point"]["rev"], 1);
@@ -2079,7 +2124,10 @@ mod tests {
         h.post("q_p2", THREAD, By::Person, "這個要做。好");
         let asked = quoted(&p, POINT_DECIDED, "q_p1", "這個要做嗎", "k1");
         let got = code(&h.seat(A, &asked));
-        assert_eq!(got, (StatusCode::BAD_REQUEST, "question_not_decision".to_owned()));
+        assert_eq!(
+            got,
+            (StatusCode::BAD_REQUEST, "question_not_decision".to_owned())
+        );
         // the same words still go in as not settled
         ok(h.seat(A, &quoted(&p, POINT_OPEN, "q_p1", "這個要做嗎", "k2")));
         ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p2", "這個要做", "k3")));
@@ -2098,7 +2146,10 @@ mod tests {
         let v = ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p1", "付款要串綠界", "k1")));
         let first = text(&v["point"]["id"]);
         let again = h.seat(A, &quoted(&p, POINT_DECIDED, "q_p1", "付款要串綠界", "k2"));
-        assert_eq!(code(&again), (StatusCode::CONFLICT, "already_point".to_owned()));
+        assert_eq!(
+            code(&again),
+            (StatusCode::CONFLICT, "already_point".to_owned())
+        );
         assert_eq!(again.expect("answer").1["point"], first.as_str());
         assert_eq!(h.db.points(&p).expect("points").len(), 1);
     }
@@ -2111,7 +2162,10 @@ mod tests {
         let p = h.talk(&[A]);
         let decided = plain(&p, POINT_DECIDED, SOURCE_AI, "用綠界。", "k1");
         let got = code(&h.seat(A, &decided));
-        assert_eq!(got, (StatusCode::BAD_REQUEST, "ai_suggest_not_decided".to_owned()));
+        assert_eq!(
+            got,
+            (StatusCode::BAD_REQUEST, "ai_suggest_not_decided".to_owned())
+        );
         assert_eq!(code(&h.page(&decided)).1, "ai_suggest_not_decided");
         let v = ok(h.seat(A, &plain(&p, POINT_OPEN, SOURCE_AI, "用綠界。", "k2")));
         let id = text(&v["point"]["id"]);
@@ -2119,7 +2173,10 @@ mod tests {
         agree["id"] = json!(id);
         agree["rev"] = json!(2);
         let stale = h.page(&agree);
-        assert_eq!(code(&stale), (StatusCode::CONFLICT, "revision_mismatch".to_owned()));
+        assert_eq!(
+            code(&stale),
+            (StatusCode::CONFLICT, "revision_mismatch".to_owned())
+        );
         agree["rev"] = json!(1);
         agree["idem_key"] = json!("k4");
         let v = ok(h.page(&agree));
@@ -2128,10 +2185,19 @@ mod tests {
         assert_eq!(v["point"]["source"], SOURCE_AI);
         let revs = h.db.point_revs(&id).expect("revs");
         assert_eq!(revs.len(), 2, "reason: old_rev_gone");
-        assert_eq!((revs[0].state.as_str(), revs[0].who.as_str()), (POINT_OPEN, "seat:seat_a1"));
+        assert_eq!(
+            (revs[0].state.as_str(), revs[0].who.as_str()),
+            (POINT_OPEN, "seat:seat_a1")
+        );
         assert_eq!(view(&h, &p)["points"][0]["earlier"][0]["rev"], 1);
         // the page's 同意 is for an AI's idea only
-        let mine = ok(h.page(&plain(&p, POINT_OPEN, SOURCE_HUMAN_PAGE, "我自己寫的。", "k5")));
+        let mine = ok(h.page(&plain(
+            &p,
+            POINT_OPEN,
+            SOURCE_HUMAN_PAGE,
+            "我自己寫的。",
+            "k5",
+        )));
         let mut not_ai = plain(&p, POINT_DECIDED, SOURCE_AI, "我自己寫的。", "k6");
         not_ai["id"] = mine["point"]["id"].clone();
         not_ai["rev"] = json!(1);
@@ -2156,7 +2222,10 @@ mod tests {
         let p = h.talk(&[A]);
         let mine = plain(&p, POINT_DECIDED, SOURCE_HUMAN_PAGE, "首頁要有搜尋。", "k1");
         let got = code(&h.seat(A, &mine));
-        assert_eq!(got, (StatusCode::FORBIDDEN, "human_page_is_the_page".to_owned()));
+        assert_eq!(
+            got,
+            (StatusCode::FORBIDDEN, "human_page_is_the_page".to_owned())
+        );
         ok(h.page(&mine));
         let d = ok(h.page(&make(&p, "m1")));
         let row = &view(&h, &p)["drafts"][0]["rows"][0];
@@ -2188,12 +2257,18 @@ mod tests {
         let p = h.talk(&[A, B]);
         let to_c = json!({ "type": COLLECTOR_SET, "project": p, "seat": C, "idem_key": "c1" });
         let got = code(&h.page(&to_c));
-        assert_eq!(got, (StatusCode::BAD_REQUEST, "collector_not_member".to_owned()));
+        assert_eq!(
+            got,
+            (StatusCode::BAD_REQUEST, "collector_not_member".to_owned())
+        );
         let to_b = json!({ "type": COLLECTOR_SET, "project": p, "seat": B, "idem_key": "c2" });
         assert_eq!(ok(h.page(&to_b))["talk"]["collector"], "seat:seat_b1");
         ok(h.seat(B, &plain(&p, POINT_OPEN, SOURCE_AI, "加一頁說明。", "k1")));
         let old = h.seat(A, &plain(&p, POINT_OPEN, SOURCE_AI, "再加一頁。", "k2"));
-        assert_eq!(code(&old), (StatusCode::FORBIDDEN, "not_collector".to_owned()));
+        assert_eq!(
+            code(&old),
+            (StatusCode::FORBIDDEN, "not_collector".to_owned())
+        );
         let t = h.db.talk(&p).expect("talk").expect("row");
         assert_eq!(t.thread_id, THREAD, "reason: thread_changed");
     }
@@ -2222,9 +2297,15 @@ mod tests {
             let hashed = v["sha256"].is_string() && v["len"].is_u64();
             assert!(hashed, "reason: words_to_a_non_member {v}");
         }
-        assert_eq!(outside["points"][0]["quote"]["sha256"], sha256_hex("付款要串綠界"));
+        assert_eq!(
+            outside["points"][0]["quote"]["sha256"],
+            sha256_hex("付款要串綠界")
+        );
         let user = ok(view_answer(&h.cx(true), &Reader::Page { words: false }, &p));
-        assert!(user["points"][0]["quote"]["sha256"].is_string(), "reason: words_to_a_user_page");
+        assert!(
+            user["points"][0]["quote"]["sha256"].is_string(),
+            "reason: words_to_a_user_page"
+        );
         assert_eq!(view(&h, &p)["points"][0]["quote"], "付款要串綠界");
         // a dgrs member reads the owner's post only with this machine's switch on
         let dgrs = SeatIs {
@@ -2232,7 +2313,10 @@ mod tests {
             dgrs: true,
         };
         let off = ok(view_answer(&h.cx(true), &Reader::Seat(dgrs.clone()), &p));
-        assert!(off["points"][0]["quote"]["sha256"].is_string(), "reason: dgrs_reads_switch_off");
+        assert!(
+            off["points"][0]["quote"]["sha256"].is_string(),
+            "reason: dgrs_reads_switch_off"
+        );
         let mut on = h.cx(true);
         on.dgrs_on = true;
         let on = ok(view_answer(&on, &Reader::Seat(dgrs), &p));
@@ -2247,11 +2331,23 @@ mod tests {
         let p = h.talk(&[A]);
         h.post("q_p1", THREAD, By::Person, SAID);
         ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p1", "付款要串綠界", "k1")));
-        ok(h.seat(A, &plain(&p, POINT_OPEN, SOURCE_AI, "用綠界的測試帳號。先試小額", "k2")));
+        ok(h.seat(
+            A,
+            &plain(
+                &p,
+                POINT_OPEN,
+                SOURCE_AI,
+                "用綠界的測試帳號。先試小額",
+                "k2",
+            ),
+        ));
         ok(h.seat(A, &plain(&p, POINT_NOT_THIS, SOURCE_AI, "做退款。", "k3")));
         let v = ok(h.page(&make(&p, "m1")));
         let (version, sha) = made(&v);
-        let d = h.db.draft(&p, version).expect("read").expect("reason: no_draft");
+        let d =
+            h.db.draft(&p, version)
+                .expect("read")
+                .expect("reason: no_draft");
         assert_eq!(d.sha256, sha);
         assert_eq!(sha256_hex(&d.rows_json), sha, "reason: hash_not_of_rows");
         let rows: Vec<Value> = serde_json::from_str(&d.rows_json).expect("rows");
@@ -2286,9 +2382,15 @@ mod tests {
         let id = text(&v["point"]["id"]);
         let (v1, sha1) = made(&ok(h.page(&make(&p, "m1"))));
         let locked = approved_confirm(&h, &confirm(&p, v1, &sha1, "f1"));
-        assert!(locked["draft"]["locked_at"].is_string(), "reason: not_locked");
+        assert!(
+            locked["draft"]["locked_at"].is_string(),
+            "reason: not_locked"
+        );
         let again = h.page(&confirm(&p, v1, &sha1, "f2"));
-        assert_eq!(code(&again), (StatusCode::CONFLICT, "draft_locked".to_owned()));
+        assert_eq!(
+            code(&again),
+            (StatusCode::CONFLICT, "draft_locked".to_owned())
+        );
         let before = h.db.draft(&p, v1).expect("read").expect("v1");
         let mut change = plain(&p, POINT_NOT_THIS, SOURCE_AI, "不用綠界。", "k2");
         change["id"] = json!(id);
@@ -2304,7 +2406,13 @@ mod tests {
         assert_eq!(code(&old), changed, "reason: older_confirmed");
         let wrong = h.page(&confirm(&p, v3, &sha2, "f4"));
         assert_eq!(code(&wrong), changed, "reason: other_hash_confirmed");
-        assert!(h.db.draft(&p, v2).expect("read").expect("v2").lock.is_none());
+        assert!(h
+            .db
+            .draft(&p, v2)
+            .expect("read")
+            .expect("v2")
+            .lock
+            .is_none());
         // reopened, every version is there as it was
         let path = h.db.path().to_owned();
         let all = h.db.drafts(&p).expect("drafts");
@@ -2343,8 +2451,20 @@ mod tests {
         let body = confirm(&p, v1, &sha1, "f2");
         let fresh = h.fresh(TalkAct::DraftConfirm);
         let none = page_answer(TalkAct::DraftConfirm, &cx, PAGE, BY, &body, fresh);
-        assert_eq!(code(&none), (StatusCode::FORBIDDEN, crate::owner_ok::UNAVAILABLE.to_owned()));
-        assert!(h.db.draft(&p, v1).expect("read").expect("v1").lock.is_none());
+        assert_eq!(
+            code(&none),
+            (
+                StatusCode::FORBIDDEN,
+                crate::owner_ok::UNAVAILABLE.to_owned()
+            )
+        );
+        assert!(h
+            .db
+            .draft(&p, v1)
+            .expect("read")
+            .expect("v1")
+            .lock
+            .is_none());
         assert!(crate::owner_ok::WIRED.contains(&OP_DRAFT_CONFIRM));
     }
 
@@ -2361,11 +2481,19 @@ mod tests {
             confirm(&p, 1, &"0".repeat(64), "s4"),
         ];
         for b in &page_only {
-            assert_eq!(code(&h.seat(A, b)), (StatusCode::FORBIDDEN, "page_only".to_owned()), "{b}");
+            assert_eq!(
+                code(&h.seat(A, b)),
+                (StatusCode::FORBIDDEN, "page_only".to_owned()),
+                "{b}"
+            );
         }
         for act in TalkAct::ALL {
             let seat = matches!(act, TalkAct::PointPut | TalkAct::TalkView);
-            let want = if seat { WhoMay::PageAndSeat } else { WhoMay::PageOnly };
+            let want = if seat {
+                WhoMay::PageAndSeat
+            } else {
+                WhoMay::PageOnly
+            };
             assert_eq!(who_may(act), want, "reason: who_may {}", act.name());
         }
         assert!(h.db.drafts(&p).expect("drafts").is_empty() && h.shown().is_empty());
@@ -2379,7 +2507,10 @@ mod tests {
         let p = h.talk(&[A]);
         let mut extra = plain(&p, POINT_OPEN, SOURCE_AI, "多一個鍵。", "u1");
         extra["seat_id"] = json!(A);
-        assert_eq!(code(&h.seat(A, &extra)), (StatusCode::BAD_REQUEST, "unknown_field".to_owned()));
+        assert_eq!(
+            code(&h.seat(A, &extra)),
+            (StatusCode::BAD_REQUEST, "unknown_field".to_owned())
+        );
         let mut skip = make(&p, "u2");
         skip["skip_window"] = json!(true);
         assert_eq!(code(&h.page(&skip)).1, "unknown_field");
@@ -2398,7 +2529,11 @@ mod tests {
         assert!(fields >= 20, "reason: doc_not_read {fields}");
         for act in TalkAct::ALL {
             let span = format!("`act {}`", act.name());
-            assert!(doc.contains(&span), "reason: doc_act_missing {}", act.name());
+            assert!(
+                doc.contains(&span),
+                "reason: doc_act_missing {}",
+                act.name()
+            );
             assert!(crate::dev_flow_api::ACTS.contains(&act.name()));
             assert!(crate::seat_input::PAGE_ACTS.contains(&act.name()));
         }
@@ -2445,10 +2580,16 @@ mod tests {
             let want = ["at", "draft_id", "project_id", "sha256", "version"];
             assert_eq!(keys, want, "reason: payload_keys");
             let all = e.payload.to_string();
-            assert!(!all.contains("綠界") && !all.contains(PROJECT_NAME), "reason: words_in_event");
+            assert!(
+                !all.contains("綠界") && !all.contains(PROJECT_NAME),
+                "reason: words_in_event"
+            );
             assert_eq!(e.payload["sha256"], sha1.as_str());
         }
-        assert!(h.db.unjournaled().expect("rows").is_empty(), "reason: row_not_marked");
+        assert!(
+            h.db.unjournaled().expect("rows").is_empty(),
+            "reason: row_not_marked"
+        );
     }
 
     // DDR18 (4.1.1, R2, R15) the talk page reads on events only, one stream (dev-flow.js's), and
@@ -2456,14 +2597,25 @@ mod tests {
     #[test]
     fn the_talk_page_listens_to_events_and_never_polls() {
         let js = include_str!("../../../apps/web/dist/dev-flow-talk.js");
-        for poll in ["setInterval", "/api/v1/events/stream", "EventSource", "innerHTML"] {
+        for poll in [
+            "setInterval",
+            "/api/v1/events/stream",
+            "EventSource",
+            "innerHTML",
+        ] {
             assert!(!js.contains(poll), "reason: talk_page_{poll}");
         }
         assert!(js.contains("'thread.posted'") && js.contains("'dev_flow.draft.made'"));
         let flow = include_str!("../../../apps/web/dist/dev-flow.js");
-        assert!(flow.contains("new CustomEvent('dfw:event'"), "reason: stream_not_shared");
+        assert!(
+            flow.contains("new CustomEvent('dfw:event'"),
+            "reason: stream_not_shared"
+        );
         let html = include_str!("../../../apps/web/dist/dev-flow.html");
-        assert!(html.contains("dev-flow-talk.js"), "reason: talk_page_not_loaded");
+        assert!(
+            html.contains("dev-flow-talk.js"),
+            "reason: talk_page_not_loaded"
+        );
     }
 
     // DDR19 (4.1.2, 18992 r1 M2) a dgrs collector quotes only a post a dgrs seat reads: the
@@ -2481,7 +2633,10 @@ mod tests {
         let off = seat_answer(&h.cx(true), &dgrs, &b, h.fresh(TalkAct::PointPut));
         let forbidden = (StatusCode::FORBIDDEN, "not_collector".to_owned());
         assert_eq!(code(&off), forbidden, "reason: unread_post_quoted");
-        assert!(h.db.points(&p).expect("points").is_empty(), "reason: point_written");
+        assert!(
+            h.db.points(&p).expect("points").is_empty(),
+            "reason: point_written"
+        );
         let mut on = h.cx(true);
         on.dgrs_on = true;
         let b = quoted(&p, POINT_DECIDED, "q_p1", "付款要串綠界", "k2");
@@ -2502,7 +2657,11 @@ mod tests {
         let mut words = plain(&p, POINT_OPEN, SOURCE_AI, "首頁不用搜尋。", "k2");
         words["id"] = json!(mine_id);
         words["rev"] = json!(1);
-        assert_eq!(code(&h.seat(A, &words)), person_row, "reason: person_row_rewritten");
+        assert_eq!(
+            code(&h.seat(A, &words)),
+            person_row,
+            "reason: person_row_rewritten"
+        );
         let v = ok(h.seat(A, &plain(&p, POINT_OPEN, SOURCE_AI, "用綠界。", "k3")));
         let ai_id = text(&v["point"]["id"]);
         let mut agree = plain(&p, POINT_DECIDED, SOURCE_AI, "用綠界。", "k4");
@@ -2513,7 +2672,11 @@ mod tests {
             let mut gone = plain(&p, POINT_NOT_THIS, SOURCE_AI, "這一版不做。", key);
             gone["id"] = json!(id);
             gone["rev"] = json!(rev);
-            assert_eq!(code(&h.seat(A, &gone)), person_row, "reason: person_row_dropped {id}");
+            assert_eq!(
+                code(&h.seat(A, &gone)),
+                person_row,
+                "reason: person_row_dropped {id}"
+            );
         }
         assert_eq!(h.db.point_revs(&mine_id).expect("revs").len(), 1);
         assert_eq!(h.db.point_revs(&ai_id).expect("revs").len(), 2);
@@ -2522,7 +2685,11 @@ mod tests {
         let mut next = plain(&p, POINT_NOT_THIS, SOURCE_AI, "加發票，下一版。", "k8");
         next["id"] = own["point"]["id"].clone();
         next["rev"] = json!(1);
-        assert_eq!(ok(h.seat(A, &next))["point"]["rev"], 2, "reason: own_row_refused");
+        assert_eq!(
+            ok(h.seat(A, &next))["point"]["rev"],
+            2,
+            "reason: own_row_refused"
+        );
     }
 
     // DDR21 (4.1.2, afb95 r1 L1 N1, aeb5c r2 L1) a quote is whole sentences or clauses: a piece
@@ -2537,18 +2704,33 @@ mod tests {
         let cut = (StatusCode::BAD_REQUEST, "quote_cuts_a_sentence".to_owned());
         assert_eq!(code(&h.seat(A, &piece)), cut, "reason: piece_taken");
         assert!(h.db.points(&p).expect("points").is_empty());
-        let whole = ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p1", "不要用 Redis。", "k2")));
+        let whole = ok(h.seat(
+            A,
+            &quoted(&p, POINT_DECIDED, "q_p1", "不要用 Redis。", "k2"),
+        ));
         assert_eq!(whole["point"]["quote"], "不要用 Redis。");
         // aeb5c r2 L1: a list's later item is no start: the 不做 before it would be dropped
-        h.post("q_p3", THREAD, By::Person, "這版不做退款功能、發票開立功能。");
+        h.post(
+            "q_p3",
+            THREAD,
+            By::Person,
+            "這版不做退款功能、發票開立功能。",
+        );
         let item = quoted(&p, POINT_DECIDED, "q_p3", "發票開立功能。", "k4");
         assert_eq!(code(&h.seat(A, &item)), cut, "reason: list_piece_taken");
         let twice = "要不要做全站搜尋?做全站搜尋。";
         h.post("q_p2", THREAD, By::Person, twice);
         let got = h.seat(A, &quoted(&p, POINT_DECIDED, "q_p2", "做全站搜尋", "k3"));
-        assert_eq!(code(&got).0, StatusCode::OK, "reason: read_at_the_first_words");
+        assert_eq!(
+            code(&got).0,
+            StatusCode::OK,
+            "reason: read_at_the_first_words"
+        );
         assert_eq!(ok(got)["point"]["quote"], "做全站搜尋");
-        assert_eq!(quote_at(twice, "做全站搜尋"), Some("要不要做全站搜尋?".len()));
+        assert_eq!(
+            quote_at(twice, "做全站搜尋"),
+            Some("要不要做全站搜尋?".len())
+        );
         assert_eq!(quote_at("不要用 Redis。", "要用 Redis"), None);
     }
 
@@ -2565,7 +2747,13 @@ mod tests {
         next["id"] = json!(id);
         next["rev"] = json!(1);
         ok(h.seat(A, &next));
-        ok(h.page(&plain(&p, POINT_OPEN, SOURCE_HUMAN_PAGE, "首頁要有搜尋。", "k3")));
+        ok(h.page(&plain(
+            &p,
+            POINT_OPEN,
+            SOURCE_HUMAN_PAGE,
+            "首頁要有搜尋。",
+            "k3",
+        )));
         let agg = crate::dev_flow::aggregate_of(&p);
         let events = h.store.events_of(&agg, 0, 50).expect("events");
         let puts: Vec<_> = events
@@ -2579,13 +2767,26 @@ mod tests {
         for e in puts {
             let o = e.payload.as_object().expect("object");
             let keys: Vec<&str> = o.keys().map(String::as_str).collect();
-            assert_eq!(keys, ["at", "point_id", "project_id", "rev"], "reason: payload_keys");
+            assert_eq!(
+                keys,
+                ["at", "point_id", "project_id", "rev"],
+                "reason: payload_keys"
+            );
             let all = e.payload.to_string();
-            assert!(!all.contains("綠界") && !all.contains("搜尋"), "reason: words_in_event");
+            assert!(
+                !all.contains("綠界") && !all.contains("搜尋"),
+                "reason: words_in_event"
+            );
         }
-        assert!(h.db.unjournaled().expect("rows").is_empty(), "reason: row_not_marked");
+        assert!(
+            h.db.unjournaled().expect("rows").is_empty(),
+            "reason: row_not_marked"
+        );
         let js = include_str!("../../../apps/web/dist/dev-flow-talk.js");
-        assert!(js.contains("'dev_flow.point.put'"), "reason: page_does_not_read_on_it");
+        assert!(
+            js.contains("'dev_flow.point.put'"),
+            "reason: page_does_not_read_on_it"
+        );
     }
 
     /// One talk open as `open_talk_now` runs it, with a stand-in thread library: the talk
@@ -2613,7 +2814,11 @@ mod tests {
             open_like("dfp_1", &talks, &opened),
             open_like("dfp_1", &talks, &opened)
         );
-        assert_eq!(opened.load(Ordering::SeqCst), 1, "reason: two_threads_opened");
+        assert_eq!(
+            opened.load(Ordering::SeqCst),
+            1,
+            "reason: two_threads_opened"
+        );
         assert_eq!(a, b, "reason: second_got_another_thread");
         let other = Mutex::new(Vec::new());
         open_like("dfp_2", &other, &opened).await;
@@ -2644,10 +2849,18 @@ mod tests {
             lock: None,
         };
         let broken: DraftBuild = |_| ("[{".to_owned(), "a".repeat(64));
-        let w = h.db.make_draft(d, key_of(PAGE, "m".into(), "m".into(), AT), broken, draft_done);
+        let w = h.db.make_draft(
+            d,
+            key_of(PAGE, "m".into(), "m".into(), AT),
+            broken,
+            draft_done,
+        );
         assert!(matches!(w.expect("made"), Put::New(_)));
         let got = h.page(&confirm(&p, 1, &"a".repeat(64), "f1"));
-        let unread = (StatusCode::INTERNAL_SERVER_ERROR, "draft_unreadable".to_owned());
+        let unread = (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "draft_unreadable".to_owned(),
+        );
         assert_eq!(code(&got), unread, "reason: window_on_unread_rows");
         assert!(h.shown().is_empty(), "reason: window_shown");
         assert!(h.db.draft(&p, 1).expect("read").expect("v1").lock.is_none());

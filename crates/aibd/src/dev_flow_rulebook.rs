@@ -79,18 +79,47 @@ pub type Word = (&'static str, [&'static str; 4]);
 
 /// The words of the built-in rulebook, its cells' names and the frame of the composed words.
 pub const WORDS: &[Word] = &[
-    ("ui.devflow.rulebook.general", ["一般開發", "General development", "一般開発", "일반 개발"]),
-    ("ui.devflow.rulebook.fast", ["快速通道", "Fast lane", "高速レーン", "빠른 길"]),
-    ("ui.devflow.rulebook.strict", ["嚴格", "Strict", "厳格", "엄격"]),
-    ("ui.devflow.cell.claim", ["領任務", "Claim the task", "タスクを受け取る", "작업 받기"]),
-    ("ui.devflow.cell.plan", ["寫做法", "Write the plan", "やり方を書く", "방법 쓰기"]),
-    ("ui.devflow.cell.review_plan", ["審做法", "Review the plan", "やり方のレビュー", "방법 검토"]),
-    ("ui.devflow.cell.code", ["寫程式", "Write the code", "コードを書く", "코드 쓰기"]),
+    (
+        "ui.devflow.rulebook.general",
+        ["一般開發", "General development", "一般開発", "일반 개발"],
+    ),
+    (
+        "ui.devflow.rulebook.fast",
+        ["快速通道", "Fast lane", "高速レーン", "빠른 길"],
+    ),
+    (
+        "ui.devflow.rulebook.strict",
+        ["嚴格", "Strict", "厳格", "엄격"],
+    ),
+    (
+        "ui.devflow.cell.claim",
+        ["領任務", "Claim the task", "タスクを受け取る", "작업 받기"],
+    ),
+    (
+        "ui.devflow.cell.plan",
+        ["寫做法", "Write the plan", "やり方を書く", "방법 쓰기"],
+    ),
+    (
+        "ui.devflow.cell.review_plan",
+        ["審做法", "Review the plan", "やり方のレビュー", "방법 검토"],
+    ),
+    (
+        "ui.devflow.cell.code",
+        ["寫程式", "Write the code", "コードを書く", "코드 쓰기"],
+    ),
     (
         "ui.devflow.cell.hand_in",
-        ["交完成單", "Hand in the done report", "完了票を出す", "완료표 내기"],
+        [
+            "交完成單",
+            "Hand in the done report",
+            "完了票を出す",
+            "완료표 내기",
+        ],
     ),
-    ("ui.devflow.cell.review_self", ["自查", "Self-check", "セルフチェック", "자체 점검"]),
+    (
+        "ui.devflow.cell.review_self",
+        ["自查", "Self-check", "セルフチェック", "자체 점검"],
+    ),
     (
         "ui.devflow.cell.review_other",
         [
@@ -104,15 +133,31 @@ pub const WORDS: &[Word] = &[
         "ui.devflow.cell.review_person",
         ["你審", "Your review", "あなたのレビュー", "당신의 검토"],
     ),
-    ("ui.devflow.cell.lookback", ["回頭看", "Look back", "振り返る", "돌아보기"]),
-    ("ui.devflow.rule.label.todo", ["要做的事", "What to do", "やること", "할 일"]),
+    (
+        "ui.devflow.cell.lookback",
+        ["回頭看", "Look back", "振り返る", "돌아보기"],
+    ),
+    (
+        "ui.devflow.rule.label.todo",
+        ["要做的事", "What to do", "やること", "할 일"],
+    ),
     (
         "ui.devflow.rule.label.this",
-        ["這一步的規章", "Rules of this step", "このステップの規則", "이 단계의 규칙"],
+        [
+            "這一步的規章",
+            "Rules of this step",
+            "このステップの規則",
+            "이 단계의 규칙",
+        ],
     ),
     (
         "ui.devflow.rule.label.every",
-        ["每一步都要守", "Keep at every step", "すべてのステップで守る", "모든 단계에서 지킨다"],
+        [
+            "每一步都要守",
+            "Keep at every step",
+            "すべてのステップで守る",
+            "모든 단계에서 지킨다",
+        ],
     ),
     (
         "ui.devflow.rule.label.extra",
@@ -143,15 +188,30 @@ pub const WORDS: &[Word] = &[
     ),
     (
         "ui.devflow.rule.claim.todo1",
-        ["讀原話", "Read the original words", "元の言葉を読む", "원래 말을 읽는다"],
+        [
+            "讀原話",
+            "Read the original words",
+            "元の言葉を読む",
+            "원래 말을 읽는다",
+        ],
     ),
     (
         "ui.devflow.rule.claim.todo2",
-        ["讀怎麼試", "Read how to test", "試し方を読む", "시험 방법을 읽는다"],
+        [
+            "讀怎麼試",
+            "Read how to test",
+            "試し方を読む",
+            "시험 방법을 읽는다",
+        ],
     ),
     (
         "ui.devflow.rule.claim.todo3",
-        ["讀要守的規章", "Read the rules to keep", "守る規則を読む", "지킬 규칙을 읽는다"],
+        [
+            "讀要守的規章",
+            "Read the rules to keep",
+            "守る規則を読む",
+            "지킬 규칙을 읽는다",
+        ],
     ),
     (
         "ui.devflow.rule.claim.rule1",
@@ -183,7 +243,12 @@ pub const WORDS: &[Word] = &[
     ),
     (
         "ui.devflow.rule.plan.rule1",
-        ["不超過十行", "No more than ten lines", "十行以内", "열 줄을 넘지 않는다"],
+        [
+            "不超過十行",
+            "No more than ten lines",
+            "十行以内",
+            "열 줄을 넘지 않는다",
+        ],
     ),
     (
         "ui.devflow.rule.review_plan.todo1",
@@ -306,7 +371,12 @@ pub const WORDS: &[Word] = &[
     ),
     (
         "ui.devflow.rule.lookback.todo1",
-        ["算完成度", "Work out how complete it is", "完成度を数える", "완성도를 계산한다"],
+        [
+            "算完成度",
+            "Work out how complete it is",
+            "完成度を数える",
+            "완성도를 계산한다",
+        ],
     ),
     (
         "ui.devflow.rule.lookback.todo2",
@@ -319,7 +389,12 @@ pub const WORDS: &[Word] = &[
     ),
     (
         "ui.devflow.rule.lookback.todo3",
-        ["讀完訊息", "Read every message", "メッセージを読み終える", "메시지를 다 읽는다"],
+        [
+            "讀完訊息",
+            "Read every message",
+            "メッセージを読み終える",
+            "메시지를 다 읽는다",
+        ],
     ),
     (
         "ui.devflow.rule.lookback.rule1",
@@ -411,7 +486,10 @@ pub fn text_ok(s: &str) -> bool {
 fn line_ok(l: &Line) -> Result<(), Wrong> {
     match l {
         Line::Key(k) if words(k).is_some() => Ok(()),
-        Line::Key(_) => Err(wrong("word_unknown", "a line's key is a built-in sentence's")),
+        Line::Key(_) => Err(wrong(
+            "word_unknown",
+            "a line's key is a built-in sentence's",
+        )),
         Line::Text(t) if text_ok(t) => Ok(()),
         Line::Text(_) => Err(wrong(
             "line_text",
@@ -566,7 +644,10 @@ pub fn cells_of_body(v: &Value) -> Result<Vec<Cell>, Wrong> {
         if e.to_string().starts_with("unknown field") {
             wrong("unknown_field", "a cell takes key, kind, todo, rules only")
         } else {
-            wrong("cells_do_not_read", "cells is a list of {key, kind, todo, rules}")
+            wrong(
+                "cells_do_not_read",
+                "cells is a list of {key, kind, todo, rules}",
+            )
         }
     })?;
     let mut out = Vec::with_capacity(read.len());
@@ -579,7 +660,10 @@ pub fn cells_of_body(v: &Value) -> Result<Vec<Cell>, Wrong> {
         let mut rules = Vec::with_capacity(c.rules.len());
         for r in c.rules {
             let Some(scope) = Scope::parse(&r.scope) else {
-                return Err(wrong("rule_scope_unknown", "a rule's scope is this or every"));
+                return Err(wrong(
+                    "rule_scope_unknown",
+                    "a rule's scope is this or every",
+                ));
             };
             rules.push(Rule {
                 line: line_in(r.key, r.text)?,
@@ -736,7 +820,12 @@ pub fn place_in(old: &[Cell], cells: &[Cell], key: &str) -> Option<Place> {
         return Some(Place { at, exact: true });
     }
     let fixed = match old.iter().position(|c| c.key == key) {
-        Some(i) => old[..=i].iter().rev().find(|c| is_fixed(&c.kind))?.kind.clone(),
+        Some(i) => old[..=i]
+            .iter()
+            .rev()
+            .find(|c| is_fixed(&c.kind))?
+            .kind
+            .clone(),
         None if is_fixed(key) => key.to_owned(),
         None => return None,
     };
@@ -811,7 +900,10 @@ pub fn chain_of(snap: &Snapshot, item: &str) -> Vec<Link> {
     }
     if let Some(p) = project {
         let set = project_rulebook(snap, &p);
-        out.push(Link { id: p, set: Some(set) });
+        out.push(Link {
+            id: p,
+            set: Some(set),
+        });
     }
     out
 }
@@ -990,10 +1082,7 @@ pub fn backfills(before: &Snapshot, after: &Snapshot) -> Vec<Need> {
             .find(|i| i.id == minor)
             .map(|i| i.project.clone())
             .unwrap_or_default();
-        let all_cells: Vec<&[Cell]> = now
-            .iter()
-            .flat_map(|t| [&t.new[..], &t.old[..]])
-            .collect();
+        let all_cells: Vec<&[Cell]> = now.iter().flat_map(|t| [&t.new[..], &t.old[..]]).collect();
         let kind_at = |t: &TaskNow| t.at.as_deref().map(|k| kind_in(k, &all_cells));
         let is_handed = |k: String| HANDED_KINDS.contains(&k.as_str());
         let handed = now.iter().all(|t| kind_at(t).is_some_and(is_handed));
@@ -1222,10 +1311,22 @@ mod tests {
         let kinds: Vec<String> = general().into_iter().map(|c| c.kind).collect();
         assert_eq!(
             kinds,
-            ["claim", "plan", "review_plan", "code", "hand_in", "review_other", "lookback"],
+            [
+                "claim",
+                "plan",
+                "review_plan",
+                "code",
+                "hand_in",
+                "review_other",
+                "lookback"
+            ],
             "reason: not_spec_10_1"
         );
-        assert_eq!(check(&general(), &general()), Ok(()), "reason: builtin_refused");
+        assert_eq!(
+            check(&general(), &general()),
+            Ok(()),
+            "reason: builtin_refused"
+        );
         assert!(!no_review(&general()), "reason: general_has_no_review");
     }
 
@@ -1249,7 +1350,10 @@ mod tests {
         }
         for k in keys {
             let w = words(&k).unwrap_or_else(|| panic!("reason: no_words {k}"));
-            assert!(w.iter().all(|x| !x.trim().is_empty()), "reason: empty_word {k}");
+            assert!(
+                w.iter().all(|x| !x.trim().is_empty()),
+                "reason: empty_word {k}"
+            );
         }
     }
 
@@ -1303,8 +1407,14 @@ mod tests {
         assert!(code.starts_with("【寫程式】"), "{code}");
         assert!(code.contains("照做法寫、只做這個任務"), "{code}");
         assert!(code.contains("不改別的 AI 正在改的檔"), "{code}");
-        assert!(code.contains("always say hello"), "reason: every_rule_missing");
-        assert!(code.contains("刪除東西之前先問你"), "reason: always_missing");
+        assert!(
+            code.contains("always say hello"),
+            "reason: every_rule_missing"
+        );
+        assert!(
+            code.contains("刪除東西之前先問你"),
+            "reason: always_missing"
+        );
         assert!(!code.contains("讀原話"), "reason: another_cells_todo");
         let en = Lang::parse("en").expect("en");
         let code_en = compose(&cells, "code", en, &[]).expect("reason: no_words");

@@ -29,7 +29,9 @@ use crate::dev_flow_api::{Said, RUN_PREFIX};
 use crate::dev_flow_resume::{marks, progress_of, TaskState};
 use crate::dev_flow_rulebook::names_cell;
 use aib_core::flowrec::SpanKind;
-use aib_store::flow::{FlowDb, ItemRow, ProjectRow, SpanRow, TicketKind, TicketRow, ITEM_LEVEL_MAX};
+use aib_store::flow::{
+    FlowDb, ItemRow, ProjectRow, SpanRow, TicketKind, TicketRow, ITEM_LEVEL_MAX,
+};
 use aib_store::Store;
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;

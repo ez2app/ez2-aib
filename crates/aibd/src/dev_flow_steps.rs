@@ -1608,7 +1608,10 @@ impl Steps {
         }
         let checks = self.db.check(&done.id)?.map(|c| c.checks);
         let writer = writer_of_done(&done, checks.as_deref());
-        let text = format!("{item} 任務自查:照怎麼試逐行再查一次完成單 {},交重審單", done.id);
+        let text = format!(
+            "{item} 任務自查:照怎麼試逐行再查一次完成單 {},交重審單",
+            done.id
+        );
         let key = format!("{SELF_KEY_PREFIX}{}", done.id);
         self.call.note(&writer, &text, &key);
         Ok(())
@@ -1681,10 +1684,7 @@ impl Steps {
     /// sent), still open (its done the latest) with the task in `code`: its note to the writer
     /// named now, when that seat is there (18992 31t r1 L1; L2: a writer named after an archived
     /// one gets it). Sent already, or nobody there: none.
-    pub fn back_note(
-        &self,
-        item: &str,
-    ) -> aib_store::Result<Option<crate::dev_flow_resume::Note>> {
+    pub fn back_note(&self, item: &str) -> aib_store::Result<Option<crate::dev_flow_resume::Note>> {
         let Some(back) = self.db.last_sendback(item)? else {
             return Ok(None);
         };

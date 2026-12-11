@@ -45,8 +45,7 @@ use crate::dev_flow_api::{
 };
 use crate::dev_flow_steps::LOOKBACK;
 use aib_store::flow::{
-    FlowDb, FlowTable, ItemRow, LookbackRow, Role, TicketKind, Wrote, LOOKBACK_OK,
-    LOOKBACK_PARTIAL,
+    FlowDb, FlowTable, ItemRow, LookbackRow, Role, TicketKind, Wrote, LOOKBACK_OK, LOOKBACK_PARTIAL,
 };
 use aib_store::{MessageDb, Store};
 use axum::http::StatusCode;
@@ -317,7 +316,11 @@ pub fn reckon(db: &FlowDb, item: &ItemRow, seat: &str) -> aib_store::Result<Reck
     let all: Vec<&ItemRow> = items
         .iter()
         .filter(|i| i.skip_at.is_none())
-        .filter(|i| !items.iter().any(|c| c.parent.as_deref() == Some(i.id.as_str())))
+        .filter(|i| {
+            !items
+                .iter()
+                .any(|c| c.parent.as_deref() == Some(i.id.as_str()))
+        })
         .collect();
     let mut by_seat: BTreeMap<String, Vec<&ItemRow>> = BTreeMap::new();
     for t in &all {
@@ -504,7 +507,10 @@ fn words_refused(b: &SubmitBody, id: &str) -> Option<Said> {
     let texts = [&b.adjust, &b.summary];
     if !texts.iter().all(|t| text_ok(t))
         || b.suggestions.len() > SUGGESTIONS_MAX
-        || !b.suggestions.iter().all(|s| !s.trim().is_empty() && text_ok(s))
+        || !b
+            .suggestions
+            .iter()
+            .all(|s| !s.trim().is_empty() && text_ok(s))
     {
         return Some(Err(bad(
             "text_bad",
@@ -530,7 +536,12 @@ fn words_refused(b: &SubmitBody, id: &str) -> Option<Said> {
     let bad_how = b.read.iter().find(|l| !how_ok(id, &l.how))?;
     let msg = "how is 1-200 characters, one line, no control character; nothing is closed";
     let more = json!({ "id": bad_how.id });
-    Some(answer_with(StatusCode::BAD_REQUEST, "read_how_bad", msg, more))
+    Some(answer_with(
+        StatusCode::BAD_REQUEST,
+        "read_how_bad",
+        msg,
+        more,
+    ))
 }
 
 /// An answer with its code and more fields.

@@ -214,7 +214,10 @@ pub const ACTIONS: [(&str, &str); 58] = [
     // AI Dev Flow (FLOW 1.2 做法 r3 §2A)
     (crate::dev_flow_api::OP_ACCEPT, "AI 開發流程:驗收通過"),
     // FLOW 4.1 (做法 r3 §2): the person's 確認草稿 locks one version of a project's draft
-    (crate::dev_flow_talk::OP_DRAFT_CONFIRM, "AI 開發流程:確認草稿"),
+    (
+        crate::dev_flow_talk::OP_DRAFT_CONFIRM,
+        "AI 開發流程:確認草稿",
+    ),
     // FLOW 3.3.5 做法 r3 §6
     (
         crate::dev_flow_api::OP_TASK_ACCEPT,

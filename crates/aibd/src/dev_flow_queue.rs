@@ -50,8 +50,8 @@ use crate::dev_flow::{
     body_sha, gate, not_finished, opened, plugin_on, read_failed, Opened, Refused,
 };
 use crate::dev_flow_api::{
-    bad, check_idem, id_ok, idem_conflict, kept_text, key_of, parse, replayed, said, seat_ok,
-    Said, RUN_PREFIX,
+    bad, check_idem, id_ok, idem_conflict, kept_text, key_of, parse, replayed, said, seat_ok, Said,
+    RUN_PREFIX,
 };
 use crate::dev_flow_clean::{
     folder_ok, root_id, Found, NotClean, Tally, BUSY, CLEANED, CLEANUP_ID_PREFIX, LIST_ID_PREFIX,
@@ -1055,7 +1055,8 @@ impl Queue {
                     "輪到你了:{} 隊,機器 {},任務 {}。用完請送 dev_flow_queue_leave。",
                     r.lane, r.host, r.task
                 );
-                self.call.note(&r.seat, &text, &format!("dev-flow:queue-turn:{}", r.id));
+                self.call
+                    .note(&r.seat, &text, &format!("dev-flow:queue-turn:{}", r.id));
                 let waits = [SpanKind::WaitResource, SpanKind::Wait];
                 self.span_to(&r.seat, &r.task, &waits, SpanKind::Work);
             }
@@ -1065,7 +1066,8 @@ impl Queue {
                      放掉後你排回最前面。",
                     r.lane, r.host
                 );
-                self.call.note(&r.seat, &text, &format!("dev-flow:queue-stop:{}", r.id));
+                self.call
+                    .note(&r.seat, &text, &format!("dev-flow:queue-stop:{}", r.id));
             }
             Q_ASKED => {
                 self.ask(r, hot);
@@ -1106,7 +1108,11 @@ impl Queue {
         let text = format!(
             "{} 隊(機器 {})的輪由 {} 持了 {min} 分(任務 {task}),有 {} 席在等。\
              可以放掉(dev_flow_queue_let_go,held={}),或繼續等。",
-            r.lane, r.host, r.seat, waiting_on(q, p), r.id
+            r.lane,
+            r.host,
+            r.seat,
+            waiting_on(q, p),
+            r.id
         );
         for s in to {
             let key = format!("{HELD_KEY_PREFIX}{}:{s}", r.id);
@@ -2277,12 +2283,7 @@ fn reader(c: &Caller) -> Option<String> {
     }
 }
 
-fn resources_answer(
-    on: bool,
-    opened: Opened,
-    q: Option<Arc<Queue>>,
-    seat: Option<&str>,
-) -> Said {
+fn resources_answer(on: bool, opened: Opened, q: Option<Arc<Queue>>, seat: Option<&str>) -> Said {
     gate(on, opened)?;
     let Some(q) = q else {
         return Err(Refused::new(
@@ -2692,7 +2693,11 @@ mod tests {
         ) -> (Arc<AtomicBool>, OtherWrite) {
             let landed = Arc::new(AtomicBool::new(false));
             let thread = Arc::new(Mutex::new(None));
-            let (l, t, db) = (Arc::clone(&landed), Arc::clone(&thread), Arc::clone(&self.db));
+            let (l, t, db) = (
+                Arc::clone(&landed),
+                Arc::clone(&thread),
+                Arc::clone(&self.db),
+            );
             let hook = move || {
                 let (tx, rx) = std::sync::mpsc::channel();
                 let other = std::thread::spawn(move || {
@@ -2752,10 +2757,7 @@ mod tests {
         assert_eq!(where_now["place"]["turn"], true);
         // a seat named on no task of the flow queues for nothing
         let stranger = h.seat("seat_zz9", &join(A, "z1"));
-        assert_eq!(
-            code(&stranger),
-            (StatusCode::FORBIDDEN, "not_named".into())
-        );
+        assert_eq!(code(&stranger), (StatusCode::FORBIDDEN, "not_named".into()));
         // the same key and body: the first answer again, nothing written
         let rows = h.db.queue_events().expect("rows").len();
         assert_eq!(ok(h.seat(A, &join(A, "a1"))), a, "reason: not_replayed");
@@ -2931,8 +2933,7 @@ mod tests {
         assert!(!h.turn(B), "reason: turn_while_hot");
         let v = h.q.view().expect("view");
         assert_eq!(
-            v["queues"][0]["waiting"][0]["why"],
-            "heat",
+            v["queues"][0]["waiting"][0]["why"], "heat",
             "reason: not_waiting_for_heat"
         );
         h.hands.heat(COOL);
@@ -2959,8 +2960,7 @@ mod tests {
         h.hands.heat(HOT);
         let c = ok(h.seat(C, &join(C, "c")));
         assert_eq!(
-            c["place"]["turn"],
-            false,
+            c["place"]["turn"], false,
             "reason: join_did_not_read_the_heat"
         );
     }
@@ -3091,8 +3091,7 @@ mod tests {
         let own = h.q.view_as(Some(B)).expect("view");
         let own_said = &own["queues"][0]["waiting"][0]["said"];
         assert_eq!(
-            own_said["text"],
-            "pro13 剩 178G",
+            own_said["text"], "pro13 剩 178G",
             "reason: own_words_not_shown"
         );
         let page = h.q.view().expect("view");
@@ -3560,7 +3559,9 @@ mod tests {
     fn the_page_reads_the_resources_on_events_and_sends_the_page_acts() {
         let js = include_str!("../../../apps/web/dist/dev-flow.js");
         let from = js.find("  // ── 卡在資源上(").expect("reason: block_moved");
-        let to = js.find("  // ── 卡在資源上完 ──").expect("reason: block_moved");
+        let to = js
+            .find("  // ── 卡在資源上完 ──")
+            .expect("reason: block_moved");
         let block = &js[from..to];
         assert!(block.contains("call('GET', '/api/v1/dev-flow/resources')"));
         let ev = format!("const EV_QUEUE = '{EVENT_PREFIX}';");
@@ -4220,7 +4221,12 @@ mod tests {
             act.contains("q.db.let_go_in_one(held, decide)"),
             "reason: let_go_not_in_one"
         );
-        for apart in ["let_go_seen(", "add_queue_events(", "coordinators()", "coordinator("] {
+        for apart in [
+            "let_go_seen(",
+            "add_queue_events(",
+            "coordinators()",
+            "coordinator(",
+        ] {
             assert!(!act.contains(apart), "reason: let_go_reads_apart {apart}");
         }
         let flow = include_str!("../../aib-store/src/flow.rs");
@@ -4254,7 +4260,9 @@ mod tests {
     fn the_page_marks_held_long_and_lets_go_by_the_act_listed() {
         let js = include_str!("../../../apps/web/dist/dev-flow.js");
         let from = js.find("  // ── 卡在資源上(").expect("reason: block_moved");
-        let to = js.find("  // ── 卡在資源上完 ──").expect("reason: block_moved");
+        let to = js
+            .find("  // ── 卡在資源上完 ──")
+            .expect("reason: block_moved");
         let block = &js[from..to];
         let sent = format!("resAct({{ type: '{LET_GO}', held }})");
         assert!(block.contains(&sent), "reason: let_go_not_sent");

@@ -6351,7 +6351,12 @@ mod tests {
 
         /// The item as the page reads it, with this machine (whom a 不對's note reached).
         fn read(&self, item: &str) -> Value {
-            ok(item_answer_on(true, Ok(self.db.clone()), item, Some(&*self.steps)))
+            ok(item_answer_on(
+                true,
+                Ok(self.db.clone()),
+                item,
+                Some(&*self.steps),
+            ))
         }
 
         /// AIB's own fields of a ticket as the item read gives them.
@@ -7135,10 +7140,17 @@ mod tests {
         let steps = h.machine(Some(k.clone()));
         let at = hands.wall.swap(-1, Ordering::SeqCst);
         assert!(k.start_join(true).is_err(), "reason: joined_with_no_clock");
-        assert!(!k.joined().expect("joined"), "reason: joined_after_a_failed_start");
+        assert!(
+            !k.joined().expect("joined"),
+            "reason: joined_after_a_failed_start"
+        );
         hands.wall.store(at, Ordering::SeqCst);
         ok(h.seat_on(&steps, A, &file(&item, "claim", "mine", "c1")));
-        assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: not_tried_again");
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(CODE),
+            "reason: not_tried_again"
+        );
         assert!(k.joined().expect("joined"));
     }
 
@@ -7505,8 +7517,14 @@ mod tests {
             "reason: writers_folder_not_ruled_out {words}"
         );
         // 18992 31t r1 N1: no route a seat token cannot read (it reads no dev-flow route)
-        assert!(!words.contains("/api/"), "reason: a_route_the_seat_cannot_read {words}");
-        assert!(words.contains("AIB 頁面"), "reason: where_the_words_are_not_said {words}");
+        assert!(
+            !words.contains("/api/"),
+            "reason: a_route_the_seat_cannot_read {words}"
+        );
+        assert!(
+            words.contains("AIB 頁面"),
+            "reason: where_the_words_are_not_said {words}"
+        );
     }
 
     /// 甲段其餘 §D (afb95 REVIEW-dev-flow-CD-a2697fd4d N3): a team row the page starts names its
@@ -7571,7 +7589,12 @@ mod tests {
     impl Here {
         /// `GET /api/v1/dev-flow/rulebooks/builtin:general`, the latest version.
         fn rulebook(&self) -> Value {
-            ok(rulebook_answer(true, Ok(self.db.clone()), GENERAL, &query(&[])))
+            ok(rulebook_answer(
+                true,
+                Ok(self.db.clone()),
+                GENERAL,
+                &query(&[]),
+            ))
         }
 
         /// The latest cells as the page sends them back: as read, `fixed` left out.
@@ -7670,7 +7693,15 @@ mod tests {
         let kinds: Vec<&str> = cells.iter().filter_map(|c| c["kind"].as_str()).collect();
         assert_eq!(
             kinds,
-            ["claim", "plan", "review_plan", "code", "hand_in", "review_other", "lookback"],
+            [
+                "claim",
+                "plan",
+                "review_plan",
+                "code",
+                "hand_in",
+                "review_other",
+                "lookback"
+            ],
             "reason: not_spec_10_1_order"
         );
         let fixed: Vec<bool> = cells.iter().filter_map(|c| c["fixed"].as_bool()).collect();
@@ -7687,7 +7718,11 @@ mod tests {
             .filter(|c| !rb::is_review(c["kind"].as_str().unwrap_or_default()))
             .collect();
         ok(h.page(&rb_edit(1, &none, "n1")));
-        assert_eq!(h.rulebook()["no_review"], true, "reason: no_review_not_said");
+        assert_eq!(
+            h.rulebook()["no_review"],
+            true,
+            "reason: no_review_not_said"
+        );
     }
 
     /// 2.1 §2 (怎麼試): a line of 寫程式 changed is a new version, there after a reopen; the
@@ -7708,16 +7743,25 @@ mod tests {
         let again = crate::dev_flow::open_at(h.db.path()).expect("reason: not_reopened");
         let kept = again.rulebook_version(GENERAL, None).expect("read");
         let kept = kept.expect("reason: lost_on_reopen");
-        assert!(kept.cells_json.contains(NEW_LINE), "reason: line_lost_on_reopen");
+        assert!(
+            kept.cells_json.contains(NEW_LINE),
+            "reason: line_lost_on_reopen"
+        );
         drop(again);
         let preview = h.preview_text(&project, CODE_CELL);
-        assert!(preview.contains(NEW_LINE), "reason: preview_without_the_line");
+        assert!(
+            preview.contains(NEW_LINE),
+            "reason: preview_without_the_line"
+        );
         assert!(
             !preview.contains("照做法寫、只做這個任務"),
             "reason: old_line_still_read"
         );
         ok(h.seat(A, &file(&item, "claim", "mine", "c0")));
-        let step = h.db.last_step(&item).expect("read").expect("reason: no_step");
+        let step =
+            h.db.last_step(&item)
+                .expect("read")
+                .expect("reason: no_step");
         assert_eq!(step.to_cell, CODE_CELL);
         assert!(
             step.prompt.ends_with(&preview),
@@ -7793,7 +7837,10 @@ mod tests {
             let mut cells = h.cells();
             let after_plan = place(&cells, "plan") + 1;
             for i in 0..n {
-                cells.insert(after_plan, review_cell(&format!("review_{i}"), "review_self"));
+                cells.insert(
+                    after_plan,
+                    review_cell(&format!("review_{i}"), "review_self"),
+                );
             }
             cells
         };
@@ -7915,13 +7962,27 @@ mod tests {
         ok(h.page(&rb_edit(1, &code_changed(h.cells()), "e1")));
         let changed = h.rulebook()["cells_json"].clone();
         let r = h.page(&rb_restore(2, RESTORE_UNDO, "u0"));
-        assert_eq!(code(&r), (StatusCode::CONFLICT, "nothing_to_undo".to_owned()));
+        assert_eq!(
+            code(&r),
+            (StatusCode::CONFLICT, "nothing_to_undo".to_owned())
+        );
         let back = ok(h.page(&rb_restore(2, RESTORE_DEFAULT, "r1")));
         assert_eq!(back["version"]["version"], 3);
-        assert_eq!(h.rulebook()["cells_json"], first, "reason: restore_not_version_1");
+        assert_eq!(
+            h.rulebook()["cells_json"],
+            first,
+            "reason: restore_not_version_1"
+        );
         let undone = ok(h.page(&rb_restore(3, RESTORE_UNDO, "u1")));
-        assert_eq!(undone["version"]["version"], 4, "reason: undo_not_a_new_version");
-        assert_eq!(h.rulebook()["cells_json"], changed, "reason: undo_not_the_one_before");
+        assert_eq!(
+            undone["version"]["version"], 4,
+            "reason: undo_not_a_new_version"
+        );
+        assert_eq!(
+            h.rulebook()["cells_json"],
+            changed,
+            "reason: undo_not_the_one_before"
+        );
         let both = json!({
             "type": RULEBOOK_EDIT, "rulebook": GENERAL, "base_version": 4,
             "cells": h.cells(), "restore": RESTORE_DEFAULT, "idem_key": "b1",
@@ -8010,11 +8071,19 @@ mod tests {
         let rv = first.remove(place(&first, "review_plan"));
         first.insert(0, rv);
         let r = h.page(&rb_edit(1, &first, "h2"));
-        assert_eq!(code(&r).1, "review_out_of_range", "reason: review_before_claim");
+        assert_eq!(
+            code(&r).1,
+            "review_out_of_range",
+            "reason: review_before_claim"
+        );
         let mut odd = h.cells();
         odd.insert(2, review_cell("Review-1", "review_self"));
         let r = h.page(&rb_edit(1, &odd, "h3"));
-        assert_eq!(code(&r).1, "cell_key_does_not_read", "reason: key_not_checked");
+        assert_eq!(
+            code(&r).1,
+            "cell_key_does_not_read",
+            "reason: key_not_checked"
+        );
         let mut twice = h.cells();
         twice.insert(2, review_cell("review_x", "review_self"));
         twice.insert(3, review_cell("review_x", "review_self"));
@@ -8024,7 +8093,11 @@ mod tests {
         let at = place(&other_kind, "review_plan");
         other_kind[at]["kind"] = json!("review_self");
         let r = h.page(&rb_edit(1, &other_kind, "h6"));
-        assert_eq!(code(&r).1, "fixed_cell_moved", "reason: a_key_changed_its_kind");
+        assert_eq!(
+            code(&r).1,
+            "fixed_cell_moved",
+            "reason: a_key_changed_its_kind"
+        );
         assert_eq!(h.latest(), 1, "reason: a_refused_one_written");
         let mut moved = h.cells();
         let other = moved.remove(place(&moved, "review_other"));
@@ -8034,7 +8107,15 @@ mod tests {
         let kinds: Vec<String> = h.cells().iter().map(|c| text(&c["key"])).collect();
         assert_eq!(
             kinds,
-            ["claim", "plan", "review_plan", "review_other", "code", "hand_in", "lookback"]
+            [
+                "claim",
+                "plan",
+                "review_plan",
+                "review_other",
+                "code",
+                "hand_in",
+                "lookback"
+            ]
         );
     }
 
@@ -8047,7 +8128,10 @@ mod tests {
         let item = h.item(&[A], &[B]);
         let project = h.db.item(&item).expect("read").expect("item").project;
         let zh = h.preview_text(&project, CODE_CELL);
-        assert!(zh.contains("不改別的 AI 正在改的檔"), "reason: not_zh_tw {zh}");
+        assert!(
+            zh.contains("不改別的 AI 正在改的檔"),
+            "reason: not_zh_tw {zh}"
+        );
         let q = query(&[("project", project.as_str()), ("lang", "en")]);
         let r = prompt_answer(true, Ok(h.db.clone()), GENERAL, CODE_CELL, &q);
         assert_eq!(code(&r).1, "unknown_field", "reason: a_language_taken");
@@ -8096,7 +8180,10 @@ mod tests {
             .filter(|e| e.event_type == aib_core::flowrec::event::AI_LANG_CHANGED)
             .map(|e| &e.payload["ai_lang"])
             .collect();
-        assert_eq!(said, [&json!("ja"), &json!("ko"), &json!("en"), &json!("zh-TW")]);
+        assert_eq!(
+            said,
+            [&json!("ja"), &json!("ko"), &json!("en"), &json!("zh-TW")]
+        );
     }
 
     /// 2.1 §2, 18992 L2: the event of a new version carries the SHA-256 of the cells_json the
@@ -8112,11 +8199,21 @@ mod tests {
             .events_of("dev-flow:rulebook:builtin:general", 0, 10)
             .expect("events");
         assert_eq!(evs.len(), 1, "reason: not_one_event");
-        assert_eq!(evs[0].event_type, aib_core::flowrec::event::RULEBOOK_CHANGED);
-        assert_eq!(evs[0].payload["sha256"], sha256_hex(&kept), "reason: sha_not_of_kept");
+        assert_eq!(
+            evs[0].event_type,
+            aib_core::flowrec::event::RULEBOOK_CHANGED
+        );
+        assert_eq!(
+            evs[0].payload["sha256"],
+            sha256_hex(&kept),
+            "reason: sha_not_of_kept"
+        );
         assert_eq!(evs[0].payload["sha256"], read["version"]["sha256"]);
         assert_eq!(evs[0].payload["version"], 2);
-        assert!(evs[0].payload.get("cells").is_none(), "reason: words_in_the_event");
+        assert!(
+            evs[0].payload.get("cells").is_none(),
+            "reason: words_in_the_event"
+        );
         assert!(h.db.unjournaled().expect("unjournaled").is_empty());
     }
 
@@ -8126,7 +8223,10 @@ mod tests {
     #[test]
     fn the_page_reads_the_preview_and_makes_none() {
         let js = include_str!("../../../apps/web/dist/dev-flow.js");
-        assert!(js.contains("/prompt?project="), "reason: page_reads_no_preview");
+        assert!(
+            js.contains("/prompt?project="),
+            "reason: page_reads_no_preview"
+        );
         let mut frame = vec![rb::LABEL_THIS, rb::LABEL_EVERY];
         frame.extend(rb::ALWAYS);
         for k in frame {
@@ -8242,7 +8342,9 @@ mod tests {
         /// The rulebook `rulebook_of` finds for an item now.
         fn book(&self, item: &str) -> String {
             let snap = self.db.snapshot().expect("snapshot");
-            rb::rulebook_of_item(&snap, item).expect("reason: no_rulebook").0
+            rb::rulebook_of_item(&snap, item)
+                .expect("reason: no_rulebook")
+                .0
         }
 
         /// A new rulebook, a copy of 一般開發.
@@ -8339,7 +8441,10 @@ mod tests {
             json!({ "ruleset": RULEBOOK_FAST, "version": 1 }),
             "reason: claim_not_the_rulebook_followed"
         );
-        let step = h.db.last_step(&item).expect("read").expect("reason: no_step");
+        let step =
+            h.db.last_step(&item)
+                .expect("read")
+                .expect("reason: no_step");
         assert_eq!(
             (step.ruleset.as_str(), step.ruleset_version),
             (RULEBOOK_FAST, 1)
@@ -8554,10 +8659,12 @@ mod tests {
         let one = prepare(&t[0], A, "dft_one");
         let two = prepare(&t[1], C, "dft_two");
         let k1 = key_of(A, "k1".into(), "s1".into(), AT);
-        let w1 = h.db.file_ticket_with(one.0, one.1, one.2, k1, kept, ticket_done);
+        let w1 =
+            h.db.file_ticket_with(one.0, one.1, one.2, k1, kept, ticket_done);
         assert!(matches!(w1.expect("write"), Wrote::New(_)));
         let k2 = key_of(C, "k2".into(), "s2".into(), AT);
-        let w2 = h.db.file_ticket_with(two.0, two.1, two.2, k2, kept, ticket_done);
+        let w2 =
+            h.db.file_ticket_with(two.0, two.1, two.2, k2, kept, ticket_done);
         assert!(
             matches!(w2.expect("write"), Wrote::Refused(FlowRefused::StepMoved)),
             "reason: written_on_what_changed"
@@ -8637,8 +8744,7 @@ mod tests {
         let now = h.db.rulebook_version(GENERAL, None).expect("read");
         let now = now.expect("latest");
         assert_eq!(
-            now.cells_json,
-            first.cells_json,
+            now.cells_json, first.cells_json,
             "reason: the_first_changed"
         );
         assert_eq!(h.listed(&id)["latest_version"], 2);
@@ -8809,7 +8915,11 @@ mod tests {
         );
         assert!(h.notes.to(PLAN_KEY_PREFIX).iter().any(|s| s == B));
         let r = h.seat(A, &file(&item, "review", "my own", "a1"));
-        assert_eq!(code(&r).1, "not_assigned", "reason: writer_reviewed_its_plan");
+        assert_eq!(
+            code(&r).1,
+            "not_assigned",
+            "reason: writer_reviewed_its_plan"
+        );
         ok(h.seat(B, &fail(&item, "f1")));
         assert_eq!(
             h.cell(&item).as_deref(),
@@ -8846,11 +8956,19 @@ mod tests {
         );
         assert!(h.notes.to(SELF_KEY_PREFIX).iter().any(|s| s == A));
         let r = h.seat(B, &file(&item, "review", "not mine", "s0"));
-        assert_eq!(code(&r).1, "not_assigned", "reason: a_reviewer_checked_for_the_writer");
+        assert_eq!(
+            code(&r).1,
+            "not_assigned",
+            "reason: a_reviewer_checked_for_the_writer"
+        );
         ok(h.seat(A, &file(&item, "review", "checked", "s1")));
         assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
         ok(h.seat(B, &file(&item, "review", "looks right", "v1")));
-        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW), "reason: one_pass_moved_it");
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(REVIEW),
+            "reason: one_pass_moved_it"
+        );
         ok(h.seat(C, &file(&item, "review", "looks right", "v2")));
         assert_eq!(h.cell(&item).as_deref(), Some(REVIEW_PERSON));
         for (seat, kind, key) in [(A, "done", "x1"), (B, "review", "x2")] {
@@ -8895,12 +9013,19 @@ mod tests {
                 assert_eq!(h.cell(task).as_deref(), Some(REVIEW_PLAN));
                 ok(h.seat(B, &file(task, "review", "a plan", "p0")));
             }
-            assert_eq!(h.cell(task).as_deref(), Some(CODE), "reason: plan_twice {n}");
+            assert_eq!(
+                h.cell(task).as_deref(),
+                Some(CODE),
+                "reason: plan_twice {n}"
+            );
         }
         for (n, task) in t.iter().enumerate() {
             ok(h.seat(writers[n], &file(task, "done", DONE_TEXT, &format!("d{n}"))));
             assert_eq!(h.cell(task).as_deref(), Some(REVIEW_SELF));
-            ok(h.seat(writers[n], &file(task, "review", "checked", &format!("s{n}"))));
+            ok(h.seat(
+                writers[n],
+                &file(task, "review", "checked", &format!("s{n}")),
+            ));
         }
         assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
         assert_eq!(h.cell(&t[1]).as_deref(), Some(LOOKBACK));
@@ -8936,7 +9061,11 @@ mod tests {
         assert_eq!(h.cell(&t[1]).as_deref(), Some(CODE));
         h.repo.commit(HEAD_2);
         ok(h.seat(C, &file(&t[1], "done", DONE_TEXT, "d3")));
-        assert_eq!(h.cell(&t[1]).as_deref(), Some(REVIEW), "reason: not_reviewed_again");
+        assert_eq!(
+            h.cell(&t[1]).as_deref(),
+            Some(REVIEW),
+            "reason: not_reviewed_again"
+        );
         assert_eq!(h.calls(&minor).len(), 2, "reason: no_second_review");
         assert_eq!(
             code(&h.page(&accept(&t[0], VERDICT_OK, "m2"))),
@@ -8970,9 +9099,16 @@ mod tests {
             "reason: the_first_did_not_walk_it"
         );
         for n in 1..3 {
-            ok(h.seat(writers[n], &file(&t[n], "done", DONE_TEXT, &format!("d{n}"))));
+            ok(h.seat(
+                writers[n],
+                &file(&t[n], "done", DONE_TEXT, &format!("d{n}")),
+            ));
             let cell = h.cell(&t[n]);
-            assert_ne!(cell.as_deref(), Some(REVIEW_PLAN), "reason: walked_twice {n}");
+            assert_ne!(
+                cell.as_deref(),
+                Some(REVIEW_PLAN),
+                "reason: walked_twice {n}"
+            );
         }
         ok(h.seat(B, &file(&t[0], "review", "a plan", "p0")));
         let snap = h.db.snapshot().expect("snapshot");
@@ -9030,7 +9166,11 @@ mod tests {
         let again = crate::dev_flow::open_at(h.db.path()).expect("reason: not_reopened");
         let step = again.last_step(&item).expect("read").expect("step");
         assert_eq!(
-            (step.to_cell.as_str(), step.ruleset.as_str(), step.ruleset_version),
+            (
+                step.to_cell.as_str(),
+                step.ruleset.as_str(),
+                step.ruleset_version
+            ),
             ("check_me", GENERAL, 3),
             "reason: lost_on_reopen"
         );
@@ -9064,7 +9204,11 @@ mod tests {
         assert_eq!(h.cell(&xs[0]).as_deref(), Some(REVIEW_SELF));
         ok(h.page(&on_item(&x, Some(RULEBOOK_FAST), "x2")));
         ok(h.seat(A, &file(&xs[0], "review", "checked", "xs")));
-        assert_eq!(h.cell(&xs[0]).as_deref(), Some(REVIEW), "reason: not_by_the_new_cells");
+        assert_eq!(
+            h.cell(&xs[0]).as_deref(),
+            Some(REVIEW),
+            "reason: not_by_the_new_cells"
+        );
         ok(h.seat(B, &file(&xs[0], "review", "looks right", "xv1")));
         ok(h.seat(C, &file(&xs[0], "review", "looks right", "xv2")));
         assert_eq!(h.cell(&xs[0]).as_deref(), Some(LOOKBACK));
@@ -9146,7 +9290,10 @@ mod tests {
         ok(h.seat(A, &file(&t[0], "done", DONE_TEXT, "d1")));
         ok(h.seat(C, &file(&t[1], "claim", "mine", "c2")));
         let count = ok(h.page(&dry(on_item(&minor, Some(RULEBOOK_STRICT), "s0"))));
-        ok(h.page(&confirmed(on_item(&minor, Some(RULEBOOK_STRICT), "s1"), &count)));
+        ok(h.page(&confirmed(
+            on_item(&minor, Some(RULEBOOK_STRICT), "s1"),
+            &count,
+        )));
         let snap = h.db.snapshot().expect("snapshot");
         let own = snap
             .backfills
@@ -9243,12 +9390,14 @@ mod tests {
         }
 
         fn look() -> Look {
-            look_with(Box::new(|h: &Here, msgs: Arc<MessageDb>| -> Arc<dyn Inbox> {
-                Arc::new(AibdInbox {
-                    db: msgs,
-                    store: h.store.clone(),
-                })
-            }))
+            look_with(Box::new(
+                |h: &Here, msgs: Arc<MessageDb>| -> Arc<dyn Inbox> {
+                    Arc::new(AibdInbox {
+                        db: msgs,
+                        store: h.store.clone(),
+                    })
+                },
+            ))
         }
 
         impl Look {
@@ -9273,7 +9422,11 @@ mod tests {
             fn done(&self, seat: &str, t: &str, at: &str) {
                 let d = file(t, "done", DONE_TEXT, &format!("d-{t}-{at}"));
                 ok(self.seat_at(seat, &d, at, TICKET_ID_PREFIX));
-                assert_eq!(self.h.cell(t).as_deref(), Some(LOOKBACK), "reason: not_at_five");
+                assert_eq!(
+                    self.h.cell(t).as_deref(),
+                    Some(LOOKBACK),
+                    "reason: not_at_five"
+                );
             }
 
             /// A at the fifth cell of `t1` (letters sent between: [`Look::claim`], then here).
@@ -9316,7 +9469,9 @@ mod tests {
             /// The rev the words give the letter `id` (`id@rev`).
             fn rev_in_words(&self, id: &str) -> i64 {
                 let w = self.words();
-                let at = w.find(&format!("{id}@")).expect("reason: letter_not_in_the_words");
+                let at = w
+                    .find(&format!("{id}@"))
+                    .expect("reason: letter_not_in_the_words");
                 let digits: String = w[at + id.len() + 1..]
                     .chars()
                     .take_while(char::is_ascii_digit)
@@ -9407,15 +9562,17 @@ mod tests {
         fn look_changing(read_first: bool) -> (Look, String, String) {
             let then: Arc<Mutex<Option<String>>> = Arc::default();
             let t = then.clone();
-            let l = look_with(Box::new(move |h: &Here, msgs: Arc<MessageDb>| -> Arc<dyn Inbox> {
-                Arc::new(ChangesBetween {
-                    real: AibdInbox {
-                        db: msgs,
-                        store: h.store.clone(),
-                    },
-                    then: t,
-                })
-            }));
+            let l = look_with(Box::new(
+                move |h: &Here, msgs: Arc<MessageDb>| -> Arc<dyn Inbox> {
+                    Arc::new(ChangesBetween {
+                        real: AibdInbox {
+                            db: msgs,
+                            store: h.store.clone(),
+                        },
+                        then: t,
+                    })
+                },
+            ));
             l.claim(A, &l.t1, AT);
             let one = l.letter(C, A, "one");
             let two = l.letter(C, A, "two");
@@ -9454,7 +9611,11 @@ mod tests {
             let read = json!([line(&letter, l.rev(&letter), HOW)]);
             let r = ok(l.sheet(A, &sheet(&l.t1, read, "s1")));
             assert_eq!(r["lookback"]["status"], "ok");
-            assert_eq!(h.notes.to(NOTE_KEY_PREFIX), [A], "reason: writer_not_given_the_words");
+            assert_eq!(
+                h.notes.to(NOTE_KEY_PREFIX),
+                [A],
+                "reason: writer_not_given_the_words"
+            );
             let evs = l.events();
             assert_eq!(evs.len(), 1, "reason: no_lookback_event");
             for (what, t) in [
@@ -9514,8 +9675,15 @@ mod tests {
             let rows = h.db.lookbacks_of(&l.t1).expect("rows");
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].done_pct, 33, "reason: share_not_kept");
-            let ids: Vec<Value> = l.events().iter().map(|e| e["lookback_id"].clone()).collect();
-            assert!(ids.contains(&json!(rows[0].id)), "reason: no_lookback_event");
+            let ids: Vec<Value> = l
+                .events()
+                .iter()
+                .map(|e| e["lookback_id"].clone())
+                .collect();
+            assert!(
+                ids.contains(&json!(rows[0].id)),
+                "reason: no_lookback_event"
+            );
         }
 
         /// 3.2.3 §6 3: `adjust` empty is 400 `adjust_empty`; the tasks other seats moved since
@@ -9609,7 +9777,11 @@ mod tests {
             );
             let v = got.expect("answer").1;
             assert_eq!(v["stale"], json!([{ "id": two, "rev": r2 + 1 }]));
-            assert_eq!(l.status(&one), "queued", "reason: first_closed_before_the_check_of_all");
+            assert_eq!(
+                l.status(&one),
+                "queued",
+                "reason: first_closed_before_the_check_of_all"
+            );
             assert_eq!(l.status(&two), "queued");
             assert!(l.h.db.lookbacks_of(&l.t1).expect("rows").is_empty());
         }
@@ -9670,7 +9842,11 @@ mod tests {
                 "reason: read_how_bad"
             );
             assert_eq!(got.expect("answer").1["id"], json!(two));
-            assert_eq!(l.status(&one), "queued", "reason: first_closed_before_the_how_check");
+            assert_eq!(
+                l.status(&one),
+                "queued",
+                "reason: first_closed_before_the_how_check"
+            );
             let id = "dfl_0123456789abcdef";
             assert!(how_ok(id, &"好".repeat(HOW_MAX)));
             assert!(!how_ok(id, &"好".repeat(HOW_MAX + 1)));
@@ -9709,7 +9885,11 @@ mod tests {
             let rev = l.rev_in_words(&one);
             assert_eq!(rev, l.rev(&one), "reason: words_rev_not_the_one_now");
             let got = l.sheet(A, &sheet(&l.t1, json!([line(&one, rev, HOW)]), "s1"));
-            assert_eq!(code(&got).0, StatusCode::OK, "reason: words_rev_not_taken {got:?}");
+            assert_eq!(
+                code(&got).0,
+                StatusCode::OK,
+                "reason: words_rev_not_taken {got:?}"
+            );
             assert_eq!(l.status(&one), "done");
         }
 
@@ -9771,7 +9951,10 @@ mod tests {
             let first = msgs.insert(row()).expect("insert");
             assert!(matches!(first, aib_store::Inserted::New));
             let again = msgs.insert(row()).expect("again");
-            assert!(matches!(again, aib_store::Inserted::Existing(_)), "reason: a_new_row");
+            assert!(
+                matches!(again, aib_store::Inserted::Existing(_)),
+                "reason: a_new_row"
+            );
             let open = msgs.open_to(&format!("seat:{A}"), aib_store::PAGE_MAX);
             assert_eq!(open.expect("open").len(), 1, "reason: a_new_row");
         }
@@ -9883,7 +10066,11 @@ mod tests {
             let elsewhere = task(h, &l.p, &other, "Elsewhere", A, "o1");
             l.a_at_lookback();
             let r = ok(l.sheet(A, &sheet(&l.t1, json!([]), "s1")));
-            assert_eq!(r["next"], json!(l.t5), "reason: not_the_next_of_this_main_item");
+            assert_eq!(
+                r["next"],
+                json!(l.t5),
+                "reason: not_the_next_of_this_main_item"
+            );
             assert_ne!(r["next"], json!(elsewhere));
             assert!(l.main != elsewhere);
             l.claim(A, &l.t5, AT);
@@ -10084,7 +10271,10 @@ mod tests {
 
     fn board_of(h: &Here) -> Vec<Value> {
         let v = ok(board_answer(true, Ok(h.db.clone()), &h.store));
-        v["projects"].as_array().expect("reason: no_projects").clone()
+        v["projects"]
+            .as_array()
+            .expect("reason: no_projects")
+            .clone()
     }
 
     /// The row of `id` in a tree answer.
@@ -10154,7 +10344,10 @@ mod tests {
         assert_eq!(row(&tree, &pear)["dot"], "done");
         assert_eq!(row(&tree, &plum)["state"], "running");
         assert_eq!(row(&tree, &plum)["dot"], "idle");
-        let (one, none) = (json!({ "done": 1, "total": 2 }), json!({ "done": 0, "total": 0 }));
+        let (one, none) = (
+            json!({ "done": 1, "total": 2 }),
+            json!({ "done": 0, "total": 0 }),
+        );
         assert_eq!(row(&tree, &fruit)["progress"], one);
         assert_eq!(row(&tree, &greens)["progress"], none);
         assert_eq!(tree["progress"], json!({ "done": 1, "total": 2 }));
@@ -10191,7 +10384,11 @@ mod tests {
         assert_eq!(board[0]["tab"], "waiting");
         assert_eq!(board[0]["waiting"], json!({ "accept": 1, "agree": 0 }));
         assert_eq!(board[0]["waiting_total"], 1);
-        let last = h.db.last_step(&item).expect("step").expect("reason: no_step").at;
+        let last =
+            h.db.last_step(&item)
+                .expect("step")
+                .expect("reason: no_step")
+                .at;
         assert_eq!(board[0]["last_at"], json!(last));
         assert_eq!(board[1]["id"], json!(other));
         assert_eq!(board[1]["tab"], "cancelled", "reason: put_aside_running");
@@ -10253,8 +10450,15 @@ mod tests {
         let t = asked(h.page(&body));
         ok(h.page(&with_ticket(&body, &t)));
         assert_eq!(h.cell(&item).as_deref(), Some(LOOKBACK));
-        assert!(!h.db.done(&item).expect("done"), "reason: person_cell_is_done");
-        assert_ne!(row(&tree_of(&h, &p), &item)["state"], "done", "reason: green_dot");
+        assert!(
+            !h.db.done(&item).expect("done"),
+            "reason: person_cell_is_done"
+        );
+        assert_ne!(
+            row(&tree_of(&h, &p), &item)["state"],
+            "done",
+            "reason: green_dot"
+        );
         let after = board_of(&h)[0]["waiting"]["accept"].as_i64().unwrap_or(-1);
         assert_eq!(after, before + 1, "reason: not_waiting_to_accept");
         ok(h.page(&propose(&item, "Peel", "q1")));

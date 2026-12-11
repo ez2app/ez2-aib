@@ -243,10 +243,7 @@ mod at {
             return Err(Changed);
         }
         let mut t = Tally::default();
-        let names: Vec<CString> = steps
-            .iter()
-            .filter_map(|s| CString::new(*s).ok())
-            .collect();
+        let names: Vec<CString> = steps.iter().filter_map(|s| CString::new(*s).ok()).collect();
         let Some((last, between)) = names.split_last() else {
             return Ok(t);
         };

@@ -121,8 +121,8 @@ kt '        format!("還有 {open} 件沒定,沒定的也一起鎖住")' \
    the_confirm_asks_the_window_and_says_how_many_are_not_settled
 # DDR26 (DDR14, R24) 確認草稿 is not wired in owner_ok: its window is never asked
 python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs \
-   '    crate::dev_flow_talk::OP_DRAFT_CONFIRM,' \
-   '    // crate::dev_flow_talk::OP_DRAFT_CONFIRM,' \
+   $'\n    crate::dev_flow_talk::OP_DRAFT_CONFIRM,' \
+   $'\n    // crate::dev_flow_talk::OP_DRAFT_CONFIRM,' \
    --expect-fail the_confirm_asks_the_window_and_says_how_many_are_not_settled \
    -- cargo test -p aibd --locked --lib dev_flow_talk::tests::
 # DDR27 (DDR15, afb95 L1's table) a seat may confirm a draft
