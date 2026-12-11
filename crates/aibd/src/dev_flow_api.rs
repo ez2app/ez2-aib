@@ -4588,6 +4588,22 @@ mod tests {
         assert_eq!(code(&h.page(&named)).1, "unknown_field");
     }
 
+    /// 13c (afb95 2.2 r1 N1). A 你審 cell's 對 binds its cell: the window approved for it is
+    /// never the small item's 驗收 window, nor that one this.
+    #[test]
+    fn a_person_cells_ok_and_the_accept_ask_for_different_things() {
+        let h = here();
+        let item = h.done_item();
+        let row = h.db.item(&item).expect("read").expect("item");
+        let done_id = h.db.latest_done(&item).expect("read").expect("done").id;
+        let sha = sha256_hex(&done_body(DONE_TEXT));
+        let small = accept_ask(PROJECT_NAME, &row, &done_id, &sha, BY, None);
+        let person = accept_ask(PROJECT_NAME, &row, &done_id, &sha, BY, Some(REVIEW_PERSON));
+        let p: Value = serde_json::from_slice(&person.params).expect("params");
+        assert_eq!(p["cell"], REVIEW_PERSON, "reason: person_cell_not_in_params");
+        assert_ne!(person.params, small.params, "reason: person_ok_is_the_accept");
+    }
+
     /// 13b (afb95 1.2 碼 N1). A done ticket with the very same text filed between the window
     /// and the resend is another ticket: `content_changed`, no verdict.
     #[test]
