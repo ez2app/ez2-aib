@@ -16,6 +16,8 @@ kn() { python3 -I scripts/knife.py crates/aibd/src/seat_send.rs "$1" "$2" --expe
          -- cargo test -p aibd --locked --lib flow_; }
 ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+ks() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib seats::tests::a_work_seat_is_read_denied; }
 kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \
          -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
@@ -56,6 +58,22 @@ kr '            None => out.cells.push((s.cell.clone(), ms)),' \
 ka '            "progress": progress.json(),' \
    '            "progress": json!({ "ms": progress.ms }),' \
    an_item_is_read_with_its_tickets_and_roles
+# FR10 a work seat opened before the plugin's file was made reads it (afb95 e280cb0c9 L1)
+ks '    "dev-flow.sqlite",' \
+   '    "dev-flow.sqlite.x",' \
+   a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
+# FR11 the file's write-ahead log is left readable (afb95 e280cb0c9 L1)
+ks '    "dev-flow.sqlite-wal",' \
+   '    "dev-flow.sqlite-wal.x",' \
+   a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
+# FR12 a note goes in the system's voice with ids of any shape (afb95 e280cb0c9 L2)
+kr '    if !note_shape_ok(&w.item, &w.cell, w.ticket.as_deref()) {' \
+   '    if false && !note_shape_ok(&w.item, &w.cell, w.ticket.as_deref()) {' \
+   a_note_goes_only_with_ids_of_its_shape
+# FR13 a cell of any characters passes the shape (afb95 e280cb0c9 L2)
+kr "        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')" \
+   "        && !s.is_empty()" \
+   a_note_goes_only_with_ids_of_its_shape
 
 # FRP1 a hidden tab draws the progress
 kp "    if (document.hidden || sig === PROG.drawn) return; // 藏起來不畫;一樣不動" \
@@ -86,7 +104,7 @@ finally:
     open(f, "w", encoding="utf-8").write(orig)
 out = p.stdout + p.stderr
 ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_resume::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 4
+ok = p.returncode == 0 and ran >= 5
 print(f"KNIFE FR0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY

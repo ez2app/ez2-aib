@@ -762,7 +762,7 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
 
 /// What a work seat's sandbox is read-denied under aibd's data folder whether or not it is
 /// there yet (the listing below covers what is there when the seat starts).
-pub const WORK_DENY_NAMES: [&str; 16] = [
+pub const WORK_DENY_NAMES: [&str; 19] = [
     "trusted",
     // 管理網站 seats' site lists (site_seat::DIR; 3e53b 12-02 00:49)
     "sitedev",
@@ -784,6 +784,11 @@ pub const WORK_DENY_NAMES: [&str; 16] = [
     // the person's sent history and favourites (#976, 9ad07 REVIEW-pr976-f8946ab41e L1): a work
     // seat opened before the file was first written would read it once it is there
     crate::chat_keep::FILE,
+    // AI Dev Flow's file and its sidecars (afb95 REVIEW-dev-flow-resume-e280cb0c9 L1): made only
+    // when the plugin is first on, so a work seat opened before would read every task
+    "dev-flow.sqlite",
+    "dev-flow.sqlite-wal",
+    "dev-flow.sqlite-shm",
 ];
 
 /// The most paths one work seat is read-denied by name; more and the seat is not opened.
@@ -4561,6 +4566,11 @@ mod tests {
             "chat-keep.json",
         ] {
             assert!(has(&format!("/d/{n}")), "reason: named_not_denied {n}");
+        }
+        // AI Dev Flow's file and its sidecars (afb95 e280cb0c9 L1)
+        let flow = aib_store::flow::FLOW_FILE;
+        for n in [flow.to_owned(), format!("{flow}-wal"), format!("{flow}-shm")] {
+            assert!(has(&format!("/d/{n}")), "reason: flow_file_not_denied {n}");
         }
         assert!(WORK_DENY_NAMES.contains(&format!("seat-git{}", crate::folders::SUFFIX).as_str()));
         for p in ["/d", "/d/seat-work", "/d/seat-work/seat_a", "/h"] {

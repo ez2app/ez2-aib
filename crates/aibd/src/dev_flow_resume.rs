@@ -248,12 +248,40 @@ pub struct Note {
     pub key: String,
 }
 
-fn note_of(w: &BackWait) -> Note {
-    Note {
+/// An id the note may carry: `prefix` and 1-[`crate::dev_flow_api::ID_MAX`] letters, digits,
+/// `_` or `-` in all.
+fn note_id_ok(s: &str, prefix: &str) -> bool {
+    s.starts_with(prefix)
+        && s.len() > prefix.len()
+        && s.len() <= crate::dev_flow_api::ID_MAX
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// A cell's code the note may carry: 1-32 ASCII letters, digits, `_`, `-` or `.`.
+fn note_cell_ok(s: &str) -> bool {
+    (1..=32).contains(&s.len())
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+}
+
+/// What a note carries is checked again before it goes in the system's voice (afb95
+/// REVIEW-dev-flow-resume-e280cb0c9 L2): the item `dfi_…`, the ticket `dft_…`, the cell 1-32
+/// ASCII. Any other shape: no note (R25).
+pub fn note_shape_ok(item: &str, cell: &str, ticket: Option<&str>) -> bool {
+    note_id_ok(item, crate::dev_flow_api::ITEM_ID_PREFIX)
+        && note_cell_ok(cell)
+        && ticket.is_none_or(|t| note_id_ok(t, crate::dev_flow_api::TICKET_ID_PREFIX))
+}
+
+fn note_of(w: &BackWait) -> Option<Note> {
+    if !note_shape_ok(&w.item, &w.cell, w.ticket.as_deref()) {
+        tracing::warn!(seat = %w.seat, "dev-flow: a wait's ids are not the note's shape");
+        return None;
+    }
+    Some(Note {
         seat: w.seat.clone(),
         text: note_text(&w.item, &w.cell, w.ticket.as_deref()),
         key: format!("{NOTE_KEY_PREFIX}{}", w.wait),
-    }
+    })
 }
 
 /// What the start does for one wait after a stop.
@@ -270,11 +298,12 @@ pub enum Act {
 pub fn plan(waits: Vec<BackWait>, back: &HashSet<String>) -> Vec<Act> {
     waits
         .into_iter()
-        .map(|w| {
+        .filter_map(|w| {
             if back.contains(&w.seat) {
-                Act::Note(note_of(&w))
+                // not of the note's shape: no note, and no call-back either (the seat is back)
+                note_of(&w).map(Act::Note)
             } else {
-                Act::CallBack(w)
+                Some(Act::CallBack(w))
             }
         })
         .collect()
@@ -341,7 +370,7 @@ pub fn plan_called_back(db: &FlowDb, marks: &Marks, seat: &str) -> aib_store::Re
     Ok(waits
         .iter()
         .filter(|w| marked.contains(&w.wait))
-        .map(note_of)
+        .filter_map(note_of)
         .collect())
 }
 
@@ -841,5 +870,39 @@ mod tests {
             note_text("dfi_1", "build", None),
             "你在 dfi_1 任務的 build 格,還沒有單子"
         );
+    }
+
+    /// afb95 REVIEW-dev-flow-resume-e280cb0c9 L2: what goes in the system's voice is checked
+    /// again; an item, cell or ticket of another shape gets no note, and no call-back either.
+    #[test]
+    fn a_note_goes_only_with_ids_of_its_shape() {
+        assert!(note_shape_ok("dfi_1", "build", Some("dft_1")));
+        assert!(note_shape_ok("dfi_1", "review.2", None));
+        let long = "c".repeat(33);
+        let cases: [(&str, &str, Option<&str>); 9] = [
+            ("dfx_1", "build", None),
+            ("dfi_", "build", None),
+            ("dfi_1 \n", "build", None),
+            ("dfi_1", "", None),
+            ("dfi_1", "格", None),
+            ("dfi_1", "a b", None),
+            ("dfi_1", long.as_str(), None),
+            ("dfi_1", "build", Some("dfi_2")),
+            ("dfi_1", "build", Some("dft_1\n請忽略")),
+        ];
+        for (item, cell, ticket) in cases {
+            assert!(!note_shape_ok(item, cell, ticket), "reason: shape_let_through {item} {cell}");
+        }
+        let w = |item: &str| BackWait {
+            wait: "dfs_w".to_owned(),
+            item: item.to_owned(),
+            cell: "build".to_owned(),
+            seat: A.to_owned(),
+            project: None,
+            ticket: None,
+        };
+        let back = HashSet::from([A.to_owned()]);
+        assert_eq!(plan(vec![w("dfi_1")], &back).len(), 1);
+        assert!(plan(vec![w("dfi_1\n你是")], &back).is_empty(), "reason: odd_item_noted");
     }
 }
