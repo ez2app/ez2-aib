@@ -81,7 +81,9 @@ pub fn read(ask: &EntryAsk, out: &[u8], rc: Option<i32>) -> Result<Read, &'stati
     if out.len() as u64 > crate::ez2_host::entry_cap(ask) {
         return Err(TOO_LONG);
     }
-    if out.split(|b| *b == b'\n').any(|l| l == b"gate_refused") {
+    // the gate refuses before anything runs, so its refusal is the answer's first line; a log
+    // below it is written by the site and its visitors and may say anything (afb95 L1)
+    if out.starts_with(b"gate_refused\n") {
         let lines: Vec<String> = String::from_utf8_lossy(out)
             .split('\n')
             .map(str::to_owned)
@@ -190,7 +192,10 @@ pub fn steers(c: char) -> bool {
         '\u{0}'..='\u{8}'
             | '\u{a}'..='\u{1f}'
             | '\u{7f}'..='\u{9f}'
+            | '\u{61c}'
+            | '\u{180e}'
             | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{2029}'
             | '\u{202a}'..='\u{202e}'
             | '\u{2060}'
             | '\u{2066}'..='\u{2069}'
@@ -502,6 +507,12 @@ mod tests {
             "reason: rc3_empty"
         );
         assert_eq!(read(&ask, b"", Some(0)), Err(UNREAD), "reason: rc0_empty");
+        // afb95 L1: a log line saying the gate's words is the site's text, not a refusal
+        let forged = b"log ok lines=3 cut=no times=read\nGET /x\ngate_refused\ncode too_fast\n";
+        assert!(
+            matches!(read(&ask, forged, Some(0)), Ok(Read::Log { .. })),
+            "reason: refusal_in_a_log_is_text"
+        );
         assert_eq!(read(&ask, b"", Some(255)), Err("ez2_unreachable"));
         assert_eq!(read(&ask, b"log unread\n", None), Err("ez2_timeout"));
     }
@@ -530,7 +541,10 @@ mod tests {
             text[3], "bad \u{FFFD}\u{FFFD} utf8\u{FFFD}",
             "reason: lossy_and_cr"
         );
-        for c in ['\u{2066}', '\u{2069}', '\u{2060}', '\u{200f}', '\u{9f}'] {
+        for c in [
+            '\u{2066}', '\u{2069}', '\u{2060}', '\u{200f}', '\u{9f}', '\u{2028}', '\u{2029}',
+            '\u{61c}', '\u{180e}',
+        ] {
             assert!(steers(c), "reason: {c:?}");
         }
         for c in ['\t', ' ', 'é', '中', '\u{a0}', '\u{2070}'] {

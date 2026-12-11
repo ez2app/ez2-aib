@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
 # aib-knives: job=rust
-# RB1-RB22 (18992 12-11, DESIGN-site-seat-read-by-card r4 §11.5, r5 §12.8): a 管理網站 seat's status, logs
+# RB1-RB24 (18992 12-11, DESIGN-site-seat-read-by-card r4 §11.5, r5 §12.8): a 管理網站 seat's status, logs
 # and cache flush go on its customer's card; the entry's answer is read from its raw bytes, its size
 # first, each answer with its own exit code, a log's lines whole and nothing in them that steers;
 # what the card's entry offers is asked and asked again; a seat keeps its pace and waits for the
@@ -106,4 +106,12 @@ ss '            if aib_cloud::entryline::Source::parse(source).is_none() {' \
 ss '            if minutes.is_some() && since_push.is_some() {' \
    '            if minutes.is_some() && since_push.is_some() && false { // knife' \
    the_log_tool_takes_web_and_since_push_never_with_minutes
+# RB23 a log line saying the gate's words is read as the gate's refusal (afb95 L1 on c9b1ea3992)
+cr '    if out.starts_with(b"gate_refused\n") {' \
+   '    if out.windows(13).any(|w| w == b"gate_refused\n") { // knife' \
+   nothing_said_a_stop_and_a_refusal_are_told_apart
+# RB24 a line or paragraph separator reaches whoever reads the log (afb95 N1 on c9b1ea3992)
+cr "            | '\\u{2028}'..='\\u{2029}'" \
+   "            | '\\u{2029}'..='\\u{2029}' // knife" \
+   a_log_line_is_lossy_and_nothing_in_it_steers
 echo "knives-site-read-by-card-18992: all bite"
