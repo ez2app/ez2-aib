@@ -24,67 +24,67 @@ kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \
          -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 
-# FA1 不對 with no line is taken
+# FE1 不對 with no line is taken
 ka '    if lines.is_empty() || lines.len() > LINES_MAX || lines[0] < 1 || !named_once {' \
    '    if lines.len() > LINES_MAX || lines.first().is_some_and(|n| *n < 1) || !named_once {' \
    a_not_ok_without_a_line_or_what_was_seen_is_refused
-# FA2 不對 with nothing seen is taken
+# FE2 不對 with nothing seen is taken
 ka '    if !saw_ok(&saw) {' \
    '    if !saw_ok(&saw) && false {' \
    a_not_ok_without_a_line_or_what_was_seen_is_refused
-# FA3 對 may carry lines and what was seen
+# FE3 對 may carry lines and what was seen
 ka '            if b.lines.is_some() || b.saw.is_some() {' \
    '            if b.lines.is_some() && b.saw.is_some() {' \
    a_not_ok_without_a_line_or_what_was_seen_is_refused
-# FA4 a writer not there (archived) counts as there and is told (R25)
+# FE4 a writer not there (archived) counts as there and is told (R25)
 ka '            let here = s.state != aib_store::ARCHIVED;' \
    '            let here = s.state != aib_store::ARCHIVED || true;' \
    a_writer_not_there_is_not_told_and_the_page_waits
-# FA5 the task is not asked back to 寫程式
+# FE5 the task is not asked back to 寫程式
 ka '        cx.mover.move_on(&step);' \
    '        let _ = (cx.mover, &step);' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
-# FA6 the person's words go into the system's voice (R32)
+# FE6 the person's words go into the system's voice (R32)
 ka '        text: format!("{head},怎麼試第 {lines} 條沒過,退回單 {id}"),' \
    '        text: format!("{head},怎麼試第 {lines} 條沒過,退回單 {id} {}", b.saw),' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
-# FA7 the writer is the first seat named, not the latest
+# FE7 the writer is the first seat named, not the latest
 kf '         ORDER BY r.rowid DESC LIMIT 1",' \
    '         ORDER BY r.rowid LIMIT 1",' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
-# FA8 a line not in force is taken
+# FE8 a line not in force is taken
 kf '            if let Some(n) = missing {' \
    '            if let Some(n) = missing.filter(|_| false) {' \
    a_not_ok_without_a_line_or_what_was_seen_is_refused
-# FA9 the sent-back event carries what the person saw (R32)
+# FE9 the sent-back event carries what the person saw (R32)
 kd '                "ticket_id": b.id,' \
    '                "ticket_id": format!("{} {}", b.id, b.saw),' \
    an_event_carries_no_name_and_no_ticket_text
 
-# FAP1 對 is lit with a line not ticked
+# FEP1 對 is lit with a line not ticked
 kp "    ok.disabled = left.length > 0 || ACC.busy;" \
    "    ok.disabled = ACC.busy;"
-# FAP2 不對 is sent with no line
+# FEP2 不對 is sent with no line
 kp "    if (!lines.length) return accSay(W.a_need_line);" \
    "    if (false) return accSay(W.a_need_line);"
-# FAP3 不對 is sent with nothing seen
+# FEP3 不對 is sent with nothing seen
 kp "    if (!saw || [...saw].length > 2000) return accSay(W.a_need_saw);" \
    "    if ([...saw].length > 2000) return accSay(W.a_need_saw);"
-# FAP4 a refused window is sent again with its ticket
+# FEP4 a refused window is sent again with its ticket
 kp "        if (said !== 'approved') { ACC.okKey = ''; return accSay(said === 'no_stream' ? W.a_stream : W.a_denied); }" \
    "        if (said === 'no_stream') { ACC.okKey = ''; return accSay(W.a_stream); }"
-# FAP5 the resend with the ticket goes under another key
+# FEP5 the resend with the ticket goes under another key
 kp "      r = await call('POST', '/api/v1/act', Object.assign({}, body, { ticket: r.body.ticket }));" \
    "      r = await call('POST', '/api/v1/act', Object.assign({}, body, { ticket: r.body.ticket, idem_key: newKey() }));"
 
-# FA0 the control: a change to a comment only must leave every test these knives use green (R18)
+# FE0 the control: a change to a comment only must leave every test these knives use green (R18)
 python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
 import subprocess, sys
 f = sys.argv[1]
 old = "/// The note a 不對 gives its writer in the flow's own voice, when the writer was there: ids and"
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:
-    print("KNIFE FA0 control: pattern not found once; nothing changed"); sys.exit(2)
+    print("KNIFE FE0 control: pattern not found once; nothing changed"); sys.exit(2)
 try:
     open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
     p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
@@ -94,6 +94,6 @@ finally:
 out = p.stdout + p.stderr
 ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith("ok"))
 ok = p.returncode == 0 and ran >= 33
-print(f"KNIFE FA0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
+print(f"KNIFE FE0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY
