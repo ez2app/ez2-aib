@@ -3,8 +3,8 @@
 # LG1-LG22: the page half of the password-free sign-in card (SPEC-site-login-card r7): the link lives
 # only in a closure, is opened only on https at the site's own domain, kept at most 120 s, opened on
 # the click itself with noopener and dropped after one use, close, another admin or the SSH key card;
-# the admin used last is the default; old aibd keeps the grey button; a host without its half
-# says so (LG21-22). All turn
+# the admin used last is the default; old aibd keeps the grey button; a host that may not have its
+# half says so, with a small try-again (LG21-22). All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -52,7 +52,7 @@ k apps/web/dist/ws.js "  const lgRoleOk = (h) => !!h && (h.role === 'owner' || h
 k apps/web/dist/ws.js "  const lgName = (v) => (typeof v === 'string' ?" "  const lgName = (v) => (typeof v === 'string' ? Array.from(v).slice(0, 60).join('') : '') || (typeof v === 'string' ?"
 # LG20 the card's words skip the Windows Hello wording (red on login_words_not_fp_say)
 k apps/web/dist/ws.js "  const lgE = (k) => (typeof fpSay === 'function' ? fpSay : (t) => t)(LG_E" "  const lgE = (k) => ((t) => t)(LG_E"
-# LG21 a host without its half reads as a list that could not be read (red on login_host_not_ready)
+# LG21 a host that may not have its half reads as a list that could not be read (red on login_host_not_ready)
 k apps/web/dist/ws.js "B.code, B.reason].includes('ez2_refused');" "B.code, B.reason].includes('ez2_refused_never');"
-# LG22 a host without its half still offers a retry that can only fail again (red on login_host_not_ready)
-k apps/web/dist/ws.js "\${K.err && !K.ld && !K.notYet ?" "\${K.err && !K.ld ?"
+# LG22 a host that may not have its half loses its small try-again button (red on login_host_not_ready)
+k apps/web/dist/ws.js "\${K.err && !K.ld ? \`<button type=\"button\" class=\"k sm2\" data-lg=\"retry\"" "\${K.err && !K.ld && !K.notYet ? \`<button type=\"button\" class=\"k sm2\" data-lg=\"retry\""
