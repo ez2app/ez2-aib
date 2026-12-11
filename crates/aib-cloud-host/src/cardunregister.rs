@@ -459,9 +459,11 @@ mod tests {
         let sha = sha_of(&h, SERIAL);
         // card-register renews the card after the plan, before the lock is had
         let card = h.0 .0.join("ez2/cards").join(SERIAL);
+        let registered = fs::read(&card).unwrap();
         let renew = || {
-            let t = fs::read_to_string(&card).unwrap();
-            fs::write(&card, format!("{t}\n")).unwrap();
+            let mut other = registered.clone();
+            other.push(b'\n');
+            fs::write(&card, other).unwrap();
         };
         let (r, locks, releases) = applied(&h, &sha, &renew);
         assert_eq!(
@@ -474,10 +476,10 @@ mod tests {
             there(&h, &format!("cards/{SERIAL}")) && there(&h, &format!("computers/{PC}")),
             "reason: nothing_removed"
         );
-        // as registered: both out, the lock let go
-        let sha = sha_of(&h, SERIAL);
+        // the card as registered again: both out, the lock let go
+        fs::write(&card, &registered).unwrap();
         let (r, locks, releases) = applied(&h, &sha, &|| {});
-        let (text, rc) = r.unwrap();
+        let (text, rc) = r.expect("reason: applied");
         assert_eq!(rc, Ok(0), "reason: applied_rc");
         assert!(text.starts_with("UNREGISTERED "), "reason: applied {text}");
         assert_eq!((locks, releases), (1, 1), "reason: released");
