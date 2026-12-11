@@ -24,8 +24,8 @@ ck '        (wall_between(&row.start_at, now.ms), true)' \
    '        (wall_between(&row.start_at, now.ms), false) // knife' \
    no_ticket_until_the_interruption_is_joined
 # DT4 a clock moved back gives a length below 0
-ck '    parse_utc_ms(from).map_or(0, |f| to_ms.saturating_sub(f)).max(0)' \
-   '    parse_utc_ms(from).map_or(0, |f| to_ms.saturating_sub(f)) // knife' \
+ck '        .max(0)' \
+   '        .max(i64::MIN) // knife' \
    a_clock_moved_back_across_a_restart_is_zero_and_estimated
 # DT5 lengths inside one aibd run come from the wall clock, not the boot clock
 ck '            if let Some(d) = b.checked_sub(m.start) {' \

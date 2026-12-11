@@ -327,7 +327,11 @@ fn project_answer(on: bool, opened: Opened, id: &str) -> Answer {
     let db = gate(on, opened)?;
     match db.project(id).map_err(read_failed)? {
         Some(p) => Ok(project_json(&p)),
-        None => Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such project")),
+        None => Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such project",
+        )),
     }
 }
 
@@ -690,7 +694,10 @@ mod tests {
             answer: "{}".into(),
             at: AT.into(),
         };
-        assert!(matches!(h.db.create_project(p, req).expect("row"), Created::New(_)));
+        assert!(matches!(
+            h.db.create_project(p, req).expect("row"),
+            Created::New(_)
+        ));
     }
 
     /// 做法 r2 M5: the event written, the row still 0 (a stop between the two): only marked,

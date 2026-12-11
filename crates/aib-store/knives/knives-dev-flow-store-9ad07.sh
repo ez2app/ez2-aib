@@ -74,8 +74,8 @@ ck '        if n != 1 {' \
    '        if n > 1 { // knife' \
    close_ends_a_span_once
 # FS16 ended spans are listed as running
-ck '        let mut st = c.prepare(&format!("{SPAN_SELECT} WHERE end_at IS NULL ORDER BY rowid"))?;' \
-   '        let mut st = c.prepare(&format!("{SPAN_SELECT} WHERE 1 = 1 ORDER BY rowid"))?;' \
+ck '            "{SPAN_SELECT} WHERE end_at IS NULL ORDER BY rowid"' \
+   '            "{SPAN_SELECT} WHERE 1 = 1 ORDER BY rowid"' \
    open_spans_lists_only_running_spans
 # FS17 a run's spans in time order: a clock moved back puts a later span first
 ck '        let mut st = c.prepare(&format!("{SPAN_SELECT} WHERE run = ?1 ORDER BY rowid"))?;' \

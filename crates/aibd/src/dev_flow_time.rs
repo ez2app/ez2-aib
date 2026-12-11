@@ -115,7 +115,9 @@ fn parse_utc_ms(s: &str) -> Option<i64> {
 /// The wall-clock length from a written time to `to_ms`: never below 0 (a clock moved back),
 /// 0 when the time cannot be read.
 fn wall_between(from: &str, to_ms: i64) -> i64 {
-    parse_utc_ms(from).map_or(0, |f| to_ms.saturating_sub(f)).max(0)
+    parse_utc_ms(from)
+        .map_or(0, |f| to_ms.saturating_sub(f))
+        .max(0)
 }
 
 /// [`wall_between`] two written times.
@@ -829,10 +831,7 @@ mod tests {
         k.open(&at("seat:b"), SpanKind::Wait).expect("wait");
         h.hands.pass(30_000);
         let t = k.tick().expect("tick");
-        let want = Ticked {
-            alive: 1,
-            slept: 0,
-        };
+        let want = Ticked { alive: 1, slept: 0 };
         assert_eq!(t, want);
         let open = h.db.open_spans().expect("open");
         let (work, wait) = (&open[0], &open[1]);

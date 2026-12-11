@@ -34,7 +34,10 @@ pub fn boot_ms() -> Option<u64> {
     if r != 0 {
         return None;
     }
-    ms_of(u64::try_from(ts.tv_sec).ok()?, u64::try_from(ts.tv_nsec).ok()?)
+    ms_of(
+        u64::try_from(ts.tv_sec).ok()?,
+        u64::try_from(ts.tv_nsec).ok()?,
+    )
 }
 
 /// Milliseconds since this boot, sleep included (the interrupt time, in 100 ns units).

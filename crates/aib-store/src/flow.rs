@@ -867,7 +867,9 @@ impl FlowDb {
     /// Every running span, in the order written.
     pub fn open_spans(&self) -> Result<Vec<SpanRow>> {
         let c = self.read()?;
-        let mut st = c.prepare(&format!("{SPAN_SELECT} WHERE end_at IS NULL ORDER BY rowid"))?;
+        let mut st = c.prepare(&format!(
+            "{SPAN_SELECT} WHERE end_at IS NULL ORDER BY rowid"
+        ))?;
         let rows = st.query_map([], span_from)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
