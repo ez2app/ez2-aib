@@ -12,14 +12,22 @@
 //! - [`tree`]: a value as PHP opened it (`unserialize` / `json_decode` stay PHP's: afb95 r1
 //!   L1), handed over as a JSON tree whose texts are base64;
 //! - [`keys`]: the known keys, looked for in what would go (K_NAME, k_like, the key
-//!   exemption list, the ways a value may be written).
+//!   exemption list, the ways a value may be written);
+//! - [`attach`]: the files of the attachments that go;
+//! - [`pick`]: which of the main site's files go, which stay (LEFT);
+//! - [`tar`]: the archive of them holds exactly those;
+//! - [`plan`]: the plan `--plan` prints and `--apply` makes again, compared word for word.
 //!
 //! Every error is a fixed code (`&'static str`): no error carries a value or a name read
 //! from a site (aeb5c r1 M1).
 
+pub mod attach;
 pub mod b64;
 pub mod keys;
 pub mod list;
 pub mod names;
+pub mod pick;
+pub mod plan;
 pub mod secret;
+pub mod tar;
 pub mod tree;
