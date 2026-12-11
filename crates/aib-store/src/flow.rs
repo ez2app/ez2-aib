@@ -1740,6 +1740,25 @@ pub const Q_TURN: &str = "turn";
 pub const Q_ASKED: &str = "asked";
 /// The person answered that ask (`word`).
 pub const Q_ANSWERED: &str = "answered";
+/// aibd: a turn held long with someone waiting, told to the coordinators (3.4.5). Its id is
+/// the turn's own, so a turn has one at most.
+pub const Q_HELD_LONG: &str = "held_long";
+/// The page or a coordinator seat let a turn held long go: its place goes (3.4.5).
+pub const Q_LET_GO: &str = "let_go";
+
+/// What a let_go reads (3.4.5, afb95 r1 N2): the coordinator list in force, the row `held`
+/// names, every queue event and the last one's id, all read in the transaction that writes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LetGoSeen {
+    pub coordinators: Vec<String>,
+    pub held: Option<QueueRow>,
+    pub rows: Vec<QueueRow>,
+    pub last: Option<String>,
+}
+
+/// What a let_go's check says: the row to write (and what else the caller keeps), or the code
+/// of its refusal.
+pub type LetGoOut<T> = std::result::Result<(QueueRow, T), &'static str>;
 
 /// One row of `queue_bypass`: a build command of class `class` heard from `seat`, which held no
 /// build place. No text of the command is kept.
@@ -5596,30 +5615,41 @@ impl FlowDb {
                 return Ok(false);
             }
             for row in &rows {
-                tx.execute(
-                    "INSERT INTO queue_events (id, kind, lane, host, project, task, seat, urgent,
-                                               said, word, wrote_by, at_ms, at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                    params![
-                        row.id,
-                        row.kind,
-                        row.lane,
-                        row.host,
-                        row.project,
-                        row.task,
-                        row.seat,
-                        row.urgent,
-                        row.said,
-                        row.word,
-                        row.wrote_by,
-                        row.at_ms,
-                        row.at
-                    ],
-                )?;
+                insert_queue_row(&tx, row)?;
             }
             tx.commit()?;
             Ok(true)
         })
+    }
+
+    /// 3.4.5 (afb95 r1 N2): a let_go checked and written in one transaction of the writer: the
+    /// coordinator list, the row `held` names and the queue are read in it ([`LetGoSeen`]),
+    /// `decide` says the row to write (or why not, written nothing), and the row is written in
+    /// the same transaction. Nothing another write does can land between the check and the
+    /// write.
+    pub fn let_go_in_one<T: Send + 'static>(
+        &self,
+        held: String,
+        decide: impl FnOnce(&LetGoSeen) -> LetGoOut<T> + Send + 'static,
+    ) -> Result<LetGoOut<T>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let seen = let_go_seen_in(&tx, &held)?;
+            let out = match decide(&seen) {
+                Ok(out) => out,
+                Err(no) => return Ok(Err(no)),
+            };
+            insert_queue_row(&tx, &out.0)?;
+            tx.commit()?;
+            Ok(Ok(out))
+        })
+    }
+
+    /// What a let_go would read, on a read connection of its own (outside any write: for a
+    /// look, never for the check a let_go writes on, which is [`FlowDb::let_go_in_one`]'s).
+    pub fn let_go_seen(&self, held: String) -> Result<LetGoSeen> {
+        let c = self.read()?;
+        Ok(let_go_seen_in(&c, &held)?)
     }
 
     /// Keep one bypass: a class id, the seat, its task if it has one; no command text.
@@ -5657,14 +5687,7 @@ impl FlowDb {
     /// The coordinator seats in force: the last list the person set (none set: empty).
     pub fn coordinators(&self) -> Result<Vec<String>> {
         let c = self.read()?;
-        let seats: Option<String> = c
-            .query_row(
-                "SELECT seats FROM coordinators ORDER BY rowid DESC LIMIT 1",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(seats.map(|s| seats_of(&s)).unwrap_or_default())
+        Ok(coordinators_in(&c)?)
     }
 
     /// A new coordinator list (`seats` comma-joined by the caller), as a new row.
@@ -5809,6 +5832,54 @@ fn queue_from(r: &Row<'_>) -> rusqlite::Result<QueueRow> {
 fn seats_of(list: &str) -> Vec<String> {
     let seats = list.split(',').filter(|x| !x.is_empty());
     seats.map(str::to_owned).collect()
+}
+
+/// The coordinator list in force as `c` reads it.
+fn coordinators_in(c: &Connection) -> rusqlite::Result<Vec<String>> {
+    let seats: Option<String> = c
+        .query_row(
+            "SELECT seats FROM coordinators ORDER BY rowid DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(seats.map(|s| seats_of(&s)).unwrap_or_default())
+}
+
+/// A let_go's reads as `c` sees them ([`LetGoSeen`]).
+fn let_go_seen_in(c: &Connection, held: &str) -> rusqlite::Result<LetGoSeen> {
+    let rows = queue_rows_in(c)?;
+    let named = rows.iter().find(|r| r.id == held).cloned();
+    Ok(LetGoSeen {
+        coordinators: coordinators_in(c)?,
+        held: named,
+        last: rows.last().map(|r| r.id.clone()),
+        rows,
+    })
+}
+
+fn insert_queue_row(c: &Connection, row: &QueueRow) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO queue_events (id, kind, lane, host, project, task, seat, urgent,
+                                   said, word, wrote_by, at_ms, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            row.id,
+            row.kind,
+            row.lane,
+            row.host,
+            row.project,
+            row.task,
+            row.seat,
+            row.urgent,
+            row.said,
+            row.word,
+            row.wrote_by,
+            row.at_ms,
+            row.at
+        ],
+    )?;
+    Ok(())
 }
 
 fn queue_rows_in(c: &Connection) -> rusqlite::Result<Vec<QueueRow>> {
@@ -8736,6 +8807,49 @@ mod tests {
         assert_eq!(table_cols(&c, "cleanups"), CLEANUP_COLS);
         assert!(db.queue_events().expect("read").is_empty());
         assert!(db.item("i1").expect("read").is_some(), "reason: rows_lost");
+    }
+
+    /// 3.4.5 (afb95 r1 N2): a let_go reads the list, the row it names and the queue, and writes
+    /// its row in the same transaction; refused, nothing is written. The read the page could
+    /// make on its own sees the same.
+    #[test]
+    fn a_let_go_reads_and_writes_in_one_transaction() {
+        type Out = LetGoOut<i64>;
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        let a = queue_row("q1", Q_JOIN, "seat_a1");
+        let mut held = queue_row("q2", Q_HELD_LONG, "seat_a1");
+        held.wrote_by = "aibd".into();
+        assert!(db.add_queue_events(vec![a, held], None).expect("rows"));
+        let list = vec!["seat_d1".to_owned()];
+        let by = "page:1".to_owned();
+        db.set_coordinators("c1".into(), list.clone(), by, "t".into())
+            .expect("set");
+        let no = db.let_go_in_one("q2".into(), |seen: &LetGoSeen| -> Out {
+            assert_eq!(seen.coordinators, ["seat_d1"]);
+            let kind = seen.held.as_ref().map(|h| h.kind.clone());
+            assert_eq!(kind.as_deref(), Some(Q_HELD_LONG));
+            assert_eq!(seen.last.as_deref(), Some("q2"));
+            Err("not_now")
+        });
+        assert_eq!(no.expect("read"), Err("not_now"));
+        let rows = db.queue_events().expect("read");
+        assert_eq!(rows.len(), 2, "reason: refused_wrote");
+        let go = queue_row("q3", Q_LET_GO, "seat_a1");
+        let wrote = db.let_go_in_one("q2".into(), move |seen: &LetGoSeen| -> Out {
+            assert_eq!(seen.rows.len(), 2);
+            Ok((go, 7))
+        });
+        let (row, n) = wrote.expect("write").expect("let go");
+        assert_eq!((row.id.as_str(), n), ("q3", 7));
+        let rows = db.queue_events().expect("read");
+        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["q1", "q2", "q3"], "reason: let_go_not_written");
+        let seen = db.let_go_seen("q9".into()).expect("seen");
+        assert_eq!(seen.held, None);
+        assert_eq!(seen.last.as_deref(), Some("q3"));
+        assert_eq!(seen.coordinators, list);
     }
 
     // ---- version 12 (3.3.5 做法 r3 §6, §8) ----

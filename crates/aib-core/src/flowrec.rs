@@ -184,12 +184,15 @@ pub mod event {
     pub const PROPOSAL_PUT: &str = "dev_flow.proposal.put";
     /// The seat writing the small item estimated a proposal (3.3.5; 18992 r1 L1): ids only.
     pub const PROPOSAL_ESTIMATED: &str = "dev_flow.proposal.estimated";
+    /// A turn held long let go by the page or a coordinator seat (FLOW 3.4.5, afb95 r1 L1):
+    /// the queue, the seat let go, who, the task and the minutes held; ids and numbers only.
+    pub const QUEUE_LET_GO: &str = "dev_flow.queue.let_go";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 20] = [
+    pub const ALL: [&str; 21] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -206,6 +209,7 @@ pub mod event {
         POINT_PUT,
         PROPOSAL_PUT,
         PROPOSAL_ESTIMATED,
+        QUEUE_LET_GO,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

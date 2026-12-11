@@ -98,6 +98,9 @@
       c_row: '{name}:{size}', c_busy: '有程式在用,不會清', c_branches: '分支、打包檔照原本的路:待刪 7 天後才省出空間', c_win: '這台 Windows 先不清,等之後的版本',
       c_go: '清掉', c_confirm: '按「清掉」就清這幾項:都可以重做,不會動到別的檔', c_done: '清出 {size}', c_expired: '清單過期了(超過 10 分鐘或已用過),請再列一次',
       c_changed: '資料夾跟列清單時不是同一個,沒有清;請再列一次', c_refused: '這個資料夾不能清(不是這位 AI 自己的工作資料夾)', c_gb: '{n} GB', c_mb: '{n} MB',
+      // 3.4.5 持輪過久
+      q_held_long: '持輪過久', q_letgo: '放掉它', q_letgo_confirm: '放掉 {ai} 的輪?它的 AI 不會被停', q_letgo_moved: '這一輪已經換人了', q_letgo_not_held: '這一輪沒有標持輪過久', q_letgo_who: '只有統籌的 AI 或這個頁面能放掉',
+      letgo_head: '被放掉的輪', letgo_row: '{ai}:被 {by} 放掉({at})', letgo_by_page: '你',
       r_cleaned: '清掉了', r_partly: '清掉一部分(連結、別的磁碟、太深的留著)', r_busy: '有程式在用,沒清', r_missing: '已經不在',
       e_res: '讀不到資源狀態',
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
@@ -173,6 +176,9 @@
       c_row: '{name}: {size}', c_busy: 'In use by a program; not cleaned', c_branches: 'Branches and packs go their own way: the space comes back 7 days later', c_win: 'This Windows computer is not cleaned yet; a later version will',
       c_go: 'Clean', c_confirm: '“Clean” deletes these now: they can all be rebuilt, nothing else is touched', c_done: 'Freed {size}', c_expired: 'The list is out of date (over 10 minutes or used); list again',
       c_changed: 'The folder is not the one listed; nothing cleaned. List again', c_refused: 'This folder cannot be cleaned (not this AI\'s own work folder)', c_gb: '{n} GB', c_mb: '{n} MB',
+      // 3.4.5 held long
+      q_held_long: 'Held long', q_letgo: 'Let it go', q_letgo_confirm: 'Let {ai}\'s turn go? Its AI is not stopped', q_letgo_moved: 'That turn has already moved on', q_letgo_not_held: 'That turn is not marked held long', q_letgo_who: 'Only a coordinating AI or this page can let it go',
+      letgo_head: 'Turns let go', letgo_row: '{ai}: let go by {by} ({at})', letgo_by_page: 'you',
       r_cleaned: 'cleaned', r_partly: 'partly cleaned (links, other disks, too deep left)', r_busy: 'in use; not cleaned', r_missing: 'already gone',
       e_res: 'Cannot read the resources',
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
@@ -248,6 +254,9 @@
       c_row: '{name}:{size}', c_busy: 'プログラムが使用中のため消しません', c_branches: 'ブランチとパックは別の手順:削除予定から 7 日後に空きます', c_win: 'この Windows ではまだ消しません。今後のバージョンで対応します',
       c_go: '消す', c_confirm: '「消す」でこれらを今消します。どれも作り直せ、ほかのファイルには触れません', c_done: '{size} 空きました', c_expired: 'リストが古くなりました(10 分超過か使用済み)。もう一度出してください',
       c_changed: 'フォルダーがリストの時と違うため消していません。もう一度出してください', c_refused: 'このフォルダーは消せません(この AI 自身の作業フォルダーではない)', c_gb: '{n} GB', c_mb: '{n} MB',
+      // 3.4.5 長く使用中
+      q_held_long: '長く使用中', q_letgo: '手放させる', q_letgo_confirm: '{ai} の番を手放させますか?その AI は止まりません', q_letgo_moved: 'この番はもう別の AI に移りました', q_letgo_not_held: 'この番は長く使用中になっていません', q_letgo_who: '手放させられるのは取りまとめ役の AI かこのページだけです',
+      letgo_head: '手放された番', letgo_row: '{ai}:{by} が手放させました({at})', letgo_by_page: 'あなた',
       r_cleaned: '消しました', r_partly: '一部だけ消しました(リンク、別ディスク、深すぎるものは残す)', r_busy: '使用中のため消していません', r_missing: 'もうありません',
       e_res: 'リソースの状態を読めません',
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
@@ -323,6 +332,9 @@
       c_row: '{name}: {size}', c_busy: '프로그램이 사용 중이라 정리하지 않음', c_branches: '브랜치와 팩은 따로 처리: 삭제 예정 7일 뒤에 공간이 생깁니다', c_win: '이 Windows 컴퓨터는 아직 정리하지 않습니다. 이후 버전에서 합니다',
       c_go: '정리', c_confirm: '「정리」를 누르면 지금 정리합니다. 모두 다시 만들 수 있고 다른 파일은 건드리지 않습니다', c_done: '{size} 확보함', c_expired: '목록이 만료되었습니다(10분 초과 또는 사용됨). 다시 불러오세요',
       c_changed: '폴더가 목록을 만들 때와 달라 정리하지 않았습니다. 다시 불러오세요', c_refused: '이 폴더는 정리할 수 없습니다(이 AI 자신의 작업 폴더가 아님)', c_gb: '{n} GB', c_mb: '{n} MB',
+      // 3.4.5 오래 사용 중
+      q_held_long: '오래 사용 중', q_letgo: '놓아주기', q_letgo_confirm: '{ai}의 차례를 놓아줄까요? 그 AI는 멈추지 않습니다', q_letgo_moved: '이 차례는 이미 다른 AI로 넘어갔습니다', q_letgo_not_held: '이 차례는 오래 사용 중으로 표시되지 않았습니다', q_letgo_who: '조율 담당 AI나 이 페이지만 놓아줄 수 있습니다',
+      letgo_head: '놓아준 차례', letgo_row: '{ai}: {by}이(가) 놓아줌 ({at})', letgo_by_page: '당신',
       r_cleaned: '정리함', r_partly: '일부만 정리함(링크, 다른 디스크, 너무 깊은 것은 남김)', r_busy: '사용 중이라 정리하지 않음', r_missing: '이미 없음',
       e_res: '자원 상태를 읽을 수 없습니다',
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
@@ -958,11 +970,14 @@
   //   沒排隊就跑的編譯只有種類(AIB 不留指令的字),畫成 W['bypass_' + b.class]。AI 一律用它的任務稱呼,不寫席號(R23)。
   //   急件、可以叫急件的 AI、30 分鐘的回答、清哪些:每按一次新鑰匙。急件先在那一行問一次;清掉是看過清單才按
   //   (頁面裡的確認只是提示,不用瀏覽器的確認窗;AIB 只清這位 AI 自己資料夾裡可重做的)。
+  //   3.4.5 持輪過久(做法 r2 §6):持輪列有 held_long 才標「持輪過久」;GET /api/v1/version 的 capabilities.acts 有
+  //   dev_flow_queue_let_go 才畫「放掉它」(舊 AIB 不畫)。按了先在那一行問一次(只寫從席號算出的 AI 稱呼,不放 AI 寫的字),
+  //   確認才送 {type, held: 讀到的 held_id, idem_key},取消什麼都不送;409 / 403 各一句。被放掉的輪寫「被誰放掉」。
   const EV_QUEUE = 'dev_flow.queue.';
   const HEAT_WORD = { normal: 'h_normal', warm: 'h_warm', hot: 'h_hot', very_hot: 'h_very_hot', danger: 'h_danger' };
   const BYPASS = ['cargo_build', 'cargo_test', 'cargo_clippy', 'cargo_check', 'npm_build', 'ssh_cargo'];
   const C_RESULT = { cleaned: 'r_cleaned', partly: 'r_partly', busy: 'r_busy', missing: 'r_missing' };
-  const RES = { got: null, bad: false, busy: false, again: false, drawn: '', draws: 0, t: 0, clean: null, acting: false, msg: '', coord: null, urgentAsk: '' };
+  const RES = { got: null, bad: false, busy: false, again: false, drawn: '', draws: 0, t: 0, clean: null, acting: false, msg: '', coord: null, urgentAsk: '', letGoAsk: '', acts: null };
   const taskOf = (id) => { const it = tree && Array.isArray(tree.items) ? tree.items.find((x) => x && x.id === id) : null; return it ? String(it.name || '') : W.q_other_task; };
   const sizeText = (b) => { const n = Number(b) || 0; return n >= 1e9 ? fill(W.c_gb, { n: Math.round(n / 1e8) / 10 }) : fill(W.c_mb, { n: Math.max(1, Math.round(n / 1e6)) }); };
   function heatText(h) {
@@ -1020,6 +1035,23 @@
     loadRes();
     loadProg();
   }
+  // 3.4.5:放掉持輪過久的那一輪(AIB 核是不是同一輪、送的是不是統籌;AI 不會被停)
+  async function letGo(held) {
+    RES.letGoAsk = '';
+    const r = await resAct({ type: 'dev_flow_queue_let_go', held });
+    if (r) resSay(r.ok ? '' : r.code === 'not_holding_now' ? W.q_letgo_moved : r.code === 'not_held_long' ? W.q_letgo_not_held : r.code === 'not_coordinator' ? W.q_letgo_who : actBad(r));
+    loadRes();
+  }
+  const canLetGo = () => Array.isArray(RES.acts) && RES.acts.includes('dev_flow_queue_let_go');
+  function letGoRow(h) {
+    const bs = el('div', 'dfbtns');
+    if (RES.letGoAsk === h.held_id) {
+      bs.appendChild(el('span', 'dfat dfsaid', fill(W.q_letgo_confirm, { ai: aiName(h.seat_id) })));
+      bs.appendChild(btn(W.q_letgo, () => letGo(h.held_id), 'g'));
+      bs.appendChild(btn(W.cancel, () => { RES.letGoAsk = ''; drawRes(); }));
+    } else bs.appendChild(btn(W.q_letgo, () => { RES.letGoAsk = h.held_id; drawRes(); }));
+    return bs;
+  }
   async function saveCoord() {
     const seats = [...(RES.coord || [])];
     const r = await resAct({ type: 'dev_flow_coordinators_set', seats });
@@ -1053,6 +1085,10 @@
     const h = q.holder && typeof q.holder === 'object' ? q.holder : null;
     const held = h ? fill(W.q_holder, { task: taskOf(h.item_id), min: Number(h.held_min) || 0 }) + (h.stop_asked ? ' · ' + W.q_stop_asked : '') : W.q_free;
     li.appendChild(el('span', 'dfat', held));
+    if (h && h.held_long) {
+      li.appendChild(el('span', 'dfst warn', W.q_held_long));
+      if (typeof h.held_id === 'string' && h.held_id && canLetGo()) li.appendChild(letGoRow(h));
+    }
     if (typeof q.median_min === 'number') li.appendChild(el('span', 'dfat', fill(W.q_median, { min: q.median_min })));
     const ws = Array.isArray(q.waiting) ? q.waiting.filter((p) => p && typeof p === 'object') : [];
     for (const p of ws) li.appendChild(waitRow(p));
@@ -1064,6 +1100,15 @@
     box.appendChild(el('h3', 'dfh3', W.bypass_head));
     const ul = el('ul', 'dfrows');
     for (const b of bs) ul.appendChild(el('li', 'dfrow', fill(W.bypass_row, { what: W['bypass_' + b.class], ai: aiName(b.seat_id), at: fmtAt(b.at) })));
+    box.appendChild(ul);
+  }
+  // 3.4.5:被放掉的輪,寫是誰放掉的(頁面是「你」,AI 用它的任務稱呼)
+  function letGoBox(box, list) {
+    const ls = Array.isArray(list) ? list.filter((x) => x && typeof x === 'object') : [];
+    if (!ls.length) return;
+    box.appendChild(el('h3', 'dfh3', W.letgo_head));
+    const ul = el('ul', 'dfrows');
+    for (const x of ls) ul.appendChild(el('li', 'dfrow', fill(W.letgo_row, { ai: aiName(x.seat_id), by: x.by === 'page' ? W.letgo_by_page : aiName(x.by), at: fmtAt(x.at) })));
     box.appendChild(ul);
   }
   // 可以叫急件的 AI:本人勾好按存(每存一次是新的一筆,最後一筆算數);只從這一頁設
@@ -1101,7 +1146,7 @@
     box.appendChild(d);
   }
   function drawRes() {
-    const sig = JSON.stringify([openId, RES.got, RES.bad, RES.clean, RES.msg, RES.coord && [...RES.coord], PROG.roles, RES.urgentAsk, tree && tree.tree_rev]);
+    const sig = JSON.stringify([openId, RES.got, RES.bad, RES.clean, RES.msg, RES.coord && [...RES.coord], PROG.roles, RES.urgentAsk, RES.letGoAsk, RES.acts, tree && tree.tree_rev]);
     if (document.hidden || sig === RES.drawn) return; // 藏起來不畫;一樣不動
     RES.drawn = sig;
     RES.draws++;
@@ -1122,6 +1167,7 @@
     box.appendChild(rows);
     if (RES.clean) cleanBox(box, RES.clean);
     bypassBox(box, g.bypass);
+    letGoBox(box, g.let_go);
     coordBox(box, g.coordinators);
   }
   async function loadRes() {
@@ -1129,6 +1175,11 @@
     if (RES.busy) { RES.again = true; return; }
     RES.busy = true;
     try {
+      if (RES.acts === null) { // 這台 AIB 認得哪些 act:讀一次(放掉它看這個)
+        const v = await call('GET', '/api/v1/version');
+        const c = v.ok && v.body && v.body.capabilities;
+        if (v.ok) RES.acts = c && Array.isArray(c.acts) ? c.acts : []; // 讀不到:下次再讀,這次不畫
+      }
       const r = await call('GET', '/api/v1/dev-flow/resources');
       RES.bad = !(r.ok && r.body && typeof r.body === 'object');
       RES.got = RES.bad ? null : r.body;

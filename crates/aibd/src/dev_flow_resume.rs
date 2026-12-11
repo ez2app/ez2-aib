@@ -554,6 +554,11 @@ pub async fn at_start(st: &AppState, back: &[String]) {
     if let Some(steps) = crate::dev_flow_steps::steps() {
         let _ = tokio::task::spawn_blocking(move || steps.made_again()).await;
     }
+    // 3.4.5 (18992 r1 L2): a held turn's note written and lost to the stop goes now, each send
+    // key once
+    if let Some(q) = crate::dev_flow_queue::queue() {
+        let _ = tokio::task::spawn_blocking(move || q.held_again()).await;
+    }
 }
 
 /// The person called `seat` back ([`crate::revive::restart`] started it): its tasks waiting to
