@@ -1228,13 +1228,14 @@ impl Steps {
                     continue;
                 }
                 // afb95 REVIEW 81e770d4f N1: the work is the head kept under the ticket's ref in
-                // the author's repository, not the writer's folder (its .git is the seat's file)
+                // the author's repository, not the writer's folder (its .git is the seat's file);
+                // 18992 31t r1 N1: no route to read the tickets (a seat token reads none), the
+                // ticket's words are on the AIB page
                 let text = format!(
-                    "請審 {} 任務的完成單 {}:在 GET /api/v1/dev-flow/items/{}/tickets 讀;\
-                     審作者倉 {}{}/done 那一顆，不讀寫的人資料夾;交重審單",
+                    "請審 {} 任務的完成單 {}:審作者倉 {}{}/done 那一顆，不讀寫的人資料夾;\
+                     單子的字在 AIB 頁面上，席讀不到，要看請問本人;交重審單",
                     t.id,
                     done.id,
-                    t.id,
                     crate::seat_worktree::FLOW_REF,
                     done.id
                 );

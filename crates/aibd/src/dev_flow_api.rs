@@ -5165,6 +5165,9 @@ mod tests {
             words.contains("不讀寫的人資料夾"),
             "reason: writers_folder_not_ruled_out {words}"
         );
+        // 18992 31t r1 N1: no route a seat token cannot read (it reads no dev-flow route)
+        assert!(!words.contains("/api/"), "reason: a_route_the_seat_cannot_read {words}");
+        assert!(words.contains("AIB 頁面"), "reason: where_the_words_are_not_said {words}");
     }
 
     /// 甲段其餘 §D (afb95 REVIEW-dev-flow-CD-a2697fd4d N3): a team row the page starts names its
