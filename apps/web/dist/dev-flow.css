@@ -55,3 +55,14 @@
 .dfpg{flex-wrap:wrap}
 .dfpg .dfst.bad{border-color:var(--red);color:var(--red)}
 .dfpg .dfcells{flex-basis:100%;white-space:normal;overflow-wrap:anywhere}
+/* FLOW 3.1:單子與審查。欄的種類標記(AIB 核過 / AI 說的 / 沒辦法核);沒有測試紀錄、範圍外標紅 */
+.dftk{flex-basis:100%;display:grid;gap:8px;margin-top:6px}
+.dftone{display:grid;gap:3px;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);min-width:0}
+.dftone>.dflv{justify-self:start}
+.dftf{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:12.5px}
+.dftf .dfnm{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--text)}
+.dftf.bad .dfnm,.dftf.bad .dfat{color:var(--red)}
+.dfkd{font-size:11px;border:1px solid var(--line2);border-radius:4px;padding:0 6px;white-space:nowrap;color:var(--dim)}
+.dfkd.checked{border-color:var(--gold);color:var(--gold)}
+.dfkd.cannot{border-color:var(--red);color:var(--red)}
+.dfbody{margin:2px 0 0;font:inherit;font-size:12px;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere}

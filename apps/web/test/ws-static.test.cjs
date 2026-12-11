@@ -449,6 +449,29 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(shown().includes(L['zh-TW'].p_you) && shown().includes('24 小時') && shown().includes('還差 0.1 GB') && !/還差 0 GB/.test(shown()), 'reason: devflow_waiting_for_you_not_said');
       px.prog = P({ state: 'wait_resource', resource: { state: 'waiting', need_gb: 10, free_gb: null, short_gb: null } }); await px.loadProg();
       ok(shown().includes(L['zh-TW'].p_res_unread), 'reason: devflow_space_unread_not_said');
+      // FLOW 3.1 單子與審查:打開看單子,每一欄標 AIB 給的種類;完成單沒有測試紀錄、範圍外標紅;AI 的字只走 textContent;
+      //   合回只在 review.lit 才出現,送 dev_flow_merge_back 只帶項目和新鑰匙(頭碼由 AIB 帶),送完重讀
+      const H = 'a'.repeat(40);
+      const more = (lit) => ({
+        tickets: [{ id: 'dft_1', kind: 'done', at: '2026-12-11T09:00:00.000Z', body: '<b>did</b>' }],
+        checks: { dft_1: { head: H, about: null, verdict: null, fields: { head: { kind: 'checked', value: H }, out_of_scope: { kind: 'checked', value: ['docs/x.md'] }, test_runs: { kind: 'said', value: [] }, uncommitted: { kind: 'checked', value: 'not_counted' } } } },
+        review: { done: 'dft_1', head: H, need: 2, passed: lit ? ['a', 'b'] : ['a'], waiting: lit ? [] : ['b'], lit, sent_back: [{ n: 1, times: 3 }] },
+      });
+      px.more = more(false); px.prog = P({});
+      px.call = async (m, url, body) => { px.reads++; if (m === 'POST') { px.sent.push(body); return { ok: true, status: 200, body: {} }; } return { ok: true, status: 200, body: Object.assign({ progress: JSON.parse(JSON.stringify(px.prog)) }, JSON.parse(JSON.stringify(px.more))) }; };
+      await px.loadProg();
+      const btns = () => ((rows.kids[0] || {}).kids || []).filter((c) => c.tag === 'button');
+      ok(shown().includes('審過 1 / 2') && shown().includes('還等 1 位審') && shown().includes('第 1 條退回 3 次') && !btns().some((x) => x.textContent === L['zh-TW'].m_merge), 'reason: devflow_review_state_not_said_or_merge_lit_early');
+      const showBtn = btns().find((x) => x.textContent === L['zh-TW'].k_show);
+      ok(showBtn, 'reason: devflow_tickets_button_missing');
+      showBtn.on();
+      const box = JSON.stringify(rows.kids);
+      ok(box.includes(L['zh-TW'].kd_checked) && box.includes(L['zh-TW'].kd_said) && box.includes(L['zh-TW'].f_no_runs) && box.includes('docs/x.md') && box.includes('aaaaaaaa') && !box.includes(H) && box.includes('"cls":"dftf bad"') && box.includes('"textContent":"<b>did</b>"'), 'reason: devflow_ticket_fields_not_marked');
+      px.more = more(true); px.sent = []; await px.loadProg();
+      const mb = btns().find((x) => x.textContent === L['zh-TW'].m_merge);
+      ok(mb, 'reason: devflow_merge_button_not_lit');
+      await mb.on();
+      ok(px.sent.length === 1 && px.sent[0].type === 'dev_flow_merge_back' && px.sent[0].item === 'dfi_1' && px.sent[0].idem_key && Object.keys(px.sent[0]).sort().join() === 'idem_key,item,type', 'reason: devflow_merge_sends_more_than_the_item');
     })());
   }
   // 甲段其餘 §D(5.2.3)組隊後開 AI:「同意,開始做」只排隊、不要指紋;一位一位開,每位自己的一張指紋單、自己的鑰匙(兩位兩張,不合併);

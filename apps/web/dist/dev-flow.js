@@ -26,6 +26,9 @@
 //      「對」送 dev_flow_accept verdict ok,AIB 叫本人確認的窗(202 帶單),等 owner.answer 事件(不輪詢)再帶單用同一把鑰匙重送;
 //      叫不出窗(Linux、沒開)照實說不能按。「不對」要勾哪幾條不對、寫看到什麼(至少一條、字不能空),送 verdict not_ok 帶 lines、saw;
 //      AIB 退回給最新的寫的那位,畫面照 sent_back 寫「已退回給 ○○」或「等 ○○ 回來」(換人走組隊,本人自己做)。看到的字只走 textContent。
+//  12. 單子與審查(FLOW 3.1 做法 r3 §2、§5):進度那一列可以打開看單子;AIB 填的每一欄標 AIB 核過 / AI 說的 / 沒辦法核(種類是 AIB 給的);
+//      完成單沒有測試紀錄、範圍外的檔標紅。合回只在 items/{id} 的 review.lit 為真時出現,送 {type:'dev_flow_merge_back', item, idem_key},
+//      頭碼由 AIB 帶、頁面不帶;合回只合進本機分支,不推。
 'use strict';
 (() => {
   const KEY = 'aib.page_credential'; // pair_api.rs STORAGE_KEY:配對交換頁存在這個分頁的 sessionStorage
@@ -71,6 +74,10 @@
       a_denied: '沒有確認,什麼都沒改;要的話再按一次「對」', a_changed: '按下之後又交了一張完成單;請看過再按一次', a_stream: '收不到確認結果(事件串流沒接上);重新整理再試',
       a_none: '還沒有完成單,還不能驗收', a_back_told: '已退回給 {who}:第 {list} 條', a_back_wait: '已退回,等 {who} 回來', a_back_none: '已退回,還沒有寫的;到「組隊」指定一位',
       a_who: '寫的那位 AI', a_saw_was: '你看到的:{saw}', a_bad_read: '讀不到這一項的驗收資料',
+      k_claim: '領取單', k_done: '完成單', k_review: '重審單', k_verdict: '驗收', k_other: '單子', k_none: '還沒有單子', k_show: '看單子', k_hide: '收起單子',
+      kd_checked: 'AIB 核過', kd_said: 'AI 說的', kd_cannot: '沒辦法核', v_pass: '過', v_fail: '退回',
+      f_head: '頭碼', f_head_now: '審的時候的頭碼', f_files: '改了哪些檔', f_out_of_scope: '範圍外', f_test_files: '動到的測試檔', f_test_runs: '測試紀錄', f_uncommitted: '沒 commit 的改動', f_uncommitted_v: '不算(合回不帶)', f_none: '沒有', f_no_runs: '沒有測試紀錄,不能算過',
+      m_passed: '審過 {n} / {need}', m_wait: '還等 {n} 位審', m_back: '第 {n} 條退回 {t} 次,停下來問你', m_merge: '合回', m_merged: '合回好了(只在本機分支,沒有推)', m_not_ready: '還不能合回:審過的不夠,或審過之後又改了', m_bad: '沒有合成:審過之後又改過或合不進去,到工作區看寫的那位 AI',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -112,6 +119,10 @@
       a_denied: 'Not confirmed, nothing changed; press “Right” again if you want', a_changed: 'Another done report came in after you pressed; look at it and press again', a_stream: 'The confirmation result did not arrive (the event stream is not connected); reload and try again',
       a_none: 'No done report yet, so it cannot be accepted', a_back_told: 'Sent back to {who}: No. {list}', a_back_wait: 'Sent back; waiting for {who} to come back', a_back_none: 'Sent back; no AI writes it yet: pick one under “Team”',
       a_who: 'the AI that writes it', a_saw_was: 'You saw: {saw}', a_bad_read: 'Cannot read this item for acceptance',
+      k_claim: 'Claim', k_done: 'Done', k_review: 'Review', k_verdict: 'Verdict', k_other: 'Ticket', k_none: 'No tickets yet', k_show: 'Show tickets', k_hide: 'Hide tickets',
+      kd_checked: 'Checked by AIB', kd_said: 'AI says', kd_cannot: 'Could not check', v_pass: 'Pass', v_fail: 'Sent back',
+      f_head: 'Head', f_head_now: 'Head at review', f_files: 'Files changed', f_out_of_scope: 'Out of scope', f_test_files: 'Test files touched', f_test_runs: 'Test record', f_uncommitted: 'Uncommitted changes', f_uncommitted_v: 'Not counted (not merged back)', f_none: 'None', f_no_runs: 'No test record: cannot pass',
+      m_passed: 'Passed {n} / {need}', m_wait: 'Waiting for {n} reviewer(s)', m_back: 'Line {n} sent back {t} times: asking you', m_merge: 'Merge back', m_merged: 'Merged back (local branch only, not pushed)', m_not_ready: 'Cannot merge back yet: not enough passes, or the work changed after review', m_bad: 'Not merged: the work changed after review or would not merge; see the writing AI in the workspace',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -153,6 +164,10 @@
       a_denied: '確認されなかったので何も変わっていません。必要ならもう一度「合格」を押してください', a_changed: '押した後に完了報告がもう一枚出されました。確認してもう一度押してください', a_stream: '確認結果が届きません(イベントストリーム未接続)。再読み込みしてやり直してください',
       a_none: 'まだ完了報告がないので受け入れ確認できません', a_back_told: '{who} に差し戻しました:第 {list} 項', a_back_wait: '差し戻しました。{who} の復帰待ち', a_back_none: '差し戻しました。書く AI がまだいません。「チーム編成」で選んでください',
       a_who: '書いている AI', a_saw_was: '見えたこと:{saw}', a_bad_read: 'この項目の受け入れ情報を読み込めません',
+      k_claim: '受け取り票', k_done: '完了票', k_review: 'レビュー票', k_verdict: '検収', k_other: '票', k_none: 'まだ票がありません', k_show: '票を見る', k_hide: '票を閉じる',
+      kd_checked: 'AIB 確認済み', kd_said: 'AI の申告', kd_cannot: '確認できません', v_pass: '合格', v_fail: '差し戻し',
+      f_head: 'ヘッド', f_head_now: 'レビュー時のヘッド', f_files: '変更したファイル', f_out_of_scope: '範囲外', f_test_files: '触れたテストファイル', f_test_runs: 'テスト記録', f_uncommitted: '未コミットの変更', f_uncommitted_v: '数えません(マージに含まれません)', f_none: 'なし', f_no_runs: 'テスト記録がありません。合格にできません',
+      m_passed: '合格 {n} / {need}', m_wait: 'あと {n} 人のレビュー待ち', m_back: '{n} 番が {t} 回差し戻されました。確認してください', m_merge: 'マージする', m_merged: 'マージしました(ローカルのブランチのみ、プッシュしていません)', m_not_ready: 'まだマージできません:合格が足りないか、レビュー後に変更されました', m_bad: 'マージできませんでした:レビュー後に変更されたか、マージできません。ワークスペースで書いた AI を確認してください',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -194,6 +209,10 @@
       a_denied: '확인되지 않아 아무것도 바뀌지 않았습니다. 원하면 「맞음」을 다시 누르세요', a_changed: '누른 뒤 완료 보고가 하나 더 들어왔습니다. 보고 나서 다시 누르세요', a_stream: '확인 결과를 받지 못했습니다(이벤트 스트림 연결 안 됨). 새로고침 후 다시 해 보세요',
       a_none: '아직 완료 보고가 없어 인수 확인할 수 없습니다', a_back_told: '{who}에게 되돌려 보냈습니다: {list}번', a_back_wait: '되돌려 보냈습니다. {who}이(가) 돌아오기를 기다리는 중', a_back_none: '되돌려 보냈습니다. 아직 작성하는 AI가 없습니다. 「팀 구성」에서 지정하세요',
       a_who: '작성하는 AI', a_saw_was: '본 것: {saw}', a_bad_read: '이 항목의 인수 정보를 읽을 수 없습니다',
+      k_claim: '수령표', k_done: '완료표', k_review: '검토표', k_verdict: '검수', k_other: '표', k_none: '아직 표가 없음', k_show: '표 보기', k_hide: '표 닫기',
+      kd_checked: 'AIB 확인함', kd_said: 'AI 주장', kd_cannot: '확인 불가', v_pass: '통과', v_fail: '반려',
+      f_head: '헤드', f_head_now: '검토 때 헤드', f_files: '바뀐 파일', f_out_of_scope: '범위 밖', f_test_files: '건드린 테스트 파일', f_test_runs: '테스트 기록', f_uncommitted: '커밋하지 않은 변경', f_uncommitted_v: '세지 않음(병합에 안 들어감)', f_none: '없음', f_no_runs: '테스트 기록 없음: 통과로 칠 수 없음',
+      m_passed: '통과 {n} / {need}', m_wait: '검토 {n}명 대기', m_back: '{n}번이 {t}번 반려됨: 확인 필요', m_merge: '병합', m_merged: '병합함(로컬 브랜치만, 푸시하지 않음)', m_not_ready: '아직 병합할 수 없음: 통과가 모자라거나 검토 후 바뀜', m_bad: '병합하지 못함: 검토 후 바뀌었거나 병합되지 않음. 작업 공간에서 작성한 AI를 확인하세요',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -533,7 +552,7 @@
   const EV_PROG = ['dev_flow.step.moved', 'dev_flow.ticket.filed', 'dev_flow.ask', 'dev_flow.item.sent_back']; // aib-core flowrec::event;帶 project_id
   const EV_BACK = ['seat.rejoined', 'seat.restarted']; // AI 回來了(revive.rs):等你叫回的那一列會變
   const PROG_STATE = { idle: 'p_idle', working: 'p_working', waiting: 'p_waiting', waiting_back: 'p_back', waiting_callback: 'p_callback', interrupted: 'p_off', wait_resource: 'p_res', waiting_you: 'p_you' };
-  const PROG = { got: {}, bad: {}, drawn: null, draws: 0, busy: false, again: false, t: 0 };
+  const PROG = { got: {}, bad: {}, more: {}, drawn: null, draws: 0, busy: false, again: false, t: 0 };
   // 任務 = 第二、三層(小項目底下的任務、子任務),照樹的順序;先不做的不列
   function tasks() { const out = []; const walk = (p) => { for (const c of kids(p)) { if (c.level >= 2 && !c.skip_at) out.push(c); walk(c.id); } }; walk(''); return out; }
   function dur(ms) { const m = Math.floor((Number(ms) || 0) / 60000); if (m < 1) return W.d_lt1; const h = Math.floor(m / 60); return h ? fill(W.d_hm, { h, m: m % 60 }) : fill(W.d_m, { m }); }
@@ -549,6 +568,8 @@
     if (p.since) li.appendChild(el('span', 'dfat', fill(W.p_since, { at: fmtAt(p.since) })));
     const cells = Array.isArray(p.cells) ? p.cells.filter((c) => c && typeof c === 'object') : [];
     if (cells.length) li.appendChild(el('span', 'dfat dfcells', cells.map((c) => String(c.cell || '') + ' ' + dur(c.ms)).join(' · ')));
+    const m = PROG.more[it.id];
+    if (m) reviewRow(li, it, m);
     return li;
   }
   // 等資源(§C):差多少(AIB 已進位到 0.1 GB)或讀不到空間;等滿 24 小時是等你按。「再看一次」每按一次新鑰匙,送完重讀
@@ -575,9 +596,77 @@
     if (!r || !r.ok) treeSay(W.p_recheck_bad); // 連不上或沒看成:再按一次是新的一次(只是看,不會多做事)
     loadProg();
   }
+  // 單子與審查(FLOW 3.1 做法 r3 §2、§5):每一欄標 AIB 核過 / AI 說的 / 沒辦法核(種類是 AIB 給的,頁面不自己判斷);
+  //   「沒有測試紀錄」、範圍外標紅;單子內容是 AI 的字,只走 textContent。合回只在 AIB 說亮了(review.lit)才出現,
+  //   按下只送項目和新鑰匙,合哪一顆頭碼由 AIB 帶(不由頁面帶);送完重讀進度
+  const TK_KINDS = { claim: 'k_claim', done: 'k_done', review: 'k_review', verdict: 'k_verdict' };
+  const TK_MARK = { checked: 'kd_checked', said: 'kd_said', cannot: 'kd_cannot' };
+  const TK_FIELDS = ['head', 'head_now', 'files', 'out_of_scope', 'test_files', 'test_runs', 'uncommitted'];
+  const TK = { open: {}, busy: false };
+  const own = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
+  const short8 = (v) => (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v.slice(0, 8) : v);
+  function fieldText(name, v) {
+    if (name === 'uncommitted') return W.f_uncommitted_v;
+    if (Array.isArray(v)) return v.length ? v.map((x) => String(short8(x))).join(', ') : W.f_none;
+    return v === null || v === undefined ? '' : String(short8(v));
+  }
+  function fieldRow(box, name, f, kind) {
+    if (!f || typeof f !== 'object') return;
+    const noRuns = name === 'test_runs' && kind === 'done' && Array.isArray(f.value) && f.value.length === 0;
+    const outside = name === 'out_of_scope' && Array.isArray(f.value) && f.value.length > 0;
+    const mk = own(TK_MARK, f.kind) ? f.kind : 'cannot';
+    const row = el('div', 'dftf' + (noRuns || outside || mk === 'cannot' ? ' bad' : ''));
+    row.appendChild(el('span', 'dfkd ' + mk, W[TK_MARK[mk]]));
+    row.appendChild(el('span', 'dfat', W['f_' + name]));
+    row.appendChild(el('span', 'dfnm', noRuns ? W.f_no_runs : fieldText(name, f.value)));
+    box.appendChild(row);
+  }
+  function ticketBox(m) {
+    const box = el('div', 'dftk');
+    const list = Array.isArray(m.tickets) ? m.tickets.filter((t) => t && typeof t === 'object') : [];
+    if (!list.length) box.appendChild(el('p', 'dfempty', W.k_none));
+    for (const t of list) {
+      const one = el('div', 'dftone');
+      one.appendChild(el('span', 'dflv', W[own(TK_KINDS, t.kind) ? TK_KINDS[t.kind] : 'k_other']));
+      one.appendChild(el('span', 'dfat', fmtAt(t.at)));
+      const c = own(m.checks, t.id) ? m.checks[t.id] : null;
+      if (c && (c.verdict === 'pass' || c.verdict === 'fail')) one.appendChild(el('span', 'dfst' + (c.verdict === 'fail' ? ' bad' : ''), W[c.verdict === 'pass' ? 'v_pass' : 'v_fail']));
+      const f = c && c.fields && typeof c.fields === 'object' ? c.fields : {};
+      for (const name of TK_FIELDS) fieldRow(one, name, own(f, name) ? f[name] : null, t.kind);
+      one.appendChild(el('pre', 'dfbody', String(t.body || '')));
+      box.appendChild(one);
+    }
+    return box;
+  }
+  function reviewRow(li, it, m) {
+    const v = m.review && typeof m.review === 'object' ? m.review : null;
+    if (v && v.done) {
+      const passed = Array.isArray(v.passed) ? v.passed.length : 0, waiting = Array.isArray(v.waiting) ? v.waiting.length : 0;
+      li.appendChild(el('span', 'dfat', fill(W.m_passed, { n: passed, need: Number(v.need) || 0 })));
+      if (waiting) li.appendChild(el('span', 'dfat', fill(W.m_wait, { n: waiting })));
+      for (const b of Array.isArray(v.sent_back) ? v.sent_back : []) if (b && Number(b.times) >= 3) li.appendChild(el('span', 'dfst bad', fill(W.m_back, { n: Number(b.n), t: Number(b.times) })));
+      if (v.lit === true) { const mb = el('button', 'k', W.m_merge); mb.type = 'button'; mb.addEventListener('click', () => mergeBack(it)); li.appendChild(mb); }
+    }
+    const open = !!TK.open[it.id];
+    const tb = el('button', 'k', open ? W.k_hide : W.k_show);
+    tb.type = 'button';
+    tb.addEventListener('click', () => { TK.open[it.id] = !open; PROG.drawn = null; drawProg(); });
+    li.appendChild(tb);
+    if (open) li.appendChild(ticketBox(m));
+  }
+  async function mergeBack(it) {
+    if (TK.busy) return;
+    TK.busy = true;
+    let r;
+    try { r = await call('POST', '/api/v1/act', { type: 'dev_flow_merge_back', item: it.id, idem_key: newKey() }); } finally { TK.busy = false; }
+    if (r && r.status === 409 && r.code === 'plugin_off') return draw('plugin_off');
+    if (r && r.ok) treeSay(W.m_merged, true);
+    else treeSay(r && r.code === 'merge_not_ready' ? W.m_not_ready : W.m_bad);
+    loadProg();
+  }
   function drawProg() {
     const list = tasks();
-    const sig = JSON.stringify([openId, list.map((i) => [i.id, i.name]), PROG.got, PROG.bad]);
+    const sig = JSON.stringify([openId, list.map((i) => [i.id, i.name]), PROG.got, PROG.bad, PROG.more, TK.open]);
     if (document.hidden || sig === PROG.drawn) return; // 藏起來不畫;一樣不動
     PROG.drawn = sig;
     PROG.draws++;
@@ -591,13 +680,15 @@
     if (PROG.busy) { PROG.again = true; return; }
     PROG.busy = true;
     try {
-      const got = {}, bad = {};
+      const got = {}, bad = {}, more = {};
       for (const it of tasks()) {
         const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id));
         if (r.ok && r.body && r.body.progress && typeof r.body.progress === 'object') got[it.id] = r.body.progress;
         else bad[it.id] = true;
+        // 3.1:這一項的單子、AIB 填的欄、審查(沒有就不畫)
+        if (r.ok && r.body && r.body.review && typeof r.body.review === 'object') more[it.id] = { tickets: r.body.tickets, checks: r.body.checks, review: r.body.review };
       }
-      PROG.got = got; PROG.bad = bad;
+      PROG.got = got; PROG.bad = bad; PROG.more = more;
       drawProg();
     } finally {
       PROG.busy = false;
