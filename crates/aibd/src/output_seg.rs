@@ -964,11 +964,11 @@ mod tests {
     fn only_a_plain_session_id_names_a_folder() {
         assert!(id_ok(SID));
         for bad in ["", "..", "a/b", "a\\b", "s_x.y", &"a".repeat(65)] {
-            assert!(!id_ok(bad), "{bad}");
+            assert!(!id_ok(bad), "reason: bad_id_taken {bad}");
         }
         assert!(name_ok("seg-000001.jsonl"));
         for bad in ["seg-1.jsonl", "../seg-000001.jsonl", "seg-00000a.jsonl"] {
-            assert!(!name_ok(bad), "{bad}");
+            assert!(!name_ok(bad), "reason: bad_name_taken {bad}");
         }
     }
 }
