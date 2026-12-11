@@ -124,7 +124,8 @@ pub const SYS_OWN_DEPS: &[OwnDep] = &[
         "objc2-foundation",
         Some("cfg(target_os = \"macos\")"),
         "=0.3.2",
-        &["NSData", "NSString", "std"],
+        // NSProcessInfo: power, isLowPowerModeEnabled (FLOW 2.3 做法 r3 §9-3)
+        &["NSData", "NSProcessInfo", "NSString", "std"],
     ),
     (
         "objc2-local-authentication",
@@ -149,6 +150,8 @@ pub const SYS_OWN_DEPS: &[OwnDep] = &[
         "=0.62.2",
         &[
             "Security_Credentials_UI",
+            // power: PowerManager, on battery and energy saver (FLOW 2.3 做法 r3 §9-3)
+            "System_Power",
             "Win32_Foundation",
             // winshortcut (ebab8 11-26 12:20, PREREAD-win-shortcut-wake-3e53b-1126): the
             // AIB.lnk on the desktop and in the Start menu, IShellLinkW + IPersistFile (Com),
@@ -159,6 +162,13 @@ pub const SYS_OWN_DEPS: &[OwnDep] = &[
             "Win32_System_WinRT",
             "Win32_UI_Shell",
         ],
+    ),
+    // power (FLOW 2.3 做法 r3 §9-3): IOPSGetTimeRemainingEstimate; in the lock already (sysinfo)
+    (
+        "objc2-io-kit",
+        Some("cfg(target_os = \"macos\")"),
+        "=0.3.2",
+        &["ps", "std"],
     ),
 ];
 
