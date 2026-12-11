@@ -709,9 +709,12 @@ mod tests {
         );
         // AI Dev Flow (FLOW 3.1 做法 r3 §3, 18992 r2 / aeb5c r2): one ref write, only under
         // refs/aibd/dev-flow/<ticket>/claim|done, never a branch
-        let sw = &all.iter().find(|(n, _)| n == "seat_worktree.rs").unwrap().1;
+        // read whole: sources() already cut at the first test module, so cut here once
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/seat_worktree.rs");
+        let full = std::fs::read_to_string(path).unwrap();
+        let full = full.replace("\r\n", "\n");
         // everything before `mod tests` (one `#[cfg(test)]` helper elsewhere must not hide a write)
-        let (sw, tests) = sw
+        let (sw, tests) = full
             .split_once("\n#[cfg(test)]\nmod tests {")
             .expect("seat_worktree has its mod tests");
         assert!(
