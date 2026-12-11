@@ -1942,7 +1942,7 @@ mod tests {
         );
         let (f, p) = (Arc::clone(hands), Arc::clone(hands));
         let clean = CleanHands {
-            folder: Arc::new(move |s: &str| Ok(lock(&f.folders).get(s).cloned())),
+            folder: Arc::new(move |s: &str| Ok::<_, String>(lock(&f.folders).get(s).cloned())),
             work_root: hands.work_root.clone(),
             home: None,
             procs: Arc::new(move || lock(&p.procs).clone()),
