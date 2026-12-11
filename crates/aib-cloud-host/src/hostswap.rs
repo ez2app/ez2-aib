@@ -1022,8 +1022,14 @@ impl Look<'_> {
         if Instant::now() > self.end {
             return Err(());
         }
+        // a folder that went away meanwhile (/tmp changes all the time) holds no plan; any other
+        // folder not read stops the swap (r5's find only warned)
+        let list = match fs::read_dir(d) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            r => r.map_err(|_| ())?,
+        };
         let mut entries: Vec<PathBuf> = Vec::new();
-        for e in fs::read_dir(d).map_err(|_| ())? {
+        for e in list {
             entries.push(e.map_err(|_| ())?.path());
         }
         entries.sort();
