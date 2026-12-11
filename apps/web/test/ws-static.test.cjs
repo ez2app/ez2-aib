@@ -8214,6 +8214,8 @@ const shortcutChecks = (async () => {
   ok(js.includes("if (r.status === 409 && r.code === 'item_running') return r;") && js.includes("if (sure) body.running_ok = true;") && js.includes("fill(W.running, { n: x.n, cell: cellWord(x.cell) })"), 'reason: split_running_without_confirm');
   ok(js.includes("if (p.ticket !== S.wait.ticket) return;") && js.includes("if (p.outcome !== 'approved') { S.pending = null; say(W.denied); return; }"), 'reason: split_tests_without_window');
   ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.e_net); return null; }"), 'reason: split_idem_key_reuse_wrong');
+  // 重拆先出確認列,寫出會清掉幾項先不做、要先等(18992 REVIEW 5.1 碼 L2)
+  ok(js.includes("$('dfSplitAgain').addEventListener('click', () => { S.againAsk = true; draw(); });") && js.includes("box.appendChild(el('p', 'dfempty', fill(W.again_sure, { d, n })));") && html.includes('id="dfAgainAsk" hidden'), 'reason: split_again_without_confirm');
   const box = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } };
   const wsrc = (js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0];
   vm.createContext(box); vm.runInContext(wsrc + 'this.W_ALL = W_ALL;', box);
