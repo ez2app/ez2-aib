@@ -276,9 +276,18 @@ mod tests {
     fn grew_is_told_at_most_twice_a_second_per_session() {
         let t0 = std::time::Instant::now();
         assert!(grew_due("s_grew_a", t0));
-        assert!(!grew_due("s_grew_a", t0 + std::time::Duration::from_millis(100)), "reason: grew_not_bounded");
-        assert!(grew_due("s_grew_b", t0 + std::time::Duration::from_millis(100)));
-        assert!(grew_due("s_grew_a", t0 + GREW_EVERY), "reason: grew_never_again");
+        assert!(
+            !grew_due("s_grew_a", t0 + std::time::Duration::from_millis(100)),
+            "reason: grew_not_bounded"
+        );
+        assert!(grew_due(
+            "s_grew_b",
+            t0 + std::time::Duration::from_millis(100)
+        ));
+        assert!(
+            grew_due("s_grew_a", t0 + GREW_EVERY),
+            "reason: grew_never_again"
+        );
     }
 
     /// A reconnect resumes after the id it last saw; the header wins over the query.

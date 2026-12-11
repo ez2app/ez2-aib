@@ -216,7 +216,9 @@ impl Writer {
         };
         match self.store.append(vec![ev]) {
             Ok(_) => self.ev_seq = seq,
-            Err(e) => tracing::error!(session = %self.session, error = %e, "output segment event write failed"),
+            Err(e) => {
+                tracing::error!(session = %self.session, error = %e, "output segment event write failed")
+            }
         }
     }
 
@@ -234,7 +236,9 @@ impl Writer {
         let at = if self.dir.exists() {
             self.dir.clone()
         } else {
-            self.dir.parent().map_or_else(|| self.dir.clone(), Path::to_path_buf)
+            self.dir
+                .parent()
+                .map_or_else(|| self.dir.clone(), Path::to_path_buf)
         };
         // a disk that cannot be asked is not taken as full
         let Some(free) = (self.free)(&at) else {
@@ -705,7 +709,13 @@ mod tests {
 
     fn texts(recs: &[Value]) -> Vec<String> {
         recs.iter()
-            .map(|v| format!("{} {}", v["n"], v["payload"]["line"].as_str().unwrap_or("-")))
+            .map(|v| {
+                format!(
+                    "{} {}",
+                    v["n"],
+                    v["payload"]["line"].as_str().unwrap_or("-")
+                )
+            })
             .collect()
     }
 
@@ -741,7 +751,11 @@ mod tests {
         let (segs, recs) = read_all(&store, false);
         assert!(segs.len() >= 2, "reason: no_second_segment");
         for p in segs.windows(2) {
-            assert_eq!(p[1].meta.first, p[0].last + 1, "reason: gap_between_segments");
+            assert_eq!(
+                p[1].meta.first,
+                p[0].last + 1,
+                "reason: gap_between_segments"
+            );
         }
         assert!(segs.iter().all(|s| s.state == State::Closed));
         let ns: Vec<i64> = recs.iter().map(|v| v["n"].as_i64().unwrap()).collect();
@@ -783,7 +797,11 @@ mod tests {
         drop(w);
         let (segs, recs) = read_all(&store, false);
         assert_eq!(segs[0].state, State::Cut, "reason: not_cut");
-        assert_eq!(texts(&recs), vec!["1 one", "2 two"], "reason: half_line_read");
+        assert_eq!(
+            texts(&recs),
+            vec!["1 one", "2 two"],
+            "reason: half_line_read"
+        );
         let (segs, _) = read_all(&store, true);
         assert_eq!(segs[0].state, State::Open, "reason: live_not_open");
     }
@@ -816,7 +834,11 @@ mod tests {
             .iter()
             .map(|e| e.event_type.clone())
             .collect();
-        assert_eq!(kinds.iter().filter(|k| *k == PAUSED).count(), 1, "reason: paused_said");
+        assert_eq!(
+            kinds.iter().filter(|k| *k == PAUSED).count(),
+            1,
+            "reason: paused_said"
+        );
         assert_eq!(kinds.iter().filter(|k| *k == RESUMED).count(), 1);
         let (segs, recs) = read_all(&store, false);
         assert_eq!(texts(&recs), vec!["1 before", "2 after"]);
@@ -861,7 +883,11 @@ mod tests {
         line(&mut w, "b");
         line(&mut w, "c");
         let (segs, recs) = read_all(&store, true);
-        assert_eq!(texts(&recs), vec!["1 a", "2 b", "3 c"], "reason: growth_not_read");
+        assert_eq!(
+            texts(&recs),
+            vec!["1 a", "2 b", "3 c"],
+            "reason: growth_not_read"
+        );
         assert_eq!(segs[0].state, State::Open);
         let dir = session_dir(&store, SID).unwrap();
         assert_eq!(texts(&records(&dir, &segs, 2, 2)), vec!["2 b"]);

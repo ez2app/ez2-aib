@@ -317,7 +317,10 @@ fn last_lines<'a>(
 
 /// Each ended session's last output lines from its segments (only sessions that have them),
 /// read off the async runtime for [`cards_with`].
-pub fn segment_tails(store: &aib_store::Store, events: &[StoredEvent]) -> BTreeMap<String, Vec<String>> {
+pub fn segment_tails(
+    store: &aib_store::Store,
+    events: &[StoredEvent],
+) -> BTreeMap<String, Vec<String>> {
     events
         .iter()
         .filter(|e| e.event_type == "session.exited")
@@ -1355,7 +1358,15 @@ pub async fn list(
             dm.extend(crate::launch_agents::cards());
             dm.extend(crate::seat_send::cards());
             let tails = segment_tails(&st2.store, &e);
-            (e, andy_list(), next_list(), ids, waiting_mail(&st2), dm, tails)
+            (
+                e,
+                andy_list(),
+                next_list(),
+                ids,
+                waiting_mail(&st2),
+                dm,
+                tails,
+            )
         })
     });
     let (events, andy, next, ids, mail, dm, tails) = match read.await {
@@ -1945,7 +1956,8 @@ mod tests {
     #[test]
     fn a_session_whose_lines_are_in_segments_ends_for_its_usage() {
         let d = tempfile::tempdir().unwrap();
-        let store = std::sync::Arc::new(aib_store::Store::open(&d.path().join("db.sqlite")).unwrap());
+        let store =
+            std::sync::Arc::new(aib_store::Store::open(&d.path().join("db.sqlite")).unwrap());
         let sid = "s_0123456789abcdef";
         let mut w = crate::output_seg::Writer::with_free(
             store.clone(),
@@ -1953,7 +1965,10 @@ mod tests {
             crate::output_seg::root(&store).join(sid),
             Box::new(|_: &std::path::Path| Some(100 * 1024 * 1024 * 1024)),
         );
-        for l in ["working", "Claude usage limit reached. Your limit will reset at 5pm"] {
+        for l in [
+            "working",
+            "Claude usage limit reached. Your limit will reset at 5pm",
+        ] {
             w.append(
                 "session.output",
                 json!({"stream": "stdout", "line": l, "cut": false}),
@@ -1961,7 +1976,14 @@ mod tests {
         }
         w.close();
         let at = "2026-11-19T00:00:00.000Z";
-        let es = [ev(3, "session.exited", "session", sid, at, json!({"exit_code": 0}))];
+        let es = [ev(
+            3,
+            "session.exited",
+            "session",
+            sid,
+            at,
+            json!({"exit_code": 0}),
+        )];
         let tails = segment_tails(&store, &es);
         assert_eq!(tails[sid].len(), 2, "reason: segment_tail_not_read");
         let c = cards_with(&BTreeMap::new(), &es, &[], &BTreeSet::new(), None, &tails);

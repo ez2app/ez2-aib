@@ -451,7 +451,10 @@ mod tests {
             .map(|v| {
                 (
                     v["type"].as_str().unwrap_or_default().to_owned(),
-                    v["payload"]["stream"].as_str().unwrap_or_default().to_owned(),
+                    v["payload"]["stream"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
                     v["payload"]["line"].as_str().unwrap_or_default().to_owned(),
                 )
             })
@@ -683,7 +686,11 @@ mod tests {
         let dir = crate::output_seg::session_dir(&store, SID).unwrap();
         let told = crate::output_seg::told(&store, SID).unwrap().unwrap();
         let segs = crate::output_seg::segments(&dir, &told, false);
-        assert!(segs.len() >= 4, "reason: not_cut_in_segments {}", segs.len());
+        assert!(
+            segs.len() >= 4,
+            "reason: not_cut_in_segments {}",
+            segs.len()
+        );
         assert!(
             segs.iter()
                 .all(|s| s.state == crate::output_seg::State::Closed),

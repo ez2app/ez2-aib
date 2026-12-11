@@ -219,12 +219,23 @@ async fn output_lines_are_events_and_read_back_after_a_restart() {
         )
         .await;
     assert_eq!(page["output"][0]["n"], 2, "reason: before_not_read {page}");
-    assert_eq!((page["prev"].as_i64(), page["more_before"].as_bool()), (Some(2), Some(true)), "{page}");
+    assert_eq!(
+        (page["prev"].as_i64(), page["more_before"].as_bool()),
+        (Some(2), Some(true)),
+        "{page}"
+    );
     let (_, page) = d
-        .call("GET", &format!("/api/v1/sessions/{id}/output?limit=2"), None)
+        .call(
+            "GET",
+            &format!("/api/v1/sessions/{id}/output?limit=2"),
+            None,
+        )
         .await;
     let last = items.len() as i64;
-    assert_eq!(page["output"][1]["n"], last, "reason: newest_not_given {page}");
+    assert_eq!(
+        page["output"][1]["n"], last,
+        "reason: newest_not_given {page}"
+    );
     assert_eq!(page["prev"], last - 1, "{page}");
     let (code, _) = d
         .call(

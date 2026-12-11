@@ -1008,7 +1008,10 @@ mod tests {
         // a seat's session, still silent
         let sid = "s_0123456789abcdef";
         store
-            .session_event(row(sid, Some("seat_a")), ev(sid, "session.started", "session"))
+            .session_event(
+                row(sid, Some("seat_a")),
+                ev(sid, "session.started", "session"),
+            )
             .unwrap();
         assert_eq!(spoken(&store), Some(false), "reason: silent_seat_counted");
         let mut w = crate::output_seg::Writer::with_free(
