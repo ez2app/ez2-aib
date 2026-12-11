@@ -67,8 +67,8 @@ kt '        if e.to_string().starts_with("unknown field") {' \
    '        if false && e.to_string().starts_with("unknown field") {' \
    a_form_with_aibs_own_field_in_it_is_not_taken
 # FTK12 (§7 3, R26 one way) 範圍外 lists nothing
-kt '                .filter(|p| !in_scope(p, claim_files))' \
-   '                .filter(|p| !in_scope(p, claim_files) && false)' \
+kt '            let out: Vec<&String> = names.iter().filter(|p| !in_scope(p, claim_files)).collect();' \
+   '            let out: Vec<&String> = names.iter().filter(|p| !in_scope(p, claim_files) && false).collect();' \
    a_done_says_what_its_work_brings_and_without_a_test_record_cannot_pass
 # FTK13 (§7 3, R26 the other way) 範圍外 blocks the done instead of marking it (只標紅不擋)
 kt '            f.put("out_of_scope", checked(json!(out)));' \

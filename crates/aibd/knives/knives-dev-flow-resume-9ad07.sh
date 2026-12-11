@@ -71,8 +71,8 @@ kr '    if !note_shape_ok(&w.item, &w.cell, w.ticket.as_deref()) {' \
    '    if false && !note_shape_ok(&w.item, &w.cell, w.ticket.as_deref()) {' \
    a_note_goes_only_with_ids_of_its_shape
 # FR13 a cell of any characters passes the shape (afb95 e280cb0c9 L2)
-kr "        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')" \
-   "        && !s.is_empty()" \
+kr "            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')" \
+   "            .all(|_| true)" \
    a_note_goes_only_with_ids_of_its_shape
 
 # FRP1 a hidden tab draws the progress
