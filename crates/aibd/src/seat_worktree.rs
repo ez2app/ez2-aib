@@ -751,7 +751,8 @@ pub fn head_now(tree: &Path) -> Option<String> {
             let r = r.trim();
             let ok_name = r.starts_with("refs/heads/")
                 && !r.contains("..")
-                && r.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b));
+                && r.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b));
             if !ok_name {
                 return None;
             }
@@ -3041,15 +3042,27 @@ mod tests {
         let (a, b) = ("a".repeat(40), "b".repeat(40));
         std::fs::write(dot.join("HEAD"), "ref: refs/heads/feat/x\n").unwrap();
         std::fs::write(dot.join("refs/heads/feat/x"), format!("{a}\n")).unwrap();
-        assert_eq!(head_now(&tree), Some(a.clone()), "reason: loose_ref_not_read");
+        assert_eq!(
+            head_now(&tree),
+            Some(a.clone()),
+            "reason: loose_ref_not_read"
+        );
         std::fs::write(dot.join("HEAD"), "ref: refs/heads/feat/x\r\n").unwrap();
         assert_eq!(head_now(&tree), Some(a.clone()), "reason: crlf_not_read");
         std::fs::remove_file(dot.join("refs/heads/feat/x")).unwrap();
         let packed = format!("# pack-refs with: peeled\n{b} refs/heads/feat/x\n");
         std::fs::write(dot.join("packed-refs"), packed).unwrap();
-        assert_eq!(head_now(&tree), Some(b.clone()), "reason: packed_ref_not_read");
+        assert_eq!(
+            head_now(&tree),
+            Some(b.clone()),
+            "reason: packed_ref_not_read"
+        );
         std::fs::write(dot.join("HEAD"), format!("{a}\n")).unwrap();
-        assert_eq!(head_now(&tree), Some(a.clone()), "reason: detached_not_read");
+        assert_eq!(
+            head_now(&tree),
+            Some(a.clone()),
+            "reason: detached_not_read"
+        );
         // the other side: over the bound, a name out of refs/heads/, not 40 hex
         // over HEAD_NOW_MAX (4 KiB): a ref is one line
         let big = format!("{a}\n{}", " ".repeat(4096));
@@ -3123,10 +3136,9 @@ mod tests {
         nix::unistd::mkfifo(&dot.join("refs/heads/main"), fifo).unwrap();
         // a test's bound on a read that may never return, not a daemon timer (ADR 0005 named
         // exception)
+        type Heads = (Option<String>, Option<(String, String)>);
         #[allow(clippy::disallowed_methods)]
-        fn read(
-            t: std::path::PathBuf,
-        ) -> Result<(Option<String>, Option<(String, String)>), mpsc::RecvTimeoutError> {
+        fn read(t: std::path::PathBuf) -> Result<Heads, mpsc::RecvTimeoutError> {
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {
                 let _ = tx.send((head_now(&t), clone_head(&t)));

@@ -408,7 +408,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       tree: [{ id: 'dfi_s', level: 1, ord: 1, parent: null, name: 'S' }, { id: 'dfi_1', level: 2, ord: 1, parent: 'dfi_s', name: 'Pear' }],
     };
     px.kids = (p) => px.tree.filter((i) => (i.parent || '') === (p || ''));
-    const P = (o) => Object.assign({ cell: 'build', state: 'working', since: '2026-12-11T09:00:00.000Z', ms: 0, work_ms: 0, estimated: false, cells: [] }, o);
+    const P = (o) => Object.assign({ cell: 'code', state: 'working', since: '2026-12-11T09:00:00.000Z', ms: 0, work_ms: 0, estimated: false, cells: [] }, o);
     px.prog = P({});
     px.call = async (m, url) => { px.reads++; px.url = url; return { ok: true, status: 200, body: { progress: JSON.parse(JSON.stringify(px.prog)) } }; };
     vm.createContext(px);
@@ -420,16 +420,16 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(px.reads === 0 && px.PROG.draws === 0, 'reason: devflow_progress_hidden_reads_or_draws');
       // 前景:每個任務(第二層起)讀一次、畫一次;小項目不列
       px.document.hidden = false; await px.loadProg();
-      ok(px.reads === 1 && px.url === '/api/v1/dev-flow/items/dfi_1' && px.PROG.draws === 1 && rows.kids.length === 1 && shown().includes('build'), 'reason: devflow_progress_not_drawn');
+      ok(px.reads === 1 && px.url === '/api/v1/dev-flow/items/dfi_1' && px.PROG.draws === 1 && rows.kids.length === 1 && shown().includes(L['zh-TW'].c_code), 'reason: devflow_progress_not_drawn');
       // 一樣的進度再讀一次:不重畫
       await px.loadProg();
       ok(px.reads === 2 && px.PROG.draws === 1, 'reason: devflow_progress_redraws_without_a_change');
       // 換步:格和時間一起變,重畫一次
-      px.prog = P({ cell: 'review', ms: 3600000 + 120000, work_ms: 3720000, cells: [{ cell: 'build', ms: 3720000 }] }); await px.loadProg();
-      ok(px.PROG.draws === 2 && shown().includes('review') && shown().includes('1 小時 2 分鐘'), 'reason: devflow_progress_cell_and_time_not_together');
+      px.prog = P({ cell: 'review_other', ms: 3600000 + 120000, work_ms: 3720000, cells: [{ cell: 'code', ms: 3720000 }] }); await px.loadProg();
+      ok(px.PROG.draws === 2 && shown().includes(L['zh-TW'].c_review) && shown().includes('1 小時 2 分鐘'), 'reason: devflow_progress_cell_and_time_not_together');
       // 藏起來時又換步:不讀、不畫;回到前景才畫
-      px.document.hidden = true; px.prog = P({ cell: 'test' }); await px.loadProg(); px.drawProg();
-      ok(px.PROG.draws === 2 && px.reads === 3 && !shown().includes('「test」') && shown().includes('「review」'), 'reason: devflow_progress_hidden_redraws');
+      px.document.hidden = true; px.prog = P({ cell: 'lookback' }); await px.loadProg(); px.drawProg();
+      ok(px.PROG.draws === 2 && px.reads === 3 && !shown().includes('「' + L['zh-TW'].c_lookback + '」') && shown().includes('「' + L['zh-TW'].c_review + '」'), 'reason: devflow_progress_hidden_redraws');
       // 當掉之後:中斷,等你叫回,有自己的字
       px.document.hidden = false; px.prog = P({ state: 'waiting_callback', since: null }); await px.loadProg();
       ok(px.PROG.draws === 3 && shown().includes(L['zh-TW'].p_callback), 'reason: devflow_progress_call_back_not_said');
