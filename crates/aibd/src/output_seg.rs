@@ -538,7 +538,57 @@ pub struct Seg {
     /// Its records: `first ..= last` (`last < first`: none).
     pub last: i64,
     pub bytes: u64,
-    ix: Option<Index>,
+}
+
+/// A closed segment's check: its size and time when checked, whether its bytes give the sha and
+/// the last `n` it was closed with, and its complete lines. A closed segment is read through once
+/// to be checked, and again only when its size or time changes (a long session's read does not
+/// read every segment).
+#[derive(Clone, Copy)]
+struct Checked {
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+    same: bool,
+    lines: i64,
+    bytes: u64,
+}
+
+static CHECKED: Mutex<Vec<(PathBuf, Checked)>> = Mutex::new(Vec::new());
+/// Closed segments whose check is kept (a few bytes each).
+const CHECKED_MAX: usize = 4096;
+
+/// Check a closed segment (from [`CHECKED`] while its size and time are the same).
+fn check(path: &Path, m: &Meta, c: &Closed) -> Option<Checked> {
+    let md = std::fs::symlink_metadata(path).ok()?;
+    let (size, modified) = (md.len(), md.modified().ok());
+    {
+        let k = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, x)) = k.iter().find(|(p, _)| p == path) {
+            if x.size == size && x.modified == modified {
+                return Some(*x);
+            }
+        }
+    }
+    let ix = index_of(path, true).ok()?;
+    let lines = i64::try_from(ix.offsets.len()).unwrap_or(i64::MAX);
+    let same = ix.tail.is_empty()
+        && ix.len == c.bytes
+        && crate::picks_sign::hex(&ix.sha.clone().finalize()) == c.sha
+        && c.last == m.first + lines - 1;
+    let x = Checked {
+        size,
+        modified,
+        same,
+        lines,
+        bytes: ix.len,
+    };
+    let mut k = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+    k.retain(|(p, _)| p != path);
+    if k.len() >= CHECKED_MAX {
+        k.drain(..CHECKED_MAX / 2);
+    }
+    k.push((path.to_path_buf(), x));
+    Some(x)
 }
 
 /// Read the segments of a session: each one's state and the `n` it holds. `live`: the session is
@@ -549,33 +599,32 @@ pub fn segments(dir: &Path, told: &Told, live: bool) -> Vec<Seg> {
         .iter()
         .enumerate()
         .map(|(i, m)| {
-            let ix = index_of(&dir.join(&m.file), m.closed.is_some()).ok();
-            let lines = ix
-                .as_ref()
-                .map_or(0, |x| i64::try_from(x.offsets.len()).unwrap_or(i64::MAX));
-            let bytes = ix.as_ref().map_or(0, |x| x.len);
-            let (state, last) = match &m.closed {
-                Some(c) => {
-                    let same = ix.as_ref().is_some_and(|x| {
-                        x.tail.is_empty()
-                            && x.len == c.bytes
-                            && crate::picks_sign::hex(&x.sha.clone().finalize()) == c.sha
-                            && c.last == m.first + lines - 1
-                    });
-                    (
-                        if same { State::Closed } else { State::Changed },
-                        m.first + lines - 1,
-                    )
+            let path = dir.join(&m.file);
+            let (state, lines, bytes) = match &m.closed {
+                Some(c) => match check(&path, m, c) {
+                    Some(x) if x.same => (State::Closed, x.lines, x.bytes),
+                    Some(x) => (State::Changed, x.lines, x.bytes),
+                    None => (State::Changed, 0, 0),
+                },
+                None => {
+                    let ix = index_of(&path, false).ok();
+                    let lines = ix
+                        .as_ref()
+                        .map_or(0, |x| i64::try_from(x.offsets.len()).unwrap_or(i64::MAX));
+                    let bytes = ix.as_ref().map_or(0, |x| x.len);
+                    let state = if live && i + 1 == count {
+                        State::Open
+                    } else {
+                        State::Cut
+                    };
+                    (state, lines, bytes)
                 }
-                None if live && i + 1 == count => (State::Open, m.first + lines - 1),
-                None => (State::Cut, m.first + lines - 1),
             };
             Seg {
                 meta: m.clone(),
                 state,
-                last,
+                last: m.first + lines - 1,
                 bytes,
-                ix,
             }
         })
         .collect()
@@ -589,14 +638,22 @@ pub fn records(dir: &Path, segs: &[Seg], lo: i64, hi: i64) -> Vec<Value> {
         if a > b {
             continue;
         }
-        let Some(ix) = &s.ix else { continue };
+        let path = dir.join(&s.meta.file);
+        let Ok(ix) = index_of(&path, s.meta.closed.is_some()) else {
+            continue;
+        };
         let at = |n: i64| usize::try_from(n - s.meta.first).ok();
         let (Some(ia), Some(ib)) = (at(a), at(b)) else {
             continue;
         };
+        // the file may hold fewer lines than when it was listed (changed since): read what is there
+        let ib = ib.min(ix.offsets.len().saturating_sub(1));
+        if ix.offsets.is_empty() || ia > ib {
+            continue;
+        }
         let start = ix.offsets[ia];
         let end = ix.offsets.get(ib + 1).copied().unwrap_or(ix.len);
-        let Ok(mut f) = open_read(&dir.join(&s.meta.file)) else {
+        let Ok(mut f) = open_read(&path) else {
             continue;
         };
         let mut buf = vec![0u8; usize::try_from(end - start).unwrap_or(0)];
@@ -774,6 +831,9 @@ mod tests {
         line(&mut w, "alpha");
         line(&mut w, "beta");
         w.close();
+        // read (and checked) once before it is changed: the check is not kept past the change
+        let (segs, _) = read_all(&store, false);
+        assert_eq!(segs[0].state, State::Closed);
         let p = session_dir(&store, SID).unwrap().join(seg_name(1));
         let was = std::fs::read_to_string(&p).unwrap();
         std::fs::write(&p, was.replace("alpha", "ALPHA")).unwrap();

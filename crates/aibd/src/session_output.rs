@@ -696,7 +696,12 @@ mod tests {
                 .all(|s| s.state == crate::output_seg::State::Closed),
             "reason: segment_not_closed"
         );
-        assert_eq!(stored(&store), [ANSWER, DONE], "reason: talk_copy_wrong");
+        // the events: what the seat said, and each stream's end (in the order the streams ended)
+        let said: Vec<String> = stored(&store)
+            .into_iter()
+            .filter(|l| !l.is_empty())
+            .collect();
+        assert_eq!(said, [ANSWER, DONE], "reason: talk_copy_wrong");
     }
 
     /// What the seat says has a bound of its own: reached, one more event says so, and nothing
