@@ -1200,7 +1200,7 @@ pub fn actions_shown() -> Value {
 /// The gate's refusal codes a page may read (6770f r0 1.4 / 3 / 4.1: domain kind, the tenant's
 /// own plan, dns-check); `gate_refused` then `code <x>` on the next line. Not in this list, or
 /// no such line: the one refusal (`ez2_refused`). A dns-check too soon is the page's own word.
-const GATE_CODES: [&str; 38] = [
+const GATE_CODES: [&str; 40] = [
     "domain_ip_literal",
     "domain_shape",
     "domain_public_suffix",
@@ -1242,6 +1242,10 @@ const GATE_CODES: [&str; 38] = [
     "push_rate_limited",
     // any push of the site left for a person (needs_recovery): push and undo wait (afb95 M4)
     "push_needs_recovery",
+    // signed plans (signedplan::open): the host has not opened them, or not for this customer;
+    // the login card says login_closed (SPEC-site-login-card r7 N3)
+    "ops_closed",
+    "not_open_yet",
 ];
 
 /// The push refusals among [`GATE_CODES`] (IFACE-site-push-host-aibd-001c4-1208 r1 §1): exactly
@@ -1273,8 +1277,10 @@ pub(crate) fn refused_code(lines: &[String]) -> &'static str {
 /// Site-op answer lines that carry domains (a custom domain is up to 253, `dns_names` four),
 /// and a stage push list row (id, time, kind, slug and state pass 80; site_push::parse_list
 /// reads each row strictly after).
-const WIDE_LINES: [&str; 7] = [
+const WIDE_LINES: [&str; 8] = [
     "push ",
+    // an administrator of a site: a login of 60 and a display name in base64url (crate::site_login)
+    "admin ",
     "target ",
     "domain ",
     "dns_names ",
@@ -1295,9 +1301,13 @@ pub fn clean(out: &[u8]) -> Vec<String> {
             // the gate's operation id is `YYYYMMDDTHHMMSSZ-…` (site_op_web::op_id_ok reads it
             // strictly after; Andy 12-02: without its T and Z every apply was unreadable); a
             // custom domain's TXT value is base64url (6770f r0 1.2: the owner copies it as is)
+            // a WordPress user_login and an administrator's row keep A-Z and `@` too (the login
+            // card, crate::site_login reads both strictly after)
+            let login = l.starts_with("login ") || l.starts_with("admin ");
             let named = ["name ", "operation ", "verify_txt_value "]
                 .iter()
-                .any(|k| l.starts_with(k));
+                .any(|k| l.starts_with(k))
+                || login;
             // a custom domain is up to 253, four of them on dns_names (r0 1.2 / 3): those lines
             // are read strictly after (site_op_sign / site_op_web), every other line keeps 80
             let wide = WIDE_LINES.iter().any(|k| l.starts_with(k));
@@ -1307,6 +1317,7 @@ pub fn clean(out: &[u8]) -> Vec<String> {
                         || c.is_ascii_digit()
                         || matches!(c, ' ' | '.' | ':' | '_' | '-' | ',')
                         || (named && c.is_ascii_uppercase())
+                        || (login && matches!(c, '@'))
                 })
                 .take(if wide { 1100 } else { 80 })
                 .collect::<String>()

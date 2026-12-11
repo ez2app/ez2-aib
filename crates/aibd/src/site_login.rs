@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The site card's login without a password (SPEC-site-login-card r7): the pieces that do not
-//! talk to the host.
+//! The site card's login without a password (SPEC-site-login-card r7; afb95
+//! REVIEW-plan-site-login-card-impl C1–C6): three page acts on an owner card.
 //!
 //! - [`token_from`]: the one-time token, 43 of the 62 letters and digits, each from one random
 //!   byte below 248 (= 62 × 4) so every letter is as likely; the host's `loginlink::token_from`
@@ -16,8 +16,16 @@
 //!
 //! Nothing here is logged: the request log names the act only.
 
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
+
+use crate::api::AppState;
+use crate::site_op_web as web;
 
 pub const ADMINS: &str = "site_login_admins";
 pub const OPEN: &str = "site_login_open";
@@ -212,10 +220,501 @@ impl Recent {
     }
 }
 
+// ---- the host: one plan, the owner's signature over its bytes, then the link ----------------
+
+/// The signed plan's action word: written here only (afb95 r4 L1); [`plan_line`] is the only line
+/// that carries it to the host.
+const ACTION: &str = "login-link";
+/// The first line of the bytes the owner signs for a v3 plan (the host's `signing_payload`).
+const V3: &str = "ez2-site-op-v3";
+/// The host's read of a site's administrators (the host half names it: 001c4, r25).
+const ADMINS_WORD: &str = "login-admins";
+/// The most administrators read from one answer.
+const ADMINS_MAX: usize = 50;
+
+/// The one line that asks the host for a login plan: the hash of a token [`open`] made itself
+/// a moment before, never a hash from anywhere else.
+fn plan_line(code: &str, token: &str, login: &str) -> Option<String> {
+    (crate::site_op_sign::site_code_ok(code) && token_ok(token) && login_ok(login))
+        .then(|| format!("site-plan {ACTION} {code} {} {login}", token_sha256(token)))
+}
+
+/// The gate's answer to [`plan_line`] (signedplan `answer`): its lines in this order, each
+/// `key value`, `plan_sha256` the same as `plan_id`.
+const ANSWER_KEYS: [&str; 12] = [
+    "plan_id",
+    "plan_sha256",
+    "tenant",
+    "serial",
+    "action",
+    "target",
+    "nonce",
+    "expires_at",
+    "member",
+    "domain",
+    "token_sha256",
+    "login",
+];
+
+/// A login plan as the gate answered it, read strictly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginPlan {
+    pub plan_id: String,
+    pub tenant: String,
+    pub serial: String,
+    pub target: String,
+    pub nonce: String,
+    pub expires_at: u64,
+    pub member: String,
+    pub domain: String,
+    pub token_sha256: String,
+    pub login: String,
+}
+
+fn lower_hex(s: &str, n: usize) -> bool {
+    s.len() == n && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The gate's lines read as a login plan; anything else is `site_op_plan_unreadable`.
+pub fn parse_answer(lines: &[String]) -> Result<LoginPlan, &'static str> {
+    const BAD: &str = "site_op_plan_unreadable";
+    if lines.len() != ANSWER_KEYS.len() {
+        return Err(BAD);
+    }
+    let mut v = Vec::new();
+    for (l, k) in lines.iter().zip(ANSWER_KEYS) {
+        let x = l
+            .strip_prefix(k)
+            .and_then(|r| r.strip_prefix(' '))
+            .filter(|x| !x.is_empty() && x.bytes().all(|b| b.is_ascii_graphic()))
+            .ok_or(BAD)?;
+        v.push(x);
+    }
+    let [id, sha, tenant, serial, action, target, nonce, expires, member, domain, hash, login] =
+        v[..]
+    else {
+        return Err(BAD);
+    };
+    let shaped = lower_hex(id, 64)
+        && sha == id
+        && (1..=32).contains(&tenant.len())
+        && tenant
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && lower_hex(serial, 16)
+        && action == ACTION
+        && crate::site_op_sign::site_code_ok(target)
+        && lower_hex(nonce, 64)
+        && expires.bytes().all(|b| b.is_ascii_digit())
+        && (1..=64).contains(&member.len())
+        && crate::site_op_sign::domain_ok(domain)
+        && lower_hex(hash, 64)
+        && login_ok(login);
+    let expires_at = expires.parse().ok().filter(|_| shaped).ok_or(BAD)?;
+    Ok(LoginPlan {
+        plan_id: id.into(),
+        tenant: tenant.into(),
+        serial: serial.into(),
+        target: target.into(),
+        nonce: nonce.into(),
+        expires_at,
+        member: member.into(),
+        domain: domain.into(),
+        token_sha256: hash.into(),
+        login: login.into(),
+    })
+}
+
+/// The bytes the owner signs and the gate verifies (`site_operation_proof::signing_payload`,
+/// LoginLink): every signed line of the plan in its order, then its id, nonce and end. The
+/// `login` line's place is the host half's to pin (001c4's vector, r25).
+pub fn payload(p: &LoginPlan) -> String {
+    format!(
+        "{V3}\n{}\n{}\n{ACTION}\n{}\nmember {}\ndomain {}\ntoken_sha256 {}\nlogin {}\n{}\n{}\n{}\n",
+        p.tenant,
+        p.serial,
+        p.target,
+        p.member,
+        p.domain,
+        p.token_sha256,
+        p.login,
+        p.plan_id,
+        p.nonce,
+        p.expires_at
+    )
+}
+
+/// What `owner_ok::signing_allowed` lets the owner's key sign for [`OP`]: a v3 login plan only.
+pub fn signs_login(msg: &[u8]) -> bool {
+    let mut l = msg.split(|b| *b == b'\n');
+    l.next() == Some(V3.as_bytes()) && l.nth(2) == Some(ACTION.as_bytes()) && msg.ends_with(b"\n")
+}
+
+/// The plan may be signed now: not past its end, and no longer-lived than the gate allows.
+fn fresh(p: &LoginPlan, now: u64) -> bool {
+    p.expires_at > now && p.expires_at <= now + crate::site_op_sign::MAX_VALIDITY
+}
+
+/// One token waiting for its window, in memory only (never written, never logged).
+struct Kept {
+    host_id: String,
+    domain: String,
+    name: String,
+    plan: LoginPlan,
+    token: String,
+    /// dropped at this unix second (afb95 C4): the plan's end or the ticket's life, the sooner
+    until: u64,
+}
+
+fn kept() -> &'static std::sync::Mutex<Vec<Kept>> {
+    static K: std::sync::OnceLock<std::sync::Mutex<Vec<Kept>>> = std::sync::OnceLock::new();
+    K.get_or_init(Default::default)
+}
+
+/// Kept for `host_id`, the same site and login's earlier one dropped.
+fn keep(k: Kept, now: u64) {
+    let mut g = kept().lock().unwrap_or_else(|e| e.into_inner());
+    g.retain(|x| {
+        x.until > now
+            && !(x.host_id == k.host_id
+                && x.plan.target == k.plan.target
+                && x.plan.login == k.plan.login)
+    });
+    g.push(k);
+}
+
+/// The kept one for this site and login, taken out: once only.
+fn take(host_id: &str, code: &str, login: &str, now: u64) -> Option<Kept> {
+    let mut g = kept().lock().unwrap_or_else(|e| e.into_inner());
+    g.retain(|x| x.until > now);
+    let i = g
+        .iter()
+        .position(|x| x.host_id == host_id && x.plan.target == code && x.plan.login == login)?;
+    Some(g.swap_remove(i))
+}
+
+/// The owner's window for one kept plan: the same ask when it is raised and when its ticket is
+/// used, so the ticket is bound to this plan's id (its every byte; afb95 §3) and to the site
+/// and login.
+fn ask_of(host_id: &str, k: &Kept, by: &str) -> crate::owner_ok::Ask {
+    crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP,
+        resource: format!("ez2:{host_id}:login:{}", k.domain),
+        params: json!({
+            "host_id": host_id,
+            "site_code": k.plan.target,
+            "domain": k.domain,
+            "login": k.plan.login,
+            "name": k.name,
+            "plan_id": k.plan.plan_id,
+        })
+        .to_string()
+        .into_bytes(),
+        by: by.to_owned(),
+    }
+}
+
+/// The window's words for [`OP`] from its params (`owner_ok::plain_words`), each read again.
+pub fn plain_words(v: &Value) -> Option<String> {
+    let domain = v["domain"]
+        .as_str()
+        .filter(|d| crate::site_op_sign::domain_ok(d))?;
+    let code = v["site_code"]
+        .as_str()
+        .filter(|c| crate::site_op_sign::site_code_ok(c))?;
+    let login = v["login"].as_str().filter(|l| login_ok(l))?;
+    Some(window_text(domain, code, login, v["name"].as_str()?))
+}
+
+/// One administrator as the host lists them: `admin <login> <display name, base64url>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Admin {
+    pub login: String,
+    pub name: String,
+}
+
+fn admins_line(code: &str) -> Option<String> {
+    crate::site_op_sign::site_code_ok(code).then(|| format!("{ADMINS_WORD} {code}"))
+}
+
+/// The host's list read strictly: every line an `admin` row, at most [`ADMINS_MAX`]; no e-mail
+/// and no user number is ever read.
+pub fn admins_of(lines: &[String]) -> Option<Vec<Admin>> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    if lines.len() > ADMINS_MAX {
+        return None;
+    }
+    let mut out: Vec<Admin> = Vec::new();
+    for l in lines {
+        let ["admin", login, name] = l.split(' ').collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        if !login_ok(login) || out.iter().any(|a| a.login == login) {
+            return None;
+        }
+        let name = URL_SAFE_NO_PAD.decode(name).ok()?;
+        let name = crate::owner_ok::object_shown(&String::from_utf8(name).ok()?);
+        out.push(Admin {
+            login: login.into(),
+            name: name.chars().take(200).collect(),
+        });
+    }
+    Some(out)
+}
+
+/// The site's domain and whether it runs, from the owner card's own `sites` list (afb95 C3:
+/// never the plan's word alone).
+fn domain_of(rows: &Value, code: &str) -> Result<String, &'static str> {
+    let row = rows
+        .as_array()
+        .and_then(|a| a.iter().find(|r| r["site_code"] == code))
+        .ok_or("site_op_bad_target")?;
+    if row["state"] != "running" {
+        return Err("site_stopped");
+    }
+    row["domain"]
+        .as_str()
+        .filter(|d| crate::site_op_sign::domain_ok(d))
+        .map(str::to_owned)
+        .ok_or("site_op_bad_target")
+}
+
+/// The page's word for a gate's no (its LG_E table): signed plans not opened for this customer
+/// are `login_closed`; a host not reached is `host_unreachable`.
+fn said(why: &'static str) -> &'static str {
+    match why {
+        "ops_closed" | "not_open_yet" => "login_closed",
+        "ez2_unreachable" | "ez2_timeout" | "ez2_no_endpoint" => "host_unreachable",
+        w => w,
+    }
+}
+
+/// A row for [`Recent`], written now; a failure to write is not the login's failure.
+fn record(st: &AppState, host_id: &str, k: &Kept, why: Option<&str>) {
+    let data = crate::registry::data_of(st);
+    let mut r = Recent::load(&data);
+    r.push(
+        host_id,
+        &k.plan.target,
+        Row {
+            at: crate::install::rfc3339(web::now_unix()),
+            login: k.plan.login.clone(),
+            name: k.name.clone(),
+            from: FROM_PAGE.into(),
+            ok: why.is_none(),
+            why: why.map(str::to_owned),
+        },
+    );
+    let _ = r.save(&data);
+}
+
+/// The three acts (the built-in page in this pairing only; `seat_input` checks that before).
+pub async fn act(st: AppState, body: Value, by: String) -> Response {
+    match body.get("type").and_then(Value::as_str) {
+        Some(ADMINS) => admins(st, body).await,
+        Some(OPEN) => open(st, body, by).await,
+        Some(RECENT) => recent(st, body).await,
+        _ => web::refuse("ez2_body"),
+    }
+}
+
+/// `site_login_admins {host_id, site_code}` ⇒ `{admins, last}`.
+pub async fn admins(st: AppState, body: Value) -> Response {
+    let Ok(req) = serde_json::from_value::<SiteRaw>(body) else {
+        return web::refuse("ez2_body");
+    };
+    let Some(line) = admins_line(&req.site_code) else {
+        return web::refuse("site_op_bad_target");
+    };
+    let lines = match web::ask_gate_waiting(&st, req.host_id.clone(), line).await {
+        Ok(l) => l,
+        Err(why) => return web::refuse(said(why)),
+    };
+    let Some(list) = admins_of(&lines) else {
+        return web::refuse("site_op_unreadable");
+    };
+    let last = Recent::load(&crate::registry::data_of(&st))
+        .last(&req.host_id, &req.site_code)
+        .filter(|l| list.iter().any(|a| &a.login == l));
+    Json(json!({"admins": list, "last": last})).into_response()
+}
+
+/// `site_login_recent {host_id, site_code}` ⇒ `{rows}`, newest first.
+pub async fn recent(st: AppState, body: Value) -> Response {
+    let Ok(req) = serde_json::from_value::<SiteRaw>(body) else {
+        return web::refuse("ez2_body");
+    };
+    if !crate::site_op_sign::site_code_ok(&req.site_code) {
+        return web::refuse("site_op_bad_target");
+    }
+    let rows = Recent::load(&crate::registry::data_of(&st)).rows(&req.host_id, &req.site_code);
+    Json(json!({"rows": rows})).into_response()
+}
+
+/// `site_login_open {host_id, site_code, login, ticket?}` (fingerAct). Without a ticket: the
+/// site's domain from the card's own list, the login one the host lists now, a token made here,
+/// the gate's plan for its hash, kept, then 202 + the owner's window over the plan's bytes.
+/// With it: the kept plan taken once, signed, applied, waited for; only a `succeeded` gives the
+/// link, once, `no-store`.
+pub async fn open(st: AppState, body: Value, by: String) -> Response {
+    let Ok(req) = serde_json::from_value::<OpenRaw>(body) else {
+        return web::refuse("ez2_body");
+    };
+    if !login_ok(&req.login) || !crate::site_op_sign::site_code_ok(&req.site_code) {
+        return web::refuse("site_op_bad_target");
+    }
+    let now = web::now_unix();
+    if let Some(ticket) = &req.ticket {
+        return finish(&st, &req, ticket, &by, now).await;
+    }
+    let Some(sites) = crate::ez2_host::command("sites", None) else {
+        return web::refuse("store");
+    };
+    let domain = match web::ask_gate_waiting(&st, req.host_id.clone(), sites).await {
+        Ok(l) => domain_of(&crate::ez2_host::sites_of(&l), &req.site_code),
+        Err(why) => Err(why),
+    };
+    let domain = match domain {
+        Ok(d) => d,
+        Err(why) => return web::refuse(said(why)),
+    };
+    let Some(line) = admins_line(&req.site_code) else {
+        return web::refuse("site_op_bad_target");
+    };
+    let name = match web::ask_gate_waiting(&st, req.host_id.clone(), line).await {
+        Ok(l) => admins_of(&l).ok_or("site_op_unreadable").and_then(|a| {
+            a.into_iter()
+                .find(|a| a.login == req.login)
+                .map(|a| a.name)
+                .ok_or("not_admin")
+        }),
+        Err(why) => Err(why),
+    };
+    let name = match name {
+        Ok(n) => n,
+        Err(why) => return web::refuse(said(why)),
+    };
+    let Some(token) = new_token() else {
+        return web::refuse("store");
+    };
+    let Some(line) = plan_line(&req.site_code, &token, &req.login) else {
+        return web::refuse("site_op_bad_target");
+    };
+    let lines = match web::ask_gate_waiting(&st, req.host_id.clone(), line).await {
+        Ok(l) => l,
+        Err(why) => return web::refuse(said(why)),
+    };
+    let plan = match parse_answer(&lines) {
+        Ok(p) => p,
+        Err(why) => return web::refuse(said(why)),
+    };
+    // afb95 C3: the plan is for this site, its domain the card's own, this login and this token
+    let same = plan.target == req.site_code
+        && plan.domain == domain
+        && plan.login == req.login
+        && plan.token_sha256 == token_sha256(&token);
+    if !same || !fresh(&plan, now) {
+        return web::refuse("site_op_plan_unreadable");
+    }
+    let until = plan.expires_at.min(now + crate::owner_ok::TICKET_SECS + 30);
+    let k = Kept {
+        host_id: req.host_id.clone(),
+        domain,
+        name,
+        plan,
+        token,
+        until,
+    };
+    let a = ask_of(&req.host_id, &k, &by);
+    let msg = payload(&k.plan).into_bytes();
+    keep(k, now);
+    web::asked(&a, msg)
+}
+
+/// The second send: the token leaves the store here whatever happens next (afb95 C4, C6).
+async fn finish(st: &AppState, req: &OpenRaw, ticket: &str, by: &str, now: u64) -> Response {
+    // a second send of the same ticket finds nothing: the link is given once (afb95 C1)
+    let Some(k) = take(&req.host_id, &req.site_code, &req.login, now) else {
+        return web::refuse("login_given");
+    };
+    let a = ask_of(&req.host_id, &k, by);
+    let Some(der) = crate::owner_ok::approved_signed_for(ticket, &a) else {
+        record(st, &req.host_id, &k, Some("finger_cancelled"));
+        return crate::repos::not_approved();
+    };
+    if !crate::owner_ok::verify(payload(&k.plan).as_bytes(), &der) {
+        return web::refuse("site_op_bad_signature");
+    }
+    let line = format!(
+        "site-apply {}",
+        crate::site_op_sign::apply_body(&k.plan.plan_id, &der)
+    );
+    let started = match web::ask_gate_waiting(st, req.host_id.clone(), line).await {
+        Ok(l) => web::operation_of(&l),
+        Err(why) => {
+            record(st, &req.host_id, &k, Some("host_unreachable"));
+            return web::refuse(said(why));
+        }
+    };
+    let Some((op, state)) = started else {
+        record(st, &req.host_id, &k, Some("link_failed"));
+        return web::refuse("link_failed");
+    };
+    let data = crate::registry::data_of(st);
+    let host = req.host_id.clone();
+    let done = tokio::task::spawn_blocking(move || wait_done(&data, &host, &op, state)).await;
+    if !matches!(done, Ok(Ok(()))) {
+        record(st, &req.host_id, &k, Some("link_failed"));
+        return web::refuse("link_failed");
+    }
+    record(st, &req.host_id, &k, None);
+    let url = format!("https://{}/?ez2_otl={}", k.domain, k.token);
+    (
+        StatusCode::OK,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"url": url, "expires_at": k.plan.expires_at})),
+    )
+        .into_response()
+}
+
+/// The operation `op` asked about until it ends: only `succeeded` is yes (afb95 C6), on
+/// [`crate::timers::SITE_LOGIN_STEP`].
+fn wait_done(
+    data: &std::path::Path,
+    host_id: &str,
+    op: &str,
+    first: String,
+) -> Result<(), &'static str> {
+    let line = format!("site-op-status {op}");
+    let t = crate::timers::SITE_LOGIN_STEP.begin(None);
+    let mut state = first;
+    loop {
+        match state.as_str() {
+            "succeeded" => return Ok(()),
+            "queued" | "running" => {}
+            _ => return Err("link_failed"),
+        }
+        if !t.tick() {
+            return Err("link_failed");
+        }
+        state = match web::gate_once(data, host_id, &line) {
+            Ok(l) => match web::operation_of(&l) {
+                Some((o, s)) if o == op => s,
+                _ => return Err("link_failed"),
+            },
+            Err("ez2_too_fast") => state,
+            Err(why) => return Err(why),
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_token_is_43_letters_each_byte_below_248() {
@@ -358,5 +857,300 @@ mod tests {
         r.save(&dir).unwrap();
         assert_eq!(Recent::load(&dir), r);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    const ID: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+    const NONCE: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+
+    fn answer(token: &str, login: &str) -> Vec<String> {
+        [
+            format!("plan_id {ID}"),
+            format!("plan_sha256 {ID}"),
+            "tenant acmetrade".into(),
+            "serial 0123456789abcdef".into(),
+            "action login-link".into(),
+            "target abcd2345".into(),
+            format!("nonce {NONCE}"),
+            "expires_at 1600".into(),
+            "member m-01".into(),
+            "domain shop.example.com".into(),
+            format!("token_sha256 {}", token_sha256(token)),
+            format!("login {login}"),
+        ]
+        .to_vec()
+    }
+
+    #[test]
+    fn the_plan_line_carries_the_hash_of_the_token_made_here_only() {
+        let t = "A".repeat(TOKEN_LEN);
+        let l = plan_line("abcd2345", &t, "admin").unwrap();
+        assert_eq!(
+            l,
+            format!("site-plan login-link abcd2345 {} admin", token_sha256(&t)),
+            "reason: login_hash_of_text"
+        );
+        // a hash given where the token goes is no token: no line
+        assert!(
+            plan_line("abcd2345", &token_sha256(&t), "admin").is_none(),
+            "reason: login_hash_from_body"
+        );
+        assert!(
+            plan_line("abcd2345", &t, "a b").is_none(),
+            "reason: login_field_shape"
+        );
+        assert!(plan_line("ABCD2345", &t, "admin").is_none());
+    }
+
+    /// afb95 r4 L1: the plan's word is written once in aibd's sources, and only `plan_line`
+    /// builds a `site-plan` line with it.
+    #[test]
+    fn only_one_place_in_aibd_writes_the_login_plan() {
+        let word = ["login", "-link"].concat();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut at = Vec::new();
+        let mut stack = vec![dir];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let src = std::fs::read_to_string(&p).unwrap();
+                    let code = src.split("#[cfg(test)]").next().unwrap_or("");
+                    for l in code.lines().filter(|l| !l.trim_start().starts_with("//")) {
+                        if l.contains(&word) {
+                            at.push(format!("{}: {}", p.display(), l.trim()));
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(at.len(), 1, "reason: login_plan_elsewhere {at:?}");
+        assert!(
+            at[0].contains("const ACTION"),
+            "reason: login_plan_elsewhere {at:?}"
+        );
+        let src = include_str!("site_login.rs");
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        assert_eq!(
+            code.matches("site-plan {ACTION}").count(),
+            1,
+            "reason: login_plan_elsewhere"
+        );
+    }
+
+    #[test]
+    fn the_gate_s_answer_is_read_strictly_and_signed_as_the_host_signs_it() {
+        let t = "B".repeat(TOKEN_LEN);
+        let p = parse_answer(&answer(&t, "admin")).unwrap();
+        assert_eq!(p.login, "admin");
+        assert_eq!(p.token_sha256, token_sha256(&t));
+        assert_eq!(
+            payload(&p),
+            format!(
+                "ez2-site-op-v3\nacmetrade\n0123456789abcdef\nlogin-link\nabcd2345\nmember m-01\ndomain shop.example.com\ntoken_sha256 {}\nlogin admin\n{ID}\n{NONCE}\n1600\n",
+                token_sha256(&t)
+            ),
+            "reason: login_payload_v3"
+        );
+        assert!(
+            signs_login(payload(&p).as_bytes()),
+            "reason: login_payload_v3"
+        );
+        assert!(!signs_login(
+            b"ez2-site-op-v3\nacmetrade\n0123456789abcdef\nssh-key-add\nx\n"
+        ));
+        assert!(!signs_login(
+            b"ez2-site-op-v1\nacmetrade\n0123456789abcdef\nlogin-link\nx\n"
+        ));
+        // every line shaped, in its order, nothing more
+        for (i, bad) in [
+            (
+                1,
+                "plan_sha256 3333333333333333333333333333333333333333333333333333333333333333",
+            ),
+            (4, "action ssh-key-add"),
+            (9, "domain shop example"),
+            (10, "token_sha256 00"),
+            (11, "login a;b"),
+            (7, "expires_at -1"),
+        ] {
+            let mut a = answer(&t, "admin");
+            a[i] = bad.into();
+            assert!(parse_answer(&a).is_err(), "reason: login_field_shape {bad}");
+        }
+        let mut a = answer(&t, "admin");
+        a.push("url https://x/".into());
+        assert!(parse_answer(&a).is_err(), "reason: login_field_shape");
+        a.truncate(11);
+        assert!(parse_answer(&a).is_err(), "reason: login_field_shape");
+        // the owner's key signs this and the site operation's text, nothing else
+        assert!(crate::owner_ok::signing_allowed(OP, payload(&p).as_bytes()));
+        assert!(!crate::owner_ok::signing_allowed(
+            OP,
+            b"ez2-site-op-v1\nx\n"
+        ));
+        assert!(!crate::owner_ok::signing_allowed(
+            crate::site_op_web::OP,
+            payload(&p).as_bytes()
+        ));
+    }
+
+    #[test]
+    fn administrators_are_read_strictly_and_their_names_cleaned() {
+        let l = |s: &[&str]| s.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        // "Andy" and "管理員" in base64url
+        let got = admins_of(&l(&["admin admin QW5keQ", "admin a.b@x.co 566h55CG5ZOh"])).unwrap();
+        assert_eq!(got[0].name, "Andy");
+        assert_eq!(got[1].login, "a.b@x.co");
+        assert_eq!(got[1].name, "管理員");
+        let bads: [&[&str]; 5] = [
+            &["admin admin"],
+            &["admin a b c"],
+            &["user admin QW5keQ"],
+            &["admin admin QW5keQ", "admin admin QW5keQ"],
+            &["admin a;b QW5keQ"],
+        ];
+        for bad in bads {
+            assert!(
+                admins_of(&l(bad)).is_none(),
+                "reason: login_field_shape {bad:?}"
+            );
+        }
+        // the gate's lines as aibd keeps them: A-Z and `@` on these two only, an admin row wide
+        let long = "QW5keQ".repeat(30);
+        let kept = crate::ez2_host::clean(
+            format!("admin Mary@x.co {long}\nlogin Mary@x.co\ndomain A@b.co\n").as_bytes(),
+        );
+        assert_eq!(
+            kept[0],
+            format!("admin Mary@x.co {long}"),
+            "reason: login_field_shape"
+        );
+        assert_eq!(kept[1], "login Mary@x.co", "reason: login_field_shape");
+        assert_eq!(kept[2], "domain b.co");
+        let many: Vec<String> = (0..=ADMINS_MAX).map(|i| format!("admin u{i} QQ")).collect();
+        assert!(admins_of(&many).is_none());
+    }
+
+    #[test]
+    fn the_domain_is_the_card_s_own_and_a_stopped_site_is_refused() {
+        let rows = json!([
+            {"domain": "shop.example.com", "state": "running", "site_code": "abcd2345"},
+            {"domain": "old.example.com", "state": "stopped", "site_code": "efgh2345"},
+        ]);
+        assert_eq!(
+            domain_of(&rows, "abcd2345").as_deref(),
+            Ok("shop.example.com")
+        );
+        assert_eq!(domain_of(&rows, "efgh2345"), Err("site_stopped"));
+        assert_eq!(domain_of(&rows, "zzzz2345"), Err("site_op_bad_target"));
+        assert_eq!(said("ops_closed"), "login_closed");
+        assert_eq!(said("not_open_yet"), "login_closed");
+        assert_eq!(said("ez2_unreachable"), "host_unreachable");
+    }
+
+    fn kept_one(login: &str, until: u64) -> Kept {
+        let t = "C".repeat(TOKEN_LEN);
+        Kept {
+            host_id: "z_t1".into(),
+            domain: "shop.example.com".into(),
+            name: "Andy".into(),
+            plan: parse_answer(&answer(&t, login)).unwrap(),
+            token: t,
+            until,
+        }
+    }
+
+    /// afb95 C1 / C4: a token is taken once; one past its time is gone.
+    #[test]
+    fn a_kept_token_is_taken_once_and_dropped_at_its_time() {
+        keep(kept_one("taken1", 200), 100);
+        assert!(take("z_t1", "abcd2345", "taken1", 150).is_some());
+        assert!(
+            take("z_t1", "abcd2345", "taken1", 150).is_none(),
+            "reason: login_cached"
+        );
+        keep(kept_one("late1", 200), 100);
+        assert!(
+            take("z_t1", "abcd2345", "late1", 200).is_none(),
+            "reason: login_cached"
+        );
+        // another login of the same site is another token
+        keep(kept_one("one1", 200), 100);
+        assert!(take("z_t1", "abcd2345", "two1", 150).is_none());
+    }
+
+    /// the ticket is bound to the plan (its id: every byte, afb95 §3), the site and the login
+    #[test]
+    fn the_ticket_is_bound_to_the_plan_the_site_and_the_login() {
+        let k = kept_one("admin", 200);
+        let a = ask_of("z_t1", &k, "page:01");
+        let v: Value = serde_json::from_slice(&a.params).unwrap();
+        for (key, want) in [
+            ("host_id", "z_t1"),
+            ("site_code", "abcd2345"),
+            ("login", "admin"),
+            ("plan_id", ID),
+            ("domain", "shop.example.com"),
+        ] {
+            assert_eq!(v[key], want, "reason: login_params_unbound {key}");
+        }
+        assert_eq!(a.operation, OP);
+        let w = crate::owner_ok::plain_words(OP, &a.params).unwrap();
+        assert!(
+            w.starts_with("登入網站後台 · shop.example.com(abcd2345) · 帳號 admin · "),
+            "reason: login_window_name_first {w}"
+        );
+    }
+
+    /// The order of the second send, read from the source: the ticket's signature before the
+    /// apply, a `succeeded` before the link, the link `no-store`, and nothing logged.
+    #[test]
+    fn the_link_comes_after_the_signature_and_the_end_only() {
+        let src = include_str!("site_login.rs").replace("\r\n", "\n");
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        let fin = &code[code.find("async fn finish(").unwrap()..];
+        let fin = &fin[..fin.find("\n}\n").unwrap()];
+        let at = |w: &str| fin.find(w).unwrap_or(usize::MAX);
+        assert!(
+            at("approved_signed_for(") < at("\"site-apply {}\""),
+            "reason: login_plan_without_ticket"
+        );
+        assert!(
+            at("wait_done(") < at("ez2_otl="),
+            "reason: login_before_finger"
+        );
+        assert!(
+            at("CACHE_CONTROL, \"no-store\"") < usize::MAX,
+            "reason: login_cached"
+        );
+        for w in ["tracing::", "println!", "eprintln!", "log::", "journal"] {
+            assert!(!code.contains(w), "reason: login_url_logged {w}");
+        }
+        let wait = &code[code.find("fn wait_done(").unwrap()..];
+        let wait = &wait[..wait.find("\n}\n").unwrap()];
+        assert!(
+            wait.contains("\"succeeded\" => return Ok(())"),
+            "reason: login_before_finger"
+        );
+    }
+
+    /// afb95 C2: the three acts on the built-in page in this pairing only.
+    #[test]
+    fn the_acts_are_the_built_in_page_s_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let arm = &src[src.find("Some(crate::site_login::ADMINS").unwrap()..];
+        let arm = &arm[..arm.find("crate::site_login::act(").unwrap()];
+        assert!(
+            arm.contains("if held_as_user_page(&page).await || page.carried {\n                return crate::ez2_host::refuse_page_only();"),
+            "reason: login_not_page_only"
+        );
+        for a in ACTS {
+            assert!(
+                !crate::ctl_read::may_be_listed(a) && !crate::ctl_read::CTL_READ_ACTS.contains(&a),
+                "reason: login_not_page_only {a}"
+            );
+        }
     }
 }

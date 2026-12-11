@@ -57,13 +57,13 @@ fn plans() -> &'static PlanStore {
     PLANS.get_or_init(PlanStore::default)
 }
 
-fn now_unix() -> u64 {
+pub(crate) fn now_unix() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
 
-fn refuse(code: &str) -> Response {
+pub(crate) fn refuse(code: &str) -> Response {
     let status = match code {
         "store" => StatusCode::INTERNAL_SERVER_ERROR,
         "ez2_host_unknown" | "site_op_plan_unknown" => StatusCode::NOT_FOUND,
@@ -226,7 +226,7 @@ fn owner_row(data: &std::path::Path, id: &str) -> Result<Row, &'static str> {
 }
 
 /// One gate call for an owner card, off the async thread.
-async fn ask_gate(
+pub(crate) async fn ask_gate(
     st: &AppState,
     host_id: String,
     line: String,
@@ -238,7 +238,7 @@ async fn ask_gate(
 }
 
 /// One gate call for the card `host_id` (the body of [`ask_gate`]).
-fn gate_once(
+pub(crate) fn gate_once(
     data: &std::path::Path,
     host_id: &str,
     line: &str,
@@ -257,7 +257,7 @@ fn gate_once(
 
 /// [`ask_gate`] for an apply: a refusal for its 1 s turn is asked again ([`waiting_turn`]),
 /// the waits on the registered [`crate::timers::SITE_APPLY_TURN_WAIT`] (ADR 0005).
-async fn ask_gate_waiting(
+pub(crate) async fn ask_gate_waiting(
     st: &AppState,
     host_id: String,
     line: String,
@@ -646,7 +646,7 @@ fn prune_proofs(dir: &std::path::Path, keep: usize) {
 }
 
 /// [`crate::repos::asked`] for an ask whose window signs `msg`.
-fn asked(a: &crate::owner_ok::Ask, msg: Vec<u8>) -> Response {
+pub(crate) fn asked(a: &crate::owner_ok::Ask, msg: Vec<u8>) -> Response {
     match crate::owner_ok::ask_signing(a, msg) {
         crate::owner_ok::Asked::Ticket(t) => (
             StatusCode::ACCEPTED,

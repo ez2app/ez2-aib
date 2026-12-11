@@ -506,6 +506,15 @@ pub static SITE_SEAT_OWNER: Timer = Timer::operation(
     "only while a site push / undo waits for the owner's push window: re-check aibd's window list until one is open for that seat and site, the owner said no, the AI hung up, or 300 s",
 );
 
+/// SPEC-site-login-card r8 (afb95 C6): one login link's gate calls and its operation's status,
+/// one card turn apart, until it ends.
+pub static SITE_LOGIN_STEP: Timer = Timer::operation(
+    "site_login.step",
+    ms(1100),
+    secs(60),
+    "only while one login link is being made through the owner card's gate: wait one gate turn (1.1 s) between its calls and re-ask the operation's status until it ends, stop at 60 s (SPEC-site-login-card r7, afb95 C6)",
+);
+
 /// 乙 (IFACE-site-push-host-aibd-001c4-1208): a stage push's gate calls (put, plan, apply, then
 /// the operation's status) one gate turn apart, until the operation ends.
 pub static SITE_PUSH_STEP: Timer = Timer::operation(
@@ -607,6 +616,7 @@ pub static ALL: &[&Timer] = &[
     &SITE_SEAT_WAIT,
     &SITE_SEAT_OWNER,
     &SITE_APPLY_TURN_WAIT,
+    &SITE_LOGIN_STEP,
     &SITE_PUSH_STEP,
     &SITE_BIND_WATCH,
     &TEST_HOST_WAIT,
