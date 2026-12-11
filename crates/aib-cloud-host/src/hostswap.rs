@@ -1670,7 +1670,7 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
     let keep = places.keep_root();
     let bk = keep.join(&stamp);
     let made = (|| -> std::io::Result<()> {
-        if !keep.exists() {
+        if !there(&keep) {
             fs::create_dir(&keep)?;
             fs::set_permissions(&keep, fs::Permissions::from_mode(0o700))?;
         }
@@ -1681,6 +1681,10 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
     })();
     if made.is_err() {
         return stopb(sys, "keep dir");
+    }
+    // the undo the timer runs is in there: root's alone, every folder of it, not a link
+    if ![&keep, &bk, &bk.join("new")].iter().all(|d| rootdir(places, d)) {
+        return stopb(sys, "the keep dir is not a folder only root may write in");
     }
     let nb = bk.join("new").join("aib-cloud-host");
     if write_new(&nb, &me, 0o755, places.owner.0, places.owner.1).is_err()

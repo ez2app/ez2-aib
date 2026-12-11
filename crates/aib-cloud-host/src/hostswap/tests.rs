@@ -885,3 +885,23 @@ fn undo_puts_back_only_over_what_the_swap_placed() {
         "{log}"
     );
 }
+
+#[test]
+fn a_keep_dir_others_may_write_stops_before_the_timer() {
+    let t = setup("");
+    fs::create_dir_all(t.places.keep_root()).unwrap();
+    fs::set_permissions(t.places.keep_root(), fs::Permissions::from_mode(0o777)).unwrap();
+    let w = want(&t);
+    let mut s = sys();
+    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10, "{:?}", s.lines);
+    assert!(
+        said(
+            &s,
+            "STOPPED-BEFORE-CHANGE the keep dir is not a folder only root may write in"
+        ),
+        "{:?}",
+        s.lines
+    );
+    assert!(!t.root.join("sd/unit").exists(), "never armed");
+    assert_eq!(sha(&t.places.hc), w.old_sha, "unchanged");
+}
