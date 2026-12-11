@@ -19,6 +19,8 @@ km() { python3 -I scripts/knife.py crates/aibd/src/messages.rs "$1" "$2" --expec
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kq() { python3 -I scripts/knife.py crates/aib-store/src/messages.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kf() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 
@@ -118,6 +120,16 @@ kl '    let letters = match inbox.map(|i| unread(i, seat)) {' \
    '    let letters = match inbox.map(|i| { let u = unread(i, seat); if let Ok(v) = &u { for l in v { let _ = i.ready(seat, &l.id); } } u }) {' \
    the_fifth_cells_words_leave_the_letters_unread
 
+# DLB23 (18992 r1 L1) the inbox is read one page only: a letter past the flow's own notes is
+# unseen and the claim goes through (fail open)
+kl '            let short = rows.len() < page;' \
+   '            let short = { let _ = page; true };' \
+   a_letter_past_the_first_page_of_the_inbox_still_holds_the_claim
+# DLB24 (18992 r1 ③, the library's key rule flow_send keeps) a send key written again is a new row
+kq '                if let Some(seen) = seen {' \
+   '                if let Some(seen) = seen.filter(|_| false) {' \
+   the_fifth_cells_note_sent_again_under_its_key_is_the_same_row
+
 # DLB0 the control: a change to a comment only must leave the tests these knives use green (R18)
 python3 -I - crates/aibd/src/dev_flow_lookback.rs <<'PY'
 import subprocess, sys
@@ -134,6 +146,8 @@ names = [
     "lookback::the_persons_and_the_systems_letters_are_not_unread_and_hold_no_claim",
     "lookback::the_rev_in_the_words_is_the_one_the_sheet_closes_at",
     "lookback::the_fifth_cells_words_leave_the_letters_unread",
+    "lookback::a_letter_past_the_first_page_of_the_inbox_still_holds_the_claim",
+    "lookback::the_fifth_cells_note_sent_again_under_its_key_is_the_same_row",
     "lookback::the_same_key_gives_the_partial_answer_again_and_closes_nothing_more",
     "lookback::a_letter_after_the_sheet_holds_the_next_claim",
     "lookback::only_the_writer_hands_in_a_sheet_at_the_fifth_cell",

@@ -5401,6 +5401,44 @@ mod tests {
             assert_eq!(read_events(), 0, "reason: message_read_by_the_step");
         }
 
+        /// 18992 3.2.3 r1 L1: a full page of the flow's own notes first, then another seat's
+        /// letter: the letter is still seen (the inbox read to its end) and holds the claim.
+        #[test]
+        fn a_letter_past_the_first_page_of_the_inbox_still_holds_the_claim() {
+            let l = look();
+            for i in 0..aib_store::PAGE_MAX {
+                l.letter_from(crate::seat_send::FLOW_FROM, A, &format!("note {i}"));
+            }
+            let late = l.letter(C, A, "past the first page");
+            let held = l.h.seat(A, &file(&l.t1, "claim", "mine", "c1"));
+            assert_eq!(
+                code(&held),
+                (StatusCode::CONFLICT, "messages_unread".to_owned()),
+                "reason: letter_past_the_page_unseen"
+            );
+            assert_eq!(held.expect("held").1["ids"], json!([late]));
+        }
+
+        /// 18992 3.2.3 r1 ③: the fifth cell's note sent again under its key
+        /// (`flow-lookback:<step>`) is the same row, not a new one (the library's key rule
+        /// `flow_send` keeps): the flow's own notes do not grow the inbox a send at a time.
+        #[test]
+        fn the_fifth_cells_note_sent_again_under_its_key_is_the_same_row() {
+            let msgs = crate::messages::scratch_db();
+            let key = format!("{NOTE_KEY_PREFIX}dfs_1");
+            let row = || {
+                let flow = crate::seat_send::Voice::Flow;
+                crate::seat_send::voice_row(flow, A, Some("safe"), "words", "ab", &key, A)
+                    .expect("row")
+            };
+            let first = msgs.insert(row()).expect("insert");
+            assert!(matches!(first, aib_store::Inserted::New));
+            let again = msgs.insert(row()).expect("again");
+            assert!(matches!(again, aib_store::Inserted::Existing(_)), "reason: a_new_row");
+            let open = msgs.open_to(&format!("seat:{A}"), aib_store::PAGE_MAX);
+            assert_eq!(open.expect("open").len(), 1, "reason: a_new_row");
+        }
+
         /// 3.2.3 §6 4g (r4 L3): the letters read by the seat already, the second changes while
         /// the first is closed: it is not closed at the AI's rev (read_partial); the partial sheet
         /// sent again with the same key gives the same answer and closes nothing more; a new key

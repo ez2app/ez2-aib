@@ -105,21 +105,32 @@ pub fn from_another_seat(from: &str, me: &str) -> bool {
 }
 
 impl Inbox for AibdInbox {
+    /// Every open row, a page at a time until a page comes back short (18992 r1 L1: the flow's
+    /// own notes and the person's count in a page; a letter past the first page is seen too).
     fn open(&self, seat: &str) -> Result<Vec<Letter>, String> {
         let me = format!("seat:{seat}");
-        let rows = self
-            .db
-            .open_to(&me, aib_store::PAGE_MAX)
-            .map_err(|e| e.to_string())?;
-        Ok(rows
-            .into_iter()
-            .filter(|r| from_another_seat(&r.from_key, &me))
-            .map(|r| Letter {
-                read: r.item.get("status").and_then(Value::as_str) == Some("read"),
-                id: r.message_id,
-                rev: r.rev,
-            })
-            .collect())
+        let page = usize::try_from(aib_store::PAGE_MAX).unwrap_or(usize::MAX);
+        let (mut out, mut after) = (Vec::new(), 0_i64);
+        loop {
+            let rows = self
+                .db
+                .open_after(&me, after, aib_store::PAGE_MAX)
+                .map_err(|e| e.to_string())?;
+            let short = rows.len() < page;
+            for (rowid, r) in rows {
+                after = rowid;
+                if from_another_seat(&r.from_key, &me) {
+                    out.push(Letter {
+                        read: r.item.get("status").and_then(Value::as_str) == Some("read"),
+                        id: r.message_id,
+                        rev: r.rev,
+                    });
+                }
+            }
+            if short {
+                return Ok(out);
+            }
+        }
     }
 
     fn ready(&self, seat: &str, id: &str) -> Result<i64, String> {
