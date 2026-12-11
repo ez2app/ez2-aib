@@ -860,6 +860,27 @@ pub(crate) fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "summary_not_found",
             "no such summary",
         ),
+        FlowRefused::RollbackRunning => (
+            StatusCode::CONFLICT,
+            "rollback_running",
+            "a rollback of this project runs; nothing is handed out or merged until it ends",
+        ),
+        FlowRefused::RollbackFull => (
+            StatusCode::CONFLICT,
+            "rollback_full",
+            "this item has the most rollbacks there may be",
+        ),
+        FlowRefused::WaitMissing => (StatusCode::NOT_FOUND, "wait_not_found", "no such wait"),
+        FlowRefused::WaitChanged => (
+            StatusCode::CONFLICT,
+            "wait_changed",
+            "what this waits for changed; read it again and answer what it says now",
+        ),
+        FlowRefused::WaitAnswered => (
+            StatusCode::CONFLICT,
+            "wait_answered",
+            "this wait has its answer already",
+        ),
     };
     let mut v = json!({ "code": code, "message": message });
     if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
@@ -929,6 +950,11 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::DraftChanged => KeptUnderKey::No,
         FlowRefused::SummaryRunning => KeptUnderKey::No,
         FlowRefused::SummaryMissing => KeptUnderKey::Yes,
+        FlowRefused::RollbackRunning => KeptUnderKey::No,
+        FlowRefused::RollbackFull => KeptUnderKey::Yes,
+        FlowRefused::WaitMissing => KeptUnderKey::Yes,
+        FlowRefused::WaitChanged => KeptUnderKey::No,
+        FlowRefused::WaitAnswered => KeptUnderKey::Yes,
     }
 }
 

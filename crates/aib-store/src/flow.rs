@@ -158,6 +158,17 @@
 //! a version of the team (5.2.4), the breaker's or the page's. All five only added, with the
 //! same three triggers. [`V_SUMMARY`] is the step after [`V_SPLIT`] (`from < V_SUMMARY`).
 //!
+//! **Version 15, [`V_FOUR`]** (FLOW 乙段 6.2 做法 r2; afb95 r1/r2, aeb5c r1/r2, 18992 r1/r2): the
+//! four features. `waits`: one list of what waits for the person (等你), a row a question; a
+//! question asked again with other words is a new row of the same `key`, and only the latest row
+//! of a key is answered (內容變了重問). `wait_answers`: an answer, once a wait; a list, never a
+//! consent (afb95 N1): no window is skipped for it. `usage_counts`: the usage aibd counted, by
+//! brand (6.2.3); `milli` none when the brand has no conversion (not counted toward the limit).
+//! `rollbacks`: a 一鍵退回 begun (the project locked while it has no end), the heads it binds;
+//! `rollback_ends`: how it ended, the snapshot S and the new head R when made. All five only
+//! added, with the same three triggers. [`V_FOUR`] is the step after [`V_SUMMARY`]
+//! (`from < V_FOUR`).
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -196,8 +207,12 @@ pub const V_SPLIT: i64 = 13;
 /// [`V_SPLIT`]; named so a later merge renumbers it in one place, the steps staying in
 /// [`migrate`]'s order.
 pub const V_SUMMARY: i64 = 14;
+/// The version that made the tables of the four features (FLOW 乙段 6.2: waits, their answers,
+/// usage counted, a rollback and its end), after [`V_SUMMARY`]; named so a later merge renumbers
+/// it in one place, the steps staying in [`migrate`]'s order.
+pub const V_FOUR: i64 = 15;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_SUMMARY;
+pub const FLOW_SCHEMA: i64 = V_FOUR;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -784,6 +799,75 @@ CREATE TABLE team_plans (
 );
 ";
 
+/// Version [`V_FOUR`] (FLOW 6.2 做法 r2 §1-§4). A wait's `key` names the one question (a held
+/// step's, a limit's 80 %), `content_json` what it says now and `content_sha256` its SHA-256;
+/// `step_json` the step a wait holds (`{item, who, from, to}`; none: it holds no step). An
+/// answer's `content_sha256` is the one the person answered. A usage row's `milli` is in the
+/// project's own unit of `budget_milli` (none: the brand has no conversion). A rollback's `b` is
+/// the head it goes back to and `h` the one it takes back from (for 取消退回: the rollback's
+/// parent and its head), `c` the author's branch head bound in the window, `n` its number for
+/// its item (1-9999, aibd's); `undo_of` the rollback it takes back. An end's `result` is
+/// `done` or `stopped` (with `reason`) or `interrupted`; `snapshot` S and `made` R as made.
+const TABLES_FOUR: &str = "
+CREATE TABLE waits (
+    id             TEXT PRIMARY KEY,
+    project        TEXT NOT NULL,
+    item           TEXT,
+    kind           TEXT NOT NULL,
+    key            TEXT NOT NULL,
+    content_json   TEXT NOT NULL,
+    content_sha256 TEXT NOT NULL,
+    step_json      TEXT,
+    made_at        TEXT NOT NULL,
+    journaled      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX waits_of ON waits (project, key);
+CREATE TABLE wait_answers (
+    id             TEXT PRIMARY KEY,
+    wait           TEXT NOT NULL UNIQUE,
+    answer         TEXT NOT NULL,
+    content_sha256 TEXT NOT NULL,
+    by             TEXT NOT NULL,
+    at             TEXT NOT NULL,
+    journaled      INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE usage_counts (
+    id      TEXT PRIMARY KEY,
+    project TEXT NOT NULL,
+    item    TEXT,
+    brand   TEXT NOT NULL,
+    milli   INTEGER,
+    at      TEXT NOT NULL
+);
+CREATE INDEX usage_counts_of ON usage_counts (project);
+CREATE TABLE rollbacks (
+    id          TEXT PRIMARY KEY,
+    project     TEXT NOT NULL,
+    item        TEXT NOT NULL,
+    n           INTEGER NOT NULL,
+    undo_of     TEXT,
+    b           TEXT NOT NULL,
+    h           TEXT NOT NULL,
+    c           TEXT NOT NULL,
+    list_sha256 TEXT NOT NULL,
+    who         TEXT NOT NULL,
+    at          TEXT NOT NULL,
+    journaled   INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (item, n)
+);
+CREATE INDEX rollbacks_of ON rollbacks (project);
+CREATE TABLE rollback_ends (
+    id        TEXT PRIMARY KEY,
+    rollback  TEXT NOT NULL UNIQUE,
+    result    TEXT NOT NULL,
+    snapshot  TEXT,
+    made      TEXT,
+    reason    TEXT,
+    at        TEXT NOT NULL,
+    journaled INTEGER NOT NULL DEFAULT 0
+);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -1042,7 +1126,58 @@ const PLAN_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 43] = [
+const WAIT_COLS: &[&str] = &[
+    "id",
+    "project",
+    "item",
+    "kind",
+    "key",
+    "content_json",
+    "content_sha256",
+    "step_json",
+    "made_at",
+    "journaled",
+];
+
+const WAIT_ANSWER_COLS: &[&str] = &[
+    "id",
+    "wait",
+    "answer",
+    "content_sha256",
+    "by",
+    "at",
+    "journaled",
+];
+
+const USAGE_COLS: &[&str] = &["id", "project", "item", "brand", "milli", "at"];
+
+const ROLLBACK_COLS: &[&str] = &[
+    "id",
+    "project",
+    "item",
+    "n",
+    "undo_of",
+    "b",
+    "h",
+    "c",
+    "list_sha256",
+    "who",
+    "at",
+    "journaled",
+];
+
+const ROLLBACK_END_COLS: &[&str] = &[
+    "id",
+    "rollback",
+    "result",
+    "snapshot",
+    "made",
+    "reason",
+    "at",
+    "journaled",
+];
+
+pub(crate) const APPEND_ONLY: [AppendOnly; 48] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -1301,6 +1436,36 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 43] = [
         key: "id = NEW.id OR (project = NEW.project AND version = NEW.version)",
         since: V_SUMMARY,
     },
+    AppendOnly {
+        table: "waits",
+        cols: WAIT_COLS,
+        key: "id = NEW.id",
+        since: V_FOUR,
+    },
+    AppendOnly {
+        table: "wait_answers",
+        cols: WAIT_ANSWER_COLS,
+        key: "id = NEW.id OR wait = NEW.wait",
+        since: V_FOUR,
+    },
+    AppendOnly {
+        table: "usage_counts",
+        cols: USAGE_COLS,
+        key: "id = NEW.id",
+        since: V_FOUR,
+    },
+    AppendOnly {
+        table: "rollbacks",
+        cols: ROLLBACK_COLS,
+        key: "id = NEW.id OR (item = NEW.item AND n = NEW.n)",
+        since: V_FOUR,
+    },
+    AppendOnly {
+        table: "rollback_ends",
+        cols: ROLLBACK_END_COLS,
+        key: "id = NEW.id OR rollback = NEW.rollback",
+        since: V_FOUR,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -1444,6 +1609,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
         tx.execute_batch(TABLES_SUMMARY)?;
         triggers_of(tx, V_SUMMARY)?;
     }
+    // FLOW 6.2: its own step, only CREATE TABLE (3.3 r3), after 7 to 14
+    if from < V_FOUR {
+        tx.execute_batch(TABLES_FOUR)?;
+        triggers_of(tx, V_FOUR)?;
+    }
     Ok(())
 }
 
@@ -1570,10 +1740,18 @@ pub enum FlowTable {
     Summaries,
     /// A version of the team (version [`V_SUMMARY`]).
     TeamPlans,
+    /// A question in the list 等你 (version [`V_FOUR`]): ids and its kind only.
+    Waits,
+    /// An answer to one (version [`V_FOUR`]).
+    WaitAnswers,
+    /// A 一鍵退回 begun (version [`V_FOUR`]).
+    Rollbacks,
+    /// How it ended (version [`V_FOUR`]).
+    RollbackEnds,
 }
 
 impl FlowTable {
-    pub const ALL: [FlowTable; 18] = [
+    pub const ALL: [FlowTable; 22] = [
         FlowTable::Projects,
         FlowTable::Tickets,
         FlowTable::Steps,
@@ -1592,6 +1770,10 @@ impl FlowTable {
         FlowTable::SummaryFindings,
         FlowTable::Summaries,
         FlowTable::TeamPlans,
+        FlowTable::Waits,
+        FlowTable::WaitAnswers,
+        FlowTable::Rollbacks,
+        FlowTable::RollbackEnds,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -1614,6 +1796,10 @@ impl FlowTable {
             FlowTable::SummaryFindings => "summary_findings",
             FlowTable::Summaries => "summaries",
             FlowTable::TeamPlans => "team_plans",
+            FlowTable::Waits => "waits",
+            FlowTable::WaitAnswers => "wait_answers",
+            FlowTable::Rollbacks => "rollbacks",
+            FlowTable::RollbackEnds => "rollback_ends",
         }
     }
 }
@@ -2437,6 +2623,18 @@ pub enum FlowRefused {
     SummaryRunning,
     /// No such summary.
     SummaryMissing,
+    /// FLOW 6.2.2: a rollback of the project runs (`rollback_running`): no ticket, no merge
+    /// back, no seat named, no other rollback until it ends.
+    RollbackRunning,
+    /// The item has [`ROLLBACK_N_MAX`] rollbacks already.
+    RollbackFull,
+    /// FLOW 6.2.4: no such wait.
+    WaitMissing,
+    /// The wait was asked again with other words, or its words are not the ones answered
+    /// (`wait_changed`): the latest is read and asked again.
+    WaitChanged,
+    /// The wait has its answer already.
+    WaitAnswered,
 }
 
 /// What a write of items, tickets or roles did.
@@ -5413,6 +5611,20 @@ impl FlowDb {
         keep: Keep,
         answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
     ) -> Result<Wrote<ItemRow>> {
+        self.add_item_as(it, None, key, keep, answer)
+    }
+
+    /// [`FlowDb::add_item`]; with `small` (FLOW 6.2.1) the task is made in the fast lane in the
+    /// same transaction: its [`MARK_SMALL`] mark and its rulebook 快速通道 (`small`, a
+    /// `rulebook_assigns` row naming it, its event to journal).
+    fn add_item_as(
+        &self,
+        it: NewItem,
+        small: Option<AssignRow>,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ItemRow>> {
         self.write(move |c| {
             let tx = c.transaction()?;
             if let Some(w) = replay(&tx, &key)? {
@@ -5469,6 +5681,11 @@ impl FlowDb {
             if let Some(v) = split {
                 let id = format!("{}:{MARK_FROM_BREAKDOWN}", it.id);
                 mark_in(&tx, &id, &it.id, MARK_FROM_BREAKDOWN, &v.to_string(), &key.at)?;
+            }
+            if let Some(a) = &small {
+                let id = format!("{}:{MARK_SMALL}", it.id);
+                mark_in(&tx, &id, &it.id, MARK_SMALL, "1", &key.at)?;
+                insert_row8(&tx, &Row8::Assign(a.clone()))?;
             }
             tx.execute(
                 "UPDATE projects SET tree_rev = tree_rev + 1 WHERE id = ?1",
@@ -8437,6 +8654,710 @@ impl Drop for FlowDb {
     }
 }
 
+// ---- FLOW 6.2: the four features (version V_FOUR) ----
+
+/// A wait that holds a small item grown past the fast lane (6.2.1).
+pub const WAIT_SMALL_GROWN: &str = "small_grown";
+/// A wait that holds a step at the usage limit (6.2.3).
+pub const WAIT_USAGE_LIMIT: &str = "usage_limit";
+/// The one reminder at 80 % of a limit (6.2.3).
+pub const WAIT_USAGE_80: &str = "usage_80";
+/// A rollback that stopped and says why (6.2.2): a list, never its window.
+pub const WAIT_ROLLBACK: &str = "rollback_stopped";
+/// Every kind of wait aibd writes.
+pub const WAIT_KINDS: [&str; 4] = [
+    WAIT_SMALL_GROWN,
+    WAIT_USAGE_LIMIT,
+    WAIT_USAGE_80,
+    WAIT_ROLLBACK,
+];
+/// The mark of a task made in the fast lane (小事).
+pub const MARK_SMALL: &str = "small";
+/// Answers to a grown small task: 照小事繼續 (not asked again for it) or 轉一般流程.
+pub const SMALL_KEEP: &str = "keep";
+pub const SMALL_GENERAL: &str = "general";
+/// Answers to a step held at the limit: 這次繼續 (this step only), or the limit raised.
+pub const USAGE_GO_ON: &str = "go_on";
+pub const USAGE_RAISED: &str = "raised";
+/// The answer to a wait that only tells (the 80 % reminder, a rollback that stopped).
+pub const WAIT_SEEN: &str = "seen";
+/// The most rollbacks one item has (refs `…/snapshot/<n>`, `…/rollback/<n>`).
+pub const ROLLBACK_N_MAX: i64 = 9999;
+/// How a rollback ended.
+pub const ROLLBACK_DONE: &str = "done";
+pub const ROLLBACK_STOPPED: &str = "stopped";
+pub const ROLLBACK_INTERRUPTED: &str = "interrupted";
+
+/// A question in 等你, as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitRow {
+    pub id: String,
+    pub project: String,
+    pub item: Option<String>,
+    pub kind: String,
+    pub key: String,
+    pub content_json: String,
+    pub content_sha256: String,
+    pub step_json: Option<String>,
+    pub made_at: String,
+}
+
+/// An answer to a wait.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitAnswerRow {
+    pub id: String,
+    pub wait: String,
+    pub answer: String,
+    pub content_sha256: String,
+    pub by: String,
+    pub at: String,
+}
+
+/// A wait with its answer, and whether it is the latest row of its key (only that one is open).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitView {
+    pub wait: WaitRow,
+    pub answer: Option<WaitAnswerRow>,
+    pub latest: bool,
+}
+
+impl WaitView {
+    /// Asked and not answered, and not asked again since.
+    pub fn open(&self) -> bool {
+        self.latest && self.answer.is_none()
+    }
+}
+
+/// Usage aibd counted (6.2.3); `milli` none: not counted toward the limit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageRow {
+    pub id: String,
+    pub project: String,
+    pub item: Option<String>,
+    pub brand: String,
+    pub milli: Option<i64>,
+    pub at: String,
+}
+
+/// What a usage row left: the project's total counted, its limit, and the 80 % reminder when
+/// this row is the one that crossed it (once a limit).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageAfter {
+    pub total: i64,
+    pub budget: Option<i64>,
+    pub warned: Option<WaitRow>,
+}
+
+/// A rollback begun (its number is the store's, the next of its item).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewRollback {
+    pub id: String,
+    pub project: String,
+    pub item: String,
+    pub undo_of: Option<String>,
+    pub b: String,
+    pub h: String,
+    pub c: String,
+    pub list_sha256: String,
+    pub who: String,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RollbackRow {
+    pub id: String,
+    pub project: String,
+    pub item: String,
+    pub n: i64,
+    pub undo_of: Option<String>,
+    pub b: String,
+    pub h: String,
+    pub c: String,
+    pub list_sha256: String,
+    pub who: String,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RollbackEndRow {
+    pub id: String,
+    pub rollback: String,
+    pub result: String,
+    pub snapshot: Option<String>,
+    pub made: Option<String>,
+    pub reason: Option<String>,
+    pub at: String,
+}
+
+const WAIT_SELECT: &str = "SELECT id, project, item, kind, key, content_json, content_sha256, \
+                           step_json, made_at FROM waits";
+
+fn wait_from(r: &Row<'_>) -> rusqlite::Result<WaitRow> {
+    Ok(WaitRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        item: r.get(2)?,
+        kind: r.get(3)?,
+        key: r.get(4)?,
+        content_json: r.get(5)?,
+        content_sha256: r.get(6)?,
+        step_json: r.get(7)?,
+        made_at: r.get(8)?,
+    })
+}
+
+const WAIT_ANSWER_SELECT: &str =
+    "SELECT id, wait, answer, content_sha256, by, at FROM wait_answers";
+
+fn wait_answer_from(r: &Row<'_>) -> rusqlite::Result<WaitAnswerRow> {
+    Ok(WaitAnswerRow {
+        id: r.get(0)?,
+        wait: r.get(1)?,
+        answer: r.get(2)?,
+        content_sha256: r.get(3)?,
+        by: r.get(4)?,
+        at: r.get(5)?,
+    })
+}
+
+const ROLLBACK_SELECT: &str = "SELECT id, project, item, n, undo_of, b, h, c, list_sha256, who, \
+                               at FROM rollbacks";
+
+fn rollback_from(r: &Row<'_>) -> rusqlite::Result<RollbackRow> {
+    Ok(RollbackRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        item: r.get(2)?,
+        n: r.get(3)?,
+        undo_of: r.get(4)?,
+        b: r.get(5)?,
+        h: r.get(6)?,
+        c: r.get(7)?,
+        list_sha256: r.get(8)?,
+        who: r.get(9)?,
+        at: r.get(10)?,
+    })
+}
+
+const ROLLBACK_END_SELECT: &str =
+    "SELECT id, rollback, result, snapshot, made, reason, at FROM rollback_ends";
+
+fn rollback_end_from(r: &Row<'_>) -> rusqlite::Result<RollbackEndRow> {
+    Ok(RollbackEndRow {
+        id: r.get(0)?,
+        rollback: r.get(1)?,
+        result: r.get(2)?,
+        snapshot: r.get(3)?,
+        made: r.get(4)?,
+        reason: r.get(5)?,
+        at: r.get(6)?,
+    })
+}
+
+/// The latest row of a wait's key in its project.
+fn latest_wait_in(
+    c: &Connection,
+    project: &str,
+    key: &str,
+) -> rusqlite::Result<Option<WaitRow>> {
+    c.query_row(
+        &format!("{WAIT_SELECT} WHERE project = ?1 AND key = ?2 ORDER BY rowid DESC LIMIT 1"),
+        params![project, key],
+        wait_from,
+    )
+    .optional()
+}
+
+fn wait_in(c: &Connection, id: &str) -> rusqlite::Result<Option<WaitRow>> {
+    c.query_row(
+        &format!("{WAIT_SELECT} WHERE id = ?1"),
+        params![id],
+        wait_from,
+    )
+    .optional()
+}
+
+fn answered_in(c: &Connection, wait: &str) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM wait_answers WHERE wait = ?1)",
+        params![wait],
+        |r| r.get(0),
+    )
+}
+
+fn insert_wait(tx: &Transaction<'_>, w: &WaitRow) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO waits (id, project, item, kind, key, content_json, content_sha256,
+                            step_json, made_at, journaled)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0)",
+        params![
+            w.id,
+            w.project,
+            w.item,
+            w.kind,
+            w.key,
+            w.content_json,
+            w.content_sha256,
+            w.step_json,
+            w.made_at
+        ],
+    )
+}
+
+/// The answer written when the wait is the latest of its key, not answered, and its words are
+/// the ones answered (6.2.4: 內容變了重問); else why not.
+fn answer_wait_in(
+    tx: &Transaction<'_>,
+    a: &WaitAnswerRow,
+) -> rusqlite::Result<std::result::Result<(), FlowRefused>> {
+    let Some(w) = wait_in(tx, &a.wait)? else {
+        return Ok(Err(FlowRefused::WaitMissing));
+    };
+    let latest = latest_wait_in(tx, &w.project, &w.key)?;
+    if latest.map(|l| l.id) != Some(w.id.clone()) {
+        return Ok(Err(FlowRefused::WaitChanged));
+    }
+    if answered_in(tx, &w.id)? {
+        return Ok(Err(FlowRefused::WaitAnswered));
+    }
+    if w.content_sha256 != a.content_sha256 {
+        return Ok(Err(FlowRefused::WaitChanged));
+    }
+    tx.execute(
+        "INSERT INTO wait_answers (id, wait, answer, content_sha256, by, at, journaled)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+        params![a.id, a.wait, a.answer, a.content_sha256, a.by, a.at],
+    )?;
+    Ok(Ok(()))
+}
+
+/// The usage the project counted toward its limit (rows with a conversion).
+fn usage_total_in(c: &Connection, project: &str) -> rusqlite::Result<i64> {
+    c.query_row(
+        "SELECT COALESCE(SUM(milli), 0) FROM usage_counts WHERE project = ?1",
+        params![project],
+        |r| r.get(0),
+    )
+}
+
+/// 80 % of a limit reached: `total * 100 >= budget * 80`, a limit above 0 only.
+pub fn usage_past_80(total: i64, budget: i64) -> bool {
+    budget > 0 && total.saturating_mul(100) >= budget.saturating_mul(80)
+}
+
+/// The limit reached: a limit above 0 and the total at it or past it.
+pub fn usage_at_limit(total: i64, budget: Option<i64>) -> bool {
+    budget.is_some_and(|b| b > 0 && total >= b)
+}
+
+/// The rollback of `project` begun and not ended, if one is.
+fn running_rollback_in(c: &Connection, project: &str) -> rusqlite::Result<Option<RollbackRow>> {
+    c.query_row(
+        &format!(
+            "{ROLLBACK_SELECT} WHERE project = ?1
+             AND id NOT IN (SELECT rollback FROM rollback_ends) ORDER BY rowid LIMIT 1"
+        ),
+        params![project],
+        rollback_from,
+    )
+    .optional()
+}
+
+impl FlowDb {
+    // ---- FLOW 6.2.4: 等你, one list (做法 r2 §4) ----
+
+    /// A question put in 等你: the latest row of its key when that one is open and says the same
+    /// words (`false`: nothing written), else this row (`true`). A question answered and asked
+    /// again is a new row.
+    pub fn put_wait(&self, w: WaitRow) -> Result<(WaitRow, bool)> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(l) = latest_wait_in(&tx, &w.project, &w.key)? {
+                let same = l.content_sha256 == w.content_sha256;
+                if same && !answered_in(&tx, &l.id)? {
+                    return Ok((l, false));
+                }
+            }
+            insert_wait(&tx, &w)?;
+            tx.commit()?;
+            Ok((w, true))
+        })
+    }
+
+    /// Every wait of the project with its answer, in the order asked.
+    pub fn waits_of(&self, project: &str) -> Result<Vec<WaitView>> {
+        let c = self.read()?;
+        let waits: Vec<WaitRow> = {
+            let mut st = c.prepare(&format!("{WAIT_SELECT} WHERE project = ?1 ORDER BY rowid"))?;
+            let rows = st.query_map(params![project], wait_from)?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut out = Vec::new();
+        for (i, w) in waits.iter().enumerate() {
+            let answer = c
+                .query_row(
+                    &format!("{WAIT_ANSWER_SELECT} WHERE wait = ?1"),
+                    params![w.id],
+                    wait_answer_from,
+                )
+                .optional()?;
+            // rowid order: a later row of the same key is the question asked again
+            let latest = !waits[i + 1..].iter().any(|o| o.key == w.key);
+            out.push(WaitView {
+                wait: w.clone(),
+                answer,
+                latest,
+            });
+        }
+        Ok(out)
+    }
+
+    /// One wait by its id.
+    pub fn wait_by_id(&self, id: &str) -> Result<Option<WaitRow>> {
+        let c = self.read()?;
+        Ok(wait_in(&c, id)?)
+    }
+
+    /// One answer by its id (its event).
+    pub fn wait_answer_by_id(&self, id: &str) -> Result<Option<WaitAnswerRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{WAIT_ANSWER_SELECT} WHERE id = ?1"),
+            params![id],
+            wait_answer_from,
+        )
+        .optional()?)
+    }
+
+    /// The person's answer with the request, in one transaction: only the latest row of its key,
+    /// not answered yet, with the words answered (`WaitChanged`, `WaitAnswered`, `WaitMissing`
+    /// else). An answer is a list's, never a window's (afb95 N1).
+    pub fn answer_wait(
+        &self,
+        a: WaitAnswerRow,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&WaitAnswerRow) -> String + Send + 'static,
+    ) -> Result<Wrote<WaitAnswerRow>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            if let Err(why) = answer_wait_in(&tx, &a)? {
+                return refused(tx, &key, keep, why);
+            }
+            keep_in(&tx, &key, &answer(&a))?;
+            tx.commit()?;
+            Ok(Wrote::New(a))
+        })
+    }
+
+    /// aibd's own answer (no request: a limit raised answers the waits it frees).
+    pub fn answer_wait_aibd(&self, a: WaitAnswerRow) -> Result<bool> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if answer_wait_in(&tx, &a)?.is_err() {
+                return Ok(false);
+            }
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// 照小事繼續 was answered for this task once (6.2.1: not asked again).
+    pub fn small_kept(&self, item: &str) -> Result<bool> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            "SELECT EXISTS (SELECT 1 FROM wait_answers a JOIN waits w ON w.id = a.wait
+                            WHERE w.item = ?1 AND w.kind = ?2 AND a.answer = ?3)",
+            params![item, WAIT_SMALL_GROWN, SMALL_KEEP],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// The task was made in the fast lane (its `small` mark).
+    pub fn is_small(&self, item: &str) -> Result<bool> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            "SELECT EXISTS (SELECT 1 FROM item_marks WHERE item = ?1 AND kind = ?2)",
+            params![item, MARK_SMALL],
+            |r| r.get(0),
+        )?)
+    }
+
+    // ---- FLOW 6.2.1: 小事 (做法 r2 §1) ----
+
+    /// A task in the fast lane: the item as [`FlowDb::add_item`] adds it, its `small` mark and
+    /// its rulebook 快速通道 (`assign`, a `rulebook_assigns` row with its event), all in one
+    /// transaction with the request.
+    pub fn add_small_item(
+        &self,
+        it: NewItem,
+        assign: AssignRow,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ItemRow>> {
+        self.add_item_as(it, Some(assign), key, keep, answer)
+    }
+
+    // ---- FLOW 6.2.3: usage and its limit (做法 r2 §3) ----
+
+    /// A usage row, and in the same transaction the 80 % reminder when this row crossed it: once
+    /// a limit (`usage_80:<limit>`; a limit changed is counted again).
+    pub fn add_usage(&self, u: UsageRow, wait_id: String) -> Result<UsageAfter> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let Some(p) = project_in(&tx, &u.project)? else {
+                return Err(StoreError::Invalid("usage of no project"));
+            };
+            tx.execute(
+                "INSERT INTO usage_counts (id, project, item, brand, milli, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![u.id, u.project, u.item, u.brand, u.milli, u.at],
+            )?;
+            let total = usage_total_in(&tx, &u.project)?;
+            let mut warned = None;
+            if let Some(budget) = p.budget_milli.filter(|b| usage_past_80(total, *b)) {
+                let key = format!("{WAIT_USAGE_80}:{budget}");
+                if latest_wait_in(&tx, &u.project, &key)?.is_none() {
+                    let content = json!({ "budget_milli": budget, "used_milli": total });
+                    let text = content.to_string();
+                    let w = WaitRow {
+                        id: wait_id,
+                        project: u.project.clone(),
+                        item: None,
+                        kind: WAIT_USAGE_80.to_owned(),
+                        key,
+                        content_sha256: sha256_hex(&text),
+                        content_json: text,
+                        step_json: None,
+                        made_at: u.at.clone(),
+                    };
+                    insert_wait(&tx, &w)?;
+                    warned = Some(w);
+                }
+            }
+            tx.commit()?;
+            Ok(UsageAfter {
+                total,
+                budget: p.budget_milli,
+                warned,
+            })
+        })
+    }
+
+    /// The usage the project counted toward its limit.
+    pub fn usage_total(&self, project: &str) -> Result<i64> {
+        let c = self.read()?;
+        Ok(usage_total_in(&c, project)?)
+    }
+
+    /// Every usage row of the project, in the order counted.
+    pub fn usage_of(&self, project: &str) -> Result<Vec<UsageRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT id, project, item, brand, milli, at FROM usage_counts
+             WHERE project = ?1 ORDER BY rowid",
+        )?;
+        let rows = st.query_map(params![project], |r| {
+            Ok(UsageRow {
+                id: r.get(0)?,
+                project: r.get(1)?,
+                item: r.get(2)?,
+                brand: r.get(3)?,
+                milli: r.get(4)?,
+                at: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The project's limit set (none: no limit) if it is still at `rev` (`Stale` with the rev now
+    /// else), with the request; the project's rev moves on.
+    pub fn set_budget(
+        &self,
+        project: String,
+        rev: i64,
+        budget: Option<i64>,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ProjectRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ProjectRow>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(now) = project_in(&tx, &project)? else {
+                return refused(tx, &key, keep, FlowRefused::ProjectMissing);
+            };
+            if now.rev != rev {
+                return refused(tx, &key, keep, FlowRefused::Stale(now.rev));
+            }
+            tx.execute(
+                "UPDATE projects SET budget_milli = ?1, rev = rev + 1 WHERE id = ?2",
+                params![budget, project],
+            )?;
+            let row = project_in(&tx, &project)?.ok_or(StoreError::Invalid("project gone"))?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    // ---- FLOW 6.2.2: 一鍵退回 (做法 r2 §2) ----
+
+    /// A rollback begun, the project locked from now: `RollbackRunning` while one of the project
+    /// has no end, `RollbackFull` past [`ROLLBACK_N_MAX`] of the item; its number is the next of
+    /// its item, read in this transaction.
+    pub fn begin_rollback(
+        &self,
+        r: NewRollback,
+    ) -> Result<std::result::Result<RollbackRow, FlowRefused>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if running_rollback_in(&tx, &r.project)?.is_some() {
+                return Ok(Err(FlowRefused::RollbackRunning));
+            }
+            let last: Option<i64> = tx.query_row(
+                "SELECT MAX(n) FROM rollbacks WHERE item = ?1",
+                params![r.item],
+                |q| q.get(0),
+            )?;
+            let n = last.unwrap_or(0) + 1;
+            if n > ROLLBACK_N_MAX {
+                return Ok(Err(FlowRefused::RollbackFull));
+            }
+            let row = RollbackRow {
+                id: r.id,
+                project: r.project,
+                item: r.item,
+                n,
+                undo_of: r.undo_of,
+                b: r.b,
+                h: r.h,
+                c: r.c,
+                list_sha256: r.list_sha256,
+                who: r.who,
+                at: r.at,
+            };
+            tx.execute(
+                "INSERT INTO rollbacks (id, project, item, n, undo_of, b, h, c, list_sha256, who,
+                                        at, journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0)",
+                params![
+                    row.id,
+                    row.project,
+                    row.item,
+                    row.n,
+                    row.undo_of,
+                    row.b,
+                    row.h,
+                    row.c,
+                    row.list_sha256,
+                    row.who,
+                    row.at
+                ],
+            )?;
+            tx.commit()?;
+            Ok(Ok(row))
+        })
+    }
+
+    /// A rollback's end, once (`false`: it has one; the lock is gone either way).
+    pub fn end_rollback(&self, e: RollbackEndRow) -> Result<bool> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let had: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM rollback_ends WHERE rollback = ?1)",
+                params![e.rollback],
+                |r| r.get(0),
+            )?;
+            if had {
+                return Ok(false);
+            }
+            tx.execute(
+                "INSERT INTO rollback_ends (id, rollback, result, snapshot, made, reason, at,
+                                            journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
+                params![e.id, e.rollback, e.result, e.snapshot, e.made, e.reason, e.at],
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// The project's rollback running now, if one is (6.2.2 §2.1: every way in asks this).
+    pub fn rollback_running(&self, project: &str) -> Result<Option<RollbackRow>> {
+        let c = self.read()?;
+        Ok(running_rollback_in(&c, project)?)
+    }
+
+    /// Every rollback begun and not ended, of every project (aibd's start ends them).
+    pub fn rollbacks_unended(&self) -> Result<Vec<RollbackRow>> {
+        let c = self.read()?;
+        Ok(all_of(
+            &c,
+            &format!(
+                "{ROLLBACK_SELECT} WHERE id NOT IN (SELECT rollback FROM rollback_ends)
+                 ORDER BY rowid"
+            ),
+            rollback_from,
+        )?)
+    }
+
+    /// Every rollback of the project with its end, in the order begun.
+    pub fn rollbacks_of(
+        &self,
+        project: &str,
+    ) -> Result<Vec<(RollbackRow, Option<RollbackEndRow>)>> {
+        let c = self.read()?;
+        let rows: Vec<RollbackRow> = {
+            let mut st = c.prepare(&format!(
+                "{ROLLBACK_SELECT} WHERE project = ?1 ORDER BY rowid"
+            ))?;
+            let rows = st.query_map(params![project], rollback_from)?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut out = Vec::new();
+        for r in rows {
+            let end = c
+                .query_row(
+                    &format!("{ROLLBACK_END_SELECT} WHERE rollback = ?1"),
+                    params![r.id],
+                    rollback_end_from,
+                )
+                .optional()?;
+            out.push((r, end));
+        }
+        Ok(out)
+    }
+
+    /// One rollback by its id.
+    pub fn rollback_by_id(&self, id: &str) -> Result<Option<RollbackRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{ROLLBACK_SELECT} WHERE id = ?1"),
+            params![id],
+            rollback_from,
+        )
+        .optional()?)
+    }
+
+    /// One end by its id (its event).
+    pub fn rollback_end_by_id(&self, id: &str) -> Result<Option<RollbackEndRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{ROLLBACK_END_SELECT} WHERE id = ?1"),
+            params![id],
+            rollback_end_from,
+        )
+        .optional()?)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -9087,7 +10008,12 @@ mod tests {
             | FlowRefused::BreakerChanged
             | FlowRefused::DraftChanged
             | FlowRefused::SummaryRunning
-            | FlowRefused::SummaryMissing => None,
+            | FlowRefused::SummaryMissing
+            | FlowRefused::RollbackRunning
+            | FlowRefused::RollbackFull
+            | FlowRefused::WaitMissing
+            | FlowRefused::WaitChanged
+            | FlowRefused::WaitAnswered => None,
             FlowRefused::Answer { body, keep, .. } => keep.then(|| body.clone()),
         }
     }
@@ -9178,6 +10104,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -9433,6 +10360,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -9794,6 +10722,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -9971,6 +10900,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -10132,6 +11062,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -10232,6 +11163,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -10416,6 +11348,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -10650,6 +11583,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -10688,6 +11622,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -10841,6 +11776,7 @@ mod tests {
             V_PROPOSALS,
             V_SPLIT,
             V_SUMMARY,
+            V_FOUR,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -10862,6 +11798,7 @@ mod tests {
             "V_PROPOSALS",
             "V_SPLIT",
             "V_SUMMARY",
+            "V_FOUR",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -10883,6 +11820,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         let tx = c.transaction().expect("tx");
         tx.execute_batch(TABLES_V7).expect("7");
         triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
@@ -11037,6 +11975,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -11171,6 +12110,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -11212,6 +12152,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         // proposals is made first; a table already named estimates stops the second CREATE
         c.execute_batch("CREATE TABLE estimates (x INTEGER); PRAGMA user_version = 6;")
             .expect("in the way");
@@ -11431,6 +12372,7 @@ mod tests {
             .expect("no version 12 tables");
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.pragma_update(None, "user_version", V_DRAFTS)
             .expect("back to 10");
         drop(c);
@@ -11679,6 +12621,7 @@ mod tests {
         drop(db);
         let c = raw(&p);
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.pragma_update(None, "user_version", V_SPLIT)
             .expect("back to 13");
         drop(c);
@@ -11687,8 +12630,8 @@ mod tests {
         let v: i64 = c
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
-        assert_eq!(v, V_SUMMARY, "reason: not_upgraded");
-        assert_eq!(FLOW_SCHEMA, V_SUMMARY);
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert!(V_SUMMARY < FLOW_SCHEMA);
         assert_eq!(table_cols(&c, "summary_rounds"), ROUND_COLS);
         assert_eq!(table_cols(&c, "summary_findings"), FINDING_COLS);
         assert_eq!(table_cols(&c, "summaries"), SUMMARY_COLS);
@@ -11850,5 +12793,254 @@ mod tests {
              VALUES ('g1', 'z1', 0, 'page:1', 't')",
             []
         )));
+    }
+
+    // ---- FLOW 6.2: the four features (version V_FOUR) ----
+
+    /// What a file below [`V_FOUR`] does not have (FLOW 6.2); every older-file test takes it out
+    /// too.
+    const DROP_FOUR: &str = "
+        DROP TRIGGER waits_no_update; DROP TRIGGER waits_no_delete;
+        DROP TRIGGER waits_no_reuse; DROP TABLE waits;
+        DROP TRIGGER wait_answers_no_update; DROP TRIGGER wait_answers_no_delete;
+        DROP TRIGGER wait_answers_no_reuse; DROP TABLE wait_answers;
+        DROP TRIGGER usage_counts_no_update; DROP TRIGGER usage_counts_no_delete;
+        DROP TRIGGER usage_counts_no_reuse; DROP TABLE usage_counts;
+        DROP TRIGGER rollbacks_no_update; DROP TRIGGER rollbacks_no_delete;
+        DROP TRIGGER rollbacks_no_reuse; DROP TABLE rollbacks;
+        DROP TRIGGER rollback_ends_no_update; DROP TRIGGER rollback_ends_no_delete;
+        DROP TRIGGER rollback_ends_no_reuse; DROP TABLE rollback_ends;";
+
+    const FOUR_TABLES: [&str; 5] = [
+        "waits",
+        "wait_answers",
+        "usage_counts",
+        "rollbacks",
+        "rollback_ends",
+    ];
+
+    // DFF-S1 (6.2 §5) a version 14 file (5.2's) opens at V_FOUR with the five tables and their
+    // triggers, its rows kept
+    #[test]
+    fn a_version_14_file_comes_to_the_four_version_with_every_table() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("k1", "h1"))
+            .expect("create");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.pragma_update(None, "user_version", V_SUMMARY)
+            .expect("back to 14");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, V_FOUR, "reason: not_upgraded");
+        assert_eq!(FLOW_SCHEMA, V_FOUR);
+        assert_eq!(table_cols(&c, "waits"), WAIT_COLS);
+        assert_eq!(table_cols(&c, "wait_answers"), WAIT_ANSWER_COLS);
+        assert_eq!(table_cols(&c, "usage_counts"), USAGE_COLS);
+        assert_eq!(table_cols(&c, "rollbacks"), ROLLBACK_COLS);
+        assert_eq!(table_cols(&c, "rollback_ends"), ROLLBACK_END_COLS);
+        for t in FOUR_TABLES {
+            let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
+            assert!(reuse.contains("append_only"), "reason: no_reuse_trigger {t}");
+        }
+        assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
+        assert!(db.waits_of("p1").expect("waits").is_empty());
+        assert!(db.rollback_running("p1").expect("read").is_none());
+    }
+
+    fn a_wait(id: &str, key: &str, words: &str) -> WaitRow {
+        WaitRow {
+            id: id.into(),
+            project: "p1".into(),
+            item: Some("i1".into()),
+            kind: WAIT_SMALL_GROWN.into(),
+            key: key.into(),
+            content_json: words.into(),
+            content_sha256: sha256_hex(words),
+            step_json: None,
+            made_at: "t".into(),
+        }
+    }
+
+    fn an_answer(id: &str, wait: &str, words: &str, answer: &str) -> WaitAnswerRow {
+        WaitAnswerRow {
+            id: id.into(),
+            wait: wait.into(),
+            answer: answer.into(),
+            content_sha256: sha256_hex(words),
+            by: "page:1".into(),
+            at: "t".into(),
+        }
+    }
+
+    // DFF-S2 (6.2.4) the same question twice is one row; asked again with other words it is a
+    // new row and only that one is answered; an answer with the old words is wait_changed; a
+    // second answer is wait_answered; 照小事繼續 is remembered for the task
+    #[test]
+    fn a_wait_is_answered_once_with_the_words_it_says_now() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        let (w1, new) = db.put_wait(a_wait("w1", "small:i1", "a")).expect("put");
+        assert!(new);
+        let (same, new) = db.put_wait(a_wait("w1b", "small:i1", "a")).expect("put");
+        assert!(!new && same.id == w1.id, "reason: the_same_question_twice");
+        let (w2, new) = db.put_wait(a_wait("w2", "small:i1", "b")).expect("put");
+        assert!(new && w2.id == "w2");
+        let views = db.waits_of("p1").expect("waits");
+        let open: Vec<&str> = views
+            .iter()
+            .filter(|v| v.open())
+            .map(|v| v.wait.id.as_str())
+            .collect();
+        assert_eq!(open, ["w2"], "reason: an_older_question_open");
+        let answer = |a: WaitAnswerRow, k: &str| {
+            db.answer_wait(a, key(k, k), keep, |_| "x".into())
+                .expect("write")
+        };
+        assert_eq!(
+            answer(an_answer("a1", "w1", "a", SMALL_KEEP), "ka"),
+            Wrote::Refused(FlowRefused::WaitChanged),
+            "reason: an_older_question_answered"
+        );
+        assert_eq!(
+            answer(an_answer("a2", "w2", "a", SMALL_KEEP), "kb"),
+            Wrote::Refused(FlowRefused::WaitChanged),
+            "reason: old_words_answered"
+        );
+        assert!(!db.small_kept("i1").expect("read"));
+        let ok = answer(an_answer("a3", "w2", "b", SMALL_KEEP), "kc");
+        assert!(matches!(ok, Wrote::New(_)));
+        assert_eq!(
+            answer(an_answer("a4", "w2", "b", SMALL_KEEP), "kd"),
+            Wrote::Refused(FlowRefused::WaitAnswered)
+        );
+        assert!(db.small_kept("i1").expect("read"), "reason: keep_not_remembered");
+        assert!(db.waits_of("p1").expect("waits").iter().all(|v| !v.open()));
+    }
+
+    fn usage(id: &str, milli: Option<i64>) -> UsageRow {
+        UsageRow {
+            id: id.into(),
+            project: "p1".into(),
+            item: Some("i1".into()),
+            brand: "claude".into(),
+            milli,
+            at: "t".into(),
+        }
+    }
+
+    // DFF-S3 (6.2.3) the 80 % reminder is written once a limit, in the usage row's own
+    // transaction; a brand with no conversion is not counted; a limit changed counts again
+    #[test]
+    fn the_80_reminder_is_once_a_limit() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        let budget = |rev: i64, b: Option<i64>, k: &str| {
+            db.set_budget("p1".into(), rev, b, key(k, k), keep, |_| "x".into())
+                .expect("write")
+        };
+        let rev = db.project("p1").expect("read").expect("p").rev;
+        assert!(matches!(budget(rev, Some(100), "kl"), Wrote::New(_)));
+        let a = db.add_usage(usage("u1", Some(70)), "w1".into()).expect("add");
+        assert!(a.warned.is_none() && a.total == 70);
+        let b = db.add_usage(usage("u2", None), "w2".into()).expect("add");
+        assert!(b.warned.is_none() && b.total == 70, "reason: unconverted_counted");
+        let c = db.add_usage(usage("u3", Some(10)), "w3".into()).expect("add");
+        assert_eq!(c.warned.map(|w| w.kind), Some(WAIT_USAGE_80.to_owned()));
+        let e = db.add_usage(usage("u4", Some(5)), "w4".into()).expect("add");
+        assert!(e.warned.is_none(), "reason: reminded_twice");
+        assert!(usage_at_limit(100, Some(100)) && !usage_at_limit(99, Some(100)));
+        assert!(!usage_at_limit(500, None) && !usage_at_limit(5, Some(0)));
+        let rev = db.project("p1").expect("read").expect("p").rev;
+        assert_eq!(
+            budget(rev - 1, Some(200), "km"),
+            Wrote::Refused(FlowRefused::Stale(rev))
+        );
+        assert!(matches!(budget(rev, Some(100_000), "kn"), Wrote::New(_)));
+        let f = db.add_usage(usage("u5", Some(1)), "w5".into()).expect("add");
+        assert!(f.warned.is_none() && f.total == 86);
+    }
+
+    fn a_rollback(id: &str, project: &str) -> NewRollback {
+        NewRollback {
+            id: id.into(),
+            project: project.into(),
+            item: "i1".into(),
+            undo_of: None,
+            b: "b".repeat(40),
+            h: "c".repeat(40),
+            c: "d".repeat(40),
+            list_sha256: "e".repeat(64),
+            who: "page:1".into(),
+            at: "t".into(),
+        }
+    }
+
+    fn an_end(id: &str, rollback: &str) -> RollbackEndRow {
+        RollbackEndRow {
+            id: id.into(),
+            rollback: rollback.into(),
+            result: ROLLBACK_DONE.into(),
+            snapshot: None,
+            made: None,
+            reason: None,
+            at: "t".into(),
+        }
+    }
+
+    // DFF-S4 (6.2.2 §2.1) a rollback locks its project until it ends; numbers go 1, 2 for the
+    // item; an end is written once; the start's list sees the one not ended
+    #[test]
+    fn a_rollback_locks_its_project_until_its_end() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        let r1 = db.begin_rollback(a_rollback("r1", "p1")).expect("write");
+        assert_eq!(r1.as_ref().map(|r| r.n), Ok(1));
+        assert!(db.rollback_running("p1").expect("read").is_some());
+        let r2 = db.begin_rollback(a_rollback("r2", "p1")).expect("write");
+        assert_eq!(r2, Err(FlowRefused::RollbackRunning), "reason: two_at_once");
+        assert_eq!(db.rollbacks_unended().expect("read").len(), 1);
+        assert!(db.end_rollback(an_end("e1", "r1")).expect("end"));
+        assert!(!db.end_rollback(an_end("e1b", "r1")).expect("end"), "reason: two_ends");
+        assert!(db.rollback_running("p1").expect("read").is_none());
+        let r3 = db.begin_rollback(a_rollback("r3", "p1")).expect("write");
+        assert_eq!(r3.map(|r| r.n), Ok(2));
+        let all = db.rollbacks_of("p1").expect("read");
+        assert_eq!(all.len(), 2);
+        assert!(all[0].1.is_some() && all[1].1.is_none());
+    }
+
+    // DFF-S5 (6.2.1) a task in the fast lane is the item, its mark and its 快速通道 in one write
+    #[test]
+    fn a_small_task_is_made_with_its_mark_and_the_fast_lane() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        let a = AssignRow {
+            id: "as1".into(),
+            project: "p1".into(),
+            target: "s1".into(),
+            rulebook: Some(RULEBOOK_FAST.into()),
+            by: "page:1".into(),
+            at: "t".into(),
+        };
+        let got = db
+            .add_small_item(new_item("s1", None), a, key("ks", "hs"), keep, |_| "x".into())
+            .expect("write");
+        assert!(matches!(got, Wrote::New(_)));
+        assert!(db.is_small("s1").expect("read"));
+        assert!(!db.is_small("i1").expect("read"), "reason: every_item_small");
+        let assigned = db.assign_row("as1").expect("read").expect("row");
+        assert_eq!(assigned.rulebook.as_deref(), Some(RULEBOOK_FAST));
     }
 }

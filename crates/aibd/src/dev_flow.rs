@@ -29,8 +29,9 @@ use crate::api::AppState;
 use crate::guard::{request_id, Caller};
 use aib_core::flowrec::event::{
     AI_LANG_CHANGED, BREAKDOWN_MADE, DRAFT_LOCKED, DRAFT_MADE, LOOKBACK, POINT_PUT, PROJECT_CREATED,
-    RULEBOOK_ASSIGNED, RULEBOOK_CHANGED, RULEBOOK_LIST_CHANGED, SENT_BACK, STEP_MOVED,
-    SUMMARY_HEARD, SUMMARY_MADE, SUMMARY_STARTED, TEAM_PLANNED, TICKET_FILED,
+    ROLLBACK_ENDED, ROLLBACK_STARTED, RULEBOOK_ASSIGNED, RULEBOOK_CHANGED, RULEBOOK_LIST_CHANGED,
+    SENT_BACK, STEP_MOVED, SUMMARY_HEARD, SUMMARY_MADE, SUMMARY_STARTED, TEAM_PLANNED,
+    TICKET_FILED, WAIT_ANSWERED, WAIT_MADE,
 };
 use aib_store::flow::{Created, FlowDb, FlowTable, NewProject, ProjectRow, Request, Unjournaled};
 use aib_store::{NewEvent, Store, StoreError};
@@ -483,6 +484,73 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
                 "at": t.at,
             });
             let ev = flow_event(row.table, &t.id, &t.project, TEAM_PLANNED, &t.at, payload);
+            Ok(Some(ev))
+        }
+        // FLOW 6.2: ids, kinds and codes only; a wait's words stay in the file (the page reads
+        // them with the route)
+        FlowTable::Waits => {
+            let Some(w) = db.wait_by_id(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": w.project,
+                "wait_id": w.id,
+                "item_id": w.item,
+                "kind": w.kind,
+                "at": w.made_at,
+            });
+            let ev = flow_event(row.table, &w.id, &w.project, WAIT_MADE, &w.made_at, payload);
+            Ok(Some(ev))
+        }
+        FlowTable::WaitAnswers => {
+            let Some(a) = db.wait_answer_by_id(&row.id)? else {
+                return Ok(None);
+            };
+            let Some(w) = db.wait_by_id(&a.wait)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": w.project,
+                "wait_id": w.id,
+                "answer_id": a.id,
+                "answer": a.answer,
+                "at": a.at,
+            });
+            let ev = flow_event(row.table, &a.id, &w.project, WAIT_ANSWERED, &a.at, payload);
+            Ok(Some(ev))
+        }
+        FlowTable::Rollbacks => {
+            let Some(r) = db.rollback_by_id(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": r.project,
+                "rollback_id": r.id,
+                "item_id": r.item,
+                "n": r.n,
+                "undo_of": r.undo_of,
+                "at": r.at,
+            });
+            let ev = flow_event(row.table, &r.id, &r.project, ROLLBACK_STARTED, &r.at, payload);
+            Ok(Some(ev))
+        }
+        FlowTable::RollbackEnds => {
+            let Some(e) = db.rollback_end_by_id(&row.id)? else {
+                return Ok(None);
+            };
+            let Some(r) = db.rollback_by_id(&e.rollback)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": r.project,
+                "rollback_id": r.id,
+                "end_id": e.id,
+                "result": e.result,
+                "snapshot": e.snapshot,
+                "made": e.made,
+                "at": e.at,
+            });
+            let ev = flow_event(row.table, &e.id, &r.project, ROLLBACK_ENDED, &e.at, payload);
             Ok(Some(ev))
         }
     }
