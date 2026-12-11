@@ -5,6 +5,20 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd 自訂畫面 (custom screen, style only): the built-in page reads and changes the screen's style
+  with the acts `web_state`, `web_apply`, `web_discard` and `web_restore` (a user folder page, a
+  carried pairing, a seat's token and the start-up token are refused). `GET /user.css` serves
+  `<data>/web/user.css` and `GET /user-draft.css` serves `<data>/web-draft/user.css`, read each
+  time, never cached; a style with `@import` or `@font-face` is sent empty (the built-in look). Every
+  change first keeps the style in use under `<data>/web-versions/`; nothing is removed.
+- aibd: the whole user page of 11-18 (S107, `<data>/web/index.html` and its files) is off in this
+  version: `web/` only gives `user.css`. A leftover `web/index.html` is not served, but the
+  restricted mode it turns on stays until the file is removed. A pairing now lands on `/`, which is
+  always the built-in page; `/__builtin/` stays the way back that never loads the user's style.
+- aibd: 「看改好的」 (see the draft) opens a new tab with a read-only pass. `web_preview` gives a
+  one-time code (60 s); the tab trades it at `POST /api/v1/web/preview/redeem` for a token (30 min)
+  that reads and sends `web_state` only, and ends with the pairing that opened it.
+
 - cloud-host `site ssh-key`: ending the sessions in the container fails (`disconnect_failed`) when
   `ss` fails, and looks again only for the connections it just cut, so a member who comes back at
   once is no failure; the container renames a key file only when its length and SHA-256 are those

@@ -235,6 +235,7 @@ pub mod verify_preview;
 pub mod verify_run;
 pub mod wake;
 pub mod web_custom;
+pub mod web_preview;
 pub mod winsetup;
 pub mod winstart;
 pub mod work_audit;

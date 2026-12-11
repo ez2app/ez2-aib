@@ -29,12 +29,18 @@ pub const NAME: &str = "user.css";
 /// The largest style served or kept.
 pub const MAX_CSS: u64 = 1024 * 1024;
 
-/// Is this body one of the four acts?
+/// Is this body one of the four acts, or `web_preview` ([`crate::web_preview`])?
 pub fn is_act(body: &Value) -> bool {
     matches!(
         body.get("type").and_then(Value::as_str),
-        Some(STATE | APPLY | DISCARD | RESTORE)
+        Some(STATE | APPLY | DISCARD | RESTORE | crate::web_preview::ACT)
     )
+}
+
+/// Is a page refused the style's acts: a user folder page (or the built-in page while one is
+/// there) or a pairing carried over an update (afb95 題 3; DECISION-custom-screen).
+pub fn refused_to(user_page: bool, carried: bool) -> bool {
+    user_page || carried
 }
 
 /// The three folders under the data folder.
@@ -76,7 +82,18 @@ pub fn css_ok(css: &[u8]) -> bool {
         }
     }
     plain.push_str(rest);
-    !(plain.contains("@import") || plain.contains("@font-face") || plain.contains("@\\"))
+    !(plain.contains("@import") || plain.contains("@font-face") || at_name_escaped(&plain))
+}
+
+/// Does an at-rule's name carry a backslash anywhere (`@\69mport`, `@i\6dport`)? CSS reads an
+/// escape inside a name as the letter, so such a name is refused whatever it spells (afb95 r4 L2).
+fn at_name_escaped(plain: &str) -> bool {
+    plain.match_indices('@').any(|(i, _)| {
+        plain[i + 1..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '\\'))
+            .any(|c| c == '\\')
+    })
 }
 
 /// The bytes of `dir/user.css` when it is a plain file inside `dir` (no link out), else `None`.
@@ -114,8 +131,8 @@ fn sha16(b: &[u8]) -> String {
         .collect()
 }
 
-/// `MMDDHHMM` (UTC) of a unix time.
-pub fn stamp(secs: u64) -> String {
+/// `(year, month, day, hour, minute, second)` (UTC) of a unix time.
+fn civil(secs: u64) -> (i64, i64, i64, u64, u64, u64) {
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
     // civil from days (H. Hinnant)
@@ -127,7 +144,26 @@ pub fn stamp(secs: u64) -> String {
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    format!("{m:02}{d:02}{:02}{:02}", rem / 3600, rem % 3600 / 60)
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d, rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// `MMDDHHMM` (UTC) of a unix time.
+pub fn stamp(secs: u64) -> String {
+    let (_, m, d, h, mi, _) = civil(secs);
+    format!("{m:02}{d:02}{h:02}{mi:02}")
+}
+
+/// `YYYY-MM-DDTHH:MM:SSZ` of a unix time.
+pub fn iso(secs: u64) -> String {
+    let (y, m, d, h, mi, s) = civil(secs);
+    format!("{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
+}
+
+/// When `dir/user.css` was last written (ISO), if it is there.
+fn written_at(dir: &Path) -> Option<String> {
+    let t = std::fs::symlink_metadata(dir.join(NAME)).ok()?.modified().ok()?;
+    Some(iso(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs()))
 }
 
 /// One kept style.
@@ -222,6 +258,24 @@ fn keep_live(d: &Dirs, now: u64) -> Result<(), &'static str> {
     keep(d, "v", &b, now).map(|_| ())
 }
 
+/// Beside the kept styles: the AIB build (version + page hash) the style in use was put in under
+/// (39ac5: the page says 「AIB 更新了，可能對不上」 when it differs). Its name has no number:
+/// [`kept`] and [`next_number`] pass it by.
+const IN_USE_BUILD: &str = ".in-use-build";
+
+/// Mark the style just put in use with this AIB's build.
+fn mark_in_use(d: &Dirs) -> Result<(), &'static str> {
+    std::fs::create_dir_all(&d.versions).map_err(|_| "web_not_written")?;
+    std::fs::write(d.versions.join(IN_USE_BUILD), crate::static_files::BUILD)
+        .map_err(|_| "web_not_written")
+}
+
+/// The build the style in use was put in under, when it was put in by this or a later aibd.
+fn in_use_build(d: &Dirs) -> Option<String> {
+    let b = std::fs::read(d.versions.join(IN_USE_BUILD)).ok()?;
+    (b.len() <= 200).then(|| String::from_utf8_lossy(&b).into_owned())
+}
+
 /// `web_state`: what is in use, the draft, the kept styles.
 pub fn state(d: &Dirs) -> Value {
     let live = read_css(&d.live);
@@ -236,6 +290,7 @@ pub fn state(d: &Dirs) -> Value {
                 "bytes": k.bytes,
                 "sha": k.sha,
                 "in_use": Some(&k.sha) == live_sha.as_ref(),
+                "at": written_at(&d.versions.join(&k.name)),
             })
         })
         .collect();
@@ -244,8 +299,12 @@ pub fn state(d: &Dirs) -> Value {
         "current_sha": live_sha,
         "current_bytes": live.as_ref().map(Vec::len),
         "current_served": live.as_deref().is_some_and(css_ok),
+        "current_at": live.as_ref().and_then(|_| written_at(&d.live)),
+        "current_aib": live.as_ref().and_then(|_| in_use_build(d)),
+        "aib_now": crate::static_files::BUILD,
         "draft": {
             "exists": draft.is_some(),
+            "at": draft.as_ref().and_then(|_| written_at(&d.draft)),
             "bytes": draft.as_ref().map(Vec::len),
             "differs": draft.is_some() && draft != live,
             "served": draft.as_deref().is_some_and(css_ok),
@@ -263,6 +322,7 @@ pub fn apply(d: &Dirs, now: u64) -> Result<Value, &'static str> {
     keep_live(d, now)?;
     write_css(&d.live, &draft)?;
     keep_live(d, now)?;
+    mark_in_use(d)?;
     Ok(state(d))
 }
 
@@ -293,6 +353,7 @@ pub fn restore(d: &Dirs, to: &str, now: u64) -> Result<Value, &'static str> {
         if read_css(&dir).as_deref() != Some(b.as_slice()) {
             return Err("web_not_written");
         }
+        let _ = std::fs::remove_file(d.versions.join(IN_USE_BUILD));
         return Ok(state(d));
     }
     let k = kept(d)
@@ -305,6 +366,7 @@ pub fn restore(d: &Dirs, to: &str, now: u64) -> Result<Value, &'static str> {
     }
     keep_live(d, now)?;
     write_css(&d.live, &b)?;
+    mark_in_use(d)?;
     Ok(state(d))
 }
 
@@ -418,9 +480,15 @@ mod tests {
             "/* */@import 'x';",
             "@\\69mport 'x';",
             "a{} @\\66ont-face{}",
+            "@Font-Face{font-family:a}",
+            "@i\\6dport 'x';",
+            "@imp\\6f rt 'x';",
         ] {
             assert!(!css_ok(bad.as_bytes()), "reason: served {bad}");
         }
+        // a backslash outside an at-rule's name, and an at-rule that is neither: served
+        assert!(css_ok(br#"a::before{content:"\201C"}"#), "reason: escape_in_text_refused");
+        assert!(css_ok(b"@media (min-width:1px){a{color:red}}"), "reason: media_refused");
         // a comment splits an at-rule's name: no at-rule, served
         assert!(css_ok(b"@im/**/port 'x';"), "reason: comment_split_refused");
         assert!(!css_ok(&vec![b' '; MAX_CSS as usize + 1]), "reason: too_long_served");
@@ -492,12 +560,23 @@ mod tests {
         let s = restore(&d, "builtin", 1_765_430_000).unwrap();
         assert!(!d.live.join(NAME).exists(), "reason: still_in_use");
         assert_eq!(s["current"], "builtin");
+        assert!(s["current_aib"].is_null(), "reason: builtin_has_a_build {s}");
+        assert_eq!(s["aib_now"], crate::static_files::BUILD, "reason: aib_now_other");
         let v = kept(&d)
             .into_iter()
             .find(|k| k.name.starts_with('v'))
             .expect("reason: not_kept");
         assert_eq!(v.sha, sha16(b"body{display:none}"), "reason: kept_other");
-        restore(&d, &v.name, 1_765_430_060).unwrap();
+        let s = restore(&d, &v.name, 1_765_430_060).unwrap();
+        assert_eq!(
+            s["current_aib"],
+            crate::static_files::BUILD,
+            "reason: put_back_without_its_build {s}"
+        );
+        assert!(
+            kept(&d).iter().all(|k| k.name != IN_USE_BUILD),
+            "reason: build_mark_listed"
+        );
         assert_eq!(
             std::fs::read(d.live.join(NAME)).unwrap(),
             b"body{display:none}",
@@ -521,6 +600,46 @@ mod tests {
     }
 
     #[test]
+    fn only_the_style_file_is_taken_and_never_through_a_link() {
+        let (t, d) = dirs();
+        // CS5: the draft folder's other files stay there; only user.css is applied
+        put(&d.draft, "a{}");
+        std::fs::write(d.draft.join("evil.js"), "x").unwrap();
+        std::fs::write(d.draft.join("index.html"), "<p>x</p>").unwrap();
+        apply(&d, 1_765_430_000).unwrap();
+        let live: Vec<String> = std::fs::read_dir(&d.live)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(live, vec![NAME.to_owned()], "reason: folder_copied {live:?}");
+        // a user.css that is a link out of its folder is not read
+        let outside = t.path().join("secret.txt");
+        std::fs::write(&outside, "body{}").unwrap();
+        std::fs::create_dir_all(&d.draft).unwrap();
+        std::fs::remove_file(d.draft.join(NAME)).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, d.draft.join(NAME)).unwrap();
+            assert_eq!(read_css(&d.draft), None, "reason: link_read");
+        }
+    }
+
+    #[test]
+    fn a_user_page_or_a_carried_pairing_is_refused() {
+        assert!(!refused_to(false, false));
+        assert!(refused_to(true, false), "reason: user_page_taken");
+        assert!(refused_to(false, true), "reason: carried_taken");
+    }
+
+    #[test]
+    fn iso_is_utc() {
+        assert_eq!(iso(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso(1_765_430_000), "2025-12-11T05:13:20Z");
+        assert_eq!(iso(951_782_400), "2000-02-29T00:00:00Z");
+    }
+
+    #[test]
     fn stamp_is_month_day_hour_minute() {
         // 2025-12-11 05:13:20 UTC
         assert_eq!(stamp(1_765_430_000), "12110513");
@@ -529,7 +648,7 @@ mod tests {
 
     #[test]
     fn only_the_four_acts_are_these() {
-        for k in [STATE, APPLY, DISCARD, RESTORE] {
+        for k in [STATE, APPLY, DISCARD, RESTORE, crate::web_preview::ACT] {
             assert!(is_act(&json!({ "type": k })), "reason: not_act {k}");
         }
         assert!(!is_act(&json!({ "type": "web_delete" })));

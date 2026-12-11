@@ -83,6 +83,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::web_custom::APPLY,
     crate::web_custom::DISCARD,
     crate::web_custom::RESTORE,
+    crate::web_preview::ACT,
     crate::talk_limit::STATUS,
     crate::owner_method::SET,
     crate::owner_method::STATUS,
@@ -721,6 +722,15 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     };
     // S89-talk-2b: the contact center's two writes are act types too (a confirmed page only)
     let kind = body.get("type").and_then(Value::as_str).map(str::to_owned);
+    // 自訂畫面「看改好的」: a preview token reads the style's state and nothing else, whatever
+    // the act (the guard let it reach act for this one)
+    if page.preview && kind.as_deref() != Some(crate::web_custom::STATE) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "preview_read_only",
+            "a preview only reads",
+        );
+    }
     // 預覽試跑 (3e53b M3): a batch and adding a key never run dry; what was sent (a key among it)
     // is wiped before the refusal, kept nowhere
     // (3e53b PRE-READ-pvtry-rejoin L1) and every act not listed as running dry
@@ -1377,17 +1387,36 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             crate::web_custom::STATE
             | crate::web_custom::APPLY
             | crate::web_custom::DISCARD
-            | crate::web_custom::RESTORE,
+            | crate::web_custom::RESTORE
+            | crate::web_preview::ACT,
         ) => {
-            if held_as_user_page(&page).await {
-                return refuse(StatusCode::FORBIDDEN, "page_only", crate::web_custom::words("page_only"));
-            }
-            if page.carried {
-                return refuse(StatusCode::FORBIDDEN, "page_only", crate::web_custom::words("page_only"));
+            if crate::web_custom::refused_to(held_as_user_page(&page).await, page.carried) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    crate::web_custom::words("page_only"),
+                );
             }
             let Some(data) = crate::static_files::data_dir() else {
                 return refuse(StatusCode::CONFLICT, "web_not_written", "no data folder");
             };
+            if kind.as_deref() == Some(crate::web_preview::ACT) {
+                // a preview never asks for another
+                if page.preview {
+                    return refuse(
+                        StatusCode::FORBIDDEN,
+                        "preview_read_only",
+                        "a preview only reads",
+                    );
+                }
+                return match crate::web_preview::new_code(page.digest) {
+                    Some((code, expires_at)) => {
+                        Json(serde_json::json!({ "code": code, "expires_at": expires_at }))
+                            .into_response()
+                    }
+                    None => refuse(StatusCode::CONFLICT, "web_not_written", "no code made"),
+                };
+            }
             let (status, v) = crate::web_custom::act(data, body).await;
             return (status, Json(v)).into_response();
         }

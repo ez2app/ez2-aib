@@ -7,6 +7,8 @@
 //! refused); `/user.css` and `/user-draft.css` are served read each time, empty when there is
 //! none or it has `@import` / `@font-face`; a style alone never makes `web_source` `user`;
 //! `/__builtin/` never names the user's style; going back to the built-in look keeps the style.
+//! The whole page (S107) is off: no other file of `web/` is served. 「看改好的」 gets a one-time
+//! code and a token that reads and sends `web_state` only, and ends with its pairing.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -49,7 +51,7 @@ async fn the_style_is_the_built_in_pages_and_served_only_as_a_style() {
     let (seat, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
     let ts = aibd::seat_token::tokens().issue(&seat).unwrap();
     for (who, cred) in [("user_page", Some(user.as_str())), ("seat", Some(ts.as_str())), ("startup", None)] {
-        for kind in ["web_state", "web_apply", "web_discard"] {
+        for kind in ["web_state", "web_apply", "web_discard", "web_preview"] {
             let r = act(&d, cred, json!({"type": kind})).await;
             assert_eq!(r.code, 403, "reason: {who}_{kind}_not_refused {}", r.body);
         }
@@ -92,4 +94,63 @@ async fn the_style_is_the_built_in_pages_and_served_only_as_a_style() {
     assert_eq!(d.call("GET", "/user.css", None, None).await.body, "body{--bg:#012}");
     let r = act(&d, Some(&page), json!({"type": "web_restore", "to": "../web"})).await;
     assert_eq!(r.code, 404, "reason: path_taken {}", r.body);
+
+    // the whole page is off (5b560 12:3x): nothing else of web/ is served
+    std::fs::write(data.join("web/index.html"), "<p>mine</p>").unwrap();
+    std::fs::write(data.join("web/mine.js"), "mine()").unwrap();
+    let root = d.call("GET", "/", None, None).await;
+    assert!(!root.body.contains("<p>mine</p>"), "reason: whole_page_served");
+    let js = d.call("GET", "/mine.js", None, None).await;
+    assert!(!js.body.contains("mine()"), "reason: user_file_served");
+    std::fs::remove_file(data.join("web/index.html")).unwrap();
+    std::fs::remove_file(data.join("web/mine.js")).unwrap();
+
+    // 「看改好的」: a one-time code from the built-in page, a read-only token for the new tab
+    let r = act(&d, Some(&page), json!({"type": "web_preview"})).await;
+    assert_eq!(r.code, 200, "reason: preview_refused {}", r.body);
+    let code = r.json["code"].as_str().unwrap().to_owned();
+    let r = d
+        .form("/api/v1/web/preview/redeem", &format!("code={code}"), Some("http://evil.example"))
+        .await;
+    assert_ne!(r.code, 200, "reason: foreign_origin_redeemed {}", r.body);
+    let r = d.form("/api/v1/web/preview/redeem", &format!("code={code}"), None).await;
+    assert_eq!(r.code, 200, "reason: code_not_taken {}", r.body);
+    let tok = r.json["token"].as_str().unwrap().to_owned();
+    let r = d.form("/api/v1/web/preview/redeem", &format!("code={code}"), None).await;
+    assert_eq!(r.code, 401, "reason: code_taken_twice {}", r.body);
+    // it reads the real data and the style's state
+    let r = d.call("GET", "/api/v1/seats", Some(&tok), None).await;
+    assert_eq!(r.code, 200, "reason: preview_cannot_read {}", r.body);
+    let r = act(&d, Some(&tok), json!({"type": "web_state"})).await;
+    assert_eq!(r.code, 200, "reason: preview_state_refused {}", r.body);
+    // and writes nothing: no act but web_state, no other write route, no pairing route
+    for body in [
+        json!({"type": "web_apply"}),
+        json!({"type": "web_discard"}),
+        json!({"type": "web_restore", "to": "builtin"}),
+        json!({"type": "web_preview"}),
+        json!({"type": "seat_input", "seat_id": seat, "text": "hi"}),
+        json!({"type": "talk_limit_set"}),
+    ] {
+        let r = act(&d, Some(&tok), body.clone()).await;
+        assert_eq!(r.code, 403, "reason: preview_wrote {body} {}", r.body);
+    }
+    for (m, p) in [
+        ("POST", "/api/v1/sessions"),
+        ("POST", "/api/v1/pair/revoke"),
+        ("GET", "/api/v1/pair/status"),
+        ("GET", "/api/v1/previews"),
+        ("DELETE", "/api/v1/seats/x"),
+    ] {
+        let r = d.call(m, p, Some(&tok), Some("{}")).await;
+        assert_eq!(r.code, 403, "reason: preview_reached {m} {p} {}", r.body);
+    }
+    // never in a URL
+    let r = d.call("GET", &format!("/api/v1/seats?t={tok}"), Some(&tok), None).await;
+    assert_eq!(r.code, 400, "reason: token_in_url_taken {}", r.body);
+    // it ends with the pairing that opened it
+    let r = d.call("POST", "/api/v1/pair/revoke", Some(&page), None).await;
+    assert!(r.code < 300, "reason: revoke_refused {}", r.body);
+    let r = d.call("GET", "/api/v1/seats", Some(&tok), None).await;
+    assert_eq!(r.code, 401, "reason: preview_outlives_pairing {}", r.body);
 }

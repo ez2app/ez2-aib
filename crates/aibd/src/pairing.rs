@@ -289,6 +289,8 @@ pub struct PageAccess {
     /// person must answer in the moment (a dgrs seat's input, an approval) takes it
     /// (DECISION-council-pair-persist §2).
     pub carried: bool,
+    /// 自訂畫面「看改好的」: a read-only preview token ([`crate::web_preview`]), never a pairing.
+    pub preview: bool,
 }
 
 /// A confirmed credential as written for the carry-over: its digest, never the credential.
@@ -1390,6 +1392,7 @@ impl Pairing {
                 confirmed: false,
                 user_page: p.user_page,
                 carried,
+                preview: false,
             }),
             PairState::Confirmed => {
                 // a carried credential, once used, lives out its own lifetime
@@ -1401,6 +1404,7 @@ impl Pairing {
                     confirmed: true,
                     user_page: p.user_page,
                     carried,
+                    preview: false,
                 })
             }
             _ => None,
