@@ -640,10 +640,12 @@ pub struct Admins {
 }
 
 /// What [`admins_program`] said, read: only `admin` rows, only logins of their shape. A line out
-/// of shape and the list is not believed at all.
+/// of shape and the list is not believed at all. `cut` when the site gave more rows than
+/// [`ADMINS_MAX`] (it was asked for one more), whatever rows were left out after: the site was
+/// not read to the end (aeb5c L1).
 pub fn admins_read(said: &str) -> Result<Admins, String> {
     let mut list = Vec::new();
-    let mut cut = false;
+    let mut rows = 0usize;
     for line in said.lines() {
         let [is, login, name] = line.split('\t').collect::<Vec<_>>()[..] else {
             return Err("login_admins_unread: a line out of shape".to_owned());
@@ -653,16 +655,16 @@ pub fn admins_read(said: &str) -> Result<Admins, String> {
             "other" => false,
             _ => return Err("login_admins_unread: a line out of shape".to_owned()),
         };
-        if !admin || !proof::login_ok(login) {
+        rows += 1;
+        if !admin || !proof::login_ok(login) || list.len() == ADMINS_MAX {
             continue;
-        }
-        if list.len() == ADMINS_MAX {
-            cut = true;
-            break;
         }
         list.push((login.to_owned(), shown_name(name, login)));
     }
-    Ok(Admins { list, cut })
+    Ok(Admins {
+        list,
+        cut: rows > ADMINS_MAX,
+    })
 }
 
 /// Read-only, as the site's user through its own command line: [`admins_program`], read.
@@ -1237,7 +1239,11 @@ mod tests {
         let mut site = Wp::new();
         site.mu = Some(b"<?php // the reviewed one before N3\n".to_vec());
         site.mu_sha = Some(MU_PLUGIN_SHA256_BEFORE.to_owned());
-        assert_eq!(mu_state(&mut site, &spec()).unwrap(), MuState::Older);
+        assert_eq!(
+            mu_state(&mut site, &spec()).unwrap(),
+            MuState::Older,
+            "reason: older_plugin_known"
+        );
         assert!(check(&mut site, &spec(), DOMAIN, "ops").is_ok());
         assert_eq!(ensure_mu_plugin(&mut site, &spec()).unwrap(), "written");
         assert_eq!(site.mu.as_deref(), Some(MU_PLUGIN.as_bytes()));
@@ -1256,7 +1262,8 @@ mod tests {
         let mut site = Wp::new();
         site.users.push(("Ops.Admin@shop-1".to_owned(), true));
         for login in ["ops", "Ops.Admin@shop-1"] {
-            keep_hash(&mut site, &spec(), DOMAIN, login, PLAN_HASH).unwrap();
+            keep_hash(&mut site, &spec(), DOMAIN, login, PLAN_HASH)
+                .unwrap_or_else(|e| panic!("reason: hash_kept {login}: {e}"));
             let key = format!("ez2_otl_{PLAN_HASH}");
             assert_eq!(site.transients.get(&key).map(String::as_str), Some(login));
         }
@@ -1394,10 +1401,49 @@ mod tests {
                 .collect()
         };
         let fifty = admins_read(&rows(50)).unwrap();
-        assert_eq!((fifty.list.len(), fifty.cut), (50, false));
+        assert_eq!(
+            (fifty.list.len(), fifty.cut),
+            (50, false),
+            "reason: fifty_not_cut"
+        );
         let more = admins_read(&rows(51)).unwrap();
-        assert_eq!((more.list.len(), more.cut), (50, true));
-        assert!(admins_answer(&more).starts_with("admins ok count=50 cut=yes\n"));
+        assert_eq!(
+            (more.list.len(), more.cut),
+            (50, true),
+            "reason: fifty_one_cut"
+        );
+        assert!(
+            admins_answer(&more).starts_with("admins ok count=50 cut=yes\n"),
+            "reason: fifty_one_said_cut"
+        );
+    }
+
+    /// The site gave all it was asked for (fifty-one rows): the list is cut even when a row is
+    /// left out, an `other` or a login out of shape (aeb5c L1). Fifty rows with one left out
+    /// is the whole site.
+    #[test]
+    fn fifty_one_rows_are_a_cut_list_whatever_is_left_out() {
+        let rows = |n: usize, odd: &str| -> String {
+            let mut s: String = (0..n - 1)
+                .map(|i| format!("admin\tu{i}\t{}\n", b64("n")))
+                .collect();
+            s.push_str(odd);
+            s
+        };
+        for odd in ["other\teditor\tRWQ=\n", "admin\tb ad\tbg==\n"] {
+            let full = admins_read(&rows(51, odd)).unwrap();
+            assert_eq!(
+                (full.list.len(), full.cut),
+                (50, true),
+                "reason: fifty_one_rows_cut {odd:?}"
+            );
+            let whole = admins_read(&rows(50, odd)).unwrap();
+            assert_eq!(
+                (whole.list.len(), whole.cut),
+                (49, false),
+                "reason: fifty_rows_whole {odd:?}"
+            );
+        }
     }
 
     /// Read only, as the site's user, through the site's own command line; the program asks
@@ -1405,7 +1451,10 @@ mod tests {
     #[test]
     fn the_admins_are_read_as_the_site_without_writing() {
         let p = admins_program();
-        assert!(p.contains("get_users(array('capability' => 'manage_options', 'number' => 51,"));
+        assert!(
+            p.contains("get_users(array('capability' => 'manage_options', 'number' => 51,"),
+            "reason: asks_capability"
+        );
         assert!(p.contains("user_can($u, 'manage_options') ? 'admin' : 'other'"));
         assert!(!p.contains("user_email") && !p.contains("->ID"));
         let mut site = Wp::new();

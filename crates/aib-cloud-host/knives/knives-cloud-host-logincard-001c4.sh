@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: job=cloud-host-knives
-# LC1-LC18 (001c4 12-12, SPEC-site-login-card-39ac5-1211 r8 §二.2, §七): the host half of the login
+# LC1-LC19 (001c4 12-12, SPEC-site-login-card-39ac5-1211 r8 §二.2, §七): the host half of the login
 # card. A login link names its login, of a WordPress login's shape, signed after the hash; the old
 # form of three words is no plan; root's worker hands a signed login link to the login's own code,
 # which keeps the plan's hash on standard input; `login-admins` lists only who can manage_options,
@@ -68,7 +68,8 @@ k loginlink.rs '        .filter(|c| !hidden_char(*c))' \
   "        .filter(|c| !hidden_char(*c) || *c == '\\u{202E}') // knife" \
   loginlink::tests::the_admins_listed_are_those_who_manage_options_only
 # LC15 more than fifty are listed
-k loginlink.rs '        if list.len() == ADMINS_MAX {' '        if list.len() == ADMINS_MAX + 1 { // knife' \
+k loginlink.rs '        if !admin || !proof::login_ok(login) || list.len() == ADMINS_MAX {' \
+  '        if !admin || !proof::login_ok(login) || list.len() == ADMINS_MAX + 1 { // knife' \
   loginlink::tests::the_admins_listed_are_those_who_manage_options_only
 # LC16 a card that is not the owner's lists the administrators
 k cardcall.rs '            if ask == Ask::LoginAdmins {' '            if ask == Ask::LoginAdmins && false { // knife' \
@@ -81,4 +82,8 @@ k ez2-onetime-login.php "' outcome=' . \$how);" "' outcome=' . \$how . ' key=' .
 k loginlink.rs '        Some(sha) if sha == MU_PLUGIN_SHA256_BEFORE => Ok(MuState::Older),' \
   '        Some(sha) if sha == MU_PLUGIN_SHA256_BEFORE && sha.is_empty() => Ok(MuState::Older), // knife' \
   loginlink::tests::an_older_reviewed_plugin_is_replaced
-echo "knives-cloud-host-logincard-001c4: 18 bit"
+# LC19 (aeb5c L1) fifty-one rows with one left out are taken for the whole site: cut only past fifty admins
+k loginlink.rs '        cut: rows > ADMINS_MAX,' \
+  '        cut: rows > ADMINS_MAX && said.lines().filter(|l| l.starts_with("admin\t") && l.split("\t").nth(1).is_some_and(proof::login_ok)).count() > ADMINS_MAX, // knife' \
+  loginlink::tests::fifty_one_rows_are_a_cut_list_whatever_is_left_out
+echo "knives-cloud-host-logincard-001c4: 19 bit"

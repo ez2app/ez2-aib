@@ -319,7 +319,7 @@ mod tests {
                 include_str!("../fixtures/site-ops/plan-login-link.txt"),
             ),
         ] {
-            let out = plan(&b.0, action).unwrap();
+            let out = plan(&b.0, action).unwrap_or_else(|e| panic!("reason: plan_of {action}: {e}"));
             assert_eq!(keys(&out), keys(want), "reason: lines_of {action}");
             assert!(want.contains(&format!("\naction {action}\n")));
         }
