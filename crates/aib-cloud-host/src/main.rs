@@ -182,7 +182,8 @@ mod site_push_tar;
 mod site_remove_op;
 #[cfg(unix)]
 mod sitednscmd;
-// own_host_key / ensure_own are for `site ssh-login` (aeb5c), which is not here yet
+// own_host_key / ensure_own are for `site ssh-login` (aeb5c), which is not here yet; recorded / own
+// are ssh people's (r21d), one file since the next-r21d merge
 #[cfg(unix)]
 #[allow(dead_code)]
 mod sitehostkey;
@@ -206,9 +207,6 @@ mod siteusercron;
 mod siteverify;
 #[cfg(unix)]
 mod speccmd;
-// P2a-1: what P2a-2's `ssh-key` command writes with; nothing calls it until then
-#[cfg(unix)]
-mod sitehostkey;
 #[cfg(unix)]
 mod sshkeycmd;
 #[cfg(unix)]
