@@ -240,8 +240,10 @@ pub fn pace(recent: &[(i64, String)], now: i64, person: bool) -> Result<(), &'st
 /// says why): a post a seat wrote, aibd's bringing a seat's answer back included, does not call
 /// one. The owner's own post from this run's built-in page does.
 pub fn host_person_only(sender_is_person: bool, to_mode: Option<&str>) -> Option<&'static str> {
+    if !sender_is_person && to_mode == Some("site") {
+        return Some(crate::seat_send::SITE_PERSON_ONLY);
+    }
     (!sender_is_person && to_mode == Some("host")).then_some(crate::seat_send::HOST_PERSON_ONLY)
-        .or((!sender_is_person && to_mode == Some("site")).then_some(crate::seat_send::SITE_PERSON_ONLY))
 }
 
 /// Why a called seat cannot get a post from this sender, if it cannot. (A page held to safe

@@ -38,8 +38,8 @@ ss '    if to_mode == Some("site") {' \
    '    if false && to_mode == Some("site") { // knife' \
    no_seat_reaches_a_site_seat_and_the_owners_row_does
 # SI3 a seat's post in a conversation calls a site seat
-th '        .or((!sender_is_person && to_mode == Some("site")).then_some(crate::seat_send::SITE_PERSON_ONLY))' \
-   '        .or((false && !sender_is_person && to_mode == Some("site")).then_some(crate::seat_send::SITE_PERSON_ONLY)) // knife' \
+th '    if !sender_is_person && to_mode == Some("site") {' \
+   '    if false && !sender_is_person && to_mode == Some("site") { // knife' \
    no_seat_reaches_a_site_seat_and_the_owners_row_does
 # SI4 a site seat is told the other seats' words of its conversations
 cu '    mode == Some("host") || mode == Some("site")' \
@@ -58,8 +58,8 @@ ss '    matches!(mode, Some("host") | Some(crate::site_seat::MODE))' \
    '    matches!(mode, Some("host")) || (false && mode == Some(crate::site_seat::MODE)) // knife' \
    no_seat_reaches_a_site_seat_and_the_owners_row_does
 # SI8 a mail reminder is typed into a site seat
-mn '    mode != Some(crate::site_seat::MODE)' \
-   '    (true || mode != Some(crate::site_seat::MODE)) // knife' \
+mn '    if mode == Some(crate::site_seat::MODE) {' \
+   '    if false && mode == Some(crate::site_seat::MODE) { // knife' \
    no_seat_reaches_a_site_seat_and_the_owners_row_does
 # SI9 a site seat's box lists another seat's rows (message_inbox / message_read)
 ms '                Ok(Ok(m)) => crate::seat_send::person_only(m.and_then(|m| m.mode).as_deref()),' \

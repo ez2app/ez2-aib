@@ -217,8 +217,10 @@ pub enum Step {
 /// seat (it takes the owner's words only: no aibd line is typed into it, afb95 12-11 item 6,
 /// aeb5c 12-11).
 pub fn nudge_takes(mode: Option<&str>, dgrs_on: bool) -> bool {
-    mode != Some(crate::site_seat::MODE)
-        && crate::seat_input::mode_takes_input(mode, dgrs_on)
+    if mode == Some(crate::site_seat::MODE) {
+        return false;
+    }
+    crate::seat_input::mode_takes_input(mode, dgrs_on)
 }
 
 pub fn step(takes_input: bool, under_hour: bool) -> Step {

@@ -2197,7 +2197,14 @@ mod tests {
     /// a timed sentence and a 1.x move are refused; the owner's own queued row is written.
     #[test]
     fn no_seat_reaches_a_site_seat_and_the_owners_row_does() {
-        for from in [Some("safe"), Some("work"), Some("dgrs"), Some("host"), Some("site"), None] {
+        for from in [
+            Some("safe"),
+            Some("work"),
+            Some("dgrs"),
+            Some("host"),
+            Some("site"),
+            None,
+        ] {
             for dgrs_on in [false, true] {
                 assert_eq!(
                     may_send(from, Some("site"), dgrs_on),
@@ -2242,9 +2249,22 @@ mod tests {
         assert_eq!(may_send(Some("site"), Some("safe"), false), Ok(()));
         // it reads as a host seat: the owner's rows only (messages::host_reader, threads
         // Sender.host); no other mode does
-        assert!(person_only(Some("site")), "reason: a_site_seat_reads_every_row");
-        assert!(person_only(Some("host")), "reason: a_host_seat_reads_every_row");
-        for m in [None, Some("safe"), Some("work"), Some("dgrs"), Some("Site"), Some("")] {
+        assert!(
+            person_only(Some("site")),
+            "reason: a_site_seat_reads_every_row"
+        );
+        assert!(
+            person_only(Some("host")),
+            "reason: a_host_seat_reads_every_row"
+        );
+        for m in [
+            None,
+            Some("safe"),
+            Some("work"),
+            Some("dgrs"),
+            Some("Site"),
+            Some(""),
+        ] {
             assert!(!person_only(m), "reason: {m:?}_reads_the_owners_rows_only");
         }
         assert!(
