@@ -12,7 +12,7 @@
 mod harness;
 #[path = "support/host_seat_open.rs"]
 mod host_seat;
-use harness::{read_log, seat_dir, text_of, Daemon, Reply};
+use harness::{log_with, seat_dir, text_of, Daemon, Reply};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -145,7 +145,7 @@ async fn a_dropped_file_reaches_the_seat_as_a_path_and_a_host_seat_takes_none() 
         std::fs::read_to_string(cwd.join("附件").join(".gitignore")).unwrap(),
         "*\n"
     );
-    let log = read_log(&cwd);
+    let log = log_with(&cwd, 1);
     let said = text_of(&log.last().unwrap().1);
     assert!(
         said.contains("「報告忽略.pdf」(檔名是檔案自己帶的字)· PDF"),
