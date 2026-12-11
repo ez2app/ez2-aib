@@ -1029,10 +1029,12 @@ pub fn names_between(
 }
 
 /// The one count of what `head` brings into the repository at `dir` ([`merge_back`]'s list and
-/// [`names_between`]'s): `git log -m --no-renames --name-only --format= -z <head> ^<each of
-/// not> ^HEAD`. Every commit to merge, each against every parent (-m: a merge commit the seat
-/// made counts too), renames as delete + add; `^HEAD` leaves out what the author's branch
-/// already has (a base the seat took in is not its work). Sorted, each name once.
+/// [`names_between`]'s): `git log --diff-merges=dense-combined --no-renames --name-only
+/// --format= -z <head> ^<each of not> ^HEAD`. Every commit to merge, renames as delete + add;
+/// `^HEAD` leaves out what the author's branch already has. A merge commit lists only the files
+/// that differ from every parent (18992 12-11: seats align with merge, never rebase, so a merge
+/// that takes the base in is the rule): a file brought unchanged from the base is not the seat's
+/// work, a conflict the seat solved its own way is. Sorted, each name once.
 fn names_brought(
     dir: &Path,
     hooks: &Path,
@@ -1042,7 +1044,7 @@ fn names_brought(
     let nots: Vec<String> = not.iter().map(|n| format!("^{n}")).collect();
     let mut args = vec![
         "log",
-        "-m",
+        "--diff-merges=dense-combined",
         "--no-renames",
         "--name-only",
         "--format=",
@@ -1789,6 +1791,50 @@ mod tests {
                 "reason: {which}_not_kept"
             );
         }
+    }
+
+    /// The base taken in by a real merge commit (18992 12-11): base.txt comes unchanged from the
+    /// author's branch and is not the seat's; a file the seat changed in the merge itself is
+    #[test]
+    fn a_merge_commit_brings_only_what_the_seat_made_in_it() {
+        let (r, _data, hooks, tree) = flow_copy("wt10");
+        let t = "dft_00000000000000bb";
+        let claim = keep_head(&tree, &hooks, t, FlowHead::Claim).unwrap();
+        commit_file(r.path(), "base.txt");
+        commit_file(r.path(), "shared.txt");
+        commit_file(&tree, "b.txt");
+        let pull = |extra: &[&str]| {
+            let mut a = vec![
+                "-c",
+                "protocol.file.allow=always",
+                "pull",
+                "-q",
+                "--no-ff",
+                "--no-rebase",
+            ];
+            a.extend_from_slice(extra);
+            a.extend(["origin", "main"]);
+            g(&tree, &a);
+        };
+        pull(&["--no-edit"]);
+        let done = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
+        assert_eq!(
+            names_between(r.path(), &hooks, &claim, &done).unwrap(),
+            vec!["b.txt"],
+            "reason: base_taken_in_by_merge_counted"
+        );
+        // the seat takes the base in again and changes the base's file inside the merge
+        commit_file(r.path(), "more.txt");
+        pull(&["--no-commit"]);
+        std::fs::write(tree.join("shared.txt"), "the seat's own way").unwrap();
+        g(&tree, &["add", "-A"]);
+        g(&tree, &["commit", "-q", "--no-edit"]);
+        let done = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
+        assert_eq!(
+            names_between(r.path(), &hooks, &claim, &done).unwrap(),
+            vec!["b.txt", "shared.txt"],
+            "reason: a_change_made_in_the_merge_not_counted"
+        );
     }
 
     /// §3 (18992 L1): the claim head is kept under the ticket's own ref, so the hand-in is still

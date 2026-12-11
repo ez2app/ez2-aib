@@ -12,6 +12,14 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 ck() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib seat_worktree::tests::; }
 
+# SF6 (18992 12-11) -m: a merge commit lists the base's files it brought unchanged
+ck '        "--diff-merges=dense-combined",' \
+   '        "-m", // knife' \
+   a_merge_commit_brings_only_what_the_seat_made_in_it
+# SF7 no diff for merges: a change the seat made inside a merge is not counted
+ck '        "--diff-merges=dense-combined",' \
+   '        "--diff-merges=off", // knife' \
+   a_merge_commit_brings_only_what_the_seat_made_in_it
 # SF1 (18992 L1) no ^HEAD: what the seat took in from the author's branch is counted as its work
 ck '    args.push("^HEAD");' \
    '    // knife: no ^HEAD' \
