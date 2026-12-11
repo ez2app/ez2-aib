@@ -2944,6 +2944,31 @@ mod tests {
         );
     }
 
+    /// afb95 REVIEW ef01b0ff7 N2: the breakdown's acts (FLOW 5.1) answer the built-in page in
+    /// this pairing only: a user folder page or a pairing carried over an update is 403
+    /// page_only before anything of dev_flow_split is called.
+    #[test]
+    fn the_breakdown_acts_answer_the_built_in_page_in_this_pairing_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("            | crate::dev_flow_split::NEEDS_SET,\n        ) => {")
+            .expect("reason: arm_moved");
+        let end = src[at..].find("\n        }\n").expect("reason: arm_end");
+        let arm = &src[at..at + end];
+        let gate = arm
+            .find(concat!(
+                "held_as_user_page(&page).await || page.carried;\n",
+                "            if split_page_elsewhere {\n",
+                "                return refuse(",
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_breaks_down");
+        let called = arm
+            .find("return crate::dev_flow_split::page_act(st, page, body).await;")
+            .expect("reason: arm_does_not_answer");
+        assert!(gate < called, "reason: answered_before_the_gate");
+        assert!(arm.contains("\"page_only\""));
+    }
+
     /// DESIGN-page-gh-view-1a93b r1 §2: the page's gh_view arm refuses a user folder page and
     /// lets a carried pairing read (it is the one page act that does).
     #[test]

@@ -133,7 +133,7 @@ pub const ASK_ID_PREFIX: &str = "dfa_";
 pub const SPLIT_KEY_PREFIX: &str = "flow-split:";
 /// The send key of a 請停: this, the 先不做's id and the span's.
 pub const STOP_KEY_PREFIX: &str = "flow-stop:";
-/// The send key of 加回來's note: this and the 加回來's id.
+/// The send key of 加回來's note: this, the 加回來's id and the task's (one a task).
 pub const BACK_KEY_PREFIX: &str = "flow-back:";
 
 // ---- who may send what ----
@@ -222,6 +222,20 @@ const NOT_BREAKER: &str =
 /// 403 `not_breaker`: before anything of the tree is read.
 fn not_breaker() -> Refused {
     Refused::new(StatusCode::FORBIDDEN, "not_breaker", NOT_BREAKER)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests only: what happens between an act's checks and its write (afb95 REVIEW ef01b0ff7
+    /// L1, 18992 REVIEW 5.1 碼 L1), once.
+    static BETWEEN: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn between() {
+    if let Some(f) = BETWEEN.with(|b| b.borrow_mut().take()) {
+        f();
+    }
 }
 
 /// The refusal a seat's token gets for `body` before anything is read ([`who_may`]).
@@ -978,6 +992,7 @@ fn submit_answer(cx: &SplitCx<'_>, seat: &str, body: &Value, fresh: Fresh) -> Sa
         id: fresh.id,
         project: b.project,
         draft_version: b.draft_version,
+        breaker_row: breaker.named.map(|n| n.id),
         tree_json: c.tree_json,
         rows_skipped_json: c.rows_skipped_json,
         who,
@@ -985,8 +1000,10 @@ fn submit_answer(cx: &SplitCx<'_>, seat: &str, body: &Value, fresh: Fresh) -> Sa
         items: c.items,
         needs: c.needs,
     };
+    #[cfg(test)]
+    between();
     let w = db
-        .submit_breakdown(nb, key, kept, breakdown_done)
+        .submit_breakdown(nb, key, kept, sha256_hex, breakdown_done)
         .map_err(read_failed)?;
     if let Wrote::New(row) = &w {
         journal_new(&db, cx.store, FlowTable::Breakdowns, &row.id);
@@ -1193,6 +1210,12 @@ fn tests_answer(cx: &SplitCx<'_>, key_who: &str, by: &str, body: &Value, fresh: 
             "怎麼試 is confirmed on a minor item (小項目)",
         ));
     }
+    // afb95 REVIEW ef01b0ff7 N1: an older breakdown's item opens no window
+    let tree = current_tree(&db, &item.project).map_err(read_failed)?;
+    let in_tree = tree.is_some_and(|t| t.items.iter().any(|i| i.id == item.id));
+    if !in_tree {
+        return refused_as(FlowRefused::NotCurrent);
+    }
     let sha = tests_sha(&item);
     if sha != b.sha256 {
         return refused_as(FlowRefused::TestsChanged);
@@ -1264,17 +1287,18 @@ fn under(tree: &Tree, item: &str) -> Vec<String> {
     out
 }
 
-/// The tasks under `item` (it too) a seat works now.
-fn running_under(db: &FlowDb, item: &ItemRow) -> Result<Vec<Running>, Refused> {
+/// The tasks under `item` (it too) a seat works now, and the run of every item under it (the
+/// 先不做's own write refuses a span of one opened since, 18992 REVIEW 5.1 碼 L1).
+fn running_under(db: &FlowDb, item: &ItemRow) -> Result<(Vec<Running>, Vec<String>), Refused> {
     let Some(tree) = current_tree(db, &item.project).map_err(read_failed)? else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     };
     let runs: Vec<String> = under(&tree, &item.id)
         .iter()
         .map(|id| format!("{}{id}", crate::dev_flow_api::RUN_PREFIX))
         .collect();
     let open = db.open_spans().map_err(read_failed)?;
-    Ok(open
+    let running: Vec<Running> = open
         .into_iter()
         .filter(|s| runs.contains(&s.run))
         .map(|s| Running {
@@ -1289,7 +1313,8 @@ fn running_under(db: &FlowDb, item: &ItemRow) -> Result<Vec<Running>, Refused> {
             who: s.who,
             cell: s.cell,
         })
-        .collect())
+        .collect();
+    Ok((running, runs))
 }
 
 fn defer_json(d: &DeferRow) -> Value {
@@ -1349,7 +1374,7 @@ fn defer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said
     let Some(item) = db.item(&b.item).map_err(read_failed)? else {
         return refused_as(FlowRefused::ItemMissing);
     };
-    let running = running_under(&db, &item)?;
+    let (running, runs) = running_under(&db, &item)?;
     let shown: Vec<Value> = running.iter().map(Running::json).collect();
     if !running.is_empty() && !b.running_ok {
         return answer(
@@ -1384,12 +1409,15 @@ fn defer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said
         tree_rev: b.tree_rev,
         who: who.to_owned(),
         close: planned.as_ref().map(|p| p.close.clone()).unwrap_or_default(),
+        runs,
     };
     let stopped = Value::Array(shown);
     let kept_stopped = stopped.clone();
     let done = move |rows: &[DeferRow]| {
         kept_text(StatusCode::OK, &defers_said(rows, ("stopped", &kept_stopped)))
     };
+    #[cfg(test)]
+    between();
     let w = db.defer_item(d, key, kept, done).map_err(read_failed)?;
     if let Wrote::New(rows) = &w {
         if let (Some(k), Some(p)) = (cx.keeper.as_ref(), planned.as_ref()) {
@@ -1444,9 +1472,33 @@ fn resume(db: &FlowDb, keeper: &Arc<Keeper>, item: &str) -> Option<Running> {
     }
 }
 
+/// The tasks 加回來 may open again: every item under each item brought back, in the tree now,
+/// that is not put aside still, itself or above (18992 REVIEW 5.1 碼 M1: a major's tasks the
+/// 先不做 stopped come back; one the person put aside on its own stays).
+fn back_tasks(db: &FlowDb, rows: &[DeferRow]) -> Result<Vec<String>, Refused> {
+    let Some(first) = rows.first() else {
+        return Ok(Vec::new());
+    };
+    let Some(tree) = current_tree(db, &first.project).map_err(read_failed)? else {
+        return Ok(Vec::new());
+    };
+    let view = db.split_view(&first.project).map_err(read_failed)?;
+    let defers = view.map(|v| v.defers).unwrap_or_default();
+    let aside = last_defers(&defers);
+    let mut out: Vec<String> = Vec::new();
+    for r in rows {
+        for id in under(&tree, &r.item) {
+            if !out.contains(&id) && !out_now(&tree.items, &aside, &id) {
+                out.push(id);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// `dev_flow_item_undefer` (the page): the store brings it back to the place it had, with the
-/// flow's own 先不做 above it (aeb5c r1 M3); a task's interrupted span opens again in its cell
-/// and the seat is told.
+/// flow's own 先不做 above it (aeb5c r1 M3); each task under it whose span the 先不做 ended
+/// opens again in its cell and its seat is told, a note a task.
 fn undefer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let db = cx.db()?;
     let b: UndeferBody = parse(body, UNDEFER_TAKES)?;
@@ -1467,8 +1519,10 @@ fn undefer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sa
     let w = db.undefer_item(d, key, kept, done).map_err(read_failed)?;
     let mut resumed: Vec<Value> = Vec::new();
     if let (Wrote::New(rows), Some(k)) = (&w, cx.keeper.as_ref()) {
-        for r in rows {
-            let Some(back) = resume(&db, k, &r.item) else {
+        let first = rows.first().map(|r| r.id.clone()).unwrap_or_default();
+        // written already: a read that fails now opens nothing again, the answer stands
+        for item in back_tasks(&db, rows).unwrap_or_default() {
+            let Some(back) = resume(&db, k, &item) else {
                 continue;
             };
             resumed.push(back.json());
@@ -1476,7 +1530,7 @@ fn undefer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sa
                 cx.tell(Note {
                     seat: seat.to_owned(),
                     text: back_words(&back.item, back.n, &back.cell),
-                    key: format!("{BACK_KEY_PREFIX}{}", r.id),
+                    key: format!("{BACK_KEY_PREFIX}{first}:{item}"),
                 });
             }
         }
@@ -1837,8 +1891,8 @@ mod tests {
     use aib_core::flowrec::event::BREAKDOWN_MADE;
     use aib_core::ports::BootClock;
     use aib_store::flow::{
-        DraftLock, DraftRow, Filer, NewPoint, NewTicket, PointRow, Put, StepRow, StepWrite,
-        TalkRow, TicketKind, PERSON, POINT_DECIDED, POINT_NOT_THIS, SOURCE_HUMAN_PAGE,
+        DraftLock, DraftRow, Filer, ItemEdit, NewPoint, NewTicket, PointRow, Put, StepRow,
+        StepWrite, TalkRow, TicketKind, PERSON, POINT_DECIDED, POINT_NOT_THIS, SOURCE_HUMAN_PAGE,
     };
     use aib_store::{Member, ThreadRow};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -2028,6 +2082,11 @@ mod tests {
         /// A project with its talk ([`THREAD`], `members`, the first the collector), points
         /// `q1` and `q2` (the person's, settled) and its draft version 1 confirmed.
         fn ready(&self, members: &[&str]) -> String {
+            self.ready_as(members[0], members)
+        }
+
+        /// [`Here::ready`] with `collector` as the talk's collector, in `members` or not.
+        fn ready_as(&self, collector: &str, members: &[&str]) -> String {
             let b = json!({
                 "type": crate::dev_flow::CREATE,
                 "name": "Kiwi Orchard",
@@ -2049,7 +2108,7 @@ mod tests {
                 id: "dfc_1".to_owned(),
                 project: p.clone(),
                 thread_id: THREAD.to_owned(),
-                collector: format!("seat:{}", members[0]),
+                collector: format!("seat:{collector}"),
                 set_by: PAGE.to_owned(),
                 at: AT.to_owned(),
             };
@@ -2105,33 +2164,7 @@ mod tests {
 
         /// The next draft version made and confirmed.
         fn confirmed(&self, p: &str, id: &str) -> i64 {
-            let d = DraftRow {
-                id: id.to_owned(),
-                project: p.to_owned(),
-                version: 0,
-                rows_json: String::new(),
-                sha256: String::new(),
-                made_at: AT.to_owned(),
-                lock: None,
-            };
-            let made = self
-                .db
-                .make_draft(d, key(PAGE, id), crate::dev_flow_talk::draft_rows, draft_kept)
-                .expect("make");
-            let Put::New(d) = made else {
-                panic!("reason: draft_not_made");
-            };
-            let lock = DraftLock {
-                who: PERSON.to_owned(),
-                at: AT.to_owned(),
-            };
-            let k = format!("{id}-lock");
-            let locked = self
-                .db
-                .lock_draft(p.to_owned(), d.version, d.sha256, lock, key(PAGE, &k), draft_kept)
-                .expect("lock");
-            assert!(matches!(locked, Put::New(_)), "reason: draft_not_locked");
-            d.version
+            confirm_next(&self.db, p, id)
         }
 
         /// The id of the item keyed `k` in the tree now.
@@ -2178,6 +2211,38 @@ mod tests {
         fn notes(&self) -> Vec<Note> {
             self.tell.replace(Vec::new())
         }
+    }
+
+    /// The next draft version of `p` made and confirmed (a test's own, or one made between an
+    /// act's checks and its write).
+    fn confirm_next(db: &FlowDb, p: &str, id: &str) -> i64 {
+        let d = DraftRow {
+            id: id.to_owned(),
+            project: p.to_owned(),
+            version: 0,
+            rows_json: String::new(),
+            sha256: String::new(),
+            made_at: AT.to_owned(),
+            lock: None,
+        };
+        let rows = crate::dev_flow_talk::draft_rows;
+        let made = db
+            .make_draft(d, key(PAGE, id), rows, draft_kept)
+            .expect("make");
+        let Put::New(d) = made else {
+            panic!("reason: draft_not_made");
+        };
+        let lock = DraftLock {
+            who: PERSON.to_owned(),
+            at: AT.to_owned(),
+        };
+        let k = format!("{id}-lock");
+        let (v, sha) = (d.version, d.sha256);
+        let locked = db
+            .lock_draft(p.to_owned(), v, sha, lock, key(PAGE, &k), draft_kept)
+            .expect("lock");
+        assert!(matches!(locked, Put::New(_)), "reason: draft_not_locked");
+        v
     }
 
     fn text(v: &Value) -> String {
@@ -2472,6 +2537,14 @@ mod tests {
         assert_eq!(tree_now.items.len(), 9, "reason: tree_reads_every_item");
         let old = ok(read_answer(&h.cx(), &p, Some(1)));
         assert_eq!(old["items"].as_array().map(Vec::len), Some(8), "reason: old_version_lost");
+        // 18992 REVIEW 5.1 碼 N1: version 1's item moves nothing
+        let old_parent = h.db.item(&first).expect("read").and_then(|i| i.parent);
+        let mv = json!({
+            "type": ITEM_MOVE, "item": first, "parent": old_parent, "position": 1,
+            "tree_rev": h.tree_rev(&p), "idem_key": "mv1",
+        });
+        let not_current = (StatusCode::CONFLICT, "not_current".to_owned());
+        assert_eq!(code(&h.moved(&mv)), not_current, "reason: old_item_moved");
         // a claim on version 1's task is not of the tree now; one on version 2's closes 重拆
         let claim = |id: &str, item: &str| NewTicket {
             id: id.to_owned(),
@@ -2527,6 +2600,25 @@ mod tests {
         assert_eq!(code(&got), (StatusCode::FORBIDDEN, "how_to_test_locked".to_owned()));
         ok(h.seat(A, &submit(&p, 1, tree(), "b3")));
         assert_eq!(h.view(&p)["items"][3]["tests_locked"], true, "reason: lock_not_kept");
+        // 18992 REVIEW 5.1 碼 N2: 怎麼試 changed on the page since is not locked, on the page
+        // nor for a breakdown
+        let s1 = h.id(&p, "s1");
+        let rev = h.db.item(&s1).expect("read").expect("s1").rev;
+        let e = ItemEdit {
+            id: s1.clone(),
+            rev,
+            name: None,
+            how_to_test: Some("人改過的試法".to_owned()),
+            est_min: None,
+            tests: None,
+        };
+        let edited = h.db.edit_item(e, key(PAGE, "e1"), kept, |i| i.id.clone());
+        assert!(matches!(edited, Ok(Wrote::New(_))), "reason: not_edited");
+        assert_eq!(h.view(&p)["items"][3]["tests_locked"], false, "reason: lock_after_edit");
+        let mut anew = tree();
+        anew[3]["how_to_test"] = json!(["AI 的新試法"]);
+        let taken = h.seat(A, &submit(&p, 1, anew, "b4"));
+        assert_eq!(code(&taken).0, StatusCode::OK, "reason: lock_kept_after_edit");
         let task = h.id(&p, "t1");
         let not = json!({ "type": TESTS_CONFIRM, "item": task, "sha256": sha, "idem_key": "c2" });
         assert_eq!(code(&h.page(&not)), (StatusCode::BAD_REQUEST, "not_minor".to_owned()));
@@ -2791,6 +2883,10 @@ mod tests {
             assert!(js.contains(lang), "reason: lang {lang}");
         }
         assert!(js.contains("altKey") && js.contains("ArrowUp"), "reason: no_keys");
+        // 18992 REVIEW 5.1 碼 L2: 重拆 asks first, with what it clears
+        let again = "addEventListener('click', () => { S.againAsk = true; draw(); });";
+        assert!(js.contains(again), "reason: again_without_confirm");
+        assert!(js.contains("fill(W.again_sure, { d, n })"), "reason: again_without_counts");
         // the page's words are the glossary's ui.devflow.split.*, four languages each
         let glossary = include_str!("../../../docs/i18n/GLOSSARY-aib2.json");
         let g: Value = serde_json::from_str(glossary).expect("json");
@@ -2808,5 +2904,173 @@ mod tests {
             n += 1;
         }
         assert!(n >= 50, "reason: glossary_not_read");
+    }
+
+    // DSP18 (afb95 REVIEW ef01b0ff7 L1) the breaker and the draft aibd checked are read again
+    // in the write: another breaker named, or a newer draft confirmed, between the checks and
+    // the write is 409 and nothing is written
+    #[test]
+    fn a_breakdown_checked_before_a_new_breaker_or_draft_is_not_written() {
+        let h = here();
+        let p = h.ready(&[A, B]);
+        let (db, q) = (h.db.clone(), p.clone());
+        BETWEEN.with(|b| {
+            *b.borrow_mut() = Some(Box::new(move || {
+                let row = BreakerRow {
+                    id: "dfk_between".to_owned(),
+                    project: q,
+                    breaker: format!("seat:{B}"),
+                    set_by: PAGE.to_owned(),
+                    at: AT.to_owned(),
+                };
+                let w = db.set_breaker(row, key(PAGE, "k-between"), kept, |b| b.id.clone());
+                assert!(matches!(w, Ok(Wrote::New(_))), "reason: breaker_not_set");
+            }));
+        });
+        let got = h.seat(A, &submit(&p, 1, tree(), "b1"));
+        let changed = (StatusCode::CONFLICT, "breaker_changed".to_owned());
+        assert_eq!(code(&got), changed, "reason: old_breaker_written");
+        assert!(h.db.breakdown(&p, 1).expect("read").is_none(), "reason: written");
+        let (db, q) = (h.db.clone(), p.clone());
+        BETWEEN.with(|b| {
+            *b.borrow_mut() = Some(Box::new(move || {
+                assert_eq!(confirm_next(&db, &q, "dfd_2"), 2, "reason: draft_not_made");
+            }));
+        });
+        let got = h.seat(B, &submit(&p, 1, tree(), "b2"));
+        let changed = (StatusCode::CONFLICT, "draft_changed".to_owned());
+        assert_eq!(code(&got), changed, "reason: old_draft_written");
+        assert!(h.db.breakdown(&p, 1).expect("read").is_none(), "reason: written");
+    }
+
+    // DSP19 (afb95 REVIEW ef01b0ff7 L2) a breaker not in the thread now (the collector, gone
+    // from it) hands in nothing: 403 not_breaker, nothing written
+    #[test]
+    fn a_breaker_out_of_the_thread_hands_in_nothing() {
+        let h = here();
+        let p = h.ready_as(A, &[B]);
+        let got = h.seat(A, &submit(&p, 1, tree(), "b1"));
+        let not = (StatusCode::FORBIDDEN, "not_breaker".to_owned());
+        assert_eq!(code(&got), not, "reason: out_of_the_thread");
+        assert!(h.db.breakdown(&p, 1).expect("read").is_none(), "reason: written");
+        assert_eq!(h.view(&p)["breaker"]["member"], false);
+    }
+
+    // DSP20 (afb95 REVIEW ef01b0ff7 L3) a seat's token sends none of the page's acts, naming
+    // itself the breaker above all: each is 403 page_only and no row of the breakdown's tables
+    // is written
+    #[test]
+    fn a_seat_token_sends_none_of_the_pages_acts() {
+        let h = here();
+        let p = h.ready(&[A, B]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b0")));
+        let (s1, t1, t2) = (h.id(&p, "s1"), h.id(&p, "t1"), h.id(&p, "t2"));
+        let rev = h.tree_rev(&p);
+        let sha = text(&h.view(&p)["items"][3]["tests_sha256"]);
+        let before = h.db.split_view(&p).expect("view");
+        let page_only = (StatusCode::FORBIDDEN, "page_only".to_owned());
+        for act in SplitAct::ALL {
+            if who_may(act) != SplitWho::PageOnly {
+                continue;
+            }
+            let mut body = match act {
+                SplitAct::Submit => submit(&p, 1, tree(), "x"),
+                SplitAct::Ask => json!({ "project": p }),
+                SplitAct::BreakerSet => json!({ "project": p, "seat": A }),
+                SplitAct::TestsConfirm => json!({ "item": s1, "sha256": sha }),
+                SplitAct::Defer => json!({ "item": t1, "tree_rev": rev }),
+                SplitAct::Undefer => json!({ "item": t1, "tree_rev": rev }),
+                SplitAct::NeedsSet => json!({ "item": t1, "needs": t2 }),
+            };
+            body["type"] = json!(act.name());
+            body["idem_key"] = json!(format!("s-{}", act.name()));
+            let got = h.seat(A, &body);
+            assert_eq!(code(&got), page_only, "reason: seat_sent {}", act.name());
+        }
+        assert_eq!(h.db.split_view(&p).expect("view"), before, "reason: written");
+    }
+
+    // DSP21 (afb95 REVIEW ef01b0ff7 N1) 確認怎麼試 of an older breakdown's minor item: 409
+    // not_current before any window
+    #[test]
+    fn an_older_trees_minor_asks_no_window() {
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let old = h.id(&p, "s1");
+        let sha = text(&h.view(&p)["items"][3]["tests_sha256"]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b2")));
+        let body = json!({ "type": TESTS_CONFIRM, "item": old, "sha256": sha, "idem_key": "c1" });
+        let not_current = (StatusCode::CONFLICT, "not_current".to_owned());
+        assert_eq!(code(&h.page(&body)), not_current, "reason: old_item_asked");
+        assert!(h.says.shown.lock().expect("shown").is_empty(), "reason: window_shown");
+    }
+
+    // DSP22 (18992 REVIEW 5.1 碼 M1) a major put aside with a task worked in 第 3 格 under it:
+    // 加回來 of the major opens that task's span in review_other again and tells its seat, a
+    // note a task; a task the person put aside on its own stays aside and opens nothing
+    #[test]
+    fn a_major_brought_back_brings_its_stopped_tasks_back_to_their_cells() {
+        let h = here();
+        let p = h.ready(&[A, B]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let (m1, t1, t2) = (h.id(&p, "m1"), h.id(&p, "t1"), h.id(&p, "t2"));
+        h.working(&t2, CODE, B);
+        let mut own = defer(&t2, h.tree_rev(&p), "d0");
+        own["running_ok"] = json!(true);
+        ok(h.page(&own));
+        h.working(&t1, REVIEW, A);
+        let mut sure = defer(&m1, h.tree_rev(&p), "d1");
+        sure["running_ok"] = json!(true);
+        ok(h.page(&sure));
+        assert!(h.db.open_spans().expect("spans").is_empty(), "reason: span_runs");
+        h.notes();
+        let back = ok(h.page(&undefer(&m1, h.tree_rev(&p), "u1")));
+        let resumed = back["resumed"].as_array().expect("resumed");
+        assert_eq!(resumed.len(), 1, "reason: not_one_task_back");
+        assert_eq!(resumed[0]["item"], json!(t1), "reason: task_not_back");
+        assert_eq!(resumed[0]["n"], 3);
+        let open = h.db.open_spans().expect("spans");
+        assert_eq!(open.len(), 1, "reason: own_defer_opened");
+        assert_eq!((open[0].cell.as_str(), open[0].who.clone()), (REVIEW, format!("seat:{A}")));
+        let notes = h.notes();
+        assert_eq!(notes.len(), 1, "reason: not_one_note");
+        assert_eq!(notes[0].seat, A);
+        assert!(notes[0].text.contains("第 3 格"), "reason: note_without_cell");
+        let first = text(&back["defers"][0]["id"]);
+        assert_eq!(notes[0].key, format!("{BACK_KEY_PREFIX}{first}:{t1}"));
+        assert!(deferred(&h.view(&p), "t2").is_some(), "reason: own_defer_lost");
+    }
+
+    // DSP23 (18992 REVIEW 5.1 碼 L1) a span opened under the item after aibd read the running
+    // ones: the 先不做 is 409 step_moved and writes nothing; both spans still run
+    #[test]
+    fn a_span_opened_after_the_read_stops_the_defer() {
+        let h = here();
+        let p = h.ready(&[A, B]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let (s1, t1, t2) = (h.id(&p, "s1"), h.id(&p, "t1"), h.id(&p, "t2"));
+        h.working(&t1, REVIEW, A);
+        let keeper = h.keeper.clone();
+        let run = format!("{}{t2}", crate::dev_flow_api::RUN_PREFIX);
+        BETWEEN.with(|b| {
+            *b.borrow_mut() = Some(Box::new(move || {
+                let at = SpanAt {
+                    run,
+                    cell: CODE.to_owned(),
+                    who: format!("seat:{B}"),
+                };
+                let opened = keeper.open(&at, SpanKind::Work).expect("span");
+                assert_eq!(opened, SpanWrite::Done, "reason: span_not_opened");
+            }));
+        });
+        let rows = h.view(&p)["defers"].as_array().map(Vec::len);
+        let mut sure = defer(&s1, h.tree_rev(&p), "d1");
+        sure["running_ok"] = json!(true);
+        let got = h.page(&sure);
+        let moved = (StatusCode::CONFLICT, "step_moved".to_owned());
+        assert_eq!(code(&got), moved, "reason: span_left_running");
+        assert_eq!(h.view(&p)["defers"].as_array().map(Vec::len), rows, "reason: written");
+        assert_eq!(h.db.open_spans().expect("spans").len(), 2, "reason: span_ended");
     }
 }

@@ -1362,6 +1362,10 @@ pub enum FlowRefused {
     NeedsBad,
     /// 要先有 that goes round: the items of the round, from the item back to it.
     NeedsCycle(Vec<String>),
+    /// The breaker changed since aibd checked it (afb95 REVIEW ef01b0ff7 L1).
+    BreakerChanged,
+    /// The draft a breakdown is of is no longer the latest confirmed one (afb95 L1).
+    DraftChanged,
 }
 
 /// What a write of items, tickets or roles did.
@@ -1466,6 +1470,10 @@ pub struct DraftRow {
 /// SHA-256 (aibd's; this crate hashes nothing).
 pub type DraftBuild = fn(&[PointRow]) -> (String, String);
 
+/// The SHA-256 of a 怎麼試 text as aibd makes it (this crate hashes nothing): a lock of 怎麼試
+/// is in force while its value is the item's text's (18992 REVIEW 5.1 碼 N2).
+pub type TestsHash = fn(&str) -> String;
+
 /// Why a write of the talk, a point or a draft was refused. Nothing is written, and nothing is
 /// kept under the request's key (each is of the moment: the same key may pass later).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1546,12 +1554,16 @@ pub struct SplitItem {
 }
 
 /// A breakdown to write in one transaction (18992 r1 L2): its items in their order (siblings
-/// are placed 1, 2, … in it) and its 要先有, `(item, needs)` ids of this breakdown.
+/// are placed 1, 2, … in it) and its 要先有, `(item, needs)` ids of this breakdown. `who` is
+/// the breaker aibd checked and `breaker_row` the breaker row it read (`None`: none named, the
+/// talk's collector); both and `draft_version` (the latest, confirmed) are read again in the
+/// write (afb95 REVIEW ef01b0ff7 L1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewBreakdown {
     pub id: String,
     pub project: String,
     pub draft_version: i64,
+    pub breaker_row: Option<String>,
     pub tree_json: String,
     pub rows_skipped_json: String,
     pub who: String,
@@ -1629,6 +1641,9 @@ pub struct DeferAct {
     pub tree_rev: i64,
     pub who: String,
     pub close: Vec<SpanClose>,
+    /// Every task run under the item (aibd's names): a span of one that runs and `close` does
+    /// not end is `StepMoved` (18992 REVIEW 5.1 碼 L1: opened after aibd read them).
+    pub runs: Vec<String>,
 }
 
 /// A 加回來 at the tree_rev read.
@@ -1683,24 +1698,32 @@ pub fn needs_cycle(edges: &[(String, String)]) -> Option<Vec<String>> {
     for (a, b) in edges {
         next.entry(a.as_str()).or_default().push(b.as_str());
     }
+    // one three-colour walk, O(V+E) (18992 REVIEW 5.1 碼 N3): `on` is the path now (grey),
+    // `done` an item whose every way on was walked (black)
+    let mut done: BTreeSet<&str> = BTreeSet::new();
     for &start in next.keys() {
-        let mut seen: BTreeSet<&str> = BTreeSet::new();
-        let mut paths: Vec<Vec<&str>> = vec![vec![start]];
-        while let Some(path) = paths.pop() {
-            let Some(&at) = path.last() else {
+        if done.contains(start) {
+            continue;
+        }
+        let mut on: Vec<&str> = vec![start];
+        let mut at: Vec<usize> = vec![0];
+        while let (Some(&x), Some(i)) = (on.last(), at.last_mut()) {
+            let ways = next.get(x).map(Vec::as_slice).unwrap_or_default();
+            let Some(&n) = ways.get(*i) else {
+                done.insert(x);
+                on.pop();
+                at.pop();
                 continue;
             };
-            for &n in next.get(at).map(Vec::as_slice).unwrap_or_default() {
-                if n == start {
-                    let mut round: Vec<String> = path.iter().map(|s| (*s).to_owned()).collect();
-                    round.push(start.to_owned());
-                    return Some(round);
-                }
-                if seen.insert(n) {
-                    let mut longer = path.clone();
-                    longer.push(n);
-                    paths.push(longer);
-                }
+            *i += 1;
+            if let Some(from) = on.iter().position(|o| *o == n) {
+                let mut round: Vec<String> = on[from..].iter().map(|o| (*o).to_owned()).collect();
+                round.push(n.to_owned());
+                return Some(round);
+            }
+            if !done.contains(n) {
+                on.push(n);
+                at.push(0);
             }
         }
     }
@@ -2530,18 +2553,20 @@ fn mark_in(
     )
 }
 
-/// The 怎麼試 and lock hash of the item of version `latest` the AI keyed `key`, when the person
-/// confirmed it (5.1.1 第 2 條).
+/// The 怎麼試 of the item of version `latest` the AI keyed `key`, when the person confirmed it
+/// (5.1.1 第 2 條) and the lock is in force: its value is `hash` of the text now, as the page
+/// reads `tests_locked` (18992 REVIEW 5.1 碼 N2: a 怎麼試 changed on the page since is not).
 fn locked_by_key_in(
     c: &Connection,
     project: &str,
     latest: Option<i64>,
     key: &str,
-) -> rusqlite::Result<Option<(String, String)>> {
+    hash: TestsHash,
+) -> rusqlite::Result<Option<String>> {
     let Some(v) = latest else {
         return Ok(None);
     };
-    c.query_row(
+    let got: Option<(String, String)> = c.query_row(
         "SELECT i.how_to_test, l.value FROM items i
            JOIN item_marks k ON k.item = i.id AND k.kind = ?3 AND k.value = ?4
            JOIN item_marks f ON f.item = i.id AND f.kind = ?5 AND f.value = ?2
@@ -2557,7 +2582,8 @@ fn locked_by_key_in(
         ],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )
-    .optional()
+    .optional()?;
+    Ok(got.and_then(|(text, sha)| (hash(&text) == sha).then_some(text)))
 }
 
 const DEFER_SELECT: &str =
@@ -2585,6 +2611,25 @@ fn insert_defer(tx: &Transaction<'_>, d: &DeferRow) -> rusqlite::Result<usize> {
             d.id, d.project, d.item, d.action, d.reason, d.parent, d.position, d.who, d.at
         ],
     )
+}
+
+/// Whether a span of `runs` runs now that `close` does not end (18992 REVIEW 5.1 碼 L1).
+fn open_unplanned_in(
+    c: &Connection,
+    runs: &[String],
+    close: &[SpanClose],
+) -> rusqlite::Result<bool> {
+    let mut st = c.prepare("SELECT id, run FROM spans WHERE end_at IS NULL")?;
+    let rows = st.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    for row in rows {
+        let (id, run) = row?;
+        if runs.contains(&run) && !close.iter().any(|x| x.id == id) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The item's last 先不做 or 加回來 when it is a 先不做: the item is put aside itself.
@@ -3260,10 +3305,14 @@ impl FlowDb {
             // FLOW 5.1.2: a broken-down tree changes order in one layer only (aeb5c r1 同意只同層;
             // across parents is the second version)
             if latest_split_in(&tx, &item.project)?.is_some() {
+                let now = current_items_in(&tx, &item.project)?;
+                // 18992 REVIEW 5.1 碼 N1: an older breakdown's item moves nothing
+                if !now.iter().any(|i| i.id == item.id) {
+                    return refused(tx, &key, keep, FlowRefused::NotCurrent);
+                }
                 if m.parent != item.parent {
                     return refused(tx, &key, keep, FlowRefused::MoveAcrossParents);
                 }
-                let now = current_items_in(&tx, &item.project)?;
                 let sibs = current_siblings_of(&now, item.parent.as_deref());
                 put_at_in(&tx, sibs, &item.id, m.position)?;
                 tree_moved_in(&tx, &item.project)?;
@@ -4155,12 +4204,18 @@ impl FlowDb {
     /// items, their lines and marks, its 要先有 and the request (18992 r1 L2: all of it or none
     /// of it; one row, so one event). A project with a claim filed is `AlreadyStarted` (重拆 is
     /// closed); an item keyed as one of the latest version whose 怎麼試 the person confirmed
-    /// keeps that 怎麼試 (`TestsLocked` with the key else) and its lock. The tree_rev moves on.
+    /// keeps that 怎麼試 (`TestsLocked` with the key else) and its lock, `hash` of the text as
+    /// written. The breaker and draft aibd checked are read again here (afb95 REVIEW ef01b0ff7
+    /// L1): another breaker since is `BreakerChanged`, another or an unconfirmed latest draft
+    /// `DraftChanged`, nothing written. Whether the breaker is in the thread now is the message
+    /// library's, a file of its own: aibd checks that before, not in this transaction. The
+    /// tree_rev moves on.
     pub fn submit_breakdown(
         &self,
         b: NewBreakdown,
         key: ReqKey,
         keep: Keep,
+        hash: TestsHash,
         answer: impl FnOnce(&BreakdownRow) -> String + Send + 'static,
     ) -> Result<Wrote<BreakdownRow>> {
         self.write(move |c| {
@@ -4174,16 +4229,34 @@ impl FlowDb {
             if started_in(&tx, &b.project)? {
                 return refused(tx, &key, keep, FlowRefused::AlreadyStarted);
             }
+            // afb95 L1: the breaker and the draft aibd checked, as they are in this write
+            let named = breaker_in(&tx, &b.project)?;
+            let seat = match &named {
+                Some(r) => Some(r.breaker.clone()),
+                None => talk_in(&tx, &b.project)?.map(|t| t.collector),
+            };
+            let row_now = named.map(|r| r.id);
+            if row_now != b.breaker_row || seat.as_deref() != Some(b.who.as_str()) {
+                return refused(tx, &key, keep, FlowRefused::BreakerChanged);
+            }
+            let draft = draft_in(&tx, &b.project, b.draft_version)?;
+            let confirmed = draft.is_some_and(|d| d.lock.is_some());
+            if last_version_in(&tx, &b.project)? != b.draft_version || !confirmed {
+                return refused(tx, &key, keep, FlowRefused::DraftChanged);
+            }
             let latest = latest_split_in(&tx, &b.project)?;
             // 第 2 條: 怎麼試 the person confirmed is not the AI's to change
             let mut locks: Vec<(String, String)> = Vec::new();
             for it in &b.items {
-                if let Some((text, sha)) = locked_by_key_in(&tx, &b.project, latest, &it.key)? {
+                let lock = locked_by_key_in(&tx, &b.project, latest, &it.key, hash)?;
+                if let Some(text) = lock {
                     if test_lines(&text) != test_lines(&it.how_to_test) {
                         let why = FlowRefused::TestsLocked(it.key.clone());
                         return refused(tx, &key, keep, why);
                     }
-                    locks.push((it.id.clone(), sha));
+                    // the lock goes on with the text as this version writes it (N2)
+                    let written = test_lines(&it.how_to_test).join("\n");
+                    locks.push((it.id.clone(), hash(&written)));
                 }
             }
             let row = BreakdownRow {
@@ -4321,6 +4394,11 @@ impl FlowDb {
             let Some(plan) = defer_plan(&now, &aside, &item.id, split) else {
                 return refused(tx, &key, keep, FlowRefused::LastMajor);
             };
+            // 18992 REVIEW 5.1 碼 L1: a span opened under the item since aibd read the running
+            // ones would go on running on a task put aside; the page reads again, asks again
+            if open_unplanned_in(&tx, &d.runs, &d.close)? {
+                return refused(tx, &key, keep, FlowRefused::StepMoved);
+            }
             if chain_in(&tx, &d.close, &[])? != SpanWrite::Done {
                 return refused(tx, &key, keep, FlowRefused::StepMoved);
             }
@@ -6502,6 +6580,7 @@ mod tests {
             id: id.into(),
             project: "p1".into(),
             draft_version: 1,
+            breaker_row: None,
             tree_json: "[]".into(),
             rows_skipped_json: "[]".into(),
             who: "seat:a".into(),
@@ -6513,6 +6592,35 @@ mod tests {
 
     fn bd_done(b: &BreakdownRow) -> String {
         b.id.clone()
+    }
+
+    fn bd_hash(text: &str) -> String {
+        format!("h:{text}")
+    }
+
+    /// The talk (collector `seat:a`) and its draft version 1 confirmed: what a breakdown is
+    /// read against in its own write (afb95 REVIEW ef01b0ff7 L1).
+    fn split_ready(db: &FlowDb) {
+        let w = db.open_talk(talk_row("pt1", "seat:a"), key("t1", "t1"), talk_done);
+        assert!(matches!(w.expect("talk"), Put::New(_)));
+        let d = DraftRow {
+            id: "dd1".into(),
+            project: "p1".into(),
+            version: 0,
+            rows_json: String::new(),
+            sha256: String::new(),
+            made_at: "t".into(),
+            lock: None,
+        };
+        let made = db.make_draft(d, key("d1", "d1"), draft_built, draft_done);
+        assert!(matches!(made.expect("make"), Put::New(_)));
+        let lock = DraftLock {
+            who: "person".into(),
+            at: "t".into(),
+        };
+        let one = "sha-0".to_owned();
+        let locked = db.lock_draft("p1".into(), 1, one, lock, key("l1", "l1"), draft_done);
+        assert!(matches!(locked.expect("lock"), Put::New(_)));
     }
 
     fn tree_ids(db: &FlowDb) -> Vec<String> {
@@ -6542,8 +6650,10 @@ mod tests {
         let db = open_at(&p);
         db.create_project(project("p1"), request("kp", "hp"))
             .expect("project");
+        split_ready(&db);
+        let b1 = breakdown("b1", four("a"));
         let w = db
-            .submit_breakdown(breakdown("b1", four("a")), key("s1", "s1"), keep, bd_done)
+            .submit_breakdown(b1, key("s1", "s1"), keep, bd_hash, bd_done)
             .expect("submit");
         let b1 = match w {
             Wrote::New(b) => b,
@@ -6551,8 +6661,9 @@ mod tests {
         };
         assert_eq!(b1.version, 1);
         assert_eq!(tree_ids(&db), ["ao", "am", "as", "at"]);
+        let b2 = breakdown("b2", four("b"));
         let w2 = db
-            .submit_breakdown(breakdown("b2", four("b")), key("s2", "s2"), keep, bd_done)
+            .submit_breakdown(b2, key("s2", "s2"), keep, bd_hash, bd_done)
             .expect("again");
         assert!(matches!(w2, Wrote::New(ref b) if b.version == 2));
         assert_eq!(
@@ -6568,8 +6679,9 @@ mod tests {
             "reason: claim_on_an_older_version"
         );
         assert!(matches!(claim_on(&db, "c1", "bt"), Wrote::New(_)));
+        let b3 = breakdown("b3", four("c"));
         let w3 = db
-            .submit_breakdown(breakdown("b3", four("c")), key("s3", "s3"), keep, bd_done)
+            .submit_breakdown(b3, key("s3", "s3"), keep, bd_hash, bd_done)
             .expect("third");
         assert_eq!(w3, Wrote::Refused(FlowRefused::AlreadyStarted));
         assert!(db.breakdown("p1", 3).expect("read").is_none());

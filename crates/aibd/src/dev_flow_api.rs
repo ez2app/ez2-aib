@@ -604,6 +604,16 @@ pub(crate) fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "needs_cycle",
             "these needs go round; take one off",
         ),
+        FlowRefused::BreakerChanged => (
+            StatusCode::CONFLICT,
+            "breaker_changed",
+            "the project's breaker changed since this was checked; nothing was written",
+        ),
+        FlowRefused::DraftChanged => (
+            StatusCode::CONFLICT,
+            "draft_changed",
+            "this is not the latest confirmed draft; read it again",
+        ),
     };
     let mut v = json!({ "code": code, "message": message });
     if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
@@ -654,6 +664,8 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::TestsChanged => KeptUnderKey::No,
         FlowRefused::NeedsBad => KeptUnderKey::Yes,
         FlowRefused::NeedsCycle(_) => KeptUnderKey::No,
+        FlowRefused::BreakerChanged => KeptUnderKey::No,
+        FlowRefused::DraftChanged => KeptUnderKey::No,
     }
 }
 
