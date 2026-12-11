@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 60] = [
+pub const ACTIONS: [(&str, &str); 61] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -236,6 +236,12 @@ pub const ACTIONS: [(&str, &str); 60] = [
     (
         crate::dev_flow_rollback::OP_ROLLBACK_UNDO,
         "AI 開發流程:取消退回",
+    ),
+    // FLOW 乙段 2.5 §3 (afb95 r1 M1): a council's text sent to an outside AI; the params bind
+    // the brand and the very bytes written to it
+    (
+        crate::dev_flow_council::OP_SEND,
+        "AI 開發流程:遇事不決送外部",
     ),
 ];
 
@@ -1065,6 +1071,9 @@ pub const IDLE: &[(&str, Idle)] = &[
     // each 退回 makes a new commit; the window binds the list made again on the resend
     (crate::dev_flow_rollback::OP_ROLLBACK, Idle::Changes),
     (crate::dev_flow_rollback::OP_ROLLBACK_UNDO, Idle::Changes),
+    // a member sent, a text that would not go (scan, changed text, the limit) and a council
+    // over are refused before the ask
+    (crate::dev_flow_council::OP_SEND, Idle::Checked),
 ];
 
 /// DECISION-touch-uncounted-andy-5b560-1209 (Andy 12-09 11:07「依你建議」; afb95
@@ -1207,6 +1216,9 @@ pub const WIRED: &[&str] = &[
     // heads B, H, C, made again by aibd on the resend (FLOW 6.2.2 做法 r2 §2.2, R24); counted
     crate::dev_flow_rollback::OP_ROLLBACK,
     crate::dev_flow_rollback::OP_ROLLBACK_UNDO,
+    // AI Dev Flow: 遇事不決's send to an outside AI; the params bind the brand and the whole
+    // text aibd made, masked and scanned again on the resend (FLOW 乙段 2.5 §3, afb95 r1 M1, R24)
+    crate::dev_flow_council::OP_SEND,
 ];
 
 /// How long a ticket lives: the owner answers and the page resends within it.
