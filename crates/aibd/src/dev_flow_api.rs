@@ -4614,6 +4614,28 @@ mod tests {
         assert_eq!(h.tickets(&item), 1);
     }
 
+    /// 7.1.2 6.5 (18992 31t r1 L4): the start's joining failed (the wall clock out of range a
+    /// moment; a refused chain or a busy file leave it the same way): not joined, but the next
+    /// ticket tries it again and, joined now, is taken, with no restart of aibd. A keeper whose
+    /// start never came to it is not tried (the test above: still 503).
+    #[test]
+    fn a_join_refused_at_start_is_tried_again_before_the_next_ticket() {
+        let (h, hands, _k) = here_timed();
+        let item = h.item(&[A], &[B]);
+        let wall_of = Arc::clone(&hands);
+        let wall: Wall = Arc::new(move || wall_of.wall.load(Ordering::SeqCst));
+        let boot = Arc::new(FakeBoot(Arc::clone(&hands)));
+        let k = Keeper::new(Arc::clone(&h.db), boot, wall, false);
+        let steps = h.machine(Some(k.clone()));
+        let at = hands.wall.swap(-1, Ordering::SeqCst);
+        assert!(k.start_join(true).is_err(), "reason: joined_with_no_clock");
+        assert!(!k.joined().expect("joined"), "reason: joined_after_a_failed_start");
+        hands.wall.store(at, Ordering::SeqCst);
+        ok(h.seat_on(&steps, A, &file(&item, "claim", "mine", "c1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: not_tried_again");
+        assert!(k.joined().expect("joined"));
+    }
+
     /// 7.1.2 6.6 (R11): aibd killed after a done is written and before its reviewers are called
     /// (the stand sends nothing): at the next start the seat still waited for is called; one
     /// that reviewed meanwhile is not; a second start calls nobody twice (the send key once).

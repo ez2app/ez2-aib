@@ -57,8 +57,8 @@ km 'open.push(self.new_span(&at, SpanKind::Wait, &now.at, None)?);' \
    aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice
 
 # FBD8 (7.1.2 6.5) the keeper is not asked: a ticket is taken before the time a stop left is joined
-kd '        if k.joined().unwrap_or(false) {' \
-   '        if true || k.joined().unwrap_or(false) {' \
+kd '        if k.joined_for_ticket().unwrap_or(false) {' \
+   '        if true || k.joined_for_ticket().unwrap_or(false) {' \
    no_ticket_is_taken_before_the_time_a_stop_left_is_joined
 # FBD9 (7.1.2 6.6) the tasks waiting in review_other are not looked at again: a call a kill lost
 # stays lost
@@ -159,7 +159,13 @@ kt '    if negated(cmd) || cmd.contains("$(")' \
    '    if false && negated(cmd) || false && cmd.contains("$(")' \
    a_negated_or_substituted_test_run_cannot_be_told
 
-# FBD0 the control: a change to a comment only must leave the twelve tests these knives use green
+# FBD31 (7.1.2 6.5, 18992 31t r1 L4) the start's joining is not tried again: one failed or refused
+# write at start keeps every ticket out (503) until aibd starts again
+km '        let left = matches!(*lock(&self.join), Join::Left(_) | Join::Unread);' \
+   '        let left = matches!(*lock(&self.join), Join::Left(_) | Join::Unread) && false;' \
+   a_join_refused_at_start_is_tried_again_before_the_next_ticket
+
+# FBD0 the control: a change to a comment only must leave the thirteen tests these knives use green
 # (R18)
 python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
 import subprocess, sys
@@ -178,6 +184,7 @@ names = [
     "after_a_call_back_the_time_is_work_from_the_seats_first_action",
     "a_delivered_note_turns_no_wait_into_work_by_itself",
     "a_negated_or_substituted_test_run_cannot_be_told",
+    "a_join_refused_at_start_is_tried_again_before_the_next_ticket",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

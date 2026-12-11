@@ -824,14 +824,15 @@ impl Steps {
     }
 
     /// 7.1.2 6.5: with a time keeper, a ticket is taken only once it says it is joined
-    /// ([`Keeper::joined`]: the start's joining done, no interruption running); else 503
+    /// ([`Keeper::joined_for_ticket`]: the start's joining done, what it left tried again first
+    /// (18992 31t r1 L4), no interruption running); else 503
     /// `dev_flow_unavailable` and nothing is written. A keeper that cannot be read is not joined
     /// (R25).
     fn joined_first(&self) -> Result<(), Stop> {
         let Some(k) = &self.keeper else {
             return Ok(());
         };
-        if k.joined().unwrap_or(false) {
+        if k.joined_for_ticket().unwrap_or(false) {
             return Ok(());
         }
         Err(Stop::Failed(Refused::new(

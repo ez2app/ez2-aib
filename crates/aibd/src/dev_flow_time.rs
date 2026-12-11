@@ -167,6 +167,30 @@ pub struct Joined {
     pub refused: usize,
 }
 
+/// How far the start's joining got (7.1.2 6.5; 18992 31t r1 L4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Join {
+    /// Not tried yet (the start has not come to it): no ticket, and only the start tries it.
+    NotTried,
+    /// Tried, and the running spans were not read: all of them are still to join.
+    Unread,
+    /// Tried; these spans a stop left are still to join (a write refused them, or the clock or
+    /// the file failed before they were reached).
+    Left(Vec<String>),
+    /// None left.
+    Done,
+}
+
+/// Whether the start joins a span of `kind` a stop left running: a work span always, an
+/// interruption only with the plugin on (off, it goes on); a wait goes on.
+fn joins(kind: SpanKind, plugin_on: bool) -> bool {
+    match kind {
+        SpanKind::Work => true,
+        SpanKind::Interrupted => plugin_on,
+        SpanKind::Wait | SpanKind::WaitResource | SpanKind::Unknown => false,
+    }
+}
+
 /// What one tick did: work spans alive now, and those that slept.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Ticked {
@@ -209,6 +233,8 @@ pub struct Keeper {
     marks: Mutex<HashMap<String, Mark>>,
     /// The start's joining is done.
     started: AtomicBool,
+    /// How far the start's joining got; held while it runs, so two tickets do not join twice.
+    join: Mutex<Join>,
     /// Bumped after every span write: wakes the timer thread to look again.
     moved: Mutex<u64>,
     moved_cv: Condvar,
@@ -258,6 +284,7 @@ impl Keeper {
             wall,
             marks: Mutex::new(HashMap::new()),
             started: AtomicBool::new(false),
+            join: Mutex::new(Join::NotTried),
             moved: Mutex::new(0),
             moved_cv: Condvar::new(),
             running: Mutex::new(false),
@@ -403,10 +430,48 @@ impl Keeper {
 
     /// At aibd's start, before any ticket: every span a stopped aibd left running is joined
     /// (see the module text). Lengths across the stop are wall-clock differences, estimated.
+    /// 7.1.2 6.5 (18992 31t r1 L4): what a refused write, or the clock or the file failing midway,
+    /// left is tried again by [`Keeper::joined_for_ticket`], those spans only (one this aibd
+    /// opened since is not a stop's); once none is left, the time is joined. Done already:
+    /// nothing.
     pub fn start_join(&self, plugin_on: bool) -> Result<Joined, TimeError> {
+        let mut join = lock(&self.join);
+        let only = match &*join {
+            Join::Done => return Ok(Joined::default()),
+            Join::NotTried | Join::Unread => None,
+            Join::Left(ids) => Some(ids.clone()),
+        };
+        if *join == Join::NotTried {
+            *join = Join::Unread;
+        }
+        let rows: Vec<SpanRow> = self
+            .db
+            .open_spans()?
+            .into_iter()
+            .filter(|r| only.as_ref().is_none_or(|ids| ids.contains(&r.id)))
+            .filter(|r| joins(kind_of(&r.kind), plugin_on))
+            .collect();
+        let mut left: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+        let got = self.join_rows(rows, plugin_on, &mut left);
+        if got.is_ok() && left.is_empty() {
+            *join = Join::Done;
+            self.started.store(true, Ordering::SeqCst);
+        } else {
+            *join = Join::Left(left);
+        }
+        got
+    }
+
+    /// [`Keeper::start_join`]'s spans, each taken off `left` once its chain is written.
+    fn join_rows(
+        &self,
+        rows: Vec<SpanRow>,
+        plugin_on: bool,
+        left: &mut Vec<String>,
+    ) -> Result<Joined, TimeError> {
         let now = self.now()?;
         let mut out = Joined::default();
-        for row in self.db.open_spans()? {
+        for row in rows {
             let at = at_of(&row);
             let (close, open) = match kind_of(&row.kind) {
                 SpanKind::Work => {
@@ -444,14 +509,33 @@ impl Keeper {
                 SpanKind::Wait | SpanKind::WaitResource | SpanKind::Unknown => continue,
             };
             match self.write(close, open, &now)? {
-                SpanWrite::Done => out.joined += 1,
+                SpanWrite::Done => {
+                    out.joined += 1;
+                    left.retain(|id| *id != row.id);
+                }
                 SpanWrite::WhoBusy | SpanWrite::NotOpen => out.refused += 1,
             }
         }
-        if out.refused == 0 {
-            self.started.store(true, Ordering::SeqCst);
-        }
         Ok(out)
+    }
+
+    /// [`Keeper::joined`] for a ticket (7.1.2 6.5; 18992 31t r1 L4): a joining the start tried
+    /// and did not finish is tried again first, for what it left only, so one refused write
+    /// does not keep every ticket out until aibd starts again. A ticket is only asked with the
+    /// plugin on. Never tried (the start has not come to it): not joined, nothing tried.
+    pub fn joined_for_ticket(&self) -> Result<bool, TimeError> {
+        let left = matches!(*lock(&self.join), Join::Left(_) | Join::Unread);
+        if left {
+            match self.start_join(true) {
+                Ok(j) => tracing::info!(
+                    joined = j.joined,
+                    refused = j.refused,
+                    "dev-flow spans: the start's joining tried again"
+                ),
+                Err(e) => tracing::warn!(error = %e, "dev-flow spans: tried again, not joined"),
+            }
+        }
+        self.joined()
     }
 
     /// May a new ticket be taken (做法 r2 第 4 節)? Only once the start's joining is done and
