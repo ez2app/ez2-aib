@@ -209,6 +209,10 @@ kq '        let kind = if word == RELEASE { Q_RELEASE } else { Q_ANSWERED };' \
 kq '        if !fits.contains(&word) {' \
    '        if !fits.contains(&word) && false {' \
    a_turn_held_too_long_is_asked_once_and_the_page_can_let_it_go
+# DRS45 (18992 r1 ③) about how long reads every turn ever finished, not the last MEDIAN_LAST
+kq '                    if last.len() > MEDIAN_LAST {' \
+   '                    if last.len() > MEDIAN_LAST && false {' \
+   about_how_long_reads_only_the_last_turns_of_many
 
 # DRSP1 (R16) the page reads 卡在資源上 on nothing the stream says
 python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
@@ -231,7 +235,7 @@ for f, old in marks:
     if origs[f].count(old) != 1:
         print("KNIFE DRS0 control: pattern not found once; nothing changed"); sys.exit(2)
 runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_"],
-         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [29, 9]),
+         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [30, 9]),
         (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
          ["test flow::tests::"], [40])]
 ok = True

@@ -113,6 +113,8 @@ pub const COOL_READS: u32 = 2;
 pub const COOL_GAP_MS: i64 = 270_000;
 /// Fewer finished turns than this on a queue: no 「大約多久」.
 pub const MEDIAN_LEAST: usize = 3;
+/// 「大約多久」 reads only each queue's last this many finished turns (18992 r1 ③).
+pub const MEDIAN_LAST: usize = 50;
 /// How many bypasses the read shows.
 pub const BYPASS_SHOWN: u32 = 20;
 /// The answers to a 30-minute wait.
@@ -505,7 +507,8 @@ pub fn plan(
     moves
 }
 
-/// The minutes the finished turns of each queue took, middle value; none under [`MEDIAN_LEAST`].
+/// The minutes the finished turns of each queue took, middle value of its last [`MEDIAN_LAST`];
+/// none under [`MEDIAN_LEAST`].
 pub fn medians(rows: &[QueueRow]) -> BTreeMap<QueueKey, i64> {
     let mut held: BTreeMap<String, (QueueKey, i64)> = BTreeMap::new();
     let mut took: BTreeMap<QueueKey, Vec<i64>> = BTreeMap::new();
@@ -517,7 +520,11 @@ pub fn medians(rows: &[QueueRow]) -> BTreeMap<QueueKey, i64> {
             Q_LEAVE | Q_RELEASE => {
                 if let Some((key, from)) = held.remove(&r.seat) {
                     let mins = r.at_ms.saturating_sub(from) / 60_000;
-                    took.entry(key).or_default().push(mins);
+                    let last = took.entry(key).or_default();
+                    last.push(mins);
+                    if last.len() > MEDIAN_LAST {
+                        last.remove(0);
+                    }
                 }
             }
             _ => {}
@@ -2829,6 +2836,41 @@ mod tests {
             medians(&rows).get(&key),
             Some(&20),
             "reason: not_the_middle"
+        );
+    }
+
+    /// 18992 r1 ③ (刀 DRS45): thousands of rows, a thousand old turns of 100 minutes and then
+    /// [`MEDIAN_LAST`] of 5: about how long reads the last ones only.
+    #[test]
+    fn about_how_long_reads_only_the_last_turns_of_many() {
+        let row = |n: usize, kind: &str, min: i64| QueueRow {
+            id: format!("{n}"),
+            kind: kind.into(),
+            lane: BUILD.into(),
+            host: LOCAL_HOST.into(),
+            project: "dfp_1".into(),
+            task: "dfi_a".into(),
+            seat: A.into(),
+            urgent: false,
+            said: None,
+            word: None,
+            wrote_by: AIBD.into(),
+            at_ms: min * MIN,
+            at: AT.into(),
+        };
+        let mut rows = Vec::new();
+        let mut at = 0;
+        for took in [100; 1000].into_iter().chain([5; MEDIAN_LAST]) {
+            rows.push(row(rows.len(), Q_TURN, at));
+            at += took;
+            rows.push(row(rows.len(), Q_LEAVE, at));
+        }
+        assert!(rows.len() > 2000);
+        let key = (BUILD.to_owned(), LOCAL_HOST.to_owned());
+        assert_eq!(
+            medians(&rows).get(&key),
+            Some(&5),
+            "reason: old_turns_counted"
         );
     }
 
