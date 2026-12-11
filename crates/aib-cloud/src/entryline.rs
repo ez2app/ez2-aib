@@ -162,11 +162,16 @@ mod tests {
     /// Every source there is ([`Source::word`]'s match has no `_`: a source added to svc does not
     /// compile until it has a word, and is then added here).
     fn every_source() -> Vec<Source> {
-        [LogSource::Nginx, LogSource::Php, LogSource::Db, LogSource::Wp]
-            .into_iter()
-            .map(Source::Of)
-            .chain([Source::Web])
-            .collect()
+        [
+            LogSource::Nginx,
+            LogSource::Php,
+            LogSource::Db,
+            LogSource::Wp,
+        ]
+        .into_iter()
+        .map(Source::Of)
+        .chain([Source::Web])
+        .collect()
     }
 
     #[test]
@@ -180,18 +185,22 @@ mod tests {
             line(&c, &EntryAsk::CacheFlush).unwrap(),
             "entry site xean46jw cache flush"
         );
-        let logs = |source, lines, span| line(&c, &EntryAsk::Logs { source, lines, span });
+        let logs = |source, lines, span| {
+            line(
+                &c,
+                &EntryAsk::Logs {
+                    source,
+                    lines,
+                    span,
+                },
+            )
+        };
         assert_eq!(
             logs(Source::Of(LogSource::Wp), 50, Span::Minutes(60)).unwrap(),
             "entry site xean46jw logs wp lines 50 minutes 60"
         );
         assert_eq!(
-            logs(
-                Source::Web,
-                50,
-                Span::SincePush(PushId::new(ID).unwrap())
-            )
-            .unwrap(),
+            logs(Source::Web, 50, Span::SincePush(PushId::new(ID).unwrap())).unwrap(),
             "entry site xean46jw logs web lines 50 since-push 0123456789abcdef0123456789abcdef"
         );
     }
@@ -248,7 +257,15 @@ mod tests {
     #[test]
     fn only_a_code_of_eight_base32_letters_is_one() {
         assert!(Code8::new("xean46jw").is_some());
-        for bad in ["", "xean46j", "xean46jwx", "Xean46jw", "xean18jw", "xean46j ", "s-abc123"] {
+        for bad in [
+            "",
+            "xean46j",
+            "xean46jwx",
+            "Xean46jw",
+            "xean18jw",
+            "xean46j ",
+            "s-abc123",
+        ] {
             assert_eq!(Code8::new(bad), None, "{bad:?}");
         }
     }

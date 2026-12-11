@@ -367,10 +367,7 @@ fn read_sites(tenant: &str, scope: Option<&[&str]>, records: &str) -> Result<Fou
 fn note_unread(names: &[String]) {
     #[cfg(not(test))]
     for name in names {
-        crate::gate::journal_as(
-            "ez2-customer",
-            &format!("site record did not read: {name}"),
-        );
+        crate::gate::journal_as("ez2-customer", &format!("site record did not read: {name}"));
     }
     #[cfg(test)]
     let _ = names;
@@ -1063,7 +1060,11 @@ mod tests {
         record(&dir, "site2", 112, Some("t-aaa"));
         record(&dir, "site3", 113, Some("t-aaa"));
         record(&dir, "site4", 114, Some("t-bbb"));
-        std::fs::write(dir.join("site7.json"), "{\"site\": \"site7\", \"tenant_id\": ").unwrap();
+        std::fs::write(
+            dir.join("site7.json"),
+            "{\"site\": \"site7\", \"tenant_id\": ",
+        )
+        .unwrap();
         std::fs::write(dir.join("site8.json"), "").unwrap();
         std::fs::write(dir.join("site9.json"), [0xff, 0xfe, b'{']).unwrap();
         let d = dir.to_str().unwrap();

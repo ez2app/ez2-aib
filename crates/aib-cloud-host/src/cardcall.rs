@@ -539,12 +539,7 @@ fn of_site(who: &Who, site: &str, code: &str, ask: Ask) -> u8 {
     // the card's role was asked above; the member's are asked again there. The site was found
     // in the table and its record names the tenant (site_of), the member reaches it: only its own
     // record is read (DESIGN-site-seat-read-by-card r3 §10.1)
-    crate::customercmd::status_of_one(
-        &who.tenant,
-        site,
-        crate::sitecreatecmd::RECORDS,
-        &who.roles,
-    )
+    crate::customercmd::status_of_one(&who.tenant, site, crate::sitecreatecmd::RECORDS, &who.roles)
 }
 
 /// The host's own places.
