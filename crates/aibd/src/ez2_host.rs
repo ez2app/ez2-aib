@@ -2553,6 +2553,25 @@ mod tests {
             Some("ez2_key_need_own"),
             "reason: new_customer_on_shared"
         );
+        // ...nor does one whose only cards are another customer's on the shared key, or its own
+        // card on its own key (both halves of "this customer, on the shared key")
+        let acme_shared = card("acme", "0000000000000004", None);
+        let own_name = crate::sealed_key::key_name("sonar").unwrap();
+        let sonar_own = card("sonar", "0000000000000005", Some(&own_name));
+        for have in [acme_shared, sonar_own] {
+            assert_eq!(
+                check(
+                    CERT,
+                    &keys(Some(MINE), &no_own),
+                    FROM,
+                    std::slice::from_ref(&have)
+                )
+                .err(),
+                Some("ez2_key_need_own"),
+                "reason: new_customer_on_shared {}",
+                have.customer
+            );
+        }
         assert_eq!(
             check(
                 CERT,
