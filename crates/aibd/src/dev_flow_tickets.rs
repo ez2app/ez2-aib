@@ -550,8 +550,11 @@ impl TestRun {
 /// 7.1.2 6.2 (aeb5c r1 M1, r3 L1; 18992 r3): the exit code of `cmd` is the test's own. Not when
 /// another program's may be the one heard: a pipe (`|`, `|&`), a list (`;`, `&&`, `||`), a lone
 /// `&` (run in the background), a second line (`\n`, `\r`), or a command cut short in the
-/// record. A redirect is not another program: `2>&1`, `&>file`, `>&2`, `<&3`, `>file` keep it.
-/// Read as text, so a `|` inside quotes is 看不出 too (never taken as green, R25).
+/// record; nor when the shell turns it or runs it inside another command (18992 31t r1 L5): a
+/// lone `!` word (`! cargo test`: a red run's 1 heard as 0), `$(…)` or backquotes (the outer
+/// command's code is heard). A redirect is not another program: `2>&1`, `&>file`, `>&2`, `<&3`,
+/// `>file` keep it. Read as text, so a `|` inside quotes is 看不出 too (never taken as green,
+/// R25).
 pub fn run_clear(cmd: &str) -> bool {
     if cmd.chars().count() > crate::work_audit::COMMAND_MAX {
         return false;
@@ -562,6 +565,10 @@ pub fn run_clear(cmd: &str) -> bool {
     }
     // aeb5c r1 M1: `cargo test | tail` is tail's 0
     if cmd.contains('|') || cmd.contains(';') || cmd.contains("&&") {
+        return false;
+    }
+    // 18992 31t r1 L5: `! cargo test` is 0 when it is red; `echo "$(cargo test)"` is echo's 0
+    if negated(cmd) || cmd.contains("$(") || cmd.contains('`') {
         return false;
     }
     // 18992 r3: a lone & runs it in the background; one beside > or < is a redirect
@@ -578,6 +585,13 @@ pub fn run_clear(cmd: &str) -> bool {
         }
     }
     true
+}
+
+/// A lone `!` word in `cmd` (a quote or a bracket before it counted out): the shell turns the
+/// exit code of what follows (`! cargo test`, `( ! cargo test )`, `bash -c '! cargo test'`).
+fn negated(cmd: &str) -> bool {
+    cmd.split_whitespace()
+        .any(|w| w.trim_start_matches(['(', '{', '\'', '"']) == "!")
 }
 
 /// What one heard run of a test command says: its exit code (the tool's, never the AI's word,
@@ -1194,6 +1208,7 @@ mod tests {
             "cargo test -p aibd >&2",
             "cargo test -p aibd > out.txt",
             "cargo test -p aibd 0<&3",
+            "cargo test -p aibd -- 'a!b'",
         ] {
             assert!(run_clear(c), "reason: redirect_taken_as_a_pipe {c}");
         }
@@ -1208,6 +1223,10 @@ mod tests {
             "cargo test -p aibd & wait",
             "cargo test -p aibd\necho done",
             "cargo test -p aibd\r\necho done",
+            "! cargo test -p aibd",
+            "bash -c '! cargo test -p aibd'",
+            "echo \"$(cargo test -p aibd)\"",
+            "echo `cargo test -p aibd`",
         ] {
             assert!(!run_clear(c), "reason: told_through_another_program {c:?}");
         }

@@ -153,7 +153,13 @@ kr '                marks().note_delivered(wait, &n.seat, &crate::sessions::now_
    '                marks().note_delivered(wait, &n.seat, &crate::sessions::now_rfc3339()); if let Some(k) = crate::dev_flow_time::keeper() { let _ = k.wait_to_work(wait); }' \
    a_delivered_note_turns_no_wait_into_work_by_itself
 
-# FBD0 the control: a change to a comment only must leave the eleven tests these knives use green
+# FBD30 (7.1.2 6.2, 18992 31t r1 L5) a run the shell turns or takes from another command is told
+# by its code: `! cargo test` red is heard as green and the review passes
+kt '    if negated(cmd) || cmd.contains("$(")' \
+   '    if false && negated(cmd) || false && cmd.contains("$(")' \
+   a_negated_or_substituted_test_run_cannot_be_told
+
+# FBD0 the control: a change to a comment only must leave the twelve tests these knives use green
 # (R18)
 python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
 import subprocess, sys
@@ -171,6 +177,7 @@ names = [
     "work_committed_before_the_claim_is_listed_on_the_done",
     "after_a_call_back_the_time_is_work_from_the_seats_first_action",
     "a_delivered_note_turns_no_wait_into_work_by_itself",
+    "a_negated_or_substituted_test_run_cannot_be_told",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

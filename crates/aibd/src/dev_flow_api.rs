@@ -3858,6 +3858,20 @@ mod tests {
             self.db.tickets_of(item).expect("tickets").len()
         }
 
+        /// A task of its own (`name`) `A` claims and hands in with `runs` heard between the two,
+        /// and `B`'s pass on it (7.1.2 6.2).
+        fn pass_after(&self, name: &str, runs: &[(&str, bool)]) -> Said {
+            let item = self.another(name, &[A], &[B]);
+            self.repo.runs.lock().expect("runs").clear();
+            for (c, failed) in runs {
+                self.repo.ran(c, *failed);
+            }
+            let k = name.replace(' ', "-");
+            ok(self.seat(A, &file(&item, "claim", "mine", &format!("c-{k}"))));
+            ok(self.seat(A, &file(&item, "done", DONE_TEXT, &format!("d-{k}"))));
+            self.seat(B, &file(&item, "review", "fine", &format!("v-{k}")))
+        }
+
         /// aibd started again after it was killed: a new keeper on the same file and clocks,
         /// joined at start, and a new step machine with it (the old ones are not used again).
         fn restarted(&self, hands: &Arc<Hands>) -> (Arc<Keeper>, Arc<Steps>) {
@@ -4704,6 +4718,35 @@ mod tests {
         ok(try_pass(&[(t, true), (t, false)]).0);
         ok(try_pass(&[("cargo test -p basket 2>&1", false)]).0);
         ok(try_pass(&[(t, false), (piped, false)]).0);
+    }
+
+    /// 7.1.2 6.2 (18992 31t r1 L5): a run whose exit code the shell turns, or takes from the
+    /// command around it, cannot be told: `! cargo test` (a red run heard as 0), the same in a
+    /// subshell or `bash -c`, `$(cargo test)` and backquotes are 409 `no_test_record` with the
+    /// run unclear; the other side (R18): the test alone and green is taken, and a `!` inside an
+    /// argument is not a `!` in front.
+    #[test]
+    fn a_negated_or_substituted_test_run_cannot_be_told() {
+        let h = here();
+        let turned = [
+            "! cargo test -p basket",
+            "( ! cargo test -p basket )",
+            "bash -c '! cargo test -p basket'",
+            "echo \"$(cargo test -p basket)\"",
+            "echo `cargo test -p basket`",
+        ];
+        for (n, cmd) in turned.iter().enumerate() {
+            match h.pass_after(&format!("Turned {n}"), &[(*cmd, false)]) {
+                Ok((StatusCode::CONFLICT, v)) => {
+                    assert_eq!(v["code"], "no_test_record");
+                    assert_eq!(v["unclear"], json!([cmd]), "reason: not_unclear {cmd}");
+                    assert_eq!(v["red"], json!([]));
+                }
+                other => panic!("reason: a_turned_run_passed {cmd} {:?}", code(&other)),
+            }
+        }
+        ok(h.pass_after("Alone", &[("cargo test -p basket", false)]));
+        ok(h.pass_after("Inside", &[("cargo test -p basket -- 'a!b'", false)]));
     }
 
     /// 7.1.2 6.3 (18992 N3, R25; afb95 N1): the item read lights 合回 only when the writer's
