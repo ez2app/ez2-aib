@@ -174,7 +174,10 @@ fn another_unique_failure_is_not_a_taken_event_id() {
     let taken = unique("UNIQUE constraint failed: events.event_id");
     assert!(taken.is_event_id_taken(), "reason: taken_id_not_seen");
     let other = unique("UNIQUE constraint failed: events.aggregate_id, events.sequence");
-    assert!(!other.is_event_id_taken(), "reason: other_unique_read_as_taken");
+    assert!(
+        !other.is_event_id_taken(),
+        "reason: other_unique_read_as_taken"
+    );
 }
 
 /// ADR 0002 measurement. Run with `cargo test -p aib-store --release -- --ignored --nocapture`.

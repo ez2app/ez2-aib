@@ -837,8 +837,7 @@ mod tests {
             .append(vec![project_event("dfp_1", AT)])
             .expect("event in between");
         let row = h.db.unjournaled().expect("unjournaled").remove(0);
-        let got = journal_row_seen(&h.db, &h.store, &row, false)
-            .expect("taken read as there");
+        let got = journal_row_seen(&h.db, &h.store, &row, false).expect("taken read as there");
         assert_eq!(got, Journaled::Written, "reason: taken_not_read_as_there");
         assert!(h.db.unjournaled().expect("unjournaled").is_empty());
         assert_eq!(created_events(&h, "dfp_1"), 1);
