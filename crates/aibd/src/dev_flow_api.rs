@@ -129,13 +129,13 @@ use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
 use aib_core::flowrec::event::{PROPOSAL_ESTIMATED, PROPOSAL_PUT};
 use aib_store::flow::{
-    cells_of_json, new_version_row, AssignRow, BackfillRow, CellsFrom, EstimateRow, Filer, FlowDb,
-    FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip, MarkRow, NameRow, NewEstimate,
-    NewItem, NewProposal, NewRole, NewSendBack, NewTicket, NewVersion, Planned, ProposalAccept,
-    ProposalEdit, ProposalRow, ReqKey, Role, RoleRow, Row8, RulebookVersion, SendBackRow, SentBack,
-    SettingRow, Snapshot, SpanRow, StepRow, TaskRulesRow, TestEdit, TicketKind, TicketRow,
-    VersionCheck, Wrote, MARK_DELETED, MARK_UNDELETED, NOTE_COPY, RULEBOOK_GENERAL, UNIT_MINOR,
-    UNIT_TASK,
+    cells_of_json, copy_source, is_copy_note, new_version_row, AssignRow, BackfillRow, CellsFrom,
+    EstimateRow, Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip,
+    MarkRow, NameRow, NewEstimate, NewItem, NewProposal, NewRole, NewSendBack, NewTicket,
+    NewVersion, Planned, ProposalAccept, ProposalEdit, ProposalRow, ReqKey, Role, RoleRow, Row8,
+    RulebookVersion, SendBackRow, SentBack, SettingRow, Snapshot, SpanRow, StepRow, TaskRulesRow,
+    TestEdit, TicketKind, TicketRow, VersionCheck, Wrote, MARK_DELETED, MARK_UNDELETED,
+    RULEBOOK_GENERAL, UNIT_MINOR, UNIT_TASK,
 };
 use aib_store::{NewEvent, Store};
 use axum::extract::{Path as UrlPath, Query};
@@ -3149,7 +3149,7 @@ fn book_create_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) ->
         };
         let name = name.trim().to_owned();
         let text = v.cells_json.clone();
-        let note = format!("{NOTE_COPY_FROM}{from}");
+        let note = aib_store::flow::copy_note(&from);
         Ok(vec![
             Row8::Rulebook(aib_store::flow::RulebookRow {
                 id: id.clone(),
@@ -3422,18 +3422,6 @@ fn book_undelete_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) 
     wrote(w, |rows| rows_json(&rows))
 }
 
-/// A copy's version 1 names what it was copied from in its note (`copy:<id>`, 2.2 §4 「從 X
-/// 複製」); one written before says `copy` only (copied, from none).
-const NOTE_COPY_FROM: &str = "copy:";
-
-fn is_copy(note: &str) -> bool {
-    note == NOTE_COPY || note.starts_with(NOTE_COPY_FROM)
-}
-
-fn copy_source(note: &str) -> Option<String> {
-    note.strip_prefix(NOTE_COPY_FROM).map(str::to_owned)
-}
-
 /// `GET /api/v1/dev-flow/rulebooks`: each rulebook with its name now (a word key for a
 /// built-in one not renamed), whether built in or deleted, its latest version, how many review
 /// cells that has, and how many small items follow it (through `rulebook_of`, 2.2 做法 §0).
@@ -3461,7 +3449,7 @@ fn rulebooks_answer(on: bool, opened: Opened, _id: &str) -> Said {
         let copied = snap
             .latest
             .iter()
-            .any(|v| v.rulebook == b.id && is_copy(&v.note));
+            .any(|v| v.rulebook == b.id && is_copy_note(&v.note));
         let first = if b.builtin {
             None
         } else {

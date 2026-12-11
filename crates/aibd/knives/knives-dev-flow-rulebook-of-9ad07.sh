@@ -287,8 +287,8 @@ ka '        v["ai_lang"] = json!(db.step_lang(&s.id).map_err(read_failed)?);' \
    '        v["ai_lang"] = json!(db.step_lang(&s.item).map_err(read_failed)?);' \
    a_step_read_says_the_language_its_words_were_made_in
 # DRO85 (2.2 §4, 「從 X 複製」) a copy's version 1 does not name its source
-ka '        let note = format!("{NOTE_COPY_FROM}{from}");' \
-   '        let note = NOTE_COPY.to_owned();' \
+ka '        let note = aib_store::flow::copy_note(&from);' \
+   '        let note = aib_store::flow::NOTE_COPY.to_owned();' \
    the_list_says_what_a_rulebook_was_copied_from
 # The page (2.2 做法 r3 page part, aeb5c 測試對照 N3): each turns the_page_is_checked_without_a_browser red
 # (apps/web/test/ws-static.test.cjs, devflow_* of FLOW 2.2).

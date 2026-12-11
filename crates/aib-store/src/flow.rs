@@ -2486,6 +2486,25 @@ pub struct SettingRow {
 
 /// What made a version (2.2): a new rulebook, copied from another one's latest.
 pub const NOTE_COPY: &str = "copy";
+/// A copy's version 1 names what it was copied from in its note (`copy:<id>`, 2.2 §4 「從 X
+/// 複製」); one written before says [`NOTE_COPY`] only (copied, from none).
+pub const NOTE_COPY_FROM: &str = "copy:";
+
+/// The note of a copy's version 1 that names the rulebook `from` it was copied from.
+pub fn copy_note(from: &str) -> String {
+    format!("{NOTE_COPY_FROM}{from}")
+}
+
+/// Whether a version's note says it was made as a copy: [`NOTE_COPY`] or `copy:<id>`.
+pub fn is_copy_note(note: &str) -> bool {
+    note == NOTE_COPY || note.starts_with(NOTE_COPY_FROM)
+}
+
+/// The rulebook a copy's note names (`copy:<id>`); none for [`NOTE_COPY`] alone or any other
+/// note.
+pub fn copy_source(note: &str) -> Option<&str> {
+    note.strip_prefix(NOTE_COPY_FROM)
+}
 /// `backfills.unit_kind`: a small item, or one task.
 pub const UNIT_MINOR: &str = "minor";
 pub const UNIT_TASK: &str = "task";
@@ -8968,5 +8987,21 @@ mod tests {
         done_on_i1(&db, "d2");
         assert!(!db.done("i1").expect("done"), "reason: old_ok_counts");
         assert!(db.proposals_of("p1").expect("list").is_empty());
+    }
+
+    /// 2.2 §4 (18992 2.2 page N): a copy's note names its source (`copy:<id>`) and reads back;
+    /// `copy` alone is a copy from none; any other note is no copy.
+    #[test]
+    fn a_copys_note_names_its_source_and_reads_back() {
+        let note = copy_note("rb_pear");
+        assert_eq!(note, "copy:rb_pear");
+        assert!(is_copy_note(&note));
+        assert_eq!(copy_source(&note), Some("rb_pear"), "reason: source_not_read");
+        assert!(is_copy_note(NOTE_COPY), "reason: old_copy_not_a_copy");
+        assert_eq!(copy_source(NOTE_COPY), None, "reason: old_copy_names_a_source");
+        for other in ["", "edit", "copyx", "restore:copy:rb_pear"] {
+            assert!(!is_copy_note(other), "reason: not_a_copy {other}");
+            assert_eq!(copy_source(other), None, "reason: source_of {other}");
+        }
     }
 }
