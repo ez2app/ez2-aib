@@ -491,8 +491,12 @@ fn said(why: &'static str) -> &'static str {
     }
 }
 
+/// One [`record`] at a time: two logins at once would each write their own file (afb95 N3).
+static RECORDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// A row for [`Recent`], written now; a failure to write is not the login's failure.
 fn record(st: &AppState, host_id: &str, k: &Kept, why: Option<&str>) {
+    let _one = RECORDING.lock().unwrap_or_else(|e| e.into_inner());
     let data = crate::registry::data_of(st);
     let mut r = Recent::load(&data);
     r.push(
@@ -633,8 +637,20 @@ pub async fn open(st: AppState, body: Value, by: String) -> Response {
     web::asked(&a, msg)
 }
 
+/// The owner has not answered `ticket` yet.
+fn pending(ticket: &str, by: &str) -> bool {
+    matches!(
+        crate::owner_ok::state(ticket, by),
+        crate::owner_ok::State::Pending
+    )
+}
+
 /// The second send: the token leaves the store here whatever happens next (afb95 C4, C6).
 async fn finish(st: &AppState, req: &OpenRaw, ticket: &str, by: &str, now: u64) -> Response {
+    // a ticket not answered yet is sent again later: the token stays (afb95 REVIEW L1)
+    if pending(ticket, by) {
+        return crate::repos::not_approved();
+    }
     // a second send of the same ticket finds nothing: the link is given once (afb95 C1)
     let Some(k) = take(&req.host_id, &req.site_code, &req.login, now) else {
         return web::refuse("login_given");
@@ -847,6 +863,11 @@ mod tests {
             "reason: login_recent_kept"
         );
         // the file never has a field a row does not
+        // afb95 M1: a work seat never reads the file
+        assert!(
+            crate::seats::WORK_DENY_NAMES.contains(&RECENT_FILE),
+            "reason: login_recent_readable"
+        );
         let json = serde_json::to_string(&r).unwrap();
         assert!(
             !json.contains("ez2_otl") && !json.contains("url"),
@@ -987,7 +1008,10 @@ mod tests {
         a.truncate(11);
         assert!(parse_answer(&a).is_err(), "reason: login_field_shape");
         // the owner's key signs this and the site operation's text, nothing else
-        assert!(crate::owner_ok::signing_allowed(OP, payload(&p).as_bytes()));
+        assert!(
+            crate::owner_ok::signing_allowed(OP, payload(&p).as_bytes()),
+            "reason: login_signing_refused"
+        );
         assert!(!crate::owner_ok::signing_allowed(
             OP,
             b"ez2-site-op-v1\nx\n"
@@ -1131,6 +1155,11 @@ mod tests {
         assert!(
             at("take(") < at("approved_signed_for("),
             "reason: login_token_kept"
+        );
+        // afb95 REVIEW L1: a ticket not answered yet leaves the token where it is
+        assert!(
+            at("if pending(ticket, by) {") < at("take("),
+            "reason: login_token_dropped_pending"
         );
         // afb95 C3: the plan is this site's, its domain the card's own, this login and token
         let op = &code[code.find("pub async fn open(").unwrap()..];

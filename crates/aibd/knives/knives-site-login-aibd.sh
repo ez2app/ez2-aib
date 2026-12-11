@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SL1–SL22 (12-11, SPEC-site-login-card r7 §5; afb95 REVIEW-plan-site-login-card-impl C1–C6): the aibd
+# SL1–SL25 (12-11, SPEC-site-login-card r7 §5; afb95 REVIEW-plan-site-login-card-impl C1–C6): the aibd
 # half of the login card. The token is 43 of 62 letters from bytes below 248 and the host gets the hash
 # of its text; a login is WordPress's shape; the window says the fixed words first; a body never carries
 # a hash; the last ten logins hold nothing else; the signed bytes are the host's v3 text and the key
@@ -56,3 +56,9 @@ kl $S '        if !login_ok(login) || out.iter().any(|a| a.login == login) {' ' 
 kl crates/aibd/src/ez2_host.rs "                        || (login && matches!(c, '@'))" "                        || (login && matches!(c, '#'))" site_login::tests::administrators_are_read_strictly_and_their_names_cleaned
 # SL22 a customer whose signed plans are not open yet reads as some other no (red on login_closed_word)
 kl $S '        "ops_closed" | "not_open_yet" => "login_closed",' '        "ops_closed" => "login_closed",' site_login::tests::the_domain_is_the_card_s_own_and_a_stopped_site_is_refused
+# SL23 (afb95 REVIEW M1) a work seat opened before the first login reads the last ten logins (red on login_recent_readable)
+kl crates/aibd/src/seats.rs '    crate::site_login::RECENT_FILE,' '    "site-login-recent.old",' site_login::tests::each_site_keeps_its_newest_ten_and_nothing_else
+# SL24 (afb95 REVIEW L1) a ticket not answered yet drops the token (red on login_token_dropped_pending)
+kl $S '    if pending(ticket, by) {' '    if false {' site_login::tests::the_link_comes_after_the_signature_and_the_end_only
+# SL25 (afb95 Q2, the other way) the key refuses the login plan it should sign (red on login_signing_refused)
+kl crates/aibd/src/owner_ok.rs '        || (operation == crate::site_login::OP && crate::site_login::signs_login(msg))' '        || (operation == crate::site_op_web::OP && crate::site_login::signs_login(msg))' site_login::tests::the_gate_s_answer_is_read_strictly_and_signed_as_the_host_signs_it
