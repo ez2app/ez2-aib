@@ -18,6 +18,8 @@ kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_tickets.rs "$1" "$2"
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kf() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_tickets.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_tickets::tests::; }
 
 # FTK1 (§7 2) a seat claims a second task before it handed in the first
 kd '        if !open.is_empty() {' \
@@ -89,6 +91,11 @@ ka '    let want = state.head.clone();' \
 ka '        FlowAct::MergeBack => WhoMay::PageOnly,' \
    '        FlowAct::MergeBack => WhoMay::PageAndSeat,' \
    passes_count_on_the_current_head_and_merge_expects_it
+# FTK18 (afb95 REVIEW 81e770d4f L1) a tag character, a bidi control or a zero width the writing AI
+# hid in its done ticket is taken, for the reviewing AI to read
+kf '    if s.chars().any(unseen) {' \
+   '    if s.chars().any(unseen) && false {' \
+   a_ticket_with_a_character_nobody_sees_is_not_the_form
 
 # FTK0 the control: a change to a comment only must leave every test these knives use green (R18)
 python3 -I - crates/aibd/src/dev_flow_steps.rs <<'PY'

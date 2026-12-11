@@ -184,7 +184,41 @@ fn text_ok(s: &str) -> bool {
     !s.trim().is_empty() && s.chars().count() <= TEXT_MAX && !s.contains('\0')
 }
 
+/// A character the reader does not see but an AI reading the ticket does (afb95 REVIEW 81e770d4f
+/// L1): the set of `site_card_read::steers`, the newline and the tab kept. C0 but `\t` `\n`, DEL,
+/// C1; the bidirectional controls; zero widths and the BOM; the soft hyphen, U+061C, U+180E, line
+/// and paragraph separators, variation selectors and the tag characters.
+fn unseen(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0}'..='\u{8}'
+            | '\u{b}'..='\u{1f}'
+            | '\u{7f}'..='\u{9f}'
+            | '\u{ad}'
+            | '\u{61c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{2029}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
+            | '\u{e0000}'..='\u{e007f}'
+            | '\u{e0100}'..='\u{e01ef}'
+    )
+}
+
+/// A text the AI wrote with a character nobody sees: not the form (`ticket_form`).
+fn seen_only(s: &str) -> Result<(), FormRefused> {
+    if s.chars().any(unseen) {
+        return Err(FormRefused::Shape);
+    }
+    Ok(())
+}
+
 fn need(field: &'static str, s: &str) -> Result<(), FormRefused> {
+    seen_only(s)?;
     if text_ok(s) {
         Ok(())
     } else {
@@ -207,7 +241,7 @@ pub fn file_of(p: &str) -> Option<String> {
         || p.starts_with('/')
         || p.starts_with('-')
         || p.contains('\\')
-        || p.contains('\0')
+        || p.chars().any(unseen)
         || p.split('/').any(|part| part == "..")
         || p.chars().count() > TEXT_MAX;
     (!bad).then(|| p.to_owned())
@@ -289,6 +323,9 @@ pub fn read_form(
             need("not_tried", &f.not_tried)?;
             let ns: Vec<i64> = f.lines.iter().map(|l| l.n).collect();
             lines_cover(&ns, tests)?;
+            for l in &f.lines {
+                seen_only(&l.saw)?;
+            }
             if f.lines.iter().any(|l| !text_ok(&l.saw)) {
                 return Err(FormRefused::Blank("lines"));
             }
@@ -299,6 +336,9 @@ pub fn read_form(
             let f: ReviewForm = from_json(body)?;
             let ns: Vec<i64> = f.lines.iter().map(|l| l.n).collect();
             lines_cover(&ns, tests)?;
+            for l in &f.lines {
+                seen_only(&l.saw)?;
+            }
             if f.lines.iter().any(|l| !text_ok(&l.saw)) {
                 return Err(FormRefused::Blank("lines"));
             }
@@ -708,6 +748,30 @@ pub fn review_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// afb95 REVIEW 81e770d4f L1: a tag character, a bidi control or a zero width in any text the
+    /// AI writes is not the form; the newline and the tab are kept.
+    #[test]
+    fn a_ticket_with_a_character_nobody_sees_is_not_the_form() {
+        let tests = [1, 2];
+        for hidden in ["\u{e0041}", "\u{202e}", "\u{200b}", "\u{2066}", "\u{feff}", "\u{ad}"] {
+            let mut d = done(&tests);
+            d["did"] = json!(format!("sorted it{hidden}"));
+            let r = read_form(TicketKind::Done, &d.to_string(), ITEM, &tests);
+            assert_eq!(r.err(), Some(FormRefused::Shape), "did with {:?}", hidden);
+            let mut d = done(&tests);
+            d["lines"][1]["saw"] = json!(format!("newest{hidden} first"));
+            let r = read_form(TicketKind::Done, &d.to_string(), ITEM, &tests);
+            assert_eq!(r.err(), Some(FormRefused::Shape), "saw with {:?}", hidden);
+            let mut c = claim(ITEM);
+            c["files"] = json!([format!("src/li{hidden}st.rs")]);
+            let r = read_form(TicketKind::Claim, &c.to_string(), ITEM, &tests);
+            assert_eq!(r.err(), Some(FormRefused::File), "file with {:?}", hidden);
+        }
+        let mut d = done(&tests);
+        d["did"] = json!("sorted it\n\tand the list");
+        assert!(read_form(TicketKind::Done, &d.to_string(), ITEM, &tests).is_ok());
+    }
 
     const ITEM: &str = "dfi_0011223344556677";
 
