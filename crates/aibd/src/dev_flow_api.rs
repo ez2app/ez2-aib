@@ -89,12 +89,12 @@
 //! `crate::dev_flow_rulebook::check` here, never only on the page. A project's `ai_lang`
 //! (`dev_flow_ai_lang_set`, page only, the four codes) is the one language the AI reads its
 //! rules in; `GET …/rulebooks/{id}/cells/{key}/prompt?project=` gives the words of a cell as
-//! the step machine gives them, through the same [`rule_words`] (R33), and takes no language.
+//! the step machine gives them, through the same [`rule_words`] (2.1 做法 §2), takes no language.
 //!
 //! **指定與即時套用** (FLOW 2.2 做法 r3; 18992 r1 L1-L3 N1 N2, aeb5c r3 L1): six acts, page only
 //! (a seat's token is 403 `page_only`): `dev_flow_rulebook_assign` names a rulebook for a project
 //! or an item (none: the level above's; `crate::dev_flow_rulebook::rulebook_of` is the one way an
-//! item's rulebook is found, R33), `dev_flow_task_rules_set` a task's own added rules,
+//! item's rulebook is found, 2.2 做法 §0), `dev_flow_task_rules_set` a task's own added rules,
 //! `dev_flow_rulebook_create` / `_rename` / `_delete` / `_undelete` the list. A change that puts
 //! a review before units that walked past it (assign, delete with a replacement, undelete, and
 //! 2.1's edit) asks first: `dry_run` answers the count and nothing is written; the write carries
@@ -2205,7 +2205,7 @@ pub(crate) struct RuleWords {
     pub(crate) text: Option<String>,
 }
 
-/// R33: the one way to the words a cell gives the AI, for the page's preview and for the step
+/// 2.1 做法 §2: the one way to the words a cell gives, for the page's preview and for the step
 /// machine's words alike (both read the latest version at that moment, 2.1 §2). A version that
 /// does not read, or a word with no words, is an error (R25).
 pub(crate) fn rule_words(
@@ -3175,7 +3175,7 @@ fn book_undelete_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) 
 
 /// `GET /api/v1/dev-flow/rulebooks`: each rulebook with its name now (a word key for a
 /// built-in one not renamed), whether built in or deleted, its latest version, how many review
-/// cells that has, and how many small items follow it (through `rulebook_of`, R33).
+/// cells that has, and how many small items follow it (through `rulebook_of`, 2.2 做法 §0).
 fn rulebooks_answer(on: bool, opened: Opened, _id: &str) -> Said {
     let db = gate(on, opened)?;
     let snap = db.snapshot().map_err(read_failed)?;
@@ -6400,7 +6400,7 @@ mod tests {
 
     /// 2.1 §2 (怎麼試): a line of 寫程式 changed is a new version, there after a reopen; the
     /// preview has it, and the words the AI gets at 寫程式 end with that very preview (one
-    /// function, R33); the step keeps the version its rules came from.
+    /// function, 2.1 做法 §2); the step keeps the version its rules came from.
     #[test]
     fn a_changed_line_of_write_the_code_is_what_the_ai_reads_next() {
         let h = here();

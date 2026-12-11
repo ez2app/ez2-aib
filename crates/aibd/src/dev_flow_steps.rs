@@ -761,7 +761,7 @@ impl Steps {
         Ok(Some((c.ticket, tk::failed_of(&body))))
     }
 
-    /// The rulebook a task follows now (`rulebook_of`, 2.2 §0, R33) and its own added rules.
+    /// The rulebook a task follows now (`rulebook_of`, 2.2 做法 §0) and its own added rules.
     pub(crate) fn book_of(&self, item: &str) -> aib_store::Result<(String, Vec<String>)> {
         let snap = self.db.snapshot()?;
         Ok(book_in(&snap, item))
@@ -778,8 +778,8 @@ impl Steps {
         let id = crate::sessions::new_id(STEP_ID_PREFIX)
             .map_err(|_| Stop::Failed(crate::dev_flow::not_finished()))?;
         let mut prompt = rd(self.prompt_of(item, m))?;
-        // 2.1 §2, 2.2 §2 (R33): the cell's rules as the latest version of the rulebook the task
-        // follows has them now, in the project's ai_lang, the task's own rules after them,
+        // 2.1 §2, 2.2 §2 (one function): the cell's rules as the latest version of the rulebook
+        // the task follows has them now, in the project's ai_lang, the task's own rules after them,
         // through the same function as the page's preview; the rulebook and version they came
         // from, and the language
         let (book, extra) = rd(self.book_of(&item.id))?;

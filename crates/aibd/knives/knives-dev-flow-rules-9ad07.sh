@@ -76,7 +76,7 @@ ka '        FlowAct::AiLangSet => WhoMay::PageOnly,' \
 ka '    query_ok(q, &["project"])?;' \
    '    query_ok(q, &["project", "lang"])?;' \
    the_preview_is_in_the_projects_ai_lang_and_takes_no_language
-# DRB15 (§2, R33) the words the AI reads are the latest version's no more (version 1's)
+# DRB15 (§2, 2.1 做法 §2) the words the AI reads are the latest version's no more (version 1's)
 ka '        .rulebook_version(rulebook, None)?' \
    '        .rulebook_version(rulebook, Some(1))?' \
    a_changed_line_of_write_the_code_is_what_the_ai_reads_next
@@ -88,7 +88,7 @@ ka '        journal_new(&db, cx.store, FlowTable::RulebookVersions, &row.id);' \
 ka '        journal_new(&db, cx.store, FlowTable::Settings, &row.id);' \
    '        let _ = &row.id;' \
    ai_lang_takes_the_four_codes_and_is_an_event
-# DRB18 (§2, R33) the step gives the AI its own words only, not the cell's rules
+# DRB18 (§2, 2.1 做法 §2) the step gives the AI its own words only, not the cell's rules
 kd '            prompt.push_str(text);' \
    '            let _ = text;' \
    a_changed_line_of_write_the_code_is_what_the_ai_reads_next

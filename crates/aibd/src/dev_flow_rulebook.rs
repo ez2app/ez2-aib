@@ -14,10 +14,10 @@
 //! or direction character), never both (aeb5c r1 M1).
 //!
 //! **What the AI reads** ([`compose`]): one function for the page's preview and the step's words
-//! (R33): the cell's name, what to do, this cell's rules, then every cell's `every` rules and the
-//! two every step keeps, all in the project's `ai_lang` (a `{key}` line in that language, a
-//! `{text}` line as typed). The page never makes these words itself (aeb5c r1 L1). Only the
-//! rulebook's words go in (R32).
+//! (2.1 做法 §2): the cell name, what to do, this cell's rules, then every cell's `every`
+//! rules and the two every step keeps, all in the project's `ai_lang` (a `{key}` line in that
+//! language, a `{text}` line as typed). The page never makes these words itself (aeb5c r1
+//! L1). Only the rulebook's words go in (R32).
 //!
 //! The words of the built-in sentences are [`WORDS`] here, four languages each (R22), the same
 //! as `docs/i18n/GLOSSARY-aib2.json` has them (`tests::every_word_is_in_the_glossary_as_here`).
@@ -594,7 +594,7 @@ pub fn cells_of_body(v: &Value) -> Result<Vec<Cell>, Wrong> {
     Ok(out)
 }
 
-// ---- the words the AI reads (R33: the preview and the step both call this) ----
+// ---- the words the AI reads (2.1 做法 §2: the preview and the step both call this) ----
 
 fn line_words(l: &Line, lang: Lang) -> Option<String> {
     match l {
@@ -651,7 +651,7 @@ pub fn compose(cells: &[Cell], key: &str, lang: Lang, extra: &[String]) -> Optio
     Some(out.trim_end().to_owned())
 }
 
-// ---- FLOW 2.2: which rulebook an item follows, the next cell, 補審 (pure; R33) ----
+// ---- FLOW 2.2: which rulebook an item follows, the next cell, 補審 (pure; 2.2 做法 §0) ----
 
 /// The level a review is walked at (2.2 r3 §2 表): a small item once, or each task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -699,7 +699,7 @@ fn sent_back(w: &Walk) -> bool {
         || (w.to == "code" && !matches!(w.from.as_str(), "claim" | "plan" | "review_plan"))
 }
 
-/// `walked(unit, kind)` (r2 M1, r3 M1; R33: the next cell and 補審 both ask this): in the unit's
+/// `walked(unit, kind)` (r2 M1, r3 M1, 2.2 做法 §0: next cell and 補審 ask it): in the unit's
 /// steps, oldest first, a step left a `kind` cell passing (not sent back) after the last step
 /// that sent the unit back; for 審成果 and 你審 also no hand-in after that pass (審過又改，那次
 /// 審查不算, spec 543).
@@ -771,7 +771,7 @@ pub struct Link {
     pub set: Option<String>,
 }
 
-/// `rulebook_of` (§0, R33): the first level of the chain (the item first, its project last)
+/// `rulebook_of` (2.2 做法 §0): the first level of the chain (the item first, its project last)
 /// that names a rulebook; its place in the chain says where it came from.
 pub fn rulebook_of(chain: &[Link]) -> Option<(&str, usize)> {
     chain
@@ -1044,7 +1044,7 @@ pub fn counted(needs: &[Need]) -> (Vec<String>, String) {
 /// shown, and holds nothing until the machine walks it (2.2 碼: 審做法, 自查, 你審 are 3.x's).
 pub const RUN_KINDS: [&str; 1] = ["review_other"];
 
-/// `pending_backfills(unit)` (18992 L2; R33: the next step, 驗收 and the page ask this): the
+/// `pending_backfills(unit)` (18992 L2, 2.2 做法 §0: step, 驗收, page ask it): the
 /// 補審 of the small item `minor` and its tasks that no step walked through yet: a step that
 /// walked one (`backfill_steps`) counts once its task left that cell passing.
 pub fn pending_backfills<'a>(snap: &'a Snapshot, minor: &str) -> Vec<&'a BackfillRow> {
@@ -1304,7 +1304,7 @@ mod tests {
         false
     }
 
-    /// §1, §0 (R33): a task follows the first level up that names a rulebook: its own, else its
+    /// 2.2 做法 §1, §0: a task follows the first level up that names a rulebook: its own, else its
     /// small item's, … else the project's; a small item naming none follows the project.
     #[test]
     fn rulebook_of_is_the_first_level_up_that_names_one() {

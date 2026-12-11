@@ -23,7 +23,7 @@ kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_tickets.rs "$1" "$2"
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 
-# DRO1 (§0, R33) rulebook_of reads the task's own level only, never a level above
+# DRO1 (2.2 做法 §0) rulebook_of reads the task's own level only, never a level above
 kb '        .find_map(|(i, l)| l.set.as_deref().map(|r| (r, i)))' \
    '        .find_map(|(i, l)| l.set.as_deref().map(|r| (r, i)).filter(|_| i == 0))' \
    rulebook_of_is_the_first_level_up_that_names_one
@@ -143,7 +143,7 @@ ka '    if b.replace_with.as_deref() == Some(b.rulebook.as_str()) {' \
 ka '        usable(snap, to, "rulebook_unknown")?;' \
    '        usable(snap, to, "rulebook_gone")?;' \
    replace_with_is_another_rulebook_that_is_there
-# DRO31 (§2 rule 1, R33) a done reads 一般開發 as built, not the latest of its rulebook
+# DRO31 (§2 rule 1, 2.2 做法 §0) a done reads 一般開發 as built, not the latest of its rulebook
 kd '        let cells = match rb::latest_cells(&snap, &book) {' \
    '        let cells = match rb::latest_cells(&snap, &book).filter(|_| book.is_empty()) {' \
    a_review_taken_out_is_not_walked_by_the_next_done
