@@ -2789,14 +2789,7 @@ fn run_backfills(cx: &Cx<'_>, db: &Arc<FlowDb>) {
     minors.sort_unstable();
     minors.dedup();
     for minor in minors {
-        for b in rb::pending_backfills(&snap, &minor) {
-            if snap.backfill_steps.iter().any(|(_, bf)| *bf == b.id) {
-                continue;
-            }
-            if let Err(e) = steps.walk_backfill(&snap, &minor, &b.id) {
-                tracing::warn!(error = %e, "dev-flow: a 補審 not walked");
-            }
-        }
+        steps.walk_pending(&minor);
     }
 }
 
@@ -7865,32 +7858,141 @@ mod tests {
         assert!(kept.expect("kept").cells_json.contains("check_me"));
     }
 
-    /// afb95 2.2 審 N2 (做法 r3 §2 rule 2): a task waits in 嚴格's 審做法 and its project
-    /// changes to 快速通道, which has no such cell: nothing is put to 補審, the review sent is
-    /// not left behind (its pass is taken and moves the task), the next cell is 快速通道's
-    /// (寫程式, then 審成果, no 自查), and no 補審 is pending for the 驗收 to pass by.
+    /// A rulebook's cells written over its version 1 (a rulebook made by 新增 starts there).
+    fn book_edit(rulebook: &str, cells: &[Value], key: &str) -> Value {
+        let mut b = rb_edit(1, cells, key);
+        b["rulebook"] = json!(rulebook);
+        b
+    }
+
+    /// afb95 2.2 審 N2 with 18992 2.2 r1's three cases (做法 r3 §2 rule 2): 嚴格 changed to a
+    /// looser rulebook while (i) the task itself waits in 自查: its 自查 is taken and it goes on
+    /// by the new cells; (ii) a 補審 of a small item is confirmed and not walked: the cells it
+    /// is for are not in force any more, it is not pending (M1), and with 嚴格 back it is again;
+    /// (iii) a task of the small item sits in a review cell of a rulebook's own key: the other
+    /// task's hand-in is written (L1). Each ends with the 驗收 taken.
     #[test]
-    fn a_task_waiting_in_a_review_the_new_rulebook_has_not_goes_on_by_the_new_one() {
+    fn strict_to_loose_while_at_a_review_ends_with_the_accept_in_three_cases() {
         let h = here();
-        let item = h.item(&[A], &[B, C]);
-        let p = h.project();
-        h.quiet_book(&p, RULEBOOK_STRICT);
-        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
-        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW_PLAN));
-        let count = ok(h.page(&dry(on_project(&p, RULEBOOK_FAST, "f0"))));
-        assert_eq!(count["backfill"], 0, "reason: fewer_reviews_counted");
-        ok(h.page(&on_project(&p, RULEBOOK_FAST, "f1")));
-        ok(h.seat(B, &file(&item, "review", "a plan", "p1")));
-        assert_eq!(
-            h.cell(&item).as_deref(),
-            Some(CODE),
-            "reason: not_the_new_rulebooks_next"
-        );
-        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
-        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW), "reason: walked_a_cell_not_there");
-        let step = h.db.last_step(&item).expect("read").expect("step");
-        assert_eq!(step.ruleset, RULEBOOK_FAST);
+        // (i)
+        let (x, xs) = h.minor("Xi", &[A]);
+        ok(h.page(&assign(&xs[0], "review", C, "r-x")));
+        ok(h.page(&on_item(&x, Some(RULEBOOK_STRICT), "x1")));
+        ok(h.seat(A, &file(&xs[0], "claim", "mine", "xc")));
+        ok(h.seat(B, &file(&xs[0], "review", "a plan", "xp")));
+        ok(h.seat(A, &file(&xs[0], "done", DONE_TEXT, "xd")));
+        assert_eq!(h.cell(&xs[0]).as_deref(), Some(REVIEW_SELF));
+        ok(h.page(&on_item(&x, Some(RULEBOOK_FAST), "x2")));
+        ok(h.seat(A, &file(&xs[0], "review", "checked", "xs")));
+        assert_eq!(h.cell(&xs[0]).as_deref(), Some(REVIEW), "reason: not_by_the_new_cells");
+        ok(h.seat(B, &file(&xs[0], "review", "looks right", "xv1")));
+        ok(h.seat(C, &file(&xs[0], "review", "looks right", "xv2")));
+        assert_eq!(h.cell(&xs[0]).as_deref(), Some(LOOKBACK));
+        h.accepted(&xs[0], "xa");
+        // (ii)
+        let (y, ys) = h.minor("Yu", &[A, C]);
+        ok(h.seat(A, &file(&ys[0], "claim", "mine", "yc1")));
+        ok(h.seat(A, &file(&ys[0], "done", DONE_TEXT, "yd1")));
+        ok(h.seat(C, &file(&ys[1], "claim", "mine", "yc2")));
+        let count = ok(h.page(&dry(on_item(&y, Some(RULEBOOK_STRICT), "y0"))));
+        ok(h.page(&confirmed(on_item(&y, Some(RULEBOOK_STRICT), "y1"), &count)));
         let snap = h.db.snapshot().expect("snapshot");
-        assert!(rb::pending_backfills(&snap, &item).is_empty());
+        let kept: Vec<String> = rb::pending_backfills(&snap, &y)
+            .iter()
+            .map(|b| b.id.clone())
+            .collect();
+        assert!(!kept.is_empty(), "reason: no_backfill_confirmed");
+        ok(h.page(&on_item(&y, Some(RULEBOOK_FAST), "y2")));
+        let snap = h.db.snapshot().expect("snapshot");
+        assert!(
+            rb::pending_backfills(&snap, &y).is_empty(),
+            "reason: pending_for_cells_not_there"
+        );
+        h.accepted(&ys[0], "ya");
+        let count = ok(h.page(&dry(on_item(&y, Some(RULEBOOK_STRICT), "y3"))));
+        ok(h.page(&confirmed(on_item(&y, Some(RULEBOOK_STRICT), "y4"), &count)));
+        let snap = h.db.snapshot().expect("snapshot");
+        let again: Vec<&str> = rb::pending_backfills(&snap, &y)
+            .iter()
+            .map(|b| b.id.as_str())
+            .collect();
+        assert!(
+            kept.iter().all(|k| again.contains(&k.as_str())),
+            "reason: not_pending_with_its_cells_back"
+        );
+        // (iii)
+        let mut strict = h.cells();
+        strict.remove(place(&strict, "review_plan"));
+        let mut loose = strict.clone();
+        loose.remove(place(&loose, "review_other"));
+        let at = place(&strict, "review_other");
+        strict[at]["key"] = json!("ro");
+        let own_strict = h.created("Strict own", "n1");
+        ok(h.page(&book_edit(&own_strict, &strict, "n2")));
+        let own_loose = h.created("Loose own", "n3");
+        ok(h.page(&book_edit(&own_loose, &loose, "n4")));
+        let (z, zs) = h.minor("Zed", &[A, D]);
+        ok(h.page(&assign(&zs[1], "review", C, "r-z")));
+        ok(h.page(&on_item(&z, Some(own_strict.as_str()), "z1")));
+        ok(h.seat(A, &file(&zs[0], "claim", "mine", "zc1")));
+        ok(h.seat(A, &file(&zs[0], "done", DONE_TEXT, "zd1")));
+        ok(h.seat(D, &file(&zs[1], "claim", "mine", "zc2")));
+        ok(h.seat(D, &file(&zs[1], "done", DONE_TEXT, "zd2")));
+        assert_eq!(h.cell(&zs[1]).as_deref(), Some("ro"));
+        ok(h.page(&on_item(&z, Some(own_loose.as_str()), "z2")));
+        ok(h.seat(B, &fail(&zs[0], "zf")));
+        assert_eq!(h.cell(&zs[0]).as_deref(), Some(CODE));
+        ok(h.seat(A, &file(&zs[0], "done", DONE_TEXT, "zd3")));
+        assert_eq!(
+            h.cell(&zs[0]).as_deref(),
+            Some(LOOKBACK),
+            "reason: gate_read_a_key_as_a_kind"
+        );
+        ok(h.seat(B, &file(&zs[1], "review", "looks right", "zv1")));
+        ok(h.seat(C, &file(&zs[1], "review", "looks right", "zv2")));
+        assert_eq!(h.cell(&zs[1]).as_deref(), Some(LOOKBACK));
+        h.accepted(&zs[0], "za");
+    }
+
+    /// 18992 2.2 r1 M2: T1 waits in 回頭看, T2 is in 寫程式, and the small item changes to 嚴格:
+    /// T1's 自查 is a 補審 nobody walks yet; once T2 lands in 回頭看, T1 goes to 自查 at once, the
+    /// step naming the 補審, and its writer is called.
+    #[test]
+    fn a_waiting_tasks_backfill_is_walked_once_the_last_task_lands_in_lookback() {
+        let h = here();
+        let (minor, t) = h.minor("Fruit", &[A, C]);
+        ok(h.page(&assign(&t[1], "review", D, "r-d")));
+        ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&t[0], "done", DONE_TEXT, "d1")));
+        ok(h.seat(C, &file(&t[1], "claim", "mine", "c2")));
+        let count = ok(h.page(&dry(on_item(&minor, Some(RULEBOOK_STRICT), "s0"))));
+        ok(h.page(&confirmed(on_item(&minor, Some(RULEBOOK_STRICT), "s1"), &count)));
+        let snap = h.db.snapshot().expect("snapshot");
+        let own = snap
+            .backfills
+            .iter()
+            .find(|b| b.unit == t[0] && b.cell == "review_self")
+            .map(|b| b.id.clone())
+            .expect("reason: no_backfill_of_the_waiting_task");
+        assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
+        ok(h.seat(C, &file(&t[1], "done", DONE_TEXT, "d2")));
+        ok(h.seat(B, &file(&t[1], "review", "a plan", "p2")));
+        ok(h.seat(C, &file(&t[1], "review", "checked", "s2")));
+        ok(h.seat(B, &file(&t[1], "review", "looks right", "v1")));
+        ok(h.seat(D, &file(&t[1], "review", "looks right", "v2")));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(REVIEW_PERSON));
+        let mut body = accept(&t[1], VERDICT_OK, "rp1");
+        body["cell"] = json!(REVIEW_PERSON);
+        let ticket = asked(h.page(&body));
+        ok(h.page(&with_ticket(&body, &ticket)));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(LOOKBACK));
+        assert_eq!(
+            h.cell(&t[0]).as_deref(),
+            Some(REVIEW_SELF),
+            "reason: backfill_not_walked"
+        );
+        let snap = h.db.snapshot().expect("snapshot");
+        assert!(snap.backfill_steps.iter().any(|(_, b)| *b == own));
+        assert!(h.notes.to(SELF_KEY_PREFIX).iter().any(|s| s == A));
     }
 }

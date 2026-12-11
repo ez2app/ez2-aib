@@ -1057,9 +1057,29 @@ pub const RUN_KINDS: [&str; 4] = [
     "review_person",
 ];
 
+/// A 補審's kind is in the latest cells of the rulebook its unit follows now (18992 2.2 r1 M1,
+/// 做法 r3 §2 rule 2: a review cell no longer there is not walked; back again, it counts again):
+/// its task's rulebook, or for a small item's, any of its tasks'.
+fn in_force(snap: &Snapshot, b: &BackfillRow, tasks: &[String]) -> bool {
+    let minor_level = !tasks.contains(&b.unit);
+    for t in tasks {
+        if !minor_level && *t != b.unit {
+            continue;
+        }
+        let book = rulebook_of_item(snap, t).map(|r| r.0);
+        let book = book.unwrap_or_else(|| RULEBOOK_GENERAL.to_owned());
+        let latest = latest_cells(snap, &book);
+        if latest.is_some_and(|(_, cells)| cells.iter().any(|c| c.kind == b.cell)) {
+            return true;
+        }
+    }
+    false
+}
+
 /// `pending_backfills(unit)` (18992 L2, 2.2 做法 §0: step, 驗收, page ask it): the
 /// 補審 of the small item `minor` and its tasks that no step walked through yet: a step that
-/// walked one (`backfill_steps`) counts once its task left that cell passing.
+/// walked one (`backfill_steps`) counts once its task left that cell passing. One whose kind
+/// the rulebook in force has no cell of is not pending ([`in_force`]).
 pub fn pending_backfills<'a>(snap: &'a Snapshot, minor: &str) -> Vec<&'a BackfillRow> {
     let tasks: Vec<String> = tasks_of(snap)
         .into_iter()
@@ -1090,6 +1110,7 @@ pub fn pending_backfills<'a>(snap: &'a Snapshot, minor: &str) -> Vec<&'a Backfil
         .iter()
         .filter(|b| b.unit == minor || tasks.contains(&b.unit))
         .filter(|b| RUN_KINDS.contains(&b.cell.as_str()))
+        .filter(|b| in_force(snap, b, &tasks))
         .filter(|b| !passed(*b))
         .collect()
 }

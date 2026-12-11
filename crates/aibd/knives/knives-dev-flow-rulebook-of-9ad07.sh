@@ -170,8 +170,8 @@ kt '        checked(json!({ "ruleset": rulebook, "version": version })),' \
    '        checked(json!({ "ruleset": rulebook, "version": version.min(0) })),' \
    the_claim_and_the_step_name_the_rulebook_version_and_language_followed
 # DRO37 (18992 L1) the other tasks are not read again in the move's transaction
-ks '    if all != g.all {' \
-   '    if false && all != g.all {' \
+ks '        if now != *seen {' \
+   '        if false && now != *seen {' \
    a_unit_move_is_refused_when_the_unit_changed_and_a_round_is_sent_once
 # DRO38 (18992 L1) a small item's review round is sent twice
 ks '    if sent.is_some() {' \
@@ -245,8 +245,20 @@ kd '            ruleset_version: rules.version,' \
 # DRO55 (afb95 N2, r3 §2 rule 2) the next cell is looked for in the cells the task moved under
 kd '        let found = w.cells.get(after..).unwrap_or_default().iter().find(stop);' \
    '        let found = w.old.get(after..).unwrap_or_default().iter().find(stop);' \
-   a_task_waiting_in_a_review_the_new_rulebook_has_not_goes_on_by_the_new_one
+   strict_to_loose_while_at_a_review_ends_with_the_accept_in_three_cases
 
+# DRO56 (18992 2.2 r1 M1) a 補審 of cells the rulebook in force has not stays pending
+kb '        .filter(|b| in_force(snap, b, &tasks))' \
+   '        .filter(|b| in_force(snap, b, &tasks) || true)' \
+   strict_to_loose_while_at_a_review_ends_with_the_accept_in_three_cases
+# DRO57 (18992 2.2 r1 L1) the gate carries the other task's cell, not its last step
+kd '        let others = others.iter().map(|o| (o.id.clone(), o.last.clone()));' \
+   '        let others = others.iter().map(|o| (o.id.clone(), o.last.clone().and(o.kind.clone())));' \
+   strict_to_loose_while_at_a_review_ends_with_the_accept_in_three_cases
+# DRO58 (18992 2.2 r1 M2) a task landing in lookback does not walk its small item's 補審
+kd '        if calls && after.to_kind == LOOKBACK {' \
+   '        if calls && after.to_kind == LOOKBACK && false {' \
+   a_waiting_tasks_backfill_is_walked_once_the_last_task_lands_in_lookback
 # DRO0 the control: a change to a comment only must leave every 2.2 test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
 import subprocess, sys
@@ -282,7 +294,8 @@ names = [
     "dev_flow_api::tests::three_tasks_behind_a_review_put_back_count_once_and_the_first_to_step_walks_it",
     "dev_flow_api::tests::a_restore_of_the_default_that_puts_a_review_before_work_asks_first",
     "dev_flow_api::tests::a_review_put_in_is_the_next_cell_and_is_there_after_a_reopen",
-    "dev_flow_api::tests::a_task_waiting_in_a_review_the_new_rulebook_has_not_goes_on_by_the_new_one",
+    "dev_flow_api::tests::strict_to_loose_while_at_a_review_ends_with_the_accept_in_three_cases",
+    "dev_flow_api::tests::a_waiting_tasks_backfill_is_walked_once_the_last_task_lands_in_lookback",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

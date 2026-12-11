@@ -1320,16 +1320,15 @@ pub struct StepWrite {
     pub gate: Option<UnitGate>,
 }
 
-/// What a done's move was decided on (FLOW 2.2, 18992 L1): whether every other task of its
-/// small item (`others`) had handed in (its last step to one of `handed`), read again in the
-/// write's own transaction; seen otherwise, nothing is written ([`FlowRefused::StepMoved`]: the
-/// ticket is filed again on what is there now). `call`: the small item's review sent with this
-/// move, refused when that round was sent already (`review_calls`' primary key).
+/// What a move was decided on (FLOW 2.2, 18992 L1, 18992 2.2 r1 L1): every other task of its
+/// small item and the id of its last step as aibd read it (none: no step yet), read again in
+/// the write's own transaction; one moved since, nothing is written ([`FlowRefused::StepMoved`]:
+/// the ticket is filed again on what is there now). No key is read as a kind here: keys are a
+/// rulebook's own. `call`: the small item's review sent with this move, refused when that round
+/// was sent already (`review_calls`' primary key).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitGate {
-    pub others: Vec<String>,
-    pub handed: Vec<String>,
-    pub all: bool,
+    pub others: Vec<(String, Option<String>)>,
     pub call: Option<ReviewCall>,
 }
 
@@ -2854,24 +2853,20 @@ fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
     Ok(chain_in(tx, &w.close, &w.open)? == SpanWrite::Done)
 }
 
-/// [`UnitGate`] read again in the write's transaction: the other tasks handed in as the move
-/// was decided, and the review's round not sent yet (then written here).
+/// [`UnitGate`] read again in the write's transaction: the other tasks at the last steps the
+/// move was decided on, and the review's round not sent yet (then written here).
 fn gate_holds(tx: &Transaction<'_>, g: &UnitGate) -> Result<bool> {
-    let mut all = true;
-    for other in &g.others {
-        let cell: Option<String> = tx
+    for (other, seen) in &g.others {
+        let now: Option<String> = tx
             .query_row(
-                "SELECT to_cell FROM steps WHERE item = ?1 ORDER BY rowid DESC LIMIT 1",
+                "SELECT id FROM steps WHERE item = ?1 ORDER BY rowid DESC LIMIT 1",
                 params![other],
                 |r| r.get(0),
             )
             .optional()?;
-        if !cell.is_some_and(|c| g.handed.contains(&c)) {
-            all = false;
+        if now != *seen {
+            return Ok(false);
         }
-    }
-    if all != g.all {
-        return Ok(false);
     }
     let Some(call) = &g.call else {
         return Ok(true);
@@ -6219,22 +6214,18 @@ mod tests {
             assert!(db.move_step(first).expect("move"));
         }
         assert_eq!(db.step_lang("a1").expect("read").as_deref(), Some("en"));
-        let handed = vec!["review_other".to_owned(), "lookback".to_owned()];
-        // i1 hands in while i2 is in code: decided "not all", true now: written
+        let at = |item: &str, step: &str| vec![(item.to_owned(), Some(step.to_owned()))];
+        // i1 hands in while i2's last step is b1: still so, written
         let mut first = mv("a2", "i1", "code", "lookback", Some("a1"));
         first.gate = Some(UnitGate {
-            others: vec!["i2".into()],
-            handed: handed.clone(),
-            all: false,
+            others: at("i2", "b1"),
             call: None,
         });
         assert!(db.move_step(first).expect("move"));
-        // i2 decided "not all" before i1's was written: refused, nothing written
+        // i2 decided on i1's a1 before i1's a2 was written: refused, nothing written
         let mut late = mv("b2", "i2", "code", "lookback", Some("b1"));
         late.gate = Some(UnitGate {
-            others: vec!["i1".into()],
-            handed: handed.clone(),
-            all: false,
+            others: at("i1", "a1"),
             call: None,
         });
         assert!(
@@ -6251,18 +6242,14 @@ mod tests {
         };
         let mut last = mv("b3", "i2", "code", "review_other", Some("b1"));
         last.gate = Some(UnitGate {
-            others: vec!["i1".into()],
-            handed: handed.clone(),
-            all: true,
+            others: at("i1", "a2"),
             call: Some(call.clone()),
         });
         last.backfill = Some("bf1".into());
         assert!(db.move_step(last).expect("move"));
         let mut twice = mv("a3", "i1", "lookback", "review_other", Some("a2"));
         twice.gate = Some(UnitGate {
-            others: vec!["i2".into()],
-            handed,
-            all: true,
+            others: at("i2", "b3"),
             call: Some(call),
         });
         assert!(

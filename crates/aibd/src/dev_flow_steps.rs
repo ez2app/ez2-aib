@@ -368,10 +368,12 @@ struct Where {
     last: Option<String>,
 }
 
-/// Another task of a small item and the kind of the cell it is in (none: not claimed yet).
+/// Another task of a small item, the kind of the cell it is in and its last step (none: not
+/// claimed yet).
 struct Other {
     id: String,
     kind: Option<String>,
+    last: Option<String>,
 }
 
 /// A send-back the step's words name: a failing review's or the person's 「不對」's (`person`),
@@ -1121,7 +1123,7 @@ impl Steps {
             all,
         };
         let next = rd(self.next_of(sn, f.item, w, HAND_IN, way))?;
-        let gate = self.gate_of(f, w, &others, all, &next, f.id)?;
+        let gate = self.gate_of(f, &others, &next, f.id)?;
         let from = w.key.clone().unwrap_or_default();
         let mv = Move::to_next(&from, &kind, next, &writer);
         self.ready(f, check, Some(mv), w.last.clone(), Some(gate))
@@ -1134,8 +1136,12 @@ impl Steps {
             if t.id == item.id {
                 continue;
             }
-            let kind = where_in(&self.db, snap, &t.id)?.kind;
-            out.push(Other { id: t.id, kind });
+            let w = where_in(&self.db, snap, &t.id)?;
+            out.push(Other {
+                id: t.id,
+                kind: w.kind,
+                last: w.last,
+            });
         }
         Ok(out)
     }
@@ -1208,16 +1214,14 @@ impl Steps {
         Ok(Next::at(c, walks_one.map(|b| b.id.clone())))
     }
 
-    /// What a move to a small item's review is decided on (18992 L1), read again where it is
-    /// written: the other tasks of its small item handed in or not; to 審成果 or 你審, the small
+    /// What a move is decided on (18992 L1, 2.2 r1 L1), read again where it is written: each
+    /// other task of its small item still at the step it was read at; to 審成果 or 你審, the small
     /// item's review of these dones (its round: the tasks' latest dones, `done` this task's)
     /// sent once.
     fn gate_of(
         &self,
         f: &Filing<'_>,
-        w: &Where,
         others: &[Other],
-        all: bool,
         to: &Next,
         done: &str,
     ) -> Result<UnitGate, Stop> {
@@ -1238,10 +1242,10 @@ impl Steps {
             }),
             _ => None,
         };
+        // 18992 2.2 r1 L1: each other task's last step as read, never a key read as a kind
+        let others = others.iter().map(|o| (o.id.clone(), o.last.clone()));
         Ok(UnitGate {
-            others: others.iter().map(|o| o.id.clone()).collect(),
-            handed: handed_keys(w),
-            all,
+            others: others.collect(),
             call,
         })
     }
@@ -1409,7 +1413,7 @@ impl Steps {
             all,
         };
         let next = rd(self.next_of(snap, f.item, w, &from, way))?;
-        let gate = self.gate_of(f, w, &others, all, &next, &done.id).map(Some)?;
+        let gate = self.gate_of(f, &others, &next, &done.id).map(Some)?;
         let mv = Move::to_next(&from, &kind, next, &writer);
         self.ready(f, check, Some(mv), w.last.clone(), gate)
     }
@@ -1430,6 +1434,14 @@ impl Steps {
         }
         if calls {
             self.after_move(&step.item, &after.from_kind, &after.to_kind);
+        }
+        // 18992 2.2 r1 M2: a task landing in lookback may leave its small item all waiting
+        if calls && after.to_kind == LOOKBACK {
+            match self.db.item(&step.item) {
+                Ok(Some(it)) => self.walk_pending(it.parent.as_deref().unwrap_or(&it.id)),
+                Ok(None) => {}
+                Err(e) => tracing::warn!(error = %e, "dev-flow: the task not read for 補審"),
+            }
         }
     }
 
@@ -1662,6 +1674,26 @@ impl Steps {
         self.move_now(&step, true, next.backfill.as_deref())
     }
 
+    /// The 補審 of the small item `minor` still to walk, one walked now when every task of it
+    /// waits in `lookback` (18992 2.2 r1 M2: after a 2.2 act, and after any step that lands a
+    /// task of it in `lookback`); one whose step is written is its task's. The next one is
+    /// walked when that task lands in `lookback` again.
+    pub fn walk_pending(&self, minor: &str) {
+        let Ok(snap) = self.db.snapshot() else {
+            return;
+        };
+        for b in rb::pending_backfills(&snap, minor) {
+            if snap.backfill_steps.iter().any(|(_, bf)| *bf == b.id) {
+                continue;
+            }
+            match self.walk_backfill(&snap, minor, &b.id) {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(e) => tracing::warn!(error = %e, "dev-flow: a 補審 not walked"),
+            }
+        }
+    }
+
     /// A 補審 walked now (2.2 §2): every task of the small item handed in and waiting in
     /// `lookback`, the first of them the 補審 is for goes to the cell of its kind, the step
     /// naming the 補審 (`backfill_steps`, 18992 L2), and that cell's calls are made. Otherwise
@@ -1837,18 +1869,6 @@ fn all_handed(others: &[Other]) -> bool {
     others
         .iter()
         .all(|o| o.kind.as_deref().is_some_and(|k| UNIT_HANDED.contains(&k)))
-}
-
-/// The keys a task of the small item is in once its own part is done, as the gate reads them
-/// where the move is written: the [`UNIT_HANDED`] kinds and the cells of those kinds.
-fn handed_keys(w: &Where) -> Vec<String> {
-    let mut keys: Vec<String> = UNIT_HANDED.iter().map(|k| (*k).to_owned()).collect();
-    for c in w.old.iter().chain(&w.cells) {
-        if UNIT_HANDED.contains(&c.kind.as_str()) && !keys.contains(&c.key) {
-            keys.push(c.key.clone());
-        }
-    }
-    keys
 }
 
 /// The fixed cell of `kind` in the task's latest cells (its key; a built-in cell's is its kind).
