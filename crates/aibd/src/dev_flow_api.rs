@@ -154,7 +154,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 7] = [
+pub const READS: [&str; 9] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -162,6 +162,8 @@ pub const READS: [&str; 7] = [
     crate::guard::DEV_FLOW_ITEM_STEPS,
     crate::guard::DEV_FLOW_ITEM_SPANS,
     crate::guard::DEV_FLOW_PROJECT_ITEMS,
+    crate::guard::DEV_FLOW_PROJECT_TREE,
+    crate::guard::DEV_FLOW_BOARD,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
 pub const ACTS: [&str; 13] = [
@@ -5509,5 +5511,139 @@ mod tests {
         assert_ne!(code(&made_up).0, StatusCode::OK, "reason: made_up_ticket");
         let written = h.db.item(&task).expect("read");
         assert!(written.is_none(), "reason: written_without_window");
+    }
+
+    // ---- 3.3.1 / 3.3.6 the left tree and the board (做法 r3 §1, §2, §7) ----
+
+    use crate::dev_flow_board::{board_answer, tree_answer};
+
+    fn tree_of(h: &Here, project: &str) -> Value {
+        ok(tree_answer(true, Ok(h.db.clone()), &h.store, project))
+    }
+
+    fn board_of(h: &Here) -> Vec<Value> {
+        let v = ok(board_answer(true, Ok(h.db.clone()), &h.store));
+        v["projects"].as_array().expect("reason: no_projects").clone()
+    }
+
+    /// The row of `id` in a tree answer.
+    fn row<'a>(tree: &'a Value, id: &str) -> &'a Value {
+        let rows = tree["rows"].as_array().expect("reason: no_rows");
+        let found = rows.iter().find(|r| r["id"] == json!(id));
+        found.expect("reason: no_row")
+    }
+
+    /// A second project, as the page makes one.
+    fn second_project(h: &Here) -> String {
+        let b = json!({
+            "type": crate::dev_flow::CREATE,
+            "name": "Plum Orchard",
+            "idem_key": "p2",
+        });
+        let v = crate::dev_flow::create_answer(
+            true,
+            Ok(h.db.clone()),
+            &h.store,
+            PAGE,
+            &b,
+            "dfp_2".to_owned(),
+            AT.to_owned(),
+        )
+        .expect("create");
+        text(&v["project"]["id"])
+    }
+
+    /// 3.3.1: the tree's rows are the items 5.1.4 reads, each parent before what is under it;
+    /// a small item put aside is `cancelled` with what is under it, never `running`, and its
+    /// tasks count nowhere; a task accepted is `done` and counts in its small item and the
+    /// project; a task names the AI that writes it, a brand AIB 2.0 does not know null.
+    #[test]
+    fn the_tree_reads_each_item_once_under_its_parent_and_a_cancelled_one_is_not_running() {
+        let h = here();
+        let p = h.project();
+        let fruit = id_of(h.page(&add(&p, "Fruit", "s1")));
+        let pear = id_of(h.page(&add_under(&p, &fruit, "Pear", "u1")));
+        let plum = id_of(h.page(&add_under(&p, &fruit, "Plum", "u2")));
+        let greens = id_of(h.page(&add(&p, "Greens", "s2")));
+        let kale = id_of(h.page(&add_under(&p, &greens, "Kale", "u3")));
+        ok(h.page(&skip(&greens, 1, "later", "k1")));
+        ok(h.page(&assign(&pear, "write", A, "w-pear")));
+        ok(h.page(&assign(&pear, "review", B, "r-pear")));
+        ok(h.seat(A, &file(&pear, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&pear, "done", DONE_TEXT, "d1")));
+        let body = accept(&pear, VERDICT_OK, "v1");
+        let t = asked(h.page(&body));
+        ok(h.page(&with_ticket(&body, &t)));
+        let tree = tree_of(&h, &p);
+        let ids: Vec<String> = tree["rows"]
+            .as_array()
+            .expect("reason: no_rows")
+            .iter()
+            .map(|r| text(&r["id"]))
+            .collect();
+        let want = [&fruit, &pear, &plum, &greens, &kale].map(String::clone);
+        assert_eq!(ids, want);
+        let items = ok(project_items_answer(true, Ok(h.db.clone()), &p));
+        let read = items["items"].as_array().expect("reason: no_items").len();
+        assert_eq!(read, ids.len(), "reason: rows_not_the_items");
+        for id in [&greens, &kale] {
+            assert_eq!(row(&tree, id)["state"], "cancelled", "reason: running {id}");
+        }
+        assert_eq!(row(&tree, &pear)["state"], "done");
+        assert_eq!(row(&tree, &pear)["dot"], "done");
+        assert_eq!(row(&tree, &plum)["state"], "running");
+        assert_eq!(row(&tree, &plum)["dot"], "idle");
+        let (one, none) = (json!({ "done": 1, "total": 2 }), json!({ "done": 0, "total": 0 }));
+        assert_eq!(row(&tree, &fruit)["progress"], one);
+        assert_eq!(row(&tree, &greens)["progress"], none);
+        assert_eq!(tree["progress"], json!({ "done": 1, "total": 2 }));
+        assert_eq!(row(&tree, &pear)["ai"], json!({ "seat": A, "brand": null }));
+        let plum_row = row(&tree, &plum);
+        assert!(plum_row.get("ai").is_none(), "reason: ai_for_nobody");
+        assert!(plum_row.get("cell").is_none(), "reason: cell_before");
+    }
+
+    /// 3.3.6: a project the person is waited for in comes first with each kind counted (one
+    /// task to accept: 1, a proposal estimated: 1), with no key for 等資源 or 遇事不決 (做法 r3
+    /// §7); a project all put aside is `cancelled`, never running; the last update is the
+    /// project's last step; a task in `lookback` before its reviews are in is not waited for.
+    #[test]
+    fn the_board_puts_what_waits_for_the_person_first_and_counts_each_kind() {
+        let h = here();
+        let other = second_project(&h);
+        let plum = id_of(h.page(&add(&other, "Plum", "i2")));
+        ok(h.page(&skip(&plum, 1, "later", "k1")));
+        let item = h.item(&[A], &[B, C]);
+        let p = h.project();
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        let early = board_of(&h);
+        let first = early.iter().find(|v| v["id"] == json!(p));
+        let first = first.expect("reason: no_project");
+        assert_eq!(first["waiting"]["accept"], 0, "reason: early_wait");
+        ok(h.seat(C, &file(&item, "review", "fine", "c1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(LOOKBACK));
+        let board = board_of(&h);
+        assert_eq!(board.len(), 2);
+        assert_eq!(board[0]["id"], json!(p), "reason: waiting_not_first");
+        assert_eq!(board[0]["tab"], "waiting");
+        assert_eq!(board[0]["waiting"], json!({ "accept": 1, "agree": 0 }));
+        assert_eq!(board[0]["waiting_total"], 1);
+        let last = h.db.last_step(&item).expect("step").expect("reason: no_step").at;
+        assert_eq!(board[0]["last_at"], json!(last));
+        assert_eq!(board[1]["id"], json!(other));
+        assert_eq!(board[1]["tab"], "cancelled", "reason: put_aside_running");
+        assert!(board[1].get("last_at").is_none(), "reason: no_step");
+        assert_eq!(board[1]["ai"], json!([]));
+        let (q, rev) = proposal_of(h.page(&propose(&item, "Peel", "q1")));
+        let unestimated = board_of(&h);
+        assert_eq!(unestimated[0]["waiting"]["agree"], 0, "reason: no_estimate");
+        ok(h.seat(A, &estimate(&q, rev, "e1")));
+        let now = board_of(&h);
+        assert_eq!(now[0]["waiting"], json!({ "accept": 1, "agree": 1 }));
+        assert_eq!(now[0]["waiting_total"], 2);
+        let kinds = now[0]["waiting"].as_object().expect("reason: no_waiting");
+        assert_eq!(kinds.len(), 2, "reason: a_kind_with_no_code_behind_it");
     }
 }

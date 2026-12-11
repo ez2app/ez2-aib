@@ -132,6 +132,31 @@ git runs only in the author's repository after `repo_safe`, with hooks off; the 
 
 `{"project": id, "tree_rev": number, "items": [item, ...]}`: every item of the project with its `tests`, by level, then parent, then `ord`, read at the same moment as `tree_rev` (send that `tree_rev` with a move). 404 `not_found` for no such project.
 
+### `GET /api/v1/dev-flow/projects/{id}/tree`
+
+The left tree (3.3.1, 做法 r3 §1; `crates/aibd/src/dev_flow_board.rs`): `{"project": id, "tree_rev": number, "progress": {"done", "total"}, "rows": [row, ...], "proposals": [proposal, ...]}`, or 404 `not_found`. `rows` are the items of `GET /api/v1/dev-flow/projects/{id}/items` in the tree's order: each parent before what is under it, siblings by `ord`. A row is `{"id", "parent", "level", "ord", "name", "rev", "state", "dot", "progress"?, "cell"?, "ai"?}`:
+
+- `state`: `cancelled` when it or an item above it is put aside (先不做), else `done` when the person accepted it (or, a small item, every task under it not put aside), else `running`: the tabs 執行中、完成、取消.
+- `dot`: `done`, `working` (a span at work, or a step taken and no wait), `waiting` (any wait: `progress.state` `waiting`, `waiting_back`, `waiting_callback`, `interrupted`, `wait_resource`) or `idle` (nothing yet); a small item's is its tasks' (not put aside, not done) most waited: `waiting` over `working` over `idle`.
+- `progress` (a small item only): its tasks under it not put aside, `done` of `total`. The answer's `progress` is the same for every task of the project.
+- `cell` (a task with a step only): the cell of its last step.
+- `ai` (an item with a seat named to write it only): `{"seat", "brand"}`; `brand` is the seat's provider when AIB 2.0 knows it, else null (the page writes 未知品牌 with the seat id).
+
+`proposals` are the tasks proposed in the project, scheduled or not (`act dev_flow_task_propose`), each as that act answers it. Nothing is kept for this read: it is worked out at each read.
+
+### `GET /api/v1/dev-flow/board`
+
+Every project (3.3.6, 做法 r3 §2): `{"projects": [project, ...]}`, each as `GET /api/v1/dev-flow/projects` gives it with `{"tab", "station_now", "done", "total", "ai", "waiting", "waiting_total", "last_at"?}`:
+
+- `tab`: `cancelled` (every small item put aside), `done` (every small item not put aside done), `waiting` (something waits for the person), else `running`.
+- `station_now`: `done` when `tab` is done, `dev` once a step moved, else the project's `station`.
+- `done`, `total`: its tasks (level 2 and under) not put aside, accepted of all.
+- `ai`: `[{"seat", "brand"}, ...]`, the seats with a work span running on a task of the project now.
+- `waiting`: `{"accept", "agree"}`: tasks in `lookback` with their reviews in (`review.lit`) and no verdict after their latest done (等驗收); proposals estimated and not scheduled (等同意). 等資源超過 30 分鐘 and 遇事不決 have no key until their code lands (no key, not 0). `waiting_total` is their sum.
+- `last_at`: when a step of the project last moved; absent before any.
+
+Ordered `waiting` first (the most waiting first), then `running`, `done`, `cancelled`, each by `last_at` (else `created_at`), the latest first. Nothing is kept for this read.
+
 ### `GET /api/v1/dev-flow/items/{id}`
 
 `{"item": item, "cell": text or null, "ruleset": text, "tickets": [the last 20 tickets], "roles": {"write": [seat, ...], "review": [seat, ...]}, "progress": progress, "sent_back": sent_back or null, "checks": {ticket id: {"head", "about", "verdict", "fields"}}, "review": review}`, or 404 `not_found`.
