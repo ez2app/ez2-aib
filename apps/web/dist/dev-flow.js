@@ -957,7 +957,7 @@
     coordBox(box, g.coordinators);
   }
   async function loadRes() {
-    if (document.hidden || !openId) return; // 藏起來不讀不畫:回到前景那一下會讀
+    if (document.hidden || !openId) return; // 藏起來不讀:回到前景時 load() 會再讀
     if (RES.busy) { RES.again = true; return; }
     RES.busy = true;
     try {

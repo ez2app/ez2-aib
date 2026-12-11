@@ -2104,6 +2104,12 @@ mod tests {
         );
         let where_now = again.expect("409 body").1;
         assert_eq!(where_now["place"]["turn"], true);
+        // a seat named on no task of the flow queues for nothing
+        let stranger = h.seat("seat_zz9", &join(A, "z1"));
+        assert_eq!(
+            code(&stranger),
+            (StatusCode::FORBIDDEN, "not_named".into())
+        );
         // the same key and body: the first answer again, nothing written
         let rows = h.db.queue_events().expect("rows").len();
         assert_eq!(ok(h.seat(A, &join(A, "a1"))), a, "reason: not_replayed");
@@ -2552,8 +2558,6 @@ mod tests {
         );
     }
 
-    /// `docs/api/dev-flow.md` is the contract: each `queue act` and `queue field` it lists is
-    /// one this module takes.
     /// `seat`'s folder under `<data>/seat-work`, with `target/a/b.bin` and
     /// `node_modules/.cache/c`, kept as its folder; its real path (a program shows that).
     fn folder(h: &Here, seat: &str) -> PathBuf {
@@ -2731,6 +2735,8 @@ mod tests {
         assert!(named, "reason: seat_id_shown");
     }
 
+    /// `docs/api/dev-flow.md` is the contract: each `queue act` and `queue field` it lists is
+    /// one this module takes.
     #[test]
     fn every_queue_act_and_field_in_the_doc_exists() {
         let doc = include_str!("../../../docs/api/dev-flow.md");

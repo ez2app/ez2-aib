@@ -3073,8 +3073,9 @@ impl FlowDb {
             .query_row(
                 "SELECT 1 FROM item_roles r
                  WHERE r.seat = ?1 AND r.active = 1
-                   AND r.rowid = (SELECT MAX(q.rowid) FROM item_roles q
-                                  WHERE q.item = r.item AND q.role = r.role AND q.seat = r.seat)
+                   AND r.rowid = (SELECT MAX(last.rowid) FROM item_roles last
+                                  WHERE last.item = r.item AND last.role = r.role
+                                    AND last.seat = r.seat)
                  LIMIT 1",
                 params![seat],
                 |r| r.get(0),
@@ -4848,9 +4849,39 @@ mod tests {
             .expect("set again");
         let now = db.coordinators().expect("read");
         assert_eq!(now, two, "reason: not_the_last_list");
+        let list = CleanListRow {
+            id: "l1".into(),
+            seat: "seat_a1".into(),
+            root: "/w".into(),
+            root_dev: "1".into(),
+            root_ino: "2".into(),
+            entries: "[]".into(),
+            at_ms: 1,
+            at: "t".into(),
+        };
+        db.add_clean_list(list.clone()).expect("list");
+        assert_eq!(db.clean_list("l1").expect("read"), Some(list));
+        let gone = CleanupRow {
+            id: "x1".into(),
+            list: "l1".into(),
+            seat: "seat_a1".into(),
+            name: "target".into(),
+            bytes: 64,
+            result: "cleaned".into(),
+            at: "t".into(),
+        };
+        db.add_cleanups(vec![gone.clone()]).expect("cleanups");
+        assert_eq!(db.cleanups_of("l1").expect("read"), [gone]);
         drop(db);
         let c = raw(&p);
-        for t in ["queue_events", "queue_bypass", "coordinators"] {
+        let five = [
+            "queue_events",
+            "queue_bypass",
+            "coordinators",
+            "cleanup_lists",
+            "cleanups",
+        ];
+        for t in five {
             let up = c.execute(&format!("UPDATE {t} SET id = 'x'"), []);
             assert!(refused(up), "{t}");
             let del = c.execute(&format!("DELETE FROM {t}"), []);
