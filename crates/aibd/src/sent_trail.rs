@@ -709,11 +709,7 @@ mod tests {
         );
         // AI Dev Flow (FLOW 3.1 做法 r3 §3, 18992 r2 / aeb5c r2): one ref write, only under
         // refs/aibd/dev-flow/<ticket>/claim|done, never a branch
-        let sw = &all
-            .iter()
-            .find(|(n, _)| n == "seat_worktree.rs")
-            .unwrap()
-            .1;
+        let sw = &all.iter().find(|(n, _)| n == "seat_worktree.rs").unwrap().1;
         // everything before `mod tests` (one `#[cfg(test)]` helper elsewhere must not hide a write)
         let (sw, tests) = sw
             .split_once("\n#[cfg(test)]\nmod tests {")
