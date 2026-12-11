@@ -1234,7 +1234,8 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let (files, seat) = (d.path().join("files"), d.path().join("seat"));
         std::fs::create_dir_all(&seat).unwrap();
-        let name = format!("{}{}.pdf", "A".repeat(100), "B".repeat(100));
+        // the cut-off half is a letter no line otherwise carries ("12 B" has a B)
+        let name = format!("{}{}.pdf", "A".repeat(100), "é".repeat(100));
         let h: Vec<Handed> = [b"%PDF-1.7 one".as_slice(), b"%PDF-1.7 two"]
             .iter()
             .map(|b| Handed {
@@ -1244,7 +1245,7 @@ mod tests {
             .collect();
         let got = attach(&files, &seat, &h).unwrap();
         let t = lines(&got);
-        assert!(!t.contains('B'), "reason: long_name_told {t}");
+        assert!(!t.contains('é'), "reason: long_name_told {t}");
         for f in &got {
             assert!(
                 f.name.chars().count() <= SHOWN_MAX,
