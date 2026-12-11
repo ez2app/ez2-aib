@@ -782,9 +782,9 @@ mod tests {
     fn lines_are_numbered_from_one_and_read_back() {
         let (_d, store) = a_store();
         let mut w = writer(&store, plenty());
-        assert_eq!(line(&mut w, "a"), Some(1));
-        assert_eq!(line(&mut w, "b"), Some(2));
-        assert_eq!(line(&mut w, "c"), Some(3));
+        assert_eq!(line(&mut w, "a"), Some(1), "reason: not_from_one");
+        assert_eq!(line(&mut w, "b"), Some(2), "reason: number_skipped");
+        assert_eq!(line(&mut w, "c"), Some(3), "reason: number_skipped");
         w.close();
         let (segs, recs) = read_all(&store, false);
         assert_eq!(texts(&recs), vec!["1 a", "2 b", "3 c"], "reason: read_back");
@@ -802,7 +802,11 @@ mod tests {
         let mut w = writer(&store, plenty());
         let big = "x".repeat(1024 * 1024);
         for i in 0..20 {
-            assert_eq!(line(&mut w, &format!("{i}{big}")), Some(i + 1));
+            assert_eq!(
+                line(&mut w, &format!("{i}{big}")),
+                Some(i + 1),
+                "reason: number_skipped"
+            );
         }
         w.close();
         let (segs, recs) = read_all(&store, false);
@@ -814,9 +818,12 @@ mod tests {
                 "reason: gap_between_segments"
             );
         }
-        assert!(segs.iter().all(|s| s.state == State::Closed));
         let ns: Vec<i64> = recs.iter().map(|v| v["n"].as_i64().unwrap()).collect();
         assert_eq!(ns, (1..=20).collect::<Vec<_>>(), "reason: lost_or_twice");
+        assert!(
+            segs.iter().all(|s| s.state == State::Closed),
+            "reason: segment_not_closed"
+        );
         assert!(recs[19]["payload"]["line"]
             .as_str()
             .unwrap()

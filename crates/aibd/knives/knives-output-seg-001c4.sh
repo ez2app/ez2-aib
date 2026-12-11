@@ -21,12 +21,12 @@ os '            .is_some_and(|o| o.bytes >= SEG_BYTES || o.opened.elapsed() >= S
    '            .is_some_and(|o| (o.bytes >= SEG_BYTES && false) || o.opened.elapsed() >= SEG_SECS) // knife' \
    a_full_segment_goes_on_in_the_next_with_no_gap
 # OS4 the sha is not checked
-os '                        if same { State::Closed } else { State::Changed },' \
-   '                        if same || true { State::Closed } else { State::Changed }, // knife' \
+os '                    Some(x) if x.same => (State::Closed, x.lines, x.bytes),' \
+   '                    Some(x) if x.same || true => (State::Closed, x.lines, x.bytes), // knife' \
    a_changed_segment_is_said_and_still_read
 # OS5 a segment never closed reads as closed
-os '                None => (State::Cut, m.first + lines - 1),' \
-   '                None => (State::Closed, m.first + lines - 1), // knife' \
+os '                        State::Cut' \
+   '                        State::Closed // knife' \
    an_unclosed_segment_is_cut_and_its_half_line_dropped
 # OS6 the half line at the end of a cut segment is read as a line
 os "            if *b == b'\\n' {" \
