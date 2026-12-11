@@ -996,7 +996,7 @@ fn window_answer(said: &WindowSaid, ask: &Ask, done_sha: &str) -> (StatusCode, V
         WindowSaid::Asked(t) => (StatusCode::ACCEPTED, asked_body(t, ask, done_sha)),
         WindowSaid::Pending(t) => (StatusCode::ACCEPTED, asked_body(t, ask, done_sha)),
         WindowSaid::Unavailable(why) => {
-            let mut v = crate::owner_ok::refusal(*why);
+            let mut v = crate::owner_ok::refusal(why);
             v["code"] = json!(why);
             (StatusCode::FORBIDDEN, v)
         }
@@ -1477,7 +1477,7 @@ mod tests {
         sha256_hex(text)[..8].to_owned()
     }
 
-    /// 1. The spec's walk: a project, a claim, a done and a review; one event each, in the
+    /// §5 1: The spec's walk: a project, a claim, a done and a review; one event each, in the
     /// order written, its sequence the main database's and its global_seq rising.
     #[test]
     fn a_project_walks_claim_done_review_with_one_event_each_in_order() {
@@ -1514,7 +1514,7 @@ mod tests {
         assert!(h.db.unjournaled().expect("unjournaled").is_empty());
     }
 
-    /// 2. A key an act does not take is 400 `unknown_field` (R29), from the page and a seat.
+    /// §5 2: A key an act does not take is 400 `unknown_field` (R29), from the page and a seat.
     #[test]
     fn a_key_no_act_takes_is_unknown_field() {
         let h = here();
@@ -1543,7 +1543,7 @@ mod tests {
         assert!(h.shown().is_empty(), "reason: window_asked_for_a_bad_body");
     }
 
-    /// 3. The same caller, key and body: one write, the first answer again; another body is
+    /// §5 3: The same caller, key and body: one write, the first answer again; another body is
     /// 409 `idem_conflict`. The page's key and a seat's are each their own.
     #[test]
     fn the_same_key_writes_once_and_another_body_is_idem_conflict() {
@@ -1572,7 +1572,7 @@ mod tests {
         assert_eq!(h.db.tickets_of(&item).expect("tickets").len(), 2);
     }
 
-    /// 4. The plugin off: every read and act is 409 `plugin_off`, nothing written; no
+    /// §5 4: The plugin off: every read and act is 409 `plugin_off`, nothing written; no
     /// capability.
     #[test]
     fn the_plugin_off_answers_plugin_off_on_every_read_and_act() {
@@ -1607,7 +1607,7 @@ mod tests {
         assert!(v["capabilities"].get("ai_dev_flow").is_none());
     }
 
-    /// 5. A seat files on the items it is named on only, and never reviews a done it filed.
+    /// §5 5: A seat files on the items it is named on only, and never reviews a done it filed.
     #[test]
     fn a_seat_files_on_its_own_items_and_never_reviews_its_own_done() {
         let h = here();
@@ -1632,7 +1632,7 @@ mod tests {
         ok(h.seat(B, &file(&item, "review", "fine", "b2")));
     }
 
-    /// 6. A `seat_id` in the body is not read: the seat is the token's.
+    /// §5 6: A `seat_id` in the body is not read: the seat is the token's.
     #[test]
     fn a_seat_id_in_the_body_is_not_read() {
         let h = here();
@@ -1650,7 +1650,7 @@ mod tests {
         assert_eq!(v["ticket"]["who"], A, "reason: body_seat_read");
     }
 
-    /// 7. The verdict 對 asks the stand-in window; its no and its time running out are no
+    /// §5 7: The verdict 對 asks the stand-in window; its no and its time running out are no
     /// verdict; no window on this machine is 403 `owner_check_unavailable` and nothing changes.
     #[test]
     fn the_verdict_ok_asks_the_window_and_a_no_or_a_timeout_is_no_verdict() {
@@ -1696,7 +1696,7 @@ mod tests {
         assert_eq!(h.verdicts(&item), 1);
     }
 
-    /// 8. An event says ids, kinds and times: never a project's name or a ticket's text.
+    /// §5 8: An event says ids, kinds and times: never a project's name or a ticket's text.
     #[test]
     fn an_event_carries_no_name_and_no_ticket_text() {
         let h = here();
@@ -1723,7 +1723,13 @@ mod tests {
         ];
         for e in &ev {
             let all = e.payload.to_string();
-            for secret in [PROJECT_NAME, ITEM_NAME, DONE_TEXT, "claim words", "review words"] {
+            for secret in [
+                PROJECT_NAME,
+                ITEM_NAME,
+                DONE_TEXT,
+                "claim words",
+                "review words",
+            ] {
                 assert!(!all.contains(secret), "reason: told {secret} {all}");
             }
             let keys = e.payload.as_object().expect("reason: not_an_object");
@@ -1748,7 +1754,7 @@ mod tests {
         }
     }
 
-    /// 9. `docs/api/dev-flow.md` is the contract: each route, act and act field it lists is
+    /// §5 9: `docs/api/dev-flow.md` is the contract: each route, act and act field it lists is
     /// one aibd has (a field added passes; one taken away fails here).
     #[test]
     fn every_route_act_and_field_in_the_doc_exists() {
@@ -1785,7 +1791,7 @@ mod tests {
         }
     }
 
-    /// 10. The verdict 對: the 202 is kept nowhere; the same key with the ticket does it once;
+    /// §5 10: The verdict 對: the 202 is kept nowhere; the same key with the ticket does it once;
     /// again, the same answer; the same key with another body, 409.
     #[test]
     fn the_202_is_kept_nowhere_and_the_resend_with_its_ticket_writes_once() {
@@ -1819,7 +1825,7 @@ mod tests {
         assert_eq!(v["done_ticket_sha256"], sha256_hex(DONE_TEXT));
     }
 
-    /// 11. A seat's token sends `dev_flow_ticket_file` only (afb95 L1); host and site seats
+    /// §5 11: A seat's token sends `dev_flow_ticket_file` only (afb95 L1); host and site seats
     /// none; the page names who writes, and only that seat claims.
     #[test]
     fn only_the_page_plans_names_and_gives_a_verdict() {
@@ -1887,7 +1893,7 @@ mod tests {
         );
     }
 
-    /// 12. The 202 names the event the page waits for; the page polls nothing.
+    /// §5 12: The 202 names the event the page waits for; the page polls nothing.
     #[test]
     fn the_page_waits_for_owner_answer_and_never_polls() {
         let h = here();
@@ -1906,7 +1912,7 @@ mod tests {
         }
     }
 
-    /// 13. A done ticket filed between the window and the resend: `content_changed`, no
+    /// §5 13: A done ticket filed between the window and the resend: `content_changed`, no
     /// verdict, the key free; pressed again, the window shows the new ticket's 8 characters.
     #[test]
     fn a_done_filed_after_the_window_is_content_changed() {
@@ -1969,7 +1975,7 @@ mod tests {
         assert_eq!(h.verdicts(&item), 0);
     }
 
-    /// 14. A busy window is the moment's: the same key passes when the window opens.
+    /// §5 14: A busy window is the moment's: the same key passes when the window opens.
     #[test]
     fn a_busy_window_keeps_nothing_under_the_key() {
         let h = here_with(Vec::new(), 1);
@@ -1989,7 +1995,7 @@ mod tests {
         assert_eq!(h.verdicts(&item), 1, "reason: busy_key_never_passes");
     }
 
-    /// 15. The window's object: aibd's words and the 8 characters first and whole, the names
+    /// §5 15: The window's object: aibd's words and the 8 characters first and whole, the names
     /// after them, cleaned and cut, whatever they hold.
     #[test]
     fn the_window_shows_the_fixed_words_and_eight_characters_before_any_name() {
@@ -2031,7 +2037,7 @@ mod tests {
         );
     }
 
-    /// 16. Two seats review: each files a review; another does not; one taken off no more.
+    /// §5 16: Two seats review: each files a review; another does not; one taken off no more.
     #[test]
     fn two_reviewers_review_and_one_taken_off_does_not() {
         let h = here();

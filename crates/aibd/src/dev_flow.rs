@@ -186,14 +186,7 @@ fn flow_event(
 
 fn project_event(id: &str, at: &str) -> NewEvent {
     let payload = json!({ "project_id": id });
-    flow_event(
-        FlowTable::Projects,
-        id,
-        id,
-        PROJECT_CREATED,
-        at,
-        payload,
-    )
+    flow_event(FlowTable::Projects, id, id, PROJECT_CREATED, at, payload)
 }
 
 /// The event of an unmarked row (ids, kind, cells and time only, R32); none when the row is
@@ -218,14 +211,7 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
                 "kind": t.kind,
                 "at": t.at,
             });
-            let ev = flow_event(
-                row.table,
-                &t.id,
-                &t.project,
-                TICKET_FILED,
-                &t.at,
-                payload,
-            );
+            let ev = flow_event(row.table, &t.id, &t.project, TICKET_FILED, &t.at, payload);
             Ok(Some(ev))
         }
         FlowTable::Steps => {
@@ -243,14 +229,7 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
                 "to": s.to_cell,
                 "at": s.at,
             });
-            let ev = flow_event(
-                row.table,
-                &s.id,
-                &item.project,
-                STEP_MOVED,
-                &s.at,
-                payload,
-            );
+            let ev = flow_event(row.table, &s.id, &item.project, STEP_MOVED, &s.at, payload);
             Ok(Some(ev))
         }
     }
@@ -858,7 +837,8 @@ mod tests {
             .append(vec![project_event("dfp_1", AT)])
             .expect("event in between");
         let row = h.db.unjournaled().expect("unjournaled").remove(0);
-        let got = journal_row_seen(&h.db, &h.store, &row, false).expect("taken read as there");
+        let got = journal_row_seen(&h.db, &h.store, &row, false)
+            .expect("taken read as there");
         assert_eq!(got, Journaled::Written, "reason: taken_not_read_as_there");
         assert!(h.db.unjournaled().expect("unjournaled").is_empty());
         assert_eq!(created_events(&h, "dfp_1"), 1);

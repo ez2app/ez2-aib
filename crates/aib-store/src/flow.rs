@@ -907,11 +907,7 @@ fn seats_in(c: &Connection, item: &str, role: Role) -> rusqlite::Result<Vec<Stri
 }
 
 /// The body hash and answer kept under (who, key), if any (aeb5c L1: per caller).
-fn seen_in(
-    c: &Connection,
-    who: &str,
-    req_key: &str,
-) -> rusqlite::Result<Option<(String, String)>> {
+fn seen_in(c: &Connection, who: &str, req_key: &str) -> rusqlite::Result<Option<(String, String)>> {
     c.query_row(
         "SELECT body_sha, answer FROM requests WHERE req_key = ?2 AND who = ?1",
         params![who, req_key],
@@ -938,12 +934,7 @@ fn keep_in(tx: &Transaction<'_>, key: &ReqKey, answer: &str) -> rusqlite::Result
 }
 
 /// A refusal: written under the key only when `keep` keeps it, nothing else either way.
-fn refused<T>(
-    tx: Transaction<'_>,
-    key: &ReqKey,
-    keep: Keep,
-    why: FlowRefused,
-) -> Result<Wrote<T>> {
+fn refused<T>(tx: Transaction<'_>, key: &ReqKey, keep: Keep, why: FlowRefused) -> Result<Wrote<T>> {
     if let Some(answer) = keep(&why) {
         keep_in(&tx, key, &answer)?;
         tx.commit()?;
