@@ -327,7 +327,11 @@ mod tests {
         let ask = logs(50);
         let three = log_answer(
             "log ok lines=3 cut=no times=read",
-            &[FATAL, "#0 {main}", "  thrown in /var/www/html/x.php on line 15"],
+            &[
+                FATAL,
+                "#0 {main}",
+                "  thrown in /var/www/html/x.php on line 15",
+            ],
         );
         assert_eq!(
             read(&ask, &three, Some(0)),
@@ -344,7 +348,14 @@ mod tests {
         );
         let cut = log_answer("log ok lines=1 cut=yes times=unread", &[FATAL]);
         assert!(
-            matches!(read(&ask, &cut, Some(0)), Ok(Read::Log { cut: true, timed: false, .. })),
+            matches!(
+                read(&ask, &cut, Some(0)),
+                Ok(Read::Log {
+                    cut: true,
+                    timed: false,
+                    ..
+                })
+            ),
             "reason: cut_and_times_read"
         );
         // an empty line is a line, kept
@@ -355,22 +366,52 @@ mod tests {
         );
         // two lines said three, four said three, one missing its end
         for (bad, why) in [
-            (log_answer("log ok lines=3 cut=no times=read", &["a", "b"]), "fewer"),
+            (
+                log_answer("log ok lines=3 cut=no times=read", &["a", "b"]),
+                "fewer",
+            ),
             (
                 log_answer("log ok lines=3 cut=no times=read", &["a", "b", "c", "d"]),
                 "more",
             ),
             (b"log ok lines=1 cut=no times=read\na".to_vec(), "no_end"),
-            (log_answer("log ok lines=01 cut=no times=read", &["a"]), "zero_led"),
-            (log_answer("log ok lines=+1 cut=no times=read", &["a"]), "signed"),
-            (log_answer("log ok lines=1 cut=maybe times=read", &["a"]), "cut_word"),
-            (log_answer("log ok lines=1 cut=no times=none", &["a"]), "times_word"),
+            (
+                log_answer("log ok lines=01 cut=no times=read", &["a"]),
+                "zero_led",
+            ),
+            (
+                log_answer("log ok lines=+1 cut=no times=read", &["a"]),
+                "signed",
+            ),
+            (
+                log_answer("log ok lines=1 cut=maybe times=read", &["a"]),
+                "cut_word",
+            ),
+            (
+                log_answer("log ok lines=1 cut=no times=none", &["a"]),
+                "times_word",
+            ),
             (log_answer("log ok lines=1 cut=no", &["a"]), "short_head"),
-            (log_answer("log ok lines=1 cut=no times=read x", &["a"]), "long_head"),
-            (log_answer("log ok  lines=1 cut=no times=read", &["a"]), "two_spaces"),
-            (log_answer("log ok lines=51 cut=no times=read", &["a"; 51]), "past_asked"),
-            (log_answer("log ok lines=1 cut=no times=read\r", &["a"]), "cr_in_head"),
-            (log_answer("LOG OK lines=1 cut=no times=read", &["a"]), "capitals"),
+            (
+                log_answer("log ok lines=1 cut=no times=read x", &["a"]),
+                "long_head",
+            ),
+            (
+                log_answer("log ok  lines=1 cut=no times=read", &["a"]),
+                "two_spaces",
+            ),
+            (
+                log_answer("log ok lines=51 cut=no times=read", &["a"; 51]),
+                "past_asked",
+            ),
+            (
+                log_answer("log ok lines=1 cut=no times=read\r", &["a"]),
+                "cr_in_head",
+            ),
+            (
+                log_answer("LOG OK lines=1 cut=no times=read", &["a"]),
+                "capitals",
+            ),
             (log_answer("log maybe", &[]), "other_head"),
             (log_answer("log absent", &["a"]), "absent_with_a_line"),
         ] {
@@ -392,12 +433,24 @@ mod tests {
         let ask = logs(50);
         let ok = log_answer("log ok lines=1 cut=no times=read", &["a"]);
         for (out, rc, want) in [
-            (ok.clone(), 0, Ok(Read::Log { text: vec!["a".into()], cut: false, timed: true })),
+            (
+                ok.clone(),
+                0,
+                Ok(Read::Log {
+                    text: vec!["a".into()],
+                    cut: false,
+                    timed: true,
+                }),
+            ),
             (ok.clone(), 3, Err(UNREAD)),
             (ok, 2, Err(UNREAD)),
             (b"log absent\n".to_vec(), 0, Ok(Read::LogAbsent)),
             (b"log absent\n".to_vec(), 3, Err(UNREAD)),
-            (b"log push_id_unknown\n".to_vec(), 2, Ok(no(PUSH_ID_UNKNOWN))),
+            (
+                b"log push_id_unknown\n".to_vec(),
+                2,
+                Ok(no(PUSH_ID_UNKNOWN)),
+            ),
             (b"log push_id_unknown\n".to_vec(), 0, Err(UNREAD)),
             (b"log unread\n".to_vec(), 3, Ok(no(LOG_UNREAD))),
             (b"log unread\n".to_vec(), 0, Err(UNREAD)),
@@ -425,7 +478,11 @@ mod tests {
             Err("ez2_too_fast"),
             "reason: gate_too_fast"
         );
-        assert_eq!(read(&ask, b"", Some(2)), Err(ENTRY_REFUSED), "reason: rc2_empty");
+        assert_eq!(
+            read(&ask, b"", Some(2)),
+            Err(ENTRY_REFUSED),
+            "reason: rc2_empty"
+        );
         assert_eq!(
             read(&ask, b"log push_id_unknown\n", Some(2)),
             Ok(no(PUSH_ID_UNKNOWN)),
@@ -433,10 +490,17 @@ mod tests {
         );
         let warn = b"{\"site\":\"s-abc123\",\"exit\":2,\"checks\":[]}\n";
         assert!(
-            matches!(read(&EntryAsk::Status, warn, Some(2)), Ok(Read::Status { exit: 2, .. })),
+            matches!(
+                read(&EntryAsk::Status, warn, Some(2)),
+                Ok(Read::Status { exit: 2, .. })
+            ),
             "reason: rc2_status_warn"
         );
-        assert_eq!(read(&ask, b"", Some(3)), Ok(no(UNAVAILABLE)), "reason: rc3_empty");
+        assert_eq!(
+            read(&ask, b"", Some(3)),
+            Ok(no(UNAVAILABLE)),
+            "reason: rc3_empty"
+        );
         assert_eq!(read(&ask, b"", Some(0)), Err(UNREAD), "reason: rc0_empty");
         assert_eq!(read(&ask, b"", Some(255)), Err("ez2_unreachable"));
         assert_eq!(read(&ask, b"log unread\n", None), Err("ez2_timeout"));
@@ -454,12 +518,18 @@ mod tests {
             panic!("reason: log_not_read");
         };
         assert_eq!(text[0], "esc \u{FFFD}[31mred\u{FFFD}[0m", "reason: esc");
-        assert_eq!(text[1], "nul \u{FFFD} del \u{FFFD} tab\tkept", "reason: nul_del");
+        assert_eq!(
+            text[1], "nul \u{FFFD} del \u{FFFD} tab\tkept",
+            "reason: nul_del"
+        );
         assert_eq!(
             text[2], "rlo \u{FFFD}txt.php zw\u{FFFD} bom\u{FFFD} c1\u{FFFD}",
             "reason: rlo_zero_width"
         );
-        assert_eq!(text[3], "bad \u{FFFD}\u{FFFD} utf8\u{FFFD}", "reason: lossy_and_cr");
+        assert_eq!(
+            text[3], "bad \u{FFFD}\u{FFFD} utf8\u{FFFD}",
+            "reason: lossy_and_cr"
+        );
         for c in ['\u{2066}', '\u{2069}', '\u{2060}', '\u{200f}', '\u{9f}'] {
             assert!(steers(c), "reason: {c:?}");
         }
@@ -486,8 +556,16 @@ mod tests {
         two.extend_from_slice(red);
         assert_eq!(read(&st, &two, Some(1)), Err(UNREAD), "reason: two_lines");
         let spread = b"{\"site\":\"s-abc123\",\n\"exit\":0,\"checks\":[]}\n";
-        assert_eq!(read(&st, spread, Some(0)), Err(UNREAD), "reason: json_over_two_lines");
-        assert_eq!(read(&st, &red[..red.len() - 1], Some(1)), Err(UNREAD), "reason: no_end");
+        assert_eq!(
+            read(&st, spread, Some(0)),
+            Err(UNREAD),
+            "reason: json_over_two_lines"
+        );
+        assert_eq!(
+            read(&st, &red[..red.len() - 1], Some(1)),
+            Err(UNREAD),
+            "reason: no_end"
+        );
         let cr = b"{\"site\":\"s-abc123\",\"exit\":0,\"checks\":[]}\r\n";
         assert_eq!(read(&st, cr, Some(0)), Err(UNREAD), "reason: cr");
         let latin = b"{\"site\":\"s-\xe9\",\"exit\":0,\"checks\":[]}\n";
@@ -528,9 +606,17 @@ mod tests {
                 cloudflare: "cf_skipped".into()
             })
         );
-        assert_eq!(read(&c, ok, Some(3)), Err(UNREAD), "reason: rc3_without_failed");
-        let failed = b"{\"wordpress\":\"flushed\",\"page_cache\":\"failed\",\"cloudflare\":\"purged\"}\n";
-        assert!(matches!(read(&c, failed, Some(3)), Ok(Read::Cache { .. })), "reason: failed_rc3");
+        assert_eq!(
+            read(&c, ok, Some(3)),
+            Err(UNREAD),
+            "reason: rc3_without_failed"
+        );
+        let failed =
+            b"{\"wordpress\":\"flushed\",\"page_cache\":\"failed\",\"cloudflare\":\"purged\"}\n";
+        assert!(
+            matches!(read(&c, failed, Some(3)), Ok(Read::Cache { .. })),
+            "reason: failed_rc3"
+        );
         assert_eq!(read(&c, failed, Some(0)), Err(UNREAD), "reason: failed_rc0");
         assert_eq!(
             read(&c, b"cache_too_soon 42\n", Some(2)),
@@ -568,16 +654,31 @@ mod tests {
             full.push(b'\n');
         }
         assert!(full.len() as u64 <= cap, "reason: whole_log_fits");
-        assert!(matches!(read(&ask, &full, Some(0)), Ok(Read::Log { .. })), "reason: full_read");
+        assert!(
+            matches!(read(&ask, &full, Some(0)), Ok(Read::Log { .. })),
+            "reason: full_read"
+        );
         let mut at = full.clone();
         at.resize(cap as usize, b'x');
-        assert_ne!(read(&ask, &at, Some(0)), Err(TOO_LONG), "reason: cap_is_read");
+        assert_ne!(
+            read(&ask, &at, Some(0)),
+            Err(TOO_LONG),
+            "reason: cap_is_read"
+        );
         at.push(b'x');
-        assert_eq!(read(&ask, &at, Some(0)), Err(TOO_LONG), "reason: cap_plus_one");
+        assert_eq!(
+            read(&ask, &at, Some(0)),
+            Err(TOO_LONG),
+            "reason: cap_plus_one"
+        );
         // a refusal past the cap is still too long: the size first
         let mut big = b"gate_refused\n".to_vec();
         big.resize(cap as usize + 1, b'x');
-        assert_eq!(read(&ask, &big, Some(2)), Err(TOO_LONG), "reason: size_first");
+        assert_eq!(
+            read(&ask, &big, Some(2)),
+            Err(TOO_LONG),
+            "reason: size_first"
+        );
         let st = vec![b' '; crate::ez2_host::ENTRY_SMALL_MAX as usize + 1];
         assert_eq!(read(&EntryAsk::Status, &st, Some(0)), Err(TOO_LONG));
         assert_eq!(read(&EntryAsk::CacheFlush, &st, Some(0)), Err(TOO_LONG));

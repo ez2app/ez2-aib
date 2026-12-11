@@ -1317,9 +1317,7 @@ pub(crate) struct Wire<'a> {
     /// `card` on the gate ([`crate::ez2_host::gate_read`]: its four lines, cleaned).
     pub card: &'a mut dyn FnMut() -> Result<(Vec<String>, Option<i32>), &'static str>,
     /// `entry site <code> …` ([`crate::ez2_host::entry_read`]: the raw bytes).
-    pub entry: &'a mut dyn FnMut(
-        &aib_cloud::entryline::EntryAsk,
-    ) -> Result<(Vec<u8>, Option<i32>), &'static str>,
+    pub entry: &'a mut dyn FnMut(&aib_cloud::entryline::EntryAsk) -> crate::ez2_host::EntrySaid,
     /// One more gate turn waited; `false`: no more.
     pub wait: &'a mut dyn FnMut() -> bool,
 }
@@ -1419,7 +1417,11 @@ fn on_turn<T>(
 
 /// The words the card's entry offers: kept [`OFFERS_FOR`], else `card` asked. No `offers` line
 /// (an older host): none.
-fn offers(card: &str, at: std::time::Instant, wire: &mut Wire) -> Result<Vec<String>, &'static str> {
+fn offers(
+    card: &str,
+    at: std::time::Instant,
+    wire: &mut Wire,
+) -> Result<Vec<String>, &'static str> {
     {
         let kept = OFFERED.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((_, _, w)) = kept
@@ -1478,8 +1480,10 @@ fn card_read(
         });
         if let Some((_, _, t)) = last.iter().find(|(s, k, _)| s == seat && *k == kind) {
             let left = SEAT_READ_SPACING.saturating_sub(at.saturating_duration_since(*t));
-            return Ok(json!({"done": false, "code": READ_TOO_FAST, "site": held.site,
-                "wait_secs": left.as_secs().max(1)}));
+            return Ok(
+                json!({"done": false, "code": READ_TOO_FAST, "site": held.site,
+                "wait_secs": left.as_secs().max(1)}),
+            );
         }
         last.push((seat.to_owned(), kind, at));
     }
@@ -3118,14 +3122,14 @@ mod tests {
     /// answer. `answers` are the entry's raw answers in turn; `offers` the `card` line's.
     struct Fake {
         offers: Option<&'static str>,
-        answers: Vec<Result<(Vec<u8>, Option<i32>), &'static str>>,
+        answers: Vec<crate::ez2_host::EntrySaid>,
         asked: Vec<String>,
         waits: usize,
         may_wait: bool,
     }
 
     impl Fake {
-        fn new(offers: Option<&'static str>, answers: Vec<Result<(Vec<u8>, Option<i32>), &'static str>>) -> Fake {
+        fn new(offers: Option<&'static str>, answers: Vec<crate::ez2_host::EntrySaid>) -> Fake {
             Fake {
                 offers,
                 answers,
@@ -3135,7 +3139,13 @@ mod tests {
             }
         }
 
-        fn read(&mut self, seat: &str, card: &str, ask: &Ask, at: std::time::Instant) -> Result<Value, &'static str> {
+        fn read(
+            &mut self,
+            seat: &str,
+            card: &str,
+            ask: &Ask,
+            at: std::time::Instant,
+        ) -> Result<Value, &'static str> {
             let h = Held {
                 customer: "aibtest".into(),
                 site: "abcd2345".into(),
@@ -3155,7 +3165,9 @@ mod tests {
                         Ok(card_says(offers))
                     },
                     entry: &mut |e: &aib_cloud::entryline::EntryAsk| {
-                        asked.borrow_mut().push(aib_cloud::entryline::line(&code, e).unwrap());
+                        asked
+                            .borrow_mut()
+                            .push(aib_cloud::entryline::line(&code, e).unwrap());
                         let mut a = answers.borrow_mut();
                         if a.is_empty() {
                             panic!("reason: entry_asked_past_the_answers");
@@ -3175,7 +3187,7 @@ mod tests {
         }
     }
 
-    fn ok(out: &str, rc: i32) -> Result<(Vec<u8>, Option<i32>), &'static str> {
+    fn ok(out: &str, rc: i32) -> crate::ez2_host::EntrySaid {
         Ok((out.as_bytes().to_vec(), Some(rc)))
     }
 
@@ -3196,7 +3208,12 @@ mod tests {
         let answer = format!("log ok lines=2 cut=no times=read\n{FATAL}\n#0 {{main}} a=1\n");
         let mut f = Fake::new(Some(OFFERS_NOW), vec![ok(&answer, 0)]);
         let v = f
-            .read("rc-s1", "rc-card1", &logs_of(json!({"source": "wp", "lines": 50})), t)
+            .read(
+                "rc-s1",
+                "rc-card1",
+                &logs_of(json!({"source": "wp", "lines": 50})),
+                t,
+            )
             .unwrap();
         assert_eq!(
             f.asked,
@@ -3210,18 +3227,31 @@ mod tests {
             "reason: log_text_whole"
         );
         assert_eq!(v["site_log_text_is"], LOG_TEXT_IS, "reason: text_is_said");
-        assert!(v.get("lines").is_none() && v.get("note").is_none(), "reason: {v}");
-        assert_eq!((v["done"].clone(), v["cut"].clone(), v["times"].clone()), (json!(true), json!(false), json!("read")));
+        assert!(
+            v.get("lines").is_none() && v.get("note").is_none(),
+            "reason: {v}"
+        );
+        assert_eq!(
+            (v["done"].clone(), v["cut"].clone(), v["times"].clone()),
+            (json!(true), json!(false), json!("read"))
+        );
         assert!(!v.to_string().contains(ADDR), "reason: address_shown");
         // the host's defaults written out; the web log from a push on
         let id = "0123456789abcdef0123456789abcdef";
         let mut f = Fake::new(Some(OFFERS_NOW), vec![ok("log absent\n", 0)]);
         let v = f
-            .read("rc-s2", "rc-card1", &logs_of(json!({"source": "web", "since_push": id})), t)
+            .read(
+                "rc-s2",
+                "rc-card1",
+                &logs_of(json!({"source": "web", "since_push": id})),
+                t,
+            )
             .unwrap();
         assert_eq!(
             f.asked,
-            [format!("entry site abcd2345 logs web lines 200 since-push {id}")],
+            [format!(
+                "entry site abcd2345 logs web lines 200 since-push {id}"
+            )],
             "reason: web_since_push_line"
         );
         assert_eq!(
@@ -3229,11 +3259,18 @@ mod tests {
             (json!(LOG_EMPTY), json!([])),
             "reason: absent_note"
         );
-        let mut f = Fake::new(Some(OFFERS_NOW), vec![ok("log ok lines=0 cut=no times=read\n", 0)]);
-        let v = f.read("rc-s3", "rc-card1", &logs_of(json!({"source": "php"})), t).unwrap();
+        let mut f = Fake::new(
+            Some(OFFERS_NOW),
+            vec![ok("log ok lines=0 cut=no times=read\n", 0)],
+        );
+        let v = f
+            .read("rc-s3", "rc-card1", &logs_of(json!({"source": "php"})), t)
+            .unwrap();
         assert_eq!(v["note"], LOG_EMPTY, "reason: empty_note");
         let mut f = Fake::new(Some(OFFERS_NOW), vec![ok("log unread\n", 3)]);
-        let v = f.read("rc-s4", "rc-card1", &logs_of(json!({"source": "php"})), t).unwrap();
+        let v = f
+            .read("rc-s4", "rc-card1", &logs_of(json!({"source": "php"})), t)
+            .unwrap();
         assert_eq!(
             (v["done"].clone(), v["code"].clone(), v.get("note")),
             (json!(false), json!(crate::site_card_read::LOG_UNREAD), None),
@@ -3268,7 +3305,10 @@ mod tests {
         let v = f.read("st-s2", "st-card1", &st, t).unwrap();
         assert_eq!(
             (v["code"].clone(), v["note"].clone()),
-            (json!(crate::site_card_read::UNREAD), json!(crate::site_card_read::MAY_BE_OPENING)),
+            (
+                json!(crate::site_card_read::UNREAD),
+                json!(crate::site_card_read::MAY_BE_OPENING)
+            ),
             "reason: opening"
         );
         let cf = parse(&json!({"type": CACHE_FLUSH, "site": "abcd2345"})).unwrap();
@@ -3277,7 +3317,11 @@ mod tests {
             vec![ok("{\"wordpress\":\"flushed\",\"page_cache\":\"purged\",\"cloudflare\":\"cf_skipped\"}\n", 0)],
         );
         let v = f.read("cf-s1", "st-card1", &cf, t).unwrap();
-        assert_eq!(f.asked, ["entry site abcd2345 cache flush"], "reason: offers_kept");
+        assert_eq!(
+            f.asked,
+            ["entry site abcd2345 cache flush"],
+            "reason: offers_kept"
+        );
         assert_eq!(
             v,
             json!({"done": true, "site": "abcd2345", "wordpress": "flushed",
@@ -3303,12 +3347,17 @@ mod tests {
         assert_eq!(f.read("of-s1", "of-card1", &since, t), Err(HOST_TOO_OLD));
         assert_eq!(f.asked, ["card"], "reason: only_card_sent");
         let mut f = Fake::new(Some("status logs cache-flush"), vec![ok("log absent\n", 0)]);
-        assert!(f.read("of-s2", "of-card1", &logs_of(json!({"source": "wp"})), t).is_ok());
+        assert!(f
+            .read("of-s2", "of-card1", &logs_of(json!({"source": "wp"})), t)
+            .is_ok());
         assert_eq!(f.asked.len(), 1, "reason: offers_kept_within_ten_minutes");
         // ten minutes on: asked again, and the host updated meanwhile
         let later = t + OFFERS_FOR;
         let mut f = Fake::new(Some(OFFERS_NOW), vec![ok("log absent\n", 0)]);
-        assert!(f.read("of-s3", "of-card1", &since, later).is_ok(), "reason: too_old_kept");
+        assert!(
+            f.read("of-s3", "of-card1", &since, later).is_ok(),
+            "reason: too_old_kept"
+        );
         assert_eq!(f.asked[0], "card", "reason: asked_again");
         // no `offers` line at all
         let st = parse(&json!({"type": STATUS, "site": "abcd2345"})).unwrap();
@@ -3326,9 +3375,19 @@ mod tests {
         let st = parse(&json!({"type": STATUS, "site": "abcd2345"})).unwrap();
         let green = "{\"site\":null,\"exit\":0,\"checks\":[]}\n";
         let mut f = Fake::new(Some(OFFERS_NOW), vec![ok("log absent\n", 0)]);
-        assert_eq!(f.read("pace-s1", "pace-card", &wp, t).unwrap()["done"], true);
+        assert_eq!(
+            f.read("pace-s1", "pace-card", &wp, t).unwrap()["done"],
+            true
+        );
         let mut f = Fake::new(Some(OFFERS_NOW), vec![]);
-        let v = f.read("pace-s1", "pace-card", &wp, t + std::time::Duration::from_secs(1)).unwrap();
+        let v = f
+            .read(
+                "pace-s1",
+                "pace-card",
+                &wp,
+                t + std::time::Duration::from_secs(1),
+            )
+            .unwrap();
         assert_eq!(
             (v["code"].clone(), v["wait_secs"].clone(), f.asked.len()),
             (json!(READ_TOO_FAST), json!(4), 0),
@@ -3336,26 +3395,41 @@ mod tests {
         );
         let mut f = Fake::new(Some(OFFERS_NOW), vec![ok(green, 0)]);
         assert_eq!(
-            f.read("pace-s1", "pace-card", &st, t + std::time::Duration::from_secs(1)).unwrap()["verdict"],
+            f.read(
+                "pace-s1",
+                "pace-card",
+                &st,
+                t + std::time::Duration::from_secs(1)
+            )
+            .unwrap()["verdict"],
             "green",
             "reason: status_its_own"
         );
         let mut f = Fake::new(Some(OFFERS_NOW), vec![ok("log absent\n", 0)]);
         assert_eq!(
-            f.read("pace-s1", "pace-card", &wp, t + SEAT_READ_SPACING).unwrap()["done"],
+            f.read("pace-s1", "pace-card", &wp, t + SEAT_READ_SPACING)
+                .unwrap()["done"],
             true,
             "reason: after_spacing"
         );
         // the card's turn: taken twice, then free
         let mut f = Fake::new(
             Some(OFFERS_NOW),
-            vec![Err("ez2_too_fast"), ok("gate_refused\ncode too_fast\n", 2), ok("log absent\n", 0)],
+            vec![
+                Err("ez2_too_fast"),
+                ok("gate_refused\ncode too_fast\n", 2),
+                ok("log absent\n", 0),
+            ],
         );
         assert!(f.read("pace-s2", "pace-card", &wp, t).is_ok());
         assert_eq!((f.asked.len(), f.waits), (3, 2), "reason: waited_two_turns");
         let mut f = Fake::new(Some(OFFERS_NOW), vec![Err("ez2_too_fast"); READ_TURNS + 1]);
         assert_eq!(f.read("pace-s3", "pace-card", &wp, t), Err("ez2_too_fast"));
-        assert_eq!((f.asked.len(), f.waits), (READ_TURNS + 1, READ_TURNS), "reason: five_turns");
+        assert_eq!(
+            (f.asked.len(), f.waits),
+            (READ_TURNS + 1, READ_TURNS),
+            "reason: five_turns"
+        );
         let mut f = Fake::new(Some(OFFERS_NOW), vec![Err("ez2_too_fast")]);
         f.may_wait = false;
         assert_eq!(f.read("pace-s4", "pace-card", &wp, t), Err("ez2_too_fast"));
@@ -3396,8 +3470,19 @@ mod tests {
             Err("invalid_request"),
             "reason: both"
         );
-        for bad in ["", " ", "0123456789ABCDEF0123456789ABCDEF", &id[1..], "0123456789abcdef0123456789abcde ", "0123456789abcdef\n123456789abcdef"] {
-            assert_eq!(body(json!({"since_push": bad})), Err("since_push"), "reason: {bad:?}");
+        for bad in [
+            "",
+            " ",
+            "0123456789ABCDEF0123456789ABCDEF",
+            &id[1..],
+            "0123456789abcdef0123456789abcde ",
+            "0123456789abcdef\n123456789abcdef",
+        ] {
+            assert_eq!(
+                body(json!({"since_push": bad})),
+                Err("since_push"),
+                "reason: {bad:?}"
+            );
         }
         assert_eq!(body(json!({"since_push": 1})), Err("since_push"));
         assert_eq!(
@@ -3409,7 +3494,11 @@ mod tests {
             json!({"type": PAGE_LOGS, "site": "s1", "source": "web"}),
             json!({"type": PAGE_LOGS, "site": "s1", "source": "php", "since_push": id}),
         ] {
-            assert_eq!(page_logs_ask(&b), Err("invalid_request"), "reason: page {b}");
+            assert_eq!(
+                page_logs_ask(&b),
+                Err("invalid_request"),
+                "reason: page {b}"
+            );
         }
     }
 
@@ -3429,7 +3518,10 @@ mod tests {
         ] {
             assert!(body.contains(want), "reason: not_wired {want}");
         }
-        assert!(!body.contains("entry_line("), "reason: reads_on_the_entry_key");
+        assert!(
+            !body.contains("entry_line("),
+            "reason: reads_on_the_entry_key"
+        );
     }
 
     fn tree() -> tempfile::TempDir {

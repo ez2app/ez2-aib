@@ -1793,6 +1793,9 @@ pub(crate) fn entry_cap(ask: &aib_cloud::entryline::EntryAsk) -> u64 {
     }
 }
 
+/// What [`entry_read`] gives back: the raw answer and its exit code, or why nothing was said.
+pub(crate) type EntrySaid = Result<(Vec<u8>, Option<i32>), &'static str>;
+
 /// One `entry site <code> …` line on the card's gate (DESIGN-site-seat-read-by-card r4 §11.2, r5
 /// §12.1): the same card, certificate, known host and one-a-second turn as [`gate_read`], but its
 /// answer is not [`clean`]ed (that drops a log's `=`, a JSON's quotes, a PHP error's capitals):
@@ -1805,7 +1808,7 @@ pub(crate) fn entry_read(
     endpoint: &Endpoint,
     site8: &aib_cloud::entryline::Code8,
     ask: &aib_cloud::entryline::EntryAsk,
-) -> Result<(Vec<u8>, Option<i32>), &'static str> {
+) -> EntrySaid {
     let line = aib_cloud::entryline::line(site8, ask).ok_or("invalid_request")?;
     let (ssh, _) = crate::test_host_web::programs()?;
     let trusted = data.join(crate::trusted_hosts::DIR);
@@ -3556,7 +3559,8 @@ mod tests {
             "trap '' PIPE; /usr/bin/head -c 1048576 /dev/zero; exec /bin/sleep 30".to_string(),
         ];
         let t0 = std::time::Instant::now();
-        let (out, _) = say(Path::new("/bin/sh"), &args, MAX_ANSWER).expect("reason: stopped_not_timed_out");
+        let (out, _) =
+            say(Path::new("/bin/sh"), &args, MAX_ANSWER).expect("reason: stopped_not_timed_out");
         assert!(
             t0.elapsed() < std::time::Duration::from_secs(10),
             "reason: stopped_once_full {:?}",
