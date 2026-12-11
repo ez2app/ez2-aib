@@ -660,7 +660,10 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
     if path == PAIR_RECONFIRM && *req.method() == Method::POST {
         return Ok(Caller::Page(page));
     }
-    if !reads && path != PAIR_REVOKE && path != ACT {
+    // any file (afb95 REVIEW-spec-paste-any-file Q1): its bytes to `POST /api/v1/file`; the
+    // handler refuses a carried pairing and a user folder's page again
+    let file = path == FILE && *req.method() == Method::POST;
+    if !reads && path != PAIR_REVOKE && path != ACT && !file {
         return Err((
             ErrorCode::PageWriteNotAllowed,
             "the page credential can only read for now",
