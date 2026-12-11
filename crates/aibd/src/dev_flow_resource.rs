@@ -617,8 +617,9 @@ impl Resource {
 
     /// One wake of `dev_flow.resource_wait` (and the start's look): each task waiting for
     /// space is looked at once ([`Resource::look_at`]). It reads the space and takes the resume
-    /// path, nothing else: no seat, no send, no model, no network. The plugin off or the file
-    /// not read: nothing (R25). Whether anything was written.
+    /// path, nothing else: no seat, no send, no model, no network. Then the watcher's own wake
+    /// (3.4 其餘: the queues, `dev_flow_queue`, whose turns are notes to seats). The plugin off or
+    /// the file not read: nothing (R25). Whether anything was written.
     pub fn wake(self: &Arc<Self>) -> bool {
         if !(self.on)() {
             return false;
