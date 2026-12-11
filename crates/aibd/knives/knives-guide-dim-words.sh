@@ -8,7 +8,7 @@ k() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail the_page_is_check
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # GD1 the old words come back (red on guide_dim_marks)
 k apps/web/dist/ws.js "dim: '先跟聊天陪伴說一句話，就會全部打開'" "dim: '完成「開始使用 AIB」後開放'"
-# GD2 Japanese loses its own line and falls back to English (red on guide_dim_says_how_to_open)
-k apps/web/dist/ws.js "dim: 'まず「聊天陪伴」(おしゃべり相手)にひとこと話しかけると、すべて開きます', " ""
-# GD3 Korean loses its own line and falls back to English (red on guide_dim_says_how_to_open)
-k apps/web/dist/ws.js "dim: '먼저 「聊天陪伴」(대화 친구)에게 한마디 하면 모두 열립니다', " ""
+# GD2 Japanese goes back to its old line, which never says how to open (red on guide_dim_says_how_to_open)
+k apps/web/dist/ws.js "dim: 'まず「聊天陪伴」(おしゃべり相手)にひとこと話しかけると、すべて開きます'" "dim: '「AIB をはじめる」が終わると使えます'"
+# GD3 Korean goes back to its old line, which never says how to open (red on guide_dim_says_how_to_open)
+k apps/web/dist/ws.js "dim: '먼저 「聊天陪伴」(대화 친구)에게 한마디 하면 모두 열립니다'" "dim: '「AIB 시작하기」를 마치면 열립니다'"
