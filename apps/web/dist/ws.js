@@ -12785,7 +12785,7 @@
   }
   const LG_LOGIN_RE = /^[A-Za-z0-9_.@-]{1,60}$/, LG_KEEP_MS = 120000;
   const lgCan = (h, s) => hasAct('site_login_admins') === true && hasAct('site_login_open') === true && hasAct('site_login_recent') === true && !!ezSiteCode(s) && !!h;
-  const lgRoleOk = (h) => !!h && (h.role === 'owner' || h.role === 'admin');
+  const lgRoleOk = (h) => !!h && ['owner', 'admin'].includes(h.role); // 同 sshkCan 的兩種角色
   const lgS = (id, sc) => { const R = (ezS().run[id] = ezS().run[id] || {}), M = (R.login = R.login || {}); return (M[sc] = M[sc] || {}); };
   // 拿到的連結:只在這裡(閉包),鍵 = 主機|站碼;值不出這個區塊
   const LG_URL = new Map();
