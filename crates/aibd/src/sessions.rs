@@ -1979,6 +1979,8 @@ impl Sessions {
                 }
                 if let Some(sid) = &seat_id {
                     crate::reply_back::failed(sid, &format!("這一席起不來:{}", f.tag));
+                    // FLOW 5.2.1: a reading seat that did not start is 停了
+                    crate::dev_flow_summary::failed(sid, "start_failed");
                 }
                 let mut payload = serde_json::json!({"id": id, "tag": f.tag});
                 if let Some(pid) = f.left_running {
@@ -2134,11 +2136,14 @@ impl Sessions {
                         }
                         // W1 condition 6: a work seat's file changes and commands
                         crate::work_audit::heard(&seat, line, cut);
+                        // FLOW 5.2.1: a reading seat's words, kept for its turn's end
+                        crate::dev_flow_summary::heard(&seat, line, cut);
                         if crate::turns::ends_turn(line, cut) {
                             // G13: the answer goes back to the conversation that called it
                             if !cut {
                                 crate::reply_back::heard(&seat, line);
                             }
+                            crate::dev_flow_summary::turn_ended(&seat, line, cut);
                             if turns.ended(&seat) {
                                 wake(&tx);
                             }
@@ -2373,6 +2378,7 @@ impl Sessions {
                     crate::provider_fetch::maker::what_to_do(code)
                 ),
             );
+            crate::dev_flow_summary::failed(seat, "policy_refused");
         }
         self.write(
             &rec,
@@ -2512,6 +2518,7 @@ impl Sessions {
                 seat,
                 &crate::reply_back::ended_why(rec.state, rec.exit_code),
             );
+            crate::dev_flow_summary::failed(seat, "session_ended");
         }
         let back = self
             .rejoined

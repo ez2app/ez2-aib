@@ -193,3 +193,11 @@
 .dfneeds{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .dfskip{display:grid;gap:4px;margin:6px 0}
 .dftotal{margin:10px 0 0;font-size:13px;color:var(--text)}
+/* 乙段 5.2:總結與組隊。要改的結論、沒回的那一家用紅框;每一份總結、每一位各一塊 */
+.dfsum p[hidden],.dfteam p[hidden]{display:none}
+.dfpick{display:inline-flex;gap:4px;align-items:center;font-size:13px;color:var(--text)}
+.dfsums{display:grid;gap:10px;margin-top:8px}
+.dfsumbox{display:grid;gap:6px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);min-width:0}
+.dfsumbox .dfnm.bad,.dfsumbox .dfst.bad{border-color:var(--red);color:var(--red)}
+.dfteambody{display:grid;gap:8px}
+.dftm{display:grid;gap:6px}

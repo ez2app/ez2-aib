@@ -206,7 +206,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 17] = [
+pub const READS: [&str; 19] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -224,9 +224,11 @@ pub const READS: [&str; 17] = [
     crate::guard::DEV_FLOW_PROJECT_TREE,
     crate::guard::DEV_FLOW_BOARD,
     crate::guard::DEV_FLOW_PROJECT_BREAKDOWN,
+    crate::guard::DEV_FLOW_PROJECT_SUMMARY,
+    crate::guard::DEV_FLOW_PROJECT_TEAM,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 35] = [
+pub const ACTS: [&str; 41] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -262,6 +264,12 @@ pub const ACTS: [&str; 35] = [
     crate::dev_flow_split::ITEM_DEFER,
     crate::dev_flow_split::ITEM_UNDEFER,
     crate::dev_flow_split::NEEDS_SET,
+    crate::dev_flow_summary::SUMMARY_START,
+    crate::dev_flow_summary::SUMMARY_SEAT,
+    crate::dev_flow_summary::SUMMARY_GO,
+    crate::dev_flow_team::TEAM_PROPOSE,
+    crate::dev_flow_team::TEAM_EDIT,
+    crate::dev_flow_team::TEAM_RESTORE,
 ];
 
 /// A new `rulebook_assigns` row's id (2.2).
@@ -842,6 +850,16 @@ pub(crate) fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "draft_changed",
             "this is not the latest confirmed draft; read it again",
         ),
+        FlowRefused::SummaryRunning => (
+            StatusCode::CONFLICT,
+            "summary_running",
+            "a round of the summary runs in this project; wait for it to end",
+        ),
+        FlowRefused::SummaryMissing => (
+            StatusCode::NOT_FOUND,
+            "summary_not_found",
+            "no such summary",
+        ),
     };
     let mut v = json!({ "code": code, "message": message });
     if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
@@ -909,6 +927,8 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::NeedsCycle(_) => KeptUnderKey::No,
         FlowRefused::BreakerChanged => KeptUnderKey::No,
         FlowRefused::DraftChanged => KeptUnderKey::No,
+        FlowRefused::SummaryRunning => KeptUnderKey::No,
+        FlowRefused::SummaryMissing => KeptUnderKey::Yes,
     }
 }
 

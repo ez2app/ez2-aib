@@ -517,6 +517,8 @@ pub async fn run(
     )));
     // G13: a seat's turn answer back into the conversation that called it
     crate::reply_back::start(state.clone());
+    // FLOW 5.2.1: the reading seats' answers, and the rounds still running waited on again
+    crate::dev_flow_summary::start(state.clone());
     // S79-rust 3b: the drive wake's work orders for web seats are sent from here
     crate::drive_send::start(state.clone());
     crate::work_audit::start(state.clone());

@@ -405,6 +405,8 @@ pub const GET_READS: &[&str] = &[
     crate::guard::DEV_FLOW_PROJECT_TREE,
     crate::guard::DEV_FLOW_BOARD,
     crate::guard::DEV_FLOW_PROJECT_BREAKDOWN,
+    crate::guard::DEV_FLOW_PROJECT_SUMMARY,
+    crate::guard::DEV_FLOW_PROJECT_TEAM,
     crate::guard::NODE,
     crate::guard::NODE_USAGE,
     crate::guard::SEARCH,

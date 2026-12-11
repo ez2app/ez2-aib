@@ -8673,6 +8673,30 @@ const shortcutChecks = (async () => {
   ok(!inner.length, 'reason: split_shows_internal_name ' + inner.join(' | '));
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfsp\.drop\{border-color:var\(--gold\)\}/.test(css), 'reason: split_css_new_colour');
 }
+// 15f. 乙段 5.2.1、5.2.2、5.2.4 總結與組隊(dev-flow-summary.js,做法 r3b;R15、R16、R22、R23、R24):AI 的話、名稱只走 textContent;
+//      不輪詢,只在 dev_flow.summary.* / dev_flow.team.planned / dev_flow.breakdown.made 事件與回到前景時重讀;按之前出「讀 N 字 × M 家」;
+//      讀的 AI 一家一個只讀(mode safe)、開不成也告訴 AIB;一鍵修正走既有的動作帶 tree_rev;沒報過模型寫「開了才知道」;四語同一組字、畫面不出現內部名字
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-summary.js'), css = read('apps/web/dist/dev-flow.css');
+  new vm.Script(js, { filename: 'dev-flow-summary.js' }); n++;
+  ok(/<script src="dev-flow-summary\.js" defer><\/script>/.test(html) && html.includes('id="dfSum" hidden') && html.includes('id="dfTeam" hidden') && !/\sstyle=/.test(html), 'reason: summary_page_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && js.includes("li.appendChild(el('p', 'dfbody', String(t.brand || '') + ':' + String(t.text || '')));"), 'reason: summary_words_not_text');
+  ok(!/setInterval|setTimeout|EventSource|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_READ = ['dev_flow.summary.started', 'dev_flow.summary.heard', 'dev_flow.summary.made', 'dev_flow.team.planned', 'dev_flow.breakdown.made'];") && js.includes("document.addEventListener('dfw:event', (ev) => {"), 'reason: summary_polls');
+  ok(js.includes("fill(W.s_confirm, { n: g.chars, m })") && js.includes("tree_rev: g.tree_rev, chars: g.chars"), 'reason: summary_without_confirm_row');
+  ok(js.includes("{ type: 'seat_open', provider: brand, mode: 'safe', persona_uid: READ_PERSONA, idem_key: newKey() }") && js.includes("const body = { type: 'dev_flow_summary_seat', round, brand, idem_key: newKey() };"), 'reason: summary_reader_not_read_only');
+  ok(js.includes("{ type: 'dev_flow_item_undefer', item: a, tree_rev: tr }") && js.includes("{ type: 'dev_flow_item_move', item: later, parent: it.parent || null, position: pos(earlier), tree_rev: tr }"), 'reason: summary_fix_not_existing_acts');
+  ok(js.includes("(x.model ? String(x.model) : W.s_model_unknown)") && js.includes("b && b.default ? fill(W.t_model_default, { m: b.default }) : W.t_model_unknown"), 'reason: summary_model_made_up');
+  ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.s_e_net); return null; }"), 'reason: summary_idem_key_reuse_wrong');
+  ok(!js.includes("'dev_flow_team_propose'"), 'reason: summary_page_proposes');
+  const box = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } };
+  const wsrc = (js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0];
+  vm.createContext(box); vm.runInContext(wsrc + 'this.W_ALL = W_ALL;', box);
+  const L = box.W_ALL || {}, keys = Object.keys(L['zh-TW'] || {}).sort().join();
+  ok(keys.length > 0 && ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l] && Object.keys(L[l]).sort().join() === keys), 'reason: summary_words_not_in_four_languages');
+  const inner = ['zh-TW', 'en', 'ja', 'ko'].flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席/.test(v));
+  ok(!inner.length, 'reason: summary_shows_internal_name ' + inner.join(' | '));
+  ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfsumbox\{[^}]*border:1px solid var\(--line\)/.test(css), 'reason: summary_css_new_colour');
+}
 // 全頁拖檔防護(aeb5c REVIEW-b42 N、REVIEW-dropguard-41798958e6 N1–N3;9ad07 12-07):共用 dropguard.js,每一頁都載;只有能放的地方顯示可放;提示寫原因
 {
   const dg = read('apps/web/dist/dropguard.js');

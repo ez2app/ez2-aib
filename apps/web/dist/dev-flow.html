@@ -11,6 +11,7 @@
 <script src="dev-flow.js" defer></script>
 <script src="dev-flow-talk.js" defer></script>
 <script src="dev-flow-split.js" defer></script>
+<script src="dev-flow-summary.js" defer></script>
 </head>
 <body>
 <!-- FLOW 1.1b(做法 r2 第 6 節):AI 開發流程外掛的頁,從外掛頁打開(左邊選單不加);只用 /api/v1,字由 dev-flow.js 依語系填 -->
@@ -195,6 +196,26 @@
     <p class="dfempty" id="dfAsideNone" hidden></p>
     <ol class="dfrows" id="dfAside"></ol>
     <p class="dftotal" id="dfTotals"></p>
+  </section>
+  <!-- 乙段 5.2.1、5.2.2(做法 r3b):幾家 AI 各讀一次拆解,AIB 合成總結、一鍵修正;字由 dev-flow-summary.js 依語系填 -->
+  <section class="dfsec dfsum" id="dfSum" hidden>
+    <h2 id="dfSumHead">總結</h2>
+    <div class="dfmsg" id="dfSumMsg" role="alert" hidden></div>
+    <p class="dfempty" id="dfSumNone" hidden></p>
+    <p class="dfempty" id="dfSumPickHead"></p>
+    <div class="dfline dfcoll" id="dfSumPick"></div>
+    <div class="dfline dfcoll">
+      <span class="dfempty" id="dfSumConfirm"></span>
+      <button type="button" class="k g" id="dfSumGo">產生總結</button>
+    </div>
+    <p class="dfempty" id="dfSumRun"></p>
+    <div class="dfsums" id="dfSumList"></div>
+  </section>
+  <!-- 乙段 5.2.4(做法 r3b §3):組隊,每一樣都能換,改了存成新版本;字由 dev-flow-summary.js 依語系填 -->
+  <section class="dfsec dfteam" id="dfTeam" hidden>
+    <h2 id="dfTeamHead">組隊</h2>
+    <p class="dfempty" id="dfTeamNone" hidden></p>
+    <div class="dfteambody" id="dfTeamBody"></div>
   </section>
 </main>
 </div>

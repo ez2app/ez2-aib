@@ -83,6 +83,10 @@ pub const DEV_FLOW_PROJECT_TREE: &str = "/api/v1/dev-flow/projects/{id}/tree";
 pub const DEV_FLOW_BOARD: &str = "/api/v1/dev-flow/board";
 /// FLOW 5.1: a project's breakdown, the tree now and its 先不做 (`dev_flow_split::breakdown`).
 pub const DEV_FLOW_PROJECT_BREAKDOWN: &str = "/api/v1/dev-flow/projects/{id}/breakdown";
+/// FLOW 5.2.1, 5.2.2: a project's summary rounds and summaries (`dev_flow_summary::summary`).
+pub const DEV_FLOW_PROJECT_SUMMARY: &str = "/api/v1/dev-flow/projects/{id}/summary";
+/// FLOW 5.2.4: a project's team and its versions (`dev_flow_team::team`).
+pub const DEV_FLOW_PROJECT_TEAM: &str = "/api/v1/dev-flow/projects/{id}/team";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -193,6 +197,8 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_PROJECT_TREE,
     DEV_FLOW_BOARD,
     DEV_FLOW_PROJECT_BREAKDOWN,
+    DEV_FLOW_PROJECT_SUMMARY,
+    DEV_FLOW_PROJECT_TEAM,
     NODES_PLAN,
     NODE,
     HOSTS,
