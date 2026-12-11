@@ -702,17 +702,14 @@ fn item_of(db: &FlowDb, id: &str) -> Result<ItemRow, Refused> {
 
 fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
     let steps = crate::dev_flow_steps::steps();
-    item_answer_on(on, opened, id, steps.as_ref().map(|s| s.inspect()))
+    item_answer_on(on, opened, id, steps.as_deref())
 }
 
-/// [`item_answer`] with what the writer's head is read now with (7.1.2 6.3); none: not read,
-/// so 合回 is not lit (R25).
-fn item_answer_on(
-    on: bool,
-    opened: Opened,
-    id: &str,
-    inspect: Option<&dyn crate::dev_flow_tickets::Inspect>,
-) -> Said {
+/// [`item_answer`] with the step machine: what the writer's head is read now with (7.1.2 6.3)
+/// and whom a 不對's note reached (18992 31t r1 L1 / L2); none: neither read, so 合回 is not lit
+/// and no note is said to have reached anyone (R25).
+fn item_answer_on(on: bool, opened: Opened, id: &str, steps: Option<&Steps>) -> Said {
+    let inspect = steps.map(Steps::inspect);
     let db = gate(on, opened)?;
     let item = item_of(&db, id)?;
     let steps = db.steps_of(id).map_err(read_failed)?;
@@ -742,6 +739,12 @@ fn item_answer_on(
         let mut v = sendback_json(&b);
         let open = latest_done.as_deref() == Some(b.done_ticket.as_str());
         v["open"] = json!(open);
+        // 18992 31t r1 L1 / L2: 已退回給 only once its note reached a seat; an archived writer
+        // is not waited for
+        let seen = steps.map(|s| s.back_seen(&b)).unwrap_or_default();
+        v["delivered_to"] = json!(seen.to);
+        v["delivered_name"] = json!(seen.to_name);
+        v["writer_archived"] = json!(seen.writer_archived);
         v
     });
     // 3.1: AIB's own fields of each ticket with their kinds, and 合回 lit or not
@@ -1536,7 +1539,23 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     };
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     let w = db.assign(r, key, kept, role_done).map_err(read_failed)?;
+    // 18992 31t r1 L2: a writer named while a 不對's note has reached nobody (the one before
+    // archived, say) gets it, sent by page_act under the 不對's own key
+    if let (Wrote::New(row), Some(steps)) = (&w, &cx.steps) {
+        if row.active && row.role == Role::Write.as_str() {
+            *cx.tell.borrow_mut() = told_after(steps, &row.item);
+        }
+    }
     wrote(w, |row| json!({ "role": role_json(&row) }))
+}
+
+/// The 不對 note [`Steps::back_note`] finds for the writer named now; a read that failed is
+/// logged and nothing is sent (R25).
+fn told_after(steps: &Steps, item: &str) -> Option<Note> {
+    steps.back_note(item).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "dev-flow: a 不對 not looked at for the writer named");
+        None
+    })
 }
 
 /// The accept's body hash without `ticket` (§2A, M1): the send with the ticket is the same
@@ -1584,7 +1603,7 @@ fn sent_done(s: &SentBack) -> String {
 
 /// The writer's seat as the main database has it: its name, and whether it is there to be told
 /// (open: not archived). Not read: not there (R25, no note).
-fn writer_seen(store: &Store, seat: &str) -> (Option<String>, bool) {
+pub(crate) fn writer_seen(store: &Store, seat: &str) -> (Option<String>, bool) {
     match store.seat(seat) {
         Ok(Some(s)) => {
             let here = s.state != aib_store::ARCHIVED;
@@ -1640,6 +1659,12 @@ fn sendback_note(b: &SendBackRow) -> Option<Note> {
     if !b.told {
         return None;
     }
+    sendback_note_to(b, seat)
+}
+
+/// [`sendback_note`] to `seat`: the writer named when the 不對 was written, or one named after
+/// it while its note had reached nobody (18992 31t r1 L1 / L2, [`Steps::back_note`]).
+pub(crate) fn sendback_note_to(b: &SendBackRow, seat: &str) -> Option<Note> {
     let ids = seat_ok(seat) && id_ok(&b.item) && id_ok(&b.done_ticket) && id_ok(&b.id);
     let numbers = !b.lines.is_empty() && b.lines.iter().all(|n| *n >= 1);
     if !(ids && numbers) {
@@ -3810,6 +3835,109 @@ mod tests {
         assert_eq!(h.backs(&p2).len(), 1, "reason: the_task_did_not_go_back");
     }
 
+    /// 18992 31t r1 L1: aibd killed after a 不對 is written and before page_act sends its note
+    /// (or the send refused): the read does not say it reached the writer; the next start sends
+    /// it once to the writer, and the read says so; another start sends nothing more.
+    #[test]
+    fn a_not_ok_note_lost_to_a_kill_is_sent_at_the_next_start_once() {
+        let h = here();
+        let (item, _) = two_line_item(&h);
+        let v = ok(h.page(&not_ok(&item, json!([2]), SAW, "k1")));
+        let verdict = text(&v["ticket"]["id"]);
+        // the note page_act would have sent: lost with the kill
+        assert!(h.told().is_some(), "reason: no_note_left");
+        let key = format!("{SENDBACK_KEY_PREFIX}{verdict}");
+        let read = h.read(&item);
+        assert_eq!(read["sent_back"]["told"], true);
+        assert_eq!(
+            read["sent_back"]["delivered_to"],
+            Value::Null,
+            "reason: said_told_before_it_went"
+        );
+        // the next start (or the plugin switched on): the lost note goes to the writer, once
+        let steps = h.machine(None);
+        steps.made_again();
+        assert_eq!(h.notes.to(&key), [C], "reason: lost_note_not_sent_again");
+        let sent = h.notes.sent.lock().expect("sent").clone();
+        let (_, words, _) = sent.iter().find(|n| n.2 == key).expect("note");
+        assert!(words.contains("第 2 條") && words.contains(&verdict), "{words}");
+        assert!(!words.contains(SAW), "reason: saw_told");
+        let read = h.read(&item);
+        assert_eq!(read["sent_back"]["delivered_to"], C);
+        assert_eq!(read["sent_back"]["delivered_name"], C);
+        // started again: it reached the writer, nothing is sent
+        assert_eq!(steps.tell_again().expect("again"), 0, "reason: sent_twice");
+        assert_eq!(h.notes.to(&key).len(), 1);
+    }
+
+    /// 18992 31t r1 L2: the writer archived when 不對 is pressed: the read says so (the page asks
+    /// for another writer, never 等 … 回來 for good); the person names another writer and that
+    /// seat gets the 不對's note under its own key; the read says it reached it; named again,
+    /// nothing more.
+    #[test]
+    fn a_not_ok_to_an_archived_writer_reaches_the_writer_named_after() {
+        use crate::dev_flow_steps::Call as _;
+        let h = here();
+        let (item, _) = two_line_item(&h);
+        let gone = h
+            .store
+            .archive_seat(C, "ev_gone_c".to_owned(), AT.to_owned(), "test")
+            .expect("archive");
+        assert!(matches!(gone, aib_store::SeatArchive::Archived { .. }));
+        let v = ok(h.page(&not_ok(&item, json!([1]), SAW, "g1")));
+        let verdict = text(&v["ticket"]["id"]);
+        assert!(h.told().is_none(), "reason: note_to_an_archived_seat");
+        let read = h.read(&item);
+        assert_eq!(read["sent_back"]["writer_archived"], true, "reason: waits_for_good");
+        assert_eq!(read["sent_back"]["delivered_to"], Value::Null);
+        // another writer named: it gets the 不對
+        ok(h.page(&assign(&item, "write", D, "wd")));
+        let note = h.told().expect("reason: new_writer_not_told");
+        assert_eq!(note.seat, D);
+        assert_eq!(note.key, format!("{SENDBACK_KEY_PREFIX}{verdict}"));
+        assert!(note.text.contains("第 1 條") && note.text.contains(&verdict));
+        assert!(!note.text.contains(SAW), "reason: saw_told");
+        // page_act sends it
+        h.notes.note(&note.seat, &note.text, &note.key);
+        let read = h.read(&item);
+        assert_eq!(read["sent_back"]["delivered_to"], D);
+        // named again: it reached a writer, no second note
+        ok(h.page(&assign(&item, "write", D, "wd2")));
+        assert!(h.told().is_none(), "reason: told_twice");
+    }
+
+    /// 18992 31t r1 L3: aibd started with the plugin off (at_start makes nothing) after a kill
+    /// lost a call to review: switching the plugin on makes it, as a start with it on would; the
+    /// switch reaches the machine itself, no timer (R2).
+    #[test]
+    fn a_review_call_lost_while_the_plugin_was_off_is_made_when_it_is_on() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        *h.notes.mute.lock().expect("mute") = true;
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        *h.notes.mute.lock().expect("mute") = false;
+        assert!(h.notes.to(REVIEW_KEY_PREFIX).is_empty());
+        // what the switch on reaches
+        h.machine(None).made_again();
+        assert_eq!(
+            h.notes.to(REVIEW_KEY_PREFIX),
+            [B],
+            "reason: lost_call_not_made_on_switch"
+        );
+        let src = include_str!("plugins_page.rs");
+        let set = &src[src.find("pub fn set(").expect("set")..];
+        let set = &set[..set.find("\n}\n").expect("end")];
+        assert!(
+            set.contains("crate::dev_flow_steps::switched_on();"),
+            "reason: switch_on_makes_nothing"
+        );
+        let src = include_str!("dev_flow_steps.rs");
+        let on = &src[src.find("pub fn switched_on(").expect("switched_on")..];
+        let on = &on[..on.find("\n}\n").expect("end")];
+        assert!(on.contains(".made_again()"), "reason: switch_on_calls_nobody");
+    }
+
     // ---- 3.1 (做法 r3 §7): the three tickets, the step machine, review and 合回 ----
 
     use crate::dev_flow_steps::{BACK_KEY_PREFIX, CODE, LOOKBACK, REVIEW, REVIEW_KEY_PREFIX};
@@ -3844,8 +3972,13 @@ mod tests {
 
         /// The item read's review, the writer's head read now with the stand-in (7.1.2 6.3).
         fn review_read(&self, item: &str) -> Value {
-            let read = item_answer_on(true, Ok(self.db.clone()), item, Some(self.steps.inspect()));
+            let read = item_answer_on(true, Ok(self.db.clone()), item, Some(&*self.steps));
             ok(read)["review"].clone()
+        }
+
+        /// The item as the page reads it, with this machine (whom a 不對's note reached).
+        fn read(&self, item: &str) -> Value {
+            ok(item_answer_on(true, Ok(self.db.clone()), item, Some(&*self.steps)))
         }
 
         /// AIB's own fields of a ticket as the item read gives them.
@@ -4675,7 +4808,7 @@ mod tests {
         let at = &src[src.find("pub async fn at_start(").expect("at_start")..];
         let at = &at[..at.find("\n}\n").expect("end")];
         assert!(
-            at.contains("steps.call_again()"),
+            at.contains("steps.made_again()"),
             "reason: at_start_calls_nobody_again"
         );
     }

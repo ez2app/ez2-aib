@@ -25,6 +25,8 @@ km() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_time.rs "$1" "$2" --
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kw() { python3 -I scripts/knife.py crates/aibd/src/work_audit.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kg() { python3 -I scripts/knife.py crates/aibd/src/plugins_page.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 
 # FBD1 (§1 跳過做法) a done on a task never claimed gets past the cell (and is refused only as
 # no_claim, not wrong_cell)
@@ -66,8 +68,8 @@ kd '                    .is_some_and(|s| s.to_cell == REVIEW);' \
    '                    .is_some_and(|s| s.to_cell == REVIEW && false);' \
    a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
 # FBD10 (6.6) aibd's start does not make the lost calls again
-kr '            if let Err(e) = steps.call_again() {' \
-   '            if let Err(e) = { let _ = &steps; Ok::<usize, aib_store::StoreError>(0) } {' \
+kr '        let _ = tokio::task::spawn_blocking(move || steps.made_again()).await;' \
+   '        let _ = &steps;' \
    a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
 # FBD11 (6.6, R11 the other way) a seat that reviewed meanwhile is called again too
 kd '                if waited.as_ref().is_some_and(|w| !w.contains(&r)) {' \
@@ -164,8 +166,13 @@ kt '    if negated(cmd) || cmd.contains("$(")' \
 km '        let left = matches!(*lock(&self.join), Join::Left(_) | Join::Unread);' \
    '        let left = matches!(*lock(&self.join), Join::Left(_) | Join::Unread) && false;' \
    a_join_refused_at_start_is_tried_again_before_the_next_ticket
+# FBD32 (7.1.2 6.6, 18992 31t r1 L3) the plugin switched on makes nothing: a call to review lost
+# while it was off at start waits for the next start with it on
+kg '            crate::dev_flow_steps::switched_on();' \
+   '            let _ = crate::dev_flow_steps::steps();' \
+   a_review_call_lost_while_the_plugin_was_off_is_made_when_it_is_on
 
-# FBD0 the control: a change to a comment only must leave the thirteen tests these knives use green
+# FBD0 the control: a change to a comment only must leave the fourteen tests these knives use green
 # (R18)
 python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
 import subprocess, sys
@@ -185,6 +192,7 @@ names = [
     "a_delivered_note_turns_no_wait_into_work_by_itself",
     "a_negated_or_substituted_test_run_cannot_be_told",
     "a_join_refused_at_start_is_tried_again_before_the_next_ticket",
+    "a_review_call_lost_while_the_plugin_was_off_is_made_when_it_is_on",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

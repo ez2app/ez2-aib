@@ -67,6 +67,23 @@ kd '                "ticket_id": b.id,' \
 ks '        let person = self.db.last_sendback(item)?.map(|b| Back {' \
    '        let person = self.db.last_sendback(item)?.filter(|_| false).map(|b| Back {' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
+# FE15 (18992 31t r1 L1) a 不對 note a kill lost is not sent again at the next start: the writer is
+# never told, and the page would say 已退回給 it
+ks '        if let Err(e) = self.tell_again() {' \
+   '        if let Err(e) = Ok::<usize, aib_store::StoreError>(0) {' \
+   a_not_ok_note_lost_to_a_kill_is_sent_at_the_next_start_once
+# FE16 (L1, R11 the other way) a note that reached the writer is sent again at every start
+ks '        if self.call.sent_to(&key).is_some() {' \
+   '        if self.call.sent_to(&key).is_some() && false {' \
+   a_not_ok_note_lost_to_a_kill_is_sent_at_the_next_start_once
+# FE17 (L2) the writer named after an archived one does not get the 不對 that reached nobody
+ka '            *cx.tell.borrow_mut() = told_after(steps, &row.item);' \
+   '            *cx.tell.borrow_mut() = told_after(steps, &row.item).filter(|_| false);' \
+   a_not_ok_to_an_archived_writer_reaches_the_writer_named_after
+# FE18 (L2) an archived writer is not said to be archived: the page waits for it for good
+ks '    matches!(store.seat(seat), Ok(Some(s)) if s.state == aib_store::ARCHIVED)' \
+   '    matches!(store.seat(seat), Ok(Some(s)) if s.state == aib_store::ARCHIVED && false)' \
+   a_not_ok_to_an_archived_writer_reaches_the_writer_named_after
 
 # The store's own test of the 不對 row (§E 2; 甲段其餘 完成單 r1: it had no knife of its own),
 # crates/aib-store/src/flow.rs run against aib-store's flow tests
@@ -112,6 +129,12 @@ kp "        if (said !== 'approved') { ACC.okKey = ''; return accSay(said === 'n
 # FEP5 the resend with the ticket goes under another key
 kp "      r = await call('POST', '/api/v1/act', Object.assign({}, body, { ticket: r.body.ticket }));" \
    "      r = await call('POST', '/api/v1/act', Object.assign({}, body, { ticket: r.body.ticket, idem_key: newKey() }));"
+# FEP6 (18992 31t r1 L2) an archived writer is waited for (等 … 回來), not changed for another
+kp "    if (b.writer_archived === true) return fill(W.a_back_gone, { who });" \
+   "    if (false) return fill(W.a_back_gone, { who });"
+# FEP7 (L1) the page says 已退回給 before the note reached the writer
+kp "    return b.told ? fill(W.a_back_sending, { who }) : fill(W.a_back_wait, { who });" \
+   "    return b.told ? fill(W.a_back_told, { who, list }) : fill(W.a_back_wait, { who });"
 
 # FE0 the control: a change to a comment only must leave every test these knives use green (R18):
 # dev_flow_api's and, for FE11-FE14, aib-store's flow tests

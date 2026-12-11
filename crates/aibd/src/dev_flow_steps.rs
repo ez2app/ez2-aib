@@ -83,6 +83,9 @@ pub const BACK_KEY_PREFIX: &str = "flow-sendback:";
 pub trait Call: Send + Sync {
     /// A note to `seat`, sent once under `key` (the inbox keeps it for a seat not running).
     fn note(&self, seat: &str, text: &str, key: &str);
+    /// The seat the note under `key` went to, once it went (18992 31t r1 L1); not sent, or not
+    /// read: none.
+    fn sent_to(&self, key: &str) -> Option<String>;
 }
 
 /// [`crate::seat_send::flow_send`] on aibd's runtime.
@@ -108,6 +111,18 @@ impl Call for AibdCall {
                 }
             }
         });
+    }
+
+    /// The messages database's row the flow wrote under `key` (the row `flow_send` answers
+    /// again): its `seat:<id>`. Called off the async threads.
+    fn sent_to(&self, key: &str) -> Option<String> {
+        match self.st.messages.by_idem(crate::seat_send::FLOW_FROM, key) {
+            Ok(row) => row.and_then(|r| r.to_key.strip_prefix("seat:").map(str::to_owned)),
+            Err(e) => {
+                tracing::warn!(error = %e, "dev-flow: whether a note went is not read");
+                None
+            }
+        }
     }
 }
 
@@ -172,6 +187,29 @@ pub fn start(st: crate::api::AppState) {
         r.set_mover(Arc::clone(&s) as Arc<dyn Mover>);
     }
     let _ = STEPS.set(s);
+}
+
+/// The plugin switched on (`plugins_page::set`, after the spans' own switch; 18992 31t r1 L3):
+/// what a start with it off did not make is made now ([`Steps::made_again`]). Only this switch
+/// moves it, never a timer (R2).
+pub fn switched_on() {
+    if let Some(s) = steps() {
+        s.made_again();
+    }
+}
+
+/// What the item read says of a 不對's note (18992 31t r1 L1 / L2): the seat it reached and that
+/// seat's name (none: not yet), and whether the writer the 不對 names is archived now.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BackSeen {
+    pub to: Option<String>,
+    pub to_name: Option<String>,
+    pub writer_archived: bool,
+}
+
+/// `seat` archived in the main database (not read: not said, R25).
+fn archived(store: &Store, seat: &str) -> bool {
+    matches!(store.seat(seat), Ok(Some(s)) if s.state == aib_store::ARCHIVED)
 }
 
 /// Why a ticket is not filed: a refusal of the file's (as the store says it), an answer with
@@ -1086,6 +1124,84 @@ impl Steps {
         Ok(n)
     }
 
+    /// What a start, or the plugin switched on, makes again (R11: each send key once, so nobody
+    /// gets one twice): the calls to review a stop lost (7.1.2 6.6) and the 不對 notes that
+    /// reached no writer (18992 31t r1 L1). Each failure is logged.
+    pub fn made_again(&self) {
+        if let Err(e) = self.call_again() {
+            tracing::warn!(error = %e, "dev-flow: reviewers not called again");
+        }
+        if let Err(e) = self.tell_again() {
+            tracing::warn!(error = %e, "dev-flow: the 不對 notes not sent again");
+        }
+    }
+
+    /// 18992 31t r1 L1: every task's 不對 note [`Steps::back_note`] finds is sent now (aibd
+    /// stopped after the 不對 was written and before its note went, or the send was refused). How
+    /// many were sent.
+    pub fn tell_again(&self) -> aib_store::Result<usize> {
+        let mut n = 0;
+        for p in self.db.projects()? {
+            let Some(tree) = self.db.tree(&p.id)? else {
+                continue;
+            };
+            for it in &tree.items {
+                if let Some(note) = self.back_note(&it.id)? {
+                    self.call.note(&note.seat, &note.text, &note.key);
+                    n += 1;
+                }
+            }
+        }
+        Ok(n)
+    }
+
+    /// The person's last 不對 on `item` whose note has reached no seat yet (its send key never
+    /// sent), still open (its done the latest) with the task in `code`: its note to the writer
+    /// named now, when that seat is there (18992 31t r1 L1; L2: a writer named after an archived
+    /// one gets it). Sent already, or nobody there: none.
+    pub fn back_note(
+        &self,
+        item: &str,
+    ) -> aib_store::Result<Option<crate::dev_flow_resume::Note>> {
+        let Some(back) = self.db.last_sendback(item)? else {
+            return Ok(None);
+        };
+        let key = format!("{BACK_KEY_PREFIX}{}", back.id);
+        if self.call.sent_to(&key).is_some() {
+            return Ok(None);
+        }
+        let open = self
+            .db
+            .latest_done(item)?
+            .is_some_and(|d| d.id == back.done_ticket);
+        let in_code = self.db.last_step(item)?.is_some_and(|s| s.to_cell == CODE);
+        if !open || !in_code {
+            return Ok(None);
+        }
+        let Some(seat) = self.db.writer(item)? else {
+            return Ok(None);
+        };
+        let (_, here) = crate::dev_flow_api::writer_seen(&self.store, &seat);
+        if !here {
+            return Ok(None);
+        }
+        Ok(crate::dev_flow_api::sendback_note_to(&back, &seat))
+    }
+
+    /// [`BackSeen`] of `b`.
+    pub fn back_seen(&self, b: &aib_store::flow::SendBackRow) -> BackSeen {
+        let to = self.call.sent_to(&format!("{BACK_KEY_PREFIX}{}", b.id));
+        let to_name = to
+            .as_deref()
+            .and_then(|s| crate::dev_flow_api::writer_seen(&self.store, s).0);
+        let writer = b.writer.as_deref();
+        BackSeen {
+            to,
+            to_name,
+            writer_archived: writer.is_some_and(|w| archived(&self.store, w)),
+        }
+    }
+
     /// [`Steps::call_reviewers`]; `again` (6.6): only the seats still waited for on each done.
     fn call_reviewers_of(&self, item: &str, again: bool) -> aib_store::Result<()> {
         let Some(it) = self.db.item(item)? else {
@@ -1423,6 +1539,13 @@ pub(crate) mod stand {
                 return;
             }
             sent.push((seat.to_owned(), text.to_owned(), key.to_owned()));
+        }
+
+        fn sent_to(&self, key: &str) -> Option<String> {
+            let sent = self.sent.lock().expect("sent");
+            sent.iter()
+                .find(|(_, _, k)| k == key)
+                .map(|(s, _, _)| s.clone())
         }
     }
 }

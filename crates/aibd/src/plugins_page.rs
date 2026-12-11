@@ -265,6 +265,10 @@ pub fn set(home: &Path, body: &Value, windows: bool) -> Result<Value, (StatusCod
         crate::dev_flow_resource::switched(on);
         // AI Dev Flow's time: switched off is an interruption, on again a wait (dev_flow_time)
         crate::dev_flow_time::switched(on);
+        // 18992 31t r1 L3: switched on, what a start with it off did not make is made now
+        if on {
+            crate::dev_flow_steps::switched_on();
+        }
     }
     Ok(list(home, windows))
 }

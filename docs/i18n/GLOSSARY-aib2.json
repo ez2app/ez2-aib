@@ -678,6 +678,28 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "認不得的格(新版規章的格)一律這樣說。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.back_gone",
+      "zh-TW": "已封存,請換人",
+      "en": "Archived: pick another",
+      "ja": "アーカイブ済み。選び直してください",
+      "ko": "보관됨: 다시 지정하세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "驗收「不對」時寫的 AI 已封存:不會回來,請到「組隊」換一位寫的;換了人 AIB 會把退回送給新的那位(18992 31t r1 L2)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js a_back_gone 同字"
+    },
+    {
+      "key": "ui.devflow.back_sending",
+      "zh-TW": "還沒通知到",
+      "en": "Not told yet",
+      "ja": "まだ届いていません",
+      "ko": "아직 전달되지 않음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "已退回、但退回的通知還沒送到寫的 AI;AIB 下次啟動或外掛重新打開時會再送(18992 31t r1 L1)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js a_back_sending 同字"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

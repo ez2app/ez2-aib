@@ -626,10 +626,15 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       box = ax.accBox(it);
       all(box).find((x) => x.tag === 'button' && x.textContent === W.a_not).on();
       ok(ax.ACC.failing && ax.ACC.failed[3] && !ax.ACC.failed[1], 'reason: devflow_not_ok_does_not_start_from_unticked');
-      // 退回給誰:告訴了 → 已退回給它;不在 → 等它回來;沒有寫的 → 到組隊指定;看到的字只當字
-      const told = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: true, lines: [1, 3] });
+      // 退回給誰(18992 31t r1 L1 / L2):送到了 → 已退回給收到的那位;寫的在、還沒送到 → 還沒通知到;封存了 → 請換人;不在 → 等它回來;沒有寫的 → 到組隊指定;看到的字只當字
+      const told = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: true, delivered_to: 'seat_d1', delivered_name: 'Plum writer', lines: [1, 3] });
+      const sending = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: true, delivered_to: null, lines: [1, 3] });
+      const gone = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: false, writer_archived: true, lines: [3] });
       const wait = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: false, lines: [3] });
-      ok(told === ax.fill(W.a_back_told, { who: 'Pear writer', list: '1、3' }) && wait === ax.fill(W.a_back_wait, { who: 'Pear writer' }) && wait.includes('等 Pear writer 回來'), 'reason: devflow_sent_back_words ' + told + ' / ' + wait);
+      ok(told === ax.fill(W.a_back_told, { who: 'Plum writer', list: '1、3' }) && wait === ax.fill(W.a_back_wait, { who: 'Pear writer' }) && wait.includes('等 Pear writer 回來'), 'reason: devflow_sent_back_words ' + told + ' / ' + wait);
+      ok(sending === ax.fill(W.a_back_sending, { who: 'Pear writer' }) && !sending.includes('已退回給'), 'reason: devflow_sent_back_said_told_before_it_went ' + sending);
+      ok(gone === ax.fill(W.a_back_gone, { who: 'Pear writer' }) && !gone.includes('等 Pear writer 回來') && gone.includes('組隊'), 'reason: devflow_archived_writer_waited_for ' + gone);
+      for (const lang of Object.keys(L)) ok(typeof L[lang].a_back_gone === 'string' && L[lang].a_back_gone.includes('{who}') && typeof L[lang].a_back_sending === 'string' && L[lang].a_back_sending.includes('{who}'), 'reason: devflow_sent_back_words_not_in ' + lang);
       ok(ax.accSentWords({ writer: null, told: false, lines: [3] }) === W.a_back_none, 'reason: devflow_sent_back_without_writer');
       ax.got = { item: { id: 'dfi_1' }, tickets: [], sent_back: { writer: 'seat_c1', writer_name: 'Pear writer', told: false, lines: [3], saw: '<b>fell</b>', open: true } };
       ax.accOpen(it); await new Promise((res) => setImmediate(res));
