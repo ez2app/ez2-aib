@@ -39,6 +39,8 @@
       <a class="k" id="dfTreeBack" href="#">全部專案</a>
       <h2 id="dfTreeName"></h2>
     </div>
+    <!-- FLOW 2.2 §2:會補審 N 個小項目,按「確認」才送 -->
+    <div class="dfask" id="dfAsk" role="alertdialog" aria-live="assertive" hidden></div>
     <p class="dfempty" id="dfTreeEmpty" hidden></p>
     <ul class="dftree" id="dfTreeRows"></ul>
     <div class="dfmsg" id="dfTreeMsg" role="alert" hidden></div>
@@ -52,6 +54,22 @@
     <div class="dfrb" id="dfRb">
       <h2 id="dfRbHead">流程規章</h2>
       <table class="dfrbt" id="dfRbTable"></table>
+      <!-- FLOW 2.2.4:新增、複製、改名、刪除(有人在用先選換成哪一種) -->
+      <div class="dfline">
+        <label class="dflab" for="dfRbNew" id="dfRbNewLab">規章名字</label>
+        <input class="dfin" id="dfRbNew" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="dfbtns">
+        <button type="button" class="k" id="dfRbNewGo">新增</button>
+        <button type="button" class="k" id="dfRbCopy">複製這一種</button>
+        <button type="button" class="k" id="dfRbRename">改名</button>
+        <button type="button" class="k" id="dfRbDel" hidden>刪除這一種</button>
+      </div>
+      <div class="dfask" id="dfRbDelBox" hidden></div>
+      <div class="dfline" id="dfRbProjLine" hidden>
+        <label class="dflab" for="dfRbProj" id="dfRbProjLab">這個專案用</label>
+        <select class="dfsel" id="dfRbProj"></select>
+      </div>
       <div class="dfline">
         <label class="dflab" for="dfLang" id="dfLangLab">AI 讀的語言</label>
         <select class="dfsel" id="dfLang"></select>

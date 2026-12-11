@@ -24,6 +24,9 @@ ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expe
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 kf() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 
 # DRO1 (2.2 做法 §0) rulebook_of reads the task's own level only, never a level above
 kb '        .find_map(|(i, l)| l.set.as_deref().map(|r| (r, i)))' \
@@ -263,6 +266,68 @@ kd '        if calls && after.to_kind == LOOKBACK {' \
 ka '        p["cell"] = json!(c);' \
    '        let _ = (c, p.as_object_mut().map(|o| o.remove("cell")));' \
    a_person_cells_ok_and_the_accept_ask_for_different_things
+# The page (2.2 做法 r3 page part, aeb5c 測試對照 N3): each turns the_page_is_checked_without_a_browser red
+# (apps/web/test/ws-static.test.cjs, devflow_* of FLOW 2.2).
+# DRO60 (2.2 §2 補審先問) the first send is the write itself, not a dry_run
+kp "    try { r = await call('POST', '/api/v1/act', Object.assign({}, body, { dry_run: true, idem_key: newKey() })); } finally { BF.busy = false; }" \
+   "    try { r = await call('POST', '/api/v1/act', Object.assign({}, body, { idem_key: newKey() })); } finally { BF.busy = false; }"
+# DRO61 (2.2 §2) 取消 sends it anyway
+kp "  function bfNo() { BF.ask = null; drawAsk(); }" \
+   "  function bfNo() { bfYes(); }"
+# DRO62 (2.2 §2, r2 L1) 確認 sends without the backfill_ok AIB counted
+kp "    rbSend(Object.assign({}, a.body, { backfill_ok: { n: a.n, items_sha: a.sha } }), a.done);" \
+   "    rbSend(Object.assign({}, a.body), a.done);"
+# DRO63 (2.2 §2, r2 L1) a count changed since (409 backfill_changed) is not asked again
+kp "      return bfAsk(base, r.body, done);" \
+   "      return drawAsk();"
+# DRO64 (2.2 §2) a change that backfills nothing is asked about too
+kp "    if (Number(r.body.backfill) > 0) return bfAsk(body, r.body, done);" \
+   "    if (Number(r.body.backfill) >= 0) return bfAsk(body, r.body, done);"
+# DRO65 (2.2.4) 換掉並刪除 sends no replace_with
+kp "    bfSend({ type: 'dev_flow_rulebook_delete', rulebook: d.id, replace_with: d.to }, () => { RB.del = null; });" \
+   "    bfSend({ type: 'dev_flow_rulebook_delete', rulebook: d.id }, () => { RB.del = null; });"
+# DRO66 (2.2.4) a blank name is sent
+kp "    if (!name) { rbSay(W.rbl_e_name); return ''; }" \
+   "    if (!name) { rbSay(W.rbl_e_name); return ' '; }"
+# DRO67 (2.2.1) 跟上層 is sent as an empty id, not null
+kp "    sel.addEventListener('change', () => bfSend({ type: 'dev_flow_rulebook_assign', target: { item: it.id }, rulebook: sel.value || null }, loadTree));" \
+   "    sel.addEventListener('change', () => bfSend({ type: 'dev_flow_rulebook_assign', target: { item: it.id }, rulebook: sel.value }, loadTree));"
+# DRO68 (2.2.1) an item with its own rulebook says 跟上層 with its own name, not the level above's
+kp "    const up = el('option', '', fill(W.as_follow, { name: rbNameOf(own ? aboveOf(it) : it.follows) }));" \
+   "    const up = el('option', '', fill(W.as_follow, { name: rbNameOf(it.follows) }));"
+# DRO69 (2.2.3) a blank extra rule is sent
+kp "    const rules = TR.lines.map((t) => String(t).trim()).filter(Boolean);" \
+   "    const rules = TR.lines.map((t) => String(t).trim());"
+# DRO70 (2.2.3) eleven extra rules are sent
+kp "    if (rules.length > 10) return treeSay(W.ta_e_many);" \
+   "    if (rules.length > 11) return treeSay(W.ta_e_many);"
+# DRO71 (2.2.3) 「+N 條」 is not shown by the task's name
+kp "    if (extra) li.appendChild(el('span', 'dfst', fill(W.ta_plus, { n: extra })));" \
+   "    if (extra < 0) li.appendChild(el('span', 'dfst', fill(W.ta_plus, { n: extra })));"
+# DRO72 (2.2 §2 測 14, r3 N1) a ticket shows the version of the step it moved, not the step that gave it
+kp "  function stepOf(steps, t) { let got = null; for (const s of steps) if (s.ticket !== t.id && String(s.at) <= String(t.at)) got = s; return got; }" \
+   "  function stepOf(steps, t) { let got = null; for (const s of steps) if (String(s.at) <= String(t.at)) got = s; return got; }"
+# DRO73 (2.2.4 你審, 18992 L3) the 你審 cell is not found, its 對 goes as the small item's 驗收
+kp "    return c && c.kind === 'review_person' ? key : 'minor_accept';" \
+   "    return c && c.kind === 'review_other' ? key : 'minor_accept';"
+# DRO74 (18992 L3) 409 not_waiting_on_this does not name what must pass first
+kp "    if (r.code === 'not_waiting_on_this') {" \
+   "    if (r.code === 'not_waiting') {"
+# DRO75 (R16) dev_flow.rulebook.assigned does not read the tree again
+kp '          if (openId && blk.includes('"'"'"type":"'"'"' + EV_ASSIGNED + '"'"'"'"'"')) loadTree();' \
+   '          if (openId && blk.includes('"'"'"type":"'"'"' + EV_ASSIGNED + '"'"'"'"'"')) loadRb();'
+# DRO76 (2.2.4) the list draws one rulebook only
+kp "    for (const b of RB.list) {" \
+   "    for (const b of RB.list.slice(0, 1)) {"
+# DRO77 (2.2 §2) 409 backfill_pending is not said
+kp "  const ACC_WHY = { backfill_pending: 'a_backfill', " \
+   "  const ACC_WHY = { "
+# DRO78 (2.2.4) a rulebook in use is not listed with a choice of what replaces it
+kp "    if (r.code === 'rulebook_in_use' && body.type === 'dev_flow_rulebook_delete') {" \
+   "    if (r.code === 'rulebook_in_use' && false) {"
+# DRO79 (2.2.1) 跟上層 is not grey
+kp "    const sel = el('select', 'dfsel' + (own ? '' : ' dffollow'));" \
+   "    const sel = el('select', 'dfsel');"
 # DRO0 the control: a change to a comment only must leave every 2.2 test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
 import subprocess, sys

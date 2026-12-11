@@ -91,3 +91,10 @@
 .dfplus{display:flex;gap:6px;align-items:center;justify-content:center}
 .dfwarn{margin:0;font-size:13px;color:var(--red)}
 .dfwarn[hidden],.dfrb .k[hidden]{display:none}
+/* FLOW 2.2:規章清單(點一列看它的流程,刪了的灰著)、補審確認與有人在用的換掉框(金框)、拆解頁沒選的「跟上層」灰字 */
+.dfrbt tr[title] td{cursor:pointer}
+.dfrbt tr.gone td{color:var(--dim)}
+.dfask{display:grid;gap:4px;border:1px solid var(--gold);border-radius:9px;padding:8px 12px;background:var(--panel2);font-size:13px;color:var(--text)}
+.dfask[hidden],.dfline[hidden]{display:none}
+.dfask .dfat{color:var(--dim);overflow-wrap:anywhere}
+.dfsel.dffollow{color:var(--dim)}
