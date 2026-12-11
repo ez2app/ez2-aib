@@ -3784,7 +3784,19 @@ mod tests {
             before,
             limit: None,
         };
-        let edge = [i64::MIN, i64::MIN + 1, -1, 0, 1, 2, 499, 500, 501, i64::MAX - 1, i64::MAX];
+        let edge = [
+            i64::MIN,
+            i64::MIN + 1,
+            -1,
+            0,
+            1,
+            2,
+            499,
+            500,
+            501,
+            i64::MAX - 1,
+            i64::MAX,
+        ];
         for last in [0, 1, 7, 500, 100_000, i64::MAX - 1, i64::MAX] {
             for limit in [1, 2, 500, 1000] {
                 let mut asks = vec![q(None, None)];
@@ -3799,15 +3811,34 @@ mod tests {
                         n <= i128::from(limit),
                         "reason: window_past_limit {lo}..={hi} limit {limit} last {last} {a:?}"
                     );
-                    assert!(n == 0 || lo >= 1, "reason: window_below_one {lo}..={hi} {a:?}");
+                    assert!(
+                        n == 0 || lo >= 1,
+                        "reason: window_below_one {lo}..={hi} {a:?}"
+                    );
                 }
             }
         }
         // the plain cases keep their meaning
-        assert_eq!(output_window(&q(Some(10), None), 5, 100), (11, 15), "reason: after_moved");
-        assert_eq!(output_window(&q(None, Some(10)), 5, 100), (5, 9), "reason: before_moved");
-        assert_eq!(output_window(&q(None, None), 5, 100), (96, 100), "reason: last_moved");
-        assert_eq!(output_window(&q(None, Some(3)), 5, 100), (1, 2), "reason: before_floor_moved");
+        assert_eq!(
+            output_window(&q(Some(10), None), 5, 100),
+            (11, 15),
+            "reason: after_moved"
+        );
+        assert_eq!(
+            output_window(&q(None, Some(10)), 5, 100),
+            (5, 9),
+            "reason: before_moved"
+        );
+        assert_eq!(
+            output_window(&q(None, None), 5, 100),
+            (96, 100),
+            "reason: last_moved"
+        );
+        assert_eq!(
+            output_window(&q(None, Some(3)), 5, 100),
+            (1, 2),
+            "reason: before_floor_moved"
+        );
     }
     use super::*;
 
