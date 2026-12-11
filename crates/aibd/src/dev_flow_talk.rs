@@ -846,16 +846,22 @@ fn collector_answer(cx: &TalkCx<'_>, who: &str, body: &Value, fresh: Fresh) -> S
 
 // ---- a point ----
 
-/// Where a quote may start and end (afb95 r1 L1): the post's start or end, or next to one of
-/// these (a sentence's or a clause's mark, a line break), white space aside. A quote cut inside
-/// a sentence (「要用 Redis」 of 「不要用 Redis。」) is no quote.
+/// Where a quote may end (afb95 r1 L1): the post's end, or before or with one of these (a
+/// sentence's or a clause's mark, a line break), white space aside. A quote cut inside a
+/// sentence (「要用 Redis」 of 「不要用 Redis。」) is no quote.
 pub const QUOTE_EDGES: &[char] = &['。', '．', '.', '！', '!', '？', '?', ';', '；', '、', '\n'];
 
-/// Whether `quote` at byte `at` of `body` starts and ends on [`QUOTE_EDGES`].
+/// Where a quote may start (aeb5c r2 L1): the post's start, or after a sentence's end or a line
+/// break only. A clause's mark (、;；) is no start: 「發票開立功能。」 of 「這版不做退款功能、發票開立
+/// 功能。」 drops the 不做 its list hangs on.
+pub const QUOTE_STARTS: &[char] = &['。', '．', '.', '！', '!', '？', '?', '\n'];
+
+/// Whether `quote` at byte `at` of `body` starts on [`QUOTE_STARTS`] and ends on
+/// [`QUOTE_EDGES`].
 fn on_edges(body: &str, at: usize, quote: &str) -> bool {
     let before = body[..at].trim_end();
     let after = body[at + quote.len()..].trim_start();
-    let starts = before.is_empty() || before.ends_with(QUOTE_EDGES);
+    let starts = before.is_empty() || before.ends_with(QUOTE_STARTS);
     let ends = after.is_empty()
         || after.starts_with(QUOTE_EDGES)
         || quote.trim_end().ends_with(QUOTE_EDGES);
@@ -2458,9 +2464,9 @@ mod tests {
         assert_eq!(ok(h.seat(A, &next))["point"]["rev"], 2, "reason: own_row_refused");
     }
 
-    // DDR21 (4.1.2, afb95 r1 L1 N1) a quote is whole sentences or clauses: a piece that turns
-    // 「不要用 Redis。」 into 「要用 Redis」 is 400; the whole sentence is taken; words that stand
-    // twice are read where the quote stands on the marks
+    // DDR21 (4.1.2, afb95 r1 L1 N1, aeb5c r2 L1) a quote is whole sentences or clauses: a piece
+    // that turns 「不要用 Redis。」 into 「要用 Redis」 is 400, so is a list's later item; the whole
+    // sentence is taken; words that stand twice are read where the quote stands on the marks
     #[test]
     fn a_quote_is_whole_sentences_not_a_piece() {
         let h = here();
@@ -2472,10 +2478,15 @@ mod tests {
         assert!(h.db.points(&p).expect("points").is_empty());
         let whole = ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p1", "不要用 Redis。", "k2")));
         assert_eq!(whole["point"]["quote"], "不要用 Redis。");
+        // aeb5c r2 L1: a list's later item is no start: the 不做 before it would be dropped
+        h.post("q_p3", THREAD, By::Person, "這版不做退款功能、發票開立功能。");
+        let item = quoted(&p, POINT_DECIDED, "q_p3", "發票開立功能。", "k4");
+        assert_eq!(code(&h.seat(A, &item)), cut, "reason: list_piece_taken");
         let twice = "要不要做全站搜尋?做全站搜尋。";
         h.post("q_p2", THREAD, By::Person, twice);
-        let v = ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p2", "做全站搜尋", "k3")));
-        assert_eq!(v["point"]["quote"], "做全站搜尋", "reason: read_at_the_first_words");
+        let got = h.seat(A, &quoted(&p, POINT_DECIDED, "q_p2", "做全站搜尋", "k3"));
+        assert_eq!(code(&got).0, StatusCode::OK, "reason: read_at_the_first_words");
+        assert_eq!(ok(got)["point"]["quote"], "做全站搜尋");
         assert_eq!(quote_at(twice, "做全站搜尋"), Some("要不要做全站搜尋?".len()));
         assert_eq!(quote_at("不要用 Redis。", "要用 Redis"), None);
     }

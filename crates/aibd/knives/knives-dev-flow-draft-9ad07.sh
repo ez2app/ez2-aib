@@ -185,14 +185,19 @@ kf '                if from_seat && now.who == PERSON {' \
 kt '    starts && ends' \
    '    true || (starts && ends)' \
    a_quote_is_whole_sentences_not_a_piece
-# DDR40 (DDR21, afb95 r1 N1) the quote is read where its words first appear, not where it stands
-kt '    let Some(at) = quote_at(text, quote) else {' \
-   '    let Some(at) = text.find(quote) else {' \
+# DDR40 (DDR21, afb95 r1 N1; aeb5c r2 L2) the question is read where the quote's words first
+# appear, not where it stands (the marks still checked)
+kt '    if state == POINT_DECIDED && quote_is_question(text, at, quote) {' \
+   '    if state == POINT_DECIDED && quote_is_question(text, text.find(quote).unwrap_or(at), quote) {' \
    a_quote_is_whole_sentences_not_a_piece
 # DDR41 (DDR8, aeb5c 4.1 r1 L1) an AI's idea the person agreed to says the person said it
 kt '            return "ai_agreed";' \
    '            return "you";' \
    an_ai_idea_is_never_decided_but_the_page_agrees_at_its_rev
+# DDR42 (DDR21, aeb5c r2 L1) a quote starts after 、 ; ；, a list's later item without its 不做
+kt '    let starts = before.is_empty() || before.ends_with(QUOTE_STARTS);' \
+   '    let starts = before.is_empty() || before.ends_with(QUOTE_EDGES);' \
+   a_quote_is_whole_sentences_not_a_piece
 
 # DDR0 the control: a change to a comment only must leave every dev_flow_talk test green (R18)
 python3 -I - crates/aibd/src/dev_flow_talk.rs <<'PY'
