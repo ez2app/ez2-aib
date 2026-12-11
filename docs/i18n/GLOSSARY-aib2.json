@@ -502,6 +502,28 @@
       "date": "2026-11-29",
       "status": "final_andy_1129",
       "scope_note": "自己排過順序才出現;滑過提示 恢復預設順序與展開狀態"
+    },
+    {
+      "key": "ui.ez2.customer_code",
+      "zh-TW": "客戶代號",
+      "en": "Customer code",
+      "ja": "お客様コード",
+      "ko": "고객 코드",
+      "source": "18992",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "Ez2 主機卡貼碼框:新客戶要建自己的鑰匙時填(小寫英數與 -,1–32);PLAN-onekey-per-customer-afb95-1212"
+    },
+    {
+      "key": "ui.ez2.customer_key",
+      "zh-TW": "客戶的鑰匙",
+      "en": "Customer's key",
+      "ja": "お客様の鍵",
+      "ko": "고객의 키",
+      "source": "18992",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "每位客戶一把、加密、只有這台電腦打得開;頁面只出指紋，不出檔名或路徑(R23)。按鈕「建這位客戶的鑰匙」要本人確認"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"
