@@ -161,8 +161,8 @@ mod tests {
             let p = std::env::temp_dir()
                 .join(format!("aib-sys-attachfile-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&p);
-            std::fs::create_dir_all(p.join("a")).unwrap();
-            std::fs::create_dir_all(p.join("b")).unwrap();
+            std::fs::create_dir_all(p.join("a")).expect("tmp");
+            std::fs::create_dir_all(p.join("b")).expect("tmp");
             Tmp(p)
         }
     }
