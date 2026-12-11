@@ -1469,9 +1469,10 @@ pub async fn key(st: AppState, body: Value, by: String) -> Response {
     };
     let data = crate::registry::data_of(&st);
     let Some(customer) = req.customer else {
-        let line = tokio::task::spawn_blocking(move || shared_line(&data).ok_or("ez2_key_need_own"))
-            .await
-            .unwrap_or(Err("store"));
+        let line =
+            tokio::task::spawn_blocking(move || shared_line(&data).ok_or("ez2_key_need_own"))
+                .await
+                .unwrap_or(Err("store"));
         return key_answer(line);
     };
     if !crate::sealed_key::customer_ok(&customer) {
@@ -1588,7 +1589,10 @@ pub fn check(
                 return Err("ez2_code_not_this_machine");
             }
             let on_shared = |r: &Row| row_key(r).is_ok_and(|k| k == KEY);
-            if !have.iter().any(|r| r.customer == c.customer && on_shared(r)) {
+            if !have
+                .iter()
+                .any(|r| r.customer == c.customer && on_shared(r))
+            {
                 return Err("ez2_key_need_own");
             }
             KEY.to_owned()
@@ -1937,14 +1941,13 @@ pub(crate) fn test_cards(data: &Path, cards: &[(&str, &str, &str, u64)]) {
     assert!(endpoint_of(data).is_some() && load(data).len() == cards.len());
 }
 
+/// The environment an ssh run gets: names and values (aib-askpass for a sealed key).
+type SshEnv = Vec<(&'static str, std::ffi::OsString)>;
+
 /// The environment ssh needs for a card's key: none for the shared key; for a customer's sealed
 /// key, aib-askpass beside aibd (`ez2_askpass_missing` when it is not there: never a connection
 /// without it), asked whatever the terminal, and the data folder it reads the seal under.
-fn askpass_env(
-    data: &Path,
-    key: &str,
-    askpass: Option<PathBuf>,
-) -> Result<Vec<(&'static str, std::ffi::OsString)>, &'static str> {
+fn askpass_env(data: &Path, key: &str, askpass: Option<PathBuf>) -> Result<SshEnv, &'static str> {
     let Some(customer) = crate::sealed_key::customer_of_key(key) else {
         return Ok(Vec::new());
     };
@@ -1982,7 +1985,7 @@ fn card_ssh(
     known: &Path,
     command: &str,
     askpass: Option<PathBuf>,
-) -> Result<(Vec<String>, Vec<(&'static str, std::ffi::OsString)>), &'static str> {
+) -> Result<(Vec<String>, SshEnv), &'static str> {
     let trusted = data.join(crate::trusted_hosts::DIR);
     let key = row_key(row)?;
     let env = askpass_env(data, &key, askpass)?;
@@ -2516,16 +2519,33 @@ mod tests {
         let (_, name) = check(CERT, &keys(None, &mine_own), FROM, &[renewed]).unwrap();
         assert_eq!(name, "ez2host-sonar_ed25519", "reason: renewal_refused");
         assert_eq!(
-            check(CERT, &keys(Some(MINE), &other_own), FROM, &[earlier.clone()]).err(),
+            check(
+                CERT,
+                &keys(Some(MINE), &other_own),
+                FROM,
+                std::slice::from_ref(&earlier)
+            )
+            .err(),
             Some("ez2_code_not_this_machine"),
             "reason: own_key_not_compared"
         );
         // 2. the shared key: a customer already on it renews; a new customer does not
-        let (_, name) =
-            check(CERT, &keys(Some(MINE), &no_own), FROM, &[earlier.clone()]).unwrap();
+        let (_, name) = check(
+            CERT,
+            &keys(Some(MINE), &no_own),
+            FROM,
+            std::slice::from_ref(&earlier),
+        )
+        .unwrap();
         assert_eq!(name, KEY, "reason: renewal_on_shared_refused");
         assert_eq!(
-            check(CERT, &keys(Some(other), &no_own), FROM, &[earlier.clone()]).err(),
+            check(
+                CERT,
+                &keys(Some(other), &no_own),
+                FROM,
+                std::slice::from_ref(&earlier)
+            )
+            .err(),
             Some("ez2_code_not_this_machine")
         );
         assert_eq!(
@@ -2534,13 +2554,25 @@ mod tests {
             "reason: new_customer_on_shared"
         );
         assert_eq!(
-            check(CERT, &keys(None, &no_own), FROM, &[earlier.clone()]).err(),
+            check(
+                CERT,
+                &keys(None, &no_own),
+                FROM,
+                std::slice::from_ref(&earlier)
+            )
+            .err(),
             Some("ez2_code_not_this_machine")
         );
         // 3. the key on another customer's card
         let acme = card("acme", "0000000000000002", Some(KEY));
         assert_eq!(
-            check(CERT, &keys(Some(MINE), &no_own), FROM, &[earlier.clone(), acme]).err(),
+            check(
+                CERT,
+                &keys(Some(MINE), &no_own),
+                FROM,
+                &[earlier.clone(), acme]
+            )
+            .err(),
             Some("ez2_key_other_customer"),
             "reason: other_customer_key"
         );
@@ -2577,7 +2609,9 @@ mod tests {
         let e = Endpoint {
             addr: "127.0.0.1".parse().unwrap(),
             port: 9,
-            hostkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPW6J+8Kcb9DzDq2/Eg9cOruVAEpknSGP4ysyp2Fw9q3".into(),
+            hostkey:
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPW6J+8Kcb9DzDq2/Eg9cOruVAEpknSGP4ysyp2Fw9q3"
+                    .into(),
         };
         // no seal: refused before any ssh, the shared key never asked instead
         assert_eq!(
@@ -2610,27 +2644,48 @@ mod tests {
         let (a, env) = card_ssh(data, &own, &e, &known, "status", fake_askpass.clone()).unwrap();
         let has = |a: &[String], o: &str| a.windows(2).any(|w| w[0] == "-o" && w[1] == o);
         assert!(
-            env.iter().any(|(k, v)| *k == "SSH_ASKPASS" && Some(v) == fake_askpass.as_ref().map(|p| p.as_os_str().to_owned()).as_ref()),
+            env.iter().any(|(k, v)| *k == "SSH_ASKPASS"
+                && Some(v)
+                    == fake_askpass
+                        .as_ref()
+                        .map(|p| p.as_os_str().to_owned())
+                        .as_ref()),
             "reason: askpass_not_set"
         );
         assert!(
-            env.iter().any(|(k, v)| *k == "SSH_ASKPASS_REQUIRE" && v == "force"),
+            env.iter()
+                .any(|(k, v)| *k == "SSH_ASKPASS_REQUIRE" && v == "force"),
             "reason: askpass_not_forced"
         );
         let own_file = trusted.join("ez2host-sonar_ed25519");
         assert!(
-            has(&a, &format!("IdentityFile={}", crate::trusted_hosts::ssh_quoted(&own_file))),
+            has(
+                &a,
+                &format!(
+                    "IdentityFile={}",
+                    crate::trusted_hosts::ssh_quoted(&own_file)
+                )
+            ),
             "reason: card_key_not_offered"
         );
         assert!(
-            has(&a, &format!("KexAlgorithms={}", crate::trusted_hosts::PQ_KEX)),
+            has(
+                &a,
+                &format!("KexAlgorithms={}", crate::trusted_hosts::PQ_KEX)
+            ),
             "reason: sealed_args_not_used"
         );
         assert!(has(&a, "BatchMode=no"), "reason: sealed_args_not_used");
         assert!(has(&b, "BatchMode=yes") && !b.iter().any(|w| w.starts_with("KexAlgorithms")));
         let shared_file = trusted.join(KEY);
         assert!(
-            has(&b, &format!("IdentityFile={}", crate::trusted_hosts::ssh_quoted(&shared_file))),
+            has(
+                &b,
+                &format!(
+                    "IdentityFile={}",
+                    crate::trusted_hosts::ssh_quoted(&shared_file)
+                )
+            ),
             "reason: shared_card_key"
         );
     }
@@ -2646,7 +2701,12 @@ mod tests {
             row_key(&card("sonar", "c1", Some("ez2host-sonar_ed25519"))),
             Ok("ez2host-sonar_ed25519".to_owned())
         );
-        for bad in ["ez2host-acme_ed25519", "../x", "delegate_ed25519", "ez2host-sonar"] {
+        for bad in [
+            "ez2host-acme_ed25519",
+            "../x",
+            "delegate_ed25519",
+            "ez2host-sonar",
+        ] {
             assert_eq!(
                 row_key(&card("sonar", "c1", Some(bad))),
                 Err("ez2_card_key"),
@@ -2654,11 +2714,22 @@ mod tests {
             );
         }
         let d = tempfile::tempdir().unwrap();
-        assert_eq!(read_book(d.path()), Ok(Vec::new()), "reason: no_book_not_empty");
-        let good = vec![card("sonar", "c1", None), card("acme", "c2", Some("ez2host-acme_ed25519"))];
+        assert_eq!(
+            read_book(d.path()),
+            Ok(Vec::new()),
+            "reason: no_book_not_empty"
+        );
+        let good = vec![
+            card("sonar", "c1", None),
+            card("acme", "c2", Some("ez2host-acme_ed25519")),
+        ];
         save(d.path(), &good).unwrap();
         assert_eq!(read_book(d.path()).unwrap(), good);
-        save(d.path(), &[card("sonar", "c1", Some("ez2host-acme_ed25519"))]).unwrap();
+        save(
+            d.path(),
+            &[card("sonar", "c1", Some("ez2host-acme_ed25519"))],
+        )
+        .unwrap();
         assert_eq!(
             read_book(d.path()),
             Err("ez2_book_unreadable"),

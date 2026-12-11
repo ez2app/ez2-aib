@@ -622,15 +622,24 @@ mod tests {
             has(&format!("IdentityFile=\"{}\"", key.display())),
             "reason: key_not_offered"
         );
-        assert!(has("PreferredAuthentications=publickey"), "reason: other_auth");
+        assert!(
+            has("PreferredAuthentications=publickey"),
+            "reason: other_auth"
+        );
         assert!(has("PasswordAuthentication=no"), "reason: other_auth");
         assert!(has("KbdInteractiveAuthentication=no"), "reason: other_auth");
         assert!(has("NumberOfPasswordPrompts=1"), "reason: prompts");
         assert!(has("IdentityAgent=none") && has("IdentitiesOnly=yes"));
-        assert_eq!(&a[a.len() - 2..], ["--", "lin"], "reason: destination_not_last");
+        assert_eq!(
+            &a[a.len() - 2..],
+            ["--", "lin"],
+            "reason: destination_not_last"
+        );
         // the classical file-key arguments are unchanged beside it
         let plain = ssh_args_file_key(&l[0], &kh, &key, 20).unwrap();
         let plain_has = |o: &str| plain.windows(2).any(|w| w[0] == "-o" && w[1] == o);
-        assert!(plain_has("BatchMode=yes") && !plain.iter().any(|w| w.starts_with("KexAlgorithms")));
+        assert!(
+            plain_has("BatchMode=yes") && !plain.iter().any(|w| w.starts_with("KexAlgorithms"))
+        );
     }
 }

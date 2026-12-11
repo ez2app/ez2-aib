@@ -522,7 +522,8 @@ pub(crate) mod tests {
         }
     }
 
-    const PUB: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+    const PUB: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
     const OTHER_PUB: &str =
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBXKlmFQp3QWNm0R8lBnFGr0pQWl9Hb9i3D7a0vK6c1Q";
 
@@ -599,7 +600,13 @@ pub(crate) mod tests {
         let f = files(&t, "aibtest").unwrap();
         assert!(there(&f.seal), "reason: no_seal");
         assert!(!k.opens_plain(&f.key), "reason: key_plain");
-        assert_eq!(k.seals_seen.borrow().as_slice(), [f.seal.clone()], "reason: seal_path");
+        let seen = k.seals_seen.borrow();
+        assert_eq!(
+            seen.as_slice(),
+            std::slice::from_ref(&f.seal),
+            "reason: seal_path"
+        );
+        drop(seen);
         // the passphrase: unsealed from the file, it is in no file under trusted
         let pass = s.unseal(&read_seal(&f.seal).unwrap()).unwrap();
         assert_eq!(pass.len(), 43, "reason: passphrase_shape");
@@ -670,7 +677,10 @@ pub(crate) mod tests {
         let t = d.path().join("trusted");
         let (s, k) = (FakeSealer::default(), FakeKeygen::default());
         s.seal_fails.set(true);
-        assert_eq!(ensure_customer_key(&t, "aibtest", &s, &k), Err("seal_failed"));
+        assert_eq!(
+            ensure_customer_key(&t, "aibtest", &s, &k),
+            Err("seal_failed")
+        );
         s.seal_fails.set(false);
         s.unseal_fails.set(true);
         assert_eq!(
@@ -681,7 +691,10 @@ pub(crate) mod tests {
         assert_eq!(k.made.get(), 0, "reason: made_without_seal");
         s.unseal_fails.set(false);
         k.gives_other_public.set(true);
-        assert_eq!(ensure_customer_key(&t, "aibtest", &s, &k), Err("bad_public_key"));
+        assert_eq!(
+            ensure_customer_key(&t, "aibtest", &s, &k),
+            Err("bad_public_key")
+        );
         let f = files(&t, "aibtest").unwrap();
         assert!(!there(&f.key) && !there(&f.seal), "reason: left_behind");
     }
@@ -732,17 +745,28 @@ pub(crate) mod tests {
             Some(pass.to_vec()),
             "reason: making_refused"
         );
-        let outside = d.path().join("ez2host-aibtest_ed25519").display().to_string();
+        let outside = d
+            .path()
+            .join("ez2host-aibtest_ed25519")
+            .display()
+            .to_string();
         let shared = t.join("ez2host_ed25519").display().to_string();
         let dotdot = format!("{}/../trusted/ez2host-aibtest_ed25519", t.display());
         for p in [outside, shared, dotdot] {
             assert_eq!(
-                ask(format!("Enter passphrase for key '{p}': "), Some(seal.clone())),
+                ask(
+                    format!("Enter passphrase for key '{p}': "),
+                    Some(seal.clone())
+                ),
                 None,
                 "reason: path_not_checked {p}"
             );
         }
-        assert_eq!(ask("Enter passphrase: ".into(), None), None, "reason: no_seal_named");
+        assert_eq!(
+            ask("Enter passphrase: ".into(), None),
+            None,
+            "reason: no_seal_named"
+        );
         let away = d.path().join("ez2host-aibtest.seal").display().to_string();
         assert_eq!(
             ask("Enter same passphrase again: ".into(), Some(away)),
@@ -750,7 +774,11 @@ pub(crate) mod tests {
             "reason: seal_path_not_checked"
         );
         let other = t.join("ez2host-other.seal").display().to_string();
-        assert_eq!(ask("x".into(), Some(other)), None, "reason: missing_seal_opened");
+        assert_eq!(
+            ask("x".into(), Some(other)),
+            None,
+            "reason: missing_seal_opened"
+        );
         s.unseal_fails.set(true);
         assert_eq!(
             ask(format!("Enter passphrase for key '{key}': "), None),

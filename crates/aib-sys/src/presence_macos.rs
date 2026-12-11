@@ -1300,7 +1300,11 @@ mod tests {
         );
         assert_eq!(seal(&[4; 64], b"x"), Err(SeError::BadArg("public key")));
         p[0] = 0x02;
-        assert_eq!(seal(&p, b"x"), Err(SeError::BadArg("public key")), "reason: public_shape");
+        assert_eq!(
+            seal(&p, b"x"),
+            Err(SeError::BadArg("public key")),
+            "reason: public_shape"
+        );
         assert_eq!(unseal(b"x", b""), Err(SeError::BadArg("sealed size")));
         assert!(unseal(b"not a key", b"sealed").is_err());
     }
@@ -1324,9 +1328,16 @@ mod tests {
             !sealed.windows(secret.len()).any(|w| w == secret),
             "reason: sealed_in_the_clear"
         );
-        assert_eq!(unseal(&blob, &sealed).as_deref(), Ok(&secret[..]), "reason: roundtrip");
+        assert_eq!(
+            unseal(&blob, &sealed).as_deref(),
+            Ok(&secret[..]),
+            "reason: roundtrip"
+        );
         let (other, _) = create_sealer().expect("create_sealer");
-        assert!(unseal(&other, &sealed).is_err(), "reason: other_sealer_opens");
+        assert!(
+            unseal(&other, &sealed).is_err(),
+            "reason: other_sealer_opens"
+        );
         let mut bent = sealed.clone();
         let last = bent.len() - 1;
         bent[last] ^= 1;
