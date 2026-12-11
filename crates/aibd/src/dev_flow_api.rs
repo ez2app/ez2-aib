@@ -5065,9 +5065,9 @@ mod tests {
             }
         }
 
-        /// A at the fifth cell with two letters from C; the second changes while the first is
-        /// closed.
-        fn look_changing() -> (Look, String, String) {
+        /// A at the fifth cell with two letters from C (read by A first, as `seat_inbox` reads
+        /// them, when `read_first`); the second changes while the first is closed.
+        fn look_changing(read_first: bool) -> (Look, String, String) {
             let then: Arc<Mutex<Option<String>>> = Arc::default();
             let t = then.clone();
             let l = look_with(Box::new(move |h: &Here, msgs: Arc<MessageDb>| -> Arc<dyn Inbox> {
@@ -5083,6 +5083,13 @@ mod tests {
             let one = l.letter(C, A, "one");
             let two = l.letter(C, A, "two");
             l.a_hands_in();
+            if read_first {
+                for m in [&one, &two] {
+                    let me = format!("seat:{A}");
+                    let read = crate::messages::read_one_now(&l.msgs, &l.h.store, &me, m);
+                    assert!(read.is_ok(), "reason: not_read {m}");
+                }
+            }
             *then.lock().expect("then") = Some(two.clone());
             (l, one, two)
         }
@@ -5224,8 +5231,8 @@ mod tests {
             let v = got.expect("answer").1;
             let missing = json!([{ "id": two, "rev": l.rev(&two) }]);
             assert_eq!(v["missing"], missing, "reason: {v}");
-            assert_eq!(l.status(&one), "read", "reason: closed_on_a_mismatch");
-            assert_eq!(l.status(&two), "read");
+            assert_eq!(l.status(&one), "queued", "reason: changed_on_a_mismatch");
+            assert_eq!(l.status(&two), "queued");
             let both = json!([
                 line(&one, l.rev(&one), "回了 C"),
                 line(&two, l.rev(&two), "照 D 說的改了"),
@@ -5265,18 +5272,19 @@ mod tests {
             );
             let v = got.expect("answer").1;
             assert_eq!(v["stale"], json!([{ "id": two, "rev": r2 + 1 }]));
-            assert_eq!(l.status(&one), "read", "reason: first_closed_before_the_check_of_all");
-            assert_eq!(l.status(&two), "read");
+            assert_eq!(l.status(&one), "queued", "reason: first_closed_before_the_check_of_all");
+            assert_eq!(l.status(&two), "queued");
             assert!(l.h.db.lookbacks_of(&l.t1).expect("rows").is_empty());
         }
 
-        /// 3.2.3 §6 4c (r3 L1; aeb5c r3 L1 (b)): the second letter changes between the check
-        /// of all and its close: 409 `read_partial`, the first closed, the second failed, a
+        /// 3.2.3 §6 4c (r3 L1; aeb5c r3 L1 (b); afb95 r1 L1): the second letter, not read yet,
+        /// changes between the check of all and its close: made read, its rev is not the AI's one
+        /// step on, so it is not closed: 409 `read_partial`, the first closed, the second failed, a
         /// `partial` row and the first not taken back; a new sheet naming the second only (at its
         /// rev now) is taken, `ok`; both rows are read back.
         #[test]
         fn a_letter_changed_while_the_sheet_closes_leaves_a_partial_row() {
-            let (l, one, two) = look_changing();
+            let (l, one, two) = look_changing(false);
             let r2 = l.rev(&two);
             let read = json!([line(&one, l.rev(&one), HOW), line(&two, r2, HOW)]);
             let got = l.sheet(A, &sheet(&l.t1, read, "s1"));
@@ -5290,7 +5298,7 @@ mod tests {
             assert_eq!(v["failed"], json!([two]));
             assert_eq!(l.status(&one), "done", "reason: first_taken_back");
             assert_eq!(l.status(&two), "read");
-            assert_eq!(l.rev(&two), r2 + 1);
+            assert_eq!(l.rev(&two), r2 + 2, "reason: not_changed_then_read");
             let rest = json!([line(&two, l.rev(&two), HOW)]);
             let r = ok(l.sheet(A, &sheet(&l.t1, rest, "s2")));
             assert_eq!(r["lookback"]["status"], "ok");
@@ -5325,7 +5333,7 @@ mod tests {
                 "reason: read_how_bad"
             );
             assert_eq!(got.expect("answer").1["id"], json!(two));
-            assert_eq!(l.status(&one), "read", "reason: first_closed_before_the_how_check");
+            assert_eq!(l.status(&one), "queued", "reason: first_closed_before_the_how_check");
             let id = "dfl_0123456789abcdef";
             assert!(how_ok(id, &"好".repeat(HOW_MAX)));
             assert!(!how_ok(id, &"好".repeat(HOW_MAX + 1)));
@@ -5351,27 +5359,55 @@ mod tests {
             }
         }
 
-        /// 3.2.3 §6 4f (r4 M3): a letter still queued is made ready before the words are
-        /// written: the rev they give (id@rev) is the one the sheet closes at, and it is taken.
+        /// 3.2.3 §6 4f (r4 M3, as afb95 r1 L1 changed it): the words give a letter still queued
+        /// at its rev now (id@rev) and leave it queued; the sheet naming that rev makes it read
+        /// and closes it at the rev that leaves.
         #[test]
         fn the_rev_in_the_words_is_the_one_the_sheet_closes_at() {
             let l = look();
             l.claim(A, &l.t1, AT);
             let one = l.letter(C, A, "one");
-            assert_eq!(l.status(&one), "queued");
             l.a_hands_in();
+            assert_eq!(l.status(&one), "queued", "reason: made_read_by_the_words");
             let rev = l.rev_in_words(&one);
-            assert_eq!(rev, l.rev(&one), "reason: words_rev_not_the_ready_one");
+            assert_eq!(rev, l.rev(&one), "reason: words_rev_not_the_one_now");
             let got = l.sheet(A, &sheet(&l.t1, json!([line(&one, rev, HOW)]), "s1"));
             assert_eq!(code(&got).0, StatusCode::OK, "reason: words_rev_not_taken {got:?}");
             assert_eq!(l.status(&one), "done");
         }
 
-        /// 3.2.3 §6 4g (r4 L3): the partial sheet sent again with the same key gives the same
-        /// answer and closes nothing more; a new key naming the one left is taken.
+        /// afb95 3.2.3 r1 L1: the fifth cell's words change no letter: made while the step is
+        /// prepared (and a step refused after that is as if only the words were made), they leave
+        /// every letter queued, at its rev, with no `message.read`; nor does the step written.
+        #[test]
+        fn the_fifth_cells_words_leave_the_letters_unread() {
+            let l = look();
+            l.claim(A, &l.t1, AT);
+            let one = l.letter(C, A, "one");
+            let rev = l.rev(&one);
+            let inbox = l.h.steps.inbox().expect("reason: no_inbox");
+            let item = l.h.db.item(&l.t1).expect("read").expect("item");
+            let words = crate::dev_flow_lookback::prompt(&l.h.db, Some(&*inbox), &item, A);
+            let words = words.expect("words");
+            assert!(words.contains(&format!("{one}@{rev}")), "{words}");
+            let read_events = || {
+                let ev = l.h.store.events_of_types(&["message.read"], 100);
+                ev.expect("events").len()
+            };
+            assert_eq!((l.status(&one), l.rev(&one)), ("queued".to_owned(), rev));
+            assert_eq!(read_events(), 0, "reason: message_read_by_the_words");
+            l.a_hands_in();
+            assert_eq!((l.status(&one), l.rev(&one)), ("queued".to_owned(), rev));
+            assert_eq!(read_events(), 0, "reason: message_read_by_the_step");
+        }
+
+        /// 3.2.3 §6 4g (r4 L3): the letters read by the seat already, the second changes while
+        /// the first is closed: it is not closed at the AI's rev (read_partial); the partial sheet
+        /// sent again with the same key gives the same answer and closes nothing more; a new key
+        /// naming the one left is taken.
         #[test]
         fn the_same_key_gives_the_partial_answer_again_and_closes_nothing_more() {
-            let (l, one, two) = look_changing();
+            let (l, one, two) = look_changing(true);
             let read = json!([line(&one, l.rev(&one), HOW), line(&two, l.rev(&two), HOW)]);
             let body = sheet(&l.t1, read, "s1");
             let first = l.sheet(A, &body);

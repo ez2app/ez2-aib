@@ -7,7 +7,7 @@
 # each walked from the start in dev_flow_api's tests (mod lookback) or flow's. Each knife breaks
 # one rule and must turn its own test red (scripts/knife.py: BITES only when the named test is
 # among the failed); each still builds under RUSTFLAGS=-Dwarnings. Run from the repo root.
-# Picked up by the crate-knives job (job rust, the default), as knives-dev-flow-misdo-9ad07.sh.
+# Picked up by the crate-knives job (job rust, the default); no aibd.yml step of its own.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 # literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function; one function a file
@@ -27,17 +27,19 @@ kf() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expe
 kl '    if !stale.is_empty() {' \
    '    if false && !stale.is_empty() {' \
    a_letter_changed_after_it_was_read_closes_nothing
-# DLB2 (aeb5c r3 L1 (b)) the close takes the rev now, not the one the AI gave: a letter changed
-# between the check and its close is closed anyway (ok, not read_partial)
-kl 'match inbox.close(seat, &l.id, l.rev, &why) {' \
-   'match inbox.close(seat, &l.id, inbox.open(seat).ok().and_then(|v| v.into_iter().find(|x| x.id == l.id)).map_or(l.rev, |x| x.rev), &why) {' \
+# DLB2 (aeb5c r3 L1 (b); afb95 r1 L1) a letter not read yet is closed at the rev making it read
+# leaves, whatever it is: one changed between the check and its close is closed anyway (ok, not
+# read_partial)
+kl '    if after != rev + 1 {' \
+   '    if false && after != rev + 1 {' \
    a_letter_changed_while_the_sheet_closes_leaves_a_partial_row
-# DLB3 (messages.rs, the same rule one floor down) seat_done's close at a rev does not compare it
+# DLB3 (messages.rs, the same rule one floor down) seat_done's close at a rev does not compare it:
+# a letter the seat read already and changed meanwhile is closed at the AI's rev
 km '    if row.rev != rev {' \
    '    if false && row.rev != rev {' \
-   a_letter_changed_while_the_sheet_closes_leaves_a_partial_row
-# DLB4 (r4 M3) a queued letter is not made ready before its rev is taken: the rev in the words is
-# one a close cannot take
+   the_same_key_gives_the_partial_answer_again_and_closes_nothing_more
+# DLB4 (r4 M3) a queued letter is not made read before it is closed: the rev in the words is one
+# a close cannot take
 kl 'if l.read {' \
    'if true {' \
    the_rev_in_the_words_is_the_one_the_sheet_closes_at
@@ -110,6 +112,11 @@ kf '        since: V_LOOKBACKS,' \
 kf '        lookbacks_step(tx)?;' \
    '        let _ = lookbacks_step;' \
    a_file_before_lookbacks_gets_the_table_and_keeps_its_rows
+# DLB22 (afb95 r1 L1) the fifth cell's words make the letters read (a message.read the seat never
+# did, and left so when the step is refused)
+kl '    let letters = match inbox.map(|i| unread(i, seat)) {' \
+   '    let letters = match inbox.map(|i| { let u = unread(i, seat); if let Ok(v) = &u { for l in v { let _ = i.ready(seat, &l.id); } } u }) {' \
+   the_fifth_cells_words_leave_the_letters_unread
 
 # DLB0 the control: a change to a comment only must leave the tests these knives use green (R18)
 python3 -I - crates/aibd/src/dev_flow_lookback.rs <<'PY'
@@ -126,6 +133,7 @@ names = [
     "lookback::a_how_that_is_not_one_line_closes_nothing",
     "lookback::the_persons_and_the_systems_letters_are_not_unread_and_hold_no_claim",
     "lookback::the_rev_in_the_words_is_the_one_the_sheet_closes_at",
+    "lookback::the_fifth_cells_words_leave_the_letters_unread",
     "lookback::the_same_key_gives_the_partial_answer_again_and_closes_nothing_more",
     "lookback::a_letter_after_the_sheet_holds_the_next_claim",
     "lookback::only_the_writer_hands_in_a_sheet_at_the_fifth_cell",

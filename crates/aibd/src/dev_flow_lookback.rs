@@ -17,9 +17,12 @@
 //! **Which letters** ([`Inbox`]): the seat's own inbox as `seat_inbox` reads it (the message
 //! library's rows to `seat:<id>` still open), only those another seat sent (`from` is
 //! `seat:<another id>`): not `system:next` (its own next step), not `system:flow` (the flow's
-//! notes and wake-ups, 18992 3.2.3 r2 N1), not the person's (`human:…`). A letter is put in the
-//! state a close takes (read, as `seat_done` reads a message before it closes it) before its rev
-//! is taken, so the rev in the words is the one the sheet closes at (r4 M3).
+//! notes and wake-ups, 18992 3.2.3 r2 N1), not the person's (`human:…`). The words name each letter
+//! `id@rev` at its rev now and change nothing (afb95 3.2.3 r1 L1: a step refused after its words
+//! were made leaves the letters as they were, unread and with no `message.read`); only the sheet,
+//! once checked, puts a letter not read yet in the state a close takes (read, as `seat_done` reads
+//! a message before it closes it), and the rev that leaves must be the AI's one step on, else the
+//! letter changed meanwhile and is not closed (r4 M3; `read_partial`).
 //!
 //! **The sheet is checked in full before anything is closed** (r3 M1, r4 M1): the ids `read`
 //! names are the unread ids now (400 `read_mismatch` with the ones missing and the ones extra);
@@ -134,19 +137,23 @@ impl Inbox for AibdInbox {
     }
 }
 
-/// The letters `seat` has not closed, each put in the state a close takes first, with the rev
-/// that leaves (r4 M3: the rev the AI is given is the one it closes at).
-pub fn unread(inbox: &dyn Inbox, seat: &str) -> Result<Vec<(String, i64)>, String> {
-    let mut out = Vec::new();
-    for l in inbox.open(seat)? {
-        let rev = if l.read {
-            l.rev
-        } else {
-            inbox.ready(seat, &l.id)?
-        };
-        out.push((l.id, rev));
+/// The letters `seat` has not closed, at their revs now; nothing is changed (afb95 r1 L1).
+pub fn unread(inbox: &dyn Inbox, seat: &str) -> Result<Vec<Letter>, String> {
+    inbox.open(seat)
+}
+
+/// The rev a letter the AI named at `rev` is closed at: its own when it is read already; else
+/// the one making it read leaves, which must be `rev` one step on (a letter changed between the
+/// check of all and here is not closed: r4 M3, aeb5c r3 L1 (b)).
+fn close_rev(inbox: &dyn Inbox, seat: &str, l: &Letter, rev: i64) -> Result<i64, String> {
+    if l.read {
+        return Ok(rev);
     }
-    Ok(out)
+    let after = inbox.ready(seat, &l.id)?;
+    if after != rev + 1 {
+        return Err(format!("changed meanwhile: rev {after}, not {}", rev + 1));
+    }
+    Ok(after)
 }
 
 /// The reason a letter is closed with: the sheet's id and the AI's `how` (r4 L1).
@@ -420,7 +427,7 @@ pub fn prompt(
     };
     let letters = match inbox.map(|i| unread(i, seat)) {
         Some(Ok(u)) => {
-            let named: Vec<String> = u.iter().map(|(id, rev)| format!("{id}@{rev}")).collect();
+            let named: Vec<String> = u.iter().map(|l| format!("{}@{}", l.id, l.rev)).collect();
             format!("你還有 {} 則沒讀({})", u.len(), list(&named))
         }
         Some(Err(e)) => {
@@ -610,11 +617,11 @@ pub(crate) fn submit_answer(
     // the check of all, before anything is closed (r3 M1): the ids, then the revs
     let named: Vec<&str> = b.read.iter().map(|l| l.id.as_str()).collect();
     let named_set: HashSet<&str> = named.iter().copied().collect();
-    let now_of: HashMap<&str, i64> = now.iter().map(|(id, rev)| (id.as_str(), *rev)).collect();
+    let now_of: HashMap<&str, &Letter> = now.iter().map(|l| (l.id.as_str(), l)).collect();
     let missing: Vec<Value> = now
         .iter()
-        .filter(|(id, _)| !named_set.contains(id.as_str()))
-        .map(|(id, rev)| json!({ "id": id, "rev": rev }))
+        .filter(|l| !named_set.contains(l.id.as_str()))
+        .map(|l| json!({ "id": l.id, "rev": l.rev }))
         .collect();
     let extra: Vec<&str> = named
         .iter()
@@ -629,8 +636,8 @@ pub(crate) fn submit_answer(
     let stale: Vec<Value> = b
         .read
         .iter()
-        .filter(|l| now_of.get(l.id.as_str()) != Some(&l.rev))
-        .map(|l| json!({ "id": l.id, "rev": now_of.get(l.id.as_str()) }))
+        .filter(|l| now_of.get(l.id.as_str()).map(|n| n.rev) != Some(l.rev))
+        .map(|l| json!({ "id": l.id, "rev": now_of.get(l.id.as_str()).map(|n| n.rev) }))
         .collect();
     if !stale.is_empty() {
         let more = json!({ "stale": stale });
@@ -638,11 +645,16 @@ pub(crate) fn submit_answer(
         return answer_with(StatusCode::CONFLICT, "read_stale", msg, more);
     }
     let r = reckon(&db, &item, seat).map_err(read_failed)?;
-    // each letter on its own, at the rev the AI gave, with its own reason (r4 L1)
+    // each letter on its own, at the rev the AI gave (made read first when it is not yet), with
+    // its own reason (r4 L1)
     let (mut closed, mut failed) = (Vec::new(), Vec::new());
     for l in &b.read {
         let why = why_of(&fresh.id, l.how.trim());
-        match inbox.close(seat, &l.id, l.rev, &why) {
+        let shut = match now_of.get(l.id.as_str()) {
+            Some(n) => close_rev(&*inbox, seat, n, l.rev),
+            None => Err("not open now".to_owned()),
+        };
+        match shut.and_then(|rev| inbox.close(seat, &l.id, rev, &why)) {
             Ok(()) => closed.push(l.id.clone()),
             Err(e) => {
                 let id = &l.id;
@@ -652,7 +664,7 @@ pub(crate) fn submit_answer(
         }
     }
     let ok = failed.is_empty();
-    let unread_ids: Vec<&str> = now.iter().map(|(id, _)| id.as_str()).collect();
+    let unread_ids: Vec<&str> = now.iter().map(|l| l.id.as_str()).collect();
     let row = LookbackRow {
         id: fresh.id.clone(),
         task: item.id.clone(),
@@ -692,14 +704,37 @@ pub(crate) fn submit_answer(
         )
     };
     let kept = kept_text(status, &out);
-    match db.add_lookback(row, key, move |_| kept).map_err(read_failed)? {
+    // the letters are closed before the sheet is written (afb95 r1 N2): a sheet not written
+    // leaves in the log which ones it closed (ids only, R32)
+    let unwritten = |why: &str| {
+        let ids = closed.join(",");
+        let id = &fresh.id;
+        tracing::warn!(lookback = %id, closed = %ids, why, "dev-flow: a lookback not written");
+    };
+    let wrote = match db.add_lookback(row, key, move |_| kept) {
+        Ok(w) => w,
+        Err(e) => {
+            unwritten("store");
+            return Err(read_failed(e));
+        }
+    };
+    match wrote {
         Wrote::New(row) => {
             journal_new(&db, cx.store, FlowTable::Lookbacks, &row.id);
             Ok(with_request_id(status, out))
         }
-        Wrote::Replayed(first) => replayed(&first),
-        Wrote::Conflict => Err(idem_conflict()),
-        Wrote::Refused(_) => Err(not_finished()),
+        Wrote::Replayed(first) => {
+            unwritten("replayed");
+            replayed(&first)
+        }
+        Wrote::Conflict => {
+            unwritten("idem_conflict");
+            Err(idem_conflict())
+        }
+        Wrote::Refused(_) => {
+            unwritten("refused");
+            Err(not_finished())
+        }
     }
 }
 
