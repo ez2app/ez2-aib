@@ -259,9 +259,17 @@ pub fn about_of(out: &[u8]) -> Result<About, &'static str> {
         .and_then(serde_json::Value::as_object)
         .filter(|a| a.len() == 12)
         .ok_or(BAD)?;
-    let s = |k: &str| o.get(k).and_then(serde_json::Value::as_str).map(str::to_owned).ok_or(BAD);
+    let s = |k: &str| {
+        o.get(k)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .ok_or(BAD)
+    };
     let n = |k: &str| o.get(k).and_then(serde_json::Value::as_u64).ok_or(BAD);
-    let on = o.get("plugins_on").and_then(serde_json::Value::as_i64).ok_or(BAD)?;
+    let on = o
+        .get("plugins_on")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or(BAD)?;
     Ok(About {
         core: s("core")?,
         prefix: s("prefix")?,
@@ -276,7 +284,10 @@ pub fn about_of(out: &[u8]) -> Result<About, &'static str> {
         users: n("users")?,
         admins: n("admins")?,
         shop: n("shop")?,
-        accept: o.get("accept").and_then(serde_json::Value::as_bool).ok_or(BAD)?,
+        accept: o
+            .get("accept")
+            .and_then(serde_json::Value::as_bool)
+            .ok_or(BAD)?,
         db: s("db")?,
         // "php" is read for its kind only: it is not part of the plan
     })
@@ -287,7 +298,8 @@ pub fn about_of(out: &[u8]) -> Result<About, &'static str> {
 pub fn sum_of(out: &[u8]) -> Result<BTreeMap<String, plan::Part>, &'static str> {
     const BAD: &str = "sum_unread";
     let body = out.strip_suffix(b"\n").ok_or(BAD)?;
-    if body.iter().any(|&c| c == b'\n') {
+    let one_line = !body.contains(&b'\n');
+    if !one_line {
         return Err(BAD);
     }
     let v: serde_json::Value = serde_json::from_slice(body).map_err(|_| BAD)?;
@@ -301,7 +313,10 @@ pub fn sum_of(out: &[u8]) -> Result<BTreeMap<String, plan::Part>, &'static str> 
     for (t, p) in o {
         let p = p.as_object().filter(|p| p.len() == 2).ok_or(BAD)?;
         let n = p.get("n").and_then(serde_json::Value::as_u64).ok_or(BAD)?;
-        let h = p.get("sha256").and_then(serde_json::Value::as_str).ok_or(BAD)?;
+        let h = p
+            .get("sha256")
+            .and_then(serde_json::Value::as_str)
+            .ok_or(BAD)?;
         let sha256 = plan::Sha::new(h).map_err(|_| BAD)?;
         out.insert(t.clone(), plan::Part { n, sha256 });
     }
@@ -380,7 +395,8 @@ fn site_of(rows: &[crate::gate::Ct], code: &str) -> Result<Site, Stop> {
 
 /// The two sites say the same WordPress, and each its own address (COPY r6 `checks_copy`).
 fn same_wordpress(main: &About, test: &About, m: &Site, t: &Site) -> Result<(), Stop> {
-    let at = |a: &About, s: &Site| a.siteurl == format!("https://{}", s.domain) && a.home == a.siteurl;
+    let at =
+        |a: &About, s: &Site| a.siteurl == format!("https://{}", s.domain) && a.home == a.siteurl;
     if !at(main, m) || !at(test, t) {
         return Err(check("site_address_not_its_own"));
     }
@@ -455,7 +471,12 @@ pub fn make(host: &mut dyn CopyHost, ask: &Ask) -> Result<plan::Plan, Stop> {
     let test_sum = sum_of(&php(host, &test, Part::Sum, b"", SMALL_MAX)?).map_err(unread)?;
     // the main site, read once (DESIGN r2 §3): what is hashed and searched is what would go
     let read_out = host
-        .run(&main, Step::Php(Part::Read), list_text.as_bytes(), plan::MAX_ROWS_BYTES)
+        .run(
+            &main,
+            Step::Php(Part::Read),
+            list_text.as_bytes(),
+            plan::MAX_ROWS_BYTES,
+        )
         .map_err(|()| check("main_rows_too_big_or_unread"))?;
     php_said(&read_out.0)?;
     let rows = rows::read(&read_out.0, &lst).map_err(check)?;
@@ -486,7 +507,10 @@ pub fn make(host: &mut dyn CopyHost, ask: &Ask) -> Result<plan::Plan, Stop> {
     let key_text = std::str::from_utf8(&key_lines).map_err(|_| unread("keys_do_not_read"))?;
     let known = keys::read(key_text, &lst).map_err(check)?;
     let places = rows.places().map_err(check)?;
-    let mut look: Vec<(&str, &[u8])> = places.iter().map(|(k, v)| (k.as_str(), v.expose())).collect();
+    let mut look: Vec<(&str, &[u8])> = places
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.expose()))
+        .collect();
     look.push(("files", &archive.0));
     if !keys::hits(&known, &look).is_empty() {
         return Err(check("key_in_what_would_go"));
@@ -611,7 +635,11 @@ pub fn argv(site: &Site, step: Step<'_>) -> Vec<String> {
         Step::Client => crate::site_push_host::in_site(
             site.ct,
             &site.site,
-            &["sh", "-c", "command -v mariadb-dump || command -v mysqldump"],
+            &[
+                "sh",
+                "-c",
+                "command -v mariadb-dump || command -v mysqldump",
+            ],
         ),
         Step::TryExport => wp(&["db", "export", "-", "--no-data"]),
         Step::TryQuery => wp(&["db", "query", "SELECT 1", "--skip-column-names"]),

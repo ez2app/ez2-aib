@@ -8,6 +8,16 @@ use crate::gate::{Ct, Mark};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
+/// A site check: its name, what is changed in the fake host, the word, the exit.
+type SiteCase = (&'static str, Box<dyn Fn(&mut Fake)>, &'static str, u8);
+/// A trial: its name, the step, what the step says, the word.
+type TrialCase = (
+    &'static str,
+    &'static str,
+    Result<&'static [u8], ()>,
+    &'static str,
+);
+
 const MAIN: &str = "main0001";
 const TEST: &str = "test0001";
 /// A value of the main site that must never be printed (DESIGN r2 §4: one in each kind of place).
@@ -63,10 +73,18 @@ fn files() -> Vec<(u8, &'static str, Vec<u8>)> {
     vec![
         (b'd', "plugins", vec![]),
         (b'd', "plugins/fluentform", vec![]),
-        (b'f', "plugins/fluentform/fluentform.php", b"<?php // Plugin Name: F".to_vec()),
+        (
+            b'f',
+            "plugins/fluentform/fluentform.php",
+            b"<?php // Plugin Name: F".to_vec(),
+        ),
         (b'd', "themes", vec![]),
         (b'd', "themes/blocksy", vec![]),
-        (b'f', "themes/blocksy/style.css", format!("/* {UNIQUE}-file */").into_bytes()),
+        (
+            b'f',
+            "themes/blocksy/style.css",
+            format!("/* {UNIQUE}-file */").into_bytes(),
+        ),
         (b'd', "uploads", vec![]),
         (b'd', "uploads/2026", vec![]),
         (b'd', "uploads/2026/12", vec![]),
@@ -169,10 +187,22 @@ impl Fake {
         let mut put = |k: &str, v: Vec<u8>| {
             answers.insert(k.to_owned(), Ok(v));
         };
-        put(&format!("{MAIN} php About"), lines(&[about("shop.example.com")]));
-        put(&format!("{TEST} php About"), lines(&[about("test.shop.example.com")]));
-        put(&format!("{TEST} client"), b"/usr/bin/mariadb-dump\n".to_vec());
-        put(&format!("{TEST} export"), b"-- MariaDB dump\nCREATE TABLE x;\n".to_vec());
+        put(
+            &format!("{MAIN} php About"),
+            lines(&[about("shop.example.com")]),
+        );
+        put(
+            &format!("{TEST} php About"),
+            lines(&[about("test.shop.example.com")]),
+        );
+        put(
+            &format!("{TEST} client"),
+            b"/usr/bin/mariadb-dump\n".to_vec(),
+        );
+        put(
+            &format!("{TEST} export"),
+            b"-- MariaDB dump\nCREATE TABLE x;\n".to_vec(),
+        );
         put(&format!("{TEST} query"), b"1\n".to_vec());
         put(&format!("{TEST} php Sum"), lines(&[sum()]));
         put(&format!("{MAIN} php Read"), lines(&read_lines()));
@@ -236,7 +266,8 @@ impl CopyHost for Fake {
                 if let Some(a) = &self.archive {
                     return Ok(Ran(a.clone()));
                 }
-                let asked: Vec<&[u8]> = names.split(|&c| c == 0).filter(|n| !n.is_empty()).collect();
+                let asked: Vec<&[u8]> =
+                    names.split(|&c| c == 0).filter(|n| !n.is_empty()).collect();
                 let picked: Vec<(&str, &[u8])> = self
                     .files
                     .iter()
@@ -268,7 +299,10 @@ fn a_plan_is_made_from_both_sites_and_reads_back() {
     let p = make(&mut f, &ask()).unwrap();
     assert_eq!((p.test.as_str(), p.main_code.as_str()), (TEST, MAIN));
     assert_eq!((p.main_ct, p.test_ct), (101, 102));
-    assert_eq!((p.main_wp.as_str(), p.main_db.as_str()), ("6.8.1", "11.8.2-MariaDB-1"));
+    assert_eq!(
+        (p.main_wp.as_str(), p.main_db.as_str()),
+        ("6.8.1", "11.8.2-MariaDB-1")
+    );
     assert_eq!(p.try_query, 1, "reason: plan_try_query_one");
     assert!(p.try_dump_bytes > 0, "reason: plan_try_dump_some");
     assert_eq!(p.files.n, 3, "reason: plan_files_picked");
@@ -278,11 +312,22 @@ fn a_plan_is_made_from_both_sites_and_reads_back() {
     assert_eq!((p.keys, p.constants), (4, 1), "reason: plan_keys_counted");
     let tables: Vec<(&str, u64)> = p.main.iter().map(|(k, v)| (k.as_str(), v.n)).collect();
     assert_eq!(tables, [("options", 1), ("postmeta", 2), ("posts", 1)]);
-    assert_eq!(p.left.get("option secret_thing"), Some(&1), "reason: plan_left_rows");
+    assert_eq!(
+        p.left.get("option secret_thing"),
+        Some(&1),
+        "reason: plan_left_rows"
+    );
     assert_eq!(p.test_sum.len(), 2);
-    assert_eq!(p.list_sha256.as_str(), sha256_hex(list().to_string().as_bytes()));
+    assert_eq!(
+        p.list_sha256.as_str(),
+        sha256_hex(list().to_string().as_bytes())
+    );
     // the plan is one the same reader takes, word for word
-    assert_eq!(plan::parse(&p.to_json()).unwrap(), p, "reason: plan_reads_back");
+    assert_eq!(
+        plan::parse(&p.to_json()).unwrap(),
+        p,
+        "reason: plan_reads_back"
+    );
 }
 
 #[test]
@@ -298,7 +343,11 @@ fn the_same_sites_give_the_same_plan() {
     r[0]["r"]["post_title"] = json!(b("Hellp"));
     f = f.say(&format!("{MAIN} php Read"), Ok(&lines(&r)));
     let c = make(&mut f, &ask()).unwrap();
-    assert_eq!(plan::same(&a, &c), Err("main_changed_same_counts"), "reason: plan_row_hash");
+    assert_eq!(
+        plan::same(&a, &c),
+        Err("main_changed_same_counts"),
+        "reason: plan_row_hash"
+    );
 }
 
 #[test]
@@ -312,7 +361,10 @@ fn the_main_site_is_read_once_and_the_test_site_only_looked_at() {
     let main_steps: Vec<&String> = f.ran.iter().filter(|r| r.starts_with(MAIN)).collect();
     assert_eq!(main_steps.len(), 5, "reason: main_read_once {main_steps:?}");
     // read.php is handed the list itself; the archive is asked for the picked names, sorted
-    assert_eq!(f.fed[&format!("{MAIN} php Read")], list().to_string().into_bytes());
+    assert_eq!(
+        f.fed[&format!("{MAIN} php Read")],
+        list().to_string().into_bytes()
+    );
     assert_eq!(
         f.fed[&format!("{MAIN} tar")],
         b"plugins/fluentform/fluentform.php\0themes/blocksy/style.css\0uploads/2026/12/a.png\0"
@@ -323,25 +375,89 @@ fn the_main_site_is_read_once_and_the_test_site_only_looked_at() {
         .iter()
         .filter_map(|r| r.strip_prefix(&format!("{TEST} ")).map(str::to_owned))
         .collect();
-    assert_eq!(test_steps, ["php About", "client", "export", "query", "php Sum", "free"]);
+    assert_eq!(
+        test_steps,
+        ["php About", "client", "export", "query", "php Sum", "free"]
+    );
 }
 
 #[test]
 fn each_site_check_stops_with_its_word() {
-    let cases: Vec<(&str, Box<dyn Fn(&mut Fake)>, &str, u8)> = vec![
-        ("no marker", Box::new(|f: &mut Fake| { f.markers.clear(); }), "test_no_marker", 30),
-        ("guard yes", Box::new(|f: &mut Fake| { f.markers.insert(TEST.into(), "guard yes\n".into()); }), "test_guard_on", 30),
-        ("odd marker", Box::new(|f: &mut Fake| { f.markers.insert(TEST.into(), "guard no".into()); }), "test_no_marker", 30),
-        ("main a stage", Box::new(|f: &mut Fake| { f.markers.insert(MAIN.into(), "guard no\n".into()); }), "main_is_a_stage_site", 30),
-        ("not theirs", Box::new(|f: &mut Fake| { f.table.as_mut().unwrap().remove(1); }), "site_not_theirs", 30),
-        ("not live", Box::new(|f: &mut Fake| { f.table.as_mut().unwrap()[0].mark = Mark::Waiting; }), "site_not_live", 30),
-        ("no table", Box::new(|f: &mut Fake| { f.table = None; }), "table_unread", 3),
-        ("no list", Box::new(|f: &mut Fake| { f.list = None; }), "list_unread", 3),
-        ("list not filled", Box::new(|f: &mut Fake| {
-            let mut l = list();
-            l["filled"] = json!(false);
-            f.list = Some(l.to_string());
-        }), "list_not_filled", 30),
+    let cases: Vec<SiteCase> = vec![
+        (
+            "no marker",
+            Box::new(|f: &mut Fake| {
+                f.markers.clear();
+            }),
+            "test_no_marker",
+            30,
+        ),
+        (
+            "guard yes",
+            Box::new(|f: &mut Fake| {
+                f.markers.insert(TEST.into(), "guard yes\n".into());
+            }),
+            "test_guard_on",
+            30,
+        ),
+        (
+            "odd marker",
+            Box::new(|f: &mut Fake| {
+                f.markers.insert(TEST.into(), "guard no".into());
+            }),
+            "test_no_marker",
+            30,
+        ),
+        (
+            "main a stage",
+            Box::new(|f: &mut Fake| {
+                f.markers.insert(MAIN.into(), "guard no\n".into());
+            }),
+            "main_is_a_stage_site",
+            30,
+        ),
+        (
+            "not theirs",
+            Box::new(|f: &mut Fake| {
+                f.table.as_mut().unwrap().remove(1);
+            }),
+            "site_not_theirs",
+            30,
+        ),
+        (
+            "not live",
+            Box::new(|f: &mut Fake| {
+                f.table.as_mut().unwrap()[0].mark = Mark::Waiting;
+            }),
+            "site_not_live",
+            30,
+        ),
+        (
+            "no table",
+            Box::new(|f: &mut Fake| {
+                f.table = None;
+            }),
+            "table_unread",
+            3,
+        ),
+        (
+            "no list",
+            Box::new(|f: &mut Fake| {
+                f.list = None;
+            }),
+            "list_unread",
+            3,
+        ),
+        (
+            "list not filled",
+            Box::new(|f: &mut Fake| {
+                let mut l = list();
+                l["filled"] = json!(false);
+                f.list = Some(l.to_string());
+            }),
+            "list_not_filled",
+            30,
+        ),
     ];
     for (what, change, code, exit) in cases {
         let mut f = Fake::new();
@@ -353,7 +469,11 @@ fn each_site_check_stops_with_its_word() {
 }
 
 fn with_about(site: &str, edit: impl Fn(&mut Value)) -> Fake {
-    let mut a = about(if site == MAIN { "shop.example.com" } else { "test.shop.example.com" });
+    let mut a = about(if site == MAIN {
+        "shop.example.com"
+    } else {
+        "test.shop.example.com"
+    });
     edit(&mut a["about"]);
     Fake::new().say(&format!("{site} php About"), Ok(&lines(&[a])))
 }
@@ -361,20 +481,87 @@ fn with_about(site: &str, edit: impl Fn(&mut Value)) -> Fake {
 #[test]
 fn what_each_site_says_it_is_must_hold() {
     let cases: Vec<(&str, Fake, &str, u8)> = vec![
-        ("core differs", with_about(MAIN, |a| a["core"] = json!("6.8.2")), "wordpress_not_the_same", 30),
-        ("prefix differs", with_about(TEST, |a| a["prefix"] = json!("x_")), "wordpress_not_the_same", 30),
-        ("no core", with_about(MAIN, |a| a["core"] = json!("")), "wordpress_not_the_same", 30),
-        ("address", with_about(TEST, |a| a["siteurl"] = json!("https://shop.example.com")), "site_address_not_its_own", 30),
-        ("home", with_about(MAIN, |a| a["home"] = json!("http://shop.example.com")), "site_address_not_its_own", 30),
+        (
+            "core differs",
+            with_about(MAIN, |a| a["core"] = json!("6.8.2")),
+            "wordpress_not_the_same",
+            30,
+        ),
+        (
+            "prefix differs",
+            with_about(TEST, |a| a["prefix"] = json!("x_")),
+            "wordpress_not_the_same",
+            30,
+        ),
+        (
+            "no core",
+            with_about(MAIN, |a| a["core"] = json!("")),
+            "wordpress_not_the_same",
+            30,
+        ),
+        (
+            "address",
+            with_about(TEST, |a| a["siteurl"] = json!("https://shop.example.com")),
+            "site_address_not_its_own",
+            30,
+        ),
+        (
+            "home",
+            with_about(MAIN, |a| a["home"] = json!("http://shop.example.com")),
+            "site_address_not_its_own",
+            30,
+        ),
         // no_acceptance_plugin (aeb5c: STEPS r3 step 0 stands on it)
-        ("acceptance plugin", with_about(TEST, |a| a["accept"] = json!(true)), "acceptance_plugin_there", 30),
-        ("a person", with_about(TEST, |a| a["users"] = json!(2)), "test_not_empty", 30),
-        ("a plugin on", with_about(TEST, |a| a["plugins_on"] = json!(1)), "test_not_empty", 30),
-        ("a shop", with_about(TEST, |a| a["shop"] = json!(1)), "test_not_empty", 30),
-        ("plugins unread", with_about(TEST, |a| a["plugins_on"] = json!(-1)), "test_plugins_unread", 30),
-        ("a member more", with_about(TEST, |a| a["x"] = json!(1)), "about_unread", 3),
-        ("a member less", with_about(TEST, |a| { a.as_object_mut().unwrap().remove("php"); }), "about_unread", 3),
-        ("users a text", with_about(TEST, |a| a["users"] = json!("0")), "about_unread", 3),
+        (
+            "acceptance plugin",
+            with_about(TEST, |a| a["accept"] = json!(true)),
+            "acceptance_plugin_there",
+            30,
+        ),
+        (
+            "a person",
+            with_about(TEST, |a| a["users"] = json!(2)),
+            "test_not_empty",
+            30,
+        ),
+        (
+            "a plugin on",
+            with_about(TEST, |a| a["plugins_on"] = json!(1)),
+            "test_not_empty",
+            30,
+        ),
+        (
+            "a shop",
+            with_about(TEST, |a| a["shop"] = json!(1)),
+            "test_not_empty",
+            30,
+        ),
+        (
+            "plugins unread",
+            with_about(TEST, |a| a["plugins_on"] = json!(-1)),
+            "test_plugins_unread",
+            30,
+        ),
+        (
+            "a member more",
+            with_about(TEST, |a| a["x"] = json!(1)),
+            "about_unread",
+            3,
+        ),
+        (
+            "a member less",
+            with_about(TEST, |a| {
+                a.as_object_mut().unwrap().remove("php");
+            }),
+            "about_unread",
+            3,
+        ),
+        (
+            "users a text",
+            with_about(TEST, |a| a["users"] = json!("0")),
+            "about_unread",
+            3,
+        ),
     ];
     for (what, mut f, code, exit) in cases {
         assert_eq!(stop(&mut f), Stop { code, exit }, "{what}");
@@ -386,7 +573,11 @@ fn what_each_site_says_it_is_must_hold() {
     let mut t = about("test.shop.example.com");
     t["about"]["core"] = json!("");
     f = f.say(&format!("{TEST} php About"), Ok(&lines(&[t])));
-    assert_eq!(stop(&mut f).code, "wordpress_not_the_same", "reason: no_core_on_both");
+    assert_eq!(
+        stop(&mut f).code,
+        "wordpress_not_the_same",
+        "reason: no_core_on_both"
+    );
 }
 
 #[test]
@@ -395,43 +586,88 @@ fn a_must_load_plugins_line_is_never_passed_over() {
     let mut a = b"<!-- cache: hit -->\n".to_vec();
     a.extend_from_slice(&lines(&[about("test.shop.example.com")]));
     let mut f = Fake::new().say(&format!("{TEST} php About"), Ok(&a));
-    assert_eq!(stop(&mut f), Stop { code: "about_unread", exit: 3 });
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "about_unread",
+            exit: 3
+        }
+    );
     let mut r = lines(&read_lines());
     r.splice(0..0, b"Deprecated: something\n".iter().copied());
     let mut f = Fake::new().say(&format!("{MAIN} php Read"), Ok(&r));
-    assert_eq!(stop(&mut f), Stop { code: "rows_do_not_read", exit: 30 });
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "rows_do_not_read",
+            exit: 30
+        }
+    );
     let mut s = lines(&[sum()]);
     s.extend_from_slice(b"ok\n");
     let mut f = Fake::new().say(&format!("{TEST} php Sum"), Ok(&s));
-    assert_eq!(stop(&mut f), Stop { code: "sum_unread", exit: 3 });
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "sum_unread",
+            exit: 3
+        }
+    );
 }
 
 #[test]
 fn the_test_sites_client_and_trial_must_hold_before_a_plan_is_written() {
     // aeb5c / afb95 1c L1: the host stops here, not only the reader of the plan
-    let cases: Vec<(&str, &str, Result<&[u8], ()>, &str)> = vec![
+    let cases: Vec<TrialCase> = vec![
         ("no client", "client", Err(()), "no_db_client"),
         ("export failed", "export", Err(()), "try_export_failed"),
         ("export empty", "export", Ok(&b""[..]), "try_export_empty"),
         ("query failed", "query", Err(()), "try_query_failed"),
         ("query 0", "query", Ok(&b"0\n"[..]), "try_query_not_one"),
-        ("query 1 without its end", "query", Ok(&b"1"[..]), "try_query_not_one"),
+        (
+            "query 1 without its end",
+            "query",
+            Ok(&b"1"[..]),
+            "try_query_not_one",
+        ),
         ("query 11", "query", Ok(&b"11\n"[..]), "try_query_not_one"),
-        ("query two lines", "query", Ok(&b"1\n1\n"[..]), "try_query_not_one"),
+        (
+            "query two lines",
+            "query",
+            Ok(&b"1\n1\n"[..]),
+            "try_query_not_one",
+        ),
     ];
     for (what, step, said, code) in cases {
         let mut f = Fake::new().say(&format!("{TEST} {step}"), said);
         assert_eq!(stop(&mut f), Stop { code, exit: 30 }, "{what}");
-        assert!(f.ran.iter().all(|r| !r.starts_with(MAIN) || r.ends_with("About")), "{what}");
+        assert!(
+            f.ran
+                .iter()
+                .all(|r| !r.starts_with(MAIN) || r.ends_with("About")),
+            "{what}"
+        );
     }
 }
 
 #[test]
 fn the_php_words_are_its_own_or_none() {
     let cases: Vec<(&str, &[u8], &str)> = vec![
-        ("people", &b"STOP people_things\n"[..], "main_has_peoples_things"),
-        ("a table", &b"{\"t\":\"posts\",\"r\":{\"ID\":\"Mw==\"}}\nSTOP table_not_on_list\n"[..], "main_table_not_on_list"),
-        ("not as the list", &b"STOP option_not_as_list\n"[..], "main_option_not_as_list"),
+        (
+            "people",
+            &b"STOP people_things\n"[..],
+            "main_has_peoples_things",
+        ),
+        (
+            "a table",
+            &b"{\"t\":\"posts\",\"r\":{\"ID\":\"Mw==\"}}\nSTOP table_not_on_list\n"[..],
+            "main_table_not_on_list",
+        ),
+        (
+            "not as the list",
+            &b"STOP option_not_as_list\n"[..],
+            "main_option_not_as_list",
+        ),
         // a word not of this program's: never repeated
         ("another word", &b"STOP sk_live_shown\n"[..], "site_stopped"),
         ("an odd word", &b"STOP \xff\n"[..], "site_stopped"),
@@ -444,7 +680,10 @@ fn the_php_words_are_its_own_or_none() {
     for php in [COMMON_PHP, READ_PHP, KEYS_PHP, ABOUT_PHP, SUM_PHP] {
         for w in php.split("c_stop( \"").skip(1) {
             let word = w.split('"').next().unwrap();
-            assert!(PHP_STOPS.iter().any(|(s, _)| *s == word), "reason: php_stop_known {word}");
+            assert!(
+                PHP_STOPS.iter().any(|(s, _)| *s == word),
+                "reason: php_stop_known {word}"
+            );
         }
     }
 }
@@ -452,11 +691,29 @@ fn the_php_words_are_its_own_or_none() {
 #[test]
 fn the_main_site_must_be_as_the_list_says() {
     let mut f = Fake::new().say(&format!("{MAIN} php Read"), Err(()));
-    assert_eq!(stop(&mut f), Stop { code: "main_rows_too_big_or_unread", exit: 30 });
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "main_rows_too_big_or_unread",
+            exit: 30
+        }
+    );
     let mut f = Fake::new().say(&format!("{MAIN} find"), Err(()));
-    assert_eq!(stop(&mut f), Stop { code: "main_files_unread", exit: 3 });
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "main_files_unread",
+            exit: 3
+        }
+    );
     let mut f = Fake::new().say(&format!("{MAIN} tar"), Err(()));
-    assert_eq!(stop(&mut f), Stop { code: "main_files_too_big_or_unread", exit: 30 });
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "main_files_too_big_or_unread",
+            exit: 30
+        }
+    );
     // a folder of the list missing
     let mut f = Fake::new();
     f.files.retain(|(_, p, _)| !p.starts_with("themes/blocksy"));
@@ -472,7 +729,13 @@ fn the_main_site_must_be_as_the_list_says() {
     grown[0].1.push(b'!');
     let refs: Vec<(&str, &[u8])> = grown.iter().map(|(p, d)| (*p, d.as_slice())).collect();
     f.archive = Some(gnu_tar(&refs));
-    assert_eq!(stop(&mut f), Stop { code: "file_changed_while_read", exit: 30 });
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "file_changed_while_read",
+            exit: 30
+        }
+    );
 }
 
 #[test]
@@ -480,8 +743,14 @@ fn a_link_in_the_archive_stops() {
     // afb95 s2 C1 / C2: tar is never told to follow a link; one in the archive stops the copy
     let mut f = Fake::new();
     let mut a = gnu_tar(&[
-        ("plugins/fluentform/fluentform.php", b"<?php // Plugin Name: F"),
-        ("themes/blocksy/style.css", format!("/* {UNIQUE}-file */").as_bytes()),
+        (
+            "plugins/fluentform/fluentform.php",
+            b"<?php // Plugin Name: F",
+        ),
+        (
+            "themes/blocksy/style.css",
+            format!("/* {UNIQUE}-file */").as_bytes(),
+        ),
         ("uploads/2026/12/a.png", b"PNG"),
     ]);
     // the picture as a link to the settings file
@@ -502,11 +771,27 @@ fn a_link_in_the_archive_stops() {
     a.extend_from_slice(&h);
     a.resize(a.len() + 1024, 0);
     f.archive = Some(a);
-    assert_eq!(stop(&mut f), Stop { code: "tar_has_what_was_not_picked", exit: 30 }, "reason: tar_link_stops");
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "tar_has_what_was_not_picked",
+            exit: 30
+        },
+        "reason: tar_link_stops"
+    );
     // and no argument of the archive's asks to follow one
-    let site = Site { code: MAIN.into(), ct: 101, site: "s-main01".into(), domain: "shop.example.com".into() };
+    let site = Site {
+        code: MAIN.into(),
+        ct: 101,
+        site: "s-main01".into(),
+        domain: "shop.example.com".into(),
+    };
     let t = argv(&site, Step::Tar(b""));
-    assert!(!t.iter().any(|w| w == "-h" || w == "--dereference" || w == "-L"), "reason: tar_no_follow");
+    assert!(
+        !t.iter()
+            .any(|w| w == "-h" || w == "--dereference" || w == "-L"),
+        "reason: tar_no_follow"
+    );
 }
 
 #[test]
@@ -515,40 +800,93 @@ fn a_known_key_in_what_would_go_stops() {
     let mut r = read_lines();
     r[0]["r"]["post_title"] = json!(b("see Kq7-pass-word-Long here"));
     let mut f = Fake::new().say(&format!("{MAIN} php Read"), Ok(&lines(&r)));
-    assert_eq!(stop(&mut f), Stop { code: "key_in_what_would_go", exit: 30 });
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "key_in_what_would_go",
+            exit: 30
+        }
+    );
     // in a file
     let mut f = Fake::new();
     f.files[2].2 = b"<?php // Kq7-pass-word-Long".to_vec();
-    assert_eq!(stop(&mut f), Stop { code: "key_in_what_would_go", exit: 30 });
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "key_in_what_would_go",
+            exit: 30
+        }
+    );
     // fewer keys than the list says
     let mut l = list();
     l["keys_at_least"] = json!(9);
     let mut f = Fake::new();
     f.list = Some(l.to_string());
-    assert_eq!(stop(&mut f), Stop { code: "fewer_keys_than_expected", exit: 30 });
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "fewer_keys_than_expected",
+            exit: 30
+        }
+    );
 }
 
 #[test]
 fn too_little_room_stops() {
     for (what, room) in [
-        ("host", Room { host: 1 << 20, mem: 1 << 40 }),
-        ("memory", Room { host: 1 << 40, mem: 1 << 20 }),
+        (
+            "host",
+            Room {
+                host: 1 << 20,
+                mem: 1 << 40,
+            },
+        ),
+        (
+            "memory",
+            Room {
+                host: 1 << 40,
+                mem: 1 << 20,
+            },
+        ),
     ] {
         let mut f = Fake::new();
         f.room = Ok(room);
-        assert_eq!(stop(&mut f), Stop { code: "too_little_room", exit: 30 }, "{what}");
+        assert_eq!(
+            stop(&mut f),
+            Stop {
+                code: "too_little_room",
+                exit: 30
+            },
+            "{what}"
+        );
     }
     let mut f = Fake::new().say(
         &format!("{TEST} free"),
         Ok(b"Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 9 1 9 1% /\n"),
     );
-    assert_eq!(stop(&mut f), Stop { code: "too_little_room", exit: 30 }, "reason: ct_room");
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "too_little_room",
+            exit: 30
+        },
+        "reason: ct_room"
+    );
     let mut f = Fake::new();
     f.room = Err(());
-    assert_eq!(stop(&mut f), Stop { code: "host_room_unread", exit: 3 });
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "host_room_unread",
+            exit: 3
+        }
+    );
     // the other side: just enough
     let mut f = Fake::new();
-    f.room = Ok(Room { host: (4 << 30) + (1 << 20), mem: (2 << 30) + (1 << 20) });
+    f.room = Ok(Room {
+        host: (4 << 30) + (1 << 20),
+        mem: (2 << 30) + (1 << 20),
+    });
     assert!(make(&mut f, &ask()).is_ok(), "reason: room_enough");
 }
 
@@ -560,8 +898,14 @@ fn no_value_of_a_site_is_ever_printed() {
     outs.push(p.to_json());
     outs.push(format!("{p:?}"));
     let mut fails: Vec<Fake> = vec![
-        Fake::new().say(&format!("{MAIN} php Read"), Ok(format!("STOP {UNIQUE}\n").as_bytes())),
-        Fake::new().say(&format!("{TEST} query"), Ok(format!("{UNIQUE}\n").as_bytes())),
+        Fake::new().say(
+            &format!("{MAIN} php Read"),
+            Ok(format!("STOP {UNIQUE}\n").as_bytes()),
+        ),
+        Fake::new().say(
+            &format!("{TEST} query"),
+            Ok(format!("{UNIQUE}\n").as_bytes()),
+        ),
         with_about(TEST, |a| a["siteurl"] = json!(UNIQUE)),
     ];
     let mut k = Fake::new();
@@ -576,16 +920,32 @@ fn no_value_of_a_site_is_ever_printed() {
     }
     outs.push(format!("{:?}", Ran(UNIQUE.as_bytes().to_vec())));
     for o in &outs {
-        assert!(!o.contains(UNIQUE) && !o.contains("Kq7"), "reason: value_printed {o}");
+        assert!(
+            !o.contains(UNIQUE) && !o.contains("Kq7"),
+            "reason: value_printed {o}"
+        );
     }
 }
 
 #[test]
 fn the_words_of_the_command() {
     let a = |w: &[&str]| parse(&w.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
-    assert_eq!(a(&["acme", TEST, "--main", MAIN, "--plan"]).unwrap().list, None);
     assert_eq!(
-        a(&["acme", TEST, "--plan", "--main", MAIN, "--list", "/etc/ez2/x.json"]).unwrap().list,
+        a(&["acme", TEST, "--main", MAIN, "--plan"]).unwrap().list,
+        None
+    );
+    assert_eq!(
+        a(&[
+            "acme",
+            TEST,
+            "--plan",
+            "--main",
+            MAIN,
+            "--list",
+            "/etc/ez2/x.json"
+        ])
+        .unwrap()
+        .list,
         Some(PathBuf::from("/etc/ez2/x.json"))
     );
     for bad in [
@@ -602,13 +962,24 @@ fn the_words_of_the_command() {
     ] {
         assert_eq!(a(bad), Err("usage"), "{bad:?}");
     }
-    assert_eq!(a(&["acme", TEST, "--main", MAIN, "--apply", "p.json"]), Err("not_open_yet"));
-    assert_eq!(a(&["acme", TEST, "--main", MAIN, "--undo", "--plan"]), Err("not_open_yet"));
+    assert_eq!(
+        a(&["acme", TEST, "--main", MAIN, "--apply", "p.json"]),
+        Err("not_open_yet")
+    );
+    assert_eq!(
+        a(&["acme", TEST, "--main", MAIN, "--undo", "--plan"]),
+        Err("not_open_yet")
+    );
 }
 
 #[test]
 fn every_step_runs_as_the_site_in_its_container() {
-    let site = Site { code: TEST.into(), ct: 102, site: "s-test01".into(), domain: "t.example".into() };
+    let site = Site {
+        code: TEST.into(),
+        ct: 102,
+        site: "s-test01".into(),
+        domain: "t.example".into(),
+    };
     for step in [
         Step::Php(Part::About),
         Step::Php(Part::Read),
@@ -623,21 +994,54 @@ fn every_step_runs_as_the_site_in_its_container() {
         let head: Vec<&str> = v.iter().take(12).map(String::as_str).collect();
         assert_eq!(
             head,
-            ["pct", "exec", "102", "--", "env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C", "runuser", "-u", "s-test01", "--"],
+            [
+                "pct",
+                "exec",
+                "102",
+                "--",
+                "env",
+                "-i",
+                "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
+                "LC_ALL=C",
+                "runuser",
+                "-u",
+                "s-test01",
+                "--"
+            ],
             "{step:?}"
         );
     }
     // PHP: this program's own, WordPress never loaded (afb95 s2 C5 / C7)
     let v = argv(&site, Step::Php(Part::Keys));
-    assert_eq!(v.last().map(String::as_str), Some("--skip-wordpress"), "reason: php_skip_wordpress");
-    assert!(v.contains(&format!("{COMMON_PHP}{KEYS_PHP}")), "reason: php_fixed_code");
+    assert_eq!(
+        v.last().map(String::as_str),
+        Some("--skip-wordpress"),
+        "reason: php_skip_wordpress"
+    );
+    assert!(
+        v.contains(&format!("{COMMON_PHP}{KEYS_PHP}")),
+        "reason: php_fixed_code"
+    );
     assert!(v.iter().any(|w| w == "--path=/var/www/s-test01"));
     // the archive: names from standard input as they are, never a folder walked, owner 0, mode 0644
     let t = argv(&site, Step::Tar(b"a\0"));
-    for w in ["--no-recursion", "--null", "--verbatim-files-from", "--owner=0", "--group=0", "--mode=0644", "--mtime=@0", "--format=gnu"] {
+    for w in [
+        "--no-recursion",
+        "--null",
+        "--verbatim-files-from",
+        "--owner=0",
+        "--group=0",
+        "--mode=0644",
+        "--mtime=@0",
+        "--format=gnu",
+    ] {
         assert!(t.iter().any(|x| x == w), "reason: tar_arg {w}");
     }
-    assert_eq!(input_of(Step::Tar(b"a\0b\0"), b"other"), b"a\0b\0", "reason: tar_names_on_input");
+    assert_eq!(
+        input_of(Step::Tar(b"a\0b\0"), b"other"),
+        b"a\0b\0",
+        "reason: tar_names_on_input"
+    );
 }
 
 /// Each `c_rows( … )` call in a PHP part, whole: parentheses inside `"…"` do not count.
@@ -673,7 +1077,12 @@ fn row_queries(php: &str) -> Vec<&str> {
 #[test]
 fn every_rows_query_has_one_order() {
     // aeb5c design r2 L1: rows in a fixed order, or the same site hashes two ways
-    let one_row = ["COUNT(*)", "WHERE ID = ", "WHERE meta_id = ", "WHERE option_id = "];
+    let one_row = [
+        "COUNT(*)",
+        "WHERE ID = ",
+        "WHERE meta_id = ",
+        "WHERE option_id = ",
+    ];
     let qs = row_queries(READ_PHP);
     assert!(qs.len() >= 15, "reason: order_reads_the_calls {}", qs.len());
     for q in qs {
