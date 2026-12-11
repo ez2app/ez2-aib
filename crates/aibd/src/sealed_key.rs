@@ -317,6 +317,109 @@ pub fn askpass_answer(
     sealer.unseal(&f).ok()
 }
 
+/// The system's ssh-keygen, its passphrases from aib-askpass (`askpass`, beside aibd). Every
+/// run has the system's environment only ([`crate::host_ssh::system_env`]), stdin null, and
+/// prints nothing to aibd's log.
+pub struct SshKeygen {
+    pub keygen: PathBuf,
+    pub askpass: PathBuf,
+    /// aibd's data folder: aib-askpass reads the seal under its `trusted` folder.
+    pub data: PathBuf,
+}
+
+impl SshKeygen {
+    fn asking(&self, seal: &Path) -> std::process::Command {
+        let mut c = std::process::Command::new(&self.keygen);
+        crate::host_ssh::system_env(&mut c);
+        c.env("SSH_ASKPASS", &self.askpass)
+            .env("SSH_ASKPASS_REQUIRE", "force")
+            .env(SEAL_ENV, seal)
+            .env("AIBD_DATA_DIR", &self.data)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        c
+    }
+}
+
+impl KeyTool for SshKeygen {
+    fn make(&self, key: &Path, seal: &Path) -> bool {
+        // no -N: the passphrase is asked twice, of aib-askpass, never on the command line
+        self.asking(seal)
+            .args(["-q", "-t", "ed25519", "-C", COMMENT, "-f"])
+            .arg(key)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    fn opens_plain(&self, key: &Path) -> bool {
+        let mut c = std::process::Command::new(&self.keygen);
+        crate::host_ssh::system_env(&mut c);
+        c.env("SSH_ASKPASS_REQUIRE", "never")
+            .args(["-y", "-P", "", "-f"])
+            .arg(key)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    fn public_of(&self, key: &Path, seal: &Path) -> Option<String> {
+        let out = self
+            .asking(seal)
+            .args(["-y", "-f"])
+            .arg(key)
+            .stdout(std::process::Stdio::piped())
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        String::from_utf8(out.stdout).ok()
+    }
+}
+
+/// Whether this machine can seal a new key now ([`this_sealer`]): asked before the owner is, so
+/// no fingerprint is asked for a key that cannot be made.
+pub fn sealer_ready() -> bool {
+    false
+}
+
+/// This machine's sealer. Until the Secure Enclave seal (aib-sys) and DPAPI have run for real,
+/// none: a new key is refused (`sealer_unavailable`, the page's 501), never made plain.
+pub fn this_sealer() -> Box<dyn Sealer + Send + Sync> {
+    Box::new(NoSealer)
+}
+
+/// The sealer of a machine that has none yet: seals nothing, opens nothing.
+pub struct NoSealer;
+
+impl Sealer for NoSealer {
+    fn seal(&self, _: &[u8]) -> Result<SealFile, &'static str> {
+        Err("sealer_unavailable")
+    }
+
+    fn unseal(&self, _: &SealFile) -> Result<Zeroizing<Vec<u8>>, &'static str> {
+        Err("sealer_unavailable")
+    }
+}
+
+/// aib-askpass's whole work (its `main` passes its first argument, [`SEAL_ENV`] and the data
+/// folder aibd uses, `AIBD_DATA_DIR` or the platform's): the passphrase and a newline, or none
+/// (it then prints nothing and exits 1).
+pub fn askpass_main(
+    data: Option<PathBuf>,
+    prompt: Option<String>,
+    env_seal: Option<String>,
+    sealer: &dyn Sealer,
+) -> Option<Zeroizing<Vec<u8>>> {
+    let trusted = data?.join(crate::trusted_hosts::DIR);
+    let mut out = askpass_answer(&trusted, prompt.as_deref()?, env_seal.as_deref(), sealer)?;
+    out.push(b'\n');
+    Some(out)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report

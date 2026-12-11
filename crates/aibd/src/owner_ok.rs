@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 54] = [
+pub const ACTIONS: [(&str, &str); 55] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -141,6 +141,7 @@ pub const ACTIONS: [(&str, &str); 54] = [
     ),
     (crate::managed_server::OP_ADD, "登記一台主機只給檢查連線用"),
     (crate::ez2_host::OP_ADD, "加入一台 Ez2 主機"),
+    (crate::ez2_host::OP_KEY_NEW, "建一位客戶自己的 Ez2 主機鑰匙"),
     (
         crate::site_seat::OP_WINDOW,
         "讓管理網站席在一段時間內推程式到網站",
@@ -980,6 +981,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     // a name already listed is host_name_taken before the ask
     (crate::managed_server::OP_ADD, Idle::Checked),
     (crate::ez2_host::OP_ADD, Idle::Checked),
+    // a customer that has its key answers its fingerprint before the ask; no sealer: 501 first
+    (crate::ez2_host::OP_KEY_NEW, Idle::Checked),
     // 管理網站 seat: every push / undo changes the site; every link is a new one
     (crate::site_seat::OP_WINDOW, Idle::Changes),
     // the host answers key_unknown for a key it does not hold
@@ -1098,6 +1101,8 @@ pub const WIRED: &[&str] = &[
     // a managed server registered by hand for the reach check only (6770f 11-28, ebab8 21:56)
     crate::managed_server::OP_ADD,
     crate::ez2_host::OP_ADD,
+    // a customer's own Ez2 host key, sealed (PLAN-onekey-per-customer §5)
+    crate::ez2_host::OP_KEY_NEW,
     // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202 r2): the owner's push window for one seat and site
     crate::site_seat::OP_WINDOW,
     crate::site_bind::OP_OPEN,

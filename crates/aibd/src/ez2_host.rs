@@ -29,6 +29,8 @@ pub const RUN: &str = "ez2_host_run";
 pub const REMOVE: &str = "ez2_host_remove";
 /// The owner's fingerprint before a test code is taken.
 pub const OP_ADD: &str = "host.ez2_add";
+/// The owner's fingerprint before a customer's own key is made (PLAN-onekey-per-customer §5).
+pub const OP_KEY_NEW: &str = "host.ez2_key_new";
 pub const DOES: &str = "加入一台 Ez2 主機(只能看狀態、容器狀態、用量;不能改東西)";
 
 /// aibd's key for Ez2 hosts, `<data>/trusted/<KEY>`; the test code is signed for its `.pub`.
@@ -281,17 +283,50 @@ pub struct Row {
     pub key_id: String,
     pub expires_at: u64,
     pub ca_fp: String,
+    /// The key the card is signed for (PLAN-onekey-per-customer §4): none is the shared key
+    /// [`KEY`] (every card before this field); else [`KEY`] or `ez2host-<customer>_ed25519` of
+    /// this card's own customer ([`row_key`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// The key file name a card connects with: [`KEY`] for a card with none, or the one it names
+/// when that is [`KEY`] or its own customer's key; any other name: `ez2_card_key` (R25, never a
+/// guess and never another customer's key).
+pub fn row_key(r: &Row) -> Result<String, &'static str> {
+    match r.key.as_deref() {
+        None | Some(KEY) => Ok(KEY.to_owned()),
+        Some(k) if crate::sealed_key::customer_of_key(k) == Some(r.customer.as_str()) => {
+            Ok(k.to_owned())
+        }
+        Some(_) => Err("ez2_card_key"),
+    }
 }
 
 fn dir(data: &Path) -> PathBuf {
     data.join(DIR)
 }
 
+/// The card book as it is: none there is no card; a book that does not read, or a card whose
+/// key is not its own ([`row_key`]), is `ez2_book_unreadable`, never an empty book (a write
+/// over it would lose every card; PLAN-onekey-per-customer §4).
+pub(crate) fn read_book(data: &Path) -> Result<Vec<Row>, &'static str> {
+    let text = match std::fs::read_to_string(dir(data).join(BOOK)) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(_) => return Err("ez2_book_unreadable"),
+    };
+    let rows: Vec<Row> = serde_json::from_str(&text).map_err(|_| "ez2_book_unreadable")?;
+    if rows.iter().any(|r| row_key(r).is_err()) {
+        return Err("ez2_book_unreadable");
+    }
+    Ok(rows)
+}
+
+/// The cards for a read that shows them ([`read_book`]; one that does not read shows none).
+/// Every write reads with [`read_book`] itself.
 pub(crate) fn load(data: &Path) -> Vec<Row> {
-    std::fs::read_to_string(dir(data).join(BOOK))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+    read_book(data).unwrap_or_default()
 }
 
 /// The book written whole beside itself, then renamed over (never half a book).
@@ -1331,7 +1366,17 @@ pub fn ssh_args(
         hostkey: e.hostkey.clone(),
         os: "linux".into(),
     };
-    let mut a = crate::trusted_hosts::ssh_args_file_key(&h, known, key, CONNECT_SECS)?;
+    // a customer's own key is sealed: its passphrase from aib-askpass, post-quantum only
+    let sealed = key
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(crate::sealed_key::customer_of_key)
+        .is_some();
+    let mut a = if sealed {
+        crate::trusted_hosts::ssh_args_sealed_key(&h, known, key, CONNECT_SECS)?
+    } else {
+        crate::trusted_hosts::ssh_args_file_key(&h, known, key, CONNECT_SECS)?
+    };
     let at = a.iter().position(|w| w == "--").ok_or("no_destination")?;
     // the Mac data folder is under "Application Support": quoted the way IdentityFile is
     if !crate::trusted_hosts::config_path_ok(cert) {
@@ -1352,9 +1397,19 @@ fn refuse(status: StatusCode, code: &str) -> Response {
 
 fn status_of(code: &str) -> StatusCode {
     match code {
-        "store" | "keygen_failed" | "key_unsafe" | "bad_public_key" | "system_dir_unreadable" => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
+        "store"
+        | "keygen_failed"
+        | "key_unsafe"
+        | "bad_public_key"
+        | "system_dir_unreadable"
+        | "seal_failed"
+        | "no_random"
+        | "ez2_book_unreadable"
+        | "ez2_card_key"
+        | "ez2_askpass_missing"
+        | "ez2_key_unsealed" => StatusCode::INTERNAL_SERVER_ERROR,
+        "sealer_unavailable" => StatusCode::NOT_IMPLEMENTED,
+        "ez2_key_need_own" | "ez2_key_other_customer" => StatusCode::CONFLICT,
         "ez2_code_known" => StatusCode::CONFLICT,
         c if GATE_CODES.contains(&c) => StatusCode::CONFLICT,
         "ez2_too_fast" => StatusCode::TOO_MANY_REQUESTS,
@@ -1374,13 +1429,93 @@ fn this_key(data: &Path) -> Result<String, &'static str> {
     crate::receipt_link::ensure_key_as(data, &keygen, KEY, COMMENT)
 }
 
-/// `ez2_host_key {}`: make the key once; only its fingerprint goes back.
-pub async fn key(st: AppState) -> Response {
+/// The shared key's public line when the key is here (checked as [`this_key`] checks it), never
+/// made here: a new customer gets its own key (PLAN-onekey-per-customer §5).
+fn shared_line(data: &Path) -> Option<String> {
+    let key = data.join(crate::trusted_hosts::DIR).join(KEY);
+    std::fs::symlink_metadata(key).ok()?;
+    this_key(data).ok()
+}
+
+/// A customer's own key's public line when it has one (its key file and `.pub` there); the
+/// key itself is checked where it is made and where it connects.
+fn own_line(trusted: &Path, customer: &str) -> Option<String> {
+    let f = crate::sealed_key::files(trusted, customer)?;
+    std::fs::symlink_metadata(&f.key).ok()?;
+    let line = std::fs::read_to_string(&f.public).ok()?;
+    key_of(line.trim_end())?;
+    Some(line.trim_end().to_owned())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeyRaw {
+    #[serde(rename = "type")]
+    _kind: String,
+    #[serde(default)]
+    customer: Option<String>,
+    #[serde(default)]
+    ticket: Option<String>,
+}
+
+/// `ez2_host_key {customer?, ticket?}` for the built-in page `by` (PLAN-onekey-per-customer §5):
+/// with no customer, the shared key's fingerprint when it is here (never made now:
+/// `ez2_key_need_own`); with a customer, its own key's fingerprint, made first, sealed, once the
+/// owner approved it (202 + ticket first). A machine with no sealer yet answers 501
+/// `sealer_unavailable` before any ask, and never makes a plain key. Only fingerprints go back.
+pub async fn key(st: AppState, body: Value, by: String) -> Response {
+    let Ok(req) = serde_json::from_value::<KeyRaw>(body) else {
+        return refuse(StatusCode::BAD_REQUEST, "ez2_body");
+    };
     let data = crate::registry::data_of(&st);
-    match tokio::task::spawn_blocking(move || this_key(&data))
-        .await
-        .unwrap_or(Err("store"))
-    {
+    let Some(customer) = req.customer else {
+        let line = tokio::task::spawn_blocking(move || shared_line(&data).ok_or("ez2_key_need_own"))
+            .await
+            .unwrap_or(Err("store"));
+        return key_answer(line);
+    };
+    if !crate::sealed_key::customer_ok(&customer) {
+        return refuse(StatusCode::BAD_REQUEST, "ez2_customer");
+    }
+    let trusted = data.join(crate::trusted_hosts::DIR);
+    if let Some(line) = own_line(&trusted, &customer) {
+        return key_answer(Ok(line));
+    }
+    if !crate::sealed_key::sealer_ready() {
+        return refuse(status_of("sealer_unavailable"), "sealer_unavailable");
+    }
+    let a = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_KEY_NEW,
+        resource: format!("ez2key:{customer}"),
+        params: serde_json::to_vec(&json!({ "customer": customer })).unwrap_or_default(),
+        by,
+    };
+    let Some(ticket) = req.ticket else {
+        return crate::repos::asked(&a);
+    };
+    if !crate::owner_ok::approved_for(&ticket, &a) {
+        return crate::repos::not_approved();
+    }
+    let made = tokio::task::spawn_blocking(move || {
+        let (_, keygen) = crate::test_host_web::programs()?;
+        let askpass = askpass_path().ok_or("ez2_askpass_missing")?;
+        let tool = crate::sealed_key::SshKeygen {
+            keygen,
+            askpass,
+            data,
+        };
+        let sealer = crate::sealed_key::this_sealer();
+        crate::sealed_key::ensure_customer_key(&trusted, &customer, sealer.as_ref(), &tool)
+    })
+    .await
+    .unwrap_or(Err("store"));
+    key_answer(made)
+}
+
+/// A key's public line as the page gets it: its fingerprint only.
+fn key_answer(line: Result<String, &'static str>) -> Response {
+    match line {
         Ok(line) => match key_of(&line) {
             Some(k) => {
                 let mut blob = Vec::with_capacity(51);
@@ -1417,15 +1552,51 @@ pub fn window(c: &Code) -> Value {
     })
 }
 
-/// Everything decided before the owner is asked: the code's shape, that it is this machine's key,
-/// not expired, not already here.
-pub fn check(code: &str, this_public: &str, now: u64, have: &[Row]) -> Result<Code, &'static str> {
+/// This machine's keys as [`check`] reads them: the shared key's public line (none: not here)
+/// and each customer's own key's (none: that customer has none).
+pub struct Keys<'a> {
+    pub shared: Option<String>,
+    pub own: &'a dyn Fn(&str) -> Option<String>,
+}
+
+/// Everything decided before the owner is asked (PLAN-onekey-per-customer §4, C3: the key is
+/// the code's customer's): the code's shape; signed for its customer's own key when there is
+/// one, else for the shared key only when that customer has a card on the shared key already
+/// (a renewal of a customer that has always used it), never for a new customer
+/// (`ez2_key_need_own`); the key on no card of another customer (`ez2_key_other_customer`, a
+/// hint: the host's own check is the guard); not expired, not already here. With the code, the
+/// key file name the card connects with.
+pub fn check(
+    code: &str,
+    keys: &Keys<'_>,
+    now: u64,
+    have: &[Row],
+) -> Result<(Code, String), &'static str> {
     if code.len() > 4096 {
         return Err("ez2_code_shape");
     }
     let c = read_code(code)?;
-    if key_of(this_public) != Some(c.key) {
-        return Err("ez2_code_not_this_machine");
+    let name = match (keys.own)(&c.customer) {
+        Some(own) => {
+            if key_of(&own) != Some(c.key) {
+                return Err("ez2_code_not_this_machine");
+            }
+            crate::sealed_key::key_name(&c.customer).ok_or("ez2_code_shape")?
+        }
+        None => {
+            if keys.shared.as_deref().and_then(key_of) != Some(c.key) {
+                return Err("ez2_code_not_this_machine");
+            }
+            let on_shared = |r: &Row| row_key(r).is_ok_and(|k| k == KEY);
+            if !have.iter().any(|r| r.customer == c.customer && on_shared(r)) {
+                return Err("ez2_key_need_own");
+            }
+            KEY.to_owned()
+        }
+    };
+    let same_key = |r: &Row| row_key(r).is_ok_and(|k| k == name);
+    if have.iter().any(|r| r.customer != c.customer && same_key(r)) {
+        return Err("ez2_key_other_customer");
     }
     if c.valid_before <= now {
         return Err("ez2_code_expired");
@@ -1433,7 +1604,7 @@ pub fn check(code: &str, this_public: &str, now: u64, have: &[Row]) -> Result<Co
     if have.iter().any(|r| r.code == c.code) {
         return Err("ez2_code_known");
     }
-    Ok(c)
+    Ok((c, name))
 }
 
 /// `ez2_host_add {code, ticket?}` for the built-in page `by`: 202 + ticket first, then the card.
@@ -1444,12 +1615,17 @@ pub async fn add(st: AppState, body: Value, by: String) -> Response {
     let data = crate::registry::data_of(&st);
     let (d, text) = (data.clone(), req.code.clone());
     let checked = tokio::task::spawn_blocking(move || {
-        let public = this_key(&d)?;
-        check(&text, &public, now_unix(), &load(&d))
+        let trusted = d.join(crate::trusted_hosts::DIR);
+        let own = |c: &str| own_line(&trusted, c);
+        let keys = Keys {
+            shared: shared_line(&d),
+            own: &own,
+        };
+        check(&text, &keys, now_unix(), &read_book(&d)?)
     })
     .await
     .unwrap_or(Err("store"));
-    let c = match checked {
+    let (c, key_name) = match checked {
         Ok(c) => c,
         Err(why) => return refuse(status_of(why), why),
     };
@@ -1474,10 +1650,11 @@ pub async fn add(st: AppState, body: Value, by: String) -> Response {
         key_id: c.key_id.clone(),
         expires_at: c.valid_before,
         ca_fp: c.ca_fp.clone(),
+        key: Some(key_name),
     };
     let (d, r2, line) = (data.clone(), row.clone(), c.line.clone());
     let saved = tokio::task::spawn_blocking(move || {
-        let mut rows = load(&d);
+        let mut rows = read_book(&d)?;
         if rows.iter().any(|x| x.code == r2.code) {
             return Err("ez2_code_known");
         }
@@ -1651,8 +1828,18 @@ struct IdRaw {
 /// tell), stopped at [`RUN_SECS`]: what it
 /// printed and its exit code (`None` = not started, or stopped at the limit).
 fn say(ssh: &Path, args: &[String]) -> Option<(Vec<u8>, Option<i32>)> {
+    say_env(ssh, args, &[])
+}
+
+/// [`say`] with `env` added after [`crate::hosts::child_env`] ([`askpass_env`]).
+fn say_env(
+    ssh: &Path,
+    args: &[String],
+    env: &[(&str, std::ffi::OsString)],
+) -> Option<(Vec<u8>, Option<i32>)> {
     let mut c = Command::new(ssh);
     crate::hosts::child_env(&mut c);
+    c.envs(env.iter().map(|(k, v)| (*k, v)));
     let mut child = c
         .args(args)
         .stdin(Stdio::null())
@@ -1740,6 +1927,7 @@ pub(crate) fn test_cards(data: &Path, cards: &[(&str, &str, &str, u64)]) {
             key_id: "ez2s-0a1b2c3d4e5f6071-test".into(),
             expires_at: *expires_at,
             ca_fp: String::new(),
+            key: None,
         })
         .collect();
     save(data, &rows).expect("reason: card_not_kept");
@@ -1747,6 +1935,65 @@ pub(crate) fn test_cards(data: &Path, cards: &[(&str, &str, &str, u64)]) {
     let text = format!("addr 127.0.0.1\nport {REFUSED_PORT}\nhostkey {hk}\n");
     std::fs::write(dir(data).join(ENDPOINT), text).expect("reason: endpoint_not_kept");
     assert!(endpoint_of(data).is_some() && load(data).len() == cards.len());
+}
+
+/// The environment ssh needs for a card's key: none for the shared key; for a customer's sealed
+/// key, aib-askpass beside aibd (`ez2_askpass_missing` when it is not there: never a connection
+/// without it), asked whatever the terminal, and the data folder it reads the seal under.
+fn askpass_env(
+    data: &Path,
+    key: &str,
+    askpass: Option<PathBuf>,
+) -> Result<Vec<(&'static str, std::ffi::OsString)>, &'static str> {
+    let Some(customer) = crate::sealed_key::customer_of_key(key) else {
+        return Ok(Vec::new());
+    };
+    // the seal there and of its shape before ssh is started (T3: never a run that can only
+    // fail, never another key in its place)
+    let trusted = data.join(crate::trusted_hosts::DIR);
+    let f = crate::sealed_key::files(&trusted, customer).ok_or("ez2_key_unsealed")?;
+    crate::sealed_key::read_seal(&f.seal).map_err(|_| "ez2_key_unsealed")?;
+    let askpass = askpass.ok_or("ez2_askpass_missing")?;
+    Ok(vec![
+        ("SSH_ASKPASS", askpass.into_os_string()),
+        ("SSH_ASKPASS_REQUIRE", "force".into()),
+        ("AIBD_DATA_DIR", data.as_os_str().to_owned()),
+    ])
+}
+
+/// aib-askpass beside this aibd (installed and signed with it).
+fn askpass_path() -> Option<PathBuf> {
+    let name = if cfg!(windows) {
+        "aib-askpass.exe"
+    } else {
+        "aib-askpass"
+    };
+    let p = std::env::current_exe().ok()?.parent()?.join(name);
+    std::fs::symlink_metadata(&p).ok().filter(|m| m.is_file())?;
+    Some(p)
+}
+
+/// The ssh words and environment for one action of `row`: the card's own key
+/// ([`row_key`]), its certificate, and for a customer's sealed key aib-askpass ([`askpass_env`]).
+fn card_ssh(
+    data: &Path,
+    row: &Row,
+    endpoint: &Endpoint,
+    known: &Path,
+    command: &str,
+    askpass: Option<PathBuf>,
+) -> Result<(Vec<String>, Vec<(&'static str, std::ffi::OsString)>), &'static str> {
+    let trusted = data.join(crate::trusted_hosts::DIR);
+    let key = row_key(row)?;
+    let env = askpass_env(data, &key, askpass)?;
+    let args = ssh_args(
+        endpoint,
+        known,
+        &trusted.join(&key),
+        &cert_file(data, &row.id),
+        command,
+    )?;
+    Ok((args, env))
 }
 
 pub(crate) fn gate_read(
@@ -1759,19 +2006,13 @@ pub(crate) fn gate_read(
     let trusted = data.join(crate::trusted_hosts::DIR);
     let known = trusted.join(KNOWN);
     std::fs::write(&known, format!("ez2host {}\n", endpoint.hostkey)).map_err(|_| "store")?;
-    let args = ssh_args(
-        endpoint,
-        &known,
-        &trusted.join(KEY),
-        &cert_file(data, &row.id),
-        command,
-    )?;
+    let (args, env) = card_ssh(data, row, endpoint, &known, command, askpass_path())?;
     // 3e53b REVIEW-ctlread 6: a gate is asked at most once a second per card, from the page
     // or the start-up token alike, so its audit is not washed out
     if !take_turn(&row.id, std::time::Instant::now()) {
         return Err("ez2_too_fast");
     }
-    let (out, rc) = say(&ssh, &args).ok_or("ez2_timeout")?;
+    let (out, rc) = say_env(&ssh, &args, &env).ok_or("ez2_timeout")?;
     answer_of(&out, rc)
 }
 
@@ -1791,19 +2032,14 @@ pub(crate) fn gate_put(
     let trusted = data.join(crate::trusted_hosts::DIR);
     let known = trusted.join(KNOWN);
     std::fs::write(&known, format!("ez2host {}\n", endpoint.hostkey)).map_err(|_| "store")?;
-    let args = ssh_args(
-        endpoint,
-        &known,
-        &trusted.join(KEY),
-        &cert_file(data, &row.id),
-        command,
-    )?;
+    let (args, env) = card_ssh(data, row, endpoint, &known, command, askpass_path())?;
     // one call a second per card, as gate_read (its own line: knives-ctlread CR4 anchors there)
     let at = std::time::Instant::now();
     if !take_turn(&row.id, at) {
         return Err("ez2_too_fast");
     }
-    let ran = crate::site_seat::run(&ssh, &args, Some(body), secs).ok_or("ez2_timeout")?;
+    let ran =
+        crate::site_seat::run_env(&ssh, &args, Some(body), secs, &env).ok_or("ez2_timeout")?;
     if ran.rc.is_none() {
         return Err("ez2_timeout");
     }
@@ -2000,7 +2236,7 @@ pub async fn remove(st: AppState, body: Value, by: String) -> Response {
     let data = crate::registry::data_of(&st);
     let id = req.id.clone();
     let gone = tokio::task::spawn_blocking(move || {
-        let mut rows = load(&data);
+        let mut rows = read_book(&data)?;
         let Some(i) = rows.iter().position(|r| r.id == id) else {
             return Err("ez2_host_unknown");
         };
@@ -2242,35 +2478,197 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_this_machines_unexpired_new_code_is_taken() {
-        assert!(check(CERT, MINE, FROM + 10, &[]).is_ok());
-        let other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPW6J+8Kcb9DzDq2/Eg9cOruVAEpknSGP4ysyp2Fw9q3 aib-ez2host";
-        assert_eq!(
-            check(CERT, other, FROM, &[]).err(),
-            Some("ez2_code_not_this_machine")
-        );
-        assert_eq!(
-            check(CERT, MINE, TO, &[]).err(),
-            Some("ez2_code_expired"),
-            "reason: expired"
-        );
-        let had = Row {
-            id: "z_a761b1f2e8f7082a".into(),
-            code: "a761b1f2e8f7082a".into(),
-            customer: "sonar".into(),
+    fn card(customer: &str, code: &str, key: Option<&str>) -> Row {
+        Row {
+            id: format!("z_{code}"),
+            code: code.into(),
+            customer: customer.into(),
             role: "owner".into(),
             key_id: "k".into(),
             expires_at: TO,
             ca_fp: CA.into(),
-        };
+            key: key.map(str::to_owned),
+        }
+    }
+
+    /// PLAN-onekey-per-customer T6: the code's customer decides the key. Its own key when it has
+    /// one; else the shared key only for a customer already on it; a key on another customer's
+    /// card is a hint refused; expired, known and shape as before.
+    #[test]
+    fn only_this_machines_unexpired_new_code_is_taken() {
+        let other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPW6J+8Kcb9DzDq2/Eg9cOruVAEpknSGP4ysyp2Fw9q3 aib-ez2host";
+        let mine_own = |c: &str| (c == "sonar").then(|| MINE.to_owned());
+        let other_own = |c: &str| (c == "sonar").then(|| other.to_owned());
+        let no_own = |_: &str| None;
+        fn keys<'a>(shared: Option<&str>, own: &'a dyn Fn(&str) -> Option<String>) -> Keys<'a> {
+            Keys {
+                shared: shared.map(str::to_owned),
+                own,
+            }
+        }
+        let earlier = card("sonar", "0000000000000001", None);
+        // 1. its own key: taken, the card on that key
+        let (c, name) = check(CERT, &keys(None, &mine_own), FROM + 10, &[]).unwrap();
+        assert_eq!(c.customer, "sonar");
+        assert_eq!(name, "ez2host-sonar_ed25519", "reason: own_key_not_named");
+        // T7: a renewal on its own key beside its earlier card (the same key, the same customer)
+        let renewed = card("sonar", "0000000000000009", Some("ez2host-sonar_ed25519"));
+        let (_, name) = check(CERT, &keys(None, &mine_own), FROM, &[renewed]).unwrap();
+        assert_eq!(name, "ez2host-sonar_ed25519", "reason: renewal_refused");
         assert_eq!(
-            check(CERT, MINE, FROM, &[had]).err(),
+            check(CERT, &keys(Some(MINE), &other_own), FROM, &[earlier.clone()]).err(),
+            Some("ez2_code_not_this_machine"),
+            "reason: own_key_not_compared"
+        );
+        // 2. the shared key: a customer already on it renews; a new customer does not
+        let (_, name) =
+            check(CERT, &keys(Some(MINE), &no_own), FROM, &[earlier.clone()]).unwrap();
+        assert_eq!(name, KEY, "reason: renewal_on_shared_refused");
+        assert_eq!(
+            check(CERT, &keys(Some(other), &no_own), FROM, &[earlier.clone()]).err(),
+            Some("ez2_code_not_this_machine")
+        );
+        assert_eq!(
+            check(CERT, &keys(Some(MINE), &no_own), FROM, &[]).err(),
+            Some("ez2_key_need_own"),
+            "reason: new_customer_on_shared"
+        );
+        assert_eq!(
+            check(CERT, &keys(None, &no_own), FROM, &[earlier.clone()]).err(),
+            Some("ez2_code_not_this_machine")
+        );
+        // 3. the key on another customer's card
+        let acme = card("acme", "0000000000000002", Some(KEY));
+        assert_eq!(
+            check(CERT, &keys(Some(MINE), &no_own), FROM, &[earlier.clone(), acme]).err(),
+            Some("ez2_key_other_customer"),
+            "reason: other_customer_key"
+        );
+        // expired, known, shape
+        assert_eq!(
+            check(CERT, &keys(None, &mine_own), TO, &[]).err(),
+            Some("ez2_code_expired"),
+            "reason: expired"
+        );
+        let had = card("sonar", "a761b1f2e8f7082a", None);
+        assert_eq!(
+            check(CERT, &keys(None, &mine_own), FROM, &[had]).err(),
             Some("ez2_code_known")
         );
         assert_eq!(
-            check(&"A".repeat(5000), MINE, FROM, &[]).err(),
+            check(&"A".repeat(5000), &keys(None, &mine_own), FROM, &[]).err(),
             Some("ez2_code_shape")
+        );
+    }
+
+    /// PLAN-onekey-per-customer T8: a card with no key is on the shared key; a card naming
+    /// another customer's key, or a name of another shape, makes the book unreadable, never
+    /// an empty book.
+    /// PLAN-onekey-per-customer T3 / K5: a card on a customer's key connects with that key,
+    /// sealed (askpass, post-quantum), never with the shared key; its seal gone, nothing runs
+    /// and the shared key is not used in its place.
+    #[test]
+    fn a_card_on_its_own_key_connects_with_it_or_not_at_all() {
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path();
+        let trusted = data.join(crate::trusted_hosts::DIR);
+        std::fs::create_dir_all(&trusted).unwrap();
+        let own = card("sonar", "c1", Some("ez2host-sonar_ed25519"));
+        let shared = card("sonar", "c2", None);
+        let fake_askpass = Some(data.join("aib-askpass"));
+        let known = trusted.join(KNOWN);
+        let e = Endpoint {
+            addr: "127.0.0.1".parse().unwrap(),
+            port: 9,
+            hostkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPW6J+8Kcb9DzDq2/Eg9cOruVAEpknSGP4ysyp2Fw9q3".into(),
+        };
+        // no seal: refused before any ssh, the shared key never asked instead
+        assert_eq!(
+            card_ssh(data, &own, &e, &known, "status", fake_askpass.clone()).err(),
+            Some("ez2_key_unsealed"),
+            "reason: unsealed_key_run"
+        );
+        if crate::test_host_web::programs().is_ok() {
+            assert_eq!(
+                gate_read(data, &own, &e, "status").err(),
+                Some("ez2_key_unsealed"),
+                "reason: unsealed_key_run"
+            );
+        }
+        // sealed, but no aib-askpass beside aibd: refused too
+        let (s, k) = (
+            crate::sealed_key::tests::FakeSealer::default(),
+            crate::sealed_key::tests::FakeKeygen::default(),
+        );
+        crate::sealed_key::ensure_customer_key(&trusted, "sonar", &s, &k).unwrap();
+        assert_eq!(
+            card_ssh(data, &own, &e, &known, "status", None).err(),
+            Some("ez2_askpass_missing"),
+            "reason: run_without_askpass"
+        );
+        // the shared key's card needs nothing more
+        let (b, env) = card_ssh(data, &shared, &e, &known, "status", None).unwrap();
+        assert!(env.is_empty(), "reason: shared_key_env");
+        // the card's own key, sealed, askpass in its environment
+        let (a, env) = card_ssh(data, &own, &e, &known, "status", fake_askpass.clone()).unwrap();
+        let has = |a: &[String], o: &str| a.windows(2).any(|w| w[0] == "-o" && w[1] == o);
+        assert!(
+            env.iter().any(|(k, v)| *k == "SSH_ASKPASS" && Some(v) == fake_askpass.as_ref().map(|p| p.as_os_str().to_owned()).as_ref()),
+            "reason: askpass_not_set"
+        );
+        assert!(
+            env.iter().any(|(k, v)| *k == "SSH_ASKPASS_REQUIRE" && v == "force"),
+            "reason: askpass_not_forced"
+        );
+        let own_file = trusted.join("ez2host-sonar_ed25519");
+        assert!(
+            has(&a, &format!("IdentityFile={}", crate::trusted_hosts::ssh_quoted(&own_file))),
+            "reason: card_key_not_offered"
+        );
+        assert!(
+            has(&a, &format!("KexAlgorithms={}", crate::trusted_hosts::PQ_KEX)),
+            "reason: sealed_args_not_used"
+        );
+        assert!(has(&a, "BatchMode=no"), "reason: sealed_args_not_used");
+        assert!(has(&b, "BatchMode=yes") && !b.iter().any(|w| w.starts_with("KexAlgorithms")));
+        let shared_file = trusted.join(KEY);
+        assert!(
+            has(&b, &format!("IdentityFile={}", crate::trusted_hosts::ssh_quoted(&shared_file))),
+            "reason: shared_card_key"
+        );
+    }
+
+    #[test]
+    fn a_card_names_its_own_customers_key_or_the_book_is_refused() {
+        assert_eq!(row_key(&card("sonar", "c1", None)), Ok(KEY.to_owned()));
+        assert_eq!(row_key(&card("sonar", "c1", Some(KEY))), Ok(KEY.to_owned()));
+        assert_eq!(
+            row_key(&card("sonar", "c1", Some("ez2host-sonar_ed25519"))),
+            Ok("ez2host-sonar_ed25519".to_owned())
+        );
+        for bad in ["ez2host-acme_ed25519", "../x", "delegate_ed25519", "ez2host-sonar"] {
+            assert_eq!(
+                row_key(&card("sonar", "c1", Some(bad))),
+                Err("ez2_card_key"),
+                "reason: card_key_not_checked {bad}"
+            );
+        }
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(read_book(d.path()), Ok(Vec::new()), "reason: no_book_not_empty");
+        let good = vec![card("sonar", "c1", None), card("acme", "c2", Some("ez2host-acme_ed25519"))];
+        save(d.path(), &good).unwrap();
+        assert_eq!(read_book(d.path()).unwrap(), good);
+        save(d.path(), &[card("sonar", "c1", Some("ez2host-acme_ed25519"))]).unwrap();
+        assert_eq!(
+            read_book(d.path()),
+            Err("ez2_book_unreadable"),
+            "reason: book_bad_key_read"
+        );
+        std::fs::write(dir(d.path()).join(BOOK), "not json").unwrap();
+        assert_eq!(
+            read_book(d.path()),
+            Err("ez2_book_unreadable"),
+            "reason: book_bad_read_as_empty"
         );
     }
 
@@ -2284,6 +2682,7 @@ mod tests {
             key_id: "ez2s-a761b1f2e8f7082a-test".into(),
             expires_at: TO,
             ca_fp: CA.into(),
+            key: None,
         };
         let v = shown(&r, FROM, true);
         let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
@@ -3401,6 +3800,7 @@ mod tests {
             key_id: "ez2s-0123456789abcdef-t".into(),
             expires_at: TO,
             ca_fp: CA.into(),
+            key: None,
         };
         save(&d, std::slice::from_ref(&r)).unwrap();
         assert_eq!(load(&d), [r]);
@@ -3563,6 +3963,7 @@ mod tests {
             key_id: format!("ez2s-{id}-test"),
             expires_at,
             ca_fp: CA.into(),
+            key: None,
         }
     }
 

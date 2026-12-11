@@ -604,6 +604,7 @@ mod tests {
             key_id: "k".into(),
             expires_at: exp,
             ca_fp: "SHA256:x".into(),
+            key: None,
         };
         let rows = [
             card("a", "owner", 200),
