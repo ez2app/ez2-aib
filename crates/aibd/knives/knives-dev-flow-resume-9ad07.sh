@@ -88,6 +88,16 @@ kp "    if (document.hidden || sig === PROG.drawn) return; // 藏起來不畫;�
 kp "blk.includes('\"type\":\"' + t + '\"') && blk.includes('\"project_id\":\"' + openId + '\"')" \
    "blk.includes('\"type\":\"' + t + '\"')"
 
+# FR14 (afb95 e280cb0c9 L1; 甲段其餘 完成單 r1: -shm had no knife) the file's shared-memory index
+# is left readable
+ks '    "dev-flow.sqlite-shm",' \
+   '    "dev-flow.sqlite-shm.x",' \
+   a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
+# FR15 (§B 2) any wait is taken as one after a stop: a task waiting in review is waited back for
+kr '        if !after_interruption(&db.spans_of(&open.run)?, &open) {' \
+   '        if false && !after_interruption(&db.spans_of(&open.run)?, &open) {' \
+   only_a_wait_after_an_interruption_is_a_wait_to_come_back
+
 # FR0 the control: a change to a comment only must leave every test these knives use green (R18)
 python3 -I - crates/aibd/src/dev_flow_resume.rs <<'PY'
 import subprocess, sys

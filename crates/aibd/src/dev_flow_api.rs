@@ -4834,4 +4834,27 @@ mod tests {
             "reason: writers_folder_not_ruled_out {words}"
         );
     }
+
+    /// 甲段其餘 §D (afb95 REVIEW-dev-flow-CD-a2697fd4d N3): a team row the page starts names its
+    /// writer in work (沙盒開發) and a reviewer in safe; a brand without that mode falls back to
+    /// its first; full permission (dgrs) is never what a row starts with, only the person's pick.
+    #[test]
+    fn the_team_writer_starts_in_work_and_full_permission_is_never_the_default() {
+        let js = include_str!("../../../apps/web/dist/dev-flow.js");
+        let from = js.find("function teamPick(role) {").expect("teamPick");
+        let pick = &js[from..];
+        let pick = &pick[..pick.find("\n  }\n").expect("teamPick end")];
+        assert!(
+            pick.contains("role === 'write' ? 'work' : 'safe'"),
+            "reason: writer_not_work_by_default {pick}"
+        );
+        assert!(
+            pick.contains("b.modes.includes(want) ? want : b.modes[0]"),
+            "reason: brand_without_the_mode {pick}"
+        );
+        assert!(
+            !pick.contains("'dgrs'"),
+            "reason: full_permission_by_default {pick}"
+        );
+    }
 }

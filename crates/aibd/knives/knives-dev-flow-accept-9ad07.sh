@@ -68,6 +68,35 @@ ks '        let person = self.db.last_sendback(item)?.map(|b| Back {' \
    '        let person = self.db.last_sendback(item)?.filter(|_| false).map(|b| Back {' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
 
+# The store's own test of the 不對 row (§E 2; 甲段其餘 完成單 r1: it had no knife of its own),
+# crates/aib-store/src/flow.rs run against aib-store's flow tests
+# FE11 a 不對 on a done ticket that is no longer the latest is written (DoneChanged gone; the
+# anchor is the send_back's match, five lines with $'…' as the arm is twice in the file: verified
+# by hand)
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
+   $'                Some(d) if d.id != done_id => {\n                    return refused(tx, &key, keep, FlowRefused::DoneChanged)\n                }\n                Some(_) => {}\n            }\n            let missing = back' \
+   $'                Some(d) if d.id != done_id && false => {\n                    return refused(tx, &key, keep, FlowRefused::DoneChanged)\n                }\n                Some(_) => {}\n            }\n            let missing = back' \
+   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
+   -- cargo test -p aib-store --locked --lib flow::tests::
+# FE12 a line not in force is written with the 不對 (the store's half of FE8)
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
+   '            if let Some(n) = missing {' \
+   '            if let Some(n) = missing.filter(|_| false) {' \
+   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
+   -- cargo test -p aib-store --locked --lib flow::tests::
+# FE13 (R14) item_sendbacks rows can be changed and deleted: no append-only triggers on them
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
+   '        since: 5,' \
+   '        since: 99,' \
+   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
+   -- cargo test -p aib-store --locked --lib flow::tests::
+# FE14 the writer is the first seat named, not the latest in force (the store's half of FE7)
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
+   '         ORDER BY r.rowid DESC LIMIT 1",' \
+   '         ORDER BY r.rowid LIMIT 1",' \
+   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
+   -- cargo test -p aib-store --locked --lib flow::tests::
+
 # FEP1 對 is lit with a line not ticked
 kp "    ok.disabled = left.length > 0 || ACC.busy;" \
    "    ok.disabled = ACC.busy;"
@@ -84,23 +113,35 @@ kp "        if (said !== 'approved') { ACC.okKey = ''; return accSay(said === 'n
 kp "      r = await call('POST', '/api/v1/act', Object.assign({}, body, { ticket: r.body.ticket }));" \
    "      r = await call('POST', '/api/v1/act', Object.assign({}, body, { ticket: r.body.ticket, idem_key: newKey() }));"
 
-# FE0 the control: a change to a comment only must leave every test these knives use green (R18)
-python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
+# FE0 the control: a change to a comment only must leave every test these knives use green (R18):
+# dev_flow_api's and, for FE11-FE14, aib-store's flow tests
+python3 -I - crates/aibd/src/dev_flow_api.rs crates/aib-store/src/flow.rs <<'PY'
 import subprocess, sys
-f = sys.argv[1]
-old = "/// The note a 不對 gives its writer in the flow's own voice, when the writer was there: ids and"
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE FE0 control: pattern not found once; nothing changed"); sys.exit(2)
+api, store = sys.argv[1], sys.argv[2]
+marks = [(api, "/// The note a 不對 gives its writer in the flow's own voice, when the writer was there: ids and"),
+         (store, "/// One 「不對」 by its verdict ticket's id.")]
+origs = {}
+for f, old in marks:
+    origs[f] = open(f, encoding="utf-8").read()
+    if origs[f].count(old) != 1:
+        print("KNIFE FE0 control: pattern not found once; nothing changed"); sys.exit(2)
+runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
+         "test dev_flow_api::tests::", 33),
+        (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
+         "test flow::tests::", 35)]
+ok = True
 try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
-                       capture_output=True, text=True)
+    for f, old in marks:
+        open(f, "w", encoding="utf-8").write(origs[f].replace(old, old + " (control)", 1))
+    for cmd, prefix, least in runs:
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        out = p.stdout + p.stderr
+        ran = sum(1 for ln in out.splitlines() if ln.startswith(prefix) and ln.rstrip().endswith("ok"))
+        good = p.returncode == 0 and ran >= least
+        print(f"KNIFE FE0 control {cmd[3]}: {'GREEN' if good else 'RED'} rc={p.returncode} ran_ok={ran}")
+        ok = ok and good
 finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 33
-print(f"KNIFE FE0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
+    for f, _ in marks:
+        open(f, "w", encoding="utf-8").write(origs[f])
 sys.exit(0 if ok else 1)
 PY

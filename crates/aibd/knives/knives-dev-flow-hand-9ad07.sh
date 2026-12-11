@@ -103,6 +103,12 @@ ka 'fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {' \
    'fn project_items_answer(_on: bool, opened: Opened, id: &str) -> Said { let on = true;' \
    the_plugin_off_answers_plugin_off_on_the_tree_and_its_acts
 
+# FH22 (§A 1, 甲段其餘 完成單 r1: the aibd test had no knife of its own) the tree read after a
+# reopen gives the items in another order than the one the person put them in
+ka '    let items: Vec<Value> = t.items.iter().map(item_json).collect();' \
+   '    let items: Vec<Value> = t.items.iter().rev().map(item_json).collect();' \
+   three_levels_reordered_and_put_aside_are_there_after_a_reopen
+
 # FHP1 an item's name put into the page as HTML
 kp "head.appendChild(el('span', 'dfnm', String(it.name || '')));" \
    "{ const x = el('span', 'dfnm'); x.innerHTML = String(it.name || ''); head.appendChild(x); }"
