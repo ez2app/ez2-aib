@@ -7,7 +7,7 @@
 //! And a site seat takes the owner's words only, as a host seat (afb95
 //! NOTE-site-seat-input-checklist 12-11): another seat's letter is a 403 with its words, that
 //! seat's call in a conversation is refused the same, and neither is in the site seat's box or
-//! its view of the conversation. A seat of each mode is opened as a work seat and its mode
+//! its view of the conversation. A seat of each mode is opened as a safe seat and its mode
 //! written in the store (a real site / host seat needs a host that answers): the gates read
 //! the mode from the store at each call.
 
@@ -57,7 +57,7 @@ async fn the_owner_types_to_every_seat_the_page_opens_and_a_site_seat_takes_no_o
     let mut site = String::new();
     for mode in aib_seatopen::SEAT_MODES {
         let cwd = seat_dir(dir.path(), &format!("m_{mode}"));
-        let (seat, _) = d.open("work", &cwd).await;
+        let (seat, _) = d.open("safe", &cwd).await;
         set_mode(dir.path(), &seat, mode);
         let words = format!("owner-words-{mode}");
         let r = d.act(Some(&page), &seat, &words).await;
