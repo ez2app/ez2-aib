@@ -1482,7 +1482,7 @@ pub async fn key(st: AppState, body: Value, by: String) -> Response {
     if let Some(line) = own_line(&trusted, &customer) {
         return key_answer(Ok(line));
     }
-    if let Err(answer) = key_gate(
+    if let Some(answer) = key_gate(
         &trusted,
         &customer,
         req.ticket,
@@ -1512,7 +1512,7 @@ pub async fn key(st: AppState, body: Value, by: String) -> Response {
 /// Everything [`key`] decides before a customer's key is made (afb95 REVIEW-onekey-full L1 / L3):
 /// a key path ssh shows whole (`ez2_key_path_long`), a sealer here (`sealer_unavailable`, no
 /// window asked), then the owner's window for this very customer: no ticket, asked (202); a
-/// ticket not approved for this customer's key, refused. `Ok`: make it.
+/// ticket not approved for this customer's key, refused. The answer to give, or none: make it.
 fn key_gate(
     trusted: &Path,
     customer: &str,
@@ -1521,14 +1521,15 @@ fn key_gate(
     ready: bool,
     ask: &dyn Fn(&crate::owner_ok::Ask) -> Response,
     approved: &dyn Fn(&str, &crate::owner_ok::Ask) -> bool,
-) -> Result<(), Response> {
-    let f = crate::sealed_key::files(trusted, customer)
-        .ok_or_else(|| refuse(StatusCode::BAD_REQUEST, "ez2_customer"))?;
+) -> Option<Response> {
+    let Some(f) = crate::sealed_key::files(trusted, customer) else {
+        return Some(refuse(StatusCode::BAD_REQUEST, "ez2_customer"));
+    };
     if !crate::sealed_key::key_path_fits(&f.key) {
-        return Err(refuse(status_of("ez2_key_path_long"), "ez2_key_path_long"));
+        return Some(refuse(status_of("ez2_key_path_long"), "ez2_key_path_long"));
     }
     if !ready {
-        return Err(refuse(
+        return Some(refuse(
             status_of("sealer_unavailable"),
             "sealer_unavailable",
         ));
@@ -1541,12 +1542,12 @@ fn key_gate(
         by,
     };
     let Some(key_ticket) = ticket else {
-        return Err(ask(&a));
+        return Some(ask(&a));
     };
     if !approved(&key_ticket, &a) {
-        return Err(crate::repos::not_approved());
+        return Some(crate::repos::not_approved());
     }
-    Ok(())
+    None
 }
 
 /// A key's public line as the page gets it: its fingerprint only.
@@ -4306,17 +4307,17 @@ mod tests {
                 &ask,
                 &approved,
             )
-            .map_err(|r| r.status())
+            .map(|r| r.status())
         };
         assert_eq!(
             gate("acme", Some("t-acme"), false),
-            Err(StatusCode::NOT_IMPLEMENTED),
+            Some(StatusCode::NOT_IMPLEMENTED),
             "reason: no_sealer_asked"
         );
         assert!(asked.borrow().is_empty(), "reason: no_sealer_asked");
         assert_eq!(
             gate("sonar", None, true),
-            Err(StatusCode::ACCEPTED),
+            Some(StatusCode::ACCEPTED),
             "reason: not_asked"
         );
         assert_eq!(
@@ -4326,10 +4327,10 @@ mod tests {
         );
         assert_eq!(
             gate("sonar", Some("t-acme"), true),
-            Err(StatusCode::FORBIDDEN),
+            Some(StatusCode::FORBIDDEN),
             "reason: other_customer_ticket"
         );
-        assert_eq!(gate("acme", Some("t-acme"), true), Ok(()));
+        assert_eq!(gate("acme", Some("t-acme"), true), None);
         // what key() then makes: that customer's key only
         let (s, k) = (
             crate::sealed_key::tests::FakeSealer::default(),
@@ -4367,8 +4368,8 @@ mod tests {
             let t = trusted_of_len(d.path(), "sonar", n);
             let got = key_gate(&t, "sonar", None, "page:p1".into(), true, &ask, &never);
             assert_eq!(
-                got.map_err(|r| r.status()),
-                Err(want),
+                got.map(|r| r.status()),
+                Some(want),
                 "reason: long_path_asked {n}"
             );
         }
