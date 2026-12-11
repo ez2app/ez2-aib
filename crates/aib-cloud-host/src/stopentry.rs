@@ -19,6 +19,7 @@
 //! the list in one write. `stop member` stops every entry key of the member. Linux host only;
 //! nothing here is for Windows.
 
+use crate::entryfile::EntryLine;
 use crate::stoplist::{Kind, Stopped};
 use serde_json::{json, Value};
 
@@ -28,9 +29,9 @@ pub trait EntryHost {
     fn take_entry(&mut self, tenant: &str, fp: &str) -> Result<usize, String>;
     /// Whether the entry's key file still has a line of `fp` at `tenant`.
     fn entry_in(&self, tenant: &str, fp: &str) -> Result<bool, String>;
-    /// The keys of the entry's key file lines at `tenant` that may let `member` in: `true` when
-    /// the line names them, `false` when it names no member (see [`crate::entryfile::member_keys`]).
-    fn member_entries(&self, tenant: &str, member: &str) -> Result<Vec<(String, bool)>, String>;
+    /// The entry's key file lines at `tenant` that may let `member` in: naming them, or naming
+    /// no member (see [`crate::entryfile::member_keys`]).
+    fn member_entries(&self, tenant: &str, member: &str) -> Result<Vec<EntryLine>, String>;
 }
 
 /// What a `stop computer` sheet says of the entry keys.
@@ -146,9 +147,11 @@ pub fn left_open(ask: &EntryAsk, theirs: &[EntryKey]) -> Vec<EntryKey> {
 }
 
 /// What still lets a member in at a tenant once a stop is written, out of the key file itself and
-/// not the roster (afb95 REVIEW 8bacb383fd L1): each line of the member whose key is not stopped
-/// there, nor the member. `list`: the stopped list read after the write. The exit code: 0 when
-/// none, 4 when one is open, 8 when the file or the list does not read.
+/// not the roster (afb95 REVIEW 8bacb383fd L1): each line of the member, or of no member, that the
+/// customer command still lets in, by its own rule ([`lets_in`], 0e6a93df0b L1): a stopped member
+/// closes only the lines naming them, a stopped key only the lines naming it with `--key`.
+/// `list`: the stopped list read after the write. The exit code: 0 when none, 4 when one is
+/// open, 8 when the file or the list does not read.
 pub fn open_in_file(
     host: &dyn EntryHost,
     list: Option<&Stopped>,
@@ -158,27 +161,33 @@ pub fn open_in_file(
     let Some(list) = list else {
         return (vec![json!({ "unread": "stopped_list" })], 8);
     };
-    if list.member(tenant, member) {
-        return (Vec::new(), 0);
-    }
     match host.member_entries(tenant, member) {
         Err(w) => (vec![json!({ "unread": w })], 8),
-        Ok(fps) => {
-            let open: Vec<Value> = fps
-                .iter()
-                .filter(|(fp, _)| !list.entry_key(tenant, fp))
-                .map(|(fp, named)| {
-                    let mut v = json!({ "key_end": end_of(fp), "fp": fp, "in_file": true });
-                    if !named {
-                        v["member_unread"] = json!(true);
-                    }
-                    v
-                })
-                .collect();
+        Ok(lines) => {
+            let mut open: Vec<Value> = Vec::new();
+            for l in lines.iter().filter(|l| lets_in(list, tenant, l)) {
+                if open.iter().any(|v| v["fp"] == json!(l.fp)) {
+                    continue;
+                }
+                let mut v = json!({ "key_end": end_of(&l.fp), "fp": l.fp, "in_file": true });
+                if l.member.is_none() {
+                    v["member_unread"] = json!(true);
+                }
+                if l.key.is_none() {
+                    v["key_unread"] = json!(true);
+                }
+                open.push(v);
+            }
             let rc = if open.is_empty() { 0 } else { 4 };
             (open, rc)
         }
     }
+}
+
+/// Whether the customer command lets this line in: the same rule, not a second one.
+fn lets_in(list: &Stopped, tenant: &str, l: &EntryLine) -> bool {
+    let (m, k) = (l.member.as_deref(), l.key.as_deref());
+    crate::customercmd::line_gate(list, tenant, m, k).is_ok()
 }
 
 /// The `entry` lines of keys at a tenant.
@@ -321,7 +330,8 @@ mod tests {
     #[derive(Default)]
     struct File {
         lines: BTreeSet<(String, String)>,
-        members: Vec<(String, String, String)>,
+        /// tenant, member ("" for none), key, and whether the line names it with `--key`
+        members: Vec<(String, String, String, bool)>,
         stuck: bool,
     }
 
@@ -337,19 +347,19 @@ mod tests {
         fn entry_in(&self, tenant: &str, fp: &str) -> Result<bool, String> {
             Ok(self.lines.contains(&(tenant.to_owned(), fp.to_owned())))
         }
-        fn member_entries(
-            &self,
-            tenant: &str,
-            member: &str,
-        ) -> Result<Vec<(String, bool)>, String> {
+        fn member_entries(&self, tenant: &str, member: &str) -> Result<Vec<EntryLine>, String> {
             if self.stuck {
                 return Err("entry_unread".to_owned());
             }
             Ok(self
                 .members
                 .iter()
-                .filter(|(t, m, _)| t == tenant && (m == member || m.is_empty()))
-                .map(|(_, m, f)| (f.clone(), !m.is_empty()))
+                .filter(|(t, m, ..)| t == tenant && (m == member || m.is_empty()))
+                .map(|(_, m, f, keyed)| EntryLine {
+                    fp: f.clone(),
+                    member: (!m.is_empty()).then(|| m.clone()),
+                    key: keyed.then(|| crate::entryfile::hex_of_fp(f)),
+                })
                 .collect())
         }
     }
@@ -445,10 +455,10 @@ mod tests {
     #[test]
     fn the_key_file_says_what_is_still_open() {
         let mut f = File::default();
-        f.members.push(("t-aaa".into(), "m-01".into(), fp(A)));
-        f.members.push(("t-aaa".into(), "m-01".into(), fp(B)));
-        f.members.push(("t-aaa".into(), "m-02".into(), fp(C)));
-        f.members.push(("t-bbb".into(), "m-01".into(), fp(C)));
+        f.members.push(("t-aaa".into(), "m-01".into(), fp(A), true));
+        f.members.push(("t-aaa".into(), "m-01".into(), fp(B), true));
+        f.members.push(("t-aaa".into(), "m-02".into(), fp(C), true));
+        f.members.push(("t-bbb".into(), "m-01".into(), fp(C), true));
         let none = Stopped::parse("ez2-stopped-v1\n".to_owned()).unwrap();
         let (open, rc) = open_in_file(&f, Some(&none), "t-aaa", "m-01");
         assert_eq!((open.len(), rc), (2, 4), "reason: roster_absent_not_0");
@@ -470,10 +480,18 @@ mod tests {
             "reason: stopped_member_not_open"
         );
         let mut old = File::default();
-        old.members.push(("t-aaa".into(), String::new(), fp(C)));
+        old.members.push(("t-aaa".into(), String::new(), fp(C), false));
         let (open, rc) = open_in_file(&old, Some(&none), "t-aaa", "m-01");
         assert_eq!((open.len(), rc), (1, 4), "reason: old_line_not_0");
         assert_eq!(open[0]["member_unread"], json!(true));
+        // 0e6a93df0b L1: closed only as the customer command closes it
+        let (open, rc) = open_in_file(&old, Some(&member), "t-aaa", "m-01");
+        assert_eq!((open.len(), rc), (1, 4), "reason: member_old_open");
+        let mut keyless = File::default();
+        keyless.members.push(("t-aaa".into(), "m-01".into(), fp(A), false));
+        let (open, rc) = open_in_file(&keyless, Some(&a_gone), "t-aaa", "m-01");
+        assert_eq!((open.len(), rc), (1, 4), "reason: keyless_open");
+        assert_eq!(open[0]["key_unread"], json!(true));
         assert_eq!(open_in_file(&f, None, "t-aaa", "m-01").1, 8);
         f.stuck = true;
         assert_eq!(open_in_file(&f, Some(&none), "t-aaa", "m-01").1, 8);

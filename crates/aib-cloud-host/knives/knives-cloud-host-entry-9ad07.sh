@@ -142,8 +142,11 @@ u '    if key.is_some_and(|k| !aib_cloud::roster::key_hex_ok(k)) {' '    if fals
 # OF1 a line still open says 0
 k '            let rc = if open.is_empty() { 0 } else { 4 };' \
   '            let rc = if open.is_empty() { 0 } else { 0 }; // knife' the_key_file_says_what_is_still_open
-# OF2 a stopped member's lines are said open
-k '    if list.member(tenant, member) {' '    if list.member(tenant, member) && false { // knife' the_key_file_says_what_is_still_open
+# OF2 a stopped member's lines are said open (0e6a93df0b L1: by the customer command's own rule)
+python3 -I scripts/knife.py crates/aib-cloud-host/src/customercmd.rs '    if member.is_some_and(|m| list.member(tenant, m)) {' \
+  '    if member.is_some_and(|m| list.member(tenant, m)) && false { // knife' \
+  --expect-fail stopentry::tests::the_key_file_says_what_is_still_open \
+  -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host stopentry::tests::the_key_file_says_what_is_still_open
 # OF3 another member's lines at the tenant are taken for theirs
 e '                Some(_) => continue,' '                Some(_) => true, // knife' a_members_lines_are_found
 # OF4 stop computer does not pass on what the key file still lets in
@@ -155,7 +158,20 @@ e '            if text.lines().any(|l| untenanted(l, fp)) {' \
   '            if text.lines().any(|l| untenanted(l, fp)) && false { // knife' a_line_without_its_tenant_is_named
 # OF6-OF7 (afb95 REVIEW b3c15782c L1, N1): a line written before P4-a names no member, and is open
 # OF6 a line without --member is passed over: no roster and such a line says 0
-e '                None => false,' '                None => continue, // knife' an_old_line_without_its_member_is_open
+e '                None => None,' '                None => continue, // knife' an_old_line_without_its_member_is_open
 # OF7 (N1) a key's line without a tenant is passed over when a computer is stopped
 e '            if fingerprints(l).iter().any(|f| untenanted(l, f)) {' \
   '            if fingerprints(l).iter().any(|f| untenanted(l, f)) && false { // knife' an_old_line_without_its_member_is_open
+# OF8-OF10 (afb95 REVIEW 0e6a93df0b L1): a line is closed only as the customer command closes it
+# OF8 a stopped member closes every line, the old ones naming no member too: 0, yet they let in
+k '    match host.member_entries(tenant, member) {' \
+  '    if list.member(tenant, member) { return (Vec::new(), 0); } match host.member_entries(tenant, member) { // knife' \
+  the_key_file_says_what_is_still_open
+# OF9 a stopped key closes a line that does not name it with --key
+k '    crate::customercmd::line_gate(list, tenant, m, k).is_ok()' \
+  '    crate::customercmd::line_gate(list, tenant, m, k).is_ok() && !list.entry_key(tenant, &l.fp) // knife' \
+  the_key_file_says_what_is_still_open
+# OF10 the customer command's rule is not asked: every line is open
+k '    let (m, k) = (l.member.as_deref(), l.key.as_deref());' \
+  '    let (m, k) = (l.member.as_deref(), l.key.as_deref()); if l.fp.is_empty() || true { return true; } // knife' \
+  the_key_file_says_what_is_still_open

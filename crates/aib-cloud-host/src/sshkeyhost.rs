@@ -1346,7 +1346,11 @@ impl<E: Exec> crate::stopentry::EntryHost for RealHost<E> {
         crate::entryfile::still_in(&self.paths.entry, tenant, fp).map_err(str::to_owned)
     }
 
-    fn member_entries(&self, tenant: &str, member: &str) -> Result<Vec<(String, bool)>, String> {
+    fn member_entries(
+        &self,
+        tenant: &str,
+        member: &str,
+    ) -> Result<Vec<crate::entryfile::EntryLine>, String> {
         crate::entryfile::member_keys(&self.paths.entry, tenant, member).map_err(str::to_owned)
     }
 }

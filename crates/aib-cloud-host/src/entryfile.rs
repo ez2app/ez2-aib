@@ -82,6 +82,43 @@ pub fn member_of(line: &str) -> Option<&str> {
     (!m.is_empty()).then_some(m)
 }
 
+/// The key a line's forced command names with `--key`; `None` for a comment, or a line without
+/// one (the lines written before 0f27eaa83).
+pub fn key_arg_of(line: &str) -> Option<&str> {
+    let line = line.trim_start();
+    if line.starts_with('#') {
+        return None;
+    }
+    let mut words = line.split_ascii_whitespace();
+    words.find(|w| *w == "--key")?;
+    let k = words.next()?.split('"').next()?;
+    (!k.is_empty()).then_some(k)
+}
+
+/// One line of the key file at a tenant that may let a member in: its key, and the member and
+/// the `--key` its forced command names, `None` when it names none (afb95 REVIEW 0e6a93df0b L1:
+/// whether it is closed is asked of the customer command's own rule).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryLine {
+    pub fp: String,
+    pub member: Option<String>,
+    pub key: Option<String>,
+}
+
+/// The `--key` hex of a fingerprint `SHA256:<base64>`, as the roster writes it (tests).
+#[cfg(test)]
+pub(crate) fn hex_of_fp(fp: &str) -> String {
+    use base64::Engine as _;
+    const H: &[u8; 16] = b"0123456789abcdef";
+    let raw = base64::engine::general_purpose::STANDARD_NO_PAD
+        .decode(fp.trim_start_matches("SHA256:"))
+        .unwrap_or_default();
+    raw.iter()
+        .flat_map(|b| [H[usize::from(b >> 4)], H[usize::from(b & 15)]])
+        .map(char::from)
+        .collect()
+}
+
 /// A line of `fp` whose tenant does not read: it is never taken out, and may let the key in
 /// anywhere (afb95 REVIEW 8bacb383fd N1). The roster writes none; one there is named.
 fn untenanted(line: &str, fp: &str) -> bool {
@@ -155,18 +192,17 @@ pub fn still_in(path: &Path, tenant: &str, fp: &str) -> Result<bool, &'static st
     })
 }
 
-/// The keys of the lines at `tenant` that may let `member` in, each once, whatever the roster
-/// says (afb95 REVIEW 8bacb383fd L1): `(key, true)` for a line naming the member; `(key, false)`
-/// for a line naming no member, as the lines written before P4-a do (roster.rs
-/// `entry_args_before`): whose they are cannot be told, so they are taken as open (afb95 REVIEW
-/// b3c15782c L1). `Err` when the file does not read, or has a key's line without a tenant that
-/// reads (b3c15782c N1).
+/// The lines at `tenant` that may let `member` in, each once, whatever the roster says (afb95
+/// REVIEW 8bacb383fd L1): the lines naming the member, and the lines naming no member, as those
+/// written before P4-a (roster.rs `entry_args_before`): whose they are cannot be told (b3c15782c
+/// L1). Each with the member and the `--key` it names. `Err` when the file does not read, or has
+/// a key's line without a tenant that reads (b3c15782c N1).
 pub fn member_keys(
     path: &Path,
     tenant: &str,
     member: &str,
-) -> Result<Vec<(String, bool)>, &'static str> {
-    let mut out: Vec<(String, bool)> = Vec::new();
+) -> Result<Vec<EntryLine>, &'static str> {
+    let mut out: Vec<EntryLine> = Vec::new();
     if let Before::Was(b) = read_before(path)? {
         for l in String::from_utf8_lossy(&b).lines() {
             if fingerprints(l).iter().any(|f| untenanted(l, f)) {
@@ -176,14 +212,19 @@ pub fn member_keys(
                 continue;
             }
             let named = match member_of(l) {
-                Some(m) if m == member => true,
+                Some(m) if m == member => Some(m.to_owned()),
                 Some(_) => continue,
-                None => false,
+                None => None,
             };
-            for f in fingerprints(l) {
-                match out.iter_mut().find(|(k, _)| *k == f) {
-                    Some(seen) => seen.1 |= named,
-                    None => out.push((f, named)),
+            for fp in fingerprints(l) {
+                let key = key_arg_of(l).map(str::to_owned);
+                let e = EntryLine {
+                    fp,
+                    member: named.clone(),
+                    key,
+                };
+                if !out.contains(&e) {
+                    out.push(e);
                 }
             }
         }
@@ -207,6 +248,14 @@ mod tests {
 
     fn fp(body: &str) -> String {
         fingerprints(&format!("ssh-ed25519 {body}"))[0].clone()
+    }
+
+    /// Each line's key, and whether it names the member.
+    fn named(got: Result<Vec<EntryLine>, &str>) -> Vec<(String, bool)> {
+        got.unwrap()
+            .into_iter()
+            .map(|e| (e.fp, e.member.is_some()))
+            .collect()
     }
 
     fn line(tenant: &str, body: &str, member: &str) -> String {
@@ -328,10 +377,18 @@ mod tests {
         .concat();
         let (_d, f, _) = set(&text);
         assert_eq!(
-            member_keys(&f, "t-aaa", "m-01"),
-            Ok(vec![(fp(A), true), (fp(B), true)])
+            named(member_keys(&f, "t-aaa", "m-01")),
+            vec![(fp(A), true), (fp(B), true)]
         );
         assert_eq!(member_keys(&f, "t-ccc", "m-01"), Ok(Vec::new()));
+        let hex = hex_of_fp(&fp(A));
+        let keyed = format!(
+            "command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --key {hex} --member m-01\",restrict ssh-ed25519 {A} m-01\n"
+        );
+        let (_d, f, _) = set(&keyed);
+        let got = member_keys(&f, "t-aaa", "m-01").unwrap();
+        assert_eq!(got[0].key, Some(hex.clone()), "reason: key_read");
+        assert_eq!(crate::customercmd::fp_of_hex(&hex), Some(fp(A)));
         assert_eq!(member_of(&line("t-aaa", A, "m-01")), Some("m-01"));
         let (_d, f, _) = set("");
         fs::remove_file(&f).unwrap();
@@ -352,8 +409,8 @@ mod tests {
         let text = [line("t-aaa", A, "m-02"), old, line("t-aaa", B, "m-01")].concat();
         let (_d, f, _) = set(&text);
         assert_eq!(
-            member_keys(&f, "t-aaa", "m-01"),
-            Ok(vec![(fp(C), false), (fp(B), true)]),
+            named(member_keys(&f, "t-aaa", "m-01")),
+            vec![(fp(C), false), (fp(B), true)],
             "reason: old_line_open"
         );
         let plain = format!("ssh-ed25519 {C} plain\n");

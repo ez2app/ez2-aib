@@ -581,7 +581,7 @@ fn stopped_now() -> Result<Stopped, String> {
 }
 
 /// `SHA256:…` of a key whose sha256 is `hex` (64 lowercase hex).
-fn fp_of_hex(hex: &str) -> Option<String> {
+pub(crate) fn fp_of_hex(hex: &str) -> Option<String> {
     use base64::Engine as _;
     if !aib_cloud::roster::key_hex_ok(hex) {
         return None;
@@ -608,6 +608,18 @@ fn stop_gate(
         // a key of one site names no tenant: only the list's reading is asked of it here
         return Ok(());
     };
+    line_gate(&list, tenant, member, key)
+}
+
+/// The rule of [`stop_gate`] once the list reads, for a line at `tenant`: the member it names
+/// stopped there, or the key it names, refuses it. A stop of a computer asks it of every line
+/// left in the entry's key file (afb95 REVIEW 0e6a93df0b L1), so both say the same.
+pub(crate) fn line_gate(
+    list: &Stopped,
+    tenant: &str,
+    member: Option<&str>,
+    key: Option<&str>,
+) -> Result<(), (u8, &'static str)> {
     if member.is_some_and(|m| list.member(tenant, m)) {
         return Err((2, "refused"));
     }

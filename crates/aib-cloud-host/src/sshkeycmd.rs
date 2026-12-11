@@ -2663,12 +2663,16 @@ pub(crate) mod tests {
             &self,
             tenant: &str,
             member: &str,
-        ) -> Result<Vec<(String, bool)>, String> {
+        ) -> Result<Vec<crate::entryfile::EntryLine>, String> {
             Ok(self
                 .entry_file
                 .iter()
                 .filter(|(t, m, _)| t == tenant && m == member)
-                .map(|(_, _, k)| (k.clone(), true))
+                .map(|(_, m, k)| crate::entryfile::EntryLine {
+                    fp: k.clone(),
+                    member: Some(m.clone()),
+                    key: Some(crate::entryfile::hex_of_fp(k)),
+                })
                 .collect())
         }
     }
