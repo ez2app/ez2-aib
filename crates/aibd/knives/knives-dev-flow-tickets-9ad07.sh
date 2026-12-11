@@ -140,7 +140,7 @@ for f, old in marks:
     if origs[f].count(old) != 1:
         print("KNIFE FTK0 control: pattern not found once; nothing changed"); sys.exit(2)
 runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
-         "test dev_flow_api::tests::", 40),
+         "test dev_flow_api::tests::", 43),
         (["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_tickets::tests::"],
          "test dev_flow_tickets::tests::", 10)]
 ok = True

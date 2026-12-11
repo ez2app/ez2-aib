@@ -127,6 +127,28 @@ ka '        FlowRefused::Stale(_) => KeptUnderKey::Yes,' \
 ka '        FlowRefused::ItemMissing => KeptUnderKey::No,' \
    '        FlowRefused::ItemMissing => KeptUnderKey::Yes,' \
    a_stale_edit_is_kept_and_a_missing_item_is_not
+# FA29 (7, R25) a machine with no window takes the 對 as approved: the verdict is written, not
+# 403 owner_check_unavailable (1.2 完成單 r1: the no-window half had no knife)
+ka '            Asked::Unavailable(why) => WindowSaid::Unavailable(why),' \
+   '            Asked::Unavailable(_why) => WindowSaid::Approved,' \
+   the_verdict_ok_asks_the_window_and_a_no_or_a_timeout_is_no_verdict
+# FA30 (12, R2, the never-polls half) the page reads the list again every 2 s on its own timer
+python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
+   '  function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); }' \
+   '  function poke() { clearTimeout(PUSH.t); PUSH.t = setInterval(load, 2000); }' \
+   --expect-fail the_page_waits_for_owner_answer_and_never_polls \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::
+# FA31 (12, R2, the never-polls half) the page asks the owner check's own route instead of waiting
+# for owner.answer
+python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
+   '  function pokeProg() { clearTimeout(PROG.t); PROG.t = setTimeout(loadProg, 250); }' \
+   '  function pokeProg() { clearTimeout(PROG.t); PROG.t = setTimeout(loadProg, 250); fetch("/api/v1/owner/state"); }' \
+   --expect-fail the_page_waits_for_owner_answer_and_never_polls \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::
+# FA32 (the item read) the roles are answered each under the other's name
+ka '            "roles": { "write": write, "review": review },' \
+   '            "roles": { "write": review, "review": write },' \
+   an_item_is_read_with_its_tickets_and_roles
 
 # FA27 (9, R26 a field added) the contract test stays green when an act takes one more key
 python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
@@ -167,7 +189,7 @@ finally:
     open(f, "w", encoding="utf-8").write(orig)
 out = p.stdout + p.stderr
 ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 19
+ok = p.returncode == 0 and ran >= 22
 print(f"KNIFE FA0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY
