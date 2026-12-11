@@ -529,6 +529,11 @@ fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "step_moved",
             "the task moved while the ticket was checked; file it again",
         ),
+        FlowRefused::DoneSentBack => (
+            StatusCode::CONFLICT,
+            "done_sent_back",
+            "this done ticket was sent back (不對); 對 waits for the writer's next done ticket",
+        ),
     };
     let mut v = json!({ "code": code, "message": message });
     if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
@@ -561,6 +566,7 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::AlreadySkipped => KeptUnderKey::Yes,
         FlowRefused::LineMissing(_) => KeptUnderKey::Yes,
         FlowRefused::StepMoved => KeptUnderKey::No,
+        FlowRefused::DoneSentBack => KeptUnderKey::No,
     }
 }
 
@@ -1836,6 +1842,13 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
         })
         .to_string();
         return send_back_answer(cx, &db, &item, done.id, t, failed, key);
+    }
+    // 18992 31t r1 N3: 對 on a done the person sent back waits for the writer's next done (no
+    // window asked); the verdict's own transaction says so again
+    let back = db.last_sendback(&item.id).map_err(read_failed)?;
+    if back.is_some_and(|b| b.done_ticket == done.id) {
+        let (status, v) = refusal_of(&FlowRefused::DoneSentBack);
+        return Ok(with_request_id(status, v));
     }
     let project = db
         .project(&item.project)
@@ -3801,6 +3814,29 @@ mod tests {
         ok(h.seat(C, &two_line_done(&item, "done again", "d2")));
         let read = ok(item_answer(true, Ok(h.db.clone()), &item));
         assert_eq!(read["sent_back"]["open"], false);
+    }
+
+    /// 18992 31t r1 N3: after 不對 on a done, 對 on that same done is 409 `done_sent_back`, no
+    /// window asked and nothing written; the writer's next done answers the 不對 and 對 asks
+    /// the window again (the other side, R18).
+    #[test]
+    fn an_ok_after_a_not_ok_on_the_same_done_is_refused() {
+        let h = here();
+        let item = h.done_item();
+        ok(h.page(&accept(&item, VERDICT_NOT_OK, "n1")));
+        let _ = h.told();
+        let got = h.page(&accept(&item, VERDICT_OK, "o1"));
+        assert_eq!(
+            code(&got),
+            (StatusCode::CONFLICT, "done_sent_back".to_owned()),
+            "reason: ok_after_not_ok"
+        );
+        assert!(h.shown().is_empty(), "reason: window_asked_for_a_sent_back_done");
+        assert_eq!(h.verdicts(&item), 1, "reason: ok_written_after_not_ok");
+        assert!(h.db.request(PAGE, "o1").expect("request").is_none());
+        ok(h.seat(A, &file(&item, "done", "done again", "d2")));
+        asked(h.page(&accept(&item, VERDICT_OK, "o2")));
+        assert_eq!(h.shown().len(), 1, "reason: no_window_on_the_new_done");
     }
 
     /// 甲段其餘 §E: the writer not there (archived) is not told: the 不對 is written with its

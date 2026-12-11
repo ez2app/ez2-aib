@@ -700,6 +700,17 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "已退回、但退回的通知還沒送到寫的 AI;AIB 下次啟動或外掛重新打開時會再送(18992 31t r1 L1)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js a_back_sending 同字"
+    },
+    {
+      "key": "ui.devflow.sent_back_first",
+      "zh-TW": "已經按過「不對」",
+      "en": "Already sent back",
+      "ja": "すでに差し戻し済み",
+      "ko": "이미 되돌려 보냄",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "同一張完成單按過「不對」之後不能再按「對」,等寫的 AI 交新的完成單(18992 31t r1 N3)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js a_sent_back_first 同字"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

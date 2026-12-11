@@ -640,6 +640,12 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ax.accOpen(it); await new Promise((res) => setImmediate(res));
       box = ax.accBox(it);
       ok(texts(box).includes(wait) && texts(box).includes('<b>fell</b>'), 'reason: devflow_sent_back_not_shown ' + texts(box));
+      // 18992 31t r1 N3:這張已按過不對 → 「對」灰著;AIB 回 done_sent_back 時說等新的完成單
+      ax.ACC.checked = { 1: true, 3: true };
+      ok(okBtn(ax.accBox(it)).disabled, 'reason: devflow_ok_lit_after_not_ok');
+      ax.calls = []; ax.answer = 'approved'; ax.replies = [{ ok: false, status: 409, code: 'done_sent_back', body: { code: 'done_sent_back' } }];
+      await ax.accOk(it);
+      ok(ax.ACC.note === W.a_sent_back_first, 'reason: devflow_done_sent_back_not_said ' + ax.ACC.note);
     })());
   }
   // 從外掛頁打開(左邊選單不加):開著才有連結,四語

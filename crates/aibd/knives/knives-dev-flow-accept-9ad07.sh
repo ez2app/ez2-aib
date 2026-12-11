@@ -23,6 +23,8 @@ kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow.rs "$1" "$2" --expec
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 ks() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kst() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::tests::; }
 kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \
          -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
@@ -84,6 +86,10 @@ ka '            *cx.tell.borrow_mut() = told_after(steps, &row.item);' \
 ks '    matches!(store.seat(seat), Ok(Some(s)) if s.state == aib_store::ARCHIVED)' \
    '    matches!(store.seat(seat), Ok(Some(s)) if s.state == aib_store::ARCHIVED && false)' \
    a_not_ok_to_an_archived_writer_reaches_the_writer_named_after
+# FE19 (18992 31t r1 N3) 對 on a done the person sent back asks the window and is written
+ka '    if back.is_some_and(|b| b.done_ticket == done.id) {' \
+   '    if back.is_some_and(|b| b.done_ticket == done.id) && false {' \
+   an_ok_after_a_not_ok_on_the_same_done_is_refused
 
 # The store's own test of the 不對 row (§E 2; 甲段其餘 完成單 r1: it had no knife of its own),
 # crates/aib-store/src/flow.rs run against aib-store's flow tests
@@ -113,6 +119,11 @@ python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
    '         ORDER BY r.rowid LIMIT 1",' \
    --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
    -- cargo test -p aib-store --locked --lib flow::tests::
+# FE20 (18992 31t r1 N3, the store's half of FE19) the verdict's transaction writes 對 on a done
+# sent back
+kst '            if done_sent_back_in(&tx, &done_id)? {' \
+   '            if done_sent_back_in(&tx, &done_id)? && false {' \
+   a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table
 
 # FEP1 對 is lit with a line not ticked
 kp "    ok.disabled = left.length > 0 || ACC.busy;" \
@@ -135,6 +146,9 @@ kp "    if (b.writer_archived === true) return fill(W.a_back_gone, { who });" \
 # FEP7 (L1) the page says 已退回給 before the note reached the writer
 kp "    return b.told ? fill(W.a_back_sending, { who }) : fill(W.a_back_wait, { who });" \
    "    return b.told ? fill(W.a_back_told, { who, list }) : fill(W.a_back_wait, { who });"
+# FEP8 (N3) 對 is lit on a done sent back
+kp "    if (sb && typeof sb === 'object' && sb.open) ok.disabled = true; // 這張已按過不對(18992 31t r1 N3):等新的完成單" \
+   "    if (false) ok.disabled = true;"
 
 # FE0 the control: a change to a comment only must leave every test these knives use green (R18):
 # dev_flow_api's and, for FE11-FE14, aib-store's flow tests
