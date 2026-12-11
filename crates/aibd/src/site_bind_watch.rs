@@ -364,13 +364,10 @@ mod tests {
         assert!(last.is_some(), "reason: unread_rounds_never_stop");
         assert_eq!(last, Some("ez2_timeout"), "reason: last_code_lost");
         assert!(m.is_empty(), "reason: count_kept_after_stop");
-        // sshd's longest drop of a source (600 s) stops nothing
-        assert_eq!(after(&mut m, "p", &u, 0), None);
-        assert_eq!(after(&mut m, "p", &u, 600), None, "reason: penalty_stops");
-        // one seat's time is not another's
+        // one seat's time is not another's: t's first round, the time after s's first one (aeb5c L1)
         assert_eq!(after(&mut m, "s", &u, 5000), None);
         assert_eq!(
-            after(&mut m, "t", &u, 5000 + UNREAD_SECS - 1),
+            after(&mut m, "t", &u, 5000 + UNREAD_SECS),
             None,
             "reason: counts_shared"
         );
@@ -381,6 +378,9 @@ mod tests {
             "reason: no_waits"
         );
         assert!(!m.contains_key("s"), "reason: count_kept_after_no");
+        // sshd's longest drop of a source (600 s) stops nothing
+        assert_eq!(after(&mut m, "p", &u, 0), None);
+        assert_eq!(after(&mut m, "p", &u, 600), None, "reason: penalty_stops");
     }
 
     /// Exit 0 and no line is the gate's list of a card with no site: the seat's site is not on it,

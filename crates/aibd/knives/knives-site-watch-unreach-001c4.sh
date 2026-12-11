@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # WU2b runs the real ssh to a port nobody listens on
-# WU1–WU9 (12-11, aeb5c / 5b560 after r21d 第 13 格: a bound site seat stopped as ez2_refused two
+# WU1–WU10 (12-11, aeb5c / 5b560 after r21d 第 13 格: a bound site seat stopped as ez2_refused two
 # minutes after its start, the host not shown to have said no). A card call's answer is a no only
 # when the gate says gate_refused; nothing said (ssh did not reach it) or a bad exit without it is
 # not known, ez2_unreachable; exit 0 with nothing said is a list with no site (r3, aeb5c M1); a running
@@ -32,3 +32,5 @@ kl crates/aibd/src/site_bind_watch.rs '    if let Some(c) = ends(got) {' '    if
 kl crates/aibd/src/ez2_host.rs '    if rc != Some(0) {' '    if lines.is_empty() || rc != Some(0) {' site_bind_watch::tests::an_empty_list_is_a_site_not_on_the_card
 # WU9 the stop after the time always says ez2_unreachable, not the last round's code (aeb5c L1; red on last_code_lost)
 kl crates/aibd/src/site_bind_watch.rs '    Some(code)' '    Some(code).and(Some("ez2_unreachable"))' site_bind_watch::tests::a_seat_is_stopped_only_after_minutes_without_the_host
+# WU10 one time for all seats: another seat's first unread round counted from this one's (aeb5c r3 L1; red on counts_shared)
+kl crates/aibd/src/site_bind_watch.rs '    let since = *missed.entry(seat.to_owned()).or_insert(now);' '    let since = *missed.entry(String::new()).or_insert(now);' site_bind_watch::tests::a_seat_is_stopped_only_after_minutes_without_the_host
