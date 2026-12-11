@@ -256,6 +256,21 @@ pub static DEV_FLOW_SUMMARY_WAIT: Timer = Timer::operation(
      thread (18992 r1 L1)",
 );
 
+/// AI Dev Flow (FLOW 乙段 6.3 合版後清理 做法 r2 §2): an item's after-merge cleanup coming due
+/// and the trash's seven days (crate::dev_flow_afterclean).
+pub static DEV_FLOW_CLEAN_DUE: Timer = Timer::operation(
+    "dev_flow.clean_due",
+    secs(86_400),
+    secs(86_400),
+    "only while an AI Dev Flow small item waits for its after-merge cleanup (合版後清理, FLOW \
+     6.3): merged and accepted, its 24 hours on the wall clock not passed, or a file or \
+     branch in the trash its 7 days; its own thread, each round one operation to the earliest \
+     of those, a 合回, a verdict, a confirm or a restore wakes it; at the time the item's list \
+     is made (nothing deleted until the person confirms) or the trash's own purge takes the \
+     file, a branch checked again in full first; nothing waiting, no thread (R2, R13; 做法 r2 \
+     §2-§3)",
+);
+
 /// The first resident timer: off unless AIBD_DRIVE_WAKE=1 (crate::drive_wake), so an idle
 /// aibd that was not asked for it still has no wakeups.
 pub static DRIVE_WAKE: Timer = Timer::resident(
@@ -606,6 +621,7 @@ pub static ALL: &[&Timer] = &[
     &DEV_FLOW_RESOURCE_WAIT,
     &DEV_FLOW_ALIVE,
     &DEV_FLOW_SUMMARY_WAIT,
+    &DEV_FLOW_CLEAN_DUE,
     &DRIVE_WAKE,
     &DRIVE_WAKE_CHILD_WAIT,
     &DRIVE_REFRESH,

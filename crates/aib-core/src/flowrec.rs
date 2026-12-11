@@ -207,12 +207,18 @@ pub mod event {
     pub const ROLLBACK_STARTED: &str = "dev_flow.rollback.started";
     /// A 一鍵退回 ended (FLOW 6.2.2): ids, how it ended and the heads it made.
     pub const ROLLBACK_ENDED: &str = "dev_flow.rollback.ended";
+    /// A small item merged in and accepted 24 hours ago has a cleanup list (FLOW 乙段 6.3.2):
+    /// ids and counts only.
+    pub const AFTERCLEAN_DUE: &str = "dev_flow.afterclean.due";
+    /// An after-merge cleanup moved on: confirmed, restored, purged after seven days, a branch
+    /// deleted or kept (FLOW 乙段 6.3.3): ids and result codes only, never a path.
+    pub const AFTERCLEAN_CHANGED: &str = "dev_flow.afterclean.changed";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 30] = [
+    pub const ALL: [&str; 32] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -239,6 +245,8 @@ pub mod event {
         WAIT_ANSWERED,
         ROLLBACK_STARTED,
         ROLLBACK_ENDED,
+        AFTERCLEAN_DUE,
+        AFTERCLEAN_CHANGED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

@@ -78,6 +78,9 @@ pub struct DoneForm {
     pub ran: String,
     pub read_only: String,
     pub platforms: String,
+    /// FLOW 6.3 §1: what the AI says it left in its copy (AI 說的), checked when filed.
+    #[serde(default)]
+    pub extra_left: Vec<crate::dev_flow_afterclean::Extra>,
 }
 
 /// One line of 怎麼試 as a reviewer found it.

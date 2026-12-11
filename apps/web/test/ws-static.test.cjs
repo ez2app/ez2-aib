@@ -8719,6 +8719,30 @@ const shortcutChecks = (async () => {
   ok(!inner.length, 'reason: four_shows_internal_name ' + inner.join(' | '));
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfrbbox\{[^}]*border:1px solid var\(--line\)/.test(css), 'reason: four_css_new_colour');
 }
+// 15h. 乙段 6.3 合版後清理(dev-flow-afterclean.js,做法 r2;R2、R15、R16、R22、R23、R24、R25):路徑、分支、AI 說的只走 textContent;
+//      不輪詢,只在 dev_flow.afterclean.* 事件與回到前景時重讀;清之前一定再按一次確定(不用 window.confirm),走 3.4 的 dev_flow_cleanup_confirm;
+//      AI 說的只寫成「AI 說」;沒辦法核的那份照實寫原因;四語同一組字、畫面不出現內部名字
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-afterclean.js'), css = read('apps/web/dist/dev-flow.css');
+  new vm.Script(js, { filename: 'dev-flow-afterclean.js' }); n++;
+  ok(/<script src="dev-flow-afterclean\.js" defer><\/script>/.test(html) && html.includes('id="dfAc" hidden') && !/\sstyle=/.test(html), 'reason: afterclean_page_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && js.includes("li.appendChild(el('span', 'dfnm', String(e.name || '')));") && js.includes("li.appendChild(el('p', 'dfbody dfsaid', fill(W.said, { text: e.said })));"), 'reason: afterclean_words_not_text');
+  ok(!/setInterval|setTimeout|EventSource|Date\.now|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_PREFIX = 'dev_flow.afterclean.';") && js.includes("if (blk.includes('\"type\":\"' + EV_PREFIX)) load();"), 'reason: afterclean_polls');
+  ok(!/window\.confirm|\bconfirm\(/.test(js.replace(/confirmList\(|W\.confirm/g, '')) && js.includes("else if (S.sure === l.list_id) {") && js.includes("{ type: 'dev_flow_cleanup_confirm', list_id: l.list_id }"), 'reason: afterclean_confirm_not_two_steps');
+  ok(js.includes("{ type: 'dev_flow_afterclean_list', item }") && js.includes("{ type: 'dev_flow_afterclean_restore', id }"), 'reason: afterclean_acts_differ');
+  ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.e_net); return null; }"), 'reason: afterclean_idem_key_reuse_wrong');
+  ok(js.includes("if (cant) { box.appendChild(el('p', 'dfwarn', fill(W.cannot, { why: word('w_', WHYS, cant.why) }))); return box; }"), 'reason: afterclean_cannot_check_hidden');
+  const box = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } };
+  const wsrc = (js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0];
+  vm.createContext(box); vm.runInContext(wsrc + 'this.W_ALL = W_ALL;', box);
+  const L = box.W_ALL || {}, keys = Object.keys(L['zh-TW'] || {}).sort().join();
+  ok(keys.length > 0 && ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l] && Object.keys(L[l]).sort().join() === keys), 'reason: afterclean_words_not_in_four_languages');
+  const inner = ['zh-TW', 'en', 'ja', 'ko'].flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席/.test(v));
+  ok(!inner.length, 'reason: afterclean_shows_internal_name ' + inner.join(' | '));
+  const g = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')), terms = g.terms.filter((t) => t.key.startsWith('ui.devflow.afterclean.'));
+  ok(terms.length === Object.keys(L['zh-TW'] || {}).length && terms.every((t) => ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l][t.key.slice(22)] === t[l])), 'reason: afterclean_glossary_differs');
+  ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfacbox\{[^}]*border:1px solid var\(--line\)/.test(css), 'reason: afterclean_css_new_colour');
+}
 // 全頁拖檔防護(aeb5c REVIEW-b42 N、REVIEW-dropguard-41798958e6 N1–N3;9ad07 12-07):共用 dropguard.js,每一頁都載;只有能放的地方顯示可放;提示寫原因
 {
   const dg = read('apps/web/dist/dropguard.js');

@@ -169,6 +169,18 @@
 //! added, with the same three triggers. [`V_FOUR`] is the step after [`V_SUMMARY`]
 //! (`from < V_FOUR`).
 //!
+//! **Version 16, [`V_CLEAN_DUE`]** (FLOW 乙段 6.3 合版後清理 做法 r2; aeb5c r1/r2, afb95 r1/r2; 15
+//! is 6.2's [`V_FOUR`]): what a seat leaves behind once its small item is merged in.
+//! `worktree_lists`: the seat's copy listed when a ticket is claimed and when it is handed in
+//! (files no index names, the copy's own branches; aibd's own JSON and its SHA-256).
+//! `afterclean_marks`: what happened to an item here, a row each (`merged`: 合回 and the head
+//! it left, the 主線 a branch is held to; `listed`: a cleanup list made for it; `confirmed`).
+//! `file_trash`: a file moved into AIB's trash, under a name aibd made, with where it was.
+//! `branch_trash`: a branch of a seat's copy waiting seven days to be deleted, at the head it had.
+//! `trash_ends`: how one of those ended (restored, purged, deleted, kept and why), once a row.
+//! All five only added, with the same three triggers. [`V_CLEAN_DUE`] is the step after
+//! [`V_FOUR`] (`from < V_CLEAN_DUE`).
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -211,8 +223,11 @@ pub const V_SUMMARY: i64 = 14;
 /// usage counted, a rollback and its end), after [`V_SUMMARY`]; named so a later merge renumbers
 /// it in one place, the steps staying in [`migrate`]'s order.
 pub const V_FOUR: i64 = 15;
+/// The version that made the after-merge cleanup tables (FLOW 乙段 6.3), after [`V_FOUR`];
+/// named so a later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
+pub const V_CLEAN_DUE: i64 = 16;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_FOUR;
+pub const FLOW_SCHEMA: i64 = V_CLEAN_DUE;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -868,6 +883,66 @@ CREATE TABLE rollback_ends (
 );
 ";
 
+/// Version [`V_CLEAN_DUE`] (FLOW 乙段 6.3 做法 r2 §1-§3). A list's `kind` is `claim` or `done`,
+/// `list_json` aibd's own listing of the seat's copy and `sha256` its hex SHA-256. A mark's
+/// `kind` is `merged` (`ref` the head 合回 left), `listed` or `confirmed` (`ref` the list id). A
+/// file's `trash_name` is `<unix>-flow-<item>-<n>` in AIB's trash (afb95 r1 L2), `orig_path` the
+/// path under the copy it came from; `sha256` empty for a file too large to read whole. A
+/// branch row is the copy's branch and the head it had when confirmed (afb95 r2 N2). An end's
+/// `trash_row` is a `file_trash` or `branch_trash` id, `result` what happened, `why` the reason
+/// code.
+const TABLES_CLEAN_DUE: &str = "
+CREATE TABLE worktree_lists (
+    id        TEXT PRIMARY KEY,
+    item      TEXT NOT NULL,
+    ticket    TEXT NOT NULL,
+    seat      TEXT NOT NULL,
+    kind      TEXT NOT NULL,
+    list_json TEXT NOT NULL,
+    sha256    TEXT NOT NULL,
+    at        TEXT NOT NULL
+);
+CREATE INDEX worktree_lists_of ON worktree_lists (item);
+CREATE TABLE afterclean_marks (
+    id    TEXT PRIMARY KEY,
+    item  TEXT NOT NULL,
+    kind  TEXT NOT NULL,
+    ref   TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    at    TEXT NOT NULL
+);
+CREATE INDEX afterclean_marks_of ON afterclean_marks (item);
+CREATE TABLE file_trash (
+    id         TEXT PRIMARY KEY,
+    item       TEXT NOT NULL,
+    list       TEXT NOT NULL,
+    seat       TEXT NOT NULL,
+    trash_name TEXT NOT NULL UNIQUE,
+    orig_path  TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    sha256     TEXT NOT NULL,
+    at_ms      INTEGER NOT NULL,
+    at         TEXT NOT NULL
+);
+CREATE TABLE branch_trash (
+    id     TEXT PRIMARY KEY,
+    item   TEXT NOT NULL,
+    list   TEXT NOT NULL,
+    seat   TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    sha    TEXT NOT NULL,
+    at_ms  INTEGER NOT NULL,
+    at     TEXT NOT NULL
+);
+CREATE TABLE trash_ends (
+    id        TEXT PRIMARY KEY,
+    trash_row TEXT NOT NULL UNIQUE,
+    result    TEXT NOT NULL,
+    why       TEXT,
+    at        TEXT NOT NULL
+);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -1114,6 +1189,33 @@ const SUMMARY_COLS: &[&str] = &[
     "journaled",
 ];
 const GO_COLS: &[&str] = &["id", "summary", "seen", "who", "at"];
+const WT_LIST_COLS: &[&str] = &[
+    "id",
+    "item",
+    "ticket",
+    "seat",
+    "kind",
+    "list_json",
+    "sha256",
+    "at",
+];
+const AC_MARK_COLS: &[&str] = &["id", "item", "kind", "ref", "at_ms", "at"];
+const FILE_TRASH_COLS: &[&str] = &[
+    "id",
+    "item",
+    "list",
+    "seat",
+    "trash_name",
+    "orig_path",
+    "size",
+    "sha256",
+    "at_ms",
+    "at",
+];
+const BRANCH_TRASH_COLS: &[&str] = &[
+    "id", "item", "list", "seat", "branch", "sha", "at_ms", "at",
+];
+const TRASH_END_COLS: &[&str] = &["id", "trash_row", "result", "why", "at"];
 const PLAN_COLS: &[&str] = &[
     "id",
     "project",
@@ -1177,7 +1279,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 48] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 53] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -1466,6 +1568,36 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 48] = [
         key: "id = NEW.id OR rollback = NEW.rollback",
         since: V_FOUR,
     },
+    AppendOnly {
+        table: "worktree_lists",
+        cols: WT_LIST_COLS,
+        key: "id = NEW.id",
+        since: V_CLEAN_DUE,
+    },
+    AppendOnly {
+        table: "afterclean_marks",
+        cols: AC_MARK_COLS,
+        key: "id = NEW.id",
+        since: V_CLEAN_DUE,
+    },
+    AppendOnly {
+        table: "file_trash",
+        cols: FILE_TRASH_COLS,
+        key: "id = NEW.id OR trash_name = NEW.trash_name",
+        since: V_CLEAN_DUE,
+    },
+    AppendOnly {
+        table: "branch_trash",
+        cols: BRANCH_TRASH_COLS,
+        key: "id = NEW.id",
+        since: V_CLEAN_DUE,
+    },
+    AppendOnly {
+        table: "trash_ends",
+        cols: TRASH_END_COLS,
+        key: "id = NEW.id OR trash_row = NEW.trash_row",
+        since: V_CLEAN_DUE,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -1613,6 +1745,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < V_FOUR {
         tx.execute_batch(TABLES_FOUR)?;
         triggers_of(tx, V_FOUR)?;
+    }
+    // FLOW 乙段 6.3: its own step, only CREATE TABLE (3.3 r3), after 7 to 15
+    if from < V_CLEAN_DUE {
+        tx.execute_batch(TABLES_CLEAN_DUE)?;
+        triggers_of(tx, V_CLEAN_DUE)?;
     }
     Ok(())
 }
@@ -2320,6 +2457,78 @@ pub struct CleanupRow {
     pub bytes: i64,
     pub result: String,
     pub at: String,
+}
+
+/// One row of `worktree_lists` ([`V_CLEAN_DUE`]): a seat's copy listed at a claim or a done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeListRow {
+    pub id: String,
+    pub item: String,
+    pub ticket: String,
+    pub seat: String,
+    pub kind: String,
+    pub list_json: String,
+    pub sha256: String,
+    pub at: String,
+}
+
+/// One row of `afterclean_marks` ([`V_CLEAN_DUE`]): `merged`, `listed` or `confirmed`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AfterMarkRow {
+    pub id: String,
+    pub item: String,
+    pub kind: String,
+    pub r#ref: String,
+    pub at_ms: i64,
+    pub at: String,
+}
+
+/// One row of `file_trash` ([`V_CLEAN_DUE`]): a file moved into AIB's trash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileTrashRow {
+    pub id: String,
+    pub item: String,
+    pub list: String,
+    pub seat: String,
+    pub trash_name: String,
+    pub orig_path: String,
+    pub size: i64,
+    pub sha256: String,
+    pub at_ms: i64,
+    pub at: String,
+}
+
+/// One row of `branch_trash` ([`V_CLEAN_DUE`]): a copy's branch waiting to be deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchTrashRow {
+    pub id: String,
+    pub item: String,
+    pub list: String,
+    pub seat: String,
+    pub branch: String,
+    pub sha: String,
+    pub at_ms: i64,
+    pub at: String,
+}
+
+/// One row of `trash_ends` ([`V_CLEAN_DUE`]): how a trash row ended, once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrashEndRow {
+    pub id: String,
+    pub row: String,
+    pub result: String,
+    pub why: Option<String>,
+    pub at: String,
+}
+
+/// What one confirm of an after-merge list writes, in one transaction: the files moved, the
+/// branches waiting, the cleanup log's rows and the item's `confirmed` mark.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AfterConfirm {
+    pub files: Vec<FileTrashRow>,
+    pub branches: Vec<BranchTrashRow>,
+    pub cleanups: Vec<CleanupRow>,
+    pub mark: AfterMarkRow,
 }
 
 /// One row of `item_sendbacks` (version 5): the person's 「不對」 on `done_ticket`, under the
@@ -4367,6 +4576,75 @@ fn latest_done_in(c: &Connection, item: &str) -> rusqlite::Result<Option<TicketR
         ticket_from,
     )
     .optional()
+}
+
+/// An after-merge mark's kinds ([`V_CLEAN_DUE`]).
+pub const MARK_MERGED: &str = "merged";
+pub const MARK_LISTED: &str = "listed";
+pub const MARK_CONFIRMED: &str = "confirmed";
+
+fn insert_after_mark(c: &Connection, m: &AfterMarkRow) -> rusqlite::Result<usize> {
+    c.execute(
+        "INSERT INTO afterclean_marks (id, item, kind, ref, at_ms, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![m.id, m.item, m.kind, m.r#ref, m.at_ms, m.at],
+    )
+}
+
+fn after_mark_from(r: &Row<'_>) -> rusqlite::Result<AfterMarkRow> {
+    Ok(AfterMarkRow {
+        id: r.get(0)?,
+        item: r.get(1)?,
+        kind: r.get(2)?,
+        r#ref: r.get(3)?,
+        at_ms: r.get(4)?,
+        at: r.get(5)?,
+    })
+}
+
+fn insert_cleanup(c: &Connection, r: &CleanupRow) -> rusqlite::Result<usize> {
+    c.execute(
+        "INSERT INTO cleanups (id, list, seat, name, bytes, result, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![r.id, r.list, r.seat, r.name, r.bytes, r.result, r.at],
+    )
+}
+
+const FILE_TRASH_SELECT: &str = "SELECT id, item, list, seat, trash_name, orig_path, size, \
+                                 sha256, at_ms, at FROM file_trash";
+
+fn file_trash_from(r: &Row<'_>) -> rusqlite::Result<FileTrashRow> {
+    Ok(FileTrashRow {
+        id: r.get(0)?,
+        item: r.get(1)?,
+        list: r.get(2)?,
+        seat: r.get(3)?,
+        trash_name: r.get(4)?,
+        orig_path: r.get(5)?,
+        size: r.get(6)?,
+        sha256: r.get(7)?,
+        at_ms: r.get(8)?,
+        at: r.get(9)?,
+    })
+}
+
+/// A trash row with no end yet.
+const NOT_ENDED: &str = "WHERE id NOT IN (SELECT trash_row FROM trash_ends)";
+
+const BRANCH_TRASH_SELECT: &str =
+    "SELECT id, item, list, seat, branch, sha, at_ms, at FROM branch_trash";
+
+fn branch_trash_from(r: &Row<'_>) -> rusqlite::Result<BranchTrashRow> {
+    Ok(BranchTrashRow {
+        id: r.get(0)?,
+        item: r.get(1)?,
+        list: r.get(2)?,
+        seat: r.get(3)?,
+        branch: r.get(4)?,
+        sha: r.get(5)?,
+        at_ms: r.get(6)?,
+        at: r.get(7)?,
+    })
 }
 
 fn insert_ticket(tx: &Transaction<'_>, t: &TicketRow) -> rusqlite::Result<usize> {
@@ -8178,6 +8456,220 @@ impl FlowDb {
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
+
+    // ---- FLOW 乙段 6.3: after-merge cleanup (version V_CLEAN_DUE) ----
+
+    /// Keep one listing of a seat's copy (a claim's or a done's).
+    pub fn add_worktree_list(&self, row: WorktreeListRow) -> Result<()> {
+        self.write(move |c| {
+            c.execute(
+                "INSERT INTO worktree_lists (id, item, ticket, seat, kind, list_json, sha256, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    row.id,
+                    row.item,
+                    row.ticket,
+                    row.seat,
+                    row.kind,
+                    row.list_json,
+                    row.sha256,
+                    row.at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The listings of the copies of `items`, in the order written.
+    pub fn worktree_lists(&self, items: &[String]) -> Result<Vec<WorktreeListRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT id, item, ticket, seat, kind, list_json, sha256, at FROM worktree_lists
+             WHERE item = ?1 ORDER BY rowid",
+        )?;
+        let mut out = Vec::new();
+        for item in items {
+            let rows = st.query_map(params![item], |r| {
+                Ok(WorktreeListRow {
+                    id: r.get(0)?,
+                    item: r.get(1)?,
+                    ticket: r.get(2)?,
+                    seat: r.get(3)?,
+                    kind: r.get(4)?,
+                    list_json: r.get(5)?,
+                    sha256: r.get(6)?,
+                    at: r.get(7)?,
+                })
+            })?;
+            out.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+        }
+        Ok(out)
+    }
+
+    /// Keep what happened to an item (`merged`, `listed`).
+    pub fn add_after_mark(&self, row: AfterMarkRow) -> Result<()> {
+        self.write(move |c| {
+            insert_after_mark(c, &row)?;
+            Ok(())
+        })
+    }
+
+    /// Every mark of every item, in the order written (the timer reads them at once).
+    pub fn after_marks(&self) -> Result<Vec<AfterMarkRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT id, item, kind, ref, at_ms, at FROM afterclean_marks ORDER BY rowid",
+        )?;
+        let rows = st.query_map([], after_mark_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// When the person accepted `item` (the latest 對 on it or its own tasks), while it stands
+    /// accepted ([`done_in`]); none otherwise. A 不對 after it makes it not accepted again.
+    pub fn accepted_at(&self, item: &str) -> Result<Option<String>> {
+        let c = self.read()?;
+        if !done_in(&c, item)? {
+            return Ok(None);
+        }
+        let at: Option<String> = c.query_row(
+            "SELECT MAX(t.at) FROM tickets t
+             WHERE t.kind = ?2
+               AND (t.item = ?1 OR t.item IN (SELECT id FROM items WHERE parent = ?1))
+               AND CASE WHEN json_valid(t.body) THEN json_extract(t.body, '$.verdict') END = ?3",
+            params![item, TicketKind::Verdict.as_str(), VERDICT_PASS],
+            |r| r.get(0),
+        )?;
+        Ok(at)
+    }
+
+    /// One confirm of the after-merge list `list` (afb95 N2 of 3.4: a list is confirmed once):
+    /// `false` and nothing written when it was confirmed before.
+    pub fn after_confirm(&self, list: &str, w: AfterConfirm) -> Result<bool> {
+        let list = list.to_owned();
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let used: Option<i64> = tx
+                .query_row(
+                    "SELECT 1 FROM afterclean_marks WHERE kind = ?1 AND ref = ?2
+                     UNION ALL SELECT 1 FROM cleanups WHERE list = ?2 LIMIT 1",
+                    params![MARK_CONFIRMED, list],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if used.is_some() {
+                return Ok(false);
+            }
+            for f in &w.files {
+                tx.execute(
+                    "INSERT INTO file_trash (id, item, list, seat, trash_name, orig_path, size,
+                                             sha256, at_ms, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    params![
+                        f.id,
+                        f.item,
+                        f.list,
+                        f.seat,
+                        f.trash_name,
+                        f.orig_path,
+                        f.size,
+                        f.sha256,
+                        f.at_ms,
+                        f.at
+                    ],
+                )?;
+            }
+            for b in &w.branches {
+                tx.execute(
+                    "INSERT INTO branch_trash (id, item, list, seat, branch, sha, at_ms, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![b.id, b.item, b.list, b.seat, b.branch, b.sha, b.at_ms, b.at],
+                )?;
+            }
+            for r in &w.cleanups {
+                insert_cleanup(&tx, r)?;
+            }
+            insert_after_mark(&tx, &w.mark)?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// The files and branches waiting (no end yet), in the order written.
+    pub fn trash_waiting(&self) -> Result<(Vec<FileTrashRow>, Vec<BranchTrashRow>)> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{FILE_TRASH_SELECT} {NOT_ENDED} ORDER BY rowid"))?;
+        let files = st.query_map([], file_trash_from)?;
+        let files = files.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut st = c.prepare(&format!("{BRANCH_TRASH_SELECT} {NOT_ENDED} ORDER BY rowid"))?;
+        let branches = st.query_map([], branch_trash_from)?;
+        let branches = branches.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok((files, branches))
+    }
+
+    /// One file moved into the trash, by its id.
+    pub fn file_trash(&self, id: &str) -> Result<Option<FileTrashRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{FILE_TRASH_SELECT} WHERE id = ?1"),
+            params![id],
+            file_trash_from,
+        )
+        .optional()?)
+    }
+
+    /// One branch waiting, by its id.
+    pub fn branch_trash(&self, id: &str) -> Result<Option<BranchTrashRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{BRANCH_TRASH_SELECT} WHERE id = ?1"),
+            params![id],
+            branch_trash_from,
+        )
+        .optional()?)
+    }
+
+    /// How the trash rows ended, in the order written.
+    pub fn trash_ends(&self) -> Result<Vec<TrashEndRow>> {
+        let c = self.read()?;
+        let mut st =
+            c.prepare("SELECT id, trash_row, result, why, at FROM trash_ends ORDER BY rowid")?;
+        let rows = st.query_map([], |r| {
+            Ok(TrashEndRow {
+                id: r.get(0)?,
+                row: r.get(1)?,
+                result: r.get(2)?,
+                why: r.get(3)?,
+                at: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// End a trash row once, with its line in the cleanup log: `false` and nothing written when
+    /// it ended before (a restore and the seven days meeting: the first one stands).
+    pub fn end_trash(&self, end: TrashEndRow, log: CleanupRow) -> Result<bool> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let ended: Option<i64> = tx
+                .query_row(
+                    "SELECT 1 FROM trash_ends WHERE trash_row = ?1",
+                    params![end.row],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if ended.is_some() {
+                return Ok(false);
+            }
+            tx.execute(
+                "INSERT INTO trash_ends (id, trash_row, result, why, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![end.id, end.row, end.result, end.why, end.at],
+            )?;
+            insert_cleanup(&tx, &log)?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
 }
 
 const QUEUE_SELECT: &str = "SELECT id, kind, lane, host, project, task, seat, urgent, said, word, \
@@ -10141,6 +10633,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -10397,6 +10890,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -10759,6 +11253,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -10937,6 +11432,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -11101,6 +11597,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -11202,6 +11699,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -11387,6 +11885,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -11622,6 +12121,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -11661,6 +12161,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -11815,6 +12316,7 @@ mod tests {
             V_SPLIT,
             V_SUMMARY,
             V_FOUR,
+            V_CLEAN_DUE,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -11837,6 +12339,7 @@ mod tests {
             "V_SPLIT",
             "V_SUMMARY",
             "V_FOUR",
+            "V_CLEAN_DUE",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -11859,6 +12362,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         let tx = c.transaction().expect("tx");
         tx.execute_batch(TABLES_V7).expect("7");
         triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
@@ -12014,6 +12518,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -12149,6 +12654,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -12190,6 +12696,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         // proposals is made first; a table already named estimates stops the second CREATE
         c.execute_batch("CREATE TABLE estimates (x INTEGER); PRAGMA user_version = 6;")
             .expect("in the way");
@@ -12400,6 +12907,7 @@ mod tests {
         c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.pragma_update(None, "user_version", V_DRAFTS)
             .expect("back to 10");
         drop(c);
@@ -12659,6 +13167,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.pragma_update(None, "user_version", V_SPLIT)
             .expect("back to 13");
         drop(c);
@@ -12873,8 +13382,8 @@ mod tests {
         "rollback_ends",
     ];
 
-    // DFF-S1 (6.2 §5) a version 14 file (5.2's) opens at V_FOUR with the five tables and their
-    // triggers, its rows kept
+    // DFF-S1 (6.2 §5) a version 14 file (5.2's) opens at FLOW_SCHEMA with V_FOUR's five tables
+    // and their triggers, its rows kept (6.3's step V_CLEAN_DUE runs after it)
     #[test]
     fn a_version_14_file_comes_to_the_four_version_with_every_table() {
         let d = tempfile::tempdir().expect("tempdir");
@@ -12885,6 +13394,7 @@ mod tests {
         drop(db);
         let c = raw(&p);
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -12893,8 +13403,8 @@ mod tests {
         let v: i64 = c
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
-        assert_eq!(v, V_FOUR, "reason: not_upgraded");
-        assert_eq!(FLOW_SCHEMA, V_FOUR);
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert!(V_FOUR < FLOW_SCHEMA);
         assert_eq!(table_cols(&c, "waits"), WAIT_COLS);
         assert_eq!(table_cols(&c, "wait_answers"), WAIT_ANSWER_COLS);
         assert_eq!(table_cols(&c, "usage_counts"), USAGE_COLS);
@@ -12902,7 +13412,10 @@ mod tests {
         assert_eq!(table_cols(&c, "rollback_ends"), ROLLBACK_END_COLS);
         for t in FOUR_TABLES {
             let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
-            assert!(reuse.contains("append_only"), "reason: no_reuse_trigger {t}");
+            assert!(
+                reuse.contains("append_only"),
+                "reason: no_reuse_trigger {t}"
+            );
         }
         assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
         assert!(db.waits_of("p1").expect("waits").is_empty());
@@ -13156,5 +13669,197 @@ mod tests {
             .map(|v| v.wait.id)
             .collect();
         assert_eq!(ids, ["w2"], "reason: the_same_question_twice");
+    }
+
+    // ---- FLOW 乙段 6.3: after-merge cleanup (version V_CLEAN_DUE) ----
+
+    /// What a file below [`V_CLEAN_DUE`] does not have (FLOW 6.3); every older-file test takes it
+    /// away with the older versions' tables.
+    const DROP_CLEAN_DUE: &str = "
+        DROP TRIGGER worktree_lists_no_update; DROP TRIGGER worktree_lists_no_delete;
+        DROP TRIGGER worktree_lists_no_reuse; DROP TABLE worktree_lists;
+        DROP TRIGGER afterclean_marks_no_update; DROP TRIGGER afterclean_marks_no_delete;
+        DROP TRIGGER afterclean_marks_no_reuse; DROP TABLE afterclean_marks;
+        DROP TRIGGER file_trash_no_update; DROP TRIGGER file_trash_no_delete;
+        DROP TRIGGER file_trash_no_reuse; DROP TABLE file_trash;
+        DROP TRIGGER branch_trash_no_update; DROP TRIGGER branch_trash_no_delete;
+        DROP TRIGGER branch_trash_no_reuse; DROP TABLE branch_trash;
+        DROP TRIGGER trash_ends_no_update; DROP TRIGGER trash_ends_no_delete;
+        DROP TRIGGER trash_ends_no_reuse; DROP TABLE trash_ends;";
+
+    const CLEAN_DUE_TABLES: [&str; 5] = [
+        "worktree_lists",
+        "afterclean_marks",
+        "file_trash",
+        "branch_trash",
+        "trash_ends",
+    ];
+
+    // DAC-S1 (6.3 §4) a version 14 file (5.2's) opens at V_CLEAN_DUE with the five tables and
+    // their triggers, its rows kept (6.2's step V_FOUR runs first)
+    #[test]
+    fn a_version_14_file_comes_to_the_clean_due_version_with_every_table() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("k1", "h1"))
+            .expect("create");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
+        c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.pragma_update(None, "user_version", V_SUMMARY)
+            .expect("back to 14");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(FLOW_SCHEMA, V_CLEAN_DUE);
+        assert_eq!(table_cols(&c, "worktree_lists"), WT_LIST_COLS);
+        assert_eq!(table_cols(&c, "afterclean_marks"), AC_MARK_COLS);
+        assert_eq!(table_cols(&c, "file_trash"), FILE_TRASH_COLS);
+        assert_eq!(table_cols(&c, "branch_trash"), BRANCH_TRASH_COLS);
+        assert_eq!(table_cols(&c, "trash_ends"), TRASH_END_COLS);
+        for t in CLEAN_DUE_TABLES {
+            let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
+            assert!(
+                reuse.contains("append_only"),
+                "reason: no_reuse_trigger {t}"
+            );
+        }
+        assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
+        assert!(db.after_marks().expect("marks").is_empty());
+    }
+
+    fn ac_mark(id: &str, kind: &str, r: &str) -> AfterMarkRow {
+        AfterMarkRow {
+            id: id.into(),
+            item: "i1".into(),
+            kind: kind.into(),
+            r#ref: r.into(),
+            at_ms: 1,
+            at: "t".into(),
+        }
+    }
+
+    fn ac_log(id: &str, list: &str) -> CleanupRow {
+        CleanupRow {
+            id: id.into(),
+            list: list.into(),
+            seat: "seat_a".into(),
+            name: "a.log".into(),
+            bytes: 3,
+            result: "trashed".into(),
+            at: "t".into(),
+        }
+    }
+
+    fn file_row(id: &str, name: &str) -> FileTrashRow {
+        FileTrashRow {
+            id: id.into(),
+            item: "i1".into(),
+            list: "dfa_1".into(),
+            seat: "seat_a".into(),
+            trash_name: name.into(),
+            orig_path: "out/a.log".into(),
+            size: 3,
+            sha256: String::new(),
+            at_ms: 1,
+            at: "t".into(),
+        }
+    }
+
+    fn branch_row(id: &str) -> BranchTrashRow {
+        BranchTrashRow {
+            id: id.into(),
+            item: "i1".into(),
+            list: "dfa_1".into(),
+            seat: "seat_a".into(),
+            branch: "seat/a1-1212".into(),
+            sha: "a".repeat(40),
+            at_ms: 1,
+            at: "t".into(),
+        }
+    }
+
+    fn ac_end(id: &str, row: &str, result: &str) -> TrashEndRow {
+        TrashEndRow {
+            id: id.into(),
+            row: row.into(),
+            result: result.into(),
+            why: None,
+            at: "t".into(),
+        }
+    }
+
+    // DAC-S2 (6.3 §2, §3; afb95 N2 of 3.4) a list is confirmed once; a trash row ends once (a
+    // restore and the seven days meeting: the first stands); the five tables are only added to
+    #[test]
+    fn a_list_is_confirmed_once_and_a_trash_row_ends_once() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        let w = AfterConfirm {
+            files: vec![file_row("ft1", "100-flow-i1-1")],
+            branches: vec![branch_row("bt1")],
+            cleanups: vec![ac_log("cx1", "dfa_1")],
+            mark: ac_mark("m1", MARK_CONFIRMED, "dfa_1"),
+        };
+        assert!(db.after_confirm("dfa_1", w.clone()).expect("first"));
+        let mut again = w;
+        again.files[0].id = "ft2".into();
+        again.files[0].trash_name = "100-flow-i1-2".into();
+        again.branches[0].id = "bt2".into();
+        again.cleanups[0].id = "cx2".into();
+        again.mark.id = "m2".into();
+        assert!(!db.after_confirm("dfa_1", again).expect("second"), "reason: confirmed_twice");
+        let (files, branches) = db.trash_waiting().expect("waiting");
+        assert_eq!((files.len(), branches.len()), (1, 1));
+        let first = db.end_trash(ac_end("e1", "ft1", "restored"), ac_log("cx3", "dfa_1"));
+        assert!(first.expect("end"), "reason: not_ended");
+        let twice = db.end_trash(ac_end("e2", "ft1", "purged"), ac_log("cx4", "dfa_1"));
+        assert!(!twice.expect("end again"), "reason: ended_twice");
+        let (files, branches) = db.trash_waiting().expect("waiting");
+        assert_eq!((files.len(), branches.len()), (0, 1));
+        assert_eq!(db.trash_ends().expect("ends").len(), 1);
+        let c = raw(&p);
+        for t in CLEAN_DUE_TABLES {
+            assert!(refused(c.execute(&format!("DELETE FROM {t}"), [])), "{t}");
+        }
+        assert!(refused(c.execute("UPDATE branch_trash SET sha = 'x'", [])));
+        assert!(refused(c.execute("UPDATE file_trash SET orig_path = '/etc/x'", [])));
+    }
+
+    // DAC-S3 (6.3 §2) accepted_at is the latest 對 while the item stands accepted; none before
+    #[test]
+    fn accepted_at_is_none_until_the_person_says_ok() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.add_after_mark(ac_mark("m1", MARK_MERGED, &"b".repeat(40)))
+            .expect("mark");
+        assert_eq!(db.after_marks().expect("marks").len(), 1);
+        assert_eq!(db.accepted_at("nobody").expect("read"), None);
+        with_item(&db);
+        done_on_i1(&db, "d1");
+        assert_eq!(db.accepted_at("i1").expect("read"), None, "reason: done_is_accepted");
+        let t = NewTicket {
+            id: "v1".into(),
+            item: "i1".into(),
+            kind: TicketKind::Verdict,
+            body: format!(r#"{{"verdict":"{VERDICT_PASS}","done_ticket":"d1"}}"#),
+            at: "t2".into(),
+        };
+        let w = db
+            .verdict(t, "d1".into(), key("v1", "v1"), keep, |r| r.id.clone())
+            .expect("verdict");
+        assert!(matches!(w, Wrote::New(_)), "{w:?}");
+        assert_eq!(db.accepted_at("i1").expect("read").as_deref(), Some("t2"));
+        // handed in again after the 對: not accepted, not due
+        done_on_i1(&db, "d2");
+        assert_eq!(db.accepted_at("i1").expect("read"), None, "reason: old_ok_counts");
     }
 }

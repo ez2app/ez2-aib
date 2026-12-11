@@ -532,6 +532,9 @@ pub async fn run(
     crate::dev_flow_steps::start(state.clone());
     // FLOW 乙段 3.4 其餘: the build and merge queues, on dev_flow.resource_wait's wakes
     crate::dev_flow_queue::start(&state);
+    // FLOW 乙段 6.3: the after-merge cleanup, on dev_flow.clean_due's wakes (nothing due: no
+    // thread)
+    crate::dev_flow_afterclean::start(&state);
     // ORDER-webonly-today 7: the timed sentences the page set, if any
     crate::seat_tick::ensure_started(state.clone());
     // account-relay: seats that wait at their limit are relayed (none waiting: no thread)
