@@ -170,12 +170,15 @@ pub mod event {
     /// A point of a project's talk written, or its next rev (FLOW 4.1, 18992 r1 L1): ids and
     /// rev only.
     pub const POINT_PUT: &str = "dev_flow.point.put";
+    /// A project's breakdown written as its next version (FLOW 5.1.1, 18992 r1 L2: one event a
+    /// breakdown, not one an item): ids, version and counts only.
+    pub const BREAKDOWN_MADE: &str = "dev_flow.breakdown.made";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 13] = [
+    pub const ALL: [&str; 14] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -185,6 +188,7 @@ pub mod event {
         DRAFT_MADE,
         DRAFT_LOCKED,
         POINT_PUT,
+        BREAKDOWN_MADE,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

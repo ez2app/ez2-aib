@@ -61,6 +61,8 @@ pub const DEV_FLOW_ITEM_SPANS: &str = "/api/v1/dev-flow/items/{id}/spans";
 pub const DEV_FLOW_PROJECT_ITEMS: &str = "/api/v1/dev-flow/projects/{id}/items";
 /// FLOW 4.1: a project's talk, its points and its drafts (`dev_flow_talk::talk`).
 pub const DEV_FLOW_PROJECT_TALK: &str = "/api/v1/dev-flow/projects/{id}/talk";
+/// FLOW 5.1: a project's breakdown, the tree now and its 先不做 (`dev_flow_split::breakdown`).
+pub const DEV_FLOW_PROJECT_BREAKDOWN: &str = "/api/v1/dev-flow/projects/{id}/breakdown";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -161,6 +163,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_ITEM_SPANS,
     DEV_FLOW_PROJECT_ITEMS,
     DEV_FLOW_PROJECT_TALK,
+    DEV_FLOW_PROJECT_BREAKDOWN,
     NODES_PLAN,
     NODE,
     HOSTS,

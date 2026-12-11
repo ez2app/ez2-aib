@@ -1,6 +1,6 @@
 # AI Dev Flow API (`ai-dev-flow`, API 1)
 
-FLOW 1.1 part 1 (做法 r2), 1.2 (做法 r3), 5.1.4, the tree by hand (甲段其餘 做法 r2 §A), 3.4.0, waiting for disk space (甲段其餘 做法 r2 §C), 6.1, the person's acceptance with 不對 sent back to the writer (甲段其餘 做法 r2 §E), and 4.1, from the talk to a draft (乙段 做法 r3). The built-in plugin `ai-dev-flow`; the code is `crates/aibd/src/dev_flow.rs` (projects), `crates/aibd/src/dev_flow_api.rs` (items, tickets, roles, the verdict), `crates/aibd/src/dev_flow_resource.rs` (waiting for disk space) and `crates/aibd/src/dev_flow_talk.rs` (the talk, its points and drafts).
+FLOW 1.1 part 1 (做法 r2), 1.2 (做法 r3), 5.1.4, the tree by hand (甲段其餘 做法 r2 §A), 3.4.0, waiting for disk space (甲段其餘 做法 r2 §C), 6.1, the person's acceptance with 不對 sent back to the writer (甲段其餘 做法 r2 §E), 4.1, from the talk to a draft (乙段 做法 r3), and 5.1.1-5.1.3, the draft broken down into four layers, its order and 先不做 (乙段 做法 r3). The built-in plugin `ai-dev-flow`; the code is `crates/aibd/src/dev_flow.rs` (projects), `crates/aibd/src/dev_flow_api.rs` (items, tickets, roles, the verdict), `crates/aibd/src/dev_flow_resource.rs` (waiting for disk space) `crates/aibd/src/dev_flow_talk.rs` (the talk, its points and drafts) and `crates/aibd/src/dev_flow_split.rs` (the breakdown).
 
 This file is a contract: a route, an act and an act's field listed here must exist in aibd (`dev_flow::tests::every_route_and_act_in_the_doc_exists`, `dev_flow_api::tests::every_route_act_and_field_in_the_doc_exists`). Entries are only added, never taken away or renamed; a field added to an act is not a break.
 
@@ -27,6 +27,13 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_talk_view` | yes (the route below reads the same) | yes: a member of the talk reads the words, anyone else `{len, sha256}` |
 | `act dev_flow_draft_make` | yes | 403 `page_only` |
 | `act dev_flow_draft_confirm` | yes, through the owner's window | 403 `page_only` (an AI never confirms a draft) |
+| `act dev_flow_breakdown_submit` | 403 `not_breaker` | the project's breaker (拆解席) only, a member of the talk's thread now; else 403 `not_breaker` |
+| `act dev_flow_breakdown_ask` | yes (重拆) | 403 `page_only` |
+| `act dev_flow_breaker_set` | yes | 403 `page_only` |
+| `act dev_flow_how_to_test_confirm` | yes, through the owner's window | 403 `page_only` (an AI never confirms its own 怎麼試) |
+| `act dev_flow_item_defer` | yes | 403 `page_only` |
+| `act dev_flow_item_undefer` | yes | 403 `page_only` |
+| `act dev_flow_item_needs_set` | yes | 403 `page_only` |
 
 - A user folder page and a pairing carried over an update get 403 `page_only` on every act.
 - A host seat's and a site seat's token are refused before this by their own closed lists (no `dev_flow_*` act on either).
@@ -304,9 +311,61 @@ The person's words (a point's `text` and `quote`, a row's `item`, `text`, `quote
 - The window's object is `確認草稿 · 草稿 <first 8 of the hash> · 還有 N 件沒定,沒定的也一起鎖住 · <project>` (the third part only when N is not 0; the name cleaned and cut to 20 characters). The window binds `{project, version, sha256}`, made again by aibd on the resend: a draft made in between is 409 `draft_changed`, nothing locked.
 - The window's own ends as the verdict's: 403 with owner_ok's word, 403 `denied`, 403 `expired`; none is kept under the key. No window on this machine: 403 `owner_check_unavailable`.
 
+## The breakdown (FLOW 5.1.1-5.1.3, 乙段 做法 r3)
+
+A confirmed draft broken down into four layers: 總綱 `outline` (level 1) → 大項目 `major` (2) → 小項目 `minor` (3) → 任務 `task` (4), kept as items of the project (`crates/aibd/src/dev_flow_split.rs`; `dev-flow.sqlite` version 13 adds the append-only tables `breakdowns`, `item_marks`, `item_prereqs`, `defers`, `project_breakers`, nothing else changes). A breakdown is the project's next version (1, 2, …); an older one stays and reads.
+
+**The tree now** (18992 r1 L1) is the latest breakdown's items and the items the page added after it; before any breakdown, every item of the project. `GET /api/v1/dev-flow/projects/{id}/items`, a claim (`dev_flow_ticket_file`, kind `claim`, on an item of an older version: 409 `not_current`) and 5.2 read only it. Numbers 1, 1.1, 1.1.1 are the page's, counted from the order; never kept.
+
+When a draft is confirmed, aibd sends the breaker (the talk's collector unless the page named another) one note in the flow's voice (`system:flow`), send key `flow-split:<draft id>` (once a draft): the project's and the draft's ids, the act and the rules the AI keeps that aibd does not check (one AI finishes a task; a shared base is its own item first; a saved thing has a 「重新打開還在」 line; 人看). Never a word of the talk.
+
+### `GET /api/v1/dev-flow/projects/{id}/breakdown`
+
+The tree now: `{"project", "tree_rev", "breakdown" (the latest: `id`, `version`, `draft_version`, `who`, `at`, `rows_skipped` [{row, why}], `order_hint`; null before any), "versions", "items", "needs" (the 要先有 in force), "defers" (every 先不做 and 加回來 of the items now, in the order written), "breaker" ({seat, member, set_by}; `member` false: the page says so, 18992 r1 N1), "started" (a claim filed: 重拆 is closed), "by_flow" (`system:flow`), "totals" ({tasks, minutes, deferred, deferred_minutes}: the tasks to do and their minutes, the tasks put aside, themselves or above, and theirs)}`. Each item is the item as `GET /api/v1/dev-flow/items/{id}` gives it with `key`, `from_rows`, `part`, `shared_base`, `too_big`, `tests_sha256` (of its 怎麼試 as kept), `tests_locked` and `deferred` (its 先不做 row; null when it is not put aside itself). With `?version=N` (1 or more; any other key 400 `unknown_field`): that version's breakdown and its items as it made them (404 `breakdown_not_found`). The AI's words only: no word of the talk.
+
+### `act dev_flow_breakdown_submit`
+
+`split_field dev_flow_breakdown_submit.type`, `split_field dev_flow_breakdown_submit.project`, `split_field dev_flow_breakdown_submit.draft_version` (the latest version, confirmed: else 404 `draft_not_found`, 409 `draft_changed` or 409 `draft_not_confirmed`), `split_field dev_flow_breakdown_submit.items` (1-500), `split_field dev_flow_breakdown_submit.rows_skipped` ([{`split_field dev_flow_breakdown_submit.row`, `split_field dev_flow_breakdown_submit.why` (1-200 characters)}]), `split_field dev_flow_breakdown_submit.idem_key`. An item: `split_field dev_flow_breakdown_submit.key` (1-64 letters, digits, `_`, `-`; once), `split_field dev_flow_breakdown_submit.parent_key` (none for the outline), `split_field dev_flow_breakdown_submit.level` (`outline`, `major`, `minor`, `task`), `split_field dev_flow_breakdown_submit.name` (1-200 characters), `split_field dev_flow_breakdown_submit.from_rows` (ids of rows of this draft version, R33), `split_field dev_flow_breakdown_submit.part` (1-200 characters: which part of those rows), `split_field dev_flow_breakdown_submit.how_to_test` (lines, at most 20, each 1-300 characters), `split_field dev_flow_breakdown_submit.minutes` (1-6000), `split_field dev_flow_breakdown_submit.shared_base`, `split_field dev_flow_breakdown_submit.needs` (at most 20 keys).
+
+- The breaker's token only, a member of the thread now; the page and any other seat 403 `not_breaker`, before anything of the tree is read.
+- aibd checks before anything is written; a rule broken is 400 `breakdown_invalid` with `index` (the item's place in `items`, from 0), `key` and `rule`: `items`, `key`, `key_twice`, `level`, `outline_one` (one outline), `parent`, `parent_level` (a major under the outline, a minor under a major, a task under a minor), `name`, `part` (a minor has one), `from_rows` (a minor names at least one), `from_rows_not_in_draft`, `how_to_test_lines`, `how_to_test_line`, `minutes`, `needs_count`, `needs_unknown`, `needs_self`, `needs_related` (one above or under it), `rows_skipped_row`, `rows_skipped_twice`, `rows_skipped_why`. A round of needs: 400 `needs_cycle` with `round` (the keys). A row of the draft no minor names and `rows_skipped` does not explain: 400 `row_dropped` with `rows` (aeb5c r1 M2). An unknown key, in the body or an item: 400 `unknown_field`.
+- More than 3 lines of 怎麼試: taken and marked `too_big` (太大). Items with `shared_base` go first among their siblings, the rest as handed in; where that moved the AI's order the answer has `order_hint` [{parent_key, given, kept}].
+- Written in one transaction: the breakdown, its items (ids `<breakdown id>-<n>`, n the place as handed in), their lines, marks and 要先有; one event `dev_flow.breakdown.made`. 200 `{"breakdown", "order_hint"}`. A task of the project claimed: 409 `already_started` (重拆 is closed). An item keyed as one whose 怎麼試 the person confirmed keeps that 怎麼試 and its lock; another is 403 `how_to_test_locked` with the `key`.
+
+### `act dev_flow_breakdown_ask`
+
+`split_field dev_flow_breakdown_ask.project`, `split_field dev_flow_breakdown_ask.idem_key`. 重拆: the breaker's note of the latest confirmed draft again (send key `flow-split:<draft id>:<16 hex of the request>`). Nothing is written. 200 `{"asked": {seat, member}}`; no talk 404 `no_talk`; the latest draft not confirmed 409 `draft_not_confirmed`; a claim filed 409 `already_started`.
+
+### `act dev_flow_breaker_set`
+
+`split_field dev_flow_breaker_set.project`, `split_field dev_flow_breaker_set.seat`, `split_field dev_flow_breaker_set.idem_key`. A member of the talk's thread now, else 400 `breaker_not_member` (18992 r1 N1); no talk 404 `no_talk`. A new row. 200 `{"breaker"}`.
+
+### `act dev_flow_how_to_test_confirm`
+
+`split_field dev_flow_how_to_test_confirm.item` (a minor item, else 400 `not_minor`), `split_field dev_flow_how_to_test_confirm.sha256` (`tests_sha256` as read; another 409 `how_to_test_changed`), `split_field dev_flow_how_to_test_confirm.ticket`, `split_field dev_flow_how_to_test_confirm.idem_key`. The owner's OS window only (owner check `dev_flow.how_to_test_confirm`, category ProjectRuling, R24), as `dev_flow_draft_confirm`: 202 with the ticket first, then the resend with `ticket`. The object is `確認怎麼試 · 怎麼試 <first 8 of the hash> · <item name>` (cut to 20 characters); the window binds `{item, how_to_test_sha256}`. Locked already with the same hash: 200 `{"locked", "already": true}`, no window. Then 200 `{"locked"}`.
+
+### `act dev_flow_item_move` on a broken-down tree
+
+The same act (above). Once the project has a breakdown, an item changes its place among the items under the same parent only: another `parent` is 400 `move_across_parents` (the second version may move across). The numbers follow the order.
+
+### `act dev_flow_item_defer`
+
+`split_field dev_flow_item_defer.item`, `split_field dev_flow_item_defer.reason` (0-200 characters), `split_field dev_flow_item_defer.tree_rev` (another 409 `revision_mismatch`), `split_field dev_flow_item_defer.running_ok`, `split_field dev_flow_item_defer.idem_key`. 先不做: the item and all under it go aside, a row with the parent and place it had. Each item above whose every child is then aside goes too, as the flow's own (`who` `system:flow`, `reason` `all_tasks_deferred`). One major item stays: a 先不做 that would leave none, the flow's own counted, is 409 `last_major` and nothing is written (aeb5c r1 L1). Aside already (itself or above): 409 `already_deferred`; not of the tree now: 409 `not_current`.
+
+- A task a seat works now (its span running): 409 `item_running` with `running` [{item, who, cell, n}] (`n`: 第 N 格, claim 1, code 2, review_other 3, lookback 4), nothing written. The page's confirm row says 「它正在做第 N 格(格名)」; the person's 確認 sends the same body with `running_ok: true` (aeb5c r1 M1). Then its span ends with result `interrupted` in the 先不做's own transaction (18992 r1 L3; a span that moved meanwhile 409 `step_moved`, nothing written), and the seat gets a 請停 note in the flow's voice (send key `flow-stop:<defer id>:<span id>`; its work folder and branch stay). From then on a ticket on it is 409 `item_deferred` and no held step moves.
+- 200 `{"defers", "stopped"}`.
+
+### `act dev_flow_item_undefer`
+
+`split_field dev_flow_item_undefer.item`, `split_field dev_flow_item_undefer.tree_rev`, `split_field dev_flow_item_undefer.idem_key`. 加回來: the item comes back to the place it had. An item above it the flow put aside comes back with it, a row each (`reason` `back_with_task`, aeb5c r1 M3); one the person put aside is 409 `parent_deferred` (bring that one back first) and nothing is written. Not put aside itself: 409 `not_deferred`. A task whose span the 先不做 ended, still in that cell, gets a work span in it again and its seat a note (send key `flow-back:<undefer id>`), unless the seat works another task now. 200 `{"defers", "resumed"}`.
+
+### `act dev_flow_item_needs_set`
+
+`split_field dev_flow_item_needs_set.item`, `split_field dev_flow_item_needs_set.needs`, `split_field dev_flow_item_needs_set.active` (default true; false takes it off), `split_field dev_flow_item_needs_set.idem_key`. Both of the tree now (409 `not_current`); never the item, one above or under it (400 `needs_bad`); never a round (400 `needs_cycle` with `round`). A new row. 200 `{"need"}`.
+
 ## Events
 
-On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`, `drafts`, `draft_locks`, `point_puts`).
+On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`, `drafts`, `draft_locks`, `point_puts`, `breakdowns`).
 
 | Event | Payload |
 |---|---|
@@ -317,6 +376,7 @@ On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project
 | `dev_flow.point.put` | a point written or its next rev (4.1, 18992 r1 L1): `{"project_id", "point_id", "rev", "at"}`; `event_id` `dev-flow:point_puts:<point id>:<rev>`. No word of the point: the page reads it with the route |
 | `dev_flow.draft.made` | a draft made (4.1): `{"project_id", "draft_id", "version", "sha256", "at"}`; `event_id` `dev-flow:drafts:<draft id>` |
 | `dev_flow.draft.locked` | a draft confirmed (4.1): `{"project_id", "draft_id", "version", "sha256", "at"}`; `event_id` `dev-flow:draft_locks:<draft id>` |
+| `dev_flow.breakdown.made` | a breakdown written (5.1.1, 18992 r1 L2: one a breakdown, not one an item): `{"project_id", "breakdown_id", "version", "draft_version", "at"}`; `event_id` `dev-flow:breakdowns:<breakdown id>` |
 | `dev_flow.ask` | a task waiting to be called back after a crash: `{"project_id", "item_id", "span_id", "cell", "why": "call_back", "at"}`; `event_id` `dev-flow:call-back:<span id>`, once a wait. A task that waited 24 hours for disk space: `{"project_id", "item_id", "mark_id", "cell", "why": "resource_24h", "need_bytes", "free_bytes", "short_gb", "at"}` (`free_bytes`, `short_gb` null when the space could not be read); `event_id` `dev-flow:resource-ask:<mark id>`, once a wait. A line of 怎麼試 sent back a third time (3.1 §4): `{"project_id", "item_id", "ticket_id" (the review), "line", "times", "why": "sent_back_3", "at"}`; `event_id` `dev-flow:sent-back:<review id>` |
 
 Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing, moving, putting aside and naming on items writes no event.

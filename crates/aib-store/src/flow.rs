@@ -3792,10 +3792,14 @@ impl FlowDb {
     }
 
     /// A step move that rests on no new ticket (a held step going on, 3.4.0; a review's
-    /// send-back is the review's own): all of it, or (`false`) none, as [`StepWrite`] says.
+    /// send-back is the review's own): all of it, or (`false`) none, as [`StepWrite`] says. A
+    /// task put aside (5.1.3) moves no step until it is brought back (18992 5.1 r1 L3).
     pub fn move_step(&self, w: StepWrite) -> Result<bool> {
         self.write(move |c| {
             let tx = c.transaction()?;
+            if aside_in(&tx, &w.step.item)? {
+                return Ok(false);
+            }
             if !move_in(&tx, &w)? {
                 return Ok(false);
             }

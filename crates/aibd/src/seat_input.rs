@@ -259,6 +259,13 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_talk::TALK_VIEW,
     crate::dev_flow_talk::DRAFT_MAKE,
     crate::dev_flow_talk::DRAFT_CONFIRM,
+    crate::dev_flow_split::BREAKDOWN_SUBMIT,
+    crate::dev_flow_split::BREAKDOWN_ASK,
+    crate::dev_flow_split::BREAKER_SET,
+    crate::dev_flow_split::TESTS_CONFIRM,
+    crate::dev_flow_split::ITEM_DEFER,
+    crate::dev_flow_split::ITEM_UNDEFER,
+    crate::dev_flow_split::NEEDS_SET,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -566,6 +573,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     );
                 };
                 return crate::dev_flow_talk::seat_act(st, seat, body).await;
+            }
+            // FLOW 5.1 (做法 r3 §1): a seat's token hands in the breakdown as the project's
+            // breaker, nothing else of it (dev_flow_split::who_may); the seat is the token's
+            if crate::dev_flow_split::is_split_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_split::seat_act(st, seat, body).await;
             }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
@@ -2197,6 +2216,27 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::dev_flow_talk::page_act(st, page, body).await;
+        }
+        // FLOW 5.1 (做法 r3 §4): the breakdown's page acts, from the built-in page in this pairing
+        // only as the project's other acts
+        Some(
+            crate::dev_flow_split::BREAKDOWN_SUBMIT
+            | crate::dev_flow_split::BREAKDOWN_ASK
+            | crate::dev_flow_split::BREAKER_SET
+            | crate::dev_flow_split::TESTS_CONFIRM
+            | crate::dev_flow_split::ITEM_DEFER
+            | crate::dev_flow_split::ITEM_UNDEFER
+            | crate::dev_flow_split::NEEDS_SET,
+        ) => {
+            let split_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if split_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_split::page_act(st, page, body).await;
         }
         // N-workspace: the event slots' two writes. The 待人決策 list is Andy's decision ledger,
         // part of the plan like the assignments and the tree (5d33a REVIEW-ws-slots ca4a2458 M2):
