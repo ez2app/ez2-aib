@@ -63,7 +63,7 @@ use aib_store::flow::{
 use aib_store::{MessageDb, Store};
 use axum::extract::Path as UrlPath;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -2304,6 +2304,9 @@ mod tests {
                 step,
                 close: Vec::new(),
                 open: Vec::new(),
+                lang: None,
+                backfill: None,
+                gate: None,
             };
             assert!(
                 self.db.move_step(w).expect("step"),
@@ -3052,6 +3055,9 @@ mod tests {
             },
             close: Vec::new(),
             open: Vec::new(),
+            lang: None,
+            backfill: None,
+            gate: None,
         };
         assert!(
             !h.db.move_step(held).expect("step"),

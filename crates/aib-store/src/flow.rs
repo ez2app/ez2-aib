@@ -11423,17 +11423,7 @@ mod tests {
         DROP TRIGGER defers_no_update; DROP TRIGGER defers_no_delete;
         DROP TRIGGER defers_no_reuse; DROP TABLE defers;
         DROP TRIGGER project_breakers_no_update; DROP TRIGGER project_breakers_no_delete;
-        DROP TRIGGER project_breakers_no_reuse; DROP TABLE project_breakers;
-        DROP TRIGGER summary_rounds_no_update; DROP TRIGGER summary_rounds_no_delete;
-        DROP TRIGGER summary_rounds_no_reuse; DROP TABLE summary_rounds;
-        DROP TRIGGER summary_findings_no_update; DROP TRIGGER summary_findings_no_delete;
-        DROP TRIGGER summary_findings_no_reuse; DROP TABLE summary_findings;
-        DROP TRIGGER summaries_no_update; DROP TRIGGER summaries_no_delete;
-        DROP TRIGGER summaries_no_reuse; DROP TABLE summaries;
-        DROP TRIGGER summary_goes_no_update; DROP TRIGGER summary_goes_no_delete;
-        DROP TRIGGER summary_goes_no_reuse; DROP TABLE summary_goes;
-        DROP TRIGGER team_plans_no_update; DROP TRIGGER team_plans_no_delete;
-        DROP TRIGGER team_plans_no_reuse; DROP TABLE team_plans;";
+        DROP TRIGGER project_breakers_no_reuse; DROP TABLE project_breakers;";
 
     // DSS1 (5.1 §4, 18992 r1 §4) a version 10 file (4.1's) opens at V_SPLIT with the five
     // tables and their triggers, its rows kept: 11 and 12 come on the way (the 3.4 and 3.3.5

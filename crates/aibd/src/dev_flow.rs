@@ -106,8 +106,8 @@ pub fn add_capability(v: &mut Value, switched_on: bool) {
     if switched_on {
         v["capabilities"][CAPABILITY] = json!({
             "api": API,
-            "reads": crate::dev_flow_api::READS,
-            "acts": crate::dev_flow_api::ACTS,
+            "reads": crate::dev_flow_api::READS.as_slice(),
+            "acts": crate::dev_flow_api::ACTS.as_slice(),
         });
     }
 }
@@ -1140,8 +1140,8 @@ mod tests {
         add_capability(&mut on, true);
         let cap = &on["capabilities"][CAPABILITY];
         assert_eq!(cap["api"], 1);
-        assert_eq!(cap["reads"], json!(crate::dev_flow_api::READS));
-        assert_eq!(cap["acts"], json!(crate::dev_flow_api::ACTS));
+        assert_eq!(cap["reads"], json!(crate::dev_flow_api::READS.as_slice()));
+        assert_eq!(cap["acts"], json!(crate::dev_flow_api::ACTS.as_slice()));
     }
 
     /// 做法 r2 L1: the act is the built-in page's in this pairing; a user folder page and a
