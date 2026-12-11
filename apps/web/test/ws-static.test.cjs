@@ -9548,6 +9548,12 @@ let lgChecks = Promise.resolve();
       ok(L.every((l) => Object.values(X.LG_W[l]).concat(Object.values(X.LG_E[l])).every((t) => !/[a-z]+_[a-z]+/.test(t))), 'reason: login_words_code shown_code');
       ok(X.lgErr({ code: 'not_admin' }) === X.LG_E['zh-TW'].not_admin && X.lgErr({ body: { reason: 'site_address_differs' } }) === X.LG_E['zh-TW'].site_address_differs && X.lgErr({ code: 'finger_timeout' }) === X.LG_E['zh-TW'].finger && X.lgErr({ code: 'zz_secret_code' }) === X.LG_E['zh-TW']._ && X.lgErr({ code: 'site_op_needs_owner_key' }) === 'KEY', 'reason: login_words_code map');
       const T = mk({ fail: { site_login_open: { code: 'host_unreachable' } } }); await ready(T); ok(T.X.lgHtml(T.h, T.s).includes('連不上主機,稍後再試') && T.X.LG_URL.size === 0, 'reason: login_words_code page'); }
+    // 主機半還沒裝(關口只回一句拒絕):說主機還不支援,不給重試、不給指紋鈕、不停在讀取中(5b560 12-12 r25)
+    { const T = mk({ fail: { site_login_admins: { code: 'ez2_refused' } } }); T.X.lgClick(T.btn('panel')); await tick(); await tick(); const h = T.X.lgHtml(T.h, T.s), K = T.X.lgS('h1', 's1');
+      ok(h.includes('這台主機還不支援免密登入,主機更新後就能用') && !h.includes('data-lg="retry"') && !h.includes('data-lg="get"') && !h.includes('讀不到管理員名單') && K.ld === false, 'reason: login_host_not_ready');
+      const U = mk({ fail: { site_login_admins: { code: 'host_unreachable' } } }); U.X.lgClick(U.btn('panel')); await tick(); await tick(); const h2 = U.X.lgHtml(U.h, U.s);
+      ok(h2.includes('連不上主機,稍後再試') && h2.includes('data-lg="retry"') && !h2.includes('還不支援'), 'reason: login_host_not_ready other_no');
+      const L = ['en', 'ja', 'ko']; ok(L.every((l) => { const V = mk({ lang: l, fail: { site_login_admins: { code: 'ez2_refused' } } }); return typeof V.X.LG_W[l].notYet === 'string' && V.X.LG_W[l].notYet !== V.X.LG_W['zh-TW'].notYet; }), 'reason: login_host_not_ready langs'); }
     console.log('login card: ok');
   })();
 }
