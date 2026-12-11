@@ -674,6 +674,16 @@ mod tests {
                 reloaded: true,
             }))
         );
+        // the fixture puts back as many files as it removes (f081e51685): each is read
+        // from its own line (SPK14)
+        assert!(matches!(
+            status(&undo.replace("files_put_back 1", "files_put_back 2")),
+            Ok(Some(Done::Undone {
+                removed: 1,
+                put_back: 2,
+                ..
+            }))
+        ));
         // the host refused the reload (before A8 it always does): the undo still stands
         assert!(matches!(
             status(&undo.replace("reload ok", "reload not_ready")),
