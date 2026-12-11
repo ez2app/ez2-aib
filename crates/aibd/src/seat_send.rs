@@ -78,6 +78,10 @@ const KEY_TTL: Duration = Duration::from_secs(600);
 /// The refusal of anything but the owner's own words to a host seat.
 pub const HOST_PERSON_ONLY: &str = "host_seat_person_only";
 
+/// The refusal of anything but the owner's own words to a 管理網站 seat (as a host seat: it
+/// changes a site, 5b560 12-11).
+pub const SITE_PERSON_ONLY: &str = "site_seat_person_only";
+
 /// What the sender of a refused letter is told, in words it can act on.
 pub fn refusal_words(code: &str) -> &'static str {
     refusal_help(code).unwrap_or("not sent")
@@ -88,9 +92,15 @@ pub fn refusal_words(code: &str) -> &'static str {
 /// conversation (the refused call's `failed_message`, 3e53b 30b3176e2a L1: a seat that reads
 /// only a code may try another way instead of reporting to the owner).
 pub fn refusal_help(code: &str) -> Option<&'static str> {
-    (code == HOST_PERSON_ONLY).then_some(
-        "管主機的席只收本人的字,請回報本人,由本人轉給它 (a host seat takes the owner's words only: report to the owner)",
-    )
+    match code {
+        HOST_PERSON_ONLY => Some(
+            "管主機的席只收本人的字,請回報本人,由本人轉給它 (a host seat takes the owner's words only: report to the owner)",
+        ),
+        SITE_PERSON_ONLY => Some(
+            "管網站的席只收本人的字,請回報本人,由本人轉給它 (a site seat takes the owner's words only: report to the owner)",
+        ),
+        _ => None,
+    }
 }
 
 /// Whether a row the person's page queued is written to its seat now (the row's `user_page`
@@ -127,6 +137,9 @@ pub fn may_send(
 ) -> Result<(), &'static str> {
     if to_mode == Some("host") {
         return Err(HOST_PERSON_ONLY);
+    }
+    if to_mode == Some("site") {
+        return Err(SITE_PERSON_ONLY);
     }
     if from_mode != Some("dgrs") && to_mode == Some("dgrs") {
         return Err("safe_cannot_send_to_dgrs");
@@ -2170,6 +2183,56 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// 5b560 12-11: a 管理網站 seat takes the owner's words only, as a host seat. Every kind
+    /// of sending seat, the drive's work order from each, a conversation's call, the catch-up,
+    /// a timed sentence and a 1.x move are refused; the owner's own queued row is written.
+    #[test]
+    fn no_seat_reaches_a_site_seat_and_the_owners_row_does() {
+        for from in [Some("safe"), Some("work"), Some("dgrs"), Some("host"), Some("site"), None] {
+            for dgrs_on in [false, true] {
+                assert_eq!(
+                    may_send(from, Some("site"), dgrs_on),
+                    Err(SITE_PERSON_ONLY),
+                    "reason: a_seat_reaches_a_site_seat {from:?}"
+                );
+                assert_eq!(
+                    super::system_may_send(Some(from), Some("site"), dgrs_on),
+                    Err(SITE_PERSON_ONLY),
+                    "reason: a_work_order_reaches_a_site_seat {from:?}"
+                );
+            }
+        }
+        for dgrs_on in [false, true] {
+            assert_eq!(
+                person_row_may_reach(false, Some("site"), dgrs_on),
+                Ok(()),
+                "reason: owner_row_not_written {dgrs_on}"
+            );
+            assert_eq!(
+                person_row_may_reach(true, Some("site"), dgrs_on),
+                Err("user_page_safe_seats_only")
+            );
+        }
+        assert_eq!(
+            crate::threads::host_person_only(false, Some("site")),
+            Some(SITE_PERSON_ONLY),
+            "reason: a_seats_post_calls_a_site_seat"
+        );
+        assert_eq!(crate::threads::host_person_only(true, Some("site")), None);
+        assert!(
+            crate::catch_up::told_nothing(Some("site")),
+            "reason: a_site_seat_is_told_its_conversations"
+        );
+        assert!(
+            !crate::seat_tick::mode_takes_tick(Some("site")),
+            "reason: a_site_seat_takes_a_timed_sentence"
+        );
+        assert!(refusal_words(SITE_PERSON_ONLY).contains("管網站"));
+        assert!(refusal_words(HOST_PERSON_ONLY).contains("管主機"));
+        // what a site seat sends is judged as before (its own tools are a closed list)
+        assert_eq!(may_send(Some("site"), Some("safe"), false), Ok(()));
     }
 
     /// Andy 11-29 12:1x / 3e53b: a host seat takes the owner's words only. Four kinds of

@@ -871,7 +871,7 @@ pub const HOST_NO_TICK: &str = "host_seat_no_tick";
 
 /// Whether a seat opened in `mode` is given a timed sentence at all: never a host seat.
 pub fn mode_takes_tick(mode: Option<&str>) -> bool {
-    mode != Some("host")
+    mode != Some("host") && mode != Some("site")
 }
 
 /// D5a: what a record-only entry does instead of typing: a seat in a turn waits as a real

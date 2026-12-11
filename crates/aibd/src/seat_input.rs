@@ -298,10 +298,13 @@ pub const DGRS_DENIED_ENV: [&str; 2] = ["SSH_AUTH_SOCK", "NODE_OPTIONS"];
 
 /// The modes whose seats take input now: `safe` and `work` (W1: its tools are a fixed list,
 /// refused beyond it, 519d0 11-19 10:44), `host` (B3 slice 3: no tool on this computer, only
-/// aibd's host tools on its assigned containers), and `dgrs` when this machine turned it on.
+/// aibd's host tools on its assigned containers), `site` (a 管理網站 seat: its site tools
+/// only; 5b560 12-11, r20 acceptance: the owner's typing was refused), and `dgrs` when this
+/// machine turned it on. A `host` or a `site` seat takes the owner's words only
+/// ([`crate::seat_send::may_send`]).
 pub fn mode_takes_input(mode: Option<&str>, dgrs_on: bool) -> bool {
     match mode {
-        Some("safe" | "work" | "host") => true,
+        Some("safe" | "work" | "host" | "site") => true,
         Some("dgrs") => dgrs_on,
         _ => false,
     }
@@ -3064,6 +3067,29 @@ mod tests {
             assert_eq!(typed_line("", user_page), Err(TextRefused::Empty));
             assert_eq!(typed_line("a\0b", user_page), Err(TextRefused::Nul));
         }
+    }
+
+    /// 5b560 12-11 (r20 acceptance): the owner typed to a 管理網站 seat and got
+    /// seat_mode_takes_no_input. Its seat takes the owner's words, the dgrs switch either way;
+    /// a page held to safe seats, or a carried pairing, is still refused as for any seat that is
+    /// not safe.
+    #[test]
+    fn a_site_seat_takes_the_owners_typing() {
+        for dgrs_on in [false, true] {
+            assert!(
+                mode_takes_input(Some("site"), dgrs_on),
+                "reason: site_takes_no_input {dgrs_on}"
+            );
+        }
+        assert_eq!(
+            limited_page_refused(true, false, Some("site")).map(|r| r.0),
+            Some("user_page_safe_seats_only")
+        );
+        assert_eq!(
+            limited_page_refused(false, true, Some("site")).map(|r| r.0),
+            Some("carried_pair_safe_seats_only")
+        );
+        assert_eq!(limited_page_refused(false, false, Some("site")), None);
     }
 
     #[test]
