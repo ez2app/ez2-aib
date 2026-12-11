@@ -287,7 +287,7 @@ pub fn about_of(out: &[u8]) -> Result<About, &'static str> {
 pub fn sum_of(out: &[u8]) -> Result<BTreeMap<String, plan::Part>, &'static str> {
     const BAD: &str = "sum_unread";
     let body = out.strip_suffix(b"\n").ok_or(BAD)?;
-    if body.contains(&b'\n') {
+    if body.iter().any(|&c| c == b'\n') {
         return Err(BAD);
     }
     let v: serde_json::Value = serde_json::from_slice(body).map_err(|_| BAD)?;
