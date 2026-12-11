@@ -239,7 +239,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
     };
     let mut release = || crate::opstore::release(&paths, &op, pid);
     let rm = |p: &Path| std::fs::remove_file(p).is_ok();
-    let (text, rc) = apply(&at, &serial, &sha, &mut lock, &mut release, &rm)?;
+    let (text, rc) = apply_locked(&at, &serial, &sha, &mut lock, &mut release, &rm)?;
     // what was removed is said whether or not the lock let go
     print!("{text}");
     rc
@@ -251,7 +251,7 @@ pub(crate) type Applied = Result<(String, Result<u8, String>), String>;
 /// `--apply`: the host lock taken, everything looked at under it (card-register may have run
 /// since the plan), removed, the lock let go even when refused. The lines said, and the exit code
 /// or the lock's error.
-pub(crate) fn apply(
+pub(crate) fn apply_locked(
     at: &Place,
     serial: &str,
     sha: &str,
@@ -429,7 +429,7 @@ mod tests {
         );
     }
 
-    /// [`apply`] on the scratch host, the lock and its release counted; `on_lock` runs as the lock
+    /// [`apply_locked`] on the scratch host, the lock and its release counted; `on_lock` runs as the lock
     /// is taken.
     fn applied(h: &Host, sha: &str, on_lock: &dyn Fn()) -> (Applied, u32, u32) {
         let (etc, uid, gid) = at_of(h);
@@ -449,7 +449,7 @@ mod tests {
             Ok(())
         };
         let rm = |p: &Path| fs::remove_file(p).is_ok();
-        let r = apply(&at, SERIAL, sha, &mut lock, &mut release, &rm);
+        let r = apply_locked(&at, SERIAL, sha, &mut lock, &mut release, &rm);
         (r, locks.into_inner(), releases.into_inner())
     }
 

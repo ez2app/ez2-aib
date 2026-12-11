@@ -163,14 +163,14 @@ k sudoersshow.rs '            .find(|r| r.get(2) == Some(&gid))' \
   '            .find(|r| r.get(2) == Some(&gid) && false) // knife' \
   sudoersshow::tests::a_group_s_rule_and_the_user_s_groups
 # SS17 a member is found inside a longer name (reason: groups_line)
-k sudoersshow.rs "        .filter(|r| r.get(3).is_some_and(|m| m.split(',').any(|m| m.trim() == user)))" \
-  '        .filter(|r| r.get(3).is_some_and(|m| m.contains(user))) // knife' \
+k sudoersshow.rs "                .is_some_and(|m| m.split(',').any(|m| m.trim() == user))" \
+  '                .is_some_and(|m| m.contains(user)) // knife' \
   sudoersshow::tests::a_group_s_rule_and_the_user_s_groups
 # SS18 the groups line is not printed (reason: groups_line)
 k sudoersshow.rs '    format!("{includes}{names_out}{rules}{groups}{ns}")' \
   '    format!("{includes}{names_out}{rules}{ns}{}", &groups[..0]) // knife' \
   sudoersshow::tests::a_group_s_rule_and_the_user_s_groups
-# ---- cardunregister.rs: apply (afb95 N1)
+# ---- cardunregister.rs: apply_locked (afb95 N1)
 # CU11 the lock is not taken: what changed since the plan is not seen under it (reason: looked_under_lock)
 k cardunregister.rs '    lock().map_err(|w| format!("refused: {w}"))?;' \
   '    if false { lock().map_err(|w| format!("refused: {w}"))?; } // knife' \

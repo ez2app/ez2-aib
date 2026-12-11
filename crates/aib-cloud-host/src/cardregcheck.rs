@@ -664,8 +664,14 @@ mod tests {
             ("check_apply", format!("{good} --check --apply")),
             ("apply_check", format!("{good} --apply --check")),
             ("check_twice", format!("{good} --check --check")),
-            ("tenant_without_check", format!("{good} --expect-tenant t-1")),
-            ("tenant_without_value", format!("{good} --check --expect-tenant")),
+            (
+                "tenant_without_check",
+                format!("{good} --expect-tenant t-1"),
+            ),
+            (
+                "tenant_without_value",
+                format!("{good} --check --expect-tenant"),
+            ),
         ] {
             assert_eq!(split(&v(&bad)), Split::Bad, "reason: {name} {bad}");
         }

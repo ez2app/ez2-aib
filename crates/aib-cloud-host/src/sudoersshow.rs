@@ -187,7 +187,10 @@ fn groups_line(root: &Path, user: &str) -> String {
     };
     let also: Vec<String> = groups
         .iter()
-        .filter(|r| r.get(3).is_some_and(|m| m.split(',').any(|m| m.trim() == user)))
+        .filter(|r| {
+            r.get(3)
+                .is_some_and(|m| m.split(',').any(|m| m.trim() == user))
+        })
         .filter_map(|r| r.first().map(|n| path_word(n)))
         .collect();
     let also = if also.is_empty() {
@@ -359,10 +362,7 @@ mod tests {
             [
                 "rule /etc/sudoers:1 Defaults env_reset".to_owned(),
                 "rule /etc/sudoers:3 root ALL=(ALL) ALL".to_owned(),
-                format!(
-                    "rule /etc/sudoers.d/ez2-host-gate:1 {}",
-                    CALL.trim_end()
-                )
+                format!("rule /etc/sudoers.d/ez2-host-gate:1 {}", CALL.trim_end())
             ],
             "reason: rules_of_read_files_only"
         );
