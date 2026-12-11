@@ -1072,9 +1072,14 @@ mod tests {
         assert_eq!(codes, ["site2", "site3"]);
         assert_eq!(found.unread, ["site7.json", "site8.json", "site9.json"]);
         // every request that lists the folder goes on
-        for line in ["sites", "usage", "site site2 ssh-key list"] {
-            assert_ne!(answer_tenant("t-aaa", None, d, line, ALL), 3, "{line}");
+        for line in ["sites", "usage"] {
+            assert_eq!(answer_tenant("t-aaa", None, d, line, ALL), 0, "{line}");
         }
+        // and reaches whose the site is (someone else's: refused, not "could not read")
+        assert_eq!(
+            answer_tenant("t-aaa", None, d, "site site4 ssh-key list", ALL),
+            2
+        );
         assert_eq!(answer_tenant("t-bbb", None, d, "sites", ALL), 0);
         // the answer says how many, never which
         let view = sites_view("t-aaa", &found.sites, found.unread.len()).to_string();
