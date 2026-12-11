@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# AF1–AF10: any file pasted or dropped in the chat reaches the seat as a path, never as its bytes.
+# Only the person's own page uploads; a length is a must; never more bytes; a move never replaces a
+# file and never moves one with a second name or keeps it runnable; the name carries no line break or
+# direction mark; a host or site seat takes no file; a file changed after it was taken is refused.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+cd "$(git rev-parse --show-toplevel)"
+u() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aibd --locked --lib "$4"; }
+# AF1 a page of a user's folder uploads (red on user_page_keeps_a_file)
+python3 -I scripts/knife.py crates/aibd/src/attach_file.rs '    if page.carried || crate::seat_input::held_as_user_page(&page).await {' '    if page.carried {' \
+  --expect-fail a_user_folder_page_keeps_no_file -- cargo test -p aibd --locked --test attach_file_userpage a_user_folder_page_keeps_no_file
+# AF2 no length is taken (red on no_length_taken)
+u crates/aibd/src/attach_file.rs '        return Err((StatusCode::LENGTH_REQUIRED, "length_required"));' '        return Ok(0);' \
+  attach_file::tests::a_length_is_a_must_and_chunked_is_refused
+# AF3 more bytes than the length are kept (red on more_bytes_taken)
+u crates/aibd/src/attach_file.rs '                if got > len {' '                if got > len + 1_000_000 {' \
+  attach_file::tests::a_file_is_taken_whole_and_more_bytes_are_refused
+# AF4 a move replaces a file of the same name (red on replaced)
+case "$(uname -s)" in
+  Darwin) old='            libc::RENAME_EXCL,' ;;
+  *) old='            libc::RENAME_NOREPLACE,' ;;
+esac
+python3 -I scripts/knife.py crates/aib-sys/src/attachfile.rs "$old" '            0,' \
+  --expect-fail attachfile::tests::a_move_never_replaces_a_file_already_there -- cargo test -p aib-sys --locked --lib attachfile::tests::a_move_never_replaces_a_file_already_there
+# AF5 a file with a second name is moved (red on linked_file_moved)
+u crates/aibd/src/media.rs '            m.nlink() == 1' '            m.nlink() >= 1' \
+  attach_file::tests::a_file_with_a_second_name_is_not_moved
+# AF6 a moved file stays runnable (red on runnable_kept)
+u crates/aibd/src/media.rs '            f.set_permissions(std::fs::Permissions::from_mode(0o600))?;' '            f.set_permissions(std::fs::Permissions::from_mode(0o700))?;' \
+  attach_file::tests::a_file_moves_in_never_over_one_and_never_runnable
+# AF7 a line break in a name reaches the seat (red on name_line_broken)
+u crates/aibd/src/attach_file.rs '    c.is_control()' '    false' \
+  attach_file::tests::a_line_break_or_direction_mark_never_reaches_the_seat
+# AF8 a direction mark in a name reaches the seat (red on direction_kept)
+u crates/aibd/src/attach_file.rs " | '\\u{202a}'..='\\u{202e}' | " ' | ' \
+  attach_file::tests::a_line_break_or_direction_mark_never_reaches_the_seat
+# AF9 a host seat is given a file (red on file_for_a_host_seat)
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs '            if !crate::attach_file::mode_takes_files(mode.as_deref()) {' '            if !crate::attach_file::mode_takes_files(mode.as_deref()) && mode.is_none() {' \
+  --expect-fail a_dropped_file_reaches_the_seat_as_a_path_and_a_host_seat_takes_none -- cargo test -p aibd --locked --test attach_file a_dropped_file_reaches_the_seat_as_a_path_and_a_host_seat_takes_none
+# AF9b any mode takes files (red on files_for_host_or_site)
+u crates/aibd/src/attach_file.rs '    matches!(mode, Some("safe" | "work" | "dgrs"))' '    mode.is_some()' \
+  attach_file::tests::a_host_or_site_seat_takes_no_file
+# AF10 a file changed after it was taken is attached (red on changed_file_attached)
+u crates/aibd/src/attach_file.rs '? != x.sha256 {' '?.is_empty() {' \
+  attach_file::tests::a_file_changed_after_it_was_taken_is_not_attached

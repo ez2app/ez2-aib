@@ -9009,4 +9009,56 @@ const shortcutChecks = (async () => {
   ok(ws.includes("const bind = typeof bndCan === 'function' && bndCan() && !!ezSiteCode(s);") && ws.includes("const ai = bind ? '' : s.health === 'stopped' ?") && ws.includes("${bind ? bndHtml(h, s, dead) : ''}${acts}"), 'reason: bnd_not_wired');
   ok(ws.includes("if (x.closest('[data-bnd]')) return bndClick(x);") && ws.includes("function swRead() { if (typeof bndLoad === 'function' && S.bnd && (S.bnd.d || S.bnd.err)) bndLoad();"), 'reason: bnd_events_not_wired');
 }
+// 39ac5 12-11(5b560 轉 Andy 08:44「應該要容納所有的檔,至少貼進去要自動轉成路徑」;afb95 REVIEW-spec-paste-any-file):
+// 任何檔一放進來就把原檔傳給 AIB(一次一個、只帶檔名標頭、不預覽不開檔),送出時只帶 { file, name };還在傳或沒存進就整封不送
+{
+  const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
+  const line = (h) => { const a = ws.indexOf(h); return a >= 0 ? ws.slice(a, ws.indexOf('\n', a) + 1) : ''; };
+  const src = ['  const FILE_MAX =', '  const fileOk =', '  const attCount =', '  const sizeFmt =', '  const FILE_ERR =', '  const FILE_SEND_ERR ='].map(line).join('') +
+    ['fileAdd', 'filePump', 'fileX', 'filChips', 'fileBlock'].map(fnSrc).join('');
+  ok(src.includes('function fileAdd(') && src.includes('function fileBlock(') && src.includes('const FILE_MAX = 1024 * 1024 * 1024;'), 'reason: file_fns_missing');
+  ok(!/createObjectURL|FileReader|readAsText|readAsDataURL|window\.open|href=/.test(src), 'reason: file_previewed_or_opened');
+  const X = [];
+  class XHR { constructor() { this.h = {}; this.upload = {}; this.aborted = false; X.push(this); } open(m, u) { this.m = m; this.u = u; } setRequestHeader(k, v) { this.h[k] = v; } send(b) { this.body = b; } abort() { this.aborted = true; } }
+  const ctx = vm.createContext({ XMLHttpRequest: XHR, S: {}, CT: {}, ATT_MAX: 4, esc: (t) => String(t).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'), token: () => 'tk', render: () => {}, JSON, Date, Math, String });
+  vm.runInContext(src + '\nthis.F = { fileAdd, filePump, fileX, filChips, fileBlock, FILE_SEND_ERR };', ctx);
+  const F = ctx.F;
+  const fresh = (routes) => { ctx.S.version = { capabilities: { routes } }; ctx.S.cinbAns = null; ctx.S.mode = 's1'; ctx.CT.att = []; ctx.CT.txt = []; ctx.CT.fil = []; ctx.CT.note = ''; X.length = 0; };
+  // 1. 舊的 AIB 沒有這條路:不傳,說為什麼
+  fresh([]); F.fileAdd([{ name: 'a.mp4', size: 10, type: 'video/mp4' }], 'seat');
+  ok(ctx.CT.fil.length === 0 && X.length === 0 && /這一版 AIB 要支援/.test(ctx.CT.note), 'reason: file_sent_to_old_aibd');
+  fresh(['/api/v1/file']); F.fileAdd([{ name: 'a.mp4', size: 10, type: 'video/mp4' }], 'all');
+  ok(ctx.CT.fil.length === 0 && X.length === 0, 'reason: file_outside_one_seat');
+  // 2. 資料夾、空檔、超過 1 GB、合計超過 4 個:不收,各說原因
+  fresh(['/api/v1/file']);
+  F.fileAdd([{ name: 'dir', size: 0, type: '' }, { name: 'e.txt', size: 0, type: 'text/plain' }, { name: 'big.mov', size: 1024 * 1024 * 1024 + 1, type: 'video/quicktime' }], 'seat');
+  ok(ctx.CT.fil.length === 0 && X.length === 0 && /資料夾/.test(ctx.CT.note) && /空的檔案/.test(ctx.CT.note) && /超過 1 GB/.test(ctx.CT.note), 'reason: file_bad_taken ' + ctx.CT.note);
+  fresh(['/api/v1/file']); ctx.CT.att = [{}, {}]; ctx.CT.txt = [{}];
+  F.fileAdd([{ name: 'a.pdf', size: 5, type: 'application/pdf' }, { name: 'b.pdf', size: 5, type: 'application/pdf' }], 'seat');
+  ok(ctx.CT.fil.length === 1 && /最多 4 個/.test(ctx.CT.note), 'reason: file_over_four ' + ctx.CT.fil.length);
+  // 3. 原檔直接送:帶本人 token、編碼過的檔名、octet-stream;一次只傳一個
+  fresh(['/api/v1/file']);
+  const f1 = { name: '報告\n.pdf', size: 5, type: 'application/pdf' }, f2 = { name: 'b.zip', size: 7, type: 'application/zip' };
+  F.fileAdd([f1, f2], 'seat');
+  F.filePump(); F.filePump();
+  ok(X.length === 1 && X[0].m === 'POST' && X[0].u === '/api/v1/file' && X[0].body === f1, 'reason: file_not_one_at_a_time ' + X.length);
+  ok(X[0].h.Authorization === 'Bearer tk' && X[0].h['X-AIB-File-Name'] === encodeURIComponent('報告\n.pdf') && X[0].h['Content-Type'] === 'application/octet-stream', 'reason: file_headers ' + JSON.stringify(X[0].h));
+  ok(F.fileBlock('seat') === '檔案還在傳,傳完再送', 'reason: file_busy_sent');
+  X[0].status = 201; X[0].responseText = JSON.stringify({ file_id: 'fl_0123456789abcdef', kind: 'PDF', risky: false }); X[0].onload();
+  ok(ctx.CT.fil[0].id === 'fl_0123456789abcdef' && !ctx.CT.fil[0].f && X.length === 2 && X[1].body === f2, 'reason: file_next_not_sent');
+  X[1].status = 507; X[1].responseText = JSON.stringify({ code: 'disk_full' }); X[1].onload();
+  ok(/空間不夠/.test(ctx.CT.fil[1].err) && F.fileBlock('seat') === '有一個檔沒存進 AIB:按 × 拿掉再放一次', 'reason: file_failed_sent');
+  // 4. 卡片:檔名經過 esc、可執行檔標「只存不開」;× 拿掉;傳到一半 × 就中斷
+  ctx.CT.fil[0].risky = true; ctx.CT.fil[0].name = '<b>.sh';
+  const chips = F.filChips();
+  ok(chips.includes('&#60;b&#62;.sh') && !chips.includes('<b>.sh') && chips.includes('只存不開') && chips.includes('data-filx="1"'), 'reason: file_chip ' + chips);
+  F.fileX(1); ok(ctx.CT.fil.length === 1 && F.fileBlock('seat') === '', 'reason: file_x_not_removed');
+  ok(/單席對話/.test(F.fileBlock('all')), 'reason: file_sent_outside_seat');
+  fresh(['/api/v1/file']); F.fileAdd([{ name: 'c.mov', size: 9, type: 'video/quicktime' }], 'seat'); const up = X[0];
+  F.fileX(0); ok(up.aborted && ctx.CT.fil.length === 0, 'reason: file_x_not_aborted');
+  up.status = 201; up.responseText = JSON.stringify({ file_id: 'fl_x' }); up.onload(); ok(ctx.CT.fil.length === 0, 'reason: file_aborted_came_back');
+  // 5. 送出只帶 { file, name },送出擋在 fileBlock;席不收檔的原因說白話
+  ok(ws.includes('sentF.map((f) => ({ file: f.id, name: f.name }))') && ws.includes("    { const why = fileBlock(kind); if (why) { CT.note = why; return render(); } }"), 'reason: file_send_not_wired');
+  ok(/主機席、網站席不收檔案/.test(F.FILE_SEND_ERR.seat_takes_no_files) && /清掉/.test(F.FILE_SEND_ERR.file_expired), 'reason: file_send_err_words');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
