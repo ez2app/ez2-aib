@@ -171,3 +171,10 @@
 }
 /* 合併:4.1 討論的兩欄也叫 dfside,寬度與定位跟 3.3.1 的左樹分開 */
 .dftwo>.dfside{width:auto;position:static;gap:8px}
+/* FLOW 2.2:規章清單(點一列看它的流程,刪了的灰著)、補審確認與有人在用的換掉框(金框)、拆解頁沒選的「跟上層」灰字 */
+.dfrbt tr[title] td{cursor:pointer}
+.dfrbt tr.gone td{color:var(--dim)}
+.dfask{display:grid;gap:4px;border:1px solid var(--gold);border-radius:9px;padding:8px 12px;background:var(--panel2);font-size:13px;color:var(--text)}
+.dfask[hidden],.dfline[hidden]{display:none}
+.dfask .dfat{color:var(--dim);overflow-wrap:anywhere}
+.dfsel.dffollow{color:var(--dim)}

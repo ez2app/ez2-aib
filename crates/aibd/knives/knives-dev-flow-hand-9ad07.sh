@@ -105,8 +105,8 @@ ka 'fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {' \
 
 # FH22 (§A 1, 甲段其餘 完成單 r1: the aibd test had no knife of its own) the tree read after a
 # reopen gives the items in another order than the one the person put them in
-ka '    let items: Vec<Value> = t.items.iter().map(item_json).collect();' \
-   '    let items: Vec<Value> = t.items.iter().rev().map(item_json).collect();' \
+ka '    let items: Vec<Value> = t.items.iter().map(|i| item_view(i, &snap)).collect();' \
+   '    let items: Vec<Value> = t.items.iter().rev().map(|i| item_view(i, &snap)).collect();' \
    three_levels_reordered_and_put_aside_are_there_after_a_reopen
 
 # FHP1 an item's name put into the page as HTML

@@ -145,7 +145,9 @@ git runs only in the author's repository after `repo_safe`, with hooks off; the 
 
 ### `GET /api/v1/dev-flow/projects/{id}/items`
 
-`{"project": id, "tree_rev": number, "items": [item, ...]}`: every item of the project with its `tests`, by level, then parent, then `ord`, read at the same moment as `tree_rev` (send that `tree_rev` with a move). 404 `not_found` for no such project.
+`{"project": id, "tree_rev": number, "rulebook": text, "items": [item, ...]}`: every item of the project with its `tests`, by level, then parent, then `ord`, read at the same moment as `tree_rev` (send that `tree_rev` with a move). 404 `not_found` for no such project.
+
+2.2 (the page's 拆解頁): `rulebook` is the rulebook the project names (its latest `rulebook_assigns` row, else `projects.ruleset`, else `builtin:general`). Each item here and in `GET /api/v1/dev-flow/items/{id}` also has `assigned` (the rulebook it names itself, its latest `rulebook_assigns` row; null: it follows the level above), `follows` (the rulebook `rulebook_of` finds for it; the page says 「跟上層:X」 from the level above's) and `task_rules` (a task's own added rules now, `[{"text"}, ...]` in order; `[]`: none). Writes still answer the item without these three.
 
 ### `GET /api/v1/dev-flow/projects/{id}/tree`
 
@@ -208,7 +210,7 @@ Ordered `waiting` first (the most waiting first), then `running`, `done`, `cance
 
 ### `GET /api/v1/dev-flow/items/{id}/steps`
 
-`{"steps": [{id, item, from, to, ruleset, ruleset_version, ticket, prompt, at}, ...]}`, in the order written.
+`{"steps": [{id, item, from, to, ruleset, ruleset_version, ticket, prompt, at, ai_lang}, ...]}`, in the order written. `ai_lang` (2.2 r3 N1) is the language the step's words were made in (`step_langs`), null for a step written before version 8.
 
 ### `GET /api/v1/dev-flow/items/{id}/lookbacks`
 
@@ -317,7 +319,7 @@ A cell is `{"key", "kind", "todo": [line, ...], "rules": [rule, ...]}`:
 
 `?version=n` (from 1) reads that version; no other query key (400 `unknown_field`). `{"rulebook": {"id", "name", "builtin", "at"}, "version": {"rulebook", "version", "sha256", "by", "at", "note"}, "latest_version", "cells_json", "cells", "no_review", "words", "kinds", "fixed_kinds"}`, or 404 `not_found`.
 
-- `name` is a word key for a built-in rulebook; `note` is `builtin`, `edit`, `restore_default` or `undo_restore`; `by` the page that sent it (`aib` for a built-in one).
+- `name` is a word key for a built-in rulebook; `note` is `builtin`, `edit`, `restore_default`, `undo_restore` or, for a new one's version 1, `copy:<the id copied>` (`copy` before 2.2's page); `by` the page that sent it (`aib` for a built-in one).
 - `cells_json` is the text kept, as kept; `sha256` is the SHA-256 (hex) of that text, the same as the event's (18992 L2). `cells` is the same cells with `fixed` added to each.
 - `no_review` true when no cell is a review: the page says 「AI 做偏了不會被退回」.
 - `words`: `{word key: {"zh-TW", "en", "ja", "ko"}}` for the rulebook's name, every kind's name and each built-in line it has; the page shows them in its own language.
@@ -355,7 +357,7 @@ Cells walked (2.2 碼): the step machine walks every review of the rulebook in i
 
 ### `GET /api/v1/dev-flow/rulebooks`
 
-`{"rulebooks": [{"id", "name", "builtin", "deleted", "latest_version", "reviews", "minors", "copied"}, ...]}`: `name` a word key for a built-in one not renamed; `reviews` how many review cells its latest version has; `minors` how many small items follow it now (through `rulebook_of`); `copied` true when version 1 was copied from another and it is still the latest.
+`{"rulebooks": [{"id", "name", "builtin", "deleted", "latest_version", "reviews", "minors", "copied", "copied_from"}, ...]}`: `name` a word key for a built-in one not renamed; `reviews` how many review cells its latest version has; `minors` how many small items follow it now (through `rulebook_of`); `copied` true when version 1 was copied from another and it is still the latest; `copied_from` the id it was copied from (its version 1's note is `copy:<id>`; null for a built-in one and for a copy made before the note named it, whose note is `copy`).
 
 ### `GET /api/v1/dev-flow/items/{id}/cells/{key}/prompt`
 

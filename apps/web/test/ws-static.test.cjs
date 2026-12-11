@@ -803,6 +803,213 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     // fill 的小幫手:{n} / {id} / {m}
     function fill3(t, n, id, m) { return String(t).replace('{n}', String(n)).replace('{id}', String(id)).replace('{m}', String(m)); }
   }
+  // FLOW 2.2 頁面(做法 r3;aeb5c 測試對照 N3):規章清單(每一種一列,名字照 AIB 的四語詞、刪了的可取消刪除)、補審先問(先帶 dry_run,
+  //   會補審 N 個才問,確認才帶 backfill_ok 原樣送,取消不送,數目變了照新的重問,0 個直接送)、有人在用先選換成哪一種、名字空白不送;
+  //   拆解頁選單(沒選的灰字「跟上層:X」,X 照 AIB 的 follows,送 null 是跟上層)、任務另加規章(只收 {text}、整份、最多 10 條)、
+  //   任務名旁「+N 條」、單子照的版本與語言(發它的那一步)、「你審」那一格帶它的 key 過、還要先過的寫出名字
+  {
+    const mk = () => {
+      const n = { hidden: false, disabled: false, value: '', kids: [], options: [], attrs: {}, classList: { add() {}, remove() {} }, querySelectorAll: () => [] };
+      let txt = '';
+      Object.defineProperty(n, 'textContent', { get() { return txt; }, set(v) { txt = String(v); if (txt === '') n.kids = []; }, enumerable: true });
+      n.appendChild = (c) => { n.kids.push(c); return c; };
+      n.addEventListener = (t, f) => { n.on = f; };
+      n.setAttribute = (k, v) => { n.attrs[k] = v; };
+      return n;
+    };
+    const all = (n, out = []) => { out.push(n); for (const k of n.kids || []) all(k, out); return out; };
+    const texts = (n) => all(n).map((x) => x.textContent).join(' | ');
+    const W = L['zh-TW'];
+    const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m));
+    const el = (tag, cls, text) => { const e = mk(); Object.assign(e, { tag, cls: cls || '' }); if (text !== undefined) e.textContent = text; return e; };
+    const btn = (text, fn, cls) => { const b = el('button', 'k' + (cls ? ' ' + cls : ''), text); b.on = fn; return b; };
+    const tick = () => new Promise((res) => setImmediate(res));
+    const ok200 = (body) => ({ ok: true, status: 200, code: '', body });
+    const no = (status, code, more) => ({ ok: false, status, code, body: Object.assign({ code }, more || {}) });
+    const NAMES = { 'builtin:general': '一般開發', 'builtin:fast': '快速通道', 'builtin:strict': '嚴格' };
+    ok(html.includes('id="dfAsk" role="alertdialog"') && ['dfRbNew', 'dfRbNewGo', 'dfRbCopy', 'dfRbRename', 'dfRbDel', 'dfRbDelBox', 'dfRbProj'].every((id) => html.includes('id="' + id + '"')), 'reason: devflow_22_html_missing');
+    const fr = read('crates/aib-core/src/flowrec.rs');
+    ok(fr.includes('RULEBOOK_ASSIGNED: &str = "dev_flow.rulebook.assigned";') && fr.includes('RULEBOOK_LIST_CHANGED: &str = "dev_flow.rulebook.list_changed";') && js.includes("const EV_ASSIGNED = 'dev_flow.rulebook.assigned';") && js.includes("'dev_flow.rulebook.list_changed'];"), 'reason: devflow_22_event_names_differ');
+    ok(js.includes("if (openId && blk.includes('\"type\":\"' + EV_ASSIGNED + '\"')) loadTree();"), 'reason: devflow_assigned_event_not_read');
+    {
+    // 規章清單與補審先問:流程規章那一段,AIB 的替身(R27)照網址回;POST 依序回 replies
+    const a = js.indexOf('  // ── 流程規章(FLOW 2.1'), b = js.indexOf('  // ── 流程規章完 ──');
+    ok(a > 0 && b > a, 'reason: devflow_rulebook_block_missing');
+    const doms = {};
+    const LIST = [
+      { id: 'builtin:general', name: 'ui.devflow.rulebook.general', builtin: true, deleted: false, latest_version: 3, reviews: 1, minors: 2, copied: false },
+      { id: 'builtin:fast', name: 'ui.devflow.rulebook.fast', builtin: true, deleted: false, latest_version: 1, reviews: 1, minors: 0, copied: false },
+      { id: 'rb_mine', name: 'Mine', builtin: false, deleted: false, latest_version: 1, reviews: 2, minors: 1, copied: true, copied_from: 'builtin:fast' },
+      { id: 'rb_old', name: 'Old', builtin: false, deleted: true, latest_version: 2, reviews: 0, minors: 0, copied: false },
+    ];
+    const cell = (key, fixed) => ({ key, kind: key, fixed, todo: [], rules: [] });
+    const ry = {
+      lang: 'zh-TW', W, fill, el, btn, document: { hidden: false }, openId: 'dfp_1', keys: 0, calls: [], replies: [], gets: [], trees: 0,
+      tree: { rulebook: 'builtin:general', items: [{ id: 'dfi_a', name: 'Apple' }, { id: 'dfi_b', name: 'Banana' }] },
+      $: (id) => doms[id] || (doms[id] = mk()), draw: () => {}, trDraw: () => {}, loadTree: () => { ry.trees++; },
+      GET: {
+        '/api/v1/dev-flow/rulebooks': { rulebooks: LIST },
+        '/api/v1/dev-flow/rulebooks/builtin%3Afast': { words: { 'ui.devflow.rulebook.fast': { 'zh-TW': '快速通道' } } },
+        '/api/v1/dev-flow/rulebooks/builtin%3Ageneral': { rulebook: { id: 'builtin:general', name: 'ui.devflow.rulebook.general' }, version: { version: 3 }, cells: [cell('claim', true), cell('plan', true), cell('code', true), cell('hand_in', true), cell('review_other', false), cell('lookback', true)], words: { 'ui.devflow.rulebook.general': { 'zh-TW': '一般開發' } } },
+        '/api/v1/dev-flow/projects/dfp_1/settings': { project: 'dfp_1', ai_lang: 'zh-TW', set: false },
+      },
+      encodeURIComponent,
+    };
+    ry.items = () => ry.tree.items;
+    ry.newKey = () => 'k' + ++ry.keys;
+    ry.call = async (m, url, body) => {
+      if (m === 'POST') { ry.calls.push(Object.assign({}, body)); return ry.replies.shift() || ok200({}); }
+      ry.gets.push(url);
+      return ry.GET[url] ? ok200(JSON.parse(JSON.stringify(ry.GET[url]))) : no(404, 'not_found');
+    };
+    vm.createContext(ry);
+    vm.runInContext(js.slice(a, b) + '\nthis.RB = RB; this.BF = BF; this.loadRb = loadRb; this.rbSave = rbSave; this.bfYes = bfYes; this.bfNo = bfNo; this.rblDelete = rblDelete; this.rblReplace = rblReplace; this.rblCreate = rblCreate;', ry);
+    const D = (id) => ry.$(id);
+    const dry = (n, items, sha) => ok200({ dry_run: true, backfill: n, items, items_sha: sha });
+    const CELLS = [{ key: 'claim', kind: 'claim', todo: [], rules: [] }];
+    lateChecks.push((async () => {
+      await ry.loadRb();
+      const tb = texts(D('dfRbTable'));
+      ok(tb.includes('一般開發 · ' + fill(W.rb_version, { n: 3 })) && tb.includes('快速通道') && tb.includes('Mine') && tb.includes('Old · ' + W.rbl_deleted) && tb.includes(fill(W.rbl_fit_from, { name: '快速通道' })) && tb.includes(W.rbl_fit_own) && tb.includes(W.rbl_fit_fast), 'reason: devflow_rulebook_list_rows ' + tb);
+      ok(all(D('dfRbTable')).filter((x) => x.tag === 'button' && x.textContent === W.rbl_undelete).length === 1 && !texts(D('dfRbTable')).includes('ui.devflow'), 'reason: devflow_rulebook_list_undelete_or_key_shown');
+      // 會補審 2 個:先帶 dry_run 送(AIB 不寫),問;名字從樹來
+      ry.calls = []; ry.replies = [dry(2, ['dfi_a', 'dfi_b'], 's1')];
+      ry.rbSave(CELLS); await tick();
+      ok(ry.calls.length === 1 && ry.calls[0].dry_run === true && ry.calls[0].type === 'dev_flow_rulebook_edit' && !('backfill_ok' in ry.calls[0]), 'reason: devflow_backfill_not_dry_run_first ' + JSON.stringify(ry.calls));
+      ok(ry.BF.ask && ry.BF.ask.n === 2 && !D('dfAsk').hidden && texts(D('dfAsk')).includes(fill(W.bf_ask, { n: 2 })) && texts(D('dfAsk')).includes('Apple'), 'reason: devflow_backfill_not_asked ' + texts(D('dfAsk')));
+      // 取消 = 不送
+      ry.bfNo(); await tick();
+      ok(ry.calls.length === 1 && !ry.BF.ask && D('dfAsk').hidden, 'reason: devflow_backfill_cancel_sent');
+      // 確認:帶 AIB 回的 n、items_sha 原樣送,不再是 dry_run
+      ry.calls = []; ry.replies = [dry(2, ['dfi_a', 'dfi_b'], 's1')];
+      ry.rbSave(CELLS); await tick(); ry.bfYes(); await tick();
+      const c2 = ry.calls[1] || {};
+      ok(ry.calls.length === 2 && !c2.dry_run && c2.backfill_ok && c2.backfill_ok.n === 2 && c2.backfill_ok.items_sha === 's1' && c2.idem_key !== ry.calls[0].idem_key, 'reason: devflow_backfill_ok_not_sent ' + JSON.stringify(ry.calls));
+      // 確認之後數目變了(409 backfill_changed):照新的數目重問,不帶舊的 backfill_ok
+      ry.calls = []; ry.replies = [dry(2, ['dfi_a', 'dfi_b'], 's1'), no(409, 'backfill_changed', { backfill: 3, items: ['dfi_a', 'dfi_b', 'dfi_c'], items_sha: 's2' })];
+      ry.rbSave(CELLS); await tick(); ry.bfYes(); await tick();
+      ok(ry.BF.ask && ry.BF.ask.n === 3 && ry.BF.ask.sha === 's2' && !('backfill_ok' in ry.BF.ask.body) && D('dfRbMsg').textContent === W.bf_changed, 'reason: devflow_backfill_changed_not_asked_again');
+      ry.bfNo();
+      // 0 個:不問,直接送(不帶 backfill_ok)
+      ry.calls = []; ry.replies = [dry(0, [], '')];
+      ry.rbSave(CELLS); await tick();
+      ok(ry.calls.length === 2 && ry.calls[0].dry_run === true && !ry.calls[1].dry_run && !('backfill_ok' in ry.calls[1]) && !ry.BF.ask, 'reason: devflow_backfill_zero_asked ' + JSON.stringify(ry.calls));
+      // 有人在用:列出來、選換成哪一種;「換掉並刪除」帶 replace_with(一樣先問補審)
+      ry.calls = []; ry.replies = [no(409, 'rulebook_in_use', { projects: ['dfp_1'], items: ['dfi_a', 'dfi_b'] })];
+      ry.rblDelete('rb_mine'); await tick();
+      ok(ry.RB.del && ry.RB.del.id === 'rb_mine' && ry.RB.del.to === 'builtin:general' && texts(D('dfRbDelBox')).includes(fill(W.rbl_in_use, { p: 1, i: 2 })) && !D('dfRbDelBox').hidden, 'reason: devflow_delete_in_use_not_listed ' + texts(D('dfRbDelBox')));
+      ry.calls = []; ry.replies = [dry(0, [], '')];
+      ry.rblReplace(); await tick();
+      ok(ry.calls.length === 2 && ry.calls.every((c) => c.type === 'dev_flow_rulebook_delete' && c.rulebook === 'rb_mine' && c.replace_with === 'builtin:general') && ry.calls[0].dry_run === true && !ry.RB.del, 'reason: devflow_delete_without_replace_with ' + JSON.stringify(ry.calls));
+      // 名字空白不送;複製帶 from
+      ry.calls = []; D('dfRbNew').value = '   ';
+      ry.rblCreate(''); await tick();
+      ok(!ry.calls.length && D('dfRbMsg').textContent === W.rbl_e_name, 'reason: devflow_blank_name_sent');
+      D('dfRbNew').value = ' Pear rules ';
+      ry.rblCreate('rb_mine'); await tick();
+      ok(ry.calls.length === 1 && ry.calls[0].type === 'dev_flow_rulebook_create' && ry.calls[0].name === 'Pear rules' && ry.calls[0].from === 'rb_mine', 'reason: devflow_copy_not_from ' + JSON.stringify(ry.calls));
+    })());
+    }
+  {
+    // 拆解頁選單與任務另加規章:規章選單那一段
+    const a = js.indexOf('  // ── 規章選單與另加規章(FLOW 2.2'), b = js.indexOf('  // ── 規章選單完 ──');
+    ok(a > 0 && b > a, 'reason: devflow_assign_block_missing');
+    const tz = {
+      W, fill, el, btn, sent: [], posts: [], said: '', draws: 0, drawnTree: 'x', ui: { rules: '' },
+      tree: { rulebook: 'builtin:general', items: [
+        { id: 'dfi_1', parent: null, level: 1, follows: 'builtin:fast', assigned: 'builtin:fast' },
+        { id: 'dfi_2', parent: 'dfi_1', level: 2, follows: 'builtin:fast', assigned: null },
+        { id: 'dfi_3', parent: 'dfi_1', level: 2, follows: 'builtin:strict', assigned: 'builtin:strict' },
+        { id: 'dfi_4', parent: 'dfi_1', level: 2, follows: 'builtin:fast', assigned: null, task_rules: [{ text: 'keep A' }] },
+      ] },
+      RB: { list: Object.keys(NAMES).map((id) => ({ id, deleted: false })) },
+      rbName: (x) => NAMES[x.id] || '', rbNameOf: (id) => NAMES[id] || '?',
+      loadTree: () => {}, drawTree: () => { tz.draws++; },
+    };
+    tz.items = () => tz.tree.items;
+    tz.kids = (p) => tz.tree.items.filter((i) => (i.parent || '') === (p || ''));
+    tz.bfSend = (body) => { tz.sent.push(body); };
+    tz.send = (body, done) => { tz.posts.push(body); if (done) done(); };
+    tz.treeSay = (t) => { tz.said = t; };
+    vm.createContext(tz);
+    vm.runInContext(js.slice(a, b) + '\nthis.assignSelect = assignSelect; this.taskRulesBox = taskRulesBox; this.taskRulesSave = taskRulesSave; this.TR = TR;', tz);
+    const [, i2, i3, i4] = tz.tree.items;
+    const s2 = tz.assignSelect(i2);
+    ok(s2.cls.includes('dffollow') && s2.kids[0].textContent === fill(W.as_follow, { name: '快速通道' }) && s2.value === '' && s2.kids.length === 4, 'reason: devflow_follow_not_grey ' + texts(s2));
+    s2.value = 'builtin:strict'; s2.on(); s2.value = ''; s2.on();
+    ok(tz.sent.length === 2 && tz.sent[0].type === 'dev_flow_rulebook_assign' && tz.sent[0].target.item === 'dfi_2' && tz.sent[0].rulebook === 'builtin:strict' && tz.sent[1].rulebook === null, 'reason: devflow_follow_not_sent_as_null ' + JSON.stringify(tz.sent));
+    const s3 = tz.assignSelect(i3), s1 = tz.assignSelect(tz.tree.items[0]);
+    ok(!s3.cls.includes('dffollow') && s3.value === 'builtin:strict' && s3.kids[0].textContent === fill(W.as_follow, { name: '快速通道' }) && s1.kids[0].textContent === fill(W.as_follow, { name: '一般開發' }), 'reason: devflow_follow_names_its_own ' + texts(s3) + ' / ' + texts(s1));
+    // 另加規章:空的不送、前後空白去掉、整份送 {text}
+    tz.taskRulesBox(i4);
+    tz.TR.lines.push('  ', '  keep B ');
+    tz.taskRulesSave(i4);
+    ok(tz.posts.length === 1 && JSON.stringify(tz.posts[0]) === JSON.stringify({ type: 'dev_flow_task_rules_set', item: 'dfi_4', rules: [{ text: 'keep A' }, { text: 'keep B' }] }), 'reason: devflow_task_rules_not_whole_text ' + JSON.stringify(tz.posts));
+    tz.TR.item = ''; tz.taskRulesBox(i4);
+    for (let i = 0; i < 10; i++) tz.TR.lines.push('r' + i);
+    tz.taskRulesSave(i4);
+    ok(tz.posts.length === 1 && tz.said === W.ta_e_many, 'reason: devflow_task_rules_over_ten_sent');
+  }
+  {
+    // 任務名旁「+N 條」、單子照的版本與語言:進度那一段
+    const a = js.indexOf('  // ── 進度(甲段其餘'), b = js.indexOf('  // ── 進度完 ──');
+    const pz = {
+      W, fill, el, btn, document: { hidden: false }, openId: 'dfp_1', fmtAt: (x) => String(x), setTimeout: () => 0, clearTimeout: () => {},
+      AI_LANGS: [['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어']], rbNameOf: (id) => NAMES[id] || '?',
+      kids: () => [], $: () => mk(), call: async () => ok200({}),
+    };
+    vm.createContext(pz);
+    vm.runInContext(js.slice(a, b) + '\nthis.progRow = progRow; this.ticketBox = ticketBox;', pz);
+    const row = pz.progRow({ id: 'dfi_1', name: 'Pear', task_rules: [{ text: 'a' }, { text: 'b' }] }, { cell: 'code', state: 'working', ms: 0, cells: [] }, false);
+    ok(texts(row).includes(fill(W.ta_plus, { n: 2 })), 'reason: devflow_task_rules_count_not_shown ' + texts(row));
+    const m = { tickets: [{ id: 'dft_2', kind: 'done', at: '2026-12-12T10:00:00.000Z', body: 'did' }], checks: {} };
+    const steps = [
+      { id: 's1', at: '2026-12-12T09:00:00.000Z', ticket: 'dft_1', ruleset: 'builtin:strict', ruleset_version: 3, ai_lang: 'en' },
+      { id: 's2', at: '2026-12-12T10:00:00.000Z', ticket: 'dft_2', ruleset: 'builtin:general', ruleset_version: 9, ai_lang: 'ja' },
+    ];
+    const tk = texts(pz.ticketBox(m, steps));
+    ok(tk.includes(fill(W.tk_rb, { name: '嚴格', n: 3 }) + ' · English') && !tk.includes('第 9 版'), 'reason: devflow_ticket_version_not_its_step ' + tk);
+  }
+  {
+    // 「你審」:任務停在 review_person 那一格,按「對」帶那一格的 key;別的格是小項目自己的驗收;還要先過的寫出名字
+    const a = js.indexOf('  // ── 驗收(甲段其餘'), b = js.indexOf('  // ── 驗收完 ──');
+    const ay = {
+      W, fill, el, btn, keys: 0, calls: [], replies: [], drawnTree: null, encodeURIComponent,
+      drawTree: () => {}, loadProg: () => {}, loadTree: () => {}, draw: () => {}, ownerAnswer: async () => 'approved',
+      tree: [{ id: 'dfi_9', name: 'Plum' }],
+      GET: {
+        '/api/v1/dev-flow/items/dfi_t': { item: { id: 'dfi_t' }, cell: 'review_person', tickets: [], sent_back: null },
+        '/api/v1/dev-flow/items/dfi_t/cells/review_person/prompt': { rulebook: 'builtin:strict' },
+        '/api/v1/dev-flow/items/dfi_t/cells/lookback/prompt': { rulebook: 'builtin:strict' },
+        '/api/v1/dev-flow/rulebooks/builtin%3Astrict': { cells: [{ key: 'review_person', kind: 'review_person' }, { key: 'lookback', kind: 'lookback' }] },
+      },
+    };
+    ay.items = () => ay.tree;
+    ay.newKey = () => 'k' + ++ay.keys;
+    ay.call = async (m2, url, body) => {
+      if (m2 === 'POST') { ay.calls.push(Object.assign({ url }, body)); return ay.replies.shift() || ok200({}); }
+      return ay.GET[url] ? ok200(JSON.parse(JSON.stringify(ay.GET[url]))) : no(404, 'not_found');
+    };
+    vm.createContext(ay);
+    vm.runInContext(js.slice(a, b) + '\nthis.ACC = ACC; this.accBox = accBox; this.accOk = accOk; this.accOpen = accOpen; this.accLoad = accLoad; this.accFail = accFail;', ay);
+    const it = { id: 'dfi_t', tests: [{ n: 1, text: 'open it' }] };
+    lateChecks.push((async () => {
+      ay.accOpen(it); await tick();
+      ok(ay.ACC.cell === 'review_person' && texts(ay.accBox(it)).includes(W.a_head_person), 'reason: devflow_person_cell_not_found ' + ay.ACC.cell);
+      ay.ACC.checked = { 1: true };
+      await ay.accOk(it);
+      ok(ay.calls.length === 1 && ay.calls[0].type === 'dev_flow_accept' && ay.calls[0].verdict === 'ok' && ay.calls[0].cell === 'review_person', 'reason: devflow_person_cell_not_sent ' + JSON.stringify(ay.calls));
+      await tick();
+      ay.GET['/api/v1/dev-flow/items/dfi_t'].cell = 'lookback';
+      await ay.accLoad('dfi_t');
+      ok(ay.ACC.cell === 'minor_accept', 'reason: devflow_accept_not_minor_outside_person ' + ay.ACC.cell);
+      ay.accFail(no(409, 'not_waiting_on_this', { waits: [{ item: 'dfi_9', cell: 'review_person' }] })); await tick();
+      ok(ay.ACC.note === fill(W.a_wait_first, { list: 'Plum' }), 'reason: devflow_not_waiting_not_named ' + ay.ACC.note);
+      ay.accFail(no(409, 'backfill_pending')); await tick();
+      ok(ay.ACC.note === W.a_backfill, 'reason: devflow_backfill_pending_not_said ' + ay.ACC.note);
+    })());
+  }
+  }
   // 從外掛頁打開(左邊選單不加):開著才有連結,四語
   ok(ws.includes("const PLG_PAGE = { 'ai-dev-flow': { href: 'dev-flow.html',") && ws.includes('${plgPageHtml(nm, on && !ref, okRun)}'), 'reason: devflow_page_not_linked');
   ok(ws.includes("if (!P || !on || !okRun) return '';"), 'reason: devflow_link_while_off');
