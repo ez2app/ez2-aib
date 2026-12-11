@@ -2130,9 +2130,11 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     // 新手期面板:只有聊天陪伴那條路與 AI 那一列可按;字一個都沒少,多一行提示
     const d = X.guideDim(panel), lit = [...d.matchAll(/<button type="button" class="([^"]*)"[^>]*? data-(ap[a-z]+)="([^"]*)"/g)].filter((m) => !/\bgdim\b/.test(m[1])).map((m) => m[2] + '=' + m[3]);
     ok(JSON.stringify(lit) === JSON.stringify(['apcat=life', 'apsub=life:0', 'aprow=brand']) && /data-addgo="1">開</.test(d) && !/class="go gdim"/.test(d), 'reason: guide_panel_only_chat_lit ' + JSON.stringify(lit));
-    ok((d.match(/aria-disabled="true"/g) || []).length === 6 && (d.match(/🔒 完成「開始使用 AIB」後開放/g) || []).length === 1, 'reason: guide_dim_marks');
+    ok((d.match(/aria-disabled="true"/g) || []).length === 6 && (d.match(/🔒 先跟聊天陪伴說一句話，就會全部打開/g) || []).length === 1, 'reason: guide_dim_marks');
+    // Andy 12-12 Windows 實測(5b560):鎖住時那行字說怎麼打開,不是「完成後開放」;四語各有自己的一句,都點名聊天陪伴
+    ok(X.GUIDE_W['zh-TW'].dim === '先跟聊天陪伴說一句話，就會全部打開' && ['en', 'ja', 'ko'].every((l) => Object.prototype.hasOwnProperty.call(X.GUIDE_W[l], 'dim') && X.GUIDE_W[l].dim.includes('聊天陪伴') && X.GUIDE_W[l].dim !== X.GUIDE_W['zh-TW'].dim) && new Set(['en', 'ja', 'ko'].map((l) => X.GUIDE_W[l].dim)).size === 3, 'reason: guide_dim_says_how_to_open');
     const txt = (s) => s.replace(/<[^>]*>/g, '');
-    ok(txt(d) === txt(panel).replace('從這台 AIB 讀的', '從這台 AIB 讀的🔒 完成「開始使用 AIB」後開放'), 'reason: guide_panel_words_kept');
+    ok(txt(d) === txt(panel).replace('從這台 AIB 讀的', '從這台 AIB 讀的🔒 先跟聊天陪伴說一句話，就會全部打開'), 'reason: guide_panel_words_kept');
     // 走完以後某一步失效:只那一步展開帶修復鈕,面板不再變暗(f163c 12)
     c.S.guide = G(cOk, st('allow', false, 'no_claude', 'session_policy_init'), fOk, tOk, true);
     h = X.guideHtml();
