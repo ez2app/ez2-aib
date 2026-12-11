@@ -1130,4 +1130,36 @@ mod tests {
         assert!(crate::guard::ROUTES.contains(&crate::guard::DEV_FLOW_PROJECT_WAITS));
         assert_eq!(page_only().status, StatusCode::FORBIDDEN);
     }
+
+    // DFF8 (R16, R22, R24) the page: every act of the four and of 一鍵退回 sent from it, read
+    // again on the events, never on a timer, text only, each word the glossary's in four
+    // languages; 等你's answer carries the words it showed
+    #[test]
+    fn the_page_shows_the_four_from_the_routes_and_events() {
+        let js = include_str!("../../../apps/web/dist/dev-flow-four.js");
+        let html = include_str!("../../../apps/web/dist/dev-flow.html");
+        assert!(html.contains("dev-flow-four.js"), "reason: page_not_loaded");
+        assert!(js.contains("/waits") && js.contains("/rollbacks"), "reason: route_not_read");
+        let rollback = crate::dev_flow_rollback::RollbackAct::ALL.map(|a| a.name());
+        for act in FourAct::ALL.map(FourAct::name).into_iter().chain(rollback) {
+            assert!(js.contains(&format!("'{act}'")), "reason: act {act}");
+        }
+        assert!(js.contains("content_sha256: w.content_sha256"), "reason: answer_blind");
+        assert!(js.contains("'dev_flow.wait.made'") && js.contains("'dev_flow.rollback.ended'"));
+        assert!(!js.contains("setInterval") && !js.contains("setTimeout"), "reason: polls");
+        assert!(!js.contains("innerHTML"), "reason: html_from_words");
+        let glossary = include_str!("../../../docs/i18n/GLOSSARY-aib2.json");
+        let g: Value = serde_json::from_str(glossary).expect("json");
+        let terms = g["terms"].as_array().expect("terms");
+        let mut n = 0;
+        let ours = |k: &str| k.starts_with("ui.devflow.four.");
+        for t in terms.iter().filter(|t| t["key"].as_str().is_some_and(ours)) {
+            for lang in ["zh-TW", "en", "ja", "ko"] {
+                let w = t[lang].as_str().expect("reason: term_without_lang");
+                assert!(js.contains(w), "reason: page_word_differs {} {lang}", t["key"]);
+            }
+            n += 1;
+        }
+        assert!(n >= 60, "reason: glossary_not_read");
+    }
 }

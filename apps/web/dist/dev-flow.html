@@ -12,6 +12,7 @@
 <script src="dev-flow-talk.js" defer></script>
 <script src="dev-flow-split.js" defer></script>
 <script src="dev-flow-summary.js" defer></script>
+<script src="dev-flow-four.js" defer></script>
 </head>
 <body>
 <!-- FLOW 1.1b(做法 r2 第 6 節):AI 開發流程外掛的頁,從外掛頁打開(左邊選單不加);只用 /api/v1,字由 dev-flow.js 依語系填 -->
@@ -216,6 +217,40 @@
     <h2 id="dfTeamHead">組隊</h2>
     <p class="dfempty" id="dfTeamNone" hidden></p>
     <div class="dfteambody" id="dfTeamBody"></div>
+  </section>
+  <!-- 乙段 6.2(做法 r2):等你、用量上限、小事快速通道、一鍵退回;字由 dev-flow-four.js 依語系填 -->
+  <section class="dfsec dffour" id="dfFour" hidden>
+    <h2 id="dfWaitHead">等你</h2>
+    <div class="dfmsg" id="dfFourMsg" role="alert" hidden></div>
+    <p class="dfempty" id="dfWaitNote"></p>
+    <p class="dfempty" id="dfWaitNone" hidden></p>
+    <ol class="dfrows" id="dfWaitList"></ol>
+    <h2 id="dfUsageHead">用量</h2>
+    <p class="dfempty" id="dfUsageLine"></p>
+    <div class="dfline dfcoll">
+      <input class="dfin" id="dfUsageIn" type="number" min="1" step="1" inputmode="numeric">
+      <button type="button" class="k g" id="dfUsageSet">設上限</button>
+      <button type="button" class="k" id="dfUsageClear">不設上限</button>
+    </div>
+    <h2 id="dfSmallHead">小事</h2>
+    <p class="dfempty" id="dfSmallLimits"></p>
+    <div class="dffourform">
+      <input class="dfin" id="dfSmallName" type="text" maxlength="200">
+      <textarea class="dfin" id="dfSmallTest" rows="2" maxlength="4000"></textarea>
+      <div class="dfline dfcoll">
+        <input class="dfin" id="dfSmallEst" type="number" min="1" max="10000" step="1" inputmode="numeric">
+        <button type="button" class="k g" id="dfSmallGo">直接做</button>
+      </div>
+    </div>
+    <h2 id="dfRbHead">一鍵退回</h2>
+    <p class="dfempty" id="dfRbPickHead"></p>
+    <div class="dfline dfcoll">
+      <select class="dfsel" id="dfRbPick"></select>
+      <button type="button" class="k" id="dfRbGo">列出會退回什麼</button>
+    </div>
+    <div class="dfrbbox" id="dfRbList"></div>
+    <p class="dfempty" id="dfRbPastHead" hidden></p>
+    <ol class="dfrows" id="dfRbPast"></ol>
   </section>
 </main>
 </div>

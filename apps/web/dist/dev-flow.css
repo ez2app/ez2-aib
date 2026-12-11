@@ -201,3 +201,14 @@
 .dfsumbox .dfnm.bad,.dfsumbox .dfst.bad{border-color:var(--red);color:var(--red)}
 .dfteambody{display:grid;gap:8px}
 .dftm{display:grid;gap:6px}
+/* 乙段 6.2:等你、用量、小事、一鍵退回(dev-flow-four.js);只用 ws.css 的顏色記號 */
+.dffour h2{margin-top:12px}
+.dffour h2:first-child{margin-top:0}
+.dffour p[hidden]{display:none}
+.dffour .dfempty.bad{color:var(--red)}
+.dffourform{display:grid;gap:6px;margin-top:6px}
+.dffourform textarea.dfin{resize:vertical;min-height:44px}
+.dfrbbox{display:grid;gap:6px;margin-top:6px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);min-width:0}
+.dfrbbox:empty{display:none}
+.dfrbfiles{margin:0;padding-left:18px;font-size:12.5px;color:var(--dim);max-height:160px;overflow:auto}
+.dfrbfiles .dfnm{overflow-wrap:anywhere}
