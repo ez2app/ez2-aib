@@ -1992,7 +1992,7 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dev_flow_resume::{plan_at_start, plan_called_back, Act};
+    use crate::dev_flow_resume::{first_action, plan_at_start, plan_called_back, Act, Marks};
     use crate::dev_flow_steps::stand::{Notes, Repo, HEAD_1, HEAD_2};
     use crate::dev_flow_time::{Keeper, Wall};
     use crate::owner_ok::{Owner, WindowGate};
@@ -2197,6 +2197,12 @@ mod tests {
         fn boot_ms(&self) -> Option<u64> {
             Some(self.0.boot.load(Ordering::SeqCst))
         }
+    }
+
+    /// The wall clock of the hands, written as the spans and the events write a time.
+    fn wall_at(hands: &Hands) -> String {
+        let ms = hands.wall.load(Ordering::SeqCst);
+        aib_core::flowrec::utc_ms(ms).expect("reason: wall_not_written")
     }
 
     /// An aibd run's keeper on the hand clocks, no timer thread, joined as `install` joins it.
@@ -4467,7 +4473,7 @@ mod tests {
         // killed (kill -9): nothing of that aibd goes on; it starts again two minutes later
         drop(k1);
         hands.pass(120_000);
-        let (_k2, steps) = h.restarted(&hands);
+        let (k2, steps) = h.restarted(&hands);
         // revive brings no seat back after a crash, and neither does the flow: it marks
         let back = back_after(A, aib_store::ENDED_BY_RESTART);
         assert!(back.is_empty(), "reason: revive_brings_back_a_crash");
@@ -4506,8 +4512,16 @@ mod tests {
             notes[0].text
         );
         assert_eq!(progress()["state"], "waiting_back");
+        // the note delivered (send_note marks it so); 7.1.2 6.4: the wait runs on until A's
+        // first action, 20 s later, and the time from then is work
+        marks().note_delivered(&w.wait, A, &wall_at(&hands));
+        hands.pass(20_000);
+        assert_eq!(progress()["state"], "waiting_back", "reason: work_before_an_action");
+        let acted = first_action(&k2, marks(), "seat.command_ran", A, &wall_at(&hands));
+        assert_eq!(acted.expect("acted"), 1, "reason: the_first_action_not_work");
+        assert_eq!(progress()["state"], "working");
         // it goes on from `code`: its done is taken there, no claim again
-        hands.pass(60_000);
+        hands.pass(40_000);
         ok(h.seat_on(&steps, A, &file(&item, "done", DONE_TEXT, "d1")));
         assert_eq!(
             h.cell(&item).as_deref(),
@@ -4518,9 +4532,9 @@ mod tests {
         // the time: end to start, every length once, adding up to what passed
         let all = h.spans(&item);
         let kinds: Vec<&str> = all.iter().map(|s| s.kind.as_str()).collect();
-        assert_eq!(kinds, ["work", "interrupted", "wait", "wait"]);
+        assert_eq!(kinds, ["work", "interrupted", "wait", "work", "wait"]);
         let cells: Vec<&str> = all.iter().map(|s| s.cell.as_str()).collect();
-        assert_eq!(cells, [CODE, CODE, CODE, REVIEW]);
+        assert_eq!(cells, [CODE, CODE, CODE, CODE, REVIEW]);
         for p in all.windows(2) {
             let gap = format!("{} {}", p[0].id, p[1].id);
             let end = p[0].end_at.as_deref();
@@ -4530,8 +4544,8 @@ mod tests {
         assert_eq!(sum, hands.passed(), "reason: time_counted_twice_or_lost");
         let p = progress();
         assert_eq!(p["ms"], json!(hands.passed()));
-        // today the 60 s after the call back are 等待 (4-W): 90_000 once 6.4 is in (6.4 過了要改)
-        assert_eq!(p["work_ms"], json!(30_000));
+        // 30 s before the kill and 40 s from the first action after the call back (7.1.2 6.4)
+        assert_eq!(p["work_ms"], json!(70_000));
     }
 
     // 7.1.2 6.1-6.6 (7.1.2-缺口-做法 r3; 18992 r1, aeb5c r1 / r3): the six gaps closed, each
@@ -4728,5 +4742,65 @@ mod tests {
             assert!(asked.contains(a), "reason: not_from_the_first_claim {asked:?}");
         }
         assert!(!asked.iter().any(|(_, c)| c == HEAD_2), "reason: from_the_last_claim");
+    }
+
+    /// 7.1.2 6.4 (乙; aeb5c r1, 18992 N4): after a crash and a call back the task waits until
+    /// the seat's own first action heard after its note was delivered; an action heard before
+    /// the note (on its way already), another seat's, and an event that is no action change
+    /// nothing; the first action turns the wait into work once; the lengths add up, each once.
+    #[test]
+    fn after_a_call_back_the_time_is_work_from_the_seats_first_action() {
+        let (h, hands, k1) = here_timed();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        hands.pass(30_000);
+        assert_eq!(k1.tick().expect("tick").alive, 1);
+        drop(k1);
+        hands.pass(120_000);
+        let (k2, steps) = h.restarted(&hands);
+        let acts = plan_at_start(&h.db, &HashSet::new()).expect("plan");
+        let Some(Act::CallBack(w)) = acts.first() else {
+            panic!("reason: not_waiting_for_the_call_back");
+        };
+        // this test's own marks (the global ones are the F test's)
+        let marks = Marks::default();
+        marks.apply(&acts);
+        let early = wall_at(&hands);
+        hands.pass(1_000);
+        assert_eq!(plan_called_back(&h.db, &marks, A).expect("called back").len(), 1);
+        marks.note_delivered(&w.wait, A, &wall_at(&hands));
+        let first = |kind: &str, seat: &str, at: &str| {
+            first_action(&k2, &marks, kind, seat, at).expect("first action")
+        };
+        let state = || ok(item_answer(true, Ok(h.db.clone()), &item))["progress"].clone();
+        let act = "seat.command_ran";
+        assert_eq!(first(act, A, &early), 0, "reason: an_action_before_the_note_counted");
+        hands.pass(20_000);
+        assert_eq!(state()["state"], "waiting_back", "reason: work_before_any_action");
+        let now = wall_at(&hands);
+        assert_eq!(first(act, B, &now), 0, "reason: another_seats_action_counted");
+        assert_eq!(first("seat.rejoined", A, &now), 0, "reason: no_action_counted");
+        assert_eq!(state()["state"], "waiting_back");
+        // the other side: A changes a file; from then on it works, turned once
+        assert_eq!(first("seat.file_changed", A, &now), 1, "reason: first_action_not_work");
+        assert_eq!(state()["state"], "working");
+        hands.pass(5_000);
+        assert_eq!(first(act, A, &wall_at(&hands)), 0, "reason: turned_twice");
+        hands.pass(35_000);
+        ok(h.seat_on(&steps, A, &file(&item, "done", DONE_TEXT, "d1")));
+        let all = h.spans(&item);
+        let kinds: Vec<&str> = all.iter().map(|s| s.kind.as_str()).collect();
+        assert_eq!(kinds, ["work", "interrupted", "wait", "work", "wait"]);
+        let p = state();
+        assert_eq!(p["ms"], json!(hands.passed()), "reason: time_counted_twice_or_lost");
+        assert_eq!(p["work_ms"], json!(70_000), "reason: work_not_from_the_first_action");
+        // and aibd hears the actions where work_audit writes them, and marks a note delivered
+        let audit = include_str!("work_audit.rs");
+        let heard = audit.contains("crate::dev_flow_resume::acted(&kind, &payload).await;");
+        assert!(heard, "reason: actions_not_heard");
+        let src = include_str!("dev_flow_resume.rs");
+        let send = &src[src.find("async fn send_note(").expect("send_note")..];
+        let send = &send[..send.find("\n}\n").expect("end")];
+        assert!(send.contains("marks().note_delivered("), "reason: delivery_not_marked");
     }
 }

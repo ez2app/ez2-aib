@@ -142,7 +142,7 @@ git runs only in the author's repository after `repo_safe`, with hooks off; the 
 | Field | Type | |
 |---|---|---|
 | `cell` | text or null | the cell of its last step move; before any, the cell of its running span; null when neither |
-| `state` | text | `idle` (no span running), `working`, `waiting`, `waiting_back` (after a stop, the AI is on its way back), `waiting_callback` (after a crash: 中斷,等你叫回; only the person calls it back), `interrupted` (the plugin is off), `wait_resource` (等資源: held before a step for want of disk space), `waiting_you` (等你按: it waited 24 hours for space; only the person's 「再看一次」 looks again), `unknown` (a span kind a newer AIB wrote) |
+| `state` | text | `idle` (no span running), `working`, `waiting`, `waiting_back` (after a stop, the AI is on its way back: 7.1.2 6.4, the wait runs until the seat's own first action heard after the flow's note was delivered, `seat.command_ran` or `seat.file_changed`, and work from then; the page says 等 AI 動作 and 從第一個動作算起, and a CLI that gives no action events waits until its next ticket), `waiting_callback` (after a crash: 中斷,等你叫回; only the person calls it back), `interrupted` (the plugin is off), `wait_resource` (等資源: held before a step for want of disk space), `waiting_you` (等你按: it waited 24 hours for space; only the person's 「再看一次」 looks again), `unknown` (a span kind a newer AIB wrote) |
 | `since` | text or null | when the running span began (its length is not reckoned here: the page shows the time) |
 | `ms` | number | the ended spans' lengths, every kind |
 | `work_ms` | number | the ended work spans' lengths |

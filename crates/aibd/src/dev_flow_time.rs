@@ -482,6 +482,24 @@ impl Keeper {
         Ok(w)
     }
 
+    /// 7.1.2 6.4 (乙): the wait span `wait`, still running, ends now and a work span of the same
+    /// run, cell and `who` begins (the AI's first action after it was called back). `false`: no
+    /// such wait runs (it ended meanwhile, or it is no wait).
+    pub fn wait_to_work(self: &Arc<Self>, wait: &str) -> Result<bool, TimeError> {
+        let now = self.now()?;
+        let open = self.db.open_spans()?;
+        let Some(row) = open.iter().find(|r| r.id == wait && is(r, SpanKind::Wait)) else {
+            return Ok(false);
+        };
+        let close = vec![self.close_now(row, &now, None)];
+        let work = self.new_span(&at_of(row), SpanKind::Work, &now.at, None)?;
+        let done = self.write(close, vec![work], &now)? == SpanWrite::Done;
+        if done {
+            self.kick();
+        }
+        Ok(done)
+    }
+
     /// `who`'s running span ends now with `result` (the cell's outcome as written). `false`:
     /// none was running, or it ended meanwhile.
     pub fn end(&self, who: &str, result: Option<String>) -> Result<bool, TimeError> {

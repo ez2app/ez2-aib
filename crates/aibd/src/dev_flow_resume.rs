@@ -22,6 +22,12 @@
 //!   [`crate::revive::restart`]), [`called_back`] lifts the mark and sends the same note: the AI
 //!   goes on from the cell it was in, and the wait span runs on until it works again, so no time
 //!   is counted twice.
+//! - **Work from the first action** (7.1.2 6.4, 乙; aeb5c r1, 18992 N4): once the note is
+//!   delivered ([`Marks::note_delivered`]), the seat's first action heard after it
+//!   (`seat.command_ran` or `seat.file_changed` of that seat, on work_audit's own stream: no
+//!   poll, R13) ends the wait and a work span begins ([`first_action`]). Reading alone makes no
+//!   action, so that time stays a wait; a CLI that gives no action events waits until its next
+//!   ticket (the page says 等 AI 動作, and 從第一個動作算起 beside the time).
 //!
 //! What is "back from a stop": a task's running wait span whose span before it, of the same
 //! `who` in the same run, is an interrupted one ([`back_waits`]). A file that cannot be read
@@ -30,14 +36,14 @@
 
 use crate::api::AppState;
 use crate::dev_flow_api::RUN_PREFIX;
-use crate::dev_flow_time::kind_of;
+use crate::dev_flow_time::{kind_of, Keeper, TimeError};
 use aib_core::flowrec::event::ASK;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{FlowDb, SpanRow, StepRow};
 use aib_store::NewEvent;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The note's send key is this and the wait span's id.
 pub const NOTE_KEY_PREFIX: &str = "flow-back:";
@@ -311,10 +317,16 @@ pub fn plan(waits: Vec<BackWait>, back: &HashSet<String>) -> Vec<Act> {
         .collect()
 }
 
-/// The waits marked to be called back in this aibd: wait span id → seat id.
+/// The events of a seat's own that are an action (work_audit's): the first one after the note
+/// turns its wait into work (7.1.2 6.4).
+pub const ACTION_EVENTS: [&str; 2] = ["seat.command_ran", "seat.file_changed"];
+
+/// The waits marked to be called back in this aibd: wait span id → seat id; and the waits
+/// whose note was delivered, waiting for the seat's first action: wait span id → (seat, when).
 #[derive(Debug, Default)]
 pub struct Marks {
     calls: Mutex<HashMap<String, String>>,
+    delivered: Mutex<HashMap<String, (String, String)>>,
 }
 
 impl Marks {
@@ -340,6 +352,30 @@ impl Marks {
         self.calls().contains_key(wait)
     }
 
+    fn delivered(&self) -> MutexGuard<'_, HashMap<String, (String, String)>> {
+        self.delivered.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// 7.1.2 6.4: the note of `seat`'s wait `wait` was delivered at `at` (as `utc_ms` writes it).
+    pub fn note_delivered(&self, wait: &str, seat: &str, at: &str) {
+        let v = (seat.to_owned(), at.to_owned());
+        self.delivered().insert(wait.to_owned(), v);
+    }
+
+    /// Does a wait of `seat` wait for its first action?
+    pub fn awaits_action(&self, seat: &str) -> bool {
+        self.delivered().values().any(|(s, _)| s == seat)
+    }
+
+    /// The waits of `seat` (this seat only) whose note was delivered before `at`.
+    fn delivered_before(&self, seat: &str, at: &str) -> Vec<String> {
+        self.delivered()
+            .iter()
+            .filter(|(_, (s, when))| s == seat && when.as_str() < at)
+            .map(|(w, _)| w.clone())
+            .collect()
+    }
+
     /// Lift the marks of `seat`'s waits; the waits they were on.
     fn take_seat(&self, seat: &str) -> HashSet<String> {
         let mut calls = self.calls();
@@ -357,6 +393,59 @@ impl Marks {
 pub fn marks() -> &'static Marks {
     static M: OnceLock<Marks> = OnceLock::new();
     M.get_or_init(Marks::default)
+}
+
+/// 7.1.2 6.4 (乙): an event `kind` of `seat` heard at `at`: an action ([`ACTION_EVENTS`]) of
+/// that seat after its note was delivered ends each such wait and begins work
+/// ([`Keeper::wait_to_work`]); anything else, another seat's, or one heard before the note,
+/// changes nothing. Once per wait: the mark goes when it is looked at (a wait that ended
+/// meanwhile too); a write that failed keeps it for the next action. How many turned to work.
+pub fn first_action(
+    keeper: &Arc<Keeper>,
+    marks: &Marks,
+    kind: &str,
+    seat: &str,
+    at: &str,
+) -> Result<usize, TimeError> {
+    let action = ACTION_EVENTS.contains(&kind);
+    if !action {
+        return Ok(0);
+    }
+    let mut n = 0;
+    for wait in marks.delivered_before(seat, at) {
+        if keeper.wait_to_work(&wait)? {
+            n += 1;
+        }
+        marks.delivered().remove(&wait);
+    }
+    Ok(n)
+}
+
+/// work_audit heard `kind` with `payload` (before it is written): [`first_action`] with this
+/// aibd's keeper and marks, now. Only a seat with a wait waiting for its action is looked at.
+pub async fn acted(kind: &str, payload: &Value) {
+    if !ACTION_EVENTS.contains(&kind) {
+        return;
+    }
+    let Some(seat) = payload["seat_id"].as_str().map(str::to_owned) else {
+        return;
+    };
+    if !marks().awaits_action(&seat) {
+        return;
+    }
+    let Some(keeper) = crate::dev_flow_time::keeper() else {
+        return;
+    };
+    let kind = kind.to_owned();
+    let at = crate::sessions::now_rfc3339();
+    let _ = tokio::task::spawn_blocking(move || {
+        match first_action(&keeper, marks(), &kind, &seat, &at) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(seat = %seat, n, "dev-flow: the AI acted; its wait is work"),
+            Err(e) => tracing::warn!(error = %e, "dev-flow: the wait not turned to work"),
+        }
+    })
+    .await;
 }
 
 /// The start's acts read from the file (blocking).
@@ -399,8 +488,14 @@ pub fn ask_event(w: &BackWait, project: &str, at: &str) -> NewEvent {
 
 async fn send_note(st: &AppState, n: &Note) {
     match crate::seat_send::flow_send(st, &n.seat, &n.text, &n.key).await {
-        Ok(s) => tracing::info!(seat = %n.seat, state = %s.state, again = s.again,
-            "dev-flow: the seat back at its task has the flow's note"),
+        Ok(s) => {
+            tracing::info!(seat = %n.seat, state = %s.state, again = s.again,
+                "dev-flow: the seat back at its task has the flow's note");
+            // 7.1.2 6.4: from now on the seat's first action turns its wait into work
+            if let Some(wait) = n.key.strip_prefix(NOTE_KEY_PREFIX) {
+                marks().note_delivered(wait, &n.seat, &crate::sessions::now_rfc3339());
+            }
+        }
         Err(code) => tracing::warn!(seat = %n.seat, code, "dev-flow: the flow's note not sent"),
     }
 }

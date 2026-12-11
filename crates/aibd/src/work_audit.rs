@@ -114,6 +114,9 @@ pub fn start(st: crate::api::AppState) {
     }
     tokio::spawn(async move {
         while let Some((kind, payload)) = rx.recv().await {
+            // 7.1.2 6.4: a seat's first action after its call-back note turns its wait into
+            // work, heard here as it happens (no poll, R13)
+            crate::dev_flow_resume::acted(&kind, &payload).await;
             if !crate::seat_send::journal_event(&st, &kind, payload).await {
                 tracing::warn!(event = %kind, "work seat record not written");
             }

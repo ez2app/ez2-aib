@@ -4,7 +4,8 @@
 # 做法-7.1.2-實作計畫 r1 §1-§5): skipping the claim (crates/aibd/src/dev_flow_steps.rs), no test
 # run (dev_flow_steps.rs, crates/aibd/src/dev_flow_tickets.rs), work changed after the passes
 # (dev_flow_steps.rs, crates/aibd/src/dev_flow_api.rs), aibd killed mid-code
-# (crates/aibd/src/dev_flow_resume.rs, crates/aibd/src/dev_flow_time.rs); each walked from the start
+# (crates/aibd/src/dev_flow_resume.rs, crates/aibd/src/dev_flow_time.rs); and the six gaps of
+# 7.1.2-缺口-做法 r3 (6.1-6.6; work_audit.rs for 6.4's actions); each walked from the start
 # in dev_flow_api's tests. Each knife breaks one rule and must turn its own test red
 # (scripts/knife.py: BITES only when the named test is among the failed); each still builds under
 # RUSTFLAGS=-Dwarnings. Run from the repo root. Picked up by the crate-knives job (job rust, the
@@ -21,6 +22,8 @@ ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --e
 kr() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_resume.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 km() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_time.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kw() { python3 -I scripts/knife.py crates/aibd/src/work_audit.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 
 # FBD1 (§1 跳過做法) a done on a task never claimed gets past the cell (and is refused only as
@@ -108,6 +111,31 @@ kt '        match claim_head.map(|c| inspect.before_claim(seat, c)) {' \
 kd '        let first = tickets.iter().find(is_claim).unwrap_or(claim);' \
    '        let first = claim;' \
    work_committed_before_the_claim_is_listed_on_the_done
+# FBD21 (7.1.2 6.4, aeb5c r1) an action heard before the note was delivered turns the wait into
+# work: the time is work from the call back, not from the AI's first action
+kr '            .filter(|(_, (s, when))| s == seat && when.as_str() < at)' \
+   '            .filter(|(_, (s, _when))| s == seat)' \
+   after_a_call_back_the_time_is_work_from_the_seats_first_action
+# FBD22 (6.4, aeb5c r1) another seat's action turns this seat's wait into work
+kr '            .filter(|(_, (s, when))| s == seat && when.as_str() < at)' \
+   '            .filter(|(_, (_s, when))| when.as_str() < at)' \
+   after_a_call_back_the_time_is_work_from_the_seats_first_action
+# FBD23 (6.4) any event of the seat, not only an action, turns its wait into work
+kr '    let action = ACTION_EVENTS.contains(&kind);' \
+   '    let action = { let _ = kind; true };' \
+   after_a_call_back_the_time_is_work_from_the_seats_first_action
+# FBD24 (6.4) the wait never turns into work: after a call back the time is 等待 until a ticket
+km '        let Some(row) = open.iter().find(|r| r.id == wait && is(r, SpanKind::Wait)) else {' \
+   '        let Some(row) = open.iter().find(|r| r.id == wait && is(r, SpanKind::Wait) && false) else {' \
+   aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice
+# FBD25 (6.4, R13) the actions work_audit hears are not handed to the flow
+kw '            crate::dev_flow_resume::acted(&kind, &payload).await;' \
+   '            let _ = (&kind, &payload);' \
+   after_a_call_back_the_time_is_work_from_the_seats_first_action
+# FBD26 (6.4) a delivered note is not marked: no action ever turns the wait into work
+kr '                marks().note_delivered(wait, &n.seat, &crate::sessions::now_rfc3339());' \
+   '                let _ = (wait, &n.seat);' \
+   after_a_call_back_the_time_is_work_from_the_seats_first_action
 
 # FBD0 the control: a change to a comment only must leave the four tests these knives use green
 # (R18)
@@ -125,6 +153,7 @@ names = [
     "a_red_or_unclear_test_run_does_not_let_a_review_pass",
     "work_committed_after_the_passes_turns_merge_back_off_on_the_item_read",
     "work_committed_before_the_claim_is_listed_on_the_done",
+    "after_a_call_back_the_time_is_work_from_the_seats_first_action",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:
