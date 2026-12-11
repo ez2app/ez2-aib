@@ -4431,7 +4431,11 @@ mod tests {
         // says the work moved (7.1.2 6.3); 合回 itself still gives the head the passes are on
         h.repo.moved(HEAD_2);
         let read = h.review_read(&item);
-        assert_eq!(read["lit"], json!(false), "reason: lit_after_the_work_moved");
+        assert_eq!(
+            read["lit"],
+            json!(false),
+            "reason: lit_after_the_work_moved"
+        );
         assert_eq!(read["moved"], json!(true), "reason: moved_not_said");
         match merge_ready(&h.cx(true), &merge(&item, "m1")) {
             Ok((seat, head)) => {
@@ -4517,9 +4521,17 @@ mod tests {
         // first action, 20 s later, and the time from then is work
         marks().note_delivered(&w.wait, A, &wall_at(&hands));
         hands.pass(20_000);
-        assert_eq!(progress()["state"], "waiting_back", "reason: work_before_an_action");
+        assert_eq!(
+            progress()["state"],
+            "waiting_back",
+            "reason: work_before_an_action"
+        );
         let acted = first_action(&k2, marks(), "seat.command_ran", A, &wall_at(&hands));
-        assert_eq!(acted.expect("acted"), 1, "reason: the_first_action_not_work");
+        assert_eq!(
+            acted.expect("acted"),
+            1,
+            "reason: the_first_action_not_work"
+        );
         assert_eq!(progress()["state"], "working");
         // it goes on from `code`: its done is taken there, no claim again
         hands.pass(40_000);
@@ -4565,12 +4577,22 @@ mod tests {
         let k = Keeper::new(Arc::clone(&h.db), boot, wall, false);
         let steps = h.machine(Some(k.clone()));
         let early = h.seat_on(&steps, A, &file(&item, "claim", "mine", "c1"));
-        let unavailable = (StatusCode::SERVICE_UNAVAILABLE, "dev_flow_unavailable".to_owned());
+        let unavailable = (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "dev_flow_unavailable".to_owned(),
+        );
         assert_eq!(code(&early), unavailable, "reason: taken_before_joined");
-        assert_eq!(h.tickets(&item), 0, "reason: a_ticket_written_before_joined");
+        assert_eq!(
+            h.tickets(&item),
+            0,
+            "reason: a_ticket_written_before_joined"
+        );
         let moved = h.db.steps_of(&item).expect("steps").len();
         assert_eq!(moved, 0, "reason: a_step_written_before_joined");
-        assert!(h.spans(&item).is_empty(), "reason: a_span_written_before_joined");
+        assert!(
+            h.spans(&item).is_empty(),
+            "reason: a_span_written_before_joined"
+        );
         // the other side: joined, the claim is taken and the task moves
         assert!(k.start_join(true).is_ok());
         ok(h.seat_on(&steps, A, &file(&item, "claim", "mine", "c2")));
@@ -4590,12 +4612,19 @@ mod tests {
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
         *h.notes.mute.lock().expect("mute") = false;
         assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
-        assert!(h.notes.to(REVIEW_KEY_PREFIX).is_empty(), "reason: called_before_the_kill");
+        assert!(
+            h.notes.to(REVIEW_KEY_PREFIX).is_empty(),
+            "reason: called_before_the_kill"
+        );
         // B reviews on its own before the start; C is the one still waited for
         ok(h.seat(B, &file(&item, "review", "fine", "b1")));
         let steps = h.machine(None);
         assert_eq!(steps.call_again().expect("again"), 1);
-        assert_eq!(h.notes.to(REVIEW_KEY_PREFIX), [C], "reason: lost_call_not_made_again");
+        assert_eq!(
+            h.notes.to(REVIEW_KEY_PREFIX),
+            [C],
+            "reason: lost_call_not_made_again"
+        );
         let done = h.done(&item);
         let keys: Vec<String> = {
             let sent = h.notes.sent.lock().expect("sent");
@@ -4609,7 +4638,10 @@ mod tests {
         let src = include_str!("dev_flow_resume.rs");
         let at = &src[src.find("pub async fn at_start(").expect("at_start")..];
         let at = &at[..at.find("\n}\n").expect("end")];
-        assert!(at.contains("steps.call_again()"), "reason: at_start_calls_nobody_again");
+        assert!(
+            at.contains("steps.call_again()"),
+            "reason: at_start_calls_nobody_again"
+        );
     }
 
     /// 7.1.2 6.2 (aeb5c r1 M1, r3 L1; 18992 r1 N2, r3): a pass on a done is taken only when
@@ -4630,7 +4662,10 @@ mod tests {
             }
             ok(h.seat(A, &file(&item, "claim", "mine", &format!("c{n}"))));
             ok(h.seat(A, &file(&item, "done", DONE_TEXT, &format!("d{n}"))));
-            (h.seat(B, &file(&item, "review", "fine", &format!("v{n}"))), item)
+            (
+                h.seat(B, &file(&item, "review", "fine", &format!("v{n}"))),
+                item,
+            )
         };
         let refused = |s: &Said, red: &[&str], unclear: &[&str]| match s {
             Ok((StatusCode::CONFLICT, v)) => {
@@ -4689,7 +4724,10 @@ mod tests {
         // the head now is the one the passes are on: lit
         let r = h.review_read(&item);
         assert_eq!(r["lit"], json!(true), "reason: not_lit_on_the_passes_head");
-        assert_eq!((&r["moved"], &r["now_unread"]), (&json!(false), &json!(false)));
+        assert_eq!(
+            (&r["moved"], &r["now_unread"]),
+            (&json!(false), &json!(false))
+        );
         // the other side: committed after the passes, not handed in
         h.repo.moved(HEAD_2);
         let r = h.review_read(&item);
