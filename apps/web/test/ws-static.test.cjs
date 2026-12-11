@@ -9223,8 +9223,9 @@ const shortcutChecks = (async () => {
       setTimeout: (f) => { f(); return 0; }, location: { reload() { calls.push(['reload']); }, assign(u) { calls.push(['assign', u]); } },
       window: { open: (u, t, f) => { opened.push([u, t, f || '']); return o.blocked ? null : win; } },
     };
+    box.askLang = () => o.lang || 'zh-TW'; // 頁面語言(r23 走查:自訂分頁在英日韓仍是中文)
     box.hasAct = (t) => { const c = box.S.version && box.S.version.capabilities; return c && Array.isArray(c.acts) ? c.acts.includes(t) : null; };
-    vm.createContext(box); vm.runInContext(ws.slice(sA, sB) + '\nthis.X = { csHtml, csClick, csBar, csLoad, csLookGone };', box);
+    vm.createContext(box); vm.runInContext(ws.slice(sA, sB) + '\nthis.X = { csHtml, csClick, csBar, csLoad, csLookGone, CS_T };', box);
     return { X: box.X, S: box.S, calls, opened, win, box };
   };
   const ST = (k) => ({
@@ -9295,8 +9296,27 @@ const shortcutChecks = (async () => {
     T = mkCS({ st: ST('user') }); T.S.cs.st = ST('user'); ok(T.X.csBar() === '', 'reason: builtin_bar_on_user_page');
     T = mkCS({ st: ST('user'), csu: { look: true } }); h = T.X.csBar(); ok(h.includes('這是預覽') && h.includes('不能送字或核准') && !/data-cs=/.test(h), 'reason: look_bar');
     ok(T.X.csLookGone().includes('預覽已經結束') && mkCS({ st: ST('user'), csu: { look: true, state: 'redeem' } }).X.csLookGone().includes('預覽開啟中'), 'reason: look_gone_words');
+    // r23 走查(39ac5 12-11 21:4x):自訂分頁裡面的字跟著頁面語言;四語同一套鍵;英、韓整張卡(含錯字、頂端條)沒有漢字,日文每句都換過
+    { const K = mkCS({ st: ST('user') }).X.CS_T, keys = Object.keys(K['zh-TW']).join();
+      ok(['en', 'ja', 'ko'].every((l) => Object.keys(K[l]).join() === keys) && Object.keys(K['zh-TW']).length >= 70, 'reason: cs_words_four_languages');
+      ok(Object.keys(K['zh-TW']).every((k) => ['en', 'ja', 'ko'].every((l) => K[l][k] !== K['zh-TW'][k] || /^[\s①-③✔]*$/.test(K['zh-TW'][k]))), 'reason: cs_words_copied_chinese ' + Object.keys(K['zh-TW']).filter((k) => ['en', 'ja', 'ko'].some((l) => K[l][k] === K['zh-TW'][k])).join());
+      const used = [...new Set([...ws.slice(sA, sB).matchAll(/csT\('([A-Za-z0-9_]+)'/g)].map((m) => m[1]))].concat(['wish1', 'wish2', 'wish3', 'wish4', 'web_no_draft', 'web_unknown_version', 'page_only', 'preview_read_only', 'applied', 'unapplied', 'off']);
+      ok(used.length > 50 && used.every((k) => k in K['zh-TW']), 'reason: cs_word_key_missing ' + used.filter((k) => !(k in K['zh-TW'])).join()); }
+    for (const lang of ['en', 'ko']) {
+      const han = (h) => (h.replace(/<[^>]*>/g, ' ').match(/[一-鿿]+/g) || []).join(' ');
+      let T = mkCS({ st: ST('user'), lang, now: '0.2.0-preview.22' }); T.S.cs.st = Object.assign(ST('user'), { current_aib: '0.2.0-preview.21' }); let h = T.X.csHtml();
+      ok(!han(h) && h.includes(T.X.CS_T[lang].apply) && h.includes(T.X.CS_T[lang].s3), 'reason: cs_html_not_in_language ' + lang + ' ' + han(h).slice(0, 120));
+      T = mkCS({ st: ST('user'), lang, fail: 'web_no_draft' }); T.S.cs.st = ST('user'); await T.X.csClick('apply'); h = T.X.csHtml();
+      ok(!han(h) && h.includes(T.X.CS_T[lang].web_no_draft), 'reason: cs_error_not_in_language ' + lang + ' ' + han(h).slice(0, 120));
+      T = mkCS({ st: ST('nodraft'), lang, csu: { state: 'refused', why: 'not_utf8' } }); T.S.cs.st = ST('nodraft'); h = T.X.csHtml(); ok(!han(h) && h.includes('UTF-8'), 'reason: cs_html_not_in_language warn ' + lang + ' ' + han(h).slice(0, 120));
+      const bars = [mkCS({ st: ST('user'), lang, csu: { look: true } }).X.csBar(), mkCS({ st: ST('user'), lang, csu: { look: true } }).X.csLookGone(), mkCS({ st: ST('user'), lang, csu: { look: true, state: 'redeem' } }).X.csLookGone()];
+      T = mkCS({ st: ST('user'), lang, csu: { builtin: true } }); T.S.cs.st = ST('user'); bars.push(T.X.csBar());
+      ok(bars.every((x) => x && !han(x)), 'reason: cs_bar_not_in_language ' + lang + ' ' + bars.map(han).join('|').slice(0, 120)); }
+    { const T = mkCS({ st: ST('user'), lang: 'ja' }); T.S.cs.st = ST('user'); const h = T.X.csHtml(); ok(h.includes('適用') && h.includes('変更後を見る') && !h.includes('套用') && !h.includes('看改好的'), 'reason: cs_html_not_in_language ja'); }
   })());
   // 接線:佈景多一個「自訂」分頁(四語)、按鈕與輸入有人接、頂端條掛在 bootBar、重畫時配對畫面關掉用戶樣式
+  // r23 走查:外掛頁空清單那句跟著頁面語言(UI_W 四語都有 emptyCat,畫面經 uiW 拿)
+  ok(ws.includes("|| `<div class=\"apin\">${esc(uiW('emptyCat'))}</div>`);") && !ws.includes("'<div class=\"apin\">這個分類目前沒有項目</div>'") && ['zh-TW', 'en', 'ja', 'ko'].every((L) => { const i = ws.indexOf(L === 'zh-TW' ? "    'zh-TW': { brand:" : `    ${L}: { brand:`), line = ws.slice(i, ws.indexOf('\n', i)); return i > 0 && / emptyCat: '[^']+'/.test(line) && (L === 'zh-TW' || !/emptyCat: '[^']*[\u4e00-\u9fff]/.test(line) || L === 'ja'); }), 'reason: plugin_empty_not_in_language');
   ok(ws.includes("const tabs = subTabsHtml('thTab', sub, ['my']);") && ws.includes("if (sub === 'my') return tabs + csHtml();") && (ws.match(/ sub_my: '/g) || []).length === 4, 'reason: cs_tab_missing');
   ok(ws.includes("{ const b = x.closest('[data-cs]'); if (b && !b.disabled) return csClick(b.dataset.cs, b.dataset.csv); }") && ws.includes("if (e.target.dataset && 'cswish' in e.target.dataset) { S.cs.wish = e.target.value; return; }"), 'reason: cs_not_wired');
   ok(ws.includes('  function bootBar() { return csBar(); }') && ws.includes('    CSU.pair(!!S.pair); // 配對畫面不套用戶樣式'), 'reason: cs_bar_not_wired');
