@@ -201,3 +201,11 @@
 .dfsumbox .dfnm.bad,.dfsumbox .dfst.bad{border-color:var(--red);color:var(--red)}
 .dfteambody{display:grid;gap:8px}
 .dftm{display:grid;gap:6px}
+/* 乙段 6.3:合版後清理。一份清單、等 7 天的、最近處理的各一塊;AI 沒報、AI 說的用橘框 */
+.dfac p[hidden]{display:none}
+.dfacs{display:grid;gap:10px;margin-top:8px}
+.dfacbox{display:grid;gap:6px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);min-width:0}
+.dfacbox>p{margin:0}
+.dfacrow{flex-wrap:wrap}
+.dfacrow .dfst.warn{border-color:var(--orange);color:var(--orange)}
+.dfacrow .dfbody{flex-basis:100%}
