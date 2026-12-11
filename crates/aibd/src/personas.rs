@@ -440,9 +440,8 @@ mod tests {
         let src = CardsFile {
             path: Some(f.clone()),
         };
-        assert_eq!(
-            open_cards(&src, BUILTIN_UID).unwrap(),
-            vec![builtin_card()],
+        assert!(
+            matches!(open_cards(&src, BUILTIN_UID), Ok(c) if c == vec![builtin_card()]),
             "reason: builtin_refused_on_a_broken_file"
         );
         assert!(
