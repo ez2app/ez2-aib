@@ -3092,6 +3092,24 @@ mod tests {
         assert_eq!(limited_page_refused(false, false, Some("site")), None);
     }
 
+    /// aeb5c 12-11 (b): every mode the page's open dialog lists takes the owner's typing (with
+    /// this machine's dgrs switch on; with it off, all but dgrs). A mode added to the list and
+    /// not to [`mode_takes_input`] is a seat the owner opens and cannot talk to (r20's site).
+    #[test]
+    fn every_mode_the_page_opens_takes_the_owners_typing() {
+        for mode in aib_seatopen::SEAT_MODES {
+            assert!(
+                mode_takes_input(Some(mode), true),
+                "reason: opened_mode_takes_no_input {mode}"
+            );
+            assert_eq!(
+                mode_takes_input(Some(mode), false),
+                *mode != "dgrs",
+                "reason: opened_mode_input_off_switch {mode}"
+            );
+        }
+    }
+
     #[test]
     fn dgrs_takes_input_only_when_this_machine_turned_it_on() {
         assert!(mode_takes_input(Some("safe"), false));

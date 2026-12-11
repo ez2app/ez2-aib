@@ -964,13 +964,15 @@ pub fn host_reads_row(r: &MessageRow) -> bool {
     host_inbox_shows(r) && r.item.get("failed").and_then(Value::as_bool) != Some(true)
 }
 
-/// Whether `me` is a host seat, read now; a seat whose mode is not read is held as one.
+/// Whether `me` is a host seat or a 管理網站 seat, read now; a seat whose mode is not read is
+/// held as one.
 async fn host_reader(st: &AppState, me: &str) -> bool {
     match me.strip_prefix("seat:") {
         Some(id) => {
             let (store, id) = (st.store.clone(), id.to_owned());
             match tokio::task::spawn_blocking(move || store.seat_meta(&id)).await {
-                Ok(Ok(m)) => m.and_then(|m| m.mode).as_deref() == Some("host"),
+                // a 管理網站 seat reads as a host seat does (afb95 12-11 item 7)
+                Ok(Ok(m)) => crate::seat_send::person_only(m.and_then(|m| m.mode).as_deref()),
                 _ => true,
             }
         }

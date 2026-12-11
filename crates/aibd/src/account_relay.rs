@@ -3318,6 +3318,11 @@ mod tests {
         }
         assert_eq!(relay_mode(&seat(Some("safe"))), Ok(false));
         assert_eq!(relay_mode(&seat(Some("work"))), Ok(false));
+        // a 管理網站 seat waits for the owner as a host seat: no relay types into it (afb95 12-11)
+        assert!(
+            relay_mode(&seat(Some("site"))).is_err(),
+            "reason: site_seat_relayed"
+        );
         assert_eq!(relay_mode(&seat(Some("dgrs"))), Ok(true));
     }
 

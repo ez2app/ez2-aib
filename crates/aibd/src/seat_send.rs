@@ -82,6 +82,13 @@ pub const HOST_PERSON_ONLY: &str = "host_seat_person_only";
 /// changes a site, 5b560 12-11).
 pub const SITE_PERSON_ONLY: &str = "site_seat_person_only";
 
+/// A seat that takes the owner's words only and reads only the owner's rows: a host seat and a
+/// 管理網站 seat (afb95 NOTE-site-seat-input-checklist 12-11: every place a host seat is fenced,
+/// a site seat is fenced the same).
+pub fn person_only(mode: Option<&str>) -> bool {
+    matches!(mode, Some("host") | Some(crate::site_seat::MODE))
+}
+
 /// What the sender of a refused letter is told, in words it can act on.
 pub fn refusal_words(code: &str) -> &'static str {
     refusal_help(code).unwrap_or("not sent")
@@ -2233,6 +2240,20 @@ mod tests {
         assert!(refusal_words(HOST_PERSON_ONLY).contains("管主機"));
         // what a site seat sends is judged as before (its own tools are a closed list)
         assert_eq!(may_send(Some("site"), Some("safe"), false), Ok(()));
+        // it reads as a host seat: the owner's rows only (messages::host_reader, threads
+        // Sender.host); no other mode does
+        assert!(person_only(Some("site")), "reason: a_site_seat_reads_every_row");
+        assert!(person_only(Some("host")), "reason: a_host_seat_reads_every_row");
+        for m in [None, Some("safe"), Some("work"), Some("dgrs"), Some("Site"), Some("")] {
+            assert!(!person_only(m), "reason: {m:?}_reads_the_owners_rows_only");
+        }
+        assert!(
+            !crate::mail_nudge::nudge_takes(Some("site"), true)
+                && !crate::mail_nudge::nudge_takes(Some("site"), false),
+            "reason: a_site_seat_is_written_a_reminder"
+        );
+        assert!(crate::mail_nudge::nudge_takes(Some("safe"), false));
+        assert!(crate::mail_nudge::nudge_takes(Some("host"), false));
     }
 
     /// Andy 11-29 12:1x / 3e53b: a host seat takes the owner's words only. Four kinds of
