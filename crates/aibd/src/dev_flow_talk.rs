@@ -70,7 +70,7 @@ use aib_store::flow::{
 use aib_store::{MessageDb, MessageRow, Store};
 use axum::extract::Path as UrlPath;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -230,7 +230,8 @@ fn page_only() -> Refused {
 pub(crate) fn seat_refusal(body: &Value) -> Option<Refused> {
     let act = TalkAct::of(body)?;
     match who_may(act) {
-        WhoMay::PageAndSeat => None,
+        // no act of the talk is a seat's only (B33's SeatOnly); one would be a seat's to send
+        WhoMay::PageAndSeat | WhoMay::SeatOnly => None,
         WhoMay::PageOnly => Some(page_only()),
     }
 }

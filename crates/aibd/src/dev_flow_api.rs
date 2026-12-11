@@ -978,7 +978,7 @@ fn item_answer_on(on: bool, opened: Opened, id: &str, steps: Option<&Steps>) -> 
     let db = gate(on, opened)?;
     let item = item_of(&db, id)?;
     let snap = db.snapshot().map_err(read_failed)?;
-    let steps = db.steps_of(id).map_err(read_failed)?;
+    let rows = db.steps_of(id).map_err(read_failed)?;
     let tickets = db.tickets_of(id).map_err(read_failed)?;
     let ruleset = match &item.ruleset {
         Some(r) => r.clone(),
@@ -1021,7 +1021,7 @@ fn item_answer_on(on: bool, opened: Opened, id: &str, steps: Option<&Steps>) -> 
         StatusCode::OK,
         json!({
             "item": item_view(&item, &snap),
-            "cell": steps.last().map(|s| s.to_cell.clone()),
+            "cell": rows.last().map(|s| s.to_cell.clone()),
             "ruleset": ruleset,
             "tickets": last,
             "roles": { "write": write, "review": review },
