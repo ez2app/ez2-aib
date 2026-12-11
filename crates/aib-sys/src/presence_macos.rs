@@ -1308,12 +1308,16 @@ mod tests {
     // ---- below: need a Secure Enclave (Apple silicon / T2 Mac); run with --ignored ----
 
     /// P6 / P7 (onekey T10): a sealer key seals and opens again with no window, over ssh too;
-    /// what it sealed is not the secret; another sealer key cannot open it; a changed byte
-    /// does not open.
+    /// it never passes [`probe`] as an owner key; what it sealed is not the secret; another
+    /// sealer key cannot open it; a changed byte does not open.
     #[test]
     #[ignore = "needs a Secure Enclave"]
     fn a_sealer_opens_only_its_own_seal_without_asking() {
         let (blob, public) = create_sealer().expect("create_sealer");
+        // afb95 REVIEW-onekey-create-sealer N1: a sealer key signs without the owner too; what
+        // keeps it from passing as an owner key is aib-approve's probe at registering
+        let probed = probe(&blob);
+        assert!(probed.is_err(), "reason: sealer_passes_probe {probed:?}");
         let secret = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFG";
         let sealed = seal(&public, secret).expect("seal");
         assert!(
