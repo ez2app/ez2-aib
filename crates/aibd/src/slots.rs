@@ -1939,6 +1939,44 @@ mod tests {
 
     /// N-ws-slot-sources 3 號: an exit whose last output says the usage ran out or a login is
     /// needed is slot 3 with fixed words; other exits stay notices; the output never shows.
+    /// 001c4 12-11: a new session's lines are in its segment files, not in the events; its end
+    /// is read there (a usage end is low power with its reset time; a session without segments
+    /// is read from the events as before).
+    #[test]
+    fn a_session_whose_lines_are_in_segments_ends_for_its_usage() {
+        let d = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(aib_store::Store::open(&d.path().join("db.sqlite")).unwrap());
+        let sid = "s_0123456789abcdef";
+        let mut w = crate::output_seg::Writer::with_free(
+            store.clone(),
+            sid,
+            crate::output_seg::root(&store).join(sid),
+            Box::new(|_: &std::path::Path| Some(100 * 1024 * 1024 * 1024)),
+        );
+        for l in ["working", "Claude usage limit reached. Your limit will reset at 5pm"] {
+            w.append(
+                "session.output",
+                json!({"stream": "stdout", "line": l, "cut": false}),
+            );
+        }
+        w.close();
+        let at = "2026-11-19T00:00:00.000Z";
+        let es = [ev(3, "session.exited", "session", sid, at, json!({"exit_code": 0}))];
+        let tails = segment_tails(&store, &es);
+        assert_eq!(tails[sid].len(), 2, "reason: segment_tail_not_read");
+        let c = cards_with(&BTreeMap::new(), &es, &[], &BTreeSet::new(), None, &tails);
+        let card = c
+            .iter()
+            .find(|c| c.session_id.as_deref() == Some(sid))
+            .expect("reason: no_card");
+        assert_eq!(
+            (card.slot, card.why.as_deref()),
+            (3, Some("額度")),
+            "reason: segment_end_not_read"
+        );
+        assert_eq!(card.view()["text"], "結束:額度用完,5pm 恢復");
+    }
+
     #[test]
     fn a_session_that_ended_for_its_usage_or_a_login_is_low_power() {
         let at = "2026-11-19T00:00:00.000Z";

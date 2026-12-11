@@ -295,7 +295,7 @@ impl Writer {
             return;
         };
         let _ = o.file.sync_all();
-        let sha = hex::encode(o.sha.finalize());
+        let sha = crate::picks_sign::hex(&o.sha.finalize());
         self.event(
             SEGMENT,
             json!({"id": self.session, "seg": o.seg, "file": seg_name(o.seg), "first": o.first,
@@ -555,7 +555,7 @@ pub fn segments(dir: &Path, told: &Told, live: bool) -> Vec<Seg> {
                     let same = ix.as_ref().is_some_and(|x| {
                         x.tail.is_empty()
                             && x.len == c.bytes
-                            && hex::encode(x.sha.clone().finalize()) == c.sha
+                            && crate::picks_sign::hex(&x.sha.clone().finalize()) == c.sha
                             && c.last == m.first + lines - 1
                     });
                     (
