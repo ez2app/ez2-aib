@@ -770,6 +770,21 @@ fn item_json(i: &ItemRow) -> Value {
     })
 }
 
+/// An item as a read shows it (2.2 page): what it names itself (`assigned`, null: it follows
+/// the level above), the rulebook `rulebook_of` finds for it (`follows`) and its own added
+/// rules (`task_rules`, a task's; `[]`: none).
+fn item_view(i: &ItemRow, snap: &Snapshot) -> Value {
+    let mut v = item_json(i);
+    let rules: Vec<Value> = task_rules_of(snap, &i.id)
+        .into_iter()
+        .map(|text| json!({ "text": text }))
+        .collect();
+    v["assigned"] = json!(rb::assigned(snap, &i.id));
+    v["follows"] = json!(rb::rulebook_of_item(snap, &i.id).map(|(r, _)| r));
+    v["task_rules"] = json!(rules);
+    v
+}
+
 fn ticket_json(t: &TicketRow) -> Value {
     json!({
         "id": t.id,
@@ -859,6 +874,7 @@ fn item_answer_on(
 ) -> Said {
     let db = gate(on, opened)?;
     let item = item_of(&db, id)?;
+    let snap = db.snapshot().map_err(read_failed)?;
     let steps = db.steps_of(id).map_err(read_failed)?;
     let tickets = db.tickets_of(id).map_err(read_failed)?;
     let ruleset = match &item.ruleset {
@@ -895,7 +911,7 @@ fn item_answer_on(
     let mut out = (
         StatusCode::OK,
         json!({
-            "item": item_json(&item),
+            "item": item_view(&item, &snap),
             "cell": steps.last().map(|s| s.to_cell.clone()),
             "ruleset": ruleset,
             "tickets": last,
@@ -923,7 +939,13 @@ fn steps_answer(on: bool, opened: Opened, id: &str) -> Said {
     let db = gate(on, opened)?;
     item_of(&db, id)?;
     let rows = db.steps_of(id).map_err(read_failed)?;
-    let all: Vec<Value> = rows.iter().map(step_json).collect();
+    let mut all = Vec::new();
+    for s in &rows {
+        // 2.2 r3 N1: the ai_lang the step's words were made in (null: a step before version 8)
+        let mut v = step_json(s);
+        v["ai_lang"] = json!(db.step_lang(&s.id).map_err(read_failed)?);
+        all.push(v);
+    }
     Ok((StatusCode::OK, json!({ "steps": all })))
 }
 
@@ -947,10 +969,17 @@ fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {
             "no such project",
         ));
     };
-    let items: Vec<Value> = t.items.iter().map(item_json).collect();
+    let snap = db.snapshot().map_err(read_failed)?;
+    let items: Vec<Value> = t.items.iter().map(|i| item_view(i, &snap)).collect();
+    let rulebook = rb::project_rulebook(&snap, &t.project.id);
     Ok((
         StatusCode::OK,
-        json!({ "project": t.project.id, "tree_rev": t.project.tree_rev, "items": items }),
+        json!({
+            "project": t.project.id,
+            "tree_rev": t.project.tree_rev,
+            "rulebook": rulebook,
+            "items": items,
+        }),
     ))
 }
 
@@ -2973,6 +3002,7 @@ fn book_create_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) ->
         };
         let name = name.trim().to_owned();
         let text = v.cells_json.clone();
+        let note = format!("{NOTE_COPY_FROM}{from}");
         Ok(vec![
             Row8::Rulebook(aib_store::flow::RulebookRow {
                 id: id.clone(),
@@ -2987,7 +3017,7 @@ fn book_create_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) ->
                 by: by.clone(),
                 at: now.clone(),
             }),
-            Row8::Version(new_version_row(&id, 1, text, &by, &now, NOTE_COPY)),
+            Row8::Version(new_version_row(&id, 1, text, &by, &now, &note)),
         ])
     };
     let w = db
@@ -3245,6 +3275,18 @@ fn book_undelete_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) 
     wrote(w, |rows| rows_json(&rows))
 }
 
+/// A copy's version 1 names what it was copied from in its note (`copy:<id>`, 2.2 §4 「從 X
+/// 複製」); one written before says `copy` only (copied, from none).
+const NOTE_COPY_FROM: &str = "copy:";
+
+fn is_copy(note: &str) -> bool {
+    note == NOTE_COPY || note.starts_with(NOTE_COPY_FROM)
+}
+
+fn copy_source(note: &str) -> Option<String> {
+    note.strip_prefix(NOTE_COPY_FROM).map(str::to_owned)
+}
+
 /// `GET /api/v1/dev-flow/rulebooks`: each rulebook with its name now (a word key for a
 /// built-in one not renamed), whether built in or deleted, its latest version, how many review
 /// cells that has, and how many small items follow it (through `rulebook_of`, 2.2 做法 §0).
@@ -3272,7 +3314,13 @@ fn rulebooks_answer(on: bool, opened: Opened, _id: &str) -> Said {
         let copied = snap
             .latest
             .iter()
-            .any(|v| v.rulebook == b.id && v.note == NOTE_COPY);
+            .any(|v| v.rulebook == b.id && is_copy(&v.note));
+        let first = if b.builtin {
+            None
+        } else {
+            db.rulebook_version(&b.id, Some(1)).map_err(read_failed)?
+        };
+        let copied_from = first.as_ref().and_then(|v| copy_source(&v.note));
         list.push(json!({
             "id": b.id,
             "name": rb::name_now(&snap, &b.id),
@@ -3282,6 +3330,7 @@ fn rulebooks_answer(on: bool, opened: Opened, _id: &str) -> Said {
             "reviews": reviews,
             "minors": minors.len(),
             "copied": copied,
+            "copied_from": copied_from,
         }));
     }
     Ok((StatusCode::OK, json!({ "rulebooks": list })))
@@ -8010,5 +8059,103 @@ mod tests {
         let snap = h.db.snapshot().expect("snapshot");
         assert!(snap.backfill_steps.iter().any(|(_, b)| *b == own));
         assert!(h.notes.to(SELF_KEY_PREFIX).iter().any(|s| s == A));
+    }
+
+    // ---- FLOW 2.2 page: what the page reads (the five fields and copied_from) ----
+
+    /// The page's read of the tree, and the item `id` in it.
+    fn in_tree(h: &Here, id: &str) -> Value {
+        let v = ok(project_items_answer(true, Ok(h.db.clone()), &h.project()));
+        let all = v["items"].as_array().cloned().expect("reason: no_items");
+        let row = all.into_iter().find(|i| i["id"] == id);
+        row.expect("reason: not_in_tree")
+    }
+
+    /// 2.2 page (拆解頁選單): the tree and the item's read say what an item names itself: the
+    /// small item that named 快速通道 says it, its task (naming none) null; named none again,
+    /// null.
+    #[test]
+    fn a_read_says_what_an_item_names_itself() {
+        let h = here();
+        let (one, t) = h.minor("Fruit", &[A]);
+        ok(h.page(&on_item(&one, Some(RULEBOOK_FAST), "a1")));
+        let (minor, task) = (in_tree(&h, &one), in_tree(&h, &t[0]));
+        assert_eq!(minor["assigned"], RULEBOOK_FAST, "reason: own_not_said");
+        assert_eq!(task["assigned"], Value::Null, "reason: follows_said_own");
+        let read = ok(item_answer_on(true, Ok(h.db.clone()), &one, None));
+        let item = &read["item"];
+        assert_eq!(item["assigned"], RULEBOOK_FAST, "reason: item_differs");
+        ok(h.page(&on_item(&one, None, "a2")));
+        let minor = in_tree(&h, &one);
+        assert_eq!(minor["assigned"], Value::Null, "reason: none_not_null");
+    }
+
+    /// 2.2 page (「跟上層:X」): the tree says the rulebook `rulebook_of` finds for each item.
+    #[test]
+    fn a_read_says_the_rulebook_an_item_follows() {
+        let h = here();
+        let (one, a) = h.minor("Fruit", &[A]);
+        let (_, b) = h.minor("Nuts", &[C]);
+        ok(h.page(&on_project(&h.project(), RULEBOOK_STRICT, "a1")));
+        ok(h.page(&on_item(&one, Some(RULEBOOK_FAST), "a2")));
+        let (fruit, nuts) = (in_tree(&h, &a[0]), in_tree(&h, &b[0]));
+        assert_eq!(fruit["follows"], RULEBOOK_FAST, "reason: not_found_up");
+        assert_eq!(nuts["follows"], RULEBOOK_STRICT, "reason: not_projects");
+    }
+
+    /// 2.2 page (這個專案用): the tree says the rulebook its project names.
+    #[test]
+    fn the_tree_says_the_rulebook_its_project_names() {
+        let h = here();
+        let p = h.project();
+        ok(h.page(&on_project(&p, RULEBOOK_STRICT, "a1")));
+        let v = ok(project_items_answer(true, Ok(h.db.clone()), &p));
+        assert_eq!(v["rulebook"], RULEBOOK_STRICT, "reason: not_the_projects");
+    }
+
+    /// 2.2 page (另加規章, 「+N 條」): the tree says a task's own rules as `{text}`, in order;
+    /// emptied, `[]`.
+    #[test]
+    fn a_read_says_a_tasks_own_rules() {
+        let h = here();
+        let (_, t) = h.minor("Fruit", &[A]);
+        ok(h.page(&task_rules(&t[0], &["mind the stem", "count twice"], "k1")));
+        let want = json!([{ "text": "mind the stem" }, { "text": "count twice" }]);
+        let task = in_tree(&h, &t[0]);
+        assert_eq!(task["task_rules"], want, "reason: rules_not_said");
+        ok(h.page(&task_rules(&t[0], &[], "k2")));
+        let task = in_tree(&h, &t[0]);
+        assert_eq!(task["task_rules"], json!([]), "reason: emptied_said");
+    }
+
+    /// 2.2 r3 N1 (單子頁「· 語言」): a step's read says the ai_lang its words were made in.
+    #[test]
+    fn a_step_read_says_the_language_its_words_were_made_in() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        ok(h.page(&lang_set(&h.project(), "en", "l1")));
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        let s = ok(steps_answer(true, Ok(h.db.clone()), &item));
+        let last = s["steps"].as_array().and_then(|a| a.last()).cloned();
+        let last = last.expect("reason: no_step");
+        assert_eq!(last["ai_lang"], "en", "reason: language_not_said");
+    }
+
+    /// 2.2 §4 (「從 X 複製」): the list says what a rulebook was copied from: 一般開發 when none
+    /// was named, the one named, none for a built-in one.
+    #[test]
+    fn the_list_says_what_a_rulebook_was_copied_from() {
+        let h = here();
+        let plain = h.created("Plain", "n1");
+        let mut body = book_create("Quick", "n2");
+        body["from"] = json!(RULEBOOK_FAST);
+        let v = ok(h.page(&body));
+        let quick = text(&v["written"][0]["rulebook"]["id"]);
+        let (one, two) = (h.listed(&plain), h.listed(&quick));
+        assert_eq!(one["copied_from"], RULEBOOK_GENERAL, "reason: general");
+        assert_eq!(two["copied_from"], RULEBOOK_FAST, "reason: not_its_source");
+        assert_eq!(two["copied"], true, "reason: not_copied");
+        let fast = h.listed(RULEBOOK_FAST);
+        assert_eq!(fast["copied_from"], Value::Null, "reason: builtin_copied");
     }
 }

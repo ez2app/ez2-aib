@@ -671,7 +671,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const LIST = [
       { id: 'builtin:general', name: 'ui.devflow.rulebook.general', builtin: true, deleted: false, latest_version: 3, reviews: 1, minors: 2, copied: false },
       { id: 'builtin:fast', name: 'ui.devflow.rulebook.fast', builtin: true, deleted: false, latest_version: 1, reviews: 1, minors: 0, copied: false },
-      { id: 'rb_mine', name: 'Mine', builtin: false, deleted: false, latest_version: 1, reviews: 2, minors: 1, copied: true },
+      { id: 'rb_mine', name: 'Mine', builtin: false, deleted: false, latest_version: 1, reviews: 2, minors: 1, copied: true, copied_from: 'builtin:fast' },
       { id: 'rb_old', name: 'Old', builtin: false, deleted: true, latest_version: 2, reviews: 0, minors: 0, copied: false },
     ];
     const cell = (key, fixed) => ({ key, kind: key, fixed, todo: [], rules: [] });
@@ -702,7 +702,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     lateChecks.push((async () => {
       await ry.loadRb();
       const tb = texts(D('dfRbTable'));
-      ok(tb.includes('一般開發 · ' + fill(W.rb_version, { n: 3 })) && tb.includes('快速通道') && tb.includes('Mine') && tb.includes('Old · ' + W.rbl_deleted) && tb.includes(W.rbl_fit_copied) && tb.includes(W.rbl_fit_fast), 'reason: devflow_rulebook_list_rows ' + tb);
+      ok(tb.includes('一般開發 · ' + fill(W.rb_version, { n: 3 })) && tb.includes('快速通道') && tb.includes('Mine') && tb.includes('Old · ' + W.rbl_deleted) && tb.includes(fill(W.rbl_fit_from, { name: '快速通道' })) && tb.includes(W.rbl_fit_own) && tb.includes(W.rbl_fit_fast), 'reason: devflow_rulebook_list_rows ' + tb);
       ok(all(D('dfRbTable')).filter((x) => x.tag === 'button' && x.textContent === W.rbl_undelete).length === 1 && !texts(D('dfRbTable')).includes('ui.devflow'), 'reason: devflow_rulebook_list_undelete_or_key_shown');
       // 會補審 2 個:先帶 dry_run 送(AIB 不寫),問;名字從樹來
       ry.calls = []; ry.replies = [dry(2, ['dfi_a', 'dfi_b'], 's1')];

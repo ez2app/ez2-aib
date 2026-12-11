@@ -810,13 +810,24 @@ pub fn chain_of(snap: &Snapshot, item: &str) -> Vec<Link> {
         };
     }
     if let Some(p) = project {
-        let kept = snap.projects.iter().find(|x| x.id == p);
-        let kept = kept.map(|x| x.ruleset.clone());
-        let set = named(snap, &p).flatten().or(kept);
-        let set = set.unwrap_or_else(|| RULEBOOK_GENERAL.to_owned());
+        let set = project_rulebook(snap, &p);
         out.push(Link { id: p, set: Some(set) });
     }
     out
+}
+
+/// The rulebook a project names (the last link of every chain): its latest row, else
+/// `projects.ruleset`, else 一般開發 (an old project never wrote one).
+pub fn project_rulebook(snap: &Snapshot, project: &str) -> String {
+    let kept = snap.projects.iter().find(|x| x.id == project);
+    let kept = kept.map(|x| x.ruleset.clone());
+    let set = named(snap, project).flatten().or(kept);
+    set.unwrap_or_else(|| RULEBOOK_GENERAL.to_owned())
+}
+
+/// What a target names itself now (none: it follows the level above, or never named one).
+pub fn assigned(snap: &Snapshot, target: &str) -> Option<String> {
+    named(snap, target).flatten()
 }
 
 /// The rulebook an item follows in `snap` and the target it came from.

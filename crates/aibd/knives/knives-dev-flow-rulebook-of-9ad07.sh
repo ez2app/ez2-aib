@@ -266,6 +266,30 @@ kd '        if calls && after.to_kind == LOOKBACK {' \
 ka '        p["cell"] = json!(c);' \
    '        let _ = (c, p.as_object_mut().map(|o| o.remove("cell")));' \
    a_person_cells_ok_and_the_accept_ask_for_different_things
+# DRO80 (2.2 page, 拆解頁選單) assigned reads the project's own row, not the item's
+ka '    v["assigned"] = json!(rb::assigned(snap, &i.id));' \
+   '    v["assigned"] = json!(rb::assigned(snap, &i.project));' \
+   a_read_says_what_an_item_names_itself
+# DRO81 (2.2 page, 「跟上層:X」) follows says the level it came from, not the rulebook
+ka '    v["follows"] = json!(rb::rulebook_of_item(snap, &i.id).map(|(r, _)| r));' \
+   '    v["follows"] = json!(rb::rulebook_of_item(snap, &i.id).map(|(_, from)| from));' \
+   a_read_says_the_rulebook_an_item_follows
+# DRO82 (2.2 page, 另加規章) task_rules are bare text, not {text}
+ka '        .map(|text| json!({ "text": text }))' \
+   '        .map(|text| json!(text))' \
+   a_read_says_a_tasks_own_rules
+# DRO83 (2.2 page, 這個專案用) the tree says projects.ruleset, not the project's latest assign
+ka '    let rulebook = rb::project_rulebook(&snap, &t.project.id);' \
+   '    let rulebook = t.project.ruleset.clone();' \
+   the_tree_says_the_rulebook_its_project_names
+# DRO84 (2.2 r3 N1, 單子頁「· 語言」) a step's ai_lang is looked up by its item
+ka '        v["ai_lang"] = json!(db.step_lang(&s.id).map_err(read_failed)?);' \
+   '        v["ai_lang"] = json!(db.step_lang(&s.item).map_err(read_failed)?);' \
+   a_step_read_says_the_language_its_words_were_made_in
+# DRO85 (2.2 §4, 「從 X 複製」) a copy's version 1 does not name its source
+ka '        let note = format!("{NOTE_COPY_FROM}{from}");' \
+   '        let note = NOTE_COPY.to_owned();' \
+   the_list_says_what_a_rulebook_was_copied_from
 # The page (2.2 做法 r3 page part, aeb5c 測試對照 N3): each turns the_page_is_checked_without_a_browser red
 # (apps/web/test/ws-static.test.cjs, devflow_* of FLOW 2.2).
 # DRO60 (2.2 §2 補審先問) the first send is the write itself, not a dry_run
@@ -328,6 +352,9 @@ kp "    if (r.code === 'rulebook_in_use' && body.type === 'dev_flow_rulebook_del
 # DRO79 (2.2.1) 跟上層 is not grey
 kp "    const sel = el('select', 'dfsel' + (own ? '' : ' dffollow'));" \
    "    const sel = el('select', 'dfsel');"
+# DRO86 (2.2 §4) a rulebook copied says 「複製來的」, not 「從 X 複製」
+kp "    if (!b.builtin && typeof b.copied_from === 'string' && b.copied_from) return fill(W.rbl_fit_from, { name: rbNameOf(b.copied_from) });" \
+   "    if (false) return fill(W.rbl_fit_from, { name: rbNameOf(b.copied_from) });"
 # DRO0 the control: a change to a comment only must leave every 2.2 test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
 import subprocess, sys
@@ -366,6 +393,12 @@ names = [
     "dev_flow_api::tests::strict_to_loose_while_at_a_review_ends_with_the_accept_in_three_cases",
     "dev_flow_api::tests::a_waiting_tasks_backfill_is_walked_once_the_last_task_lands_in_lookback",
     "dev_flow_api::tests::a_person_cells_ok_and_the_accept_ask_for_different_things",
+    "dev_flow_api::tests::a_read_says_what_an_item_names_itself",
+    "dev_flow_api::tests::a_read_says_the_rulebook_an_item_follows",
+    "dev_flow_api::tests::a_read_says_a_tasks_own_rules",
+    "dev_flow_api::tests::the_tree_says_the_rulebook_its_project_names",
+    "dev_flow_api::tests::a_step_read_says_the_language_its_words_were_made_in",
+    "dev_flow_api::tests::the_list_says_what_a_rulebook_was_copied_from",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

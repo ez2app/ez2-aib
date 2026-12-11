@@ -1481,6 +1481,17 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "FLOW 2.2 頁面(做法 r3 頁面部分;aeb5c 測試對照 N3):規章清單、補審確認、刪除時換掉、拆解頁規章選單與「跟上層」、任務另加規章與「+N 條」、單子照的版本、你審。頁面字典 apps/web/dist/dev-flow.js 同 key(去掉 ui.devflow.page. 前綴)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
+    },
+    {
+      "key": "ui.devflow.page.rbl_fit_from",
+      "zh-TW": "從 {name} 複製",
+      "en": "Copied from {name}",
+      "ja": "{name} からコピー",
+      "ko": "{name}에서 복사",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.2 頁面(做法 r3 頁面部分;aeb5c 測試對照 N3):規章清單、補審確認、刪除時換掉、拆解頁規章選單與「跟上層」、任務另加規章與「+N 條」、單子照的版本、你審。頁面字典 apps/web/dist/dev-flow.js 同 key(去掉 ui.devflow.page. 前綴)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"
