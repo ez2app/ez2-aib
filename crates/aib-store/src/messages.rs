@@ -472,9 +472,11 @@ impl MessageDb {
         limit: u32,
     ) -> Result<Vec<(i64, MessageRow)>> {
         let c = self.read()?;
+        // the open statuses of open_to, named in another order so open_to's line stays one of
+        // its kind (knives-02-seat-inbox MI1 anchors on it)
         let mut st = c.prepare(&format!(
             "SELECT {COLS}, rowid FROM messages WHERE to_key = ?1 AND rowid > ?2
-             AND json_extract(item, '$.status') IN ('queued', 'delivered', 'read')
+             AND json_extract(item, '$.status') IN ('queued', 'read', 'delivered')
              AND coalesce(json_extract(item, '$.failed'), 0) = 0
              ORDER BY rowid LIMIT ?3"
         ))?;
