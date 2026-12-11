@@ -9061,4 +9061,18 @@ const shortcutChecks = (async () => {
   ok(ws.includes('sentF.map((f) => ({ file: f.id, name: f.name }))') && ws.includes("    { const why = fileBlock(kind); if (why) { CT.note = why; return render(); } }"), 'reason: file_send_not_wired');
   ok(/主機席、網站席不收檔案/.test(F.FILE_SEND_ERR.seat_takes_no_files) && /清掉/.test(F.FILE_SEND_ERR.file_expired), 'reason: file_send_err_words');
 }
+// 39ac5 12-11 內建外掛四語(R22;PLAN-builtin-plugin-i18n-39ac5-1211):外掛說明先照語言從卡上挑,挑不到才用原句
+{
+  const a1 = ws.indexOf('  const icObj = (o) =>'), a2 = ws.indexOf('\n', ws.indexOf('  const icStr = (v) =>'));
+  const b1 = ws.indexOf('  function icPick(card, key) {'), b2 = ws.indexOf('\n  }\n', b1) + 4;
+  const c1 = ws.indexOf('  const PLG_SUM_ZH = '), c2 = ws.indexOf('\n', ws.indexOf('  const plgSum = (p) =>'));
+  ok(a1 > 0 && a2 > a1 && b1 > 0 && b2 > b1 && c1 > 0 && c2 > c1, 'reason: plg_sum_block_found');
+  const mkP = (lang) => { const box = { askLang: () => lang }; vm.createContext(box); vm.runInContext(ws.slice(a1, a2) + '\n' + ws.slice(b1, b2) + '\n' + ws.slice(c1, c2) + '\nthis.plgSum = plgSum;', box); return box.plgSum; };
+  const card = { name: 'disk-clean', author: { summary: { 'zh-TW': '清理空間:中', ko: '디스크 정리: 한', ja: 'ディスクの整理:日', en: 'Disk cleanup: en' } } };
+  const p = { name: 'disk-clean', summary: '清理空間:中', card };
+  ok(mkP('ja')(p) === 'ディスクの整理:日' && mkP('ko')(p) === '디스크 정리: 한' && mkP('en')(p) === 'Disk cleanup: en' && mkP('zh-TW')(p) === '清理空間:中', 'reason: plg_sum_not_by_lang ' + mkP('ja')(p));
+  // 卡上沒有這個語言、也沒有英文:用原句;沒有卡也一樣;另一個外掛的英文原句在中文時照舊換成中文
+  const skip = 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.';
+  ok(mkP('ja')({ summary: '原句', card: { author: { summary: { 'zh-TW': '中' } } } }) === '原句' && mkP('ko')({ summary: '原句' }) === '原句' && mkP('zh-TW')({ summary: skip }).startsWith('略過'), 'reason: plg_sum_lost_original');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
