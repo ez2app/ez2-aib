@@ -77,6 +77,40 @@ fn a_whole_answer_reads_each_table_as_its_lines() {
 }
 
 #[test]
+fn the_places_are_each_columns_values_opened() {
+    let mut w = whole();
+    w.insert(2, row("posts", json!({"ID": b("4"), "post_title": b("Two"), "post_parent": null})));
+    w[7]["end"]["posts"] = json!(2);
+    let o = out(&w);
+    let r = read(&o, &list()).unwrap();
+    let p = r.places().unwrap();
+    let names: Vec<&str> = p.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "fluentform_forms.id",
+            "options.autoload",
+            "options.option_name",
+            "options.option_value",
+            "postmeta.meta_id",
+            "postmeta.meta_key",
+            "postmeta.meta_value",
+            "posts.ID",
+            "posts.post_parent",
+            "posts.post_title",
+            "shape.name",
+            "shape.sql",
+        ],
+        "reason: places_by_table_column"
+    );
+    let title = &p.iter().find(|(k, _)| k == "posts.post_title").unwrap().1;
+    // opened from base64, one row's value a line; a null is no value
+    assert_eq!(title.expose(), b"Hi\nTwo", "reason: places_opened_joined");
+    let parent = &p.iter().find(|(k, _)| k == "posts.post_parent").unwrap().1;
+    assert_eq!(parent.expose(), b"0", "reason: places_null_skipped");
+}
+
+#[test]
 fn the_attachments_rows_give_their_files() {
     let o = out(&whole());
     let r = read(&o, &list()).unwrap();
