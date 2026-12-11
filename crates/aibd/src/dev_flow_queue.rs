@@ -425,12 +425,13 @@ pub enum Move {
 pub fn plan(
     q: &Queues,
     hot: &dyn Fn(&str) -> bool,
-    gone: &dyn Fn(&str) -> bool,
+    gone: &dyn Fn(&str, &str) -> bool,
     now: i64,
 ) -> Vec<Move> {
     let mut q = q.clone();
     let mut moves = Vec::new();
-    let left = q.places.iter().filter(|p| gone(p.seat.as_str()));
+    let ended = |p: &&Place| gone(p.seat.as_str(), p.task.as_str());
+    let left = q.places.iter().filter(ended);
     let left: Vec<String> = left.map(|p| p.seat.clone()).collect();
     for s in left {
         q.places.retain(|p| p.seat != s);
@@ -497,8 +498,10 @@ pub fn medians(rows: &[QueueRow]) -> BTreeMap<QueueKey, i64> {
 
 /// The heat of this machine, read now (aibd: the thermal guard; tests: a stand-in).
 pub type Heat = Arc<dyn Fn() -> HeatRead + Send + Sync>;
-/// Has this seat stopped (its place goes)?
-pub type Gone = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+/// Has this seat stopped (its place for this task goes)? `(seat, task)`.
+pub type Gone = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+/// The 3.4.0 space wait looks again ([`crate::dev_flow_resource::Resource::poke`]).
+pub type LookAgain = Arc<dyn Fn() + Send + Sync>;
 
 /// A seat's folder as the main database keeps it (`Ok(None)`: it has none).
 pub type FolderOf = Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>;
@@ -527,6 +530,7 @@ pub struct Parts {
     pub wall: Wall,
     pub on: IsOn,
     pub gone: Gone,
+    pub look_again: LookAgain,
     pub call: Arc<dyn Call>,
     pub clean: CleanHands,
 }
@@ -548,6 +552,7 @@ pub struct Queue {
     wall: Wall,
     on: IsOn,
     gone: Gone,
+    look_again: LookAgain,
     call: Arc<dyn Call>,
     clean: CleanHands,
     cooling: Mutex<Cooling>,
@@ -570,10 +575,26 @@ fn stopped() -> MutexGuard<'static, HashSet<String>> {
     lock(S.get_or_init(|| Mutex::new(HashSet::new())))
 }
 
-/// aibd's [`Gone`]: the seat is archived or not there, or its session ended in this run and it
-/// has no token again. A seat not read is not gone (nothing is let go on a read that failed).
-fn seat_gone(store: &Store, seat: &str) -> bool {
-    if stopped().contains(seat) && !crate::seat_token::tokens().live(seat) {
+/// aibd's [`Gone`]: [`gone_by`] with this aibd's tokens and the sessions that ended in this run.
+fn seat_gone(store: &Store, db: &FlowDb, seat: &str, task: &str) -> bool {
+    let live = |s: &str| crate::seat_token::tokens().live(s);
+    gone_by(store, db, &live, stopped().contains(seat), seat, task)
+}
+
+/// Has `seat` stopped, so its place for `task` goes? It is archived or not there; or, with no
+/// live token, its session ended in this run (`ended`) or its work on `task` ended interrupted
+/// (aibd stopped meanwhile and it has not worked since: 做法 r3 L1, aeb5c r1 L2; read from the
+/// file, so the same after a restart). A seat or a span not read is not gone (nothing is let
+/// go on a read that failed).
+pub fn gone_by(
+    store: &Store,
+    db: &FlowDb,
+    live: &dyn Fn(&str) -> bool,
+    ended: bool,
+    seat: &str,
+    task: &str,
+) -> bool {
+    if (ended || work_interrupted(db, seat, task)) && !live(seat) {
         return true;
     }
     match store.seat(seat) {
@@ -581,6 +602,19 @@ fn seat_gone(store: &Store, seat: &str) -> bool {
         Ok(None) => true,
         Err(_) => false,
     }
+}
+
+/// `seat`'s last span on `task` that is not a wait is an interruption: its work ended
+/// interrupted (aibd stopped, the plugin off) and no work span has begun since.
+pub fn work_interrupted(db: &FlowDb, seat: &str, task: &str) -> bool {
+    let (run, who) = (format!("{RUN_PREFIX}{task}"), format!("seat:{seat}"));
+    let Ok(spans) = db.spans_of(&run) else {
+        return false;
+    };
+    let waits = |k: SpanKind| matches!(k, SpanKind::Wait | SpanKind::WaitResource);
+    let mine = spans.iter().rev().filter(|r| r.who == who);
+    let last = mine.map(|r| kind_of(&r.kind)).find(|k| !waits(*k));
+    last == Some(SpanKind::Interrupted)
 }
 
 /// aibd's [`Heat`] from its thermal guard (none on this system or not started).
@@ -603,7 +637,7 @@ pub fn start(st: &AppState) {
         return;
     };
     let store = st.store.clone();
-    let gone_store = st.store.clone();
+    let (gone_store, gone_db) = (st.store.clone(), Arc::clone(&db));
     let call = crate::dev_flow_steps::AibdCall {
         st: st.clone(),
         rt: tokio::runtime::Handle::current(),
@@ -624,7 +658,12 @@ pub fn start(st: &AppState) {
         heat: heat_of(st.thermal.clone()),
         wall,
         on: Arc::new(plugin_on),
-        gone: Arc::new(move |s: &str| seat_gone(&gone_store, s)),
+        gone: Arc::new(move |s: &str, t: &str| seat_gone(&gone_store, &gone_db, s, t)),
+        look_again: Arc::new(|| {
+            if let Some(r) = crate::dev_flow_resource::resource() {
+                r.poke();
+            }
+        }),
         call: Arc::new(call),
         clean,
     };
@@ -695,6 +734,7 @@ impl Queue {
             wall: p.wall,
             on: p.on,
             gone: p.gone,
+            look_again: p.look_again,
             call: p.call,
             clean: p.clean,
             cooling: Mutex::new(Cooling::default()),
@@ -832,9 +872,7 @@ impl Queue {
 
     /// The 3.4.0 timer looks again (a seat came or went, a wait was answered).
     fn poke(&self) {
-        if let Some(r) = crate::dev_flow_resource::resource() {
-            r.poke();
-        }
+        (self.look_again)();
     }
 
     /// `dev_flow.queue.<kind>`: ids and codes only (R32).
@@ -1835,6 +1873,9 @@ mod tests {
         folders: Mutex<HashMap<String, String>>,
         procs: Mutex<Option<Vec<PathBuf>>>,
         windows: AtomicBool,
+        /// The gone of aibd itself ([`gone_by`], no token live) instead of `gone`.
+        real_gone: AtomicBool,
+        looked_again: AtomicU64,
     }
 
     impl Hands {
@@ -1928,6 +1969,8 @@ mod tests {
             folders: Mutex::new(HashMap::new()),
             procs: Mutex::new(Some(Vec::new())),
             windows: AtomicBool::new(false),
+            real_gone: AtomicBool::new(false),
+            looked_again: AtomicU64::new(0),
         });
         let notes = Arc::new(Notes::default());
         let w = Arc::clone(&hands);
@@ -1962,6 +2005,7 @@ mod tests {
             Arc::clone(hands),
         );
         let (f, p, c) = (Arc::clone(hands), Arc::clone(hands), Arc::clone(hands));
+        let (l, gs, gd) = (Arc::clone(hands), Arc::clone(store), Arc::clone(db));
         let clean = CleanHands {
             folder: Arc::new(move |s: &str| Ok::<_, String>(lock(&f.folders).get(s).cloned())),
             work_root: hands.work_root.clone(),
@@ -1981,7 +2025,15 @@ mod tests {
             heat: Arc::new(move || *lock(&h.heat)),
             wall: Arc::new(move || w.wall.load(Ordering::SeqCst)),
             on: Arc::new(move || o.on.load(Ordering::SeqCst)),
-            gone: Arc::new(move |s: &str| lock(&g.gone).contains(s)),
+            gone: Arc::new(move |s: &str, t: &str| {
+                if g.real_gone.load(Ordering::SeqCst) {
+                    return gone_by(&gs, &gd, &|_: &str| false, false, s, t);
+                }
+                lock(&g.gone).contains(s)
+            }),
+            look_again: Arc::new(move || {
+                l.looked_again.fetch_add(1, Ordering::SeqCst);
+            }),
             call: Arc::clone(notes) as Arc<dyn Call>,
             clean,
         })
@@ -2436,6 +2488,66 @@ mod tests {
         );
     }
 
+    /// A seat in the main database as an open writes it.
+    fn seat_in(store: &Store, id: &str) {
+        let seat = aib_store::Seat {
+            seat_id: id.to_owned(),
+            name: id.to_owned(),
+            state: "CREATED".to_owned(),
+            revision: 1,
+            created_at: AT.to_owned(),
+            updated_at: AT.to_owned(),
+        };
+        let event = NewEvent {
+            event_id: format!("ev_{id}"),
+            aggregate_type: "seat".to_owned(),
+            aggregate_id: id.to_owned(),
+            sequence: 1,
+            event_type: "seat.created".to_owned(),
+            correlation_id: None,
+            occurred_at: AT.to_owned(),
+            payload: json!({}),
+        };
+        let made = store.create_seat(seat, event, None, 201, json!({}));
+        assert!(made.is_ok(), "reason: seat_not_made {id}");
+    }
+
+    /// aeb5c r1 L2 (做法 r3 L1, 刀 DRS38): the seat holding the build place, aibd stopped and
+    /// started again, its work span ended interrupted and no token: its place goes and the
+    /// next one gets the turn. The one waiting (its wait for the place goes on across the stop)
+    /// keeps its place; back at work, a seat is not gone.
+    #[test]
+    fn after_a_restart_a_holder_whose_work_was_interrupted_lets_the_next_go() {
+        let h = here();
+        seat_in(&h.store, A);
+        seat_in(&h.store, B);
+        h.work(A);
+        h.work(B);
+        ok(h.seat(A, &join(A, "a")));
+        ok(h.seat(B, &join(B, "b")));
+        assert!(h.turn(A));
+        assert!(!work_interrupted(&h.db, A, task(A)));
+        // aibd stops and starts again: the keeper joins the spans it left running
+        h.hands.pass(MIN);
+        let boot = Arc::new(FakeBoot(Arc::clone(&h.hands)));
+        let w = Arc::clone(&h.hands);
+        let wall: Wall = Arc::new(move || w.wall.load(Ordering::SeqCst));
+        let keeper = Keeper::new(Arc::clone(&h.db), boot, wall, false);
+        keeper.start_join(true).expect("join");
+        let a_cut = work_interrupted(&h.db, A, task(A));
+        let b_cut = work_interrupted(&h.db, B, task(B));
+        assert!(a_cut, "reason: not_interrupted");
+        assert!(!b_cut, "reason: waiting_one_taken");
+        h.hands.real_gone.store(true, Ordering::SeqCst);
+        let again = queue_of(&h.db, &h.store, &h.hands, &h.notes, &keeper);
+        again.settle(false).expect("settle");
+        let kept = h.queues().place(A).is_some();
+        assert!(!kept, "reason: holder_kept_the_place");
+        assert!(h.turn(B), "reason: next_not_given_the_turn");
+        let b_cut = work_interrupted(&h.db, B, task(B));
+        assert!(!b_cut, "reason: working_one_gone");
+    }
+
     /// aeb5c r1 M1 (刀 DRS5): a build command heard from a seat with no build place is one
     /// bypass, never refused, keeping its class only: a unique string in the command is in no
     /// bypass row, no event, not in the read and not on the page.
@@ -2636,6 +2748,27 @@ mod tests {
         assert_eq!(ok(h.page(&clean_confirm(&list, "c1"))), done);
         let again = h.page(&clean_confirm(&list, "c2"));
         assert_eq!(code(&again), (StatusCode::CONFLICT, "list_used".to_owned()));
+    }
+
+    /// aeb5c r1 N4 (§4 清完接上, 刀 DRS39): a confirm that freed space has the space wait look
+    /// again at once (3.4.0 then moves the waiting task on when there is room:
+    /// `dev_flow_resource`'s a_wake_with_room_again_moves_the_task_on); a list that freed
+    /// nothing (everything busy) does not.
+    #[test]
+    fn a_confirm_that_frees_space_has_the_space_wait_look_again() {
+        let h = here();
+        folder(&h, A);
+        let looked = || h.hands.looked_again.load(Ordering::SeqCst);
+        let list = ok(h.page(&clean_list(A, "l1")));
+        *lock(&h.hands.procs) = None;
+        let before = looked();
+        ok(h.page(&clean_confirm(&list, "c1")));
+        assert_eq!(looked(), before, "reason: looked_again_for_nothing");
+        *lock(&h.hands.procs) = Some(Vec::new());
+        let list = ok(h.page(&clean_list(A, "l2")));
+        let done = ok(h.page(&clean_confirm(&list, "c2")));
+        assert!(done["freed_bytes"].as_u64().unwrap_or(0) > 0);
+        assert_eq!(looked(), before + 1, "reason: space_wait_not_told");
     }
 
     /// Knife seat_cleaned: a seat's token asking the list or the confirm is 403, and nothing

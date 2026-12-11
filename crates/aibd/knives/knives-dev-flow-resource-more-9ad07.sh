@@ -33,8 +33,8 @@ kq '        (QueueAct::CoordinatorsSet, By::Page(k)) => coordinators_answer(q, k
    '        (QueueAct::CoordinatorsSet, By::Page(k) | By::Seat(k)) => coordinators_answer(q, k, body, now),' \
    seat_sets_coordinators
 # DRS4 (aeb5c L1) a seat that stopped keeps its place: the next one never gets the turn
-kq '    let left = q.places.iter().filter(|p| gone(p.seat.as_str()));' \
-   '    let left = q.places.iter().filter(|p| gone(p.seat.as_str()) && false);' \
+kq '    let ended = |p: &&Place| gone(p.seat.as_str(), p.task.as_str());' \
+   '    let ended = |p: &&Place| gone(p.seat.as_str(), p.task.as_str()) && false;' \
    a_stopped_seat_loses_its_place_and_the_next_gets_the_turn
 # DRS5 (aeb5c r1 M1) the class kept carries the command's text
 kq '                return Some(*c);' \
@@ -179,6 +179,15 @@ kq '    if stopped == Some(NotClean::NotYetWindows) {' \
 kc '    let under = |p: &PathBuf| p.starts_with(folder) || real(p);' \
    '    let under = |p: &PathBuf| p.starts_with(folder) || (real(p) && false);' \
    a_program_seen_by_another_path_is_busy
+# DRS38 (aeb5c r1 L2, 做法 r3 L1) a holder whose work ended interrupted (aibd started again) is
+# not taken as stopped: the queue waits on it for ever
+kq '    last == Some(SpanKind::Interrupted)' \
+   '    last == Some(SpanKind::Interrupted) && false' \
+   after_a_restart_a_holder_whose_work_was_interrupted_lets_the_next_go
+# DRS39 (aeb5c r1 N4, §4 清完接上) a confirm that freed space does not have the space wait look again
+kq '    if freed > 0 {' \
+   '    if freed > 0 && false {' \
+   a_confirm_that_frees_space_has_the_space_wait_look_again
 
 # DRSP1 (R16) the page reads 卡在資源上 on nothing the stream says
 python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
@@ -201,7 +210,7 @@ for f, old in marks:
     if origs[f].count(old) != 1:
         print("KNIFE DRS0 control: pattern not found once; nothing changed"); sys.exit(2)
 runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_"],
-         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [25, 9]),
+         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [27, 9]),
         (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
          ["test flow::tests::"], [40])]
 ok = True
