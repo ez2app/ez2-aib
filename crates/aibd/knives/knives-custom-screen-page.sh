@@ -3,7 +3,8 @@
 # Custom screen, the page half (user.css only; the archive / route / web_source knives are aibd's):
 # CS1 the built-in page has a one-click way back, CS2 the built-in page never loads the user's style,
 # CSF1 a style with @import or @font-face is not used, CSF4 the look-only tab writes nothing,
-# CSP1-CSP4 the pairing screen, the public variables, escaped at-rules and the act gate. All turn
+# CSP1-CSP8 the pairing screen, the public variables, escaped at-rules, the act gate and the look-only
+# tab's one-time code (taken out of the address, the copied pairing dropped, the opener cut). All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -27,3 +28,11 @@ k apps/web/dist/ws.css "  --left-w:.92fr; --font:15px; --radius:10px;" "  --font
 k apps/web/dist/usercss.js "    if (/@[\w-]*\\\\/.test(s)) return 'escaped_at_rule';" ""
 # CSP4 a write goes to an AIB without the act (red on branch_only_act_not_gated)
 k apps/web/dist/ws.js "    if (!csCan(type)) return;" ""
+# CSP5 the look-only tab keeps the pairing copied from the tab that opened it (red on preview_keeps_main_credential)
+k apps/web/dist/usercss.js "    if (m || t0.indexOf('aibpv_') !== 0) { try { sessionStorage.removeItem(KEY); } catch (e) { /* 沒有 */ } }" ""
+# CSP6 the one-time code stays in the address (red on preview_code_not_redeemed)
+k apps/web/dist/usercss.js "    try { history.replaceState(null, '', p + (location.search || '')); } catch (e) { /* 舊瀏覽器:下一行重載也會拿掉 */ }" ""
+# CSP7 the look-only tab keeps a handle on the tab that opened it (red on preview_not_opened)
+k apps/web/dist/ws.js "      try { w.opener = null; } catch (e) { /* 舊瀏覽器 */ }" ""
+# CSP8 any code aibd gives goes into the address as it is (red on preview_bad_code_opened)
+k apps/web/dist/ws.js "/^aibpv_[A-Za-z0-9_-]{8,200}\$/.test(r.code) ? r.code : '';" "true ? r.code : '';"

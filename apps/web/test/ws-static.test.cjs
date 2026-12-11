@@ -146,7 +146,7 @@ for (const t of acts) {
   // P4-b 站卡 SSH 金鑰(P4 API 草稿 r0,act 名等 18992 凍結):頁面看 version.acts 才畫鈕、才送,每顆各看各的。合進來後拿掉這行
   if (/^site_ssh_key_(list|check|request|remove)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const sshkCan = (h, s) => hasAct('site_ssh_key_list') === true &&") && ws.includes("const canAdd = hasAct('site_ssh_key_check') === true && hasAct('site_ssh_key_request') === true;") && ws.includes("(owner || k.member === me) && hasAct('site_ssh_key_remove') === true"), 'reason: branch_only_act_not_gated ' + t); continue; }
   // 自訂畫面(DECISION-custom-screen-5b560-1211;aibd web_* 由 001c4 做):頁面看 version.acts 才讀、才畫鈕、才送。合進來後拿掉這行
-  if (/^web_(state|apply|discard|restore|design_open)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('const csCan = (t) => hasAct(t) === true;') && ws.includes("    if (!csCan(type)) return;") && ws.includes("    if (!csCan('web_state')) return Promise.resolve();"), 'reason: branch_only_act_not_gated ' + t); continue; }
+  if (/^web_(state|apply|discard|restore|preview|design_open)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('const csCan = (t) => hasAct(t) === true;') && ws.includes("    if (!csCan(type)) return;") && ws.includes("    if (!csCan('web_state')) return Promise.resolve();"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -9011,26 +9011,34 @@ const shortcutChecks = (async () => {
   ok(ws.includes("const bind = typeof bndCan === 'function' && bndCan() && !!ezSiteCode(s);") && ws.includes("const ai = bind ? '' : s.health === 'stopped' ?") && ws.includes("${bind ? bndHtml(h, s, dead) : ''}${acts}"), 'reason: bnd_not_wired');
   ok(ws.includes("if (x.closest('[data-bnd]')) return bndClick(x);") && ws.includes("function swRead() { if (typeof bndLoad === 'function' && S.bnd && (S.bnd.d || S.bnd.err)) bndLoad();"), 'reason: bnd_events_not_wired');
 }
-// 39ac5 12-11 自訂畫面(DECISION-custom-screen-5b560-1211 甲:只改樣式 user.css;SPEC-custom-screen-39ac5-1211 r1;畫面 VIEW r2):
-// 頁面這一半。aibd 的 web_* 與 /user.css、/user-draft.css 路由由 001c4 做;這裡用假回應。
+// 39ac5 12-11 自訂畫面(DECISION-custom-screen-5b560-1211 甲:只改樣式 user.css;SPEC-custom-screen r2;畫面 VIEW r2):
+// 頁面這一半。aibd 的 web_* 與 /user.css、/user-draft.css、預覽碼由 001c4 做(形狀照它 12-11 13:0x 的信);這裡用假回應。
 {
   const uc = read('apps/web/dist/usercss.js'), idx = read('apps/web/dist/index.html');
   // index.html 在 <head> 同步載 usercss.js,排在內建樣式之後、ws.js 之前(最後載入的樣式蓋過內建)
   const iU = idx.indexOf('<script src="usercss.js"></script>');
   ok(iU > idx.indexOf('<link rel="stylesheet" href="tree.css">') && iU < idx.indexOf('<script src="ws.js" defer></script>') && iU < idx.indexOf('</head>'), 'reason: usercss_not_loaded_in_head');
-  // 別的頁(聯絡中心、省時看板)不載用戶樣式
   for (const f of ['contacts.html', 'saved.html']) ok(!read('apps/web/dist/' + f).includes('usercss'), 'reason: usercss_on_other_page ' + f);
-  const runU = (where, cred, css, type) => {
-    const head = [], fetched = [];
+  // where = 網址(可帶 ? 與 #);cred = 這分頁 sessionStorage 裡的憑證;css = /user.css 的內容(null = 沒有);redeem = 換 token 的回應
+  const runU = (where, cred, css, type, redeem) => {
+    const head = [], fetched = [], store = new Map(), hist = [], moved = [];
+    if (cred) store.set('aib.page_credential', cred === true ? 'abc' : cred);
+    const [pq, hash = ''] = where.split('#'), [pn, q] = pq.split('?');
     const box = {
-      location: { pathname: where.split('?')[0], search: where.includes('?') ? '?' + where.split('?')[1] : '' },
-      sessionStorage: { getItem: (k) => (k === 'aib.page_credential' && cred ? 'abc' : null) },
+      location: { pathname: pn, search: q ? '?' + q : '', hash: hash ? '#' + hash : '', replace: (u) => moved.push(u) },
+      history: { replaceState: (a, b, u) => hist.push(u) },
+      sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
       document: { head: { appendChild: (l) => head.push(l) }, createElement: () => ({}) },
-      fetch: (u) => { fetched.push(u); return Promise.resolve({ ok: css != null, headers: { get: () => type || 'text/css; charset=utf-8' }, text: () => Promise.resolve(css || '') }); },
+      fetch: (u, i) => {
+        fetched.push([u, (i && i.method) || 'GET', (i && i.body) || '', (i && i.credentials) || '']);
+        if (u === '/api/v1/web/preview/redeem') return Promise.resolve({ ok: !!redeem, json: () => Promise.resolve(redeem || {}) });
+        return Promise.resolve({ ok: css != null, headers: { get: () => type || 'text/css; charset=utf-8' }, text: () => Promise.resolve(css || '') });
+      },
     };
     box.window = box; vm.createContext(box); vm.runInContext(uc, box);
-    return new Promise((r) => setTimeout(r, 5)).then(() => ({ U: box.AIB_USER_CSS, head, fetched }));
+    return new Promise((r) => setTimeout(r, 5)).then(() => ({ U: box.AIB_USER_CSS, head, fetched: fetched.map((x) => x[0]), F: fetched, store, hist, moved }));
   };
+  const PV = 'aibpv_' + 'c'.repeat(20), TK = 'aibpv_' + 't'.repeat(30);
   lateChecks.push((async () => {
     let r = await runU('/', true, ':root{--bg:#012}');
     ok(r.fetched.join() === '/user.css' && r.head.length === 1 && r.head[0].href === '/user.css' && r.head[0].rel === 'stylesheet' && r.U.state === 'on', 'reason: user_css_not_loaded ' + JSON.stringify([r.fetched, r.U.state]));
@@ -9039,12 +9047,19 @@ const shortcutChecks = (async () => {
     for (const p of ['/__builtin/', '/__builtin', '/__builtin/index.html', '/__builtin/?look=draft']) { r = await runU(p, true, ':root{--bg:#012}'); ok(!r.fetched.length && !r.head.length && r.U.builtin === true && r.U.state === 'builtin' && r.U.look === false, 'reason: builtin_loads_user_css ' + p); }
     // 還沒配對(配對畫面)不載
     r = await runU('/', false, ':root{--bg:#012}'); ok(!r.fetched.length && !r.head.length && r.U.state === 'unpaired', 'reason: pairing_page_loads_user_css');
-    // 看改好的:載草稿、標成只能看
-    r = await runU('/?look=draft', true, ':root{--bg:#345}'); ok(r.fetched.join() === '/user-draft.css' && r.head[0].href === '/user-draft.css' && r.U.look === true, 'reason: look_not_draft');
-    r = await runU('/?x=1&look=draft', true, 'a{}'); ok(r.U.look === true, 'reason: look_param_missed');
+    // 只讀預覽:#look=<碼> ⇒ 先從網址拿掉、清掉複製來的配對、POST 換 token(不帶憑證)、存好後重載;碼不進查詢字串
+    r = await runU('/?look=draft#look=' + PV, 'main_cred', 'a{}', '', { token: TK, expires_at: 'x' });
+    ok(r.hist[0] === '/?look=draft' && r.F[0][0] === '/api/v1/web/preview/redeem' && r.F[0][1] === 'POST' && r.F[0][2] === 'code=' + PV && r.F[0][3] === 'omit' && r.store.get('aib.page_credential') === TK && r.moved.join() === '/?look=draft' && !r.head.length, 'reason: preview_code_not_redeemed ' + JSON.stringify([r.hist, r.F, [...r.store], r.moved]));
+    r = await runU('/?look=draft#look=' + PV, 'main_cred', 'a{}', '', null);
+    ok(!r.store.has('aib.page_credential') && r.U.state === 'gone' && !r.moved.length && r.hist[0] === '/?look=draft', 'reason: preview_keeps_main_credential ' + JSON.stringify([...r.store]));
+    // 已換到 token 的預覽頁:載草稿、標成只能看;沒有預覽 token(只帶原分頁的配對)⇒ 清掉、不載
+    r = await runU('/?look=draft', TK, ':root{--bg:#345}'); ok(r.fetched.join() === '/user-draft.css' && r.head[0].href === '/user-draft.css' && r.U.look === true && r.store.get('aib.page_credential') === TK, 'reason: look_not_draft');
+    r = await runU('/?look=draft', 'main_cred', ':root{--bg:#345}'); ok(!r.fetched.length && !r.head.length && !r.store.has('aib.page_credential') && r.U.state === 'gone', 'reason: preview_keeps_main_credential copied');
+    r = await runU('/?x=1&look=draft', TK, 'a{}'); ok(r.U.look === true, 'reason: look_param_missed');
     r = await runU('/?look=drafty', true, 'a{}'); ok(r.U.look === false && r.fetched.join() === '/user.css', 'reason: look_param_loose');
-    // 沒有樣式檔 / 不是 CSS:照內建
+    // 沒有樣式檔 / 不是 CSS / 空檔(aibd 擋掉的):照內建
     r = await runU('/', true, null); ok(!r.head.length && r.U.state === 'none', 'reason: missing_user_css_not_builtin');
+    r = await runU('/', true, ''); ok(!r.head.length && r.U.state === 'none', 'reason: empty_user_css_loaded');
     r = await runU('/', true, 'a{}', 'text/html'); ok(!r.head.length && r.U.state === 'none', 'reason: non_css_user_file_loaded');
     // afb95:@import / @font-face(含大小寫、廠商前綴、跳脫、註解夾著)整份不用
     for (const [css, why] of [['@import url(/x.css);', 'import'], ['a{}\n@IMPORT "x";', 'import'], ['@font-face{font-family:x;src:url(data:font/woff2;base64,AA)}', 'font-face'], ['@-webkit-font-face{}', 'font-face'], ['@\\69mport "x";', 'escaped_at_rule'], ['@font\\-face{}', 'escaped_at_rule'], ['/* x */@import "y";', 'import']]) {
@@ -9059,7 +9074,7 @@ const shortcutChecks = (async () => {
   for (const v of ['--bg', '--panel', '--panel2', '--card', '--line', '--text', '--dim', '--gold', '--left-w', '--font', '--radius']) ok(new RegExp('(^|[;{\\s])' + v + ':').test(rootBlk), 'reason: public_var_missing ' + v);
   ok(css.includes('.upper{grid-template-columns:minmax(0,var(--left-w))') && css.includes('font-size:var(--font);') && css.includes('border-radius:var(--radius);'), 'reason: public_var_not_used');
 
-  // 「看改好的」那頁只能看(afb95 題 4):寫入一律不送,讀自訂畫面狀態可以
+  // 「看改好的」那頁只能看(afb95 題 4;aibd 那邊另有 preview_read_only):頁面也不送寫入,讀自訂畫面狀態可以
   const cA = ws.indexOf("  const CSU = (typeof window !== 'undefined'"), cB = ws.indexOf('  const get = (p, opt) => call(');
   ok(cA > 0 && cB > cA, 'reason: look_block_found');
   const runCall = (look) => {
@@ -9072,7 +9087,7 @@ const shortcutChecks = (async () => {
   };
   lateChecks.push((async () => {
     let L = runCall(true), bad = [];
-    for (const [m, p, b] of [['POST', '/api/v1/act', { type: 'thread_send', text: 'x' }], ['POST', '/api/v1/act', { type: 'owner_check_approve' }], ['POST', '/api/v1/act', { type: 'web_apply' }], ['POST', '/api/v1/file', undefined], ['DELETE', '/api/v1/x', undefined]]) {
+    for (const [m, p, b] of [['POST', '/api/v1/act', { type: 'thread_send', text: 'x' }], ['POST', '/api/v1/act', { type: 'owner_check_approve' }], ['POST', '/api/v1/act', { type: 'web_apply' }], ['POST', '/api/v1/act', { type: 'web_preview' }], ['POST', '/api/v1/file', undefined], ['DELETE', '/api/v1/x', undefined]]) {
       try { await L.call(m, p, b); bad.push(p + ' ' + (b && b.type)); } catch (e) { if (e.code !== 'look_only') bad.push('code ' + e.code); }
     }
     ok(!bad.length && !L.sent.length, 'reason: look_page_can_write ' + bad.join());
@@ -9080,32 +9095,34 @@ const shortcutChecks = (async () => {
     ok(L.sent.length === 2 && L.sent[1][2].includes('"web_state"'), 'reason: look_page_cannot_read');
     L = runCall(false); await L.call('POST', '/api/v1/act', { type: 'thread_send' }); ok(L.sent.length === 1, 'reason: normal_page_blocked');
   })());
+  // 預覽頁沒有 token(碼過期、用過)不出配對畫面
+  ok(ws.includes('    if (LOOK && (S.pair || !token())) { el.innerHTML = csLookGone(); return; } // 預覽頁不配對') && ws.indexOf('if (LOOK && (S.pair || !token()))') < ws.indexOf('    if (S.pair) {\n      if (S.gPre === undefined)'), 'reason: look_page_pairs');
 
-  // 「自訂」分頁三區 + /__builtin/ 頂端那條(假的 web_state)
+  // 「自訂」分頁三區 + /__builtin/ 頂端那條(假的 web_state,形狀照 001c4)
   const sA = ws.indexOf('  // ---------- 自訂畫面(DECISION-custom-screen'), sB = ws.indexOf('  // ---------- 自訂畫面 end ----------');
   ok(sA > 0 && sB > sA, 'reason: cs_block_found');
+  const ALL = ['web_state', 'web_apply', 'web_discard', 'web_restore', 'web_preview', 'web_design_open'];
   const mkCS = (o) => {
-    const calls = [], opened = [];
+    const calls = [], opened = [], win = { closed: false, opener: {}, loc: [], location: { replace: (u) => win.loc.push(u) }, close() { win.closed = true; } };
     const box = {
       CSU: Object.assign({ builtin: false, look: false, state: 'on', why: '', pair() {} }, o.csu || {}),
-      S: { version: { version: o.now || '0.2.0-preview.21', capabilities: { acts: o.acts || ['web_state', 'web_apply', 'web_discard', 'web_restore', 'web_design_open'] } }, pair: o.pair || null },
+      S: { version: { version: o.now || '0.2.0-preview.21', capabilities: { acts: o.acts || ALL } }, pair: o.pair || null },
       esc: (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
       tparts: (ms) => { const d = new Date(ms); if (!Number.isFinite(d.getTime())) return null; const z = (n) => String(n).padStart(2, '0'); return { mo: z(d.getUTCMonth() + 1), d: z(d.getUTCDate()), h: z(d.getUTCHours()), mi: z(d.getUTCMinutes()) }; },
-      act: (t, b) => { calls.push(['act', t, b]); return t === 'web_state' ? Promise.resolve(o.st) : Promise.reject(new Error('no')); },
-      fingerAct: (t, b) => { calls.push(['finger', t, b]); return o.fail ? Promise.reject(Object.assign(new Error('x'), { reason: o.fail })) : Promise.resolve(Object.assign({ state: o.after || o.st }, o.res || {})); },
+      act: (t, b) => { calls.push(['act', t, b]); return t === 'web_state' ? Promise.resolve(o.st) : t === 'web_preview' ? (o.pv === undefined ? Promise.resolve({ code: PV, expires_at: 'x' }) : o.pv instanceof Error ? Promise.reject(o.pv) : Promise.resolve(o.pv)) : Promise.reject(new Error('no')); },
+      fingerAct: (t, b) => { calls.push(['finger', t, b]); return o.fail ? Promise.reject(Object.assign(new Error('x'), { reason: o.fail })) : Promise.resolve(Object.assign({}, o.after || o.st, o.res || {})); },
       render() {}, renderSoft() {}, idem: (() => { let i = 0; return () => 'k' + (++i); })(), seatById: (id) => (id === 'seat_d' ? { seat_id: id } : null),
       setTimeout: (f) => { f(); return 0; }, location: { reload() { calls.push(['reload']); }, assign(u) { calls.push(['assign', u]); } },
-      window: { open: (u, t) => opened.push([u, t]) },
+      window: { open: (u, t, f) => { opened.push([u, t, f || '']); return o.blocked ? null : win; } },
     };
     box.hasAct = (t) => { const c = box.S.version && box.S.version.capabilities; return c && Array.isArray(c.acts) ? c.acts.includes(t) : null; };
-    vm.createContext(box); vm.runInContext(ws.slice(sA, sB) + '\nthis.X = { csHtml, csClick, csBar, csLoad };', box);
-    return { X: box.X, S: box.S, calls, opened, box };
+    vm.createContext(box); vm.runInContext(ws.slice(sA, sB) + '\nthis.X = { csHtml, csClick, csBar, csLoad, csLookGone };', box);
+    return { X: box.X, S: box.S, calls, opened, win, box };
   };
   const ST = (k) => ({
-    current: k === 'user' ? { kind: 'user', name: 'v3-12111120', n: 3, at: '2026-12-11T11:20:00Z', aib: '0.2.0-preview.21' } : { kind: 'builtin' },
-    draft: { exists: true, changed: k !== 'nodraft', at: '2026-12-11T12:00:00Z' },
-    versions: [{ name: 'v3-12111120', n: 3, at: '2026-12-11T11:20:00Z', note: '左欄窄、深藍色' }, { name: 'v2-12101805', n: 2, at: '2026-12-10T18:05:00Z', note: '字放大' }, { name: 'v1-12090912', n: 1, at: '2026-12-09T09:12:00Z', note: '<b>x</b>', kept: 'unapplied' }],
-    aib: '0.2.0-preview.21',
+    current: k === 'user' ? 'v3-12111120' : 'builtin', current_at: '2026-12-11T11:20:00Z', current_bytes: 120, current_served: k !== 'refused' && k !== 'builtin' ? true : k === 'refused' ? false : undefined,
+    draft: { exists: k !== 'nodraft', differs: k !== 'nodraft', bytes: 130, at: '2026-12-11T12:00:00Z' },
+    versions: [{ name: 'v3-12111120', at: '2026-12-11T11:20:00Z', bytes: 120, kind: 'applied' }, { name: 'v2-12101805', at: '2026-12-10T18:05:00Z', bytes: 90, kind: 'applied' }, { name: 'unapplied-1-12090912', at: '2026-12-09T09:12:00Z', bytes: 80, kind: 'unapplied' }],
   });
   const btn = (h, a, v) => { const m = new RegExp('<button[^>]*data-cs="' + a + '"' + (v ? ' data-csv="' + v + '"' : '') + '[^>]*>').exec(h); return m ? m[0] : ''; };
   lateChecks.push((async () => {
@@ -9114,35 +9131,45 @@ const shortcutChecks = (async () => {
     ok(h.includes('這版 AIB 還沒有自訂畫面') && !T.calls.length, 'reason: cs_old_aibd_read ' + h);
     T = mkCS({ st: ST('user') }); h = T.X.csHtml(); ok(h.includes('讀取中') && T.calls.length === 1 && T.calls[0][1] === 'web_state', 'reason: cs_state_not_read');
     await new Promise((r) => setTimeout(r, 0)); h = T.X.csHtml();
-    // 三區 + 現在是你的畫面 v3
     ok(h.includes('你的畫面 v3') && h.includes('① 跟 AI 說你想怎麼改') && h.includes('② 看看改好的') && h.includes('③ 版本') && h.includes('每次套用都留一版;舊版封存不刪'), 'reason: cs_three_parts ' + h);
     ok(btn(h, 'builtin') && !/disabled/.test(btn(h, 'builtin')) && !/disabled/.test(btn(h, 'apply')) && !/disabled/.test(btn(h, 'look-draft')), 'reason: cs_buttons_off');
-    ok(!btn(h, 'restore', 'v3-12111120') && btn(h, 'restore', 'v2-12101805') && btn(h, 'restore', 'v1-12090912') && h.includes('v1 沒套用') && h.includes('&lt;b&gt;x&lt;/b&gt;') && !h.includes('<b>x</b>'), 'reason: cs_version_rows');
-    // 寫入走 fingerAct、帶 idem_key;回內建 = web_restore to builtin
+    ok(!btn(h, 'restore', 'v3-12111120') && btn(h, 'restore', 'v2-12101805') && btn(h, 'restore', 'unapplied-1-12090912') && h.includes('沒套用 1') && h.includes('AI 改的、你沒套用'), 'reason: cs_version_rows');
+    // 寫入走 fingerAct、帶 idem_key;回內建 = web_restore to builtin;回來的 web_state 直接換上
+    T.box.S.cs.st = ST('user'); const after = Object.assign(ST('builtin'), { current: 'builtin' }); T = mkCS({ st: ST('user'), after }); T.S.cs.st = ST('user');
     await T.X.csClick('builtin'); let c = T.calls.filter((x) => x[0] === 'finger');
-    ok(c.length === 1 && c[0][1] === 'web_restore' && c[0][2].to === 'builtin' && c[0][2].idem_key === 'k1' && T.calls.some((x) => x[0] === 'reload'), 'reason: cs_builtin_not_restore ' + JSON.stringify(c));
+    ok(c.length === 1 && c[0][1] === 'web_restore' && c[0][2].to === 'builtin' && c[0][2].idem_key === 'k1' && T.calls.some((x) => x[0] === 'reload') && T.S.cs.st.current === 'builtin', 'reason: cs_builtin_not_restore ' + JSON.stringify(c));
     await T.X.csClick('restore', 'v2-12101805'); await T.X.csClick('apply'); await T.X.csClick('discard');
     c = T.calls.filter((x) => x[0] === 'finger').map((x) => x[1] + ':' + (x[2].to || ''));
     ok(c.join() === 'web_restore:builtin,web_restore:v2-12101805,web_apply:,web_discard:', 'reason: cs_write_acts ' + c.join());
     T.S.cs.wish = '左欄窄一點'; await T.X.csClick('open'); c = T.calls.filter((x) => x[0] === 'finger').pop();
     ok(c[1] === 'web_design_open' && c[2].wish === '左欄窄一點' && Object.keys(c[2]).sort().join() === 'idem_key,wish', 'reason: cs_open_body ' + JSON.stringify(c));
-    // 新分頁:看現在 /、看改好的 /?look=draft、預覽內建 /__builtin/
-    T.X.csClick('look-now'); T.X.csClick('look-draft'); T.X.csClick('look-builtin');
-    ok(T.opened.map((x) => x[0]).join() === '/,/?look=draft,/__builtin/' && T.opened.every((x) => x[1] === '_blank'), 'reason: cs_tabs ' + JSON.stringify(T.opened));
-    // 沒完成照實說、下一次換新的 idem_key
-    T = mkCS({ st: ST('user'), fail: 'web_busy' }); T.S.cs.st = ST('user'); await T.X.csClick('apply'); h = T.X.csHtml();
-    ok(h.includes('沒有完成:web_busy') && T.S.cs.busy === '', 'reason: cs_fail_words'); await T.X.csClick('apply');
+    // 看現在 / 預覽內建:noopener 新分頁
+    T.X.csClick('look-now'); T.X.csClick('look-builtin');
+    ok(T.opened.map((x) => x.join(' ')).join() === '/ _blank noopener,/__builtin/ _blank noopener', 'reason: cs_tabs ' + JSON.stringify(T.opened));
+    // 看改好的:先同步開空分頁,拿到一次性碼後斷開 opener、碼放 # 後面
+    T = mkCS({ st: ST('user') }); T.S.cs.st = ST('user'); await T.X.csClick('look-draft');
+    ok(T.opened.length === 1 && T.opened[0][0] === '' && T.calls.some((x) => x[1] === 'web_preview') && T.win.opener === null && T.win.loc.join() === '/?look=draft#look=' + PV && !T.win.closed, 'reason: preview_not_opened ' + JSON.stringify([T.opened, T.win.loc]));
+    for (const pv of [{ code: 'abc' }, { code: 'aibpv_x"><script>' }, new Error('page_only')]) {
+      T = mkCS({ st: ST('user'), pv }); T.S.cs.st = ST('user'); await T.X.csClick('look-draft');
+      ok(!T.win.loc.length && T.win.closed && T.X.csHtml().includes('預覽沒開成'), 'reason: preview_bad_code_opened ' + JSON.stringify(pv));
+    }
+    T = mkCS({ st: ST('user'), blocked: true }); T.S.cs.st = ST('user'); await T.X.csClick('look-draft'); ok(T.X.csHtml().includes('瀏覽器擋了新分頁'), 'reason: preview_blocked_silent');
+    // 沒完成照實說(錯字翻成白話)、下一次換新的 idem_key
+    T = mkCS({ st: ST('user'), fail: 'web_no_draft' }); T.S.cs.st = ST('user'); await T.X.csClick('apply'); h = T.X.csHtml();
+    ok(h.includes('沒有完成:AI 還沒有改好的樣式') && T.S.cs.busy === '', 'reason: cs_fail_words ' + h); await T.X.csClick('apply');
     c = T.calls.filter((x) => x[0] === 'finger'); ok(c.length === 2 && c[0][2].idem_key !== c[1][2].idem_key, 'reason: cs_idem_reused_after_fail');
     // 內建時:一鍵回內建不能按、內建那列是「現在」
     T = mkCS({ st: ST('builtin') }); T.S.cs.st = ST('builtin'); h = T.X.csHtml(); ok(/disabled/.test(btn(h, 'builtin')) && h.includes('內建畫面') && h.includes('內建 現在'), 'reason: cs_builtin_state');
     // 草稿沒改:看改好的 / 套用 / 不要 都不能按
     T = mkCS({ st: ST('nodraft') }); T.S.cs.st = ST('nodraft'); h = T.X.csHtml(); ok(['look-draft', 'apply', 'discard'].every((a) => /disabled/.test(btn(h, a))) && h.includes('AI 還沒改好'), 'reason: cs_no_draft_buttons');
-    // 單一 act 還沒有:那顆不能按
-    T = mkCS({ st: ST('user'), acts: ['web_state', 'web_restore'] }); T.S.cs.st = ST('user'); h = T.X.csHtml(); ok(/disabled/.test(btn(h, 'apply')) && /disabled/.test(btn(h, 'open')) && !/disabled/.test(btn(h, 'builtin')), 'reason: cs_act_gate');
-    await T.X.csClick('apply'); ok(!T.calls.some((x) => x[1] === 'web_apply'), 'reason: cs_ungated_write');
-    // AIB 改版提醒、@import / @font-face 整份沒用的提醒
-    T = mkCS({ st: ST('user'), now: '0.2.0-preview.22' }); T.S.cs.st = Object.assign(ST('user'), { aib: '0.2.0-preview.22' }); h = T.X.csHtml(); ok(h.includes('AIB 更新了(套用時 0.2.0-preview.21,現在 0.2.0-preview.22)'), 'reason: cs_version_warn');
-    T = mkCS({ st: ST('user'), csu: { state: 'refused', why: 'font-face' } }); T.S.cs.st = ST('user'); h = T.X.csHtml(); ok(h.includes('@font-face') && h.includes('整份沒套用'), 'reason: cs_refused_warn');
+    // 單一 act 還沒有:那顆不能按;開席那支沒有就說改哪個檔
+    T = mkCS({ st: ST('user'), acts: ['web_state', 'web_restore'] }); T.S.cs.st = ST('user'); h = T.X.csHtml(); ok(/disabled/.test(btn(h, 'apply')) && /disabled/.test(btn(h, 'open')) && /disabled/.test(btn(h, 'look-draft')) && !/disabled/.test(btn(h, 'builtin')) && h.includes('web-draft/user.css'), 'reason: cs_act_gate');
+    await T.X.csClick('apply'); await T.X.csClick('look-draft'); ok(!T.calls.some((x) => x[1] === 'web_apply' || x[1] === 'web_preview') && !T.opened.length, 'reason: cs_ungated_write');
+    // AIB 改版提醒(aibd 給 current_aib 才出)、@import / @font-face 整份沒用的提醒
+    T = mkCS({ st: ST('user'), now: '0.2.0-preview.22' }); T.S.cs.st = Object.assign(ST('user'), { current_aib: '0.2.0-preview.21' }); h = T.X.csHtml(); ok(h.includes('AIB 更新了(套用時 0.2.0-preview.21,現在 0.2.0-preview.22)'), 'reason: cs_version_warn');
+    T.S.cs.st = ST('user'); ok(!T.X.csHtml().includes('AIB 更新了'), 'reason: cs_version_warn_guessed');
+    T = mkCS({ st: ST('refused') }); T.S.cs.st = Object.assign(ST('refused'), { current: 'v3-12111120' }); h = T.X.csHtml(); ok(h.includes('@font-face') && h.includes('整份沒套用'), 'reason: cs_refused_warn');
+    T = mkCS({ st: ST('user'), csu: { state: 'refused', why: 'import' } }); T.S.cs.st = ST('user'); ok(T.X.csHtml().includes('整份沒套用'), 'reason: cs_refused_warn page');
     // CS1(頁面這一半):/__builtin/ 也有一鍵回內建;只在你有自己的畫面時出;配對畫面不出
     T = mkCS({ st: ST('user'), csu: { builtin: true } }); ok(T.X.csBar() === '', 'reason: cs_bar_before_state'); await new Promise((r) => setTimeout(r, 0)); h = T.X.csBar();
     ok(btn(h, 'builtin') && !/disabled/.test(btn(h, 'builtin')) && btn(h, 'mine') && h.includes('不套你的樣式'), 'reason: builtin_page_without_restore ' + h);
@@ -9152,6 +9179,7 @@ const shortcutChecks = (async () => {
     T = mkCS({ st: ST('user'), csu: { builtin: true }, pair: {} }); T.S.cs.st = ST('user'); ok(T.X.csBar() === '', 'reason: builtin_bar_on_pairing');
     T = mkCS({ st: ST('user') }); T.S.cs.st = ST('user'); ok(T.X.csBar() === '', 'reason: builtin_bar_on_user_page');
     T = mkCS({ st: ST('user'), csu: { look: true } }); h = T.X.csBar(); ok(h.includes('這是預覽') && h.includes('不能送字或核准') && !/data-cs=/.test(h), 'reason: look_bar');
+    ok(T.X.csLookGone().includes('預覽已經結束') && mkCS({ st: ST('user'), csu: { look: true, state: 'redeem' } }).X.csLookGone().includes('預覽開啟中'), 'reason: look_gone_words');
   })());
   // 接線:佈景多一個「自訂」分頁(四語)、按鈕與輸入有人接、頂端條掛在 bootBar、重畫時配對畫面關掉用戶樣式
   ok(ws.includes("const tabs = subTabsHtml('thTab', sub, ['my']);") && ws.includes("if (sub === 'my') return tabs + csHtml();") && (ws.match(/ sub_my: '/g) || []).length === 4, 'reason: cs_tab_missing');
