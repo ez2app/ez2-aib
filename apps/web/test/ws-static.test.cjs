@@ -9082,9 +9082,14 @@ const shortcutChecks = (async () => {
   // 「看改好的」那頁只能看(afb95 題 4;aibd 那邊另有 preview_read_only):頁面也不送寫入,讀自訂畫面狀態可以
   const cA = ws.indexOf("  const CSU = (typeof window !== 'undefined'"), cB = ws.indexOf('  const get = (p, opt) => call(');
   ok(cA > 0 && cB > cA, 'reason: look_block_found');
+  // U = 真的 usercss.js 跑出來的(憑證只從 U.cred 來);清不掉複製來的配對(stuck)時它還留在 sessionStorage
+  const ucFor = (where, cred) => { const [pn, q] = where.split('?'), st = new Map(cred ? [['aib.page_credential', cred]] : []);
+    const b = { location: { pathname: pn, search: q ? '?' + q : '', hash: '', replace() {} }, history: { replaceState() {} }, fetch: () => new Promise(() => {}), document: { head: { appendChild() {} }, createElement: () => ({}) },
+      sessionStorage: { getItem: (k) => (st.has(k) ? st.get(k) : null), setItem() { throw new Error('stuck'); }, removeItem() { throw new Error('stuck'); } } };
+    b.window = b; vm.createContext(b); vm.runInContext(uc, b); return b.AIB_USER_CSS; };
   const runCall = (look, cred) => {
     const sent = [];
-    const box = { window: { AIB_USER_CSS: { look, builtin: false, pair() {} } }, sessionStorage: { getItem: () => (cred === undefined ? 'abc' : cred) }, dryNote: undefined,
+    const box = { window: { AIB_USER_CSS: ucFor(look ? '/?look=draft' : '/', cred === undefined ? 'abc' : cred) }, dryNote: undefined,
       fetch: (p, i) => { sent.push([i.method, p, i.body || '', i.headers.Authorization || '']); return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }); } };
     const lk = ws.slice(cA, ws.indexOf('\n', ws.indexOf('  const LOOK = ', cA)) + 1), tk = ws.indexOf('  const token = () =>', cA);
     vm.createContext(box); vm.runInContext("const KEY = 'aib.page_credential';\n" + lk + ws.slice(tk, cB) + '\nthis.call = call;', box);
@@ -9105,9 +9110,19 @@ const shortcutChecks = (async () => {
     L = runCall(true, TK); await L.call('GET', '/api/v1/seats'); ok(L.sent[0][3] === 'Bearer ' + TK, 'reason: look_page_drops_preview_token');
   })());
   // tree.js(讀樹會記事件)在預覽頁也只認預覽 token
-  { const tj = read('apps/web/dist/tree.js'), tA = tj.indexOf('  const LOOK = '), tB = tj.indexOf('\n', tj.indexOf('  const token = () =>')) + 1;
-    const tok = (look, cred) => { const b = { window: { AIB_USER_CSS: { look } }, sessionStorage: { getItem: () => cred } }; vm.createContext(b); vm.runInContext("const KEY = 'aib.page_credential';\n" + tj.slice(tA, tB) + '\nthis.t = token();', b); return b.t; };
+  { const tj = read('apps/web/dist/tree.js'), tA = tj.indexOf('  const token = () =>'), tB = tj.indexOf('\n', tA) + 1;
+    const tok = (look, cred) => { const b = { window: { AIB_USER_CSS: ucFor(look ? '/?look=draft' : '/', cred) }, sessionStorage: { getItem: () => cred } }; vm.createContext(b); vm.runInContext(tj.slice(tA, tB) + '\nthis.t = token();', b); return b.t; };
     ok(tA > 0 && tok(true, 'main_cred') === '' && tok(true, TK) === TK && tok(false, 'main_cred') === 'main_cred', 'reason: tree_sends_main_credential_in_look'); }
+  // afb95 REVIEW-spec r4 L1-2 靜態掃描:index.html 載的頁面程式,讀配對只在 usercss.js 的 rawCred 一處;其他檔不讀 sessionStorage 的配對、不自己帶 Bearer 以外的來源
+  { const files = idx.match(/<script src="([a-z0-9.]+)"/g).map((x) => x.slice(13, -1)), bad = [];
+    for (const f of files) {
+      const t = read('apps/web/dist/' + f);
+      const reads = (t.match(/sessionStorage\.getItem\(\s*(?:KEY|'aib\.page_credential'|"aib\.page_credential")\s*\)|sessionStorage\s*\[|sessionStorage\.key\(|Object\.(?:keys|values|entries)\(\s*sessionStorage/g) || []).length;
+      if (f === 'usercss.js') { if (reads !== 1 || !t.includes("  function rawCred() { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } }")) bad.push(f + ' ' + reads); }
+      else if (reads) bad.push(f + ' ' + reads);
+      for (const m of t.matchAll(/Authorization(?:'|")?\s*[:=]\s*'Bearer ' \+ (\w+)/g)) if (!['t', 'token'].includes(m[1])) bad.push(f + ' bearer ' + m[1]);
+    }
+    ok(files.includes('usercss.js') && files.includes('ws.js') && files.includes('tree.js') && !bad.length, 'reason: credential_read_outside_one_place ' + bad.join()); }
   // 預覽頁沒有 token(碼過期、用過)不出配對畫面
   ok(ws.includes('    if (LOOK && (S.pair || !token())) { el.innerHTML = csLookGone(); return; } // 預覽頁不配對') && ws.indexOf('if (LOOK && (S.pair || !token()))') < ws.indexOf('    if (S.pair) {\n      if (S.gPre === undefined)'), 'reason: look_page_pairs');
 
@@ -9116,7 +9131,8 @@ const shortcutChecks = (async () => {
   ok(sA > 0 && sB > sA, 'reason: cs_block_found');
   const ALL = ['web_state', 'web_apply', 'web_discard', 'web_restore', 'web_preview', 'web_design_open'];
   const mkCS = (o) => {
-    const calls = [], opened = [], win = { closed: false, opener: {}, loc: [], location: { replace: (u) => win.loc.push(u) }, close() { win.closed = true; } };
+    const calls = [], opened = [], win = { closed: false, opener: {}, loc: [], cleared: 0, location: { replace: (u) => win.loc.push(u) }, close() { win.closed = true; },
+      sessionStorage: { length: 1, clear() { if (o.stuck) throw new Error('stuck'); win.cleared++; win.sessionStorage.length = o.keep ? 1 : 0; } } };
     const box = {
       CSU: Object.assign({ builtin: false, look: false, state: 'on', why: '', pair() {} }, o.csu || {}),
       S: { version: { version: o.now || '0.2.0-preview.21', capabilities: { acts: o.acts || ALL } }, pair: o.pair || null },
@@ -9162,6 +9178,12 @@ const shortcutChecks = (async () => {
     // 看改好的:先同步開空分頁,拿到一次性碼後斷開 opener、碼放 # 後面
     T = mkCS({ st: ST('user') }); T.S.cs.st = ST('user'); await T.X.csClick('look-draft');
     ok(T.opened.length === 1 && T.opened[0][0] === '' && T.calls.some((x) => x[1] === 'web_preview') && T.win.opener === null && T.win.loc.join() === '/?look=draft#look=' + PV && !T.win.closed, 'reason: preview_not_opened ' + JSON.stringify([T.opened, T.win.loc]));
+    // L1-1:開出來同一段同步程式就清掉新分頁的 sessionStorage(在問 aibd 之前);清不掉就關掉、不問碼、不導過去
+    ok(T.win.cleared === 1 && T.calls.findIndex((x) => x[1] === 'web_preview') >= 0, 'reason: preview_tab_not_cleared');
+    for (const bad of [{ stuck: true }, { keep: true }]) {
+      T = mkCS(Object.assign({ st: ST('user') }, bad)); T.S.cs.st = ST('user'); await T.X.csClick('look-draft');
+      ok(T.win.closed && !T.win.loc.length && !T.calls.some((x) => x[1] === 'web_preview') && T.X.csHtml().includes('清不掉這一頁的配對'), 'reason: preview_tab_kept_pairing ' + JSON.stringify(bad));
+    }
     for (const pv of [{ code: 'abc' }, { code: 'aibpv_x"><script>' }, new Error('page_only')]) {
       T = mkCS({ st: ST('user'), pv }); T.S.cs.st = ST('user'); await T.X.csClick('look-draft');
       ok(!T.win.loc.length && T.win.closed && T.X.csHtml().includes('預覽沒開成'), 'reason: preview_bad_code_opened ' + JSON.stringify(pv));

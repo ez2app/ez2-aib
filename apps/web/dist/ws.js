@@ -7,7 +7,7 @@
   // ---------- 呼叫層(同聯絡中心 api.js:憑證在這個分頁的 sessionStorage,配對交換頁存的) ----------
   const KEY = 'aib.page_credential';
   // 自訂畫面「看改好的」分頁(usercss.js 看網址 ?look=draft):只能看。除了讀自訂畫面狀態,寫入一律不送(afb95:預覽頁不能送字或核准)
-  const CSU = (typeof window !== 'undefined' && window.AIB_USER_CSS) || { builtin: false, look: false, state: 'none', why: '', pair() {} };
+  const CSU = (typeof window !== 'undefined' && window.AIB_USER_CSS) || { builtin: false, look: false, state: 'none', why: '', pair() {}, cred: () => '' };
   const LOOK = CSU.look === true;
   // aibd 頁面的 CSP 是 style-src 'self':HTML 裡寫的 style 屬性一律被擋(動畫延遲、進度、線色都會失效)。
   // 畫面一律寫 data-sty="…",元素一放進頁面就用 CSSOM 套上(CSP 允許程式設 style)
@@ -24,8 +24,8 @@
   const PAIRING = { on: false };
   const PAIR_HOLD = { on: false, chan: undefined, until: 0, at: 0 }; // 配對在等本人確認(指紋 / 密碼 / Windows Hello / 終端機 y):進度那步寫等你按,不算慢
   const PAGE_N = (() => { try { const a = new Uint8Array(16); crypto.getRandomValues(a); return [...a].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return String(Date.now()) + Math.random().toString(16).slice(2); } })(); // 配對碼送出中(一次只送一個)
-  // 預覽頁(LOOK)只認只讀預覽 token(aibpv_ 開頭):原分頁複製過來的完整配對就算清不掉,也不拿來用(不送憑證、出「預覽已結束」)
-  const token = () => { try { const t = sessionStorage.getItem(KEY) || ''; return LOOK && t.indexOf('aibpv_') !== 0 ? '' : t; } catch (e) { return ''; } };
+  // 憑證一律經 usercss.js 的 U.cred(全頁唯一讀配對的地方;預覽頁只認只讀預覽 token,afb95 REVIEW-spec r4 L1-2)
+  const token = () => CSU.cred();
   class ApiError extends Error {
     constructor(status, code, message) { super(message || code || String(status)); this.status = status; this.code = code || ''; }
   }
@@ -2380,6 +2380,9 @@
   async function csLook() {
     const C = S.cs; if (C.busy || !csCan('web_preview')) return;
     let w = null; try { w = window.open('', '_blank'); } catch (e) { w = null; }
+    // afb95 REVIEW-spec r4 L1-1:新分頁開出來就帶著這一頁複製過去的 sessionStorage(含完整配對)⇒ 同一段同步程式立刻整個清掉;
+    // 清不到(丟例外、清完還有東西)就關掉,不開預覽。usercss.js 進來時再清一次是第二層
+    if (w) { try { w.sessionStorage.clear(); if (w.sessionStorage.length !== 0) throw new Error('kept'); } catch (e) { try { w.close(); } catch (x) { /* 已關 */ } S.cs.msg = '預覽沒開成:新分頁清不掉這一頁的配對'; S.cs.bad = true; render(); return; } }
     C.busy = 'look'; C.msg = ''; C.bad = false; render();
     try {
       const r = await act('web_preview', {}), code = r && typeof r.code === 'string' && /^aibpv_[A-Za-z0-9_-]{8,200}$/.test(r.code) ? r.code : '';
