@@ -1234,7 +1234,7 @@ mod tests {
             "file_changed",
             "reason: linked_file_moved"
         );
-        assert!(files.join(&id).exists());
+        assert!(files.join(&id).exists(), "reason: linked_file_moved");
     }
 
     #[test]
