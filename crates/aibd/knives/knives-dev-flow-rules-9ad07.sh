@@ -18,6 +18,8 @@ kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" -
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
+kg() { python3 -I scripts/knife.py crates/aibd/src/guard.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --test dev_flow_settings_guard; }
 
 # DRB1 (§3, aeb5c r2 L1) fixed is not decided by the kind: 寫程式 reads as movable, so moved before
 # 寫做法 it is not fixed_cell_moved
@@ -128,6 +130,10 @@ kb '    if !KINDS.contains(&c.kind.as_str()) {' \
 kb '    (1..=KEY_MAX).contains(&key.len())' \
    '    (1..=KEY_MAX + 1).contains(&key.len())' \
    a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused
+# DRB28 (18992 2.1 碼審 r1 N1) a seat's token reads the dev-flow routes (the project's settings)
+kg '            || (path == ACT && *req.method() == Method::POST);' \
+   '            || (path == ACT && *req.method() == Method::POST) || path.starts_with("/api/v1/dev-flow/");' \
+   a_projects_settings_are_read_by_the_page_and_never_by_a_seat
 
 # DRB0 the control: a change to a comment only must leave every rulebook test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
