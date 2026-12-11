@@ -2292,7 +2292,7 @@ mod tests {
     /// FLOW 6.2.2 test 12 (§2.7, 18992 keep_head): a head aibd made is kept as
     /// `…/<item>/snapshot/<n>` or `…/rollback/<n>` in the author's repository, only with a
     /// number 1..=9999, a full lower-case sha of a commit there and a name not kept yet; a ticket
-    /// with `..` or a slash is never one; an unsafe repository keeps nothing
+    /// with `..` or a slash is never one; a repository repo_safe refuses keeps nothing
     #[test]
     fn a_made_head_is_kept_only_under_its_own_numbered_name() {
         let r = repo_with(&[("x.txt", "0")]);
