@@ -701,6 +701,18 @@ fn item_of(db: &FlowDb, id: &str) -> Result<ItemRow, Refused> {
 }
 
 fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
+    let steps = crate::dev_flow_steps::steps();
+    item_answer_on(on, opened, id, steps.as_ref().map(|s| s.inspect()))
+}
+
+/// [`item_answer`] with what the writer's head is read now with (7.1.2 6.3); none: not read,
+/// so 合回 is not lit (R25).
+fn item_answer_on(
+    on: bool,
+    opened: Opened,
+    id: &str,
+    inspect: Option<&dyn crate::dev_flow_tickets::Inspect>,
+) -> Said {
     let db = gate(on, opened)?;
     let item = item_of(&db, id)?;
     let steps = db.steps_of(id).map_err(read_failed)?;
@@ -734,7 +746,8 @@ fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
     });
     // 3.1: AIB's own fields of each ticket with their kinds, and 合回 lit or not
     let checks = crate::dev_flow_steps::checks_view(&db, id).map_err(read_failed)?;
-    let merge = crate::dev_flow_steps::review_view(&db, id).map_err(read_failed)?;
+    // 7.1.2 6.3: not lit when the writer's head now is not the one the passes are on
+    let merge = crate::dev_flow_steps::review_now(&db, id, inspect).map_err(read_failed)?;
     let mut out = (
         StatusCode::OK,
         json!({
@@ -3822,6 +3835,12 @@ mod tests {
             v["lit"] == json!(true)
         }
 
+        /// The item read's review, the writer's head read now with the stand-in (7.1.2 6.3).
+        fn review_read(&self, item: &str) -> Value {
+            let read = item_answer_on(true, Ok(self.db.clone()), item, Some(self.steps.inspect()));
+            ok(read)["review"].clone()
+        }
+
         /// AIB's own fields of a ticket as the item read gives them.
         fn fields(&self, item: &str, ticket: &str) -> Value {
             let v = ok(item_answer(true, Ok(self.db.clone()), item));
@@ -4401,9 +4420,12 @@ mod tests {
         h.repo.commit(HEAD_1);
         ok(h.seat(C, &file(&item, "review", "fine", "c2")));
         assert!(h.lit(&item));
-        // committed after the passes, not handed in: 合回 still gives the head the passes are
-        // on (the page shows it lit until it is pressed: 6.3 過了要改)
+        // committed after the passes, not handed in: the item read no longer lights 合回 and
+        // says the work moved (7.1.2 6.3); 合回 itself still gives the head the passes are on
         h.repo.moved(HEAD_2);
+        let read = h.review_read(&item);
+        assert_eq!(read["lit"], json!(false), "reason: lit_after_the_work_moved");
+        assert_eq!(read["moved"], json!(true), "reason: moved_not_said");
         match merge_ready(&h.cx(true), &merge(&item, "m1")) {
             Ok((seat, head)) => {
                 assert_eq!(seat, A);
@@ -4632,5 +4654,44 @@ mod tests {
         ok(try_pass(&[(t, true), (t, false)]).0);
         ok(try_pass(&[("cargo test -p basket 2>&1", false)]).0);
         ok(try_pass(&[(t, false), (piped, false)]).0);
+    }
+
+    /// 7.1.2 6.3 (18992 N3, R25; afb95 N1): the item read lights 合回 only when the writer's
+    /// head read now is the one the passes are on: one pass, not lit and the head not looked
+    /// at; two passes on it, lit and not moved; committed after them, not lit and moved (the
+    /// page says 審過之後又改了); back on it, lit again; the head not read, or nothing to read it
+    /// with, not lit. The passes themselves are not touched.
+    #[test]
+    fn work_committed_after_the_passes_turns_merge_back_off_on_the_item_read() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        let r = h.review_read(&item);
+        assert_eq!((&r["lit"], &r["moved"]), (&json!(false), &json!(false)));
+        ok(h.seat(C, &file(&item, "review", "fine", "c1")));
+        // the head now is the one the passes are on: lit
+        let r = h.review_read(&item);
+        assert_eq!(r["lit"], json!(true), "reason: not_lit_on_the_passes_head");
+        assert_eq!((&r["moved"], &r["now_unread"]), (&json!(false), &json!(false)));
+        // the other side: committed after the passes, not handed in
+        h.repo.moved(HEAD_2);
+        let r = h.review_read(&item);
+        assert_eq!(r["lit"], json!(false), "reason: lit_after_the_work_moved");
+        assert_eq!(r["moved"], json!(true), "reason: moved_not_said");
+        assert!(h.lit(&item), "reason: the_passes_themselves_changed");
+        // back on the head the passes are on: lit again
+        h.repo.commit(HEAD_1);
+        assert_eq!(h.review_read(&item)["lit"], json!(true), "reason: not_lit_again");
+        // the head not read (R25): not lit, and said so
+        *h.repo.unreadable.lock().expect("unreadable") = true;
+        let r = h.review_read(&item);
+        assert_eq!(r["lit"], json!(false), "reason: lit_with_the_head_unread");
+        assert_eq!((&r["moved"], &r["now_unread"]), (&json!(false), &json!(true)));
+        *h.repo.unreadable.lock().expect("unreadable") = false;
+        // no step machine to read it with: not lit either
+        let none = ok(item_answer_on(true, Ok(h.db.clone()), &item, None));
+        assert_eq!(none["review"]["lit"], json!(false), "reason: lit_with_nothing_to_read_with");
     }
 }

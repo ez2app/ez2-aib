@@ -683,6 +683,81 @@ pub fn clone_head(tree: &Path) -> Option<(String, String)> {
     (sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then_some((branch, sha))
 }
 
+/// The most [`head_now`] reads of `HEAD` or a loose ref: 4 KiB (a ref is one line).
+pub const HEAD_NOW_MAX: u64 = 4096;
+/// The most [`head_now`] reads of `packed-refs`: 4 MiB.
+pub const PACKED_REFS_MAX: u64 = 4 << 20;
+
+/// A plain file under `dot` at `rel` (`/`-separated), read when it is at most `max` bytes: no
+/// part of the way is a link (a folder that is one, or the file itself), and nothing larger is
+/// read. `None` for anything else.
+fn plain_read(dot: &Path, rel: &str, max: u64) -> Option<String> {
+    use std::io::Read;
+    let mut p = dot.to_path_buf();
+    for part in rel.split('/') {
+        if part.is_empty() || part == "." || part == ".." {
+            return None;
+        }
+        p.push(part);
+        // a link on the way (a folder, or the file itself) is not followed
+        if std::fs::symlink_metadata(&p).ok()?.file_type().is_symlink() {
+            return None;
+        }
+    }
+    let md = std::fs::symlink_metadata(&p).ok()?;
+    if !md.file_type().is_file() || md.len() > max {
+        return None;
+    }
+    let mut text = String::new();
+    std::fs::File::open(&p)
+        .ok()?
+        .take(max.saturating_add(1))
+        .read_to_string(&mut text)
+        .ok()?;
+    // grown between the look and the read: not read
+    (u64::try_from(text.len()).ok()? <= max).then_some(text)
+}
+
+/// 7.1.2 6.3 (18992 N3, aeb5c N2; afb95 N1): the copy's head now, its `.git` read as plain
+/// files, to say whether the work moved after the reviews. A hint only: what 合回 merges is the
+/// head kept under the done's ref, given by aibd. The `.git` is a folder in the copy, not a link
+/// and not a `gitdir:` file (a worktree's, or one a seat pointed elsewhere, a Windows path in it
+/// or not); no link is followed on the way to `HEAD` or its ref; nothing over [`HEAD_NOW_MAX`]
+/// (a loose ref) or [`PACKED_REFS_MAX`] (`packed-refs`) is read. A detached head is its 40 hex.
+/// Anything else: `None` (R25: 合回 is not lit). No git runs.
+pub fn head_now(tree: &Path) -> Option<String> {
+    let dot = tree.join(".git");
+    let md = std::fs::symlink_metadata(&dot).ok()?;
+    if !md.file_type().is_dir() {
+        return None;
+    }
+    let head = plain_read(&dot, "HEAD", HEAD_NOW_MAX)?;
+    let head = head.trim();
+    let sha = match head.strip_prefix("ref: ") {
+        None => head.to_owned(),
+        Some(r) => {
+            let r = r.trim();
+            let ok_name = r.starts_with("refs/heads/")
+                && !r.contains("..")
+                && r.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b));
+            if !ok_name {
+                return None;
+            }
+            // a loose ref that is there but not plain is not looked for in packed-refs
+            if std::fs::symlink_metadata(dot.join(r)).is_ok() {
+                plain_read(&dot, r, HEAD_NOW_MAX)?.trim().to_owned()
+            } else {
+                let packed = plain_read(&dot, "packed-refs", PACKED_REFS_MAX)?;
+                packed.lines().find_map(|l| {
+                    let (sha, name) = l.split_once(' ')?;
+                    (name.trim() == r).then(|| sha.to_owned())
+                })?
+            }
+        }
+    };
+    full_sha(&sha).then_some(sha)
+}
+
 /// What the page shows under a seat in its own copy (043dd 11-20 round 2): its branch, the
 /// branch of the folder it came off (`base`), commits on the seat's branch not in `base`;
 /// `dirty` is not counted for a copy (it would mean running git in it), `None`.
@@ -2901,5 +2976,83 @@ mod tests {
                 panic!("reason: fifo_read_blocks");
             }
         }
+    }
+
+    /// 7.1.2 6.3 (18992 N3, aeb5c N2): the head now read as plain files: a branch's loose ref
+    /// (CRLF too), a packed one, a detached head; a file over the bound, a name out of
+    /// refs/heads/, and a `.git` that is a `gitdir:` file (a Windows path with a drive and
+    /// backslashes, or this very folder) are not read
+    #[test]
+    fn the_head_now_is_read_as_plain_files_within_its_bound() {
+        let d = tempfile::tempdir().unwrap();
+        let tree = d.path().join("copy");
+        let dot = tree.join(".git");
+        std::fs::create_dir_all(dot.join("refs/heads/feat")).unwrap();
+        let (a, b) = ("a".repeat(40), "b".repeat(40));
+        std::fs::write(dot.join("HEAD"), "ref: refs/heads/feat/x\n").unwrap();
+        std::fs::write(dot.join("refs/heads/feat/x"), format!("{a}\n")).unwrap();
+        assert_eq!(head_now(&tree), Some(a.clone()), "reason: loose_ref_not_read");
+        std::fs::write(dot.join("HEAD"), "ref: refs/heads/feat/x\r\n").unwrap();
+        assert_eq!(head_now(&tree), Some(a.clone()), "reason: crlf_not_read");
+        std::fs::remove_file(dot.join("refs/heads/feat/x")).unwrap();
+        let packed = format!("# pack-refs with: peeled\n{b} refs/heads/feat/x\n");
+        std::fs::write(dot.join("packed-refs"), packed).unwrap();
+        assert_eq!(head_now(&tree), Some(b.clone()), "reason: packed_ref_not_read");
+        std::fs::write(dot.join("HEAD"), format!("{a}\n")).unwrap();
+        assert_eq!(head_now(&tree), Some(a.clone()), "reason: detached_not_read");
+        // the other side: over the bound, a name out of refs/heads/, not 40 hex
+        // over HEAD_NOW_MAX (4 KiB): a ref is one line
+        let big = format!("{a}\n{}", " ".repeat(4096));
+        std::fs::write(dot.join("HEAD"), big).unwrap();
+        assert_eq!(head_now(&tree), None, "reason: read_over_the_bound");
+        for bad in ["ref: refs/heads/../../x\n", "ref: refs/tags/x\n", "abc\n"] {
+            std::fs::write(dot.join("HEAD"), bad).unwrap();
+            assert_eq!(head_now(&tree), None, "reason: odd_head_read {bad:?}");
+        }
+        // aeb5c N2 (Windows): a .git file naming a gitdir is not followed, a drive letter and
+        // backslashes or this very folder
+        let win = d.path().join("win");
+        std::fs::create_dir_all(&win).unwrap();
+        let gitdir = "gitdir: C:\\Users\\a\\repo\\.git\\worktrees\\w1\r\n";
+        std::fs::write(win.join(".git"), gitdir).unwrap();
+        assert_eq!(head_now(&win), None, "reason: windows_gitdir_followed");
+        std::fs::write(dot.join("HEAD"), format!("{a}\n")).unwrap();
+        std::fs::write(win.join(".git"), format!("gitdir: {}\n", dot.display())).unwrap();
+        assert_eq!(head_now(&win), None, "reason: gitdir_file_followed");
+        assert_eq!(head_now(&tree), Some(a), "reason: plain_copy_not_read");
+    }
+
+    /// 7.1.2 6.3 (18992 N3): no link is followed on the way to the head: a ref, a folder of
+    /// refs, `HEAD` or `.git` itself that is a link gives none (not the file it points at, and
+    /// not packed-refs instead)
+    #[cfg(unix)]
+    #[test]
+    fn the_head_now_follows_no_link() {
+        use std::os::unix::fs::symlink;
+        let d = tempfile::tempdir().unwrap();
+        let tree = d.path().join("copy");
+        let dot = tree.join(".git");
+        std::fs::create_dir_all(dot.join("refs/heads")).unwrap();
+        let (a, c) = ("a".repeat(40), "c".repeat(40));
+        let outside = d.path().join("outside");
+        std::fs::create_dir_all(outside.join("heads")).unwrap();
+        std::fs::write(outside.join("heads/main"), format!("{c}\n")).unwrap();
+        std::fs::write(outside.join("HEAD"), format!("{c}\n")).unwrap();
+        std::fs::write(dot.join("packed-refs"), format!("{a} refs/heads/main\n")).unwrap();
+        std::fs::write(dot.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        assert_eq!(head_now(&tree), Some(a.clone()), "reason: packed_not_read");
+        symlink(outside.join("heads/main"), dot.join("refs/heads/main")).unwrap();
+        assert_eq!(head_now(&tree), None, "reason: linked_ref_followed");
+        std::fs::remove_file(dot.join("refs/heads/main")).unwrap();
+        std::fs::remove_dir(dot.join("refs/heads")).unwrap();
+        symlink(outside.join("heads"), dot.join("refs/heads")).unwrap();
+        assert_eq!(head_now(&tree), None, "reason: linked_folder_followed");
+        std::fs::remove_file(dot.join("HEAD")).unwrap();
+        symlink(outside.join("HEAD"), dot.join("HEAD")).unwrap();
+        assert_eq!(head_now(&tree), None, "reason: linked_head_followed");
+        let other = d.path().join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        symlink(&dot, other.join(".git")).unwrap();
+        assert_eq!(head_now(&other), None, "reason: linked_dot_git_followed");
     }
 }

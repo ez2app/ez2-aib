@@ -87,6 +87,19 @@ kt "    if cmd.contains('\n') || cmd.contains('\r') {" \
 kt "        let redirect = matches!(prev, Some(b'>' | b'<')) || next == Some(b'>');" \
    "        let redirect = { let _ = (prev, next); false };" \
    a_red_or_unclear_test_run_does_not_let_a_review_pass
+# FBD16 (7.1.2 6.3) the item read does not read the writer's head now: 合回 lit after the work
+# moved
+ka '    let merge = crate::dev_flow_steps::review_now(&db, id, inspect).map_err(read_failed)?;' \
+   '    let merge = { let _ = inspect; crate::dev_flow_steps::review_view(&db, id).map_err(read_failed)? };' \
+   work_committed_after_the_passes_turns_merge_back_off_on_the_item_read
+# FBD17 (6.3) a head now other than the passes' is taken as theirs
+kd '                Ok(_) => HeadNow::Moved,' \
+   '                Ok(_) => HeadNow::Same,' \
+   work_committed_after_the_passes_turns_merge_back_off_on_the_item_read
+# FBD18 (6.3, R25 the other way) a head now not read lights 合回
+kd '                Err(_) => HeadNow::Unread,' \
+   '                Err(_) => HeadNow::Same,' \
+   work_committed_after_the_passes_turns_merge_back_off_on_the_item_read
 
 # FBD0 the control: a change to a comment only must leave the four tests these knives use green
 # (R18)
@@ -102,6 +115,7 @@ names = [
     "no_ticket_is_taken_before_the_time_a_stop_left_is_joined",
     "a_review_call_lost_to_a_kill_is_made_at_the_next_start_once",
     "a_red_or_unclear_test_run_does_not_let_a_review_pass",
+    "work_committed_after_the_passes_turns_merge_back_off_on_the_item_read",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

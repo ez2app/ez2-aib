@@ -654,7 +654,8 @@ pub trait Inspect: Send + Sync {
         claim: &str,
         done: &str,
     ) -> Result<Vec<String>, CannotCheck>;
-    /// The seat's head now, its `.git` read as files (no git run anywhere).
+    /// The seat's head now, its `.git` read as plain files (no git run anywhere, no link
+    /// followed, bounded: `seat_worktree::head_now`).
     fn head_now(&self, seat: &str) -> Result<String, CannotCheck>;
     /// The Rust file `path` at `head` has `mod tests` in it (read in the author's repository).
     fn has_mod_tests(&self, seat: &str, head: &str, path: &str) -> Result<bool, CannotCheck>;
@@ -707,9 +708,8 @@ impl Inspect for AibdInspect {
 
     fn head_now(&self, seat: &str) -> Result<String, CannotCheck> {
         let tree = self.tree_of(seat)?;
-        crate::seat_worktree::clone_head(&tree)
-            .map(|(_, sha)| sha)
-            .ok_or(CannotCheck::HeadUnreadable)
+        // 7.1.2 6.3 (18992 N3): plain files only, no link followed, bounded
+        crate::seat_worktree::head_now(&tree).ok_or(CannotCheck::HeadUnreadable)
     }
 
     fn has_mod_tests(&self, seat: &str, head: &str, path: &str) -> Result<bool, CannotCheck> {

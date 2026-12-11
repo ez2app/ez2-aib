@@ -46,6 +46,14 @@ ck $'    let (branch, sha) = clone_head(tree).ok_or(COPY_HEAD_UNREADABLE)?;\n   
 ck '    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;' \
    '    let _ = (&base_dir, &name); // knife: kept nowhere' \
    the_claim_head_kept_under_its_ref_still_counts_after_the_seat_rewrote_its_branch
+# SF12 (7.1.2 6.3, 18992 N3) the head now is read through a linked folder of refs
+ck '        if std::fs::symlink_metadata(&p).ok()?.file_type().is_symlink() {' \
+   '        if false && std::fs::symlink_metadata(&p).ok()?.file_type().is_symlink() {' \
+   the_head_now_follows_no_link
+# SF13 (6.3, 18992 N3) the head now is read whatever its size
+ck 'pub const HEAD_NOW_MAX: u64 = 4096;' \
+   'pub const HEAD_NOW_MAX: u64 = 1 << 20;' \
+   the_head_now_is_read_as_plain_files_within_its_bound
 
 # the guard test that counts aibd's ref writers (sent_trail, 18992 12-11 on 919f34ca9)
 ck_st() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \

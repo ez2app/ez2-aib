@@ -77,7 +77,7 @@
       k_claim: '領取單', k_done: '完成單', k_review: '重審單', k_verdict: '驗收', k_other: '單子', k_none: '還沒有單子', k_show: '看單子', k_hide: '收起單子',
       kd_checked: 'AIB 核過', kd_said: 'AI 說的', kd_cannot: '沒辦法核', v_pass: '過', v_fail: '退回',
       f_head: '頭碼', f_head_now: '審的時候的頭碼', f_files: '改了哪些檔', f_out_of_scope: '範圍外', f_test_files: '動到的測試檔', f_test_runs: '測試紀錄', f_uncommitted: '沒 commit 的改動', f_uncommitted_v: '不算(合回不帶)', f_none: '沒有', f_no_runs: '沒有測試紀錄,不能算過', r_red: '(最後一次是紅的)', r_unclear: '(看不出紅綠)', f_runs_alone: '要單獨跑一次測試指令,不接管線(不接 |、;、&&,只寫一行),再交完成單',
-      m_passed: '審過 {n} / {need}', m_wait: '還等 {n} 位審', m_back: '第 {n} 條退回 {t} 次,停下來問你', m_merge: '合回', m_merged: '合回好了(只在本機分支,沒有推)', m_not_ready: '還不能合回:審過的不夠,或審過之後又改了', m_bad: '沒有合成:審過之後又改過或合不進去,到工作區看寫的那位 AI',
+      m_passed: '審過 {n} / {need}', m_wait: '還等 {n} 位審', m_back: '第 {n} 條退回 {t} 次,停下來問你', m_merge: '合回', m_merged: '合回好了(只在本機分支,沒有推)', m_not_ready: '還不能合回:審過的不夠,或審過之後又改了', m_bad: '沒有合成:審過之後又改過或合不進去,到工作區看寫的那位 AI', m_moved: '審過之後又改了,要重交完成單', m_now_unread: '讀不到寫的那位 AI 現在的版本,合回先不亮', m_head_moved: '沒有合回:審過之後又改了,要重交完成單再審',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -122,7 +122,7 @@
       k_claim: 'Claim', k_done: 'Done', k_review: 'Review', k_verdict: 'Verdict', k_other: 'Ticket', k_none: 'No tickets yet', k_show: 'Show tickets', k_hide: 'Hide tickets',
       kd_checked: 'Checked by AIB', kd_said: 'AI says', kd_cannot: 'Could not check', v_pass: 'Pass', v_fail: 'Sent back',
       f_head: 'Head', f_head_now: 'Head at review', f_files: 'Files changed', f_out_of_scope: 'Out of scope', f_test_files: 'Test files touched', f_test_runs: 'Test record', f_uncommitted: 'Uncommitted changes', f_uncommitted_v: 'Not counted (not merged back)', f_none: 'None', f_no_runs: 'No test record: cannot pass', r_red: '(last run red)', r_unclear: '(cannot tell red or green)', f_runs_alone: 'Run the test command alone, without a pipe (no |, ; or &&, one line), then hand in the done ticket again',
-      m_passed: 'Passed {n} / {need}', m_wait: 'Waiting for {n} reviewer(s)', m_back: 'Line {n} sent back {t} times: asking you', m_merge: 'Merge back', m_merged: 'Merged back (local branch only, not pushed)', m_not_ready: 'Cannot merge back yet: not enough passes, or the work changed after review', m_bad: 'Not merged: the work changed after review or would not merge; see the writing AI in the workspace',
+      m_passed: 'Passed {n} / {need}', m_wait: 'Waiting for {n} reviewer(s)', m_back: 'Line {n} sent back {t} times: asking you', m_merge: 'Merge back', m_merged: 'Merged back (local branch only, not pushed)', m_not_ready: 'Cannot merge back yet: not enough passes, or the work changed after review', m_bad: 'Not merged: the work changed after review or would not merge; see the writing AI in the workspace', m_moved: 'Changed after review: the done ticket must be handed in again', m_now_unread: "Cannot read the writing AI's current version, so Merge back stays off", m_head_moved: 'Not merged back: the work changed after review; the done ticket must be handed in again and reviewed',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -167,7 +167,7 @@
       k_claim: '受け取り票', k_done: '完了票', k_review: 'レビュー票', k_verdict: '検収', k_other: '票', k_none: 'まだ票がありません', k_show: '票を見る', k_hide: '票を閉じる',
       kd_checked: 'AIB 確認済み', kd_said: 'AI の申告', kd_cannot: '確認できません', v_pass: '合格', v_fail: '差し戻し',
       f_head: 'ヘッド', f_head_now: 'レビュー時のヘッド', f_files: '変更したファイル', f_out_of_scope: '範囲外', f_test_files: '触れたテストファイル', f_test_runs: 'テスト記録', f_uncommitted: '未コミットの変更', f_uncommitted_v: '数えません(マージに含まれません)', f_none: 'なし', f_no_runs: 'テスト記録がありません。合格にできません', r_red: '(最後の実行は赤)', r_unclear: '(赤か緑か分かりません)', f_runs_alone: 'テストのコマンドだけを、パイプにつながずに(|、;、&& なし、1 行で)実行してから、完了票を出し直してください',
-      m_passed: '合格 {n} / {need}', m_wait: 'あと {n} 人のレビュー待ち', m_back: '{n} 番が {t} 回差し戻されました。確認してください', m_merge: 'マージする', m_merged: 'マージしました(ローカルのブランチのみ、プッシュしていません)', m_not_ready: 'まだマージできません:合格が足りないか、レビュー後に変更されました', m_bad: 'マージできませんでした:レビュー後に変更されたか、マージできません。ワークスペースで書いた AI を確認してください',
+      m_passed: '合格 {n} / {need}', m_wait: 'あと {n} 人のレビュー待ち', m_back: '{n} 番が {t} 回差し戻されました。確認してください', m_merge: 'マージする', m_merged: 'マージしました(ローカルのブランチのみ、プッシュしていません)', m_not_ready: 'まだマージできません:合格が足りないか、レビュー後に変更されました', m_bad: 'マージできませんでした:レビュー後に変更されたか、マージできません。ワークスペースで書いた AI を確認してください', m_moved: 'レビュー後に変更されました。完了票を出し直す必要があります', m_now_unread: '書いた AI の今の版が読めないため、まだマージできません', m_head_moved: 'マージしませんでした:レビュー後に変更されました。完了票を出し直してからレビューを受けてください',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -212,7 +212,7 @@
       k_claim: '수령표', k_done: '완료표', k_review: '검토표', k_verdict: '검수', k_other: '표', k_none: '아직 표가 없음', k_show: '표 보기', k_hide: '표 닫기',
       kd_checked: 'AIB 확인함', kd_said: 'AI 주장', kd_cannot: '확인 불가', v_pass: '통과', v_fail: '반려',
       f_head: '헤드', f_head_now: '검토 때 헤드', f_files: '바뀐 파일', f_out_of_scope: '범위 밖', f_test_files: '건드린 테스트 파일', f_test_runs: '테스트 기록', f_uncommitted: '커밋하지 않은 변경', f_uncommitted_v: '세지 않음(병합에 안 들어감)', f_none: '없음', f_no_runs: '테스트 기록 없음: 통과로 칠 수 없음', r_red: '(마지막 실행이 빨강)', r_unclear: '(빨강인지 초록인지 알 수 없음)', f_runs_alone: '테스트 명령만 따로, 파이프 없이(|, ;, && 없이 한 줄로) 실행한 뒤 완료표를 다시 내세요',
-      m_passed: '통과 {n} / {need}', m_wait: '검토 {n}명 대기', m_back: '{n}번이 {t}번 반려됨: 확인 필요', m_merge: '병합', m_merged: '병합함(로컬 브랜치만, 푸시하지 않음)', m_not_ready: '아직 병합할 수 없음: 통과가 모자라거나 검토 후 바뀜', m_bad: '병합하지 못함: 검토 후 바뀌었거나 병합되지 않음. 작업 공간에서 작성한 AI를 확인하세요',
+      m_passed: '통과 {n} / {need}', m_wait: '검토 {n}명 대기', m_back: '{n}번이 {t}번 반려됨: 확인 필요', m_merge: '병합', m_merged: '병합함(로컬 브랜치만, 푸시하지 않음)', m_not_ready: '아직 병합할 수 없음: 통과가 모자라거나 검토 후 바뀜', m_bad: '병합하지 못함: 검토 후 바뀌었거나 병합되지 않음. 작업 공간에서 작성한 AI를 확인하세요', m_moved: '검토 후에 바뀜: 완료표를 다시 내야 함', m_now_unread: '작성한 AI의 지금 버전을 읽을 수 없어 아직 병합할 수 없음', m_head_moved: '병합하지 않음: 검토 후에 바뀜. 완료표를 다시 내고 검토를 받아야 함',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -657,6 +657,9 @@
       if (waiting) li.appendChild(el('span', 'dfat', fill(W.m_wait, { n: waiting })));
       for (const b of Array.isArray(v.sent_back) ? v.sent_back : []) if (b && Number(b.times) >= 3) li.appendChild(el('span', 'dfst bad', fill(W.m_back, { n: Number(b.n), t: Number(b.times) })));
       if (v.lit === true) { const mb = el('button', 'k', W.m_merge); mb.type = 'button'; mb.addEventListener('click', () => mergeBack(it)); li.appendChild(mb); }
+      // 7.1.2 6.3:AIB 讀了寫的那位現在的版本;審過之後又改了、或讀不到,合回不亮(AIB 說的,頁面不自己判斷)
+      if (v.moved === true) li.appendChild(el('span', 'dfst bad', W.m_moved));
+      else if (v.now_unread === true) li.appendChild(el('span', 'dfst bad', W.m_now_unread));
     }
     const open = !!TK.open[it.id];
     const tb = el('button', 'k', open ? W.k_hide : W.k_show);
@@ -672,7 +675,7 @@
     try { r = await call('POST', '/api/v1/act', { type: 'dev_flow_merge_back', item: it.id, idem_key: newKey() }); } finally { TK.busy = false; }
     if (r && r.status === 409 && r.code === 'plugin_off') return draw('plugin_off');
     if (r && r.ok) treeSay(W.m_merged, true);
-    else treeSay(r && r.code === 'merge_not_ready' ? W.m_not_ready : W.m_bad);
+    else treeSay(r && r.code === 'merge_not_ready' ? W.m_not_ready : r && r.code === 'head_moved' ? W.m_head_moved : W.m_bad);
     loadProg();
   }
   function drawProg() {

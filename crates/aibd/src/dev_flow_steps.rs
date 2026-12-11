@@ -316,6 +316,8 @@ pub struct MergeState {
     /// The seats in the review list with no review on this head yet (等 … 審).
     pub waiting: Vec<String>,
     pub lit: bool,
+    /// The done's writer (its own field, else who filed it): whose head is read now (6.3).
+    pub writer: Option<String>,
 }
 
 impl MergeState {
@@ -353,6 +355,7 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
     out.done = Some(done.id.clone());
     let check = db.check(&done.id)?;
     let writer = writer_of_done(&done, check.as_ref().map(|c| c.checks.as_str()));
+    out.writer = Some(writer.clone());
     let Some(head) = check.and_then(|c| c.head) else {
         return Ok(out);
     };
@@ -433,12 +436,59 @@ pub fn sent_back(db: &FlowDb, item: &str) -> aib_store::Result<Vec<(i64, usize)>
 /// for, and the lines sent back how often.
 pub fn review_view(db: &FlowDb, item: &str) -> aib_store::Result<Value> {
     let state = merge_state(db, item, None)?;
+    view_of(db, item, &state)
+}
+
+fn view_of(db: &FlowDb, item: &str, state: &MergeState) -> aib_store::Result<Value> {
     let mut v = state.json();
     let back: Vec<Value> = sent_back(db, item)?
         .into_iter()
         .map(|(n, times)| json!({ "n": n, "times": times }))
         .collect();
     v["sent_back"] = json!(back);
+    Ok(v)
+}
+
+/// What the writer's head read now says of a lit 合回 (7.1.2 6.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeadNow {
+    /// The head the passes are on: lit as it was.
+    Same,
+    /// Committed after the passes (審過之後又改了): not lit, the done is handed in again.
+    Moved,
+    /// Not read (no step machine, the copy's `.git` not plain, a link, too big): not lit (R25).
+    Unread,
+}
+
+/// 7.1.2 6.3: the review as the item read gives it, with the writer's head read now when 合回
+/// would be lit ([`Inspect::head_now`]: the copy's `.git` read as plain files, no git, no link
+/// followed, bounded). Another head than the one the passes are on: `moved` true and `lit`
+/// false; not read: `lit` false and `now_unread` true (R25). A hint only (afb95 N1): what 合回
+/// merges is still the head kept under the done's ref, and the seat's merge checks it again
+/// (`head_moved`).
+pub fn review_now(
+    db: &FlowDb,
+    item: &str,
+    inspect: Option<&dyn Inspect>,
+) -> aib_store::Result<Value> {
+    let state = merge_state(db, item, None)?;
+    let mut v = view_of(db, item, &state)?;
+    let now = match (&state.head, &state.writer) {
+        (Some(head), Some(writer)) if state.lit => Some(match inspect {
+            Some(i) => match i.head_now(writer) {
+                Ok(n) if n == *head => HeadNow::Same,
+                Ok(_) => HeadNow::Moved,
+                Err(_) => HeadNow::Unread,
+            },
+            None => HeadNow::Unread,
+        }),
+        _ => None,
+    };
+    v["moved"] = json!(now == Some(HeadNow::Moved));
+    v["now_unread"] = json!(now == Some(HeadNow::Unread));
+    if matches!(now, Some(HeadNow::Moved | HeadNow::Unread)) {
+        v["lit"] = json!(false);
+    }
     Ok(v)
 }
 
@@ -456,6 +506,11 @@ pub fn checks_view(db: &FlowDb, item: &str) -> aib_store::Result<Value> {
 }
 
 impl Steps {
+    /// What this machine reads the seats' work with (the item read's head now, 7.1.2 6.3).
+    pub fn inspect(&self) -> &dyn Inspect {
+        &*self.inspect
+    }
+
     pub fn new(p: Parts) -> Arc<Self> {
         Arc::new(Steps {
             db: p.db,
