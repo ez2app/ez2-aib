@@ -5,7 +5,11 @@ use crate::notice::{minutes, taiwan, Event, Item, Notice};
 pub const SUBJECT: &str = "AIB 通知：你的網站有一筆安全相關的變動";
 
 fn known(s: &str) -> &str {
-    if s == "-" { "（不明）" } else { s }
+    if s == "-" {
+        "（不明）"
+    } else {
+        s
+    }
 }
 
 fn when(s: &str) -> String {
@@ -87,9 +91,23 @@ mod tests {
 
     #[test]
     fn the_mail_says_what_who_where_and_when() {
-        let n = Notice::read(add("20261210T060000Z-00000001").to_string().as_bytes(), "20261210T060000Z-00000001").unwrap();
+        let n = Notice::read(
+            add("20261210T060000Z-00000001").to_string().as_bytes(),
+            "20261210T060000Z-00000001",
+        )
+        .unwrap();
         let b = body(&n);
-        for w in ["加了一位 SSH 使用者", "shop.example.com", "花店小林", "Ab+/1234", "2027-03-01 08:00", "測試 owner", "a1b2", "2026-12-10 17:05", "20261210T060000Z-00000001"] {
+        for w in [
+            "加了一位 SSH 使用者",
+            "shop.example.com",
+            "花店小林",
+            "Ab+/1234",
+            "2027-03-01 08:00",
+            "測試 owner",
+            "a1b2",
+            "2026-12-10 17:05",
+            "20261210T060000Z-00000001",
+        ] {
             assert!(b.contains(w), "{w}\n{b}");
         }
         assert!(!b.contains("http") && !b.contains('<') && !b.contains('@'));

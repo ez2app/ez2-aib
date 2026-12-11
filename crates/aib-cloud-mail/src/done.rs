@@ -16,9 +16,20 @@ use crate::tried::{self, State, Tried};
 const KEEP: i64 = 90 * 24 * 3600;
 
 fn all_sent(p: &Places, op: &str, now: i64) -> bool {
-    let Read1::Bytes(b) = files::read(&p.ready.join(format!("{op}.json")), p.root, 0o027, notice::MAX_BYTES) else { return false };
-    let Ok(n) = Notice::read(&b, op) else { return false };
-    let Ok(to) = files::owners(&p.owners, &n.tenant, p.root) else { return false };
+    let Read1::Bytes(b) = files::read(
+        &p.ready.join(format!("{op}.json")),
+        p.root,
+        0o027,
+        notice::MAX_BYTES,
+    ) else {
+        return false;
+    };
+    let Ok(n) = Notice::read(&b, op) else {
+        return false;
+    };
+    let Ok(to) = files::owners(&p.owners, &n.tenant, p.root) else {
+        return false;
+    };
     to.iter().all(|a| {
         let f = p.own.join("tried").join(tried::name(op, a));
         matches!(files::read(&f, p.me, 0o077, tried::MAX_BYTES), Read1::Bytes(b)
@@ -41,7 +52,11 @@ pub fn done(p: &Places, sent: &Path, now: i64) -> io::Result<usize> {
     for e in fs::read_dir(sent)? {
         let e = e?;
         let m = e.metadata()?;
-        let ours = e.file_name().to_str().and_then(|n| n.strip_suffix(".json")).is_some_and(notice::op_ok);
+        let ours = e
+            .file_name()
+            .to_str()
+            .and_then(|n| n.strip_suffix(".json"))
+            .is_some_and(notice::op_ok);
         // ctime: when it was moved here
         if ours && m.is_file() && now - m.ctime() > KEEP {
             fs::remove_file(e.path())?;

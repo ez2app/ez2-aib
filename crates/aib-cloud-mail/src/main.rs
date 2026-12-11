@@ -44,7 +44,11 @@ mod host {
 
     impl World for Real {
         fn now(&self) -> i64 {
-            SystemTime::now().duration_since(UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_secs()).ok()).unwrap_or(0)
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .ok()
+                .and_then(|d| i64::try_from(d.as_secs()).ok())
+                .unwrap_or(0)
         }
 
         // between two mails (at most 2 a second): a child `sleep`, as aib-cloud-host waits
@@ -61,7 +65,14 @@ mod host {
         }
 
         fn send(&mut self, to: &str, subject: &str, text: &str) -> Answer {
-            let s = ses::settings(&self.conf.region, &self.key, &self.conf.from, to, subject, text);
+            let s = ses::settings(
+                &self.conf.region,
+                &self.key,
+                &self.conf.from,
+                to,
+                subject,
+                text,
+            );
             let c = Command::new(ses::CURL)
                 .args(ses::ARGS)
                 .env_clear()
@@ -69,7 +80,12 @@ mod host {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn();
-            let Ok(mut c) = c else { return Answer::Hold { why: "no-curl".into(), all: true } };
+            let Ok(mut c) = c else {
+                return Answer::Hold {
+                    why: "no-curl".into(),
+                    all: true,
+                };
+            };
             // curl reads all its settings before it writes anything, so this cannot lock up;
             // a short write leaves settings curl refuses or an unsigned call SES refuses
             if let Some(mut i) = c.stdin.take() {
@@ -88,9 +104,14 @@ mod host {
 
     fn text(path: &Path, owner: u32, closed: u32) -> Result<String, String> {
         match files::read(path, owner, closed, 4096) {
-            Read1::Bytes(b) => String::from_utf8(b).map_err(|_| "a settings file is not text".into()),
+            Read1::Bytes(b) => {
+                String::from_utf8(b).map_err(|_| "a settings file is not text".into())
+            }
             Read1::Absent => Err(format!("{} is not there", path.display())),
-            Read1::Bad => Err(format!("{}: its owner, its rights or its size is wrong", path.display())),
+            Read1::Bad => Err(format!(
+                "{}: its owner, its rights or its size is wrong",
+                path.display()
+            )),
         }
     }
 
@@ -102,14 +123,18 @@ mod host {
         if me == 0 {
             return Err("not as root: it has its own account".into());
         }
-        let conf: Conf = serde_json::from_str(&text(Path::new("/etc/ez2/notify/conf"), 0, 0o022)?).map_err(|_| "conf does not read")?;
+        let conf: Conf = serde_json::from_str(&text(Path::new("/etc/ez2/notify/conf"), 0, 0o022)?)
+            .map_err(|_| "conf does not read")?;
         if conf.v != 1 || !ses::region_ok(&conf.region) || !ses::address_ok(&conf.from) {
             return Err("conf has a wrong value".into());
         }
-        let creds = std::env::var_os("CREDENTIALS_DIRECTORY").ok_or("no CREDENTIALS_DIRECTORY: systemd starts this")?;
+        let creds = std::env::var_os("CREDENTIALS_DIRECTORY")
+            .ok_or("no CREDENTIALS_DIRECTORY: systemd starts this")?;
         let cred = Path::new(&creds).join("ses");
         // systemd gives the file to the account either as its owner or by an access list on root's file
-        let key = text(&cred, me, 0o007).or_else(|_| text(&cred, 0, 0o007)).map_err(|_| "the key does not read")?;
+        let key = text(&cred, me, 0o007)
+            .or_else(|_| text(&cred, 0, 0o007))
+            .map_err(|_| "the key does not read")?;
         let key = Key::read(&key).ok_or("the key is not two plain lines")?;
         let p = Places {
             ready: PathBuf::from("/var/lib/ez2/notify/ready"),
@@ -118,9 +143,16 @@ mod host {
             root: 0,
             me,
         };
-        match round(&p, &mut Real { conf, key }).map_err(|e| format!("the round was not done: {}", e.kind()))? {
+        match round(&p, &mut Real { conf, key })
+            .map_err(|e| format!("the round was not done: {}", e.kind()))?
+        {
             Ended::Busy => println!("another round is at it"),
-            Ended::Done(r) => println!("waiting {} sent {} alerts {}", r.waiting, r.sent, r.alerts.len()),
+            Ended::Done(r) => println!(
+                "waiting {} sent {} alerts {}",
+                r.waiting,
+                r.sent,
+                r.alerts.len()
+            ),
         }
         Ok(())
     }

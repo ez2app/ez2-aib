@@ -23,7 +23,9 @@ pub fn read(path: &Path, owner: u32, closed: u32, max: u64) -> Read1 {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Read1::Absent,
         Err(_) => return Read1::Bad,
     };
-    let Ok(m) = f.metadata() else { return Read1::Bad };
+    let Ok(m) = f.metadata() else {
+        return Read1::Bad;
+    };
     if !m.is_file() || m.uid() != owner || m.mode() & closed != 0 || m.len() > max {
         return Read1::Bad;
     }
@@ -45,7 +47,11 @@ pub fn replace(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Result<()
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
-    let mut f = OpenOptions::new().write(true).create_new(true).mode(mode).open(&tmp)?;
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(&tmp)?;
     f.write_all(bytes)?;
     f.sync_all()?;
     drop(f);
@@ -66,7 +72,11 @@ pub fn waiting(ready: &Path) -> io::Result<(Vec<String>, bool)> {
     for e in fs::read_dir(ready)? {
         let e = e?;
         let name = e.file_name();
-        match name.to_str().and_then(|n| n.strip_suffix(".json")).filter(|o| crate::notice::op_ok(o)) {
+        match name
+            .to_str()
+            .and_then(|n| n.strip_suffix(".json"))
+            .filter(|o| crate::notice::op_ok(o))
+        {
             // gone between the two reads: the root side just moved it
             Some(op) => match e.metadata() {
                 Ok(m) => ops.push((m.mtime(), op.to_string())),

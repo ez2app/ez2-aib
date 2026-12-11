@@ -63,7 +63,12 @@ pub enum Ended {
 }
 
 fn lock(p: &Places) -> io::Result<Option<File>> {
-    let f = OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(p.own.join("lock"))?;
+    let f = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(p.own.join("lock"))?;
     match f.try_lock() {
         Ok(()) => Ok(Some(f)),
         Err(TryLockError::WouldBlock) => Ok(None),
@@ -73,14 +78,25 @@ fn lock(p: &Places) -> io::Result<Option<File>> {
 
 /// An error = the round itself could not be done; `last-ok` is then not written and goes stale.
 pub fn round(p: &Places, w: &mut dyn World) -> io::Result<Ended> {
-    let Some(_lock) = lock(p)? else { return Ok(Ended::Busy) };
+    let Some(_lock) = lock(p)? else {
+        return Ok(Ended::Busy);
+    };
     let start = w.now();
     let dir = p.own.join("tried");
     files::private_dir(&dir)?;
     let (ops, odd) = files::waiting(&p.ready)?;
-    let mut r = Report { v: 1, at: 0, waiting: ops.len(), sent: 0, alerts: Vec::new() };
+    let mut r = Report {
+        v: 1,
+        at: 0,
+        waiting: ops.len(),
+        sent: 0,
+        alerts: Vec::new(),
+    };
     if odd {
-        r.alerts.push(Alert { op: "-".into(), why: "unknown-file-in-ready".into() });
+        r.alerts.push(Alert {
+            op: "-".into(),
+            why: "unknown-file-in-ready".into(),
+        });
     }
     let mut keep = std::collections::HashSet::new();
     // not one record may be dropped in a round that could not read what it belongs to
@@ -88,12 +104,20 @@ pub fn round(p: &Places, w: &mut dyn World) -> io::Result<Ended> {
     let (mut begun, mut stop) = (0usize, false);
     for op in &ops {
         let mut alert = |why: &str| {
-            let a = Alert { op: op.clone(), why: why.into() };
+            let a = Alert {
+                op: op.clone(),
+                why: why.into(),
+            };
             if !r.alerts.contains(&a) {
                 r.alerts.push(a);
             }
         };
-        let n = match files::read(&p.ready.join(format!("{op}.json")), p.root, 0o027, notice::MAX_BYTES) {
+        let n = match files::read(
+            &p.ready.join(format!("{op}.json")),
+            p.root,
+            0o027,
+            notice::MAX_BYTES,
+        ) {
             Read1::Bytes(b) => Notice::read(&b, op),
             Read1::Absent => {
                 all_read = false;
@@ -114,7 +138,9 @@ pub fn round(p: &Places, w: &mut dyn World) -> io::Result<Ended> {
         for a in &to {
             let name = tried::name(op, a);
             keep.insert(name.clone());
-            let put = |t: &Tried| -> io::Result<()> { files::replace(&dir, &name, &serde_json::to_vec(t)?, 0o600) };
+            let put = |t: &Tried| -> io::Result<()> {
+                files::replace(&dir, &name, &serde_json::to_vec(t)?, 0o600)
+            };
             let before = match files::read(&dir.join(&name), p.me, 0o077, tried::MAX_BYTES) {
                 Read1::Absent => None,
                 Read1::Bytes(b) => Some(Tried::read(&b, w.now())),
@@ -189,9 +215,13 @@ pub fn round(p: &Places, w: &mut dyn World) -> io::Result<Ended> {
 
 /// Records nobody waits for any more, after the root side's 90 days. What does not go stays: no harm.
 fn tidy(p: &Places, dir: &std::path::Path, keep: &std::collections::HashSet<String>, now: i64) {
-    let Ok(l) = std::fs::read_dir(dir) else { return };
+    let Ok(l) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in l.flatten() {
-        let Ok(name) = e.file_name().into_string() else { continue };
+        let Ok(name) = e.file_name().into_string() else {
+            continue;
+        };
         if keep.contains(&name) {
             continue;
         }

@@ -2307,7 +2307,8 @@ mod tests {
         let mut h = host(|_: &[String]| {
             Ok("HTTP/2 200\r\nlink: <https://b4.example.test/wp-json/>; rel=\"https://api.w.org/\"\r\n".to_owned())
         });
-        let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILK/JPZx85tar1/lgiJqSA3k5avArA4RAZ091XWRkGh5";
+        let key =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILK/JPZx85tar1/lgiJqSA3k5avArA4RAZ091XWRkGh5";
         let opening = json!({
             "started_at": 1_794_379_200_u64, "step": "health", "tenant_id": "t-acme1",
             "ssh_hostkey": key,

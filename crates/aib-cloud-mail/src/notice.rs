@@ -70,15 +70,18 @@ pub fn op_ok(s: &str) -> bool {
 }
 
 pub fn tenant_ok(s: &str) -> bool {
-    all(s, 1, 32, |b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !s.starts_with('-')
+    all(s, 1, 32, |b| {
+        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'
+    }) && !s.starts_with('-')
 }
 
 pub fn domain_ok(s: &str) -> bool {
     s.len() <= 253
         && s.contains('.')
         && s.split('.').all(|l| {
-            all(l, 1, 63, |b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-                && !l.starts_with('-')
+            all(l, 1, 63, |b| {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'
+            }) && !l.starts_with('-')
                 && !l.ends_with('-')
         })
 }
@@ -97,7 +100,8 @@ pub fn name_ok(s: &str, max: usize) -> bool {
         return true;
     }
     (1..=max).contains(&s.chars().count())
-        && s.chars().all(|c| word(c) || matches!(c, ' ' | '-' | '.' | '_'))
+        && s.chars()
+            .all(|c| word(c) || matches!(c, ' ' | '-' | '.' | '_'))
         && s.chars().any(word)
         && !s.starts_with(' ')
         && !s.ends_with(' ')
@@ -105,7 +109,9 @@ pub fn name_ok(s: &str, max: usize) -> bool {
 }
 
 fn key8_ok(s: &str) -> bool {
-    all(s, 8, 8, |b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+    all(s, 8, 8, |b| {
+        b.is_ascii_alphanumeric() || b == b'+' || b == b'/'
+    })
 }
 
 fn last4_ok(s: &str) -> bool {
@@ -115,12 +121,22 @@ fn last4_ok(s: &str) -> bool {
 /// `2026-12-10T09:05Z` as minutes since 1970, or None.
 pub fn minutes(s: &str) -> Option<i64> {
     let b = s.as_bytes();
-    if b.len() != 17 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b'Z' {
+    if b.len() != 17
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || b[10] != b'T'
+        || b[13] != b':'
+        || b[16] != b'Z'
+    {
         return None;
     }
     let n = |r: std::ops::Range<usize>| -> Option<i64> {
         let p = s.get(r)?;
-        if p.bytes().all(|c| c.is_ascii_digit()) { p.parse().ok() } else { None }
+        if p.bytes().all(|c| c.is_ascii_digit()) {
+            p.parse().ok()
+        } else {
+            None
+        }
     };
     let (y, m, d, hh, mm) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?);
     if !(2020..=2100).contains(&y) || !(1..=12).contains(&m) || d < 1 || hh > 23 || mm > 59 {
@@ -150,7 +166,11 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(m <= 2), m, doy - (153 * mp + 2) / 5 + 1)
+    (
+        yoe + era * 400 + i64::from(m <= 2),
+        m,
+        doy - (153 * mp + 2) / 5 + 1,
+    )
 }
 
 /// The same moment as people in Taiwan read it.
@@ -170,7 +190,10 @@ impl Item {
             SshUserAdd | SshUserExtend | SshUserStop | SshUserVouch | SshUserPause | SshUserResume
         );
         let key = user || matches!(self.event, SshKeyAdd | SshKeyExtend | SshKeyRemove);
-        let until = matches!(self.event, SshKeyAdd | SshKeyExtend | SshUserAdd | SshUserExtend);
+        let until = matches!(
+            self.event,
+            SshKeyAdd | SshKeyExtend | SshUserAdd | SshUserExtend
+        );
         let stop = self.event == ComputerStop;
         let has = |v: &Option<String>, want: bool, ok: &dyn Fn(&str) -> bool| match v {
             Some(s) => want && ok(s),
@@ -198,7 +221,11 @@ impl Notice {
             && last4_ok(&n.computer)
             && (1..=MAX_ITEMS).contains(&n.items.len())
             && n.items.iter().all(Item::ok);
-        if ok { Ok(n) } else { Err("notice-field") }
+        if ok {
+            Ok(n)
+        } else {
+            Err("notice-field")
+        }
     }
 }
 
@@ -220,7 +247,11 @@ pub(crate) mod tests {
     #[test]
     fn a_whole_notice_is_read() {
         assert!(read(&add("20261210T060000Z-00000001")).is_ok());
-        assert_eq!(read(&add("20261210T060000Z-00000002")), Err("notice-field"), "the name of the file is another operation");
+        assert_eq!(
+            read(&add("20261210T060000Z-00000002")),
+            Err("notice-field"),
+            "the name of the file is another operation"
+        );
     }
 
     #[test]
@@ -237,7 +268,20 @@ pub(crate) mod tests {
 
     #[test]
     fn control_characters_and_odd_letters_are_refused() {
-        for bad in ["a\nb", "a\rb", "a\u{202E}b", "a\u{200B}b", "a@b", "a<b", " a", "a ", "a  b", "", "...", "ａ"] {
+        for bad in [
+            "a\nb",
+            "a\rb",
+            "a\u{202E}b",
+            "a\u{200B}b",
+            "a@b",
+            "a<b",
+            " a",
+            "a ",
+            "a  b",
+            "",
+            "...",
+            "ａ",
+        ] {
             let mut v = add("20261210T060000Z-00000001");
             v["items"][0]["name"] = json!(bad);
             assert_eq!(read(&v), Err("notice-field"), "name {bad:?}");
@@ -245,7 +289,14 @@ pub(crate) mod tests {
             v["by"] = json!(bad);
             assert_eq!(read(&v), Err("notice-field"), "by {bad:?}");
         }
-        for bad in ["shop.example.com\nx", "Shop.example.com", "shop", "a..b", "-a.b", "a.b/"] {
+        for bad in [
+            "shop.example.com\nx",
+            "Shop.example.com",
+            "shop",
+            "a..b",
+            "-a.b",
+            "a.b/",
+        ] {
             let mut v = add("20261210T060000Z-00000001");
             v["items"][0]["domain"] = json!(bad);
             assert_eq!(read(&v), Err("notice-field"), "domain {bad:?}");
@@ -291,7 +342,15 @@ pub(crate) mod tests {
     #[test]
     fn the_operation_code_has_one_shape() {
         assert!(op_ok("20261210T060000Z-0a1b2c3d"));
-        for bad in ["20261210t060000z-0a1b2c3d", "20261210T060000Z-0A1B2C3D", "20261210T060000Z-0a1b2c3", "20261210T060000Z-0a1b2c3d0", "20261210T060000Z/0a1b2c3d", "../61210T060000Z-0a1b2c3d", ""] {
+        for bad in [
+            "20261210t060000z-0a1b2c3d",
+            "20261210T060000Z-0A1B2C3D",
+            "20261210T060000Z-0a1b2c3",
+            "20261210T060000Z-0a1b2c3d0",
+            "20261210T060000Z/0a1b2c3d",
+            "../61210T060000Z-0a1b2c3d",
+            "",
+        ] {
             assert!(!op_ok(bad), "{bad}");
         }
     }
@@ -301,9 +360,19 @@ pub(crate) mod tests {
         assert_eq!(minutes("1970-01-01T00:00Z"), None, "before 2020");
         assert_eq!(minutes("2026-12-10T09:05Z"), Some(29_948_225));
         assert_eq!(taiwan(29_948_225), "2026-12-10 17:05");
-        assert_eq!(taiwan(minutes("2026-12-31T16:00Z").unwrap()), "2027-01-01 00:00");
+        assert_eq!(
+            taiwan(minutes("2026-12-31T16:00Z").unwrap()),
+            "2027-01-01 00:00"
+        );
         assert!(minutes("2028-02-29T00:00Z").is_some());
-        for bad in ["2027-02-29T00:00Z", "2026-13-01T00:00Z", "2026-12-10T24:00Z", "2026-12-10 09:05Z", "2026-12-10T09:05:00Z", "2026-12-+1T09:05Z"] {
+        for bad in [
+            "2027-02-29T00:00Z",
+            "2026-13-01T00:00Z",
+            "2026-12-10T24:00Z",
+            "2026-12-10 09:05Z",
+            "2026-12-10T09:05:00Z",
+            "2026-12-+1T09:05Z",
+        ] {
             assert_eq!(minutes(bad), None, "{bad}");
         }
     }

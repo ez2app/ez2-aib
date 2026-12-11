@@ -54,11 +54,23 @@ impl Tried {
     }
 
     pub fn lost(now: i64) -> Tried {
-        Tried { v: 1, state: State::Lost, n: 0, at: now, why: "record-not-read".into() }
+        Tried {
+            v: 1,
+            state: State::Lost,
+            n: 0,
+            at: now,
+            why: "record-not-read".into(),
+        }
     }
 
     pub fn next(before: Option<&Tried>, now: i64) -> Tried {
-        Tried { v: 1, state: State::Sending, n: before.map_or(0, |t| t.n).saturating_add(1), at: now, why: String::new() }
+        Tried {
+            v: 1,
+            state: State::Sending,
+            n: before.map_or(0, |t| t.n).saturating_add(1),
+            at: now,
+            why: String::new(),
+        }
     }
 
     pub fn due(&self, now: i64) -> bool {
@@ -87,7 +99,13 @@ mod tests {
     fn the_gaps_are_1_5_15_60_60_minutes() {
         for (n, min) in [(1, 1), (2, 5), (3, 15), (4, 60), (5, 60), (4000, 60)] {
             for state in [State::Sending, State::Retry] {
-                let t = Tried { v: 1, state, n, at: 1000, why: String::new() };
+                let t = Tried {
+                    v: 1,
+                    state,
+                    n,
+                    at: 1000,
+                    why: String::new(),
+                };
                 assert!(!t.due(1000 + min * 60 - 1), "{n}");
                 assert!(t.due(1000 + min * 60), "{n}");
             }
@@ -96,7 +114,13 @@ mod tests {
 
     #[test]
     fn sent_is_never_due_and_hold_and_lost_once_an_hour() {
-        let t = |state| Tried { v: 1, state, n: 1, at: 0, why: String::new() };
+        let t = |state| Tried {
+            v: 1,
+            state,
+            n: 1,
+            at: 0,
+            why: String::new(),
+        };
         assert!(!t(State::Sent).due(i64::MAX));
         for s in [State::Hold, State::Lost] {
             assert!(!t(s).due(3599) && t(s).due(3600) && t(s).alerts());
@@ -105,11 +129,23 @@ mod tests {
 
     #[test]
     fn a_record_from_the_future_or_with_more_in_it_is_not_read() {
-        let t = Tried { v: 1, state: State::Retry, n: 1, at: 5000, why: String::new() };
+        let t = Tried {
+            v: 1,
+            state: State::Retry,
+            n: 1,
+            at: 5000,
+            why: String::new(),
+        };
         let b = serde_json::to_vec(&t).unwrap();
         assert_eq!(Tried::read(&b, 5000), Some(t));
         assert_eq!(Tried::read(&b, 4000), None);
-        assert_eq!(Tried::read(br#"{"v":1,"state":"sent","n":1,"at":1,"why":"","x":1}"#, 5000), None);
+        assert_eq!(
+            Tried::read(
+                br#"{"v":1,"state":"sent","n":1,"at":1,"why":"","x":1}"#,
+                5000
+            ),
+            None
+        );
         assert_eq!(Tried::read(b"", 5000), None);
     }
 
