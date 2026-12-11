@@ -733,13 +733,17 @@ mod tests {
             .and_then(|(_, rest)| rest.split_once("\n}\n"))
             .map(|(body, _)| body)
             .unwrap_or_default();
+        let check = keep.find(
+            "    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadName);\n    }",
+        );
+        let write = keep.find("    let name = format!(\"{FLOW_REF}{ticket}/{}\", which.word());\n    git(&base_dir, hooks, &[\"update-ref\", &name, &sha])");
         assert!(
-            keep.contains("    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadName);\n    }")
-                && keep.contains("    let name = format!(\"{FLOW_REF}{ticket}/{}\", which.word());\n    git(&base_dir, hooks, &[\"update-ref\", &name, &sha])"),
+            matches!((check, write), (Some(c), Some(w)) if c < w),
             "reason: the_flow_ref_is_written_outside_its_own_names"
         );
-        // a ticket is an id: no slash, no dot, so `{FLOW_REF}{ticket}/` never leaves FLOW_REF
-        for bad in ["a/b", "..", "refs/heads/main", "a.b"] {
+        // a ticket is an id: not empty, no slash, no dot, so `{FLOW_REF}{ticket}/` never leaves
+        // FLOW_REF
+        for bad in ["", "a/b", "..", "refs/heads/main", "a.b"] {
             assert!(
                 !crate::seat_worktree::flow_ticket_ok(bad),
                 "reason: the_flow_ref_is_written_outside_its_own_names"
