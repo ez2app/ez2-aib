@@ -180,7 +180,7 @@ mod tests {
         std::fs::write(t.0.join("b/x"), b"old").unwrap();
         let a = std::fs::File::open(t.0.join("a")).unwrap();
         let b = std::fs::File::open(t.0.join("b")).unwrap();
-        let e = move_no_replace(a.as_fd(), c"x", b.as_fd(), c"x").unwrap_err();
+        let e = move_no_replace(a.as_fd(), c"x", b.as_fd(), c"x").expect_err("reason: replaced");
         assert_eq!(e.kind(), io::ErrorKind::AlreadyExists, "reason: replaced");
         assert_eq!(
             std::fs::read(t.0.join("b/x")).unwrap(),

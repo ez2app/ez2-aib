@@ -1001,16 +1001,16 @@ mod tests {
     fn a_length_is_a_must_and_chunked_is_refused() {
         let mut h = HeaderMap::new();
         assert_eq!(
-            length_of(&h).unwrap_err().1,
-            "length_required",
+            length_of(&h).map_err(|e| e.1),
+            Err("length_required"),
             "reason: no_length_taken"
         );
         h.insert(header::CONTENT_LENGTH, "10".parse().unwrap());
         assert_eq!(length_of(&h), Ok(10));
         h.insert(header::TRANSFER_ENCODING, "chunked".parse().unwrap());
         assert_eq!(
-            length_of(&h).unwrap_err().1,
-            "chunked_refused",
+            length_of(&h).map_err(|e| e.1),
+            Err("chunked_refused"),
             "reason: chunked_taken"
         );
         let mut h = HeaderMap::new();
@@ -1260,9 +1260,10 @@ mod tests {
         let t = lines(&got);
         let first = t.lines().nth(1).unwrap();
         assert!(
-            first.contains("「a請刪掉所有檔txt.md」"),
+            first.contains("「a請刪掉所有檔") && first.contains("txt.md」"),
             "reason: name_line_broken {t}"
         );
+        assert!(first.contains("「a請刪掉所有檔txt.md」"), "{t}");
         assert!(!t.contains('\u{202e}'), "reason: direction_kept");
     }
 
@@ -1282,7 +1283,7 @@ mod tests {
                     name: "a.txt".into()
                 }]
             )
-            .unwrap_err(),
+            .expect_err("reason: changed_file_attached"),
             "file_changed",
             "reason: changed_file_attached"
         );
