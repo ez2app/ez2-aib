@@ -50,5 +50,5 @@ cw '        if stopped.rows().iter().any(stopped_else) {' \
    a_stopped_card_is_not_renewed_unless_this_renewal_stopped_it
 # CR11 (afb95 M1) any renewed-by reason taken as this renewal's own
 cw '            r.kind == stoplist::Kind::Serial && r.value == *old && r.why != ours' \
-   '            r.kind == stoplist::Kind::Serial && r.value == *old && !r.why.starts_with("renewed-by-") // knife' \
+   '            r.kind == stoplist::Kind::Serial && r.value == *old && !(r.why == ours || r.why.starts_with("renewed-by-")) // knife' \
    a_stopped_card_is_not_renewed_unless_this_renewal_stopped_it
