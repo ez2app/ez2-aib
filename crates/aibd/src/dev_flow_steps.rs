@@ -170,7 +170,7 @@ pub fn start(st: crate::api::AppState) {
 /// Why a ticket is not filed: a refusal of the file's (as the store says it), an answer with
 /// its body, or a read that failed.
 #[derive(Debug, Clone)]
-pub enum Stop {
+pub(crate) enum Stop {
     Flow(FlowRefused),
     Answer(StatusCode, Value),
     Failed(Refused),
@@ -744,7 +744,7 @@ impl Steps {
 
     /// A ticket read and filled in, its move planned (see the module text). Nothing is written
     /// here but the heads kept under the ticket's refs in the author's repository.
-    pub fn prepare(&self, f: &Filing<'_>) -> Result<Prepared, Stop> {
+    pub(crate) fn prepare(&self, f: &Filing<'_>) -> Result<Prepared, Stop> {
         // 1.2 first: a seat named for this kind, a review on another's done
         if let Some(r) = rd(self.db.may_file(&f.item.id, f.kind, f.filer))? {
             return Err(Stop::Flow(r));
