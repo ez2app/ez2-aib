@@ -136,8 +136,8 @@ r a_customers_key_is_made_only_on_its_own_approved_ticket crates/aibd/src/ez2_ho
   '    if !approved(&key_ticket, &a) && false {'
 # OK31 (N1) two makes at once, no lock held while ssh-keygen runs — reason: made_unlocked
 r a_new_customer_key_is_encrypted_and_its_passphrase_only_sealed crates/aibd/src/sealed_key.rs \
-  '    let _making = MAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);' \
-  '    let _making = drop(MAKING.lock());'
+  '        .unwrap_or_else(std::sync::PoisonError::into_inner);' \
+  '        .map(drop).unwrap_or_else(drop);'
 # OK32 (N2) a key that is there is taken with a .pub that is not its own — reason: other_public_used
 r a_key_that_is_there_is_checked_not_trusted crates/aibd/src/sealed_key.rs \
   '    own_public(f, tool) // the .pub checked against the key (afb95 N2)' \
