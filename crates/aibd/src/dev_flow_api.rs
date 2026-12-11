@@ -4545,4 +4545,38 @@ mod tests {
         assert_eq!(h.cell(&item).as_deref(), Some(CODE));
         assert_eq!(h.tickets(&item), 1);
     }
+
+    /// 7.1.2 6.6 (R11): aibd killed after a done is written and before its reviewers are called
+    /// (the stand sends nothing): at the next start the seat still waited for is called; one
+    /// that reviewed meanwhile is not; a second start calls nobody twice (the send key once).
+    #[test]
+    fn a_review_call_lost_to_a_kill_is_made_at_the_next_start_once() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        *h.notes.mute.lock().expect("mute") = true;
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        *h.notes.mute.lock().expect("mute") = false;
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
+        assert!(h.notes.to(REVIEW_KEY_PREFIX).is_empty(), "reason: called_before_the_kill");
+        // B reviews on its own before the start; C is the one still waited for
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        let steps = h.machine(None);
+        assert_eq!(steps.call_again().expect("again"), 1);
+        assert_eq!(h.notes.to(REVIEW_KEY_PREFIX), [C], "reason: lost_call_not_made_again");
+        let done = h.done(&item);
+        let keys: Vec<String> = {
+            let sent = h.notes.sent.lock().expect("sent");
+            sent.iter().map(|n| n.2.clone()).collect()
+        };
+        assert_eq!(keys, [format!("{REVIEW_KEY_PREFIX}{done}:{C}")]);
+        // started again: the same key, nobody called twice
+        assert_eq!(steps.call_again().expect("again"), 1);
+        assert_eq!(h.notes.to(REVIEW_KEY_PREFIX), [C], "reason: called_twice");
+        // and aibd's start makes that call once revive's part is done
+        let src = include_str!("dev_flow_resume.rs");
+        let at = &src[src.find("pub async fn at_start(").expect("at_start")..];
+        let at = &at[..at.find("\n}\n").expect("end")];
+        assert!(at.contains("steps.call_again()"), "reason: at_start_calls_nobody_again");
+    }
 }

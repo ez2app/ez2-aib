@@ -447,6 +447,16 @@ pub async fn at_start(st: &AppState, back: &[String]) {
             Act::CallBack(w) => ask(st, w).await,
         }
     }
+    // 7.1.2 6.6 (R11): a call to review that a stop lost (after the done's write, before its
+    // call) is made now; its send key is sent once, so nobody is called twice
+    if let Some(steps) = crate::dev_flow_steps::steps() {
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Err(e) = steps.call_again() {
+                tracing::warn!(error = %e, "dev-flow: reviewers not called again");
+            }
+        })
+        .await;
+    }
 }
 
 /// The person called `seat` back ([`crate::revive::restart`] started it): its tasks waiting to

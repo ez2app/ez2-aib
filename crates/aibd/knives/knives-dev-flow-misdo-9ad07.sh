@@ -57,6 +57,19 @@ km 'open.push(self.new_span(&at, SpanKind::Wait, &now.at, None)?);' \
 kd '        if k.joined().unwrap_or(false) {' \
    '        if true || k.joined().unwrap_or(false) {' \
    no_ticket_is_taken_before_the_time_a_stop_left_is_joined
+# FBD9 (7.1.2 6.6) the tasks waiting in review_other are not looked at again: a call a kill lost
+# stays lost
+kd '                    .is_some_and(|s| s.to_cell == REVIEW);' \
+   '                    .is_some_and(|s| s.to_cell == REVIEW && false);' \
+   a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
+# FBD10 (6.6) aibd's start does not make the lost calls again
+kr '            if let Err(e) = steps.call_again() {' \
+   '            if let Err(e) = { let _ = &steps; Ok::<usize, aib_store::StoreError>(0) } {' \
+   a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
+# FBD11 (6.6, R11 the other way) a seat that reviewed meanwhile is called again too
+kd '                if waited.as_ref().is_some_and(|w| !w.contains(&r)) {' \
+   '                if waited.as_ref().is_some_and(|w| !w.contains(&r) && false) {' \
+   a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
 
 # FBD0 the control: a change to a comment only must leave the four tests these knives use green
 # (R18)
@@ -70,6 +83,7 @@ names = [
     "work_changed_after_the_passes_is_not_merged_back",
     "aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice",
     "no_ticket_is_taken_before_the_time_a_stop_left_is_joined",
+    "a_review_call_lost_to_a_kill_is_made_at_the_next_start_once",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

@@ -164,7 +164,7 @@ pub fn start(st: crate::api::AppState) {
     // joined at start (a write the start's joining refused), so the 503s have their reason
     if let Some(k) = &parts.keeper {
         if !k.joined().unwrap_or(false) {
-            tracing::warn!("dev-flow: the spans a stop left are not joined; no ticket until they are");
+            tracing::warn!("dev-flow: the spans a stop left are not joined; no ticket till then");
         }
     }
     let s = Steps::new(parts);
@@ -991,6 +991,37 @@ impl Steps {
     /// Each task of the unit's reviewers get one call a done (2.2 r3: every done of the small
     /// item is in the review): ids and where to read only (R32).
     fn call_reviewers(&self, item: &str) -> aib_store::Result<()> {
+        self.call_reviewers_of(item, false)
+    }
+
+    /// 7.1.2 6.6 (R11): at start, once [`crate::dev_flow_resume::at_start`] is done, every task
+    /// waiting in `review_other` has its reviewers called again: aibd stopped between a done's
+    /// write and its call lost the call. Only the seats with no review on the done's head yet
+    /// (merge_state's `waiting`); the send key `flow-review:<done>:<seat>` is sent once, so a seat
+    /// already called is not called twice, at this start or the next. How many tasks were looked
+    /// at.
+    pub fn call_again(&self) -> aib_store::Result<usize> {
+        let mut n = 0;
+        for p in self.db.projects()? {
+            let Some(tree) = self.db.tree(&p.id)? else {
+                continue;
+            };
+            for it in &tree.items {
+                let in_review = self
+                    .db
+                    .last_step(&it.id)?
+                    .is_some_and(|s| s.to_cell == REVIEW);
+                if in_review {
+                    self.call_reviewers_of(&it.id, true)?;
+                    n += 1;
+                }
+            }
+        }
+        Ok(n)
+    }
+
+    /// [`Steps::call_reviewers`]; `again` (6.6): only the seats still waited for on each done.
+    fn call_reviewers_of(&self, item: &str, again: bool) -> aib_store::Result<()> {
         let Some(it) = self.db.item(item)? else {
             return Ok(());
         };
@@ -999,8 +1030,16 @@ impl Steps {
                 continue;
             };
             let writers = self.db.seats(&t.id, Role::Write)?;
+            let waited = if again {
+                Some(merge_state(&self.db, &t.id, None)?.waiting)
+            } else {
+                None
+            };
             for r in self.db.seats(&t.id, Role::Review)? {
                 if writers.contains(&r) || r == done.who {
+                    continue;
+                }
+                if waited.as_ref().is_some_and(|w| !w.contains(&r)) {
                     continue;
                 }
                 if !crate::dev_flow_resume::note_shape_ok(&t.id, REVIEW, Some(&done.id)) {
@@ -1256,10 +1295,13 @@ pub(crate) mod stand {
         }
     }
 
-    /// The flow's notes as sent: (seat, text, key).
+    /// The flow's notes as sent: (seat, text, key). A key already sent is not sent again, as
+    /// `seat_send::flow_send` answers it again and writes nothing (R11).
     #[derive(Default)]
     pub(crate) struct Notes {
         pub(crate) sent: Mutex<Vec<(String, String, String)>>,
+        /// aibd killed before its calls (7.1.2 6.6): nothing is sent while this is set.
+        pub(crate) mute: Mutex<bool>,
     }
 
     impl Notes {
@@ -1280,7 +1322,13 @@ pub(crate) mod stand {
 
     impl Call for Notes {
         fn note(&self, seat: &str, text: &str, key: &str) {
+            if *self.mute.lock().expect("mute") {
+                return;
+            }
             let mut sent = self.sent.lock().expect("sent");
+            if sent.iter().any(|(_, _, k)| k == key) {
+                return;
+            }
             sent.push((seat.to_owned(), text.to_owned(), key.to_owned()));
         }
     }
