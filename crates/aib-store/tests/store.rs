@@ -161,6 +161,22 @@ fn an_event_is_found_by_its_id_and_a_taken_id_is_told_apart() {
     assert!(!seq.is_event_id_taken(), "reason: sequence_read_as_taken");
 }
 
+/// FLOW 1.1 (18992 1.1 完成 L1): only a UNIQUE failure on `events.event_id` is a taken id;
+/// another UNIQUE failure from SQLite (here the aggregate's sequence) is not.
+#[test]
+fn another_unique_failure_is_not_a_taken_event_id() {
+    let unique = |msg: &str| {
+        StoreError::Sqlite(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE),
+            Some(msg.to_owned()),
+        ))
+    };
+    let taken = unique("UNIQUE constraint failed: events.event_id");
+    assert!(taken.is_event_id_taken(), "reason: taken_id_not_seen");
+    let other = unique("UNIQUE constraint failed: events.aggregate_id, events.sequence");
+    assert!(!other.is_event_id_taken(), "reason: other_unique_read_as_taken");
+}
+
 /// ADR 0002 measurement. Run with `cargo test -p aib-store --release -- --ignored --nocapture`.
 #[test]
 #[ignore]

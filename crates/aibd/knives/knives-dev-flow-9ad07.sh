@@ -26,6 +26,10 @@ ck '        body_sha: body_sha(body),' \
 ck '    let there = store.has_event(&row.event_id())?;' \
    '    let there = false; // knife' \
    a_row_whose_event_is_there_is_only_marked
+# DF8 (18992 1.1 完成 L1) the second layer: a UNIQUE on the event's id met on write is an error
+ck '        Err(e) if e.is_event_id_taken() => {}' \
+   '        Err(e) if false && e.is_event_id_taken() => {}' \
+   an_event_found_only_on_write_is_taken_as_there
 # DF5 capabilities.ai_dev_flow while the plugin is off
 ck '    if switched_on {' \
    '    if true || switched_on {' \

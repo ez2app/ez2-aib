@@ -259,6 +259,17 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
 /// One row's event into `store`, looked for first (18992 L1), then the row marked.
 fn journal_row(db: &FlowDb, store: &Store, row: &Unjournaled) -> aib_store::Result<Journaled> {
     let there = store.has_event(&row.event_id())?;
+    journal_row_seen(db, store, row, there)
+}
+
+/// [`journal_row`] once `there` says whether the event was found (a test's way in: not found,
+/// then found on write, 18992 1.1 完成 L1).
+fn journal_row_seen(
+    db: &FlowDb,
+    store: &Store,
+    row: &Unjournaled,
+    there: bool,
+) -> aib_store::Result<Journaled> {
     if there {
         db.mark_journaled(row.table, row.id.clone())?;
         return Ok(Journaled::Marked);
@@ -833,6 +844,22 @@ mod tests {
                 ..Reconciled::default()
             }
         );
+        assert!(h.db.unjournaled().expect("unjournaled").is_empty());
+        assert_eq!(created_events(&h, "dfp_1"), 1);
+    }
+
+    /// 18992 1.1 完成 L1: not found, then found on write (the event came in between): the
+    /// UNIQUE on its id is read as "there", the row is marked and the event is still one.
+    #[test]
+    fn an_event_found_only_on_write_is_taken_as_there() {
+        let h = here();
+        unmarked(&h, "dfp_1", "k1");
+        h.store
+            .append(vec![project_event("dfp_1", AT)])
+            .expect("event in between");
+        let row = h.db.unjournaled().expect("unjournaled").remove(0);
+        let got = journal_row_seen(&h.db, &h.store, &row, false).expect("taken read as there");
+        assert_eq!(got, Journaled::Written, "reason: taken_not_read_as_there");
         assert!(h.db.unjournaled().expect("unjournaled").is_empty());
         assert_eq!(created_events(&h, "dfp_1"), 1);
     }

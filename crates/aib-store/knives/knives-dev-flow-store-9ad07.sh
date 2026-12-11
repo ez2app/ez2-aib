@@ -90,6 +90,13 @@ ck '                c.ended.ms.max(0),' \
    '                c.ended.ms, // knife' \
    close_ends_a_span_once
 
+# FS20 (18992 1.1 完成 L1) any UNIQUE failure read as a taken event id (lib.rs)
+cl() { python3 -I scripts/knife.py crates/aib-store/src/lib.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --test store; }
+cl '                    && msg.contains("events.event_id")' \
+   '                    && !msg.is_empty() // knife' \
+   another_unique_failure_is_not_a_taken_event_id
+
 # FS0 the control: a change to a comment only must leave every flow test green (R18)
 python3 -I - crates/aib-store/src/flow.rs <<'PY'
 import subprocess, sys
