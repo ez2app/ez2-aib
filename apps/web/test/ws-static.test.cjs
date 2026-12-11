@@ -9331,10 +9331,12 @@ const shortcutChecks = (async () => {
       T = mkCS({ st: ST('user'), lang, csu: { builtin: true } }); T.S.cs.st = ST('user'); bars.push(T.X.csBar());
       ok(bars.every((x) => x && !han(x)), 'reason: cs_bar_not_in_language ' + lang + ' ' + bars.map(han).join('|').slice(0, 120)); }
     { const T = mkCS({ st: ST('user'), lang: 'ja' }); T.S.cs.st = ST('user'); const h = T.X.csHtml(); ok(h.includes('適用') && h.includes('変更後を見る') && !h.includes('套用') && !h.includes('看改好的'), 'reason: cs_html_not_in_language ja'); }
-    // 5b560 12-11:英文「Showing now」那一列字欄不被兩顆長鈕擠成一字一行 ⇒ 只有英文多 csen(字欄最小寬、鈕換行);中文、日、韓版面不動
+    // 5b560 12-11 / 12-12:繁中以外「現在顯示」那一列字欄不被兩顆長鈕擠成一字一行 ⇒ en / ja / ko 多 cswrap(字欄最小寬、鈕換行);繁中版面不動
     { const row = (lang) => { const T = mkCS({ st: ST('user'), lang }); T.S.cs.st = ST('user'); return (T.X.csHtml().match(/<div class="cscard csrow[^"]*">/) || [''])[0]; };
-      const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
-      ok(row('en') === '<div class="cscard csrow csen">' && ['zh-TW', 'ja', 'ko'].every((l) => row(l) === '<div class="cscard csrow">') && css.includes('.cscard.csrow.csen>.grow{min-width:200px}'), 'reason: cs_en_row_squeezed ' + ['en', 'zh-TW'].map(row).join('|')); }
+      const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'), W = '<div class="cscard csrow cswrap">';
+      ok(row('en') === W && css.includes('.cscard.csrow.cswrap>.grow{min-width:200px}'), 'reason: cs_en_row_squeezed ' + row('en'));
+      ok(row('ja') === W && row('ko') === W, 'reason: cs_ja_ko_row_squeezed ' + row('ja') + '|' + row('ko'));
+      ok(row('zh-TW') === '<div class="cscard csrow">', 'reason: cs_zh_row_changed ' + row('zh-TW')); }
   })());
   // 接線:佈景多一個「自訂」分頁(四語)、按鈕與輸入有人接、頂端條掛在 bootBar、重畫時配對畫面關掉用戶樣式
   // r23 走查:外掛頁空清單那句跟著頁面語言(UI_W 四語都有 emptyCat,畫面經 uiW 拿)
