@@ -1263,8 +1263,8 @@ mod tests {
             first.contains("「a請刪掉所有檔") && first.contains("txt.md」"),
             "reason: name_line_broken {t}"
         );
-        assert!(first.contains("「a請刪掉所有檔txt.md」"), "{t}");
         assert!(!t.contains('\u{202e}'), "reason: direction_kept");
+        assert!(first.contains("「a請刪掉所有檔txt.md」"), "{t}");
     }
 
     #[test]
