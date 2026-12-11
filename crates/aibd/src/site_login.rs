@@ -957,12 +957,14 @@ mod tests {
             signs_login(payload(&p).as_bytes()),
             "reason: login_payload_v3"
         );
-        assert!(!signs_login(
-            b"ez2-site-op-v3\nacmetrade\n0123456789abcdef\nssh-key-add\nx\n"
-        ));
-        assert!(!signs_login(
-            b"ez2-site-op-v1\nacmetrade\n0123456789abcdef\nlogin-link\nx\n"
-        ));
+        assert!(
+            !signs_login(b"ez2-site-op-v3\nacmetrade\n0123456789abcdef\nssh-key-add\nx\n"),
+            "reason: login_payload_v3"
+        );
+        assert!(
+            !signs_login(b"ez2-site-op-v1\nacmetrade\n0123456789abcdef\nlogin-link\nx\n"),
+            "reason: login_payload_v3"
+        );
         // every line shaped, in its order, nothing more
         for (i, bad) in [
             (
@@ -990,10 +992,10 @@ mod tests {
             OP,
             b"ez2-site-op-v1\nx\n"
         ));
-        assert!(!crate::owner_ok::signing_allowed(
-            crate::site_op_web::OP,
-            payload(&p).as_bytes()
-        ));
+        assert!(
+            !crate::owner_ok::signing_allowed(crate::site_op_web::OP, payload(&p).as_bytes()),
+            "reason: login_signed_elsewhere"
+        );
     }
 
     #[test]
@@ -1046,7 +1048,11 @@ mod tests {
         assert_eq!(domain_of(&rows, "efgh2345"), Err("site_stopped"));
         assert_eq!(domain_of(&rows, "zzzz2345"), Err("site_op_bad_target"));
         assert_eq!(said("ops_closed"), "login_closed");
-        assert_eq!(said("not_open_yet"), "login_closed");
+        assert_eq!(
+            said("not_open_yet"),
+            "login_closed",
+            "reason: login_closed_word"
+        );
         assert_eq!(said("ez2_unreachable"), "host_unreachable");
     }
 
@@ -1121,6 +1127,22 @@ mod tests {
             at("wait_done(") < at("ez2_otl="),
             "reason: login_before_finger"
         );
+        // afb95 C4: the token leaves the store before the ticket is looked at
+        assert!(
+            at("take(") < at("approved_signed_for("),
+            "reason: login_token_kept"
+        );
+        // afb95 C3: the plan is this site's, its domain the card's own, this login and token
+        let op = &code[code.find("pub async fn open(").unwrap()..];
+        let op = &op[..op.find("\n}\n").unwrap()];
+        for w in [
+            "plan.target == req.site_code",
+            "&& plan.domain == domain",
+            "&& plan.login == req.login",
+            "&& plan.token_sha256 == token_sha256(&token)",
+        ] {
+            assert!(op.contains(w), "reason: login_domain_not_own {w}");
+        }
         assert!(
             at("CACHE_CONTROL, \"no-store\"") < usize::MAX,
             "reason: login_cached"
@@ -1143,7 +1165,9 @@ mod tests {
         let arm = &src[src.find("Some(crate::site_login::ADMINS").unwrap()..];
         let arm = &arm[..arm.find("crate::site_login::act(").unwrap()];
         assert!(
-            arm.contains("if held_as_user_page(&page).await || page.carried {\n                return crate::ez2_host::refuse_page_only();"),
+            arm.contains(
+                "if held_as_user_page(&page).await || page.carried /* login card: page only */ {"
+            ) && arm.contains("return crate::ez2_host::refuse_page_only();"),
             "reason: login_not_page_only"
         );
         for a in ACTS {

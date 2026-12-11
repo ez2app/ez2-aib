@@ -1572,7 +1572,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // so the built-in page in this pairing only (afb95 C2: a user folder's page and a carried
         // pairing are refused here, a preview token before any act); opening needs the owner's key
         Some(crate::site_login::ADMINS | crate::site_login::OPEN | crate::site_login::RECENT) => {
-            if held_as_user_page(&page).await || page.carried {
+            if held_as_user_page(&page).await || page.carried /* login card: page only */ {
                 return crate::ez2_host::refuse_page_only();
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
