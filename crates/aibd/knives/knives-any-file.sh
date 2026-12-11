@@ -47,7 +47,7 @@ u crates/aibd/src/attach_file.rs '    matches!(mode, Some("safe" | "work" | "dgr
 u crates/aibd/src/attach_file.rs '? != x.sha256 {' '?.is_empty() {' \
   attach_file::tests::a_file_changed_after_it_was_taken_is_not_attached
 # AF11 the path line carries a name past 80 characters (afb95 REVIEW-any-file L1; red on long_name_told)
-u crates/aibd/src/attach_file.rs '    fit_chars(&fit(&s, NAME_MAX), SHOWN_MAX)' '    fit_chars(&fit(&s, NAME_MAX), NAME_MAX)' \
+u crates/aibd/src/attach_file.rs 'let cut = fit_chars(&fit(&s, NAME_MAX), SHOWN_MAX);' 'let cut = fit_chars(&fit(&s, NAME_MAX), NAME_MAX);' \
   attach_file::tests::a_long_name_never_reaches_the_seat_past_eighty_characters
 # AF12 a file just moved in is not known yet when the other upload prunes (afb95 L2; red on kept_file_pruned)
 # (afb95 REVIEW 9660667ec9 N2: this knife drops the insert; it cannot catch the insert moved after the rename, since the
