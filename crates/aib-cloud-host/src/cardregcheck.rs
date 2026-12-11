@@ -393,7 +393,10 @@ mod tests {
         let b = h.0 .0.clone();
         mode(&b, 0o755);
         h.owner_key(1);
-        h.write("ez2/ca.pub", "ssh-ed25519 QUFB old one\nssh-ed25519 QkJC ez2-card\n");
+        h.write(
+            "ez2/ca.pub",
+            "ssh-ed25519 QUFB old one\nssh-ed25519 QkJC ez2-card\n",
+        );
         let row = proof::owner_row(NEW, &owner_point(2)).unwrap();
         let rows = fs::read_to_string(b.join("ez2/owners/acmetrade")).unwrap();
         h.write("ez2/owners/acmetrade", &format!("{rows}{row}"));
@@ -495,7 +498,11 @@ mod tests {
         let made = h
             .with(|at| cardwrite::plan(at, &ask(), &cert(), NOW, || Some(ID.to_owned())))
             .unwrap();
-        assert_eq!(plan, format!("PLAN {}\n", made.line()), "reason: plan_as_card_register");
+        assert_eq!(
+            plan,
+            format!("PLAN {}\n", made.line()),
+            "reason: plan_as_card_register"
+        );
         assert_eq!(files(&h), before, "reason: check_writes_nothing");
     }
 
@@ -521,7 +528,11 @@ mod tests {
     fn the_tenant_reads_as_said_or_not() {
         let h = host();
         assert_eq!(fact(&h, "tenant"), "same");
-        assert_eq!(run(&h, "t-bbb").0["tenant"], "differs", "reason: tenant_other");
+        assert_eq!(
+            run(&h, "t-bbb").0["tenant"],
+            "differs",
+            "reason: tenant_other"
+        );
         h.write("ez2/site-tenants/acmetrade", "t-aaa\nt-bbb\n");
         assert_eq!(fact(&h, "tenant"), "differs", "reason: tenant_two_lines");
         h.write("ez2/site-tenants/acmetrade", "t-aaa\n");
@@ -539,7 +550,11 @@ mod tests {
         assert_eq!(fact(&h, "card"), "there", "reason: card_there");
         let h = host();
         mode(&h.0 .0.join("ez2/computers"), 0o775);
-        assert_eq!(fact(&h, "computers"), "untrusted", "reason: computers_writable");
+        assert_eq!(
+            fact(&h, "computers"),
+            "untrusted",
+            "reason: computers_writable"
+        );
         assert_eq!(fact(&h, "cards"), "trusted", "reason: cards_kept");
         mode(&h.0 .0.join("ez2/cards"), 0o757);
         assert_eq!(fact(&h, "cards"), "untrusted", "reason: cards_writable");
@@ -586,7 +601,10 @@ mod tests {
     fn the_signing_key_in_ca_pub() {
         let h = host();
         assert_eq!(fact(&h, "ca"), "same");
-        h.write("ez2/ca.pub", "ssh-ed25519 QUFB old one\n#ssh-ed25519 QkJC ez2-card\n");
+        h.write(
+            "ez2/ca.pub",
+            "ssh-ed25519 QUFB old one\n#ssh-ed25519 QkJC ez2-card\n",
+        );
         assert_eq!(fact(&h, "ca"), "absent", "reason: ca_commented_out");
         h.write("ez2/ca.pub", "ssh-ed25519 QUFB old one\n");
         assert_eq!(fact(&h, "ca"), "absent", "reason: ca_absent");
@@ -627,7 +645,8 @@ mod tests {
     #[test]
     fn check_takes_card_registers_words_and_never_apply() {
         let v = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
-        let good = "--cert /c --customer a --member m --owner o --end 5 --expect-key k --expect-ca s";
+        let good =
+            "--cert /c --customer a --member m --owner o --end 5 --expect-key k --expect-ca s";
         assert_eq!(split(&v(good)), Split::Register);
         assert_eq!(split(&v(&format!("{good} --apply"))), Split::Register);
         assert_eq!(

@@ -265,12 +265,28 @@ mod tests {
 
     fn looked(h: &Host, serial: &str, sha: &str) -> Result<Found, &'static str> {
         let (etc, uid, gid) = at_of(h);
-        look(&Place { etc: &etc, uid, gid }, serial, sha)
+        look(
+            &Place {
+                etc: &etc,
+                uid,
+                gid,
+            },
+            serial,
+            sha,
+        )
     }
 
     fn removed(h: &Host, f: &Found, rm: &dyn Fn(&Path) -> bool) -> Gone {
         let (etc, uid, gid) = at_of(h);
-        remove(&Place { etc: &etc, uid, gid }, f, rm)
+        remove(
+            &Place {
+                etc: &etc,
+                uid,
+                gid,
+            },
+            f,
+            rm,
+        )
     }
 
     fn there(h: &Host, name: &str) -> bool {
@@ -295,12 +311,25 @@ mod tests {
         let order = RefCell::new(Vec::new());
         let rm = |p: &Path| {
             let folder = p.parent().unwrap().file_name().unwrap();
-            order.borrow_mut().push(folder.to_string_lossy().into_owned());
+            order
+                .borrow_mut()
+                .push(folder.to_string_lossy().into_owned());
             fs::remove_file(p).is_ok()
         };
         let g = removed(&h, &f, &rm);
-        assert_eq!(g, Gone { card: true, computer: true }, "reason: both_gone");
-        assert_eq!(*order.borrow(), ["cards", "computers"], "reason: card_first");
+        assert_eq!(
+            g,
+            Gone {
+                card: true,
+                computer: true
+            },
+            "reason: both_gone"
+        );
+        assert_eq!(
+            *order.borrow(),
+            ["cards", "computers"],
+            "reason: card_first"
+        );
         assert!(!there(&h, &format!("cards/{SERIAL}")) && !there(&h, &format!("computers/{PC}")));
         assert_eq!(
             said(&f, g),
@@ -316,7 +345,11 @@ mod tests {
             "reason: owners_kept"
         );
         // once more: nothing to take out
-        assert_eq!(looked(&h, SERIAL, &sha), Err("card_absent"), "reason: card_absent_after");
+        assert_eq!(
+            looked(&h, SERIAL, &sha),
+            Err("card_absent"),
+            "reason: card_absent_after"
+        );
     }
 
     #[test]
@@ -325,11 +358,20 @@ mod tests {
         let f = looked(&h, SERIAL, &sha_of(&h, SERIAL)).unwrap();
         let rm = |p: &Path| p.ends_with(PC) || fs::remove_file(p).is_ok();
         let g = removed(&h, &f, &rm);
-        assert_eq!(g, Gone { card: true, computer: false }, "reason: partial");
+        assert_eq!(
+            g,
+            Gone {
+                card: true,
+                computer: false
+            },
+            "reason: partial"
+        );
         let (text, rc) = said(&f, g);
         assert_eq!(rc, 3, "reason: partial_rc");
         assert!(
-            text.starts_with(&format!("UNREGISTERED serial {SERIAL} computer {PC} card=gone computer=there\n")),
+            text.starts_with(&format!(
+                "UNREGISTERED serial {SERIAL} computer {PC} card=gone computer=there\n"
+            )),
             "reason: partial_line {text}"
         );
     }
@@ -341,11 +383,24 @@ mod tests {
         // a remover that says yes and removes nothing: the read-back decides
         let rm = |_: &Path| true;
         let g = removed(&h, &f, &rm);
-        assert_eq!(g, Gone { card: false, computer: false }, "reason: card_read_back");
-        assert!(there(&h, &format!("computers/{PC}")), "reason: computer_untouched");
+        assert_eq!(
+            g,
+            Gone {
+                card: false,
+                computer: false
+            },
+            "reason: card_read_back"
+        );
+        assert!(
+            there(&h, &format!("computers/{PC}")),
+            "reason: computer_untouched"
+        );
         let (text, rc) = said(&f, g);
         assert_eq!(rc, 3);
-        assert!(text.starts_with("NOT-UNREGISTERED "), "reason: not_unregistered {text}");
+        assert!(
+            text.starts_with("NOT-UNREGISTERED "),
+            "reason: not_unregistered {text}"
+        );
     }
 
     #[test]
@@ -358,7 +413,11 @@ mod tests {
         assert!(looked(&h, SERIAL, &sha).is_ok(), "reason: good_first");
         // another card's bytes
         let other = "0".repeat(64);
-        assert_eq!(looked(&h, SERIAL, &other), Err("card_changed"), "reason: card_changed");
+        assert_eq!(
+            looked(&h, SERIAL, &other),
+            Err("card_changed"),
+            "reason: card_changed"
+        );
         // a link to the very same bytes
         let card = h.0 .0.join("ez2/cards").join(SERIAL);
         let aside = h.0 .0.join("card-copy");
@@ -381,7 +440,10 @@ mod tests {
             "ez2/cards/00000000000000ee",
             &text.replace(PC, "c-00000000000000cc"),
         );
-        assert!(looked(&h, SERIAL, &sha).is_ok(), "reason: other_computer_fine");
+        assert!(
+            looked(&h, SERIAL, &sha).is_ok(),
+            "reason: other_computer_fine"
+        );
         // the computer's file: plain, root's (here: the owner's), 0644
         let pc = h.0 .0.join("ez2/computers").join(PC);
         fs::set_permissions(&pc, fs::Permissions::from_mode(0o664)).unwrap();
@@ -398,7 +460,11 @@ mod tests {
         // a card that is not one, with the sha the sheet says of it
         h.write(&format!("ez2/cards/{SERIAL}"), "ez2-card-v1\n");
         let bad = sha_of(&h, SERIAL);
-        assert_eq!(looked(&h, SERIAL, &bad), Err("card_unread"), "reason: card_unread");
+        assert_eq!(
+            looked(&h, SERIAL, &bad),
+            Err("card_unread"),
+            "reason: card_unread"
+        );
     }
 
     #[test]

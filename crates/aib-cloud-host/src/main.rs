@@ -216,8 +216,6 @@ mod siteverify;
 #[cfg(unix)]
 mod speccmd;
 #[cfg(unix)]
-mod sudoersshow;
-#[cfg(unix)]
 mod sshkeycmd;
 #[cfg(unix)]
 #[allow(dead_code)]
@@ -228,6 +226,8 @@ mod sshpeople;
 mod sshpeoplelog;
 #[cfg(unix)]
 mod sshpeopleread;
+#[cfg(unix)]
+mod sudoersshow;
 // P2a-2 / P2b: the real host behind SshHost; the `site ssh-key` command line calls it next
 #[cfg(unix)]
 mod sshkeyhost;

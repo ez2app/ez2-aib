@@ -199,8 +199,7 @@ fn user_ok(u: &str) -> bool {
     !u.is_empty()
         && u.len() <= 32
         && u.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
-        && u
-            .bytes()
+        && u.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
 }
 
@@ -265,12 +264,21 @@ mod tests {
             )),
             "reason: name_line {out}"
         );
-        assert!(out.contains(" skips /etc/sudoers.d/ez2.conf\n"), "reason: dot_skipped {out}");
-        assert!(out.contains(" skips /etc/sudoers.d/ez2-old~\n"), "reason: tilde_skipped {out}");
+        assert!(
+            out.contains(" skips /etc/sudoers.d/ez2.conf\n"),
+            "reason: dot_skipped {out}"
+        );
+        assert!(
+            out.contains(" skips /etc/sudoers.d/ez2-old~\n"),
+            "reason: tilde_skipped {out}"
+        );
         let rules: Vec<&str> = out.lines().filter(|l| l.starts_with("rule ")).collect();
         assert_eq!(
             rules,
-            [format!("rule /etc/sudoers.d/ez2-host-gate:1 {}", CALL.trim_end())],
+            [format!(
+                "rule /etc/sudoers.d/ez2-host-gate:1 {}",
+                CALL.trim_end()
+            )],
             "reason: rules_of_read_files_only"
         );
         assert!(
@@ -288,7 +296,10 @@ mod tests {
         fs::write(s.0.join("real"), CALL).unwrap();
         std::os::unix::fs::symlink(s.0.join("real"), s.0.join("etc/sudoers.d/linked")).unwrap();
         let out = show(&s.0, "ez2host");
-        assert!(out.contains("name absent - - - - skips /etc/sudoers\n"), "reason: absent {out}");
+        assert!(
+            out.contains("name absent - - - - skips /etc/sudoers\n"),
+            "reason: absent {out}"
+        );
         assert!(out.contains("name link "), "reason: link {out}");
         assert!(out.contains("name dir "), "reason: dir {out}");
         assert!(!out.contains("rule "), "reason: link_not_followed {out}");
@@ -316,7 +327,10 @@ mod tests {
         let rule = out.lines().find(|l| l.starts_with("rule ")).unwrap();
         let text = rule.strip_prefix("rule /etc/sudoers.d/long:1 ").unwrap();
         assert_eq!(text.len(), TEXT_MAX, "reason: cut_300");
-        assert!(text.starts_with("ez2host?[31m?ALL x"), "reason: control_replaced {text}");
+        assert!(
+            text.starts_with("ez2host?[31m?ALL x"),
+            "reason: control_replaced {text}"
+        );
         assert!(!rule.chars().any(char::is_control), "reason: no_control");
         // a cut never splits a character
         assert_eq!(clean(&"é".repeat(200)).len(), TEXT_MAX);
@@ -326,20 +340,37 @@ mod tests {
     fn the_user_as_a_word_and_the_two_commands() {
         assert!(names("ez2host ALL=(root) /x", "ez2host"));
         assert!(names("Defaults:ez2host !requiretty", "ez2host"));
-        assert!(!names("ez2hostx ALL=(root) /x", "ez2host"), "reason: word_only");
-        assert!(names("bob ALL=(root) /usr/local/sbin/aib-cloud-host site-op-run", "ez2host"));
+        assert!(
+            !names("ez2hostx ALL=(root) /x", "ez2host"),
+            "reason: word_only"
+        );
+        assert!(names(
+            "bob ALL=(root) /usr/local/sbin/aib-cloud-host site-op-run",
+            "ez2host"
+        ));
         assert!(is_comment("# ez2host") && !is_comment("#1000 ALL=(ALL) ALL"));
         let s = tree();
-        put(&s, "c", "# ez2host ALL=(ALL) ALL\n#1000 ALL=(root) /x card-call\n");
+        put(
+            &s,
+            "c",
+            "# ez2host ALL=(ALL) ALL\n#1000 ALL=(root) /x card-call\n",
+        );
         let out = show(&s.0, "ez2host");
         let rules: Vec<&str> = out.lines().filter(|l| l.starts_with("rule ")).collect();
-        assert_eq!(rules, ["rule /etc/sudoers.d/c:2 #1000 ALL=(root) /x card-call"]);
+        assert_eq!(
+            rules,
+            ["rule /etc/sudoers.d/c:2 #1000 ALL=(root) /x card-call"]
+        );
     }
 
     #[test]
     fn the_nsswitch_line() {
         let s = tree();
-        fs::write(s.0.join("etc/nsswitch.conf"), "passwd: files\n  sudoers:   files ldap\n").unwrap();
+        fs::write(
+            s.0.join("etc/nsswitch.conf"),
+            "passwd: files\n  sudoers:   files ldap\n",
+        )
+        .unwrap();
         assert!(show(&s.0, "ez2host").ends_with("nsswitch sudoers:   files ldap\n"));
     }
 
