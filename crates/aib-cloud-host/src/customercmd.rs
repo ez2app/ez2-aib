@@ -306,35 +306,84 @@ fn serve(site: &str, records: &str, request: Request, roles: &[Role]) -> u8 {
     }
 }
 
+/// What [`tenant_sites`] read: the tenant's sites, and the records of the folder that did not
+/// read at all, by file name (whose they are cannot be told).
+#[derive(Debug, Default)]
+struct Found {
+    sites: Vec<(String, Value)>,
+    /// For the host's own journal only ([`note_unread`]): never in an answer, which says how
+    /// many (DESIGN-site-seat-read-by-card r2 §8, aeb5c r2 L4).
+    unread: Vec<String>,
+}
+
 /// The sites whose record names `tenant` outright, as (site code, record); with a `scope`
 /// (the key's `--sites` list), only those of them the list names. The record decides, the
 /// list only narrows: a code in the list whose record names another tenant, or none, is
-/// not this key's, so a mistyped entry cannot reach someone else's site. An unreadable
-/// directory or record is an error: a list that silently leaves a site out would hide it
-/// from its owner.
-fn tenant_sites(
-    tenant: &str,
-    scope: Option<&[&str]>,
-    records: &str,
-) -> Result<Vec<(String, Value)>, String> {
-    let mut out = Vec::new();
+/// not this key's, so a mistyped entry cannot reach someone else's site.
+///
+/// A record that does not read at all (not text, not JSON) names nobody it can be told to be
+/// of, so it is passed over and counted, never in the way of every other customer
+/// (DESIGN-site-seat-read-by-card r2 §8: one customer's broken file stopped every customer's
+/// every request); the answer says how many, so a list is never short without saying so. A
+/// record that reads and names this tenant but is not a site's is an error: leaving it out
+/// would hide the site from its owner. An unreadable folder is an error.
+fn tenant_sites(tenant: &str, scope: Option<&[&str]>, records: &str) -> Result<Found, String> {
+    let mut out = Found::default();
     for entry in std::fs::read_dir(records).map_err(|e| e.to_string())? {
         let path = entry.map_err(|e| e.to_string())?.path();
         if path.extension().is_none_or(|x| x != "json") {
             continue;
         }
-        let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        let rec: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let rec = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        let Some(rec) = rec else {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            out.unread.push(name.unwrap_or_default());
+            continue;
+        };
         // only a tenant the record names outright: a record without one has no tenant
         if aib_cloud::site::record_tenant(&rec) == Some(tenant) {
             let spec = spec_from_record(&rec).map_err(|e| e.to_string())?;
             if scope.is_none_or(|list| list.contains(&spec.code.as_str())) {
-                out.push((spec.code, rec));
+                out.sites.push((spec.code, rec));
             }
         }
     }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out.sites.sort_by(|a, b| a.0.cmp(&b.0));
+    out.unread.sort();
     Ok(out)
+}
+
+/// [`tenant_sites`], each record that did not read named in the host's journal.
+fn read_sites(tenant: &str, scope: Option<&[&str]>, records: &str) -> Result<Found, String> {
+    let found = tenant_sites(tenant, scope, records)?;
+    note_unread(&found.unread);
+    Ok(found)
+}
+
+/// The records that did not read, in the host's own journal (the file name is a site's code,
+/// never a value); a test does not write the host's journal.
+fn note_unread(names: &[String]) {
+    #[cfg(not(test))]
+    for name in names {
+        crate::gate::journal_as(
+            "ez2-customer",
+            &format!("site record did not read: {name}"),
+        );
+    }
+    #[cfg(test)]
+    let _ = names;
+}
+
+/// The answer to `sites`: each site's code and hosts, and how many records of the host did not
+/// read (`unread`, 0 too: a list short of them says so).
+fn sites_view(tenant: &str, sites: &[(String, Value)], unread: usize) -> Value {
+    let list: Vec<Value> = sites
+        .iter()
+        .map(|(code, rec)| json!({ "site": code, "hosts": rec.get("hosts") }))
+        .collect();
+    json!({ "tenant_id": tenant, "sites": list, "unread": unread })
 }
 
 /// The key's `--sites a,b`: site codes, at least one, none twice. `None` for anything else —
@@ -374,6 +423,60 @@ pub fn answer_tenant(
     answer_tenant_with(tenant, scope, records, line, roles, &mut HostOpener)
 }
 
+/// `site <site> status` for a host card, whose site [`crate::cardcall`] has already found in the
+/// customer's table with a record naming the customer (DESIGN-site-seat-read-by-card r3 §10.1,
+/// aeb5c r1 M1): only that site's record is read, never the folder, so no other record —
+/// another customer's, or another of the customer's own — stands in its way.
+pub fn status_of_one(tenant: &str, site: &str, records: &str, roles: &[Role]) -> u8 {
+    status_of_one_with(tenant, site, records, roles, &mut HostOpener)
+}
+
+/// [`status_of_one`] with the openings asked of `opener`.
+fn status_of_one_with(
+    tenant: &str,
+    site: &str,
+    records: &str,
+    roles: &[Role],
+    opener: &mut impl Opener,
+) -> u8 {
+    if !permitted(roles, Request::Status) {
+        eprintln!("refused: role_forbidden");
+        return 2;
+    }
+    let path = std::path::Path::new(records).join(format!("{site}.json"));
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        // a site of theirs still opening has no record yet: how far the opening got
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(progress) = opener.progress(tenant, site) {
+                println!("{progress}");
+                return 0;
+            }
+            eprintln!("refused: tenant_mismatch");
+            return 2;
+        }
+        Err(_) => {
+            eprintln!("could not read the site record");
+            return 3;
+        }
+    };
+    let Ok(rec) = serde_json::from_str::<Value>(&text) else {
+        eprintln!("could not read the site record");
+        return 3;
+    };
+    // asked again here, not only where the card's table was read
+    if aib_cloud::site::record_tenant(&rec) != Some(tenant) {
+        eprintln!("refused: tenant_mismatch");
+        return 2;
+    }
+    // a site that opened a moment ago: what the opened screen needs (as answer_tenant)
+    if let Some(view) = opener.opened(tenant, site) {
+        println!("{view}");
+        return 0;
+    }
+    serve(site, records, Request::Status, roles)
+}
+
 /// [`answer_tenant`] with the openings asked of `opener` (tests hand in their own).
 fn answer_tenant_with(
     tenant: &str,
@@ -409,7 +512,7 @@ fn answer_tenant_with(
             eprintln!("refused: role_forbidden");
             return 2;
         }
-        let Ok(sites) = tenant_sites(tenant, scope, records) else {
+        let Ok(Found { sites, .. }) = read_sites(tenant, scope, records) else {
             eprintln!("could not read the site records");
             return 3;
         };
@@ -478,10 +581,12 @@ fn answer_tenant_with(
         eprintln!("not available yet");
         return 4;
     }
-    let Ok(sites) = tenant_sites(tenant, scope, records) else {
+    let Ok(Found { sites, unread }) = read_sites(tenant, scope, records) else {
         eprintln!("could not read the site records");
         return 3;
     };
+    // the whole host's count, the same for every customer: a number, never a name (afb95 r2 N2)
+    let unread = unread.len();
     // customer SSH keys (P4-a): the role came first, then whose the site is (the same
     // refusal as any other site); what the host does with them comes with the request
     // store and the asking member (DESIGN-p4a-entry r0), until then nothing is done: 3 as
@@ -498,11 +603,7 @@ fn answer_tenant_with(
     }
     match request {
         OwnerRequest::Sites => {
-            let list: Vec<Value> = sites
-                .iter()
-                .map(|(code, rec)| json!({ "site": code, "hosts": rec.get("hosts") }))
-                .collect();
-            println!("{}", json!({ "tenant_id": tenant, "sites": list }));
+            println!("{}", sites_view(tenant, &sites, unread));
             0
         }
         OwnerRequest::Usage => {
@@ -523,7 +624,7 @@ fn answer_tenant_with(
             println!(
                 "{}",
                 json!({
-                    "tenant_id": tenant, "sites": sites.len(), "measured": false,
+                    "tenant_id": tenant, "sites": sites.len(), "measured": false, "unread": unread,
                     "plan": { "cores": plan.cores, "memory_mb": plan.memory_mb, "disk_gb": plan.disk_gb },
                     "limits_total": { "cpu_x100": held.0, "memory_mb": held.1, "disk_gb": held.2 },
                 })
@@ -947,6 +1048,85 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("aib-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// DESIGN-site-seat-read-by-card r2 §8: a record that does not read at all is no customer's
+    /// to be told, so it is counted and passed over, never in the way of every customer.
+    #[test]
+    fn a_record_that_does_not_read_is_counted_not_in_everyones_way() {
+        let dir = scratch("unread");
+        record(&dir, "site2", 112, Some("t-aaa"));
+        record(&dir, "site3", 113, Some("t-aaa"));
+        record(&dir, "site4", 114, Some("t-bbb"));
+        std::fs::write(dir.join("site7.json"), "{\"site\": \"site7\", \"tenant_id\": ").unwrap();
+        std::fs::write(dir.join("site8.json"), "").unwrap();
+        std::fs::write(dir.join("site9.json"), [0xff, 0xfe, b'{']).unwrap();
+        let d = dir.to_str().unwrap();
+        let found = tenant_sites("t-aaa", None, d).unwrap();
+        let codes: Vec<&str> = found.sites.iter().map(|(c, _)| c.as_str()).collect();
+        assert_eq!(codes, ["site2", "site3"]);
+        assert_eq!(found.unread, ["site7.json", "site8.json", "site9.json"]);
+        // every request that lists the folder goes on
+        for line in ["sites", "usage", "site site2 ssh-key list"] {
+            assert_ne!(answer_tenant("t-aaa", None, d, line, ALL), 3, "{line}");
+        }
+        assert_eq!(answer_tenant("t-bbb", None, d, "sites", ALL), 0);
+        // the answer says how many, never which
+        let view = sites_view("t-aaa", &found.sites, found.unread.len()).to_string();
+        assert!(view.contains("\"unread\":3"), "{view}");
+        assert!(!view.contains("site7") && !view.contains("site9"), "{view}");
+        // with nothing unread it still says so
+        let none = sites_view("t-aaa", &found.sites, 0).to_string();
+        assert!(none.contains("\"unread\":0"), "{none}");
+        // a record of theirs that reads but is not a site's is still an error: left out, the
+        // site would be hidden from its owner
+        let rec = json!({"site": "site5", "ct": aib_cloud::site::EDGE_CT, "ip": "10.77.0.15",
+            "hosts": "site5.example.net", "wp": 1, "tenant_id": "t-aaa"});
+        std::fs::write(dir.join("site5.json"), rec.to_string()).unwrap();
+        assert!(tenant_sites("t-aaa", None, d).is_err());
+        assert_eq!(answer_tenant("t-aaa", None, d, "sites", ALL), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// DESIGN-site-seat-read-by-card r3 §10.1: a card's status reads its own site's record only.
+    #[test]
+    fn a_cards_status_reads_its_own_sites_record_only() {
+        let dir = scratch("one");
+        record(&dir, "site2", 112, Some("t-aaa"));
+        record(&dir, "site4", 114, Some("t-bbb"));
+        // another of the customer's own sites that is not a site's, and a file of nobody's
+        let rec = json!({"site": "site3", "ct": aib_cloud::site::EDGE_CT, "ip": "10.77.0.13",
+            "hosts": "site3.example.net", "wp": 1, "tenant_id": "t-aaa"});
+        std::fs::write(dir.join("site3.json"), rec.to_string()).unwrap();
+        std::fs::write(dir.join("site7.json"), "{").unwrap();
+        let d = dir.to_str().unwrap();
+        let opened = json!({"site": "site2", "state": "opened"});
+        let mut o = Recorder::new(Asked::Unavailable);
+        o.just_opened = Some(("site2", opened.clone()));
+        // the folder read whole would stop it (the customer's own record that is not a site's)
+        assert_eq!(
+            answer_tenant_with("t-aaa", None, d, "site site2 status", ALL, &mut o),
+            3
+        );
+        // its own record only: it reads
+        assert_eq!(status_of_one_with("t-aaa", "site2", d, ALL, &mut o), 0);
+        // the record is asked whose it is again
+        assert_eq!(status_of_one_with("t-aaa", "site4", d, ALL, &mut o), 2);
+        // its own record that does not read: could not, never someone else's answer
+        std::fs::write(dir.join("site6.json"), "{").unwrap();
+        assert_eq!(status_of_one_with("t-aaa", "site6", d, ALL, &mut o), 3);
+        // no record yet: how far its opening got, or refused
+        assert_eq!(status_of_one_with("t-aaa", "site9", d, ALL, &mut o), 2);
+        o.opening = Some(("site9", json!({"site": "site9", "state": "opening"})));
+        assert_eq!(status_of_one_with("t-aaa", "site9", d, ALL, &mut o), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Andy 11-10 / 11-11: a key bound to a customer reaches all of that customer's
     /// sites and nobody else's; roles are Ez2.PAGE's.
     #[test]
@@ -958,12 +1138,12 @@ mod tests {
         record(&dir, "site3", 113, Some("t-aaa"));
         record(&dir, "site4", 114, Some("t-bbb"));
         let d = dir.to_str().unwrap();
-        let mine = tenant_sites("t-aaa", None, d).unwrap();
+        let mine = tenant_sites("t-aaa", None, d).unwrap().sites;
         let codes: Vec<&str> = mine.iter().map(|(c, _)| c.as_str()).collect();
         assert_eq!(codes, ["site2", "site3"]);
         // a site whose record names no tenant belongs to no customer key, whatever the key is called
         record(&dir, "site5", 115, None);
-        assert!(tenant_sites("site5", None, d).unwrap().is_empty());
+        assert!(tenant_sites("site5", None, d).unwrap().sites.is_empty());
         assert_eq!(answer_tenant("site5", None, d, "site site5 status", ALL), 2);
         assert_eq!(answer_tenant("t-aaa", None, d, "sites", ALL), 0);
         assert_eq!(answer_tenant("t-aaa", None, d, "usage", ALL), 0);
@@ -1352,7 +1532,7 @@ mod tests {
         record(&dir, "site5", 115, None);
         let d = dir.to_str().unwrap();
         let codes = |scope: &[&str]| -> Vec<String> {
-            let sites = tenant_sites("t-aaa", Some(scope), d).unwrap();
+            let sites = tenant_sites("t-aaa", Some(scope), d).unwrap().sites;
             sites.into_iter().map(|(c, _)| c).collect()
         };
         assert_eq!(codes(&["site3"]), ["site3"]);

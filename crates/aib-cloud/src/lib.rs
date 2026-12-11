@@ -50,6 +50,7 @@ pub mod create;
 pub mod custom_domain;
 pub mod customer;
 pub mod edge;
+pub mod entryline;
 pub mod errsum;
 pub mod facts;
 pub mod fpkey;
