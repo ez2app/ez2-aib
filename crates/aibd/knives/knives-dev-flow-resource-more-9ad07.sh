@@ -78,12 +78,12 @@ kq $'            HeatRead::Unsupported | HeatRead::NotRunning => {\n            
    $'            HeatRead::Unsupported | HeatRead::NotRunning => {\n                c.hot = true;' \
    the_heat_is_a_level_and_no_guard_is_cannot_check
 # DRS15 (18992 L2) a turn written is not read back: aibd started again gives it again
-kq '                (p.turn, p.asked, p.since_ms, p.turn_ms) = (true, false, r.at_ms, r.at_ms);' \
-   '                (p.turn, p.asked, p.since_ms, p.turn_ms) = (false, false, r.at_ms, r.at_ms);' \
+kq '                (p.turn, p.asked, p.since_ms) = (true, false, r.at_ms);' \
+   '                (p.turn, p.asked, p.since_ms) = (false, false, r.at_ms);' \
    a_restart_works_the_same_queue_out_and_gives_no_turn_twice
 # DRS16 (§4) a seat waiting is asked at every wake, not once
-kq '    for p in q.places.iter().filter(|p| !p.asked) {' \
-   '    for p in q.places.iter() {' \
+kq '    for p in q.places.iter().filter(|p| !p.turn && !p.asked) {' \
+   '    for p in q.places.iter().filter(|p| !p.turn) {' \
    thirty_minutes_waiting_asks_once_and_an_answer_waits_thirty_more
 # DRS17 (§4) asked after an hour, not 30 minutes
 kq 'pub const WAIT_ASK_MS: i64 = 30 * 60 * 1000;' \
@@ -94,8 +94,8 @@ kq 'pub const MEDIAN_LEAST: usize = 3;' \
    'pub const MEDIAN_LEAST: usize = 2;' \
    a_queue_says_about_how_long_only_after_three_turns
 # DRS19 (§2 急件) the seat that gave its place up for an urgent task goes to the back
-kq '                (p.turn, p.stop_asked, p.front, p.asked) = (false, false, true, false);' \
-   '                (p.turn, p.stop_asked, p.front, p.asked) = (false, false, false, false);' \
+kq '                (p.turn, p.stop_asked, p.front, p.since_ms) = (false, false, true, r.at_ms);' \
+   '                (p.turn, p.stop_asked, p.front, p.since_ms) = (false, false, false, r.at_ms);' \
    urgent_asks_the_holder_to_stop_and_the_stopped_one_stands_first_again
 # DRS20 (§2 急件) the holder is asked to stop again at every urgent mark
 kq '            Some(h) if next.urgent && !h.urgent && !h.stop_asked => {' \
@@ -197,18 +197,6 @@ kq '    if freed > 0 {' \
 kq '                if next.lane == BUILD && merge_first.contains(&next.host) {' \
    '                if next.lane == BUILD && merge_first.contains(&next.host) && false {' \
    a_merge_goes_before_new_builds
-# DRS42 (18992 r1 L1) a turn held too long is never asked about
-kq '    let mut wait = WAIT_ASK_MS;' \
-   '    let mut wait = if p.turn { i64::MAX } else { WAIT_ASK_MS };' \
-   a_turn_held_too_long_is_asked_once_and_the_page_can_let_it_go
-# DRS43 (18992 r1 L1) the page's release is kept as an answer only: the turn stays held
-kq '        let kind = if word == RELEASE { Q_RELEASE } else { Q_ANSWERED };' \
-   '        let kind = if false { Q_RELEASE } else { Q_ANSWERED };' \
-   a_turn_held_too_long_is_asked_once_and_the_page_can_let_it_go
-# DRS44 (18992 r1 L1) a held turn takes a wait's answers (換機器 on a turn)
-kq '        if !fits.contains(&word) {' \
-   '        if !fits.contains(&word) && false {' \
-   a_turn_held_too_long_is_asked_once_and_the_page_can_let_it_go
 # DRS45 (18992 r1 ③) about how long reads every turn ever finished, not the last MEDIAN_LAST
 kq '                    if last.len() > MEDIAN_LAST {' \
    '                    if last.len() > MEDIAN_LAST && false {' \
@@ -247,7 +235,7 @@ for f, old in marks:
     if origs[f].count(old) != 1:
         print("KNIFE DRS0 control: pattern not found once; nothing changed"); sys.exit(2)
 runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_"],
-         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [32, 9]),
+         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [31, 9]),
         (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
          ["test flow::tests::"], [40])]
 ok = True
