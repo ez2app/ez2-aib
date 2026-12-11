@@ -1,6 +1,6 @@
 # AI Dev Flow API (`ai-dev-flow`, API 1)
 
-FLOW 1.1 part 1 (做法 r2) and 1.2 (做法 r3). The built-in plugin `ai-dev-flow`; the code is `crates/aibd/src/dev_flow.rs` (projects) and `crates/aibd/src/dev_flow_api.rs` (items, tickets, roles, the verdict).
+FLOW 1.1 part 1 (做法 r2), 1.2 (做法 r3) and 5.1.4, the tree by hand (甲段其餘 做法 r2 §A). The built-in plugin `ai-dev-flow`; the code is `crates/aibd/src/dev_flow.rs` (projects) and `crates/aibd/src/dev_flow_api.rs` (items, tickets, roles, the verdict).
 
 This file is a contract: a route, an act and an act's field listed here must exist in aibd (`dev_flow::tests::every_route_and_act_in_the_doc_exists`, `dev_flow_api::tests::every_route_act_and_field_in_the_doc_exists`). Entries are only added, never taken away or renamed; a field added to an act is not a break.
 
@@ -17,6 +17,8 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_ticket_file` | yes (the author is `person`) | only on an item it is named on: a claim or a done when it writes the item, a review when it reviews it; else 403 `not_assigned` |
 | `act dev_flow_item_assign` | yes | 403 `page_only` |
 | `act dev_flow_accept` | yes (`ok` and `not_ok`) | 403 `page_only` |
+| `act dev_flow_item_move` | yes | 403 `page_only` |
+| `act dev_flow_item_skip` | yes | 403 `page_only` |
 
 - A user folder page and a pairing carried over an update get 403 `page_only` on every act.
 - A host seat's and a site seat's token are refused before this by their own closed lists (no `dev_flow_*` act on either).
@@ -76,11 +78,18 @@ Body: `{"type": "dev_flow_project_create", "name": text, "idem_key": text}`; no 
 | `level` | number | 1 under the project, at most 3 |
 | `ord` | number | its place among its siblings, from 1 |
 | `name` | text | 1-200 characters |
-| `how_to_test` | text | 1-4000 characters, lines allowed |
+| `how_to_test` | text | 1-4000 characters, lines allowed; the lines of `tests` in force, one a line |
 | `est_min` | number or null | expected minutes, 1-10000 |
-| `skip_at`, `skip_why` | text or null | |
+| `skip_at`, `skip_why` | text or null | when and why the item was put aside (先不做); null while it is not |
 | `ruleset` | text or null | null: the project's |
-| `rev` | number | 1 when added, one more each edit |
+| `rev` | number | 1 when added, one more each edit and when put aside (a move leaves it) |
+| `tests` | array | 怎麼試 a line a number: `[{"n": number, "text": text}, ...]` by `n` (see below) |
+
+### The lines of 怎麼試 (`tests`)
+
+- An item's `how_to_test` is kept a line a row, each under a number `n` of that item; the first lines are numbered from 1 in their order, blank lines left out (a file written before is numbered so when it opens).
+- A number stays with its line: its text may change and the number does not. A line taken off leaves its number empty; no line is numbered again, and a new line takes the next number the item never had. So "line 3" means the same line for good (3.1's 「同一行」 is this number).
+- Rows are only added: a changed line is a new row under the same number, a line taken off a row that says so.
 
 ## A ticket
 
@@ -91,6 +100,10 @@ Body: `{"type": "dev_flow_project_create", "name": text, "idem_key": text}`; no 
 `{id, item, role, seat, active, set_by, at}`: `role` is `write` or `review`; rows are only added. The seats in a role are each seat's last row in it, when that row is `active`. Several seats may review one item.
 
 ## Routes past a project
+
+### `GET /api/v1/dev-flow/projects/{id}/items`
+
+`{"project": id, "tree_rev": number, "items": [item, ...]}`: every item of the project with its `tests`, by level, then parent, then `ord`, read at the same moment as `tree_rev` (send that `tree_rev` with a move). 404 `not_found` for no such project.
 
 ### `GET /api/v1/dev-flow/items/{id}`
 
@@ -110,7 +123,7 @@ Body: `{"type": "dev_flow_project_create", "name": text, "idem_key": text}`; no 
 
 ## Acts past a project
 
-Every act takes `idem_key` (1-64 printable ASCII characters), kept per caller: the page's key and a seat's are never each other's. The same caller with the same key and body gets the first answer again and nothing is written; another body is 409 `idem_conflict`. Kept under the key: a write done, and a refusal that says the request is wrong (`revision_mismatch`, `too_deep`, `reviewer_is_author`, `reviewer_is_writer`). Not kept: a refusal of the moment (`not_found`, `not_assigned`, `no_done_ticket`, `content_changed`) and anything the owner's window says. A key no act takes is 400 `unknown_field`.
+Every act takes `idem_key` (1-64 printable ASCII characters), kept per caller: the page's key and a seat's are never each other's. The same caller with the same key and body gets the first answer again and nothing is written; another body is 409 `idem_conflict`. Kept under the key: a write done, and a refusal that says the request is wrong (`revision_mismatch`, `too_deep`, `reviewer_is_author`, `reviewer_is_writer`, `item_cycle`, `already_skipped`, `test_line_missing`). Not kept: a refusal of the moment (`not_found`, `not_assigned`, `no_done_ticket`, `content_changed`) and anything the owner's window says. A key no act takes is 400 `unknown_field`.
 
 ### `act dev_flow_item_add`
 
@@ -118,7 +131,26 @@ Fields: `field dev_flow_item_add.type`, `field dev_flow_item_add.project`, `fiel
 
 ### `act dev_flow_item_edit`
 
-Fields: `field dev_flow_item_edit.type`, `field dev_flow_item_edit.item`, `field dev_flow_item_edit.rev`, `field dev_flow_item_edit.name`, `field dev_flow_item_edit.how_to_test`, `field dev_flow_item_edit.est_min`, `field dev_flow_item_edit.idem_key`; at least one of name, how_to_test and est_min. 200 `{"item": item}`; 409 `revision_mismatch` with `expected_revision` (the rev now).
+Fields: `field dev_flow_item_edit.type`, `field dev_flow_item_edit.item`, `field dev_flow_item_edit.rev`, `field dev_flow_item_edit.name`, `field dev_flow_item_edit.how_to_test`, `field dev_flow_item_edit.est_min`, `field dev_flow_item_edit.tests`, `field dev_flow_item_edit.idem_key`; at least one of name, how_to_test, est_min and tests. 200 `{"item": item}`; 409 `revision_mismatch` with `expected_revision` (the rev now).
+
+- `tests`: every line wanted after the edit, `[{"n": number, "text": text}, ...]`; a line with `n` keeps that number (its text may change), a line without `n` is new and takes the next number the item never had, a line in force left out is taken off (its number stays empty). Each `text` 1-4000 characters, no space at either end, no line break, control or direction character; at least one line, 4000 characters in all (400 `how_to_test`); each `n` 1 or more and named once (400 `invalid_request`); an `n` not in force is 409 `test_line_missing` with `line`, nothing changed. A key a line does not take is 400 `unknown_field`.
+- `how_to_test` and `tests` are not sent together (400 `invalid_request`). `how_to_test` alone is cut into lines: a line with the very text of a line in force keeps its number, any other is new, a line in force not in it is taken off.
+
+### `act dev_flow_item_move`
+
+Fields: `field dev_flow_item_move.type`, `field dev_flow_item_move.item`, `field dev_flow_item_move.parent` (optional; left out or null: under the project), `field dev_flow_item_move.position` (its place among its new siblings, 1 the first; past the last, the last), `field dev_flow_item_move.tree_rev` (the project's, as read), `field dev_flow_item_move.idem_key`. The page only.
+
+- 200 `{"item": item}`: the item and what is under it moved together; both lists of siblings placed 1, 2, … again; the project's `tree_rev` one more; the item's `rev` stays.
+- 409 `revision_mismatch` with `expected_revision` (the project's tree_rev now) when the tree changed since it was read: two pages that read the same tree and move two items under each other, the second is refused. Read the tree again.
+- 409 `item_cycle`: under itself, or under an item that sits under it. Checked in the same transaction as the move.
+- 400 `too_deep`: the item or what is under it would sit more than 3 levels under the project. 400 `position` (below 1); 404 `not_found` (no such item, or a parent not in the same project).
+
+### `act dev_flow_item_skip`
+
+Fields: `field dev_flow_item_skip.type`, `field dev_flow_item_skip.item`, `field dev_flow_item_skip.rev`, `field dev_flow_item_skip.why` (1-200 characters, no space at either end, no control character; 400 `why`), `field dev_flow_item_skip.idem_key`. The page only.
+
+- 200 `{"item": item}` with `skip_at` (the time of the request) and `skip_why`; `rev` one more. The item is never deleted and nothing under it changes.
+- 409 `revision_mismatch` with `expected_revision`; 409 `already_skipped` (put aside already). This part has no way back from 先不做 (§A names time and reason only).
 
 ### `act dev_flow_ticket_file`
 
@@ -149,4 +181,4 @@ On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project
 | `dev_flow.ticket.filed` | `{"project_id", "item_id", "ticket_id", "kind", "at"}` (a verdict too, `kind` `verdict`) |
 | `dev_flow.step.moved` | `{"project_id", "item_id", "step_id", "from", "to", "at"}` |
 
-Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing and naming on items writes no event.
+Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing, moving, putting aside and naming on items writes no event.

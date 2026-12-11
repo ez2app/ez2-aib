@@ -31,6 +31,15 @@
 //! aibd's fixed words and the hash's first 8 characters before any name ([`accept_object`],
 //! afb95 L2). No window on this machine (Linux, the switch off): 403 `owner_check_unavailable`
 //! and nothing changes (R25). The verdict `not_ok` asks no window.
+//!
+//! **The tree by hand** (FLOW 甲段其餘 做法 r2 §A, 5.1.4; 18992 r1 核過): the page builds the
+//! project's levels, moves an item (`dev_flow_item_move`, with the project's `tree_rev`; under
+//! itself or anything under it is refused in the file's transaction), puts one aside
+//! (`dev_flow_item_skip`: time and reason, the item stays) and keeps 怎麼試 a line a number
+//! (`tests` of `dev_flow_item_edit`: a number stays with its line, one taken off stays empty;
+//! 3.1 r2's 「同一行」 is this number). All page only. `GET /api/v1/dev-flow/projects/{id}/items`
+//! reads the tree with its tree_rev. Answers carry codes and numbers only; the page has the
+//! words (R22).
 
 use crate::api::AppState;
 use crate::dev_flow::{
@@ -41,8 +50,8 @@ use crate::guard::{request_id, Caller};
 use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
 use aib_store::flow::{
-    Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemRow, NewItem, NewRole, NewTicket, ReqKey,
-    Role, RoleRow, SpanRow, StepRow, TicketKind, TicketRow, Wrote,
+    Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip, NewItem, NewRole,
+    NewTicket, ReqKey, Role, RoleRow, SpanRow, StepRow, TestEdit, TicketKind, TicketRow, Wrote,
 };
 use aib_store::Store;
 use axum::extract::Path as UrlPath;
@@ -67,24 +76,32 @@ pub const ITEM_ASSIGN: &str = "dev_flow_item_assign";
 pub const ACCEPT: &str = "dev_flow_accept";
 /// The owner check's operation of the verdict 對 (on [`crate::owner_ok::WIRED`]).
 pub const OP_ACCEPT: &str = "dev_flow.accept";
+/// Put an item under another, or in another place among its siblings, at the project's
+/// tree_rev (page only; 甲段其餘 §A).
+pub const ITEM_MOVE: &str = "dev_flow_item_move";
+/// Put an item aside (先不做) with its reason, at its rev (page only; 甲段其餘 §A).
+pub const ITEM_SKIP: &str = "dev_flow_item_skip";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 6] = [
+pub const READS: [&str; 7] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
     crate::guard::DEV_FLOW_ITEM_TICKETS,
     crate::guard::DEV_FLOW_ITEM_STEPS,
     crate::guard::DEV_FLOW_ITEM_SPANS,
+    crate::guard::DEV_FLOW_PROJECT_ITEMS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 6] = [
+pub const ACTS: [&str; 8] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
     TICKET_FILE,
     ITEM_ASSIGN,
     ACCEPT,
+    ITEM_MOVE,
+    ITEM_SKIP,
 ];
 
 /// A new item's id: this and 16 hex digits.
@@ -122,16 +139,20 @@ pub enum FlowAct {
     TicketFile,
     ItemAssign,
     Accept,
+    ItemMove,
+    ItemSkip,
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 6] = [
+    pub const ALL: [FlowAct; 8] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
         FlowAct::TicketFile,
         FlowAct::ItemAssign,
         FlowAct::Accept,
+        FlowAct::ItemMove,
+        FlowAct::ItemSkip,
     ];
 
     pub fn name(self) -> &'static str {
@@ -142,6 +163,8 @@ impl FlowAct {
             FlowAct::TicketFile => TICKET_FILE,
             FlowAct::ItemAssign => ITEM_ASSIGN,
             FlowAct::Accept => ACCEPT,
+            FlowAct::ItemMove => ITEM_MOVE,
+            FlowAct::ItemSkip => ITEM_SKIP,
         }
     }
 
@@ -172,6 +195,8 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::ItemEdit => WhoMay::PageOnly,
         FlowAct::ItemAssign => WhoMay::PageOnly,
         FlowAct::Accept => WhoMay::PageOnly,
+        FlowAct::ItemMove => WhoMay::PageOnly,
+        FlowAct::ItemSkip => WhoMay::PageOnly,
     }
 }
 
@@ -412,17 +437,42 @@ fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "content_changed",
             "a done ticket was filed after the window was asked; press again",
         ),
+        FlowRefused::TreeStale(_) => (
+            StatusCode::CONFLICT,
+            "revision_mismatch",
+            "the project's tree changed since it was read; read it again",
+        ),
+        FlowRefused::Cycle => (
+            StatusCode::CONFLICT,
+            "item_cycle",
+            "an item does not go under itself or under an item under it",
+        ),
+        FlowRefused::AlreadySkipped => (
+            StatusCode::CONFLICT,
+            "already_skipped",
+            "this item is put aside already",
+        ),
+        FlowRefused::LineMissing(_) => (
+            StatusCode::CONFLICT,
+            "test_line_missing",
+            "a line of how_to_test named by its number is not there; read it again",
+        ),
     };
     let mut v = json!({ "code": code, "message": message });
-    if let FlowRefused::Stale(rev) = r {
+    if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
         v["expected_revision"] = json!(rev);
+    }
+    if let FlowRefused::LineMissing(n) = r {
+        v["line"] = json!(n);
     }
     (status, v)
 }
 
 /// The refusals kept under the request's key (做法 r3 §2A, 18992 r2 L1): those that say the
-/// request itself is wrong. One of the moment (no such item or project yet, a seat not named
-/// yet, no done ticket yet, a done ticket filed since) is not: the same key may pass later.
+/// request itself is wrong (a move, a put aside or a line at a rev or tree_rev that has moved
+/// on is answered the same way for good). One of the moment (no such item or project yet, a
+/// seat not named yet, no done ticket yet, a done ticket filed since) is not: the same key may
+/// pass later.
 fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
     match r {
         FlowRefused::Stale(_) => KeptUnderKey::Yes,
@@ -434,6 +484,10 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::NotAssigned => KeptUnderKey::No,
         FlowRefused::NoDoneTicket => KeptUnderKey::No,
         FlowRefused::DoneChanged => KeptUnderKey::No,
+        FlowRefused::TreeStale(_) => KeptUnderKey::Yes,
+        FlowRefused::Cycle => KeptUnderKey::Yes,
+        FlowRefused::AlreadySkipped => KeptUnderKey::Yes,
+        FlowRefused::LineMissing(_) => KeptUnderKey::Yes,
     }
 }
 
@@ -491,6 +545,11 @@ fn item_json(i: &ItemRow) -> Value {
         "skip_why": i.skip_why,
         "ruleset": i.ruleset,
         "rev": i.rev,
+        "tests": i
+            .tests
+            .iter()
+            .map(|l| json!({ "n": l.n, "text": l.text }))
+            .collect::<Vec<_>>(),
     })
 }
 
@@ -623,6 +682,23 @@ fn spans_answer(on: bool, opened: Opened, id: &str) -> Said {
     Ok((StatusCode::OK, json!({ "spans": all })))
 }
 
+/// The project's items with the tree_rev they were read at (one moment), or 404.
+fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {
+    let db = gate(on, opened)?;
+    let Some(t) = db.tree(id).map_err(read_failed)? else {
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such project",
+        ));
+    };
+    let items: Vec<Value> = t.items.iter().map(item_json).collect();
+    Ok((
+        StatusCode::OK,
+        json!({ "project": t.project.id, "tree_rev": t.project.tree_rev, "items": items }),
+    ))
+}
+
 /// One read, off the async threads.
 async fn read_off(id: String, f: fn(bool, Opened, &str) -> Said) -> Response {
     let got = tokio::task::spawn_blocking(move || f(plugin_on(), opened(), &id)).await;
@@ -633,6 +709,12 @@ async fn read_off(id: String, f: fn(bool, Opened, &str) -> Said) -> Response {
 /// and who writes and reviews it.
 pub async fn item(UrlPath(id): UrlPath<String>) -> Response {
     read_off(id, item_answer).await
+}
+
+/// `GET /api/v1/dev-flow/projects/{id}/items`: the project's tree_rev and every item of it
+/// with its lines of 怎麼試, by level, parent and place.
+pub async fn project_items(UrlPath(id): UrlPath<String>) -> Response {
+    read_off(id, project_items_answer).await
 }
 
 /// `GET /api/v1/dev-flow/items/{id}/tickets`: every ticket, in the order filed.
@@ -669,7 +751,8 @@ struct ItemAddBody {
     idem_key: String,
 }
 
-/// `dev_flow_item_edit`'s body: at least one of name, how_to_test and est_min.
+/// `dev_flow_item_edit`'s body: at least one of name, how_to_test, est_min and tests;
+/// how_to_test and tests not both.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ItemEditBody {
@@ -683,6 +766,47 @@ struct ItemEditBody {
     how_to_test: Option<String>,
     #[serde(default)]
     est_min: Option<i64>,
+    /// Every line of 怎麼試 wanted, in force after the edit (甲段其餘 §A).
+    #[serde(default)]
+    tests: Option<Vec<TestLineBody>>,
+    idem_key: String,
+}
+
+/// One line of `tests`: `n` a line in force (its number stays; its text may change), none a
+/// new line (it takes the next number the item never had).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TestLineBody {
+    #[serde(default)]
+    n: Option<i64>,
+    text: String,
+}
+
+/// `dev_flow_item_move`'s body: under `parent` (left out or null: under the project) at
+/// `position` among its new siblings (1 the first; past the last, the last), if the project is
+/// still at `tree_rev`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemMoveBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+    #[serde(default)]
+    parent: Option<String>,
+    position: i64,
+    tree_rev: i64,
+    idem_key: String,
+}
+
+/// `dev_flow_item_skip`'s body: the item put aside at its `rev`, and why.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemSkipBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+    rev: i64,
+    why: String,
     idem_key: String,
 }
 
@@ -730,10 +854,12 @@ struct AcceptBody {
 }
 
 const ADD_TAKES: &str = "type, project, parent, name, how_to_test, est_min, idem_key";
-const EDIT_TAKES: &str = "type, item, rev, name, how_to_test, est_min, idem_key";
+const EDIT_TAKES: &str = "type, item, rev, name, how_to_test, est_min, tests, idem_key";
 const FILE_TAKES: &str = "type, item, kind, body, idem_key";
 const ASSIGN_TAKES: &str = "type, item, role, seat, cancel, idem_key";
 const ACCEPT_TAKES: &str = "type, item, verdict, ticket, idem_key";
+const MOVE_TAKES: &str = "type, item, parent, position, tree_rev, idem_key";
+const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
 
 /// `body` as the act's own type: a key it does not take is 400 `unknown_field` (R29), any other
 /// shape 400 `invalid_request`.
@@ -776,6 +902,45 @@ fn how_to_test_ok(s: &str) -> bool {
     let n = s.chars().count();
     let odd = |c: char| (c.is_control() && c != '\n') || aib_plugin::info::is_direction_control(c);
     (1..=HOW_TO_TEST_MAX).contains(&n) && !s.trim().is_empty() && !s.chars().any(odd)
+}
+
+/// A line of 怎麼試 as `tests` sends it: 1-[`HOW_TO_TEST_MAX`] characters, no space at either
+/// end, no line break, control or direction character.
+fn test_line_ok(s: &str) -> bool {
+    let n = s.chars().count();
+    let odd = |c: char| c.is_control() || aib_plugin::info::is_direction_control(c);
+    (1..=HOW_TO_TEST_MAX).contains(&n) && s.trim() == s && !s.chars().any(odd)
+}
+
+/// `tests` as the file takes them: at least one line, each as [`test_line_ok`], all of them
+/// within [`HOW_TO_TEST_MAX`] characters with their line breaks; each number 1 or more and
+/// named once.
+fn tests_of(lines: &[TestLineBody]) -> Result<Vec<TestEdit>, Refused> {
+    let total: usize = lines.iter().map(|l| l.text.chars().count() + 1).sum();
+    let all_ok = lines.iter().all(|l| test_line_ok(&l.text));
+    if lines.is_empty() || !all_ok || total > HOW_TO_TEST_MAX + 1 {
+        return Err(bad(
+            "how_to_test",
+            "how_to_test is 1 or more lines, 1-4000 characters in all",
+        ));
+    }
+    let mut seen: Vec<i64> = Vec::new();
+    for n in lines.iter().filter_map(|l| l.n) {
+        if n < 1 || seen.contains(&n) {
+            return Err(bad(
+                "invalid_request",
+                "a line's n is 1 or more and named once",
+            ));
+        }
+        seen.push(n);
+    }
+    Ok(lines
+        .iter()
+        .map(|l| TestEdit {
+            n: l.n,
+            text: l.text.clone(),
+        })
+        .collect())
 }
 
 fn est_ok(m: i64) -> bool {
@@ -863,8 +1028,17 @@ fn edit_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     if !id_ok(&b.item) {
         return Err(bad("invalid_request", "item is an id"));
     }
-    if b.name.is_none() && b.how_to_test.is_none() && b.est_min.is_none() {
+    let to_change = [
+        b.name.is_some(),
+        b.how_to_test.is_some(),
+        b.est_min.is_some(),
+        b.tests.is_some(),
+    ];
+    if !to_change.contains(&true) {
         return Err(bad("invalid_request", "nothing to change"));
+    }
+    if b.how_to_test.is_some() && b.tests.is_some() {
+        return Err(bad("invalid_request", "how_to_test or tests, not both"));
     }
     if b.name.as_deref().is_some_and(|n| !name_ok(n)) {
         return Err(bad(
@@ -878,15 +1052,63 @@ fn edit_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     if b.est_min.is_some_and(|m| !est_ok(m)) {
         return Err(bad("est_min", "est_min is 1-10000 minutes"));
     }
+    let tests = b.tests.as_deref().map(tests_of).transpose()?;
     let e = ItemEdit {
         id: b.item,
         rev: b.rev,
         name: b.name,
         how_to_test: b.how_to_test,
         est_min: b.est_min,
+        tests,
     };
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     let w = db.edit_item(e, key, kept, item_done).map_err(read_failed)?;
+    wrote(w, |row| json!({ "item": item_json(&row) }))
+}
+
+/// A move of the tree: the file checks the tree_rev, loops and depth in its transaction.
+fn move_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: ItemMoveBody = parse(body, MOVE_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.item) || b.parent.as_deref().is_some_and(|p| !id_ok(p)) {
+        return Err(bad("invalid_request", "item and parent are ids"));
+    }
+    if b.position < 1 {
+        return Err(bad("position", "position is 1 or more"));
+    }
+    let m = ItemMove {
+        id: b.item,
+        parent: b.parent,
+        position: b.position,
+        tree_rev: b.tree_rev,
+    };
+    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    let w = db.move_item(m, key, kept, item_done).map_err(read_failed)?;
+    wrote(w, |row| json!({ "item": item_json(&row) }))
+}
+
+/// 先不做: the time is the request's, the reason the person's; the item stays.
+fn skip_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: ItemSkipBody = parse(body, SKIP_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.item) {
+        return Err(bad("invalid_request", "item is an id"));
+    }
+    if !name_ok(&b.why) {
+        return Err(bad(
+            "why",
+            "why is 1-200 characters, trimmed, no control characters",
+        ));
+    }
+    let s = ItemSkip {
+        id: b.item,
+        rev: b.rev,
+        why: b.why,
+    };
+    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    let w = db.skip_item(s, key, kept, item_done).map_err(read_failed)?;
     wrote(w, |row| json!({ "item": item_json(&row) }))
 }
 
@@ -1103,6 +1325,8 @@ fn page_answer(act: FlowAct, cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fr
         FlowAct::TicketFile => file_answer(cx, Filer::Person, &who.key, body, fresh),
         FlowAct::ItemAssign => assign_answer(cx, &who.key, body, fresh),
         FlowAct::Accept => accept_answer(cx, who, body, fresh),
+        FlowAct::ItemMove => move_answer(cx, &who.key, body, fresh),
+        FlowAct::ItemSkip => skip_answer(cx, &who.key, body, fresh),
     }
 }
 
@@ -1115,6 +1339,8 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::TicketFile => TICKET_ID_PREFIX,
         FlowAct::ItemAssign => ROLE_ID_PREFIX,
         FlowAct::Accept => TICKET_ID_PREFIX,
+        FlowAct::ItemMove => ITEM_ID_PREFIX,
+        FlowAct::ItemSkip => ITEM_ID_PREFIX,
     }
 }
 
@@ -1751,6 +1977,8 @@ mod tests {
             FlowAct::TicketFile => known(parse::<TicketBody>(&body, FILE_TAKES).map(drop)),
             FlowAct::ItemAssign => known(parse::<AssignBody>(&body, ASSIGN_TAKES).map(drop)),
             FlowAct::Accept => known(parse::<AcceptBody>(&body, ACCEPT_TAKES).map(drop)),
+            FlowAct::ItemMove => known(parse::<ItemMoveBody>(&body, MOVE_TAKES).map(drop)),
+            FlowAct::ItemSkip => known(parse::<ItemSkipBody>(&body, SKIP_TAKES).map(drop)),
         }
     }
 
@@ -2122,5 +2350,281 @@ mod tests {
                 "reason: window_kept {s:?}"
             );
         }
+    }
+
+    // ---- 甲段其餘 §A (5.1.4): the tree by hand ----
+
+    fn add_under(project: &str, parent: &str, name: &str, key: &str) -> Value {
+        let mut b = add(project, name, key);
+        b["parent"] = json!(parent);
+        b
+    }
+
+    fn move_to(item: &str, parent: Option<&str>, position: i64, tree_rev: i64, key: &str) -> Value {
+        json!({
+            "type": ITEM_MOVE,
+            "item": item,
+            "parent": parent,
+            "position": position,
+            "tree_rev": tree_rev,
+            "idem_key": key,
+        })
+    }
+
+    fn skip(item: &str, rev: i64, why: &str, key: &str) -> Value {
+        json!({ "type": ITEM_SKIP, "item": item, "rev": rev, "why": why, "idem_key": key })
+    }
+
+    fn lines(item: &str, rev: i64, tests: Value, key: &str) -> Value {
+        json!({ "type": ITEM_EDIT, "item": item, "rev": rev, "tests": tests, "idem_key": key })
+    }
+
+    fn id_of(s: Said) -> String {
+        text(&ok(s)["item"]["id"])
+    }
+
+    fn tree_rev_of(h: &Here, project: &str) -> i64 {
+        let v = ok(project_items_answer(true, Ok(h.db.clone()), project));
+        v["tree_rev"].as_i64().expect("reason: no_tree_rev")
+    }
+
+    /// The numbers of an item's lines as the answer gives them.
+    fn numbers(item: &Value) -> Vec<i64> {
+        let all = item["tests"].as_array().expect("reason: no_tests");
+        all.iter().filter_map(|l| l["n"].as_i64()).collect()
+    }
+
+    /// 甲段其餘 §A 1: The spec's 怎麼試: three levels built by hand, put in another order, one put
+    /// aside (先不做) with its reason; all of it is there after the file is opened again.
+    #[test]
+    fn three_levels_reordered_and_put_aside_are_there_after_a_reopen() {
+        let h = here();
+        let p = h.project();
+        let small = id_of(h.page(&add(&p, "small", "a1")));
+        let other = id_of(h.page(&add(&p, "other", "a2")));
+        let task = id_of(h.page(&add_under(&p, &small, "task", "a3")));
+        let step = id_of(h.page(&add_under(&p, &task, "step", "a4")));
+        let read = tree_rev_of(&h, &p);
+        ok(h.page(&move_to(&other, None, 1, read, "m1")));
+        let put = ok(h.page(&skip(&step, 1, "after the demo", "s1")));
+        assert_eq!(put["item"]["skip_why"], "after the demo");
+        assert_eq!(put["item"]["skip_at"], AT, "reason: skip_time_not_written");
+        let path = h.db.path().to_path_buf();
+        let Here { db, _dir, .. } = h;
+        drop(db);
+        let again = crate::dev_flow::open_at(&path).expect("reopen");
+        let v = ok(project_items_answer(true, Ok(again), &p));
+        let rows = v["items"].as_array().expect("items");
+        let shape: Vec<Value> = rows
+            .iter()
+            .map(|i| json!([i["name"], i["level"], i["ord"], i["skip_why"]]))
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                json!(["other", 1, 1, null]),
+                json!(["small", 1, 2, null]),
+                json!(["task", 2, 1, null]),
+                json!(["step", 3, 1, "after the demo"]),
+            ],
+            "reason: not_there_after_a_reopen"
+        );
+    }
+
+    /// 甲段其餘 §A 2: Two pages read the same tree_rev and move two items under each other: the
+    /// first moves, the second is 409 `revision_mismatch` (kept under its key) and nothing more
+    /// moves; read again, the same move is refused in the file's transaction (`item_cycle`).
+    #[test]
+    fn two_pages_moving_items_under_each_other_the_second_is_refused() {
+        let h = here();
+        let p = h.project();
+        let a = id_of(h.page(&add(&p, "a", "a1")));
+        let b = id_of(h.page(&add(&p, "b", "a2")));
+        let read = tree_rev_of(&h, &p);
+        ok(h.page(&move_to(&a, Some(b.as_str()), 1, read, "m1")));
+        let second = h.page(&move_to(&b, Some(a.as_str()), 1, read, "m2"));
+        assert_eq!(
+            code(&second),
+            (StatusCode::CONFLICT, "revision_mismatch".to_owned()),
+            "reason: second_move_taken"
+        );
+        if let Ok((_, v)) = &second {
+            assert_eq!(v["expected_revision"], read + 1);
+        }
+        assert!(
+            h.db.request(PAGE, "m2").expect("request").is_some(),
+            "reason: stale_move_not_kept"
+        );
+        let now = tree_rev_of(&h, &p);
+        let looped = h.page(&move_to(&b, Some(a.as_str()), 1, now, "m3"));
+        assert_eq!(
+            code(&looped),
+            (StatusCode::CONFLICT, "item_cycle".to_owned()),
+            "reason: loop_taken"
+        );
+        let b_row = h.db.item(&b).expect("read").expect("b");
+        assert_eq!(b_row.parent, None, "reason: b_moved");
+        assert_eq!(tree_rev_of(&h, &p), now, "reason: refused_move_wrote");
+    }
+
+    /// 甲段其餘 §A 3: A seat's token sends none of the hand's acts: 403 `page_only`, nothing
+    /// changes; the page's arm and the version's list have them.
+    #[test]
+    fn a_seat_sends_none_of_the_hand_acts() {
+        let h = here();
+        let p = h.project();
+        let item = id_of(h.page(&add(&p, "mine", "a1")));
+        ok(h.page(&assign(&item, "write", A, "w")));
+        let read = tree_rev_of(&h, &p);
+        let bodies = [
+            move_to(&item, None, 1, read, "s1"),
+            skip(&item, 2, "no", "s2"),
+            lines(&item, 2, json!([{ "n": 1, "text": "x" }]), "s3"),
+        ];
+        for b in &bodies {
+            let got = code(&h.seat(A, b));
+            assert_eq!(got, (StatusCode::FORBIDDEN, "page_only".to_owned()), "{b}");
+        }
+        let row = h.db.item(&item).expect("read").expect("item");
+        assert_eq!((row.rev, row.skip_at), (1, None), "reason: seat_changed_it");
+        assert_eq!(tree_rev_of(&h, &p), read);
+        for act in [FlowAct::ItemMove, FlowAct::ItemSkip] {
+            assert_eq!(
+                who_may(act),
+                WhoMay::PageOnly,
+                "reason: who_may {}",
+                act.name()
+            );
+            assert!(crate::seat_input::PAGE_ACTS.contains(&act.name()));
+            assert!(ACTS.contains(&act.name()));
+        }
+    }
+
+    /// 甲段其餘 §A 4: 怎麼試 a line a number: the middle line taken off, the others keep theirs;
+    /// a new line takes a number the item never had; a number not there is 409
+    /// `test_line_missing`; the item read again shows the same.
+    #[test]
+    fn taking_a_middle_line_off_keeps_the_other_numbers() {
+        let h = here();
+        let p = h.project();
+        let mut b = add(&p, "lines", "a1");
+        b["how_to_test"] = json!("open it\nclick go\nsee the list");
+        let v = ok(h.page(&b));
+        let item = text(&v["item"]["id"]);
+        assert_eq!(numbers(&v["item"]), [1, 2, 3]);
+        let two = json!([{ "n": 1, "text": "open it" }, { "n": 3, "text": "see the list" }]);
+        let v = ok(h.page(&lines(&item, 1, two, "e1")));
+        assert_eq!(numbers(&v["item"]), [1, 3], "reason: numbers_moved");
+        assert_eq!(v["item"]["how_to_test"], "open it\nsee the list");
+        let three = json!([
+            { "n": 1, "text": "open it" },
+            { "n": 3, "text": "see the whole list" },
+            { "text": "close it" }
+        ]);
+        let v = ok(h.page(&lines(&item, 2, three, "e2")));
+        assert_eq!(numbers(&v["item"]), [1, 3, 4], "reason: number_given_again");
+        assert_eq!(v["item"]["tests"][1]["text"], "see the whole list");
+        let gone = h.page(&lines(&item, 3, json!([{ "n": 2, "text": "x" }]), "e3"));
+        assert_eq!(
+            code(&gone),
+            (StatusCode::CONFLICT, "test_line_missing".to_owned())
+        );
+        let read = ok(item_answer(true, Ok(h.db.clone()), &item));
+        assert_eq!(numbers(&read["item"]), [1, 3, 4]);
+    }
+
+    /// 甲段其餘 §A 5 (R29): A key the hand's acts do not take is 400 `unknown_field`, a line of
+    /// `tests` too; a bad position, reason, line or both how_to_test and tests: 400, nothing
+    /// written.
+    #[test]
+    fn a_key_the_hand_acts_do_not_take_is_unknown_field() {
+        let h = here();
+        let p = h.project();
+        let item = id_of(h.page(&add(&p, "one", "a1")));
+        let read = tree_rev_of(&h, &p);
+        for b in [
+            move_to(&item, None, 1, read, "x1"),
+            skip(&item, 1, "later", "x2"),
+            lines(&item, 1, json!([{ "n": 1, "text": "x" }]), "x3"),
+        ] {
+            let mut extra = b.clone();
+            extra["extra"] = json!(1);
+            let got = code(&h.page(&extra));
+            assert_eq!(
+                got,
+                (StatusCode::BAD_REQUEST, "unknown_field".to_owned()),
+                "reason: extra_key_taken {b}"
+            );
+        }
+        let in_line = lines(&item, 1, json!([{ "n": 1, "text": "x", "extra": 1 }]), "x4");
+        assert_eq!(code(&h.page(&in_line)).1, "unknown_field");
+        let mut both = lines(&item, 1, json!([{ "text": "x" }]), "x5");
+        both["how_to_test"] = json!("x");
+        let bad_ones = [
+            (move_to(&item, None, 0, read, "x6"), "position"),
+            (skip(&item, 1, "", "x7"), "why"),
+            (lines(&item, 1, json!([]), "x8"), "how_to_test"),
+            (lines(&item, 1, json!([{ "text": "a\nb" }]), "x9"), "how_to_test"),
+            (lines(&item, 1, json!([{ "n": 0, "text": "x" }]), "xa"), "invalid_request"),
+            (both, "invalid_request"),
+        ];
+        for (b, want) in bad_ones {
+            let got = code(&h.page(&b));
+            assert_eq!(got, (StatusCode::BAD_REQUEST, want.to_owned()), "{b}");
+        }
+        let row = h.db.item(&item).expect("read").expect("item");
+        assert_eq!((row.rev, row.skip_at), (1, None), "reason: bad_body_wrote");
+        assert_eq!(tree_rev_of(&h, &p), read);
+    }
+
+    /// 甲段其餘 §A 6 (R11): The same key and body moves and puts aside once and answers the
+    /// first answer again; another body under it is 409 `idem_conflict`.
+    #[test]
+    fn the_same_key_moves_and_puts_aside_once() {
+        let h = here();
+        let p = h.project();
+        let a = id_of(h.page(&add(&p, "a", "a1")));
+        id_of(h.page(&add(&p, "b", "a2")));
+        let read = tree_rev_of(&h, &p);
+        let first = ok(h.page(&move_to(&a, None, 2, read, "m1")));
+        let again = ok(h.page(&move_to(&a, None, 2, read, "m1")));
+        assert_eq!(again, first, "reason: not_the_first_answer");
+        assert_eq!(tree_rev_of(&h, &p), read + 1, "reason: moved_twice");
+        let other = h.page(&move_to(&a, None, 1, read, "m1"));
+        assert_eq!(
+            code(&other),
+            (StatusCode::CONFLICT, "idem_conflict".to_owned())
+        );
+        let put = ok(h.page(&skip(&a, 1, "later", "s1")));
+        assert_eq!(ok(h.page(&skip(&a, 1, "later", "s1"))), put);
+        let row = h.db.item(&a).expect("read").expect("a");
+        assert_eq!(row.rev, 2, "reason: put_aside_twice");
+        let twice = h.page(&skip(&a, 2, "later", "s2"));
+        assert_eq!(
+            code(&twice),
+            (StatusCode::CONFLICT, "already_skipped".to_owned())
+        );
+    }
+
+    /// 甲段其餘 §A 7: The plugin off: the tree's read and the hand's acts are 409 `plugin_off`.
+    #[test]
+    fn the_plugin_off_answers_plugin_off_on_the_tree_and_its_acts() {
+        let h = here();
+        let p = h.project();
+        let item = id_of(h.page(&add(&p, "one", "a1")));
+        let read = project_items_answer(false, Ok(h.db.clone()), &p);
+        assert_eq!(code(&read), (StatusCode::CONFLICT, "plugin_off".to_owned()));
+        for b in [
+            move_to(&item, None, 1, 2, "o1"),
+            skip(&item, 1, "later", "o2"),
+            lines(&item, 1, json!([{ "text": "x" }]), "o3"),
+        ] {
+            assert_eq!(code(&h.page_on(false, &b)).1, "plugin_off", "{b}");
+        }
+        let missing = project_items_answer(true, Ok(h.db.clone()), "dfp_none");
+        assert_eq!(
+            code(&missing),
+            (StatusCode::NOT_FOUND, "not_found".to_owned())
+        );
     }
 }

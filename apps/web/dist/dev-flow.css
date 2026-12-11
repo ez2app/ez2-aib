@@ -25,3 +25,27 @@
 .dfin:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 .dfmsg{margin-top:6px;font-size:13px;color:var(--red);overflow-wrap:anywhere}
 .dfmsg.ok{color:var(--dim)}
+/* 甲段其餘 §A(5.1.4):專案裡的樹 */
+.dftop{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.dftop h2{margin:0}
+.dftop a.k{color:var(--text);text-decoration:none}
+.dftree{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.dfsub{margin-top:6px;padding-left:16px;border-left:1px solid var(--line)}
+.dfit{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);min-width:0}
+.dfit.skip>.dfithead .dfnm{color:var(--dim);text-decoration:line-through}
+.dfithead{display:flex;align-items:baseline;gap:8px;min-width:0;flex-wrap:wrap}
+.dfithead .dfnm{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--text)}
+.dfithead .dfst,.dflv{font-size:11px;border:1px solid var(--line2);border-radius:4px;padding:0 6px;color:var(--dim);white-space:nowrap}
+.dfithead .dfat{font-size:12px;color:var(--dim);white-space:nowrap}
+.dfbtns{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.dfbtns .k:disabled{opacity:.45}
+.dfsel{border:1px solid var(--line2);border-radius:8px;padding:3px 8px;background:var(--panel);color:var(--text);font:inherit;font-size:13px}
+.dflines{display:grid;gap:6px;margin-top:8px}
+.dfln{display:flex;gap:8px;align-items:center;margin-top:6px}
+.dfln[hidden],.dftree[hidden]{display:none}
+.dfno{font-size:12px;color:var(--dim);white-space:nowrap}
+.dfta{width:100%;box-sizing:border-box;resize:vertical}
+.dfadd{margin-top:12px;display:grid;gap:4px}
+.dfadd h2{margin:0 0 4px}
+.dfadd .k[hidden]{display:none}
+.dfnum{max-width:140px}

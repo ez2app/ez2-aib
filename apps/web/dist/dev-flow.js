@@ -7,6 +7,10 @@
 //   4. 專案名稱是用戶的字:一律 textContent,不用 HTML 字串。
 //   5. 每按一次「建立」一把新的 idem_key;連不上之後同一個名字再按,送同一把(不會建出兩個)。
 //   6. 畫面不出現內部名字(外掛代號、資料庫、席號,R23);字四語(R22),語系同工作區(aib.ws.lang)。
+//   7. 專案裡的樹(甲段其餘 做法 r2 §A,5.1.4):讀 GET /api/v1/dev-flow/projects/{id}/items(帶 tree_rev);手填小項目、任務、子任務
+//      (dev_flow_item_add)、調順序與移到別處(dev_flow_item_move,帶讀到的 tree_rev)、先不做(dev_flow_item_skip,寫原因)、
+//      怎麼試一行一條(dev_flow_item_edit 的 tests,條號是 AIB 給的,改字不改號,刪一條留空號)。AIB 只回代碼和數字,字在這裡組(R22)。
+//      樹只在打開專案、改完、回到前景、事件來時重讀;不輪詢。
 'use strict';
 (() => {
   const KEY = 'aib.page_credential'; // pair_api.rs STORAGE_KEY:配對交換頁存在這個分頁的 sessionStorage
@@ -25,6 +29,15 @@
       e_page: '只有從這台電腦的 AIB 工作區打開的頁面能建立專案',
       e_net: '連不上 AIB,不確定有沒有建好;再按一次會重送同一次,不會建出兩個',
       e_other: '沒有建立',
+      open: '打開', back_all: '全部專案', tree_empty: '還沒有小項目。在下面加第一個。',
+      add_top: '加一個小項目', add_under: '加在「{name}」下面', add_name: '名稱', add_tests: '怎麼試(一行一條)', add_est: '預計分鐘(可不填)', add_go: '加入',
+      lv1: '小項目', lv2: '任務', lv3: '子任務', up: '上移', down: '下移', move_to: '移到…', top: '最上層', under_here: '加在這下面',
+      skip: '先不做', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
+      tests_btn: '怎麼試({n} 條)', line_no: '第 {n} 條', del: '刪掉這條', new_lines: '新加的條(一行一條)', save: '存', min: '{n} 分鐘',
+      e_stale: '別的頁面先改了,已重新讀過;請再做一次', e_cycle: '不能移到自己或自己底下', e_deep: '最多三層:這樣移或加會超過',
+      e_skipped: '這一項已經是先不做', e_line_gone: '第 {n} 條已經不在了,已重新讀過', e_test: '怎麼試至少一條;每條不換行,全部最多 4000 字',
+      e_est: '預計分鐘是 1–10000', e_why: '原因 1–200 字,前後不能有空白', e_page_act: '只有從這台電腦的 AIB 工作區打開的頁面能改',
+      e_net_act: '連不上 AIB,不確定有沒有改好;再按一次會重送同一次,不會改兩次', e_other_act: '沒有改成', e_tree_read: '讀不到這個專案的項目',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -39,6 +52,15 @@
       e_page: "Only a page opened from this computer's AIB workspace can create a project",
       e_net: 'Cannot reach AIB, so it is not known whether it was created; pressing again resends the same request and will not create two',
       e_other: 'Not created',
+      open: 'Open', back_all: 'All projects', tree_empty: 'No small items yet. Add the first one below.',
+      add_top: 'Add a small item', add_under: 'Add under “{name}”', add_name: 'Name', add_tests: 'How to test (one per line)', add_est: 'Expected minutes (optional)', add_go: 'Add',
+      lv1: 'Small item', lv2: 'Task', lv3: 'Subtask', up: 'Up', down: 'Down', move_to: 'Move to…', top: 'Top level', under_here: 'Add under this',
+      skip: 'Not now', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
+      tests_btn: 'How to test ({n})', line_no: 'No. {n}', del: 'Remove this one', new_lines: 'New ones (one per line)', save: 'Save', min: '{n} min',
+      e_stale: 'Another page changed this first; it has been read again. Please do it once more', e_cycle: 'An item cannot go under itself or under its own items', e_deep: 'Three levels at most: this would go deeper',
+      e_skipped: 'This item is already set to not now', e_line_gone: 'No. {n} is no longer there; it has been read again', e_test: 'How to test needs at least one line; no line breaks inside a line, 4000 characters in all',
+      e_est: 'Expected minutes are 1–10000', e_why: 'A reason has 1–200 characters, no space at either end', e_page_act: "Only a page opened from this computer's AIB workspace can make changes",
+      e_net_act: 'Cannot reach AIB, so it is not known whether it changed; pressing again resends the same request and will not change it twice', e_other_act: 'Not changed', e_tree_read: "Cannot read this project's items",
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -53,6 +75,15 @@
       e_page: 'このコンピューターの AIB ワークスペースから開いたページだけがプロジェクトを作成できます',
       e_net: 'AIB に接続できず、作成されたか分かりません。もう一度押すと同じ送信をやり直し、二つは作られません',
       e_other: '作成されませんでした',
+      open: '開く', back_all: 'すべてのプロジェクト', tree_empty: '小項目はまだありません。下で最初の一つを追加してください。',
+      add_top: '小項目を追加', add_under: '「{name}」の下に追加', add_name: '名前', add_tests: '試し方(1 行に 1 つ)', add_est: '見込み時間・分(省略可)', add_go: '追加',
+      lv1: '小項目', lv2: 'タスク', lv3: 'サブタスク', up: '上へ', down: '下へ', move_to: '移動先…', top: '最上位', under_here: 'この下に追加',
+      skip: '後回し', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
+      tests_btn: '試し方({n} 件)', line_no: '第 {n} 項', del: 'この項を削除', new_lines: '追加する項(1 行に 1 つ)', save: '保存', min: '{n} 分',
+      e_stale: '別のページが先に変更しました。読み直したので、もう一度操作してください', e_cycle: '自分自身や自分の下には移動できません', e_deep: '最大 3 階層です。この操作では超えてしまいます',
+      e_skipped: 'この項目はすでに後回しです', e_line_gone: '第 {n} 項はもうありません。読み直しました', e_test: '試し方は 1 項以上、各項は改行なし、合計 4000 文字までです',
+      e_est: '見込み時間は 1〜10000 分です', e_why: '理由は 1〜200 文字、前後に空白なしです', e_page_act: 'このコンピューターの AIB ワークスペースから開いたページだけが変更できます',
+      e_net_act: 'AIB に接続できず、変更されたか分かりません。もう一度押すと同じ送信をやり直し、二重には変更されません', e_other_act: '変更されませんでした', e_tree_read: 'このプロジェクトの項目を読み込めません',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -67,6 +98,15 @@
       e_page: '이 컴퓨터의 AIB 워크스페이스에서 연 페이지만 프로젝트를 만들 수 있습니다',
       e_net: 'AIB에 연결할 수 없어 만들어졌는지 알 수 없습니다. 다시 누르면 같은 요청을 다시 보내며 두 개가 만들어지지 않습니다',
       e_other: '만들지 못했습니다',
+      open: '열기', back_all: '전체 프로젝트', tree_empty: '아직 작은 항목이 없습니다. 아래에서 첫 항목을 추가하세요.',
+      add_top: '작은 항목 추가', add_under: '“{name}” 아래에 추가', add_name: '이름', add_tests: '테스트 방법(한 줄에 하나)', add_est: '예상 시간·분(선택)', add_go: '추가',
+      lv1: '작은 항목', lv2: '작업', lv3: '하위 작업', up: '위로', down: '아래로', move_to: '이동할 곳…', top: '최상위', under_here: '이 아래에 추가',
+      skip: '나중에', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
+      tests_btn: '테스트 방법({n}개)', line_no: '{n}번', del: '이 줄 삭제', new_lines: '새로 추가할 줄(한 줄에 하나)', save: '저장', min: '{n}분',
+      e_stale: '다른 페이지가 먼저 바꿨습니다. 다시 읽었으니 한 번 더 해 주세요', e_cycle: '자기 자신이나 자기 아래로는 옮길 수 없습니다', e_deep: '최대 3단계입니다. 이렇게 하면 넘습니다',
+      e_skipped: '이 항목은 이미 나중에로 되어 있습니다', e_line_gone: '{n}번은 이제 없습니다. 다시 읽었습니다', e_test: '테스트 방법은 한 줄 이상, 줄 안에 줄바꿈 없이, 모두 4000자까지입니다',
+      e_est: '예상 시간은 1–10000분입니다', e_why: '이유는 1–200자, 앞뒤 공백 없이 써야 합니다', e_page_act: '이 컴퓨터의 AIB 워크스페이스에서 연 페이지만 바꿀 수 있습니다',
+      e_net_act: 'AIB에 연결할 수 없어 바뀌었는지 알 수 없습니다. 다시 누르면 같은 요청을 다시 보내며 두 번 바뀌지 않습니다', e_other_act: '바꾸지 못했습니다', e_tree_read: '이 프로젝트의 항목을 읽을 수 없습니다',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -119,6 +159,7 @@
     if (sk) { const st = document.createElement('span'); st.className = 'dfst'; st.textContent = W[sk]; li.appendChild(st); }
     const at = fmtAt(p.created_at);
     if (at) { const t = document.createElement('span'); t.className = 'dfat'; t.textContent = at; li.appendChild(t); }
+    li.appendChild(btn(W.open, () => openProject(p)));
     return li;
   }
 
@@ -128,15 +169,16 @@
     if (document.hidden || sig === drawn) return; // 藏起來不畫;一樣不動
     drawn = sig;
     const ok = state === 'ok';
-    $('dfList').hidden = !ok;
-    $('dfForm').hidden = !ok;
+    $('dfList').hidden = !ok || !!openId;
+    $('dfForm').hidden = !ok || !!openId;
+    $('dfTree').hidden = !ok || !openId;
     if (state === 'plugin_off') setNote('bad', W.off_t, W.off_d, toPlugins());
     else if (state === 'unavailable') setNote('bad', W.unavail_t, why || '');
     else if (state === 'no_credential') setNote('bad', W.unpaired_t, W.unpaired_d);
     else if (state === 'offline') setNote('bad', W.offline_t, W.offline_d);
     else if (!ok) setNote('bad', W.bad_t, '');
     else $('dfNote').hidden = true;
-    if (!ok) return;
+    if (!ok) { drawnTree = null; return; } // 樹被蓋掉了:下一次讀到要重畫
     const rows = $('dfRows');
     rows.textContent = '';
     // 新的在上面(API 給的是舊的在前)
@@ -148,6 +190,7 @@
   let busy = false, again = false;
   async function load() {
     if (document.hidden) return; // 藏起來不讀不畫:回到前景那一下會讀
+    if (openId) { loadTree(); return; } // 打開了一個專案:讀的是它的樹
     if (busy) { again = true; return; }
     busy = true;
     try {
@@ -201,6 +244,199 @@
     return say(W.e_other);
   }
 
+  // ── 專案裡的樹:手填小項目、任務、子任務與怎麼試(甲段其餘 §A,5.1.4)──
+  let openId = '', openName = '', tree = null, drawnTree = null, treeBusy = false, treeAgain = false;
+  // 畫面上開著的:展開「怎麼試」的那一項、正在寫「先不做」原因的那一項、「加在這下面」的那一項(空字串:沒有 / 最上層)
+  const ui = { lines: '', skip: '', under: '' };
+  const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m));
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function btn(text, fn, cls) { const b = el('button', 'k' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', fn); return b; }
+  function treeSay(text, good) { const m = $('dfTreeMsg'); m.textContent = text; m.className = 'dfmsg' + (good ? ' ok' : ''); m.hidden = !text; }
+  const items = () => (tree && Array.isArray(tree.items) ? tree.items.filter((i) => i && typeof i === 'object') : []);
+  const kids = (parent) => items().filter((i) => (i.parent || '') === (parent || '')).sort((a, b) => a.ord - b.ord);
+  const depthUnder = (id) => kids(id).reduce((d, c) => Math.max(d, 1 + depthUnder(c.id)), 0);
+  function under(id) { const out = new Set(); const walk = (p) => { for (const c of kids(p)) { out.add(c.id); walk(c.id); } }; walk(id); return out; }
+
+  function openProject(p) {
+    openId = String(p.id || ''); openName = String(p.name || '');
+    ui.lines = ''; ui.skip = ''; ui.under = '';
+    tree = null; drawnTree = null; treeSay('');
+    loadTree();
+  }
+  function closeProject(ev) {
+    if (ev) ev.preventDefault();
+    openId = ''; tree = null; drawnTree = null; drawn = null;
+    $('dfTree').hidden = true;
+    load();
+  }
+
+  async function loadTree() {
+    if (document.hidden || !openId) return; // 藏起來不讀不畫
+    if (treeBusy) { treeAgain = true; return; }
+    treeBusy = true;
+    try {
+      const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/items');
+      // 讀不到的情形和清單同一種畫法(draw);404:專案不在了,回清單
+      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); }
+      else if (r.status === 404) closeProject();
+      else if (r.code === 'plugin_off' || r.code === 'dev_flow_unavailable' || r.code === 'offline' || r.status === 401 || r.status === 403) {
+        draw(r.code === 'plugin_off' ? 'plugin_off' : r.code === 'dev_flow_unavailable' ? 'unavailable' : r.code === 'offline' ? 'offline' : 'no_credential', null, r.message);
+      } else treeSay(W.e_tree_read);
+    } finally {
+      treeBusy = false;
+      if (treeAgain) { treeAgain = false; loadTree(); }
+    }
+  }
+
+  // 改樹的一次:每次新鑰匙;連不上之後同一件事再按,送同一把(不會改兩次)
+  let actPending = null, acting = false;
+  const WHY_WORDS = { revision_mismatch: 'e_stale', item_cycle: 'e_cycle', too_deep: 'e_deep', already_skipped: 'e_skipped', name: 'e_name', how_to_test: 'e_test', est_min: 'e_est', why: 'e_why', idem_conflict: 'e_conflict' };
+  async function send(body, done) {
+    if (acting) return;
+    const sig = JSON.stringify(body);
+    const key = actPending && actPending.sig === sig ? actPending.key : newKey();
+    actPending = { sig, key };
+    acting = true;
+    let r;
+    try { r = await call('POST', '/api/v1/act', Object.assign({}, body, { idem_key: key })); } finally { acting = false; }
+    if (r.code === 'offline') return treeSay(W.e_net_act); // 不確定改了沒:留著同一把鑰匙
+    actPending = null;
+    if (r.ok) { treeSay(''); if (done) done(); drawnTree = null; return loadTree(); }
+    if (r.status === 409 && r.code === 'plugin_off') return draw('plugin_off');
+    if (r.status === 401) return draw('no_credential');
+    if (r.status === 403) return treeSay(W.e_page_act);
+    if (r.code === 'test_line_missing') { treeSay(fill(W.e_line_gone, { n: Number(r.body.line) || '' })); return loadTree(); }
+    const w = Object.prototype.hasOwnProperty.call(WHY_WORDS, r.code) ? WHY_WORDS[r.code] : '';
+    treeSay(w ? W[w] : W.e_other_act);
+    if (r.code === 'revision_mismatch') loadTree(); // 別處先改了:重讀
+  }
+
+  const moveTo = (it, parent, position) => send({ type: 'dev_flow_item_move', item: it.id, parent: parent || null, position, tree_rev: tree.tree_rev });
+
+  function moveSelect(it) {
+    const sel = el('select', 'dfsel');
+    sel.setAttribute('aria-label', W.move_to);
+    const add = (value, text) => { const o = el('option', '', text); o.value = value; sel.appendChild(o); };
+    add('#', W.move_to);
+    const mine = under(it.id), deep = depthUnder(it.id);
+    if (it.parent) add('', W.top);
+    for (const c of items().slice().sort((a, b) => a.level - b.level || a.ord - b.ord)) {
+      if (c.id === it.id || mine.has(c.id) || c.id === (it.parent || '') || c.level + 1 + deep > 3) continue;
+      add(c.id, (W['lv' + c.level] || '') + ' · ' + String(c.name || ''));
+    }
+    sel.addEventListener('change', () => {
+      if (sel.value === '#') return;
+      const p = sel.value;
+      moveTo(it, p, kids(p).filter((k) => k.id !== it.id).length + 1);
+    });
+    return sel;
+  }
+
+  function linesBox(it) {
+    const box = el('div', 'dflines');
+    const rows = [];
+    for (const l of Array.isArray(it.tests) ? it.tests : []) {
+      const r = el('div', 'dfln');
+      r.appendChild(el('span', 'dfno', fill(W.line_no, { n: Number(l.n) })));
+      const inp = el('input', 'dfin'); inp.type = 'text'; inp.value = String(l.text || ''); inp.setAttribute('aria-label', fill(W.line_no, { n: Number(l.n) }));
+      r.appendChild(inp);
+      r.appendChild(btn(W.del, () => { r.hidden = true; }));
+      rows.push({ n: Number(l.n), inp, r });
+      box.appendChild(r);
+    }
+    const more = el('textarea', 'dfin dfta'); more.placeholder = W.new_lines; more.rows = 2;
+    box.appendChild(more);
+    box.appendChild(btn(W.save, () => {
+      // 留下的條帶原來的條號(改字不改號);拿掉的不送(AIB 留空號);新的不帶條號(AIB 給下一個沒用過的號)
+      const tests = rows.filter((x) => !x.r.hidden).map((x) => ({ n: x.n, text: x.inp.value.trim() })).filter((x) => x.text);
+      for (const t of more.value.split('\n').map((v) => v.trim()).filter(Boolean)) tests.push({ text: t });
+      if (!tests.length) return treeSay(W.e_test);
+      send({ type: 'dev_flow_item_edit', item: it.id, rev: it.rev, tests }, () => { ui.lines = ''; });
+    }, 'g'));
+    return box;
+  }
+
+  function skipBox(it) {
+    const f = el('div', 'dfln');
+    const inp = el('input', 'dfin'); inp.type = 'text'; inp.placeholder = W.skip_why; inp.setAttribute('aria-label', W.skip_why);
+    f.appendChild(inp);
+    f.appendChild(btn(W.skip_go, () => {
+      const why = inp.value.trim();
+      if (!why || [...why].length > 200) return treeSay(W.e_why);
+      send({ type: 'dev_flow_item_skip', item: it.id, rev: it.rev, why }, () => { ui.skip = ''; });
+    }, 'g'));
+    f.appendChild(btn(W.cancel, () => { ui.skip = ''; drawTree(); }));
+    return f;
+  }
+
+  function itemRow(it, idx, count) {
+    const li = el('li', 'dfit' + (it.skip_at ? ' skip' : ''));
+    const head = el('div', 'dfithead');
+    head.appendChild(el('span', 'dflv', W['lv' + it.level] || ''));
+    head.appendChild(el('span', 'dfnm', String(it.name || '')));
+    if (it.est_min) head.appendChild(el('span', 'dfat', fill(W.min, { n: Number(it.est_min) })));
+    if (it.skip_at) {
+      const sk = el('span', 'dfst', fill(W.skipped, { why: String(it.skip_why || '') }));
+      sk.title = fmtAt(it.skip_at);
+      head.appendChild(sk);
+    }
+    li.appendChild(head);
+    const bar = el('div', 'dfbtns');
+    const up = btn(W.up, () => moveTo(it, it.parent, idx)); up.disabled = idx === 0; bar.appendChild(up);
+    const down = btn(W.down, () => moveTo(it, it.parent, idx + 2)); down.disabled = idx === count - 1; bar.appendChild(down);
+    bar.appendChild(moveSelect(it));
+    const n = Array.isArray(it.tests) ? it.tests.length : 0;
+    bar.appendChild(btn(fill(W.tests_btn, { n }), () => { ui.lines = ui.lines === it.id ? '' : it.id; drawTree(); }));
+    if (!it.skip_at) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; drawTree(); }));
+    if (it.level < 3) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
+    li.appendChild(bar);
+    if (ui.skip === it.id) li.appendChild(skipBox(it));
+    if (ui.lines === it.id) li.appendChild(linesBox(it));
+    const sub = kids(it.id);
+    if (sub.length) {
+      const ul = el('ul', 'dftree dfsub');
+      sub.forEach((c, i) => ul.appendChild(itemRow(c, i, sub.length)));
+      li.appendChild(ul);
+    }
+    return li;
+  }
+
+  function drawTree() {
+    const sig = JSON.stringify([openId, tree, ui]);
+    if (document.hidden || sig === drawnTree || !tree) return; // 藏起來不畫;一樣不動
+    drawnTree = sig;
+    drawn = null;
+    $('dfNote').hidden = true; $('dfList').hidden = true; $('dfForm').hidden = true; $('dfTree').hidden = false;
+    $('dfTreeName').textContent = openName;
+    const rows = $('dfTreeRows');
+    rows.textContent = '';
+    const top = kids('');
+    top.forEach((c, i) => rows.appendChild(itemRow(c, i, top.length)));
+    $('dfTreeEmpty').hidden = top.length > 0;
+    const at = items().find((i) => i.id === ui.under);
+    if (!at) ui.under = '';
+    $('dfAddHead').textContent = at ? fill(W.add_under, { name: String(at.name || '') }) : W.add_top;
+    $('dfAddTop').hidden = !at;
+  }
+
+  function addItem(ev) {
+    ev.preventDefault();
+    const name = $('dfAddName').value.trim();
+    if (!name) return treeSay(W.e_empty);
+    if ([...name].length > 200) return treeSay(W.e_long);
+    const how = $('dfAddTests').value.split('\n').map((v) => v.trim()).filter(Boolean).join('\n');
+    if (!how) return treeSay(W.e_test);
+    const est = $('dfAddEst').value.trim();
+    const body = { type: 'dev_flow_item_add', project: openId, name, how_to_test: how };
+    if (ui.under) body.parent = ui.under;
+    if (est) {
+      const m = Number(est);
+      if (!Number.isInteger(m) || m < 1 || m > 10000) return treeSay(W.e_est);
+      body.est_min = m;
+    }
+    send(body, () => { $('dfAddName').value = ''; $('dfAddTests').value = ''; $('dfAddEst').value = ''; });
+  }
+
   // ── 事件串流(同 ws.js pushLoop:fetch 讀,要帶憑證,不用 EventSource)──
   const PUSH = { last: '', fails: 0, up: false, off: false, t: 0 };
   function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); } // 一串事件只讀一次
@@ -243,8 +479,19 @@
   $('dfNewHead').textContent = W.newHead;
   $('dfNameLab').textContent = W.nameLab;
   $('dfGo').textContent = W.go;
+  $('dfTreeBack').textContent = W.back_all;
+  $('dfTreeEmpty').textContent = W.tree_empty;
+  $('dfAddHead').textContent = W.add_top;
+  $('dfAddNameLab').textContent = W.add_name;
+  $('dfAddTestsLab').textContent = W.add_tests;
+  $('dfAddEstLab').textContent = W.add_est;
+  $('dfAddGo').textContent = W.add_go;
+  $('dfAddTop').textContent = W.add_top;
   setNote('', W.loading, '');
   $('dfForm').addEventListener('submit', create);
+  $('dfAddForm').addEventListener('submit', addItem);
+  $('dfTreeBack').addEventListener('click', closeProject);
+  $('dfAddTop').addEventListener('click', () => { ui.under = ''; drawTree(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   load();
   pushLoop();

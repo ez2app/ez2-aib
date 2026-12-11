@@ -34,6 +34,13 @@
 //! file is brought up in one transaction when it opens; a new file is built through the same
 //! steps ([`migrate`]).
 //!
+//! **Version 3** (FLOW 甲段其餘 做法 r2 §A, 5.1.4): `item_tests`, an item's 怎麼試 one line a
+//! row under a number the item keeps (3.1 r2 N2: 「同一行」 is this number). A number is given
+//! once and never again: a line changed is a new row with the same number, a line taken off a
+//! row `active` 0 that leaves its number empty; nothing is numbered again. Only added, with the
+//! same three triggers. A version 2 file is brought up in the same one transaction, each item's
+//! `how_to_test` text cut into its lines, numbered from 1.
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -45,7 +52,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = 2;
+pub const FLOW_SCHEMA: i64 = 3;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -139,6 +146,21 @@ CREATE TABLE item_roles (
 CREATE INDEX item_roles_of ON item_roles (item, role, seat);
 ";
 
+/// Version 3 (FLOW 甲段其餘 做法 r2 §A): an item's 怎麼試, a row a line. `n` is the line's
+/// number in its item, `rev` the item's rev the row was written at, `active` 0 a line taken off.
+/// The lines in force are each (item, n)'s last row, when it is active.
+const TABLES_V3: &str = "
+CREATE TABLE item_tests (
+    item   TEXT NOT NULL,
+    n      INTEGER NOT NULL,
+    rev    INTEGER NOT NULL,
+    text   TEXT NOT NULL,
+    active INTEGER NOT NULL,
+    at     TEXT NOT NULL,
+    PRIMARY KEY (item, n, rev)
+);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -173,8 +195,9 @@ const STEP_COLS: &[&str] = &[
 ];
 const REQUEST_COLS: &[&str] = &["who", "req_key", "body_sha", "answer", "at"];
 const ROLE_COLS: &[&str] = &["id", "item", "role", "seat", "active", "set_by", "at"];
+const LINE_COLS: &[&str] = &["item", "n", "rev", "text", "active", "at"];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 4] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 5] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -198,6 +221,12 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 4] = [
         cols: ROLE_COLS,
         key: "id = NEW.id",
         since: 2,
+    },
+    AppendOnly {
+        table: "item_tests",
+        cols: LINE_COLS,
+        key: "item = NEW.item AND n = NEW.n AND rev = NEW.rev",
+        since: 3,
     },
 ];
 
@@ -286,6 +315,33 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < 2 {
         tx.execute_batch(TABLES_V2)?;
         triggers_of(tx, 2)?;
+    }
+    if from < 3 {
+        tx.execute_batch(TABLES_V3)?;
+        triggers_of(tx, 3)?;
+        lines_from_text(tx)?;
+    }
+    Ok(())
+}
+
+/// The time now as the file writes times (UTC, milliseconds).
+const NOW_SQL: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
+/// Version 3 on a file with items: each item's 怎麼試 as it was, a row a line numbered from 1 in
+/// its order (blank lines left out), at the item's rev.
+fn lines_from_text(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    let at: String = tx.query_row(NOW_SQL, [], |r| r.get(0))?;
+    let items: Vec<(String, i64, String)> = {
+        let mut st = tx.prepare("SELECT id, rev, how_to_test FROM items ORDER BY rowid")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (item, rev, text) in items {
+        let mut n = 0;
+        for line in test_lines(&text) {
+            n += 1;
+            insert_line(tx, &item, n, rev, line, true, &at)?;
+        }
     }
     Ok(())
 }
@@ -554,6 +610,28 @@ pub struct ItemRow {
     pub ruleset: Option<String>,
     pub extra_rules: Option<String>,
     pub rev: i64,
+    /// 怎麼試 in force, by number (version 3).
+    pub tests: Vec<TestLine>,
+}
+
+/// One line of an item's 怎麼試 in force: its number in the item and its text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestLine {
+    pub n: i64,
+    pub text: String,
+}
+
+/// A line as an edit wants it: `n` keeps that line in force (its text may change); none adds a
+/// line under the next number the item never had.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestEdit {
+    pub n: Option<i64>,
+    pub text: String,
+}
+
+/// The lines of 怎麼試 in a text: each line trimmed, blank ones left out.
+pub fn test_lines(text: &str) -> Vec<&str> {
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).collect()
 }
 
 /// A new item: under its project, or under `parent` one level deeper; last of its siblings.
@@ -567,7 +645,9 @@ pub struct NewItem {
     pub est_min: Option<i64>,
 }
 
-/// An item changed if it is still at `rev`; a field left empty stays as it is.
+/// An item changed if it is still at `rev`; a field left empty stays as it is. `tests` is the
+/// whole list of lines wanted ([`TestEdit`]); `how_to_test` alone is cut into lines, a line with
+/// the very text of a line in force keeping its number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemEdit {
     pub id: String,
@@ -575,6 +655,33 @@ pub struct ItemEdit {
     pub name: Option<String>,
     pub how_to_test: Option<String>,
     pub est_min: Option<i64>,
+    pub tests: Option<Vec<TestEdit>>,
+}
+
+/// An item put under `parent` (none: under its project) at `position` among its siblings (1
+/// the first; past the last, the last), if the project's tree is still at `tree_rev`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemMove {
+    pub id: String,
+    pub parent: Option<String>,
+    pub position: i64,
+    pub tree_rev: i64,
+}
+
+/// An item put aside (先不做) if it is still at `rev`: when (the request's time) and why. The
+/// item stays; nothing under it changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemSkip {
+    pub id: String,
+    pub rev: i64,
+    pub why: String,
+}
+
+/// A project and its items, read at one moment: by level, then parent, then place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tree {
+    pub project: ProjectRow,
+    pub items: Vec<ItemRow>,
 }
 
 /// One ticket as the file holds it (`kind` as written, so a newer kind still reads).
@@ -667,6 +774,15 @@ pub enum FlowRefused {
     ReviewerIsWriter,
     /// A verdict whose done ticket is no longer the latest.
     DoneChanged,
+    /// The project's `tree_rev` moved on since the caller read it (`revision_mismatch`): the
+    /// tree_rev now.
+    TreeStale(i64),
+    /// An item moved under itself or under an item that sits under it.
+    Cycle,
+    /// An item put aside (先不做) already.
+    AlreadySkipped,
+    /// A line of 怎麼試 named by a number that is not in force (taken off, or never given).
+    LineMissing(i64),
 }
 
 /// What a write of items, tickets or roles did.
@@ -813,16 +929,181 @@ fn item_from(r: &Row<'_>) -> rusqlite::Result<ItemRow> {
         ruleset: r.get(10)?,
         extra_rules: r.get(11)?,
         rev: r.get(12)?,
+        tests: Vec::new(),
     })
 }
 
 fn item_in(c: &Connection, id: &str) -> rusqlite::Result<Option<ItemRow>> {
-    c.query_row(
-        &format!("SELECT {ITEM_COLS} FROM items WHERE id = ?1"),
-        params![id],
-        item_from,
+    let found = c
+        .query_row(
+            &format!("SELECT {ITEM_COLS} FROM items WHERE id = ?1"),
+            params![id],
+            item_from,
+        )
+        .optional()?;
+    let Some(mut row) = found else {
+        return Ok(None);
+    };
+    row.tests = lines_in(c, &row.id)?;
+    Ok(Some(row))
+}
+
+/// The lines of `item`'s 怎麼試 in force, by number: each (item, n)'s last row, when active.
+fn lines_in(c: &Connection, item: &str) -> rusqlite::Result<Vec<TestLine>> {
+    let mut st = c.prepare(
+        "SELECT t.n, t.text FROM item_tests t
+         WHERE t.item = ?1 AND t.active = 1
+           AND t.rowid = (SELECT MAX(q.rowid) FROM item_tests q
+                          WHERE q.item = t.item AND q.n = t.n)
+         ORDER BY t.n",
+    )?;
+    let rows = st.query_map(params![item], |r| {
+        Ok(TestLine {
+            n: r.get(0)?,
+            text: r.get(1)?,
+        })
+    })?;
+    rows.collect()
+}
+
+fn insert_line(
+    tx: &Transaction<'_>,
+    item: &str,
+    n: i64,
+    rev: i64,
+    text: &str,
+    active: bool,
+    at: &str,
+) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO item_tests (item, n, rev, text, active, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![item, n, rev, text, i64::from(active), at],
     )
-    .optional()
+}
+
+/// The number the next new line of `item` takes: one past every number it ever had, a line
+/// taken off too (its number stays empty).
+fn next_line_in(c: &Connection, item: &str) -> rusqlite::Result<i64> {
+    c.query_row(
+        "SELECT COALESCE(MAX(n), 0) + 1 FROM item_tests WHERE item = ?1",
+        params![item],
+        |r| r.get(0),
+    )
+}
+
+/// Bring `item`'s lines to `want` at `rev`: a line named by its number keeps it (a new row only
+/// when its text changed), one with no number takes the next number, a line in force `want`
+/// does not name is taken off (a row `active` 0). No number is given again or moved. A number
+/// not in force is `LineMissing` before anything is written. `Ok`: the lines in force as one
+/// text, for `items.how_to_test`.
+fn write_lines(
+    tx: &Transaction<'_>,
+    item: &str,
+    rev: i64,
+    at: &str,
+    want: &[TestEdit],
+) -> rusqlite::Result<std::result::Result<String, FlowRefused>> {
+    let now = lines_in(tx, item)?;
+    let missing = want
+        .iter()
+        .filter_map(|w| w.n)
+        .find(|n| !now.iter().any(|l| l.n == *n));
+    if let Some(n) = missing {
+        return Ok(Err(FlowRefused::LineMissing(n)));
+    }
+    let mut next = next_line_in(tx, item)?;
+    for l in &now {
+        match want.iter().find(|w| w.n == Some(l.n)) {
+            Some(w) if w.text == l.text => {}
+            Some(w) => {
+                insert_line(tx, item, l.n, rev, &w.text, true, at)?;
+            }
+            None => {
+                insert_line(tx, item, l.n, rev, &l.text, false, at)?;
+            }
+        }
+    }
+    for w in want.iter().filter(|w| w.n.is_none()) {
+        insert_line(tx, item, next, rev, &w.text, true, at)?;
+        next += 1;
+    }
+    let texts: Vec<String> = lines_in(tx, item)?.into_iter().map(|l| l.text).collect();
+    Ok(Ok(texts.join("\n")))
+}
+
+/// `text` cut into lines as an edit's `how_to_test` alone: a line with the very text of a line
+/// in force, not taken by an earlier one, keeps its number; any other is a new line.
+fn edits_of_text(now: &[TestLine], text: &str) -> Vec<TestEdit> {
+    let mut taken: Vec<i64> = Vec::new();
+    test_lines(text)
+        .into_iter()
+        .map(|t| {
+            let same = now.iter().find(|l| l.text == t && !taken.contains(&l.n));
+            let n = same.map(|l| l.n);
+            taken.extend(n);
+            TestEdit {
+                n,
+                text: t.to_owned(),
+            }
+        })
+        .collect()
+}
+
+const PARENT_OF: &str = "SELECT parent FROM items WHERE id = ?1";
+
+/// Whether `under` is `item` or sits somewhere under it, walked up from `under` (deeper than
+/// [`ITEM_LEVEL_MAX`] is no tree this file writes, and is taken as under).
+fn is_under(c: &Connection, under: &str, item: &str) -> rusqlite::Result<bool> {
+    let mut at = Some(under.to_owned());
+    let mut steps = 0;
+    while let Some(id) = at {
+        if id == item || steps > ITEM_LEVEL_MAX {
+            return Ok(true);
+        }
+        steps += 1;
+        at = c
+            .query_row(PARENT_OF, params![id], |r| r.get::<_, Option<String>>(0))
+            .optional()?
+            .flatten();
+    }
+    Ok(false)
+}
+
+/// How many levels sit under `item` (0: nothing does).
+fn depth_under(c: &Connection, item: &str) -> rusqlite::Result<i64> {
+    c.query_row(
+        "WITH RECURSIVE sub(id, d) AS (
+             SELECT ?1, 0
+             UNION SELECT i.id, sub.d + 1 FROM items i JOIN sub ON i.parent = sub.id
+                   WHERE sub.d < ?2)
+         SELECT MAX(d) FROM sub",
+        params![item, ITEM_LEVEL_MAX + 1],
+        |r| r.get(0),
+    )
+}
+
+/// The ids under `parent` (none: under the project), by place.
+fn siblings_in(
+    c: &Connection,
+    project: &str,
+    parent: Option<&str>,
+) -> rusqlite::Result<Vec<String>> {
+    let mut st = c.prepare(
+        "SELECT id FROM items WHERE project = ?1 AND parent IS ?2 ORDER BY ord, rowid",
+    )?;
+    let rows = st.query_map(params![project, parent], |r| r.get::<_, String>(0))?;
+    rows.collect()
+}
+
+/// Give `ids` the places 1, 2, … in their order.
+fn number_places(tx: &Transaction<'_>, ids: &[String]) -> rusqlite::Result<()> {
+    let mut ord: i64 = 0;
+    for id in ids {
+        ord += 1;
+        tx.execute("UPDATE items SET ord = ?2 WHERE id = ?1", params![id, ord])?;
+    }
+    Ok(())
 }
 
 const TICKET_SELECT: &str = "SELECT id, project, item, kind, who, body, at FROM tickets";
@@ -1323,7 +1604,8 @@ impl FlowDb {
     // for a write that is done, `keep` says which refusals are kept too.
 
     /// Add an item under its project (or one level under `parent`), last of its siblings; the
-    /// project's `tree_rev` moves on.
+    /// project's `tree_rev` moves on. Its 怎麼試 is kept as its lines, numbered from 1 (blank
+    /// lines left out).
     pub fn add_item(
         &self,
         it: NewItem,
@@ -1357,6 +1639,7 @@ impl FlowDb {
                 params![it.project, it.parent],
                 |r| r.get(0),
             )?;
+            let text = test_lines(&it.how_to_test).join("\n");
             tx.execute(
                 &format!(
                     "INSERT INTO items ({ITEM_COLS})
@@ -1369,10 +1652,21 @@ impl FlowDb {
                     level,
                     ord,
                     it.name,
-                    it.how_to_test,
+                    text,
                     it.est_min
                 ],
             )?;
+            let lines: Vec<TestEdit> = test_lines(&text)
+                .into_iter()
+                .map(|t| TestEdit {
+                    n: None,
+                    text: t.to_owned(),
+                })
+                .collect();
+            // new lines name no number: never LineMissing (and the item is not kept if it were)
+            if write_lines(&tx, &it.id, 1, &key.at, &lines)?.is_err() {
+                return Err(StoreError::Invalid("a new item's lines were refused"));
+            }
             tx.execute(
                 "UPDATE projects SET tree_rev = tree_rev + 1 WHERE id = ?1",
                 params![it.project],
@@ -1384,7 +1678,9 @@ impl FlowDb {
         })
     }
 
-    /// Change an item if it is still at `rev` (else `Stale` with the rev now).
+    /// Change an item if it is still at `rev` (else `Stale` with the rev now). Its lines of
+    /// 怎麼試 change as [`ItemEdit`] says, written at the rev the item moves to; a number not in
+    /// force is `LineMissing` and nothing changes.
     pub fn edit_item(
         &self,
         e: ItemEdit,
@@ -1398,21 +1694,149 @@ impl FlowDb {
                 return Ok(w);
             }
             let found = item_in(&tx, &e.id)?;
-            let rev_now = match found {
-                Some(row) => row.rev,
+            let (rev_now, lines_now) = match found {
+                Some(row) => (row.rev, row.tests),
                 None => return refused(tx, &key, keep, FlowRefused::ItemMissing),
             };
             if rev_now != e.rev {
                 return refused(tx, &key, keep, FlowRefused::Stale(rev_now));
             }
+            let want = match (e.tests, e.how_to_test.as_deref()) {
+                (Some(t), _) => Some(t),
+                (None, Some(text)) => Some(edits_of_text(&lines_now, text)),
+                (None, None) => None,
+            };
+            let text = match want {
+                None => None,
+                Some(w) => match write_lines(&tx, &e.id, rev_now + 1, &key.at, &w)? {
+                    Ok(t) => Some(t),
+                    Err(why) => return refused(tx, &key, keep, why),
+                },
+            };
             tx.execute(
                 "UPDATE items SET name = COALESCE(?2, name),
                                   how_to_test = COALESCE(?3, how_to_test),
                                   est_min = COALESCE(?4, est_min), rev = rev + 1
                  WHERE id = ?1",
-                params![e.id, e.name, e.how_to_test, e.est_min],
+                params![e.id, e.name, text, e.est_min],
             )?;
             let row = item_in(&tx, &e.id)?.ok_or(StoreError::Invalid("item not written"))?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// Put an item under `parent` (none: under its project) at a place among its new siblings,
+    /// if the project's `tree_rev` is still the one the caller read (else `TreeStale` with the
+    /// tree_rev now). In the same transaction: never under itself or anything under it
+    /// (`Cycle`), never deeper than [`ITEM_LEVEL_MAX`] with what sits under it (`TooDeep`).
+    /// What sits under it moves with it; both lists of siblings are placed 1, 2, … again; the
+    /// tree_rev moves on. The item's own `rev` stays (its fields are as they were).
+    pub fn move_item(
+        &self,
+        m: ItemMove,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ItemRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let found = item_in(&tx, &m.id)?;
+            let Some(item) = found else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            let project = project_in(&tx, &item.project)?;
+            let Some(project) = project else {
+                return refused(tx, &key, keep, FlowRefused::ProjectMissing);
+            };
+            if project.tree_rev != m.tree_rev {
+                return refused(tx, &key, keep, FlowRefused::TreeStale(project.tree_rev));
+            }
+            let up = match &m.parent {
+                Some(p) => item_in(&tx, p)?,
+                None => None,
+            };
+            let level = match (&m.parent, up) {
+                (None, _) => 1,
+                (Some(_), Some(up)) if up.project == item.project => up.level + 1,
+                (Some(_), _) => return refused(tx, &key, keep, FlowRefused::ItemMissing),
+            };
+            let looped = match &m.parent {
+                Some(p) => is_under(&tx, p, &item.id)?,
+                None => false,
+            };
+            if looped {
+                return refused(tx, &key, keep, FlowRefused::Cycle);
+            }
+            if level + depth_under(&tx, &item.id)? > ITEM_LEVEL_MAX {
+                return refused(tx, &key, keep, FlowRefused::TooDeep);
+            }
+            tx.execute(
+                "UPDATE items SET parent = ?2, level = ?3 WHERE id = ?1",
+                params![item.id, m.parent, level],
+            )?;
+            tx.execute(
+                "WITH RECURSIVE sub(id) AS (
+                     SELECT id FROM items WHERE parent = ?1
+                     UNION SELECT i.id FROM items i JOIN sub ON i.parent = sub.id)
+                 UPDATE items SET level = level + ?2 WHERE id IN (SELECT id FROM sub)",
+                params![item.id, level - item.level],
+            )?;
+            let mut sibs = siblings_in(&tx, &item.project, m.parent.as_deref())?;
+            sibs.retain(|s| *s != item.id);
+            let place = usize::try_from(m.position.saturating_sub(1)).unwrap_or(0);
+            sibs.insert(place.min(sibs.len()), item.id.clone());
+            number_places(&tx, &sibs)?;
+            if item.parent != m.parent {
+                let old = siblings_in(&tx, &item.project, item.parent.as_deref())?;
+                number_places(&tx, &old)?;
+            }
+            tx.execute(
+                "UPDATE projects SET tree_rev = tree_rev + 1 WHERE id = ?1",
+                params![item.project],
+            )?;
+            let row = item_in(&tx, &item.id)?.ok_or(StoreError::Invalid("item not written"))?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// Put an item aside (先不做) if it is still at `rev`: `skip_at` the request's time,
+    /// `skip_why` the person's reason, the rev moves on. The item is never deleted and nothing
+    /// under it changes; one put aside already is `AlreadySkipped` (no way back in this part:
+    /// 做法 r2 §A says time and reason only).
+    pub fn skip_item(
+        &self,
+        s: ItemSkip,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ItemRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let found = item_in(&tx, &s.id)?;
+            let Some(now) = found else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            if now.rev != s.rev {
+                return refused(tx, &key, keep, FlowRefused::Stale(now.rev));
+            }
+            if now.skip_at.is_some() {
+                return refused(tx, &key, keep, FlowRefused::AlreadySkipped);
+            }
+            tx.execute(
+                "UPDATE items SET skip_at = ?2, skip_why = ?3, rev = rev + 1 WHERE id = ?1",
+                params![s.id, key.at, s.why],
+            )?;
+            let row = item_in(&tx, &s.id)?.ok_or(StoreError::Invalid("item not written"))?;
             keep_in(&tx, &key, &answer(&row))?;
             tx.commit()?;
             Ok(Wrote::New(row))
@@ -1599,6 +2023,25 @@ impl FlowDb {
     pub fn item(&self, id: &str) -> Result<Option<ItemRow>> {
         let c = self.read()?;
         Ok(item_in(&c, id)?)
+    }
+
+    /// A project and every item of it with its lines, read in one transaction (the tree_rev
+    /// and the items are of the same moment); none for no such project.
+    pub fn tree(&self, project: &str) -> Result<Option<Tree>> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        let Some(p) = project_in(&tx, project)? else {
+            return Ok(None);
+        };
+        let mut st = tx.prepare(&format!(
+            "SELECT {ITEM_COLS} FROM items WHERE project = ?1 ORDER BY level, parent, ord, rowid"
+        ))?;
+        let rows = st.query_map(params![project], item_from)?;
+        let mut items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        for it in &mut items {
+            it.tests = lines_in(&tx, &it.id)?;
+        }
+        Ok(Some(Tree { project: p, items }))
     }
 
     /// An item's tickets in the order filed.
@@ -2269,7 +2712,11 @@ mod tests {
             | FlowRefused::NotAssigned
             | FlowRefused::NoDoneTicket
             | FlowRefused::ReviewerIsWriter
-            | FlowRefused::DoneChanged => None,
+            | FlowRefused::DoneChanged
+            | FlowRefused::TreeStale(_)
+            | FlowRefused::Cycle
+            | FlowRefused::AlreadySkipped
+            | FlowRefused::LineMissing(_) => None,
         }
     }
 
@@ -2346,6 +2793,8 @@ mod tests {
         c.execute_batch(
             "DROP TRIGGER item_roles_no_update; DROP TRIGGER item_roles_no_delete;
              DROP TRIGGER item_roles_no_reuse; DROP TABLE item_roles;
+             DROP TRIGGER item_tests_no_update; DROP TRIGGER item_tests_no_delete;
+             DROP TRIGGER item_tests_no_reuse; DROP TABLE item_tests;
              PRAGMA user_version = 1;",
         )
         .expect("back to version 1");
@@ -2545,6 +2994,7 @@ mod tests {
                 name: Some("renamed".into()),
                 how_to_test: None,
                 est_min: Some(15),
+                tests: None,
             };
             db.edit_item(e, key(k, k), keep, |r| r.id.clone())
                 .expect("edit")
@@ -2557,5 +3007,244 @@ mod tests {
         );
         assert_eq!(edit("e2", 1), Wrote::Refused(FlowRefused::Stale(2)));
         assert_eq!(edit("e2", 1), Wrote::Replayed("stale 2".into()));
+    }
+
+    // ---- 甲段其餘 §A (5.1.4): lines of 怎麼試, moves, 先不做 ----
+
+    fn numbered(row: &ItemRow) -> Vec<(i64, &str)> {
+        row.tests.iter().map(|l| (l.n, l.text.as_str())).collect()
+    }
+
+    fn line(n: Option<i64>, text: &str) -> TestEdit {
+        TestEdit {
+            n,
+            text: text.into(),
+        }
+    }
+
+    const OPEN: &str = "open it";
+    const CLICK: &str = "click go";
+    const SEE: &str = "see the list";
+    const SEE_ALL: &str = "see the whole list";
+    const CLOSE: &str = "close it";
+
+    // 30 (甲段其餘 §A) a version 2 file opens as version 3: each item's 怎麼試 cut into its lines,
+    // numbered from 1, blank lines left out
+    #[test]
+    fn a_version_2_file_gets_each_items_lines_numbered_from_its_text() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(
+            "DROP TRIGGER item_tests_no_update; DROP TRIGGER item_tests_no_delete;
+             DROP TRIGGER item_tests_no_reuse; DROP TABLE item_tests;
+             UPDATE items SET how_to_test = 'open it\n  click go \n\nsee the list' WHERE id = 'i1';
+             PRAGMA user_version = 2;",
+        )
+        .expect("back to version 2");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(table_cols(&c, "item_tests"), LINE_COLS);
+        let reuse = trigger_sql(&c, "item_tests_no_reuse");
+        assert!(reuse.contains("append_only"), "reason: no_reuse_trigger");
+        let row = db.item("i1").expect("read").expect("item");
+        assert_eq!(
+            numbered(&row),
+            [(1, OPEN), (2, CLICK), (3, SEE)],
+            "reason: lines_not_from_text"
+        );
+    }
+
+    // 31 (甲段其餘 §A, 3.1 r2 N2) a line keeps its number when its text changes; one taken off
+    // leaves its number empty and nothing is numbered again; a new line takes a number the item
+    // never had; a number not in force is LineMissing and nothing changes; still so reopened
+    #[test]
+    fn test_lines_keep_their_numbers_and_one_taken_off_leaves_a_gap() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("kp", "hp"))
+            .expect("project");
+        let it = NewItem {
+            how_to_test: format!("{OPEN}\n{CLICK}\n{SEE}"),
+            ..new_item("i1", None)
+        };
+        let row = added(add(&db, it));
+        assert_eq!(numbered(&row), [(1, OPEN), (2, CLICK), (3, SEE)]);
+        let edit = |k: &str, rev: i64, tests: Option<Vec<TestEdit>>, text: Option<&str>| {
+            let e = ItemEdit {
+                id: "i1".into(),
+                rev,
+                name: None,
+                how_to_test: text.map(Into::into),
+                est_min: None,
+                tests,
+            };
+            db.edit_item(e, key(k, k), keep, |r| r.id.clone())
+                .expect("edit")
+        };
+        // the middle line taken off, the last one's text changed
+        let two = vec![line(Some(1), OPEN), line(Some(3), SEE_ALL)];
+        let row = added(edit("e1", 1, Some(two.clone()), None));
+        assert_eq!(
+            numbered(&row),
+            [(1, OPEN), (3, SEE_ALL)],
+            "reason: numbers_moved"
+        );
+        assert_eq!(row.how_to_test, format!("{OPEN}\n{SEE_ALL}"));
+        // a new line takes 4, never the empty 2
+        let mut three = two;
+        three.push(line(None, CLOSE));
+        let row = added(edit("e2", 2, Some(three), None));
+        assert_eq!(
+            numbered(&row),
+            [(1, OPEN), (3, SEE_ALL), (4, CLOSE)],
+            "reason: number_given_again"
+        );
+        let gone = edit("e3", 3, Some(vec![line(Some(2), CLICK)]), None);
+        assert_eq!(gone, Wrote::Refused(FlowRefused::LineMissing(2)));
+        // how_to_test alone: a line with the same text keeps its number
+        let text = format!("{CLOSE}\n{OPEN}\nnew one");
+        let row = added(edit("e4", 3, None, Some(&text)));
+        assert_eq!(numbered(&row), [(1, OPEN), (4, CLOSE), (5, "new one")]);
+        drop(db);
+        let db = open_at(&p);
+        let row = db.item("i1").expect("read").expect("item");
+        assert_eq!(row.rev, 4);
+        assert_eq!(numbered(&row), [(1, OPEN), (4, CLOSE), (5, "new one")]);
+    }
+
+    // 32 (甲段其餘 §A) a line's row is never changed, deleted or replaced
+    #[test]
+    fn item_tests_are_only_added() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let _db = open_at(&p);
+        let c = raw(&p);
+        c.execute(
+            "INSERT INTO item_tests (item, n, rev, text, active, at)
+             VALUES ('i1', 1, 1, 'open it', 1, 'now')",
+            [],
+        )
+        .expect("line");
+        assert!(refused(c.execute("UPDATE item_tests SET n = 2", [])));
+        assert!(refused(c.execute("UPDATE item_tests SET text = 'x'", [])));
+        assert!(refused(c.execute("DELETE FROM item_tests", [])));
+        assert!(refused(c.execute(
+            "INSERT OR REPLACE INTO item_tests (item, n, rev, text, active, at)
+             VALUES ('i1', 1, 1, 'other', 1, 'now')",
+            []
+        )));
+    }
+
+    // 33 (甲段其餘 §A) a move at the tree_rev read: what is under the item moves with it; never
+    // under itself or what is under it; never deeper than ITEM_LEVEL_MAX; a tree_rev read before
+    // another change is TreeStale and nothing moves; the siblings are placed again
+    #[test]
+    fn a_move_checks_the_tree_rev_loops_and_depth_in_its_transaction() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        added(add(&db, new_item("i2", None)));
+        added(add(&db, new_item("i3", Some("i1"))));
+        let mv = |k: &str, id: &str, parent: Option<&str>, position: i64, tree_rev: i64| {
+            let m = ItemMove {
+                id: id.into(),
+                parent: parent.map(Into::into),
+                position,
+                tree_rev,
+            };
+            db.move_item(m, key(k, k), keep, |r| r.id.clone())
+                .expect("move")
+        };
+        let tree_rev = || db.project("p1").expect("read").expect("project").tree_rev;
+        assert_eq!(tree_rev(), 4);
+        let row = added(mv("m1", "i1", Some("i2"), 1, 4));
+        assert_eq!(row.parent.as_deref(), Some("i2"));
+        assert_eq!((row.level, row.ord), (2, 1));
+        let i3 = db.item("i3").expect("read").expect("i3");
+        assert_eq!(i3.level, 3, "reason: what_is_under_did_not_move");
+        let cycle = Wrote::Refused(FlowRefused::Cycle);
+        assert_eq!(
+            mv("m2", "i2", Some("i3"), 1, 5),
+            cycle,
+            "reason: under_its_own"
+        );
+        assert_eq!(
+            mv("m3", "i2", Some("i2"), 1, 5),
+            cycle,
+            "reason: under_itself"
+        );
+        added(add(&db, new_item("i4", None)));
+        let deep = mv("m4", "i2", Some("i4"), 1, 6);
+        assert_eq!(
+            deep,
+            Wrote::Refused(FlowRefused::TooDeep),
+            "reason: too_deep"
+        );
+        let stale = mv("m5", "i4", Some("i2"), 1, 5);
+        assert_eq!(stale, Wrote::Refused(FlowRefused::TreeStale(6)));
+        let i4 = db.item("i4").expect("read").expect("i4");
+        assert!(i4.parent.is_none(), "reason: stale_move_moved");
+        let row = added(mv("m6", "i4", None, 1, 6));
+        assert_eq!(row.ord, 1);
+        let i2 = db.item("i2").expect("read").expect("i2");
+        assert_eq!(i2.ord, 2, "reason: siblings_not_placed_again");
+        assert_eq!(tree_rev(), 7);
+    }
+
+    // 34 (甲段其餘 §A) 先不做 writes the time and the reason and keeps the item; at a stale rev,
+    // or put aside already, nothing changes; still so reopened
+    #[test]
+    fn a_skip_keeps_the_item_with_its_time_and_reason() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        let skip = |k: &str, rev: i64| {
+            let s = ItemSkip {
+                id: "i1".into(),
+                rev,
+                why: "later".into(),
+            };
+            db.skip_item(s, key(k, k), keep, |r| r.id.clone())
+                .expect("skip")
+        };
+        assert_eq!(skip("s0", 9), Wrote::Refused(FlowRefused::Stale(1)));
+        let row = added(skip("s1", 1));
+        assert_eq!(row.skip_at.as_deref(), Some("2026-12-11T09:00:00.000Z"));
+        assert_eq!((row.skip_why.as_deref(), row.rev), (Some("later"), 2));
+        assert_eq!(skip("s2", 2), Wrote::Refused(FlowRefused::AlreadySkipped));
+        drop(db);
+        let db = open_at(&p);
+        let row = db
+            .item("i1")
+            .expect("read")
+            .expect("reason: skipped_item_gone");
+        assert_eq!(row.skip_why.as_deref(), Some("later"));
+    }
+
+    // 35 (甲段其餘 §A) a project's tree: by level, parent and place, each item with its lines
+    #[test]
+    fn the_tree_reads_every_item_with_its_lines() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        added(add(&db, new_item("i2", Some("i1"))));
+        added(add(&db, new_item("i0", None)));
+        let t = db.tree("p1").expect("read").expect("tree");
+        assert_eq!(t.project.tree_rev, 4);
+        let ids: Vec<&str> = t.items.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(ids, ["i1", "i0", "i2"]);
+        assert_eq!(numbered(&t.items[0]), [(1, "1. it runs")]);
+        assert!(db.tree("none").expect("read").is_none());
     }
 }

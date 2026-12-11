@@ -378,6 +378,13 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(!inner.length, 'reason: devflow_shows_internal_name ' + inner.join(' | '));
   ok(L['zh-TW'].title === 'AI 開發流程' && L.en.title === 'AI Dev Flow', 'reason: devflow_product_name');
   ok(!/url\(["']?(https?:|\/)/i.test(css) && !/@import|@font-face/.test(css) && !/#[0-9a-fA-F]{3,8}\b/.test(css), 'reason: devflow_css_new_colour_or_fetch');
+  // 甲段其餘 §A(5.1.4)專案裡的樹:項目名稱、原因、怎麼試只走 textContent;移動帶讀到的 tree_rev,別處先改了就重讀;
+  //   怎麼試留下的條帶原來的條號、新的不帶(條號是 AIB 給的,不在頁面重排);先不做要寫原因
+  ok(js.includes("function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }") && js.includes("head.appendChild(el('span', 'dfnm', String(it.name || '')));"), 'reason: devflow_item_name_not_text');
+  ok(js.includes("send({ type: 'dev_flow_item_move', item: it.id, parent: parent || null, position, tree_rev: tree.tree_rev })") && js.includes("if (r.code === 'revision_mismatch') loadTree();"), 'reason: devflow_move_without_tree_rev');
+  ok(js.includes(".map((x) => ({ n: x.n, text: x.inp.value.trim() }))") && js.includes("tests.push({ text: t });") && !/n: (i|idx|index) \+ 1/.test(js), 'reason: devflow_test_lines_renumbered');
+  ok(js.includes("send({ type: 'dev_flow_item_skip', item: it.id, rev: it.rev, why }") && js.includes("if (!why || [...why].length > 200) return treeSay(W.e_why);"), 'reason: devflow_skip_without_reason');
+  ok(html.includes('id="dfTree" hidden') && js.includes("const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/items');"), 'reason: devflow_tree_not_read');
   // 從外掛頁打開(左邊選單不加):開著才有連結,四語
   ok(ws.includes("const PLG_PAGE = { 'ai-dev-flow': { href: 'dev-flow.html',") && ws.includes('${plgPageHtml(nm, on && !ref, okRun)}'), 'reason: devflow_page_not_linked');
   ok(ws.includes("if (!P || !on || !okRun) return '';"), 'reason: devflow_link_while_off');
