@@ -6,6 +6,7 @@
 
 mod alive;
 pub mod brain_notes;
+pub mod flow;
 mod idem;
 pub mod managed_test;
 mod messages;
