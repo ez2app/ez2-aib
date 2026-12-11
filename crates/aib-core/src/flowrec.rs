@@ -332,19 +332,24 @@ mod tests {
             kind: SpanKind::Unknown,
             ..span()
         };
-        assert!(serde_json::to_string(&s).is_err(), "reason: unknown written");
+        assert!(
+            serde_json::to_string(&s).is_err(),
+            "reason: unknown written"
+        );
         let o = CellOutcome {
             t: OutcomeKind::Unknown,
             c: None,
         };
-        assert!(serde_json::to_string(&o).is_err(), "reason: unknown written");
+        assert!(
+            serde_json::to_string(&o).is_err(),
+            "reason: unknown written"
+        );
     }
 
     // 8: an unknown outcome kind that carries text still reads, its text kept
     #[test]
     fn an_unknown_outcome_with_text_reads() {
-        let o: CellOutcome =
-            serde_json::from_str(r#"{"t":"retry","c":"after 5 min"}"#).unwrap();
+        let o: CellOutcome = serde_json::from_str(r#"{"t":"retry","c":"after 5 min"}"#).unwrap();
         assert_eq!(o.t, OutcomeKind::Unknown);
         assert_eq!(o.c.as_deref(), Some("after 5 min"));
     }

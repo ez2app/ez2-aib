@@ -126,7 +126,16 @@ pub(crate) struct AppendOnly {
     key: &'static str,
 }
 
-const TICKET_COLS: &[&str] = &["id", "project", "item", "kind", "who", "body", "at", "journaled"];
+const TICKET_COLS: &[&str] = &[
+    "id",
+    "project",
+    "item",
+    "kind",
+    "who",
+    "body",
+    "at",
+    "journaled",
+];
 const STEP_COLS: &[&str] = &[
     "id",
     "item",
@@ -194,8 +203,18 @@ fn append_only_sql(t: &AppendOnly) -> String {
     } else {
         String::new()
     };
-    let mut sql = raise_on(&format!("{}_no_update", t.table), "UPDATE", t.table, &update_when);
-    sql.push_str(&raise_on(&format!("{}_no_delete", t.table), "DELETE", t.table, ""));
+    let mut sql = raise_on(
+        &format!("{}_no_update", t.table),
+        "UPDATE",
+        t.table,
+        &update_when,
+    );
+    sql.push_str(&raise_on(
+        &format!("{}_no_delete", t.table),
+        "DELETE",
+        t.table,
+        "",
+    ));
     sql.push_str(&reuse_trigger(t.table, t.key));
     sql
 }
@@ -420,7 +439,7 @@ fn create(
     create_private: &dyn Fn(&Path) -> io::Result<()>,
 ) -> std::result::Result<(), FlowOpenError> {
     let tmp = tmp_of(path);
-    remove_tmp(&tmp)?;
+    remove_tmp(&tmp)?; // a half-built file a stopped run left
     create_private(&tmp)?;
     let mut c = Connection::open_with_flags(
         &tmp,
@@ -578,7 +597,14 @@ impl FlowDb {
                     "INSERT INTO projects ({PROJECT_COLS})
                      VALUES (?1, ?2, ?3, ?4, ?5, 1, 1, ?6, 0)"
                 ),
-                params![p.id, p.name, p.station, p.budget_milli, p.ruleset, p.created_at],
+                params![
+                    p.id,
+                    p.name,
+                    p.station,
+                    p.budget_milli,
+                    p.ruleset,
+                    p.created_at
+                ],
             )?;
             tx.execute(
                 "INSERT INTO requests (who, req_key, body_sha, answer, at)
@@ -836,12 +862,16 @@ mod tests {
             [],
         )
         .expect("ticket");
-        assert!(refused(c.execute("UPDATE tickets SET body = 'x' WHERE id = 't1'", [])));
+        assert!(refused(
+            c.execute("UPDATE tickets SET body = 'x' WHERE id = 't1'", [])
+        ));
         assert!(refused(c.execute(
             "UPDATE tickets SET journaled = 1, body = 'x' WHERE id = 't1'",
             []
         )));
-        assert!(refused(c.execute("DELETE FROM tickets WHERE id = 't1'", [])));
+        assert!(refused(
+            c.execute("DELETE FROM tickets WHERE id = 't1'", [])
+        ));
         assert!(refused(c.execute(
             "INSERT OR REPLACE INTO tickets (id, project, item, kind, who, body, at, journaled)
              VALUES ('t1', 'p', 'i', 'claim', 'me', 'other', 'now', 0)",
@@ -852,7 +882,10 @@ mod tests {
                 .expect("0 -> 1"),
             1
         );
-        assert!(refused(c.execute("UPDATE tickets SET journaled = 0 WHERE id = 't1'", [])));
+        assert!(refused(c.execute(
+            "UPDATE tickets SET journaled = 0 WHERE id = 't1'",
+            []
+        )));
         c.execute(
             "INSERT INTO steps (id, item, from_cell, to_cell, ruleset, ruleset_version, ticket,
                                 prompt, at, journaled)
@@ -860,7 +893,9 @@ mod tests {
             [],
         )
         .expect("step");
-        assert!(refused(c.execute("UPDATE steps SET ticket = 't1' WHERE id = 's1'", [])));
+        assert!(refused(
+            c.execute("UPDATE steps SET ticket = 't1' WHERE id = 's1'", [])
+        ));
         c.execute(
             "INSERT INTO requests (who, req_key, body_sha, answer, at)
              VALUES ('me', 'k', 'h', 'a', 'now')",
@@ -943,14 +978,21 @@ mod tests {
             if t.cols.contains(&"journaled") {
                 let sql = trigger_sql(&c, &format!("{}_no_update", t.table));
                 for col in t.cols.iter().filter(|c| **c != "journaled") {
-                    assert!(sql.contains(&format!("NEW.{col} IS OLD.{col}")), "{} {col}", t.table);
+                    assert!(
+                        sql.contains(&format!("NEW.{col} IS OLD.{col}")),
+                        "{} {col}",
+                        t.table
+                    );
                 }
             }
         }
         assert_eq!(table_cols(&c, "spans"), SPAN_COLS);
         let sql = trigger_sql(&c, "spans_no_update");
         for col in SPAN_FIXED {
-            assert!(sql.contains(&format!("NEW.{col} IS OLD.{col}")), "spans {col}");
+            assert!(
+                sql.contains(&format!("NEW.{col} IS OLD.{col}")),
+                "spans {col}"
+            );
         }
     }
 
@@ -974,7 +1016,9 @@ mod tests {
                 [],
             )
             .is_err());
-        assert!(refused(c.execute("UPDATE spans SET who = 'seat:b' WHERE id = 'w1'", [])));
+        assert!(refused(
+            c.execute("UPDATE spans SET who = 'seat:b' WHERE id = 'w1'", [])
+        ));
         assert_eq!(
             c.execute("UPDATE spans SET last_alive = 't1' WHERE id = 'w1'", [])
                 .expect("alive"),
@@ -985,7 +1029,10 @@ mod tests {
                 .expect("end"),
             1
         );
-        assert!(refused(c.execute("UPDATE spans SET last_alive = 't3' WHERE id = 'w1'", [])));
+        assert!(refused(c.execute(
+            "UPDATE spans SET last_alive = 't3' WHERE id = 'w1'",
+            []
+        )));
         assert!(refused(c.execute("DELETE FROM spans WHERE id = 'w1'", [])));
     }
 
@@ -1033,7 +1080,8 @@ mod tests {
         };
         assert_eq!((row.rev, row.name.as_str()), (2, "second"));
         assert_eq!(
-            db.rename_project("none".into(), 1, "x".into()).expect("missing"),
+            db.rename_project("none".into(), 1, "x".into())
+                .expect("missing"),
             Renamed::Missing
         );
     }

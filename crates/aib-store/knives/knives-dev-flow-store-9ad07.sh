@@ -7,17 +7,17 @@
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 cd "$(git rev-parse --show-toplevel)"
-F=crates/aib-store/src/flow.rs
-ck() { python3 -I scripts/knife.py "$F" "$1" "$2" --expect-fail "$3" \
+# the file is written in each call: knife-anchors reads $1..$9 only (001c4 12-11)
+ck() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 
 # FS1 no INSERT trigger: INSERT OR REPLACE over a ticket goes through with recursive_triggers off
 ck '    sql.push_str(&reuse_trigger(t.table, t.key));' \
-   '    // knife: no reuse trigger' \
+   '    let _ = (reuse_trigger, t.key); // knife: no reuse trigger (both still used: -Dwarnings)' \
    a_replace_is_refused_with_recursive_triggers_off
 # FS2 the column list no longer matches the table (a column added later and not to the trigger)
-ck 'const TICKET_COLS: &[&str] = &["id", "project", "item", "kind", "who", "body", "at", "journaled"];' \
-   'const TICKET_COLS: &[&str] = &["id", "project", "item", "kind", "who", "at", "journaled"]; // knife' \
+ck '    "body",' \
+   '    // knife: body dropped from TICKET_COLS' \
    every_column_is_named_in_its_trigger
 # FS3 the trigger skips a column: journaled 0 -> 1 with the body changed goes through
 ck '        .filter(|c| **c != "journaled")' \
@@ -40,9 +40,8 @@ ck '    let made = match std::fs::hard_link(tmp, path) {' \
    '    let made = match std::fs::rename(tmp, path) { // knife' \
    publish_never_replaces_a_file_already_there
 # FS8 a temporary file a stopped run left is not removed first
-ck '    remove_tmp(&tmp)?;
-    create_private(&tmp)?;' \
-   '    create_private(&tmp)?; // knife' \
+ck '    remove_tmp(&tmp)?; // a half-built file a stopped run left' \
+   '    // knife: the half-built file is left' \
    a_left_temp_file_is_removed_and_nothing_else
 # FS9 the same key with another body is answered as the same request
 ck '                if sha == req.body_sha {' \
@@ -62,7 +61,7 @@ ck '        &format!("WHEN NOT (OLD.end_at IS NULL AND {fixed})"),' \
    a_span_changes_while_it_runs_and_never_after
 
 # FS0 the control: a change to a comment only must leave every flow test green (R18)
-python3 -I - "$F" <<'PY'
+python3 -I - crates/aib-store/src/flow.rs <<'PY'
 import subprocess, sys
 f = sys.argv[1]
 old = "/// The temporary name a missing file is built under: ours alone, next to the real one."

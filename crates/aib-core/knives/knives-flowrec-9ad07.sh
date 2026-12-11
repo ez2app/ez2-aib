@@ -6,8 +6,8 @@
 # Picked up by the crate-knives job (job rust, the default); no aibd.yml step of its own (aeb5c N1).
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-F=crates/aib-core/src/flowrec.rs
-ck() { python3 -I scripts/knife.py "$F" "$1" "$2" --expect-fail "$3" \
+# the file is written in each call: knife-anchors reads $1..$9 only (001c4 12-11)
+ck() { python3 -I scripts/knife.py crates/aib-core/src/flowrec.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-core --locked --lib flowrec::tests; }
 
 # FR1 an unknown span kind no longer reads as Unknown
@@ -44,7 +44,7 @@ ck '    if !(0..=UTC_MS_MAX).contains(&unix_ms) {' \
    utc_ms_refuses_out_of_range
 
 # FR0 the control: a change to a comment only must leave every flowrec test green (R18)
-python3 -I - "$F" <<'PY'
+python3 -I - crates/aib-core/src/flowrec.rs <<'PY'
 import subprocess, sys
 f = sys.argv[1]
 old = "/// Who opened a run: a task of AI Dev Flow, or a round of AI Schedule (its id is the"
