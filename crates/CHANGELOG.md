@@ -5,6 +5,9 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd: a running 管理網站 seat is no longer stopped when the Ez2 host simply could not be reached.
+  Only the host's own refusal stops it at once; when the host gives no answer, the seat goes on and is
+  stopped (ez2_unreachable) only after three checks in a row, about five minutes, without an answer.
 - aibd: a 管理網站 (site) seat's own tools work again: its token is narrowed like a host seat's (it only
   posts acts), and its acts are now judged by the site seat's own list, not refused as a host seat's
   (`host_seat_tools_only`). A site seat opened by preview.20 has no bound right yet, so its tools answer

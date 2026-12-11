@@ -718,10 +718,23 @@ pub fn sites_on_card(data: &Path, card: &str) -> Result<(String, Vec<String>), &
         turns -= 1;
     };
     let (lines, rc) = got?;
-    if lines.iter().any(|l| l == "gate_refused") || rc != Some(0) {
-        return Err(refused_code(&lines));
-    }
+    gate_said(&lines, rc)?;
     Ok((row.customer, lines))
+}
+
+/// What a gate's answer to a card call says when it is not the list asked for. Only the gate's own
+/// `gate_refused` is a no (its listed code, else `ez2_refused`): a running site seat is stopped on
+/// it. No line at all (ssh did not reach the gate: rc 255, nothing said) or an exit that is not 0
+/// without that line is not known, `ez2_unreachable`, as the page reads the same answer
+/// (aeb5c / 5b560 12-11: one round with no answer stopped a site seat as ez2_refused).
+pub(crate) fn gate_said(lines: &[String], rc: Option<i32>) -> Result<(), &'static str> {
+    if lines.iter().any(|l| l == "gate_refused") {
+        return Err(refused_code(lines));
+    }
+    if lines.is_empty() || rc != Some(0) {
+        return Err("ez2_unreachable");
+    }
+    Ok(())
 }
 
 /// The card calls for one customer's sites go through: that customer's unexpired owner card, the
@@ -2729,8 +2742,32 @@ mod tests {
             "reason: viewer_card"
         );
         assert_eq!(on("z_none"), Err("ez2_no_owner_card"));
-        // a host that cannot be reached is never a yes
-        assert!(on("z_b").is_err(), "reason: unread_host_bound");
+        // a host that cannot be reached is never a yes, and never a no: the real ssh to a port
+        // nobody listens on (rc 255, nothing said) is not known (aeb5c / 5b560 12-11)
+        assert_eq!(
+            on("z_b"),
+            Err("ez2_unreachable"),
+            "reason: unreached_host_read_as_refused"
+        );
+    }
+
+    /// A card call's answer: only the gate's own `gate_refused` is a no; nothing said, or an exit
+    /// that is not 0 without it, is not known (aeb5c / 5b560 12-11).
+    #[test]
+    fn only_the_gates_own_refusal_is_a_no() {
+        let l = |t: &str| t.lines().map(String::from).collect::<Vec<_>>();
+        for (lines, rc, want, why) in [
+            ("", Some(255), Err("ez2_unreachable"), "reason: ssh_failure_refused"),
+            ("", None, Err("ez2_unreachable"), "reason: killed_refused"),
+            ("", Some(0), Err("ez2_unreachable"), "reason: empty_ok"),
+            ("site abcd2345 a.example", Some(1), Err("ez2_unreachable"), "reason: bad_exit_refused"),
+            ("gate_refused", Some(1), Err("ez2_refused"), "reason: refusal_not_a_no"),
+            ("gate_refused\ncode not_registered", Some(1), Err("not_registered"), "reason: refusal_code_lost"),
+            ("gate_refused\ncode not_registered", Some(0), Err("not_registered"), "reason: refusal_with_0_taken"),
+            ("site abcd2345 a.example", Some(0), Ok(()), "reason: list_refused"),
+        ] {
+            assert_eq!(gate_said(&l(lines), rc), want, "{why}");
+        }
     }
 
     /// Two customers' live cards: each customer's sites go through its own, the longer one while a

@@ -2,8 +2,10 @@
 //! an AI whose right ended is stopped. Its tools already refuse by then ([`crate::site_bind`]); this is
 //! so that it does not go on working on a site it may not touch, and the person sees why.
 //!
-//! Not known (the host is not reached) stops nothing: the tools that need the host's yes refuse by
-//! themselves once the last one is too old.
+//! Not known (the host is not reached) stops nothing at once: the tools that need the host's yes
+//! refuse by themselves once the last one is too old, and a seat the host could not be read for
+//! [`UNREAD_ROUNDS`] rounds in a row is stopped as `ez2_unreachable` (5b560 12-11). Only the
+//! host's own no stops a seat on the round it is said.
 
 use crate::api::AppState;
 use crate::site_bind::{self, Grant, Host, Verdict};
@@ -16,6 +18,47 @@ static ON: Mutex<bool> = Mutex::new(false);
 
 /// Why a seat was stopped here, until it starts again; gone when aibd ends.
 static WHY: Mutex<Option<HashMap<String, &'static str>>> = Mutex::new(None);
+
+/// Rounds in a row the host could not be read for a seat; gone when it is read, stopped or started.
+static MISSED: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+
+/// Three rounds of [`crate::timers::SITE_BIND_WATCH`] (100 s): about five minutes without the
+/// host's answer, the time a right that ended is seen in.
+pub const UNREAD_ROUNDS: u32 = 3;
+
+/// The code a seat is stopped with after [`UNREAD_ROUNDS`] rounds without the host's answer.
+pub const UNREAD_STOP: &str = "ez2_unreachable";
+
+fn with_missed<T>(f: impl FnOnce(&mut HashMap<String, u32>) -> T) -> T {
+    f(MISSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_with(HashMap::new))
+}
+
+/// This round's code to stop `seat` with, counting the rounds in a row the host was not read: the
+/// host's no at once; not known, on the [`UNREAD_ROUNDS`]th such round; else none.
+fn after(
+    missed: &mut HashMap<String, u32>,
+    seat: &str,
+    got: &Result<Verdict, &'static str>,
+) -> Option<&'static str> {
+    if let Some(c) = ends(got) {
+        missed.remove(seat);
+        return Some(c);
+    }
+    if !matches!(got, Ok(Verdict::Unread(_))) {
+        missed.remove(seat);
+        return None;
+    }
+    let n = missed.entry(seat.to_owned()).or_insert(0);
+    *n += 1;
+    if *n < UNREAD_ROUNDS {
+        return None;
+    }
+    missed.remove(seat);
+    Some(UNREAD_STOP)
+}
 
 fn on() -> MutexGuard<'static, bool> {
     ON.lock().unwrap_or_else(PoisonError::into_inner)
@@ -169,7 +212,7 @@ fn look(st: &AppState, rt: &tokio::runtime::Handle) -> bool {
     });
     for (seat, provider) in seats {
         let got = site_bind::start_by(&data, &seat, &provider, &|g| host_in(&said, g));
-        if let Some(code) = ends(&got) {
+        if let Some(code) = with_missed(|m| after(m, &seat, &got)) {
             stop(st, &seat, code);
             rt.block_on(crate::site_seat::changed(st));
         }
@@ -201,6 +244,7 @@ fn told(code: &'static str, stopped: bool) -> &'static str {
 /// [`crate::timers::SITE_BIND_WATCH`].
 pub fn started(st: &AppState, seat: &str) {
     with_why(|w| w.remove(seat));
+    with_missed(|m| m.remove(seat));
     let mut there = on();
     if *there {
         return;
@@ -254,6 +298,40 @@ mod tests {
             "reason: unbound_goes_on"
         );
         assert_eq!(ends(&Err(site_bind::UNREAD)), None);
+    }
+
+    /// The host not read: no stop until [`UNREAD_ROUNDS`] rounds in a row; a round it is read starts
+    /// the count again; the host's no stops at once (aeb5c / 5b560 12-11).
+    #[test]
+    fn a_seat_is_stopped_only_after_rounds_without_the_host() {
+        let mut m = HashMap::new();
+        let unread: Result<Verdict, &'static str> = Ok(Verdict::Unread("ez2_unreachable"));
+        assert_eq!(after(&mut m, "s", &unread), None, "reason: stopped_on_one_unread");
+        assert_eq!(after(&mut m, "s", &unread), None, "reason: stopped_on_two_unread");
+        assert_eq!(
+            after(&mut m, "s", &Ok(Verdict::Same)),
+            None,
+            "reason: same_stopped"
+        );
+        // read in between: three more rounds
+        assert_eq!(after(&mut m, "s", &unread), None, "reason: count_not_started_again");
+        assert_eq!(after(&mut m, "s", &unread), None, "reason: count_not_started_again");
+        assert_eq!(
+            after(&mut m, "s", &unread),
+            Some(UNREAD_STOP),
+            "reason: unread_rounds_never_stop"
+        );
+        assert!(m.is_empty(), "reason: count_kept_after_stop");
+        // one seat's count is not another's
+        assert_eq!(after(&mut m, "s", &unread), None);
+        assert_eq!(after(&mut m, "t", &unread), None, "reason: counts_shared");
+        // the host's no stops at once, and ends the count
+        assert_eq!(
+            after(&mut m, "s", &Ok(Verdict::Blocked("ez2_refused"))),
+            Some("ez2_refused"),
+            "reason: no_waits"
+        );
+        assert!(!m.contains_key("s"), "reason: count_kept_after_no");
     }
 
     /// A round takes as long as one card's answer may (46 s), however many seats run.
