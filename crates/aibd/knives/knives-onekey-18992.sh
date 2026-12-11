@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# OK1–OK21 (18992 12-12, PLAN-onekey-per-customer-afb95-1212): a customer's own Ez2 host key is made
+# OK1–OK24 (18992 12-12, PLAN-onekey-per-customer-afb95-1212): a customer's own Ez2 host key is made
 # encrypted, its passphrase only sealed; a key that is there is checked (sealed, encrypted, private),
 # a plain key behind a failed askpass is thrown away; aib-askpass opens only the seal its key names;
 # a sealed key connects by its key alone, post-quantum only; a card names its own customer's key or
@@ -9,6 +9,9 @@
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 cd "$(git rev-parse --show-toplevel)"
+k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 r() { python3 -I scripts/knife.py "$2" "$3" "$4" --expect-fail "$1" -- cargo test -p aibd --locked --lib "$1"; }
 
 # OK1 made(): a key that opens with no passphrase is kept (RCPT B) — reason: plain_key_kept
@@ -95,3 +98,15 @@ r a_card_on_its_own_key_connects_with_it_or_not_at_all crates/aibd/src/ez2_host.
 r a_card_on_its_own_key_connects_with_it_or_not_at_all crates/aibd/src/ez2_host.rs \
   '    let askpass = askpass.ok_or("ez2_askpass_missing")?;' \
   '    let askpass = askpass.unwrap_or_default();'
+# OK22 page: a customer code of another shape is sent — reason: ez_bad_customer_not_sent
+k apps/web/dist/ws.js \
+  '  const ezCustOk = (c) => /^[a-z0-9-]{1,32}$/.test(c);' \
+  '  const ezCustOk = (c) => /^[a-z0-9_-]{1,32}$/.test(c);'
+# OK23 page: a new machine (no shared key) shows an error on opening — reason: ez_new_machine_asks_for_the_customer
+k apps/web/dist/ws.js \
+  "if (ezCodeOf(e) !== 'ez2_key_need_own') E.msg = { bad: true, text: ezWhy(e) }; }" \
+  "if (ezCodeOf(e) !== 'ez2_key_need_own_x') E.msg = { bad: true, text: ezWhy(e) }; }"
+# OK24 page: the customer key is made without the owner — reason: ez_customer_key_asks_the_owner
+k apps/web/dist/ws.js \
+  "      const fp = ezFp(await fingerAct('ez2_host_key', { customer }));" \
+  "      const fp = ezFp(await act('ez2_host_key', { customer }));"
