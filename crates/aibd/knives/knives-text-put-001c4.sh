@@ -64,8 +64,8 @@ tp crates/aibd/src/seat_input.rs \
    a_pasted_long_text_is_kept_and_handed_to_the_seat_as_a_file
 # TP13 seat_input types the pictures only (the long text's line is lost)
 tp crates/aibd/src/seat_input.rs \
-   '            Ok(handed) => with_pictures = crate::media::with_attachments(text, &handed),' \
-   '            Ok(handed) => with_pictures = crate::media::with_pictures(text, &handed.pictures),' \
+   '                Ok(handed) => crate::media::with_attachments(text, &handed),' \
+   '                Ok(handed) => crate::media::with_pictures(text, &handed.pictures),' \
    a_pasted_long_text_is_kept_and_handed_to_the_seat_as_a_file
 # TP14 (L1) the act route keeps 2 MiB and a little: a long text JSON writes six-fold never arrives
 tp crates/aibd/src/api.rs \

@@ -284,7 +284,7 @@ impl FileOut {
             use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
             let dir: std::os::fd::OwnedFd = std::fs::OpenOptions::new()
                 .read(true)
-                .custom_flags(nix::libc::O_DIRECTORY | nix::libc::O_NOFOLLOW)
+                .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_DIRECTORY)
                 .open(files)?
                 .into();
             let fd = openat(
@@ -349,7 +349,7 @@ pub(crate) fn move_file_no_replace(
         let open = |d: &Path| {
             std::fs::OpenOptions::new()
                 .read(true)
-                .custom_flags(nix::libc::O_DIRECTORY | nix::libc::O_NOFOLLOW)
+                .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_DIRECTORY)
                 .open(d)
         };
         let (a, b) = (open(from_dir)?, open(to_dir)?);
@@ -394,9 +394,9 @@ impl AttachDir {
                 Err(e) if e.raw_os_error() == Some(nix::libc::EXDEV) => {
                     use nix::fcntl::OFlag;
                     use nix::sys::stat::Mode;
-                    let create = OFlag::O_WRONLY
+                    let create = OFlag::O_EXCL
                         | OFlag::O_CREAT
-                        | OFlag::O_EXCL
+                        | OFlag::O_WRONLY
                         | OFlag::O_NOFOLLOW
                         | OFlag::O_CLOEXEC;
                     let fd =

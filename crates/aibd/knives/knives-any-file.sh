@@ -18,12 +18,13 @@ u crates/aibd/src/attach_file.rs '        return Err((StatusCode::LENGTH_REQUIRE
 u crates/aibd/src/attach_file.rs '                if got > len {' '                if got > len + 1_000_000 {' \
   attach_file::tests::a_file_is_taken_whole_and_more_bytes_are_refused
 # AF4 a move replaces a file of the same name (red on replaced)
-case "$(uname -s)" in
-  Darwin) old='            libc::RENAME_EXCL,' ;;
-  *) old='            libc::RENAME_NOREPLACE,' ;;
-esac
-python3 -I scripts/knife.py crates/aib-sys/src/attachfile.rs "$old" '            0,' \
-  --expect-fail attachfile::tests::a_move_never_replaces_a_file_already_there -- cargo test -p aib-sys --locked --lib attachfile::tests::a_move_never_replaces_a_file_already_there
+if [ "$(uname -s)" = Darwin ]; then
+  python3 -I scripts/knife.py crates/aib-sys/src/attachfile.rs '            libc::RENAME_EXCL,' '            0,' \
+    --expect-fail attachfile::tests::a_move_never_replaces_a_file_already_there -- cargo test -p aib-sys --locked --lib attachfile::tests::a_move_never_replaces_a_file_already_there
+else
+  python3 -I scripts/knife.py crates/aib-sys/src/attachfile.rs '            libc::RENAME_NOREPLACE,' '            0,' \
+    --expect-fail attachfile::tests::a_move_never_replaces_a_file_already_there -- cargo test -p aib-sys --locked --lib attachfile::tests::a_move_never_replaces_a_file_already_there
+fi
 # AF5 a file with a second name is moved (red on linked_file_moved)
 u crates/aibd/src/media.rs '            m.nlink() == 1' '            m.nlink() >= 1' \
   attach_file::tests::a_file_with_a_second_name_is_not_moved
