@@ -79,6 +79,7 @@
       f_head: '頭碼', f_head_now: '審的時候的頭碼', f_files: '改了哪些檔', f_out_of_scope: '範圍外', f_before_claim: '領取前就 commit 的檔(合回會一起帶進去)', f_test_files: '動到的測試檔', f_test_runs: '測試紀錄', f_uncommitted: '沒 commit 的改動', f_uncommitted_v: '不算(合回不帶)', f_none: '沒有', f_no_runs: '沒有測試紀錄,不能算過', r_red: '(最後一次是紅的)', r_unclear: '(看不出紅綠)', f_runs_alone: '要單獨跑一次測試指令,不接管線(不接 |、;、&&,只寫一行),再交完成單',
       m_passed: '審過 {n} / {need}', m_wait: '還等 {n} 位審', m_back: '第 {n} 條退回 {t} 次,停下來問你', m_merge: '合回', m_merged: '合回好了(只在本機分支,沒有推)', m_not_ready: '還不能合回:審過的不夠,或審過之後又改了', m_bad: '沒有合成:審過之後又改過或合不進去,到工作區看寫的那位 AI', m_moved: '審過之後又改了,要重交完成單', m_now_unread: '讀不到寫的那位 AI 現在的版本,合回先不亮', m_head_moved: '沒有合回:審過之後又改了,要重交完成單再審',
       rb_head: '流程規章', rb_name: '名稱', rb_fit: '適合什麼', rb_reviews: '幾格審查', rb_used: '用在幾個小項目', rb_fit_general: '大部分的功能', rb_version: '第 {n} 版', rb_lang: 'AI 讀的語言', rb_todo: '要做的事', rb_rules: '要守的規章', rb_n_rules: '規章 {n} 條', rb_locked: '固定', rb_movable: '可移', rb_this: '這一步', rb_every: '每一步', rb_add_line: '加一條', rb_add_rule: '加一條規章', rb_del: '刪掉', rb_up: '往前', rb_down: '往後', rb_save: '存', rb_add_review: '+', rb_add_review_t: '在這裡加一格審查', rb_add_go: '加入', rb_undo_del: '取消刪除', rb_restore: '還原預設', rb_undo_restore: '取消還原', rb_preview: 'AI 會讀到的字', rb_preview_note: '存了之後才會更新;AI 收到的就是這些字', rb_preview_bad: '讀不到 AI 會讀到的字', rb_no_review: 'AI 做偏了不會被退回', rb_fixed_why: '這一格是固定的步驟:可以改內容,不能移、不能刪', rb_range_why: '審查只能放在「寫做法」後面、「回頭看」前面', rb_drag: '拖到金線的位置放開;按 Esc 取消', rb_saved: '已存成第 {n} 版', rb_bad_read: '讀不到流程規章', rb_e_line: '每一條 1–200 字,不能有控制字元', rb_e_big: '太大了:最多 24 格、每格 20 條', rb_e_key: '這一格的代號不對或重複了,已重新讀過', rb_e_lang: '這個語言不能用', rb_e_undo: '沒有可以取消的還原',
+      l_head: '回頭看', l_wait: '等 AI 交回頭看單', l_pct: '主項目做了 {n}%', l_moved: '上次回頭看以後別人動過 {n} 個任務', l_adjust: '調整:', l_sugg: '建議:', l_no_sugg: '沒有建議', l_read: '訊息怎麼處理:', l_summary: '總結:', l_ok: '已交,可以領下一個', l_partial: '有訊息沒關成(交單時剛好又變了),等 AI 補交', l_bad: '讀不到回頭看單',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -125,6 +126,7 @@
       f_head: 'Head', f_head_now: 'Head at review', f_files: 'Files changed', f_out_of_scope: 'Out of scope', f_before_claim: 'Committed before the claim (merged back with the rest)', f_test_files: 'Test files touched', f_test_runs: 'Test record', f_uncommitted: 'Uncommitted changes', f_uncommitted_v: 'Not counted (not merged back)', f_none: 'None', f_no_runs: 'No test record: cannot pass', r_red: '(last run red)', r_unclear: '(cannot tell red or green)', f_runs_alone: 'Run the test command alone, without a pipe (no |, ; or &&, one line), then hand in the done ticket again',
       m_passed: 'Passed {n} / {need}', m_wait: 'Waiting for {n} reviewer(s)', m_back: 'Line {n} sent back {t} times: asking you', m_merge: 'Merge back', m_merged: 'Merged back (local branch only, not pushed)', m_not_ready: 'Cannot merge back yet: not enough passes, or the work changed after review', m_bad: 'Not merged: the work changed after review or would not merge; see the writing AI in the workspace', m_moved: 'Changed after review: the done ticket must be handed in again', m_now_unread: "Cannot read the writing AI's current version, so Merge back stays off", m_head_moved: 'Not merged back: the work changed after review; the done ticket must be handed in again and reviewed',
       rb_head: 'Flow rules', rb_name: 'Name', rb_fit: 'Good for', rb_reviews: 'Reviews', rb_used: 'Small items using it', rb_fit_general: 'Most features', rb_version: 'Version {n}', rb_lang: 'Language the AI reads', rb_todo: 'To do', rb_rules: 'Rules to keep', rb_n_rules: '{n} rule(s)', rb_locked: 'Fixed', rb_movable: 'Movable', rb_this: 'This step', rb_every: 'Every step', rb_add_line: 'Add a line', rb_add_rule: 'Add a rule', rb_del: 'Delete', rb_up: 'Earlier', rb_down: 'Later', rb_save: 'Save', rb_add_review: '+', rb_add_review_t: 'Add a review here', rb_add_go: 'Add', rb_undo_del: 'Undo delete', rb_restore: 'Restore default', rb_undo_restore: 'Undo restore', rb_preview: 'Words the AI will read', rb_preview_note: 'Updated once saved; this is exactly what the AI gets', rb_preview_bad: 'Cannot read the words the AI will read', rb_no_review: 'If the AI goes off track it will not be sent back', rb_fixed_why: 'This is a fixed step: its content can change, but it cannot be moved or deleted', rb_range_why: 'A review can only go after “Write the plan” and before “Look back”', rb_drag: 'Drop it at the gold line; Esc to cancel', rb_saved: 'Saved as version {n}', rb_bad_read: 'Cannot read the flow rules', rb_e_line: 'Each line is 1–200 characters, no control characters', rb_e_big: 'Too big: at most 24 cells and 20 lines a cell', rb_e_key: 'A cell’s code was wrong or used twice; read again', rb_e_lang: 'That language cannot be used', rb_e_undo: 'There is no restore to undo',
+      l_head: 'Look back', l_wait: 'Waiting for the AI to hand in its look back', l_pct: 'Main item {n}% done', l_moved: 'Others moved {n} task(s) since the last look back', l_adjust: 'Change:', l_sugg: 'Suggestions:', l_no_sugg: 'No suggestions', l_read: 'Messages handled:', l_summary: 'Summary:', l_ok: 'Handed in: it can take the next task', l_partial: 'Some messages were not closed (they changed meanwhile); waiting for the AI to hand in the rest', l_bad: 'Cannot read the look back',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -171,6 +173,7 @@
       f_head: 'ヘッド', f_head_now: 'レビュー時のヘッド', f_files: '変更したファイル', f_out_of_scope: '範囲外', f_before_claim: '受け取り前にコミットされたファイル(一緒にマージされます)', f_test_files: '触れたテストファイル', f_test_runs: 'テスト記録', f_uncommitted: '未コミットの変更', f_uncommitted_v: '数えません(マージに含まれません)', f_none: 'なし', f_no_runs: 'テスト記録がありません。合格にできません', r_red: '(最後の実行は赤)', r_unclear: '(赤か緑か分かりません)', f_runs_alone: 'テストのコマンドだけを、パイプにつながずに(|、;、&& なし、1 行で)実行してから、完了票を出し直してください',
       m_passed: '合格 {n} / {need}', m_wait: 'あと {n} 人のレビュー待ち', m_back: '{n} 番が {t} 回差し戻されました。確認してください', m_merge: 'マージする', m_merged: 'マージしました(ローカルのブランチのみ、プッシュしていません)', m_not_ready: 'まだマージできません:合格が足りないか、レビュー後に変更されました', m_bad: 'マージできませんでした:レビュー後に変更されたか、マージできません。ワークスペースで書いた AI を確認してください', m_moved: 'レビュー後に変更されました。完了票を出し直す必要があります', m_now_unread: '書いた AI の今の版が読めないため、まだマージできません', m_head_moved: 'マージしませんでした:レビュー後に変更されました。完了票を出し直してからレビューを受けてください',
       rb_head: 'フロー規則', rb_name: '名前', rb_fit: '向いている作業', rb_reviews: 'レビューの数', rb_used: '使っている小項目', rb_fit_general: 'ほとんどの機能', rb_version: '第 {n} 版', rb_lang: 'AI が読む言語', rb_todo: 'やること', rb_rules: '守る規則', rb_n_rules: '規則 {n} 件', rb_locked: '固定', rb_movable: '移動可', rb_this: 'このステップ', rb_every: 'すべてのステップ', rb_add_line: '1 行追加', rb_add_rule: '規則を追加', rb_del: '削除', rb_up: '前へ', rb_down: '後へ', rb_save: '保存', rb_add_review: '+', rb_add_review_t: 'ここにレビューを追加', rb_add_go: '追加', rb_undo_del: '削除を取り消す', rb_restore: '初期状態に戻す', rb_undo_restore: '戻したのを取り消す', rb_preview: 'AI が読む文', rb_preview_note: '保存すると更新されます。AI が受け取るのはこの文です', rb_preview_bad: 'AI が読む文を読み込めません', rb_no_review: 'AI がずれても差し戻されません', rb_fixed_why: 'これは固定のステップです。内容は変えられますが、移動や削除はできません', rb_range_why: 'レビューは「やり方を書く」の後、「振り返る」の前にしか置けません', rb_drag: '金色の線の位置で放してください。Esc で取り消し', rb_saved: '第 {n} 版として保存しました', rb_bad_read: 'フロー規則を読み込めません', rb_e_line: '1 行は 1〜200 文字、制御文字は使えません', rb_e_big: '大きすぎます:最大 24 マス、1 マス 20 行まで', rb_e_key: 'マスのコードが正しくないか重複しています。読み直しました', rb_e_lang: 'その言語は使えません', rb_e_undo: '取り消せる「初期状態に戻す」がありません',
+      l_head: '振り返り', l_wait: 'AI の振り返りを待っています', l_pct: 'メイン項目 {n}% 完了', l_moved: '前回の振り返り以降、ほかの AI が {n} 件のタスクを進めました', l_adjust: '調整:', l_sugg: '提案:', l_no_sugg: '提案なし', l_read: 'メッセージの対応:', l_summary: 'まとめ:', l_ok: '提出済み。次のタスクに進めます', l_partial: '閉じられなかったメッセージがあります(提出中に変わりました)。AI の追加提出を待っています', l_bad: '振り返りを読めません',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -217,6 +220,7 @@
       f_head: '헤드', f_head_now: '검토 때 헤드', f_files: '바뀐 파일', f_out_of_scope: '범위 밖', f_before_claim: '수령 전에 커밋한 파일(함께 병합됨)', f_test_files: '건드린 테스트 파일', f_test_runs: '테스트 기록', f_uncommitted: '커밋하지 않은 변경', f_uncommitted_v: '세지 않음(병합에 안 들어감)', f_none: '없음', f_no_runs: '테스트 기록 없음: 통과로 칠 수 없음', r_red: '(마지막 실행이 빨강)', r_unclear: '(빨강인지 초록인지 알 수 없음)', f_runs_alone: '테스트 명령만 따로, 파이프 없이(|, ;, && 없이 한 줄로) 실행한 뒤 완료표를 다시 내세요',
       m_passed: '통과 {n} / {need}', m_wait: '검토 {n}명 대기', m_back: '{n}번이 {t}번 반려됨: 확인 필요', m_merge: '병합', m_merged: '병합함(로컬 브랜치만, 푸시하지 않음)', m_not_ready: '아직 병합할 수 없음: 통과가 모자라거나 검토 후 바뀜', m_bad: '병합하지 못함: 검토 후 바뀌었거나 병합되지 않음. 작업 공간에서 작성한 AI를 확인하세요', m_moved: '검토 후에 바뀜: 완료표를 다시 내야 함', m_now_unread: '작성한 AI의 지금 버전을 읽을 수 없어 아직 병합할 수 없음', m_head_moved: '병합하지 않음: 검토 후에 바뀜. 완료표를 다시 내고 검토를 받아야 함',
       rb_head: '흐름 규칙', rb_name: '이름', rb_fit: '어울리는 일', rb_reviews: '검토 칸 수', rb_used: '쓰는 소항목 수', rb_fit_general: '대부분의 기능', rb_version: '제 {n}판', rb_lang: 'AI가 읽는 언어', rb_todo: '할 일', rb_rules: '지킬 규칙', rb_n_rules: '규칙 {n}개', rb_locked: '고정', rb_movable: '이동 가능', rb_this: '이 단계', rb_every: '모든 단계', rb_add_line: '한 줄 추가', rb_add_rule: '규칙 추가', rb_del: '삭제', rb_up: '앞으로', rb_down: '뒤로', rb_save: '저장', rb_add_review: '+', rb_add_review_t: '여기에 검토 칸 추가', rb_add_go: '추가', rb_undo_del: '삭제 취소', rb_restore: '기본값으로 되돌리기', rb_undo_restore: '되돌리기 취소', rb_preview: 'AI가 읽게 될 글', rb_preview_note: '저장해야 바뀝니다. AI가 받는 글이 바로 이것입니다', rb_preview_bad: 'AI가 읽게 될 글을 읽을 수 없습니다', rb_no_review: 'AI가 엇나가도 되돌려 보내지 않습니다', rb_fixed_why: '고정된 단계입니다. 내용은 바꿀 수 있지만 옮기거나 지울 수 없습니다', rb_range_why: '검토는 「방법 쓰기」 뒤, 「돌아보기」 앞에만 둘 수 있습니다', rb_drag: '금색 선 위치에 놓으세요. Esc로 취소', rb_saved: '제 {n}판으로 저장했습니다', rb_bad_read: '흐름 규칙을 읽을 수 없습니다', rb_e_line: '한 줄은 1~200자, 제어 문자는 쓸 수 없습니다', rb_e_big: '너무 큽니다: 최대 24칸, 칸마다 20줄', rb_e_key: '칸의 코드가 틀렸거나 겹쳤습니다. 다시 읽었습니다', rb_e_lang: '그 언어는 쓸 수 없습니다', rb_e_undo: '취소할 되돌리기가 없습니다',
+      l_head: '돌아보기', l_wait: 'AI의 돌아보기를 기다리는 중', l_pct: '주 항목 {n}% 완료', l_moved: '지난 돌아보기 이후 다른 자리가 작업 {n}개를 진행함', l_adjust: '조정:', l_sugg: '제안:', l_no_sugg: '제안 없음', l_read: '메시지 처리:', l_summary: '요약:', l_ok: '제출함: 다음 작업을 맡을 수 있음', l_partial: '닫지 못한 메시지가 있음(제출하는 사이에 바뀜). AI가 나머지를 내기를 기다림', l_bad: '돌아보기를 읽을 수 없음',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -554,10 +558,10 @@
   }
 
   // ── 進度(甲段其餘 做法 r2 §B,3.2.1 / 3.2.2):每個任務一列,直列不畫圖 ──
-  const EV_PROG = ['dev_flow.step.moved', 'dev_flow.ticket.filed', 'dev_flow.ask', 'dev_flow.item.sent_back']; // aib-core flowrec::event;帶 project_id
+  const EV_PROG = ['dev_flow.step.moved', 'dev_flow.ticket.filed', 'dev_flow.ask', 'dev_flow.item.sent_back', 'dev_flow.lookback']; // aib-core flowrec::event;帶 project_id
   const EV_BACK = ['seat.rejoined', 'seat.restarted']; // AI 回來了(revive.rs):等你叫回的那一列會變
   const PROG_STATE = { idle: 'p_idle', working: 'p_working', waiting: 'p_waiting', waiting_back: 'p_back', waiting_callback: 'p_callback', interrupted: 'p_off', wait_resource: 'p_res', waiting_you: 'p_you' };
-  const PROG = { got: {}, bad: {}, more: {}, drawn: null, draws: 0, busy: false, again: false, t: 0 };
+  const PROG = { got: {}, bad: {}, more: {}, look: {}, drawn: null, draws: 0, busy: false, again: false, t: 0 };
   // R23:格的內部代號不上畫面;認得的換成四語的字,不認得的(新版規章的格)說「其他步驟」
   const CELL_WORD = { claim: 'c_claim', code: 'c_code', review_other: 'c_review', lookback: 'c_lookback' };
   const cellWord = (c) => W[Object.prototype.hasOwnProperty.call(CELL_WORD, c) ? CELL_WORD[c] : 'c_other'];
@@ -580,7 +584,28 @@
     if (cells.length) li.appendChild(el('span', 'dfat dfcells', cells.map((c) => cellWord(String(c.cell || '')) + ' ' + dur(c.ms)).join(' · ')));
     const m = PROG.more[it.id];
     if (m) reviewRow(li, it, m);
+    if (p.cell === 'lookback') lookRow(li, PROG.look[it.id]);
     return li;
+  }
+  // 回頭看(FLOW 3.2.3 做法 r4 §4):第五格交的單,照 GET /api/v1/dev-flow/items/{id}/lookbacks 最後一張;
+  //   主項目幾 % 是 AIB 算的;調整、建議、每則訊息怎麼處理、總結是 AI 的字,只走 textContent;不寫席號、訊息號(R23)
+  function lookRow(li, l) {
+    const box = el('div', 'dftk');
+    box.appendChild(el('span', 'dflv', W.l_head));
+    if (l === false) { box.appendChild(el('span', 'dfst bad', W.l_bad)); li.appendChild(box); return; }
+    if (!l || typeof l !== 'object') { box.appendChild(el('span', 'dfat', W.l_wait)); li.appendChild(box); return; }
+    const partial = l.status === 'partial';
+    box.appendChild(el('span', 'dfst' + (partial ? ' bad' : ''), partial ? W.l_partial : W.l_ok));
+    box.appendChild(el('span', 'dfat', fill(W.l_pct, { n: Number(l.done_pct) || 0 })));
+    const moved = Array.isArray(l.others_moved) ? l.others_moved.length : 0;
+    box.appendChild(el('span', 'dfat', fill(W.l_moved, { n: moved })));
+    box.appendChild(el('div', 'dfbody', W.l_adjust + ' ' + String(l.adjust || '')));
+    const sugg = Array.isArray(l.suggestions) ? l.suggestions.map(String) : [];
+    box.appendChild(el('div', 'dfbody', sugg.length ? W.l_sugg + ' ' + sugg.join(' / ') : W.l_no_sugg));
+    const read = Array.isArray(l.read) ? l.read.filter((x) => x && typeof x === 'object') : [];
+    if (read.length) box.appendChild(el('div', 'dfbody', W.l_read + ' ' + read.map((x) => String(x.how || '')).join(' / ')));
+    box.appendChild(el('div', 'dfbody', W.l_summary + ' ' + String(l.summary || '')));
+    li.appendChild(box);
   }
   // 等資源(§C):差多少(AIB 已進位到 0.1 GB)或讀不到空間;等滿 24 小時是等你按。「再看一次」每按一次新鑰匙,送完重讀
   const gbText = (x) => String(Math.round(Number(x) * 10) / 10);
@@ -691,7 +716,7 @@
   }
   function drawProg() {
     const list = tasks();
-    const sig = JSON.stringify([openId, list.map((i) => [i.id, i.name]), PROG.got, PROG.bad, PROG.more, TK.open]);
+    const sig = JSON.stringify([openId, list.map((i) => [i.id, i.name]), PROG.got, PROG.bad, PROG.more, PROG.look, TK.open]);
     if (document.hidden || sig === PROG.drawn) return; // 藏起來不畫;一樣不動
     PROG.drawn = sig;
     PROG.draws++;
@@ -705,15 +730,21 @@
     if (PROG.busy) { PROG.again = true; return; }
     PROG.busy = true;
     try {
-      const got = {}, bad = {}, more = {};
+      const got = {}, bad = {}, more = {}, look = {};
       for (const it of tasks()) {
         const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id));
         if (r.ok && r.body && r.body.progress && typeof r.body.progress === 'object') got[it.id] = r.body.progress;
         else bad[it.id] = true;
         // 3.1:這一項的單子、AIB 填的欄、審查(沒有就不畫)
         if (r.ok && r.body && r.body.review && typeof r.body.review === 'object') more[it.id] = { tickets: r.body.tickets, checks: r.body.checks, review: r.body.review };
+        // 3.2.3:在第五格的任務讀它的回頭看單(最後一張;讀不到是 false)
+        if (got[it.id] && got[it.id].cell === 'lookback') {
+          const lr = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id) + '/lookbacks');
+          const all = lr.ok && lr.body && Array.isArray(lr.body.lookbacks) ? lr.body.lookbacks : null;
+          look[it.id] = all ? all[all.length - 1] || null : false;
+        }
       }
-      PROG.got = got; PROG.bad = bad; PROG.more = more;
+      PROG.got = got; PROG.bad = bad; PROG.more = more; PROG.look = look;
       drawProg();
     } finally {
       PROG.busy = false;

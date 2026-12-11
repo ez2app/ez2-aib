@@ -1140,6 +1140,28 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "FLOW 2.2 流程規章 指定與即時套用:內建「快速通道」「嚴格」的名字與格、任務另加規章的框(dev_flow_rulebook::WORDS 同字，測試核)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
+    },
+    {
+      "key": "ui.devflow.lookback",
+      "zh-TW": "回頭看",
+      "en": "Look back",
+      "ja": "振り返り",
+      "ko": "돌아보기",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "每個任務的第五格:AI 交回頭看單(調整、建議、每則訊息怎麼處理、總結),主項目幾 % 由 AIB 算(FLOW 3.2.3)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.lookback_partial",
+      "zh-TW": "有訊息沒關成(交單時剛好又變了),等 AI 補交",
+      "en": "Some messages were not closed (they changed meanwhile); waiting for the AI to hand in the rest",
+      "ja": "閉じられなかったメッセージがあります(提出中に変わりました)。AI の追加提出を待っています",
+      "ko": "닫지 못한 메시지가 있음(제출하는 사이에 바뀜). AI가 나머지를 내기를 기다림",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "回頭看單只關成一部分時進度那一列的字(3.2.3 r3 L1)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定。頁面字典 apps/web/dist/dev-flow.js 同字"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

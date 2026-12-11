@@ -350,22 +350,31 @@ pub(crate) async fn journal(
     extra: Value,
     rows: Vec<MessageRow>,
 ) -> bool {
-    tokio::task::spawn_blocking(move || {
-        let mut payload = json!({ "messages": rows.iter().map(row_facts).collect::<Vec<_>>() });
-        if let (Some(p), Value::Object(x)) = (payload.as_object_mut(), extra) {
-            p.extend(x);
-        }
-        let Some(ev) = event(kind, payload) else {
-            return false;
-        };
-        if store.append(vec![ev]).is_err() {
-            return false;
-        }
-        rows.iter()
-            .all(|r| db.mark_journaled(&r.message_id, r.rev).is_ok())
-    })
-    .await
-    .unwrap_or(false)
+    tokio::task::spawn_blocking(move || journal_now(&store, &db, kind, extra, &rows))
+        .await
+        .unwrap_or(false)
+}
+
+/// [`journal`] on a thread that may block (FLOW 3.2.3: the 回頭看單's closes are made there).
+pub(crate) fn journal_now(
+    store: &Store,
+    db: &MessageDb,
+    kind: &'static str,
+    extra: Value,
+    rows: &[MessageRow],
+) -> bool {
+    let mut payload = json!({ "messages": rows.iter().map(row_facts).collect::<Vec<_>>() });
+    if let (Some(p), Value::Object(x)) = (payload.as_object_mut(), extra) {
+        p.extend(x);
+    }
+    let Some(ev) = event(kind, payload) else {
+        return false;
+    };
+    if store.append(vec![ev]).is_err() {
+        return false;
+    }
+    rows.iter()
+        .all(|r| db.mark_journaled(&r.message_id, r.rev).is_ok())
 }
 
 /// At start: a `message.recovered` event for every row a stop left without its event, and
@@ -664,6 +673,97 @@ fn write_again(
         }
     }
     db.update(&row.message_id, row.rev, item, now)
+}
+
+/// FLOW 3.2.3 (回頭看): one message to `me` (`seat:<seat id>`) marked read, as `seat_done` reads
+/// a message before it closes it (the dm queue core closes only what was read): the same move
+/// ([`move_row`] to read, [`write_again`] past the deliverer's queued -> delivered) and the same
+/// `message.read` event; the thread's read mark is not moved (only this row is read). A row
+/// already read is left as it is. The row as it is after; `Err` a code: `message_not_found`,
+/// `message_state` (closed meanwhile), `internal`.
+pub(crate) fn read_one_now(
+    db: &MessageDb,
+    store: &Store,
+    me: &str,
+    id: &str,
+) -> Result<MessageRow, &'static str> {
+    let row = match db.get(id) {
+        Ok(Some(r)) if r.to_key == me => r,
+        Ok(_) => return Err("message_not_found"),
+        Err(_) => return Err("internal"),
+    };
+    if !open_to_read(&row) {
+        return match status_of(&row) {
+            Some(Status::Read) => Ok(row),
+            _ => Err("message_state"),
+        };
+    }
+    let make = |r: &MessageRow| move_row(r, me, Status::Read, None, None, (None, None)).ok();
+    let Some(item) = make(&row) else {
+        return Err("message_state");
+    };
+    let now = crate::sessions::now_rfc3339();
+    match write_again(db, row, item, &now, make, |r| read_again(false, r)) {
+        Ok(Updated::Done(after)) => {
+            let extra = json!({ "reader": me, "read_upto": after.message_id });
+            journal_now(store, db, "message.read", extra, std::slice::from_ref(&*after));
+            Ok(*after)
+        }
+        Ok(Updated::Stale(cur)) if matches!(status_of(&cur), Some(Status::Read)) => Ok(*cur),
+        Ok(Updated::Stale(_)) => Err("message_state"),
+        Ok(Updated::Missing) => Err("message_not_found"),
+        Err(_) => Err("internal"),
+    }
+}
+
+/// FLOW 3.2.3 (回頭看): one message to `me` closed at the revision `rev` the AI saw, with `why`,
+/// as `message_done` closes it for a seat (the same [`move_row`] to done, the same
+/// `message.done` event, a moved code's ledger copy closed back one way). `Err` a code:
+/// `revision_mismatch` (the row is not at `rev`), `message_not_found`, `message_state`,
+/// `internal`. Nothing is closed on an error.
+pub(crate) fn done_one_now(
+    db: &MessageDb,
+    store: &Store,
+    me: &str,
+    id: &str,
+    rev: i64,
+    why: &str,
+) -> Result<MessageRow, &'static str> {
+    let row = match db.get(id) {
+        Ok(Some(r)) if r.to_key == me => r,
+        Ok(_) => return Err("message_not_found"),
+        Err(_) => return Err("internal"),
+    };
+    if row.rev != rev {
+        return Err("revision_mismatch");
+    }
+    let make = |r: &MessageRow| move_row(r, me, Status::Done, Some(why), None, (None, None)).ok();
+    let Some(item) = make(&row) else {
+        return Err("message_state");
+    };
+    let now = crate::sessions::now_rfc3339();
+    let seen = row.clone();
+    let after = match write_again(db, row, item, &now, make, |r| done_again(&seen, r)) {
+        Ok(Updated::Done(a)) => *a,
+        Ok(Updated::Stale(_)) => return Err("revision_mismatch"),
+        Ok(Updated::Missing) => return Err("message_not_found"),
+        Err(_) => return Err("internal"),
+    };
+    journal_now(store, db, "message.done", json!({ "by": me }), std::slice::from_ref(&after));
+    // a row the 1.x ledger brought (`dm_id`) is closed there too; no other row reads the ledger
+    let imported = after.item.contains_key("dm_id");
+    let root = imported.then(crate::seat_move::ledger).flatten().and_then(|q| {
+        q.parent()
+            .and_then(std::path::Path::parent)
+            .map(std::path::Path::to_path_buf)
+    });
+    if let Some(root) = root {
+        if crate::dm_import::close_back(db, &root, &after) == Ok(Some(false)) {
+            let id = &after.message_id;
+            tracing::warn!(message_id = %id, "dm mirror: the ledger copy was not closed");
+        }
+    }
+    Ok(after)
 }
 
 /// [`read`] for the receiver `me` (a page key or `seat:<seat id>`).

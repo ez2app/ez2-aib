@@ -392,6 +392,8 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   {
     const fr = read('crates/aib-core/src/flowrec.rs'), evOf = (k) => (fr.match(new RegExp(k + ': &str = "([^"]+)"')) || [])[1];
     ok(['STEP_MOVED', 'TICKET_FILED', 'ASK'].every((k) => evOf(k) && js.includes("'" + evOf(k) + "'")) && js.includes("const EV_BACK = ['seat.rejoined', 'seat.restarted'];"), 'reason: devflow_progress_event_names_differ');
+    // FLOW 3.2.3 回頭看:dev_flow.lookback 也重讀進度;第五格的任務讀它的回頭看單,AI 的字只走 el(textContent)
+    ok(evOf('LOOKBACK') && js.includes("'" + evOf('LOOKBACK') + "'") && js.includes("+ '/lookbacks');") && js.includes("if (p.cell === 'lookback') lookRow(li, PROG.look[it.id]);") && js.includes("box.appendChild(el('div', 'dfbody', W.l_summary + ' ' + String(l.summary || '')));"), 'reason: devflow_lookback_not_shown');
     ok(js.includes("if (progEvent(blk)) pokeProg();") && js.includes("function pokeProg() { clearTimeout(PROG.t); PROG.t = setTimeout(loadProg, 250); }") && js.includes("{ tree = r.body; drawTree(); loadProg(); }"), 'reason: devflow_progress_not_wired');
     ok(js.includes("const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id));") && html.includes('id="dfProgRows"'), 'reason: devflow_progress_not_read');
     const a = js.indexOf('  // ── 進度(甲段其餘'), b = js.indexOf('  // ── 進度完 ──');

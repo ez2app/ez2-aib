@@ -171,12 +171,14 @@ pub mod event {
     pub const RULEBOOK_ASSIGNED: &str = "dev_flow.rulebook.assigned";
     /// The rulebook list changed: a new one, a name, a delete or undelete (FLOW 2.2): its id.
     pub const RULEBOOK_LIST_CHANGED: &str = "dev_flow.rulebook.list_changed";
+    /// A seat's 回頭看單 taken at the fifth cell, `ok` or `partial` (FLOW 3.2.3).
+    pub const LOOKBACK: &str = "dev_flow.lookback";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 14] = [
+    pub const ALL: [&str; 15] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -187,6 +189,7 @@ pub mod event {
         AI_LANG_CHANGED,
         RULEBOOK_ASSIGNED,
         RULEBOOK_LIST_CHANGED,
+        LOOKBACK,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

@@ -181,7 +181,7 @@ pub const RESTORE_DEFAULT: &str = "default";
 pub const RESTORE_UNDO: &str = "undo";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 12] = [
+pub const READS: [&str; 13] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -194,9 +194,10 @@ pub const READS: [&str; 12] = [
     crate::guard::DEV_FLOW_PROJECT_SETTINGS,
     crate::guard::DEV_FLOW_RULEBOOKS,
     crate::guard::DEV_FLOW_ITEM_PROMPT,
+    crate::guard::DEV_FLOW_ITEM_LOOKBACKS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 18] = [
+pub const ACTS: [&str; 19] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -215,6 +216,7 @@ pub const ACTS: [&str; 18] = [
     RULEBOOK_RENAME,
     RULEBOOK_DELETE,
     RULEBOOK_UNDELETE,
+    crate::dev_flow_lookback::SUBMIT,
 ];
 
 /// A new `rulebook_assigns` row's id (2.2).
@@ -288,10 +290,11 @@ pub enum FlowAct {
     RulebookRename,
     RulebookDelete,
     RulebookUndelete,
+    LookbackSubmit,
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 18] = [
+    pub const ALL: [FlowAct; 19] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -310,6 +313,7 @@ impl FlowAct {
         FlowAct::RulebookRename,
         FlowAct::RulebookDelete,
         FlowAct::RulebookUndelete,
+        FlowAct::LookbackSubmit,
     ];
 
     pub fn name(self) -> &'static str {
@@ -332,6 +336,7 @@ impl FlowAct {
             FlowAct::RulebookRename => RULEBOOK_RENAME,
             FlowAct::RulebookDelete => RULEBOOK_DELETE,
             FlowAct::RulebookUndelete => RULEBOOK_UNDELETE,
+            FlowAct::LookbackSubmit => crate::dev_flow_lookback::SUBMIT,
         }
     }
 
@@ -349,6 +354,9 @@ pub enum WhoMay {
     PageAndSeat,
     /// The built-in page in this pairing only: a seat's token is 403 `page_only`.
     PageOnly,
+    /// A seat's token only, on its own task (FLOW 3.2.3: the 回頭看單 is the writer's): the page
+    /// is 403 `seat_only`.
+    SeatOnly,
 }
 
 /// afb95 L1: the one table of who may send which act; a seat never names itself, never edits
@@ -377,6 +385,7 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::RulebookRename => WhoMay::PageOnly,
         FlowAct::RulebookDelete => WhoMay::PageOnly,
         FlowAct::RulebookUndelete => WhoMay::PageOnly,
+        FlowAct::LookbackSubmit => WhoMay::SeatOnly, // 3.2.3: the writer's own sheet
     }
 }
 
@@ -390,6 +399,7 @@ pub(crate) fn seat_refusal(body: &Value) -> Option<Refused> {
     let act = FlowAct::of(body)?;
     match who_may(act) {
         WhoMay::PageAndSeat => None,
+        WhoMay::SeatOnly => None,
         WhoMay::PageOnly => Some(Refused::new(
             StatusCode::FORBIDDEN,
             "page_only",
@@ -558,11 +568,11 @@ fn said(s: Said) -> Response {
     }
 }
 
-fn bad(code: &'static str, message: &str) -> Refused {
+pub(crate) fn bad(code: &'static str, message: &str) -> Refused {
     Refused::new(StatusCode::BAD_REQUEST, code, message)
 }
 
-fn idem_conflict() -> Refused {
+pub(crate) fn idem_conflict() -> Refused {
     Refused::new(
         StatusCode::CONFLICT,
         "idem_conflict",
@@ -575,7 +585,7 @@ fn no_item() -> Refused {
 }
 
 /// `{code, message}` and a `request_id` on an answer that is not a success.
-fn with_request_id(status: StatusCode, mut v: Value) -> (StatusCode, Value) {
+pub(crate) fn with_request_id(status: StatusCode, mut v: Value) -> (StatusCode, Value) {
     if !status.is_success() && v.is_object() {
         v["request_id"] = json!(request_id());
     }
@@ -709,7 +719,7 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
 }
 
 /// The text kept under a request's key: its status and body, given again as they were.
-fn kept_text(status: StatusCode, body: &Value) -> String {
+pub(crate) fn kept_text(status: StatusCode, body: &Value) -> String {
     json!({ "status": status.as_u16(), "body": body }).to_string()
 }
 
@@ -725,7 +735,7 @@ fn kept(r: &FlowRefused) -> Option<String> {
 }
 
 /// The answer kept under a key, given again.
-fn replayed(kept: &str) -> Said {
+pub(crate) fn replayed(kept: &str) -> Said {
     let v: Value = serde_json::from_str(kept).map_err(|_| not_finished())?;
     let status = v["status"]
         .as_u64()
@@ -840,7 +850,7 @@ fn role_done(row: &RoleRow) -> String {
 // ---- reads ----
 
 /// The item, or 404.
-fn item_of(db: &FlowDb, id: &str) -> Result<ItemRow, Refused> {
+pub(crate) fn item_of(db: &FlowDb, id: &str) -> Result<ItemRow, Refused> {
     db.item(id).map_err(read_failed)?.ok_or_else(no_item)
 }
 
@@ -985,6 +995,12 @@ pub async fn steps(UrlPath(id): UrlPath<String>) -> Response {
 /// `GET /api/v1/dev-flow/items/{id}/spans`: the task's time, in the order written.
 pub async fn spans(UrlPath(id): UrlPath<String>) -> Response {
     read_off(id, spans_answer).await
+}
+
+/// `GET /api/v1/dev-flow/items/{id}/lookbacks` (FLOW 3.2.3): the task's 回頭看單, `partial` and
+/// `ok` both, in the order handed in.
+pub async fn lookbacks(UrlPath(id): UrlPath<String>) -> Response {
+    read_off(id, crate::dev_flow_lookback::lookbacks_answer).await
 }
 
 // ---- the acts ----
@@ -1301,7 +1317,7 @@ struct MergeBody {
 
 /// `body` as the act's own type: a key it does not take is 400 `unknown_field` (R29), any other
 /// shape 400 `invalid_request`.
-fn parse<T: DeserializeOwned>(body: &Value, takes: &str) -> Result<T, Refused> {
+pub(crate) fn parse<T: DeserializeOwned>(body: &Value, takes: &str) -> Result<T, Refused> {
     serde_json::from_value(body.clone()).map_err(|e| {
         if e.to_string().starts_with("unknown field") {
             bad("unknown_field", &format!("only {takes} are taken"))
@@ -1311,7 +1327,7 @@ fn parse<T: DeserializeOwned>(body: &Value, takes: &str) -> Result<T, Refused> {
     })
 }
 
-fn check_idem(k: &str) -> Result<(), Refused> {
+pub(crate) fn check_idem(k: &str) -> Result<(), Refused> {
     if idem_ok(k) {
         Ok(())
     } else {
@@ -1323,7 +1339,7 @@ fn check_idem(k: &str) -> Result<(), Refused> {
 }
 
 /// An id as aibd writes them: 1-[`ID_MAX`] letters, digits, `_` or `-`.
-fn id_ok(s: &str) -> bool {
+pub(crate) fn id_ok(s: &str) -> bool {
     (1..=ID_MAX).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
@@ -1425,7 +1441,7 @@ fn ticket_body_ok(s: &str) -> bool {
     (1..=TICKET_BODY_MAX).contains(&s.len()) && !s.contains('\0')
 }
 
-fn key_of(who: &str, idem_key: String, body_sha: String, at: &str) -> ReqKey {
+pub(crate) fn key_of(who: &str, idem_key: String, body_sha: String, at: &str) -> ReqKey {
     ReqKey {
         who: who.to_owned(),
         req_key: idem_key,
@@ -3365,6 +3381,12 @@ pub(crate) fn page_answer(
         FlowAct::RulebookRename => book_rename_answer(cx, who, body, fresh),
         FlowAct::RulebookDelete => book_delete_answer(cx, who, body, fresh),
         FlowAct::RulebookUndelete => book_undelete_answer(cx, who, body, fresh),
+        // 3.2.3: the 回頭看單 is the writer seat's own (who_may SeatOnly)
+        FlowAct::LookbackSubmit => Err(Refused::new(
+            StatusCode::FORBIDDEN,
+            "seat_only",
+            "a 回頭看單 is handed in by the seat that writes the task, not by the page",
+        )),
     }
 }
 
@@ -3389,6 +3411,7 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::RulebookRename => NAME_ID_PREFIX,
         FlowAct::RulebookDelete => MARK_ID_PREFIX,
         FlowAct::RulebookUndelete => MARK_ID_PREFIX,
+        FlowAct::LookbackSubmit => crate::dev_flow_lookback::LOOKBACK_ID_PREFIX,
     }
 }
 
@@ -3464,6 +3487,10 @@ pub(crate) fn seat_answer(cx: &Cx<'_>, seat: &str, body: &Value, fresh: Fresh) -
         return Err(r);
     }
     let who = format!("seat:{seat}");
+    // 3.2.3: the 回頭看單 by its own act; every other a seat sends is a ticket
+    if FlowAct::of(body) == Some(FlowAct::LookbackSubmit) {
+        return crate::dev_flow_lookback::submit_answer(cx, seat, &who, body, fresh);
+    }
     file_answer(cx, Filer::Seat(seat.to_owned()), &who, body, fresh)
 }
 
@@ -3472,7 +3499,9 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
     if let Some(r) = seat_refusal(&body) {
         return r.into_response();
     }
-    let Ok(id) = crate::sessions::new_id(TICKET_ID_PREFIX) else {
+    // a ticket's id, or a 回頭看單's (3.2.3)
+    let prefix = FlowAct::of(&body).map_or(TICKET_ID_PREFIX, id_prefix);
+    let Ok(id) = crate::sessions::new_id(prefix) else {
         return not_finished().into_response();
     };
     let store = st.store.clone();
@@ -4380,6 +4409,7 @@ mod tests {
                 let r = parse::<BookUndeleteBody>(&body, BOOK_UNDELETE_TAKES);
                 known(r.map(drop))
             }
+            FlowAct::LookbackSubmit => known(crate::dev_flow_lookback::parsed(&body)),
         }
     }
 
@@ -4476,6 +4506,9 @@ mod tests {
         for act in FlowAct::ALL {
             let want = if act == FlowAct::TicketFile {
                 WhoMay::PageAndSeat
+            } else if act == FlowAct::LookbackSubmit {
+                // 3.2.3: the writer's own 回頭看單
+                WhoMay::SeatOnly
             } else {
                 WhoMay::PageOnly
             };
@@ -8107,5 +8140,720 @@ mod tests {
         let snap = h.db.snapshot().expect("snapshot");
         assert!(snap.backfill_steps.iter().any(|(_, b)| *b == own));
         assert!(h.notes.to(SELF_KEY_PREFIX).iter().any(|s| s == A));
+    }
+
+    // ---- FLOW 3.2.3 (回頭看): the fifth cell, its sheet and the letters it closes ----
+
+    mod lookback {
+        use super::*;
+        use crate::dev_flow_lookback::{
+            how_ok, lookbacks_answer, AibdInbox, Inbox, Letter, HOW_MAX, LOOKBACK_ID_PREFIX,
+            NOTE_KEY_PREFIX, SUBMIT,
+        };
+        use crate::dev_flow_steps::LOOKBACK;
+        use aib_core::flowrec::event::LOOKBACK as LOOKBACK_EVENT;
+        use aib_store::{MessageDb, MessageRow, Updated};
+
+        /// A word only another seat wrote (R32: never in the fifth cell's words or the sheets).
+        const THEIRS: &str = "Mango-7731-unseen";
+        const HOW: &str = "回了,照它說的改了 basket";
+        const SUMMARY: &str = "這一格做完了,下一個任務照原計畫接著做,不偏離主項目";
+        const T10: &str = "2026-12-11T10:00:00.000Z";
+        const T12: &str = "2026-12-11T12:00:00.000Z";
+
+        /// A project with a main item `Main` and its tasks: `t1` A writes, `t2` C, `t3` D
+        /// (put aside), `t4` D, `t5` A (A's next); B reviews each. The inbox is the message
+        /// library's, on a file of its own.
+        struct Look {
+            h: Here,
+            msgs: Arc<MessageDb>,
+            p: String,
+            main: String,
+            t1: String,
+            t2: String,
+            t4: String,
+            t5: String,
+        }
+
+        fn task(h: &Here, p: &str, main: &str, name: &str, w: &str, key: &str) -> String {
+            let t = id_of(h.page(&add_under(p, main, name, key)));
+            ok(h.page(&assign(&t, "write", w, &format!("w-{key}"))));
+            ok(h.page(&assign(&t, "review", B, &format!("r-{key}"))));
+            t
+        }
+
+        type Make = Box<dyn FnOnce(&Here, Arc<MessageDb>) -> Arc<dyn Inbox>>;
+
+        fn look_with(make: Make) -> Look {
+            let h = here();
+            let msgs = crate::messages::scratch_db();
+            let p = h.project();
+            let main = id_of(h.page(&add(&p, "Main", "m")));
+            let t1 = task(&h, &p, &main, "Pear", A, "t1");
+            let t2 = task(&h, &p, &main, "Plum", C, "t2");
+            let t3 = task(&h, &p, &main, "Fig", D, "t3");
+            ok(h.page(&skip(&t3, 1, "later", "k3")));
+            let t4 = task(&h, &p, &main, "Kiwi", D, "t4");
+            let t5 = task(&h, &p, &main, "Lime", A, "t5");
+            h.steps.set_inbox(make(&h, msgs.clone()));
+            Look {
+                h,
+                msgs,
+                p,
+                main,
+                t1,
+                t2,
+                t4,
+                t5,
+            }
+        }
+
+        fn look() -> Look {
+            look_with(Box::new(|h: &Here, msgs: Arc<MessageDb>| -> Arc<dyn Inbox> {
+                Arc::new(AibdInbox {
+                    db: msgs,
+                    store: h.store.clone(),
+                })
+            }))
+        }
+
+        impl Look {
+            /// A seat token's act at the time `at`, under an id of `prefix`.
+            fn seat_at(&self, seat: &str, body: &Value, at: &str, prefix: &str) -> Said {
+                let mut f = self.h.fresh_as(prefix);
+                f.now = at.to_owned();
+                seat_answer(&self.h.cx(true), seat, body, f)
+            }
+
+            /// A seat's 回頭看單.
+            fn sheet(&self, seat: &str, body: &Value) -> Said {
+                self.seat_at(seat, body, AT, LOOKBACK_ID_PREFIX)
+            }
+
+            fn claim(&self, seat: &str, t: &str, at: &str) {
+                let c = file(t, "claim", "mine", &format!("c-{t}-{at}"));
+                ok(self.seat_at(seat, &c, at, TICKET_ID_PREFIX));
+            }
+
+            /// `seat` hands in `t` (its unit not all handed in: it goes to the fifth cell).
+            fn done(&self, seat: &str, t: &str, at: &str) {
+                let d = file(t, "done", DONE_TEXT, &format!("d-{t}-{at}"));
+                ok(self.seat_at(seat, &d, at, TICKET_ID_PREFIX));
+                assert_eq!(self.h.cell(t).as_deref(), Some(LOOKBACK), "reason: not_at_five");
+            }
+
+            /// A at the fifth cell of `t1` (letters sent between: [`Look::claim`], then here).
+            fn a_hands_in(&self) {
+                self.done(A, &self.t1, AT);
+            }
+
+            fn a_at_lookback(&self) {
+                self.claim(A, &self.t1, AT);
+                self.a_hands_in();
+            }
+
+            /// A letter from `from` (`seat:<id>`, `system:next`, `human:…`) to the seat `to`.
+            fn letter_from(&self, from: &str, to: &str, text: &str) -> String {
+                letter_in(&self.msgs, from, to, text)
+            }
+
+            fn letter(&self, from: &str, to: &str, text: &str) -> String {
+                self.letter_from(&format!("seat:{from}"), to, text)
+            }
+
+            fn row(&self, id: &str) -> MessageRow {
+                self.msgs.get(id).expect("read").expect("row")
+            }
+
+            fn rev(&self, id: &str) -> i64 {
+                self.row(id).rev
+            }
+
+            fn status(&self, id: &str) -> String {
+                text(&self.row(id).item["status"])
+            }
+
+            /// The fifth cell's words of `t1`.
+            fn words(&self) -> String {
+                let step = self.h.db.last_step(&self.t1).expect("read").expect("step");
+                step.prompt
+            }
+
+            /// The rev the words give the letter `id` (`id@rev`).
+            fn rev_in_words(&self, id: &str) -> i64 {
+                let w = self.words();
+                let at = w.find(&format!("{id}@")).expect("reason: letter_not_in_the_words");
+                let digits: String = w[at + id.len() + 1..]
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                digits.parse().expect("reason: no_rev")
+            }
+
+            fn sheets(&self, task: &str) -> Value {
+                ok(lookbacks_answer(true, Ok(self.h.db.clone()), task))
+            }
+
+            /// The payloads of the project's `dev_flow.lookback` events.
+            fn events(&self) -> Vec<Value> {
+                let all = self
+                    .h
+                    .store
+                    .events_of(&crate::dev_flow::aggregate_of(&self.p), 0, 100)
+                    .expect("events");
+                all.into_iter()
+                    .filter(|e| e.event_type == LOOKBACK_EVENT)
+                    .map(|e| e.payload)
+                    .collect()
+            }
+        }
+
+        fn letter_in(msgs: &MessageDb, from: &str, to: &str, text: &str) -> String {
+            let mut r =
+                crate::seat_send::queued_row("seat_x1", to, Some("safe"), text, "ab").expect("r");
+            r.from_key = from.to_owned();
+            let id = r.message_id.clone();
+            msgs.insert(r).expect("insert");
+            id
+        }
+
+        /// Another write changes the letter: its rev goes up by one.
+        fn bump(msgs: &MessageDb, id: &str) {
+            let row = msgs.get(id).expect("read").expect("row");
+            let mut item = row.item.clone();
+            item.insert("edited".into(), json!(true));
+            let w = msgs.update(id, row.rev, item, AT).expect("update");
+            assert!(matches!(w, Updated::Done(_)), "reason: not_changed");
+        }
+
+        fn line(id: &str, rev: i64, how: &str) -> Value {
+            json!({ "id": id, "rev": rev, "how": how })
+        }
+
+        fn sheet(task: &str, read: Value, key: &str) -> Value {
+            json!({
+                "type": SUBMIT,
+                "task": task,
+                "adjust": "不用改,因為別席沒有動到這一塊",
+                "no_suggestions": true,
+                "read": read,
+                "summary": SUMMARY,
+                "idem_key": key,
+            })
+        }
+
+        /// The message library's inbox that, on its first close, changes the letter `then`
+        /// names (another write between the check of all and its close: aeb5c r3 L1 (b)).
+        struct ChangesBetween {
+            real: AibdInbox,
+            then: Arc<Mutex<Option<String>>>,
+        }
+
+        impl Inbox for ChangesBetween {
+            fn open(&self, seat: &str) -> Result<Vec<Letter>, String> {
+                self.real.open(seat)
+            }
+
+            fn ready(&self, seat: &str, id: &str) -> Result<i64, String> {
+                self.real.ready(seat, id)
+            }
+
+            fn close(&self, seat: &str, id: &str, rev: i64, why: &str) -> Result<(), String> {
+                let r = self.real.close(seat, id, rev, why);
+                let then = self.then.lock().expect("then").take();
+                if let Some(then) = then {
+                    bump(&self.real.db, &then);
+                }
+                r
+            }
+        }
+
+        /// A at the fifth cell with two letters from C (read by A first, as `seat_inbox` reads
+        /// them, when `read_first`); the second changes while the first is closed.
+        fn look_changing(read_first: bool) -> (Look, String, String) {
+            let then: Arc<Mutex<Option<String>>> = Arc::default();
+            let t = then.clone();
+            let l = look_with(Box::new(move |h: &Here, msgs: Arc<MessageDb>| -> Arc<dyn Inbox> {
+                Arc::new(ChangesBetween {
+                    real: AibdInbox {
+                        db: msgs,
+                        store: h.store.clone(),
+                    },
+                    then: t,
+                })
+            }));
+            l.claim(A, &l.t1, AT);
+            let one = l.letter(C, A, "one");
+            let two = l.letter(C, A, "two");
+            l.a_hands_in();
+            if read_first {
+                for m in [&one, &two] {
+                    let me = format!("seat:{A}");
+                    let read = crate::messages::read_one_now(&l.msgs, &l.h.store, &me, m);
+                    assert!(read.is_ok(), "reason: not_read {m}");
+                }
+            }
+            *then.lock().expect("then") = Some(two.clone());
+            (l, one, two)
+        }
+
+        /// 3.2.3 §6 1 (R32): a word only another seat wrote (its task's name, its reason to
+        /// put a task aside, a letter it sent) is in none of the fifth cell's words, the flow's
+        /// notes, the sheets read back or the sheet's event; the words carry that seat's id, its
+        /// task's id and the letter's id@rev.
+        #[test]
+        fn the_fifth_cells_words_and_the_sheets_carry_no_word_another_seat_wrote() {
+            let l = look();
+            let h = &l.h;
+            let theirs = id_of(h.page(&add(&l.p, THEIRS, "u1")));
+            ok(h.page(&assign(&theirs, "write", C, "wu1")));
+            ok(h.page(&skip(&l.t4, 1, THEIRS, "k4")));
+            l.claim(C, &l.t2, AT);
+            l.claim(A, &l.t1, AT);
+            let letter = l.letter(C, A, &format!("請看 {THEIRS}"));
+            l.a_hands_in();
+            let words = l.words();
+            let named = format!("{letter}@{}", l.rev(&letter));
+            for w in [l.t2.as_str(), C, named.as_str()] {
+                assert!(words.contains(w), "reason: words_lack {w}: {words}");
+            }
+            let read = json!([line(&letter, l.rev(&letter), HOW)]);
+            let r = ok(l.sheet(A, &sheet(&l.t1, read, "s1")));
+            assert_eq!(r["lookback"]["status"], "ok");
+            assert_eq!(h.notes.to(NOTE_KEY_PREFIX), [A], "reason: writer_not_given_the_words");
+            let evs = l.events();
+            assert_eq!(evs.len(), 1, "reason: no_lookback_event");
+            for (what, t) in [
+                ("words", words),
+                ("read", l.sheets(&l.t1).to_string()),
+                ("event", json!(evs).to_string()),
+                ("notes", h.notes.texts().join(" ")),
+            ] {
+                assert!(!t.contains(THEIRS), "reason: R32 {what}: {t}");
+            }
+        }
+
+        /// 3.2.3 §6 2 and 8 (R33): `done_pct` in the sheet is refused; aibd's own share of the
+        /// main item is kept: one of three tasks done (the two put aside not counted: 33, not
+        /// 20); a seat of another project is not among the others; the sheet's event.
+        #[test]
+        fn a_sheet_with_done_pct_is_refused_and_aibd_counts_the_main_items_share() {
+            let l = look();
+            let h = &l.h;
+            ok(h.page(&skip(&l.t4, 1, "later", "k4")));
+            let b = json!({ "type": crate::dev_flow::CREATE, "name": "Far", "idem_key": "p2" });
+            let made = crate::dev_flow::create_answer(
+                true,
+                Ok(h.db.clone()),
+                &h.store,
+                PAGE,
+                &b,
+                "dfp_2".to_owned(),
+                AT.to_owned(),
+            )
+            .expect("create");
+            let far = text(&made["project"]["id"]);
+            seat_in(&h.store, "seat_e1");
+            let away = id_of(h.page(&add(&far, "Away", "fa")));
+            ok(h.page(&assign(&away, "write", "seat_e1", "wfa")));
+            l.claim("seat_e1", &away, AT);
+            l.claim(C, &l.t2, AT);
+            l.done(C, &l.t2, AT);
+            ok(l.sheet(C, &sheet(&l.t2, json!([]), "c1")));
+            l.a_at_lookback();
+            let mut b = sheet(&l.t1, json!([]), "s1");
+            b["done_pct"] = json!(100);
+            assert_eq!(
+                code(&l.sheet(A, &b)),
+                (StatusCode::BAD_REQUEST, "unknown_field".to_owned()),
+                "reason: done_pct_taken"
+            );
+            let r = ok(l.sheet(A, &sheet(&l.t1, json!([]), "s2")));
+            assert_eq!(r["lookback"]["done_pct"], 33, "reason: share_not_aibds {r}");
+            let seats: Vec<String> = r["lookback"]["others_now"]
+                .as_array()
+                .expect("others")
+                .iter()
+                .map(|o| text(&o["seat"]))
+                .collect();
+            assert_eq!(seats, [C], "reason: others_not_this_projects");
+            let rows = h.db.lookbacks_of(&l.t1).expect("rows");
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].done_pct, 33, "reason: share_not_kept");
+            let ids: Vec<Value> = l.events().iter().map(|e| e["lookback_id"].clone()).collect();
+            assert!(ids.contains(&json!(rows[0].id)), "reason: no_lookback_event");
+        }
+
+        /// 3.2.3 §6 3: `adjust` empty is 400 `adjust_empty`; the tasks other seats moved since
+        /// this seat last looked back are listed, those before not (the first time: since its
+        /// first claim under the main item).
+        #[test]
+        fn adjust_is_required_and_others_moved_counts_from_the_last_look_back() {
+            let l = look();
+            l.claim(D, &l.t4, "2026-12-11T08:00:00.000Z");
+            l.claim(A, &l.t1, "2026-12-11T09:00:00.000Z");
+            l.claim(C, &l.t2, "2026-12-11T09:30:00.000Z");
+            l.done(A, &l.t1, "2026-12-11T09:40:00.000Z");
+            let mut empty = sheet(&l.t1, json!([]), "s0");
+            empty["adjust"] = json!("  ");
+            assert_eq!(
+                code(&l.sheet(A, &empty)),
+                (StatusCode::BAD_REQUEST, "adjust_empty".to_owned())
+            );
+            let r = ok(l.seat_at(A, &sheet(&l.t1, json!([]), "s1"), T10, LOOKBACK_ID_PREFIX));
+            assert_eq!(
+                r["lookback"]["others_moved"],
+                json!([l.t2]),
+                "reason: moved_since_the_first_claim"
+            );
+            l.done(D, &l.t4, "2026-12-11T11:00:00.000Z");
+            let r = ok(l.seat_at(A, &sheet(&l.t1, json!([]), "s2"), T12, LOOKBACK_ID_PREFIX));
+            assert_eq!(
+                r["lookback"]["others_moved"],
+                json!([l.t4]),
+                "reason: moved_since_the_last_look_back"
+            );
+        }
+
+        /// 3.2.3 §6 4: two letters not read, the sheet names one: 400 `read_mismatch` with the
+        /// other (and its rev), nothing closed; both named: both closed, each with its own
+        /// reason `lookback <sheet id>: <its how>`.
+        #[test]
+        fn every_letter_is_named_and_each_is_closed_with_its_own_reason() {
+            let l = look();
+            l.claim(A, &l.t1, AT);
+            let one = l.letter(C, A, "one");
+            let two = l.letter(D, A, "two");
+            l.a_hands_in();
+            let only = sheet(&l.t1, json!([line(&one, l.rev(&one), HOW)]), "s1");
+            let got = l.sheet(A, &only);
+            assert_eq!(
+                code(&got),
+                (StatusCode::BAD_REQUEST, "read_mismatch".to_owned())
+            );
+            let v = got.expect("answer").1;
+            let missing = json!([{ "id": two, "rev": l.rev(&two) }]);
+            assert_eq!(v["missing"], missing, "reason: {v}");
+            assert_eq!(l.status(&one), "queued", "reason: changed_on_a_mismatch");
+            assert_eq!(l.status(&two), "queued");
+            let both = json!([
+                line(&one, l.rev(&one), "回了 C"),
+                line(&two, l.rev(&two), "照 D 說的改了"),
+            ]);
+            let r = ok(l.sheet(A, &sheet(&l.t1, both, "s2")));
+            let id = text(&r["lookback"]["id"]);
+            assert_eq!(r["lookback"]["closed_ids"], json!([one, two]));
+            for (m, how) in [(&one, "回了 C"), (&two, "照 D 說的改了")] {
+                let row = l.row(m);
+                assert_eq!(row.item["status"], "done", "reason: not_closed {m}");
+                assert_eq!(
+                    row.item["done_why"],
+                    json!(format!("lookback {id}: {how}")),
+                    "reason: not_its_own_reason {m}"
+                );
+            }
+        }
+
+        /// 3.2.3 §6 4b (r3 M1, r4; aeb5c r3 L1 (a)): the AI read the second letter, then it
+        /// changed: 409 `read_stale` with its id and its rev now, and neither letter is closed,
+        /// the first (not changed) neither.
+        #[test]
+        fn a_letter_changed_after_it_was_read_closes_nothing() {
+            let l = look();
+            l.claim(A, &l.t1, AT);
+            let one = l.letter(C, A, "one");
+            let two = l.letter(C, A, "two");
+            l.a_hands_in();
+            let (r1, r2) = (l.rev(&one), l.rev(&two));
+            bump(&l.msgs, &two);
+            let read = json!([line(&one, r1, HOW), line(&two, r2, HOW)]);
+            let got = l.sheet(A, &sheet(&l.t1, read, "s1"));
+            assert_eq!(
+                code(&got),
+                (StatusCode::CONFLICT, "read_stale".to_owned()),
+                "reason: read_stale"
+            );
+            let v = got.expect("answer").1;
+            assert_eq!(v["stale"], json!([{ "id": two, "rev": r2 + 1 }]));
+            assert_eq!(l.status(&one), "queued", "reason: first_closed_before_the_check_of_all");
+            assert_eq!(l.status(&two), "queued");
+            assert!(l.h.db.lookbacks_of(&l.t1).expect("rows").is_empty());
+        }
+
+        /// 3.2.3 §6 4c (r3 L1; aeb5c r3 L1 (b); afb95 r1 L1): the second letter, not read yet,
+        /// changes between the check of all and its close: made read, its rev is not the AI's one
+        /// step on, so it is not closed: 409 `read_partial`, the first closed, the second failed, a
+        /// `partial` row and the first not taken back; a new sheet naming the second only (at its
+        /// rev now) is taken, `ok`; both rows are read back.
+        #[test]
+        fn a_letter_changed_while_the_sheet_closes_leaves_a_partial_row() {
+            let (l, one, two) = look_changing(false);
+            let r2 = l.rev(&two);
+            let read = json!([line(&one, l.rev(&one), HOW), line(&two, r2, HOW)]);
+            let got = l.sheet(A, &sheet(&l.t1, read, "s1"));
+            assert_eq!(
+                code(&got),
+                (StatusCode::CONFLICT, "read_partial".to_owned()),
+                "reason: read_partial"
+            );
+            let v = got.expect("answer").1;
+            assert_eq!(v["closed"], json!([one]));
+            assert_eq!(v["failed"], json!([two]));
+            assert_eq!(l.status(&one), "done", "reason: first_taken_back");
+            assert_eq!(l.status(&two), "read");
+            assert_eq!(l.rev(&two), r2 + 2, "reason: not_changed_then_read");
+            let rest = json!([line(&two, l.rev(&two), HOW)]);
+            let r = ok(l.sheet(A, &sheet(&l.t1, rest, "s2")));
+            assert_eq!(r["lookback"]["status"], "ok");
+            assert_eq!(l.status(&two), "done");
+            let st: Vec<Value> = l.sheets(&l.t1)["lookbacks"]
+                .as_array()
+                .expect("rows")
+                .iter()
+                .map(|r| r["status"].clone())
+                .collect();
+            assert_eq!(st, [json!("partial"), json!("ok")]);
+        }
+
+        /// 3.2.3 §6 4d (r4 M1): the second letter's how has a line break: 400 `read_how_bad`
+        /// with its id, and the first is not closed either; a how is held to seat_dm's note rule,
+        /// the reason's prefix counted.
+        #[test]
+        fn a_how_that_is_not_one_line_closes_nothing() {
+            let l = look();
+            l.claim(A, &l.t1, AT);
+            let one = l.letter(C, A, "one");
+            let two = l.letter(C, A, "two");
+            l.a_hands_in();
+            let read = json!([
+                line(&one, l.rev(&one), HOW),
+                line(&two, l.rev(&two), "回了\n也改了"),
+            ]);
+            let got = l.sheet(A, &sheet(&l.t1, read, "s1"));
+            assert_eq!(
+                code(&got),
+                (StatusCode::BAD_REQUEST, "read_how_bad".to_owned()),
+                "reason: read_how_bad"
+            );
+            assert_eq!(got.expect("answer").1["id"], json!(two));
+            assert_eq!(l.status(&one), "queued", "reason: first_closed_before_the_how_check");
+            let id = "dfl_0123456789abcdef";
+            assert!(how_ok(id, &"好".repeat(HOW_MAX)));
+            assert!(!how_ok(id, &"好".repeat(HOW_MAX + 1)));
+            assert!(!how_ok(id, "  "));
+            assert!(!how_ok(id, "a\u{7}b"));
+        }
+
+        /// 3.2.3 §6 4e (as built on the seat's inbox, see the report): the person's letter,
+        /// the seat's own next step (`system:next`) and the flow's note (`system:flow`, FLOW
+        /// note; 18992 r2 N1) are not letters to name and hold no claim; none is closed.
+        #[test]
+        fn the_persons_and_the_systems_letters_are_not_unread_and_hold_no_claim() {
+            let l = look();
+            let person = l.letter_from(PAGE, A, "the person's");
+            let next = l.letter_from(crate::seat_send::NEXT_FROM, A, "my next");
+            let flow = l.letter_from(crate::seat_send::FLOW_FROM, A, "N new notes");
+            l.a_at_lookback();
+            assert!(l.words().contains("你還有 0 則沒讀"), "{}", l.words());
+            ok(l.sheet(A, &sheet(&l.t1, json!([]), "s1")));
+            l.claim(A, &l.t5, AT);
+            for m in [&person, &next, &flow] {
+                assert_eq!(l.status(m), "queued", "reason: touched_by_the_flow {m}");
+            }
+        }
+
+        /// 3.2.3 §6 4f (r4 M3, as afb95 r1 L1 changed it): the words give a letter still queued
+        /// at its rev now (id@rev) and leave it queued; the sheet naming that rev makes it read
+        /// and closes it at the rev that leaves.
+        #[test]
+        fn the_rev_in_the_words_is_the_one_the_sheet_closes_at() {
+            let l = look();
+            l.claim(A, &l.t1, AT);
+            let one = l.letter(C, A, "one");
+            l.a_hands_in();
+            assert_eq!(l.status(&one), "queued", "reason: made_read_by_the_words");
+            let rev = l.rev_in_words(&one);
+            assert_eq!(rev, l.rev(&one), "reason: words_rev_not_the_one_now");
+            let got = l.sheet(A, &sheet(&l.t1, json!([line(&one, rev, HOW)]), "s1"));
+            assert_eq!(code(&got).0, StatusCode::OK, "reason: words_rev_not_taken {got:?}");
+            assert_eq!(l.status(&one), "done");
+        }
+
+        /// afb95 3.2.3 r1 L1: the fifth cell's words change no letter: made while the step is
+        /// prepared (and a step refused after that is as if only the words were made), they leave
+        /// every letter queued, at its rev, with no `message.read`; nor does the step written.
+        #[test]
+        fn the_fifth_cells_words_leave_the_letters_unread() {
+            let l = look();
+            l.claim(A, &l.t1, AT);
+            let one = l.letter(C, A, "one");
+            let rev = l.rev(&one);
+            let inbox = l.h.steps.inbox().expect("reason: no_inbox");
+            let item = l.h.db.item(&l.t1).expect("read").expect("item");
+            let words = crate::dev_flow_lookback::prompt(&l.h.db, Some(&*inbox), &item, A);
+            let words = words.expect("words");
+            assert!(words.contains(&format!("{one}@{rev}")), "{words}");
+            let read_events = || {
+                let ev = l.h.store.events_of_types(&["message.read"], 100);
+                ev.expect("events").len()
+            };
+            assert_eq!((l.status(&one), l.rev(&one)), ("queued".to_owned(), rev));
+            assert_eq!(read_events(), 0, "reason: message_read_by_the_words");
+            l.a_hands_in();
+            assert_eq!((l.status(&one), l.rev(&one)), ("queued".to_owned(), rev));
+            assert_eq!(read_events(), 0, "reason: message_read_by_the_step");
+        }
+
+        /// 18992 3.2.3 r1 L1: a full page of the flow's own notes first, then another seat's
+        /// letter: the letter is still seen (the inbox read to its end) and holds the claim.
+        #[test]
+        fn a_letter_past_the_first_page_of_the_inbox_still_holds_the_claim() {
+            let l = look();
+            for i in 0..aib_store::PAGE_MAX {
+                l.letter_from(crate::seat_send::FLOW_FROM, A, &format!("note {i}"));
+            }
+            let late = l.letter(C, A, "past the first page");
+            let held = l.h.seat(A, &file(&l.t1, "claim", "mine", "c1"));
+            assert_eq!(
+                code(&held),
+                (StatusCode::CONFLICT, "messages_unread".to_owned()),
+                "reason: letter_past_the_page_unseen"
+            );
+            assert_eq!(held.expect("held").1["ids"], json!([late]));
+        }
+
+        /// 18992 3.2.3 r1 ③: the fifth cell's note sent again under its key
+        /// (`flow-lookback:<step>`) is the same row, not a new one (the library's key rule
+        /// `flow_send` keeps): the flow's own notes do not grow the inbox a send at a time.
+        #[test]
+        fn the_fifth_cells_note_sent_again_under_its_key_is_the_same_row() {
+            let msgs = crate::messages::scratch_db();
+            let key = format!("{NOTE_KEY_PREFIX}dfs_1");
+            let row = || {
+                let flow = crate::seat_send::Voice::Flow;
+                crate::seat_send::voice_row(flow, A, Some("safe"), "words", "ab", &key, A)
+                    .expect("row")
+            };
+            let first = msgs.insert(row()).expect("insert");
+            assert!(matches!(first, aib_store::Inserted::New));
+            let again = msgs.insert(row()).expect("again");
+            assert!(matches!(again, aib_store::Inserted::Existing(_)), "reason: a_new_row");
+            let open = msgs.open_to(&format!("seat:{A}"), aib_store::PAGE_MAX);
+            assert_eq!(open.expect("open").len(), 1, "reason: a_new_row");
+        }
+
+        /// 3.2.3 §6 4g (r4 L3): the letters read by the seat already, the second changes while
+        /// the first is closed: it is not closed at the AI's rev (read_partial); the partial sheet
+        /// sent again with the same key gives the same answer and closes nothing more; a new key
+        /// naming the one left is taken.
+        #[test]
+        fn the_same_key_gives_the_partial_answer_again_and_closes_nothing_more() {
+            let (l, one, two) = look_changing(true);
+            let read = json!([line(&one, l.rev(&one), HOW), line(&two, l.rev(&two), HOW)]);
+            let body = sheet(&l.t1, read, "s1");
+            let first = l.sheet(A, &body);
+            assert_eq!(code(&first).1, "read_partial");
+            let again = l.sheet(A, &body);
+            assert_eq!(code(&again).1, "read_partial", "reason: not_replayed");
+            let (first, again) = (first.expect("first").1, again.expect("again").1);
+            assert_eq!(first["closed"], again["closed"], "reason: another_answer");
+            assert_eq!(first["failed"], again["failed"], "reason: another_answer");
+            assert_eq!(l.h.db.lookbacks_of(&l.t1).expect("rows").len(), 1);
+            assert_eq!(l.status(&two), "read", "reason: closed_on_the_resend");
+            let rest = json!([line(&two, l.rev(&two), HOW)]);
+            let r = ok(l.sheet(A, &sheet(&l.t1, rest, "s2")));
+            assert_eq!(r["lookback"]["status"], "ok");
+        }
+
+        /// 3.2.3 §6 5: a letter from another seat after the sheet holds the next claim (409
+        /// `messages_unread` with its id; the seat's own next step does not); a sheet naming
+        /// it (its rev from read_mismatch) lets the claim through.
+        #[test]
+        fn a_letter_after_the_sheet_holds_the_next_claim() {
+            let l = look();
+            l.a_at_lookback();
+            ok(l.sheet(A, &sheet(&l.t1, json!([]), "s1")));
+            let late = l.letter(C, A, "one more");
+            l.letter_from(crate::seat_send::NEXT_FROM, A, "my next");
+            let claim = file(&l.t5, "claim", "mine", "c5");
+            let held = l.h.seat(A, &claim);
+            assert_eq!(
+                code(&held),
+                (StatusCode::CONFLICT, "messages_unread".to_owned()),
+                "reason: messages_unread"
+            );
+            assert_eq!(held.expect("held").1["ids"], json!([late]));
+            let told = l.sheet(A, &sheet(&l.t1, json!([]), "s2"));
+            assert_eq!(code(&told).1, "read_mismatch");
+            let missing = &told.expect("told").1["missing"][0];
+            assert_eq!(missing["id"], json!(late));
+            let rev = missing["rev"].as_i64().expect("rev");
+            ok(l.sheet(A, &sheet(&l.t1, json!([line(&late, rev, HOW)]), "s3")));
+            l.claim(A, &l.t5, AT);
+        }
+
+        /// 3.2.3 §6 6: another seat's sheet on the task is 403 `not_assigned`, the page's 403
+        /// `seat_only`; a task not at the fifth cell is 409 `not_at_step`.
+        #[test]
+        fn only_the_writer_hands_in_a_sheet_at_the_fifth_cell() {
+            let l = look();
+            l.a_at_lookback();
+            let b = sheet(&l.t1, json!([]), "s1");
+            for s in [B, C] {
+                assert_eq!(
+                    code(&l.sheet(s, &b)),
+                    (StatusCode::FORBIDDEN, "not_assigned".to_owned())
+                );
+            }
+            assert_eq!(
+                code(&l.h.page(&b)),
+                (StatusCode::FORBIDDEN, "seat_only".to_owned())
+            );
+            let not_yet = sheet(&l.t5, json!([]), "s2");
+            assert_eq!(
+                code(&l.sheet(A, &not_yet)),
+                (StatusCode::CONFLICT, "not_at_step".to_owned())
+            );
+            assert!(l.h.db.lookbacks_of(&l.t1).expect("rows").is_empty());
+            ok(l.sheet(A, &b));
+        }
+
+        /// 3.2.3 §6 7 (r2 L2, L3): no suggestions and no `no_suggestions`, or both, is 400
+        /// `suggestions_unclear`; a summary of 19 characters is 400 `summary_short`, of 20 taken.
+        #[test]
+        fn suggestions_or_none_and_a_summary_of_twenty_characters() {
+            let l = look();
+            l.a_at_lookback();
+            let mut none = sheet(&l.t1, json!([]), "s1");
+            none["no_suggestions"] = json!(false);
+            let mut both = sheet(&l.t1, json!([]), "s2");
+            both["suggestions"] = json!(["把 basket 拆成兩個"]);
+            for b in [&none, &both] {
+                assert_eq!(code(&l.sheet(A, b)).1, "suggestions_unclear", "{b}");
+            }
+            let mut short = sheet(&l.t1, json!([]), "s3");
+            short["summary"] = json!("一二三四五六七八九十一二三四五六七八九");
+            assert_eq!(code(&l.sheet(A, &short)).1, "summary_short");
+            let mut twenty = sheet(&l.t1, json!([]), "s4");
+            twenty["summary"] = json!("一二三四五六七八九十一二三四五六七八九十");
+            ok(l.sheet(A, &twenty));
+        }
+
+        /// 3.2.3 §6 9 (r2 L1): the sheet taken, its answer names the same seat's next task under
+        /// the same main item (not its task under another main item), and that claim is taken.
+        #[test]
+        fn after_the_sheet_the_next_task_is_the_same_seats_under_the_same_main_item() {
+            let l = look();
+            let h = &l.h;
+            let other = id_of(h.page(&add(&l.p, "Other", "o")));
+            let elsewhere = task(h, &l.p, &other, "Elsewhere", A, "o1");
+            l.a_at_lookback();
+            let r = ok(l.sheet(A, &sheet(&l.t1, json!([]), "s1")));
+            assert_eq!(r["next"], json!(l.t5), "reason: not_the_next_of_this_main_item");
+            assert_ne!(r["next"], json!(elsewhere));
+            assert!(l.main != elsewhere);
+            l.claim(A, &l.t5, AT);
+            assert_eq!(h.cell(&l.t5).as_deref(), Some(crate::dev_flow_steps::CODE));
+        }
     }
 }
