@@ -18,5 +18,5 @@ r the_built_in_persona_is_named_with_a_broken_cards_file crates/aibd/src/seats.r
   '    let cards = st.personas.cards().unwrap_or_default();'
 # PBR3 a restart reads the whole file: the built-in seat is skipped as persona_missing — reason: builtin_not_started_on_a_broken_file
 r the_built_in_persona_starts_again_with_a_broken_cards_file crates/aibd/src/revive.rs \
-  '        crate::personas::open_cards(personas.as_ref(), &u)' \
-  '        { let _ = &u; personas.cards() }'
+  'spawn_blocking(move || crate::personas::open_cards(personas.as_ref(), &u))' \
+  'spawn_blocking(move || { let _ = &u; personas.cards() })'
