@@ -1740,9 +1740,9 @@ fn current_siblings_of(now: &[ItemRow], parent: Option<&str>) -> Vec<String> {
 }
 
 /// 5.1.3: what one 先不做 of `item` puts aside: the item, then each item above it whose every
-/// child is then aside (the flow's own 先不做, [`BY_FLOW`]: 任務都先不做). `None` when a broken-down
-/// tree would have no major item left, the flow's own 先不做 counted too (aeb5c r1 L1); `aside`
-/// are the ids put aside themselves now.
+/// child is then aside (the flow's own 先不做, [`BY_FLOW`]: 任務都先不做). `None` when a
+/// broken-down tree would have no major item left, the flow's own 先不做 counted too (aeb5c r1
+/// L1); `aside` are the ids put aside themselves now.
 fn defer_plan(now: &[ItemRow], aside: &[String], item: &str, split: bool) -> Option<Vec<String>> {
     let mut out: Vec<String> = aside.to_vec();
     out.push(item.to_owned());
