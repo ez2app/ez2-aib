@@ -534,6 +534,7 @@ dependencies = [
  "aib-notify",
  "aib-plan",
  "aib-plugin",
+ "aib-public-leak",
  "aib-receipt-gate",
  "aib-seatopen",
  "aib-signlint",

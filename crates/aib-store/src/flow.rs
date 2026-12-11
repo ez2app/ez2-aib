@@ -9869,12 +9869,16 @@ pub const WAIT_USAGE_LIMIT: &str = "usage_limit";
 pub const WAIT_USAGE_80: &str = "usage_80";
 /// A rollback that stopped and says why (6.2.2): a list, never its window.
 pub const WAIT_ROLLBACK: &str = "rollback_stopped";
+/// A council (2.5) that stopped for the person: too few answers, the summary failed, the
+/// summarizer was the author when it opened, a conclusion to read, the usage limit before a send.
+pub const WAIT_COUNCIL: &str = "council_waiting";
 /// Every kind of wait aibd writes.
-pub const WAIT_KINDS: [&str; 4] = [
+pub const WAIT_KINDS: [&str; 5] = [
     WAIT_SMALL_GROWN,
     WAIT_USAGE_LIMIT,
     WAIT_USAGE_80,
     WAIT_ROLLBACK,
+    WAIT_COUNCIL,
 ];
 /// The mark of a task made in the fast lane (小事).
 pub const MARK_SMALL: &str = "small";
