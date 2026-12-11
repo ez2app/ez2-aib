@@ -514,8 +514,8 @@ fn apply_swaps_keeps_the_old_one_and_cancels_the_timer() {
     assert!(said(&s, "SWAP-OK"), "{:?}", s.lines);
     assert_eq!(sha(&t.places.hc), w.new_sha, "new in place");
     assert_eq!(
-        fs::read(t.places.with_suffix(".prev")).unwrap(),
-        old,
+        fs::read(t.places.with_suffix(".prev")).ok(),
+        Some(old.clone()),
         "prev"
     );
     assert_eq!(
@@ -764,7 +764,11 @@ fn b0_stops_on_what_r5_stopped_on() {
     let t = setup("");
     fs::write(&t.places.host_lock, "op=x pid=1").unwrap();
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10, "host_lock_rc");
+    assert_eq!(
+        run(&t.places, &mut s, &want(&t), Some(5)),
+        10,
+        "host_lock_rc"
+    );
     assert!(said(&s, "BUSY host.lock held: op=x pid=1"), "{:?}", s.lines);
     assert!(s.clock >= 30, "waited");
     // somebody runs the host program with a working word
@@ -790,7 +794,11 @@ fn b0_stops_on_what_r5_stopped_on() {
     )
     .unwrap();
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10, "old_undo_rc");
+    assert_eq!(
+        run(&t.places, &mut s, &want(&t), Some(5)),
+        10,
+        "old_undo_rc"
+    );
     assert!(
         said(&s, "OLD-UNDO ez2-sheet-pv20swap-undo-1.timer active"),
         "{:?}",
@@ -805,7 +813,11 @@ fn b0_stops_on_what_r5_stopped_on() {
     let t = setup("");
     fs::set_permissions(&t.places.hc, fs::Permissions::from_mode(0o775)).unwrap();
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10, "mode_775_rc");
+    assert_eq!(
+        run(&t.places, &mut s, &want(&t), Some(5)),
+        10,
+        "mode_775_rc"
+    );
     assert!(
         s.lines
             .iter()
@@ -824,7 +836,11 @@ fn b0_stops_on_what_r5_stopped_on() {
     )
     .unwrap();
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10, "plan_lying_about_rc");
+    assert_eq!(
+        run(&t.places, &mut s, &want(&t), Some(5)),
+        10,
+        "plan_lying_about_rc"
+    );
     assert!(said(&s, "WORK plan "), "{:?}", s.lines);
     let mut w = want(&t);
     w.known.insert("1".repeat(64));
