@@ -4,8 +4,8 @@
 // 頁面 CSP 是 script-src 'self' / style-src 'self':不寫行內樣式,樣式全在 tree.css。
 'use strict';
 (function () {
-  const KEY = 'aib.page_credential'; // 同 ws.js / api.js
-  const token = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  // 憑證一律經 usercss.js 的 U.cred(全頁唯一讀配對的地方;自訂畫面的預覽頁只認只讀預覽 token,讀樹會記事件)
+  const token = () => (window.AIB_USER_CSS && typeof window.AIB_USER_CSS.cred === 'function' ? window.AIB_USER_CSS.cred() : '');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
   async function get(path) {
