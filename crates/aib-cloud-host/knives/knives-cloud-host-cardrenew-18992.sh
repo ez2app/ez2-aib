@@ -44,3 +44,11 @@ cw '    if let (true, Some(old)) = (moved, &made.retire) {' \
 cw '            Some(old) => format!("{line} renews {old}"),' \
    '            Some(old) => format!("{line} renews {}", old.len()), // knife' \
    a_card_renewed_on_its_own_computer_retires_the_old_one
+# CR10 (afb95 M1) a card stopped for another reason renewed anyway
+cw '        if stopped.rows().iter().any(stopped_else) {' \
+   '        if stopped.rows().iter().any(stopped_else) && ours.is_empty() { // knife' \
+   a_stopped_card_is_not_renewed_unless_this_renewal_stopped_it
+# CR11 (afb95 M1) any renewed-by reason taken as this renewal's own
+cw '            r.kind == stoplist::Kind::Serial && r.value == *old && r.why != ours' \
+   '            r.kind == stoplist::Kind::Serial && r.value == *old && !r.why.starts_with("renewed-by-") // knife' \
+   a_stopped_card_is_not_renewed_unless_this_renewal_stopped_it

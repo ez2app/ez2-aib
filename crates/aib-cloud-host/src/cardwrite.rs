@@ -20,7 +20,8 @@
 //! A connection key that is on another card, or was ever stopped, is not taken: a new card
 //! is a new key. One narrow exception, the weekly renewal (afb95 DECISION-DRAFT-keys-pq r2, PLAN
 //! ez2host-key-per-customer r2): the one other card with this key is on this very computer (so the
-//! same customer, member, role and owner key) and ends before the new one. Then this run renews it:
+//! same customer, member, role and owner key), ends before the new one and was not stopped (but by
+//! this very renewal, cut short: `renewed-by-<new serial>`). Then this run renews it:
 //! first the old serial is stopped (the list only grows, so that is never taken back), then its file
 //! is moved out of `cards/` to `.<serial>.renewed`, and only then is the new card written. At no
 //! time are there two live cards with one key; cut short after the stop, the old card stays
@@ -148,6 +149,11 @@ fn set_aside(name: &str) -> bool {
 
 const RENEWED: &str = ".renewed";
 
+/// The reason on the stopped list's line for the card a renewal retires.
+fn renewed_by(serial: &str) -> String {
+    format!("renewed-by-{serial}")
+}
+
 /// Every other card with this connection key; a file that is not a card stops it (it might be one).
 fn key_on_another(at: &At, serial: &str, key: &str) -> Result<Vec<Card>, &'static str> {
     let dir = std::fs::read_dir(at.cards.etc.join("cards")).map_err(|_| "cards_unread")?;
@@ -262,6 +268,17 @@ pub fn plan(
     }
     let others = key_on_another(at, serial, &cert.key_fp)?;
     let retire = renews(&others, &id, cert.valid_before)?;
+    // a card stopped for any other reason is not renewed (afb95 M1 on fe0f8913a3): `stop card`
+    // leaves its file and key, so only this very renewal's own stop, cut short, goes on
+    if let Some(old) = &retire {
+        let ours = renewed_by(serial);
+        let stopped_else = |r: &stoplist::Row| {
+            r.kind == stoplist::Kind::Serial && r.value == *old && r.why != ours
+        };
+        if stopped.rows().iter().any(stopped_else) {
+            return Err("renews_a_stopped_card");
+        }
+    }
     Ok(Made {
         card: Card {
             serial: serial.to_owned(),
@@ -371,7 +388,7 @@ pub fn apply(at: &At, made: &Made, bind: &dyn Bind) -> Result<(), Failed> {
         // a renewal: the old card is stopped before anything else (the list only grows, so a stop
         // is never taken back), then moved out of `cards/`; only then is the new one written
         if let Some(old) = &made.retire {
-            let why = format!("renewed-by-{}", c.serial);
+            let why = renewed_by(&c.serial);
             let what = [(stoplist::Kind::Serial, old.clone())];
             let after = stoplist::add(&at.cards.stopped, made.now, &what, &why)
                 .map_err(|_| ("retire", "unstopped"))?;
@@ -1025,6 +1042,47 @@ mod tests {
             planned(&h, &a, &c).unwrap().retire.as_deref(),
             Some(SERIAL),
             "reason: one_card"
+        );
+    }
+
+    /// A card stopped for another reason is not renewed: only this renewal's own stop goes on
+    /// (afb95 M1). Three cells: `stop card`, another renewal's stop, this one's.
+    #[test]
+    fn a_stopped_card_is_not_renewed_unless_this_renewal_stopped_it() {
+        let (a, c) = renewal();
+        let stop = |why: &str| {
+            let h = host();
+            h.with(|at| {
+                stoplist::add(
+                    &at.cards.stopped,
+                    NOW - 10,
+                    &[(Kind::Serial, SERIAL.into())],
+                    why,
+                )
+            })
+            .unwrap();
+            h
+        };
+        let h = stop("owner-stopped");
+        assert_eq!(
+            planned(&h, &a, &c),
+            Err("renews_a_stopped_card"),
+            "reason: stop_card"
+        );
+        let h = stop("renewed-by-00000000000000fe");
+        assert_eq!(
+            planned(&h, &a, &c),
+            Err("renews_a_stopped_card"),
+            "reason: another_renewal"
+        );
+        let h = stop(&format!("renewed-by-{NEW}"));
+        let made = planned(&h, &a, &c).unwrap();
+        assert_eq!(made.retire.as_deref(), Some(SERIAL), "reason: this_renewal");
+        h.with(|at| apply(at, &made, &Book::default())).unwrap();
+        assert_eq!(
+            live_with(&h, FP_A),
+            vec![NEW.to_owned()],
+            "reason: this_renewal_done"
         );
     }
 
