@@ -549,7 +549,7 @@ fn apply_swaps_keeps_the_old_one_and_cancels_the_timer() {
     assert!(said(&s, "B1b made"), "{:?}", s.lines);
     // pressed again: it is there
     let mut s2 = sys();
-    assert_eq!(run(&t.places, &mut s2, &w, Some(5)), 0);
+    assert_eq!(run(&t.places, &mut s2, &w, Some(5)), 0, "pressed_again_rc");
     assert!(said(&s2, "ALREADY-THERE"), "{:?}", s2.lines);
 }
 
@@ -730,7 +730,7 @@ fn b0_stops_on_what_r5_stopped_on() {
     let mut w = want(&t);
     w.old_sha = "e".repeat(64);
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10);
+    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10, "neither_rc");
     assert!(
         s.lines
             .iter()
@@ -743,7 +743,7 @@ fn b0_stops_on_what_r5_stopped_on() {
     let mut w = want(&t);
     w.new_sha = "e".repeat(64);
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10);
+    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10, "new_sha_rc");
     assert!(
         said(&s, "STOPPED-BEFORE-CHANGE this binary is not --new-sha"),
         "{:?}",
@@ -754,7 +754,7 @@ fn b0_stops_on_what_r5_stopped_on() {
     let mut w = want(&t);
     w.commit = "f".repeat(40);
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10);
+    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10, "other_commit_rc");
     assert!(
         s.lines.iter().any(|l| l.contains("not commit")),
         "{:?}",
@@ -764,7 +764,7 @@ fn b0_stops_on_what_r5_stopped_on() {
     let t = setup("");
     fs::write(&t.places.host_lock, "op=x pid=1").unwrap();
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10);
+    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10, "host_lock_rc");
     assert!(said(&s, "BUSY host.lock held: op=x pid=1"), "{:?}", s.lines);
     assert!(s.clock >= 30, "waited");
     // somebody runs the host program with a working word
@@ -776,7 +776,7 @@ fn b0_stops_on_what_r5_stopped_on() {
     )
     .unwrap();
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10);
+    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10, "at_work_rc");
     assert!(
         said(&s, "BUSY aib-cloud-host is at work: backup"),
         "{:?}",
@@ -790,7 +790,7 @@ fn b0_stops_on_what_r5_stopped_on() {
     )
     .unwrap();
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10);
+    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10, "old_undo_rc");
     assert!(
         said(&s, "OLD-UNDO ez2-sheet-pv20swap-undo-1.timer active"),
         "{:?}",
@@ -805,7 +805,7 @@ fn b0_stops_on_what_r5_stopped_on() {
     let t = setup("");
     fs::set_permissions(&t.places.hc, fs::Permissions::from_mode(0o775)).unwrap();
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10);
+    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10, "mode_775_rc");
     assert!(
         s.lines
             .iter()
@@ -824,7 +824,7 @@ fn b0_stops_on_what_r5_stopped_on() {
     )
     .unwrap();
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10);
+    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10, "plan_lying_about_rc");
     assert!(said(&s, "WORK plan "), "{:?}", s.lines);
     let mut w = want(&t);
     w.known.insert("1".repeat(64));
@@ -843,7 +843,7 @@ fn a_timer_that_cannot_be_armed_changes_nothing() {
     fs::write(t.root.join("sd/arm-fails"), "").unwrap();
     let w = want(&t);
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10);
+    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10, "arm_fails_rc");
     assert!(
         said(&s, "STOPPED-BEFORE-CHANGE could not arm the undo timer"),
         "{:?}",

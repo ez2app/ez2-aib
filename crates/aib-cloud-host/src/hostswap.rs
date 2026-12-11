@@ -1683,7 +1683,9 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
         return stopb(sys, "keep dir");
     }
     // the undo the timer runs is in there: root's alone, every folder of it, not a link
-    if ![&keep, &bk, &bk.join("new")].iter().all(|d| rootdir(places, d)) {
+    let new_dir = bk.join("new");
+    let safe = [&keep, &bk, &new_dir].iter().all(|d| rootdir(places, d));
+    if !safe {
         return stopb(sys, "the keep dir is not a folder only root may write in");
     }
     let nb = bk.join("new").join("aib-cloud-host");

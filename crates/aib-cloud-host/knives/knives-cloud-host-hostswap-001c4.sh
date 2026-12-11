@@ -115,5 +115,5 @@ k hostswap.rs '    } else if !there(hc) || same_bytes(&new, hc) {' '    } else i
 k hostswap.rs '    } else if !there(hc) || same_bytes(&new, hc) {' '    } else if (!there(hc) && !there(&kept)) || same_bytes(&new, hc) { // knife' \
   hostswap::tests::undo_puts_back_only_over_what_the_swap_placed
 # HSWP31 a keep dir others may write is used (reason: the keep dir is not a folder only root may write in)
-k hostswap.rs '.iter().all(|d| rootdir(places, d)) {' '.iter().all(|d| rootdir(places, d) || d.exists()) { // knife' \
+k hostswap.rs '.iter().all(|d| rootdir(places, d));' '.iter().all(|d| rootdir(places, d) || d.exists()); // knife' \
   hostswap::tests::a_keep_dir_others_may_write_stops_before_the_timer
