@@ -37,8 +37,9 @@ use axum::Json;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-/// The six stations of a project (規格 2), in order; a project's `station` is one of them.
-pub const STATIONS: [&str; 6] = ["discuss", "draft", "breakdown", "team", "dev", "done"];
+/// The board's station of a project once a step moved, and once every small item is done.
+pub const STATION_DEV: &str = "dev";
+pub const STATION_DONE: &str = "done";
 /// A row's state, the left tree's tabs (執行中、完成、取消).
 pub const STATE_RUNNING: &str = "running";
 pub const STATE_DONE: &str = "done";
@@ -339,9 +340,9 @@ fn board_row(
     };
     let last_at = db.last_step_at(&p.id)?;
     let station = if all_done {
-        "done"
+        STATION_DONE
     } else if last_at.is_some() {
-        "dev"
+        STATION_DEV
     } else {
         p.station.as_str()
     };

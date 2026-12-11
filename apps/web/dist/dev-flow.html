@@ -22,6 +22,9 @@
   <section class="dfsec" id="dfList" hidden>
     <h2 id="dfAllHead">全部專案</h2>
     <p class="dfempty" id="dfEmpty" hidden></p>
+    <!-- FLOW 3.3.6:全部專案的分頁(等你 / 進行中 / 完成 / 取消);讀不到 board 就留著下面原來的清單 -->
+    <div class="dftabs" id="dfBoardTabs" role="tablist" hidden></div>
+    <ul class="dfrows" id="dfBoardRows" hidden></ul>
     <ul class="dfrows" id="dfRows"></ul>
   </section>
   <form class="dfsec dfform" id="dfForm" hidden>
@@ -34,7 +37,20 @@
     <div class="dfmsg" id="dfMsg" role="alert" hidden></div>
   </form>
   <!-- 甲段其餘 §A(5.1.4):打開一個專案後,手填小項目、任務、子任務與怎麼試 -->
-  <section class="dfsec" id="dfTree" hidden>
+  <section class="dfsec dfopen" id="dfTree" hidden>
+    <!-- FLOW 3.3.1:左邊的樹(分頁、展開收起),收起來是 40px 的小樹;3.3.5 小項目下加一個任務 -->
+    <aside class="dfside" id="dfSide" aria-labelledby="dfSideHead">
+      <div class="dfsidetop">
+        <h2 id="dfSideHead">項目</h2>
+        <button type="button" class="k" id="dfFold" aria-expanded="true" aria-controls="dfSideRows">收起來</button>
+      </div>
+      <div class="dftabs" id="dfSideTabs" role="tablist"></div>
+      <ul class="dfsrows" id="dfSideRows" role="tree"></ul>
+      <p class="dfempty" id="dfSideEmpty" hidden></p>
+      <div class="dfmini" id="dfMini" hidden></div>
+      <div class="dfpop" id="dfPop" role="tooltip" hidden></div>
+    </aside>
+    <div class="dfpane">
     <div class="dftop">
       <a class="k" id="dfTreeBack" href="#">全部專案</a>
       <h2 id="dfTreeName"></h2>
@@ -61,7 +77,16 @@
         <button type="submit" class="k g" id="dfAddGo">加入</button>
       </div>
     </form>
+    </div>
   </section>
+  <!-- FLOW 3.3.1:點一列開的卡片;內容是 3.3.2,這裡只有殼(Esc、點外面、關閉都收) -->
+  <div class="dfcard" id="dfCard" role="dialog" aria-modal="true" aria-labelledby="dfCardName" hidden>
+    <div class="dfcardin">
+      <h2 id="dfCardName"></h2>
+      <p class="dfempty" id="dfCardNote"></p>
+      <button type="button" class="k" id="dfCardClose">關閉</button>
+    </div>
+  </div>
 </main>
 </div>
 </body>
