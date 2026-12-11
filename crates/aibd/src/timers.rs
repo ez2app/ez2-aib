@@ -271,6 +271,20 @@ pub static DEV_FLOW_CLEAN_DUE: Timer = Timer::operation(
      §2-§3)",
 );
 
+/// AI Dev Flow (FLOW 乙段 2.5 遇事不決 做法 r3 §2): a council's deadlines (crate::dev_flow_council).
+pub static DEV_FLOW_COUNCIL_WAIT: Timer = Timer::operation(
+    "dev_flow.council_wait",
+    secs(7_200),
+    secs(7_200),
+    "only while an AI Dev Flow council (遇事不決, FLOW 2.5) is open with a deadline ahead: a \
+     seat member's answer (from the opening), an outside member's send (from the opening) or \
+     answer (from its send), the summary (from the summarizer's call); its own thread, each \
+     round one operation to the earliest, an answer, a conclusion or a send wakes it; at the \
+     time the member is marked timed_out or not_sent, then too_few or the summarizer called, or \
+     summarizer_failed, worked out again from the file after a restart; nothing open, no \
+     thread (R2, R13; 18992 r1 L1)",
+);
+
 /// The first resident timer: off unless AIBD_DRIVE_WAKE=1 (crate::drive_wake), so an idle
 /// aibd that was not asked for it still has no wakeups.
 pub static DRIVE_WAKE: Timer = Timer::resident(
@@ -622,6 +636,7 @@ pub static ALL: &[&Timer] = &[
     &DEV_FLOW_ALIVE,
     &DEV_FLOW_SUMMARY_WAIT,
     &DEV_FLOW_CLEAN_DUE,
+    &DEV_FLOW_COUNCIL_WAIT,
     &DRIVE_WAKE,
     &DRIVE_WAKE_CHILD_WAIT,
     &DRIVE_REFRESH,

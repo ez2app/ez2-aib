@@ -189,6 +189,18 @@
 //! of a rulebook changes with it. Only added, with the same three triggers. [`V_GRAPH`] is the
 //! step after [`V_CLEAN_DUE`] (`from < V_GRAPH`). A cell keeps its `settings` and `exits` in
 //! `cells_json` only when it has them, so a version written before reads and hashes the same.
+//! **Version 18, [`V_COUNCIL`]** (FLOW 乙段 2.5 遇事不決 做法 r3; aeb5c r1-r3, afb95 r1/r2,
+//! 18992 r1): a council asked about an
+//! item. `councils`: one a row, its settings as aibd checked them. `council_members`: who was
+//! asked (a seat or an outside brand) and, for an author left out, why. `council_answers`: one
+//! answer a member. `council_marks`: what happened to a member or the council, a kind once each
+//! (`timed_out`, `not_sent`, `too_few`, `summarizer_called`, `summarizer_failed`, `went`, `you_ok`,
+//! `you_back`); every deadline is worked out from these rows only (18992 r1 L1).
+//! `council_conclusions`: the summarizer's, once. `council_combos`: a named list of members.
+//! `council_sends`: what went to an outside brand, its whole text kept here (R32). All seven only
+//! added, with the same three triggers; a member's answer, its marks, a conclusion and a send are
+//! written in one IMMEDIATE transaction that read the council first ([`FlowDb::council_apply`],
+//! 18992 r1 L2). [`V_COUNCIL`] is the step after [`V_GRAPH`] (`from < V_COUNCIL`).
 //!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
@@ -239,8 +251,11 @@ pub const V_CLEAN_DUE: i64 = 16;
 /// The version that made `graph_layouts` (FLOW 2.3), after [`V_CLEAN_DUE`]; named so a later
 /// merge renumbers it in one place, the steps staying in [`migrate`]'s order.
 pub const V_GRAPH: i64 = 17;
+/// The version that made the council tables (FLOW 乙段 2.5 遇事不決), after [`V_GRAPH`];
+/// named so a later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
+pub const V_COUNCIL: i64 = 18;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_GRAPH;
+pub const FLOW_SCHEMA: i64 = V_COUNCIL;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -974,6 +989,91 @@ CREATE TABLE graph_layouts (
 CREATE INDEX graph_layouts_of ON graph_layouts (graph_ref, version);
 ";
 
+/// Version [`V_COUNCIL`] (FLOW 乙段 2.5 做法 r3 §1-§3). A council's `cell` is the rulebook cell
+/// it stands in (none: the card's or a station's button, which records and moves no step) and
+/// `station` the station its button was pressed at; `settings_json` the settings aibd checked,
+/// `opened_ms` the wall clock a seat member's deadline and the send deadline count from. A
+/// member's `kind` is `seat` or `external`, `member` the seat's id or `ext_<n>_<brand>`,
+/// `excluded` the reason it was left out (`author`). An answer's `words` is its characters. A
+/// mark's `member` is empty for a mark of the whole council. A send keeps the whole `text` that
+/// was written to the outside seat and its SHA-256, the owner check's ticket in `ticket`.
+const TABLES_COUNCIL: &str = "
+CREATE TABLE councils (
+    id            TEXT PRIMARY KEY,
+    project       TEXT NOT NULL,
+    item          TEXT NOT NULL,
+    cell          TEXT,
+    station       TEXT,
+    settings_json TEXT NOT NULL,
+    by            TEXT NOT NULL,
+    opened_ms     INTEGER NOT NULL,
+    opened_at     TEXT NOT NULL
+);
+CREATE INDEX councils_of ON councils (project);
+CREATE TABLE council_members (
+    id       TEXT PRIMARY KEY,
+    council  TEXT NOT NULL,
+    member   TEXT NOT NULL,
+    kind     TEXT NOT NULL,
+    brand    TEXT NOT NULL,
+    excluded TEXT,
+    at       TEXT NOT NULL,
+    UNIQUE (council, member)
+);
+CREATE TABLE council_answers (
+    id      TEXT PRIMARY KEY,
+    council TEXT NOT NULL,
+    member  TEXT NOT NULL,
+    text    TEXT NOT NULL,
+    words   INTEGER NOT NULL,
+    at_ms   INTEGER NOT NULL,
+    at      TEXT NOT NULL,
+    UNIQUE (council, member)
+);
+CREATE TABLE council_marks (
+    id      TEXT PRIMARY KEY,
+    council TEXT NOT NULL,
+    member  TEXT NOT NULL,
+    kind    TEXT NOT NULL,
+    by      TEXT NOT NULL,
+    at_ms   INTEGER NOT NULL,
+    at      TEXT NOT NULL,
+    UNIQUE (council, member, kind)
+);
+CREATE INDEX council_marks_of ON council_marks (council);
+CREATE TABLE council_conclusions (
+    id        TEXT PRIMARY KEY,
+    council   TEXT NOT NULL UNIQUE,
+    verdict   TEXT NOT NULL,
+    body_json TEXT NOT NULL,
+    by        TEXT NOT NULL,
+    at        TEXT NOT NULL
+);
+CREATE TABLE council_combos (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    name_key     TEXT NOT NULL UNIQUE,
+    members_json TEXT NOT NULL,
+    by           TEXT NOT NULL,
+    at           TEXT NOT NULL
+);
+CREATE TABLE council_sends (
+    id          TEXT PRIMARY KEY,
+    council     TEXT NOT NULL,
+    member      TEXT NOT NULL,
+    brand       TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    text_sha256 TEXT NOT NULL,
+    chars       INTEGER NOT NULL,
+    est_usage   INTEGER NOT NULL,
+    ticket      TEXT NOT NULL,
+    by          TEXT NOT NULL,
+    at_ms       INTEGER NOT NULL,
+    at          TEXT NOT NULL,
+    UNIQUE (council, member)
+);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -1257,6 +1357,38 @@ const GRAPH_LAYOUT_COLS: &[&str] = &[
     "by",
     "at",
 ];
+const COUNCIL_COLS: &[&str] = &[
+    "id",
+    "project",
+    "item",
+    "cell",
+    "station",
+    "settings_json",
+    "by",
+    "opened_ms",
+    "opened_at",
+];
+const CN_MEMBER_COLS: &[&str] = &[
+    "id", "council", "member", "kind", "brand", "excluded", "at",
+];
+const CN_ANSWER_COLS: &[&str] = &["id", "council", "member", "text", "words", "at_ms", "at"];
+const CN_MARK_COLS: &[&str] = &["id", "council", "member", "kind", "by", "at_ms", "at"];
+const CN_CONCLUSION_COLS: &[&str] = &["id", "council", "verdict", "body_json", "by", "at"];
+const CN_COMBO_COLS: &[&str] = &["id", "name", "name_key", "members_json", "by", "at"];
+const CN_SEND_COLS: &[&str] = &[
+    "id",
+    "council",
+    "member",
+    "brand",
+    "text",
+    "text_sha256",
+    "chars",
+    "est_usage",
+    "ticket",
+    "by",
+    "at_ms",
+    "at",
+];
 const PLAN_COLS: &[&str] = &[
     "id",
     "project",
@@ -1320,7 +1452,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 54] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 61] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -1645,6 +1777,48 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 54] = [
         key: "id = NEW.id",
         since: V_GRAPH,
     },
+    AppendOnly {
+        table: "councils",
+        cols: COUNCIL_COLS,
+        key: "id = NEW.id",
+        since: V_COUNCIL,
+    },
+    AppendOnly {
+        table: "council_members",
+        cols: CN_MEMBER_COLS,
+        key: "id = NEW.id OR (council = NEW.council AND member = NEW.member)",
+        since: V_COUNCIL,
+    },
+    AppendOnly {
+        table: "council_answers",
+        cols: CN_ANSWER_COLS,
+        key: "id = NEW.id OR (council = NEW.council AND member = NEW.member)",
+        since: V_COUNCIL,
+    },
+    AppendOnly {
+        table: "council_marks",
+        cols: CN_MARK_COLS,
+        key: "id = NEW.id OR (council = NEW.council AND member = NEW.member AND kind = NEW.kind)",
+        since: V_COUNCIL,
+    },
+    AppendOnly {
+        table: "council_conclusions",
+        cols: CN_CONCLUSION_COLS,
+        key: "id = NEW.id OR council = NEW.council",
+        since: V_COUNCIL,
+    },
+    AppendOnly {
+        table: "council_combos",
+        cols: CN_COMBO_COLS,
+        key: "id = NEW.id OR name_key = NEW.name_key",
+        since: V_COUNCIL,
+    },
+    AppendOnly {
+        table: "council_sends",
+        cols: CN_SEND_COLS,
+        key: "id = NEW.id OR (council = NEW.council AND member = NEW.member)",
+        since: V_COUNCIL,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -1802,6 +1976,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < V_GRAPH {
         tx.execute_batch(TABLES_GRAPH)?;
         triggers_of(tx, V_GRAPH)?;
+    }
+    // FLOW 乙段 2.5: its own step, only CREATE TABLE (3.3 r3), after 7 to 17
+    if from < V_COUNCIL {
+        tx.execute_batch(TABLES_COUNCIL)?;
+        triggers_of(tx, V_COUNCIL)?;
     }
     Ok(())
 }
@@ -2582,6 +2761,186 @@ pub struct AfterConfirm {
     pub cleanups: Vec<CleanupRow>,
     pub mark: AfterMarkRow,
 }
+
+// ---- FLOW 乙段 2.5: 遇事不決, a council (version V_COUNCIL) ----
+
+/// A member's kinds.
+pub const MEMBER_SEAT: &str = "seat";
+pub const MEMBER_EXTERNAL: &str = "external";
+/// Why a member was left out: it is the item's author (R8, 做法 r3 §1).
+pub const EXCLUDED_AUTHOR: &str = "author";
+/// A mark's kinds (做法 r3 §2; 18992 r1 L1: `summarizer_called` keeps when the summary's
+/// deadline counts from).
+pub const CN_TIMED_OUT: &str = "timed_out";
+pub const CN_NOT_SENT: &str = "not_sent";
+pub const CN_TOO_FEW: &str = "too_few";
+pub const CN_SUMMARIZER_CALLED: &str = "summarizer_called";
+pub const CN_SUMMARIZER_FAILED: &str = "summarizer_failed";
+/// The conclusion followed with no review (`you_review` off).
+pub const CN_WENT: &str = "went";
+pub const CN_YOU_OK: &str = "you_ok";
+pub const CN_YOU_BACK: &str = "you_back";
+/// The marks after which a council is over: nothing more is written to it.
+pub const CN_ENDS: [&str; 5] = [
+    CN_TOO_FEW,
+    CN_SUMMARIZER_FAILED,
+    CN_WENT,
+    CN_YOU_OK,
+    CN_YOU_BACK,
+];
+
+/// One row of `councils` ([`V_COUNCIL`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CouncilRow {
+    pub id: String,
+    pub project: String,
+    pub item: String,
+    pub cell: Option<String>,
+    pub station: Option<String>,
+    pub settings_json: String,
+    pub by: String,
+    pub opened_ms: i64,
+    pub opened_at: String,
+}
+
+/// One row of `council_members` ([`V_COUNCIL`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CouncilMemberRow {
+    pub id: String,
+    pub council: String,
+    pub member: String,
+    pub kind: String,
+    pub brand: String,
+    pub excluded: Option<String>,
+    pub at: String,
+}
+
+/// One row of `council_answers` ([`V_COUNCIL`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CouncilAnswerRow {
+    pub id: String,
+    pub council: String,
+    pub member: String,
+    pub text: String,
+    pub words: i64,
+    pub at_ms: i64,
+    pub at: String,
+}
+
+/// One row of `council_marks` ([`V_COUNCIL`]); `member` empty for the whole council.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CouncilMarkRow {
+    pub id: String,
+    pub council: String,
+    pub member: String,
+    pub kind: String,
+    pub by: String,
+    pub at_ms: i64,
+    pub at: String,
+}
+
+/// One row of `council_conclusions` ([`V_COUNCIL`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CouncilConclusionRow {
+    pub id: String,
+    pub council: String,
+    pub verdict: String,
+    pub body_json: String,
+    pub by: String,
+    pub at: String,
+}
+
+/// One row of `council_combos` ([`V_COUNCIL`]); `name_key` is the name as 2.2 compares names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CouncilComboRow {
+    pub id: String,
+    pub name: String,
+    pub name_key: String,
+    pub members_json: String,
+    pub by: String,
+    pub at: String,
+}
+
+/// One row of `council_sends` ([`V_COUNCIL`]): the whole text written to an outside seat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CouncilSendRow {
+    pub id: String,
+    pub council: String,
+    pub member: String,
+    pub brand: String,
+    pub text: String,
+    pub text_sha256: String,
+    pub chars: i64,
+    pub est_usage: i64,
+    pub ticket: String,
+    pub by: String,
+    pub at_ms: i64,
+    pub at: String,
+}
+
+/// Every row of one council, as one read or one transaction saw them, each list in the order
+/// written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CouncilRows {
+    pub council: CouncilRow,
+    pub members: Vec<CouncilMemberRow>,
+    pub answers: Vec<CouncilAnswerRow>,
+    pub marks: Vec<CouncilMarkRow>,
+    pub conclusion: Option<CouncilConclusionRow>,
+    pub sends: Vec<CouncilSendRow>,
+}
+
+impl CouncilRows {
+    /// The mark of `kind` on `member` (empty: the council's own), if written.
+    pub fn mark(&self, member: &str, kind: &str) -> Option<&CouncilMarkRow> {
+        self.marks
+            .iter()
+            .find(|m| m.member == member && m.kind == kind)
+    }
+
+    /// The council is over: one of [`CN_ENDS`] is written.
+    pub fn ended(&self) -> bool {
+        self.marks
+            .iter()
+            .any(|m| m.member.is_empty() && CN_ENDS.contains(&m.kind.as_str()))
+    }
+
+    /// `member`'s answer, if it answered.
+    pub fn answer(&self, member: &str) -> Option<&CouncilAnswerRow> {
+        self.answers.iter().find(|a| a.member == member)
+    }
+
+    /// What was sent to the outside `member`, if it was.
+    pub fn send(&self, member: &str) -> Option<&CouncilSendRow> {
+        self.sends.iter().find(|s| s.member == member)
+    }
+}
+
+/// What one [`FlowDb::council_apply`] writes, in one transaction.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CouncilWrite {
+    pub answers: Vec<CouncilAnswerRow>,
+    pub marks: Vec<CouncilMarkRow>,
+    pub conclusion: Option<CouncilConclusionRow>,
+    pub sends: Vec<CouncilSendRow>,
+}
+
+impl CouncilWrite {
+    /// Nothing to write.
+    pub fn is_empty(&self) -> bool {
+        self.answers.is_empty()
+            && self.marks.is_empty()
+            && self.conclusion.is_none()
+            && self.sends.is_empty()
+    }
+}
+
+/// What [`FlowDb::council_apply`] came to: the rows after the write, or the code the decision
+/// refused with (nothing written).
+pub type CouncilApplied = std::result::Result<CouncilRows, &'static str>;
+
+/// [`FlowDb::council_apply`]'s refusal when there is no such council.
+pub const COUNCIL_MISSING: &str = "council_not_found";
 
 /// One row of `item_sendbacks` (version 5): the person's 「不對」 on `done_ticket`, under the
 /// verdict ticket's `id`. `lines` are numbers of the item's 怎麼試 in force when it was written.
@@ -9094,6 +9453,330 @@ impl FlowDb {
             Ok(true)
         })
     }
+
+    // ---- FLOW 乙段 2.5: 遇事不決, a council (version V_COUNCIL) ----
+
+    /// Open a council: its row and its members in one transaction.
+    pub fn open_council(&self, c: CouncilRow, members: Vec<CouncilMemberRow>) -> Result<()> {
+        self.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute(
+                "INSERT INTO councils (id, project, item, cell, station, settings_json, by,
+                                       opened_ms, opened_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    c.id,
+                    c.project,
+                    c.item,
+                    c.cell,
+                    c.station,
+                    c.settings_json,
+                    c.by,
+                    c.opened_ms,
+                    c.opened_at
+                ],
+            )?;
+            for m in &members {
+                tx.execute(
+                    "INSERT INTO council_members (id, council, member, kind, brand, excluded, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![m.id, m.council, m.member, m.kind, m.brand, m.excluded, m.at],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    /// One council with every row of it; none when there is no such council.
+    pub fn council(&self, id: &str) -> Result<Option<CouncilRows>> {
+        let c = self.read()?;
+        Ok(council_rows_in(&c, id)?)
+    }
+
+    /// The councils of `project`, oldest first, each with its rows.
+    pub fn councils_of(&self, project: &str) -> Result<Vec<CouncilRows>> {
+        let c = self.read()?;
+        let ids = council_ids_in(&c, "WHERE project = ?1", params![project])?;
+        let mut out = Vec::new();
+        for id in ids {
+            if let Some(r) = council_rows_in(&c, &id)? {
+                out.push(r);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The councils not over yet ([`CouncilRows::ended`]), oldest first (the timer reads them).
+    pub fn councils_open(&self) -> Result<Vec<CouncilRows>> {
+        let c = self.read()?;
+        let where_open = format!(
+            "WHERE id NOT IN (SELECT council FROM council_marks WHERE member = '' AND kind IN \
+             ('{}', '{}', '{}', '{}', '{}'))",
+            CN_ENDS[0], CN_ENDS[1], CN_ENDS[2], CN_ENDS[3], CN_ENDS[4]
+        );
+        let ids = council_ids_in(&c, &where_open, params![])?;
+        let mut out = Vec::new();
+        for id in ids {
+            if let Some(r) = council_rows_in(&c, &id)? {
+                out.push(r);
+            }
+        }
+        Ok(out)
+    }
+
+    /// 18992 r1 L2: read the council and write what `decide` makes of it in one IMMEDIATE
+    /// transaction, so an answer and the timer's `timed_out` (or a conclusion and
+    /// `summarizer_failed`) never both land: whichever comes second reads the first. `decide`'s
+    /// refusal (or no such council: [`COUNCIL_MISSING`]) writes nothing.
+    pub fn council_apply<F>(&self, id: &str, decide: F) -> Result<CouncilApplied>
+    where
+        F: FnOnce(&CouncilRows) -> std::result::Result<CouncilWrite, &'static str>
+            + Send
+            + 'static,
+    {
+        let id = id.to_owned();
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let Some(rows) = council_rows_in(&tx, &id)? else {
+                return Ok(Err(COUNCIL_MISSING));
+            };
+            let w = match decide(&rows) {
+                Ok(w) => w,
+                Err(code) => return Ok(Err(code)),
+            };
+            if w.is_empty() {
+                return Ok(Ok(rows));
+            }
+            for a in &w.answers {
+                tx.execute(
+                    "INSERT INTO council_answers (id, council, member, text, words, at_ms, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![a.id, a.council, a.member, a.text, a.words, a.at_ms, a.at],
+                )?;
+            }
+            for m in &w.marks {
+                tx.execute(
+                    "INSERT INTO council_marks (id, council, member, kind, by, at_ms, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![m.id, m.council, m.member, m.kind, m.by, m.at_ms, m.at],
+                )?;
+            }
+            if let Some(k) = &w.conclusion {
+                tx.execute(
+                    "INSERT INTO council_conclusions (id, council, verdict, body_json, by, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![k.id, k.council, k.verdict, k.body_json, k.by, k.at],
+                )?;
+            }
+            for s in &w.sends {
+                tx.execute(
+                    "INSERT INTO council_sends (id, council, member, brand, text, text_sha256,
+                                                chars, est_usage, ticket, by, at_ms, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                    params![
+                        s.id,
+                        s.council,
+                        s.member,
+                        s.brand,
+                        s.text,
+                        s.text_sha256,
+                        s.chars,
+                        s.est_usage,
+                        s.ticket,
+                        s.by,
+                        s.at_ms,
+                        s.at
+                    ],
+                )?;
+            }
+            let after = council_rows_in(&tx, &id)?;
+            tx.commit()?;
+            Ok(after.ok_or(COUNCIL_MISSING))
+        })
+    }
+
+    /// Keep a named list of members: `false` and nothing written when its name (as 2.2 compares
+    /// names) is taken.
+    pub fn add_council_combo(&self, row: CouncilComboRow) -> Result<bool> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let taken: Option<i64> = tx
+                .query_row(
+                    "SELECT 1 FROM council_combos WHERE name_key = ?1",
+                    params![row.name_key],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if taken.is_some() {
+                return Ok(false);
+            }
+            tx.execute(
+                "INSERT INTO council_combos (id, name, name_key, members_json, by, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![row.id, row.name, row.name_key, row.members_json, row.by, row.at],
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// Every named list of members, in the order kept.
+    pub fn council_combos(&self) -> Result<Vec<CouncilComboRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT id, name, name_key, members_json, by, at FROM council_combos ORDER BY rowid",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(CouncilComboRow {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                name_key: r.get(2)?,
+                members_json: r.get(3)?,
+                by: r.get(4)?,
+                at: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+}
+
+// ---- FLOW 乙段 2.5: a council's rows (version V_COUNCIL) ----
+
+fn council_ids_in<P: rusqlite::Params>(
+    c: &Connection,
+    filter: &str,
+    p: P,
+) -> rusqlite::Result<Vec<String>> {
+    let mut st = c.prepare(&format!("SELECT id FROM councils {filter} ORDER BY rowid"))?;
+    let rows = st.query_map(p, |r| r.get::<_, String>(0))?;
+    rows.collect()
+}
+
+/// Every row of council `id`, read on `c` (a transaction's own connection when it writes).
+fn council_rows_in(c: &Connection, id: &str) -> rusqlite::Result<Option<CouncilRows>> {
+    let council = c
+        .query_row(
+            "SELECT id, project, item, cell, station, settings_json, by, opened_ms, opened_at
+             FROM councils WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok(CouncilRow {
+                    id: r.get(0)?,
+                    project: r.get(1)?,
+                    item: r.get(2)?,
+                    cell: r.get(3)?,
+                    station: r.get(4)?,
+                    settings_json: r.get(5)?,
+                    by: r.get(6)?,
+                    opened_ms: r.get(7)?,
+                    opened_at: r.get(8)?,
+                })
+            },
+        )
+        .optional()?;
+    let Some(council) = council else {
+        return Ok(None);
+    };
+    let mut st = c.prepare(
+        "SELECT id, council, member, kind, brand, excluded, at FROM council_members
+         WHERE council = ?1 ORDER BY rowid",
+    )?;
+    let members = st
+        .query_map(params![id], |r| {
+            Ok(CouncilMemberRow {
+                id: r.get(0)?,
+                council: r.get(1)?,
+                member: r.get(2)?,
+                kind: r.get(3)?,
+                brand: r.get(4)?,
+                excluded: r.get(5)?,
+                at: r.get(6)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut st = c.prepare(
+        "SELECT id, council, member, text, words, at_ms, at FROM council_answers
+         WHERE council = ?1 ORDER BY rowid",
+    )?;
+    let answers = st
+        .query_map(params![id], |r| {
+            Ok(CouncilAnswerRow {
+                id: r.get(0)?,
+                council: r.get(1)?,
+                member: r.get(2)?,
+                text: r.get(3)?,
+                words: r.get(4)?,
+                at_ms: r.get(5)?,
+                at: r.get(6)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut st = c.prepare(
+        "SELECT id, council, member, kind, by, at_ms, at FROM council_marks
+         WHERE council = ?1 ORDER BY rowid",
+    )?;
+    let marks = st
+        .query_map(params![id], |r| {
+            Ok(CouncilMarkRow {
+                id: r.get(0)?,
+                council: r.get(1)?,
+                member: r.get(2)?,
+                kind: r.get(3)?,
+                by: r.get(4)?,
+                at_ms: r.get(5)?,
+                at: r.get(6)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let conclusion = c
+        .query_row(
+            "SELECT id, council, verdict, body_json, by, at FROM council_conclusions
+             WHERE council = ?1",
+            params![id],
+            |r| {
+                Ok(CouncilConclusionRow {
+                    id: r.get(0)?,
+                    council: r.get(1)?,
+                    verdict: r.get(2)?,
+                    body_json: r.get(3)?,
+                    by: r.get(4)?,
+                    at: r.get(5)?,
+                })
+            },
+        )
+        .optional()?;
+    let mut st = c.prepare(
+        "SELECT id, council, member, brand, text, text_sha256, chars, est_usage, ticket, by,
+                at_ms, at
+         FROM council_sends WHERE council = ?1 ORDER BY rowid",
+    )?;
+    let sends = st
+        .query_map(params![id], |r| {
+            Ok(CouncilSendRow {
+                id: r.get(0)?,
+                council: r.get(1)?,
+                member: r.get(2)?,
+                brand: r.get(3)?,
+                text: r.get(4)?,
+                text_sha256: r.get(5)?,
+                chars: r.get(6)?,
+                est_usage: r.get(7)?,
+                ticket: r.get(8)?,
+                by: r.get(9)?,
+                at_ms: r.get(10)?,
+                at: r.get(11)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(Some(CouncilRows {
+        council,
+        members,
+        answers,
+        marks,
+        conclusion,
+        sends,
+    }))
 }
 
 const QUEUE_SELECT: &str = "SELECT id, kind, lane, host, project, task, seat, urgent, said, word, \
@@ -9608,12 +10291,16 @@ pub const WAIT_USAGE_LIMIT: &str = "usage_limit";
 pub const WAIT_USAGE_80: &str = "usage_80";
 /// A rollback that stopped and says why (6.2.2): a list, never its window.
 pub const WAIT_ROLLBACK: &str = "rollback_stopped";
+/// A council (2.5) that stopped for the person: too few answers, the summary failed, the
+/// summarizer was the author when it opened, a conclusion to read, the usage limit before a send.
+pub const WAIT_COUNCIL: &str = "council_waiting";
 /// Every kind of wait aibd writes.
-pub const WAIT_KINDS: [&str; 4] = [
+pub const WAIT_KINDS: [&str; 5] = [
     WAIT_SMALL_GROWN,
     WAIT_USAGE_LIMIT,
     WAIT_USAGE_80,
     WAIT_ROLLBACK,
+    WAIT_COUNCIL,
 ];
 /// The mark of a task made in the fast lane (小事).
 pub const MARK_SMALL: &str = "small";
@@ -11059,6 +11746,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -11317,6 +12005,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -11681,6 +12370,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -11861,6 +12551,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -12027,6 +12718,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -12130,6 +12822,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -12317,6 +13010,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -12554,6 +13248,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -12595,6 +13290,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -12751,6 +13447,7 @@ mod tests {
             V_FOUR,
             V_CLEAN_DUE,
             V_GRAPH,
+            V_COUNCIL,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -12775,6 +13472,7 @@ mod tests {
             "V_FOUR",
             "V_CLEAN_DUE",
             "V_GRAPH",
+            "V_COUNCIL",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -12799,6 +13497,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         let tx = c.transaction().expect("tx");
         tx.execute_batch(TABLES_V7).expect("7");
         triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
@@ -12956,6 +13655,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13093,6 +13793,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13136,6 +13837,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         // proposals is made first; a table already named estimates stops the second CREATE
         c.execute_batch("CREATE TABLE estimates (x INTEGER); PRAGMA user_version = 6;")
             .expect("in the way");
@@ -13348,6 +14050,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", V_DRAFTS)
             .expect("back to 10");
         drop(c);
@@ -13609,6 +14312,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", V_SPLIT)
             .expect("back to 13");
         drop(c);
@@ -13837,6 +14541,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -14137,8 +14842,9 @@ mod tests {
         "trash_ends",
     ];
 
-    // DAC-S1 (6.3 §4) a version 14 file (5.2's) opens at V_CLEAN_DUE with the five tables and
-    // their triggers, its rows kept (6.2's step V_FOUR runs first)
+    // DAC-S1 (6.3 §4) a version 14 file (5.2's) opens at FLOW_SCHEMA with V_CLEAN_DUE's five
+    // tables and their triggers, its rows kept (6.2's V_FOUR runs first, V_GRAPH and V_COUNCIL
+    // after)
     #[test]
     fn a_version_14_file_comes_to_the_clean_due_version_with_every_table() {
         let d = tempfile::tempdir().expect("tempdir");
@@ -14151,6 +14857,7 @@ mod tests {
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -14160,7 +14867,7 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
-        assert!(FLOW_SCHEMA >= V_CLEAN_DUE, "reason: schema_below_clean_due");
+        assert!(V_CLEAN_DUE < FLOW_SCHEMA);
         assert_eq!(table_cols(&c, "worktree_lists"), WT_LIST_COLS);
         assert_eq!(table_cols(&c, "afterclean_marks"), AC_MARK_COLS);
         assert_eq!(table_cols(&c, "file_trash"), FILE_TRASH_COLS);
@@ -14314,8 +15021,8 @@ mod tests {
         DROP TRIGGER graph_layouts_no_update; DROP TRIGGER graph_layouts_no_delete;
         DROP TRIGGER graph_layouts_no_reuse; DROP TABLE graph_layouts;";
 
-    // DGR-S1 (2.3 §1) a version 16 file (6.3's) opens at V_GRAPH with graph_layouts and its
-    // triggers, its rows kept
+    // DGR-S1 (2.3 §1) a version 16 file (6.3's) goes through V_GRAPH and opens with
+    // graph_layouts and its triggers, its rows kept
     #[test]
     fn a_version_16_file_comes_to_the_graph_version_with_its_table() {
         let d = tempfile::tempdir().expect("tempdir");
@@ -14326,6 +15033,7 @@ mod tests {
         drop(db);
         let c = raw(&p);
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.pragma_update(None, "user_version", V_CLEAN_DUE)
             .expect("back to 16");
         drop(c);
@@ -14458,5 +15166,247 @@ mod tests {
         let del = c.execute("DELETE FROM graph_layouts", []);
         assert!(del.is_err(), "reason: layout_deleted");
         assert_eq!(db.layouts_of(&g).expect("rows").len(), 2);
+    }
+
+    // ---- FLOW 乙段 2.5: 遇事不決 (version V_COUNCIL) ----
+
+    /// What a file below [`V_COUNCIL`] does not have (FLOW 2.5): only 2.5's own tables and
+    /// triggers; every older-file test takes it away after the older versions' tables.
+    const DROP_COUNCIL: &str = "
+        DROP TRIGGER councils_no_update; DROP TRIGGER councils_no_delete;
+        DROP TRIGGER councils_no_reuse; DROP TABLE councils;
+        DROP TRIGGER council_members_no_update; DROP TRIGGER council_members_no_delete;
+        DROP TRIGGER council_members_no_reuse; DROP TABLE council_members;
+        DROP TRIGGER council_answers_no_update; DROP TRIGGER council_answers_no_delete;
+        DROP TRIGGER council_answers_no_reuse; DROP TABLE council_answers;
+        DROP TRIGGER council_marks_no_update; DROP TRIGGER council_marks_no_delete;
+        DROP TRIGGER council_marks_no_reuse; DROP TABLE council_marks;
+        DROP TRIGGER council_conclusions_no_update; DROP TRIGGER council_conclusions_no_delete;
+        DROP TRIGGER council_conclusions_no_reuse; DROP TABLE council_conclusions;
+        DROP TRIGGER council_combos_no_update; DROP TRIGGER council_combos_no_delete;
+        DROP TRIGGER council_combos_no_reuse; DROP TABLE council_combos;
+        DROP TRIGGER council_sends_no_update; DROP TRIGGER council_sends_no_delete;
+        DROP TRIGGER council_sends_no_reuse; DROP TABLE council_sends;";
+
+    const COUNCIL_TABLES: [&str; 7] = [
+        "councils",
+        "council_members",
+        "council_answers",
+        "council_marks",
+        "council_conclusions",
+        "council_combos",
+        "council_sends",
+    ];
+
+    // DCN-S1 (2.5 §4) a version 16 file (6.3's, so no graph_layouts either) opens at V_COUNCIL
+    // with the seven tables and their triggers, its rows kept; DROP_COUNCIL names 2.5's tables
+    // only
+    #[test]
+    fn a_version_16_file_comes_to_the_council_version_with_every_table() {
+        for t in DROP_COUNCIL.split(';').filter_map(|s| s.trim().strip_prefix("DROP TABLE ")) {
+            assert!(COUNCIL_TABLES.contains(&t), "reason: drops_another_features_table {t}");
+        }
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("k1", "h1"))
+            .expect("create");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.pragma_update(None, "user_version", V_CLEAN_DUE)
+            .expect("back to 16");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(FLOW_SCHEMA, V_COUNCIL);
+        assert_eq!(table_cols(&c, "councils"), COUNCIL_COLS);
+        assert_eq!(table_cols(&c, "council_members"), CN_MEMBER_COLS);
+        assert_eq!(table_cols(&c, "council_answers"), CN_ANSWER_COLS);
+        assert_eq!(table_cols(&c, "council_marks"), CN_MARK_COLS);
+        assert_eq!(table_cols(&c, "council_conclusions"), CN_CONCLUSION_COLS);
+        assert_eq!(table_cols(&c, "council_combos"), CN_COMBO_COLS);
+        assert_eq!(table_cols(&c, "council_sends"), CN_SEND_COLS);
+        for t in COUNCIL_TABLES {
+            let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
+            assert!(
+                reuse.contains("append_only"),
+                "reason: no_reuse_trigger {t}"
+            );
+        }
+        assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
+        assert!(db.councils_open().expect("open").is_empty());
+    }
+
+    fn cn_row(id: &str) -> CouncilRow {
+        CouncilRow {
+            id: id.into(),
+            project: "p1".into(),
+            item: "i1".into(),
+            cell: None,
+            station: Some("plan".into()),
+            settings_json: "{}".into(),
+            by: "page:1".into(),
+            opened_ms: 1000,
+            opened_at: "t0".into(),
+        }
+    }
+
+    fn cn_member(council: &str, member: &str, excluded: Option<&str>) -> CouncilMemberRow {
+        CouncilMemberRow {
+            id: format!("{council}:{member}"),
+            council: council.into(),
+            member: member.into(),
+            kind: MEMBER_SEAT.into(),
+            brand: "claude".into(),
+            excluded: excluded.map(str::to_owned),
+            at: "t0".into(),
+        }
+    }
+
+    fn cn_answer(council: &str, member: &str) -> CouncilAnswerRow {
+        CouncilAnswerRow {
+            id: format!("a:{council}:{member}"),
+            council: council.into(),
+            member: member.into(),
+            text: "go".into(),
+            words: 2,
+            at_ms: 2000,
+            at: "t1".into(),
+        }
+    }
+
+    fn cn_mark(council: &str, member: &str, kind: &str) -> CouncilMarkRow {
+        CouncilMarkRow {
+            id: format!("k:{council}:{member}:{kind}"),
+            council: council.into(),
+            member: member.into(),
+            kind: kind.into(),
+            by: "aibd".into(),
+            at_ms: 3000,
+            at: "t2".into(),
+        }
+    }
+
+    // DCN-S2 (2.5 §2; 18992 r1 L2) council_apply reads and writes in one transaction: a refusal
+    // writes nothing; what it wrote is there for the next decision; a second answer of a member,
+    // a second mark of a kind and a second conclusion are refused by the file itself
+    #[test]
+    fn a_council_is_read_and_written_in_one_transaction() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        let members = vec![
+            cn_member("c1", "seat_a", None),
+            cn_member("c1", "seat_b", None),
+            cn_member("c1", "seat_w", Some(EXCLUDED_AUTHOR)),
+        ];
+        db.open_council(cn_row("c1"), members).expect("open");
+        let got = db.council("c1").expect("read").expect("there");
+        assert_eq!(got.members.len(), 3);
+        assert_eq!(got.members[2].excluded.as_deref(), Some(EXCLUDED_AUTHOR));
+        assert!(db.council("nope").expect("read").is_none());
+        let none = db.council_apply("nope", |_| Ok(CouncilWrite::default()));
+        assert_eq!(none.expect("apply"), Err(COUNCIL_MISSING));
+        let no = db.council_apply("c1", |_| Err("answer_too_late"));
+        assert_eq!(no.expect("apply"), Err("answer_too_late"));
+        assert!(db.council("c1").expect("read").expect("c1").answers.is_empty());
+        let w = CouncilWrite {
+            answers: vec![cn_answer("c1", "seat_a")],
+            ..CouncilWrite::default()
+        };
+        let after = db.council_apply("c1", move |_| Ok(w)).expect("apply");
+        assert!(after.expect("written").answer("seat_a").is_some());
+        // the second decision reads the first one's answer in its own transaction
+        let seen = db.council_apply("c1", |rows| {
+            if rows.answer("seat_a").is_some() {
+                Err("already_answered")
+            } else {
+                Ok(CouncilWrite {
+                    marks: vec![cn_mark("c1", "seat_a", CN_TIMED_OUT)],
+                    ..CouncilWrite::default()
+                })
+            }
+        });
+        assert_eq!(seen.expect("apply"), Err("already_answered"));
+        let c = raw(&p);
+        let again = c.execute(
+            "INSERT INTO council_answers (id, council, member, text, words, at_ms, at)
+             VALUES ('a2', 'c1', 'seat_a', 'x', 1, 1, 't')",
+            [],
+        );
+        assert!(refused(again), "reason: two_answers_of_a_member");
+        let w = CouncilWrite {
+            marks: vec![cn_mark("c1", "", CN_SUMMARIZER_CALLED)],
+            ..CouncilWrite::default()
+        };
+        db.council_apply("c1", move |_| Ok(w))
+            .expect("apply")
+            .expect("called");
+        let twice = c.execute(
+            "INSERT INTO council_marks (id, council, member, kind, by, at_ms, at)
+             VALUES ('k2', 'c1', '', 'summarizer_called', 'aibd', 1, 't')",
+            [],
+        );
+        assert!(refused(twice), "reason: a_mark_twice");
+        for t in COUNCIL_TABLES {
+            assert!(refused(c.execute(&format!("DELETE FROM {t}"), [])), "{t}");
+        }
+        assert!(refused(c.execute("UPDATE council_answers SET text = 'y'", [])));
+        assert!(refused(c.execute("UPDATE councils SET settings_json = '[]'", [])));
+    }
+
+    // DCN-S3 (2.5 §2) a council is open until one of its ends is written; combos keep a name once
+    #[test]
+    fn a_council_is_open_until_it_ends_and_a_combo_name_is_kept_once() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.open_council(cn_row("c1"), vec![cn_member("c1", "seat_a", None)])
+            .expect("open c1");
+        db.open_council(cn_row("c2"), vec![cn_member("c2", "seat_a", None)])
+            .expect("open c2");
+        let open: Vec<String> = db
+            .councils_open()
+            .expect("open")
+            .into_iter()
+            .map(|r| r.council.id)
+            .collect();
+        assert_eq!(open, ["c1", "c2"]);
+        // a member's mark is not an end; the council's too_few is
+        for (member, kind) in [("seat_a", CN_TIMED_OUT), ("", CN_TOO_FEW)] {
+            let w = CouncilWrite {
+                marks: vec![cn_mark("c1", member, kind)],
+                ..CouncilWrite::default()
+            };
+            db.council_apply("c1", move |_| Ok(w))
+                .expect("apply")
+                .expect("marked");
+        }
+        let open: Vec<String> = db
+            .councils_open()
+            .expect("open")
+            .into_iter()
+            .map(|r| r.council.id)
+            .collect();
+        assert_eq!(open, ["c2"], "reason: ended_council_still_open");
+        assert!(db.council("c1").expect("read").expect("c1").ended());
+        assert_eq!(db.councils_of("p1").expect("of").len(), 2);
+        let combo = |id: &str, name: &str| CouncilComboRow {
+            id: id.into(),
+            name: name.into(),
+            name_key: name.to_lowercase(),
+            members_json: "[]".into(),
+            by: "page:1".into(),
+            at: "t".into(),
+        };
+        assert!(db.add_council_combo(combo("b1", "Two")).expect("first"));
+        assert!(!db.add_council_combo(combo("b2", "two")).expect("same name"));
+        assert_eq!(db.council_combos().expect("combos").len(), 1);
     }
 }

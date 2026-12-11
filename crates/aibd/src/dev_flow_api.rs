@@ -206,7 +206,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 24] = [
+pub const READS: [&str; 27] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -231,9 +231,12 @@ pub const READS: [&str; 24] = [
     crate::guard::DEV_FLOW_RULEBOOK_GRAPH,
     crate::guard::DEV_FLOW_RULEBOOK_CONNECT,
     crate::guard::DEV_FLOW_ITEM_GRAPH,
+    crate::guard::DEV_FLOW_COUNCIL,
+    crate::guard::DEV_FLOW_COUNCIL_OUTSIDE,
+    crate::guard::DEV_FLOW_PROJECT_COUNCILS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 48] = [
+pub const ACTS: [&str; 54] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -282,6 +285,12 @@ pub const ACTS: [&str; 48] = [
     crate::dev_flow_rollback::ROLLBACK_UNDO,
     crate::dev_flow_rollback::SNAPSHOT_RESTORE,
     crate::dev_flow_graph::LAYOUT_SET,
+    crate::dev_flow_council::START,
+    crate::dev_flow_council::ANSWER,
+    crate::dev_flow_council::CONCLUDE,
+    crate::dev_flow_council::REVIEW,
+    crate::dev_flow_council::COMBO_ADD,
+    crate::dev_flow_council::SEND_EXTERNAL,
 ];
 
 /// A new `rulebook_assigns` row's id (2.2).

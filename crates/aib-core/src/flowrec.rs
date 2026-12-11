@@ -216,12 +216,23 @@ pub mod event {
     /// A rulebook's graph has a new version (FLOW 2.3.5, 做法 §6): its graph_ref and version
     /// only; an open graph page reads it and shows 「規章已更新」.
     pub const GRAPH_VERSION_BUMPED: &str = "dev_flow.graph.version_bumped";
+    /// A council (遇事不決) opened (FLOW 乙段 2.5): ids and how many were asked only, never the
+    /// question.
+    pub const COUNCIL_OPENED: &str = "dev_flow.council.opened";
+    /// A member of a council answered, or its outside text was sent (FLOW 乙段 2.5): ids only.
+    pub const COUNCIL_ANSWERED: &str = "dev_flow.council.answered";
+    /// A council's summarizer concluded, or the person said 照結論走 / 退回重問 (FLOW 乙段 2.5):
+    /// ids and the verdict's code only.
+    pub const COUNCIL_CONCLUDED: &str = "dev_flow.council.concluded";
+    /// A council stopped short: too few answers, the summary not made, or its summarizer was the
+    /// author when it opened (FLOW 乙段 2.5): ids and the reason's code only.
+    pub const COUNCIL_STOPPED: &str = "dev_flow.council.stopped";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 33] = [
+    pub const ALL: [&str; 37] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -251,6 +262,10 @@ pub mod event {
         AFTERCLEAN_DUE,
         AFTERCLEAN_CHANGED,
         GRAPH_VERSION_BUMPED,
+        COUNCIL_OPENED,
+        COUNCIL_ANSWERED,
+        COUNCIL_CONCLUDED,
+        COUNCIL_STOPPED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

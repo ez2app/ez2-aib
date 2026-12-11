@@ -535,6 +535,9 @@ pub async fn run(
     // FLOW 乙段 6.3: the after-merge cleanup, on dev_flow.clean_due's wakes (nothing due: no
     // thread)
     crate::dev_flow_afterclean::start(&state);
+    // FLOW 乙段 2.5: the councils' deadlines on dev_flow.council_wait's wakes (none open: no
+    // thread), and the outside folders a stop left removed
+    crate::dev_flow_council::start(&state);
     // ORDER-webonly-today 7: the timed sentences the page set, if any
     crate::seat_tick::ensure_started(state.clone());
     // account-relay: seats that wait at their limit are relayed (none waiting: no thread)

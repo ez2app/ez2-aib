@@ -32,6 +32,7 @@ aib-login-ticket = { path = "../aib-login-ticket" }
 aib-signlint = { path = "../aib-signlint" }
 aib-notify = { path = "../aib-notify" }
 aib-plugin = { path = "../aib-plugin" }
+aib-public-leak = { path = "../aib-public-leak" }
 aib-seatopen = { path = "../aib-seatopen" }
 aib-store = { path = "../aib-store" }
 # N-web-dmbridge: imported text cleaned with the approval window's rule (5d33a BOUNDARY §5)

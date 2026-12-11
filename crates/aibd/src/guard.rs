@@ -102,6 +102,13 @@ pub const DEV_FLOW_RULEBOOK_CONNECT: &str = "/api/v1/dev-flow/rulebooks/{id}/gra
 pub const DEV_FLOW_ITEM_GRAPH: &str = "/api/v1/dev-flow/items/{id}/graph";
 /// FLOW 2.3.7: on battery, low power mode, read when a page asks (`dev_flow_graph::power`).
 pub const POWER: &str = "/api/v1/power";
+/// FLOW 乙段 2.5: a council (遇事不決): the page reads all of it, a member seat the question, the
+/// summarizer the answers (`dev_flow_council::council`; a seat token may GET it, [`is_council`]).
+pub const DEV_FLOW_COUNCIL: &str = "/api/v1/dev-flow/councils/{id}";
+/// FLOW 乙段 2.5 §3: the text an outside member would be sent, before its send (the page's).
+pub const DEV_FLOW_COUNCIL_OUTSIDE: &str = "/api/v1/dev-flow/councils/{id}/outside";
+/// FLOW 乙段 2.5: a project's councils and the combos kept (the page's).
+pub const DEV_FLOW_PROJECT_COUNCILS: &str = "/api/v1/dev-flow/projects/{id}/councils";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -221,6 +228,9 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_RULEBOOK_CONNECT,
     DEV_FLOW_ITEM_GRAPH,
     POWER,
+    DEV_FLOW_COUNCIL,
+    DEV_FLOW_COUNCIL_OUTSIDE,
+    DEV_FLOW_PROJECT_COUNCILS,
     NODES_PLAN,
     NODE,
     HOSTS,
@@ -364,6 +374,16 @@ pub fn is_seat_tree(path: &str) -> bool {
         return false;
     };
     !id.is_empty() && matches!(tail, "tree" | "tree/log" | "tree/diff")
+}
+
+/// `/api/v1/dev-flow/councils/<one id>`: a seat token may read a council (FLOW 乙段 2.5 §2;
+/// `dev_flow_council::view_answer` gives a member the question only, the summarizer the
+/// answers, anyone else 403).
+pub fn is_council(path: &str) -> bool {
+    let Some(id) = path.strip_prefix("/api/v1/dev-flow/councils/") else {
+        return false;
+    };
+    !id.is_empty() && !id.contains('/')
 }
 
 pub fn request_id() -> String {
@@ -706,6 +726,8 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
             // N-web-worktree r3: a seat reads another seat's tree (tree_read checks it is the
             // reviewer on a node both are on)
             || (is_seat_tree(path) && matches!(*req.method(), Method::GET | Method::HEAD))
+            // FLOW 乙段 2.5 §2: a member or the summarizer reads its council (only it)
+            || (is_council(path) && matches!(*req.method(), Method::GET | Method::HEAD))
             || (path == ACT && *req.method() == Method::POST);
         if !ok {
             return Err((

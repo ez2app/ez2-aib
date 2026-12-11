@@ -1981,6 +1981,8 @@ impl Sessions {
                     crate::reply_back::failed(sid, &format!("這一席起不來:{}", f.tag));
                     // FLOW 5.2.1: a reading seat that did not start is 停了
                     crate::dev_flow_summary::failed(sid, "start_failed");
+                    // FLOW 乙段 2.5: a council's seat with no hands that did not start
+                    crate::dev_flow_council::failed(sid, "start_failed");
                 }
                 let mut payload = serde_json::json!({"id": id, "tag": f.tag});
                 if let Some(pid) = f.left_running {
@@ -2138,12 +2140,15 @@ impl Sessions {
                         crate::work_audit::heard(&seat, line, cut);
                         // FLOW 5.2.1: a reading seat's words, kept for its turn's end
                         crate::dev_flow_summary::heard(&seat, line, cut);
+                        // FLOW 乙段 2.5: a council's seat with no hands answers in its turn
+                        crate::dev_flow_council::heard(&seat, line, cut);
                         if crate::turns::ends_turn(line, cut) {
                             // G13: the answer goes back to the conversation that called it
                             if !cut {
                                 crate::reply_back::heard(&seat, line);
                             }
                             crate::dev_flow_summary::turn_ended(&seat, line, cut);
+                            crate::dev_flow_council::turn_ended(&seat, line, cut);
                             if turns.ended(&seat) {
                                 wake(&tx);
                             }
@@ -2379,6 +2384,7 @@ impl Sessions {
                 ),
             );
             crate::dev_flow_summary::failed(seat, "policy_refused");
+            crate::dev_flow_council::failed(seat, "policy_refused");
         }
         self.write(
             &rec,
@@ -2519,6 +2525,7 @@ impl Sessions {
                 &crate::reply_back::ended_why(rec.state, rec.exit_code),
             );
             crate::dev_flow_summary::failed(seat, "session_ended");
+            crate::dev_flow_council::failed(seat, "session_ended");
         }
         let back = self
             .rejoined
