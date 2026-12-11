@@ -2729,3 +2729,10 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .cswarn,.csbar{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,transparent)}
 .cscard .k.on{background:var(--gold);color:var(--gold-ink);font-weight:700}
 .cscard .k[disabled]{opacity:.45;cursor:default}
+/* 席輸出分段(API-seat-output-segments r2):段狀態、成檔的截圖 */
+.ev.segw{margin:4px 0;font-size:12px}
+.ev.segw.bad{color:var(--orange)}
+.outfiles{display:flex;flex-direction:column;gap:6px;margin:4px 0 6px}
+.outfile .k{margin-right:6px}
+.outimg{display:block;max-width:100%;max-height:480px;margin-top:6px;border:1px solid var(--line);border-radius:8px}
+.outfile .bad{color:var(--red);font-style:normal}
