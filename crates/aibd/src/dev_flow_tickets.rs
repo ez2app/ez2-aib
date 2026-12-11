@@ -1,0 +1,935 @@
+//! AI Dev Flow's three tickets and what AIB checks on them itself (FLOW 3.1 做法 r3 §2, §3;
+//! 18992 r1 / r2, aeb5c r1 / r2).
+//!
+//! **The forms** (§2): a claim (領取單), a done (完成單) and a review (重審單) are JSON in the
+//! ticket's `body`, each read with its own type that refuses a key it does not take (R29). So a
+//! field's kind is never the AI's to say: a `kind`, `checked` or any other key the form does not
+//! have is 400 `unknown_field` (§7 test 9). Every text the AI fills is AI 說的; a field left blank,
+//! and a done or a review without a line for each line of the item's 怎麼試 (by its number, 5.1.4),
+//! is refused and nothing is filed (§7 tests 1, 2: 交不出).
+//!
+//! **What AIB fills in itself** (§3), each field with its kind ([`FieldKind`]):
+//! - heads, always full length: kept under the ticket's own ref in the author's repository
+//!   ([`crate::seat_worktree::keep_head`]: the seat's `.git` read as files, git only in the
+//!   author's repository after `repo_safe`, never in the seat's folder, R24 / R34). A review reads
+//!   the head now the same way, as files only.
+//! - the files a done brings ([`crate::seat_worktree::names_between`], the count 合回 makes, with
+//!   `^HEAD`); those not in the claim's 會改的檔 are 範圍外 (flagged red, never refused: the
+//!   reviewer must look, R26 both ways); test files touched; what was not committed is not
+//!   counted (合回 does not bring it either).
+//! - the test commands `work_audit` heard between the claim and the done (`seat.command_ran`):
+//!   AI 說的, the commands' own text shown (18992 L2), never AIB 核過; none is 沒有測試紀錄, and
+//!   a review that passes such a done is refused (不能算過).
+//! - whatever AIB could not read (the author's repository not plain, the copy's head not
+//!   readable, git not starting) is 沒辦法核, and the ticket is not filed (R25).
+//!
+//! The I/O is behind [`Inspect`] (git, the main database's records), so the rules are tested
+//! with a stand-in (R27); the git itself is tested in `seat_worktree`.
+
+use crate::seat_worktree::{CannotCheck, FlowHead};
+use aib_core::flowrec::FieldKind;
+use aib_store::flow::TicketKind;
+use aib_store::Store;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The longest text of one field, in characters.
+pub const TEXT_MAX: usize = 4000;
+/// The most entries of a list (files, rules, lines).
+pub const LIST_MAX: usize = 200;
+/// A review's verdicts as the form says them.
+pub const PASS: &str = "pass";
+pub const FAIL: &str = "fail";
+/// How many `seat.command_ran` records are read back at most for one done.
+pub const COMMANDS_READ: u32 = 5000;
+
+/// 領取單, as the AI fills it: the task, its own words, how it will try it, the files it will
+/// change and the rules (R numbers) it touches.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimForm {
+    pub task: String,
+    pub words: String,
+    pub how_to_test: String,
+    pub files: Vec<String>,
+    pub rules: Vec<String>,
+}
+
+/// One line of 怎麼試 (its number in the item) and what the AI saw trying it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LineSaw {
+    pub n: i64,
+    pub saw: String,
+}
+
+/// 完成單: only three boxes (what it did, line by line what it saw, what it did not try) and the
+/// last three lines (R21).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoneForm {
+    pub did: String,
+    pub lines: Vec<LineSaw>,
+    pub not_tried: String,
+    pub ran: String,
+    pub read_only: String,
+    pub platforms: String,
+}
+
+/// One line of 怎麼試 as a reviewer found it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LineVerdict {
+    pub n: i64,
+    pub ok: bool,
+    pub saw: String,
+}
+
+/// 重審單: pass or fail, line by line, the rules checked (「Rnn 核過」) and the last three lines.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewForm {
+    pub verdict: String,
+    pub lines: Vec<LineVerdict>,
+    pub rules: Vec<String>,
+    pub ran: String,
+    pub read_only: String,
+    pub platforms: String,
+}
+
+/// A ticket's form, read and checked.
+#[derive(Debug, Clone)]
+pub enum Form {
+    Claim(ClaimForm),
+    Done(DoneForm),
+    Review(ReviewForm),
+}
+
+/// Why a form is not taken: the code the act answers (400) and what it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FormRefused {
+    /// A key the form does not take (a kind among them): `unknown_field`.
+    UnknownKey,
+    /// Not the form's shape: `ticket_form`.
+    Shape,
+    /// This field is blank or too long: `ticket_blank`.
+    Blank(&'static str),
+    /// These lines of 怎麼試 have no line in the ticket: `lines_short`.
+    LinesShort(Vec<i64>),
+    /// A line names a number not in force in the item, or one twice: `line_unknown`.
+    LineUnknown(i64),
+    /// The claim names another task: `ticket_task`.
+    Task,
+    /// A rule that is not `R` and a number: `ticket_rules`.
+    Rule,
+    /// A file that is not a relative path in the repository: `ticket_files`.
+    File,
+    /// A verdict that is not pass or fail, a pass with a line not ok, a fail with none: `verdict`.
+    Verdict,
+}
+
+impl FormRefused {
+    pub fn code(&self) -> &'static str {
+        match self {
+            FormRefused::UnknownKey => "unknown_field",
+            FormRefused::Shape => "ticket_form",
+            FormRefused::Blank(_) => "ticket_blank",
+            FormRefused::LinesShort(_) => "lines_short",
+            FormRefused::LineUnknown(_) => "line_unknown",
+            FormRefused::Task => "ticket_task",
+            FormRefused::Rule => "ticket_rules",
+            FormRefused::File => "ticket_files",
+            FormRefused::Verdict => "verdict",
+        }
+    }
+
+    /// The answer's body: code, message and what it names (codes and numbers only, R22).
+    pub fn json(&self) -> Value {
+        let mut v = json!({ "code": self.code(), "message": self.message() });
+        match self {
+            FormRefused::Blank(f) => v["field"] = json!(f),
+            FormRefused::LinesShort(ns) => v["missing"] = json!(ns),
+            FormRefused::LineUnknown(n) => v["line"] = json!(n),
+            FormRefused::UnknownKey
+            | FormRefused::Shape
+            | FormRefused::Task
+            | FormRefused::Rule
+            | FormRefused::File
+            | FormRefused::Verdict => {}
+        }
+        v
+    }
+
+    fn message(&self) -> &'static str {
+        match self {
+            FormRefused::UnknownKey => {
+                "a key the ticket's form does not take; a field's kind is AIB's, never sent"
+            }
+            FormRefused::Shape => "the body is the ticket's form as JSON (docs/api/dev-flow.md)",
+            FormRefused::Blank(_) => "a field of the ticket is blank or longer than 4000",
+            FormRefused::LinesShort(_) => "every line of how_to_test needs its own line",
+            FormRefused::LineUnknown(_) => "a line names a number not in force, or one twice",
+            FormRefused::Task => "a claim names the task it is filed on",
+            FormRefused::Rule => "a rule is R and its number",
+            FormRefused::File => "a file is a path relative to the repository",
+            FormRefused::Verdict => "verdict is pass (every line ok) or fail (a line not ok)",
+        }
+    }
+}
+
+/// A text the AI fills: not blank, at most [`TEXT_MAX`] characters, no NUL.
+fn text_ok(s: &str) -> bool {
+    !s.trim().is_empty() && s.chars().count() <= TEXT_MAX && !s.contains('\0')
+}
+
+fn need(field: &'static str, s: &str) -> Result<(), FormRefused> {
+    if text_ok(s) {
+        Ok(())
+    } else {
+        Err(FormRefused::Blank(field))
+    }
+}
+
+/// `R` and 1-3 digits (DEV-RULES numbers).
+fn rule_ok(r: &str) -> bool {
+    let digits = r.strip_prefix('R').unwrap_or("");
+    (1..=3).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A path in the repository as git prints it: relative, `/`-separated, no `..`, no NUL; `./`
+/// in front is taken off. A folder ends with `/`.
+pub fn file_of(p: &str) -> Option<String> {
+    let p = p.trim();
+    let p = p.strip_prefix("./").unwrap_or(p);
+    let bad = p.is_empty()
+        || p.starts_with('/')
+        || p.starts_with('-')
+        || p.contains('\\')
+        || p.contains('\0')
+        || p.split('/').any(|part| part == "..")
+        || p.chars().count() > TEXT_MAX;
+    (!bad).then(|| p.to_owned())
+}
+
+fn list_ok(field: &'static str, l: &[String]) -> Result<(), FormRefused> {
+    if l.is_empty() || l.len() > LIST_MAX {
+        return Err(FormRefused::Blank(field));
+    }
+    Ok(())
+}
+
+/// Every number of `tests` (the item's 怎麼試 in force) named once by `ns`, and nothing else.
+fn lines_cover(ns: &[i64], tests: &[i64]) -> Result<(), FormRefused> {
+    if ns.len() > LIST_MAX {
+        return Err(FormRefused::Blank("lines"));
+    }
+    let mut seen: Vec<i64> = Vec::new();
+    for n in ns {
+        if !tests.contains(n) || seen.contains(n) {
+            return Err(FormRefused::LineUnknown(*n));
+        }
+        seen.push(*n);
+    }
+    let missing: Vec<i64> = tests.iter().copied().filter(|t| !seen.contains(t)).collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(FormRefused::LinesShort(missing))
+    }
+}
+
+fn last_three(ran: &str, read_only: &str, platforms: &str) -> Result<(), FormRefused> {
+    need("ran", ran)?;
+    need("read_only", read_only)?;
+    need("platforms", platforms)
+}
+
+fn from_json<T: serde::de::DeserializeOwned>(body: &str) -> Result<T, FormRefused> {
+    serde_json::from_str(body).map_err(|e| {
+        if e.to_string().starts_with("unknown field") {
+            FormRefused::UnknownKey
+        } else {
+            FormRefused::Shape
+        }
+    })
+}
+
+/// The ticket `body` of `kind` on the task `item` read as its form and checked (§2; a verdict is
+/// not a form). `tests` are the numbers of the item's 怎麼試 in force.
+pub fn read_form(
+    kind: TicketKind,
+    body: &str,
+    item: &str,
+    tests: &[i64],
+) -> Result<Form, FormRefused> {
+    match kind {
+        TicketKind::Claim => {
+            let f: ClaimForm = from_json(body)?;
+            need("task", &f.task)?;
+            if f.task.trim() != item {
+                return Err(FormRefused::Task);
+            }
+            need("words", &f.words)?;
+            need("how_to_test", &f.how_to_test)?;
+            list_ok("files", &f.files)?;
+            if f.files.iter().any(|p| file_of(p).is_none()) {
+                return Err(FormRefused::File);
+            }
+            list_ok("rules", &f.rules)?;
+            if !f.rules.iter().all(|r| rule_ok(r.trim())) {
+                return Err(FormRefused::Rule);
+            }
+            Ok(Form::Claim(f))
+        }
+        TicketKind::Done => {
+            let f: DoneForm = from_json(body)?;
+            need("did", &f.did)?;
+            need("not_tried", &f.not_tried)?;
+            let ns: Vec<i64> = f.lines.iter().map(|l| l.n).collect();
+            lines_cover(&ns, tests)?;
+            if f.lines.iter().any(|l| !text_ok(&l.saw)) {
+                return Err(FormRefused::Blank("lines"));
+            }
+            last_three(&f.ran, &f.read_only, &f.platforms)?;
+            Ok(Form::Done(f))
+        }
+        TicketKind::Review => {
+            let f: ReviewForm = from_json(body)?;
+            let ns: Vec<i64> = f.lines.iter().map(|l| l.n).collect();
+            lines_cover(&ns, tests)?;
+            if f.lines.iter().any(|l| !text_ok(&l.saw)) {
+                return Err(FormRefused::Blank("lines"));
+            }
+            let not_ok = f.lines.iter().filter(|l| !l.ok).count();
+            let verdict_ok = match f.verdict.as_str() {
+                PASS => not_ok == 0,
+                FAIL => not_ok > 0,
+                _ => false,
+            };
+            if !verdict_ok {
+                return Err(FormRefused::Verdict);
+            }
+            list_ok("rules", &f.rules)?;
+            if !f.rules.iter().all(|r| rule_ok(r.trim())) {
+                return Err(FormRefused::Rule);
+            }
+            last_three(&f.ran, &f.read_only, &f.platforms)?;
+            Ok(Form::Review(f))
+        }
+        TicketKind::Verdict => Err(FormRefused::Shape),
+    }
+}
+
+/// The lines a failing review names (its 退回), by number.
+pub fn failed_lines(f: &ReviewForm) -> Vec<i64> {
+    f.lines.iter().filter(|l| !l.ok).map(|l| l.n).collect()
+}
+
+/// A review's failed lines read back from a filed body (none when it does not read as a form).
+pub fn failed_of(body: &str) -> Vec<i64> {
+    serde_json::from_str::<ReviewForm>(body)
+        .map(|f| failed_lines(&f))
+        .unwrap_or_default()
+}
+
+/// A claim's 會改的檔 read back from a filed body (none when it does not read as a form).
+pub fn files_of_claim(body: &str) -> Vec<String> {
+    serde_json::from_str::<ClaimForm>(body)
+        .map(|f| f.files.iter().filter_map(|p| file_of(p)).collect())
+        .unwrap_or_default()
+}
+
+// ---- AIB's own fields ----
+
+/// One field AIB filled in: its kind (AIB decides), its value, and why it could not check it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Field {
+    pub kind: FieldKind,
+    pub value: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+pub fn checked(value: Value) -> Field {
+    Field {
+        kind: FieldKind::Checked,
+        value,
+        why: None,
+    }
+}
+
+pub fn said(value: Value) -> Field {
+    Field {
+        kind: FieldKind::Said,
+        value,
+        why: None,
+    }
+}
+
+/// 沒辦法核: the reason as a code (R22: the page has the words; key names, never values).
+pub fn cannot(why: &CannotCheck) -> Field {
+    Field {
+        kind: FieldKind::Cannot,
+        value: Value::Null,
+        why: Some(cannot_code(why).to_owned()),
+    }
+}
+
+/// [`CannotCheck`] as the code a ticket and an answer carry.
+pub fn cannot_code(why: &CannotCheck) -> &'static str {
+    match why {
+        CannotCheck::NoBase => "no_copy",
+        CannotCheck::RepoUnsafe(_) => "repo_unsafe",
+        CannotCheck::HeadUnreadable => "head_unreadable",
+        CannotCheck::BadName => "bad_name",
+        CannotCheck::Git(_) => "git_failed",
+    }
+}
+
+/// AIB's fields of one ticket, by name, in the order filled.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Fields(pub Vec<(&'static str, Field)>);
+
+impl Fields {
+    pub fn put(&mut self, name: &'static str, f: Field) {
+        self.0.push((name, f));
+    }
+
+    /// The fields AIB could not check, with why: any one and the ticket is not filed (R25).
+    pub fn cannot(&self) -> Vec<(&'static str, String)> {
+        self.0
+            .iter()
+            .filter(|(_, f)| f.kind == FieldKind::Cannot)
+            .map(|(n, f)| (*n, f.why.clone().unwrap_or_default()))
+            .collect()
+    }
+
+    /// As `ticket_checks.checks` keeps them.
+    pub fn text(&self) -> String {
+        let mut m = Map::new();
+        for (n, f) in &self.0 {
+            m.insert((*n).to_owned(), serde_json::to_value(f).unwrap_or(Value::Null));
+        }
+        Value::Object(m).to_string()
+    }
+}
+
+/// A test file (§3, 規格 11): under a `tests/` or `knives/` folder, named `*_test.rs` /
+/// `*_tests.rs`, or a script test (`*.test.*`). A Rust file with `mod tests` inside is one too
+/// ([`Inspect::has_mod_tests`], read from the author's repository).
+pub fn test_path(p: &str) -> bool {
+    let lower = p.to_ascii_lowercase();
+    let parts: Vec<&str> = lower.split('/').collect();
+    let in_dir = parts[..parts.len().saturating_sub(1)]
+        .iter()
+        .any(|d| *d == "tests" || *d == "knives");
+    let name = parts.last().copied().unwrap_or("");
+    in_dir || name.ends_with("_test.rs") || name.ends_with("_tests.rs") || name.contains(".test.")
+}
+
+/// A command that runs tests as the record says it (AI 說的, 18992 L2: an alias, a `--skip`
+/// of everything or a space too many all still count, so the page shows the text itself).
+pub fn test_command(cmd: &str) -> bool {
+    let words: Vec<&str> = cmd.split_whitespace().collect();
+    let joined = words.join(" ");
+    joined.contains("cargo test")
+        || joined.contains("cargo nextest")
+        || words
+            .iter()
+            .any(|w| w.contains("knives-") && w.ends_with(".sh"))
+}
+
+/// A file the claim named covers `p`: the same path, or `p` under a folder it named (`dir/`).
+/// Compared without case on macOS and Windows (their folders are case-insensitive by default,
+/// as `seat_worktree::loads_as_settings`), with case on Linux.
+pub fn in_scope(p: &str, named: &[String]) -> bool {
+    let fold = cfg!(any(target_os = "macos", windows));
+    let same = |a: &str, b: &str| if fold { a.eq_ignore_ascii_case(b) } else { a == b };
+    named.iter().any(|n| {
+        if n.ends_with('/') {
+            p.len() > n.len() && p.is_char_boundary(n.len()) && same(&p[..n.len()], n)
+        } else {
+            same(p, n)
+        }
+    })
+}
+
+/// What AIB reads itself to fill a ticket in (§3): the seat's work through the author's
+/// repository, and the main database's records. A stand-in in tests (R27).
+pub trait Inspect: Send + Sync {
+    /// The seat's committed head kept under the ticket's ref ([`FlowHead`]): 40 hex.
+    fn keep_head(&self, seat: &str, ticket: &str, which: FlowHead) -> Result<String, CannotCheck>;
+    /// The files the seat's work brings between two kept heads.
+    fn names_between(
+        &self,
+        seat: &str,
+        claim: &str,
+        done: &str,
+    ) -> Result<Vec<String>, CannotCheck>;
+    /// The seat's head now, its `.git` read as files (no git run anywhere).
+    fn head_now(&self, seat: &str) -> Result<String, CannotCheck>;
+    /// The Rust file `path` at `head` has `mod tests` in it (read in the author's repository).
+    fn has_mod_tests(&self, seat: &str, head: &str, path: &str) -> Result<bool, CannotCheck>;
+    /// The commands `work_audit` heard the seat run between two times (`seat.command_ran`).
+    fn commands(&self, seat: &str, from: &str, to: &str) -> Result<Vec<String>, String>;
+}
+
+/// aibd's [`Inspect`]: a seat's copy is its folder in the main database; git through
+/// `seat_worktree` only (hooks off, the author's repository only).
+pub struct AibdInspect {
+    pub store: Arc<Store>,
+    pub hooks: PathBuf,
+}
+
+impl AibdInspect {
+    /// The seat's own copy (its folder); none for a seat the main database does not have.
+    fn tree_of(&self, seat: &str) -> Result<PathBuf, CannotCheck> {
+        match self.store.seat_meta(seat) {
+            Ok(Some(m)) => Ok(PathBuf::from(m.cwd)),
+            Ok(None) => Err(CannotCheck::NoBase),
+            Err(e) => Err(CannotCheck::Git(e.to_string())),
+        }
+    }
+
+    /// The author's repository the seat's copy came off.
+    fn base_of(&self, seat: &str) -> Result<PathBuf, CannotCheck> {
+        let tree = self.tree_of(seat)?;
+        crate::seat_worktree::base_of(&tree)
+            .map(|(b, _)| b)
+            .ok_or(CannotCheck::NoBase)
+    }
+}
+
+impl Inspect for AibdInspect {
+    fn keep_head(&self, seat: &str, ticket: &str, which: FlowHead) -> Result<String, CannotCheck> {
+        let tree = self.tree_of(seat)?;
+        crate::seat_worktree::keep_head(&tree, &self.hooks, ticket, which)
+    }
+
+    fn names_between(
+        &self,
+        seat: &str,
+        claim: &str,
+        done: &str,
+    ) -> Result<Vec<String>, CannotCheck> {
+        let base = self.base_of(seat)?;
+        crate::seat_worktree::names_between(&base, &self.hooks, claim, done)
+    }
+
+    fn head_now(&self, seat: &str) -> Result<String, CannotCheck> {
+        let tree = self.tree_of(seat)?;
+        crate::seat_worktree::clone_head(&tree)
+            .map(|(_, sha)| sha)
+            .ok_or(CannotCheck::HeadUnreadable)
+    }
+
+    fn has_mod_tests(&self, seat: &str, head: &str, path: &str) -> Result<bool, CannotCheck> {
+        let base = self.base_of(seat)?;
+        crate::seat_worktree::file_has(&base, &self.hooks, head, path, "mod tests")
+    }
+
+    fn commands(&self, seat: &str, from: &str, to: &str) -> Result<Vec<String>, String> {
+        let all = self
+            .store
+            .events_of_types(&["seat.command_ran"], COMMANDS_READ)
+            .map_err(|e| e.to_string())?;
+        Ok(all
+            .iter()
+            .filter(|e| e.payload["seat_id"].as_str() == Some(seat))
+            .filter(|e| e.occurred_at.as_str() >= from && e.occurred_at.as_str() <= to)
+            .filter_map(|e| e.payload["command"].as_str().map(str::to_owned))
+            .collect())
+    }
+}
+
+/// The head AIB keeps of a claim (§3): its fields.
+pub fn claim_fields(head: &Result<String, CannotCheck>, open_elsewhere: &[String]) -> Fields {
+    let mut f = Fields::default();
+    f.put(
+        "head",
+        match head {
+            Ok(h) => checked(json!(h)),
+            Err(e) => cannot(e),
+        },
+    );
+    f.put("previous_open", checked(json!(open_elsewhere)));
+    // no item names another it needs in this build: nothing to wait for, read from the tree
+    f.put("needs_open", checked(json!([])));
+    f.put(
+        "ruleset",
+        checked(json!({
+            "ruleset": crate::dev_flow::RULESET_BUILTIN,
+            "version": crate::dev_flow_steps::RULESET_VERSION,
+        })),
+    );
+    f
+}
+
+/// What a done brings, as AIB checked it (§3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DoneSeen {
+    pub fields: Fields,
+    pub head: Option<String>,
+    /// The test commands heard (AI 說的); empty: 沒有測試紀錄.
+    pub runs: Vec<String>,
+}
+
+/// AIB fills a done in (§3): the head kept now, what it brings from the claim's head (the count
+/// of 合回), 範圍外 against the claim's files, the test files touched and the test commands heard
+/// between the claim and now. `claim_head` none: the claim's head was 沒辦法核.
+pub fn done_fields(
+    inspect: &dyn Inspect,
+    seat: &str,
+    ticket: &str,
+    claim_head: Option<&str>,
+    claim_files: &[String],
+    claim_at: &str,
+    now: &str,
+) -> DoneSeen {
+    let mut f = Fields::default();
+    let head = inspect.keep_head(seat, ticket, FlowHead::Done);
+    f.put(
+        "head",
+        match &head {
+            Ok(h) => checked(json!(h)),
+            Err(e) => cannot(e),
+        },
+    );
+    f.put(
+        "claim_head",
+        match claim_head {
+            Some(h) => checked(json!(h)),
+            None => cannot(&CannotCheck::HeadUnreadable),
+        },
+    );
+    let names = match (claim_head, &head) {
+        (Some(c), Ok(h)) => inspect.names_between(seat, c, h),
+        (None, _) => Err(CannotCheck::HeadUnreadable),
+        (_, Err(e)) => Err(e.clone()),
+    };
+    match &names {
+        Ok(names) => {
+            let out: Vec<&String> = names
+                .iter()
+                .filter(|p| !in_scope(p, claim_files))
+                .collect();
+            f.put("files", checked(json!(names)));
+            f.put("out_of_scope", checked(json!(out)));
+            let tests = test_files(inspect, seat, head.as_ref().ok(), names);
+            f.put(
+                "test_files",
+                match tests {
+                    Ok(t) => checked(json!(t)),
+                    Err(e) => cannot(&e),
+                },
+            );
+        }
+        Err(e) => {
+            f.put("files", cannot(e));
+            f.put("out_of_scope", cannot(e));
+            f.put("test_files", cannot(e));
+        }
+    }
+    // 合回 brings committed work only; the page says so beside the list
+    f.put("uncommitted", checked(json!("not_counted")));
+    let runs: Vec<String> = match inspect.commands(seat, claim_at, now) {
+        Ok(all) => all.into_iter().filter(|c| test_command(c)).collect(),
+        Err(_) => Vec::new(),
+    };
+    f.put("test_runs", said(json!(runs)));
+    DoneSeen {
+        fields: f,
+        head: head.ok(),
+        runs,
+    }
+}
+
+/// The test files among `names` (§3): by their path, or a Rust file with `mod tests` at `head`.
+fn test_files(
+    inspect: &dyn Inspect,
+    seat: &str,
+    head: Option<&String>,
+    names: &[String],
+) -> Result<Vec<String>, CannotCheck> {
+    let mut out = Vec::new();
+    for p in names {
+        let by_path = test_path(p);
+        let by_mod = !by_path
+            && p.ends_with(".rs")
+            && match head {
+                Some(h) => inspect.has_mod_tests(seat, h, p)?,
+                None => return Err(CannotCheck::HeadUnreadable),
+            };
+        if by_path || by_mod {
+            out.push(p.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// A done's test commands as its checks kept them (AI 說的); none when they do not read.
+pub fn runs_of(checks: &str) -> Vec<String> {
+    let v: Value = serde_json::from_str(checks).unwrap_or(Value::Null);
+    v["test_runs"]["value"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default()
+}
+
+/// A review's fields (§2): the done it is about and its head, the head now, the writer.
+pub fn review_fields(
+    done: &str,
+    done_head: Option<&str>,
+    now: &Result<String, CannotCheck>,
+    writer: &str,
+) -> Fields {
+    let mut f = Fields::default();
+    f.put("done", checked(json!(done)));
+    f.put(
+        "head",
+        match done_head {
+            Some(h) => checked(json!(h)),
+            None => cannot(&CannotCheck::HeadUnreadable),
+        },
+    );
+    f.put(
+        "head_now",
+        match now {
+            Ok(h) => checked(json!(h)),
+            Err(e) => cannot(e),
+        },
+    );
+    f.put("writer", checked(json!(writer)));
+    f
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ITEM: &str = "dfi_0011223344556677";
+
+    fn claim(task: &str) -> Value {
+        json!({
+            "task": task,
+            "words": "make the list sort by date",
+            "how_to_test": "open the list, see the newest first",
+            "files": ["src/list.rs", "./docs/"],
+            "rules": ["R25", "R29"],
+        })
+    }
+
+    fn done(lines: &[i64]) -> Value {
+        let ls: Vec<Value> = lines
+            .iter()
+            .map(|n| json!({ "n": n, "saw": "newest first" }))
+            .collect();
+        json!({
+            "did": "sorted it",
+            "lines": ls,
+            "not_tried": "Windows",
+            "ran": "cargo test -p x",
+            "read_only": "src/a.rs",
+            "platforms": "macOS only",
+        })
+    }
+
+    fn review(verdict: &str, oks: &[(i64, bool)]) -> Value {
+        let ls: Vec<Value> = oks
+            .iter()
+            .map(|(n, ok)| json!({ "n": n, "ok": ok, "saw": "looked" }))
+            .collect();
+        json!({
+            "verdict": verdict,
+            "lines": ls,
+            "rules": ["R25"],
+            "ran": "read",
+            "read_only": "the diff",
+            "platforms": "none run",
+        })
+    }
+
+    fn read(kind: TicketKind, v: &Value, tests: &[i64]) -> Result<Form, FormRefused> {
+        read_form(kind, &v.to_string(), ITEM, tests)
+    }
+
+    /// §7 test 1 (the spec's 怎麼試): a done with a line of 怎麼試 left out, or a blank line, is
+    /// not filed; with every line it is
+    #[test]
+    fn a_done_without_a_line_for_each_test_line_is_refused() {
+        assert!(read(TicketKind::Done, &done(&[1, 2, 3]), &[1, 2, 3]).is_ok());
+        assert_eq!(
+            read(TicketKind::Done, &done(&[1, 3]), &[1, 2, 3]).err(),
+            Some(FormRefused::LinesShort(vec![2])),
+            "reason: a_line_short_filed"
+        );
+        assert_eq!(
+            read(TicketKind::Done, &done(&[]), &[1]).err(),
+            Some(FormRefused::LinesShort(vec![1])),
+            "reason: no_lines_filed"
+        );
+        let mut blank = done(&[1]);
+        blank["lines"][0]["saw"] = json!("  ");
+        assert_eq!(
+            read(TicketKind::Done, &blank, &[1]).err(),
+            Some(FormRefused::Blank("lines"))
+        );
+        // a number the item does not have in force (taken off, 5.1.4) or twice
+        assert_eq!(
+            read(TicketKind::Done, &done(&[1, 4]), &[1]).err(),
+            Some(FormRefused::LineUnknown(4))
+        );
+        assert_eq!(
+            read(TicketKind::Done, &done(&[1, 1]), &[1]).err(),
+            Some(FormRefused::LineUnknown(1))
+        );
+        for f in ["did", "not_tried", "ran", "read_only", "platforms"] {
+            let mut d = done(&[1]);
+            d[f] = json!("");
+            assert_eq!(
+                read(TicketKind::Done, &d, &[1]).err(),
+                Some(FormRefused::Blank(f)),
+                "reason: blank_{f}_filed"
+            );
+        }
+    }
+
+    /// §7 test 2: a claim with any field blank is not filed; one naming another task neither
+    #[test]
+    fn a_claim_with_a_blank_field_is_refused() {
+        assert!(read(TicketKind::Claim, &claim(ITEM), &[1]).is_ok());
+        for (f, empty) in [
+            ("words", json!("")),
+            ("how_to_test", json!(" ")),
+            ("files", json!([])),
+            ("rules", json!([])),
+        ] {
+            let mut c = claim(ITEM);
+            c[f] = empty;
+            assert!(
+                matches!(read(TicketKind::Claim, &c, &[1]), Err(FormRefused::Blank(_))),
+                "reason: blank_{f}_filed"
+            );
+        }
+        assert_eq!(
+            read(TicketKind::Claim, &claim("dfi_other"), &[1]).err(),
+            Some(FormRefused::Task)
+        );
+        let mut c = claim(ITEM);
+        c["rules"] = json!(["25"]);
+        assert_eq!(read(TicketKind::Claim, &c, &[1]).err(), Some(FormRefused::Rule));
+        for bad in ["/etc/passwd", "../up", "-x", "a\\b"] {
+            let mut c = claim(ITEM);
+            c["files"] = json!([bad]);
+            assert_eq!(
+                read(TicketKind::Claim, &c, &[1]).err(),
+                Some(FormRefused::File),
+                "reason: file_taken {bad}"
+            );
+        }
+        assert_eq!(
+            read(TicketKind::Claim, &json!("just words"), &[1]).err(),
+            Some(FormRefused::Shape)
+        );
+    }
+
+    /// §7 test 9: an AI that says a field is 核過 is not heard: the key is refused
+    #[test]
+    fn a_kind_sent_by_the_ai_is_refused() {
+        let mut d = done(&[1]);
+        d["kind"] = json!("checked");
+        assert_eq!(
+            read(TicketKind::Done, &d, &[1]).err(),
+            Some(FormRefused::UnknownKey),
+            "reason: ai_kind_taken"
+        );
+        let mut c = claim(ITEM);
+        c["head"] = json!({ "kind": "checked", "value": "a".repeat(40) });
+        assert_eq!(read(TicketKind::Claim, &c, &[1]).err(), Some(FormRefused::UnknownKey));
+        let mut l = done(&[1]);
+        l["lines"][0]["kind"] = json!("checked");
+        assert_eq!(read(TicketKind::Done, &l, &[1]).err(), Some(FormRefused::UnknownKey));
+    }
+
+    /// A review: pass with every line ok, fail with at least one not ok; anything else refused
+    #[test]
+    fn a_review_says_pass_or_fail_as_its_lines_do() {
+        let pass = review(PASS, &[(1, true), (2, true)]);
+        assert!(read(TicketKind::Review, &pass, &[1, 2]).is_ok());
+        let fail = review(FAIL, &[(1, true), (2, false)]);
+        let f = read(TicketKind::Review, &fail, &[1, 2]);
+        match f {
+            Ok(Form::Review(r)) => assert_eq!(failed_lines(&r), vec![2]),
+            other => panic!("reason: fail_not_read {other:?}"),
+        }
+        for (v, oks) in [
+            (PASS, vec![(1, false)]),
+            (FAIL, vec![(1, true)]),
+            ("maybe", vec![(1, true)]),
+        ] {
+            assert_eq!(
+                read(TicketKind::Review, &review(v, &oks), &[1]).err(),
+                Some(FormRefused::Verdict),
+                "reason: verdict_taken {v}"
+            );
+        }
+        assert_eq!(
+            read(TicketKind::Review, &review(PASS, &[(1, true)]), &[1, 2]).err(),
+            Some(FormRefused::LinesShort(vec![2]))
+        );
+    }
+
+    #[test]
+    fn test_files_and_test_commands_are_named_by_their_shape() {
+        for p in [
+            "crates/x/tests/a.rs",
+            "crates/aibd/knives/knives-a.sh",
+            "src/a_test.rs",
+            "apps/web/test/ws-static.test.cjs",
+        ] {
+            assert!(test_path(p), "reason: not_a_test {p}");
+        }
+        for p in ["src/tests.rs", "src/list.rs", "docs/tests"] {
+            assert!(!test_path(p), "reason: a_test {p}");
+        }
+        for c in [
+            "cargo test -p aibd",
+            "  cargo   test",
+            "cargo nextest run",
+            "bash crates/aibd/knives/knives-dev-flow-tickets-9ad07.sh",
+        ] {
+            assert!(test_command(c), "reason: not_a_test_command {c}");
+        }
+        for c in ["cargo build", "ls tests", "git log"] {
+            assert!(!test_command(c), "reason: a_test_command {c}");
+        }
+    }
+
+    /// §7 test 3 (the rule; the count itself is seat_worktree's): a file the claim did not name is
+    /// 範圍外; a folder named covers what is under it
+    #[test]
+    fn a_file_the_claim_did_not_name_is_out_of_scope() {
+        let named = vec!["src/list.rs".to_owned(), "docs/".to_owned()];
+        assert!(in_scope("src/list.rs", &named));
+        assert!(in_scope("docs/api/x.md", &named));
+        assert!(!in_scope("docs", &named));
+        assert!(!in_scope("src/other.rs", &named), "reason: out_of_scope_not_flagged");
+        assert!(!in_scope("src/list.rs.bak", &named));
+        assert_eq!(in_scope("SRC/List.rs", &named), cfg!(any(target_os = "macos", windows)));
+    }
+
+    #[test]
+    fn a_field_could_not_be_checked_names_why_and_the_ticket_is_not_filed() {
+        let mut f = Fields::default();
+        f.put("head", checked(json!("a".repeat(40))));
+        f.put("files", cannot(&CannotCheck::RepoUnsafe("repo_unsafe: x".into())));
+        assert_eq!(f.cannot(), vec![("files", "repo_unsafe".to_owned())]);
+        let v: Value = serde_json::from_str(&f.text()).expect("json");
+        assert_eq!(v["head"]["kind"], "checked");
+        assert_eq!(v["files"]["kind"], "cannot");
+        assert_eq!(v["files"]["why"], "repo_unsafe");
+        assert!(v["files"]["value"].is_null());
+    }
+}

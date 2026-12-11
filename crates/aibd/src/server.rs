@@ -520,6 +520,8 @@ pub async fn run(
     // S79-rust 3b: the drive wake's work orders for web seats are sent from here
     crate::drive_send::start(state.clone());
     crate::work_audit::start(state.clone());
+    // FLOW 3.1: the step machine that moves a task on its tickets (dev_flow_steps)
+    crate::dev_flow_steps::start(state.clone());
     // ORDER-webonly-today 7: the timed sentences the page set, if any
     crate::seat_tick::ensure_started(state.clone());
     // account-relay: seats that wait at their limit are relayed (none waiting: no thread)

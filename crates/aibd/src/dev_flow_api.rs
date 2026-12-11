@@ -63,21 +63,31 @@
 //! line that failed (`lines`, numbers of lines in force) and what the person saw (`saw`), or it
 //! is 400. The verdict and its `item_sendbacks` row are written in one transaction
 //! ([`FlowDb::send_back`]); the event `dev_flow.item.sent_back` carries ids and line numbers only.
-//! The task goes back to 寫程式: aibd asks the step move for it
-//! ([`crate::dev_flow_resource::mover`], the seam §C left for 3.1; until 3.1 it is only logged),
-//! and the writer is the latest seat named to write in `item_roles`. That seat open: it gets one
+//! The task goes back to `code` (寫程式) from the review step it waits in (`review_other` or
+//! `lookback`): the step machine writes that move ([`Steps::step_back`]; none running: only
+//! logged), its words name the lines and the verdict, and the writer is the latest seat named to
+//! write in `item_roles`. That seat open: it gets one
 //! note in the flow's own voice (`system:flow`, [`crate::seat_send::flow_send`]) with the item,
 //! the done ticket, the line numbers and the verdict's id, never the person's words (R32: they
 //! stay in this file and the page). Not open (archived, gone) or none named: no note; the page
 //! says 等 … 回來, and another writer is the person's own `dev_flow_item_assign`.
+//!
+//! **Tickets are forms, and steps move only on them** (FLOW 3.1 做法 r3; `crate::dev_flow_tickets`,
+//! `crate::dev_flow_steps`): a claim, done or review is its form as JSON; AIB fills in what it
+//! checks itself (heads, the files the work brings, 範圍外, test files, the test commands heard)
+//! and decides every field's kind; a form not complete, or a field AIB could not check, is not
+//! filed (R25). The ticket, those checks and the step it moves are one transaction. No step
+//! machine running: 503, no ticket taken. `dev_flow_merge_back` is the person's 合回 of an item
+//! whose reviews light it (§5): aibd gives the head, the page names only the item.
 
 use crate::api::AppState;
 use crate::dev_flow::{
     body_sha, gate, idem_ok, journal_new, name_ok, not_finished, opened, plugin_on, read_failed,
     Opened, Refused,
 };
-use crate::dev_flow_resource::{Mover, Step};
+use crate::dev_flow_resource::Step;
 use crate::dev_flow_resume::{marks, progress_of, Note};
+use crate::dev_flow_steps::{Filing, Prepared, Steps, Stop};
 use crate::guard::{request_id, Caller};
 use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
@@ -117,6 +127,9 @@ pub const ITEM_MOVE: &str = "dev_flow_item_move";
 pub const ITEM_SKIP: &str = "dev_flow_item_skip";
 /// The person's 「再看一次」 on a task waiting for disk space (page only; 甲段其餘 §C).
 pub const ITEM_RECHECK: &str = "dev_flow_item_recheck";
+/// The person's 合回 of an item whose reviews light it (page only; 3.1 §5): aibd merges the
+/// head the passes are on, through `seats::merge_back` with that head expected.
+pub const MERGE_BACK: &str = "dev_flow_merge_back";
 
 /// The reads `capabilities.ai_dev_flow` lists.
 pub const READS: [&str; 7] = [
@@ -129,7 +142,7 @@ pub const READS: [&str; 7] = [
     crate::guard::DEV_FLOW_PROJECT_ITEMS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 9] = [
+pub const ACTS: [&str; 10] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -139,6 +152,7 @@ pub const ACTS: [&str; 9] = [
     ITEM_MOVE,
     ITEM_SKIP,
     ITEM_RECHECK,
+    MERGE_BACK,
 ];
 
 /// A new item's id: this and 16 hex digits.
@@ -170,12 +184,9 @@ pub const NAMES_SHOWN: usize = 40;
 pub const LINES_MAX: usize = 100;
 /// The longest `saw` of a 不對 (what the person saw), in characters.
 pub const SAW_MAX: usize = 2000;
-/// The cell a task goes back to on 不對 (寫程式), and the one it leaves when no step move says
-/// where it is (驗收): fixed codes until 3.1's ruleset names its cells.
-pub const CELL_WRITE: &str = "write";
-pub const CELL_ACCEPT: &str = "accept";
-/// The send key of the 不對 note to the writer: this and the verdict ticket's id (one note a 不對).
-pub const SENDBACK_KEY_PREFIX: &str = "flow-sendback:";
+/// The send key of the 不對 note to the writer: this and the verdict ticket's id (one note a 不對;
+/// the same prefix as a failing review's note, under another ticket's id).
+pub const SENDBACK_KEY_PREFIX: &str = crate::dev_flow_steps::BACK_KEY_PREFIX;
 
 /// AI Dev Flow's acts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,10 +200,11 @@ pub enum FlowAct {
     ItemMove,
     ItemSkip,
     ItemRecheck,
+    MergeBack,
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 9] = [
+    pub const ALL: [FlowAct; 10] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -202,6 +214,7 @@ impl FlowAct {
         FlowAct::ItemMove,
         FlowAct::ItemSkip,
         FlowAct::ItemRecheck,
+        FlowAct::MergeBack,
     ];
 
     pub fn name(self) -> &'static str {
@@ -215,6 +228,7 @@ impl FlowAct {
             FlowAct::ItemMove => ITEM_MOVE,
             FlowAct::ItemSkip => ITEM_SKIP,
             FlowAct::ItemRecheck => ITEM_RECHECK,
+            FlowAct::MergeBack => MERGE_BACK,
         }
     }
 
@@ -248,6 +262,8 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::ItemMove => WhoMay::PageOnly,
         FlowAct::ItemSkip => WhoMay::PageOnly,
         FlowAct::ItemRecheck => WhoMay::PageOnly,
+        // 3.1 §5: AI 不能自己合 (規格 8)
+        FlowAct::MergeBack => WhoMay::PageOnly,
     }
 }
 
@@ -508,6 +524,11 @@ fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "test_line_missing",
             "a line of how_to_test named by its number is not there; read it again",
         ),
+        FlowRefused::StepMoved => (
+            StatusCode::CONFLICT,
+            "step_moved",
+            "the task moved while the ticket was checked; file it again",
+        ),
     };
     let mut v = json!({ "code": code, "message": message });
     if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
@@ -539,6 +560,7 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::Cycle => KeptUnderKey::Yes,
         FlowRefused::AlreadySkipped => KeptUnderKey::Yes,
         FlowRefused::LineMissing(_) => KeptUnderKey::Yes,
+        FlowRefused::StepMoved => KeptUnderKey::No,
     }
 }
 
@@ -710,6 +732,9 @@ fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
         v["open"] = json!(open);
         v
     });
+    // 3.1: AIB's own fields of each ticket with their kinds, and 合回 lit or not
+    let checks = crate::dev_flow_steps::checks_view(&db, id).map_err(read_failed)?;
+    let merge = crate::dev_flow_steps::review_view(&db, id).map_err(read_failed)?;
     let mut out = (
         StatusCode::OK,
         json!({
@@ -720,6 +745,8 @@ fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
             "roles": { "write": write, "review": review },
             "progress": progress.json(),
             "sent_back": sent_back,
+            "checks": checks,
+            "review": merge,
         }),
     );
     // 甲段其餘 §C: the wait for disk space, and the state it puts the task in
@@ -951,6 +978,17 @@ const ACCEPT_TAKES: &str = "type, item, verdict, ticket, lines, saw, idem_key";
 const MOVE_TAKES: &str = "type, item, parent, position, tree_rev, idem_key";
 const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
 const RECHECK_TAKES: &str = "type, item, idem_key";
+const MERGE_TAKES: &str = "type, item, idem_key";
+
+/// `dev_flow_merge_back`'s body: the item only (no head, no seat: aibd finds both, §5).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MergeBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+    idem_key: String,
+}
 
 /// `body` as the act's own type: a key it does not take is 400 `unknown_field` (R29), any other
 /// shape 400 `invalid_request`.
@@ -1095,8 +1133,9 @@ pub(crate) struct Cx<'a> {
     pub(crate) opened: Opened,
     pub(crate) store: &'a Store,
     pub(crate) window: &'a dyn OwnerWindow,
-    pub(crate) mover: &'a dyn Mover,
     pub(crate) tell: &'a RefCell<Option<Note>>,
+    /// The step machine (3.1); none: no ticket is taken (R25), and a 不對 moves no step.
+    pub(crate) steps: Option<Arc<Steps>>,
 }
 
 impl Cx<'_> {
@@ -1270,6 +1309,41 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         (Some(gb), TicketKind::Claim) => Some(need_of_gb(gb)?),
         (Some(_), _) => return Err(bad("need_gb", "need_gb goes on a claim ticket only")),
     };
+    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    // answered before: that answer, and nothing is checked or moved again
+    if let Some((sha, first)) = db.request(who, &key.req_key).map_err(read_failed)? {
+        if sha != key.body_sha {
+            return Err(idem_conflict());
+        }
+        return replayed(&first);
+    }
+    let item = item_of(&db, &b.item)?;
+    let Some(steps) = cx.steps.clone() else {
+        return Err(Refused::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "dev_flow_unavailable",
+            "the step machine is not running; no ticket is taken (see the log)",
+        ));
+    };
+    let filing = Filing {
+        item: &item,
+        kind,
+        filer: &filer,
+        id: &fresh.id,
+        body: &b.body,
+        now: &fresh.now,
+    };
+    // 3.1 §2, §3: the form complete and AIB's own fields filled in, or nothing is filed
+    let Prepared { mut extra, after } = match steps.prepare(&filing) {
+        Ok(p) => p,
+        Err(Stop::Flow(r)) => {
+            let (status, v) = refusal_of(&r);
+            return Ok(with_request_id(status, v));
+        }
+        Err(Stop::Answer(status, v)) => return Ok(with_request_id(status, v)),
+        Err(Stop::Failed(r)) => return Err(r),
+    };
+    extra.need = need;
     let t = NewTicket {
         id: fresh.id,
         item: b.item,
@@ -1277,16 +1351,84 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         body: b.body,
         at: fresh.now.clone(),
     };
-    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     let w = db
-        .file_ticket_need(t, filer, need, key, kept, ticket_done)
+        .file_ticket_with(t, filer, extra, key, kept, ticket_done)
         .map_err(read_failed)?;
     if let Wrote::New(row) = &w {
         journal_new(&db, cx.store, FlowTable::Tickets, &row.id);
+        // the step it moved: its event, its spans' marks, the reviewers called or the writer told
+        steps.filed(after);
         // 席交單時 (甲段其餘 §C): a task held for space is looked at again
         crate::dev_flow_resource::ticket_filed(&row.item);
     }
     wrote(w, |row| json!({ "ticket": ticket_json(&row) }))
+}
+
+/// 合回 (3.1 §5): lit for the item now (`dev_flow_steps::merge_state`, the review list read at
+/// this moment), its writer seat and the head the passes are on; else the answer to give.
+pub(crate) fn merge_ready(cx: &Cx<'_>, body: &Value) -> Result<(String, String), Said> {
+    let db = cx.db().map_err(Err)?;
+    let b: MergeBody = parse(body, MERGE_TAKES).map_err(Err)?;
+    check_idem(&b.idem_key).map_err(Err)?;
+    if !id_ok(&b.item) {
+        return Err(Err(bad("invalid_request", "item is an id")));
+    }
+    item_of(&db, &b.item).map_err(Err)?;
+    let state = crate::dev_flow_steps::merge_state(&db, &b.item, None)
+        .map_err(|e| Err(read_failed(e)))?;
+    // aeb5c L2: the head the passes are on, never the last review's
+    let want = state.head.clone();
+    let (true, Some(head)) = (state.lit, want) else {
+        let v = json!({
+            "code": "merge_not_ready",
+            "message": "合回 is lit only when enough other seats passed this head",
+            "review": state.json(),
+        });
+        return Err(Ok(with_request_id(StatusCode::CONFLICT, v)));
+    };
+    let done = db.latest_done(&b.item).map_err(|e| Err(read_failed(e)))?;
+    let check = match &done {
+        Some(d) => db.check(&d.id).map_err(|e| Err(read_failed(e)))?,
+        None => None,
+    };
+    let checks = check.as_ref().map(|c| c.checks.as_str());
+    let writer = done
+        .as_ref()
+        .map(|d| crate::dev_flow_steps::writer_of_done(d, checks))
+        .filter(|w| w.starts_with("seat_"));
+    let Some(writer) = writer else {
+        return Err(Err(Refused::new(
+            StatusCode::CONFLICT,
+            "no_writer",
+            "the done ticket names no seat whose work is merged",
+        )));
+    };
+    Ok((writer, head))
+}
+
+/// The page's 合回 of an item (3.1 §5): checked off the async threads, then the seat's own 合回
+/// with the head the reviews passed expected (`seats::merge_back_expect`). Not pushed, no PR.
+async fn merge_act(st: AppState, body: Value) -> Response {
+    let store = st.store.clone();
+    let ready = tokio::task::spawn_blocking(move || {
+        // 合回 sends no verdict: no note to leave, no step to move
+        let tell = RefCell::new(None);
+        let cx = Cx {
+            on: plugin_on(),
+            opened: opened(),
+            store: &store,
+            window: &AibdWindow,
+            tell: &tell,
+            steps: None,
+        };
+        merge_ready(&cx, &body)
+    })
+    .await;
+    match ready {
+        Ok(Ok((seat, head))) => crate::seats::merge_back_expect(st, seat, Some(head)).await,
+        Ok(Err(s)) => said(s),
+        Err(_) => not_finished().into_response(),
+    }
 }
 
 /// 甲段其餘 §D (R25): a seat named to write or review is one the main database has and has not
@@ -1443,11 +1585,12 @@ fn writer_seen(store: &Store, seat: &str) -> (Option<String>, bool) {
     }
 }
 
-/// The step a 不對 asks for: the task from the cell it is in (its last step move; none yet:
-/// 驗收) back to 寫程式, worked by the writer (`seat:<id>`; empty when none is named).
+/// The step a 不對 asks for: the task from the cell it is in (its last step move: the review
+/// step it waits in, `review_other` or `lookback`) back to `code`, worked by the writer
+/// (`seat:<id>`; empty when none is named). No step yet: from nowhere, and none is moved.
 fn step_back(db: &FlowDb, b: &SendBackRow) -> Step {
-    let from = match db.steps_of(&b.item) {
-        Ok(steps) => steps.last().map(|s| s.to_cell.clone()),
+    let from = match db.last_step(&b.item) {
+        Ok(last) => last.map(|s| s.to_cell),
         Err(e) => {
             tracing::warn!(error = %e, "dev-flow: the task's cell not read");
             None
@@ -1460,8 +1603,19 @@ fn step_back(db: &FlowDb, b: &SendBackRow) -> Step {
     Step {
         item: b.item.clone(),
         who,
-        from: from.unwrap_or_else(|| CELL_ACCEPT.to_owned()),
-        to: CELL_WRITE.to_owned(),
+        from: from.unwrap_or_default(),
+        to: crate::dev_flow_steps::CODE.to_owned(),
+    }
+}
+
+/// The step back written by the step machine; not there, or the task not in a review step
+/// (held for space, say), it is only logged: the 不對 stands and the page shows it.
+fn moved_back(steps: &Steps, step: &Step) {
+    match steps.step_back(step) {
+        Ok(true) => {}
+        Ok(false) => tracing::info!(item = %step.item, from = %step.from,
+            "dev-flow: 不對; the task is not in a review step, no step back"),
+        Err(e) => tracing::warn!(error = %e, "dev-flow: 不對; the step back not written"),
     }
 }
 
@@ -1495,7 +1649,7 @@ fn sendback_note(b: &SendBackRow) -> Option<Note> {
 }
 
 /// 不對 written with its row while `done_id` is still the latest done ticket; then its two
-/// events, the step back asked for, and the note left for [`page_act`] to send.
+/// events, the step back (with its own event), and the note left for [`page_act`] to send.
 fn send_back_answer(
     cx: &Cx<'_>,
     db: &FlowDb,
@@ -1526,7 +1680,10 @@ fn send_back_answer(
         let step = step_back(db, &s.back);
         tracing::info!(item = %step.item, from = %step.from, to = %step.to,
             "dev-flow: 不對; the task is asked back to 寫程式");
-        cx.mover.move_on(&step);
+        match &cx.steps {
+            Some(steps) => moved_back(steps, &step),
+            None => tracing::warn!(item = %step.item, "dev-flow: 不對; no step machine, no step"),
+        }
         *cx.tell.borrow_mut() = sendback_note(&s.back);
     }
     wrote(w, |s| sent_json(&s))
@@ -1671,7 +1828,13 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
 }
 
 /// A page act of AI Dev Flow but the project's own.
-fn page_answer(act: FlowAct, cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+pub(crate) fn page_answer(
+    act: FlowAct,
+    cx: &Cx<'_>,
+    who: &PageWho,
+    body: &Value,
+    fresh: Fresh,
+) -> Said {
     match act {
         FlowAct::ProjectCreate => Err(bad(
             "invalid_request",
@@ -1685,6 +1848,10 @@ fn page_answer(act: FlowAct, cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fr
         FlowAct::ItemMove => move_answer(cx, &who.key, body, fresh),
         FlowAct::ItemSkip => skip_answer(cx, &who.key, body, fresh),
         FlowAct::ItemRecheck => recheck_answer(cx, &who.key, body, fresh),
+        FlowAct::MergeBack => Err(bad(
+            "invalid_request",
+            "dev_flow_merge_back is answered by its own arm",
+        )),
     }
 }
 
@@ -1700,6 +1867,7 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::ItemMove => ITEM_ID_PREFIX,
         FlowAct::ItemSkip => ITEM_ID_PREFIX,
         FlowAct::ItemRecheck => ITEM_ID_PREFIX,
+        FlowAct::MergeBack => ITEM_ID_PREFIX,
     }
 }
 
@@ -1723,13 +1891,15 @@ pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Valu
     let Some(act) = FlowAct::of(&body) else {
         return bad("invalid_request", "not an AI Dev Flow act").into_response();
     };
+    if act == FlowAct::MergeBack {
+        return merge_act(st, body).await;
+    }
     let Ok(id) = crate::sessions::new_id(id_prefix(act)) else {
         return not_finished().into_response();
     };
     let who = PageWho { key, by };
     let store = st.store.clone();
     let got = tokio::task::spawn_blocking(move || {
-        let mover = crate::dev_flow_resource::mover();
         let tell = RefCell::new(None);
         let answer = {
             let cx = Cx {
@@ -1737,8 +1907,8 @@ pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Valu
                 opened: opened(),
                 store: &store,
                 window: &AibdWindow,
-                mover: mover.as_ref(),
                 tell: &tell,
+                steps: crate::dev_flow_steps::steps(),
             };
             let fresh = Fresh {
                 id,
@@ -1757,7 +1927,7 @@ pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Valu
 }
 
 /// 不對's note to the writer, once under its key, in the flow's own voice (甲段其餘 §E). Not sent
-/// is logged: the 不對 is written all the same, and 3.1 gives the lines with the next claim.
+/// is logged: the 不對 is written all the same, and the step back's words name its lines.
 async fn tell_writer(st: &AppState, n: &Note) {
     match crate::seat_send::flow_send(st, &n.seat, &n.text, &n.key).await {
         Ok(s) => tracing::info!(seat = %n.seat, state = %s.state, again = s.again,
@@ -1768,7 +1938,7 @@ async fn tell_writer(st: &AppState, n: &Note) {
 
 /// A seat token's act, the seat as the token says: [`who_may`] first, then the ticket filed
 /// on an item the seat is named on.
-fn seat_answer(cx: &Cx<'_>, seat: &str, body: &Value, fresh: Fresh) -> Said {
+pub(crate) fn seat_answer(cx: &Cx<'_>, seat: &str, body: &Value, fresh: Fresh) -> Said {
     if let Some(r) = seat_refusal(body) {
         return Err(r);
     }
@@ -1793,8 +1963,8 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
             opened: opened(),
             store: &store,
             window: &AibdWindow,
-            mover: &crate::dev_flow_resource::NoStepMachine,
             tell: &tell,
+            steps: crate::dev_flow_steps::steps(),
         };
         let fresh = Fresh {
             id,
@@ -1809,8 +1979,9 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dev_flow_steps::stand::{Notes, Repo, HEAD_1, HEAD_2};
     use crate::owner_ok::{Owner, WindowGate};
-    use aib_core::flowrec::event::{PROJECT_CREATED, SENT_BACK, TICKET_FILED};
+    use aib_core::flowrec::event::{PROJECT_CREATED, SENT_BACK, STEP_MOVED, TICKET_FILED};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
@@ -1898,22 +2069,15 @@ mod tests {
         }
     }
 
-    /// The step move's stand-in (3.1's step machine is not in this build): the steps asked.
-    #[derive(Default)]
-    struct Moves(Mutex<Vec<Step>>);
-
-    impl Mover for Moves {
-        fn move_on(&self, step: &Step) {
-            self.0.lock().expect("moves").push(step.clone());
-        }
-    }
-
     struct Here {
         db: Arc<FlowDb>,
-        store: Store,
+        store: Arc<Store>,
         stand: Stand,
+        /// The seats' repository and the flow's notes, as the step machine sees them (3.1).
+        repo: Arc<Repo>,
+        notes: Arc<Notes>,
+        steps: Arc<Steps>,
         says: Arc<Says>,
-        moves: Moves,
         tell: RefCell<Option<Note>>,
         n: AtomicUsize,
         _dir: tempfile::TempDir,
@@ -1927,7 +2091,17 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join(aib_store::flow::FLOW_FILE);
         let db = crate::dev_flow::open_at(&path).expect("flow open");
-        let store = Store::open(&dir.path().join("aibd.sqlite")).expect("store open");
+        let store = Arc::new(Store::open(&dir.path().join("aibd.sqlite")).expect("store open"));
+        let repo = Arc::new(Repo::new());
+        let notes = Arc::new(Notes::default());
+        let steps = Steps::new(crate::dev_flow_steps::Parts {
+            db: db.clone(),
+            store: store.clone(),
+            keeper: None,
+            resource: None,
+            inspect: repo.clone(),
+            call: notes.clone(),
+        });
         let says = Arc::new(Says {
             answers: Mutex::new(answers),
             shown: Mutex::default(),
@@ -1943,8 +2117,10 @@ mod tests {
             db,
             store,
             stand: Stand(Arc::new(owner)),
+            repo,
+            notes,
+            steps,
             says,
-            moves: Moves::default(),
             tell: RefCell::new(None),
             n: AtomicUsize::new(0),
             _dir: dir,
@@ -1958,15 +2134,20 @@ mod tests {
                 opened: Ok(self.db.clone()),
                 store: &self.store,
                 window: &self.stand,
-                mover: &self.moves,
                 tell: &self.tell,
+                steps: Some(self.steps.clone()),
             }
         }
 
         fn fresh(&self) -> Fresh {
+            self.fresh_as("dfx_")
+        }
+
+        /// A new id with the prefix aibd gives the act's row (the flow's notes take those only).
+        fn fresh_as(&self, prefix: &str) -> Fresh {
             let n = self.n.fetch_add(1, Ordering::SeqCst);
             Fresh {
-                id: format!("dfx_{n}"),
+                id: format!("{prefix}{n}"),
                 now: AT.to_owned(),
             }
         }
@@ -1982,12 +2163,12 @@ mod tests {
                 by: BY.to_owned(),
             };
             let act = FlowAct::of(body).expect("reason: not_a_flow_act");
-            page_answer(act, &self.cx(on), &who, body, self.fresh())
+            page_answer(act, &self.cx(on), &who, body, self.fresh_as(id_prefix(act)))
         }
 
         /// A seat token's act.
         fn seat(&self, seat: &str, body: &Value) -> Said {
-            seat_answer(&self.cx(true), seat, body, self.fresh())
+            seat_answer(&self.cx(true), seat, body, self.fresh_as(TICKET_ID_PREFIX))
         }
 
         fn project(&self) -> String {
@@ -2023,11 +2204,33 @@ mod tests {
             item
         }
 
-        /// An item `A` writes and `B` reviews, with `A`'s done ticket.
+        /// An item `A` writes and `B` reviews, with `A`'s claim and done tickets.
         fn done_item(&self) -> String {
             let item = self.item(&[A], &[B]);
+            ok(self.seat(A, &file(&item, "claim", "mine", "c0")));
             ok(self.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
             item
+        }
+
+        /// Another item of the project, `write` writing it and `review` reviewing it.
+        fn another(&self, name: &str, write: &[&str], review: &[&str]) -> String {
+            let p = self.project();
+            let k = name.replace(' ', "-");
+            let v = ok(self.page(&add(&p, name, &format!("i-{k}"))));
+            let item = text(&v["item"]["id"]);
+            for s in write {
+                ok(self.page(&assign(&item, "write", s, &format!("w-{k}-{s}"))));
+            }
+            for s in review {
+                ok(self.page(&assign(&item, "review", s, &format!("r-{k}-{s}"))));
+            }
+            item
+        }
+
+        /// The cell the item's last step put it in.
+        fn cell(&self, item: &str) -> Option<String> {
+            let last = self.db.last_step(item).expect("step");
+            last.map(|s| s.to_cell)
         }
 
         fn verdicts(&self, item: &str) -> usize {
@@ -2039,9 +2242,18 @@ mod tests {
             self.says.shown.lock().expect("shown").clone()
         }
 
-        /// The steps a 不對 asked the step move for.
-        fn moved(&self) -> Vec<Step> {
-            self.moves.0.lock().expect("moves").clone()
+        /// The item's step moves back to `code` from a review step (a 不對's or a failing
+        /// review's), in order.
+        fn backs(&self, item: &str) -> Vec<StepRow> {
+            let steps = self.db.steps_of(item).expect("steps");
+            let from_review = |s: &StepRow| {
+                let c = s.from_cell.as_str();
+                c == crate::dev_flow_steps::REVIEW || c == crate::dev_flow_steps::LOOKBACK
+            };
+            steps
+                .into_iter()
+                .filter(|s| s.to_cell == crate::dev_flow_steps::CODE && from_review(s))
+                .collect()
         }
 
         /// The note a 不對 left for the writer (taken: the next act starts with none).
@@ -2112,8 +2324,59 @@ mod tests {
         json!({ "type": ITEM_EDIT, "item": item, "rev": rev, "name": name, "idem_key": key })
     }
 
-    fn file(item: &str, kind: &str, body: &str, key: &str) -> Value {
+    /// A ticket's form for an item with one line of 怎麼試 (3.1 §2), `words` in its own box: a
+    /// claim's words, a done's what it did, a review's (a pass) what it saw.
+    fn form(item: &str, kind: &str, words: &str) -> String {
+        let v = match kind {
+            "claim" => json!({
+                "task": item,
+                "words": words,
+                "how_to_test": "open it and count",
+                "files": ["crates/basket/"],
+                "rules": ["R25"],
+            }),
+            "done" => json!({
+                "did": words,
+                "lines": [{ "n": 1, "saw": "three pears" }],
+                "not_tried": "Windows",
+                "ran": "cargo test -p basket",
+                "read_only": "the tree",
+                "platforms": "macOS",
+            }),
+            "review" => json!({
+                "verdict": "pass",
+                "lines": [{ "n": 1, "ok": true, "saw": words }],
+                "rules": ["R25"],
+                "ran": "cargo test -p basket",
+                "read_only": "the tree",
+                "platforms": "macOS",
+            }),
+            other => panic!("reason: no_form_for {other}"),
+        };
+        v.to_string()
+    }
+
+    /// The done ticket's body as filed for `words`.
+    fn done_body(words: &str) -> String {
+        form("", "done", words)
+    }
+
+    fn file(item: &str, kind: &str, words: &str, key: &str) -> Value {
+        let body = form(item, kind, words);
         json!({ "type": TICKET_FILE, "item": item, "kind": kind, "body": body, "idem_key": key })
+    }
+
+    /// A review that sends line 1 back.
+    fn fail(item: &str, key: &str) -> Value {
+        let body = json!({
+            "verdict": "fail",
+            "lines": [{ "n": 1, "ok": false, "saw": "two pears" }],
+            "rules": ["R25"],
+            "ran": "cargo test -p basket",
+            "read_only": "the tree",
+            "platforms": "macOS",
+        });
+        file_form(item, "review", &body, key)
     }
 
     fn assign(item: &str, role: &str, seat: &str, key: &str) -> Value {
@@ -2173,9 +2436,17 @@ mod tests {
             .events_of(&crate::dev_flow::aggregate_of("dfp_1"), 0, 50)
             .expect("events");
         let kinds: Vec<&str> = ev.iter().map(|e| e.event_type.as_str()).collect();
+        // 3.1: a claim and a done each move the task, one step event after its ticket's
         assert_eq!(
             kinds,
-            [PROJECT_CREATED, TICKET_FILED, TICKET_FILED, TICKET_FILED],
+            [
+                PROJECT_CREATED,
+                TICKET_FILED,
+                STEP_MOVED,
+                TICKET_FILED,
+                STEP_MOVED,
+                TICKET_FILED
+            ],
             "reason: not_one_event_each"
         );
         let filed: Vec<&str> = ev[1..]
@@ -2186,7 +2457,7 @@ mod tests {
         let seqs: Vec<i64> = ev.iter().map(|e| e.sequence).collect();
         assert_eq!(
             seqs,
-            [1, 2, 3, 4],
+            [1, 2, 3, 4, 5, 6],
             "reason: sequence_not_the_main_databases"
         );
         assert!(
@@ -2235,7 +2506,7 @@ mod tests {
         let again = ok(h.page(&add(&p, "one", "k1")));
         assert_eq!(again, first, "reason: not_the_first_answer");
         assert!(
-            h.db.item("dfx_1").expect("read").is_none(),
+            h.db.item("dfi_1").expect("read").is_none(),
             "reason: written_twice"
         );
         let other = h.page(&add(&p, "two", "k1"));
@@ -2370,7 +2641,7 @@ mod tests {
         assert!(h.db.request(PAGE, "v2").expect("request").is_none());
         // 甲段其餘 §E: 對 with no window changes nothing: no 不對, no step back, no note
         assert!(h.db.last_sendback(&item).expect("read").is_none());
-        assert!(h.moved().is_empty() && h.told().is_none());
+        assert!(h.backs(&item).is_empty() && h.told().is_none());
         // aibd's own window with no owner check started here: no window either
         let row = h.db.item(&item).expect("read").expect("item");
         let ask = accept_ask(PROJECT_NAME, &row, "dft_x", "ab", BY);
@@ -2394,9 +2665,14 @@ mod tests {
             .store
             .events_of(&crate::dev_flow::aggregate_of("dfp_1"), 0, 50)
             .expect("events");
-        assert_eq!(ev.len(), 6, "reason: events_missing");
-        assert_eq!(ev[5].event_type, SENT_BACK);
-        assert_eq!(ev[5].payload["lines"], json!([1]));
+        // the project, three tickets and the verdict, the claim's and the done's steps, and the
+        // 不對's row and its step back to `code` (甲段其餘 §E)
+        assert_eq!(ev.len(), 9, "reason: events_missing");
+        assert_eq!(ev[6].event_type, TICKET_FILED);
+        assert_eq!(ev[7].event_type, SENT_BACK);
+        assert_eq!(ev[7].payload["lines"], json!([1]));
+        assert_eq!(ev[8].event_type, STEP_MOVED);
+        assert_eq!(ev[8].payload["to"], crate::dev_flow_steps::CODE);
         let allowed = [
             "project_id",
             "item_id",
@@ -2443,6 +2719,7 @@ mod tests {
             FlowAct::ItemMove => known(parse::<ItemMoveBody>(&body, MOVE_TAKES).map(drop)),
             FlowAct::ItemSkip => known(parse::<ItemSkipBody>(&body, SKIP_TAKES).map(drop)),
             FlowAct::ItemRecheck => known(parse::<RecheckBody>(&body, RECHECK_TAKES).map(drop)),
+            FlowAct::MergeBack => known(parse::<MergeBody>(&body, MERGE_TAKES).map(drop)),
         }
     }
 
@@ -2514,7 +2791,7 @@ mod tests {
         let id = text(&done["ticket"]["id"]);
         let row = h.db.ticket(&id).expect("read").expect("verdict");
         let v: Value = serde_json::from_str(&row.body).expect("json");
-        assert_eq!(v["done_ticket_sha256"], sha256_hex(DONE_TEXT));
+        assert_eq!(v["done_ticket_sha256"], sha256_hex(&done_body(DONE_TEXT)));
     }
 
     /// §5 11: A seat's token sends `dev_flow_ticket_file` only (afb95 L1); host and site seats
@@ -2545,7 +2822,7 @@ mod tests {
             assert_eq!(who_may(act), want, "reason: who_may {}", act.name());
         }
         // the page names A to write: A claims, C does not
-        let fresh = h.item(&[A], &[]);
+        let fresh = h.another("Plum Crate", &[A], &[]);
         ok(h.seat(A, &file(&fresh, "claim", "mine", "c1")));
         let not_named = h.seat(C, &file(&fresh, "claim", "mine", "c2"));
         assert_eq!(code(&not_named).1, "not_assigned");
@@ -2597,7 +2874,7 @@ mod tests {
         };
         assert_eq!(v["wait_event"], crate::owner_ok::OWNER_ANSWER);
         assert_eq!(v["reason"], "owner_check_pending");
-        assert_eq!(v["sha8"], sha8_of(DONE_TEXT));
+        assert_eq!(v["sha8"], sha8_of(&done_body(DONE_TEXT)));
         let js = include_str!("../../../apps/web/dist/dev-flow.js");
         for poll in ["setInterval", "/api/v1/owner/"] {
             assert!(!js.contains(poll), "reason: page_polls {poll}");
@@ -2612,8 +2889,10 @@ mod tests {
         let item = h.done_item();
         let body = accept(&item, VERDICT_OK, "c1");
         let t = asked(h.page(&body));
-        let newer = "done again: four pears now";
-        ok(h.seat(A, &file(&item, "done", newer, "d2")));
+        // the work changed and is handed in again (3.1: a done on the new head)
+        h.repo.commit(HEAD_2);
+        ok(h.seat(A, &file(&item, "done", "done again: four pears now", "d2")));
+        let newer = &done_body("done again: four pears now");
         let got = h.page(&with_ticket(&body, &t));
         assert_eq!(
             code(&got),
@@ -2624,7 +2903,7 @@ mod tests {
         let t2 = asked(h.page(&body));
         assert_ne!(t2, t);
         let shown = h.shown();
-        assert!(shown[0].contains(&sha8_of(DONE_TEXT)));
+        assert!(shown[0].contains(&sha8_of(&done_body(DONE_TEXT))));
         assert!(
             shown[1].contains(&sha8_of(newer)),
             "reason: old_ticket_shown"
@@ -2657,6 +2936,7 @@ mod tests {
         let item = h.done_item();
         let body = accept(&item, VERDICT_OK, "s1");
         let t = asked(h.page(&body));
+        h.repo.commit(HEAD_2);
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d3")));
         let got = h.page(&with_ticket(&body, &t));
         assert_eq!(
@@ -2734,6 +3014,7 @@ mod tests {
     fn two_reviewers_review_and_one_taken_off_does_not() {
         let h = here();
         let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c0")));
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
         ok(h.seat(B, &file(&item, "review", "fine", "b1")));
         ok(h.seat(C, &file(&item, "review", "fine", "c1")));
@@ -2758,15 +3039,24 @@ mod tests {
         let v = ok(item_answer(true, Ok(h.db.clone()), &item));
         assert_eq!(v["item"]["name"], ITEM_NAME);
         assert_eq!(v["ruleset"], "builtin:general");
-        assert_eq!(v["tickets"][0]["body"], DONE_TEXT);
+        assert_eq!(v["tickets"][1]["body"], done_body(DONE_TEXT));
         assert_eq!(v["roles"], json!({ "write": [A], "review": [B] }));
+        assert_eq!(v["cell"], crate::dev_flow_steps::REVIEW);
+        // 3.1: AIB's own fields of each ticket, and 合回 not lit with one reviewer not in yet
+        let done = text(&v["tickets"][1]["id"]);
+        assert_eq!(v["checks"][&done]["fields"]["head"]["value"], HEAD_1);
+        assert_eq!(v["checks"][&done]["fields"]["head"]["kind"], "checked");
+        assert_eq!(v["review"]["lit"], false);
+        assert_eq!(v["review"]["waiting"], json!([B]));
         let t = ok(tickets_answer(true, Ok(h.db.clone()), &item));
-        assert_eq!(t["tickets"].as_array().map(Vec::len), Some(1));
+        assert_eq!(t["tickets"].as_array().map(Vec::len), Some(2));
         let s = ok(steps_answer(true, Ok(h.db.clone()), &item));
-        assert_eq!(s["steps"], json!([]));
+        assert_eq!(s["steps"].as_array().map(Vec::len), Some(2));
         let sp = ok(spans_answer(true, Ok(h.db.clone()), &item));
         assert_eq!(sp["spans"], json!([]));
-        // 甲段其餘 §B: the progress, nothing run yet
+        // 甲段其餘 §B: the progress of an item nothing ran on yet
+        let idle = h.another("Plum Crate", &[A], &[]);
+        let v = ok(item_answer(true, Ok(h.db.clone()), &idle));
         assert_eq!(v["progress"]["state"], "idle");
         assert_eq!(v["progress"]["cell"], Value::Null);
         assert_eq!(v["progress"]["ms"], 0);
@@ -3212,15 +3502,25 @@ mod tests {
 
     // ---- 甲段其餘 §E (6.1): 驗收、不對就退回 ----
 
-    /// An item `A` writes and `B` reviews with two lines of 怎麼試 (1 and 2), `A`'s done ticket
-    /// on it, and `C` named to write after `A` (the latest writer).
+    /// An item `A` writes and `B` reviews with two lines of 怎麼試 (1 and 2), `A`'s claim and
+    /// done tickets on it (so it waits in `review_other`), and `C` named to write after `A` (the
+    /// latest writer).
     fn two_line_item(h: &Here) -> (String, String) {
         let item = h.item(&[A], &[B]);
         let tests = json!([{ "n": 1, "text": "open it" }, { "text": "see the list" }]);
         ok(h.page(&lines(&item, 1, tests, "two")));
-        let done = ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(A, &file(&item, "claim", "mine", "c0")));
+        let done = ok(h.seat(A, &two_line_done(&item, DONE_TEXT, "d1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
         ok(h.page(&assign(&item, "write", C, "wc")));
         (item, text(&done["ticket"]["id"]))
+    }
+
+    /// A done on an item with two lines of 怎麼試 (3.1: what was seen on each line).
+    fn two_line_done(item: &str, words: &str, key: &str) -> Value {
+        let mut f: Value = serde_json::from_str(&done_body(words)).expect("form");
+        f["lines"] = json!([{ "n": 1, "saw": "it opens" }, { "n": 2, "saw": "three rows" }]);
+        file_form(item, "done", &f, key)
     }
 
     /// 甲段其餘 §E: 不對 with no line, a line twice or below 1, or nothing seen is 400 and
@@ -3258,7 +3558,8 @@ mod tests {
         assert_eq!(code(&h.page(&ok_with_lines)).1, "invalid_request");
         assert_eq!(h.verdicts(&item), 0, "reason: refused_not_ok_written");
         assert!(h.db.last_sendback(&item).expect("read").is_none());
-        assert!(h.moved().is_empty(), "reason: refused_not_ok_moved_a_step");
+        assert!(h.backs(&item).is_empty(), "reason: refused_not_ok_moved_a_step");
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
         assert!(h.told().is_none(), "reason: refused_not_ok_told");
         assert!(h.shown().is_empty());
     }
@@ -3281,14 +3582,19 @@ mod tests {
         assert_eq!(back["told"], true);
         assert_eq!(v["ticket"]["kind"], "verdict");
         let verdict = text(&v["ticket"]["id"]);
-        // back to 寫程式, through the step move's seam, worked by the writer
-        let want = Step {
-            item: item.clone(),
-            who: format!("seat:{C}"),
-            from: CELL_ACCEPT.to_owned(),
-            to: CELL_WRITE.to_owned(),
-        };
-        assert_eq!(h.moved(), [want], "reason: not_asked_back_to_write");
+        // back to `code` from the review step it waited in, by the step machine; the step's
+        // words name the line, its own text and the 不對, never what was seen (R32)
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: not_asked_back_to_write");
+        let backs = h.backs(&item);
+        assert_eq!(backs.len(), 1, "reason: not_asked_back_to_write");
+        assert_eq!(backs[0].from_cell, REVIEW);
+        assert_eq!(backs[0].ticket.as_deref(), Some(verdict.as_str()));
+        let words = &backs[0].prompt;
+        assert!(words.contains("第 2 條") && words.contains(&verdict), "{words}");
+        assert!(words.contains("2. see the list"), "reason: line_not_in_the_words");
+        assert!(!words.contains(SAW), "reason: saw_in_the_words");
+        // the 不對 tells the writer itself: the step back calls no one
+        assert!(h.notes.to(BACK_KEY_PREFIX).is_empty(), "reason: told_twice");
         // the note: to the writer, ids and the line number, never the person's words
         let note = h.told().expect("reason: writer_not_told");
         assert_eq!(note.seat, C);
@@ -3317,8 +3623,12 @@ mod tests {
             .store
             .events_of(&crate::dev_flow::aggregate_of("dfp_1"), 0, 50)
             .expect("events");
-        let last = ev.last().expect("events");
-        assert_eq!(last.event_type, SENT_BACK);
+        assert_eq!(ev.last().expect("events").event_type, STEP_MOVED);
+        let last = ev
+            .iter()
+            .rev()
+            .find(|e| e.event_type == SENT_BACK)
+            .expect("reason: no_sent_back_event");
         assert_eq!(last.payload["lines"], json!([2]));
         assert_eq!(last.payload["ticket_id"], verdict.as_str());
         let words = last.payload.to_string();
@@ -3331,11 +3641,11 @@ mod tests {
         // the same key: the first answer, nothing more
         let again = ok(h.page(&body));
         assert_eq!(again, v, "reason: not_the_first_answer");
-        assert_eq!(h.moved().len(), 1, "reason: moved_twice");
+        assert_eq!(h.backs(&item).len(), 1, "reason: moved_twice");
         assert!(h.told().is_none(), "reason: told_twice");
         assert_eq!(h.verdicts(&item), 1);
         // a new done ticket answers it
-        ok(h.seat(C, &file(&item, "done", "done again", "d2")));
+        ok(h.seat(C, &two_line_done(&item, "done again", "d2")));
         let read = ok(item_answer(true, Ok(h.db.clone()), &item));
         assert_eq!(read["sent_back"]["open"], false);
     }
@@ -3356,16 +3666,385 @@ mod tests {
         assert_eq!(v["sent_back"]["told"], false, "reason: told_one_gone");
         assert_eq!(v["sent_back"]["lines"], json!([1, 2]));
         assert!(h.told().is_none(), "reason: note_to_a_seat_not_there");
-        assert_eq!(h.moved().len(), 1, "reason: the_task_did_not_go_back");
+        assert_eq!(h.backs(&item).len(), 1, "reason: the_task_did_not_go_back");
         let read = ok(item_answer(true, Ok(h.db.clone()), &item));
         assert_eq!(read["sent_back"]["told"], false);
-        // no writer named at all: written, nobody told
-        let p2 = text(&ok(h.page(&add("dfp_1", "second", "i2")))["item"]["id"]);
-        ok(h.page(&file(&p2, "done", DONE_TEXT, "pd")));
+        // no writer named any more (3.1: a done has a writer when filed): written, nobody told,
+        // the task back with no seat made up for it
+        let p2 = h.another("Plum Crate", &[D], &[B]);
+        ok(h.seat(D, &file(&p2, "claim", "mine", "pc")));
+        ok(h.seat(D, &file(&p2, "done", DONE_TEXT, "pd")));
+        ok(h.page(&cancel(&p2, "write", D, "pw")));
         let v = ok(h.page(&accept(&p2, VERDICT_NOT_OK, "g2")));
         assert_eq!(v["sent_back"]["writer"], Value::Null);
         assert_eq!(v["sent_back"]["told"], false);
         assert!(h.told().is_none());
-        assert_eq!(h.moved()[1].who, "", "reason: a_writer_made_up");
+        assert_eq!(h.backs(&p2).len(), 1, "reason: the_task_did_not_go_back");
+    }
+
+    // ---- 3.1 (做法 r3 §7): the three tickets, the step machine, review and 合回 ----
+
+    use crate::dev_flow_steps::{BACK_KEY_PREFIX, CODE, LOOKBACK, REVIEW, REVIEW_KEY_PREFIX};
+
+    /// A ticket of `kind` with its form as given.
+    fn file_form(item: &str, kind: &str, form: &Value, key: &str) -> Value {
+        let body = form.to_string();
+        json!({ "type": TICKET_FILE, "item": item, "kind": kind, "body": body, "idem_key": key })
+    }
+
+    fn cancel(item: &str, role: &str, seat: &str, key: &str) -> Value {
+        let mut b = assign(item, role, seat, key);
+        b["cancel"] = json!(true);
+        b
+    }
+
+    fn merge(item: &str, key: &str) -> Value {
+        json!({ "type": MERGE_BACK, "item": item, "idem_key": key })
+    }
+
+    impl Here {
+        /// The item's latest done ticket's id.
+        fn done(&self, item: &str) -> String {
+            self.db.latest_done(item).expect("read").expect("done").id
+        }
+
+        /// 合回 lit for the item now.
+        fn lit(&self, item: &str) -> bool {
+            let v = crate::dev_flow_steps::review_view(&self.db, item).expect("review");
+            v["lit"] == json!(true)
+        }
+
+        /// AIB's own fields of a ticket as the item read gives them.
+        fn fields(&self, item: &str, ticket: &str) -> Value {
+            let v = ok(item_answer(true, Ok(self.db.clone()), item));
+            v["checks"][ticket]["fields"].clone()
+        }
+
+        fn tickets(&self, item: &str) -> usize {
+            self.db.tickets_of(item).expect("tickets").len()
+        }
+    }
+
+    /// §7 1 (規格的怎麼試): a done whose line-by-line is short or blank is not filed, and the
+    /// task does not move.
+    #[test]
+    fn a_done_short_of_a_line_of_how_to_test_is_not_filed_and_nothing_moves() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        let mut f: Value = serde_json::from_str(&done_body("did it")).expect("form");
+        f["lines"] = json!([]);
+        let short = h.seat(A, &file_form(&item, "done", &f, "d1"));
+        assert_eq!(code(&short), (StatusCode::BAD_REQUEST, "lines_short".to_owned()));
+        f["lines"] = json!([{ "n": 1, "saw": "  " }]);
+        let blank = h.seat(A, &file_form(&item, "done", &f, "d2"));
+        assert_eq!(code(&blank).1, "ticket_blank");
+        f["lines"] = json!([{ "n": 1, "saw": "three" }]);
+        f["not_tried"] = json!("");
+        assert_eq!(code(&h.seat(A, &file_form(&item, "done", &f, "d3"))).1, "ticket_blank");
+        assert_eq!(h.tickets(&item), 1, "reason: a_short_done_filed");
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: moved_on_a_short_done");
+        // and a review before any done is not taken either
+        let early = h.seat(B, &file(&item, "review", "fine", "v1"));
+        assert_eq!(code(&early).1, "no_done_ticket");
+    }
+
+    /// §7 2: a claim with a box blank is not filed; a seat with a task not handed in claims no
+    /// other; no step machine running takes no ticket at all (R25).
+    #[test]
+    fn a_claim_blank_or_before_the_last_task_is_handed_in_is_refused() {
+        let h = here();
+        let one = h.item(&[A], &[B]);
+        let two = h.another("Plum Crate", &[A], &[B]);
+        for blank in ["words", "how_to_test"] {
+            let mut f: Value = serde_json::from_str(&form(&one, "claim", "mine")).expect("form");
+            f[blank] = json!(" ");
+            let got = h.seat(A, &file_form(&one, "claim", &f, &format!("b-{blank}")));
+            assert_eq!(code(&got).1, "ticket_blank", "reason: blank_{blank}_taken");
+        }
+        let mut f: Value = serde_json::from_str(&form(&one, "claim", "mine")).expect("form");
+        f["files"] = json!([]);
+        assert_eq!(code(&h.seat(A, &file_form(&one, "claim", &f, "b-f"))).1, "ticket_blank");
+        f["files"] = json!(["crates/basket/"]);
+        f["task"] = json!(two);
+        assert_eq!(code(&h.seat(A, &file_form(&one, "claim", &f, "b-t"))).1, "ticket_task");
+        assert_eq!(h.tickets(&one), 0);
+        ok(h.seat(A, &file(&one, "claim", "mine", "c1")));
+        assert_eq!(h.cell(&one).as_deref(), Some(CODE));
+        let before = h.seat(A, &file(&two, "claim", "mine", "c2"));
+        assert_eq!(code(&before), (StatusCode::CONFLICT, "previous_not_done".to_owned()));
+        assert_eq!(h.cell(&two), None, "reason: claimed_before_the_last_handed_in");
+        ok(h.seat(A, &file(&one, "done", DONE_TEXT, "d1")));
+        ok(h.seat(A, &file(&two, "claim", "mine", "c3")));
+        // the claim's own fields: its head and the rules it follows, checked by AIB
+        let claim = h.db.tickets_of(&two).expect("tickets")[0].id.clone();
+        let fields = h.fields(&two, &claim);
+        assert_eq!(fields["head"], json!({ "kind": "checked", "value": HEAD_1 }));
+        assert_eq!(fields["previous_open"]["value"], json!([]));
+        assert_eq!(fields["ruleset"]["value"]["ruleset"], "builtin:general");
+        // no step machine: 503, nothing filed
+        let cx = Cx {
+            steps: None,
+            ..h.cx(true)
+        };
+        let none = seat_answer(&cx, A, &file(&one, "claim", "mine", "c4"), h.fresh());
+        let unavailable = (StatusCode::SERVICE_UNAVAILABLE, "dev_flow_unavailable".to_owned());
+        assert_eq!(code(&none), unavailable);
+        assert_eq!(h.tickets(&one), 2);
+    }
+
+    /// §7 3, 4, 12: the done lists the files its work brings, 範圍外 the ones the claim did not
+    /// name (filed, marked: 只標紅不擋), the test files, the test commands heard (AI 說的) and
+    /// that what is not committed does not count; no test command: no pass.
+    #[test]
+    fn a_done_says_what_its_work_brings_and_without_a_test_record_cannot_pass() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        *h.repo.files.lock().expect("files") = vec![
+            "crates/basket/src/lib.rs".to_owned(),
+            "crates/basket/tests/count.rs".to_owned(),
+            "docs/other.md".to_owned(),
+        ];
+        h.repo.runs.lock().expect("runs").clear();
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        let f = h.fields(&item, &h.done(&item));
+        assert_eq!(f["files"]["kind"], "checked");
+        assert_eq!(f["out_of_scope"]["value"], json!(["docs/other.md"]));
+        assert_eq!(
+            f["test_files"]["value"],
+            json!(["crates/basket/src/lib.rs", "crates/basket/tests/count.rs"])
+        );
+        assert_eq!(f["uncommitted"]["value"], "not_counted");
+        assert_eq!(f["test_runs"], json!({ "kind": "said", "value": [] }));
+        assert_eq!(f["writer"]["value"], A);
+        // 沒有測試紀錄: no pass; a fail is still a review
+        let pass = h.seat(B, &file(&item, "review", "fine", "v1"));
+        assert_eq!(code(&pass), (StatusCode::CONFLICT, "no_test_record".to_owned()));
+        ok(h.seat(B, &fail(&item, "v2")));
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE));
+        // the test command heard, as the seat ran it (an alias or a skip would be shown too)
+        h.repo.runs.lock().expect("runs").push("cargo  test -p basket".to_owned());
+        h.repo.commit(HEAD_2);
+        ok(h.seat(A, &file(&item, "done", "again", "d2")));
+        let f = h.fields(&item, &h.done(&item));
+        assert_eq!(f["test_runs"], json!({ "kind": "said", "value": ["cargo  test -p basket"] }));
+        ok(h.seat(B, &file(&item, "review", "fine", "v3")));
+    }
+
+    /// §7 5: a review on a head that moved after the done is not taken (先重交); handed in
+    /// again on the new head, a pass on the old one does not count.
+    #[test]
+    fn a_review_after_the_work_moved_is_refused_until_it_is_handed_in_again() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        h.repo.moved(HEAD_2);
+        let moved = h.seat(C, &file(&item, "review", "fine", "c1"));
+        assert_eq!(code(&moved), (StatusCode::CONFLICT, "head_moved".to_owned()));
+        // nothing new to hand in while the kept head is the same
+        let same = h.seat(A, &file(&item, "done", "again", "d2"));
+        assert_eq!(code(&same).1, "nothing_new");
+        h.repo.commit(HEAD_2);
+        ok(h.seat(A, &file(&item, "done", "again", "d3")));
+        ok(h.seat(C, &file(&item, "review", "fine", "c2")));
+        assert!(!h.lit(&item), "reason: a_pass_on_the_old_head_counted");
+        ok(h.seat(B, &file(&item, "review", "fine", "b2")));
+        assert!(h.lit(&item));
+    }
+
+    /// §7 6: a fail sends the task back to `code` with the lines that failed in its words and
+    /// the note to the writer; the same line a third time asks the person (a notice only).
+    #[test]
+    fn a_fail_sends_the_task_back_with_its_lines_and_the_third_time_asks() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        for round in 1..=3 {
+            ok(h.seat(A, &file(&item, "done", DONE_TEXT, &format!("d{round}"))));
+            assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
+            ok(h.seat(B, &fail(&item, &format!("v{round}"))));
+            assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: not_sent_back");
+        }
+        let step = h.db.last_step(&item).expect("step").expect("a step");
+        assert!(step.prompt.contains("第 1 條"), "{}", step.prompt);
+        assert!(step.prompt.contains("1. open it"), "reason: line_not_in_the_words");
+        assert_eq!(h.notes.to(BACK_KEY_PREFIX), [A, A, A]);
+        assert_eq!(h.notes.to(REVIEW_KEY_PREFIX), [B, B, B]);
+        for t in h.notes.texts() {
+            assert!(!t.contains(DONE_TEXT) && !t.contains("two pears"), "reason: R32 {t}");
+        }
+        let ev = h
+            .store
+            .events_of(&crate::dev_flow::aggregate_of("dfp_1"), 0, 100)
+            .expect("events");
+        let asks: Vec<_> = ev
+            .iter()
+            .filter(|e| e.event_type == aib_core::flowrec::event::ASK)
+            .collect();
+        assert_eq!(asks.len(), 1, "reason: asked_before_the_third_time");
+        assert_eq!(asks[0].payload["why"], crate::dev_flow_steps::ASK_SENT_BACK);
+        assert_eq!(asks[0].payload["line"], 1);
+        assert_eq!(asks[0].payload["times"], 3);
+        // the next claim is taken in `code`
+        ok(h.seat(A, &file(&item, "claim", "again", "c2")));
+    }
+
+    /// §7 7 (aeb5c r1 M1): two seats' passes light 合回, one does not; one seat's two passes are
+    /// one; a seat's pass then fail is a fail; a seat not in the list files no review.
+    #[test]
+    fn merge_lights_on_two_seats_passes_and_one_seat_counts_once() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        assert!(!h.lit(&item), "reason: one_pass_lit");
+        ok(h.seat(B, &file(&item, "review", "fine again", "b2")));
+        assert!(!h.lit(&item), "reason: one_seat_counted_twice");
+        let outside = h.seat(D, &file(&item, "review", "fine", "d1"));
+        assert_eq!(code(&outside).1, "not_assigned");
+        ok(h.seat(C, &file(&item, "review", "fine", "c1")));
+        assert!(h.lit(&item));
+        assert_eq!(h.cell(&item).as_deref(), Some(LOOKBACK), "reason: lit_not_moved_on");
+        ok(h.seat(C, &fail(&item, "c2")));
+        assert!(!h.lit(&item), "reason: a_pass_then_fail_counted");
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE));
+    }
+
+    /// §7 7 (aeb5c r2 L1): the review list is read when 合回 is lit: a seat taken off takes its
+    /// pass with it, named again it brings it back.
+    #[test]
+    fn merge_reads_the_review_list_as_it_is_now() {
+        let h = here();
+        let item = h.item(&[A], &[B, C, D]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        ok(h.seat(C, &file(&item, "review", "fine", "c1")));
+        assert!(h.lit(&item));
+        ok(h.page(&cancel(&item, "review", C, "off-c")));
+        assert!(!h.lit(&item), "reason: a_pass_of_a_seat_taken_off_counted");
+        ok(h.seat(D, &file(&item, "review", "fine", "d1")));
+        assert!(h.lit(&item));
+        ok(h.page(&cancel(&item, "review", D, "off-d")));
+        assert!(!h.lit(&item));
+        ok(h.page(&assign(&item, "review", D, "on-d")));
+        assert!(h.lit(&item), "reason: the_list_not_read_again");
+    }
+
+    /// §7 7 (aeb5c r1 L1, L2): B passes X, C fails X; handed in again as Y, C's pass on Y alone
+    /// does not light (B's was X's); B's on Y does, and 合回 expects Y, the head the passes are
+    /// on; not lit, 合回 is refused.
+    #[test]
+    fn passes_count_on_the_current_head_and_merge_expects_it() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        ok(h.seat(C, &fail(&item, "c1")));
+        let not_ready = merge_ready(&h.cx(true), &merge(&item, "m1"));
+        match not_ready {
+            Err(Ok((status, v))) => {
+                assert_eq!(status, StatusCode::CONFLICT);
+                assert_eq!(v["code"], "merge_not_ready");
+            }
+            Err(Err(r)) => panic!("refused {}", r.code),
+            Ok(_) => panic!("reason: merge_ready_not_lit"),
+        }
+        h.repo.commit(HEAD_2);
+        ok(h.seat(A, &file(&item, "done", "again", "d2")));
+        ok(h.seat(C, &file(&item, "review", "fine", "c2")));
+        assert!(!h.lit(&item), "reason: a_pass_on_x_counted_on_y");
+        ok(h.seat(B, &file(&item, "review", "fine", "b2")));
+        assert!(h.lit(&item));
+        match merge_ready(&h.cx(true), &merge(&item, "m2")) {
+            Ok((seat, head)) => {
+                assert_eq!(seat, A);
+                assert_eq!(head, HEAD_2, "reason: not_the_head_the_passes_are_on");
+            }
+            Err(_) => panic!("reason: lit_but_not_ready"),
+        }
+        // the act is the page's: a seat sends it and is refused
+        let by_seat = h.seat(A, &merge(&item, "m3"));
+        assert_eq!(code(&by_seat), (StatusCode::FORBIDDEN, "page_only".to_owned()));
+        assert!(ACTS.contains(&MERGE_BACK));
+        assert!(crate::seat_input::PAGE_ACTS.contains(&MERGE_BACK));
+    }
+
+    /// §7 8, 11: a head AIB cannot read (not a seat's copy, `.git` pointing elsewhere, git
+    /// refused) is 沒辦法核, and the ticket is not filed.
+    #[test]
+    fn a_head_aib_cannot_read_files_no_ticket() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        *h.repo.unreadable.lock().expect("unreadable") = true;
+        let claim = h.seat(A, &file(&item, "claim", "mine", "c1"));
+        assert_eq!(code(&claim), (StatusCode::CONFLICT, "cannot_check".to_owned()));
+        assert!(matches!(&claim, Ok((_, v)) if v["fields"]["head"].is_string()));
+        assert_eq!(h.tickets(&item), 0);
+        *h.repo.unreadable.lock().expect("unreadable") = false;
+        ok(h.seat(A, &file(&item, "claim", "mine", "c2")));
+        *h.repo.unreadable.lock().expect("unreadable") = true;
+        let done = h.seat(A, &file(&item, "done", DONE_TEXT, "d1"));
+        assert_eq!(code(&done).1, "cannot_check");
+        assert_eq!(h.tickets(&item), 1);
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE));
+    }
+
+    /// §7 9: a form with a field AIB fills in (its kind or its value) is not taken (R29).
+    #[test]
+    fn a_form_with_aibs_own_field_in_it_is_not_taken() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        let mut f: Value = serde_json::from_str(&form(&item, "claim", "mine")).expect("form");
+        f["head"] = json!({ "kind": "checked", "value": HEAD_1 });
+        let got = h.seat(A, &file_form(&item, "claim", &f, "c1"));
+        assert_eq!(code(&got), (StatusCode::BAD_REQUEST, "unknown_field".to_owned()));
+        let plain = json!({
+            "type": TICKET_FILE,
+            "item": item,
+            "kind": "claim",
+            "body": "claim words",
+            "idem_key": "c2",
+        });
+        assert_eq!(code(&h.seat(A, &plain)).1, "ticket_form");
+        assert_eq!(h.tickets(&item), 0);
+    }
+
+    /// 2.2 r3 §2: a small item is reviewed once, when the last of its tasks has handed in; the
+    /// task that hands in first goes on to `lookback` and no one is called yet.
+    #[test]
+    fn a_small_item_is_reviewed_once_its_last_task_hands_in() {
+        let h = here();
+        let p = h.project();
+        let small = text(&ok(h.page(&add(&p, "Fruit", "s")))["item"]["id"]);
+        let under = |name: &str, key: &str| {
+            let mut b = add(&p, name, key);
+            b["parent"] = json!(small);
+            text(&ok(h.page(&b))["item"]["id"])
+        };
+        let one = under("Pear", "u1");
+        let two = under("Plum", "u2");
+        for (t, w) in [(&one, A), (&two, C)] {
+            ok(h.page(&assign(t, "write", w, &format!("w-{t}"))));
+            ok(h.page(&assign(t, "review", B, &format!("r-{t}"))));
+        }
+        ok(h.seat(A, &file(&one, "claim", "mine", "c1")));
+        ok(h.seat(C, &file(&two, "claim", "mine", "c2")));
+        ok(h.seat(A, &file(&one, "done", DONE_TEXT, "d1")));
+        assert_eq!(h.cell(&one).as_deref(), Some(LOOKBACK), "reason: first_waited");
+        assert!(h.notes.to(REVIEW_KEY_PREFIX).is_empty(), "reason: called_before_the_last");
+        ok(h.seat(C, &file(&two, "done", DONE_TEXT, "d2")));
+        assert_eq!(h.cell(&two).as_deref(), Some(REVIEW));
+        // one call per task's done, both in the one review
+        assert_eq!(h.notes.to(REVIEW_KEY_PREFIX), [B, B]);
+        let texts = h.notes.texts();
+        assert!(texts.iter().any(|t| t.contains(&one)) && texts.iter().any(|t| t.contains(&two)));
+        // the first task is reviewed in `lookback`
+        ok(h.seat(B, &file(&one, "review", "fine", "v1")));
     }
 }

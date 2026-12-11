@@ -55,6 +55,15 @@
 //! there to be told. Only added, with the same three triggers; its event is
 //! `dev_flow.item.sent_back`, journaled as a ticket's. A version 4 file only gets the table.
 //!
+//! **Version 6** (FLOW 3.1 做法 r3 §2, §3): `ticket_checks`, what AIB filled in itself on a
+//! claim, done or review ticket, written in the ticket's own transaction: the head of the seat's
+//! work at that moment (always full length; empty when AIB could not read it, 沒辦法核), the
+//! ticket it is about (a done: its claim; a review: the done it reviews), a review's verdict, and
+//! the checked fields as JSON with their kinds (AIB 核過 / AI 說的 / 沒辦法核, decided by AIB).
+//! A step move a ticket makes ([`StepWrite`]) is written in that same transaction with the time
+//! spans it ends and begins, or nothing is. Only added, with the same three triggers; a version 5
+//! file only gets the table (a version 4 file gets version 5's first, then this one).
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -66,7 +75,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = 5;
+pub const FLOW_SCHEMA: i64 = 6;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -224,6 +233,23 @@ CREATE TABLE item_sendbacks (
 CREATE INDEX item_sendbacks_of ON item_sendbacks (item);
 ";
 
+/// Version 6 (FLOW 3.1 做法 r3 §2, §3): what AIB filled in itself on a ticket. `head` is the
+/// seat's head (40 hex) when the ticket was filed, NULL when it could not be read; `about` the
+/// claim a done counts from, the done a review is about; `verdict` a review's `pass` or `fail`;
+/// `checks` the checked fields as JSON, each with its kind.
+const TABLES_V6: &str = "
+CREATE TABLE ticket_checks (
+    ticket  TEXT PRIMARY KEY,
+    item    TEXT NOT NULL,
+    head    TEXT,
+    about   TEXT,
+    verdict TEXT,
+    checks  TEXT NOT NULL,
+    at      TEXT NOT NULL
+);
+CREATE INDEX ticket_checks_of ON ticket_checks (item);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -260,6 +286,7 @@ const REQUEST_COLS: &[&str] = &["who", "req_key", "body_sha", "answer", "at"];
 const ROLE_COLS: &[&str] = &["id", "item", "role", "seat", "active", "set_by", "at"];
 const LINE_COLS: &[&str] = &["item", "n", "rev", "text", "active", "at"];
 const NEED_COLS: &[&str] = &["ticket", "item", "bytes", "at"];
+const CHECK_COLS: &[&str] = &["ticket", "item", "head", "about", "verdict", "checks", "at"];
 const MARK_COLS: &[&str] = &[
     "id",
     "item",
@@ -334,6 +361,12 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 8] = [
         cols: SENDBACK_COLS,
         key: "id = NEW.id",
         since: 5,
+    },
+    AppendOnly {
+        table: "ticket_checks",
+        cols: CHECK_COLS,
+        key: "ticket = NEW.ticket",
+        since: 6,
     },
 ];
 
@@ -435,6 +468,10 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < 5 {
         tx.execute_batch(TABLES_V5)?;
         triggers_of(tx, 5)?;
+    }
+    if from < 6 {
+        tx.execute_batch(TABLES_V6)?;
+        triggers_of(tx, 6)?;
     }
     Ok(())
 }
@@ -936,6 +973,46 @@ pub struct SentBack {
     pub back: SendBackRow,
 }
 
+/// One row of `ticket_checks` (version 6): what AIB filled in itself on the ticket `ticket`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckRow {
+    pub ticket: String,
+    pub item: String,
+    pub head: Option<String>,
+    pub about: Option<String>,
+    pub verdict: Option<String>,
+    pub checks: String,
+}
+
+/// What AIB filled in on a ticket being filed; its ticket and item are the ticket's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewCheck {
+    pub head: Option<String>,
+    pub about: Option<String>,
+    pub verdict: Option<String>,
+    pub checks: String,
+}
+
+/// A step move and the spans it ends and begins, written in one transaction (3.1, 1.1): only
+/// while the item's last step is still `after` (none: it has none) and every span to end still
+/// runs; else nothing of it is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepWrite {
+    pub after: Option<String>,
+    pub step: StepRow,
+    pub close: Vec<SpanClose>,
+    pub open: Vec<NewSpan>,
+}
+
+/// What a ticket brings with it into its transaction (each may be none): a claim's disk space
+/// in bytes, AIB's own checks, and the step it moves.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TicketExtra {
+    pub need: Option<i64>,
+    pub check: Option<NewCheck>,
+    pub step: Option<StepWrite>,
+}
+
 /// Why a write of items, tickets or roles was refused. Nothing of the write is in the file;
 /// the request is, only when the caller's [`Keep`] keeps that refusal under its key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -965,6 +1042,9 @@ pub enum FlowRefused {
     AlreadySkipped,
     /// A line of 怎麼試 named by a number that is not in force (taken off, or never given).
     LineMissing(i64),
+    /// The step a ticket moves was planned on a last step or a running span that changed
+    /// before it was written (3.1): nothing written, the ticket may be filed again.
+    StepMoved,
 }
 
 /// What a write of items, tickets or roles did.
@@ -1482,6 +1562,85 @@ fn last_mark_in(c: &Connection, item: &str) -> rusqlite::Result<Option<ResourceM
         mark_from,
     )
     .optional()
+}
+
+const CHECK_SELECT: &str = "SELECT ticket, item, head, about, verdict, checks FROM ticket_checks";
+
+fn check_from(r: &Row<'_>) -> rusqlite::Result<CheckRow> {
+    Ok(CheckRow {
+        ticket: r.get(0)?,
+        item: r.get(1)?,
+        head: r.get(2)?,
+        about: r.get(3)?,
+        verdict: r.get(4)?,
+        checks: r.get(5)?,
+    })
+}
+
+/// Whether `filer` may file a ticket of `kind` on `item` (1.2): a seat on the items it is named
+/// on for that kind only; a review on a done there is and by another than who filed it. The
+/// step machine asks it before it checks anything (3.1), the transaction again.
+fn may_file_in(
+    c: &Connection,
+    item: &str,
+    kind: TicketKind,
+    filer: &Filer,
+) -> rusqlite::Result<Option<FlowRefused>> {
+    if let Filer::Seat(seat) = filer {
+        let named = match kind {
+            TicketKind::Claim | TicketKind::Done => seats_in(c, item, Role::Write)?,
+            TicketKind::Review => seats_in(c, item, Role::Review)?,
+            TicketKind::Verdict => Vec::new(),
+        };
+        if !named.contains(seat) {
+            return Ok(Some(FlowRefused::NotAssigned));
+        }
+    }
+    let who = filer.who();
+    if kind == TicketKind::Review {
+        match latest_done_in(c, item)? {
+            None => return Ok(Some(FlowRefused::NoDoneTicket)),
+            Some(d) if d.who == who => return Ok(Some(FlowRefused::ReviewerIsAuthor)),
+            Some(_) => {}
+        }
+    }
+    Ok(None)
+}
+
+/// The id of the item's last step move, if it has any.
+fn last_step_in(c: &Connection, item: &str) -> rusqlite::Result<Option<String>> {
+    c.query_row(
+        "SELECT id FROM steps WHERE item = ?1 ORDER BY rowid DESC LIMIT 1",
+        params![item],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// Write `w` in the caller's transaction: `false` when the item's last step is no longer
+/// `w.after` or a span to end no longer runs (the caller then drops the transaction).
+fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
+    if last_step_in(tx, &w.step.item)? != w.after {
+        return Ok(false);
+    }
+    let s = &w.step;
+    tx.execute(
+        "INSERT INTO steps (id, item, from_cell, to_cell, ruleset, ruleset_version, ticket,
+                            prompt, at, journaled)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0)",
+        params![
+            s.id,
+            s.item,
+            s.from_cell,
+            s.to_cell,
+            s.ruleset,
+            s.ruleset_version,
+            s.ticket,
+            s.prompt,
+            s.at
+        ],
+    )?;
+    Ok(chain_in(tx, &w.close, &w.open)? == SpanWrite::Done)
 }
 
 fn side(p: &Path, suffix: &str) -> PathBuf {
@@ -2132,6 +2291,27 @@ impl FlowDb {
         keep: Keep,
         answer: impl FnOnce(&TicketRow) -> String + Send + 'static,
     ) -> Result<Wrote<TicketRow>> {
+        let extra = TicketExtra {
+            need,
+            ..TicketExtra::default()
+        };
+        self.file_ticket_with(t, filer, extra, key, keep, answer)
+    }
+
+    /// [`FlowDb::file_ticket`] with what the ticket brings ([`TicketExtra`], version 6, 3.1):
+    /// the claim's need, AIB's own checks (`ticket_checks`) and the step move it makes with its
+    /// spans, all in the ticket's transaction. A step planned on a last step or a span that
+    /// changed meanwhile is [`FlowRefused::StepMoved`] and nothing is written.
+    pub fn file_ticket_with(
+        &self,
+        t: NewTicket,
+        filer: Filer,
+        extra: TicketExtra,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&TicketRow) -> String + Send + 'static,
+    ) -> Result<Wrote<TicketRow>> {
+        let need = extra.need;
         self.write(move |c| {
             let tx = c.transaction()?;
             if let Some(w) = replay(&tx, &key)? {
@@ -2141,27 +2321,10 @@ impl FlowDb {
             let Some(item) = found else {
                 return refused(tx, &key, keep, FlowRefused::ItemMissing);
             };
-            if let Filer::Seat(seat) = &filer {
-                let named = match t.kind {
-                    TicketKind::Claim | TicketKind::Done => seats_in(&tx, &item.id, Role::Write)?,
-                    TicketKind::Review => seats_in(&tx, &item.id, Role::Review)?,
-                    TicketKind::Verdict => Vec::new(),
-                };
-                if !named.contains(seat) {
-                    return refused(tx, &key, keep, FlowRefused::NotAssigned);
-                }
+            if let Some(r) = may_file_in(&tx, &item.id, t.kind, &filer)? {
+                return refused(tx, &key, keep, r);
             }
             let who = filer.who().to_owned();
-            if t.kind == TicketKind::Review {
-                let done = latest_done_in(&tx, &item.id)?;
-                match done {
-                    None => return refused(tx, &key, keep, FlowRefused::NoDoneTicket),
-                    Some(d) if d.who == who => {
-                        return refused(tx, &key, keep, FlowRefused::ReviewerIsAuthor)
-                    }
-                    Some(_) => {}
-                }
-            }
             let row = TicketRow {
                 id: t.id,
                 project: item.project,
@@ -2177,6 +2340,18 @@ impl FlowDb {
                     "INSERT INTO item_needs (ticket, item, bytes, at) VALUES (?1, ?2, ?3, ?4)",
                     params![row.id, row.item, bytes, row.at],
                 )?;
+            }
+            if let Some(ch) = &extra.check {
+                tx.execute(
+                    "INSERT INTO ticket_checks (ticket, item, head, about, verdict, checks, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![row.id, row.item, ch.head, ch.about, ch.verdict, ch.checks, row.at],
+                )?;
+            }
+            if let Some(w) = &extra.step {
+                if !move_in(&tx, w)? {
+                    return refused(tx, &key, keep, FlowRefused::StepMoved);
+                }
             }
             keep_in(&tx, &key, &answer(&row))?;
             tx.commit()?;
@@ -2475,6 +2650,63 @@ impl FlowDb {
             sendback_from,
         )
         .optional()?)
+    }
+
+    // ---- 3.1: AIB's own checks of a ticket, and a step move with its spans ----
+
+    /// What AIB filled in on the item's tickets, in the order filed.
+    pub fn checks_of(&self, item: &str) -> Result<Vec<CheckRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{CHECK_SELECT} WHERE item = ?1 ORDER BY rowid"))?;
+        let rows = st.query_map(params![item], check_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// What AIB filled in on the ticket `ticket`, if anything.
+    pub fn check(&self, ticket: &str) -> Result<Option<CheckRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{CHECK_SELECT} WHERE ticket = ?1"),
+            params![ticket],
+            check_from,
+        )
+        .optional()?)
+    }
+
+    /// Whether `filer` may file a ticket of `kind` on `item` now (`None`: it may), as the
+    /// ticket's own transaction will ask again.
+    pub fn may_file(
+        &self,
+        item: &str,
+        kind: TicketKind,
+        filer: &Filer,
+    ) -> Result<Option<FlowRefused>> {
+        let c = self.read()?;
+        Ok(may_file_in(&c, item, kind, filer)?)
+    }
+
+    /// The item's last step move, if it has any.
+    pub fn last_step(&self, item: &str) -> Result<Option<StepRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{STEP_SELECT} WHERE item = ?1 ORDER BY rowid DESC LIMIT 1"),
+            params![item],
+            step_from,
+        )
+        .optional()?)
+    }
+
+    /// A step move that rests on no new ticket (a held step going on, 3.4.0; a review's
+    /// send-back is the review's own): all of it, or (`false`) none, as [`StepWrite`] says.
+    pub fn move_step(&self, w: StepWrite) -> Result<bool> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if !move_in(&tx, &w)? {
+                return Ok(false);
+            }
+            tx.commit()?;
+            Ok(true)
+        })
     }
 
     // ---- 甲段其餘 §C (3.4.0): disk space a task needs, and the tasks held for it ----
@@ -3173,7 +3405,8 @@ mod tests {
             | FlowRefused::TreeStale(_)
             | FlowRefused::Cycle
             | FlowRefused::AlreadySkipped
-            | FlowRefused::LineMissing(_) => None,
+            | FlowRefused::LineMissing(_)
+            | FlowRefused::StepMoved => None,
         }
     }
 
@@ -3256,6 +3489,7 @@ mod tests {
         )
         .expect("back to version 1");
         c.execute_batch(DROP_V4).expect("no version 4 tables");
+        c.execute_batch(DROP_V6).expect("no version 6 table");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -3504,6 +3738,7 @@ mod tests {
         )
         .expect("back to version 2");
         c.execute_batch(DROP_V4).expect("no version 4 tables");
+        c.execute_batch(DROP_V6).expect("no version 6 table");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -3719,6 +3954,10 @@ mod tests {
         DROP TRIGGER resource_marks_no_update; DROP TRIGGER resource_marks_no_delete;
         DROP TRIGGER resource_marks_no_reuse; DROP TABLE resource_marks;";
 
+    const DROP_V6: &str = "
+        DROP TRIGGER ticket_checks_no_update; DROP TRIGGER ticket_checks_no_delete;
+        DROP TRIGGER ticket_checks_no_reuse; DROP TABLE ticket_checks;";
+
     fn mark(id: &str, state: &str, since_ms: i64) -> ResourceMark {
         ResourceMark {
             id: id.into(),
@@ -3765,6 +4004,7 @@ mod tests {
         assert!(refused(c.execute("UPDATE item_needs SET bytes = 1", [])));
         assert!(refused(c.execute("DELETE FROM item_needs", [])));
         c.execute_batch(DROP_V4).expect("drop");
+        c.execute_batch(DROP_V6).expect("drop 6");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -3917,6 +4157,7 @@ mod tests {
         assert!(refused(c.execute("UPDATE item_sendbacks SET told = 1", [])));
         assert!(refused(c.execute("DELETE FROM item_sendbacks", [])));
         c.execute_batch(DROP_V5).expect("drop");
+        c.execute_batch(DROP_V6).expect("drop 6");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -3927,5 +4168,128 @@ mod tests {
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
         assert_eq!(table_cols(&c, "item_sendbacks"), SENDBACK_COLS);
         assert_eq!(db.last_sendback("i1").expect("last"), None);
+    }
+
+    fn step_row(id: &str, from: &str, to: &str, ticket: Option<&str>) -> StepRow {
+        StepRow {
+            id: id.into(),
+            item: "i1".into(),
+            from_cell: from.into(),
+            to_cell: to.into(),
+            ruleset: "builtin:general".into(),
+            ruleset_version: 1,
+            ticket: ticket.map(Into::into),
+            prompt: "go".into(),
+            at: "2026-12-11T09:00:00.000Z".into(),
+        }
+    }
+
+    fn work_span(id: &str) -> NewSpan {
+        NewSpan {
+            id: id.into(),
+            run: "task:i1".into(),
+            cell: "code".into(),
+            who: "s1".into(),
+            kind: "work".into(),
+            start_at: "2026-12-11T09:00:00.000Z".into(),
+            ended: None,
+        }
+    }
+
+    fn checked(head: &str) -> NewCheck {
+        NewCheck {
+            head: Some(head.into()),
+            about: None,
+            verdict: None,
+            checks: "{}".into(),
+        }
+    }
+
+    // 39 (3.1 §2, 1.1) a ticket, AIB's checks of it, its step move and the spans it begins are
+    // one transaction: a step planned on a last step that moved writes none of the four; a
+    // version 5 file gets ticket_checks when it opens
+    #[test]
+    fn a_ticket_its_checks_and_its_step_are_written_together_or_not_at_all() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        let head = "a".repeat(40);
+        let t = |id: &str| NewTicket {
+            id: id.into(),
+            item: "i1".into(),
+            kind: TicketKind::Claim,
+            body: "{}".into(),
+            at: "t".into(),
+        };
+        let extra = TicketExtra {
+            need: None,
+            check: Some(checked(&head)),
+            step: Some(StepWrite {
+                after: None,
+                step: step_row("s1", "claim", "code", Some("c1")),
+                close: Vec::new(),
+                open: vec![work_span("sp1")],
+            }),
+        };
+        let w = db
+            .file_ticket_with(t("c1"), Filer::Person, extra, key("c1", "c1"), keep, |r| {
+                r.id.clone()
+            })
+            .expect("file");
+        assert!(matches!(w, Wrote::New(_)), "{w:?}");
+        let ch = db.check("c1").expect("check").expect("a check");
+        assert_eq!(ch.head.as_deref(), Some(head.as_str()), "reason: head_not_full");
+        assert_eq!(db.last_step("i1").expect("step").expect("a step").id, "s1");
+        assert_eq!(db.open_spans().expect("spans").len(), 1);
+        // the same plan again: its last step is s1 now, so nothing of the second is written
+        let stale = TicketExtra {
+            need: None,
+            check: Some(checked(&head)),
+            step: Some(StepWrite {
+                after: None,
+                step: step_row("s2", "claim", "code", Some("c2")),
+                close: Vec::new(),
+                open: vec![work_span("sp2")],
+            }),
+        };
+        let w = db
+            .file_ticket_with(t("c2"), Filer::Person, stale, key("c2", "c2"), keep, |r| {
+                r.id.clone()
+            })
+            .expect("file");
+        assert_eq!(w, Wrote::Refused(FlowRefused::StepMoved));
+        assert!(db.ticket("c2").expect("read").is_none(), "reason: ticket_kept");
+        assert!(db.check("c2").expect("read").is_none(), "reason: check_kept");
+        assert_eq!(db.steps_of("i1").expect("steps").len(), 1, "reason: step_kept");
+        assert_eq!(db.open_spans().expect("spans").len(), 1, "reason: span_kept");
+        assert!(db.request("page:1", "c2").expect("req").is_none());
+        // a move with no ticket: after s1 it is written, after anything else it is not
+        let on = StepWrite {
+            after: Some("s1".into()),
+            step: step_row("s3", "code", "review_other", None),
+            close: Vec::new(),
+            open: Vec::new(),
+        };
+        assert!(db.move_step(on.clone()).expect("move"));
+        assert!(!db.move_step(on).expect("move again"), "reason: stale_move_written");
+        assert_eq!(db.checks_of("i1").expect("checks").len(), 1);
+        drop(db);
+        let c = raw(&p);
+        assert!(refused(c.execute("UPDATE ticket_checks SET head = NULL", [])));
+        assert!(refused(c.execute("DELETE FROM ticket_checks", [])));
+        c.execute_batch(DROP_V6).expect("drop");
+        // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
+        c.pragma_update(None, "user_version", 5).expect("back to 5");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(table_cols(&c, "ticket_checks"), CHECK_COLS);
+        assert!(db.check("c1").expect("read").is_none());
+        assert_eq!(db.steps_of("i1").expect("steps").len(), 2, "reason: rows_lost");
     }
 }

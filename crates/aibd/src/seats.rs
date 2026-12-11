@@ -1423,6 +1423,13 @@ pub async fn archive_as(st: AppState, id: String, by: &'static str) -> Response 
 /// back, nothing changed, a 決定 card opened); 404 / 400 otherwise.
 /// Each merge done leaves `seat.merged_back`.
 pub async fn merge_back(st: AppState, seat_id: String) -> Response {
+    merge_back_expect(st, seat_id, None).await
+}
+
+/// [`merge_back`] of the head the reviews passed (AI Dev Flow 3.1 做法 r3 §5, r2 M2): `expect`
+/// is aibd's own (the head 合回 was lit on, `dev_flow_steps::merge_state`), never a page's; the
+/// head read now not being it is 409 `head_moved` and nothing is merged.
+pub async fn merge_back_expect(st: AppState, seat_id: String, expect: Option<String>) -> Response {
     use crate::seat_worktree::MergeBack as M;
     let conflict = |code: &str, msg: &str, extra: serde_json::Value| {
         let mut body = serde_json::json!({"code": code, "message": msg,
@@ -1481,7 +1488,8 @@ pub async fn merge_back(st: AppState, seat_id: String) -> Response {
     let hooks = seat_git_hooks(st.sessions.private_dir());
     let tree = std::path::PathBuf::from(&meta.cwd);
     let done = tokio::task::spawn_blocking(move || {
-        crate::seat_worktree::merge_back(&tree, &hooks, "aibd 合回", "aibd@aibd.invalid", None)
+        let expect = expect.as_deref();
+        crate::seat_worktree::merge_back(&tree, &hooks, "aibd 合回", "aibd@aibd.invalid", expect)
     })
     .await;
     match done {

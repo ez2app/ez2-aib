@@ -3,8 +3,9 @@
 # AI Dev Flow 6.1, 驗收、不對就退回 (FLOW 甲段其餘 做法 r2 §E; 18992 r1 核過): 不對 (dev_flow_accept
 # verdict not_ok) names at least one line of 怎麼試 in force and what the person saw, else it is
 # refused; it is written with its item_sendbacks row (crates/aib-store/src/flow.rs), its event
-# carries ids and line numbers only (crates/aibd/src/dev_flow.rs), the task is asked back to 寫程式
-# through the step move's seam, and the latest writer, when it is there, gets one note in the
+# carries ids and line numbers only (crates/aibd/src/dev_flow.rs), the step machine moves the task
+# back to code from its review step with the lines in its words (crates/aibd/src/dev_flow_steps.rs),
+# and the latest writer, when it is there, gets one note in the
 # flow's own voice without the person's words (crates/aibd/src/dev_flow_api.rs). The page lights
 # 對 only with every line ticked, sends 不對 only with a line and what was seen, and resends 對
 # only with an approved window's ticket under the same key (apps/web/dist/dev-flow.js).
@@ -19,6 +20,8 @@ ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --e
 kf() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+ks() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \
@@ -40,9 +43,9 @@ ka '            if b.lines.is_some() || b.saw.is_some() {' \
 ka '            let here = s.state != aib_store::ARCHIVED;' \
    '            let here = s.state != aib_store::ARCHIVED || true;' \
    a_writer_not_there_is_not_told_and_the_page_waits
-# FE5 the task is not asked back to 寫程式
-ka '        cx.mover.move_on(&step);' \
-   '        let _ = (cx.mover, &step);' \
+# FE5 the task is not moved back to code (寫程式)
+ka '            Some(steps) => moved_back(steps, &step),' \
+   '            Some(steps) => { let _ = (steps, &step); }' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
 # FE6 the person's words go into the system's voice (R32)
 ka '        text: format!("{head},怎麼試第 {lines} 條沒過,退回單 {id}"),' \
@@ -60,6 +63,10 @@ kf '            if let Some(n) = missing {' \
 kd '                "ticket_id": b.id,' \
    '                "ticket_id": format!("{} {}", b.id, b.saw),' \
    an_event_carries_no_name_and_no_ticket_text
+# FE10 the step back's words leave out the person's 不對: no line, no verdict id (3.1's prompt_of)
+ks '        let person = self.db.last_sendback(item)?.map(|b| Back {' \
+   '        let person = self.db.last_sendback(item)?.filter(|_| false).map(|b| Back {' \
+   a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
 
 # FEP1 對 is lit with a line not ticked
 kp "    ok.disabled = left.length > 0 || ACC.busy;" \

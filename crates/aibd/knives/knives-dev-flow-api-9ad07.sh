@@ -41,16 +41,16 @@ ka '        gate(self.on, self.opened.clone())' \
    '        gate(self.on || true, self.opened.clone())' \
    the_plugin_off_answers_plugin_off_on_every_read_and_act
 # FA7 (5, R26 one way) a seat files on an item it is not named on
-ks '                if !named.contains(seat) {' \
-   '                if false && !named.contains(seat) {' \
+ks '        if !named.contains(seat) {' \
+   '        if false && !named.contains(seat) {' \
    a_seat_files_on_its_own_items_and_never_reviews_its_own_done
 # FA8 (5, R26 the other way) a seat files on none, its own items too
-ks '                if !named.contains(seat) {' \
-   '                if true || !named.contains(seat) {' \
+ks '        if !named.contains(seat) {' \
+   '        if true || !named.contains(seat) {' \
    a_seat_files_on_its_own_items_and_never_reviews_its_own_done
 # FA9 (5) a seat reviews the done ticket it filed
-ks '                    Some(d) if d.who == who => {' \
-   '                    Some(d) if d.who == who && false => {' \
+ks '            Some(d) if d.who == who => return Ok(Some(FlowRefused::ReviewerIsAuthor)),' \
+   '            Some(d) if d.who == who && false => return Ok(Some(FlowRefused::ReviewerIsAuthor)),' \
    a_seat_files_on_its_own_items_and_never_reviews_its_own_done
 # FA10 (6, afb95 L1) the seat is read from the body, not the token
 ka '    file_answer(cx, Filer::Seat(seat.to_owned()), &who, body, fresh)' \

@@ -135,6 +135,20 @@ pub struct Usage {
     pub cost_milli: Option<u64>,
 }
 
+/// Who stands behind a field of a ticket (FLOW 3.1 做法 r3 §2): AIB checked it itself (AIB
+/// 核過), an AI says it (AI 說的: its own words, or a record it wrote, such as the commands
+/// `work_audit` heard), or AIB could not check it (沒辦法核). AIB decides each field's kind; a
+/// kind an AI sends with a ticket is never read (the request's own type refuses the key).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldKind {
+    Checked,
+    Said,
+    Cannot,
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
 /// Written by a newer AIB than this one (`v` above [`V`]).
 pub fn newer(v: u32) -> bool {
     v > V
@@ -384,6 +398,23 @@ mod tests {
         ] {
             assert_eq!(utc_ms(ms).as_deref(), Some(want), "reason: value {ms}");
         }
+    }
+
+    // 12: a field's kind reads back as written; a kind a newer AIB wrote reads as Unknown and is
+    // never written back (3.1 §2)
+    #[test]
+    fn a_field_kind_reads_back_and_an_unknown_one_is_not_written() {
+        for (k, w) in [
+            (FieldKind::Checked, "\"checked\""),
+            (FieldKind::Said, "\"said\""),
+            (FieldKind::Cannot, "\"cannot\""),
+        ] {
+            assert_eq!(serde_json::to_string(&k).unwrap(), w);
+            assert_eq!(serde_json::from_str::<FieldKind>(w).unwrap(), k);
+        }
+        let later: FieldKind = serde_json::from_str("\"vouched\"").unwrap();
+        assert_eq!(later, FieldKind::Unknown);
+        assert!(serde_json::to_string(&later).is_err(), "reason: unknown written");
     }
 
     // 11: outside 1970..=9999 there is no text: refused, not clamped

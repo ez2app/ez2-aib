@@ -149,6 +149,17 @@ fn at_of(row: &SpanRow) -> SpanAt {
     }
 }
 
+/// Spans planned for a step move ([`Keeper::plan_open`]): `close` and `open` go into the move's
+/// own transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Planned {
+    pub close: Vec<SpanClose>,
+    pub open: Vec<NewSpan>,
+    at: String,
+    boot: Option<u64>,
+    work: bool,
+}
+
 /// What the start's joining did: spans joined, and those a write refused (left for later).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Joined {
@@ -329,22 +340,65 @@ impl Keeper {
             .collect();
         let w = self.db.chain(close, open)?;
         if w == SpanWrite::Done {
-            let mut marks = self.marks();
-            for id in &ended {
-                marks.remove(id);
-            }
-            if let Some(b) = now.boot {
-                for id in fresh {
-                    marks.insert(id, Mark { start: b, last: b });
-                }
-            }
-            drop(marks);
-            let mut n = lock(&self.moved);
-            *n = n.wrapping_add(1);
-            drop(n);
-            self.moved_cv.notify_all();
+            self.after_write(&ended, fresh, now.boot);
         }
         Ok(w)
+    }
+
+    /// A chain was written: the ended spans' marks go, those beginning now get one on the boot
+    /// clock, the timer thread looks again.
+    fn after_write(&self, ended: &[String], fresh: Vec<String>, boot: Option<u64>) {
+        let mut marks = self.marks();
+        for id in ended {
+            marks.remove(id);
+        }
+        if let Some(b) = boot {
+            for id in fresh {
+                marks.insert(id, Mark { start: b, last: b });
+            }
+        }
+        drop(marks);
+        let mut n = lock(&self.moved);
+        *n = n.wrapping_add(1);
+        drop(n);
+        self.moved_cv.notify_all();
+    }
+
+    /// [`Keeper::open`] planned only (FLOW 3.1, 1.1): `at.who`'s running spans end now and a span
+    /// of `kind` begins, written by the step move's own transaction with its ticket
+    /// ([`aib_store::flow::StepWrite`]); [`Keeper::planned_written`] once that committed.
+    pub fn plan_open(&self, at: &SpanAt, kind: SpanKind) -> Result<Planned, TimeError> {
+        let now = self.now()?;
+        let open = self.db.open_spans()?;
+        let close: Vec<SpanClose> = open
+            .iter()
+            .filter(|r| r.who == at.who)
+            .map(|r| self.close_now(r, &now, None))
+            .collect();
+        let new = self.new_span(at, kind, &now.at, None)?;
+        Ok(Planned {
+            close,
+            open: vec![new],
+            at: now.at,
+            boot: now.boot,
+            work: kind == SpanKind::Work,
+        })
+    }
+
+    /// The planned spans were written: their marks as [`Keeper::open`] keeps them, and a work
+    /// span starts the `dev_flow.alive` timer.
+    pub fn planned_written(self: &Arc<Self>, p: &Planned) {
+        let ended: Vec<String> = p.close.iter().map(|c| c.id.clone()).collect();
+        let fresh: Vec<String> = p
+            .open
+            .iter()
+            .filter(|s| s.ended.is_none() && s.start_at == p.at)
+            .map(|s| s.id.clone())
+            .collect();
+        self.after_write(&ended, fresh, p.boot);
+        if p.work {
+            self.kick();
+        }
     }
 
     /// At aibd's start, before any ticket: every span a stopped aibd left running is joined

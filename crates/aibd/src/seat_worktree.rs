@@ -1028,6 +1028,29 @@ pub fn names_between(
     names_brought(base_dir, hooks, done, &[claim]).map_err(CannotCheck::Git)
 }
 
+/// 3.1 做法 r3 §3 (18992 r2 N1): whether the file `path` at the full head `head` holds `needle`
+/// (a test file is one with `mod tests` in it), read in the author's repository at `base_dir`
+/// (after [`repo_safe`]; `cat-file blob` runs no filter or textconv), never in the seat's folder.
+pub fn file_has(
+    base_dir: &Path,
+    hooks: &Path,
+    head: &str,
+    path: &str,
+    needle: &str,
+) -> Result<bool, CannotCheck> {
+    let path_ok = !path.is_empty()
+        && !path.starts_with('-')
+        && !path.contains('\0')
+        && !path.contains('\n');
+    if !full_sha(head) || !path_ok {
+        return Err(CannotCheck::BadName);
+    }
+    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;
+    let spec = format!("{head}:{path}");
+    let text = git(base_dir, hooks, &["cat-file", "blob", &spec]).map_err(CannotCheck::Git)?;
+    Ok(text.contains(needle))
+}
+
 /// The one count of what `head` brings into the repository at `dir` ([`merge_back`]'s list and
 /// [`names_between`]'s), in the range `<head> ^<each of not> ^HEAD` (`^HEAD`: what the author's
 /// branch already has is left out):
@@ -1767,6 +1790,32 @@ mod tests {
         std::fs::write(f, file).unwrap();
         g(dir, &["add", "-A"]);
         g(dir, &["commit", "-q", "-m", file]);
+    }
+
+    /// §3 (18992 r2 N1): `mod tests` in a file is read from the kept head in the author's
+    /// repository; a head or a path not of aibd's shape is 沒辦法核
+    #[test]
+    fn a_file_with_mod_tests_is_read_from_the_kept_head() {
+        let (r, _data, hooks, tree) = flow_copy("wt11");
+        let t = "dft_00000000000000dd";
+        std::fs::create_dir_all(tree.join("src")).unwrap();
+        std::fs::write(tree.join("src/a.rs"), "fn a() {}\n#[cfg(test)]\nmod tests {}\n").unwrap();
+        std::fs::write(tree.join("src/b.rs"), "fn b() {}\n").unwrap();
+        g(&tree, &["add", "-A"]);
+        g(&tree, &["commit", "-q", "-m", "two"]);
+        let head = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
+        assert_eq!(file_has(r.path(), &hooks, &head, "src/a.rs", "mod tests"), Ok(true));
+        assert_eq!(file_has(r.path(), &hooks, &head, "src/b.rs", "mod tests"), Ok(false));
+        // the seat's folder changed after the head was kept: the kept head is what is read
+        std::fs::write(tree.join("src/b.rs"), "mod tests {}\n").unwrap();
+        assert_eq!(file_has(r.path(), &hooks, &head, "src/b.rs", "mod tests"), Ok(false));
+        for (h, p) in [("HEAD", "src/a.rs"), (head.as_str(), "-x"), (head.as_str(), "")] {
+            assert_eq!(
+                file_has(r.path(), &hooks, h, p, "mod tests"),
+                Err(CannotCheck::BadName),
+                "reason: shape_taken {h} {p}"
+            );
+        }
     }
 
     /// 3.1 做法 r3 §3, §7 tests 3, 7 (18992 L1), 12: what a hand-in brings is counted in the
