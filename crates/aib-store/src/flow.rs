@@ -64,6 +64,18 @@
 //! spans it ends and begins, or nothing is. Only added, with the same three triggers; a version 5
 //! file only gets the table (a version 4 file gets version 5's first, then this one).
 //!
+//! **Version 12** (FLOW 3.3.5 做法 r3 §6, §8; 18992 r1 M3): `proposals`, a task the person
+//! proposes under a small item (a change of its words is a new `rev` of the same id), and
+//! `estimates`, the minutes the small item's writer gives one rev of it. Neither touches
+//! `items`: a proposal becomes an item only when the person accepts it in the owner's window
+//! ([`FlowDb::accept_proposal`]), so nothing claims it before. An estimate counts only for the
+//! rev it names: the words changed after it, it no longer does. The item an accept writes has
+//! the id [`item_of_proposal`] gives, so a proposal is accepted once. Both only added, with the
+//! same three triggers; an older file only gets the two tables, in the same one transaction as
+//! its `user_version` ([`upgrade`]). Numbered 12 on this branch only (7-11 are other branches'
+//! steps; [`V_PROPOSALS`] is renumbered when they meet). Once a file is at this version an
+//! older aibd does not open it (`Newer`, the file left as it is).
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -74,8 +86,11 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+/// The version that adds `proposals` and `estimates` (3.3.5). 7-11 are other branches' steps:
+/// this one is renumbered when they meet, the steps staying in [`migrate`]'s order.
+pub const V_PROPOSALS: i64 = 12;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = 6;
+pub const FLOW_SCHEMA: i64 = V_PROPOSALS;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -250,6 +265,34 @@ CREATE TABLE ticket_checks (
 CREATE INDEX ticket_checks_of ON ticket_checks (item);
 ";
 
+/// Version [`V_PROPOSALS`] (FLOW 3.3.5 做法 r3 §6): a task proposed under a small item
+/// (`parent`), a row a rev of its words, `who` the page that wrote it; an estimate of one rev of
+/// it by the seat `who`, in minutes, with its reason.
+const TABLES_V12: &str = "
+CREATE TABLE proposals (
+    id          TEXT NOT NULL,
+    rev         INTEGER NOT NULL,
+    project     TEXT NOT NULL,
+    parent      TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    how_to_test TEXT NOT NULL,
+    who         TEXT NOT NULL,
+    at          TEXT NOT NULL,
+    PRIMARY KEY (id, rev)
+);
+CREATE INDEX proposals_of ON proposals (project, parent);
+CREATE TABLE estimates (
+    id           TEXT PRIMARY KEY,
+    proposal     TEXT NOT NULL,
+    proposal_rev INTEGER NOT NULL,
+    minutes      INTEGER NOT NULL,
+    why          TEXT NOT NULL,
+    who          TEXT NOT NULL,
+    at           TEXT NOT NULL
+);
+CREATE INDEX estimates_of ON estimates (proposal);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -299,6 +342,25 @@ const MARK_COLS: &[&str] = &[
     "since_ms",
     "at",
 ];
+const PROPOSAL_COLS: &[&str] = &[
+    "id",
+    "rev",
+    "project",
+    "parent",
+    "name",
+    "how_to_test",
+    "who",
+    "at",
+];
+const ESTIMATE_COLS: &[&str] = &[
+    "id",
+    "proposal",
+    "proposal_rev",
+    "minutes",
+    "why",
+    "who",
+    "at",
+];
 const SENDBACK_COLS: &[&str] = &[
     "id",
     "project",
@@ -313,7 +375,7 @@ const SENDBACK_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 9] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 11] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -367,6 +429,18 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 9] = [
         cols: CHECK_COLS,
         key: "ticket = NEW.ticket",
         since: 6,
+    },
+    AppendOnly {
+        table: "proposals",
+        cols: PROPOSAL_COLS,
+        key: "id = NEW.id AND rev = NEW.rev",
+        since: V_PROPOSALS,
+    },
+    AppendOnly {
+        table: "estimates",
+        cols: ESTIMATE_COLS,
+        key: "id = NEW.id",
+        since: V_PROPOSALS,
     },
 ];
 
@@ -472,6 +546,10 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < 6 {
         tx.execute_batch(TABLES_V6)?;
         triggers_of(tx, 6)?;
+    }
+    if from < V_PROPOSALS {
+        tx.execute_batch(TABLES_V12)?;
+        triggers_of(tx, V_PROPOSALS)?;
     }
     Ok(())
 }
@@ -1016,6 +1094,98 @@ pub struct TicketExtra {
     pub step: Option<StepWrite>,
 }
 
+/// A proposal's id: this and 16 hex digits (aibd gives it).
+pub const PROPOSAL_ID_PREFIX: &str = "dfq_";
+/// The prefix of the items aibd writes (`dev_flow_api::ITEM_ID_PREFIX`, a test holds them
+/// the same).
+pub const ITEM_PREFIX: &str = "dfi_";
+
+/// The id of the item a proposal becomes when it is accepted: its own digits under the item
+/// prefix. The item there already is the proposal accepted ([`FlowRefused::AlreadyAccepted`]).
+pub fn item_of_proposal(proposal: &str) -> String {
+    let digits = proposal
+        .strip_prefix(PROPOSAL_ID_PREFIX)
+        .unwrap_or(proposal);
+    format!("{ITEM_PREFIX}{digits}")
+}
+
+/// A task proposed under a small item (`parent`, level 1); its project is the parent's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewProposal {
+    pub id: String,
+    pub parent: String,
+    pub name: String,
+    pub how_to_test: String,
+    pub who: String,
+}
+
+/// A proposal's words changed, if it is still at `rev`: a new row at the next rev.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalEdit {
+    pub id: String,
+    pub rev: i64,
+    pub name: String,
+    pub how_to_test: String,
+    pub who: String,
+}
+
+/// An estimate of one rev of a proposal, by the seat `who`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewEstimate {
+    pub id: String,
+    pub proposal: String,
+    pub proposal_rev: i64,
+    pub minutes: i64,
+    pub why: String,
+    pub who: String,
+}
+
+/// One estimate as the file holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EstimateRow {
+    pub id: String,
+    pub proposal: String,
+    pub proposal_rev: i64,
+    pub minutes: i64,
+    pub why: String,
+    pub who: String,
+    pub at: String,
+}
+
+/// A proposal at its latest rev, its latest estimate (of any rev: it counts only when its
+/// `proposal_rev` is `rev`) and the item it became, once accepted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalRow {
+    pub id: String,
+    pub rev: i64,
+    pub project: String,
+    pub parent: String,
+    pub name: String,
+    pub how_to_test: String,
+    pub who: String,
+    pub at: String,
+    pub estimate: Option<EstimateRow>,
+    pub accepted: Option<String>,
+}
+
+impl ProposalRow {
+    /// Estimated for the words it has now: the only state it may be accepted in.
+    pub fn estimated(&self) -> bool {
+        self.estimate
+            .as_ref()
+            .is_some_and(|e| e.proposal_rev == self.rev)
+    }
+}
+
+/// The person's accept of a proposal at `rev`, with the estimate the owner's window showed:
+/// another rev or a later estimate since is refused and nothing is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalAccept {
+    pub proposal: String,
+    pub rev: i64,
+    pub estimate: String,
+}
+
 /// Why a write of items, tickets or roles was refused. Nothing of the write is in the file;
 /// the request is, only when the caller's [`Keep`] keeps that refusal under its key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1048,6 +1218,17 @@ pub enum FlowRefused {
     /// The step a ticket moves was planned on a last step or a running span that changed
     /// before it was written (3.1): nothing written, the ticket may be filed again.
     StepMoved,
+    /// A task proposed under a small item the person already accepted (3.3.5: back to the
+    /// discussion to add more).
+    ItemDone,
+    /// A proposal under an item that is not a small item (level 1).
+    NotSmallItem,
+    /// No such proposal.
+    ProposalMissing,
+    /// A proposal accepted (or estimated, or changed) after it became an item.
+    AlreadyAccepted,
+    /// A proposal accepted with no estimate of the words it has now.
+    NotEstimated,
 }
 
 /// What a write of items, tickets or roles did.
@@ -2765,6 +2946,397 @@ impl FlowDb {
     }
 }
 
+// ---- version 12: proposals and estimates (3.3.5), and what the tree reads (3.3.1, 3.3.6) ----
+
+/// The verdict 對 as a verdict ticket's body says it (`dev_flow_api::VERDICT_OK`, a test holds
+/// them the same).
+pub const VERDICT_PASS: &str = "ok";
+
+const PROPOSAL_SELECT: &str =
+    "SELECT id, rev, project, parent, name, how_to_test, who, at FROM proposals";
+const ESTIMATE_SELECT: &str =
+    "SELECT id, proposal, proposal_rev, minutes, why, who, at FROM estimates";
+
+fn proposal_from(r: &Row<'_>) -> rusqlite::Result<ProposalRow> {
+    Ok(ProposalRow {
+        id: r.get(0)?,
+        rev: r.get(1)?,
+        project: r.get(2)?,
+        parent: r.get(3)?,
+        name: r.get(4)?,
+        how_to_test: r.get(5)?,
+        who: r.get(6)?,
+        at: r.get(7)?,
+        estimate: None,
+        accepted: None,
+    })
+}
+
+fn estimate_from(r: &Row<'_>) -> rusqlite::Result<EstimateRow> {
+    Ok(EstimateRow {
+        id: r.get(0)?,
+        proposal: r.get(1)?,
+        proposal_rev: r.get(2)?,
+        minutes: r.get(3)?,
+        why: r.get(4)?,
+        who: r.get(5)?,
+        at: r.get(6)?,
+    })
+}
+
+/// A proposal at its latest rev, with its latest estimate and the item it became (if any).
+fn proposal_in(c: &Connection, id: &str) -> rusqlite::Result<Option<ProposalRow>> {
+    let found = c
+        .query_row(
+            &format!("{PROPOSAL_SELECT} WHERE id = ?1 ORDER BY rev DESC LIMIT 1"),
+            params![id],
+            proposal_from,
+        )
+        .optional()?;
+    let Some(mut row) = found else {
+        return Ok(None);
+    };
+    row.estimate = c
+        .query_row(
+            &format!("{ESTIMATE_SELECT} WHERE proposal = ?1 ORDER BY rowid DESC LIMIT 1"),
+            params![id],
+            estimate_from,
+        )
+        .optional()?;
+    let item = item_of_proposal(id);
+    row.accepted = c
+        .query_row(
+            "SELECT id FROM items WHERE id = ?1",
+            params![item],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(Some(row))
+}
+
+fn insert_proposal(tx: &Transaction<'_>, r: &ProposalRow) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO proposals (id, rev, project, parent, name, how_to_test, who, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![r.id, r.rev, r.project, r.parent, r.name, r.how_to_test, r.who, r.at],
+    )
+}
+
+/// Whether the person accepted `item`: its last verdict, filed after its latest done ticket,
+/// is 對; or every item under it not put aside is (at least one). A body that is not JSON is
+/// no 對.
+fn done_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
+    let (verdict, done) = (TicketKind::Verdict.as_str(), TicketKind::Done.as_str());
+    let said: Option<String> = c
+        .query_row(
+            "SELECT CASE WHEN json_valid(body) THEN json_extract(body, '$.verdict') END
+             FROM tickets
+             WHERE item = ?1 AND kind = ?2
+               AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM tickets
+                            WHERE item = ?1 AND kind = ?3)
+             ORDER BY rowid DESC LIMIT 1",
+            params![item, verdict, done],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten();
+    if said.as_deref() == Some(VERDICT_PASS) {
+        return Ok(true);
+    }
+    let kids: Vec<String> = {
+        let mut st = c.prepare("SELECT id FROM items WHERE parent = ?1 AND skip_at IS NULL")?;
+        let rows = st.query_map(params![item], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    if kids.is_empty() {
+        return Ok(false);
+    }
+    for k in &kids {
+        if !done_in(c, k)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Why a task may not be proposed (or accepted) under `parent` now: not a small item, put
+/// aside, or accepted already (3.3.5: back to the discussion to add more).
+fn proposable(c: &Connection, parent: &ItemRow) -> rusqlite::Result<Option<FlowRefused>> {
+    if parent.level != 1 {
+        return Ok(Some(FlowRefused::NotSmallItem));
+    }
+    if parent.skip_at.is_some() {
+        return Ok(Some(FlowRefused::AlreadySkipped));
+    }
+    if done_in(c, &parent.id)? {
+        return Ok(Some(FlowRefused::ItemDone));
+    }
+    Ok(None)
+}
+
+impl FlowDb {
+    /// Propose a task under the small item `p.parent` (3.3.5), rev 1, in the parent's project.
+    /// Nothing is added to `items`: a proposal is no task until it is accepted.
+    pub fn propose(
+        &self,
+        p: NewProposal,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ProposalRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ProposalRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(parent) = item_in(&tx, &p.parent)? else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            if let Some(why) = proposable(&tx, &parent)? {
+                return refused(tx, &key, keep, why);
+            }
+            let row = ProposalRow {
+                id: p.id,
+                rev: 1,
+                project: parent.project,
+                parent: parent.id,
+                name: p.name,
+                how_to_test: test_lines(&p.how_to_test).join("\n"),
+                who: p.who,
+                at: key.at.clone(),
+                estimate: None,
+                accepted: None,
+            };
+            insert_proposal(&tx, &row)?;
+            let row = proposal_in(&tx, &row.id)?.ok_or(StoreError::Invalid("not proposed"))?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// Change a proposal's words if it is still at `e.rev` (else `Stale` with the rev now): a
+    /// new row at the next rev, so an estimate of the old words no longer counts.
+    pub fn edit_proposal(
+        &self,
+        e: ProposalEdit,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ProposalRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ProposalRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(now) = proposal_in(&tx, &e.id)? else {
+                return refused(tx, &key, keep, FlowRefused::ProposalMissing);
+            };
+            if now.accepted.is_some() {
+                return refused(tx, &key, keep, FlowRefused::AlreadyAccepted);
+            }
+            if now.rev != e.rev {
+                return refused(tx, &key, keep, FlowRefused::Stale(now.rev));
+            }
+            let Some(parent) = item_in(&tx, &now.parent)? else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            if let Some(why) = proposable(&tx, &parent)? {
+                return refused(tx, &key, keep, why);
+            }
+            let row = ProposalRow {
+                rev: now.rev + 1,
+                name: e.name,
+                how_to_test: test_lines(&e.how_to_test).join("\n"),
+                who: e.who,
+                at: key.at.clone(),
+                estimate: None,
+                accepted: None,
+                ..now
+            };
+            insert_proposal(&tx, &row)?;
+            let row = proposal_in(&tx, &row.id)?.ok_or(StoreError::Invalid("not changed"))?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// The minutes a seat gives one rev of a proposal: only a seat named to write the small
+    /// item it is under (`NotAssigned`), only for the rev it has now (`Stale`).
+    pub fn estimate(
+        &self,
+        e: NewEstimate,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&EstimateRow) -> String + Send + 'static,
+    ) -> Result<Wrote<EstimateRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(now) = proposal_in(&tx, &e.proposal)? else {
+                return refused(tx, &key, keep, FlowRefused::ProposalMissing);
+            };
+            if !seats_in(&tx, &now.parent, Role::Write)?.contains(&e.who) {
+                return refused(tx, &key, keep, FlowRefused::NotAssigned);
+            }
+            if now.accepted.is_some() {
+                return refused(tx, &key, keep, FlowRefused::AlreadyAccepted);
+            }
+            if now.rev != e.proposal_rev {
+                return refused(tx, &key, keep, FlowRefused::Stale(now.rev));
+            }
+            let row = EstimateRow {
+                id: e.id,
+                proposal: e.proposal,
+                proposal_rev: e.proposal_rev,
+                minutes: e.minutes,
+                why: e.why,
+                who: e.who,
+                at: key.at.clone(),
+            };
+            tx.execute(
+                "INSERT INTO estimates (id, proposal, proposal_rev, minutes, why, who, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    row.id,
+                    row.proposal,
+                    row.proposal_rev,
+                    row.minutes,
+                    row.why,
+                    row.who,
+                    row.at
+                ],
+            )?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// The person's accept (3.3.5, after the owner's window): only now is the task written to
+    /// `items`, under its small item, last of its siblings, with the estimate's minutes, and
+    /// the project's `tree_rev` moves on. Refused, nothing written: another rev (`Stale`), no
+    /// estimate of these words or not the one the window showed (`NotEstimated`), accepted
+    /// before (`AlreadyAccepted`), the small item put aside or accepted since.
+    pub fn accept_proposal(
+        &self,
+        a: ProposalAccept,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ItemRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(now) = proposal_in(&tx, &a.proposal)? else {
+                return refused(tx, &key, keep, FlowRefused::ProposalMissing);
+            };
+            if now.accepted.is_some() {
+                return refused(tx, &key, keep, FlowRefused::AlreadyAccepted);
+            }
+            if now.rev != a.rev {
+                return refused(tx, &key, keep, FlowRefused::Stale(now.rev));
+            }
+            let shown = now.estimate.as_ref().filter(|e| e.id == a.estimate);
+            let Some(minutes) = shown.filter(|_| now.estimated()).map(|e| e.minutes) else {
+                return refused(tx, &key, keep, FlowRefused::NotEstimated);
+            };
+            let Some(parent) = item_in(&tx, &now.parent)? else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            if let Some(why) = proposable(&tx, &parent)? {
+                return refused(tx, &key, keep, why);
+            }
+            let id = item_of_proposal(&now.id);
+            let ord: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(ord), 0) + 1 FROM items WHERE parent = ?1",
+                params![parent.id],
+                |r| r.get(0),
+            )?;
+            tx.execute(
+                &format!(
+                    "INSERT INTO items ({ITEM_COLS}) VALUES
+                     (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, NULL, NULL, NULL, 1)"
+                ),
+                params![
+                    id,
+                    parent.project,
+                    parent.id,
+                    parent.level + 1,
+                    ord,
+                    now.name,
+                    now.how_to_test,
+                    minutes
+                ],
+            )?;
+            let lines: Vec<TestEdit> = test_lines(&now.how_to_test)
+                .into_iter()
+                .map(|t| TestEdit {
+                    n: None,
+                    text: t.to_owned(),
+                })
+                .collect();
+            if write_lines(&tx, &id, 1, &key.at, &lines)?.is_err() {
+                return Err(StoreError::Invalid("an accepted task's lines were refused"));
+            }
+            tx.execute(
+                "UPDATE projects SET tree_rev = tree_rev + 1
+                 WHERE id = (SELECT project FROM items WHERE id = ?1)",
+                params![id],
+            )?;
+            let row = item_in(&tx, &id)?.ok_or(StoreError::Invalid("task not written"))?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// One proposal at its latest rev.
+    pub fn proposal(&self, id: &str) -> Result<Option<ProposalRow>> {
+        let c = self.read()?;
+        Ok(proposal_in(&c, id)?)
+    }
+
+    /// A project's proposals at their latest revs, in the order first proposed.
+    pub fn proposals_of(&self, project: &str) -> Result<Vec<ProposalRow>> {
+        let c = self.read()?;
+        let ids: Vec<String> = {
+            let mut st = c.prepare(
+                "SELECT id FROM proposals WHERE project = ?1 GROUP BY id ORDER BY MIN(rowid)",
+            )?;
+            let rows = st.query_map(params![project], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            out.extend(proposal_in(&c, &id)?);
+        }
+        Ok(out)
+    }
+
+    /// Whether the person accepted `item` (see [`done_in`]).
+    pub fn done(&self, item: &str) -> Result<bool> {
+        let c = self.read()?;
+        Ok(done_in(&c, item)?)
+    }
+
+    /// When a step of any item of `project` last moved; none: no step yet (3.3.6 最後更新).
+    pub fn last_step_at(&self, project: &str) -> Result<Option<String>> {
+        let c = self.read()?;
+        let at: Option<String> = c.query_row(
+            "SELECT MAX(s.at) FROM steps s JOIN items i ON i.id = s.item WHERE i.project = ?1",
+            params![project],
+            |r| r.get(0),
+        )?;
+        Ok(at)
+    }
+}
+
 impl Drop for FlowDb {
     fn drop(&mut self) {
         drop(self.tx.take());
@@ -3399,7 +3971,12 @@ mod tests {
             | FlowRefused::Cycle
             | FlowRefused::AlreadySkipped
             | FlowRefused::LineMissing(_)
-            | FlowRefused::StepMoved => None,
+            | FlowRefused::StepMoved
+            | FlowRefused::ItemDone
+            | FlowRefused::NotSmallItem
+            | FlowRefused::ProposalMissing
+            | FlowRefused::AlreadyAccepted
+            | FlowRefused::NotEstimated => None,
         }
     }
 
@@ -3483,6 +4060,7 @@ mod tests {
         .expect("back to version 1");
         c.execute_batch(DROP_V4).expect("no version 4 tables");
         c.execute_batch(DROP_V6).expect("no version 6 table");
+        c.execute_batch(DROP_V12).expect("no version 12 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -3732,6 +4310,7 @@ mod tests {
         .expect("back to version 2");
         c.execute_batch(DROP_V4).expect("no version 4 tables");
         c.execute_batch(DROP_V6).expect("no version 6 table");
+        c.execute_batch(DROP_V12).expect("no version 12 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -4000,6 +4579,7 @@ mod tests {
         assert!(refused(c.execute("DELETE FROM item_needs", [])));
         c.execute_batch(DROP_V4).expect("drop");
         c.execute_batch(DROP_V6).expect("drop 6");
+        c.execute_batch(DROP_V12).expect("no version 12 tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -4156,6 +4736,7 @@ mod tests {
         assert!(refused(c.execute("DELETE FROM item_sendbacks", [])));
         c.execute_batch(DROP_V5).expect("drop");
         c.execute_batch(DROP_V6).expect("drop 6");
+        c.execute_batch(DROP_V12).expect("no version 12 tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -4300,6 +4881,7 @@ mod tests {
         ));
         assert!(refused(c.execute("DELETE FROM ticket_checks", [])));
         c.execute_batch(DROP_V6).expect("drop");
+        c.execute_batch(DROP_V12).expect("no version 12 tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -4316,5 +4898,226 @@ mod tests {
             2,
             "reason: rows_lost"
         );
+    }
+
+    // ---- version 12 (3.3.5 做法 r3 §6, §8) ----
+
+    const DROP_V12: &str = "
+        DROP TRIGGER proposals_no_update; DROP TRIGGER proposals_no_delete;
+        DROP TRIGGER proposals_no_reuse; DROP TABLE proposals;
+        DROP TRIGGER estimates_no_update; DROP TRIGGER estimates_no_delete;
+        DROP TRIGGER estimates_no_reuse; DROP TABLE estimates;";
+
+    fn proposal(id: &str, parent: &str) -> NewProposal {
+        NewProposal {
+            id: id.into(),
+            parent: parent.into(),
+            name: format!("task {id}"),
+            how_to_test: "open it\nsee the pear".into(),
+            who: "page:1".into(),
+        }
+    }
+
+    fn proposed(db: &FlowDb, p: NewProposal, k: &str) -> Wrote<ProposalRow> {
+        db.propose(p, key(k, k), keep, |r| r.id.clone())
+            .expect("propose")
+    }
+
+    fn estimated(db: &FlowDb, id: &str, rev: i64, who: &str) -> Wrote<EstimateRow> {
+        let e = NewEstimate {
+            id: format!("e-{id}-{rev}-{who}"),
+            proposal: "q1".into(),
+            proposal_rev: rev,
+            minutes: 45,
+            why: "one file".into(),
+            who: who.into(),
+        };
+        let k = e.id.clone();
+        db.estimate(e, key(&k, &k), keep, |r| r.id.clone())
+            .expect("estimate")
+    }
+
+    fn accepted(db: &FlowDb, rev: i64, estimate: &str, k: &str) -> Wrote<ItemRow> {
+        let a = ProposalAccept {
+            proposal: "q1".into(),
+            rev,
+            estimate: estimate.into(),
+        };
+        db.accept_proposal(a, key(k, k), keep, |r| r.id.clone())
+            .expect("accept")
+    }
+
+    fn items_now(db: &FlowDb) -> Vec<String> {
+        let t = db.tree("p1").expect("tree").expect("project");
+        t.items.into_iter().map(|i| i.id).collect()
+    }
+
+    // 40 (3.3.5 18992 M3, 做法 r3 §8) a version 6 file with rows opens at version 12: every
+    // old row as it was, the two new tables with their triggers, in one transaction
+    #[test]
+    fn a_version_6_file_gets_proposals_and_estimates_and_keeps_its_rows() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        added(add(&db, new_item("i2", Some("i1"))));
+        let before = db.tree("p1").expect("tree");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_V12).expect("no version 12 tables");
+        c.pragma_update(None, "user_version", 6).expect("back to 6");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(V_PROPOSALS, FLOW_SCHEMA);
+        assert_eq!(table_cols(&c, "proposals"), PROPOSAL_COLS);
+        assert_eq!(table_cols(&c, "estimates"), ESTIMATE_COLS);
+        for t in ["proposals", "estimates"] {
+            let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
+            assert!(reuse.contains("append_only"), "reason: no_reuse_trigger {t}");
+        }
+        assert_eq!(db.tree("p1").expect("tree"), before, "reason: rows_changed");
+        // only added: a proposal row is never changed or taken away
+        role(&db, "r1", Role::Write, "s1", true);
+        let w = proposed(&db, proposal("q1", "i1"), "k1");
+        assert!(matches!(w, Wrote::New(_)), "{w:?}");
+        assert!(refused(c.execute("UPDATE proposals SET name = 'x'", [])));
+        assert!(refused(c.execute("DELETE FROM proposals", [])));
+    }
+
+    // 41 (做法 r3 §8) an upgrade that fails half way leaves the version it had and no table of
+    // the new one; the file opens once what stopped it is gone
+    #[test]
+    fn an_upgrade_that_fails_half_way_leaves_the_old_version_and_no_new_table() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_V12).expect("no version 12 tables");
+        // proposals is made first; a table already named estimates stops the second CREATE
+        c.execute_batch("CREATE TABLE estimates (x INTEGER); PRAGMA user_version = 6;")
+            .expect("in the way");
+        drop(c);
+        assert!(matches!(refused_with(&p), FlowOpenError::Sqlite(_)));
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, 6, "reason: version_moved_on_a_failed_upgrade");
+        let made: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'proposals%'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("master");
+        assert_eq!(made, 0, "reason: half_an_upgrade_left");
+        c.execute_batch("DROP TABLE estimates;").expect("out of the way");
+        drop(c);
+        let db = open_at(&p);
+        assert_eq!(items_now(&db), ["i1"], "reason: rows_lost");
+    }
+
+    // 42 (3.3.5) a proposal is no item until it is accepted, with an estimate of the words it
+    // has now by a seat that writes its small item; accepted once, under its small item
+    #[test]
+    fn a_proposal_becomes_a_task_only_when_accepted_with_an_estimate_of_its_words() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        role(&db, "r1", Role::Write, "s1", true);
+        let w = proposed(&db, proposal("q1", "i1"), "k1");
+        let Wrote::New(q) = w else {
+            panic!("not proposed: {w:?}");
+        };
+        assert_eq!((q.rev, q.project.as_str()), (1, "p1"));
+        assert_eq!(items_now(&db), ["i1"], "reason: a_proposal_is_an_item");
+        // no estimate yet
+        let none = accepted(&db, 1, "e-q1-1-s1", "a1");
+        assert_eq!(none, Wrote::Refused(FlowRefused::NotEstimated));
+        // a seat not named to write the small item
+        let other = estimated(&db, "q1", 1, "s2");
+        assert_eq!(other, Wrote::Refused(FlowRefused::NotAssigned));
+        assert!(matches!(estimated(&db, "q1", 1, "s1"), Wrote::New(_)));
+        assert!(db.proposal("q1").expect("read").expect("q1").estimated());
+        // the words changed: the estimate of rev 1 no longer counts
+        let e = ProposalEdit {
+            id: "q1".into(),
+            rev: 1,
+            name: "task q1, two pears".into(),
+            how_to_test: "open it".into(),
+            who: "page:1".into(),
+        };
+        let w = db
+            .edit_proposal(e, key("k2", "k2"), keep, |r| r.id.clone())
+            .expect("edit");
+        assert!(
+            matches!(&w, Wrote::New(r) if r.rev == 2 && !r.estimated()),
+            "{w:?}"
+        );
+        let old = accepted(&db, 2, "e-q1-1-s1", "a2");
+        assert_eq!(old, Wrote::Refused(FlowRefused::NotEstimated));
+        let stale = estimated(&db, "q1", 1, "s1");
+        assert_eq!(stale, Wrote::Refused(FlowRefused::Stale(2)));
+        assert!(matches!(estimated(&db, "q1", 2, "s1"), Wrote::New(_)));
+        assert_eq!(items_now(&db), ["i1"], "reason: an_estimate_is_an_item");
+        // accepted at rev 2 with that estimate: the task under i1, the estimate's minutes
+        let w = accepted(&db, 2, "e-q1-2-s1", "a3");
+        let Wrote::New(task) = w else {
+            panic!("not accepted: {w:?}");
+        };
+        assert_eq!(task.id, item_of_proposal("q1"));
+        assert_eq!(
+            (task.parent.as_deref(), task.level, task.est_min),
+            (Some("i1"), 2, Some(45))
+        );
+        assert_eq!(task.tests.len(), 1, "reason: lines_not_written");
+        assert_eq!(items_now(&db), ["i1", task.id.as_str()]);
+        let again = accepted(&db, 2, "e-q1-2-s1", "a4");
+        assert_eq!(again, Wrote::Refused(FlowRefused::AlreadyAccepted));
+        let q = db.proposal("q1").expect("read").expect("q1");
+        assert_eq!(q.accepted.as_deref(), Some(task.id.as_str()));
+    }
+
+    // 43 (3.3.5) a task is proposed under a small item only, not one put aside or accepted
+    #[test]
+    fn a_task_is_proposed_under_an_open_small_item_only() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        added(add(&db, new_item("i2", Some("i1"))));
+        let under_task = proposed(&db, proposal("q2", "i2"), "k1");
+        assert_eq!(under_task, Wrote::Refused(FlowRefused::NotSmallItem));
+        let nowhere = proposed(&db, proposal("q3", "i9"), "k2");
+        assert_eq!(nowhere, Wrote::Refused(FlowRefused::ItemMissing));
+        // the small item accepted (對 on its latest done ticket): back to the discussion
+        assert!(!db.done("i1").expect("done"));
+        done_on_i1(&db, "d1");
+        let t = NewTicket {
+            id: "v1".into(),
+            item: "i1".into(),
+            kind: TicketKind::Verdict,
+            body: format!(r#"{{"verdict":"{VERDICT_PASS}","done_ticket":"d1"}}"#),
+            at: "t".into(),
+        };
+        let w = db
+            .verdict(t, "d1".into(), key("v1", "v1"), keep, |r| r.id.clone())
+            .expect("verdict");
+        assert!(matches!(w, Wrote::New(_)), "{w:?}");
+        assert!(db.done("i1").expect("done"), "reason: ok_not_done");
+        let late = proposed(&db, proposal("q4", "i1"), "k3");
+        assert_eq!(late, Wrote::Refused(FlowRefused::ItemDone));
+        // a done ticket after the 對 opens it again
+        done_on_i1(&db, "d2");
+        assert!(!db.done("i1").expect("done"), "reason: old_ok_counts");
+        assert!(db.proposals_of("p1").expect("list").is_empty());
     }
 }
