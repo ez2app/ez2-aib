@@ -128,6 +128,7 @@ pub mod site_bind_page;
 pub mod site_bind_watch;
 pub mod site_push;
 pub mod site_seat;
+pub mod site_login;
 pub mod ssh_key_page;
 // DESIGN-plugins-perf-clean-ebab8-1127 §C: the built-in plugin disk-clean (clean_scan / clean_apply / clean_empty)
 pub mod disk_clean;
