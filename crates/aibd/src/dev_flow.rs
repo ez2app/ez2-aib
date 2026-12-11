@@ -28,7 +28,8 @@
 use crate::api::AppState;
 use crate::guard::{request_id, Caller};
 use aib_core::flowrec::event::{
-    AI_LANG_CHANGED, PROJECT_CREATED, RULEBOOK_CHANGED, SENT_BACK, STEP_MOVED, TICKET_FILED,
+    AI_LANG_CHANGED, PROJECT_CREATED, RULEBOOK_ASSIGNED, RULEBOOK_CHANGED, RULEBOOK_LIST_CHANGED,
+    SENT_BACK, STEP_MOVED, TICKET_FILED,
 };
 use aib_store::flow::{Created, FlowDb, FlowTable, NewProject, ProjectRow, Request, Unjournaled};
 use aib_store::{NewEvent, Store, StoreError};
@@ -289,6 +290,50 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
             });
             let ev = flow_event(row.table, &s.id, &s.project, AI_LANG_CHANGED, &s.at, payload);
             Ok(Some(ev))
+        }
+        // FLOW 2.2: a rulebook named for a project or an item, ids only
+        FlowTable::Assigns => {
+            let Some(a) = db.assign_row(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": a.project,
+                "assign_id": a.id,
+                "target_id": a.target,
+                "rulebook_id": a.rulebook,
+                "at": a.at,
+            });
+            let ev = flow_event(
+                row.table,
+                &a.id,
+                &a.project,
+                RULEBOOK_ASSIGNED,
+                &a.at,
+                payload,
+            );
+            Ok(Some(ev))
+        }
+        // FLOW 2.2: the list changed (a name, a delete, an undelete), on the rulebook's own
+        // aggregate; its id only (never the name: the page reads the list again)
+        FlowTable::Names | FlowTable::Marks => {
+            let got = if row.table == FlowTable::Names {
+                db.name_row(&row.id)?.map(|n| (n.rulebook, n.at))
+            } else {
+                db.rb_mark_row(&row.id)?.map(|m| (m.rulebook, m.at))
+            };
+            let Some((rulebook, at)) = got else {
+                return Ok(None);
+            };
+            Ok(Some(NewEvent {
+                event_id: aib_store::flow::event_id(row.table, &row.id),
+                aggregate_type: AGGREGATE_RULEBOOK.into(),
+                aggregate_id: format!("{RULEBOOK_PREFIX}{rulebook}"),
+                sequence: 1,
+                event_type: RULEBOOK_LIST_CHANGED.into(),
+                correlation_id: None,
+                occurred_at: at.clone(),
+                payload: json!({ "rulebook_id": rulebook, "at": at }),
+            }))
         }
     }
 }

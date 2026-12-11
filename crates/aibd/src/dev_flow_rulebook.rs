@@ -22,14 +22,14 @@
 //! The words of the built-in sentences are [`WORDS`] here, four languages each (R22), the same
 //! as `docs/i18n/GLOSSARY-aib2.json` has them (`tests::every_word_is_in_the_glossary_as_here`).
 
-use aib_store::flow::{Cell, Line, Rule, Scope};
+use aib_store::flow::{BackfillRow, Cell, ItemRow, Line, Row8, Rule, RulebookRow, Scope, Snapshot};
 use serde::Deserialize;
 use serde_json::Value;
 
 pub use aib_store::flow::{BUILTIN_GENERAL, RULEBOOK_GENERAL};
 
-/// Every kind a cell may be (2.1; 2.4 adds the person's own).
-pub const KINDS: [&str; 8] = [
+/// Every kind a cell may be (2.1; 2.2 adds 你審, `review_person`; 2.4 the person's own).
+pub const KINDS: [&str; 9] = [
     "claim",
     "plan",
     "review_plan",
@@ -37,6 +37,7 @@ pub const KINDS: [&str; 8] = [
     "hand_in",
     "review_self",
     "review_other",
+    "review_person",
     "lookback",
 ];
 /// The fixed kinds, in the order every rulebook keeps them (spec 10.1, 10.2).
@@ -61,6 +62,8 @@ pub const AI_LANG_DEFAULT: &str = "zh-TW";
 pub const LABEL_TODO: &str = "ui.devflow.rule.label.todo";
 pub const LABEL_THIS: &str = "ui.devflow.rule.label.this";
 pub const LABEL_EVERY: &str = "ui.devflow.rule.label.every";
+/// The frame of a task's own added rules (2.2 §3).
+pub const LABEL_EXTRA: &str = "ui.devflow.rule.label.extra";
 /// The two rules every step keeps (spec 10.1).
 pub const ALWAYS: [&str; 2] = [
     "ui.devflow.rule.always.guess",
@@ -75,6 +78,8 @@ pub type Word = (&'static str, [&'static str; 4]);
 /// The words of the built-in rulebook, its cells' names and the frame of the composed words.
 pub const WORDS: &[Word] = &[
     ("ui.devflow.rulebook.general", ["一般開發", "General development", "一般開発", "일반 개발"]),
+    ("ui.devflow.rulebook.fast", ["快速通道", "Fast lane", "高速レーン", "빠른 길"]),
+    ("ui.devflow.rulebook.strict", ["嚴格", "Strict", "厳格", "엄격"]),
     ("ui.devflow.cell.claim", ["領任務", "Claim the task", "タスクを受け取る", "작업 받기"]),
     ("ui.devflow.cell.plan", ["寫做法", "Write the plan", "やり方を書く", "방법 쓰기"]),
     ("ui.devflow.cell.review_plan", ["審做法", "Review the plan", "やり方のレビュー", "방법 검토"]),
@@ -93,6 +98,10 @@ pub const WORDS: &[Word] = &[
             "결과 검토(다른 AI)",
         ],
     ),
+    (
+        "ui.devflow.cell.review_person",
+        ["你審", "Your review", "あなたのレビュー", "당신의 검토"],
+    ),
     ("ui.devflow.cell.lookback", ["回頭看", "Look back", "振り返る", "돌아보기"]),
     ("ui.devflow.rule.label.todo", ["要做的事", "What to do", "やること", "할 일"]),
     (
@@ -102,6 +111,15 @@ pub const WORDS: &[Word] = &[
     (
         "ui.devflow.rule.label.every",
         ["每一步都要守", "Keep at every step", "すべてのステップで守る", "모든 단계에서 지킨다"],
+    ),
+    (
+        "ui.devflow.rule.label.extra",
+        [
+            "這個任務另外要守",
+            "This task also keeps",
+            "このタスクで追加で守る",
+            "이 작업에서 따로 지킨다",
+        ],
     ),
     (
         "ui.devflow.rule.always.guess",
@@ -240,6 +258,33 @@ pub const WORDS: &[Word] = &[
         ],
     ),
     (
+        "ui.devflow.rule.review_self.todo1",
+        [
+            "照怎麼試逐行自己再試一次",
+            "Test it again yourself, line by line of how to test",
+            "試し方を一行ずつ自分でもう一度試す",
+            "시험 방법을 한 줄씩 직접 다시 시험한다",
+        ],
+    ),
+    (
+        "ui.devflow.rule.review_self.rule1",
+        [
+            "沒過的寫出哪一行",
+            "Name the line that failed",
+            "通らなかった行を書く",
+            "통과하지 못한 줄을 적는다",
+        ],
+    ),
+    (
+        "ui.devflow.rule.review_person.todo1",
+        [
+            "等你看過整個小項目再往下",
+            "Wait until you have looked at the whole small item",
+            "あなたが小項目全体を見るまで待つ",
+            "당신이 소항목 전체를 볼 때까지 기다린다",
+        ],
+    ),
+    (
         "ui.devflow.rule.review_other.todo1",
         [
             "整個小項目試一次、和原話對一次",
@@ -356,7 +401,7 @@ pub fn key_reads(key: &str) -> bool {
 
 /// A line of the person's: 1-[`LINE_MAX`] characters, not blank, no control or direction
 /// character.
-fn text_ok(s: &str) -> bool {
+pub fn text_ok(s: &str) -> bool {
     let odd = |c: char| c.is_control() || aib_plugin::info::is_direction_control(c);
     (1..=LINE_MAX).contains(&s.chars().count()) && !s.trim().is_empty() && !s.chars().any(odd)
 }
@@ -376,7 +421,7 @@ fn line_ok(l: &Line) -> Result<(), Wrong> {
 /// Each cell on its own: its kind, its key, its lines.
 fn cell_ok(c: &Cell) -> Result<(), Wrong> {
     if !KINDS.contains(&c.kind.as_str()) {
-        return Err(wrong("cell_kind_unknown", "a cell's kind is one of the eight"));
+        return Err(wrong("cell_kind_unknown", "a cell's kind is one of nine"));
     }
     if !key_reads(&c.key) || (is_fixed(&c.kind) && c.key != c.kind) {
         return Err(wrong(
@@ -571,9 +616,11 @@ fn list(out: &mut String, head: &str, lines: &[String]) {
     out.push('\n');
 }
 
-/// The words the AI reads at the cell `key` of `cells`, in `lang`: none when there is no such
-/// cell, or a word key has no words (the caller refuses, R25: never a guessed word).
-pub fn compose(cells: &[Cell], key: &str, lang: Lang) -> Option<String> {
+/// The words the AI reads at the cell `key` of `cells`, in `lang`, and a task's own added rules
+/// (`extra`, 2.2 §3: after the rulebook's, framed as the task's; there is no way here to leave
+/// one of the rulebook's out): none when there is no such cell, or a word key has no words (the
+/// caller refuses, R25: never a guessed word).
+pub fn compose(cells: &[Cell], key: &str, lang: Lang, extra: &[String]) -> Option<String> {
     let cell = cells.iter().find(|c| c.key == key)?;
     let name = word(&format!("{CELL_NAME_PREFIX}{}", cell.kind), lang)?;
     let todo = cell
@@ -600,8 +647,514 @@ pub fn compose(cells: &[Cell], key: &str, lang: Lang) -> Option<String> {
     list(&mut out, word(LABEL_TODO, lang)?, &todo);
     list(&mut out, word(LABEL_THIS, lang)?, &this);
     list(&mut out, word(LABEL_EVERY, lang)?, &every);
+    list(&mut out, word(LABEL_EXTRA, lang)?, extra);
     Some(out.trim_end().to_owned())
 }
+
+// ---- FLOW 2.2: which rulebook an item follows, the next cell, 補審 (pure; R33) ----
+
+/// The level a review is walked at (2.2 r3 §2 表): a small item once, or each task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    Minor,
+    Task,
+}
+
+/// A review kind's level: 審做法, 審成果 and 你審 a small item's, 自查 a task's; none for a
+/// kind that is not a review.
+pub fn unit_of_kind(kind: &str) -> Option<Unit> {
+    match kind {
+        "review_plan" | "review_other" | "review_person" => Some(Unit::Minor),
+        "review_self" => Some(Unit::Task),
+        _ => None,
+    }
+}
+
+/// A small item's review that waits until every task of it has handed in (r3 M1: 審成果, 你審).
+pub fn after_hand_in(kind: &str) -> bool {
+    matches!(kind, "review_other" | "review_person")
+}
+
+/// The kinds a task sits in once it has handed in.
+pub const HANDED_KINDS: [&str; 5] = [
+    "hand_in",
+    "review_self",
+    "review_other",
+    "review_person",
+    "lookback",
+];
+
+/// One step of a unit, its cells as kinds, and whether a done ticket made it (a hand-in).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Walk {
+    pub from: String,
+    pub to: String,
+    pub hand_in: bool,
+}
+
+/// A step that sends a task back: to 寫做法 from anything but 領任務, to 寫程式 from a cell after
+/// it (a review failing, a 不對).
+fn sent_back(w: &Walk) -> bool {
+    (w.to == "plan" && w.from != "claim")
+        || (w.to == "code" && !matches!(w.from.as_str(), "claim" | "plan" | "review_plan"))
+}
+
+/// `walked(unit, kind)` (r2 M1, r3 M1; R33: the next cell and 補審 both ask this): in the unit's
+/// steps, oldest first, a step left a `kind` cell passing (not sent back) after the last step
+/// that sent the unit back; for 審成果 and 你審 also no hand-in after that pass (審過又改，那次
+/// 審查不算, spec 543).
+pub fn walked(steps: &[Walk], kind: &str) -> bool {
+    let mut seen = false;
+    for w in steps {
+        if sent_back(w) {
+            seen = false;
+            continue;
+        }
+        if w.from == kind {
+            seen = true;
+        } else if w.hand_in && after_hand_in(kind) {
+            seen = false;
+        }
+    }
+    seen
+}
+
+/// Where a task stands in `cells` (rule 2 when its cell is not there): the cell's place, or
+/// the place of the fixed cell at or before it in `old` (by kind), `exact` false (the task is
+/// past that one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub at: usize,
+    pub exact: bool,
+}
+
+/// A task at `key` (a cell of `old`, the version it was moved under) as a place in `cells`.
+pub fn place_in(old: &[Cell], cells: &[Cell], key: &str) -> Option<Place> {
+    if let Some(at) = cells.iter().position(|c| c.key == key) {
+        return Some(Place { at, exact: true });
+    }
+    let fixed = match old.iter().position(|c| c.key == key) {
+        Some(i) => old[..=i].iter().rev().find(|c| is_fixed(&c.kind))?.kind.clone(),
+        None if is_fixed(key) => key.to_owned(),
+        None => return None,
+    };
+    let at = cells.iter().position(|c| c.kind == fixed)?;
+    Some(Place { at, exact: false })
+}
+
+/// Whether the cell at `i` is before a task at `p`.
+pub fn is_before(i: usize, p: Place) -> bool {
+    i < p.at || (!p.exact && i == p.at)
+}
+
+/// The next cell (r2 §2, the same rule for a new version or another rulebook): after the task's
+/// cell in `new`; not there, after the cell its nearest fixed cell's kind has in `new` (rule
+/// 2); a review `skip` says to pass over (walked, or a small item's that is not due yet: rule
+/// 3) is passed over, a fixed cell never. None: no cell after it.
+pub fn next_cell<'a>(
+    old: &[Cell],
+    new: &'a [Cell],
+    at: &str,
+    skip: &dyn Fn(&Cell) -> bool,
+) -> Option<&'a Cell> {
+    let p = place_in(old, new, at)?;
+    new.get(p.at + 1..)?
+        .iter()
+        .find(|c| !(is_review(&c.kind) && skip(c)))
+}
+
+/// One level of an item's chain to its project: the target's id and the rulebook named on it
+/// (none: it follows the level above).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub id: String,
+    pub set: Option<String>,
+}
+
+/// `rulebook_of` (§0, R33): the first level of the chain (the item first, its project last)
+/// that names a rulebook; its place in the chain says where it came from.
+pub fn rulebook_of(chain: &[Link]) -> Option<(&str, usize)> {
+    chain
+        .iter()
+        .enumerate()
+        .find_map(|(i, l)| l.set.as_deref().map(|r| (r, i)))
+}
+
+/// What a target names now: its latest `rulebook_assigns` row (`Some(None)`: it follows), none
+/// when it never named one.
+fn named(snap: &Snapshot, target: &str) -> Option<Option<String>> {
+    snap.assigns
+        .iter()
+        .rev()
+        .find(|a| a.target == target)
+        .map(|a| a.rulebook.clone())
+}
+
+/// The item's chain to its project as `snap` has it; the project's link always names one (its
+/// latest row, else `projects.ruleset`, else 一般開發: an old project never wrote one).
+pub fn chain_of(snap: &Snapshot, item: &str) -> Vec<Link> {
+    let mut out = Vec::new();
+    let mut project = None;
+    let mut at = snap.items.iter().find(|i| i.id == item);
+    while let Some(i) = at {
+        out.push(Link {
+            id: i.id.clone(),
+            set: named(snap, &i.id).flatten(),
+        });
+        project = Some(i.project.clone());
+        at = match &i.parent {
+            Some(p) if out.iter().all(|l| &l.id != p) => snap.items.iter().find(|x| &x.id == p),
+            _ => None,
+        };
+    }
+    if let Some(p) = project {
+        let kept = snap.projects.iter().find(|x| x.id == p);
+        let kept = kept.map(|x| x.ruleset.clone());
+        let set = named(snap, &p).flatten().or(kept);
+        let set = set.unwrap_or_else(|| RULEBOOK_GENERAL.to_owned());
+        out.push(Link { id: p, set: Some(set) });
+    }
+    out
+}
+
+/// The rulebook an item follows in `snap` and the target it came from.
+pub fn rulebook_of_item(snap: &Snapshot, item: &str) -> Option<(String, String)> {
+    let chain = chain_of(snap, item);
+    let (rb, i) = rulebook_of(&chain)?;
+    Some((rb.to_owned(), chain[i].id.clone()))
+}
+
+/// A rulebook's latest version in `snap` and its cells (none: no version, or it does not read).
+pub fn latest_cells(snap: &Snapshot, rulebook: &str) -> Option<(i64, Vec<Cell>)> {
+    let v = snap.latest.iter().find(|v| v.rulebook == rulebook)?;
+    Some((v.version, aib_store::flow::cells_of_json(&v.cells_json)?))
+}
+
+/// The tasks of a project (items nothing sits under, not put aside), each with its small item
+/// (its parent; a task with no small item above it is its own, 2.2 r3 §2).
+pub fn tasks_of(snap: &Snapshot) -> Vec<(String, String)> {
+    let has_under = |id: &str| snap.items.iter().any(|i| i.parent.as_deref() == Some(id));
+    let minor = |i: &ItemRow| i.parent.clone().unwrap_or_else(|| i.id.clone());
+    snap.items
+        .iter()
+        .filter(|i| i.skip_at.is_none() && !has_under(&i.id))
+        .map(|i| (i.id.clone(), minor(i)))
+        .collect()
+}
+
+/// A key as a kind: the kind of the cell of that key in `cells`, else the key (a built-in
+/// cell's key is its kind).
+fn kind_in(key: &str, cells: &[&[Cell]]) -> String {
+    cells
+        .iter()
+        .find_map(|cs| cs.iter().find(|c| c.key == key))
+        .map_or_else(|| key.to_owned(), |c| c.kind.clone())
+}
+
+/// The steps of `items`, oldest first, as kinds.
+pub fn walks_of(snap: &Snapshot, items: &[&str], cells: &[&[Cell]]) -> Vec<Walk> {
+    snap.moves
+        .iter()
+        .filter(|m| items.contains(&m.item.as_str()))
+        .map(|m| Walk {
+            from: kind_in(&m.from, cells),
+            to: kind_in(&m.to, cells),
+            hand_in: m.ticket_kind.as_deref() == Some("done"),
+        })
+        .collect()
+}
+
+/// The verdict of a verdict ticket's body (`ok` / `not_ok`).
+fn verdict_of(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    v["verdict"].as_str().map(str::to_owned)
+}
+
+/// A task the person accepted: its latest verdict is `ok`.
+fn accepted(snap: &Snapshot, task: &str) -> bool {
+    let last = snap.verdicts.iter().rev().find(|t| t.item == task);
+    last.and_then(|t| verdict_of(&t.body)).as_deref() == Some("ok")
+}
+
+/// A 補審 to ask: the unit (a small item, or one task) and the review's kind and cell, with the
+/// rulebook and version that put it there; `minor` the small item it counts for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Need {
+    pub unit: Unit,
+    pub id: String,
+    pub minor: String,
+    pub kind: String,
+    pub key: String,
+    pub project: String,
+    pub rulebook: String,
+    pub version: i64,
+}
+
+/// A task as 補審 reads it: its cell now, and its rulebook's cells before and after.
+struct TaskNow {
+    id: String,
+    at: Option<String>,
+    old: Vec<Cell>,
+    new: Vec<Cell>,
+    rulebook: String,
+    version: i64,
+    changed: bool,
+}
+
+fn task_now(before: &Snapshot, after: &Snapshot, id: &str) -> Option<TaskNow> {
+    let (rb_old, _) = rulebook_of_item(before, id)?;
+    let (rb_new, _) = rulebook_of_item(after, id)?;
+    let (v_old, old) = latest_cells(before, &rb_old)?;
+    let (v_new, new) = latest_cells(after, &rb_new)?;
+    let last = after.moves.iter().rev().find(|m| m.item == id);
+    let at = last.map(|m| m.to.clone());
+    Some(TaskNow {
+        id: id.to_owned(),
+        at,
+        changed: rb_old != rb_new || v_old != v_new,
+        old,
+        new,
+        rulebook: rb_new,
+        version: v_new,
+    })
+}
+
+/// Whether `c` (at `i` of the task's new cells) is a review the change put before the task:
+/// before it now, and not before it in the cells it had.
+fn newly_before(t: &TaskNow, i: usize, c: &Cell) -> bool {
+    let Some(at) = &t.at else {
+        return false;
+    };
+    let Some(p) = place_in(&t.old, &t.new, at) else {
+        return false;
+    };
+    if !is_before(i, p) {
+        return false;
+    }
+    let was = t.old.iter().position(|o| o.key == c.key);
+    let p_old = place_in(&t.old, &t.old, at);
+    !matches!((was, p_old), (Some(j), Some(q)) if is_before(j, q))
+}
+
+/// 補審 (§2 補審先問, r2 M2, r3 M1): what a change (`before` → `after`, the same file with the
+/// change made) puts before units that walked past it. Only small items started (a task with a
+/// step) and not accepted (every task's latest verdict `ok`), waiting ones included. A small
+/// item's review counts once for it, checked at its most forward changed task, when not walked
+/// and no task is at that cell now; 審成果 / 你審 only once every task has handed in. 自查
+/// counts for each task past it that did not walk it.
+pub fn backfills(before: &Snapshot, after: &Snapshot) -> Vec<Need> {
+    let tasks = tasks_of(after);
+    let mut minors: Vec<&str> = tasks.iter().map(|(_, m)| m.as_str()).collect();
+    minors.sort_unstable();
+    minors.dedup();
+    let mut out = Vec::new();
+    for minor in minors {
+        let ids: Vec<&str> = tasks
+            .iter()
+            .filter(|(_, m)| m == minor)
+            .map(|(t, _)| t.as_str())
+            .collect();
+        let now: Vec<TaskNow> = ids
+            .iter()
+            .filter_map(|t| task_now(before, after, t))
+            .collect();
+        let started = now.iter().any(|t| t.at.is_some());
+        let done = ids.iter().all(|t| accepted(after, t));
+        if !started || done {
+            continue;
+        }
+        let project = after
+            .items
+            .iter()
+            .find(|i| i.id == minor)
+            .map(|i| i.project.clone())
+            .unwrap_or_default();
+        let all_cells: Vec<&[Cell]> = now
+            .iter()
+            .flat_map(|t| [&t.new[..], &t.old[..]])
+            .collect();
+        let kind_at = |t: &TaskNow| t.at.as_deref().map(|k| kind_in(k, &all_cells));
+        let is_handed = |k: String| HANDED_KINDS.contains(&k.as_str());
+        let handed = now.iter().all(|t| kind_at(t).is_some_and(is_handed));
+        let unit_walks = walks_of(after, &ids, &all_cells);
+        let changed: Vec<&TaskNow> = now.iter().filter(|t| t.changed).collect();
+        let front = changed.iter().copied().max_by_key(|t| {
+            let p = t.at.as_deref().and_then(|a| place_in(&t.old, &t.new, a));
+            p.map_or(0, |p| p.at * 2 + usize::from(!p.exact))
+        });
+        if let Some(f) = front {
+            for (i, c) in f.new.iter().enumerate() {
+                if unit_of_kind(&c.kind) != Some(Unit::Minor) || !newly_before(f, i, c) {
+                    continue;
+                }
+                let someone_at = now.iter().any(|t| t.at.as_deref() == Some(c.key.as_str()));
+                if (after_hand_in(&c.kind) && !handed) || someone_at {
+                    continue;
+                }
+                if !walked(&unit_walks, &c.kind) {
+                    out.push(Need {
+                        unit: Unit::Minor,
+                        id: minor.to_owned(),
+                        minor: minor.to_owned(),
+                        kind: c.kind.clone(),
+                        key: c.key.clone(),
+                        project: project.clone(),
+                        rulebook: f.rulebook.clone(),
+                        version: f.version,
+                    });
+                }
+            }
+        }
+        for t in &changed {
+            let own = walks_of(after, &[t.id.as_str()], &all_cells);
+            for (i, c) in t.new.iter().enumerate() {
+                if unit_of_kind(&c.kind) != Some(Unit::Task) || !newly_before(t, i, c) {
+                    continue;
+                }
+                if t.at.as_deref() == Some(c.key.as_str()) || walked(&own, &c.kind) {
+                    continue;
+                }
+                out.push(Need {
+                    unit: Unit::Task,
+                    id: t.id.clone(),
+                    minor: minor.to_owned(),
+                    kind: c.kind.clone(),
+                    key: c.key.clone(),
+                    project: project.clone(),
+                    rulebook: t.rulebook.clone(),
+                    version: t.version,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The small items a list of 補審 counts (N is how many; sorted, each once) and the SHA-256 of
+/// them one a line (r2 L1: the page's confirmation names both).
+pub fn counted(needs: &[Need]) -> (Vec<String>, String) {
+    let mut items: Vec<String> = needs.iter().map(|n| n.minor.clone()).collect();
+    items.sort_unstable();
+    items.dedup();
+    let sha = aib_store::flow::sha256_hex(&items.join("\n"));
+    (items, sha)
+}
+
+/// The kinds this build's step machine walks (3.1's cells): a 補審 of another kind is kept and
+/// shown, and holds nothing until the machine walks it (2.2 碼: 審做法, 自查, 你審 are 3.x's).
+pub const RUN_KINDS: [&str; 1] = ["review_other"];
+
+/// `pending_backfills(unit)` (18992 L2; R33: the next step, 驗收 and the page ask this): the
+/// 補審 of the small item `minor` and its tasks that no step walked through yet: a step that
+/// walked one (`backfill_steps`) counts once its task left that cell passing.
+pub fn pending_backfills<'a>(snap: &'a Snapshot, minor: &str) -> Vec<&'a BackfillRow> {
+    let tasks: Vec<String> = tasks_of(snap)
+        .into_iter()
+        .filter(|(_, m)| m == minor)
+        .map(|(t, _)| t)
+        .collect();
+    let passed = |b: &BackfillRow| {
+        snap.backfill_steps
+            .iter()
+            .filter(|(_, bf)| *bf == b.id)
+            .any(|(step, _)| {
+                let Some(i) = snap.moves.iter().position(|m| &m.step == step) else {
+                    return false;
+                };
+                let s = &snap.moves[i];
+                snap.moves[i + 1..].iter().any(|m| {
+                    m.item == s.item
+                        && m.from == s.to
+                        && !sent_back(&Walk {
+                            from: m.from.clone(),
+                            to: m.to.clone(),
+                            hand_in: false,
+                        })
+                })
+            })
+    };
+    snap.backfills
+        .iter()
+        .filter(|b| b.unit == minor || tasks.contains(&b.unit))
+        .filter(|b| RUN_KINDS.contains(&b.cell.as_str()))
+        .filter(|b| !passed(*b))
+        .collect()
+}
+
+/// `snap` with `rows` written (a dry run, and the count a write asks again): assigns and marks
+/// added, a version the rulebook's latest.
+pub fn with_rows(snap: &Snapshot, rows: &[Row8]) -> Snapshot {
+    let mut out = snap.clone();
+    for r in rows {
+        match r {
+            Row8::Assign(a) => out.assigns.push(a.clone()),
+            Row8::Mark(m) => out.marks.push(m.clone()),
+            Row8::Name(n) => out.names.push(n.clone()),
+            Row8::Rulebook(b) => out.rulebooks.push(b.clone()),
+            Row8::TaskRules(t) => out.task_rules.push(t.clone()),
+            Row8::Backfill(b) => out.backfills.push(b.clone()),
+            Row8::Version(v) => {
+                out.latest.retain(|x| x.rulebook != v.rulebook);
+                out.latest.push(v.clone());
+            }
+        }
+    }
+    out
+}
+
+/// A name as names are compared (18992 N2): no space around it, lower-cased with
+/// `str::to_lowercase` (NFC is not applied in this build: no normalisation crate is in the
+/// workspace; noted for the review).
+pub fn name_key(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
+/// A rulebook's name now: its latest `rulebook_names` row, else the name it was made with.
+pub fn name_now(snap: &Snapshot, rulebook: &str) -> Option<String> {
+    let renamed = snap.names.iter().rev().find(|n| n.rulebook == rulebook);
+    if let Some(n) = renamed {
+        return Some(n.name.clone());
+    }
+    let made = snap.rulebooks.iter().find(|b| b.id == rulebook);
+    made.map(|b| b.name.clone())
+}
+
+/// Whether a rulebook is deleted now: its latest mark is `deleted`.
+pub fn deleted(snap: &Snapshot, rulebook: &str) -> bool {
+    let last = snap.marks.iter().rev().find(|m| m.rulebook == rulebook);
+    last.is_some_and(|m| m.kind == aib_store::flow::MARK_DELETED)
+}
+
+/// The names a rulebook answers to as compared: a word key's four words, else the name.
+fn names_of(name: &str) -> Vec<String> {
+    match words(name) {
+        Some(w) => w.iter().map(|x| name_key(x)).collect(),
+        None => vec![name_key(name)],
+    }
+}
+
+/// Why a name is refused (§4): blank, or another rulebook not deleted answers to it (case not
+/// counted; a built-in one by its four words).
+pub fn name_wrong(snap: &Snapshot, name: &str, other_than: Option<&str>) -> Option<Wrong> {
+    let key = name_key(name);
+    if key.is_empty() {
+        return Some(wrong("name_blank", "a rulebook's name is not blank"));
+    }
+    if key.chars().count() > NAME_MAX || name.chars().any(char::is_control) {
+        return Some(wrong("name_too_long", "a name is 1-40 characters"));
+    }
+    let other = |b: &&RulebookRow| Some(b.id.as_str()) != other_than && !deleted(snap, &b.id);
+    let taken = snap
+        .rulebooks
+        .iter()
+        .filter(other)
+        .filter_map(|b| name_now(snap, &b.id))
+        .any(|n| names_of(&n).contains(&key));
+    taken.then(|| wrong("name_taken", "another rulebook has this name"))
+}
+
+/// The longest rulebook name, in characters.
+pub const NAME_MAX: usize = 40;
 
 #[cfg(test)]
 mod tests {
@@ -700,7 +1253,7 @@ mod tests {
             line: Line::Text("always say hello".into()),
             scope: Scope::Every,
         });
-        let code = compose(&cells, "code", zh()).expect("reason: no_words");
+        let code = compose(&cells, "code", zh(), &[]).expect("reason: no_words");
         assert!(code.starts_with("【寫程式】"), "{code}");
         assert!(code.contains("照做法寫、只做這個任務"), "{code}");
         assert!(code.contains("不改別的 AI 正在改的檔"), "{code}");
@@ -708,11 +1261,283 @@ mod tests {
         assert!(code.contains("刪除東西之前先問你"), "reason: always_missing");
         assert!(!code.contains("讀原話"), "reason: another_cells_todo");
         let en = Lang::parse("en").expect("en");
-        let code_en = compose(&cells, "code", en).expect("reason: no_words");
+        let code_en = compose(&cells, "code", en, &[]).expect("reason: no_words");
         assert!(code_en.contains("Write it as planned"), "{code_en}");
         assert!(code_en.contains("always say hello"));
-        assert!(compose(&cells, "nowhere", zh()).is_none());
+        assert!(compose(&cells, "nowhere", zh(), &[]).is_none());
         assert_eq!(Lang::parse("fr"), None, "reason: fifth_language");
         assert_eq!(Lang::parse("zh-tw"), None, "reason: code_not_exact");
+    }
+
+    // ---- FLOW 2.2 (做法 r3; 18992 r1, aeb5c r3) ----
+
+    use aib_store::flow::{
+        BUILTIN_FAST, BUILTIN_STRICT, FAST_NAME_KEY, RULEBOOK_FAST, RULEBOOK_STRICT,
+        STRICT_NAME_KEY,
+    };
+
+    fn link(id: &str, set: Option<&str>) -> Link {
+        Link {
+            id: id.to_owned(),
+            set: set.map(str::to_owned),
+        }
+    }
+
+    fn walk(from: &str, to: &str, hand_in: bool) -> Walk {
+        Walk {
+            from: from.to_owned(),
+            to: to.to_owned(),
+            hand_in,
+        }
+    }
+
+    fn review(key: &str, kind: &str) -> Cell {
+        Cell {
+            key: key.to_owned(),
+            kind: kind.to_owned(),
+            todo: vec![Line::Text("look".into())],
+            rules: Vec::new(),
+        }
+    }
+
+    fn never(_: &Cell) -> bool {
+        false
+    }
+
+    /// §1, §0 (R33): a task follows the first level up that names a rulebook: its own, else its
+    /// small item's, … else the project's; a small item naming none follows the project.
+    #[test]
+    fn rulebook_of_is_the_first_level_up_that_names_one() {
+        let strict = [
+            link("task", None),
+            link("minor", None),
+            link("project", Some(RULEBOOK_STRICT)),
+        ];
+        assert_eq!(
+            rulebook_of(&strict),
+            Some((RULEBOOK_STRICT, 2)),
+            "reason: not_the_project"
+        );
+        let fast = [
+            link("task", None),
+            link("minor", Some(RULEBOOK_FAST)),
+            link("project", Some(RULEBOOK_STRICT)),
+        ];
+        assert_eq!(
+            rulebook_of(&fast),
+            Some((RULEBOOK_FAST, 1)),
+            "reason: not_the_minor"
+        );
+        let own = [
+            link("task", Some(RULEBOOK_GENERAL)),
+            link("project", Some(RULEBOOK_FAST)),
+        ];
+        assert_eq!(rulebook_of(&own), Some((RULEBOOK_GENERAL, 0)));
+    }
+
+    /// Where `key` is in `cells`.
+    fn place(cells: &[Cell], key: &str) -> usize {
+        cells
+            .iter()
+            .position(|c| c.key == key)
+            .expect("reason: no_cell")
+    }
+
+    /// The key of the next cell.
+    fn next_key(old: &[Cell], new: &[Cell], at: &str, skip: &dyn Fn(&Cell) -> bool) -> String {
+        let next = next_cell(old, new, at, skip);
+        next.map_or_else(String::new, |c| c.key.clone())
+    }
+
+    /// 快速通道 with its reviews under other keys (another rulebook: by kind).
+    fn fast_keyed() -> Vec<Cell> {
+        let mut cells = builtin_cells(BUILTIN_FAST);
+        for c in cells.iter_mut().filter(|c| is_review(&c.kind)) {
+            c.key = format!("fast_{}", c.key);
+        }
+        cells
+    }
+
+    /// §2 rule 1: a review put between 寫程式 and 交完成單 while the task is in 寫程式 is its next
+    /// cell; rule 2: the cell it is in taken away, the next is after the fixed cell before it;
+    /// another rulebook, by the kind of that fixed cell.
+    #[test]
+    fn the_next_cell_is_read_in_the_latest_cells() {
+        let old = general();
+        let mut new = general();
+        new.insert(place(&new, "code") + 1, review("review_7", "review_self"));
+        let next = next_key(&old, &new, "code", &never);
+        assert_eq!(next, "review_7", "reason: read_the_old_version");
+        let mut gone = general();
+        gone.remove(place(&gone, "review_other"));
+        let next = next_key(&old, &gone, "review_other", &never);
+        assert_eq!(next, "lookback", "reason: not_after_the_fixed_one");
+        let other = fast_keyed();
+        let next = next_key(&old, &other, "review_plan", &never);
+        assert_eq!(next, "code", "reason: other_rulebook_not_by_kind");
+        assert_eq!(next_key(&old, &other, "code", &never), "hand_in");
+    }
+
+    /// §2 rule 3 (r2 M1): a review walked this round is passed over: 審做法 dragged after
+    /// 寫程式 when it was walked; 審成果 just walked and the rulebook changed.
+    #[test]
+    fn a_review_walked_this_round_is_passed_over() {
+        let steps = [
+            walk("claim", "plan", false),
+            walk("plan", "review_plan", false),
+            walk("review_plan", "code", false),
+        ];
+        let skip = |c: &Cell| walked(&steps, &c.kind);
+        let mut dragged = general();
+        let rp = dragged.remove(place(&dragged, "review_plan"));
+        dragged.insert(place(&dragged, "code") + 1, rp);
+        let next = next_key(&general(), &dragged, "code", &skip);
+        assert_eq!(next, "hand_in", "reason: walked_review_again");
+        let none = next_key(&general(), &dragged, "code", &never);
+        assert_eq!(none, "review_plan");
+        let passed = [
+            walk("code", "review_other", true),
+            walk("review_other", "lookback", false),
+        ];
+        let skip = |c: &Cell| walked(&passed, &c.kind);
+        let next = next_key(&general(), &fast_keyed(), "review_other", &skip);
+        assert_eq!(next, "lookback", "reason: new_rulebooks_review_again");
+    }
+
+    /// walked (r2 M1, r3 M1): sent back after the pass, it is not walked; 審成果 passed and a
+    /// task of the small item hands in again, not walked; 審做法 stays walked over a hand-in.
+    #[test]
+    fn walked_is_undone_by_a_send_back_and_a_review_after_hand_in_by_a_hand_in() {
+        let mut steps = vec![
+            walk("code", "review_other", true),
+            walk("review_other", "lookback", false),
+        ];
+        assert!(walked(&steps, "review_other"));
+        assert!(!walked(&steps, "review_plan"));
+        steps.push(walk("lookback", "lookback", true));
+        assert!(
+            !walked(&steps, "review_other"),
+            "reason: hand_in_after_pass_still_walked"
+        );
+        let plan = [
+            walk("review_plan", "code", false),
+            walk("code", "lookback", true),
+        ];
+        assert!(
+            walked(&plan, "review_plan"),
+            "reason: hand_in_undid_review_plan"
+        );
+        let back = [
+            walk("code", "review_other", true),
+            walk("review_other", "lookback", false),
+            walk("lookback", "code", false),
+        ];
+        assert!(
+            !walked(&back, "review_other"),
+            "reason: sent_back_still_walked"
+        );
+        let failed = [
+            walk("code", "review_other", true),
+            walk("review_other", "code", false),
+        ];
+        assert!(!walked(&failed, "review_other"), "reason: a_fail_is_walked");
+    }
+
+    /// §2 表: the level each review is walked at.
+    #[test]
+    fn each_review_has_its_unit() {
+        for k in ["review_plan", "review_other", "review_person"] {
+            assert_eq!(unit_of_kind(k), Some(Unit::Minor), "{k}");
+        }
+        assert_eq!(unit_of_kind("review_self"), Some(Unit::Task));
+        assert_eq!(unit_of_kind("code"), None);
+        assert!(after_hand_in("review_other"));
+        assert!(after_hand_in("review_person"));
+        assert!(!after_hand_in("review_plan"));
+    }
+
+    /// §4, 18992 N1: 快速通道 and 嚴格 check as rulebooks and every word they use has its four.
+    #[test]
+    fn fast_and_strict_check_and_have_their_words() {
+        for table in [BUILTIN_FAST, BUILTIN_STRICT] {
+            let cells = builtin_cells(table);
+            assert_eq!(check(&cells, &cells), Ok(()), "reason: builtin_refused");
+            for c in &cells {
+                assert!(words(&format!("{CELL_NAME_PREFIX}{}", c.kind)).is_some());
+                for l in c.todo.iter().chain(c.rules.iter().map(|r| &r.line)) {
+                    if let Line::Key(k) = l {
+                        assert!(words(k).is_some(), "reason: no_words {k}");
+                    }
+                }
+            }
+        }
+        for k in [FAST_NAME_KEY, STRICT_NAME_KEY, LABEL_EXTRA] {
+            assert!(words(k).is_some(), "reason: no_words {k}");
+        }
+    }
+
+    /// §3: a task's own rules come after the rulebook's, framed as its own; none of the
+    /// rulebook's is left out.
+    #[test]
+    fn a_tasks_own_rules_come_after_every_rule_of_the_rulebook() {
+        let plain = compose(&general(), "code", zh(), &[]).expect("words");
+        let extra = ["one".to_owned(), "two".to_owned()];
+        let more = compose(&general(), "code", zh(), &extra).expect("words");
+        assert!(more.starts_with(&plain), "reason: rulebook_words_changed");
+        let tail = &more[plain.len()..];
+        assert!(tail.contains("這個任務另外要守"), "{tail}");
+        let one = tail.find("one").expect("one");
+        assert!(tail.find("two").expect("two") > one, "reason: order");
+    }
+
+    fn snap_with_names(names: &[(&str, &str, bool)]) -> Snapshot {
+        let mut s = Snapshot::default();
+        for (id, name, gone) in names {
+            s.rulebooks.push(aib_store::flow::RulebookRow {
+                id: (*id).to_owned(),
+                name: (*name).to_owned(),
+                builtin: id.starts_with("builtin:"),
+                at: "t".into(),
+            });
+            if *gone {
+                s.marks.push(aib_store::flow::MarkRow {
+                    id: format!("m-{id}"),
+                    rulebook: (*id).to_owned(),
+                    kind: aib_store::flow::MARK_DELETED.into(),
+                    moved_json: "[]".into(),
+                    by: "page:1".into(),
+                    at: "t".into(),
+                });
+            }
+        }
+        s
+    }
+
+    /// §4, 18992 N2: a name taken by another rulebook not deleted, case not counted (Ä and ä
+    /// alike), a built-in one by each of its four words; blank refused; a deleted one's free.
+    #[test]
+    fn a_name_is_compared_without_case_and_a_builtin_by_its_four_words() {
+        let s = snap_with_names(&[
+            (RULEBOOK_STRICT, STRICT_NAME_KEY, false),
+            ("rbk_1", "Äpfel", false),
+            ("rbk_2", "Old one", true),
+        ]);
+        let code = |name: &str| name_wrong(&s, name, None).map(|w| w.code);
+        assert_eq!(code("嚴格"), Some("name_taken"));
+        assert_eq!(code("STRICT"), Some("name_taken"), "reason: case_counted");
+        assert_eq!(code(" strict "), Some("name_taken"));
+        assert_eq!(
+            code("äpfel"),
+            Some("name_taken"),
+            "reason: non_ascii_case_counted"
+        );
+        assert_eq!(code("   "), Some("name_blank"));
+        assert_eq!(code("old ONE"), None, "reason: deleted_name_kept");
+        assert_eq!(code("Pears"), None);
+        assert_eq!(
+            name_wrong(&s, "äpfel", Some("rbk_1")),
+            None,
+            "reason: own_name_taken"
+        );
     }
 }

@@ -78,6 +78,18 @@
 //! content is a constant of the program, never SQL written by hand). Changing the built-in
 //! content later is a new step adding a version, never a change to version 1.
 //!
+//! **Version 8** (FLOW 2.2 做法 r3; 18992 r1 L1-L3 N1 N2, aeb5c r3 L1): which rulebook an item
+//! follows and what changing it asks. `rulebook_assigns` names a rulebook for a project or an
+//! item (NULL: the level above's), the latest row of a target in force; `task_rules` a task's
+//! own added rules (the latest row; an empty list none); `backfills` a review a unit walked past
+//! before the rules put it there (補審), confirmed by the person, and `backfill_steps` the step
+//! that walked it (18992 L2: done is read from the steps, never by changing a row);
+//! `rulebook_names` a rulebook's names after the first, `rulebook_marks` its deleted /
+//! undeleted marks with the targets a delete moved; `step_langs` the ai_lang a step's words were
+//! made in; `review_calls` a small item's review sent once a round (18992 L1: its primary key
+//! refuses a second one). All only added, with the same three triggers. The step also writes
+//! version 1 of 快速通道 and 嚴格 from [`BUILTIN_FAST`] and [`BUILTIN_STRICT`] (18992 N1).
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -93,7 +105,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = 7;
+pub const FLOW_SCHEMA: i64 = 8;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -303,6 +315,73 @@ CREATE TABLE dev_flow_settings (
 CREATE INDEX dev_flow_settings_of ON dev_flow_settings (project);
 ";
 
+/// Version 8 (FLOW 2.2 做法 r3): see the module text. `rulebook_assigns.target` is a project's
+/// or an item's id; `backfills.unit_kind` is `minor` or `task`, `cell` the review's kind;
+/// `review_calls.round` names the done tickets a small item's review is about.
+const TABLES_V8: &str = "
+CREATE TABLE rulebook_assigns (
+    id        TEXT PRIMARY KEY,
+    project   TEXT NOT NULL,
+    target    TEXT NOT NULL,
+    rulebook  TEXT,
+    by        TEXT NOT NULL,
+    at        TEXT NOT NULL,
+    journaled INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX rulebook_assigns_of ON rulebook_assigns (target);
+CREATE TABLE task_rules (
+    id         TEXT PRIMARY KEY,
+    item       TEXT NOT NULL,
+    rules_json TEXT NOT NULL,
+    by         TEXT NOT NULL,
+    at         TEXT NOT NULL
+);
+CREATE INDEX task_rules_of ON task_rules (item);
+CREATE TABLE backfills (
+    id        TEXT PRIMARY KEY,
+    project   TEXT NOT NULL,
+    unit_kind TEXT NOT NULL,
+    unit      TEXT NOT NULL,
+    cell      TEXT NOT NULL,
+    rulebook  TEXT NOT NULL,
+    version   INTEGER NOT NULL,
+    at        TEXT NOT NULL
+);
+CREATE TABLE backfill_steps (
+    step     TEXT PRIMARY KEY,
+    backfill TEXT NOT NULL
+);
+CREATE TABLE rulebook_names (
+    id        TEXT PRIMARY KEY,
+    rulebook  TEXT NOT NULL,
+    name      TEXT NOT NULL,
+    by        TEXT NOT NULL,
+    at        TEXT NOT NULL,
+    journaled INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE rulebook_marks (
+    id         TEXT PRIMARY KEY,
+    rulebook   TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    moved_json TEXT NOT NULL,
+    by         TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    journaled  INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE step_langs (
+    step    TEXT PRIMARY KEY,
+    ai_lang TEXT NOT NULL
+);
+CREATE TABLE review_calls (
+    unit  TEXT NOT NULL,
+    cell  TEXT NOT NULL,
+    round TEXT NOT NULL,
+    step  TEXT NOT NULL,
+    at    TEXT NOT NULL,
+    PRIMARY KEY (unit, cell, round)
+);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -365,6 +444,39 @@ const VERSION_COLS: &[&str] = &[
     "journaled",
 ];
 const SETTING_COLS: &[&str] = &["id", "project", "ai_lang", "by", "at", "journaled"];
+const ASSIGN_COLS: &[&str] = &[
+    "id",
+    "project",
+    "target",
+    "rulebook",
+    "by",
+    "at",
+    "journaled",
+];
+const TASK_RULE_COLS: &[&str] = &["id", "item", "rules_json", "by", "at"];
+const BACKFILL_COLS: &[&str] = &[
+    "id",
+    "project",
+    "unit_kind",
+    "unit",
+    "cell",
+    "rulebook",
+    "version",
+    "at",
+];
+const BACKFILL_STEP_COLS: &[&str] = &["step", "backfill"];
+const NAME_COLS: &[&str] = &["id", "rulebook", "name", "by", "at", "journaled"];
+const RB_MARK_COLS: &[&str] = &[
+    "id",
+    "rulebook",
+    "kind",
+    "moved_json",
+    "by",
+    "at",
+    "journaled",
+];
+const STEP_LANG_COLS: &[&str] = &["step", "ai_lang"];
+const CALL_COLS: &[&str] = &["unit", "cell", "round", "step", "at"];
 const SENDBACK_COLS: &[&str] = &[
     "id",
     "project",
@@ -379,7 +491,7 @@ const SENDBACK_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 12] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 20] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -451,6 +563,54 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 12] = [
         cols: SETTING_COLS,
         key: "id = NEW.id",
         since: 7,
+    },
+    AppendOnly {
+        table: "rulebook_assigns",
+        cols: ASSIGN_COLS,
+        key: "id = NEW.id",
+        since: 8,
+    },
+    AppendOnly {
+        table: "task_rules",
+        cols: TASK_RULE_COLS,
+        key: "id = NEW.id",
+        since: 8,
+    },
+    AppendOnly {
+        table: "backfills",
+        cols: BACKFILL_COLS,
+        key: "id = NEW.id",
+        since: 8,
+    },
+    AppendOnly {
+        table: "backfill_steps",
+        cols: BACKFILL_STEP_COLS,
+        key: "step = NEW.step",
+        since: 8,
+    },
+    AppendOnly {
+        table: "rulebook_names",
+        cols: NAME_COLS,
+        key: "id = NEW.id",
+        since: 8,
+    },
+    AppendOnly {
+        table: "rulebook_marks",
+        cols: RB_MARK_COLS,
+        key: "id = NEW.id",
+        since: 8,
+    },
+    AppendOnly {
+        table: "step_langs",
+        cols: STEP_LANG_COLS,
+        key: "step = NEW.step",
+        since: 8,
+    },
+    AppendOnly {
+        table: "review_calls",
+        cols: CALL_COLS,
+        key: "unit = NEW.unit AND cell = NEW.cell AND round = NEW.round",
+        since: 8,
     },
 ];
 
@@ -562,6 +722,30 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
         triggers_of(tx, 7)?;
         builtin_rulebooks(tx)?;
     }
+    if from < 8 {
+        tx.execute_batch(TABLES_V8)?;
+        triggers_of(tx, 8)?;
+        builtin_more(tx)?;
+    }
+    Ok(())
+}
+
+/// Version 8's rows: 快速通道 and 嚴格 and their version 1, from [`BUILTIN_FAST`] and
+/// [`BUILTIN_STRICT`] (18992 N1), in the step's own transaction; no event (`journaled` 1).
+fn builtin_more(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    let at: String = tx.query_row(NOW_SQL, [], |r| r.get(0))?;
+    let more = [
+        (RULEBOOK_FAST, FAST_NAME_KEY, BUILTIN_FAST),
+        (RULEBOOK_STRICT, STRICT_NAME_KEY, BUILTIN_STRICT),
+    ];
+    for (id, name, table) in more {
+        tx.execute(
+            "INSERT INTO rulebooks (id, name, builtin, at) VALUES (?1, ?2, 1, ?3)",
+            params![id, name, at],
+        )?;
+        let first = version_row(id, 1, builtin_json(table), BUILTIN_BY, &at, NOTE_BUILTIN);
+        insert_version(tx, &first, true)?;
+    }
     Ok(())
 }
 
@@ -632,16 +816,25 @@ pub enum FlowTable {
     RulebookVersions,
     /// A project's ai_lang set (version 7): `dev_flow.ai_lang.changed`.
     Settings,
+    /// A rulebook named for a project or an item (version 8): `dev_flow.rulebook.assigned`.
+    Assigns,
+    /// A rulebook's name (version 8): `dev_flow.rulebook.list_changed`.
+    Names,
+    /// A rulebook deleted or undeleted (version 8): `dev_flow.rulebook.list_changed`.
+    Marks,
 }
 
 impl FlowTable {
-    pub const ALL: [FlowTable; 6] = [
+    pub const ALL: [FlowTable; 9] = [
         FlowTable::Projects,
         FlowTable::Tickets,
         FlowTable::Steps,
         FlowTable::SendBacks,
         FlowTable::RulebookVersions,
         FlowTable::Settings,
+        FlowTable::Assigns,
+        FlowTable::Names,
+        FlowTable::Marks,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -652,6 +845,9 @@ impl FlowTable {
             FlowTable::SendBacks => "item_sendbacks",
             FlowTable::RulebookVersions => "rulebook_versions",
             FlowTable::Settings => "dev_flow_settings",
+            FlowTable::Assigns => "rulebook_assigns",
+            FlowTable::Names => "rulebook_names",
+            FlowTable::Marks => "rulebook_marks",
         }
     }
 }
@@ -1116,6 +1312,35 @@ pub struct StepWrite {
     pub step: StepRow,
     pub close: Vec<SpanClose>,
     pub open: Vec<NewSpan>,
+    /// The ai_lang the step's words were made in (version 8, `step_langs`).
+    pub lang: Option<String>,
+    /// The 補審 this step walks (version 8, `backfill_steps`; 18992 L2).
+    pub backfill: Option<String>,
+    /// What the move was decided on about the rest of its small item (18992 L1).
+    pub gate: Option<UnitGate>,
+}
+
+/// What a done's move was decided on (FLOW 2.2, 18992 L1): whether every other task of its
+/// small item (`others`) had handed in (its last step to one of `handed`), read again in the
+/// write's own transaction; seen otherwise, nothing is written ([`FlowRefused::StepMoved`]: the
+/// ticket is filed again on what is there now). `call`: the small item's review sent with this
+/// move, refused when that round was sent already (`review_calls`' primary key).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnitGate {
+    pub others: Vec<String>,
+    pub handed: Vec<String>,
+    pub all: bool,
+    pub call: Option<ReviewCall>,
+}
+
+/// One small item's review sent (version 8): `round` names the done tickets it is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewCall {
+    pub unit: String,
+    pub cell: String,
+    pub round: String,
+    pub step: String,
+    pub at: String,
 }
 
 /// What a ticket brings with it into its transaction (each may be none): a claim's disk space
@@ -1165,6 +1390,14 @@ pub enum FlowRefused {
     RulebookStale(i64),
     /// 取消還原 when the latest version is not a 還原預設.
     NothingToUndo,
+    /// A refusal the caller worked out on what the transaction read (FLOW 2.2: a 補審 count
+    /// that changed, a name taken, a rulebook in use …): its status and body as JSON text, and
+    /// whether it is kept under the request's key.
+    Answer {
+        status: u16,
+        body: String,
+        keep: bool,
+    },
 }
 
 /// What a write of items, tickets or roles did.
@@ -1303,6 +1536,104 @@ pub const BUILTIN_GENERAL: &[BuiltinCell] = &[
         rules: &["ui.devflow.rule.lookback.rule1"],
     },
 ];
+
+/// 快速通道's and 嚴格's ids and names (word keys, FLOW 2.2 §4).
+pub const RULEBOOK_FAST: &str = "builtin:fast";
+pub const RULEBOOK_STRICT: &str = "builtin:strict";
+pub const FAST_NAME_KEY: &str = "ui.devflow.rulebook.fast";
+pub const STRICT_NAME_KEY: &str = "ui.devflow.rulebook.strict";
+/// The three built-in rulebooks: kept, never deleted (2.2 §4 `builtin_kept`).
+pub const BUILTINS: [&str; 3] = [RULEBOOK_GENERAL, RULEBOOK_FAST, RULEBOOK_STRICT];
+
+const CLAIM_CELL: BuiltinCell = BuiltinCell {
+    kind: "claim",
+    todo: &[
+        "ui.devflow.rule.claim.todo1",
+        "ui.devflow.rule.claim.todo2",
+        "ui.devflow.rule.claim.todo3",
+    ],
+    rules: &["ui.devflow.rule.claim.rule1"],
+};
+const PLAN_CELL: BuiltinCell = BuiltinCell {
+    kind: "plan",
+    todo: &["ui.devflow.rule.plan.todo1", "ui.devflow.rule.plan.todo2"],
+    rules: &["ui.devflow.rule.plan.rule1"],
+};
+const REVIEW_PLAN_CELL: BuiltinCell = BuiltinCell {
+    kind: "review_plan",
+    todo: &[
+        "ui.devflow.rule.review_plan.todo1",
+        "ui.devflow.rule.review_plan.todo2",
+    ],
+    rules: &["ui.devflow.rule.review_plan.rule1"],
+};
+const CODE_CELL: BuiltinCell = BuiltinCell {
+    kind: "code",
+    todo: &["ui.devflow.rule.code.todo1"],
+    rules: &["ui.devflow.rule.code.rule1", "ui.devflow.rule.code.rule2"],
+};
+const HAND_IN_CELL: BuiltinCell = BuiltinCell {
+    kind: "hand_in",
+    todo: &["ui.devflow.rule.hand_in.todo1"],
+    rules: &["ui.devflow.rule.hand_in.rule1"],
+};
+const REVIEW_SELF_CELL: BuiltinCell = BuiltinCell {
+    kind: "review_self",
+    todo: &["ui.devflow.rule.review_self.todo1"],
+    rules: &["ui.devflow.rule.review_self.rule1"],
+};
+const REVIEW_OTHER_CELL: BuiltinCell = BuiltinCell {
+    kind: "review_other",
+    todo: &["ui.devflow.rule.review_other.todo1"],
+    rules: &["ui.devflow.rule.review_other.rule1"],
+};
+const REVIEW_PERSON_CELL: BuiltinCell = BuiltinCell {
+    kind: "review_person",
+    todo: &["ui.devflow.rule.review_person.todo1"],
+    rules: &[],
+};
+const LOOKBACK_CELL: BuiltinCell = BuiltinCell {
+    kind: "lookback",
+    todo: &[
+        "ui.devflow.rule.lookback.todo1",
+        "ui.devflow.rule.lookback.todo2",
+        "ui.devflow.rule.lookback.todo3",
+    ],
+    rules: &["ui.devflow.rule.lookback.rule1"],
+};
+
+/// 快速通道 (2.2 §4): the five fixed cells and 審成果(另一個 AI) after 交完成單.
+pub const BUILTIN_FAST: &[BuiltinCell] = &[
+    CLAIM_CELL,
+    PLAN_CELL,
+    CODE_CELL,
+    HAND_IN_CELL,
+    REVIEW_OTHER_CELL,
+    LOOKBACK_CELL,
+];
+
+/// 嚴格 (2.2 §4): 一般開發's two reviews, 自查 after each task's 交完成單 and 你審 last.
+pub const BUILTIN_STRICT: &[BuiltinCell] = &[
+    CLAIM_CELL,
+    PLAN_CELL,
+    REVIEW_PLAN_CELL,
+    CODE_CELL,
+    HAND_IN_CELL,
+    REVIEW_SELF_CELL,
+    REVIEW_OTHER_CELL,
+    REVIEW_PERSON_CELL,
+    LOOKBACK_CELL,
+];
+
+/// The built-in table of a built-in rulebook (還原預設 of it is its version 1).
+pub fn builtin_table(rulebook: &str) -> Option<&'static [BuiltinCell]> {
+    match rulebook {
+        RULEBOOK_GENERAL => Some(BUILTIN_GENERAL),
+        RULEBOOK_FAST => Some(BUILTIN_FAST),
+        RULEBOOK_STRICT => Some(BUILTIN_STRICT),
+        _ => None,
+    }
+}
 
 /// The cells of a built-in table.
 pub fn builtin_cells(table: &[BuiltinCell]) -> Vec<Cell> {
@@ -1500,6 +1831,335 @@ pub struct SettingRow {
     pub ai_lang: String,
     pub by: String,
     pub at: String,
+}
+
+// ---- version 8: which rulebook an item follows, and what changing it asks (FLOW 2.2) ----
+
+/// What made a version (2.2): a new rulebook, copied from another one's latest.
+pub const NOTE_COPY: &str = "copy";
+/// `backfills.unit_kind`: a small item, or one task.
+pub const UNIT_MINOR: &str = "minor";
+pub const UNIT_TASK: &str = "task";
+/// `rulebook_marks.kind`.
+pub const MARK_DELETED: &str = "deleted";
+pub const MARK_UNDELETED: &str = "undeleted";
+
+/// A rulebook named for a project or an item (`rulebook` none: the level above's).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssignRow {
+    pub id: String,
+    pub project: String,
+    pub target: String,
+    pub rulebook: Option<String>,
+    pub by: String,
+    pub at: String,
+}
+
+/// A task's own added rules as kept (`rules_json`: `[{"text"}]`; `[]` none).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskRulesRow {
+    pub id: String,
+    pub item: String,
+    pub rules_json: String,
+    pub by: String,
+    pub at: String,
+}
+
+/// A 補審 the person confirmed: the unit (a small item or a task) and the review's kind, as of
+/// the rulebook and version that put it there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackfillRow {
+    pub id: String,
+    pub project: String,
+    pub unit_kind: String,
+    pub unit: String,
+    pub cell: String,
+    pub rulebook: String,
+    pub version: i64,
+    pub at: String,
+}
+
+/// A rulebook's name from `at` on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameRow {
+    pub id: String,
+    pub rulebook: String,
+    pub name: String,
+    pub by: String,
+    pub at: String,
+}
+
+/// A rulebook deleted or undeleted; `moved_json` the targets a delete named again
+/// (`[{"target", "project", "from"}]`, `from` the rulebook it had, none: the level above's).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkRow {
+    pub id: String,
+    pub rulebook: String,
+    pub kind: String,
+    pub moved_json: String,
+    pub by: String,
+    pub at: String,
+}
+
+/// A step with what made it, as the units' reads want it: the kind of the ticket that moved it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnitMove {
+    pub step: String,
+    pub item: String,
+    pub from: String,
+    pub to: String,
+    pub ticket_kind: Option<String>,
+    pub ruleset: String,
+    pub version: i64,
+}
+
+/// A row an act of 2.2 adds, in the order given, in one transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Row8 {
+    Rulebook(RulebookRow),
+    Version(RulebookVersion),
+    Assign(AssignRow),
+    TaskRules(TaskRulesRow),
+    Backfill(BackfillRow),
+    Name(NameRow),
+    Mark(MarkRow),
+}
+
+/// What the file holds that 2.2's choices are made on, read at one moment (in a write's own
+/// IMMEDIATE transaction, or a read's): every list in the order it was written (rowid).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    pub projects: Vec<ProjectRow>,
+    /// Without their lines of 怎麼試.
+    pub items: Vec<ItemRow>,
+    pub rulebooks: Vec<RulebookRow>,
+    /// Each rulebook's latest version.
+    pub latest: Vec<RulebookVersion>,
+    pub assigns: Vec<AssignRow>,
+    pub names: Vec<NameRow>,
+    pub marks: Vec<MarkRow>,
+    pub task_rules: Vec<TaskRulesRow>,
+    pub moves: Vec<UnitMove>,
+    /// The verdict tickets.
+    pub verdicts: Vec<TicketRow>,
+    pub backfills: Vec<BackfillRow>,
+    /// (step, backfill).
+    pub backfill_steps: Vec<(String, String)>,
+}
+
+/// A refusal of [`FlowDb::plan_write`]'s plan, or [`FlowDb::add_version_checked`]'s check.
+pub type Planned = std::result::Result<Vec<Row8>, FlowRefused>;
+/// What [`FlowDb::add_version_checked`] asks of a new version's cells before it is written.
+pub type VersionCheck = Box<dyn FnOnce(&Snapshot, &str) -> Planned + Send>;
+
+/// A version's row as the file writes it (its SHA-256 that of the text kept).
+pub fn new_version_row(
+    rulebook: &str,
+    version: i64,
+    cells_json: String,
+    by: &str,
+    at: &str,
+    note: &str,
+) -> RulebookVersion {
+    version_row(rulebook, version, cells_json, by, at, note)
+}
+
+fn all_of<T>(
+    c: &Connection,
+    sql: &str,
+    f: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
+) -> rusqlite::Result<Vec<T>> {
+    let mut st = c.prepare(sql)?;
+    let rows = st.query_map([], f)?;
+    rows.collect()
+}
+
+fn assign_from(r: &Row<'_>) -> rusqlite::Result<AssignRow> {
+    Ok(AssignRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        target: r.get(2)?,
+        rulebook: r.get(3)?,
+        by: r.get(4)?,
+        at: r.get(5)?,
+    })
+}
+
+fn name_from(r: &Row<'_>) -> rusqlite::Result<NameRow> {
+    Ok(NameRow {
+        id: r.get(0)?,
+        rulebook: r.get(1)?,
+        name: r.get(2)?,
+        by: r.get(3)?,
+        at: r.get(4)?,
+    })
+}
+
+fn rb_mark_from(r: &Row<'_>) -> rusqlite::Result<MarkRow> {
+    Ok(MarkRow {
+        id: r.get(0)?,
+        rulebook: r.get(1)?,
+        kind: r.get(2)?,
+        moved_json: r.get(3)?,
+        by: r.get(4)?,
+        at: r.get(5)?,
+    })
+}
+
+fn rulebook_from(r: &Row<'_>) -> rusqlite::Result<RulebookRow> {
+    Ok(RulebookRow {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        builtin: r.get::<_, i64>(2)? != 0,
+        at: r.get(3)?,
+    })
+}
+
+const ASSIGN_SELECT: &str = "SELECT id, project, target, rulebook, by, at FROM rulebook_assigns";
+const NAME_SELECT: &str = "SELECT id, rulebook, name, by, at FROM rulebook_names";
+const RB_MARK_SELECT: &str = "SELECT id, rulebook, kind, moved_json, by, at FROM rulebook_marks";
+
+/// [`Snapshot`] as `c` reads it now.
+fn snapshot_in(c: &Connection) -> rusqlite::Result<Snapshot> {
+    let projects = all_of(
+        c,
+        &format!("SELECT {PROJECT_COLS} FROM projects"),
+        project_from,
+    )?;
+    let items = all_of(
+        c,
+        &format!("SELECT {ITEM_COLS} FROM items ORDER BY level, parent, ord"),
+        item_from,
+    )?;
+    let rulebooks = all_of(
+        c,
+        "SELECT id, name, builtin, at FROM rulebooks ORDER BY rowid",
+        rulebook_from,
+    )?;
+    let latest = all_of(
+        c,
+        &format!(
+            "{VERSION_SELECT} v WHERE v.version = (SELECT MAX(q.version) FROM rulebook_versions q
+             WHERE q.rulebook = v.rulebook) ORDER BY v.rowid"
+        ),
+        version_from,
+    )?;
+    let assigns = all_of(c, &format!("{ASSIGN_SELECT} ORDER BY rowid"), assign_from)?;
+    let names = all_of(c, &format!("{NAME_SELECT} ORDER BY rowid"), name_from)?;
+    let marks = all_of(c, &format!("{RB_MARK_SELECT} ORDER BY rowid"), rb_mark_from)?;
+    let task_rules = all_of(
+        c,
+        "SELECT id, item, rules_json, by, at FROM task_rules ORDER BY rowid",
+        |r| {
+            Ok(TaskRulesRow {
+                id: r.get(0)?,
+                item: r.get(1)?,
+                rules_json: r.get(2)?,
+                by: r.get(3)?,
+                at: r.get(4)?,
+            })
+        },
+    )?;
+    let moves = all_of(
+        c,
+        "SELECT s.id, s.item, s.from_cell, s.to_cell, t.kind, s.ruleset, s.ruleset_version
+         FROM steps s LEFT JOIN tickets t ON t.id = s.ticket ORDER BY s.rowid",
+        |r| {
+            Ok(UnitMove {
+                step: r.get(0)?,
+                item: r.get(1)?,
+                from: r.get(2)?,
+                to: r.get(3)?,
+                ticket_kind: r.get(4)?,
+                ruleset: r.get(5)?,
+                version: r.get(6)?,
+            })
+        },
+    )?;
+    let verdicts = all_of(
+        c,
+        &format!("{TICKET_SELECT} WHERE kind = 'verdict' ORDER BY rowid"),
+        ticket_from,
+    )?;
+    let backfills = all_of(
+        c,
+        "SELECT id, project, unit_kind, unit, cell, rulebook, version, at FROM backfills
+         ORDER BY rowid",
+        |r| {
+            Ok(BackfillRow {
+                id: r.get(0)?,
+                project: r.get(1)?,
+                unit_kind: r.get(2)?,
+                unit: r.get(3)?,
+                cell: r.get(4)?,
+                rulebook: r.get(5)?,
+                version: r.get(6)?,
+                at: r.get(7)?,
+            })
+        },
+    )?;
+    let backfill_steps = all_of(
+        c,
+        "SELECT step, backfill FROM backfill_steps ORDER BY rowid",
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(Snapshot {
+        projects,
+        items,
+        rulebooks,
+        latest,
+        assigns,
+        names,
+        marks,
+        task_rules,
+        moves,
+        verdicts,
+        backfills,
+        backfill_steps,
+    })
+}
+
+/// One of 2.2's rows written in the caller's transaction (`journaled` 0 where it has an event).
+fn insert_row8(tx: &Transaction<'_>, row: &Row8) -> rusqlite::Result<usize> {
+    match row {
+        Row8::Rulebook(b) => tx.execute(
+            "INSERT INTO rulebooks (id, name, builtin, at) VALUES (?1, ?2, ?3, ?4)",
+            params![b.id, b.name, i64::from(b.builtin), b.at],
+        ),
+        Row8::Version(v) => insert_version(tx, v, false),
+        Row8::Assign(a) => tx.execute(
+            "INSERT INTO rulebook_assigns (id, project, target, rulebook, by, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![a.id, a.project, a.target, a.rulebook, a.by, a.at],
+        ),
+        Row8::TaskRules(t) => tx.execute(
+            "INSERT INTO task_rules (id, item, rules_json, by, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![t.id, t.item, t.rules_json, t.by, t.at],
+        ),
+        Row8::Backfill(b) => tx.execute(
+            "INSERT INTO backfills (id, project, unit_kind, unit, cell, rulebook, version, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                b.id,
+                b.project,
+                b.unit_kind,
+                b.unit,
+                b.cell,
+                b.rulebook,
+                b.version,
+                b.at
+            ],
+        ),
+        Row8::Name(n) => tx.execute(
+            "INSERT INTO rulebook_names (id, rulebook, name, by, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![n.id, n.rulebook, n.name, n.by, n.at],
+        ),
+        Row8::Mark(m) => tx.execute(
+            "INSERT INTO rulebook_marks (id, rulebook, kind, moved_json, by, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![m.id, m.rulebook, m.kind, m.moved_json, m.by, m.at],
+        ),
+    }
 }
 
 const VERSION_SELECT: &str =
@@ -2137,6 +2797,11 @@ fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
     if last_step_in(tx, &w.step.item)? != w.after {
         return Ok(false);
     }
+    if let Some(g) = &w.gate {
+        if !gate_holds(tx, g)? {
+            return Ok(false);
+        }
+    }
     let s = &w.step;
     tx.execute(
         "INSERT INTO steps (id, item, from_cell, to_cell, ruleset, ruleset_version, ticket,
@@ -2154,7 +2819,62 @@ fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
             s.at
         ],
     )?;
+    if let Some(lang) = &w.lang {
+        tx.execute(
+            "INSERT INTO step_langs (step, ai_lang) VALUES (?1, ?2)",
+            params![s.id, lang],
+        )?;
+    }
+    if let Some(b) = &w.backfill {
+        tx.execute(
+            "INSERT INTO backfill_steps (step, backfill) VALUES (?1, ?2)",
+            params![s.id, b],
+        )?;
+    }
     Ok(chain_in(tx, &w.close, &w.open)? == SpanWrite::Done)
+}
+
+/// [`UnitGate`] read again in the write's transaction: the other tasks handed in as the move
+/// was decided, and the review's round not sent yet (then written here).
+fn gate_holds(tx: &Transaction<'_>, g: &UnitGate) -> Result<bool> {
+    let mut all = true;
+    for other in &g.others {
+        let cell: Option<String> = tx
+            .query_row(
+                "SELECT to_cell FROM steps WHERE item = ?1 ORDER BY rowid DESC LIMIT 1",
+                params![other],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if !cell.is_some_and(|c| g.handed.contains(&c)) {
+            all = false;
+        }
+    }
+    if all != g.all {
+        return Ok(false);
+    }
+    let Some(call) = &g.call else {
+        return Ok(true);
+    };
+    let sent: Option<i64> = tx
+        .query_row(
+            "SELECT 1 FROM review_calls WHERE unit = ?1 AND cell = ?2 AND round = ?3",
+            params![call.unit, call.cell, call.round],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if sent.is_some() {
+        return Ok(false);
+    }
+    insert_call(tx, call)?;
+    Ok(true)
+}
+
+fn insert_call(tx: &Transaction<'_>, c: &ReviewCall) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO review_calls (unit, cell, round, step, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![c.unit, c.cell, c.round, c.step, c.at],
+    )
 }
 
 fn side(p: &Path, suffix: &str) -> PathBuf {
@@ -3330,6 +4050,20 @@ impl FlowDb {
         keep: Keep,
         answer: impl FnOnce(&RulebookVersion) -> String + Send + 'static,
     ) -> Result<Wrote<RulebookVersion>> {
+        self.add_version_checked(v, None, key, keep, answer)
+    }
+
+    /// [`FlowDb::add_version`] with `check` (FLOW 2.2 §2, aeb5c r2 L1): asked in the same
+    /// transaction, on what it read and the new cells' text, for the rows to add with the
+    /// version (the 補審 confirmed), or a refusal (the count changed since the page asked).
+    pub fn add_version_checked(
+        &self,
+        v: NewVersion,
+        check: Option<VersionCheck>,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&RulebookVersion) -> String + Send + 'static,
+    ) -> Result<Wrote<RulebookVersion>> {
         self.write(move |c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if let Some(w) = replay(&tx, &key)? {
@@ -3359,8 +4093,18 @@ impl FlowDb {
                     }
                 }
             };
+            let more = match check {
+                None => Vec::new(),
+                Some(check) => match check(&snapshot_in(&tx)?, &text) {
+                    Ok(rows) => rows,
+                    Err(why) => return refused(tx, &key, keep, why),
+                },
+            };
             let row = version_row(&v.rulebook, latest.version + 1, text, &v.by, &key.at, note);
             insert_version(&tx, &row, false)?;
+            for r in &more {
+                insert_row8(&tx, r)?;
+            }
             keep_in(&tx, &key, &answer(&row))?;
             tx.commit()?;
             Ok(Wrote::New(row))
@@ -3414,6 +4158,85 @@ impl FlowDb {
             setting_from,
         )
         .optional()?)
+    }
+
+    // ---- FLOW 2.2: which rulebook an item follows, and what changing it asks (version 8) ----
+
+    /// What 2.2's choices are made on, read now (a read: a dry run, a step being planned).
+    pub fn snapshot(&self) -> Result<Snapshot> {
+        let c = self.read()?;
+        Ok(snapshot_in(&c)?)
+    }
+
+    /// 2.2's acts (指定, 另加規章, 新增, 改名, 刪掉, 取消刪除): `plan` is asked on what one
+    /// IMMEDIATE transaction reads (aeb5c r2 L1: the 補審 counted again there) for the rows to
+    /// add, or a refusal; the rows and the request are written in that transaction. The same key
+    /// and body again: the first answer, `plan` not asked.
+    pub fn plan_write(
+        &self,
+        key: ReqKey,
+        keep: Keep,
+        plan: impl FnOnce(&Snapshot) -> Planned + Send + 'static,
+        answer: impl FnOnce(&[Row8]) -> String + Send + 'static,
+    ) -> Result<Wrote<Vec<Row8>>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let snap = snapshot_in(&tx)?;
+            let rows = match plan(&snap) {
+                Ok(rows) => rows,
+                Err(why) => return refused(tx, &key, keep, why),
+            };
+            for r in &rows {
+                insert_row8(&tx, r)?;
+            }
+            keep_in(&tx, &key, &answer(&rows))?;
+            tx.commit()?;
+            Ok(Wrote::New(rows))
+        })
+    }
+
+    /// One `rulebook_assigns` row by its id (its event), or none.
+    pub fn assign_row(&self, id: &str) -> Result<Option<AssignRow>> {
+        let c = self.read()?;
+        let sql = format!("{ASSIGN_SELECT} WHERE id = ?1");
+        Ok(c.query_row(&sql, params![id], assign_from).optional()?)
+    }
+
+    /// One `rulebook_names` row by its id, or none.
+    pub fn name_row(&self, id: &str) -> Result<Option<NameRow>> {
+        let c = self.read()?;
+        let sql = format!("{NAME_SELECT} WHERE id = ?1");
+        Ok(c.query_row(&sql, params![id], name_from).optional()?)
+    }
+
+    /// One `rulebook_marks` row by its id, or none.
+    pub fn rb_mark_row(&self, id: &str) -> Result<Option<MarkRow>> {
+        let c = self.read()?;
+        let sql = format!("{RB_MARK_SELECT} WHERE id = ?1");
+        Ok(c.query_row(&sql, params![id], rb_mark_from).optional()?)
+    }
+
+    /// The ai_lang a step's words were made in (none: a step before version 8).
+    pub fn step_lang(&self, step: &str) -> Result<Option<String>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            "SELECT ai_lang FROM step_langs WHERE step = ?1",
+            params![step],
+            |r| r.get(0),
+        )
+        .optional()?)
+    }
+
+    /// The review calls of a small item (`unit`) sent, in order: (cell, round).
+    pub fn review_calls(&self, unit: &str) -> Result<Vec<(String, String)>> {
+        let c = self.read()?;
+        let mut st =
+            c.prepare("SELECT cell, round FROM review_calls WHERE unit = ?1 ORDER BY rowid")?;
+        let rows = st.query_map(params![unit], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 }
 
@@ -4055,6 +4878,7 @@ mod tests {
             | FlowRefused::RulebookMissing
             | FlowRefused::RulebookStale(_)
             | FlowRefused::NothingToUndo => None,
+            FlowRefused::Answer { body, keep, .. } => keep.then(|| body.clone()),
         }
     }
 
@@ -4602,7 +5426,8 @@ mod tests {
         DROP TRIGGER resource_marks_no_update; DROP TRIGGER resource_marks_no_delete;
         DROP TRIGGER resource_marks_no_reuse; DROP TABLE resource_marks;";
 
-    /// What a file below version 6 does not have, version 7's tables with it (as `DROP_V4`).
+    /// What a file below version 6 does not have, version 7's and 8's tables with it (as
+    /// `DROP_V4`).
     const DROP_V6: &str = "
         DROP TRIGGER ticket_checks_no_update; DROP TRIGGER ticket_checks_no_delete;
         DROP TRIGGER ticket_checks_no_reuse; DROP TABLE ticket_checks;
@@ -4611,16 +5436,49 @@ mod tests {
         DROP TRIGGER rulebook_versions_no_update; DROP TRIGGER rulebook_versions_no_delete;
         DROP TRIGGER rulebook_versions_no_reuse; DROP TABLE rulebook_versions;
         DROP TRIGGER dev_flow_settings_no_update; DROP TRIGGER dev_flow_settings_no_delete;
-        DROP TRIGGER dev_flow_settings_no_reuse; DROP TABLE dev_flow_settings;";
+        DROP TRIGGER dev_flow_settings_no_reuse; DROP TABLE dev_flow_settings;
+        DROP TRIGGER rulebook_assigns_no_update; DROP TRIGGER rulebook_assigns_no_delete;
+        DROP TRIGGER rulebook_assigns_no_reuse; DROP TABLE rulebook_assigns;
+        DROP TRIGGER task_rules_no_update; DROP TRIGGER task_rules_no_delete;
+        DROP TRIGGER task_rules_no_reuse; DROP TABLE task_rules;
+        DROP TRIGGER backfills_no_update; DROP TRIGGER backfills_no_delete;
+        DROP TRIGGER backfills_no_reuse; DROP TABLE backfills;
+        DROP TRIGGER backfill_steps_no_update; DROP TRIGGER backfill_steps_no_delete;
+        DROP TRIGGER backfill_steps_no_reuse; DROP TABLE backfill_steps;
+        DROP TRIGGER rulebook_names_no_update; DROP TRIGGER rulebook_names_no_delete;
+        DROP TRIGGER rulebook_names_no_reuse; DROP TABLE rulebook_names;
+        DROP TRIGGER rulebook_marks_no_update; DROP TRIGGER rulebook_marks_no_delete;
+        DROP TRIGGER rulebook_marks_no_reuse; DROP TABLE rulebook_marks;
+        DROP TRIGGER step_langs_no_update; DROP TRIGGER step_langs_no_delete;
+        DROP TRIGGER step_langs_no_reuse; DROP TABLE step_langs;
+        DROP TRIGGER review_calls_no_update; DROP TRIGGER review_calls_no_delete;
+        DROP TRIGGER review_calls_no_reuse; DROP TABLE review_calls;";
 
-    /// What a file below version 7 does not have (version 7's own test takes it away).
+    /// What a file below version 7 does not have, version 8's tables with it (version 7's own
+    /// test takes it away).
     const DROP_V7: &str = "
         DROP TRIGGER rulebooks_no_update; DROP TRIGGER rulebooks_no_delete;
         DROP TRIGGER rulebooks_no_reuse; DROP TABLE rulebooks;
         DROP TRIGGER rulebook_versions_no_update; DROP TRIGGER rulebook_versions_no_delete;
         DROP TRIGGER rulebook_versions_no_reuse; DROP TABLE rulebook_versions;
         DROP TRIGGER dev_flow_settings_no_update; DROP TRIGGER dev_flow_settings_no_delete;
-        DROP TRIGGER dev_flow_settings_no_reuse; DROP TABLE dev_flow_settings;";
+        DROP TRIGGER dev_flow_settings_no_reuse; DROP TABLE dev_flow_settings;
+        DROP TRIGGER rulebook_assigns_no_update; DROP TRIGGER rulebook_assigns_no_delete;
+        DROP TRIGGER rulebook_assigns_no_reuse; DROP TABLE rulebook_assigns;
+        DROP TRIGGER task_rules_no_update; DROP TRIGGER task_rules_no_delete;
+        DROP TRIGGER task_rules_no_reuse; DROP TABLE task_rules;
+        DROP TRIGGER backfills_no_update; DROP TRIGGER backfills_no_delete;
+        DROP TRIGGER backfills_no_reuse; DROP TABLE backfills;
+        DROP TRIGGER backfill_steps_no_update; DROP TRIGGER backfill_steps_no_delete;
+        DROP TRIGGER backfill_steps_no_reuse; DROP TABLE backfill_steps;
+        DROP TRIGGER rulebook_names_no_update; DROP TRIGGER rulebook_names_no_delete;
+        DROP TRIGGER rulebook_names_no_reuse; DROP TABLE rulebook_names;
+        DROP TRIGGER rulebook_marks_no_update; DROP TRIGGER rulebook_marks_no_delete;
+        DROP TRIGGER rulebook_marks_no_reuse; DROP TABLE rulebook_marks;
+        DROP TRIGGER step_langs_no_update; DROP TRIGGER step_langs_no_delete;
+        DROP TRIGGER step_langs_no_reuse; DROP TABLE step_langs;
+        DROP TRIGGER review_calls_no_update; DROP TRIGGER review_calls_no_delete;
+        DROP TRIGGER review_calls_no_reuse; DROP TABLE review_calls;";
 
     fn mark(id: &str, state: &str, since_ms: i64) -> ResourceMark {
         ResourceMark {
@@ -4899,6 +5757,9 @@ mod tests {
                 step: step_row("s1", "claim", "code", Some("c1")),
                 close: Vec::new(),
                 open: vec![work_span("sp1")],
+                lang: None,
+                backfill: None,
+                gate: None,
             }),
         };
         let w = db
@@ -4924,6 +5785,9 @@ mod tests {
                 step: step_row("s2", "claim", "code", Some("c2")),
                 close: Vec::new(),
                 open: vec![work_span("sp2")],
+                lang: None,
+                backfill: None,
+                gate: None,
             }),
         };
         let w = db
@@ -4957,6 +5821,9 @@ mod tests {
             step: step_row("s3", "code", "review_other", None),
             close: Vec::new(),
             open: Vec::new(),
+            lang: None,
+            backfill: None,
+            gate: None,
         };
         assert!(db.move_step(on.clone()).expect("move"));
         assert!(
@@ -5142,5 +6009,222 @@ mod tests {
         assert_eq!(set("s3", "none", "en"), Wrote::Refused(FlowRefused::ProjectMissing));
         assert!(db.setting("s3").expect("read").is_none());
         assert_eq!(db.setting("s1").expect("read").map(|s| s.ai_lang).as_deref(), Some("en"));
+    }
+
+    // ---- FLOW 2.2 (version 8) ----
+
+    // 43 (2.2 §4, 18992 N1) 快速通道 and 嚴格 are built in, their version 1 the constants as
+    // kept, with no event; a version 6 file gets them with version 8's tables
+    #[test]
+    fn fast_and_strict_are_the_constants_and_a_version_6_file_gets_them() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        let check = |db: &FlowDb| {
+            for (id, name, table) in [
+                (RULEBOOK_FAST, FAST_NAME_KEY, BUILTIN_FAST),
+                (RULEBOOK_STRICT, STRICT_NAME_KEY, BUILTIN_STRICT),
+            ] {
+                let book = db.rulebook(id).expect("read");
+                let book = book.expect("reason: not_built_in");
+                assert!(book.builtin);
+                assert_eq!(book.name, name);
+                let first = db.rulebook_version(id, Some(1)).expect("read").expect("v1");
+                assert_eq!(
+                    first.cells_json,
+                    builtin_json(table),
+                    "reason: not_the_constant"
+                );
+                assert_eq!(first.sha256, sha256_hex(&first.cells_json));
+            }
+        };
+        check(&db);
+        let strict: Vec<&str> = BUILTIN_STRICT.iter().map(|c| c.kind).collect();
+        assert_eq!(
+            strict,
+            [
+                "claim",
+                "plan",
+                "review_plan",
+                "code",
+                "hand_in",
+                "review_self",
+                "review_other",
+                "review_person",
+                "lookback"
+            ]
+        );
+        let fast: Vec<&str> = BUILTIN_FAST.iter().map(|c| c.kind).collect();
+        assert_eq!(
+            fast,
+            [
+                "claim",
+                "plan",
+                "code",
+                "hand_in",
+                "review_other",
+                "lookback"
+            ]
+        );
+        assert!(db.unjournaled().expect("unjournaled").is_empty());
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_V7).expect("drop 7 and 8");
+        c.pragma_update(None, "user_version", 6).expect("back to 6");
+        drop(c);
+        let db = open_at(&p);
+        check(&db);
+        let c = raw(&p);
+        assert_eq!(table_cols(&c, "rulebook_assigns"), ASSIGN_COLS);
+        assert_eq!(table_cols(&c, "review_calls"), CALL_COLS);
+    }
+
+    fn assign_row(id: &str, target: &str, rulebook: Option<&str>) -> Row8 {
+        Row8::Assign(AssignRow {
+            id: id.into(),
+            project: "p1".into(),
+            target: target.into(),
+            rulebook: rulebook.map(Into::into),
+            by: "page:1".into(),
+            at: "t".into(),
+        })
+    }
+
+    // 44 (2.2 §1, aeb5c r2 L1) a plan's rows are written with the request in one transaction,
+    // read in it; a refusal writes none of them; the same key again is the first answer and
+    // the plan is not asked again; the rows are only added and have their event
+    #[test]
+    fn a_plans_rows_are_written_together_or_not_at_all() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        let w = db
+            .plan_write(
+                key("a1", "a1"),
+                keep,
+                |snap| {
+                    assert_eq!(snap.items.len(), 1, "reason: not_read_in_the_transaction");
+                    Ok(vec![assign_row("as1", "i1", Some(RULEBOOK_FAST))])
+                },
+                |rows| format!("{}", rows.len()),
+            )
+            .expect("write");
+        let one = matches!(w, Wrote::New(ref rows) if rows.len() == 1);
+        assert!(one, "{w:?}");
+        let again = db
+            .plan_write(
+                key("a1", "a1"),
+                keep,
+                |_| panic!("reason: plan_asked_again"),
+                |_| String::new(),
+            )
+            .expect("again");
+        assert_eq!(again, Wrote::Replayed("1".into()));
+        let no = FlowRefused::Answer {
+            status: 409,
+            body: "{}".into(),
+            keep: false,
+        };
+        let w = db
+            .plan_write(key("a2", "a2"), keep, move |_| Err(no), |_| String::new())
+            .expect("write");
+        let no = matches!(w, Wrote::Refused(FlowRefused::Answer { status: 409, .. }));
+        assert!(no, "{w:?}");
+        assert!(db.request("page:1", "a2").expect("read").is_none());
+        let snap = db.snapshot().expect("snapshot");
+        assert_eq!(snap.assigns.len(), 1, "reason: refused_rows_written");
+        assert_eq!(snap.assigns[0].rulebook.as_deref(), Some(RULEBOOK_FAST));
+        let un = db.unjournaled().expect("unjournaled");
+        let ev = "dev-flow:rulebook_assigns:as1";
+        assert!(un.iter().any(|u| u.event_id() == ev));
+        drop(db);
+        let c = raw(&p);
+        let up = c.execute("UPDATE rulebook_assigns SET rulebook = NULL", []);
+        assert!(refused(up));
+    }
+
+    // 45 (2.2 §2, 18992 L1) a done's move decided on the rest of its small item is written only
+    // while that is still so, read in its own transaction; a small item's review round is sent
+    // once; the step's ai_lang and its 補審 are kept with it
+    #[test]
+    fn a_unit_move_is_refused_when_the_unit_changed_and_a_round_is_sent_once() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        added(add(&db, new_item("i2", None)));
+        let mv = |id: &str, item: &str, from: &str, to: &str, after: Option<&str>| StepWrite {
+            after: after.map(Into::into),
+            step: StepRow {
+                item: item.into(),
+                ..step_row(id, from, to, None)
+            },
+            close: Vec::new(),
+            open: Vec::new(),
+            lang: Some("en".into()),
+            backfill: None,
+            gate: None,
+        };
+        for (id, item) in [("a1", "i1"), ("b1", "i2")] {
+            let first = mv(id, item, "claim", "code", None);
+            assert!(db.move_step(first).expect("move"));
+        }
+        assert_eq!(db.step_lang("a1").expect("read").as_deref(), Some("en"));
+        let handed = vec!["review_other".to_owned(), "lookback".to_owned()];
+        // i1 hands in while i2 is in code: decided "not all", true now: written
+        let mut first = mv("a2", "i1", "code", "lookback", Some("a1"));
+        first.gate = Some(UnitGate {
+            others: vec!["i2".into()],
+            handed: handed.clone(),
+            all: false,
+            call: None,
+        });
+        assert!(db.move_step(first).expect("move"));
+        // i2 decided "not all" before i1's was written: refused, nothing written
+        let mut late = mv("b2", "i2", "code", "lookback", Some("b1"));
+        late.gate = Some(UnitGate {
+            others: vec!["i1".into()],
+            handed: handed.clone(),
+            all: false,
+            call: None,
+        });
+        assert!(
+            !db.move_step(late).expect("move"),
+            "reason: gate_not_read_again"
+        );
+        // decided again on what is there: all handed in, the review sent once
+        let call = ReviewCall {
+            unit: "m1".into(),
+            cell: "review_other".into(),
+            round: "r1".into(),
+            step: "b3".into(),
+            at: "t".into(),
+        };
+        let mut last = mv("b3", "i2", "code", "review_other", Some("b1"));
+        last.gate = Some(UnitGate {
+            others: vec!["i1".into()],
+            handed: handed.clone(),
+            all: true,
+            call: Some(call.clone()),
+        });
+        last.backfill = Some("bf1".into());
+        assert!(db.move_step(last).expect("move"));
+        let mut twice = mv("a3", "i1", "lookback", "review_other", Some("a2"));
+        twice.gate = Some(UnitGate {
+            others: vec!["i2".into()],
+            handed,
+            all: true,
+            call: Some(call),
+        });
+        assert!(
+            !db.move_step(twice).expect("move"),
+            "reason: round_sent_twice"
+        );
+        let calls = db.review_calls("m1").expect("read");
+        assert_eq!(calls, vec![("review_other".to_owned(), "r1".to_owned())]);
+        let snap = db.snapshot().expect("snapshot");
+        let want = vec![("b3".to_owned(), "bf1".to_owned())];
+        assert_eq!(snap.backfill_steps, want);
     }
 }

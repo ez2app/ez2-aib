@@ -167,12 +167,16 @@ pub mod event {
     pub const RULEBOOK_CHANGED: &str = "dev_flow.rulebook.changed";
     /// A project's ai_lang set (FLOW 2.1, aeb5c r2 L2): the page reads the preview again.
     pub const AI_LANG_CHANGED: &str = "dev_flow.ai_lang.changed";
+    /// A rulebook named for a project or an item (FLOW 2.2): ids only.
+    pub const RULEBOOK_ASSIGNED: &str = "dev_flow.rulebook.assigned";
+    /// The rulebook list changed: a new one, a name, a delete or undelete (FLOW 2.2): its id.
+    pub const RULEBOOK_LIST_CHANGED: &str = "dev_flow.rulebook.list_changed";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 12] = [
+    pub const ALL: [&str; 14] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -181,6 +185,8 @@ pub mod event {
         SENT_BACK,
         RULEBOOK_CHANGED,
         AI_LANG_CHANGED,
+        RULEBOOK_ASSIGNED,
+        RULEBOOK_LIST_CHANGED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

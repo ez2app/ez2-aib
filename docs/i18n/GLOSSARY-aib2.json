@@ -964,6 +964,83 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "FLOW 2.1 流程規章:內建「一般開發」的字(規格 r27 10.1 原文)與 AI 讀到的字的框(dev_flow_rulebook::WORDS 同字,測試核)。zh-TW 照規格;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
+    },
+    {
+      "key": "ui.devflow.rulebook.fast",
+      "zh-TW": "快速通道",
+      "en": "Fast lane",
+      "ja": "高速レーン",
+      "ko": "빠른 길",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.2 流程規章 指定與即時套用:內建「快速通道」「嚴格」的名字與格、任務另加規章的框(dev_flow_rulebook::WORDS 同字，測試核)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
+    },
+    {
+      "key": "ui.devflow.rulebook.strict",
+      "zh-TW": "嚴格",
+      "en": "Strict",
+      "ja": "厳格",
+      "ko": "엄격",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.2 流程規章 指定與即時套用:內建「快速通道」「嚴格」的名字與格、任務另加規章的框(dev_flow_rulebook::WORDS 同字，測試核)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
+    },
+    {
+      "key": "ui.devflow.cell.review_person",
+      "zh-TW": "你審",
+      "en": "Your review",
+      "ja": "あなたのレビュー",
+      "ko": "당신의 검토",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.2 流程規章 指定與即時套用:內建「快速通道」「嚴格」的名字與格、任務另加規章的框(dev_flow_rulebook::WORDS 同字，測試核)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
+    },
+    {
+      "key": "ui.devflow.rule.label.extra",
+      "zh-TW": "這個任務另外要守",
+      "en": "This task also keeps",
+      "ja": "このタスクで追加で守る",
+      "ko": "이 작업에서 따로 지킨다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.2 流程規章 指定與即時套用:內建「快速通道」「嚴格」的名字與格、任務另加規章的框(dev_flow_rulebook::WORDS 同字，測試核)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
+    },
+    {
+      "key": "ui.devflow.rule.review_self.todo1",
+      "zh-TW": "照怎麼試逐行自己再試一次",
+      "en": "Test it again yourself, line by line of how to test",
+      "ja": "試し方を一行ずつ自分でもう一度試す",
+      "ko": "시험 방법을 한 줄씩 직접 다시 시험한다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.2 流程規章 指定與即時套用:內建「快速通道」「嚴格」的名字與格、任務另加規章的框(dev_flow_rulebook::WORDS 同字，測試核)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
+    },
+    {
+      "key": "ui.devflow.rule.review_self.rule1",
+      "zh-TW": "沒過的寫出哪一行",
+      "en": "Name the line that failed",
+      "ja": "通らなかった行を書く",
+      "ko": "통과하지 못한 줄을 적는다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.2 流程規章 指定與即時套用:內建「快速通道」「嚴格」的名字與格、任務另加規章的框(dev_flow_rulebook::WORDS 同字，測試核)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
+    },
+    {
+      "key": "ui.devflow.rule.review_person.todo1",
+      "zh-TW": "等你看過整個小項目再往下",
+      "en": "Wait until you have looked at the whole small item",
+      "ja": "あなたが小項目全体を見るまで待つ",
+      "ko": "당신이 소항목 전체를 볼 때까지 기다린다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.2 流程規章 指定與即時套用:內建「快速通道」「嚴格」的名字與格、任務另加規章的框(dev_flow_rulebook::WORDS 同字，測試核)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

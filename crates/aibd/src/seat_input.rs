@@ -255,6 +255,12 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_api::MERGE_BACK,
     crate::dev_flow_api::RULEBOOK_EDIT,
     crate::dev_flow_api::AI_LANG_SET,
+    crate::dev_flow_api::RULEBOOK_ASSIGN,
+    crate::dev_flow_api::TASK_RULES_SET,
+    crate::dev_flow_api::RULEBOOK_CREATE,
+    crate::dev_flow_api::RULEBOOK_RENAME,
+    crate::dev_flow_api::RULEBOOK_DELETE,
+    crate::dev_flow_api::RULEBOOK_UNDELETE,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -2152,7 +2158,13 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::dev_flow_api::ITEM_RECHECK
             | crate::dev_flow_api::MERGE_BACK
             | crate::dev_flow_api::RULEBOOK_EDIT
-            | crate::dev_flow_api::AI_LANG_SET,
+            | crate::dev_flow_api::AI_LANG_SET
+            | crate::dev_flow_api::RULEBOOK_ASSIGN
+            | crate::dev_flow_api::TASK_RULES_SET
+            | crate::dev_flow_api::RULEBOOK_CREATE
+            | crate::dev_flow_api::RULEBOOK_RENAME
+            | crate::dev_flow_api::RULEBOOK_DELETE
+            | crate::dev_flow_api::RULEBOOK_UNDELETE,
         ) => {
             let flow_page_elsewhere = held_as_user_page(&page).await || page.carried;
             if flow_page_elsewhere {

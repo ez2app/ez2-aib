@@ -90,24 +90,38 @@
 //! (`dev_flow_ai_lang_set`, page only, the four codes) is the one language the AI reads its
 //! rules in; `GET …/rulebooks/{id}/cells/{key}/prompt?project=` gives the words of a cell as
 //! the step machine gives them, through the same [`rule_words`] (R33), and takes no language.
+//!
+//! **指定與即時套用** (FLOW 2.2 做法 r3; 18992 r1 L1-L3 N1 N2, aeb5c r3 L1): six acts, page only
+//! (a seat's token is 403 `page_only`): `dev_flow_rulebook_assign` names a rulebook for a project
+//! or an item (none: the level above's; `crate::dev_flow_rulebook::rulebook_of` is the one way an
+//! item's rulebook is found, R33), `dev_flow_task_rules_set` a task's own added rules,
+//! `dev_flow_rulebook_create` / `_rename` / `_delete` / `_undelete` the list. A change that puts
+//! a review before units that walked past it (assign, delete with a replacement, undelete, and
+//! 2.1's edit) asks first: `dry_run` answers the count and nothing is written; the write carries
+//! `backfill_ok` {n, items_sha} and is counted again in its own IMMEDIATE transaction
+//! (`FlowDb::plan_write`), a different count or list 409 `backfill_changed`. `GET
+//! /api/v1/dev-flow/rulebooks` is the list; `GET …/items/{id}/cells/{key}/prompt` the words a
+//! task reads at a cell, its own rules with them.
 
 use crate::api::AppState;
 use crate::dev_flow::{
     body_sha, gate, idem_ok, journal_new, name_ok, not_finished, opened, plugin_on, read_failed,
     Opened, Refused,
 };
-use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_resource::Step;
 use crate::dev_flow_resume::{marks, progress_of, Note};
+use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{Filing, Prepared, Steps, Stop};
 use crate::guard::{request_id, Caller};
 use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
 use aib_store::flow::{
-    cells_of_json, CellsFrom, Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow,
-    ItemSkip, NewItem, NewRole, NewSendBack, NewTicket, NewVersion, ReqKey, Role, RoleRow,
-    RulebookVersion, SendBackRow, SentBack, SettingRow, SpanRow, StepRow, TestEdit, TicketKind,
-    TicketRow, Wrote,
+    cells_of_json, new_version_row, AssignRow, BackfillRow, CellsFrom, Filer, FlowDb,
+    FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip, MarkRow, NameRow, NewItem,
+    NewRole, NewSendBack, NewTicket, NewVersion, Planned, ReqKey, Role, RoleRow, Row8,
+    RulebookVersion, SendBackRow, SentBack, SettingRow, Snapshot, SpanRow, StepRow,
+    TaskRulesRow, TestEdit, TicketKind, TicketRow, VersionCheck, Wrote, MARK_DELETED,
+    MARK_UNDELETED, NOTE_COPY, RULEBOOK_GENERAL, UNIT_MINOR, UNIT_TASK,
 };
 use aib_store::Store;
 use axum::extract::{Path as UrlPath, Query};
@@ -148,12 +162,24 @@ pub const MERGE_BACK: &str = "dev_flow_merge_back";
 pub const RULEBOOK_EDIT: &str = "dev_flow_rulebook_edit";
 /// A project's ai_lang, the language the AI reads its rules in (page only; 2.1 §2).
 pub const AI_LANG_SET: &str = "dev_flow_ai_lang_set";
+/// A rulebook for a project or an item, or the level above's (page only; 2.2 §1).
+pub const RULEBOOK_ASSIGN: &str = "dev_flow_rulebook_assign";
+/// A task's own added rules (page only; 2.2 §3).
+pub const TASK_RULES_SET: &str = "dev_flow_task_rules_set";
+/// A new rulebook, a copy of another's latest (page only; 2.2 §4).
+pub const RULEBOOK_CREATE: &str = "dev_flow_rulebook_create";
+/// A rulebook's new name (page only; 2.2 §4).
+pub const RULEBOOK_RENAME: &str = "dev_flow_rulebook_rename";
+/// A rulebook deleted, the targets naming it named another first (page only; 2.2 §4).
+pub const RULEBOOK_DELETE: &str = "dev_flow_rulebook_delete";
+/// A deleted rulebook back, the targets it had named it again (page only; 2.2 §4).
+pub const RULEBOOK_UNDELETE: &str = "dev_flow_rulebook_undelete";
 /// `restore` of [`RULEBOOK_EDIT`]: back to the built-in version 1, or undo that.
 pub const RESTORE_DEFAULT: &str = "default";
 pub const RESTORE_UNDO: &str = "undo";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 10] = [
+pub const READS: [&str; 12] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -164,9 +190,11 @@ pub const READS: [&str; 10] = [
     crate::guard::DEV_FLOW_RULEBOOK,
     crate::guard::DEV_FLOW_RULEBOOK_PROMPT,
     crate::guard::DEV_FLOW_PROJECT_SETTINGS,
+    crate::guard::DEV_FLOW_RULEBOOKS,
+    crate::guard::DEV_FLOW_ITEM_PROMPT,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 12] = [
+pub const ACTS: [&str; 18] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -179,7 +207,28 @@ pub const ACTS: [&str; 12] = [
     MERGE_BACK,
     RULEBOOK_EDIT,
     AI_LANG_SET,
+    RULEBOOK_ASSIGN,
+    TASK_RULES_SET,
+    RULEBOOK_CREATE,
+    RULEBOOK_RENAME,
+    RULEBOOK_DELETE,
+    RULEBOOK_UNDELETE,
 ];
+
+/// A new `rulebook_assigns` row's id (2.2).
+pub const ASSIGN_ID_PREFIX: &str = "dfa_";
+/// A new `task_rules` row's id.
+pub const TASK_RULES_ID_PREFIX: &str = "dfk_";
+/// A new rulebook's id.
+pub const RULEBOOK_ID_PREFIX: &str = "rbk_";
+/// A new `rulebook_names` row's id.
+pub const NAME_ID_PREFIX: &str = "rbn_";
+/// A new `rulebook_marks` row's id.
+pub const MARK_ID_PREFIX: &str = "rbm_";
+/// A new `backfills` row's id.
+pub const BACKFILL_ID_PREFIX: &str = "dfb_";
+/// The most rules a task adds (2.2 §3).
+pub const TASK_RULES_MAX: usize = 10;
 
 /// A new item's id: this and 16 hex digits.
 pub const ITEM_ID_PREFIX: &str = "dfi_";
@@ -231,10 +280,16 @@ pub enum FlowAct {
     MergeBack,
     RulebookEdit,
     AiLangSet,
+    RulebookAssign,
+    TaskRulesSet,
+    RulebookCreate,
+    RulebookRename,
+    RulebookDelete,
+    RulebookUndelete,
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 12] = [
+    pub const ALL: [FlowAct; 18] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -247,6 +302,12 @@ impl FlowAct {
         FlowAct::MergeBack,
         FlowAct::RulebookEdit,
         FlowAct::AiLangSet,
+        FlowAct::RulebookAssign,
+        FlowAct::TaskRulesSet,
+        FlowAct::RulebookCreate,
+        FlowAct::RulebookRename,
+        FlowAct::RulebookDelete,
+        FlowAct::RulebookUndelete,
     ];
 
     pub fn name(self) -> &'static str {
@@ -263,6 +324,12 @@ impl FlowAct {
             FlowAct::MergeBack => MERGE_BACK,
             FlowAct::RulebookEdit => RULEBOOK_EDIT,
             FlowAct::AiLangSet => AI_LANG_SET,
+            FlowAct::RulebookAssign => RULEBOOK_ASSIGN,
+            FlowAct::TaskRulesSet => TASK_RULES_SET,
+            FlowAct::RulebookCreate => RULEBOOK_CREATE,
+            FlowAct::RulebookRename => RULEBOOK_RENAME,
+            FlowAct::RulebookDelete => RULEBOOK_DELETE,
+            FlowAct::RulebookUndelete => RULEBOOK_UNDELETE,
         }
     }
 
@@ -301,6 +368,13 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         // 2.1 (R24): the rules and the AI's language are the person's own
         FlowAct::RulebookEdit => WhoMay::PageOnly,
         FlowAct::AiLangSet => WhoMay::PageOnly,
+        // 2.2 (R24): which rules an item follows, and the list, are the person's own
+        FlowAct::RulebookAssign => WhoMay::PageOnly,
+        FlowAct::TaskRulesSet => WhoMay::PageOnly,
+        FlowAct::RulebookCreate => WhoMay::PageOnly,
+        FlowAct::RulebookRename => WhoMay::PageOnly,
+        FlowAct::RulebookDelete => WhoMay::PageOnly,
+        FlowAct::RulebookUndelete => WhoMay::PageOnly,
     }
 }
 
@@ -503,6 +577,11 @@ fn with_request_id(status: StatusCode, mut v: Value) -> (StatusCode, Value) {
 
 /// A refusal of the flow as status and body (the rev now on a stale one).
 fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
+    if let FlowRefused::Answer { status, body, .. } = r {
+        let status = StatusCode::from_u16(*status).unwrap_or(StatusCode::CONFLICT);
+        let v = serde_json::from_str(body).unwrap_or_else(|_| json!({ "code": "invalid_request" }));
+        return (status, v);
+    }
     let (status, code, message) = match r {
         FlowRefused::ProjectMissing => (StatusCode::NOT_FOUND, "not_found", "no such project"),
         FlowRefused::ItemMissing => (StatusCode::NOT_FOUND, "not_found", "no such item"),
@@ -577,6 +656,7 @@ fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "nothing_to_undo",
             "the latest version is not a restore of the default",
         ),
+        FlowRefused::Answer { .. } => (StatusCode::CONFLICT, "invalid_request", ""),
     };
     let mut v = json!({ "code": code, "message": message });
     if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
@@ -615,6 +695,9 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::RulebookMissing => KeptUnderKey::No,
         FlowRefused::RulebookStale(_) => KeptUnderKey::Yes,
         FlowRefused::NothingToUndo => KeptUnderKey::No,
+        // 2.2: the act decided (a wrong name or target for good; a count of the moment not)
+        FlowRefused::Answer { keep: true, .. } => KeptUnderKey::Yes,
+        FlowRefused::Answer { keep: false, .. } => KeptUnderKey::No,
     }
 }
 
@@ -1046,7 +1129,122 @@ const MOVE_TAKES: &str = "type, item, parent, position, tree_rev, idem_key";
 const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
 const RECHECK_TAKES: &str = "type, item, idem_key";
 const MERGE_TAKES: &str = "type, item, idem_key";
-const RULEBOOK_TAKES: &str = "type, rulebook, base_version, cells, restore, idem_key";
+const RULEBOOK_TAKES: &str =
+    "type, rulebook, base_version, cells, restore, dry_run, backfill_ok, idem_key";
+const BOOK_ASSIGN_TAKES: &str = "type, target, rulebook, dry_run, backfill_ok, idem_key";
+const TASK_RULES_TAKES: &str = "type, item, rules, idem_key";
+const BOOK_CREATE_TAKES: &str = "type, name, from, idem_key";
+const BOOK_RENAME_TAKES: &str = "type, rulebook, name, idem_key";
+const BOOK_DELETE_TAKES: &str =
+    "type, rulebook, replace_with, dry_run, backfill_ok, idem_key";
+const BOOK_UNDELETE_TAKES: &str = "type, rulebook, dry_run, backfill_ok, idem_key";
+
+/// The page's 「確認」 of a 補審 count it was shown (2.2 §2, r2 L1): how many small items and
+/// the SHA-256 of their ids, sorted, one a line.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BackfillOk {
+    n: usize,
+    items_sha: String,
+}
+
+/// What `dev_flow_rulebook_assign` names: a project or an item, one of the two.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TargetBody {
+    #[serde(default)]
+    project: Option<String>,
+    #[serde(default)]
+    item: Option<String>,
+}
+
+/// `dev_flow_rulebook_assign`'s body: `rulebook` none (or null) follows the level above.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BookAssignBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    target: TargetBody,
+    #[serde(default)]
+    rulebook: Option<String>,
+    #[serde(default)]
+    dry_run: bool,
+    #[serde(default)]
+    backfill_ok: Option<BackfillOk>,
+    idem_key: String,
+}
+
+/// A task's added rule: its text only (2.2 §3: no key, no scope; it holds at every step).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuleTextBody {
+    text: String,
+}
+
+/// `dev_flow_task_rules_set`'s body: the whole list (empty: none).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskRulesBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+    rules: Vec<RuleTextBody>,
+    idem_key: String,
+}
+
+/// `dev_flow_rulebook_create`'s body: `from` none is 一般開發.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BookCreateBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    name: String,
+    #[serde(default)]
+    from: Option<String>,
+    idem_key: String,
+}
+
+/// `dev_flow_rulebook_rename`'s body.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BookRenameBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    rulebook: String,
+    name: String,
+    idem_key: String,
+}
+
+/// `dev_flow_rulebook_delete`'s body.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BookDeleteBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    rulebook: String,
+    #[serde(default)]
+    replace_with: Option<String>,
+    #[serde(default)]
+    dry_run: bool,
+    #[serde(default)]
+    backfill_ok: Option<BackfillOk>,
+    idem_key: String,
+}
+
+/// `dev_flow_rulebook_undelete`'s body.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BookUndeleteBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    rulebook: String,
+    #[serde(default)]
+    dry_run: bool,
+    #[serde(default)]
+    backfill_ok: Option<BackfillOk>,
+    idem_key: String,
+}
+
 const AI_LANG_TAKES: &str = "type, project, ai_lang, idem_key";
 
 /// `dev_flow_rulebook_edit`'s body: `cells` (the whole rulebook, the page's order) or
@@ -1063,6 +1261,10 @@ struct RulebookBody {
     cells: Option<Value>,
     #[serde(default)]
     restore: Option<String>,
+    #[serde(default)]
+    dry_run: bool,
+    #[serde(default)]
+    backfill_ok: Option<BackfillOk>,
     idem_key: String,
 }
 
@@ -1896,6 +2098,21 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
         .to_string();
         return send_back_answer(cx, &db, &item, done.id, t, failed, key);
     }
+    // 2.2 §2 (18992 L2): no 驗收 while a 補審 of its small item is not walked
+    let snap = db.snapshot().map_err(read_failed)?;
+    let minor = item.parent.clone().unwrap_or_else(|| item.id.clone());
+    let pending: Vec<String> = rb::pending_backfills(&snap, &minor)
+        .iter()
+        .map(|b| b.id.clone())
+        .collect();
+    if !pending.is_empty() {
+        let v = json!({
+            "code": "backfill_pending",
+            "message": "a review put before this work is not walked yet; it is accepted after",
+            "backfills": pending,
+        });
+        return Ok(with_request_id(StatusCode::CONFLICT, v));
+    }
     let project = db
         .project(&item.project)
         .map_err(read_failed)?
@@ -1996,6 +2213,7 @@ pub(crate) fn rule_words(
     rulebook: &str,
     project: &str,
     cell: &str,
+    extra: &[String],
 ) -> aib_store::Result<RuleWords> {
     let invalid = aib_store::StoreError::Invalid;
     let v = db
@@ -2004,7 +2222,8 @@ pub(crate) fn rule_words(
     let cells = cells_of_json(&v.cells_json).ok_or(invalid("a kept version does not read"))?;
     let lang = ai_lang_in(db, project)?;
     let text = if cells.iter().any(|c| c.key == cell) {
-        Some(rb::compose(&cells, cell, lang).ok_or(invalid("a cell's words are missing"))?)
+        let words = rb::compose(&cells, cell, lang, extra);
+        Some(words.ok_or(invalid("a cell's words are missing"))?)
     } else {
         None
     };
@@ -2133,7 +2352,7 @@ fn prompt_answer(
     if db.rulebook(id).map_err(read_failed)?.is_none() {
         return Err(no_rulebook());
     }
-    let w = rule_words(&db, id, project, key).map_err(read_failed)?;
+    let w = rule_words(&db, id, project, key, &[]).map_err(read_failed)?;
     let Some(text) = w.text else {
         return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such cell"));
     };
@@ -2234,10 +2453,28 @@ fn rulebook_edit_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) 
         cells,
         by: who.by.clone(),
     };
+    // 2.2 §2 (r2 M3): an edit, 全部回到預設 and 取消還原 ask about 補審 first
+    if b.dry_run {
+        let snap = db.snapshot().map_err(read_failed)?;
+        let text = dry_text(&db, &v)?;
+        let row = edit_version_row(&snap, &v.rulebook, text, &who.by, &fresh.now);
+        return dry_answer(&snap, &[Row8::Version(row)]);
+    }
+    let check: VersionCheck = {
+        let (book, by, id, now) = (v.rulebook.clone(), who.by.clone(), fresh.id, fresh.now.clone());
+        let ok = b.backfill_ok;
+        Box::new(move |snap: &Snapshot, text: &str| {
+            let row = edit_version_row(snap, &book, text.to_owned(), &by, &now);
+            confirm(snap, &[Row8::Version(row)], ok.as_ref(), &id, &now)
+        })
+    };
     let key = key_of(&who.key, b.idem_key, body_sha(body), &fresh.now);
-    let w = db.add_version(v, key, kept, version_done).map_err(read_failed)?;
+    let w = db
+        .add_version_checked(v, Some(check), key, kept, version_done)
+        .map_err(read_failed)?;
     if let Wrote::New(row) = &w {
         journal_new(&db, cx.store, FlowTable::RulebookVersions, &row.id);
+        run_backfills(cx, &db);
     }
     wrote(w, |row| json!({ "version": version_json(&row) }))
 }
@@ -2268,6 +2505,761 @@ fn ai_lang_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Sai
     wrote(w, |row| json!({ "setting": setting_json(&row) }))
 }
 
+// ---- 指定與即時套用 (FLOW 2.2 做法 r3) ----
+
+/// A refusal 2.2's acts work out on what their transaction read: its status, code, message and
+/// what else it says; `keep` whether it is kept under the request's key.
+fn answer_refusal(
+    status: StatusCode,
+    code: &str,
+    message: &str,
+    more: Value,
+    keep: bool,
+) -> FlowRefused {
+    let mut v = json!({ "code": code, "message": message });
+    if let (Some(o), Some(m)) = (v.as_object_mut(), more.as_object()) {
+        o.extend(m.clone());
+    }
+    FlowRefused::Answer {
+        status: status.as_u16(),
+        body: v.to_string(),
+        keep,
+    }
+}
+
+fn wrong_400(w: rb::Wrong) -> FlowRefused {
+    answer_refusal(StatusCode::BAD_REQUEST, w.code, w.message, json!({}), true)
+}
+
+fn gone_400(code: &str, message: &str) -> FlowRefused {
+    answer_refusal(StatusCode::BAD_REQUEST, code, message, json!({}), false)
+}
+
+/// The id after its prefix (the 16 hex digits aibd gave the act).
+fn id_tail(id: &str) -> &str {
+    id.split_once('_').map_or(id, |(_, t)| t)
+}
+
+/// The 補審 count a page is shown, and the write's 409 when it is not that any more.
+fn count_json(needs: &[rb::Need]) -> Value {
+    let (items, sha) = rb::counted(needs);
+    json!({ "backfill": items.len(), "items": items, "items_sha": sha })
+}
+
+/// 補審 (2.2 §2 補審先問, r2 L1, aeb5c r2 L1): what `change` puts before units that walked
+/// past it, counted on `snap` (in the write's own transaction); a count with small items that
+/// the page did not confirm, exactly (N and the list's SHA-256), is 409 `backfill_changed`
+/// with the count now, nothing written. Else the 補審 rows to write with the change.
+fn confirm(
+    snap: &Snapshot,
+    change: &[Row8],
+    ok: Option<&BackfillOk>,
+    id: &str,
+    now: &str,
+) -> Planned {
+    let after = rb::with_rows(snap, change);
+    let needs = rb::backfills(snap, &after);
+    let (items, sha) = rb::counted(&needs);
+    let same = ok.is_some_and(|o| o.n == items.len() && o.items_sha == sha);
+    if !items.is_empty() && !same {
+        return Err(answer_refusal(
+            StatusCode::CONFLICT,
+            "backfill_changed",
+            "the change puts a review before work that walked past it; confirm the count now",
+            count_json(&needs),
+            false,
+        ));
+    }
+    let rows = needs
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            Row8::Backfill(BackfillRow {
+                id: format!("{BACKFILL_ID_PREFIX}{}_{i}", id_tail(id)),
+                project: n.project.clone(),
+                unit_kind: match n.unit {
+                    rb::Unit::Minor => UNIT_MINOR.to_owned(),
+                    rb::Unit::Task => UNIT_TASK.to_owned(),
+                },
+                unit: n.id.clone(),
+                cell: n.kind.clone(),
+                rulebook: n.rulebook.clone(),
+                version: n.version,
+                at: now.to_owned(),
+            })
+        })
+        .collect();
+    Ok(rows)
+}
+
+/// `dry_run` (R11: nothing written, not even the key): the 補審 `change` would ask.
+fn dry_answer(snap: &Snapshot, change: &[Row8]) -> Said {
+    let after = rb::with_rows(snap, change);
+    let mut v = count_json(&rb::backfills(snap, &after));
+    v["dry_run"] = json!(true);
+    Ok((StatusCode::OK, v))
+}
+
+/// A refusal of a plan as a dry run's answer.
+fn plan_said(r: FlowRefused) -> Said {
+    let (status, v) = refusal_of(&r);
+    Ok(with_request_id(status, v))
+}
+
+/// The version an edit would be, as `snap` reads the rulebook's latest.
+fn edit_version_row(
+    snap: &Snapshot,
+    rulebook: &str,
+    text: String,
+    by: &str,
+    now: &str,
+) -> RulebookVersion {
+    let latest = snap.latest.iter().find(|v| v.rulebook == rulebook);
+    let n = latest.map_or(1, |v| v.version + 1);
+    new_version_row(rulebook, n, text, by, now, aib_store::flow::NOTE_EDIT)
+}
+
+/// The cells an edit would write, for its dry run (the write reads them again itself).
+fn dry_text(db: &FlowDb, v: &NewVersion) -> Result<String, Refused> {
+    let latest = db
+        .rulebook_version(&v.rulebook, None)
+        .map_err(read_failed)?
+        .ok_or_else(no_rulebook)?;
+    let at = |n: i64| -> Result<String, Refused> {
+        let got = db.rulebook_version(&v.rulebook, Some(n));
+        let got = got.map_err(read_failed)?;
+        got.map(|x| x.cells_json).ok_or_else(no_rulebook)
+    };
+    match &v.cells {
+        CellsFrom::Given(t) => Ok(t.clone()),
+        CellsFrom::Default => at(1),
+        CellsFrom::UndoDefault if latest.note == aib_store::flow::NOTE_RESTORE => {
+            at(latest.version - 1)
+        }
+        CellsFrom::UndoDefault => Err(Refused::new(
+            StatusCode::CONFLICT,
+            "nothing_to_undo",
+            "the latest version is not a restore of the default",
+        )),
+    }
+}
+
+fn row_json(r: &Row8) -> Value {
+    match r {
+        Row8::Rulebook(b) => json!({ "rulebook": { "id": b.id, "name": b.name } }),
+        Row8::Version(v) => json!({ "version": version_json(v) }),
+        Row8::Assign(a) => json!({ "assign": {
+            "id": a.id, "project": a.project, "target": a.target, "rulebook": a.rulebook,
+        } }),
+        Row8::TaskRules(t) => json!({ "task_rules": { "id": t.id, "item": t.item } }),
+        Row8::Backfill(b) => json!({ "backfill": {
+            "id": b.id, "unit_kind": b.unit_kind, "unit": b.unit, "cell": b.cell,
+        } }),
+        Row8::Name(n) => json!({ "name": { "id": n.id, "rulebook": n.rulebook, "name": n.name } }),
+        Row8::Mark(m) => json!({ "mark": { "id": m.id, "rulebook": m.rulebook, "kind": m.kind } }),
+    }
+}
+
+/// What a 2.2 act wrote: each row's own part, and `not_restored` an undelete left as they were.
+fn rows_json(rows: &[Row8]) -> Value {
+    let written: Vec<Value> = rows.iter().map(row_json).collect();
+    let mut v = json!({ "written": written });
+    if let Some(Row8::Mark(m)) = rows.iter().find(|r| matches!(r, Row8::Mark(_))) {
+        if m.kind == MARK_UNDELETED {
+            let moved: Value = serde_json::from_str(&m.moved_json).unwrap_or(json!([]));
+            v["not_restored"] = moved["not_restored"].clone();
+        }
+    }
+    v
+}
+
+fn rows_done(rows: &[Row8]) -> String {
+    kept_text(StatusCode::OK, &rows_json(rows))
+}
+
+/// The events of what a 2.2 act wrote, then the 補審 that can be walked now.
+fn rows_written(cx: &Cx<'_>, db: &Arc<FlowDb>, w: &Wrote<Vec<Row8>>) {
+    let Wrote::New(rows) = w else {
+        return;
+    };
+    for r in rows {
+        match r {
+            Row8::Assign(a) => journal_new(db, cx.store, FlowTable::Assigns, &a.id),
+            Row8::Name(n) => journal_new(db, cx.store, FlowTable::Names, &n.id),
+            Row8::Mark(m) => journal_new(db, cx.store, FlowTable::Marks, &m.id),
+            Row8::Version(v) => journal_new(db, cx.store, FlowTable::RulebookVersions, &v.id),
+            Row8::Rulebook(_) | Row8::TaskRules(_) | Row8::Backfill(_) => {}
+        }
+    }
+    if rows.iter().any(|r| matches!(r, Row8::Backfill(_))) {
+        run_backfills(cx, db);
+    }
+}
+
+/// 補審 with no task left to walk to it (2.2 §2: every task of the small item handed in,
+/// waiting): a task of it in `lookback` is moved to `review_other` now, that step naming the
+/// 補審, and the reviewers are called; the step machine's own walk does the rest.
+fn run_backfills(cx: &Cx<'_>, db: &Arc<FlowDb>) {
+    let Some(steps) = cx.steps.clone() else {
+        return;
+    };
+    let Ok(snap) = db.snapshot() else {
+        return;
+    };
+    let mut minors: Vec<String> = rb::tasks_of(&snap).into_iter().map(|(_, m)| m).collect();
+    minors.sort_unstable();
+    minors.dedup();
+    for minor in minors {
+        for b in rb::pending_backfills(&snap, &minor) {
+            if snap.backfill_steps.iter().any(|(_, bf)| *bf == b.id) {
+                continue;
+            }
+            if let Err(e) = steps.walk_backfill(&snap, &minor, &b.id) {
+                tracing::warn!(error = %e, "dev-flow: a 補審 not walked");
+            }
+        }
+    }
+}
+
+/// The page's `target` as an id and whether it is a project.
+fn target_of(t: &TargetBody) -> Result<(String, bool), Refused> {
+    match (&t.project, &t.item) {
+        (Some(p), None) if id_ok(p) => Ok((p.clone(), true)),
+        (None, Some(i)) if id_ok(i) => Ok((i.clone(), false)),
+        _ => Err(bad(
+            "invalid_request",
+            "target is {project} or {item}, one of the two",
+        )),
+    }
+}
+
+/// A rulebook that may be named now: there (else 400 `unknown`) and not deleted (400
+/// `rulebook_gone`).
+fn usable(snap: &Snapshot, rulebook: &str, unknown: &str) -> Result<(), FlowRefused> {
+    if !snap.rulebooks.iter().any(|b| b.id == rulebook) {
+        return Err(gone_400(unknown, "no such rulebook"));
+    }
+    if rb::deleted(snap, rulebook) {
+        return Err(gone_400("rulebook_gone", "that rulebook is deleted"));
+    }
+    Ok(())
+}
+
+/// An assign row for `target` (a project, or an item of its project) as `snap` has it.
+fn assign_row(
+    snap: &Snapshot,
+    target: &str,
+    is_project: bool,
+    rulebook: Option<String>,
+    id: String,
+    by: &str,
+    now: &str,
+) -> Result<Row8, FlowRefused> {
+    let project = if is_project {
+        snap.projects
+            .iter()
+            .find(|p| p.id == target)
+            .map(|p| p.id.clone())
+            .ok_or(FlowRefused::ProjectMissing)?
+    } else {
+        snap.items
+            .iter()
+            .find(|i| i.id == target)
+            .map(|i| i.project.clone())
+            .ok_or(FlowRefused::ItemMissing)?
+    };
+    // §1: a rulebook not there or deleted is 400 rulebook_gone alike
+    if let Some(r) = &rulebook {
+        usable(snap, r, "rulebook_gone")?;
+    }
+    Ok(Row8::Assign(AssignRow {
+        id,
+        project,
+        target: target.to_owned(),
+        rulebook,
+        by: by.to_owned(),
+        at: now.to_owned(),
+    }))
+}
+
+/// `dev_flow_rulebook_assign` (2.2 §1): a project names one always (null 400
+/// `project_needs_rulebook`); a rulebook not there or deleted 400 `rulebook_gone`.
+fn book_assign_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: BookAssignBody = parse(body, BOOK_ASSIGN_TAKES)?;
+    check_idem(&b.idem_key)?;
+    let (target, is_project) = target_of(&b.target)?;
+    if b.rulebook.as_deref().is_some_and(|r| !rulebook_id_ok(r)) {
+        return Err(bad("invalid_request", "rulebook is a rulebook's id"));
+    }
+    if is_project && b.rulebook.is_none() {
+        return Err(bad(
+            "project_needs_rulebook",
+            "a project always names a rulebook",
+        ));
+    }
+    let by = who.by.clone();
+    let (id, now) = (fresh.id, fresh.now);
+    if b.dry_run {
+        let snap = db.snapshot().map_err(read_failed)?;
+        let row = assign_row(&snap, &target, is_project, b.rulebook, id, &by, &now);
+        return match row {
+            Ok(row) => dry_answer(&snap, &[row]),
+            Err(r) => plan_said(r),
+        };
+    }
+    let key = key_of(&who.key, b.idem_key, body_sha(body), &now);
+    let (rulebook, ok) = (b.rulebook, b.backfill_ok);
+    let plan = move |snap: &Snapshot| -> Planned {
+        let row = assign_row(snap, &target, is_project, rulebook, id.clone(), &by, &now)?;
+        let mut rows = vec![row];
+        rows.extend(confirm(snap, &rows, ok.as_ref(), &id, &now)?);
+        Ok(rows)
+    };
+    let w = db
+        .plan_write(key, kept, plan, rows_done)
+        .map_err(read_failed)?;
+    rows_written(cx, &db, &w);
+    wrote(w, |rows| rows_json(&rows))
+}
+
+/// `dev_flow_task_rules_set` (2.2 §3): a task's own rules, 1-200 characters each, at most 10,
+/// text only; on a task only (400 `not_a_task`). They add to the rulebook's, never take one
+/// away; the next step reads them (§2).
+fn task_rules_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: TaskRulesBody = parse(body, TASK_RULES_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.item) {
+        return Err(bad("invalid_request", "item is an id"));
+    }
+    if b.rules.len() > TASK_RULES_MAX {
+        return Err(bad("task_rules_too_many", "a task adds at most 10 rules"));
+    }
+    if b.rules.iter().any(|r| !rb::text_ok(&r.text)) {
+        return Err(bad(
+            "line_text",
+            "a rule is 1-200 characters, no control or direction character",
+        ));
+    }
+    let texts: Vec<Value> = b.rules.iter().map(|r| json!({ "text": r.text })).collect();
+    let rules_json = Value::Array(texts).to_string();
+    let key = key_of(&who.key, b.idem_key, body_sha(body), &fresh.now);
+    let (item, by, id, now) = (b.item, who.by.clone(), fresh.id, fresh.now);
+    let plan = move |snap: &Snapshot| -> Planned {
+        if !snap.items.iter().any(|i| i.id == item) {
+            return Err(FlowRefused::ItemMissing);
+        }
+        let under = |i: &ItemRow| i.parent.as_deref() == Some(item.as_str());
+        if snap.items.iter().any(under) {
+            return Err(gone_400("not_a_task", "only a task adds its own rules"));
+        }
+        Ok(vec![Row8::TaskRules(TaskRulesRow {
+            id,
+            item,
+            rules_json,
+            by,
+            at: now,
+        })])
+    };
+    let w = db
+        .plan_write(key, kept, plan, rows_done)
+        .map_err(read_failed)?;
+    wrote(w, |rows| rows_json(&rows))
+}
+
+/// A task's own rules now (its latest row; none: none).
+pub(crate) fn task_rules_of(snap: &Snapshot, item: &str) -> Vec<String> {
+    let Some(row) = snap.task_rules.iter().rev().find(|t| t.item == item) else {
+        return Vec::new();
+    };
+    let v: Value = serde_json::from_str(&row.rules_json).unwrap_or(json!([]));
+    let text = |r: &Value| r["text"].as_str().map(str::to_owned);
+    let all = v.as_array().map(|a| a.iter().filter_map(text).collect());
+    all.unwrap_or_default()
+}
+
+/// `dev_flow_rulebook_create` (2.2 §4): a new id, version 1 the whole of `from`'s latest
+/// (一般開發 when none); its name checked against the others (blank, taken: 400).
+fn book_create_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: BookCreateBody = parse(body, BOOK_CREATE_TAKES)?;
+    check_idem(&b.idem_key)?;
+    let from = b.from.unwrap_or_else(|| RULEBOOK_GENERAL.to_owned());
+    if !rulebook_id_ok(&from) {
+        return Err(bad("invalid_request", "from is a rulebook's id"));
+    }
+    let key = key_of(&who.key, b.idem_key, body_sha(body), &fresh.now);
+    let (name, by, id, now) = (b.name, who.by.clone(), fresh.id, fresh.now);
+    let plan = move |snap: &Snapshot| -> Planned {
+        if let Some(w) = rb::name_wrong(snap, &name, None) {
+            return Err(wrong_400(w));
+        }
+        usable(snap, &from, "rulebook_unknown")?;
+        let Some(v) = snap.latest.iter().find(|v| v.rulebook == from) else {
+            return Err(FlowRefused::RulebookMissing);
+        };
+        let name = name.trim().to_owned();
+        let text = v.cells_json.clone();
+        Ok(vec![
+            Row8::Rulebook(aib_store::flow::RulebookRow {
+                id: id.clone(),
+                name: name.clone(),
+                builtin: false,
+                at: now.clone(),
+            }),
+            Row8::Name(NameRow {
+                id: format!("{NAME_ID_PREFIX}{}", id_tail(&id)),
+                rulebook: id.clone(),
+                name,
+                by: by.clone(),
+                at: now.clone(),
+            }),
+            Row8::Version(new_version_row(&id, 1, text, &by, &now, NOTE_COPY)),
+        ])
+    };
+    let w = db
+        .plan_write(key, kept, plan, rows_done)
+        .map_err(read_failed)?;
+    rows_written(cx, &db, &w);
+    wrote(w, |rows| rows_json(&rows))
+}
+
+/// `dev_flow_rulebook_rename` (2.2 §4): blank 400 `name_blank`, another's 400 `name_taken`.
+fn book_rename_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: BookRenameBody = parse(body, BOOK_RENAME_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !rulebook_id_ok(&b.rulebook) {
+        return Err(bad("invalid_request", "rulebook is a rulebook's id"));
+    }
+    let key = key_of(&who.key, b.idem_key, body_sha(body), &fresh.now);
+    let (book, name, by, id, now) = (b.rulebook, b.name, who.by.clone(), fresh.id, fresh.now);
+    let plan = move |snap: &Snapshot| -> Planned {
+        if !snap.rulebooks.iter().any(|r| r.id == book) {
+            return Err(FlowRefused::RulebookMissing);
+        }
+        if let Some(w) = rb::name_wrong(snap, &name, Some(&book)) {
+            return Err(wrong_400(w));
+        }
+        Ok(vec![Row8::Name(NameRow {
+            id,
+            rulebook: book,
+            name: name.trim().to_owned(),
+            by,
+            at: now,
+        })])
+    };
+    let w = db
+        .plan_write(key, kept, plan, rows_done)
+        .map_err(read_failed)?;
+    rows_written(cx, &db, &w);
+    wrote(w, |rows| rows_json(&rows))
+}
+
+/// The targets naming `rulebook` now: (target, project, whether a project).
+fn users_of(snap: &Snapshot, rulebook: &str) -> Vec<(String, String, bool)> {
+    let mut out = Vec::new();
+    for p in &snap.projects {
+        let named = snap.assigns.iter().rev().find(|a| a.target == p.id);
+        let now = named.map_or(Some(p.ruleset.as_str()), |a| a.rulebook.as_deref());
+        if now == Some(rulebook) {
+            out.push((p.id.clone(), p.id.clone(), true));
+        }
+    }
+    for i in &snap.items {
+        let named = snap.assigns.iter().rev().find(|a| a.target == i.id);
+        if named.and_then(|a| a.rulebook.as_deref()) == Some(rulebook) {
+            out.push((i.id.clone(), i.project.clone(), false));
+        }
+    }
+    out
+}
+
+/// `dev_flow_rulebook_delete`'s rows (2.2 §4): a built-in one is kept (400 `builtin_kept`);
+/// named somewhere and no `replace_with`: 409 `rulebook_in_use` with where; else each of those
+/// names `replace_with` and the rulebook is marked deleted, the mark keeping who had it.
+fn delete_rows(
+    snap: &Snapshot,
+    book: &str,
+    replace: Option<&str>,
+    id: &str,
+    by: &str,
+    now: &str,
+) -> Planned {
+    if aib_store::flow::BUILTINS.contains(&book) {
+        return Err(gone_400("builtin_kept", "a built-in rulebook is kept"));
+    }
+    if !snap.rulebooks.iter().any(|b| b.id == book) {
+        return Err(FlowRefused::RulebookMissing);
+    }
+    if rb::deleted(snap, book) {
+        return Err(gone_400("rulebook_gone", "that rulebook is deleted"));
+    }
+    let users = users_of(snap, book);
+    let mut rows = Vec::new();
+    let mut moved = Vec::new();
+    if !users.is_empty() {
+        let Some(to) = replace else {
+            let (mut projects, mut items) = (Vec::new(), Vec::new());
+            for (target, _, is_project) in &users {
+                if *is_project {
+                    projects.push(target.as_str());
+                } else {
+                    items.push(target.as_str());
+                }
+            }
+            return Err(answer_refusal(
+                StatusCode::CONFLICT,
+                "rulebook_in_use",
+                "it is named here; choose the one they follow instead",
+                json!({ "projects": projects, "items": items }),
+                false,
+            ));
+        };
+        usable(snap, to, "rulebook_unknown")?;
+        for (n, (target, project, _)) in users.iter().enumerate() {
+            let aid = format!("{ASSIGN_ID_PREFIX}{}_{n}", id_tail(id));
+            let m = json!({ "target": target, "project": project, "from": book, "assign": aid });
+            moved.push(m);
+            rows.push(Row8::Assign(AssignRow {
+                id: aid,
+                project: project.clone(),
+                target: target.clone(),
+                rulebook: Some(to.to_owned()),
+                by: by.to_owned(),
+                at: now.to_owned(),
+            }));
+        }
+    }
+    rows.push(Row8::Mark(MarkRow {
+        id: id.to_owned(),
+        rulebook: book.to_owned(),
+        kind: MARK_DELETED.to_owned(),
+        moved_json: json!({ "moved": moved }).to_string(),
+        by: by.to_owned(),
+        at: now.to_owned(),
+    }));
+    Ok(rows)
+}
+
+/// `dev_flow_rulebook_delete` (2.2 §4, r2 L3): `replace_with` itself 400 `replace_self`, one
+/// deleted 400 `rulebook_gone`, none such 400 `rulebook_unknown`; a replacement asks about
+/// 補審 as an assign does.
+fn book_delete_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: BookDeleteBody = parse(body, BOOK_DELETE_TAKES)?;
+    check_idem(&b.idem_key)?;
+    let ids_ok = rulebook_id_ok(&b.rulebook)
+        && b.replace_with.as_deref().is_none_or(rulebook_id_ok);
+    if !ids_ok {
+        return Err(bad(
+            "invalid_request",
+            "rulebook and replace_with are rulebooks' ids",
+        ));
+    }
+    if b.replace_with.as_deref() == Some(b.rulebook.as_str()) {
+        return Err(bad("replace_self", "a rulebook is not replaced by itself"));
+    }
+    let (book, replace, by, id, now) =
+        (b.rulebook, b.replace_with, who.by.clone(), fresh.id, fresh.now);
+    if b.dry_run {
+        let snap = db.snapshot().map_err(read_failed)?;
+        return match delete_rows(&snap, &book, replace.as_deref(), &id, &by, &now) {
+            Ok(rows) => dry_answer(&snap, &rows),
+            Err(r) => plan_said(r),
+        };
+    }
+    let key = key_of(&who.key, b.idem_key, body_sha(body), &now);
+    let ok = b.backfill_ok;
+    let plan = move |snap: &Snapshot| -> Planned {
+        let mut rows = delete_rows(snap, &book, replace.as_deref(), &id, &by, &now)?;
+        rows.extend(confirm(snap, &rows, ok.as_ref(), &id, &now)?);
+        Ok(rows)
+    };
+    let w = db
+        .plan_write(key, kept, plan, rows_done)
+        .map_err(read_failed)?;
+    rows_written(cx, &db, &w);
+    wrote(w, |rows| rows_json(&rows))
+}
+
+/// `dev_flow_rulebook_undelete`'s rows (2.2 §4, r2 M3): marked undeleted; each target the
+/// delete moved whose latest row is still the one the delete wrote names the rulebook again;
+/// one changed since is left and listed (`not_restored`). Its name taken meanwhile: 409
+/// `name_taken` (rename the other first).
+fn undelete_rows(snap: &Snapshot, book: &str, id: &str, by: &str, now: &str) -> Planned {
+    if !snap.rulebooks.iter().any(|b| b.id == book) {
+        return Err(FlowRefused::RulebookMissing);
+    }
+    let Some(mark) = snap.marks.iter().rev().find(|m| m.rulebook == book) else {
+        return Err(gone_400("not_deleted", "that rulebook is not deleted"));
+    };
+    if mark.kind != MARK_DELETED {
+        return Err(gone_400("not_deleted", "that rulebook is not deleted"));
+    }
+    let name = rb::name_now(snap, book).unwrap_or_default();
+    if rb::name_wrong(snap, &name, Some(book)).is_some_and(|w| w.code == "name_taken") {
+        return Err(answer_refusal(
+            StatusCode::CONFLICT,
+            "name_taken",
+            "another rulebook took its name meanwhile; rename that one first",
+            json!({}),
+            false,
+        ));
+    }
+    let moved: Value = serde_json::from_str(&mark.moved_json).unwrap_or(json!({}));
+    let mut rows = Vec::new();
+    let mut not_restored = Vec::new();
+    for (n, m) in moved["moved"].as_array().into_iter().flatten().enumerate() {
+        let (Some(target), Some(project), Some(aid)) =
+            (m["target"].as_str(), m["project"].as_str(), m["assign"].as_str())
+        else {
+            continue;
+        };
+        let latest = snap.assigns.iter().rev().find(|a| a.target == target);
+        if latest.map(|a| a.id.as_str()) != Some(aid) {
+            not_restored.push(target.to_owned());
+            continue;
+        }
+        rows.push(Row8::Assign(AssignRow {
+            id: format!("{ASSIGN_ID_PREFIX}{}_{n}", id_tail(id)),
+            project: project.to_owned(),
+            target: target.to_owned(),
+            rulebook: Some(book.to_owned()),
+            by: by.to_owned(),
+            at: now.to_owned(),
+        }));
+    }
+    rows.push(Row8::Mark(MarkRow {
+        id: id.to_owned(),
+        rulebook: book.to_owned(),
+        kind: MARK_UNDELETED.to_owned(),
+        moved_json: json!({ "moved": [], "not_restored": not_restored }).to_string(),
+        by: by.to_owned(),
+        at: now.to_owned(),
+    }));
+    Ok(rows)
+}
+
+/// `dev_flow_rulebook_undelete` (2.2 §4): asks about 補審 as an assign does (r2 M3).
+fn book_undelete_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: BookUndeleteBody = parse(body, BOOK_UNDELETE_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !rulebook_id_ok(&b.rulebook) {
+        return Err(bad("invalid_request", "rulebook is a rulebook's id"));
+    }
+    let (book, by, id, now) = (b.rulebook, who.by.clone(), fresh.id, fresh.now);
+    if b.dry_run {
+        let snap = db.snapshot().map_err(read_failed)?;
+        return match undelete_rows(&snap, &book, &id, &by, &now) {
+            Ok(rows) => dry_answer(&snap, &rows),
+            Err(r) => plan_said(r),
+        };
+    }
+    let key = key_of(&who.key, b.idem_key, body_sha(body), &now);
+    let ok = b.backfill_ok;
+    let plan = move |snap: &Snapshot| -> Planned {
+        let mut rows = undelete_rows(snap, &book, &id, &by, &now)?;
+        let asked = confirm(snap, &rows, ok.as_ref(), &id, &now)?;
+        rows.extend(asked);
+        Ok(rows)
+    };
+    let w = db
+        .plan_write(key, kept, plan, rows_done)
+        .map_err(read_failed)?;
+    rows_written(cx, &db, &w);
+    wrote(w, |rows| rows_json(&rows))
+}
+
+/// `GET /api/v1/dev-flow/rulebooks`: each rulebook with its name now (a word key for a
+/// built-in one not renamed), whether built in or deleted, its latest version, how many review
+/// cells that has, and how many small items follow it (through `rulebook_of`, R33).
+fn rulebooks_answer(on: bool, opened: Opened, _id: &str) -> Said {
+    let db = gate(on, opened)?;
+    let snap = db.snapshot().map_err(read_failed)?;
+    let tasks = rb::tasks_of(&snap);
+    let mut list = Vec::new();
+    for b in &snap.rulebooks {
+        let (version, reviews) = match rb::latest_cells(&snap, &b.id) {
+            Some((v, cells)) => (v, cells.iter().filter(|c| rb::is_review(&c.kind)).count()),
+            None => return Err(unreadable("cells_json")),
+        };
+        let follows = |t: &str| {
+            let found = rb::rulebook_of_item(&snap, t);
+            found.is_some_and(|(r, _)| r == b.id)
+        };
+        let mut minors: Vec<&str> = tasks
+            .iter()
+            .filter(|(t, _)| follows(t))
+            .map(|(_, m)| m.as_str())
+            .collect();
+        minors.sort_unstable();
+        minors.dedup();
+        let copied = snap
+            .latest
+            .iter()
+            .any(|v| v.rulebook == b.id && v.note == NOTE_COPY);
+        list.push(json!({
+            "id": b.id,
+            "name": rb::name_now(&snap, &b.id),
+            "builtin": b.builtin,
+            "deleted": rb::deleted(&snap, &b.id),
+            "latest_version": version,
+            "reviews": reviews,
+            "minors": minors.len(),
+            "copied": copied,
+        }));
+    }
+    Ok((StatusCode::OK, json!({ "rulebooks": list })))
+}
+
+/// `GET /api/v1/dev-flow/rulebooks`.
+pub async fn rulebooks() -> Response {
+    read_off(String::new(), rulebooks_answer).await
+}
+
+/// `GET /api/v1/dev-flow/items/{id}/cells/{key}/prompt`: the words a task reads at a cell now,
+/// its rulebook found by `rulebook_of`, its own added rules after the rulebook's (2.2 §3: the
+/// very words the step gives, [`rule_words`]).
+fn item_prompt_answer(on: bool, opened: Opened, id: &str, key: &str) -> Said {
+    let db = gate(on, opened)?;
+    let item = item_of(&db, id)?;
+    let snap = db.snapshot().map_err(read_failed)?;
+    let Some((book, _)) = rb::rulebook_of_item(&snap, &item.id) else {
+        return Err(unreadable("rulebook_of"));
+    };
+    let extra = task_rules_of(&snap, &item.id);
+    let w = rule_words(&db, &book, &item.project, key, &extra).map_err(read_failed)?;
+    let Some(text) = w.text else {
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such cell",
+        ));
+    };
+    Ok((
+        StatusCode::OK,
+        json!({
+            "item": item.id,
+            "rulebook": book,
+            "version": w.version,
+            "cell": key,
+            "ai_lang": w.ai_lang,
+            "extra": extra.len(),
+            "prompt": text,
+        }),
+    ))
+}
+
+/// `GET /api/v1/dev-flow/items/{id}/cells/{key}/prompt`.
+pub async fn item_prompt(UrlPath((id, key)): UrlPath<(String, String)>) -> Response {
+    let read = move || item_prompt_answer(plugin_on(), opened(), &id, &key);
+    let got = tokio::task::spawn_blocking(read).await;
+    said(got.unwrap_or_else(|_| Err(not_finished())))
+}
+
 /// A page act of AI Dev Flow but the project's own.
 pub(crate) fn page_answer(
     act: FlowAct,
@@ -2295,6 +3287,12 @@ pub(crate) fn page_answer(
         )),
         FlowAct::RulebookEdit => rulebook_edit_answer(cx, who, body, fresh),
         FlowAct::AiLangSet => ai_lang_answer(cx, who, body, fresh),
+        FlowAct::RulebookAssign => book_assign_answer(cx, who, body, fresh),
+        FlowAct::TaskRulesSet => task_rules_answer(cx, who, body, fresh),
+        FlowAct::RulebookCreate => book_create_answer(cx, who, body, fresh),
+        FlowAct::RulebookRename => book_rename_answer(cx, who, body, fresh),
+        FlowAct::RulebookDelete => book_delete_answer(cx, who, body, fresh),
+        FlowAct::RulebookUndelete => book_undelete_answer(cx, who, body, fresh),
     }
 }
 
@@ -2311,8 +3309,14 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::ItemSkip => ITEM_ID_PREFIX,
         FlowAct::ItemRecheck => ITEM_ID_PREFIX,
         FlowAct::MergeBack => ITEM_ID_PREFIX,
-        FlowAct::RulebookEdit => SETTING_ID_PREFIX,
+        FlowAct::RulebookEdit => BACKFILL_ID_PREFIX,
         FlowAct::AiLangSet => SETTING_ID_PREFIX,
+        FlowAct::RulebookAssign => ASSIGN_ID_PREFIX,
+        FlowAct::TaskRulesSet => TASK_RULES_ID_PREFIX,
+        FlowAct::RulebookCreate => RULEBOOK_ID_PREFIX,
+        FlowAct::RulebookRename => NAME_ID_PREFIX,
+        FlowAct::RulebookDelete => MARK_ID_PREFIX,
+        FlowAct::RulebookUndelete => MARK_ID_PREFIX,
     }
 }
 
@@ -3245,6 +4249,25 @@ mod tests {
             FlowAct::MergeBack => known(parse::<MergeBody>(&body, MERGE_TAKES).map(drop)),
             FlowAct::RulebookEdit => known(parse::<RulebookBody>(&body, RULEBOOK_TAKES).map(drop)),
             FlowAct::AiLangSet => known(parse::<AiLangBody>(&body, AI_LANG_TAKES).map(drop)),
+            FlowAct::RulebookAssign => {
+                known(parse::<BookAssignBody>(&body, BOOK_ASSIGN_TAKES).map(drop))
+            }
+            FlowAct::TaskRulesSet => {
+                known(parse::<TaskRulesBody>(&body, TASK_RULES_TAKES).map(drop))
+            }
+            FlowAct::RulebookCreate => {
+                known(parse::<BookCreateBody>(&body, BOOK_CREATE_TAKES).map(drop))
+            }
+            FlowAct::RulebookRename => {
+                known(parse::<BookRenameBody>(&body, BOOK_RENAME_TAKES).map(drop))
+            }
+            FlowAct::RulebookDelete => {
+                known(parse::<BookDeleteBody>(&body, BOOK_DELETE_TAKES).map(drop))
+            }
+            FlowAct::RulebookUndelete => {
+                let r = parse::<BookUndeleteBody>(&body, BOOK_UNDELETE_TAKES);
+                known(r.map(drop))
+            }
         }
     }
 
@@ -5719,5 +6742,641 @@ mod tests {
             }
         }
         assert!(!js.contains("ai_lang="), "reason: page_sends_a_language");
+    }
+
+    // ---- FLOW 2.2: 指定與即時套用 (做法 r3; 18992 r1 L1-L3, aeb5c r3 L1) ----
+
+    use aib_store::flow::{RULEBOOK_FAST, RULEBOOK_STRICT};
+
+    fn book_assign(target: Value, rulebook: Option<&str>, key: &str) -> Value {
+        json!({ "type": RULEBOOK_ASSIGN, "target": target, "rulebook": rulebook, "idem_key": key })
+    }
+
+    /// The project names `rulebook`.
+    fn on_project(project: &str, rulebook: &str, key: &str) -> Value {
+        book_assign(json!({ "project": project }), Some(rulebook), key)
+    }
+
+    /// The item names `rulebook` (none: it follows the level above).
+    fn on_item(item: &str, rulebook: Option<&str>, key: &str) -> Value {
+        book_assign(json!({ "item": item }), rulebook, key)
+    }
+
+    fn book_create(name: &str, key: &str) -> Value {
+        json!({ "type": RULEBOOK_CREATE, "name": name, "idem_key": key })
+    }
+
+    fn book_rename(rulebook: &str, name: &str, key: &str) -> Value {
+        json!({ "type": RULEBOOK_RENAME, "rulebook": rulebook, "name": name, "idem_key": key })
+    }
+
+    fn book_delete(rulebook: &str, replace: Option<&str>, key: &str) -> Value {
+        json!({
+            "type": RULEBOOK_DELETE,
+            "rulebook": rulebook,
+            "replace_with": replace,
+            "idem_key": key,
+        })
+    }
+
+    fn book_undelete(rulebook: &str, key: &str) -> Value {
+        json!({ "type": RULEBOOK_UNDELETE, "rulebook": rulebook, "idem_key": key })
+    }
+
+    fn task_rules(item: &str, rules: &[&str], key: &str) -> Value {
+        let rules: Vec<Value> = rules.iter().map(|r| json!({ "text": r })).collect();
+        json!({ "type": TASK_RULES_SET, "item": item, "rules": rules, "idem_key": key })
+    }
+
+    /// The act asked as a dry run.
+    fn dry(mut b: Value) -> Value {
+        b["dry_run"] = json!(true);
+        b
+    }
+
+    /// The act with the page's 「確認」 of the count a dry run answered.
+    fn confirmed(mut b: Value, count: &Value) -> Value {
+        b["backfill_ok"] = json!({ "n": count["backfill"], "items_sha": count["items_sha"] });
+        b
+    }
+
+    /// 一般開發's cells as the page sends them, review_plan taken out (version 2 written), and
+    /// with it put back after 寫做法 (the page's next send).
+    fn review_plan_out_and_back(h: &Here) -> Vec<Value> {
+        let mut cells = h.cells();
+        let rp = cells.remove(place(&cells, "review_plan"));
+        ok(h.page(&rb_edit(1, &cells, "out")));
+        cells.insert(place(&cells, "plan") + 1, rp);
+        cells
+    }
+
+    /// An answer's body, refused or not (a 409 of 2.2 says more than its code).
+    fn body_of(s: Said) -> Value {
+        match s {
+            Ok((_, v)) => v,
+            Err(r) => panic!("refused {} {}", r.code, r.message),
+        }
+    }
+
+    /// The file opened again once this one is let go (as a restart does), read whole.
+    fn reopened(h: Here) -> Snapshot {
+        let path = h.db.path().to_path_buf();
+        let Here { db, _dir, .. } = h;
+        drop(db);
+        let again = crate::dev_flow::open_at(&path).expect("reason: not_reopened");
+        again.snapshot().expect("snapshot")
+    }
+
+    impl Here {
+        /// A small item of the project with a task for each writer, B reviewing each.
+        fn minor(&self, name: &str, writers: &[&str]) -> (String, Vec<String>) {
+            let p = self.project();
+            let v = ok(self.page(&add(&p, name, &format!("m-{name}"))));
+            let small = text(&v["item"]["id"]);
+            let mut tasks = Vec::new();
+            for (n, w) in writers.iter().enumerate() {
+                let k = format!("{name}-{n}");
+                let v = ok(self.page(&add_under(&p, &small, &k, &format!("t-{k}"))));
+                let t = text(&v["item"]["id"]);
+                ok(self.page(&assign(&t, "write", w, &format!("w-{k}"))));
+                ok(self.page(&assign(&t, "review", B, &format!("r-{k}"))));
+                tasks.push(t);
+            }
+            (small, tasks)
+        }
+
+        /// The rulebook `rulebook_of` finds for an item now.
+        fn book(&self, item: &str) -> String {
+            let snap = self.db.snapshot().expect("snapshot");
+            rb::rulebook_of_item(&snap, item).expect("reason: no_rulebook").0
+        }
+
+        /// A new rulebook, a copy of 一般開發.
+        fn created(&self, name: &str, key: &str) -> String {
+            let v = ok(self.page(&book_create(name, key)));
+            text(&v["written"][0]["rulebook"]["id"])
+        }
+
+        /// The list's row of a rulebook.
+        fn listed(&self, id: &str) -> Value {
+            let v = ok(rulebooks_answer(true, Ok(self.db.clone()), ""));
+            let all = v["rulebooks"].as_array().cloned().expect("reason: no_list");
+            let row = all.into_iter().find(|r| r["id"] == id);
+            row.expect("reason: not_listed")
+        }
+
+        fn item_prompt(&self, item: &str, cell: &str) -> Value {
+            ok(item_prompt_answer(true, Ok(self.db.clone()), item, cell))
+        }
+
+        /// The person's 對 on an item, through the window.
+        fn accepted(&self, item: &str, key: &str) {
+            let body = accept(item, VERDICT_OK, key);
+            let t = asked(self.page(&body));
+            ok(self.page(&with_ticket(&body, &t)));
+        }
+    }
+
+    /// 2.2 §1 (怎麼試): the project names 嚴格 and a small item none: its task follows 嚴格; the
+    /// small item names 快速通道: its task 快速通道, the small item beside it still 嚴格; named
+    /// none again: 嚴格; there after a reopen; a seat's token 403; the event says ids only.
+    #[test]
+    fn a_task_follows_the_first_level_up_that_names_a_rulebook() {
+        let h = here();
+        let (one, a) = h.minor("Fruit", &[A]);
+        let (_, b) = h.minor("Nuts", &[C]);
+        let p = h.project();
+        ok(h.page(&on_project(&p, RULEBOOK_STRICT, "a1")));
+        assert_eq!(h.book(&a[0]), RULEBOOK_STRICT, "reason: not_the_projects");
+        ok(h.page(&on_item(&one, Some(RULEBOOK_FAST), "a2")));
+        assert_eq!(h.book(&a[0]), RULEBOOK_FAST, "reason: not_the_small_items");
+        assert_eq!(
+            h.book(&b[0]),
+            RULEBOOK_STRICT,
+            "reason: the_other_small_item_moved"
+        );
+        ok(h.page(&on_item(&one, None, "a3")));
+        assert_eq!(
+            h.book(&a[0]),
+            RULEBOOK_STRICT,
+            "reason: none_does_not_follow"
+        );
+        let r = h.seat(A, &on_item(&one, Some(RULEBOOK_FAST), "s1"));
+        assert_eq!(code(&r), (StatusCode::FORBIDDEN, "page_only".to_owned()));
+        let r = h.page(&book_assign(json!({ "project": p }), None, "a4"));
+        assert_eq!(code(&r).1, "project_needs_rulebook");
+        let r = h.page(&on_item(&one, Some("builtin:nothing"), "a5"));
+        assert_eq!(code(&r).1, "rulebook_gone");
+        let ev = h
+            .store
+            .events_of(&crate::dev_flow::aggregate_of(&p), 0, 50)
+            .expect("events");
+        let kind = aib_core::flowrec::event::RULEBOOK_ASSIGNED;
+        let assigned: Vec<_> = ev.iter().filter(|e| e.event_type == kind).collect();
+        assert_eq!(assigned.len(), 3, "reason: an_assign_without_its_event");
+        assert_eq!(assigned[1].payload["target_id"], json!(one));
+        assert!(
+            !assigned[1].payload.to_string().contains("Fruit"),
+            "reason: name_in_event"
+        );
+        let snap = reopened(h);
+        let kept = rb::rulebook_of_item(&snap, &b[0]).map(|x| x.0);
+        assert_eq!(
+            kept.as_deref(),
+            Some(RULEBOOK_STRICT),
+            "reason: lost_on_reopen"
+        );
+    }
+
+    /// 2.2 §2 (dev_flow_tickets claim_fields): the claim says the rulebook the task follows
+    /// and its latest version, the step keeps both and the ai_lang its words were made in.
+    #[test]
+    fn the_claim_and_the_step_name_the_rulebook_version_and_language_followed() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        let p = h.project();
+        ok(h.page(&on_project(&p, RULEBOOK_FAST, "a1")));
+        ok(h.page(&lang_set(&p, "en", "l1")));
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        let claim = h.db.tickets_of(&item).expect("tickets")[0].id.clone();
+        let fields = h.fields(&item, &claim);
+        assert_eq!(
+            fields["ruleset"]["value"],
+            json!({ "ruleset": RULEBOOK_FAST, "version": 1 }),
+            "reason: claim_not_the_rulebook_followed"
+        );
+        let step = h.db.last_step(&item).expect("read").expect("reason: no_step");
+        assert_eq!(
+            (step.ruleset.as_str(), step.ruleset_version),
+            (RULEBOOK_FAST, 1)
+        );
+        let lang = h.db.step_lang(&step.id).expect("read");
+        assert_eq!(lang.as_deref(), Some("en"), "reason: language_not_kept");
+    }
+
+    /// 2.2 §2 怎麼試 2 (rule 2): 審成果 taken out of the rulebook while the task is in 寫程式: its
+    /// done goes on to 回頭看 and nobody is called.
+    #[test]
+    fn a_review_taken_out_is_not_walked_by_the_next_done() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        let none: Vec<Value> = h
+            .cells()
+            .into_iter()
+            .filter(|c| c["key"] != "review_other")
+            .collect();
+        ok(h.page(&rb_edit(1, &none, "e1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(LOOKBACK),
+            "reason: walked_a_review_taken_out"
+        );
+        assert!(
+            h.notes.to(REVIEW_KEY_PREFIX).is_empty(),
+            "reason: reviewers_called"
+        );
+    }
+
+    /// 2.2 §2 test 4: a task in 寫程式 that never walked 審做法; 審做法 taken out and put back
+    /// before 寫程式: the dry run says 1 and writes nothing, the edit without the confirmation is
+    /// 409, with it one 補審 of the small item is kept; a small item accepted is not counted.
+    #[test]
+    fn a_review_put_back_before_work_asks_first_and_is_counted_again() {
+        let h = here();
+        let (minor, t) = h.minor("Fruit", &[A]);
+        ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
+        let other = h.another("Plum Crate", &[C], &[B]);
+        ok(h.seat(C, &file(&other, "claim", "mine", "c2")));
+        ok(h.seat(C, &file(&other, "done", DONE_TEXT, "d2")));
+        h.accepted(&other, "v1");
+        let cells = review_plan_out_and_back(&h);
+        let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
+        assert_eq!(count["backfill"], 1, "reason: not_counted {count}");
+        assert_eq!(
+            count["items"],
+            json!([minor]),
+            "reason: accepted_one_counted"
+        );
+        assert_eq!(h.latest(), 2, "reason: dry_run_wrote");
+        assert!(
+            h.db.request(PAGE, "e2").expect("read").is_none(),
+            "reason: dry_run_kept"
+        );
+        let r = h.page(&rb_edit(2, &cells, "e3"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::CONFLICT, "backfill_changed".to_owned()),
+            "reason: written_without_asking"
+        );
+        assert_eq!(h.latest(), 2);
+        ok(h.page(&confirmed(rb_edit(2, &cells, "e4"), &count)));
+        assert_eq!(h.latest(), 3);
+        let snap = h.db.snapshot().expect("snapshot");
+        assert_eq!(snap.backfills.len(), 1, "reason: backfill_not_kept");
+        let b = &snap.backfills[0];
+        assert_eq!(
+            (b.unit.as_str(), b.unit_kind.as_str()),
+            (minor.as_str(), UNIT_MINOR)
+        );
+        assert_eq!(b.cell, "review_plan");
+    }
+
+    /// 2.2 §2 test 5 (aeb5c r2 L1): another small item starts after the dry run: the send with
+    /// the old count is 409 with the count now, nothing written.
+    #[test]
+    fn a_count_that_grew_since_the_dry_run_is_409_with_the_count_now() {
+        let h = here();
+        let (_, t) = h.minor("Fruit", &[A]);
+        let (_, u) = h.minor("Nuts", &[C]);
+        ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
+        let cells = review_plan_out_and_back(&h);
+        let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
+        assert_eq!(count["backfill"], 1);
+        ok(h.seat(C, &file(&u[0], "claim", "mine", "c2")));
+        let r = h.page(&confirmed(rb_edit(2, &cells, "e3"), &count));
+        assert_eq!(
+            code(&r),
+            (StatusCode::CONFLICT, "backfill_changed".to_owned()),
+            "reason: not_counted_again"
+        );
+        assert_eq!(body_of(r)["backfill"], 2, "reason: not_the_count_now");
+        assert_eq!(h.latest(), 2, "reason: written_on_an_old_count");
+    }
+
+    /// 2.2 §2 test 6 (r2 L1): the same count of other small items (one accepted, another
+    /// started) is 409 too: the list is compared, not only N.
+    #[test]
+    fn the_same_count_of_other_small_items_is_409() {
+        let h = here();
+        let first = h.item(&[A], &[B]);
+        let later = h.another("Plum Crate", &[C], &[B]);
+        ok(h.seat(A, &file(&first, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&first, "done", DONE_TEXT, "d1")));
+        let cells = review_plan_out_and_back(&h);
+        let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
+        assert_eq!(count["items"], json!([first]));
+        h.accepted(&first, "v1");
+        ok(h.seat(C, &file(&later, "claim", "mine", "c2")));
+        let r = h.page(&confirmed(rb_edit(2, &cells, "e3"), &count));
+        assert_eq!(
+            code(&r),
+            (StatusCode::CONFLICT, "backfill_changed".to_owned()),
+            "reason: only_n_compared"
+        );
+        assert_eq!(body_of(r)["items"], json!([later]));
+    }
+
+    /// 2.2 §2 test 10 (r2 M2): a small item whose tasks all handed in and wait: 審成果 put back
+    /// after 交完成單 counts it; confirmed, its 補審 is sent at once (a task to 審成果, the
+    /// reviewers called) and neither task is accepted before it is walked.
+    #[test]
+    fn a_waiting_small_item_gets_its_backfill_at_once_and_waits_for_it() {
+        let h = here();
+        let (minor, t) = h.minor("Fruit", &[A, C]);
+        let mut cells = h.cells();
+        let ro = cells.remove(place(&cells, "review_other"));
+        ok(h.page(&rb_edit(1, &cells, "e1")));
+        for (task, w, k) in [(&t[0], A, "1"), (&t[1], C, "2")] {
+            ok(h.seat(w, &file(task, "claim", "mine", &format!("c{k}"))));
+            ok(h.seat(w, &file(task, "done", DONE_TEXT, &format!("d{k}"))));
+            assert_eq!(h.cell(task).as_deref(), Some(LOOKBACK));
+        }
+        assert!(h.notes.to(REVIEW_KEY_PREFIX).is_empty());
+        cells.insert(place(&cells, "hand_in") + 1, ro);
+        let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
+        assert_eq!(
+            count["items"],
+            json!([minor]),
+            "reason: waiting_one_not_counted"
+        );
+        ok(h.page(&confirmed(rb_edit(2, &cells, "e3"), &count)));
+        let kept = h.db.snapshot().expect("snapshot").backfills;
+        let cells_kept: Vec<&str> = kept.iter().map(|b| b.cell.as_str()).collect();
+        assert_eq!(
+            cells_kept,
+            ["review_other"],
+            "reason: a_review_before_already_counted"
+        );
+        assert_eq!(
+            h.cell(&t[0]).as_deref(),
+            Some(REVIEW),
+            "reason: backfill_not_sent_at_once"
+        );
+        let called = h.notes.to(REVIEW_KEY_PREFIX);
+        assert!(
+            called.iter().any(|s| s == B),
+            "reason: reviewers_not_called"
+        );
+        for (task, k) in [(&t[0], "v1"), (&t[1], "v2")] {
+            let r = h.page(&accept(task, VERDICT_OK, k));
+            assert_eq!(
+                code(&r),
+                (StatusCode::CONFLICT, "backfill_pending".to_owned()),
+                "reason: accepted_before_the_backfill"
+            );
+        }
+        assert!(h.shown().is_empty(), "reason: window_asked");
+    }
+
+    /// 18992 L1: two tasks of a small item hand in, each decided while the other was still in
+    /// 寫程式; written one after the other, the second is refused (its decision is read again in
+    /// its own transaction) and, filed again, sends the one review.
+    #[test]
+    fn two_dones_decided_together_send_one_review() {
+        let h = here();
+        let (minor, t) = h.minor("Fruit", &[A, C]);
+        ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
+        ok(h.seat(C, &file(&t[1], "claim", "mine", "c2")));
+        let prepare = |task: &str, seat: &str, id: &str| {
+            let item = h.db.item(task).expect("read").expect("item");
+            let filer = Filer::Seat(seat.to_owned());
+            let body = form(task, "done", DONE_TEXT);
+            let f = Filing {
+                item: &item,
+                kind: TicketKind::Done,
+                filer: &filer,
+                id,
+                body: &body,
+                now: AT,
+            };
+            let p = h.steps.prepare(&f).expect("reason: not_prepared");
+            let t = NewTicket {
+                id: id.to_owned(),
+                item: task.to_owned(),
+                kind: TicketKind::Done,
+                body,
+                at: AT.to_owned(),
+            };
+            (t, filer, p.extra)
+        };
+        let one = prepare(&t[0], A, "dft_one");
+        let two = prepare(&t[1], C, "dft_two");
+        let k1 = key_of(A, "k1".into(), "s1".into(), AT);
+        let w1 = h.db.file_ticket_with(one.0, one.1, one.2, k1, kept, ticket_done);
+        assert!(matches!(w1.expect("write"), Wrote::New(_)));
+        let k2 = key_of(C, "k2".into(), "s2".into(), AT);
+        let w2 = h.db.file_ticket_with(two.0, two.1, two.2, k2, kept, ticket_done);
+        assert!(
+            matches!(w2.expect("write"), Wrote::Refused(FlowRefused::StepMoved)),
+            "reason: written_on_what_changed"
+        );
+        assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(CODE));
+        ok(h.seat(C, &file(&t[1], "done", DONE_TEXT, "d2")));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(REVIEW), "reason: no_review");
+        let calls = h.db.review_calls(&minor).expect("read");
+        assert_eq!(calls.len(), 1, "reason: not_one_review");
+    }
+
+    /// 2.2 §3: two rules of the task's own are read at 寫程式 and at 審成果, in order, after every
+    /// rule of the rulebook; the step gives those very words; a small item is 400 not_a_task;
+    /// 11 rules are 400; emptied, the words are as before.
+    #[test]
+    fn a_tasks_own_rules_are_read_at_every_cell_after_the_rulebooks() {
+        let h = here();
+        let (minor, t) = h.minor("Fruit", &[A]);
+        let before = text(&h.item_prompt(&t[0], CODE_CELL)["prompt"]);
+        let two = ["mind the stem", "count twice"];
+        ok(h.page(&task_rules(&t[0], &two, "k1")));
+        for cell in [CODE_CELL, "review_other"] {
+            let v = h.item_prompt(&t[0], cell);
+            let p = text(&v["prompt"]);
+            let at = p.find("mind the stem");
+            let at = at.unwrap_or_else(|| panic!("reason: own_rule_missing_at {cell}"));
+            assert!(p.find("count twice").expect("second") > at, "reason: order");
+            assert_eq!(v["extra"], 2);
+        }
+        let now = text(&h.item_prompt(&t[0], CODE_CELL)["prompt"]);
+        assert!(
+            now.starts_with(&before),
+            "reason: a_rule_of_the_rulebook_left_out"
+        );
+        ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
+        let step = h.db.last_step(&t[0]).expect("read").expect("step");
+        assert!(
+            step.prompt.ends_with(&now),
+            "reason: step_reads_other_words"
+        );
+        let r = h.page(&task_rules(&minor, &["x"], "k2"));
+        assert_eq!(code(&r).1, "not_a_task");
+        let eleven: Vec<String> = (0..11).map(|n| format!("rule {n}")).collect();
+        let refs: Vec<&str> = eleven.iter().map(String::as_str).collect();
+        let r = h.page(&task_rules(&t[0], &refs, "k3"));
+        assert_eq!(code(&r).1, "task_rules_too_many");
+        ok(h.page(&task_rules(&t[0], &[], "k4")));
+        let back = text(&h.item_prompt(&t[0], CODE_CELL)["prompt"]);
+        assert_eq!(back, before, "reason: emptied_rules_still_read");
+    }
+
+    /// 2.2 §4 test 1: a new rulebook is 一般開發's latest whole; changing it leaves 一般開發 as
+    /// it was; the list shows it, copied; a seat's token 403.
+    #[test]
+    fn a_new_rulebook_is_a_copy_and_changing_it_leaves_the_first() {
+        let h = here();
+        let id = h.created("Pears first", "n1");
+        let copy = h.db.rulebook_version(&id, Some(1)).expect("read");
+        let copy = copy.expect("v1");
+        let first = h.db.rulebook_version(GENERAL, None).expect("read");
+        let first = first.expect("latest");
+        assert_eq!(copy.cells_json, first.cells_json, "reason: not_a_copy");
+        let row = h.listed(&id);
+        assert_eq!(
+            (&row["name"], &row["copied"]),
+            (&json!("Pears first"), &json!(true))
+        );
+        let body = json!({
+            "type": RULEBOOK_EDIT,
+            "rulebook": id,
+            "base_version": 1,
+            "cells": code_changed(h.cells()),
+            "idem_key": "e1",
+        });
+        ok(h.page(&body));
+        let now = h.db.rulebook_version(GENERAL, None).expect("read");
+        let now = now.expect("latest");
+        assert_eq!(
+            now.cells_json,
+            first.cells_json,
+            "reason: the_first_changed"
+        );
+        assert_eq!(h.listed(&id)["latest_version"], 2);
+        let r = h.seat(A, &book_create("Mine", "s1"));
+        assert_eq!(code(&r), (StatusCode::FORBIDDEN, "page_only".to_owned()));
+    }
+
+    /// 2.2 §4 test 2 (18992 N2): renamed 嚴格, STRICT or blank: 400 and the name stays;
+    /// a new one named as 一般開發 in English is taken too.
+    #[test]
+    fn a_name_taken_or_blank_is_400_and_the_name_stays() {
+        let h = here();
+        let id = h.created("Pears first", "n1");
+        for (n, (name, want)) in [
+            ("嚴格", "name_taken"),
+            ("STRICT", "name_taken"),
+            ("  ", "name_blank"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r = h.page(&book_rename(&id, name, &format!("r{n}")));
+            assert_eq!(
+                code(&r),
+                (StatusCode::BAD_REQUEST, want.to_owned()),
+                "{name}"
+            );
+        }
+        assert_eq!(h.listed(&id)["name"], "Pears first", "reason: name_changed");
+        let r = h.page(&book_create("general DEVELOPMENT", "n2"));
+        assert_eq!(code(&r).1, "name_taken");
+        ok(h.page(&book_rename(&id, "Plums first", "r9")));
+        assert_eq!(h.listed(&id)["name"], "Plums first");
+    }
+
+    /// 2.2 §4 tests 3-5: deleted while two small items name it: 409 with both; replaced by
+    /// 快速通道, both follow it and it is deleted; one named 嚴格 after; undeleted, the other is
+    /// back and that one stays and is listed; a built-in one is kept; after a reopen as left.
+    #[test]
+    fn a_rulebook_in_use_is_replaced_before_it_is_deleted_and_undelete_puts_back_the_rest() {
+        let h = here();
+        let id = h.created("Pears first", "n1");
+        let (one, _) = h.minor("Fruit", &[A]);
+        let (two, _) = h.minor("Nuts", &[C]);
+        ok(h.page(&on_item(&one, Some(id.as_str()), "a1")));
+        ok(h.page(&on_item(&two, Some(id.as_str()), "a2")));
+        let r = h.page(&book_delete(&id, None, "d1"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::CONFLICT, "rulebook_in_use".to_owned())
+        );
+        assert_eq!(body_of(r)["items"], json!([one, two]));
+        assert_eq!(h.listed(&id)["deleted"], false);
+        ok(h.page(&book_delete(&id, Some(RULEBOOK_FAST), "d2")));
+        assert_eq!(h.book(&one), RULEBOOK_FAST, "reason: not_replaced");
+        assert_eq!(h.book(&two), RULEBOOK_FAST, "reason: not_replaced");
+        assert_eq!(h.listed(&id)["deleted"], true);
+        ok(h.page(&on_item(&two, Some(RULEBOOK_STRICT), "a3")));
+        let v = ok(h.page(&book_undelete(&id, "u1")));
+        assert_eq!(h.book(&one), id, "reason: not_put_back");
+        assert_eq!(
+            h.book(&two),
+            RULEBOOK_STRICT,
+            "reason: a_later_change_undone"
+        );
+        assert_eq!(v["not_restored"], json!([two]));
+        assert_eq!(h.listed(&id)["deleted"], false);
+        let r = h.page(&book_undelete(&id, "u2"));
+        assert_eq!(code(&r).1, "not_deleted");
+        let r = h.page(&book_delete(RULEBOOK_STRICT, None, "d3"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::BAD_REQUEST, "builtin_kept".to_owned())
+        );
+        let snap = reopened(h);
+        assert!(!rb::deleted(&snap, &id), "reason: lost_on_reopen");
+        assert_eq!(rb::rulebook_of_item(&snap, &one).map(|x| x.0), Some(id));
+    }
+
+    /// 2.2 §4 test 7 (r2 L3): replace_with itself 400 replace_self, one not there 400
+    /// rulebook_unknown, one deleted 400 rulebook_gone; nothing changes.
+    #[test]
+    fn replace_with_is_another_rulebook_that_is_there() {
+        let h = here();
+        let id = h.created("Pears first", "n1");
+        let gone = h.created("Old one", "n2");
+        ok(h.page(&book_delete(&gone, None, "d0")));
+        let (one, _) = h.minor("Fruit", &[A]);
+        ok(h.page(&on_item(&one, Some(id.as_str()), "a1")));
+        let cases = [
+            (id.as_str(), "replace_self"),
+            ("builtin:nothing", "rulebook_unknown"),
+            (gone.as_str(), "rulebook_gone"),
+        ];
+        for (n, (with, want)) in cases.into_iter().enumerate() {
+            let r = h.page(&book_delete(&id, Some(with), &format!("d{}", n + 1)));
+            assert_eq!(
+                code(&r),
+                (StatusCode::BAD_REQUEST, want.to_owned()),
+                "{with}"
+            );
+        }
+        assert_eq!(h.book(&one), id);
+        assert_eq!(h.listed(&id)["deleted"], false);
+    }
+
+    /// 2.2 §4 test 6 (r2 M3): a copy of 嚴格 deleted for 快速通道 while a task is in 寫程式;
+    /// undeleted, 嚴格's 審做法 is before the task again and never walked: the dry run says 1,
+    /// the undelete without the confirmation is 409, with it the 補審 is kept.
+    #[test]
+    fn an_undelete_asks_about_backfill_first() {
+        let h = here();
+        let body = json!({
+            "type": RULEBOOK_CREATE, "name": "Strict copy", "from": RULEBOOK_STRICT,
+            "idem_key": "n1",
+        });
+        let id = text(&ok(h.page(&body))["written"][0]["rulebook"]["id"]);
+        let (minor, t) = h.minor("Fruit", &[A]);
+        ok(h.page(&on_item(&minor, Some(id.as_str()), "a1")));
+        ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
+        ok(h.page(&book_delete(&id, Some(RULEBOOK_FAST), "d1")));
+        let count = ok(h.page(&dry(book_undelete(&id, "u0"))));
+        assert_eq!(
+            count["items"],
+            json!([minor]),
+            "reason: not_counted {count}"
+        );
+        let r = h.page(&book_undelete(&id, "u1"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::CONFLICT, "backfill_changed".to_owned()),
+            "reason: undelete_did_not_ask"
+        );
+        assert_eq!(h.book(&minor), RULEBOOK_FAST);
+        ok(h.page(&confirmed(book_undelete(&id, "u2"), &count)));
+        assert_eq!(h.book(&minor), id);
+        let snap = h.db.snapshot().expect("snapshot");
+        assert_eq!(snap.backfills.len(), 1);
+        assert_eq!(snap.backfills[0].cell, "review_plan");
     }
 }

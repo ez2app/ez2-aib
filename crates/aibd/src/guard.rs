@@ -64,6 +64,10 @@ pub const DEV_FLOW_PROJECT_ITEMS: &str = "/api/v1/dev-flow/projects/{id}/items";
 pub const DEV_FLOW_RULEBOOK: &str = "/api/v1/dev-flow/rulebooks/{id}";
 pub const DEV_FLOW_RULEBOOK_PROMPT: &str = "/api/v1/dev-flow/rulebooks/{id}/cells/{key}/prompt";
 pub const DEV_FLOW_PROJECT_SETTINGS: &str = "/api/v1/dev-flow/projects/{id}/settings";
+/// FLOW 2.2 (做法 r3 §3, §4): the rulebook list, and the words a task reads at a cell with its
+/// own added rules (reads; `crate::dev_flow_api`).
+pub const DEV_FLOW_RULEBOOKS: &str = "/api/v1/dev-flow/rulebooks";
+pub const DEV_FLOW_ITEM_PROMPT: &str = "/api/v1/dev-flow/items/{id}/cells/{key}/prompt";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -166,6 +170,8 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_RULEBOOK,
     DEV_FLOW_RULEBOOK_PROMPT,
     DEV_FLOW_PROJECT_SETTINGS,
+    DEV_FLOW_RULEBOOKS,
+    DEV_FLOW_ITEM_PROMPT,
     NODES_PLAN,
     NODE,
     HOSTS,
