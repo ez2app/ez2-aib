@@ -57,8 +57,8 @@ k site_operation_dispatch.rs '                    ["expires_at", v] if login => 
   site_operation_dispatch::tests::expires_at_passes_for_a_login_link_result_only
 # ---- login-admins
 # LC12 a user who cannot manage_options is listed
-k loginlink.rs '        if !admin || !proof::login_ok(login) {' \
-  '        if (!admin && login.is_empty()) || !proof::login_ok(login) { // knife' \
+k loginlink.rs '        if !admin || !proof::login_ok(login) || list' \
+  '        if (!admin && login.is_empty()) || !proof::login_ok(login) || list' \
   loginlink::tests::the_admins_listed_are_those_who_manage_options_only
 # LC13 the site is not asked for the capability
 k loginlink.rs "'capability' => 'manage_options', 'number' => {n}," "'number' => {n}, /* knife */" \
