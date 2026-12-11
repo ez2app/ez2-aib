@@ -2,8 +2,11 @@
 //! what a rulebook's cells may be, and the words the AI reads at a cell. No database, no clock,
 //! no platform call: `crate::dev_flow_api` reads and writes, this decides (18992 r1).
 //!
-//! **What may be sent** ([`check`]): a cell's kind is one of [`KINDS`]; whether it is fixed is
+//! **What may be sent** ([`check`]): a cell's kind is one of `aib_core::graph::CATALOG` (FLOW
+//! 2.3: the nine of [`KINDS`] and 問你, 通知你, 遇事不決, the person's own); whether it is fixed is
 //! its kind's ([`is_fixed`]), never a word of the page (a `fixed` key is not taken at all, R29).
+//! Last, the cells as a graph ([`crate::dev_flow_graph::rulebook_ok`], 2.3.2-2.3.5): a kind a
+//! rulebook takes, its settings, its exits (no named result, a failure where 10.2 allows it).
 //! The five fixed kinds are there once each, in the built-in order; a fixed cell's key is its
 //! kind; keys are `[a-z0-9_]{1,40}` (they go into a URL and an event, 18992 L4) and each is
 //! used once; a key keeps its kind from the version before; a review cell sits after 寫做法 and
@@ -405,6 +408,98 @@ pub const WORDS: &[Word] = &[
             "새 메시지가 있으면 먼저 처리하고 다음 것을 받는다",
         ],
     ),
+    // FLOW 2.3.2: the catalog's cells and the made labels of a named result (four each, R22)
+    (
+        "ui.graph.cell.ai_step",
+        ["AI 做一步", "AI step", "AI の一歩", "AI 한 단계"],
+    ),
+    (
+        "ui.graph.cell.review",
+        ["審查", "Review", "レビュー", "검토"],
+    ),
+    (
+        "ui.graph.cell.ask",
+        ["問你", "Ask you", "あなたに聞く", "당신에게 묻기"],
+    ),
+    (
+        "ui.graph.cell.branch",
+        [
+            "看結果分岔",
+            "Branch on the result",
+            "結果で分岐",
+            "결과로 분기",
+        ],
+    ),
+    (
+        "ui.graph.cell.trash",
+        [
+            "刪進待刪",
+            "Move to trash",
+            "ゴミ箱へ移す",
+            "휴지통으로 옮기기",
+        ],
+    ),
+    (
+        "ui.graph.cell.report",
+        [
+            "寫報告",
+            "Write a report",
+            "レポートを書く",
+            "보고서 쓰기",
+        ],
+    ),
+    (
+        "ui.graph.cell.notify",
+        [
+            "通知你",
+            "Tell you",
+            "あなたに知らせる",
+            "당신에게 알리기",
+        ],
+    ),
+    (
+        "ui.graph.cell.unsure",
+        ["遇事不決", "When unsure", "迷ったとき", "망설일 때"],
+    ),
+    (
+        "ui.graph.cell.custom",
+        ["自訂格子", "Your own cell", "自分のマス", "직접 만든 칸"],
+    ),
+    (
+        "ui.graph.when.list_empty",
+        [
+            "清單是空的",
+            "The list is empty",
+            "リストが空",
+            "목록이 비어 있음",
+        ],
+    ),
+    (
+        "ui.graph.when.list_nonempty",
+        [
+            "清單有東西",
+            "The list has items",
+            "リストに項目がある",
+            "목록에 항목이 있음",
+        ],
+    ),
+    (
+        "ui.graph.when.count_at_least",
+        ["至少 N 項", "At least N items", "N 件以上", "N개 이상"],
+    ),
+    (
+        "ui.graph.when.verdict_pass",
+        ["審查通過", "Review passed", "レビュー合格", "검토 통과"],
+    ),
+    (
+        "ui.graph.when.verdict_fail",
+        [
+            "審查沒過",
+            "Review failed",
+            "レビュー不合格",
+            "검토 불합격",
+        ],
+    ),
 ];
 
 /// A language of [`LANGS`]: its place there.
@@ -438,9 +533,17 @@ pub fn is_fixed(kind: &str) -> bool {
     FIXED_ORDER.contains(&kind)
 }
 
-/// Whether `kind` is a review cell's (any known kind that is not fixed).
+/// Whether `kind` is a review cell's (the catalog's 審查 kinds, FLOW 2.3.2).
 pub fn is_review(kind: &str) -> bool {
-    KINDS.contains(&kind) && !is_fixed(kind)
+    aib_core::graph::spec(kind).is_some_and(|s| s.review)
+}
+
+/// A kind's name key (the catalog's; FLOW 2.3.2).
+pub fn name_key(kind: &str) -> String {
+    match aib_core::graph::spec(kind) {
+        Some(s) => s.name_key.to_owned(),
+        None => format!("{CELL_NAME_PREFIX}{kind}"),
+    }
 }
 
 /// No review cell at all: 「AI 做偏了不會被退回」 (spec 10.2).
@@ -459,6 +562,16 @@ const fn wrong(code: &'static str, message: &'static str) -> Wrong {
     Wrong { code, message }
 }
 
+/// FLOW 2.3: a setting that is not text, a whole number or true/false.
+const SETTING_BAD: Wrong = wrong(
+    "setting_bad",
+    "a setting is text, a whole number or true/false",
+);
+/// FLOW 2.3 (R29): exits with a key or a kind of exit the graph does not have.
+const EXIT_UNKNOWN: Wrong = wrong(
+    "exit_unknown",
+    "exits are ok, results and fail, of the kinds the graph has",
+);
 const MOVED: Wrong = wrong(
     "fixed_cell_moved",
     "the five fixed cells are there once each, in their order, and keep their kind",
@@ -500,8 +613,11 @@ fn line_ok(l: &Line) -> Result<(), Wrong> {
 
 /// Each cell on its own: its kind, its key, its lines.
 fn cell_ok(c: &Cell) -> Result<(), Wrong> {
-    if !KINDS.contains(&c.kind.as_str()) {
-        return Err(wrong("cell_kind_unknown", "a cell's kind is one of nine"));
+    if aib_core::graph::spec(&c.kind).is_none() {
+        return Err(wrong(
+            "cell_kind_unknown",
+            "a cell's kind is one of the kinds the graph catalog has",
+        ));
     }
     if !key_reads(&c.key) || (is_fixed(&c.kind) && c.key != c.kind) {
         return Err(wrong(
@@ -590,7 +706,9 @@ pub fn check(cells: &[Cell], before: &[Cell]) -> Result<(), Wrong> {
     fixed_in_order(cells)?;
     keys_once(cells)?;
     kinds_kept(cells, before)?;
-    reviews_in_range(cells)
+    reviews_in_range(cells)?;
+    // FLOW 2.3: the same check can-connect asks (aeb5c r1 L1)
+    crate::dev_flow_graph::rulebook_ok(cells).map_err(|w| wrong(w.code, w.message))
 }
 
 // ---- the body's cells (R29: a key not named here is 400 unknown_field) ----
@@ -604,6 +722,12 @@ struct CellIn {
     todo: Vec<LineIn>,
     #[serde(default)]
     rules: Vec<RuleIn>,
+    /// FLOW 2.3.2: `{key: value}`, read by the store's one reader.
+    #[serde(default)]
+    settings: Option<Value>,
+    /// FLOW 2.3.5: the three exits, read by the store's one reader.
+    #[serde(default)]
+    exits: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -642,7 +766,10 @@ fn line_in(key: Option<String>, text: Option<String>) -> Result<Line, Wrong> {
 pub fn cells_of_body(v: &Value) -> Result<Vec<Cell>, Wrong> {
     let read: Vec<CellIn> = serde_json::from_value(v.clone()).map_err(|e| {
         if e.to_string().starts_with("unknown field") {
-            wrong("unknown_field", "a cell takes key, kind, todo, rules only")
+            wrong(
+                "unknown_field",
+                "a cell takes key, kind, todo, rules, settings, exits only",
+            )
         } else {
             wrong(
                 "cells_do_not_read",
@@ -670,11 +797,21 @@ pub fn cells_of_body(v: &Value) -> Result<Vec<Cell>, Wrong> {
                 scope,
             });
         }
+        let settings = match &c.settings {
+            None => Vec::new(),
+            Some(v) => aib_store::flow::settings_of(v).ok_or(SETTING_BAD)?,
+        };
+        let exits = match &c.exits {
+            None => aib_core::graph::Exits::default(),
+            Some(v) => aib_store::flow::exits_of(v).ok_or(EXIT_UNKNOWN)?,
+        };
         out.push(Cell {
             key: c.key,
             kind: c.kind,
             todo,
             rules,
+            settings,
+            exits,
         });
     }
     Ok(out)
@@ -708,7 +845,7 @@ fn list(out: &mut String, head: &str, lines: &[String]) {
 /// caller refuses, R25: never a guessed word).
 pub fn compose(cells: &[Cell], key: &str, lang: Lang, extra: &[String]) -> Option<String> {
     let cell = cells.iter().find(|c| c.key == key)?;
-    let name = word(&format!("{CELL_NAME_PREFIX}{}", cell.kind), lang)?;
+    let name = word(&name_key(&cell.kind), lang)?;
     let todo = cell
         .todo
         .iter()
@@ -1453,6 +1590,8 @@ mod tests {
             kind: kind.to_owned(),
             todo: vec![Line::Text("look".into())],
             rules: Vec::new(),
+            settings: Vec::new(),
+            exits: aib_core::graph::Exits::default(),
         }
     }
 

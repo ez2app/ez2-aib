@@ -516,6 +516,11 @@ pub fn exits_ok(nodes: &[Node<'_>], i: usize, e: &Exits, g: GraphKind) -> Result
             }
         }
     }
+    // the default is the kind's own (spec 12's return, or telling the person): never refused,
+    // wherever the cell sits; only a failure written is checked
+    if e.fail.is_none() {
+        return Ok(());
+    }
     match (fail_of(me.kind, e), s.review) {
         (Fail::Notify | Fail::Retry(_) | Fail::Stop, true) => Err(REVIEW_RETURN),
         (Fail::Notify, false) => Ok(()),
@@ -840,7 +845,12 @@ fn wants(nodes: &[Node<'_>], i: usize) -> Vec<Want> {
         out.push((to, EdgeKind::Ok, None, None));
     }
     for b in &n.exits.results {
-        out.push((b.to.clone(), EdgeKind::Result, Some(b.label.clone()), None));
+        // a made label is its condition's word key, so the page has nothing to work out
+        let label = match &b.label {
+            Label::Made => Label::Key(when_label_key(&b.when).to_owned()),
+            other => other.clone(),
+        };
+        out.push((b.to.clone(), EdgeKind::Result, Some(label), None));
     }
     match fail_of(n.kind, n.exits) {
         Fail::Goto(to) => out.push((to, EdgeKind::Fail, None, None)),

@@ -6365,6 +6365,160 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "乙段 6.3 合版後清理:失敗。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-afterclean.js 同字"
+    },
+    {
+      "key": "ui.graph.cell.ai_step",
+      "zh-TW": "AI 做一步",
+      "en": "AI step",
+      "ja": "AI の一歩",
+      "ko": "AI 한 단계",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.cell.review",
+      "zh-TW": "審查",
+      "en": "Review",
+      "ja": "レビュー",
+      "ko": "검토",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.cell.ask",
+      "zh-TW": "問你",
+      "en": "Ask you",
+      "ja": "あなたに聞く",
+      "ko": "당신에게 묻기",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.cell.branch",
+      "zh-TW": "看結果分岔",
+      "en": "Branch on the result",
+      "ja": "結果で分岐",
+      "ko": "결과로 분기",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.cell.trash",
+      "zh-TW": "刪進待刪",
+      "en": "Move to trash",
+      "ja": "ゴミ箱へ移す",
+      "ko": "휴지통으로 옮기기",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.cell.report",
+      "zh-TW": "寫報告",
+      "en": "Write a report",
+      "ja": "レポートを書く",
+      "ko": "보고서 쓰기",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.cell.notify",
+      "zh-TW": "通知你",
+      "en": "Tell you",
+      "ja": "あなたに知らせる",
+      "ko": "당신에게 알리기",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.cell.unsure",
+      "zh-TW": "遇事不決",
+      "en": "When unsure",
+      "ja": "迷ったとき",
+      "ko": "망설일 때",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.cell.custom",
+      "zh-TW": "自訂格子",
+      "en": "Your own cell",
+      "ja": "自分のマス",
+      "ko": "직접 만든 칸",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.when.list_empty",
+      "zh-TW": "清單是空的",
+      "en": "The list is empty",
+      "ja": "リストが空",
+      "ko": "목록이 비어 있음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.when.list_nonempty",
+      "zh-TW": "清單有東西",
+      "en": "The list has items",
+      "ja": "リストに項目がある",
+      "ko": "목록에 항목이 있음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.when.count_at_least",
+      "zh-TW": "至少 N 項",
+      "en": "At least N items",
+      "ja": "N 件以上",
+      "ko": "N개 이상",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.when.verdict_pass",
+      "zh-TW": "審查通過",
+      "en": "Review passed",
+      "ja": "レビュー合格",
+      "ko": "검토 통과",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
+      "key": "ui.graph.when.verdict_fail",
+      "zh-TW": "審查沒過",
+      "en": "Review failed",
+      "ja": "レビュー不合格",
+      "ko": "검토 불합격",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:格子名稱、指定結果的預設標籤(aibd dev_flow_rulebook::WORDS 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

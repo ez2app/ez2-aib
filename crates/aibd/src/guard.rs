@@ -94,6 +94,14 @@ pub const DEV_FLOW_PROJECT_TEAM: &str = "/api/v1/dev-flow/projects/{id}/team";
 pub const DEV_FLOW_PROJECT_WAITS: &str = "/api/v1/dev-flow/projects/{id}/waits";
 /// FLOW 6.2.2: a project's rollbacks and their ends (`dev_flow_rollback::rollbacks`).
 pub const DEV_FLOW_PROJECT_ROLLBACKS: &str = "/api/v1/dev-flow/projects/{id}/rollbacks";
+/// FLOW 2.3: a rulebook's version as a graph (`dev_flow_graph::graph`).
+pub const DEV_FLOW_RULEBOOK_GRAPH: &str = "/api/v1/dev-flow/rulebooks/{id}/graph";
+/// FLOW 2.3.8: where a dragged exit may land, asked once a drag (`dev_flow_graph::connect`).
+pub const DEV_FLOW_RULEBOOK_CONNECT: &str = "/api/v1/dev-flow/rulebooks/{id}/graph/can-connect";
+/// FLOW 2.3.4: a task's round painted on its version (`dev_flow_graph::item_graph`).
+pub const DEV_FLOW_ITEM_GRAPH: &str = "/api/v1/dev-flow/items/{id}/graph";
+/// FLOW 2.3.7: on battery, low power mode, read when a page asks (`dev_flow_graph::power`).
+pub const POWER: &str = "/api/v1/power";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -209,6 +217,10 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_PROJECT_TEAM,
     DEV_FLOW_PROJECT_WAITS,
     DEV_FLOW_PROJECT_ROLLBACKS,
+    DEV_FLOW_RULEBOOK_GRAPH,
+    DEV_FLOW_RULEBOOK_CONNECT,
+    DEV_FLOW_ITEM_GRAPH,
+    POWER,
     NODES_PLAN,
     NODE,
     HOSTS,

@@ -206,7 +206,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 21] = [
+pub const READS: [&str; 24] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -228,9 +228,12 @@ pub const READS: [&str; 21] = [
     crate::guard::DEV_FLOW_PROJECT_TEAM,
     crate::guard::DEV_FLOW_PROJECT_WAITS,
     crate::guard::DEV_FLOW_PROJECT_ROLLBACKS,
+    crate::guard::DEV_FLOW_RULEBOOK_GRAPH,
+    crate::guard::DEV_FLOW_RULEBOOK_CONNECT,
+    crate::guard::DEV_FLOW_ITEM_GRAPH,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 47] = [
+pub const ACTS: [&str; 48] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -278,6 +281,7 @@ pub const ACTS: [&str; 47] = [
     crate::dev_flow_rollback::ROLLBACK,
     crate::dev_flow_rollback::ROLLBACK_UNDO,
     crate::dev_flow_rollback::SNAPSHOT_RESTORE,
+    crate::dev_flow_graph::LAYOUT_SET,
 ];
 
 /// A new `rulebook_assigns` row's id (2.2).
@@ -2603,7 +2607,7 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
 
 /// A rulebook's id as aibd writes them: `builtin:<name>` or an id, 1-[`ID_MAX`] bytes of
 /// letters, digits, `_`, `-` and `:`.
-fn rulebook_id_ok(s: &str) -> bool {
+pub(crate) fn rulebook_id_ok(s: &str) -> bool {
     (1..=ID_MAX).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b':')
@@ -2951,6 +2955,8 @@ fn rulebook_edit_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) 
         .map_err(read_failed)?;
     if let Wrote::New(row) = &w {
         journal_new(&db, cx.store, FlowTable::RulebookVersions, &row.id);
+        // FLOW 2.3.8: an open graph page hears the new version (its own aggregate)
+        crate::dev_flow_graph::version_bumped(cx.store, row);
         run_backfills(cx, &db);
     }
     wrote(w, |row| json!({ "version": version_json(&row) }))
