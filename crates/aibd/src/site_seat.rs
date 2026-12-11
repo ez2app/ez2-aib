@@ -1340,7 +1340,8 @@ fn entry_match(ran: &Ran, held: &Held) -> Result<String, Miss> {
     if ran.rc != Some(0) {
         return Err(Miss::Unread(Unread::Rc, None));
     }
-    let v: Value = serde_json::from_slice(&ran.out).map_err(|_| Miss::Unread(Unread::NotJson, None))?;
+    let v: Value =
+        serde_json::from_slice(&ran.out).map_err(|_| Miss::Unread(Unread::NotJson, None))?;
     let tenant = v["tenant_id"]
         .as_str()
         .ok_or(Miss::Unread(Unread::NoTenant, None))?;
@@ -1349,7 +1350,9 @@ fn entry_match(ran: &Ran, held: &Held) -> Result<String, Miss> {
     }
     let domain = held.domain.as_str();
     let mut found: Vec<&str> = Vec::new();
-    let rows = v["sites"].as_array().ok_or(Miss::Unread(Unread::NoSites, None))?;
+    let rows = v["sites"]
+        .as_array()
+        .ok_or(Miss::Unread(Unread::NoSites, None))?;
     for (i, r) in rows.iter().enumerate() {
         let code = r["site"]
             .as_str()
@@ -2749,26 +2752,55 @@ mod tests {
         let list = |rows: Value| json!({"tenant_id": "aibtest", "sites": rows}).to_string();
         let whole = list(json!([mine]));
         let cases: [(Ran, Unread, Option<usize>); 8] = [
-            (ran(255, "", "Permission denied (publickey)."), Unread::Rc, None),
-            (ran(3, "", "could not read the site records"), Unread::Rc, None),
+            (
+                ran(255, "", "Permission denied (publickey)."),
+                Unread::Rc,
+                None,
+            ),
+            (
+                ran(3, "", "could not read the site records"),
+                Unread::Rc,
+                None,
+            ),
             (ran(0, &whole[..whole.len() - 2], ""), Unread::NotJson, None),
             (ran(0, "ok\n{}", ""), Unread::NotJson, None),
-            (ran(0, &json!({"sites": [mine]}).to_string(), ""), Unread::NoTenant, None),
-            (ran(0, &json!({"tenant_id": "aibtest"}).to_string(), ""), Unread::NoSites, None),
             (
-                ran(0, &list(json!([mine, {"site": "NOT A CODE", "hosts": "x.example.com"}])), ""),
+                ran(0, &json!({"sites": [mine]}).to_string(), ""),
+                Unread::NoTenant,
+                None,
+            ),
+            (
+                ran(0, &json!({"tenant_id": "aibtest"}).to_string(), ""),
+                Unread::NoSites,
+                None,
+            ),
+            (
+                ran(
+                    0,
+                    &list(json!([mine, {"site": "NOT A CODE", "hosts": "x.example.com"}])),
+                    "",
+                ),
                 Unread::OddSite,
                 Some(1),
             ),
             (
-                ran(0, &list(json!([{"site": "s-odd001", "hosts": null}, mine])), ""),
+                ran(
+                    0,
+                    &list(json!([{"site": "s-odd001", "hosts": null}, mine])),
+                    "",
+                ),
                 Unread::OddHosts,
                 Some(0),
             ),
         ];
         let mut words = Vec::new();
         for (r, why, row) in cases {
-            assert_eq!(entry_match(&r, &h), Err(Miss::Unread(why, row)), "reason: {}", why.word());
+            assert_eq!(
+                entry_match(&r, &h),
+                Err(Miss::Unread(why, row)),
+                "reason: {}",
+                why.word()
+            );
             assert_eq!(entry_code(&r, &h), Err(MAP_UNREAD));
             words.push(why.word());
         }
