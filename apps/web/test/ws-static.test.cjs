@@ -9101,6 +9101,24 @@ const shortcutChecks = (async () => {
       for (let i = 1; i <= 10; i++) await F.X.outFileOpen('s1|out-' + i + '.txt', false);
       const ks = Object.keys(F.S.outFile); ok(ks.length === 8 && !ks.includes('s1|out-1.txt') && ks.includes('s1|out-10.txt'), 'reason: seg_files_no_cap ' + JSON.stringify(ks));
     }
+    // 等回應時換了席、或再按一次收起:回來的結果丟掉,不讓截圖復活(afb95 N1);重按讀失敗的檔排到最新(aeb5c N1)
+    {
+      const img = { ok: true, status: 200, headers: { get: () => 'image/png' }, blob: () => Promise.resolve({ size: 10 }) };
+      const held = (F) => { let go; F.box.fetch = () => new Promise((r) => { go = () => r(img); }); return () => go(); };
+      let F = mkSeg({ total: 1 }); await F.X.loadOutSeg('s1'); let go = held(F);
+      let p = F.X.outFileOpen('s1|out-1.png', true); await F.X.loadOutSeg('s2'); go(); await p;
+      ok(!F.S.outFile['s1|out-1.png'], 'reason: seg_file_late_after_switch ' + JSON.stringify(F.S.outFile));
+      ok(!F.X.OUT_IMG.size, 'reason: seg_file_late_img_kept');
+      F = mkSeg({ total: 1 }); go = held(F);
+      p = F.X.outFileOpen('s1|out-2.png', true); await F.X.outFileOpen('s1|out-2.png', true); go(); await p;
+      ok(!F.S.outFile['s1|out-2.png'] && !F.X.OUT_IMG.size, 'reason: seg_file_late_after_close ' + JSON.stringify(F.S.outFile));
+      F = mkSeg({ total: 1, file: { ok: false, status: 500, json: () => Promise.resolve({ code: 'x' }), headers: { get: () => '' } } });
+      await F.X.outFileOpen('s1|out-1.txt', false); ok(F.S.outFile['s1|out-1.txt'].err, 'reason: seg_file_retry_setup');
+      F.box.fetch = () => Promise.resolve({ ok: true, status: 200, headers: { get: () => 'text/plain' }, text: () => Promise.resolve('t') });
+      for (let i = 2; i <= 8; i++) await F.X.outFileOpen('s1|out-' + i + '.txt', false);
+      await F.X.outFileOpen('s1|out-1.txt', false); await F.X.outFileOpen('s1|out-9.txt', false);
+      const ks = Object.keys(F.S.outFile); ok(ks.length === 8 && ks.includes('s1|out-1.txt') && F.S.outFile['s1|out-1.txt'].text === 't' && !ks.includes('s1|out-2.txt'), 'reason: seg_file_retry_dropped ' + JSON.stringify(ks));
+    }
     // 看全文:讀到 200 KB 就停,不把整個檔讀進來(aeb5c L1)
     {
       let reads = 0, cancelled = false; const chunk = new Uint8Array(65536).fill(97);

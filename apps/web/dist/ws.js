@@ -520,7 +520,10 @@
     const i = key.indexOf('|'), sid = key.slice(0, i), name = key.slice(i + 1);
     if (!sid || !OUT_FILE_RE.test(name)) return;
     if (S.outFile[key] && !S.outFile[key].err) { delete S.outFile[key]; OUT_IMG.delete(key); return render(); } // 再按一次收起
-    S.outFile[key] = { busy: true }; outFilesKeep(sid); render();
+    // 先刪再設:重按讀失敗的檔也排到最新,不會被下一個擠掉(aeb5c N1)
+    const mine = { busy: true }; delete S.outFile[key]; S.outFile[key] = mine; outFilesKeep(sid); render();
+    // 等回應時換了席、被收起或被擠掉:這份結果丟掉,不寫回(afb95 N1)
+    const put = (v) => { if (S.outFile[key] !== mine) return false; S.outFile[key] = v; return true; };
     const h = {}; const t = token(); if (t) h.Authorization = 'Bearer ' + t;
     try {
       const r = await fetch(segBase(sid) + '/files/' + encodeURIComponent(name), { headers: h, cache: 'no-store', credentials: 'omit' });
@@ -530,13 +533,13 @@
         const b = await r.blob(); if (b.size > 20 * 1024 * 1024) throw Object.assign(new Error('big'), { reason: 'too_big' });
         const url = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result || '')); fr.onerror = () => no(new Error('read')); fr.readAsDataURL(b); });
         if (!/^data:image\/(png|jpeg|gif|webp);base64,/.test(url)) throw Object.assign(new Error('kind'), { reason: 'not_image' });
-        OUT_IMG.set(key, url); S.outFile[key] = { img: true };
+        if (put({ img: true })) OUT_IMG.set(key, url);
       } else {
-        S.outFile[key] = { text: await outText(r) };
+        const tx = await outText(r); put({ text: tx });
       }
     } catch (e) {
       const rs = e && e.reason;
-      S.outFile[key] = { err: rs === 'owner_page_only' ? '只有本人的頁面能看這個檔' : rs === '404' || rs === 'not_found' ? '找不到這個檔(可能已經清掉)' : rs === 'too_big' ? '圖太大,不在頁面上顯示' : '讀不到:' + (rs || '連不上') };
+      put({ err: rs === 'owner_page_only' ? '只有本人的頁面能看這個檔' : rs === '404' || rs === 'not_found' ? '找不到這個檔(可能已經清掉)' : rs === 'too_big' ? '圖太大,不在頁面上顯示' : '讀不到:' + (rs || '連不上') });
     }
     render();
   }
