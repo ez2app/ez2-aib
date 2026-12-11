@@ -8801,7 +8801,7 @@ const shortcutChecks = (async () => {
     paints = 0; pump(100, 0, 10);
     ok(RAF.live.size === 1 && paints > 0 && paints <= 31, 'reason: graph_fps_cap ' + paints);
     // 一輪結束:不再要下一格
-    a.show(data(true), false); const n1 = RAF.asked; pump(5, 2000, 40);
+    a.show(data(true), false); const n1 = RAF.asked; a.kick(); pump(5, 2000, 40);
     ok(RAF.live.size === 0 && RAF.asked === n1 && pw === 1, 'reason: graph_runs_after_round_ended ' + (RAF.asked - n1));
     // 沒有亮的線
     a.show(data(false), true); pump(5, 3000, 40);
