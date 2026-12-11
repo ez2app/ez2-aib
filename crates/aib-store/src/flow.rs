@@ -181,9 +181,19 @@
 //! All five only added, with the same three triggers. [`V_CLEAN_DUE`] is the step after
 //! [`V_FOUR`] (`from < V_CLEAN_DUE`).
 //!
+//! **Version 17, [`V_GRAPH`]** (FLOW 2.3 圖與格子 做法 r3 §1; aeb5c r1-r3, 18992 r1): where a
+//! person put a graph's cells. `graph_layouts`: a row each time a page saves one (a graph_ref
+//! `rulebook:<id>`, its version, `free` with the positions or `snap` with none); the latest row
+//! of a version is the one in force, and a version with no row reads the nearest earlier one,
+//! carried by key ([`FlowDb::layout_for`], 18992 r1 L2). A layout is never a version: nothing
+//! of a rulebook changes with it. Only added, with the same three triggers. [`V_GRAPH`] is the
+//! step after [`V_CLEAN_DUE`] (`from < V_GRAPH`). A cell keeps its `settings` and `exits` in
+//! `cells_json` only when it has them, so a version written before reads and hashes the same.
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
+use aib_core::graph::{Branch, Exits, Fail, Label, Node, Setting, Verdict, When};
 use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior,
 };
@@ -226,8 +236,11 @@ pub const V_FOUR: i64 = 15;
 /// The version that made the after-merge cleanup tables (FLOW 乙段 6.3), after [`V_FOUR`];
 /// named so a later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
 pub const V_CLEAN_DUE: i64 = 16;
+/// The version that made `graph_layouts` (FLOW 2.3), after [`V_CLEAN_DUE`]; named so a later
+/// merge renumbers it in one place, the steps staying in [`migrate`]'s order.
+pub const V_GRAPH: i64 = 17;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_CLEAN_DUE;
+pub const FLOW_SCHEMA: i64 = V_GRAPH;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -943,6 +956,24 @@ CREATE TABLE trash_ends (
 );
 ";
 
+/// Version [`V_GRAPH`] (FLOW 2.3 做法 r3 §1). `graph_ref` is `rulebook:<id>` (AI Schedule's
+/// `schedule:<id>` later), `version` the graph's version, `mode` `free` or `snap`,
+/// `positions_json` `[{"key","x","y"}]` (`[]` for `snap`: snapped places are worked out every
+/// time), `by` who saved it. `id` is `<graph_ref>@<version>#<n>`, `n` counting that version's
+/// rows from 1.
+const TABLES_GRAPH: &str = "
+CREATE TABLE graph_layouts (
+    id             TEXT PRIMARY KEY,
+    graph_ref      TEXT NOT NULL,
+    version        INTEGER NOT NULL,
+    mode           TEXT NOT NULL,
+    positions_json TEXT NOT NULL,
+    by             TEXT NOT NULL,
+    at             TEXT NOT NULL
+);
+CREATE INDEX graph_layouts_of ON graph_layouts (graph_ref, version);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -1216,6 +1247,16 @@ const BRANCH_TRASH_COLS: &[&str] = &[
     "id", "item", "list", "seat", "branch", "sha", "at_ms", "at",
 ];
 const TRASH_END_COLS: &[&str] = &["id", "trash_row", "result", "why", "at"];
+
+const GRAPH_LAYOUT_COLS: &[&str] = &[
+    "id",
+    "graph_ref",
+    "version",
+    "mode",
+    "positions_json",
+    "by",
+    "at",
+];
 const PLAN_COLS: &[&str] = &[
     "id",
     "project",
@@ -1279,7 +1320,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 53] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 54] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -1598,6 +1639,12 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 53] = [
         key: "id = NEW.id OR trash_row = NEW.trash_row",
         since: V_CLEAN_DUE,
     },
+    AppendOnly {
+        table: "graph_layouts",
+        cols: GRAPH_LAYOUT_COLS,
+        key: "id = NEW.id",
+        since: V_GRAPH,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -1750,6 +1797,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < V_CLEAN_DUE {
         tx.execute_batch(TABLES_CLEAN_DUE)?;
         triggers_of(tx, V_CLEAN_DUE)?;
+    }
+    // FLOW 2.3: its own step, only CREATE TABLE (3.3 r3), after 7 to 16
+    if from < V_GRAPH {
+        tx.execute_batch(TABLES_GRAPH)?;
+        triggers_of(tx, V_GRAPH)?;
     }
     Ok(())
 }
@@ -2918,13 +2970,28 @@ pub struct Rule {
 }
 
 /// One cell of a rulebook: its key (a fixed cell's is its kind), its kind, what to do and the
-/// rules to keep. Whether it is fixed is its kind's (aibd's `dev_flow_rulebook`), never kept.
+/// rules to keep, and (FLOW 2.3) its settings and its exits, none for a cell that has none.
+/// Whether it is fixed is its kind's (`aib_core::graph::CATALOG`), never kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cell {
     pub key: String,
     pub kind: String,
     pub todo: Vec<Line>,
     pub rules: Vec<Rule>,
+    pub settings: Vec<(String, Setting)>,
+    pub exits: Exits,
+}
+
+impl Cell {
+    /// The cell as the graph's checks, layout and paint read it.
+    pub fn node(&self) -> Node<'_> {
+        Node {
+            key: &self.key,
+            kind: &self.kind,
+            settings: &self.settings,
+            exits: &self.exits,
+        }
+    }
 }
 
 /// A built-in cell as the program holds it: its kind (its key too) and word keys.
@@ -3100,6 +3167,8 @@ pub fn builtin_cells(table: &[BuiltinCell]) -> Vec<Cell> {
                     scope: Scope::This,
                 })
                 .collect(),
+            settings: Vec::new(),
+            exits: Exits::default(),
         })
         .collect()
 }
@@ -3131,15 +3200,184 @@ pub fn cells_json(cells: &[Cell]) -> String {
                     v
                 })
                 .collect();
-            json!({
+            let mut v = json!({
                 "key": c.key,
                 "kind": c.kind,
                 "todo": c.todo.iter().map(line_value).collect::<Vec<_>>(),
                 "rules": rules,
-            })
+            });
+            // FLOW 2.3: only when there are any, so a version written before keeps its text
+            if !c.settings.is_empty() {
+                v["settings"] = settings_value(&c.settings);
+            }
+            if !c.exits.is_default() {
+                v["exits"] = exits_value(&c.exits);
+            }
+            v
         })
         .collect();
     Value::Array(all).to_string()
+}
+
+/// A cell's settings as kept: `{key: text | whole number | true/false}`.
+pub fn settings_value(settings: &[(String, Setting)]) -> Value {
+    let mut m = serde_json::Map::new();
+    for (k, v) in settings {
+        let v = match v {
+            Setting::Text(t) => json!(t),
+            Setting::Int(n) => json!(n),
+            Setting::Flag(b) => json!(b),
+        };
+        m.insert(k.clone(), v);
+    }
+    Value::Object(m)
+}
+
+/// Settings read back; none when a value is not text, a whole number or true/false (R25).
+pub fn settings_of(v: &Value) -> Option<Vec<(String, Setting)>> {
+    v.as_object()?
+        .iter()
+        .map(|(k, v)| {
+            let s = match v {
+                Value::String(t) => Setting::Text(t.clone()),
+                Value::Bool(b) => Setting::Flag(*b),
+                Value::Number(n) => Setting::Int(n.as_i64()?),
+                _ => return None,
+            };
+            Some((k.clone(), s))
+        })
+        .collect()
+}
+
+fn verdict_word(v: Verdict) -> &'static str {
+    match v {
+        Verdict::Pass => "pass",
+        Verdict::Fail => "fail",
+    }
+}
+
+fn verdict_of(word: &str) -> Option<Verdict> {
+    match word {
+        "pass" => Some(Verdict::Pass),
+        "fail" => Some(Verdict::Fail),
+        _ => None,
+    }
+}
+
+/// A cell's exits as kept (FLOW 2.3 做法 §3, §5): `{"ok"?: key, "results"?: [{"when":
+/// "list_empty" | "list_nonempty" | "count_at_least" (+ "n") | "verdict" (+ "verdict"), "to",
+/// "label_key"? | "label"?}], "fail"?: {"notify": true} | {"retry": 1-2} | {"goto": key} |
+/// {"stop": true}}`; what is not written is not there.
+pub fn exits_value(e: &Exits) -> Value {
+    let mut v = json!({});
+    if let Some(ok) = &e.ok {
+        v["ok"] = json!(ok);
+    }
+    if !e.results.is_empty() {
+        let results: Vec<Value> = e
+            .results
+            .iter()
+            .map(|b| {
+                let mut r = match &b.when {
+                    When::ListEmpty => json!({ "when": "list_empty" }),
+                    When::ListNonempty => json!({ "when": "list_nonempty" }),
+                    When::CountAtLeast(n) => json!({ "when": "count_at_least", "n": n }),
+                    When::VerdictIs(x) => json!({ "when": "verdict", "verdict": verdict_word(*x) }),
+                };
+                r["to"] = json!(b.to);
+                match &b.label {
+                    Label::Made => {}
+                    Label::Key(k) => r["label_key"] = json!(k),
+                    Label::Text(t) => r["label"] = json!(t),
+                }
+                r
+            })
+            .collect();
+        v["results"] = Value::Array(results);
+    }
+    if let Some(f) = &e.fail {
+        v["fail"] = match f {
+            Fail::Notify => json!({ "notify": true }),
+            Fail::Retry(n) => json!({ "retry": n }),
+            Fail::Goto(k) => json!({ "goto": k }),
+            Fail::Stop => json!({ "stop": true }),
+        };
+    }
+    v
+}
+
+/// Whether `o`'s keys are all in `allowed`.
+fn only_keys(o: &serde_json::Map<String, Value>, allowed: &[&str]) -> bool {
+    o.keys().all(|k| allowed.contains(&k.as_str()))
+}
+
+fn branch_of(v: &Value) -> Option<Branch> {
+    let o = v.as_object()?;
+    let when = match o.get("when")?.as_str()? {
+        "list_empty" if only_keys(o, &["when", "to", "label_key", "label"]) => When::ListEmpty,
+        "list_nonempty" if only_keys(o, &["when", "to", "label_key", "label"]) => {
+            When::ListNonempty
+        }
+        "count_at_least" if only_keys(o, &["when", "n", "to", "label_key", "label"]) => {
+            When::CountAtLeast(u32::try_from(o.get("n")?.as_u64()?).ok()?)
+        }
+        "verdict" if only_keys(o, &["when", "verdict", "to", "label_key", "label"]) => {
+            When::VerdictIs(verdict_of(o.get("verdict")?.as_str()?)?)
+        }
+        _ => return None,
+    };
+    let label = match (text_of(v, "label_key"), text_of(v, "label")) {
+        (None, None) => Label::Made,
+        (Some(k), None) => Label::Key(k),
+        (None, Some(t)) => Label::Text(t),
+        (Some(_), Some(_)) => return None,
+    };
+    Some(Branch {
+        when,
+        to: text_of(v, "to")?,
+        label,
+    })
+}
+
+fn fail_value_of(v: &Value) -> Option<Fail> {
+    let o = v.as_object()?;
+    if o.len() != 1 {
+        return None;
+    }
+    let (k, x) = o.iter().next()?;
+    match k.as_str() {
+        "notify" if x.as_bool()? => Some(Fail::Notify),
+        "retry" => Some(Fail::Retry(u8::try_from(x.as_u64()?).ok()?)),
+        "goto" => Some(Fail::Goto(x.as_str()?.to_owned())),
+        "stop" if x.as_bool()? => Some(Fail::Stop),
+        _ => None,
+    }
+}
+
+/// Exits read back ([`exits_value`]'s shape); none for a key or a kind of exit it does not
+/// have (R25, R29: refused, not guessed). aibd reads a page's exits with this too.
+pub fn exits_of(v: &Value) -> Option<Exits> {
+    let o = v.as_object()?;
+    if !only_keys(o, &["ok", "results", "fail"]) {
+        return None;
+    }
+    let ok = match o.get("ok") {
+        None => None,
+        Some(k) => Some(k.as_str()?.to_owned()),
+    };
+    let results = match o.get("results") {
+        None => Vec::new(),
+        Some(r) => r
+            .as_array()?
+            .iter()
+            .map(branch_of)
+            .collect::<Option<Vec<_>>>()?,
+    };
+    let fail = match o.get("fail") {
+        None => None,
+        Some(f) => Some(fail_value_of(f)?),
+    };
+    Some(Exits { ok, results, fail })
 }
 
 fn text_of(v: &Value, key: &str) -> Option<String> {
@@ -3168,9 +3406,7 @@ pub fn cells_of_json(text: &str) -> Option<Vec<Cell>> {
     let mut out = Vec::new();
     for c in v.as_array()? {
         let o = c.as_object()?;
-        if o.keys()
-            .any(|k| !["key", "kind", "todo", "rules"].contains(&k.as_str()))
-        {
+        if !only_keys(o, &["key", "kind", "todo", "rules", "settings", "exits"]) {
             return None;
         }
         let todo = c
@@ -3191,11 +3427,21 @@ pub fn cells_of_json(text: &str) -> Option<Vec<Cell>> {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
+        let settings = match c.get("settings") {
+            None => Vec::new(),
+            Some(v) => settings_of(v)?,
+        };
+        let exits = match c.get("exits") {
+            None => Exits::default(),
+            Some(v) => exits_of(v)?,
+        };
         out.push(Cell {
             key: text_of(c, "key")?,
             kind: text_of(c, "kind")?,
             todo,
             rules,
+            settings,
+            exits,
         });
     }
     Some(out)
@@ -3222,6 +3468,98 @@ pub struct RulebookRow {
     pub name: String,
     pub builtin: bool,
     pub at: String,
+}
+
+// ---- version 17: where a graph's cells are put (FLOW 2.3) ----
+
+/// A rulebook's graph_ref (`rulebook:<id>`).
+pub fn rulebook_graph_ref(rulebook: &str) -> String {
+    format!("rulebook:{rulebook}")
+}
+
+/// A layout's mode: the person's own places, or snapped (worked out every time, none kept).
+pub const LAYOUT_FREE: &str = "free";
+pub const LAYOUT_SNAP: &str = "snap";
+
+/// A layout a page saves (FLOW 2.3 做法 §1, §6): aibd checked the positions
+/// (`aib_core::graph::layout_ok`) against the version's cells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewLayout {
+    pub graph_ref: String,
+    pub version: i64,
+    pub mode: String,
+    pub positions: Vec<(String, i64, i64)>,
+    pub by: String,
+}
+
+/// A row of `graph_layouts`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayoutRow {
+    pub id: String,
+    pub graph_ref: String,
+    pub version: i64,
+    pub mode: String,
+    pub positions_json: String,
+    pub by: String,
+    pub at: String,
+}
+
+/// Positions as kept: `[{"key","x","y"}]`, in the order given.
+pub fn positions_json(positions: &[(String, i64, i64)]) -> String {
+    let all: Vec<Value> = positions
+        .iter()
+        .map(|(k, x, y)| json!({ "key": k, "x": x, "y": y }))
+        .collect();
+    Value::Array(all).to_string()
+}
+
+/// Positions read back; none when the text is not that shape (R25).
+pub fn positions_of(text: &str) -> Option<Vec<(String, i64, i64)>> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    v.as_array()?
+        .iter()
+        .map(|p| {
+            let o = p.as_object()?;
+            if !only_keys(o, &["key", "x", "y"]) {
+                return None;
+            }
+            Some((
+                text_of(p, "key")?,
+                o.get("x")?.as_i64()?,
+                o.get("y")?.as_i64()?,
+            ))
+        })
+        .collect()
+}
+
+const LAYOUT_SELECT: &str =
+    "SELECT id, graph_ref, version, mode, positions_json, by, at FROM graph_layouts";
+
+fn layout_from(r: &Row<'_>) -> rusqlite::Result<LayoutRow> {
+    Ok(LayoutRow {
+        id: r.get(0)?,
+        graph_ref: r.get(1)?,
+        version: r.get(2)?,
+        mode: r.get(3)?,
+        positions_json: r.get(4)?,
+        by: r.get(5)?,
+        at: r.get(6)?,
+    })
+}
+
+/// The refusal of a layout for a version that is not the latest (18992 r1 L2): 409, the latest
+/// version in the body; not kept under the key (the page reads again and sends again).
+fn layout_stale(latest: i64) -> FlowRefused {
+    let body = json!({
+        "code": "layout_version_stale",
+        "message": "a layout is saved for the latest version only",
+        "latest": latest,
+    });
+    FlowRefused::Answer {
+        status: 409,
+        body: body.to_string(),
+        keep: false,
+    }
 }
 
 /// One version of a rulebook's cells, kept whole.
@@ -6822,6 +7160,92 @@ impl FlowDb {
             tx.commit()?;
             Ok(Wrote::New(row))
         })
+    }
+
+    // ---- FLOW 2.3: where a graph's cells are put (version 17) ----
+
+    /// Save a layout of a rulebook's graph (FLOW 2.3 做法 §6; 18992 r1 L2): only for the
+    /// rulebook's latest version, read in the same IMMEDIATE transaction (else 409
+    /// `layout_version_stale` with the latest; `RulebookMissing` for none). A new row, the
+    /// version's next `#n`; nothing of the rulebook changes. The caller checked the positions.
+    pub fn put_layout(
+        &self,
+        l: NewLayout,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&LayoutRow) -> String + Send + 'static,
+    ) -> Result<Wrote<LayoutRow>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(rulebook) = l.graph_ref.strip_prefix("rulebook:") else {
+                return refused(tx, &key, keep, FlowRefused::RulebookMissing);
+            };
+            let Some(latest) = version_in(&tx, rulebook, None)? else {
+                return refused(tx, &key, keep, FlowRefused::RulebookMissing);
+            };
+            if latest.version != l.version {
+                return refused(tx, &key, keep, layout_stale(latest.version));
+            }
+            let n: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM graph_layouts WHERE graph_ref = ?1 AND version = ?2",
+                params![l.graph_ref, l.version],
+                |r| r.get(0),
+            )?;
+            let row = LayoutRow {
+                id: format!("{}@{}#{}", l.graph_ref, l.version, n + 1),
+                graph_ref: l.graph_ref,
+                version: l.version,
+                mode: l.mode,
+                positions_json: positions_json(&l.positions),
+                by: l.by,
+                at: key.at.clone(),
+            };
+            tx.execute(
+                "INSERT INTO graph_layouts (id, graph_ref, version, mode, positions_json, by, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    row.id,
+                    row.graph_ref,
+                    row.version,
+                    row.mode,
+                    row.positions_json,
+                    row.by,
+                    row.at
+                ],
+            )?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// The layout in force for `version` of a graph (18992 r1 L2): the latest row of the
+    /// nearest version at or before it that has one, or none. The caller carries its positions
+    /// to this version's cells by key (`aib_core::graph::carry`); nothing is written.
+    pub fn layout_for(&self, graph_ref: &str, version: i64) -> Result<Option<LayoutRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!(
+                "{LAYOUT_SELECT} WHERE graph_ref = ?1 AND version <= ?2 \
+                 ORDER BY version DESC, rowid DESC LIMIT 1"
+            ),
+            params![graph_ref, version],
+            layout_from,
+        )
+        .optional()?)
+    }
+
+    /// Every row of a graph's layouts, oldest first (tests and the audit).
+    pub fn layouts_of(&self, graph_ref: &str) -> Result<Vec<LayoutRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{LAYOUT_SELECT} WHERE graph_ref = ?1 ORDER BY rowid"))?;
+        let rows = st
+            .query_map(params![graph_ref], layout_from)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
     }
 
     /// Set a project's ai_lang (a new row; the caller checked the word). `journaled` 0.
@@ -10634,6 +11058,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -10891,6 +11316,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -11254,6 +11680,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -11433,6 +11860,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -11598,6 +12026,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -11700,6 +12129,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -11886,6 +12316,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -12122,6 +12553,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -12162,6 +12594,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -12317,6 +12750,7 @@ mod tests {
             V_SUMMARY,
             V_FOUR,
             V_CLEAN_DUE,
+            V_GRAPH,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -12340,6 +12774,7 @@ mod tests {
             "V_SUMMARY",
             "V_FOUR",
             "V_CLEAN_DUE",
+            "V_GRAPH",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -12363,6 +12798,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         let tx = c.transaction().expect("tx");
         tx.execute_batch(TABLES_V7).expect("7");
         triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
@@ -12519,6 +12955,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -12655,6 +13092,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -12697,6 +13135,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         // proposals is made first; a table already named estimates stops the second CREATE
         c.execute_batch("CREATE TABLE estimates (x INTEGER); PRAGMA user_version = 6;")
             .expect("in the way");
@@ -12908,6 +13347,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", V_DRAFTS)
             .expect("back to 10");
         drop(c);
@@ -13168,6 +13608,7 @@ mod tests {
         c.execute_batch(DROP_SUMMARY).expect("no summary tables");
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", V_SPLIT)
             .expect("back to 13");
         drop(c);
@@ -13395,6 +13836,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -13708,6 +14150,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_FOUR).expect("no 6.2 tables");
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -13717,7 +14160,7 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
-        assert_eq!(FLOW_SCHEMA, V_CLEAN_DUE);
+        assert!(FLOW_SCHEMA >= V_CLEAN_DUE, "reason: schema_below_clean_due");
         assert_eq!(table_cols(&c, "worktree_lists"), WT_LIST_COLS);
         assert_eq!(table_cols(&c, "afterclean_marks"), AC_MARK_COLS);
         assert_eq!(table_cols(&c, "file_trash"), FILE_TRASH_COLS);
@@ -13861,5 +14304,159 @@ mod tests {
         // handed in again after the 對: not accepted, not due
         done_on_i1(&db, "d2");
         assert_eq!(db.accepted_at("i1").expect("read"), None, "reason: old_ok_counts");
+    }
+
+    // ---- FLOW 2.3: graph layouts (version V_GRAPH) ----
+
+    /// What a file below [`V_GRAPH`] does not have (FLOW 2.3): `graph_layouts` and its three
+    /// triggers, nothing of another feature's; every older-file test takes it away.
+    const DROP_GRAPH: &str = "
+        DROP TRIGGER graph_layouts_no_update; DROP TRIGGER graph_layouts_no_delete;
+        DROP TRIGGER graph_layouts_no_reuse; DROP TABLE graph_layouts;";
+
+    // DGR-S1 (2.3 §1) a version 16 file (6.3's) opens at V_GRAPH with graph_layouts and its
+    // triggers, its rows kept
+    #[test]
+    fn a_version_16_file_comes_to_the_graph_version_with_its_table() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("k1", "h1"))
+            .expect("create");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
+        c.pragma_update(None, "user_version", V_CLEAN_DUE)
+            .expect("back to 16");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(table_cols(&c, "graph_layouts"), GRAPH_LAYOUT_COLS);
+        for t in ["no_update", "no_delete", "no_reuse"] {
+            let sql = trigger_sql(&c, &format!("graph_layouts_{t}"));
+            assert!(
+                sql.contains("append_only"),
+                "reason: no_trigger graph_layouts_{t}"
+            );
+        }
+        assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
+        let none = db.layouts_of(&rulebook_graph_ref(RULEBOOK_GENERAL));
+        assert!(none.expect("layouts").is_empty());
+    }
+
+    fn graph_cell(key: &str, kind: &str) -> Cell {
+        Cell {
+            key: key.into(),
+            kind: kind.into(),
+            todo: Vec::new(),
+            rules: Vec::new(),
+            settings: Vec::new(),
+            exits: Exits::default(),
+        }
+    }
+
+    // DGR-S2 (2.3 §1, §3) settings and exits are kept and read back as they were; a cell with
+    // none keeps the text it had before 2.3; a key or a kind of exit not known does not read
+    #[test]
+    fn a_cells_settings_and_exits_round_trip_and_old_text_is_the_same() {
+        let old = builtin_json(BUILTIN_GENERAL);
+        assert!(
+            !old.contains("exits") && !old.contains("settings"),
+            "reason: old_text_changed"
+        );
+        let mut ask = graph_cell("ask_1", "ask");
+        ask.settings = vec![("question".into(), Setting::Text("go on?".into()))];
+        ask.exits.fail = Some(Fail::Retry(2));
+        let mut split = graph_cell("split", "branch");
+        split.exits = Exits {
+            ok: Some("ask_1".into()),
+            results: vec![
+                Branch {
+                    when: When::CountAtLeast(5),
+                    to: "ask_1".into(),
+                    label: Label::Text("many".into()),
+                },
+                Branch {
+                    when: When::VerdictIs(Verdict::Fail),
+                    to: "ask_1".into(),
+                    label: Label::Key("ui.graph.when.verdict_fail".into()),
+                },
+            ],
+            fail: Some(Fail::Stop),
+        };
+        let cells = vec![ask, split];
+        let text = cells_json(&cells);
+        assert_eq!(cells_of_json(&text), Some(cells), "reason: not_read_back");
+        let wrong = [
+            r#"[{"key":"a","kind":"ask","todo":[],"rules":[],"exits":{"maybe":"b"}}]"#,
+            r#"[{"key":"a","kind":"ask","todo":[],"rules":[],"exits":{"fail":{"later":1}}}]"#,
+            r#"[{"key":"a","kind":"ask","todo":[],"rules":[],"exits":{"fail":{"retry":300}}}]"#,
+            r#"[{"key":"a","kind":"ask","todo":[],"rules":[],"settings":{"q":[1]}}]"#,
+            concat!(
+                r#"[{"key":"a","kind":"ask","todo":[],"rules":[],"#,
+                r#""exits":{"results":[{"when":"x","to":"b"}]}}]"#
+            ),
+        ];
+        for w in wrong {
+            assert_eq!(cells_of_json(w), None, "reason: read_a_guess {w}");
+        }
+    }
+
+    fn layout_at(version: i64, x: i64) -> NewLayout {
+        NewLayout {
+            graph_ref: rulebook_graph_ref(RULEBOOK_GENERAL),
+            version,
+            mode: LAYOUT_FREE.into(),
+            positions: vec![("claim".into(), x, 8)],
+            by: "page:1".into(),
+        }
+    }
+
+    // DGR-S3 (2.3 §1, 18992 r1 L2) a layout saved on version 1 is the one in force for version 3
+    // when 2 and 3 have none; a layout for version 2 once 3 is out is 409 layout_version_stale;
+    // rows are only added
+    #[test]
+    fn a_layout_is_carried_to_later_versions_and_saved_only_for_the_latest() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        let g = rulebook_graph_ref(RULEBOOK_GENERAL);
+        let w = db.put_layout(layout_at(1, 40), key("l1", "l1"), keep, |r| r.id.clone());
+        let first = match w.expect("put") {
+            Wrote::New(r) => r,
+            other => panic!("reason: no_layout {other:?}"),
+        };
+        assert_eq!(first.id, format!("{g}@1#1"));
+        let text = builtin_json(BUILTIN_GENERAL);
+        new_version(edit_to(&db, "e2", 1, CellsFrom::Given(text.clone())));
+        new_version(edit_to(&db, "e3", 2, CellsFrom::Given(text)));
+        let now = db.layout_for(&g, 3).expect("read").map(|r| r.version);
+        assert_eq!(now, Some(1), "reason: v1_not_carried");
+        assert_eq!(
+            positions_of(&first.positions_json),
+            Some(vec![("claim".to_string(), 40, 8)])
+        );
+        let w = db.put_layout(layout_at(2, 48), key("l2", "l2"), keep, |r| r.id.clone());
+        match w.expect("put") {
+            Wrote::Refused(FlowRefused::Answer { status, body, .. }) => {
+                assert_eq!(status, 409);
+                assert!(body.contains("layout_version_stale"), "reason: code {body}");
+                assert!(body.contains("\"latest\":3"), "reason: latest {body}");
+            }
+            other => panic!("reason: stale_layout_saved {other:?}"),
+        }
+        let w = db.put_layout(layout_at(3, 56), key("l3", "l3"), keep, |r| r.id.clone());
+        assert!(matches!(w.expect("put"), Wrote::New(_)), "reason: latest_refused");
+        let now = db.layout_for(&g, 3).expect("read").map(|r| r.version);
+        assert_eq!(now, Some(3));
+        let c = raw(&d.path().join(FLOW_FILE));
+        let up = c.execute("UPDATE graph_layouts SET mode = 'snap'", []);
+        assert!(up.is_err(), "reason: layout_updated");
+        let del = c.execute("DELETE FROM graph_layouts", []);
+        assert!(del.is_err(), "reason: layout_deleted");
+        assert_eq!(db.layouts_of(&g).expect("rows").len(), 2);
     }
 }
