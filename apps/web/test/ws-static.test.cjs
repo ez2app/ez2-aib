@@ -2163,9 +2163,11 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       const w = mk(); w.get = u.get; vm.runInContext('get = this.get', w);
       (async () => { await u.X.guideLoad(); await w.X.guideLoad(); const ph = u.X.guidePreHtml();
         ok((ph.match(/>✓</g) || []).length === 1 && (ph.match(/>▶</g) || []).length === 1 && (ph.match(/>🔒</g) || []).length === 4 && w.S.guide === null, 'reason: guide_unpaired_401_draws_two ' + ph); })().catch(die); }
+    // 12-12 r25 實點:對話框裡有「這台還有 AI 程式沒列進開席設定」卡時,它的「補登到開席設定」也是 .afoot .go、排在「開」前面;路線終點要指「開」本身(data-addgo 只有那一顆)
+    { const last = X.GUIDE_GO.start_claude.to.slice(-1)[0]; ok(last === '.adlg.ap .afoot [data-addgo]' && (ws.match(/data-addgo="/g) || []).length === 1 && ws.indexOf('data-spadd="1"') > 0, 'reason: guide_go_not_spadd ' + last); }
     // 終點白名單:next_act 只當鍵;沒有放行 / 本人確認 / 加測試機 / dgrs / work 那幾顆
     const GO = JSON.stringify(Object.values(X.GUIDE_GO).map((v) => v.to));
-    ok(!/spok|lcgo|relogin|thadd|hsok|dgrs|work|apmode|danger/.test(GO) && Object.keys(X.GUIDE_GO).every((k) => X.GUIDE_GO[k].to.every((s) => /^(\[data-(add|startclaude|srvnew)="1"\]|\[data-lrailgo="host"\]|\.adlg\.ap \[data-ap(cat|sub)="life(:0)?"\]|\.adlg\.ap \.afoot \.go|#inp)$/.test(s))), 'reason: guide_targets_whitelist ' + GO);
+    ok(!/spok|lcgo|relogin|thadd|hsok|dgrs|work|apmode|danger/.test(GO) && Object.keys(X.GUIDE_GO).every((k) => X.GUIDE_GO[k].to.every((s) => /^(\[data-(add|startclaude|srvnew)="1"\]|\[data-lrailgo="host"\]|\.adlg\.ap \[data-ap(cat|sub)="life(:0)?"\]|\.adlg\.ap \.afoot \[data-addgo\]|#inp)$/.test(s))), 'reason: guide_targets_whitelist ' + GO);
     c.S.guide = G(cOk, aOk, st('first', false, 'none_yet', 'constructor'), st('tour', false, 'after_first', 'open_partner_panel'));
     ok(!/data-ggo/.test(X.guideHtml()), 'reason: guide_unknown_act_no_button');
     c.S.guide = G(cOk, aOk, st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel'));
@@ -2286,8 +2288,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     const o = { ok: true, inDlg: false, disabled: false }, i = { ok: true, inDlg: true, disabled: false };
     ok(!L.includes('[data-startclaude="1"]'), 'reason: guide_points_at_removed_start_claude'); // 預覽版拿掉空狀態「開始用 Claude」(34f5413e3c),指引不留找不到的目標(fc7f9 21:39)
     ok(X.guidePick(L, hv({ '[data-add="1"]': o }), false) === '[data-add="1"]', 'reason: guide_pick_add');
-    ok(X.guidePick(L, hv({ '[data-add="1"]': o, '.adlg.ap [data-apcat="life"]': i, '.adlg.ap [data-apsub="life:0"]': i, '.adlg.ap .afoot .go': Object.assign({}, i, { disabled: true }) }), true) === '.adlg.ap [data-apsub="life:0"]', 'reason: guide_pick_in_panel');
-    ok(X.guidePick(L, hv({ '[data-add="1"]': o, '.adlg.ap .afoot .go': i }), true) === '.adlg.ap .afoot .go' && X.guidePick(['[data-add="1"]'], hv({ '[data-add="1"]': o }), true) === null, 'reason: guide_pick_dialog_only_inside');
+    ok(X.guidePick(L, hv({ '[data-add="1"]': o, '.adlg.ap [data-apcat="life"]': i, '.adlg.ap [data-apsub="life:0"]': i, '.adlg.ap .afoot [data-addgo]': Object.assign({}, i, { disabled: true }) }), true) === '.adlg.ap [data-apsub="life:0"]', 'reason: guide_pick_in_panel');
+    ok(X.guidePick(L, hv({ '[data-add="1"]': o, '.adlg.ap .afoot [data-addgo]': i }), true) === '.adlg.ap .afoot [data-addgo]' && X.guidePick(['[data-add="1"]'], hv({ '[data-add="1"]': o }), true) === null, 'reason: guide_pick_dialog_only_inside');
     // 別的對話框 / 本人確認 / 配對碼 / 錯誤說明 ⇒ 拆層;只有「+ AI 夥伴」一個對話框才畫
     const fd = (sel, dl) => ({ querySelector: (s) => (sel.some((x) => s.split(',').includes(x)) ? {} : null), querySelectorAll: () => dl.map((ap) => ({ querySelector: () => (ap ? {} : null) })) });
     ok(!X.guideBlocked(fd([], [])) && !X.guideBlocked(fd([], [true])) && X.guideBlocked(fd([], [false])) && X.guideBlocked(fd([], [true, false])) && X.guideBlocked(fd(['.pgbg'], [])) && X.guideBlocked(fd(['[role="alert"]'], [true])) && X.guideBlocked(fd(['.anndlg'], [])), 'reason: guide_blocked_by_other_dialogs');

@@ -735,7 +735,7 @@
     provider_install: { hello: true, to: ['[data-add="1"]'] },
     provider_relogin: { hello: true, to: ['[data-add="1"]'] },
     session_policy_init: { hello: true, to: ['[data-add="1"]'] },
-    start_claude: { hello: true, to: ['[data-add="1"]', '.adlg.ap [data-apcat="life"]', '.adlg.ap [data-apsub="life:0"]', '.adlg.ap .afoot .go'] },
+    start_claude: { hello: true, to: ['[data-add="1"]', '.adlg.ap [data-apcat="life"]', '.adlg.ap [data-apsub="life:0"]', '.adlg.ap .afoot [data-addgo]'] }, // 12-12 r25 實點:對話框裡「補登到開席設定」也是 .afoot .go、排在「開」前面,querySelector 會先抓到它 ⇒ 終點寫「開」自己的 data-addgo
     focus_chat: { to: ['#inp'], hole: '.send' }, // 客戶 11-26 18:5x:只挖 #inp 時送出鈕在洞外被蓋層吞 ⇒ 洞是整個輸入列(含送出鈕)
     open_partner_panel: { to: ['[data-add="1"]'] },
     add_host: { to: ['[data-lrailgo="host"]', '[data-srvnew="1"]'] },
