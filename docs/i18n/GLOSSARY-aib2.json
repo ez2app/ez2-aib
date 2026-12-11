@@ -524,6 +524,61 @@
       "date": "2026-12-11",
       "status": "final_ai_1211",
       "scope_note": "Andy 12-11「其他語系由AI定」。AI 開發流程頁的清單標題;「全部」同 ui.scope.all,「專案」同 ui.plan.items"
+    },
+    {
+      "key": "ui.devflow.ticket_claim",
+      "zh-TW": "領取單",
+      "en": "Claim",
+      "ja": "受け取り票",
+      "ko": "수령표",
+      "source": "9ad07",
+      "date": "2026-12-11",
+      "status": "pending_andy",
+      "scope_note": "AI 領一個任務時交的單子:要做什麼、怎麼試、會動哪些檔、碰到哪幾條開發規定(FLOW 3.1 做法 r3 §2)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.ticket_done",
+      "zh-TW": "完成單",
+      "en": "Done",
+      "ja": "完了票",
+      "ko": "완료표",
+      "source": "9ad07",
+      "date": "2026-12-11",
+      "status": "pending_andy",
+      "scope_note": "AI 做完交的單子:做了什麼、每一條怎麼試看到什麼、沒試的(3.1 §2)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.ticket_review",
+      "zh-TW": "重審單",
+      "en": "Review",
+      "ja": "レビュー票",
+      "ko": "검토표",
+      "source": "9ad07",
+      "date": "2026-12-11",
+      "status": "pending_andy",
+      "scope_note": "審的 AI 交的單子:每一條過或退回(3.1 §2)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.kind_checked",
+      "zh-TW": "AIB 核過",
+      "en": "Checked by AIB",
+      "ja": "AIB 確認済み",
+      "ko": "AIB 확인함",
+      "source": "9ad07",
+      "date": "2026-12-11",
+      "status": "pending_andy",
+      "scope_note": "單子上 AIB 自己查過的欄(3.1 §3);同列「AI 說的」「沒辦法核」。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.merge_back",
+      "zh-TW": "合回",
+      "en": "Merge back",
+      "ja": "マージする",
+      "ko": "병합",
+      "source": "9ad07",
+      "date": "2026-12-11",
+      "status": "pending_andy",
+      "scope_note": "兩位審過、頭碼沒變才出現的按鈕;只合進本機分支，不推(3.1 §5)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"
