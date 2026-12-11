@@ -2561,9 +2561,6 @@ mod tests {
         );
     }
 
-    /// PLAN-onekey-per-customer T8: a card with no key is on the shared key; a card naming
-    /// another customer's key, or a name of another shape, makes the book unreadable, never
-    /// an empty book.
     /// PLAN-onekey-per-customer T3 / K5: a card on a customer's key connects with that key,
     /// sealed (askpass, post-quantum), never with the shared key; its seal gone, nothing runs
     /// and the shared key is not used in its place.
@@ -2638,6 +2635,9 @@ mod tests {
         );
     }
 
+    /// PLAN-onekey-per-customer T8: a card with no key is on the shared key; a card naming
+    /// another customer's key, or a name of another shape, makes the book unreadable, never
+    /// an empty book.
     #[test]
     fn a_card_names_its_own_customers_key_or_the_book_is_refused() {
         assert_eq!(row_key(&card("sonar", "c1", None)), Ok(KEY.to_owned()));

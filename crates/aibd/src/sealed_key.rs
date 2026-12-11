@@ -262,10 +262,8 @@ fn made(f: &Files, tool: &dyn KeyTool) -> Result<String, &'static str> {
 /// A key that is there: its seal there too, encrypted, private; its public line. Never made
 /// again (a key with no seal is the owner's to look at, §2 step 7).
 fn existing(f: &Files, tool: &dyn KeyTool) -> Result<String, &'static str> {
-    if !there(&f.seal) || !private_ok(&f.key) || !private_ok(&f.seal) {
-        return Err("key_unsafe");
-    }
-    if tool.opens_plain(&f.key) {
+    let plain = tool.opens_plain(&f.key);
+    if !there(&f.seal) || !private_ok(&f.key) || !private_ok(&f.seal) || plain {
         return Err("key_unsafe");
     }
     let line = std::fs::read_to_string(&f.public).map_err(|_| "bad_public_key")?;
@@ -282,7 +280,7 @@ pub fn seal_for(trusted: &Path, prompt: &str, env_seal: Option<&str>) -> Option<
         let p = Path::new(path);
         let name = p.file_name()?.to_str()?;
         let customer = customer_of_key(name)?;
-        if p.parent()? != trusted {
+        if p.parent() != Some(trusted) {
             return None;
         }
         return Some(trusted.join(seal_name(customer)?));
@@ -693,6 +691,12 @@ pub(crate) mod tests {
             );
         }
         assert_eq!(ask("Enter passphrase: ".into(), None), None, "reason: no_seal_named");
+        let away = d.path().join("ez2host-aibtest.seal").display().to_string();
+        assert_eq!(
+            ask("Enter same passphrase again: ".into(), Some(away)),
+            None,
+            "reason: seal_path_not_checked"
+        );
         let other = t.join("ez2host-other.seal").display().to_string();
         assert_eq!(ask("x".into(), Some(other)), None, "reason: missing_seal_opened");
         s.unseal_fails.set(true);
