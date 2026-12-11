@@ -369,7 +369,7 @@
     const se = lastSession(seatId);
     if (!se) return false;
     const id = se.id || se.session_id;
-    if (segOn()) return loadOutSeg(id);
+    if (await segKnown()) return loadOutSeg(id);
     const o = S.out[id] || (S.out[id] = { items: [], next: 0 });
     let added = 0;
     for (let i = 0; i < 6; i++) {
@@ -389,6 +389,15 @@
   const SEG_ROUTE = '/api/v1/sessions/{id}/output/segments', SEG_N = 500, SEG_KEEP = 4000;
   const hasRoute = (r) => { const c = S.version && S.version.capabilities; return c && Array.isArray(c.routes) ? c.routes.includes(r) : null; };
   const segOn = () => hasRoute(SEG_ROUTE) === true;
+  // version 是背景載入:還沒回來(undefined)不是舊 aibd,先自己讀一次再決定,免得新 aibd 的長席先從第 1 行讀(aeb5c REVIEW 69abd064b0 M1)
+  let segVerP = null;
+  async function segKnown() {
+    if (S.version === undefined) {
+      segVerP = segVerP || get('/api/v1/version').then((v) => { if (S.version === undefined) S.version = v; }, () => {}).then(() => { segVerP = null; });
+      await segVerP;
+    }
+    return segOn();
+  }
   const segBase = (id) => '/api/v1/sessions/' + encodeURIComponent(id) + '/output';
   const segNum = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
   // 一批行要自己接得上(n 每次 +1);回 [行, 接不接得上]
@@ -480,6 +489,22 @@
       return `<div class="outfile"><button type="button" class="k sm2" data-outfile="${esc(key)}" data-outimgk="${img ? 1 : 0}">${img ? '🖼 看截圖' : '📄 看全文'} ${esc(f.name)}${esc(kb)}</button>${body}</div>`; }).join('')}</div>`;
   }
   const OUT_IMG = new Map();
+  // 看全文只讀前 200 KB 就停,不先把整個檔讀進來(aeb5c REVIEW 69abd064b0 L1)
+  const OUT_TEXT_MAX = 200000, OUT_TEXT_CUT = '\n…(只顯示前 200 KB)';
+  async function outText(r) {
+    if (!r.body || typeof r.body.getReader !== 'function') { const t = await r.text(); return t.length > OUT_TEXT_MAX ? t.slice(0, OUT_TEXT_MAX) + OUT_TEXT_CUT : t; }
+    const rd = r.body.getReader(), parts = []; let n = 0, cut = false;
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done || !value) break;
+      parts.push(value); n += value.length;
+      if (n >= OUT_TEXT_MAX) { cut = true; try { rd.cancel(); } catch (e) { /* 已經關了 */ } break; }
+    }
+    const all = new Uint8Array(Math.min(n, OUT_TEXT_MAX)); let o = 0;
+    for (const p of parts) { const k = Math.min(p.length, all.length - o); all.set(p.subarray(0, k), o); o += k; if (o >= all.length) break; }
+    const t = new TextDecoder('utf-8').decode(all);
+    return cut ? t + OUT_TEXT_CUT : t;
+  }
   async function outFileOpen(key, img) {
     const i = key.indexOf('|'), sid = key.slice(0, i), name = key.slice(i + 1);
     if (!sid || !OUT_FILE_RE.test(name)) return;
@@ -496,7 +521,7 @@
         if (!/^data:image\/(png|jpeg|gif|webp);base64,/.test(url)) throw Object.assign(new Error('kind'), { reason: 'not_image' });
         OUT_IMG.set(key, url); S.outFile[key] = { img: true };
       } else {
-        const tx = await r.text(); S.outFile[key] = { text: tx.length > 200000 ? tx.slice(0, 200000) + '\n…(只顯示前 200 KB)' : tx };
+        S.outFile[key] = { text: await outText(r) };
       }
     } catch (e) {
       const rs = e && e.reason;

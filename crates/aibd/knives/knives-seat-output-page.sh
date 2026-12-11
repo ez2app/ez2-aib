@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SO1-SO9: the page reads a long seat output by segments (API-seat-output-segments r2 §7): the last
+# SO1-SO16: the page reads a long seat output by segments (API-seat-output-segments r2 §7): the last
 # 500 lines first, earlier ones on scroll without a gap or a repeat, cut / changed / paused said, a
 # file fetched only on a click and only under aibd's own name. All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
@@ -28,3 +28,17 @@ k apps/web/dist/ws.js "    if (!sid || !OUT_FILE_RE.test(name)) return;" "    if
 k apps/web/dist/ws.js "    if (o.items.length > SEG_KEEP && !S.tlFree) {" "    if (o.items.length > SEG_KEEP) {"
 # SO9 new lines read by segments do not wake the guide (red on seg_guide_not_nudged)
 k apps/web/dist/ws.js "    if (n > 0 && typeof guideNudge === 'function') guideNudge();" ""
+# SO10 an svg is taken as a picture (afb95 REVIEW 69abd064b0 L1 a; red on seg_svg_as_image)
+k apps/web/dist/ws.js "  const OUT_IMG_KIND = /^image\/(png|jpeg|gif|webp)\$/;" "  const OUT_IMG_KIND = /^image\/(png|jpeg|gif|webp|svg\+xml)\$/;"
+# SO11 what the file reads as is not checked before it is shown as a picture (afb95 L1 a; red on seg_data_url_not_checked)
+k apps/web/dist/ws.js "        if (!/^data:image\/(png|jpeg|gif|webp);base64,/.test(url)) throw" "        if (false) throw"
+# SO12 a file name goes into the page as it is (afb95 L1 b; red on seg_file_name_not_escaped)
+k apps/web/dist/ws.js "'📄 看全文'} \${esc(f.name)}\${esc(kb)}" "'📄 看全文'} \${f.name}\${esc(kb)}"
+# SO13 any file name is listed (afb95 L1 b; red on seg_file_name_not_filtered)
+k apps/web/dist/ws.js "it.files.filter((f) => f && typeof f.name === 'string' && OUT_FILE_RE.test(f.name)).slice(0, 12)" "it.files.filter((f) => f && typeof f.name === 'string').slice(0, 12)"
+# SO14 aibd's error word goes into the page as it is (afb95 L1 c; red on seg_err_not_escaped)
+k apps/web/dist/ws.js "st.err ? \`<i class=\"bad\">\${esc(st.err)}</i>\`" "st.err ? \`<i class=\"bad\">\${st.err}</i>\`"
+# SO15 a version not read yet is taken as an old aibd (aeb5c REVIEW 69abd064b0 M1; red on seg_version_not_waited)
+k apps/web/dist/ws.js "    if (S.version === undefined) {" "    if (false) {"
+# SO16 a whole file is read before it is cut to 200 KB (aeb5c L1; red on seg_text_read_whole)
+k apps/web/dist/ws.js "      if (n >= OUT_TEXT_MAX) { cut = true;" "      if (false) { cut = true;"
