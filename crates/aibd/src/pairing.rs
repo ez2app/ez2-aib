@@ -1418,14 +1418,13 @@ impl Pairing {
         let mut inner = self.lock();
         let now = (self.clock)();
         Self::purge(&mut inner, now);
-        let mut found: Option<&String> = None;
+        let mut hit: Option<&String> = None;
         for (k, id) in &inner.creds {
             if bool::from(k.ct_eq(&digest)) {
-                found = Some(id);
+                hit = Some(id);
             }
         }
-        found
-            .and_then(|id| inner.pairs.get(id))
+        hit.and_then(|id| inner.pairs.get(id))
             .is_some_and(|p| matches!(p.state(now), PairState::Confirmed))
     }
 
@@ -2724,10 +2723,7 @@ mod tests {
         assert!(new.confirmed_digest(digest), "reason: confirmed_not_seen");
         assert!(!new.confirmed_digest(sha(b"other")), "reason: unknown_seen");
         advance(&o, CARRY_USE_BY);
-        assert!(
-            new.access(&cred).is_none(),
-            "reason: asking_marked_used"
-        );
+        assert!(new.access(&cred).is_none(), "reason: asking_marked_used");
         assert!(!new.confirmed_digest(digest), "reason: gone_seen");
     }
 

@@ -332,8 +332,12 @@ const IN_USE_BUILD: &str = ".in-use-build";
 /// Mark the style just put in use with this AIB's build.
 fn mark_in_use(d: &Dirs) -> Result<(), &'static str> {
     std::fs::create_dir_all(&d.versions).map_err(|_| "web_not_written")?;
-    write_new(&d.versions, IN_USE_BUILD, crate::static_files::BUILD.as_bytes())
-        .map_err(|_| "web_not_written")
+    write_new(
+        &d.versions,
+        IN_USE_BUILD,
+        crate::static_files::BUILD.as_bytes(),
+    )
+    .map_err(|_| "web_not_written")
 }
 
 /// The build the style in use was put in under, when it was put in by this or a later aibd.
@@ -808,7 +812,10 @@ mod tests {
         std::fs::write(&outside, "keep").unwrap();
         let at = t.path().join(".user.css.guess.new");
         std::os::unix::fs::symlink(&outside, &at).unwrap();
-        assert!(create_new_nofollow(&at).is_err(), "reason: opened_through_link");
+        assert!(
+            create_new_nofollow(&at).is_err(),
+            "reason: opened_through_link"
+        );
         assert_eq!(std::fs::read(&outside).unwrap(), b"keep");
     }
 
@@ -829,13 +836,21 @@ mod tests {
         ] {
             std::os::unix::fs::symlink(&outside, dir.join(format!(".{name}.new"))).unwrap();
         }
-        assert!(discard(&d, 1_765_430_000).is_ok(), "reason: link_blocked");
-        assert!(apply(&d, 1_765_430_100).is_ok(), "reason: link_blocked");
+        // after each write: what the link points to is untouched
+        let r = discard(&d, 1_765_430_000);
         assert_eq!(
             std::fs::read(&outside).unwrap(),
             b"keep",
             "reason: written_through_link"
         );
+        assert!(r.is_ok(), "reason: link_blocked");
+        let r = apply(&d, 1_765_430_100);
+        assert_eq!(
+            std::fs::read(&outside).unwrap(),
+            b"keep",
+            "reason: written_through_link"
+        );
+        assert!(r.is_ok(), "reason: link_blocked");
         assert_eq!(std::fs::read(d.draft.join(NAME)).unwrap(), b"a{}");
         assert_eq!(std::fs::read(d.live.join(NAME)).unwrap(), b"a{}");
         // and a write leaves no temporary file behind
