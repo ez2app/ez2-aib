@@ -120,10 +120,13 @@ fn gb_down(bytes: u64) -> f64 {
     gb_of_tenths(bytes / TENTH_GB)
 }
 
-/// `need_gb` as a claim sends it, in bytes: above 0, at most [`NEED_GB_MAX`].
+/// `need_gb` as a claim sends it, in bytes: at least [`TENTH_GB`] once in bytes, at most
+/// [`NEED_GB_MAX`] (afb95 REVIEW-dev-flow-CD-a2697fd4d L1: a need rounding to 0 bytes was enough
+/// for ever).
 pub fn need_bytes(gb: f64) -> Option<i64> {
-    let ok = gb.is_finite() && gb > 0.0 && gb <= NEED_GB_MAX;
-    ok.then(|| (gb * GB as f64).round() as i64)
+    let ok = gb.is_finite() && gb <= NEED_GB_MAX;
+    let bytes = ok.then(|| (gb * GB as f64).round() as i64)?;
+    (bytes >= as_i64(TENTH_GB)).then_some(bytes)
 }
 
 fn as_u64(v: i64) -> u64 {
@@ -1139,7 +1142,8 @@ mod tests {
         assert_eq!(gb_of_tenths(short_tenths(1)), 0.1);
         assert_eq!(need_bytes(10.0), Some(10_000_000_000));
         assert_eq!(need_bytes(0.5), Some(500_000_000));
-        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, NEED_GB_MAX + 1.0] {
+        assert_eq!(need_bytes(0.1), Some(100_000_000));
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, NEED_GB_MAX + 1.0, 1e-10, 0.09] {
             assert_eq!(need_bytes(bad), None, "{bad}");
         }
     }

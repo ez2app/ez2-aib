@@ -592,7 +592,7 @@
   function teamBrand(id) { return (TEAM.brands || []).find((b) => b.id === id) || null; }
   function teamPick(role) {
     const b = (TEAM.brands || [])[0] || { id: '', modes: [] };
-    const want = role === 'write' ? 'dgrs' : 'safe';
+    const want = role === 'write' ? 'work' : 'safe'; // 預設沙盒開發;完全權限要本人自己選(afb95 CD N3)
     return { role, brand: b.id, mode: b.modes.includes(want) ? want : b.modes[0] || '', persona: ((TEAM.personas || [])[0] || {}).uid || '', model: '', state: '', why: '', seat: '', key: '', nameKey: '' };
   }
   async function teamLoad() {

@@ -1161,10 +1161,10 @@ fn filed_kind(word: &str) -> Option<TicketKind> {
     TicketKind::parse(word).filter(|k| *k != TicketKind::Verdict)
 }
 
-/// A claim's `need_gb` in bytes: GB above 0, at most 100000 (甲段其餘 §C).
+/// A claim's `need_gb` in bytes: at least 0.1 GB, at most 100000 (甲段其餘 §C; afb95 L1).
 fn need_of_gb(gb: f64) -> Result<i64, Refused> {
     let bytes = crate::dev_flow_resource::need_bytes(gb);
-    bytes.ok_or_else(|| bad("need_gb", "need_gb is GB above 0, at most 100000"))
+    bytes.ok_or_else(|| bad("need_gb", "need_gb is GB, at least 0.1, at most 100000"))
 }
 
 /// A ticket filed by the page (`Filer::Person`) or by a seat's token; its event follows.
@@ -2891,6 +2891,10 @@ mod tests {
         let mut zero = file(&item, "claim", "mine", "n3");
         zero["need_gb"] = json!(0);
         assert_eq!(code(&h.seat(A, &zero)).1, "need_gb");
+        // afb95 L1: a need that rounds to 0 bytes is no need at all
+        let mut tiny = file(&item, "claim", "mine", "n4");
+        tiny["need_gb"] = json!(1e-10);
+        assert_eq!(code(&h.seat(A, &tiny)).1, "need_gb", "reason: a_need_of_0_bytes_kept");
         assert_eq!(h.db.need_of(&item).expect("need"), Some(12_500_000_000));
         let recheck = json!({ "type": ITEM_RECHECK, "item": item, "idem_key": "r1" });
         let by_seat = code(&h.seat(A, &recheck));

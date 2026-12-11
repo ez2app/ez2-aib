@@ -177,7 +177,7 @@ Fields: `field dev_flow_item_skip.type`, `field dev_flow_item_skip.item`, `field
 
 ### `act dev_flow_ticket_file`
 
-Fields: `field dev_flow_ticket_file.type`, `field dev_flow_ticket_file.item`, `field dev_flow_ticket_file.kind` (`claim`, `done` or `review`), `field dev_flow_ticket_file.body` (1-16384 bytes), `field dev_flow_ticket_file.need_gb` (optional, a claim only: the disk space the task needs, in GB (10^9 bytes), above 0 and at most 100000; 400 `need_gb` otherwise; kept with the claim, the last claim's counts), `field dev_flow_ticket_file.idem_key`. 200 `{"ticket": ticket}`; 403 `not_assigned`; 409 `no_done_ticket` (a review with no done ticket), `reviewer_is_author` (a review by the seat that filed the latest done ticket: seat ids are compared, which keeps code and flow from mistakes and is no guard against an AI).
+Fields: `field dev_flow_ticket_file.type`, `field dev_flow_ticket_file.item`, `field dev_flow_ticket_file.kind` (`claim`, `done` or `review`), `field dev_flow_ticket_file.body` (1-16384 bytes), `field dev_flow_ticket_file.need_gb` (optional, a claim only: the disk space the task needs, in GB (10^9 bytes), at least 0.1 and at most 100000; 400 `need_gb` otherwise; kept with the claim, the last claim's counts; the seat's own estimate, which a later claim may lower: a hint that holds a step for space, not a floor the seat cannot get under), `field dev_flow_ticket_file.idem_key`. 200 `{"ticket": ticket}`; 403 `not_assigned`; 409 `no_done_ticket` (a review with no done ticket), `reviewer_is_author` (a review by the seat that filed the latest done ticket: seat ids are compared, which keeps code and flow from mistakes and is no guard against an AI).
 
 ### `act dev_flow_item_recheck`
 
