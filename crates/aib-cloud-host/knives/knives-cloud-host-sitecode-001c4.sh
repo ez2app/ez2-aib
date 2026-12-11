@@ -4,8 +4,7 @@
 # leaves the host, no file that looks like it holds a secret, none an AI takes for orders, nothing the
 # container did not list before, all or nothing. Each knife must turn its own test red. Run from the
 # repo root.
-set -eo pipefail
-set -eu
+set -euo pipefail
 k() { python3 -I scripts/knife.py "crates/aib-cloud-host/src/$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "$4"; }
 # ---- site_code_pick.rs: which files
