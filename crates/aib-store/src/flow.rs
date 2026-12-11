@@ -1375,8 +1375,8 @@ fn writer_in(c: &Connection, item: &str) -> rusqlite::Result<Option<String>> {
     c.query_row(
         "SELECT r.seat FROM item_roles r
          WHERE r.item = ?1 AND r.role = ?2 AND r.active = 1
-           AND r.rowid = (SELECT MAX(q.rowid) FROM item_roles q
-                          WHERE q.item = r.item AND q.role = r.role AND q.seat = r.seat)
+           AND r.rowid = (SELECT MAX(w.rowid) FROM item_roles w
+                          WHERE w.item = r.item AND w.role = r.role AND w.seat = r.seat)
          ORDER BY r.rowid DESC LIMIT 1",
         params![item, Role::Write.as_str()],
         |r| r.get(0),
