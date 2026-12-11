@@ -717,7 +717,11 @@ mod tests {
             // and a plain file there is, the same handle judged and read
             std::fs::remove_file(d.draft.join(NAME)).unwrap();
             std::fs::write(d.draft.join(NAME), "a{}").unwrap();
-            assert_eq!(read_css(&d.draft), Some(b"a{}".to_vec()), "reason: plain_refused");
+            assert_eq!(
+                read_css(&d.draft),
+                Some(b"a{}".to_vec()),
+                "reason: plain_refused"
+            );
         }
     }
 
