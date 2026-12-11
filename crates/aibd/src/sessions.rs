@@ -3529,18 +3529,22 @@ pub struct OutputQuery {
     limit: Option<u32>,
 }
 
-/// Which records a read asks for: `n` in `lo ..= hi`.
+/// Which records a read asks for: `n` in `lo ..= hi`, never more than `limit` of them. Every step
+/// saturates (aeb5c REVIEW-seat-output-segments M1): a release build has no overflow checks, and
+/// `after=9223372036854775807` used to wrap `lo` round to the most negative number and give the
+/// whole session.
 fn output_window(q: &OutputQuery, limit: i64, last: i64) -> (i64, i64) {
+    let limit = limit.max(1);
     match (q.after, q.before) {
         (Some(a), _) => {
-            let a = a.max(0);
-            (a + 1, a.saturating_add(limit))
+            let lo = a.max(0).saturating_add(1);
+            (lo, lo.saturating_add(limit - 1))
         }
         (None, Some(b)) => {
-            let b = b.min(last + 1);
-            ((b - limit).max(1), b - 1)
+            let b = b.min(last.saturating_add(1));
+            (b.saturating_sub(limit).max(1), b.saturating_sub(1))
         }
-        (None, None) => ((last - limit + 1).max(1), last),
+        (None, None) => (last.saturating_sub(limit - 1).max(1), last),
     }
 }
 
@@ -3770,6 +3774,41 @@ pub fn rejoin_failed(
 
 #[cfg(test)]
 mod tests {
+
+    /// aeb5c REVIEW-seat-output-segments M1: no `after=` / `before=` / `limit` gives more than
+    /// `limit` records or a number below 1, the extremes included.
+    #[test]
+    fn an_output_window_is_never_more_than_its_limit() {
+        let q = |after: Option<i64>, before: Option<i64>| OutputQuery {
+            after,
+            before,
+            limit: None,
+        };
+        let edge = [i64::MIN, i64::MIN + 1, -1, 0, 1, 2, 499, 500, 501, i64::MAX - 1, i64::MAX];
+        for last in [0, 1, 7, 500, 100_000, i64::MAX - 1, i64::MAX] {
+            for limit in [1, 2, 500, 1000] {
+                let mut asks = vec![q(None, None)];
+                for e in edge {
+                    asks.push(q(Some(e), None));
+                    asks.push(q(None, Some(e)));
+                }
+                for a in &asks {
+                    let (lo, hi) = output_window(a, limit, last);
+                    let n = (i128::from(hi) - i128::from(lo) + 1).max(0);
+                    assert!(
+                        n <= i128::from(limit),
+                        "reason: window_past_limit {lo}..={hi} limit {limit} last {last} {a:?}"
+                    );
+                    assert!(n == 0 || lo >= 1, "reason: window_below_one {lo}..={hi} {a:?}");
+                }
+            }
+        }
+        // the plain cases keep their meaning
+        assert_eq!(output_window(&q(Some(10), None), 5, 100), (11, 15), "reason: after_moved");
+        assert_eq!(output_window(&q(None, Some(10)), 5, 100), (5, 9), "reason: before_moved");
+        assert_eq!(output_window(&q(None, None), 5, 100), (96, 100), "reason: last_moved");
+        assert_eq!(output_window(&q(None, Some(3)), 5, 100), (1, 2), "reason: before_floor_moved");
+    }
     use super::*;
 
     /// 5d33a PREREAD-codexmcp L1: a list that never ends is cut at MCP_LIST_WAIT and read as

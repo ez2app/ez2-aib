@@ -80,8 +80,8 @@ python3 -I scripts/knife.py crates/aibd/src/guide.rs \
   -- cargo test -p aibd --locked --lib guide::tests::a_seat_whose_lines_are_in_segments_has_spoken
 # OS17 before= reads from the first line (the page loads everything at once)
 python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
-  '            ((b - limit).max(1), b - 1)' \
-  '            ((b - limit).min(1), b - 1) // knife' \
+  '            (b.saturating_sub(limit).max(1), b.saturating_sub(1))' \
+  '            (b.saturating_sub(limit).min(1), b.saturating_sub(1)) // knife' \
   --expect-fail output_lines_are_events_and_read_back_after_a_restart \
   -- cargo test -p aibd --locked --test session_output output_lines_are_events_and_read_back_after_a_restart
 # OS18 before= and after= together are taken
@@ -90,3 +90,21 @@ python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
   '    if q.after.is_some() && q.before.is_some() && false { // knife' \
   --expect-fail output_lines_are_events_and_read_back_after_a_restart \
   -- cargo test -p aibd --locked --test session_output output_lines_are_events_and_read_back_after_a_restart
+# OS19 a work seat may read every seat's output (aeb5c M2: the folder is not on the deny list)
+python3 -I scripts/knife.py crates/aibd/src/seats.rs \
+  '    crate::output_seg::DIR,' \
+  '    crate::chat_keep::FILE, // knife' \
+  --expect-fail seats::tests::a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder \
+  -- cargo test -p aibd --locked --lib seats::tests::a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
+# OS20 after= near the top wraps round below one (aeb5c M1: release builds do not check overflow)
+python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
+  '            let lo = a.max(0).saturating_add(1);' \
+  '            let lo = a.max(0).wrapping_add(1); // knife' \
+  --expect-fail sessions::tests::an_output_window_is_never_more_than_its_limit \
+  -- cargo test -p aibd --locked --lib sessions::tests::an_output_window_is_never_more_than_its_limit
+# OS21 after= gives one more than the limit
+python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
+  '            (lo, lo.saturating_add(limit - 1))' \
+  '            (lo, lo.saturating_add(limit)) // knife' \
+  --expect-fail sessions::tests::an_output_window_is_never_more_than_its_limit \
+  -- cargo test -p aibd --locked --lib sessions::tests::an_output_window_is_never_more_than_its_limit
