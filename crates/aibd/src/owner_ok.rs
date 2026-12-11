@@ -213,6 +213,11 @@ pub const ACTIONS: [(&str, &str); 55] = [
     (crate::account_relay::OP_USE, "改之後的席用的 AI 帳號"),
     // AI Dev Flow (FLOW 1.2 做法 r3 §2A)
     (crate::dev_flow_api::OP_ACCEPT, "AI 開發流程:驗收通過"),
+    // FLOW 3.3.5 做法 r3 §6
+    (
+        crate::dev_flow_api::OP_TASK_ACCEPT,
+        "AI 開發流程:把加的任務排進去",
+    ),
 ];
 
 /// An operation's name in the window; one the table does not have is shown as it is.
@@ -1031,6 +1036,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::site_op_web::OP, Idle::Changes),
     // each 對 adds a verdict on the item's latest done ticket; the window binds that ticket
     (crate::dev_flow_api::OP_ACCEPT, Idle::Changes),
+    // each accept writes one task from its proposal; the window binds its rev and estimate
+    (crate::dev_flow_api::OP_TASK_ACCEPT, Idle::Changes),
 ];
 
 /// DECISION-touch-uncounted-andy-5b560-1209 (Andy 12-09 11:07「依你建議」; afb95
@@ -1160,6 +1167,9 @@ pub const WIRED: &[&str] = &[
     // AI Dev Flow: the person's 對 on an item's latest done ticket; the params bind the whole
     // SHA-256 of that ticket, made again by aibd on the resend (FLOW 1.2 做法 r3 §2A, afb95 M1)
     crate::dev_flow_api::OP_ACCEPT,
+    // AI Dev Flow: the person's 同意 of a proposed task; the params bind the proposal, its rev
+    // and the estimate shown, made again by aibd on the resend (FLOW 3.3.5 做法 r3 §6, R24)
+    crate::dev_flow_api::OP_TASK_ACCEPT,
 ];
 
 /// How long a ticket lives: the owner answers and the page resends within it.

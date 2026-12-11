@@ -4978,7 +4978,7 @@ mod tests {
         assert_eq!(table_cols(&c, "estimates"), ESTIMATE_COLS);
         for t in ["proposals", "estimates"] {
             let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
-            assert!(reuse.contains("append_only"), "reason: no_reuse_trigger {t}");
+            assert!(reuse.contains("append_only"), "reason: no_reuse {t}");
         }
         assert_eq!(db.tree("p1").expect("tree"), before, "reason: rows_changed");
         // only added: a proposal row is never changed or taken away

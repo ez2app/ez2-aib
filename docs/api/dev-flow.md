@@ -21,6 +21,9 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_item_skip` | yes | 403 `page_only` |
 | `act dev_flow_item_recheck` | yes | 403 `page_only` |
 | `act dev_flow_merge_back` | yes | 403 `page_only` (an AI never merges its own work) |
+| `act dev_flow_task_propose` | yes | 403 `page_only` |
+| `act dev_flow_task_estimate` | 403 `seat_only` | only a seat named to write the small item the proposal is under; else 403 `not_assigned` |
+| `act dev_flow_task_accept` | yes (the owner's window) | 403 `page_only` |
 
 - A user folder page and a pairing carried over an update get 403 `page_only` on every act.
 - A host seat's and a site seat's token are refused before this by their own closed lists (no `dev_flow_*` act on either).
@@ -33,7 +36,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | 409 | `plugin_off` | the plugin is switched off |
 | 503 | `dev_flow_unavailable` | `<data>/dev-flow.sqlite` did not open at start; `message` is the reason (empty file, no version, damaged, written by a newer AIB) |
 
-Going back to an older AIB (afb95 REVIEW 81e770d4f N2): `dev-flow.sqlite` is version 6 from 3.1 (5 from 甲段其餘 E). An AIB whose own version is lower does not open it and does not touch it (`written by a newer AIB`): every dev-flow route and act answers 503 `dev_flow_unavailable`, the rest of aibd runs; the projects, tickets and reviews come back as they were when the newer AIB runs again. A version swap's 退回 section says this; nobody lowers the file's version by hand.
+Going back to an older AIB (afb95 REVIEW 81e770d4f N2): `dev-flow.sqlite` is version 12 from 3.3.5 (`proposals`, `estimates`; 6 from 3.1, 5 from 甲段其餘 E; the number 12 is this branch's and is renumbered when the branches with 7-11 meet). Once an AIB of 3.3.5 opened it, an older AIB says `written by a newer AIB` and leaves the file as it is (aeb5c 3.3 r3 N1: a version swap's 退回 section says the plugin is not seen after going back). An AIB whose own version is lower does not open it and does not touch it (`written by a newer AIB`): every dev-flow route and act answers 503 `dev_flow_unavailable`, the rest of aibd runs; the projects, tickets and reviews come back as they were when the newer AIB runs again. A version swap's 退回 section says this; nobody lowers the file's version by hand.
 
 A refusal is `{code, message, request_id}`. `GET /api/v1/version` has `capabilities.ai_dev_flow = {"api": 1, "reads": [route, ...], "acts": [act, ...]}` only while the plugin is on; the page reads it, not the version.
 
@@ -246,6 +249,27 @@ Fields: `field dev_flow_accept.type`, `field dev_flow_accept.item`, `field dev_f
 - The window's own ends: 403 with owner_ok's word (`pair_touch_busy`, `pair_touch_cooling`, `pair_touch_limited`, `owner_check_unavailable`), 403 `denied`, 403 `expired`; none is kept under the key.
 - No window on this machine (Linux has none; the owner check's switch off): 403 `owner_check_unavailable`, nothing changes. On Linux the verdict `ok` cannot be given.
 
+### `act dev_flow_task_propose` (3.3.5 加一個任務)
+
+Fields: `field dev_flow_task_propose.type`, `field dev_flow_task_propose.parent` (a small item, level 1: a new proposal), `field dev_flow_task_propose.proposal` and `field dev_flow_task_propose.rev` (instead of `parent`: the proposal's words changed at the rev read), `field dev_flow_task_propose.name` (as an item's name), `field dev_flow_task_propose.how_to_test` (as an item's), `field dev_flow_task_propose.idem_key`. The page only.
+
+- 200 `{"proposal": proposal}`: `{"id" (dfq_ and 16 hex digits), "rev", "project", "parent", "name", "how_to_test", "at", "estimated", "estimate"?, "item"?}`. `estimate` (`{"id", "proposal_rev", "minutes", "why", "who", "at"}`) is the latest one, there only when there is one; it counts (`estimated` true) only when its `proposal_rev` is `rev`. `item` is there once the proposal is accepted.
+- Nothing goes into the items: a proposal is no task, and no seat claims it. A change of its words is a new `rev` (only added): an estimate of the old words no longer counts.
+- The seat named to write the small item (the latest) gets one note in AI Dev Flow's own voice asking for an estimate of that rev (below). None named: no note; the page says nobody estimates yet.
+- 409 `item_done`: the person accepted the small item already (its last verdict after its latest done ticket is 對, or every item under it is): add more from the discussion. 400 `not_small_item` (under a task); 404 `not_found` (no such item or proposal); 409 `revision_mismatch` with `expected_revision`; 409 `already_accepted`; 409 `already_skipped` (the small item is put aside); 400 `name`, `how_to_test`, `invalid_request` (`parent` and `proposal` both, or neither).
+
+### `act dev_flow_task_estimate`
+
+Fields: `field dev_flow_task_estimate.type`, `field dev_flow_task_estimate.proposal`, `field dev_flow_task_estimate.proposal_rev`, `field dev_flow_task_estimate.minutes` (1-10000; 400 `minutes`), `field dev_flow_task_estimate.why` (1-500 characters on one line; 400 `why`; an AI's words, shown as plain text), `field dev_flow_task_estimate.idem_key`. A seat's token only, the seat the token's: 403 `not_assigned` for a seat not named to write the small item; the page is 403 `seat_only`. 200 `{"estimate": estimate}`; 409 `revision_mismatch` with `expected_revision` (the words changed: estimate the new rev); 409 `already_accepted`.
+
+### `act dev_flow_task_accept`
+
+Fields: `field dev_flow_task_accept.type`, `field dev_flow_task_accept.proposal`, `field dev_flow_task_accept.rev`, `field dev_flow_task_accept.ticket` (the resend only), `field dev_flow_task_accept.idem_key`. The page only; no estimate, minutes or item from the page.
+
+- Before any window: 409 `not_estimated` (no estimate of the words the proposal has now), `revision_mismatch` with `expected_revision`, `already_accepted`; 404 `not_found`.
+- The owner's OS window only (owner check `dev_flow.task_accept`, category ProjectRuling, R24), as the verdict 對: 202 `{"done": false, "ticket", "reason": "owner_check_pending", "words", "object", "wait_event": "owner.answer"}`, kept nowhere; the same body with `ticket` after `owner.answer`. The window binds `{proposal, rev, estimate, minutes}`, made again by aibd on the resend: other words or a later estimate since is 409 `content_changed`, nothing written. The object is `排進新任務 · <minutes> 分鐘 · <the proposal's name>`. The window's own ends as the verdict's (403, none kept); no window on this machine: 403 `owner_check_unavailable`, nothing written.
+- Approved: 200 `{"item": item}`: only now is the task written, under its small item, last of its siblings, `est_min` the estimate's minutes, its 怎麼試 lines numbered from 1; the project's `tree_rev` one more. From here it goes as any task (named to write, claimed, …). Accepted once: its item's id is the proposal's digits under `dfi_` (409 `already_accepted` after). The small item accepted or put aside since: 409 `item_done` / `already_skipped`, nothing written.
+
 ## Events
 
 On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`).
@@ -265,6 +289,8 @@ Ids, kinds, cells and times only: never a name or a ticket's text (read them wit
 A seat revive brings back to a task after a stop on purpose, or one the person calls back after a crash, gets one note from aibd in AI Dev Flow's own voice: sender `system:flow` (`seat_send::FLOW_FROM`; not `system:next`, not `system:drive`, never a person's input), `sender_kind` `system`, not a work order, its send key `flow-back:<the wait span's id>` (one note a coming back). Its text is ids and the cell's code only: `你在 <item id> 任務的 <cell> 格,上一張單子是 <ticket id>` (no ticket yet: `你在 <item id> 任務的 <cell> 格,還沒有單子`).
 
 The person's 不對 (甲段其餘 §E) gives the writer one note in the same voice, when that seat is there: send key `flow-sendback:<the verdict's id>` (one note a 不對). Its text is ids and line numbers only, never what the person saw (that stays in `dev-flow.sqlite` and on the page): `驗收不對,退回寫程式:<item id> 任務,完成單 <done ticket id>,怎麼試第 <n>、<n> 條沒過,退回單 <verdict id>`.
+
+A proposal (3.3.5) asks the seat named to write its small item for an estimate in the same voice, send key `flow-estimate:<proposal id>:<rev>` (one note a rev): `請估時間:小項目 <item id> 加了一個任務(提案 <proposal id> 第 <rev> 版)。` then `名稱:<name>`, `怎麼試:` and its lines numbered, then `估好用 dev_flow_task_estimate 回 proposal <id>、proposal_rev <rev>、minutes、why`. The name and 怎麼試 are the person's words for the AI, as a step's 怎麼試 lines are; never another seat's.
 
 ## The flow's notes on review (3.1 §4)
 
