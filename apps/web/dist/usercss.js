@@ -67,6 +67,9 @@
     if (!t) { U.state = 'none'; return; }
     var why = U.bad(t);
     if (why) { U.state = 'refused'; U.why = why; return; }
+    // 這裡檢查的是第一次抓到的那份;<link> 會讓瀏覽器再抓一次,兩次之間檔可以被換。
+    // CSP 不收 inline / blob,頁面這層關不掉這個空檔:真正的閘是 aibd 每次 GET 都跑的 css_ok,
+    // 這裡只是先擋下、讓畫面說得出原因。
     var l = document.createElement('link');
     l.rel = 'stylesheet'; l.href = src; l.id = 'aib-user-css';
     document.head.appendChild(l); // 最後載入:蓋過內建的同名設定
