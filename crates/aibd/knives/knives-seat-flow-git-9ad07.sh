@@ -59,6 +59,14 @@ ck 'pub const HEAD_NOW_MAX: u64 = 4096;' \
 ck '    names_between(base_dir, hooks, &head, claim)' \
    '    { let _ = &head; names_between(base_dir, hooks, claim, claim) }' \
    work_committed_before_the_claim_is_listed_and_nothing_else
+# SF15 (afb95 REVIEW 7.1.2 6.1+6.3 L1) the plain open waits: a ref that is a FIFO holds the read
+# (the open file's own check cannot bite alone: a FIFO opened without waiting reads empty, a sha of
+# none; it is kept for what is swapped in between the look and the open)
+ck_ml() { python3 -I scripts/knife.py crates/aibd/src/model_list.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib seat_worktree::tests::; }
+ck_ml '        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)' \
+      '        .custom_flags(nix::libc::O_NOFOLLOW)' \
+      a_ref_that_is_a_fifo_is_not_waited_on
 
 # the guard test that counts aibd's ref writers (sent_trail, 18992 12-11 on 919f34ca9)
 ck_st() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \

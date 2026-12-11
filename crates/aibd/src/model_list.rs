@@ -43,7 +43,7 @@ pub struct Codex {
 }
 
 #[cfg(unix)]
-fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
+pub(crate) fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
         .read(true)
@@ -52,7 +52,7 @@ fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
 }
 
 #[cfg(windows)]
-fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
+pub(crate) fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     // FILE_FLAG_OPEN_REPARSE_POINT: a link is opened as itself, then refused below
     const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
@@ -62,8 +62,9 @@ fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
         .open(p)
 }
 
-/// Once open: a plain file, not a link (Windows: no reparse point).
-fn plain(m: &std::fs::Metadata) -> bool {
+/// Once open: a plain file, not a link (Windows: no reparse point). Also seat_worktree's
+/// plain_read (afb95 REVIEW 7.1.2 6.1+6.3 L1).
+pub(crate) fn plain(m: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

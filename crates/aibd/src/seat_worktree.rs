@@ -656,11 +656,16 @@ pub fn base_of(tree: &Path) -> Option<(PathBuf, String)> {
 }
 
 /// The copy's branch and head read as plain files (no git run in the copy: its own config,
-/// which the seat writes, could name a filter or fsmonitor program).
+/// which the seat writes, could name a filter or fsmonitor program). afb95 REVIEW 7.1.2
+/// 6.1+6.3 L1 (here before 6.3): read as [`head_now`] reads, through [`plain_read`], so a ref
+/// the seat turned into a FIFO or a link is not waited on or followed.
 pub fn clone_head(tree: &Path) -> Option<(String, String)> {
     let dot = tree.join(".git");
-    let head = std::fs::read_to_string(dot.join("HEAD")).ok()?;
-    let r = head.trim().strip_prefix("ref: ")?.to_owned();
+    if !std::fs::symlink_metadata(&dot).ok()?.file_type().is_dir() {
+        return None;
+    }
+    let head = plain_read(&dot, "HEAD", HEAD_NOW_MAX)?;
+    let r = head.trim().strip_prefix("ref: ")?.trim().to_owned();
     let branch = r.strip_prefix("refs/heads/")?.to_owned();
     let ok_name = !branch.is_empty()
         && !branch.contains("..")
@@ -670,17 +675,22 @@ pub fn clone_head(tree: &Path) -> Option<(String, String)> {
     if !ok_name {
         return None;
     }
-    let sha = std::fs::read_to_string(dot.join(&r))
-        .ok()
-        .map(|s| s.trim().to_owned())
-        .or_else(|| {
-            let packed = std::fs::read_to_string(dot.join("packed-refs")).ok()?;
-            packed.lines().find_map(|l| {
-                let (sha, name) = l.split_once(' ')?;
-                (name == r).then(|| sha.to_owned())
-            })
-        })?;
-    (sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then_some((branch, sha))
+    let sha = ref_sha(&dot, &r)?;
+    full_sha(&sha).then_some((branch, sha))
+}
+
+/// The sha a branch ref names, read as plain files: its loose file when there is one (one
+/// there but not plain gives none, packed-refs is not read instead), else its line in
+/// `packed-refs`.
+fn ref_sha(dot: &Path, r: &str) -> Option<String> {
+    if std::fs::symlink_metadata(dot.join(r)).is_ok() {
+        return Some(plain_read(dot, r, HEAD_NOW_MAX)?.trim().to_owned());
+    }
+    let packed = plain_read(dot, "packed-refs", PACKED_REFS_MAX)?;
+    packed.lines().find_map(|l| {
+        let (sha, name) = l.split_once(' ')?;
+        (name.trim() == r).then(|| sha.to_owned())
+    })
 }
 
 /// The most [`head_now`] reads of `HEAD` or a loose ref: 4 KiB (a ref is one line).
@@ -704,14 +714,16 @@ fn plain_read(dot: &Path, rel: &str, max: u64) -> Option<String> {
             return None;
         }
     }
-    let md = std::fs::symlink_metadata(&p).ok()?;
-    if !md.file_type().is_file() || md.len() > max {
+    // afb95 REVIEW 7.1.2 6.1+6.3 L1: opened without following a link and without waiting (a
+    // FIFO put there between the look and the open does not hold the read), then the open file
+    // itself is the one looked at: plain, and within the bound
+    let f = crate::model_list::open_plain(&p).ok()?;
+    let md = f.metadata().ok()?;
+    if !crate::model_list::plain(&md) || md.len() > max {
         return None;
     }
     let mut text = String::new();
-    std::fs::File::open(&p)
-        .ok()?
-        .take(max.saturating_add(1))
+    f.take(max.saturating_add(1))
         .read_to_string(&mut text)
         .ok()?;
     // grown between the look and the read: not read
@@ -744,15 +756,7 @@ pub fn head_now(tree: &Path) -> Option<String> {
                 return None;
             }
             // a loose ref that is there but not plain is not looked for in packed-refs
-            if std::fs::symlink_metadata(dot.join(r)).is_ok() {
-                plain_read(&dot, r, HEAD_NOW_MAX)?.trim().to_owned()
-            } else {
-                let packed = plain_read(&dot, "packed-refs", PACKED_REFS_MAX)?;
-                packed.lines().find_map(|l| {
-                    let (sha, name) = l.split_once(' ')?;
-                    (name.trim() == r).then(|| sha.to_owned())
-                })?
-            }
+            ref_sha(&dot, r)?
         }
     };
     full_sha(&sha).then_some(sha)
@@ -3100,5 +3104,36 @@ mod tests {
         std::fs::create_dir_all(&other).unwrap();
         symlink(&dot, other.join(".git")).unwrap();
         assert_eq!(head_now(&other), None, "reason: linked_dot_git_followed");
+    }
+
+    /// afb95 REVIEW 7.1.2 6.1+6.3 L1: a ref, or `HEAD`, that is a FIFO is not waited on: the
+    /// head now and the copy's head both give none at once (the read runs on its own thread,
+    /// held at most 10 s)
+    #[cfg(unix)]
+    #[test]
+    fn a_ref_that_is_a_fifo_is_not_waited_on() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let d = tempfile::tempdir().unwrap();
+        let tree = d.path().join("copy");
+        let dot = tree.join(".git");
+        std::fs::create_dir_all(dot.join("refs/heads")).unwrap();
+        std::fs::write(dot.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let fifo = nix::sys::stat::Mode::from_bits_truncate(0o600);
+        nix::unistd::mkfifo(&dot.join("refs/heads/main"), fifo).unwrap();
+        let read = |t: std::path::PathBuf| {
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send((head_now(&t), clone_head(&t)));
+            });
+            rx.recv_timeout(Duration::from_secs(10))
+        };
+        let got = read(tree.clone()).expect("reason: fifo_ref_waited_on");
+        assert_eq!(got, (None, None), "reason: fifo_ref_read");
+        std::fs::remove_file(dot.join("refs/heads/main")).unwrap();
+        std::fs::remove_file(dot.join("HEAD")).unwrap();
+        nix::unistd::mkfifo(&dot.join("HEAD"), fifo).unwrap();
+        let got = read(tree).expect("reason: fifo_head_waited_on");
+        assert_eq!(got, (None, None), "reason: fifo_head_read");
     }
 }
