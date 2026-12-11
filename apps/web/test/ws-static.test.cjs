@@ -9084,8 +9084,23 @@ const shortcutChecks = (async () => {
     // version 還沒回來:先讀 version,再照分段讀最後 500 行;讀不到 version 才走舊路(aeb5c M1)
     T = mkSeg({ total: 1300, noVer: true }); ok(await T.X.segKnown() === true && T.asked[0] === '/api/v1/version', 'reason: seg_version_not_waited ' + JSON.stringify(T.asked));
     await T.X.loadOutSeg('s1'); ok(T.asked[1] === '/api/v1/sessions/s1/output?limit=500', 'reason: seg_version_not_waited first ' + T.asked[1]);
-    T = mkSeg({ total: 10, noVer: true, verBad: true }); ok(await T.X.segKnown() === false && T.S.version === undefined, 'reason: seg_version_down_not_old');
+    T = mkSeg({ total: 10, noVer: true, verBad: true }); ok(await T.X.segKnown() === false && T.S.version === undefined, 'reason: seg_version_down_taken_as_new');
     T = mkSeg({ total: 10 }); ok(await T.X.segKnown() === true && !T.asked.length, 'reason: seg_version_asked_again');
+    // 往上看也有上限(afb95 N1):最多 20000 行,最新的先收起、回到底部再讀;到上限時新行先不讀
+    {
+      const H = mkSeg({ total: 40000, free: true }); await H.X.loadOutSeg('s1'); for (let i = 0; i < 44; i++) await H.X.loadOutBefore('s1'); const ho = H.S.out.s1;
+      ok(ho.items.length === 20000 && contiguous(ns(ho)) && ho.next === ho.items[ho.items.length - 1].n && ho.items[0].n === 40000 - (500 + 44 * 500) + 1, 'reason: seg_hard_cap ' + JSON.stringify([ho.items.length, ho.items[0].n, ho.next]));
+      const n0 = H.asked.length; await H.X.loadOutSeg('s1'); ok(H.asked.length === n0, 'reason: seg_hard_cap_follow ' + JSON.stringify(H.asked.slice(n0)));
+      H.S.tlFree = false; await H.X.loadOutSeg('s1'); ok(ho.items.length <= 4000 && contiguous(ns(ho)) && H.asked[n0] === '/api/v1/sessions/s1/output?after=' + 37500 + '&limit=500', 'reason: seg_hard_cap_back_to_bottom ' + JSON.stringify([ho.items.length, H.asked[n0]]));
+    }
+    // 換席清別席開著的檔;一席最多開 8 個(舊的先丟)
+    {
+      const F = mkSeg({ total: 1, file: { ok: true, status: 200, headers: { get: () => 'text/plain' }, text: () => Promise.resolve('t') } });
+      F.S.outFile['s2|out-1.png'] = { img: true }; F.X.OUT_IMG.set('s2|out-1.png', 'data:image/png;base64,AAAA');
+      await F.X.loadOutSeg('s1'); ok(!F.S.outFile['s2|out-1.png'] && !F.X.OUT_IMG.size, 'reason: seg_files_kept_other_seat ' + JSON.stringify(Object.keys(F.S.outFile)));
+      for (let i = 1; i <= 10; i++) await F.X.outFileOpen('s1|out-' + i + '.txt', false);
+      const ks = Object.keys(F.S.outFile); ok(ks.length === 8 && !ks.includes('s1|out-1.txt') && ks.includes('s1|out-10.txt'), 'reason: seg_files_no_cap ' + JSON.stringify(ks));
+    }
     // 看全文:讀到 200 KB 就停,不把整個檔讀進來(aeb5c L1)
     {
       let reads = 0, cancelled = false; const chunk = new Uint8Array(65536).fill(97);

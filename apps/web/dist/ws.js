@@ -387,6 +387,8 @@
   // ---------- 席輸出分段(DECISION-seat-output-no-cap-5b560-1211;API-seat-output-segments-001c4-1211 r2)----------
   // 行號 n 從 1 起、不跳號、不重用 ⇒ 頁面用「接得上」核漏行 / 重行;接不上就標 gap,畫面說「有幾行沒讀到」並給重讀。
   const SEG_ROUTE = '/api/v1/sessions/{id}/output/segments', SEG_N = 500, SEG_KEEP = 4000;
+  // 往上看也有上限(afb95 REVIEW 69abd064b0 N1):一席最多留 SEG_HARD 行;開著的檔一席最多 OUT_FILE_KEEP 個,換席就清別席的
+  const SEG_HARD = 20000, OUT_FILE_KEEP = 8;
   const hasRoute = (r) => { const c = S.version && S.version.capabilities; return c && Array.isArray(c.routes) ? c.routes.includes(r) : null; };
   const segOn = () => hasRoute(SEG_ROUTE) === true;
   // version 是背景載入:還沒回來(undefined)不是舊 aibd,先自己讀一次再決定,免得新 aibd 的長席先從第 1 行讀(aeb5c REVIEW 69abd064b0 M1)
@@ -410,6 +412,7 @@
   // 只收 (lo, hi) 之間、一行比一行大的(同一批裡重的、範圍外的都不收)
   function segUp(L, lo, hi) { const out = []; let last = lo == null ? 0 : lo; for (const x of L) if (x.n > last && x.n < hi) { out.push(x); last = x.n; } return out; }
   async function loadOutSeg(id) {
+    if (S.outSid !== id) { S.outSid = id; outFilesKeep(id); } // 換席:別席開著的檔(含截圖)清掉
     let o = S.out[id];
     if (!o || !o.seg) {
       // 開頁:不帶 before / after = 最後 SEG_N 行(不是從第 1 行讀起)
@@ -420,6 +423,7 @@
       return segGrew(L.length);
     }
     if (o.reload) { delete S.out[id]; return loadOutSeg(id); }
+    if (S.tlFree && o.items.length >= SEG_HARD) return false; // 往上看又到上限:新行先不讀,回到底部再讀
     if (S.segInfo[id] && S.segInfo[id].dirty) segLoadList(id); // 開新段 / 收段 / 停存 / 續存的事件來過
     let added = 0;
     for (let i = 0; i < 6; i++) {
@@ -451,6 +455,7 @@
       if (!ok || (L.length && L[L.length - 1].n !== o.prev - 1)) o.gap = true;
       const old = segUp(L, null, o.prev);
       o.items.unshift(...old);
+      if (o.items.length > SEG_HARD) { o.items.splice(SEG_HARD); o.next = o.items[o.items.length - 1].n; } // 最新的先收起,回到底部從 next 再讀
       const pv = segNum(r.prev); if (pv != null && old.length) o.prev = pv;
       o.more = r.more_before === true && old.length > 0;
       return old.length;
@@ -489,6 +494,12 @@
       return `<div class="outfile"><button type="button" class="k sm2" data-outfile="${esc(key)}" data-outimgk="${img ? 1 : 0}">${img ? '🖼 看截圖' : '📄 看全文'} ${esc(f.name)}${esc(kb)}</button>${body}</div>`; }).join('')}</div>`;
   }
   const OUT_IMG = new Map();
+  // 只留 sid 這一席的檔,而且最多 OUT_FILE_KEEP 個(舊的先丟)
+  function outFilesKeep(sid) {
+    const drop = (k) => { delete S.outFile[k]; OUT_IMG.delete(k); };
+    for (const k of Object.keys(S.outFile)) if (k.slice(0, k.indexOf('|')) !== sid) drop(k);
+    const ks = Object.keys(S.outFile); for (const k of ks.slice(0, Math.max(0, ks.length - OUT_FILE_KEEP))) drop(k);
+  }
   // 看全文只讀前 200 KB 就停,不先把整個檔讀進來(aeb5c REVIEW 69abd064b0 L1)
   const OUT_TEXT_MAX = 200000, OUT_TEXT_CUT = '\n…(只顯示前 200 KB)';
   async function outText(r) {
@@ -509,7 +520,7 @@
     const i = key.indexOf('|'), sid = key.slice(0, i), name = key.slice(i + 1);
     if (!sid || !OUT_FILE_RE.test(name)) return;
     if (S.outFile[key] && !S.outFile[key].err) { delete S.outFile[key]; OUT_IMG.delete(key); return render(); } // 再按一次收起
-    S.outFile[key] = { busy: true }; render();
+    S.outFile[key] = { busy: true }; outFilesKeep(sid); render();
     const h = {}; const t = token(); if (t) h.Authorization = 'Bearer ' + t;
     try {
       const r = await fetch(segBase(sid) + '/files/' + encodeURIComponent(name), { headers: h, cache: 'no-store', credentials: 'omit' });

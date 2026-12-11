@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SO1-SO16: the page reads a long seat output by segments (API-seat-output-segments r2 §7): the last
+# SO1-SO20: the page reads a long seat output by segments (API-seat-output-segments r2 §7): the last
 # 500 lines first, earlier ones on scroll without a gap or a repeat, cut / changed / paused said, a
 # file fetched only on a click and only under aibd's own name. All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
@@ -42,3 +42,11 @@ k apps/web/dist/ws.js "st.err ? \`<i class=\"bad\">\${esc(st.err)}</i>\`" "st.er
 k apps/web/dist/ws.js "    if (S.version === undefined) {" "    if (false) {"
 # SO16 a whole file is read before it is cut to 200 KB (aeb5c L1; red on seg_text_read_whole)
 k apps/web/dist/ws.js "      if (n >= OUT_TEXT_MAX) { cut = true;" "      if (false) { cut = true;"
+# SO17 reading back keeps every line read (afb95 REVIEW 69abd064b0 N1; red on seg_hard_cap)
+k apps/web/dist/ws.js "      if (o.items.length > SEG_HARD) { o.items.splice(SEG_HARD);" "      if (false) { o.items.splice(SEG_HARD);"
+# SO18 new lines are read while reading back at the cap (afb95 N1; red on seg_hard_cap_follow)
+k apps/web/dist/ws.js "    if (S.tlFree && o.items.length >= SEG_HARD) return false;" ""
+# SO19 another seat's open files stay (afb95 N1; red on seg_files_kept_other_seat)
+k apps/web/dist/ws.js "    if (S.outSid !== id) { S.outSid = id; outFilesKeep(id); }" ""
+# SO20 open files have no cap (afb95 N1; red on seg_files_no_cap)
+k apps/web/dist/ws.js "for (const k of ks.slice(0, Math.max(0, ks.length - OUT_FILE_KEEP))) drop(k);" ""
