@@ -28,7 +28,7 @@ k sitehostkey.rs 'if others(records, code)?.iter().any(|k| k == key) {' \
 k sitehostkey.rs 'own(exec, records, code, vmid).unwrap_or(false)' 'own(exec, records, code, vmid).unwrap_or(true)' \
   sitehostkey::tests::no_answer_or_another_container_is_no_and_makes_nothing
 # HK7 another container's number passes
-k sitehostkey.rs '== Some(u64::from(vmid))' '!= Some(0)' \
+k sitehostkey.rs '== Some(u64::from(vmid))' '== Some(u64::from(vmid) + 1)' \
   sitehostkey::tests::no_answer_or_another_container_is_no_and_makes_nothing
 # HK8 the full record of a new site loses the key
 k sitelive.rs 'crate::sitehostkey::carry(opening, &mut record);' 'let _ = crate::sitehostkey::carry; // knife' \
