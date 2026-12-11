@@ -46,6 +46,10 @@ use crate::dev_flow_api::{
     bad, check_idem, id_ok, idem_conflict, kept_text, key_of, parse, replayed, said, seat_ok,
     Said, RUN_PREFIX,
 };
+use crate::dev_flow_clean::{
+    clean, folder_ok, root_id, Changed, Found, BUSY, CLEANED, CLEANUP_ID_PREFIX, LIST_ID_PREFIX,
+    LIST_TTL_MS, MISSING, NAMES, NOT_YET_WINDOWS, PARTLY,
+};
 use crate::dev_flow_resource::{IsOn, Watcher};
 use crate::dev_flow_steps::Call;
 use crate::dev_flow_time::{kind_of, Keeper, SpanAt, Wall};
@@ -53,8 +57,8 @@ use crate::guard::Caller;
 use aib_core::flowrec::event::ASK;
 use aib_core::flowrec::{utc_ms, SpanKind};
 use aib_store::flow::{
-    BypassRow, FlowDb, QueueRow, ReqKey, Role, Wrote, Q_ANSWERED, Q_ASKED, Q_JOIN, Q_LEAVE,
-    Q_RELEASE, Q_STOP_ASKED, Q_TURN, Q_URGENT,
+    BypassRow, CleanListRow, CleanupRow, FlowDb, QueueRow, ReqKey, Role, Wrote, Q_ANSWERED,
+    Q_ASKED, Q_JOIN, Q_LEAVE, Q_RELEASE, Q_STOP_ASKED, Q_TURN, Q_URGENT,
 };
 use aib_store::{NewEvent, Store};
 use axum::http::StatusCode;
@@ -62,6 +66,7 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// A seat takes a place in a queue (a seat's token only).
@@ -74,8 +79,18 @@ pub const QUEUE_URGENT: &str = "dev_flow_queue_urgent";
 pub const COORDINATORS_SET: &str = "dev_flow_coordinators_set";
 /// The person answers a 30-minute wait (page only).
 pub const WAIT_ANSWER: &str = "dev_flow_wait_answer";
+/// The person asks what a seat's folder can clean (page only, 3.4.4).
+pub const CLEAN_LIST: &str = "dev_flow_cleanup_list";
+/// The person confirms a list: cleaned now (page only, 3.4.4).
+pub const CLEAN_CONFIRM: &str = "dev_flow_cleanup_confirm";
 /// The acts of this module the built-in page sends (for `seat_input::PAGE_ACTS`).
-pub const PAGE_ACTS: [&str; 3] = [QUEUE_URGENT, COORDINATORS_SET, WAIT_ANSWER];
+pub const PAGE_ACTS: [&str; 5] = [
+    QUEUE_URGENT,
+    COORDINATORS_SET,
+    WAIT_ANSWER,
+    CLEAN_LIST,
+    CLEAN_CONFIRM,
+];
 
 /// A machine's build queue.
 pub const BUILD: &str = "build";
@@ -485,6 +500,20 @@ pub type Heat = Arc<dyn Fn() -> HeatRead + Send + Sync>;
 /// Has this seat stopped (its place goes)?
 pub type Gone = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
+/// A seat's folder as the main database keeps it (`Ok(None)`: it has none).
+pub type FolderOf = Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>;
+/// The paths the running programs show; `None` when they could not be read.
+pub type Procs = Arc<dyn Fn() -> Option<Vec<PathBuf>> + Send + Sync>;
+
+/// What cleaning a seat's folder reads (3.4.4): its folder, `<data>/seat-work`, the home
+/// folder, the running programs.
+pub struct CleanHands {
+    pub folder: FolderOf,
+    pub work_root: PathBuf,
+    pub home: Option<PathBuf>,
+    pub procs: Procs,
+}
+
 /// What a [`Queue`] is made of.
 pub struct Parts {
     pub db: Arc<FlowDb>,
@@ -495,6 +524,7 @@ pub struct Parts {
     pub on: IsOn,
     pub gone: Gone,
     pub call: Arc<dyn Call>,
+    pub clean: CleanHands,
 }
 
 /// Overheated, and the reads since that said it need not stop.
@@ -515,9 +545,12 @@ pub struct Queue {
     on: IsOn,
     gone: Gone,
     call: Arc<dyn Call>,
+    clean: CleanHands,
     cooling: Mutex<Cooling>,
     /// One decision at a time in this aibd (the file's own check is the other half).
     one: Mutex<()>,
+    /// One cleaning at a time (a list is confirmed once).
+    cleaning: Mutex<()>,
 }
 
 static QUEUE: OnceLock<Arc<Queue>> = OnceLock::new();
@@ -572,6 +605,13 @@ pub fn start(st: &AppState) {
         rt: tokio::runtime::Handle::current(),
     };
     let wall: Wall = Arc::new(crate::dev_flow_resource::wall_now);
+    let meta_store = st.store.clone();
+    let clean = CleanHands {
+        folder: Arc::new(move |s: &str| folder_of(&meta_store, s)),
+        work_root: crate::seats::seat_work_root(st.sessions.private_dir()),
+        home: std::env::home_dir(),
+        procs: Arc::new(crate::dev_flow_clean::procs_now),
+    };
     let parts = Parts {
         db,
         store,
@@ -581,12 +621,19 @@ pub fn start(st: &AppState) {
         on: Arc::new(plugin_on),
         gone: Arc::new(move |s: &str| seat_gone(&gone_store, s)),
         call: Arc::new(call),
+        clean,
     };
     let q = Queue::new(parts);
     if let Some(r) = crate::dev_flow_resource::resource() {
         r.set_watcher(Arc::clone(&q) as Arc<dyn Watcher>);
     }
     let _ = QUEUE.set(q);
+}
+
+/// The seat's folder as the main database keeps it (its `cwd`).
+fn folder_of(store: &Store, seat: &str) -> Result<Option<String>, String> {
+    let meta = store.seat_meta(seat).map_err(|e| e.to_string())?;
+    Ok(meta.map(|m| m.cwd))
 }
 
 /// A seat's session ended (sessions, with its token): its place goes, off the caller's lock.
@@ -644,8 +691,10 @@ impl Queue {
             on: p.on,
             gone: p.gone,
             call: p.call,
+            clean: p.clean,
             cooling: Mutex::new(Cooling::default()),
             one: Mutex::new(()),
+            cleaning: Mutex::new(()),
         })
     }
 
@@ -1017,15 +1066,19 @@ pub enum QueueAct {
     Urgent,
     CoordinatorsSet,
     WaitAnswer,
+    CleanList,
+    CleanConfirm,
 }
 
 impl QueueAct {
-    pub const ALL: [QueueAct; 5] = [
+    pub const ALL: [QueueAct; 7] = [
         QueueAct::Join,
         QueueAct::Leave,
         QueueAct::Urgent,
         QueueAct::CoordinatorsSet,
         QueueAct::WaitAnswer,
+        QueueAct::CleanList,
+        QueueAct::CleanConfirm,
     ];
 
     pub fn name(self) -> &'static str {
@@ -1035,6 +1088,8 @@ impl QueueAct {
             QueueAct::Urgent => QUEUE_URGENT,
             QueueAct::CoordinatorsSet => COORDINATORS_SET,
             QueueAct::WaitAnswer => WAIT_ANSWER,
+            QueueAct::CleanList => CLEAN_LIST,
+            QueueAct::CleanConfirm => CLEAN_CONFIRM,
         }
     }
 
@@ -1114,6 +1169,24 @@ struct CoordinatorsBody {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct CleanListBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    seat_id: String,
+    idem_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CleanConfirmBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    list_id: String,
+    idem_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WaitAnswerBody {
     #[serde(rename = "type")]
     _kind: String,
@@ -1127,6 +1200,8 @@ const LEAVE_TAKES: &str = "type, lane, host, task, idem_key";
 const URGENT_TAKES: &str = "type, task, idem_key";
 const COORDINATORS_TAKES: &str = "type, seats, idem_key";
 const WAIT_ANSWER_TAKES: &str = "type, task, word, idem_key";
+const CLEAN_LIST_TAKES: &str = "type, seat_id, idem_key";
+const CLEAN_CONFIRM_TAKES: &str = "type, list_id, idem_key";
 
 /// A machine's name: 1-[`HOST_MAX`] letters, digits, `.`, `_` or `-`.
 pub fn host_ok(s: &str) -> bool {
@@ -1234,6 +1309,13 @@ pub(crate) fn answer(
         (QueueAct::CoordinatorsSet | QueueAct::WaitAnswer, By::Seat(_)) => Err(forbidden(
             "page_only",
             "the coordinator list and the answer to a wait are the built-in page's",
+        )),
+        (QueueAct::CleanList, By::Page(k)) => clean_list_answer(q, k, body, now),
+        (QueueAct::CleanConfirm, By::Page(k)) => clean_confirm_answer(q, k, body, now),
+        // 3.4.4 (knife seat_cleaned): cleaning a seat's folder is the person's, never a seat's
+        (QueueAct::CleanList | QueueAct::CleanConfirm, By::Seat(_)) => Err(forbidden(
+            "page_only",
+            "what a folder can clean, and cleaning it, are the built-in page's",
         )),
     }
 }
@@ -1475,6 +1557,168 @@ fn wait_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said {
     keep(&q.db, key, v)
 }
 
+/// The Windows way has not run on a Windows machine (an answer says so there).
+fn windows_word() -> Option<&'static str> {
+    cfg!(windows).then_some(NOT_YET_WINDOWS)
+}
+
+/// The folder is not the one listed.
+fn changed() -> Refused {
+    conflict("workdir_changed", "the folder is another one; list again")
+}
+
+impl Queue {
+    /// The seat's folder as aibd keeps it, read as its real path and refused when it is not a
+    /// work seat's own (`workdir_refused`, the word as the message).
+    fn folder(&self, seat: &str) -> Result<PathBuf, Refused> {
+        let cwd = match (self.clean.folder)(seat) {
+            Ok(Some(c)) => c,
+            Ok(None) => return Err(conflict("no_workdir", "the seat has no folder")),
+            Err(e) => {
+                tracing::warn!(error = %e, "dev-flow: a seat's folder not read");
+                return Err(Refused::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "dev_flow_unavailable",
+                    "the seat's folder could not be read; see the log",
+                ));
+            }
+        };
+        let home = self.clean.home.as_deref();
+        let ok = folder_ok(&cwd, &self.clean.work_root, home);
+        ok.map_err(|w| conflict("workdir_refused", w))
+    }
+}
+
+/// 3.4.4: what the seat's own folder can clean, kept as a list the confirm names (afb95 N2).
+/// Nothing is deleted here.
+fn clean_list_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said {
+    let b: CleanListBody = parse(body, CLEAN_LIST_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !seat_ok(&b.seat_id) {
+        return Err(bad("invalid_request", "seat_id is a seat's id"));
+    }
+    let key = key_of(page, b.idem_key, body_sha(body), now);
+    if let Some(first) = answered_before(&q.db, &key)? {
+        return first;
+    }
+    if !q.db.seat_named(&b.seat_id).map_err(read_failed)? {
+        return Err(forbidden("not_named", "the seat is named on no task"));
+    }
+    let real = q.folder(&b.seat_id)?;
+    let Ok((dev, ino)) = root_id(&real) else {
+        return Err(conflict("workdir_refused", "work_cwd_unreadable"));
+    };
+    let procs = (q.clean.procs)();
+    let found = crate::dev_flow_clean::found(&real, procs.as_deref());
+    let (at_ms, _) = q.now().map_err(failed)?;
+    let id = crate::sessions::new_id(LIST_ID_PREFIX).map_err(|_| not_finished())?;
+    let entries = serde_json::to_string(&found).map_err(|_| not_finished())?;
+    let row = CleanListRow {
+        id: id.clone(),
+        seat: b.seat_id.clone(),
+        root: real.to_string_lossy().into_owned(),
+        root_dev: dev,
+        root_ino: ino,
+        entries,
+        at_ms,
+        at: now.to_owned(),
+    };
+    q.db.add_clean_list(row).map_err(read_failed)?;
+    let v = json!({
+        "list_id": id,
+        "seat_id": b.seat_id,
+        "entries": found,
+        "expires_min": LIST_TTL_MS / 60_000,
+        "windows": windows_word(),
+    });
+    keep(&q.db, key, v)
+}
+
+/// 3.4.4: the person confirmed list `list_id`: each entry not busy is cleaned now, from the
+/// folder listed (the same device and inode, else 409 `workdir_changed`), no link followed;
+/// each is kept in `cleanups`; then the space is measured again (the resource timer, kicked).
+fn clean_confirm_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said {
+    let b: CleanConfirmBody = parse(body, CLEAN_CONFIRM_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.list_id) {
+        return Err(bad("invalid_request", "list_id is an id"));
+    }
+    let key = key_of(page, b.idem_key, body_sha(body), now);
+    if let Some(first) = answered_before(&q.db, &key)? {
+        return first;
+    }
+    let Some(list) = q.db.clean_list(&b.list_id).map_err(read_failed)? else {
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such list",
+        ));
+    };
+    let (at_ms, _) = q.now().map_err(failed)?;
+    if at_ms.saturating_sub(list.at_ms) > LIST_TTL_MS {
+        return Err(conflict("list_expired", "the list is too old; list again"));
+    }
+    // R25: a list not read as written is refused, never guessed
+    let listed: Vec<Found> = serde_json::from_str(&list.entries).map_err(|_| not_finished())?;
+    let _one = lock(&q.cleaning);
+    if !q.db.cleanups_of(&list.id).map_err(read_failed)?.is_empty() {
+        return Err(conflict("list_used", "this list was confirmed; list again"));
+    }
+    let real = q.folder(&list.seat)?;
+    let id = (list.root_dev.clone(), list.root_ino.clone());
+    let same_path = real.to_string_lossy() == list.root.as_str();
+    if !same_path || !root_id(&real).is_ok_and(|r| r == id) {
+        return Err(changed());
+    }
+    let busy = crate::dev_flow_clean::busy(&real, (q.clean.procs)().as_deref());
+    let (mut rows, mut out, mut freed, mut swapped) = (Vec::new(), Vec::new(), 0u64, false);
+    for f in listed.iter().filter(|f| NAMES.contains(&f.name.as_str())) {
+        let bytes = crate::disk_clean::size_of(&real.join(&f.name));
+        let word = if busy {
+            BUSY
+        } else {
+            match clean(&real, &id, &f.name) {
+                Err(Changed) => {
+                    swapped = true;
+                    break;
+                }
+                Ok(t) if t.removed == 0 && t.left == 0 => MISSING,
+                Ok(t) => t.word(),
+            }
+        };
+        if word == CLEANED || word == PARTLY {
+            freed = freed.saturating_add(bytes);
+        }
+        rows.push(CleanupRow {
+            id: crate::sessions::new_id(CLEANUP_ID_PREFIX).map_err(|_| not_finished())?,
+            list: list.id.clone(),
+            seat: list.seat.clone(),
+            name: f.name.clone(),
+            bytes: i64::try_from(bytes).unwrap_or(i64::MAX),
+            result: word.to_owned(),
+            at: now.to_owned(),
+        });
+        out.push(json!({ "name": f.name, "bytes": bytes, "result": word }));
+    }
+    if !rows.is_empty() {
+        q.db.add_cleanups(rows).map_err(read_failed)?;
+    }
+    if freed > 0 {
+        // measured again by 3.4.0's wait, which goes on when there is room now
+        q.poke();
+    }
+    if swapped {
+        return Err(changed());
+    }
+    let v = json!({
+        "list_id": list.id,
+        "entries": out,
+        "freed_bytes": freed,
+        "windows": windows_word(),
+    });
+    keep(&q.db, key, v)
+}
+
 fn refused_now(r: Refused) -> Response {
     r.into_response()
 }
@@ -1535,6 +1779,7 @@ mod tests {
     use super::*;
     use aib_core::ports::BootClock;
     use aib_store::flow::{NewItem, NewRole};
+    use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 
     /// 2026-12-12T09:00:00.000Z
@@ -1567,6 +1812,9 @@ mod tests {
         heat: Mutex<HeatRead>,
         gone: Mutex<HashSet<String>>,
         on: AtomicBool,
+        work_root: PathBuf,
+        folders: Mutex<HashMap<String, String>>,
+        procs: Mutex<Option<Vec<PathBuf>>>,
     }
 
     impl Hands {
@@ -1656,6 +1904,9 @@ mod tests {
             heat: Mutex::new(COOL),
             gone: Mutex::new(HashSet::new()),
             on: AtomicBool::new(true),
+            work_root: dir.path().join("seat-work"),
+            folders: Mutex::new(HashMap::new()),
+            procs: Mutex::new(Some(Vec::new())),
         });
         let notes = Arc::new(Notes::default());
         let w = Arc::clone(&hands);
@@ -1689,6 +1940,13 @@ mod tests {
             Arc::clone(hands),
             Arc::clone(hands),
         );
+        let (f, p) = (Arc::clone(hands), Arc::clone(hands));
+        let clean = CleanHands {
+            folder: Arc::new(move |s: &str| Ok(lock(&f.folders).get(s).cloned())),
+            work_root: hands.work_root.clone(),
+            home: None,
+            procs: Arc::new(move || lock(&p.procs).clone()),
+        };
         Queue::new(Parts {
             db: Arc::clone(db),
             store: Arc::clone(store),
@@ -1698,6 +1956,7 @@ mod tests {
             on: Arc::new(move || o.on.load(Ordering::SeqCst)),
             gone: Arc::new(move |s: &str| lock(&g.gone).contains(s)),
             call: Arc::clone(notes) as Arc<dyn Call>,
+            clean,
         })
     }
 
@@ -2295,6 +2554,153 @@ mod tests {
 
     /// `docs/api/dev-flow.md` is the contract: each `queue act` and `queue field` it lists is
     /// one this module takes.
+    /// `seat`'s folder under `<data>/seat-work`, with `target/a/b.bin` and
+    /// `node_modules/.cache/c`, kept as its folder; its real path (a program shows that).
+    fn folder(h: &Here, seat: &str) -> PathBuf {
+        let f = h.hands.work_root.join(format!("wt-{seat}"));
+        let (t, c) = (f.join("target/a"), f.join("node_modules/.cache"));
+        std::fs::create_dir_all(&t).expect("target");
+        std::fs::write(t.join("b.bin"), [7u8; 64]).expect("bin");
+        std::fs::create_dir_all(&c).expect("cache");
+        std::fs::write(c.join("c"), b"cc").expect("c");
+        let cwd = f.to_string_lossy().into_owned();
+        lock(&h.hands.folders).insert(seat.to_owned(), cwd);
+        f.canonicalize().expect("real path")
+    }
+
+    fn clean_list(seat: &str, k: &str) -> Value {
+        json!({ "type": CLEAN_LIST, "seat_id": seat, "idem_key": k })
+    }
+
+    fn clean_confirm(list: &Value, k: &str) -> Value {
+        json!({ "type": CLEAN_CONFIRM, "list_id": list["list_id"], "idem_key": k })
+    }
+
+    fn there(p: &std::path::Path) -> bool {
+        std::fs::symlink_metadata(p).is_ok()
+    }
+
+    /// 3.4.4 tests 4-5: the list deletes nothing; the confirm cleans the two names, keeps
+    /// each in `cleanups` and leaves the rest of the folder; the same key again is the first
+    /// answer, another key on the same list is 409 `list_used`.
+    #[test]
+    fn nothing_goes_before_the_confirm_and_the_confirm_cleans_once() {
+        let h = here();
+        let f = folder(&h, A);
+        let list = ok(h.page(&clean_list(A, "l1")));
+        let names: Vec<&str> = NAMES.to_vec();
+        let listed = list["entries"].as_array().expect("entries");
+        assert_eq!(listed.len(), names.len());
+        assert!(there(&f.join("target/a/b.bin")));
+        assert!(there(&f.join("node_modules/.cache")));
+        let done = ok(h.page(&clean_confirm(&list, "c1")));
+        assert!(!there(&f.join("target")));
+        assert!(!there(&f.join("node_modules/.cache")));
+        assert!(there(&f.join("node_modules")));
+        assert!(done["freed_bytes"].as_u64().unwrap_or(0) >= 64);
+        let id = list["list_id"].as_str().unwrap_or_default();
+        let kept = h.db.cleanups_of(id).expect("cleanups");
+        assert_eq!(kept.len(), 2);
+        assert!(kept.iter().all(|c| c.result == CLEANED && c.seat == A));
+        assert_eq!(ok(h.page(&clean_confirm(&list, "c1"))), done);
+        let again = h.page(&clean_confirm(&list, "c2"));
+        assert_eq!(code(&again), (StatusCode::CONFLICT, "list_used".to_owned()));
+    }
+
+    /// Knife seat_cleaned: a seat's token asking the list or the confirm is 403, and nothing
+    /// is deleted.
+    #[test]
+    fn seat_cleaned() {
+        let h = here();
+        let f = folder(&h, A);
+        let list = ok(h.page(&clean_list(A, "l1")));
+        let by_seat = h.seat(A, &clean_confirm(&list, "c1"));
+        assert_eq!(
+            code(&by_seat),
+            (StatusCode::FORBIDDEN, "page_only".to_owned())
+        );
+        let listed = h.seat(A, &clean_list(A, "l2"));
+        assert_eq!(
+            code(&listed),
+            (StatusCode::FORBIDDEN, "page_only".to_owned())
+        );
+        assert!(there(&f.join("target/a/b.bin")));
+    }
+
+    /// Knife workdir_swapped (the act): the folder moved away after the list and another put
+    /// in its place: 409 `workdir_changed`, nothing deleted in either.
+    #[test]
+    fn a_folder_swapped_after_the_list_is_refused() {
+        let h = here();
+        let f = folder(&h, A);
+        let list = ok(h.page(&clean_list(A, "l1")));
+        let moved = h.hands.work_root.join("moved");
+        std::fs::rename(&f, &moved).expect("move");
+        std::fs::create_dir_all(f.join("target")).expect("another");
+        let got = h.page(&clean_confirm(&list, "c1"));
+        assert_eq!(
+            code(&got),
+            (StatusCode::CONFLICT, "workdir_changed".to_owned())
+        );
+        assert!(there(&f.join("target")));
+        assert!(there(&moved.join("target/a/b.bin")));
+    }
+
+    /// Knife cleaned_busy: a program showing a path under the folder at the confirm, or the
+    /// programs not read: every entry `busy`, nothing deleted.
+    #[test]
+    fn cleaned_busy() {
+        let h = here();
+        let f = folder(&h, A);
+        let list = ok(h.page(&clean_list(A, "l1")));
+        *lock(&h.hands.procs) = Some(vec![f.join("target/debug/aibd")]);
+        let done = ok(h.page(&clean_confirm(&list, "c1")));
+        let results = done["entries"].as_array().expect("entries");
+        assert!(results.iter().all(|e| e["result"] == BUSY));
+        assert!(there(&f.join("target/a/b.bin")));
+        let list = ok(h.page(&clean_list(A, "l2")));
+        *lock(&h.hands.procs) = None;
+        let done = ok(h.page(&clean_confirm(&list, "c2")));
+        let results = done["entries"].as_array().expect("entries");
+        assert!(results.iter().all(|e| e["result"] == BUSY));
+        assert!(there(&f.join("node_modules/.cache/c")));
+    }
+
+    /// The act side of cleaned_outside: a seat's folder outside `<data>/seat-work` is never
+    /// listed (409 `workdir_refused`); a seat named on no task is 403 `not_named`.
+    #[test]
+    fn a_folder_not_a_work_seat_own_is_not_listed() {
+        let h = here();
+        let outside = h.hands.work_root.with_file_name("elsewhere");
+        let t = outside.join("target");
+        std::fs::create_dir_all(&t).expect("outside");
+        let cwd = outside.to_string_lossy().into_owned();
+        lock(&h.hands.folders).insert(A.to_owned(), cwd);
+        let got = h.page(&clean_list(A, "l1"));
+        assert_eq!(
+            code(&got),
+            (StatusCode::CONFLICT, "workdir_refused".to_owned())
+        );
+        let got = h.page(&clean_list("seat_zz9", "l2"));
+        assert_eq!(code(&got), (StatusCode::FORBIDDEN, "not_named".to_owned()));
+        assert!(there(&outside.join("target")));
+    }
+
+    /// A list is confirmed within 10 minutes (afb95 r2 N2): later is 409 `list_expired`.
+    #[test]
+    fn a_list_older_than_ten_minutes_is_refused() {
+        let h = here();
+        let f = folder(&h, A);
+        let list = ok(h.page(&clean_list(A, "l1")));
+        h.hands.pass(11 * MIN);
+        let got = h.page(&clean_confirm(&list, "c1"));
+        assert_eq!(
+            code(&got),
+            (StatusCode::CONFLICT, "list_expired".to_owned())
+        );
+        assert!(there(&f.join("target/a/b.bin")));
+    }
+
     #[test]
     fn every_queue_act_and_field_in_the_doc_exists() {
         let doc = include_str!("../../../docs/api/dev-flow.md");
@@ -2313,6 +2719,8 @@ mod tests {
                     QueueAct::Urgent => URGENT_TAKES,
                     QueueAct::CoordinatorsSet => COORDINATORS_TAKES,
                     QueueAct::WaitAnswer => WAIT_ANSWER_TAKES,
+                    QueueAct::CleanList => CLEAN_LIST_TAKES,
+                    QueueAct::CleanConfirm => CLEAN_CONFIRM_TAKES,
                 };
                 assert!(
                     takes.split(", ").any(|t| t == name),
@@ -2321,7 +2729,7 @@ mod tests {
                 fields += 1;
             }
         }
-        assert!(acts >= 5 && fields >= 17, "reason: doc_not_read");
+        assert!(acts >= 7 && fields >= 21, "reason: doc_not_read");
         assert!(crate::guard::ROUTES.contains(&crate::guard::DEV_FLOW_RESOURCES));
     }
 }
