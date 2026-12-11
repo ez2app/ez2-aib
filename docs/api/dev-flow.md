@@ -1,6 +1,6 @@
 # AI Dev Flow API (`ai-dev-flow`, API 1)
 
-FLOW 1.1 part 1 (做法 r2), 1.2 (做法 r3), 5.1.4, the tree by hand (甲段其餘 做法 r2 §A), and 3.4.0, waiting for disk space (甲段其餘 做法 r2 §C). The built-in plugin `ai-dev-flow`; the code is `crates/aibd/src/dev_flow.rs` (projects), `crates/aibd/src/dev_flow_api.rs` (items, tickets, roles, the verdict) and `crates/aibd/src/dev_flow_resource.rs` (waiting for disk space).
+FLOW 1.1 part 1 (做法 r2), 1.2 (做法 r3), 5.1.4, the tree by hand (甲段其餘 做法 r2 §A), 3.4.0, waiting for disk space (甲段其餘 做法 r2 §C), and 6.1, the person's acceptance with 不對 sent back to the writer (甲段其餘 做法 r2 §E). The built-in plugin `ai-dev-flow`; the code is `crates/aibd/src/dev_flow.rs` (projects), `crates/aibd/src/dev_flow_api.rs` (items, tickets, roles, the verdict) and `crates/aibd/src/dev_flow_resource.rs` (waiting for disk space).
 
 This file is a contract: a route, an act and an act's field listed here must exist in aibd (`dev_flow::tests::every_route_and_act_in_the_doc_exists`, `dev_flow_api::tests::every_route_act_and_field_in_the_doc_exists`). Entries are only added, never taken away or renamed; a field added to an act is not a break.
 
@@ -94,7 +94,7 @@ Body: `{"type": "dev_flow_project_create", "name": text, "idem_key": text}`; no 
 
 ## A ticket
 
-`{id, project, item, kind, who, body, at}`. `id` is `dft_` and 16 hex digits; `kind` is `claim`, `done`, `review` or `verdict`; `who` is the seat's id, or `person` for the page; `body` is text (a verdict's is the JSON text `{"verdict", "done_ticket", "done_ticket_sha256"}`). A ticket's body is an AI's words: the page shows it as plain text only.
+`{id, project, item, kind, who, body, at}`. `id` is `dft_` and 16 hex digits; `kind` is `claim`, `done`, `review` or `verdict`; `who` is the seat's id, or `person` for the page; `body` is text (a verdict's is the JSON text `{"verdict": "ok", "done_ticket", "done_ticket_sha256"}` or `{"verdict": "not_ok", "done_ticket", "lines"}`). A ticket's body is an AI's words: the page shows it as plain text only.
 
 ## A role
 
@@ -108,7 +108,9 @@ Body: `{"type": "dev_flow_project_create", "name": text, "idem_key": text}`; no 
 
 ### `GET /api/v1/dev-flow/items/{id}`
 
-`{"item": item, "cell": text or null, "ruleset": text, "tickets": [the last 20 tickets], "roles": {"write": [seat, ...], "review": [seat, ...]}, "progress": progress}`, or 404 `not_found`.
+`{"item": item, "cell": text or null, "ruleset": text, "tickets": [the last 20 tickets], "roles": {"write": [seat, ...], "review": [seat, ...]}, "progress": progress, "sent_back": sent_back or null}`, or 404 `not_found`.
+
+`sent_back` (甲段其餘 §E) is the item's last 不對, null when it has none: `{"ticket", "item", "done_ticket", "lines", "saw", "writer", "writer_name", "told", "at", "open"}`. `ticket` is the verdict's id; `lines` the numbers of 怎麼試 that failed; `saw` what the person saw (the person's words: the page shows them as plain text); `writer` the seat it went back to (the latest named to write; null when none was) and `writer_name` that seat's name then; `told` whether that seat was there (open, not archived) and was given the note below; `open` whether its done ticket is still the item's latest (a new done ticket answers it). `told` false: the page says 等 <writer_name> 回來; another writer is the person's own `dev_flow_item_assign`.
 
 `progress` (甲段其餘 做法 r2 §B, 3.2.1 / 3.2.2; `crates/aibd/src/dev_flow_resume.rs`) is what the task does now and the time it took, from its step moves and the spans of its run `task:<id>`:
 
@@ -199,10 +201,13 @@ No act of its own: the page does it with the two above. The person picks who wri
 
 ### `act dev_flow_accept`
 
-Fields: `field dev_flow_accept.type`, `field dev_flow_accept.item`, `field dev_flow_accept.verdict` (`ok` or `not_ok`), `field dev_flow_accept.ticket` (the resend only), `field dev_flow_accept.idem_key`. No other key: the page names no done ticket and no hash (400 `unknown_field`).
+Fields: `field dev_flow_accept.type`, `field dev_flow_accept.item`, `field dev_flow_accept.verdict` (`ok` or `not_ok`), `field dev_flow_accept.ticket` (the resend only), `field dev_flow_accept.lines` (`not_ok` only), `field dev_flow_accept.saw` (`not_ok` only), `field dev_flow_accept.idem_key`. No other key: the page names no done ticket and no hash (400 `unknown_field`).
 
 - The verdict is on the item's latest done ticket, which aibd finds itself; 409 `no_done_ticket` when there is none.
-- `not_ok`: 200 `{"ticket": verdict}`, no window.
+- `not_ok` (不對, 甲段其餘 §E): no window. `lines` names the lines of 怎麼試 that failed, 1-100 numbers, each 1 or more and once (400 `lines`); `saw` what the person saw, 1-2000 characters, lines allowed, no other control or direction character (400 `saw`); either missing is 400. A number not in force on the item is 409 `test_line_missing` with `line`, nothing written. `lines` or `saw` with `ok` is 400 `invalid_request`.
+  - 200 `{"ticket": verdict, "sent_back": sent_back}` (see `GET /api/v1/dev-flow/items/{id}`): the verdict and its row are written in one transaction, then `dev_flow.ticket.filed` (`kind` `verdict`) and `dev_flow.item.sent_back`.
+  - The task goes back to 寫程式: aibd asks the step move for it (the same seam waiting for disk space hands a held step to; until the step machine of 3.1 is in, it is only logged and the row is what 3.1 reads). The writer is the seat named to write most lately.
+  - That seat there (open, not archived): one note in AI Dev Flow's own voice (below). Not there, or none named: no note, `told` false.
 - `ok`: the owner's OS window only (owner check `dev_flow.accept`, category ProjectRuling). The first send is 202 `{"done": false, "ticket", "reason": "owner_check_pending", "sha8", "words", "object", "wait_event": "owner.answer"}` and is kept nowhere. The page waits for the `owner.answer` event on `/api/v1/events/stream` (no polling) and sends the same body with `ticket`; the key's hash leaves `ticket` out, so it is the same request. Then 200 `{"ticket": verdict}`, once.
 - The window binds `{item, verdict: "ok", done_ticket, done_ticket_sha256}`, the latest done ticket's id and whole SHA-256, made again by aibd on the resend: a done ticket filed in between (the same text too) is 409 `content_changed`, nothing written; pressed again, the window shows the new one. The window's object is `驗收通過 · 完成單 <first 8 of the hash> · <project · item>`: aibd's words and the 8 characters first, the names cleaned and cut to 40 characters after them. The ticket's text is never in the window.
 - The window's own ends: 403 with owner_ok's word (`pair_touch_busy`, `pair_touch_cooling`, `pair_touch_limited`, `owner_check_unavailable`), 403 `denied`, 403 `expired`; none is kept under the key.
@@ -210,13 +215,14 @@ Fields: `field dev_flow_accept.type`, `field dev_flow_accept.item`, `field dev_f
 
 ## Events
 
-On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`).
+On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`).
 
 | Event | Payload |
 |---|---|
 | `dev_flow.project.created` | `{"project_id"}` |
 | `dev_flow.ticket.filed` | `{"project_id", "item_id", "ticket_id", "kind", "at"}` (a verdict too, `kind` `verdict`) |
 | `dev_flow.step.moved` | `{"project_id", "item_id", "step_id", "from", "to", "at"}` |
+| `dev_flow.item.sent_back` | the person's 不對 (甲段其餘 §E): `{"project_id", "item_id", "ticket_id", "lines", "at"}`, `ticket_id` the verdict's, `lines` the numbers of 怎麼試 that failed; never what the person saw |
 | `dev_flow.ask` | a task waiting to be called back after a crash: `{"project_id", "item_id", "span_id", "cell", "why": "call_back", "at"}`; `event_id` `dev-flow:call-back:<span id>`, once a wait. A task that waited 24 hours for disk space: `{"project_id", "item_id", "mark_id", "cell", "why": "resource_24h", "need_bytes", "free_bytes", "short_gb", "at"}` (`free_bytes`, `short_gb` null when the space could not be read); `event_id` `dev-flow:resource-ask:<mark id>`, once a wait |
 
 Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing, moving, putting aside and naming on items writes no event.
@@ -224,3 +230,5 @@ Ids, kinds, cells and times only: never a name or a ticket's text (read them wit
 ## The note to a seat back at its task
 
 A seat revive brings back to a task after a stop on purpose, or one the person calls back after a crash, gets one note from aibd in AI Dev Flow's own voice: sender `system:flow` (`seat_send::FLOW_FROM`; not `system:next`, not `system:drive`, never a person's input), `sender_kind` `system`, not a work order, its send key `flow-back:<the wait span's id>` (one note a coming back). Its text is ids and the cell's code only: `你在 <item id> 任務的 <cell> 格,上一張單子是 <ticket id>` (no ticket yet: `你在 <item id> 任務的 <cell> 格,還沒有單子`).
+
+The person's 不對 (甲段其餘 §E) gives the writer one note in the same voice, when that seat is there: send key `flow-sendback:<the verdict's id>` (one note a 不對). Its text is ids and line numbers only, never what the person saw (that stays in `dev-flow.sqlite` and on the page): `驗收不對,退回寫程式:<item id> 任務,完成單 <done ticket id>,怎麼試第 <n>、<n> 條沒過,退回單 <verdict id>`.

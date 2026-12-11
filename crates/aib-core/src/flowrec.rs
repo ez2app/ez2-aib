@@ -147,17 +147,20 @@ pub mod event {
     pub const TICKET_FILED: &str = "dev_flow.ticket.filed";
     pub const REVIEW_DONE: &str = "dev_flow.review.done";
     pub const ASK: &str = "dev_flow.ask";
+    /// The person's 「不對」: the task goes back to its writer (FLOW 甲段其餘 §E, 6.1).
+    pub const SENT_BACK: &str = "dev_flow.item.sent_back";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 9] = [
+    pub const ALL: [&str; 10] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
         REVIEW_DONE,
         ASK,
+        SENT_BACK,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

@@ -48,6 +48,13 @@
 //! the waiting list is every task whose last mark is `waiting`, so a restart reads it from here.
 //! Both only added, with the same three triggers; a version 3 file only gets the two tables.
 //!
+//! **Version 5** (FLOW 甲段其餘 做法 r2 §E, 6.1 驗收): `item_sendbacks`, the person's 「不對」:
+//! a row a verdict `not_ok`, under the verdict ticket's id and written in its transaction, with
+//! the done ticket it is about, the lines of 怎麼試 that failed (by number), what the person saw,
+//! the writer it goes back to (the latest seat named to write, or none) and whether that seat was
+//! there to be told. Only added, with the same three triggers; its event is
+//! `dev_flow.item.sent_back`, journaled as a ticket's. A version 4 file only gets the table.
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -59,7 +66,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = 4;
+pub const FLOW_SCHEMA: i64 = 5;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -195,6 +202,28 @@ CREATE TABLE resource_marks (
 CREATE INDEX resource_marks_of ON resource_marks (item);
 ";
 
+/// Version 5 (FLOW 甲段其餘 做法 r2 §E, 6.1): the person's 「不對」, a row a verdict `not_ok`
+/// (`id` is the verdict ticket's). `lines` the numbers of 怎麼試 that failed, comma-separated;
+/// `saw` the person's own words; `writer` the seat it went back to (NULL: none named) and
+/// `writer_name` that seat's name as the main database had it; `told` 1 when that seat was there
+/// (open, not archived) and aibd told it.
+const TABLES_V5: &str = "
+CREATE TABLE item_sendbacks (
+    id          TEXT PRIMARY KEY,
+    project     TEXT NOT NULL,
+    item        TEXT NOT NULL,
+    done_ticket TEXT NOT NULL,
+    lines       TEXT NOT NULL,
+    saw         TEXT NOT NULL,
+    writer      TEXT,
+    writer_name TEXT,
+    told        INTEGER NOT NULL,
+    at          TEXT NOT NULL,
+    journaled   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX item_sendbacks_of ON item_sendbacks (item);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -243,8 +272,21 @@ const MARK_COLS: &[&str] = &[
     "since_ms",
     "at",
 ];
+const SENDBACK_COLS: &[&str] = &[
+    "id",
+    "project",
+    "item",
+    "done_ticket",
+    "lines",
+    "saw",
+    "writer",
+    "writer_name",
+    "told",
+    "at",
+    "journaled",
+];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 7] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 8] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -286,6 +328,12 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 7] = [
         cols: MARK_COLS,
         key: "id = NEW.id",
         since: 4,
+    },
+    AppendOnly {
+        table: "item_sendbacks",
+        cols: SENDBACK_COLS,
+        key: "id = NEW.id",
+        since: 5,
     },
 ];
 
@@ -384,6 +432,10 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
         tx.execute_batch(TABLES_V4)?;
         triggers_of(tx, 4)?;
     }
+    if from < 5 {
+        tx.execute_batch(TABLES_V5)?;
+        triggers_of(tx, 5)?;
+    }
     Ok(())
 }
 
@@ -434,16 +486,24 @@ pub enum FlowTable {
     Projects,
     Tickets,
     Steps,
+    /// The person's 「不對」 (version 5).
+    SendBacks,
 }
 
 impl FlowTable {
-    pub const ALL: [FlowTable; 3] = [FlowTable::Projects, FlowTable::Tickets, FlowTable::Steps];
+    pub const ALL: [FlowTable; 4] = [
+        FlowTable::Projects,
+        FlowTable::Tickets,
+        FlowTable::Steps,
+        FlowTable::SendBacks,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             FlowTable::Projects => "projects",
             FlowTable::Tickets => "tickets",
             FlowTable::Steps => "steps",
+            FlowTable::SendBacks => "item_sendbacks",
         }
     }
 }
@@ -839,6 +899,41 @@ pub struct ResourceMark {
     pub free: Option<i64>,
     pub since_ms: i64,
     pub at: String,
+}
+
+/// One row of `item_sendbacks` (version 5): the person's 「不對」 on `done_ticket`, under the
+/// verdict ticket's `id`. `lines` are numbers of the item's 怎麼試 in force when it was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendBackRow {
+    pub id: String,
+    pub project: String,
+    pub item: String,
+    pub done_ticket: String,
+    pub lines: Vec<i64>,
+    pub saw: String,
+    pub writer: Option<String>,
+    pub writer_name: Option<String>,
+    pub told: bool,
+    pub at: String,
+}
+
+/// What a 「不對」 adds to its verdict: the lines that failed (each 1 or more, named once), what
+/// the person saw, and the writer as the caller found it (the latest seat named to write, its
+/// name, and whether it is there to be told).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewSendBack {
+    pub lines: Vec<i64>,
+    pub saw: String,
+    pub writer: Option<String>,
+    pub writer_name: Option<String>,
+    pub told: bool,
+}
+
+/// A 「不對」 written: its verdict ticket and its row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentBack {
+    pub ticket: TicketRow,
+    pub back: SendBackRow,
 }
 
 /// Why a write of items, tickets or roles was refused. Nothing of the write is in the file;
@@ -1272,6 +1367,57 @@ fn seats_in(c: &Connection, item: &str, role: Role) -> rusqlite::Result<Vec<Stri
     )?;
     let rows = st.query_map(params![item, role.as_str()], |r| r.get::<_, String>(0))?;
     rows.collect()
+}
+
+/// The seat that writes `item` now (甲段其餘 §E: 「最新的寫」): of the seats named to write,
+/// the one whose naming is the latest; none when no seat is named.
+fn writer_in(c: &Connection, item: &str) -> rusqlite::Result<Option<String>> {
+    c.query_row(
+        "SELECT r.seat FROM item_roles r
+         WHERE r.item = ?1 AND r.role = ?2 AND r.active = 1
+           AND r.rowid = (SELECT MAX(q.rowid) FROM item_roles q
+                          WHERE q.item = r.item AND q.role = r.role AND q.seat = r.seat)
+         ORDER BY r.rowid DESC LIMIT 1",
+        params![item, Role::Write.as_str()],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+const SENDBACK_SELECT: &str = "SELECT id, project, item, done_ticket, lines, saw, writer, \
+                               writer_name, told, at FROM item_sendbacks";
+
+/// `lines` as the row keeps them: the numbers, comma-separated.
+fn lines_text(lines: &[i64]) -> String {
+    lines
+        .iter()
+        .map(i64::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The numbers of a row's `lines`; a part that is not a number is left out.
+fn lines_of_text(text: &str) -> Vec<i64> {
+    text.split(',')
+        .filter_map(|n| n.trim().parse().ok())
+        .collect()
+}
+
+fn sendback_from(r: &Row<'_>) -> rusqlite::Result<SendBackRow> {
+    let lines: String = r.get(4)?;
+    let told: i64 = r.get(8)?;
+    Ok(SendBackRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        item: r.get(2)?,
+        done_ticket: r.get(3)?,
+        lines: lines_of_text(&lines),
+        saw: r.get(5)?,
+        writer: r.get(6)?,
+        writer_name: r.get(7)?,
+        told: told != 0,
+        at: r.get(9)?,
+    })
 }
 
 /// The body hash and answer kept under (who, key), if any (aeb5c L1: per caller).
@@ -2082,6 +2228,89 @@ impl FlowDb {
         })
     }
 
+    /// The person's 「不對」 (甲段其餘 §E): the verdict `not_ok` on `done_id`, which must still be
+    /// the item's latest done ticket (`DoneChanged`), and its `item_sendbacks` row in the same
+    /// transaction. Each line named must be a line of 怎麼試 in force now (`LineMissing` with the
+    /// first that is not); nothing is written then.
+    pub fn send_back(
+        &self,
+        t: NewTicket,
+        done_id: String,
+        back: NewSendBack,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&SentBack) -> String + Send + 'static,
+    ) -> Result<Wrote<SentBack>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let found = item_in(&tx, &t.item)?;
+            let Some(item) = found else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            let done = latest_done_in(&tx, &item.id)?;
+            match done {
+                None => return refused(tx, &key, keep, FlowRefused::NoDoneTicket),
+                Some(d) if d.id != done_id => {
+                    return refused(tx, &key, keep, FlowRefused::DoneChanged)
+                }
+                Some(_) => {}
+            }
+            let missing = back
+                .lines
+                .iter()
+                .find(|n| !item.tests.iter().any(|l| l.n == **n));
+            if let Some(n) = missing {
+                return refused(tx, &key, keep, FlowRefused::LineMissing(*n));
+            }
+            let ticket = TicketRow {
+                id: t.id,
+                project: item.project,
+                item: item.id,
+                kind: TicketKind::Verdict.as_str().to_owned(),
+                who: PERSON.to_owned(),
+                body: t.body,
+                at: t.at,
+            };
+            insert_ticket(&tx, &ticket)?;
+            let row = SendBackRow {
+                id: ticket.id.clone(),
+                project: ticket.project.clone(),
+                item: ticket.item.clone(),
+                done_ticket: done_id,
+                lines: back.lines,
+                saw: back.saw,
+                writer: back.writer,
+                writer_name: back.writer_name,
+                told: back.told,
+                at: ticket.at.clone(),
+            };
+            tx.execute(
+                "INSERT INTO item_sendbacks (id, project, item, done_ticket, lines, saw, writer,
+                                             writer_name, told, at, journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0)",
+                params![
+                    row.id,
+                    row.project,
+                    row.item,
+                    row.done_ticket,
+                    lines_text(&row.lines),
+                    row.saw,
+                    row.writer,
+                    row.writer_name,
+                    i64::from(row.told),
+                    row.at
+                ],
+            )?;
+            let sent = SentBack { ticket, back: row };
+            keep_in(&tx, &key, &answer(&sent))?;
+            tx.commit()?;
+            Ok(Wrote::New(sent))
+        })
+    }
+
     /// Name a seat in a role of an item, or take it off (`active` false); a seat is never
     /// named to review what it writes or to write what it reviews (`ReviewerIsWriter`).
     pub fn assign(
@@ -2216,6 +2445,36 @@ impl FlowDb {
     pub fn seats(&self, item: &str, role: Role) -> Result<Vec<String>> {
         let c = self.read()?;
         Ok(seats_in(&c, item, role)?)
+    }
+
+    /// The seat that writes `item` now: the latest one named to write (甲段其餘 §E).
+    pub fn writer(&self, item: &str) -> Result<Option<String>> {
+        let c = self.read()?;
+        Ok(writer_in(&c, item)?)
+    }
+
+    // ---- 甲段其餘 §E (6.1): the person's 「不對」 ----
+
+    /// One 「不對」 by its verdict ticket's id.
+    pub fn sendback(&self, id: &str) -> Result<Option<SendBackRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{SENDBACK_SELECT} WHERE id = ?1"),
+            params![id],
+            sendback_from,
+        )
+        .optional()?)
+    }
+
+    /// The item's last 「不對」, if any.
+    pub fn last_sendback(&self, item: &str) -> Result<Option<SendBackRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{SENDBACK_SELECT} WHERE item = ?1 ORDER BY rowid DESC LIMIT 1"),
+            params![item],
+            sendback_from,
+        )
+        .optional()?)
     }
 
     // ---- 甲段其餘 §C (3.4.0): disk space a task needs, and the tasks held for it ----
@@ -3450,8 +3709,11 @@ mod tests {
 
     // ---- 甲段其餘 §C (3.4.0): needs and resource marks (version 4) ----
 
-    /// What a file below version 4 does not have (the older-file tests take it away first).
+    /// What a file below version 4 does not have (the older-file tests take it away first),
+    /// version 5's table with it (as `DROP_V5`).
     const DROP_V4: &str = "
+        DROP TRIGGER item_sendbacks_no_update; DROP TRIGGER item_sendbacks_no_delete;
+        DROP TRIGGER item_sendbacks_no_reuse; DROP TABLE item_sendbacks;
         DROP TRIGGER item_needs_no_update; DROP TRIGGER item_needs_no_delete;
         DROP TRIGGER item_needs_no_reuse; DROP TABLE item_needs;
         DROP TRIGGER resource_marks_no_update; DROP TRIGGER resource_marks_no_delete;
@@ -3556,5 +3818,114 @@ mod tests {
             c.execute("UPDATE resource_marks SET state = 'waiting'", [])
         ));
         assert!(refused(c.execute("DELETE FROM resource_marks", [])));
+    }
+
+    // ---- 甲段其餘 §E (6.1): the person's 「不對」 (version 5) ----
+
+    /// What a file below version 5 does not have.
+    const DROP_V5: &str = "
+        DROP TRIGGER item_sendbacks_no_update; DROP TRIGGER item_sendbacks_no_delete;
+        DROP TRIGGER item_sendbacks_no_reuse; DROP TABLE item_sendbacks;";
+
+    fn done_on_i1(db: &FlowDb, id: &str) {
+        let t = NewTicket {
+            id: id.into(),
+            item: "i1".into(),
+            kind: TicketKind::Done,
+            body: "done".into(),
+            at: "t".into(),
+        };
+        let w = db
+            .file_ticket(t, Filer::Person, key(id, id), keep, |r| r.id.clone())
+            .expect("done");
+        assert!(matches!(w, Wrote::New(_)), "{w:?}");
+    }
+
+    fn not_ok(db: &FlowDb, id: &str, done: &str, lines: Vec<i64>) -> Wrote<SentBack> {
+        let t = NewTicket {
+            id: id.into(),
+            item: "i1".into(),
+            kind: TicketKind::Verdict,
+            body: "not_ok".into(),
+            at: "t".into(),
+        };
+        let back = NewSendBack {
+            lines,
+            saw: "the list stays empty".into(),
+            writer: Some("seat_w2".into()),
+            writer_name: Some("W2".into()),
+            told: false,
+        };
+        let k = key(id, id);
+        let w = db.send_back(t, done.into(), back, k, keep, |s| s.back.id.clone());
+        w.expect("send back")
+    }
+
+    // 38 (甲段其餘 §E) a 「不對」 is written with its verdict, lines in force only; the writer is
+    // the latest named; the row is only added; a version 4 file gets the table when it opens
+    #[test]
+    fn a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        assert_eq!(db.writer("i1").expect("writer"), None);
+        let named = |id: &str, seat: &str, active: bool| {
+            matches!(role(&db, id, Role::Write, seat, active), Wrote::New(_))
+        };
+        assert!(named("r1", "seat_w1", true));
+        assert!(named("r2", "seat_w2", true));
+        assert_eq!(db.writer("i1").expect("writer").as_deref(), Some("seat_w2"));
+        assert!(named("r3", "seat_w2", false));
+        assert_eq!(
+            db.writer("i1").expect("writer").as_deref(),
+            Some("seat_w1"),
+            "reason: writer_not_the_latest_in_force"
+        );
+        done_on_i1(&db, "t1");
+        // line 2 was never given: nothing written
+        let missing = not_ok(&db, "v0", "t1", vec![1, 2]);
+        assert_eq!(missing, Wrote::Refused(FlowRefused::LineMissing(2)));
+        assert!(db.sendback("v0").expect("read").is_none());
+        let lone = db.ticket("v0").expect("read");
+        assert!(lone.is_none(), "reason: verdict_without_its_row");
+        let sent = match not_ok(&db, "v1", "t1", vec![1]) {
+            Wrote::New(s) => s,
+            other => panic!("not sent back: {other:?}"),
+        };
+        assert_eq!(sent.ticket.kind, "verdict");
+        assert_eq!(sent.back.lines, [1]);
+        let read = db.sendback("v1").expect("read").expect("row");
+        assert_eq!(read, sent.back, "reason: row_not_as_written");
+        assert_eq!(db.last_sendback("i1").expect("last"), Some(sent.back));
+        // a done filed since: the 「不對」 on the older one is refused
+        done_on_i1(&db, "t2");
+        let changed = not_ok(&db, "v2", "t1", vec![1]);
+        assert_eq!(changed, Wrote::Refused(FlowRefused::DoneChanged));
+        let un: Vec<Unjournaled> = db
+            .unjournaled()
+            .expect("unjournaled")
+            .into_iter()
+            .filter(|u| u.table == FlowTable::SendBacks)
+            .collect();
+        assert_eq!(un.len(), 1);
+        assert_eq!(un[0].event_id(), "dev-flow:item_sendbacks:v1");
+        let marked = db.mark_journaled(FlowTable::SendBacks, "v1".into());
+        assert!(marked.expect("mark"));
+        drop(db);
+        let c = raw(&p);
+        assert!(refused(c.execute("UPDATE item_sendbacks SET told = 1", [])));
+        assert!(refused(c.execute("DELETE FROM item_sendbacks", [])));
+        c.execute_batch(DROP_V5).expect("drop");
+        c.pragma_update(None, "user_version", 4).expect("back to 4");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(table_cols(&c, "item_sendbacks"), SENDBACK_COLS);
+        assert_eq!(db.last_sendback("i1").expect("last"), None);
     }
 }

@@ -27,7 +27,7 @@
 
 use crate::api::AppState;
 use crate::guard::{request_id, Caller};
-use aib_core::flowrec::event::{PROJECT_CREATED, STEP_MOVED, TICKET_FILED};
+use aib_core::flowrec::event::{PROJECT_CREATED, SENT_BACK, STEP_MOVED, TICKET_FILED};
 use aib_store::flow::{Created, FlowDb, FlowTable, NewProject, ProjectRow, Request, Unjournaled};
 use aib_store::{NewEvent, Store, StoreError};
 use axum::extract::Path as UrlPath;
@@ -230,6 +230,21 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
                 "at": s.at,
             });
             let ev = flow_event(row.table, &s.id, &item.project, STEP_MOVED, &s.at, payload);
+            Ok(Some(ev))
+        }
+        // 甲段其餘 §E: the person's 「不對」, ids and line numbers only (what was seen stays here)
+        FlowTable::SendBacks => {
+            let Some(b) = db.sendback(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": b.project,
+                "item_id": b.item,
+                "ticket_id": b.id,
+                "lines": b.lines,
+                "at": b.at,
+            });
+            let ev = flow_event(row.table, &b.id, &b.project, SENT_BACK, &b.at, payload);
             Ok(Some(ev))
         }
     }

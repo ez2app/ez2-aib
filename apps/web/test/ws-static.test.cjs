@@ -517,6 +517,98 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(!tx.calls.length && tx.TEAM.note === L['zh-TW'].t_none, 'reason: devflow_team_empty_sent');
     })());
   }
+  // 甲段其餘 §E(6.1)驗收、不對就退回:每條怎麼試一個勾,全勾才能按「對」,灰著時寫還差哪幾條;「對」叫本人確認的窗(202),等 owner.answer 事件
+  //   是 approved 才帶單用同一把鑰匙重送,叫不出窗就說不能按、不重送;「不對」沒勾哪條或沒寫看到什麼就不送,送的是 verdict not_ok 帶 lines、saw;
+  //   退回給誰照 AIB 的 sent_back:告訴了 → 已退回給它,不在 → 等它回來,沒有寫的 → 到組隊指定
+  {
+    const a = js.indexOf('  // ── 驗收(甲段其餘'), b = js.indexOf('  // ── 驗收完 ──');
+    ok(a > 0 && b > a, 'reason: devflow_accept_block_missing');
+    ok(js.includes('if (ui.accept === it.id) li.appendChild(accBox(it));') && js.includes("'dev_flow.item.sent_back'") && read('crates/aib-core/src/flowrec.rs').includes('SENT_BACK: &str = "dev_flow.item.sent_back";'), 'reason: devflow_accept_not_wired');
+    const node = () => ({ textContent: '', hidden: false, disabled: false, kids: [], appendChild(c) { this.kids.push(c); return c; }, addEventListener(t, f) { this.on = f; }, setAttribute() {} });
+    const all = (n, out = []) => { out.push(n); for (const k of n.kids || []) all(k, out); return out; };
+    const ax = {
+      W: L['zh-TW'], drawnTree: null, draws: 0, keys: 0, calls: [], reloads: 0, answer: 'approved', replies: [],
+      fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)),
+      el: (tag, cls, text) => Object.assign(node(), { tag, cls, textContent: text === undefined ? '' : text }),
+      encodeURIComponent,
+    };
+    ax.btn = (text, fn, cls) => Object.assign(node(), { tag: 'button', textContent: text, cls, on: fn });
+    ax.drawTree = () => { ax.draws++; };
+    ax.newKey = () => 'k' + ++ax.keys;
+    ax.loadProg = () => {}; ax.loadTree = () => { ax.reloads++; }; ax.draw = () => {};
+    ax.ownerAnswer = async () => ax.answer;
+    // AIB 的替身(R27):讀那一項回 got;POST 依序回 replies
+    ax.got = { item: { id: 'dfi_1' }, tickets: [], sent_back: null };
+    ax.call = async (m, url, body) => {
+      if (m === 'GET') return { ok: true, status: 200, code: '', body: JSON.parse(JSON.stringify(ax.got)) };
+      ax.calls.push(Object.assign({ url }, body));
+      return ax.replies.shift() || { ok: true, status: 200, code: '', body: {} };
+    };
+    vm.createContext(ax);
+    vm.runInContext(js.slice(a, b) + '\nthis.ACC = ACC; this.accBox = accBox; this.accOk = accOk; this.accNotOk = accNotOk; this.accOpen = accOpen; this.accSentWords = accSentWords;', ax);
+    const it = { id: 'dfi_1', tests: [{ n: 1, text: 'open it' }, { n: 3, text: 'see the list' }] };
+    const W = L['zh-TW'];
+    const okBtn = (box) => all(box).find((x) => x.tag === 'button' && x.textContent === W.a_ok);
+    const boxes = (box) => all(box).filter((x) => x.tag === 'input');
+    const texts = (box) => all(box).map((x) => x.textContent).join(' | ');
+    lateChecks.push((async () => {
+      ax.accOpen(it); await new Promise((res) => setImmediate(res));
+      ok(ax.ACC.got && ax.ACC.item === 'dfi_1', 'reason: devflow_accept_not_read');
+      // 一條都沒勾:「對」灰著,寫還差第 1、3 條;勾一條:還差第 3 條;兩條都勾:「對」亮、不寫還差
+      let box = ax.accBox(it);
+      ok(boxes(box).length === 2 && okBtn(box).disabled && texts(box).includes(ax.fill(W.a_left, { list: '1、3' })), 'reason: devflow_accept_ok_lit_without_every_line ' + texts(box));
+      boxes(box)[0].checked = true; boxes(box)[0].on();
+      box = ax.accBox(it);
+      ok(okBtn(box).disabled && texts(box).includes(ax.fill(W.a_left, { list: '3' })) && ax.draws > 0, 'reason: devflow_accept_left_lines_not_said');
+      ax.calls = []; await ax.accOk(it);
+      ok(!ax.calls.length, 'reason: devflow_accept_ok_sent_with_a_line_unticked');
+      boxes(box)[1].checked = true; boxes(box)[1].on();
+      box = ax.accBox(it);
+      ok(!okBtn(box).disabled && !texts(box).includes(ax.fill(W.a_left, { list: '' }).slice(0, 4)), 'reason: devflow_accept_ok_not_lit_with_every_line');
+      // 按「對」:202 帶單 → 等到 approved → 帶單、同一把鑰匙再送一次 → 驗收通過
+      ax.replies = [{ ok: false, status: 202, code: '', body: { done: false, ticket: 'tk1', reason: 'owner_check_pending' } }, { ok: true, status: 200, code: '', body: { ticket: {} } }];
+      await ax.accOk(it);
+      const [c1, c2] = ax.calls;
+      ok(ax.calls.length === 2 && c1.type === 'dev_flow_accept' && c1.verdict === 'ok' && !c1.ticket && c2.ticket === 'tk1' && c1.idem_key === c2.idem_key && !('lines' in c1), 'reason: devflow_accept_ok_not_resent_with_its_ticket ' + JSON.stringify(ax.calls));
+      ok(ax.ACC.note === W.a_passed, 'reason: devflow_accept_passed_not_said');
+      // 叫不出窗:說不能按,不重送
+      ax.calls = []; ax.ACC.checked = { 1: true, 3: true };
+      ax.replies = [{ ok: false, status: 403, code: 'owner_check_unavailable', body: { code: 'owner_check_unavailable' } }];
+      await ax.accOk(it);
+      ok(ax.calls.length === 1 && ax.ACC.note === W.a_nowin, 'reason: devflow_accept_no_window_not_said');
+      // 窗按了拒絕:不帶單重送
+      ax.calls = []; ax.answer = 'refused:user_cancel';
+      ax.replies = [{ ok: false, status: 202, code: '', body: { ticket: 'tk2' } }];
+      await ax.accOk(it);
+      ok(ax.calls.length === 1 && ax.ACC.note === W.a_denied, 'reason: devflow_accept_refused_window_resent');
+      // 「不對」:沒勾哪條不送、沒寫看到什麼不送;都有才送 not_ok 帶 lines、saw
+      ax.calls = []; ax.ACC.failed = {}; ax.ACC.saw = 'it fell over';
+      await ax.accNotOk(it);
+      ok(!ax.calls.length && ax.ACC.note === W.a_need_line, 'reason: devflow_not_ok_sent_without_a_line');
+      ax.ACC.failed = { 3: true }; ax.ACC.saw = '   ';
+      await ax.accNotOk(it);
+      ok(!ax.calls.length && ax.ACC.note === W.a_need_saw, 'reason: devflow_not_ok_sent_without_what_was_seen');
+      ax.ACC.saw = 'it fell over';
+      await ax.accNotOk(it);
+      const n1 = ax.calls[0] || {};
+      ok(ax.calls.length === 1 && n1.type === 'dev_flow_accept' && n1.verdict === 'not_ok' && JSON.stringify(n1.lines) === '[3]' && n1.saw === 'it fell over' && n1.item === 'dfi_1' && n1.idem_key, 'reason: devflow_not_ok_body ' + JSON.stringify(n1));
+      ok(!ax.ACC.failing && ax.ACC.saw === '', 'reason: devflow_not_ok_box_left_open');
+      // 「不對」打開時,還沒勾的那幾條先當成不對的
+      ax.ACC.checked = { 1: true }; ax.ACC.failed = {}; ax.ACC.failing = false;
+      box = ax.accBox(it);
+      all(box).find((x) => x.tag === 'button' && x.textContent === W.a_not).on();
+      ok(ax.ACC.failing && ax.ACC.failed[3] && !ax.ACC.failed[1], 'reason: devflow_not_ok_does_not_start_from_unticked');
+      // 退回給誰:告訴了 → 已退回給它;不在 → 等它回來;沒有寫的 → 到組隊指定;看到的字只當字
+      const told = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: true, lines: [1, 3] });
+      const wait = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: false, lines: [3] });
+      ok(told === ax.fill(W.a_back_told, { who: 'Pear writer', list: '1、3' }) && wait === ax.fill(W.a_back_wait, { who: 'Pear writer' }) && wait.includes('等 Pear writer 回來'), 'reason: devflow_sent_back_words ' + told + ' / ' + wait);
+      ok(ax.accSentWords({ writer: null, told: false, lines: [3] }) === W.a_back_none, 'reason: devflow_sent_back_without_writer');
+      ax.got = { item: { id: 'dfi_1' }, tickets: [], sent_back: { writer: 'seat_c1', writer_name: 'Pear writer', told: false, lines: [3], saw: '<b>fell</b>', open: true } };
+      ax.accOpen(it); await new Promise((res) => setImmediate(res));
+      box = ax.accBox(it);
+      ok(texts(box).includes(wait) && texts(box).includes('<b>fell</b>'), 'reason: devflow_sent_back_not_shown ' + texts(box));
+    })());
+  }
   // 從外掛頁打開(左邊選單不加):開著才有連結,四語
   ok(ws.includes("const PLG_PAGE = { 'ai-dev-flow': { href: 'dev-flow.html',") && ws.includes('${plgPageHtml(nm, on && !ref, okRun)}'), 'reason: devflow_page_not_linked');
   ok(ws.includes("if (!P || !on || !okRun) return '';"), 'reason: devflow_link_while_off');

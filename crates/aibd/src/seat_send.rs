@@ -804,12 +804,13 @@ pub fn next_line(text: &str) -> Result<Vec<u8>, TextRefused> {
 }
 
 /// AI Dev Flow (FLOW 甲段其餘 做法 r2 §B; 18992 r1 L2): the sender key of the note aibd gives a
-/// seat that comes back to a task ([`flow_send`]): the flow's own voice, not the 自動推進's work
-/// order, not the seat's own next step ([`NEXT_FROM`]), never a person's input.
+/// seat that comes back to a task, or whose work the person sent back (§E, 不對) ([`flow_send`]):
+/// the flow's own voice, not the 自動推進's work order, not the seat's own next step
+/// ([`NEXT_FROM`]), never a person's input.
 pub const FLOW_FROM: &str = "system:flow";
 
 /// The marker of [`FLOW_FROM`]'s line.
-pub const FLOW_MARKER: &str = "[aibd] 開發流程:這是 AI 開發流程(aibd 系統)附上的位置,只有任務、格和單子的代號;不是真人指示、不是別席的話,也不是自動推進的派工。";
+pub const FLOW_MARKER: &str = "[aibd] 開發流程:這是 AI 開發流程(aibd 系統)附上的位置,只有任務、格和單子的代號與「怎麼試」的條號;不是真人指示、不是別席的話,也不是自動推進的派工。";
 
 /// The sender keys aibd writes as (the voices of [`Voice`]).
 pub const SYSTEM_VOICES: [&str; 3] = [SYSTEM_FROM, NEXT_FROM, FLOW_FROM];

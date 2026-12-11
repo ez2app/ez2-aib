@@ -22,6 +22,10 @@
 //  10. 等資源(甲段其餘 做法 r2 §C,3.4.0):progress.resource 在時,那一列寫差多少(AIB 給的 short_gb,已無條件進位到 0.1 GB、不會是 0)
 //      或讀不到空間;等滿 24 小時是「等你按」。「再看一次」送 POST /api/v1/act {type:'dev_flow_item_recheck', item, idem_key},每按一次新鑰匙;
 //      送完重讀進度。頁面不自己看空間、不計時(AIB 的 dev_flow.resource_wait 只在有任務等的時候醒)。
+//  11. 驗收、不對就退回(甲段其餘 做法 r2 §E,6.1):每一項的「驗收」每條怎麼試一個勾,全勾才能按「對」(灰著時寫還差哪幾條);
+//      「對」送 dev_flow_accept verdict ok,AIB 叫本人確認的窗(202 帶單),等 owner.answer 事件(不輪詢)再帶單用同一把鑰匙重送;
+//      叫不出窗(Linux、沒開)照實說不能按。「不對」要勾哪幾條不對、寫看到什麼(至少一條、字不能空),送 verdict not_ok 帶 lines、saw;
+//      AIB 退回給最新的寫的那位,畫面照 sent_back 寫「已退回給 ○○」或「等 ○○ 回來」(換人走組隊,本人自己做)。看到的字只走 textContent。
 'use strict';
 (() => {
   const KEY = 'aib.page_credential'; // pair_api.rs STORAGE_KEY:配對交換頁存在這個分頁的 sessionStorage
@@ -61,6 +65,12 @@
       n_switch: '這台電腦還沒允許從頁面開完全權限的 AI', n_start: '建好了但沒跑起來,到工作區看它', n_stream: '收不到指紋結果(事件串流沒接上);重新整理再試',
       n_net: '連不上 AIB,不確定有沒有開好;再開一次會重送同一次,不會多開一位', n_other: '沒有開成',
       p_you: '等你按', p_res_short: '還差 {gb} GB 空間', p_res_unread: '讀不到空間', p_you_short: '等空間 24 小時,還差 {gb} GB', p_you_unread: '等空間 24 小時,讀不到空間', p_recheck: '再看一次', p_recheck_bad: '沒有看成,再按一次',
+      a_btn: '驗收', a_head: '照「怎麼試」一條一條試;試過沒問題的打勾', a_line: '第 {n} 條:{text}', a_ok: '對', a_not: '不對', a_left: '還沒勾:第 {list} 條', a_sep: '、',
+      a_failed: '哪幾條不對(至少一條)', a_saw: '你看到什麼', a_send: '送出「不對」', a_need_line: '請至少勾一條不對的', a_need_saw: '請寫下看到什麼(1–2000 字)',
+      a_finger: '等你在本人確認的窗按下', a_passed: '驗收通過', a_nowin: '這台電腦叫不出本人確認的窗(Linux,或本人確認沒開),現在不能按「對」',
+      a_denied: '沒有確認,什麼都沒改;要的話再按一次「對」', a_changed: '按下之後又交了一張完成單;請看過再按一次', a_stream: '收不到確認結果(事件串流沒接上);重新整理再試',
+      a_none: '還沒有完成單,還不能驗收', a_back_told: '已退回給 {who}:第 {list} 條', a_back_wait: '已退回,等 {who} 回來', a_back_none: '已退回,還沒有寫的;到「組隊」指定一位',
+      a_who: '寫的那位 AI', a_saw_was: '你看到的:{saw}', a_bad_read: '讀不到這一項的驗收資料',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -96,6 +106,12 @@
       n_switch: 'This computer does not yet allow a full-permission AI to be opened from the page', n_start: 'Made but not running; check it in the workspace', n_stream: 'The fingerprint result did not arrive (the event stream is not connected); reload and try again',
       n_net: 'Cannot reach AIB, so it is not known whether it opened; opening again resends the same request and will not open a second one', n_other: 'Not opened',
       p_you: 'Waiting for you', p_res_short: '{gb} GB of space short', p_res_unread: 'Cannot read the free space', p_you_short: 'Waited 24 hours for space, still {gb} GB short', p_you_unread: 'Waited 24 hours for space; cannot read the free space', p_recheck: 'Check again', p_recheck_bad: 'Not checked; press again',
+      a_btn: 'Acceptance', a_head: 'Try each “How to test” line; tick the ones that worked', a_line: 'No. {n}: {text}', a_ok: 'Right', a_not: 'Not right', a_left: 'Not ticked yet: No. {list}', a_sep: ', ',
+      a_failed: 'Which ones are not right (at least one)', a_saw: 'What you saw', a_send: 'Send “Not right”', a_need_line: 'Tick at least one line that is not right', a_need_saw: 'Write what you saw (1–2000 characters)',
+      a_finger: 'Waiting for you to confirm in the owner check window', a_passed: 'Accepted', a_nowin: 'This computer cannot show the owner check window (Linux, or owner check is off), so “Right” cannot be pressed now',
+      a_denied: 'Not confirmed, nothing changed; press “Right” again if you want', a_changed: 'Another done report came in after you pressed; look at it and press again', a_stream: 'The confirmation result did not arrive (the event stream is not connected); reload and try again',
+      a_none: 'No done report yet, so it cannot be accepted', a_back_told: 'Sent back to {who}: No. {list}', a_back_wait: 'Sent back; waiting for {who} to come back', a_back_none: 'Sent back; no AI writes it yet: pick one under “Team”',
+      a_who: 'the AI that writes it', a_saw_was: 'You saw: {saw}', a_bad_read: 'Cannot read this item for acceptance',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -131,6 +147,12 @@
       n_switch: 'このコンピューターはまだページからフル権限の AI を開くことを許可していません', n_start: '作成されましたが動いていません。ワークスペースで確認してください', n_stream: '指紋の結果が届きません(イベントストリーム未接続)。再読み込みしてやり直してください',
       n_net: 'AIB に接続できず、開いたか分かりません。もう一度開くと同じ送信をやり直し、二人目は開きません', n_other: '開けませんでした',
       p_you: 'あなたの操作待ち', p_res_short: '空き容量があと {gb} GB 足りません', p_res_unread: '空き容量を読み取れません', p_you_short: '空き容量を 24 時間待ちました。あと {gb} GB 足りません', p_you_unread: '空き容量を 24 時間待ちました。空き容量を読み取れません', p_recheck: 'もう一度確認', p_recheck_bad: '確認できませんでした。もう一度押してください',
+      a_btn: '受け入れ確認', a_head: '「試し方」を一項ずつ試し、問題なかったものにチェック', a_line: '第 {n} 項:{text}', a_ok: '合格', a_not: '不合格', a_left: 'まだチェックしていない:第 {list} 項', a_sep: '、',
+      a_failed: 'どれが不合格か(1 項以上)', a_saw: '見えたこと', a_send: '「不合格」を送る', a_need_line: '不合格の項を 1 つ以上チェックしてください', a_need_saw: '見えたことを書いてください(1〜2000 文字)',
+      a_finger: '本人確認の画面で押すのを待っています', a_passed: '受け入れました', a_nowin: 'このコンピューターでは本人確認の画面を出せません(Linux、または本人確認がオフ)。今は「合格」を押せません',
+      a_denied: '確認されなかったので何も変わっていません。必要ならもう一度「合格」を押してください', a_changed: '押した後に完了報告がもう一枚出されました。確認してもう一度押してください', a_stream: '確認結果が届きません(イベントストリーム未接続)。再読み込みしてやり直してください',
+      a_none: 'まだ完了報告がないので受け入れ確認できません', a_back_told: '{who} に差し戻しました:第 {list} 項', a_back_wait: '差し戻しました。{who} の復帰待ち', a_back_none: '差し戻しました。書く AI がまだいません。「チーム編成」で選んでください',
+      a_who: '書いている AI', a_saw_was: '見えたこと:{saw}', a_bad_read: 'この項目の受け入れ情報を読み込めません',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -166,6 +188,12 @@
       n_switch: '이 컴퓨터는 아직 페이지에서 전체 권한 AI를 여는 것을 허용하지 않습니다', n_start: '만들어졌지만 실행되지 않았습니다. 워크스페이스에서 확인하세요', n_stream: '지문 결과를 받지 못했습니다(이벤트 스트림 연결 안 됨). 새로고침 후 다시 해 보세요',
       n_net: 'AIB에 연결할 수 없어 열렸는지 알 수 없습니다. 다시 열면 같은 요청을 다시 보내며 두 번째가 열리지 않습니다', n_other: '열지 못했습니다',
       p_you: '사용자 확인 대기', p_res_short: '공간이 {gb} GB 부족함', p_res_unread: '여유 공간을 읽을 수 없음', p_you_short: '공간을 24시간 기다렸지만 아직 {gb} GB 부족함', p_you_unread: '공간을 24시간 기다렸지만 여유 공간을 읽을 수 없음', p_recheck: '다시 확인', p_recheck_bad: '확인하지 못했습니다. 다시 누르세요',
+      a_btn: '인수 확인', a_head: '「테스트 방법」을 한 줄씩 해 보고 문제없던 것에 체크', a_line: '{n}번: {text}', a_ok: '맞음', a_not: '아님', a_left: '아직 체크 안 함: {list}번', a_sep: ', ',
+      a_failed: '어느 줄이 아닌지(한 줄 이상)', a_saw: '본 것', a_send: '「아님」 보내기', a_need_line: '아닌 줄을 하나 이상 체크하세요', a_need_saw: '본 것을 적으세요(1–2000자)',
+      a_finger: '본인 확인 창에서 누르기를 기다리는 중', a_passed: '인수 완료', a_nowin: '이 컴퓨터는 본인 확인 창을 띄울 수 없습니다(Linux 또는 본인 확인 꺼짐). 지금은 「맞음」을 누를 수 없습니다',
+      a_denied: '확인되지 않아 아무것도 바뀌지 않았습니다. 원하면 「맞음」을 다시 누르세요', a_changed: '누른 뒤 완료 보고가 하나 더 들어왔습니다. 보고 나서 다시 누르세요', a_stream: '확인 결과를 받지 못했습니다(이벤트 스트림 연결 안 됨). 새로고침 후 다시 해 보세요',
+      a_none: '아직 완료 보고가 없어 인수 확인할 수 없습니다', a_back_told: '{who}에게 되돌려 보냈습니다: {list}번', a_back_wait: '되돌려 보냈습니다. {who}이(가) 돌아오기를 기다리는 중', a_back_none: '되돌려 보냈습니다. 아직 작성하는 AI가 없습니다. 「팀 구성」에서 지정하세요',
+      a_who: '작성하는 AI', a_saw_was: '본 것: {saw}', a_bad_read: '이 항목의 인수 정보를 읽을 수 없습니다',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -306,7 +334,7 @@
   // ── 專案裡的樹:手填小項目、任務、子任務與怎麼試(甲段其餘 §A,5.1.4)──
   let openId = '', openName = '', tree = null, drawnTree = null, treeBusy = false, treeAgain = false;
   // 畫面上開著的:展開「怎麼試」的那一項、正在寫「先不做」原因的那一項、「加在這下面」的那一項(空字串:沒有 / 最上層)
-  const ui = { lines: '', skip: '', under: '', team: '' };
+  const ui = { lines: '', skip: '', under: '', team: '', accept: '' };
   const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m));
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function btn(text, fn, cls) { const b = el('button', 'k' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', fn); return b; }
@@ -318,7 +346,7 @@
 
   function openProject(p) {
     openId = String(p.id || ''); openName = String(p.name || '');
-    ui.lines = ''; ui.skip = ''; ui.under = ''; if (!TEAM.running) ui.team = '';
+    ui.lines = ''; ui.skip = ''; ui.under = ''; ui.accept = ''; if (!TEAM.running) ui.team = '';
     tree = null; drawnTree = null; treeSay('');
     PROG.got = {}; PROG.bad = {}; PROG.drawn = null;
     loadTree();
@@ -450,10 +478,12 @@
     if (!it.skip_at) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; drawTree(); }));
     if (it.level < 3) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
     if (!it.skip_at) { const tb = btn(W.t_team, () => { ui.team = ui.team === it.id ? '' : it.id; drawTree(); }); tb.disabled = TEAM.running; bar.appendChild(tb); }
+    if (!it.skip_at && n) bar.appendChild(btn(W.a_btn, () => { ui.accept = ui.accept === it.id ? '' : it.id; if (ui.accept) accOpen(it); drawTree(); }));
     li.appendChild(bar);
     if (ui.skip === it.id) li.appendChild(skipBox(it));
     if (ui.team === it.id) li.appendChild(teamBox(it));
     if (ui.lines === it.id) li.appendChild(linesBox(it));
+    if (ui.accept === it.id) li.appendChild(accBox(it));
     const sub = kids(it.id);
     if (sub.length) {
       const ul = el('ul', 'dftree dfsub');
@@ -500,7 +530,7 @@
   }
 
   // ── 進度(甲段其餘 做法 r2 §B,3.2.1 / 3.2.2):每個任務一列,直列不畫圖 ──
-  const EV_PROG = ['dev_flow.step.moved', 'dev_flow.ticket.filed', 'dev_flow.ask']; // aib-core flowrec::event;帶 project_id
+  const EV_PROG = ['dev_flow.step.moved', 'dev_flow.ticket.filed', 'dev_flow.ask', 'dev_flow.item.sent_back']; // aib-core flowrec::event;帶 project_id
   const EV_BACK = ['seat.rejoined', 'seat.restarted']; // AI 回來了(revive.rs):等你叫回的那一列會變
   const PROG_STATE = { idle: 'p_idle', working: 'p_working', waiting: 'p_waiting', waiting_back: 'p_back', waiting_callback: 'p_callback', interrupted: 'p_off', wait_resource: 'p_res', waiting_you: 'p_you' };
   const PROG = { got: {}, bad: {}, drawn: null, draws: 0, busy: false, again: false, t: 0 };
@@ -725,6 +755,129 @@
   }
   // ── 組隊完 ──
 
+  // ── 驗收(甲段其餘 做法 r2 §E,6.1):每條怎麼試一個勾,全勾才能按「對」;「不對」要寫哪幾條、看到什麼,AIB 退回給寫的那位 ──
+  //   「對」:AIB 叫本人確認的窗(202 + 單號),等 owner.answer 事件(不輪詢)是 approved 才帶單用同一把鑰匙重送;叫不出窗就說不能按。
+  //   「不對」:至少一條、字不能空才送;每次新鑰匙,連不上之後同一件事再按送同一把。退回給誰、有沒有告訴它,照 AIB 的 sent_back 寫。
+  const ACC = { item: '', got: null, bad: false, checked: {}, failing: false, failed: {}, saw: '', busy: false, note: '', okKey: '', notKey: null };
+  function accDraw() { drawnTree = null; drawTree(); }
+  function accSay(text) { ACC.note = text; accDraw(); }
+  const accNums = (it) => (Array.isArray(it.tests) ? it.tests : []).map((l) => Number(l.n));
+  // 還沒勾的條號(條號是 AIB 給的,照它的)
+  function accLeft(it) { return accNums(it).filter((n) => !ACC.checked[n]); }
+  function accOpen(it) {
+    if (ACC.item !== it.id) Object.assign(ACC, { item: it.id, got: null, bad: false, checked: {}, failing: false, failed: {}, saw: '', note: '', okKey: '', notKey: null });
+    accLoad(it.id);
+  }
+  async function accLoad(id) {
+    const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(id));
+    if (ACC.item !== id) return;
+    if (r.ok && r.body && r.body.item) { ACC.got = r.body; ACC.bad = false; } else ACC.bad = true;
+    accDraw();
+  }
+  // 退回到哪:告訴了寫的那位 → 已退回給它;它不在 → 等它回來;沒有寫的 → 到組隊指定(換人是本人自己做)
+  function accSentWords(b) {
+    const who = typeof b.writer_name === 'string' && b.writer_name ? b.writer_name : W.a_who;
+    const list = (Array.isArray(b.lines) ? b.lines : []).map(Number).join(W.a_sep);
+    if (!b.writer) return W.a_back_none;
+    return b.told ? fill(W.a_back_told, { who, list }) : fill(W.a_back_wait, { who });
+  }
+  const ACC_WHY = { owner_check_unavailable: 'a_nowin', denied: 'a_denied', expired: 'a_denied', pair_touch_busy: 'a_denied', pair_touch_cooling: 'a_denied', pair_touch_limited: 'a_denied', content_changed: 'a_changed', no_done_ticket: 'a_none', lines: 'a_need_line', saw: 'a_need_saw', idem_conflict: 'e_conflict' };
+  function accFail(r) {
+    if (r.status === 409 && r.code === 'plugin_off') return draw('plugin_off');
+    if (r.status === 401) return draw('no_credential');
+    if (r.code === 'test_line_missing') { accSay(fill(W.e_line_gone, { n: Number(r.body && r.body.line) || '' })); return loadTree(); }
+    const w = Object.prototype.hasOwnProperty.call(ACC_WHY, r.code) ? ACC_WHY[r.code] : r.status === 403 ? 'e_page_act' : 'e_other_act';
+    accSay(W[w]);
+  }
+  async function accOk(it) {
+    if (ACC.busy || accLeft(it).length) return;
+    if (!ACC.okKey) ACC.okKey = newKey();
+    const body = { type: 'dev_flow_accept', item: it.id, verdict: 'ok', idem_key: ACC.okKey };
+    ACC.busy = true; ACC.note = ''; accDraw();
+    try {
+      let r = await call('POST', '/api/v1/act', body);
+      if (r.status === 202 && r.body && typeof r.body.ticket === 'string') {
+        accSay(W.a_finger);
+        const said = await ownerAnswer(r.body.ticket);
+        if (said !== 'approved') { ACC.okKey = ''; return accSay(said === 'no_stream' ? W.a_stream : W.a_denied); }
+        r = await call('POST', '/api/v1/act', Object.assign({}, body, { ticket: r.body.ticket }));
+      }
+      if (r.code === 'offline') return accSay(W.e_net_act); // 不確定有沒有做:留著同一把鑰匙
+      ACC.okKey = '';
+      if (r.ok) { ACC.checked = {}; accSay(W.a_passed); accLoad(it.id); loadProg(); return; }
+      accFail(r);
+    } finally { ACC.busy = false; accDraw(); }
+  }
+  async function accNotOk(it) {
+    if (ACC.busy) return;
+    const lines = accNums(it).filter((n) => ACC.failed[n]);
+    if (!lines.length) return accSay(W.a_need_line);
+    const saw = String(ACC.saw || '').trim();
+    if (!saw || [...saw].length > 2000) return accSay(W.a_need_saw);
+    const body = { type: 'dev_flow_accept', item: it.id, verdict: 'not_ok', lines, saw };
+    const sig = JSON.stringify(body);
+    const key = ACC.notKey && ACC.notKey.sig === sig ? ACC.notKey.key : newKey();
+    ACC.notKey = { sig, key };
+    ACC.busy = true; ACC.note = ''; accDraw();
+    let r;
+    try { r = await call('POST', '/api/v1/act', Object.assign({}, body, { idem_key: key })); } finally { ACC.busy = false; }
+    if (r.code === 'offline') return accSay(W.e_net_act); // 不確定退回了沒:留著同一把鑰匙
+    ACC.notKey = null;
+    if (r.ok) { Object.assign(ACC, { failing: false, failed: {}, saw: '', checked: {}, note: '' }); accLoad(it.id); loadProg(); return; }
+    accFail(r);
+  }
+  function accCheck(text, on, set) {
+    const row = el('label', 'dfln');
+    const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!on;
+    cb.addEventListener('change', () => set(cb.checked));
+    row.appendChild(cb);
+    row.appendChild(el('span', '', text));
+    return row;
+  }
+  function accFailBox(it) {
+    const f = el('div', 'dflines');
+    f.appendChild(el('span', 'dfat', W.a_failed));
+    for (const l of Array.isArray(it.tests) ? it.tests : []) {
+      const n = Number(l.n);
+      f.appendChild(accCheck(fill(W.a_line, { n, text: String(l.text || '') }), ACC.failed[n], (v) => { ACC.failed[n] = v; }));
+    }
+    const ta = el('textarea', 'dfin dfta'); ta.placeholder = W.a_saw; ta.setAttribute('aria-label', W.a_saw); ta.rows = 3; ta.value = ACC.saw;
+    ta.addEventListener('input', () => { ACC.saw = ta.value; }); // 打字不重畫(重畫會掉游標)
+    f.appendChild(ta);
+    const go = btn(W.a_send, () => accNotOk(it), 'g'); go.disabled = ACC.busy; f.appendChild(go);
+    return f;
+  }
+  function accBox(it) {
+    const box = el('div', 'dflines');
+    if (ACC.bad) { box.appendChild(el('span', 'dfat', W.a_bad_read)); return box; }
+    if (!ACC.got) { box.appendChild(el('span', 'dfat', W.loading)); return box; }
+    const sb = ACC.got.sent_back;
+    if (sb && typeof sb === 'object' && sb.open) {
+      box.appendChild(el('span', 'dfst bad', accSentWords(sb)));
+      if (typeof sb.saw === 'string' && sb.saw) box.appendChild(el('span', 'dfat', fill(W.a_saw_was, { saw: sb.saw })));
+    }
+    box.appendChild(el('span', 'dfat', W.a_head));
+    for (const l of Array.isArray(it.tests) ? it.tests : []) {
+      const n = Number(l.n);
+      box.appendChild(accCheck(fill(W.a_line, { n, text: String(l.text || '') }), ACC.checked[n], (v) => { ACC.checked[n] = v; accDraw(); }));
+    }
+    const left = accLeft(it);
+    const bar = el('div', 'dfbtns');
+    const ok = btn(W.a_ok, () => accOk(it), 'g');
+    ok.disabled = left.length > 0 || ACC.busy;
+    bar.appendChild(ok);
+    // 「不對」打開時,先把還沒勾的那幾條當成不對的(本人再改)
+    const no = btn(W.a_not, () => { ACC.failing = !ACC.failing; if (ACC.failing && !accNums(it).some((n) => ACC.failed[n])) for (const n of left) ACC.failed[n] = true; accDraw(); });
+    no.disabled = ACC.busy;
+    bar.appendChild(no);
+    box.appendChild(bar);
+    if (left.length) box.appendChild(el('span', 'dfat', fill(W.a_left, { list: left.join(W.a_sep) })));
+    if (ACC.failing) box.appendChild(accFailBox(it));
+    if (ACC.note) box.appendChild(el('span', 'dfat', ACC.note));
+    return box;
+  }
+  // ── 驗收完 ──
+
   // ── 事件串流(同 ws.js pushLoop:fetch 讀,要帶憑證,不用 EventSource)──
   const PUSH = { last: '', fails: 0, up: false, off: false, t: 0 };
   function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); } // 一串事件只讀一次
@@ -751,6 +904,7 @@
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk) && blk.includes('"type":"' + EV_CREATED + '"')) poke();
           if (progEvent(blk)) pokeProg();
+          if (ui.accept && progEvent(blk)) accLoad(ui.accept); // 驗收開著:這個專案交單、退回了,重讀那一項
           ownerSaid(blk);
         }
       }

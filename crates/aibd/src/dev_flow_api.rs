@@ -56,19 +56,35 @@
 //! space its task needs (`need_gb`, kept with the claim); `dev_flow_item_recheck` is the
 //! person's 「再看一次」 on a task held for it (page only); `progress` carries the wait
 //! (`crate::dev_flow_resource`). A ticket a seat files on a held task looks at it again.
+//!
+//! **驗收、不對就退回** (FLOW 甲段其餘 做法 r2 §E, 6.1; 18992 r1 核過): the page shows a box a line
+//! of 怎麼試 and 對 only once every box is ticked (the page's; aibd's 對 is the window above). 不對
+//! is `dev_flow_accept` with verdict `not_ok`, page only like every verdict: it names at least one
+//! line that failed (`lines`, numbers of lines in force) and what the person saw (`saw`), or it
+//! is 400. The verdict and its `item_sendbacks` row are written in one transaction
+//! ([`FlowDb::send_back`]); the event `dev_flow.item.sent_back` carries ids and line numbers only.
+//! The task goes back to 寫程式: aibd asks the step move for it
+//! ([`crate::dev_flow_resource::mover`], the seam §C left for 3.1; until 3.1 it is only logged),
+//! and the writer is the latest seat named to write in `item_roles`. That seat open: it gets one
+//! note in the flow's own voice (`system:flow`, [`crate::seat_send::flow_send`]) with the item,
+//! the done ticket, the line numbers and the verdict's id, never the person's words (R32: they
+//! stay in this file and the page). Not open (archived, gone) or none named: no note; the page
+//! says 等 … 回來, and another writer is the person's own `dev_flow_item_assign`.
 
 use crate::api::AppState;
 use crate::dev_flow::{
     body_sha, gate, idem_ok, journal_new, name_ok, not_finished, opened, plugin_on, read_failed,
     Opened, Refused,
 };
-use crate::dev_flow_resume::{marks, progress_of};
+use crate::dev_flow_resource::{Mover, Step};
+use crate::dev_flow_resume::{marks, progress_of, Note};
 use crate::guard::{request_id, Caller};
 use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
 use aib_store::flow::{
     Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip, NewItem, NewRole,
-    NewTicket, ReqKey, Role, RoleRow, SpanRow, StepRow, TestEdit, TicketKind, TicketRow, Wrote,
+    NewSendBack, NewTicket, ReqKey, Role, RoleRow, SendBackRow, SentBack, SpanRow, StepRow,
+    TestEdit, TicketKind, TicketRow, Wrote,
 };
 use aib_store::Store;
 use axum::extract::Path as UrlPath;
@@ -79,6 +95,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::cell::RefCell;
 use std::sync::Arc;
 
 /// Add an item (page only).
@@ -149,6 +166,16 @@ pub const VERDICT_NOT_OK: &str = "not_ok";
 pub const ACCEPT_WORDS: &str = "驗收通過";
 /// How much of the project's and item's names the window shows after the fixed words.
 pub const NAMES_SHOWN: usize = 40;
+/// The most lines one 不對 names (甲段其餘 §E).
+pub const LINES_MAX: usize = 100;
+/// The longest `saw` of a 不對 (what the person saw), in characters.
+pub const SAW_MAX: usize = 2000;
+/// The cell a task goes back to on 不對 (寫程式), and the one it leaves when no step move says
+/// where it is (驗收): fixed codes until 3.1's ruleset names its cells.
+pub const CELL_WRITE: &str = "write";
+pub const CELL_ACCEPT: &str = "accept";
+/// The send key of the 不對 note to the writer: this and the verdict ticket's id (one note a 不對).
+pub const SENDBACK_KEY_PREFIX: &str = "flow-sendback:";
 
 /// AI Dev Flow's acts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -670,6 +697,19 @@ fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
     let last: Vec<Value> = tickets[from..].iter().map(ticket_json).collect();
     let progress = progress_of(&db, id, marks()).map_err(read_failed)?;
     let resource = crate::dev_flow_resource::view_of(&db, id).map_err(read_failed)?;
+    // 甲段其餘 §E: the last 不對, `open` while its done ticket is still the latest
+    let latest_done = tickets
+        .iter()
+        .rev()
+        .find(|t| t.kind == TicketKind::Done.as_str())
+        .map(|t| t.id.clone());
+    let back = db.last_sendback(id).map_err(read_failed)?;
+    let sent_back = back.map(|b| {
+        let mut v = sendback_json(&b);
+        let open = latest_done.as_deref() == Some(b.done_ticket.as_str());
+        v["open"] = json!(open);
+        v
+    });
     let mut out = (
         StatusCode::OK,
         json!({
@@ -679,6 +719,7 @@ fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
             "tickets": last,
             "roles": { "write": write, "review": review },
             "progress": progress.json(),
+            "sent_back": sent_back,
         }),
     );
     // 甲段其餘 §C: the wait for disk space, and the state it puts the task in
@@ -882,8 +923,8 @@ struct AssignBody {
     idem_key: String,
 }
 
-/// `dev_flow_accept`'s body: these four keys and no other (afb95 M1: no ticket id or hash from
-/// the page; aibd finds the done ticket itself).
+/// `dev_flow_accept`'s body: these keys and no other (afb95 M1: no ticket id or hash from the
+/// page; aibd finds the done ticket itself). `lines` and `saw` are 不對's (甲段其餘 §E).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AcceptBody {
@@ -893,6 +934,12 @@ struct AcceptBody {
     verdict: String,
     #[serde(default)]
     ticket: Option<String>,
+    /// The numbers of the lines of 怎麼試 that failed.
+    #[serde(default)]
+    lines: Option<Vec<i64>>,
+    /// What the person saw (the person's own words).
+    #[serde(default)]
+    saw: Option<String>,
     idem_key: String,
 }
 
@@ -900,7 +947,7 @@ const ADD_TAKES: &str = "type, project, parent, name, how_to_test, est_min, idem
 const EDIT_TAKES: &str = "type, item, rev, name, how_to_test, est_min, tests, idem_key";
 const FILE_TAKES: &str = "type, item, kind, body, need_gb, idem_key";
 const ASSIGN_TAKES: &str = "type, item, role, seat, cancel, idem_key";
-const ACCEPT_TAKES: &str = "type, item, verdict, ticket, idem_key";
+const ACCEPT_TAKES: &str = "type, item, verdict, ticket, lines, saw, idem_key";
 const MOVE_TAKES: &str = "type, item, parent, position, tree_rev, idem_key";
 const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
 const RECHECK_TAKES: &str = "type, item, idem_key";
@@ -991,6 +1038,40 @@ fn est_ok(m: i64) -> bool {
     (1..=EST_MIN_MAX).contains(&m)
 }
 
+/// What a 不對 says was seen: 1-[`SAW_MAX`] characters, lines allowed, no other control or
+/// direction character.
+fn saw_ok(s: &str) -> bool {
+    let n = s.chars().count();
+    let odd = |c: char| (c.is_control() && c != '\n') || aib_plugin::info::is_direction_control(c);
+    (1..=SAW_MAX).contains(&n) && !s.trim().is_empty() && !s.chars().any(odd)
+}
+
+/// A 不對's lines that failed (by number, in order) and what the person saw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Failed {
+    lines: Vec<i64>,
+    saw: String,
+}
+
+/// 甲段其餘 §E: 不對 names 1-[`LINES_MAX`] lines, each 1 or more and once (400 `lines`), and what
+/// was seen (400 `saw`). Whether each line is in force is the file's, in its transaction.
+fn failed_of(lines: Option<Vec<i64>>, saw: Option<String>) -> Result<Failed, Refused> {
+    let mut lines = lines.unwrap_or_default();
+    lines.sort_unstable();
+    let named_once = lines.windows(2).all(|w| w[0] != w[1]);
+    if lines.is_empty() || lines.len() > LINES_MAX || lines[0] < 1 || !named_once {
+        return Err(bad(
+            "lines",
+            "lines names 1-100 numbers of how_to_test that failed, each once",
+        ));
+    }
+    let saw = saw.unwrap_or_default();
+    if !saw_ok(&saw) {
+        return Err(bad("saw", "saw is 1-2000 characters of what was seen"));
+    }
+    Ok(Failed { lines, saw })
+}
+
 /// A ticket's text: 1-[`TICKET_BODY_MAX`] bytes, no NUL. It is an AI's text: the page shows it
 /// as plain text only (R32).
 fn ticket_body_ok(s: &str) -> bool {
@@ -1007,12 +1088,15 @@ fn key_of(who: &str, idem_key: String, body_sha: String, at: &str) -> ReqKey {
 }
 
 /// What an act's answer is made with: the plugin's switch, the file, the main database (the
-/// events) and the owner's window (the verdict 對).
+/// events), the owner's window (the verdict 對), the step move (不對 takes a task back) and where
+/// a 不對 leaves its note to the writer, sent once the answer is made ([`page_act`]).
 pub(crate) struct Cx<'a> {
     pub(crate) on: bool,
     pub(crate) opened: Opened,
     pub(crate) store: &'a Store,
     pub(crate) window: &'a dyn OwnerWindow,
+    pub(crate) mover: &'a dyn Mover,
+    pub(crate) tell: &'a RefCell<Option<Note>>,
 }
 
 impl Cx<'_> {
@@ -1321,6 +1405,133 @@ fn write_verdict(db: &FlowDb, store: &Store, t: NewTicket, done_id: String, key:
     wrote(w, |row| json!({ "ticket": ticket_json(&row) }))
 }
 
+fn sendback_json(b: &SendBackRow) -> Value {
+    json!({
+        "ticket": b.id,
+        "item": b.item,
+        "done_ticket": b.done_ticket,
+        "lines": b.lines,
+        "saw": b.saw,
+        "writer": b.writer,
+        "writer_name": b.writer_name,
+        "told": b.told,
+        "at": b.at,
+    })
+}
+
+fn sent_json(s: &SentBack) -> Value {
+    json!({ "ticket": ticket_json(&s.ticket), "sent_back": sendback_json(&s.back) })
+}
+
+fn sent_done(s: &SentBack) -> String {
+    kept_text(StatusCode::OK, &sent_json(s))
+}
+
+/// The writer's seat as the main database has it: its name, and whether it is there to be told
+/// (open: not archived). Not read: not there (R25, no note).
+fn writer_seen(store: &Store, seat: &str) -> (Option<String>, bool) {
+    match store.seat(seat) {
+        Ok(Some(s)) => {
+            let here = s.state != aib_store::ARCHIVED;
+            (Some(s.name), here)
+        }
+        Ok(None) => (None, false),
+        Err(e) => {
+            tracing::warn!(error = %e, "dev-flow: the writer's seat not read; no note");
+            (None, false)
+        }
+    }
+}
+
+/// The step a 不對 asks for: the task from the cell it is in (its last step move; none yet:
+/// 驗收) back to 寫程式, worked by the writer (`seat:<id>`; empty when none is named).
+fn step_back(db: &FlowDb, b: &SendBackRow) -> Step {
+    let from = match db.steps_of(&b.item) {
+        Ok(steps) => steps.last().map(|s| s.to_cell.clone()),
+        Err(e) => {
+            tracing::warn!(error = %e, "dev-flow: the task's cell not read");
+            None
+        }
+    };
+    let who = match &b.writer {
+        Some(w) => format!("seat:{w}"),
+        None => String::new(),
+    };
+    Step {
+        item: b.item.clone(),
+        who,
+        from: from.unwrap_or_else(|| CELL_ACCEPT.to_owned()),
+        to: CELL_WRITE.to_owned(),
+    }
+}
+
+/// The note a 不對 gives its writer in the flow's own voice, when the writer was there: ids and
+/// line numbers only, each checked again before it goes in the system's voice (R32; the person's
+/// words are not in it). Another shape: no note (R25).
+fn sendback_note(b: &SendBackRow) -> Option<Note> {
+    let seat = b.writer.as_deref()?;
+    if !b.told {
+        return None;
+    }
+    let ids = seat_ok(seat) && id_ok(&b.item) && id_ok(&b.done_ticket) && id_ok(&b.id);
+    let numbers = !b.lines.is_empty() && b.lines.iter().all(|n| *n >= 1);
+    if !(ids && numbers) {
+        tracing::warn!(item = %b.item, "dev-flow: a 不對's ids are not the note's shape");
+        return None;
+    }
+    let lines = b
+        .lines
+        .iter()
+        .map(i64::to_string)
+        .collect::<Vec<_>>()
+        .join("、");
+    let (item, done, id) = (&b.item, &b.done_ticket, &b.id);
+    let head = format!("驗收不對,退回寫程式:{item} 任務,完成單 {done}");
+    Some(Note {
+        seat: seat.to_owned(),
+        text: format!("{head},怎麼試第 {lines} 條沒過,退回單 {id}"),
+        key: format!("{SENDBACK_KEY_PREFIX}{id}"),
+    })
+}
+
+/// 不對 written with its row while `done_id` is still the latest done ticket; then its two
+/// events, the step back asked for, and the note left for [`page_act`] to send.
+fn send_back_answer(
+    cx: &Cx<'_>,
+    db: &FlowDb,
+    item: &ItemRow,
+    done_id: String,
+    t: NewTicket,
+    failed: Failed,
+    key: ReqKey,
+) -> Said {
+    let writer = db.writer(&item.id).map_err(read_failed)?;
+    let (writer_name, told) = match writer.as_deref() {
+        Some(w) => writer_seen(cx.store, w),
+        None => (None, false),
+    };
+    let back = NewSendBack {
+        lines: failed.lines,
+        saw: failed.saw,
+        writer,
+        writer_name,
+        told,
+    };
+    let w = db
+        .send_back(t, done_id, back, key, kept, sent_done)
+        .map_err(read_failed)?;
+    if let Wrote::New(s) = &w {
+        journal_new(db, cx.store, FlowTable::Tickets, &s.ticket.id);
+        journal_new(db, cx.store, FlowTable::SendBacks, &s.back.id);
+        let step = step_back(db, &s.back);
+        tracing::info!(item = %step.item, from = %step.from, to = %step.to,
+            "dev-flow: 不對; the task is asked back to 寫程式");
+        cx.mover.move_on(&step);
+        *cx.tell.borrow_mut() = sendback_note(&s.back);
+    }
+    wrote(w, |s| sent_json(&s))
+}
+
 /// The 202 of a verdict 對 asked: the ticket, the 8 characters the window shows, and the event
 /// the page waits for before it sends again (`owner.answer`; never a poll, 做法 r3 §2A L2).
 fn asked_body(ticket: &str, ask: &Ask, done_sha: &str) -> Value {
@@ -1385,6 +1596,19 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
     if !id_ok(&b.item) || ticket_bad {
         return Err(bad("invalid_request", "item is an id, ticket a ticket"));
     }
+    // 甲段其餘 §E: 不對 names the lines that failed and what was seen; 對 names neither
+    let failed = match verdict {
+        Verdict::Fail => Some(failed_of(b.lines, b.saw)?),
+        Verdict::Pass => {
+            if b.lines.is_some() || b.saw.is_some() {
+                return Err(bad(
+                    "invalid_request",
+                    "lines and saw go with the verdict not_ok only",
+                ));
+            }
+            None
+        }
+    };
     let key = key_of(&who.key, b.idem_key, accept_sha(body), &fresh.now);
     // the same key answered before: that answer, and no window (a 202 is never kept)
     if let Some((sha, first)) = db.request(&key.who, &key.req_key).map_err(read_failed)? {
@@ -1406,12 +1630,17 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
         body: String::new(),
         at: fresh.now.clone(),
     };
-    if verdict == Verdict::Fail {
+    if let Some(failed) = failed {
         if b.ticket.is_some() {
             return Err(bad("ticket", "a ticket goes with the verdict ok only"));
         }
-        t.body = json!({ "verdict": VERDICT_NOT_OK, "done_ticket": done.id }).to_string();
-        return write_verdict(&db, cx.store, t, done.id, key);
+        t.body = json!({
+            "verdict": VERDICT_NOT_OK,
+            "done_ticket": done.id,
+            "lines": failed.lines,
+        })
+        .to_string();
+        return send_back_answer(cx, &db, &item, done.id, t, failed, key);
     }
     let project = db
         .project(&item.project)
@@ -1500,20 +1729,41 @@ pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Valu
     let who = PageWho { key, by };
     let store = st.store.clone();
     let got = tokio::task::spawn_blocking(move || {
-        let cx = Cx {
-            on: plugin_on(),
-            opened: opened(),
-            store: &store,
-            window: &AibdWindow,
+        let mover = crate::dev_flow_resource::mover();
+        let tell = RefCell::new(None);
+        let answer = {
+            let cx = Cx {
+                on: plugin_on(),
+                opened: opened(),
+                store: &store,
+                window: &AibdWindow,
+                mover: mover.as_ref(),
+                tell: &tell,
+            };
+            let fresh = Fresh {
+                id,
+                now: crate::sessions::now_rfc3339(),
+            };
+            page_answer(act, &cx, &who, &body, fresh)
         };
-        let fresh = Fresh {
-            id,
-            now: crate::sessions::now_rfc3339(),
-        };
-        page_answer(act, &cx, &who, &body, fresh)
+        (answer, tell.into_inner())
     })
     .await;
-    said(got.unwrap_or_else(|_| Err(not_finished())))
+    let (answer, note) = got.unwrap_or_else(|_| (Err(not_finished()), None));
+    if let Some(n) = note {
+        tell_writer(&st, &n).await;
+    }
+    said(answer)
+}
+
+/// 不對's note to the writer, once under its key, in the flow's own voice (甲段其餘 §E). Not sent
+/// is logged: the 不對 is written all the same, and 3.1 gives the lines with the next claim.
+async fn tell_writer(st: &AppState, n: &Note) {
+    match crate::seat_send::flow_send(st, &n.seat, &n.text, &n.key).await {
+        Ok(s) => tracing::info!(seat = %n.seat, state = %s.state, again = s.again,
+            "dev-flow: the writer has the flow's 不對 note"),
+        Err(code) => tracing::warn!(seat = %n.seat, code, "dev-flow: the 不對 note not sent"),
+    }
 }
 
 /// A seat token's act, the seat as the token says: [`who_may`] first, then the ticket filed
@@ -1536,11 +1786,15 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
     };
     let store = st.store.clone();
     let got = tokio::task::spawn_blocking(move || {
+        // a seat sends no verdict: nothing here moves a step or leaves a note
+        let tell = RefCell::new(None);
         let cx = Cx {
             on: plugin_on(),
             opened: opened(),
             store: &store,
             window: &AibdWindow,
+            mover: &crate::dev_flow_resource::NoStepMachine,
+            tell: &tell,
         };
         let fresh = Fresh {
             id,
@@ -1556,7 +1810,7 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
 mod tests {
     use super::*;
     use crate::owner_ok::{Owner, WindowGate};
-    use aib_core::flowrec::event::{PROJECT_CREATED, TICKET_FILED};
+    use aib_core::flowrec::event::{PROJECT_CREATED, SENT_BACK, TICKET_FILED};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
@@ -1566,6 +1820,8 @@ mod tests {
     const PROJECT_NAME: &str = "Kiwi Orchard";
     const ITEM_NAME: &str = "Pear Basket";
     const DONE_TEXT: &str = "done: the basket holds three pears";
+    /// What the person saw on a 不對 (their own words: never in an event or the note).
+    const SAW: &str = "the basket fell over at the second pear";
     const A: &str = "seat_a1";
     const B: &str = "seat_b1";
     const C: &str = "seat_c1";
@@ -1642,11 +1898,23 @@ mod tests {
         }
     }
 
+    /// The step move's stand-in (3.1's step machine is not in this build): the steps asked.
+    #[derive(Default)]
+    struct Moves(Mutex<Vec<Step>>);
+
+    impl Mover for Moves {
+        fn move_on(&self, step: &Step) {
+            self.0.lock().expect("moves").push(step.clone());
+        }
+    }
+
     struct Here {
         db: Arc<FlowDb>,
         store: Store,
         stand: Stand,
         says: Arc<Says>,
+        moves: Moves,
+        tell: RefCell<Option<Note>>,
         n: AtomicUsize,
         _dir: tempfile::TempDir,
     }
@@ -1676,6 +1944,8 @@ mod tests {
             store,
             stand: Stand(Arc::new(owner)),
             says,
+            moves: Moves::default(),
+            tell: RefCell::new(None),
             n: AtomicUsize::new(0),
             _dir: dir,
         }
@@ -1688,6 +1958,8 @@ mod tests {
                 opened: Ok(self.db.clone()),
                 store: &self.store,
                 window: &self.stand,
+                mover: &self.moves,
+                tell: &self.tell,
             }
         }
 
@@ -1766,6 +2038,16 @@ mod tests {
         fn shown(&self) -> Vec<String> {
             self.says.shown.lock().expect("shown").clone()
         }
+
+        /// The steps a 不對 asked the step move for.
+        fn moved(&self) -> Vec<Step> {
+            self.moves.0.lock().expect("moves").clone()
+        }
+
+        /// The note a 不對 left for the writer (taken: the next act starts with none).
+        fn told(&self) -> Option<Note> {
+            self.tell.borrow_mut().take()
+        }
     }
 
     fn text(v: &Value) -> String {
@@ -1838,8 +2120,25 @@ mod tests {
         json!({ "type": ITEM_ASSIGN, "item": item, "role": role, "seat": seat, "idem_key": key })
     }
 
+    /// A verdict; 不對 names line 1 (an item `add` makes has that one line) and what was seen.
     fn accept(item: &str, verdict: &str, key: &str) -> Value {
-        json!({ "type": ACCEPT, "item": item, "verdict": verdict, "idem_key": key })
+        let mut b = json!({ "type": ACCEPT, "item": item, "verdict": verdict, "idem_key": key });
+        if verdict == VERDICT_NOT_OK {
+            b["lines"] = json!([1]);
+            b["saw"] = json!(SAW);
+        }
+        b
+    }
+
+    fn not_ok(item: &str, lines: Value, saw: &str, key: &str) -> Value {
+        json!({
+            "type": ACCEPT,
+            "item": item,
+            "verdict": VERDICT_NOT_OK,
+            "lines": lines,
+            "saw": saw,
+            "idem_key": key,
+        })
     }
 
     fn with_ticket(body: &Value, ticket: &str) -> Value {
@@ -2069,6 +2368,9 @@ mod tests {
         assert_eq!(code(&got), unavailable);
         assert_eq!(h.verdicts(&item), 0);
         assert!(h.db.request(PAGE, "v2").expect("request").is_none());
+        // 甲段其餘 §E: 對 with no window changes nothing: no 不對, no step back, no note
+        assert!(h.db.last_sendback(&item).expect("read").is_none());
+        assert!(h.moved().is_empty() && h.told().is_none());
         // aibd's own window with no owner check started here: no window either
         let row = h.db.item(&item).expect("read").expect("item");
         let ask = accept_ask(PROJECT_NAME, &row, "dft_x", "ab", BY);
@@ -2092,7 +2394,9 @@ mod tests {
             .store
             .events_of(&crate::dev_flow::aggregate_of("dfp_1"), 0, 50)
             .expect("events");
-        assert_eq!(ev.len(), 5, "reason: events_missing");
+        assert_eq!(ev.len(), 6, "reason: events_missing");
+        assert_eq!(ev[5].event_type, SENT_BACK);
+        assert_eq!(ev[5].payload["lines"], json!([1]));
         let allowed = [
             "project_id",
             "item_id",
@@ -2102,6 +2406,7 @@ mod tests {
             "from",
             "to",
             "station",
+            "lines",
             "at",
         ];
         for e in &ev {
@@ -2112,6 +2417,7 @@ mod tests {
                 DONE_TEXT,
                 "claim words",
                 "review words",
+                SAW,
             ] {
                 assert!(!all.contains(secret), "reason: told {secret} {all}");
             }
@@ -2902,5 +3208,164 @@ mod tests {
         assert_eq!(code(&h.page_on(false, &recheck)).1, "plugin_off");
         assert!(ACTS.contains(&ITEM_RECHECK));
         assert!(crate::seat_input::PAGE_ACTS.contains(&ITEM_RECHECK));
+    }
+
+    // ---- 甲段其餘 §E (6.1): 驗收、不對就退回 ----
+
+    /// An item `A` writes and `B` reviews with two lines of 怎麼試 (1 and 2), `A`'s done ticket
+    /// on it, and `C` named to write after `A` (the latest writer).
+    fn two_line_item(h: &Here) -> (String, String) {
+        let item = h.item(&[A], &[B]);
+        let tests = json!([{ "n": 1, "text": "open it" }, { "text": "see the list" }]);
+        ok(h.page(&lines(&item, 1, tests, "two")));
+        let done = ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.page(&assign(&item, "write", C, "wc")));
+        (item, text(&done["ticket"]["id"]))
+    }
+
+    /// 甲段其餘 §E: 不對 with no line, a line twice or below 1, or nothing seen is 400 and
+    /// nothing changes; a line not in force is 409 `test_line_missing`; 對 names no line.
+    #[test]
+    fn a_not_ok_without_a_line_or_what_was_seen_is_refused() {
+        let h = here();
+        let (item, _) = two_line_item(&h);
+        let long = "x".repeat(SAW_MAX + 1);
+        let mut no_lines = not_ok(&item, json!([1]), SAW, "a0");
+        no_lines.as_object_mut().expect("body").remove("lines");
+        let mut no_saw = not_ok(&item, json!([1]), SAW, "a1");
+        no_saw.as_object_mut().expect("body").remove("saw");
+        let refused = [
+            (no_lines, "lines"),
+            (not_ok(&item, json!([]), SAW, "a2"), "lines"),
+            (not_ok(&item, json!([0]), SAW, "a3"), "lines"),
+            (not_ok(&item, json!([1, 1]), SAW, "a4"), "lines"),
+            (no_saw, "saw"),
+            (not_ok(&item, json!([1]), "  ", "a5"), "saw"),
+            (not_ok(&item, json!([1]), &long, "a6"), "saw"),
+            (not_ok(&item, json!([1]), "a\u{202e}b", "a7"), "saw"),
+        ];
+        for (b, word) in &refused {
+            let got = code(&h.page(b));
+            assert_eq!(got, (StatusCode::BAD_REQUEST, (*word).to_owned()), "{b}");
+        }
+        let gone = h.page(&not_ok(&item, json!([1, 3]), SAW, "a8"));
+        assert_eq!(
+            code(&gone),
+            (StatusCode::CONFLICT, "test_line_missing".to_owned())
+        );
+        let mut ok_with_lines = accept(&item, VERDICT_OK, "a9");
+        ok_with_lines["lines"] = json!([1]);
+        assert_eq!(code(&h.page(&ok_with_lines)).1, "invalid_request");
+        assert_eq!(h.verdicts(&item), 0, "reason: refused_not_ok_written");
+        assert!(h.db.last_sendback(&item).expect("read").is_none());
+        assert!(h.moved().is_empty(), "reason: refused_not_ok_moved_a_step");
+        assert!(h.told().is_none(), "reason: refused_not_ok_told");
+        assert!(h.shown().is_empty());
+    }
+
+    /// 甲段其餘 §E, the spec's 怎麼試 (按「不對」→ 退回給原來的 AI): the task goes back to 寫程式
+    /// with the lines named, to the latest writer; that seat gets one note in the flow's own
+    /// voice with ids and line numbers only; the event carries no words; the same key again
+    /// writes, moves and tells nothing more.
+    #[test]
+    fn a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice() {
+        let h = here();
+        let (item, done) = two_line_item(&h);
+        let body = not_ok(&item, json!([2]), SAW, "n1");
+        let v = ok(h.page(&body));
+        let back = &v["sent_back"];
+        assert_eq!(back["writer"], C, "reason: not_the_latest_writer");
+        assert_eq!(back["lines"], json!([2]));
+        assert_eq!(back["saw"], SAW);
+        assert_eq!(back["done_ticket"], done.as_str());
+        assert_eq!(back["told"], true);
+        assert_eq!(v["ticket"]["kind"], "verdict");
+        let verdict = text(&v["ticket"]["id"]);
+        // back to 寫程式, through the step move's seam, worked by the writer
+        let want = Step {
+            item: item.clone(),
+            who: format!("seat:{C}"),
+            from: CELL_ACCEPT.to_owned(),
+            to: CELL_WRITE.to_owned(),
+        };
+        assert_eq!(h.moved(), [want], "reason: not_asked_back_to_write");
+        // the note: to the writer, ids and the line number, never the person's words
+        let note = h.told().expect("reason: writer_not_told");
+        assert_eq!(note.seat, C);
+        assert_eq!(note.key, format!("{SENDBACK_KEY_PREFIX}{verdict}"));
+        for id in [&item, &done, &verdict] {
+            assert!(note.text.contains(id.as_str()), "reason: note_without {id}");
+        }
+        assert!(note.text.contains("第 2 條"), "reason: no_line");
+        assert!(!note.text.contains(SAW), "reason: saw_told");
+        let row = crate::seat_send::voice_row(
+            crate::seat_send::Voice::Flow,
+            &note.seat,
+            None,
+            &note.text,
+            "0",
+            &note.key,
+            &note.seat,
+        )
+        .expect("row");
+        assert_eq!(row.from_key, "system:flow", "reason: not_the_flow");
+        assert_eq!(row.item["sender_kind"], "system");
+        assert!(crate::seat_send::flow_line(&note.text).is_ok());
+        assert!(note.key.len() <= crate::seat_send::SEND_KEY_MAX);
+        // the event: ids and the line number
+        let ev = h
+            .store
+            .events_of(&crate::dev_flow::aggregate_of("dfp_1"), 0, 50)
+            .expect("events");
+        let last = ev.last().expect("events");
+        assert_eq!(last.event_type, SENT_BACK);
+        assert_eq!(last.payload["lines"], json!([2]));
+        assert_eq!(last.payload["ticket_id"], verdict.as_str());
+        let words = last.payload.to_string();
+        assert!(!words.contains(SAW), "reason: saw_in_the_event");
+        assert!(h.db.unjournaled().expect("unjournaled").is_empty());
+        // the page reads it with the item, open while that done ticket is the latest
+        let read = ok(item_answer(true, Ok(h.db.clone()), &item));
+        assert_eq!(read["sent_back"]["open"], true);
+        assert_eq!(read["sent_back"]["writer_name"], C);
+        // the same key: the first answer, nothing more
+        let again = ok(h.page(&body));
+        assert_eq!(again, v, "reason: not_the_first_answer");
+        assert_eq!(h.moved().len(), 1, "reason: moved_twice");
+        assert!(h.told().is_none(), "reason: told_twice");
+        assert_eq!(h.verdicts(&item), 1);
+        // a new done ticket answers it
+        ok(h.seat(C, &file(&item, "done", "done again", "d2")));
+        let read = ok(item_answer(true, Ok(h.db.clone()), &item));
+        assert_eq!(read["sent_back"]["open"], false);
+    }
+
+    /// 甲段其餘 §E: the writer not there (archived) is not told: the 不對 is written with its
+    /// writer and `told` false, so the page says 等 … 回來; with no writer named, none either.
+    #[test]
+    fn a_writer_not_there_is_not_told_and_the_page_waits() {
+        let h = here();
+        let (item, _) = two_line_item(&h);
+        let gone = h
+            .store
+            .archive_seat(C, "ev_gone_c".to_owned(), AT.to_owned(), "test")
+            .expect("archive");
+        assert!(matches!(gone, aib_store::SeatArchive::Archived { .. }));
+        let v = ok(h.page(&not_ok(&item, json!([1, 2]), SAW, "g1")));
+        assert_eq!(v["sent_back"]["writer"], C, "reason: writer_lost");
+        assert_eq!(v["sent_back"]["told"], false, "reason: told_one_gone");
+        assert_eq!(v["sent_back"]["lines"], json!([1, 2]));
+        assert!(h.told().is_none(), "reason: note_to_a_seat_not_there");
+        assert_eq!(h.moved().len(), 1, "reason: the_task_did_not_go_back");
+        let read = ok(item_answer(true, Ok(h.db.clone()), &item));
+        assert_eq!(read["sent_back"]["told"], false);
+        // no writer named at all: written, nobody told
+        let p2 = text(&ok(h.page(&add("dfp_1", "second", "i2")))["item"]["id"]);
+        ok(h.page(&file(&p2, "done", DONE_TEXT, "pd")));
+        let v = ok(h.page(&accept(&p2, VERDICT_NOT_OK, "g2")));
+        assert_eq!(v["sent_back"]["writer"], Value::Null);
+        assert_eq!(v["sent_back"]["told"], false);
+        assert!(h.told().is_none());
+        assert_eq!(h.moved()[1].who, "", "reason: a_writer_made_up");
     }
 }

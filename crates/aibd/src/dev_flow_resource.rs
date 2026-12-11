@@ -311,6 +311,16 @@ pub fn install(db: Arc<FlowDb>, store: Arc<Store>) {
     let _ = RESOURCE.set(r);
 }
 
+/// The step move as this aibd has it: the step machine's once 3.1 puts it here
+/// ([`Resource::set_mover`]), else [`NoStepMachine`]. 甲段其餘 §E: the person's 「不對」 asks it to
+/// take a task back to 寫程式 through this same seam.
+pub fn mover() -> Arc<dyn Mover> {
+    match resource() {
+        Some(r) => r.mover(),
+        None => Arc::new(NoStepMachine),
+    }
+}
+
 /// A seat filed a ticket on `item` (dev_flow_api): a task held for space is looked at again.
 /// Blocking.
 pub fn ticket_filed(item: &str) {
@@ -1356,11 +1366,14 @@ mod tests {
         let r = h.resource(false);
         h.held(&r, "dfi_a");
         let page = |on: bool, body: &Value, n: usize| -> Said {
+            let tell = std::cell::RefCell::new(None);
             let cx = crate::dev_flow_api::Cx {
                 on,
                 opened: Ok(Arc::clone(&h.db)),
                 store: &h.store,
                 window: &crate::dev_flow_api::AibdWindow,
+                mover: &NoStepMachine,
+                tell: &tell,
             };
             let fresh = crate::dev_flow_api::Fresh {
                 id: format!("dfx_{n}"),
