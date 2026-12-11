@@ -1384,10 +1384,11 @@ fn entry_code(ran: &Ran, held: &Held) -> Result<String, &'static str> {
         Err(Miss::Read(code)) => Err(code),
         Err(Miss::Unread(why, row)) => {
             tracing::warn!(
+                site = %held.site,
                 why = why.word(),
                 rc = ?ran.rc,
                 row = ?row,
-                rows_out = ran.out.len(),
+                out_bytes = ran.out.len(),
                 "site seat: the entry's list of sites did not read"
             );
             Err(MAP_UNREAD) // the page reads one word, whatever the reason
