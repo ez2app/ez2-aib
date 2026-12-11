@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SO1-SO8: the page reads a long seat output by segments (API-seat-output-segments r2 §7): the last
+# SO1-SO9: the page reads a long seat output by segments (API-seat-output-segments r2 §7): the last
 # 500 lines first, earlier ones on scroll without a gap or a repeat, cut / changed / paused said, a
 # file fetched only on a click and only under aibd's own name. All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
@@ -26,3 +26,5 @@ k apps/web/dist/ws.js "    if (I && I.store && I.store.state === 'paused') out.p
 k apps/web/dist/ws.js "    if (!sid || !OUT_FILE_RE.test(name)) return;" "    if (!sid) return;"
 # SO8 lines are dropped while the person reads back (red on seg_dropped_while_reading_back)
 k apps/web/dist/ws.js "    if (o.items.length > SEG_KEEP && !S.tlFree) {" "    if (o.items.length > SEG_KEEP) {"
+# SO9 new lines read by segments do not wake the guide (red on seg_guide_not_nudged)
+k apps/web/dist/ws.js "    if (n > 0 && typeof guideNudge === 'function') guideNudge();" ""

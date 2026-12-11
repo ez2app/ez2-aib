@@ -9020,7 +9020,7 @@ const shortcutChecks = (async () => {
     const box = {
       S: { version: { capabilities: { routes: o.routes || ['/api/v1/sessions/{id}/output/segments'] } }, out: {}, tlFree: !!o.free },
       esc: (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
-      render() {}, renderSoft() {}, guideNudge() {}, token: () => 'tok',
+      render() {}, renderSoft() {}, guideNudge() { box.nudged = (box.nudged || 0) + 1; }, token: () => 'tok',
       get: (p) => {
         asked.push(p);
         if (p.endsWith('/segments')) return Promise.resolve(o.segs || { segments: [], last: total, store: { state: 'on', free_gib: 60 } });
@@ -9036,7 +9036,7 @@ const shortcutChecks = (async () => {
       FileReader: function () { this.readAsDataURL = (b) => { this.result = 'data:image/png;base64,AAAA'; this.onload(); }; },
     };
     vm.createContext(box); vm.runInContext(ws.slice(gA, gB) + '\nthis.X = { loadOutSeg, loadOutBefore, segBar, segOn, outFilesHtml, outFileOpen, OUT_IMG, segLoadList };', box);
-    return { X: box.X, S: box.S, asked };
+    return { X: box.X, S: box.S, asked, box };
   };
   const ns = (o) => o.items.map((x) => x.n);
   const contiguous = (a) => a.every((n, i) => !i || n === a[i - 1] + 1);
@@ -9052,6 +9052,7 @@ const shortcutChecks = (async () => {
     // 跟上新行:after=next,只收新的
     T = mkSeg({ total: 600 }); await T.X.loadOutSeg('s1'); o = T.S.out.s1; T.S.out.s1.next = 600;
     const mk2 = mkSeg({ total: 650 }); mk2.S.out.s1 = o; await mk2.X.loadOutSeg('s1');
+    ok(T.box.nudged === 1 && mk2.box.nudged === 1, 'reason: seg_guide_not_nudged ' + JSON.stringify([T.box.nudged, mk2.box.nudged]));
     ok(mk2.asked[0] === '/api/v1/sessions/s1/output?after=600&limit=500' && ns(o).length === 550 && contiguous(ns(o)) && o.next === 650 && !o.gap, 'reason: seg_follow_wrong ' + JSON.stringify([mk2.asked, ns(o).length]));
     // aibd 給的批次漏一行 / 重一行 ⇒ 標 gap,畫面有「重讀」
     T = mkSeg({ total: 1300, mangle: (L, p) => (p.includes('before=') ? L.slice(0, -1) : L) }); await T.X.loadOutSeg('s1'); await T.X.loadOutBefore('s1');

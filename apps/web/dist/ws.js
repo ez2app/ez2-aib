@@ -408,7 +408,7 @@
       const [L, ok] = segRun(r.output);
       o = S.out[id] = { seg: true, items: L, next: segNum(r.next), prev: segNum(r.prev), more: r.more_before === true, gap: !ok };
       segLoadList(id);
-      return L.length > 0;
+      return segGrew(L.length);
     }
     if (o.reload) { delete S.out[id]; return loadOutSeg(id); }
     if (S.segInfo[id] && S.segInfo[id].dirty) segLoadList(id); // 開新段 / 收段 / 停存 / 續存的事件來過
@@ -425,10 +425,14 @@
     }
     // 貼底跟著新行走時,前面的留 SEG_KEEP 行;往上看(S.tlFree)時不丟,免得正在看的被拿掉
     if (o.items.length > SEG_KEEP && !S.tlFree) { o.items.splice(0, o.items.length - SEG_KEEP); o.prev = o.items[0].n; o.more = true; }
-    if (added > 0 && typeof guideNudge === 'function') guideNudge();
-    return added > 0;
+    return segGrew(added);
   }
   // 往上捲到頂:讀 prev 之前的 SEG_N 行,接在前面;最後一行一定是 prev - 1,否則標 gap
+  // 有新行就跟舊路一樣叫指引重讀(SR24 那行在舊路;這裡另一行,SO9 守)
+  function segGrew(n) {
+    if (n > 0 && typeof guideNudge === 'function') guideNudge();
+    return n > 0;
+  }
   async function loadOutBefore(id) {
     const o = S.out[id]; if (!o || !o.seg || !o.more || o.prev == null || o.loadingBefore) return 0;
     o.loadingBefore = true;
