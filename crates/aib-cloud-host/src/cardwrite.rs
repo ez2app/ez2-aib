@@ -383,7 +383,7 @@ pub fn apply(at: &At, made: &Made, bind: &dyn Bind) -> Result<(), Failed> {
     let mut bound = false;
     let cards_dir = at.cards.etc.join("cards");
     let aside = |old: &str| cards_dir.join(format!(".{old}{RENEWED}"));
-    let mut moved = false;
+    let (mut moved, mut old_unbound) = (false, false);
     let mut steps = || -> Result<(), (&'static str, &'static str)> {
         // a renewal: the old card is stopped before anything else (the list only grows, so a stop
         // is never taken back), then moved out of `cards/`; only then is the new one written
@@ -397,6 +397,14 @@ pub fn apply(at: &At, made: &Made, bind: &dyn Bind) -> Result<(), Failed> {
             }
             std::fs::rename(cards_dir.join(old), aside(old)).map_err(|_| ("retire", "unmoved"))?;
             moved = true;
+            // the gate's binding of the old serial goes too: a binding with no card is what
+            // `card-check --all` counts bad (aeb5c L1 on fe0f8913a3); another key's stays
+            if bind.look(old, &c.key) == Bound::Same {
+                old_unbound = true;
+                if !bind.unbind(old, &c.key) || bind.look(old, &c.key) != Bound::Free {
+                    return Err(("retire", "unbound"));
+                }
+            }
         }
         put(at, &mut undo, "computers", &m.id, &m.text()).map_err(|w| ("computer", w))?;
         // a card's file is never changed
@@ -453,6 +461,10 @@ pub fn apply(at: &At, made: &Made, bind: &dyn Bind) -> Result<(), Failed> {
     }
     // the old card comes back, stopped: its key stays on a card, so no other may take it, and the
     // same sheet once more finishes the renewal
+    if let (true, Some(old)) = (old_unbound, &made.retire) {
+        undone &= bind.look(old, &c.key) == Bound::Same
+            || (bind.bind(old, &c.key) && bind.look(old, &c.key) == Bound::Same);
+    }
     if let (true, Some(old)) = (moved, &made.retire) {
         let back = cards_dir.join(old);
         undone &= std::fs::rename(aside(old), &back).is_ok() && at.cards.card(old).is_some();
@@ -1126,6 +1138,68 @@ mod tests {
             vec![NEW.to_owned()],
             "reason: finished"
         );
+    }
+
+    /// aeb5c L1 on fe0f8913a3: the old serial's binding goes in the same write (a binding with
+    /// no card is `card-check --all`'s bad); cut short, it is bound again; one that will not go
+    /// stops the renewal there.
+    #[test]
+    fn a_renewal_takes_the_old_binding_away_and_back_when_cut_short() {
+        let (a, c) = renewal();
+        // renewed: the old serial's binding gone, the new one bound, another key's kept
+        let h = host();
+        let book = Book::default();
+        book.bind(SERIAL, FP_A);
+        book.bind("0123456789abcde0", FP_B);
+        let made = planned(&h, &a, &c).unwrap();
+        h.with(|at| apply(at, &made, &book)).unwrap();
+        assert_eq!(
+            book.look(SERIAL, FP_A),
+            Bound::Free,
+            "reason: old_binding_kept"
+        );
+        assert_eq!(book.look(NEW, FP_A), Bound::Same, "reason: new_not_bound");
+        assert_eq!(
+            book.look("0123456789abcde0", FP_B),
+            Bound::Same,
+            "reason: another_binding_taken"
+        );
+        // cut short after it went (ca.pub without its line end): bound again, the card back
+        let h = host();
+        h.write("ez2/ca.pub", "ssh-ed25519 QUFB old one");
+        let book = Book::default();
+        book.bind(SERIAL, FP_A);
+        let made = planned(&h, &a, &c).unwrap();
+        let before = files(&h);
+        let f = h.with(|at| apply(at, &made, &book)).unwrap_err();
+        assert_eq!((f.at, f.undone), ("ca", true), "reason: ca_undone");
+        assert_eq!(files(&h), before, "reason: old_card_back");
+        assert_eq!(
+            book.look(SERIAL, FP_A),
+            Bound::Same,
+            "reason: old_binding_not_back"
+        );
+        assert_eq!(
+            book.look(NEW, FP_A),
+            Bound::Free,
+            "reason: new_binding_left"
+        );
+        // a binding that will not go: stopped there, the card back, nothing new written
+        let h = host();
+        let stuck = Book {
+            stuck: true,
+            ..Book::default()
+        };
+        stuck.bind(SERIAL, FP_A);
+        let made = planned(&h, &a, &c).unwrap();
+        let before = files(&h);
+        let f = h.with(|at| apply(at, &made, &stuck)).err();
+        assert_eq!(
+            f.map(|f| (f.at, f.why, f.undone)),
+            Some(("retire", "unbound", true)),
+            "reason: stuck_binding"
+        );
+        assert_eq!(files(&h), before, "reason: stuck_card_back");
     }
 
     #[test]
