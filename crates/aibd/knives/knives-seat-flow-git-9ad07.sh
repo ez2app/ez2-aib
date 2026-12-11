@@ -12,16 +12,20 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 ck() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib seat_worktree::tests::; }
 
-# SF6 (18992 12-11) -m: a merge commit lists the base's files it brought unchanged
-ck '        "--diff-merges=dense-combined",' \
-   '        "-m", // knife' \
+# SF6 (18992 12-11) a merge against its first parent too: the base's files it brought unchanged are listed
+ck '        for parent in ids.skip(1) {' \
+   '        for parent in ids.skip(0) { // knife' \
    a_merge_commit_brings_only_what_the_seat_made_in_it
-# SF7 no diff for merges: a change the seat made inside a merge is not counted
-ck '        "--diff-merges=dense-combined",' \
-   '        "--diff-merges=off", // knife' \
+# SF7 merges not read at all: a change the seat made inside a merge is not counted
+ck '    for line in merges.lines() {' \
+   '    for line in merges.lines().take(0) { // knife' \
+   a_merge_commit_brings_only_what_the_seat_made_in_it
+# SF8 (18992 M1) dense-combined: a base change the seat dropped in its merge is not counted
+ck '            let parent_diff = ["diff", "--no-renames", "--name-only", "-z", parent, merge];' \
+   '            let _ = parent; let parent_diff = ["diff-tree", "--cc", "--no-renames", "--name-only", "--no-commit-id", "-z", merge]; // knife' \
    a_merge_commit_brings_only_what_the_seat_made_in_it
 # SF1 (18992 L1) no ^HEAD: what the seat took in from the author's branch is counted as its work
-ck '    args.push("^HEAD");' \
+ck '    range.push("^HEAD");' \
    '    // knife: no ^HEAD' \
    names_between_lists_what_the_seat_committed_and_not_the_base_it_took
 # SF2 (r2 M2) the expected head is not compared: work changed after review is merged

@@ -23,8 +23,8 @@ k crates/aibd/src/seat_worktree.rs '        return Ok(MergeBack::SettingsTouched
      a_commit_touching_provider_settings_is_not_merged_back
 # MS5 only the net change is read (a settings file added then removed slips through); the list is
 # names_brought's since 3.1 (merge_back and names_between share it)
-k crates/aibd/src/seat_worktree.rs '    args.push("^HEAD");' \
-     '    args.extend(["^HEAD", "--max-count=1"]); // knife' \
+k crates/aibd/src/seat_worktree.rs '    range.push("^HEAD");' \
+     '    range.extend(["^HEAD", "--max-count=1"]); // knife' \
      a_commit_touching_provider_settings_is_not_merged_back
 # MS6 the card is not a decide card
 k crates/aibd/src/slots.rs '        "seat.merge_settings" => Some(1),' \

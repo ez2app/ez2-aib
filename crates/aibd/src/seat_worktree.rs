@@ -1029,12 +1029,18 @@ pub fn names_between(
 }
 
 /// The one count of what `head` brings into the repository at `dir` ([`merge_back`]'s list and
-/// [`names_between`]'s): `git log --diff-merges=dense-combined --no-renames --name-only
-/// --format= -z <head> ^<each of not> ^HEAD`. Every commit to merge, renames as delete + add;
-/// `^HEAD` leaves out what the author's branch already has. A merge commit lists only the files
-/// that differ from every parent (18992 12-11: seats align with merge, never rebase, so a merge
-/// that takes the base in is the rule): a file brought unchanged from the base is not the seat's
-/// work, a conflict the seat solved its own way is. Sorted, each name once.
+/// [`names_between`]'s), in the range `<head> ^<each of not> ^HEAD` (`^HEAD`: what the author's
+/// branch already has is left out):
+/// - every commit but merges, against its one parent (`git log --no-merges --no-renames
+///   --name-only`; renames as delete + add);
+/// - every merge M against each parent after the first, `git diff M^k M` for k >= 2 (18992
+///   12-11: seats align with merge, never rebase, so such merges are the rule). A file brought
+///   unchanged from that side is not listed; a conflict the seat solved, and a change of that
+///   side the seat dropped (the result equal to its own side), are. Never against the first
+///   parent alone: that lists the whole base; never "different from every parent" only
+///   (dense-combined): that misses a dropped change, which merged back would undo the base's.
+///
+/// Sorted, each name once.
 fn names_brought(
     dir: &Path,
     hooks: &Path,
@@ -1042,27 +1048,45 @@ fn names_brought(
     not: &[&str],
 ) -> Result<Vec<String>, String> {
     let nots: Vec<String> = not.iter().map(|n| format!("^{n}")).collect();
+    let mut range = vec![head];
+    range.extend(nots.iter().map(String::as_str));
+    range.push("^HEAD");
     let mut args = vec![
         "log",
-        "--diff-merges=dense-combined",
+        "--no-merges",
         "--no-renames",
         "--name-only",
         "--format=",
         "-z",
-        head,
     ];
-    args.extend(nots.iter().map(String::as_str));
-    args.push("^HEAD");
-    let out = git(dir, hooks, &args)?;
-    let mut names: Vec<String> = out
-        .split('\0')
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(str::to_owned)
-        .collect();
+    args.extend(range.iter().copied());
+    let mut names = nul_names(&git(dir, hooks, &args)?);
+    let mut args = vec!["rev-list", "--merges", "--parents"];
+    args.extend(range.iter().copied());
+    let merges = git(dir, hooks, &args)?;
+    for line in merges.lines() {
+        let mut ids = line.split_whitespace();
+        let Some(merge) = ids.next() else {
+            continue;
+        };
+        for parent in ids.skip(1) {
+            let parent_diff = ["diff", "--no-renames", "--name-only", "-z", parent, merge];
+            let got = git(dir, hooks, &parent_diff)?;
+            names.extend(nul_names(&got));
+        }
+    }
     names.sort();
     names.dedup();
     Ok(names)
+}
+
+/// Names git wrote with `-z`.
+fn nul_names(out: &str) -> Vec<String> {
+    out.split('\0')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// What [`merge_back`] did.
@@ -1834,6 +1858,22 @@ mod tests {
             names_between(r.path(), &hooks, &claim, &done).unwrap(),
             vec!["b.txt", "shared.txt"],
             "reason: a_change_made_in_the_merge_not_counted"
+        );
+        // 18992 M1: the base changes a file the seat has; the seat's merge keeps its own old one
+        // (the base's change dropped: merged back, it would undo the base's)
+        commit_file(r.path(), "guard.txt");
+        pull(&["--no-edit"]);
+        std::fs::write(r.path().join("guard.txt"), "the base's second").unwrap();
+        g(r.path(), &["commit", "-q", "-a", "-m", "guard 2"]);
+        pull(&["--no-commit"]);
+        std::fs::write(tree.join("guard.txt"), "guard.txt").unwrap();
+        g(&tree, &["add", "-A"]);
+        g(&tree, &["commit", "-q", "--no-edit"]);
+        let done = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
+        assert_eq!(
+            names_between(r.path(), &hooks, &claim, &done).unwrap(),
+            vec!["b.txt", "guard.txt", "shared.txt"],
+            "reason: a_dropped_base_change_not_counted"
         );
     }
 
