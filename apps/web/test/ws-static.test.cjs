@@ -9120,7 +9120,9 @@ const shortcutChecks = (async () => {
       const reads = (t.match(/sessionStorage\.getItem\(\s*(?:KEY|'aib\.page_credential'|"aib\.page_credential")\s*\)|sessionStorage\s*\[|sessionStorage\.key\(|Object\.(?:keys|values|entries)\(\s*sessionStorage/g) || []).length;
       if (f === 'usercss.js') { if (reads !== 1 || !t.includes("  function rawCred() { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } }")) bad.push(f + ' ' + reads); }
       else if (reads) bad.push(f + ' ' + reads);
-      for (const m of t.matchAll(/Authorization(?:'|")?\s*[:=]\s*'Bearer ' \+ (\w+)/g)) if (!['t', 'token'].includes(m[1])) bad.push(f + ' bearer ' + m[1]);
+      for (const m of t.matchAll(/['"`]Bearer ['"`]\s*\+\s*([\w.]+)/g)) if (!['t', 'token'].includes(m[1])) bad.push(f + ' bearer ' + m[1]);
+      // t 一定是同一行剛從 token() 拿的
+      for (const m of t.matchAll(/^.*['"`]Bearer ['"`]\s*\+\s*t\b.*$/gm)) if (!/const t = token\(\);|^\s*if \(t\) h\.Authorization/.test(m[0])) bad.push(f + ' t? ' + m[0].trim().slice(0, 60));
     }
     ok(files.includes('usercss.js') && files.includes('ws.js') && files.includes('tree.js') && !bad.length, 'reason: credential_read_outside_one_place ' + bad.join()); }
   // 預覽頁沒有 token(碼過期、用過)不出配對畫面
