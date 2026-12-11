@@ -49,7 +49,8 @@ async fn the_style_is_the_built_in_pages_and_served_only_as_a_style() {
     put(&data.join("web-draft"), "body{--bg:#012}");
     assert_eq!(
         d.call("GET", "/user-draft.css", None, None).await.body,
-        "body{--bg:#012}"
+        "body{--bg:#012}",
+        "reason: draft_not_served"
     );
     assert!(
         d.call("GET", "/user.css", None, None).await.body.is_empty(),
