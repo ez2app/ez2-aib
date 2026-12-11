@@ -844,7 +844,8 @@ fn a_known_key_in_what_would_go_stops() {
         Stop {
             code: "key_in_what_would_go",
             exit: 30
-        }
+        },
+        "reason: key_in_row"
     );
     // in a file
     let mut f = Fake::new();
@@ -854,7 +855,8 @@ fn a_known_key_in_what_would_go_stops() {
         Stop {
             code: "key_in_what_would_go",
             exit: 30
-        }
+        },
+        "reason: key_in_file"
     );
     // fewer keys than the list says
     let mut l = list();

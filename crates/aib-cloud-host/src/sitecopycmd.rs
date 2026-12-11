@@ -610,7 +610,9 @@ pub fn argv(site: &Site, step: Step<'_>) -> Vec<String> {
             &site.site,
             &["find", &content, "-mindepth", "1", "-printf", "%y %s %P\\0"],
         ),
-        // afb95 s2 C1: no -h, so a link is a link and tar::check stops on it
+        // afb95 s2 C1: no -h, so a symbolic link is a link and tar::check stops on it. C2 (afb95
+        // 12-12): a symbolic link, a device, `..` or an absolute path stops at 30; a hard link is
+        // taken as its content (`--hard-dereference`), bounded by what the site's user may read.
         Step::Tar(_) => crate::site_push_host::in_site(
             site.ct,
             &site.site,
