@@ -28,8 +28,8 @@ kw() { python3 -I scripts/knife.py crates/aibd/src/work_audit.rs "$1" "$2" --exp
 
 # FBD1 (§1 跳過做法) a done on a task never claimed gets past the cell (and is refused only as
 # no_claim, not wrong_cell)
-kd '        if cell.as_deref() != Some(CODE) && !again {' \
-   '        if false && cell.as_deref() != Some(CODE) && !again {' \
+kd '        if kind != CODE && !again {' \
+   '        if false && kind != CODE && !again {' \
    skipping_the_claim_files_no_done_and_moves_nothing
 # FBD2 (§2 沒跑測試) a pass on a done with no test record is taken
 kd '        if let (true, Some(short)) = (pass, tk::runs_short(&runs)) {' \

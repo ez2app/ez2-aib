@@ -38,8 +38,8 @@ kd '        if now != head {' \
    '        if now != head && false {' \
    a_review_after_the_work_moved_is_refused_until_it_is_handed_in_again
 # FTK5 (§7 6) a fail does not send the task back
-kd '            Some(Move::new(&from, CODE, &writer))' \
-   '            Some(Move::new(&from, CODE, &writer)).filter(|_| false)' \
+kd '            let mv = Move::to_next(&from, &kind, fixed_next(w, CODE), &writer);' \
+   '            let mv = Move::to_next(&from, &kind, fixed_next(w, LOOKBACK), &writer);' \
    a_fail_sends_the_task_back_with_its_lines_and_the_third_time_asks
 # FTK6 (§7 6) the person is asked the first time a line is sent back, not the third
 kd '            .filter(|(n, t)| lines.contains(n) && *t >= SENT_BACK_ASK)' \
@@ -58,8 +58,8 @@ kd '        if c.head.as_deref() != Some(head.as_str()) {' \
    '        if c.head.as_deref() != Some(head.as_str()) && false {' \
    passes_count_on_the_current_head_and_merge_expects_it
 # FTK10 (2.2 r3 §2) every done asks review at once: the small item is not reviewed as one
-kd '            if !matches!(cell.as_deref(), Some(REVIEW) | Some(LOOKBACK)) {' \
-   '            if !matches!(cell.as_deref(), Some(REVIEW) | Some(LOOKBACK)) && false {' \
+kd '        .all(|o| o.kind.as_deref().is_some_and(|k| UNIT_HANDED.contains(&k)))' \
+   '        .all(|o| o.kind.as_deref().is_some_and(|k| UNIT_HANDED.contains(&k)) || true)' \
    a_small_item_is_reviewed_once_its_last_task_hands_in
 
 # FTK11 (§7 9, R29) a form with AIB's own field in it is read as another shape, not refused as one

@@ -1350,6 +1350,19 @@ pub struct TicketExtra {
     pub need: Option<i64>,
     pub check: Option<NewCheck>,
     pub step: Option<StepWrite>,
+    /// What a review ticket reviews (2.2: the cell the task is in says).
+    pub review: ReviewOf,
+}
+
+/// What a review ticket reviews (FLOW 2.2 §2): a done by another seat (審成果, the default),
+/// the claim's plan before any done (審做法: no done needed), or the writer's own done (自查:
+/// the writer files it).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ReviewOf {
+    #[default]
+    Done,
+    Plan,
+    SelfCheck,
 }
 
 /// Why a write of items, tickets or roles was refused. Nothing of the write is in the file;
@@ -2759,12 +2772,16 @@ fn may_file_in(
     item: &str,
     kind: TicketKind,
     filer: &Filer,
+    review: ReviewOf,
 ) -> rusqlite::Result<Option<FlowRefused>> {
     if let Filer::Seat(seat) = filer {
-        let named = match kind {
-            TicketKind::Claim | TicketKind::Done => seats_in(c, item, Role::Write)?,
-            TicketKind::Review => seats_in(c, item, Role::Review)?,
-            TicketKind::Verdict => Vec::new(),
+        let named = match (kind, review) {
+            (TicketKind::Claim | TicketKind::Done, _) => seats_in(c, item, Role::Write)?,
+            (TicketKind::Review, ReviewOf::SelfCheck) => seats_in(c, item, Role::Write)?,
+            (TicketKind::Review, ReviewOf::Done | ReviewOf::Plan) => {
+                seats_in(c, item, Role::Review)?
+            }
+            (TicketKind::Verdict, _) => Vec::new(),
         };
         if !named.contains(seat) {
             return Ok(Some(FlowRefused::NotAssigned));
@@ -2772,10 +2789,13 @@ fn may_file_in(
     }
     let who = filer.who();
     if kind == TicketKind::Review {
-        match latest_done_in(c, item)? {
-            None => return Ok(Some(FlowRefused::NoDoneTicket)),
-            Some(d) if d.who == who => return Ok(Some(FlowRefused::ReviewerIsAuthor)),
-            Some(_) => {}
+        match (latest_done_in(c, item)?, review) {
+            (_, ReviewOf::Plan) => {}
+            (None, _) => return Ok(Some(FlowRefused::NoDoneTicket)),
+            (Some(d), ReviewOf::Done) if d.who == who => {
+                return Ok(Some(FlowRefused::ReviewerIsAuthor));
+            }
+            (Some(_), _) => {}
         }
     }
     Ok(None)
@@ -3546,7 +3566,7 @@ impl FlowDb {
             let Some(item) = found else {
                 return refused(tx, &key, keep, FlowRefused::ItemMissing);
             };
-            if let Some(r) = may_file_in(&tx, &item.id, t.kind, &filer)? {
+            if let Some(r) = may_file_in(&tx, &item.id, t.kind, &filer, extra.review)? {
                 return refused(tx, &key, keep, r);
             }
             let who = filer.who().to_owned();
@@ -3906,8 +3926,20 @@ impl FlowDb {
         kind: TicketKind,
         filer: &Filer,
     ) -> Result<Option<FlowRefused>> {
+        self.may_file_as(item, kind, filer, ReviewOf::Done)
+    }
+
+    /// [`FlowDb::may_file`] for a review of `review` (2.2: 審做法 needs no done, 自查 is the
+    /// writer's).
+    pub fn may_file_as(
+        &self,
+        item: &str,
+        kind: TicketKind,
+        filer: &Filer,
+        review: ReviewOf,
+    ) -> Result<Option<FlowRefused>> {
         let c = self.read()?;
-        Ok(may_file_in(&c, item, kind, filer)?)
+        Ok(may_file_in(&c, item, kind, filer, review)?)
     }
 
     /// The item's last step move, if it has any.
@@ -4228,6 +4260,20 @@ impl FlowDb {
             |r| r.get(0),
         )
         .optional()?)
+    }
+
+    /// Whether a small item's review was sent with the step `step` (the step that took its task
+    /// to that review, 18992 L1): 驗收 waits for it (18992 L3, aeb5c N2).
+    pub fn called_at(&self, step: &str) -> Result<bool> {
+        let c = self.read()?;
+        let sent: Option<i64> = c
+            .query_row(
+                "SELECT 1 FROM review_calls WHERE step = ?1",
+                params![step],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(sent.is_some())
     }
 
     /// The review calls of a small item (`unit`) sent, in order: (cell, round).
@@ -5761,6 +5807,7 @@ mod tests {
                 backfill: None,
                 gate: None,
             }),
+            review: ReviewOf::Done,
         };
         let w = db
             .file_ticket_with(t("c1"), Filer::Person, extra, key("c1", "c1"), keep, |r| {
@@ -5789,6 +5836,7 @@ mod tests {
                 backfill: None,
                 gate: None,
             }),
+            review: ReviewOf::Done,
         };
         let w = db
             .file_ticket_with(t("c2"), Filer::Person, stale, key("c2", "c2"), keep, |r| {

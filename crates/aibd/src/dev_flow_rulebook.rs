@@ -22,7 +22,9 @@
 //! The words of the built-in sentences are [`WORDS`] here, four languages each (R22), the same
 //! as `docs/i18n/GLOSSARY-aib2.json` has them (`tests::every_word_is_in_the_glossary_as_here`).
 
-use aib_store::flow::{BackfillRow, Cell, ItemRow, Line, Row8, Rule, RulebookRow, Scope, Snapshot};
+use aib_store::flow::{
+    BackfillRow, Cell, ItemRow, Line, Row8, Rule, RulebookRow, Scope, Snapshot, TicketRow,
+};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -844,7 +846,7 @@ pub fn tasks_of(snap: &Snapshot) -> Vec<(String, String)> {
 
 /// A key as a kind: the kind of the cell of that key in `cells`, else the key (a built-in
 /// cell's key is its kind).
-fn kind_in(key: &str, cells: &[&[Cell]]) -> String {
+pub fn kind_in(key: &str, cells: &[&[Cell]]) -> String {
     cells
         .iter()
         .find_map(|cs| cs.iter().find(|c| c.key == key))
@@ -870,9 +872,16 @@ fn verdict_of(body: &str) -> Option<String> {
     v["verdict"].as_str().map(str::to_owned)
 }
 
-/// A task the person accepted: its latest verdict is `ok`.
+/// A verdict that names a cell: a 你審 cell's 對 or 不對 (18992 L3).
+fn names_cell(body: &str) -> bool {
+    serde_json::from_str::<Value>(body).is_ok_and(|v| v.get("cell").is_some())
+}
+
+/// A task the person accepted: its latest verdict is `ok` (a 你審 cell's 對 names its `cell`,
+/// 18992 L3: that is not the 驗收).
 fn accepted(snap: &Snapshot, task: &str) -> bool {
-    let last = snap.verdicts.iter().rev().find(|t| t.item == task);
+    let of_task = |t: &&TicketRow| t.item == task && !names_cell(&t.body);
+    let last = snap.verdicts.iter().rev().find(of_task);
     last.and_then(|t| verdict_of(&t.body)).as_deref() == Some("ok")
 }
 
@@ -1040,9 +1049,13 @@ pub fn counted(needs: &[Need]) -> (Vec<String>, String) {
     (items, sha)
 }
 
-/// The kinds this build's step machine walks (3.1's cells): a 補審 of another kind is kept and
-/// shown, and holds nothing until the machine walks it (2.2 碼: 審做法, 自查, 你審 are 3.x's).
-pub const RUN_KINDS: [&str; 1] = ["review_other"];
+/// The kinds this build's step machine walks: all four reviews (2.2: 審做法, 自查, 審成果, 你審).
+pub const RUN_KINDS: [&str; 4] = [
+    "review_plan",
+    "review_self",
+    "review_other",
+    "review_person",
+];
 
 /// `pending_backfills(unit)` (18992 L2, 2.2 做法 §0: step, 驗收, page ask it): the
 /// 補審 of the small item `minor` and its tasks that no step walked through yet: a step that

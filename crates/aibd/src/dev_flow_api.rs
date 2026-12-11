@@ -111,7 +111,9 @@ use crate::dev_flow::{
 use crate::dev_flow_resource::Step;
 use crate::dev_flow_resume::{marks, progress_of, Note};
 use crate::dev_flow_rulebook as rb;
-use crate::dev_flow_steps::{Filing, Prepared, Steps, Stop};
+use crate::dev_flow_steps::{
+    cell_now, Filing, Prepared, Steps, Stop, MINOR_ACCEPT, REVIEW, REVIEW_PERSON,
+};
 use crate::guard::{request_id, Caller};
 use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
@@ -445,14 +447,18 @@ pub fn accept_object(project: &str, item: &str, done_sha: &str) -> String {
 
 /// What the owner approves for the verdict 對, made by aibd from the file (afb95 M1): the item,
 /// the verdict, and its latest done ticket's id and whole SHA-256 (afb95 1.2 碼 N1: a later done
-/// ticket with the same text is another ticket). Never a word of the page's.
-fn accept_params(item: &str, done_id: &str, done_sha: &str) -> Vec<u8> {
-    let p = json!({
+/// ticket with the same text is another ticket). Never a word of the page's. A 你審 cell's 對
+/// (18992 L3) names its cell too: the small item's 驗收 is never approved by it, nor it by that.
+fn accept_params(item: &str, done_id: &str, done_sha: &str, cell: Option<&str>) -> Vec<u8> {
+    let mut p = json!({
         "item": item,
         "verdict": VERDICT_OK,
         "done_ticket": done_id,
         "done_ticket_sha256": done_sha,
     });
+    if let Some(c) = cell {
+        p["cell"] = json!(c);
+    }
     serde_json::to_vec(&p).unwrap_or_default()
 }
 
@@ -463,12 +469,13 @@ pub(crate) fn accept_ask(
     done_id: &str,
     done_sha: &str,
     by: &str,
+    cell: Option<&str>,
 ) -> Ask {
     Ask {
         category: Category::ProjectRuling,
         operation: OP_ACCEPT,
         resource: accept_object(project, &item.name, done_sha),
-        params: accept_params(&item.id, done_id, done_sha),
+        params: accept_params(&item.id, done_id, done_sha, cell),
         by: by.to_owned(),
     }
 }
@@ -1117,6 +1124,9 @@ struct AcceptBody {
     /// What the person saw (the person's own words).
     #[serde(default)]
     saw: Option<String>,
+    /// The gate this verdict passes (18992 L3): the key of the 你審 cell the task waits in, or
+    /// `minor_accept`, the small item's own 驗收.
+    cell: String,
     idem_key: String,
 }
 
@@ -1124,7 +1134,7 @@ const ADD_TAKES: &str = "type, project, parent, name, how_to_test, est_min, idem
 const EDIT_TAKES: &str = "type, item, rev, name, how_to_test, est_min, tests, idem_key";
 const FILE_TAKES: &str = "type, item, kind, body, need_gb, idem_key";
 const ASSIGN_TAKES: &str = "type, item, role, seat, cancel, idem_key";
-const ACCEPT_TAKES: &str = "type, item, verdict, ticket, lines, saw, idem_key";
+const ACCEPT_TAKES: &str = "type, item, verdict, ticket, lines, saw, cell, idem_key";
 const MOVE_TAKES: &str = "type, item, parent, position, tree_rev, idem_key";
 const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
 const RECHECK_TAKES: &str = "type, item, idem_key";
@@ -1907,6 +1917,57 @@ fn step_back(db: &FlowDb, b: &SendBackRow) -> Step {
     }
 }
 
+/// 18992 L3: `minor_accept` while a task of the small item waits in 你審, or in a small item's
+/// review sent and not passed yet (aeb5c N2: 驗收 waits for it); a 你審 key that is not the
+/// cell the task is in now: the 409 `not_waiting_on_this`, with what the small item waits on.
+fn not_waiting(db: &FlowDb, item: &ItemRow, cell: &str) -> aib_store::Result<Option<Value>> {
+    let snap = db.snapshot()?;
+    let minor = item.parent.clone().unwrap_or_else(|| item.id.clone());
+    let mut waits = Vec::new();
+    if cell == MINOR_ACCEPT {
+        for (t, m) in rb::tasks_of(&snap) {
+            if m != minor {
+                continue;
+            }
+            let Some((key, kind, step)) = cell_now(db, &snap, &t)? else {
+                continue;
+            };
+            let review_out = kind == REVIEW && db.called_at(&step)?;
+            if kind == REVIEW_PERSON || review_out {
+                waits.push(json!({ "item": t, "cell": key }));
+            }
+        }
+    } else {
+        let now = cell_now(db, &snap, &item.id)?;
+        let here = now
+            .as_ref()
+            .is_some_and(|(key, kind, _)| key == cell && kind == REVIEW_PERSON);
+        if !here {
+            let key = now.map(|(key, _, _)| key);
+            waits.push(json!({ "item": item.id, "cell": key }));
+        }
+    }
+    if waits.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(json!({
+        "code": "not_waiting_on_this",
+        "message": "the small item does not wait on this gate now",
+        "cell": cell,
+        "waits": waits,
+    })))
+}
+
+/// The task the person passed in a 你審 cell goes on (the step machine); not there any more,
+/// it is only logged: the verdict stands.
+fn passed_on(steps: &Steps, item: &str, cell: &str) {
+    match steps.person_passed(item, cell) {
+        Ok(true) => {}
+        Ok(false) => tracing::info!(item = %item, "dev-flow: 你審 passed; the task had moved"),
+        Err(e) => tracing::warn!(error = %e, "dev-flow: 你審 passed; the step not written"),
+    }
+}
+
 /// The step back written by the step machine; not there, or the task not in a review step
 /// (held for space, say), it is only logged: the 不對 stands and the page shows it.
 fn moved_back(steps: &Steps, step: &Step) {
@@ -2052,6 +2113,10 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
     if !id_ok(&b.item) || ticket_bad {
         return Err(bad("invalid_request", "item is an id, ticket a ticket"));
     }
+    let minor_accept = b.cell == MINOR_ACCEPT;
+    if !minor_accept && !rb::key_reads(&b.cell) {
+        return Err(bad("cell", "cell is minor_accept or the key of a 你審 cell"));
+    }
     // 甲段其餘 §E: 不對 names the lines that failed and what was seen; 對 names neither
     let failed = match verdict {
         Verdict::Fail => Some(failed_of(b.lines, b.saw)?),
@@ -2079,6 +2144,11 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
         return Ok(with_request_id(status, v));
     };
     let done_sha = sha256_hex(&done.body);
+    // 18992 L3: the gate this verdict names is the one the small item waits on now
+    if let Some(v) = not_waiting(&db, &item, &b.cell).map_err(read_failed)? {
+        return Ok(with_request_id(StatusCode::CONFLICT, v));
+    }
+    let person_cell = (!minor_accept).then_some(b.cell.as_str());
     let mut t = NewTicket {
         id: fresh.id,
         item: item.id.clone(),
@@ -2118,16 +2188,25 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
         .map_err(read_failed)?
         .map(|p| p.name)
         .unwrap_or_default();
-    let ask = accept_ask(&project, &item, &done.id, &done_sha, &who.by);
+    let ask = accept_ask(&project, &item, &done.id, &done_sha, &who.by, person_cell);
     let said = window_said(cx.window, b.ticket.as_deref(), &ask);
     if said == WindowSaid::Approved {
-        t.body = json!({
+        let mut v = json!({
             "verdict": VERDICT_OK,
             "done_ticket": done.id,
             "done_ticket_sha256": done_sha,
-        })
-        .to_string();
-        return write_verdict(&db, cx.store, t, done.id, key);
+        });
+        if let Some(c) = person_cell {
+            v["cell"] = json!(c);
+        }
+        t.body = v.to_string();
+        let written = write_verdict(&db, cx.store, t, done.id, key);
+        // 18992 L3: the 你審 cell passed, its task goes on (to lookback); 驗收 is still to come
+        let ok = matches!(&written, Ok((StatusCode::OK, _)));
+        if let (Some(c), true, Some(steps)) = (person_cell, ok, &cx.steps) {
+            passed_on(steps, &item.id, c);
+        }
+        return written;
     }
     let (status, v) = window_answer(&said, &ask, &done_sha);
     if window_kept(&said) == KeptUnderKey::Yes {
@@ -3714,7 +3793,39 @@ mod tests {
                 AT.to_owned(),
             )
             .expect("create");
-            text(&v["project"]["id"])
+            let p = text(&v["project"]["id"]);
+            self.quiet_book(&p, aib_store::flow::RULEBOOK_FAST);
+            p
+        }
+
+        /// 3.1's tests walk 3.1's cells (claim → code → review_other → lookback), which are
+        /// 快速通道's (一般開發 has 審做法 after the claim since 2.2 walks it): the project names
+        /// `rulebook` as its row is written, no event and no request of the page's (the same
+        /// project again: the first row).
+        fn quiet_book(&self, project: &str, rulebook: &str) {
+            let id = format!("{ASSIGN_ID_PREFIX}quiet_{}", rulebook.replace(':', "_"));
+            let row = Row8::Assign(AssignRow {
+                id: format!("{id}_{project}"),
+                project: project.to_owned(),
+                target: project.to_owned(),
+                rulebook: Some(rulebook.to_owned()),
+                by: PAGE.to_owned(),
+                at: AT.to_owned(),
+            });
+            let key = ReqKey {
+                who: PAGE.to_owned(),
+                req_key: format!("{id}_{project}"),
+                body_sha: id.clone(),
+                at: AT.to_owned(),
+            };
+            let w = self.db.plan_write(key, |_| None, move |_| Ok(vec![row]), |_| String::new());
+            if let Ok(Wrote::New(rows)) = w {
+                for r in rows {
+                    if let Row8::Assign(a) = r {
+                        self.db.mark_journaled(FlowTable::Assigns, a.id).expect("marked");
+                    }
+                }
+            }
         }
 
         /// A project with one item; `write` writes it, `review` review it.
@@ -3910,9 +4021,16 @@ mod tests {
         json!({ "type": ITEM_ASSIGN, "item": item, "role": role, "seat": seat, "idem_key": key })
     }
 
-    /// A verdict; 不對 names line 1 (an item `add` makes has that one line) and what was seen.
+    /// A verdict on the small item's own 驗收 (`minor_accept`, 18992 L3); 不對 names line 1 (an
+    /// item `add` makes has that one line) and what was seen.
     fn accept(item: &str, verdict: &str, key: &str) -> Value {
-        let mut b = json!({ "type": ACCEPT, "item": item, "verdict": verdict, "idem_key": key });
+        let mut b = json!({
+            "type": ACCEPT,
+            "item": item,
+            "verdict": verdict,
+            "cell": MINOR_ACCEPT,
+            "idem_key": key,
+        });
         if verdict == VERDICT_NOT_OK {
             b["lines"] = json!([1]);
             b["saw"] = json!(SAW);
@@ -3927,6 +4045,7 @@ mod tests {
             "verdict": VERDICT_NOT_OK,
             "lines": lines,
             "saw": saw,
+            "cell": MINOR_ACCEPT,
             "idem_key": key,
         })
     }
@@ -4171,7 +4290,7 @@ mod tests {
         assert!(h.backs(&item).is_empty() && h.told().is_none());
         // aibd's own window with no owner check started here: no window either
         let row = h.db.item(&item).expect("read").expect("item");
-        let ask = accept_ask(PROJECT_NAME, &row, "dft_x", "ab", BY);
+        let ask = accept_ask(PROJECT_NAME, &row, "dft_x", "ab", BY, None);
         assert!(matches!(AibdWindow.ask(&ask), Asked::Unavailable(_)));
         // the verdict 不對 asks no window
         ok(h.page(&accept(&item, VERDICT_NOT_OK, "v3")));
@@ -4461,7 +4580,7 @@ mod tests {
         // what the window binds: the item, the verdict, the done ticket's id and whole hash
         let row = h.db.item(&item).expect("read").expect("item");
         let done_id = h.db.latest_done(&item).expect("read").expect("done").id;
-        let ask = accept_ask(PROJECT_NAME, &row, &done_id, &sha256_hex(newer), BY);
+        let ask = accept_ask(PROJECT_NAME, &row, &done_id, &sha256_hex(newer), BY, None);
         let params: Value = serde_json::from_slice(&ask.params).expect("params");
         let want = json!({
             "item": item,
@@ -5476,7 +5595,7 @@ mod tests {
             json!({ "kind": "checked", "value": HEAD_1 })
         );
         assert_eq!(fields["previous_open"]["value"], json!([]));
-        assert_eq!(fields["ruleset"]["value"]["ruleset"], "builtin:general");
+        assert_eq!(fields["ruleset"]["value"]["ruleset"], RULEBOOK_FAST);
         // no step machine: 503, nothing filed
         let cx = Cx {
             steps: None,
@@ -6406,7 +6525,11 @@ mod tests {
         let h = here();
         let item = h.item(&[A], &[B]);
         let project = h.db.item(&item).expect("read").expect("item").project;
-        let v = ok(h.page(&rb_edit(1, &code_changed(h.cells()), "e1")));
+        h.quiet_book(&project, GENERAL);
+        // 2.2 walks 審做法 after the claim: left out here, the claim goes on to 寫程式
+        let mut cells = code_changed(h.cells());
+        cells.remove(place(&cells, "review_plan"));
+        let v = ok(h.page(&rb_edit(1, &cells, "e1")));
         assert_eq!(v["version"]["version"], 2, "reason: not_a_new_version");
         assert_eq!(h.latest(), 2);
         let again = crate::dev_flow::open_at(h.db.path()).expect("reason: not_reopened");
@@ -6898,8 +7021,9 @@ mod tests {
     }
 
     /// 一般開發's cells as the page sends them, review_plan taken out (version 2 written), and
-    /// with it put back after 寫做法 (the page's next send).
+    /// with it put back after 寫做法 (the page's next send); the project follows 一般開發.
     fn review_plan_out_and_back(h: &Here) -> Vec<Value> {
+        h.quiet_book(&h.project(), GENERAL);
         let mut cells = h.cells();
         let rp = cells.remove(place(&cells, "review_plan"));
         ok(h.page(&rb_edit(1, &cells, "out")));
@@ -7057,13 +7181,17 @@ mod tests {
     fn a_review_taken_out_is_not_walked_by_the_next_done() {
         let h = here();
         let item = h.item(&[A], &[B]);
+        h.quiet_book(&h.project(), GENERAL);
+        let mut cells = h.cells();
+        cells.remove(place(&cells, "review_plan"));
+        ok(h.page(&rb_edit(1, &cells, "e0")));
         ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
         let none: Vec<Value> = h
             .cells()
             .into_iter()
             .filter(|c| c["key"] != "review_other")
             .collect();
-        ok(h.page(&rb_edit(1, &none, "e1")));
+        ok(h.page(&rb_edit(2, &none, "e1")));
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
         assert_eq!(
             h.cell(&item).as_deref(),
@@ -7083,12 +7211,12 @@ mod tests {
     fn a_review_put_back_before_work_asks_first_and_is_counted_again() {
         let h = here();
         let (minor, t) = h.minor("Fruit", &[A]);
+        let cells = review_plan_out_and_back(&h);
         ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
         let other = h.another("Plum Crate", &[C], &[B]);
         ok(h.seat(C, &file(&other, "claim", "mine", "c2")));
         ok(h.seat(C, &file(&other, "done", DONE_TEXT, "d2")));
         h.accepted(&other, "v1");
-        let cells = review_plan_out_and_back(&h);
         let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
         assert_eq!(count["backfill"], 1, "reason: not_counted {count}");
         assert_eq!(
@@ -7127,8 +7255,8 @@ mod tests {
         let h = here();
         let (_, t) = h.minor("Fruit", &[A]);
         let (_, u) = h.minor("Nuts", &[C]);
-        ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
         let cells = review_plan_out_and_back(&h);
+        ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
         let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
         assert_eq!(count["backfill"], 1);
         ok(h.seat(C, &file(&u[0], "claim", "mine", "c2")));
@@ -7149,9 +7277,9 @@ mod tests {
         let h = here();
         let first = h.item(&[A], &[B]);
         let later = h.another("Plum Crate", &[C], &[B]);
+        let cells = review_plan_out_and_back(&h);
         ok(h.seat(A, &file(&first, "claim", "mine", "c1")));
         ok(h.seat(A, &file(&first, "done", DONE_TEXT, "d1")));
-        let cells = review_plan_out_and_back(&h);
         let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
         assert_eq!(count["items"], json!([first]));
         h.accepted(&first, "v1");
@@ -7172,8 +7300,10 @@ mod tests {
     fn a_waiting_small_item_gets_its_backfill_at_once_and_waits_for_it() {
         let h = here();
         let (minor, t) = h.minor("Fruit", &[A, C]);
+        h.quiet_book(&h.project(), GENERAL);
         let mut cells = h.cells();
         let ro = cells.remove(place(&cells, "review_other"));
+        cells.remove(place(&cells, "review_plan"));
         ok(h.page(&rb_edit(1, &cells, "e1")));
         for (task, w, k) in [(&t[0], A, "1"), (&t[1], C, "2")] {
             ok(h.seat(w, &file(task, "claim", "mine", &format!("c{k}"))));
@@ -7455,8 +7585,8 @@ mod tests {
         let id = text(&ok(h.page(&body))["written"][0]["rulebook"]["id"]);
         let (minor, t) = h.minor("Fruit", &[A]);
         ok(h.page(&on_item(&minor, Some(id.as_str()), "a1")));
-        ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
         ok(h.page(&book_delete(&id, Some(RULEBOOK_FAST), "d1")));
+        ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
         let count = ok(h.page(&dry(book_undelete(&id, "u0"))));
         assert_eq!(
             count["items"],
@@ -7475,5 +7605,292 @@ mod tests {
         let snap = h.db.snapshot().expect("snapshot");
         assert_eq!(snap.backfills.len(), 1);
         assert_eq!(snap.backfills[0].cell, "review_plan");
+    }
+
+    // ---- 2.2 碼: the other reviews walked (做法 r3 §2, §4; 18992 L3; aeb5c r3 L1, L1-L3, N1,
+    // N2; afb95 N2) ----
+
+    use crate::dev_flow_steps::{PLAN, PLAN_KEY_PREFIX, REVIEW_PLAN, REVIEW_SELF, SELF_KEY_PREFIX};
+
+    impl Here {
+        /// The cells of a small item's reviews sent, in order.
+        fn calls(&self, minor: &str) -> Vec<String> {
+            let calls = self.db.review_calls(minor).expect("read");
+            calls.into_iter().map(|(cell, _)| cell).collect()
+        }
+    }
+
+    /// 2.2 審做法 (r3 §2): on 一般開發 the plan is reviewed after the claim, by the review list
+    /// (the writer's review is not taken); a fail sends it back to 寫做法 and tells the writer;
+    /// the claim filed again is reviewed again, and a pass takes it on to 寫程式.
+    #[test]
+    fn a_plan_is_reviewed_after_the_claim_and_a_fail_sends_it_back_to_plan() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        h.quiet_book(&h.project(), GENERAL);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(REVIEW_PLAN),
+            "reason: plan_not_reviewed"
+        );
+        assert!(h.notes.to(PLAN_KEY_PREFIX).iter().any(|s| s == B));
+        let r = h.seat(A, &file(&item, "review", "my own", "a1"));
+        assert_eq!(code(&r).1, "not_assigned", "reason: writer_reviewed_its_plan");
+        ok(h.seat(B, &fail(&item, "f1")));
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(PLAN),
+            "reason: fail_not_back_to_plan"
+        );
+        assert!(
+            h.notes.to(BACK_KEY_PREFIX).iter().any(|s| s == A),
+            "reason: writer_not_told"
+        );
+        ok(h.seat(A, &file(&item, "claim", "mine again", "c2")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW_PLAN));
+        ok(h.seat(B, &file(&item, "review", "a plan", "p2")));
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE));
+    }
+
+    /// 2.2 嚴格 (aeb5c L3, 18992 L3, aeb5c r3 L1 for one task): the done goes to 自查, filed by
+    /// its writer (a reviewer's is not taken); then 審成果; only once that passed, 你審. There a
+    /// seat's ticket is 403 person_only and the 驗收 (minor_accept) 409 not_waiting_on_this,
+    /// until the person passes 你審 on the page (the window, naming the cell): 回頭看, and only
+    /// then the 驗收.
+    #[test]
+    fn a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        h.quiet_book(&h.project(), RULEBOOK_STRICT);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(B, &file(&item, "review", "a plan", "p1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(REVIEW_SELF),
+            "reason: self_check_not_walked"
+        );
+        assert!(h.notes.to(SELF_KEY_PREFIX).iter().any(|s| s == A));
+        let r = h.seat(B, &file(&item, "review", "not mine", "s0"));
+        assert_eq!(code(&r).1, "not_assigned", "reason: a_reviewer_checked_for_the_writer");
+        ok(h.seat(A, &file(&item, "review", "checked", "s1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
+        ok(h.seat(B, &file(&item, "review", "looks right", "v1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW), "reason: one_pass_moved_it");
+        ok(h.seat(C, &file(&item, "review", "looks right", "v2")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW_PERSON));
+        for (seat, kind, key) in [(A, "done", "x1"), (B, "review", "x2")] {
+            let r = h.seat(seat, &file(&item, kind, DONE_TEXT, key));
+            assert_eq!(
+                code(&r),
+                (StatusCode::FORBIDDEN, "person_only".to_owned()),
+                "reason: a_seat_passed_the_person {kind}"
+            );
+        }
+        let r = h.page(&accept(&item, VERDICT_OK, "m1"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::CONFLICT, "not_waiting_on_this".to_owned()),
+            "reason: accepted_past_the_person"
+        );
+        let mut body = accept(&item, VERDICT_OK, "rp1");
+        body["cell"] = json!(REVIEW_PERSON);
+        let t = asked(h.page(&body));
+        ok(h.page(&with_ticket(&body, &t)));
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(LOOKBACK),
+            "reason: the_person_cell_not_passed"
+        );
+        h.accepted(&item, "m2");
+    }
+
+    /// aeb5c r3 L1 (2.2 r3 §2): 嚴格, a small item of three tasks: 審做法 once, on the first;
+    /// each done goes to its own 自查; the last 自查 passing sends one review, 審成果 only; 你審
+    /// only once that passed.
+    #[test]
+    fn after_the_last_hand_in_the_small_items_reviews_go_one_at_a_time() {
+        let h = here();
+        let (minor, t) = h.minor("Fruit", &[A, C, D]);
+        h.quiet_book(&h.project(), RULEBOOK_STRICT);
+        ok(h.page(&assign(&t[2], "review", C, "r-more")));
+        let writers = [A, C, D];
+        for (n, task) in t.iter().enumerate() {
+            ok(h.seat(writers[n], &file(task, "claim", "mine", &format!("c{n}"))));
+            if n == 0 {
+                assert_eq!(h.cell(task).as_deref(), Some(REVIEW_PLAN));
+                ok(h.seat(B, &file(task, "review", "a plan", "p0")));
+            }
+            assert_eq!(h.cell(task).as_deref(), Some(CODE), "reason: plan_twice {n}");
+        }
+        for (n, task) in t.iter().enumerate() {
+            ok(h.seat(writers[n], &file(task, "done", DONE_TEXT, &format!("d{n}"))));
+            assert_eq!(h.cell(task).as_deref(), Some(REVIEW_SELF));
+            ok(h.seat(writers[n], &file(task, "review", "checked", &format!("s{n}"))));
+        }
+        assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(LOOKBACK));
+        assert_eq!(h.cell(&t[2]).as_deref(), Some(REVIEW));
+        assert_eq!(h.calls(&minor), [REVIEW], "reason: not_one_cell_at_a_time");
+        ok(h.seat(B, &file(&t[2], "review", "looks right", "v1")));
+        ok(h.seat(C, &file(&t[2], "review", "looks right", "v2")));
+        assert_eq!(h.cell(&t[2]).as_deref(), Some(REVIEW_PERSON));
+        assert_eq!(h.calls(&minor), [REVIEW, REVIEW_PERSON]);
+    }
+
+    /// aeb5c N2 (2.2 §2 test 13, the API walk): 審成果 passed, the second task sent back and
+    /// handed in again: a second review is sent (review_calls 2), and the small item's 驗收
+    /// waits for each review sent (409 not_waiting_on_this).
+    #[test]
+    fn a_task_sent_back_after_review_hands_in_to_a_second_review_and_accept_waits() {
+        let h = here();
+        let (minor, t) = h.minor("Fruit", &[A, C]);
+        for task in &t {
+            ok(h.page(&assign(task, "review", D, &format!("r-d-{task}"))));
+        }
+        ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
+        ok(h.seat(C, &file(&t[1], "claim", "mine", "c2")));
+        ok(h.seat(A, &file(&t[0], "done", DONE_TEXT, "d1")));
+        ok(h.seat(C, &file(&t[1], "done", DONE_TEXT, "d2")));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(REVIEW));
+        let waits = (StatusCode::CONFLICT, "not_waiting_on_this".to_owned());
+        assert_eq!(code(&h.page(&accept(&t[0], VERDICT_OK, "m1"))), waits);
+        ok(h.seat(B, &file(&t[1], "review", "looks right", "v1")));
+        ok(h.seat(D, &file(&t[1], "review", "looks right", "v2")));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(LOOKBACK));
+        ok(h.page(&accept(&t[1], VERDICT_NOT_OK, "n1")));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(CODE));
+        h.repo.commit(HEAD_2);
+        ok(h.seat(C, &file(&t[1], "done", DONE_TEXT, "d3")));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(REVIEW), "reason: not_reviewed_again");
+        assert_eq!(h.calls(&minor).len(), 2, "reason: no_second_review");
+        assert_eq!(
+            code(&h.page(&accept(&t[0], VERDICT_OK, "m2"))),
+            waits,
+            "reason: accepted_before_the_review"
+        );
+    }
+
+    /// aeb5c L1 (2.2 §2 test 9): three tasks of a small item in 寫程式, 審做法 put back before
+    /// them: N = 1 and one 補審 row; the first task that steps walks it, the other two do not;
+    /// passed, it is pending no more.
+    #[test]
+    fn three_tasks_behind_a_review_put_back_count_once_and_the_first_to_step_walks_it() {
+        let h = here();
+        let (minor, t) = h.minor("Fruit", &[A, C, D]);
+        let cells = review_plan_out_and_back(&h);
+        let writers = [A, C, D];
+        for (n, task) in t.iter().enumerate() {
+            ok(h.seat(writers[n], &file(task, "claim", "mine", &format!("c{n}"))));
+        }
+        let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
+        assert_eq!(count["backfill"], 1, "reason: counted_by_task {count}");
+        assert_eq!(count["items"], json!([minor]));
+        ok(h.page(&confirmed(rb_edit(2, &cells, "e3"), &count)));
+        let snap = h.db.snapshot().expect("snapshot");
+        assert_eq!(snap.backfills.len(), 1, "reason: a_backfill_a_task");
+        ok(h.seat(A, &file(&t[0], "done", DONE_TEXT, "d0")));
+        assert_eq!(
+            h.cell(&t[0]).as_deref(),
+            Some(REVIEW_PLAN),
+            "reason: the_first_did_not_walk_it"
+        );
+        for n in 1..3 {
+            ok(h.seat(writers[n], &file(&t[n], "done", DONE_TEXT, &format!("d{n}"))));
+            let cell = h.cell(&t[n]);
+            assert_ne!(cell.as_deref(), Some(REVIEW_PLAN), "reason: walked_twice {n}");
+        }
+        ok(h.seat(B, &file(&t[0], "review", "a plan", "p0")));
+        let snap = h.db.snapshot().expect("snapshot");
+        assert!(
+            rb::pending_backfills(&snap, &minor).is_empty(),
+            "reason: still_pending"
+        );
+    }
+
+    /// aeb5c L2 (2.2 §2 test 11): 審做法 dragged after 寫程式, a task past 寫做法; 全部回到預設
+    /// puts it back before the task: the dry run says 1, the restore without the confirmation
+    /// is 409, with it the default is written.
+    #[test]
+    fn a_restore_of_the_default_that_puts_a_review_before_work_asks_first() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        h.quiet_book(&h.project(), GENERAL);
+        let mut cells = h.cells();
+        let rp = cells.remove(place(&cells, "review_plan"));
+        cells.insert(place(&cells, "code") + 1, rp);
+        ok(h.page(&rb_edit(1, &cells, "e1")));
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE));
+        let count = ok(h.page(&dry(rb_restore(2, RESTORE_DEFAULT, "r0"))));
+        assert_eq!(count["backfill"], 1, "reason: restore_not_counted {count}");
+        assert_eq!(count["items"], json!([item]));
+        let r = h.page(&rb_restore(2, RESTORE_DEFAULT, "r1"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::CONFLICT, "backfill_changed".to_owned()),
+            "reason: restored_without_asking"
+        );
+        assert_eq!(h.latest(), 2);
+        ok(h.page(&confirmed(rb_restore(2, RESTORE_DEFAULT, "r2"), &count)));
+        assert_eq!(h.latest(), 3);
+    }
+
+    /// aeb5c N1 (2.2 §2 test 1, 重開還在): a review put in after 交完成單 while the task is in
+    /// 寫程式 is its next cell; that cell and the version the step was read from are there after
+    /// the file is opened again.
+    #[test]
+    fn a_review_put_in_is_the_next_cell_and_is_there_after_a_reopen() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        h.quiet_book(&h.project(), GENERAL);
+        let mut cells = h.cells();
+        cells.remove(place(&cells, "review_plan"));
+        ok(h.page(&rb_edit(1, &cells, "e1")));
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        let at = place(&cells, "hand_in") + 1;
+        cells.insert(at, review_cell("check_me", "review_self"));
+        ok(h.page(&rb_edit(2, &cells, "e2")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        assert_eq!(h.cell(&item).as_deref(), Some("check_me"));
+        let again = crate::dev_flow::open_at(h.db.path()).expect("reason: not_reopened");
+        let step = again.last_step(&item).expect("read").expect("step");
+        assert_eq!(
+            (step.to_cell.as_str(), step.ruleset.as_str(), step.ruleset_version),
+            ("check_me", GENERAL, 3),
+            "reason: lost_on_reopen"
+        );
+        let kept = again.rulebook_version(GENERAL, None).expect("read");
+        assert!(kept.expect("kept").cells_json.contains("check_me"));
+    }
+
+    /// afb95 2.2 審 N2 (做法 r3 §2 rule 2): a task waits in 嚴格's 審做法 and its project
+    /// changes to 快速通道, which has no such cell: nothing is put to 補審, the review sent is
+    /// not left behind (its pass is taken and moves the task), the next cell is 快速通道's
+    /// (寫程式, then 審成果, no 自查), and no 補審 is pending for the 驗收 to pass by.
+    #[test]
+    fn a_task_waiting_in_a_review_the_new_rulebook_has_not_goes_on_by_the_new_one() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        let p = h.project();
+        h.quiet_book(&p, RULEBOOK_STRICT);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW_PLAN));
+        let count = ok(h.page(&dry(on_project(&p, RULEBOOK_FAST, "f0"))));
+        assert_eq!(count["backfill"], 0, "reason: fewer_reviews_counted");
+        ok(h.page(&on_project(&p, RULEBOOK_FAST, "f1")));
+        ok(h.seat(B, &file(&item, "review", "a plan", "p1")));
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(CODE),
+            "reason: not_the_new_rulebooks_next"
+        );
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW), "reason: walked_a_cell_not_there");
+        let step = h.db.last_step(&item).expect("read").expect("step");
+        assert_eq!(step.ruleset, RULEBOOK_FAST);
+        let snap = h.db.snapshot().expect("snapshot");
+        assert!(rb::pending_backfills(&snap, &item).is_empty());
     }
 }

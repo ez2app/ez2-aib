@@ -905,7 +905,7 @@
   async function accOk(it) {
     if (ACC.busy || accLeft(it).length) return;
     if (!ACC.okKey) ACC.okKey = newKey();
-    const body = { type: 'dev_flow_accept', item: it.id, verdict: 'ok', idem_key: ACC.okKey };
+    const body = { type: 'dev_flow_accept', item: it.id, verdict: 'ok', cell: 'minor_accept', idem_key: ACC.okKey };
     ACC.busy = true; ACC.note = ''; accDraw();
     try {
       let r = await call('POST', '/api/v1/act', body);
@@ -927,7 +927,7 @@
     if (!lines.length) return accSay(W.a_need_line);
     const saw = String(ACC.saw || '').trim();
     if (!saw || [...saw].length > 2000) return accSay(W.a_need_saw);
-    const body = { type: 'dev_flow_accept', item: it.id, verdict: 'not_ok', lines, saw };
+    const body = { type: 'dev_flow_accept', item: it.id, verdict: 'not_ok', lines, saw, cell: 'minor_accept' };
     const sig = JSON.stringify(body);
     const key = ACC.notKey && ACC.notKey.sig === sig ? ACC.notKey.key : newKey();
     ACC.notKey = { sig, key };

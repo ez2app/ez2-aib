@@ -22,6 +22,8 @@ kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_tickets.rs "$1" "$2"
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
+kf() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 
 # DRO1 (2.2 做法 §0) rulebook_of reads the task's own level only, never a level above
 kb '        .find_map(|(i, l)| l.set.as_deref().map(|r| (r, i)))' \
@@ -144,12 +146,12 @@ ka '        usable(snap, to, "rulebook_unknown")?;' \
    '        usable(snap, to, "rulebook_gone")?;' \
    replace_with_is_another_rulebook_that_is_there
 # DRO31 (§2 rule 1, 2.2 做法 §0) a done reads 一般開發 as built, not the latest of its rulebook
-kd '        let cells = match rb::latest_cells(&snap, &book) {' \
-   '        let cells = match rb::latest_cells(&snap, &book).filter(|_| book.is_empty()) {' \
+kd '    let cells = match rb::latest_cells(snap, &book) {' \
+   '    let cells = match rb::latest_cells(snap, &book).filter(|_| book.is_empty()) {' \
    a_review_taken_out_is_not_walked_by_the_next_done
 # DRO32 (18992 L1) a done's move is not read again in its transaction
-kd '        self.ready(f, check, Some(mv), last.map(|s| s.id), Some(gate))' \
-   '        self.ready(f, check, Some(mv), last.map(|s| s.id), Some(gate).filter(|_| false))' \
+kd '        self.ready(f, check, Some(mv), w.last.clone(), Some(gate))' \
+   '        self.ready(f, check, Some(mv), w.last.clone(), Some(gate).filter(|_| false))' \
    two_dones_decided_together_send_one_review
 # DRO33 (§2) the step names 一般開發 whatever the task follows
 kd '            ruleset: book,' \
@@ -184,6 +186,67 @@ ks '        let first = version_row(id, 1, builtin_json(table), BUILTIN_BY, &at,
    '        let first = version_row(id, 1, builtin_json(&table[..5]), BUILTIN_BY, &at, NOTE_BUILTIN);' \
    fast_and_strict_are_the_constants_and_a_version_6_file_gets_them
 
+# DRO41 (2.2 r3 §2) 審做法 is never walked after the claim
+kd '            REVIEW_PLAN => !rb::walked(&walks, REVIEW_PLAN) && !there(REVIEW_PLAN),' \
+   '            REVIEW_PLAN => false && !rb::walked(&walks, REVIEW_PLAN) && !there(REVIEW_PLAN),' \
+   a_plan_is_reviewed_after_the_claim_and_a_fail_sends_it_back_to_plan
+# DRO42 (2.2 r3 §2) a plan that fails goes on to 寫程式, not back to 寫做法
+kd '            fixed_next(w, PLAN)' \
+   '            fixed_next(w, CODE)' \
+   a_plan_is_reviewed_after_the_claim_and_a_fail_sends_it_back_to_plan
+# DRO43 (aeb5c L1) a small item's 補審 is counted once a task
+kb '    minors.dedup();' \
+   '    minors.dedup_by(|_, _| false);' \
+   three_tasks_behind_a_review_put_back_count_once_and_the_first_to_step_walks_it
+# DRO44 (aeb5c L1) another task of the small item walks 審做法 while one is in it
+kd '            REVIEW_PLAN => !rb::walked(&walks, REVIEW_PLAN) && !there(REVIEW_PLAN),' \
+   '            REVIEW_PLAN => !rb::walked(&walks, REVIEW_PLAN) && (true || !there(REVIEW_PLAN)),' \
+   three_tasks_behind_a_review_put_back_count_once_and_the_first_to_step_walks_it
+# DRO45 (2.2 §2, 18992 L2) a 補審 put before the task is never walked by its next step
+kd '            if at.is_some_and(|p| rb::is_before(i, p)) && due(&w.cells[i]) {' \
+   '            if at.is_some_and(|p| rb::is_before(i, p)) && due(&w.cells[i]) && false {' \
+   three_tasks_behind_a_review_put_back_count_once_and_the_first_to_step_walks_it
+# DRO46 (2.2 r3 §2) 自查 is never walked
+kd '            REVIEW_SELF => !rb::walked(&mine, REVIEW_SELF),' \
+   '            REVIEW_SELF => false && !rb::walked(&mine, REVIEW_SELF),' \
+   a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
+# DRO47 (2.2 §4 r2 L2, aeb5c L3) a seat's ticket passes 你審
+kd '        if w.kind.as_deref() == Some(REVIEW_PERSON) && matches!(f.filer, Filer::Seat(_)) {' \
+   '        if w.kind.as_deref() == Some(REVIEW_PERSON) && matches!(f.filer, Filer::Seat(_)) && false {' \
+   a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
+# DRO48 (18992 L3) the 驗收 passes while a task waits in 你審
+ka '            if kind == REVIEW_PERSON || review_out {' \
+   '            if (kind == REVIEW_PERSON || review_out) && false {' \
+   a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
+# DRO49 (18992 L3) the person's 對 on 你審 leaves the task there
+ka '            passed_on(steps, &item.id, c);' \
+   '            let _ = (steps, c);' \
+   a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
+# DRO50 (2.2 r3 §2) 自查 is filed by the review list, not the writer
+kf '            (TicketKind::Review, ReviewOf::SelfCheck) => seats_in(c, item, Role::Write)?,' \
+   '            (TicketKind::Review, ReviewOf::SelfCheck) => seats_in(c, item, Role::Review)?,' \
+   a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
+# DRO51 (aeb5c r3 L1) the small item's reviews after 交完成單 are not walked one at a time
+kd '            k if rb::after_hand_in(k) => way.all && !rb::walked(&walks, k) && !there(k),' \
+   '            k if rb::after_hand_in(k) => k == REVIEW_PERSON && way.all && !rb::walked(&walks, k) && !there(k),' \
+   after_the_last_hand_in_the_small_items_reviews_go_one_at_a_time
+# DRO52 (aeb5c N2, 18992 L3) the 驗收 does not wait for a small item's review sent
+ka '            let review_out = kind == REVIEW && db.called_at(&step)?;' \
+   '            let review_out = kind == REVIEW && db.called_at(&step)? && false;' \
+   a_task_sent_back_after_review_hands_in_to_a_second_review_and_accept_waits
+# DRO53 (aeb5c L2) 全部回到預設 is counted on the cells as they are, not the default
+ka '        CellsFrom::Default => at(1),' \
+   '        CellsFrom::Default => at(latest.version),' \
+   a_restore_of_the_default_that_puts_a_review_before_work_asks_first
+# DRO54 (aeb5c N1) the step keeps another version than its words were read from
+kd '            ruleset_version: rules.version,' \
+   '            ruleset_version: rules.version.min(1),' \
+   a_review_put_in_is_the_next_cell_and_is_there_after_a_reopen
+# DRO55 (afb95 N2, r3 §2 rule 2) the next cell is looked for in the cells the task moved under
+kd '        let found = w.cells.get(after..).unwrap_or_default().iter().find(stop);' \
+   '        let found = w.old.get(after..).unwrap_or_default().iter().find(stop);' \
+   a_task_waiting_in_a_review_the_new_rulebook_has_not_goes_on_by_the_new_one
+
 # DRO0 the control: a change to a comment only must leave every 2.2 test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
 import subprocess, sys
@@ -212,6 +275,14 @@ names = [
     "dev_flow_api::tests::a_rulebook_in_use_is_replaced_before_it_is_deleted_and_undelete_puts_back_the_rest",
     "dev_flow_api::tests::replace_with_is_another_rulebook_that_is_there",
     "dev_flow_api::tests::an_undelete_asks_about_backfill_first",
+    "dev_flow_api::tests::a_plan_is_reviewed_after_the_claim_and_a_fail_sends_it_back_to_plan",
+    "dev_flow_api::tests::a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person",
+    "dev_flow_api::tests::after_the_last_hand_in_the_small_items_reviews_go_one_at_a_time",
+    "dev_flow_api::tests::a_task_sent_back_after_review_hands_in_to_a_second_review_and_accept_waits",
+    "dev_flow_api::tests::three_tasks_behind_a_review_put_back_count_once_and_the_first_to_step_walks_it",
+    "dev_flow_api::tests::a_restore_of_the_default_that_puts_a_review_before_work_asks_first",
+    "dev_flow_api::tests::a_review_put_in_is_the_next_cell_and_is_there_after_a_reopen",
+    "dev_flow_api::tests::a_task_waiting_in_a_review_the_new_rulebook_has_not_goes_on_by_the_new_one",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:
