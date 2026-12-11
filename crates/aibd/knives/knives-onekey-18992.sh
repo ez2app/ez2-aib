@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# OK1–OK24 (18992 12-12, PLAN-onekey-per-customer-afb95-1212): a customer's own Ez2 host key is made
+# OK1–OK32 (18992 12-12; OK25–OK32 afb95 REVIEW-onekey-full L1 L3 N1 N2, PLAN-onekey-per-customer-afb95-1212): a customer's own Ez2 host key is made
 # encrypted, its passphrase only sealed; a key that is there is checked (sealed, encrypted, private),
 # a plain key behind a failed askpass is thrown away; aib-askpass opens only the seal its key names;
 # a sealed key connects by its key alone, post-quantum only; a card names its own customer's key or
@@ -110,3 +110,35 @@ k apps/web/dist/ws.js \
 k apps/web/dist/ws.js \
   "      const fp = ezFp(await fingerAct('ez2_host_key', { customer }));" \
   "      const fp = ezFp(await act('ez2_host_key', { customer }));"
+# OK25 (afb95 REVIEW-onekey-full L1) a key ssh would show cut is made — reason: long_path_made
+r a_key_path_ssh_would_cut_is_never_made_or_answered crates/aibd/src/sealed_key.rs \
+  '    if !key_path_fits(&f.key) {' \
+  '    if !key_path_fits(&f.key) && false {'
+# OK26 (L1) askpass answers a prompt path ssh may have cut — reason: cut_path_answered
+r a_key_path_ssh_would_cut_is_never_made_or_answered crates/aibd/src/sealed_key.rs \
+  '        if path.len() >= PROMPT_PATH_MAX {' \
+  '        if path.len() >= PROMPT_PATH_MAX && false {'
+# OK27 (L1) the owner is asked for a key that could never connect — reason: long_path_asked
+r a_key_path_ssh_would_cut_is_refused_before_asking_or_connecting crates/aibd/src/ez2_host.rs \
+  '    if !crate::sealed_key::key_path_fits(&f.key) {' \
+  '    if !crate::sealed_key::key_path_fits(&f.key) && false {'
+# OK28 (L1) a card on such a key starts ssh — reason: long_path_run
+r a_key_path_ssh_would_cut_is_refused_before_asking_or_connecting crates/aibd/src/ez2_host.rs \
+  '    if !crate::sealed_key::key_path_fits(&trusted.join(key)) {' \
+  '    if !crate::sealed_key::key_path_fits(&trusted.join(key)) && false {'
+# OK29 (L3) no sealer, and the owner is asked / the key made anyway — reason: no_sealer_asked
+r a_customers_key_is_made_only_on_its_own_approved_ticket crates/aibd/src/ez2_host.rs \
+  '    if !ready {' \
+  '    if !ready && false {'
+# OK30 (L3) a ticket approved for another customer makes this one's key — reason: other_customer_ticket
+r a_customers_key_is_made_only_on_its_own_approved_ticket crates/aibd/src/ez2_host.rs \
+  '    if !approved(&key_ticket, &a) {' \
+  '    if !approved(&key_ticket, &a) && false {'
+# OK31 (N1) two makes at once, no lock held while ssh-keygen runs — reason: made_unlocked
+r a_new_customer_key_is_encrypted_and_its_passphrase_only_sealed crates/aibd/src/sealed_key.rs \
+  '    let _making = MAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);' \
+  '    let _making = drop(MAKING.lock());'
+# OK32 (N2) a key that is there is taken with a .pub that is not its own — reason: other_public_used
+r a_key_that_is_there_is_checked_not_trusted crates/aibd/src/sealed_key.rs \
+  '    own_public(f, tool) // the .pub checked against the key (afb95 N2)' \
+  '    std::fs::read_to_string(&f.public).map(|l| l.trim_end().to_owned()).map_err(|_| "bad_public_key") // cut'

@@ -1409,7 +1409,7 @@ fn status_of(code: &str) -> StatusCode {
         | "ez2_askpass_missing"
         | "ez2_key_unsealed" => StatusCode::INTERNAL_SERVER_ERROR,
         "sealer_unavailable" => StatusCode::NOT_IMPLEMENTED,
-        "ez2_key_need_own" | "ez2_key_other_customer" => StatusCode::CONFLICT,
+        "ez2_key_need_own" | "ez2_key_other_customer" | "ez2_key_path_long" => StatusCode::CONFLICT,
         "ez2_code_known" => StatusCode::CONFLICT,
         c if GATE_CODES.contains(&c) => StatusCode::CONFLICT,
         "ez2_too_fast" => StatusCode::TOO_MANY_REQUESTS,
@@ -1482,21 +1482,16 @@ pub async fn key(st: AppState, body: Value, by: String) -> Response {
     if let Some(line) = own_line(&trusted, &customer) {
         return key_answer(Ok(line));
     }
-    if !crate::sealed_key::sealer_ready() {
-        return refuse(status_of("sealer_unavailable"), "sealer_unavailable");
-    }
-    let a = crate::owner_ok::Ask {
-        category: aib_approve::category::Category::Command,
-        operation: OP_KEY_NEW,
-        resource: format!("ez2key:{customer}"),
-        params: serde_json::to_vec(&json!({ "customer": customer })).unwrap_or_default(),
+    if let Err(answer) = key_gate(
+        &trusted,
+        &customer,
+        req.ticket,
         by,
-    };
-    let Some(key_ticket) = req.ticket else {
-        return crate::repos::asked(&a);
-    };
-    if !crate::owner_ok::approved_for(&key_ticket, &a) {
-        return crate::repos::not_approved();
+        crate::sealed_key::sealer_ready(),
+        &crate::repos::asked,
+        &crate::owner_ok::approved_for,
+    ) {
+        return answer;
     }
     let made = tokio::task::spawn_blocking(move || {
         let (_, keygen) = crate::test_host_web::programs()?;
@@ -1512,6 +1507,46 @@ pub async fn key(st: AppState, body: Value, by: String) -> Response {
     .await
     .unwrap_or(Err("store"));
     key_answer(made)
+}
+
+/// Everything [`key`] decides before a customer's key is made (afb95 REVIEW-onekey-full L1 / L3):
+/// a key path ssh shows whole (`ez2_key_path_long`), a sealer here (`sealer_unavailable`, no
+/// window asked), then the owner's window for this very customer: no ticket, asked (202); a
+/// ticket not approved for this customer's key, refused. `Ok`: make it.
+fn key_gate(
+    trusted: &Path,
+    customer: &str,
+    ticket: Option<String>,
+    by: String,
+    ready: bool,
+    ask: &dyn Fn(&crate::owner_ok::Ask) -> Response,
+    approved: &dyn Fn(&str, &crate::owner_ok::Ask) -> bool,
+) -> Result<(), Response> {
+    let f = crate::sealed_key::files(trusted, customer)
+        .ok_or_else(|| refuse(StatusCode::BAD_REQUEST, "ez2_customer"))?;
+    if !crate::sealed_key::key_path_fits(&f.key) {
+        return Err(refuse(status_of("ez2_key_path_long"), "ez2_key_path_long"));
+    }
+    if !ready {
+        return Err(refuse(
+            status_of("sealer_unavailable"),
+            "sealer_unavailable",
+        ));
+    }
+    let a = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_KEY_NEW,
+        resource: format!("ez2key:{customer}"),
+        params: serde_json::to_vec(&json!({ "customer": customer })).unwrap_or_default(),
+        by,
+    };
+    let Some(key_ticket) = ticket else {
+        return Err(ask(&a));
+    };
+    if !approved(&key_ticket, &a) {
+        return Err(crate::repos::not_approved());
+    }
+    Ok(())
 }
 
 /// A key's public line as the page gets it: its fingerprint only.
@@ -1954,6 +1989,10 @@ fn askpass_env(data: &Path, key: &str, askpass: Option<PathBuf>) -> Result<SshEn
     // the seal there and of its shape before ssh is started (T3: never a run that can only
     // fail, never another key in its place)
     let trusted = data.join(crate::trusted_hosts::DIR);
+    // ssh would show aib-askpass a cut path (afb95 L1): never started
+    if !crate::sealed_key::key_path_fits(&trusted.join(key)) {
+        return Err("ez2_key_path_long");
+    }
     let f = crate::sealed_key::files(&trusted, customer).ok_or("ez2_key_unsealed")?;
     crate::sealed_key::read_seal(&f.seal).map_err(|_| "ez2_key_unsealed")?;
     let askpass = askpass.ok_or("ez2_askpass_missing")?;
@@ -4232,5 +4271,135 @@ mod tests {
             Some("p"),
             "reason: group_tie_first"
         );
+    }
+
+    /// afb95 REVIEW-onekey-full L3: the server's own window for a customer's key, apart from the
+    /// sealer (on in this test, off in the product until T10): no sealer, no window asked; no
+    /// ticket, the window asked for this customer; a ticket approved for another customer,
+    /// refused; approved, made, and only that customer's key.
+    #[test]
+    fn a_customers_key_is_made_only_on_its_own_approved_ticket() {
+        use crate::owner_ok::{Ask, Asked};
+        let d = tempfile::tempdir().unwrap();
+        let trusted = d.path().join(crate::trusted_hosts::DIR);
+        let by = "page:p1".to_owned();
+        let asked: std::cell::RefCell<Vec<String>> = Default::default();
+        let ask = |a: &Ask| {
+            asked.borrow_mut().push(a.resource.clone());
+            crate::repos::asked_as(Asked::Ticket("t".into()))
+        };
+        // the owner approved acme's key (ticket t-acme) and nothing else, as owner_ok keeps it
+        let approved = |t: &str, a: &Ask| {
+            t == "t-acme"
+                && a.operation == OP_KEY_NEW
+                && a.resource == "ez2key:acme"
+                && a.params == serde_json::to_vec(&json!({"customer": "acme"})).unwrap()
+                && a.by == "page:p1"
+        };
+        let gate = |customer: &str, ticket: Option<&str>, ready: bool| {
+            key_gate(
+                &trusted,
+                customer,
+                ticket.map(str::to_owned),
+                by.clone(),
+                ready,
+                &ask,
+                &approved,
+            )
+            .map_err(|r| r.status())
+        };
+        assert_eq!(
+            gate("acme", Some("t-acme"), false),
+            Err(StatusCode::NOT_IMPLEMENTED),
+            "reason: no_sealer_asked"
+        );
+        assert!(asked.borrow().is_empty(), "reason: no_sealer_asked");
+        assert_eq!(
+            gate("sonar", None, true),
+            Err(StatusCode::ACCEPTED),
+            "reason: not_asked"
+        );
+        assert_eq!(
+            asked.borrow().as_slice(),
+            ["ez2key:sonar"],
+            "reason: not_asked"
+        );
+        assert_eq!(
+            gate("sonar", Some("t-acme"), true),
+            Err(StatusCode::FORBIDDEN),
+            "reason: other_customer_ticket"
+        );
+        assert_eq!(gate("acme", Some("t-acme"), true), Ok(()));
+        // what key() then makes: that customer's key only
+        let (s, k) = (
+            crate::sealed_key::tests::FakeSealer::default(),
+            crate::sealed_key::tests::FakeKeygen::default(),
+        );
+        crate::sealed_key::ensure_customer_key(&trusted, "acme", &s, &k).unwrap();
+        let names: Vec<String> = std::fs::read_dir(&trusted)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            names.iter().all(|n| n.contains("acme")) && names.len() == 3,
+            "reason: other_key_made {names:?}"
+        );
+    }
+
+    /// afb95 L1: a key path ssh would cut in its prompt (100 bytes or more) is refused before
+    /// the owner is asked, and a card on such a key never starts ssh; 99 bytes goes on.
+    #[test]
+    fn a_key_path_ssh_would_cut_is_refused_before_asking_or_connecting() {
+        use crate::sealed_key::tests::trusted_of_len;
+        use crate::sealed_key::PROMPT_PATH_MAX;
+        let d = tempfile::tempdir().unwrap();
+        let asked = std::cell::Cell::new(0);
+        let ask = |_: &crate::owner_ok::Ask| {
+            asked.set(asked.get() + 1);
+            crate::repos::asked_as(crate::owner_ok::Asked::Ticket("t".into()))
+        };
+        let never = |_: &str, _: &crate::owner_ok::Ask| false;
+        for (n, want) in [
+            (PROMPT_PATH_MAX - 1, StatusCode::ACCEPTED),
+            (PROMPT_PATH_MAX, StatusCode::CONFLICT),
+        ] {
+            let t = trusted_of_len(d.path(), "sonar", n);
+            let got = key_gate(&t, "sonar", None, "page:p1".into(), true, &ask, &never);
+            assert_eq!(
+                got.map_err(|r| r.status()),
+                Err(want),
+                "reason: long_path_asked {n}"
+            );
+        }
+        assert_eq!(asked.get(), 1, "reason: long_path_asked");
+        // a card: data/trusted/<key> of 100 bytes never starts ssh; of 99 it goes on to the seal
+        let key = crate::sealed_key::key_name("sonar").unwrap();
+        for (n, want) in [
+            (PROMPT_PATH_MAX - 1, "ez2_key_unsealed"),
+            (PROMPT_PATH_MAX, "ez2_key_path_long"),
+        ] {
+            // <d>/<pad>/trusted/<key>
+            let fixed = d.path().display().to_string().len()
+                + 1
+                + 1
+                + crate::trusted_hosts::DIR.len()
+                + 1
+                + key.len();
+            let data = d.path().join("d".repeat(n - fixed));
+            assert_eq!(
+                data.join(crate::trusted_hosts::DIR)
+                    .join(&key)
+                    .display()
+                    .to_string()
+                    .len(),
+                n
+            );
+            assert_eq!(
+                askpass_env(&data, &key, Some(d.path().join("aib-askpass"))).err(),
+                Some(want),
+                "reason: long_path_run {n}"
+            );
+        }
     }
 }

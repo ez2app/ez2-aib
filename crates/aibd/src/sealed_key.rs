@@ -35,6 +35,20 @@ const KEY_SUFFIX: &str = "_ed25519";
 const SEAL_SUFFIX: &str = ".seal";
 /// The largest seal file read (a P-256 blob and a DPAPI blob are well under 4 KiB).
 const SEAL_MAX: u64 = 16 * 1024;
+/// ssh asks `Enter passphrase for key '%.100s': ` (OpenSSH 9.9p2, afb95 REVIEW-onekey-full L1): a
+/// key path of 100 bytes or more may reach aib-askpass cut. Such a key is never made, never
+/// connected with, and a prompt path this long is never answered (never a cut path).
+pub const PROMPT_PATH_MAX: usize = 100;
+
+/// Whether ssh shows `key`'s path whole in its prompt (shorter than [`PROMPT_PATH_MAX`] bytes;
+/// a path that is not UTF-8 is not shown whole either).
+pub fn key_path_fits(key: &Path) -> bool {
+    key.to_str().is_some_and(|s| s.len() < PROMPT_PATH_MAX)
+}
+
+/// One key made at a time in this aibd (afb95 N1): two approvals of one customer at once would
+/// delete each other's seal and files.
+static MAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// A customer as a test code's principal has it: lowercase letters, digits and `-`, 1–32.
 pub fn customer_ok(c: &str) -> bool {
@@ -182,16 +196,37 @@ fn write_seal(p: &Path, f: &SealFile) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Read a seal file: a private plain file (no link), at most [`SEAL_MAX`], of this shape.
+#[cfg(unix)]
+fn opened_private(m: &std::fs::Metadata, _p: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    m.is_file() && m.mode() & 0o077 == 0
+}
+
+#[cfg(windows)]
+fn opened_private(m: &std::fs::Metadata, p: &Path) -> bool {
+    m.is_file() && crate::platform::windows::verify_owner_only(p).is_ok()
+}
+
+/// Read a seal file: a private plain file (no link), at most [`SEAL_MAX`], of this shape. Opened
+/// without following a link and the opened file itself checked (afb95 N3): nothing is swapped in
+/// between the check and the read.
 pub fn read_seal(p: &Path) -> Result<SealFile, &'static str> {
-    if !private_ok(p) {
+    use std::io::Read;
+    let file = crate::send_back::open_nofollow(p).map_err(|_| "seal_unsafe")?;
+    let m = file.metadata().map_err(|_| "seal_unsafe")?;
+    if !opened_private(&m, p) {
         return Err("seal_unsafe");
     }
-    let len = std::fs::symlink_metadata(p).map_or(u64::MAX, |m| m.len());
-    if len > SEAL_MAX {
+    if m.len() > SEAL_MAX {
         return Err("seal_unreadable");
     }
-    let text = std::fs::read(p).map_err(|_| "seal_unreadable")?;
+    let mut text = Vec::new();
+    file.take(SEAL_MAX + 1)
+        .read_to_end(&mut text)
+        .map_err(|_| "seal_unreadable")?;
+    if text.len() as u64 > SEAL_MAX {
+        return Err("seal_unreadable");
+    }
     let f: SealFile = serde_json::from_slice(&text).map_err(|_| "seal_unreadable")?;
     if f.v != SEAL_V {
         return Err("seal_unreadable");
@@ -211,6 +246,12 @@ pub fn ensure_customer_key(
     tool: &dyn KeyTool,
 ) -> Result<String, &'static str> {
     let f = files(trusted, customer).ok_or("bad_customer")?;
+    if !key_path_fits(&f.key) {
+        return Err("ez2_key_path_long");
+    }
+    let _making = MAKING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if there(&f.key) {
         return existing(&f, tool);
     }
@@ -251,6 +292,11 @@ fn made(f: &Files, tool: &dyn KeyTool) -> Result<String, &'static str> {
     if !private_ok(&f.key) {
         return Err("key_unsafe");
     }
+    own_public(f, tool)
+}
+
+/// The `.pub` beside the key, the line the key itself gives with its passphrase.
+fn own_public(f: &Files, tool: &dyn KeyTool) -> Result<String, &'static str> {
     let line = std::fs::read_to_string(&f.public).map_err(|_| "bad_public_key")?;
     let given = tool.public_of(&f.key, &f.seal).ok_or("bad_public_key")?;
     match (public_words(&line), public_words(&given)) {
@@ -259,25 +305,28 @@ fn made(f: &Files, tool: &dyn KeyTool) -> Result<String, &'static str> {
     }
 }
 
-/// A key that is there: its seal there too, encrypted, private; its public line. Never made
-/// again (a key with no seal is the owner's to look at, §2 step 7).
+/// A key that is there: its seal there too, encrypted, private; its `.pub` the line it gives
+/// (afb95 N2, as a key just made). Never made again (a key with no seal is the owner's to look
+/// at, §2 step 7).
 fn existing(f: &Files, tool: &dyn KeyTool) -> Result<String, &'static str> {
     let plain = tool.opens_plain(&f.key);
     // private_ok is false for a file that is not there: a key with no seal is refused here.
     if !private_ok(&f.key) || !private_ok(&f.seal) || plain {
         return Err("key_unsafe");
     }
-    let line = std::fs::read_to_string(&f.public).map_err(|_| "bad_public_key")?;
-    public_words(&line).ok_or("bad_public_key")?;
-    Ok(line.trim_end().to_owned())
+    own_public(f, tool) // the .pub checked against the key (afb95 N2)
 }
 
 /// The seal aib-askpass may open for `prompt` (ssh's or ssh-keygen's) under `trusted`: a key
 /// path in the prompt must be `trusted/ez2host-<customer>_ed25519` exactly, and its seal is that
 /// customer's; a prompt with no key path (ssh-keygen making or reading a key) takes `env_seal`,
-/// which must be `trusted/ez2host-<customer>.seal` exactly. Anything else: none.
+/// which must be `trusted/ez2host-<customer>.seal` exactly. A key path of [`PROMPT_PATH_MAX`]
+/// bytes or more may be ssh's cut of a longer one: none. Anything else: none.
 pub fn seal_for(trusted: &Path, prompt: &str, env_seal: Option<&str>) -> Option<PathBuf> {
     if let Some(path) = quoted_path(prompt) {
+        if path.len() >= PROMPT_PATH_MAX {
+            return None;
+        }
         let p = Path::new(path);
         let name = p.file_name()?.to_str()?;
         let customer = customer_of_key(name)?;
@@ -536,6 +585,8 @@ pub(crate) mod tests {
         pub(crate) gives_other_public: Cell<bool>,
         pub(crate) made: Cell<u32>,
         pub(crate) seals_seen: RefCell<Vec<PathBuf>>,
+        /// whether the last make ran with the one-at-a-time lock held (afb95 N1)
+        pub(crate) made_locked: Cell<bool>,
     }
 
     const ENCRYPTED: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nencrypted aes256-ctr bcrypt\n";
@@ -545,6 +596,8 @@ pub(crate) mod tests {
         fn make(&self, key: &Path, seal: &Path) -> bool {
             self.made.set(self.made.get() + 1);
             self.seals_seen.borrow_mut().push(seal.to_path_buf());
+            // held by this very call: a try from the same thread finds it taken
+            self.made_locked.set(MAKING.try_lock().is_err());
             let body = if self.askpass_fails.get() || !there(seal) {
                 PLAIN
             } else {
@@ -619,6 +672,7 @@ pub(crate) mod tests {
         // asked again: the same line, checked, nothing made
         assert_eq!(ensure_customer_key(&t, "aibtest", &s, &k).unwrap(), line);
         assert_eq!(k.made.get(), 1, "reason: made_twice");
+        assert!(k.made_locked.get(), "reason: made_unlocked");
     }
 
     /// T1 again (K14): a key that is there and opens without a passphrase is refused, never
@@ -637,6 +691,16 @@ pub(crate) mod tests {
             "reason: plain_key_used"
         );
         std::fs::write(&f.key, ENCRYPTED).unwrap();
+        assert!(ensure_customer_key(&t, "aibtest", &s, &k).is_ok());
+        // a .pub that is not the key's own line (afb95 N2): refused, the key itself kept
+        std::fs::write(&f.public, format!("{OTHER_PUB} {COMMENT}\n")).unwrap();
+        assert_eq!(
+            ensure_customer_key(&t, "aibtest", &s, &k),
+            Err("bad_public_key"),
+            "reason: other_public_used"
+        );
+        assert!(there(&f.key), "reason: existing_key_removed");
+        std::fs::write(&f.public, format!("{PUB} {COMMENT}\n")).unwrap();
         assert!(ensure_customer_key(&t, "aibtest", &s, &k).is_ok());
         std::fs::remove_file(&f.seal).unwrap();
         assert_eq!(
@@ -786,5 +850,68 @@ pub(crate) mod tests {
             None,
             "reason: unseal_failure_answered"
         );
+    }
+
+    /// `trusted` under `d` such that a customer's key path is exactly `n` bytes long.
+    pub(crate) fn trusted_of_len(d: &Path, customer: &str, n: usize) -> PathBuf {
+        let tail = 1 + key_name(customer).unwrap().len(); // "/<key name>"
+        let base = d.display().to_string().len() + 1; // "<d>/"
+        let t = d.join("t".repeat(n - tail - base));
+        assert_eq!(
+            t.join(key_name(customer).unwrap())
+                .display()
+                .to_string()
+                .len(),
+            n
+        );
+        t
+    }
+
+    /// afb95 REVIEW-onekey-full L1: ssh cuts the key path in its prompt at 100 bytes. A key
+    /// whose path is 100 bytes or more is never made; aib-askpass answers a prompt path of 99,
+    /// never one of 100 (what ssh shows of any longer path).
+    #[test]
+    fn a_key_path_ssh_would_cut_is_never_made_or_answered() {
+        let d = tempfile::tempdir().unwrap();
+        let (s, k) = (FakeSealer::default(), FakeKeygen::default());
+        let short = trusted_of_len(d.path(), "aibtest", PROMPT_PATH_MAX - 1);
+        let long = trusted_of_len(d.path(), "aibtest", PROMPT_PATH_MAX);
+        assert!(ensure_customer_key(&short, "aibtest", &s, &k).is_ok());
+        assert_eq!(
+            ensure_customer_key(&long, "aibtest", &s, &k),
+            Err("ez2_key_path_long"),
+            "reason: long_path_made"
+        );
+        assert_eq!(k.made.get(), 1, "reason: long_path_made");
+        let prompt = |t: &Path| {
+            let key = files(t, "aibtest").unwrap().key.display().to_string();
+            format!("Enter passphrase for key '{key}': ")
+        };
+        assert_eq!(
+            seal_for(&short, &prompt(&short), None),
+            Some(files(&short, "aibtest").unwrap().seal),
+            "reason: whole_path_refused"
+        );
+        assert_eq!(
+            seal_for(&long, &prompt(&long), None),
+            None,
+            "reason: cut_path_answered"
+        );
+    }
+
+    /// afb95 N3: a seal that is a link is not read, even to a private seal of the right shape.
+    #[cfg(unix)]
+    #[test]
+    fn a_seal_that_is_a_link_is_not_read() {
+        let d = tempfile::tempdir().unwrap();
+        let t = d.path().join("trusted");
+        let (s, k) = (FakeSealer::default(), FakeKeygen::default());
+        ensure_customer_key(&t, "aibtest", &s, &k).unwrap();
+        let f = files(&t, "aibtest").unwrap();
+        assert!(read_seal(&f.seal).is_ok(), "reason: own_seal_refused");
+        let away = d.path().join("away.seal");
+        std::fs::rename(&f.seal, &away).unwrap();
+        std::os::unix::fs::symlink(&away, &f.seal).unwrap();
+        assert_eq!(read_seal(&f.seal), Err("seal_unsafe"), "reason: link_read");
     }
 }
