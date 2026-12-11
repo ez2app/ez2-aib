@@ -13,23 +13,23 @@
 //!   ticket on it ([`ticket_filed`]), when the person presses 「再看一次」 (`dev_flow_item_recheck`,
 //!   [`Resource::recheck`]), and on the timer. Each look is [`Resource::look_at`]: room again →
 //!   a `resumed` mark, the wait span ends and the held step goes on through the step move
-//!   ([`Mover`]); still short → nothing written; waited 30 minutes on the wall clock → an `asked`
+//!   ([`Mover`]); still short → nothing written; waited 24 hours on the wall clock → an `asked`
 //!   mark, the wait span becomes a wait for the person (等你按) and `dev_flow.ask` is written.
 //!   After that only the person's 「再看一次」 looks again.
 //! - **The timer** `dev_flow.resource_wait` ([`crate::timers::DEV_FLOW_RESOURCE_WAIT`]), written
 //!   as `alive.rs`'s `timer_loop` (18992 L1): its own thread (`aibd-dev-flow-resource`), there
 //!   only while a task waits. Each round reads the waiting list from the file, begins one
-//!   operation to the nearest 30 min end and waits with `tick_or_wake`; a task coming or going
+//!   operation to the nearest 24 h end and waits with `tick_or_wake`; a task coming or going
 //!   wakes it early ([`Resource::kick`]); the operation is dropped every round and the thread
 //!   ends when the list is empty, so `active()` is 0 with nobody waiting. Every wake reads the
 //!   wall clock again: the monotonic clock stands still while the Mac sleeps (a9136 L1). The
-//!   wall clock and the space are given to it ([`Parts`]), so tests move past 30 min without
+//!   wall clock and the space are given to it ([`Parts`]), so tests move past 24 h without
 //!   waiting (R27).
 //! - **A wake does one thing** ([`Resource::wake`]): the space, and the resume path. No seat is
 //!   opened, nothing is sent, no model called, no network: those are the step machine's own
 //!   rules once the step goes on.
 //! - **aibd starts** ([`Resource::at_start`]): the waiting tasks are read from the file, not from
-//!   a timer before the stop; one past its 30 min turns to 等你按 at once, the rest begin the timer.
+//!   a timer before the stop; one past its 24 h turns to 等你按 at once, the rest begin the timer.
 //! - **The plugin off** ([`Resource::plugin_switched`]): the thread ends, the tasks stay waiting
 //!   (their spans are interrupted, as every span then); on again, each gets its wait span back
 //!   and the timer begins as at a start.
@@ -52,9 +52,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// How long a task waits for space before the person is asked, wall clock: 30 minutes, as a
-/// queue wait (18992 r1 ①, 做法 §4; 24 hours before, 5b560 12-11).
-pub const WAIT_MAX_MS: i64 = 30 * 60 * 1000;
+/// How long a task waits for space before the person is asked (5b560 12-11), wall clock.
+pub const WAIT_MAX_MS: i64 = 24 * 3600 * 1000;
 /// A GB as the page says it (the disk's own unit, 10^9 bytes).
 pub const GB: u64 = 1_000_000_000;
 /// A tenth of a GB: 差 N GB is rounded up to this.
@@ -63,11 +62,11 @@ pub const TENTH_GB: u64 = 100_000_000;
 pub const NEED_GB_MAX: f64 = 100_000.0;
 /// A resource mark's id: this and 16 hex digits.
 pub const MARK_ID_PREFIX: &str = "dfw_";
-/// The reason `dev_flow.ask` gives for a task that waited 30 minutes for space.
-pub const ASK_RESOURCE: &str = "resource_30m";
+/// The reason `dev_flow.ask` gives for a task that waited 24 hours for space.
+pub const ASK_RESOURCE: &str = "resource_24h";
 /// The `event_id` of that ask is this and the `asked` mark's id (one ask a wait).
 pub const ASK_EVENT_PREFIX: &str = "dev-flow:resource-ask:";
-/// The progress state of a task that waited 30 minutes (等你按).
+/// The progress state of a task that waited 24 hours (等你按).
 pub const STATE_WAITING_YOU: &str = "waiting_you";
 /// A round at the operation's end that moved nothing waits at least this long before the next
 /// look: never a spin.
@@ -212,7 +211,7 @@ pub enum Looked {
     Resumed,
     /// Still short: nothing written.
     Short(Room),
-    /// It waited 30 minutes: turned to 等你按, the person asked.
+    /// It waited 24 hours: turned to 等你按, the person asked.
     Asked(Room),
 }
 
@@ -367,7 +366,7 @@ pub fn view_of(db: &FlowDb, item: &str) -> aib_store::Result<Option<Value>> {
 }
 
 /// `progress` with the wait for space: `resource` (null when not held), and the state
-/// `wait_resource` while it waits, [`STATE_WAITING_YOU`] once it waited 30 minutes.
+/// `wait_resource` while it waits, [`STATE_WAITING_YOU`] once it waited 24 hours.
 pub fn add_view(progress: &mut Value, view: Option<Value>) {
     if let Some(v) = &view {
         let state = if v["state"] == MARK_ASKED {
@@ -380,7 +379,7 @@ pub fn add_view(progress: &mut Value, view: Option<Value>) {
     progress["resource"] = view.unwrap_or(Value::Null);
 }
 
-/// The ask of a task that waited 30 minutes for space, on its project's aggregate; ids and
+/// The ask of a task that waited 24 hours for space, on its project's aggregate; ids and
 /// numbers only (R32).
 pub fn ask_event(project: &str, step: &Step, mark: &str, room: Room, at: &str) -> NewEvent {
     NewEvent {
@@ -526,7 +525,7 @@ impl Resource {
     }
 
     /// One look at a held task, the same for the timer, a ticket filed and the person's
-    /// 「再看一次」: room again → it goes on; still short, its 30 min past on the wall clock (only
+    /// 「再看一次」: room again → it goes on; still short, its 24 h past on the wall clock (only
     /// while it waits) → 等你按; else nothing is written.
     fn look_at(self: &Arc<Self>, m: &ResourceMark, now: i64) -> Result<Looked, ResourceError> {
         let need = self.db.need_of(&m.item)?.unwrap_or(m.need);
@@ -562,7 +561,7 @@ impl Resource {
         Ok(Looked::Resumed)
     }
 
-    /// 30 minutes waited, still short: an `asked` mark, the wait for space ends and a wait for the
+    /// 24 hours waited, still short: an `asked` mark, the wait for space ends and a wait for the
     /// person runs (等你按), `dev_flow.ask` is written; the task leaves the timer's list.
     fn expire(
         self: &Arc<Self>,
@@ -651,7 +650,7 @@ impl Resource {
     }
 
     /// At aibd's start (and the plugin switched on): the waiting tasks read from the file;
-    /// each gets its wait span back, is looked at once (30 min past: 等你按 now) and the rest
+    /// each gets its wait span back, is looked at once (24 h past: 等你按 now) and the rest
     /// begin the timer. The plugin off: nothing now, its switch begins it.
     pub fn at_start(self: &Arc<Self>) {
         let read_again = (self.on)();
@@ -700,7 +699,7 @@ impl Resource {
         }
     }
 
-    /// The count and the nearest 30 min end of the waiting tasks (none: nobody waits, the plugin
+    /// The count and the nearest 24 h end of the waiting tasks (none: nobody waits, the plugin
     /// is off, or the file was not read). The count first: a change after it ends the wait.
     fn look(&self) -> Option<(i64, u64)> {
         let seen = *lock(&self.rounds);
@@ -778,7 +777,7 @@ impl Resource {
         loop {
             let ended = self.wait_out(&op, due, &mut seen);
             drop(op);
-            // the operation's end: the 30 min of the first in the list, looked at once more
+            // the operation's end: the 24 h of the first in the list, looked at once more
             let floor = if ended && !self.wake() { FLOOR_MS } else { 0 };
             let mut running = lock(&self.running);
             // the list after this round: its nearest end begins the next operation
@@ -795,7 +794,7 @@ impl Resource {
 
     /// Tick until the operation ends (`true`) or the list changed (`false`). Each tick, or a
     /// task coming or going, wakes it once ([`Resource::wake`]), which reads the wall clock
-    /// again: a Mac asleep stopped the monotonic clock, not the 30 min (18992 L1 b).
+    /// again: a Mac asleep stopped the monotonic clock, not the 24 h (18992 L1 b).
     fn wait_out(self: &Arc<Self>, op: &Op, due: i64, seen: &mut u64) -> bool {
         loop {
             self.looked.store(*seen, Ordering::SeqCst);
@@ -863,7 +862,7 @@ mod tests {
     const T0: i64 = 1_796_979_600_000;
     const AT: &str = "2026-12-11T09:00:00.000Z";
     const PAGE: &str = "human:0011223344556677";
-    const MIN: i64 = 60 * 1000;
+    const HOUR: i64 = 3600 * 1000;
 
     /// The tests that run the timer thread share its counters: one at a time.
     fn serial() -> MutexGuard<'static, ()> {
@@ -1287,23 +1286,23 @@ mod tests {
         assert_eq!(active(), 0);
     }
 
-    /// 4 (18992 r1 ①): the wall clock past 30 minutes → 等你按 with what is short, one
-    /// `dev_flow.ask`; nobody else waits, `active()` back to 0.
+    /// 4: the wall clock past 24 h → 等你按 with the 24 h and what is short, one `dev_flow.ask`;
+    /// nobody else waits, `active()` back to 0.
     #[test]
-    fn thirty_minutes_on_the_wall_clock_turn_the_task_to_waiting_for_you() {
+    fn twenty_four_hours_on_the_wall_clock_turn_the_task_to_waiting_for_you() {
         let _one = serial();
         let h = here();
         let r = h.resource(true);
         h.held(&r, "dfi_a");
         until("timer_not_waiting", || r.settled());
         // the Mac slept: only the wall clock moved
-        h.hands.wall.fetch_add(30 * MIN, Ordering::SeqCst);
+        h.hands.wall.fetch_add(24 * HOUR, Ordering::SeqCst);
         r.nudge();
         until("timer_not_done", || r.settled());
         assert_eq!(
             h.state("dfi_a").as_deref(),
             Some(MARK_ASKED),
-            "reason: not_asked_at_30m"
+            "reason: not_asked_at_24h"
         );
         assert_eq!(h.events(ASK), 1, "reason: no_ask");
         let ev = h.store.events_of_types(&[ASK], 10).expect("events");
@@ -1356,7 +1355,7 @@ mod tests {
         assert_eq!(h.hands.reads(), reads);
     }
 
-    /// 6: two tasks wait and aibd stops; one is past its 30 min when it starts again → that one
+    /// 6: two tasks wait and aibd stops; one is past its 24 h when it starts again → that one
     /// turns to 等你按 at once, the other begins the timer, read from the file.
     #[test]
     fn a_restart_reads_the_waiting_tasks_from_the_file() {
@@ -1364,11 +1363,11 @@ mod tests {
         let h = here();
         let before = h.resource(false);
         h.held(&before, "dfi_a");
-        h.hands.pass(20 * MIN);
+        h.hands.pass(20 * HOUR);
         h.held(&before, "dfi_b");
         drop(before);
-        // stopped fifteen minutes: A waited 35 min, B 15 min
-        h.hands.pass(15 * MIN);
+        // stopped five hours: A waited 25 h, B 5 h
+        h.hands.pass(5 * HOUR);
         let k2 = keeper_of(&h.db, &h.hands);
         let r = h.resource_with(k2, true);
         assert_eq!(active(), 0);
@@ -1386,7 +1385,7 @@ mod tests {
         assert_eq!(active(), 0);
     }
 
-    /// 7 (aeb5c L1): A waits from t0, B from t0 + 10 min; past A's 30 min → A asked and B still
+    /// 7 (aeb5c L1): A waits from t0, B from t0 + 10 h; past A's 24 h → A asked and B still
     /// watched (`active()` 1); B's space back and a wake → B goes on, `active()` 0.
     #[test]
     fn after_one_task_turns_to_you_the_other_is_still_watched() {
@@ -1394,10 +1393,10 @@ mod tests {
         let h = here();
         let r = h.resource(true);
         h.held(&r, "dfi_a");
-        h.hands.pass(10 * MIN);
+        h.hands.pass(10 * HOUR);
         h.held(&r, "dfi_b");
         until("timer_not_waiting", || r.settled());
-        h.hands.pass(20 * MIN);
+        h.hands.pass(14 * HOUR);
         r.nudge();
         until("timer_not_back", || r.settled());
         assert_eq!(h.state("dfi_a").as_deref(), Some(MARK_ASKED));

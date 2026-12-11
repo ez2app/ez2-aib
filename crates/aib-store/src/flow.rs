@@ -44,7 +44,7 @@
 //! **Version 4** (FLOW 甲段其餘 做法 r2 §C, 3.4.0 等資源): `item_needs`, the disk space a claim
 //! ticket says its task needs (written in the ticket's own transaction), and `resource_marks`,
 //! a task held before a step for want of space: `waiting` when it stops, `resumed` when the
-//! space came back, `asked` when it waited 30 minutes (等你按). A task's state is its last mark;
+//! space came back, `asked` when it waited 24 hours (等你按). A task's state is its last mark;
 //! the waiting list is every task whose last mark is `waiting`, so a restart reads it from here.
 //! Both only added, with the same three triggers; a version 3 file only gets the two tables.
 //!
@@ -1040,7 +1040,7 @@ pub struct ReqKey {
 pub const MARK_WAITING: &str = "waiting";
 /// The space came back and the held step went on.
 pub const MARK_RESUMED: &str = "resumed";
-/// It waited 30 minutes: the person is asked (等你按); only the person looks again.
+/// It waited 24 hours: the person is asked (等你按); only the person looks again.
 pub const MARK_ASKED: &str = "asked";
 
 /// One row of `resource_marks` (version 4): a task held before its step `from_cell` →

@@ -142,7 +142,7 @@ git runs only in the author's repository after `repo_safe`, with hooks off; the 
 | Field | Type | |
 |---|---|---|
 | `cell` | text or null | the cell of its last step move; before any, the cell of its running span; null when neither |
-| `state` | text | `idle` (no span running), `working`, `waiting`, `waiting_back` (after a stop, the AI is on its way back: 7.1.2 6.4, the wait runs until the seat's own first action heard after the flow's note was delivered, `seat.command_ran` or `seat.file_changed`, and work from then; the page says 等 AI 動作 and 從第一個動作算起, and a CLI that gives no action events waits until its next ticket), `waiting_callback` (after a crash: 中斷,等你叫回; only the person calls it back), `interrupted` (the plugin is off), `wait_resource` (等資源: held before a step for want of disk space), `waiting_you` (等你按: it waited 30 minutes for space; only the person's 「再看一次」 looks again), `unknown` (a span kind a newer AIB wrote) |
+| `state` | text | `idle` (no span running), `working`, `waiting`, `waiting_back` (after a stop, the AI is on its way back: 7.1.2 6.4, the wait runs until the seat's own first action heard after the flow's note was delivered, `seat.command_ran` or `seat.file_changed`, and work from then; the page says 等 AI 動作 and 從第一個動作算起, and a CLI that gives no action events waits until its next ticket), `waiting_callback` (after a crash: 中斷,等你叫回; only the person calls it back), `interrupted` (the plugin is off), `wait_resource` (等資源: held before a step for want of disk space), `waiting_you` (等你按: it waited 24 hours for space; only the person's 「再看一次」 looks again), `unknown` (a span kind a newer AIB wrote) |
 | `since` | text or null | when the running span began (its length is not reckoned here: the page shows the time) |
 | `ms` | number | the ended spans' lengths, every kind |
 | `work_ms` | number | the ended work spans' lengths |
@@ -155,9 +155,9 @@ git runs only in the author's repository after `repo_safe`, with hooks off; the 
 ### Waiting for disk space (等資源, 甲段其餘 做法 r2 §C)
 
 - A claim says how much disk space its task needs (`need_gb` below). Before a step (the step machine's, 3.1) aibd reads the free space of the disk its data folder is on; not enough, or not readable, and the task is held: `progress.state` `wait_resource`, its work span ends and a `wait_resource` span runs. A task whose claim named no need is never held.
-- It is looked at again before a step, when a seat files a ticket on it, when the person sends `act dev_flow_item_recheck`, and on the timer `dev_flow.resource_wait` (every 5 minutes, there only while a task waits; `docs/perf/timers.md`). Room again: the wait span ends and the step goes on (`dev_flow.step.moved`). Still short: nothing is written. Waited 30 minutes (wall clock; 24 hours before 18992 r1 ①, now the same 30 minutes as a queue wait): `waiting_you`, the wait span becomes a wait, and `dev_flow.ask` with `why` `resource_30m`; from then on only `act dev_flow_item_recheck` looks again.
+- It is looked at again before a step, when a seat files a ticket on it, when the person sends `act dev_flow_item_recheck`, and on the timer `dev_flow.resource_wait` (every 5 minutes, there only while a task waits; `docs/perf/timers.md`). Room again: the wait span ends and the step goes on (`dev_flow.step.moved`). Still short: nothing is written. Waited 24 hours (wall clock): `waiting_you`, the wait span becomes a wait, and `dev_flow.ask` with `why` `resource_24h`; from then on only `act dev_flow_item_recheck` looks again.
 - A wake reads the space and takes that way on, nothing else: no seat opened, nothing sent, no model, no network.
-- aibd started again reads the waiting tasks from its file: one past its 30 minutes is `waiting_you` at once, the rest are watched again. The plugin off: the timer ends and the tasks stay waiting; on again, they are watched again.
+- aibd started again reads the waiting tasks from its file: one past its 24 hours is `waiting_you` at once, the rest are watched again. The plugin off: the timer ends and the tasks stay waiting; on again, they are watched again.
 
 ### `GET /api/v1/dev-flow/items/{id}/tickets`
 
@@ -218,7 +218,7 @@ Fields: `field dev_flow_merge_back.type`, `field dev_flow_merge_back.item`, `fie
 
 Fields: `field dev_flow_item_recheck.type`, `field dev_flow_item_recheck.item`, `field dev_flow_item_recheck.idem_key`. The page only: the person's 「再看一次」 on a task waiting for disk space (`wait_resource` or `waiting_you`).
 
-- One look at the free space, kept under the key as any act. 200 `{"item": id, "looked": "not_held" | "resumed" | "short" | "asked", "readable": bool or null, "short_gb": number or null}`: `not_held` the task is not held (nothing to look at), `resumed` there is room and the step went on, `short` still not enough (nothing written), `asked` it had waited 30 minutes and is now `waiting_you`.
+- One look at the free space, kept under the key as any act. 200 `{"item": id, "looked": "not_held" | "resumed" | "short" | "asked", "readable": bool or null, "short_gb": number or null}`: `not_held` the task is not held (nothing to look at), `resumed` there is room and the step went on, `short` still not enough (nothing written), `asked` it had waited 24 hours and is now `waiting_you`.
 - 404 `not_found` (no such item); 503 `dev_flow_unavailable` when the wait could not be read.
 
 ### `act dev_flow_item_assign`
@@ -256,7 +256,7 @@ On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project
 | `dev_flow.ticket.filed` | `{"project_id", "item_id", "ticket_id", "kind", "at"}` (a verdict too, `kind` `verdict`) |
 | `dev_flow.step.moved` | `{"project_id", "item_id", "step_id", "from", "to", "at"}` |
 | `dev_flow.item.sent_back` | the person's 不對 (甲段其餘 §E): `{"project_id", "item_id", "ticket_id", "lines", "at"}`, `ticket_id` the verdict's, `lines` the numbers of 怎麼試 that failed; never what the person saw |
-| `dev_flow.ask` | a task waiting to be called back after a crash: `{"project_id", "item_id", "span_id", "cell", "why": "call_back", "at"}`; `event_id` `dev-flow:call-back:<span id>`, once a wait. A task that waited 30 minutes for disk space: `{"project_id", "item_id", "mark_id", "cell", "why": "resource_30m", "need_bytes", "free_bytes", "short_gb", "at"}` (`free_bytes`, `short_gb` null when the space could not be read); `event_id` `dev-flow:resource-ask:<mark id>`, once a wait. A line of 怎麼試 sent back a third time (3.1 §4): `{"project_id", "item_id", "ticket_id" (the review), "line", "times", "why": "sent_back_3", "at"}`; `event_id` `dev-flow:sent-back:<review id>` |
+| `dev_flow.ask` | a task waiting to be called back after a crash: `{"project_id", "item_id", "span_id", "cell", "why": "call_back", "at"}`; `event_id` `dev-flow:call-back:<span id>`, once a wait. A task that waited 24 hours for disk space: `{"project_id", "item_id", "mark_id", "cell", "why": "resource_24h", "need_bytes", "free_bytes", "short_gb", "at"}` (`free_bytes`, `short_gb` null when the space could not be read); `event_id` `dev-flow:resource-ask:<mark id>`, once a wait. A line of 怎麼試 sent back a third time (3.1 §4): `{"project_id", "item_id", "ticket_id" (the review), "line", "times", "why": "sent_back_3", "at"}`; `event_id` `dev-flow:sent-back:<review id>` |
 
 Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing, moving, putting aside and naming on items writes no event.
 
