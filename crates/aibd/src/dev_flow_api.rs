@@ -1915,6 +1915,16 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         Err(Stop::Failed(r)) => return Err(r),
     };
     extra.need = need;
+    // FLOW 6.3 §1: a seat's claim and done list its copy (a done's extra_left checked first)
+    let listed = match (&filer, kind) {
+        (Filer::Seat(s), TicketKind::Claim) => {
+            crate::dev_flow_afterclean::ticket_listing(&db, s, "claim", &b.item, &b.body)?
+        }
+        (Filer::Seat(s), TicketKind::Done) => {
+            crate::dev_flow_afterclean::ticket_listing(&db, s, "done", &b.item, &b.body)?
+        }
+        _ => None,
+    };
     let t = NewTicket {
         id: fresh.id,
         item: b.item,
@@ -1926,6 +1936,9 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         .file_ticket_with(t, filer, extra, key, kept, ticket_done)
         .map_err(read_failed)?;
     if let Wrote::New(row) = &w {
+        if let Some(l) = listed {
+            crate::dev_flow_afterclean::ticket_filed(&db, l, &row.item, &row.id, &row.at);
+        }
         journal_new(&db, cx.store, FlowTable::Tickets, &row.id);
         // the step it moved: its event, its spans' marks, the reviewers called or the writer told
         steps.filed(after);
@@ -1981,6 +1994,7 @@ pub(crate) fn merge_ready(cx: &Cx<'_>, body: &Value) -> Result<(String, String),
 /// with the head the reviews passed expected (`seats::merge_back_expect`). Not pushed, no PR.
 async fn merge_act(st: AppState, body: Value) -> Response {
     let store = st.store.clone();
+    let item = body["item"].as_str().map(str::to_owned);
     let ready = tokio::task::spawn_blocking(move || {
         // 合回 sends no verdict: no note to leave, no step to move
         let tell = RefCell::new(None);
@@ -1996,10 +2010,37 @@ async fn merge_act(st: AppState, body: Value) -> Response {
     })
     .await;
     match ready {
-        Ok(Ok((seat, head))) => crate::seats::merge_back_expect(st, seat, Some(head)).await,
+        Ok(Ok((seat, head))) => {
+            let r = crate::seats::merge_back_expect(st, seat, Some(head)).await;
+            merged_mark(item, r).await
+        }
         Ok(Err(s)) => said(s),
         Err(_) => not_finished().into_response(),
     }
+}
+
+/// FLOW 乙段 6.3 (做法 r2 §2, aeb5c N1): a 合回 that merged keeps the head it left the author's
+/// branch at as the item's `merged` mark (the 主線 its branches are held to); the answer goes
+/// back as it came.
+async fn merged_mark(item: Option<String>, r: Response) -> Response {
+    let Some(item) = item.filter(|_| r.status() == StatusCode::OK) else {
+        return r;
+    };
+    let (parts, body) = r.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 256 * 1024).await else {
+        return not_finished().into_response();
+    };
+    let v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    if let Some(head) = v["head"].as_str().map(str::to_owned) {
+        let kept = tokio::task::spawn_blocking(move || {
+            crate::dev_flow_afterclean::merged(&item, &head);
+        })
+        .await;
+        if kept.is_err() {
+            tracing::warn!("dev-flow: a 合回 not kept for the after-merge cleanup");
+        }
+    }
+    Response::from_parts(parts, axum::body::Body::from(bytes))
 }
 
 /// 甲段其餘 §D (R25): a seat named to write or review is one the main database has and has not
@@ -2130,6 +2171,8 @@ fn write_verdict(db: &FlowDb, store: &Store, t: NewTicket, done_id: String, key:
         .map_err(read_failed)?;
     if let Wrote::New(row) = &w {
         journal_new(db, store, FlowTable::Tickets, &row.id);
+        // FLOW 6.3 §2: an accept (or a 不對 after it) moves when the after-merge list is due
+        crate::dev_flow_afterclean::kick();
     }
     wrote(w, |row| json!({ "ticket": ticket_json(&row) }))
 }

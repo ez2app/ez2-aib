@@ -274,6 +274,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_queue::CLEAN_LIST,
     crate::dev_flow_queue::CLEAN_CONFIRM,
     crate::dev_flow_queue::LET_GO,
+    crate::dev_flow_queue::AFTERCLEAN_LIST,
+    crate::dev_flow_queue::AFTERCLEAN_RESTORE,
     crate::dev_flow_api::TASK_PROPOSE,
     crate::dev_flow_api::TASK_ESTIMATE,
     crate::dev_flow_api::TASK_ACCEPT,
@@ -2284,14 +2286,16 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // FLOW 乙段 3.4 其餘 (afb95 r1 L1): urgent, the coordinator list, the answer to a
         // 30-minute wait, cleaning a seat's folder (3.4.4) and letting a turn held long go
         // (3.4.5), from the built-in page in this pairing only (a queue's join and leave are a
-        // seat's own and are no page act)
+        // seat's own and are no page act); FLOW 6.3's after-merge list and restore ride along
         Some(
             crate::dev_flow_queue::QUEUE_URGENT
             | crate::dev_flow_queue::COORDINATORS_SET
             | crate::dev_flow_queue::WAIT_ANSWER
             | crate::dev_flow_queue::CLEAN_LIST
             | crate::dev_flow_queue::CLEAN_CONFIRM
-            | crate::dev_flow_queue::LET_GO,
+            | crate::dev_flow_queue::LET_GO
+            | crate::dev_flow_queue::AFTERCLEAN_LIST
+            | crate::dev_flow_queue::AFTERCLEAN_RESTORE,
         ) => {
             let flow_page_elsewhere = held_as_user_page(&page).await || page.carried;
             if flow_page_elsewhere {

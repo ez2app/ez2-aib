@@ -34,6 +34,7 @@ pub mod contacts_api;
 pub mod copilot_wire;
 pub mod default_model;
 pub mod dev_flow;
+pub mod dev_flow_afterclean;
 pub mod dev_flow_api;
 pub mod dev_flow_board;
 pub mod dev_flow_clean;

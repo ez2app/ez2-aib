@@ -94,6 +94,10 @@ pub const CLEAN_LIST: &str = "dev_flow_cleanup_list";
 pub const CLEAN_CONFIRM: &str = "dev_flow_cleanup_confirm";
 /// A turn held long is let go (the page, or a seat on the coordinator list; 3.4.5).
 pub const LET_GO: &str = "dev_flow_queue_let_go";
+/// The person has an item's after-merge lists made again (page only, FLOW 6.3).
+pub const AFTERCLEAN_LIST: &str = "dev_flow_afterclean_list";
+/// The person puts a file or a branch of the after-merge trash back (page only, FLOW 6.3).
+pub const AFTERCLEAN_RESTORE: &str = "dev_flow_afterclean_restore";
 /// The acts of this module the built-in page sends (for `seat_input::PAGE_ACTS`).
 pub const PAGE_ACTS: [&str; 6] = [
     QUEUE_URGENT,
@@ -1458,10 +1462,12 @@ pub enum QueueAct {
     CleanList,
     CleanConfirm,
     LetGo,
+    AfterList,
+    AfterRestore,
 }
 
 impl QueueAct {
-    pub const ALL: [QueueAct; 8] = [
+    pub const ALL: [QueueAct; 10] = [
         QueueAct::Join,
         QueueAct::Leave,
         QueueAct::Urgent,
@@ -1470,6 +1476,8 @@ impl QueueAct {
         QueueAct::CleanList,
         QueueAct::CleanConfirm,
         QueueAct::LetGo,
+        QueueAct::AfterList,
+        QueueAct::AfterRestore,
     ];
 
     pub fn name(self) -> &'static str {
@@ -1482,6 +1490,8 @@ impl QueueAct {
             QueueAct::CleanList => CLEAN_LIST,
             QueueAct::CleanConfirm => CLEAN_CONFIRM,
             QueueAct::LetGo => LET_GO,
+            QueueAct::AfterList => AFTERCLEAN_LIST,
+            QueueAct::AfterRestore => AFTERCLEAN_RESTORE,
         }
     }
 
@@ -1639,7 +1649,7 @@ fn busy() -> Refused {
 }
 
 /// The answer kept under the request's key, or the first one again.
-fn keep(db: &FlowDb, key: ReqKey, v: Value) -> Said {
+pub(crate) fn keep(db: &FlowDb, key: ReqKey, v: Value) -> Said {
     let w = db
         .keep_answer(key, kept_text(StatusCode::OK, &v))
         .map_err(read_failed)?;
@@ -1652,7 +1662,7 @@ fn keep(db: &FlowDb, key: ReqKey, v: Value) -> Said {
 }
 
 /// The same key answered before: that answer (the same body) or 409 (another).
-fn answered_before(db: &FlowDb, key: &ReqKey) -> Result<Option<Said>, Refused> {
+pub(crate) fn answered_before(db: &FlowDb, key: &ReqKey) -> Result<Option<Said>, Refused> {
     let Some((sha, first)) = db.request(&key.who, &key.req_key).map_err(read_failed)? else {
         return Ok(None);
     };
@@ -1720,6 +1730,19 @@ pub(crate) fn answer(
         (QueueAct::CleanList | QueueAct::CleanConfirm, By::Seat(_)) => Err(forbidden(
             "page_only",
             "what a folder can clean, and cleaning it, are the built-in page's",
+        )),
+        // FLOW 6.3 (做法 r2 §2): the after-merge lists and their trash are the person's
+        (QueueAct::AfterList, By::Page(k)) => {
+            let h = crate::dev_flow_afterclean::hands();
+            crate::dev_flow_afterclean::list_answer(&q.db, h.as_deref(), k, body, now)
+        }
+        (QueueAct::AfterRestore, By::Page(k)) => {
+            let h = crate::dev_flow_afterclean::hands();
+            crate::dev_flow_afterclean::restore_answer(&q.db, h.as_deref(), k, body, now)
+        }
+        (QueueAct::AfterList | QueueAct::AfterRestore, By::Seat(_)) => Err(forbidden(
+            "page_only",
+            "the after-merge cleanup is the built-in page's",
         )),
     }
 }
@@ -2152,6 +2175,13 @@ fn clean_confirm_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said 
             "no such list",
         ));
     };
+    // FLOW 6.3 (做法 r2 §2): an after-merge list is confirmed here too, its own way
+    if list.id.starts_with(crate::dev_flow_afterclean::LIST_PREFIX) {
+        let h = crate::dev_flow_afterclean::hands();
+        let h = h.ok_or_else(crate::dev_flow_afterclean::no_hands)?;
+        let v = crate::dev_flow_afterclean::confirm(&q.db, &h, &list)?;
+        return keep(&q.db, key, v);
+    }
     let (at_ms, _) = q.now().map_err(failed)?;
     if at_ms.saturating_sub(list.at_ms) > LIST_TTL_MS {
         return Err(conflict("list_expired", "the list is too old; list again"));
@@ -3459,6 +3489,25 @@ mod tests {
         assert!(there(&f.join("target/a/b.bin")));
     }
 
+    // DAC-13 (FLOW 6.3 §2): the after-merge list, its restore and its confirm are the page's;
+    // a seat's token is 403 and nothing is listed or moved
+    #[test]
+    fn the_after_merge_acts_are_the_pages_only() {
+        let h = here();
+        let list = json!({ "type": AFTERCLEAN_LIST, "item": "i1", "idem_key": "a1" });
+        let back = json!({ "type": AFTERCLEAN_RESTORE, "id": "dfaf_1", "idem_key": "a2" });
+        let confirm = json!({ "type": CLEAN_CONFIRM, "list_id": "dfal_1", "idem_key": "a3" });
+        for body in [&list, &back, &confirm] {
+            let got = h.seat(A, body);
+            assert_eq!(
+                code(&got),
+                (StatusCode::FORBIDDEN, "page_only".to_owned()),
+                "reason: a_seat_cleans {body}"
+            );
+        }
+        assert!(h.db.after_marks().expect("marks").is_empty());
+    }
+
     /// Knife workdir_swapped (the act): the folder moved away after the list and another put
     /// in its place: 409 `workdir_changed`, nothing deleted in either.
     #[test]
@@ -3603,6 +3652,8 @@ mod tests {
                     QueueAct::CleanList => CLEAN_LIST_TAKES,
                     QueueAct::CleanConfirm => CLEAN_CONFIRM_TAKES,
                     QueueAct::LetGo => LET_GO_TAKES,
+                    QueueAct::AfterList => crate::dev_flow_afterclean::LIST_TAKES,
+                    QueueAct::AfterRestore => crate::dev_flow_afterclean::RESTORE_TAKES,
                 };
                 assert!(
                     takes.split(", ").any(|t| t == name),

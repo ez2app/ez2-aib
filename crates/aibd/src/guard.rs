@@ -75,6 +75,9 @@ pub const DEV_FLOW_PROJECT_TALK: &str = "/api/v1/dev-flow/projects/{id}/talk";
 /// FLOW 乙段 3.4 其餘: the heat, the build and merge queues, the bypasses and the coordinators
 /// (a read; `crate::dev_flow_queue`).
 pub const DEV_FLOW_RESOURCES: &str = "/api/v1/dev-flow/resources";
+/// FLOW 乙段 6.3: the after-merge cleanup's lists, its trash and what is left for the person
+/// (a read, the page's; `crate::dev_flow_afterclean`).
+pub const DEV_FLOW_AFTERCLEAN: &str = "/api/v1/dev-flow/afterclean";
 /// FLOW 3.3.1 (做法 r3 §1): a project's tree as the left tree draws it: each row's state,
 /// progress and AI, and the project's proposals (a read; `crate::dev_flow_board`).
 pub const DEV_FLOW_PROJECT_TREE: &str = "/api/v1/dev-flow/projects/{id}/tree";
@@ -194,6 +197,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_ITEM_LOOKBACKS,
     DEV_FLOW_PROJECT_TALK,
     DEV_FLOW_RESOURCES,
+    DEV_FLOW_AFTERCLEAN,
     DEV_FLOW_PROJECT_TREE,
     DEV_FLOW_BOARD,
     DEV_FLOW_PROJECT_BREAKDOWN,
