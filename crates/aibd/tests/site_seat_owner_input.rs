@@ -78,6 +78,47 @@ async fn the_owner_types_to_every_seat_the_page_opens_and_a_site_seat_takes_no_o
     let ta = aibd::seat_token::tokens().issue(&a).unwrap();
     let ts = aibd::seat_token::tokens().issue(&site).unwrap();
     let words = aibd::seat_send::refusal_words(aibd::seat_send::SITE_PERSON_ONLY);
+
+    // a letter that reached a seat while it was safe, the seat now a site seat: its box and
+    // message_read give only the owner's rows, so the letter is not read (afb95 12-11 item 7)
+    let cwd = seat_dir(dir.path(), "was_safe");
+    let (w, _) = d.open("safe", &cwd).await;
+    let r = act(
+        &d,
+        &ta,
+        json!({"type": "seat_send", "to": w, "text": "early-words-pear"}),
+    )
+    .await;
+    assert_eq!(r.code, 200, "reason: letter_to_a_safe_seat {}", r.body);
+    let early = r.json["message_id"].as_str().unwrap().to_owned();
+    let tw = aibd::seat_token::tokens().issue(&w).unwrap();
+    let r = act(&d, &tw, json!({"type": "message_inbox"})).await;
+    assert!(
+        r.body.contains("early-words-pear"),
+        "reason: safe_seat_box_without_the_letter {}",
+        r.body
+    );
+    set_mode(dir.path(), &w, "site");
+    let r = act(&d, &tw, json!({"type": "message_inbox"})).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert!(
+        !r.body.contains("early-words-pear"),
+        "reason: a_site_seats_box_lists_another_seats_letter {}",
+        r.body
+    );
+    let r = act(
+        &d,
+        &tw,
+        json!({"type": "message_read", "message_id": early}),
+    )
+    .await;
+    assert!(
+        !r.body.contains("early-words-pear"),
+        "reason: a_site_seat_reads_another_seats_letter {} {}",
+        r.code,
+        r.body
+    );
+
     let r = act(
         &d,
         &ta,
