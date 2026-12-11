@@ -19,97 +19,97 @@ kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" -
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 
-# FR1 (§3, aeb5c r2 L1) fixed is not decided by the kind: 寫程式 reads as movable, so moved before
+# DRB1 (§3, aeb5c r2 L1) fixed is not decided by the kind: 寫程式 reads as movable, so moved before
 # 寫做法 it is not fixed_cell_moved
 kb '    FIXED_ORDER.contains(&kind)' \
    '    kind != "code" && FIXED_ORDER.contains(&kind)' \
    write_the_code_moved_before_the_plan_is_fixed_cell_moved
-# FR2 (§3, aeb5c r2 L1) no "each fixed kind once": two 寫程式 cells are only cell_key_twice
+# DRB2 (§3, aeb5c r2 L1) no "each fixed kind once": two 寫程式 cells are only cell_key_twice
 kb '    fixed_once(cells)?;' \
    '    let _ = fixed_once;' \
    two_write_the_code_cells_are_fixed_cell_moved
-# FR3 (§3) the fixed cells' order is not checked: 寫程式 before 寫做法 is taken
+# DRB3 (§3) the fixed cells' order is not checked: 寫程式 before 寫做法 is taken
 kb '    fixed_in_order(cells)?;' \
    '    let _ = fixed_in_order;' \
    write_the_code_moved_before_the_plan_is_fixed_cell_moved
-# FR4 (§3) a review before 領任務 is taken
+# DRB4 (§3) a review before 領任務 is taken
 kb '    reviews_in_range(cells)' \
    '    let _ = reviews_in_range; Ok(())' \
    a_fixed_cell_stays_and_a_review_moves_only_between_plan_and_lookback
-# FR5 (§3, M2) a key changing its kind from the version read is taken
+# DRB5 (§3, M2) a key changing its kind from the version read is taken
 kb '    kinds_kept(cells, before)?;' \
    '    let _ = (kinds_kept, before);' \
    a_fixed_cell_stays_and_a_review_moves_only_between_plan_and_lookback
-# FR6 (18992 L4) a cell key with capitals and a dash is taken
+# DRB6 (18992 L4) a cell key with capitals and a dash is taken
 kb '            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'"'"'_'"'"')' \
    '            .all(|b| b != b'"'"'/'"'"')' \
    a_fixed_cell_stays_and_a_review_moves_only_between_plan_and_lookback
-# FR7 (M2) a key used twice is taken
+# DRB7 (M2) a key used twice is taken
 kb '    keys_once(cells)?;' \
    '    let _ = keys_once;' \
    a_fixed_cell_stays_and_a_review_moves_only_between_plan_and_lookback
-# FR8 (18992 L3) 25 cells are taken
+# DRB8 (18992 L3) 25 cells are taken
 kb '    if cells.len() > CELLS_MAX || aib_store::flow::cells_json(cells).len() > CELLS_JSON_MAX {' \
    '    if cells.len() > CELLS_MAX + 1 || aib_store::flow::cells_json(cells).len() > CELLS_JSON_MAX {' \
    a_line_of_201_characters_and_25_cells_are_refused
-# FR9 (§2) a line of 201 characters is taken
+# DRB9 (§2) a line of 201 characters is taken
 kb '    (1..=LINE_MAX).contains(&s.chars().count()) && !s.trim().is_empty() && !s.chars().any(odd)' \
    '    (1..=LINE_MAX + 1).contains(&s.chars().count()) && !s.trim().is_empty() && !s.chars().any(odd)' \
    a_line_of_201_characters_and_25_cells_are_refused
-# FR10 (aeb5c r2 L1, R29) a cell's unknown key (fixed) is not unknown_field, its own reason
+# DRB10 (aeb5c r2 L1, R29) a cell's unknown key (fixed) is not unknown_field, its own reason
 kb '        if e.to_string().starts_with("unknown field") {' \
    '        if false && e.to_string().starts_with("unknown field") {' \
    a_cell_sent_with_fixed_is_unknown_field
-# FR11 (aeb5c r2 L2) ai_lang taken by case, not exactly one of the four codes
+# DRB11 (aeb5c r2 L2) ai_lang taken by case, not exactly one of the four codes
 kb '        LANGS.iter().position(|l| *l == code).map(Lang)' \
    '        LANGS.iter().position(|l| l.eq_ignore_ascii_case(code)).map(Lang)' \
    ai_lang_takes_the_four_codes_and_is_an_event
-# FR12 (§2, R24) a seat's token changes the rules
+# DRB12 (§2, R24) a seat's token changes the rules
 ka '        FlowAct::RulebookEdit => WhoMay::PageOnly,' \
    '        FlowAct::RulebookEdit => WhoMay::PageAndSeat,' \
    a_seat_changes_neither_the_rules_nor_the_ai_lang
-# FR13 (aeb5c r2 L2) a seat's token sets the AI's language
+# DRB13 (aeb5c r2 L2) a seat's token sets the AI's language
 ka '        FlowAct::AiLangSet => WhoMay::PageOnly,' \
    '        FlowAct::AiLangSet => WhoMay::PageAndSeat,' \
    a_seat_changes_neither_the_rules_nor_the_ai_lang
-# FR14 (aeb5c r1 M1) the preview takes a language of the page's
+# DRB14 (aeb5c r1 M1) the preview takes a language of the page's
 ka '    query_ok(q, &["project"])?;' \
    '    query_ok(q, &["project", "lang"])?;' \
    the_preview_is_in_the_projects_ai_lang_and_takes_no_language
-# FR15 (§2, R33) the words the AI reads are the latest version's no more (version 1's)
+# DRB15 (§2, R33) the words the AI reads are the latest version's no more (version 1's)
 ka '        .rulebook_version(rulebook, None)?' \
    '        .rulebook_version(rulebook, Some(1))?' \
    a_changed_line_of_write_the_code_is_what_the_ai_reads_next
-# FR16 (§2) a new version has no event
+# DRB16 (§2) a new version has no event
 ka '        journal_new(&db, cx.store, FlowTable::RulebookVersions, &row.id);' \
    '        let _ = &row.id;' \
    the_change_event_carries_the_sha_of_the_kept_text
-# FR17 (aeb5c r2 L2) setting the ai_lang has no event
+# DRB17 (aeb5c r2 L2) setting the ai_lang has no event
 ka '        journal_new(&db, cx.store, FlowTable::Settings, &row.id);' \
    '        let _ = &row.id;' \
    ai_lang_takes_the_four_codes_and_is_an_event
-# FR18 (§2, R33) the step gives the AI its own words only, not the cell's rules
+# DRB18 (§2, R33) the step gives the AI its own words only, not the cell's rules
 kd '            prompt.push_str(text);' \
    '            let _ = text;' \
    a_changed_line_of_write_the_code_is_what_the_ai_reads_next
-# FR19 (18992 L1) the base version is not compared: a second page on the same base writes too
+# DRB19 (18992 L1) the base version is not compared: a second page on the same base writes too
 ks '            if latest.version != v.base_version {' \
    '            if false && latest.version != v.base_version {' \
    two_changes_on_the_same_base_write_one_version
-# FR20 (18992 L2) the SHA-256 is not of the text kept
+# DRB20 (18992 L2) the SHA-256 is not of the text kept
 ks '        sha256: sha256_hex(&cells_json),' \
    '        sha256: sha256_hex(&cells_json.to_uppercase()),' \
    version_1_of_general_is_the_constant_and_a_version_6_file_gets_it
-# FR21 (18992 N1) version 1 is not the whole constant
+# DRB21 (18992 N1) version 1 is not the whole constant
 ks '    let first_cells = builtin_json(BUILTIN_GENERAL);' \
    '    let first_cells = builtin_json(&BUILTIN_GENERAL[..6]);' \
    version_1_of_general_is_the_constant_and_a_version_6_file_gets_it
-# FR22 (§2) 取消還原 with no 還原預設 before it copies the version before all the same
+# DRB22 (§2) 取消還原 with no 還原預設 before it copies the version before all the same
 ks '                    let before = if latest.note == NOTE_RESTORE {' \
    '                    let before = if latest.version > 1 {' \
    two_changes_on_the_same_base_write_one_version
 
-# FR0 the control: a change to a comment only must leave every rulebook test green (R18)
+# DRB0 the control: a change to a comment only must leave every rulebook test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
 import subprocess, sys
 f = sys.argv[1]
@@ -133,7 +133,7 @@ names = [
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:
-    print("KNIFE FR0 control: pattern not found once; nothing changed"); sys.exit(2)
+    print("KNIFE DRB0 control: pattern not found once; nothing changed"); sys.exit(2)
 try:
     open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
     p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
@@ -145,6 +145,6 @@ oks = {ln.split()[1] for ln in out.splitlines()
        if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith(" ok")}
 ran = sum(1 for n in names if f"dev_flow_api::tests::{n}" in oks)
 ok = p.returncode == 0 and ran == len(names)
-print(f"KNIFE FR0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
+print(f"KNIFE DRB0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY
