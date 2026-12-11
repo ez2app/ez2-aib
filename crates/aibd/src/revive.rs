@@ -437,9 +437,12 @@ pub async fn after_start(st: AppState) -> usize {
     .await;
     let Ok(Ok(todo)) = listed else {
         tracing::warn!("rejoin: seats not read; none picked up again");
+        // AI Dev Flow (甲段其餘 §B): nobody came back; its tasks wait to be called back
+        crate::dev_flow_resume::at_start(&st, &[]).await;
         return 0;
     };
     let mut started = 0;
+    let mut back = Vec::new();
     for (seat, meta, what, older, gone) in todo {
         for mut p in gone {
             tracing::info!(seat = %seat.seat_id, process = %p,
@@ -466,6 +469,7 @@ pub async fn after_start(st: AppState) -> usize {
         match done {
             Ok(session_id) => {
                 started += 1;
+                back.push(seat.seat_id.clone());
                 if !st.sessions.mark_rejoined(&session_id) {
                     // it ended before it could be watched (a 0.1 s exit)
                     let rec = st.sessions.get(&session_id);
@@ -509,6 +513,9 @@ pub async fn after_start(st: AppState) -> usize {
             }
         }
     }
+    // AI Dev Flow (甲段其餘 §B): a seat brought back to a task gets the flow's note; a task whose
+    // seat is not back (a crash among them) waits to be called back
+    crate::dev_flow_resume::at_start(&st, &back).await;
     started
 }
 
@@ -550,6 +557,8 @@ pub async fn restart(
         return Err(NotRestarted::Running);
     };
     let session_id = restart_once(st, seat_id).await?;
+    // AI Dev Flow (甲段其餘 §B): the person called it back; a task waiting for that gets the note
+    crate::dev_flow_resume::called_back(st, seat_id).await;
     note(
         st,
         "seat.restarted",

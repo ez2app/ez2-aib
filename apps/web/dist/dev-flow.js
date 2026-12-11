@@ -11,6 +11,9 @@
 //      (dev_flow_item_add)、調順序與移到別處(dev_flow_item_move,帶讀到的 tree_rev)、先不做(dev_flow_item_skip,寫原因)、
 //      怎麼試一行一條(dev_flow_item_edit 的 tests,條號是 AIB 給的,改字不改號,刪一條留空號)。AIB 只回代碼和數字,字在這裡組(R22)。
 //      樹只在打開專案、改完、回到前景、事件來時重讀;不輪詢。
+//   8. 進度(甲段其餘 做法 r2 §B,3.2.1 / 3.2.2):樹下面直列每個任務在哪一格、做到哪、花了多少時間(不畫圖);讀 GET /api/v1/dev-flow/items/{id}
+//      的 progress(AIB 用時間段算好)。只在樹讀到之後、事件(換步、交單、等你叫回、AI 回來)、回到前景時重讀;沒變不重畫,
+//      分頁藏起來不讀也不畫(PROG.draws 數畫了幾次)。還在跑的那一段只寫從幾點起,不在頁面上數秒。
 'use strict';
 (() => {
   const KEY = 'aib.page_credential'; // pair_api.rs STORAGE_KEY:配對交換頁存在這個分頁的 sessionStorage
@@ -38,6 +41,10 @@
       e_skipped: '這一項已經是先不做', e_line_gone: '第 {n} 條已經不在了,已重新讀過', e_test: '怎麼試至少一條;每條不換行,全部最多 4000 字',
       e_est: '預計分鐘是 1–10000', e_why: '原因 1–200 字,前後不能有空白', e_page_act: '只有從這台電腦的 AIB 工作區打開的頁面能改',
       e_net_act: '連不上 AIB,不確定有沒有改好;再按一次會重送同一次,不會改兩次', e_other_act: '沒有改成', e_tree_read: '讀不到這個專案的項目',
+      prog_head: '進度', prog_empty: '還沒有任務。在上面的小項目下面加任務,這裡就會列出它在哪一格、花了多少時間。',
+      p_idle: '還沒開始', p_working: '做事中', p_waiting: '等待中', p_back: '等 AI 回來接著做', p_callback: '中斷,等你叫回:到工作區重開它,會從這一格接著做',
+      p_off: '暫停中(外掛關著)', p_res: '等資源', p_unknown: '新版 AIB 的狀態', p_cell: '在「{cell}」這一格', p_nocell: '還沒進任何一格',
+      p_spent: '已花 {t}', p_est: '(含推算)', p_since: '從 {at} 起', p_bad: '讀不到這個任務的進度', d_lt1: '不到 1 分鐘', d_m: '{m} 分鐘', d_hm: '{h} 小時 {m} 分鐘',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -61,6 +68,10 @@
       e_skipped: 'This item is already set to not now', e_line_gone: 'No. {n} is no longer there; it has been read again', e_test: 'How to test needs at least one line; no line breaks inside a line, 4000 characters in all',
       e_est: 'Expected minutes are 1–10000', e_why: 'A reason has 1–200 characters, no space at either end', e_page_act: "Only a page opened from this computer's AIB workspace can make changes",
       e_net_act: 'Cannot reach AIB, so it is not known whether it changed; pressing again resends the same request and will not change it twice', e_other_act: 'Not changed', e_tree_read: "Cannot read this project's items",
+      prog_head: 'Progress', prog_empty: 'No tasks yet. Add tasks under a small item above; each is listed here with the step it is in and the time it took.',
+      p_idle: 'Not started', p_working: 'Working', p_waiting: 'Waiting', p_back: 'Waiting for the AI to come back', p_callback: 'Interrupted, waiting for you to call it back: restart it from the workspace and it goes on from this step',
+      p_off: 'Paused (the plugin is off)', p_res: 'Waiting for resources', p_unknown: 'A state from a newer AIB', p_cell: 'At step “{cell}”', p_nocell: 'Not at any step yet',
+      p_spent: '{t} spent', p_est: ' (partly estimated)', p_since: 'since {at}', p_bad: "Cannot read this task's progress", d_lt1: 'under 1 min', d_m: '{m} min', d_hm: '{h} h {m} min',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -84,6 +95,10 @@
       e_skipped: 'この項目はすでに後回しです', e_line_gone: '第 {n} 項はもうありません。読み直しました', e_test: '試し方は 1 項以上、各項は改行なし、合計 4000 文字までです',
       e_est: '見込み時間は 1〜10000 分です', e_why: '理由は 1〜200 文字、前後に空白なしです', e_page_act: 'このコンピューターの AIB ワークスペースから開いたページだけが変更できます',
       e_net_act: 'AIB に接続できず、変更されたか分かりません。もう一度押すと同じ送信をやり直し、二重には変更されません', e_other_act: '変更されませんでした', e_tree_read: 'このプロジェクトの項目を読み込めません',
+      prog_head: '進捗', prog_empty: 'タスクはまだありません。上の小項目の下にタスクを追加すると、どのステップにいるか、どれだけ時間がかかったかがここに並びます。',
+      p_idle: '未着手', p_working: '作業中', p_waiting: '待機中', p_back: 'AI の復帰待ち', p_callback: '中断、呼び戻し待ち:ワークスペースから再起動すると、このステップから続けます',
+      p_off: '一時停止中(拡張がオフ)', p_res: 'リソース待ち', p_unknown: '新しい AIB の状態', p_cell: 'ステップ「{cell}」', p_nocell: 'まだどのステップにも入っていません',
+      p_spent: '{t} 経過', p_est: '(推定を含む)', p_since: '{at} から', p_bad: 'このタスクの進捗を読み込めません', d_lt1: '1 分未満', d_m: '{m} 分', d_hm: '{h} 時間 {m} 分',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -107,6 +122,10 @@
       e_skipped: '이 항목은 이미 나중에로 되어 있습니다', e_line_gone: '{n}번은 이제 없습니다. 다시 읽었습니다', e_test: '테스트 방법은 한 줄 이상, 줄 안에 줄바꿈 없이, 모두 4000자까지입니다',
       e_est: '예상 시간은 1–10000분입니다', e_why: '이유는 1–200자, 앞뒤 공백 없이 써야 합니다', e_page_act: '이 컴퓨터의 AIB 워크스페이스에서 연 페이지만 바꿀 수 있습니다',
       e_net_act: 'AIB에 연결할 수 없어 바뀌었는지 알 수 없습니다. 다시 누르면 같은 요청을 다시 보내며 두 번 바뀌지 않습니다', e_other_act: '바꾸지 못했습니다', e_tree_read: '이 프로젝트의 항목을 읽을 수 없습니다',
+      prog_head: '진행', prog_empty: '아직 작업이 없습니다. 위의 작은 항목 아래에 작업을 추가하면 어느 단계에 있는지와 걸린 시간이 여기에 표시됩니다.',
+      p_idle: '시작 전', p_working: '작업 중', p_waiting: '대기 중', p_back: 'AI가 돌아오기를 기다리는 중', p_callback: '중단됨, 다시 불러 주기를 기다림: 워크스페이스에서 다시 시작하면 이 단계부터 이어서 합니다',
+      p_off: '일시 중지(플러그인 꺼짐)', p_res: '리소스 대기', p_unknown: '새 버전 AIB의 상태', p_cell: '「{cell}」 단계', p_nocell: '아직 어느 단계에도 없음',
+      p_spent: '{t} 걸림', p_est: '(추정 포함)', p_since: '{at}부터', p_bad: '이 작업의 진행을 읽을 수 없습니다', d_lt1: '1분 미만', d_m: '{m}분', d_hm: '{h}시간 {m}분',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -261,6 +280,7 @@
     openId = String(p.id || ''); openName = String(p.name || '');
     ui.lines = ''; ui.skip = ''; ui.under = '';
     tree = null; drawnTree = null; treeSay('');
+    PROG.got = {}; PROG.bad = {}; PROG.drawn = null;
     loadTree();
   }
   function closeProject(ev) {
@@ -277,7 +297,7 @@
     try {
       const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/items');
       // 讀不到的情形和清單同一種畫法(draw);404:專案不在了,回清單
-      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); }
+      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); }
       else if (r.status === 404) closeProject();
       else if (r.code === 'plugin_off' || r.code === 'dev_flow_unavailable' || r.code === 'offline' || r.status === 401 || r.status === 403) {
         draw(r.code === 'plugin_off' ? 'plugin_off' : r.code === 'dev_flow_unavailable' ? 'unavailable' : r.code === 'offline' ? 'offline' : 'no_credential', null, r.message);
@@ -437,6 +457,61 @@
     send(body, () => { $('dfAddName').value = ''; $('dfAddTests').value = ''; $('dfAddEst').value = ''; });
   }
 
+  // ── 進度(甲段其餘 做法 r2 §B,3.2.1 / 3.2.2):每個任務一列,直列不畫圖 ──
+  const EV_PROG = ['dev_flow.step.moved', 'dev_flow.ticket.filed', 'dev_flow.ask']; // aib-core flowrec::event;帶 project_id
+  const EV_BACK = ['seat.rejoined', 'seat.restarted']; // AI 回來了(revive.rs):等你叫回的那一列會變
+  const PROG_STATE = { idle: 'p_idle', working: 'p_working', waiting: 'p_waiting', waiting_back: 'p_back', waiting_callback: 'p_callback', interrupted: 'p_off', wait_resource: 'p_res' };
+  const PROG = { got: {}, bad: {}, drawn: null, draws: 0, busy: false, again: false, t: 0 };
+  // 任務 = 第二、三層(小項目底下的任務、子任務),照樹的順序;先不做的不列
+  function tasks() { const out = []; const walk = (p) => { for (const c of kids(p)) { if (c.level >= 2 && !c.skip_at) out.push(c); walk(c.id); } }; walk(''); return out; }
+  function dur(ms) { const m = Math.floor((Number(ms) || 0) / 60000); if (m < 1) return W.d_lt1; const h = Math.floor(m / 60); return h ? fill(W.d_hm, { h, m: m % 60 }) : fill(W.d_m, { m }); }
+  function progRow(it, p, bad) {
+    const li = el('li', 'dfrow dfpg');
+    li.appendChild(el('span', 'dfnm', String(it.name || '')));
+    if (bad || !p) { li.appendChild(el('span', 'dfat', W.p_bad)); return li; }
+    const k = Object.prototype.hasOwnProperty.call(PROG_STATE, p.state) ? PROG_STATE[p.state] : 'p_unknown';
+    li.appendChild(el('span', 'dfst' + (p.state === 'waiting_callback' ? ' bad' : ''), W[k]));
+    li.appendChild(el('span', 'dfat', p.cell ? fill(W.p_cell, { cell: String(p.cell) }) : W.p_nocell));
+    li.appendChild(el('span', 'dfat', fill(W.p_spent, { t: dur(p.ms) }) + (p.estimated ? W.p_est : '')));
+    if (p.since) li.appendChild(el('span', 'dfat', fill(W.p_since, { at: fmtAt(p.since) })));
+    const cells = Array.isArray(p.cells) ? p.cells.filter((c) => c && typeof c === 'object') : [];
+    if (cells.length) li.appendChild(el('span', 'dfat dfcells', cells.map((c) => String(c.cell || '') + ' ' + dur(c.ms)).join(' · ')));
+    return li;
+  }
+  function drawProg() {
+    const list = tasks();
+    const sig = JSON.stringify([openId, list.map((i) => [i.id, i.name]), PROG.got, PROG.bad]);
+    if (document.hidden || sig === PROG.drawn) return; // 藏起來不畫;一樣不動
+    PROG.drawn = sig;
+    PROG.draws++;
+    const rows = $('dfProgRows');
+    rows.textContent = '';
+    for (const it of list) rows.appendChild(progRow(it, PROG.got[it.id], PROG.bad[it.id]));
+    $('dfProgEmpty').hidden = list.length > 0;
+  }
+  async function loadProg() {
+    if (document.hidden || !openId) return; // 藏起來不讀不畫:回到前景那一下會讀
+    if (PROG.busy) { PROG.again = true; return; }
+    PROG.busy = true;
+    try {
+      const got = {}, bad = {};
+      for (const it of tasks()) {
+        const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id));
+        if (r.ok && r.body && r.body.progress && typeof r.body.progress === 'object') got[it.id] = r.body.progress;
+        else bad[it.id] = true;
+      }
+      PROG.got = got; PROG.bad = bad;
+      drawProg();
+    } finally {
+      PROG.busy = false;
+      if (PROG.again) { PROG.again = false; loadProg(); }
+    }
+  }
+  function pokeProg() { clearTimeout(PROG.t); PROG.t = setTimeout(loadProg, 250); } // 一串事件只讀一次
+  // 串流的一塊:這個專案換步、交單、等你叫回,或 AI 回來了 → 重讀進度
+  const progEvent = (blk) => !!openId && /^data:/m.test(blk) && (EV_PROG.some((t) => blk.includes('"type":"' + t + '"') && blk.includes('"project_id":"' + openId + '"')) || EV_BACK.some((t) => blk.includes('"type":"' + t + '"')));
+  // ── 進度完 ──
+
   // ── 事件串流(同 ws.js pushLoop:fetch 讀,要帶憑證,不用 EventSource)──
   const PUSH = { last: '', fails: 0, up: false, off: false, t: 0 };
   function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); } // 一串事件只讀一次
@@ -462,6 +537,7 @@
           const blk = buf.slice(0, i); buf = buf.slice(i + 2);
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk) && blk.includes('"type":"' + EV_CREATED + '"')) poke();
+          if (progEvent(blk)) pokeProg();
         }
       }
     } catch (e) { /* 斷線:下面重連 */ }
@@ -487,6 +563,8 @@
   $('dfAddEstLab').textContent = W.add_est;
   $('dfAddGo').textContent = W.add_go;
   $('dfAddTop').textContent = W.add_top;
+  $('dfProgHead').textContent = W.prog_head;
+  $('dfProgEmpty').textContent = W.prog_empty;
   setNote('', W.loading, '');
   $('dfForm').addEventListener('submit', create);
   $('dfAddForm').addEventListener('submit', addItem);

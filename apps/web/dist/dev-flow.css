@@ -49,3 +49,9 @@
 .dfadd h2{margin:0 0 4px}
 .dfadd .k[hidden]{display:none}
 .dfnum{max-width:140px}
+/* 甲段其餘 §B(3.2.1 / 3.2.2):進度,每個任務一列 */
+.dfprog{margin-top:12px}
+.dfprog h2{margin:0 0 8px;font-size:14px;color:var(--text)}
+.dfpg{flex-wrap:wrap}
+.dfpg .dfst.bad{border-color:var(--red);color:var(--red)}
+.dfpg .dfcells{flex-basis:100%;white-space:normal;overflow-wrap:anywhere}

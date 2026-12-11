@@ -385,6 +385,57 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(js.includes(".map((x) => ({ n: x.n, text: x.inp.value.trim() }))") && js.includes("tests.push({ text: t });") && !/n: (i|idx|index) \+ 1/.test(js), 'reason: devflow_test_lines_renumbered');
   ok(js.includes("send({ type: 'dev_flow_item_skip', item: it.id, rev: it.rev, why }") && js.includes("if (!why || [...why].length > 200) return treeSay(W.e_why);"), 'reason: devflow_skip_without_reason');
   ok(html.includes('id="dfTree" hidden') && js.includes("const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/items');"), 'reason: devflow_tree_not_read');
+  // 甲段其餘 §B(3.2.1 / 3.2.2)進度:樹下面直列每個任務在哪一格、花了多少時間,讀 items/{id} 的 progress;
+  //   只在樹讀到、事件(這個專案的換步、交單、等你叫回,或 AI 回來)、回到前景時讀;有變才重畫,分頁藏起來不讀不畫(數重畫次數)
+  {
+    const fr = read('crates/aib-core/src/flowrec.rs'), evOf = (k) => (fr.match(new RegExp(k + ': &str = "([^"]+)"')) || [])[1];
+    ok(['STEP_MOVED', 'TICKET_FILED', 'ASK'].every((k) => evOf(k) && js.includes("'" + evOf(k) + "'")) && js.includes("const EV_BACK = ['seat.rejoined', 'seat.restarted'];"), 'reason: devflow_progress_event_names_differ');
+    ok(js.includes("if (progEvent(blk)) pokeProg();") && js.includes("function pokeProg() { clearTimeout(PROG.t); PROG.t = setTimeout(loadProg, 250); }") && js.includes("{ tree = r.body; drawTree(); loadProg(); }"), 'reason: devflow_progress_not_wired');
+    ok(js.includes("const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id));") && html.includes('id="dfProgRows"'), 'reason: devflow_progress_not_read');
+    const a = js.indexOf('  // ── 進度(甲段其餘'), b = js.indexOf('  // ── 進度完 ──');
+    ok(a > 0 && b > a, 'reason: devflow_progress_block_missing');
+    const node = () => ({ textContent: '', hidden: false, kids: [], appendChild(c) { this.kids.push(c); return c; } });
+    const rows = node();
+    const px = {
+      document: { hidden: true }, W: L['zh-TW'], openId: 'dfp_1', reads: 0, setTimeout: () => 0, clearTimeout: () => {},
+      fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => String(x),
+      $: (id) => (id === 'dfProgRows' ? rows : node()), el: (tag, cls, text) => Object.assign(node(), { tag, cls, textContent: text === undefined ? '' : text }),
+      tree: [{ id: 'dfi_s', level: 1, ord: 1, parent: null, name: 'S' }, { id: 'dfi_1', level: 2, ord: 1, parent: 'dfi_s', name: 'Pear' }],
+    };
+    px.kids = (p) => px.tree.filter((i) => (i.parent || '') === (p || ''));
+    const P = (o) => Object.assign({ cell: 'build', state: 'working', since: '2026-12-11T09:00:00.000Z', ms: 0, work_ms: 0, estimated: false, cells: [] }, o);
+    px.prog = P({});
+    px.call = async (m, url) => { px.reads++; px.url = url; return { ok: true, status: 200, body: { progress: JSON.parse(JSON.stringify(px.prog)) } }; };
+    vm.createContext(px);
+    vm.runInContext(js.slice(a, b) + '\nthis.PROG = PROG; this.loadProg = loadProg; this.drawProg = drawProg; this.progEvent = progEvent;', px);
+    const shown = () => JSON.stringify(rows.kids);
+    lateChecks.push((async () => {
+      // 藏起來:不讀、不畫
+      await px.loadProg(); px.drawProg();
+      ok(px.reads === 0 && px.PROG.draws === 0, 'reason: devflow_progress_hidden_reads_or_draws');
+      // 前景:每個任務(第二層起)讀一次、畫一次;小項目不列
+      px.document.hidden = false; await px.loadProg();
+      ok(px.reads === 1 && px.url === '/api/v1/dev-flow/items/dfi_1' && px.PROG.draws === 1 && rows.kids.length === 1 && shown().includes('build'), 'reason: devflow_progress_not_drawn');
+      // 一樣的進度再讀一次:不重畫
+      await px.loadProg();
+      ok(px.reads === 2 && px.PROG.draws === 1, 'reason: devflow_progress_redraws_without_a_change');
+      // 換步:格和時間一起變,重畫一次
+      px.prog = P({ cell: 'review', ms: 3600000 + 120000, work_ms: 3720000, cells: [{ cell: 'build', ms: 3720000 }] }); await px.loadProg();
+      ok(px.PROG.draws === 2 && shown().includes('review') && shown().includes('1 小時 2 分鐘'), 'reason: devflow_progress_cell_and_time_not_together');
+      // 藏起來時又換步:不讀、不畫;回到前景才畫
+      px.document.hidden = true; px.prog = P({ cell: 'test' }); await px.loadProg(); px.drawProg();
+      ok(px.PROG.draws === 2 && px.reads === 3 && !shown().includes('「test」') && shown().includes('「review」'), 'reason: devflow_progress_hidden_redraws');
+      // 當掉之後:中斷,等你叫回,有自己的字
+      px.document.hidden = false; px.prog = P({ state: 'waiting_callback', since: null }); await px.loadProg();
+      ok(px.PROG.draws === 3 && shown().includes(L['zh-TW'].p_callback), 'reason: devflow_progress_call_back_not_said');
+      // 讀不到:那一列說讀不到,不當成沒開始
+      px.call = async () => { px.reads++; return { ok: false, status: 503, code: 'dev_flow_unavailable', body: {} }; }; await px.loadProg();
+      ok(shown().includes(L['zh-TW'].p_bad) && !shown().includes(L['zh-TW'].p_idle), 'reason: devflow_progress_unread_as_idle');
+      // 事件:這個專案的換步、交單、等你叫回,或 AI 回來,才重讀;別的專案、別種事件不讀
+      const ev = (type, project) => 'id: 7\ndata: {"type":"' + type + '","payload":' + (project ? '{"project_id":"' + project + '"}' : '{}') + '}';
+      ok(px.progEvent(ev('dev_flow.step.moved', 'dfp_1')) && px.progEvent(ev('dev_flow.ask', 'dfp_1')) && px.progEvent(ev('seat.restarted')) && !px.progEvent(ev('dev_flow.step.moved', 'dfp_2')) && !px.progEvent(ev('dev_flow.project.created', 'dfp_1')), 'reason: devflow_progress_events');
+    })());
+  }
   // 從外掛頁打開(左邊選單不加):開著才有連結,四語
   ok(ws.includes("const PLG_PAGE = { 'ai-dev-flow': { href: 'dev-flow.html',") && ws.includes('${plgPageHtml(nm, on && !ref, okRun)}'), 'reason: devflow_page_not_linked');
   ok(ws.includes("if (!P || !on || !okRun) return '';"), 'reason: devflow_link_while_off');

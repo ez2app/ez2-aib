@@ -107,7 +107,21 @@ Body: `{"type": "dev_flow_project_create", "name": text, "idem_key": text}`; no 
 
 ### `GET /api/v1/dev-flow/items/{id}`
 
-`{"item": item, "cell": text or null, "ruleset": text, "tickets": [the last 20 tickets], "roles": {"write": [seat, ...], "review": [seat, ...]}}`, or 404 `not_found`.
+`{"item": item, "cell": text or null, "ruleset": text, "tickets": [the last 20 tickets], "roles": {"write": [seat, ...], "review": [seat, ...]}, "progress": progress}`, or 404 `not_found`.
+
+`progress` (甲段其餘 做法 r2 §B, 3.2.1 / 3.2.2; `crates/aibd/src/dev_flow_resume.rs`) is what the task does now and the time it took, from its step moves and the spans of its run `task:<id>`:
+
+| Field | Type | |
+|---|---|---|
+| `cell` | text or null | the cell of its last step move; before any, the cell of its running span; null when neither |
+| `state` | text | `idle` (no span running), `working`, `waiting`, `waiting_back` (after a stop, the AI is on its way back), `waiting_callback` (after a crash: 中斷,等你叫回; only the person calls it back), `interrupted` (the plugin is off), `wait_resource`, `unknown` (a span kind a newer AIB wrote) |
+| `since` | text or null | when the running span began (its length is not reckoned here: the page shows the time) |
+| `ms` | number | the ended spans' lengths, every kind |
+| `work_ms` | number | the ended work spans' lengths |
+| `estimated` | bool | some length was reckoned from the wall clock (across a restart) |
+| `cells` | `[{"cell", "ms"}, ...]` | the ended spans' lengths cell by cell, in the order the cells were first worked |
+
+`waiting_callback` is this aibd's mark, made again at each start from the spans: a seat revive did not bring back (a crash, `aibd_restart`; or no rejoin) leaves its task so, and aibd opens no seat for it. The page's 重開 of that seat lifts it.
 
 ### `GET /api/v1/dev-flow/items/{id}/tickets`
 
@@ -180,5 +194,10 @@ On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project
 | `dev_flow.project.created` | `{"project_id"}` |
 | `dev_flow.ticket.filed` | `{"project_id", "item_id", "ticket_id", "kind", "at"}` (a verdict too, `kind` `verdict`) |
 | `dev_flow.step.moved` | `{"project_id", "item_id", "step_id", "from", "to", "at"}` |
+| `dev_flow.ask` | a task waiting to be called back after a crash: `{"project_id", "item_id", "span_id", "cell", "why": "call_back", "at"}`; `event_id` `dev-flow:call-back:<span id>`, once a wait |
 
 Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing, moving, putting aside and naming on items writes no event.
+
+## The note to a seat back at its task
+
+A seat revive brings back to a task after a stop on purpose, or one the person calls back after a crash, gets one note from aibd in AI Dev Flow's own voice: sender `system:flow` (`seat_send::FLOW_FROM`; not `system:next`, not `system:drive`, never a person's input), `sender_kind` `system`, not a work order, its send key `flow-back:<the wait span's id>` (one note a coming back). Its text is ids and the cell's code only: `你在 <item id> 任務的 <cell> 格,上一張單子是 <ticket id>` (no ticket yet: `你在 <item id> 任務的 <cell> 格,還沒有單子`).

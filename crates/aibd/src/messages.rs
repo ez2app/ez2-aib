@@ -67,13 +67,14 @@ pub fn thread_of(a: &str, b: &str) -> String {
 }
 
 /// Whether `thread_id` is the thread aibd writes to the reader `me` in a system voice (the
-/// 自動推進's work order, a seat's own next step sent back: [`crate::seat_send::SYSTEM_FROM`] /
-/// [`crate::seat_send::NEXT_FROM`]). Those senders are not [`key_ok`] keys, so [`ends`] does not
+/// 自動推進's work order, a seat's own next step sent back, AI Dev Flow's note:
+/// [`crate::seat_send::SYSTEM_FROM`] / [`crate::seat_send::NEXT_FROM`] /
+/// [`crate::seat_send::FLOW_FROM`]). Those senders are not [`key_ok`] keys, so [`ends`] does not
 /// read such a thread; only that very thread with `me` counts (5b560 12-08 19:5x: seat_done on a
 /// next step was 404 thread_not_found every time).
 pub fn system_thread_of(thread_id: &str, me: &str) -> bool {
     key_ok(me)
-        && [crate::seat_send::SYSTEM_FROM, crate::seat_send::NEXT_FROM]
+        && crate::seat_send::SYSTEM_VOICES
             .iter()
             .any(|s| thread_id == thread_of(s, me))
 }
@@ -1577,6 +1578,7 @@ mod tests {
         let me = "seat:seat_a";
         assert!(system_thread_of("seat:seat_a~system:next", me));
         assert!(system_thread_of("seat:seat_a~system:drive", me));
+        assert!(system_thread_of("seat:seat_a~system:flow", me));
         assert!(!system_thread_of("seat:seat_b~system:next", me));
         assert!(!system_thread_of("seat:seat_a~system:other", me));
         assert!(!system_thread_of("system:next~seat:seat_a", me));

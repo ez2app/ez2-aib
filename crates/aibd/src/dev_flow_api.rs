@@ -46,6 +46,7 @@ use crate::dev_flow::{
     body_sha, gate, idem_ok, journal_new, name_ok, not_finished, opened, plugin_on, read_failed,
     Opened, Refused,
 };
+use crate::dev_flow_resume::{marks, progress_of};
 use crate::guard::{request_id, Caller};
 use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
@@ -644,6 +645,7 @@ fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
     let review = db.seats(id, Role::Review).map_err(read_failed)?;
     let from = tickets.len().saturating_sub(TICKETS_SHOWN);
     let last: Vec<Value> = tickets[from..].iter().map(ticket_json).collect();
+    let progress = progress_of(&db, id, marks()).map_err(read_failed)?;
     Ok((
         StatusCode::OK,
         json!({
@@ -652,6 +654,7 @@ fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
             "ruleset": ruleset,
             "tickets": last,
             "roles": { "write": write, "review": review },
+            "progress": progress.json(),
         }),
     ))
 }
@@ -2302,6 +2305,11 @@ mod tests {
         assert_eq!(s["steps"], json!([]));
         let sp = ok(spans_answer(true, Ok(h.db.clone()), &item));
         assert_eq!(sp["spans"], json!([]));
+        // 甲段其餘 §B: the progress, nothing run yet
+        assert_eq!(v["progress"]["state"], "idle");
+        assert_eq!(v["progress"]["cell"], Value::Null);
+        assert_eq!(v["progress"]["ms"], 0);
+        assert_eq!(v["progress"]["cells"], json!([]));
         let none = item_answer(true, Ok(h.db.clone()), "dfi_none");
         assert_eq!(code(&none), (StatusCode::NOT_FOUND, "not_found".to_owned()));
     }

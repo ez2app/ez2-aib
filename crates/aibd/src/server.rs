@@ -554,6 +554,11 @@ pub async fn run(
             let n = crate::revive::after_start(st).await;
             tracing::info!(seats = n, "rejoin after start");
         });
+    } else {
+        // AI Dev Flow (甲段其餘 §B): nobody comes back by itself; tasks a stop left wait to be
+        // called back
+        let st = state.clone();
+        tokio::spawn(async move { crate::dev_flow_resume::at_start(&st, &[]).await });
     }
     // 6770f IFACE-guide r3: someone who used AIB before the guide is not walked through it
     crate::guide::at_start(state.clone());

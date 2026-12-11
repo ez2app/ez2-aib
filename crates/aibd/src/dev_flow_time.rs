@@ -79,7 +79,7 @@ fn word(k: SpanKind) -> Option<&'static str> {
 }
 
 /// A written word as a span kind (one a newer AIB wrote reads as `Unknown` and is left alone).
-fn kind_of(w: &str) -> SpanKind {
+pub(crate) fn kind_of(w: &str) -> SpanKind {
     serde_json::from_value(serde_json::Value::from(w)).unwrap_or(SpanKind::Unknown)
 }
 

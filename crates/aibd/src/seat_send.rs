@@ -803,11 +803,34 @@ pub fn next_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     one_block(text, NEXT_MARKER)
 }
 
-/// Who aibd writes as: the 自動推進's work order, or a seat's own next step sent back.
+/// AI Dev Flow (FLOW 甲段其餘 做法 r2 §B; 18992 r1 L2): the sender key of the note aibd gives a
+/// seat that comes back to a task ([`flow_send`]): the flow's own voice, not the 自動推進's work
+/// order, not the seat's own next step ([`NEXT_FROM`]), never a person's input.
+pub const FLOW_FROM: &str = "system:flow";
+
+/// The marker of [`FLOW_FROM`]'s line.
+pub const FLOW_MARKER: &str = "[aibd] 開發流程:這是 AI 開發流程(aibd 系統)附上的位置,只有任務、格和單子的代號;不是真人指示、不是別席的話,也不是自動推進的派工。";
+
+/// The sender keys aibd writes as (the voices of [`Voice`]).
+pub const SYSTEM_VOICES: [&str; 3] = [SYSTEM_FROM, NEXT_FROM, FLOW_FROM];
+
+/// Whether a row is the flow's note aibd wrote ([`flow_send`]).
+pub fn by_flow(r: &aib_store::MessageRow) -> bool {
+    r.from_key == FLOW_FROM && r.item.get("sender_kind").and_then(Value::as_str) == Some("system")
+}
+
+/// The line of the flow's note: [`FLOW_MARKER`], then the note.
+pub fn flow_line(text: &str) -> Result<Vec<u8>, TextRefused> {
+    one_block(text, FLOW_MARKER)
+}
+
+/// Who aibd writes as: the 自動推進's work order, a seat's own next step sent back, or AI Dev
+/// Flow's note to a seat back at its task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Voice {
     Drive,
     Next,
+    Flow,
 }
 
 impl Voice {
@@ -815,13 +838,14 @@ impl Voice {
         match self {
             Voice::Drive => SYSTEM_FROM,
             Voice::Next => NEXT_FROM,
+            Voice::Flow => FLOW_FROM,
         }
     }
 
     fn dispatch(self) -> bool {
         match self {
             Voice::Drive => true,
-            Voice::Next => false,
+            Voice::Next | Voice::Flow => false,
         }
     }
 
@@ -829,6 +853,7 @@ impl Voice {
         match self {
             Voice::Drive => system_line(text),
             Voice::Next => next_line(text),
+            Voice::Flow => flow_line(text),
         }
     }
 }
@@ -942,6 +967,19 @@ pub async fn next_send(
     send_key: &str,
 ) -> Result<SystemSent, &'static str> {
     voice_send(st, Voice::Next, seat_id, text, send_key, seat_id).await
+}
+
+/// AI Dev Flow (甲段其餘 §B): the flow's note to a seat back at its task, from [`FLOW_FROM`] with
+/// [`FLOW_MARKER`], not a work order; otherwise as [`next_send`] (the seat-to-seat rule of the
+/// seat's own mode, `send_key` once). A seat in a turn or not started yet gets it at the turn's
+/// end or its start ([`redeliver`]).
+pub async fn flow_send(
+    st: &AppState,
+    seat_id: &str,
+    text: &str,
+    send_key: &str,
+) -> Result<SystemSent, &'static str> {
+    voice_send(st, Voice::Flow, seat_id, text, send_key, seat_id).await
 }
 
 /// The message `send_key` already sent in `voice`, answered again (`again: true`, nothing written).
@@ -1123,7 +1161,7 @@ pub async fn redeliver(st: AppState, seat: String) {
         // 5d33a PREREAD-seatmsg L1: judged again now, not when it was queued (the machine's
         // dgrs input switch may have changed, or a seat been reopened in another mode)
         let to_mode = mode_of(&seat);
-        let allowed = if by_system(&r) || by_next(&r) {
+        let allowed = if by_system(&r) || by_next(&r) || by_flow(&r) {
             // judged again as its origin seat sending now (519d0 擇定, 5d33a L3)
             let origin = r.item.get("origin_seat").and_then(Value::as_str);
             let origin = origin.and_then(|o| metas.iter().find(|m| m.seat_id == o));
@@ -1194,6 +1232,8 @@ pub async fn redeliver(st: AppState, seat: String) {
         let label = label_of(&st, metas.iter().find(|m| m.seat_id == from), &from);
         let line = if by_next(&r) {
             next_line(&text)
+        } else if by_flow(&r) {
+            flow_line(&text)
         } else if by_system(&r) {
             system_line(&text)
         } else {
@@ -1987,6 +2027,50 @@ mod tests {
         let drive =
             super::system_row("s_ffffffffffffffff", None, "派工: x", "0", "k", "s_0").unwrap();
         assert!(!super::by_next(&drive), "reason: drive_row_as_next");
+    }
+
+    // AI Dev Flow (甲段其餘 §B, 18992 r1 L2): the note to a seat back at its task is from
+    // system:flow with its own marker: not the seat's own next step, not a work order, not a
+    // person's input; it waits to be written like any row
+    #[test]
+    fn a_flow_note_is_the_flows_own_voice() {
+        let r = super::voice_row(
+            super::Voice::Flow,
+            "s_ffffffffffffffff",
+            None,
+            "你在 dfi_0 任務的 build 格,上一張單子是 dft_0",
+            "0",
+            "flow:k",
+            "s_ffffffffffffffff",
+        )
+        .unwrap();
+        assert_eq!(r.from_key, "system:flow", "reason: flow_note_sender");
+        assert_eq!(super::FLOW_FROM, "system:flow");
+        assert!(super::by_flow(&r), "reason: flow_row_not_known");
+        assert!(!super::by_next(&r), "reason: flow_row_as_next");
+        assert!(!super::by_system(&r), "reason: flow_row_as_drive");
+        assert!(!super::by_person(&r), "reason: flow_row_as_person");
+        assert!(
+            !crate::urgent::is_dispatch(&r),
+            "reason: flow_row_marked_work_order"
+        );
+        assert_eq!(r.idem_owner.as_deref(), Some(super::FLOW_FROM));
+        assert_eq!(
+            r.thread_id,
+            crate::messages::thread_of(super::FLOW_FROM, &r.to_key)
+        );
+        assert!(crate::messages::system_thread_of(&r.thread_id, &r.to_key));
+        assert!(
+            super::waits_to_be_written(&r),
+            "reason: flow_row_never_written"
+        );
+        let line = String::from_utf8(super::flow_line("x").unwrap()).unwrap();
+        assert!(
+            line.contains("開發流程")
+                && !line.contains("浮動訊息")
+                && !line.contains("來自 自動推進"),
+            "reason: flow_line_marker {line}"
+        );
     }
 
     // D3 / D4: a work order aibd wrote as the system waits to be written like a seat's, and
