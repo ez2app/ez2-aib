@@ -114,7 +114,7 @@ kd '        let first = tickets.iter().find(is_claim).unwrap_or(claim);' \
 # FBD21 (7.1.2 6.4, aeb5c r1) an action heard before the note was delivered turns the wait into
 # work: the time is work from the call back, not from the AI's first action
 kr '            .filter(|(_, (s, when))| s == seat && when.as_str() < at)' \
-   '            .filter(|(_, (s, _when))| s == seat)' \
+   '            .filter(|(_, (s, _when))| { let _ = at; s == seat })' \
    after_a_call_back_the_time_is_work_from_the_seats_first_action
 # FBD22 (6.4, aeb5c r1) another seat's action turns this seat's wait into work
 kr '            .filter(|(_, (s, when))| s == seat && when.as_str() < at)' \

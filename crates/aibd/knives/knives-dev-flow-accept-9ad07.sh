@@ -45,7 +45,7 @@ ka '            let here = s.state != aib_store::ARCHIVED;' \
    a_writer_not_there_is_not_told_and_the_page_waits
 # FE5 the task is not moved back to code (寫程式)
 ka '            Some(steps) => moved_back(steps, &step),' \
-   '            Some(steps) => { let _ = (steps, &step); }' \
+   '            Some(steps) => if false { moved_back(steps, &step) },' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
 # FE6 the person's words go into the system's voice (R32)
 ka '        text: format!("{head},怎麼試第 {lines} 條沒過,退回單 {id}"),' \
