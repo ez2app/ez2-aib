@@ -117,3 +117,6 @@ k hostswap.rs '    } else if !there(hc) || same_bytes(&new, hc) {' '    } else i
 # HSWP31 a keep dir others may write is used (reason: the keep dir is not a folder only root may write in)
 k hostswap.rs '.iter().all(|d| rootdir(places, d));' '.iter().all(|d| rootdir(places, d) || d.exists()); // knife' \
   hostswap::tests::a_keep_dir_others_may_write_stops_before_the_timer
+# HSWP32 "no-hash" is taken as known: every plan without a hash would pass (reason: known_no_hash; afb95 L1)
+k hostswap.rs '        if !known_id(id) || id == "no-hash" {' '        if !known_id(id) || id == "no-hash!" { // knife' \
+  hostswap::tests::the_arguments_are_read_exactly

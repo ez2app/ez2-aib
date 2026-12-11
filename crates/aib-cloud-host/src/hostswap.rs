@@ -148,8 +148,8 @@ impl Places {
                 p("/var/lib/ez2-cloud"),
                 p("/var/lib/ez2-host-state"),
             ],
-            systemd_run: p("systemd-run"),
-            systemctl: p("systemctl"),
+            systemd_run: p("/usr/bin/systemd-run"),
+            systemctl: p("/usr/bin/systemctl"),
             owner: (0, 0),
             version_line: crate::update::own_version_line(),
             build_info: crate::update::BUILD_INFO.to_owned(),
@@ -222,7 +222,10 @@ impl Sys for HostSys {
     }
 
     fn pause(&mut self, secs: u64) {
-        if let Ok(mut child) = Command::new("sleep").arg(secs.to_string()).spawn() {
+        if let Ok(mut child) = Command::new("/usr/bin/sleep")
+            .arg(secs.to_string())
+            .spawn()
+        {
             let _ = crate::probe::wait_with_timeout(&mut child, Duration::from_secs(secs + 5));
         }
     }
@@ -236,7 +239,7 @@ impl Sys for HostSys {
     }
 
     fn is_root(&self) -> bool {
-        fs::metadata("/proc/self").is_ok_and(|m| m.uid() == 0)
+        nix::unistd::geteuid().is_root()
     }
 
     fn say(&mut self, line: &str) {
@@ -317,7 +320,8 @@ pub fn parse(args: &[String]) -> Option<Ask> {
         if id.is_empty() {
             continue;
         }
-        if !known_id(id) {
+        // r5 never let "no-hash" be known: it would let every plan without a hash pass (afb95 L1)
+        if !known_id(id) || id == "no-hash" {
             return None;
         }
         known.insert(id.to_owned());
@@ -697,10 +701,11 @@ pub fn not_whole(sn: &Snap) -> Option<&'static str> {
 }
 
 /// The comparison rule: what the new build says about the rosters must be what the old one
-/// says, byte for byte, exit codes included. This build (724ecce49f's line) changes no roster,
-/// ssh-lines, sudoers or ssh-key code from the one it replaces (890215abc8), so no line may
-/// differ. A later build that changes one of those lines writes here which line and how, and
-/// that is reviewed with it. `Err`: how many lines differ.
+/// says, byte for byte, exit codes included. From the build it replaces (890215abc8) to 724ecce49f
+/// no roster, ssh-lines, sudoers or ssh-key code changed, so no line may differ; the head that is
+/// swapped in is checked the same way when it is made (afb95 N2), and its sheet runs `check`
+/// first. A later build that changes one of those lines writes here which line and how, and that
+/// is reviewed with it. `Err`: how many lines differ.
 pub fn compare(old: &Snap, new: &Snap) -> Result<(), usize> {
     if old.text == new.text {
         return Ok(());

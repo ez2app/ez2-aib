@@ -240,6 +240,9 @@ fn the_arguments_are_read_exactly() {
     let mut k = ok.clone();
     k.extend(["--known", "a;b"]);
     assert_eq!(parse(&args(&k)), None, "known_other_sign");
+    let mut nh = ok.clone();
+    nh.extend(["--known", "x no-hash"]);
+    assert_eq!(parse(&args(&nh)), None, "known_no_hash");
     let mut twice = ok.clone();
     twice.extend(["--commit", &cm]);
     assert_eq!(parse(&args(&twice)), None, "a_flag_twice");
