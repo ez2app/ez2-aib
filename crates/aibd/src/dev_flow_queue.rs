@@ -63,6 +63,7 @@ use aib_store::flow::{
 use aib_store::{NewEvent, Store};
 use axum::http::StatusCode;
 use axum::response::Response;
+use axum::Extension;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -1044,8 +1045,16 @@ impl Queue {
     }
 
     /// `GET /api/v1/dev-flow/resources`: the heat, each queue (who holds it and for how long,
-    /// who waits and why, about how long a turn takes), the last bypasses and the coordinators.
+    /// who waits and why, about how long a turn takes), the last bypasses and the coordinators,
+    /// as the page reads it (every `said` in words).
     pub fn view(&self) -> Result<Value, QueueError> {
+        self.view_as(None)
+    }
+
+    /// The read for `seat` (None: the page or the start-up token): a seat reads its own `said`
+    /// in words and another seat's as `{len, sha256}` only (18992 r1 ⑥, 4.1's rule). The guard
+    /// lets no seat token read the route now; this holds if it ever does.
+    pub fn view_as(&self, seat: Option<&str>) -> Result<Value, QueueError> {
         let rows = self.db.queue_events()?;
         let q = Queues::of(&rows);
         let read = (self.heat)();
@@ -1067,7 +1076,8 @@ impl Queue {
             let mut waiting = Vec::new();
             for p in q.waiting(&key) {
                 // the AI's words of the machine, shown as AI 說的 and never judged on
-                let said = p.said.as_deref().map(said_json);
+                let open = seat.is_none_or(|s| s == p.seat);
+                let said = p.said.as_deref().map(|t| said_json(t, open));
                 let why = if hot && p.host == LOCAL_HOST {
                     "heat"
                 } else {
@@ -1108,8 +1118,15 @@ impl Queue {
     }
 }
 
-fn said_json(text: &str) -> Value {
-    json!({ "text": text, "source": "ai_said" })
+/// What the AI said, marked as such: in words to the page and the seat itself, else its length
+/// and SHA-256 only.
+fn said_json(text: &str, open: bool) -> Value {
+    if open {
+        json!({ "text": text, "source": "ai_said" })
+    } else {
+        let sha = crate::dev_flow_api::sha256_hex(text);
+        json!({ "len": text.len(), "sha256": sha, "source": "ai_said" })
+    }
 }
 
 /// A bypass as the read shows it: the class id, never the command.
@@ -1887,13 +1904,23 @@ async fn run(by: By, body: Value) -> Response {
 }
 
 /// `GET /api/v1/dev-flow/resources`.
-pub async fn resources() -> Response {
-    let work = || resources_answer(plugin_on(), opened(), queue());
+pub async fn resources(Extension(c): Extension<Caller>) -> Response {
+    // a seat's token (none passes the guard now) reads as that seat; the page as the page
+    let seat = match &c {
+        Caller::Seat(k) => Some(crate::seat_token::tokens().seat(k).unwrap_or_default()),
+        Caller::Anonymous | Caller::StartupToken | Caller::Page(_) => None,
+    };
+    let work = move || resources_answer(plugin_on(), opened(), queue(), seat.as_deref());
     let got = tokio::task::spawn_blocking(work).await;
     said(got.unwrap_or_else(|_| Err(not_finished())))
 }
 
-fn resources_answer(on: bool, opened: Opened, q: Option<Arc<Queue>>) -> Said {
+fn resources_answer(
+    on: bool,
+    opened: Opened,
+    q: Option<Arc<Queue>>,
+    seat: Option<&str>,
+) -> Said {
     gate(on, opened)?;
     let Some(q) = q else {
         return Err(Refused::new(
@@ -1902,7 +1929,7 @@ fn resources_answer(on: bool, opened: Opened, q: Option<Arc<Queue>>) -> Said {
             "the AI Dev Flow queues are not running; see the log",
         ));
     };
-    Ok((StatusCode::OK, q.view().map_err(failed)?))
+    Ok((StatusCode::OK, q.view_as(seat).map_err(failed)?))
 }
 
 #[cfg(test)]
@@ -2566,6 +2593,37 @@ mod tests {
         assert_eq!(w["said"]["text"], "pro13 剩 178G");
         assert_eq!(w["ahead"], 1, "reason: said_moved_it");
         assert_eq!(v["queues"][0]["of"], "pro13");
+    }
+
+    /// 18992 r1 ⑥ (刀 DRS46, DRS47): the seat itself reads its own `said` in words; another
+    /// seat its length and SHA-256 only; the page every word.
+    #[test]
+    fn another_seat_reads_what_an_ai_said_as_a_hash_only() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        let mut b = join(B, "b");
+        b["said"] = json!("pro13 剩 178G");
+        ok(h.seat(B, &b));
+        let other = h.q.view_as(Some(C)).expect("view");
+        let w = &other["queues"][0]["waiting"][0];
+        assert!(
+            w["said"].get("text").is_none(),
+            "reason: words_to_another_seat"
+        );
+        assert_eq!(w["said"]["len"], "pro13 剩 178G".len());
+        let sha = crate::dev_flow_api::sha256_hex("pro13 剩 178G");
+        assert_eq!(w["said"]["sha256"], sha);
+        assert_eq!(w["said"]["source"], "ai_said");
+        let own = h.q.view_as(Some(B)).expect("view");
+        let own_said = &own["queues"][0]["waiting"][0]["said"];
+        assert_eq!(
+            own_said["text"],
+            "pro13 剩 178G",
+            "reason: own_words_not_shown"
+        );
+        let page = h.q.view().expect("view");
+        let page_said = &page["queues"][0]["waiting"][0]["said"];
+        assert_eq!(page_said["text"], "pro13 剩 178G");
     }
 
     /// aeb5c L1 (刀 DRS4): the seat holding the build place stops → its place goes (a release

@@ -213,6 +213,14 @@ kq '        if !fits.contains(&word) {' \
 kq '                    if last.len() > MEDIAN_LAST {' \
    '                    if last.len() > MEDIAN_LAST && false {' \
    about_how_long_reads_only_the_last_turns_of_many
+# DRS46 (18992 r1 ⑥) another seat reads what an AI said in words
+kq '                let open = seat.is_none_or(|s| s == p.seat);' \
+   '                let open = seat.is_none_or(|_| true);' \
+   another_seat_reads_what_an_ai_said_as_a_hash_only
+# DRS47 (18992 r1 ⑥, the other way) the seat itself reads its own words as a hash too
+kq '                let open = seat.is_none_or(|s| s == p.seat);' \
+   '                let open = seat.is_none();' \
+   another_seat_reads_what_an_ai_said_as_a_hash_only
 
 # DRSP1 (R16) the page reads 卡在資源上 on nothing the stream says
 python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
@@ -235,7 +243,7 @@ for f, old in marks:
     if origs[f].count(old) != 1:
         print("KNIFE DRS0 control: pattern not found once; nothing changed"); sys.exit(2)
 runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_"],
-         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [30, 9]),
+         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [31, 9]),
         (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
          ["test flow::tests::"], [40])]
 ok = True
