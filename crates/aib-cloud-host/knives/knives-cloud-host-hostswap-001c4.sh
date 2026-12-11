@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# aib-knives: job=cloud-host-knives
+# HSWP (001c4 12-12, 5b560 丙): host-swap check / apply / undo, the HOSTNEXT swap sheet's host part (r5) in the
+# program. Each knife must turn its own test red (the reason named in the comment is the assert's own message, or
+# the line it checks). Run from the repo root.
+set -eo pipefail
+set -eu
+k() { python3 -I scripts/knife.py "crates/aib-cloud-host/src/$1" "$2" "$3" --expect-fail "$4" \
+        -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "$4"; }
+T=hostswap::tests
+# ---- arguments
+# HSWP1 an undo time out of 3..=30 is taken (reason: undo_min_2)
+k hostswap.rs '.filter(|m| (3..=30).contains(m))?;' '.filter(|m| (3..=30).contains(m) || *m > 0)?; // knife' \
+  $T::the_arguments_are_read_exactly
+# HSWP2 an undo time with a zero before it is taken (reason: undo_min_05)
+k hostswap.rs '            (m.to_string() == *text).then_some(Ask::Apply(want, m))' \
+  '            (m.to_string() == *text || text.len() == 2).then_some(Ask::Apply(want, m)) // knife' \
+  $T::the_arguments_are_read_exactly
+# ---- reads
+# HSWP3 any word after the program name counts as work (reason: customer)
+k hostswap.rs '        if BUSY_WORDS.contains(&word) {' '        if BUSY_WORDS.contains(&word) || !word.is_empty() { // knife' \
+  $T::a_working_word_is_found_after_the_program_name
+# HSWP4 a site name of 41 characters is taken (reason: too_long)
+k hostswap.rs '        && f[3].len() <= 40' '        && f[3].len() <= 41 // knife' \
+  $T::a_site_is_the_fourth_word_of_a_ct_line
+# HSWP5 a key call refused with another code counts (reason: key_add_rc)
+k hostswap.rs '                if r.rc == 2 && w.iter().any(|w| r.text.contains(w)) {' \
+  '                if r.rc >= 1 && w.iter().any(|w| r.text.contains(w)) { // knife' \
+  $T::a_snapshot_is_whole_only_as_r5_judged_it
+# HSWP6 a site read cut at the time limit is not seen (reason: ssh_cut)
+k hostswap.rs '                } else if r.rc >= 124 {' '                } else if r.rc > 124 { // knife' \
+  $T::a_snapshot_is_whole_only_as_r5_judged_it
+# HSWP7 entry lines without their check are whole (reason: entry_without_check)
+k hostswap.rs '    if c < 1 || e != c || u != 1 || a != 1 || d != 1 {' \
+  '    if c < 1 || (e != c && e == 0) || u != 1 || a != 1 || d != 1 { // knife' \
+  $T::a_snapshot_is_whole_only_as_r5_judged_it
+# HSWP8 the last newline is not compared (reason: only_the_last_newline)
+k hostswap.rs '    if old.text == new.text {' '    if old.text.trim_end() == new.text.trim_end() { // knife' \
+  $T::the_two_builds_must_say_the_same_bytes
+# ---- work
+# HSWP9 a known id is said as work (reason: known)
+k hostswap.rs '        let head = if known.contains(id) { "KNOWN" } else { "WORK" };' \
+  '        let head = if known.contains(id) && id.is_empty() { "KNOWN" } else { "WORK" }; // knife' \
+  $T::work_says_what_is_half_done_and_the_plans_lying_about
+# HSWP10 an old page operation is said as waiting (reason: old)
+k hostswap.rs '        if now.saturating_sub(m) < PAGE_OP_YOUNG {' '        if now.saturating_sub(m) < PAGE_OP_YOUNG * 10 { // knife' \
+  $T::work_says_what_is_half_done_and_the_plans_lying_about
+# HSWP11 a plan a journal carried out is said as work (reason: escaped_and_used)
+k hostswap.rs '            if field_is(l, "state", "verified", false) {' \
+  '            if field_is(l, "state", "verified", false) && l.is_empty() { // knife' \
+  $T::work_says_what_is_half_done_and_the_plans_lying_about
+# HSWP12 a plan lying about does not stop the swap (reason: WORK plan, rc 10)
+k hostswap.rs '            !lines.iter().any(|l| l.starts_with("WORK "))' \
+  '            !lines.iter().any(|l| l.starts_with("WORK ") && l.contains(" lock ")) // knife' \
+  $T::b0_stops_on_what_r5_stopped_on
+# ---- B0
+# HSWP13 a binary that is not --new-sha runs the swap (reason: this binary is not --new-sha)
+k hostswap.rs '    if sha_bytes(&me) != w.new_sha {' '    if sha_bytes(&me) != w.new_sha && me.is_empty() { // knife' \
+  $T::b0_stops_on_what_r5_stopped_on
+# HSWP14 another commit runs the swap (reason: not commit)
+k hostswap.rs '    if places.build_info != bi {' '    if places.build_info != bi && bi.is_empty() { // knife' \
+  $T::b0_stops_on_what_r5_stopped_on
+# HSWP15 an undo of an earlier sheet still waiting does not stop it (reason: OLD-UNDO, rc 10)
+k hostswap.rs '    live.is_empty()' '    live.is_empty() || live.len() < 5 // knife' \
+  $T::b0_stops_on_what_r5_stopped_on
+# HSWP16 the host lock is not waited for (reason: waited)
+k hostswap.rs '    if let Err(why) = busy(places, sys, 30) {' '    if let Err(why) = busy(places, sys, 0) { // knife' \
+  $T::b0_stops_on_what_r5_stopped_on
+# HSWP17 a process at work is not seen (reason: BUSY aib-cloud-host is at work: backup)
+k hostswap.rs '        if let Some(word) = busy_word(line.trim_end()) {' \
+  '        if let Some(word) = busy_word(line.trim_end()).filter(|w| *w != "backup") { // knife' \
+  $T::b0_stops_on_what_r5_stopped_on
+# HSWP18 a host program others may write is swapped (reason: owner / mode of the host binary)
+k hostswap.rs $'    }\n    if hm != want_own(places, 0o755) {' $'    }\n    if hm != want_own(places, 0o755) && hm.is_empty() { // knife' \
+  $T::b0_stops_on_what_r5_stopped_on
+# HSWP19 a stopped list others may write is taken (reason: others may write it)
+k hostswap.rs '        if !rootown(places, &sl) {' '        if !rootown(places, &sl) && sl.as_os_str().is_empty() { // knife' \
+  $T::a_list_others_may_write_stops_before_any_change
+# ---- B2, B4
+# HSWP20 apply does not compare the two builds before the change (reason: B2 lines that differ: 1)
+k hostswap.rs '    if let Err(n) = compare(&s0, &s1) {' '    if let Err(n) = compare(&s0, &s0).and(compare(&s1, &s1)) { // knife' \
+  $T::a_new_build_that_says_otherwise_stops_before_the_timer
+# HSWP21 the timer is armed for seconds, not minutes (reason: timer_argv)
+k hostswap.rs '            format!("--on-active={undo_min}m"),' '            format!("--on-active={undo_min}"), // knife' \
+  $T::apply_swaps_keeps_the_old_one_and_cancels_the_timer
+# HSWP22 a timer that was not armed lets the swap go on (reason: could not arm the undo timer)
+k hostswap.rs '    if arm.rc != 0 {' '    if arm.rc != 0 && arm.out.len() > 1_000_000 { // knife' \
+  $T::a_timer_that_cannot_be_armed_changes_nothing
+# ---- B5..B7
+# HSWP23 the old file is not kept as .prev (reason: prev)
+k hostswap.rs '            && fs::rename(&prev_new, self.places.with_suffix(".prev")).is_ok();' \
+  '            && fs::rename(&prev_new, self.places.with_suffix(".prev2")).is_ok(); // knife' \
+  $T::apply_swaps_keeps_the_old_one_and_cancels_the_timer
+# HSWP24 the new build in place is not compared (reason: ROLLING-BACK because: the new build in place does not say the same)
+k hostswap.rs '    if let Err(n) = compare(&s0, &s2) {' '    if let Err(n) = compare(&s0, &s0).and(compare(&s2, &s2)) { // knife' \
+  $T::a_build_that_says_otherwise_once_in_place_is_put_back
+# HSWP25 a timer that fired before B7 is not seen (reason: the undo timer fired before B7)
+k hostswap.rs '    if bk.join("AUTO-UNDO.log").exists() {' '    if bk.join("AUTO-UNDO.log").exists() && bk.as_os_str().is_empty() { // knife' \
+  $T::the_timer_firing_before_b7_puts_the_old_one_back
+# HSWP26 the time budget is not kept (reason: time budget before B7)
+k hostswap.rs '    if sys.elapsed().saturating_sub(armed) >= budget {' \
+  '    if sys.elapsed().saturating_sub(armed) >= budget + 1000 { // knife' \
+  $T::the_time_budget_is_kept_before_b7
+# HSWP27 the rollback reads back the wrong build (reason: rc 50, ROLLED-BACK)
+k hostswap.rs '        let back = self.is(&self.w.old_sha);' '        let back = self.is(&self.w.new_sha); // knife' \
+  $T::a_build_that_says_otherwise_once_in_place_is_put_back
+# HSWP28 the staged file is made others may write (reason: owner_mode, SWAP-OK)
+k hostswap.rs '    write_new(p, bytes, m.mode() & 0o7777, m.uid(), m.gid())' \
+  '    write_new(p, bytes, (m.mode() & 0o7777) | 0o020, m.uid(), m.gid()) // knife' \
+  $T::apply_swaps_keeps_the_old_one_and_cancels_the_timer
+# ---- undo
+# HSWP29 undo writes over another program (reason: other)
+k hostswap.rs '    } else if !there(hc) || same_bytes(&new, hc) {' '    } else if !there(hc) || same_bytes(&new, hc) || there(&kept) { // knife' \
+  $T::undo_puts_back_only_over_what_the_swap_placed
+# HSWP30 undo does not put the old one back when none is there (reason: none_there)
+k hostswap.rs '    } else if !there(hc) || same_bytes(&new, hc) {' '    } else if (!there(hc) && !there(&kept)) || same_bytes(&new, hc) { // knife' \
+  $T::undo_puts_back_only_over_what_the_swap_placed

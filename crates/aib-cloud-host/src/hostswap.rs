@@ -171,7 +171,22 @@ impl Places {
 
 /// The clock and the children: real on the host, made up in tests.
 pub trait Sys {
-    fn run(&mut self, argv: &[String], time: Duration) -> Ran;
+    /// Run a child once.
+    fn run_once(&mut self, argv: &[String], time: Duration) -> Ran;
+    /// Run a child; a program file just written may still be held open for writing by a
+    /// child another thread forked meanwhile (`ETXTBSY` until that child execs): asked again,
+    /// up to five times, a second apart.
+    fn run(&mut self, argv: &[String], time: Duration) -> Ran {
+        let mut r = self.run_once(argv, time);
+        for _ in 0..4 {
+            if !(r.rc == 127 && r.err.contains("Text file busy")) {
+                break;
+            }
+            self.pause(1);
+            r = self.run_once(argv, time);
+        }
+        r
+    }
     /// Wait about `secs` seconds (through a child: ADR 0005, this program has no timers).
     fn pause(&mut self, secs: u64);
     fn now(&self) -> u64;
@@ -193,7 +208,7 @@ pub struct HostSys {
 }
 
 impl Sys for HostSys {
-    fn run(&mut self, argv: &[String], time: Duration) -> Ran {
+    fn run_once(&mut self, argv: &[String], time: Duration) -> Ran {
         let Some((prog, rest)) = argv.split_first() else {
             return Ran {
                 rc: 127,

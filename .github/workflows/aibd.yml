@@ -4835,3 +4835,4 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-entry-9ad07.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshkey-entry.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-cardsub-001c4.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-hostswap-001c4.sh

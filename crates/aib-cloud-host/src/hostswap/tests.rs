@@ -148,7 +148,7 @@ struct TestSys {
 }
 
 impl Sys for TestSys {
-    fn run(&mut self, argv: &[String], time: Duration) -> Ran {
+    fn run_once(&mut self, argv: &[String], time: Duration) -> Ran {
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]);
         crate::probe::run_rc(&mut cmd, time)
@@ -687,11 +687,11 @@ fn the_time_budget_is_kept_before_b7() {
     let rc = {
         struct Slow(TestSys);
         impl Sys for Slow {
-            fn run(&mut self, argv: &[String], time: Duration) -> Ran {
+            fn run_once(&mut self, argv: &[String], time: Duration) -> Ran {
                 if argv.get(1).map(String::as_str) == Some("roster") {
                     self.0.clock += 20;
                 }
-                self.0.run(argv, time)
+                self.0.run_once(argv, time)
             }
             fn pause(&mut self, secs: u64) {
                 self.0.pause(secs);
