@@ -316,7 +316,7 @@ pub fn parse(args: &[String]) -> Option<Ask> {
 
 pub fn cmd(args: &[String]) -> Result<u8, String> {
     let Some(ask) = parse(args) else {
-        esay!(sys, "{USAGE}");
+        eprintln!("{USAGE}");
         return Ok(64);
     };
     let places = Places::host();
@@ -1443,7 +1443,7 @@ fn undo_timer(places: &Places, bk: &Path, sha: &str) -> u8 {
     if sha_file(&places.self_exe).as_deref() != Some(sha)
         || sha_file(&bk.join("new").join("aib-cloud-host")).as_deref() != Some(sha)
     {
-        esay!(sys, "host-swap undo: not the binary this undo was armed with; nothing done");
+        eprintln!("host-swap undo: not the binary this undo was armed with; nothing done");
         return 4;
     }
     let mut sys = HostSys {
@@ -1806,10 +1806,10 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
         CALL_TIME,
     );
     if sha_file(&places.hc).as_deref() != Some(w.new_sha.as_str()) {
+        let left = timer_left(places, sys, &timer);
         say!(sys, 
-            "UNDO-FAILED binary changed after cancel kept={}; {}",
-            bk.display(),
-            timer_left(places, sys, &timer)
+            "UNDO-FAILED binary changed after cancel kept={}; {left}",
+            bk.display()
         );
         return 60;
     }
@@ -1887,11 +1887,8 @@ impl Swap<'_> {
         remove_if_there(&self.places.with_suffix(".swapnew"));
         remove_if_there(&self.places.with_suffix(".prev.swapnew"));
         let Some(held) = lock(sys, self.bk, Some(60)) else {
-            say!(sys, 
-                "UNDO-FAILED lock kept={}; {}",
-                self.bk.display(),
-                timer_left(self.places, sys, self.timer)
-            );
+            let left = timer_left(self.places, sys, self.timer);
+            say!(sys, "UNDO-FAILED lock kept={}; {left}", self.bk.display());
             return 60;
         };
         if self.bk.join("AUTO-UNDO.log").exists() {
@@ -1925,11 +1922,11 @@ impl Swap<'_> {
         if x == 0 && back {
             say!(sys, "UNDO-NOTE the old program is in place; only the cancel mark was not written, so the timer runs once more and changes nothing");
         }
+        let left = timer_left(self.places, sys, self.timer);
         say!(sys, 
-            "UNDO-FAILED undo rc={x} read-back={} kept={}; {}",
+            "UNDO-FAILED undo rc={x} read-back={} kept={}; {left}",
             u8::from(!back),
-            self.bk.display(),
-            timer_left(self.places, sys, self.timer)
+            self.bk.display()
         );
         60
     }
