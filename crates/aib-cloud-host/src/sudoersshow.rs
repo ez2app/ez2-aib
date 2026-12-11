@@ -14,16 +14,17 @@
 //!                                    and every Defaults alike (reviews 12-12: a rule that does
 //!                                    not name the user still gives it rights)
 //! rules-cut <n>                      when more than 200 rule lines: how many were not printed
-//! groups <user> primary=<g|#gid|unknown> also=<g,…|none>
-//!                                    the groups /etc/passwd and /etc/group put the user in, so a
-//!                                    `%g` rule can be read against them (not those of LDAP / sssd:
-//!                                    see the nsswitch line)
+//! groups <user> uid=<n|unknown> gid=<n|unknown> primary=<g|#gid|unknown> also=<g,…|none>
+//!                                    the user's ids and the groups /etc/passwd and /etc/group put
+//!                                    it in, so a `%g`, `%#gid` or `#uid` rule can be read against
+//!                                    them (not those of LDAP / sssd: see the nsswitch line)
 //! nsswitch <text> | nsswitch none    the `sudoers:` line of /etc/nsswitch.conf
 //! ```
 //! sudo skips a name in an included folder that holds a `.` or ends in `~`: such a file is
 //! `skips` and none of its lines is printed; neither are those of anything but a plain file (a
 //! link is shown, not followed). A line ending in `\` goes on in the next one: the two are one
-//! rule, numbered by its first line. Every text is cut at 300 bytes, control and direction
+//! rule, numbered by its first line. Every text is cut at 300 bytes (a rule or include line that
+//! is cut ends in ` [cut <n> bytes]`), control and direction
 //! characters become `?`, and a path's spaces too. A comment line (`#` not followed by a digit)
 //! is not a rule and goes on in no other line. Only /etc/sudoers and /etc/sudoers.d are read:
 //! an include of another file or folder is printed as an `include` line, and that file is not
@@ -49,10 +50,9 @@ fn is_direction_control(c: char) -> bool {
     matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}')
 }
 
-/// Control and direction characters as `?`, cut at [`TEXT_MAX`] bytes on a character's edge.
-pub(crate) fn clean(s: &str) -> String {
-    let mut t: String = s
-        .chars()
+/// Control and direction characters as `?`.
+fn replaced(s: &str) -> String {
+    s.chars()
         .map(|c| {
             if c.is_control() || is_direction_control(c) {
                 '?'
@@ -60,13 +60,30 @@ pub(crate) fn clean(s: &str) -> String {
                 c
             }
         })
-        .collect();
+        .collect()
+}
+
+/// [`replaced`], cut at [`TEXT_MAX`] bytes on a character's edge.
+pub(crate) fn clean(s: &str) -> String {
+    let mut t = replaced(s);
     let mut n = TEXT_MAX.min(t.len());
     while !t.is_char_boundary(n) {
         n -= 1;
     }
     t.truncate(n);
     t
+}
+
+/// [`clean`], and when that cut: ` [cut <n> bytes]` after it, `n` the length before the cut
+/// (afb95 r26b L1: what is cut off a rule may be the very command).
+fn clean_said(s: &str) -> String {
+    let n = replaced(s).len();
+    let t = clean(s);
+    if t.len() < n {
+        format!("{t} [cut {n} bytes]")
+    } else {
+        t
+    }
 }
 
 /// A path as one word: [`clean`], and no spaces.
@@ -173,10 +190,13 @@ fn groups_line(root: &Path, user: &str) -> String {
             .collect()
     };
     let groups = rows(&group);
-    let gid = rows(&passwd)
+    let row = rows(&passwd)
         .into_iter()
-        .find(|r| r.first().is_some_and(|n| n == user))
-        .and_then(|r| r.get(3).cloned());
+        .find(|r| r.first().is_some_and(|n| n == user));
+    let field = |i: usize| row.as_ref().and_then(|r| r.get(i).cloned());
+    let (uid, gid) = (field(2), field(3));
+    let word = |v: &Option<String>| v.as_deref().map_or_else(|| "unknown".to_owned(), path_word);
+    let ids = format!("uid={} gid={}", word(&uid), word(&gid));
     let primary = match gid {
         None => "unknown".to_owned(),
         Some(gid) => groups
@@ -198,7 +218,7 @@ fn groups_line(root: &Path, user: &str) -> String {
     } else {
         clean(&also.join(","))
     };
-    format!("groups {user} primary={primary} also={also}\n")
+    format!("groups {user} {ids} primary={primary} also={also}\n")
 }
 
 fn is_include(t: &str) -> bool {
@@ -248,7 +268,7 @@ pub(crate) fn show(root: &Path, user: &str) -> String {
             if is_include(t) {
                 if n_includes < RULES_MAX {
                     n_includes += 1;
-                    includes.push_str(&format!("include {shown}:{at} {}\n", clean(&l)));
+                    includes.push_str(&format!("include {shown}:{at} {}\n", clean_said(&l)));
                 }
                 continue;
             }
@@ -260,7 +280,7 @@ pub(crate) fn show(root: &Path, user: &str) -> String {
                 continue;
             }
             n_rules += 1;
-            rules.push_str(&format!("rule {shown}:{at} {}\n", clean(&l)));
+            rules.push_str(&format!("rule {shown}:{at} {}\n", clean_said(&l)));
         }
     }
     if cut > 0 {
@@ -418,7 +438,10 @@ mod tests {
             .find(|l| l.starts_with("rule /etc/sudoers.d/long:1 "))
             .unwrap();
         let text = rule.strip_prefix("rule /etc/sudoers.d/long:1 ").unwrap();
-        assert_eq!(text.len(), TEXT_MAX, "reason: cut_300");
+        // ez2host, ESC, [31m, TAB, "ALL ", 400 x, CR: 7 + 1 + 4 + 1 + 4 + 400 + 1 bytes once replaced
+        let said = " [cut 418 bytes]";
+        assert_eq!(text.len(), TEXT_MAX + said.len(), "reason: cut_300 {text}");
+        assert!(text.ends_with(said), "reason: cut_marked {text}");
         assert!(
             text.starts_with("ez2host?[31m?ALL x"),
             "reason: control_replaced {text}"
@@ -465,12 +488,12 @@ mod tests {
         put(&s, "g", "%gate ALL=(root) NOPASSWD: /bin/sh\n");
         fs::write(
             s.0.join("etc/passwd"),
-            "root:x:0:0::/root:/bin/sh\nez2host:x:1001:1001::/home/ez2host:/bin/sh\n",
+            "root:x:0:0::/root:/bin/sh\nez2host:x:1001:1002::/home/ez2host:/bin/sh\n",
         )
         .unwrap();
         fs::write(
             s.0.join("etc/group"),
-            "root:x:0:\nez2host:x:1001:\ngate:x:2000:bob,ez2host\nez2hostx:x:2001:ez2hostx\n",
+            "root:x:0:\nez2host:x:1002:\ngate:x:2000:bob,ez2host\nez2hostx:x:2001:ez2hostx\n",
         )
         .unwrap();
         let out = show(&s.0, "ez2host");
@@ -480,11 +503,12 @@ mod tests {
             "reason: group_rule {out}"
         );
         assert!(
-            out.contains("\ngroups ez2host primary=ez2host also=gate\n"),
+            out.contains("\ngroups ez2host uid=1001 gid=1002 primary=ez2host also=gate\n"),
             "reason: groups_line {out}"
         );
         assert!(
-            show(&s.0, "nobody").contains("\ngroups nobody primary=unknown also=none\n"),
+            show(&s.0, "nobody")
+                .contains("\ngroups nobody uid=unknown gid=unknown primary=unknown also=none\n"),
             "reason: groups_unknown"
         );
     }
