@@ -145,9 +145,7 @@ k '            let rc = if open.is_empty() { 0 } else { 4 };' \
 # OF2 a stopped member's lines are said open
 k '    if list.member(tenant, member) {' '    if list.member(tenant, member) && false { // knife' the_key_file_says_what_is_still_open
 # OF3 another member's lines at the tenant are taken for theirs
-e '            if tenant_of(l) != Some(tenant) || member_of(l) != Some(member) {' \
-  '            if tenant_of(l) != Some(tenant) || member_of(l).is_none() && !member.is_empty() { // knife' \
-  a_members_lines_are_found
+e '                Some(_) => continue,' '                Some(_) => true, // knife' a_members_lines_are_found
 # OF4 stop computer does not pass on what the key file still lets in
 python3 -I scripts/knife.py crates/aib-cloud-host/src/stopline.rs '                        open_rc = rc;' '                        open_rc = rc.min(0); // knife' \
   --expect-fail sshkeycmd::tests::a_stopped_computer_says_what_the_key_file_still_lets_in \
@@ -155,3 +153,9 @@ python3 -I scripts/knife.py crates/aib-cloud-host/src/stopline.rs '             
 # OF5 (N1) a line of the key without its tenant is passed over
 e '            if text.lines().any(|l| untenanted(l, fp)) {' \
   '            if text.lines().any(|l| untenanted(l, fp)) && false { // knife' a_line_without_its_tenant_is_named
+# OF6-OF7 (afb95 REVIEW b3c15782c L1, N1): a line written before P4-a names no member, and is open
+# OF6 a line without --member is passed over: no roster and such a line says 0
+e '                None => false,' '                None => continue, // knife' an_old_line_without_its_member_is_open
+# OF7 (N1) a key's line without a tenant is passed over when a computer is stopped
+e '            if fingerprints(l).iter().any(|f| untenanted(l, f)) {' \
+  '            if fingerprints(l).iter().any(|f| untenanted(l, f)) && false { // knife' an_old_line_without_its_member_is_open

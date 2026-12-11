@@ -2659,12 +2659,16 @@ pub(crate) mod tests {
         fn entry_in(&self, _tenant: &str, _fp: &str) -> Result<bool, String> {
             Ok(false)
         }
-        fn member_entries(&self, tenant: &str, member: &str) -> Result<Vec<String>, String> {
+        fn member_entries(
+            &self,
+            tenant: &str,
+            member: &str,
+        ) -> Result<Vec<(String, bool)>, String> {
             Ok(self
                 .entry_file
                 .iter()
                 .filter(|(t, m, _)| t == tenant && m == member)
-                .map(|(_, _, k)| k.clone())
+                .map(|(_, _, k)| (k.clone(), true))
                 .collect())
         }
     }

@@ -155,18 +155,35 @@ pub fn still_in(path: &Path, tenant: &str, fp: &str) -> Result<bool, &'static st
     })
 }
 
-/// The keys of the lines at `tenant` whose forced command names `member`, each once: what still
-/// lets that member in, whatever the roster says (afb95 REVIEW 8bacb383fd L1).
-pub fn member_keys(path: &Path, tenant: &str, member: &str) -> Result<Vec<String>, &'static str> {
-    let mut out: Vec<String> = Vec::new();
+/// The keys of the lines at `tenant` that may let `member` in, each once, whatever the roster
+/// says (afb95 REVIEW 8bacb383fd L1): `(key, true)` for a line naming the member; `(key, false)`
+/// for a line naming no member, as the lines written before P4-a do (roster.rs
+/// `entry_args_before`): whose they are cannot be told, so they are taken as open (afb95 REVIEW
+/// b3c15782c L1). `Err` when the file does not read, or has a key's line without a tenant that
+/// reads (b3c15782c N1).
+pub fn member_keys(
+    path: &Path,
+    tenant: &str,
+    member: &str,
+) -> Result<Vec<(String, bool)>, &'static str> {
+    let mut out: Vec<(String, bool)> = Vec::new();
     if let Before::Was(b) = read_before(path)? {
         for l in String::from_utf8_lossy(&b).lines() {
-            if tenant_of(l) != Some(tenant) || member_of(l) != Some(member) {
+            if fingerprints(l).iter().any(|f| untenanted(l, f)) {
+                return Err("entry_line_without_tenant");
+            }
+            if tenant_of(l) != Some(tenant) {
                 continue;
             }
+            let named = match member_of(l) {
+                Some(m) if m == member => true,
+                Some(_) => continue,
+                None => false,
+            };
             for f in fingerprints(l) {
-                if !out.contains(&f) {
-                    out.push(f);
+                match out.iter_mut().find(|(k, _)| *k == f) {
+                    Some(seen) => seen.1 |= named,
+                    None => out.push((f, named)),
                 }
             }
         }
@@ -310,7 +327,10 @@ mod tests {
         ]
         .concat();
         let (_d, f, _) = set(&text);
-        assert_eq!(member_keys(&f, "t-aaa", "m-01"), Ok(vec![fp(A), fp(B)]));
+        assert_eq!(
+            member_keys(&f, "t-aaa", "m-01"),
+            Ok(vec![(fp(A), true), (fp(B), true)])
+        );
         assert_eq!(member_keys(&f, "t-ccc", "m-01"), Ok(Vec::new()));
         assert_eq!(member_of(&line("t-aaa", A, "m-01")), Some("m-01"));
         let (_d, f, _) = set("");
@@ -319,6 +339,29 @@ mod tests {
             member_keys(&f, "t-aaa", "m-01"),
             Ok(Vec::new()),
             "reason: no_file"
+        );
+    }
+
+    /// b3c15782c L1: a line written before P4-a names no member; at the tenant it may be anyone's,
+    /// so it is the member's too, said as not named. A line naming another member is not.
+    #[test]
+    fn an_old_line_without_its_member_is_open() {
+        let old = format!(
+            "command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner\",restrict ssh-ed25519 {C} old\n"
+        );
+        let text = [line("t-aaa", A, "m-02"), old, line("t-aaa", B, "m-01")].concat();
+        let (_d, f, _) = set(&text);
+        assert_eq!(
+            member_keys(&f, "t-aaa", "m-01"),
+            Ok(vec![(fp(C), false), (fp(B), true)]),
+            "reason: old_line_open"
+        );
+        let plain = format!("ssh-ed25519 {C} plain\n");
+        let (_d, f, _) = set(&plain);
+        assert_eq!(
+            member_keys(&f, "t-aaa", "m-01"),
+            Err("entry_line_without_tenant"),
+            "reason: untenanted_named"
         );
     }
 

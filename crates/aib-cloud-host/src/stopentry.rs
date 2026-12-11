@@ -28,8 +28,9 @@ pub trait EntryHost {
     fn take_entry(&mut self, tenant: &str, fp: &str) -> Result<usize, String>;
     /// Whether the entry's key file still has a line of `fp` at `tenant`.
     fn entry_in(&self, tenant: &str, fp: &str) -> Result<bool, String>;
-    /// The keys of the entry's key file lines at `tenant` that name `member`.
-    fn member_entries(&self, tenant: &str, member: &str) -> Result<Vec<String>, String>;
+    /// The keys of the entry's key file lines at `tenant` that may let `member` in: `true` when
+    /// the line names them, `false` when it names no member (see [`crate::entryfile::member_keys`]).
+    fn member_entries(&self, tenant: &str, member: &str) -> Result<Vec<(String, bool)>, String>;
 }
 
 /// What a `stop computer` sheet says of the entry keys.
@@ -165,8 +166,14 @@ pub fn open_in_file(
         Ok(fps) => {
             let open: Vec<Value> = fps
                 .iter()
-                .filter(|fp| !list.entry_key(tenant, fp))
-                .map(|fp| json!({ "key_end": end_of(fp), "fp": fp, "in_file": true }))
+                .filter(|(fp, _)| !list.entry_key(tenant, fp))
+                .map(|(fp, named)| {
+                    let mut v = json!({ "key_end": end_of(fp), "fp": fp, "in_file": true });
+                    if !named {
+                        v["member_unread"] = json!(true);
+                    }
+                    v
+                })
                 .collect();
             let rc = if open.is_empty() { 0 } else { 4 };
             (open, rc)
@@ -330,15 +337,19 @@ mod tests {
         fn entry_in(&self, tenant: &str, fp: &str) -> Result<bool, String> {
             Ok(self.lines.contains(&(tenant.to_owned(), fp.to_owned())))
         }
-        fn member_entries(&self, tenant: &str, member: &str) -> Result<Vec<String>, String> {
+        fn member_entries(
+            &self,
+            tenant: &str,
+            member: &str,
+        ) -> Result<Vec<(String, bool)>, String> {
             if self.stuck {
                 return Err("entry_unread".to_owned());
             }
             Ok(self
                 .members
                 .iter()
-                .filter(|(t, m, _)| t == tenant && m == member)
-                .map(|(_, _, f)| f.clone())
+                .filter(|(t, m, _)| t == tenant && (m == member || m.is_empty()))
+                .map(|(_, m, f)| (f.clone(), !m.is_empty()))
                 .collect())
         }
     }
@@ -458,6 +469,11 @@ mod tests {
             (Vec::new(), 0),
             "reason: stopped_member_not_open"
         );
+        let mut old = File::default();
+        old.members.push(("t-aaa".into(), String::new(), fp(C)));
+        let (open, rc) = open_in_file(&old, Some(&none), "t-aaa", "m-01");
+        assert_eq!((open.len(), rc), (1, 4), "reason: old_line_not_0");
+        assert_eq!(open[0]["member_unread"], json!(true));
         assert_eq!(open_in_file(&f, None, "t-aaa", "m-01").1, 8);
         f.stuck = true;
         assert_eq!(open_in_file(&f, Some(&none), "t-aaa", "m-01").1, 8);
