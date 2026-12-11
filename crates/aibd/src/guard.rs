@@ -89,6 +89,8 @@ pub const SEAT_TREE_DIFF: &str = "/api/v1/seats/{id}/tree/diff";
 pub const SESSIONS: &str = "/api/v1/sessions";
 pub const SESSION: &str = "/api/v1/sessions/{id}";
 pub const SESSION_OUTPUT: &str = "/api/v1/sessions/{id}/output";
+/// A session's output segments (001c4 12-11, API-seat-output-segments r2 §2).
+pub const SESSION_OUTPUT_SEGMENTS: &str = "/api/v1/sessions/{id}/output/segments";
 pub const PAIR_CODES: &str = "/api/v1/pair/codes";
 pub const PAIR_CODE: &str = "/api/v1/pair/codes/{id}";
 pub const PAIR_CONFIRM: &str = "/api/v1/pair/codes/{id}/confirm";
@@ -170,6 +172,7 @@ pub const ROUTES: &[&str] = &[
     SESSIONS,
     SESSION,
     SESSION_OUTPUT,
+    SESSION_OUTPUT_SEGMENTS,
     PAIR_CODES,
     PAIR_CODE,
     PAIR_CONFIRM,

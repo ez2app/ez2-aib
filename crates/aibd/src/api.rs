@@ -112,7 +112,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         PAIR_CONFIRM, PAIR_NEXT, PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM,
         PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, PREFS, PREVIEW, PREVIEW_DRYRUN,
         PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS, SEATS_OPEN,
-        SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS, SESSION_OUTPUT,
+        SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS, SESSION_OUTPUT, SESSION_OUTPUT_SEGMENTS,
         SESSION_POLICY, SLOTS, THERMAL, THREADS, THREAD_LIST, TREE, USAGE, VERSION,
         WEB_PREVIEW_REDEEM,
     };
@@ -180,6 +180,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
             .delete(sessions::delete_one)
             .fallback(nope),
         SESSION_OUTPUT => get(sessions::output).fallback(nope),
+        SESSION_OUTPUT_SEGMENTS => get(sessions::output_segments).fallback(nope),
         PAIR_CODES => post(pair_api::create_code).fallback(nope),
         PAIR_CODE => get(pair_api::get_code)
             .delete(pair_api::cancel)

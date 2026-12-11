@@ -249,12 +249,22 @@ pub fn allow_word(programs: &[String]) -> &'static str {
     }
 }
 
-/// Has a seat's session written a line? `None`: the store could not say.
+/// Has a seat's session written a line? A session of an older aibd by its line events; a new one
+/// by its first segment (opened with its first line, 001c4 12-11). `None`: the store could not say.
 pub fn spoken(store: &aib_store::Store) -> Option<bool> {
-    store
+    let old = store
         .a_seat_has_spoken(
             &crate::session_output::aggregate_id(""),
             crate::session_output::LINE,
+        )
+        .ok()?;
+    if old {
+        return Some(true);
+    }
+    store
+        .a_seat_has_spoken(
+            &crate::output_seg::aggregate_id(""),
+            crate::output_seg::SEGMENT,
         )
         .ok()
 }
