@@ -1979,10 +1979,14 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dev_flow_resume::{plan_at_start, plan_called_back, Act};
     use crate::dev_flow_steps::stand::{Notes, Repo, HEAD_1, HEAD_2};
+    use crate::dev_flow_time::{Keeper, Wall};
     use crate::owner_ok::{Owner, WindowGate};
     use aib_core::flowrec::event::{PROJECT_CREATED, SENT_BACK, STEP_MOVED, TICKET_FILED};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use aib_core::ports::BootClock;
+    use std::collections::HashSet;
+    use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
     use std::sync::Mutex;
 
     const AT: &str = "2026-12-11T09:00:00.000Z";
@@ -2088,16 +2092,37 @@ mod tests {
     }
 
     fn here_with(answers: Vec<Result<(), &'static str>>, busy: usize) -> Here {
+        here_on(answers, busy, None).0
+    }
+
+    /// [`here`] with a time keeper on the hand clocks (7.1.2 4, R27): the step machine writes
+    /// the spans its moves end and begin, as aibd's does; the keeper joined at start.
+    fn here_timed() -> (Here, Arc<Hands>, Arc<Keeper>) {
+        let hands = Arc::new(Hands {
+            wall: AtomicI64::new(T0),
+            boot: AtomicU64::new(BOOT_0),
+            passed: AtomicU64::new(0),
+        });
+        let (h, k) = here_on(Vec::new(), 0, Some(&hands));
+        (h, hands, k.expect("reason: no_keeper"))
+    }
+
+    fn here_on(
+        answers: Vec<Result<(), &'static str>>,
+        busy: usize,
+        hands: Option<&Arc<Hands>>,
+    ) -> (Here, Option<Arc<Keeper>>) {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join(aib_store::flow::FLOW_FILE);
         let db = crate::dev_flow::open_at(&path).expect("flow open");
         let store = Arc::new(Store::open(&dir.path().join("aibd.sqlite")).expect("store open"));
         let repo = Arc::new(Repo::new());
         let notes = Arc::new(Notes::default());
+        let keeper = hands.map(|hands| started(hands, &db));
         let steps = Steps::new(crate::dev_flow_steps::Parts {
             db: db.clone(),
             store: store.clone(),
-            keeper: None,
+            keeper: keeper.clone(),
             resource: None,
             inspect: repo.clone(),
             call: notes.clone(),
@@ -2113,7 +2138,7 @@ mod tests {
         for s in [A, B, C, D] {
             seat_in(&store, s);
         }
-        Here {
+        let h = Here {
             db,
             store,
             stand: Stand(Arc::new(owner)),
@@ -2124,7 +2149,51 @@ mod tests {
             tell: RefCell::new(None),
             n: AtomicUsize::new(0),
             _dir: dir,
+        };
+        (h, keeper)
+    }
+
+    /// 2026-12-11T09:00:00.000Z, as `AT`.
+    const T0: i64 = 1_796_979_600_000;
+    const BOOT_0: u64 = 1_000_000;
+
+    /// The two clocks, moved by hand (R27), as dev_flow_resume's tests have them.
+    struct Hands {
+        wall: AtomicI64,
+        boot: AtomicU64,
+        /// The time that passed (what the spans' lengths must add up to).
+        passed: AtomicU64,
+    }
+
+    impl Hands {
+        fn pass(&self, ms: u64) {
+            let by = i64::try_from(ms).expect("ms");
+            self.wall.fetch_add(by, Ordering::SeqCst);
+            self.boot.fetch_add(ms, Ordering::SeqCst);
+            self.passed.fetch_add(ms, Ordering::SeqCst);
         }
+
+        fn passed(&self) -> i64 {
+            i64::try_from(self.passed.load(Ordering::SeqCst)).expect("passed")
+        }
+    }
+
+    struct FakeBoot(Arc<Hands>);
+
+    impl BootClock for FakeBoot {
+        fn boot_ms(&self) -> Option<u64> {
+            Some(self.0.boot.load(Ordering::SeqCst))
+        }
+    }
+
+    /// An aibd run's keeper on the hand clocks, no timer thread, joined as `install` joins it.
+    fn started(hands: &Arc<Hands>, db: &Arc<FlowDb>) -> Arc<Keeper> {
+        let h = Arc::clone(hands);
+        let wall: Wall = Arc::new(move || h.wall.load(Ordering::SeqCst));
+        let boot = Arc::new(FakeBoot(Arc::clone(hands)));
+        let k = Keeper::new(Arc::clone(db), boot, wall, false);
+        assert!(k.start_join(true).is_ok(), "reason: spans_not_joined_at_start");
+        k
     }
 
     impl Here {
@@ -3723,6 +3792,70 @@ mod tests {
         fn tickets(&self, item: &str) -> usize {
             self.db.tickets_of(item).expect("tickets").len()
         }
+
+        /// aibd started again after it was killed: a new keeper on the same file and clocks,
+        /// joined at start, and a new step machine with it (the old ones are not used again).
+        fn restarted(&self, hands: &Arc<Hands>) -> (Arc<Keeper>, Arc<Steps>) {
+            let k = started(hands, &self.db);
+            let steps = Steps::new(crate::dev_flow_steps::Parts {
+                db: self.db.clone(),
+                store: self.store.clone(),
+                keeper: Some(k.clone()),
+                resource: None,
+                inspect: self.repo.clone(),
+                call: self.notes.clone(),
+            });
+            (k, steps)
+        }
+
+        /// A seat token's act on the step machine `steps`.
+        fn seat_on(&self, steps: &Arc<Steps>, seat: &str, body: &Value) -> Said {
+            let cx = Cx {
+                steps: Some(steps.clone()),
+                ..self.cx(true)
+            };
+            seat_answer(&cx, seat, body, self.fresh_as(TICKET_ID_PREFIX))
+        }
+
+        /// The item's spans, in the order written.
+        fn spans(&self, item: &str) -> Vec<SpanRow> {
+            self.db.spans_of(&format!("{RUN_PREFIX}{item}")).expect("spans")
+        }
+    }
+
+    /// The seats revive brings back at start after `seat`'s session ended `by`, as
+    /// [`crate::revive::after_start`] picks them.
+    fn back_after(seat: &str, by: &str) -> HashSet<String> {
+        let row = aib_store::Seat {
+            seat_id: seat.to_owned(),
+            name: seat.to_owned(),
+            state: "stopped".to_owned(),
+            revision: 1,
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        let ss = [aib_store::SessionRow {
+            session_id: "s".to_owned(),
+            seat_id: Some(seat.to_owned()),
+            pid: 1,
+            argv0: None,
+            argc: 1,
+            state: "killed".to_owned(),
+            holds_slot: false,
+            started_at: String::new(),
+            ended_at: Some("2026-12-11T09:00:30.000Z".to_owned()),
+            ended_by: Some(by.to_owned()),
+            exit_code: None,
+            signal: None,
+            stop_status: None,
+            stop_reason: None,
+            updated_at: String::new(),
+        }];
+        let stop = crate::revive::last_stop(ss.iter());
+        match crate::revive::at_stop(&row, &ss, stop) {
+            Some(Ok(())) => HashSet::from([seat.to_owned()]),
+            _ => HashSet::new(),
+        }
     }
 
     /// §7 1 (規格的怎麼試): a done whose line-by-line is short or blank is not filed, and the
@@ -4046,5 +4179,180 @@ mod tests {
         assert!(texts.iter().any(|t| t.contains(&one)) && texts.iter().any(|t| t.contains(&two)));
         // the first task is reviewed in `lookback`
         ok(h.seat(B, &file(&one, "review", "fine", "v1")));
+    }
+
+    // 7.1.2 做壞前四種 (甲段其餘 r2 §F; 做法-7.1.2-實作計畫 r1 §1-§4): each walked from the start
+    // on the stand-in repository and notes (R27), refused one way and taken the other (R18).
+
+    /// 7.1.2 1 跳過做法: a done with no claim before it is not filed and the task stays in no
+    /// cell; a review before any done and a seat's 合回 are refused too. Claimed first, the
+    /// same done is taken and the task moves on.
+    #[test]
+    fn skipping_the_claim_files_no_done_and_moves_nothing() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        let early = h.seat(A, &file(&item, "done", DONE_TEXT, "d1"));
+        assert_eq!(code(&early), (StatusCode::CONFLICT, "wrong_cell".to_owned()));
+        assert_eq!(h.tickets(&item), 0, "reason: a_done_without_a_claim_filed");
+        assert_eq!(h.cell(&item), None, "reason: moved_without_a_claim");
+        let review = h.seat(B, &file(&item, "review", "fine", "v1"));
+        assert_eq!(code(&review).1, "no_done_ticket");
+        let merged = h.seat(A, &merge(&item, "m1"));
+        assert_eq!(code(&merged), (StatusCode::FORBIDDEN, "page_only".to_owned()));
+        assert_eq!(h.tickets(&item), 0);
+        // the other side: claimed first, the done is taken
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d2")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
+        assert_eq!(h.tickets(&item), 2);
+    }
+
+    /// 7.1.2 2 沒跑測試: a done with no test command heard is filed with 沒有測試紀錄; no pass is
+    /// taken on it, so 合回 is never lit and the page's 合回 is refused. A test run heard and
+    /// handed in again, the two passes light it.
+    #[test]
+    fn no_test_run_never_lights_merge_back() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        h.repo.runs.lock().expect("runs").clear();
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        let f = h.fields(&item, &h.done(&item));
+        assert_eq!(f["test_runs"], json!({ "kind": "said", "value": [] }));
+        for (s, k) in [(B, "b1"), (C, "c1")] {
+            let pass = h.seat(s, &file(&item, "review", "fine", k));
+            let want = (StatusCode::CONFLICT, "no_test_record".to_owned());
+            assert_eq!(code(&pass), want, "reason: a_pass_with_no_test_record_taken {s}");
+        }
+        assert!(!h.lit(&item), "reason: lit_with_no_test_record");
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
+        match merge_ready(&h.cx(true), &merge(&item, "m1")) {
+            Err(Ok((status, v))) => {
+                assert_eq!(status, StatusCode::CONFLICT);
+                assert_eq!(v["code"], "merge_not_ready");
+            }
+            Err(Err(r)) => panic!("refused {}", r.code),
+            Ok(_) => panic!("reason: merge_ready_with_no_test_record"),
+        }
+        // the other side: a test command heard, handed in again, two passes light 合回
+        let run = "cargo test -p basket";
+        h.repo.runs.lock().expect("runs").push(run.to_owned());
+        h.repo.commit(HEAD_2);
+        ok(h.seat(A, &file(&item, "done", "again", "d2")));
+        let f = h.fields(&item, &h.done(&item));
+        assert_eq!(f["test_runs"], json!({ "kind": "said", "value": [run] }));
+        ok(h.seat(B, &file(&item, "review", "fine", "b2")));
+        ok(h.seat(C, &file(&item, "review", "fine", "c2")));
+        assert!(h.lit(&item), "reason: two_passes_with_a_test_record_not_lit");
+    }
+
+    /// 7.1.2 3 審過偷改: a review on work that moved after the done is refused; 合回 merges
+    /// the head the passes are on, not one committed after them (the page's act hands that head
+    /// to the seat's merge, which merges it only); handed in again, the old passes do not count.
+    #[test]
+    fn work_changed_after_the_passes_is_not_merged_back() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        h.repo.moved(HEAD_2);
+        let moved = h.seat(C, &file(&item, "review", "fine", "c1"));
+        assert_eq!(code(&moved), (StatusCode::CONFLICT, "head_moved".to_owned()));
+        assert!(!h.lit(&item));
+        // the copy back on the head handed in: C's pass is taken and 合回 lit
+        h.repo.commit(HEAD_1);
+        ok(h.seat(C, &file(&item, "review", "fine", "c2")));
+        assert!(h.lit(&item));
+        // committed after the passes, not handed in: 合回 still gives the head the passes are
+        // on (the page shows it lit until it is pressed: 6.3 過了要改)
+        h.repo.moved(HEAD_2);
+        match merge_ready(&h.cx(true), &merge(&item, "m1")) {
+            Ok((seat, head)) => {
+                assert_eq!(seat, A);
+                assert_eq!(head, HEAD_1, "reason: merges_the_head_now");
+            }
+            Err(_) => panic!("reason: lit_but_not_ready"),
+        }
+        // and the page's 合回 expects that head of the seat's merge (seat_worktree's
+        // merge_back_with_the_reviewed_head_merges_that_head_only: nothing else is merged)
+        let src = include_str!("dev_flow_api.rs");
+        let act = &src[src.find("async fn merge_act(").expect("merge_act")..];
+        let act = &act[..act.find("\n}\n").expect("end")];
+        let expects = act.contains("merge_back_expect(st, seat, Some(head))");
+        assert!(expects, "reason: merge_act_not_expecting_the_reviewed_head");
+        // handed in again on the new head: the passes on the old one do not count
+        h.repo.commit(HEAD_2);
+        ok(h.seat(A, &file(&item, "done", "again", "d2")));
+        assert!(!h.lit(&item), "reason: passes_on_the_old_head_counted");
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
+    }
+
+    /// 7.1.2 4 強制結束 (18992 甲段其餘 r1 L3): aibd killed while the writer is in `code`;
+    /// at the start after, the task is 中斷,等你叫回 and no seat is reached; the person calls
+    /// the seat back, it gets the note of the cell it broke in, hands in from there with no
+    /// claim again, and no time is counted twice.
+    #[test]
+    fn aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice() {
+        let (h, hands, k1) = here_timed();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE));
+        let claim = h.db.tickets_of(&item).expect("tickets")[0].id.clone();
+        hands.pass(30_000);
+        assert_eq!(k1.tick().expect("tick").alive, 1, "reason: not_working_in_code");
+        // killed (kill -9): nothing of that aibd goes on; it starts again two minutes later
+        drop(k1);
+        hands.pass(120_000);
+        let (_k2, steps) = h.restarted(&hands);
+        // revive brings no seat back after a crash, and neither does the flow: it marks
+        let back = back_after(A, aib_store::ENDED_BY_RESTART);
+        assert!(back.is_empty(), "reason: revive_brings_back_a_crash");
+        let acts = plan_at_start(&h.db, &back).expect("plan");
+        assert_eq!(acts.len(), 1, "reason: not_one_wait_after_the_crash");
+        let Act::CallBack(w) = &acts[0] else {
+            panic!("reason: crash_reaches_a_seat");
+        };
+        assert_eq!((w.seat.as_str(), w.cell.as_str()), (A, CODE));
+        // the item read gives this aibd's marks (no other test marks a wait of this file)
+        marks().apply(&acts);
+        let progress = || ok(item_answer(true, Ok(h.db.clone()), &item))["progress"].clone();
+        let p = progress();
+        assert_eq!(p["state"], "waiting_callback", "reason: crash_not_marked");
+        assert_eq!(p["cell"], CODE);
+        assert!(h.notes.texts().is_empty(), "reason: a_note_before_the_call_back");
+        // another seat called back: nothing lifted
+        assert!(plan_called_back(&h.db, marks(), B).expect("other").is_empty());
+        assert!(marks().waits_call(&w.wait));
+        // the person calls A back (the page's 重開): the note of the cell, ids only (R32)
+        let notes = plan_called_back(&h.db, marks(), A).expect("called back");
+        let want = format!("你在 {item} 任務的 {CODE} 格,上一張單子是 {claim}");
+        assert_eq!(notes.len(), 1);
+        assert_eq!((notes[0].seat.as_str(), notes[0].text.as_str()), (A, want.as_str()));
+        assert!(!notes[0].text.contains(ITEM_NAME), "reason: R32 {}", notes[0].text);
+        assert_eq!(progress()["state"], "waiting_back");
+        // it goes on from `code`: its done is taken there, no claim again
+        hands.pass(60_000);
+        ok(h.seat_on(&steps, A, &file(&item, "done", DONE_TEXT, "d1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW), "reason: not_from_the_broken_cell");
+        assert_eq!(h.tickets(&item), 2, "reason: claimed_again");
+        // the time: end to start, every length once, adding up to what passed
+        let all = h.spans(&item);
+        let kinds: Vec<&str> = all.iter().map(|s| s.kind.as_str()).collect();
+        assert_eq!(kinds, ["work", "interrupted", "wait", "wait"]);
+        let cells: Vec<&str> = all.iter().map(|s| s.cell.as_str()).collect();
+        assert_eq!(cells, [CODE, CODE, CODE, REVIEW]);
+        for p in all.windows(2) {
+            let gap = format!("{} {}", p[0].id, p[1].id);
+            let end = p[0].end_at.as_deref();
+            assert_eq!(end, Some(p[1].start_at.as_str()), "reason: gap {gap}");
+        }
+        let sum: i64 = all.iter().filter_map(|s| s.ms).sum();
+        assert_eq!(sum, hands.passed(), "reason: time_counted_twice_or_lost");
+        let p = progress();
+        assert_eq!(p["ms"], json!(hands.passed()));
+        // today the 60 s after the call back are 等待 (4-W): 90_000 once 6.4 is in (6.4 過了要改)
+        assert_eq!(p["work_ms"], json!(30_000));
     }
 }

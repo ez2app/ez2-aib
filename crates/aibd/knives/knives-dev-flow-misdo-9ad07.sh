@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# AI Dev Flow 7.1.2, the first four ways to do it wrong (FLOW 甲段其餘 做法 r2 §F; 18992 r1 L3;
+# 做法-7.1.2-實作計畫 r1 §1-§5): skipping the claim (crates/aibd/src/dev_flow_steps.rs), no test
+# run (dev_flow_steps.rs, crates/aibd/src/dev_flow_tickets.rs), work changed after the passes
+# (dev_flow_steps.rs, crates/aibd/src/dev_flow_api.rs), aibd killed mid-code
+# (crates/aibd/src/dev_flow_resume.rs, crates/aibd/src/dev_flow_time.rs); each walked from the start
+# in dev_flow_api's tests. Each knife breaks one rule and must turn its own test red
+# (scripts/knife.py: BITES only when the named test is among the failed); each still builds under
+# RUSTFLAGS=-Dwarnings. Run from the repo root. Picked up by the crate-knives job (job rust, the
+# default), as knives-dev-flow-tickets-9ad07.sh.
+set -euo pipefail
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+# literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function; one function a file
+kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_tickets.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kr() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_resume.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+km() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_time.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+
+# FBD1 (§1 跳過做法) a done on a task never claimed gets past the cell (and is refused only as
+# no_claim, not wrong_cell)
+kd '        if cell.as_deref() != Some(CODE) && !again {' \
+   '        if false && cell.as_deref() != Some(CODE) && !again {' \
+   skipping_the_claim_files_no_done_and_moves_nothing
+# FBD2 (§2 沒跑測試) a pass on a done with no test record is taken
+kd '        if pass && runs.is_empty() {' \
+   '        if false && pass && runs.is_empty() {' \
+   no_test_run_never_lights_merge_back
+# FBD3 (§2, R26 the other way) a real test command is not heard: the honest done cannot pass
+kt '    joined.contains("cargo test")' \
+   '    joined.contains("cargo  test")' \
+   no_test_run_never_lights_merge_back
+# FBD4 (§3 審過偷改) a review on work that moved after the done is taken
+kd '        if now != head {' \
+   '        if false && now != head {' \
+   work_changed_after_the_passes_is_not_merged_back
+# FBD5 (§3) the page's 合回 merges the seat's head now, not the head the passes are on
+ka 'crate::seats::merge_back_expect(st, seat, Some(head)).await' \
+   'crate::seats::merge_back_expect(st, seat, { let _ = head; None }).await' \
+   work_changed_after_the_passes_is_not_merged_back
+# FBD6 (§4 強制結束, L3) after a crash the flow reaches the seat by itself
+kr '            if back.contains(&w.seat) {' \
+   '            if true || back.contains(&w.seat) {' \
+   aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice
+# FBD7 (§4) the time aibd was down is followed by work, not by a wait for the AI to be back
+km 'open.push(self.new_span(&at, SpanKind::Wait, &now.at, None)?);' \
+   'open.push(self.new_span(&at, SpanKind::Work, &now.at, None)?);' \
+   aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice
+
+# FBD0 the control: a change to a comment only must leave the four tests these knives use green
+# (R18)
+python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
+import subprocess, sys
+f = sys.argv[1]
+old = "    // 3.1: AIB's own fields of each ticket with their kinds, and 合回 lit or not"
+names = [
+    "skipping_the_claim_files_no_done_and_moves_nothing",
+    "no_test_run_never_lights_merge_back",
+    "work_changed_after_the_passes_is_not_merged_back",
+    "aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice",
+]
+orig = open(f, encoding="utf-8").read()
+if orig.count(old) != 1:
+    print("KNIFE FBD0 control: pattern not found once; nothing changed"); sys.exit(2)
+try:
+    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
+    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
+                       capture_output=True, text=True)
+finally:
+    open(f, "w", encoding="utf-8").write(orig)
+out = p.stdout + p.stderr
+oks = {ln.split()[1] for ln in out.splitlines()
+       if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith(" ok")}
+ran = sum(1 for n in names if f"dev_flow_api::tests::{n}" in oks)
+ok = p.returncode == 0 and ran == len(names)
+print(f"KNIFE FBD0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
+sys.exit(0 if ok else 1)
+PY
