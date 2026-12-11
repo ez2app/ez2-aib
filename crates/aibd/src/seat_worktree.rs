@@ -1885,6 +1885,36 @@ mod tests {
         }
     }
 
+    /// 3.1 做法 r3 §7 test 11: what AIB checks itself on a hand-in (keep the head, count what it
+    /// brings, read a file) runs git in the author's repository only, never in the seat's folder:
+    /// a program the seat sets in its own copy's settings (core.fsmonitor) is never run. The
+    /// control shows plain git in the copy does run it (the mark appears).
+    #[cfg(unix)]
+    #[test]
+    fn checking_a_hand_in_runs_no_git_in_the_seats_folder() {
+        let (r, data, hooks, tree) = flow_copy("wt12");
+        let t = "dft_00000000000000df";
+        let claim = keep_head(&tree, &hooks, t, FlowHead::Claim).unwrap();
+        std::fs::create_dir_all(tree.join("src")).unwrap();
+        std::fs::write(tree.join("src/a.rs"), "#[cfg(test)]\nmod tests {}\n").unwrap();
+        g(&tree, &["add", "-A"]);
+        g(&tree, &["commit", "-q", "-m", "a"]);
+        let mark = data.path().join("ran in the seat's folder");
+        g(&tree, &["config", "core.fsmonitor", &touch_cat(&mark)]);
+        plain_git_runs(&tree, &["status", "--porcelain"], &mark);
+        let done = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
+        assert_eq!(
+            names_between(r.path(), &hooks, &claim, &done).unwrap(),
+            vec!["src/a.rs"],
+            "reason: brought_wrong"
+        );
+        assert_eq!(
+            file_has(r.path(), &hooks, &done, "src/a.rs", "mod tests"),
+            Ok(true)
+        );
+        assert!(!mark.exists(), "reason: git_ran_in_the_seats_folder");
+    }
+
     /// The base taken in by a real merge commit (18992 12-11): base.txt comes unchanged from the
     /// author's branch and is not the seat's; a file the seat changed in the merge itself is
     #[test]
