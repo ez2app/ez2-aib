@@ -1277,6 +1277,9 @@ pub enum TalkRefused {
     PointStale(i64),
     /// The page agrees only to an AI's idea (its last rev `ai_suggest`).
     NotAnAiPoint,
+    /// A seat sends the next rev of a row the person wrote last (the page's own row, or an AI's
+    /// idea the person agreed to): the person's decision is the person's (afb95 r1 M1).
+    PersonRow,
     /// The same post and quote is a settled point already: its id.
     AlreadyPoint(String),
     DraftMissing,
@@ -3170,7 +3173,8 @@ impl FlowDb {
     }
 
     /// Write a point, or its next rev. `collector`: the seat sending it, which must still be the
-    /// project's collector in this transaction (none: the page). A rev is written only on the
+    /// project's collector in this transaction (none: the page), and never writes the next rev
+    /// of a row whose last rev is the person's (`PersonRow`). A rev is written only on the
     /// rev read (`PointStale` else); the page's 同意 (`ai_suggest` made `decided`) only on an
     /// AI's idea; a settled point quoting a post and words another point already settles is
     /// `AlreadyPoint` with that point's id.
@@ -3190,6 +3194,7 @@ impl FlowDb {
             let Some(talk) = talk_in(&tx, &row.project)? else {
                 return Ok(Put::Refused(TalkRefused::NoTalk));
             };
+            let from_seat = collector.is_some();
             if collector.is_some_and(|s| s != talk.collector) {
                 return Ok(Put::Refused(TalkRefused::NotCollector));
             }
@@ -3201,6 +3206,10 @@ impl FlowDb {
                 };
                 if now.rev != read {
                     return Ok(Put::Refused(TalkRefused::PointStale(now.rev)));
+                }
+                // afb95 r1 M1: a seat changes or drops no row the person wrote last
+                if from_seat && now.who == PERSON {
+                    return Ok(Put::Refused(TalkRefused::PersonRow));
                 }
                 let agrees = row.source == SOURCE_AI && row.state == POINT_DECIDED;
                 if agrees && now.source != SOURCE_AI {

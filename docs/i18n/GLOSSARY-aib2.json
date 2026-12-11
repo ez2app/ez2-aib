@@ -1022,14 +1022,14 @@
     },
     {
       "key": "ui.devflow.talk.th_text",
-      "zh-TW": "內容",
-      "en": "Content",
-      "ja": "内容",
-      "ko": "내용",
+      "zh-TW": "內容(AI 整理)",
+      "en": "Content (written by the AI)",
+      "ja": "内容(AI がまとめたもの)",
+      "ko": "내용(AI가 정리함)",
       "source": "9ad07",
       "date": "2026-12-12",
       "status": "pending_andy",
-      "scope_note": "乙段 4.1 討論:草稿表頭。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-talk.js 同字"
+      "scope_note": "乙段 4.1 討論:草稿表頭:內容是 AI 整理的字，標明以免看成本人的話(afb95 r1 L1)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-talk.js 同字"
     },
     {
       "key": "ui.devflow.talk.th_words",

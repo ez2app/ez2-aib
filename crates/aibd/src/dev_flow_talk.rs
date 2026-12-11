@@ -19,6 +19,9 @@
 //!   A seat is the collector and a member of the thread now (dgrs: reading the quoted post as a
 //!   dgrs seat reads it), or 403 `not_collector` **before any quote is looked at** (18992 r1
 //!   M2: a check's answer would tell a seat that cannot read the post whether words are in it).
+//!   A seat never writes the next rev of a row the person wrote last (403
+//!   `person_row_is_the_page`, afb95 r1 M1). A quote is whole sentences or clauses
+//!   ([`QUOTE_EDGES`], 400 `quote_cuts_a_sentence`, afb95 r1 L1).
 //!   `decided` takes the person's own words only: `human_post` quoting a post of this thread
 //!   that [`crate::threads::host_reads`] says is the owner's from the built-in page, at least
 //!   [`QUOTE_MIN`] characters of it word for word (400 `decided_needs_your_words`), not in a
@@ -363,6 +366,11 @@ fn talk_refusal(r: &TalkRefused) -> (StatusCode, Value) {
             StatusCode::CONFLICT,
             "not_an_ai_point",
             "only an AI's idea is agreed to as ai_suggest",
+        ),
+        TalkRefused::PersonRow => (
+            StatusCode::FORBIDDEN,
+            "person_row_is_the_page",
+            "a row the person wrote or agreed to is changed on the built-in page only",
         ),
         TalkRefused::AlreadyPoint(_) => (
             StatusCode::CONFLICT,
@@ -838,12 +846,34 @@ fn collector_answer(cx: &TalkCx<'_>, who: &str, body: &Value, fresh: Fresh) -> S
 
 // ---- a point ----
 
-/// The sentence of `body` the quote ends in (cut at 。．.！!？? and line breaks) ends with a
-/// question mark (aeb5c r1 L2). A sentence with no mark after it is not a question here.
-pub fn quote_is_question(body: &str, quote: &str) -> bool {
-    let Some(at) = body.find(quote) else {
-        return false;
-    };
+/// Where a quote may start and end (afb95 r1 L1): the post's start or end, or next to one of
+/// these (a sentence's or a clause's mark, a line break), white space aside. A quote cut inside
+/// a sentence (「要用 Redis」 of 「不要用 Redis。」) is no quote.
+pub const QUOTE_EDGES: &[char] = &['。', '．', '.', '！', '!', '？', '?', ';', '；', '、', '\n'];
+
+/// Whether `quote` at byte `at` of `body` starts and ends on [`QUOTE_EDGES`].
+fn on_edges(body: &str, at: usize, quote: &str) -> bool {
+    let before = body[..at].trim_end();
+    let after = body[at + quote.len()..].trim_start();
+    let starts = before.is_empty() || before.ends_with(QUOTE_EDGES);
+    let ends = after.is_empty()
+        || after.starts_with(QUOTE_EDGES)
+        || quote.trim_end().ends_with(QUOTE_EDGES);
+    starts && ends
+}
+
+/// Where `quote` stands in `body` as whole sentences or clauses: the first place it does (afb95
+/// r1 L1); none when it is only a piece of one.
+pub fn quote_at(body: &str, quote: &str) -> Option<usize> {
+    body.match_indices(quote)
+        .map(|(i, _)| i)
+        .find(|i| on_edges(body, *i, quote))
+}
+
+/// The sentence of `body` the quote at byte `at` ends in (cut at 。．.！!？? and line breaks)
+/// ends with a question mark (aeb5c r1 L2; afb95 r1 N1: where the quote stands, not where its
+/// words first appear). A sentence with no mark after it is not a question here.
+pub fn quote_is_question(body: &str, at: usize, quote: &str) -> bool {
     let last = quote.chars().last().map_or(0, char::len_utf8);
     let from = at + quote.len() - last;
     let stop = |c: char| matches!(c, '。' | '．' | '.' | '！' | '!' | '？' | '?' | '\n');
@@ -949,7 +979,13 @@ fn quote_holds(
     let Some(text) = post.body.as_deref().filter(|t| t.contains(quote)) else {
         return Err(your_words());
     };
-    if state == POINT_DECIDED && quote_is_question(text, quote) {
+    let Some(at) = quote_at(text, quote) else {
+        return Err(bad(
+            "quote_cuts_a_sentence",
+            "a quote is whole sentences or clauses of the post, from a mark to a mark",
+        ));
+    };
+    if state == POINT_DECIDED && quote_is_question(text, at, quote) {
         return Err(bad(
             "question_not_decision",
             "the quoted sentence asks; a question is not a decision",
@@ -1957,7 +1993,9 @@ mod tests {
         }
         let not_in = quoted(&p, POINT_DECIDED, "q_p1", "付款要串支付寶", "k1");
         assert_eq!(code(&h.seat(A, &not_in)), your_words, "reason: words_not_there_taken");
-        let short = quoted(&p, POINT_DECIDED, "q_p1", "付款要", "k2");
+        // a whole sentence of three characters: refused as short, not as a piece (afb95 r1 L1)
+        h.post("q_p3", THREAD, By::Person, "做搜尋。好");
+        let short = quoted(&p, POINT_DECIDED, "q_p3", "做搜尋", "k2");
         assert_eq!(code(&h.seat(A, &short)), your_words, "reason: three_characters_taken");
         let v = ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p1", "付款要串綠界", "k3")));
         assert_eq!(v["point"]["quote"], "付款要串綠界");
@@ -1978,9 +2016,10 @@ mod tests {
         // the same words still go in as not settled
         ok(h.seat(A, &quoted(&p, POINT_OPEN, "q_p1", "這個要做嗎", "k2")));
         ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p2", "這個要做", "k3")));
-        assert!(quote_is_question("要做嗎？", "要做嗎") && !quote_is_question("要做嗎", "要做嗎"));
-        assert!(!quote_is_question("要做。好嗎?", "要做"));
-        assert!(quote_is_question("好。要做嗎?", "要做"));
+        let asks = |b: &str, q: &str| quote_at(b, q).is_some_and(|at| quote_is_question(b, at, q));
+        assert!(asks("要做嗎？", "要做嗎") && !asks("要做嗎", "要做嗎"));
+        assert!(!asks("要做。好嗎?", "要做"));
+        assert!(asks("好。要做嗎?", "要做嗎"));
     }
 
     // DDR7 (4.1.2, aeb5c r1 M1) the same post and quote settled twice: 409 with the first point
@@ -2030,6 +2069,16 @@ mod tests {
         not_ai["id"] = mine["point"]["id"].clone();
         not_ai["rev"] = json!(1);
         assert_eq!(code(&h.page(&not_ai)).1, "not_an_ai_point");
+        // aeb5c 4.1 r1 L1: in the draft the agreed idea is said by the AI and agreed, no words
+        ok(h.page(&make(&p, "m1")));
+        let drafts = view(&h, &p)["drafts"].clone();
+        let rows = drafts[0]["rows"].as_array().expect("rows").clone();
+        let agreed = rows
+            .iter()
+            .find(|r| r["point"] == id.as_str())
+            .expect("reason: agreed_row_missing");
+        assert_eq!(agreed["said_by"], "ai_agreed", "reason: agreed_said_by");
+        assert!(agreed["quote"].is_null(), "reason: agreed_row_with_words");
     }
 
     // DDR9 (4.1.2, aeb5c r2 L2) the page writes its own row, settled with no quote, said by 你; a
@@ -2371,5 +2420,63 @@ mod tests {
         let b = quoted(&p, POINT_DECIDED, "q_p1", "付款要串綠界", "k2");
         let v = ok(seat_answer(&on, &dgrs, &b, h.fresh(TalkAct::PointPut)));
         assert_eq!(v["point"]["quote"], "付款要串綠界");
+    }
+
+    // DDR20 (4.1.2, afb95 r1 M1) a row the person wrote last (the page's own, or an AI's idea the
+    // person agreed to) is the person's: the collector neither changes its words nor drops it;
+    // its own rows it still changes
+    #[test]
+    fn a_seat_never_changes_a_row_the_person_wrote() {
+        let h = here();
+        let p = h.talk(&[A]);
+        let person_row = (StatusCode::FORBIDDEN, "person_row_is_the_page".to_owned());
+        let page_row = plain(&p, POINT_DECIDED, SOURCE_HUMAN_PAGE, "首頁要有搜尋。", "k1");
+        let mine_id = text(&ok(h.page(&page_row))["point"]["id"]);
+        let mut words = plain(&p, POINT_OPEN, SOURCE_AI, "首頁不用搜尋。", "k2");
+        words["id"] = json!(mine_id);
+        words["rev"] = json!(1);
+        assert_eq!(code(&h.seat(A, &words)), person_row, "reason: person_row_rewritten");
+        let v = ok(h.seat(A, &plain(&p, POINT_OPEN, SOURCE_AI, "用綠界。", "k3")));
+        let ai_id = text(&v["point"]["id"]);
+        let mut agree = plain(&p, POINT_DECIDED, SOURCE_AI, "用綠界。", "k4");
+        agree["id"] = json!(ai_id);
+        agree["rev"] = json!(1);
+        ok(h.page(&agree));
+        for (id, rev, key) in [(&mine_id, 1, "k5"), (&ai_id, 2, "k6")] {
+            let mut gone = plain(&p, POINT_NOT_THIS, SOURCE_AI, "這一版不做。", key);
+            gone["id"] = json!(id);
+            gone["rev"] = json!(rev);
+            assert_eq!(code(&h.seat(A, &gone)), person_row, "reason: person_row_dropped {id}");
+        }
+        assert_eq!(h.db.point_revs(&mine_id).expect("revs").len(), 1);
+        assert_eq!(h.db.point_revs(&ai_id).expect("revs").len(), 2);
+        // the collector's own row: its next rev, words and state both
+        let own = ok(h.seat(A, &plain(&p, POINT_OPEN, SOURCE_AI, "加發票。", "k7")));
+        let mut next = plain(&p, POINT_NOT_THIS, SOURCE_AI, "加發票，下一版。", "k8");
+        next["id"] = own["point"]["id"].clone();
+        next["rev"] = json!(1);
+        assert_eq!(ok(h.seat(A, &next))["point"]["rev"], 2, "reason: own_row_refused");
+    }
+
+    // DDR21 (4.1.2, afb95 r1 L1 N1) a quote is whole sentences or clauses: a piece that turns
+    // 「不要用 Redis。」 into 「要用 Redis」 is 400; the whole sentence is taken; words that stand
+    // twice are read where the quote stands on the marks
+    #[test]
+    fn a_quote_is_whole_sentences_not_a_piece() {
+        let h = here();
+        let p = h.talk(&[A]);
+        h.post("q_p1", THREAD, By::Person, "不要用 Redis。用 Postgres 就好");
+        let piece = quoted(&p, POINT_DECIDED, "q_p1", "要用 Redis", "k1");
+        let cut = (StatusCode::BAD_REQUEST, "quote_cuts_a_sentence".to_owned());
+        assert_eq!(code(&h.seat(A, &piece)), cut, "reason: piece_taken");
+        assert!(h.db.points(&p).expect("points").is_empty());
+        let whole = ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p1", "不要用 Redis。", "k2")));
+        assert_eq!(whole["point"]["quote"], "不要用 Redis。");
+        let twice = "要不要做全站搜尋?做全站搜尋。";
+        h.post("q_p2", THREAD, By::Person, twice);
+        let v = ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p2", "做全站搜尋", "k3")));
+        assert_eq!(v["point"]["quote"], "做全站搜尋", "reason: read_at_the_first_words");
+        assert_eq!(quote_at(twice, "做全站搜尋"), Some("要不要做全站搜尋?".len()));
+        assert_eq!(quote_at("不要用 Redis。", "要用 Redis"), None);
     }
 }

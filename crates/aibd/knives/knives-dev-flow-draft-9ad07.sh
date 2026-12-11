@@ -54,8 +54,8 @@ kt '        let quote_ok = |q: &str| text_ok(q, QUOTE_MAX) && q.trim().chars().c
    '        let quote_ok = |q: &str| text_ok(q, QUOTE_MAX) && q.trim().chars().count() >= 1;' \
    decided_takes_the_persons_own_words_only
 # DDR10 (DDR6, aeb5c r1 L2) a question is settled
-kt '    if state == POINT_DECIDED && quote_is_question(text, quote) {' \
-   '    if false && state == POINT_DECIDED && quote_is_question(text, quote) {' \
+kt '    if state == POINT_DECIDED && quote_is_question(text, at, quote) {' \
+   '    if false && state == POINT_DECIDED && quote_is_question(text, at, quote) {' \
    a_question_is_not_a_decision
 # DDR11 (DDR7, aeb5c r1 M1) the same post and quote settled twice is two points
 kf '                    o.id != row.id' \
@@ -173,6 +173,26 @@ ks '            if d.lock.is_some() {' \
 kt '        if s.dgrs && !crate::threads::dgrs_reads(&post, cx.dgrs_on) {' \
    '        if false && s.dgrs && !crate::threads::dgrs_reads(&post, cx.dgrs_on) {' \
    a_dgrs_collector_quotes_only_a_post_it_reads
+# DDR37 (DDR20, afb95 r1 M1) a seat changes or drops a row the person wrote last
+kf '                if from_seat && now.who == PERSON {' \
+   '                if false && from_seat && now.who == PERSON {' \
+   a_seat_never_changes_a_row_the_person_wrote
+# DDR38 (DDR20, afb95 r1 M1, the other way) the check takes in every row: the collector's own too
+kf '                if from_seat && now.who == PERSON {' \
+   '                if from_seat {' \
+   a_seat_never_changes_a_row_the_person_wrote
+# DDR39 (DDR21, afb95 r1 L1) a quote cut inside a sentence is taken
+kt '    starts && ends' \
+   '    true || (starts && ends)' \
+   a_quote_is_whole_sentences_not_a_piece
+# DDR40 (DDR21, afb95 r1 N1) the quote is read where its words first appear, not where it stands
+kt '    let Some(at) = quote_at(text, quote) else {' \
+   '    let Some(at) = text.find(quote) else {' \
+   a_quote_is_whole_sentences_not_a_piece
+# DDR41 (DDR8, aeb5c 4.1 r1 L1) an AI's idea the person agreed to says the person said it
+kt '            return "ai_agreed";' \
+   '            return "you";' \
+   an_ai_idea_is_never_decided_but_the_page_agrees_at_its_rev
 
 # DDR0 the control: a change to a comment only must leave every dev_flow_talk test green (R18)
 python3 -I - crates/aibd/src/dev_flow_talk.rs <<'PY'
@@ -190,7 +210,7 @@ finally:
     open(f, "w", encoding="utf-8").write(orig)
 out = p.stdout + p.stderr
 ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_talk::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 19
+ok = p.returncode == 0 and ran >= 21
 print(f"KNIFE DDR0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY
