@@ -87,9 +87,13 @@ ks '    matches!(store.seat(seat), Ok(Some(s)) if s.state == aib_store::ARCHIVED
    '    matches!(store.seat(seat), Ok(Some(s)) if s.state == aib_store::ARCHIVED && false)' \
    a_not_ok_to_an_archived_writer_reaches_the_writer_named_after
 # FE19 (18992 31t r1 N3) 對 on a done the person sent back asks the window and is written
-ka '    if back.is_some_and(|b| b.done_ticket == done.id) {' \
-   '    if back.is_some_and(|b| b.done_ticket == done.id) && false {' \
+ka '        if back.is_some_and(|b| b.done_ticket == done.id) {' \
+   '        if back.is_some_and(|b| b.done_ticket == done.id) && false {' \
    an_ok_after_a_not_ok_on_the_same_done_is_refused
+# FE21 (afb95 31t) a 你審 cell's 對 on a done sent back is asked its gate first (not_waiting_on_this)
+ka '    if failed.is_none() {' \
+   '    if failed.is_none() && minor_accept {' \
+   a_person_cells_ok_after_its_not_ok_on_the_same_done_is_refused
 
 # The store's own test of the 不對 row (§E 2; 甲段其餘 完成單 r1: it had no knife of its own),
 # crates/aib-store/src/flow.rs run against aib-store's flow tests

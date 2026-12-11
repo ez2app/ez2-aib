@@ -2310,6 +2310,16 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
         return Ok(with_request_id(status, v));
     };
     let done_sha = sha256_hex(&done.body);
+    // 18992 31t r1 N3: 對 on a done the person sent back waits for the writer's next done (no
+    // window asked); the verdict's own transaction says so again. A 你審 cell's 對 too, before
+    // its gate is asked: the 不對 moved the task off that cell (afb95 31t)
+    if failed.is_none() {
+        let back = db.last_sendback(&item.id).map_err(read_failed)?;
+        if back.is_some_and(|b| b.done_ticket == done.id) {
+            let (status, v) = refusal_of(&FlowRefused::DoneSentBack);
+            return Ok(with_request_id(status, v));
+        }
+    }
     // 18992 L3: the gate this verdict names is the one the small item waits on now
     if let Some(v) = not_waiting(&db, &item, &b.cell).map_err(read_failed)? {
         return Ok(with_request_id(StatusCode::CONFLICT, v));
@@ -2333,13 +2343,6 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
         })
         .to_string();
         return send_back_answer(cx, &db, &item, done.id, t, failed, key);
-    }
-    // 18992 31t r1 N3: 對 on a done the person sent back waits for the writer's next done (no
-    // window asked); the verdict's own transaction says so again
-    let back = db.last_sendback(&item.id).map_err(read_failed)?;
-    if back.is_some_and(|b| b.done_ticket == done.id) {
-        let (status, v) = refusal_of(&FlowRefused::DoneSentBack);
-        return Ok(with_request_id(status, v));
     }
     // 2.2 §2 (18992 L2): no 驗收 while a 補審 of its small item is not walked
     let snap = db.snapshot().map_err(read_failed)?;
@@ -5980,6 +5983,35 @@ mod tests {
         ok(h.seat(A, &file(&item, "done", "done again", "d2")));
         asked(h.page(&accept(&item, VERDICT_OK, "o2")));
         assert_eq!(h.shown().len(), 1, "reason: no_window_on_the_new_done");
+    }
+
+    /// afb95 31t (18992 31t r1 N3 for a 你審 cell): after 不對 in the 你審 cell, that cell's 對
+    /// on the same done is 409 `done_sent_back` too, not `not_waiting_on_this`: no window
+    /// asked and nothing written.
+    #[test]
+    fn a_person_cells_ok_after_its_not_ok_on_the_same_done_is_refused() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        h.quiet_book(&h.project(), RULEBOOK_STRICT);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(B, &file(&item, "review", "a plan", "p1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(A, &file(&item, "review", "checked", "s1")));
+        ok(h.seat(B, &file(&item, "review", "looks right", "v1")));
+        ok(h.seat(C, &file(&item, "review", "looks right", "v2")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW_PERSON));
+        let mut not = accept(&item, VERDICT_NOT_OK, "n1");
+        not["cell"] = json!(REVIEW_PERSON);
+        ok(h.page(&not));
+        let mut body = accept(&item, VERDICT_OK, "o1");
+        body["cell"] = json!(REVIEW_PERSON);
+        assert_eq!(
+            code(&h.page(&body)),
+            (StatusCode::CONFLICT, "done_sent_back".to_owned()),
+            "reason: person_ok_after_not_ok"
+        );
+        assert!(h.shown().is_empty(), "reason: window_asked_for_a_sent_back_done");
+        assert_eq!(h.verdicts(&item), 1, "reason: ok_written_after_not_ok");
     }
 
     /// 甲段其餘 §E: the writer not there (archived) is not told: the 不對 is written with its
