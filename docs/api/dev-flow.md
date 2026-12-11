@@ -254,7 +254,7 @@ Fields: `field dev_flow_accept.type`, `field dev_flow_accept.item`, `field dev_f
 
 ## The talk and its draft (FLOW 4.1, 乙段 做法 r3)
 
-A project's talk is one free thread of the threads API (`thread_open`, `thread_send`, the thread's own reads and limits; aibd calls it, never changes it). Beside it, `dev-flow.sqlite` (version 10, `aib_store::flow::V_DRAFTS`) keeps four tables, each only added to: `project_threads` (the project's thread and its collector, a row a change), `points` (a row a rev), `drafts` (a row a version) and `draft_locks` (a draft's one lock). Nothing here calls an AI model: a draft is made by aibd from the points.
+A project's talk is one free thread of the threads API (`thread_open`, `thread_send`, the thread's own reads and limits; aibd calls it, never changes it). Beside it, `dev-flow.sqlite` (version 10, `aib_store::flow::V_DRAFTS`) keeps five tables, each only added to: `project_threads` (the project's thread and its collector, a row a change), `points` (a row a rev), `drafts` (a row a version), `draft_locks` (a draft's one lock) and `point_puts` (each write of a point, for its event). Nothing here calls an AI model: a draft is made by aibd from the points.
 
 ### `GET /api/v1/dev-flow/projects/{id}/talk`
 
@@ -270,7 +270,7 @@ The person's words (a point's `text` and `quote`, a row's `item`, `text`, `quote
 
 ### `act dev_flow_talk_open`
 
-`talk_field dev_flow_talk_open.project`, `talk_field dev_flow_talk_open.members` (1-32 seat ids, each once, the collector first), `talk_field dev_flow_talk_open.lang` (`zh-TW`, `en`, `ja`, `ko`: the language of the collector's fixed words; none, `zh-TW`), `talk_field dev_flow_talk_open.idem_key`. A project with a talk: 200 `{"talk", "existing": true}`, nothing opened. Else aibd opens a thread titled with the project's name through `thread_open` (its checks and its refusals as they are), writes the talk with the first member as the collector, and posts the collector's fixed words in the thread as itself (`system:aibd`, `flow: "collector_intro"`; calls nobody; the four languages are `ui.devflow.talk.collector_intro` in `docs/i18n/GLOSSARY-aib2.json`): 200 `{"talk", "existing": false}`.
+`talk_field dev_flow_talk_open.project`, `talk_field dev_flow_talk_open.members` (1-32 seat ids, each once, the collector first), `talk_field dev_flow_talk_open.lang` (`zh-TW`, `en`, `ja`, `ko`: the language of the collector's fixed words; none, `zh-TW`), `talk_field dev_flow_talk_open.idem_key`. A project with a talk: 200 `{"talk", "existing": true}`, nothing opened. Opens of one project run one at a time inside AIB (18992 r1 L2), so two sends at once open one thread and the second gets it. Else aibd opens a thread titled with the project's name through `thread_open` (its checks and its refusals as they are), writes the talk with the first member as the collector, and posts the collector's fixed words in the thread as itself (`system:aibd`, `flow: "collector_intro"`; calls nobody; the four languages are `ui.devflow.talk.collector_intro` in `docs/i18n/GLOSSARY-aib2.json`): 200 `{"talk", "existing": false}`.
 
 ### `act dev_flow_collector_set`
 
@@ -278,7 +278,7 @@ The person's words (a point's `text` and `quote`, a row's `item`, `text`, `quote
 
 ### `act dev_flow_point_put`
 
-`talk_field dev_flow_point_put.project`, `talk_field dev_flow_point_put.id` (none: a new point; a point's id: its next rev), `talk_field dev_flow_point_put.rev` (with `id`: the rev read; another is 409 `revision_mismatch` with `expected_revision`), `talk_field dev_flow_point_put.text` (1-2000 characters), `talk_field dev_flow_point_put.state`, `talk_field dev_flow_point_put.source`, `talk_field dev_flow_point_put.post_id`, `talk_field dev_flow_point_put.quote`, `talk_field dev_flow_point_put.idem_key`. 200 `{"point"}`.
+`talk_field dev_flow_point_put.project`, `talk_field dev_flow_point_put.id` (none: a new point; a point's id: its next rev), `talk_field dev_flow_point_put.rev` (with `id`: the rev read; another is 409 `revision_mismatch` with `expected_revision`), `talk_field dev_flow_point_put.text` (1-2000 characters), `talk_field dev_flow_point_put.state`, `talk_field dev_flow_point_put.source`, `talk_field dev_flow_point_put.post_id`, `talk_field dev_flow_point_put.quote`, `talk_field dev_flow_point_put.idem_key`. 200 `{"point"}`; event `dev_flow.point.put` (the page reads again on it).
 
 - A seat: the collector and a member of the thread now, or 403 `not_collector`, answered before any quote is read (an answer about the words would tell a seat that cannot read the post what is in it).
 - A seat never sends the next rev of a row whose last rev the person wrote (the page's own row, or an AI's idea the person agreed to): 403 `person_row_is_the_page`, its words and its state alike (afb95 r1 M1). Its own rows it changes.
@@ -299,14 +299,14 @@ The person's words (a point's `text` and `quote`, a row's `item`, `text`, `quote
 
 `talk_field dev_flow_draft_confirm.project`, `talk_field dev_flow_draft_confirm.version`, `talk_field dev_flow_draft_confirm.sha256` (the whole hash the page shows), `talk_field dev_flow_draft_confirm.ticket` (the resend after the window), `talk_field dev_flow_draft_confirm.idem_key`.
 
-- Before the window: no such draft 404 `draft_not_found`; locked already 409 `draft_locked`; not the latest version, or another hash, 409 `draft_changed`.
+- Before the window: no such draft 404 `draft_not_found`; locked already 409 `draft_locked`; not the latest version, or another hash, 409 `draft_changed`; rows that do not read 500 `draft_unreadable` (18992 r1 N2: the window never shows a count it did not read; the route gives such a draft `open_left` null).
 - The owner's OS window only (owner check `dev_flow.draft_confirm`, category ProjectRuling, R24). The first send is 202 with the ticket, `owner_check_pending`, `sha8`, `words`, `object`, `open_left` and `wait_event` `owner.answer`, kept nowhere; the page waits for `owner.answer` (no polling) and sends the same body with `ticket` (the key's hash leaves `ticket` out). Then 200 `{"draft"}` locked, once; event `dev_flow.draft.locked`.
 - The window's object is `確認草稿 · 草稿 <first 8 of the hash> · 還有 N 件沒定,沒定的也一起鎖住 · <project>` (the third part only when N is not 0; the name cleaned and cut to 20 characters). The window binds `{project, version, sha256}`, made again by aibd on the resend: a draft made in between is 409 `draft_changed`, nothing locked.
 - The window's own ends as the verdict's: 403 with owner_ok's word, 403 `denied`, 403 `expired`; none is kept under the key. No window on this machine: 403 `owner_check_unavailable`.
 
 ## Events
 
-On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`).
+On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`, `drafts`, `draft_locks`, `point_puts`).
 
 | Event | Payload |
 |---|---|
@@ -314,6 +314,7 @@ On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project
 | `dev_flow.ticket.filed` | `{"project_id", "item_id", "ticket_id", "kind", "at"}` (a verdict too, `kind` `verdict`) |
 | `dev_flow.step.moved` | `{"project_id", "item_id", "step_id", "from", "to", "at"}` |
 | `dev_flow.item.sent_back` | the person's 不對 (甲段其餘 §E): `{"project_id", "item_id", "ticket_id", "lines", "at"}`, `ticket_id` the verdict's, `lines` the numbers of 怎麼試 that failed; never what the person saw |
+| `dev_flow.point.put` | a point written or its next rev (4.1, 18992 r1 L1): `{"project_id", "point_id", "rev", "at"}`; `event_id` `dev-flow:point_puts:<point id>:<rev>`. No word of the point: the page reads it with the route |
 | `dev_flow.draft.made` | a draft made (4.1): `{"project_id", "draft_id", "version", "sha256", "at"}`; `event_id` `dev-flow:drafts:<draft id>` |
 | `dev_flow.draft.locked` | a draft confirmed (4.1): `{"project_id", "draft_id", "version", "sha256", "at"}`; `event_id` `dev-flow:draft_locks:<draft id>` |
 | `dev_flow.ask` | a task waiting to be called back after a crash: `{"project_id", "item_id", "span_id", "cell", "why": "call_back", "at"}`; `event_id` `dev-flow:call-back:<span id>`, once a wait. A task that waited 24 hours for disk space: `{"project_id", "item_id", "mark_id", "cell", "why": "resource_24h", "need_bytes", "free_bytes", "short_gb", "at"}` (`free_bytes`, `short_gb` null when the space could not be read); `event_id` `dev-flow:resource-ask:<mark id>`, once a wait. A line of 怎麼試 sent back a third time (3.1 §4): `{"project_id", "item_id", "ticket_id" (the review), "line", "times", "why": "sent_back_3", "at"}`; `event_id` `dev-flow:sent-back:<review id>` |

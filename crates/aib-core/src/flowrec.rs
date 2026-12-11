@@ -167,12 +167,15 @@ pub mod event {
     pub const DRAFT_MADE: &str = "dev_flow.draft.made";
     /// A project's draft confirmed and locked (FLOW 4.1): ids, version and hash only.
     pub const DRAFT_LOCKED: &str = "dev_flow.draft.locked";
+    /// A point of a project's talk written, or its next rev (FLOW 4.1, 18992 r1 L1): ids and
+    /// rev only.
+    pub const POINT_PUT: &str = "dev_flow.point.put";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 12] = [
+    pub const ALL: [&str; 13] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -181,6 +184,7 @@ pub mod event {
         SENT_BACK,
         DRAFT_MADE,
         DRAFT_LOCKED,
+        POINT_PUT,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

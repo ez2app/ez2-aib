@@ -28,7 +28,7 @@
 use crate::api::AppState;
 use crate::guard::{request_id, Caller};
 use aib_core::flowrec::event::{
-    DRAFT_LOCKED, DRAFT_MADE, PROJECT_CREATED, SENT_BACK, STEP_MOVED, TICKET_FILED,
+    DRAFT_LOCKED, DRAFT_MADE, POINT_PUT, PROJECT_CREATED, SENT_BACK, STEP_MOVED, TICKET_FILED,
 };
 use aib_store::flow::{Created, FlowDb, FlowTable, NewProject, ProjectRow, Request, Unjournaled};
 use aib_store::{NewEvent, Store, StoreError};
@@ -268,6 +268,20 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
             };
             let payload = draft_payload(&d, &at);
             let ev = flow_event(row.table, &d.id, &d.project, DRAFT_LOCKED, &at, payload);
+            Ok(Some(ev))
+        }
+        // 18992 4.1 r1 L1: a point written, ids and its rev only (no word of it, R32)
+        FlowTable::PointPuts => {
+            let Some(p) = db.point_put(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": p.project,
+                "point_id": p.point,
+                "rev": p.rev,
+                "at": p.at,
+            });
+            let ev = flow_event(row.table, &p.id, &p.project, POINT_PUT, &p.at, payload);
             Ok(Some(ev))
         }
     }

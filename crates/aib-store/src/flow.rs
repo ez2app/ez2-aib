@@ -70,9 +70,11 @@
 //! in force and its thread never changes. `points`: a point a row a rev (改 = the next rev, the
 //! old rev stays). `drafts`: a version of the project's draft, made by aibd from the last rev of
 //! each point; `draft_locks`: a draft confirmed, under the draft's own id, so a draft is locked
-//! once (the INSERT trigger and the key both refuse a second row). All four only added, with the
-//! same three triggers. Other branches hold versions 7 to 9: this step stands on its own and a
-//! version 6 file comes straight here (`from < V_DRAFTS`); the merge numbers it again.
+//! once (the INSERT trigger and the key both refuse a second row). `point_puts`: each write of a
+//! point under `<point>:<rev>`, so its event tells the page (18992 4.1 r1 L1). All five only
+//! added, with the same three triggers. Other branches hold versions 7 to 9: this step stands on
+//! its own and a version 6 file comes straight here (`from < V_DRAFTS`); the merge numbers it
+//! again.
 //!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
@@ -312,6 +314,14 @@ CREATE TABLE draft_locks (
     at        TEXT NOT NULL,
     journaled INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE point_puts (
+    id        TEXT PRIMARY KEY,
+    project   TEXT NOT NULL,
+    point     TEXT NOT NULL,
+    rev       INTEGER NOT NULL,
+    at        TEXT NOT NULL,
+    journaled INTEGER NOT NULL DEFAULT 0
+);
 ";
 
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
@@ -399,8 +409,9 @@ const LOCK_COLS: &[&str] = &[
     "at",
     "journaled",
 ];
+const PUT_COLS: &[&str] = &["id", "project", "point", "rev", "at", "journaled"];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 13] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 14] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -476,6 +487,12 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 13] = [
     AppendOnly {
         table: "draft_locks",
         cols: LOCK_COLS,
+        key: "id = NEW.id",
+        since: V_DRAFTS,
+    },
+    AppendOnly {
+        table: "point_puts",
+        cols: PUT_COLS,
         key: "id = NEW.id",
         since: V_DRAFTS,
     },
@@ -645,16 +662,19 @@ pub enum FlowTable {
     Drafts,
     /// A draft confirmed and locked (version [`V_DRAFTS`]).
     DraftLocks,
+    /// A point or its next rev written (version [`V_DRAFTS`], 18992 4.1 r1 L1).
+    PointPuts,
 }
 
 impl FlowTable {
-    pub const ALL: [FlowTable; 6] = [
+    pub const ALL: [FlowTable; 7] = [
         FlowTable::Projects,
         FlowTable::Tickets,
         FlowTable::Steps,
         FlowTable::SendBacks,
         FlowTable::Drafts,
         FlowTable::DraftLocks,
+        FlowTable::PointPuts,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -665,6 +685,7 @@ impl FlowTable {
             FlowTable::SendBacks => "item_sendbacks",
             FlowTable::Drafts => "drafts",
             FlowTable::DraftLocks => "draft_locks",
+            FlowTable::PointPuts => "point_puts",
         }
     }
 }
@@ -1236,6 +1257,21 @@ pub struct PointRow {
 pub struct NewPoint {
     pub row: PointRow,
     pub after: Option<i64>,
+}
+
+/// One write of a point (18992 4.1 r1 L1): its own row, so its event can say a point moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointPutRow {
+    pub id: String,
+    pub project: String,
+    pub point: String,
+    pub rev: i64,
+    pub at: String,
+}
+
+/// The id of the put that wrote rev `rev` of point `point` (one a rev).
+pub fn point_put_id(point: &str, rev: i64) -> String {
+    format!("{point}:{rev}")
 }
 
 /// How a draft was locked.
@@ -3247,6 +3283,18 @@ impl FlowDb {
                     row.at
                 ],
             )?;
+            // 18992 4.1 r1 L1: the put's own row, whose event tells the page to read again
+            tx.execute(
+                "INSERT INTO point_puts (id, project, point, rev, at, journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+                params![
+                    point_put_id(&row.id, row.rev),
+                    row.project,
+                    row.id,
+                    row.rev,
+                    row.at
+                ],
+            )?;
             keep_in(&tx, &key, &answer(&row))?;
             tx.commit()?;
             Ok(Put::New(row))
@@ -3358,6 +3406,25 @@ impl FlowDb {
             &format!("{DRAFT_SELECT} WHERE d.id = ?1"),
             params![id],
             draft_from,
+        )
+        .optional()?)
+    }
+
+    /// One write of a point by its id ([`point_put_id`]).
+    pub fn point_put(&self, id: &str) -> Result<Option<PointPutRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            "SELECT id, project, point, rev, at FROM point_puts WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok(PointPutRow {
+                    id: r.get(0)?,
+                    project: r.get(1)?,
+                    point: r.get(2)?,
+                    rev: r.get(3)?,
+                    at: r.get(4)?,
+                })
+            },
         )
         .optional()?)
     }
@@ -4561,7 +4628,9 @@ mod tests {
         DROP TRIGGER drafts_no_update; DROP TRIGGER drafts_no_delete;
         DROP TRIGGER drafts_no_reuse; DROP TABLE drafts;
         DROP TRIGGER draft_locks_no_update; DROP TRIGGER draft_locks_no_delete;
-        DROP TRIGGER draft_locks_no_reuse; DROP TABLE draft_locks;";
+        DROP TRIGGER draft_locks_no_reuse; DROP TABLE draft_locks;
+        DROP TRIGGER point_puts_no_update; DROP TRIGGER point_puts_no_delete;
+        DROP TRIGGER point_puts_no_reuse; DROP TABLE point_puts;";
 
     fn mark(id: &str, state: &str, since_ms: i64) -> ResourceMark {
         ResourceMark {

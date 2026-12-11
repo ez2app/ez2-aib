@@ -63,9 +63,9 @@ use crate::guard::Caller;
 use crate::owner_ok::Ask;
 use aib_approve::category::Category;
 use aib_store::flow::{
-    DraftLock, DraftRow, FlowDb, FlowTable, NewPoint, PointRow, Put, ReqKey, TalkRefused, TalkRow,
-    PERSON, POINT_DECIDED, POINT_NOT_THIS, POINT_OPEN, SOURCE_AI, SOURCE_HUMAN_PAGE,
-    SOURCE_HUMAN_POST,
+    point_put_id, DraftLock, DraftRow, FlowDb, FlowTable, NewPoint, PointRow, Put, ReqKey,
+    TalkRefused, TalkRow, PERSON, POINT_DECIDED, POINT_NOT_THIS, POINT_OPEN, SOURCE_AI,
+    SOURCE_HUMAN_PAGE, SOURCE_HUMAN_POST,
 };
 use aib_store::{MessageDb, MessageRow, Store};
 use axum::extract::Path as UrlPath;
@@ -73,7 +73,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::{Arc, LazyLock};
 
 /// The project's one thread (the built-in page).
 pub const TALK_OPEN: &str = "dev_flow_talk_open";
@@ -502,12 +504,15 @@ fn row_shown(row: &Value, given: bool) -> Value {
     out
 }
 
-/// How many rows of a draft are not settled yet (還有 N 件沒定).
-fn open_left(rows_json: &str) -> usize {
-    let rows: Vec<Value> = serde_json::from_str(rows_json).unwrap_or_default();
-    rows.iter()
+/// How many rows of a draft are not settled yet (還有 N 件沒定); none when its rows do not read
+/// (18992 r1 N2: never a number that was not read).
+fn open_left(rows_json: &str) -> Option<usize> {
+    let rows: Vec<Value> = serde_json::from_str(rows_json).ok()?;
+    let left = rows
+        .iter()
         .filter(|r| r["state"].as_str() == Some(POINT_OPEN))
-        .count()
+        .count();
+    Some(left)
 }
 
 /// A draft as a reader reads it: each row's words given or hashed by the same rule as a point.
@@ -1043,6 +1048,11 @@ pub(crate) fn point_answer(cx: &TalkCx<'_>, who: &TalkWho, body: &Value, fresh: 
     let w = db
         .put_point(p, collector, key, point_done)
         .map_err(read_failed)?;
+    // 18992 4.1 r1 L1: the page reads again on this event, not on the post before it
+    if let Put::New(row) = &w {
+        let put_id = point_put_id(&row.id, row.rev);
+        journal_new(&db, cx.store, FlowTable::PointPuts, &put_id);
+    }
     put(w, |p| json!({ "point": point_json(&p, true) }))
 }
 
@@ -1181,11 +1191,11 @@ fn confirm_params(project: &str, version: i64, sha: &str) -> Vec<u8> {
     serde_json::to_vec(&p).unwrap_or_default()
 }
 
-fn confirm_ask(name: &str, d: &DraftRow, by: &str) -> Ask {
+fn confirm_ask(name: &str, d: &DraftRow, left: usize, by: &str) -> Ask {
     Ask {
         category: Category::ProjectRuling,
         operation: OP_DRAFT_CONFIRM,
-        resource: confirm_object(name, &d.sha256, open_left(&d.rows_json)),
+        resource: confirm_object(name, &d.sha256, left),
         params: confirm_params(&d.project, d.version, &d.sha256),
         by: by.to_owned(),
     }
@@ -1201,13 +1211,13 @@ fn confirm_sha(body: &Value) -> String {
 }
 
 /// A window's end other than approved (each of the moment: nothing kept under the key).
-fn window_end(said: &WindowSaid, ask: &Ask, d: &DraftRow) -> (StatusCode, Value) {
+fn window_end(said: &WindowSaid, ask: &Ask, d: &DraftRow, left: usize) -> (StatusCode, Value) {
     let refused = |status: StatusCode, code: &str, message: &str| {
         (status, json!({ "code": code, "message": message }))
     };
     let asked = |t: &str| {
         let mut v = asked_body(t, ask, &d.sha256);
-        v["open_left"] = json!(open_left(&d.rows_json));
+        v["open_left"] = json!(left);
         (StatusCode::ACCEPTED, v)
     };
     match said {
@@ -1260,6 +1270,14 @@ fn confirm_answer(cx: &TalkCx<'_>, key_who: &str, by: &str, body: &Value, fresh:
     if d.lock.is_some() {
         return refusal(TalkRefused::DraftLocked);
     }
+    // 18992 r1 N2: rows that do not read are no window (it would say 0 left)
+    let Some(left) = open_left(&d.rows_json) else {
+        return Err(Refused::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "draft_unreadable",
+            "this draft's rows could not be read; nothing is asked or locked",
+        ));
+    };
     let last = db.drafts(&b.project).map_err(read_failed)?;
     let latest = last.last().map(|l| l.version) == Some(d.version);
     if !latest || d.sha256 != b.sha256 {
@@ -1270,10 +1288,10 @@ fn confirm_answer(cx: &TalkCx<'_>, key_who: &str, by: &str, body: &Value, fresh:
         .map_err(read_failed)?
         .map(|p| p.name)
         .unwrap_or_default();
-    let ask = confirm_ask(&name, &d, by);
+    let ask = confirm_ask(&name, &d, left, by);
     let said = window_said(cx.window, b.ticket.as_deref(), &ask);
     if said != WindowSaid::Approved {
-        let (status, v) = window_end(&said, &ask, &d);
+        let (status, v) = window_end(&said, &ask, &d, left);
         return Ok(with_request_id(status, v));
     }
     let lock = DraftLock {
@@ -1414,9 +1432,42 @@ pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Valu
     said(with_cx(&st, move |cx| page_answer(act, cx, &key, &by, &body, fresh)).await)
 }
 
+/// The talk opens of each project, one at a time (18992 4.1 r1 L2).
+type OpenGates = std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>;
+static OPENING: LazyLock<OpenGates> = LazyLock::new(OpenGates::default);
+
+/// Run `open` while no other talk open of `project` runs (18992 4.1 r1 L2): the check, the
+/// thread and the record are one step, so two sends at once open one thread; the second finds
+/// the first's talk. Another project waits for nothing.
+pub(crate) async fn one_open_at_a_time<T>(project: &str, open: impl Future<Output = T>) -> T {
+    let gate = {
+        let mut all = OPENING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        all.entry(project.to_owned()).or_default().clone()
+    };
+    let _held = gate.lock().await;
+    open.await
+}
+
+/// `dev_flow_talk_open`, one at a time a project ([`one_open_at_a_time`]).
+async fn open_act(
+    st: AppState,
+    page: crate::pairing::PageAccess,
+    key: String,
+    body: Value,
+) -> Response {
+    let project = body
+        .get("project")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    one_open_at_a_time(&project, open_talk_now(st, page, key, body)).await
+}
+
 /// `dev_flow_talk_open`: checked, the thread opened through `thread_open` (its own checks: the
 /// seats there, …), the talk written, then the collector's fixed words posted by aibd itself.
-async fn open_act(
+async fn open_talk_now(
     st: AppState,
     page: crate::pairing::PageAccess,
     key: String,
@@ -1545,6 +1596,7 @@ mod tests {
     use super::*;
     use crate::owner_ok::{Asked, Owner, State, WindowGate};
     use aib_core::flowrec::event::{DRAFT_LOCKED, DRAFT_MADE};
+    use aib_store::flow::DraftBuild;
     use aib_store::{Member, ThreadRow};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
@@ -2489,5 +2541,107 @@ mod tests {
         assert_eq!(ok(got)["point"]["quote"], "做全站搜尋");
         assert_eq!(quote_at(twice, "做全站搜尋"), Some("要不要做全站搜尋?".len()));
         assert_eq!(quote_at("不要用 Redis。", "要用 Redis"), None);
+    }
+
+    // DDR22 (4.1.2, 18992 r1 L1) each write of a point, the collector's or the page's, is an
+    // event with ids and its rev only, so the page reads it on the event and not before
+    #[test]
+    fn a_point_written_is_an_event_with_ids_and_rev_only() {
+        let h = here();
+        let p = h.talk(&[A]);
+        h.post("q_p1", THREAD, By::Person, SAID);
+        let v = ok(h.seat(A, &quoted(&p, POINT_DECIDED, "q_p1", "付款要串綠界", "k1")));
+        let id = text(&v["point"]["id"]);
+        let mut next = quoted(&p, POINT_OPEN, "q_p1", "付款要串綠界", "k2");
+        next["id"] = json!(id);
+        next["rev"] = json!(1);
+        ok(h.seat(A, &next));
+        ok(h.page(&plain(&p, POINT_OPEN, SOURCE_HUMAN_PAGE, "首頁要有搜尋。", "k3")));
+        let agg = crate::dev_flow::aggregate_of(&p);
+        let events = h.store.events_of(&agg, 0, 50).expect("events");
+        let puts: Vec<_> = events
+            .iter()
+            .filter(|e| e.event_type == aib_core::flowrec::event::POINT_PUT)
+            .collect();
+        assert_eq!(puts.len(), 3, "reason: point_event_missing");
+        assert_eq!(puts[0].payload["point_id"], id.as_str());
+        assert_eq!(puts[0].payload["rev"], 1);
+        assert_eq!(puts[1].payload["rev"], 2);
+        for e in puts {
+            let o = e.payload.as_object().expect("object");
+            let keys: Vec<&str> = o.keys().map(String::as_str).collect();
+            assert_eq!(keys, ["at", "point_id", "project_id", "rev"], "reason: payload_keys");
+            let all = e.payload.to_string();
+            assert!(!all.contains("綠界") && !all.contains("搜尋"), "reason: words_in_event");
+        }
+        assert!(h.db.unjournaled().expect("rows").is_empty(), "reason: row_not_marked");
+        let js = include_str!("../../../apps/web/dist/dev-flow-talk.js");
+        assert!(js.contains("'dev_flow.point.put'"), "reason: page_does_not_read_on_it");
+    }
+
+    /// One talk open as `open_talk_now` runs it, with a stand-in thread library: the talk
+    /// looked for, the thread opened (an await another send may run in), the talk written.
+    async fn open_like(project: &str, talks: &Mutex<Vec<String>>, opened: &AtomicUsize) -> String {
+        one_open_at_a_time(project, async {
+            let there = talks.lock().expect("talks").first().cloned();
+            if let Some(t) = there {
+                return t;
+            }
+            tokio::task::yield_now().await;
+            let t = format!("t_{}", opened.fetch_add(1, Ordering::SeqCst));
+            talks.lock().expect("talks").push(t.clone());
+            t
+        })
+        .await
+    }
+
+    // DDR23 (4.1.1, 18992 r1 L2) two opens of one project at once open one thread; the second
+    // gets the first's; another project waits for nothing
+    #[tokio::test]
+    async fn two_opens_at_once_open_one_thread() {
+        let (talks, opened) = (Mutex::new(Vec::new()), AtomicUsize::new(0));
+        let (a, b) = tokio::join!(
+            open_like("dfp_1", &talks, &opened),
+            open_like("dfp_1", &talks, &opened)
+        );
+        assert_eq!(opened.load(Ordering::SeqCst), 1, "reason: two_threads_opened");
+        assert_eq!(a, b, "reason: second_got_another_thread");
+        let other = Mutex::new(Vec::new());
+        open_like("dfp_2", &other, &opened).await;
+        assert_eq!(opened.load(Ordering::SeqCst), 2);
+        // the act goes through it: the check, the thread and the record inside
+        let src = include_str!("dev_flow_talk.rs");
+        let call = [
+            "one_open_at_a_time(&project, ",
+            "open_talk_now(st, page, key, body))",
+        ]
+        .concat();
+        assert!(src.contains(&call), "reason: open_not_one_at_a_time");
+    }
+
+    // DDR24 (4.1.3, 18992 r1 N2) a draft whose rows do not read asks no window: 500
+    // draft_unreadable, nothing locked (the window would have said 0 left)
+    #[test]
+    fn a_draft_that_does_not_read_asks_no_window() {
+        let h = here();
+        let p = h.talk(&[A]);
+        let d = DraftRow {
+            id: "dfd_bad".into(),
+            project: p.clone(),
+            version: 0,
+            rows_json: String::new(),
+            sha256: String::new(),
+            made_at: AT.into(),
+            lock: None,
+        };
+        let broken: DraftBuild = |_| ("[{".to_owned(), "a".repeat(64));
+        let w = h.db.make_draft(d, key_of(PAGE, "m".into(), "m".into(), AT), broken, draft_done);
+        assert!(matches!(w.expect("made"), Put::New(_)));
+        let got = h.page(&confirm(&p, 1, &"a".repeat(64), "f1"));
+        let unread = (StatusCode::INTERNAL_SERVER_ERROR, "draft_unreadable".to_owned());
+        assert_eq!(code(&got), unread, "reason: window_on_unread_rows");
+        assert!(h.shown().is_empty(), "reason: window_shown");
+        assert!(h.db.draft(&p, 1).expect("read").expect("v1").lock.is_none());
+        assert_eq!(view(&h, &p)["drafts"][0]["open_left"], Value::Null);
     }
 }

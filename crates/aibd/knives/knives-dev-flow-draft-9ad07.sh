@@ -198,6 +198,18 @@ kt '            return "ai_agreed";' \
 kt '    let starts = before.is_empty() || before.ends_with(QUOTE_STARTS);' \
    '    let starts = before.is_empty() || before.ends_with(QUOTE_EDGES);' \
    a_quote_is_whole_sentences_not_a_piece
+# DDR43 (DDR22, 18992 r1 L1) a point written is no event: the page may read before it is there
+kt '        journal_new(&db, cx.store, FlowTable::PointPuts, &put_id);' \
+   '        let _ = (&db, &put_id);' \
+   a_point_written_is_an_event_with_ids_and_rev_only
+# DDR44 (DDR23, 18992 r1 L2) two talk opens of one project run at once: two threads
+kt '    let _held = gate.lock().await;' \
+   '    let _held = &gate;' \
+   two_opens_at_once_open_one_thread
+# DDR45 (DDR24, 18992 r1 N2) a draft whose rows do not read goes to the window as 0 left
+kt '    let Some(left) = open_left(&d.rows_json) else {' \
+   '    let Some(left) = open_left(&d.rows_json).or(Some(0)) else {' \
+   a_draft_that_does_not_read_asks_no_window
 
 # DDR0 the control: a change to a comment only must leave every dev_flow_talk test green (R18)
 python3 -I - crates/aibd/src/dev_flow_talk.rs <<'PY'
@@ -215,7 +227,7 @@ finally:
     open(f, "w", encoding="utf-8").write(orig)
 out = p.stdout + p.stderr
 ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_talk::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 21
+ok = p.returncode == 0 and ran >= 24
 print(f"KNIFE DDR0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY
