@@ -42,6 +42,7 @@ pub mod dev_flow_queue;
 pub mod dev_flow_resource;
 pub mod dev_flow_resume;
 pub mod dev_flow_rulebook;
+pub mod dev_flow_split;
 pub mod dev_flow_steps;
 pub mod dev_flow_talk;
 pub mod dev_flow_tickets;

@@ -131,6 +131,21 @@
 //! transaction of its `user_version` ([`upgrade`]). Once a file is at this version an older
 //! aibd does not open it (`Newer`, the file left as it is).
 //!
+//! **Version 13, [`V_SPLIT`]** (FLOW 乙段 5.1.1-5.1.3 做法 r3; aeb5c r2, 18992 r1): the draft
+//! broken into four layers (總綱 → 大項目 → 小項目 → 任務), the person's order and 先不做. The
+//! layers are items at levels 1-4 ([`LEVEL_OUTLINE`] … [`LEVEL_TASK`]); `items` gets no column
+//! (3.3 r3: an upgrade only creates tables). `breakdowns`: a version of a project's breakdown
+//! (重拆 is the next version, the old one stays), its tree as sent and the draft rows it left
+//! out with why. `item_marks`: what an item is marked with (`from_breakdown` and its version,
+//! `split_key` the key the AI gave it, `too_big`, `how_to_test_locked`). `item_prereqs`: an
+//! item's 要先有 (a row a change; the last row of an (item, needs) is in force). `defers`: each
+//! 先不做 and 加回來, a row each, with the item's parent and place then. `project_breakers`: the
+//! seat that breaks the project's draft (拆解席; none: the talk's collector). All five only
+//! added, with the same three triggers. **The tree now** is one function, [`current_items_in`]
+//! (18992 r1 L1): the latest version's items and those added by hand after it, or every item of
+//! a project never broken down; the tree read, a claim and 5.2 read it. [`V_SPLIT`] is the step
+//! after [`V_PROPOSALS`] (`from < V_SPLIT`).
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -139,6 +154,7 @@ use rusqlite::{
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -161,8 +177,11 @@ pub const V_RESOURCE_MORE: i64 = 11;
 /// The version that adds `proposals` and `estimates` (FLOW 3.3.5), after [`V_RESOURCE_MORE`];
 /// named so a later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
 pub const V_PROPOSALS: i64 = 12;
+/// The version that made the breakdown tables (FLOW 5.1.1-5.1.3), after [`V_PROPOSALS`];
+/// named so a later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
+pub const V_SPLIT: i64 = 13;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_PROPOSALS;
+pub const FLOW_SCHEMA: i64 = V_SPLIT;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -619,6 +638,66 @@ CREATE TABLE estimates (
 CREATE INDEX estimates_of ON estimates (proposal);
 ";
 
+/// Version [`V_SPLIT`] (FLOW 5.1.1-5.1.3 做法 r3 §1, §3; 18992 r1 L1-L3). A breakdown's
+/// `tree_json` is the tree as aibd took it (each item's id, key, from_rows, part, …), its
+/// `rows_skipped_json` the draft rows the AI left out and why; `who` is `seat:<id>`. A mark's
+/// `value` is text (a version, a key, a hash). An item_prereqs row is `active` 1 (named) or 0
+/// (taken off). A defer's `action` is `defer` or `undefer`, `reason` the person's (none) or a
+/// code of the flow's own ([`WHY_ALL_TASKS`], [`WHY_WITH_TASK`]), `parent` and `position` the
+/// place the item had; `who` is `person` or [`BY_FLOW`].
+const TABLES_SPLIT: &str = "
+CREATE TABLE breakdowns (
+    id                TEXT PRIMARY KEY,
+    project           TEXT NOT NULL,
+    version           INTEGER NOT NULL,
+    draft_version     INTEGER NOT NULL,
+    tree_json         TEXT NOT NULL,
+    rows_skipped_json TEXT NOT NULL,
+    who               TEXT NOT NULL,
+    at                TEXT NOT NULL,
+    journaled         INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (project, version)
+);
+CREATE TABLE item_marks (
+    id    TEXT PRIMARY KEY,
+    item  TEXT NOT NULL,
+    kind  TEXT NOT NULL,
+    value TEXT NOT NULL,
+    at    TEXT NOT NULL
+);
+CREATE INDEX item_marks_of ON item_marks (item, kind);
+CREATE TABLE item_prereqs (
+    id                TEXT PRIMARY KEY,
+    item              TEXT NOT NULL,
+    needs             TEXT NOT NULL,
+    breakdown_version INTEGER NOT NULL,
+    active            INTEGER NOT NULL,
+    who               TEXT NOT NULL,
+    at                TEXT NOT NULL
+);
+CREATE INDEX item_prereqs_of ON item_prereqs (item);
+CREATE TABLE defers (
+    id       TEXT PRIMARY KEY,
+    project  TEXT NOT NULL,
+    item     TEXT NOT NULL,
+    action   TEXT NOT NULL,
+    reason   TEXT,
+    parent   TEXT,
+    position INTEGER NOT NULL,
+    who      TEXT NOT NULL,
+    at       TEXT NOT NULL
+);
+CREATE INDEX defers_of ON defers (item);
+CREATE TABLE project_breakers (
+    id      TEXT PRIMARY KEY,
+    project TEXT NOT NULL,
+    breaker TEXT NOT NULL,
+    set_by  TEXT NOT NULL,
+    at      TEXT NOT NULL
+);
+CREATE INDEX project_breakers_of ON project_breakers (project);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -801,7 +880,33 @@ const LOCK_COLS: &[&str] = &[
 ];
 const PUT_COLS: &[&str] = &["id", "project", "point", "rev", "at", "journaled"];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 33] = [
+const BREAKDOWN_COLS: &[&str] = &[
+    "id",
+    "project",
+    "version",
+    "draft_version",
+    "tree_json",
+    "rows_skipped_json",
+    "who",
+    "at",
+    "journaled",
+];
+const ITEM_MARK_COLS: &[&str] = &["id", "item", "kind", "value", "at"];
+const PREREQ_COLS: &[&str] = &[
+    "id",
+    "item",
+    "needs",
+    "breakdown_version",
+    "active",
+    "who",
+    "at",
+];
+const DEFER_COLS: &[&str] = &[
+    "id", "project", "item", "action", "reason", "parent", "position", "who", "at",
+];
+const BREAKER_COLS: &[&str] = &["id", "project", "breaker", "set_by", "at"];
+
+pub(crate) const APPEND_ONLY: [AppendOnly; 38] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -1000,6 +1105,36 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 33] = [
         key: "id = NEW.id",
         since: V_PROPOSALS,
     },
+    AppendOnly {
+        table: "breakdowns",
+        cols: BREAKDOWN_COLS,
+        key: "id = NEW.id OR (project = NEW.project AND version = NEW.version)",
+        since: V_SPLIT,
+    },
+    AppendOnly {
+        table: "item_marks",
+        cols: ITEM_MARK_COLS,
+        key: "id = NEW.id",
+        since: V_SPLIT,
+    },
+    AppendOnly {
+        table: "item_prereqs",
+        cols: PREREQ_COLS,
+        key: "id = NEW.id",
+        since: V_SPLIT,
+    },
+    AppendOnly {
+        table: "defers",
+        cols: DEFER_COLS,
+        key: "id = NEW.id",
+        since: V_SPLIT,
+    },
+    AppendOnly {
+        table: "project_breakers",
+        cols: BREAKER_COLS,
+        key: "id = NEW.id",
+        since: V_SPLIT,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -1133,6 +1268,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
         tx.execute_batch(TABLES_V12)?;
         triggers_of(tx, V_PROPOSALS)?;
     }
+    // FLOW 5.1.1-5.1.3: its own step, only CREATE TABLE (3.3 r3), after 7 to 12
+    if from < V_SPLIT {
+        tx.execute_batch(TABLES_SPLIT)?;
+        triggers_of(tx, V_SPLIT)?;
+    }
     Ok(())
 }
 
@@ -1249,10 +1389,12 @@ pub enum FlowTable {
     DraftLocks,
     /// A point or its next rev written (version [`V_DRAFTS`], 18992 4.1 r1 L1).
     PointPuts,
+    /// A breakdown made (version [`V_SPLIT`]): one row, one event, however many items.
+    Breakdowns,
 }
 
 impl FlowTable {
-    pub const ALL: [FlowTable; 13] = [
+    pub const ALL: [FlowTable; 14] = [
         FlowTable::Projects,
         FlowTable::Tickets,
         FlowTable::Steps,
@@ -1266,6 +1408,7 @@ impl FlowTable {
         FlowTable::Drafts,
         FlowTable::DraftLocks,
         FlowTable::PointPuts,
+        FlowTable::Breakdowns,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -1283,6 +1426,7 @@ impl FlowTable {
             FlowTable::Drafts => "drafts",
             FlowTable::DraftLocks => "draft_locks",
             FlowTable::PointPuts => "point_puts",
+            FlowTable::Breakdowns => "breakdowns",
         }
     }
 }
@@ -2073,6 +2217,35 @@ pub enum FlowRefused {
     /// 對 on a done ticket the person sent back with 不對 already (18992 31t r1 N3): the writer's
     /// next done is the one to accept.
     DoneSentBack,
+    /// FLOW 5.1.1: a claim was filed in the project already: no 重拆 (`already_started`).
+    AlreadyStarted,
+    /// FLOW 5.1.2: an item of a broken-down tree put under another parent (aeb5c r1: only in
+    /// one layer; across is the second version).
+    MoveAcrossParents,
+    /// FLOW 5.1.3: the item, or one above it, is put aside (先不做) already.
+    AlreadyDeferred,
+    /// The item is not put aside itself: nothing to bring back.
+    NotDeferred,
+    /// An item above was put aside by the person: bring that one back first.
+    ParentDeferred,
+    /// The last major item would be put aside, by itself or by the flow's own 先不做 (aeb5c L1).
+    LastMajor,
+    /// A ticket on an item put aside, itself or above it (18992 r1 L3).
+    ItemDeferred,
+    /// An item that is not in the project's tree now (an older breakdown's; 18992 r1 L1).
+    NotCurrent,
+    /// A breakdown changes the 怎麼試 the person confirmed: that item's key.
+    TestsLocked(String),
+    /// The 怎麼試 changed since the window was asked.
+    TestsChanged,
+    /// 要先有 naming the item itself, one above or under it, or one not in the tree now.
+    NeedsBad,
+    /// 要先有 that goes round: the items of the round, from the item back to it.
+    NeedsCycle(Vec<String>),
+    /// The breaker changed since aibd checked it (afb95 REVIEW ef01b0ff7 L1).
+    BreakerChanged,
+    /// The draft a breakdown is of is no longer the latest confirmed one (afb95 L1).
+    DraftChanged,
 }
 
 /// What a write of items, tickets or roles did.
@@ -3022,6 +3195,10 @@ pub struct DraftRow {
 /// SHA-256 (aibd's; this crate hashes nothing).
 pub type DraftBuild = fn(&[PointRow]) -> (String, String);
 
+/// The SHA-256 of a 怎麼試 text as aibd makes it (this crate hashes nothing): a lock of 怎麼試
+/// is in force while its value is the item's text's (18992 REVIEW 5.1 碼 N2).
+pub type TestsHash = fn(&str) -> String;
+
 /// Why a write of the talk, a point or a draft was refused. Nothing is written, and nothing is
 /// kept under the request's key (each is of the moment: the same key may pass later).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3059,6 +3236,279 @@ pub enum Put<T> {
     /// The same key with another body: nothing written (`idem_conflict`).
     Conflict,
     Refused(TalkRefused),
+}
+
+// ---- FLOW 5.1.1-5.1.3: the breakdown, its order and 先不做 (version V_SPLIT) ----
+
+/// The four layers as item levels (5.1.1): 總綱, 大項目, 小項目, 任務.
+pub const LEVEL_OUTLINE: i64 = 1;
+pub const LEVEL_MAJOR: i64 = 2;
+pub const LEVEL_MINOR: i64 = 3;
+pub const LEVEL_TASK: i64 = 4;
+/// How deep a broken-down tree goes (a task); a tree by hand stays at [`ITEM_LEVEL_MAX`].
+pub const SPLIT_LEVEL_MAX: i64 = LEVEL_TASK;
+/// [`MarkRow::kind`]: the breakdown version an item is of (its value; 18992 r1 L1).
+pub const MARK_FROM_BREAKDOWN: &str = "from_breakdown";
+/// The key the AI gave the item (a 重拆 keeps a confirmed 怎麼試 under the same key).
+pub const MARK_SPLIT_KEY: &str = "split_key";
+/// More than three lines of 怎麼試: taken and marked (5.1.1 第 4 條, never refused for it).
+pub const MARK_TOO_BIG: &str = "too_big";
+/// The person confirmed the item's 怎麼試 in the owner's window (its value: the hash bound).
+pub const MARK_TESTS_LOCKED: &str = "how_to_test_locked";
+/// [`DeferRow::action`]: 先不做 and 加回來.
+pub const DEFER: &str = "defer";
+pub const UNDEFER: &str = "undefer";
+/// `who` of a 先不做 the flow writes itself (every task of a small item put aside).
+pub const BY_FLOW: &str = "system:flow";
+/// The reason of that 先不做, a code (the page has the words, R22): 任務都先不做.
+pub const WHY_ALL_TASKS: &str = "all_tasks_deferred";
+/// The reason of an item brought back with the task under it (aeb5c r1 M3): 加回任務帶回上層.
+pub const WHY_WITH_TASK: &str = "back_with_task";
+
+/// One item of a breakdown as aibd checked it: `parent` an id of the same breakdown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitItem {
+    pub id: String,
+    pub key: String,
+    pub parent: Option<String>,
+    pub level: i64,
+    pub name: String,
+    pub how_to_test: String,
+    pub est_min: Option<i64>,
+    pub too_big: bool,
+}
+
+/// A breakdown to write in one transaction (18992 r1 L2): its items in their order (siblings
+/// are placed 1, 2, … in it) and its 要先有, `(item, needs)` ids of this breakdown. `who` is
+/// the breaker aibd checked and `breaker_row` the breaker row it read (`None`: none named, the
+/// talk's collector); both and `draft_version` (the latest, confirmed) are read again in the
+/// write (afb95 REVIEW ef01b0ff7 L1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewBreakdown {
+    pub id: String,
+    pub project: String,
+    pub draft_version: i64,
+    pub breaker_row: Option<String>,
+    pub tree_json: String,
+    pub rows_skipped_json: String,
+    pub who: String,
+    pub at: String,
+    pub items: Vec<SplitItem>,
+    pub needs: Vec<(String, String)>,
+}
+
+/// One version of a project's breakdown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BreakdownRow {
+    pub id: String,
+    pub project: String,
+    pub version: i64,
+    pub draft_version: i64,
+    pub tree_json: String,
+    pub rows_skipped_json: String,
+    pub who: String,
+    pub at: String,
+}
+
+/// One mark of an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkRow {
+    pub item: String,
+    pub kind: String,
+    pub value: String,
+    pub at: String,
+}
+
+/// One row of an item's 要先有: `item` waits for `needs`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrereqRow {
+    pub id: String,
+    pub item: String,
+    pub needs: String,
+    pub breakdown_version: i64,
+    pub active: bool,
+    pub who: String,
+    pub at: String,
+}
+
+/// One 先不做 or 加回來 of an item, with the parent and place it had.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeferRow {
+    pub id: String,
+    pub project: String,
+    pub item: String,
+    pub action: String,
+    pub reason: Option<String>,
+    pub parent: Option<String>,
+    pub position: i64,
+    pub who: String,
+    pub at: String,
+}
+
+/// The seat that breaks a project's draft from `at` on (`breaker` is `seat:<id>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BreakerRow {
+    pub id: String,
+    pub project: String,
+    pub breaker: String,
+    pub set_by: String,
+    pub at: String,
+}
+
+/// A 先不做 (5.1.3) at the tree_rev read: the item, the person's reason, and the running spans
+/// of the tasks it puts aside, ended in its own transaction (18992 r1 L3: aibd ends them, it
+/// does not wait for the AI). Each row after the first is `<id>.<n>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeferAct {
+    pub id: String,
+    pub item: String,
+    pub reason: Option<String>,
+    pub tree_rev: i64,
+    pub who: String,
+    pub close: Vec<SpanClose>,
+    /// Every task run under the item (aibd's names): a span of one that runs and `close` does
+    /// not end is `StepMoved` (18992 REVIEW 5.1 碼 L1: opened after aibd read them).
+    pub runs: Vec<String>,
+}
+
+/// A 加回來 at the tree_rev read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UndeferAct {
+    pub id: String,
+    pub item: String,
+    pub tree_rev: i64,
+    pub who: String,
+}
+
+/// A 要先有 named (`active`) or taken off by the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrereqSet {
+    pub id: String,
+    pub item: String,
+    pub needs: String,
+    pub active: bool,
+    pub who: String,
+}
+
+/// 確認怎麼試: the item's 怎麼試 as the window showed it, and the hash the window bound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestsLock {
+    pub id: String,
+    pub item: String,
+    pub how_to_test: String,
+    pub sha256: String,
+}
+
+/// The tree now and what 5.1 keeps beside it, read at one moment: the latest breakdown and
+/// every version's number, the marks of the items now, the 要先有 in force, every 先不做 and
+/// 加回來 of the items now (in the order written), the breaker row in force and whether a
+/// claim was filed (重拆 is closed then).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitView {
+    pub project: ProjectRow,
+    pub breakdown: Option<BreakdownRow>,
+    pub versions: Vec<i64>,
+    pub items: Vec<ItemRow>,
+    pub marks: Vec<MarkRow>,
+    pub prereqs: Vec<PrereqRow>,
+    pub defers: Vec<DeferRow>,
+    pub breaker: Option<BreakerRow>,
+    pub started: bool,
+}
+
+/// A round in 要先有 (`(item, needs)` edges), from an item back to it; none when there is no
+/// round. Pure, so aibd checks a breakdown's keys with it before anything is written.
+pub fn needs_cycle(edges: &[(String, String)]) -> Option<Vec<String>> {
+    let mut next: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (a, b) in edges {
+        next.entry(a.as_str()).or_default().push(b.as_str());
+    }
+    // one three-colour walk, O(V+E) (18992 REVIEW 5.1 碼 N3): `on` is the path now (grey),
+    // `done` an item whose every way on was walked (black)
+    let mut done: BTreeSet<&str> = BTreeSet::new();
+    for &start in next.keys() {
+        if done.contains(start) {
+            continue;
+        }
+        let mut on: Vec<&str> = vec![start];
+        let mut at: Vec<usize> = vec![0];
+        while let (Some(&x), Some(i)) = (on.last(), at.last_mut()) {
+            let ways = next.get(x).map(Vec::as_slice).unwrap_or_default();
+            let Some(&n) = ways.get(*i) else {
+                done.insert(x);
+                on.pop();
+                at.pop();
+                continue;
+            };
+            *i += 1;
+            if let Some(from) = on.iter().position(|o| *o == n) {
+                let mut round: Vec<String> = on[from..].iter().map(|o| (*o).to_owned()).collect();
+                round.push(n.to_owned());
+                return Some(round);
+            }
+            if !done.contains(n) {
+                on.push(n);
+                at.push(0);
+            }
+        }
+    }
+    None
+}
+
+/// Whether `id` or an item above it is in `out` (`now` the tree now).
+fn is_out(now: &[ItemRow], out: &[String], id: &str) -> bool {
+    let mut at = Some(id.to_owned());
+    let mut steps = 0;
+    while let Some(x) = at {
+        if out.contains(&x) {
+            return true;
+        }
+        steps += 1;
+        if steps > SPLIT_LEVEL_MAX {
+            return false;
+        }
+        at = now.iter().find(|i| i.id == x).and_then(|i| i.parent.clone());
+    }
+    false
+}
+
+/// How many major items are not put aside, themselves or above, with `out` put aside.
+fn majors_left(now: &[ItemRow], out: &[String]) -> usize {
+    now.iter()
+        .filter(|i| i.level == LEVEL_MAJOR && !is_out(now, out, &i.id))
+        .count()
+}
+
+/// The ids under `parent` in the tree now, by place (`now` is read by level, parent, place).
+fn current_siblings_of(now: &[ItemRow], parent: Option<&str>) -> Vec<String> {
+    now.iter()
+        .filter(|i| i.parent.as_deref() == parent)
+        .map(|i| i.id.clone())
+        .collect()
+}
+
+/// 5.1.3: what one 先不做 of `item` puts aside: the item, then each item above it whose every
+/// child is then aside (the flow's own 先不做, [`BY_FLOW`]: 任務都先不做). `None` when a
+/// broken-down tree would have no major item left, the flow's own 先不做 counted too (aeb5c r1
+/// L1); `aside` are the ids put aside themselves now.
+fn defer_plan(now: &[ItemRow], aside: &[String], item: &str, split: bool) -> Option<Vec<String>> {
+    let mut out: Vec<String> = aside.to_vec();
+    out.push(item.to_owned());
+    let mut plan = vec![item.to_owned()];
+    let mut at = item.to_owned();
+    while let Some(up) = now.iter().find(|i| i.id == at).and_then(|i| i.parent.clone()) {
+        let kids = current_siblings_of(now, Some(up.as_str()));
+        if out.contains(&up) || !kids.iter().all(|k| out.contains(k)) {
+            break;
+        }
+        out.push(up.clone());
+        plan.push(up.clone());
+        at = up;
+    }
+    if split && majors_left(now, aside) > 0 && majors_left(now, &out) == 0 {
+        return None;
+    }
+    Some(plan)
 }
 
 const SPAN_SELECT: &str = "SELECT id, run, cell, who, kind, start_at, last_alive, end_at, ms, \
@@ -3863,6 +4313,291 @@ fn replay_put<T>(c: &Connection, key: &ReqKey) -> rusqlite::Result<Option<Put<T>
     })
 }
 
+// ---- FLOW 5.1.1-5.1.3 (version V_SPLIT) ----
+
+const BREAKDOWN_SELECT: &str = "SELECT id, project, version, draft_version, tree_json, \
+                                rows_skipped_json, who, at FROM breakdowns";
+
+fn breakdown_from(r: &Row<'_>) -> rusqlite::Result<BreakdownRow> {
+    Ok(BreakdownRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        version: r.get(2)?,
+        draft_version: r.get(3)?,
+        tree_json: r.get(4)?,
+        rows_skipped_json: r.get(5)?,
+        who: r.get(6)?,
+        at: r.get(7)?,
+    })
+}
+
+/// The project's latest breakdown version; none: never broken down.
+fn latest_split_in(c: &Connection, project: &str) -> rusqlite::Result<Option<i64>> {
+    c.query_row(
+        "SELECT MAX(version) FROM breakdowns WHERE project = ?1",
+        params![project],
+        |r| r.get(0),
+    )
+}
+
+/// Which items of a project are its tree now (18992 r1 L1): ?1 the project, ?2 its latest
+/// breakdown version as text (NULL: never broken down, every item), ?3 [`MARK_FROM_BREAKDOWN`].
+/// An item added by hand after a breakdown is marked with that version, so it is here too.
+const CURRENT_WHERE: &str = "project = ?1 AND (?2 IS NULL OR EXISTS (SELECT 1 FROM item_marks m
+     WHERE m.item = items.id AND m.kind = ?3 AND m.value = ?2))";
+
+/// **The tree now**, the one function every reader of it uses (18992 r1 L1: the tree read, a
+/// claim, 5.2's order): the latest breakdown's items and those added by hand after it, or every
+/// item of a project never broken down; by level, parent and place, with their lines.
+fn current_items_in(c: &Connection, project: &str) -> rusqlite::Result<Vec<ItemRow>> {
+    let latest = latest_split_in(c, project)?.map(|v| v.to_string());
+    let mut st = c.prepare(&format!(
+        "SELECT {ITEM_COLS} FROM items WHERE {CURRENT_WHERE} ORDER BY level, parent, ord, rowid"
+    ))?;
+    let rows = st.query_map(params![project, latest, MARK_FROM_BREAKDOWN], item_from)?;
+    let mut items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    for it in &mut items {
+        it.tests = lines_in(c, &it.id)?;
+    }
+    Ok(items)
+}
+
+/// Whether a claim was filed in the project (重拆 is closed then: 409 `already_started`).
+fn started_in(c: &Connection, project: &str) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM tickets WHERE project = ?1 AND kind = ?2)",
+        params![project, TicketKind::Claim.as_str()],
+        |r| r.get(0),
+    )
+}
+
+fn mark_in(
+    tx: &Transaction<'_>,
+    id: &str,
+    item: &str,
+    kind: &str,
+    value: &str,
+    at: &str,
+) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO item_marks (id, item, kind, value, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![id, item, kind, value, at],
+    )
+}
+
+/// The 怎麼試 of the item of version `latest` the AI keyed `key`, when the person confirmed it
+/// (5.1.1 第 2 條) and the lock is in force: its value is `hash` of the text now, as the page
+/// reads `tests_locked` (18992 REVIEW 5.1 碼 N2: a 怎麼試 changed on the page since is not).
+fn locked_by_key_in(
+    c: &Connection,
+    project: &str,
+    latest: Option<i64>,
+    key: &str,
+    hash: TestsHash,
+) -> rusqlite::Result<Option<String>> {
+    let Some(v) = latest else {
+        return Ok(None);
+    };
+    let got: Option<(String, String)> = c.query_row(
+        "SELECT i.how_to_test, l.value FROM items i
+           JOIN item_marks k ON k.item = i.id AND k.kind = ?3 AND k.value = ?4
+           JOIN item_marks f ON f.item = i.id AND f.kind = ?5 AND f.value = ?2
+           JOIN item_marks l ON l.item = i.id AND l.kind = ?6
+          WHERE i.project = ?1 ORDER BY l.rowid DESC LIMIT 1",
+        params![
+            project,
+            v.to_string(),
+            MARK_SPLIT_KEY,
+            key,
+            MARK_FROM_BREAKDOWN,
+            MARK_TESTS_LOCKED
+        ],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()?;
+    Ok(got.and_then(|(text, sha)| (hash(&text) == sha).then_some(text)))
+}
+
+const DEFER_SELECT: &str =
+    "SELECT id, project, item, action, reason, parent, position, who, at FROM defers";
+
+fn defer_from(r: &Row<'_>) -> rusqlite::Result<DeferRow> {
+    Ok(DeferRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        item: r.get(2)?,
+        action: r.get(3)?,
+        reason: r.get(4)?,
+        parent: r.get(5)?,
+        position: r.get(6)?,
+        who: r.get(7)?,
+        at: r.get(8)?,
+    })
+}
+
+fn insert_defer(tx: &Transaction<'_>, d: &DeferRow) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO defers (id, project, item, action, reason, parent, position, who, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            d.id, d.project, d.item, d.action, d.reason, d.parent, d.position, d.who, d.at
+        ],
+    )
+}
+
+/// Whether a span of `runs` runs now that `close` does not end (18992 REVIEW 5.1 碼 L1).
+fn open_unplanned_in(
+    c: &Connection,
+    runs: &[String],
+    close: &[SpanClose],
+) -> rusqlite::Result<bool> {
+    let mut st = c.prepare("SELECT id, run FROM spans WHERE end_at IS NULL")?;
+    let rows = st.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    for row in rows {
+        let (id, run) = row?;
+        if runs.contains(&run) && !close.iter().any(|x| x.id == id) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The item's last 先不做 or 加回來 when it is a 先不做: the item is put aside itself.
+fn deferred_in(c: &Connection, item: &str) -> rusqlite::Result<Option<DeferRow>> {
+    let last = c
+        .query_row(
+            &format!("{DEFER_SELECT} WHERE item = ?1 ORDER BY rowid DESC LIMIT 1"),
+            params![item],
+            defer_from,
+        )
+        .optional()?;
+    Ok(last.filter(|d| d.action == DEFER))
+}
+
+/// Whether the item or one above it is put aside (先不做).
+fn aside_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
+    let mut at = Some(item.to_owned());
+    let mut steps = 0;
+    while let Some(id) = at {
+        if deferred_in(c, &id)?.is_some() {
+            return Ok(true);
+        }
+        steps += 1;
+        if steps > SPLIT_LEVEL_MAX {
+            return Ok(false);
+        }
+        at = c
+            .query_row(PARENT_OF, params![id], |r| r.get::<_, Option<String>>(0))
+            .optional()?
+            .flatten();
+    }
+    Ok(false)
+}
+
+/// 18992 r1 L3 and L1: no ticket on an item put aside (itself or above it), and a claim only on
+/// an item of the tree now.
+fn split_bar_in(
+    c: &Connection,
+    item: &ItemRow,
+    kind: TicketKind,
+) -> rusqlite::Result<Option<FlowRefused>> {
+    if aside_in(c, &item.id)? {
+        return Ok(Some(FlowRefused::ItemDeferred));
+    }
+    if kind == TicketKind::Claim {
+        let now = current_items_in(c, &item.project)?;
+        if !now.iter().any(|i| i.id == item.id) {
+            return Ok(Some(FlowRefused::NotCurrent));
+        }
+    }
+    Ok(None)
+}
+
+/// The place (1 the first) of `id` among `sibs`; past the last when it is not there.
+fn place_of(sibs: &[String], id: &str) -> i64 {
+    let at = sibs.iter().position(|s| s.as_str() == id).unwrap_or(sibs.len());
+    i64::try_from(at).map_or(i64::MAX, |n| n + 1)
+}
+
+/// Put `id` at `position` (1 the first; past the last, the last) among `sibs` and place them
+/// 1, 2, … again.
+fn put_at_in(
+    tx: &Transaction<'_>,
+    mut sibs: Vec<String>,
+    id: &str,
+    position: i64,
+) -> rusqlite::Result<()> {
+    sibs.retain(|s| s.as_str() != id);
+    let at = usize::try_from(position.saturating_sub(1)).unwrap_or(0);
+    let at = at.min(sibs.len());
+    sibs.insert(at, id.to_owned());
+    number_places(tx, &sibs)
+}
+
+/// The project's tree changed: its tree_rev moves on.
+fn tree_moved_in(tx: &Transaction<'_>, project: &str) -> rusqlite::Result<usize> {
+    tx.execute(
+        "UPDATE projects SET tree_rev = tree_rev + 1 WHERE id = ?1",
+        params![project],
+    )
+}
+
+const PREREQ_SELECT: &str = "SELECT p.id, p.item, p.needs, p.breakdown_version, p.active, p.who, \
+                             p.at FROM item_prereqs p";
+
+fn prereq_from(r: &Row<'_>) -> rusqlite::Result<PrereqRow> {
+    Ok(PrereqRow {
+        id: r.get(0)?,
+        item: r.get(1)?,
+        needs: r.get(2)?,
+        breakdown_version: r.get(3)?,
+        active: r.get::<_, i64>(4)? != 0,
+        who: r.get(5)?,
+        at: r.get(6)?,
+    })
+}
+
+/// The 要先有 in force among the items of `now`: each (item, needs)'s last row, when active.
+fn prereqs_now_in(c: &Connection, now: &[ItemRow]) -> rusqlite::Result<Vec<PrereqRow>> {
+    let mut st = c.prepare(&format!(
+        "{PREREQ_SELECT} WHERE p.active = 1
+           AND p.rowid = (SELECT MAX(q.rowid) FROM item_prereqs q
+                          WHERE q.item = p.item AND q.needs = p.needs)
+         ORDER BY p.rowid"
+    ))?;
+    let rows = st.query_map([], prereq_from)?;
+    let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    let here = |id: &str| now.iter().any(|i| i.id == id);
+    Ok(all
+        .into_iter()
+        .filter(|p| here(&p.item) && here(&p.needs))
+        .collect())
+}
+
+const BREAKER_SELECT: &str = "SELECT id, project, breaker, set_by, at FROM project_breakers";
+
+fn breaker_from(r: &Row<'_>) -> rusqlite::Result<BreakerRow> {
+    Ok(BreakerRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        breaker: r.get(2)?,
+        set_by: r.get(3)?,
+        at: r.get(4)?,
+    })
+}
+
+/// The project's breaker row in force (its last), if the page ever named one.
+fn breaker_in(c: &Connection, project: &str) -> rusqlite::Result<Option<BreakerRow>> {
+    c.query_row(
+        &format!("{BREAKER_SELECT} WHERE project = ?1 ORDER BY rowid DESC LIMIT 1"),
+        params![project],
+        breaker_from,
+    )
+    .optional()
+}
+
 fn side(p: &Path, suffix: &str) -> PathBuf {
     let mut s = p.as_os_str().to_owned();
     s.push(suffix);
@@ -4271,7 +5006,15 @@ impl FlowDb {
                 (Some(_), Some(up)) if up.project == it.project => up.level + 1,
                 (Some(_), _) => return refused(tx, &key, keep, FlowRefused::ItemMissing),
             };
-            if level > ITEM_LEVEL_MAX {
+            // FLOW 5.1: a broken-down tree has four layers, and an item added by hand to it is of
+            // its latest version (18992 r1 L1: in the tree now)
+            let split = latest_split_in(&tx, &it.project)?;
+            let deepest = if split.is_some() {
+                SPLIT_LEVEL_MAX
+            } else {
+                ITEM_LEVEL_MAX
+            };
+            if level > deepest {
                 return refused(tx, &key, keep, FlowRefused::TooDeep);
             }
             let ord: i64 = tx.query_row(
@@ -4297,6 +5040,10 @@ impl FlowDb {
             // new lines name no number: never LineMissing (and the item is not kept if it were)
             if write_lines(&tx, &it.id, 1, &key.at, &lines)?.is_err() {
                 return Err(StoreError::Invalid("a new item's lines were refused"));
+            }
+            if let Some(v) = split {
+                let id = format!("{}:{MARK_FROM_BREAKDOWN}", it.id);
+                mark_in(&tx, &id, &it.id, MARK_FROM_BREAKDOWN, &v.to_string(), &key.at)?;
             }
             tx.execute(
                 "UPDATE projects SET tree_rev = tree_rev + 1 WHERE id = ?1",
@@ -4386,6 +5133,25 @@ impl FlowDb {
             };
             if project.tree_rev != m.tree_rev {
                 return refused(tx, &key, keep, FlowRefused::TreeStale(project.tree_rev));
+            }
+            // FLOW 5.1.2: a broken-down tree changes order in one layer only (aeb5c r1 同意只同層;
+            // across parents is the second version)
+            if latest_split_in(&tx, &item.project)?.is_some() {
+                let now = current_items_in(&tx, &item.project)?;
+                // 18992 REVIEW 5.1 碼 N1: an older breakdown's item moves nothing
+                if !now.iter().any(|i| i.id == item.id) {
+                    return refused(tx, &key, keep, FlowRefused::NotCurrent);
+                }
+                if m.parent != item.parent {
+                    return refused(tx, &key, keep, FlowRefused::MoveAcrossParents);
+                }
+                let sibs = current_siblings_of(&now, item.parent.as_deref());
+                put_at_in(&tx, sibs, &item.id, m.position)?;
+                tree_moved_in(&tx, &item.project)?;
+                let row = item_in(&tx, &item.id)?.ok_or(StoreError::Invalid("item not moved"))?;
+                keep_in(&tx, &key, &answer(&row))?;
+                tx.commit()?;
+                return Ok(Wrote::New(row));
             }
             let up = match &m.parent {
                 Some(p) => item_in(&tx, p)?,
@@ -4532,6 +5298,10 @@ impl FlowDb {
             let Some(item) = found else {
                 return refused(tx, &key, keep, FlowRefused::ItemMissing);
             };
+            // FLOW 5.1 (18992 r1 L3, L1): nothing on a task put aside; a claim on the tree now only
+            if let Some(r) = split_bar_in(&tx, &item, t.kind)? {
+                return refused(tx, &key, keep, r);
+            }
             if let Some(r) = may_file_in(&tx, &item.id, t.kind, &filer, extra.review)? {
                 return refused(tx, &key, keep, r);
             }
@@ -4781,22 +5551,17 @@ impl FlowDb {
         Ok(item_in(&c, id)?)
     }
 
-    /// A project and every item of it with its lines, read in one transaction (the tree_rev
-    /// and the items are of the same moment); none for no such project.
+    /// A project and the items of its tree now ([`current_items_in`], 18992 5.1 r1 L1: after
+    /// 重拆 the latest version's, never two versions at once) with their lines, read in one
+    /// transaction (the tree_rev and the items are of the same moment); none for no such
+    /// project.
     pub fn tree(&self, project: &str) -> Result<Option<Tree>> {
         let mut c = self.read()?;
         let tx = c.transaction()?;
         let Some(p) = project_in(&tx, project)? else {
             return Ok(None);
         };
-        let mut st = tx.prepare(&format!(
-            "SELECT {ITEM_COLS} FROM items WHERE project = ?1 ORDER BY level, parent, ord, rowid"
-        ))?;
-        let rows = st.query_map(params![project], item_from)?;
-        let mut items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        for it in &mut items {
-            it.tests = lines_in(&tx, &it.id)?;
-        }
+        let items = current_items_in(&tx, project)?;
         Ok(Some(Tree { project: p, items }))
     }
 
@@ -4925,10 +5690,14 @@ impl FlowDb {
     }
 
     /// A step move that rests on no new ticket (a held step going on, 3.4.0; a review's
-    /// send-back is the review's own): all of it, or (`false`) none, as [`StepWrite`] says.
+    /// send-back is the review's own): all of it, or (`false`) none, as [`StepWrite`] says. A
+    /// task put aside (5.1.3) moves no step until it is brought back (18992 5.1 r1 L3).
     pub fn move_step(&self, w: StepWrite) -> Result<bool> {
         self.write(move |c| {
             let tx = c.transaction()?;
+            if aside_in(&tx, &w.step.item)? {
+                return Ok(false);
+            }
             if !move_in(&tx, &w)? {
                 return Ok(false);
             }
@@ -5606,6 +6375,566 @@ impl FlowDb {
             },
         )
         .optional()?)
+    }
+
+    // ---- FLOW 5.1.1-5.1.3: the breakdown, its order and 先不做 (做法 r3; version V_SPLIT) ----
+
+    /// Write a breakdown as the project's next version (1, 2, …) in one transaction with its
+    /// items, their lines and marks, its 要先有 and the request (18992 r1 L2: all of it or none
+    /// of it; one row, so one event). A project with a claim filed is `AlreadyStarted` (重拆 is
+    /// closed); an item keyed as one of the latest version whose 怎麼試 the person confirmed
+    /// keeps that 怎麼試 (`TestsLocked` with the key else) and its lock, `hash` of the text as
+    /// written. The breaker and draft aibd checked are read again here (afb95 REVIEW ef01b0ff7
+    /// L1): another breaker since is `BreakerChanged`, another or an unconfirmed latest draft
+    /// `DraftChanged`, nothing written. Whether the breaker is in the thread now is the message
+    /// library's, a file of its own: aibd checks that before, not in this transaction. The
+    /// tree_rev moves on.
+    pub fn submit_breakdown(
+        &self,
+        b: NewBreakdown,
+        key: ReqKey,
+        keep: Keep,
+        hash: TestsHash,
+        answer: impl FnOnce(&BreakdownRow) -> String + Send + 'static,
+    ) -> Result<Wrote<BreakdownRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            if project_in(&tx, &b.project)?.is_none() {
+                return refused(tx, &key, keep, FlowRefused::ProjectMissing);
+            }
+            if started_in(&tx, &b.project)? {
+                return refused(tx, &key, keep, FlowRefused::AlreadyStarted);
+            }
+            // afb95 L1: the breaker and the draft aibd checked, as they are in this write
+            let named = breaker_in(&tx, &b.project)?;
+            let seat = match &named {
+                Some(r) => Some(r.breaker.clone()),
+                None => talk_in(&tx, &b.project)?.map(|t| t.collector),
+            };
+            let row_now = named.map(|r| r.id);
+            if row_now != b.breaker_row || seat.as_deref() != Some(b.who.as_str()) {
+                return refused(tx, &key, keep, FlowRefused::BreakerChanged);
+            }
+            let draft = draft_in(&tx, &b.project, b.draft_version)?;
+            let confirmed = draft.is_some_and(|d| d.lock.is_some());
+            if last_version_in(&tx, &b.project)? != b.draft_version || !confirmed {
+                return refused(tx, &key, keep, FlowRefused::DraftChanged);
+            }
+            let latest = latest_split_in(&tx, &b.project)?;
+            // 第 2 條: 怎麼試 the person confirmed is not the AI's to change
+            let mut locks: Vec<(String, String)> = Vec::new();
+            for it in &b.items {
+                let lock = locked_by_key_in(&tx, &b.project, latest, &it.key, hash)?;
+                if let Some(text) = lock {
+                    if test_lines(&text) != test_lines(&it.how_to_test) {
+                        let why = FlowRefused::TestsLocked(it.key.clone());
+                        return refused(tx, &key, keep, why);
+                    }
+                    // the lock goes on with the text as this version writes it (N2)
+                    let written = test_lines(&it.how_to_test).join("\n");
+                    locks.push((it.id.clone(), hash(&written)));
+                }
+            }
+            let row = BreakdownRow {
+                id: b.id,
+                project: b.project,
+                version: latest.unwrap_or(0) + 1,
+                draft_version: b.draft_version,
+                tree_json: b.tree_json,
+                rows_skipped_json: b.rows_skipped_json,
+                who: b.who,
+                at: b.at,
+            };
+            tx.execute(
+                "INSERT INTO breakdowns (id, project, version, draft_version, tree_json,
+                                         rows_skipped_json, who, at, journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+                params![
+                    row.id,
+                    row.project,
+                    row.version,
+                    row.draft_version,
+                    row.tree_json,
+                    row.rows_skipped_json,
+                    row.who,
+                    row.at
+                ],
+            )?;
+            let version = row.version.to_string();
+            let mut places: BTreeMap<Option<String>, i64> = BTreeMap::new();
+            for it in &b.items {
+                let ord = places.entry(it.parent.clone()).or_insert(0);
+                *ord += 1;
+                let text = test_lines(&it.how_to_test).join("\n");
+                tx.execute(
+                    &format!(
+                        "INSERT INTO items ({ITEM_COLS})
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, NULL, NULL, NULL, 1)"
+                    ),
+                    params![
+                        it.id,
+                        row.project,
+                        it.parent,
+                        it.level,
+                        *ord,
+                        it.name,
+                        text,
+                        it.est_min
+                    ],
+                )?;
+                let lines: Vec<TestEdit> = test_lines(&text)
+                    .into_iter()
+                    .map(|t| TestEdit {
+                        n: None,
+                        text: t.to_owned(),
+                    })
+                    .collect();
+                if write_lines(&tx, &it.id, 1, &row.at, &lines)?.is_err() {
+                    return Err(StoreError::Invalid("a breakdown item's lines were refused"));
+                }
+                let id = |kind: &str| format!("{}:{kind}", it.id);
+                let from = id(MARK_FROM_BREAKDOWN);
+                mark_in(&tx, &from, &it.id, MARK_FROM_BREAKDOWN, &version, &row.at)?;
+                let keyed = id(MARK_SPLIT_KEY);
+                mark_in(&tx, &keyed, &it.id, MARK_SPLIT_KEY, &it.key, &row.at)?;
+                if it.too_big {
+                    mark_in(&tx, &id(MARK_TOO_BIG), &it.id, MARK_TOO_BIG, "1", &row.at)?;
+                }
+            }
+            for (item, sha) in &locks {
+                let id = format!("{item}:{MARK_TESTS_LOCKED}");
+                mark_in(&tx, &id, item, MARK_TESTS_LOCKED, sha, &row.at)?;
+            }
+            for (n, (item, needs)) in b.needs.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO item_prereqs (id, item, needs, breakdown_version, active, who, at)
+                     VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)",
+                    params![
+                        format!("{}:{n}", row.id),
+                        item,
+                        needs,
+                        row.version,
+                        row.who,
+                        row.at
+                    ],
+                )?;
+            }
+            tree_moved_in(&tx, &row.project)?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// 先不做 (5.1.3) at the tree_rev read (else `TreeStale`): the item and all under it go
+    /// aside; each item above whose every child is then aside goes too, as the flow's own
+    /// ([`BY_FLOW`], [`WHY_ALL_TASKS`]); a broken-down tree keeps one major item (`LastMajor`,
+    /// nothing written, aeb5c r1 L1). A row each with the parent and place it had, and the
+    /// spans `d.close` ends, in one transaction (18992 r1 L3; a span no longer running:
+    /// `StepMoved`, nothing written). The item's step and work stay as they are.
+    pub fn defer_item(
+        &self,
+        d: DeferAct,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&[DeferRow]) -> String + Send + 'static,
+    ) -> Result<Wrote<Vec<DeferRow>>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(item) = item_in(&tx, &d.item)? else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            let Some(project) = project_in(&tx, &item.project)? else {
+                return refused(tx, &key, keep, FlowRefused::ProjectMissing);
+            };
+            if d.tree_rev != project.tree_rev {
+                return refused(tx, &key, keep, FlowRefused::TreeStale(project.tree_rev));
+            }
+            let now = current_items_in(&tx, &item.project)?;
+            if !now.iter().any(|i| i.id == item.id) {
+                return refused(tx, &key, keep, FlowRefused::NotCurrent);
+            }
+            if aside_in(&tx, &item.id)? {
+                return refused(tx, &key, keep, FlowRefused::AlreadyDeferred);
+            }
+            let mut aside: Vec<String> = Vec::new();
+            for i in &now {
+                if deferred_in(&tx, &i.id)?.is_some() {
+                    aside.push(i.id.clone());
+                }
+            }
+            let split = latest_split_in(&tx, &item.project)?.is_some();
+            let Some(plan) = defer_plan(&now, &aside, &item.id, split) else {
+                return refused(tx, &key, keep, FlowRefused::LastMajor);
+            };
+            // 18992 REVIEW 5.1 碼 L1: a span opened under the item since aibd read the running
+            // ones would go on running on a task put aside; the page reads again, asks again
+            if open_unplanned_in(&tx, &d.runs, &d.close)? {
+                return refused(tx, &key, keep, FlowRefused::StepMoved);
+            }
+            if chain_in(&tx, &d.close, &[])? != SpanWrite::Done {
+                return refused(tx, &key, keep, FlowRefused::StepMoved);
+            }
+            let mut rows: Vec<DeferRow> = Vec::new();
+            for (n, id) in plan.iter().enumerate() {
+                let Some(it) = now.iter().find(|i| &i.id == id) else {
+                    continue;
+                };
+                let sibs = current_siblings_of(&now, it.parent.as_deref());
+                let (row_id, who, reason) = if n == 0 {
+                    (d.id.clone(), d.who.clone(), d.reason.clone())
+                } else {
+                    let why = Some(WHY_ALL_TASKS.to_owned());
+                    (format!("{}.{n}", d.id), BY_FLOW.to_owned(), why)
+                };
+                let row = DeferRow {
+                    id: row_id,
+                    project: it.project.clone(),
+                    item: id.clone(),
+                    action: DEFER.to_owned(),
+                    reason,
+                    parent: it.parent.clone(),
+                    position: place_of(&sibs, id),
+                    who,
+                    at: key.at.clone(),
+                };
+                insert_defer(&tx, &row)?;
+                rows.push(row);
+            }
+            tree_moved_in(&tx, &item.project)?;
+            keep_in(&tx, &key, &answer(&rows))?;
+            tx.commit()?;
+            Ok(Wrote::New(rows))
+        })
+    }
+
+    /// 加回來 (5.1.3) at the tree_rev read: an item put aside itself comes back to the place it
+    /// had. An item above it put aside by the flow's own 先不做 comes back with it, a row each
+    /// (aeb5c r1 M3, reason [`WHY_WITH_TASK`]); one the person put aside is `ParentDeferred`
+    /// (bring that one back first) and nothing is written.
+    pub fn undefer_item(
+        &self,
+        d: UndeferAct,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&[DeferRow]) -> String + Send + 'static,
+    ) -> Result<Wrote<Vec<DeferRow>>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(item) = item_in(&tx, &d.item)? else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            let Some(project) = project_in(&tx, &item.project)? else {
+                return refused(tx, &key, keep, FlowRefused::ProjectMissing);
+            };
+            if d.tree_rev != project.tree_rev {
+                return refused(tx, &key, keep, FlowRefused::TreeStale(project.tree_rev));
+            }
+            let now = current_items_in(&tx, &item.project)?;
+            if !now.iter().any(|i| i.id == item.id) {
+                return refused(tx, &key, keep, FlowRefused::NotCurrent);
+            }
+            let Some(first) = deferred_in(&tx, &item.id)? else {
+                return refused(tx, &key, keep, FlowRefused::NotDeferred);
+            };
+            let mut back: Vec<DeferRow> = vec![first];
+            let mut up = item.parent.clone();
+            let mut steps = 0;
+            while let Some(p) = up {
+                steps += 1;
+                if steps > SPLIT_LEVEL_MAX {
+                    break;
+                }
+                if let Some(was) = deferred_in(&tx, &p)? {
+                    // aeb5c r1 M3: the flow's own 先不做 comes back with the task, the person's not
+                    if was.who != BY_FLOW {
+                        return refused(tx, &key, keep, FlowRefused::ParentDeferred);
+                    }
+                    back.push(was);
+                }
+                up = now.iter().find(|i| i.id == p).and_then(|i| i.parent.clone());
+            }
+            let mut rows: Vec<DeferRow> = Vec::new();
+            for (n, was) in back.iter().enumerate() {
+                let (row_id, reason) = if n == 0 {
+                    (d.id.clone(), None)
+                } else {
+                    (format!("{}.{n}", d.id), Some(WHY_WITH_TASK.to_owned()))
+                };
+                let row = DeferRow {
+                    id: row_id,
+                    project: was.project.clone(),
+                    item: was.item.clone(),
+                    action: UNDEFER.to_owned(),
+                    reason,
+                    parent: was.parent.clone(),
+                    position: was.position,
+                    who: d.who.clone(),
+                    at: key.at.clone(),
+                };
+                insert_defer(&tx, &row)?;
+                // 加回來回到原本的位置: the place it had among the items under the same parent
+                let parent = now.iter().find(|i| i.id == was.item).and_then(|i| i.parent.clone());
+                let sibs = current_siblings_of(&now, parent.as_deref());
+                put_at_in(&tx, sibs, &was.item, was.position)?;
+                rows.push(row);
+            }
+            tree_moved_in(&tx, &item.project)?;
+            keep_in(&tx, &key, &answer(&rows))?;
+            tx.commit()?;
+            Ok(Wrote::New(rows))
+        })
+    }
+
+    /// Name (`active`) or take off a 要先有 between two items of the tree now (`NotCurrent`
+    /// else): never the item itself or one above or under it (`NeedsBad`), never a round
+    /// (`NeedsCycle` with it). The row carries the latest breakdown version (0: none).
+    pub fn set_prereq(
+        &self,
+        s: PrereqSet,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&PrereqRow) -> String + Send + 'static,
+    ) -> Result<Wrote<PrereqRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(item) = item_in(&tx, &s.item)? else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            let now = current_items_in(&tx, &item.project)?;
+            let here = |id: &str| now.iter().any(|i| i.id == id);
+            if !here(&s.item) || !here(&s.needs) {
+                return refused(tx, &key, keep, FlowRefused::NotCurrent);
+            }
+            let related = s.item == s.needs
+                || is_under(&tx, &s.item, &s.needs)?
+                || is_under(&tx, &s.needs, &s.item)?;
+            if related {
+                return refused(tx, &key, keep, FlowRefused::NeedsBad);
+            }
+            if s.active {
+                let mut edges: Vec<(String, String)> = prereqs_now_in(&tx, &now)?
+                    .into_iter()
+                    .map(|p| (p.item, p.needs))
+                    .collect();
+                edges.push((s.item.clone(), s.needs.clone()));
+                if let Some(round) = needs_cycle(&edges) {
+                    return refused(tx, &key, keep, FlowRefused::NeedsCycle(round));
+                }
+            }
+            let row = PrereqRow {
+                id: s.id,
+                item: s.item,
+                needs: s.needs,
+                breakdown_version: latest_split_in(&tx, &item.project)?.unwrap_or(0),
+                active: s.active,
+                who: s.who,
+                at: key.at.clone(),
+            };
+            tx.execute(
+                "INSERT INTO item_prereqs (id, item, needs, breakdown_version, active, who, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    row.id,
+                    row.item,
+                    row.needs,
+                    row.breakdown_version,
+                    i64::from(row.active),
+                    row.who,
+                    row.at
+                ],
+            )?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// 確認怎麼試 (5.1.1 第 2 條): the item's 怎麼試 is locked with the hash the owner's window
+    /// bound, if it is still the one the window showed (`TestsChanged` else) and the item is of
+    /// the tree now. A breakdown then keeps it ([`FlowDb::submit_breakdown`]).
+    pub fn lock_tests(
+        &self,
+        l: TestsLock,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&MarkRow) -> String + Send + 'static,
+    ) -> Result<Wrote<MarkRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(item) = item_in(&tx, &l.item)? else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            let now = current_items_in(&tx, &item.project)?;
+            if !now.iter().any(|i| i.id == item.id) {
+                return refused(tx, &key, keep, FlowRefused::NotCurrent);
+            }
+            if test_lines(&item.how_to_test) != test_lines(&l.how_to_test) {
+                return refused(tx, &key, keep, FlowRefused::TestsChanged);
+            }
+            let row = MarkRow {
+                item: item.id,
+                kind: MARK_TESTS_LOCKED.to_owned(),
+                value: l.sha256,
+                at: key.at.clone(),
+            };
+            mark_in(&tx, &l.id, &row.item, &row.kind, &row.value, &row.at)?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// Name the project's breaker (拆解席; aibd checked it is a member of the talk's thread).
+    pub fn set_breaker(
+        &self,
+        b: BreakerRow,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&BreakerRow) -> String + Send + 'static,
+    ) -> Result<Wrote<BreakerRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            if project_in(&tx, &b.project)?.is_none() {
+                return refused(tx, &key, keep, FlowRefused::ProjectMissing);
+            }
+            tx.execute(
+                "INSERT INTO project_breakers (id, project, breaker, set_by, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![b.id, b.project, b.breaker, b.set_by, b.at],
+            )?;
+            keep_in(&tx, &key, &answer(&b))?;
+            tx.commit()?;
+            Ok(Wrote::New(b))
+        })
+    }
+
+    /// The project's breaker row in force, if the page named one.
+    pub fn breaker(&self, project: &str) -> Result<Option<BreakerRow>> {
+        let c = self.read()?;
+        Ok(breaker_in(&c, project)?)
+    }
+
+    /// One version of the project's breakdown (an older one stays readable after 重拆).
+    pub fn breakdown(&self, project: &str, version: i64) -> Result<Option<BreakdownRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{BREAKDOWN_SELECT} WHERE project = ?1 AND version = ?2"),
+            params![project, version],
+            breakdown_from,
+        )
+        .optional()?)
+    }
+
+    /// A breakdown by its id (its event).
+    pub fn breakdown_by_id(&self, id: &str) -> Result<Option<BreakdownRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{BREAKDOWN_SELECT} WHERE id = ?1"),
+            params![id],
+            breakdown_from,
+        )
+        .optional()?)
+    }
+
+    /// The items a breakdown version made (by level, parent and place), whatever the tree now.
+    pub fn breakdown_items(&self, project: &str, version: i64) -> Result<Vec<ItemRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!(
+            "SELECT {ITEM_COLS} FROM items WHERE project = ?1 AND EXISTS (
+                 SELECT 1 FROM item_marks m WHERE m.item = items.id AND m.kind = ?3
+                    AND m.value = ?2)
+             ORDER BY level, parent, ord, rowid"
+        ))?;
+        let v = version.to_string();
+        let rows = st.query_map(params![project, v, MARK_FROM_BREAKDOWN], item_from)?;
+        let mut items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        for it in &mut items {
+            it.tests = lines_in(&c, &it.id)?;
+        }
+        Ok(items)
+    }
+
+    /// The tree now and what 5.1 keeps beside it ([`SplitView`]), read in one transaction;
+    /// none for no such project.
+    pub fn split_view(&self, project: &str) -> Result<Option<SplitView>> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        let Some(p) = project_in(&tx, project)? else {
+            return Ok(None);
+        };
+        let items = current_items_in(&tx, project)?;
+        let here = |id: &str| items.iter().any(|i| i.id == id);
+        let versions: Vec<i64> = {
+            let mut st =
+                tx.prepare("SELECT version FROM breakdowns WHERE project = ?1 ORDER BY version")?;
+            let rows = st.query_map(params![project], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let breakdown = match versions.last() {
+            Some(v) => tx
+                .query_row(
+                    &format!("{BREAKDOWN_SELECT} WHERE project = ?1 AND version = ?2"),
+                    params![project, v],
+                    breakdown_from,
+                )
+                .optional()?,
+            None => None,
+        };
+        let marks: Vec<MarkRow> = {
+            let mut st = tx.prepare(
+                "SELECT m.item, m.kind, m.value, m.at FROM item_marks m
+                   JOIN items i ON i.id = m.item WHERE i.project = ?1 ORDER BY m.rowid",
+            )?;
+            let rows = st.query_map(params![project], |r| {
+                Ok(MarkRow {
+                    item: r.get(0)?,
+                    kind: r.get(1)?,
+                    value: r.get(2)?,
+                    at: r.get(3)?,
+                })
+            })?;
+            let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            all.into_iter().filter(|m| here(&m.item)).collect()
+        };
+        let defers: Vec<DeferRow> = {
+            let mut st = tx.prepare(&format!("{DEFER_SELECT} WHERE project = ?1 ORDER BY rowid"))?;
+            let rows = st.query_map(params![project], defer_from)?;
+            let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            all.into_iter().filter(|d| here(&d.item)).collect()
+        };
+        let prereqs = prereqs_now_in(&tx, &items)?;
+        let breaker = breaker_in(&tx, project)?;
+        let started = started_in(&tx, project)?;
+        Ok(Some(SplitView {
+            project: p,
+            breakdown,
+            versions,
+            items,
+            marks,
+            prereqs,
+            defers,
+            breaker,
+            started,
+        }))
     }
 }
 
@@ -6956,7 +8285,21 @@ mod tests {
             | FlowRefused::ProposalMissing
             | FlowRefused::AlreadyAccepted
             | FlowRefused::NotEstimated
-            | FlowRefused::DoneSentBack => None,
+            | FlowRefused::DoneSentBack
+            | FlowRefused::AlreadyStarted
+            | FlowRefused::MoveAcrossParents
+            | FlowRefused::AlreadyDeferred
+            | FlowRefused::NotDeferred
+            | FlowRefused::ParentDeferred
+            | FlowRefused::LastMajor
+            | FlowRefused::ItemDeferred
+            | FlowRefused::NotCurrent
+            | FlowRefused::TestsLocked(_)
+            | FlowRefused::TestsChanged
+            | FlowRefused::NeedsBad
+            | FlowRefused::NeedsCycle(_)
+            | FlowRefused::BreakerChanged
+            | FlowRefused::DraftChanged => None,
             FlowRefused::Answer { body, keep, .. } => keep.then(|| body.clone()),
         }
     }
@@ -7045,6 +8388,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -7298,6 +8642,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -7657,6 +9002,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -7832,6 +9178,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -7991,6 +9338,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -8089,6 +9437,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -8271,6 +9620,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -8503,6 +9853,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -8539,6 +9890,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -8690,6 +10042,7 @@ mod tests {
             V_DRAFTS,
             V_RESOURCE_MORE,
             V_PROPOSALS,
+            V_SPLIT,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -8709,6 +10062,7 @@ mod tests {
             "V_DRAFTS",
             "V_RESOURCE_MORE",
             "V_PROPOSALS",
+            "V_SPLIT",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -8728,6 +10082,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         let tx = c.transaction().expect("tx");
         tx.execute_batch(TABLES_V7).expect("7");
         triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
@@ -8880,6 +10235,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("drop");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -9012,6 +10368,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -9051,6 +10408,7 @@ mod tests {
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.execute_batch(DROP_PROPOSALS)
             .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
         // proposals is made first; a table already named estimates stops the second CREATE
         c.execute_batch("CREATE TABLE estimates (x INTEGER); PRAGMA user_version = 6;")
             .expect("in the way");
@@ -9225,5 +10583,249 @@ mod tests {
             assert!(!is_copy_note(other), "reason: not_a_copy {other}");
             assert_eq!(copy_source(other), None, "reason: source_of {other}");
         }
+    }
+
+    // ---- FLOW 5.1.1-5.1.3: the breakdown, its order and 先不做 (version V_SPLIT) ----
+
+    /// What a file below [`V_SPLIT`] does not have (FLOW 5.1); every older-file test takes it
+    /// away with the older versions' tables.
+    const DROP_SPLIT: &str = "
+        DROP TRIGGER breakdowns_no_update; DROP TRIGGER breakdowns_no_delete;
+        DROP TRIGGER breakdowns_no_reuse; DROP TABLE breakdowns;
+        DROP TRIGGER item_marks_no_update; DROP TRIGGER item_marks_no_delete;
+        DROP TRIGGER item_marks_no_reuse; DROP TABLE item_marks;
+        DROP TRIGGER item_prereqs_no_update; DROP TRIGGER item_prereqs_no_delete;
+        DROP TRIGGER item_prereqs_no_reuse; DROP TABLE item_prereqs;
+        DROP TRIGGER defers_no_update; DROP TRIGGER defers_no_delete;
+        DROP TRIGGER defers_no_reuse; DROP TABLE defers;
+        DROP TRIGGER project_breakers_no_update; DROP TRIGGER project_breakers_no_delete;
+        DROP TRIGGER project_breakers_no_reuse; DROP TABLE project_breakers;";
+
+    // DSS1 (5.1 §4, 18992 r1 §4) a version 10 file (4.1's) opens at V_SPLIT with the five
+    // tables and their triggers, its rows kept: 11 and 12 come on the way (the 3.4 and 3.3.5
+    // tables there too)
+    #[test]
+    fn a_version_10_file_comes_to_the_split_version_with_every_table() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("k1", "h1"))
+            .expect("create");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
+        c.execute_batch(DROP_SPLIT).expect("no split tables");
+        c.pragma_update(None, "user_version", V_DRAFTS)
+            .expect("back to 10");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(table_cols(&c, "queue_events"), QUEUE_COLS);
+        assert_eq!(table_cols(&c, "proposals"), PROPOSAL_COLS);
+        assert_eq!(table_cols(&c, "breakdowns"), BREAKDOWN_COLS);
+        assert_eq!(table_cols(&c, "item_marks"), ITEM_MARK_COLS);
+        assert_eq!(table_cols(&c, "item_prereqs"), PREREQ_COLS);
+        assert_eq!(table_cols(&c, "defers"), DEFER_COLS);
+        assert_eq!(table_cols(&c, "project_breakers"), BREAKER_COLS);
+        for t in [
+            "breakdowns",
+            "item_marks",
+            "item_prereqs",
+            "defers",
+            "project_breakers",
+        ] {
+            let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
+            assert!(reuse.contains("append_only"), "reason: no_reuse_trigger {t}");
+        }
+        assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
+        let view = db.split_view("p1").expect("view").expect("project");
+        assert!(view.breakdown.is_none() && view.items.is_empty());
+    }
+
+    fn split_item(id: &str, key: &str, parent: Option<String>, level: i64) -> SplitItem {
+        SplitItem {
+            id: id.into(),
+            key: key.into(),
+            parent,
+            level,
+            name: format!("name {key}"),
+            how_to_test: format!("{key} opens"),
+            est_min: Some(30),
+            too_big: false,
+        }
+    }
+
+    /// The four layers, one item each, ids `<v>o`, `<v>m`, `<v>s`, `<v>t`.
+    fn four(v: &str) -> Vec<SplitItem> {
+        let id = |k: &str| format!("{v}{k}");
+        vec![
+            split_item(&id("o"), "o", None, LEVEL_OUTLINE),
+            split_item(&id("m"), "m", Some(id("o")), LEVEL_MAJOR),
+            split_item(&id("s"), "s", Some(id("m")), LEVEL_MINOR),
+            split_item(&id("t"), "t", Some(id("s")), LEVEL_TASK),
+        ]
+    }
+
+    fn breakdown(id: &str, items: Vec<SplitItem>) -> NewBreakdown {
+        NewBreakdown {
+            id: id.into(),
+            project: "p1".into(),
+            draft_version: 1,
+            breaker_row: None,
+            tree_json: "[]".into(),
+            rows_skipped_json: "[]".into(),
+            who: "seat:a".into(),
+            at: "t".into(),
+            items,
+            needs: Vec::new(),
+        }
+    }
+
+    fn bd_done(b: &BreakdownRow) -> String {
+        b.id.clone()
+    }
+
+    fn bd_hash(text: &str) -> String {
+        format!("h:{text}")
+    }
+
+    /// The talk (collector `seat:a`) and its draft version 1 confirmed: what a breakdown is
+    /// read against in its own write (afb95 REVIEW ef01b0ff7 L1).
+    fn split_ready(db: &FlowDb) {
+        let w = db.open_talk(talk_row("pt1", "seat:a"), key("t1", "t1"), talk_done);
+        assert!(matches!(w.expect("talk"), Put::New(_)));
+        let d = DraftRow {
+            id: "dd1".into(),
+            project: "p1".into(),
+            version: 0,
+            rows_json: String::new(),
+            sha256: String::new(),
+            made_at: "t".into(),
+            lock: None,
+        };
+        let made = db.make_draft(d, key("d1", "d1"), draft_built, draft_done);
+        assert!(matches!(made.expect("make"), Put::New(_)));
+        let lock = DraftLock {
+            who: "person".into(),
+            at: "t".into(),
+        };
+        let one = "sha-0".to_owned();
+        let locked = db.lock_draft("p1".into(), 1, one, lock, key("l1", "l1"), draft_done);
+        assert!(matches!(locked.expect("lock"), Put::New(_)));
+    }
+
+    fn tree_ids(db: &FlowDb) -> Vec<String> {
+        let t = db.tree("p1").expect("tree").expect("project");
+        t.items.into_iter().map(|i| i.id).collect()
+    }
+
+    fn claim_on(db: &FlowDb, id: &str, item: &str) -> Wrote<TicketRow> {
+        let t = NewTicket {
+            id: id.into(),
+            item: item.into(),
+            kind: TicketKind::Claim,
+            body: format!("{id} body"),
+            at: "t".into(),
+        };
+        db.file_ticket(t, Filer::Person, key(id, id), keep, |r| r.id.clone())
+            .expect("file")
+    }
+
+    // DSS2 (5.1.1; 18992 r1 L1, L2) a breakdown is written whole as the next version; the tree
+    // now is the latest version only and an older one still reads; a claim on an older
+    // version's item is refused; once a claim is filed no 重拆 is taken and nothing of it written
+    #[test]
+    fn a_breakdown_is_written_whole_and_the_tree_now_is_its_latest_version() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("kp", "hp"))
+            .expect("project");
+        split_ready(&db);
+        let b1 = breakdown("b1", four("a"));
+        let w = db
+            .submit_breakdown(b1, key("s1", "s1"), keep, bd_hash, bd_done)
+            .expect("submit");
+        let b1 = match w {
+            Wrote::New(b) => b,
+            other => panic!("reason: not_written {other:?}"),
+        };
+        assert_eq!(b1.version, 1);
+        assert_eq!(tree_ids(&db), ["ao", "am", "as", "at"]);
+        let b2 = breakdown("b2", four("b"));
+        let w2 = db
+            .submit_breakdown(b2, key("s2", "s2"), keep, bd_hash, bd_done)
+            .expect("again");
+        assert!(matches!(w2, Wrote::New(ref b) if b.version == 2));
+        assert_eq!(
+            tree_ids(&db),
+            ["bo", "bm", "bs", "bt"],
+            "reason: two_versions_in_the_tree"
+        );
+        assert_eq!(db.breakdown_items("p1", 1).expect("v1").len(), 4);
+        assert!(db.breakdown("p1", 1).expect("read").is_some());
+        assert_eq!(
+            claim_on(&db, "c0", "at"),
+            Wrote::Refused(FlowRefused::NotCurrent),
+            "reason: claim_on_an_older_version"
+        );
+        assert!(matches!(claim_on(&db, "c1", "bt"), Wrote::New(_)));
+        let b3 = breakdown("b3", four("c"));
+        let w3 = db
+            .submit_breakdown(b3, key("s3", "s3"), keep, bd_hash, bd_done)
+            .expect("third");
+        assert_eq!(w3, Wrote::Refused(FlowRefused::AlreadyStarted));
+        assert!(db.breakdown("p1", 3).expect("read").is_none());
+        assert!(db.item("co").expect("read").is_none(), "reason: half_written");
+        let c = raw(&p);
+        let events: i64 = c
+            .query_row("SELECT COUNT(*) FROM breakdowns WHERE journaled = 0", [], |r| {
+                r.get(0)
+            })
+            .expect("count");
+        assert_eq!(events, 2, "reason: one_row_a_breakdown");
+    }
+
+    // DSS3 (5.1 §4, R14) the five tables are only added to
+    #[test]
+    fn the_split_tables_are_only_added_to() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let _db = open_at(&p);
+        let c = raw(&p);
+        c.execute(
+            "INSERT INTO defers (id, project, item, action, reason, parent, position, who, at)
+             VALUES ('d1', 'p1', 'i1', 'defer', NULL, NULL, 1, 'person', 't')",
+            [],
+        )
+        .expect("defer");
+        assert!(refused(c.execute(
+            "UPDATE defers SET action = 'undefer' WHERE id = 'd1'",
+            []
+        )));
+        assert!(refused(c.execute("DELETE FROM defers WHERE id = 'd1'", [])));
+        assert!(refused(c.execute(
+            "INSERT OR REPLACE INTO defers (id, project, item, action, reason, parent, position,
+                                            who, at)
+             VALUES ('d1', 'p1', 'i1', 'undefer', NULL, NULL, 1, 'person', 't')",
+            []
+        )));
+        c.execute(
+            "INSERT INTO item_marks (id, item, kind, value, at)
+             VALUES ('m1', 'i1', 'how_to_test_locked', 'h', 't')",
+            [],
+        )
+        .expect("mark");
+        assert!(refused(c.execute("DELETE FROM item_marks WHERE id = 'm1'", [])));
+        assert!(refused(c.execute(
+            "UPDATE item_marks SET value = 'x' WHERE id = 'm1'",
+            []
+        )));
     }
 }

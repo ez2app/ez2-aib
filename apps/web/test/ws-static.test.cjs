@@ -8647,6 +8647,32 @@ const shortcutChecks = (async () => {
   ok(SS.includes('CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1;'), 'reason: b42_send_clears_text'); // aeb5c #964 合入:只清這次送出的長文(送出途中再貼的留著)
   ok(/\.atxp\{[^}]*overflow:auto/.test(read('apps/web/dist/ws.css')) && ws.includes("'.db', '.atxp']"), 'reason: b42_css');
 }
+// 15e. 乙段 5.1.1–5.1.3 拆解(dev-flow-split.js,做法 r3;R15、R16、R22、R23、R24):名稱、原因、怎麼試只走 textContent;不輪詢,
+//      只在 dev_flow.breakdown.made / dev_flow.draft.locked 事件與回到前景時重讀;移動帶 tree_rev、只在同一個上層;拖曳只亮同一層;
+//      Alt+↑/↓;正在做的任務先不做要確認(running_ok);確認怎麼試等 owner.answer;四語同一組字、畫面不出現內部名字
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-split.js'), css = read('apps/web/dist/dev-flow.css');
+  new vm.Script(js, { filename: 'dev-flow-split.js' }); n++;
+  ok(/<script src="dev-flow-split\.js" defer><\/script>/.test(html) && html.includes('id="dfSplit" hidden') && !/\sstyle=/.test(html), 'reason: split_page_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && js.includes("head.appendChild(el('span', 'dfnm', String(it.name || '')));"), 'reason: split_name_not_text');
+  ok(!/setInterval|EventSource|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_READ = ['dev_flow.breakdown.made', 'dev_flow.draft.locked'];") && js.includes("document.addEventListener('dfw:event', (ev) => {"), 'reason: split_polls');
+  ok(js.includes("send({ type: 'dev_flow_item_move', item: it.id, parent: it.parent || null, position, tree_rev: S.got.tree_rev });") && js.includes("if (r.code === 'revision_mismatch' || r.code === 'how_to_test_changed') load();"), 'reason: split_move_without_tree_rev');
+  ok(js.includes("if (!S.drag || S.drag.id === it.id || (S.drag.parent || null) !== (it.parent || null)) return; e.preventDefault();"), 'reason: split_drop_across_layers');
+  ok(js.includes("if (e.target !== li || !e.altKey) return; if (e.key === 'ArrowUp')"), 'reason: split_no_alt_keys');
+  ok(js.includes("if (r.status === 409 && r.code === 'item_running') return r;") && js.includes("if (sure) body.running_ok = true;") && js.includes("fill(W.running, { n: x.n, cell: cellWord(x.cell) })"), 'reason: split_running_without_confirm');
+  ok(js.includes("if (p.ticket !== S.wait.ticket) return;") && js.includes("if (p.outcome !== 'approved') { S.pending = null; say(W.denied); return; }"), 'reason: split_tests_without_window');
+  ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.e_net); return null; }"), 'reason: split_idem_key_reuse_wrong');
+  // 重拆先出確認列,寫出會清掉幾項先不做、要先等(18992 REVIEW 5.1 碼 L2)
+  ok(js.includes("$('dfSplitAgain').addEventListener('click', () => { S.againAsk = true; draw(); });") && js.includes("box.appendChild(el('p', 'dfempty', fill(W.again_sure, { d, n })));") && html.includes('id="dfAgainAsk" hidden'), 'reason: split_again_without_confirm');
+  const box = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } };
+  const wsrc = (js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0];
+  vm.createContext(box); vm.runInContext(wsrc + 'this.W_ALL = W_ALL;', box);
+  const L = box.W_ALL || {}, keys = Object.keys(L['zh-TW'] || {}).sort().join();
+  ok(keys.length > 0 && ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l] && Object.keys(L[l]).sort().join() === keys), 'reason: split_words_not_in_four_languages');
+  const inner = ['zh-TW', 'en', 'ja', 'ko'].flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席/.test(v));
+  ok(!inner.length, 'reason: split_shows_internal_name ' + inner.join(' | '));
+  ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfsp\.drop\{border-color:var\(--gold\)\}/.test(css), 'reason: split_css_new_colour');
+}
 // 全頁拖檔防護(aeb5c REVIEW-b42 N、REVIEW-dropguard-41798958e6 N1–N3;9ad07 12-07):共用 dropguard.js,每一頁都載;只有能放的地方顯示可放;提示寫原因
 {
   const dg = read('apps/web/dist/dropguard.js');

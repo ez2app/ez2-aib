@@ -277,6 +277,13 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_api::TASK_PROPOSE,
     crate::dev_flow_api::TASK_ESTIMATE,
     crate::dev_flow_api::TASK_ACCEPT,
+    crate::dev_flow_split::BREAKDOWN_SUBMIT,
+    crate::dev_flow_split::BREAKDOWN_ASK,
+    crate::dev_flow_split::BREAKER_SET,
+    crate::dev_flow_split::TESTS_CONFIRM,
+    crate::dev_flow_split::ITEM_DEFER,
+    crate::dev_flow_split::ITEM_UNDEFER,
+    crate::dev_flow_split::NEEDS_SET,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -597,6 +604,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     );
                 };
                 return crate::dev_flow_talk::seat_act(st, seat, body).await;
+            }
+            // FLOW 5.1 (做法 r3 §1): a seat's token hands in the breakdown as the project's
+            // breaker, nothing else of it (dev_flow_split::who_may); the seat is the token's
+            if crate::dev_flow_split::is_split_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_split::seat_act(st, seat, body).await;
             }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
@@ -2263,6 +2282,27 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return crate::dev_flow_queue::page_act(page, body).await;
         }
+        // FLOW 5.1 (做法 r3 §4): the breakdown's page acts, from the built-in page in this pairing
+        // only as the project's other acts
+        Some(
+            crate::dev_flow_split::BREAKDOWN_SUBMIT
+            | crate::dev_flow_split::BREAKDOWN_ASK
+            | crate::dev_flow_split::BREAKER_SET
+            | crate::dev_flow_split::TESTS_CONFIRM
+            | crate::dev_flow_split::ITEM_DEFER
+            | crate::dev_flow_split::ITEM_UNDEFER
+            | crate::dev_flow_split::NEEDS_SET,
+        ) => {
+            let split_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if split_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_split::page_act(st, page, body).await;
+        }
         // N-workspace: the event slots' two writes. The 待人決策 list is Andy's decision ledger,
         // part of the plan like the assignments and the tree (5d33a REVIEW-ws-slots ca4a2458 M2):
         // a user folder page neither answers nor takes off a card
@@ -2967,6 +3007,31 @@ mod tests {
             names.len(),
             "reason: listed_but_not_an_arm"
         );
+    }
+
+    /// afb95 REVIEW ef01b0ff7 N2: the breakdown's acts (FLOW 5.1) answer the built-in page in
+    /// this pairing only: a user folder page or a pairing carried over an update is 403
+    /// page_only before anything of dev_flow_split is called.
+    #[test]
+    fn the_breakdown_acts_answer_the_built_in_page_in_this_pairing_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("            | crate::dev_flow_split::NEEDS_SET,\n        ) => {")
+            .expect("reason: arm_moved");
+        let end = src[at..].find("\n        }\n").expect("reason: arm_end");
+        let arm = &src[at..at + end];
+        let gate = arm
+            .find(concat!(
+                "held_as_user_page(&page).await || page.carried;\n",
+                "            if split_page_elsewhere {\n",
+                "                return refuse(",
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_breaks_down");
+        let called = arm
+            .find("return crate::dev_flow_split::page_act(st, page, body).await;")
+            .expect("reason: arm_does_not_answer");
+        assert!(gate < called, "reason: answered_before_the_gate");
+        assert!(arm.contains("\"page_only\""));
     }
 
     /// DESIGN-page-gh-view-1a93b r1 §2: the page's gh_view arm refuses a user folder page and

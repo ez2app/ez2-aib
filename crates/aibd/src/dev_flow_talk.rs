@@ -1430,7 +1430,15 @@ pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Valu
     let Some(fresh) = fresh_for(act) else {
         return not_finished().into_response();
     };
-    said(with_cx(&st, move |cx| page_answer(act, cx, &key, &by, &body, fresh)).await)
+    let project = body.get("project").and_then(Value::as_str).map(str::to_owned);
+    let got = with_cx(&st, move |cx| page_answer(act, cx, &key, &by, &body, fresh)).await;
+    // FLOW 5.1.1: a confirmed draft goes to the breaker (once a draft, by its send key)
+    if act == TalkAct::DraftConfirm && matches!(&got, Ok((StatusCode::OK, _))) {
+        if let Some(p) = project {
+            crate::dev_flow_split::draft_locked(&st, p).await;
+        }
+    }
+    said(got)
 }
 
 /// The talk opens of each project, one at a time (18992 4.1 r1 L2).

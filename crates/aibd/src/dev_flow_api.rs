@@ -206,7 +206,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 16] = [
+pub const READS: [&str; 17] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -223,9 +223,10 @@ pub const READS: [&str; 16] = [
     crate::guard::DEV_FLOW_PROJECT_TALK,
     crate::guard::DEV_FLOW_PROJECT_TREE,
     crate::guard::DEV_FLOW_BOARD,
+    crate::guard::DEV_FLOW_PROJECT_BREAKDOWN,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 28] = [
+pub const ACTS: [&str; 35] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -254,6 +255,13 @@ pub const ACTS: [&str; 28] = [
     TASK_PROPOSE,
     TASK_ESTIMATE,
     TASK_ACCEPT,
+    crate::dev_flow_split::BREAKDOWN_SUBMIT,
+    crate::dev_flow_split::BREAKDOWN_ASK,
+    crate::dev_flow_split::BREAKER_SET,
+    crate::dev_flow_split::TESTS_CONFIRM,
+    crate::dev_flow_split::ITEM_DEFER,
+    crate::dev_flow_split::ITEM_UNDEFER,
+    crate::dev_flow_split::NEEDS_SET,
 ];
 
 /// A new `rulebook_assigns` row's id (2.2).
@@ -657,7 +665,7 @@ pub(crate) fn with_request_id(status: StatusCode, mut v: Value) -> (StatusCode, 
 }
 
 /// A refusal of the flow as status and body (the rev now on a stale one).
-fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
+pub(crate) fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
     if let FlowRefused::Answer { status, body, .. } = r {
         let status = StatusCode::from_u16(*status).unwrap_or(StatusCode::CONFLICT);
         let v = serde_json::from_str(body).unwrap_or_else(|_| json!({ "code": "invalid_request" }));
@@ -764,6 +772,76 @@ fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "done_sent_back",
             "this done ticket was sent back (不對); 對 waits for the writer's next done ticket",
         ),
+        FlowRefused::AlreadyStarted => (
+            StatusCode::CONFLICT,
+            "already_started",
+            "a task of this project is claimed already; it is broken down no more",
+        ),
+        FlowRefused::MoveAcrossParents => (
+            StatusCode::BAD_REQUEST,
+            "move_across_parents",
+            "a broken-down item changes its place among the items under the same parent only",
+        ),
+        FlowRefused::AlreadyDeferred => (
+            StatusCode::CONFLICT,
+            "already_deferred",
+            "this item is 先不做 already",
+        ),
+        FlowRefused::NotDeferred => (
+            StatusCode::CONFLICT,
+            "not_deferred",
+            "this item is not 先不做",
+        ),
+        FlowRefused::ParentDeferred => (
+            StatusCode::CONFLICT,
+            "parent_deferred",
+            "an item above it is 先不做 by the person; bring that one back first",
+        ),
+        FlowRefused::LastMajor => (
+            StatusCode::CONFLICT,
+            "last_major",
+            "one major item stays; this would leave none, so nothing was put aside",
+        ),
+        FlowRefused::ItemDeferred => (
+            StatusCode::CONFLICT,
+            "item_deferred",
+            "this item is 先不做; nothing of it moves until it is brought back",
+        ),
+        FlowRefused::NotCurrent => (
+            StatusCode::CONFLICT,
+            "not_current",
+            "this item is not of the project's tree now (an older breakdown's)",
+        ),
+        FlowRefused::TestsLocked(_) => (
+            StatusCode::FORBIDDEN,
+            "how_to_test_locked",
+            "the person confirmed this item's how_to_test; it is changed on the page only",
+        ),
+        FlowRefused::TestsChanged => (
+            StatusCode::CONFLICT,
+            "how_to_test_changed",
+            "the item's how_to_test changed since it was shown; press again",
+        ),
+        FlowRefused::NeedsBad => (
+            StatusCode::BAD_REQUEST,
+            "needs_bad",
+            "an item does not need itself or an item above or under it",
+        ),
+        FlowRefused::NeedsCycle(_) => (
+            StatusCode::BAD_REQUEST,
+            "needs_cycle",
+            "these needs go round; take one off",
+        ),
+        FlowRefused::BreakerChanged => (
+            StatusCode::CONFLICT,
+            "breaker_changed",
+            "the project's breaker changed since this was checked; nothing was written",
+        ),
+        FlowRefused::DraftChanged => (
+            StatusCode::CONFLICT,
+            "draft_changed",
+            "this is not the latest confirmed draft; read it again",
+        ),
     };
     let mut v = json!({ "code": code, "message": message });
     if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
@@ -774,6 +852,12 @@ fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
     }
     if let FlowRefused::RulebookStale(latest) = r {
         v["latest_version"] = json!(latest);
+    }
+    if let FlowRefused::TestsLocked(k) = r {
+        v["key"] = json!(k);
+    }
+    if let FlowRefused::NeedsCycle(round) = r {
+        v["round"] = json!(round);
     }
     (status, v)
 }
@@ -811,6 +895,20 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::AlreadyAccepted => KeptUnderKey::Yes,
         FlowRefused::NotEstimated => KeptUnderKey::No,
         FlowRefused::DoneSentBack => KeptUnderKey::No,
+        FlowRefused::AlreadyStarted => KeptUnderKey::Yes,
+        FlowRefused::MoveAcrossParents => KeptUnderKey::Yes,
+        FlowRefused::AlreadyDeferred => KeptUnderKey::Yes,
+        FlowRefused::NotDeferred => KeptUnderKey::Yes,
+        FlowRefused::ParentDeferred => KeptUnderKey::No,
+        FlowRefused::LastMajor => KeptUnderKey::Yes,
+        FlowRefused::ItemDeferred => KeptUnderKey::No,
+        FlowRefused::NotCurrent => KeptUnderKey::Yes,
+        FlowRefused::TestsLocked(_) => KeptUnderKey::Yes,
+        FlowRefused::TestsChanged => KeptUnderKey::No,
+        FlowRefused::NeedsBad => KeptUnderKey::Yes,
+        FlowRefused::NeedsCycle(_) => KeptUnderKey::No,
+        FlowRefused::BreakerChanged => KeptUnderKey::No,
+        FlowRefused::DraftChanged => KeptUnderKey::No,
     }
 }
 
@@ -820,7 +918,7 @@ pub(crate) fn kept_text(status: StatusCode, body: &Value) -> String {
 }
 
 /// [`aib_store::flow::Keep`] of these acts: [`kept_under_key`]'s table.
-fn kept(r: &FlowRefused) -> Option<String> {
+pub(crate) fn kept(r: &FlowRefused) -> Option<String> {
     match kept_under_key(r) {
         KeptUnderKey::Yes => {
             let (status, v) = refusal_of(r);
@@ -842,7 +940,7 @@ pub(crate) fn replayed(kept: &str) -> Said {
 }
 
 /// What a write of the file came to, as an answer.
-fn wrote<T>(w: Wrote<T>, done: impl FnOnce(T) -> Value) -> Said {
+pub(crate) fn wrote<T>(w: Wrote<T>, done: impl FnOnce(T) -> Value) -> Said {
     match w {
         Wrote::New(row) => Ok((StatusCode::OK, done(row))),
         Wrote::Replayed(kept) => replayed(&kept),
@@ -854,7 +952,7 @@ fn wrote<T>(w: Wrote<T>, done: impl FnOnce(T) -> Value) -> Said {
     }
 }
 
-fn item_json(i: &ItemRow) -> Value {
+pub(crate) fn item_json(i: &ItemRow) -> Value {
     json!({
         "id": i.id,
         "project": i.project,
@@ -1071,7 +1169,8 @@ fn spans_answer(on: bool, opened: Opened, id: &str) -> Said {
 /// The project's items with the tree_rev they were read at (one moment), or 404.
 fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {
     let db = gate(on, opened)?;
-    let Some(t) = db.tree(id).map_err(read_failed)? else {
+    // 18992 5.1 r1 L1: the tree now, as the claims and 5.2 read it
+    let Some(t) = crate::dev_flow_split::current_tree(&db, id).map_err(read_failed)? else {
         return Err(Refused::new(
             StatusCode::NOT_FOUND,
             "not_found",

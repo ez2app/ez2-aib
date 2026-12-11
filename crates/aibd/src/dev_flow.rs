@@ -28,9 +28,9 @@
 use crate::api::AppState;
 use crate::guard::{request_id, Caller};
 use aib_core::flowrec::event::{
-    AI_LANG_CHANGED, DRAFT_LOCKED, DRAFT_MADE, LOOKBACK, POINT_PUT, PROJECT_CREATED,
-    RULEBOOK_ASSIGNED, RULEBOOK_CHANGED, RULEBOOK_LIST_CHANGED, SENT_BACK, STEP_MOVED,
-    TICKET_FILED,
+    AI_LANG_CHANGED, BREAKDOWN_MADE, DRAFT_LOCKED, DRAFT_MADE, LOOKBACK, POINT_PUT,
+    PROJECT_CREATED, RULEBOOK_ASSIGNED, RULEBOOK_CHANGED, RULEBOOK_LIST_CHANGED, SENT_BACK,
+    STEP_MOVED, TICKET_FILED,
 };
 use aib_store::flow::{Created, FlowDb, FlowTable, NewProject, ProjectRow, Request, Unjournaled};
 use aib_store::{NewEvent, Store, StoreError};
@@ -397,6 +397,21 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
                 "at": p.at,
             });
             let ev = flow_event(row.table, &p.id, &p.project, POINT_PUT, &p.at, payload);
+            Ok(Some(ev))
+        }
+        // FLOW 5.1.1 (18992 r1 L2): one event a breakdown, its version and the draft's only
+        FlowTable::Breakdowns => {
+            let Some(b) = db.breakdown_by_id(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": b.project,
+                "breakdown_id": b.id,
+                "version": b.version,
+                "draft_version": b.draft_version,
+                "at": b.at,
+            });
+            let ev = flow_event(row.table, &b.id, &b.project, BREAKDOWN_MADE, &b.at, payload);
             Ok(Some(ev))
         }
     }

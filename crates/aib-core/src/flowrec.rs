@@ -187,12 +187,15 @@ pub mod event {
     /// A turn held long let go by the page or a coordinator seat (FLOW 3.4.5, afb95 r1 L1):
     /// the queue, the seat let go, who, the task and the minutes held; ids and numbers only.
     pub const QUEUE_LET_GO: &str = "dev_flow.queue.let_go";
+    /// A project's breakdown written as its next version (FLOW 5.1.1, 18992 r1 L2: one event a
+    /// breakdown, not one an item): ids, version and counts only.
+    pub const BREAKDOWN_MADE: &str = "dev_flow.breakdown.made";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 21] = [
+    pub const ALL: [&str; 22] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -210,6 +213,7 @@ pub mod event {
         PROPOSAL_PUT,
         PROPOSAL_ESTIMATED,
         QUEUE_LET_GO,
+        BREAKDOWN_MADE,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

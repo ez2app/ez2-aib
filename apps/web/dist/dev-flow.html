@@ -10,6 +10,7 @@
 <script src="dropguard.js" defer></script>
 <script src="dev-flow.js" defer></script>
 <script src="dev-flow-talk.js" defer></script>
+<script src="dev-flow-split.js" defer></script>
 </head>
 <body>
 <!-- FLOW 1.1b(做法 r2 第 6 節):AI 開發流程外掛的頁,從外掛頁打開(左邊選單不加);只用 /api/v1,字由 dev-flow.js 依語系填 -->
@@ -170,6 +171,31 @@
       <button type="button" class="k" id="dfCardClose">關閉</button>
     </div>
   </div>
+  <!-- 乙段 5.1.1–5.1.3(做法 r3):草稿拆成四層、同一層裡調順序、先不做;字由 dev-flow-split.js 依語系填 -->
+  <section class="dfsec dfsplit" id="dfSplit" hidden>
+    <h2 id="dfSplitHead">拆解</h2>
+    <div class="dfmsg" id="dfSplitMsg" role="alert" hidden></div>
+    <p class="dfempty" id="dfSplitNone" hidden></p>
+    <div class="dfline dfcoll" id="dfBreakerLine" hidden>
+      <span class="dfempty" id="dfBreaker"></span>
+      <select class="dfsel" id="dfBreakerSel"></select>
+      <button type="button" class="k" id="dfBreakerGo">改由這位拆解</button>
+      <button type="button" class="k" id="dfSplitAgain" hidden>重拆</button>
+    </div>
+    <div class="dfask" id="dfAgainAsk" hidden></div>
+    <p class="dfmsg" id="dfBreakerOut" hidden></p>
+    <p class="dfempty" id="dfSplitStarted" hidden></p>
+    <div class="dfskip" id="dfSkipped" hidden>
+      <p class="dfempty" id="dfSkippedHead"></p>
+      <ul class="dfrows" id="dfSkippedRows"></ul>
+    </div>
+    <p class="dfempty" id="dfHint" hidden></p>
+    <ol class="dftree" id="dfSplitTree"></ol>
+    <h2 id="dfAsideHead">先不做的</h2>
+    <p class="dfempty" id="dfAsideNone" hidden></p>
+    <ol class="dfrows" id="dfAside"></ol>
+    <p class="dftotal" id="dfTotals"></p>
+  </section>
 </main>
 </div>
 </body>

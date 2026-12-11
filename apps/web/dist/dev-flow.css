@@ -180,3 +180,16 @@
 .dfask[hidden],.dfline[hidden]{display:none}
 .dfask .dfat{color:var(--dim);overflow-wrap:anywhere}
 .dfsel.dffollow{color:var(--dim)}
+/* 乙段 5.1:拆解。拖曳時只亮同一層能放的列;選到的列有框;先不做的確認列 */
+.dfsplit .dfline[hidden],.dfsplit p[hidden],.dfskip[hidden],.dfsplit .k[hidden]{display:none}
+.dfsp{cursor:grab}
+.dfsp:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.dfsp.can{border-color:var(--line2)}
+.dfsp.drop{border-color:var(--gold)}
+.dfsp .dfst.bad{border-color:var(--red);color:var(--red)}
+/* 合併:2.2 的補審框也叫 dfask;5.1 的重拆確認只在拆解區裡用這一種 */
+.dfsplit .dfask{display:grid;gap:4px;margin-top:6px;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2)}
+.dfsplit .dfask[hidden]{display:none}
+.dfneeds{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.dfskip{display:grid;gap:4px;margin:6px 0}
+.dftotal{margin:10px 0 0;font-size:13px;color:var(--text)}
