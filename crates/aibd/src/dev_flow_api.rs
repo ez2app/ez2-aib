@@ -181,7 +181,7 @@ pub const RESTORE_DEFAULT: &str = "default";
 pub const RESTORE_UNDO: &str = "undo";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 13] = [
+pub const READS: [&str; 14] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -195,9 +195,10 @@ pub const READS: [&str; 13] = [
     crate::guard::DEV_FLOW_RULEBOOKS,
     crate::guard::DEV_FLOW_ITEM_PROMPT,
     crate::guard::DEV_FLOW_ITEM_LOOKBACKS,
+    crate::guard::DEV_FLOW_PROJECT_TALK,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 19] = [
+pub const ACTS: [&str; 25] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -217,6 +218,12 @@ pub const ACTS: [&str; 19] = [
     RULEBOOK_DELETE,
     RULEBOOK_UNDELETE,
     crate::dev_flow_lookback::SUBMIT,
+    crate::dev_flow_talk::TALK_OPEN,
+    crate::dev_flow_talk::COLLECTOR_SET,
+    crate::dev_flow_talk::POINT_PUT,
+    crate::dev_flow_talk::TALK_VIEW,
+    crate::dev_flow_talk::DRAFT_MAKE,
+    crate::dev_flow_talk::DRAFT_CONFIRM,
 ];
 
 /// A new `rulebook_assigns` row's id (2.2).
@@ -436,7 +443,7 @@ impl OwnerWindow for AibdWindow {
 }
 
 /// SHA-256 of `text`, lower-case hex.
-fn sha256_hex(text: &str) -> String {
+pub(crate) fn sha256_hex(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -492,7 +499,7 @@ pub(crate) fn accept_ask(
 
 /// How the owner's window came out for one send of a verdict 對.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum WindowSaid {
+pub(crate) enum WindowSaid {
     /// Asked: 202 with this ticket.
     Asked(String),
     /// No window, owner_ok's word: `owner_check_unavailable`, `pair_touch_busy`,
@@ -534,7 +541,7 @@ fn window_kept(said: &WindowSaid) -> KeptUnderKey {
 
 /// The window for `ask`: asked when there is no ticket, else the ticket read and, approved,
 /// checked against `ask` as it is made now (used up when it holds).
-fn window_said(window: &dyn OwnerWindow, ticket: Option<&str>, ask: &Ask) -> WindowSaid {
+pub(crate) fn window_said(window: &dyn OwnerWindow, ticket: Option<&str>, ask: &Ask) -> WindowSaid {
     let Some(t) = ticket else {
         return match window.ask(ask) {
             Asked::Ticket(t) => WindowSaid::Asked(t),
@@ -561,7 +568,7 @@ fn window_said(window: &dyn OwnerWindow, ticket: Option<&str>, ask: &Ask) -> Win
 /// An answer: its status and body, or a refusal.
 pub(crate) type Said = Result<(StatusCode, Value), Refused>;
 
-fn said(s: Said) -> Response {
+pub(crate) fn said(s: Said) -> Response {
     match s {
         Ok((status, v)) => (status, Json(v)).into_response(),
         Err(r) => r.into_response(),
@@ -1346,7 +1353,7 @@ pub(crate) fn id_ok(s: &str) -> bool {
 }
 
 /// A seat's id: `seat_` and an id.
-fn seat_ok(s: &str) -> bool {
+pub(crate) fn seat_ok(s: &str) -> bool {
     s.starts_with("seat_") && id_ok(s)
 }
 
@@ -2067,7 +2074,7 @@ fn send_back_answer(
 
 /// The 202 of a verdict 對 asked: the ticket, the 8 characters the window shows, and the event
 /// the page waits for before it sends again (`owner.answer`; never a poll, 做法 r3 §2A L2).
-fn asked_body(ticket: &str, ask: &Ask, done_sha: &str) -> Value {
+pub(crate) fn asked_body(ticket: &str, ask: &Ask, done_sha: &str) -> Value {
     let words = crate::owner_ok::plain_words(ask.operation, &ask.params)
         .unwrap_or_else(|| crate::owner_ok::action_words(ask.operation).to_owned());
     json!({

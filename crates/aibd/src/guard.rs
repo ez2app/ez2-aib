@@ -70,6 +70,8 @@ pub const DEV_FLOW_RULEBOOKS: &str = "/api/v1/dev-flow/rulebooks";
 pub const DEV_FLOW_ITEM_PROMPT: &str = "/api/v1/dev-flow/items/{id}/cells/{key}/prompt";
 /// FLOW 3.2.3: a task's 回頭看單 (a read; `crate::dev_flow_lookback`).
 pub const DEV_FLOW_ITEM_LOOKBACKS: &str = "/api/v1/dev-flow/items/{id}/lookbacks";
+/// FLOW 4.1: a project's talk, its points and its drafts (`dev_flow_talk::talk`).
+pub const DEV_FLOW_PROJECT_TALK: &str = "/api/v1/dev-flow/projects/{id}/talk";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -175,6 +177,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_RULEBOOKS,
     DEV_FLOW_ITEM_PROMPT,
     DEV_FLOW_ITEM_LOOKBACKS,
+    DEV_FLOW_PROJECT_TALK,
     NODES_PLAN,
     NODE,
     HOSTS,

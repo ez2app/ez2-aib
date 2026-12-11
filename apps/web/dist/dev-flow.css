@@ -91,3 +91,23 @@
 .dfplus{display:flex;gap:6px;align-items:center;justify-content:center}
 .dfwarn{margin:0;font-size:13px;color:var(--red)}
 .dfwarn[hidden],.dfrb .k[hidden]{display:none}
+/* 乙段 4.1:從談話到草稿。左邊談話、右邊整理(窄的時候上下排),下面草稿表 */
+.dftwo{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px}
+.dftwo[hidden],.dfdraft[hidden],.dftalk form[hidden]{display:none}
+@media (max-width:700px){.dftwo{grid-template-columns:minmax(0,1fr)}}
+.dfside{min-width:0;display:grid;gap:8px;align-content:start}
+.dfside h2{margin:0}
+.dfposts{max-height:420px;overflow:auto}
+.dfpost{flex-wrap:wrap}
+.dfpost.lit{border-color:var(--gold)}
+.dfpost .dfnm{white-space:pre-wrap}
+.dfpt{flex-wrap:wrap;cursor:default}
+.dfsay{display:grid;gap:4px}
+.dfcoll{flex-wrap:wrap}
+.dfdraft{margin-top:12px;display:grid;gap:10px}
+.dfdrafts{display:grid;gap:10px}
+.dfdr{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);min-width:0;overflow:auto}
+.dfdr .dfst.bad{border-color:var(--red);color:var(--red)}
+.dftb{width:100%;border-collapse:collapse;margin-top:6px;font-size:12.5px}
+.dftb th,.dftb td{border-top:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere;color:var(--text)}
+.dftb th{color:var(--dim);font-weight:normal}

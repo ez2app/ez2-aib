@@ -1,6 +1,6 @@
 # AI Dev Flow API (`ai-dev-flow`, API 1)
 
-FLOW 1.1 part 1 (做法 r2), 1.2 (做法 r3), 5.1.4, the tree by hand (甲段其餘 做法 r2 §A), 3.4.0, waiting for disk space (甲段其餘 做法 r2 §C), and 6.1, the person's acceptance with 不對 sent back to the writer (甲段其餘 做法 r2 §E). The built-in plugin `ai-dev-flow`; the code is `crates/aibd/src/dev_flow.rs` (projects), `crates/aibd/src/dev_flow_api.rs` (items, tickets, roles, the verdict) and `crates/aibd/src/dev_flow_resource.rs` (waiting for disk space).
+FLOW 1.1 part 1 (做法 r2), 1.2 (做法 r3), 5.1.4, the tree by hand (甲段其餘 做法 r2 §A), 3.4.0, waiting for disk space (甲段其餘 做法 r2 §C), 6.1, the person's acceptance with 不對 sent back to the writer (甲段其餘 做法 r2 §E), and 4.1, from the talk to a draft (乙段 做法 r3). The built-in plugin `ai-dev-flow`; the code is `crates/aibd/src/dev_flow.rs` (projects), `crates/aibd/src/dev_flow_api.rs` (items, tickets, roles, the verdict), `crates/aibd/src/dev_flow_resource.rs` (waiting for disk space) and `crates/aibd/src/dev_flow_talk.rs` (the talk, its points and drafts).
 
 This file is a contract: a route, an act and an act's field listed here must exist in aibd (`dev_flow::tests::every_route_and_act_in_the_doc_exists`, `dev_flow_api::tests::every_route_act_and_field_in_the_doc_exists`). Entries are only added, never taken away or renamed; a field added to an act is not a break.
 
@@ -30,6 +30,12 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_rulebook_delete` | yes | 403 `page_only` |
 | `act dev_flow_rulebook_undelete` | yes | 403 `page_only` |
 | `act dev_flow_lookback_submit` | 403 `seat_only` (the 回頭看單 is the writer's) | only the seat that writes the task, at its fifth cell; else 403 `not_assigned` |
+| `act dev_flow_talk_open` | yes | 403 `page_only` |
+| `act dev_flow_collector_set` | yes | 403 `page_only` |
+| `act dev_flow_point_put` | yes (`who` is `person`) | the project's collector (收整理) only, a member of the talk's thread now; else 403 `not_collector`. Never `human_page` (403 `human_page_is_the_page`) |
+| `act dev_flow_talk_view` | yes (the route below reads the same) | yes: a member of the talk reads the words, anyone else `{len, sha256}` |
+| `act dev_flow_draft_make` | yes | 403 `page_only` |
+| `act dev_flow_draft_confirm` | yes, through the owner's window | 403 `page_only` (an AI never confirms a draft) |
 
 - A user folder page and a pairing carried over an update get 403 `page_only` on every act.
 - A host seat's and a site seat's token are refused before this by their own closed lists (no `dev_flow_*` act on either).
@@ -42,7 +48,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | 409 | `plugin_off` | the plugin is switched off |
 | 503 | `dev_flow_unavailable` | `<data>/dev-flow.sqlite` did not open at start; `message` is the reason (empty file, no version, damaged, written by a newer AIB) |
 
-Going back to an older AIB (afb95 REVIEW 81e770d4f N2): `dev-flow.sqlite` is version 9 from 3.2.3 (the table `lookbacks`; 8 from 2.2, 7 from 2.1, 6 from 3.1, 5 from 甲段其餘 E). An AIB whose own version is lower does not open it and does not touch it (`written by a newer AIB`): every dev-flow route and act answers 503 `dev_flow_unavailable`, the rest of aibd runs; the projects, tickets and reviews come back as they were when the newer AIB runs again. A version swap's 退回 section says this; nobody lowers the file's version by hand.
+Going back to an older AIB (afb95 REVIEW 81e770d4f N2): `dev-flow.sqlite` is version 10 from 4.1 (the talk and draft tables; 9 from 3.2.3, the table `lookbacks`; 8 from 2.2, 7 from 2.1, 6 from 3.1, 5 from 甲段其餘 E). An AIB whose own version is lower does not open it and does not touch it (`written by a newer AIB`): every dev-flow route and act answers 503 `dev_flow_unavailable`, the rest of aibd runs; the projects, tickets and reviews come back as they were when the newer AIB runs again. A version swap's 退回 section says this; nobody lowers the file's version by hand.
 
 A refusal is `{code, message, request_id}`. `GET /api/v1/version` has `capabilities.ai_dev_flow = {"api": 1, "reads": [route, ...], "acts": [act, ...]}` only while the plugin is on; the page reads it, not the version.
 
@@ -352,9 +358,61 @@ Fields: `field dev_flow_rulebook_undelete.type`, `field dev_flow_rulebook_undele
 
 `act dev_flow_rulebook_edit` takes `field dev_flow_rulebook_edit.dry_run` and `field dev_flow_rulebook_edit.backfill_ok` too (2.2).
 
+## The talk and its draft (FLOW 4.1, 乙段 做法 r3)
+
+A project's talk is one free thread of the threads API (`thread_open`, `thread_send`, the thread's own reads and limits; aibd calls it, never changes it). Beside it, `dev-flow.sqlite` (version 10, `aib_store::flow::V_DRAFTS`) keeps five tables, each only added to: `project_threads` (the project's thread and its collector, a row a change), `points` (a row a rev), `drafts` (a row a version), `draft_locks` (a draft's one lock) and `point_puts` (each write of a point, for its event). Nothing here calls an AI model: a draft is made by aibd from the points.
+
+### `GET /api/v1/dev-flow/projects/{id}/talk`
+
+`{"project", "talk", "points", "drafts"}`. `talk` is null before `dev_flow_talk_open`, else `{"thread_id", "collector", "set_by", "at"}`. Each point is its last rev `{"id", "rev", "text", "state", "source", "post_id", "quote", "who", "at", "earlier"}`, `earlier` its earlier revs the same way, oldest first. Each draft `{"id", "version", "sha256", "made_at", "locked_at", "locked_by", "open_left", "rows"}`, `open_left` the rows still `open` (還有 N 件沒定), each row `{"point", "rev", "item", "text", "quote", "said_by", "state", "source", "post_id", "who", "at"}`.
+
+The person's words (a point's `text` and `quote`, a row's `item`, `text`, `quote`) are given as the threads API gives a post's text: to the built-in page and to a member of the thread now (a dgrs seat: a quoted post as a dgrs seat reads it, the page's own words with this machine's dgrs switch on, an AI's words its own only). A user folder page and a seat not a member get `{"len", "sha256"}` instead. Unknown project: 404 `not_found`.
+
+| Field | Values |
+|---|---|
+| `state` | `decided` (已定), `open` (還沒定), `not_this_version` (這一版不做) |
+| `source` | `human_post` (the person said it in the talk: `post_id` and `quote`), `human_page` (the person wrote the row on the page), `ai_suggest` (an AI's idea) |
+| `said_by` | `you` (words of the person's), `ai` (an AI's idea), `ai_agreed` (an AI's idea the person agreed to on the page) |
+
+### `act dev_flow_talk_open`
+
+`talk_field dev_flow_talk_open.project`, `talk_field dev_flow_talk_open.members` (1-32 seat ids, each once, the collector first), `talk_field dev_flow_talk_open.lang` (`zh-TW`, `en`, `ja`, `ko`: the language of the collector's fixed words; none, `zh-TW`), `talk_field dev_flow_talk_open.idem_key`. A project with a talk: 200 `{"talk", "existing": true}`, nothing opened. Opens of one project run one at a time inside AIB (18992 r1 L2), so two sends at once open one thread and the second gets it. Else aibd opens a thread titled with the project's name through `thread_open` (its checks and its refusals as they are), writes the talk with the first member as the collector, and posts the collector's fixed words in the thread as itself (`system:aibd`, `flow: "collector_intro"`; calls nobody; the four languages are `ui.devflow.talk.collector_intro` in `docs/i18n/GLOSSARY-aib2.json`): 200 `{"talk", "existing": false}`.
+
+### `act dev_flow_collector_set`
+
+`talk_field dev_flow_collector_set.project`, `talk_field dev_flow_collector_set.seat`, `talk_field dev_flow_collector_set.idem_key`. The seat is a member of the talk's thread now, else 400 `collector_not_member`; no talk: 404 `no_talk`. A new row; the seat collecting before is refused from then on. 200 `{"talk"}`.
+
+### `act dev_flow_point_put`
+
+`talk_field dev_flow_point_put.project`, `talk_field dev_flow_point_put.id` (none: a new point; a point's id: its next rev), `talk_field dev_flow_point_put.rev` (with `id`: the rev read; another is 409 `revision_mismatch` with `expected_revision`), `talk_field dev_flow_point_put.text` (1-2000 characters), `talk_field dev_flow_point_put.state`, `talk_field dev_flow_point_put.source`, `talk_field dev_flow_point_put.post_id`, `talk_field dev_flow_point_put.quote`, `talk_field dev_flow_point_put.idem_key`. 200 `{"point"}`; event `dev_flow.point.put` (the page reads again on it).
+
+- A seat: the collector and a member of the thread now, or 403 `not_collector`, answered before any quote is read (an answer about the words would tell a seat that cannot read the post what is in it).
+- A seat never sends the next rev of a row whose last rev the person wrote (the page's own row, or an AI's idea the person agreed to): 403 `person_row_is_the_page`, its words and its state alike (afb95 r1 M1). Its own rows it changes.
+- `human_post` takes `post_id` and `quote` (and only it does): the post is in the talk's thread and is the person's own from the built-in page (as `threads::host_reads` says), and the quote is 4-2000 characters of it word for word: else 400 `decided_needs_your_words`. The quote is whole sentences or clauses: it starts at the post's start or after one of `。．.！!？?` or a line break (not after `、;；`, aeb5c r2 L1: a list's later item would lose the 不做 before it), and ends at the post's end, or before or with one of `。．.！!？?;；、` or a line break (white space aside); a piece cut inside a sentence is 400 `quote_cuts_a_sentence` (afb95 r1 L1). Words that stand more than once are read where the quote stands on those marks. A dgrs seat quotes only a post it reads (403 `not_collector` else).
+- `decided` is the person's: `human_post` whose quote is not in a sentence ending with a question mark (400 `question_not_decision`; whether a sentence is a question beyond its mark is for the person to see), `human_page` (the page only), or the page's agreement to an AI's idea: `ai_suggest` and `decided` with `id` and `rev` from the page, the row keeps `ai_suggest` and `who` is the page. Otherwise `ai_suggest` is `open` or `not_this_version` (400 `ai_suggest_not_decided`).
+- A settled `human_post` quoting the same post and words as another point: 409 `already_point` with that `point` (one point a thing).
+- No talk: 404 `no_talk`; no such point: 404 `point_not_found`; agreeing to a point that is not an AI's: 409 `not_an_ai_point`.
+
+### `act dev_flow_talk_view`
+
+`talk_field dev_flow_talk_view.project`. A seat's read of the route above, by the same rule (a member reads the words). Nothing is written.
+
+### `act dev_flow_draft_make`
+
+`talk_field dev_flow_draft_make.project`, `talk_field dev_flow_draft_make.idem_key`. The next version (1, 2, …) from the last rev of each point not `not_this_version`, in the order the points were first put: `item` the text's first sentence, `text` the AI's writing, `quote` the person's words word for word (a `human_page` row: its own text), `said_by`, `state`, `who`, `at`. `sha256` is the SHA-256 of the rows' JSON as kept. 200 `{"draft"}`; event `dev_flow.draft.made`. A draft has no act that changes it.
+
+### `act dev_flow_draft_confirm`
+
+`talk_field dev_flow_draft_confirm.project`, `talk_field dev_flow_draft_confirm.version`, `talk_field dev_flow_draft_confirm.sha256` (the whole hash the page shows), `talk_field dev_flow_draft_confirm.ticket` (the resend after the window), `talk_field dev_flow_draft_confirm.idem_key`.
+
+- Before the window: no such draft 404 `draft_not_found`; locked already 409 `draft_locked`; not the latest version, or another hash, 409 `draft_changed`; rows that do not read 500 `draft_unreadable` (18992 r1 N2: the window never shows a count it did not read; the route gives such a draft `open_left` null).
+- The owner's OS window only (owner check `dev_flow.draft_confirm`, category ProjectRuling, R24). The first send is 202 with the ticket, `owner_check_pending`, `sha8`, `words`, `object`, `open_left` and `wait_event` `owner.answer`, kept nowhere; the page waits for `owner.answer` (no polling) and sends the same body with `ticket` (the key's hash leaves `ticket` out). Then 200 `{"draft"}` locked, once; event `dev_flow.draft.locked`.
+- The window's object is `確認草稿 · 草稿 <first 8 of the hash> · 還有 N 件沒定,沒定的也一起鎖住 · <project>` (the third part only when N is not 0; the name cleaned and cut to 20 characters). The window binds `{project, version, sha256}`, made again by aibd on the resend: a draft made in between is 409 `draft_changed`, nothing locked.
+- The window's own ends as the verdict's: 403 with owner_ok's word, 403 `denied`, 403 `expired`; none is kept under the key. No window on this machine: 403 `owner_check_unavailable`.
+
 ## Events
 
-On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`, `lookbacks`).
+On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`, `lookbacks`, `drafts`, `draft_locks`, `point_puts`).
 
 | Event | Payload |
 |---|---|
@@ -367,6 +425,9 @@ On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project
 | `dev_flow.step.moved` | `{"project_id", "item_id", "step_id", "from", "to", "at"}` |
 | `dev_flow.item.sent_back` | the person's 不對 (甲段其餘 §E): `{"project_id", "item_id", "ticket_id", "lines", "at"}`, `ticket_id` the verdict's, `lines` the numbers of 怎麼試 that failed; never what the person saw |
 | `dev_flow.lookback` | a 回頭看單 taken (3.2.3): `{"project_id", "item_id", "lookback_id", "status", "done_pct", "at"}`; never its words |
+| `dev_flow.point.put` | a point written or its next rev (4.1, 18992 r1 L1): `{"project_id", "point_id", "rev", "at"}`; `event_id` `dev-flow:point_puts:<point id>:<rev>`. No word of the point: the page reads it with the route |
+| `dev_flow.draft.made` | a draft made (4.1): `{"project_id", "draft_id", "version", "sha256", "at"}`; `event_id` `dev-flow:drafts:<draft id>` |
+| `dev_flow.draft.locked` | a draft confirmed (4.1): `{"project_id", "draft_id", "version", "sha256", "at"}`; `event_id` `dev-flow:draft_locks:<draft id>` |
 | `dev_flow.ask` | a task waiting to be called back after a crash: `{"project_id", "item_id", "span_id", "cell", "why": "call_back", "at"}`; `event_id` `dev-flow:call-back:<span id>`, once a wait. A task that waited 24 hours for disk space: `{"project_id", "item_id", "mark_id", "cell", "why": "resource_24h", "need_bytes", "free_bytes", "short_gb", "at"}` (`free_bytes`, `short_gb` null when the space could not be read); `event_id` `dev-flow:resource-ask:<mark id>`, once a wait. A line of 怎麼試 sent back a third time (3.1 §4): `{"project_id", "item_id", "ticket_id" (the review), "line", "times", "why": "sent_back_3", "at"}`; `event_id` `dev-flow:sent-back:<review id>` |
 
 Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing, moving, putting aside and naming on items writes no event.

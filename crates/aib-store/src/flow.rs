@@ -98,6 +98,18 @@
 //! summary) and the ids aibd closed or could not. Only added, with the same three triggers; its
 //! event is `dev_flow.lookback`. A version 8 file only gets the table.
 //!
+//! **Version 10, [`V_DRAFTS`]** (FLOW 4.1 做法 r3; 18992 r2, aeb5c r3): a project's talk and its
+//! draft. `project_threads`: the project's one thread (a free thread of aibd's threads) and the
+//! seat that collects its points (收整理); a new collector is a new row, the project's last row is
+//! in force and its thread never changes. `points`: a point a row a rev (改 = the next rev, the
+//! old rev stays). `drafts`: a version of the project's draft, made by aibd from the last rev of
+//! each point; `draft_locks`: a draft confirmed, under the draft's own id, so a draft is locked
+//! once (the INSERT trigger and the key both refuse a second row). `point_puts`: each write of a
+//! point under `<point>:<rev>`, so its event tells the page (18992 4.1 r1 L1). All five only
+//! added, with the same three triggers. It comes after versions 7 to 9 ([`V_RULEBOOKS`],
+//! [`V_RULEBOOK_OF`], [`V_LOOKBACKS`]): a version 9 file only gets the five tables
+//! (`from < V_DRAFTS`), an older one the steps before this first.
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -119,8 +131,11 @@ pub const V_RULEBOOK_OF: i64 = 8;
 /// The version that adds `lookbacks` (FLOW 3.2.3): the one name of its number, so a merge that
 /// takes another number before it renumbers this line only.
 pub const V_LOOKBACKS: i64 = 9;
+/// The version that made the talk and draft tables (FLOW 4.1); named on its own so a later
+/// merge numbers it again in one place.
+pub const V_DRAFTS: i64 = 10;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_LOOKBACKS;
+pub const FLOW_SCHEMA: i64 = V_DRAFTS;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -423,6 +438,64 @@ CREATE TABLE lookbacks (
 );
 CREATE INDEX lookbacks_of ON lookbacks (task);
 CREATE INDEX lookbacks_by ON lookbacks (who);
+
+/// Version [`V_DRAFTS`] (FLOW 4.1 做法 r3 §1-§3). `project_threads.collector` is `seat:<id>`;
+/// `set_by` the page that set it. A point's `state` is `decided`, `open` or `not_this_version`,
+/// its `source` `human_post`, `human_page` or `ai_suggest`; `post_id` and `quote` are the
+/// person's post and the words quoted from it (`human_post` only); `who` wrote the rev
+/// (`person` the page, `seat:<id>` a seat). A draft's `rows_json` is the rows aibd made, its
+/// `sha256` their hash; a lock's `id` is the draft's.
+const TABLES_DRAFTS: &str = "
+CREATE TABLE project_threads (
+    id        TEXT PRIMARY KEY,
+    project   TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    collector TEXT NOT NULL,
+    set_by    TEXT NOT NULL,
+    at        TEXT NOT NULL
+);
+CREATE INDEX project_threads_of ON project_threads (project);
+CREATE TABLE points (
+    id      TEXT NOT NULL,
+    rev     INTEGER NOT NULL,
+    project TEXT NOT NULL,
+    text    TEXT NOT NULL,
+    state   TEXT NOT NULL,
+    source  TEXT NOT NULL,
+    post_id TEXT,
+    quote   TEXT,
+    who     TEXT NOT NULL,
+    at      TEXT NOT NULL,
+    PRIMARY KEY (id, rev)
+);
+CREATE INDEX points_of ON points (project);
+CREATE TABLE drafts (
+    id        TEXT PRIMARY KEY,
+    project   TEXT NOT NULL,
+    version   INTEGER NOT NULL,
+    rows_json TEXT NOT NULL,
+    sha256    TEXT NOT NULL,
+    made_at   TEXT NOT NULL,
+    journaled INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (project, version)
+);
+CREATE TABLE draft_locks (
+    id        TEXT PRIMARY KEY,
+    project   TEXT NOT NULL,
+    version   INTEGER NOT NULL,
+    sha256    TEXT NOT NULL,
+    who       TEXT NOT NULL,
+    at        TEXT NOT NULL,
+    journaled INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE point_puts (
+    id        TEXT PRIMARY KEY,
+    project   TEXT NOT NULL,
+    point     TEXT NOT NULL,
+    rev       INTEGER NOT NULL,
+    at        TEXT NOT NULL,
+    journaled INTEGER NOT NULL DEFAULT 0
+);
 ";
 
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
@@ -554,7 +627,31 @@ const SENDBACK_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 21] = [
+const TALK_COLS: &[&str] = &["id", "project", "thread_id", "collector", "set_by", "at"];
+const POINT_COLS: &[&str] = &[
+    "id", "rev", "project", "text", "state", "source", "post_id", "quote", "who", "at",
+];
+const DRAFT_COLS: &[&str] = &[
+    "id",
+    "project",
+    "version",
+    "rows_json",
+    "sha256",
+    "made_at",
+    "journaled",
+];
+const LOCK_COLS: &[&str] = &[
+    "id",
+    "project",
+    "version",
+    "sha256",
+    "who",
+    "at",
+    "journaled",
+];
+const PUT_COLS: &[&str] = &["id", "project", "point", "rev", "at", "journaled"];
+
+pub(crate) const APPEND_ONLY: [AppendOnly; 26] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -681,6 +778,36 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 21] = [
         key: "id = NEW.id",
         since: V_LOOKBACKS,
     },
+    AppendOnly {
+        table: "project_threads",
+        cols: TALK_COLS,
+        key: "id = NEW.id",
+        since: V_DRAFTS,
+    },
+    AppendOnly {
+        table: "points",
+        cols: POINT_COLS,
+        key: "id = NEW.id AND rev = NEW.rev",
+        since: V_DRAFTS,
+    },
+    AppendOnly {
+        table: "drafts",
+        cols: DRAFT_COLS,
+        key: "id = NEW.id OR (project = NEW.project AND version = NEW.version)",
+        since: V_DRAFTS,
+    },
+    AppendOnly {
+        table: "draft_locks",
+        cols: LOCK_COLS,
+        key: "id = NEW.id",
+        since: V_DRAFTS,
+    },
+    AppendOnly {
+        table: "point_puts",
+        cols: PUT_COLS,
+        key: "id = NEW.id",
+        since: V_DRAFTS,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -799,6 +926,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < V_LOOKBACKS {
         lookbacks_step(tx)?;
     }
+    // FLOW 4.1: its own step, after 7 to 9 (a file below 9 gets those first)
+    if from < V_DRAFTS {
+        tx.execute_batch(TABLES_DRAFTS)?;
+        triggers_of(tx, V_DRAFTS)?;
+    }
     Ok(())
 }
 
@@ -902,10 +1034,16 @@ pub enum FlowTable {
     Marks,
     /// A seat's 回頭看單 (version 9, [`V_LOOKBACKS`]).
     Lookbacks,
+    /// A draft made (version [`V_DRAFTS`]).
+    Drafts,
+    /// A draft confirmed and locked (version [`V_DRAFTS`]).
+    DraftLocks,
+    /// A point or its next rev written (version [`V_DRAFTS`], 18992 4.1 r1 L1).
+    PointPuts,
 }
 
 impl FlowTable {
-    pub const ALL: [FlowTable; 10] = [
+    pub const ALL: [FlowTable; 13] = [
         FlowTable::Projects,
         FlowTable::Tickets,
         FlowTable::Steps,
@@ -916,6 +1054,9 @@ impl FlowTable {
         FlowTable::Names,
         FlowTable::Marks,
         FlowTable::Lookbacks,
+        FlowTable::Drafts,
+        FlowTable::DraftLocks,
+        FlowTable::PointPuts,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -930,6 +1071,9 @@ impl FlowTable {
             FlowTable::Names => "rulebook_names",
             FlowTable::Marks => "rulebook_marks",
             FlowTable::Lookbacks => "lookbacks",
+            FlowTable::Drafts => "drafts",
+            FlowTable::DraftLocks => "draft_locks",
+            FlowTable::PointPuts => "point_puts",
         }
     }
 }
@@ -2359,6 +2503,132 @@ fn setting_from(r: &Row<'_>) -> rusqlite::Result<SettingRow> {
     })
 }
 
+// ---- FLOW 4.1: the talk, its points and the draft (version V_DRAFTS) ----
+
+/// A point the person said is settled (已定).
+pub const POINT_DECIDED: &str = "decided";
+/// A point not settled yet (還沒定).
+pub const POINT_OPEN: &str = "open";
+/// A point left out of this version (這一版不做): not in the draft.
+pub const POINT_NOT_THIS: &str = "not_this_version";
+/// A point quoting the person's own post in the talk.
+pub const SOURCE_HUMAN_POST: &str = "human_post";
+/// A point the person wrote on the built-in page.
+pub const SOURCE_HUMAN_PAGE: &str = "human_page";
+/// An AI's own idea.
+pub const SOURCE_AI: &str = "ai_suggest";
+
+/// One row of `project_threads`: the project's thread and its collector from `at` on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TalkRow {
+    pub id: String,
+    pub project: String,
+    pub thread_id: String,
+    pub collector: String,
+    pub set_by: String,
+    pub at: String,
+}
+
+/// One rev of a point.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointRow {
+    pub id: String,
+    pub rev: i64,
+    pub project: String,
+    pub text: String,
+    pub state: String,
+    pub source: String,
+    pub post_id: Option<String>,
+    pub quote: Option<String>,
+    pub who: String,
+    pub at: String,
+}
+
+/// A point to write: `after` none is a new point (rev 1), else the rev the caller read (the
+/// new row is the next one). `row.rev` is not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewPoint {
+    pub row: PointRow,
+    pub after: Option<i64>,
+}
+
+/// One write of a point (18992 4.1 r1 L1): its own row, so its event can say a point moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointPutRow {
+    pub id: String,
+    pub project: String,
+    pub point: String,
+    pub rev: i64,
+    pub at: String,
+}
+
+/// The id of the put that wrote rev `rev` of point `point` (one a rev).
+pub fn point_put_id(point: &str, rev: i64) -> String {
+    format!("{point}:{rev}")
+}
+
+/// How a draft was locked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftLock {
+    pub who: String,
+    pub at: String,
+}
+
+/// One version of a project's draft and its lock, if it has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftRow {
+    pub id: String,
+    pub project: String,
+    pub version: i64,
+    pub rows_json: String,
+    pub sha256: String,
+    pub made_at: String,
+    pub lock: Option<DraftLock>,
+}
+
+/// What a draft is made of from the last revs of the points: its rows as JSON and their
+/// SHA-256 (aibd's; this crate hashes nothing).
+pub type DraftBuild = fn(&[PointRow]) -> (String, String);
+
+/// Why a write of the talk, a point or a draft was refused. Nothing is written, and nothing is
+/// kept under the request's key (each is of the moment: the same key may pass later).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TalkRefused {
+    ProjectMissing,
+    /// The project has no talk yet.
+    NoTalk,
+    /// The project has its talk already: that row (the caller answers it, 一個專案只一條).
+    TalkThere(Box<TalkRow>),
+    /// The sender is not the project's collector now.
+    NotCollector,
+    PointMissing,
+    /// The point moved on since the caller read it: its rev now.
+    PointStale(i64),
+    /// The page agrees only to an AI's idea (its last rev `ai_suggest`).
+    NotAnAiPoint,
+    /// A seat sends the next rev of a row the person wrote last (the page's own row, or an AI's
+    /// idea the person agreed to): the person's decision is the person's (afb95 r1 M1).
+    PersonRow,
+    /// The same post and quote is a settled point already: its id.
+    AlreadyPoint(String),
+    DraftMissing,
+    /// The version is not the latest, or its hash is not the one sent (確認時看的不是最新那版).
+    DraftChanged,
+    /// Locked already.
+    DraftLocked,
+}
+
+/// What a write of the talk, a point or a draft did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Put<T> {
+    New(T),
+    /// The same key with the same body was answered before: that answer, nothing written.
+    Replayed(String),
+    /// The same key with another body: nothing written (`idem_conflict`).
+    Conflict,
+    Refused(TalkRefused),
+}
+
 const SPAN_SELECT: &str = "SELECT id, run, cell, who, kind, start_at, last_alive, end_at, ms, \
                            estimated, result FROM spans";
 
@@ -3035,6 +3305,121 @@ fn insert_call(tx: &Transaction<'_>, c: &ReviewCall) -> rusqlite::Result<usize> 
         "INSERT INTO review_calls (unit, cell, round, step, at) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![c.unit, c.cell, c.round, c.step, c.at],
     )
+}
+
+fn insert_talk(tx: &Transaction<'_>, t: &TalkRow) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO project_threads (id, project, thread_id, collector, set_by, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![t.id, t.project, t.thread_id, t.collector, t.set_by, t.at],
+    )
+}
+
+const TALK_SELECT: &str =
+    "SELECT id, project, thread_id, collector, set_by, at FROM project_threads";
+
+fn talk_from(r: &Row<'_>) -> rusqlite::Result<TalkRow> {
+    Ok(TalkRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        thread_id: r.get(2)?,
+        collector: r.get(3)?,
+        set_by: r.get(4)?,
+        at: r.get(5)?,
+    })
+}
+
+/// The project's talk in force: its last row.
+fn talk_in(c: &Connection, project: &str) -> rusqlite::Result<Option<TalkRow>> {
+    c.query_row(
+        &format!("{TALK_SELECT} WHERE project = ?1 ORDER BY rowid DESC LIMIT 1"),
+        params![project],
+        talk_from,
+    )
+    .optional()
+}
+
+const POINT_SELECT: &str = "SELECT p.id, p.rev, p.project, p.text, p.state, p.source, p.post_id, \
+                            p.quote, p.who, p.at FROM points p";
+
+fn point_from(r: &Row<'_>) -> rusqlite::Result<PointRow> {
+    Ok(PointRow {
+        id: r.get(0)?,
+        rev: r.get(1)?,
+        project: r.get(2)?,
+        text: r.get(3)?,
+        state: r.get(4)?,
+        source: r.get(5)?,
+        post_id: r.get(6)?,
+        quote: r.get(7)?,
+        who: r.get(8)?,
+        at: r.get(9)?,
+    })
+}
+
+/// The point's last rev.
+fn point_in(c: &Connection, id: &str) -> rusqlite::Result<Option<PointRow>> {
+    c.query_row(
+        &format!("{POINT_SELECT} WHERE p.id = ?1 ORDER BY p.rev DESC LIMIT 1"),
+        params![id],
+        point_from,
+    )
+    .optional()
+}
+
+/// The last rev of each point of the project, in the order the points were first written.
+fn points_in(c: &Connection, project: &str) -> rusqlite::Result<Vec<PointRow>> {
+    let mut st = c.prepare(&format!(
+        "{POINT_SELECT} WHERE p.project = ?1
+           AND p.rev = (SELECT MAX(q.rev) FROM points q WHERE q.id = p.id)
+         ORDER BY (SELECT MIN(f.rowid) FROM points f WHERE f.id = p.id)"
+    ))?;
+    let rows = st.query_map(params![project], point_from)?;
+    rows.collect()
+}
+
+const DRAFT_SELECT: &str = "SELECT d.id, d.project, d.version, d.rows_json, d.sha256, d.made_at, \
+                            l.who, l.at FROM drafts d LEFT JOIN draft_locks l ON l.id = d.id";
+
+fn draft_from(r: &Row<'_>) -> rusqlite::Result<DraftRow> {
+    let who: Option<String> = r.get(6)?;
+    let at: Option<String> = r.get(7)?;
+    Ok(DraftRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        version: r.get(2)?,
+        rows_json: r.get(3)?,
+        sha256: r.get(4)?,
+        made_at: r.get(5)?,
+        lock: who.zip(at).map(|(who, at)| DraftLock { who, at }),
+    })
+}
+
+fn draft_in(c: &Connection, project: &str, version: i64) -> rusqlite::Result<Option<DraftRow>> {
+    c.query_row(
+        &format!("{DRAFT_SELECT} WHERE d.project = ?1 AND d.version = ?2"),
+        params![project, version],
+        draft_from,
+    )
+    .optional()
+}
+
+/// The project's latest draft version (0: none yet).
+fn last_version_in(c: &Connection, project: &str) -> rusqlite::Result<i64> {
+    c.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM drafts WHERE project = ?1",
+        params![project],
+        |r| r.get(0),
+    )
+}
+
+/// The same key sent before, for the talk's writes: its first answer, or `Conflict`.
+fn replay_put<T>(c: &Connection, key: &ReqKey) -> rusqlite::Result<Option<Put<T>>> {
+    Ok(match seen_in(c, &key.who, &key.req_key)? {
+        None => None,
+        Some((kept_sha, answer)) if kept_sha == key.body_sha => Some(Put::Replayed(answer)),
+        Some(_) => Some(Put::Conflict),
+    })
 }
 
 fn side(p: &Path, suffix: &str) -> PathBuf {
@@ -4495,6 +4880,285 @@ impl FlowDb {
         let c = self.read()?;
         Ok(lookbacks_where(&c, "who", who)?)
     }
+
+    // ---- FLOW 4.1: the talk, its points and the draft (version V_DRAFTS) ----
+
+    /// The project's talk in force (its last row), if it has one.
+    pub fn talk(&self, project: &str) -> Result<Option<TalkRow>> {
+        let c = self.read()?;
+        Ok(talk_in(&c, project)?)
+    }
+
+    /// Write the project's talk once (一個專案只一條): a project with one already is
+    /// `TalkThere` with it, nothing written; `TalkRow::project` must be a project.
+    pub fn open_talk(
+        &self,
+        t: TalkRow,
+        key: ReqKey,
+        answer: fn(&TalkRow) -> String,
+    ) -> Result<Put<TalkRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay_put(&tx, &key)? {
+                return Ok(w);
+            }
+            if project_in(&tx, &t.project)?.is_none() {
+                return Ok(Put::Refused(TalkRefused::ProjectMissing));
+            }
+            if let Some(there) = talk_in(&tx, &t.project)? {
+                return Ok(Put::Refused(TalkRefused::TalkThere(Box::new(there))));
+            }
+            insert_talk(&tx, &t)?;
+            keep_in(&tx, &key, &answer(&t))?;
+            tx.commit()?;
+            Ok(Put::New(t))
+        })
+    }
+
+    /// Name another collector: a new row with the talk's own thread (`t.thread_id` is not
+    /// read). No talk yet: `NoTalk`.
+    pub fn set_collector(
+        &self,
+        mut t: TalkRow,
+        key: ReqKey,
+        answer: fn(&TalkRow) -> String,
+    ) -> Result<Put<TalkRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay_put(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(now) = talk_in(&tx, &t.project)? else {
+                return Ok(Put::Refused(TalkRefused::NoTalk));
+            };
+            t.thread_id = now.thread_id;
+            insert_talk(&tx, &t)?;
+            keep_in(&tx, &key, &answer(&t))?;
+            tx.commit()?;
+            Ok(Put::New(t))
+        })
+    }
+
+    /// Write a point, or its next rev. `collector`: the seat sending it, which must still be the
+    /// project's collector in this transaction (none: the page), and never writes the next rev
+    /// of a row whose last rev is the person's (`PersonRow`). A rev is written only on the
+    /// rev read (`PointStale` else); the page's 同意 (`ai_suggest` made `decided`) only on an
+    /// AI's idea; a settled point quoting a post and words another point already settles is
+    /// `AlreadyPoint` with that point's id.
+    pub fn put_point(
+        &self,
+        p: NewPoint,
+        collector: Option<String>,
+        key: ReqKey,
+        answer: fn(&PointRow) -> String,
+    ) -> Result<Put<PointRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay_put(&tx, &key)? {
+                return Ok(w);
+            }
+            let mut row = p.row;
+            let Some(talk) = talk_in(&tx, &row.project)? else {
+                return Ok(Put::Refused(TalkRefused::NoTalk));
+            };
+            let from_seat = collector.is_some();
+            if collector.is_some_and(|s| s != talk.collector) {
+                return Ok(Put::Refused(TalkRefused::NotCollector));
+            }
+            row.rev = 1;
+            if let Some(read) = p.after {
+                let now = point_in(&tx, &row.id)?.filter(|n| n.project == row.project);
+                let Some(now) = now else {
+                    return Ok(Put::Refused(TalkRefused::PointMissing));
+                };
+                if now.rev != read {
+                    return Ok(Put::Refused(TalkRefused::PointStale(now.rev)));
+                }
+                // afb95 r1 M1: a seat changes or drops no row the person wrote last
+                if from_seat && now.who == PERSON {
+                    return Ok(Put::Refused(TalkRefused::PersonRow));
+                }
+                let agrees = row.source == SOURCE_AI && row.state == POINT_DECIDED;
+                if agrees && now.source != SOURCE_AI {
+                    return Ok(Put::Refused(TalkRefused::NotAnAiPoint));
+                }
+                row.rev = now.rev + 1;
+            } else if point_in(&tx, &row.id)?.is_some() {
+                return Ok(Put::Refused(TalkRefused::PointMissing));
+            }
+            if row.state == POINT_DECIDED && row.source == SOURCE_HUMAN_POST {
+                let same = points_in(&tx, &row.project)?.into_iter().find(|o| {
+                    o.id != row.id
+                        && o.state == POINT_DECIDED
+                        && o.post_id == row.post_id
+                        && o.quote == row.quote
+                });
+                if let Some(o) = same {
+                    return Ok(Put::Refused(TalkRefused::AlreadyPoint(o.id)));
+                }
+            }
+            tx.execute(
+                "INSERT INTO points (id, rev, project, text, state, source, post_id, quote, who,
+                                     at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    row.id,
+                    row.rev,
+                    row.project,
+                    row.text,
+                    row.state,
+                    row.source,
+                    row.post_id,
+                    row.quote,
+                    row.who,
+                    row.at
+                ],
+            )?;
+            // 18992 4.1 r1 L1: the put's own row, whose event tells the page to read again
+            tx.execute(
+                "INSERT INTO point_puts (id, project, point, rev, at, journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+                params![
+                    point_put_id(&row.id, row.rev),
+                    row.project,
+                    row.id,
+                    row.rev,
+                    row.at
+                ],
+            )?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Put::New(row))
+        })
+    }
+
+    /// The last rev of each point of the project, in the order the points were first written.
+    pub fn points(&self, project: &str) -> Result<Vec<PointRow>> {
+        let c = self.read()?;
+        Ok(points_in(&c, project)?)
+    }
+
+    /// Every rev of a point, oldest first (an old rev stays readable).
+    pub fn point_revs(&self, id: &str) -> Result<Vec<PointRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{POINT_SELECT} WHERE p.id = ?1 ORDER BY p.rev"))?;
+        let rows = st.query_map(params![id], point_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Make the project's next draft version from the last rev of each point, as `build` makes
+    /// its rows (`journaled` 0: its event follows). `d.version`, `rows_json` and `sha256` are
+    /// not read; `d.lock` neither.
+    pub fn make_draft(
+        &self,
+        mut d: DraftRow,
+        key: ReqKey,
+        build: DraftBuild,
+        answer: fn(&DraftRow) -> String,
+    ) -> Result<Put<DraftRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay_put(&tx, &key)? {
+                return Ok(w);
+            }
+            if project_in(&tx, &d.project)?.is_none() {
+                return Ok(Put::Refused(TalkRefused::ProjectMissing));
+            }
+            let points = points_in(&tx, &d.project)?;
+            (d.rows_json, d.sha256) = build(&points);
+            d.version = last_version_in(&tx, &d.project)? + 1;
+            d.lock = None;
+            tx.execute(
+                "INSERT INTO drafts (id, project, version, rows_json, sha256, made_at, journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+                params![d.id, d.project, d.version, d.rows_json, d.sha256, d.made_at],
+            )?;
+            keep_in(&tx, &key, &answer(&d))?;
+            tx.commit()?;
+            Ok(Put::New(d))
+        })
+    }
+
+    /// Lock the project's draft `version` (`journaled` 0: its event follows), only while it is
+    /// the latest version and its hash is `sha256` (`DraftChanged` else); once (`DraftLocked`).
+    pub fn lock_draft(
+        &self,
+        project: String,
+        version: i64,
+        sha256: String,
+        lock: DraftLock,
+        key: ReqKey,
+        answer: fn(&DraftRow) -> String,
+    ) -> Result<Put<DraftRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay_put(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(mut d) = draft_in(&tx, &project, version)? else {
+                return Ok(Put::Refused(TalkRefused::DraftMissing));
+            };
+            if d.lock.is_some() {
+                return Ok(Put::Refused(TalkRefused::DraftLocked));
+            }
+            if last_version_in(&tx, &project)? != version || d.sha256 != sha256 {
+                return Ok(Put::Refused(TalkRefused::DraftChanged));
+            }
+            tx.execute(
+                "INSERT INTO draft_locks (id, project, version, sha256, who, at, journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+                params![d.id, d.project, d.version, d.sha256, lock.who, lock.at],
+            )?;
+            d.lock = Some(lock);
+            keep_in(&tx, &key, &answer(&d))?;
+            tx.commit()?;
+            Ok(Put::New(d))
+        })
+    }
+
+    /// Every version of the project's draft with its lock, oldest first.
+    pub fn drafts(&self, project: &str) -> Result<Vec<DraftRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{DRAFT_SELECT} WHERE d.project = ?1 ORDER BY d.version"))?;
+        let rows = st.query_map(params![project], draft_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// One version of the project's draft.
+    pub fn draft(&self, project: &str, version: i64) -> Result<Option<DraftRow>> {
+        let c = self.read()?;
+        Ok(draft_in(&c, project, version)?)
+    }
+
+    /// A draft by its id (its event; a lock has the draft's id).
+    pub fn draft_by_id(&self, id: &str) -> Result<Option<DraftRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{DRAFT_SELECT} WHERE d.id = ?1"),
+            params![id],
+            draft_from,
+        )
+        .optional()?)
+    }
+
+    /// One write of a point by its id ([`point_put_id`]).
+    pub fn point_put(&self, id: &str) -> Result<Option<PointPutRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            "SELECT id, project, point, rev, at FROM point_puts WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok(PointPutRow {
+                    id: r.get(0)?,
+                    project: r.get(1)?,
+                    point: r.get(2)?,
+                    rev: r.get(3)?,
+                    at: r.get(4)?,
+                })
+            },
+        )
+        .optional()?)
+    }
 }
 
 impl Drop for FlowDb {
@@ -5219,6 +5883,7 @@ mod tests {
         .expect("back to version 1");
         c.execute_batch(DROP_V4).expect("no version 4 tables");
         c.execute_batch(DROP_V6).expect("no version 6 table");
+        c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -5468,6 +6133,7 @@ mod tests {
         .expect("back to version 2");
         c.execute_batch(DROP_V4).expect("no version 4 tables");
         c.execute_batch(DROP_V6).expect("no version 6 table");
+        c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -5746,6 +6412,20 @@ mod tests {
         DROP TRIGGER lookbacks_no_update; DROP TRIGGER lookbacks_no_delete;
         DROP TRIGGER lookbacks_no_reuse; DROP TABLE lookbacks;";
 
+    /// What a file below [`V_DRAFTS`] does not have (FLOW 4.1); every older-file test takes it
+    /// away with the older versions' tables.
+    const DROP_DRAFTS: &str = "
+        DROP TRIGGER project_threads_no_update; DROP TRIGGER project_threads_no_delete;
+        DROP TRIGGER project_threads_no_reuse; DROP TABLE project_threads;
+        DROP TRIGGER points_no_update; DROP TRIGGER points_no_delete;
+        DROP TRIGGER points_no_reuse; DROP TABLE points;
+        DROP TRIGGER drafts_no_update; DROP TRIGGER drafts_no_delete;
+        DROP TRIGGER drafts_no_reuse; DROP TABLE drafts;
+        DROP TRIGGER draft_locks_no_update; DROP TRIGGER draft_locks_no_delete;
+        DROP TRIGGER draft_locks_no_reuse; DROP TABLE draft_locks;
+        DROP TRIGGER point_puts_no_update; DROP TRIGGER point_puts_no_delete;
+        DROP TRIGGER point_puts_no_reuse; DROP TABLE point_puts;";
+
     fn mark(id: &str, state: &str, since_ms: i64) -> ResourceMark {
         ResourceMark {
             id: id.into(),
@@ -5795,6 +6475,7 @@ mod tests {
         assert!(refused(c.execute("DELETE FROM item_needs", [])));
         c.execute_batch(DROP_V4).expect("drop");
         c.execute_batch(DROP_V6).expect("drop 6");
+        c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -5951,6 +6632,7 @@ mod tests {
         assert!(refused(c.execute("DELETE FROM item_sendbacks", [])));
         c.execute_batch(DROP_V5).expect("drop");
         c.execute_batch(DROP_V6).expect("drop 6");
+        c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -6106,6 +6788,7 @@ mod tests {
         ));
         assert!(refused(c.execute("DELETE FROM ticket_checks", [])));
         c.execute_batch(DROP_V6).expect("drop");
+        c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -6185,6 +6868,7 @@ mod tests {
         assert!(refused(c.execute("UPDATE rulebooks SET name = 'x'", [])));
         assert!(refused(c.execute("DELETE FROM dev_flow_settings", [])));
         c.execute_batch(DROP_V7).expect("drop 7");
+        c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -6338,6 +7022,7 @@ mod tests {
         drop(db);
         let c = raw(&p);
         c.execute_batch(DROP_V7).expect("drop 7 and 8");
+        c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -6560,6 +7245,7 @@ mod tests {
         drop(db);
         let c = raw(&p);
         c.execute_batch(DROP_LOOKBACKS).expect("drop");
+        c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -6576,5 +7262,228 @@ mod tests {
             "reason: rows_changed"
         );
         assert!(db.lookbacks_of("i1").expect("read").is_empty());
+    }
+
+    // ---- FLOW 4.1: the talk, its points and the draft (version V_DRAFTS) ----
+
+    // DS1 (4.1 §4, 18992 r1 N1) a version 6 file opens at V_DRAFTS with the four tables and
+    // their triggers, its rows kept, versions 7 to 9's tables made on the way
+    #[test]
+    fn a_version_6_file_comes_to_the_drafts_version_with_its_rows() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("k1", "h1"))
+            .expect("create");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_V7).expect("no 7 to 9 tables");
+        c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.pragma_update(None, "user_version", 6).expect("back to 6");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, V_DRAFTS, "reason: not_upgraded");
+        assert_eq!(FLOW_SCHEMA, V_DRAFTS);
+        assert_eq!(table_cols(&c, "rulebook_versions"), VERSION_COLS);
+        assert_eq!(table_cols(&c, "review_calls"), CALL_COLS);
+        assert_eq!(table_cols(&c, "lookbacks"), LOOKBACK_COLS);
+        assert_eq!(table_cols(&c, "project_threads"), TALK_COLS);
+        assert_eq!(table_cols(&c, "points"), POINT_COLS);
+        assert_eq!(table_cols(&c, "drafts"), DRAFT_COLS);
+        assert_eq!(table_cols(&c, "draft_locks"), LOCK_COLS);
+        for t in ["project_threads", "points", "drafts", "draft_locks"] {
+            let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
+            assert!(reuse.contains("append_only"), "reason: no_reuse_trigger {t}");
+        }
+        assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
+        assert!(db.talk("p1").expect("talk").is_none());
+    }
+
+    fn talk_row(id: &str, collector: &str) -> TalkRow {
+        TalkRow {
+            id: id.into(),
+            project: "p1".into(),
+            thread_id: "t_00112233aabbccdd".into(),
+            collector: collector.into(),
+            set_by: "page:1".into(),
+            at: "t".into(),
+        }
+    }
+
+    fn talk_done(t: &TalkRow) -> String {
+        t.id.clone()
+    }
+
+    fn draft_built(points: &[PointRow]) -> (String, String) {
+        let ids: Vec<&str> = points.iter().map(|p| p.id.as_str()).collect();
+        (ids.join(","), format!("sha-{}", ids.len()))
+    }
+
+    fn draft_done(d: &DraftRow) -> String {
+        d.id.clone()
+    }
+
+    // DS2 (4.1 §2, §3, R14) points, talks, drafts and locks are only added; a draft is locked once
+    #[test]
+    fn talk_points_and_drafts_are_only_added_and_a_draft_locks_once() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("kp", "hp"))
+            .expect("project");
+        let w = db.open_talk(talk_row("pt1", "seat:a"), key("t1", "t1"), talk_done);
+        assert!(matches!(w.expect("talk"), Put::New(_)));
+        let again = db.open_talk(talk_row("pt2", "seat:b"), key("t2", "t2"), talk_done);
+        match again.expect("again") {
+            Put::Refused(TalkRefused::TalkThere(t)) => assert_eq!(t.id, "pt1"),
+            other => panic!("reason: second_talk {other:?}"),
+        }
+        let made = db.make_draft(
+            DraftRow {
+                id: "dd1".into(),
+                project: "p1".into(),
+                version: 0,
+                rows_json: String::new(),
+                sha256: String::new(),
+                made_at: "t".into(),
+                lock: None,
+            },
+            key("d1", "d1"),
+            draft_built,
+            draft_done,
+        );
+        let made = match made.expect("make") {
+            Put::New(d) => d,
+            other => panic!("reason: not_made {other:?}"),
+        };
+        assert_eq!((made.version, made.sha256.as_str()), (1, "sha-0"));
+        let lock = DraftLock {
+            who: "person".into(),
+            at: "t".into(),
+        };
+        let first = db.lock_draft(
+            "p1".into(),
+            1,
+            "sha-0".into(),
+            lock.clone(),
+            key("l1", "l1"),
+            draft_done,
+        );
+        assert!(matches!(first.expect("lock"), Put::New(_)));
+        let second = db.lock_draft(
+            "p1".into(),
+            1,
+            "sha-0".into(),
+            lock,
+            key("l2", "l2"),
+            draft_done,
+        );
+        assert_eq!(second.expect("again"), Put::Refused(TalkRefused::DraftLocked));
+        drop(db);
+        let c = raw(&p);
+        c.execute(
+            "INSERT INTO points (id, rev, project, text, state, source, post_id, quote, who, at)
+             VALUES ('pp1', 1, 'p1', 'x', 'open', 'ai_suggest', NULL, NULL, 'seat:a', 't')",
+            [],
+        )
+        .expect("point");
+        assert!(refused(c.execute("UPDATE points SET text = 'y'", [])));
+        assert!(refused(c.execute("DELETE FROM points", [])));
+        assert!(refused(c.execute(
+            "INSERT OR REPLACE INTO points (id, rev, project, text, state, source, post_id,
+                                            quote, who, at)
+             VALUES ('pp1', 1, 'p1', 'z', 'open', 'ai_suggest', NULL, NULL, 'seat:a', 't')",
+            []
+        )));
+        assert!(refused(c.execute("UPDATE project_threads SET collector = 'b'", [])));
+        assert!(refused(c.execute("UPDATE drafts SET rows_json = 'x'", [])));
+        assert!(refused(c.execute("DELETE FROM draft_locks", [])));
+        assert!(refused(c.execute(
+            "INSERT INTO draft_locks (id, project, version, sha256, who, at, journaled)
+             VALUES ('dd1', 'p1', 1, 'sha-0', 'person', 't2', 0)",
+            []
+        )));
+    }
+
+    // ---- the versions after 6, merged (18992 N1, aeb5c 3.2.3 M1) ----
+
+    // 18992 N1: each version after 6 has its own name and number, rising in the order the steps
+    // run, and FLOW_SCHEMA is the last; two branches taking one number turns this red
+    #[test]
+    fn the_named_versions_rise_and_flow_schema_is_the_last() {
+        let named = [6, V_RULEBOOKS, V_RULEBOOK_OF, V_LOOKBACKS, V_DRAFTS];
+        for w in named.windows(2) {
+            assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
+        }
+        let last = named.iter().max();
+        assert_eq!(last, Some(&FLOW_SCHEMA), "reason: schema_not_the_last");
+        for t in &APPEND_ONLY {
+            let known = t.since <= 6 || named.contains(&t.since);
+            assert!(known, "reason: since_not_a_named_version {}", t.table);
+        }
+        let src = include_str!("flow.rs");
+        let step = |n: &str| src.find(&format!("    if from < {n} {{\n")).expect(n);
+        let names = ["V_RULEBOOKS", "V_RULEBOOK_OF", "V_LOOKBACKS", "V_DRAFTS"];
+        let at = names.map(step);
+        for w in at.windows(2) {
+            assert!(w[0] < w[1], "reason: steps_out_of_order");
+        }
+    }
+
+    /// A file made as version `to` (7 or 8) made it: version 6's file, then only the steps up to
+    /// `to`, run here as `migrate` runs them, so the built-in rulebooks of those steps are in it.
+    fn file_at(p: &Path, to: i64) {
+        let db = open_at(p);
+        with_item(&db);
+        drop(db);
+        let mut c = raw(p);
+        c.execute_batch(DROP_V7).expect("no 7 to 9 tables");
+        c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        let tx = c.transaction().expect("tx");
+        tx.execute_batch(TABLES_V7).expect("7");
+        triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
+        builtin_rulebooks(&tx).expect("7 rows");
+        if to >= V_RULEBOOK_OF {
+            tx.execute_batch(TABLES_V8).expect("8");
+            triggers_of(&tx, V_RULEBOOK_OF).expect("8 triggers");
+            builtin_more(&tx).expect("8 rows");
+        }
+        tx.pragma_update(None, "user_version", to).expect("set");
+        tx.commit().expect("commit");
+    }
+
+    // aeb5c 3.2.3 M1: a file that has 2.1's (7) or 2.2's (8) rulebook tables already comes to
+    // FLOW_SCHEMA with every table and its triggers, its rows kept and no built-in written twice
+    #[test]
+    fn a_file_with_the_rulebook_tables_comes_to_the_last_version_with_every_table() {
+        for to in [V_RULEBOOKS, V_RULEBOOK_OF] {
+            let d = tempfile::tempdir().expect("tempdir");
+            let p = d.path().join(FLOW_FILE);
+            file_at(&p, to);
+            let db = open_at(&p);
+            let c = raw(&p);
+            let v: i64 = c
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .expect("version");
+            assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded from {to}");
+            for t in &APPEND_ONLY {
+                let name = t.table;
+                assert_eq!(table_cols(&c, name), t.cols, "reason: table {name} {to}");
+                let reuse = trigger_sql(&c, &format!("{name}_no_reuse"));
+                assert!(reuse.contains("append_only"), "reason: no_reuse {name}");
+            }
+            let books: i64 = c
+                .query_row("SELECT COUNT(*) FROM rulebook_versions", [], |r| r.get(0))
+                .expect("count");
+            assert_eq!(books, 3, "reason: builtin_written_twice from {to}");
+            let kept = db.item("i1").expect("read");
+            assert!(kept.is_some(), "reason: rows_lost from {to}");
+            assert!(db.lookbacks_of("i1").expect("read").is_empty());
+            assert!(db.talk("p1").expect("talk").is_none());
+        }
     }
 }

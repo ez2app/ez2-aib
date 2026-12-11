@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="dev-flow.css">
 <script src="dropguard.js" defer></script>
 <script src="dev-flow.js" defer></script>
+<script src="dev-flow-talk.js" defer></script>
 </head>
 <body>
 <!-- FLOW 1.1b(做法 r2 第 6 節):AI 開發流程外掛的頁,從外掛頁打開(左邊選單不加);只用 /api/v1,字由 dev-flow.js 依語系填 -->
@@ -78,6 +79,47 @@
         <button type="submit" class="k g" id="dfAddGo">加入</button>
       </div>
     </form>
+  </section>
+  <!-- 乙段 4.1(做法 r3):從談話到草稿。左邊談話(專案的一個串),右邊整理,下面草稿;字由 dev-flow-talk.js 依語系填 -->
+  <section class="dfsec dftalk" id="dfTalk" hidden>
+    <h2 id="dfTalkHead">討論</h2>
+    <div class="dfmsg" id="dfTalkMsg" role="alert" hidden></div>
+    <form class="dfform" id="dfTalkOpen" hidden>
+      <p class="dfempty" id="dfTalkNone"></p>
+      <ul class="dfrows" id="dfTalkSeats"></ul>
+      <div class="dfbtns"><button type="submit" class="k g" id="dfTalkGo">開始討論</button></div>
+    </form>
+    <div class="dftwo" id="dfTalkBody" hidden>
+      <div class="dfside">
+        <ol class="dfrows dfposts" id="dfPosts"></ol>
+        <form class="dfform dfsay" id="dfSay">
+          <label class="dflab" for="dfSayText" id="dfSayLab">說一句</label>
+          <textarea class="dfin dfta" id="dfSayText" rows="2" spellcheck="false"></textarea>
+          <div class="dfbtns"><button type="submit" class="k g" id="dfSayGo">送出</button></div>
+        </form>
+      </div>
+      <div class="dfside">
+        <h2 id="dfPointsHead">整理</h2>
+        <div class="dfline dfcoll">
+          <span class="dfempty" id="dfCollector"></span>
+          <select class="dfsel" id="dfCollectorSel"></select>
+          <button type="button" class="k" id="dfCollectorGo">改由這位收整理</button>
+        </div>
+        <p class="dfempty" id="dfPointsEmpty" hidden></p>
+        <ol class="dfrows" id="dfPoints"></ol>
+        <form class="dfform dfsay" id="dfMine">
+          <label class="dflab" for="dfMineText" id="dfMineLab">加一條已定的</label>
+          <div class="dfline">
+            <input class="dfin" id="dfMineText" type="text" autocomplete="off" spellcheck="false">
+            <button type="submit" class="k" id="dfMineGo">加入</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <div class="dfdraft" id="dfDraft" hidden>
+      <div class="dfbtns"><button type="button" class="k g" id="dfMake">整理成草稿</button></div>
+      <div class="dfdrafts" id="dfDrafts"></div>
+    </div>
   </section>
 </main>
 </div>
