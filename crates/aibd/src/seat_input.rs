@@ -244,6 +244,11 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::assign::ADD,
     crate::assign::REMOVE,
     crate::dev_flow::CREATE,
+    crate::dev_flow_api::ITEM_ADD,
+    crate::dev_flow_api::ITEM_EDIT,
+    crate::dev_flow_api::TICKET_FILE,
+    crate::dev_flow_api::ITEM_ASSIGN,
+    crate::dev_flow_api::ACCEPT,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -527,6 +532,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     "page_only",
                     "an AI Dev Flow project is created from the built-in page only",
                 );
+            }
+            // FLOW 1.2 (做法 r3 §2, afb95 L1): a seat's token files its own tickets and nothing
+            // else of AI Dev Flow (dev_flow_api::who_may); the seat is the token's
+            if crate::dev_flow_api::is_flow_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_api::seat_act(st, seat, body).await;
             }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
@@ -2115,6 +2132,25 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::dev_flow::create_act(st, Caller::Page(page), body).await;
+        }
+        // FLOW 1.2 (做法 r3 §2, afb95 L1): AI Dev Flow's other page acts, from the built-in page
+        // in this pairing only as the project's create
+        Some(
+            crate::dev_flow_api::ITEM_ADD
+            | crate::dev_flow_api::ITEM_EDIT
+            | crate::dev_flow_api::TICKET_FILE
+            | crate::dev_flow_api::ITEM_ASSIGN
+            | crate::dev_flow_api::ACCEPT,
+        ) => {
+            let flow_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if flow_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_api::page_act(st, page, body).await;
         }
         // N-workspace: the event slots' two writes. The 待人決策 list is Andy's decision ledger,
         // part of the plan like the assignments and the tree (5d33a REVIEW-ws-slots ca4a2458 M2):

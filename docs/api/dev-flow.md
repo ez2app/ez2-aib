@@ -1,13 +1,26 @@
 # AI Dev Flow API (`ai-dev-flow`, API 1)
 
-FLOW 1.1 part 1 (做法 r2). The built-in plugin `ai-dev-flow`; the code is `crates/aibd/src/dev_flow.rs`.
+FLOW 1.1 part 1 (做法 r2) and 1.2 (做法 r3). The built-in plugin `ai-dev-flow`; the code is `crates/aibd/src/dev_flow.rs` (projects) and `crates/aibd/src/dev_flow_api.rs` (items, tickets, roles, the verdict).
 
-This file is a contract: a route or act listed here must exist in aibd (`dev_flow::tests::every_route_and_act_in_the_doc_exists`). Entries are only added, never taken away or renamed.
+This file is a contract: a route, an act and an act's field listed here must exist in aibd (`dev_flow::tests::every_route_and_act_in_the_doc_exists`, `dev_flow_api::tests::every_route_act_and_field_in_the_doc_exists`). Entries are only added, never taken away or renamed; a field added to an act is not a break.
 
 ## Who may call
 
-- The two reads: a confirmed paired page or the start-up token (a seat's token is refused by the guard).
-- The act: a confirmed page paired on the built-in page in this pairing only. A user folder page, a pairing carried over an update and a seat's token get 403 `page_only`.
+- The reads: a confirmed paired page or the start-up token (a seat's token is refused by the guard).
+- The acts, one fixed table (`dev_flow_api::who_may`):
+
+| Act | The built-in page in this pairing | A seat's token |
+|---|---|---|
+| `act dev_flow_project_create` | yes | 403 `page_only` |
+| `act dev_flow_item_add` | yes | 403 `page_only` |
+| `act dev_flow_item_edit` | yes | 403 `page_only` |
+| `act dev_flow_ticket_file` | yes (the author is `person`) | only on an item it is named on: a claim or a done when it writes the item, a review when it reviews it; else 403 `not_assigned` |
+| `act dev_flow_item_assign` | yes | 403 `page_only` |
+| `act dev_flow_accept` | yes (`ok` and `not_ok`) | 403 `page_only` |
+
+- A user folder page and a pairing carried over an update get 403 `page_only` on every act.
+- A host seat's and a site seat's token are refused before this by their own closed lists (no `dev_flow_*` act on either).
+- The seat is the token's: a `seat_id` in a body is not read.
 
 ## Answers every route and the act share
 
@@ -16,7 +29,7 @@ This file is a contract: a route or act listed here must exist in aibd (`dev_flo
 | 409 | `plugin_off` | the plugin is switched off |
 | 503 | `dev_flow_unavailable` | `<data>/dev-flow.sqlite` did not open at start; `message` is the reason (empty file, no version, damaged, written by a newer AIB) |
 
-A refusal is `{code, message, request_id}`. `GET /api/v1/version` has `capabilities.ai_dev_flow = {"api": 1}` only while the plugin is on.
+A refusal is `{code, message, request_id}`. `GET /api/v1/version` has `capabilities.ai_dev_flow = {"api": 1, "reads": [route, ...], "acts": [act, ...]}` only while the plugin is on; the page reads it, not the version.
 
 ## A project
 
@@ -45,10 +58,95 @@ The project, or 404 `not_found`.
 
 ### `act dev_flow_project_create`
 
-Body: `{"type": "dev_flow_project_create", "name": text, "idem_key": text}`; no other key (400 `unknown_field`).
+Body: `{"type": "dev_flow_project_create", "name": text, "idem_key": text}`; no other key (400 `unknown_field`). Fields: `field dev_flow_project_create.type`, `field dev_flow_project_create.name`, `field dev_flow_project_create.idem_key`.
 
 - `name`: 1-200 characters, no space at either end, no control or direction character (400 `name`).
 - `idem_key`: 1-64 printable ASCII characters (400 `idem_key`).
 - 200 `{"project": project}`.
 - The same caller with the same `idem_key` and the same body: the first answer again, nothing written. Another body: 409 `idem_conflict`.
-- It writes the event `dev_flow.project.created` (aggregate `dev_flow_project`, the project's id, sequence 1, `event_id` `dev-flow:projects:<id>`, payload `{"project_id": id}`). The name is never in the event.
+- It writes the event `dev_flow.project.created` (see Events). The name is never in the event.
+
+## An item
+
+| Field | Type | |
+|---|---|---|
+| `id` | text | `dfi_` and 16 hex digits |
+| `project` | text | its project's id |
+| `parent` | text or null | the item it is under; null under the project |
+| `level` | number | 1 under the project, at most 3 |
+| `ord` | number | its place among its siblings, from 1 |
+| `name` | text | 1-200 characters |
+| `how_to_test` | text | 1-4000 characters, lines allowed |
+| `est_min` | number or null | expected minutes, 1-10000 |
+| `skip_at`, `skip_why` | text or null | |
+| `ruleset` | text or null | null: the project's |
+| `rev` | number | 1 when added, one more each edit |
+
+## A ticket
+
+`{id, project, item, kind, who, body, at}`. `id` is `dft_` and 16 hex digits; `kind` is `claim`, `done`, `review` or `verdict`; `who` is the seat's id, or `person` for the page; `body` is text (a verdict's is the JSON text `{"verdict", "done_ticket", "done_ticket_sha256"}`). A ticket's body is an AI's words: the page shows it as plain text only.
+
+## A role
+
+`{id, item, role, seat, active, set_by, at}`: `role` is `write` or `review`; rows are only added. The seats in a role are each seat's last row in it, when that row is `active`. Several seats may review one item.
+
+## Routes past a project
+
+### `GET /api/v1/dev-flow/items/{id}`
+
+`{"item": item, "cell": text or null, "ruleset": text, "tickets": [the last 20 tickets], "roles": {"write": [seat, ...], "review": [seat, ...]}}`, or 404 `not_found`.
+
+### `GET /api/v1/dev-flow/items/{id}/tickets`
+
+`{"tickets": [ticket, ...]}`, in the order filed.
+
+### `GET /api/v1/dev-flow/items/{id}/steps`
+
+`{"steps": [{id, item, from, to, ruleset, ruleset_version, ticket, prompt, at}, ...]}`, in the order written.
+
+### `GET /api/v1/dev-flow/items/{id}/spans`
+
+`{"spans": [{id, run, cell, who, kind, start_at, last_alive, end_at, ms, estimated, result}, ...]}` of the run `task:<id>`, in the order written.
+
+## Acts past a project
+
+Every act takes `idem_key` (1-64 printable ASCII characters), kept per caller: the page's key and a seat's are never each other's. The same caller with the same key and body gets the first answer again and nothing is written; another body is 409 `idem_conflict`. Kept under the key: a write done, and a refusal that says the request is wrong (`revision_mismatch`, `too_deep`, `reviewer_is_author`, `reviewer_is_writer`). Not kept: a refusal of the moment (`not_found`, `not_assigned`, `no_done_ticket`, `content_changed`) and anything the owner's window says. A key no act takes is 400 `unknown_field`.
+
+### `act dev_flow_item_add`
+
+Fields: `field dev_flow_item_add.type`, `field dev_flow_item_add.project`, `field dev_flow_item_add.parent` (optional), `field dev_flow_item_add.name`, `field dev_flow_item_add.how_to_test`, `field dev_flow_item_add.est_min` (optional), `field dev_flow_item_add.idem_key`. 200 `{"item": item}`; 404 `not_found` (no such project or parent); 400 `too_deep` (under an item of level 3), `name`, `how_to_test`, `est_min`.
+
+### `act dev_flow_item_edit`
+
+Fields: `field dev_flow_item_edit.type`, `field dev_flow_item_edit.item`, `field dev_flow_item_edit.rev`, `field dev_flow_item_edit.name`, `field dev_flow_item_edit.how_to_test`, `field dev_flow_item_edit.est_min`, `field dev_flow_item_edit.idem_key`; at least one of name, how_to_test and est_min. 200 `{"item": item}`; 409 `revision_mismatch` with `expected_revision` (the rev now).
+
+### `act dev_flow_ticket_file`
+
+Fields: `field dev_flow_ticket_file.type`, `field dev_flow_ticket_file.item`, `field dev_flow_ticket_file.kind` (`claim`, `done` or `review`), `field dev_flow_ticket_file.body` (1-16384 bytes), `field dev_flow_ticket_file.idem_key`. 200 `{"ticket": ticket}`; 403 `not_assigned`; 409 `no_done_ticket` (a review with no done ticket), `reviewer_is_author` (a review by the seat that filed the latest done ticket: seat ids are compared, which keeps code and flow from mistakes and is no guard against an AI).
+
+### `act dev_flow_item_assign`
+
+Fields: `field dev_flow_item_assign.type`, `field dev_flow_item_assign.item`, `field dev_flow_item_assign.role` (`write` or `review`), `field dev_flow_item_assign.seat`, `field dev_flow_item_assign.cancel` (optional, true takes the seat off), `field dev_flow_item_assign.idem_key`. 200 `{"role": role}`; 409 `reviewer_is_writer` (a seat named to review the item it writes, or the other way).
+
+### `act dev_flow_accept`
+
+Fields: `field dev_flow_accept.type`, `field dev_flow_accept.item`, `field dev_flow_accept.verdict` (`ok` or `not_ok`), `field dev_flow_accept.ticket` (the resend only), `field dev_flow_accept.idem_key`. No other key: the page names no done ticket and no hash (400 `unknown_field`).
+
+- The verdict is on the item's latest done ticket, which aibd finds itself; 409 `no_done_ticket` when there is none.
+- `not_ok`: 200 `{"ticket": verdict}`, no window.
+- `ok`: the owner's OS window only (owner check `dev_flow.accept`, category ProjectRuling). The first send is 202 `{"done": false, "ticket", "reason": "owner_check_pending", "sha8", "words", "object", "wait_event": "owner.answer"}` and is kept nowhere. The page waits for the `owner.answer` event on `/api/v1/events/stream` (no polling) and sends the same body with `ticket`; the key's hash leaves `ticket` out, so it is the same request. Then 200 `{"ticket": verdict}`, once.
+- The window binds `{item, verdict: "ok", done_ticket_sha256}`, the whole SHA-256 of the latest done ticket, made again by aibd on the resend: a done ticket filed in between is 409 `content_changed`, nothing written; pressed again, the window shows the new one. The window's object is `驗收通過 · 完成單 <first 8 of the hash> · <project · item>`: aibd's words and the 8 characters first, the names cleaned and cut to 40 characters after them. The ticket's text is never in the window.
+- The window's own ends: 403 with owner_ok's word (`pair_touch_busy`, `pair_touch_cooling`, `pair_touch_limited`, `owner_check_unavailable`), 403 `denied`, 403 `expired`; none is kept under the key.
+- No window on this machine (Linux has none; the owner check's switch off): 403 `owner_check_unavailable`, nothing changes. On Linux the verdict `ok` cannot be given.
+
+## Events
+
+On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`).
+
+| Event | Payload |
+|---|---|
+| `dev_flow.project.created` | `{"project_id"}` |
+| `dev_flow.ticket.filed` | `{"project_id", "item_id", "ticket_id", "kind", "at"}` (a verdict too, `kind` `verdict`) |
+| `dev_flow.step.moved` | `{"project_id", "item_id", "step_id", "from", "to", "at"}` |
+
+Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing and naming on items writes no event.

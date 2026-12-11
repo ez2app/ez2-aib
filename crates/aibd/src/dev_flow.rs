@@ -19,10 +19,15 @@
 //! 18992 L1). A write that meets the same `event_id` counts as there; any other failure (a
 //! sequence conflict among them) is logged and the row waits for the next start. Payloads carry
 //! ids only (R32): a project's name stays in the local file.
+//!
+//! FLOW 1.2 (做法 r3 §3, 18992 L1): every event of a project, its tickets' and step moves'
+//! too, is on one aggregate, `dev-flow:project:<id>` ([`aggregate_of`]), and takes the next
+//! sequence of the main database ([`Store::append_next`]); this file keeps none. The items,
+//! tickets, roles and the verdict are [`crate::dev_flow_api`]'s.
 
 use crate::api::AppState;
 use crate::guard::{request_id, Caller};
-use aib_core::flowrec::event::PROJECT_CREATED;
+use aib_core::flowrec::event::{PROJECT_CREATED, STEP_MOVED, TICKET_FILED};
 use aib_store::flow::{Created, FlowDb, FlowTable, NewProject, ProjectRow, Request, Unjournaled};
 use aib_store::{NewEvent, Store, StoreError};
 use axum::extract::Path as UrlPath;
@@ -45,6 +50,9 @@ pub const CAPABILITY: &str = "ai_dev_flow";
 pub const API: u32 = 1;
 /// The main database's `aggregate_type` of a project's events.
 pub const AGGREGATE_PROJECT: &str = "dev_flow_project";
+/// A project's `aggregate_id` is this and its id (做法 r3 §3: never a bare id another
+/// aggregate could have).
+pub const AGGREGATE_PREFIX: &str = "dev-flow:project:";
 /// Where a new project starts.
 pub const STATION_FIRST: &str = "draft";
 /// The rules a project follows until rulesets come (2.2).
@@ -84,10 +92,15 @@ pub(crate) fn plugin_on() -> bool {
     crate::plugins_page::builtin_on(&h, PLUGIN)
 }
 
-/// `capabilities.ai_dev_flow` on the version body while the plugin is on (做法 r2 M2).
+/// `capabilities.ai_dev_flow` on the version body while the plugin is on (做法 r2 M2): the
+/// API's version, its reads and its acts (1.2 做法 r3 §4).
 pub fn add_capability(v: &mut Value, switched_on: bool) {
     if switched_on {
-        v["capabilities"][CAPABILITY] = json!({ "api": API });
+        v["capabilities"][CAPABILITY] = json!({
+            "api": API,
+            "reads": crate::dev_flow_api::READS,
+            "acts": crate::dev_flow_api::ACTS,
+        });
     }
 }
 
@@ -131,7 +144,7 @@ enum Journaled {
     Marked,
     /// Its event was written, then the row marked.
     Written,
-    /// A table whose events come later (tickets, steps: 1.2): left as it is.
+    /// No row left to make its event of (its item gone): left as it is.
     NotYet,
 }
 
@@ -144,20 +157,47 @@ pub struct Reconciled {
     pub later: usize,
 }
 
-fn project_event(id: &str, at: &str) -> NewEvent {
+/// A project's `aggregate_id` in the main database.
+pub fn aggregate_of(project: &str) -> String {
+    format!("{AGGREGATE_PREFIX}{project}")
+}
+
+/// One event of `project`'s aggregate; [`Store::append_next`] gives it its sequence (1 here
+/// is what a project's first event has).
+fn flow_event(
+    table: FlowTable,
+    id: &str,
+    project: &str,
+    kind: &str,
+    at: &str,
+    payload: Value,
+) -> NewEvent {
     NewEvent {
-        event_id: aib_store::flow::event_id(FlowTable::Projects, id),
+        event_id: aib_store::flow::event_id(table, id),
         aggregate_type: AGGREGATE_PROJECT.into(),
-        aggregate_id: id.to_owned(),
+        aggregate_id: aggregate_of(project),
         sequence: 1,
-        event_type: PROJECT_CREATED.into(),
+        event_type: kind.into(),
         correlation_id: None,
         occurred_at: at.to_owned(),
-        payload: json!({ "project_id": id }),
+        payload,
     }
 }
 
-/// The event of an unmarked row, if its table has one in this version.
+fn project_event(id: &str, at: &str) -> NewEvent {
+    let payload = json!({ "project_id": id });
+    flow_event(
+        FlowTable::Projects,
+        id,
+        id,
+        PROJECT_CREATED,
+        at,
+        payload,
+    )
+}
+
+/// The event of an unmarked row (ids, kind, cells and time only, R32); none when the row is
+/// gone or its item is.
 fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent>> {
     match row.table {
         FlowTable::Projects => {
@@ -167,8 +207,52 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
             };
             Ok(Some(project_event(&row.id, &at)))
         }
-        // their events come with 1.2; nothing in this version writes these rows
-        FlowTable::Tickets | FlowTable::Steps => Ok(None),
+        FlowTable::Tickets => {
+            let Some(t) = db.ticket(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": t.project,
+                "item_id": t.item,
+                "ticket_id": t.id,
+                "kind": t.kind,
+                "at": t.at,
+            });
+            let ev = flow_event(
+                row.table,
+                &t.id,
+                &t.project,
+                TICKET_FILED,
+                &t.at,
+                payload,
+            );
+            Ok(Some(ev))
+        }
+        FlowTable::Steps => {
+            let Some(s) = db.step(&row.id)? else {
+                return Ok(None);
+            };
+            let Some(item) = db.item(&s.item)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": item.project,
+                "item_id": s.item,
+                "step_id": s.id,
+                "from": s.from_cell,
+                "to": s.to_cell,
+                "at": s.at,
+            });
+            let ev = flow_event(
+                row.table,
+                &s.id,
+                &item.project,
+                STEP_MOVED,
+                &s.at,
+                payload,
+            );
+            Ok(Some(ev))
+        }
     }
 }
 
@@ -182,7 +266,7 @@ fn journal_row(db: &FlowDb, store: &Store, row: &Unjournaled) -> aib_store::Resu
     let Some(ev) = event_of(db, row)? else {
         return Ok(Journaled::NotYet);
     };
-    match store.append(vec![ev]) {
+    match store.append_next(ev) {
         Ok(_) => {}
         // not found, then found on write: the event is there (its id is fixed)
         Err(e) if e.is_event_id_taken() => {}
@@ -190,6 +274,23 @@ fn journal_row(db: &FlowDb, store: &Store, row: &Unjournaled) -> aib_store::Resu
     }
     db.mark_journaled(row.table, row.id.clone())?;
     Ok(Journaled::Written)
+}
+
+/// A row just written: its event now; when that fails the row stays unmarked and the next
+/// start writes it.
+pub(crate) fn journal_new(db: &FlowDb, store: &Store, table: FlowTable, id: &str) {
+    let un = Unjournaled {
+        table,
+        id: id.to_owned(),
+    };
+    if let Err(e) = journal_row(db, store, &un) {
+        tracing::warn!(
+            table = table.as_str(),
+            id = %id,
+            error = %e,
+            "dev-flow row's event not written"
+        );
+    }
 }
 
 /// At start: every unmarked row's event, once. A row that fails is logged and left for the
@@ -219,14 +320,18 @@ pub fn reconcile(db: &FlowDb, store: &Store) -> aib_store::Result<Reconciled> {
 
 /// A refusal: `{code, message, request_id}` with its status.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Refused {
-    status: StatusCode,
-    code: &'static str,
-    message: String,
+pub(crate) struct Refused {
+    pub(crate) status: StatusCode,
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
 }
 
 impl Refused {
-    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Refused {
+    pub(crate) fn new(
+        status: StatusCode,
+        code: &'static str,
+        message: impl Into<String>,
+    ) -> Refused {
         Refused {
             status,
             code,
@@ -234,7 +339,7 @@ impl Refused {
         }
     }
 
-    fn into_response(self) -> Response {
+    pub(crate) fn into_response(self) -> Response {
         (
             self.status,
             Json(json!({ "code": self.code, "message": self.message, "request_id": request_id() })),
@@ -243,7 +348,7 @@ impl Refused {
     }
 }
 
-type Answer = Result<Value, Refused>;
+pub(crate) type Answer = Result<Value, Refused>;
 
 fn answer(a: Answer) -> Response {
     match a {
@@ -260,7 +365,7 @@ fn unavailable(reason: String) -> Refused {
     }
 }
 
-fn read_failed(e: StoreError) -> Refused {
+pub(crate) fn read_failed(e: StoreError) -> Refused {
     tracing::warn!(error = %e, "dev-flow file not read");
     Refused::new(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -269,7 +374,7 @@ fn read_failed(e: StoreError) -> Refused {
     )
 }
 
-fn not_finished() -> Refused {
+pub(crate) fn not_finished() -> Refused {
     Refused::new(
         StatusCode::INTERNAL_SERVER_ERROR,
         "internal",
@@ -278,7 +383,7 @@ fn not_finished() -> Refused {
 }
 
 /// The plugin on and the file open, in that order.
-fn gate(on: bool, opened: Opened) -> Result<Arc<FlowDb>, Refused> {
+pub(crate) fn gate(on: bool, opened: Opened) -> Result<Arc<FlowDb>, Refused> {
     if !on {
         return Err(Refused::new(
             StatusCode::CONFLICT,
@@ -361,13 +466,13 @@ struct CreateBody {
 }
 
 /// A name as shown: 1–[`NAME_MAX`] characters, trimmed, no control or direction character.
-fn name_ok(s: &str) -> bool {
+pub(crate) fn name_ok(s: &str) -> bool {
     let n = s.chars().count();
     let odd = |c: char| c.is_control() || aib_plugin::info::is_direction_control(c);
     (1..=NAME_MAX).contains(&n) && s.trim() == s && !s.chars().any(odd)
 }
 
-fn idem_ok(k: &str) -> bool {
+pub(crate) fn idem_ok(k: &str) -> bool {
     (1..=IDEM_MAX).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_graphic())
 }
 
@@ -412,13 +517,13 @@ fn parse_create(body: &Value) -> Result<CreateBody, Refused> {
 }
 
 /// SHA-256 of the body as JSON with its keys in order (serde_json's map is sorted).
-fn body_sha(body: &Value) -> String {
+pub(crate) fn body_sha(body: &Value) -> String {
     let d = Sha256::digest(body.to_string().as_bytes());
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The act, blocking: `who` is the caller's key, `id` the new project's id if one is made.
-fn create_answer(
+pub(crate) fn create_answer(
     on: bool,
     opened: Opened,
     store: &Store,
@@ -489,6 +594,13 @@ pub async fn create_act(st: AppState, c: Caller, body: Value) -> Response {
     answer(got.unwrap_or_else(|_| Err(not_finished())))
 }
 
+/// Whether the project create takes every key of `body` (the contract test of
+/// `docs/api/dev-flow.md`).
+#[cfg(test)]
+pub(crate) fn create_takes(body: &Value) -> bool {
+    !matches!(parse_create(body), Err(r) if r.code == "unknown_field")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -538,7 +650,7 @@ mod tests {
 
     fn created_events(h: &Here, id: &str) -> usize {
         h.store
-            .events_of(id, 0, 10)
+            .events_of(&aggregate_of(id), 0, 10)
             .expect("events")
             .iter()
             .filter(|e| e.event_type == PROJECT_CREATED)
@@ -618,8 +730,12 @@ mod tests {
         assert_eq!((r.status, r.code), (StatusCode::NOT_FOUND, "not_found"));
         // its event, ids only, and the row marked
         assert_eq!(created_events(&h, "dfp_1"), 1);
-        let ev = h.store.events_of("dfp_1", 0, 10).expect("events");
+        let ev = h
+            .store
+            .events_of("dev-flow:project:dfp_1", 0, 10)
+            .expect("events");
         assert_eq!(ev[0].event_id, "dev-flow:projects:dfp_1");
+        assert_eq!(ev[0].sequence, 1);
         assert_eq!(ev[0].payload, json!({ "project_id": "dfp_1" }));
         assert!(h.db.unjournaled().expect("unjournaled").is_empty());
     }
@@ -752,7 +868,10 @@ mod tests {
         assert!(off["capabilities"].get(CAPABILITY).is_none());
         let mut on = base.clone();
         add_capability(&mut on, true);
-        assert_eq!(on["capabilities"][CAPABILITY], json!({ "api": 1 }));
+        let cap = &on["capabilities"][CAPABILITY];
+        assert_eq!(cap["api"], 1);
+        assert_eq!(cap["reads"], json!(crate::dev_flow_api::READS));
+        assert_eq!(cap["acts"], json!(crate::dev_flow_api::ACTS));
     }
 
     /// 做法 r2 L1: the act is the built-in page's in this pairing; a user folder page and a

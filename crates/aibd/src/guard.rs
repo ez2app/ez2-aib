@@ -50,6 +50,12 @@ pub const NODE_ASSIGNMENTS: &str = "/api/v1/nodes/{id}/assignments";
 /// types, `crate::dev_flow`).
 pub const DEV_FLOW_PROJECTS: &str = "/api/v1/dev-flow/projects";
 pub const DEV_FLOW_PROJECT: &str = "/api/v1/dev-flow/projects/{id}";
+/// FLOW 1.2 (做法 r3 §2): one item, its tickets, its step moves and its time (reads;
+/// `crate::dev_flow_api`).
+pub const DEV_FLOW_ITEM: &str = "/api/v1/dev-flow/items/{id}";
+pub const DEV_FLOW_ITEM_TICKETS: &str = "/api/v1/dev-flow/items/{id}/tickets";
+pub const DEV_FLOW_ITEM_STEPS: &str = "/api/v1/dev-flow/items/{id}/steps";
+pub const DEV_FLOW_ITEM_SPANS: &str = "/api/v1/dev-flow/items/{id}/spans";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -144,6 +150,10 @@ pub const ROUTES: &[&str] = &[
     NODE_ASSIGNMENTS,
     DEV_FLOW_PROJECTS,
     DEV_FLOW_PROJECT,
+    DEV_FLOW_ITEM,
+    DEV_FLOW_ITEM_TICKETS,
+    DEV_FLOW_ITEM_STEPS,
+    DEV_FLOW_ITEM_SPANS,
     NODES_PLAN,
     NODE,
     HOSTS,

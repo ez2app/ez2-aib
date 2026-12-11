@@ -207,6 +207,24 @@ impl Store {
         })
     }
 
+    /// Append one event as the next of its aggregate: its `sequence` is read in the same
+    /// transaction (the one given is not used). FLOW 1.2 做法 r3 §3 (18992 L1): AI Dev Flow's
+    /// events take their sequence from this database, never from its own file.
+    pub fn append_next(&self, mut event: NewEvent) -> Result<i64> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let last: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(sequence), 0) FROM events WHERE aggregate_id = ?1",
+                params![event.aggregate_id],
+                |r| r.get(0),
+            )?;
+            event.sequence = last + 1;
+            let seq = insert_event(&tx, &event)?;
+            tx.commit()?;
+            Ok(seq)
+        })
+    }
+
     /// Events with `global_seq > cursor`, oldest first, at most `limit`.
     pub fn events_after(&self, cursor: i64, limit: u32) -> Result<Vec<StoredEvent>> {
         let c = self.read()?;

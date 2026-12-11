@@ -106,8 +106,9 @@ pub fn router(state: AppState, guard_cfg: Arc<GuardConfig>) -> Router {
 /// never mounted).
 pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
     use guard::{
-        ACT, ASSIGNMENTS, BRAINS, BRAIN_CANDIDATES, CONTACTS, DEV_FLOW_PROJECT, DEV_FLOW_PROJECTS,
-        DOC, EVENTS, EVENTS_STREAM, FLOWS, GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN,
+        ACT, ASSIGNMENTS, BRAINS, BRAIN_CANDIDATES, CONTACTS, DEV_FLOW_ITEM, DEV_FLOW_ITEM_SPANS,
+        DEV_FLOW_ITEM_STEPS, DEV_FLOW_ITEM_TICKETS, DEV_FLOW_PROJECT, DEV_FLOW_PROJECTS, DOC,
+        EVENTS, EVENTS_STREAM, FLOWS, GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN,
         NODE_ASSIGNMENTS, NODE_PREVIEW_TREE, NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE,
         PAIR_CODES, PAIR_CONFIRM, PAIR_NEXT, PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM,
         PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, PREFS, PREVIEW, PREVIEW_DRYRUN,
@@ -164,6 +165,10 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         USAGE => get(crate::usage::list).fallback(nope),
         DEV_FLOW_PROJECTS => get(crate::dev_flow::list).fallback(nope),
         DEV_FLOW_PROJECT => get(crate::dev_flow::one).fallback(nope),
+        DEV_FLOW_ITEM => get(crate::dev_flow_api::item).fallback(nope),
+        DEV_FLOW_ITEM_TICKETS => get(crate::dev_flow_api::tickets).fallback(nope),
+        DEV_FLOW_ITEM_STEPS => get(crate::dev_flow_api::steps).fallback(nope),
+        DEV_FLOW_ITEM_SPANS => get(crate::dev_flow_api::spans).fallback(nope),
         SEAT => get(seats::get_one).delete(seats::archive).fallback(nope),
         SEAT_TREE => get(crate::tree_read::tree).fallback(nope),
         SEAT_TREE_LOG => get(crate::tree_read::log).fallback(nope),

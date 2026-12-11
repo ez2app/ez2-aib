@@ -29,6 +29,11 @@
 //! for each [`FlowDb::unjournaled`] row's event in `events` first and only writes it when it is
 //! not there (18992 L1: one check, no second layer).
 //!
+//! **Version 2** (FLOW 1.2 做法 r3 §2B): `item_roles`, who writes and who reviews an item, only
+//! added (a change is a cancelling row and a new one), with the same three triggers. A version 1
+//! file is brought up in one transaction when it opens; a new file is built through the same
+//! steps ([`migrate`]).
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -40,7 +45,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = 1;
+pub const FLOW_SCHEMA: i64 = 2;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -118,12 +123,30 @@ CREATE TABLE spans (
 CREATE UNIQUE INDEX spans_one_open ON spans (who) WHERE end_at IS NULL;
 ";
 
+/// Version 2 (FLOW 1.2 做法 r3 §2B, aeb5c L3): who writes and who reviews an item. A row is
+/// `active` 1 (named) or 0 (cancelled); the list in force is each (item, role, seat)'s last row
+/// that is active. `set_by` is the person's page that set it.
+const TABLES_V2: &str = "
+CREATE TABLE item_roles (
+    id     TEXT PRIMARY KEY,
+    item   TEXT NOT NULL,
+    role   TEXT NOT NULL,
+    seat   TEXT NOT NULL,
+    active INTEGER NOT NULL,
+    set_by TEXT NOT NULL,
+    at     TEXT NOT NULL
+);
+CREATE INDEX item_roles_of ON item_roles (item, role, seat);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
     pub(crate) table: &'static str,
     pub(crate) cols: &'static [&'static str],
     key: &'static str,
+    /// The version that made the table (its triggers are made in the same step).
+    since: i64,
 }
 
 const TICKET_COLS: &[&str] = &[
@@ -149,22 +172,32 @@ const STEP_COLS: &[&str] = &[
     "journaled",
 ];
 const REQUEST_COLS: &[&str] = &["who", "req_key", "body_sha", "answer", "at"];
+const ROLE_COLS: &[&str] = &["id", "item", "role", "seat", "active", "set_by", "at"];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 3] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 4] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
         key: "id = NEW.id",
+        since: 1,
     },
     AppendOnly {
         table: "steps",
         cols: STEP_COLS,
         key: "id = NEW.id",
+        since: 1,
     },
     AppendOnly {
         table: "requests",
         cols: REQUEST_COLS,
         key: "who = NEW.who AND req_key = NEW.req_key",
+        since: 1,
+    },
+    AppendOnly {
+        table: "item_roles",
+        cols: ROLE_COLS,
+        key: "id = NEW.id",
+        since: 2,
     },
 ];
 
@@ -234,12 +267,27 @@ fn span_rules_sql() -> String {
     sql
 }
 
-fn schema(tx: &Transaction<'_>) -> rusqlite::Result<()> {
-    tx.execute_batch(TABLES_V1)?;
-    for t in &APPEND_ONLY {
+/// The append-only triggers of the tables version `v` made.
+fn triggers_of(tx: &Transaction<'_>, v: i64) -> rusqlite::Result<()> {
+    for t in APPEND_ONLY.iter().filter(|t| t.since == v) {
         tx.execute_batch(&append_only_sql(t))?;
     }
-    tx.execute_batch(&span_rules_sql())
+    Ok(())
+}
+
+/// Bring a file at version `from` (0: a new one) to [`FLOW_SCHEMA`], one version after the
+/// other, inside the caller's transaction; the caller writes `user_version`.
+fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
+    if from < 1 {
+        tx.execute_batch(TABLES_V1)?;
+        triggers_of(tx, 1)?;
+        tx.execute_batch(&span_rules_sql())?;
+    }
+    if from < 2 {
+        tx.execute_batch(TABLES_V2)?;
+        triggers_of(tx, 2)?;
+    }
+    Ok(())
 }
 
 /// Why [`FlowDb::open`] did not open the file. Every refusal leaves the file as it was.
@@ -412,6 +460,230 @@ pub enum SpanWrite {
     NotOpen,
 }
 
+/// `tickets.who` of a ticket the person filed from the page (FLOW 1.2 做法 r3 §2B: 本人).
+pub const PERSON: &str = "person";
+/// How deep an item sits under its project at most (a small item 1, a task 2, one more).
+pub const ITEM_LEVEL_MAX: i64 = 3;
+
+/// A ticket's kind. A verdict is the person's 對 / 不對 on the latest done ticket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TicketKind {
+    Claim,
+    Done,
+    Review,
+    Verdict,
+}
+
+impl TicketKind {
+    pub const ALL: [TicketKind; 4] = [
+        TicketKind::Claim,
+        TicketKind::Done,
+        TicketKind::Review,
+        TicketKind::Verdict,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TicketKind::Claim => "claim",
+            TicketKind::Done => "done",
+            TicketKind::Review => "review",
+            TicketKind::Verdict => "verdict",
+        }
+    }
+
+    /// The kind written as `word`; none for a word this build does not write.
+    pub fn parse(word: &str) -> Option<TicketKind> {
+        TicketKind::ALL.into_iter().find(|k| k.as_str() == word)
+    }
+}
+
+/// A seat's part in an item: it writes it, or it reviews it (several seats may review one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Write,
+    Review,
+}
+
+impl Role {
+    pub const ALL: [Role; 2] = [Role::Write, Role::Review];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Write => "write",
+            Role::Review => "review",
+        }
+    }
+
+    /// The role written as `word`; none for another word.
+    pub fn parse(word: &str) -> Option<Role> {
+        Role::ALL.into_iter().find(|r| r.as_str() == word)
+    }
+}
+
+/// Who files a ticket: the person from the page, or a seat as its token says (never as a
+/// request's body says).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Filer {
+    Person,
+    Seat(String),
+}
+
+impl Filer {
+    /// What `tickets.who` holds for this filer.
+    pub fn who(&self) -> &str {
+        match self {
+            Filer::Person => PERSON,
+            Filer::Seat(seat) => seat.as_str(),
+        }
+    }
+}
+
+/// One item (a small item or a task) of a project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemRow {
+    pub id: String,
+    pub project: String,
+    pub parent: Option<String>,
+    pub level: i64,
+    pub ord: i64,
+    pub name: String,
+    pub how_to_test: String,
+    pub est_min: Option<i64>,
+    pub skip_at: Option<String>,
+    pub skip_why: Option<String>,
+    pub ruleset: Option<String>,
+    pub extra_rules: Option<String>,
+    pub rev: i64,
+}
+
+/// A new item: under its project, or under `parent` one level deeper; last of its siblings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewItem {
+    pub id: String,
+    pub project: String,
+    pub parent: Option<String>,
+    pub name: String,
+    pub how_to_test: String,
+    pub est_min: Option<i64>,
+}
+
+/// An item changed if it is still at `rev`; a field left empty stays as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemEdit {
+    pub id: String,
+    pub rev: i64,
+    pub name: Option<String>,
+    pub how_to_test: Option<String>,
+    pub est_min: Option<i64>,
+}
+
+/// One ticket as the file holds it (`kind` as written, so a newer kind still reads).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketRow {
+    pub id: String,
+    pub project: String,
+    pub item: String,
+    pub kind: String,
+    pub who: String,
+    pub body: String,
+    pub at: String,
+}
+
+/// A ticket to file on `item`; its project and author come from the file and the filer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewTicket {
+    pub id: String,
+    pub item: String,
+    pub kind: TicketKind,
+    pub body: String,
+    pub at: String,
+}
+
+/// One step move.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepRow {
+    pub id: String,
+    pub item: String,
+    pub from_cell: String,
+    pub to_cell: String,
+    pub ruleset: String,
+    pub ruleset_version: i64,
+    pub ticket: Option<String>,
+    pub prompt: String,
+    pub at: String,
+}
+
+/// One row of `item_roles`: a seat named in (`active`) or taken off (not) a role of an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleRow {
+    pub id: String,
+    pub item: String,
+    pub role: String,
+    pub seat: String,
+    pub active: bool,
+    pub set_by: String,
+    pub at: String,
+}
+
+/// A role row to add.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewRole {
+    pub id: String,
+    pub item: String,
+    pub role: Role,
+    pub seat: String,
+    pub active: bool,
+    pub set_by: String,
+    pub at: String,
+}
+
+/// The request a write answers, before its answer is known: who sent it, its idempotency key,
+/// the hash of its body and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReqKey {
+    pub who: String,
+    pub req_key: String,
+    pub body_sha: String,
+    pub at: String,
+}
+
+/// Why a write of items, tickets or roles was refused. Nothing of the write is in the file;
+/// the request is, only when the caller's [`Keep`] keeps that refusal under its key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FlowRefused {
+    ProjectMissing,
+    ItemMissing,
+    /// The parent is at [`ITEM_LEVEL_MAX`] already.
+    TooDeep,
+    /// `rev` moved on since the caller read it (`revision_mismatch`): the rev now.
+    Stale(i64),
+    /// A seat filing on an item it is not named on in that role, or a verdict.
+    NotAssigned,
+    /// A review or a verdict with no done ticket to be about.
+    NoDoneTicket,
+    /// A review by whoever filed the latest done ticket.
+    ReviewerIsAuthor,
+    /// A seat named to review an item it writes, or to write one it reviews.
+    ReviewerIsWriter,
+    /// A verdict whose done ticket is no longer the latest.
+    DoneChanged,
+}
+
+/// What a write of items, tickets or roles did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wrote<T> {
+    New(T),
+    /// The same key with the same body was answered before: that answer, nothing written.
+    Replayed(String),
+    /// The same key with another body: nothing written (`idem_conflict`).
+    Conflict,
+    Refused(FlowRefused),
+}
+
+/// The caller's table of the refusals kept under the request's key: the answer to give again,
+/// or none (the key stays free for the same request later).
+pub type Keep = fn(&FlowRefused) -> Option<String>;
+
 const SPAN_SELECT: &str = "SELECT id, run, cell, who, kind, start_at, last_alive, end_at, ms, \
                            estimated, result FROM spans";
 
@@ -523,6 +795,162 @@ fn project_in(c: &Connection, id: &str) -> rusqlite::Result<Option<ProjectRow>> 
     .optional()
 }
 
+const ITEM_COLS: &str = "id, project, parent, level, ord, name, how_to_test, est_min, skip_at, \
+                         skip_why, ruleset, extra_rules, rev";
+
+fn item_from(r: &Row<'_>) -> rusqlite::Result<ItemRow> {
+    Ok(ItemRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        parent: r.get(2)?,
+        level: r.get(3)?,
+        ord: r.get(4)?,
+        name: r.get(5)?,
+        how_to_test: r.get(6)?,
+        est_min: r.get(7)?,
+        skip_at: r.get(8)?,
+        skip_why: r.get(9)?,
+        ruleset: r.get(10)?,
+        extra_rules: r.get(11)?,
+        rev: r.get(12)?,
+    })
+}
+
+fn item_in(c: &Connection, id: &str) -> rusqlite::Result<Option<ItemRow>> {
+    c.query_row(
+        &format!("SELECT {ITEM_COLS} FROM items WHERE id = ?1"),
+        params![id],
+        item_from,
+    )
+    .optional()
+}
+
+const TICKET_SELECT: &str = "SELECT id, project, item, kind, who, body, at FROM tickets";
+
+fn ticket_from(r: &Row<'_>) -> rusqlite::Result<TicketRow> {
+    Ok(TicketRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        item: r.get(2)?,
+        kind: r.get(3)?,
+        who: r.get(4)?,
+        body: r.get(5)?,
+        at: r.get(6)?,
+    })
+}
+
+fn ticket_in(c: &Connection, id: &str) -> rusqlite::Result<Option<TicketRow>> {
+    c.query_row(
+        &format!("{TICKET_SELECT} WHERE id = ?1"),
+        params![id],
+        ticket_from,
+    )
+    .optional()
+}
+
+/// The item's latest done ticket (the one a review or a verdict is about).
+fn latest_done_in(c: &Connection, item: &str) -> rusqlite::Result<Option<TicketRow>> {
+    c.query_row(
+        &format!("{TICKET_SELECT} WHERE item = ?1 AND kind = ?2 ORDER BY rowid DESC LIMIT 1"),
+        params![item, TicketKind::Done.as_str()],
+        ticket_from,
+    )
+    .optional()
+}
+
+fn insert_ticket(tx: &Transaction<'_>, t: &TicketRow) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO tickets (id, project, item, kind, who, body, at, journaled)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
+        params![t.id, t.project, t.item, t.kind, t.who, t.body, t.at],
+    )
+}
+
+const STEP_SELECT: &str = "SELECT id, item, from_cell, to_cell, ruleset, ruleset_version, \
+                           ticket, prompt, at FROM steps";
+
+fn step_from(r: &Row<'_>) -> rusqlite::Result<StepRow> {
+    Ok(StepRow {
+        id: r.get(0)?,
+        item: r.get(1)?,
+        from_cell: r.get(2)?,
+        to_cell: r.get(3)?,
+        ruleset: r.get(4)?,
+        ruleset_version: r.get(5)?,
+        ticket: r.get(6)?,
+        prompt: r.get(7)?,
+        at: r.get(8)?,
+    })
+}
+
+fn step_in(c: &Connection, id: &str) -> rusqlite::Result<Option<StepRow>> {
+    c.query_row(
+        &format!("{STEP_SELECT} WHERE id = ?1"),
+        params![id],
+        step_from,
+    )
+    .optional()
+}
+
+/// The seats named in `role` of `item` now: each (item, role, seat)'s last row, when it is
+/// active (aeb5c L3: several reviewers; a cancelled one is off the list).
+fn seats_in(c: &Connection, item: &str, role: Role) -> rusqlite::Result<Vec<String>> {
+    let mut st = c.prepare(
+        "SELECT r.seat FROM item_roles r
+         WHERE r.item = ?1 AND r.role = ?2 AND r.active = 1
+           AND r.rowid = (SELECT MAX(q.rowid) FROM item_roles q
+                          WHERE q.item = r.item AND q.role = r.role AND q.seat = r.seat)
+         ORDER BY r.rowid",
+    )?;
+    let rows = st.query_map(params![item, role.as_str()], |r| r.get::<_, String>(0))?;
+    rows.collect()
+}
+
+/// The body hash and answer kept under (who, key), if any (aeb5c L1: per caller).
+fn seen_in(
+    c: &Connection,
+    who: &str,
+    req_key: &str,
+) -> rusqlite::Result<Option<(String, String)>> {
+    c.query_row(
+        "SELECT body_sha, answer FROM requests WHERE req_key = ?2 AND who = ?1",
+        params![who, req_key],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+}
+
+/// The same key sent before: its first answer for the same body, `Conflict` for another.
+fn replay<T>(c: &Connection, key: &ReqKey) -> rusqlite::Result<Option<Wrote<T>>> {
+    Ok(match seen_in(c, &key.who, &key.req_key)? {
+        None => None,
+        Some((kept_sha, answer)) if kept_sha == key.body_sha => Some(Wrote::Replayed(answer)),
+        Some(_) => Some(Wrote::Conflict),
+    })
+}
+
+fn keep_in(tx: &Transaction<'_>, key: &ReqKey, answer: &str) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO requests (who, req_key, body_sha, answer, at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![key.who, key.req_key, key.body_sha, answer, key.at],
+    )
+}
+
+/// A refusal: written under the key only when `keep` keeps it, nothing else either way.
+fn refused<T>(
+    tx: Transaction<'_>,
+    key: &ReqKey,
+    keep: Keep,
+    why: FlowRefused,
+) -> Result<Wrote<T>> {
+    if let Some(answer) = keep(&why) {
+        keep_in(&tx, key, &answer)?;
+        tx.commit()?;
+    }
+    Ok(Wrote::Refused(why))
+}
+
 fn side(p: &Path, suffix: &str) -> PathBuf {
     let mut s = p.as_os_str().to_owned();
     s.push(suffix);
@@ -589,7 +1017,7 @@ fn create(
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     let tx = c.transaction()?;
-    schema(&tx)?;
+    migrate(&tx, 0)?;
     tx.pragma_update(None, "user_version", FLOW_SCHEMA)?;
     tx.commit()?;
     c.close().map_err(|(_, e)| e)?;
@@ -647,6 +1075,19 @@ fn configure(c: &Connection) -> rusqlite::Result<()> {
     c.busy_timeout(Duration::from_secs(5))
 }
 
+/// An older file (its version checked by [`probe`]) brought to [`FLOW_SCHEMA`] in one
+/// transaction before the writer starts: all of it, or the file as it was.
+fn upgrade(c: &mut Connection) -> rusqlite::Result<()> {
+    let at: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if at >= FLOW_SCHEMA {
+        return Ok(());
+    }
+    let tx = c.transaction()?;
+    migrate(&tx, at)?;
+    tx.pragma_update(None, "user_version", FLOW_SCHEMA)?;
+    tx.commit()
+}
+
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 
 /// AI Dev Flow's database: one writer thread, read connections per call.
@@ -672,6 +1113,7 @@ impl FlowDb {
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         configure(&conn)?;
+        upgrade(&mut conn)?;
         let (tx, rx) = mpsc::channel::<Job>();
         let writer = std::thread::Builder::new()
             .name("aib-dev-flow-writer".into())
@@ -881,6 +1323,329 @@ impl FlowDb {
         let mut st = c.prepare(&format!("{SPAN_SELECT} WHERE run = ?1 ORDER BY rowid"))?;
         let rows = st.query_map(params![run], span_from)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    // ---- FLOW 1.2: items, tickets, roles (做法 r3 §2, §2A, §2B) ----
+    //
+    // Each write below runs in one transaction with its request: the same (who, key) sent
+    // before is answered from `requests` and nothing is written; `answer` makes the text kept
+    // for a write that is done, `keep` says which refusals are kept too.
+
+    /// Add an item under its project (or one level under `parent`), last of its siblings; the
+    /// project's `tree_rev` moves on.
+    pub fn add_item(
+        &self,
+        it: NewItem,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ItemRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let project = project_in(&tx, &it.project)?;
+            if project.is_none() {
+                return refused(tx, &key, keep, FlowRefused::ProjectMissing);
+            }
+            let up = match &it.parent {
+                Some(p) => item_in(&tx, p)?,
+                None => None,
+            };
+            let level = match (&it.parent, up) {
+                (None, _) => 1,
+                (Some(_), Some(up)) if up.project == it.project => up.level + 1,
+                (Some(_), _) => return refused(tx, &key, keep, FlowRefused::ItemMissing),
+            };
+            if level > ITEM_LEVEL_MAX {
+                return refused(tx, &key, keep, FlowRefused::TooDeep);
+            }
+            let ord: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(ord), 0) + 1 FROM items WHERE project = ?1 AND parent IS ?2",
+                params![it.project, it.parent],
+                |r| r.get(0),
+            )?;
+            tx.execute(
+                &format!(
+                    "INSERT INTO items ({ITEM_COLS})
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, NULL, NULL, NULL, 1)"
+                ),
+                params![
+                    it.id,
+                    it.project,
+                    it.parent,
+                    level,
+                    ord,
+                    it.name,
+                    it.how_to_test,
+                    it.est_min
+                ],
+            )?;
+            tx.execute(
+                "UPDATE projects SET tree_rev = tree_rev + 1 WHERE id = ?1",
+                params![it.project],
+            )?;
+            let row = item_in(&tx, &it.id)?.ok_or(StoreError::Invalid("item not written"))?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// Change an item if it is still at `rev` (else `Stale` with the rev now).
+    pub fn edit_item(
+        &self,
+        e: ItemEdit,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ItemRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let found = item_in(&tx, &e.id)?;
+            let rev_now = match found {
+                Some(row) => row.rev,
+                None => return refused(tx, &key, keep, FlowRefused::ItemMissing),
+            };
+            if rev_now != e.rev {
+                return refused(tx, &key, keep, FlowRefused::Stale(rev_now));
+            }
+            tx.execute(
+                "UPDATE items SET name = COALESCE(?2, name),
+                                  how_to_test = COALESCE(?3, how_to_test),
+                                  est_min = COALESCE(?4, est_min), rev = rev + 1
+                 WHERE id = ?1",
+                params![e.id, e.name, e.how_to_test, e.est_min],
+            )?;
+            let row = item_in(&tx, &e.id)?.ok_or(StoreError::Invalid("item not written"))?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// File a claim, done or review ticket (`journaled` 0). A seat files a claim or a done only
+    /// on an item it is named to write, a review only on one it is named to review, never a
+    /// verdict (`NotAssigned`); a review needs a done ticket and is not by its author
+    /// (`ReviewerIsAuthor`: seat ids compared, so it guards against the flow's own mistakes,
+    /// not an AI that comes back as another seat; 做法 r3 §2B, R24).
+    pub fn file_ticket(
+        &self,
+        t: NewTicket,
+        filer: Filer,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&TicketRow) -> String + Send + 'static,
+    ) -> Result<Wrote<TicketRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let found = item_in(&tx, &t.item)?;
+            let Some(item) = found else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            if let Filer::Seat(seat) = &filer {
+                let named = match t.kind {
+                    TicketKind::Claim | TicketKind::Done => seats_in(&tx, &item.id, Role::Write)?,
+                    TicketKind::Review => seats_in(&tx, &item.id, Role::Review)?,
+                    TicketKind::Verdict => Vec::new(),
+                };
+                if !named.contains(seat) {
+                    return refused(tx, &key, keep, FlowRefused::NotAssigned);
+                }
+            }
+            let who = filer.who().to_owned();
+            if t.kind == TicketKind::Review {
+                let done = latest_done_in(&tx, &item.id)?;
+                match done {
+                    None => return refused(tx, &key, keep, FlowRefused::NoDoneTicket),
+                    Some(d) if d.who == who => {
+                        return refused(tx, &key, keep, FlowRefused::ReviewerIsAuthor)
+                    }
+                    Some(_) => {}
+                }
+            }
+            let row = TicketRow {
+                id: t.id,
+                project: item.project,
+                item: item.id,
+                kind: t.kind.as_str().to_owned(),
+                who,
+                body: t.body,
+                at: t.at,
+            };
+            insert_ticket(&tx, &row)?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// The person's verdict (`kind` verdict, by [`PERSON`]) on the item's latest done ticket,
+    /// which must still be `done_id`, the one the owner's window named: a done ticket filed
+    /// since is `DoneChanged` and nothing is written (做法 r3 §2A, afb95 M1).
+    pub fn verdict(
+        &self,
+        t: NewTicket,
+        done_id: String,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&TicketRow) -> String + Send + 'static,
+    ) -> Result<Wrote<TicketRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let found = item_in(&tx, &t.item)?;
+            let Some(item) = found else {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            };
+            let done = latest_done_in(&tx, &item.id)?;
+            match done {
+                None => return refused(tx, &key, keep, FlowRefused::NoDoneTicket),
+                Some(d) if d.id != done_id => {
+                    return refused(tx, &key, keep, FlowRefused::DoneChanged)
+                }
+                Some(_) => {}
+            }
+            let row = TicketRow {
+                id: t.id,
+                project: item.project,
+                item: item.id,
+                kind: TicketKind::Verdict.as_str().to_owned(),
+                who: PERSON.to_owned(),
+                body: t.body,
+                at: t.at,
+            };
+            insert_ticket(&tx, &row)?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// Name a seat in a role of an item, or take it off (`active` false); a seat is never
+    /// named to review what it writes or to write what it reviews (`ReviewerIsWriter`).
+    pub fn assign(
+        &self,
+        r: NewRole,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&RoleRow) -> String + Send + 'static,
+    ) -> Result<Wrote<RoleRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let found = item_in(&tx, &r.item)?;
+            if found.is_none() {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            }
+            let other = match r.role {
+                Role::Write => Role::Review,
+                Role::Review => Role::Write,
+            };
+            let clash = r.active && seats_in(&tx, &r.item, other)?.contains(&r.seat);
+            if clash {
+                return refused(tx, &key, keep, FlowRefused::ReviewerIsWriter);
+            }
+            let row = RoleRow {
+                id: r.id,
+                item: r.item,
+                role: r.role.as_str().to_owned(),
+                seat: r.seat,
+                active: r.active,
+                set_by: r.set_by,
+                at: r.at,
+            };
+            tx.execute(
+                "INSERT INTO item_roles (id, item, role, seat, active, set_by, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    row.id,
+                    row.item,
+                    row.role,
+                    row.seat,
+                    i64::from(row.active),
+                    row.set_by,
+                    row.at
+                ],
+            )?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// Keep `answer` under the request's key and write nothing else (an answer aibd decided
+    /// before any row). The same key again: the first answer, or `Conflict`.
+    pub fn keep_answer(&self, key: ReqKey, answer: String) -> Result<Wrote<()>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            keep_in(&tx, &key, &answer)?;
+            tx.commit()?;
+            Ok(Wrote::New(()))
+        })
+    }
+
+    /// The body hash and answer kept under (who, key), if that request was answered.
+    pub fn request(&self, who: &str, req_key: &str) -> Result<Option<(String, String)>> {
+        let c = self.read()?;
+        Ok(seen_in(&c, who, req_key)?)
+    }
+
+    pub fn item(&self, id: &str) -> Result<Option<ItemRow>> {
+        let c = self.read()?;
+        Ok(item_in(&c, id)?)
+    }
+
+    /// An item's tickets in the order filed.
+    pub fn tickets_of(&self, item: &str) -> Result<Vec<TicketRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{TICKET_SELECT} WHERE item = ?1 ORDER BY rowid"))?;
+        let rows = st.query_map(params![item], ticket_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn ticket(&self, id: &str) -> Result<Option<TicketRow>> {
+        let c = self.read()?;
+        Ok(ticket_in(&c, id)?)
+    }
+
+    /// The item's latest done ticket.
+    pub fn latest_done(&self, item: &str) -> Result<Option<TicketRow>> {
+        let c = self.read()?;
+        Ok(latest_done_in(&c, item)?)
+    }
+
+    /// An item's step moves in the order written.
+    pub fn steps_of(&self, item: &str) -> Result<Vec<StepRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{STEP_SELECT} WHERE item = ?1 ORDER BY rowid"))?;
+        let rows = st.query_map(params![item], step_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn step(&self, id: &str) -> Result<Option<StepRow>> {
+        let c = self.read()?;
+        Ok(step_in(&c, id)?)
+    }
+
+    /// The seats named in `role` of `item` now.
+    pub fn seats(&self, item: &str, role: Role) -> Result<Vec<String>> {
+        let c = self.read()?;
+        Ok(seats_in(&c, item, role)?)
     }
 }
 
@@ -1489,5 +2254,317 @@ mod tests {
         assert_eq!(stale, SpanWrite::NotOpen, "reason: closed_again");
         let all = db.spans_of("task:1").expect("spans");
         assert_eq!(ids(&all), ["w1", "a1"]);
+    }
+
+    // ---- FLOW 1.2: items, tickets, roles ----
+
+    fn key(k: &str, sha: &str) -> ReqKey {
+        ReqKey {
+            who: "page:1".into(),
+            req_key: k.into(),
+            body_sha: sha.into(),
+            at: "2026-12-11T09:00:00.000Z".into(),
+        }
+    }
+
+    /// The refusals these tests keep under their key: a review by its author and a stale rev.
+    fn keep(r: &FlowRefused) -> Option<String> {
+        match r {
+            FlowRefused::ReviewerIsAuthor => Some("author".into()),
+            FlowRefused::Stale(rev) => Some(format!("stale {rev}")),
+            FlowRefused::ProjectMissing
+            | FlowRefused::ItemMissing
+            | FlowRefused::TooDeep
+            | FlowRefused::NotAssigned
+            | FlowRefused::NoDoneTicket
+            | FlowRefused::ReviewerIsWriter
+            | FlowRefused::DoneChanged => None,
+        }
+    }
+
+    fn new_item(id: &str, parent: Option<&str>) -> NewItem {
+        NewItem {
+            id: id.into(),
+            project: "p1".into(),
+            parent: parent.map(Into::into),
+            name: id.into(),
+            how_to_test: "1. it runs".into(),
+            est_min: None,
+        }
+    }
+
+    fn add(db: &FlowDb, it: NewItem) -> Wrote<ItemRow> {
+        let k = key(&it.id, &it.id);
+        db.add_item(it, k, keep, |r| r.id.clone()).expect("add")
+    }
+
+    fn added(w: Wrote<ItemRow>) -> ItemRow {
+        match w {
+            Wrote::New(row) => row,
+            other => panic!("not added: {other:?}"),
+        }
+    }
+
+    fn with_item(db: &FlowDb) {
+        db.create_project(project("p1"), request("kp", "hp"))
+            .expect("project");
+        added(add(db, new_item("i1", None)));
+    }
+
+    fn role(db: &FlowDb, id: &str, role: Role, seat: &str, active: bool) -> Wrote<RoleRow> {
+        let r = NewRole {
+            id: id.into(),
+            item: "i1".into(),
+            role,
+            seat: seat.into(),
+            active,
+            set_by: "page:1".into(),
+            at: "t".into(),
+        };
+        db.assign(r, key(id, id), keep, |r| r.id.clone())
+            .expect("assign")
+    }
+
+    fn file(db: &FlowDb, id: &str, kind: TicketKind, by: Filer) -> Wrote<TicketRow> {
+        let t = NewTicket {
+            id: id.into(),
+            item: "i1".into(),
+            kind,
+            body: format!("{id} body"),
+            at: "t".into(),
+        };
+        db.file_ticket(t, by, key(id, id), keep, |r| r.id.clone())
+            .expect("file")
+    }
+
+    fn seat(s: &str) -> Filer {
+        Filer::Seat(s.into())
+    }
+
+    // 23 (1.2 §2B) a version 1 file opens as version 2, item_roles and its triggers made, the
+    // rows it had kept
+    #[test]
+    fn a_version_1_file_is_brought_to_version_2_with_its_rows() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("k1", "h1"))
+            .expect("create");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(
+            "DROP TRIGGER item_roles_no_update; DROP TRIGGER item_roles_no_delete;
+             DROP TRIGGER item_roles_no_reuse; DROP TABLE item_roles;
+             PRAGMA user_version = 1;",
+        )
+        .expect("back to version 1");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(table_cols(&c, "item_roles"), ROLE_COLS);
+        let reuse = trigger_sql(&c, "item_roles_no_reuse");
+        assert!(reuse.contains("append_only"), "reason: no_reuse_trigger");
+        assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
+    }
+
+    // 24 (1.2 §2B) a role row is never changed, deleted or replaced
+    #[test]
+    fn item_roles_are_only_added() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let _db = open_at(&p);
+        let c = raw(&p);
+        c.execute(
+            "INSERT INTO item_roles (id, item, role, seat, active, set_by, at)
+             VALUES ('r1', 'i1', 'write', 'seat_a', 1, 'page:1', 'now')",
+            [],
+        )
+        .expect("role");
+        assert!(refused(
+            c.execute("UPDATE item_roles SET seat = 'seat_b'", [])
+        ));
+        assert!(refused(c.execute("UPDATE item_roles SET active = 0", [])));
+        assert!(refused(c.execute("DELETE FROM item_roles", [])));
+        assert!(refused(c.execute(
+            "INSERT OR REPLACE INTO item_roles (id, item, role, seat, active, set_by, at)
+             VALUES ('r1', 'i1', 'write', 'seat_b', 1, 'page:1', 'now')",
+            []
+        )));
+    }
+
+    // 25 (aeb5c L3) several reviewers; a cancelled one is off the list until named again; a
+    // writer is not named a reviewer
+    #[test]
+    fn the_roles_in_force_are_each_seats_last_row() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        let w = role(&db, "r1", Role::Write, "seat_a", true);
+        assert!(matches!(w, Wrote::New(_)));
+        role(&db, "r2", Role::Review, "seat_b", true);
+        role(&db, "r3", Role::Review, "seat_c", true);
+        let review = || db.seats("i1", Role::Review).expect("seats");
+        assert_eq!(review(), ["seat_b", "seat_c"]);
+        role(&db, "r4", Role::Review, "seat_c", false);
+        assert_eq!(review(), ["seat_b"], "reason: cancel_ignored");
+        role(&db, "r5", Role::Review, "seat_c", true);
+        assert_eq!(review(), ["seat_b", "seat_c"]);
+        let clash = role(&db, "r6", Role::Review, "seat_a", true);
+        assert_eq!(
+            clash,
+            Wrote::Refused(FlowRefused::ReviewerIsWriter),
+            "reason: writer_reviews"
+        );
+        assert_eq!(db.seats("i1", Role::Write).expect("seats"), ["seat_a"]);
+    }
+
+    // 26 (1.2 §2B) a seat files claim / done on what it writes and a review on what it
+    // reviews, no verdict; a review needs a done and is not by its author
+    #[test]
+    fn a_seat_files_only_in_its_role_and_never_reviews_its_own_done() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        role(&db, "r1", Role::Write, "seat_a", true);
+        role(&db, "r2", Role::Review, "seat_b", true);
+        let not = Wrote::Refused(FlowRefused::NotAssigned);
+        let other = file(&db, "t0", TicketKind::Claim, seat("seat_b"));
+        assert_eq!(other, not, "reason: a_reviewer_claims");
+        let claim = file(&db, "t1", TicketKind::Claim, seat("seat_a"));
+        assert!(matches!(claim, Wrote::New(_)), "reason: own_claim_refused");
+        let early = file(&db, "t2", TicketKind::Review, seat("seat_b"));
+        assert_eq!(early, Wrote::Refused(FlowRefused::NoDoneTicket));
+        let done = file(&db, "t3", TicketKind::Done, seat("seat_a"));
+        assert!(matches!(done, Wrote::New(_)));
+        assert_eq!(file(&db, "t4", TicketKind::Review, seat("seat_a")), not);
+        let verdict = file(&db, "t5", TicketKind::Verdict, seat("seat_a"));
+        assert_eq!(verdict, not, "reason: a_seat_gives_a_verdict");
+        let review = file(&db, "t6", TicketKind::Review, seat("seat_b"));
+        assert!(matches!(review, Wrote::New(_)));
+        // the writer taken off and named a reviewer: its own done is still its own
+        role(&db, "r3", Role::Write, "seat_a", false);
+        role(&db, "r4", Role::Review, "seat_a", true);
+        let own = file(&db, "t7", TicketKind::Review, seat("seat_a"));
+        assert_eq!(own, Wrote::Refused(FlowRefused::ReviewerIsAuthor));
+        let kinds: Vec<String> = db
+            .tickets_of("i1")
+            .expect("tickets")
+            .into_iter()
+            .map(|t| t.kind)
+            .collect();
+        assert_eq!(kinds, ["claim", "done", "review"]);
+    }
+
+    // 27 (18992 r2 L1) only the refusals `keep` keeps are answered again under their key
+    #[test]
+    fn a_kept_refusal_is_answered_again_and_another_leaves_the_key_free() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        let first = file(&db, "t1", TicketKind::Claim, seat("seat_b"));
+        assert_eq!(first, Wrote::Refused(FlowRefused::NotAssigned));
+        role(&db, "r1", Role::Write, "seat_b", true);
+        let later = file(&db, "t1", TicketKind::Claim, seat("seat_b"));
+        assert!(matches!(later, Wrote::New(_)), "reason: refusal_kept");
+        file(&db, "t2", TicketKind::Done, Filer::Person);
+        let own = file(&db, "t3", TicketKind::Review, Filer::Person);
+        assert_eq!(own, Wrote::Refused(FlowRefused::ReviewerIsAuthor));
+        let again = file(&db, "t3", TicketKind::Review, Filer::Person);
+        assert_eq!(again, Wrote::Replayed("author".into()), "reason: not_kept");
+        let kept = db
+            .keep_answer(key("k9", "h9"), "said".into())
+            .expect("keep");
+        assert_eq!(kept, Wrote::New(()));
+        let same = db
+            .keep_answer(key("k9", "h9"), "other".into())
+            .expect("same");
+        assert_eq!(same, Wrote::Replayed("said".into()));
+        let other = db.keep_answer(key("k9", "h8"), "x".into()).expect("other");
+        assert_eq!(other, Wrote::Conflict);
+        assert_eq!(
+            db.request("page:1", "k9").expect("read"),
+            Some(("h9".to_owned(), "said".to_owned()))
+        );
+    }
+
+    // 28 (afb95 M1) a verdict is written only while the done ticket it names is the latest
+    #[test]
+    fn a_verdict_holds_only_for_the_done_ticket_it_names() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        let verdict = |id: &str, done: &str| {
+            let t = NewTicket {
+                id: id.into(),
+                item: "i1".into(),
+                kind: TicketKind::Verdict,
+                body: "{}".into(),
+                at: "t".into(),
+            };
+            db.verdict(t, done.into(), key(id, id), keep, |r| r.id.clone())
+                .expect("verdict")
+        };
+        assert_eq!(
+            verdict("v0", "t1"),
+            Wrote::Refused(FlowRefused::NoDoneTicket)
+        );
+        file(&db, "t1", TicketKind::Done, Filer::Person);
+        file(&db, "t2", TicketKind::Done, Filer::Person);
+        assert_eq!(
+            verdict("v1", "t1"),
+            Wrote::Refused(FlowRefused::DoneChanged),
+            "reason: an_older_done_accepted"
+        );
+        match verdict("v2", "t2") {
+            Wrote::New(row) => {
+                assert_eq!((row.kind.as_str(), row.who.as_str()), ("verdict", PERSON));
+            }
+            other => panic!("not written: {other:?}"),
+        }
+    }
+
+    // 29 (1.2 §2) items under their parent, last of their siblings, at most ITEM_LEVEL_MAX deep;
+    // an edit at its rev, a stale one kept as stale
+    #[test]
+    fn items_are_added_under_their_parent_and_edited_at_their_rev() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        let missing = add(&db, new_item("i0", None));
+        assert_eq!(missing, Wrote::Refused(FlowRefused::ProjectMissing));
+        with_item(&db);
+        let two = added(add(&db, new_item("i2", Some("i1"))));
+        assert_eq!((two.level, two.ord, two.rev), (2, 1, 1));
+        let three = added(add(&db, new_item("i3", Some("i1"))));
+        assert_eq!((three.level, three.ord), (2, 2));
+        added(add(&db, new_item("i4", Some("i2"))));
+        let deep = add(&db, new_item("i5", Some("i4")));
+        assert_eq!(deep, Wrote::Refused(FlowRefused::TooDeep));
+        let lost = add(&db, new_item("i6", Some("none")));
+        assert_eq!(lost, Wrote::Refused(FlowRefused::ItemMissing));
+        let p = db.project("p1").expect("read").expect("project");
+        assert_eq!(p.tree_rev, 5, "reason: tree_rev_not_moved");
+        let edit = |k: &str, rev: i64| {
+            let e = ItemEdit {
+                id: "i1".into(),
+                rev,
+                name: Some("renamed".into()),
+                how_to_test: None,
+                est_min: Some(15),
+            };
+            db.edit_item(e, key(k, k), keep, |r| r.id.clone())
+                .expect("edit")
+        };
+        let row = added(edit("e1", 1));
+        assert_eq!((row.rev, row.name.as_str()), (2, "renamed"));
+        assert_eq!(
+            (row.how_to_test.as_str(), row.est_min),
+            ("1. it runs", Some(15))
+        );
+        assert_eq!(edit("e2", 1), Wrote::Refused(FlowRefused::Stale(2)));
+        assert_eq!(edit("e2", 1), Wrote::Replayed("stale 2".into()));
     }
 }

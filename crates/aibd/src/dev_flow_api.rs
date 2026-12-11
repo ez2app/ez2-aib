@@ -1,0 +1,2088 @@
+//! AI Dev Flow's API past its projects (FLOW 1.2 做法 r3; 18992 r1 / r2, aeb5c r1, afb95
+//! security r1): an item with its tickets, step moves and time; the acts that add and change
+//! items, file tickets, name who writes and who reviews an item, and the person's verdict.
+//! `docs/api/dev-flow.md` is the contract: what it lists is only added to
+//! (`tests::every_route_act_and_field_in_the_doc_exists`).
+//!
+//! **Who sends what** ([`who_may`], afb95 L1): a seat's token sends `dev_flow_ticket_file` and
+//! nothing else of these, only on an item it is named on in `item_roles` (a claim or a done when
+//! it writes, a review when it reviews); every other act is the built-in page's in this
+//! pairing. A host or site seat's token is stopped before this by its own closed list
+//! (`HOST_SEAT_ACTS`, `SITE_SEAT_ACTS`, with no `dev_flow_*`). The seat is the token's, never
+//! the body's: a `seat_id` in the body is not read.
+//!
+//! **A review is not by its author** compares seat ids: a seat opened again, or another seat of
+//! the same AI, has another id. This keeps our code and the flow from mistakes; it is no guard
+//! against an AI (R24). A ticket the person files from the page has
+//! [`aib_store::flow::PERSON`] as its author.
+//!
+//! **idem_key**: every act takes one, kept per caller (aeb5c L1). The same caller with the same
+//! key and body gets the first answer again; another body is 409 `idem_conflict`. Kept: a write
+//! done, and a refusal of the request itself ([`kept_under_key`]); never a refusal of the
+//! moment, never an end of the owner's window ([`window_kept`], 18992 r2 L1).
+//!
+//! **The verdict 對** (`dev_flow_accept` with verdict `ok`, 做法 r3 §2A): the owner's OS window
+//! only (owner_ok, [`OP_ACCEPT`], category ProjectRuling); no word of the request skips it. The
+//! first send answers 202 with a ticket and is kept nowhere; the page waits for the
+//! `owner.answer` event (no polling, L2) and sends the same body with `ticket` (the key's hash
+//! leaves `ticket` out). What the window binds is aibd's own: `{item, verdict,
+//! done_ticket_sha256}` of the item's latest done ticket, made again on the resend, so a done
+//! ticket filed in between is `content_changed` and nothing changes (afb95 M1). The window shows
+//! aibd's fixed words and the hash's first 8 characters before any name ([`accept_object`],
+//! afb95 L2). No window on this machine (Linux, the switch off): 403 `owner_check_unavailable`
+//! and nothing changes (R25). The verdict `not_ok` asks no window.
+
+use crate::api::AppState;
+use crate::dev_flow::{
+    body_sha, gate, idem_ok, journal_new, name_ok, not_finished, opened, plugin_on, read_failed,
+    Opened, Refused,
+};
+use crate::guard::{request_id, Caller};
+use crate::owner_ok::{Ask, Asked, State};
+use aib_approve::category::Category;
+use aib_store::flow::{
+    Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemRow, NewItem, NewRole, NewTicket, ReqKey,
+    Role, RoleRow, SpanRow, StepRow, TicketKind, TicketRow, Wrote,
+};
+use aib_store::Store;
+use axum::extract::Path as UrlPath;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+
+/// Add an item (page only).
+pub const ITEM_ADD: &str = "dev_flow_item_add";
+/// Change an item at its rev (page only).
+pub const ITEM_EDIT: &str = "dev_flow_item_edit";
+/// File a claim, done or review ticket (the page; a seat on its own items).
+pub const TICKET_FILE: &str = "dev_flow_ticket_file";
+/// Name a seat to write or review an item, or take it off (page only).
+pub const ITEM_ASSIGN: &str = "dev_flow_item_assign";
+/// The person's verdict on the latest done ticket (page only; `ok` asks the owner's window).
+pub const ACCEPT: &str = "dev_flow_accept";
+/// The owner check's operation of the verdict 對 (on [`crate::owner_ok::WIRED`]).
+pub const OP_ACCEPT: &str = "dev_flow.accept";
+
+/// The reads `capabilities.ai_dev_flow` lists.
+pub const READS: [&str; 6] = [
+    crate::guard::DEV_FLOW_PROJECTS,
+    crate::guard::DEV_FLOW_PROJECT,
+    crate::guard::DEV_FLOW_ITEM,
+    crate::guard::DEV_FLOW_ITEM_TICKETS,
+    crate::guard::DEV_FLOW_ITEM_STEPS,
+    crate::guard::DEV_FLOW_ITEM_SPANS,
+];
+/// The acts `capabilities.ai_dev_flow` lists.
+pub const ACTS: [&str; 6] = [
+    crate::dev_flow::CREATE,
+    ITEM_ADD,
+    ITEM_EDIT,
+    TICKET_FILE,
+    ITEM_ASSIGN,
+    ACCEPT,
+];
+
+/// A new item's id: this and 16 hex digits.
+pub const ITEM_ID_PREFIX: &str = "dfi_";
+/// A new ticket's id (a verdict too).
+pub const TICKET_ID_PREFIX: &str = "dft_";
+/// A new `item_roles` row's id.
+pub const ROLE_ID_PREFIX: &str = "dfr_";
+/// A task's run in `spans` is this and the item's id (flowrec `RunKind::Task`).
+pub const RUN_PREFIX: &str = "task:";
+/// The longest 怎麼試 taken, in characters (a line a test).
+pub const HOW_TO_TEST_MAX: usize = 4000;
+/// The longest ticket taken, in bytes.
+pub const TICKET_BODY_MAX: usize = 16 * 1024;
+/// The most minutes an item may be expected to take.
+pub const EST_MIN_MAX: i64 = 10_000;
+/// The longest id or seat id taken.
+pub const ID_MAX: usize = 64;
+/// How many of an item's last tickets `GET /api/v1/dev-flow/items/{id}` shows.
+pub const TICKETS_SHOWN: usize = 20;
+/// The verdict 對 and 不對 as the body says them.
+pub const VERDICT_OK: &str = "ok";
+pub const VERDICT_NOT_OK: &str = "not_ok";
+/// The window's fixed words of a verdict 對, before the done ticket's 8 characters.
+pub const ACCEPT_WORDS: &str = "驗收通過";
+/// How much of the project's and item's names the window shows after the fixed words.
+pub const NAMES_SHOWN: usize = 40;
+
+/// AI Dev Flow's acts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowAct {
+    ProjectCreate,
+    ItemAdd,
+    ItemEdit,
+    TicketFile,
+    ItemAssign,
+    Accept,
+}
+
+impl FlowAct {
+    pub const ALL: [FlowAct; 6] = [
+        FlowAct::ProjectCreate,
+        FlowAct::ItemAdd,
+        FlowAct::ItemEdit,
+        FlowAct::TicketFile,
+        FlowAct::ItemAssign,
+        FlowAct::Accept,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            FlowAct::ProjectCreate => crate::dev_flow::CREATE,
+            FlowAct::ItemAdd => ITEM_ADD,
+            FlowAct::ItemEdit => ITEM_EDIT,
+            FlowAct::TicketFile => TICKET_FILE,
+            FlowAct::ItemAssign => ITEM_ASSIGN,
+            FlowAct::Accept => ACCEPT,
+        }
+    }
+
+    /// The act `body`'s `type` names, if it is one of these.
+    pub fn of(body: &Value) -> Option<FlowAct> {
+        let t = body.get("type").and_then(Value::as_str)?;
+        FlowAct::ALL.into_iter().find(|a| a.name() == t)
+    }
+}
+
+/// Who may send an act.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhoMay {
+    /// The built-in page in this pairing, and a seat's token (on its own items only).
+    PageAndSeat,
+    /// The built-in page in this pairing only: a seat's token is 403 `page_only`.
+    PageOnly,
+}
+
+/// afb95 L1: the one table of who may send which act; a seat never names itself, never edits
+/// the plan, never gives a verdict (對 or 不對: else an AI could keep sending another seat's
+/// work back).
+pub fn who_may(act: FlowAct) -> WhoMay {
+    match act {
+        FlowAct::TicketFile => WhoMay::PageAndSeat,
+        FlowAct::ProjectCreate => WhoMay::PageOnly,
+        FlowAct::ItemAdd => WhoMay::PageOnly,
+        FlowAct::ItemEdit => WhoMay::PageOnly,
+        FlowAct::ItemAssign => WhoMay::PageOnly,
+        FlowAct::Accept => WhoMay::PageOnly,
+    }
+}
+
+/// Whether `body` is one of AI Dev Flow's acts (a seat's token: [`seat_act`] answers it).
+pub fn is_flow_act(body: &Value) -> bool {
+    FlowAct::of(body).is_some()
+}
+
+/// The refusal a seat's token gets for `body` before anything is read ([`who_may`]).
+pub(crate) fn seat_refusal(body: &Value) -> Option<Refused> {
+    let act = FlowAct::of(body)?;
+    match who_may(act) {
+        WhoMay::PageAndSeat => None,
+        WhoMay::PageOnly => Some(Refused::new(
+            StatusCode::FORBIDDEN,
+            "page_only",
+            "this AI Dev Flow act is the built-in page's; a seat files its own tickets only",
+        )),
+    }
+}
+
+// ---- the owner's window (the verdict 對) ----
+
+/// The owner's window as the verdict 對 uses it: owner_ok's own in aibd ([`AibdWindow`]), a
+/// stand-in in tests (R27).
+pub(crate) trait OwnerWindow {
+    fn ask(&self, ask: &Ask) -> Asked;
+    fn state(&self, ticket: &str, by: &str) -> State;
+    fn approved_for(&self, ticket: &str, ask: &Ask) -> bool;
+}
+
+/// owner_ok's window: [`crate::owner_ok::WIRED`], its gate and its switch.
+pub(crate) struct AibdWindow;
+
+impl OwnerWindow for AibdWindow {
+    fn ask(&self, ask: &Ask) -> Asked {
+        crate::owner_ok::ask(ask)
+    }
+
+    fn state(&self, ticket: &str, by: &str) -> State {
+        crate::owner_ok::state(ticket, by)
+    }
+
+    fn approved_for(&self, ticket: &str, ask: &Ask) -> bool {
+        crate::owner_ok::approved_for(ticket, ask)
+    }
+}
+
+/// SHA-256 of `text`, lower-case hex.
+fn sha256_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The window's object (afb95 L2): aibd's fixed words and the done ticket's first 8 characters
+/// first, then the project's and the item's names (a person's or an AI's words) cleaned as
+/// [`crate::owner_ok::object_shown`] cleans and cut to [`NAMES_SHOWN`]: a long name, or one
+/// written to look like the fixed words, never moves the 8 characters. The ticket's own text is
+/// an AI's and is never in the window.
+pub fn accept_object(project: &str, item: &str, done_sha: &str) -> String {
+    let names = crate::owner_ok::object_shown(&format!("{project} · {item}"));
+    let sha8 = done_sha.get(..8).unwrap_or(done_sha);
+    let done = format!("完成單 {sha8}");
+    crate::owner_ok::fixed_then_cut(&[ACCEPT_WORDS, &done], &names, NAMES_SHOWN)
+}
+
+/// What the owner approves for the verdict 對, made by aibd from the file (afb95 M1): the item,
+/// the verdict and the whole SHA-256 of its latest done ticket. Never a word of the page's.
+fn accept_params(item: &str, done_sha: &str) -> Vec<u8> {
+    let p = json!({ "item": item, "verdict": VERDICT_OK, "done_ticket_sha256": done_sha });
+    serde_json::to_vec(&p).unwrap_or_default()
+}
+
+/// The verdict 對's ask, made again from the file on every send.
+pub(crate) fn accept_ask(project: &str, item: &ItemRow, done_sha: &str, by: &str) -> Ask {
+    Ask {
+        category: Category::ProjectRuling,
+        operation: OP_ACCEPT,
+        resource: accept_object(project, &item.name, done_sha),
+        params: accept_params(&item.id, done_sha),
+        by: by.to_owned(),
+    }
+}
+
+/// How the owner's window came out for one send of a verdict 對.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WindowSaid {
+    /// Asked: 202 with this ticket.
+    Asked(String),
+    /// No window, owner_ok's word: `owner_check_unavailable`, `pair_touch_busy`,
+    /// `pair_touch_cooling`, `pair_touch_limited`, or one owner_ok adds later.
+    Unavailable(&'static str),
+    /// The ticket is not answered yet: 202 with it again.
+    Pending(String),
+    /// The owner said no.
+    Denied,
+    /// The ticket's time is over, or it is not this page's.
+    Expired,
+    /// Approved, but not for what the file says now (a done ticket filed since).
+    ContentChanged,
+    /// Approved for this very request (used up now): the verdict is written.
+    Approved,
+}
+
+/// Kept under the request's key, or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeptUnderKey {
+    Yes,
+    No,
+}
+
+/// 18992 r2 L1: which ends of the window are kept under the key: the approved one only (by the
+/// verdict's own write). Every other end is the moment's (a busy window, a no, a ticket out of
+/// time, a done ticket filed since), so the same key works again; a 202 is never kept (M1).
+fn window_kept(said: &WindowSaid) -> KeptUnderKey {
+    match said {
+        WindowSaid::Asked(_) => KeptUnderKey::No,
+        WindowSaid::Unavailable(_) => KeptUnderKey::No,
+        WindowSaid::Pending(_) => KeptUnderKey::No,
+        WindowSaid::Denied => KeptUnderKey::No,
+        WindowSaid::Expired => KeptUnderKey::No,
+        WindowSaid::ContentChanged => KeptUnderKey::No,
+        WindowSaid::Approved => KeptUnderKey::Yes,
+    }
+}
+
+/// The window for `ask`: asked when there is no ticket, else the ticket read and, approved,
+/// checked against `ask` as it is made now (used up when it holds).
+fn window_said(window: &dyn OwnerWindow, ticket: Option<&str>, ask: &Ask) -> WindowSaid {
+    let Some(t) = ticket else {
+        return match window.ask(ask) {
+            Asked::Ticket(t) => WindowSaid::Asked(t),
+            Asked::Unavailable(why) => WindowSaid::Unavailable(why),
+        };
+    };
+    match window.state(t, &ask.by) {
+        State::Pending => WindowSaid::Pending(t.to_owned()),
+        State::Refused(_) => WindowSaid::Denied,
+        State::Expired => WindowSaid::Expired,
+        State::Unavailable(why) => WindowSaid::Unavailable(why),
+        State::Approved { .. } => {
+            if window.approved_for(t, ask) {
+                WindowSaid::Approved
+            } else {
+                WindowSaid::ContentChanged
+            }
+        }
+    }
+}
+
+// ---- answers ----
+
+/// An answer: its status and body, or a refusal.
+pub(crate) type Said = Result<(StatusCode, Value), Refused>;
+
+fn said(s: Said) -> Response {
+    match s {
+        Ok((status, v)) => (status, Json(v)).into_response(),
+        Err(r) => r.into_response(),
+    }
+}
+
+fn bad(code: &'static str, message: &str) -> Refused {
+    Refused::new(StatusCode::BAD_REQUEST, code, message)
+}
+
+fn idem_conflict() -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        "idem_conflict",
+        "this idem_key was sent before with another body",
+    )
+}
+
+fn no_item() -> Refused {
+    Refused::new(StatusCode::NOT_FOUND, "not_found", "no such item")
+}
+
+/// `{code, message}` and a `request_id` on an answer that is not a success.
+fn with_request_id(status: StatusCode, mut v: Value) -> (StatusCode, Value) {
+    if !status.is_success() && v.is_object() {
+        v["request_id"] = json!(request_id());
+    }
+    (status, v)
+}
+
+/// A refusal of the flow as status and body (the rev now on a stale one).
+fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
+    let (status, code, message) = match r {
+        FlowRefused::ProjectMissing => (StatusCode::NOT_FOUND, "not_found", "no such project"),
+        FlowRefused::ItemMissing => (StatusCode::NOT_FOUND, "not_found", "no such item"),
+        FlowRefused::TooDeep => (
+            StatusCode::BAD_REQUEST,
+            "too_deep",
+            "an item sits at most 3 levels under its project",
+        ),
+        FlowRefused::Stale(_) => (
+            StatusCode::CONFLICT,
+            "revision_mismatch",
+            "the item changed since it was read; read it again",
+        ),
+        FlowRefused::NotAssigned => (
+            StatusCode::FORBIDDEN,
+            "not_assigned",
+            "this seat is not named on this item for this ticket",
+        ),
+        FlowRefused::NoDoneTicket => (
+            StatusCode::CONFLICT,
+            "no_done_ticket",
+            "this item has no done ticket yet",
+        ),
+        FlowRefused::ReviewerIsAuthor => (
+            StatusCode::CONFLICT,
+            "reviewer_is_author",
+            "a done ticket is reviewed by another than who filed it",
+        ),
+        FlowRefused::ReviewerIsWriter => (
+            StatusCode::CONFLICT,
+            "reviewer_is_writer",
+            "a seat does not review the item it writes",
+        ),
+        FlowRefused::DoneChanged => (
+            StatusCode::CONFLICT,
+            "content_changed",
+            "a done ticket was filed after the window was asked; press again",
+        ),
+    };
+    let mut v = json!({ "code": code, "message": message });
+    if let FlowRefused::Stale(rev) = r {
+        v["expected_revision"] = json!(rev);
+    }
+    (status, v)
+}
+
+/// The refusals kept under the request's key (做法 r3 §2A, 18992 r2 L1): those that say the
+/// request itself is wrong. One of the moment (no such item or project yet, a seat not named
+/// yet, no done ticket yet, a done ticket filed since) is not: the same key may pass later.
+fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
+    match r {
+        FlowRefused::Stale(_) => KeptUnderKey::Yes,
+        FlowRefused::TooDeep => KeptUnderKey::Yes,
+        FlowRefused::ReviewerIsAuthor => KeptUnderKey::Yes,
+        FlowRefused::ReviewerIsWriter => KeptUnderKey::Yes,
+        FlowRefused::ProjectMissing => KeptUnderKey::No,
+        FlowRefused::ItemMissing => KeptUnderKey::No,
+        FlowRefused::NotAssigned => KeptUnderKey::No,
+        FlowRefused::NoDoneTicket => KeptUnderKey::No,
+        FlowRefused::DoneChanged => KeptUnderKey::No,
+    }
+}
+
+/// The text kept under a request's key: its status and body, given again as they were.
+fn kept_text(status: StatusCode, body: &Value) -> String {
+    json!({ "status": status.as_u16(), "body": body }).to_string()
+}
+
+/// [`aib_store::flow::Keep`] of these acts: [`kept_under_key`]'s table.
+fn kept(r: &FlowRefused) -> Option<String> {
+    match kept_under_key(r) {
+        KeptUnderKey::Yes => {
+            let (status, v) = refusal_of(r);
+            Some(kept_text(status, &v))
+        }
+        KeptUnderKey::No => None,
+    }
+}
+
+/// The answer kept under a key, given again.
+fn replayed(kept: &str) -> Said {
+    let v: Value = serde_json::from_str(kept).map_err(|_| not_finished())?;
+    let status = v["status"]
+        .as_u64()
+        .and_then(|s| u16::try_from(s).ok())
+        .and_then(|s| StatusCode::from_u16(s).ok())
+        .ok_or_else(not_finished)?;
+    Ok(with_request_id(status, v["body"].clone()))
+}
+
+/// What a write of the file came to, as an answer.
+fn wrote<T>(w: Wrote<T>, done: impl FnOnce(T) -> Value) -> Said {
+    match w {
+        Wrote::New(row) => Ok((StatusCode::OK, done(row))),
+        Wrote::Replayed(kept) => replayed(&kept),
+        Wrote::Conflict => Err(idem_conflict()),
+        Wrote::Refused(r) => {
+            let (status, v) = refusal_of(&r);
+            Ok(with_request_id(status, v))
+        }
+    }
+}
+
+fn item_json(i: &ItemRow) -> Value {
+    json!({
+        "id": i.id,
+        "project": i.project,
+        "parent": i.parent,
+        "level": i.level,
+        "ord": i.ord,
+        "name": i.name,
+        "how_to_test": i.how_to_test,
+        "est_min": i.est_min,
+        "skip_at": i.skip_at,
+        "skip_why": i.skip_why,
+        "ruleset": i.ruleset,
+        "rev": i.rev,
+    })
+}
+
+fn ticket_json(t: &TicketRow) -> Value {
+    json!({
+        "id": t.id,
+        "project": t.project,
+        "item": t.item,
+        "kind": t.kind,
+        "who": t.who,
+        "body": t.body,
+        "at": t.at,
+    })
+}
+
+fn step_json(s: &StepRow) -> Value {
+    json!({
+        "id": s.id,
+        "item": s.item,
+        "from": s.from_cell,
+        "to": s.to_cell,
+        "ruleset": s.ruleset,
+        "ruleset_version": s.ruleset_version,
+        "ticket": s.ticket,
+        "prompt": s.prompt,
+        "at": s.at,
+    })
+}
+
+fn span_json(s: &SpanRow) -> Value {
+    json!({
+        "id": s.id,
+        "run": s.run,
+        "cell": s.cell,
+        "who": s.who,
+        "kind": s.kind,
+        "start_at": s.start_at,
+        "last_alive": s.last_alive,
+        "end_at": s.end_at,
+        "ms": s.ms,
+        "estimated": s.estimated,
+        "result": s.result,
+    })
+}
+
+fn role_json(r: &RoleRow) -> Value {
+    json!({
+        "id": r.id,
+        "item": r.item,
+        "role": r.role,
+        "seat": r.seat,
+        "active": r.active,
+        "set_by": r.set_by,
+        "at": r.at,
+    })
+}
+
+/// The text kept for a write done (`answer` of the file's writes).
+fn item_done(row: &ItemRow) -> String {
+    kept_text(StatusCode::OK, &json!({ "item": item_json(row) }))
+}
+
+fn ticket_done(row: &TicketRow) -> String {
+    kept_text(StatusCode::OK, &json!({ "ticket": ticket_json(row) }))
+}
+
+fn role_done(row: &RoleRow) -> String {
+    kept_text(StatusCode::OK, &json!({ "role": role_json(row) }))
+}
+
+// ---- reads ----
+
+/// The item, or 404.
+fn item_of(db: &FlowDb, id: &str) -> Result<ItemRow, Refused> {
+    db.item(id).map_err(read_failed)?.ok_or_else(no_item)
+}
+
+fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
+    let db = gate(on, opened)?;
+    let item = item_of(&db, id)?;
+    let steps = db.steps_of(id).map_err(read_failed)?;
+    let tickets = db.tickets_of(id).map_err(read_failed)?;
+    let ruleset = match &item.ruleset {
+        Some(r) => r.clone(),
+        None => db
+            .project(&item.project)
+            .map_err(read_failed)?
+            .map(|p| p.ruleset)
+            .unwrap_or_default(),
+    };
+    let write = db.seats(id, Role::Write).map_err(read_failed)?;
+    let review = db.seats(id, Role::Review).map_err(read_failed)?;
+    let from = tickets.len().saturating_sub(TICKETS_SHOWN);
+    let last: Vec<Value> = tickets[from..].iter().map(ticket_json).collect();
+    Ok((
+        StatusCode::OK,
+        json!({
+            "item": item_json(&item),
+            "cell": steps.last().map(|s| s.to_cell.clone()),
+            "ruleset": ruleset,
+            "tickets": last,
+            "roles": { "write": write, "review": review },
+        }),
+    ))
+}
+
+fn tickets_answer(on: bool, opened: Opened, id: &str) -> Said {
+    let db = gate(on, opened)?;
+    item_of(&db, id)?;
+    let rows = db.tickets_of(id).map_err(read_failed)?;
+    let all: Vec<Value> = rows.iter().map(ticket_json).collect();
+    Ok((StatusCode::OK, json!({ "tickets": all })))
+}
+
+fn steps_answer(on: bool, opened: Opened, id: &str) -> Said {
+    let db = gate(on, opened)?;
+    item_of(&db, id)?;
+    let rows = db.steps_of(id).map_err(read_failed)?;
+    let all: Vec<Value> = rows.iter().map(step_json).collect();
+    Ok((StatusCode::OK, json!({ "steps": all })))
+}
+
+fn spans_answer(on: bool, opened: Opened, id: &str) -> Said {
+    let db = gate(on, opened)?;
+    item_of(&db, id)?;
+    let rows = db
+        .spans_of(&format!("{RUN_PREFIX}{id}"))
+        .map_err(read_failed)?;
+    let all: Vec<Value> = rows.iter().map(span_json).collect();
+    Ok((StatusCode::OK, json!({ "spans": all })))
+}
+
+/// One read, off the async threads.
+async fn read_off(id: String, f: fn(bool, Opened, &str) -> Said) -> Response {
+    let got = tokio::task::spawn_blocking(move || f(plugin_on(), opened(), &id)).await;
+    said(got.unwrap_or_else(|_| Err(not_finished())))
+}
+
+/// `GET /api/v1/dev-flow/items/{id}`: the item, the cell it is in, its rules, its last tickets
+/// and who writes and reviews it.
+pub async fn item(UrlPath(id): UrlPath<String>) -> Response {
+    read_off(id, item_answer).await
+}
+
+/// `GET /api/v1/dev-flow/items/{id}/tickets`: every ticket, in the order filed.
+pub async fn tickets(UrlPath(id): UrlPath<String>) -> Response {
+    read_off(id, tickets_answer).await
+}
+
+/// `GET /api/v1/dev-flow/items/{id}/steps`: every step move, in the order written.
+pub async fn steps(UrlPath(id): UrlPath<String>) -> Response {
+    read_off(id, steps_answer).await
+}
+
+/// `GET /api/v1/dev-flow/items/{id}/spans`: the task's time, in the order written.
+pub async fn spans(UrlPath(id): UrlPath<String>) -> Response {
+    read_off(id, spans_answer).await
+}
+
+// ---- the acts ----
+
+/// `dev_flow_item_add`'s body; any other key is refused (R29).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemAddBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    project: String,
+    #[serde(default)]
+    parent: Option<String>,
+    name: String,
+    how_to_test: String,
+    /// Minutes the person expects it to take (1-10000).
+    #[serde(default)]
+    est_min: Option<i64>,
+    idem_key: String,
+}
+
+/// `dev_flow_item_edit`'s body: at least one of name, how_to_test and est_min.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemEditBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+    rev: i64,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    how_to_test: Option<String>,
+    #[serde(default)]
+    est_min: Option<i64>,
+    idem_key: String,
+}
+
+/// `dev_flow_ticket_file`'s body. `seat_id` is taken and never read (做法 r3 §5 6): the seat is
+/// the token's.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TicketBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+    kind: String,
+    body: String,
+    #[serde(default, rename = "seat_id")]
+    _seat_id: Option<Value>,
+    idem_key: String,
+}
+
+/// `dev_flow_item_assign`'s body: `cancel` takes the seat off the role.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AssignBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+    role: String,
+    seat: String,
+    #[serde(default)]
+    cancel: bool,
+    idem_key: String,
+}
+
+/// `dev_flow_accept`'s body: these four keys and no other (afb95 M1: no ticket id or hash from
+/// the page; aibd finds the done ticket itself).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AcceptBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+    verdict: String,
+    #[serde(default)]
+    ticket: Option<String>,
+    idem_key: String,
+}
+
+const ADD_TAKES: &str = "type, project, parent, name, how_to_test, est_min, idem_key";
+const EDIT_TAKES: &str = "type, item, rev, name, how_to_test, est_min, idem_key";
+const FILE_TAKES: &str = "type, item, kind, body, idem_key";
+const ASSIGN_TAKES: &str = "type, item, role, seat, cancel, idem_key";
+const ACCEPT_TAKES: &str = "type, item, verdict, ticket, idem_key";
+
+/// `body` as the act's own type: a key it does not take is 400 `unknown_field` (R29), any other
+/// shape 400 `invalid_request`.
+fn parse<T: DeserializeOwned>(body: &Value, takes: &str) -> Result<T, Refused> {
+    serde_json::from_value(body.clone()).map_err(|e| {
+        if e.to_string().starts_with("unknown field") {
+            bad("unknown_field", &format!("only {takes} are taken"))
+        } else {
+            bad("invalid_request", &format!("the body is {{{takes}}}"))
+        }
+    })
+}
+
+fn check_idem(k: &str) -> Result<(), Refused> {
+    if idem_ok(k) {
+        Ok(())
+    } else {
+        Err(bad(
+            "idem_key",
+            "idem_key is 1-64 printable ASCII characters",
+        ))
+    }
+}
+
+/// An id as aibd writes them: 1-[`ID_MAX`] letters, digits, `_` or `-`.
+fn id_ok(s: &str) -> bool {
+    (1..=ID_MAX).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// A seat's id: `seat_` and an id.
+fn seat_ok(s: &str) -> bool {
+    s.starts_with("seat_") && id_ok(s)
+}
+
+/// 怎麼試: 1-[`HOW_TO_TEST_MAX`] characters, lines allowed, no other control or direction
+/// character.
+fn how_to_test_ok(s: &str) -> bool {
+    let n = s.chars().count();
+    let odd = |c: char| (c.is_control() && c != '\n') || aib_plugin::info::is_direction_control(c);
+    (1..=HOW_TO_TEST_MAX).contains(&n) && !s.trim().is_empty() && !s.chars().any(odd)
+}
+
+fn est_ok(m: i64) -> bool {
+    (1..=EST_MIN_MAX).contains(&m)
+}
+
+/// A ticket's text: 1-[`TICKET_BODY_MAX`] bytes, no NUL. It is an AI's text: the page shows it
+/// as plain text only (R32).
+fn ticket_body_ok(s: &str) -> bool {
+    (1..=TICKET_BODY_MAX).contains(&s.len()) && !s.contains('\0')
+}
+
+fn key_of(who: &str, idem_key: String, body_sha: String, at: &str) -> ReqKey {
+    ReqKey {
+        who: who.to_owned(),
+        req_key: idem_key,
+        body_sha,
+        at: at.to_owned(),
+    }
+}
+
+/// What an act's answer is made with: the plugin's switch, the file, the main database (the
+/// events) and the owner's window (the verdict 對).
+pub(crate) struct Cx<'a> {
+    pub(crate) on: bool,
+    pub(crate) opened: Opened,
+    pub(crate) store: &'a Store,
+    pub(crate) window: &'a dyn OwnerWindow,
+}
+
+impl Cx<'_> {
+    fn db(&self) -> Result<Arc<FlowDb>, Refused> {
+        gate(self.on, self.opened.clone())
+    }
+}
+
+/// A page act's sender: its key in `requests` and `by` for the owner's window.
+pub(crate) struct PageWho {
+    pub(crate) key: String,
+    pub(crate) by: String,
+}
+
+/// What a write is made with: a new row's id and the time now.
+pub(crate) struct Fresh {
+    pub(crate) id: String,
+    pub(crate) now: String,
+}
+
+fn add_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: ItemAddBody = parse(body, ADD_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.project) || b.parent.as_deref().is_some_and(|p| !id_ok(p)) {
+        return Err(bad("invalid_request", "project and parent are ids"));
+    }
+    if !name_ok(&b.name) {
+        return Err(bad(
+            "name",
+            "name is 1-200 characters, trimmed, no control characters",
+        ));
+    }
+    if !how_to_test_ok(&b.how_to_test) {
+        return Err(bad("how_to_test", "how_to_test is 1-4000 characters"));
+    }
+    if b.est_min.is_some_and(|m| !est_ok(m)) {
+        return Err(bad("est_min", "est_min is 1-10000 minutes"));
+    }
+    let it = NewItem {
+        id: fresh.id,
+        project: b.project,
+        parent: b.parent,
+        name: b.name,
+        how_to_test: b.how_to_test,
+        est_min: b.est_min,
+    };
+    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    let w = db.add_item(it, key, kept, item_done).map_err(read_failed)?;
+    wrote(w, |row| json!({ "item": item_json(&row) }))
+}
+
+fn edit_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: ItemEditBody = parse(body, EDIT_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.item) {
+        return Err(bad("invalid_request", "item is an id"));
+    }
+    if b.name.is_none() && b.how_to_test.is_none() && b.est_min.is_none() {
+        return Err(bad("invalid_request", "nothing to change"));
+    }
+    if b.name.as_deref().is_some_and(|n| !name_ok(n)) {
+        return Err(bad(
+            "name",
+            "name is 1-200 characters, trimmed, no control characters",
+        ));
+    }
+    if matches!(&b.how_to_test, Some(h) if !how_to_test_ok(h)) {
+        return Err(bad("how_to_test", "how_to_test is 1-4000 characters"));
+    }
+    if b.est_min.is_some_and(|m| !est_ok(m)) {
+        return Err(bad("est_min", "est_min is 1-10000 minutes"));
+    }
+    let e = ItemEdit {
+        id: b.item,
+        rev: b.rev,
+        name: b.name,
+        how_to_test: b.how_to_test,
+        est_min: b.est_min,
+    };
+    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    let w = db.edit_item(e, key, kept, item_done).map_err(read_failed)?;
+    wrote(w, |row| json!({ "item": item_json(&row) }))
+}
+
+/// A kind a ticket is filed as: claim, done or review (a verdict is `dev_flow_accept`'s).
+fn filed_kind(word: &str) -> Option<TicketKind> {
+    TicketKind::parse(word).filter(|k| *k != TicketKind::Verdict)
+}
+
+/// A ticket filed by the page (`Filer::Person`) or by a seat's token; its event follows.
+fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: TicketBody = parse(body, FILE_TAKES)?;
+    check_idem(&b.idem_key)?;
+    let Some(kind) = filed_kind(&b.kind) else {
+        return Err(bad("kind", "kind is claim, done or review"));
+    };
+    if !id_ok(&b.item) {
+        return Err(bad("invalid_request", "item is an id"));
+    }
+    if !ticket_body_ok(&b.body) {
+        return Err(bad("body", "body is 1-16384 bytes of text"));
+    }
+    let t = NewTicket {
+        id: fresh.id,
+        item: b.item,
+        kind,
+        body: b.body,
+        at: fresh.now.clone(),
+    };
+    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    let w = db
+        .file_ticket(t, filer, key, kept, ticket_done)
+        .map_err(read_failed)?;
+    if let Wrote::New(row) = &w {
+        journal_new(&db, cx.store, FlowTable::Tickets, &row.id);
+    }
+    wrote(w, |row| json!({ "ticket": ticket_json(&row) }))
+}
+
+fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: AssignBody = parse(body, ASSIGN_TAKES)?;
+    check_idem(&b.idem_key)?;
+    let Some(role) = Role::parse(&b.role) else {
+        return Err(bad("role", "role is write or review"));
+    };
+    if !id_ok(&b.item) || !seat_ok(&b.seat) {
+        return Err(bad("invalid_request", "item is an id, seat a seat's id"));
+    }
+    let r = NewRole {
+        id: fresh.id,
+        item: b.item,
+        role,
+        seat: b.seat,
+        active: !b.cancel,
+        set_by: who.to_owned(),
+        at: fresh.now.clone(),
+    };
+    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    let w = db.assign(r, key, kept, role_done).map_err(read_failed)?;
+    wrote(w, |row| json!({ "role": role_json(&row) }))
+}
+
+/// The accept's body hash without `ticket` (§2A, M1): the send with the ticket is the same
+/// request as the one without it.
+fn accept_sha(body: &Value) -> String {
+    let mut b = body.clone();
+    if let Some(o) = b.as_object_mut() {
+        o.remove("ticket");
+    }
+    body_sha(&b)
+}
+
+/// The verdict, written while `done_id` is still the latest done ticket; its event follows.
+fn write_verdict(db: &FlowDb, store: &Store, t: NewTicket, done_id: String, key: ReqKey) -> Said {
+    let w = db
+        .verdict(t, done_id, key, kept, ticket_done)
+        .map_err(read_failed)?;
+    if let Wrote::New(row) = &w {
+        journal_new(db, store, FlowTable::Tickets, &row.id);
+    }
+    wrote(w, |row| json!({ "ticket": ticket_json(&row) }))
+}
+
+/// The 202 of a verdict 對 asked: the ticket, the 8 characters the window shows, and the event
+/// the page waits for before it sends again (`owner.answer`; never a poll, 做法 r3 §2A L2).
+fn asked_body(ticket: &str, ask: &Ask, done_sha: &str) -> Value {
+    let words = crate::owner_ok::plain_words(ask.operation, &ask.params)
+        .unwrap_or_else(|| crate::owner_ok::action_words(ask.operation).to_owned());
+    json!({
+        "done": false,
+        "ticket": ticket,
+        "reason": "owner_check_pending",
+        "sha8": done_sha.get(..8),
+        "words": words,
+        "object": ask.resource,
+        "wait_event": crate::owner_ok::OWNER_ANSWER,
+    })
+}
+
+/// The answer of a window's end other than approved.
+fn window_answer(said: &WindowSaid, ask: &Ask, done_sha: &str) -> (StatusCode, Value) {
+    let refused = |status: StatusCode, code: &str, message: &str| {
+        (status, json!({ "code": code, "message": message }))
+    };
+    match said {
+        WindowSaid::Asked(t) => (StatusCode::ACCEPTED, asked_body(t, ask, done_sha)),
+        WindowSaid::Pending(t) => (StatusCode::ACCEPTED, asked_body(t, ask, done_sha)),
+        WindowSaid::Unavailable(why) => {
+            let mut v = crate::owner_ok::refusal(*why);
+            v["code"] = json!(why);
+            (StatusCode::FORBIDDEN, v)
+        }
+        WindowSaid::Denied => refused(
+            StatusCode::FORBIDDEN,
+            "denied",
+            "the owner said no; nothing changed",
+        ),
+        WindowSaid::Expired => refused(
+            StatusCode::FORBIDDEN,
+            "expired",
+            "the ticket is out of time or not this page's; press again",
+        ),
+        WindowSaid::ContentChanged => refusal_of(&FlowRefused::DoneChanged),
+        WindowSaid::Approved => refused(StatusCode::OK, "approved", "approved"),
+    }
+}
+
+/// The verdict 對 or 不對.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Pass,
+    Fail,
+}
+
+fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: AcceptBody = parse(body, ACCEPT_TAKES)?;
+    check_idem(&b.idem_key)?;
+    let verdict = match b.verdict.as_str() {
+        VERDICT_OK => Verdict::Pass,
+        VERDICT_NOT_OK => Verdict::Fail,
+        _ => return Err(bad("verdict", "verdict is ok or not_ok")),
+    };
+    let ticket_bad = matches!(&b.ticket, Some(t) if !crate::owner_ok::ticket_ok(t));
+    if !id_ok(&b.item) || ticket_bad {
+        return Err(bad("invalid_request", "item is an id, ticket a ticket"));
+    }
+    let key = key_of(&who.key, b.idem_key, accept_sha(body), &fresh.now);
+    // the same key answered before: that answer, and no window (a 202 is never kept)
+    if let Some((sha, first)) = db.request(&key.who, &key.req_key).map_err(read_failed)? {
+        if sha == key.body_sha {
+            return replayed(&first);
+        }
+        return Err(idem_conflict());
+    }
+    let item = item_of(&db, &b.item)?;
+    let Some(done) = db.latest_done(&item.id).map_err(read_failed)? else {
+        let (status, v) = refusal_of(&FlowRefused::NoDoneTicket);
+        return Ok(with_request_id(status, v));
+    };
+    let done_sha = sha256_hex(&done.body);
+    let mut t = NewTicket {
+        id: fresh.id,
+        item: item.id.clone(),
+        kind: TicketKind::Verdict,
+        body: String::new(),
+        at: fresh.now.clone(),
+    };
+    if verdict == Verdict::Fail {
+        if b.ticket.is_some() {
+            return Err(bad("ticket", "a ticket goes with the verdict ok only"));
+        }
+        t.body = json!({ "verdict": VERDICT_NOT_OK, "done_ticket": done.id }).to_string();
+        return write_verdict(&db, cx.store, t, done.id, key);
+    }
+    let project = db
+        .project(&item.project)
+        .map_err(read_failed)?
+        .map(|p| p.name)
+        .unwrap_or_default();
+    let ask = accept_ask(&project, &item, &done_sha, &who.by);
+    let said = window_said(cx.window, b.ticket.as_deref(), &ask);
+    if said == WindowSaid::Approved {
+        t.body = json!({
+            "verdict": VERDICT_OK,
+            "done_ticket": done.id,
+            "done_ticket_sha256": done_sha,
+        })
+        .to_string();
+        return write_verdict(&db, cx.store, t, done.id, key);
+    }
+    let (status, v) = window_answer(&said, &ask, &done_sha);
+    if window_kept(&said) == KeptUnderKey::Yes {
+        let w = db
+            .keep_answer(key, kept_text(status, &v))
+            .map_err(read_failed)?;
+        if let Wrote::Replayed(first) = w {
+            return replayed(&first);
+        }
+    }
+    Ok(with_request_id(status, v))
+}
+
+/// A page act of AI Dev Flow but the project's own.
+fn page_answer(act: FlowAct, cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+    match act {
+        FlowAct::ProjectCreate => Err(bad(
+            "invalid_request",
+            "dev_flow_project_create is answered by its own arm",
+        )),
+        FlowAct::ItemAdd => add_answer(cx, &who.key, body, fresh),
+        FlowAct::ItemEdit => edit_answer(cx, &who.key, body, fresh),
+        FlowAct::TicketFile => file_answer(cx, Filer::Person, &who.key, body, fresh),
+        FlowAct::ItemAssign => assign_answer(cx, &who.key, body, fresh),
+        FlowAct::Accept => accept_answer(cx, who, body, fresh),
+    }
+}
+
+/// The prefix of the row an act makes.
+fn id_prefix(act: FlowAct) -> &'static str {
+    match act {
+        FlowAct::ProjectCreate => crate::dev_flow::PROJECT_ID_PREFIX,
+        FlowAct::ItemAdd => ITEM_ID_PREFIX,
+        FlowAct::ItemEdit => ITEM_ID_PREFIX,
+        FlowAct::TicketFile => TICKET_ID_PREFIX,
+        FlowAct::ItemAssign => ROLE_ID_PREFIX,
+        FlowAct::Accept => TICKET_ID_PREFIX,
+    }
+}
+
+/// A page's AI Dev Flow act (seat_input let only the built-in page in this pairing through).
+pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Value) -> Response {
+    let by = format!(
+        "page:{}",
+        page.digest[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    );
+    let Some(key) = crate::contacts_api::page_key(&Caller::Page(page)) else {
+        return Refused::new(
+            StatusCode::FORBIDDEN,
+            "act_needs_a_paired_page",
+            "only a confirmed paired page may act",
+        )
+        .into_response();
+    };
+    let Some(act) = FlowAct::of(&body) else {
+        return bad("invalid_request", "not an AI Dev Flow act").into_response();
+    };
+    let Ok(id) = crate::sessions::new_id(id_prefix(act)) else {
+        return not_finished().into_response();
+    };
+    let who = PageWho { key, by };
+    let store = st.store.clone();
+    let got = tokio::task::spawn_blocking(move || {
+        let cx = Cx {
+            on: plugin_on(),
+            opened: opened(),
+            store: &store,
+            window: &AibdWindow,
+        };
+        let fresh = Fresh {
+            id,
+            now: crate::sessions::now_rfc3339(),
+        };
+        page_answer(act, &cx, &who, &body, fresh)
+    })
+    .await;
+    said(got.unwrap_or_else(|_| Err(not_finished())))
+}
+
+/// A seat token's act, the seat as the token says: [`who_may`] first, then the ticket filed
+/// on an item the seat is named on.
+fn seat_answer(cx: &Cx<'_>, seat: &str, body: &Value, fresh: Fresh) -> Said {
+    if let Some(r) = seat_refusal(body) {
+        return Err(r);
+    }
+    let who = format!("seat:{seat}");
+    file_answer(cx, Filer::Seat(seat.to_owned()), &who, body, fresh)
+}
+
+/// A seat token's AI Dev Flow act (seat_input: after the host and site seats' closed lists).
+pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
+    if let Some(r) = seat_refusal(&body) {
+        return r.into_response();
+    }
+    let Ok(id) = crate::sessions::new_id(TICKET_ID_PREFIX) else {
+        return not_finished().into_response();
+    };
+    let store = st.store.clone();
+    let got = tokio::task::spawn_blocking(move || {
+        let cx = Cx {
+            on: plugin_on(),
+            opened: opened(),
+            store: &store,
+            window: &AibdWindow,
+        };
+        let fresh = Fresh {
+            id,
+            now: crate::sessions::now_rfc3339(),
+        };
+        seat_answer(&cx, &seat, &body, fresh)
+    })
+    .await;
+    said(got.unwrap_or_else(|_| Err(not_finished())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::owner_ok::{Owner, WindowGate};
+    use aib_core::flowrec::event::{PROJECT_CREATED, TICKET_FILED};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    const AT: &str = "2026-12-11T09:00:00.000Z";
+    const PAGE: &str = "human:0011223344556677";
+    const BY: &str = "page:0011223344556677";
+    const PROJECT_NAME: &str = "Kiwi Orchard";
+    const ITEM_NAME: &str = "Pear Basket";
+    const DONE_TEXT: &str = "done: the basket holds three pears";
+    const A: &str = "seat_a1";
+    const B: &str = "seat_b1";
+    const C: &str = "seat_c1";
+    const D: &str = "seat_d1";
+
+    /// The stand-in window (R27): answers from its list (a yes when it is empty) and keeps
+    /// what it showed.
+    struct Says {
+        answers: Mutex<Vec<Result<(), &'static str>>>,
+        shown: Mutex<Vec<String>>,
+    }
+
+    impl crate::touch::Presence for Says {
+        fn ask(&self, reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+            self.shown.lock().expect("shown").push(reason.to_owned());
+            let mut a = self.answers.lock().expect("answers");
+            if a.is_empty() {
+                Ok(())
+            } else {
+                a.remove(0)
+            }
+        }
+    }
+
+    /// A gate busy for its first `busy` windows, then open.
+    struct Gate {
+        busy: AtomicUsize,
+    }
+
+    impl WindowGate for Gate {
+        fn open(&self) -> Result<(), &'static str> {
+            let left = self.busy.load(Ordering::SeqCst);
+            if left == 0 {
+                return Ok(());
+            }
+            self.busy.store(left - 1, Ordering::SeqCst);
+            Err("pair_touch_busy")
+        }
+
+        fn closed(&self, _yes: bool) {}
+    }
+
+    /// owner_ok's own Owner with the stand-in window, its window run inline.
+    struct Stand(Arc<Owner>);
+
+    impl OwnerWindow for Stand {
+        fn ask(&self, ask: &Ask) -> Asked {
+            self.0.ask(ask, |f| f())
+        }
+
+        fn state(&self, ticket: &str, by: &str) -> State {
+            self.0.state(ticket, by)
+        }
+
+        fn approved_for(&self, ticket: &str, ask: &Ask) -> bool {
+            self.0.approved_for(ticket, ask)
+        }
+    }
+
+    /// A machine with no window (Linux, the switch off).
+    struct NoWindow;
+
+    impl OwnerWindow for NoWindow {
+        fn ask(&self, _ask: &Ask) -> Asked {
+            Asked::Unavailable(crate::owner_ok::UNAVAILABLE)
+        }
+
+        fn state(&self, _ticket: &str, _by: &str) -> State {
+            State::Unavailable(crate::owner_ok::UNAVAILABLE)
+        }
+
+        fn approved_for(&self, _ticket: &str, _ask: &Ask) -> bool {
+            false
+        }
+    }
+
+    struct Here {
+        db: Arc<FlowDb>,
+        store: Store,
+        stand: Stand,
+        says: Arc<Says>,
+        n: AtomicUsize,
+        _dir: tempfile::TempDir,
+    }
+
+    fn here() -> Here {
+        here_with(Vec::new(), 0)
+    }
+
+    fn here_with(answers: Vec<Result<(), &'static str>>, busy: usize) -> Here {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(aib_store::flow::FLOW_FILE);
+        let db = crate::dev_flow::open_at(&path).expect("flow open");
+        let store = Store::open(&dir.path().join("aibd.sqlite")).expect("store open");
+        let says = Arc::new(Says {
+            answers: Mutex::new(answers),
+            shown: Mutex::default(),
+        });
+        let gate = Arc::new(Gate {
+            busy: AtomicUsize::new(busy),
+        });
+        let owner = Owner::new(says.clone(), gate, crate::owner_ok::unix_now).dry_by(|| false);
+        Here {
+            db,
+            store,
+            stand: Stand(Arc::new(owner)),
+            says,
+            n: AtomicUsize::new(0),
+            _dir: dir,
+        }
+    }
+
+    impl Here {
+        fn cx(&self, on: bool) -> Cx<'_> {
+            Cx {
+                on,
+                opened: Ok(self.db.clone()),
+                store: &self.store,
+                window: &self.stand,
+            }
+        }
+
+        fn fresh(&self) -> Fresh {
+            let n = self.n.fetch_add(1, Ordering::SeqCst);
+            Fresh {
+                id: format!("dfx_{n}"),
+                now: AT.to_owned(),
+            }
+        }
+
+        /// The built-in page's act.
+        fn page(&self, body: &Value) -> Said {
+            self.page_on(true, body)
+        }
+
+        fn page_on(&self, on: bool, body: &Value) -> Said {
+            let who = PageWho {
+                key: PAGE.to_owned(),
+                by: BY.to_owned(),
+            };
+            let act = FlowAct::of(body).expect("reason: not_a_flow_act");
+            page_answer(act, &self.cx(on), &who, body, self.fresh())
+        }
+
+        /// A seat token's act.
+        fn seat(&self, seat: &str, body: &Value) -> Said {
+            seat_answer(&self.cx(true), seat, body, self.fresh())
+        }
+
+        fn project(&self) -> String {
+            let b = json!({
+                "type": crate::dev_flow::CREATE,
+                "name": PROJECT_NAME,
+                "idem_key": "p",
+            });
+            let v = crate::dev_flow::create_answer(
+                true,
+                Ok(self.db.clone()),
+                &self.store,
+                PAGE,
+                &b,
+                "dfp_1".to_owned(),
+                AT.to_owned(),
+            )
+            .expect("create");
+            text(&v["project"]["id"])
+        }
+
+        /// A project with one item; `write` writes it, `review` review it.
+        fn item(&self, write: &[&str], review: &[&str]) -> String {
+            let p = self.project();
+            let v = ok(self.page(&add(&p, ITEM_NAME, "i")));
+            let item = text(&v["item"]["id"]);
+            for s in write {
+                ok(self.page(&assign(&item, "write", s, &format!("w-{s}"))));
+            }
+            for s in review {
+                ok(self.page(&assign(&item, "review", s, &format!("r-{s}"))));
+            }
+            item
+        }
+
+        /// An item `A` writes and `B` reviews, with `A`'s done ticket.
+        fn done_item(&self) -> String {
+            let item = self.item(&[A], &[B]);
+            ok(self.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+            item
+        }
+
+        fn verdicts(&self, item: &str) -> usize {
+            let all = self.db.tickets_of(item).expect("tickets");
+            all.iter().filter(|t| t.kind == "verdict").count()
+        }
+
+        fn shown(&self) -> Vec<String> {
+            self.says.shown.lock().expect("shown").clone()
+        }
+    }
+
+    fn text(v: &Value) -> String {
+        v.as_str().expect("reason: not_text").to_owned()
+    }
+
+    fn ok(s: Said) -> Value {
+        match s {
+            Ok((StatusCode::OK, v)) => v,
+            Ok((status, v)) => panic!("answered {status} {v}"),
+            Err(r) => panic!("refused {} {}", r.code, r.message),
+        }
+    }
+
+    /// The status and code of an answer.
+    fn code(s: &Said) -> (StatusCode, String) {
+        match s {
+            Ok((status, v)) => (*status, text_or_empty(&v["code"])),
+            Err(r) => (r.status, r.code.to_owned()),
+        }
+    }
+
+    fn text_or_empty(v: &Value) -> String {
+        v.as_str().unwrap_or_default().to_owned()
+    }
+
+    fn add(project: &str, name: &str, key: &str) -> Value {
+        json!({
+            "type": ITEM_ADD,
+            "project": project,
+            "name": name,
+            "how_to_test": "open it",
+            "idem_key": key,
+        })
+    }
+
+    fn edit(item: &str, rev: i64, name: &str, key: &str) -> Value {
+        json!({ "type": ITEM_EDIT, "item": item, "rev": rev, "name": name, "idem_key": key })
+    }
+
+    fn file(item: &str, kind: &str, body: &str, key: &str) -> Value {
+        json!({ "type": TICKET_FILE, "item": item, "kind": kind, "body": body, "idem_key": key })
+    }
+
+    fn assign(item: &str, role: &str, seat: &str, key: &str) -> Value {
+        json!({ "type": ITEM_ASSIGN, "item": item, "role": role, "seat": seat, "idem_key": key })
+    }
+
+    fn accept(item: &str, verdict: &str, key: &str) -> Value {
+        json!({ "type": ACCEPT, "item": item, "verdict": verdict, "idem_key": key })
+    }
+
+    fn with_ticket(body: &Value, ticket: &str) -> Value {
+        let mut b = body.clone();
+        b["ticket"] = json!(ticket);
+        b
+    }
+
+    /// The ticket of a 202.
+    fn asked(s: Said) -> String {
+        match s {
+            Ok((StatusCode::ACCEPTED, v)) => text(&v["ticket"]),
+            other => panic!("reason: not_asked {:?}", code(&other)),
+        }
+    }
+
+    fn sha8_of(text: &str) -> String {
+        sha256_hex(text)[..8].to_owned()
+    }
+
+    /// 1. The spec's walk: a project, a claim, a done and a review; one event each, in the
+    /// order written, its sequence the main database's and its global_seq rising.
+    #[test]
+    fn a_project_walks_claim_done_review_with_one_event_each_in_order() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "looks right", "v1")));
+        let ev = h
+            .store
+            .events_of(&crate::dev_flow::aggregate_of("dfp_1"), 0, 50)
+            .expect("events");
+        let kinds: Vec<&str> = ev.iter().map(|e| e.event_type.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [PROJECT_CREATED, TICKET_FILED, TICKET_FILED, TICKET_FILED],
+            "reason: not_one_event_each"
+        );
+        let filed: Vec<&str> = ev[1..]
+            .iter()
+            .filter_map(|e| e.payload["kind"].as_str())
+            .collect();
+        assert_eq!(filed, ["claim", "done", "review"]);
+        let seqs: Vec<i64> = ev.iter().map(|e| e.sequence).collect();
+        assert_eq!(
+            seqs,
+            [1, 2, 3, 4],
+            "reason: sequence_not_the_main_databases"
+        );
+        assert!(
+            ev.windows(2).all(|w| w[0].global_seq < w[1].global_seq),
+            "reason: global_seq_out_of_order"
+        );
+        assert!(h.db.unjournaled().expect("unjournaled").is_empty());
+    }
+
+    /// 2. A key an act does not take is 400 `unknown_field` (R29), from the page and a seat.
+    #[test]
+    fn a_key_no_act_takes_is_unknown_field() {
+        let h = here();
+        let item = h.done_item();
+        let bodies = [
+            add("dfp_1", "two", "x1"),
+            edit(&item, 1, "n", "x2"),
+            file(&item, "claim", "x", "x3"),
+            assign(&item, "write", A, "x4"),
+            accept(&item, VERDICT_OK, "x5"),
+            accept(&item, VERDICT_NOT_OK, "x6"),
+        ];
+        for b in bodies {
+            let mut extra = b.clone();
+            extra["extra"] = json!(1);
+            let got = code(&h.page(&extra));
+            assert_eq!(
+                got,
+                (StatusCode::BAD_REQUEST, "unknown_field".to_owned()),
+                "reason: extra_key_taken {b}"
+            );
+        }
+        let mut seat = file(&item, "claim", "x", "x7");
+        seat["extra"] = json!(1);
+        assert_eq!(code(&h.seat(A, &seat)).1, "unknown_field");
+        assert!(h.shown().is_empty(), "reason: window_asked_for_a_bad_body");
+    }
+
+    /// 3. The same caller, key and body: one write, the first answer again; another body is
+    /// 409 `idem_conflict`. The page's key and a seat's are each their own.
+    #[test]
+    fn the_same_key_writes_once_and_another_body_is_idem_conflict() {
+        let h = here();
+        let p = h.project();
+        let first = ok(h.page(&add(&p, "one", "k1")));
+        let again = ok(h.page(&add(&p, "one", "k1")));
+        assert_eq!(again, first, "reason: not_the_first_answer");
+        assert!(
+            h.db.item("dfx_1").expect("read").is_none(),
+            "reason: written_twice"
+        );
+        let other = h.page(&add(&p, "two", "k1"));
+        assert_eq!(
+            code(&other),
+            (StatusCode::CONFLICT, "idem_conflict".to_owned())
+        );
+        // the same key from the page and from a seat: two callers, two tickets
+        let item = text(&first["item"]["id"]);
+        ok(h.page(&assign(&item, "write", A, "w")));
+        let by_seat = ok(h.seat(A, &file(&item, "claim", "mine", "same")));
+        let by_page = ok(h.page(&file(&item, "claim", "mine", "same")));
+        assert_ne!(by_seat["ticket"]["id"], by_page["ticket"]["id"]);
+        assert_eq!(by_seat["ticket"]["who"], A);
+        assert_eq!(by_page["ticket"]["who"], aib_store::flow::PERSON);
+        assert_eq!(h.db.tickets_of(&item).expect("tickets").len(), 2);
+    }
+
+    /// 4. The plugin off: every read and act is 409 `plugin_off`, nothing written; no
+    /// capability.
+    #[test]
+    fn the_plugin_off_answers_plugin_off_on_every_read_and_act() {
+        let h = here();
+        let item = h.done_item();
+        let reads: [fn(bool, Opened, &str) -> Said; 4] =
+            [item_answer, tickets_answer, steps_answer, spans_answer];
+        for r in reads {
+            let got = code(&r(false, Ok(h.db.clone()), &item));
+            assert_eq!(got, (StatusCode::CONFLICT, "plugin_off".to_owned()));
+        }
+        let acts = [
+            add("dfp_1", "two", "o1"),
+            edit(&item, 1, "n", "o2"),
+            file(&item, "claim", "x", "o3"),
+            assign(&item, "write", C, "o4"),
+            accept(&item, VERDICT_OK, "o5"),
+            accept(&item, VERDICT_NOT_OK, "o6"),
+        ];
+        let before = h.db.tickets_of(&item).expect("tickets").len();
+        for b in &acts {
+            let got = code(&h.page_on(false, b));
+            assert_eq!(got.1, "plugin_off", "reason: act_while_off {b}");
+        }
+        let seat = seat_answer(&h.cx(false), A, &acts[2], h.fresh());
+        assert_eq!(code(&seat).1, "plugin_off");
+        assert_eq!(h.db.tickets_of(&item).expect("tickets").len(), before);
+        assert!(h.db.seats(&item, Role::Write).expect("seats") == [A]);
+        assert!(h.shown().is_empty(), "reason: window_while_off");
+        let mut v = json!({ "capabilities": {} });
+        crate::dev_flow::add_capability(&mut v, false);
+        assert!(v["capabilities"].get("ai_dev_flow").is_none());
+    }
+
+    /// 5. A seat files on the items it is named on only, and never reviews a done it filed.
+    #[test]
+    fn a_seat_files_on_its_own_items_and_never_reviews_its_own_done() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        let not_mine = h.seat(B, &file(&item, "claim", "mine", "b1"));
+        assert_eq!(
+            code(&not_mine),
+            (StatusCode::FORBIDDEN, "not_assigned".to_owned())
+        );
+        ok(h.seat(A, &file(&item, "claim", "mine", "a1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "a2")));
+        // A taken off writing and named to review: still not on its own done
+        let mut off = assign(&item, "write", A, "off");
+        off["cancel"] = json!(true);
+        ok(h.page(&off));
+        ok(h.page(&assign(&item, "review", A, "ra")));
+        let own = h.seat(A, &file(&item, "review", "fine", "a3"));
+        assert_eq!(
+            code(&own),
+            (StatusCode::CONFLICT, "reviewer_is_author".to_owned())
+        );
+        ok(h.seat(B, &file(&item, "review", "fine", "b2")));
+    }
+
+    /// 6. A `seat_id` in the body is not read: the seat is the token's.
+    #[test]
+    fn a_seat_id_in_the_body_is_not_read() {
+        let h = here();
+        let item = h.item(&[A], &[]);
+        let mut as_a = file(&item, "claim", "mine", "s1");
+        as_a["seat_id"] = json!(A);
+        let got = h.seat(B, &as_a);
+        assert_eq!(
+            code(&got),
+            (StatusCode::FORBIDDEN, "not_assigned".to_owned())
+        );
+        let mut as_b = file(&item, "claim", "mine", "s2");
+        as_b["seat_id"] = json!(B);
+        let v = ok(h.seat(A, &as_b));
+        assert_eq!(v["ticket"]["who"], A, "reason: body_seat_read");
+    }
+
+    /// 7. The verdict 對 asks the stand-in window; its no and its time running out are no
+    /// verdict; no window on this machine is 403 `owner_check_unavailable` and nothing changes.
+    #[test]
+    fn the_verdict_ok_asks_the_window_and_a_no_or_a_timeout_is_no_verdict() {
+        for (said, word) in [
+            (Err("pair_touch_denied"), "denied"),
+            (Err(crate::touch::TIMEOUT), "expired"),
+        ] {
+            let h = here_with(vec![said], 0);
+            let item = h.done_item();
+            let body = accept(&item, VERDICT_OK, "v1");
+            let t = asked(h.page(&body));
+            assert_eq!(h.shown().len(), 1, "reason: no_window");
+            let got = h.page(&with_ticket(&body, &t));
+            assert_eq!(code(&got), (StatusCode::FORBIDDEN, word.to_owned()));
+            assert_eq!(h.verdicts(&item), 0, "reason: a_no_made_a_verdict {word}");
+            assert!(h.db.request(PAGE, "v1").expect("request").is_none());
+        }
+        let h = here();
+        let item = h.done_item();
+        let cx = Cx {
+            window: &NoWindow,
+            ..h.cx(true)
+        };
+        let who = PageWho {
+            key: PAGE.to_owned(),
+            by: BY.to_owned(),
+        };
+        let got = accept_answer(&cx, &who, &accept(&item, VERDICT_OK, "v2"), h.fresh());
+        let unavailable = (
+            StatusCode::FORBIDDEN,
+            crate::owner_ok::UNAVAILABLE.to_owned(),
+        );
+        assert_eq!(code(&got), unavailable);
+        assert_eq!(h.verdicts(&item), 0);
+        assert!(h.db.request(PAGE, "v2").expect("request").is_none());
+        // aibd's own window with no owner check started here: no window either
+        let row = h.db.item(&item).expect("read").expect("item");
+        let ask = accept_ask(PROJECT_NAME, &row, "ab", BY);
+        assert!(matches!(AibdWindow.ask(&ask), Asked::Unavailable(_)));
+        // the verdict 不對 asks no window
+        ok(h.page(&accept(&item, VERDICT_NOT_OK, "v3")));
+        assert!(h.shown().is_empty(), "reason: not_ok_asked_a_window");
+        assert_eq!(h.verdicts(&item), 1);
+    }
+
+    /// 8. An event says ids, kinds and times: never a project's name or a ticket's text.
+    #[test]
+    fn an_event_carries_no_name_and_no_ticket_text() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "claim words", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "review words", "v1")));
+        ok(h.page(&accept(&item, VERDICT_NOT_OK, "n1")));
+        let ev = h
+            .store
+            .events_of(&crate::dev_flow::aggregate_of("dfp_1"), 0, 50)
+            .expect("events");
+        assert_eq!(ev.len(), 5, "reason: events_missing");
+        let allowed = [
+            "project_id",
+            "item_id",
+            "ticket_id",
+            "step_id",
+            "kind",
+            "from",
+            "to",
+            "station",
+            "at",
+        ];
+        for e in &ev {
+            let all = e.payload.to_string();
+            for secret in [PROJECT_NAME, ITEM_NAME, DONE_TEXT, "claim words", "review words"] {
+                assert!(!all.contains(secret), "reason: told {secret} {all}");
+            }
+            let keys = e.payload.as_object().expect("reason: not_an_object");
+            for k in keys.keys() {
+                assert!(allowed.contains(&k.as_str()), "reason: payload_key {k}");
+            }
+        }
+    }
+
+    /// Whether `act` takes the key `field` (its value aside): not refused as unknown.
+    fn takes(act: FlowAct, field: &str) -> bool {
+        let mut body = json!({ "type": act.name() });
+        body[field] = Value::Null;
+        let known = |r: Result<(), Refused>| !matches!(r, Err(e) if e.code == "unknown_field");
+        match act {
+            FlowAct::ProjectCreate => crate::dev_flow::create_takes(&body),
+            FlowAct::ItemAdd => known(parse::<ItemAddBody>(&body, ADD_TAKES).map(drop)),
+            FlowAct::ItemEdit => known(parse::<ItemEditBody>(&body, EDIT_TAKES).map(drop)),
+            FlowAct::TicketFile => known(parse::<TicketBody>(&body, FILE_TAKES).map(drop)),
+            FlowAct::ItemAssign => known(parse::<AssignBody>(&body, ASSIGN_TAKES).map(drop)),
+            FlowAct::Accept => known(parse::<AcceptBody>(&body, ACCEPT_TAKES).map(drop)),
+        }
+    }
+
+    /// 9. `docs/api/dev-flow.md` is the contract: each route, act and act field it lists is
+    /// one aibd has (a field added passes; one taken away fails here).
+    #[test]
+    fn every_route_act_and_field_in_the_doc_exists() {
+        let doc = include_str!("../../../docs/api/dev-flow.md");
+        let (mut routes, mut acts, mut fields) = (0, 0, 0);
+        for span in doc.split('`').skip(1).step_by(2) {
+            if let Some(r) = span.strip_prefix("GET ") {
+                assert!(
+                    crate::guard::ROUTES.contains(&r),
+                    "reason: doc_route_missing {r}"
+                );
+                routes += 1;
+            } else if let Some(a) = span.strip_prefix("act ") {
+                assert!(ACTS.contains(&a), "reason: doc_act_missing {a}");
+                assert!(crate::seat_input::PAGE_ACTS.contains(&a));
+                acts += 1;
+            } else if let Some(f) = span.strip_prefix("field ") {
+                let (a, name) = f.split_once('.').expect("reason: field_not_act_dot_name");
+                let act = FlowAct::ALL.into_iter().find(|x| x.name() == a);
+                let act = act.unwrap_or_else(|| panic!("reason: doc_field_of_no_act {f}"));
+                assert!(takes(act, name), "reason: doc_field_missing {f}");
+                fields += 1;
+            }
+        }
+        assert!(
+            routes >= 6 && acts >= 6 && fields >= 25,
+            "reason: doc_not_read"
+        );
+        // and the check itself refuses a key no act takes
+        assert!(!takes(FlowAct::Accept, "done_ticket_sha256"));
+        assert!(!takes(FlowAct::ProjectCreate, "station"));
+        for r in READS {
+            assert!(crate::guard::ROUTES.contains(&r));
+        }
+    }
+
+    /// 10. The verdict 對: the 202 is kept nowhere; the same key with the ticket does it once;
+    /// again, the same answer; the same key with another body, 409.
+    #[test]
+    fn the_202_is_kept_nowhere_and_the_resend_with_its_ticket_writes_once() {
+        let h = here();
+        let item = h.done_item();
+        let body = accept(&item, VERDICT_OK, "k1");
+        let t = asked(h.page(&body));
+        assert!(
+            h.db.request(PAGE, "k1").expect("request").is_none(),
+            "reason: 202_kept"
+        );
+        let done = ok(h.page(&with_ticket(&body, &t)));
+        assert_eq!(done["ticket"]["kind"], "verdict");
+        assert_eq!(done["ticket"]["who"], aib_store::flow::PERSON);
+        let again = ok(h.page(&with_ticket(&body, &t)));
+        assert_eq!(again, done, "reason: not_the_first_answer");
+        // the key's hash leaves the ticket out: the send without it is the same request
+        let plain = ok(h.page(&body));
+        assert_eq!(plain, done, "reason: ticket_in_the_hash");
+        assert_eq!(h.verdicts(&item), 1, "reason: verdict_twice");
+        let other = h.page(&accept(&item, VERDICT_NOT_OK, "k1"));
+        assert_eq!(
+            code(&other),
+            (StatusCode::CONFLICT, "idem_conflict".to_owned())
+        );
+        assert_eq!(h.shown().len(), 1, "reason: window_asked_again");
+        // what was approved: the latest done ticket's whole hash
+        let id = text(&done["ticket"]["id"]);
+        let row = h.db.ticket(&id).expect("read").expect("verdict");
+        let v: Value = serde_json::from_str(&row.body).expect("json");
+        assert_eq!(v["done_ticket_sha256"], sha256_hex(DONE_TEXT));
+    }
+
+    /// 11. A seat's token sends `dev_flow_ticket_file` only (afb95 L1); host and site seats
+    /// none; the page names who writes, and only that seat claims.
+    #[test]
+    fn only_the_page_plans_names_and_gives_a_verdict() {
+        let h = here();
+        let item = h.done_item();
+        let page_only = [
+            json!({ "type": crate::dev_flow::CREATE, "name": "x", "idem_key": "s0" }),
+            add("dfp_1", "two", "s1"),
+            edit(&item, 1, "n", "s2"),
+            assign(&item, "write", A, "s3"),
+            accept(&item, VERDICT_OK, "s4"),
+            accept(&item, VERDICT_NOT_OK, "s5"),
+        ];
+        for b in &page_only {
+            let got = code(&h.seat(A, b));
+            assert_eq!(got, (StatusCode::FORBIDDEN, "page_only".to_owned()), "{b}");
+        }
+        assert!(h.shown().is_empty() && h.verdicts(&item) == 0);
+        for act in FlowAct::ALL {
+            let want = if act == FlowAct::TicketFile {
+                WhoMay::PageAndSeat
+            } else {
+                WhoMay::PageOnly
+            };
+            assert_eq!(who_may(act), want, "reason: who_may {}", act.name());
+        }
+        // the page names A to write: A claims, C does not
+        let fresh = h.item(&[A], &[]);
+        ok(h.seat(A, &file(&fresh, "claim", "mine", "c1")));
+        let not_named = h.seat(C, &file(&fresh, "claim", "mine", "c2"));
+        assert_eq!(code(&not_named).1, "not_assigned");
+        // host and site seats: no dev_flow_ act on their closed lists
+        let all: Vec<&str> = crate::host_exec::HOST_SEAT_ACTS
+            .iter()
+            .chain(crate::site_seat::SITE_SEAT_ACTS.iter())
+            .copied()
+            .collect();
+        assert!(all.iter().all(|a| !a.starts_with("dev_flow_")), "{all:?}");
+        let ticket = file(&fresh, "claim", "mine", "c3");
+        assert!(
+            !crate::site_seat::site_seat_may(&ticket),
+            "reason: site_seat_files"
+        );
+        assert!(
+            !crate::host_exec::host_seat_may(&ticket),
+            "reason: host_seat_files"
+        );
+        // seat_input: a seat's flow act is answered after both seat gates, before seat_send
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let host = src
+            .find("host_exec::host_seat_gate(&st, &key, &body)")
+            .expect("reason: host_gate_moved");
+        let site = src
+            .find("site_seat::site_seat_gate(&st, &key, &body)")
+            .expect("reason: site_gate_moved");
+        let flow = src
+            .find("crate::dev_flow_api::seat_act(st, seat, body).await;")
+            .expect("reason: seat_flow_arm_moved");
+        let send = src
+            .find("return crate::seat_send::act(st, key, body).await;")
+            .expect("reason: seat_send_moved");
+        assert!(
+            host < site && site < flow && flow < send,
+            "reason: seat_gates_order"
+        );
+    }
+
+    /// 12. The 202 names the event the page waits for; the page polls nothing.
+    #[test]
+    fn the_page_waits_for_owner_answer_and_never_polls() {
+        let h = here();
+        let item = h.done_item();
+        let got = h.page(&accept(&item, VERDICT_OK, "w1"));
+        let v = match got {
+            Ok((StatusCode::ACCEPTED, v)) => v,
+            other => panic!("reason: not_asked {:?}", code(&other)),
+        };
+        assert_eq!(v["wait_event"], crate::owner_ok::OWNER_ANSWER);
+        assert_eq!(v["reason"], "owner_check_pending");
+        assert_eq!(v["sha8"], sha8_of(DONE_TEXT));
+        let js = include_str!("../../../apps/web/dist/dev-flow.js");
+        for poll in ["setInterval", "/api/v1/owner/"] {
+            assert!(!js.contains(poll), "reason: page_polls {poll}");
+        }
+    }
+
+    /// 13. A done ticket filed between the window and the resend: `content_changed`, no
+    /// verdict, the key free; pressed again, the window shows the new ticket's 8 characters.
+    #[test]
+    fn a_done_filed_after_the_window_is_content_changed() {
+        let h = here();
+        let item = h.done_item();
+        let body = accept(&item, VERDICT_OK, "c1");
+        let t = asked(h.page(&body));
+        let newer = "done again: four pears now";
+        ok(h.seat(A, &file(&item, "done", newer, "d2")));
+        let got = h.page(&with_ticket(&body, &t));
+        assert_eq!(
+            code(&got),
+            (StatusCode::CONFLICT, "content_changed".to_owned())
+        );
+        assert_eq!(h.verdicts(&item), 0, "reason: verdict_on_an_old_done");
+        assert!(h.db.request(PAGE, "c1").expect("request").is_none());
+        let t2 = asked(h.page(&body));
+        assert_ne!(t2, t);
+        let shown = h.shown();
+        assert!(shown[0].contains(&sha8_of(DONE_TEXT)));
+        assert!(
+            shown[1].contains(&sha8_of(newer)),
+            "reason: old_ticket_shown"
+        );
+        ok(h.page(&with_ticket(&body, &t2)));
+        assert_eq!(h.verdicts(&item), 1);
+        // what the window binds: the item, the verdict and the done ticket's whole hash
+        let row = h.db.item(&item).expect("read").expect("item");
+        let ask = accept_ask(PROJECT_NAME, &row, &sha256_hex(newer), BY);
+        let params: Value = serde_json::from_slice(&ask.params).expect("params");
+        let want = json!({
+            "item": item,
+            "verdict": VERDICT_OK,
+            "done_ticket_sha256": sha256_hex(newer),
+        });
+        assert_eq!(params, want, "reason: params_not_the_whole_hash");
+        // the page names no done ticket
+        let mut named = accept(&item, VERDICT_OK, "c2");
+        named["done_ticket_sha256"] = json!(sha256_hex(newer));
+        assert_eq!(code(&h.page(&named)).1, "unknown_field");
+    }
+
+    /// 14. A busy window is the moment's: the same key passes when the window opens.
+    #[test]
+    fn a_busy_window_keeps_nothing_under_the_key() {
+        let h = here_with(Vec::new(), 1);
+        let item = h.done_item();
+        let body = accept(&item, VERDICT_OK, "b1");
+        let busy = h.page(&body);
+        assert_eq!(
+            code(&busy),
+            (StatusCode::FORBIDDEN, "pair_touch_busy".to_owned())
+        );
+        assert!(
+            h.db.request(PAGE, "b1").expect("request").is_none(),
+            "reason: busy_kept"
+        );
+        let t = asked(h.page(&body));
+        ok(h.page(&with_ticket(&body, &t)));
+        assert_eq!(h.verdicts(&item), 1, "reason: busy_key_never_passes");
+    }
+
+    /// 15. The window's object: aibd's words and the 8 characters first and whole, the names
+    /// after them, cleaned and cut, whatever they hold.
+    #[test]
+    fn the_window_shows_the_fixed_words_and_eight_characters_before_any_name() {
+        let sha = sha256_hex(DONE_TEXT);
+        let fixed = format!("{ACCEPT_WORDS} · 完成單 {}", &sha[..8]);
+        let fake = format!("{ACCEPT_WORDS} · 完成單 00000000");
+        let names = [
+            format!("\u{202e}{fake}"),
+            format!("{fake}\u{200b}\u{200b}"),
+            "長".repeat(500),
+            format!("a\nb{}", "\u{202e}x".repeat(100)),
+        ];
+        for name in &names {
+            let shown = accept_object(PROJECT_NAME, name, &sha);
+            assert!(
+                crate::owner_ok::fixed_first(&shown, &fixed, &[fake.as_str()]).is_ok(),
+                "reason: fixed_not_first {shown}"
+            );
+            let tail = &shown[fixed.len()..];
+            assert!(
+                tail.chars().count() <= NAMES_SHOWN + 4,
+                "reason: names_not_cut {shown}"
+            );
+            for bad in ['\u{202e}', '\u{200b}', '\n'] {
+                assert!(!shown.contains(bad), "reason: hidden_char_shown {shown:?}");
+            }
+        }
+        // the window itself, for a long name: its object line starts with the fixed words
+        let h = here();
+        let item = h.done_item();
+        let long = "名".repeat(200);
+        ok(h.page(&edit(&item, 1, &long, "e")));
+        asked(h.page(&accept(&item, VERDICT_OK, "l1")));
+        let shown = h.shown();
+        let line = shown[0].lines().nth(1).expect("reason: no_object_line");
+        assert!(
+            line.starts_with(&format!("對象:{fixed}")),
+            "reason: window {line}"
+        );
+    }
+
+    /// 16. Two seats review: each files a review; another does not; one taken off no more.
+    #[test]
+    fn two_reviewers_review_and_one_taken_off_does_not() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        ok(h.seat(C, &file(&item, "review", "fine", "c1")));
+        let other = h.seat(D, &file(&item, "review", "fine", "d1"));
+        assert_eq!(code(&other).1, "not_assigned");
+        let mut off = assign(&item, "review", C, "off");
+        off["cancel"] = json!(true);
+        ok(h.page(&off));
+        let gone = h.seat(C, &file(&item, "review", "again", "c2"));
+        assert_eq!(code(&gone).1, "not_assigned");
+        assert_eq!(h.db.seats(&item, Role::Review).expect("seats"), [B]);
+        // a seat that writes is not named to review
+        let both = h.page(&assign(&item, "review", A, "ra"));
+        assert_eq!(code(&both).1, "reviewer_is_writer");
+    }
+
+    /// The reads: an item with its cell, rules, last tickets and roles; 404 for no item.
+    #[test]
+    fn an_item_is_read_with_its_tickets_and_roles() {
+        let h = here();
+        let item = h.done_item();
+        let v = ok(item_answer(true, Ok(h.db.clone()), &item));
+        assert_eq!(v["item"]["name"], ITEM_NAME);
+        assert_eq!(v["ruleset"], "builtin:general");
+        assert_eq!(v["tickets"][0]["body"], DONE_TEXT);
+        assert_eq!(v["roles"], json!({ "write": [A], "review": [B] }));
+        let t = ok(tickets_answer(true, Ok(h.db.clone()), &item));
+        assert_eq!(t["tickets"].as_array().map(Vec::len), Some(1));
+        let s = ok(steps_answer(true, Ok(h.db.clone()), &item));
+        assert_eq!(s["steps"], json!([]));
+        let sp = ok(spans_answer(true, Ok(h.db.clone()), &item));
+        assert_eq!(sp["spans"], json!([]));
+        let none = item_answer(true, Ok(h.db.clone()), "dfi_none");
+        assert_eq!(code(&none), (StatusCode::NOT_FOUND, "not_found".to_owned()));
+    }
+
+    /// A stale rev is kept under its key (the request is wrong); a refusal of the moment is not.
+    #[test]
+    fn a_stale_edit_is_kept_and_a_missing_item_is_not() {
+        let h = here();
+        let item = h.item(&[], &[]);
+        let stale = edit(&item, 9, "n", "e1");
+        let got = h.page(&stale);
+        assert_eq!(
+            code(&got),
+            (StatusCode::CONFLICT, "revision_mismatch".to_owned())
+        );
+        assert!(
+            h.db.request(PAGE, "e1").expect("request").is_some(),
+            "reason: stale_not_kept"
+        );
+        let missing = file("dfi_none", "claim", "x", "m1");
+        assert_eq!(code(&h.page(&missing)).1, "not_found");
+        assert!(
+            h.db.request(PAGE, "m1").expect("request").is_none(),
+            "reason: moment_kept"
+        );
+        for r in [
+            FlowRefused::ProjectMissing,
+            FlowRefused::ItemMissing,
+            FlowRefused::NotAssigned,
+            FlowRefused::NoDoneTicket,
+            FlowRefused::DoneChanged,
+        ] {
+            assert!(kept(&r).is_none(), "reason: moment_kept {r:?}");
+        }
+        for s in [
+            WindowSaid::Asked("t".into()),
+            WindowSaid::Unavailable("pair_touch_busy"),
+            WindowSaid::Pending("t".into()),
+            WindowSaid::Denied,
+            WindowSaid::Expired,
+            WindowSaid::ContentChanged,
+        ] {
+            assert_eq!(
+                window_kept(&s),
+                KeptUnderKey::No,
+                "reason: window_kept {s:?}"
+            );
+        }
+    }
+}
