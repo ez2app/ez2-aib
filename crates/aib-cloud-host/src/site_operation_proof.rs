@@ -692,7 +692,14 @@ mod tests {
         };
         let sixty = "a".repeat(60);
         let sixty_one = "a".repeat(61);
-        for good in ["a", "ops", "Ops.Admin@shop-1", "x_y-z.w@v", "0", sixty.as_str()] {
+        for good in [
+            "a",
+            "ops",
+            "Ops.Admin@shop-1",
+            "x_y-z.w@v",
+            "0",
+            sixty.as_str(),
+        ] {
             assert!(login_ok(good), "reason: login_ok {good}");
             assert!(at(&hash, good).is_ok(), "reason: signed {good}");
         }

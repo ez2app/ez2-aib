@@ -449,7 +449,9 @@ fn signed_code(e: &str) -> &'static str {
 
 /// A token's hash as a plan signs it: 64 of lower hex.
 fn hash_ok(h: &str) -> bool {
-    h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    h.len() == 64
+        && h.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// The plan's hash kept by the site, as [`issue`] keeps a token's: the plugin in place, the same
@@ -806,7 +808,8 @@ mod tests {
                 let mut out = String::new();
                 for (l, admin) in &self.users {
                     let is = if *admin { "admin" } else { "other" };
-                    let name = base64::engine::general_purpose::STANDARD.encode(format!("Name of {l}"));
+                    let name =
+                        base64::engine::general_purpose::STANDARD.encode(format!("Name of {l}"));
                     out.push_str(&format!("{is}\t{l}\t{name}\n"));
                 }
                 return Ok(out);
@@ -1200,7 +1203,14 @@ mod tests {
             .lines()
             .find(|l| l.contains("error_log("))
             .unwrap();
-        for has in ["ez2-otl at=", "gmdate(", " login=", "$who", " outcome=", "$how"] {
+        for has in [
+            "ez2-otl at=",
+            "gmdate(",
+            " login=",
+            "$who",
+            " outcome=",
+            "$how",
+        ] {
             assert!(line.contains(has), "reason: audit_has {has}");
         }
         for not in ["$t", "$key", "hash(", "$_GET", "$uid", "ez2_otl"] {
@@ -1215,7 +1225,9 @@ mod tests {
             assert!(MU_PLUGIN.contains(word), "reason: outcome {word}");
         }
         // the login only in a login's letters: nothing a log line could be cut with
-        assert!(MU_PLUGIN.contains("preg_replace('/[^A-Za-z0-9_.@-]/', '?', (string) $u->user_login)"));
+        assert!(
+            MU_PLUGIN.contains("preg_replace('/[^A-Za-z0-9_.@-]/', '?', (string) $u->user_login)")
+        );
     }
 
     /// Our plugin before its audit line is written over; another one is still left alone.
@@ -1365,7 +1377,10 @@ mod tests {
         assert!(admins_answer(&a).contains("\nlogin ops Ops Person\n"));
         // a name is cut, a name of nothing but hidden characters is the login
         let long = format!("admin\tops\t{}\n", b64(&"x".repeat(200)));
-        assert_eq!(admins_read(&long).unwrap().list[0].1.chars().count(), NAME_MAX);
+        assert_eq!(
+            admins_read(&long).unwrap().list[0].1.chars().count(),
+            NAME_MAX
+        );
         let none = format!("admin\tops\t{}\n", b64("\u{202E}\u{200B}"));
         assert_eq!(admins_read(&none).unwrap().list[0].1, "ops");
         // a line out of shape: the list is not believed
@@ -1374,7 +1389,9 @@ mod tests {
         }
         // fifty, and fifty-one
         let rows = |n: usize| -> String {
-            (0..n).map(|i| format!("admin\tu{i}\t{}\n", b64("n"))).collect()
+            (0..n)
+                .map(|i| format!("admin\tu{i}\t{}\n", b64("n")))
+                .collect()
         };
         let fifty = admins_read(&rows(50)).unwrap();
         assert_eq!((fifty.list.len(), fifty.cut), (50, false));
@@ -1395,6 +1412,10 @@ mod tests {
         let a = admins(&mut site, &spec()).unwrap();
         assert_eq!(a.list, [("ops".to_owned(), "Name of ops".to_owned())]);
         assert!(site.fed.is_empty() && site.transients.is_empty() && site.mu.is_none());
-        assert!(site.calls[0].starts_with("pct exec 131 -- sudo -u s-lltest -H "), "{}", site.calls[0]);
+        assert!(
+            site.calls[0].starts_with("pct exec 131 -- sudo -u s-lltest -H "),
+            "{}",
+            site.calls[0]
+        );
     }
 }

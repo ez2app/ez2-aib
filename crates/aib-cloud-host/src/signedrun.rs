@@ -887,7 +887,11 @@ mod tests {
         let sixty_one = "a".repeat(61);
         for login in [sixty_one.as_str(), "a'b", "a/b", "a+b", "a\\b", "\u{e9}"] {
             let line = format!("login-link abcdefgh {hash} {login}");
-            assert_eq!(say(line), Some(Err("login_bad")), "reason: login_bad {login}");
+            assert_eq!(
+                say(line),
+                Some(Err("login_bad")),
+                "reason: login_bad {login}"
+            );
         }
         // the hash in its own shape, the login good
         for bad in ["AB".repeat(32), "ab".repeat(31)] {
@@ -917,13 +921,18 @@ mod tests {
             "reason: five_words"
         );
         // a stored plan without its login line, or with another shape there, is no plan
-        let out = say(format!("login-link abcdefgh {hash} ops")).unwrap().unwrap();
+        let out = say(format!("login-link abcdefgh {hash} ops"))
+            .unwrap()
+            .unwrap();
         let t = std::fs::read_to_string(b.0.join("store/plans").join(id_of(&out))).unwrap();
         assert!(PlanV3::parse(&t).is_some(), "reason: as_written");
         let without = t.replace("login ops\n", "");
         assert!(PlanV3::parse(&without).is_none(), "reason: no_login_line");
         let other = t.replace("login ops\n", "login o'ps\n");
-        assert!(PlanV3::parse(&other).is_none(), "reason: login_shape_stored");
+        assert!(
+            PlanV3::parse(&other).is_none(),
+            "reason: login_shape_stored"
+        );
         // root reads the login as signed
         let a = apply(&b.0, &out, V3).unwrap();
         let s = check(&work(&b.0), a.split(' ').nth(1).unwrap()).unwrap();
