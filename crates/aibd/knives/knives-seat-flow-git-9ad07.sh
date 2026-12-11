@@ -68,6 +68,35 @@ ck_ml '        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)' \
       '        .custom_flags(nix::libc::O_NOFOLLOW)' \
       a_ref_that_is_a_fifo_is_not_waited_on
 
+# 3.1 完成單 r1 (§7 8, 11; afb95 N3; 18992 r2 N1): guards with a test and no knife
+# SF16 (§7 8) a head of another shape than 40 hex is counted from: "HEAD" as the claim lists
+ck '    if !full_sha(claim) || !full_sha(done) {' \
+   '    if !full_sha(done) {' \
+   what_cannot_be_checked_says_why_and_lists_nothing
+# SF17 (§7 8, R25) the author's repository is counted in whatever its settings (a filter in its
+# config): repo_safe left out of names_between (two lines with $'…', repo_safe's line is in
+# three functions: verified by hand)
+ck $'    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;\n    names_brought(base_dir, hooks, done, &[claim]).map_err(CannotCheck::Git)' \
+   $'    let _ = repo_safe(base_dir);\n    names_brought(base_dir, hooks, done, &[claim]).map_err(CannotCheck::Git)' \
+   what_cannot_be_checked_says_why_and_lists_nothing
+# SF18 (§7 11, R34) git runs in the seat's folder on a hand-in, as plain git would: a program the
+# seat set in its own copy's settings (core.fsmonitor) runs
+ck '    let (base_dir, sha, _) = take_head(tree, hooks).map_err(cannot)?;' \
+   '    let (base_dir, sha, _) = take_head(tree, hooks).map_err(cannot)?; let _ = Command::new("git").arg("-C").arg(tree).args(["status", "--porcelain"]).stdin(Stdio::null()).output(); // knife' \
+   checking_a_hand_in_runs_no_git_in_the_seats_folder
+# SF19 (afb95 REVIEW 81e770d4f N3) a file over FILE_HAS_MAX (1 MiB) is read whole
+ck '    if size.parse::<u64>().map_or(true, |n| n > FILE_HAS_MAX) {' \
+   '    if size.parse::<u64>().map_or(true, |n| n > FILE_HAS_MAX * 2) {' \
+   a_file_with_mod_tests_is_read_from_the_kept_head
+# SF20 (18992 r2 N1) the file is read at the author's HEAD, not at the head kept for the ticket
+ck '    let spec = format!("{head}:{path}");' \
+   '    let spec = format!("HEAD:{path}");' \
+   a_file_with_mod_tests_is_read_from_the_kept_head
+# SF21 (18992 r2 N1) a path that starts with - is passed on to git, not 沒辦法核 (BadName)
+ck "        !path.is_empty() && !path.starts_with('-') &&" \
+   "        !path.is_empty() && !path.starts_with('~') &&" \
+   a_file_with_mod_tests_is_read_from_the_kept_head
+
 # the guard test that counts aibd's ref writers (sent_trail, 18992 12-11 on 919f34ca9)
 ck_st() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib sent_trail::tests::; }

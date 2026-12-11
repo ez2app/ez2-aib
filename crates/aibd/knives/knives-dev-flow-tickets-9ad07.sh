@@ -97,23 +97,65 @@ kf '    if s.chars().any(unseen) {' \
    '    if s.chars().any(unseen) && false {' \
    a_ticket_with_a_character_nobody_sees_is_not_the_form
 
-# FTK0 the control: a change to a comment only must leave every test these knives use green (R18)
-python3 -I - crates/aibd/src/dev_flow_steps.rs <<'PY'
+# FTK19 (§7 1, 3.1 完成單 r1: no knife) a done short of a line of 怎麼試 is filed
+kt '    if missing.is_empty() {' \
+   '    if missing.is_empty() || true {' \
+   a_done_short_of_a_line_of_how_to_test_is_not_filed_and_nothing_moves
+# FTK20 (§7 1) a done with 沒試的 blank is filed
+kt '            need("not_tried", &f.not_tried)?;' \
+   '            let _ = need("not_tried", &f.not_tried);' \
+   a_done_short_of_a_line_of_how_to_test_is_not_filed_and_nothing_moves
+# FTK21 (§7 2, the box-blank half) a claim with 要做什麼 blank is filed
+kt '            need("words", &f.words)?;' \
+   '            let _ = need("words", &f.words);' \
+   a_claim_blank_or_before_the_last_task_is_handed_in_is_refused
+# FTK22 (§7 7a, aeb5c r1 M1 (c)) a seat not on the review list files a review (the review list
+# read with the filer on it); FA7 / FA8 cut the same check for every kind, this one reviews only
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
+   '            TicketKind::Review => seats_in(c, item, Role::Review)?,' \
+   '            TicketKind::Review => { let mut s = seats_in(c, item, Role::Review)?; s.push(seat.clone()); s }' \
+   --expect-fail merge_lights_on_two_seats_passes_and_one_seat_counts_once \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::
+# FTK23 (§7 12) the done says what was not committed is counted
+kt '    f.put("uncommitted", checked(json!("not_counted")));' \
+   '    f.put("uncommitted", checked(json!("counted")));' \
+   a_done_says_what_its_work_brings_and_without_a_test_record_cannot_pass
+# FTK24 (afb95 REVIEW 81e770d4f N1) the call to review leaves out the author's repository's ref:
+# the reviewer is not told where the kept head is
+kd '                    crate::seat_worktree::FLOW_REF,' \
+   '                    "",' \
+   the_review_call_names_the_done_head_kept_in_the_authors_repository
+
+# FTK0 the control: a change to a comment only must leave every test these knives use green (R18):
+# dev_flow_api's (FTK1-FTK17, FTK19-FTK24) and dev_flow_tickets' own (FTK18; 3.1 完成單 r1: the
+# control touched neither that file nor its tests)
+python3 -I - crates/aibd/src/dev_flow_steps.rs crates/aibd/src/dev_flow_tickets.rs <<'PY'
 import subprocess, sys
-f = sys.argv[1]
-old = "/// §5: 合回 lit or not for `item` at this moment, with `vote` counted as filed."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE FTK0 control: pattern not found once; nothing changed"); sys.exit(2)
+steps, tickets = sys.argv[1], sys.argv[2]
+marks = [(steps, "/// §5: 合回 lit or not for `item` at this moment, with `vote` counted as filed."),
+         (tickets, "/// The longest text of one field, in characters.")]
+origs = {}
+for f, old in marks:
+    origs[f] = open(f, encoding="utf-8").read()
+    if origs[f].count(old) != 1:
+        print("KNIFE FTK0 control: pattern not found once; nothing changed"); sys.exit(2)
+runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
+         "test dev_flow_api::tests::", 40),
+        (["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_tickets::tests::"],
+         "test dev_flow_tickets::tests::", 10)]
+ok = True
 try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
-                       capture_output=True, text=True)
+    for f, old in marks:
+        open(f, "w", encoding="utf-8").write(origs[f].replace(old, old + " (control)", 1))
+    for cmd, prefix, least in runs:
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        out = p.stdout + p.stderr
+        ran = sum(1 for ln in out.splitlines() if ln.startswith(prefix) and ln.rstrip().endswith("ok"))
+        good = p.returncode == 0 and ran >= least
+        print(f"KNIFE FTK0 control {cmd[-1]}: {'GREEN' if good else 'RED'} rc={p.returncode} ran_ok={ran}")
+        ok = ok and good
 finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 40
-print(f"KNIFE FTK0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
+    for f, _ in marks:
+        open(f, "w", encoding="utf-8").write(origs[f])
 sys.exit(0 if ok else 1)
 PY

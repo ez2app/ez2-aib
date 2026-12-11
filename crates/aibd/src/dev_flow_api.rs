@@ -4804,4 +4804,34 @@ mod tests {
         let send = &send[..send.find("\n}\n").expect("end")];
         assert!(send.contains("marks().note_delivered("), "reason: delivery_not_marked");
     }
+
+    /// 3.1 (afb95 REVIEW 81e770d4f N1): the call to review names where the work is read: the
+    /// done's head kept in the author's repository under `refs/aibd/dev-flow/<done>/done`, not
+    /// the writer's folder; it is sent to the reviewer once, with the task's and the done's ids.
+    #[test]
+    fn the_review_call_names_the_done_head_kept_in_the_authors_repository() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        let done = h.done(&item);
+        let sent = h.notes.sent.lock().expect("sent").clone();
+        let calls: Vec<&(String, String, String)> = sent
+            .iter()
+            .filter(|(_, _, k)| k.starts_with(REVIEW_KEY_PREFIX))
+            .collect();
+        assert_eq!(calls.len(), 1, "reason: not_called_once");
+        let (seat, words, _) = calls[0];
+        assert_eq!(seat.as_str(), B);
+        let kept = format!("{}{done}/done", crate::seat_worktree::FLOW_REF);
+        assert!(words.contains(&kept), "reason: kept_ref_not_named {words}");
+        assert!(
+            words.contains(&item) && words.contains(&done),
+            "reason: ids_not_named {words}"
+        );
+        assert!(
+            words.contains("不讀寫的人資料夾"),
+            "reason: writers_folder_not_ruled_out {words}"
+        );
+    }
 }

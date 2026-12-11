@@ -43,6 +43,18 @@ ck '    if !(0..=UTC_MS_MAX).contains(&unix_ms) {' \
    '    if !(0..=UTC_MS_MAX + 1).contains(&unix_ms) { // knife' \
    utc_ms_refuses_out_of_range
 
+# FR9 (3.1 §7 9, R29; 3.1 完成單 r1: no knife) a field kind a newer AIB wrote is written back: the
+# reader takes it as Unknown and a writer sends "unknown" on (two lines with $'…': the attribute
+# alone is also Span's kind's, which a comment follows; verified by hand)
+ck $'    Cannot,\n    #[serde(other, skip_serializing)]' \
+   $'    Cannot,\n    #[serde(other)]' \
+   a_field_kind_reads_back_and_an_unknown_one_is_not_written
+# FR10 (3.1 §7 9) a field kind this AIB does not know is not read at all: a newer AIB's file
+# cannot be opened
+ck $'    Cannot,\n    #[serde(other, skip_serializing)]' \
+   $'    Cannot,\n    #[serde(skip_serializing)]' \
+   a_field_kind_reads_back_and_an_unknown_one_is_not_written
+
 # FR0 the control: a change to a comment only must leave every flowrec test green (R18)
 python3 -I - crates/aib-core/src/flowrec.rs <<'PY'
 import subprocess, sys
