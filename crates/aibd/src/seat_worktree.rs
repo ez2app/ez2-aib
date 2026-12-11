@@ -3121,13 +3121,18 @@ mod tests {
         std::fs::write(dot.join("HEAD"), "ref: refs/heads/main\n").unwrap();
         let fifo = nix::sys::stat::Mode::from_bits_truncate(0o600);
         nix::unistd::mkfifo(&dot.join("refs/heads/main"), fifo).unwrap();
-        let read = |t: std::path::PathBuf| {
+        // a test's bound on a read that may never return, not a daemon timer (ADR 0005 named
+        // exception)
+        #[allow(clippy::disallowed_methods)]
+        fn read(
+            t: std::path::PathBuf,
+        ) -> Result<(Option<String>, Option<(String, String)>), mpsc::RecvTimeoutError> {
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {
                 let _ = tx.send((head_now(&t), clone_head(&t)));
             });
             rx.recv_timeout(Duration::from_secs(10))
-        };
+        }
         let got = read(tree.clone()).expect("reason: fifo_ref_waited_on");
         assert_eq!(got, (None, None), "reason: fifo_ref_read");
         std::fs::remove_file(dot.join("refs/heads/main")).unwrap();

@@ -363,6 +363,8 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   const evName = (read('crates/aib-core/src/flowrec.rs').match(/PROJECT_CREATED: &str = "([^"]+)"/) || [])[1];
   ok(evName === 'dev_flow.project.created' && js.includes("const EV_CREATED = '" + evName + "';"), 'reason: devflow_event_name_differs ' + evName);
   ok(!/setInterval\(/.test(js) && !/\bDate\.now\(\)/.test(js), 'reason: devflow_polls');
+  // R23(甲段其餘完成單):格的內部代號不上畫面,進度列與各格時間都過 cellWord;不認得的格說「其他步驟」
+  ok(js.includes("fill(W.p_cell, { cell: cellWord(String(p.cell)) })") && js.includes("cellWord(String(c.cell || '')) + ' ' + dur(c.ms)") && !/\{ cell: String\(p\.cell\) \}/.test(js) && js.includes("CELL_WORD[c] : 'c_other'"), 'reason: devflow_cell_code_shown');
   ok(js.includes("if (/^data:/m.test(blk) && blk.includes('\"type\":\"' + EV_CREATED + '\"')) poke();") && js.includes("function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); }"), 'reason: devflow_event_does_not_reload');
   ok(js.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });") && js.includes("if (document.hidden) return; // 藏起來不讀不畫"), 'reason: devflow_hidden_or_visible_wrong');
   ok(js.includes("if (document.hidden || sig === drawn) return;"), 'reason: devflow_redraws_without_a_change');
