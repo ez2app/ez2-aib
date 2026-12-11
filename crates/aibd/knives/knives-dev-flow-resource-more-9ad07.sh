@@ -184,6 +184,11 @@ kc '    let under = |p: &PathBuf| p.starts_with(folder) || real(p);' \
 kq '    last == Some(SpanKind::Interrupted)' \
    '    last == Some(SpanKind::Interrupted) && false' \
    after_a_restart_a_holder_whose_work_was_interrupted_lets_the_next_go
+# DRS40 (aeb5c r2 N1) gone_by does not ask work_interrupted: a holder interrupted before the
+# restart keeps its place (red at holder_kept_the_place)
+kq '    if (ended || work_interrupted(db, seat, task)) && !live(seat) {' \
+   '    if (ended || (false && work_interrupted(db, seat, task))) && !live(seat) {' \
+   after_a_restart_a_holder_whose_work_was_interrupted_lets_the_next_go
 # DRS39 (aeb5c r1 N4, §4 清完接上) a confirm that freed space does not have the space wait look again
 kq '    if freed > 0 {' \
    '    if freed > 0 && false {' \
