@@ -132,7 +132,7 @@ pub const ITEM_RECHECK: &str = "dev_flow_item_recheck";
 pub const MERGE_BACK: &str = "dev_flow_merge_back";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 9] = [
+pub const READS: [&str; 11] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -142,9 +142,11 @@ pub const READS: [&str; 9] = [
     crate::guard::DEV_FLOW_PROJECT_ITEMS,
     crate::guard::DEV_FLOW_PROJECT_TALK,
     crate::guard::DEV_FLOW_PROJECT_BREAKDOWN,
+    crate::guard::DEV_FLOW_PROJECT_SUMMARY,
+    crate::guard::DEV_FLOW_PROJECT_TEAM,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 23] = [
+pub const ACTS: [&str; 29] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -168,6 +170,12 @@ pub const ACTS: [&str; 23] = [
     crate::dev_flow_split::ITEM_DEFER,
     crate::dev_flow_split::ITEM_UNDEFER,
     crate::dev_flow_split::NEEDS_SET,
+    crate::dev_flow_summary::SUMMARY_START,
+    crate::dev_flow_summary::SUMMARY_SEAT,
+    crate::dev_flow_summary::SUMMARY_GO,
+    crate::dev_flow_team::TEAM_PROPOSE,
+    crate::dev_flow_team::TEAM_EDIT,
+    crate::dev_flow_team::TEAM_RESTORE,
 ];
 
 /// A new item's id: this and 16 hex digits.

@@ -266,6 +266,12 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_split::ITEM_DEFER,
     crate::dev_flow_split::ITEM_UNDEFER,
     crate::dev_flow_split::NEEDS_SET,
+    crate::dev_flow_summary::SUMMARY_START,
+    crate::dev_flow_summary::SUMMARY_SEAT,
+    crate::dev_flow_summary::SUMMARY_GO,
+    crate::dev_flow_team::TEAM_PROPOSE,
+    crate::dev_flow_team::TEAM_EDIT,
+    crate::dev_flow_team::TEAM_RESTORE,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -585,6 +591,21 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     );
                 };
                 return crate::dev_flow_split::seat_act(st, seat, body).await;
+            }
+            // FLOW 5.2 (做法 r3b §3): a seat's token proposes the team as the project's breaker;
+            // every act of the summary is the page's (a reading seat has no tool to send one)
+            if crate::dev_flow_summary::is_summary_act(&body) {
+                return crate::dev_flow_summary::seat_act(st, String::new(), body).await;
+            }
+            if crate::dev_flow_team::is_team_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_team::seat_act(st, seat, body).await;
             }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
@@ -2237,6 +2258,38 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::dev_flow_split::page_act(st, page, body).await;
+        }
+        // FLOW 5.2 (做法 r3b): the summary's and the team's page acts, from the built-in page in
+        // this pairing only as the project's other acts
+        Some(
+            crate::dev_flow_summary::SUMMARY_START
+            | crate::dev_flow_summary::SUMMARY_SEAT
+            | crate::dev_flow_summary::SUMMARY_GO,
+        ) => {
+            let summary_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if summary_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_summary::page_act(st, page, body).await;
+        }
+        Some(
+            crate::dev_flow_team::TEAM_PROPOSE
+            | crate::dev_flow_team::TEAM_EDIT
+            | crate::dev_flow_team::TEAM_RESTORE,
+        ) => {
+            let team_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if team_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_team::page_act(st, page, body).await;
         }
         // N-workspace: the event slots' two writes. The 待人決策 list is Andy's decision ledger,
         // part of the plan like the assignments and the tree (5d33a REVIEW-ws-slots ca4a2458 M2):

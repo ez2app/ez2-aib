@@ -242,6 +242,20 @@ pub static DEV_FLOW_ALIVE: Timer = Timer::operation(
     "only while an AI Dev Flow work span is open (not while only wait spans are): write its last_alive every 30 s; two ticks more than 90 s apart on the boot clock are sleep, written as an interrupted span; begun again at 12 h without a gap (ADR 0005 §1 exception, as thermal_sample; FLOW 1.1 做法 r2 L2)",
 );
 
+/// AI Dev Flow (FLOW 乙段 5.2.1 做法 r3b; 18992 r1 L1): a round of the summary's end
+/// (crate::dev_flow_summary).
+pub static DEV_FLOW_SUMMARY_WAIT: Timer = Timer::operation(
+    "dev_flow.summary_wait",
+    secs(crate::dev_flow_summary::SUMMARY_WAIT_SECS),
+    secs(crate::dev_flow_summary::SUMMARY_WAIT_SECS + 60),
+    "only while a round of the AI Dev Flow summary runs (產生總結, FLOW 5.2.1): its own thread, one \
+     operation to the round's end (20 min after it started, a restart keeps the same end); a \
+     round ending sooner (every brand answered, unreadable, not opened or stopped) wakes it and \
+     it stops; at the end each brand still reading is written 逾時 and its read-only seat closed \
+     through the seat's own close path, the summary is made of what came; no round running, no \
+     thread (18992 r1 L1)",
+);
+
 /// The first resident timer: off unless AIBD_DRIVE_WAKE=1 (crate::drive_wake), so an idle
 /// aibd that was not asked for it still has no wakeups.
 pub static DRIVE_WAKE: Timer = Timer::resident(
@@ -591,6 +605,7 @@ pub static ALL: &[&Timer] = &[
     &ALIVE_DUE_WAIT,
     &DEV_FLOW_RESOURCE_WAIT,
     &DEV_FLOW_ALIVE,
+    &DEV_FLOW_SUMMARY_WAIT,
     &DRIVE_WAKE,
     &DRIVE_WAKE_CHILD_WAIT,
     &DRIVE_REFRESH,

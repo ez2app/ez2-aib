@@ -1,0 +1,47 @@
+{
+  "note": "SYNTHETIC: written by 9ad07 on 2026-12-12 to the shapes the brands' wires give (the text of a turn's result or of its assistant blocks); not captured from a real read-only seat (18992 r1 M2 asked for real samples: a gap until each brand is measured). `reads` is what reply_of must say.",
+  "replies": [
+    {
+      "name": "claude-shape",
+      "brand": "claude",
+      "synthetic": true,
+      "reads": true,
+      "text": "我讀完了。\n\n```json\n{\"headline\": \"change\", \"findings\": [{\"kind\": \"wrong_order\", \"items\": [\"t1\", \"t2\"], \"text\": \"t1 要先有 t2,t2 卻排在後面\", \"fix\": {\"action\": \"swap\", \"items\": [\"t1\", \"t2\"]}}, {\"kind\": \"waits\", \"items\": [\"t3\"], \"text\": \"t3 要等 m1 那邊做完才好試\"}]}\n```\n"
+    },
+    {
+      "name": "grok-prose",
+      "brand": "grok",
+      "synthetic": true,
+      "reads": false,
+      "text": "整體順序大致可以,不過 t1 和 t2 的順序也許可以對調。建議先做 t2。"
+    },
+    {
+      "name": "copilot-words-then-block",
+      "brand": "copilot",
+      "synthetic": true,
+      "reads": true,
+      "text": "Here is what I found.\n```json\n{\"headline\": \"ok\", \"findings\": [{\"kind\": \"longest\", \"items\": [\"t3\"], \"text\": \"t3 is the longest\"}]}\n```\nThat is all."
+    },
+    {
+      "name": "agy-bare-json",
+      "brand": "agy",
+      "synthetic": true,
+      "reads": false,
+      "text": "{\"headline\": \"ok\", \"findings\": []}"
+    },
+    {
+      "name": "claude-extra-key",
+      "brand": "claude",
+      "synthetic": true,
+      "reads": false,
+      "text": "```json\n{\"headline\": \"ok\", \"findings\": [], \"summary\": \"looks fine\"}\n```"
+    },
+    {
+      "name": "grok-unclosed-block",
+      "brand": "grok",
+      "synthetic": true,
+      "reads": false,
+      "text": "```json\n{\"headline\":\"ok\",\"findings\":[]}\n"
+    }
+  ]
+}

@@ -363,9 +363,51 @@ The same act (above). Once the project has a breakdown, an item changes its plac
 
 `split_field dev_flow_item_needs_set.item`, `split_field dev_flow_item_needs_set.needs`, `split_field dev_flow_item_needs_set.active` (default true; false takes it off), `split_field dev_flow_item_needs_set.idem_key`. Both of the tree now (409 `not_current`); never the item, one above or under it (400 `needs_bad`); never a round (400 `needs_cycle` with `round`). A new row. 200 `{"need"}`.
 
+## The summary and the team (FLOW 5.2.1, 5.2.2, 5.2.4, 乙段 5.2 做法 r3b)
+
+AIs of several brands each read the whole breakdown once; aibd merges what they found with what it finds itself, says whether the order should change first and gives each fix as one press. Then the team: which seat writes which minor item (`crates/aibd/src/dev_flow_summary.rs`, `crates/aibd/src/dev_flow_team.rs`; `dev-flow.sqlite` version 14 adds the append-only tables `summary_rounds`, `summary_findings`, `summaries`, `summary_goes`, `team_plans`, nothing else changes).
+
+**A round** reads with 1-5 brands, each one whose read-only seat opens on this machine now (`pipe_modes` has `safe`). The page opens one read-only seat a brand through `seat_open` (no work folder, persona `aib000`) and names it to aibd; aibd checks the seat (open, of that brand, read-only) and records its model as the seat has it (none: null, never made up). Each seat is given the same words once (send key `flow-summary:<round id>:<brand>`): a fixed head, then the breakdown's own words as one JSON array in the tree's order, each item's `id`, `place`, `parent`, `level`, `key`, `name`, `part`, `how_to_test` (lines), `needs` (ids), `minutes`, `from_rows` (ids only) and `deferred`. Never a word of the talk, a quote, a draft row or a skipped row's why (R32; aeb5c r3 L1). N is the characters of that array. The seat answers in one fenced json block (the first): `{"headline": "ok" | "change", "findings": [{kind, items, text?, fix?: {action, items}}]}`, no other key. At most 64 KiB, 100 findings and 50 items a finding: more, no block or another shape is 讀不懂 (`unreadable`), never cut and never asked again (18992 r2 N1). A finding is taken when its kind is `missing_prereq`, `wrong_order`, `waits`, `longest`, `earliest`, `reviews` or `deferred`, its items are of the tree now, its text is at most 500 characters and its fix fits (`undefer`: one item put aside itself; `swap`: two items of one parent; `front`: one item, or two of one parent); else it is listed refused with why. aibd records the reply as its own (R33) and closes the seat through the seat's close path (`dev_flow_summary`). A brand ends as `replied`, `unreadable`, `timeout`, `not_opened` or `failed` (with why). A round ends 20 minutes after it starts at the latest (timer `dev_flow.summary_wait`); the brands left are `timeout` then.
+
+**The summary** is written once every brand ended: AIB's own findings first (要先有 in force: the item needed is put aside ⇒ `missing_prereq`, fix `undefer` of the item put aside; it comes after the item that needs it ⇒ `wrong_order`, fix `swap` when they share a parent), then each brand's. Findings with the same kind, items and fix are one row (`by` the brands and their models, `texts` their words, `aib` true when AIB found it too); another kind or fix is another row. `headline` `change` when a row of `missing_prereq` or `wrong_order` has a fix (先改 N 個地方再開始), else `ok` (順序可以). It keeps the tree_rev the round started at and the one at its end: not the same, or the tree moved since, is `stale` (順序改過了，要重新算; aeb5c r3b N1). A fix is pressed through the acts there are (`dev_flow_item_undefer`, `dev_flow_item_move` among one parent with the tree_rev), so it moves the tree_rev too.
+
+### `GET /api/v1/dev-flow/projects/{id}/summary`
+
+`{"project", "tree_rev", "chars" (N now; null before a breakdown), "wait_secs", "brands" [{brand, read, why}], "running" (the round without a summary: {id, brands, named, ended, tree_rev, due_unix, at}; how many brands ended, never what they said), "summaries"}`, the latest first. A summary: `{id, round, at, breakdown_version, headline, changes, rows_n, prev_rows_n (the summary before it; null for the first), rows, tree_rev, tree_rev_end, stale_at_end, stale, brands [{brand, model, ended, reason, refused}], goes}`.
+
+### `act dev_flow_summary_start`
+
+`summary_field dev_flow_summary_start.type`, `summary_field dev_flow_summary_start.project`, `summary_field dev_flow_summary_start.brands` (1-5 brands of AIB, each once: else 400 `brand_unknown`; one with no read-only seat here 400 `brand_cannot_read` with `brand`), `summary_field dev_flow_summary_start.tree_rev` (another 409 `revision_mismatch`), `summary_field dev_flow_summary_start.chars` (N as the confirm row showed 「讀 N 字 × M 家」; another 409 `summary_changed` with `chars`), `summary_field dev_flow_summary_start.idem_key`. The built-in page only. No breakdown: 409 `no_breakdown`; words longer than one message to a seat: 400 `too_long_to_read`; a round of the project running: 409 `summary_running` (18992 r1 L1). 200 `{"round"}`.
+
+### `act dev_flow_summary_seat`
+
+`summary_field dev_flow_summary_seat.round`, `summary_field dev_flow_summary_seat.brand` (one the round asked; else 400 `brand_not_in_round`), `summary_field dev_flow_summary_seat.seat` (open: else 409 `seat_not_open`; of the brand: else 400 `seat_not_brand`; read-only: else 400 `seat_not_read_only`), `summary_field dev_flow_summary_seat.why` (no seat: a code word, the brand is `not_opened`), `summary_field dev_flow_summary_seat.idem_key`. Once a brand (409 `brand_named`); a round with its summary 409 `round_ended`; no round 404 `round_not_found`. 200 `{"heard": {brand, seat, model, ended, at}}`; the words go to the seat after the answer.
+
+### `act dev_flow_summary_go`
+
+`summary_field dev_flow_summary_go.summary` (no such summary 404 `summary_not_found`), `summary_field dev_flow_summary_go.idem_key`. 「還是照這樣開始」: a row with how many order rows the person saw. 200 `{"go": {id, summary, seen, who, at}}`.
+
+**The team** is the project's versions (1, 2, …) of `{seats [{name, brand, model, model_default, persona, brain, role, minors}], reviewer {…}, adds {roles, personas, brains}}`. A writer's brand opens a seat that changes files on this machine now (`pipe_modes` has `work`, counted when the act comes, never the list of brands; 18992 r1 M1: claude; codex on macOS only); else 400 `brand_cannot_write` with `why` `read_only_here` (這個品牌在這台只能開只讀席). The reviewer's brand opens a read-only seat (400 `brand_cannot_read`). A model of the brand's list (400 `model_unknown`); none: the brand's default now, or null when the brand never said one (開了才知道; r3 L2). A writer's role is not 審查 `reviewer` nor 旁聽 `observer` (400 `role_not_for_writer`); the reviewer's is 審查, 驗收 `verifier` or a role the person added (400 `role_not_for_reviewer`). A persona of the cards and a brain of the list, or `new:<name>` of this version's `adds` (400 `persona_unknown`, `brain_unknown`). Each minor item of the tree now in one seat (400 `minor_unknown`, `minor_twice`), every one not put aside in one (400 `minor_unassigned`). A breakdown version not the latest: 409 `breakdown_changed`. An add is only written in the plan; the page makes it when the person presses 同意，開始做 (甲段 5.2.3).
+
+### `GET /api/v1/dev-flow/projects/{id}/team`
+
+`{"project", "breakdown_version", "team" (the latest version: {id, version, breakdown_version, plan, from_ai, who, at}; null before any), "ai_version", "versions" [{version, from_ai, who, at}], "brands" [{brand, models, default, write, read, why}], "roles" [{uid, name, what, builtin, writer, reviewer}], "personas" [{uid, name}], "brains" [{uid, name}], "minors" [{id, name, deferred}]}`.
+
+### `act dev_flow_team_propose`
+
+`team_field dev_flow_team_propose.type`, `team_field dev_flow_team_propose.project`, `team_field dev_flow_team_propose.breakdown_version`, `team_field dev_flow_team_propose.seats` (1-20: `name`, `brand`, `model`, `role`, `persona`, `brain`, `minors`), `team_field dev_flow_team_propose.reviewer` (required), `team_field dev_flow_team_propose.idem_key`. The project's breaker only, by its seat token, a member of the talk's thread now (else 403 `not_breaker`; from the page 403 `breaker_only`). No adds. 200 `{"team"}`, `from_ai` true.
+
+### `act dev_flow_team_edit`
+
+`team_field dev_flow_team_edit.project`, `team_field dev_flow_team_edit.breakdown_version`, `team_field dev_flow_team_edit.seats`, `team_field dev_flow_team_edit.reviewer`, `team_field dev_flow_team_edit.adds` ({roles, personas, brains}: each at most 10 of {name (1-20 characters), what (0-80)}), `team_field dev_flow_team_edit.idem_key`. The built-in page only. The person's version. 200 `{"team"}`.
+
+### `act dev_flow_team_restore`
+
+`team_field dev_flow_team_restore.project`, `team_field dev_flow_team_restore.idem_key`. 還原 AI 的建議: a new version with the AI's latest plan (none: 409 `no_ai_team`; of an older breakdown: 409 `breakdown_changed`). 200 `{"team"}`.
+
 ## Events
 
-On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`, `drafts`, `draft_locks`, `point_puts`, `breakdowns`).
+On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`, `drafts`, `draft_locks`, `point_puts`, `breakdowns`, `summary_rounds`, `summary_findings`, `summaries`, `team_plans`).
 
 | Event | Payload |
 |---|---|
@@ -377,6 +419,10 @@ On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project
 | `dev_flow.draft.made` | a draft made (4.1): `{"project_id", "draft_id", "version", "sha256", "at"}`; `event_id` `dev-flow:drafts:<draft id>` |
 | `dev_flow.draft.locked` | a draft confirmed (4.1): `{"project_id", "draft_id", "version", "sha256", "at"}`; `event_id` `dev-flow:draft_locks:<draft id>` |
 | `dev_flow.breakdown.made` | a breakdown written (5.1.1, 18992 r1 L2: one a breakdown, not one an item): `{"project_id", "breakdown_id", "version", "draft_version", "at"}`; `event_id` `dev-flow:breakdowns:<breakdown id>` |
+| `dev_flow.summary.started` | a round started (5.2.1): `{"project_id", "round_id", "breakdown_version", "tree_rev", "brands", "at"}`; `event_id` `dev-flow:summary_rounds:<round id>` |
+| `dev_flow.summary.heard` | a brand of a round named its seat or ended (5.2.1): `{"project_id", "round_id", "finding_id", "brand", "ended", "at"}`; never what it said |
+| `dev_flow.summary.made` | a round's summary written (5.2.2): `{"project_id", "summary_id", "round_id", "headline", "at"}` |
+| `dev_flow.team.planned` | a version of the team (5.2.4): `{"project_id", "plan_id", "version", "from_ai", "at"}` |
 | `dev_flow.ask` | a task waiting to be called back after a crash: `{"project_id", "item_id", "span_id", "cell", "why": "call_back", "at"}`; `event_id` `dev-flow:call-back:<span id>`, once a wait. A task that waited 24 hours for disk space: `{"project_id", "item_id", "mark_id", "cell", "why": "resource_24h", "need_bytes", "free_bytes", "short_gb", "at"}` (`free_bytes`, `short_gb` null when the space could not be read); `event_id` `dev-flow:resource-ask:<mark id>`, once a wait. A line of 怎麼試 sent back a third time (3.1 §4): `{"project_id", "item_id", "ticket_id" (the review), "line", "times", "why": "sent_back_3", "at"}`; `event_id` `dev-flow:sent-back:<review id>` |
 
 Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing, moving, putting aside and naming on items writes no event.

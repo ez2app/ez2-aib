@@ -312,6 +312,15 @@ fn breaker_now(
     db: &FlowDb,
     project: &str,
 ) -> Result<Option<BreakerNow>, Refused> {
+    breaker_of(db, cx.msgs, project)
+}
+
+/// The project's breaker now, read with the message library (5.2.4's 組隊 is the breaker's too).
+pub(crate) fn breaker_of(
+    db: &FlowDb,
+    msgs: &MessageDb,
+    project: &str,
+) -> Result<Option<BreakerNow>, Refused> {
     let Some(talk) = db.talk(project).map_err(read_failed)? else {
         return Ok(None);
     };
@@ -319,7 +328,7 @@ fn breaker_now(
     let seat = named
         .as_ref()
         .map_or_else(|| talk.collector.clone(), |b| b.breaker.clone());
-    let member = cx.member_now(&talk.thread_id, &seat);
+    let member = crate::threads::is_member_now(msgs, &talk.thread_id, &seat).unwrap_or(false);
     Ok(Some(BreakerNow {
         seat,
         member,
@@ -1523,7 +1532,7 @@ fn needs_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said
 // ---- the read ----
 
 /// A breakdown's own words of each item (its key, rows, part, shared_base), by item id.
-fn kept_of(b: Option<&BreakdownRow>) -> HashMap<String, Value> {
+pub(crate) fn kept_of(b: Option<&BreakdownRow>) -> HashMap<String, Value> {
     let Some(b) = b else {
         return HashMap::new();
     };
