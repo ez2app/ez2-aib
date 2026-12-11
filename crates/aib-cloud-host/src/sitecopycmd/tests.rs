@@ -1128,3 +1128,97 @@ fn every_rows_query_has_one_order() {
     assert_eq!(q.len(), 1);
     assert!(!q[0].contains(" ORDER BY ") && !one_row.iter().any(|w| q[0].contains(w)));
 }
+
+/// What the real PHP parts printed (`sitecopycmd/fx/`): php 8.4.28, MariaDB 11.8.9 and Debian's
+/// WordPress 6.8.13 in a throwaway trixie container, the parts run as `wp eval` runs them with only
+/// WP-CLI's `get_wp_config_code` and `locate_wp_config` stood in for (afb95 / aeb5c s2: a real
+/// `{"o"}`, and a wp-config.php line more). `-extra` is the same site whose wp-config.php echoes a
+/// line before `$table_prefix`; its `exit(0)` case printed 0 bytes and is
+/// `a_part_that_said_nothing_is_not_an_empty_site`.
+mod real_php {
+    use super::*;
+    use aib_cloud::sitecopy::tree::Node;
+
+    const LIST: &str = include_str!("fx/list.json");
+
+    fn opened(n: &Node) -> bool {
+        match n {
+            Node::Opened(_) => true,
+            Node::List(l) => l.iter().any(|(_, w)| opened(w)),
+            Node::Text(_) | Node::Other => false,
+        }
+    }
+
+    #[test]
+    fn what_the_real_php_printed_reads() {
+        let a = about_of(include_bytes!("fx/about.out")).unwrap();
+        assert_eq!(
+            (a.core.as_str(), a.prefix.as_str(), a.siteurl.as_str()),
+            ("6.8.13", "wp_", "https://shop.example.com"),
+            "reason: real_about"
+        );
+        assert_eq!(
+            (a.home == a.siteurl, a.users, a.admins, a.plugins_on, a.shop, a.accept),
+            (true, 1, 1, Some(0), 0, false),
+            "reason: real_about_counts"
+        );
+        let s = sum_of(include_bytes!("fx/sum.out")).unwrap();
+        assert!(
+            s.contains_key("wp_posts") && s.contains_key("wp_options"),
+            "reason: real_sum"
+        );
+        let lst = list::parse(LIST).unwrap();
+        let r = rows::read(include_bytes!("fx/read.out"), &lst).unwrap();
+        assert!(r.lines.contains_key("posts"), "reason: real_rows");
+        // a stored object is not copied: it is left, by name only
+        assert!(
+            r.left.contains_key("postmeta _wp_attachment_metadata"),
+            "reason: real_rows_object_left"
+        );
+        assert!(r.places().is_ok(), "reason: real_places");
+        let k = keys::read(
+            std::str::from_utf8(include_bytes!("fx/keys.out")).unwrap(),
+            &lst,
+        )
+        .unwrap();
+        assert!(k.constants >= 2, "reason: real_keys_constants");
+    }
+
+    #[test]
+    fn a_text_php_opened_inside_a_value_is_marked_opened() {
+        // the keys' rows carry every value's tree: a JSON or stored text inside one is {"o"}
+        let text = std::str::from_utf8(include_bytes!("fx/keys.out")).unwrap();
+        let seen = text
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter_map(|v| v.get("t").cloned())
+            .filter(|t| opened(&aib_cloud::sitecopy::tree::from_json(t).unwrap()))
+            .count();
+        assert!(seen >= 2, "reason: real_opened {seen}");
+    }
+
+    #[test]
+    fn a_line_more_from_wp_config_stops_every_part() {
+        // afb95 s2 C5: wp-config.php is the customer's code and may print
+        assert_eq!(
+            about_of(include_bytes!("fx/about-extra.out")).err(),
+            Some("about_unread")
+        );
+        assert_eq!(
+            sum_of(include_bytes!("fx/sum-extra.out")).err(),
+            Some("sum_unread")
+        );
+        let lst = list::parse(LIST).unwrap();
+        assert_eq!(
+            rows::read(include_bytes!("fx/read-extra.out"), &lst).err(),
+            Some("rows_do_not_read"),
+            "reason: real_rows_extra"
+        );
+        let keys_extra = std::str::from_utf8(include_bytes!("fx/keys-extra.out")).unwrap();
+        assert_eq!(
+            keys::read(keys_extra, &lst).err(),
+            Some("keys_do_not_read"),
+            "reason: real_keys_extra"
+        );
+    }
+}
