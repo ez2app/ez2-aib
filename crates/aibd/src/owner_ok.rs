@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 58] = [
+pub const ACTIONS: [(&str, &str); 60] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -222,6 +222,9 @@ pub const ACTIONS: [(&str, &str); 58] = [
     ),
     // FLOW 5.1.1 第 2 條: the person's 確認怎麼試 locks a minor item's how_to_test
     (crate::dev_flow_split::OP_TESTS_CONFIRM, "AI 開發流程:確認怎麼試"),
+    // FLOW 6.2.2 (做法 r2 §2.2): 一鍵退回 and its undo bind the list's SHA-256 and B, H, C
+    (crate::dev_flow_rollback::OP_ROLLBACK, "AI 開發流程:一鍵退回"),
+    (crate::dev_flow_rollback::OP_ROLLBACK_UNDO, "AI 開發流程:取消退回"),
 ];
 
 /// An operation's name in the window; one the table does not have is shown as it is.
@@ -1047,6 +1050,9 @@ pub const IDLE: &[(&str, Idle)] = &[
     // each 確認 locks the 怎麼試 whose whole hash the window binds; a locked one is refused before
     // the ask (how_to_test_locked)
     (crate::dev_flow_split::OP_TESTS_CONFIRM, Idle::Checked),
+    // each 退回 makes a new commit; the window binds the list made again on the resend
+    (crate::dev_flow_rollback::OP_ROLLBACK, Idle::Changes),
+    (crate::dev_flow_rollback::OP_ROLLBACK_UNDO, Idle::Changes),
 ];
 
 /// DECISION-touch-uncounted-andy-5b560-1209 (Andy 12-09 11:07「依你建議」; afb95
@@ -1185,6 +1191,10 @@ pub const WIRED: &[&str] = &[
     // AI Dev Flow: the person's 確認怎麼試; the params bind the item and its 怎麼試's whole
     // SHA-256, made again by aibd on the resend (FLOW 5.1 做法 r3 §1)
     crate::dev_flow_split::OP_TESTS_CONFIRM,
+    // AI Dev Flow: 一鍵退回 and 取消退回; the params bind the list's whole SHA-256 and the three
+    // heads B, H, C, made again by aibd on the resend (FLOW 6.2.2 做法 r2 §2.2, R24); counted
+    crate::dev_flow_rollback::OP_ROLLBACK,
+    crate::dev_flow_rollback::OP_ROLLBACK_UNDO,
 ];
 
 /// How long a ticket lives: the owner answers and the page resends within it.

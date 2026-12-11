@@ -525,6 +525,19 @@ pub(crate) fn git_in(
     }
 }
 
+/// FLOW 6.2.2 §2.6: [`git`]'s stdout as bytes, untrimmed (`cat-file blob`: a file's content as
+/// kept, never smudged), or its stderr.
+pub(crate) fn git_bytes(dir: &Path, hooks: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    let out = git_command(dir, hooks, args)
+        .output()
+        .map_err(|e| format!("git did not start: {e}"))?;
+    if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 fn git_command(dir: &Path, hooks: &Path, args: &[&str]) -> Command {
     let home = hooks.parent().unwrap_or(hooks);
     let mut c = Command::new("git");

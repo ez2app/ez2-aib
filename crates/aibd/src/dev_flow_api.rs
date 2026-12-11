@@ -206,7 +206,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 20] = [
+pub const READS: [&str; 21] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -227,9 +227,10 @@ pub const READS: [&str; 20] = [
     crate::guard::DEV_FLOW_PROJECT_SUMMARY,
     crate::guard::DEV_FLOW_PROJECT_TEAM,
     crate::guard::DEV_FLOW_PROJECT_WAITS,
+    crate::guard::DEV_FLOW_PROJECT_ROLLBACKS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 44] = [
+pub const ACTS: [&str; 47] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -274,6 +275,9 @@ pub const ACTS: [&str; 44] = [
     crate::dev_flow_four::SMALL_ADD,
     crate::dev_flow_four::WAIT_ANSWER,
     crate::dev_flow_four::USAGE_LIMIT_SET,
+    crate::dev_flow_rollback::ROLLBACK,
+    crate::dev_flow_rollback::ROLLBACK_UNDO,
+    crate::dev_flow_rollback::SNAPSHOT_RESTORE,
 ];
 
 /// A new `rulebook_assigns` row's id (2.2).

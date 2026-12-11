@@ -46,6 +46,12 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_item_defer` | yes | 403 `page_only` |
 | `act dev_flow_item_undefer` | yes | 403 `page_only` |
 | `act dev_flow_item_needs_set` | yes | 403 `page_only` |
+| `act dev_flow_small_add` | yes | 403 `page_only` |
+| `act dev_flow_waiting_answer` | yes | 403 `page_only` (等你 is the person's list) |
+| `act dev_flow_usage_limit_set` | yes | 403 `page_only` |
+| `act dev_flow_rollback` | yes, through the owner's window | 403 `page_only` (an AI never rolls work back) |
+| `act dev_flow_rollback_undo` | yes, through the owner's window | 403 `page_only` |
+| `act dev_flow_snapshot_restore` | yes | 403 `page_only` |
 
 - A user folder page and a pairing carried over an update get 403 `page_only` on every act.
 - A host seat's and a site seat's token are refused before this by their own closed lists (no `dev_flow_*` act on either).
@@ -564,6 +570,48 @@ AIs of several brands each read the whole breakdown once; aibd merges what they 
 
 `team_field dev_flow_team_restore.project`, `team_field dev_flow_team_restore.idem_key`. 還原 AI 的建議: a new version with the AI's latest plan (none: 409 `no_ai_team`; of an older breakdown: 409 `breakdown_changed`). 200 `{"team"}`.
 
+## The four (FLOW 6.2.1-6.2.4, 乙段 6.2 做法 r2)
+
+小事 in the fast lane, 一鍵退回 with the whole thing kept first, the usage limit and 等你 (`crates/aibd/src/dev_flow_four.rs`, `crates/aibd/src/dev_flow_rollback.rs`; `dev-flow.sqlite` version 15 adds the append-only tables `waits`, `wait_answers`, `usage_counts`, `rollbacks`, `rollback_ends`, nothing else changes). No timer: a wait never ends by itself and waiting long is never a yes (R2, R13). **等你 is a list, never a consent** (afb95 N1): a rollback still asks the owner's window whatever was answered there.
+
+**小事 grows (變大就停).** A small task still in 快速通道 is held at its next step move when its hand-in brings more than 5 files, more than 200 lines added and taken away (from its first claim's head to the head filed, read in the author's repository), or its work took more than 2 times its estimate. Its ticket is filed; the next cell is not handed out; 等你 says how big it grew (`small_grown`). These limits are fixed (the page shows them, nothing changes them). 「照小事繼續」 (`keep`) moves it on and it is not asked again; 「轉一般流程」 (`general`) is taken once the task follows 一般開發 (the page's `dev_flow_rulebook_assign` first, its 補審 asked there), else 409 `still_fast_lane`.
+
+**The usage limit.** The project's usage AIB counted (thousandths of the project's unit; a brand with no conversion is not counted toward it). At 80 % one reminder in 等你 (`usage_80`), once a limit. At the limit the step at hand is finished (its ticket filed) and the next one is not handed out: 等你 `usage_limit` with the cell (第 N 格). 「這次繼續」 (`go_on`) moves that one step on; a limit raised past the usage answers every step it held (`raised`, by `aibd`) and moves them. A running AI is never stopped for it (R12).
+
+**一鍵退回.** B is the task's first claim head, H the done head its 驗收 對 bound, C the head of the author's repository now. The dry run lists `rev-list B..H`, the files between B and H, the minor items that need it (要重看) and what cannot be undone (none in this flow), with the list's SHA-256. The send names that SHA-256 and B, H, C; aibd makes the list again (another: 409 `list_changed` with the list now) and asks the owner's window (owner check `dev_flow.rollback`, category ProjectRuling, R24; counted): the object is `退回 · 反做 <n> 個 commit · 清單 <first 16 of the SHA-256> · <project · item>` (cut), the window binds `{item, undo_of, list_sha256, b, h, c}`. 202 with the ticket first, then the resend with `ticket`. Approved: the project is locked (no ticket taken, no seat named, no merge back: 409 `rollback_running`), AIB's own sessions working in the author's folder are stopped; a program AIB did not start still there stops it (`author_busy`). Then in the author's repository only, its settings checked before every git: tracked changes not committed stop it (`author_dirty`, never a stash or a reset); 留底: aibd reads the folder's tracked and not-ignored files itself (a link kept as a link, never followed; plain files only; 20 MiB a file, 1 GiB, 20 000 files: else `snapshot_limit`), each written with `hash-object -w --no-filters --stdin`, a temporary index in aibd's own folder (removed whatever happens), a commit on C as `AIB <aibd@aibd.invalid>`, kept as `refs/aibd/dev-flow/<item>/snapshot/<n>`. The undo: `merge-tree --write-tree --merge-base=H C B` (a conflict: `rollback_conflict` with the files, nothing changed), a commit R on C kept as `…/rollback/<n>`. Before applying: the head still C (`head_moved`), the tracked files clean, every kept file unchanged (`files_changed`), and nothing (an ignored file too) at a path R changes that C does not track (`would_overwrite`); then `merge --ff-only R` in the author's folder (`not_fast_forward` if git refuses). No seat's copy changes, nothing is pushed (R goes to main by a pull request, R4), no kept head is ever pushed. A stop is 409 with its `code` and `detail` (at most 50 names) and a wait in 等你 (`rollback_stopped`); the rollback ends `stopped`, its snapshot kept. git before 2.40: 409 `git_too_old`. aibd started again with a rollback that has no end: it ends `interrupted`.
+
+### `GET /api/v1/dev-flow/projects/{id}/waits`
+
+`{"project", "rev", "waits" [{id, kind, item, content, content_sha256, made_at, holds_step, open, answer}], "open", "usage" {used_milli, budget_milli, past_80, at_limit}, "small" {files_max, lines_max, time_times}, "rollback_running"}`, oldest first. `kind` is `small_grown`, `usage_limit`, `usage_80` or `rollback_stopped`; `content` is ids, numbers and codes only (the page has the sentences, R22). A question asked again with other words is a new row of its key; only the latest is `open`.
+
+### `act dev_flow_small_add`
+
+`{type, project, parent?, name, how_to_test, est_min?, idem_key}`. A task in 快速通道 at once (no breakdown), with its mark. An empty 怎麼試: 400 `how_to_test_required` (a small matter is still tested). 200 `{"item", "small": true}`.
+
+### `act dev_flow_waiting_answer`
+
+`{type, wait, answer, content_sha256, idem_key}`. `answer` of the wait's kind: `small_grown` `keep` or `general`, `usage_limit` `go_on`, `usage_80` and `rollback_stopped` `seen` (another: 400 `answer_not_for_kind`). `content_sha256` the words the page showed: other words now, 409 `wait_changed` with the wait now; answered already 409 `wait_answered`; none 404 `wait_not_found`; a rollback of the project running 409 `rollback_running`. 200 `{"answer"}`; the step it held moves on.
+
+### `act dev_flow_usage_limit_set`
+
+`{type, project, rev, budget_milli (1 or more, or null: no limit), idem_key}`; another rev 409 `revision_mismatch`. 200 `{"project", "rev", "budget_milli"}`.
+
+### `act dev_flow_rollback`
+
+`{type, item, dry_run, list_sha256?, b?, h?, c?, ticket?, idem_key}`. `dry_run`: 200 `{"list" {b, h, c, commits, files, recheck, cannot_undo}, "list_sha256"}`, nothing locked. A task with no 驗收 對: 409 `not_accepted`; no claim head kept: 409 `no_head`; the author's repository not found: 409 `no_author_repo`. Done: 200 `{"rolled_back": true, "rollback", "n", "snapshot", "made", "skipped"}`; stopped: 409 as above. The answer is kept under the key: the same key never runs it again.
+
+### `act dev_flow_rollback_undo`
+
+`{type, rollback, dry_run, list_sha256?, b?, h?, c?, ticket?, idem_key}`. 取消退回: the same steps on a rollback that was applied (else 409 `rollback_not_done`), base R, theirs the C it was made on (owner check `dev_flow.rollback_undo`).
+
+### `act dev_flow_snapshot_restore`
+
+`{type, rollback, idem_key}`. The rollback's snapshot written as plain files into aibd's own folder `dev-flow/restore/<item>-<n>/` (there already: 409 `restore_exists`; no snapshot: 409 `no_snapshot`); a link as a text file `<name>.link`; `..` or an absolute name refused; no ref written, nothing in the author's folder. 200 `{"folder", "snapshot", "files", "links", "skipped"}`; the page shows the snapshot's whole sha for a branch made by hand.
+
+### `GET /api/v1/dev-flow/projects/{id}/rollbacks`
+
+`{"project", "rollbacks" [{id, item, n, undo_of, b, h, c, list_sha256, who, at, end {result, snapshot, made, reason, at}}], "running"}`.
+
 ## Events
 
 On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`, `lookbacks`, `drafts`, `draft_locks`, `point_puts`, `breakdowns`, `summary_rounds`, `summary_findings`, `summaries`, `team_plans`).
@@ -588,6 +636,10 @@ On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project
 | `dev_flow.summary.made` | a round's summary written (5.2.2): `{"project_id", "summary_id", "round_id", "headline", "at"}` |
 | `dev_flow.team.planned` | a version of the team (5.2.4): `{"project_id", "plan_id", "version", "from_ai", "at"}` |
 | `dev_flow.ask` | a task waiting to be called back after a crash: `{"project_id", "item_id", "span_id", "cell", "why": "call_back", "at"}`; `event_id` `dev-flow:call-back:<span id>`, once a wait. A task that waited 24 hours for disk space: `{"project_id", "item_id", "mark_id", "cell", "why": "resource_24h", "need_bytes", "free_bytes", "short_gb", "at"}` (`free_bytes`, `short_gb` null when the space could not be read); `event_id` `dev-flow:resource-ask:<mark id>`, once a wait. A line of 怎麼試 sent back a third time (3.1 §4): `{"project_id", "item_id", "ticket_id" (the review), "line", "times", "why": "sent_back_3", "at"}`; `event_id` `dev-flow:sent-back:<review id>` |
+| `dev_flow.wait.made` | a question in 等你 (6.2): `{"project_id", "wait_id", "item_id", "kind", "at"}`; `event_id` `dev-flow:waits:<wait id>`; never its words |
+| `dev_flow.wait.answered` | its answer: `{"project_id", "wait_id", "answer_id", "answer", "at"}` |
+| `dev_flow.rollback.started` | a rollback locked its project (6.2.2): `{"project_id", "rollback_id", "item_id", "n", "undo_of", "at"}` |
+| `dev_flow.rollback.ended` | its end: `{"project_id", "rollback_id", "end_id", "result", "snapshot", "made", "at"}` (`done`, `stopped` or `interrupted`) |
 | `dev_flow.proposal.put` | a task proposed or its words changed (3.3.5; 18992 r1 L1): `{"project_id", "proposal_id", "rev", "at"}`; `event_id` `dev-flow:proposal-put:<proposal id>:<rev>` |
 | `dev_flow.proposal.estimated` | the seat writing the small item estimated it: `{"project_id", "proposal_id", "rev", "estimate_id", "at"}`; `event_id` `dev-flow:proposal-estimated:<estimate id>`. The page reads the tree again on either and lights 同意 |
 

@@ -264,6 +264,12 @@ pub async fn run(
         let _ =
             tokio::task::spawn_blocking(move || crate::dev_flow_resource::install(db, st4)).await;
     }
+    // FLOW 6.2.2: a rollback a stop left with no end is ended `interrupted`, its lock with it
+    if let Ok(db) = crate::dev_flow::opened() {
+        let st5 = store.clone();
+        let _ =
+            tokio::task::spawn_blocking(move || crate::dev_flow_rollback::start(&db, &st5)).await;
+    }
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     let addr = listener.local_addr()?;

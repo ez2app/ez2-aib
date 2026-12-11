@@ -59,7 +59,7 @@ use std::sync::Arc;
 /// 小事: a task in the fast lane.
 pub const SMALL_ADD: &str = "dev_flow_small_add";
 /// An answer to a wait of 等你.
-pub const WAIT_ANSWER: &str = "dev_flow_wait_answer";
+pub const WAIT_ANSWER: &str = "dev_flow_waiting_answer";
 /// The project's usage limit set (or taken off).
 pub const USAGE_LIMIT_SET: &str = "dev_flow_usage_limit_set";
 
@@ -262,7 +262,7 @@ fn new_id(prefix: &str) -> aib_store::Result<String> {
 }
 
 /// A question put in 等你 ([`FlowDb::put_wait`]: the same words asked again are the same row).
-fn put(
+pub(crate) fn put_wait(
     db: &FlowDb,
     item: &ItemRow,
     kind: &str,
@@ -312,7 +312,7 @@ pub(crate) fn hold_before_step(
             "n": crate::dev_flow_split::cell_n(&step.from),
         });
         let key = format!("{WAIT_USAGE_LIMIT}:{}:{}", item.id, step.from);
-        let w = put(db, item, WAIT_USAGE_LIMIT, key, &content, Some(step), now)?;
+        let w = put_wait(db, item, WAIT_USAGE_LIMIT, key, &content, Some(step), now)?;
         return Ok(Some(w));
     }
     if !db.is_small(&item.id)? || db.small_kept(&item.id)? {
@@ -332,7 +332,7 @@ pub(crate) fn hold_before_step(
     content["from"] = json!(step.from);
     content["to"] = json!(step.to);
     let key = format!("{WAIT_SMALL_GROWN}:{}", item.id);
-    let w = put(db, item, WAIT_SMALL_GROWN, key, &content, Some(step), now)?;
+    let w = put_wait(db, item, WAIT_SMALL_GROWN, key, &content, Some(step), now)?;
     Ok(Some(w))
 }
 
@@ -562,7 +562,7 @@ fn still_fast(db: &FlowDb, w: &WaitRow) -> Result<bool, Refused> {
     Ok(book.is_some_and(|(b, _)| b == RULEBOOK_FAST))
 }
 
-/// `dev_flow_wait_answer` (the page): the latest question of its key, with the words shown.
+/// `dev_flow_waiting_answer` (the page): the latest question of its key, with the words shown.
 /// The answer is a list's (afb95 N1): it moves a held step on, and is never a window's yes.
 fn wait_answer(cx: &FourCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let db = cx.db()?;
@@ -1075,11 +1075,18 @@ mod tests {
         let content: Value = serde_json::from_str(&w.content_json).expect("json");
         assert_eq!(content["n"], json!(crate::dev_flow_split::cell_n(CODE)));
         let other = h.plain("dfi_p5");
-        assert!(held(&h, &other, 0, None).is_some(), "reason: the_limit_is_the_projects");
+        assert!(
+            held(&h, &other, 0, None).is_some(),
+            "reason: the_limit_is_the_projects",
+        );
         let rev = h.db.project(P).expect("read").expect("p").rev;
         assert_eq!(set(rev, 1000, "l2").0, StatusCode::OK);
         let open: Vec<String> = h.open().into_iter().map(|v| v.wait.kind).collect();
-        assert_eq!(open, [WAIT_USAGE_80.to_owned()], "reason: raised_limit_left_steps_held");
+        assert_eq!(
+            open,
+            [WAIT_USAGE_80.to_owned()],
+            "reason: raised_limit_left_steps_held",
+        );
     }
 
     // DFF6 (§4 等太久不算同意) a wait has no time: asked long ago it is still open, nothing answers
@@ -1117,7 +1124,9 @@ mod tests {
             assert!(crate::seat_input::PAGE_ACTS.contains(&act.name()));
             assert!(crate::dev_flow_api::ACTS.contains(&act.name()));
         }
-        assert!(crate::dev_flow_api::READS.contains(&crate::guard::DEV_FLOW_PROJECT_WAITS));
+        assert!(
+            crate::dev_flow_api::READS.contains(&crate::guard::DEV_FLOW_PROJECT_WAITS),
+        );
         assert!(crate::guard::ROUTES.contains(&crate::guard::DEV_FLOW_PROJECT_WAITS));
         assert_eq!(page_only().status, StatusCode::FORBIDDEN);
     }
