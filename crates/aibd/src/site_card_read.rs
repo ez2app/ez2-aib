@@ -185,13 +185,16 @@ pub fn steady(raw: &[u8]) -> String {
         .collect()
 }
 
-/// C0 but the tab, DEL, C1; the bidirectional controls; zero widths and the BOM (afb95 r4 N1).
+/// C0 but the tab, DEL, C1; the bidirectional controls; zero widths and the BOM (afb95 r4 N1); the
+/// soft hyphen, the Arabic letter mark, the Mongolian vowel separator, line and paragraph separators,
+/// variation selectors and the tag characters, all unseen (afb95 N1, aeb5c L1 on c9b1ea3992).
 pub fn steers(c: char) -> bool {
     matches!(
         c,
         '\u{0}'..='\u{8}'
             | '\u{a}'..='\u{1f}'
             | '\u{7f}'..='\u{9f}'
+            | '\u{ad}'
             | '\u{61c}'
             | '\u{180e}'
             | '\u{200b}'..='\u{200f}'
@@ -199,7 +202,10 @@ pub fn steers(c: char) -> bool {
             | '\u{202a}'..='\u{202e}'
             | '\u{2060}'
             | '\u{2066}'..='\u{2069}'
+            | '\u{fe00}'..='\u{fe0f}'
             | '\u{feff}'
+            | '\u{e0000}'..='\u{e007f}'
+            | '\u{e0100}'..='\u{e01ef}'
     )
 }
 
@@ -541,13 +547,13 @@ mod tests {
             text[3], "bad \u{FFFD}\u{FFFD} utf8\u{FFFD}",
             "reason: lossy_and_cr"
         );
-        for c in [
-            '\u{2066}', '\u{2069}', '\u{2060}', '\u{200f}', '\u{9f}', '\u{2028}', '\u{2029}',
-            '\u{61c}', '\u{180e}',
-        ] {
+        let seen_not =
+            "\u{2066}\u{2069}\u{2060}\u{200f}\u{9f}\u{2028}\u{2029}\u{61c}\u{180e}\u{ad}\
+                        \u{fe00}\u{fe0f}\u{e0000}\u{e0041}\u{e007f}\u{e0100}\u{e01ef}";
+        for c in seen_not.chars() {
             assert!(steers(c), "reason: {c:?}");
         }
-        for c in ['\t', ' ', 'é', '中', '\u{a0}', '\u{2070}'] {
+        for c in "\t é中\u{a0}\u{2070}\u{fe10}\u{e0080}\u{e01f0}\u{ae}".chars() {
             assert!(!steers(c), "reason: kept {c:?}");
         }
     }

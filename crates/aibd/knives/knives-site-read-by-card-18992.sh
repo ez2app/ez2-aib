@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
 # aib-knives: job=rust
-# RB1-RB24 (18992 12-11, DESIGN-site-seat-read-by-card r4 §11.5, r5 §12.8): a 管理網站 seat's status, logs
+# RB1-RB25 (18992 12-11, DESIGN-site-seat-read-by-card r4 §11.5, r5 §12.8): a 管理網站 seat's status, logs
 # and cache flush go on its customer's card; the entry's answer is read from its raw bytes, its size
 # first, each answer with its own exit code, a log's lines whole and nothing in them that steers;
 # what the card's entry offers is asked and asked again; a seat keeps its pace and waits for the
@@ -113,5 +113,9 @@ cr '    if out.starts_with(b"gate_refused\n") {' \
 # RB24 a line or paragraph separator reaches whoever reads the log (afb95 N1 on c9b1ea3992)
 cr "            | '\\u{2028}'..='\\u{2029}'" \
    "            | '\\u{2029}'..='\\u{2029}' // knife" \
+   a_log_line_is_lossy_and_nothing_in_it_steers
+# RB25 a tag character (invisible orders) reaches whoever reads the log (aeb5c L1 on c9b1ea3992)
+cr "            | '\\u{e0000}'..='\\u{e007f}'" \
+   "            | '\\u{e0000}'..='\\u{e0000}' // knife" \
    a_log_line_is_lossy_and_nothing_in_it_steers
 echo "knives-site-read-by-card-18992: all bite"
