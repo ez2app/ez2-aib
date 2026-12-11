@@ -701,13 +701,12 @@ async fn rejoin_with(
     // the cards as an open reads them: the built-in persona starts again with a cards file that
     // cannot be read, as it opens (001c4 r25 run 2); any other persona is not started then
     let (personas, u) = (st.personas.clone(), uid.clone());
-    let cards = tokio::task::spawn_blocking(move || {
-        crate::personas::open_cards(personas.as_ref(), &u)
-    })
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .ok_or(Skip::PersonaGone)?;
+    let cards =
+        tokio::task::spawn_blocking(move || crate::personas::open_cards(personas.as_ref(), &u))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or(Skip::PersonaGone)?;
     let card = cards
         .into_iter()
         .find(|c| c.uid == uid)
@@ -1230,7 +1229,10 @@ mod tests {
         let code = &src[..src.find("\nmod tests {").unwrap_or(0)];
         let at = code.find("async fn rejoin_with(").unwrap();
         let with = &code[at..at + code[at..].find("\n}\n").unwrap()];
-        assert!(!with.contains("personas.cards()"), "reason: whole_file_read_at_restart");
+        assert!(
+            !with.contains("personas.cards()"),
+            "reason: whole_file_read_at_restart"
+        );
         let merged = with
             .find("crate::seat_next_apply::open_uid(&db, &asked)")
             .expect("reason: no_open_uid");

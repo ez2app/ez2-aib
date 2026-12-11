@@ -494,7 +494,10 @@ mod tests {
         std::fs::write(&f, doc(&card("un0eba", "a"))).unwrap();
         let got = shown_cards(&src);
         assert_eq!(got.len(), 1, "reason: builtin_added_to_a_readable_file");
-        assert_eq!(got[0].uid, "un0eba", "reason: builtin_added_to_a_readable_file");
+        assert_eq!(
+            got[0].uid, "un0eba",
+            "reason: builtin_added_to_a_readable_file"
+        );
         // every place that names a seat's persona reads them so (a text check: they need aibd)
         let seats = include_str!("seats.rs");
         let send = include_str!("seat_send.rs");
