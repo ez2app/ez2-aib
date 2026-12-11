@@ -110,10 +110,11 @@ kt '            need("words", &f.words)?;' \
    '            let _ = need("words", &f.words);' \
    a_claim_blank_or_before_the_last_task_is_handed_in_is_refused
 # FTK22 (§7 7a, aeb5c r1 M1 (c)) a seat not on the review list files a review (the review list
-# read with the filer on it); FA7 / FA8 cut the same check for every kind, this one reviews only
+# read with the filer on it); DFA7 / DFA8 cut the same check for every kind, this one reviews
+# only (re-anchored on 2.2's match by kind and ReviewOf: the arm of a done's and a plan's review)
 python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
-   '            TicketKind::Review => seats_in(c, item, Role::Review)?,' \
-   '            TicketKind::Review => { let mut s = seats_in(c, item, Role::Review)?; s.push(seat.clone()); s }' \
+   '                seats_in(c, item, Role::Review)?' \
+   '                { let mut s = seats_in(c, item, Role::Review)?; s.push(seat.clone()); s }' \
    --expect-fail merge_lights_on_two_seats_passes_and_one_seat_counts_once \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::
 # FTK23 (§7 12) the done says what was not committed is counted

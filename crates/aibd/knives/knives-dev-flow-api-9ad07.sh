@@ -48,7 +48,7 @@ ks '        if !named.contains(seat) {' \
 ks '        if !named.contains(seat) {' \
    '        if true || !named.contains(seat) {' \
    a_seat_files_on_its_own_items_and_never_reviews_its_own_done
-# FA9 (5) a seat reviews the done ticket it filed
+# DFA9 (5) a seat reviews the done ticket it filed
 ks '            (Some(d), ReviewOf::Done) if d.who == who => {' \
    '            (Some(d), ReviewOf::Done) if d.who == who && false => {' \
    a_seat_files_on_its_own_items_and_never_reviews_its_own_done
@@ -98,7 +98,7 @@ ka '        "wait_event": crate::owner_ok::OWNER_ANSWER,' \
 ka '    let Some(done) = db.latest_done(&item.id).map_err(read_failed)? else {' \
    '    let Some(done) = db.tickets_of(&item.id).map_err(read_failed)?.into_iter().find(|t| t.kind == "done") else {' \
    a_done_filed_after_the_window_is_content_changed
-# FA21 (13, afb95 M1) the window does not bind the done ticket's hash
+# DFA21 (13, afb95 M1) the window does not bind the done ticket's hash
 ka 'fn accept_params(item: &str, done_id: &str, done_sha: &str, cell: Option<&str>) -> Vec<u8> {' \
    'fn accept_params(item: &str, done_id: &str, _sha: &str, cell: Option<&str>) -> Vec<u8> { let done_sha = ""; // knife' \
    a_done_filed_after_the_window_is_content_changed
