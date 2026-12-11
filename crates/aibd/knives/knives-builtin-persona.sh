@@ -18,8 +18,8 @@ python3 -I scripts/knife.py crates/aibd/src/personas.rs \
   -- cargo test -p aibd --locked --lib 'personas::tests::a_missing_file_is_the_built_in_persona_and_no_home_is_unavailable'
 # PB3 (3e53b 9a) a broken cards file is read as the built-in persona
 python3 -I scripts/knife.py crates/aibd/src/personas.rs \
-  '        parse_cards(&text)' \
-  '        parse_cards(&text).or_else(|_| Ok(vec![builtin_card()]))' \
+  '        let cards = parse_cards(&text)?;' \
+  '        let cards = parse_cards(&text).or_else(|_| Ok::<_, PersonaSourceError>(vec![builtin_card()]))?; // knife (18992 12-12: re-anchored)' \
   --expect-fail cards_that_cannot_be_read_are_503_and_the_list_still_answers \
   -- cargo test -p aibd --locked --test seats_open cards_that_cannot_be_read_are_503_and_the_list_still_answers
 # PB4 (3e53b 9b) persona_set may change the built-in persona
@@ -36,8 +36,8 @@ python3 -I scripts/knife.py crates/aibd/src/seats.rs \
   -- cargo test -p aibd --locked --test seats_open cards_that_cannot_be_read_are_503_and_the_list_still_answers
 # PB6 (3e53b 9d) a machine with a cards file lists the built-in persona too
 python3 -I scripts/knife.py crates/aibd/src/personas.rs \
-  '        parse_cards(&text)' \
-  '        parse_cards(&text).map(|mut v| { v.push(builtin_card()); v })' \
+  '        let cards = parse_cards(&text)?;' \
+  '        let cards = parse_cards(&text).map(|mut v| { v.push(builtin_card()); v })?; // knife (18992 12-12: re-anchored)' \
   --expect-fail personas::tests::a_cards_file_never_lists_the_built_in_persona \
   -- cargo test -p aibd --locked --lib personas::tests::a_cards_file_never_lists_the_built_in_persona
 # PB7 (f163c 6) the built-in card's content changes by one character and nothing notices

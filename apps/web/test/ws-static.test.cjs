@@ -751,6 +751,11 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   vm.runInContext('const askLang = () => { const l = String(navigator.languages[0]).toLowerCase(); return /^ja/.test(l) ? "ja" : /^en/.test(l) ? "en" : /^ko/.test(l) ? "ko" : "zh-TW"; };\n' + ws.slice(e, f) + '\nthis.pbW = pbW; this.personaBuiltin = personaBuiltin; this.PB = PERSONA_BUILTIN;', pb);
   ok(pb.pbW()[0] === 'AIB Partner' && pb.pbW()[1] === 'Built-in' && pb.personaBuiltin('aib000') && !pb.personaBuiltin('abc123'), 'reason: persona_builtin_words');
   ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => pb.PB[l] && pb.PB[l][0] && pb.PB[l][1]) && pb.PB['zh-TW'][0] === 'AIB 夥伴', 'reason: persona_builtin_four_langs');
+  // 18992 12-12(Andy 01:0x 新裝第一次建 AI 卡住):人格清單讀不到 ⇒ 照實說原因(reason / code / HTTP 狀態 / 連不上),仍給內建 aib000 一張
+  vm.runInContext('this.PBU = PERSONA_BUILTIN_UID; this.pErr = personaErrWhy;', pb);
+  ok(pb.PBU === 'aib000' && pb.pErr({ status: 503, body: { code: 'persona_source_unavailable' } }) === 'persona_source_unavailable' && pb.pErr({ status: 500, body: { code: 'internal', reason: 'archived_unreadable' } }) === 'archived_unreadable' && pb.pErr({ status: 502 }) === 'HTTP 502' && pb.pErr(undefined) === 'unreachable', 'reason: persona_err_why');
+  ok(/const r = await soft\(get\('\/api\/v1\/personas'\)\)\.catch\(\(e\) => \{ pErr = personaErrWhy\(e\); return null; \}\);\n\s*let L = r && [^\n]*\n[^\n]*\n\s*if \(!L && pErr\) L = \[\{ uid: PERSONA_BUILTIN_UID, builtin: true \}\];\n\s*S\.personaErr = pErr;/.test(ws), 'reason: persona_unread_no_builtin');
+  ok(/const apPersonaSum = \(A, pn\) => \([^\n]*\) \+ \(S\.personaErr \? `\(人格清單讀不到:\$\{S\.personaErr\}/.test(ws), 'reason: persona_unread_not_said');
   ok(/S\.personaBuiltin = P\.filter\(\(p\) => p\.builtin === true\)\.map\(\(p\) => String\(p\.uid\)\); S\.personaList = P\.map\(\(p\) => \[String\(p\.uid\), p\.builtin === true \? pbW\(\)\[0\]/.test(ws), 'reason: persona_builtin_flag_not_read');
   ok(/<i>\$\{esc\(personaBuiltin\(u\) \? pbW\(\)\[1\] : u\.slice\(-6\)\)\}<\/i><\/button>`, personaBuiltin\(u\)\)/.test(ws), 'reason: persona_builtin_not_tagged_or_editable');
   ok(/if \(!A\.persona && S\.personaList && S\.personaList\.length === 1 && personaBuiltin\(S\.personaList\[0\]\[0\]\)\) A\.persona = S\.personaList\[0\]\[0\];/.test(ws), 'reason: persona_builtin_not_preselected');
@@ -2127,10 +2132,16 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     c.S.guide = G(st('claude', null, 'login_unknown', 'provider_relogin'), st('allow', false, 'no_policy', 'session_policy_init'), st('first', false, 'none_yet', 'start_claude'), st('tour', false, 'after_first', 'open_partner_panel'));
     h = X.guideHtml();
     ok(/class="gxs gx-unsure gstep gunsure" data-gstep="claude"><i class="gxdot" aria-hidden="true">\?<\/i>/.test(h) && !/data-ggo=/.test(h) && X.guideCur(c.S.guide) === null, 'reason: guide_unsure_not_ticked ' + h);
-    // 新手期面板:只有聊天陪伴那條路與 AI 那一列可按;字一個都沒少,多一行提示
+    // 新手期面板:只有聊天陪伴那條路與 AI 那一列可按;字一個都沒少,多一行提示(人格已自動選好:內建那一張)
+    c.S.add = { persona: 'aib000' };
     const d = X.guideDim(panel), lit = [...d.matchAll(/<button type="button" class="([^"]*)"[^>]*? data-(ap[a-z]+)="([^"]*)"/g)].filter((m) => !/\bgdim\b/.test(m[1])).map((m) => m[2] + '=' + m[3]);
     ok(JSON.stringify(lit) === JSON.stringify(['apcat=life', 'apsub=life:0', 'aprow=brand']) && /data-addgo="1">開</.test(d) && !/class="go gdim"/.test(d), 'reason: guide_panel_only_chat_lit ' + JSON.stringify(lit));
     ok((d.match(/aria-disabled="true"/g) || []).length === 6 && (d.match(/🔒 先跟聊天陪伴說一句話，就會全部打開/g) || []).length === 1, 'reason: guide_dim_marks');
+    // 18992 12-12(Andy 01:0x 新裝卡住):人格沒選到 ⇒ 人格那一列不鎖(只多它一列),選好了又照舊鎖
+    c.S.add = { persona: '' };
+    { const d2 = X.guideDim(panel), lit2 = [...d2.matchAll(/<button type="button" class="([^"]*)"[^>]*? data-(ap[a-z]+)="([^"]*)"/g)].filter((m) => !/\bgdim\b/.test(m[1])).map((m) => m[2] + '=' + m[3]);
+      ok(JSON.stringify(lit2) === JSON.stringify(['apcat=life', 'apsub=life:0', 'aprow=brand', 'aprow=persona']) && (d2.match(/aria-disabled="true"/g) || []).length === 5, 'reason: guide_persona_row_locked_while_none ' + JSON.stringify(lit2)); }
+    c.S.add = undefined;
     // Andy 12-12 Windows 實測(5b560):鎖住時那行字說怎麼打開,不是「完成後開放」;四語各有自己的一句,都點名聊天陪伴
     ok(X.GUIDE_W['zh-TW'].dim === '先跟聊天陪伴說一句話，就會全部打開' && ['en', 'ja', 'ko'].every((l) => Object.prototype.hasOwnProperty.call(X.GUIDE_W[l], 'dim') && X.GUIDE_W[l].dim.includes('聊天陪伴') && X.GUIDE_W[l].dim !== X.GUIDE_W['zh-TW'].dim) && new Set(['en', 'ja', 'ko'].map((l) => X.GUIDE_W[l].dim)).size === 3, 'reason: guide_dim_says_how_to_open');
     const txt = (s) => s.replace(/<[^>]*>/g, '');

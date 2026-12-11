@@ -3400,8 +3400,12 @@ async fn open_checked_inner(
             return (StatusCode::BAD_REQUEST, Json(body)).into_response();
         }
     }
-    let personas = st.personas.clone();
-    let cards = match tokio::task::spawn_blocking(move || personas.cards()).await {
+    let (personas, uid) = (st.personas.clone(), req.persona_uid.clone());
+    let cards = match tokio::task::spawn_blocking(move || {
+        crate::personas::open_cards(personas.as_ref(), &uid)
+    })
+    .await
+    {
         Ok(Ok(c)) => c,
         Ok(Err(e)) => return unavailable(&e),
         Err(_) => return internal(),
