@@ -2714,7 +2714,7 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .cscard.csrow{margin-top:0}
 .csrow .grow{flex:1;min-width:0}
 .cssub{color:var(--dim);font-size:12px;margin-top:2px}
-.csbadge{display:inline-block;margin-left:6px;padding:1px 10px;border-radius:999px;font-size:12px;border:1px solid var(--line2);color:var(--dim)}
+.csbadge{display:inline-block;white-space:nowrap;margin-left:6px;padding:1px 10px;border-radius:999px;font-size:12px;border:1px solid var(--line2);color:var(--dim)}
 .csbadge.u{border-color:var(--gold);color:var(--gold);background:color-mix(in srgb,var(--gold) 14%,transparent)}
 .csinp{flex:1;min-width:180px;font:inherit;font-size:13px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);color:var(--text)}
 .cschips{gap:6px}
