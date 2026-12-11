@@ -363,11 +363,13 @@
     const nextN = S.seats.length + ':' + S.sessions.length;
     if (!S.gInit || prevN !== nextN) { S.gInit = true; guideLoad(true).then(() => renderSoft()).catch(() => {}); } // 開頁 / guide_changed / 指引動作 / act / 席數變才讀
   }
-  // 席的輸出:每一行是 Claude Code stream-json 的一筆;只往後讀(after = next)
+  // 席的輸出:每一行是 Claude Code stream-json 的一筆;只往後讀(after = next)。
+  // aibd 有分段(capabilities.routes 有 SEG_ROUTE)⇒ 改走 loadOutSeg:開頁只讀最後 500 行,往上捲才往前讀(32 MB 上限拿掉之後一席可以很長)
   async function loadOut(seatId) {
     const se = lastSession(seatId);
     if (!se) return false;
     const id = se.id || se.session_id;
+    if (segOn()) return loadOutSeg(id);
     const o = S.out[id] || (S.out[id] = { items: [], next: 0 });
     let added = 0;
     for (let i = 0; i < 6; i++) {
@@ -382,6 +384,130 @@
     if (added > 0 && typeof guideNudge === 'function') guideNudge();
     return added > 0;
   }
+  // ---------- 席輸出分段(DECISION-seat-output-no-cap-5b560-1211;API-seat-output-segments-001c4-1211 r2)----------
+  // 行號 n 從 1 起、不跳號、不重用 ⇒ 頁面用「接得上」核漏行 / 重行;接不上就標 gap,畫面說「有幾行沒讀到」並給重讀。
+  const SEG_ROUTE = '/api/v1/sessions/{id}/output/segments', SEG_N = 500, SEG_KEEP = 4000;
+  const hasRoute = (r) => { const c = S.version && S.version.capabilities; return c && Array.isArray(c.routes) ? c.routes.includes(r) : null; };
+  const segOn = () => hasRoute(SEG_ROUTE) === true;
+  const segBase = (id) => '/api/v1/sessions/' + encodeURIComponent(id) + '/output';
+  const segNum = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+  // 一批行要自己接得上(n 每次 +1);回 [行, 接不接得上]
+  function segRun(L) {
+    const out = Array.isArray(L) ? L.filter((x) => x && Number.isInteger(x.n)) : [];
+    let ok = out.length === (Array.isArray(L) ? L.length : 0);
+    for (let i = 1; i < out.length; i++) if (out[i].n !== out[i - 1].n + 1) ok = false;
+    return [out, ok];
+  }
+  // 只收 (lo, hi) 之間、一行比一行大的(同一批裡重的、範圍外的都不收)
+  function segUp(L, lo, hi) { const out = []; let last = lo == null ? 0 : lo; for (const x of L) if (x.n > last && x.n < hi) { out.push(x); last = x.n; } return out; }
+  async function loadOutSeg(id) {
+    let o = S.out[id];
+    if (!o || !o.seg) {
+      // 開頁:不帶 before / after = 最後 SEG_N 行(不是從第 1 行讀起)
+      const r = await get(segBase(id) + '?limit=' + SEG_N);
+      const [L, ok] = segRun(r.output);
+      o = S.out[id] = { seg: true, items: L, next: segNum(r.next), prev: segNum(r.prev), more: r.more_before === true, gap: !ok };
+      segLoadList(id);
+      return L.length > 0;
+    }
+    if (o.reload) { delete S.out[id]; return loadOutSeg(id); }
+    if (S.segInfo[id] && S.segInfo[id].dirty) segLoadList(id); // 開新段 / 收段 / 停存 / 續存的事件來過
+    let added = 0;
+    for (let i = 0; i < 6; i++) {
+      const r = await get(segBase(id) + '?after=' + (o.next == null ? 0 : o.next) + '&limit=' + SEG_N);
+      const [L, ok] = segRun(r.output);
+      if (!ok || (L.length && L[0].n !== (o.next == null ? 1 : o.next + 1))) o.gap = true; // 漏一批或重一批
+      const fresh = segUp(L, o.next, Infinity); // 重的那幾行不再放進來
+      o.items.push(...fresh); added += fresh.length;
+      if (fresh.length && o.prev == null) o.prev = fresh[0].n;
+      const nx = segNum(r.next); if (nx != null) o.next = nx;
+      if (L.length < SEG_N) break;
+    }
+    // 貼底跟著新行走時,前面的留 SEG_KEEP 行;往上看(S.tlFree)時不丟,免得正在看的被拿掉
+    if (o.items.length > SEG_KEEP && !S.tlFree) { o.items.splice(0, o.items.length - SEG_KEEP); o.prev = o.items[0].n; o.more = true; }
+    if (added > 0 && typeof guideNudge === 'function') guideNudge();
+    return added > 0;
+  }
+  // 往上捲到頂:讀 prev 之前的 SEG_N 行,接在前面;最後一行一定是 prev - 1,否則標 gap
+  async function loadOutBefore(id) {
+    const o = S.out[id]; if (!o || !o.seg || !o.more || o.prev == null || o.loadingBefore) return 0;
+    o.loadingBefore = true;
+    try {
+      const r = await get(segBase(id) + '?before=' + o.prev + '&limit=' + SEG_N);
+      const [L, ok] = segRun(r.output);
+      if (!ok || (L.length && L[L.length - 1].n !== o.prev - 1)) o.gap = true;
+      const old = segUp(L, null, o.prev);
+      o.items.unshift(...old);
+      const pv = segNum(r.prev); if (pv != null && old.length) o.prev = pv;
+      o.more = r.more_before === true && old.length > 0;
+      return old.length;
+    } finally { o.loadingBefore = false; }
+  }
+  // 段列表:cut / changed 要說;磁碟快滿(paused)要警告。讀不到(舊 aibd、權限)就不說
+  S.segInfo = S.segInfo || {};
+  function segLoadList(id) {
+    const I = S.segInfo[id] || (S.segInfo[id] = {}); if (I.busy) return; I.busy = true;
+    get(segBase(id) + '/segments').then((r) => { I.list = Array.isArray(r.segments) ? r.segments : []; I.store = r.store && typeof r.store === 'object' ? r.store : null; I.dirty = false; renderSoft(); })
+      .catch(() => { I.list = null; }).finally(() => { I.busy = false; });
+  }
+  function segBar(id) {
+    const I = S.segInfo[id], o = S.out[id], out = [];
+    if (!o || !o.seg) return '';
+    if (I && I.store && I.store.state === 'paused') out.push(['bad', '磁碟快滿了(剩 ' + (Number(I.store.free_gib) >= 0 ? Number(I.store.free_gib) : '?') + ' GB),AIB 先停止存這一席的輸出;空出空間後會接著存。']);
+    for (const g of (I && I.list) || []) {
+      if (!g || typeof g !== 'object') continue;
+      const w = '第 ' + (Number.isInteger(g.seg) ? g.seg : '?') + ' 段(第 ' + (Number.isInteger(g.first) ? g.first : '?') + '–' + (Number.isInteger(g.last) ? g.last : '?') + ' 行)';
+      if (g.state === 'cut') out.push(['', w + '中途停過,最後幾行可能不完整;前面的都讀得到。']);
+      if (g.state === 'changed') out.push(['bad', w + '存下來之後被改過(檔案對不上),內容照樣顯示,請當心。']);
+    }
+    const html = out.map(([k, t]) => `<div class="ev segw ${k}" role="status">${k === 'bad' ? '⚠ ' : ''}${esc(t)}</div>`);
+    if (o.gap) html.push(`<div class="ev segw bad" role="status">⚠ 有幾行沒讀到或讀重了 <button type="button" class="k sm2" data-segreload="${esc(id)}">重讀</button></div>`);
+    return html.join('');
+  }
+  // 截圖、大的工具輸出成檔(§5):要看才拿,帶憑證讀,圖轉成 data: 放進 <img>(頁面 CSP 不准 blob:)
+  S.outFile = S.outFile || {};
+  const OUT_FILE_RE = /^out-\d{1,12}\.(png|jpe?g|gif|webp|txt|json|log)$/;
+  const OUT_IMG_KIND = /^image\/(png|jpeg|gif|webp)$/;
+  function outFilesHtml(sid, it) {
+    const F = Array.isArray(it.files) ? it.files.filter((f) => f && typeof f.name === 'string' && OUT_FILE_RE.test(f.name)).slice(0, 12) : [];
+    if (!F.length) return '';
+    return `<div class="outfiles">${F.map((f) => { const key = sid + '|' + f.name, st = S.outFile[key], img = OUT_IMG_KIND.test(String(f.kind || '')), kb = Number(f.bytes) > 0 ? ' · ' + Math.max(1, Math.round(Number(f.bytes) / 1024)) + ' KB' : '';
+      const body = !st ? '' : st.busy ? '<i>讀取中…</i>' : st.err ? `<i class="bad">${esc(st.err)}</i>` : st.img ? `<img class="outimg" data-outimg="${esc(key)}" alt="${esc(f.name)}">` : `<pre class="bigpeek">${esc(st.text)}</pre>`;
+      return `<div class="outfile"><button type="button" class="k sm2" data-outfile="${esc(key)}" data-outimgk="${img ? 1 : 0}">${img ? '🖼 看截圖' : '📄 看全文'} ${esc(f.name)}${esc(kb)}</button>${body}</div>`; }).join('')}</div>`;
+  }
+  const OUT_IMG = new Map();
+  async function outFileOpen(key, img) {
+    const i = key.indexOf('|'), sid = key.slice(0, i), name = key.slice(i + 1);
+    if (!sid || !OUT_FILE_RE.test(name)) return;
+    if (S.outFile[key] && !S.outFile[key].err) { delete S.outFile[key]; OUT_IMG.delete(key); return render(); } // 再按一次收起
+    S.outFile[key] = { busy: true }; render();
+    const h = {}; const t = token(); if (t) h.Authorization = 'Bearer ' + t;
+    try {
+      const r = await fetch(segBase(sid) + '/files/' + encodeURIComponent(name), { headers: h, cache: 'no-store', credentials: 'omit' });
+      if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) { j = {}; } throw Object.assign(new Error(String(r.status)), { reason: j.reason || j.code || String(r.status) }); }
+      const ct = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (img && OUT_IMG_KIND.test(ct)) {
+        const b = await r.blob(); if (b.size > 20 * 1024 * 1024) throw Object.assign(new Error('big'), { reason: 'too_big' });
+        const url = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result || '')); fr.onerror = () => no(new Error('read')); fr.readAsDataURL(b); });
+        if (!/^data:image\/(png|jpeg|gif|webp);base64,/.test(url)) throw Object.assign(new Error('kind'), { reason: 'not_image' });
+        OUT_IMG.set(key, url); S.outFile[key] = { img: true };
+      } else {
+        const tx = await r.text(); S.outFile[key] = { text: tx.length > 200000 ? tx.slice(0, 200000) + '\n…(只顯示前 200 KB)' : tx };
+      }
+    } catch (e) {
+      const rs = e && e.reason;
+      S.outFile[key] = { err: rs === 'owner_page_only' ? '只有本人的頁面能看這個檔' : rs === '404' || rs === 'not_found' ? '找不到這個檔(可能已經清掉)' : rs === 'too_big' ? '圖太大,不在頁面上顯示' : '讀不到:' + (rs || '連不上') };
+    }
+    render();
+  }
+  function applyOutImg(root) {
+    if (!root || root.nodeType !== 1) return;
+    const one = (e) => { const u = OUT_IMG.get(e.getAttribute('data-outimg')); if (u) { e.removeAttribute('data-outimg'); e.src = u; } };
+    if (root.hasAttribute('data-outimg')) one(root); for (const e of root.querySelectorAll('img[data-outimg]')) one(e);
+  }
+  // 截圖放進頁面後才設 src(data: 不進 HTML 字串;重畫換新節點也補上)
+  if (typeof MutationObserver === 'function' && typeof document !== 'undefined') new MutationObserver((ms) => { if (!OUT_IMG.size) return; for (const m of ms) for (const nd of m.addedNodes) applyOutImg(nd); }).observe(document.documentElement, { childList: true, subtree: true });
+  // ---------- 席輸出分段 end ----------
   const threadId = (a, b) => [a, b].sort().join('~');
   // 今晚派工(519d0 ORDER-overnight):席在項目對話裡彼此 @ 的話(a9136 thread_send 工具)也要在首頁的共同對話看得到。
   // 讀最近的 12 段項目對話(GET /api/v1/threads,新的在前),每段的貼文併進共同對話,前面帶「這是哪一項」;點了開那一項
@@ -5595,6 +5721,7 @@
     }
     for (const it of o.items) {
       const p = it.payload || {};
+      if (Array.isArray(it.files) && it.files.length) { const fh = outFilesHtml(sid, it); if (fh) rows.push({ t: it.occurred_at, h: fh }); } // 截圖 / 大的工具輸出成檔:要看才拿
       if (it.type === 'session.output_truncated') { rows.push({ t: it.occurred_at, h: outFullHtml(p.what) }); continue; }
       if (it.type !== 'session.output' || typeof p.line !== 'string') continue;
       if (p.stream === 'stderr') { if (p.line.trim()) { errAt.push(rows.length); rows.push({ t: it.occurred_at, h: `<div class="wk err"><span>${esc(p.line.slice(0, 300))}</span><span>stderr</span></div>` }); } continue; }
@@ -5704,7 +5831,7 @@
     st.hold = false;
     st.pin = from;
     const out = (L) => L.map((h) => (typeof h === 'function' ? h() : h)).join(''); // seatFold 給的卡是函式:只產生畫得出來的那幾列
-    if (!from) return out(hs);
+    if (!from) { const so = segOf(key); return (so && so.more ? `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">${so.loadingBefore ? '讀取中…' : '讀更早的 ' + SEG_N + ' 行'}</button>` : '') + out(hs); } // 分段:頁面上的都畫了,aibd 那邊還有更早的
     return `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">看更早的 ${Math.min(TL_CAP, from)} 列(前面還有 ${from} 列)</button>` + out(hs.slice(from));
   }
   // 對話區跟不跟新輸出捲(Andy 12-07「往上拉時會一直被拉下來」;5b560):只看使用者有沒有往上捲。
@@ -5772,8 +5899,24 @@
     t.classList.toggle('free', !!S.tlFree && t.childElementCount > (S.tlFreeN || 0)); // 鬆開而且下面有新的才出現;鈕一直佔位(只換看不看得到),出現 / 消失不改高度(往下捲到底不跳)
   }
   function tlEnd() { tlGlideStop(); S.tlFree = false; const t = document.getElementById('tl'); if (!t) return; tlEndMark(t); const rm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; if (t.scrollTo) t.scrollTo({ top: 1e9, behavior: rm ? 'auto' : 'smooth' }); else t.scrollTop = 1e9; } // 平順捲到底(減少動態:直接到)
+  // 「seat:<id>」那一窗的分段輸出(沒有分段 / 不是席窗 ⇒ null)
+  function segOf(key) {
+    if (typeof key !== 'string' || key.indexOf('seat:') !== 0 || typeof lastSession !== 'function' || !S.out) return null;
+    const se = lastSession(key.slice(5)), o = se && S.out[se.id || se.session_id];
+    return o && o.seg ? o : null;
+  }
+  async function tlMoreSeg(key) {
+    const se = lastSession(key.slice(5)), id = se && (se.id || se.session_id); if (!id) return;
+    const t = document.getElementById('tl'), h0 = t ? t.scrollHeight : 0, y0 = t ? t.scrollTop : 0;
+    const st = S.tlWin && S.tlWin[key]; render();
+    try { await loadOutBefore(id); } catch (e) { S.out[id].gap = true; }
+    if (st) { st.pin = 0; st.hold = true; } // 補進來的整批都畫,原本看的那一列留在原位
+    render();
+    const t2 = document.getElementById('tl'); if (t2) t2.scrollTop = t2.scrollHeight - h0 + y0;
+  }
   function tlMore(key) {
     const st = S.tlWin && S.tlWin[key]; if (!st) return;
+    if (!st.pin) { const so = segOf(key); if (so && so.more) return tlMoreSeg(key); }
     const t = document.getElementById('tl'), h0 = t ? t.scrollHeight : 0, y0 = t ? t.scrollTop : 0;
     if (st.pin != null) { st.pin = Math.max(0, st.pin - TL_CAP); st.hold = true; } // 開頭往前移 TL_CAP 列;這一次重畫不管貼不貼底都照它
     render();
@@ -5794,7 +5937,7 @@
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
     const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${typeof bndTag === 'function' ? bndTag(s) : ''}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
-      ${swOldHtml()}${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
+      ${se ? segBar(se.id || se.session_id) : ''}${swOldHtml()}${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
       <div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}
       ${slPopHtml()}${chatSavedHtml()}${cinbCtx(s)}${needsHtml()}${cmdFromHtml()}${chatTools(true)}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendHint('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
@@ -14064,6 +14207,8 @@
     if (x.closest('[data-bootretry]')) { location.reload(); return; } // 憑證在這個分頁裡,重新載入不會再送配對碼
     if (x.closest('[data-sr]')) { S.q = ''; SR.seq++; clearTimeout(SR.timer); S.sr = null; const sq = document.getElementById('sq'); if (sq) sq.value = ''; render(); } // 點一筆:跳過去,搜尋收起(框清空、中欄回原樣;0eed7 L2:之前只清了 S.q,沒重畫,框與結果都還在)
     const tm = x.closest('[data-tlmore]'); if (tm) return tlMore(tm.dataset.tlmore);
+    { const b = x.closest('[data-segreload]'); if (b) { const o = S.out[b.dataset.segreload]; if (o) o.reload = true; return tick(true); } }
+    { const b = x.closest('[data-outfile]'); if (b) return outFileOpen(b.dataset.outfile, b.dataset.outimgk === '1'); }
     if (x.closest('[data-tlend]')) return tlEnd();
     const md = x.closest('[data-mode]'); if (md) return setMode(md.dataset.mode);
     const tha = x.closest('[data-thadd],[data-thrm]'); if (tha) return thAct(tha.dataset.thadd ? 'add' : 'rm', tha.dataset.thadd || tha.dataset.thrm);
@@ -15074,6 +15219,7 @@
           if (/^data:/m.test(blk)) {
             if (/"type":"(message|dm|thread|talk)[._]/.test(blk) && typeof T404 !== 'undefined') T404.clear(); // aeb5c REVIEW-idle-cpu L1:信件 / 私訊有動靜 ⇒ 404 記錄清掉,新串不用等 5 分鐘
             if (/"type":"guide[._]changed"/.test(blk)) guideLoad(true).then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
+            if (/"session\.output_(segment|paused|resumed)"/.test(blk) && S.segInfo) for (const k in S.segInfo) S.segInfo[k].dirty = true; // 段列表重讀(下一輪 loadOutSeg)
             if (blk.includes('"site_window.changed"') && typeof swRead === 'function') swRead(); // 准許推送的卡:來了 / 准許 / 不准 / 失效 / 推完
             if (blk.includes('"persona_propose.') && typeof ppRead === 'function') ppRead(); // 提案來了 / 撤回 / 寫回 / 拒絕:馬上重讀
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }
