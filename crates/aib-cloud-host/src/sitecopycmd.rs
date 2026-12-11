@@ -495,6 +495,11 @@ pub fn make(host: &mut dyn CopyHost, ask: &Ask) -> Result<plan::Plan, Stop> {
     let found = host
         .run(&main, Step::Find, b"", FIND_MAX)
         .map_err(|()| unread("main_files_unread"))?;
+    // aeb5c s2 N1: a wp-content that is itself a link gives find nothing (it does not follow
+    // where it starts); a site always has files there, so nothing found is not read
+    if found.0.is_empty() {
+        return Err(unread("main_files_unread"));
+    }
     let picked = pick::pick(&found.0, &lst, &att).map_err(check)?;
     let mut names = Vec::new();
     for n in picked.go.keys() {

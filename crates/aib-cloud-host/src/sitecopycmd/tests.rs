@@ -636,6 +636,22 @@ fn a_must_load_plugins_line_is_never_passed_over() {
 }
 
 #[test]
+fn a_wp_content_that_finds_nothing_is_not_read() {
+    // aeb5c s2 N1: wp-content itself a link, find lists nothing under it
+    let mut f = Fake::new().say(&format!("{MAIN} find"), Ok(&b""[..]));
+    assert_eq!(
+        stop(&mut f),
+        Stop {
+            code: "main_files_unread",
+            exit: 3
+        },
+        "reason: find_nothing"
+    );
+    // and the same site with its files makes a plan
+    assert!(make(&mut Fake::new(), &ask()).is_ok(), "reason: find_files");
+}
+
+#[test]
 fn a_part_that_said_nothing_is_not_an_empty_site() {
     // afb95 s2 C5 (12-11): wp-config.php may exit(0) before a word; nothing said is unread
     for (site, part, code, exit) in [

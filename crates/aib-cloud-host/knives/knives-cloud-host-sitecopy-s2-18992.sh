@@ -80,4 +80,7 @@ h crates/aib-cloud-host/src/sitecopycmd.rs "    if body.contains(&b'\\n') {" "  
 # H24 a rows query without an order is let through
 h crates/aib-cloud-host/src/sitecopy-read.php 'c_ids( $ids ) . " ORDER BY meta_id" )' 'c_ids( $ids ) . "" )' \
   every_rows_query_has_one_order
-echo "sitecopy s2 host knives: 24/24 bite"
+# H25 a wp-content that finds nothing (itself a link) makes a plan of no files
+h crates/aib-cloud-host/src/sitecopycmd.rs '    if found.0.is_empty() {' '    if found.0.is_empty() && false { // knife' \
+  a_wp_content_that_finds_nothing_is_not_read
+echo "sitecopy s2 host knives: 25/25 bite"
