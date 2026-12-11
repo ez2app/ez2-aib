@@ -120,9 +120,18 @@ pub const WAIT_MORE: &str = "wait_more";
 pub const OTHER_HOST: &str = "other_host";
 pub const CLEAN: &str = "clean";
 pub const ANSWERS: [&str; 3] = [WAIT_MORE, OTHER_HOST, CLEAN];
+/// The page lets a turn held too long go (18992 r1 L1); aibd itself never stops the seat.
+pub const RELEASE: &str = "release";
+/// The answers to a turn held too long.
+pub const HELD_ANSWERS: [&str; 2] = [WAIT_MORE, RELEASE];
+/// A turn is held too long after 30 minutes, or this many times its queue's middle turn when
+/// that is longer.
+pub const HELD_MEDIANS: i64 = 2;
 /// The reasons `dev_flow.ask` gives for a 30-minute wait in a queue, and in a queue held by heat.
 pub const ASK_QUEUE: &str = "queue_30m";
 pub const ASK_HEAT: &str = "heat_30m";
+/// The reason `dev_flow.ask` gives for a turn held too long.
+pub const ASK_HELD: &str = "held_30m";
 /// Ids: a queue event, a bypass, a coordinator list.
 pub const QUEUE_ID_PREFIX: &str = "dfq_";
 pub const BYPASS_ID_PREFIX: &str = "dfb_";
@@ -248,10 +257,12 @@ pub struct Place {
     pub front: bool,
     pub turn: bool,
     pub stop_asked: bool,
-    /// Asked about its 30-minute wait, not answered yet.
+    /// Asked about its 30-minute wait (or its turn held too long), not answered yet.
     pub asked: bool,
     /// The wall clock its wait (or its turn) began, or the last answer.
     pub since_ms: i64,
+    /// The wall clock its turn began (0: no turn).
+    pub turn_ms: i64,
     /// What the AI said of the machine when it joined (AI 說的).
     pub said: Option<String>,
     seq: usize,
@@ -318,13 +329,15 @@ impl Queues {
                 stop_asked: false,
                 asked: false,
                 since_ms: r.at_ms,
+                turn_ms: 0,
                 said: r.said.clone(),
                 seq,
             }),
             (Q_LEAVE, Some(i)) if self.places[i].turn && self.places[i].stop_asked => {
                 // asked to stop for an urgent task: it stands first again
                 let p = &mut self.places[i];
-                (p.turn, p.stop_asked, p.front, p.since_ms) = (false, false, true, r.at_ms);
+                (p.turn, p.stop_asked, p.front, p.asked) = (false, false, true, false);
+                p.since_ms = r.at_ms;
             }
             (Q_LEAVE | Q_RELEASE, Some(i)) => {
                 self.places.remove(i);
@@ -332,7 +345,7 @@ impl Queues {
             (Q_STOP_ASKED, Some(i)) => self.places[i].stop_asked = true,
             (Q_TURN, Some(i)) => {
                 let p = &mut self.places[i];
-                (p.turn, p.asked, p.since_ms) = (true, false, r.at_ms);
+                (p.turn, p.asked, p.since_ms, p.turn_ms) = (true, false, r.at_ms, r.at_ms);
             }
             (Q_ASKED, Some(i)) => self.places[i].asked = true,
             (Q_ANSWERED, Some(i)) => {
@@ -417,16 +430,28 @@ pub enum Move {
     Ask(String),
 }
 
+/// When the place is asked about: 30 minutes after its wait began (or the last answer); a turn
+/// held, after the longer of that and [`HELD_MEDIANS`] times its queue's middle turn (18992 L1).
+pub fn ask_at(p: &Place, medians: &BTreeMap<QueueKey, i64>) -> i64 {
+    let mut wait = WAIT_ASK_MS;
+    if p.turn {
+        let middle = medians.get(&p.queue()).copied().unwrap_or(0);
+        wait = wait.max(middle.saturating_mul(HELD_MEDIANS * 60_000));
+    }
+    p.since_ms.saturating_add(wait)
+}
+
 /// The moves the queues need now (pure, 15A's order): the places of stopped seats go; then each
 /// queue whose machine is not overheated gives its next one the turn when nobody holds it (a
 /// merge only when its machine's build queue is free too; a build not while a merge waits on
 /// its machine, 18992 M1), or asks the holder to stop once when
 /// the next one is urgent and the holder is not; overheated, neither (aeb5c L2). Then each seat
-/// waiting 30 minutes and not asked yet is asked.
+/// waiting 30 minutes, or holding its turn too long ([`ask_at`]), and not asked yet is asked.
 pub fn plan(
     q: &Queues,
     hot: &dyn Fn(&str) -> bool,
     gone: &dyn Fn(&str, &str) -> bool,
+    medians: &BTreeMap<QueueKey, i64>,
     now: i64,
 ) -> Vec<Move> {
     let mut q = q.clone();
@@ -472,8 +497,8 @@ pub fn plan(
             }
         }
     }
-    for p in q.places.iter().filter(|p| !p.turn && !p.asked) {
-        if now >= p.since_ms.saturating_add(WAIT_ASK_MS) {
+    for p in q.places.iter().filter(|p| !p.asked) {
+        if now >= ask_at(p, medians) {
             moves.push(Move::Ask(p.seat.clone()));
         }
     }
@@ -821,14 +846,16 @@ impl Queue {
         let hot = self.hot(timer);
         // another write between the read and this one: worked out again (three times at most)
         for _ in 0..3 {
-            let q = Queues::of(&self.db.queue_events()?);
+            let all = self.db.queue_events()?;
+            let q = Queues::of(&all);
             let now = (self.wall)();
             let is_hot = |h: &str| hot && h == LOCAL_HOST;
-            let moves = plan(&q, &is_hot, &*self.gone, now);
+            let moves = plan(&q, &is_hot, &*self.gone, &medians(&all), now);
             if moves.is_empty() {
                 return Ok(0);
             }
             let mut rows = Vec::new();
+            let mut held = Vec::new();
             for m in &moves {
                 let (seat, kind) = match m {
                     Move::Release(s) => (s, Q_RELEASE),
@@ -838,11 +865,12 @@ impl Queue {
                 };
                 if let Some(p) = q.place(seat) {
                     rows.push(self.row(p, kind, AIBD)?);
+                    held.push(p.turn);
                 }
             }
             if self.db.add_queue_events(rows.clone(), q.last.clone())? {
-                for r in &rows {
-                    self.after(r, hot);
+                for (r, held) in rows.iter().zip(held) {
+                    self.after(r, hot, held);
                 }
                 self.poke();
                 return Ok(rows.len());
@@ -852,8 +880,9 @@ impl Queue {
     }
 
     /// What a row written means outside the file: its event; a turn's note and its seat's wait
-    /// turned to work; a stop's note; a 30-minute ask and the wait turned to 等你.
-    fn after(&self, r: &QueueRow, hot: bool) {
+    /// turned to work; a stop's note; a 30-minute ask and the wait turned to 等你 (a turn held
+    /// too long, `held`: the ask only, the seat is at work).
+    fn after(&self, r: &QueueRow, hot: bool, held: bool) {
         self.event(r);
         let ids = seat_ok(&r.seat) && id_ok(&r.task) && host_ok(&r.host);
         match r.kind.as_str() {
@@ -874,8 +903,14 @@ impl Queue {
                 );
                 self.call.note(&r.seat, &text, &format!("dev-flow:queue-stop:{}", r.id));
             }
+            Q_ASKED if held => self.ask(r, ASK_HELD, &HELD_ANSWERS),
             Q_ASKED => {
-                self.ask(r, hot);
+                let why = if hot && r.host == LOCAL_HOST {
+                    ASK_HEAT
+                } else {
+                    ASK_QUEUE
+                };
+                self.ask(r, why, &ANSWERS);
                 self.span_to(&r.seat, &r.task, &[SpanKind::WaitResource], SpanKind::Wait);
             }
             _ => {}
@@ -906,13 +941,8 @@ impl Queue {
         self.append(format!("dev-flow:queue:{}", r.id), &kind, &r.at, payload);
     }
 
-    /// The 30-minute ask: three answers, the heat or the queue as its reason.
-    fn ask(&self, r: &QueueRow, hot: bool) {
-        let why = if hot && r.host == LOCAL_HOST {
-            ASK_HEAT
-        } else {
-            ASK_QUEUE
-        };
+    /// The 30-minute ask: its reason (the queue, the heat, a turn held too long) and answers.
+    fn ask(&self, r: &QueueRow, why: &str, answers: &[&str]) {
         let payload = json!({
             "project_id": r.project,
             "item_id": r.task,
@@ -920,7 +950,7 @@ impl Queue {
             "lane": r.lane,
             "host": r.host,
             "why": why,
-            "answers": ANSWERS,
+            "answers": answers,
             "at": r.at,
         });
         self.append(format!("dev-flow:queue-ask:{}", r.id), ASK, &r.at, payload);
@@ -1022,8 +1052,9 @@ impl Queue {
                 json!({
                     "seat_id": h.seat,
                     "item_id": h.task,
-                    "held_min": minutes(h.since_ms),
+                    "held_min": minutes(h.turn_ms),
                     "stop_asked": h.stop_asked,
+                    "asked": h.asked,
                 })
             });
             let mut waiting = Vec::new();
@@ -1080,19 +1111,22 @@ fn bypass_json(b: &BypassRow) -> Value {
 }
 
 /// The queues ride the 3.4.0 timer (no timer of their own, R13): it runs while a seat waits
-/// in an overheated queue or a 30-minute ask is due.
+/// in an overheated queue or an ask (a 30-minute wait, a turn held too long) is due.
 impl Watcher for Queue {
     fn due(&self) -> Option<i64> {
         if !(self.on)() {
             return None;
         }
-        let q = Queues::of(&self.db.queue_events().ok()?);
-        let waiting: Vec<&Place> = q.places.iter().filter(|p| !p.turn).collect();
-        let ask = waiting
+        let all = self.db.queue_events().ok()?;
+        let q = Queues::of(&all);
+        let mins = medians(&all);
+        let ask = q
+            .places
             .iter()
             .filter(|p| !p.asked)
-            .map(|p| p.since_ms.saturating_add(WAIT_ASK_MS))
+            .map(|p| ask_at(p, &mins))
             .min();
+        let waiting: Vec<&Place> = q.places.iter().filter(|p| !p.turn).collect();
         let hot = lock(&self.cooling).hot && waiting.iter().any(|p| p.host == LOCAL_HOST);
         // overheated: ticked every 5 minutes for the cooling reads, a day at most a round
         let day = (self.wall)().saturating_add(crate::dev_flow_resource::WAIT_MAX_MS);
@@ -1574,10 +1608,11 @@ fn coordinators_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said {
 fn wait_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said {
     let b: WaitAnswerBody = parse(body, WAIT_ANSWER_TAKES)?;
     check_idem(&b.idem_key)?;
-    if !id_ok(&b.task) || !ANSWERS.contains(&b.word.as_str()) {
+    let word = b.word.as_str();
+    if !id_ok(&b.task) || !(ANSWERS.contains(&word) || HELD_ANSWERS.contains(&word)) {
         return Err(bad(
             "invalid_request",
-            "task is an id, word wait_more, other_host or clean",
+            "task is an id, word wait_more, other_host, clean or release",
         ));
     }
     let key = key_of(page, b.idem_key, body_sha(body), now);
@@ -1591,7 +1626,14 @@ fn wait_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said {
         let Some(p) = qs.places.iter().find(asked) else {
             return Err(conflict("not_asked", "this task waits for no answer"));
         };
-        let mut row = q.row(p, Q_ANSWERED, "page").map_err(failed)?;
+        // a turn held too long: wait_more or release; a wait: the three
+        let fits = if p.turn { &HELD_ANSWERS[..] } else { &ANSWERS[..] };
+        if !fits.contains(&word) {
+            return Err(conflict("not_this_ask", "this ask has other answers"));
+        }
+        // 放掉: the page lets the turn go (a release row); the seat is told, never stopped
+        let kind = if word == RELEASE { Q_RELEASE } else { Q_ANSWERED };
+        let mut row = q.row(p, kind, "page").map_err(failed)?;
         row.word = Some(b.word.clone());
         let added = q.db.add_queue_events(vec![row.clone()], qs.last.clone());
         if !added.map_err(read_failed)? {
@@ -1599,9 +1641,22 @@ fn wait_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said {
         }
         q.event(&row);
         q.poke();
+        if word == RELEASE && seat_ok(&p.seat) && id_ok(&p.task) && host_ok(&p.host) {
+            let text = format!(
+                "你在 {} 隊(機器 {})的輪次,本人在頁面放掉了(任務 {})。要再用請重新送 \
+                 dev_flow_queue_join。",
+                p.lane, p.host, p.task
+            );
+            let send = format!("dev-flow:queue-released:{}", row.id);
+            q.call.note(&p.seat, &text, &send);
+        }
         p.seat.clone()
     };
-    q.span_to(&seat, &b.task, &[SpanKind::Wait], SpanKind::WaitResource);
+    if word == RELEASE {
+        q.settle(false).map_err(failed)?;
+    } else {
+        q.span_to(&seat, &b.task, &[SpanKind::Wait], SpanKind::WaitResource);
+    }
     // 換機器 is kept and shown: moving a task to another machine is the second version's
     let v = json!({
         "item_id": b.task,
@@ -2135,6 +2190,15 @@ mod tests {
             all.iter().filter(|e| e.event_type == kind).count()
         }
 
+        /// The `dev_flow.ask` events about `seat`.
+        fn asks_of(&self, seat: &str) -> usize {
+            let all = self.store.events_after(0, 1000).expect("events");
+            let mine = all
+                .iter()
+                .filter(|e| e.event_type == ASK && e.payload["seat_id"] == seat);
+            mine.count()
+        }
+
         fn all_events(&self) -> String {
             let all = self.store.events_after(0, 1000).expect("events");
             let texts: Vec<String> = all.iter().map(|e| e.payload.to_string()).collect();
@@ -2659,11 +2723,11 @@ mod tests {
         ok(h.seat(B, &join(B, "b")));
         h.hands.pass(29 * MIN);
         h.q.settle(true).expect("29");
-        assert_eq!(h.events(ASK), 0, "reason: asked_early");
+        assert_eq!(h.asks_of(B), 0, "reason: asked_early");
         h.hands.pass(MIN);
         h.q.settle(true).expect("30");
         h.q.settle(true).expect("again");
-        assert_eq!(h.events(ASK), 1, "reason: not_asked_once");
+        assert_eq!(h.asks_of(B), 1, "reason: not_asked_once");
         assert!(h.all_events().contains(ASK_QUEUE));
         assert_eq!(
             h.kinds(B),
@@ -2680,7 +2744,7 @@ mod tests {
         );
         h.hands.pass(30 * MIN);
         h.q.settle(true).expect("60");
-        assert_eq!(h.events(ASK), 2, "reason: not_asked_again");
+        assert_eq!(h.asks_of(B), 2, "reason: not_asked_again");
         let other = json!({
             "type": WAIT_ANSWER, "task": "dfi_b", "word": OTHER_HOST, "idem_key": "w2",
         });
@@ -2693,6 +2757,44 @@ mod tests {
             code(&h.page(&none)),
             (StatusCode::CONFLICT, "not_asked".into())
         );
+    }
+
+    /// 18992 r1 L1 (刀 DRS42-DRS44): a turn held 30 minutes is asked once (`held_30m`, its
+    /// answers wait_more and release), not twice, and the read says so; 換機器 is no answer
+    /// to it; the page's release lets the turn go (the seat told, nothing stopped), the next one
+    /// has it.
+    #[test]
+    fn a_turn_held_too_long_is_asked_once_and_the_page_can_let_it_go() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        h.hands.pass(29 * MIN);
+        h.q.settle(true).expect("29");
+        assert_eq!(h.asks_of(A), 0, "reason: asked_early");
+        ok(h.seat(B, &join(B, "b")));
+        h.hands.pass(MIN);
+        h.q.settle(true).expect("30");
+        h.q.settle(true).expect("again");
+        assert_eq!(h.asks_of(A), 1, "reason: held_not_asked_once");
+        assert_eq!(h.asks_of(B), 0);
+        assert!(h.all_events().contains(ASK_HELD));
+        let v = h.q.view().expect("view");
+        assert_eq!(v["queues"][0]["holder"]["asked"], true);
+        assert_eq!(v["queues"][0]["holder"]["held_min"], 30);
+        let other = json!({
+            "type": WAIT_ANSWER, "task": "dfi_a", "word": OTHER_HOST, "idem_key": "w1",
+        });
+        assert_eq!(
+            code(&h.page(&other)),
+            (StatusCode::CONFLICT, "not_this_ask".into())
+        );
+        assert!(h.turn(A), "reason: released_by_another_answer");
+        let go = json!({
+            "type": WAIT_ANSWER, "task": "dfi_a", "word": RELEASE, "idem_key": "w2",
+        });
+        ok(h.page(&go));
+        assert!(h.queues().place(A).is_none(), "reason: not_released");
+        assert!(h.turn(B), "reason: next_not_given_the_turn");
+        assert_eq!(h.notes_to(A, "dev-flow:queue-released:"), 1);
     }
 
     /// About how long a turn takes: the middle of the finished turns, none under three.

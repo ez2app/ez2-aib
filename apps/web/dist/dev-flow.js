@@ -87,6 +87,7 @@
       q_why_heat: '等降溫', q_urgent_mark: '急件', q_median: '大約 {min} 分鐘一輪', q_urgent: '標急件',
       q_urgent_confirm: '標成急件會請正在用的那位在下一個停點停下,不刪任何東西。確定?', q_said: 'AI 說的:{text}', q_asked: '等了 30 分鐘,要怎麼做?', q_wait_more: '繼續等',
       q_other_host: '換機器', q_clean: '清哪些', q_other_host_later: '已記下;換機器是第二版的事', q_none: '現在沒有排隊',
+      q_held_asked: '用了 {min} 分鐘還沒放,要怎麼做?', q_release: '放掉它', q_released: '已放掉,下一位接著用;那個 AI 沒被停掉',
       q_other_task: '別的專案的任務', bypass_head: '沒排隊就跑的編譯', bypass_row: '{ai}:{what}({at})', bypass_cargo_build: 'cargo 編譯',
       bypass_cargo_test: 'cargo 測試', bypass_cargo_clippy: 'cargo clippy 檢查', bypass_cargo_check: 'cargo check 檢查', bypass_npm_build: 'npm 打包',
       bypass_ssh_cargo: '經 ssh 在別台跑 cargo', co_head: '可以標急件的 AI', co_none: '這個專案還沒有 AI', co_save: '存',
@@ -150,6 +151,7 @@
       q_why_heat: 'Waiting to cool', q_urgent_mark: 'Urgent', q_median: 'About {min} min a turn', q_urgent: 'Mark urgent',
       q_urgent_confirm: 'Marking it urgent asks the one using it to stop at its next stopping point; nothing is deleted. Go ahead?', q_said: 'AI says: {text}', q_asked: 'Waited 30 minutes: what now?', q_wait_more: 'Keep waiting',
       q_other_host: 'Another computer', q_clean: 'What to clean', q_other_host_later: 'Noted; moving to another computer comes in the second version', q_none: 'No queues now',
+      q_held_asked: 'Held {min} min and not let go: what now?', q_release: 'Let it go', q_released: 'Let go; the next one goes on. That AI was not stopped',
       q_other_task: 'Another project\'s task', bypass_head: 'Builds run without a place in a queue', bypass_row: '{ai}: {what} ({at})', bypass_cargo_build: 'cargo build',
       bypass_cargo_test: 'cargo test', bypass_cargo_clippy: 'cargo clippy', bypass_cargo_check: 'cargo check', bypass_npm_build: 'npm build',
       bypass_ssh_cargo: 'cargo on another computer through ssh', co_head: 'AIs that may mark urgent', co_none: 'No AI on this project yet', co_save: 'Save',
@@ -213,6 +215,7 @@
       q_why_heat: '冷えるのを待つ', q_urgent_mark: '急ぎ', q_median: '1 回およそ {min} 分', q_urgent: '急ぎにする',
       q_urgent_confirm: '急ぎにすると、使用中の AI に次の区切りで止まるよう頼みます。何も削除しません。よろしいですか?', q_said: 'AI の主張:{text}', q_asked: '30 分待ちました。どうしますか?', q_wait_more: '待ち続ける',
       q_other_host: '別のコンピューター', q_clean: '何を消すか', q_other_host_later: '記録しました。別のコンピューターへの移動は第 2 版で対応します', q_none: '今は順番待ちなし',
+      q_held_asked: '{min} 分使ったまま解放されていません。どうしますか?', q_release: '解放する', q_released: '解放しました。次の AI が使います。その AI は止めていません',
       q_other_task: '別のプロジェクトのタスク', bypass_head: '順番を取らずに走ったビルド', bypass_row: '{ai}:{what}({at})', bypass_cargo_build: 'cargo ビルド',
       bypass_cargo_test: 'cargo テスト', bypass_cargo_clippy: 'cargo clippy チェック', bypass_cargo_check: 'cargo check チェック', bypass_npm_build: 'npm ビルド',
       bypass_ssh_cargo: 'ssh 経由で別のコンピューターの cargo', co_head: '急ぎにできる AI', co_none: 'このプロジェクトにはまだ AI がいません', co_save: '保存',
@@ -276,6 +279,7 @@
       q_why_heat: '식기를 기다림', q_urgent_mark: '긴급', q_median: '한 차례 약 {min}분', q_urgent: '긴급으로 표시',
       q_urgent_confirm: '긴급으로 표시하면 사용 중인 AI에게 다음 멈출 지점에서 멈추도록 요청합니다. 아무것도 지우지 않습니다. 계속할까요?', q_said: 'AI 주장: {text}', q_asked: '30분 기다렸습니다. 어떻게 할까요?', q_wait_more: '계속 기다리기',
       q_other_host: '다른 컴퓨터', q_clean: '무엇을 정리할지', q_other_host_later: '기록했습니다. 다른 컴퓨터로 옮기기는 두 번째 버전에서 합니다', q_none: '지금은 대기열이 없음',
+      q_held_asked: '{min}분째 놓지 않고 있습니다. 어떻게 할까요?', q_release: '놓아주기', q_released: '놓아주었습니다. 다음 AI가 이어서 씁니다. 그 AI는 멈추지 않았습니다',
       q_other_task: '다른 프로젝트의 작업', bypass_head: '대기열 없이 실행한 빌드', bypass_row: '{ai}: {what}({at})', bypass_cargo_build: 'cargo 빌드',
       bypass_cargo_test: 'cargo 테스트', bypass_cargo_clippy: 'cargo clippy 검사', bypass_cargo_check: 'cargo check 검사', bypass_npm_build: 'npm 빌드',
       bypass_ssh_cargo: 'ssh로 다른 컴퓨터에서 cargo 실행', co_head: '긴급 표시할 수 있는 AI', co_none: '이 프로젝트에는 아직 AI가 없습니다', co_save: '저장',
@@ -845,7 +849,7 @@
     const r = await resAct({ type: 'dev_flow_wait_answer', task: p.item_id, word });
     if (!r) return;
     if (!r.ok) return resSay(actBad(r));
-    resSay(word === 'other_host' ? W.q_other_host_later : '');
+    resSay(word === 'other_host' ? W.q_other_host_later : word === 'release' ? W.q_released : '');
     if (word === 'clean') await listClean(p.seat_id);
     loadRes();
   }
@@ -903,6 +907,16 @@
     const h = q.holder && typeof q.holder === 'object' ? q.holder : null;
     const held = h ? fill(W.q_holder, { task: taskOf(h.item_id), min: Number(h.held_min) || 0 }) + (h.stop_asked ? ' · ' + W.q_stop_asked : '') : W.q_free;
     li.appendChild(el('span', 'dfat', held));
+    // 持輪過久(18992 L1):問本人繼續等或放掉;放掉只放輪次,不停那個 AI
+    if (h && h.asked) {
+      const hb = el('div', 'dfqw');
+      hb.appendChild(el('span', 'dfat', fill(W.q_held_asked, { min: Number(h.held_min) || 0 })));
+      const bs = el('div', 'dfbtns');
+      bs.appendChild(btn(W.q_wait_more, () => answerWait(h, 'wait_more')));
+      bs.appendChild(btn(W.q_release, () => answerWait(h, 'release'), 'g'));
+      hb.appendChild(bs);
+      li.appendChild(hb);
+    }
     if (typeof q.median_min === 'number') li.appendChild(el('span', 'dfat', fill(W.q_median, { min: q.median_min })));
     const ws = Array.isArray(q.waiting) ? q.waiting.filter((p) => p && typeof p === 'object') : [];
     for (const p of ws) li.appendChild(waitRow(p));

@@ -1021,6 +1021,39 @@
       "scope_note": "乙段 3.4 其餘「卡在資源上」頁面字(dev-flow.js W.q_other_host_later)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.queue.q_held_asked",
+      "zh-TW": "用了 {min} 分鐘還沒放,要怎麼做?",
+      "en": "Held {min} min and not let go: what now?",
+      "ja": "{min} 分使ったまま解放されていません。どうしますか?",
+      "ko": "{min}분째 놓지 않고 있습니다. 어떻게 할까요?",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 3.4 其餘「卡在資源上」頁面字(dev-flow.js W.q_held_asked)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.queue.q_release",
+      "zh-TW": "放掉它",
+      "en": "Let it go",
+      "ja": "解放する",
+      "ko": "놓아주기",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 3.4 其餘「卡在資源上」頁面字(dev-flow.js W.q_release)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.queue.q_released",
+      "zh-TW": "已放掉,下一位接著用;那個 AI 沒被停掉",
+      "en": "Let go; the next one goes on. That AI was not stopped",
+      "ja": "解放しました。次の AI が使います。その AI は止めていません",
+      "ko": "놓아주었습니다. 다음 AI가 이어서 씁니다. 그 AI는 멈추지 않았습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 3.4 其餘「卡在資源上」頁面字(dev-flow.js W.q_released)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.queue.q_none",
       "zh-TW": "現在沒有排隊",
       "en": "No queues now",
