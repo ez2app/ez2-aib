@@ -126,6 +126,11 @@ kt '    f.put("uncommitted", checked(json!("not_counted")));' \
 kd '                    crate::seat_worktree::FLOW_REF,' \
    '                    "",' \
    the_review_call_names_the_done_head_kept_in_the_authors_repository
+# FTK25 (18992 31t r1 N1) the call to review sends the reviewer to a route its seat token cannot
+# read (403)
+kd '                     單子的字在 AIB 頁面上，席讀不到，要看請問本人;交重審單",' \
+   '                     在 GET /api/v1/dev-flow/items/x/tickets 讀;交重審單",' \
+   the_review_call_names_the_done_head_kept_in_the_authors_repository
 
 # FTK0 the control: a change to a comment only must leave every test these knives use green (R18):
 # dev_flow_api's (FTK1-FTK17, FTK19-FTK24) and dev_flow_tickets' own (FTK18; 3.1 完成單 r1: the

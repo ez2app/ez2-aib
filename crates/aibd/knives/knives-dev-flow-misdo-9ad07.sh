@@ -25,6 +25,8 @@ km() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_time.rs "$1" "$2" --
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kw() { python3 -I scripts/knife.py crates/aibd/src/work_audit.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kg() { python3 -I scripts/knife.py crates/aibd/src/plugins_page.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 
 # FBD1 (§1 跳過做法) a done on a task never claimed gets past the cell (and is refused only as
 # no_claim, not wrong_cell)
@@ -57,8 +59,8 @@ km 'open.push(self.new_span(&at, SpanKind::Wait, &now.at, None)?);' \
    aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice
 
 # FBD8 (7.1.2 6.5) the keeper is not asked: a ticket is taken before the time a stop left is joined
-kd '        if k.joined().unwrap_or(false) {' \
-   '        if true || k.joined().unwrap_or(false) {' \
+kd '        if k.joined_for_ticket().unwrap_or(false) {' \
+   '        if true || k.joined_for_ticket().unwrap_or(false) {' \
    no_ticket_is_taken_before_the_time_a_stop_left_is_joined
 # FBD9 (7.1.2 6.6) the tasks waiting in review_other are not looked at again: a call a kill lost
 # stays lost
@@ -66,8 +68,8 @@ kd '                    .is_some_and(|s| s.to_cell == REVIEW);' \
    '                    .is_some_and(|s| s.to_cell == REVIEW && false);' \
    a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
 # FBD10 (6.6) aibd's start does not make the lost calls again
-kr '            if let Err(e) = steps.call_again() {' \
-   '            if let Err(e) = { let _ = &steps; Ok::<usize, aib_store::StoreError>(0) } {' \
+kr '        let _ = tokio::task::spawn_blocking(move || steps.made_again()).await;' \
+   '        let _ = &steps;' \
    a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
 # FBD11 (6.6, R11 the other way) a seat that reviewed meanwhile is called again too
 kd '                if waited.as_ref().is_some_and(|w| !w.contains(&r)) {' \
@@ -118,7 +120,7 @@ kr '            .filter(|(_, (s, when))| s == seat && when.as_str() < at)' \
    after_a_call_back_the_time_is_work_from_the_seats_first_action
 # FBD22 (6.4, aeb5c r1) another seat's action turns this seat's wait into work
 kr '            .filter(|(_, (s, when))| s == seat && when.as_str() < at)' \
-   '            .filter(|(_, (_s, when))| when.as_str() < at)' \
+   '            .filter(|(_, (_s, when))| { let _ = seat; when.as_str() < at })' \
    after_a_call_back_the_time_is_work_from_the_seats_first_action
 # FBD23 (6.4) any event of the seat, not only an action, turns its wait into work
 kr '    let action = ACTION_EVENTS.contains(&kind);' \
@@ -153,7 +155,24 @@ kr '                marks().note_delivered(wait, &n.seat, &crate::sessions::now_
    '                marks().note_delivered(wait, &n.seat, &crate::sessions::now_rfc3339()); if let Some(k) = crate::dev_flow_time::keeper() { let _ = k.wait_to_work(wait); }' \
    a_delivered_note_turns_no_wait_into_work_by_itself
 
-# FBD0 the control: a change to a comment only must leave the eleven tests these knives use green
+# FBD30 (7.1.2 6.2, 18992 31t r1 L5) a run the shell turns or takes from another command is told
+# by its code: `! cargo test` red is heard as green and the review passes
+kt '    if negated(cmd) || cmd.contains("$(")' \
+   '    if false && negated(cmd) || false && cmd.contains("$(")' \
+   a_negated_or_substituted_test_run_cannot_be_told
+
+# FBD31 (7.1.2 6.5, 18992 31t r1 L4) the start's joining is not tried again: one failed or refused
+# write at start keeps every ticket out (503) until aibd starts again
+km '        let left = matches!(*lock(&self.join), Join::Left(_) | Join::Unread);' \
+   '        let left = matches!(*lock(&self.join), Join::Left(_) | Join::Unread) && false;' \
+   a_join_refused_at_start_is_tried_again_before_the_next_ticket
+# FBD32 (7.1.2 6.6, 18992 31t r1 L3) the plugin switched on makes nothing: a call to review lost
+# while it was off at start waits for the next start with it on
+kg '            crate::dev_flow_steps::switched_on();' \
+   '            let _ = crate::dev_flow_steps::steps();' \
+   a_review_call_lost_while_the_plugin_was_off_is_made_when_it_is_on
+
+# FBD0 the control: a change to a comment only must leave the fourteen tests these knives use green
 # (R18)
 python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
 import subprocess, sys
@@ -171,6 +190,9 @@ names = [
     "work_committed_before_the_claim_is_listed_on_the_done",
     "after_a_call_back_the_time_is_work_from_the_seats_first_action",
     "a_delivered_note_turns_no_wait_into_work_by_itself",
+    "a_negated_or_substituted_test_run_cannot_be_told",
+    "a_join_refused_at_start_is_tried_again_before_the_next_ticket",
+    "a_review_call_lost_while_the_plugin_was_off_is_made_when_it_is_on",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

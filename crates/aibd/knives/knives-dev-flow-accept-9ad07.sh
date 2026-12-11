@@ -23,6 +23,8 @@ kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow.rs "$1" "$2" --expec
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 ks() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kst() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::tests::; }
 kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \
          -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
@@ -67,35 +69,52 @@ kd '                "ticket_id": b.id,' \
 ks '        let person = self.db.last_sendback(item)?.map(|b| Back {' \
    '        let person = self.db.last_sendback(item)?.filter(|_| false).map(|b| Back {' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
+# FE15 (18992 31t r1 L1) a 不對 note a kill lost is not sent again at the next start: the writer is
+# never told, and the page would say 已退回給 it
+ks '        if let Err(e) = self.tell_again() {' \
+   '        if let Err(e) = Ok::<usize, aib_store::StoreError>(0) {' \
+   a_not_ok_note_lost_to_a_kill_is_sent_at_the_next_start_once
+# FE16 (L1, R11 the other way) a note that reached the writer is sent again at every start
+ks '        if self.call.sent_to(&key).is_some() {' \
+   '        if self.call.sent_to(&key).is_some() && false {' \
+   a_not_ok_note_lost_to_a_kill_is_sent_at_the_next_start_once
+# FE17 (L2) the writer named after an archived one does not get the 不對 that reached nobody
+ka '            *cx.tell.borrow_mut() = told_after(steps, &row.item);' \
+   '            *cx.tell.borrow_mut() = told_after(steps, &row.item).filter(|_| false);' \
+   a_not_ok_to_an_archived_writer_reaches_the_writer_named_after
+# FE18 (L2) an archived writer is not said to be archived: the page waits for it for good
+ks '    matches!(store.seat(seat), Ok(Some(s)) if s.state == aib_store::ARCHIVED)' \
+   '    matches!(store.seat(seat), Ok(Some(s)) if s.state == aib_store::ARCHIVED && false)' \
+   a_not_ok_to_an_archived_writer_reaches_the_writer_named_after
+# FE19 (18992 31t r1 N3) 對 on a done the person sent back asks the window and is written
+ka '    if back.is_some_and(|b| b.done_ticket == done.id) {' \
+   '    if back.is_some_and(|b| b.done_ticket == done.id) && false {' \
+   an_ok_after_a_not_ok_on_the_same_done_is_refused
 
 # The store's own test of the 不對 row (§E 2; 甲段其餘 完成單 r1: it had no knife of its own),
 # crates/aib-store/src/flow.rs run against aib-store's flow tests
-# FE11 a 不對 on a done ticket that is no longer the latest is written (DoneChanged gone; the
-# anchor is the send_back's match, five lines with $'…' as the arm is twice in the file: verified
-# by hand)
-python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
-   $'                Some(d) if d.id != done_id => {\n                    return refused(tx, &key, keep, FlowRefused::DoneChanged)\n                }\n                Some(_) => {}\n            }\n            let missing = back' \
-   $'                Some(d) if d.id != done_id && false => {\n                    return refused(tx, &key, keep, FlowRefused::DoneChanged)\n                }\n                Some(_) => {}\n            }\n            let missing = back' \
-   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
-   -- cargo test -p aib-store --locked --lib flow::tests::
+# FE11 a 不對 on a done ticket that is no longer the latest is written (DoneChanged gone; 18992
+# 31t r1 L6: one literal line, found once, through kst so knife-anchors reads it)
+kst '            let back_on_an_older_done = latest != done_id;' \
+   '            let back_on_an_older_done = latest != done_id && false;' \
+   a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table
 # FE12 a line not in force is written with the 不對 (the store's half of FE8)
-python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
-   '            if let Some(n) = missing {' \
+kst '            if let Some(n) = missing {' \
    '            if let Some(n) = missing.filter(|_| false) {' \
-   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
-   -- cargo test -p aib-store --locked --lib flow::tests::
+   a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table
 # FE13 (R14) item_sendbacks rows can be changed and deleted: no append-only triggers on them
-python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
-   '        since: 5,' \
+kst '        since: 5,' \
    '        since: 99,' \
-   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
-   -- cargo test -p aib-store --locked --lib flow::tests::
+   a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table
 # FE14 the writer is the first seat named, not the latest in force (the store's half of FE7)
-python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
-   '         ORDER BY r.rowid DESC LIMIT 1",' \
+kst '         ORDER BY r.rowid DESC LIMIT 1",' \
    '         ORDER BY r.rowid LIMIT 1",' \
-   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
-   -- cargo test -p aib-store --locked --lib flow::tests::
+   a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table
+# FE20 (18992 31t r1 N3, the store's half of FE19) the verdict's transaction writes 對 on a done
+# sent back
+kst '            if done_sent_back_in(&tx, &done_id)? {' \
+   '            if done_sent_back_in(&tx, &done_id)? && false {' \
+   a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table
 
 # FEP1 對 is lit with a line not ticked
 kp "    ok.disabled = left.length > 0 || ACC.busy;" \
@@ -112,6 +131,15 @@ kp "        if (said !== 'approved') { ACC.okKey = ''; return accSay(said === 'n
 # FEP5 the resend with the ticket goes under another key
 kp "      r = await call('POST', '/api/v1/act', Object.assign({}, body, { ticket: r.body.ticket }));" \
    "      r = await call('POST', '/api/v1/act', Object.assign({}, body, { ticket: r.body.ticket, idem_key: newKey() }));"
+# FEP6 (18992 31t r1 L2) an archived writer is waited for (等 … 回來), not changed for another
+kp "    if (b.writer_archived === true) return fill(W.a_back_gone, { who });" \
+   "    if (false) return fill(W.a_back_gone, { who });"
+# FEP7 (L1) the page says 已退回給 before the note reached the writer
+kp "    return b.told ? fill(W.a_back_sending, { who }) : fill(W.a_back_wait, { who });" \
+   "    return b.told ? fill(W.a_back_told, { who, list }) : fill(W.a_back_wait, { who });"
+# FEP8 (N3) 對 is lit on a done sent back
+kp "    if (sb && typeof sb === 'object' && sb.open) ok.disabled = true; // 這張已按過不對(18992 31t r1 N3):等新的完成單" \
+   "    if (false) ok.disabled = true;"
 
 # FE0 the control: a change to a comment only must leave every test these knives use green (R18):
 # dev_flow_api's and, for FE11-FE14, aib-store's flow tests

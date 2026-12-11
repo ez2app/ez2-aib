@@ -759,6 +759,11 @@ fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "not_estimated",
             "no estimate of the words this proposal has now; wait for the AI's estimate",
         ),
+        FlowRefused::DoneSentBack => (
+            StatusCode::CONFLICT,
+            "done_sent_back",
+            "this done ticket was sent back (不對); 對 waits for the writer's next done ticket",
+        ),
     };
     let mut v = json!({ "code": code, "message": message });
     if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
@@ -805,6 +810,7 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::ProposalMissing => KeptUnderKey::No,
         FlowRefused::AlreadyAccepted => KeptUnderKey::Yes,
         FlowRefused::NotEstimated => KeptUnderKey::No,
+        FlowRefused::DoneSentBack => KeptUnderKey::No,
     }
 }
 
@@ -946,17 +952,14 @@ pub(crate) fn item_of(db: &FlowDb, id: &str) -> Result<ItemRow, Refused> {
 
 fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
     let steps = crate::dev_flow_steps::steps();
-    item_answer_on(on, opened, id, steps.as_ref().map(|s| s.inspect()))
+    item_answer_on(on, opened, id, steps.as_deref())
 }
 
-/// [`item_answer`] with what the writer's head is read now with (7.1.2 6.3); none: not read,
-/// so 合回 is not lit (R25).
-fn item_answer_on(
-    on: bool,
-    opened: Opened,
-    id: &str,
-    inspect: Option<&dyn crate::dev_flow_tickets::Inspect>,
-) -> Said {
+/// [`item_answer`] with the step machine: what the writer's head is read now with (7.1.2 6.3)
+/// and whom a 不對's note reached (18992 31t r1 L1 / L2); none: neither read, so 合回 is not lit
+/// and no note is said to have reached anyone (R25).
+fn item_answer_on(on: bool, opened: Opened, id: &str, steps: Option<&Steps>) -> Said {
+    let inspect = steps.map(Steps::inspect);
     let db = gate(on, opened)?;
     let item = item_of(&db, id)?;
     let steps = db.steps_of(id).map_err(read_failed)?;
@@ -986,6 +989,12 @@ fn item_answer_on(
         let mut v = sendback_json(&b);
         let open = latest_done.as_deref() == Some(b.done_ticket.as_str());
         v["open"] = json!(open);
+        // 18992 31t r1 L1 / L2: 已退回給 only once its note reached a seat; an archived writer
+        // is not waited for
+        let seen = steps.map(|s| s.back_seen(&b)).unwrap_or_default();
+        v["delivered_to"] = json!(seen.to);
+        v["delivered_name"] = json!(seen.to_name);
+        v["writer_archived"] = json!(seen.writer_archived);
         v
     });
     // 3.1: AIB's own fields of each ticket with their kinds, and 合回 lit or not
@@ -1938,7 +1947,23 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     };
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     let w = db.assign(r, key, kept, role_done).map_err(read_failed)?;
+    // 18992 31t r1 L2: a writer named while a 不對's note has reached nobody (the one before
+    // archived, say) gets it, sent by page_act under the 不對's own key
+    if let (Wrote::New(row), Some(steps)) = (&w, &cx.steps) {
+        if row.active && row.role == Role::Write.as_str() {
+            *cx.tell.borrow_mut() = told_after(steps, &row.item);
+        }
+    }
     wrote(w, |row| json!({ "role": role_json(&row) }))
+}
+
+/// The 不對 note [`Steps::back_note`] finds for the writer named now; a read that failed is
+/// logged and nothing is sent (R25).
+fn told_after(steps: &Steps, item: &str) -> Option<Note> {
+    steps.back_note(item).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "dev-flow: a 不對 not looked at for the writer named");
+        None
+    })
 }
 
 /// The accept's body hash without `ticket` (§2A, M1): the send with the ticket is the same
@@ -1986,7 +2011,7 @@ fn sent_done(s: &SentBack) -> String {
 
 /// The writer's seat as the main database has it: its name, and whether it is there to be told
 /// (open: not archived). Not read: not there (R25, no note).
-fn writer_seen(store: &Store, seat: &str) -> (Option<String>, bool) {
+pub(crate) fn writer_seen(store: &Store, seat: &str) -> (Option<String>, bool) {
     match store.seat(seat) {
         Ok(Some(s)) => {
             let here = s.state != aib_store::ARCHIVED;
@@ -2093,6 +2118,12 @@ fn sendback_note(b: &SendBackRow) -> Option<Note> {
     if !b.told {
         return None;
     }
+    sendback_note_to(b, seat)
+}
+
+/// [`sendback_note`] to `seat`: the writer named when the 不對 was written, or one named after
+/// it while its note had reached nobody (18992 31t r1 L1 / L2, [`Steps::back_note`]).
+pub(crate) fn sendback_note_to(b: &SendBackRow, seat: &str) -> Option<Note> {
     let ids = seat_ok(seat) && id_ok(&b.item) && id_ok(&b.done_ticket) && id_ok(&b.id);
     let numbers = !b.lines.is_empty() && b.lines.iter().all(|n| *n >= 1);
     if !(ids && numbers) {
@@ -2273,6 +2304,13 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
         })
         .to_string();
         return send_back_answer(cx, &db, &item, done.id, t, failed, key);
+    }
+    // 18992 31t r1 N3: 對 on a done the person sent back waits for the writer's next done (no
+    // window asked); the verdict's own transaction says so again
+    let back = db.last_sendback(&item.id).map_err(read_failed)?;
+    if back.is_some_and(|b| b.done_ticket == done.id) {
+        let (status, v) = refusal_of(&FlowRefused::DoneSentBack);
+        return Ok(with_request_id(status, v));
     }
     // 2.2 §2 (18992 L2): no 驗收 while a 補審 of its small item is not walked
     let snap = db.snapshot().map_err(read_failed)?;
@@ -5856,6 +5894,29 @@ mod tests {
         assert_eq!(read["sent_back"]["open"], false);
     }
 
+    /// 18992 31t r1 N3: after 不對 on a done, 對 on that same done is 409 `done_sent_back`, no
+    /// window asked and nothing written; the writer's next done answers the 不對 and 對 asks
+    /// the window again (the other side, R18).
+    #[test]
+    fn an_ok_after_a_not_ok_on_the_same_done_is_refused() {
+        let h = here();
+        let item = h.done_item();
+        ok(h.page(&accept(&item, VERDICT_NOT_OK, "n1")));
+        let _ = h.told();
+        let got = h.page(&accept(&item, VERDICT_OK, "o1"));
+        assert_eq!(
+            code(&got),
+            (StatusCode::CONFLICT, "done_sent_back".to_owned()),
+            "reason: ok_after_not_ok"
+        );
+        assert!(h.shown().is_empty(), "reason: window_asked_for_a_sent_back_done");
+        assert_eq!(h.verdicts(&item), 1, "reason: ok_written_after_not_ok");
+        assert!(h.db.request(PAGE, "o1").expect("request").is_none());
+        ok(h.seat(A, &file(&item, "done", "done again", "d2")));
+        asked(h.page(&accept(&item, VERDICT_OK, "o2")));
+        assert_eq!(h.shown().len(), 1, "reason: no_window_on_the_new_done");
+    }
+
     /// 甲段其餘 §E: the writer not there (archived) is not told: the 不對 is written with its
     /// writer and `told` false, so the page says 等 … 回來; with no writer named, none either.
     #[test]
@@ -5886,6 +5947,109 @@ mod tests {
         assert_eq!(v["sent_back"]["told"], false);
         assert!(h.told().is_none());
         assert_eq!(h.backs(&p2).len(), 1, "reason: the_task_did_not_go_back");
+    }
+
+    /// 18992 31t r1 L1: aibd killed after a 不對 is written and before page_act sends its note
+    /// (or the send refused): the read does not say it reached the writer; the next start sends
+    /// it once to the writer, and the read says so; another start sends nothing more.
+    #[test]
+    fn a_not_ok_note_lost_to_a_kill_is_sent_at_the_next_start_once() {
+        let h = here();
+        let (item, _) = two_line_item(&h);
+        let v = ok(h.page(&not_ok(&item, json!([2]), SAW, "k1")));
+        let verdict = text(&v["ticket"]["id"]);
+        // the note page_act would have sent: lost with the kill
+        assert!(h.told().is_some(), "reason: no_note_left");
+        let key = format!("{SENDBACK_KEY_PREFIX}{verdict}");
+        let read = h.read(&item);
+        assert_eq!(read["sent_back"]["told"], true);
+        assert_eq!(
+            read["sent_back"]["delivered_to"],
+            Value::Null,
+            "reason: said_told_before_it_went"
+        );
+        // the next start (or the plugin switched on): the lost note goes to the writer, once
+        let steps = h.machine(None);
+        steps.made_again();
+        assert_eq!(h.notes.to(&key), [C], "reason: lost_note_not_sent_again");
+        let sent = h.notes.sent.lock().expect("sent").clone();
+        let (_, words, _) = sent.iter().find(|n| n.2 == key).expect("note");
+        assert!(words.contains("第 2 條") && words.contains(&verdict), "{words}");
+        assert!(!words.contains(SAW), "reason: saw_told");
+        let read = h.read(&item);
+        assert_eq!(read["sent_back"]["delivered_to"], C);
+        assert_eq!(read["sent_back"]["delivered_name"], C);
+        // started again: it reached the writer, nothing is sent
+        assert_eq!(steps.tell_again().expect("again"), 0, "reason: sent_twice");
+        assert_eq!(h.notes.to(&key).len(), 1);
+    }
+
+    /// 18992 31t r1 L2: the writer archived when 不對 is pressed: the read says so (the page asks
+    /// for another writer, never 等 … 回來 for good); the person names another writer and that
+    /// seat gets the 不對's note under its own key; the read says it reached it; named again,
+    /// nothing more.
+    #[test]
+    fn a_not_ok_to_an_archived_writer_reaches_the_writer_named_after() {
+        use crate::dev_flow_steps::Call as _;
+        let h = here();
+        let (item, _) = two_line_item(&h);
+        let gone = h
+            .store
+            .archive_seat(C, "ev_gone_c".to_owned(), AT.to_owned(), "test")
+            .expect("archive");
+        assert!(matches!(gone, aib_store::SeatArchive::Archived { .. }));
+        let v = ok(h.page(&not_ok(&item, json!([1]), SAW, "g1")));
+        let verdict = text(&v["ticket"]["id"]);
+        assert!(h.told().is_none(), "reason: note_to_an_archived_seat");
+        let read = h.read(&item);
+        assert_eq!(read["sent_back"]["writer_archived"], true, "reason: waits_for_good");
+        assert_eq!(read["sent_back"]["delivered_to"], Value::Null);
+        // another writer named: it gets the 不對
+        ok(h.page(&assign(&item, "write", D, "wd")));
+        let note = h.told().expect("reason: new_writer_not_told");
+        assert_eq!(note.seat, D);
+        assert_eq!(note.key, format!("{SENDBACK_KEY_PREFIX}{verdict}"));
+        assert!(note.text.contains("第 1 條") && note.text.contains(&verdict));
+        assert!(!note.text.contains(SAW), "reason: saw_told");
+        // page_act sends it
+        h.notes.note(&note.seat, &note.text, &note.key);
+        let read = h.read(&item);
+        assert_eq!(read["sent_back"]["delivered_to"], D);
+        // named again: it reached a writer, no second note
+        ok(h.page(&assign(&item, "write", D, "wd2")));
+        assert!(h.told().is_none(), "reason: told_twice");
+    }
+
+    /// 18992 31t r1 L3: aibd started with the plugin off (at_start makes nothing) after a kill
+    /// lost a call to review: switching the plugin on makes it, as a start with it on would; the
+    /// switch reaches the machine itself, no timer (R2).
+    #[test]
+    fn a_review_call_lost_while_the_plugin_was_off_is_made_when_it_is_on() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        *h.notes.mute.lock().expect("mute") = true;
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        *h.notes.mute.lock().expect("mute") = false;
+        assert!(h.notes.to(REVIEW_KEY_PREFIX).is_empty());
+        // what the switch on reaches
+        h.machine(None).made_again();
+        assert_eq!(
+            h.notes.to(REVIEW_KEY_PREFIX),
+            [B],
+            "reason: lost_call_not_made_on_switch"
+        );
+        let src = include_str!("plugins_page.rs");
+        let set = &src[src.find("pub fn set(").expect("set")..];
+        let set = &set[..set.find("\n}\n").expect("end")];
+        assert!(
+            set.contains("crate::dev_flow_steps::switched_on();"),
+            "reason: switch_on_makes_nothing"
+        );
+        let src = include_str!("dev_flow_steps.rs");
+        let on = &src[src.find("pub fn switched_on(").expect("switched_on")..];
+        let on = &on[..on.find("\n}\n").expect("end")];
+        assert!(on.contains(".made_again()"), "reason: switch_on_calls_nobody");
     }
 
     // ---- 3.1 (做法 r3 §7): the three tickets, the step machine, review and 合回 ----
@@ -5922,8 +6086,13 @@ mod tests {
 
         /// The item read's review, the writer's head read now with the stand-in (7.1.2 6.3).
         fn review_read(&self, item: &str) -> Value {
-            let read = item_answer_on(true, Ok(self.db.clone()), item, Some(self.steps.inspect()));
+            let read = item_answer_on(true, Ok(self.db.clone()), item, Some(&*self.steps));
             ok(read)["review"].clone()
+        }
+
+        /// The item as the page reads it, with this machine (whom a 不對's note reached).
+        fn read(&self, item: &str) -> Value {
+            ok(item_answer_on(true, Ok(self.db.clone()), item, Some(&*self.steps)))
         }
 
         /// AIB's own fields of a ticket as the item read gives them.
@@ -5934,6 +6103,20 @@ mod tests {
 
         fn tickets(&self, item: &str) -> usize {
             self.db.tickets_of(item).expect("tickets").len()
+        }
+
+        /// A task of its own (`name`) `A` claims and hands in with `runs` heard between the two,
+        /// and `B`'s pass on it (7.1.2 6.2).
+        fn pass_after(&self, name: &str, runs: &[(&str, bool)]) -> Said {
+            let item = self.another(name, &[A], &[B]);
+            self.repo.runs.lock().expect("runs").clear();
+            for (c, failed) in runs {
+                self.repo.ran(c, *failed);
+            }
+            let k = name.replace(' ', "-");
+            ok(self.seat(A, &file(&item, "claim", "mine", &format!("c-{k}"))));
+            ok(self.seat(A, &file(&item, "done", DONE_TEXT, &format!("d-{k}"))));
+            self.seat(B, &file(&item, "review", "fine", &format!("v-{k}")))
         }
 
         /// aibd started again after it was killed: a new keeper on the same file and clocks,
@@ -6678,6 +6861,28 @@ mod tests {
         assert_eq!(h.tickets(&item), 1);
     }
 
+    /// 7.1.2 6.5 (18992 31t r1 L4): the start's joining failed (the wall clock out of range a
+    /// moment; a refused chain or a busy file leave it the same way): not joined, but the next
+    /// ticket tries it again and, joined now, is taken, with no restart of aibd. A keeper whose
+    /// start never came to it is not tried (the test above: still 503).
+    #[test]
+    fn a_join_refused_at_start_is_tried_again_before_the_next_ticket() {
+        let (h, hands, _k) = here_timed();
+        let item = h.item(&[A], &[B]);
+        let wall_of = Arc::clone(&hands);
+        let wall: Wall = Arc::new(move || wall_of.wall.load(Ordering::SeqCst));
+        let boot = Arc::new(FakeBoot(Arc::clone(&hands)));
+        let k = Keeper::new(Arc::clone(&h.db), boot, wall, false);
+        let steps = h.machine(Some(k.clone()));
+        let at = hands.wall.swap(-1, Ordering::SeqCst);
+        assert!(k.start_join(true).is_err(), "reason: joined_with_no_clock");
+        assert!(!k.joined().expect("joined"), "reason: joined_after_a_failed_start");
+        hands.wall.store(at, Ordering::SeqCst);
+        ok(h.seat_on(&steps, A, &file(&item, "claim", "mine", "c1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: not_tried_again");
+        assert!(k.joined().expect("joined"));
+    }
+
     /// 7.1.2 6.6 (R11): aibd killed after a done is written and before its reviewers are called
     /// (the stand sends nothing): at the next start the seat still waited for is called; one
     /// that reviewed meanwhile is not; a second start calls nobody twice (the send key once).
@@ -6717,7 +6922,7 @@ mod tests {
         let at = &src[src.find("pub async fn at_start(").expect("at_start")..];
         let at = &at[..at.find("\n}\n").expect("end")];
         assert!(
-            at.contains("steps.call_again()"),
+            at.contains("steps.made_again()"),
             "reason: at_start_calls_nobody_again"
         );
     }
@@ -6784,6 +6989,35 @@ mod tests {
         ok(try_pass(&[(t, false), (piped, false)]).0);
     }
 
+    /// 7.1.2 6.2 (18992 31t r1 L5): a run whose exit code the shell turns, or takes from the
+    /// command around it, cannot be told: `! cargo test` (a red run heard as 0), the same in a
+    /// subshell or `bash -c`, `$(cargo test)` and backquotes are 409 `no_test_record` with the
+    /// run unclear; the other side (R18): the test alone and green is taken, and a `!` inside an
+    /// argument is not a `!` in front.
+    #[test]
+    fn a_negated_or_substituted_test_run_cannot_be_told() {
+        let h = here();
+        let turned = [
+            "! cargo test -p basket",
+            "( ! cargo test -p basket )",
+            "bash -c '! cargo test -p basket'",
+            "echo \"$(cargo test -p basket)\"",
+            "echo `cargo test -p basket`",
+        ];
+        for (n, cmd) in turned.iter().enumerate() {
+            match h.pass_after(&format!("Turned {n}"), &[(*cmd, false)]) {
+                Ok((StatusCode::CONFLICT, v)) => {
+                    assert_eq!(v["code"], "no_test_record");
+                    assert_eq!(v["unclear"], json!([cmd]), "reason: not_unclear {cmd}");
+                    assert_eq!(v["red"], json!([]));
+                }
+                other => panic!("reason: a_turned_run_passed {cmd} {:?}", code(&other)),
+            }
+        }
+        ok(h.pass_after("Alone", &[("cargo test -p basket", false)]));
+        ok(h.pass_after("Inside", &[("cargo test -p basket -- 'a!b'", false)]));
+    }
+
     /// 7.1.2 6.3 (18992 N3, R25; afb95 N1): the item read lights 合回 only when the writer's
     /// head read now is the one the passes are on: one pass, not lit and the head not looked
     /// at; two passes on it, lit and not moved; committed after them, not lit and moved (the
@@ -6814,16 +7048,27 @@ mod tests {
         assert!(h.lit(&item), "reason: the_passes_themselves_changed");
         // back on the head the passes are on: lit again
         h.repo.commit(HEAD_1);
-        assert_eq!(h.review_read(&item)["lit"], json!(true), "reason: not_lit_again");
+        assert_eq!(
+            h.review_read(&item)["lit"],
+            json!(true),
+            "reason: not_lit_again"
+        );
         // the head not read (R25): not lit, and said so
         *h.repo.unreadable.lock().expect("unreadable") = true;
         let r = h.review_read(&item);
         assert_eq!(r["lit"], json!(false), "reason: lit_with_the_head_unread");
-        assert_eq!((&r["moved"], &r["now_unread"]), (&json!(false), &json!(true)));
+        assert_eq!(
+            (&r["moved"], &r["now_unread"]),
+            (&json!(false), &json!(true))
+        );
         *h.repo.unreadable.lock().expect("unreadable") = false;
         // no step machine to read it with: not lit either
         let none = ok(item_answer_on(true, Ok(h.db.clone()), &item, None));
-        assert_eq!(none["review"]["lit"], json!(false), "reason: lit_with_nothing_to_read_with");
+        assert_eq!(
+            none["review"]["lit"],
+            json!(false),
+            "reason: lit_with_nothing_to_read_with"
+        );
     }
 
     /// 7.1.2 6.1 (18992 N1, aeb5c N1): a done lists what the seat committed before its first
@@ -6838,7 +7083,10 @@ mod tests {
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
         let f = h.fields(&item, &h.done(&item));
         let none = json!({ "kind": "checked", "value": [] });
-        assert_eq!(f["before_claim"], none, "reason: listed_with_nothing_before");
+        assert_eq!(
+            f["before_claim"], none,
+            "reason: listed_with_nothing_before"
+        );
         // the other side: a file committed before the claim, and the claim filed again later
         let early = "crates/basket/src/early.rs";
         let other = h.another("Crate 2", &[A], &[B]);
@@ -6849,16 +7097,26 @@ mod tests {
         ok(h.seat(A, &file(&other, "claim", "mine again", "c3")));
         h.repo.commit("3333333333333333333333333333333333333333");
         ok(h.seat(A, &file(&other, "done", DONE_TEXT, "d2")));
-        assert_eq!(h.cell(&other).as_deref(), Some(REVIEW), "reason: refused_for_before_claim");
+        assert_eq!(
+            h.cell(&other).as_deref(),
+            Some(REVIEW),
+            "reason: refused_for_before_claim"
+        );
         let f = h.fields(&other, &h.done(&other));
         let listed = json!({ "kind": "checked", "value": [early] });
         assert_eq!(f["before_claim"], listed, "reason: before_claim_not_listed");
         let asked = h.repo.asked.lock().expect("asked").clone();
         let from_first = [("files", HEAD_1.to_owned()), ("before", HEAD_1.to_owned())];
         for a in &from_first {
-            assert!(asked.contains(a), "reason: not_from_the_first_claim {asked:?}");
+            assert!(
+                asked.contains(a),
+                "reason: not_from_the_first_claim {asked:?}"
+            );
         }
-        assert!(!asked.iter().any(|(_, c)| c == HEAD_2), "reason: from_the_last_claim");
+        assert!(
+            !asked.iter().any(|(_, c)| c == HEAD_2),
+            "reason: from_the_last_claim"
+        );
     }
 
     /// 7.1.2 6.4 (乙; aeb5c r1, 18992 N4): after a crash and a call back the task waits until
@@ -6884,22 +7142,47 @@ mod tests {
         marks.apply(&acts);
         let early = wall_at(&hands);
         hands.pass(1_000);
-        assert_eq!(plan_called_back(&h.db, &marks, A).expect("called back").len(), 1);
+        assert_eq!(
+            plan_called_back(&h.db, &marks, A)
+                .expect("called back")
+                .len(),
+            1
+        );
         marks.note_delivered(&w.wait, A, &wall_at(&hands));
         let first = |kind: &str, seat: &str, at: &str| {
             first_action(&k2, &marks, kind, seat, at).expect("first action")
         };
         let state = || ok(item_answer(true, Ok(h.db.clone()), &item))["progress"].clone();
         let act = "seat.command_ran";
-        assert_eq!(first(act, A, &early), 0, "reason: an_action_before_the_note_counted");
+        assert_eq!(
+            first(act, A, &early),
+            0,
+            "reason: an_action_before_the_note_counted"
+        );
         hands.pass(20_000);
-        assert_eq!(state()["state"], "waiting_back", "reason: work_before_any_action");
+        assert_eq!(
+            state()["state"],
+            "waiting_back",
+            "reason: work_before_any_action"
+        );
         let now = wall_at(&hands);
-        assert_eq!(first(act, B, &now), 0, "reason: another_seats_action_counted");
-        assert_eq!(first("seat.rejoined", A, &now), 0, "reason: no_action_counted");
+        assert_eq!(
+            first(act, B, &now),
+            0,
+            "reason: another_seats_action_counted"
+        );
+        assert_eq!(
+            first("seat.rejoined", A, &now),
+            0,
+            "reason: no_action_counted"
+        );
         assert_eq!(state()["state"], "waiting_back");
         // the other side: A changes a file; from then on it works, turned once
-        assert_eq!(first("seat.file_changed", A, &now), 1, "reason: first_action_not_work");
+        assert_eq!(
+            first("seat.file_changed", A, &now),
+            1,
+            "reason: first_action_not_work"
+        );
         assert_eq!(state()["state"], "working");
         hands.pass(5_000);
         assert_eq!(first(act, A, &wall_at(&hands)), 0, "reason: turned_twice");
@@ -6909,8 +7192,16 @@ mod tests {
         let kinds: Vec<&str> = all.iter().map(|s| s.kind.as_str()).collect();
         assert_eq!(kinds, ["work", "interrupted", "wait", "work", "wait"]);
         let p = state();
-        assert_eq!(p["ms"], json!(hands.passed()), "reason: time_counted_twice_or_lost");
-        assert_eq!(p["work_ms"], json!(70_000), "reason: work_not_from_the_first_action");
+        assert_eq!(
+            p["ms"],
+            json!(hands.passed()),
+            "reason: time_counted_twice_or_lost"
+        );
+        assert_eq!(
+            p["work_ms"],
+            json!(70_000),
+            "reason: work_not_from_the_first_action"
+        );
         // and aibd hears the actions where work_audit writes them, and marks a note delivered
         let audit = include_str!("work_audit.rs");
         let heard = audit.contains("crate::dev_flow_resume::acted(&kind, &payload).await;");
@@ -6918,7 +7209,10 @@ mod tests {
         let src = include_str!("dev_flow_resume.rs");
         let send = &src[src.find("async fn send_note(").expect("send_note")..];
         let send = &send[..send.find("\n}\n").expect("end")];
-        assert!(send.contains("marks().note_delivered("), "reason: delivery_not_marked");
+        assert!(
+            send.contains("marks().note_delivered("),
+            "reason: delivery_not_marked"
+        );
     }
 
     /// 3.1 (afb95 REVIEW 81e770d4f N1): the call to review names where the work is read: the
@@ -6949,6 +7243,9 @@ mod tests {
             words.contains("不讀寫的人資料夾"),
             "reason: writers_folder_not_ruled_out {words}"
         );
+        // 18992 31t r1 N1: no route a seat token cannot read (it reads no dev-flow route)
+        assert!(!words.contains("/api/"), "reason: a_route_the_seat_cannot_read {words}");
+        assert!(words.contains("AIB 頁面"), "reason: where_the_words_are_not_said {words}");
     }
 
     /// 甲段其餘 §D (afb95 REVIEW-dev-flow-CD-a2697fd4d N3): a team row the page starts names its

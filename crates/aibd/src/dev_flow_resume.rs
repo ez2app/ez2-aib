@@ -353,7 +353,9 @@ impl Marks {
     }
 
     fn delivered(&self) -> MutexGuard<'_, HashMap<String, (String, String)>> {
-        self.delivered.lock().unwrap_or_else(PoisonError::into_inner)
+        self.delivered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// 7.1.2 6.4: the note of `seat`'s wait `wait` was delivered at `at` (as `utc_ms` writes it).
@@ -518,18 +520,22 @@ async fn ask(st: &AppState, w: BackWait) {
     .await;
 }
 
-/// At aibd's start, once revive is done; `back` are the seats it brought back. The plugin off
-/// or the file not read: nothing (R25).
+/// At aibd's start, once revive is done; `back` are the seats it brought back. The plugin off:
+/// nothing (R25), and switching it on makes the calls ([`crate::dev_flow_steps::switched_on`],
+/// 18992 31t r1 L3). The file not read: no note and no mark, the calls still made.
 pub async fn at_start(st: &AppState, back: &[String]) {
     let back: HashSet<String> = back.iter().cloned().collect();
     let got = tokio::task::spawn_blocking(move || {
         if !crate::dev_flow::plugin_on() {
             return None;
         }
-        let db = crate::dev_flow::opened().ok()?;
-        plan_at_start(&db, &back)
+        let Ok(db) = crate::dev_flow::opened() else {
+            return Some(Vec::new());
+        };
+        let acts = plan_at_start(&db, &back)
             .map_err(|e| tracing::warn!(error = %e, "dev-flow: waits after the stop not read"))
-            .ok()
+            .unwrap_or_default();
+        Some(acts)
     })
     .await;
     let Ok(Some(acts)) = got else {
@@ -543,14 +549,10 @@ pub async fn at_start(st: &AppState, back: &[String]) {
         }
     }
     // 7.1.2 6.6 (R11): a call to review that a stop lost (after the done's write, before its
-    // call) is made now; its send key is sent once, so nobody is called twice
+    // call) is made now, and a 不對's note that reached no writer is sent (18992 31t r1 L1); each
+    // send key is sent once, so nobody gets one twice
     if let Some(steps) = crate::dev_flow_steps::steps() {
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Err(e) = steps.call_again() {
-                tracing::warn!(error = %e, "dev-flow: reviewers not called again");
-            }
-        })
-        .await;
+        let _ = tokio::task::spawn_blocking(move || steps.made_again()).await;
     }
 }
 

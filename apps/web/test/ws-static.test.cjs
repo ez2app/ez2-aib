@@ -410,7 +410,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       tree: [{ id: 'dfi_s', level: 1, ord: 1, parent: null, name: 'S' }, { id: 'dfi_1', level: 2, ord: 1, parent: 'dfi_s', name: 'Pear' }],
     };
     px.kids = (p) => px.tree.filter((i) => (i.parent || '') === (p || ''));
-    const P = (o) => Object.assign({ cell: 'build', state: 'working', since: '2026-12-11T09:00:00.000Z', ms: 0, work_ms: 0, estimated: false, cells: [] }, o);
+    const P = (o) => Object.assign({ cell: 'code', state: 'working', since: '2026-12-11T09:00:00.000Z', ms: 0, work_ms: 0, estimated: false, cells: [] }, o);
     px.prog = P({});
     px.call = async (m, url) => { px.reads++; px.url = url; return { ok: true, status: 200, body: { progress: JSON.parse(JSON.stringify(px.prog)) } }; };
     vm.createContext(px);
@@ -422,16 +422,16 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(px.reads === 0 && px.PROG.draws === 0, 'reason: devflow_progress_hidden_reads_or_draws');
       // 前景:每個任務(第二層起)讀一次、畫一次;小項目不列
       px.document.hidden = false; await px.loadProg();
-      ok(px.reads === 1 && px.url === '/api/v1/dev-flow/items/dfi_1' && px.PROG.draws === 1 && rows.kids.length === 1 && shown().includes('build'), 'reason: devflow_progress_not_drawn');
+      ok(px.reads === 1 && px.url === '/api/v1/dev-flow/items/dfi_1' && px.PROG.draws === 1 && rows.kids.length === 1 && shown().includes(L['zh-TW'].c_code), 'reason: devflow_progress_not_drawn');
       // 一樣的進度再讀一次:不重畫
       await px.loadProg();
       ok(px.reads === 2 && px.PROG.draws === 1, 'reason: devflow_progress_redraws_without_a_change');
       // 換步:格和時間一起變,重畫一次
-      px.prog = P({ cell: 'review', ms: 3600000 + 120000, work_ms: 3720000, cells: [{ cell: 'build', ms: 3720000 }] }); await px.loadProg();
-      ok(px.PROG.draws === 2 && shown().includes('review') && shown().includes('1 小時 2 分鐘'), 'reason: devflow_progress_cell_and_time_not_together');
+      px.prog = P({ cell: 'review_other', ms: 3600000 + 120000, work_ms: 3720000, cells: [{ cell: 'code', ms: 3720000 }] }); await px.loadProg();
+      ok(px.PROG.draws === 2 && shown().includes(L['zh-TW'].c_review) && shown().includes('1 小時 2 分鐘'), 'reason: devflow_progress_cell_and_time_not_together');
       // 藏起來時又換步:不讀、不畫;回到前景才畫
-      px.document.hidden = true; px.prog = P({ cell: 'test' }); await px.loadProg(); px.drawProg();
-      ok(px.PROG.draws === 2 && px.reads === 3 && !shown().includes('「test」') && shown().includes('「review」'), 'reason: devflow_progress_hidden_redraws');
+      px.document.hidden = true; px.prog = P({ cell: 'lookback' }); await px.loadProg(); px.drawProg();
+      ok(px.PROG.draws === 2 && px.reads === 3 && !shown().includes('「' + L['zh-TW'].c_lookback + '」') && shown().includes('「' + L['zh-TW'].c_review + '」'), 'reason: devflow_progress_hidden_redraws');
       // 當掉之後:中斷,等你叫回,有自己的字
       px.document.hidden = false; px.prog = P({ state: 'waiting_callback', since: null }); await px.loadProg();
       ok(px.PROG.draws === 3 && shown().includes(L['zh-TW'].p_callback), 'reason: devflow_progress_call_back_not_said');
@@ -628,15 +628,26 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       box = ax.accBox(it);
       all(box).find((x) => x.tag === 'button' && x.textContent === W.a_not).on();
       ok(ax.ACC.failing && ax.ACC.failed[3] && !ax.ACC.failed[1], 'reason: devflow_not_ok_does_not_start_from_unticked');
-      // 退回給誰:告訴了 → 已退回給它;不在 → 等它回來;沒有寫的 → 到組隊指定;看到的字只當字
-      const told = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: true, lines: [1, 3] });
+      // 退回給誰(18992 31t r1 L1 / L2):送到了 → 已退回給收到的那位;寫的在、還沒送到 → 還沒通知到;封存了 → 請換人;不在 → 等它回來;沒有寫的 → 到組隊指定;看到的字只當字
+      const told = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: true, delivered_to: 'seat_d1', delivered_name: 'Plum writer', lines: [1, 3] });
+      const sending = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: true, delivered_to: null, lines: [1, 3] });
+      const gone = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: false, writer_archived: true, lines: [3] });
       const wait = ax.accSentWords({ writer: 'seat_c1', writer_name: 'Pear writer', told: false, lines: [3] });
-      ok(told === ax.fill(W.a_back_told, { who: 'Pear writer', list: '1、3' }) && wait === ax.fill(W.a_back_wait, { who: 'Pear writer' }) && wait.includes('等 Pear writer 回來'), 'reason: devflow_sent_back_words ' + told + ' / ' + wait);
+      ok(told === ax.fill(W.a_back_told, { who: 'Plum writer', list: '1、3' }) && wait === ax.fill(W.a_back_wait, { who: 'Pear writer' }) && wait.includes('等 Pear writer 回來'), 'reason: devflow_sent_back_words ' + told + ' / ' + wait);
+      ok(sending === ax.fill(W.a_back_sending, { who: 'Pear writer' }) && !sending.includes('已退回給'), 'reason: devflow_sent_back_said_told_before_it_went ' + sending);
+      ok(gone === ax.fill(W.a_back_gone, { who: 'Pear writer' }) && !gone.includes('等 Pear writer 回來') && gone.includes('組隊'), 'reason: devflow_archived_writer_waited_for ' + gone);
+      for (const lang of Object.keys(L)) ok(typeof L[lang].a_back_gone === 'string' && L[lang].a_back_gone.includes('{who}') && typeof L[lang].a_back_sending === 'string' && L[lang].a_back_sending.includes('{who}'), 'reason: devflow_sent_back_words_not_in ' + lang);
       ok(ax.accSentWords({ writer: null, told: false, lines: [3] }) === W.a_back_none, 'reason: devflow_sent_back_without_writer');
       ax.got = { item: { id: 'dfi_1' }, tickets: [], sent_back: { writer: 'seat_c1', writer_name: 'Pear writer', told: false, lines: [3], saw: '<b>fell</b>', open: true } };
       ax.accOpen(it); await new Promise((res) => setImmediate(res));
       box = ax.accBox(it);
       ok(texts(box).includes(wait) && texts(box).includes('<b>fell</b>'), 'reason: devflow_sent_back_not_shown ' + texts(box));
+      // 18992 31t r1 N3:這張已按過不對 → 「對」灰著;AIB 回 done_sent_back 時說等新的完成單
+      ax.ACC.checked = { 1: true, 3: true };
+      ok(okBtn(ax.accBox(it)).disabled, 'reason: devflow_ok_lit_after_not_ok');
+      ax.calls = []; ax.answer = 'approved'; ax.replies = [{ ok: false, status: 409, code: 'done_sent_back', body: { code: 'done_sent_back' } }];
+      await ax.accOk(it);
+      ok(ax.ACC.note === W.a_sent_back_first, 'reason: devflow_done_sent_back_not_said ' + ax.ACC.note);
     })());
   }
   // FLOW 3.3.1 / 3.3.5 / 3.3.6(做法-9ad07 r3 §1、§2、§6、§7):左邊的樹讀 projects/{id}/tree,分頁的數 = 那一頁的列;收起來是 40px 小樹,

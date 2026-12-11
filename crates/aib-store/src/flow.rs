@@ -2044,6 +2044,9 @@ pub enum FlowRefused {
     AlreadyAccepted,
     /// A proposal accepted with no estimate of the words it has now.
     NotEstimated,
+    /// 對 on a done ticket the person sent back with 不對 already (18992 31t r1 N3): the writer's
+    /// next done is the one to accept.
+    DoneSentBack,
 }
 
 /// What a write of items, tickets or roles did.
@@ -3410,6 +3413,15 @@ fn writer_in(c: &Connection, item: &str) -> rusqlite::Result<Option<String>> {
     .optional()
 }
 
+/// Whether the person sent `done` back (a 「不對」 on it, 甲段其餘 §E; 18992 31t r1 N3).
+fn done_sent_back_in(c: &Connection, done: &str) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM item_sendbacks WHERE done_ticket = ?1)",
+        params![done],
+        |r| r.get(0),
+    )
+}
+
 const SENDBACK_SELECT: &str = "SELECT id, project, item, done_ticket, lines, saw, writer, \
                                writer_name, told, at FROM item_sendbacks";
 
@@ -4511,7 +4523,8 @@ impl FlowDb {
 
     /// The person's verdict (`kind` verdict, by [`PERSON`]) on the item's latest done ticket,
     /// which must still be `done_id`, the one the owner's window named: a done ticket filed
-    /// since is `DoneChanged` and nothing is written (做法 r3 §2A, afb95 M1).
+    /// since is `DoneChanged` and nothing is written (做法 r3 §2A, afb95 M1); one the person sent
+    /// back (不對) is `DoneSentBack` (18992 31t r1 N3).
     pub fn verdict(
         &self,
         t: NewTicket,
@@ -4536,6 +4549,9 @@ impl FlowDb {
                     return refused(tx, &key, keep, FlowRefused::DoneChanged)
                 }
                 Some(_) => {}
+            }
+            if done_sent_back_in(&tx, &done_id)? {
+                return refused(tx, &key, keep, FlowRefused::DoneSentBack);
             }
             let row = TicketRow {
                 id: t.id,
@@ -4575,13 +4591,14 @@ impl FlowDb {
             let Some(item) = found else {
                 return refused(tx, &key, keep, FlowRefused::ItemMissing);
             };
-            let done = latest_done_in(&tx, &item.id)?;
-            match done {
-                None => return refused(tx, &key, keep, FlowRefused::NoDoneTicket),
-                Some(d) if d.id != done_id => {
-                    return refused(tx, &key, keep, FlowRefused::DoneChanged)
-                }
-                Some(_) => {}
+            let latest = latest_done_in(&tx, &item.id)?.map(|d| d.id);
+            let Some(latest) = latest else {
+                return refused(tx, &key, keep, FlowRefused::NoDoneTicket);
+            };
+            // a done filed since the page read it: this 不對 is on an older one
+            let back_on_an_older_done = latest != done_id;
+            if back_on_an_older_done {
+                return refused(tx, &key, keep, FlowRefused::DoneChanged);
             }
             let missing = back
                 .lines
@@ -6828,7 +6845,8 @@ mod tests {
             | FlowRefused::NotSmallItem
             | FlowRefused::ProposalMissing
             | FlowRefused::AlreadyAccepted
-            | FlowRefused::NotEstimated => None,
+            | FlowRefused::NotEstimated
+            | FlowRefused::DoneSentBack => None,
             FlowRefused::Answer { body, keep, .. } => keep.then(|| body.clone()),
         }
     }
@@ -7662,6 +7680,21 @@ mod tests {
         let read = db.sendback("v1").expect("read").expect("row");
         assert_eq!(read, sent.back, "reason: row_not_as_written");
         assert_eq!(db.last_sendback("i1").expect("last"), Some(sent.back));
+        // 18992 31t r1 N3: 對 on the done sent back is refused and nothing is written
+        let t = NewTicket {
+            id: "v9".into(),
+            item: "i1".into(),
+            kind: TicketKind::Verdict,
+            body: "ok".into(),
+            at: "t".into(),
+        };
+        let passed = db.verdict(t, "t1".into(), key("v9", "v9"), keep, |r| r.id.clone());
+        assert_eq!(
+            passed.expect("verdict"),
+            Wrote::Refused(FlowRefused::DoneSentBack),
+            "reason: ok_after_not_ok"
+        );
+        assert!(db.ticket("v9").expect("read").is_none());
         // a done filed since: the 「不對」 on the older one is refused
         done_on_i1(&db, "t2");
         let changed = not_ok(&db, "v2", "t1", vec![1]);
