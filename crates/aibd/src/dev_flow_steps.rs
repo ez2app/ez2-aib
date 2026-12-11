@@ -924,12 +924,20 @@ impl Steps {
             .as_ref()
             .map(|c| tk::runs_of(&c.checks))
             .unwrap_or_default();
-        if pass && runs.is_empty() {
+        // 7.1.2 6.2: each test command that can be told green on its last run, one at least
+        if let (true, Some(short)) = (pass, tk::runs_short(&runs)) {
             return Err(answer(
                 StatusCode::CONFLICT,
                 "no_test_record",
-                "the done ticket has no test record (沒有測試紀錄): it cannot pass",
-                json!({ "done": done.id }),
+                "the done ticket has no green test run AIB can tell, or one whose last run is \
+                 red (沒有測試紀錄): it cannot pass. The writer runs the test command alone (no \
+                 pipe, no ; && || &, one line) and hands the done in again",
+                json!({
+                    "done": done.id,
+                    "red": short.red,
+                    "unclear": short.unclear,
+                    "hint": "run_alone",
+                }),
             ));
         }
         let check = NewCheck {
@@ -1229,7 +1237,7 @@ pub(crate) mod stand {
         /// The head read now, when the copy moved after its last kept head.
         pub(crate) now: Mutex<Option<String>>,
         pub(crate) files: Mutex<Vec<String>>,
-        pub(crate) runs: Mutex<Vec<String>>,
+        pub(crate) runs: Mutex<Vec<tk::Ran>>,
         pub(crate) mod_tests: Mutex<Vec<String>>,
         /// The copy's head cannot be read (沒辦法核).
         pub(crate) unreadable: Mutex<bool>,
@@ -1241,7 +1249,7 @@ pub(crate) mod stand {
                 head: Mutex::new(HEAD_1.to_owned()),
                 now: Mutex::new(None),
                 files: Mutex::new(vec!["crates/basket/src/lib.rs".to_owned()]),
-                runs: Mutex::new(vec!["cargo test -p basket".to_owned()]),
+                runs: Mutex::new(vec![tk::Ran::new("cargo test -p basket", false)]),
                 mod_tests: Mutex::new(vec!["crates/basket/src/lib.rs".to_owned()]),
                 unreadable: Mutex::new(false),
             }
@@ -1251,6 +1259,11 @@ pub(crate) mod stand {
         pub(crate) fn commit(&self, head: &str) {
             *self.head.lock().expect("head") = head.to_owned();
             *self.now.lock().expect("now") = None;
+        }
+
+        /// The seat ran `cmd`, its exit code not 0 when `failed` (as work_audit heard it).
+        pub(crate) fn ran(&self, cmd: &str, failed: bool) {
+            self.runs.lock().expect("runs").push(tk::Ran::new(cmd, failed));
         }
 
         /// The copy moved after it was kept, nothing handed in yet.
@@ -1290,7 +1303,7 @@ pub(crate) mod stand {
                 .any(|p| p == path))
         }
 
-        fn commands(&self, _: &str, _: &str, _: &str) -> Result<Vec<String>, String> {
+        fn commands(&self, _: &str, _: &str, _: &str) -> Result<Vec<tk::Ran>, String> {
             Ok(self.runs.lock().expect("runs").clone())
         }
     }

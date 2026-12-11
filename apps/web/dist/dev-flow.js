@@ -76,7 +76,7 @@
       a_who: '寫的那位 AI', a_saw_was: '你看到的:{saw}', a_bad_read: '讀不到這一項的驗收資料',
       k_claim: '領取單', k_done: '完成單', k_review: '重審單', k_verdict: '驗收', k_other: '單子', k_none: '還沒有單子', k_show: '看單子', k_hide: '收起單子',
       kd_checked: 'AIB 核過', kd_said: 'AI 說的', kd_cannot: '沒辦法核', v_pass: '過', v_fail: '退回',
-      f_head: '頭碼', f_head_now: '審的時候的頭碼', f_files: '改了哪些檔', f_out_of_scope: '範圍外', f_test_files: '動到的測試檔', f_test_runs: '測試紀錄', f_uncommitted: '沒 commit 的改動', f_uncommitted_v: '不算(合回不帶)', f_none: '沒有', f_no_runs: '沒有測試紀錄,不能算過',
+      f_head: '頭碼', f_head_now: '審的時候的頭碼', f_files: '改了哪些檔', f_out_of_scope: '範圍外', f_test_files: '動到的測試檔', f_test_runs: '測試紀錄', f_uncommitted: '沒 commit 的改動', f_uncommitted_v: '不算(合回不帶)', f_none: '沒有', f_no_runs: '沒有測試紀錄,不能算過', r_red: '(最後一次是紅的)', r_unclear: '(看不出紅綠)', f_runs_alone: '要單獨跑一次測試指令,不接管線(不接 |、;、&&,只寫一行),再交完成單',
       m_passed: '審過 {n} / {need}', m_wait: '還等 {n} 位審', m_back: '第 {n} 條退回 {t} 次,停下來問你', m_merge: '合回', m_merged: '合回好了(只在本機分支,沒有推)', m_not_ready: '還不能合回:審過的不夠,或審過之後又改了', m_bad: '沒有合成:審過之後又改過或合不進去,到工作區看寫的那位 AI',
     },
     en: {
@@ -121,7 +121,7 @@
       a_who: 'the AI that writes it', a_saw_was: 'You saw: {saw}', a_bad_read: 'Cannot read this item for acceptance',
       k_claim: 'Claim', k_done: 'Done', k_review: 'Review', k_verdict: 'Verdict', k_other: 'Ticket', k_none: 'No tickets yet', k_show: 'Show tickets', k_hide: 'Hide tickets',
       kd_checked: 'Checked by AIB', kd_said: 'AI says', kd_cannot: 'Could not check', v_pass: 'Pass', v_fail: 'Sent back',
-      f_head: 'Head', f_head_now: 'Head at review', f_files: 'Files changed', f_out_of_scope: 'Out of scope', f_test_files: 'Test files touched', f_test_runs: 'Test record', f_uncommitted: 'Uncommitted changes', f_uncommitted_v: 'Not counted (not merged back)', f_none: 'None', f_no_runs: 'No test record: cannot pass',
+      f_head: 'Head', f_head_now: 'Head at review', f_files: 'Files changed', f_out_of_scope: 'Out of scope', f_test_files: 'Test files touched', f_test_runs: 'Test record', f_uncommitted: 'Uncommitted changes', f_uncommitted_v: 'Not counted (not merged back)', f_none: 'None', f_no_runs: 'No test record: cannot pass', r_red: '(last run red)', r_unclear: '(cannot tell red or green)', f_runs_alone: 'Run the test command alone, without a pipe (no |, ; or &&, one line), then hand in the done ticket again',
       m_passed: 'Passed {n} / {need}', m_wait: 'Waiting for {n} reviewer(s)', m_back: 'Line {n} sent back {t} times: asking you', m_merge: 'Merge back', m_merged: 'Merged back (local branch only, not pushed)', m_not_ready: 'Cannot merge back yet: not enough passes, or the work changed after review', m_bad: 'Not merged: the work changed after review or would not merge; see the writing AI in the workspace',
     },
     ja: {
@@ -166,7 +166,7 @@
       a_who: '書いている AI', a_saw_was: '見えたこと:{saw}', a_bad_read: 'この項目の受け入れ情報を読み込めません',
       k_claim: '受け取り票', k_done: '完了票', k_review: 'レビュー票', k_verdict: '検収', k_other: '票', k_none: 'まだ票がありません', k_show: '票を見る', k_hide: '票を閉じる',
       kd_checked: 'AIB 確認済み', kd_said: 'AI の申告', kd_cannot: '確認できません', v_pass: '合格', v_fail: '差し戻し',
-      f_head: 'ヘッド', f_head_now: 'レビュー時のヘッド', f_files: '変更したファイル', f_out_of_scope: '範囲外', f_test_files: '触れたテストファイル', f_test_runs: 'テスト記録', f_uncommitted: '未コミットの変更', f_uncommitted_v: '数えません(マージに含まれません)', f_none: 'なし', f_no_runs: 'テスト記録がありません。合格にできません',
+      f_head: 'ヘッド', f_head_now: 'レビュー時のヘッド', f_files: '変更したファイル', f_out_of_scope: '範囲外', f_test_files: '触れたテストファイル', f_test_runs: 'テスト記録', f_uncommitted: '未コミットの変更', f_uncommitted_v: '数えません(マージに含まれません)', f_none: 'なし', f_no_runs: 'テスト記録がありません。合格にできません', r_red: '(最後の実行は赤)', r_unclear: '(赤か緑か分かりません)', f_runs_alone: 'テストのコマンドだけを、パイプにつながずに(|、;、&& なし、1 行で)実行してから、完了票を出し直してください',
       m_passed: '合格 {n} / {need}', m_wait: 'あと {n} 人のレビュー待ち', m_back: '{n} 番が {t} 回差し戻されました。確認してください', m_merge: 'マージする', m_merged: 'マージしました(ローカルのブランチのみ、プッシュしていません)', m_not_ready: 'まだマージできません:合格が足りないか、レビュー後に変更されました', m_bad: 'マージできませんでした:レビュー後に変更されたか、マージできません。ワークスペースで書いた AI を確認してください',
     },
     ko: {
@@ -211,7 +211,7 @@
       a_who: '작성하는 AI', a_saw_was: '본 것: {saw}', a_bad_read: '이 항목의 인수 정보를 읽을 수 없습니다',
       k_claim: '수령표', k_done: '완료표', k_review: '검토표', k_verdict: '검수', k_other: '표', k_none: '아직 표가 없음', k_show: '표 보기', k_hide: '표 닫기',
       kd_checked: 'AIB 확인함', kd_said: 'AI 주장', kd_cannot: '확인 불가', v_pass: '통과', v_fail: '반려',
-      f_head: '헤드', f_head_now: '검토 때 헤드', f_files: '바뀐 파일', f_out_of_scope: '범위 밖', f_test_files: '건드린 테스트 파일', f_test_runs: '테스트 기록', f_uncommitted: '커밋하지 않은 변경', f_uncommitted_v: '세지 않음(병합에 안 들어감)', f_none: '없음', f_no_runs: '테스트 기록 없음: 통과로 칠 수 없음',
+      f_head: '헤드', f_head_now: '검토 때 헤드', f_files: '바뀐 파일', f_out_of_scope: '범위 밖', f_test_files: '건드린 테스트 파일', f_test_runs: '테스트 기록', f_uncommitted: '커밋하지 않은 변경', f_uncommitted_v: '세지 않음(병합에 안 들어감)', f_none: '없음', f_no_runs: '테스트 기록 없음: 통과로 칠 수 없음', r_red: '(마지막 실행이 빨강)', r_unclear: '(빨강인지 초록인지 알 수 없음)', f_runs_alone: '테스트 명령만 따로, 파이프 없이(|, ;, && 없이 한 줄로) 실행한 뒤 완료표를 다시 내세요',
       m_passed: '통과 {n} / {need}', m_wait: '검토 {n}명 대기', m_back: '{n}번이 {t}번 반려됨: 확인 필요', m_merge: '병합', m_merged: '병합함(로컬 브랜치만, 푸시하지 않음)', m_not_ready: '아직 병합할 수 없음: 통과가 모자라거나 검토 후 바뀜', m_bad: '병합하지 못함: 검토 후 바뀌었거나 병합되지 않음. 작업 공간에서 작성한 AI를 확인하세요',
     },
   };
@@ -605,8 +605,17 @@
   const TK = { open: {}, busy: false };
   const own = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
   const short8 = (v) => (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v.slice(0, 8) : v);
+  // 7.1.2 6.2:測試紀錄每條帶 AIB 給的 result(green / red / unclear);舊的只有字的算看不出。綠的不加字(刀檔的綠是刀都咬到,不寫「通過」)
+  const RUN_MARK = { red: 'r_red', unclear: 'r_unclear' };
+  function runText(x) {
+    if (!x || typeof x !== 'object') return String(x) + W.r_unclear;
+    const k = own(RUN_MARK, x.result) ? RUN_MARK[x.result] : x.result === 'green' ? '' : 'r_unclear';
+    return String(x.command || '') + (k ? W[k] : '');
+  }
+  const runsBad = (v) => Array.isArray(v) && v.some((x) => !x || typeof x !== 'object' || x.result !== 'green');
   function fieldText(name, v) {
     if (name === 'uncommitted') return W.f_uncommitted_v;
+    if (name === 'test_runs' && Array.isArray(v) && v.length) return v.map(runText).join(', ');
     if (Array.isArray(v)) return v.length ? v.map((x) => String(short8(x))).join(', ') : W.f_none;
     return v === null || v === undefined ? '' : String(short8(v));
   }
@@ -614,12 +623,14 @@
     if (!f || typeof f !== 'object') return;
     const noRuns = name === 'test_runs' && kind === 'done' && Array.isArray(f.value) && f.value.length === 0;
     const outside = name === 'out_of_scope' && Array.isArray(f.value) && f.value.length > 0;
+    const redRuns = name === 'test_runs' && kind === 'done' && runsBad(f.value);
     const mk = own(TK_MARK, f.kind) ? f.kind : 'cannot';
-    const row = el('div', 'dftf' + (noRuns || outside || mk === 'cannot' ? ' bad' : ''));
+    const row = el('div', 'dftf' + (noRuns || outside || redRuns || mk === 'cannot' ? ' bad' : ''));
     row.appendChild(el('span', 'dfkd ' + mk, W[TK_MARK[mk]]));
     row.appendChild(el('span', 'dfat', W['f_' + name]));
     row.appendChild(el('span', 'dfnm', noRuns ? W.f_no_runs : fieldText(name, f.value)));
     box.appendChild(row);
+    if (redRuns) box.appendChild(el('div', 'dftf bad', W.f_runs_alone));
   }
   function ticketBox(m) {
     const box = el('div', 'dftk');

@@ -4042,18 +4042,12 @@ mod tests {
         ok(h.seat(B, &fail(&item, "v2")));
         assert_eq!(h.cell(&item).as_deref(), Some(CODE));
         // the test command heard, as the seat ran it (an alias or a skip would be shown too)
-        h.repo
-            .runs
-            .lock()
-            .expect("runs")
-            .push("cargo  test -p basket".to_owned());
+        h.repo.ran("cargo  test -p basket", false);
         h.repo.commit(HEAD_2);
         ok(h.seat(A, &file(&item, "done", "again", "d2")));
         let f = h.fields(&item, &h.done(&item));
-        assert_eq!(
-            f["test_runs"],
-            json!({ "kind": "said", "value": ["cargo  test -p basket"] })
-        );
+        let heard = json!([{ "command": "cargo  test -p basket", "result": "green" }]);
+        assert_eq!(f["test_runs"], json!({ "kind": "said", "value": heard }));
         ok(h.seat(B, &file(&item, "review", "fine", "v3")));
     }
 
@@ -4372,11 +4366,12 @@ mod tests {
         }
         // the other side: a test command heard, handed in again, two passes light 合回
         let run = "cargo test -p basket";
-        h.repo.runs.lock().expect("runs").push(run.to_owned());
+        h.repo.ran(run, false);
         h.repo.commit(HEAD_2);
         ok(h.seat(A, &file(&item, "done", "again", "d2")));
         let f = h.fields(&item, &h.done(&item));
-        assert_eq!(f["test_runs"], json!({ "kind": "said", "value": [run] }));
+        let heard = json!([{ "command": run, "result": "green" }]);
+        assert_eq!(f["test_runs"], json!({ "kind": "said", "value": heard }));
         ok(h.seat(B, &file(&item, "review", "fine", "b2")));
         ok(h.seat(C, &file(&item, "review", "fine", "c2")));
         assert!(
@@ -4578,5 +4573,64 @@ mod tests {
         let at = &src[src.find("pub async fn at_start(").expect("at_start")..];
         let at = &at[..at.find("\n}\n").expect("end")];
         assert!(at.contains("steps.call_again()"), "reason: at_start_calls_nobody_again");
+    }
+
+    /// 7.1.2 6.2 (aeb5c r1 M1, r3 L1; 18992 r1 N2, r3): a pass on a done is taken only when
+    /// each test command that can be told is green on its last run and one at least is: red
+    /// alone, A red and B green, a pipe, a background `&` and two lines (the first red) are
+    /// 409 `no_test_record` naming the red and the unclear; red then green, and a redirect
+    /// (`2>&1`), are taken.
+    #[test]
+    fn a_red_or_unclear_test_run_does_not_let_a_review_pass() {
+        let h = here();
+        let mut n = 0;
+        let mut try_pass = |runs: &[(&str, bool)]| -> (Said, String) {
+            n += 1;
+            let item = h.another(&format!("Crate {n}"), &[A], &[B]);
+            h.repo.runs.lock().expect("runs").clear();
+            for (c, failed) in runs {
+                h.repo.ran(c, *failed);
+            }
+            ok(h.seat(A, &file(&item, "claim", "mine", &format!("c{n}"))));
+            ok(h.seat(A, &file(&item, "done", DONE_TEXT, &format!("d{n}"))));
+            (h.seat(B, &file(&item, "review", "fine", &format!("v{n}"))), item)
+        };
+        let refused = |s: &Said, red: &[&str], unclear: &[&str]| match s {
+            Ok((StatusCode::CONFLICT, v)) => {
+                assert_eq!(v["code"], "no_test_record");
+                assert_eq!(v["red"], json!(red), "reason: red_not_named");
+                assert_eq!(v["unclear"], json!(unclear), "reason: unclear_not_named");
+                let words = text(&v["message"]);
+                assert!(words.contains("alone") && words.contains("pipe"), "{words}");
+            }
+            other => panic!("reason: a_pass_taken {:?}", code(other)),
+        };
+        let t = "cargo test -p basket";
+        // red only
+        let (s, item) = try_pass(&[(t, true)]);
+        refused(&s, &[t], &[]);
+        let f = h.fields(&item, &h.done(&item));
+        let heard = json!([{ "command": t, "result": "red" }]);
+        assert_eq!(f["test_runs"], json!({ "kind": "said", "value": heard }));
+        // A red, B green: A's last run is red (one green is not enough, 18992 N2)
+        let a = "cargo test -p basket count";
+        let (s, _) = try_pass(&[(a, true), (t, false)]);
+        refused(&s, &[a], &[]);
+        // a pipe: tail's 0 is not the test's (aeb5c r1 M1)
+        let piped = "cargo test -p basket 2>&1 | tail -30";
+        let (s, item) = try_pass(&[(piped, false)]);
+        refused(&s, &[], &[piped]);
+        let f = h.fields(&item, &h.done(&item));
+        assert_eq!(f["test_runs"]["value"][0]["result"], "unclear");
+        // a lone & (in the background)
+        let back = "cargo test -p basket &";
+        refused(&try_pass(&[(back, false)]).0, &[], &[back]);
+        // two lines, the first red: echo's 0 is heard (aeb5c r3 L1)
+        let two = "cargo test -p basket\necho done";
+        refused(&try_pass(&[(two, false)]).0, &[], &[two]);
+        // the other side: red then green on the same command, and a redirect, are taken
+        ok(try_pass(&[(t, true), (t, false)]).0);
+        ok(try_pass(&[("cargo test -p basket 2>&1", false)]).0);
+        ok(try_pass(&[(t, false), (piped, false)]).0);
     }
 }

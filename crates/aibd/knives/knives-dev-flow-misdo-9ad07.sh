@@ -29,8 +29,8 @@ kd '        if cell.as_deref() != Some(CODE) && !again {' \
    '        if false && cell.as_deref() != Some(CODE) && !again {' \
    skipping_the_claim_files_no_done_and_moves_nothing
 # FBD2 (§2 沒跑測試) a pass on a done with no test record is taken
-kd '        if pass && runs.is_empty() {' \
-   '        if false && pass && runs.is_empty() {' \
+kd '        if let (true, Some(short)) = (pass, tk::runs_short(&runs)) {' \
+   '        if let (true, Some(short)) = (false, tk::runs_short(&runs)) {' \
    no_test_run_never_lights_merge_back
 # FBD3 (§2, R26 the other way) a real test command is not heard: the honest done cannot pass
 kt '    joined.contains("cargo test")' \
@@ -70,6 +70,23 @@ kr '            if let Err(e) = steps.call_again() {' \
 kd '                if waited.as_ref().is_some_and(|w| !w.contains(&r)) {' \
    '                if waited.as_ref().is_some_and(|w| !w.contains(&r) && false) {' \
    a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
+# FBD12 (7.1.2 6.2) failed not read: a red run is taken as green and a pass on it is taken
+kt '        Some(true) => RunSeen::Red,' \
+   '        Some(true) => RunSeen::Green,' \
+   a_red_or_unclear_test_run_does_not_let_a_review_pass
+# FBD13 (6.2, aeb5c r1 M1) a pipe or a list is taken as the test's own code: tail's 0 is green
+kt "    if cmd.contains('|') || cmd.contains(';') || cmd.contains(\"&&\") {" \
+   "    if false && (cmd.contains('|') || cmd.contains(';') || cmd.contains(\"&&\")) {" \
+   a_red_or_unclear_test_run_does_not_let_a_review_pass
+# FBD14 (6.2, aeb5c r3 L1) a second line is not looked at: echo's 0 after a red test is green
+kt "    if cmd.contains('\n') || cmd.contains('\r') {" \
+   "    if false && (cmd.contains('\n') || cmd.contains('\r')) {" \
+   a_red_or_unclear_test_run_does_not_let_a_review_pass
+# FBD15 (6.2, 18992 r3, the other way) a redirect is taken as a background &: 2>&1 green is not
+# taken
+kt "        let redirect = matches!(prev, Some(b'>' | b'<')) || next == Some(b'>');" \
+   "        let redirect = { let _ = (prev, next); false };" \
+   a_red_or_unclear_test_run_does_not_let_a_review_pass
 
 # FBD0 the control: a change to a comment only must leave the four tests these knives use green
 # (R18)
@@ -84,6 +101,7 @@ names = [
     "aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice",
     "no_ticket_is_taken_before_the_time_a_stop_left_is_joined",
     "a_review_call_lost_to_a_kill_is_made_at_the_next_start_once",
+    "a_red_or_unclear_test_run_does_not_let_a_review_pass",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:
