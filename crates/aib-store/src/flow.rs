@@ -313,7 +313,7 @@ const SENDBACK_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 8] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 9] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -791,7 +791,10 @@ pub struct TestEdit {
 
 /// The lines of 怎麼試 in a text: each line trimmed, blank ones left out.
 pub fn test_lines(text: &str) -> Vec<&str> {
-    text.lines().map(str::trim).filter(|l| !l.is_empty()).collect()
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect()
 }
 
 /// A new item: under its project, or under `parent` one level deeper; last of its siblings.
@@ -1351,9 +1354,8 @@ fn siblings_in(
     project: &str,
     parent: Option<&str>,
 ) -> rusqlite::Result<Vec<String>> {
-    let mut st = c.prepare(
-        "SELECT id FROM items WHERE project = ?1 AND parent IS ?2 ORDER BY ord, rowid",
-    )?;
+    let mut st =
+        c.prepare("SELECT id FROM items WHERE project = ?1 AND parent IS ?2 ORDER BY ord, rowid")?;
     let rows = st.query_map(params![project, parent], |r| r.get::<_, String>(0))?;
     rows.collect()
 }
@@ -2065,16 +2067,7 @@ impl FlowDb {
                     "INSERT INTO items ({ITEM_COLS})
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, NULL, NULL, NULL, 1)"
                 ),
-                params![
-                    it.id,
-                    it.project,
-                    it.parent,
-                    level,
-                    ord,
-                    it.name,
-                    text,
-                    it.est_min
-                ],
+                params![it.id, it.project, it.parent, level, ord, it.name, text, it.est_min],
             )?;
             let lines: Vec<TestEdit> = test_lines(&text)
                 .into_iter()
@@ -3991,7 +3984,9 @@ mod tests {
                 at: "t".into(),
             };
             let w = db
-                .file_ticket_need(t, Filer::Person, Some(need), key(id, id), keep, |r| r.id.clone())
+                .file_ticket_need(t, Filer::Person, Some(need), key(id, id), keep, |r| {
+                    r.id.clone()
+                })
                 .expect("file");
             assert!(matches!(w, Wrote::New(_)), "{w:?}");
         };
@@ -4047,7 +4042,10 @@ mod tests {
             .add_mark(mark("m4", MARK_ASKED, 5), Some("m1".into()))
             .expect("m4"));
         let last = db.last_mark("i1").expect("last").expect("a mark");
-        assert_eq!((last.id.as_str(), last.state.as_str()), ("m3", MARK_RESUMED));
+        assert_eq!(
+            (last.id.as_str(), last.state.as_str()),
+            ("m3", MARK_RESUMED)
+        );
         assert_eq!(last.free, Some(5_000_000_000));
         let left = db.waiting_marks().expect("waiting");
         assert_eq!(left.len(), 1);
@@ -4239,7 +4237,11 @@ mod tests {
             .expect("file");
         assert!(matches!(w, Wrote::New(_)), "{w:?}");
         let ch = db.check("c1").expect("check").expect("a check");
-        assert_eq!(ch.head.as_deref(), Some(head.as_str()), "reason: head_not_full");
+        assert_eq!(
+            ch.head.as_deref(),
+            Some(head.as_str()),
+            "reason: head_not_full"
+        );
         assert_eq!(db.last_step("i1").expect("step").expect("a step").id, "s1");
         assert_eq!(db.open_spans().expect("spans").len(), 1);
         // the same plan again: its last step is s1 now, so nothing of the second is written
@@ -4259,10 +4261,24 @@ mod tests {
             })
             .expect("file");
         assert_eq!(w, Wrote::Refused(FlowRefused::StepMoved));
-        assert!(db.ticket("c2").expect("read").is_none(), "reason: ticket_kept");
-        assert!(db.check("c2").expect("read").is_none(), "reason: check_kept");
-        assert_eq!(db.steps_of("i1").expect("steps").len(), 1, "reason: step_kept");
-        assert_eq!(db.open_spans().expect("spans").len(), 1, "reason: span_kept");
+        assert!(
+            db.ticket("c2").expect("read").is_none(),
+            "reason: ticket_kept"
+        );
+        assert!(
+            db.check("c2").expect("read").is_none(),
+            "reason: check_kept"
+        );
+        assert_eq!(
+            db.steps_of("i1").expect("steps").len(),
+            1,
+            "reason: step_kept"
+        );
+        assert_eq!(
+            db.open_spans().expect("spans").len(),
+            1,
+            "reason: span_kept"
+        );
         assert!(db.request("page:1", "c2").expect("req").is_none());
         // a move with no ticket: after s1 it is written, after anything else it is not
         let on = StepWrite {
@@ -4272,11 +4288,16 @@ mod tests {
             open: Vec::new(),
         };
         assert!(db.move_step(on.clone()).expect("move"));
-        assert!(!db.move_step(on).expect("move again"), "reason: stale_move_written");
+        assert!(
+            !db.move_step(on).expect("move again"),
+            "reason: stale_move_written"
+        );
         assert_eq!(db.checks_of("i1").expect("checks").len(), 1);
         drop(db);
         let c = raw(&p);
-        assert!(refused(c.execute("UPDATE ticket_checks SET head = NULL", [])));
+        assert!(refused(
+            c.execute("UPDATE ticket_checks SET head = NULL", [])
+        ));
         assert!(refused(c.execute("DELETE FROM ticket_checks", [])));
         c.execute_batch(DROP_V6).expect("drop");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
@@ -4290,6 +4311,10 @@ mod tests {
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
         assert_eq!(table_cols(&c, "ticket_checks"), CHECK_COLS);
         assert!(db.check("c1").expect("read").is_none());
-        assert_eq!(db.steps_of("i1").expect("steps").len(), 2, "reason: rows_lost");
+        assert_eq!(
+            db.steps_of("i1").expect("steps").len(),
+            2,
+            "reason: rows_lost"
+        );
     }
 }

@@ -266,7 +266,11 @@ fn lines_cover(ns: &[i64], tests: &[i64]) -> Result<(), FormRefused> {
         }
         seen.push(*n);
     }
-    let missing: Vec<i64> = tests.iter().copied().filter(|t| !seen.contains(t)).collect();
+    let missing: Vec<i64> = tests
+        .iter()
+        .copied()
+        .filter(|t| !seen.contains(t))
+        .collect();
     if missing.is_empty() {
         Ok(())
     } else {
@@ -450,7 +454,10 @@ impl Fields {
     pub fn text(&self) -> String {
         let mut m = Map::new();
         for (n, f) in &self.0 {
-            m.insert((*n).to_owned(), serde_json::to_value(f).unwrap_or(Value::Null));
+            m.insert(
+                (*n).to_owned(),
+                serde_json::to_value(f).unwrap_or(Value::Null),
+            );
         }
         Value::Object(m).to_string()
     }
@@ -486,7 +493,13 @@ pub fn test_command(cmd: &str) -> bool {
 /// as `seat_worktree::loads_as_settings`), with case on Linux.
 pub fn in_scope(p: &str, named: &[String]) -> bool {
     let fold = cfg!(any(target_os = "macos", windows));
-    let same = |a: &str, b: &str| if fold { a.eq_ignore_ascii_case(b) } else { a == b };
+    let same = |a: &str, b: &str| {
+        if fold {
+            a.eq_ignore_ascii_case(b)
+        } else {
+            a == b
+        }
+    };
     named.iter().any(|n| {
         if n.ends_with('/') {
             p.len() > n.len() && p.is_char_boundary(n.len()) && same(&p[..n.len()], n)
@@ -651,10 +664,7 @@ pub fn done_fields(
     };
     match &names {
         Ok(names) => {
-            let out: Vec<&String> = names
-                .iter()
-                .filter(|p| !in_scope(p, claim_files))
-                .collect();
+            let out: Vec<&String> = names.iter().filter(|p| !in_scope(p, claim_files)).collect();
             f.put("files", checked(json!(names)));
             f.put("out_of_scope", checked(json!(out)));
             let tests = test_files(inspect, seat, head.as_ref().ok(), names);
@@ -714,7 +724,11 @@ pub fn runs_of(checks: &str) -> Vec<String> {
     let v: Value = serde_json::from_str(checks).unwrap_or(Value::Null);
     v["test_runs"]["value"]
         .as_array()
-        .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -754,7 +768,14 @@ mod tests {
     #[test]
     fn a_ticket_with_a_character_nobody_sees_is_not_the_form() {
         let tests = [1, 2];
-        for hidden in ["\u{e0041}", "\u{202e}", "\u{200b}", "\u{2066}", "\u{feff}", "\u{ad}"] {
+        for hidden in [
+            "\u{e0041}",
+            "\u{202e}",
+            "\u{200b}",
+            "\u{2066}",
+            "\u{feff}",
+            "\u{ad}",
+        ] {
             let mut d = done(&tests);
             d["did"] = json!(format!("sorted it{hidden}"));
             let r = read_form(TicketKind::Done, &d.to_string(), ITEM, &tests);
@@ -873,7 +894,10 @@ mod tests {
             let mut c = claim(ITEM);
             c[f] = empty;
             assert!(
-                matches!(read(TicketKind::Claim, &c, &[1]), Err(FormRefused::Blank(_))),
+                matches!(
+                    read(TicketKind::Claim, &c, &[1]),
+                    Err(FormRefused::Blank(_))
+                ),
                 "reason: blank_{f}_filed"
             );
         }
@@ -883,7 +907,10 @@ mod tests {
         );
         let mut c = claim(ITEM);
         c["rules"] = json!(["25"]);
-        assert_eq!(read(TicketKind::Claim, &c, &[1]).err(), Some(FormRefused::Rule));
+        assert_eq!(
+            read(TicketKind::Claim, &c, &[1]).err(),
+            Some(FormRefused::Rule)
+        );
         for bad in ["/etc/passwd", "../up", "-x", "a\\b"] {
             let mut c = claim(ITEM);
             c["files"] = json!([bad]);
@@ -911,10 +938,16 @@ mod tests {
         );
         let mut c = claim(ITEM);
         c["head"] = json!({ "kind": "checked", "value": "a".repeat(40) });
-        assert_eq!(read(TicketKind::Claim, &c, &[1]).err(), Some(FormRefused::UnknownKey));
+        assert_eq!(
+            read(TicketKind::Claim, &c, &[1]).err(),
+            Some(FormRefused::UnknownKey)
+        );
         let mut l = done(&[1]);
         l["lines"][0]["kind"] = json!("checked");
-        assert_eq!(read(TicketKind::Done, &l, &[1]).err(), Some(FormRefused::UnknownKey));
+        assert_eq!(
+            read(TicketKind::Done, &l, &[1]).err(),
+            Some(FormRefused::UnknownKey)
+        );
     }
 
     /// A review: pass with every line ok, fail with at least one not ok; anything else refused
@@ -979,16 +1012,25 @@ mod tests {
         assert!(in_scope("src/list.rs", &named));
         assert!(in_scope("docs/api/x.md", &named));
         assert!(!in_scope("docs", &named));
-        assert!(!in_scope("src/other.rs", &named), "reason: out_of_scope_not_flagged");
+        assert!(
+            !in_scope("src/other.rs", &named),
+            "reason: out_of_scope_not_flagged"
+        );
         assert!(!in_scope("src/list.rs.bak", &named));
-        assert_eq!(in_scope("SRC/List.rs", &named), cfg!(any(target_os = "macos", windows)));
+        assert_eq!(
+            in_scope("SRC/List.rs", &named),
+            cfg!(any(target_os = "macos", windows))
+        );
     }
 
     #[test]
     fn a_field_could_not_be_checked_names_why_and_the_ticket_is_not_filed() {
         let mut f = Fields::default();
         f.put("head", checked(json!("a".repeat(40))));
-        f.put("files", cannot(&CannotCheck::RepoUnsafe("repo_unsafe: x".into())));
+        f.put(
+            "files",
+            cannot(&CannotCheck::RepoUnsafe("repo_unsafe: x".into())),
+        );
         assert_eq!(f.cannot(), vec![("files", "repo_unsafe".to_owned())]);
         let v: Value = serde_json::from_str(&f.text()).expect("json");
         assert_eq!(v["head"]["kind"], "checked");

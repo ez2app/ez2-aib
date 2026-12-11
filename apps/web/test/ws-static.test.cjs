@@ -396,6 +396,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(a > 0 && b > a, 'reason: devflow_progress_block_missing');
     const node = () => ({ textContent: '', hidden: false, kids: [], appendChild(c) { this.kids.push(c); return c; }, addEventListener(t, f) { this.on = f; } });
     const rows = node();
+    // 3.1s pro13 紅(devflow_recheck_button_missing):drawProg 先 rows.textContent = '' 再畫;真的 DOM 會清掉舊列,這個樁要跟著清,
+    //   不然 rows.kids[0] 一直是第一次畫的那列
+    Object.defineProperty(rows, 'textContent', { get() { return ''; }, set() { this.kids = []; } });
     const px = {
       document: { hidden: true }, W: L['zh-TW'], openId: 'dfp_1', reads: 0, setTimeout: () => 0, clearTimeout: () => {},
       fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => String(x),

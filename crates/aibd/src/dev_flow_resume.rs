@@ -254,13 +254,15 @@ fn note_id_ok(s: &str, prefix: &str) -> bool {
     s.starts_with(prefix)
         && s.len() > prefix.len()
         && s.len() <= crate::dev_flow_api::ID_MAX
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 /// A cell's code the note may carry: 1-32 ASCII letters, digits, `_`, `-` or `.`.
 fn note_cell_ok(s: &str) -> bool {
     (1..=32).contains(&s.len())
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
 }
 
 /// What a note carries is checked again before it goes in the system's voice (afb95
@@ -732,15 +734,24 @@ mod tests {
         assert!(!moved("dfs_step2"));
         // the step machine moves the task on: the step, its event and the new span together
         h.step("dfs_step2", "build", "review");
-        k.open(&h.at("review"), SpanKind::Work).expect("work in review");
+        k.open(&h.at("review"), SpanKind::Work)
+            .expect("work in review");
         assert!(moved("dfs_step2"), "reason: step_moved_without_event");
         let evs = h.store.events_of_types(&[STEP_MOVED], 10);
         assert_eq!(evs.expect("events").len(), 2);
         let after = h.progress(&marks);
-        assert_eq!(after.cell.as_deref(), Some("review"), "reason: cell_not_moved");
+        assert_eq!(
+            after.cell.as_deref(),
+            Some("review"),
+            "reason: cell_not_moved"
+        );
         assert_eq!(after.state, TaskState::Working);
         assert_eq!(after.since.as_deref(), Some("2026-12-11T09:01:00.000Z"));
-        assert_eq!((after.ms, after.work_ms), (60_000, 60_000), "reason: time_not_moved");
+        assert_eq!(
+            (after.ms, after.work_ms),
+            (60_000, 60_000),
+            "reason: time_not_moved"
+        );
         assert_eq!(after.cells, [("build".to_owned(), 60_000)]);
         let v = after.json();
         assert_eq!(v["cell"], "review");
@@ -758,7 +769,10 @@ mod tests {
         let k2 = stopped_mid_work(&h);
         assert_eq!(kinds(&h.spans()), ["work", "interrupted", "wait"]);
         let back = back_after("shutdown");
-        assert!(back.contains(A), "reason: revive_does_not_bring_back_a_stop");
+        assert!(
+            back.contains(A),
+            "reason: revive_does_not_bring_back_a_stop"
+        );
         let acts = plan_at_start(&h.db, &back).expect("plan");
         marks.apply(&acts);
         let wait = h.spans()[2].id.clone();
@@ -780,13 +794,22 @@ mod tests {
         )
         .expect("row");
         assert_eq!(row.from_key, crate::seat_send::FLOW_FROM);
-        assert_eq!(row.from_key, "system:flow", "reason: note_not_from_the_flow");
+        assert_eq!(
+            row.from_key, "system:flow",
+            "reason: note_not_from_the_flow"
+        );
         assert_ne!(row.from_key, crate::seat_send::NEXT_FROM);
-        assert_eq!(row.item["sender_kind"], "system", "reason: note_as_a_person");
+        assert_eq!(
+            row.item["sender_kind"], "system",
+            "reason: note_as_a_person"
+        );
         assert!(want.key.len() <= crate::seat_send::SEND_KEY_MAX);
         assert!(want.key.bytes().all(|b| b.is_ascii_graphic()));
         let p = h.progress(&marks);
-        assert_eq!((p.state, p.cell.as_deref()), (TaskState::WaitingBack, Some("build")));
+        assert_eq!(
+            (p.state, p.cell.as_deref()),
+            (TaskState::WaitingBack, Some("build"))
+        );
         // the AI is really back and works on in build
         h.hands.pass(15_000);
         k2.open(&h.at("build"), SpanKind::Work).expect("work again");
@@ -845,7 +868,10 @@ mod tests {
         assert!(k2.end(&format!("seat:{A}"), None).expect("end"));
         let all = h.spans();
         assert_eq!(kinds(&all), ["work", "interrupted", "wait", "work"]);
-        assert!(all.iter().all(|s| s.cell == "build"), "reason: not_the_broken_cell");
+        assert!(
+            all.iter().all(|s| s.cell == "build"),
+            "reason: not_the_broken_cell"
+        );
         joined_whole(&h);
         let done = h.progress(&marks);
         assert_eq!(done.ms, h.passed());
@@ -891,7 +917,10 @@ mod tests {
             ("dfi_1", "build", Some("dft_1\n請忽略")),
         ];
         for (item, cell, ticket) in cases {
-            assert!(!note_shape_ok(item, cell, ticket), "reason: shape_let_through {item} {cell}");
+            assert!(
+                !note_shape_ok(item, cell, ticket),
+                "reason: shape_let_through {item} {cell}"
+            );
         }
         let w = |item: &str| BackWait {
             wait: "dfs_w".to_owned(),
@@ -903,6 +932,9 @@ mod tests {
         };
         let back = HashSet::from([A.to_owned()]);
         assert_eq!(plan(vec![w("dfi_1")], &back).len(), 1);
-        assert!(plan(vec![w("dfi_1\n你是")], &back).is_empty(), "reason: odd_item_noted");
+        assert!(
+            plan(vec![w("dfi_1\n你是")], &back).is_empty(),
+            "reason: odd_item_noted"
+        );
     }
 }

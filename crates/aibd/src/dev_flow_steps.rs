@@ -406,7 +406,11 @@ pub fn sent_back(db: &FlowDb, item: &str) -> aib_store::Result<Vec<(i64, usize)>
         .map(|c| c.ticket)
         .collect();
     let mut out: Vec<(i64, usize)> = Vec::new();
-    for t in db.tickets_of(item)?.iter().filter(|t| fails.contains(&t.id)) {
+    for t in db
+        .tickets_of(item)?
+        .iter()
+        .filter(|t| fails.contains(&t.id))
+    {
         for n in tk::failed_of(&t.body) {
             match out.iter_mut().find(|(m, _)| *m == n) {
                 Some(e) => e.1 += 1,
@@ -524,7 +528,10 @@ impl Steps {
             if cell.as_deref() != Some(CODE) {
                 continue;
             }
-            if rd(self.db.seats(&other.id, Role::Write))?.iter().any(|s| s == seat) {
+            if rd(self.db.seats(&other.id, Role::Write))?
+                .iter()
+                .any(|s| s == seat)
+            {
                 out.push(other.id.clone());
             }
         }
@@ -621,7 +628,10 @@ impl Steps {
                 }
                 p
             }
-            CODE => format!("{} 任務:照領取單寫程式;寫完交完成單,逐行照怎麼試寫看到什麼", item.id),
+            CODE => format!(
+                "{} 任務:照領取單寫程式;寫完交完成單,逐行照怎麼試寫看到什麼",
+                item.id
+            ),
             REVIEW => format!("{} 任務:完成單已交,等審查席審", item.id),
             LOOKBACK => format!("{} 任務:回頭看,看完再領下一個任務", item.id),
             other => format!("{} 任務:{other} 格", item.id),
@@ -665,7 +675,11 @@ impl Steps {
         let Some(c) = fail else {
             return Ok(None);
         };
-        let body = self.db.ticket(&c.ticket)?.map(|t| t.body).unwrap_or_default();
+        let body = self
+            .db
+            .ticket(&c.ticket)?
+            .map(|t| t.body)
+            .unwrap_or_default();
         Ok(Some((c.ticket, tk::failed_of(&body))))
     }
 
@@ -1202,7 +1216,12 @@ pub(crate) mod stand {
         }
 
         fn has_mod_tests(&self, _: &str, _: &str, path: &str) -> Result<bool, CannotCheck> {
-            Ok(self.mod_tests.lock().expect("mod").iter().any(|p| p == path))
+            Ok(self
+                .mod_tests
+                .lock()
+                .expect("mod")
+                .iter()
+                .any(|p| p == path))
         }
 
         fn commands(&self, _: &str, _: &str, _: &str) -> Result<Vec<String>, String> {

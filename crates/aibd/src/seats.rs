@@ -4577,7 +4577,11 @@ mod tests {
         }
         // AI Dev Flow's file and its sidecars (afb95 e280cb0c9 L1)
         let flow = aib_store::flow::FLOW_FILE;
-        for n in [flow.to_owned(), format!("{flow}-wal"), format!("{flow}-shm")] {
+        for n in [
+            flow.to_owned(),
+            format!("{flow}-wal"),
+            format!("{flow}-shm"),
+        ] {
             assert!(has(&format!("/d/{n}")), "reason: flow_file_not_denied {n}");
         }
         assert!(WORK_DENY_NAMES.contains(&format!("seat-git{}", crate::folders::SUFFIX).as_str()));

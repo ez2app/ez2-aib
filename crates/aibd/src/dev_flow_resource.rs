@@ -988,7 +988,12 @@ mod tests {
     fn keeper_of(db: &Arc<FlowDb>, hands: &Arc<Hands>) -> Arc<Keeper> {
         let h = Arc::clone(hands);
         let wall: Wall = Arc::new(move || h.wall.load(Ordering::SeqCst));
-        let k = Keeper::new(Arc::clone(db), Arc::new(FakeBoot(Arc::clone(hands))), wall, false);
+        let k = Keeper::new(
+            Arc::clone(db),
+            Arc::new(FakeBoot(Arc::clone(hands))),
+            wall,
+            false,
+        );
         k.start_join(true).expect("join");
         k
     }
@@ -1025,7 +1030,11 @@ mod tests {
         }
 
         fn step(&self, item: &str) -> Step {
-            let seat = if item == "dfi_a" { "seat_a1" } else { "seat_b1" };
+            let seat = if item == "dfi_a" {
+                "seat_a1"
+            } else {
+                "seat_b1"
+            };
             Step {
                 item: item.to_owned(),
                 who: format!("seat:{seat}"),
@@ -1098,7 +1107,11 @@ mod tests {
         let held = h.held(&r, "dfi_a");
         let room = room_of(10, Some(5));
         assert_eq!(held, Before::Held(room), "reason: not_held");
-        assert_eq!(room.short().map(short_tenths), Some(50), "reason: not_5_gb_short");
+        assert_eq!(
+            room.short().map(short_tenths),
+            Some(50),
+            "reason: not_5_gb_short"
+        );
         assert_eq!(h.state("dfi_a").as_deref(), Some(MARK_WAITING));
         assert_eq!(h.kinds("dfi_a"), ["work", "wait_resource"]);
         let view = view_of(&h.db, "dfi_a").expect("view").expect("held");
@@ -1115,12 +1128,19 @@ mod tests {
         assert_eq!(h.state("dfi_a").as_deref(), Some(MARK_RESUMED));
         let spans = h.spans("dfi_a");
         assert_eq!(h.kinds("dfi_a"), ["work", "wait_resource"]);
-        assert_eq!(spans[1].ms, Some(120_000), "reason: wait_resource_not_timed");
+        assert_eq!(
+            spans[1].ms,
+            Some(120_000),
+            "reason: wait_resource_not_timed"
+        );
         assert_eq!(h.events(STEP_MOVED), 1, "reason: no_step_moved");
         assert!(view_of(&h.db, "dfi_a").expect("view").is_none());
         // a step with room goes on, nothing written
         let marks = h.marks();
-        assert_eq!(r.check_before_step(&h.step("dfi_a")).expect("go"), Before::Go);
+        assert_eq!(
+            r.check_before_step(&h.step("dfi_a")).expect("go"),
+            Before::Go
+        );
         assert_eq!(h.marks(), marks);
         // the space not readable: held (R25), 讀不到空間
         h.hands.free(None);
@@ -1143,7 +1163,15 @@ mod tests {
         assert_eq!(need_bytes(10.0), Some(10_000_000_000));
         assert_eq!(need_bytes(0.5), Some(500_000_000));
         assert_eq!(need_bytes(0.1), Some(100_000_000));
-        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, NEED_GB_MAX + 1.0, 1e-10, 0.09] {
+        for bad in [
+            0.0,
+            -1.0,
+            f64::NAN,
+            f64::INFINITY,
+            NEED_GB_MAX + 1.0,
+            1e-10,
+            0.09,
+        ] {
             assert_eq!(need_bytes(bad), None, "{bad}");
         }
     }
@@ -1177,7 +1205,11 @@ mod tests {
         h.hands.free(Some(20));
         r.nudge();
         until("timer_not_done", || r.settled());
-        assert_eq!(h.state("dfi_a").as_deref(), Some(MARK_RESUMED), "reason: not_resumed");
+        assert_eq!(
+            h.state("dfi_a").as_deref(),
+            Some(MARK_RESUMED),
+            "reason: not_resumed"
+        );
         assert_eq!(h.kinds("dfi_a"), ["work", "wait_resource"]);
         assert_eq!(h.spans("dfi_a")[1].ms, Some(300_000));
         assert_eq!(h.events(STEP_MOVED), 1, "reason: no_step_moved");
@@ -1199,7 +1231,11 @@ mod tests {
         h.hands.pass(300_000);
         r.nudge();
         until("timer_not_back", || r.settled());
-        assert_eq!(DEV_FLOW_RESOURCE_WAIT.wakeups(), woke + 1, "reason: not_one_wake");
+        assert_eq!(
+            DEV_FLOW_RESOURCE_WAIT.wakeups(),
+            woke + 1,
+            "reason: not_one_wake"
+        );
         assert_eq!(h.all_events(), events, "reason: event_while_short");
         assert_eq!(h.spans("dfi_a").len(), spans, "reason: span_while_short");
         assert_eq!(h.marks(), marks, "reason: mark_while_short");
@@ -1222,7 +1258,11 @@ mod tests {
         h.hands.wall.fetch_add(24 * HOUR, Ordering::SeqCst);
         r.nudge();
         until("timer_not_done", || r.settled());
-        assert_eq!(h.state("dfi_a").as_deref(), Some(MARK_ASKED), "reason: not_asked_at_24h");
+        assert_eq!(
+            h.state("dfi_a").as_deref(),
+            Some(MARK_ASKED),
+            "reason: not_asked_at_24h"
+        );
         assert_eq!(h.events(ASK), 1, "reason: no_ask");
         let ev = h.store.events_of_types(&[ASK], 10).expect("events");
         assert_eq!(ev[0].payload["why"], ASK_RESOURCE);
@@ -1256,8 +1296,16 @@ mod tests {
         h.hands.free(Some(20));
         assert!(r.wake());
         assert_eq!(h.hands.reads(), reads + 4);
-        assert_eq!(h.moves.n.load(Ordering::SeqCst), 2, "reason: not_the_resume_path");
-        assert_eq!(h.all_events(), events + 2, "reason: more_than_the_step_moves");
+        assert_eq!(
+            h.moves.n.load(Ordering::SeqCst),
+            2,
+            "reason: not_the_resume_path"
+        );
+        assert_eq!(
+            h.all_events(),
+            events + 2,
+            "reason: more_than_the_step_moves"
+        );
         assert_eq!(h.events(STEP_MOVED), 2);
         // the plugin off: a wake reads nothing at all
         h.hands.on.store(false, Ordering::SeqCst);
@@ -1283,7 +1331,11 @@ mod tests {
         let r = h.resource_with(k2, true);
         assert_eq!(active(), 0);
         r.at_start();
-        assert_eq!(h.state("dfi_a").as_deref(), Some(MARK_ASKED), "reason: restart_not_read");
+        assert_eq!(
+            h.state("dfi_a").as_deref(),
+            Some(MARK_ASKED),
+            "reason: restart_not_read"
+        );
         assert_eq!(h.state("dfi_b").as_deref(), Some(MARK_WAITING));
         assert_eq!(h.events(ASK), 1);
         assert_eq!(active(), 1, "reason: restart_did_not_begin");
@@ -1313,8 +1365,16 @@ mod tests {
         h.hands.free(Some(20));
         r.nudge();
         until("timer_not_done", || r.settled());
-        assert_eq!(h.state("dfi_b").as_deref(), Some(MARK_RESUMED), "reason: b_not_resumed");
-        assert_eq!(h.state("dfi_a").as_deref(), Some(MARK_ASKED), "reason: a_looked_at");
+        assert_eq!(
+            h.state("dfi_b").as_deref(),
+            Some(MARK_RESUMED),
+            "reason: b_not_resumed"
+        );
+        assert_eq!(
+            h.state("dfi_a").as_deref(),
+            Some(MARK_ASKED),
+            "reason: a_looked_at"
+        );
         r.join_timer();
         assert_eq!(active(), 0);
     }
@@ -1333,7 +1393,11 @@ mod tests {
         h.keeper.plugin_switched(false).expect("spans off");
         r.join_timer();
         assert_eq!(active(), 0, "reason: timer_while_off");
-        assert_eq!(h.state("dfi_a").as_deref(), Some(MARK_WAITING), "reason: task_let_go");
+        assert_eq!(
+            h.state("dfi_a").as_deref(),
+            Some(MARK_WAITING),
+            "reason: task_let_go"
+        );
         h.hands.pass(60_000);
         h.hands.on.store(true, Ordering::SeqCst);
         r.plugin_switched(true);
@@ -1371,14 +1435,15 @@ mod tests {
             };
             crate::dev_flow_api::recheck_answer_with(&cx, PAGE, body, fresh, Some(&r))
         };
-        let body = |key: &str| {
-            json!({ "type": crate::dev_flow_api::ITEM_RECHECK, "item": "dfi_a", "idem_key": key })
-        };
+        let body = |key: &str| json!({ "type": crate::dev_flow_api::ITEM_RECHECK, "item": "dfi_a", "idem_key": key });
         let off = page(false, &body("k0"), 0).expect_err("off");
         assert_eq!(off.code, "plugin_off");
         let mut extra = body("k1");
         extra["need_gb"] = json!(1);
-        assert_eq!(page(true, &extra, 1).expect_err("extra").code, "unknown_field");
+        assert_eq!(
+            page(true, &extra, 1).expect_err("extra").code,
+            "unknown_field"
+        );
         let (_, short) = page(true, &body("k2"), 2).expect("short");
         assert_eq!(short["looked"], "short");
         assert_eq!(short["short_gb"], json!(5.0));

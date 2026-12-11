@@ -261,8 +261,8 @@ pub async fn run(
     // past its 24 h turns to 等你按, the rest begin dev_flow.resource_wait)
     if let Ok(db) = crate::dev_flow::opened() {
         let st4 = store.clone();
-        let _ = tokio::task::spawn_blocking(move || crate::dev_flow_resource::install(db, st4))
-            .await;
+        let _ =
+            tokio::task::spawn_blocking(move || crate::dev_flow_resource::install(db, st4)).await;
     }
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;

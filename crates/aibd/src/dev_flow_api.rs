@@ -1374,8 +1374,8 @@ pub(crate) fn merge_ready(cx: &Cx<'_>, body: &Value) -> Result<(String, String),
         return Err(Err(bad("invalid_request", "item is an id")));
     }
     item_of(&db, &b.item).map_err(Err)?;
-    let state = crate::dev_flow_steps::merge_state(&db, &b.item, None)
-        .map_err(|e| Err(read_failed(e)))?;
+    let state =
+        crate::dev_flow_steps::merge_state(&db, &b.item, None).map_err(|e| Err(read_failed(e)))?;
     // aeb5c L2: the head the passes are on, never the last review's
     let want = state.head.clone();
     let (true, Some(head)) = (state.lit, want) else {
@@ -3392,8 +3392,14 @@ mod tests {
             (move_to(&item, None, 0, read, "x6"), "position"),
             (skip(&item, 1, "", "x7"), "why"),
             (lines(&item, 1, json!([]), "x8"), "how_to_test"),
-            (lines(&item, 1, json!([{ "text": "a\nb" }]), "x9"), "how_to_test"),
-            (lines(&item, 1, json!([{ "n": 0, "text": "x" }]), "xa"), "invalid_request"),
+            (
+                lines(&item, 1, json!([{ "text": "a\nb" }]), "x9"),
+                "how_to_test",
+            ),
+            (
+                lines(&item, 1, json!([{ "n": 0, "text": "x" }]), "xa"),
+                "invalid_request",
+            ),
             (both, "invalid_request"),
         ];
         for (b, want) in bad_ones {
@@ -3473,8 +3479,14 @@ mod tests {
             assert_eq!(v["role"]["seat"], seat);
             assert_eq!(v["role"]["active"], true);
         }
-        assert_eq!(h.db.seats(&item, Role::Write).expect("w"), vec![w.to_owned()]);
-        assert_eq!(h.db.seats(&item, Role::Review).expect("r"), vec![r.to_owned()]);
+        assert_eq!(
+            h.db.seats(&item, Role::Write).expect("w"),
+            vec![w.to_owned()]
+        );
+        assert_eq!(
+            h.db.seats(&item, Role::Review).expect("r"),
+            vec![r.to_owned()]
+        );
     }
 
     /// 甲段其餘 §D 2 (R25): A seat whose window was cancelled was never opened: naming it is 409
@@ -3494,11 +3506,16 @@ mod tests {
             "reason: a_seat_not_opened_named"
         );
         ok(h.page(&assign(&item, "write", opened, "tw")));
-        assert_eq!(h.db.seats(&item, Role::Write).expect("w"), vec![opened.to_owned()]);
+        assert_eq!(
+            h.db.seats(&item, Role::Write).expect("w"),
+            vec![opened.to_owned()]
+        );
         assert!(h.db.seats(&item, Role::Review).expect("r").is_empty());
         let gone = "seat_gone1";
         seat_in(&h.store, gone);
-        let archived = h.store.archive_seat(gone, "ev_arch1".to_owned(), AT.to_owned(), "t");
+        let archived = h
+            .store
+            .archive_seat(gone, "ev_arch1".to_owned(), AT.to_owned(), "t");
         assert!(
             matches!(archived, Ok(aib_store::SeatArchive::Archived { .. })),
             "reason: not_archived"
@@ -3512,7 +3529,9 @@ mod tests {
         assert!(h.db.seats(&item, Role::Review).expect("r").is_empty());
         let mut off = assign(&item, "write", opened, "toff");
         off["cancel"] = json!(true);
-        let shut = h.store.archive_seat(opened, "ev_arch2".to_owned(), AT.to_owned(), "t");
+        let shut = h
+            .store
+            .archive_seat(opened, "ev_arch2".to_owned(), AT.to_owned(), "t");
         assert!(
             matches!(shut, Ok(aib_store::SeatArchive::Archived { .. })),
             "reason: not_archived"
@@ -3559,7 +3578,11 @@ mod tests {
         // afb95 L1: a need that rounds to 0 bytes is no need at all
         let mut tiny = file(&item, "claim", "mine", "n4");
         tiny["need_gb"] = json!(1e-10);
-        assert_eq!(code(&h.seat(A, &tiny)).1, "need_gb", "reason: a_need_of_0_bytes_kept");
+        assert_eq!(
+            code(&h.seat(A, &tiny)).1,
+            "need_gb",
+            "reason: a_need_of_0_bytes_kept"
+        );
         assert_eq!(h.db.need_of(&item).expect("need"), Some(12_500_000_000));
         let recheck = json!({ "type": ITEM_RECHECK, "item": item, "idem_key": "r1" });
         let by_seat = code(&h.seat(A, &recheck));
@@ -3627,7 +3650,10 @@ mod tests {
         assert_eq!(code(&h.page(&ok_with_lines)).1, "invalid_request");
         assert_eq!(h.verdicts(&item), 0, "reason: refused_not_ok_written");
         assert!(h.db.last_sendback(&item).expect("read").is_none());
-        assert!(h.backs(&item).is_empty(), "reason: refused_not_ok_moved_a_step");
+        assert!(
+            h.backs(&item).is_empty(),
+            "reason: refused_not_ok_moved_a_step"
+        );
         assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
         assert!(h.told().is_none(), "reason: refused_not_ok_told");
         assert!(h.shown().is_empty());
@@ -3653,14 +3679,24 @@ mod tests {
         let verdict = text(&v["ticket"]["id"]);
         // back to `code` from the review step it waited in, by the step machine; the step's
         // words name the line, its own text and the 不對, never what was seen (R32)
-        assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: not_asked_back_to_write");
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(CODE),
+            "reason: not_asked_back_to_write"
+        );
         let backs = h.backs(&item);
         assert_eq!(backs.len(), 1, "reason: not_asked_back_to_write");
         assert_eq!(backs[0].from_cell, REVIEW);
         assert_eq!(backs[0].ticket.as_deref(), Some(verdict.as_str()));
         let words = &backs[0].prompt;
-        assert!(words.contains("第 2 條") && words.contains(&verdict), "{words}");
-        assert!(words.contains("2. see the list"), "reason: line_not_in_the_words");
+        assert!(
+            words.contains("第 2 條") && words.contains(&verdict),
+            "{words}"
+        );
+        assert!(
+            words.contains("2. see the list"),
+            "reason: line_not_in_the_words"
+        );
         assert!(!words.contains(SAW), "reason: saw_in_the_words");
         // the 不對 tells the writer itself: the step back calls no one
         assert!(h.notes.to(BACK_KEY_PREFIX).is_empty(), "reason: told_twice");
@@ -3868,15 +3904,25 @@ mod tests {
         let mut f: Value = serde_json::from_str(&done_body("did it")).expect("form");
         f["lines"] = json!([]);
         let short = h.seat(A, &file_form(&item, "done", &f, "d1"));
-        assert_eq!(code(&short), (StatusCode::BAD_REQUEST, "lines_short".to_owned()));
+        assert_eq!(
+            code(&short),
+            (StatusCode::BAD_REQUEST, "lines_short".to_owned())
+        );
         f["lines"] = json!([{ "n": 1, "saw": "  " }]);
         let blank = h.seat(A, &file_form(&item, "done", &f, "d2"));
         assert_eq!(code(&blank).1, "ticket_blank");
         f["lines"] = json!([{ "n": 1, "saw": "three" }]);
         f["not_tried"] = json!("");
-        assert_eq!(code(&h.seat(A, &file_form(&item, "done", &f, "d3"))).1, "ticket_blank");
+        assert_eq!(
+            code(&h.seat(A, &file_form(&item, "done", &f, "d3"))).1,
+            "ticket_blank"
+        );
         assert_eq!(h.tickets(&item), 1, "reason: a_short_done_filed");
-        assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: moved_on_a_short_done");
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(CODE),
+            "reason: moved_on_a_short_done"
+        );
         // and a review before any done is not taken either
         let early = h.seat(B, &file(&item, "review", "fine", "v1"));
         assert_eq!(code(&early).1, "no_done_ticket");
@@ -3897,22 +3943,38 @@ mod tests {
         }
         let mut f: Value = serde_json::from_str(&form(&one, "claim", "mine")).expect("form");
         f["files"] = json!([]);
-        assert_eq!(code(&h.seat(A, &file_form(&one, "claim", &f, "b-f"))).1, "ticket_blank");
+        assert_eq!(
+            code(&h.seat(A, &file_form(&one, "claim", &f, "b-f"))).1,
+            "ticket_blank"
+        );
         f["files"] = json!(["crates/basket/"]);
         f["task"] = json!(two);
-        assert_eq!(code(&h.seat(A, &file_form(&one, "claim", &f, "b-t"))).1, "ticket_task");
+        assert_eq!(
+            code(&h.seat(A, &file_form(&one, "claim", &f, "b-t"))).1,
+            "ticket_task"
+        );
         assert_eq!(h.tickets(&one), 0);
         ok(h.seat(A, &file(&one, "claim", "mine", "c1")));
         assert_eq!(h.cell(&one).as_deref(), Some(CODE));
         let before = h.seat(A, &file(&two, "claim", "mine", "c2"));
-        assert_eq!(code(&before), (StatusCode::CONFLICT, "previous_not_done".to_owned()));
-        assert_eq!(h.cell(&two), None, "reason: claimed_before_the_last_handed_in");
+        assert_eq!(
+            code(&before),
+            (StatusCode::CONFLICT, "previous_not_done".to_owned())
+        );
+        assert_eq!(
+            h.cell(&two),
+            None,
+            "reason: claimed_before_the_last_handed_in"
+        );
         ok(h.seat(A, &file(&one, "done", DONE_TEXT, "d1")));
         ok(h.seat(A, &file(&two, "claim", "mine", "c3")));
         // the claim's own fields: its head and the rules it follows, checked by AIB
         let claim = h.db.tickets_of(&two).expect("tickets")[0].id.clone();
         let fields = h.fields(&two, &claim);
-        assert_eq!(fields["head"], json!({ "kind": "checked", "value": HEAD_1 }));
+        assert_eq!(
+            fields["head"],
+            json!({ "kind": "checked", "value": HEAD_1 })
+        );
         assert_eq!(fields["previous_open"]["value"], json!([]));
         assert_eq!(fields["ruleset"]["value"]["ruleset"], "builtin:general");
         // no step machine: 503, nothing filed
@@ -3921,7 +3983,10 @@ mod tests {
             ..h.cx(true)
         };
         let none = seat_answer(&cx, A, &file(&one, "claim", "mine", "c4"), h.fresh());
-        let unavailable = (StatusCode::SERVICE_UNAVAILABLE, "dev_flow_unavailable".to_owned());
+        let unavailable = (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "dev_flow_unavailable".to_owned(),
+        );
         assert_eq!(code(&none), unavailable);
         assert_eq!(h.tickets(&one), 2);
     }
@@ -3953,15 +4018,25 @@ mod tests {
         assert_eq!(f["writer"]["value"], A);
         // 沒有測試紀錄: no pass; a fail is still a review
         let pass = h.seat(B, &file(&item, "review", "fine", "v1"));
-        assert_eq!(code(&pass), (StatusCode::CONFLICT, "no_test_record".to_owned()));
+        assert_eq!(
+            code(&pass),
+            (StatusCode::CONFLICT, "no_test_record".to_owned())
+        );
         ok(h.seat(B, &fail(&item, "v2")));
         assert_eq!(h.cell(&item).as_deref(), Some(CODE));
         // the test command heard, as the seat ran it (an alias or a skip would be shown too)
-        h.repo.runs.lock().expect("runs").push("cargo  test -p basket".to_owned());
+        h.repo
+            .runs
+            .lock()
+            .expect("runs")
+            .push("cargo  test -p basket".to_owned());
         h.repo.commit(HEAD_2);
         ok(h.seat(A, &file(&item, "done", "again", "d2")));
         let f = h.fields(&item, &h.done(&item));
-        assert_eq!(f["test_runs"], json!({ "kind": "said", "value": ["cargo  test -p basket"] }));
+        assert_eq!(
+            f["test_runs"],
+            json!({ "kind": "said", "value": ["cargo  test -p basket"] })
+        );
         ok(h.seat(B, &file(&item, "review", "fine", "v3")));
     }
 
@@ -3976,7 +4051,10 @@ mod tests {
         ok(h.seat(B, &file(&item, "review", "fine", "b1")));
         h.repo.moved(HEAD_2);
         let moved = h.seat(C, &file(&item, "review", "fine", "c1"));
-        assert_eq!(code(&moved), (StatusCode::CONFLICT, "head_moved".to_owned()));
+        assert_eq!(
+            code(&moved),
+            (StatusCode::CONFLICT, "head_moved".to_owned())
+        );
         // nothing new to hand in while the kept head is the same
         let same = h.seat(A, &file(&item, "done", "again", "d2"));
         assert_eq!(code(&same).1, "nothing_new");
@@ -3999,15 +4077,25 @@ mod tests {
             ok(h.seat(A, &file(&item, "done", DONE_TEXT, &format!("d{round}"))));
             assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
             ok(h.seat(B, &fail(&item, &format!("v{round}"))));
-            assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: not_sent_back");
+            assert_eq!(
+                h.cell(&item).as_deref(),
+                Some(CODE),
+                "reason: not_sent_back"
+            );
         }
         let step = h.db.last_step(&item).expect("step").expect("a step");
         assert!(step.prompt.contains("第 1 條"), "{}", step.prompt);
-        assert!(step.prompt.contains("1. open it"), "reason: line_not_in_the_words");
+        assert!(
+            step.prompt.contains("1. open it"),
+            "reason: line_not_in_the_words"
+        );
         assert_eq!(h.notes.to(BACK_KEY_PREFIX), [A, A, A]);
         assert_eq!(h.notes.to(REVIEW_KEY_PREFIX), [B, B, B]);
         for t in h.notes.texts() {
-            assert!(!t.contains(DONE_TEXT) && !t.contains("two pears"), "reason: R32 {t}");
+            assert!(
+                !t.contains(DONE_TEXT) && !t.contains("two pears"),
+                "reason: R32 {t}"
+            );
         }
         let ev = h
             .store
@@ -4041,7 +4129,11 @@ mod tests {
         assert_eq!(code(&outside).1, "not_assigned");
         ok(h.seat(C, &file(&item, "review", "fine", "c1")));
         assert!(h.lit(&item));
-        assert_eq!(h.cell(&item).as_deref(), Some(LOOKBACK), "reason: lit_not_moved_on");
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(LOOKBACK),
+            "reason: lit_not_moved_on"
+        );
         ok(h.seat(C, &fail(&item, "c2")));
         assert!(!h.lit(&item), "reason: a_pass_then_fail_counted");
         assert_eq!(h.cell(&item).as_deref(), Some(CODE));
@@ -4103,7 +4195,10 @@ mod tests {
         }
         // the act is the page's: a seat sends it and is refused
         let by_seat = h.seat(A, &merge(&item, "m3"));
-        assert_eq!(code(&by_seat), (StatusCode::FORBIDDEN, "page_only".to_owned()));
+        assert_eq!(
+            code(&by_seat),
+            (StatusCode::FORBIDDEN, "page_only".to_owned())
+        );
         assert!(ACTS.contains(&MERGE_BACK));
         assert!(crate::seat_input::PAGE_ACTS.contains(&MERGE_BACK));
     }
@@ -4116,7 +4211,10 @@ mod tests {
         let item = h.item(&[A], &[B]);
         *h.repo.unreadable.lock().expect("unreadable") = true;
         let claim = h.seat(A, &file(&item, "claim", "mine", "c1"));
-        assert_eq!(code(&claim), (StatusCode::CONFLICT, "cannot_check".to_owned()));
+        assert_eq!(
+            code(&claim),
+            (StatusCode::CONFLICT, "cannot_check".to_owned())
+        );
         assert!(matches!(&claim, Ok((_, v)) if v["fields"]["head"].is_string()));
         assert_eq!(h.tickets(&item), 0);
         *h.repo.unreadable.lock().expect("unreadable") = false;
@@ -4136,7 +4234,10 @@ mod tests {
         let mut f: Value = serde_json::from_str(&form(&item, "claim", "mine")).expect("form");
         f["head"] = json!({ "kind": "checked", "value": HEAD_1 });
         let got = h.seat(A, &file_form(&item, "claim", &f, "c1"));
-        assert_eq!(code(&got), (StatusCode::BAD_REQUEST, "unknown_field".to_owned()));
+        assert_eq!(
+            code(&got),
+            (StatusCode::BAD_REQUEST, "unknown_field".to_owned())
+        );
         let plain = json!({
             "type": TICKET_FILE,
             "item": item,
@@ -4169,8 +4270,15 @@ mod tests {
         ok(h.seat(A, &file(&one, "claim", "mine", "c1")));
         ok(h.seat(C, &file(&two, "claim", "mine", "c2")));
         ok(h.seat(A, &file(&one, "done", DONE_TEXT, "d1")));
-        assert_eq!(h.cell(&one).as_deref(), Some(LOOKBACK), "reason: first_waited");
-        assert!(h.notes.to(REVIEW_KEY_PREFIX).is_empty(), "reason: called_before_the_last");
+        assert_eq!(
+            h.cell(&one).as_deref(),
+            Some(LOOKBACK),
+            "reason: first_waited"
+        );
+        assert!(
+            h.notes.to(REVIEW_KEY_PREFIX).is_empty(),
+            "reason: called_before_the_last"
+        );
         ok(h.seat(C, &file(&two, "done", DONE_TEXT, "d2")));
         assert_eq!(h.cell(&two).as_deref(), Some(REVIEW));
         // one call per task's done, both in the one review

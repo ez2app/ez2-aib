@@ -1041,10 +1041,8 @@ pub fn file_has(
     path: &str,
     needle: &str,
 ) -> Result<bool, CannotCheck> {
-    let path_ok = !path.is_empty()
-        && !path.starts_with('-')
-        && !path.contains('\0')
-        && !path.contains('\n');
+    let path_ok =
+        !path.is_empty() && !path.starts_with('-') && !path.contains('\0') && !path.contains('\n');
     if !full_sha(head) || !path_ok {
         return Err(CannotCheck::BadName);
     }
@@ -1053,7 +1051,9 @@ pub fn file_has(
     // afb95 REVIEW 81e770d4f N3: a file is read whole, so one over the bound is 沒辦法核
     let size = git(base_dir, hooks, &["cat-file", "-s", &spec]).map_err(CannotCheck::Git)?;
     if size.parse::<u64>().map_or(true, |n| n > FILE_HAS_MAX) {
-        return Err(CannotCheck::Git(format!("{path} is over {FILE_HAS_MAX} bytes")));
+        return Err(CannotCheck::Git(format!(
+            "{path} is over {FILE_HAS_MAX} bytes"
+        )));
     }
     let text = git(base_dir, hooks, &["cat-file", "blob", &spec]).map_err(CannotCheck::Git)?;
     Ok(text.contains(needle))
@@ -1807,16 +1807,29 @@ mod tests {
         let (r, _data, hooks, tree) = flow_copy("wt11");
         let t = "dft_00000000000000dd";
         std::fs::create_dir_all(tree.join("src")).unwrap();
-        std::fs::write(tree.join("src/a.rs"), "fn a() {}\n#[cfg(test)]\nmod tests {}\n").unwrap();
+        std::fs::write(
+            tree.join("src/a.rs"),
+            "fn a() {}\n#[cfg(test)]\nmod tests {}\n",
+        )
+        .unwrap();
         std::fs::write(tree.join("src/b.rs"), "fn b() {}\n").unwrap();
         g(&tree, &["add", "-A"]);
         g(&tree, &["commit", "-q", "-m", "two"]);
         let head = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
-        assert_eq!(file_has(r.path(), &hooks, &head, "src/a.rs", "mod tests"), Ok(true));
-        assert_eq!(file_has(r.path(), &hooks, &head, "src/b.rs", "mod tests"), Ok(false));
+        assert_eq!(
+            file_has(r.path(), &hooks, &head, "src/a.rs", "mod tests"),
+            Ok(true)
+        );
+        assert_eq!(
+            file_has(r.path(), &hooks, &head, "src/b.rs", "mod tests"),
+            Ok(false)
+        );
         // the seat's folder changed after the head was kept: the kept head is what is read
         std::fs::write(tree.join("src/b.rs"), "mod tests {}\n").unwrap();
-        assert_eq!(file_has(r.path(), &hooks, &head, "src/b.rs", "mod tests"), Ok(false));
+        assert_eq!(
+            file_has(r.path(), &hooks, &head, "src/b.rs", "mod tests"),
+            Ok(false)
+        );
         // afb95 N3: a file over FILE_HAS_MAX is not read, 沒辦法核
         let big = "x".repeat(FILE_HAS_MAX as usize + 1);
         std::fs::write(tree.join("src/c.rs"), format!("mod tests {{}}\n{big}")).unwrap();
@@ -1828,7 +1841,11 @@ mod tests {
             file_has(r.path(), &hooks, &head2, "src/c.rs", "mod tests"),
             Err(CannotCheck::Git(_))
         ));
-        for (h, p) in [("HEAD", "src/a.rs"), (head.as_str(), "-x"), (head.as_str(), "")] {
+        for (h, p) in [
+            ("HEAD", "src/a.rs"),
+            (head.as_str(), "-x"),
+            (head.as_str(), ""),
+        ] {
             assert_eq!(
                 file_has(r.path(), &hooks, h, p, "mod tests"),
                 Err(CannotCheck::BadName),

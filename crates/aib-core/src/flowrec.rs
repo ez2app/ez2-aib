@@ -414,7 +414,10 @@ mod tests {
         }
         let later: FieldKind = serde_json::from_str("\"vouched\"").unwrap();
         assert_eq!(later, FieldKind::Unknown);
-        assert!(serde_json::to_string(&later).is_err(), "reason: unknown written");
+        assert!(
+            serde_json::to_string(&later).is_err(),
+            "reason: unknown written"
+        );
     }
 
     // 11: outside 1970..=9999 there is no text: refused, not clamped
