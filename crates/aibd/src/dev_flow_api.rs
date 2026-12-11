@@ -4694,4 +4694,39 @@ mod tests {
         let none = ok(item_answer_on(true, Ok(h.db.clone()), &item, None));
         assert_eq!(none["review"]["lit"], json!(false), "reason: lit_with_nothing_to_read_with");
     }
+
+    /// 7.1.2 6.1 (18992 N1, aeb5c N1): a done lists what the seat committed before its first
+    /// claim that 合回 brings too (`before_claim`, AIB 核過, not refused: the done is filed and
+    /// the task moves on), counted from the task's first claim even after a claim filed again;
+    /// nothing committed before the claim, the list is empty.
+    #[test]
+    fn work_committed_before_the_claim_is_listed_on_the_done() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        let f = h.fields(&item, &h.done(&item));
+        let none = json!({ "kind": "checked", "value": [] });
+        assert_eq!(f["before_claim"], none, "reason: listed_with_nothing_before");
+        // the other side: a file committed before the claim, and the claim filed again later
+        let early = "crates/basket/src/early.rs";
+        let other = h.another("Crate 2", &[A], &[B]);
+        *h.repo.before.lock().expect("before") = vec![early.to_owned()];
+        h.repo.asked.lock().expect("asked").clear();
+        ok(h.seat(A, &file(&other, "claim", "mine", "c2")));
+        h.repo.commit(HEAD_2);
+        ok(h.seat(A, &file(&other, "claim", "mine again", "c3")));
+        h.repo.commit("3333333333333333333333333333333333333333");
+        ok(h.seat(A, &file(&other, "done", DONE_TEXT, "d2")));
+        assert_eq!(h.cell(&other).as_deref(), Some(REVIEW), "reason: refused_for_before_claim");
+        let f = h.fields(&other, &h.done(&other));
+        let listed = json!({ "kind": "checked", "value": [early] });
+        assert_eq!(f["before_claim"], listed, "reason: before_claim_not_listed");
+        let asked = h.repo.asked.lock().expect("asked").clone();
+        let from_first = [("files", HEAD_1.to_owned()), ("before", HEAD_1.to_owned())];
+        for a in &from_first {
+            assert!(asked.contains(a), "reason: not_from_the_first_claim {asked:?}");
+        }
+        assert!(!asked.iter().any(|(_, c)| c == HEAD_2), "reason: from_the_last_claim");
+    }
 }

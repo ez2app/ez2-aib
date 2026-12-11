@@ -885,10 +885,8 @@ impl Steps {
             return Err(wrong_cell(cell.as_deref()));
         }
         let tickets = rd(self.db.tickets_of(&f.item.id))?;
-        let claim = tickets
-            .iter()
-            .rev()
-            .find(|t| t.kind == TicketKind::Claim.as_str());
+        let is_claim = |t: &&TicketRow| t.kind == TicketKind::Claim.as_str();
+        let claim = tickets.iter().rev().find(is_claim);
         let Some(claim) = claim else {
             return Err(answer(
                 StatusCode::CONFLICT,
@@ -897,7 +895,10 @@ impl Steps {
                 json!({}),
             ));
         };
-        let claim_head = rd(self.db.check(&claim.id))?.and_then(|c| c.head);
+        // 7.1.2 6.1: what the work brings is counted from the task's first claim (合回 brings
+        // all of it, a claim filed again after a send-back included)
+        let first = tickets.iter().find(is_claim).unwrap_or(claim);
+        let claim_head = rd(self.db.check(&first.id))?.and_then(|c| c.head);
         let files = tk::files_of_claim(&claim.body);
         let mut seen = tk::done_fields(
             &*self.inspect,
@@ -1296,6 +1297,10 @@ pub(crate) mod stand {
         pub(crate) mod_tests: Mutex<Vec<String>>,
         /// The copy's head cannot be read (沒辦法核).
         pub(crate) unreadable: Mutex<bool>,
+        /// What was committed before a claim (7.1.2 6.1).
+        pub(crate) before: Mutex<Vec<String>>,
+        /// The claim heads the count was asked from: `("files", claim)`, `("before", claim)`.
+        pub(crate) asked: Mutex<Vec<(&'static str, String)>>,
     }
 
     impl Repo {
@@ -1307,6 +1312,8 @@ pub(crate) mod stand {
                 runs: Mutex::new(vec![tk::Ran::new("cargo test -p basket", false)]),
                 mod_tests: Mutex::new(vec!["crates/basket/src/lib.rs".to_owned()]),
                 unreadable: Mutex::new(false),
+                before: Mutex::new(Vec::new()),
+                asked: Mutex::new(Vec::new()),
             }
         }
 
@@ -1339,9 +1346,16 @@ pub(crate) mod stand {
             self.read()
         }
 
-        fn names_between(&self, _: &str, _: &str, _: &str) -> Result<Vec<String>, CannotCheck> {
+        fn names_between(&self, _: &str, claim: &str, _: &str) -> Result<Vec<String>, CannotCheck> {
             self.read()?;
+            self.asked.lock().expect("asked").push(("files", claim.to_owned()));
             Ok(self.files.lock().expect("files").clone())
+        }
+
+        fn before_claim(&self, _: &str, claim: &str) -> Result<Vec<String>, CannotCheck> {
+            self.read()?;
+            self.asked.lock().expect("asked").push(("before", claim.to_owned()));
+            Ok(self.before.lock().expect("before").clone())
         }
 
         fn head_now(&self, _: &str) -> Result<String, CannotCheck> {

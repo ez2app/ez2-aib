@@ -16,7 +16,9 @@
 //! - the files a done brings ([`crate::seat_worktree::names_between`], the count 合回 makes, with
 //!   `^HEAD`); those not in the claim's 會改的檔 are 範圍外 (flagged red, never refused: the
 //!   reviewer must look, R26 both ways); test files touched; what was not committed is not
-//!   counted (合回 does not bring it either).
+//!   counted (合回 does not bring it either). Counted from the task's first claim (7.1.2 6.1),
+//!   and beside it `before_claim`: what the seat committed before that claim and 合回 would bring
+//!   too (`<first claim> ^HEAD` in the author's repository), marked red like 範圍外, never refused.
 //! - the test commands `work_audit` heard between the claim and the done (`seat.command_ran`):
 //!   AI 說的, the commands' own text shown (18992 L2), never AIB 核過; none is 沒有測試紀錄, and
 //!   a review that passes such a done is refused (不能算過).
@@ -654,6 +656,9 @@ pub trait Inspect: Send + Sync {
         claim: &str,
         done: &str,
     ) -> Result<Vec<String>, CannotCheck>;
+    /// 7.1.2 6.1: the files committed before the claim whose head is `claim` that 合回 would
+    /// bring too (`<claim> ^HEAD`, in the author's repository).
+    fn before_claim(&self, seat: &str, claim: &str) -> Result<Vec<String>, CannotCheck>;
     /// The seat's head now, its `.git` read as plain files (no git run anywhere, no link
     /// followed, bounded: `seat_worktree::head_now`).
     fn head_now(&self, seat: &str) -> Result<String, CannotCheck>;
@@ -704,6 +709,12 @@ impl Inspect for AibdInspect {
     ) -> Result<Vec<String>, CannotCheck> {
         let base = self.base_of(seat)?;
         crate::seat_worktree::names_between(&base, &self.hooks, claim, done)
+    }
+
+    fn before_claim(&self, seat: &str, claim: &str) -> Result<Vec<String>, CannotCheck> {
+        let base = self.base_of(seat)?;
+        // 18992 N1: names_between itself, in the author's repository (repo_safe first)
+        crate::seat_worktree::before_claim(&base, &self.hooks, claim)
     }
 
     fn head_now(&self, seat: &str) -> Result<String, CannotCheck> {
@@ -769,8 +780,9 @@ pub struct DoneSeen {
 }
 
 /// AIB fills a done in (§3): the head kept now, what it brings from the claim's head (the count
-/// of 合回), 範圍外 against the claim's files, the test files touched and the test commands heard
-/// between the claim and now. `claim_head` none: the claim's head was 沒辦法核.
+/// of 合回; the task's first claim, 7.1.2 6.1), what was committed before that claim and 合回
+/// brings too (`before_claim`), 範圍外 against the claim's files, the test files touched and the
+/// test commands heard between the claim and now. `claim_head` none: the claim's head was 沒辦法核.
 pub fn done_fields(
     inspect: &dyn Inspect,
     seat: &str,
@@ -793,6 +805,16 @@ pub fn done_fields(
         "claim_head",
         match claim_head {
             Some(h) => checked(json!(h)),
+            None => cannot(&CannotCheck::HeadUnreadable),
+        },
+    );
+    // 7.1.2 6.1 (18992 N1): committed before the claim, not in the author's HEAD: 合回 brings
+    // it, so it is listed, marked red on the page, and not refused (as 範圍外)
+    f.put(
+        "before_claim",
+        match claim_head.map(|c| inspect.before_claim(seat, c)) {
+            Some(Ok(names)) => checked(json!(names)),
+            Some(Err(e)) => cannot(&e),
             None => cannot(&CannotCheck::HeadUnreadable),
         },
     );

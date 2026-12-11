@@ -100,6 +100,14 @@ kd '                Ok(_) => HeadNow::Moved,' \
 kd '                Err(_) => HeadNow::Unread,' \
    '                Err(_) => HeadNow::Same,' \
    work_committed_after_the_passes_turns_merge_back_off_on_the_item_read
+# FBD19 (7.1.2 6.1) what was committed before the claim is not counted: the done lists nothing
+kt '        match claim_head.map(|c| inspect.before_claim(seat, c)) {' \
+   '        match claim_head.map(|_| Ok::<Vec<String>, CannotCheck>(Vec::new())) {' \
+   work_committed_before_the_claim_is_listed_on_the_done
+# FBD20 (6.1) the work is counted from the last claim: what came before a claim filed again is lost
+kd '        let first = tickets.iter().find(is_claim).unwrap_or(claim);' \
+   '        let first = claim;' \
+   work_committed_before_the_claim_is_listed_on_the_done
 
 # FBD0 the control: a change to a comment only must leave the four tests these knives use green
 # (R18)
@@ -116,6 +124,7 @@ names = [
     "a_review_call_lost_to_a_kill_is_made_at_the_next_start_once",
     "a_red_or_unclear_test_run_does_not_let_a_review_pass",
     "work_committed_after_the_passes_turns_merge_back_off_on_the_item_read",
+    "work_committed_before_the_claim_is_listed_on_the_done",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

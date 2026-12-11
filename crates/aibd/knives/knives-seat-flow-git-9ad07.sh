@@ -54,6 +54,11 @@ ck '        if std::fs::symlink_metadata(&p).ok()?.file_type().is_symlink() {' \
 ck 'pub const HEAD_NOW_MAX: u64 = 4096;' \
    'pub const HEAD_NOW_MAX: u64 = 1 << 20;' \
    the_head_now_is_read_as_plain_files_within_its_bound
+# SF14 (7.1.2 6.1, 18992 N1) the author's HEAD is not what is left out: nothing before the claim
+# is listed
+ck '    names_between(base_dir, hooks, &head, claim)' \
+   '    { let _ = &head; names_between(base_dir, hooks, claim, claim) }' \
+   work_committed_before_the_claim_is_listed_and_nothing_else
 
 # the guard test that counts aibd's ref writers (sent_trail, 18992 12-11 on 919f34ca9)
 ck_st() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \

@@ -1103,6 +1103,24 @@ pub fn names_between(
     names_brought(base_dir, hooks, done, &[claim]).map_err(CannotCheck::Git)
 }
 
+/// 7.1.2 6.1 (18992 N1, aeb5c N1): the files the seat committed before its first claim that 合回
+/// would bring too: [`names_between`] with the claim's head where the done goes and the author's
+/// HEAD (`rev-parse`, in the author's repository after [`repo_safe`]) as what is left out, so
+/// `<claim> ^HEAD`. The same count, never a git run in the seat's folder (R34).
+pub fn before_claim(
+    base_dir: &Path,
+    hooks: &Path,
+    claim: &str,
+) -> Result<Vec<String>, CannotCheck> {
+    if !full_sha(claim) {
+        return Err(CannotCheck::BadName);
+    }
+    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;
+    let head = git(base_dir, hooks, &["rev-parse", "--verify", "HEAD^{commit}"])
+        .map_err(CannotCheck::Git)?;
+    names_between(base_dir, hooks, &head, claim)
+}
+
 /// The most [`file_has`] reads of one file: 1 MiB.
 pub const FILE_HAS_MAX: u64 = 1 << 20;
 
@@ -2005,6 +2023,34 @@ mod tests {
             Ok(true)
         );
         assert!(!mark.exists(), "reason: git_ran_in_the_seats_folder");
+    }
+
+    /// 7.1.2 6.1 (18992 N1): work committed in the copy before the claim, and not in the
+    /// author's HEAD, is listed (合回 brings it); the author's own commits are not; with nothing
+    /// committed before the claim the list is empty; a claim not 40 hex is not run
+    #[test]
+    fn work_committed_before_the_claim_is_listed_and_nothing_else() {
+        let (r, _data, hooks, tree) = flow_copy("wt13");
+        let t = "dft_00000000000000e1";
+        let clean = keep_head(&tree, &hooks, t, FlowHead::Claim).unwrap();
+        assert_eq!(
+            before_claim(r.path(), &hooks, &clean).unwrap(),
+            Vec::<String>::new(),
+            "reason: listed_with_nothing_before_the_claim"
+        );
+        commit_file(&tree, "early/a.txt");
+        commit_file(r.path(), "base.txt");
+        let t2 = "dft_00000000000000e2";
+        let claim = keep_head(&tree, &hooks, t2, FlowHead::Claim).unwrap();
+        assert_eq!(
+            before_claim(r.path(), &hooks, &claim).unwrap(),
+            vec!["early/a.txt"],
+            "reason: before_claim_wrong"
+        );
+        assert_eq!(
+            before_claim(r.path(), &hooks, "HEAD"),
+            Err(CannotCheck::BadName)
+        );
     }
 
     /// The base taken in by a real merge commit (18992 12-11): base.txt comes unchanged from the
