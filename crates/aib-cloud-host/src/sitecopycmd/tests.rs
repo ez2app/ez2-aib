@@ -289,9 +289,9 @@ fn a_plan_is_made_from_both_sites_and_reads_back() {
 fn the_same_sites_give_the_same_plan() {
     // aeb5c design r2 L1: unchanged sites, the same hashes, or every apply would stop at 30
     let a = make(&mut Fake::new(), &ask()).unwrap();
-    let b = make(&mut Fake::new(), &ask()).unwrap();
-    assert_eq!(a.to_json(), b.to_json(), "reason: plan_same_twice");
-    assert!(plan::same(&a, &b).is_ok());
+    let a2 = make(&mut Fake::new(), &ask()).unwrap();
+    assert_eq!(a.to_json(), a2.to_json(), "reason: plan_same_twice");
+    assert!(plan::same(&a, &a2).is_ok());
     // one row changed, its count the same: the hash says so
     let mut f = Fake::new();
     let mut r = read_lines();
@@ -489,7 +489,7 @@ fn a_link_in_the_archive_stops() {
     let mut h = [0u8; 512];
     h[..a[at..at + 100].len()].copy_from_slice(&a[at..at + 100]);
     h[100..108].copy_from_slice(b"0000644\0");
-    h[108..124].copy_from_slice(b"0000000\00000000\0");
+    h[108..124].copy_from_slice(b"0000000\x000000000\x00");
     h[124..136].copy_from_slice(b"00000000000\0");
     h[136..148].copy_from_slice(b"00000000000\0");
     h[156] = b'2';
@@ -638,4 +638,52 @@ fn every_step_runs_as_the_site_in_its_container() {
         assert!(t.iter().any(|x| x == w), "reason: tar_arg {w}");
     }
     assert_eq!(input_of(Step::Tar(b"a\0b\0"), b"other"), b"a\0b\0", "reason: tar_names_on_input");
+}
+
+/// Each `c_rows( … )` call in a PHP part, whole: parentheses inside `"…"` do not count.
+fn row_queries(php: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = php;
+    while let Some(at) = rest.find("c_rows(") {
+        let call = &rest[at + "c_rows(".len()..];
+        let (mut depth, mut quoted, mut escaped, mut end) = (1usize, false, false, None);
+        for (i, c) in call.char_indices() {
+            match (quoted, escaped, c) {
+                (true, true, _) => escaped = false,
+                (true, false, '\\') => escaped = true,
+                (_, false, '"') => quoted = !quoted,
+                (false, _, '(') => depth += 1,
+                (false, _, ')') => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let end = end.expect("a c_rows call closes");
+        out.push(&call[..end]);
+        rest = &call[end..];
+    }
+    out
+}
+
+#[test]
+fn every_rows_query_has_one_order() {
+    // aeb5c design r2 L1: rows in a fixed order, or the same site hashes two ways
+    let one_row = ["COUNT(*)", "WHERE ID = ", "WHERE meta_id = ", "WHERE option_id = "];
+    let qs = row_queries(READ_PHP);
+    assert!(qs.len() >= 15, "reason: order_reads_the_calls {}", qs.len());
+    for q in qs {
+        let ordered = q.contains(" ORDER BY ");
+        let single = one_row.iter().any(|w| q.contains(w));
+        assert!(ordered || single, "reason: order_by_missing {q}");
+    }
+    // the checker itself tells a call without an order
+    let bare = r#"c_rows( "SELECT a FROM {$p}posts WHERE x IN " . c_in( $l ) . " AND y = 'z'" )"#;
+    let q = row_queries(bare);
+    assert_eq!(q.len(), 1);
+    assert!(!q[0].contains(" ORDER BY ") && !one_row.iter().any(|w| q[0].contains(w)));
 }

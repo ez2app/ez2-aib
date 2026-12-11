@@ -213,7 +213,8 @@ fn a_row_of_another_shape_stops() {
 fn a_left_name_is_shown_only_as_a_name_may_be() {
     let mut w = whole();
     w[6]["left"] = json!([b("option sk_live_ABCDEFGH12345678xyz"), b("option a\nb")]);
-    let r = read(&out(&w), &list()).unwrap();
+    let o = out(&w);
+    let r = read(&o, &list()).unwrap();
     let names: Vec<&str> = r.left.keys().map(String::as_str).collect();
     assert_eq!(names, ["<odd>", "option <long>"], "reason: rows_left_shown");
     w[6]["left"] = json!(["**"]);
