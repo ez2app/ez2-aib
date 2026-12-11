@@ -2644,7 +2644,8 @@ mod tests {
 
     // DSP13 (aeb5c r1 M1; 18992 r1 L3) a task a seat works in 第 3 格: 409 item_running with
     // the cell until the person confirms; then its span ends interrupted in the 先不做's own
-    // write, the seat gets 請停, a later ticket is 409 item_deferred; 加回來 opens 第 3 格 again
+    // write, the seat gets 請停, a later ticket is 409 item_deferred and no held step moves it;
+    // 加回來 opens 第 3 格 again
     #[test]
     fn a_task_worked_now_is_stopped_and_comes_back_to_its_cell() {
         let h = here();
@@ -2683,6 +2684,24 @@ mod tests {
             })
             .expect("file");
         assert_eq!(filed, Wrote::Refused(FlowRefused::ItemDeferred));
+        // a step held for space does not move a task put aside either
+        let held = StepWrite {
+            after: h.db.last_step(&t1).expect("step").map(|s| s.id),
+            step: StepRow {
+                id: "dfm_held".to_owned(),
+                item: t1.clone(),
+                from_cell: REVIEW.to_owned(),
+                to_cell: CODE.to_owned(),
+                ruleset: "r1".to_owned(),
+                ruleset_version: 1,
+                ticket: None,
+                prompt: String::new(),
+                at: AT.to_owned(),
+            },
+            close: Vec::new(),
+            open: Vec::new(),
+        };
+        assert!(!h.db.move_step(held).expect("step"), "reason: held_step_moved");
         let back = ok(h.page(&undefer(&t1, h.tree_rev(&p), "u1")));
         assert_eq!(back["resumed"][0]["n"], 3, "reason: not_back_in_cell_3");
         let open = h.db.open_spans().expect("spans");
