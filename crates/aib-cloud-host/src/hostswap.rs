@@ -227,10 +227,7 @@ impl Sys for HostSys {
     }
 
     fn pause(&mut self, secs: u64) {
-        if let Ok(mut child) = Command::new("/usr/bin/sleep")
-            .arg(secs.to_string())
-            .spawn()
-        {
+        if let Ok(mut child) = Command::new("/usr/bin/sleep").arg(secs.to_string()).spawn() {
             let _ = crate::probe::wait_with_timeout(&mut child, Duration::from_secs(secs + 5));
         }
     }

@@ -153,8 +153,14 @@ impl Sys for TestSys {
         cmd.args(&argv[1..]);
         crate::probe::run_rc(&mut cmd, time)
     }
+    /// The made-up clock moves on, and a little real time passes too: a child another test
+    /// forked holds our open lock file (and a program file just written) until it execs, so a
+    /// pause that took no time at all would use up a 60 s wait in one go (hs7: 1 in 3 runs).
     fn pause(&mut self, secs: u64) {
         self.clock += secs;
+        let mut cmd = Command::new("sleep");
+        cmd.arg("0.05");
+        let _ = crate::probe::run_rc(&mut cmd, Duration::from_secs(5));
     }
     fn now(&self) -> u64 {
         1_765_500_000
