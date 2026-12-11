@@ -1158,7 +1158,14 @@ mod real_php {
             "reason: real_about"
         );
         assert_eq!(
-            (a.home == a.siteurl, a.users, a.admins, a.plugins_on, a.shop, a.accept),
+            (
+                a.home == a.siteurl,
+                a.users,
+                a.admins,
+                a.plugins_on,
+                a.shop,
+                a.accept
+            ),
             (true, 1, 1, Some(0), 0, false),
             "reason: real_about_counts"
         );
