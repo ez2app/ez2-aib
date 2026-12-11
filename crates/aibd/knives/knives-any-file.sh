@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# AF1–AF15: any file pasted or dropped in the chat reaches the seat as a path, never as its bytes.
+# AF1–AF16: any file pasted or dropped in the chat reaches the seat as a path, never as its bytes.
 # Only the person's own page uploads; a length is a must; never more bytes; a move never replaces a
 # file and never moves one with a second name or keeps it runnable; the name carries no line break or
 # direction mark; a host or site seat takes no file; a file changed after it was taken is refused.
@@ -50,6 +50,8 @@ u crates/aibd/src/attach_file.rs '? != x.sha256 {' '?.is_empty() {' \
 u crates/aibd/src/attach_file.rs '    fit_chars(&fit(&s, NAME_MAX), SHOWN_MAX)' '    fit_chars(&fit(&s, NAME_MAX), NAME_MAX)' \
   attach_file::tests::a_long_name_never_reaches_the_seat_past_eighty_characters
 # AF12 a file just moved in is not known yet when the other upload prunes (afb95 L2; red on kept_file_pruned)
+# (afb95 REVIEW 9660667ec9 N2: this knife drops the insert; it cannot catch the insert moved after the rename, since the
+#  test's hook runs once both are done. The order is the comment on that line in keep_in.)
 u crates/aibd/src/attach_file.rs '    kept_lock().insert(id.to_owned(), k); // known first, then a file (L2)' '    drop(k);' \
   attach_file::tests::a_file_just_kept_is_never_taken_for_one_aibd_does_not_know
 # AF13 a file on its way into a seat is not marked in hand (aeb5c REVIEW-any-file L2; red on handed_file_pruned)
@@ -61,3 +63,6 @@ u crates/aibd/src/attach_file.rs '        x.handing = true; // in hand before it
 # AF15 a prune takes a file in hand (aeb5c L2; red on handed_file_pruned)
 u crates/aibd/src/attach_file.rs '            Some(x) if x.handing => continue,' '            Some(x) if x.handing && false => continue,' \
   attach_file::tests::a_file_in_hand_is_never_pruned_on_its_way_into_a_seat
+# AF16 a cut name ends on a dot or a space, which Windows drops (afb95 REVIEW 9660667ec9 N1; red on name_end_eaten)
+u crates/aibd/src/attach_file.rs "    let cut = cut.trim_end_matches(|c: char| c == '.' || c.is_whitespace());" '    let cut = cut.as_str();' \
+  attach_file::tests::a_cut_name_never_ends_on_a_dot_or_a_space

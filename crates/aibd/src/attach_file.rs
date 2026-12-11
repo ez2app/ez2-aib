@@ -263,7 +263,13 @@ pub fn clean_name(raw: &str) -> String {
     if device {
         s.insert(0, '_');
     }
-    fit_chars(&fit(&s, NAME_MAX), SHOWN_MAX)
+    let cut = fit_chars(&fit(&s, NAME_MAX), SHOWN_MAX);
+    // afb95 REVIEW 9660667ec9 N1: a cut can end on '.' or a space, which Windows drops from a name
+    let cut = cut.trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+    if cut.is_empty() {
+        return "附件".to_owned();
+    }
+    cut.to_owned()
 }
 
 /// `s` in at most `max` characters, its extension (when short) kept.
@@ -1225,6 +1231,23 @@ mod tests {
             },
         );
         id
+    }
+
+    #[test]
+    fn a_cut_name_never_ends_on_a_dot_or_a_space() {
+        // afb95 REVIEW 9660667ec9 N1: Windows drops a trailing '.' or space from a name
+        for raw in [
+            format!("{}.{}", "a".repeat(79), "b".repeat(40)),
+            format!("{} {}", "a".repeat(79), "b".repeat(40)),
+            format!("{}. {}", "a".repeat(78), "b".repeat(40)),
+        ] {
+            let n = clean_name(&raw);
+            assert!(
+                !n.ends_with('.') && !n.ends_with(' ') && n.starts_with("aaa"),
+                "reason: name_end_eaten {n:?}"
+            );
+            assert!(n.chars().count() <= SHOWN_MAX, "{n}");
+        }
     }
 
     #[test]
