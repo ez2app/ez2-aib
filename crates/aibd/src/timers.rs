@@ -231,7 +231,7 @@ pub static DEV_FLOW_RESOURCE_WAIT: Timer = Timer::operation(
     "dev_flow.resource_wait",
     secs(300),
     secs(86_400),
-    "only while an AI Dev Flow task waits for disk space (等資源) or its queues need a look (3.4 其餘: a seat waiting, overheated, a turn to give): its own thread, each round one operation to the nearest end, a task coming or going or a queue act wakes it; every 5 min it checks the space and the queues with the thermal guard's last round (no model, no network; a turn or a stop ask is one note to that seat); at 24 h on the wall clock a space wait turns to 等你按, a queue wait is asked at 30 min; nothing waiting, no thread (5b560 12-11; 18992 r1 L1; 做法 r3 §2-§4)",
+    "only while an AI Dev Flow task waits for disk space (等資源) or its queues need a look (3.4 其餘: a seat waiting, overheated, a turn to give): its own thread, each round one operation to the nearest end, a task coming or going or a queue act wakes it; every 5 min it checks the space and the queues with the thermal guard's last round (no model, no network; a turn or a stop ask is one note to that seat); at 24 h on the wall clock a space wait turns to 等你按, a queue wait is asked at 30 min; a turn held long with someone waiting is told to the coordinators once, the round ending at its line (3.4.5: the same `held_due` the queues decide on, none while overheated or nobody waits); nothing waiting, no thread (5b560 12-11; 18992 r1 L1; 做法 r3 §2-§4)",
 );
 
 /// AI Dev Flow (FLOW 1.1 做法 r2 第 4 節 L2): the running work spans' last_alive.

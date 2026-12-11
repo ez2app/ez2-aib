@@ -33,6 +33,13 @@
 //! - **30 minutes** (§4): a seat waiting 30 minutes in a queue (heat or turn) is asked once:
 //!   `dev_flow.ask` with three answers, 繼續等 / 換機器 (kept, 第二版) / 清哪些; an answer starts
 //!   another 30 minutes.
+//! - **Held long** (3.4.5 做法 r2; 5b560 D1-A): a turn held [`held_after`] its queue's median
+//!   (30 minutes at least) while someone waits on it is a `held_long` row, its id the turn's own
+//!   ([`held_id`]), and one note to each seat on the coordinator list but the holder and those
+//!   stopped; nobody on it, only the page marks it, and the person is never asked. The page or
+//!   a coordinator seat may let it go (`dev_flow_queue_let_go`): its place goes, the next one
+//!   gets the turn, the seat is told; its AI is not stopped and its folder not touched. The
+//!   check and the write are one transaction of the file ([`FlowDb::let_go_in_one`]).
 //!
 //! Counted only what passes through AIB: another program on the machine, CI, or the person's own
 //! use is not seen (the page says so). Ids and numbers only in events and notes (R32); the page
@@ -54,11 +61,12 @@ use crate::dev_flow_resource::{IsOn, Watcher};
 use crate::dev_flow_steps::Call;
 use crate::dev_flow_time::{kind_of, Keeper, SpanAt, Wall};
 use crate::guard::Caller;
-use aib_core::flowrec::event::ASK;
+use aib_core::flowrec::event::{ASK, QUEUE_LET_GO};
 use aib_core::flowrec::{utc_ms, SpanKind};
 use aib_store::flow::{
-    BypassRow, CleanListRow, CleanupRow, FlowDb, QueueRow, ReqKey, Role, Wrote, Q_ANSWERED,
-    Q_ASKED, Q_JOIN, Q_LEAVE, Q_RELEASE, Q_STOP_ASKED, Q_TURN, Q_URGENT,
+    BypassRow, CleanListRow, CleanupRow, FlowDb, LetGoSeen, QueueRow, ReqKey, Role, Wrote,
+    Q_ANSWERED, Q_ASKED, Q_HELD_LONG, Q_JOIN, Q_LEAVE, Q_LET_GO, Q_RELEASE, Q_STOP_ASKED, Q_TURN,
+    Q_URGENT,
 };
 use aib_store::{NewEvent, Store};
 use axum::http::StatusCode;
@@ -84,13 +92,16 @@ pub const WAIT_ANSWER: &str = "dev_flow_wait_answer";
 pub const CLEAN_LIST: &str = "dev_flow_cleanup_list";
 /// The person confirms a list: cleaned now (page only, 3.4.4).
 pub const CLEAN_CONFIRM: &str = "dev_flow_cleanup_confirm";
+/// A turn held long is let go (the page, or a seat on the coordinator list; 3.4.5).
+pub const LET_GO: &str = "dev_flow_queue_let_go";
 /// The acts of this module the built-in page sends (for `seat_input::PAGE_ACTS`).
-pub const PAGE_ACTS: [&str; 5] = [
+pub const PAGE_ACTS: [&str; 6] = [
     QUEUE_URGENT,
     COORDINATORS_SET,
     WAIT_ANSWER,
     CLEAN_LIST,
     CLEAN_CONFIRM,
+    LET_GO,
 ];
 
 /// A machine's build queue.
@@ -118,6 +129,21 @@ pub const MEDIAN_LEAST: usize = 3;
 pub const MEDIAN_LAST: usize = 50;
 /// How many bypasses the read shows.
 pub const BYPASS_SHOWN: u32 = 20;
+/// 3.4.5: a turn is held long after this many minutes at least (with no median yet, this)…
+pub const HELD_LEAST_MIN: i64 = 30;
+/// …or this many times its queue's median, when that is longer.
+pub const HELD_MEDIANS: i64 = 2;
+/// The send keys: a held turn's note to a coordinator (`<held id>:<seat>`, 18992 r1 L1: one a
+/// seat) and a let_go's to the seat let go (`<let_go id>`).
+pub const HELD_KEY_PREFIX: &str = "flow-heldlong:";
+pub const LETGO_KEY_PREFIX: &str = "flow-letgo:";
+/// How many turns let go the read shows.
+pub const LET_GO_SHOWN: usize = 20;
+/// The let_go's refusals: not on the coordinator list (403), `held` names no held_long aibd
+/// wrote (409), that turn is not held now (409).
+pub const NOT_COORDINATOR: &str = "not_coordinator";
+pub const NOT_HELD_LONG: &str = "not_held_long";
+pub const NOT_HOLDING_NOW: &str = "not_holding_now";
 /// The answers to a 30-minute wait.
 pub const WAIT_MORE: &str = "wait_more";
 pub const OTHER_HOST: &str = "other_host";
@@ -255,6 +281,12 @@ pub struct Place {
     pub asked: bool,
     /// The wall clock its wait (or its turn) began, or the last answer.
     pub since_ms: i64,
+    /// The wall clock its turn began (the turn row's; 3.4.5 counts from it, never `since_ms`).
+    pub turn_ms: i64,
+    /// The id of the turn row it holds, read back from the file (none while it waits).
+    pub turn_id: Option<String>,
+    /// The held_long row of the turn it holds, once written (3.4.5).
+    pub held: Option<String>,
     /// What the AI said of the machine when it joined (AI 說的).
     pub said: Option<String>,
     seq: usize,
@@ -321,6 +353,9 @@ impl Queues {
                 stop_asked: false,
                 asked: false,
                 since_ms: r.at_ms,
+                turn_ms: 0,
+                turn_id: None,
+                held: None,
                 said: r.said.clone(),
                 seq,
             }),
@@ -328,6 +363,7 @@ impl Queues {
                 // asked to stop for an urgent task: it stands first again
                 let p = &mut self.places[i];
                 (p.turn, p.stop_asked, p.front, p.since_ms) = (false, false, true, r.at_ms);
+                (p.turn_id, p.held) = (None, None);
             }
             (Q_LEAVE | Q_RELEASE, Some(i)) => {
                 self.places.remove(i);
@@ -335,12 +371,25 @@ impl Queues {
             (Q_STOP_ASKED, Some(i)) => self.places[i].stop_asked = true,
             (Q_TURN, Some(i)) => {
                 let p = &mut self.places[i];
+                (p.turn_ms, p.turn_id, p.held) = (r.at_ms, Some(r.id.clone()), None);
                 (p.turn, p.asked, p.since_ms) = (true, false, r.at_ms);
             }
             (Q_ASKED, Some(i)) => self.places[i].asked = true,
             (Q_ANSWERED, Some(i)) => {
                 let p = &mut self.places[i];
                 (p.asked, p.since_ms) = (false, r.at_ms);
+            }
+            // 3.4.5: the held_long of the turn it holds now (its id is that turn's)
+            (Q_HELD_LONG, Some(i)) => {
+                let p = &mut self.places[i];
+                if p.turn_id.as_deref().is_some_and(|t| held_id(t) == r.id) {
+                    p.held = Some(r.id.clone());
+                }
+            }
+            // 3.4.5 (18992 r1 N3a): let go, its place goes as a release's does, asked to stop or
+            // not (it does not stand first again)
+            (Q_LET_GO, Some(i)) => {
+                self.places.remove(i);
             }
             (Q_URGENT, _) => {
                 let waiting = self.places.iter_mut().filter(|p| !p.turn);
@@ -418,6 +467,58 @@ pub enum Move {
     Turn(String),
     /// The seat waited 30 minutes: the person is asked.
     Ask(String),
+    /// The seat's turn is held long with someone waiting: the coordinators are told (3.4.5).
+    HeldLong(String),
+}
+
+/// A held_long row's id: its turn's id with `held_` after the prefix (`dfq_held_<hex>`, 25
+/// characters), so a turn has one at most (the file's key); an id [`id_ok`] takes (18992 r2
+/// N1: no `:`).
+pub fn held_id(turn: &str) -> String {
+    let rest = turn.strip_prefix(QUEUE_ID_PREFIX).unwrap_or(turn);
+    format!("{QUEUE_ID_PREFIX}held_{rest}")
+}
+
+/// 3.4.5 §1: how long a turn is held before it is held long, in milliseconds: [`HELD_MEDIANS`]
+/// times its queue's median (whole minutes, [`medians`]), [`HELD_LEAST_MIN`] at least, and that
+/// alone with no median yet (18992 r1 N4).
+pub fn held_after(median: Option<i64>) -> i64 {
+    let mins = median.map_or(HELD_LEAST_MIN, |m| m.saturating_mul(HELD_MEDIANS));
+    mins.max(HELD_LEAST_MIN).saturating_mul(60_000)
+}
+
+/// The places waiting on `p`'s turn: its queue's, and for a merge its machine's build queue's
+/// too (18992 r1 N2: a merge's turn holds both).
+fn waiting_on(q: &Queues, p: &Place) -> usize {
+    let also = (p.lane == MERGE).then(|| (BUILD.to_owned(), p.host.clone()));
+    q.waiting(&p.queue()).len() + also.map_or(0, |b| q.waiting(&b).len())
+}
+
+/// 3.4.5 §1 (18992 r1 L3): the turns to tell the coordinators of, each `(seat, when)`: a turn
+/// read back from the file (not one this plan gives) and not told of yet, its machine not
+/// overheated, someone waiting on it ([`waiting_on`]), due [`held_after`] its own queue's median
+/// after the turn began (`turn_ms`). [`plan`] tells those due now and [`Watcher::due`] wakes at
+/// the first: one function, so the two never differ.
+pub fn held_due(
+    q: &Queues,
+    mins: &BTreeMap<QueueKey, i64>,
+    hot: &dyn Fn(&str) -> bool,
+) -> Vec<(String, i64)> {
+    let mut due = Vec::new();
+    for p in q.places.iter().filter(|p| p.turn && p.turn_id.is_some()) {
+        if p.held.is_some() {
+            continue;
+        }
+        if hot(&p.host) {
+            continue;
+        }
+        if waiting_on(q, p) == 0 {
+            continue;
+        }
+        let after = held_after(mins.get(&p.queue()).copied());
+        due.push((p.seat.clone(), p.turn_ms.saturating_add(after)));
+    }
+    due
 }
 
 /// The moves the queues need now (pure, 15A's order): the places of stopped seats go; then each
@@ -425,9 +526,11 @@ pub enum Move {
 /// merge only when its machine's build queue is free too; a build not while a merge waits on
 /// its machine, 18992 M1), or asks the holder to stop once when
 /// the next one is urgent and the holder is not; overheated, neither (aeb5c L2). Then each seat
-/// waiting 30 minutes and not asked yet is asked.
+/// waiting 30 minutes and not asked yet is asked, and each turn [`held_due`] now is told of
+/// (3.4.5; `mins` the queues' [`medians`]).
 pub fn plan(
     q: &Queues,
+    mins: &BTreeMap<QueueKey, i64>,
     hot: &dyn Fn(&str) -> bool,
     gone: &dyn Fn(&str, &str) -> bool,
     now: i64,
@@ -480,11 +583,16 @@ pub fn plan(
             moves.push(Move::Ask(p.seat.clone()));
         }
     }
+    for (seat, at) in held_due(&q, mins, hot) {
+        if now >= at {
+            moves.push(Move::HeldLong(seat));
+        }
+    }
     moves
 }
 
 /// The minutes the finished turns of each queue took, middle value of its last [`MEDIAN_LAST`];
-/// none under [`MEDIAN_LEAST`].
+/// none under [`MEDIAN_LEAST`]. A turn let go is not counted (3.4.5).
 pub fn medians(rows: &[QueueRow]) -> BTreeMap<QueueKey, i64> {
     let mut held: BTreeMap<String, (QueueKey, i64)> = BTreeMap::new();
     let mut took: BTreeMap<QueueKey, Vec<i64>> = BTreeMap::new();
@@ -493,8 +601,11 @@ pub fn medians(rows: &[QueueRow]) -> BTreeMap<QueueKey, i64> {
             Q_TURN => {
                 held.insert(r.seat.clone(), (queue_of_row(r), r.at_ms));
             }
-            Q_LEAVE | Q_RELEASE => {
-                if let Some((key, from)) = held.remove(&r.seat) {
+            // 3.4.5 (18992 r1 N3b): a turn let go ends too, but its length is not counted (long
+            // turns let go would raise the line the next ones are held long at)
+            Q_LEAVE | Q_RELEASE | Q_LET_GO => {
+                let counted = r.kind != Q_LET_GO;
+                if let Some((key, from)) = held.remove(&r.seat).filter(|_| counted) {
                     let mins = r.at_ms.saturating_sub(from) / 60_000;
                     let last = took.entry(key).or_default();
                     last.push(mins);
@@ -580,6 +691,10 @@ pub struct Queue {
     one: Mutex<()>,
     /// One cleaning at a time (a list is confirmed once).
     cleaning: Mutex<()>,
+    /// Tests only (afb95 r2 N1, aeb5c r2 N1): run inside a let_go's transaction, after its check
+    /// and before its write.
+    #[cfg(test)]
+    between: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 static QUEUE: OnceLock<Arc<Queue>> = OnceLock::new();
@@ -760,6 +875,8 @@ impl Queue {
             cooling: Mutex::new(Cooling::default()),
             one: Mutex::new(()),
             cleaning: Mutex::new(()),
+            #[cfg(test)]
+            between: Mutex::new(None),
         })
     }
 
@@ -829,10 +946,12 @@ impl Queue {
         let hot = self.hot(timer);
         // another write between the read and this one: worked out again (three times at most)
         for _ in 0..3 {
-            let q = Queues::of(&self.db.queue_events()?);
+            let read = self.db.queue_events()?;
+            let q = Queues::of(&read);
+            let mins = medians(&read);
             let now = (self.wall)();
             let is_hot = |h: &str| hot && h == LOCAL_HOST;
-            let moves = plan(&q, &is_hot, &*self.gone, now);
+            let moves = plan(&q, &mins, &is_hot, &*self.gone, now);
             if moves.is_empty() {
                 return Ok(0);
             }
@@ -843,14 +962,23 @@ impl Queue {
                     Move::StopAsk(s) => (s, Q_STOP_ASKED),
                     Move::Turn(s) => (s, Q_TURN),
                     Move::Ask(s) => (s, Q_ASKED),
+                    Move::HeldLong(s) => (s, Q_HELD_LONG),
                 };
                 if let Some(p) = q.place(seat) {
-                    rows.push(self.row(p, kind, AIBD)?);
+                    let mut row = self.row(p, kind, AIBD)?;
+                    // 3.4.5 (18992 r1 N1, r2 N1): the turn's own id, so one a turn
+                    if let (Move::HeldLong(_), Some(turn)) = (m, &p.turn_id) {
+                        row.id = held_id(turn);
+                    }
+                    rows.push(row);
                 }
             }
             if self.db.add_queue_events(rows.clone(), q.last.clone())? {
                 for r in &rows {
                     self.after(r, hot);
+                    if r.kind == Q_HELD_LONG {
+                        self.tell_held(r, &q);
+                    }
                 }
                 self.poke();
                 return Ok(rows.len());
@@ -888,6 +1016,104 @@ impl Queue {
             }
             _ => {}
         }
+    }
+
+    /// 3.4.5 §2: a turn held long (`r`, its held_long row; `q` the queues it was decided on),
+    /// told to each seat on the coordinator list in force (the page's) but the holder, each under
+    /// its own key (18992 r1 L1). A seat on it that stopped or is archived is skipped, not
+    /// retried, and nobody else told in its place (aeb5c r2 N2). Nobody left: nobody is told and
+    /// the person is not asked (5b560 D1-A); the page marks the turn. Ids and numbers only (R32),
+    /// and words that leave the choice to the coordinator (afb95 r1 N3).
+    fn tell_held(&self, r: &QueueRow, q: &Queues) {
+        let Some(p) = q.place(&r.seat).filter(|p| p.turn) else {
+            return;
+        };
+        let list = match self.db.coordinators() {
+            Ok(l) => l,
+            Err(e) => {
+                tracing::warn!(error = %e, "dev-flow: a held turn not told");
+                return;
+            }
+        };
+        let others = list.into_iter().filter(|s| *s != r.seat);
+        let to: Vec<String> = others.filter(|s| !(self.gone)(s.as_str(), "")).collect();
+        if to.is_empty() {
+            return;
+        }
+        let ids = seat_ok(&r.seat) && id_ok(&r.task) && host_ok(&r.host) && id_ok(&r.id);
+        if !ids {
+            return;
+        }
+        let min = r.at_ms.saturating_sub(p.turn_ms).max(0) / 60_000;
+        let task = &r.task;
+        let text = format!(
+            "{} 隊(機器 {})的輪由 {} 持了 {min} 分(任務 {task}),有 {} 席在等。\
+             可以放掉(dev_flow_queue_let_go,held={}),或繼續等。",
+            r.lane, r.host, r.seat, waiting_on(q, p), r.id
+        );
+        for s in to {
+            let key = format!("{HELD_KEY_PREFIX}{}:{s}", r.id);
+            self.call.note(&s, &text, &key);
+        }
+    }
+
+    /// 3.4.5 (18992 r1 L2): at aibd's start and when the plugin is switched on (where 31t's
+    /// made_again is), each held_long aibd wrote of a turn still held is told again: each key
+    /// is sent once (`flow_send`), so a seat told before is not told twice and one whose note a
+    /// stop lost (written, not sent) gets it now. How many turns were told of.
+    pub fn held_again(&self) -> usize {
+        if !(self.on)() {
+            return 0;
+        }
+        let read = match self.db.queue_events() {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::warn!(error = %e, "dev-flow: the held turns not told again");
+                return 0;
+            }
+        };
+        let q = Queues::of(&read);
+        let mut n = 0;
+        let aibd_held = |r: &&QueueRow| r.kind == Q_HELD_LONG && r.wrote_by == AIBD;
+        for r in read.iter().filter(aibd_held) {
+            let this_turn = |p: &Place| p.held.as_deref() == Some(r.id.as_str());
+            if q.place(&r.seat).is_some_and(this_turn) {
+                self.tell_held(r, &q);
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// A let_go written (`r`, held `held_min` minutes): `dev_flow.queue.let_go` with the queue,
+    /// the seat let go, who (`page` or the seat), the task and the minutes, nothing else (afb95
+    /// r1 L1); and one note to the seat let go. Its AI is not stopped, its folder not touched.
+    fn let_go_said(&self, r: &QueueRow, held_min: i64) {
+        let payload = json!({
+            "lane": r.lane,
+            "host": r.host,
+            "held_seat": r.seat,
+            "by": r.wrote_by,
+            "task": r.task,
+            "held_min": held_min,
+        });
+        let id = format!("dev-flow:queue:{}", r.id);
+        self.append(id, QUEUE_LET_GO, &r.at, payload);
+        let ids = seat_ok(&r.seat) && id_ok(&r.task) && host_ok(&r.host);
+        if !ids {
+            return;
+        }
+        let by = if r.wrote_by == "page" {
+            "本人(頁面)"
+        } else {
+            r.wrote_by.as_str()
+        };
+        let text = format!(
+            "你在 {} 隊(機器 {})的輪被 {by} 放掉了,要再用請重新排隊(dev_flow_queue_join)。",
+            r.lane, r.host
+        );
+        let key = format!("{LETGO_KEY_PREFIX}{}", r.id);
+        self.call.note(&r.seat, &text, &key);
     }
 
     /// The 3.4.0 timer looks again (a seat came or went, a wait was answered).
@@ -1038,8 +1264,10 @@ impl Queue {
                 json!({
                     "seat_id": h.seat,
                     "item_id": h.task,
-                    "held_min": minutes(h.since_ms),
+                    "held_min": minutes(h.turn_ms),
                     "stop_asked": h.stop_asked,
+                    "held_long": h.held.is_some(),
+                    "held_id": h.held,
                 })
             });
             let mut waiting = Vec::new();
@@ -1074,6 +1302,9 @@ impl Queue {
         }
         let shown = self.db.bypasses(BYPASS_SHOWN)?;
         let bypass: Vec<Value> = shown.iter().map(bypass_json).collect();
+        // 3.4.5 (afb95 r1 L1): the last turns let go, and who let each go
+        let lets = rows.iter().rev().filter(|r| r.kind == Q_LET_GO);
+        let let_go: Vec<Value> = lets.take(LET_GO_SHOWN).map(let_go_json).collect();
         Ok(json!({
             "heat": read.json(hot),
             "others": "cannot_check",
@@ -1082,6 +1313,7 @@ impl Queue {
             "cool_after_max_min": 10,
             "queues": queues,
             "bypass": bypass,
+            "let_go": let_go,
             "coordinators": self.db.coordinators()?,
         }))
     }
@@ -1103,14 +1335,27 @@ fn bypass_json(b: &BypassRow) -> Value {
     json!({ "seat_id": b.seat, "class": b.class, "item_id": b.task, "at": b.at })
 }
 
+/// A turn let go as the read shows it: the seat, its task, the queue, who (`page` or the seat).
+fn let_go_json(r: &QueueRow) -> Value {
+    json!({
+        "seat_id": r.seat,
+        "item_id": r.task,
+        "lane": r.lane,
+        "host": r.host,
+        "by": r.wrote_by,
+        "at": r.at,
+    })
+}
+
 /// The queues ride the 3.4.0 timer (no timer of their own, R13): it runs while a seat waits
-/// in an overheated queue or a 30-minute ask is due.
+/// in an overheated queue, a 30-minute ask is due or a turn will be held long (3.4.5).
 impl Watcher for Queue {
     fn due(&self) -> Option<i64> {
         if !(self.on)() {
             return None;
         }
-        let q = Queues::of(&self.db.queue_events().ok()?);
+        let rows = self.db.queue_events().ok()?;
+        let q = Queues::of(&rows);
         let waiting: Vec<&Place> = q.places.iter().filter(|p| !p.turn).collect();
         let ask = waiting
             .iter()
@@ -1121,7 +1366,15 @@ impl Watcher for Queue {
         // overheated: ticked every 5 minutes for the cooling reads, a day at most a round
         let day = (self.wall)().saturating_add(crate::dev_flow_resource::WAIT_MAX_MS);
         let cool = hot.then_some(day);
-        [ask, cool].into_iter().flatten().min()
+        // 3.4.5 (18992 r1 L3): the first turn to be held long, by plan's own held_due
+        let hot_now = lock(&self.cooling).hot;
+        let is_hot = |h: &str| hot_now && h == LOCAL_HOST;
+        let mins = medians(&rows);
+        let held = held_due(&q, &mins, &is_hot)
+            .into_iter()
+            .map(|(_, at)| at)
+            .min();
+        [ask, cool, held].into_iter().flatten().min()
     }
 
     fn wake(&self) -> bool {
@@ -1147,10 +1400,11 @@ pub enum QueueAct {
     WaitAnswer,
     CleanList,
     CleanConfirm,
+    LetGo,
 }
 
 impl QueueAct {
-    pub const ALL: [QueueAct; 7] = [
+    pub const ALL: [QueueAct; 8] = [
         QueueAct::Join,
         QueueAct::Leave,
         QueueAct::Urgent,
@@ -1158,6 +1412,7 @@ impl QueueAct {
         QueueAct::WaitAnswer,
         QueueAct::CleanList,
         QueueAct::CleanConfirm,
+        QueueAct::LetGo,
     ];
 
     pub fn name(self) -> &'static str {
@@ -1169,6 +1424,7 @@ impl QueueAct {
             QueueAct::WaitAnswer => WAIT_ANSWER,
             QueueAct::CleanList => CLEAN_LIST,
             QueueAct::CleanConfirm => CLEAN_CONFIRM,
+            QueueAct::LetGo => LET_GO,
         }
     }
 
@@ -1266,6 +1522,16 @@ struct CleanConfirmBody {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct LetGoBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    /// The held_long row's id (`held_id` of the GET's holder).
+    held: String,
+    idem_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WaitAnswerBody {
     #[serde(rename = "type")]
     _kind: String,
@@ -1281,6 +1547,7 @@ const COORDINATORS_TAKES: &str = "type, seats, idem_key";
 const WAIT_ANSWER_TAKES: &str = "type, task, word, idem_key";
 const CLEAN_LIST_TAKES: &str = "type, seat_id, idem_key";
 const CLEAN_CONFIRM_TAKES: &str = "type, list_id, idem_key";
+const LET_GO_TAKES: &str = "type, held, idem_key";
 
 /// A machine's name: 1-[`HOST_MAX`] letters, digits, `.`, `_` or `-`.
 pub fn host_ok(s: &str) -> bool {
@@ -1383,6 +1650,7 @@ pub(crate) fn answer(
             "a seat takes and leaves its own place in a queue",
         )),
         (QueueAct::Urgent, _) => urgent_answer(q, by, body, now),
+        (QueueAct::LetGo, _) => let_go_answer(q, by, body, now),
         (QueueAct::CoordinatorsSet, By::Page(k)) => coordinators_answer(q, k, body, now),
         (QueueAct::WaitAnswer, By::Page(k)) => wait_answer(q, k, body, now),
         (QueueAct::CoordinatorsSet | QueueAct::WaitAnswer, By::Seat(_)) => Err(forbidden(
@@ -1567,6 +1835,88 @@ fn urgent_answer(q: &Queue, by: &By, body: &Value, now: &str) -> Said {
     q.settle(false).map_err(failed)?;
     let v = json!({ "item_id": b.task, "urgent": true, "by": marker });
     keep(&q.db, key, v)
+}
+
+/// 3.4.5 §3: the page or a seat on the coordinator list lets the turn `held` names go. The
+/// list, the held_long (aibd's: afb95 r1 N1) and the turn still held are checked and the
+/// let_go written in one transaction of the file (afb95 r1 N2); then the next one gets the
+/// turn, the seat let go is told and `dev_flow.queue.let_go` says who. Nothing is stopped.
+fn let_go_answer(q: &Queue, by: &By, body: &Value, now: &str) -> Said {
+    let b: LetGoBody = parse(body, LET_GO_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.held) {
+        return Err(bad("invalid_request", "held is an id"));
+    }
+    let key = key_of(&by.key(), b.idem_key, body_sha(body), now);
+    if let Some(first) = answered_before(&q.db, &key)? {
+        return first;
+    }
+    let (marker, seat) = match by {
+        By::Page(_) => ("page".to_owned(), None),
+        By::Seat(s) => (s.clone(), Some(s.clone())),
+    };
+    let (at_ms, at) = q.now().map_err(failed)?;
+    let id = crate::sessions::new_id(QUEUE_ID_PREFIX).map_err(|_| not_finished())?;
+    #[cfg(test)]
+    let between = lock(&q.between).take();
+    let wrote_by = marker.clone();
+    let decide = move |seen: &LetGoSeen| -> Result<(QueueRow, i64), &'static str> {
+        if let Some(s) = &seat {
+            if !seen.coordinators.iter().any(|c| c == s) {
+                return Err(NOT_COORDINATOR);
+            }
+        }
+        let aibd_wrote = |h: &&QueueRow| h.kind == Q_HELD_LONG && h.wrote_by == AIBD;
+        let Some(h) = seen.held.as_ref().filter(aibd_wrote) else {
+            return Err(NOT_HELD_LONG);
+        };
+        let qs = Queues::of(&seen.rows);
+        let same = |p: &&Place| p.turn && p.held.as_deref() == Some(h.id.as_str());
+        let Some(p) = qs.places.iter().find(same) else {
+            return Err(NOT_HOLDING_NOW);
+        };
+        let row = QueueRow {
+            id,
+            kind: Q_LET_GO.to_owned(),
+            lane: p.lane.clone(),
+            host: p.host.clone(),
+            project: p.project.clone(),
+            task: p.task.clone(),
+            seat: p.seat.clone(),
+            urgent: p.urgent,
+            said: None,
+            word: None,
+            wrote_by,
+            at_ms,
+            at,
+        };
+        let held_min = at_ms.saturating_sub(p.turn_ms).max(0) / 60_000;
+        #[cfg(test)]
+        if let Some(f) = between {
+            f();
+        }
+        Ok((row, held_min))
+    };
+    let held = b.held.clone();
+    let got = q.db.let_go_in_one(held, decide);
+    let (row, held_min) = got.map_err(read_failed)?.map_err(let_go_refused)?;
+    q.let_go_said(&row, held_min);
+    q.poke();
+    q.settle(false).map_err(failed)?;
+    let v = json!({ "let_go": row.id, "seat_id": row.seat, "item_id": row.task, "by": marker });
+    keep(&q.db, key, v)
+}
+
+/// A let_go's refusal as the act answers it.
+fn let_go_refused(code: &'static str) -> Refused {
+    if code == NOT_COORDINATOR {
+        let why = "only the page or a coordinator seat lets a turn go";
+        return forbidden(NOT_COORDINATOR, why);
+    }
+    if code == NOT_HELD_LONG {
+        return conflict(NOT_HELD_LONG, "held names no turn aibd marked held long");
+    }
+    conflict(NOT_HOLDING_NOW, "that turn is not held now")
 }
 
 fn coordinators_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said {
@@ -1904,14 +2254,30 @@ mod tests {
     /// A string no record may keep (aeb5c M1: a command may carry a token).
     const SECRET: &str = "TOKEN_q7zz_unique_9ad07";
 
-    /// The flow's notes, kept instead of sent.
+    /// The flow's notes, kept instead of sent. A held turn's note goes once a key, as
+    /// `flow_send` does by (its owner, the key) (18992 r1 L1: a stand-in that only records would
+    /// pass a key with no seat); the other keys are recorded each time, so a second send shows.
+    /// Muted, a note is lost as a stop loses it (written, never sent).
     #[derive(Default)]
-    struct Notes(Mutex<Vec<(String, String, String)>>);
+    struct Notes(Mutex<Vec<(String, String, String)>>, AtomicBool);
 
     impl Call for Notes {
         fn note(&self, seat: &str, text: &str, key: &str) {
+            if self.1.load(Ordering::SeqCst) {
+                return;
+            }
+            let mut sent = lock(&self.0);
+            let once = key.starts_with(HELD_KEY_PREFIX);
+            if once && sent.iter().any(|n| n.2 == key) {
+                return;
+            }
             let n = (seat.to_owned(), text.to_owned(), key.to_owned());
-            lock(&self.0).push(n);
+            sent.push(n);
+        }
+
+        fn sent_to(&self, key: &str) -> Option<String> {
+            let sent = lock(&self.0);
+            sent.iter().find(|n| n.2 == key).map(|n| n.0.clone())
         }
     }
 
@@ -2202,6 +2568,91 @@ mod tests {
             let body = json!({ "type": COORDINATORS_SET, "seats": seats, "idem_key": k });
             ok(self.page(&body));
         }
+
+        /// The held_long rows, in the order written.
+        fn held_rows(&self) -> Vec<QueueRow> {
+            let rows = self.db.queue_events().expect("rows");
+            rows.into_iter().filter(|r| r.kind == Q_HELD_LONG).collect()
+        }
+
+        /// The id of `seat`'s last turn row.
+        fn turn_row(&self, seat: &str) -> String {
+            let rows = self.db.queue_events().expect("rows");
+            let mine = |r: &QueueRow| r.kind == Q_TURN && r.seat == seat;
+            let turns = rows.into_iter().filter(mine);
+            turns.last().expect("a turn").id
+        }
+
+        /// The texts of the notes to `seat` under keys beginning `key_head`.
+        fn texts_to(&self, seat: &str, key_head: &str) -> Vec<String> {
+            let n = lock(&self.notes.0);
+            let to = |x: &&(String, String, String)| x.0 == seat && x.2.starts_with(key_head);
+            n.iter().filter(to).map(|x| x.1.clone()).collect()
+        }
+
+        /// How many notes carry `key_head`, to anyone.
+        fn notes_with(&self, key_head: &str) -> usize {
+            let n = lock(&self.notes.0);
+            n.iter().filter(|x| x.2.starts_with(key_head)).count()
+        }
+
+        /// The payloads of the events of `kind`.
+        fn payloads(&self, kind: &str) -> Vec<Value> {
+            let all = self.store.events_after(0, 1000).expect("events");
+            let of = all.into_iter().filter(|e| e.event_type == kind);
+            of.map(|e| e.payload).collect()
+        }
+
+        /// A wait answer asked of the person about `item`.
+        fn asks_for(&self, item: &str) -> usize {
+            let asks = self.payloads(ASK);
+            asks.iter().filter(|p| p["item_id"] == item).count()
+        }
+
+        /// A holds the build turn from now, B waits behind it, 30 minutes pass and the queues
+        /// are looked at: A's turn is held long. Its held_long's id.
+        fn held_a(&self) -> String {
+            ok(self.seat(A, &join(A, "held-a")));
+            ok(self.seat(B, &join(B, "held-b")));
+            self.hands.pass(30 * MIN);
+            self.q.settle(true).expect("30");
+            let held = self.queues().place(A).and_then(|p| p.held.clone());
+            held.expect("reason: a_not_held_long")
+        }
+
+        /// From inside the next let_go, between its check and its write ([`Queue::between`]):
+        /// `change` made by another thread, waited for [`OTHER_WRITE_WAIT`]. Whether it landed
+        /// in that wait, and the thread to join once the let_go is done.
+        fn meanwhile(
+            &self,
+            change: impl FnOnce(&FlowDb) -> bool + Send + 'static,
+        ) -> (Arc<AtomicBool>, Arc<Mutex<Option<std::thread::JoinHandle<bool>>>>) {
+            let landed = Arc::new(AtomicBool::new(false));
+            let thread = Arc::new(Mutex::new(None));
+            let (l, t, db) = (Arc::clone(&landed), Arc::clone(&thread), Arc::clone(&self.db));
+            let hook = move || {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let other = std::thread::spawn(move || {
+                    let wrote = change(&db);
+                    let _ = tx.send(());
+                    wrote
+                });
+                // one bounded wait for the other write, not a timer (ADR 0005 named exception)
+                #[allow(clippy::disallowed_methods)]
+                let got = rx.recv_timeout(OTHER_WRITE_WAIT);
+                l.store(got.is_ok(), Ordering::SeqCst);
+                *lock(&t) = Some(other);
+            };
+            *lock(&self.q.between) = Some(Box::new(hook));
+            (landed, thread)
+        }
+    }
+
+    /// How long a test waits for another write made between a let_go's check and its write.
+    const OTHER_WRITE_WAIT: std::time::Duration = std::time::Duration::from_millis(1_000); // test
+
+    fn let_go(held: &str, k: &str) -> Value {
+        json!({ "type": LET_GO, "held": held, "idem_key": k })
     }
 
     /// §2: two seats join one after the other: the first has the turn (its note, its event),
@@ -3091,6 +3542,7 @@ mod tests {
                     QueueAct::WaitAnswer => WAIT_ANSWER_TAKES,
                     QueueAct::CleanList => CLEAN_LIST_TAKES,
                     QueueAct::CleanConfirm => CLEAN_CONFIRM_TAKES,
+                    QueueAct::LetGo => LET_GO_TAKES,
                 };
                 assert!(
                     takes.split(", ").any(|t| t == name),
@@ -3099,7 +3551,656 @@ mod tests {
                 fields += 1;
             }
         }
-        assert!(acts >= 7 && fields >= 21, "reason: doc_not_read");
+        assert!(acts >= 8 && fields >= 23, "reason: doc_not_read");
         assert!(crate::guard::ROUTES.contains(&crate::guard::DEV_FLOW_RESOURCES));
+    }
+
+    // ---- 3.4.5 持輪過久 (做法 r2 §7; 刀 knives-dev-flow-held-9ad07.sh, DHL) ----
+
+    /// §7-1 (aeb5c r1 L1, N1; 18992 r1 L1, N1, r2 N1): A waits 20 minutes behind C before its
+    /// turn, B waits behind A. Held 29 minutes (49 since A joined): nothing; 30: one held_long,
+    /// its id the turn's (one [`id_ok`] takes), written by aibd, and one note to each of the two
+    /// coordinators (the stand-in sends a key once, as `flow_send`). Looked at again, and aibd
+    /// started again: nothing more.
+    #[test]
+    fn a_turn_held_30_minutes_with_someone_waiting_tells_each_coordinator_once() {
+        let h = here();
+        h.coordinators(&[C, D], "k1");
+        ok(h.seat(C, &join(C, "c")));
+        ok(h.seat(A, &join(A, "a")));
+        h.hands.pass(20 * MIN);
+        ok(h.seat(C, &leave(C, "c2")));
+        assert!(h.turn(A));
+        ok(h.seat(B, &join(B, "b")));
+        h.hands.pass(29 * MIN);
+        h.q.settle(true).expect("29");
+        assert!(h.held_rows().is_empty(), "reason: told_before_30");
+        assert_eq!(h.notes_with(HELD_KEY_PREFIX), 0, "reason: told_before_30");
+        h.hands.pass(MIN);
+        h.q.settle(true).expect("30");
+        let held = h.held_rows();
+        assert_eq!(held.len(), 1, "reason: not_held_long_at_30");
+        let turn = h.turn_row(A);
+        assert_eq!(held[0].id, held_id(&turn), "reason: held_id_not_the_turn");
+        assert!(id_ok(&held[0].id), "reason: held_id_not_an_id");
+        assert_eq!(
+            (held[0].seat.as_str(), held[0].wrote_by.as_str()),
+            (A, AIBD)
+        );
+        let to_c = h.notes_to(C, HELD_KEY_PREFIX);
+        let to_d = h.notes_to(D, HELD_KEY_PREFIX);
+        assert_eq!(
+            (to_c, to_d),
+            (1, 1),
+            "reason: each_coordinator_not_told_once"
+        );
+        assert_eq!(h.events("dev_flow.queue.held_long"), 1);
+        h.hands.pass(MIN);
+        h.q.settle(true).expect("again");
+        let again = queue_of(&h.db, &h.store, &h.hands, &h.notes, &h.keeper);
+        again.settle(true).expect("restart");
+        assert_eq!(h.held_rows().len(), 1, "reason: held_long_twice");
+        assert_eq!(h.notes_with(HELD_KEY_PREFIX), 2, "reason: told_twice");
+    }
+
+    /// §7-2: held two hours with nobody waiting, nothing; B joins, and the join's own look tells.
+    #[test]
+    fn nobody_waiting_tells_nobody_until_someone_joins() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        ok(h.seat(A, &join(A, "a")));
+        h.hands.pass(120 * MIN);
+        h.q.settle(true).expect("2h");
+        assert!(h.held_rows().is_empty(), "reason: told_with_nobody_waiting");
+        assert_eq!(
+            h.notes_with(HELD_KEY_PREFIX),
+            0,
+            "reason: told_with_nobody_waiting"
+        );
+        ok(h.seat(B, &join(B, "b")));
+        assert_eq!(h.held_rows().len(), 1, "reason: join_did_not_tell");
+        assert_eq!(h.notes_to(D, HELD_KEY_PREFIX), 1);
+    }
+
+    /// §7-3 (18992 r1 N4): three turns of 40 minutes: the line is 80 (twice the median), not 30:
+    /// 79 nothing, 80 told.
+    #[test]
+    fn the_line_is_twice_the_median_when_that_is_longer() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        for k in ["1", "2", "3"] {
+            ok(h.seat(A, &join(A, &format!("a{k}"))));
+            h.hands.pass(40 * MIN);
+            ok(h.seat(A, &leave(A, &format!("l{k}"))));
+        }
+        let key = (BUILD.to_owned(), LOCAL_HOST.to_owned());
+        let mins = medians(&h.db.queue_events().expect("rows"));
+        assert_eq!(mins.get(&key), Some(&40));
+        ok(h.seat(A, &join(A, "a4")));
+        ok(h.seat(B, &join(B, "b")));
+        h.hands.pass(79 * MIN);
+        h.q.settle(true).expect("79");
+        assert!(h.held_rows().is_empty(), "reason: median_not_read");
+        h.hands.pass(MIN);
+        h.q.settle(true).expect("80");
+        assert_eq!(
+            h.held_rows().len(),
+            1,
+            "reason: not_told_at_twice_the_median"
+        );
+        assert_eq!(held_after(None), 30 * MIN);
+        assert_eq!(held_after(Some(10)), 30 * MIN, "reason: under_the_least");
+    }
+
+    /// §7-4 (5b560 D1-A): no coordinator: nobody is told and the person is not asked; the read
+    /// marks the holder held long with its held_long's id.
+    #[test]
+    fn no_coordinator_tells_nobody_and_asks_nobody() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        h.hands.pass(5 * MIN);
+        ok(h.seat(B, &join(B, "b")));
+        h.hands.pass(25 * MIN);
+        h.q.settle(true).expect("30");
+        let held = h.held_rows();
+        assert_eq!(held.len(), 1, "reason: not_marked");
+        assert_eq!(
+            h.notes_with(HELD_KEY_PREFIX),
+            0,
+            "reason: told_with_no_list"
+        );
+        assert_eq!(h.asks_for(task(A)), 0, "reason: person_asked");
+        assert_eq!(h.events(ASK), 0, "reason: person_asked");
+        let v = h.q.view().expect("view");
+        let holder = &v["queues"][0]["holder"];
+        assert_eq!(holder["held_long"], true, "reason: page_not_marked");
+        assert_eq!(holder["held_id"], json!(held[0].id), "reason: no_held_id");
+        assert_eq!(holder["held_min"], 30);
+    }
+
+    /// §7-5 (afb95 r1 L1, N1; aeb5c r1 L3): a seat not on the list is 403; the coordinator lets
+    /// A's turn go: B gets it, A is told and not stopped (no stop, its spans as they were),
+    /// `dev_flow.queue.let_go` carries the six fields and who, the read says who; sent again,
+    /// 409 `not_holding_now`.
+    #[test]
+    fn a_coordinator_lets_a_held_turn_go() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        h.work(A);
+        let held = h.held_a();
+        let kinds = h.kinds(A);
+        let by_c = h.seat(C, &let_go(&held, "c1"));
+        assert_eq!(
+            code(&by_c),
+            (StatusCode::FORBIDDEN, NOT_COORDINATOR.into()),
+            "reason: other_seat_let_go"
+        );
+        assert!(h.turn(A), "reason: other_seat_let_go");
+        let v = ok(h.seat(D, &let_go(&held, "d1")));
+        assert_eq!(v["by"], D);
+        assert!(h.turn(B), "reason: next_not_given_the_turn");
+        assert!(h.queues().place(A).is_none(), "reason: place_kept");
+        assert_eq!(h.notes_to(A, LETGO_KEY_PREFIX), 1, "reason: seat_not_told");
+        assert!(!stopped().contains(A), "reason: let_go_stopped_the_seat");
+        assert_eq!(h.kinds(A), kinds, "reason: work_touched");
+        assert_eq!(h.notes_to(A, "dev-flow:queue-stop:"), 0);
+        let ev = h.payloads(QUEUE_LET_GO);
+        assert_eq!(ev.len(), 1, "reason: no_let_go_event");
+        let keys: BTreeSet<&str> = ev[0]
+            .as_object()
+            .expect("object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let six = ["by", "held_min", "held_seat", "host", "lane", "task"];
+        assert_eq!(keys, BTreeSet::from(six), "reason: let_go_event_fields");
+        assert_eq!((&ev[0]["by"], &ev[0]["held_seat"]), (&json!(D), &json!(A)));
+        assert_eq!(
+            (&ev[0]["held_min"], &ev[0]["task"]),
+            (&json!(30), &json!(task(A)))
+        );
+        let read = h.q.view().expect("view");
+        assert_eq!(read["let_go"][0]["by"], D, "reason: read_without_by");
+        assert_eq!(read["let_go"][0]["seat_id"], A);
+        let again = h.seat(D, &let_go(&held, "d2"));
+        assert_eq!(
+            code(&again),
+            (StatusCode::CONFLICT, NOT_HOLDING_NOW.into()),
+            "reason: let_go_twice"
+        );
+    }
+
+    /// §7-5 (afb95 r1 N1): `held` must name a held_long aibd wrote: a turn's own row is 409
+    /// `not_held_long`, and so is a held_long another wrote (put in the file by hand here, as
+    /// nothing else writes one); no such row either.
+    #[test]
+    fn let_go_takes_only_a_held_long_aibd_wrote() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        ok(h.seat(A, &join(A, "a")));
+        ok(h.seat(B, &join(B, "b")));
+        let turn = h.turn_row(A);
+        let by_turn = h.seat(D, &let_go(&turn, "d1"));
+        assert_eq!(
+            code(&by_turn),
+            (StatusCode::CONFLICT, NOT_HELD_LONG.into()),
+            "reason: kind_not_checked"
+        );
+        let rows = h.db.queue_events().expect("rows");
+        let last = rows.last().map(|r| r.id.clone());
+        let p = h.queues().place(A).cloned().expect("a");
+        let mut forged = h.q.row(&p, Q_HELD_LONG, D).expect("row");
+        forged.id = held_id(&turn);
+        let put = h.db.add_queue_events(vec![forged.clone()], last);
+        assert!(put.expect("forged"));
+        let marked = h.queues().place(A).and_then(|p| p.held.clone());
+        assert_eq!(marked, Some(forged.id.clone()));
+        let by_forged = h.seat(D, &let_go(&forged.id, "d2"));
+        assert_eq!(
+            code(&by_forged),
+            (StatusCode::CONFLICT, NOT_HELD_LONG.into()),
+            "reason: wrote_by_not_checked"
+        );
+        assert!(h.turn(A), "reason: wrote_by_not_checked");
+        let none = h.page(&let_go("dfq_held_0011", "p1"));
+        assert_eq!(code(&none), (StatusCode::CONFLICT, NOT_HELD_LONG.into()));
+    }
+
+    /// §7-5 (aeb5c r1 L3): the turn `held` names is over: A left and joined again (it waits, a
+    /// new place), or the seat stopped and its place went: 409 `not_holding_now`, nothing let go.
+    #[test]
+    fn a_let_go_of_a_turn_no_longer_held_is_refused() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        let held = h.held_a();
+        ok(h.seat(A, &leave(A, "a2")));
+        assert!(h.turn(B));
+        ok(h.seat(A, &join(A, "a3")));
+        let later = h.seat(D, &let_go(&held, "d1"));
+        assert_eq!(
+            code(&later),
+            (StatusCode::CONFLICT, NOT_HOLDING_NOW.into()),
+            "reason: same_turn_not_checked"
+        );
+        assert!(
+            h.queues().place(A).is_some(),
+            "reason: same_turn_not_checked"
+        );
+        assert!(h.turn(B));
+        h.hands.pass(30 * MIN);
+        h.q.settle(true).expect("b 30");
+        let qs = h.queues();
+        let held_b = qs.place(B).and_then(|p| p.held.clone()).expect("b held");
+        lock(&h.hands.gone).insert(B.to_owned());
+        h.q.settle(false).expect("b gone");
+        assert!(h.queues().place(B).is_none());
+        let gone = h.seat(D, &let_go(&held_b, "d2"));
+        assert_eq!(code(&gone), (StatusCode::CONFLICT, NOT_HOLDING_NOW.into()));
+        assert!(
+            h.payloads(QUEUE_LET_GO).is_empty(),
+            "reason: let_go_written"
+        );
+    }
+
+    /// §7-6: the page lets a held turn go the same way; who is `page`, and the seat is told the
+    /// person did.
+    #[test]
+    fn the_page_lets_a_held_turn_go() {
+        let h = here();
+        let held = h.held_a();
+        let v = ok(h.page(&let_go(&held, "p1")));
+        assert_eq!(v["by"], "page");
+        assert!(h.turn(B), "reason: page_let_go_refused");
+        let ev = h.payloads(QUEUE_LET_GO);
+        assert_eq!(ev.len(), 1);
+        assert_eq!(ev[0]["by"], "page");
+        let told = h.texts_to(A, LETGO_KEY_PREFIX);
+        assert_eq!(told.len(), 1);
+        assert!(told[0].contains("本人(頁面)"), "reason: seat_not_told_who");
+    }
+
+    /// §7-7 (R32; afb95 r1 N3): the note is ids and numbers only (a task named with a string no
+    /// note may carry is told by its id) and leaves the choice: 或繼續等.
+    #[test]
+    fn the_held_note_is_ids_and_numbers_only() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        let it = NewItem {
+            id: "dfi_e".to_owned(),
+            project: "dfp_1".to_owned(),
+            parent: None,
+            name: SECRET.to_owned(),
+            how_to_test: "open it".to_owned(),
+            est_min: None,
+        };
+        let added = h.db.add_item(it, key("dfi_e"), |_| None, |_| String::new());
+        assert!(matches!(added.expect("item"), Wrote::New(_)));
+        let r = NewRole {
+            id: "dfr_dfi_e".to_owned(),
+            item: "dfi_e".to_owned(),
+            role: Role::Write,
+            seat: A.to_owned(),
+            active: true,
+            set_by: PAGE.to_owned(),
+            at: AT.to_owned(),
+        };
+        let named = h.db.assign(r, key("r-dfi_e"), |_| None, |_| String::new());
+        assert!(matches!(named.expect("role"), Wrote::New(_)));
+        let mut mine = join(A, "a");
+        mine["task"] = json!("dfi_e");
+        ok(h.seat(A, &mine));
+        ok(h.seat(B, &join(B, "b")));
+        h.hands.pass(30 * MIN);
+        h.q.settle(true).expect("30");
+        let held = h.held_rows();
+        assert_eq!(held.len(), 1);
+        let told = h.texts_to(D, HELD_KEY_PREFIX);
+        assert_eq!(told.len(), 1);
+        assert!(
+            !told[0].contains(SECRET),
+            "reason: note_carries_the_task_name"
+        );
+        let want = format!(
+            "build 隊(機器 local)的輪由 seat_a1 持了 30 分(任務 dfi_e),有 1 席在等。\
+             可以放掉(dev_flow_queue_let_go,held={}),或繼續等。",
+            held[0].id
+        );
+        assert_eq!(told[0], want, "reason: note_not_ids_and_numbers");
+        assert!(
+            !h.all_events().contains(SECRET),
+            "reason: event_carries_the_task_name"
+        );
+    }
+
+    /// §7-8 (18992 r1 L3): overheated, a turn past its line with someone waiting is not told
+    /// of, and the timer does not wake for it (B's 30-minute ask is the next).
+    #[test]
+    fn an_overheated_queue_tells_nobody_and_wakes_nobody() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        ok(h.seat(A, &join(A, "a")));
+        h.hands.pass(5 * MIN);
+        ok(h.seat(B, &join(B, "b")));
+        h.hands.heat(HOT);
+        h.hands.pass(26 * MIN);
+        h.q.settle(true).expect("hot");
+        assert!(h.held_rows().is_empty(), "reason: told_while_hot");
+        assert_eq!(h.notes_with(HELD_KEY_PREFIX), 0, "reason: told_while_hot");
+        assert_eq!(h.q.due(), Some(T0 + 35 * MIN), "reason: due_held_while_hot");
+    }
+
+    /// §7-9: the holder asked to stop for an urgent task is told of all the same.
+    #[test]
+    fn a_holder_asked_to_stop_is_told_of_all_the_same() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        ok(h.seat(A, &join(A, "a")));
+        ok(h.seat(B, &join(B, "b")));
+        ok(h.seat(C, &join(C, "c")));
+        ok(h.page(&urgent("dfi_c", "u1")));
+        assert!(h.queues().place(A).is_some_and(|p| p.stop_asked));
+        h.hands.pass(30 * MIN);
+        h.q.settle(true).expect("30");
+        assert_eq!(h.held_rows().len(), 1, "reason: stop_asked_not_told");
+        assert_eq!(h.notes_to(D, HELD_KEY_PREFIX), 1);
+    }
+
+    /// §7-10: the holder on the list is not told of itself, the others are; the holder alone
+    /// on it, nobody is, and the page marks it.
+    #[test]
+    fn a_holder_on_the_list_is_not_told_of_itself() {
+        let h = here();
+        h.coordinators(&[A, D], "k1");
+        let _ = h.held_a();
+        assert_eq!(h.notes_to(A, HELD_KEY_PREFIX), 0, "reason: holder_told");
+        assert_eq!(h.notes_to(D, HELD_KEY_PREFIX), 1);
+        let h = here();
+        h.coordinators(&[A], "k1");
+        let held = h.held_a();
+        assert_eq!(h.notes_with(HELD_KEY_PREFIX), 0, "reason: holder_told");
+        let v = h.q.view().expect("view");
+        assert_eq!(v["queues"][0]["holder"]["held_id"], json!(held));
+    }
+
+    /// §7-11 (aeb5c r1 L3): A leaves, B gets the turn and holds it 30 minutes with C waiting: told
+    /// again, under another held_long (B's turn's).
+    #[test]
+    fn the_next_turn_held_long_is_told_again() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        let first = h.held_a();
+        ok(h.seat(C, &join(C, "c")));
+        ok(h.seat(A, &leave(A, "a2")));
+        assert!(h.turn(B));
+        h.hands.pass(30 * MIN);
+        h.q.settle(true).expect("b 30");
+        let held = h.held_rows();
+        assert_eq!(held.len(), 2, "reason: next_turn_not_told");
+        assert_ne!(held[1].id, first);
+        assert_eq!(held[1].id, held_id(&h.turn_row(B)));
+        assert_eq!(
+            h.notes_to(D, HELD_KEY_PREFIX),
+            2,
+            "reason: next_turn_not_told"
+        );
+    }
+
+    /// §7-12 (18992 r1 N2): A's merge turn holds the machine's build queue, where B waits (its
+    /// merge queue has nobody): told once, at twice the merge queue's own median (three merges of
+    /// 40 minutes: 80), not at 30.
+    #[test]
+    fn a_merge_turn_counts_the_build_queue_and_its_own_median() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        let merge = |body: Value| {
+            let mut b = body;
+            b["lane"] = json!(MERGE);
+            b
+        };
+        for k in ["1", "2", "3"] {
+            ok(h.seat(C, &merge(join(C, &format!("c{k}")))));
+            h.hands.pass(40 * MIN);
+            ok(h.seat(C, &merge(leave(C, &format!("l{k}")))));
+        }
+        ok(h.seat(A, &merge(join(A, "a"))));
+        assert!(h.turn(A));
+        ok(h.seat(B, &join(B, "b")));
+        assert!(!h.turn(B));
+        h.hands.pass(30 * MIN);
+        h.q.settle(true).expect("30");
+        assert!(h.held_rows().is_empty(), "reason: build_median_used");
+        h.hands.pass(49 * MIN);
+        h.q.settle(true).expect("79");
+        assert!(h.held_rows().is_empty(), "reason: build_median_used");
+        h.hands.pass(MIN);
+        h.q.settle(true).expect("80");
+        assert_eq!(
+            h.held_rows().len(),
+            1,
+            "reason: merge_not_told_of_build_waiting"
+        );
+        assert_eq!(h.notes_to(D, HELD_KEY_PREFIX), 1);
+    }
+
+    /// §7-13 (18992 r1 L2): the held_long written and its notes lost (aibd stopped before they
+    /// went): aibd started again does not tell it by looking, its start does (each key once),
+    /// and the plugin switched on again tells nobody twice; the turn over, nothing. Both places
+    /// call it.
+    #[test]
+    fn a_held_note_a_stop_lost_is_sent_at_start_and_on_switch_on_once() {
+        let h = here();
+        h.coordinators(&[C, D], "k1");
+        h.notes.1.store(true, Ordering::SeqCst);
+        let held = h.held_a();
+        h.notes.1.store(false, Ordering::SeqCst);
+        assert_eq!(h.notes_with(HELD_KEY_PREFIX), 0);
+        let again = queue_of(&h.db, &h.store, &h.hands, &h.notes, &h.keeper);
+        again.settle(true).expect("restart");
+        assert_eq!(h.held_rows().len(), 1, "reason: held_long_twice");
+        assert_eq!(again.held_again(), 1, "reason: lost_note_not_sent_again");
+        let to_c = h.notes_to(C, HELD_KEY_PREFIX);
+        let to_d = h.notes_to(D, HELD_KEY_PREFIX);
+        assert_eq!((to_c, to_d), (1, 1), "reason: lost_note_not_sent_again");
+        let key = format!("{HELD_KEY_PREFIX}{held}:{D}");
+        assert_eq!(h.notes.sent_to(&key).as_deref(), Some(D));
+        again.held_again();
+        assert_eq!(h.notes_with(HELD_KEY_PREFIX), 2, "reason: told_twice");
+        ok(h.seat(A, &leave(A, "a2")));
+        assert_eq!(again.held_again(), 0, "reason: over_turn_told");
+        let src = include_str!("dev_flow_resume.rs");
+        let at = &src[src.find("pub async fn at_start(").expect("at_start")..];
+        let at = &at[..at.find("\n}\n").expect("end")];
+        assert!(
+            at.contains("q.held_again()"),
+            "reason: start_tells_nobody_again"
+        );
+        let src = include_str!("dev_flow_steps.rs");
+        let on = &src[src.find("pub fn switched_on(").expect("switched_on")..];
+        let on = &on[..on.find("\n}\n").expect("end")];
+        assert!(
+            on.contains("q.held_again();"),
+            "reason: switch_on_tells_nobody_again"
+        );
+    }
+
+    /// §7-14 (aeb5c r2 N2): a coordinator that stopped is skipped (the others told), and not
+    /// told later when it is back.
+    #[test]
+    fn a_stopped_coordinator_is_skipped_and_not_retried() {
+        let h = here();
+        h.coordinators(&[C, D], "k1");
+        lock(&h.hands.gone).insert(C.to_owned());
+        let _ = h.held_a();
+        assert_eq!(
+            h.notes_to(C, HELD_KEY_PREFIX),
+            0,
+            "reason: stopped_seat_told"
+        );
+        assert_eq!(h.notes_to(D, HELD_KEY_PREFIX), 1, "reason: others_not_told");
+        lock(&h.hands.gone).clear();
+        h.hands.pass(MIN);
+        h.q.settle(true).expect("back");
+        assert_eq!(h.notes_to(C, HELD_KEY_PREFIX), 0, "reason: retried");
+    }
+
+    /// §7-15 (18992 r1 N3b): a turn let go is not one of the finished turns about how long
+    /// counts: two left and one let go are fewer than three.
+    #[test]
+    fn a_turn_let_go_is_not_in_the_median() {
+        let row = |id: &str, kind: &str, seat: &str, min: i64| QueueRow {
+            id: id.into(),
+            kind: kind.into(),
+            lane: BUILD.into(),
+            host: LOCAL_HOST.into(),
+            project: "dfp_1".into(),
+            task: "dfi_a".into(),
+            seat: seat.into(),
+            urgent: false,
+            said: None,
+            word: None,
+            wrote_by: AIBD.into(),
+            at_ms: min * MIN,
+            at: AT.into(),
+        };
+        let mut rows = vec![
+            row("1", Q_TURN, A, 0),
+            row("2", Q_LET_GO, A, 200),
+            row("3", Q_TURN, B, 200),
+            row("4", Q_LEAVE, B, 210),
+            row("5", Q_TURN, C, 210),
+            row("6", Q_LEAVE, C, 220),
+        ];
+        let key = (BUILD.to_owned(), LOCAL_HOST.to_owned());
+        assert_eq!(medians(&rows).get(&key), None, "reason: let_go_counted");
+        // and A, joining again later, leaving while it waits, is no turn of 200 minutes
+        rows.push(row("7", Q_JOIN, A, 230));
+        rows.push(row("8", Q_LEAVE, A, 231));
+        assert_eq!(medians(&rows).get(&key), None, "reason: let_go_counted");
+    }
+
+    /// §7-16 (aeb5c r1 L4; 18992 r1 L3): the timer's due: nobody waiting, no held line; someone
+    /// waiting, the turn's start plus the line; told, no more (the 30-minute ask is next).
+    #[test]
+    fn due_wakes_at_the_held_line_only_while_someone_waits() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        assert_eq!(h.q.due(), None, "reason: due_with_nobody_waiting");
+        h.hands.pass(5 * MIN);
+        ok(h.seat(B, &join(B, "b")));
+        assert_eq!(
+            h.q.due(),
+            Some(T0 + 30 * MIN),
+            "reason: due_not_the_held_line"
+        );
+        h.hands.pass(25 * MIN);
+        h.q.settle(true).expect("30");
+        assert_eq!(h.held_rows().len(), 1);
+        assert_eq!(h.q.due(), Some(T0 + 35 * MIN), "reason: due_after_told");
+    }
+
+    /// afb95 r2 N1, aeb5c r2 N1 (刀 DHL17): a write another makes while a let_go is between its
+    /// check and its write cannot land there. The seat taken off the list, then the turn given
+    /// up, from another thread at that point: each waits for the let_go's transaction (the file
+    /// has one writer) and lands after it, on what it wrote (the leave then reads a queue that
+    /// changed, and is not written). Had either landed between, the let_go would have stood on a
+    /// check no longer true.
+    #[test]
+    fn nothing_lands_between_the_let_go_check_and_its_write() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        let held = h.held_a();
+        let (landed, other) = h.meanwhile(|db| {
+            let (id, by, at) = ("dfc_meanwhile".to_owned(), PAGE.to_owned(), AT.to_owned());
+            db.set_coordinators(id, Vec::new(), by, at).is_ok()
+        });
+        let v = h.seat(D, &let_go(&held, "d1"));
+        let landed = landed.load(Ordering::SeqCst);
+        let other = lock(&other).take().expect("reason: hook_not_run");
+        assert!(other.join().expect("joined"), "reason: other_write_failed");
+        assert!(!landed, "reason: let_go_check_and_write_apart");
+        assert_eq!(code(&v).0, StatusCode::OK);
+        assert!(h.db.coordinators().expect("read").is_empty());
+        // B holds, C waits; B held long; the page lets it go while B's leave is made meanwhile
+        ok(h.seat(C, &join(C, "c")));
+        h.hands.pass(30 * MIN);
+        h.q.settle(true).expect("b 30");
+        let qs = h.queues();
+        let held_b = qs.place(B).and_then(|p| p.held.clone()).expect("b held");
+        let rows = h.db.queue_events().expect("rows");
+        let last = rows.last().map(|r| r.id.clone());
+        let p = h.queues().place(B).cloned().expect("b");
+        let gave_up = h.q.row(&p, Q_LEAVE, B).expect("row");
+        let (landed, other) = h.meanwhile(move |db| {
+            let wrote = db.add_queue_events(vec![gave_up], last);
+            wrote.unwrap_or(false)
+        });
+        let v = h.page(&let_go(&held_b, "p1"));
+        let landed = landed.load(Ordering::SeqCst);
+        let other = lock(&other).take().expect("reason: hook_not_run");
+        let left = other.join().expect("joined");
+        assert!(!landed, "reason: let_go_check_and_write_apart");
+        assert_eq!(code(&v).0, StatusCode::OK);
+        assert!(!left, "reason: leave_on_a_changed_queue_kept");
+        assert!(h.turn(C));
+    }
+
+    /// afb95 r2 N1, aeb5c r2 N1 (as 3.4's one_open_at_a_time): read from the code, the let_go's
+    /// check and write are one transaction: the act calls [`FlowDb::let_go_in_one`] and reads
+    /// nothing of its own, and that one write opens one transaction, reads the list and the
+    /// queue in it, decides, writes and commits, in that order.
+    #[test]
+    fn the_let_go_check_and_write_are_one_transaction() {
+        let src = include_str!("dev_flow_queue.rs");
+        let act = &src[src.find("fn let_go_answer(").expect("let_go_answer")..];
+        let act = &act[..act.find("\n}\n").expect("end")];
+        assert!(
+            act.contains("q.db.let_go_in_one(held, decide)"),
+            "reason: let_go_not_in_one"
+        );
+        for apart in ["let_go_seen(", "add_queue_events(", "coordinators()", "coordinator("] {
+            assert!(!act.contains(apart), "reason: let_go_reads_apart {apart}");
+        }
+        let flow = include_str!("../../aib-store/src/flow.rs");
+        let one = &flow[flow.find("pub fn let_go_in_one<").expect("let_go_in_one")..];
+        let one = &one[..one.find("\n    }\n").expect("end")];
+        let order = [
+            "self.write(move |c| {",
+            "c.transaction_with_behavior(TransactionBehavior::Immediate)",
+            "let_go_seen_in(&tx, &held)",
+            "decide(&seen)",
+            "insert_queue_row(&tx, &out.0)",
+            "tx.commit()",
+        ];
+        let mut from = 0;
+        for step in order {
+            let at = one[from..].find(step);
+            let at = at.unwrap_or_else(|| panic!("reason: not_in_one_transaction {step}"));
+            from += at + step.len();
+        }
+        assert_eq!(one.matches("self.write(").count(), 1, "reason: two_writes");
+        assert!(!one.contains("self.read("), "reason: read_outside");
+        let seen = &flow[flow.find("fn let_go_seen_in(").expect("seen_in")..];
+        let seen = &seen[..seen.find("\n}\n").expect("end")];
+        let on_c = seen.contains("queue_rows_in(c)") && seen.contains("coordinators_in(c)");
+        assert!(on_c, "reason: seen_not_on_the_transaction");
+    }
+
+    /// §6 (aeb5c r1 L5): the page block marks held_long, draws 放掉它 only when the version
+    /// lists the act, and sends the act with the held id read (ws-static runs the clicks).
+    #[test]
+    fn the_page_marks_held_long_and_lets_go_by_the_act_listed() {
+        let js = include_str!("../../../apps/web/dist/dev-flow.js");
+        let from = js.find("  // ── 卡在資源上(").expect("reason: block_moved");
+        let to = js.find("  // ── 卡在資源上完 ──").expect("reason: block_moved");
+        let block = &js[from..to];
+        let sent = format!("resAct({{ type: '{LET_GO}', held }})");
+        assert!(block.contains(&sent), "reason: let_go_not_sent");
+        let listed = format!("RES.acts.includes('{LET_GO}')");
+        assert!(block.contains(&listed), "reason: let_go_not_by_acts");
+        assert!(
+            block.contains("if (h && h.held_long) {"),
+            "reason: held_long_not_read"
+        );
+        assert!(crate::seat_input::PAGE_ACTS.contains(&LET_GO));
     }
 }

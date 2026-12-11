@@ -241,11 +241,15 @@ pub fn start(st: crate::api::AppState) {
 }
 
 /// The plugin switched on (`plugins_page::set`, after the spans' own switch; 18992 31t r1 L3):
-/// what a start with it off did not make is made now ([`Steps::made_again`]). Only this switch
-/// moves it, never a timer (R2).
+/// what a start with it off did not make is made now ([`Steps::made_again`]), and a held turn's
+/// note a stop lost is sent (3.4.5, 18992 r1 L2: [`crate::dev_flow_queue::Queue::held_again`]).
+/// Only this switch moves it, never a timer (R2).
 pub fn switched_on() {
     if let Some(s) = steps() {
         s.made_again();
+    }
+    if let Some(q) = crate::dev_flow_queue::queue() {
+        q.held_again();
     }
 }
 
