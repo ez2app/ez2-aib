@@ -12,7 +12,9 @@
 //!   both environments emptied ([`crate::site_push_host::in_site`]). PHP is
 //!   [`COMMON_PHP`] and one part, fixed here (no word from outside goes into it), run by
 //!   `wp eval --skip-wordpress`: WordPress, its plugins, its must-load plugins and drop-ins are
-//!   never loaded (afb95 s2 C5 / C7). Its every word is still read as the site's: strictly.
+//!   never loaded (afb95 s2 C7), but the site's wp-config.php is run for the database login
+//!   (WP-CLI's `get_wp_config_code`, less its `wp-settings.php` line), and it may require other
+//!   files. So every word out is the site's and read strictly (afb95 s2 C5).
 //! - **Values never leave.** What may hold a value (`Ran`, the rows, the archive, the keys) is
 //!   not shown: `Debug` gives lengths only. Standard output is the plan; standard error is one
 //!   fixed word ([`Stop::code`]).

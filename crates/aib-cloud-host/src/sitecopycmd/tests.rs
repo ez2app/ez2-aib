@@ -613,6 +613,15 @@ fn a_must_load_plugins_line_is_never_passed_over() {
             exit: 3
         }
     );
+    // a blank line more: JSON alone would read past it, the one-line rule does not
+    let mut a = b"\n".to_vec();
+    a.extend_from_slice(&lines(&[about("test.shop.example.com")]));
+    let mut f = Fake::new().say(&format!("{TEST} php About"), Ok(&a));
+    assert_eq!(stop(&mut f).code, "about_unread", "reason: about_blank_line");
+    let mut s = lines(&[sum()]);
+    s.extend_from_slice(b"\n");
+    let mut f = Fake::new().say(&format!("{TEST} php Sum"), Ok(&s));
+    assert_eq!(stop(&mut f).code, "sum_unread", "reason: sum_blank_line");
 }
 
 #[test]
