@@ -179,7 +179,8 @@ fn asked(line: &str) -> Option<Asked<'_>> {
         | ["site-plan", "push-undo", c, _] => a("site-plan", Needs::Owner, Of::Code(c)),
         // the plan names who signs: root says who that is
         ["site-plan", signedplan::ADD, c, _, _, _]
-        | ["site-plan", signedplan::REMOVE | signedplan::LOGIN, c, _] => Some(Asked {
+        | ["site-plan", signedplan::REMOVE, c, _]
+        | ["site-plan", signedplan::LOGIN, c, _, _] => Some(Asked {
             word: "site-plan",
             needs: Needs::Owner,
             of: Of::Code(c),
@@ -213,6 +214,16 @@ fn entry(rest: &str) -> Option<Asked<'_>> {
             let ask = cardentry::parse(words)?;
             let (word, request) = ask.needs();
             let does = Does::Site(code, ask);
+            // who may list the administrators is who may plan a login for one (`site-plan
+            // login-link`): the card's owner
+            if ask == Ask::LoginAdmins {
+                return Some(Asked {
+                    word,
+                    needs: Needs::Owner,
+                    of: Of::Code(code),
+                    does,
+                });
+            }
             (word, request.operation(), Of::Code(code), does)
         }
         _ => return None,
@@ -412,7 +423,7 @@ pub fn planned_here(p: &Planned) -> Result<(), &'static str> {
 
 /// What this program answers on a card beyond its first version, for a page that meets hosts of
 /// several: a word is here only once its line is answered.
-const OFFERS: &str = "status logs since-push cache-flush code-list code-get";
+const OFFERS: &str = "status logs since-push cache-flush code-list code-get login-admins";
 
 /// `card`'s four lines: until when the computer comes in (the sooner of its own end and this
 /// certificate's), as what, which computer it is, and [`OFFERS`].
@@ -727,7 +738,7 @@ pub(crate) mod tests {
         line.rsplit_once("result=").unwrap().1
     }
 
-    const ALL: [&str; 33] = [
+    const ALL: [&str; 34] = [
         "ssh-connect abcd2345",
         "ssh-users",
         "ssh-log",
@@ -755,12 +766,13 @@ pub(crate) mod tests {
         "site-plan push-undo abcd2345 00",
         "site-plan ssh-key-add abcd2345 x ssh-ed25519 y",
         "site-plan ssh-key-remove abcd2345 SHA256:x",
-        "site-plan login-link abcd2345 00",
+        "site-plan login-link abcd2345 00 ops",
         "site-apply {\"plan_id\": \"a b\"}",
         "stage-push-apply {}",
         "entry sites",
         "entry site abcd2345 cache flush",
         "entry site abcd2345 ssh-key list",
+        "entry site abcd2345 login-admins",
     ];
 
     #[test]
@@ -781,6 +793,10 @@ pub(crate) mod tests {
         let h = Host::new();
         for line in [
             "entry site abcd2345 login-link",
+            "entry site abcd2345 login-admins all",
+            // the old login link of three words, and one word more
+            "site-plan login-link abcd2345 00",
+            "site-plan login-link abcd2345 00 ops more",
             "entry site abcd2345 restart",
             "entry site abcd2345 php-reload",
             "entry site abcd2345 backup",
@@ -902,6 +918,7 @@ pub(crate) mod tests {
                 ("entry site abcd2345 logs nginx", "role_forbidden"),
                 ("entry site abcd2345 cache flush", "role_forbidden"),
                 ("entry site abcd2345 ssh-key list", "role_forbidden"),
+                ("entry site abcd2345 login-admins", "role_forbidden"),
                 ("site-push-put abcd2345 00 1", "role_forbidden"),
                 ("site-code-list abcd2345", "role_forbidden"),
                 ("site-code-get abcd2345 plugin foo", "role_forbidden"),
@@ -921,6 +938,33 @@ pub(crate) mod tests {
         h.member(json!(["owner"]), json!("tenant"));
         h.card("viewer");
         both(&h, "viewer");
+    }
+
+    /// The login card's list of administrators is for the card's owner, as the login link is:
+    /// an admin's card that may clear the cache may not list them (SPEC-site-login-card r8).
+    #[test]
+    fn only_an_owner_lists_the_administrators() {
+        let h = Host::new();
+        assert_eq!(
+            h.ask("owner", "entry site abcd2345 login-admins"),
+            format!("card-call serial={SERIAL} customer=acmetrade computer=c-00000000000000aa site=s-abcd23 action=entry-login-admins result=ok")
+        );
+        h.member(json!(["admin"]), json!("tenant"));
+        h.card("admin");
+        for (line, word) in [
+            ("entry site abcd2345 cache flush", "ok"),
+            ("entry site abcd2345 login-admins", "role_forbidden"),
+            ("site-plan login-link abcd2345 00 ops", "role_forbidden"),
+        ] {
+            assert_eq!(result(&h.ask("admin", line)), word, "reason: admin {line}");
+        }
+        // another customer's site
+        h.member(json!(["owner"]), json!("tenant"));
+        h.card("owner");
+        assert_eq!(
+            result(&h.ask("owner", "entry site zzzz7777 login-admins")),
+            "site_not_theirs"
+        );
     }
 
     /// The card is asked before the line: a stopped one learns nothing of what is offered.
@@ -1108,7 +1152,7 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(does, Does::Card);
         let says = |end| {
-            format!("end {end}\nrole owner\ncomputer c-00000000000000aa\noffers status logs since-push cache-flush code-list code-get\n")
+            format!("end {end}\nrole owner\ncomputer c-00000000000000aa\noffers status logs since-push cache-flush code-list code-get login-admins\n")
         };
         assert_eq!(card_lines(&who), says(NOW + 500));
         who.computer.end = NOW + 5000;

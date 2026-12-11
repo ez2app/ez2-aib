@@ -7,6 +7,7 @@
 //! status
 //! logs <wp|php|nginx|db|web> [lines <1..=2000>] [minutes <1..=10080> | since-push <push_id>]
 //! cache flush
+//! login-admins
 //! ```
 //!
 //! * **`logs` says first what became of it**, on a line of its own; what a site wrote into its log
@@ -18,6 +19,10 @@
 //! * **`web`** is the web server's error file, where PHP's fatal errors land; the journal of
 //!   `nginx` does not have them. It names visitors, so [`web_line`] goes before the mask every log
 //!   goes through.
+//! * **`login-admins`** (SPEC-site-login-card r8 §二.2 1) lists the site's administrators for the
+//!   login card, read only and for the card's owner only, as who may plan a login link
+//!   ([`crate::loginlink::admins_answer`] says its lines). Nothing that cannot be read is said
+//!   but `unavailable`.
 //! * A file has no index by time: a line without a time of its own belongs to the one before it. A
 //!   time in a zone not known here starts a line of its own, which is sent and said (`times=unread`).
 //!
@@ -58,6 +63,8 @@ pub enum Ask<'a> {
         since: Since<'a>,
     },
     CacheFlush,
+    /// The site's administrators, for the login card.
+    LoginAdmins,
 }
 
 /// What the words after the site's code ask, or `None`.
@@ -65,6 +72,7 @@ pub fn parse<'a>(words: &[&'a str]) -> Option<Ask<'a>> {
     let (source, mut more) = match words {
         ["status"] => return Some(Ask::Status),
         ["cache", "flush"] => return Some(Ask::CacheFlush),
+        ["login-admins"] => return Some(Ask::LoginAdmins),
         // the one word list aibd writes with (aib_cloud::entryline::Source::word)
         ["logs", s, more @ ..] => (Source::parse(s)?, more),
         _ => return None,
@@ -101,6 +109,8 @@ impl Ask<'_> {
         match self {
             Ask::Status => ("entry-status", Request::Status),
             Ask::CacheFlush => ("entry-cache-flush", Request::CacheFlush),
+            // the right of the login link; card-call asks for the owner besides
+            Ask::LoginAdmins => ("entry-login-admins", Request::LoginLink),
             Ask::Logs { .. } => (
                 "entry-logs",
                 Request::Logs {
@@ -492,12 +502,28 @@ fn cache_answer(done: Result<crate::cachecmd::Cleared, String>) -> (String, u8) 
     }
 }
 
-/// `logs` and `cache flush` of a site the card reaches. `None`: `status`, which the customer's
-/// own grammar answers.
+/// The site's administrators, read as the site's user; nothing is written.
+fn login_admins(site: &str) -> (String, u8) {
+    let no = || ("unavailable\n".to_owned(), 3);
+    let Ok(spec) = crate::quarantinecmd::load_spec(site, crate::sitecreatecmd::RECORDS) else {
+        return no();
+    };
+    if !crate::customercmd::may_enter(spec.ct) {
+        return no();
+    }
+    match crate::loginlink::admins(&mut crate::sitecreatecmd::HostRunner, &spec) {
+        Ok(a) => (crate::loginlink::admins_answer(&a), 0),
+        Err(_) => no(),
+    }
+}
+
+/// `logs`, `cache flush` and `login-admins` of a site the card reaches. `None`: `status`, which
+/// the customer's own grammar answers.
 pub fn run(site: &str, code: &str, ask: Ask, now: u64) -> Option<(String, u8)> {
     match ask {
         Ask::Status => None,
         Ask::CacheFlush => Some(cache(site)),
+        Ask::LoginAdmins => Some(login_admins(site)),
         Ask::Logs {
             source,
             lines,
@@ -529,6 +555,7 @@ mod tests {
     fn the_words_and_nothing_else() {
         assert_eq!(ask("status"), Some(Ask::Status));
         assert_eq!(ask("cache flush"), Some(Ask::CacheFlush));
+        assert_eq!(ask("login-admins"), Some(Ask::LoginAdmins));
         let logs = |source, lines, since| {
             Some(Ask::Logs {
                 source,
@@ -562,6 +589,8 @@ mod tests {
             "logs web minutes 5 since-push a",
             "logs web /etc/passwd",
             "login-link",
+            "login-admins all",
+            "login-admins ops",
             "restart",
             "php-reload",
             "backup",

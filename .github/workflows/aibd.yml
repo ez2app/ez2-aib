@@ -4806,6 +4806,7 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-signedpeople-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshpeople-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshrole-001c4.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-logincard-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-cfonly-routea-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-errpage-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-workererr-6770f.sh
