@@ -935,9 +935,11 @@
   function guideDim(h) {
     if (!guideNew(S.guide)) return h;
     const t = esc(gW('dim'));
-    return String(h).replace(/<button type="button" class="([^"]*)"([^>]*?) data-(apcat|apsub|aprc|aprow|apmine)="([^"]*)"/g, (m, c, mid, a, v) => (GUIDE_LIT[a] === v ? m : `<button type="button" class="${c} gdim" aria-disabled="true" title="${t}"${mid} data-${a}="${v}"`))
+    return String(h).replace(/<button type="button" class="([^"]*)"([^>]*?) data-(apcat|apsub|aprc|aprow|apmine)="([^"]*)"/g, (m, c, mid, a, v) => (GUIDE_LIT[a] === v || guidePersonaLit(a, v) ? m : `<button type="button" class="${c} gdim" aria-disabled="true" title="${t}"${mid} data-${a}="${v}"`))
       .replace(/(<div class="apsrc">[^<]*<\/div>)/, `$1<div class="apn gdimh">🔒 ${t}</div>`);
   }
+  // 18992 12-12(Andy 01:0x 新裝第一次建 AI 卡住):人格還沒選好時「人格」那一列不鎖,不然沒有自動選到人格的新機只能卡在「先選一個人格」
+  const guidePersonaLit = (a, v) => a === 'aprow' && v === 'persona' && !(S.add && S.add.persona);
   const guideTourLine = () => (S.gTourLine ? `<div class="aok gtourl">${esc(gW('tourLine'))}</div>` : '');
   // 第 6 步「看看完整的選單」:打開「+ AI 夥伴」那一刻記一次(act guide_done,不帶任何值;409 guide_not_ready = 第 5 步還沒成立,不算錯)
   async function guideOnPanel() {
@@ -8562,6 +8564,9 @@
   }
   // ebab8 12:14 / 08de5:沒有人格卡檔的機器,aibd 回一張寫死的內建人格(uid aib000、builtin: true);頁面照語言顯示名字、標「內建」、只有它一張時自動選好
   const PERSONA_BUILTIN = { 'zh-TW': ['AIB 夥伴', '內建'], en: ['AIB Partner', 'Built-in'], ja: ['AIB パートナー', '内蔵'], ko: ['AIB 파트너', '기본 제공'] };
+  const PERSONA_BUILTIN_UID = 'aib000'; // aibd personas.rs BUILTIN_UID
+  // 人格清單讀不到的原因:aibd 的 reason / code,沒有就 HTTP 狀態,連不上就說連不上
+  const personaErrWhy = (e) => String((e && e.body && (e.body.reason || e.body.code)) || (e && e.status ? 'HTTP ' + e.status : 'unreachable')).slice(0, 60);
   const pbW = () => PERSONA_BUILTIN[typeof askLang === 'function' ? askLang() : 'zh-TW'] || PERSONA_BUILTIN['zh-TW'];
   const personaBuiltin = (u) => !!(S.personaBuiltin && S.personaBuiltin.includes(u));
   function personas() {
@@ -10273,7 +10278,7 @@
     const b = personas().find(([u]) => personaBuiltin(u)); A.brain = '';
     if (b) { A.persona = b[0]; A.pkMiss = ''; } else { A.persona = ''; A.pkMiss = '1'; }
   }
-  const apPersonaSum = (A, pn) => pn || (A.pkMiss ? '這台沒有這個方案配的人格,請自己選' : '還沒選');
+  const apPersonaSum = (A, pn) => (pn || (A.pkMiss ? '這台沒有這個方案配的人格,請自己選' : '還沒選')) + (S.personaErr ? `(人格清單讀不到:${S.personaErr},先用${pbW()[1]}的)` : '');
   // ebab8 12:20:新機第一次打開(清單只有內建人格、沒有席)⇒ 全部選好:Claude、討論研究、內建人格、第二大腦不綁、角色不掛、方案「聊天陪伴」;只要按一次「開」
   const AP_FIRST_PLAN = 'life:0';
   function apFirstDefaults(A) {
@@ -14860,8 +14865,12 @@
       S.sp = null; spLoad(); if (typeof dgLoad === 'function') { S.dg = null; dgLoad(); } // W-10:開席設定;舊 aibd 404 ⇒ 不出卡;每次開都清掉上次的結果(f163c N1)
       { const A = S.add; setTimeout(() => { if (S.add === A) A.still = true; }, 400); } // 進場只播一次,之後點選重畫不再播
       // 0eed7 L:人格清單有介面就用(GET /api/v1/personas,形狀未定:{personas:[{uid, display_name}]} 或陣列);沒有就從現有席收
-      const r = await soft(get('/api/v1/personas')).catch(() => null);
-      const L = r && (Array.isArray(r.personas) ? r.personas : Array.isArray(r) ? r : null);
+      let pErr = '';
+      const r = await soft(get('/api/v1/personas')).catch((e) => { pErr = personaErrWhy(e); return null; });
+      let L = r && (Array.isArray(r.personas) ? r.personas : Array.isArray(r) ? r : null);
+      // 18992 12-12:人格清單讀不到(卡檔壞了、讀不到)⇒ 照實說原因,仍給內建那一張(aibd 開內建那張不看卡檔),不卡死
+      if (!L && pErr) L = [{ uid: PERSONA_BUILTIN_UID, builtin: true }];
+      S.personaErr = pErr;
       if (L && S.add) { const P = L.filter((p) => p && p.uid); S.personaBuiltin = P.filter((p) => p.builtin === true).map((p) => String(p.uid)); S.personaList = P.map((p) => [String(p.uid), p.builtin === true ? pbW()[0] : String(p.display_name || p.name || p.uid)]); brainPreselect(S.add); }
       S.arch = Object.assign(S.arch || {}, { persona: rgArchOf(r) }); // A1:已封存的人格
       if (S.add) { S.add.personasIn = true; render(); } // 拿到或拿不到都算回來了,這時才預選上次的人格
