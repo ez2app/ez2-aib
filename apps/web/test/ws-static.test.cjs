@@ -147,6 +147,8 @@ for (const t of acts) {
   if (/^site_ssh_key_(list|check|request|remove)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const sshkCan = (h, s) => hasAct('site_ssh_key_list') === true &&") && ws.includes("const canAdd = hasAct('site_ssh_key_check') === true && hasAct('site_ssh_key_request') === true;") && ws.includes("(owner || k.member === me) && hasAct('site_ssh_key_remove') === true"), 'reason: branch_only_act_not_gated ' + t); continue; }
   // 自訂畫面(DECISION-custom-screen-5b560-1211;aibd web_* 由 001c4 做):頁面看 version.acts 才讀、才畫鈕、才送。合進來後拿掉這行
   if (/^web_(state|apply|discard|restore|preview|design_open)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('const csCan = (t) => hasAct(t) === true;') && ws.includes("    if (!csCan(type)) return;") && ws.includes("    if (!csCan('web_state')) return Promise.resolve();"), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // 免密登入卡(SPEC-site-login-card-39ac5-1211-r7;aibd 半 18992、主機半 001c4):三個 act 都在 version.acts 才畫鈕、才送,舊 aibd 照舊灰「即將開放」。合進來後拿掉這行
+  if (/^site_login_(admins|open|recent)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const lgCan = (h, s) => hasAct('site_login_admins') === true && hasAct('site_login_open') === true && hasAct('site_login_recent') === true &&") && ws.includes("const login = !lgOn ? soon('login') :"), 'reason: login_soon_on_old_aibd ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -682,7 +684,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(W('主機金鑰指紋不對,這台可能被換過') === '主機金鑰指紋不對,這台可能被換過' && W('按指紋;主機金鑰指紋 ab') === '用 Windows Hello 確認;主機金鑰指紋 ab', 'reason: fp_say_keeps_hostkey_hash ' + W('按指紋;主機金鑰指紋 ab'));
   { const G = "(typeof fpSay === 'function' ? fpSay : (t) => t)("; const miss = ["S.hint = " + G + "msg)", "return " + G + "TICK_WHY[k]", "const tickOkWhy = (t) => " + G, "return " + G + "RCP_WHY[rs]", "return " + G + "T[rs] || errText(e))", "return " + G + "TRUST_WHY[rs]", "return " + G + "MOVE_WHY[rs]", "'沒有交回:' + " + G + "SB_WHY[k] || errText(e))", "G.msg = " + G + "GHTOK_WHY[rs]", "S.pushOff = " + G + "PUSH_WHY[rs])", "? " + G + "GHTOK_WHY[rs])", "S.prOff = " + G + "PR_WHY[rs])", "const ppWhy = (e) => " + G + "PP_WHY[", "const netWhy = (e) => " + G + "NET_WHY[", "return " + G + "HS_WHY[c] || REPO_WHY[c]", "return " + G + "PT_WHY[c] || REPO_WHY[c]", ": gateWhy(e) ? " + G + "gateWhy(e))", '<div class="apn apfn">${' + G + '`¹ '].filter((x) => !ws.includes(x)); ok(!miss.length, 'reason: fp_win_why_wrapped ' + miss.join(' | ')); }
   // ebab8 13:4x 總刀:畫面上任何字面「指紋」都要經 fpSay;例外只有下面三種(新加的字不在表上 ⇒ 紅,要先分類)
-  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'SR_W', 'UPD_W', 'EZ_W', 'BND_W', 'ideaAnswer', 'reviewSeen']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
+  { const SINK = ['PV_CARRIED', 'TH_ERR', 'TICK_WHY', 'tickOkWhy', 'DRV_ERR', 'REC', 'RCP_WHY', 'SB_WHY', 'PUSH_WHY', 'PR_WHY', 'GHTOK_WHY', 'TRUST_WHY', 'RELOG_WHY', 'MOVE_WHY', 'REPO_WHY', 'PP_WHY', 'NET_WHY', 'SR_W', 'UPD_W', 'EZ_W', 'BND_W', 'ideaAnswer', 'reviewSeen', 'LG_W', 'LG_E']; // 顯示端已包 fpSay(fp_win_why_wrapped / fp_win_maps_wrapped 核)
     const SELF = ['FP_WIN_SAY', 'fpSay']; // 換字表本身
     const BYAIBD = ['OM_L', 'PAIR_WAIT_KK'];  // PAIR_WAIT_KK:aibd 的 key_kind 說這台是 Touch ID 才出指紋字,Windows 走 pairSay 不會讀它(pair_wait_key_kind 核); // 本人確認方式:哪一句由 aibd 回的 method 決定(Windows 一律 windows_hello,那句的「指紋」是 Windows Hello 的選項之一),不能再經 fpSay 換字;om_windows_no_choice 核
     const KEEP = [['FP_WHAT', '機器與金鑰指紋'], ['pvDialog', '預覽的指紋不對'], ['pvDialog', '這一份的指紋(sha256'], ['hsRow', '驗證窗列出指紋、真的 IP'], ['upConsent', '清單指紋'], ['hsLine', '指紋 '], // 雜湊 / 主機金鑰,不是本人確認
@@ -701,6 +703,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
         if (COND.some(([o, t]) => o === owner && l.slice(Math.max(0, j - 80), j + 60).includes(t.slice(t.indexOf("'") + 1)))) continue;
         bad.push((i + 1) + ' ' + owner + ' ' + l.slice(Math.max(0, j - 20), j + 12)); } });
     ok(!bad.length, 'reason: fp_win_every_shown_word ' + bad.join(' | '));
+    ok(ws.includes('  const lgW = (k, x) => ' + "(typeof fpSay === 'function' ? fpSay : (t) => t)(") && ws.includes('  const lgE = (k) => ' + "(typeof fpSay === 'function' ? fpSay : (t) => t)(") && !/LG_[WE]\[lgLang\(\)\]\[[^\]]+\](?![^\n]*const lg[WE] =)/.test(ws.split('function lgErr')[1].split('function lgClick')[0]), 'reason: login_words_not_fp_say');
     // 3e53b r2 / f163c 7e874c13 N1:SINK 表整表放行 ⇒ 再核每個表的每個用處:同句已在 fpSay( 裡、點名的固定欄位值不含指紋、只拿來判斷有沒有這個鍵、或在 errText0 / gateWhy 裡(呼叫端已包)
     // 3e53b r3 / f163c 36317e8b N1:要真的還在 fpSay( 的括號裡(fpSay(a) + T.x 不算)
     const inG = (pre) => { const K = 'fpSay : (t) => t)('; for (let i = pre.indexOf(K); i >= 0; i = pre.indexOf(K, i + 1)) { let d = 0, open = true; for (const ch of pre.slice(i + K.length)) { if (ch === '(') d++; else if (ch === ')' && --d < 0) { open = false; break; } } if (open) return true; } return false; };
@@ -3663,7 +3666,7 @@ const hsChecks = (async () => {
   ok(/if \(body\.mode === 'host'\) \{ const ids = [^\n]*if \(!ids\.length\) \{ A\.busy = false; A\.msg = HS_WHY\.hosts_missing;[^\n]*body\.hosts = ids; \}/.test(ws) && ws.includes("const r = await fingerAct('seat_open', body, (t, sec) => {"), 'reason: hs_open_body');
   ok(/\['可管的主機', Array\.isArray\(b\.hosts\)/.test(ws) && /managed_host_add: \(b\) =>/.test(ws), 'reason: hs_card_words');
   ok(/\.adlg \.adang\.d3\{color:var\(--orange\)\}/.test(read('apps/web/dist/ws.css')), 'reason: hs_css');
-  const mainClick = (ws.split('  async function onMainClick(e) {')[1] || '').slice(0, 2400); // fc7f9 12-03:前面多了 data-hkgo / data-tfull 兩行
+  const mainClick = (ws.split('  async function onMainClick(e) {')[1] || '').slice(0, 2700); // fc7f9 12-03:前面多了 data-hkgo / data-tfull 兩行;12-11 再多免密登入卡一行(data-lg,要在 await 之前)
   // (c) 已配對的頁打開帶 #code 的網址:記下那組碼、橫幅問要不要用它重新配對;按了才丟掉分頁憑證、回配對畫面並把碼填好;按「不用」就收起
   { const src = (ws.match(/\n  const rpCode = [^\n]+/) || [''])[0], mkB = (pre, tok, pair) => { const b = vm.createContext({ S: { pair }, PREFILL: pre, token: () => tok }); vm.runInContext(src + '\nthis.rpCode = rpCode;', b); return b; };
     ok(src && mkB('ABCD-EFGH', 'cred', null).rpCode() === 'ABCD-EFGH' && mkB('ABCD-EFGH', '', null).rpCode() === '' && mkB('', 'cred', null).rpCode() === '' && mkB('ABCD-EFGH', 'cred', { view: 'code' }).rpCode() === '', 'reason: repair_code_only_when_paired_and_link_has_code');
@@ -9441,4 +9444,86 @@ const shortcutChecks = (async () => {
   // 接線:loadOut 有分段就走 loadOutSeg;席窗上方有段狀態;捲到頂讀更早;事件來了段列表重讀;點檔才拿
   ok(ws.includes('    if (await segKnown()) return loadOutSeg(id);') && ws.includes("      ${se ? segBar(se.id || se.session_id) : ''}${swOldHtml()}${seatInbox(s)}") && ws.includes("if (!st.pin) { const so = segOf(key); if (so && so.more) return tlMoreSeg(key); }") && ws.includes('"session\\.output_(segment|paused|resumed)"') && ws.includes("{ const b = x.closest('[data-outfile]'); if (b) return outFileOpen("), 'reason: seg_not_wired');
 }
-Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
+let lgChecks = Promise.resolve();
+// 免密登入卡(SPEC-site-login-card-39ac5-1211-r7 第五節):連結只在閉包、核 origin、120 秒丟、同步開、預設上次用的、舊 aibd 灰鈕、最近 10 次收合、錯字不印碼
+{
+  const a = ws.indexOf('  // ---------- 免密登入卡'), b = ws.indexOf('  // 一站 = 兩行(網址;三條)');
+  ok(a > 0 && b > a, 'reason: login_block_found');
+  const blk = ws.slice(a, b);
+  const URL1 = 'https://shop.example.test/wp-login.php?ez2_one=SECRETTOKEN123';
+  const mk = (o = {}) => {
+    const calls = [], opened = [], timers = new Map(); let tid = 0, gate = null;
+    const E = { run: { h1: { got: { sites: { sites: [{ domain: 'shop.example.test', site_code: 's1', health: o.health || 'ok' }] } } } }, list: [{ id: 'h1', role: o.role || 'owner' }] };
+    const reply = { site_login_admins: { admins: [{ login: 'andy', name: 'Andy' }, { login: 'ops', name: '維運' }, { login: 'bad login!', name: 'x' }], last: 'ops' }, site_login_recent: { rows: [] }, site_login_open: { url: URL1, expires_at: new Date(Date.now() + 600e3).toISOString() } };
+    const box = vm.createContext({ Date, Object, Number, String, Array, Math, JSON, Error, Promise, RegExp, Map, URL,
+      ezS: () => E, ezLang: () => o.lang || 'zh-TW', ezW: (k) => ({ login: '免密登入', later: '即將開放', siteKeyNeeded: 'KEY' }[k] || k), fpSay: (t) => t,
+      ezDay: (v) => (typeof v === 'string' ? v.slice(0, 10) : ''), ezSiteCode: (s) => (s && typeof s.site_code === 'string' ? s.site_code : ''), ezDom: (v) => (typeof v === 'string' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v) ? v.toLowerCase() : ''),
+      hasAct: (t) => (o.acts || ['site_login_admins', 'site_login_open', 'site_login_recent']).includes(t), render: () => {}, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      FP_CODE_RE: /^[0-9A-F]{4}$/, fpPairCode: async () => '', sshkS: (id, sc) => ((E.ssh = E.ssh || {})[sc] = (E.ssh || {})[sc] || {}),
+      setTimeout: (f, ms) => { timers.set(++tid, [f, ms]); return tid; }, clearTimeout: (t) => timers.delete(t),
+      window: { open: (...x) => { opened.push(x); return null; } },
+      act: async (t, body) => { calls.push([t, body]); if (o.fail && o.fail[t]) throw o.fail[t]; return reply[t]; },
+      fingerAct: async (t, body, w, extra) => { calls.push(['finger:' + t, body]); if (extra) extra({ status: 202, ticket: 'T1', code: o.code || 'AB12' }); if (o.gate) await new Promise((r) => (gate = r)); if (o.fail && o.fail[t]) throw o.fail[t]; return reply[t]; } });
+    vm.runInContext(blk + '\nthis.X = { lgS, lgCan, lgHtml, lgClick, lgGet, lgLoad, lgErr, lgUrlOk, lgTake, LG_W, LG_E, LG_URL };', box);
+    const btn = (k, extra = {}) => { const d = Object.assign({ lg: k, lgid: 'h1', lgsc: 's1' }, extra); const el = { dataset: d, parentElement: { open: false } }; el.closest = (q) => (q === '[data-lg]' ? el : null); return el; };
+    return { X: box.X, E, calls, opened, timers, reply, btn, h: E.list[0], s: E.run.h1.got.sites.sites[0], release: () => gate && gate() };
+  };
+  const tick = () => new Promise((r) => setImmediate(r));
+  const ready = async (T) => { T.X.lgClick(T.btn('panel')); await tick(); await tick(); T.X.lgClick(T.btn('get')); for (let i = 0; i < 4; i++) await tick(); };
+  lgChecks = (async () => {
+    // 舊 aibd:少一個 act 就不畫卡
+    { const T = mk({ acts: ['site_login_admins', 'site_login_open'] }); ok(T.X.lgCan(T.h, T.s) === false && mk().X.lgCan(mk().h, mk().s) === true, 'reason: login_soon_on_old_aibd'); }
+    // 預設選上次用的;上次那位不在 ⇒ 選第一位並說一句;不合格式的帳號不列
+    { const T = mk(); T.X.lgClick(T.btn('panel')); await tick(); await tick(); const h = T.X.lgHtml(T.h, T.s);
+      ok(/aria-checked="true" data-lg="sel" data-lglogin="ops"/.test(h) && !/data-lglogin="andy"[^>]*aria-checked="true"/.test(h) && !h.includes('bad login!'), 'reason: login_default_not_last');
+      T.reply.site_login_admins = { admins: [{ login: 'andy', name: 'Andy' }], last: 'gone' }; const K = T.X.lgS('h1', 's1'); K.got = T.X.lgTake(T.reply.site_login_admins); K.sel = '';
+      const h2 = T.X.lgHtml(T.h, T.s); ok(/aria-checked="true" data-lg="sel" data-lglogin="andy"/.test(h2) && h2.includes('上次用的 gone 已經不是管理員'), 'reason: login_default_not_last gone'); }
+    // 等指紋時寫核對碼;送出的只有主機、站碼、帳號
+    { const T = mk({ gate: true }); T.X.lgClick(T.btn('panel')); await tick(); await tick(); T.X.lgClick(T.btn('get')); await tick();
+      const h = T.X.lgHtml(T.h, T.s); ok(h.includes('核對碼 AB12:和指紋窗裡的一樣才按') && /data-lg="get"[^>]*disabled/.test(h), 'reason: login_code_not_shown');
+      const f = T.calls.find((c) => c[0] === 'finger:site_login_open'); ok(f && JSON.stringify(f[1]) === JSON.stringify({ host_id: 'h1', site_code: 's1', login: 'ops' }), 'reason: login_open_body ' + JSON.stringify(f && f[1])); T.release(); }
+    // 連結不進畫面、不進 S;只在閉包
+    { const T = mk(); await ready(T); const h = T.X.lgHtml(T.h, T.s);
+      ok(!h.includes('SECRETTOKEN') && !h.includes('wp-login') && h.includes('data-lg="go"') && h.includes('打開後台 ↗') && h.includes('2 分鐘內有效,只能開一次'), 'reason: login_url_in_dom');
+      ok(!JSON.stringify(T.E).includes('SECRETTOKEN') && T.X.LG_URL.size === 1, 'reason: login_url_in_state');
+      ok(!/sessionStorage|localStorage|console\.|dataset\.lgurl|data-lgurl|title="\$\{esc\(u/.test(blk.replace(/\s\/\/ [^\n]*/g, '')), 'reason: login_url_in_state storage'); }
+    // origin 要等於 https://<網站列的網域>
+    { const bad = ['http://shop.example.test/x', 'https://evil.test/x', 'https://shop.example.test.evil.test/x', 'https://u:p@shop.example.test/x', 'https://shop.example.test:8443/x', 'javascript:alert(1)', 'https://SHOP.example.test@evil.test/'];
+      const X = mk().X; ok(bad.every((u) => X.lgUrlOk(u, 'shop.example.test') === false) && X.lgUrlOk(URL1, 'shop.example.test') === true && X.lgUrlOk(URL1, '') === false, 'reason: login_origin_unchecked ' + bad.filter((u) => X.lgUrlOk(u, 'shop.example.test')).join(' '));
+      const T = mk(); T.reply.site_login_open = { url: 'https://evil.test/x', expires_at: new Date(Date.now() + 60e3).toISOString() }; await ready(T);
+      ok(T.X.LG_URL.size === 0 && T.X.lgHtml(T.h, T.s).includes('主機給的登入連結不是這個站的網址,沒有打開。請找維運。') && !T.X.lgHtml(T.h, T.s).includes('data-lg="go"'), 'reason: login_origin_unchecked page'); }
+    // 最多留 120 秒(主機給更久也一樣);主機給的較短就照主機;到期後按「打開」不開、說要再按指紋
+    { const T = mk(); await ready(T); const ms = [...T.timers.values()].map((x) => x[1]);
+      ok(ms.length === 1 && ms[0] === 120000, 'reason: login_kept_past_120s ' + ms.join(','));
+      [...T.timers.values()][0][0](); ok(T.X.LG_URL.size === 0 && T.X.lgHtml(T.h, T.s).includes('已過期,要再按一次指紋'), 'reason: login_kept_past_120s fire');
+      T.X.lgClick(T.btn('go')); ok(T.opened.length === 0, 'reason: login_kept_past_120s opened');
+      const U = mk(); U.reply.site_login_open = { url: URL1, expires_at: new Date(Date.now() + 30e3).toISOString() }; await ready(U); const m2 = [...U.timers.values()].map((x) => x[1])[0];
+      ok(m2 > 25e3 && m2 <= 30e3, 'reason: login_kept_past_120s host_shorter ' + m2); }
+    // 「打開後台」:點下去當下就開(不經 await),noopener;開過就丟,再按不開
+    { const T = mk(); await ready(T); const r = T.X.lgClick(T.btn('go'));
+      ok(r === true && T.opened.length === 1 && T.opened[0][0] === URL1 && T.opened[0][1] === '_blank' && T.opened[0][2] === 'noopener,noreferrer', 'reason: login_open_not_sync ' + JSON.stringify(T.opened));
+      ok(T.X.LG_URL.size === 0 && T.timers.size === 0, 'reason: login_url_kept used'); T.X.lgClick(T.btn('go')); ok(T.opened.length === 1, 'reason: login_url_kept twice');
+      const m = (ws.split('  async function onMainClick(e) {')[1] || ''), i = m.indexOf("if (x.closest('[data-lg]') && lgClick(x)) return;");
+      ok(i > 0 && i < m.indexOf('await ') && !/async function lgClick|async function lgGo/.test(blk) && !/await/.test((blk.split('function lgGo(b) {')[1] || '').split('\n  }\n')[0]), 'reason: login_open_not_sync wiring'); }
+    // 收起卡、換人、開 SSH 金鑰卡 ⇒ 連結丟掉
+    { const T = mk(); await ready(T); T.X.lgClick(T.btn('panel')); ok(T.X.LG_URL.size === 0, 'reason: login_url_kept closed');
+      const U = mk(); await ready(U); U.X.lgClick(U.btn('sel', { lglogin: 'andy' })); ok(U.X.LG_URL.size === 0 && !U.X.lgHtml(U.h, U.s).includes('data-lg="go"'), 'reason: login_url_kept other_admin');
+      ok(ws.includes("else if (k === 'panel') { K.open = !K.open; if (K.open) lgShut(id, sc);"), 'reason: login_url_kept ssh_card'); }
+    // 最近 10 次:預設收合,點開才讀;沒有紀錄寫一句
+    { const T = mk(); T.X.lgClick(T.btn('panel')); await tick(); await tick(); const h = T.X.lgHtml(T.h, T.s);
+      ok(!T.calls.some((c) => c[0] === 'site_login_recent') && /<details class="sskcfg lgrecd">/.test(h), 'reason: login_recent_open');
+      const el = T.btn('rec'); T.X.lgClick(el); await tick(); await tick(); ok(T.calls.some((c) => c[0] === 'site_login_recent') && T.X.lgHtml(T.h, T.s).includes('這台電腦還沒有從 AIB 登入過這個站'), 'reason: login_recent_open empty'); }
+    // 角色不對 / 停站:不讀名單、不給按
+    { const T = mk({ role: 'member' }); const h = T.X.lgHtml(T.h, T.s); await tick();
+      ok(h.includes('只有這張卡的擁有者或管理員能登入') && !h.includes('data-lg="get"') && !T.calls.length, 'reason: login_role_not_checked');
+      const U = mk({ health: 'stopped' }); const h2 = U.X.lgHtml(U.h, U.s); await tick(); ok(h2.includes('網站已停止,不能登入') && !U.calls.length, 'reason: login_stopped_not_checked'); }
+    // 錯字:四語同一套鍵;碼換成白話,不認得的不印碼
+    { const X = mk().X, L = ['zh-TW', 'en', 'ja', 'ko'], kw = Object.keys(X.LG_W['zh-TW']).join(), ke = Object.keys(X.LG_E['zh-TW']).join();
+      ok(L.every((l) => Object.keys(X.LG_W[l]).join() === kw && Object.keys(X.LG_E[l]).join() === ke), 'reason: login_words_code langs');
+      ok(L.every((l) => Object.values(X.LG_W[l]).concat(Object.values(X.LG_E[l])).every((t) => !/[a-z]+_[a-z]+/.test(t))), 'reason: login_words_code shown_code');
+      ok(X.lgErr({ code: 'not_admin' }) === X.LG_E['zh-TW'].not_admin && X.lgErr({ body: { reason: 'site_address_differs' } }) === X.LG_E['zh-TW'].site_address_differs && X.lgErr({ code: 'finger_timeout' }) === X.LG_E['zh-TW'].finger && X.lgErr({ code: 'zz_secret_code' }) === X.LG_E['zh-TW']._ && X.lgErr({ code: 'site_op_needs_owner_key' }) === 'KEY', 'reason: login_words_code map');
+      const T = mk({ fail: { site_login_open: { code: 'host_unreachable' } } }); await ready(T); ok(T.X.lgHtml(T.h, T.s).includes('連不上主機,稍後再試') && T.X.LG_URL.size === 0, 'reason: login_words_code page'); }
+    console.log('login card: ok');
+  })();
+}
+Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

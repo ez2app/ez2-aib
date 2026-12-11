@@ -9670,6 +9670,8 @@
     site_bind_renew: (b) => { const g = typeof bndAt === 'function' ? bndAt(String(b.seat || '')) : null; return ['重新確認:讓 AI 管這個網站', [['夥伴', fpAt(b.seat), true], ['網站', g ? g.domain : ''], ['內容', '以系統確認視窗為準', true]]]; },
     // 站卡撤銷 SSH 金鑰:卡上寫哪個網站、哪一把(完整指紋,跟系統視窗對),不寫內部動作名(39ac5 12-10 走查);網站寫「網域(站碼)」,客戶認得網域(5b560 12-10 ①)
     site_ssh_key_remove: (b) => { const sc = String(b.site_code || ''), K = typeof sshkS === 'function' ? sshkS(String(b.host_id || ''), sc) : null, nm = K && K.dom ? K.dom + '(' + sc + ')' : sc; return ['撤銷網站 ' + nm + ' 的一把 SSH 金鑰', [['網站', nm, true], ['鑰匙', String(b.fingerprint || ''), true], ['撤銷後', '這把馬上不能用,連著的也會斷', true]]]; },
+    // 免密登入卡(SPEC-site-login-card r7):卡上寫哪個網站、用哪個管理員;網站寫「網域(站碼)」,網域取自網站列
+    site_login_open: (b) => { const sc = String(b.site_code || ''), T = typeof lgSite === 'function' ? lgSite(String(b.host_id || ''), sc) : null, d = T ? ezDom(T.s.domain) : '', nm = d ? d + '(' + sc + ')' : sc; return ['用 ' + String(b.login || '') + ' 登入網站 ' + nm + ' 的後台', [['網站', nm, true], ['管理員', String(b.login || ''), true], ['連結', '只能開一次,2 分鐘內有效,AI 看不到', true]]]; },
     ez2_host_add: () => ['加入 Ez2 主機', [['內容', '以系統確認視窗為準'], ['加入後', '這台的 AIB 可以查看那台主機的狀態、網站和用量(唯讀)', true]]],
     // 啟用本人驗證(Andy 21:2x):頁面叫 aibd 建擁有者鑰匙(背後 pair-key init),系統跳 Windows Hello / Touch ID
     owner_key_init: () => ['建立這台電腦的擁有者鑰匙（本人驗證金鑰）', [['用途', '開站與封存時用 Windows Hello / Touch ID 確認是本人'], ['之後', '金鑰的雜湊碼(SHA256)顯示在主機卡上，給維運核對']]],
@@ -12583,7 +12585,7 @@
     else if (k === 'rmno') { K.rm = ''; render(); }
     else if (k === 'rmok') await sshkRemove(id, sc, b.dataset.sskfp || '');
     else if (k === 'cp') { const G = K.got, me = G && G.you ? G.you.member : '', mine = G ? G.keys.find((q) => q.member === me && !q.revoked && !sshkOver(q.expires, G.now)) : null, C = mine ? sshkCfg(G, sc, mine.kind) : null, v = C ? (b.dataset.sskcp === 'kh' ? C.kh : C.cfg) : ''; if (v) { try { await navigator.clipboard.writeText(v); K.cp = b.dataset.sskcp; K.cpErr = false; } catch (e) { K.cp = ''; K.cpErr = true; } render(); } }
-    else if (k === 'panel') { K.open = !K.open; if (K.open && !K.got && K.err) { K.tried = true; sshkLoad(id, sc); } else render(); } // 讀失敗後重開面板就重讀(審 N3)
+    else if (k === 'panel') { K.open = !K.open; if (K.open) lgShut(id, sc); if (K.open && !K.got && K.err) { K.tried = true; sshkLoad(id, sc); } else render(); } // 讀失敗後重開面板就重讀(審 N3)
     else if (k === 'retry') { K.tried = true; sshkLoad(id, sc); }
     else if (k === 'cfgt') K.cfgOpen = !(b.parentElement && b.parentElement.open); // 收合框自己開關,只記住狀態給下次重畫
     return true;
@@ -12745,6 +12747,133 @@
     if (s.mode !== 'site' || !bndCan()) return ''; const B = bndS(); if (!B.d && !B.busy && !B.err) setTimeout(bndLoad, 0);
     const b = bndAt(s.seat_id); return b && b.code !== 'site_not_bound' ? `<em class="bndtag">${esc(bndW('tag', { d: b.domain }))}</em>` : '';
   }
+  // ---------- 免密登入卡(甲;SPEC-site-login-card-39ac5-1211-r7)----------
+  // 站列展開 →「免密登入」→ 小卡:原站管理員(唯讀,預設上次用的)→ 用指紋登入 → 同一張卡換「打開後台 ↗」再按一次才開(甲 1:拿到連結時已不是本人的點擊,window.open 會被擋)。
+  // 連結只放在 LG_URL(這個函式範圍的變數,不掛 S、不進 HTML / data- / title / console / sessionStorage);按過、收起、到期、拿到後 120 秒就丟(afb95 L1、r4 N1)。
+  // 開之前核 origin = https://<這個站的網域>,網域取自網站列,不取自連結(afb95 L2)。真正擋人的是 aibd 與主機;這裡的灰鈕只是提示。
+  const LG_W = {
+    'zh-TW': { title: '免密登入 {x}', who: '用哪個管理員登入(名單從網站讀,這裡不能改)', last: '上次用的', lastGone: '上次用的 {x} 已經不是管理員', go: '用指紋登入', goNote: '登入連結只用一次,AI 看不到', code: '核對碼 {x}:和指紋窗裡的一樣才按', open: '打開後台 ↗', openNote: '2 分鐘內有效,只能開一次', expired: '已過期,要再按一次指紋', recent: '最近 10 次登入', recentNone: '這台電腦還沒有從 AIB 登入過這個站', fromHost: '主機頁', given: '已給連結', loading: '讀取中…', readBad: '讀不到管理員名單', retry: '再讀一次', empty: '這個站沒有管理員帳號', busy: '等你按指紋…', roleOff: '只有這張卡的擁有者或管理員能登入', stopped: '網站已停止,不能登入', badUrl: '主機給的登入連結不是這個站的網址,沒有打開。請找維運。', opened: '已在新分頁打開後台' },
+    en: { title: 'Sign in without a password · {x}', who: 'Sign in as which administrator (the list comes from the site and cannot be changed here)', last: 'last used', lastGone: '{x}, used last time, is no longer an administrator', go: 'Sign in with your fingerprint', goNote: 'The sign-in link works once; AI cannot see it', code: 'Check code {x}: press only if the fingerprint window shows the same', open: 'Open the dashboard ↗', openNote: 'Valid for 2 minutes, opens once', expired: 'Expired. Use your fingerprint again', recent: 'Last 10 sign-ins', recentNone: 'This computer has not signed in to this site from AIB yet', fromHost: 'Host page', given: 'Link given', loading: 'Loading…', readBad: 'Could not read the list of administrators', retry: 'Try again', empty: 'This site has no administrator account', busy: 'Waiting for your fingerprint…', roleOff: 'Only the owner or an administrator of this card can sign in', stopped: 'The site is stopped and cannot be signed in to', badUrl: 'The sign-in link from the host is not this site\'s address, so it was not opened. Please contact support.', opened: 'The dashboard opened in a new tab' },
+    ja: { title: 'パスワードなしでログイン {x}', who: 'どの管理者でログインするか(一覧はサイトから読み込み、ここでは変更できません)', last: '前回使用', lastGone: '前回使用した {x} はもう管理者ではありません', go: '指紋でログイン', goNote: 'ログインリンクは 1 回限り、AI には見えません', code: '確認コード {x}:指紋の画面と同じときだけ押してください', open: '管理画面を開く ↗', openNote: '2 分間有効、1 回だけ開けます', expired: '期限切れです。もう一度指紋で認証してください', recent: '最近 10 回のログイン', recentNone: 'このコンピューターからはまだ AIB でこのサイトにログインしていません', fromHost: 'ホスト画面', given: 'リンクを渡しました', loading: '読み込み中…', readBad: '管理者一覧を読み込めません', retry: 'もう一度読み込む', empty: 'このサイトには管理者アカウントがありません', busy: '指紋を待っています…', roleOff: 'このカードの所有者または管理者だけがログインできます', stopped: 'サイトが停止しているため、ログインできません', badUrl: 'ホストから届いたログインリンクがこのサイトのアドレスではないため、開きませんでした。サポートに連絡してください。', opened: '新しいタブで管理画面を開きました' },
+    ko: { title: '비밀번호 없이 로그인 {x}', who: '어느 관리자로 로그인할지(목록은 사이트에서 읽으며 여기서는 바꿀 수 없습니다)', last: '지난번 사용', lastGone: '지난번에 쓴 {x} 님은 더 이상 관리자가 아닙니다', go: '지문으로 로그인', goNote: '로그인 링크는 한 번만 쓰이며 AI는 볼 수 없습니다', code: '확인 코드 {x}: 지문 창과 같을 때만 누르세요', open: '관리 화면 열기 ↗', openNote: '2분 동안 유효, 한 번만 열 수 있습니다', expired: '만료되었습니다. 지문을 다시 눌러 주세요', recent: '최근 10회 로그인', recentNone: '이 컴퓨터에서는 아직 AIB로 이 사이트에 로그인한 적이 없습니다', fromHost: '호스트 화면', given: '링크를 줌', loading: '읽는 중…', readBad: '관리자 목록을 읽지 못했습니다', retry: '다시 읽기', empty: '이 사이트에는 관리자 계정이 없습니다', busy: '지문을 기다리는 중…', roleOff: '이 카드의 소유자나 관리자만 로그인할 수 있습니다', stopped: '사이트가 멈춰 있어 로그인할 수 없습니다', badUrl: '호스트가 준 로그인 링크가 이 사이트 주소가 아니어서 열지 않았습니다. 지원팀에 문의하세요.', opened: '새 탭에서 관리 화면을 열었습니다' },
+  };
+  // 錯字(SPEC 第二節的表):aibd 回碼,頁面組句;不認得的碼不印碼,寫「沒有登入」
+  const LG_E = {
+    'zh-TW': { page_only: '只有這台 AIB 的本人頁面能登入網站', role_not_allowed: '只有這張卡的擁有者或管理員能登入', site_stopped: '網站已停止,不能登入', not_wordpress: '這個站不是 WordPress,沒有免密登入', not_admin: '這位已經不是管理員,重讀名單再選一次', host_unreachable: '連不上主機,稍後再試', link_failed: '主機沒有收下這次登入,沒有登入', login_closed: '這個客戶還沒開放從 AIB 免密登入,請找維運', site_address_differs: '網站設定的網址和 AIB 記的不一樣,沒有登入。請找維運', ez2_too_fast: '按太快,等一下再按', finger: '沒有按指紋,沒有登入', _: '沒有登入,請稍後再試' },
+    en: { page_only: 'Only the owner\'s page of this AIB can sign in to a site', role_not_allowed: 'Only the owner or an administrator of this card can sign in', site_stopped: 'The site is stopped and cannot be signed in to', not_wordpress: 'This site is not WordPress, so there is no password-free sign-in', not_admin: 'This person is no longer an administrator. Reload the list and choose again', host_unreachable: 'Cannot reach the host. Try again later', link_failed: 'The host did not accept this sign-in. You are not signed in', login_closed: 'This customer has not opened password-free sign-in from AIB yet. Please contact support', site_address_differs: 'The site\'s address setting differs from what AIB has, so you were not signed in. Please contact support', ez2_too_fast: 'Too fast. Wait a moment and press again', finger: 'No fingerprint, so you were not signed in', _: 'You were not signed in. Please try again later' },
+    ja: { page_only: 'この AIB の本人の画面からだけサイトにログインできます', role_not_allowed: 'このカードの所有者または管理者だけがログインできます', site_stopped: 'サイトが停止しているため、ログインできません', not_wordpress: 'このサイトは WordPress ではないため、パスワードなしログインはありません', not_admin: 'この方はもう管理者ではありません。一覧を読み込み直して選び直してください', host_unreachable: 'ホストにつながりません。しばらくしてからもう一度お試しください', link_failed: 'ホストがこのログインを受け付けませんでした。ログインしていません', login_closed: 'このお客様はまだ AIB からのパスワードなしログインを開放していません。サポートに連絡してください', site_address_differs: 'サイトに設定されたアドレスが AIB の記録と違うため、ログインしていません。サポートに連絡してください', ez2_too_fast: '押すのが早すぎます。少し待ってからもう一度押してください', finger: '指紋で認証しなかったため、ログインしていません', _: 'ログインしていません。しばらくしてからもう一度お試しください' },
+    ko: { page_only: '이 AIB의 본인 화면에서만 사이트에 로그인할 수 있습니다', role_not_allowed: '이 카드의 소유자나 관리자만 로그인할 수 있습니다', site_stopped: '사이트가 멈춰 있어 로그인할 수 없습니다', not_wordpress: '이 사이트는 WordPress가 아니어서 비밀번호 없는 로그인이 없습니다', not_admin: '이분은 더 이상 관리자가 아닙니다. 목록을 다시 읽고 다시 고르세요', host_unreachable: '호스트에 연결할 수 없습니다. 잠시 후 다시 시도하세요', link_failed: '호스트가 이번 로그인을 받지 않았습니다. 로그인하지 않았습니다', login_closed: '이 고객은 아직 AIB에서 비밀번호 없는 로그인을 열지 않았습니다. 지원팀에 문의하세요', site_address_differs: '사이트에 설정된 주소가 AIB 기록과 달라 로그인하지 않았습니다. 지원팀에 문의하세요', ez2_too_fast: '너무 빨리 눌렀습니다. 잠시 후 다시 누르세요', finger: '지문을 누르지 않아 로그인하지 않았습니다', _: '로그인하지 않았습니다. 잠시 후 다시 시도하세요' },
+  };
+  const LG_WHY = { finger_cancelled: 'finger', host_unreachable: 'host_unreachable', not_admin: 'not_admin', link_failed: 'link_failed' };
+  const lgLang = () => (LG_W[ezLang()] ? ezLang() : 'en');
+  const lgW = (k, x) => (typeof fpSay === 'function' ? fpSay : (t) => t)(String(LG_W[lgLang()][k] !== undefined ? LG_W[lgLang()][k] : LG_W.en[k] || '').replace(/\{x\}/g, () => String(x == null ? '' : x))); // Windows 的「指紋」換成 Windows Hello
+  const lgE = (k) => (typeof fpSay === 'function' ? fpSay : (t) => t)(LG_E[lgLang()][k] || LG_E[lgLang()]._);
+  function lgErr(e) {
+    const B = (e && e.body) || {}, cs = [e && e.code, e && e.reason, B.code, B.reason].filter((c) => typeof c === 'string');
+    if (cs.some((c) => /^finger_|^owner_check_not_approved$/.test(c))) return lgE('finger');
+    for (const c of cs) if (c !== '_' && c !== 'finger' && Object.keys(LG_E.en).includes(c)) return lgE(c);
+    if (cs.includes('site_op_needs_owner_key')) return ezW('siteKeyNeeded'); // Windows 沒有能簽章的金鑰:沿用現有那句
+    return lgE('_');
+  }
+  const LG_LOGIN_RE = /^[A-Za-z0-9_.@-]{1,60}$/, LG_KEEP_MS = 120000;
+  const lgCan = (h, s) => hasAct('site_login_admins') === true && hasAct('site_login_open') === true && hasAct('site_login_recent') === true && !!ezSiteCode(s) && !!h;
+  const lgRoleOk = (h) => !!h && (h.role === 'owner' || h.role === 'admin');
+  const lgS = (id, sc) => { const R = (ezS().run[id] = ezS().run[id] || {}), M = (R.login = R.login || {}); return (M[sc] = M[sc] || {}); };
+  // 拿到的連結:只在這裡(閉包),鍵 = 主機|站碼;值不出這個區塊
+  const LG_URL = new Map();
+  const lgKey = (id, sc) => id + '|' + sc;
+  // 從主機清單與網站列找回這一站(核網域、角色用;不信按鈕上的字)
+  function lgSite(id, sc) { const E = ezS(), h = (E.list || []).find((q) => q && q.id === id), s = h ? ((((E.run[id] || {}).got || {}).sites || {}).sites || []).find((q) => q && ezSiteCode(q) === sc) : null; return h && s ? { h, s } : null; }
+  // 收起登入卡(開 SSH 金鑰卡時用):連結一起丟
+  function lgShut(id, sc) { const K = lgS(id, sc); K.open = false; lgDrop(id, sc); K.ready = false; K.msg = null; }
+  function lgDrop(id, sc) { const k = lgKey(id, sc), u = LG_URL.get(k); if (u) { clearTimeout(u.t); LG_URL.delete(k); } }
+  // 連結要是 https://<這個站的網域>,不帶帳號密碼、不帶 port;網域取自網站列(afb95 L2)
+  function lgUrlOk(url, dom) {
+    if (typeof url !== 'string' || !dom || url.length > 2048) return false;
+    let u; try { u = new URL(url); } catch (e) { return false; }
+    return u.protocol === 'https:' && !u.username && !u.password && !u.port && u.hostname === String(dom).toLowerCase() && u.origin === 'https://' + String(dom).toLowerCase();
+  }
+  function lgTake(r) {
+    if (!r || !Array.isArray(r.admins)) return null;
+    const admins = r.admins.filter((a) => a && typeof a.login === 'string' && LG_LOGIN_RE.test(a.login)).slice(0, 50).map((a) => ({ login: a.login, name: typeof a.name === 'string' ? Array.from(a.name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')).slice(0, 60).join('') : '' }));
+    return { admins, last: typeof r.last === 'string' && LG_LOGIN_RE.test(r.last) ? r.last : '' };
+  }
+  // 預設選上次用的;那位已不在名單 ⇒ 選第一位,並說一句
+  function lgPick(G, K) {
+    if (K.sel && G.admins.some((a) => a.login === K.sel)) return { sel: K.sel, gone: '' };
+    if (G.last && G.admins.some((a) => a.login === G.last)) return { sel: G.last, gone: '' };
+    return { sel: G.admins.length ? G.admins[0].login : '', gone: G.last || '' };
+  }
+  async function lgLoad(id, sc) {
+    const K = lgS(id, sc); if (K.ld) return; K.ld = true; K.err = ''; render();
+    try { K.got = lgTake(await act('site_login_admins', { host_id: id, site_code: sc })); if (!K.got) K.err = lgW('readBad'); } catch (e) { K.got = null; K.err = lgErr(e) === lgE('_') ? lgW('readBad') : lgErr(e); }
+    K.ld = false; render();
+  }
+  async function lgRecent(id, sc) {
+    const K = lgS(id, sc); if (K.rld) return; K.rld = true; render();
+    try { const r = await act('site_login_recent', { host_id: id, site_code: sc }); K.rows = (r && Array.isArray(r.rows) ? r.rows : []).filter((x) => x && typeof x.at === 'string').slice(0, 10).map((x) => ({ at: x.at, login: typeof x.login === 'string' && LG_LOGIN_RE.test(x.login) ? x.login : '', name: typeof x.name === 'string' ? x.name.slice(0, 60) : '', ok: x.ok === true, why: typeof x.why === 'string' ? x.why : '' })); }
+    catch (e) { K.rows = null; }
+    K.rld = false; render();
+  }
+  async function lgGet(id, sc, dom) {
+    const K = lgS(id, sc), G = K.got; if (K.busy || !G) return;
+    const login = lgPick(G, K).sel; if (!LG_LOGIN_RE.test(login)) return;
+    lgDrop(id, sc); K.ready = false; K.busy = true; K.code = ''; K.msg = null; render();
+    try {
+      const r = await fingerAct('site_login_open', { host_id: id, site_code: sc, login }, undefined, (first) => {
+        const c = String((first && (first.code || first.pair_code)) || '').toUpperCase();
+        if (FP_CODE_RE.test(c)) { K.code = c; render(); } else fpPairCode(first && first.ticket).then((x) => { if (K.busy && FP_CODE_RE.test(x)) { K.code = x; render(); } }).catch(() => {});
+        return {};
+      });
+      const url = r && r.url, exp = Date.parse(String((r && r.expires_at) || ''));
+      if (!lgUrlOk(url, dom)) { K.msg = { bad: true, text: lgW('badUrl') }; }
+      else {
+        const keep = Math.max(0, Math.min(Number.isFinite(exp) ? exp - Date.now() : LG_KEEP_MS, LG_KEEP_MS));
+        const k = lgKey(id, sc), t = setTimeout(() => { LG_URL.delete(k); K.ready = false; K.msg = { text: lgW('expired') }; render(); }, keep);
+        LG_URL.set(k, { url, t }); K.ready = keep > 0; if (!K.ready) { clearTimeout(t); LG_URL.delete(k); K.msg = { text: lgW('expired') }; }
+      }
+    } catch (e) { K.msg = { bad: true, text: lgErr(e) }; }
+    K.busy = false; K.code = ''; render();
+    if (K.rows !== undefined) lgRecent(id, sc);
+  }
+  // 「打開後台」:點擊當下同步開(算本人的點擊),開完就丟;沒有連結(到期 / 已用)就說要再按指紋
+  function lgGo(b) {
+    const id = b.dataset.lgid, sc = b.dataset.lgsc, K = lgS(id, sc), u = LG_URL.get(lgKey(id, sc));
+    lgDrop(id, sc); K.ready = false;
+    if (!u) { K.msg = { text: lgW('expired') }; render(); return; }
+    window.open(u.url, '_blank', 'noopener,noreferrer');
+    K.msg = { text: lgW('opened') }; render();
+    if (K.rows !== undefined) lgRecent(id, sc);
+  }
+  function lgHtml(h, s) {
+    const sc = ezSiteCode(s), K = lgS(h.id, sc), G = K.got, dom = ezDom(s.domain), at = `data-lgid="${esc(h.id)}" data-lgsc="${esc(sc)}"`;
+    if (!G && !K.ld && !K.err && !K.tried && lgRoleOk(h) && s.health !== 'stopped') { K.tried = true; Promise.resolve().then(() => lgLoad(h.id, sc)); }
+    const msg = K.msg ? `<div class="trm${K.msg.bad ? ' bad' : ''}" role="${K.msg.bad ? 'alert' : 'status'}">${esc(K.msg.text)}</div>` : '';
+    const head = `<b class="sskt">${esc(lgW('title', dom))}</b>`;
+    const off = !lgRoleOk(h) ? lgW('roleOff') : s.health === 'stopped' ? lgW('stopped') : '';
+    if (off) return `<div class="sskp lgp" ${at}>${head}<div class="apn">${esc(off)}</div></div>`;
+    if (!G) return `<div class="sskp lgp" ${at}>${head}<div class="apn">${esc(K.err || lgW('loading'))}</div>${K.err && !K.ld ? `<button type="button" class="k sm2" data-lg="retry" ${at}>${esc(lgW('retry'))}</button>` : ''}${msg}</div>`;
+    if (!G.admins.length) return `<div class="sskp lgp" ${at}>${head}<div class="apn">${esc(lgW('empty'))}</div>${msg}</div>`;
+    const P = lgPick(G, K);
+    const list = `<div class="apn">${esc(lgW('who'))}</div><div class="lgl" role="radiogroup">${G.admins.map((a) => `<button type="button" class="lgr${a.login === P.sel ? ' on' : ''}" role="radio" aria-checked="${a.login === P.sel}" data-lg="sel" data-lglogin="${esc(a.login)}" ${at}${K.busy ? ' disabled' : ''}><i></i><span>${esc(a.name || a.login)}${a.name ? `(${esc(a.login)})` : ''}</span>${a.login === G.last ? `<small>${esc(lgW('last'))}</small>` : ''}</button>`).join('')}</div>${P.gone ? `<div class="apn">${esc(lgW('lastGone', P.gone))}</div>` : ''}`;
+    const go = K.ready ? `<div class="sskbtns"><button type="button" class="k g" data-lg="go" ${at}>${esc(lgW('open'))}</button><span class="apn">${esc(lgW('openNote'))}</span></div>`
+      : `<div class="sskbtns"><button type="button" class="k g" data-lg="get" ${at}${K.busy || !P.sel ? ' disabled' : ''}>${esc(lgW('go'))}</button><span class="apn">${esc(K.busy ? (K.code ? lgW('code', K.code) : lgW('busy')) : lgW('goNote'))}</span></div>`;
+    const rows = Array.isArray(K.rows) ? (K.rows.length ? `<ul class="lgrec">${K.rows.map((r) => `<li><span>${esc(ezDay(r.at) || '')}</span><span>${esc(r.name || r.login)}</span><span>${esc(lgW('fromHost'))}</span><span>${esc(r.ok ? lgW('given') : lgE(LG_WHY[r.why] || '_'))}</span></li>`).join('')}</ul>` : `<div class="apn">${esc(lgW('recentNone'))}</div>`) : K.rld ? `<div class="apn">${esc(lgW('loading'))}</div>` : '';
+    const rec = `<details class="sskcfg lgrecd"${K.recOpen ? ' open' : ''}><summary class="ssksum" data-lg="rec" ${at}>${esc(lgW('recent'))}</summary>${rows}</details>`;
+    return `<div class="sskp lgp" ${at}>${head}${list}${go}${msg}${rec}</div>`;
+  }
+  function lgClick(x) {
+    const b = x.closest('[data-lg]'); if (!b) return false;
+    const id = b.dataset.lgid, sc = b.dataset.lgsc, k = b.dataset.lg; if (!id || !sc) return true;
+    const K = lgS(id, sc);
+    if (k === 'go') { lgGo(b); return true; }
+    if (k === 'panel') { K.open = !K.open; if (K.open) { sshkS(id, sc).open = false; const T = lgSite(id, sc); if (!K.got && !K.ld && T && lgRoleOk(T.h) && T.s.health !== 'stopped') { K.tried = true; lgLoad(id, sc); } } else lgShut(id, sc); render(); } // 打開就讀名單(讀失敗後重開也重讀) // 和 SSH 金鑰同一時間只開一張;收起就丟連結
+    else if (k === 'retry') { K.tried = true; lgLoad(id, sc); }
+    else if (k === 'sel') { if (!K.busy) { const v = b.dataset.lglogin; if (LG_LOGIN_RE.test(v || '')) { K.sel = v; if (K.ready) { lgDrop(id, sc); K.ready = false; } render(); } } } // 換人就丟上一位的連結
+    else if (k === 'get') { const T = lgSite(id, sc); if (T && lgRoleOk(T.h) && T.s.health !== 'stopped') lgGet(id, sc, ezDom(T.s.domain)); } // 網域取自網站列,不取自按鈕
+    else if (k === 'rec') { K.recOpen = !(b.parentElement && b.parentElement.open); if (K.recOpen && K.rows === undefined) lgRecent(id, sc); }
+    return true;
+  }
   // 一站 = 兩行(網址;三條),整列可按;top = 主網域那一列(多數量)。回 [列, 展開的面板]
   function ezSiteParts(h, R, s, dead, top) {
     const kind = s.kind || '', tag = kind && (kind !== 'sub' || s.stage === false) ? `<i class="ezkind">${esc(ezW({ main: 'kMain', sub: 'kSub', stage: 'kStage' }[kind]))}</i>` : ''; // 主站在上、其他縮排;主機沒說是不是測試站(stage 沒給)就不寫「子網站」,不猜
@@ -12761,8 +12890,11 @@
       : typeof ssWin === 'function' && ssWin() ? `<button type="button" class="k ezsoon" disabled title="${esc(ssErr('site_seat_windows'))}">${esc(ezW('aiEdit'))}<small>${esc(ssErr('site_seat_windows'))}</small></button>` // 還沒有系統沙盒;aibd 也拒
       : !dead && typeof ssCode === 'function' && ssCode(s.site_code) ? `<button type="button" class="k" data-ssopen="${esc(s.site_code)}" data-sscard="${esc(h.id)}" data-ssdom="${esc(s.domain)}">${esc(ezW('aiEdit'))}</button>` : soon('aiEdit');
     const sshkOn = !dead && sshkCan(h, s), sshkK = sshkOn ? sshkS(h.id, ezSiteCode(s)) : null;
-    const acts = `<div class="ezacts">${soon('login')}${ai}${sshkOn ? `<button type="button" class="k${sshkK.open ? ' on' : ''}" data-ssk="panel" data-sskid="${esc(h.id)}" data-ssksc="${esc(ezSiteCode(s))}" aria-expanded="${!!sshkK.open}">${esc(sshkW('btn'))}</button>` : ''}${soon('cache')}${ezCanArchive(h, s) ? `<button type="button" class="k danger" data-ez="arch" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteArch'))}</button>` : ''}${s.health === 'stopped' ? (ezCanRemove(h, s) ? `<button type="button" class="k danger" data-ez="rm" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteRm'))}</button>` : soon('siteDelSoon')) : ''}</div>`; // 永久刪除(Andy 02:09 / 02:10 / 04:46):只在已停止的站列;主機給 can_remove 才可按,否則即將開放
-    return [row, `<div class="ezsp">${bind ? bndHtml(h, s, dead) : ''}${acts}${sshkOn && sshkK.open ? sshkHtml(h, s) : ''}${bind ? '' : `<div class="ezhelp">${esc(ezW(s.health === 'stopped' ? 'siteAiOff' : 'aiEditH'))}</div>`}</div>`];
+    const lgOn = !dead && lgCan(h, s), lgK = lgOn ? lgS(h.id, ezSiteCode(s)) : null, lgOff = lgOn ? (!lgRoleOk(h) ? lgW('roleOff') : s.health === 'stopped' ? lgW('stopped') : '') : '';
+    const login = !lgOn ? soon('login') : lgOff ? `<button type="button" class="k ezsoon" disabled title="${esc(lgOff)}">${esc(ezW('login'))}<small>${esc(lgOff)}</small></button>` // 舊 aibd 照舊灰「即將開放」;停站、角色不對寫原因
+      : `<button type="button" class="k${lgK.open ? ' on' : ''}" data-lg="panel" data-lgid="${esc(h.id)}" data-lgsc="${esc(ezSiteCode(s))}" aria-expanded="${!!lgK.open}">${esc(ezW('login'))}</button>`;
+    const acts = `<div class="ezacts">${login}${ai}${sshkOn ? `<button type="button" class="k${sshkK.open ? ' on' : ''}" data-ssk="panel" data-sskid="${esc(h.id)}" data-ssksc="${esc(ezSiteCode(s))}" aria-expanded="${!!sshkK.open}">${esc(sshkW('btn'))}</button>` : ''}${soon('cache')}${ezCanArchive(h, s) ? `<button type="button" class="k danger" data-ez="arch" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteArch'))}</button>` : ''}${s.health === 'stopped' ? (ezCanRemove(h, s) ? `<button type="button" class="k danger" data-ez="rm" data-ezid="${esc(h.id)}" data-ezs="${esc(s.domain)}" data-ezsc="${esc(s.site_code)}"${dead || (R.lc && R.lc.busy) ? ' disabled' : ''}>${esc(ezW('siteRm'))}</button>` : soon('siteDelSoon')) : ''}</div>`; // 永久刪除(Andy 02:09 / 02:10 / 04:46):只在已停止的站列;主機給 can_remove 才可按,否則即將開放
+    return [row, `<div class="ezsp">${bind ? bndHtml(h, s, dead) : ''}${acts}${lgOn && !lgOff && lgK.open ? lgHtml(h, s) : ''}${sshkOn && sshkK.open ? sshkHtml(h, s) : ''}${bind ? '' : `<div class="ezhelp">${esc(ezW(s.health === 'stopped' ? 'siteAiOff' : 'aiEditH'))}</div>`}</div>`];
   }
   function ezSiteHtml(h, R, s, dead) {
     // ebab8 12:48:主機回的這一列讀不出來(網域太長或格式不對):不展開、沒有任何按鈕,只顯示站碼與找維運一句
@@ -14355,6 +14487,7 @@
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
     const gtw = x.closest('[data-gtw]'); if (gtw) { const O = S.gOpen || (S.gOpen = {}), k = gtw.dataset.gtw, P = gProj(S.guide, k), was = gOwn(O, k) ? O[k] : !(P && gSteps(P, k).every((s) => ['ok', 'later'].includes(gState(s)))); gxToggle('guide', k, was, (on) => { O[k] = on; }); return; }
     if (x.closest('[data-gagain]')) return guideSkip(false);
+    if (x.closest('[data-lg]') && lgClick(x)) return; // 免密登入卡:在任何 await 之前,「打開後台」才算本人的點擊
     if (x.closest('[data-hspublic],[data-hspubcopy]') && await hsClick(x)) return;
     if (x.closest('[data-hspick],[data-hsnew],[data-hsno],[data-hsok],[data-hsdel],[data-hsdelno],[data-hsdelok],[data-hsrdel],[data-hsrdelno],[data-hsrdelok],[data-hscopy],[data-srvnew],[data-hsx],[data-hschk]') && await hsClick(x)) return; // S2 管理主機
     if (x.closest('[data-rgedit],[data-rgdel],[data-rgno],[data-rgok],[data-rgback],[data-rgdelok],[data-rgundo],[data-rgao],[data-rgrs]') && await rgClick(x)) return; // S4 人格 / 大腦 / 角色
