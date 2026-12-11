@@ -4948,6 +4948,61 @@
       "scope_note": "乙段 6.2 四個功能:等你一列(k_rollback_stopped)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
     },
     {
+      "key": "ui.devflow.four.k_council_too_few",
+      "zh-TW": "遇事不決:回答的家數不夠，沒有整理",
+      "en": "Ask the council: too few answered; nothing was summed up",
+      "ja": "迷ったら相談:回答が足りず、まとめていません",
+      "ko": "망설일 때 자문: 답이 모자라 정리하지 않았습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 2.5 遇事不決:等你一列(k_council_too_few)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
+    },
+    {
+      "key": "ui.devflow.four.k_council_summarizer_failed",
+      "zh-TW": "遇事不決:整理沒交或讀不懂，不會自己當成可以開工",
+      "en": "Ask the council: the summary did not come or could not be read; it is never taken as a go",
+      "ja": "迷ったら相談:まとめが届かないか読めません。着手してよいとはみなしません",
+      "ko": "망설일 때 자문: 정리가 오지 않았거나 읽을 수 없습니다. 시작해도 된다고 보지 않습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 2.5 遇事不決:等你一列(k_council_summarizer_failed)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
+    },
+    {
+      "key": "ui.devflow.four.k_council_summarizer_is_author",
+      "zh-TW": "遇事不決:負責整理的 AI 正在寫這一項，換一個再開",
+      "en": "Ask the council: the summarizer writes this task now; choose another and open it again",
+      "ja": "迷ったら相談:まとめ役がこの作業を書いています。別のまとめ役で開き直してください",
+      "ko": "망설일 때 자문: 정리 담당이 지금 이 작업을 쓰고 있습니다. 다른 담당으로 다시 여세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 2.5 遇事不決:等你一列(k_council_summarizer_is_author)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
+    },
+    {
+      "key": "ui.devflow.four.k_council_conclusion",
+      "zh-TW": "遇事不決有結論了，請到遇事不決看過再決定",
+      "en": "Ask the council has a conclusion; read it there and decide",
+      "ja": "迷ったら相談に結論が出ました。そこで読んで決めてください",
+      "ko": "망설일 때 자문에 결론이 나왔습니다. 거기서 읽고 정하세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 2.5 遇事不決:等你一列(k_council_conclusion)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
+    },
+    {
+      "key": "ui.devflow.four.k_council_usage_limit",
+      "zh-TW": "遇事不決:用量到上限了，沒有送到外部",
+      "en": "Ask the council: usage is at the limit; nothing was sent outside",
+      "ja": "迷ったら相談:使用量が上限なので外部には送っていません",
+      "ko": "망설일 때 자문: 사용량이 한도라 외부로 보내지 않았습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 2.5 遇事不決:等你一列(k_council_usage_limit)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
+    },
+    {
       "key": "ui.devflow.four.a_keep",
       "zh-TW": "照小事繼續",
       "en": "Keep it small",

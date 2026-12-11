@@ -46,7 +46,7 @@ use aib_store::flow::{
     sha256_hex, usage_at_limit, usage_past_80, AssignRow, FlowDb, FlowRefused, FlowTable, ItemRow,
     NewItem, ProjectRow, ReqKey, TicketKind, UsageAfter, UsageRow, WaitAnswerRow, WaitRow,
     WaitView, Wrote, RULEBOOK_FAST, SMALL_GENERAL, SMALL_KEEP, USAGE_GO_ON, USAGE_RAISED,
-    WAIT_ROLLBACK, WAIT_SEEN, WAIT_SMALL_GROWN, WAIT_USAGE_80, WAIT_USAGE_LIMIT,
+    WAIT_COUNCIL, WAIT_ROLLBACK, WAIT_SEEN, WAIT_SMALL_GROWN, WAIT_USAGE_80, WAIT_USAGE_LIMIT,
 };
 use aib_store::{Store, StoreError};
 use axum::extract::Path as UrlPath;
@@ -438,7 +438,7 @@ pub fn answers_of(kind: &str) -> &'static [&'static str] {
     match kind {
         WAIT_SMALL_GROWN => &[SMALL_KEEP, SMALL_GENERAL],
         WAIT_USAGE_LIMIT => &[USAGE_GO_ON],
-        WAIT_USAGE_80 | WAIT_ROLLBACK => &[WAIT_SEEN],
+        WAIT_USAGE_80 | WAIT_ROLLBACK | WAIT_COUNCIL => &[WAIT_SEEN],
         _ => &[],
     }
 }
