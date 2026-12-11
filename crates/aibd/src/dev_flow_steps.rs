@@ -965,9 +965,16 @@ impl Steps {
                 if !crate::dev_flow_resume::note_shape_ok(&t.id, REVIEW, Some(&done.id)) {
                     continue;
                 }
+                // afb95 REVIEW 81e770d4f N1: the work is the head kept under the ticket's ref in
+                // the author's repository, not the writer's folder (its .git is the seat's file)
                 let text = format!(
-                    "請審 {} 任務的完成單 {}:在 GET /api/v1/dev-flow/items/{}/tickets 讀,交重審單",
-                    t.id, done.id, t.id
+                    "請審 {} 任務的完成單 {}:在 GET /api/v1/dev-flow/items/{}/tickets 讀;\
+                     審作者倉 {}{}/done 那一顆，不讀寫的人資料夾;交重審單",
+                    t.id,
+                    done.id,
+                    t.id,
+                    crate::seat_worktree::FLOW_REF,
+                    done.id
                 );
                 let key = format!("{REVIEW_KEY_PREFIX}{}:{r}", done.id);
                 self.call.note(&r, &text, &key);

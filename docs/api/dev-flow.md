@@ -33,6 +33,8 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | 409 | `plugin_off` | the plugin is switched off |
 | 503 | `dev_flow_unavailable` | `<data>/dev-flow.sqlite` did not open at start; `message` is the reason (empty file, no version, damaged, written by a newer AIB) |
 
+Going back to an older AIB (afb95 REVIEW 81e770d4f N2): `dev-flow.sqlite` is version 6 from 3.1 (5 from 甲段其餘 E). An AIB whose own version is lower does not open it and does not touch it (`written by a newer AIB`): every dev-flow route and act answers 503 `dev_flow_unavailable`, the rest of aibd runs; the projects, tickets and reviews come back as they were when the newer AIB runs again. A version swap's 退回 section says this; nobody lowers the file's version by hand.
+
 A refusal is `{code, message, request_id}`. `GET /api/v1/version` has `capabilities.ai_dev_flow = {"api": 1, "reads": [route, ...], "acts": [act, ...]}` only while the plugin is on; the page reads it, not the version.
 
 ## A project
@@ -266,4 +268,4 @@ The person's 不對 (甲段其餘 §E) gives the writer one note in the same voi
 
 ## The flow's notes on review (3.1 §4)
 
-In the same voice (`system:flow`), ids and where to read only (R32): a done that asks review gives each reviewer of each task of the small item one note, send key `flow-review:<done id>:<seat>`: `請審 <item id> 任務的完成單 <done id>:在 GET /api/v1/dev-flow/items/<item id>/tickets 讀,交重審單`. A reviewer not running gets it in its inbox; nobody is put in its place but by the person. A fail gives the writer one, send key `flow-sendback:<review id>`: `<item id> 任務退回到 code 格:第 <n、…> 條沒過,看重審單 <review id>;下一張領取單照這幾條`.
+In the same voice (`system:flow`), ids and where to read only (R32): a done that asks review gives each reviewer of each task of the small item one note, send key `flow-review:<done id>:<seat>`: `請審 <item id> 任務的完成單 <done id>:在 GET /api/v1/dev-flow/items/<item id>/tickets 讀;審作者倉 refs/aibd/dev-flow/<done id>/done 那一顆，不讀寫的人資料夾;交重審單` (afb95 N1: the work reviewed is the head aibd kept under the ticket's ref, not the writer's folder, whose `.git` the seat can change). A reviewer not running gets it in its inbox; nobody is put in its place but by the person. A fail gives the writer one, send key `flow-sendback:<review id>`: `<item id> 任務退回到 code 格:第 <n、…> 條沒過,看重審單 <review id>;下一張領取單照這幾條`.

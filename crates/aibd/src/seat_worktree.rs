@@ -1028,6 +1028,9 @@ pub fn names_between(
     names_brought(base_dir, hooks, done, &[claim]).map_err(CannotCheck::Git)
 }
 
+/// The most [`file_has`] reads of one file: 1 MiB.
+pub const FILE_HAS_MAX: u64 = 1 << 20;
+
 /// 3.1 做法 r3 §3 (18992 r2 N1): whether the file `path` at the full head `head` holds `needle`
 /// (a test file is one with `mod tests` in it), read in the author's repository at `base_dir`
 /// (after [`repo_safe`]; `cat-file blob` runs no filter or textconv), never in the seat's folder.
@@ -1047,6 +1050,11 @@ pub fn file_has(
     }
     repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;
     let spec = format!("{head}:{path}");
+    // afb95 REVIEW 81e770d4f N3: a file is read whole, so one over the bound is 沒辦法核
+    let size = git(base_dir, hooks, &["cat-file", "-s", &spec]).map_err(CannotCheck::Git)?;
+    if size.parse::<u64>().map_or(true, |n| n > FILE_HAS_MAX) {
+        return Err(CannotCheck::Git(format!("{path} is over {FILE_HAS_MAX} bytes")));
+    }
     let text = git(base_dir, hooks, &["cat-file", "blob", &spec]).map_err(CannotCheck::Git)?;
     Ok(text.contains(needle))
 }
@@ -1809,6 +1817,17 @@ mod tests {
         // the seat's folder changed after the head was kept: the kept head is what is read
         std::fs::write(tree.join("src/b.rs"), "mod tests {}\n").unwrap();
         assert_eq!(file_has(r.path(), &hooks, &head, "src/b.rs", "mod tests"), Ok(false));
+        // afb95 N3: a file over FILE_HAS_MAX is not read, 沒辦法核
+        let big = "x".repeat(FILE_HAS_MAX as usize + 1);
+        std::fs::write(tree.join("src/c.rs"), format!("mod tests {{}}\n{big}")).unwrap();
+        g(&tree, &["add", "-A"]);
+        g(&tree, &["commit", "-q", "-m", "big"]);
+        let t2 = "dft_00000000000000de";
+        let head2 = keep_head(&tree, &hooks, t2, FlowHead::Done).unwrap();
+        assert!(matches!(
+            file_has(r.path(), &hooks, &head2, "src/c.rs", "mod tests"),
+            Err(CannotCheck::Git(_))
+        ));
         for (h, p) in [("HEAD", "src/a.rs"), (head.as_str(), "-x"), (head.as_str(), "")] {
             assert_eq!(
                 file_has(r.path(), &hooks, h, p, "mod tests"),
